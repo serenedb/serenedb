@@ -920,15 +920,9 @@ yaclib::Task<bool> PgWireSession<Kind>::Authenticate() {
     THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
   }
 
-  const auto ruleset = hba::GetHbaRuleset();
   const auto peer = this->Peer();
-  const auto decide = [&] {
-    return DecideLogin(*ruleset, peer, UserName(), DatabaseName(), _host);
-  };
-  const auto decision = ruleset->resolves_host && !peer.is_local
-                          ? co_await this->OffIo(decide)
-                          : decide();
-  auto result = co_await Login(decision, peer, UserName(), *this, *this);
+  auto result =
+    co_await Login(peer, UserName(), DatabaseName(), _host, *this, *this);
   switch (result.status) {
     case LoginStatus::kOk:
       _system_user = std::move(result.system_user);
@@ -953,7 +947,7 @@ yaclib::Task<bool> PgWireSession<Kind>::Authenticate() {
         ERR_CODE(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
         ERR_MSG("connection requires a valid client certificate"));
     case LoginStatus::kFailed:
-      co_return AuthFailed(decision.method);
+      co_return AuthFailed(result.method);
     case LoginStatus::kAnswered:
       co_return false;
   }
@@ -1143,13 +1137,6 @@ yaclib::Task<bool> PgWireSession<Kind>::Radius(
 template<SocketKind Kind>
 yaclib::Task<std::string> PgWireSession<Kind>::Ident() {
   return this->QueryClientIdent(_auth_timeout);
-}
-
-template<SocketKind Kind>
-yaclib::Task<std::string> PgWireSession<Kind>::Oauth(
-  const hba::OauthOptions& options, std::string_view token) {
-  return this->OffIo(
-    [&options, token] { return ValidateBearer(options, token); });
 }
 
 template<SocketKind Kind>

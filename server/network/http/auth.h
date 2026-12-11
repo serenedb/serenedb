@@ -21,7 +21,6 @@
 #pragma once
 
 #include <cstdint>
-#include <iresearch/utils/static_strings.hpp>
 #include <string>
 #include <string_view>
 #include <yaclib/coro/task.hpp>
@@ -50,8 +49,8 @@ struct AuthResult {
 
 class HeaderSecrets {
  public:
-  HeaderSecrets(const CredentialProvider& credentials, std::string_view user,
-                std::string_view password)
+  explicit HeaderSecrets(const CredentialProvider& credentials,
+                         std::string_view user, std::string_view password)
     : _credentials{credentials}, _user{user}, _password{password} {}
 
   yaclib::Task<pg::LoginStatus> Password(std::string& password) {
@@ -96,12 +95,9 @@ yaclib::Task<AuthResult> Authenticate(const CredentialProvider* credentials,
     co_return refused;
   }
   const auto user = pair.substr(0, colon);
-  const auto ruleset = pg::hba::GetHbaRuleset();
-  const auto decision = pg::DecideLogin(
-    *ruleset, peer, user,
-    database.empty() ? irs::StaticStrings::kDefaultDatabase : database, host);
   HeaderSecrets secrets{*credentials, user, pair.substr(colon + 1)};
-  auto result = co_await pg::Login(decision, peer, user, secrets, session);
+  auto result =
+    co_await pg::Login(peer, user, database, host, secrets, session);
   const auto role = pg::ReadRoleLogin(user);
   if (result.status != pg::LoginStatus::kOk || !role.can_login) {
     co_return refused;

@@ -35,6 +35,7 @@
 
 #include "network/pg/hba.h"
 #include "network/pg/ident_map.h"
+#include "network/pg/oauth.h"
 #include "network/pg/tls_peer.h"
 #include "server/utils/asio_ns.h"
 
@@ -82,30 +83,41 @@ enum class LoginStatus : uint8_t {
 
 struct LoginResult {
   LoginStatus status = LoginStatus::kFailed;
+  hba::Method method = hba::Method::ImplicitReject;
   std::string system_user;
 };
 
 template<typename Secrets, typename Services>
-yaclib::Task<LoginResult> Login(const hba::Decision& decision,
-                                const LoginPeer& peer, std::string_view user,
-                                Secrets& secrets, Services& services) {
+yaclib::Task<LoginResult> Login(const LoginPeer& peer, std::string_view user,
+                                std::string_view database,
+                                hba::HostLookup& host, Secrets& secrets,
+                                Services& services) {
   using hba::Method;
+  const auto ruleset = hba::GetHbaRuleset();
+  const auto decide = [&] {
+    return DecideLogin(*ruleset, peer, user, database, host);
+  };
+  const auto decision = ruleset->resolves_host && !peer.is_local
+                          ? co_await services.Offload(decide)
+                          : decide();
   const auto method = decision.method;
   if (method == Method::ImplicitReject) {
-    co_return LoginResult{.status = LoginStatus::kNoRule};
+    co_return LoginResult{.status = LoginStatus::kNoRule, .method = method};
   }
   if (method == Method::Reject) {
-    co_return LoginResult{.status = LoginStatus::kRejected};
+    co_return LoginResult{.status = LoginStatus::kRejected, .method = method};
   }
   const auto& rule = *decision.rule;
   PeerCertificate cert;
   if (rule.clientcert != hba::ClientCert::Off) {
     if (!peer.ssl || !VerifiesClientCertificates(peer.ssl)) {
-      co_return LoginResult{.status = LoginStatus::kNoCertificateStore};
+      co_return LoginResult{.status = LoginStatus::kNoCertificateStore,
+                            .method = method};
     }
     cert = ReadPeerCertificate(peer.ssl);
     if (!cert.verified) {
-      co_return LoginResult{.status = LoginStatus::kNoCertificate};
+      co_return LoginResult{.status = LoginStatus::kNoCertificate,
+                            .method = method};
     }
   }
   const bool certificate_matches =
@@ -175,7 +187,8 @@ yaclib::Task<LoginResult> Login(const hba::Decision& decision,
       if (status != LoginStatus::kOk) {
         break;
       }
-      authn_id = co_await services.Oauth(rule.oauth, token);
+      authn_id = co_await services.Offload(
+        [&] { return ValidateBearer(rule.oauth, token); });
       status = mapped(authn_id);
       if (status == LoginStatus::kFailed) {
         status = co_await secrets.RefuseToken(rule.oauth);
@@ -194,10 +207,11 @@ yaclib::Task<LoginResult> Login(const hba::Decision& decision,
     status = LoginStatus::kFailed;
   }
   if (status != LoginStatus::kOk) {
-    co_return LoginResult{.status = status};
+    co_return LoginResult{.status = status, .method = method};
   }
   co_return LoginResult{
     .status = LoginStatus::kOk,
+    .method = method,
     .system_user = authn_id.empty()
                      ? std::string{}
                      : absl::StrCat(hba::MethodName(method), ":", authn_id),

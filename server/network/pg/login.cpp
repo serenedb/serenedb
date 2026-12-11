@@ -82,7 +82,7 @@ std::optional<uint32_t> PeerUid(int fd) {
 
 std::string LocalUserName(uint32_t uid) {
 #if defined(__APPLE__)
-  std::array<char, 4096> buffer;
+  std::array<char, 4096> buffer{};
   passwd entry{};
   passwd* found = nullptr;
   if (getpwuid_r(uid, &entry, buffer.data(), buffer.size(), &found) == 0 &&

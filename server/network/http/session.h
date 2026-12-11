@@ -71,7 +71,6 @@
 #include "network/io_executor.h"
 #include "network/pg/hba.h"
 #include "network/pg/ldap_client.h"
-#include "network/pg/oauth.h"
 #include "network/pg/radius_client.h"
 #include "network/socket.h"
 #include "pg/connection_context.h"
@@ -196,8 +195,7 @@ class HttpSession final
           ERR_CODE(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
           ERR_MSG("a request to an endpoint without logins runs no SQL"));
       }
-      const std::string_view dbname =
-        _database.empty() ? irs::StaticStrings::kDefaultDatabase : _database;
+      const auto dbname = DatabaseName();
       const std::string_view user = _identity.user.empty()
                                       ? irs::StaticStrings::kDefaultUser
                                       : _identity.user;
@@ -308,10 +306,9 @@ class HttpSession final
     return this->RunOnIo(this->QueryClientIdent(_auth_timeout));
   }
 
-  yaclib::Task<std::string> Oauth(const pg::hba::OauthOptions& options,
-                                  std::string_view token) {
-    return this->OffTask(
-      [&options, token] { return pg::ValidateBearer(options, token); });
+  template<typename Func>
+  yaclib::Task<std::invoke_result_t<Func>> Offload(Func func) {
+    return this->OffTask(std::move(func));
   }
 
   std::string_view Schema() const final {
@@ -408,6 +405,10 @@ class HttpSession final
     _progress = {};
     _connection_ctx = nullptr;
     _conn.reset();
+  }
+
+  std::string_view DatabaseName() const {
+    return _database.empty() ? irs::StaticStrings::kDefaultDatabase : _database;
   }
 
   void BindUser(SessionScope scope) {
@@ -526,11 +527,6 @@ yaclib::Task<> HttpSession<Kind>::Run() {
   yaclib::Future<> cpu;
   if (co_await Negotiate()) {
     _peer = this->Peer();
-    if (const auto ruleset = pg::hba::GetHbaRuleset();
-        _login && _credentials && !_peer.is_local && ruleset->resolves_host) {
-      co_await this->OffIo(
-        [&] { pg::hba::ResolveHost(*ruleset, _peer.address, _host); });
-    }
     cpu = SessionMain();
     _handed_off = true;
     _task->Start();
@@ -816,7 +812,7 @@ yaclib::Future<> HttpSession<Kind>::SessionMain() {
           const auto digest = Sha256(authorization);
           if (!KnownLogin(digest)) {
             auto login = co_await http::Authenticate(
-              _credentials, authorization, _peer, _database, _host, *this);
+              _credentials, authorization, _peer, DatabaseName(), _host, *this);
             refused = login.status;
             if (refused == http::HttpStatus::None) {
               _authorization_digest = digest;

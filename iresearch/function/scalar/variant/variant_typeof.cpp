@@ -51,8 +51,7 @@ static void VariantTypeofFunction(DataChunk &input, ExpressionState &state, Vect
 			//! Find all the keys of the children of this object
 			auto object_keys = VariantUtils::GetObjectKeys(variant, i, nested_data);
 			absl::c_sort(object_keys);
-			const auto type_str = absl::StrCat("OBJECT(", absl::StrJoin(object_keys, ", "), ")");
-			result_data.WriteValue(string_t(type_str.c_str()));
+			result_data.WriteValue(string_t(absl::StrCat("OBJECT(", absl::StrJoin(object_keys, ", "), ")")));
 		} else {
 			D_ASSERT(type == VariantLogicalType::ARRAY);
 			result_data.WriteValue(string_t(absl::StrCat("ARRAY(", nested_data.child_count, ")")));

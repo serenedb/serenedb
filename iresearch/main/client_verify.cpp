@@ -46,7 +46,7 @@ void PreparedStatementVerification::ConvertConstants(unique_ptr<ParsedExpression
 		expr->ClearAlias();
 		// check if the value already exists
 		idx_t index = values.size();
-		auto identifier = Identifier(std::to_string(index + 1));
+		auto identifier = Identifier(absl::StrCat(index + 1));
 		const auto predicate = [&](const std::pair<const Identifier, unique_ptr<ParsedExpression>> &pair) {
 			return pair.second->Equals(*expr.get());
 		};
@@ -232,7 +232,7 @@ void ClientContext::StatementVerification(ClientContextLock &lock, unique_ptr<SQ
 		// create and return the EXECUTE statement
 		// i.e. EXECUTE p('hello', 42)
 		auto execute = make_uniq<ExecuteStatement>();
-		execute->name = Identifier(name);
+		execute->name = Identifier(std::move(name));
 		execute->named_values = std::move(prep_verifier.values);
 
 		ReplaceStatement(statement, std::move(execute));

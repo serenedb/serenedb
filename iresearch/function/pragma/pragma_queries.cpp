@@ -2,7 +2,6 @@
 #include "iresearch/catalog/catalog_search_path.hpp"
 #include "iresearch/common/constants.hpp"
 #include "iresearch/common/file_system.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/function/pragma/pragma_functions.hpp"
 #include "iresearch/main/client_data.hpp"
 #include "iresearch/main/config.hpp"
@@ -170,7 +169,7 @@ static string PragmaImportDatabase(ClientContext &context, const FunctionParamet
 		auto fsize = fs.GetFileSize(*handle);
 		string query;
 		query.resize_and_overwrite(UnsafeNumericCast<size_t>(fsize), [&](char *buffer, size_t size) {
-			fs.Read(*handle, buffer, fsize);
+			fs.Read(*handle, buffer, fsize, 0);
 			return size;
 		});
 		// Replace the placeholder with the path provided to IMPORT

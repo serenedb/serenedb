@@ -3,6 +3,7 @@
 #include "iresearch/function/window/window_collection.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
@@ -148,7 +149,7 @@ WindowCursor::WindowCursor(const WindowCollection &paged, column_t col_idx)
 LogicalType WindowCollectionChunkScanner::PrefixStructType(column_t end, column_t begin) {
 	child_list_t<LogicalType> partition_children;
 	for (auto c = begin; c < end; ++c) {
-		partition_children.emplace_back(Identifier(std::to_string(c)), chunk.data[c].GetType());
+		partition_children.emplace_back(Identifier(absl::StrCat(c)), chunk.data[c].GetType());
 	}
 	//	For single children, don;t build a struct - compare will be slow
 	if (partition_children.size() == 1) {

@@ -503,12 +503,7 @@ Value DisabledCompressionMethodsSetting::GetSetting(const ClientContext &context
 void DisabledFilesystemsSetting::SetGlobal(DatabaseInstance *db_p, DBConfig &config, const Value &input) {
 	auto &db = GetDB<DisabledFilesystemsSetting>(db_p);
 	auto &fs = FileSystem::GetFileSystem(db);
-	const auto value = input.ToString();
-	vector<string> list = absl::StrSplit(value, ",", absl::SkipEmpty());
-	if (list.empty()) {
-		list.push_back(value);
-	}
-	fs.SetDisabledFileSystems(list);
+	fs.SetDisabledFileSystems(StringUtil::Split(input.ToString(), ","));
 }
 
 void DisabledFilesystemsSetting::ResetGlobal(DatabaseInstance *db_p, DBConfig &config) {
@@ -1283,7 +1278,7 @@ void ProfilingOutputSetting::SetLocal(ClientContext &context, const Value &input
 		}
 	}
 
-	config.profiler_save_location = parameter;
+	config.profiler_save_location = std::move(parameter);
 }
 
 void ProfilingOutputSetting::ResetLocal(ClientContext &context) {

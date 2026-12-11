@@ -2,7 +2,6 @@
 #include "iresearch/function/cast/vector_cast_helpers.hpp"
 #include "iresearch/common/operator/coarsen_timestamp.hpp"
 #include "iresearch/common/operator/string_cast.hpp"
-#include "iresearch/common/string_util.hpp"
 
 #include <absl/strings/str_cat.h>
 

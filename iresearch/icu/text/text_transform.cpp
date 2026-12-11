@@ -9,7 +9,6 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
-#include <algorithm>
 #include <atomic>
 #include <cstring>
 #include <memory>

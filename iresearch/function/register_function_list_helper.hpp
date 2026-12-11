@@ -16,12 +16,9 @@
 namespace duckdb {
 
 static void FillFunctionParameters(FunctionDescription &function_description, const char *function_name,
-                                   vector<string> &parameters) {
-	for (string &parameter : parameters) {
-		vector<string> parameter_name_type = absl::StrSplit(parameter, "::", absl::SkipEmpty());
-		if (parameter_name_type.empty()) {
-			parameter_name_type.push_back(parameter);
-		}
+                                   const vector<string> &parameters) {
+	for (const auto &parameter : parameters) {
+		auto parameter_name_type = StringUtil::Split(parameter, "::");
 		if (parameter_name_type.size() == 1) {
 			function_description.parameter_names.push_back(std::move(parameter_name_type[0]));
 			function_description.parameter_types.push_back(LogicalType::ANY);
@@ -104,10 +101,7 @@ static void FillFunctionDescriptions(const FunctionDefinition &function, T &info
 		} else if (!examples.empty()) {
 			throw InternalException("Incorrect number of function examples for function '%s'", function.name);
 		}
-		vector<string> variant_examples = absl::StrSplit(variant_example_list, '\2');
-		if (variant_examples.back().empty()) {
-			variant_examples.pop_back();
-		}
+		auto variant_examples = StringUtil::Split(variant_example_list, '\2');
 		function_description.examples = GetExamplesForFunctionAlias(function.name, info.alias_of, variant_examples);
 		// categories
 		std::string_view variant_categories;
@@ -116,11 +110,7 @@ static void FillFunctionDescriptions(const FunctionDefinition &function, T &info
 		} else if (categories.size() == 1) {
 			variant_categories = categories[0];
 		}
-		vector<string> category_list = absl::StrSplit(variant_categories, ',');
-		if (category_list.back().empty()) {
-			category_list.pop_back();
-		}
-		function_description.categories = std::move(category_list);
+		function_description.categories = StringUtil::Split(variant_categories, ',');
 		info.descriptions.push_back(std::move(function_description));
 	}
 }

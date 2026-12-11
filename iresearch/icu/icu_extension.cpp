@@ -31,7 +31,6 @@
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
-#include <absl/strings/str_split.h>
 
 #include <cassert>
 
@@ -178,11 +177,8 @@ static void ICUCollateFunction(DataChunk &args, ExpressionState &state, Vector &
 	});
 }
 
-static duckdb::unique_ptr<FunctionData> BindLanguageCollation(const string &collation) {
-	vector<string> splits = absl::StrSplit(collation, "_", absl::SkipEmpty());
-	if (splits.empty()) {
-		return make_uniq<IcuBindData>(collation, "");
-	}
+static duckdb::unique_ptr<FunctionData> BindLanguageCollation(std::string_view collation) {
+	auto splits = StringUtil::Split(collation, "_");
 	if (splits.size() == 1) {
 		return make_uniq<IcuBindData>(std::move(splits[0]), "");
 	}

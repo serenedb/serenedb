@@ -1,5 +1,5 @@
 #include "iresearch/spatial/util/math.hpp"
-#include "iresearch/common/string_util.hpp"
+#include "iresearch/common/assert.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
@@ -87,9 +87,9 @@ static string FormatTrimmed(double d, int32_t precision) {
 }
 
 void MathUtil::format_coord(double x, double y, vector<char> &buffer, int32_t precision) {
-	D_ASSERT(precision >= 0 && precision <= 15);
-	const auto str = absl::StrCat(FormatTrimmed(x, precision), " ", FormatTrimmed(y, precision));
-	buffer.insert(buffer.end(), str.c_str(), str.c_str() + str.size());
+	format_coord(x, buffer, precision);
+	buffer.push_back(' ');
+	format_coord(y, buffer, precision);
 }
 
 void MathUtil::format_coord(double d, vector<char> &buffer, int32_t precision) {

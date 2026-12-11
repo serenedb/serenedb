@@ -1,6 +1,5 @@
 #include "iresearch/function/function.hpp"
 
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/hash.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/built_in_functions.hpp"

@@ -8,7 +8,6 @@
 #include "iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/scalar_macro_catalog_entry.hpp"
 #include "iresearch/catalog/default/default_types.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/function/scalar_macro_function.hpp"
 #include "iresearch/function/table_macro_function.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"

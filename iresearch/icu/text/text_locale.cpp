@@ -537,20 +537,17 @@ bool Locale::GetCollation(std::string &collation) const {
 	if (bogus) {
 		return true;
 	}
-	auto keywords = std::string_view(name).substr(base_length);
-	if (!keywords.empty() && keywords[0] == '@') {
-		keywords.remove_prefix(1);
-		while (!keywords.empty()) {
-			auto end = std::min(keywords.find(';'), keywords.size());
-			auto pair = keywords.substr(0, end);
-			auto equals = pair.find('=');
-			if (equals != std::string_view::npos) {
-				auto key = pair.substr(0, equals);
-				if (key.substr(0, 3) == "col" || key == "maxvariable") {
-					return false;
-				}
+	const auto keywords = std::string_view(name).substr(base_length);
+	if (keywords.starts_with('@')) {
+		for (std::string_view pair : absl::StrSplit(keywords.substr(1), ';')) {
+			const auto equals = pair.find('=');
+			if (equals == std::string_view::npos) {
+				continue;
 			}
-			keywords.remove_prefix(std::min(end + 1, keywords.size()));
+			const auto key = pair.substr(0, equals);
+			if (key.starts_with("col") || key == "maxvariable") {
+				return false;
+			}
 		}
 	}
 	std::string base(GetBaseName());

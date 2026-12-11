@@ -4127,12 +4127,11 @@ struct ST_GeomFromWKB {
 			sgl::geometry geom;
 
 			if (!reader.try_parse(geom, wkb_buf, wkb_len)) {
-				const auto error = reader.get_error_message();
-				auto msg = absl::StrCat("Could not parse WKB input:", error);
-				if (reader.get_error() == sgl::wkb_reader_error::UNSUPPORTED_TYPE) {
-					msg += "\n(You can use TRY_CAST instead to replace unsupported geometries with NULL)";
-				}
-				throw InvalidInputException(msg);
+				throw InvalidInputException(absl::StrCat(
+				    "Could not parse WKB input:", reader.get_error_message(),
+				    reader.get_error() == sgl::wkb_reader_error::UNSUPPORTED_TYPE
+				        ? "\n(You can use TRY_CAST instead to replace unsupported geometries with NULL)"
+				        : ""));
 			}
 
 			if (reader.parsed_mixed_zm()) {

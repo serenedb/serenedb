@@ -64,14 +64,14 @@ static unique_ptr<BoundCastData> BindToUnionMemberCast(BindCastInput &input, con
 	D_ASSERT(target.id() == LogicalTypeId::UNION);
 
 	// Vector of names/candidates that are optimal for cost
-	vector<string> names;
+	vector<std::string_view> names;
 	vector<UnionMemberBoundCastData> candidates;
 
 	int64_t best_cost = std::numeric_limits<int64_t>::max();
 
 	for (idx_t member_idx = 0; member_idx < UnionType::GetMemberCount(target); member_idx++) {
-		auto member_type = UnionType::GetMemberType(target, member_idx);
-		auto member_name = UnionType::GetMemberName(target, member_idx);
+		const auto &member_type = UnionType::GetMemberType(target, member_idx);
+		const auto &member_name = UnionType::GetMemberName(target, member_idx);
 		auto member_cast_cost = input.function_set.ImplicitCastCost(nullptr, source, member_type);
 		if (member_cast_cost >= 0 && member_cast_cost <= best_cost) {
 			if (member_cast_cost != best_cost) {
@@ -79,7 +79,7 @@ static unique_ptr<BoundCastData> BindToUnionMemberCast(BindCastInput &input, con
 				candidates.clear();
 				best_cost = member_cast_cost;
 			}
-			names.emplace_back(member_name);
+			names.emplace_back(member_name.GetIdentifierName());
 			candidates.emplace_back(member_idx, input.GetCastFunction(source, member_type), member_type);
 		}
 	};

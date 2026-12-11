@@ -541,7 +541,7 @@ DatePartSpecifier PEGTransformerFactory::TransformMinuteToSecond(PEGTransformer 
 unique_ptr<ParsedExpression> PEGTransformerFactory::TransformNumberLiteral(PEGTransformer &transformer,
                                                                            ParseResult &parse_result) {
 	auto &literal_pr = parse_result.Cast<NumberParseResult>();
-	return ConstantExpression::Number(string(literal_pr.number));
+	return ConstantExpression::Number(literal_pr.number);
 }
 
 LogicalType PEGTransformerFactory::TransformSetofType(PEGTransformer &transformer, const LogicalType &type) {

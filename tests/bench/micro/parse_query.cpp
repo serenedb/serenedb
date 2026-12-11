@@ -163,6 +163,8 @@ BENCHMARK_CAPTURE(Parse, parse_idents_n16, SelectIdentsN(16));
 BENCHMARK_CAPTURE(Parse, parse_idents_n64, SelectIdentsN(64));
 BENCHMARK_CAPTURE(Parse, parse_rows, std::string{kRows});
 BENCHMARK_CAPTURE(Parse, parse_ints_n64, SelectLiteralsN("1234567", 64));
+BENCHMARK_CAPTURE(Parse, parse_underscores_n64,
+                  SelectLiteralsN("1_234_567", 64));
 BENCHMARK_CAPTURE(Parse, parse_decimals_n64, SelectLiteralsN("1234.5e-3", 64));
 BENCHMARK_CAPTURE(Parse, parse_hex_n64, SelectLiteralsN("0x7FFF1234", 64));
 

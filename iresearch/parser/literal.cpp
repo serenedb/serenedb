@@ -32,7 +32,7 @@ Literal Literal::Integer(int64_t value) {
 	return Literal(LiteralKind::INTEGER, std::to_string(value));
 }
 
-static uint32_t PrefixedIntegerDigitBits(const string &text) {
+static uint32_t PrefixedIntegerDigitBits(std::string_view text) {
 	const idx_t start = text[0] == '-' ? 1 : 0;
 	if (text.size() < start + 3 || text[start] != '0') {
 		return 0;
@@ -84,7 +84,7 @@ static inline const char *ReadPrefixedInteger(const char *pos, const char *end, 
 	return pos;
 }
 
-static const char *ReadDecimalInteger(const string &text, uint64_t &magnitude) {
+static const char *ReadDecimalInteger(std::string_view text, uint64_t &magnitude) {
 	const char *pos = text.data() + (text[0] == '-' ? 1 : 0);
 	const char *const end = text.data() + text.size();
 	const auto unchecked_digits = std::numeric_limits<uint64_t>::digits10;
@@ -156,7 +156,7 @@ static string PrefixedIntegerToBignum(const char *begin, const char *end, uint32
 	return result;
 }
 
-[[gnu::noinline]] static Value PrefixedIntegerToValue(const string &text, uint32_t digit_bits) {
+[[gnu::noinline]] static Value PrefixedIntegerToValue(std::string_view text, uint32_t digit_bits) {
 	const bool negative = text[0] == '-';
 	const char *const begin = text.data() + (negative ? 3 : 2);
 	const char *const end = text.data() + text.size();
@@ -190,7 +190,7 @@ static string PrefixedIntegerToBignum(const char *begin, const char *end, uint32
 	return Value::BIGNUM(PrefixedIntegerToBignum(begin, end, digit_bits, bit_count, negative));
 }
 
-[[gnu::noinline]] static Value WideDecimalIntegerToValue(const string &text) {
+[[gnu::noinline]] static Value WideDecimalIntegerToValue(std::string_view text) {
 	const string_t str_val(text);
 	hugeint_t hugeint_value;
 	if (TryCast::Operation<string_t, hugeint_t>(str_val, hugeint_value)) {
@@ -203,7 +203,7 @@ static string PrefixedIntegerToBignum(const char *begin, const char *end, uint32
 	return Value::BIGNUM(Bignum::VarcharToBignum(str_val));
 }
 
-[[gnu::noinline]] static Value IntegerToValue(const string &text) {
+[[gnu::noinline]] static Value IntegerToValue(std::string_view text) {
 	const auto digit_bits = PrefixedIntegerDigitBits(text);
 	if (digit_bits != 0) {
 		return PrefixedIntegerToValue(text, digit_bits);
@@ -215,47 +215,56 @@ static string PrefixedIntegerToBignum(const char *begin, const char *end, uint32
 	return MagnitudeToValue(text[0] == '-', magnitude);
 }
 
-[[gnu::noinline]] static Literal SpelledInteger(string &text, uint32_t digit_bits) {
+[[gnu::noinline]] static Literal SpelledInteger(std::string_view text, uint32_t digit_bits) {
+	string decimal;
 	if (digit_bits == 0) {
-		text.erase(std::remove(text.begin(), text.end(), '_'), text.end());
-		text.erase(0, MinValue(text.find_first_not_of('0'), text.size() - 1));
-		return Literal(LiteralKind::INTEGER, std::move(text));
+		decimal.resize_and_overwrite(text.size(), [text](char *out, size_t) {
+			char *pos = out;
+			for (const char c : text) {
+				if (c != '_' && (c != '0' || pos != out)) {
+					*pos++ = c;
+				}
+			}
+			if (pos == out) {
+				*pos++ = '0';
+			}
+			return pos - out;
+		});
+		return Literal(LiteralKind::INTEGER, std::move(decimal));
 	}
 	const char *const end = text.data() + text.size();
 	uint64_t value;
 	if (ReadPrefixedInteger(text.data() + 2, end, digit_bits, value) != end) {
-		return Literal(LiteralKind::INTEGER, std::move(text));
+		return Literal(LiteralKind::INTEGER, string(text));
 	}
-	Literal result(LiteralKind::INTEGER, string());
-	result.text.resize_and_overwrite(std::numeric_limits<uint64_t>::digits10 + 1, [value](char *out, size_t) {
+	decimal.resize_and_overwrite(std::numeric_limits<uint64_t>::digits10 + 1, [value](char *out, size_t) {
 		return NumberText::Default::WriteUnsignedExact(value, NumberText::Digits(value), out) - out;
 	});
-	return result;
+	return Literal(LiteralKind::INTEGER, std::move(decimal));
 }
 
-Literal Literal::Number(string text) {
-	const std::string_view view(text);
+Literal Literal::Number(std::string_view text) {
 	idx_t pos = 0;
-	while (pos < view.size() && StringUtil::CharacterIsDigit(view[pos])) {
+	while (pos < text.size() && StringUtil::CharacterIsDigit(text[pos])) {
 		pos++;
 	}
 	uint32_t digit_bits = 0;
-	if (pos == view.size()) {
-		if (view.size() <= 1 || view[0] != '0') {
-			return Literal(LiteralKind::INTEGER, std::move(text));
+	if (pos == text.size()) {
+		if (text.size() <= 1 || text[0] != '0') {
+			return Literal(LiteralKind::INTEGER, string(text));
 		}
 	} else {
 		digit_bits = PrefixedIntegerDigitBits(text);
 		if (digit_bits == 0) {
-			while (pos < view.size() && view[pos] != '.' && view[pos] != 'e' && view[pos] != 'E') {
+			while (pos < text.size() && text[pos] != '.' && text[pos] != 'e' && text[pos] != 'E') {
 				pos++;
 			}
-			if (pos < view.size()) {
-				return Literal(LiteralKind::NUMERIC, std::move(text));
+			if (pos < text.size()) {
+				return Literal(LiteralKind::NUMERIC, string(text));
 			}
 		}
-		if (view[0] == '-') {
-			return Literal(LiteralKind::INTEGER, std::move(text));
+		if (text[0] == '-') {
+			return Literal(LiteralKind::INTEGER, string(text));
 		}
 	}
 	return SpelledInteger(text, digit_bits);
@@ -320,7 +329,7 @@ Literal Literal::Negate() const {
 	return Literal(kind, "-" + text);
 }
 
-static Value NumberToValue(const string &val) {
+static Value NumberToValue(std::string_view val) {
 	string_t str_val(val);
 	bool try_cast_as_decimal = true;
 	optional_idx decimal_position = optional_idx::Invalid();

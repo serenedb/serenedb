@@ -114,7 +114,6 @@ struct Request {
   std::string_view url;
   std::span<const Header> headers;
   std::span<const asio_ns::const_buffer> body;
-  // A body this large must arrive before Options::BodyDeadline of it.
   uint64_t expected_bytes = 0;
   RetryBudget* budget = nullptr;
 };
@@ -182,7 +181,6 @@ class Exchange {
 
   size_t TakeBuffered(std::span<char> into) noexcept;
   bool ReadExactly(std::span<char> into);
-  // The next decoded body pieces; an empty span once the body ended.
   bool NextPieces(std::span<const std::span<const char>>& pieces);
 
   bool Done();
@@ -218,13 +216,6 @@ class Exchange {
 
 }  // namespace detail
 
-// Handler:
-//   bool OnHead(const Head&);         false: stop before the body
-//   std::span<char> Body(uint64_t);   where the next of that many bytes go
-//                                     (kUnknownSize when the length is not
-//                                     known); never empty
-//   void Commit(size_t);              that many bytes of the span landed
-// OnHead comes again for each retry, so the handler starts over there.
 template<typename Handler>
 Result Send(const Request& request, const Options& options, Handler& handler) {
   detail::Exchange exchange{request, options};

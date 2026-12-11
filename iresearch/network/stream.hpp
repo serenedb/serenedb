@@ -42,9 +42,6 @@ struct TlsOptions {
   std::string_view ca_file;
 };
 
-// A byte stream whose CPU work -- TLS and whatever parses its bytes -- runs on
-// the calling thread. The io threads only complete the connect, read and write
-// that would block it.
 class Stream final {
  public:
   using Socket = asio_ns::generic::stream_protocol::socket;
@@ -57,7 +54,6 @@ class Stream final {
   Stream(const Stream&) = delete;
   Stream& operator=(const Stream&) = delete;
 
-  // Every wait fails after `stall` without progress or at `deadline`.
   void SetTimeouts(Clock::duration stall, Clock::time_point deadline =
                                             Clock::time_point::max()) noexcept {
     _stall = stall;
@@ -73,7 +69,6 @@ class Stream final {
   bool Alive();
   void Close() noexcept;
 
-  // Bytes read into `into`, 0 at the end of the stream, -1 on failure.
   ptrdiff_t ReadSome(std::span<char> into);
   bool ReadExactly(std::span<char> into);
   bool Write(std::span<const asio_ns::const_buffer> pieces);

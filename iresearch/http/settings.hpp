@@ -26,8 +26,6 @@
 
 namespace irs::http {
 
-// Options from the http_* settings, the CA settings, the proxy and
-// extra_http_headers, as the session or database behind `opener` has them.
 Options ReadOptions(
   duckdb::optional_ptr<duckdb::FileOpener> opener,
   duckdb::optional_ptr<duckdb::FileOpenerInfo> info = nullptr);

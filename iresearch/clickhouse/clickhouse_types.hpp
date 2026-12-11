@@ -24,12 +24,16 @@
 #include <iresearch/common/types.hpp>
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/common/types/vector.hpp>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace duckdb {
+
+class ClientContext;
 
 enum class ClickHouseTime : uint8_t {
   None,
@@ -39,10 +43,18 @@ enum class ClickHouseTime : uint8_t {
   DateTime64,
 };
 
+struct ClickHouseEnum {
+  explicit ClickHouseEnum(std::vector<std::pair<int16_t, std::string>> entries);
+
+  std::vector<int16_t> values;
+  Vector labels;
+};
+
 struct ClickHouseType {
   LogicalType type;
   std::string wire;
   ClickHouseTime time = ClickHouseTime::None;
+  std::shared_ptr<const ClickHouseEnum> labels;
   std::vector<ClickHouseType> children;
 };
 
@@ -52,12 +64,15 @@ struct ClickHouseColumns {
   vector<std::string> names;
   vector<LogicalType> types;
   vector<std::string> selects;
-  vector<bool> text;
+  vector<std::optional<ClickHouseType>> parsed;
   vector<std::string> clickhouse_types;
 
   void Add(std::string name, std::string type, bool binary_as_blob);
   bool PushdownUnsafe(idx_t column) const;
 };
+
+void ClickHouseConvert(ClientContext& context, const ClickHouseType* type,
+                       Vector& source, Vector& target, idx_t count);
 
 LogicalType ClickHouseSendType(const LogicalType& type);
 

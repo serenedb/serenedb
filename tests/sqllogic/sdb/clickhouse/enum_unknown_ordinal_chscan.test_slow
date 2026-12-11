@@ -1,5 +1,11 @@
 control substitution on
 
+# Regression (bug finder): reading a ClickHouse Enum row whose stored ordinal is no
+# longer in the Enum definition -- here after ALTER ... MODIFY COLUMN shrinks it --
+# must yield the raw ordinal as text, not abort the whole scan. The orphaned
+# ordinal is set up server-side via clickhouse_execute; count(*)=1 confirms each
+# statement ran.
+
 query
 SELECT count(*) AS n FROM clickhouse_execute('host=${CHHOST} port=${CHPORT} user=default', 'DROP TABLE IF EXISTS default.m7_en');
 ----
@@ -7,13 +13,13 @@ n
 1
 
 query
-SELECT count(*) AS n FROM clickhouse_execute('host=${CHHOST} port=${CHPORT} user=default', 'CREATE TABLE default.m7_en (id Int64, e Enum8(''a'' = 1, ''b'' = 2)) ENGINE = MergeTree ORDER BY id');
+SELECT count(*) AS n FROM clickhouse_execute('host=${CHHOST} port=${CHPORT} user=default', 'CREATE TABLE default.m7_en (id Int64, e Enum8(''a'' = 1, ''b'' = 2), ae Array(Enum16(''x'' = -1000, ''it\''s'' = 7)), me Map(String, Nullable(Enum8(''p'' = 5, ''q'' = 6)))) ENGINE = MergeTree ORDER BY id');
 ----
 n
 1
 
 query
-SELECT count(*) AS n FROM clickhouse_execute('host=${CHHOST} port=${CHPORT} user=default', 'INSERT INTO default.m7_en VALUES (1, ''a''), (2, ''b'')');
+SELECT count(*) AS n FROM clickhouse_execute('host=${CHHOST} port=${CHPORT} user=default', 'INSERT INTO default.m7_en VALUES (1, ''a'', [''x'', ''it\''s''], {''k'': ''p'', ''n'': NULL}), (2, ''b'', [], {})');
 ----
 n
 1
@@ -25,17 +31,21 @@ SELECT count(*) AS n FROM clickhouse_execute('host=${CHHOST} port=${CHPORT} user
 n
 1
 
-statement error
-SELECT id, e FROM clickhouse_query('host=${CHHOST} port=${CHPORT} database=default user=default', 'SELECT id, e FROM default.m7_en ORDER BY id');
-----
-db error: ERROR: ClickHouse error running a scan: Code: 36. DB::Exception: Unexpected value 2 in enum<slt:ignore>
-
-
+# The defined ordinal resolves to its name; the orphaned one to its number -- no abort.
 query
-SELECT id, e FROM clickhouse_query('host=${CHHOST} port=${CHPORT} database=default user=default', 'SELECT id, e FROM default.m7_en WHERE id = 1');
+SELECT id, e FROM clickhouse_query('host=${CHHOST} port=${CHPORT} database=default user=default', 'SELECT id, e FROM default.m7_en ORDER BY id');
 ----
 id	e
 1	a
+2	2
+
+query
+SELECT id, typeof(ae) AS t, ae[1] AS a1, ae[2] AS a2, len(ae) AS n, me['k'] AS mk, me['n'] AS mn
+FROM clickhouse_query('host=${CHHOST} port=${CHPORT} database=default user=default', 'SELECT id, ae, me FROM default.m7_en ORDER BY id');
+----
+id	t	a1	a2	n	mk	mn
+1	VARCHAR[]	x	it's	2	p	NULL
+2	VARCHAR[]	NULL	NULL	0	NULL	NULL
 
 query
 SELECT count(*) AS n FROM clickhouse_execute('host=${CHHOST} port=${CHPORT} user=default', 'DROP TABLE default.m7_en');

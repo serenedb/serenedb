@@ -397,7 +397,7 @@ Local paths, remote object stores and the external file cache.
 
 ### Database connectors
 
-Settings for the PostgreSQL and ClickHouse connectors. The `pg_pool_*` settings apply to databases attached after the change; `postgres_configure_pool()` changes the pool of a database that is already attached. ClickHouse requests go over HTTP and keep their connections open for the next request the way every HTTP request does, following `http_keep_alive`, `http_connect_timeout_ms`, `http_retries`, `http_proxy`, `enable_curl_server_cert_verification` and `ca_cert_file`; they have no read timeout, so `ch_statement_timeout_millis` is what bounds a long query.
+Settings for the PostgreSQL and ClickHouse connectors. The `pg_pool_*` settings apply to databases attached after the change; `postgres_configure_pool()` changes the pool of a database that is already attached. ClickHouse requests go over HTTP and keep their connections open for the next request the way every HTTP request does, following `http_keep_alive`, `http_connect_timeout_ms`, `http_retries`, `http_proxy`, `enable_curl_server_cert_verification` and `ca_cert_file`; they have no read timeout, so `ch_statement_timeout_millis` is what bounds a long query. A scan of a MergeTree table of more than two million rows, without a pushed `ORDER BY` or `LIMIT`, reads ranges of the table's first primary-key column in parallel, one request each. An attached database remembers which of its ClickHouse databases exist, like the tables it has read, until `clickhouse_clear_cache()`.
 
 | Name | Description | Type | Scope | Default value |
 | --- | --- | --- | --- | --- |

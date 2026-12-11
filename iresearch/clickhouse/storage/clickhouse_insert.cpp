@@ -57,12 +57,8 @@ struct InsertState final : GlobalSinkState {
     }
     sql = absl::StrCat("INSERT INTO ", table.QualifiedName(), " (", columns,
                        ") FORMAT ArrowStream");
-    for (const auto& type : table.Columns().clickhouse_types) {
-      auto parsed = ParseClickHouseType(type);
-      if (parsed && !HasTime(*parsed)) {
-        parsed.reset();
-      }
-      targets.push_back(std::move(parsed));
+    for (const auto& parsed : table.Columns().parsed) {
+      targets.push_back(parsed && HasTime(*parsed) ? &*parsed : nullptr);
     }
     cast.Initialize(context, sent);
   }
@@ -82,7 +78,7 @@ struct InsertState final : GlobalSinkState {
 
   ClickHouseTableEntry& table;
   std::string sql;
-  vector<std::optional<ClickHouseType>> targets;
+  vector<const ClickHouseType*> targets;
   DataChunk cast;
   ClickHouseArrowWriter writer;
   idx_t count = 0;

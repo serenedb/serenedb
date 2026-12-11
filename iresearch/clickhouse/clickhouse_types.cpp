@@ -30,9 +30,12 @@
 #include "iresearch/common/types/date.hpp"
 #include "iresearch/common/types/decimal.hpp"
 #include "iresearch/common/types/timestamp.hpp"
+#include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector/list_vector.hpp"
 #include "iresearch/common/vector/map_vector.hpp"
+#include "iresearch/common/vector/string_vector.hpp"
 #include "iresearch/common/vector/struct_vector.hpp"
+#include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/database_connector/query/query_writer.hpp"
 
 namespace duckdb {
@@ -138,6 +141,40 @@ class TypeParser {
     return _text.substr(start, _pos - start);
   }
 
+  std::string Unquoted() {
+    const auto literal = Literal();
+    std::string result;
+    for (size_t i = 1; i + 1 < literal.size(); ++i) {
+      if (literal[i] != '\\') {
+        result += literal[i];
+        continue;
+      }
+      switch (const char c = literal[++i]) {
+        case 'b':
+          result += '\b';
+          break;
+        case 'f':
+          result += '\f';
+          break;
+        case 'n':
+          result += '\n';
+          break;
+        case 'r':
+          result += '\r';
+          break;
+        case 't':
+          result += '\t';
+          break;
+        case '0':
+          result += '\0';
+          break;
+        default:
+          result += c;
+      }
+    }
+    return result;
+  }
+
   int64_t Number() {
     const auto start = Skip();
     Consume('-');
@@ -222,6 +259,10 @@ class TypeParser {
       }
     } else if (name == "LowCardinality") {
       result = Child(source);
+      if (result.wire.empty() && (result.type.id() == LogicalTypeId::BOOLEAN ||
+                                  result.time == ClickHouseTime::Date32)) {
+        result.wire = source;
+      }
     } else if (name == "Array") {
       auto child = Child(source);
       result.type = LogicalType::LIST(child.type);
@@ -270,13 +311,15 @@ class TypeParser {
       result.type = LogicalType::VARCHAR;
       result.wire = "String";
     } else if (name == "Enum8" || name == "Enum16") {
+      std::vector<std::pair<int16_t, std::string>> entries;
       do {
-        Literal();
+        auto label = Unquoted();
         Expect('=');
-        Number();
+        entries.emplace_back(static_cast<int16_t>(Number()), std::move(label));
       } while (Consume(','));
       result.type = LogicalType::VARCHAR;
-      result.wire = "String";
+      result.labels =
+        std::make_shared<const ClickHouseEnum>(std::move(entries));
     } else {
       throw Unsupported{};
     }
@@ -349,6 +392,34 @@ std::string Select(std::string column, const ClickHouseType& type) {
            : absl::StrCat("CAST(", column, " AS ", type.wire, ")");
 }
 
+bool HasLabels(const ClickHouseType& type) {
+  return type.labels || absl::c_any_of(type.children, HasLabels);
+}
+
+template<typename T>
+void MapLabels(const ClickHouseEnum& labels, Vector& source, Vector& target,
+               idx_t count) {
+  UnifiedVectorFormat format;
+  source.ToUnifiedFormat(count, format);
+  const auto* values = UnifiedVectorFormat::GetData<T>(format);
+  const auto* names = FlatVector::GetData<string_t>(labels.labels);
+  auto* out = FlatVector::GetDataMutable<string_t>(target);
+  auto& validity = FlatVector::ValidityMutable(target);
+  for (idx_t row = 0; row < count; ++row) {
+    const auto index = format.sel->get_index(row);
+    if (!format.validity.RowIsValid(index)) {
+      validity.SetInvalid(row);
+      continue;
+    }
+    const int16_t value = values[index];
+    const auto it = absl::c_lower_bound(labels.values, value);
+    out[row] = it != labels.values.end() && *it == value
+                 ? names[it - labels.values.begin()]
+                 : StringVector::AddString(target, absl::StrCat(value));
+  }
+  StringVector::AddHeapReference(target, labels.labels);
+}
+
 }  // namespace
 
 std::optional<ClickHouseType> ParseClickHouseType(std::string_view text) {
@@ -359,28 +430,95 @@ std::optional<ClickHouseType> ParseClickHouseType(std::string_view text) {
   }
 }
 
+ClickHouseEnum::ClickHouseEnum(
+  std::vector<std::pair<int16_t, std::string>> entries)
+  : labels{LogicalType::VARCHAR, MaxValue<idx_t>(entries.size(), 1)} {
+  absl::c_sort(entries);
+  auto* names = FlatVector::GetDataMutable<string_t>(labels);
+  values.reserve(entries.size());
+  for (idx_t i = 0; i < entries.size(); ++i) {
+    values.push_back(entries[i].first);
+    names[i] = StringVector::AddString(labels, entries[i].second);
+  }
+}
+
 void ClickHouseColumns::Add(std::string name, std::string type,
                             bool binary_as_blob) {
   auto quoted = ClickHouseQuoteIdentifier(name);
-  auto parsed = ParseClickHouseType(type);
-  if (parsed) {
+  auto source = ParseClickHouseType(type);
+  if (source) {
     types.push_back(binary_as_blob &&
                         (type == "String" || type.starts_with("FixedString("))
                       ? LogicalType::BLOB
-                      : std::move(parsed->type));
-    selects.push_back(Select(std::move(quoted), *parsed));
+                      : source->type);
+    selects.push_back(Select(std::move(quoted), *source));
   } else {
     types.push_back(LogicalType::VARCHAR);
     selects.push_back(absl::StrCat("toString(", quoted, ")"));
   }
-  text.push_back(!parsed);
+  parsed.push_back(std::move(source));
   names.push_back(std::move(name));
   clickhouse_types.push_back(std::move(type));
 }
 
 bool ClickHouseColumns::PushdownUnsafe(idx_t column) const {
-  return text[column] ||
+  return !parsed[column] ||
          ClickHouseComparisonUnsafe(types[column], clickhouse_types[column]);
+}
+
+void ClickHouseConvert(ClientContext& context, const ClickHouseType* type,
+                       Vector& source, Vector& target, idx_t count) {
+  if (source.GetType() == target.GetType()) {
+    target.Reference(source);
+    return;
+  }
+  if (!type || !HasLabels(*type)) {
+    VectorOperations::Cast(context, source, target, count);
+    return;
+  }
+  if (type->labels) {
+    if (source.GetType().id() == LogicalTypeId::TINYINT) {
+      MapLabels<int8_t>(*type->labels, source, target, count);
+    } else {
+      MapLabels<int16_t>(*type->labels, source, target, count);
+    }
+    return;
+  }
+  source.Flatten(count);
+  FlatVector::SetValidity(target, FlatVector::Validity(source));
+  switch (target.GetType().id()) {
+    case LogicalTypeId::LIST:
+    case LogicalTypeId::MAP: {
+      std::copy_n(FlatVector::GetData<list_entry_t>(source), count,
+                  FlatVector::GetDataMutable<list_entry_t>(target));
+      const auto size = ListVector::GetListSize(source);
+      ListVector::Reserve(target, size);
+      auto& from = ListVector::GetChildMutable(source);
+      auto& to = ListVector::GetChildMutable(target);
+      if (target.GetType().id() == LogicalTypeId::LIST) {
+        ClickHouseConvert(context, &type->children[0], from, to, size);
+      } else {
+        from.Flatten(size);
+        FlatVector::SetValidity(to, FlatVector::Validity(from));
+        for (idx_t i = 0; i < 2; ++i) {
+          ClickHouseConvert(context, &type->children[i],
+                            StructVector::GetEntries(from)[i],
+                            StructVector::GetEntries(to)[i], size);
+        }
+      }
+      ListVector::SetListSize(target, size);
+      return;
+    }
+    case LogicalTypeId::STRUCT:
+      for (idx_t i = 0; i < type->children.size(); ++i) {
+        ClickHouseConvert(context, &type->children[i],
+                          StructVector::GetEntries(source)[i],
+                          StructVector::GetEntries(target)[i], count);
+      }
+      return;
+    default:
+      VectorOperations::Cast(context, source, target, count);
+  }
 }
 
 LogicalType ClickHouseSendType(const LogicalType& type) {

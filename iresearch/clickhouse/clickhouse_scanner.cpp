@@ -35,17 +35,22 @@
 #include "iresearch/formats/pushed_filters.hpp"
 #include "iresearch/main/attached_database.hpp"
 #include "iresearch/main/database_manager.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/planner/filter/expression_filter.hpp"
 
 namespace duckdb {
 namespace {
 
+constexpr idx_t kSplitRows = 1 << 20;
+
 struct ClickHouseGlobalState final : GlobalTableFunctionState {
   std::string sql;
+  std::string where;
   vector<LogicalType> types;
-  unique_ptr<ClickHouseResult> result;
+  vector<const ClickHouseType*> sources;
+  vector<std::string> tasks;
+  std::atomic<idx_t> next = 0;
   TableFilterSet local_filters;
-  PushedFilters filters;
   std::atomic<idx_t> rows = 0;
   unique_ptr<ClickHouseArrowWriter> keys;
   std::string structure;
@@ -53,7 +58,12 @@ struct ClickHouseGlobalState final : GlobalTableFunctionState {
   DataChunk found;
   std::vector<bool> seen;
 
-  idx_t MaxThreads() const final { return 1; }
+  idx_t MaxThreads() const final { return MaxValue<idx_t>(tasks.size(), 1); }
+};
+
+struct ClickHouseLocalState final : LocalTableFunctionState {
+  unique_ptr<ClickHouseResult> result;
+  PushedFilters filters;
 };
 
 bool BinaryAsBlob(ClientContext& context) {
@@ -82,8 +92,7 @@ void Output(const ClickHouseColumns& columns, vector<LogicalType>& types,
 
 std::string ScanSql(const ClickHouseBindData& bind,
                     const vector<column_t>& column_ids,
-                    optional_ptr<TableFilterSet> filters,
-                    vector<idx_t>& inexact) {
+                    std::string_view where) {
   std::string select;
   for (const auto column : column_ids) {
     absl::StrAppend(&select, select.empty() ? "" : ", ");
@@ -103,16 +112,119 @@ std::string ScanSql(const ClickHouseBindData& bind,
     absl::StrAppend(&sql, ClickHouseQuoteIdentifier(bind.database), ".",
                     ClickHouseQuoteIdentifier(bind.table));
   }
-  if (filters) {
-    if (auto where =
-          ClickHouseWhere(column_ids, *filters, bind.columns, inexact);
-        !where.empty()) {
-      absl::StrAppend(&sql, " WHERE ", where);
-    }
+  if (!where.empty()) {
+    absl::StrAppend(&sql, " WHERE ", where);
   }
   absl::StrAppend(&sql, bind.order_by_and_limit.order_by_clause,
                   bind.order_by_and_limit.limit_clause);
   return sql;
+}
+
+std::string SplitKey(const ClickHouseColumns& columns,
+                     std::string_view primary_key) {
+  auto key =
+    absl::StripAsciiWhitespace(primary_key.substr(0, primary_key.find(',')));
+  if (key.size() > 1 && key.front() == '`' && key.back() == '`') {
+    key = key.substr(1, key.size() - 2);
+  }
+  const auto column = absl::c_find(columns.names, key);
+  if (key.empty() || key.find('(') != std::string_view::npos ||
+      column == columns.names.end()) {
+    return {};
+  }
+  constexpr std::string_view kSplittable[] = {
+    "Int8",   "Int16",  "Int32", "Int64",  "UInt8",  "UInt16",
+    "UInt32", "UInt64", "Date",  "Date32", "String", "LowCardinality(String)",
+  };
+  const auto& type =
+    columns
+      .clickhouse_types[static_cast<idx_t>(column - columns.names.begin())];
+  return absl::c_linear_search(kSplittable, type) ||
+             type.starts_with("DateTime")
+           ? std::string{key}
+           : std::string{};
+}
+
+std::pair<std::string, vector<std::string>> SplitScan(
+  ClientContext& context, const ClickHouseBindData& bind, idx_t parts) {
+  const auto table = absl::StrCat(ClickHouseStringLiteral(bind.database), ", ",
+                                  ClickHouseStringLiteral(bind.table));
+  std::string key;
+  vector<std::string> bounds;
+  try {
+    ReadClickHouse(
+      context, bind.params, "splitting a scan",
+      absl::StrCat("SELECT primary_key FROM system.tables WHERE (database, "
+                   "name) = (",
+                   table, ")"),
+      [&](DataChunk& chunk) {
+        if (chunk.size() != 0) {
+          key =
+            SplitKey(bind.columns,
+                     FlatVector::GetData<string_t>(chunk.data[0])[0].AsView());
+        }
+      });
+    if (key.empty()) {
+      return {};
+    }
+    ReadClickHouse(
+      context, bind.params, "splitting a scan",
+      absl::StrCat(
+        "SELECT arrayMap(i -> toString(s[toUInt64(floor(length(s) * i / ",
+        parts, ")) + 1]), range(1, ", parts,
+        ")) FROM (SELECT arraySort(groupArray(", ClickHouseQuoteIdentifier(key),
+        ")) AS s FROM mergeTreeIndex(", table, "))"),
+      [&](DataChunk& chunk) {
+        for (idx_t row = 0; row < chunk.size(); ++row) {
+          for (const auto& bound :
+               ListValue::GetChildren(chunk.GetValue(0, row))) {
+            auto text = StringValue::Get(bound);
+            if (bounds.empty() || bounds.back() != text) {
+              bounds.push_back(std::move(text));
+            }
+          }
+        }
+      });
+  } catch (const IOException&) {
+    return {};
+  }
+  return {ClickHouseQuoteIdentifier(key), std::move(bounds)};
+}
+
+vector<std::string> ScanTasks(ClientContext& context,
+                              const ClickHouseBindData& bind,
+                              const vector<column_t>& column_ids,
+                              const ClickHouseGlobalState& state) {
+  const auto rows =
+    bind.cardinality.IsValid() ? bind.cardinality.GetIndex() : idx_t{0};
+  const auto parts = MinValue<idx_t>(
+    TaskScheduler::GetScheduler(context).NumberOfThreads(), rows / kSplitRows);
+  const auto [key, bounds] =
+    bind.table.empty() || parts < 2 ||
+        !bind.order_by_and_limit.order_by_clause.empty() ||
+        !bind.order_by_and_limit.limit_clause.empty()
+      ? std::pair<std::string, vector<std::string>>{}
+      : SplitScan(context, bind, parts);
+  if (bounds.empty()) {
+    return {state.sql};
+  }
+  vector<std::string> tasks;
+  for (idx_t i = 0; i <= bounds.size(); ++i) {
+    std::string range;
+    if (i != 0) {
+      absl::StrAppend(&range, key,
+                      " >= ", ClickHouseStringLiteral(bounds[i - 1]));
+    }
+    if (i != bounds.size()) {
+      absl::StrAppend(&range, i != 0 ? " AND " : "", key, " < ",
+                      ClickHouseStringLiteral(bounds[i]));
+    }
+    tasks.push_back(ScanSql(
+      bind, column_ids,
+      state.where.empty() ? range
+                          : absl::StrCat("(", state.where, ") AND ", range)));
+  }
+  return tasks;
 }
 
 unique_ptr<ClickHouseGlobalState> InitState(ClientContext& context,
@@ -121,12 +233,17 @@ unique_ptr<ClickHouseGlobalState> InitState(ClientContext& context,
   const auto& bind = input.bind_data->Cast<ClickHouseBindData>();
   auto state = make_uniq<ClickHouseGlobalState>();
   vector<idx_t> inexact;
-  state->sql = ScanSql(bind, input.column_ids,
-                       filter_pushdown ? input.filters : nullptr, inexact);
+  if (filter_pushdown && input.filters) {
+    state->where =
+      ClickHouseWhere(input.column_ids, *input.filters, bind.columns, inexact);
+  }
+  state->sql = ScanSql(bind, input.column_ids, state->where);
   for (const auto column : input.column_ids) {
-    state->types.push_back(column == COLUMN_IDENTIFIER_ROW_ID
-                             ? LogicalType::BIGINT
-                             : bind.columns.types[column]);
+    const bool row_id = column == COLUMN_IDENTIFIER_ROW_ID;
+    state->types.push_back(row_id ? LogicalType::BIGINT
+                                  : bind.columns.types[column]);
+    const auto* source = row_id ? nullptr : &bind.columns.parsed[column];
+    state->sources.push_back(source && *source ? &**source : nullptr);
   }
   if (!inexact.empty()) {
     for (auto& entry : *input.filters) {
@@ -137,7 +254,6 @@ unique_ptr<ClickHouseGlobalState> InitState(ClientContext& context,
             .Copy());
       }
     }
-    state->filters.Initialize(context, &state->local_filters);
   }
   return state;
 }
@@ -146,27 +262,54 @@ unique_ptr<GlobalTableFunctionState> InitScan(ClientContext& context,
                                               TableFunctionInitInput& input,
                                               bool filter_pushdown) {
   auto state = InitState(context, input, filter_pushdown);
-  state->result = make_uniq<ClickHouseResult>(
-    context, input.bind_data->Cast<ClickHouseBindData>().params,
-    ClickHouseRequest{.op = "running a scan", .sql = state->sql, .timed = true},
-    &state->types);
+  state->tasks = ScanTasks(context, input.bind_data->Cast<ClickHouseBindData>(),
+                           input.column_ids, *state);
   return state;
 }
 
-void Scan(ClientContext&, TableFunctionInput& data, DataChunk& output) {
+unique_ptr<LocalTableFunctionState> InitScanLocal(
+  ExecutionContext& context, TableFunctionInitInput&,
+  GlobalTableFunctionState* global) {
+  auto local = make_uniq<ClickHouseLocalState>();
+  auto& state = global->Cast<ClickHouseGlobalState>();
+  if (state.local_filters.HasFilters()) {
+    local->filters.Initialize(context.client, &state.local_filters);
+  }
+  return local;
+}
+
+void Scan(ClientContext& context, TableFunctionInput& data, DataChunk& output) {
   auto& state = data.global_state->Cast<ClickHouseGlobalState>();
-  while (state.result->Next(output)) {
-    state.rows.store(state.result->Rows(), std::memory_order_relaxed);
-    if (state.filters.Empty()) {
+  auto& local = data.local_state->Cast<ClickHouseLocalState>();
+  while (true) {
+    if (!local.result) {
+      const auto task = state.next.fetch_add(1, std::memory_order_relaxed);
+      if (task >= state.tasks.size()) {
+        return;
+      }
+      local.result = make_uniq<ClickHouseResult>(
+        context, data.bind_data->Cast<ClickHouseBindData>().params,
+        ClickHouseRequest{.op = "running a scan",
+                          .sql = state.tasks[task],
+                          .timed = true,
+                          .bulk = true},
+        &state.types, state.sources);
+    }
+    if (!local.result->Next(output)) {
+      local.result.reset();
+      continue;
+    }
+    state.rows.fetch_add(output.size(), std::memory_order_relaxed);
+    if (local.filters.Empty()) {
       return;
     }
     const auto count = output.size();
-    const auto approved = state.filters.Scan(output, count);
+    const auto approved = local.filters.Scan(output, count);
     if (approved == count) {
       return;
     }
     if (approved != 0) {
-      state.filters.SliceRest(output, approved);
+      local.filters.SliceRest(output, approved);
       output.SetChildCardinality(approved);
       return;
     }
@@ -219,7 +362,8 @@ OperatorResultType Lookup(ExecutionContext& context, TableFunctionInput& data,
                            "&lookup_format=ArrowStream&lookup_structure=",
                            StringUtil::URLEncode(state.structure)),
     .content_type = "",
-    .timed = true};
+    .timed = true,
+    .bulk = true};
   request.body.emplace_back(head);
   for (const auto piece : state.keys->Body()) {
     request.body.push_back(piece);
@@ -228,7 +372,8 @@ OperatorResultType Lookup(ExecutionContext& context, TableFunctionInput& data,
   const auto content_type =
     absl::StrCat("multipart/form-data; boundary=", boundary);
   request.content_type = content_type;
-  ClickHouseResult result{client, bind.params, request, &state.types};
+  ClickHouseResult result{client, bind.params, request, &state.types,
+                          state.sources};
   if (state.found.ColumnCount() == 0) {
     state.found.Initialize(client, state.types);
   }
@@ -390,6 +535,7 @@ InsertionOrderPreservingMap<string> ScanToString(
 }
 
 void SetScanCallbacks(TableFunction& function) {
+  function.init_local = InitScanLocal;
   function.required_capability = RoleCapability::Superuser;
   function.serialize = SerializeScan;
   function.deserialize = DeserializeScan;

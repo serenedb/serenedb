@@ -27,6 +27,7 @@
 #include <iresearch/clickhouse/clickhouse_types.hpp>
 #include <iresearch/clickhouse/storage/clickhouse_schema_entry.hpp>
 #include <iresearch/common/case_insensitive_map.hpp>
+#include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
 #include <memory>
 #include <string>
@@ -101,6 +102,8 @@ class ClickHouseCatalog final : public Catalog {
   case_insensitive_map_t<std::unique_ptr<ClickHouseSchemaEntry>> _schemas
     ABSL_GUARDED_BY(_schemas_mutex);
   std::vector<std::unique_ptr<ClickHouseSchemaEntry>> _retired
+    ABSL_GUARDED_BY(_schemas_mutex);
+  irs::containers::FlatHashSet<std::string> _found
     ABSL_GUARDED_BY(_schemas_mutex);
   absl::Mutex _describe_mutex;
   irs::containers::NodeHashMap<std::string, ClickHouseColumns> _describe

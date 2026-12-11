@@ -69,6 +69,7 @@ void ClickHouseCatalog::DropSchema(ClientContext& context, DropInfo& info) {
     absl::StrCat("DROP DATABASE IF EXISTS ", ClickHouseQuoteIdentifier(name));
   ClickHouseExecute(&context, params, {.op = "dropping database", .sql = sql});
   absl::MutexLock lock{&_schemas_mutex};
+  _found.erase(name);
   if (auto it = _schemas.find(name); it != _schemas.end()) {
     _retired.push_back(std::move(it->second));
     _schemas.erase(it);
@@ -81,6 +82,7 @@ void ClickHouseCatalog::ClearCache() {
     _describe.clear();
   }
   absl::MutexLock lock{&_schemas_mutex};
+  _found.clear();
   for (auto& [name, schema] : _schemas) {
     schema->ClearCache();
   }
@@ -130,11 +132,22 @@ optional_ptr<SchemaCatalogEntry> ClickHouseCatalog::LookupSchema(
   OnEntryNotFound if_not_found) {
   const auto& name = schema_lookup.GetEntryName();
   bool found = false;
-  ReadClickHouse(*transaction.context, params, "probing database",
-                 absl::StrCat("SELECT name FROM system.databases WHERE name = ",
-                              ClickHouseStringLiteral(name)),
-                 [&](DataChunk& chunk) { found |= chunk.size() != 0; });
+  {
+    absl::MutexLock lock{&_schemas_mutex};
+    found = _found.contains(name);
+  }
+  if (!found) {
+    ReadClickHouse(
+      *transaction.context, params, "probing database",
+      absl::StrCat("SELECT name FROM system.databases WHERE name = ",
+                   ClickHouseStringLiteral(name)),
+      [&](DataChunk& chunk) { found |= chunk.size() != 0; });
+  }
   if (found) {
+    {
+      absl::MutexLock lock{&_schemas_mutex};
+      _found.insert(name);
+    }
     return &Schema(name);
   }
   if (if_not_found == OnEntryNotFound::RETURN_NULL) {

@@ -45,6 +45,8 @@ namespace {
 
 constexpr size_t kErrorLimit = 64 * 1024;
 constexpr idx_t kBatchRows = 32 * STANDARD_VECTOR_SIZE;
+constexpr idx_t kBlockRows = 1 << 20;
+constexpr idx_t kBlockBytes = 16 << 20;
 
 uint16_t ParsePort(std::string_view value) {
   uint32_t port = 0;
@@ -185,9 +187,15 @@ std::string MakeUrl(optional_ptr<ClientContext> context,
     bracket ? "]" : "", ":", params.Port(),
     "/?database=", StringUtil::URLEncode(params.database),
     "&default_format=ArrowStream&output_format_arrow_string_as_string=1"
-    "&output_format_arrow_low_cardinality_as_dictionary=0"
+    "&output_format_arrow_low_cardinality_as_dictionary=1"
     "&input_format_null_as_default=0&output_format_arrow_compression_method=",
-    CompressionMethod(params.compression), request.params);
+    CompressionMethod(request.bulk ? params.compression
+                                   : ClickHouseCompression::None),
+    request.params);
+  if (request.bulk) {
+    absl::StrAppend(&url, "&max_block_size=", kBlockRows,
+                    "&preferred_block_size_bytes=", kBlockBytes);
+  }
   Value timeout;
   if (request.timed && context &&
       context->TryGetCurrentSetting("ch_statement_timeout_millis", timeout) &&
@@ -211,6 +219,10 @@ irs::http::Options MakeOptions(optional_ptr<ClientContext> context) {
 }
 
 void Align(ArrowSchema& schema, const LogicalType& type) {
+  if (schema.dictionary) {
+    Align(*schema.dictionary, type);
+    return;
+  }
   const std::string_view format = schema.format;
   switch (type.id()) {
     case LogicalTypeId::DATE:
@@ -413,23 +425,22 @@ void ClickHouseExecute(optional_ptr<ClientContext> context,
 }
 
 void ClickHouseCast(ClientContext& context, DataChunk& source,
-                    DataChunk& target, idx_t count) {
+                    DataChunk& target, idx_t count,
+                    std::span<const ClickHouseType* const> sources) {
   for (idx_t i = 0; i < target.ColumnCount(); ++i) {
-    if (source.data[i].GetType() == target.data[i].GetType()) {
-      target.data[i].Reference(source.data[i]);
-    } else {
-      VectorOperations::Cast(context, source.data[i], target.data[i], count);
-    }
+    ClickHouseConvert(context, i < sources.size() ? sources[i] : nullptr,
+                      source.data[i], target.data[i], count);
   }
   target.SetChildCardinality(count);
 }
 
-ClickHouseResult::ClickHouseResult(ClientContext& context,
-                                   const ClickHouseConnectionParams& params,
-                                   const ClickHouseRequest& request,
-                                   const vector<LogicalType>* types)
+ClickHouseResult::ClickHouseResult(
+  ClientContext& context, const ClickHouseConnectionParams& params,
+  const ClickHouseRequest& request, const vector<LogicalType>* types,
+  std::span<const ClickHouseType* const> sources)
   : _context{context},
     _exchange{&context, params, request},
+    _sources{sources},
     _state{make_uniq<ArrowArrayWrapper>(), context} {
   if (Message() != ArrowIpcMessageType::SCHEMA) {
     _exchange.Fail("the response has no Arrow schema");
@@ -505,9 +516,16 @@ ArrowIpcMessageType ClickHouseResult::Message() {
 }
 
 bool ClickHouseResult::NextBatch() {
-  const auto type = Message();
+  auto type = Message();
+  for (; type == ArrowIpcMessageType::DICTIONARY_BATCH; type = Message()) {
+    _decoder->DecodeDictionary(_message, _body);
+  }
   if (type == ArrowIpcMessageType::NONE) {
     _done = true;
+    std::array<char, 256> rest;
+    if (const auto read = _exchange.ReadUpTo(rest); read != 0) {
+      _exchange.FailWithBody({rest.data(), read});
+    }
     return false;
   }
   if (type != ArrowIpcMessageType::RECORD_BATCH) {
@@ -534,7 +552,7 @@ bool ClickHouseResult::Next(DataChunk& out) {
     _wire.Reset();
     _wire.SetChildCardinality(count);
     ArrowTableFunction::ArrowToDuckDB(_state, _arrow.GetColumns(), _wire);
-    ClickHouseCast(_context, _wire, out, count);
+    ClickHouseCast(_context, _wire, out, count, _sources);
   } else {
     out.SetChildCardinality(count);
     ArrowTableFunction::ArrowToDuckDB(_state, _arrow.GetColumns(), out);

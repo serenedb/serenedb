@@ -23,6 +23,7 @@
 #include <array>
 #include <cstdint>
 #include <iresearch/arrow/writer/column_data_collection_serializer.hpp>
+#include <iresearch/clickhouse/clickhouse_types.hpp>
 #include <iresearch/common/arrow/arrow_appender.hpp>
 #include <iresearch/common/arrow/arrow_wrapper.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
@@ -50,7 +51,7 @@ struct ClickHouseConnectionParams {
   std::string password;
   std::string database = "default";
   bool secure = false;
-  ClickHouseCompression compression = ClickHouseCompression::None;
+  ClickHouseCompression compression = ClickHouseCompression::Lz4;
 
   static ClickHouseConnectionParams Parse(std::string_view connection_string);
 
@@ -68,6 +69,7 @@ struct ClickHouseRequest {
   std::vector<std::span<const char>> body;
   std::string_view content_type;
   bool timed = false;
+  bool bulk = false;
 };
 
 class ClickHouseExchange {
@@ -103,14 +105,16 @@ void ClickHouseExecute(optional_ptr<ClientContext> context,
                        ClickHouseRequest request);
 
 void ClickHouseCast(ClientContext& context, DataChunk& source,
-                    DataChunk& target, idx_t count);
+                    DataChunk& target, idx_t count,
+                    std::span<const ClickHouseType* const> sources = {});
 
 class ClickHouseResult {
  public:
   ClickHouseResult(ClientContext& context,
                    const ClickHouseConnectionParams& params,
                    const ClickHouseRequest& request,
-                   const vector<LogicalType>* types = nullptr);
+                   const vector<LogicalType>* types = nullptr,
+                   std::span<const ClickHouseType* const> sources = {});
 
   const vector<LogicalType>& Types() const noexcept { return _types; }
   bool Next(DataChunk& out);
@@ -122,6 +126,7 @@ class ClickHouseResult {
 
   ClientContext& _context;
   ClickHouseExchange _exchange;
+  std::span<const ClickHouseType* const> _sources;
   std::string _metadata;
   ArrowIpcMessage _message;
   ArrowIpcBody _body;

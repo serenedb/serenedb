@@ -38,7 +38,7 @@ static void CheckReference(const ParsedGrammar &grammar, const ParsedGrammarRule
 		}
 		if (!grammar.GetRule(expression.text.AsView())) {
 			throw InvalidInputException("Grammar rule '%s' references missing rule '%s'", parsed_rule.name,
-			                            expression.text.GetString());
+			                            expression.text.AsView());
 		}
 	} while (false);
 	for (auto &child : expression.children) {

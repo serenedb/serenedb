@@ -23,7 +23,7 @@ Literal::Literal(LiteralKind kind_p, string text_p) : kind(kind_p), text(std::mo
 }
 
 Literal Literal::Null() {
-	return Literal(LiteralKind::NULL_LITERAL, string());
+	return Literal(LiteralKind::NULL_LITERAL, {});
 }
 
 Literal Literal::Boolean(bool value) {

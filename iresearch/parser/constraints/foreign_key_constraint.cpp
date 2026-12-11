@@ -21,13 +21,11 @@ string ForeignKeyConstraint::ToString() const {
 	if (info.type == ForeignKeyType::FK_TYPE_FOREIGN_KEY_TABLE ||
 	    info.type == ForeignKeyType::FK_TYPE_SELF_REFERENCE_TABLE) {
 		const bool has_schema = !info.schema.empty() && info.schema != DEFAULT_SCHEMA;
-		auto base = absl::StrCat("FOREIGN KEY (", absl::StrJoin(fk_columns, ", ", SQLIdentifierFormatter()),
-		                         ") REFERENCES ", has_schema ? SQLIdentifier::ToString(info.schema) : "",
-		                         has_schema ? "." : "", SQLIdentifier::ToString(info.table));
-		if (!pk_columns.empty()) {
-			absl::StrAppend(&base, "(", absl::StrJoin(pk_columns, ", ", SQLIdentifierFormatter()), ")");
-		}
-		return base;
+		const bool has_pk = !pk_columns.empty();
+		return absl::StrCat("FOREIGN KEY (", absl::StrJoin(fk_columns, ", ", SQLIdentifierFormatter()),
+		                    ") REFERENCES ", has_schema ? SQLIdentifier::ToString(info.schema) : "",
+		                    has_schema ? "." : "", SQLIdentifier::ToString(info.table), has_pk ? "(" : "",
+		                    absl::StrJoin(pk_columns, ", ", SQLIdentifierFormatter()), has_pk ? ")" : "");
 	}
 
 	return {};

@@ -65,7 +65,7 @@ string CopyInfo::CopyOptionsToString() const {
 	// We only output the format if there is a format, and it was manually set.
 	const bool output_format = !format.empty() && !is_format_auto_detected;
 	if (!output_format && options.empty() && parsed_options.empty()) {
-		return string();
+		return {};
 	}
 	auto parsed = absl::StrJoin(parsed_options, ", ", [](string *out, const auto &opt) {
 		auto &expr = opt.second;

@@ -184,7 +184,7 @@ static bool HasUnsupportedVariantKeys(const VariantNode &node) {
 	if (node.GetTypeId() == VariantLogicalType::OBJECT) {
 		identifier_set_t names;
 		for (auto &child : node.GetObjectChildren()) {
-			if (child.key.GetSize() == 0 || !names.insert(Identifier(child.key.GetString())).second ||
+			if (child.key.GetSize() == 0 || !names.insert(Identifier(child.key.AsView())).second ||
 			    HasUnsupportedVariantKeys(child.value)) {
 				return true;
 			}

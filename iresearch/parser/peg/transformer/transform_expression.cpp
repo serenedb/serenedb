@@ -2542,7 +2542,7 @@ unique_ptr<WindowExpression> PEGTransformerFactory::TransformWindowFrameContents
     PEGTransformer &transformer, optional<vector<unique_ptr<ParsedExpression>>> window_partition,
     optional<vector<OrderByNode>> order_by_clause, optional<WindowFrame> frame_clause) {
 	//! Create a dummy result to add modifiers to
-	auto result = make_uniq<WindowExpression>(string(), string(), string());
+	auto result = make_uniq<WindowExpression>("", "", "");
 	if (window_partition) {
 		result->PartitionsMutable() = std::move(*window_partition);
 	}

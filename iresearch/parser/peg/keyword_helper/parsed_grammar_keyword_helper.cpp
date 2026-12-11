@@ -22,7 +22,7 @@ static void ExpressionToKeyword(const ParsedGrammar &grammar, const string &root
 		}
 	} else {
 		throw InvalidInputException("Keyword grammar rule '%s' contains unsupported token '%s' in rule '%s'",
-		                            root_rule_name, expression.text.GetString(), rule_name);
+		                            root_rule_name, expression.text.AsView(), rule_name);
 	}
 }
 

@@ -20,7 +20,7 @@ static string IdentifierPathToSQL(const vector<Identifier> &path) {
 
 static string DottedNameToSQL(std::string_view name) {
 	if (name.empty()) {
-		return string();
+		return {};
 	}
 	return absl::StrJoin(absl::StrSplit(absl::StripSuffix(name, "."), '.'), ".", SQLIdentifierFormatter());
 }
@@ -60,7 +60,7 @@ static string ConfigClauseToSQL(const vector<string> &set_config, const vector<s
 		return absl::StrCat(" RESET ", Settings::ConfigNameToSQL(reset_config[0]));
 	}
 	if (set_config.empty()) {
-		return string();
+		return {};
 	}
 	return absl::StrCat(" SET ", Settings::ConfigToSQL(set_config[0]));
 }

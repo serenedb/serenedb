@@ -21,33 +21,20 @@ string StarExpression::ToString() const {
 		return columns ? absl::StrCat("COLUMNS(", expr->ToString(), ")") : absl::StrCat("(", expr->ToString(), ").*");
 	}
 	const bool has_relation = !relation_name.empty();
-	auto result = absl::StrCat(columns ? "COLUMNS(" : "", has_relation ? SQLIdentifier::ToString(relation_name) : "",
-	                           has_relation ? ".*" : "*");
-	if (!exclude_list.empty()) {
-		absl::StrAppend(&result, " EXCLUDE (", absl::StrJoin(exclude_list, ", ", ToStringFormatter()), ")");
-	}
-	if (!replace_list.empty()) {
-		absl::StrAppend(&result, " REPLACE (",
-		                absl::StrJoin(replace_list, ", ",
-		                              [](std::string *out, const auto &entry) {
-			                              absl::StrAppend(out, entry.second->ToString(), " AS ",
-			                                              SQLIdentifier::ToString(entry.first));
-		                              }),
-		                ")");
-	}
-	if (!rename_list.empty()) {
-		absl::StrAppend(&result, " RENAME (",
-		                absl::StrJoin(rename_list, ", ",
-		                              [](std::string *out, const auto &entry) {
-			                              absl::StrAppend(out, entry.first.ToString(), " AS ",
-			                                              SQLIdentifier::ToString(entry.second));
-		                              }),
-		                ")");
-	}
-	if (columns) {
-		result += ")";
-	}
-	return result;
+	const bool has_exclude = !exclude_list.empty();
+	const bool has_replace = !replace_list.empty();
+	const bool has_rename = !rename_list.empty();
+	const auto replaces = absl::StrJoin(replace_list, ", ", [](std::string *out, const auto &entry) {
+		absl::StrAppend(out, entry.second->ToString(), " AS ", SQLIdentifier::ToString(entry.first));
+	});
+	const auto renames = absl::StrJoin(rename_list, ", ", [](std::string *out, const auto &entry) {
+		absl::StrAppend(out, entry.first.ToString(), " AS ", SQLIdentifier::ToString(entry.second));
+	});
+	return absl::StrCat(columns ? "COLUMNS(" : "", has_relation ? SQLIdentifier::ToString(relation_name) : "",
+	                    has_relation ? ".*" : "*", has_exclude ? " EXCLUDE (" : "",
+	                    absl::StrJoin(exclude_list, ", ", ToStringFormatter()), has_exclude ? ")" : "",
+	                    has_replace ? " REPLACE (" : "", replaces, has_replace ? ")" : "",
+	                    has_rename ? " RENAME (" : "", renames, has_rename ? ")" : "", columns ? ")" : "");
 }
 
 bool StarExpression::IsStar(const ParsedExpression &a) {

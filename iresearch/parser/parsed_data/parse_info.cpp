@@ -83,7 +83,7 @@ string RoleSpec::ToString(const vector<RoleSpec> &roles) {
 string RenderOptionList(const case_insensitive_map_t<unique_ptr<ParsedExpression>> &parsed_options,
                         const unordered_map<string, Value> &options) {
 	if (parsed_options.empty() && options.empty()) {
-		return string();
+		return {};
 	}
 	auto parsed = absl::StrJoin(parsed_options, ", ", [](string *out, const auto &opt) {
 		absl::StrAppend(out, SQLIdentifier::ToString(opt.first), " ", opt.second->ToString());

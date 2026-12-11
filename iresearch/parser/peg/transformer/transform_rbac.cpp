@@ -763,7 +763,7 @@ static unique_ptr<SQLStatement> BuildGrant(PEGTransformer &transformer, ChoicePa
 		                      StringUtil::Upper(option.Cast<KeywordParseResult>().keyword));
 	}
 
-	return BuildGrantRole(transformer, form.Cast<ListParseResult>(), 0, revoke, string());
+	return BuildGrantRole(transformer, form.Cast<ListParseResult>(), 0, revoke, {});
 }
 
 unique_ptr<SQLStatement> PEGTransformerFactory::TransformGrantStatement(PEGTransformer &transformer,

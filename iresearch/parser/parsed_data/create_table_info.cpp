@@ -57,15 +57,13 @@ string CreateTableInfo::ExtraOptionsToString() const {
 }
 
 string CreateTableInfo::ToString() const {
-	auto ret = GetCreatePrefix("TABLE");
 	if (query) {
-		absl::StrAppend(&ret, QualifiedNameToString(), TableCatalogEntry::ColumnNamesToSQL(columns),
-		                ExtraOptionsToString(), " AS ", query->ToString());
-	} else {
-		absl::StrAppend(&ret, QualifiedNameToString(), TableCatalogEntry::ColumnsToSQL(columns, constraints),
-		                ExtraOptionsToString(), ";");
+		return absl::StrCat(GetCreatePrefix("TABLE"), QualifiedNameToString(),
+		                    TableCatalogEntry::ColumnNamesToSQL(columns), ExtraOptionsToString(), " AS ",
+		                    query->ToString());
 	}
-	return ret;
+	return absl::StrCat(GetCreatePrefix("TABLE"), QualifiedNameToString(),
+	                    TableCatalogEntry::ColumnsToSQL(columns, constraints), ExtraOptionsToString(), ";");
 }
 
 } // namespace duckdb

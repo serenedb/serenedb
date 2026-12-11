@@ -1340,12 +1340,16 @@ int64_t DatePart::NanosecondsOperator::Operation(dtime_ns_t input) {
 	return input.value % Interval::NANOS_PER_MINUTE;
 }
 
+template <int64_t UNIT>
+static inline int64_t FloorRemainder(int64_t value) {
+	const auto remainder = value % UNIT;
+	return remainder < 0 ? remainder + UNIT : remainder;
+}
+
 template <>
 int64_t DatePart::MicrosecondsOperator::Operation(timestamp_t input) {
 	D_ASSERT(input.IsFinite());
-	auto time = Timestamp::GetTime(input);
-	// remove everything but the second & microsecond part
-	return time.value % Interval::MICROS_PER_MINUTE;
+	return FloorRemainder<Interval::MICROS_PER_MINUTE>(input.value);
 }
 
 template <>
@@ -1425,9 +1429,7 @@ int64_t DatePart::SecondsOperator::Operation(dtime_tz_t input) {
 template <>
 int64_t DatePart::MinutesOperator::Operation(timestamp_t input) {
 	D_ASSERT(input.IsFinite());
-	auto time = Timestamp::GetTime(input);
-	// remove the hour part, and truncate to minutes
-	return (time.value % Interval::MICROS_PER_HOUR) / Interval::MICROS_PER_MINUTE;
+	return FloorRemainder<Interval::MICROS_PER_HOUR>(input.value) / Interval::MICROS_PER_MINUTE;
 }
 
 template <>
@@ -1455,7 +1457,7 @@ int64_t DatePart::MinutesOperator::Operation(dtime_tz_t input) {
 template <>
 int64_t DatePart::HoursOperator::Operation(timestamp_t input) {
 	D_ASSERT(input.IsFinite());
-	return Timestamp::GetTime(input).value / Interval::MICROS_PER_HOUR;
+	return FloorRemainder<Interval::MICROS_PER_DAY>(input.value) / Interval::MICROS_PER_HOUR;
 }
 
 template <>

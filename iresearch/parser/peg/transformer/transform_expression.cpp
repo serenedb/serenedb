@@ -817,7 +817,7 @@ static unique_ptr<ParsedExpression> ApplyIsTest(unique_ptr<ParsedExpression> exp
 		return is_expr;
 	}
 	throw InternalException("Unexpected expression encountered in IsExpression: %s",
-	                        ExpressionClassToString(is_expr->GetExpressionClass()));
+	                        magic_enum::enum_name(is_expr->GetExpressionClass()));
 }
 
 static unique_ptr<ParsedExpression> ApplyIsDistinctFromTail(unique_ptr<ParsedExpression> expr,

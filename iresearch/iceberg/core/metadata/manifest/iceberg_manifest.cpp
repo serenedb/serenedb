@@ -187,7 +187,7 @@ public:
 
 } // namespace
 
-string IcebergManifestEntryContentTypeToString(IcebergManifestEntryContentType type) {
+std::string_view IcebergManifestEntryContentTypeToString(IcebergManifestEntryContentType type) {
 	switch (type) {
 	case IcebergManifestEntryContentType::DATA:
 		return "DATA";
@@ -200,7 +200,7 @@ string IcebergManifestEntryContentTypeToString(IcebergManifestEntryContentType t
 	}
 }
 
-string IcebergManifestEntryStatusTypeToString(IcebergManifestEntryStatusType type) {
+std::string_view IcebergManifestEntryStatusTypeToString(IcebergManifestEntryStatusType type) {
 	switch (type) {
 	case IcebergManifestEntryStatusType::EXISTING:
 		return "EXISTING";

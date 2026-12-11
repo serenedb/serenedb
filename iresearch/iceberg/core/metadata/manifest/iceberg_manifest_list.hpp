@@ -66,7 +66,7 @@ enum class IcebergManifestContentType : uint8_t {
 	DELETE = 1,
 };
 
-string IcebergManifestContentTypeToString(IcebergManifestContentType type);
+std::string_view IcebergManifestContentTypeToString(IcebergManifestContentType type);
 
 struct IcebergManifestMetadata {
 public:

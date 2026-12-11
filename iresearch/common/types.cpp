@@ -386,53 +386,6 @@ const vector<LogicalType> LogicalType::AllTypes() {
 const PhysicalType ROW_TYPE = PhysicalType::INT64;
 
 // LCOV_EXCL_START
-string TypeIdToString(PhysicalType type) {
-	switch (type) {
-	case PhysicalType::BOOL:
-		return "BOOL";
-	case PhysicalType::INT8:
-		return "INT8";
-	case PhysicalType::INT16:
-		return "INT16";
-	case PhysicalType::INT32:
-		return "INT32";
-	case PhysicalType::INT64:
-		return "INT64";
-	case PhysicalType::UINT8:
-		return "UINT8";
-	case PhysicalType::UINT16:
-		return "UINT16";
-	case PhysicalType::UINT32:
-		return "UINT32";
-	case PhysicalType::UINT64:
-		return "UINT64";
-	case PhysicalType::INT128:
-		return "INT128";
-	case PhysicalType::UINT128:
-		return "UINT128";
-	case PhysicalType::FLOAT:
-		return "FLOAT";
-	case PhysicalType::DOUBLE:
-		return "DOUBLE";
-	case PhysicalType::VARCHAR:
-		return "VARCHAR";
-	case PhysicalType::INTERVAL:
-		return "INTERVAL";
-	case PhysicalType::STRUCT:
-		return "STRUCT";
-	case PhysicalType::LIST:
-		return "LIST";
-	case PhysicalType::ARRAY:
-		return "ARRAY";
-	case PhysicalType::INVALID:
-		return "INVALID";
-	case PhysicalType::BIT:
-		return "BIT";
-	case PhysicalType::UNKNOWN:
-		return "UNKNOWN";
-	}
-	return "INVALID";
-}
 // LCOV_EXCL_STOP
 
 idx_t GetTypeIdSize(PhysicalType type) {

@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/common/assert.hpp"
 #include "iresearch/common/constants.hpp"
 #include "iresearch/common/hugeint.hpp"
@@ -69,15 +71,17 @@ inline string CastStringExceptionText(std::string_view input, std::string_view t
 template <class SRC, class DST>
 static string CastExceptionText(SRC input) {
 	if (std::is_same<SRC, string_t>()) {
-		return CastStringExceptionText(ConvertToString::Operation<SRC>(input), TypeIdToString(GetTypeId<DST>()));
+		return CastStringExceptionText(ConvertToString::Operation<SRC>(input), magic_enum::enum_name(GetTypeId<DST>()));
 	}
 	if (TypeIsNumber<SRC>() && TypeIsNumber<DST>()) {
-		return "Type " + TypeIdToString(GetTypeId<SRC>()) + " with value " + ConvertToString::Operation<SRC>(input) +
-		       " can't be cast because the value is out of range for the destination type " +
-		       TypeIdToString(GetTypeId<DST>());
+		return absl::StrCat("Type ", magic_enum::enum_name(GetTypeId<SRC>()), " with value ",
+		                    ConvertToString::Operation<SRC>(input),
+		                    " can't be cast because the value is out of range for the destination type ",
+		                    magic_enum::enum_name(GetTypeId<DST>()));
 	}
-	return "Type " + TypeIdToString(GetTypeId<SRC>()) + " with value " + ConvertToString::Operation<SRC>(input) +
-	       " can't be cast to the destination type " + TypeIdToString(GetTypeId<DST>());
+	return absl::StrCat("Type ", magic_enum::enum_name(GetTypeId<SRC>()), " with value ",
+	                    ConvertToString::Operation<SRC>(input), " can't be cast to the destination type ",
+	                    magic_enum::enum_name(GetTypeId<DST>()));
 }
 
 template <class SRC>
@@ -86,7 +90,7 @@ static string CastExceptionText(SRC input, const LogicalType &target_type) {
 		return CastStringExceptionText(ConvertToString::Operation<SRC>(input), target_type.ToString());
 	}
 	return StringUtil::Format("Type %s with value %s can't be cast to the destination type %s",
-	                          TypeIdToString(GetTypeId<SRC>()), ConvertToString::Operation<SRC>(input),
+	                          magic_enum::enum_name(GetTypeId<SRC>()), ConvertToString::Operation<SRC>(input),
 	                          target_type.ToString());
 }
 
@@ -978,8 +982,8 @@ struct CastFromBitToNumeric {
 		// TODO: Allow conversion if the significant bytes of the bitstring can be cast to the target type
 		// Currently only allows bitstring -> numeric if the full bitstring fits inside the numeric type
 		if (input.GetSize() - 1 > sizeof(DST)) {
-			HandleCastError::AssignError("Bitstring doesn't fit inside of " + TypeIdToString(GetTypeId<DST>()),
-			                             parameters);
+			HandleCastError::AssignError(
+			    absl::StrCat("Bitstring doesn't fit inside of ", magic_enum::enum_name(GetTypeId<DST>())), parameters);
 			return false;
 		}
 		Bit::BitToNumeric(input, result);

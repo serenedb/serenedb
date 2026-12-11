@@ -422,7 +422,7 @@ public:
 			default:
 				throw InternalException("ENUM can only have unsigned integers (except "
 				                        "UINT64) as physical types, got %s",
-				                        TypeIdToString(type.InternalType()));
+				                        magic_enum::enum_name(type.InternalType()));
 			}
 			WriteVarchar(EnumType::GetString(type, pos));
 			break;

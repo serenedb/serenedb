@@ -32,6 +32,7 @@
 #include <cstdint>
 #include <cstring>
 #include <iresearch/common/exception.hpp>
+#include <magic_enum/magic_enum.hpp>
 #include <iresearch/common/exception/conversion_exception.hpp>
 #include <iresearch/common/logical_type_info.hpp>
 #include <iresearch/common/operator/add.hpp>
@@ -652,7 +653,7 @@ bool PgDecimalMagnitude(std::string_view data, const duckdb::LogicalType& type,
   THROW_SQL_ERROR(ERR_CODE(IsFinite(value) ? ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE
                                            : ERRCODE_FEATURE_NOT_SUPPORTED),
                   ERR_MSG("Failed to cast decimal value ", PgNumericText(value),
-                          " to type ", duckdb::TypeIdToString(type)));
+                          " to type ", magic_enum::enum_name(type)));
 }
 
 bool PgIntegerMagnitude(std::string_view data, duckdb::PhysicalType type,

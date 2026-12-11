@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include <absl/strings/str_cat.h>
 #include "iresearch/parser/parsed_expression.hpp"
 #include "iresearch/common/vector.hpp"
 
@@ -52,11 +53,13 @@ public:
 	template <class T, class BASE>
 	static string ToString(const T &entry) {
 		auto &children = entry.GetChildren();
-		string result = "(" + children[0]->ToString();
+		const auto op = ExpressionTypeToOperator(entry.GetExpressionType());
+		auto result = absl::StrCat("(", children[0]->ToString());
 		for (idx_t i = 1; i < children.size(); i++) {
-			result += " " + ExpressionTypeToOperator(entry.GetExpressionType()) + " " + children[i]->ToString();
+			absl::StrAppend(&result, " ", op, " ", children[i]->ToString());
 		}
-		return result + ")";
+		result += ")";
+		return result;
 	}
 };
 } // namespace duckdb

@@ -109,7 +109,7 @@ string LogicalOperator::ColumnBindingsToString(const vector<ColumnBinding> &bind
 // LCOV_EXCL_STOP
 
 string LogicalOperator::GetName() const {
-	return LogicalOperatorToString(type);
+	return string(LogicalOperatorToString(type));
 }
 
 InsertionOrderPreservingMap<string> LogicalOperator::ParamsToString() const {

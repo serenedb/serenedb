@@ -1,4 +1,5 @@
 #include "iresearch/common/operator/cast_operators.hpp"
+#include <absl/strings/str_cat.h>
 #include "iresearch/function/cast/default_casts.hpp"
 #include "iresearch/common/hugeint.hpp"
 #include "iresearch/common/operator/string_cast.hpp"
@@ -1155,7 +1156,7 @@ static DST CastTimestampPrecisionOperation(const SRC &input) {
 template <typename SRC, typename DST>
 static DST CastTimestampTargetOperation(const SRC &input) {
 	return CastTimestampOperation<SRC, DST>(
-	    input, StringUtil::Format("Could not convert Timestamp to %s.", TypeIdToString(GetTypeId<DST>())));
+	    input, StringUtil::Format("Could not convert Timestamp to %s.", magic_enum::enum_name(GetTypeId<DST>())));
 }
 
 template <typename SRC>
@@ -1725,8 +1726,8 @@ bool CastFromBitToNumeric::Operation(string_t input, bool &result, CastParameter
 template <>
 bool CastFromBitToNumeric::Operation(string_t input, hugeint_t &result, CastParameters &parameters) {
 	if (input.GetSize() - 1 > sizeof(hugeint_t)) {
-		HandleCastError::AssignError("Bitstring doesn't fit inside of " + TypeIdToString(GetTypeId<hugeint_t>()),
-		                             parameters);
+		HandleCastError::AssignError(
+		    absl::StrCat("Bitstring doesn't fit inside of ", magic_enum::enum_name(GetTypeId<hugeint_t>())), parameters);
 		return false;
 	}
 	Bit::BitToNumeric(input, result);
@@ -1736,8 +1737,8 @@ bool CastFromBitToNumeric::Operation(string_t input, hugeint_t &result, CastPara
 template <>
 bool CastFromBitToNumeric::Operation(string_t input, uhugeint_t &result, CastParameters &parameters) {
 	if (input.GetSize() - 1 > sizeof(uhugeint_t)) {
-		HandleCastError::AssignError("Bitstring doesn't fit inside of " + TypeIdToString(GetTypeId<uhugeint_t>()),
-		                             parameters);
+		HandleCastError::AssignError(
+		    absl::StrCat("Bitstring doesn't fit inside of ", magic_enum::enum_name(GetTypeId<uhugeint_t>())), parameters);
 		return false;
 	}
 	Bit::BitToNumeric(input, result);

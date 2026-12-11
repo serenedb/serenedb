@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/parser/parsed_expression.hpp"
 #include "iresearch/common/vector.hpp"
 #include "iresearch/common/string_util.hpp"
@@ -53,57 +55,49 @@ public:
 	template <class T, class BASE>
 	static string ToString(const T &entry) {
 		auto &children = entry.GetChildren();
-		auto op = ExpressionTypeToOperator(entry.GetExpressionType());
+		const auto op = ExpressionTypeToOperator(entry.GetExpressionType());
 		if (!op.empty()) {
 			// use the operator string to represent the operator
 			D_ASSERT(children.size() == 2);
-			return children[0]->ToString() + " " + op + " " + children[1]->ToString();
+			return absl::StrCat(children[0]->ToString(), " ", op, " ", children[1]->ToString());
 		}
+		const auto join_children = [&](std::string *result, idx_t first) {
+			for (idx_t i = first; i < children.size(); i++) {
+				absl::StrAppend(result, i > first ? ", " : "", children[i]->ToString());
+			}
+		};
 		switch (entry.GetExpressionType()) {
 		case ExpressionType::COMPARE_IN:
 		case ExpressionType::COMPARE_NOT_IN: {
-			string op_type = entry.GetExpressionType() == ExpressionType::COMPARE_IN ? " IN " : " NOT IN ";
-			string in_child = children[0]->ToString();
-			string child_list = "(";
-			for (idx_t i = 1; i < children.size(); i++) {
-				if (i > 1) {
-					child_list += ", ";
-				}
-				child_list += children[i]->ToString();
-			}
-			child_list += ")";
-			return "(" + in_child + op_type + child_list + ")";
+			auto result = absl::StrCat("(", children[0]->ToString(),
+			                           entry.GetExpressionType() == ExpressionType::COMPARE_IN ? " IN (" : " NOT IN (");
+			join_children(&result, 1);
+			result += "))";
+			return result;
 		}
-		case ExpressionType::OPERATOR_UNPACK: {
-			return StringUtil::Format("UNPACK(%s)", children[0]->ToString());
-		}
-		case ExpressionType::OPERATOR_TRY: {
-			return StringUtil::Format("TRY(%s)", children[0]->ToString());
-		}
+		case ExpressionType::OPERATOR_UNPACK:
+			return absl::StrCat("UNPACK(", children[0]->ToString(), ")");
+		case ExpressionType::OPERATOR_TRY:
+			return absl::StrCat("TRY(", children[0]->ToString(), ")");
 		case ExpressionType::OPERATOR_NOT: {
-			string result = "(";
-			result += ExpressionTypeToString(entry.GetExpressionType());
-			result += " ";
-			result += StringUtil::Join(children, children.size(), ", ",
-			                           [](const unique_ptr<BASE> &child) { return child->ToString(); });
+			auto result = absl::StrCat("(", ExpressionTypeToString(entry.GetExpressionType()), " ");
+			join_children(&result, 0);
 			result += ")";
 			return result;
 		}
 		case ExpressionType::GROUPING_FUNCTION:
 		case ExpressionType::OPERATOR_COALESCE: {
-			string result = ExpressionTypeToString(entry.GetExpressionType());
-			result += "(";
-			result += StringUtil::Join(children, children.size(), ", ",
-			                           [](const unique_ptr<BASE> &child) { return child->ToString(); });
+			auto result = absl::StrCat(ExpressionTypeToString(entry.GetExpressionType()), "(");
+			join_children(&result, 0);
 			result += ")";
 			return result;
 		}
 		case ExpressionType::OPERATOR_IS_NULL:
-			return "(" + children[0]->ToString() + " IS NULL)";
+			return absl::StrCat("(", children[0]->ToString(), " IS NULL)");
 		case ExpressionType::OPERATOR_IS_NOT_NULL:
-			return "(" + children[0]->ToString() + " IS NOT NULL)";
+			return absl::StrCat("(", children[0]->ToString(), " IS NOT NULL)");
 		case ExpressionType::ARRAY_EXTRACT:
-			return children[0]->ToString() + "[" + children[1]->ToString() + "]";
+			return absl::StrCat(children[0]->ToString(), "[", children[1]->ToString(), "]");
 		case ExpressionType::ARRAY_SLICE: {
 			string begin = children[1]->ToString();
 			if (IsEmptySliceBound(begin)) {

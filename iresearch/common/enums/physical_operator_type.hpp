@@ -143,6 +143,6 @@ enum class PhysicalOperatorType : uint8_t {
 	LOOKUP_JOIN,
 };
 
-string PhysicalOperatorToString(PhysicalOperatorType type);
+std::string_view PhysicalOperatorToString(PhysicalOperatorType type);
 
 } // namespace duckdb

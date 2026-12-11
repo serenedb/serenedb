@@ -68,7 +68,7 @@ static scalar_function_t GetScalarIntegerFunction(PhysicalType type) {
 		function = &ScalarFunction::BinaryFunction<uhugeint_t, uhugeint_t, uhugeint_t, OP>;
 		break;
 	default:
-		throw NotImplementedException("Unimplemented type for GetScalarBinaryFunction: %s", TypeIdToString(type));
+		throw NotImplementedException("Unimplemented type for GetScalarBinaryFunction: %s", magic_enum::enum_name(type));
 	}
 	return function;
 }
@@ -828,7 +828,7 @@ static scalar_function_t GetWrappingNegateFunction(PhysicalType type) {
 	case PhysicalType::UINT128:
 		return WrappingNegateFunction<uhugeint_t>;
 	default:
-		throw InternalException("Unimplemented type for GetWrappingNegateFunction: %s", TypeIdToString(type));
+		throw InternalException("Unimplemented type for GetWrappingNegateFunction: %s", magic_enum::enum_name(type));
 	}
 }
 

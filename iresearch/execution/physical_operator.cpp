@@ -26,7 +26,7 @@ PhysicalOperator::PhysicalOperator(PhysicalPlan &physical_plan, PhysicalOperator
 }
 
 string PhysicalOperator::GetName() const {
-	return PhysicalOperatorToString(type);
+	return string(PhysicalOperatorToString(type));
 }
 
 string PhysicalOperator::ToString(optional_ptr<ClientContext> context, const ProfilerPrintFormat &format) const {

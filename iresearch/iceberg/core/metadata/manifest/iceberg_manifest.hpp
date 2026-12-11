@@ -25,8 +25,8 @@ enum class IcebergManifestEntryContentType : uint8_t { DATA = 0, POSITION_DELETE
 
 enum class IcebergManifestEntryStatusType : uint8_t { EXISTING = 0, ADDED = 1, DELETED = 2 };
 
-string IcebergManifestEntryContentTypeToString(IcebergManifestEntryContentType type);
-string IcebergManifestEntryStatusTypeToString(IcebergManifestEntryStatusType type);
+std::string_view IcebergManifestEntryContentTypeToString(IcebergManifestEntryContentType type);
+std::string_view IcebergManifestEntryStatusTypeToString(IcebergManifestEntryStatusType type);
 
 //! Combined partition information for a single partition field in a data file
 struct IcebergExtendedPartitionInfo {

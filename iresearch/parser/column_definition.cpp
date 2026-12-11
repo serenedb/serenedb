@@ -1,4 +1,5 @@
 #include "iresearch/parser/column_definition.hpp"
+#include <absl/strings/str_cat.h>
 #include "iresearch/parser/parsed_expression_iterator.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/cast_expression.hpp"
@@ -177,9 +178,9 @@ string ColumnDefinition::ToSQLString() const {
 		result += " DEFAULT(" + DefaultValue().ToString() + ")";
 	}
 	if (CompressionType() != CompressionType::COMPRESSION_AUTO) {
-		result += " USING COMPRESSION " + CompressionTypeToString(CompressionType());
+		absl::StrAppend(&result, " USING COMPRESSION ", CompressionTypeToString(CompressionType()));
 		if (compression_level != 0) {
-			result += "(compression_level = " + to_string(compression_level) + ")";
+			absl::StrAppend(&result, "(compression_level = ", compression_level, ")");
 		}
 	}
 	return result;

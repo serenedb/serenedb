@@ -39,7 +39,7 @@ string ProgressVerifier::OperatorName(const PhysicalOperator &op) {
 		// table functions implement progress individually - attribute to the function
 		return StringUtil::Upper(op.Cast<PhysicalTableScan>().function.GetName().GetIdentifierName());
 	}
-	return PhysicalOperatorToString(op.type);
+	return string(PhysicalOperatorToString(op.type));
 }
 
 bool ProgressVerifier::FailsQuery(ProgressInvariant invariant) {

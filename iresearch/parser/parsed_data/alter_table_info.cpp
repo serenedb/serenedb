@@ -1,4 +1,5 @@
 #include "iresearch/parser/parsed_data/alter_table_info.hpp"
+#include <absl/strings/str_cat.h>
 
 #include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/common/string_util.hpp"
@@ -711,7 +712,7 @@ string AddColumnInfo::ToString() const {
 		result += this->new_column.DefaultValue().ToString();
 	}
 	if (this->new_column.CompressionType() != CompressionType::COMPRESSION_AUTO) {
-		result += " USING COMPRESSION " + CompressionTypeToString(this->new_column.CompressionType());
+		absl::StrAppend(&result, " USING COMPRESSION ", CompressionTypeToString(this->new_column.CompressionType()));
 	}
 	result += ";";
 	return result;

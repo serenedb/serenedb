@@ -148,7 +148,7 @@ static DeserializeResult DeserializeDecimal(const string_t &blob, const LogicalT
 	}
 	default:
 		throw InternalException("DeserializeDecimal not implemented for physical type '%s'",
-		                        TypeIdToString(physical_type));
+		                        magic_enum::enum_name(physical_type));
 	}
 }
 

@@ -41,7 +41,7 @@ static void SetGenericCopyOptionExpression(GenericCopyOption &copy_option, uniqu
 				copy_option.children.push_back(Value(child->Cast<ColumnRefExpression>().GetColumnName()));
 			} else {
 				throw InternalException("Unexpected expression type %s encountered for GenericCopyOption",
-				                        ExpressionClassToString(child->GetExpressionClass()));
+				                        magic_enum::enum_name(child->GetExpressionClass()));
 			}
 		}
 	} else if (expression->GetExpressionType() == ExpressionType::FUNCTION) {

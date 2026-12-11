@@ -1,4 +1,5 @@
 #include "iresearch/postgres/storage/postgres_catalog_set.hpp"
+#include <absl/strings/str_cat.h>
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/catalog/catalog.hpp"
 
@@ -166,13 +167,13 @@ optional_ptr<CatalogEntry> PostgresCatalogSet::ReloadEntry(PostgresTransaction &
 
 void PostgresCatalogSet::DropEntry(PostgresTransaction &transaction, DropInfo &info) {
 	auto entry_name = info.GetQualifiedName().Name().GetIdentifierName();
-	string drop_query = "DROP ";
-	drop_query += CatalogTypeToString(info.type) + " ";
+	auto drop_query = absl::StrCat("DROP ", CatalogTypeToString(info.type), " ");
 	if (info.if_not_found == OnEntryNotFound::RETURN_NULL) {
 		drop_query += " IF EXISTS ";
 	}
 	if (!info.GetQualifiedName().Schema().empty() && info.type != CatalogType::SCHEMA_ENTRY) {
-		drop_query += PostgresUtils::WriteIdentifier(info.GetQualifiedName().Schema().GetIdentifierName()) + ".";
+		absl::StrAppend(&drop_query,
+		                PostgresUtils::WriteIdentifier(info.GetQualifiedName().Schema().GetIdentifierName()), ".");
 	}
 	drop_query += PostgresUtils::WriteIdentifier(entry_name);
 	if (info.cascade) {

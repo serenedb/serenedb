@@ -26,7 +26,7 @@
 
 namespace duckdb {
 
-string IcebergManifestContentTypeToString(IcebergManifestContentType type) {
+std::string_view IcebergManifestContentTypeToString(IcebergManifestContentType type) {
 	switch (type) {
 	case IcebergManifestContentType::DATA:
 		return "DATA";

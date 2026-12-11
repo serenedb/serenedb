@@ -1,4 +1,5 @@
 #include "iresearch/common/exception.hpp"
+#include <absl/strings/str_cat.h>
 #include "iresearch/common/query_location.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/to_string.hpp"
@@ -258,10 +259,10 @@ ObjectSizeException::ObjectSizeException(std::string_view msg) : Exception(Excep
 }
 
 OutOfRangeException::OutOfRangeException(const double value, const PhysicalType orig_type, const PhysicalType new_type)
-    : Exception(ExceptionType::OUT_OF_RANGE, "Type " + TypeIdToString(orig_type) + " with value " + to_string(value) +
-                                                 " can't be cast because the value is out of range "
-                                                 "for the destination type " +
-                                                 TypeIdToString(new_type)) {
+    : Exception(ExceptionType::OUT_OF_RANGE,
+                absl::StrCat("Type ", magic_enum::enum_name(orig_type), " with value ", to_string(value),
+                             " can't be cast because the value is out of range for the destination type ",
+                             magic_enum::enum_name(new_type))) {
 }
 
 ConnectionException::ConnectionException(std::string_view msg) : Exception(ExceptionType::CONNECTION, msg) {

@@ -24,8 +24,6 @@
 
 #include <array>
 #include <cstdint>
-#include <cstring>
-#include <iresearch/utils/string_utils.hpp>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -68,23 +66,15 @@ class FrameReader {
   }
 
  private:
-  // Copy the first `n` readable bytes (which may span chunks) into `dst`.
-  void CopyInto(uint8_t* dst, size_t n) const {
-    size_t offset = 0;
-    for (const auto buffer : _recv.ReadableView(n)) {
-      std::memcpy(dst + offset, buffer.data(), buffer.size());
-      offset += buffer.size();
-    }
-  }
-
   std::optional<size_t> PeekTotalLength(FrameKind kind) const {
     const size_t offset = kind == FrameKind::Typed ? 1 : 0;
     const size_t header = offset + sizeof(uint32_t);
-    if (_recv.ReadableSize() < header) {
+    const auto head = _recv.ReadableView(header);
+    if (head.Empty()) {
       return std::nullopt;
     }
     std::array<uint8_t, 1 + sizeof(uint32_t)> bytes;
-    CopyInto(bytes.data(), header);
+    head.CopyTo(bytes.data());
     return offset + absl::big_endian::Load32(bytes.data() + offset);
   }
 
@@ -92,6 +82,8 @@ class FrameReader {
   // Linearization buffer for a frame that spans recv chunks (resized on demand,
   // reused across frames); the parser needs a contiguous payload.
   std::string _scratch;
+  // How far the frame that has not fully arrived was already walked.
+  message::ReadCursor _wait;
 };
 
 inline Frame FrameReader::TryAssemble(FrameKind kind, uint32_t max_len) {
@@ -122,13 +114,9 @@ inline Frame FrameReader::TryAssemble(FrameKind kind, uint32_t max_len) {
     if (length > max_len) {
       return Frame{.status = FrameStatus::TooLarge};
     }
-    if (_recv.ReadableSize() >= *total) {
-      // Uninitialized resize -- CopyInto overwrites every byte, so skip the
-      // value-init memset; capacity is reused across spanning frames.
-      irs::utils::StrResizeAmortized(_scratch, *total);
-      CopyInto(reinterpret_cast<uint8_t*>(_scratch.data()), *total);
+    if (const auto view = _recv.ReadableView(*total, _wait); !view.Empty()) {
+      const auto flat = view.Copy(_scratch);
       _recv.Consume(*total);
-      const std::string_view flat{_scratch.data(), *total};
       const auto split = ParseFrame(flat, kind, max_len);
       return Frame{
         .payload = split.payload,

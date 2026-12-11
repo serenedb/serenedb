@@ -1,5 +1,4 @@
 #include "iresearch/parser/parsed_data/sample_options.hpp"
-#include "iresearch/common/enum_util.hpp"
 #include "iresearch/common/to_string.hpp"
 
 namespace duckdb {

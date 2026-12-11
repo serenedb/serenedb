@@ -1109,7 +1109,7 @@ JoinOrderExtraction RelationManager::ExtractEdges(LogicalOperator &op,
 		}
 		if (current.children.size() != 2 || !JoinIsReorderable(current, in_recursive_cte)) {
 			throw InternalException("Could not map operator %s into the extracted join-order tree",
-			                        EnumUtil::ToChars(current.type));
+			                        magic_enum::enum_name(current.type));
 		}
 
 		auto left = extract_operator_tree(*current.children[0]);
@@ -1133,7 +1133,7 @@ JoinOrderExtraction RelationManager::ExtractEdges(LogicalOperator &op,
 				operator_type = JoinOrderOperatorType::ANTI;
 				break;
 			default:
-				throw InternalException("Unexpected reorderable join type %s", EnumUtil::ToChars(join.join_type));
+				throw InternalException("Unexpected reorderable join type %s", magic_enum::enum_name(join.join_type));
 			}
 		}
 

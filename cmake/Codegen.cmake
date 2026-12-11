@@ -36,31 +36,6 @@ function(sdb_add_codegen)
         DEPENDS ${irs}/common/metrics.json
     )
 
-    set(enum_dirs
-        catalog
-        common
-        execution
-        formats
-        function
-        logging
-        main
-        optimizer
-        original
-        parallel
-        parser
-        planner
-        storage
-        transaction
-    )
-    list(TRANSFORM enum_dirs PREPEND ${irs}/)
-    list(TRANSFORM enum_dirs APPEND /*.hpp)
-    file(GLOB_RECURSE enum_headers CONFIGURE_DEPENDS ${enum_dirs})
-    sdb_codegen(
-        generate_enum_util.py
-        OUTPUT ${SDB_GENERATED}/common/enum_util.hpp ${SDB_GENERATED}/common/enum_util.cpp
-        DEPENDS ${enum_headers}
-    )
-
     file(
         GLOB settings_scripts
         CONFIGURE_DEPENDS
@@ -119,7 +94,6 @@ function(sdb_add_codegen)
     set(serialization_sources)
     foreach(dir IN ITEMS storage/serialization parquet json)
         file(GLOB jsons CONFIGURE_DEPENDS ${irs}/${dir}/*.json)
-        list(FILTER jsons EXCLUDE REGEX "_enums\\.json$")
         foreach(json IN LISTS jsons)
             cmake_path(GET json STEM name)
             list(APPEND serialization_jsons ${json})
@@ -136,12 +110,6 @@ function(sdb_add_codegen)
     )
     list(FILTER serialization_sources INCLUDE REGEX "/storage/serialization/")
     set(SDB_STORAGE_SERIALIZATION_SOURCES ${serialization_sources} PARENT_SCOPE)
-
-    sdb_codegen(
-        generate_enums.py
-        OUTPUT ${SDB_GENERATED}/json/json_enums.hpp ${SDB_GENERATED}/json/json_enums.cpp
-        DEPENDS ${irs}/json/json_enums.json
-    )
 
     sdb_codegen(
         generate_util.py

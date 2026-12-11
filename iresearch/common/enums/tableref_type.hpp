@@ -10,6 +10,8 @@
 
 #include "iresearch/common/constants.hpp"
 
+#include <magic_enum/magic_enum.hpp>
+
 namespace duckdb {
 
 //===--------------------------------------------------------------------===//
@@ -32,3 +34,16 @@ enum class TableReferenceType : uint8_t {
 };
 
 } // namespace duckdb
+
+namespace magic_enum {
+
+template <>
+constexpr customize::customize_t
+customize::enum_name<duckdb::TableReferenceType>(duckdb::TableReferenceType value) noexcept {
+	if (value == duckdb::TableReferenceType::EMPTY_FROM) {
+		return "EMPTY";
+	}
+	return default_tag;
+}
+
+} // namespace magic_enum

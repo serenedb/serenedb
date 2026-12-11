@@ -894,18 +894,6 @@ bool RoleMatches(const AuthToken& token, std::string_view role,
   return token.value == role;
 }
 
-void ResolveHost(const Ruleset& ruleset, const ip::address& client,
-                 HostLookup& host) {
-  for (const auto& rule : ruleset.rules) {
-    if (rule.address.kind == AddrMatcher::Kind::Hostname) {
-      HostName(host, client);
-    } else if (rule.address.kind == AddrMatcher::Kind::SameHost ||
-               rule.address.kind == AddrMatcher::Kind::SameNet) {
-      Interfaces(host);
-    }
-  }
-}
-
 Decision Decide(std::span<const Rule> rules, const ClientInfo& client,
                 HostLookup& host, MembershipFn is_member) {
   for (const auto& rule : rules) {

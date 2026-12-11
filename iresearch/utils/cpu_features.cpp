@@ -20,13 +20,7 @@
 
 #include "iresearch/utils/cpu_features.hpp"
 
-#include <absl/strings/str_cat.h>
-#include <absl/strings/str_format.h>
-
 #include <cstdint>
-#include <cstdio>
-#include <cstdlib>
-#include <string>
 
 #if defined(__x86_64__)
 #include <cpuid.h>
@@ -67,132 +61,120 @@ CpuFeatures DetectCpuFeatures() noexcept {
   return features;
 }
 
-void CheckCpuFeatures(std::string_view program) {
-  std::string missing;
-  [[maybe_unused]] const auto require = [&](bool supported,
-                                            std::string_view name) {
-    if (!supported) {
-      absl::StrAppend(&missing, " ", name);
-    }
-  };
+#if defined(__x86_64__)
+using enum CpuidRegister;
+using enum CpuState;
+#endif
+
+constinit const RequiredCpuFeature kRequiredCpuFeatures[] = {
 #if defined(__x86_64__)
 #ifdef __SSE3__
-  require(__builtin_cpu_supports("sse3"), "SSE3");
+  {"SSE3", 1, kEcx, bit_SSE3},
 #endif
 #ifdef __SSSE3__
-  require(__builtin_cpu_supports("ssse3"), "SSSE3");
+  {"SSSE3", 1, kEcx, bit_SSSE3},
 #endif
 #ifdef __SSE4_1__
-  require(__builtin_cpu_supports("sse4.1"), "SSE4.1");
+  {"SSE4.1", 1, kEcx, bit_SSE4_1},
 #endif
 #ifdef __SSE4_2__
-  require(__builtin_cpu_supports("sse4.2"), "SSE4.2");
+  {"SSE4.2", 1, kEcx, bit_SSE4_2},
 #endif
 #ifdef __POPCNT__
-  require(__builtin_cpu_supports("popcnt"), "POPCNT");
+  {"POPCNT", 1, kEcx, bit_POPCNT},
 #endif
 #ifdef __GCC_HAVE_SYNC_COMPARE_AND_SWAP_16
-  require(__builtin_cpu_supports("cx16"), "CMPXCHG16B");
+  {"CMPXCHG16B", 1, kEcx, bit_CMPXCHG16B},
 #endif
 #ifdef __LAHF_SAHF__
-  uint32_t eax = 0, ebx = 0, ecx = 0, edx = 0;
-  require(
-    __get_cpuid(0x80000001, &eax, &ebx, &ecx, &edx) && (ecx & bit_LAHF_LM),
-    "LAHF-SAHF");
+  {"LAHF-SAHF", 0x80000001, kEcx, bit_LAHF_LM},
 #endif
 #ifdef __PCLMUL__
-  require(__builtin_cpu_supports("pclmul"), "PCLMULQDQ");
+  {"PCLMULQDQ", 1, kEcx, bit_PCLMULQDQ},
 #endif
 #ifdef __AES__
-  require(__builtin_cpu_supports("aes"), "AES");
+  {"AES", 1, kEcx, bit_AES},
 #endif
 #ifdef __XSAVE__
-  require(__builtin_cpu_supports("xsave"), "XSAVE");
+  {"XSAVE", 1, kEcx, bit_XSAVE},
 #endif
 #ifdef __AVX__
-  require(__builtin_cpu_supports("avx"), "AVX");
+  {"AVX", 1, kEcx, bit_AVX, kAvx},
 #endif
 #ifdef __AVX2__
-  require(__builtin_cpu_supports("avx2"), "AVX2");
+  {"AVX2", 7, kEbx, bit_AVX2, kAvx},
 #endif
 #ifdef __BMI__
-  require(__builtin_cpu_supports("bmi"), "BMI1");
+  {"BMI1", 7, kEbx, bit_BMI},
 #endif
 #ifdef __BMI2__
-  require(__builtin_cpu_supports("bmi2"), "BMI2");
+  {"BMI2", 7, kEbx, bit_BMI2},
 #endif
 #ifdef __F16C__
-  require(__builtin_cpu_supports("f16c"), "F16C");
+  {"F16C", 1, kEcx, bit_F16C, kAvx},
 #endif
 #ifdef __FMA__
-  require(__builtin_cpu_supports("fma"), "FMA");
+  {"FMA", 1, kEcx, bit_FMA, kAvx},
 #endif
 #ifdef __LZCNT__
-  require(__builtin_cpu_supports("lzcnt"), "LZCNT");
+  {"LZCNT", 0x80000001, kEcx, bit_LZCNT},
 #endif
 #ifdef __MOVBE__
-  require(__builtin_cpu_supports("movbe"), "MOVBE");
+  {"MOVBE", 1, kEcx, bit_MOVBE},
 #endif
 #ifdef __AVX512F__
-  require(__builtin_cpu_supports("avx512f"), "AVX512F");
+  {"AVX512F", 7, kEbx, bit_AVX512F, kAvx512},
 #endif
 #ifdef __AVX512BW__
-  require(__builtin_cpu_supports("avx512bw"), "AVX512BW");
+  {"AVX512BW", 7, kEbx, bit_AVX512BW, kAvx512},
 #endif
 #ifdef __AVX512CD__
-  require(__builtin_cpu_supports("avx512cd"), "AVX512CD");
+  {"AVX512CD", 7, kEbx, bit_AVX512CD, kAvx512},
 #endif
 #ifdef __AVX512DQ__
-  require(__builtin_cpu_supports("avx512dq"), "AVX512DQ");
+  {"AVX512DQ", 7, kEbx, bit_AVX512DQ, kAvx512},
 #endif
 #ifdef __AVX512VL__
-  require(__builtin_cpu_supports("avx512vl"), "AVX512VL");
+  {"AVX512VL", 7, kEbx, bit_AVX512VL, kAvx512},
 #endif
 #ifdef __AVX512VBMI__
-  require(__builtin_cpu_supports("avx512vbmi"), "AVX512VBMI");
+  {"AVX512VBMI", 7, kEcx, bit_AVX512VBMI, kAvx512},
 #endif
 #ifdef __AVX512VBMI2__
-  require(__builtin_cpu_supports("avx512vbmi2"), "AVX512VBMI2");
+  {"AVX512VBMI2", 7, kEcx, bit_AVX512VBMI2, kAvx512},
 #endif
 #elif defined(__aarch64__) && defined(__linux__)
-  const auto hwcap = getauxval(AT_HWCAP);
 #ifdef __ARM_FEATURE_CRC32
-  require(hwcap & HWCAP_CRC32, "CRC32");
+  {"CRC32", HWCAP_CRC32},
 #endif
 #ifdef __ARM_FEATURE_AES
-  require(hwcap & HWCAP_AES, "AES");
-  require(hwcap & HWCAP_PMULL, "PMULL");
+  {"AES", HWCAP_AES},
+  {"PMULL", HWCAP_PMULL},
 #endif
 #ifdef __ARM_FEATURE_SHA2
-  require(hwcap & HWCAP_SHA1, "SHA1");
-  require(hwcap & HWCAP_SHA2, "SHA2");
+  {"SHA1", HWCAP_SHA1},
+  {"SHA2", HWCAP_SHA2},
 #endif
 #ifdef __ARM_FEATURE_ATOMICS
-  require(hwcap & HWCAP_ATOMICS, "LSE");
+  {"LSE", HWCAP_ATOMICS},
 #endif
 #ifdef __ARM_FEATURE_QRDMX
-  require(hwcap & HWCAP_ASIMDRDM, "RDM");
+  {"RDM", HWCAP_ASIMDRDM},
 #endif
 #ifdef __ARM_FEATURE_DOTPROD
-  require(hwcap & HWCAP_ASIMDDP, "DOTPROD");
+  {"DOTPROD", HWCAP_ASIMDDP},
 #endif
 #ifdef __ARM_FEATURE_FP16_SCALAR_ARITHMETIC
-  require(hwcap & HWCAP_FPHP, "FP16");
+  {"FP16", HWCAP_FPHP},
 #endif
 #ifdef __ARM_FEATURE_FP16_VECTOR_ARITHMETIC
-  require(hwcap & HWCAP_ASIMDHP, "ASIMDHP");
+  {"ASIMDHP", HWCAP_ASIMDHP},
 #endif
 #ifdef __ARM_FEATURE_RCPC
-  require(hwcap & HWCAP_LRCPC, "RCPC");
+  {"RCPC", HWCAP_LRCPC},
 #endif
 #endif
-  if (missing.empty()) {
-    return;
-  }
-  program.remove_prefix(program.rfind('/') + 1);
-  absl::FPrintF(stderr, "%s cannot run on this CPU: it lacks%s\n", program,
-                missing);
-  std::exit(EXIT_FAILURE);
-}
+  {},
+};
 
 }  // namespace irs

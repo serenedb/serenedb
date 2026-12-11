@@ -4337,7 +4337,7 @@ void PhysicalCopyToFile::FlushBatch(ClientContext &context, GlobalSinkState &gst
 			           {{"file", ready_file_state->path},
 			            {"rows", to_string(batch_analyzer.current_batch_size)},
 			            {"size", to_string(batch_analyzer.current_batch_size_bytes)},
-			            {"reason", EnumUtil::ToString(batch_analyzer.ToReason())}});
+			            {"reason", magic_enum::enum_name(batch_analyzer.ToReason())}});
 			if (UsesLegacyCopyBatchAPI(function)) {
 				FlushLegacyCopyBatch(context, function, *bind_data, *ready_file_state, *prepared_batch);
 			} else {

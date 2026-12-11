@@ -89,7 +89,7 @@ static void ReplaceInOperator(unique_ptr<ParsedExpression> &expr, expression_lis
 	}
 	if (!allowed) {
 		throw BinderException("*COLUMNS() can not be used together with the '%s' operator",
-		                      EnumUtil::ToString(operator_expr.GetExpressionType()));
+		                      magic_enum::enum_name(operator_expr.GetExpressionType()));
 	}
 
 	// Replace children

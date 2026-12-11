@@ -47,6 +47,8 @@ Only one backup runs at a time. A second `pg_backup_start` fails with `a backup 
 
 At startup the server sees `backup_label`, brings the copy to the state it had when `pg_backup_start` returned, and renames the label to `backup_label.old`: it starts from the snapshot the backup kept, drops the WAL that the copy holds, and removes the segment files that snapshot does not use. If the server stops while doing so, start it again: the restore resumes. A copy without the snapshot the label names is refused.
 
+Since a restore drops what its WAL directory holds, it starts only with the `wal` directory copied with the server directory or, with `--wal_directory`, an empty directory. A restore whose WAL directory holds the WAL of a server, such as the one the backup was taken from, is refused before it changes anything.
+
 <DocCallout type="attention">
 Never start a file-by-file copy without its `backup_label`. Its files were copied at different moments, the server cannot tell such a copy apart from a server directory that crashed, and it may refuse to start or start on inconsistent data. [Volume snapshots](#volume-snapshots) are taken at one moment and need no label.
 </DocCallout>
@@ -73,7 +75,7 @@ The segment files the backup's snapshot uses stay until `pg_backup_stop`: the fi
 
 ## A server directory on an object store
 
-When the server directory is on S3 or another object store, `pg_backup_start` copies its snapshot inside the store, without downloading it. Between `pg_backup_start` and `pg_backup_stop`, copy every object under the server directory's prefix to a new prefix with any S3 tool, then store the `labelfile` text as the object `backup_label` under the new prefix. A server started on the new prefix, with its own WAL directory, restores the backup as in [Restoring](#restoring).
+When the server directory is on S3 or another object store, `pg_backup_start` copies its snapshot inside the store, without downloading it. Between `pg_backup_start` and `pg_backup_stop`, copy every object under the server directory's prefix to a new prefix with any S3 tool, then store the `labelfile` text as the object `backup_label` under the new prefix. A server started on the new prefix, with an empty WAL directory of its own, restores the backup as in [Restoring](#restoring).
 
 ## Monitoring
 

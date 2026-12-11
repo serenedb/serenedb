@@ -804,7 +804,7 @@ TEST(ColTextKernelsTest, DictionaryFiltersKeepTheRowsOfAcceptedCodes) {
                 break;
               }
             }
-            const auto kept = verdicts.KeepAccepted(codes, rows, count);
+            const auto kept = verdicts.KeepAccepted(codes, rows, count, span);
             ASSERT_EQ(kept, expected.size());
             for (duckdb::idx_t i = 0; i < kept; ++i) {
               ASSERT_EQ(rows.get_index(i), expected[i]) << "at " << i;

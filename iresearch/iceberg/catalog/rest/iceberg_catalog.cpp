@@ -441,7 +441,7 @@ void IcebergCatalog::ParseNamespaceSeparator() {
 	if (!namespace_separator_property) {
 		return;
 	}
-	namespace_separator = *namespace_separator_property;
+	namespace_separator = StringUtil::URLDecode(*namespace_separator_property);
 }
 
 void IcebergCatalog::GetConfig(ClientContext &context, IcebergEndpointType &endpoint_type) {

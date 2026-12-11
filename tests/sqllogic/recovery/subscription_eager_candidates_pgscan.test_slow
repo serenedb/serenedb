@@ -1,7 +1,16 @@
 control substitution on
 
 statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS rcand_${__DATABASE__} (TYPE postgres);
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgdb_${__DATABASE__} (TYPE postgres);
+
+statement ok
+CALL postgres_execute('pgdb_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__}', use_transaction = false);
+
+statement ok
+DETACH pgdb_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' AS rcand_${__DATABASE__} (TYPE postgres);
 
 
 statement ok
@@ -17,7 +26,7 @@ CREATE TABLE rcand_rows (id INTEGER);
 
 
 statement ok
-CREATE SUBSCRIPTION rcand_sub CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER} options=''-c logical_decoding_work_mem=64kB''' PUBLICATION rcand_pub WITH (slot_name = 'rcand_sub', streaming = on);
+CREATE SUBSCRIPTION rcand_sub CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER} options=''-c logical_decoding_work_mem=64kB''' PUBLICATION rcand_pub WITH (slot_name = 'rcand_sub', streaming = on);
 
 
 query ok retry 120 backoff 250ms
@@ -137,3 +146,12 @@ CALL postgres_execute('rcand_${__DATABASE__}', 'DO $$ BEGIN DROP PUBLICATION rca
 
 statement ok
 DETACH rcand_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgdb_${__DATABASE__} (TYPE postgres);
+
+statement ok
+CALL postgres_execute('pgdb_${__DATABASE__}', 'DROP DATABASE ${__DATABASE__} WITH (FORCE)', use_transaction = false);
+
+statement ok
+DETACH pgdb_${__DATABASE__};

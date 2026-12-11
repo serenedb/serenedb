@@ -49,7 +49,7 @@ void PostgresTransaction::Rollback() {
 		try {
 			con.Execute(GetContext(), "ROLLBACK");
 		} catch (const std::exception &) {
-			if (PQstatus(con.GetConn()) == CONNECTION_OK) {
+			if (con.GetConn().IsOpen()) {
 				throw;
 			}
 		}
@@ -127,8 +127,8 @@ unique_ptr<PostgresResult> PostgresTransaction::Query(const string &query, const
 			transaction_start += ";\n";
 			return con.Query(GetContext(), transaction_start + query);
 		}
-		// PQexecParams allows a single command only -- start the transaction
-		// separately.
+		// The extended protocol allows a single command only -- start the
+		// transaction separately.
 		con.Execute(GetContext(), transaction_start);
 		return con.Query(GetContext(), query, params);
 	}

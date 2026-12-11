@@ -29,6 +29,7 @@
 #include <iresearch/execution/column_binding_resolver.hpp>
 #include <iresearch/execution/expression_executor.hpp>
 #include <iresearch/optimizer/optimizer.hpp>
+#include <iresearch/pg/types/logical.hpp>
 #include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/planner/expression/bound_columnref_expression.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>
@@ -38,7 +39,6 @@
 #include <utility>
 
 #include "connector/column_id.h"
-#include "pg/types/logical.h"
 
 namespace sdb::connector {
 namespace {
@@ -175,7 +175,7 @@ bool DependsOnSession(const duckdb::LogicalType& type) {
     return t.id() == duckdb::LogicalTypeId::TIMESTAMP_TZ ||
            t.id() == duckdb::LogicalTypeId::TIMESTAMP_TZ_NS ||
            t.id() == duckdb::LogicalTypeId::TIME_TZ ||
-           t.id() == duckdb::LogicalTypeId::VARIANT || pg::IsRegLike(t);
+           t.id() == duckdb::LogicalTypeId::VARIANT || irs::pg::IsRegLike(t);
   });
 }
 

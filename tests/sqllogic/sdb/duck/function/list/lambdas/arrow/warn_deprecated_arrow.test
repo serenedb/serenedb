@@ -13,7 +13,7 @@ SELECT list_reduce([1, 2, 3], (x, y) -> x + y);
 6
 
 query
-SELECT log_level, message[0:37] FROM sdb_logs
+SELECT log_level, message[0:37] FROM sdb_logs WHERE message LIKE 'Deprecated lambda arrow%'
 ----
 
 # Normal lambda, should not log
@@ -26,7 +26,7 @@ SELECT list_reduce([1, 2, 3], lambda x, y: x + y);
 6
 
 query
-SELECT log_level, message[0:37] FROM sdb_logs
+SELECT log_level, message[0:37] FROM sdb_logs WHERE message LIKE 'Deprecated lambda arrow%'
 ----
 
 # Bind Error, should not log
@@ -37,7 +37,7 @@ SELECT [split('01:08:22', ':'), x -> CAST (x AS INTEGER)];
 
 
 query
-SELECT log_level, message[0:37] FROM sdb_logs
+SELECT log_level, message[0:37] FROM sdb_logs WHERE message LIKE 'Deprecated lambda arrow%'
 ----
 
 # Should not log if JSON bind
@@ -47,5 +47,5 @@ SELECT (SELECT (JSON '{ "key" : "value" }')->k AS v FROM (SELECT 'key' AS k) key
 "value"
 
 query
-SELECT log_level, message[0:37] FROM sdb_logs
+SELECT log_level, message[0:37] FROM sdb_logs WHERE message LIKE 'Deprecated lambda arrow%'
 ----

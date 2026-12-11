@@ -42,7 +42,7 @@
 #include <iresearch/parallel/task.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/parallel/task_scheduler_queue.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/parallel_for.hpp>
 #include <limits>
 #include <map>
@@ -118,7 +118,7 @@ void Register(duckdb::Connection& con, duckdb::ScalarFunction function) {
 }
 
 TEST(DuckDBThreads, SessionValueCapsItsQueries) {
-  auto& db = irs::DuckDBEngine::Instance().instance();
+  auto& db = irs::Runtime::Get().Db();
   auto& scheduler = duckdb::TaskScheduler::GetScheduler(db);
   const auto threads = scheduler.NumberOfThreads();
   duckdb::Connection con{db};
@@ -497,7 +497,7 @@ TEST(DuckDBScheduler, LightTaskDoesNotWaitForHeavyTasks) {
 }
 
 TEST(DuckDBScheduler, LightTaskDoesNotWaitForJoinWithoutOutput) {
-  auto& db = irs::DuckDBEngine::Instance().instance();
+  auto& db = irs::Runtime::Get().Db();
   auto& scheduler = duckdb::TaskScheduler::GetScheduler(db);
   const auto threads = scheduler.NumberOfThreads();
   duckdb::Connection con{db};

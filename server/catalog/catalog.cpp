@@ -98,8 +98,8 @@ class BuiltinWrappers final : public duckdb::DefaultGenerator {
 
   duckdb::unique_ptr<duckdb::CatalogEntry> CreateDefaultEntry(
     duckdb::CatalogTransaction, const duckdb::Identifier& name) final {
-    const auto* wrapper =
-      pg::FindSystemObject(pg::kForeignDataWrappers, name.GetIdentifierName());
+    const auto* wrapper = irs::pg::FindSystemObject(pg::kForeignDataWrappers,
+                                                    name.GetIdentifierName());
     if (!wrapper) {
       return nullptr;
     }
@@ -353,7 +353,7 @@ void SereneDBCatalog::Initialize(bool) {
                        : pg::PublicSchemaPermissions();
   info.oid = GetAttached().IsTemporary()
                ? duckdb::DatabaseManager::Get(GetDatabase()).NextOid()
-               : pg::kPgPublicSchema;
+               : irs::pg::kPgPublicSchema;
   BaseCatalog::CreateSchema(data, info);
   MountSystemSchemas(*this);
 }

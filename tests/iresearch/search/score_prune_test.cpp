@@ -22,6 +22,7 @@
 
 #include <iresearch/index/index_features.hpp>
 #include <iresearch/index/norm.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/detail/column_collector.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
 #include <iresearch/search/filters/filter.hpp>
@@ -31,7 +32,6 @@
 #include <iresearch/search/scorers/scorer.hpp>
 #include <iresearch/search/scorers/tfidf.hpp>
 #include <iresearch/types.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/index_utils.hpp>
 #include <iresearch/utils/type_limits.hpp>
 

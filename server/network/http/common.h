@@ -24,7 +24,7 @@
 #include <string>
 #include <string_view>
 
-#include "server/utils/message_sequence_view.h"
+#include "server/utils/message_buffer.h"
 
 namespace sdb::network::http {
 

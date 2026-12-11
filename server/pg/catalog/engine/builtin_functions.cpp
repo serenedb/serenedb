@@ -40,6 +40,7 @@
 #include <iresearch/function/macro_function.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/database_manager.hpp>
+#include <iresearch/pg/types/mapping.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/static_strings.hpp>
 #include <tuple>
@@ -48,12 +49,14 @@
 #include "pg/catalog/builtin/builtin.h"
 #include "pg/catalog/engine/registry.h"
 #include "pg/catalog/oids.h"
-#include "pg/types/mapping.h"
+
+using irs::pg::kInvalidOid;
+using irs::pg::kUnknown;
 
 namespace sdb::pg {
 namespace {
 
-static_assert(kMaxSystem == duckdb::DatabaseManager::FIRST_OID);
+static_assert(irs::pg::kMaxSystem == duckdb::DatabaseManager::FIRST_OID);
 static_assert(kFirstBuiltinFunction <
               duckdb::DatabaseManager::FIRST_SYSTEM_OID);
 
@@ -78,7 +81,7 @@ static_assert(absl::c_is_sorted(kPgProcIdentities,
                                   return Identity(lhs) < Identity(rhs);
                                 }));
 static_assert(absl::c_all_of(kPgProcIdentities, [](const auto& row) {
-  return row.oid < kMinSystem;
+  return row.oid < irs::pg::kMinSystem;
 }));
 
 duckdb::idx_t PgProcOid(const BuiltinFunction& function) {
@@ -97,7 +100,7 @@ duckdb::idx_t PgProcOid(const BuiltinFunction& function) {
 }
 
 duckdb::idx_t TypeOid(const duckdb::LogicalType& type) {
-  return type.IsComplete() ? CatalogTypeOid(type) : kUnknown;
+  return type.IsComplete() ? irs::pg::CatalogTypeOid(type) : kUnknown;
 }
 
 std::vector<duckdb::idx_t> ArgTypes(
@@ -202,11 +205,11 @@ void VisitBuiltinOverloads(duckdb::ClientContext& context, Visit&& visit) {
           .oid = kInvalidOid,
           .name = std::string{name},
           .nsp = schema == irs::StaticStrings::kInformationSchema
-                   ? kPgInformationSchema
-                   : kPgCatalogSchema,
+                   ? irs::pg::kPgInformationSchema
+                   : irs::pg::kPgCatalogSchema,
           .kind = kind,
           .lang = kPgInternalLanguage,
-          .rettype = retset ? kRecord : rettype,
+          .rettype = retset ? irs::pg::kRecord : rettype,
           .argtypes = std::move(argtypes),
           .retset = retset,
           .strict = strict,
@@ -289,7 +292,7 @@ void VisitBuiltinOverloads(duckdb::ClientContext& context, Visit&& visit) {
               duckdb::MacroType::TABLE_MACRO);
       collect(duckdb::CatalogType::PRAGMA_FUNCTION_ENTRY, std::nullopt);
     });
-  for (const auto& schema : kSystemNamespaces) {
+  for (const auto& schema : irs::pg::kSystemNamespaces) {
     for (const auto kind :
          {duckdb::MacroType::SCALAR_MACRO, duckdb::MacroType::TABLE_MACRO}) {
       VisitSystemFunctions(
@@ -309,7 +312,8 @@ std::vector<BuiltinFunction> CollectBuiltinFunctions(
   for (const auto& proc : BuiltinProcs()) {
     functions.emplace_back(
       static_cast<duckdb::idx_t>(proc.oid), std::string{proc.name},
-      kPgCatalogSchema, proc.kind, static_cast<duckdb::idx_t>(proc.lang),
+      irs::pg::kPgCatalogSchema, proc.kind,
+      static_cast<duckdb::idx_t>(proc.lang),
       static_cast<duckdb::idx_t>(proc.rettype),
       std::vector<duckdb::idx_t>{proc.argtypes.begin(),
                                  proc.argtypes.begin() + proc.nargs},
@@ -323,7 +327,7 @@ std::vector<BuiltinFunction> CollectBuiltinFunctions(
     overloads, [](const BuiltinOverload& lhs, const BuiltinOverload& rhs) {
       return lhs.key < rhs.key;
     });
-  std::bitset<kMinSystem> matched;
+  std::bitset<irs::pg::kMinSystem> matched;
   auto next = kFirstBuiltinFunction;
   for (auto& overload : overloads) {
     const auto pg = overload.exact ? PgProcOid(overload.function) : kInvalidOid;
@@ -336,7 +340,7 @@ std::vector<BuiltinFunction> CollectBuiltinFunctions(
     functions.emplace_back(std::move(overload.function));
   }
   SDB_ASSERT(next <= duckdb::DatabaseManager::FIRST_SYSTEM_OID);
-  absl::c_sort(functions, kByOid);
+  absl::c_sort(functions, irs::pg::kByOid);
   SDB_ASSERT(absl::c_adjacent_find(functions, [](const BuiltinFunction& lhs,
                                                  const BuiltinFunction& rhs) {
                return lhs.oid == rhs.oid;

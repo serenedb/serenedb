@@ -30,10 +30,10 @@
 #include <atomic>
 #include <cstdint>
 #include <exception>
-#include <iresearch/common/http_util.hpp>
 #include <iresearch/common/types/vector.hpp>
 #include <iresearch/function/function.hpp>
 #include <iresearch/function/scalar_function.hpp>
+#include <iresearch/http/client.hpp>
 #include <iresearch/main/client_context_state.hpp>
 #include <limits>
 #include <memory>
@@ -198,8 +198,9 @@ class AIQuery final : public duckdb::ClientContextState {
  public:
   struct Target {
     Endpoint endpoint;
-    duckdb::unique_ptr<duckdb::HTTPParams> params;
-    duckdb::HTTPHeaders headers;
+    irs::http::Options options;
+    std::vector<std::pair<std::string, std::string>> owned_headers;
+    std::vector<irs::http::Header> headers;
   };
 
   static AIQuery& Get(duckdb::ClientContext& context);

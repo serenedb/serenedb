@@ -2,7 +2,6 @@
 
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/file_opener.hpp"
-#include "iresearch/main/http/http_util.hpp"
 #include "iresearch/execution/physical_operator.hpp"
 #include "iresearch/logging/file_system_logger.hpp"
 #include "iresearch/main/attached_database.hpp"
@@ -82,51 +81,6 @@ LogicalType HTTPLogType::GetLogType() {
 	LogicalType result_type;
 	child_list_t<LogicalType> child_list = {{"request", request_type}, {"response", response_type}};
 	return LogicalType::STRUCT(child_list);
-}
-
-static Value CreateHTTPHeadersValue(const HTTPHeaders &headers) {
-	vector<Value> keys;
-	vector<Value> values;
-	for (const auto &header : headers) {
-		keys.emplace_back(header.first);
-		values.emplace_back(header.second);
-	}
-	return Value::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR, keys, values);
-}
-
-static Value HTTPStatusToLogValue(HTTPStatusCode status) {
-	const auto name = magic_enum::enum_name(status);
-	if (name.empty()) {
-		return Value(to_string(static_cast<uint16_t>(status)));
-	}
-	return Value(name);
-}
-
-string HTTPLogType::ConstructLogMessage(BaseRequest &request, optional_ptr<HTTPResponse> response) {
-	child_list_t<Value> request_child_list = {
-	    {"type", Value(magic_enum::enum_name(request.type))},
-	    {"url", Value(request.url)},
-	    {"headers", CreateHTTPHeadersValue(request.headers)},
-	    {"start_time", request.have_request_timing ? Value::TIMESTAMP(request.request_system_start) : Value()},
-	    {"duration_ms",
-	     request.have_request_timing
-	         ? Value::BIGINT(TimePoint::ElapsedMillis(request.request_monotonic_start, request.request_monotonic_end))
-	         : Value()},
-	    {"request_body_length", request.request_body_length ? Value::UBIGINT(request.request_body_length) : Value()}};
-	auto request_value = Value::STRUCT(request_child_list);
-	Value response_value;
-	if (response) {
-		child_list_t<Value> response_child_list = {
-		    {"status", HTTPStatusToLogValue(response->status)},
-		    {"reason", Value(response->reason.empty() ? response->GetRequestError() : response->reason)},
-		    {"headers", CreateHTTPHeadersValue(response->headers)},
-		};
-		response_value = Value::STRUCT(response_child_list);
-	}
-
-	child_list_t<Value> child_list = {{"request", request_value}, {"response", response_value}};
-
-	return Value::STRUCT(child_list).ToString();
 }
 
 //===--------------------------------------------------------------------===//

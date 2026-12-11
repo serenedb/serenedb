@@ -24,6 +24,7 @@
 #include <iresearch/execution/physical_operator.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/parallel/interrupt.hpp>
+#include <iresearch/pg/serialize.hpp>
 #include <mutex>
 #include <optional>
 #include <vector>
@@ -31,7 +32,6 @@
 #include "absl/container/inlined_vector.h"
 #include "network/cpu_resumer.h"
 #include "network/pg/wire_frames.h"
-#include "pg/serialize.h"
 #include "server/utils/message_buffer.h"
 
 namespace duckdb {
@@ -91,8 +91,8 @@ class WireSinkContext {
   // Set by the hook when it takes this context; the session gates the wire
   // drain on it (a non-QUERY_RESULT statement leaves the context unused).
   bool engaged = false;
-  std::vector<sdb::pg::VarFormat> formats;
-  sdb::pg::SerializationContext proto;
+  std::vector<irs::pg::VarFormat> formats;
+  irs::pg::SerializationContext proto;
   // Normal SELECT emits DataRow; COPY ... TO STDOUT emits PGCOPY rows
   // (CopyBinary) or PG-text rows (CopyText). The session brackets a COPY
   // stream -- CopyOutResponse before, trailer (binary) + CopyDone after --
@@ -130,7 +130,7 @@ class WireSinkContext {
     context.reset();
     announce_rowdesc = false;
     engaged = false;
-    proto = sdb::pg::SerializationContext{};
+    proto = irs::pg::SerializationContext{};
     row_encoding = RowEncoding::DataRow;
     copy_binary_header = false;
     duckdb_rendering = false;

@@ -400,7 +400,7 @@ class ServiceSet:
 
     def _start_clickhouse(self):
         fixtures_sql = FIXTURES / "clickhouse" / "01_init.sql"
-        name = self._run("clickhouse", CLICKHOUSE_IMAGE, ports=(9000,), extra=[
+        name = self._run("clickhouse", CLICKHOUSE_IMAGE, ports=(8123,), extra=[
             "-e", "CLICKHOUSE_SKIP_USER_SETUP=1",
             "--health-cmd", 'clickhouse-client --query "SELECT 1"',
             "--health-interval", "5s", "--health-timeout", "3s", "--health-retries", "3",
@@ -419,8 +419,16 @@ class ServiceSet:
             return out.isdigit() and int(out) >= 3
 
         _wait("clickhouse fixtures", loaded, 60)
-        port = self._port(name, 9000)
-        _wait("clickhouse native protocol", lambda: _clickhouse_answers(self.host, port), 60)
+        port = self._port(name, 8123)
+
+        def answering():
+            try:
+                with urllib.request.urlopen(f"http://{self.host}:{port}/ping", timeout=3) as r:
+                    return r.status == 200
+            except Exception:
+                return False
+
+        _wait("clickhouse http interface", answering, 60)
         self.env.update(CHHOST=self.host, CHPORT=port, CHUSER="default")
 
     def logs(self):
@@ -510,29 +518,6 @@ def _s3_presign(host, port, bucket, key, access, secret, region="us-east-1", exp
     to_sign = f"AWS4-HMAC-SHA256\n{stamp}\n{scope}\n{hashlib.sha256(request.encode()).hexdigest()}"
     return f"http://{host}:{port}{path}?{query}&X-Amz-Signature=" + \
         hmac.new(signing, to_sign.encode(), hashlib.sha256).hexdigest()
-
-
-def _clickhouse_answers(host, port):
-    def uv(n):
-        out = bytearray()
-        while True:
-            b = n & 0x7F
-            n >>= 7
-            out.append(b | 0x80 if n else b)
-            if not n:
-                return bytes(out)
-
-    def us(s):
-        b = s.encode()
-        return uv(len(b)) + b
-
-    try:
-        with socket.create_connection((host, int(port)), 2) as s:
-            s.sendall(uv(0) + us("readycheck") + uv(24) + uv(8) + uv(54448) + us("default")
-                      + us("default") + us(""))
-            return bool(s.recv(1))
-    except OSError:
-        return False
 
 
 def biglake_env():

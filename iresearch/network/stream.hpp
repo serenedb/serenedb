@@ -1,0 +1,235 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
+
+#include <absl/base/thread_annotations.h>
+#include <absl/container/inlined_vector.h>
+#include <absl/synchronization/mutex.h>
+#include <openssl/ssl.h>
+
+#include <atomic>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <iresearch/network/asio_ns.hpp>
+#include <iresearch/network/io_executor.hpp>
+#include <memory>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+
+namespace irs::network {
+
+using Clock = std::chrono::steady_clock;
+
+struct TlsOptions {
+  bool verify = true;
+  bool verify_host = true;
+  bool sni = true;
+  std::string_view ca_file;
+  std::string_view crl_file;
+  std::string_view crl_dir;
+  std::string_view cert_file;
+  std::string_view key_file;
+  std::string_view key_password;
+  std::string_view alpn;
+  int32_t min_version = 0;
+  int32_t max_version = 0;
+};
+
+std::string EndPointBinding(X509* certificate);
+
+class Stream final {
+ public:
+  using Socket = asio_ns::generic::stream_protocol::socket;
+  using Buffers = absl::InlinedVector<asio_ns::const_buffer, 8>;
+
+  enum class Status : uint8_t {
+    Done,
+    Again,
+    End,
+    Failed,
+  };
+
+  static constexpr size_t kInputSize = 64 * 1024;
+  static constexpr size_t kWarmBytes = 128 * 1024;
+  static constexpr size_t kLineBytes = 64;
+
+  explicit Stream(IoExecutor& io);
+  ~Stream();
+
+  Stream(const Stream&) = delete;
+  Stream& operator=(const Stream&) = delete;
+
+  Socket& Lowest() noexcept { return _socket; }
+  IoExecutor& Executor() noexcept { return _io; }
+  bool IsOpen() const noexcept { return _socket.is_open(); }
+  bool IsTls() const noexcept { return _ssl != nullptr; }
+  bool ReadsInto() const noexcept { return _ssl == nullptr && !_injected; }
+  SSL* Tls() const noexcept { return _ssl; }
+  void Close() noexcept;
+
+  void SetTimeouts(Clock::duration stall, Clock::time_point deadline =
+                                            Clock::time_point::max()) noexcept {
+    _stall = stall;
+    _deadline = deadline;
+  }
+
+  bool Connect(std::string_view host, uint16_t port);
+  bool Connect(const asio_ns::ip::tcp::endpoint& remote,
+               const asio_ns::ip::address& local);
+  bool ConnectUnix(std::string_view path);
+  bool StartTls(std::string_view host, uint16_t port,
+                const TlsOptions& options);
+  bool CertificateRequested() const noexcept { return _certificate_requested; }
+  bool Alive();
+  bool WaitReadable(Clock::time_point until);
+  void Wake();
+  ptrdiff_t ReadSome(std::span<char> into);
+  bool ReadExactly(std::span<char> into);
+  bool Write(std::span<const asio_ns::const_buffer> pieces);
+
+  bool AcceptTls(SSL_CTX* context);
+  void Inject(std::span<const char> bytes);
+  Status TryHandshake();
+  Status TryRead(std::span<char> into, size_t& read);
+  Status TryWrite(Buffers& rest);
+  size_t PendingOutput() const noexcept { return _output.size(); }
+  bool ReadArmed() const noexcept {
+    return _read_armed.load(std::memory_order_acquire);
+  }
+  bool WriteArmed() const noexcept {
+    return _write_armed.load(std::memory_order_acquire);
+  }
+
+  template<typename Handler>
+  void ArmRead(std::span<char> into, Handler&& handler) {
+    ArmRead(
+      into, [](const asio_ns::error_code&, size_t) {},
+      std::forward<Handler>(handler));
+  }
+
+  template<typename Deliver, typename Handler>
+  void ArmRead(std::span<char> into, Deliver&& deliver, Handler&& handler) {
+    _read_armed.store(true, std::memory_order_relaxed);
+    auto target = asio_ns::buffer(into.data(), into.size());
+    if (_ssl != nullptr || _injected) {
+      _input_begin = 0;
+      _input_end = 0;
+      target = asio_ns::buffer(_input.get(), kInputSize);
+    }
+    _socket.async_read_some(
+      target, [this, deliver = std::forward<Deliver>(deliver),
+               handler = std::forward<Handler>(handler)](
+                const asio_ns::error_code& ec, size_t read) mutable {
+        _received += read;
+        if (_ssl != nullptr || _injected) {
+          _input_end = read;
+          _input_eof = ec == asio_ns::error::eof;
+        }
+        deliver(ec, read);
+        _read_armed.store(false, std::memory_order_release);
+        handler(ec, read);
+      });
+  }
+
+  template<typename Handler>
+  void ArmWrite(Buffers& rest, Handler&& handler) {
+    _write_armed.store(true, std::memory_order_relaxed);
+    auto done = [this, handler = std::forward<Handler>(handler)](
+                  const asio_ns::error_code& ec, size_t written) mutable {
+      _sent += written;
+      _inflight.clear();
+      _write_armed.store(false, std::memory_order_release);
+      handler(ec, written);
+    };
+    if (_ssl != nullptr) {
+      _inflight.swap(_output);
+      asio_ns::async_write(_socket, asio_ns::buffer(_inflight),
+                           std::move(done));
+    } else {
+      asio_ns::async_write(_socket, rest, std::move(done));
+      rest.clear();
+    }
+  }
+
+  void Cancel() noexcept;
+
+  size_t BytesSent() const noexcept { return _sent; }
+  size_t BytesReceived() const noexcept { return _received; }
+  bool TimedOut() const noexcept { return _timed_out; }
+  const std::string& Error() const noexcept { return _error; }
+  const asio_ns::error_code& ErrorCode() const noexcept { return _code; }
+  bool Fail(std::string_view what);
+  bool Fail(std::string_view what, const asio_ns::error_code& ec);
+
+ private:
+  friend struct TlsGlue;
+
+  template<typename Arm>
+  asio_ns::error_code AwaitUntil(Arm&& arm, Clock::time_point deadline,
+                                 size_t& bytes, bool& expired);
+  template<typename Arm>
+  asio_ns::error_code Await(Arm&& arm, size_t& bytes);
+  asio_ns::error_code AwaitReady(asio_ns::socket_base::wait_type wait);
+  void PostWakeCancel() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_wake_mutex);
+  asio_ns::error_code Open(
+    const asio_ns::generic::stream_protocol::endpoint& endpoint,
+    const asio_ns::generic::stream_protocol::endpoint* local = nullptr);
+  bool FailErrno(std::string_view what, int error);
+  bool Settle();
+  Status RunTls(int result);
+  size_t TakeInput(char* out, size_t size) noexcept;
+  int ReadCipher(char* out, int size, BIO* bio);
+  int WriteCipher(const char* in, int size);
+  bool StartSsl(SSL_CTX* context);
+
+  IoExecutor& _io;
+  Socket _socket;
+  SSL* _ssl = nullptr;
+  std::unique_ptr<char[]> _input;
+  size_t _input_begin = 0;
+  size_t _input_end = 0;
+  bool _input_eof = false;
+  bool _injected = false;
+  bool _timed_out = false;
+  bool _certificate_requested = false;
+  std::atomic<bool> _read_armed = false;
+  std::atomic<bool> _write_armed = false;
+  absl::Mutex _wake_mutex;
+  size_t _wake_cancels ABSL_GUARDED_BY(_wake_mutex) = 0;
+  bool _waiting ABSL_GUARDED_BY(_wake_mutex) = false;
+  bool _woken ABSL_GUARDED_BY(_wake_mutex) = false;
+  Clock::duration _stall = Clock::duration::max();
+  Clock::time_point _deadline = Clock::time_point::max();
+  int _io_errno = 0;
+  const char* _io_what = "";
+  asio_ns::error_code _code;
+  std::string _output;
+  std::string _inflight;
+  std::string _peer;
+  std::string _error;
+  size_t _sent = 0;
+  size_t _received = 0;
+};
+
+}  // namespace irs::network

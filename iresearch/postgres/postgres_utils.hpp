@@ -8,19 +8,26 @@
 
 #pragma once
 
-#include <mutex>
-
 #include "iresearch/duckdb.hpp"
 #include "iresearch/main/client_context.hpp"
-#include <libpq-fe.h>
+#include "iresearch/pg/client.hpp"
 #include "iresearch/postgres/postgres_version.hpp"
 #include "iresearch/main/secret/secret_manager.hpp"
+
+namespace irs::pg {
+struct RemoteType;
+struct SerializationContext;
+class ChunkSerializer;
+} // namespace irs::pg
 
 namespace duckdb {
 class PostgresSchemaEntry;
 class PostgresTransaction;
 
+using Oid = uint32_t;
+
 struct PostgresTypeData {
+	Oid type_oid = 0;
 	int64_t type_modifier = 0;
 	string type_name;
 	string type_schema;
@@ -34,28 +41,12 @@ struct PostgresTypeData {
 };
 
 struct PostgresTypeConfig {
-	bool array_as_varchar = false;
-	bool numeric_as_varchar = false;
 	bool numeric_nan_as_null = true;
 
 	static PostgresTypeConfig FromContext(optional_ptr<ClientContext> context);
 };
 
-enum class PostgresTypeAnnotation {
-	STANDARD,
-	CAST_TO_VARCHAR,
-	NUMERIC_AS_DOUBLE,
-	CTID,
-	JSONB,
-	FIXED_LENGTH_CHAR,
-	GEOM_POINT,
-	GEOM_LINE,
-	GEOM_LINE_SEGMENT,
-	GEOM_BOX,
-	GEOM_PATH,
-	GEOM_POLYGON,
-	GEOM_CIRCLE
-};
+enum class PostgresTypeAnnotation { STANDARD, CAST_TO_VARCHAR, FIXED_LENGTH_CHAR };
 
 struct PostgresType {
 	idx_t oid = 0;
@@ -66,32 +57,40 @@ struct PostgresType {
 enum class PostgresCopyFormat { AUTO = 0, BINARY = 1, TEXT = 2 };
 
 struct PostgresCopyState {
+	PostgresCopyState();
+	~PostgresCopyState();
+
 	PostgresCopyFormat format = PostgresCopyFormat::AUTO;
 	bool has_null_byte_replacement = false;
 	string null_byte_replacement;
+	unique_ptr<irs::pg::SerializationContext> context;
+	unique_ptr<irs::pg::ChunkSerializer> serializer;
+	std::vector<irs::pg::RemoteType> remote_types;
+	vector<int32_t> srids;
+	DataChunk wire;
+	bool header = false;
 
 	void Initialize(ClientContext &context);
 };
 
 enum class PostgresIsolationLevel { READ_COMMITTED, REPEATABLE_READ, SERIALIZABLE };
 
-enum class PostgresConnectCheck { THROW_ON_CONNECTION_BAD, RETURN_ON_CONNECTION_BAD };
-
 class PostgresUtils {
 public:
-	static PGconn *PGConnect(const string &dsn, const string &attach_path);
+	static constexpr Oid FIRST_GENBKI_OBJECT_ID = 10000;
+
+	static void PGConnect(irs::pg::Connection &connection, const string &dsn, const string &attach_path);
 
 	static bool UseInformationSchemaIntrospection(optional_ptr<ClientContext> context);
 	static bool StalenessQueryEnabled(ClientContext &context);
 	static string GetCustomStalenessQuery(ClientContext &context);
 	static string DataTypeToTypeName(const string &data_type);
 	static LogicalType ToPostgresType(const LogicalType &input);
+	static bool IsBuiltinType(const LogicalType &type);
 	static LogicalType TypeToLogicalType(optional_ptr<PostgresTransaction> transaction,
-	                                     optional_ptr<PostgresSchemaEntry> schema,
-	                                     const PostgresTypeConfig &type_config, const PostgresTypeData &input,
+	                                     optional_ptr<PostgresSchemaEntry> schema, const PostgresTypeData &input,
 	                                     PostgresType &postgres_type);
 	static string TypeToString(const LogicalType &input);
-	static string PostgresOidToName(uint32_t oid);
 	static uint32_t ToPostgresOid(const LogicalType &input);
 	static uint32_t TypeNameToPostgresOid(const string &type_name);
 	static bool SupportedPostgresOid(const LogicalType &input);
@@ -110,11 +109,6 @@ public:
 	static string WriteIdentifier(const string &identifier);
 
 private:
-	static mutex libpq_init_lock;
-	static bool libpq_connect_succeeded_at_least_once;
-
-	static PGconn *PGConnectInternal(const string &dsn, const string &attach_path, PostgresConnectCheck check);
-
 	static string EscapeQuotes(const string &text, char quote);
 	static string WriteQuoted(const string &text, char quote);
 };

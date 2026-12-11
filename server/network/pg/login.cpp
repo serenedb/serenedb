@@ -28,8 +28,8 @@
 #include <iresearch/common/types/timestamp.hpp>
 #include <iresearch/main/config.hpp>
 #include <iresearch/main/database.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/store/storage.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
 #include <span>
 
@@ -56,8 +56,7 @@ bool IsRoleMember(std::string_view member, std::string_view group) {
 
 std::string LocalUserName(uint32_t uid) {
   const auto passwd = irs::ReadWhole<std::string>(
-    duckdb::QueryContext{},
-    irs::DuckDBEngine::Instance().instance().GetInternalFileSystem(),
+    duckdb::QueryContext{}, irs::Runtime::Get().Db().GetInternalFileSystem(),
     "/etc/passwd");
   for (std::string_view line : absl::StrSplit(passwd, '\n')) {
     const auto field = [&] {
@@ -81,8 +80,7 @@ std::string LocalUserName(uint32_t uid) {
 }
 
 std::vector<std::string> ReloadAuthConfig() {
-  auto& config =
-    duckdb::DBConfig::GetConfig(irs::DuckDBEngine::Instance().instance());
+  auto& config = duckdb::DBConfig::GetConfig(irs::Runtime::Get().Db());
   std::vector<std::string> errors;
   std::string text;
   if (auto error = hba::LoadHbaFile(text); error.empty()) {

@@ -30,6 +30,7 @@
 #include <chrono>
 #include <iresearch/main/connection.hpp>
 #include <iresearch/main/query_result.hpp>
+#include <iresearch/pg/types/float.hpp>
 #include <memory>
 #include <optional>
 #include <string_view>
@@ -46,7 +47,6 @@
 #include "network/http/prepared_source.h"
 #include "network/http/result_texts.h"
 #include "pg/connection_context.h"
-#include "pg/types/float.h"
 #include "utils/json_builder.h"
 
 namespace sdb::network::http::es {
@@ -73,7 +73,7 @@ int64_t TookMs(std::chrono::steady_clock::time_point start) {
 }
 
 void AppendScore(sdb::utils::JsonBuilder& sb, float score) {
-  char buffer[sdb::pg::kNumberStrMaxLen];
+  char buffer[irs::pg::kNumberStrMaxLen];
   const auto* end =
     duckdb::NumberText::WriteFloat<duckdb::NumberText::Postgres>(score, buffer);
   sb.AppendRaw(std::string_view{buffer, static_cast<size_t>(end - buffer)});

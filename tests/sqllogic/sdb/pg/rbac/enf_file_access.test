@@ -101,7 +101,7 @@ DETAIL: Only roles with privileges of the "pg_read_server_files" role may read s
 
 connection c_ved user=efa_vedernikoff password=efa_pw
 statement error
-SELECT count(*) FROM read_postgres_binary('${__TEST_DIR__}/efa_numbers.csv', columns = {'v': 'VARCHAR'}), efa_sink;
+SELECT count(*) FROM read_binary('${__TEST_DIR__}/efa_numbers.csv', columns = {'v': 'VARCHAR'}), efa_sink;
 ----
 db error: ERROR: permission denied to access "<slt:ignore>/efa_numbers.csv"
 DETAIL: Only roles with privileges of the "pg_read_server_files" role may read server files and URLs.

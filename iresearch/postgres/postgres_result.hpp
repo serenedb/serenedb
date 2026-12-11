@@ -10,63 +10,57 @@
 
 #include "iresearch/postgres/postgres_utils.hpp"
 
+#include <absl/strings/numbers.h>
+
 namespace duckdb {
 
 class PostgresResult {
 public:
-	PostgresResult(PGresult *res_p) : res(res_p) {
-	}
-	~PostgresResult() {
-		if (res) {
-			PQclear(res);
-		}
-	}
-	PGresult *res = nullptr;
+	irs::pg::Result result;
 
 public:
 	string GetString(idx_t row, idx_t col) {
-		D_ASSERT(res);
 		return string(GetValueInternal(row, col));
 	}
 	string_t GetStringRef(idx_t row, idx_t col) {
-		return string_t(GetValueInternal(row, col), PQgetlength(res, row, col));
+		auto value = GetValueInternal(row, col);
+		return string_t(value.data(), static_cast<uint32_t>(value.size()));
 	}
 
 	int32_t GetInt32(idx_t row, idx_t col) {
-		return atoi(GetValueInternal(row, col));
+		return ParseInteger<int32_t>(GetValueInternal(row, col));
 	}
 	int64_t GetInt64(idx_t row, idx_t col) {
-		return atoll(GetValueInternal(row, col));
+		return ParseInteger<int64_t>(GetValueInternal(row, col));
 	}
 	bool GetBool(idx_t row, idx_t col) {
-		return strcmp(GetValueInternal(row, col), "t") == 0;
+		return GetValueInternal(row, col) == "t";
 	}
 	bool IsNull(idx_t row, idx_t col) {
-		return PQgetisnull(res, row, col);
+		return result.IsNull(row, col);
 	}
 	idx_t Count() {
-		D_ASSERT(res);
-		return PQntuples(res);
+		return result.Rows();
 	}
 	idx_t ColumnCount() {
-		D_ASSERT(res);
-		return PQnfields(res);
+		return result.Columns();
 	}
 	int64_t AffectedRows() {
-		char *affected = PQcmdTuples(res);
-		if (!affected || strlen(affected) == 0) {
-			return -1;
-		}
-		return atoll(affected);
+		return result.AffectedRows();
 	}
 
 private:
-	char *GetValueInternal(idx_t row, idx_t col) {
-		auto val = PQgetvalue(res, row, col);
-		if (!val) {
+	template <typename T>
+	static T ParseInteger(std::string_view text) {
+		T value = 0;
+		return absl::SimpleAtoi(text, &value) ? value : 0;
+	}
+
+	std::string_view GetValueInternal(idx_t row, idx_t col) {
+		if (row >= result.Rows() || col >= result.Columns()) {
 			throw InternalException("Postgres scanner - failed to fetch value for row %llu col %llu", row, col);
 		}
-		return val;
+		return result.Value(row, col);
 	}
 };
 

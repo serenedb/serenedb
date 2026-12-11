@@ -2,7 +2,19 @@ control substitution on
 
 onlyif serenedb
 statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS rsync_${__DATABASE__} (TYPE postgres);
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgdb_${__DATABASE__} (TYPE postgres);
+
+onlyif serenedb
+statement ok
+CALL postgres_execute('pgdb_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__}', use_transaction = false);
+
+onlyif serenedb
+statement ok
+DETACH pgdb_${__DATABASE__};
+
+onlyif serenedb
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' AS rsync_${__DATABASE__} (TYPE postgres);
 
 onlyif serenedb
 statement ok
@@ -18,7 +30,7 @@ CREATE TABLE rsub_sync_rows (id INTEGER PRIMARY KEY, payload TEXT);
 
 onlyif serenedb
 statement ok
-CREATE SUBSCRIPTION rsub_sync CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER} options=''-c logical_decoding_work_mem=64kB''' PUBLICATION rsub_sync_pub WITH (streaming = on);
+CREATE SUBSCRIPTION rsub_sync CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER} options=''-c logical_decoding_work_mem=64kB''' PUBLICATION rsub_sync_pub WITH (streaming = on);
 
 onlyif serenedb
 statement ok
@@ -56,7 +68,7 @@ r	t
 onlyif serenedb
 connection after_crash
 statement ok
-ATTACH IF NOT EXISTS 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS rsync_${__DATABASE__} (TYPE postgres);
+ATTACH IF NOT EXISTS 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' AS rsync_${__DATABASE__} (TYPE postgres);
 
 onlyif serenedb
 connection after_crash
@@ -71,7 +83,7 @@ CALL postgres_execute('rsync_${__DATABASE__}', 'INSERT INTO rsub_sync_rows SELEC
 onlyif serenedb
 connection stream_probe
 statement ok
-ATTACH IF NOT EXISTS 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS rsync_${__DATABASE__} (TYPE postgres);
+ATTACH IF NOT EXISTS 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' AS rsync_${__DATABASE__} (TYPE postgres);
 
 onlyif serenedb
 connection stream_probe
@@ -103,7 +115,7 @@ rsub_sync
 onlyif serenedb
 connection after_second_crash
 statement ok
-ATTACH IF NOT EXISTS 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS rsync_${__DATABASE__} (TYPE postgres);
+ATTACH IF NOT EXISTS 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' AS rsync_${__DATABASE__} (TYPE postgres);
 
 onlyif serenedb
 connection after_second_crash
@@ -132,3 +144,18 @@ onlyif serenedb
 connection after_second_crash
 statement ok
 DETACH rsync_${__DATABASE__};
+
+onlyif serenedb
+connection after_second_crash
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgdb_${__DATABASE__} (TYPE postgres);
+
+onlyif serenedb
+connection after_second_crash
+statement ok
+CALL postgres_execute('pgdb_${__DATABASE__}', 'DROP DATABASE ${__DATABASE__} WITH (FORCE)', use_transaction = false);
+
+onlyif serenedb
+connection after_second_crash
+statement ok
+DETACH pgdb_${__DATABASE__};

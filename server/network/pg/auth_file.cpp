@@ -33,8 +33,8 @@
 #include <iresearch/common/path.hpp>
 #include <iresearch/common/query_context.hpp>
 #include <iresearch/main/database.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/store/storage.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iterator>
@@ -56,7 +56,7 @@ constinit const re2::LazyRE2 kQuoted = {
 };
 
 duckdb::FileSystem& Fs() {
-  return irs::DuckDBEngine::Instance().instance().GetInternalFileSystem();
+  return irs::Runtime::Get().Db().GetInternalFileSystem();
 }
 
 std::string_view StripCr(std::string_view line) {

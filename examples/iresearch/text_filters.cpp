@@ -27,6 +27,7 @@
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/main/database.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/filters/filter_optimizer.hpp>
 #include <iresearch/search/filters/levenshtein_filter.hpp>
 #include <iresearch/search/filters/ngram_similarity_filter.hpp>
@@ -34,7 +35,6 @@
 #include <iresearch/search/filters/regexp_filter.hpp>
 #include <iresearch/search/filters/term_filter.hpp>
 #include <iresearch/search/filters/wildcard_filter.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/string.hpp>
 #include <memory>
 
@@ -56,11 +56,9 @@
 namespace {
 
 // Per-segment .col writer needs a duckdb::DatabaseInstance for codec lookup
-// and the buffer manager. main() brackets Initialize / Shutdown on the
-// process-wide irs::DuckDBEngine; this helper just hands out a reference.
-duckdb::DatabaseInstance& Db() {
-  return irs::DuckDBEngine::Instance().instance();
-}
+// and the buffer manager. main() holds the process-wide
+// irs::Runtime; this helper just hands out a reference.
+duckdb::DatabaseInstance& Db() { return irs::Runtime::Get().Db(); }
 
 // Stored-value field id for the body column.
 inline constexpr irs::field_id kBodyFieldId = 1;
@@ -200,10 +198,9 @@ irs::bytes_view Bytes(std::string_view s) noexcept {
 
 int TextFiltersMain() {
   // Bracket the process-wide duckdb::DuckDB lifetime; Db() reads it back.
-  auto& engine = irs::DuckDBEngine::Instance();
-  engine.Initialize();
+  irs::Runtime runtime;
 
-  // Nested scope so the reader destructs before DuckDBEngine::Shutdown tears
+  // Nested scope so the reader destructs before the runtime tears
   // down the duckdb::DuckDB it was dispatching through.
   {
     std::vector<std::string> names;
@@ -289,6 +286,5 @@ int TextFiltersMain() {
     }
   }
 
-  engine.Shutdown();
   return 0;
 }

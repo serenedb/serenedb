@@ -72,7 +72,7 @@ bool IcebergTableSet::TryFillEntryFromCache(ClientContext &context, IcebergTable
 bool IcebergTableSet::ApplyLoadResult(ClientContext &context, IcebergTable &table,
                                       IcebergLoadTableResult get_table_result, LoadTableCachePublication &publication) {
 	if (get_table_result.error_) {
-		if (get_table_result.status_ == HTTPStatusCode::NotFound_404) {
+		if (get_table_result.status_ == 404) {
 			// Glue returns 404 when a table is not an Iceberg Table with the error message
 			// "input table is not an iceberg table" of type "NoSuchIcebergTableException"
 			// Otherwise the error is a standard 404, we return false and duckdb will return
@@ -86,7 +86,7 @@ bool IcebergTableSet::ApplyLoadResult(ClientContext &context, IcebergTable &tabl
 		// User should not if they do not have permission or if they are not authorized (or 500)
 		throw HTTPException(
 		    StringUtil::Format("GetTableInformation endpoint returned response code %s with message \"%s\"",
-		                       magic_enum::enum_name(get_table_result.status_), get_table_result.error_->_error.message));
+		                       magic_enum::enum_name(ToHTTPStatusCode(get_table_result.status_)), get_table_result.error_->_error.message));
 	}
 	auto &load_table_result = *get_table_result.result_;
 	table.InitializeFromCatalogResponse(context, load_table_result);
@@ -613,13 +613,13 @@ optional_ptr<CatalogEntry> IcebergTableSet::GetViewEntry(ClientContext &context,
 optional_ptr<CatalogEntry> IcebergTableSet::ApplyViewLoadResult(ClientContext &context, const string &view_name,
                                                                 IcebergLoadViewResult get_view_result) {
 	if (get_view_result.error_) {
-		if (get_view_result.status_ == HTTPStatusCode::NotFound_404) {
+		if (get_view_result.status_ == 404) {
 			// View legitimately does not exist in the catalog — let DuckDB report "View ... does not exist".
 			return nullptr;
 		}
 		// 401 / 403 / 500 / etc. — surface the real error rather than silently masking it as "not found".
 		throw HTTPException(StringUtil::Format("GetView endpoint returned response code %s with message \"%s\"",
-		                                       magic_enum::enum_name(get_view_result.status_),
+		                                       magic_enum::enum_name(ToHTTPStatusCode(get_view_result.status_)),
 		                                       get_view_result.error_->_error.message));
 	}
 	auto &load_result = *get_view_result.result_;

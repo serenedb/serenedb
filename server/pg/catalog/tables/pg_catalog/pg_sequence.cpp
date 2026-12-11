@@ -19,11 +19,11 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <iresearch/catalog/catalog_entry/sequence_catalog_entry.hpp>
+#include <iresearch/pg/types/mapping.hpp>
 
 #include "pg/catalog/tables/tables.h"
 #include "pg/catalog/utils/columns.h"
 #include "pg/catalog/utils/lookup.h"
-#include "pg/types/mapping.h"
 
 namespace sdb::pg {
 namespace {
@@ -53,7 +53,7 @@ class PgSequence final : public SystemTableScan<kPgSequenceSql> {
 
   static constexpr auto kSequence = Shape<kSql, const Sequence>(
     Col<"seqrelid">([](const auto& row) { return row.entry.oid; }),
-    Col<"seqtypid">([](const auto&) { return kInt8; }),
+    Col<"seqtypid">([](const auto&) { return irs::pg::kInt8; }),
     Col<"seqstart">([](const auto& row) { return row.Data().start_value; }),
     Col<"seqincrement">([](const auto& row) { return row.Data().increment; }),
     Col<"seqmax">([](const auto& row) { return row.Data().max_value; }),

@@ -1,38 +1,19 @@
 #include "iresearch/iceberg/catalog/rest/storage/authorization/google.hpp"
 
-#include "iresearch/common/exception/http_exception.hpp"
-#include "iresearch/common/json_document.hpp"
+#include "iresearch/cloud/gcp/credentials.hpp"
 #include "iresearch/common/types/value.hpp"
+#include "iresearch/http/settings.hpp"
+#include "iresearch/main/client_context_file_opener.hpp"
 
 #include "iresearch/iceberg/catalog/rest/api/api_utils.hpp"
-#include "iresearch/iceberg/rest_catalog/objects/oauth_token_response.hpp"
-
-#include <openssl/err.h>
-#include <openssl/evp.h>
-#include <openssl/pem.h>
-
-#include <absl/strings/escaping.h>
-
-#include <chrono>
-#include <memory>
 
 namespace duckdb {
 
 namespace {
 
-constexpr const char *JWT_BEARER_GRANT_BODY =
-    "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=";
-constexpr const char *METADATA_HOST_ENV = "GCE_METADATA_HOST";
-constexpr const char *METADATA_DEFAULT_HOST = "metadata.google.internal";
-constexpr const char *METADATA_TOKEN_PATH = "/computeMetadata/v1/instance/service-accounts/default/token";
-
-using Config = GoogleAuthorization::Config;
-using Mode = GoogleAuthorization::Mode;
-
-struct MintedToken {
-	string access_token;
-	int32_t expires_in = 0;
-};
+constexpr const char *NO_CREDENTIALS =
+    "No Google credentials found: give the secret 'client_email' and 'private_key' from a service account key, set "
+    "GOOGLE_APPLICATION_CREDENTIALS, run 'gcloud auth application-default login', or run on Google Cloud";
 
 const case_insensitive_map_view_t<LogicalType> &GoogleSecretOptions() {
 	static const case_insensitive_map_view_t<LogicalType> options {
@@ -47,191 +28,50 @@ const case_insensitive_map_view_t<LogicalType> &GoogleSecretOptions() {
 	return options;
 }
 
-string JwtHeader(const Config &config) {
-	JSONWriter writer;
-	auto root = writer.CreateObject();
-	root.AddString("alg", "RS256");
-	root.AddString("typ", "JWT");
-	if (!config.private_key_id.empty()) {
-		root.AddString("kid", config.private_key_id);
-	}
-	writer.SetRoot(root);
-	return writer.ToString();
+string Text(const KeyValueSecret &secret, const char *key) {
+	auto value = secret.TryGetValue(key);
+	return value.IsNull() ? string() : value.ToString();
 }
 
-string JwtClaims(const Config &config, int64_t now) {
-	JSONWriter writer;
-	auto root = writer.CreateObject();
-	root.AddString("iss", config.client_email);
-	root.AddString("scope", config.scope);
-	root.AddString("aud", config.token_uri);
-	root.Add("iat", writer.CreateSignedInteger(now));
-	root.Add("exp", writer.CreateSignedInteger(now + 3600));
-	writer.SetRoot(root);
-	return writer.ToString();
-}
-
-string OpenSslError() {
-	auto reason = ERR_reason_error_string(ERR_get_error());
-	return reason ? reason : "unknown OpenSSL error";
-}
-
-string SignRs256(const string &private_key_pem, const string &message) {
-	ERR_clear_error();
-	std::unique_ptr<BIO, decltype(&BIO_free)> bio(
-	    BIO_new_mem_buf(private_key_pem.data(), static_cast<int>(private_key_pem.size())), BIO_free);
-	std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)> pkey(
-	    PEM_read_bio_PrivateKey(bio.get(), nullptr, nullptr, nullptr), EVP_PKEY_free);
-	if (!pkey) {
-		throw InvalidConfigurationException(
-		    "Could not parse 'private_key' (%s). Expected the PEM private key of a service-account key file; escaped "
-		    "newlines ('\\n') are accepted, E'...' quoting is not needed",
-		    OpenSslError());
+std::shared_ptr<irs::cloud::TokenSource> TokenSource(ClientContext &context, const KeyValueSecret &secret) {
+	auto scope = StringUtil::Replace(Text(secret, "oauth2_scope"), ",", " ");
+	if (scope.empty()) {
+		scope = irs::gcp::kScope;
 	}
-	if (EVP_PKEY_base_id(pkey.get()) != EVP_PKEY_RSA) {
-		throw InvalidConfigurationException(
-		    "'private_key' is not an RSA key; Google service-account keys use RSA (RS256)");
+	irs::gcp::ServiceAccountKey key {.email = Text(secret, "client_email"),
+	                                 .private_key = Text(secret, "private_key"),
+	                                 .private_key_id = Text(secret, "private_key_id"),
+	                                 .token_uri = Text(secret, "token_uri")};
+	ClientContextFileOpener opener(context);
+	FileOpenerInfo info {key.token_uri.empty() ? string(irs::gcp::kTokenUri) : key.token_uri};
+	auto options = irs::http::ReadOptions(&opener, &info);
+	if (key.email.empty() && key.private_key.empty()) {
+		if (!key.token_uri.empty()) {
+			throw InvalidInputException("'token_uri' belongs to a service account key: give 'client_email' and "
+			                            "'private_key' too, or leave all three out to use the application default "
+			                            "credentials");
+		}
+		return irs::gcp::Default(scope, options.proxy);
 	}
-	std::unique_ptr<EVP_MD_CTX, decltype(&EVP_MD_CTX_free)> md_ctx(EVP_MD_CTX_new(), EVP_MD_CTX_free);
-	auto data = reinterpret_cast<const unsigned char *>(message.data());
-	size_t signature_length = 0;
-	if (!md_ctx || EVP_DigestSignInit(md_ctx.get(), nullptr, EVP_sha256(), nullptr, pkey.get()) != 1 ||
-	    EVP_DigestSign(md_ctx.get(), nullptr, &signature_length, data, message.size()) != 1) {
-		throw InvalidConfigurationException("Failed to sign the service-account JWT (%s)", OpenSslError());
-	}
-	string signature(signature_length, '\0');
-	if (EVP_DigestSign(md_ctx.get(), reinterpret_cast<unsigned char *>(signature.data()), &signature_length, data,
-	                   message.size()) != 1) {
-		throw InvalidConfigurationException("Failed to sign the service-account JWT (%s)", OpenSslError());
-	}
-	signature.resize(signature_length);
-	return signature;
-}
-
-rest_api_objects::OAuthTokenResponse ParseTokenResponse(const string &uri, HTTPResponse &response) {
-	if (response.status < HTTPStatusCode::OK_200 || response.status >= HTTPStatusCode::MultipleChoices_300) {
-		throw InvalidConfigurationException("Could not get token from %s: HTTP %s - %s", uri,
-		                                    magic_enum::enum_name(response.status), response.body);
-	}
-	JSONParseError parse_error;
-	auto doc = JSONDocument::TryParse(response.body.c_str(), response.body.size(), parse_error);
-	if (!doc) {
-		throw InvalidConfigurationException("Could not get token from %s: server returned invalid JSON", uri);
-	}
-	auto token_response = rest_api_objects::OAuthTokenResponse::FromJSON(doc->GetRoot());
-	if (!StringUtil::CIEquals(token_response.token_type, "bearer")) {
-		throw NotImplementedException(
-		    "token_type return value '%s' is not supported, only supports 'bearer' currently.",
-		    token_response.token_type);
-	}
-	return token_response;
-}
-
-MintedToken FetchToken(ClientContext &context, RequestType request_type, const string &url,
-                       IRCEndpointBuilder &endpoint_builder, HTTPHeaders &headers, const string &body,
-                       const string &transport_error_hint) {
-	unique_ptr<HTTPResponse> response;
-	try {
-		response = APIUtils::Request(request_type, context, endpoint_builder, headers, body);
-	} catch (std::exception &ex) {
-		ErrorData error(ex);
-		throw InvalidConfigurationException("Could not get token from %s: %s%s", url, error.RawMessage(),
-		                                    transport_error_hint);
-	}
-	auto token_response = ParseTokenResponse(url, *response);
-	return {token_response.access_token, token_response.expires_in.value_or(0)};
-}
-
-MintedToken MintServiceAccountToken(ClientContext &context, const Config &config) {
-	auto now =
-	    std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
-	auto signing_input = absl::WebSafeBase64Escape(JwtHeader(config)) + "." +
-	                     absl::WebSafeBase64Escape(JwtClaims(config, static_cast<int64_t>(now)));
-	auto jwt = signing_input + "." + absl::WebSafeBase64Escape(SignRs256(config.private_key, signing_input));
-
-	//! grant_type is pre-encoded and the assertion is base64url, so the body needs no further form-encoding
-	auto post_data = JWT_BEARER_GRANT_BODY + jwt;
-	HTTPHeaders headers(*context.db);
-	headers.Insert("Content-Type", "application/x-www-form-urlencoded");
-
-	auto endpoint_builder = IRCEndpointBuilder::FromURL(config.token_uri);
-	return FetchToken(context, RequestType::POST_REQUEST, config.token_uri, endpoint_builder, headers, post_data, "");
-}
-
-MintedToken MintMetadataToken(ClientContext &context, const Config &config) {
-	HTTPHeaders headers(*context.db);
-	headers.Insert("Metadata-Flavor", "Google");
-
-	auto endpoint_builder = IRCEndpointBuilder::FromURL(config.token_uri);
-	if (config.scope != GoogleAuthorization::DEFAULT_SCOPE) {
-		endpoint_builder.SetParam("scopes",
-		                          IRCPathComponent::RegularComponent(StringUtil::Replace(config.scope, " ", ",")));
-	}
-	return FetchToken(context, RequestType::GET_REQUEST, config.token_uri, endpoint_builder, headers, "",
-	                  ". PROVIDER google without 'client_email'+'private_key' only works when running on Google Cloud "
-	                  "(GCE/GKE)");
-}
-
-MintedToken MintToken(ClientContext &context, const Config &config) {
-	if (config.mode == Mode::METADATA_SERVER) {
-		return MintMetadataToken(context, config);
-	}
-	return MintServiceAccountToken(context, config);
-}
-
-Config ConfigFromSecret(const KeyValueSecret &secret) {
-	Config config;
-	auto client_email = secret.TryGetValue("client_email");
-	if (!client_email.IsNull()) {
-		config.client_email = client_email.ToString();
-	}
-	auto private_key = secret.TryGetValue("private_key");
-	if (!private_key.IsNull()) {
-		config.private_key = private_key.ToString();
-	}
-	auto private_key_id = secret.TryGetValue("private_key_id");
-	if (!private_key_id.IsNull()) {
-		config.private_key_id = private_key_id.ToString();
-	}
-	auto token_uri = secret.TryGetValue("token_uri");
-	if (!token_uri.IsNull()) {
-		config.token_uri = token_uri.ToString();
-	}
-	auto scope = secret.TryGetValue("oauth2_scope");
-	if (!scope.IsNull()) {
-		config.scope = StringUtil::Replace(scope.ToString(), ",", " ");
-	}
-	if (config.client_email.empty() != config.private_key.empty()) {
+	if (key.email.empty() || key.private_key.empty()) {
 		throw InvalidInputException(
 		    "Google service-account credentials require both 'client_email' and 'private_key'. Provide both (from the "
-		    "service-account key file), or neither to use the GCE metadata server");
+		    "service-account key file), or neither to use the application default credentials");
 	}
-	if (config.client_email.empty()) {
-		config.mode = Mode::METADATA_SERVER;
-		if (token_uri.IsNull()) {
-			auto host = FileSystem::GetEnvVariable(METADATA_HOST_ENV);
-			if (host.empty()) {
-				host = METADATA_DEFAULT_HOST;
-			}
-			config.token_uri = StringUtil::Format("http://%s%s", host, METADATA_TOKEN_PATH);
-		}
-	} else {
-		config.mode = Mode::SERVICE_ACCOUNT;
-	}
-	return config;
+	return irs::gcp::FromKey(std::move(key), scope, options);
 }
 
 } // namespace
 
-GoogleAuthorization::GoogleAuthorization(AttachedDatabase &db, Config config_p)
-    : OAuth2Authorization(db, nullptr, config_p.token_uri, config_p.scope), config(std::move(config_p)) {
+GoogleAuthorization::GoogleAuthorization(AttachedDatabase &db, std::shared_ptr<irs::cloud::TokenSource> source_p)
+    : OAuth2Authorization(db, nullptr, "", ""), source(std::move(source_p)) {
 }
 
 unique_ptr<BaseSecret> GoogleAuthorization::CreateCatalogSecretFunction(ClientContext &context,
                                                                         CreateSecretInput &input) {
 	vector<string> prefix_paths;
 	auto result = make_uniq<KeyValueSecret>(prefix_paths, "iceberg", "google", input.name);
-	result->redact_keys = {"token", "private_key"};
+	result->redact_keys = {"private_key"};
 
 	auto &accepted_parameters = GoogleSecretOptions();
 	for (const auto &named_param : input.options) {
@@ -248,11 +88,8 @@ unique_ptr<BaseSecret> GoogleAuthorization::CreateCatalogSecretFunction(ClientCo
 			result->secret_map[Identifier(param_name)] = named_param.second.ToString();
 		}
 	}
-
-	auto minted = MintToken(context, ConfigFromSecret(*result));
-	result->secret_map["token"] = minted.access_token;
-	if (minted.expires_in > 0) {
-		result->secret_map["expires_in"] = Value::INTEGER(minted.expires_in);
+	if (!TokenSource(context, *result)->Current()) {
+		throw InvalidConfigurationException(NO_CREDENTIALS);
 	}
 	return std::move(result);
 }
@@ -265,32 +102,31 @@ void GoogleAuthorization::SetCatalogSecretParameters(CreateSecretFunction &funct
 
 unique_ptr<GoogleAuthorization> GoogleAuthorization::FromSecret(AttachedDatabase &db, ClientContext &context,
                                                                 const KeyValueSecret &secret) {
-	auto result = make_uniq<GoogleAuthorization>(db, ConfigFromSecret(secret));
+	auto result = make_uniq<GoogleAuthorization>(db, TokenSource(context, secret));
 	IcebergAuthorization::ParseExtraHttpHeaders(secret.TryGetValue("extra_http_headers"), result->extra_http_headers);
-
-	annotated_lock_guard<annotated_mutex> lock(result->token_mutex);
-	auto token = secret.TryGetValue("token");
-	if (!token.IsNull()) {
-		auto expires_in = secret.TryGetValue("expires_in");
-		int32_t expires_in_seconds = 0;
-		if (!expires_in.IsNull() && expires_in.type().id() == LogicalTypeId::INTEGER) {
-			expires_in_seconds = expires_in.GetValue<int32_t>();
-		}
-		result->UpdateTokenState(token.ToString(), expires_in_seconds, "");
-	} else {
-		auto minted = MintToken(context, result->config);
-		result->UpdateTokenState(minted.access_token, minted.expires_in, "");
-	}
 	return result;
 }
 
-bool GoogleAuthorization::CanRefreshUnlocked() const {
-	return true;
-}
-
-void GoogleAuthorization::RefreshAccessTokenUnlocked(ClientContext &context) {
-	auto minted = MintToken(context, config);
-	UpdateTokenState(minted.access_token, minted.expires_in, "");
+irs::http::Response GoogleAuthorization::Request(irs::http::Method method, ClientContext &context,
+                                                 const IRCEndpointBuilder &endpoint_builder,
+                                                 irs::http::HeaderMap &headers, const string &data) {
+	for (auto &entry : extra_http_headers) {
+		headers.Insert(entry.first, entry.second);
+	}
+	auto token = source->Current();
+	if (!token) {
+		throw InvalidConfigurationException(NO_CREDENTIALS);
+	}
+	headers.Set("Authorization", "Bearer " + token->value);
+	auto response = APIUtils::Request(method, context, endpoint_builder, headers, data);
+	if (response.status == 401) {
+		auto fresh = source->Refresh(token.get());
+		if (fresh && fresh->value != token->value) {
+			headers.Set("Authorization", "Bearer " + fresh->value);
+			response = APIUtils::Request(method, context, endpoint_builder, headers, data);
+		}
+	}
+	return response;
 }
 
 } // namespace duckdb

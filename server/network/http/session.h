@@ -38,7 +38,9 @@
 #include <iresearch/main/prepared_statement.hpp>
 #include <iresearch/main/query_parameters.hpp>
 #include <iresearch/main/query_result.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/network/asio_ns.hpp>
+#include <iresearch/network/io_executor.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -57,20 +59,16 @@
 #include <yaclib/coro/task.hpp>
 
 #include "network/cancel_registry.h"
-#include "network/connection.h"
 #include "network/cpu_resumer.h"
-#include "network/gate.h"
 #include "network/http/auth.h"
 #include "network/http/common.h"
 #include "network/http/h1_codec.h"
 #include "network/http/handler.h"
 #include "network/http/response_writer.h"
 #include "network/http/router.h"
-#include "network/io_executor.h"
 #include "network/pg/hba.h"
-#include "network/socket.h"
+#include "network/stream_transport.h"
 #include "pg/connection_context.h"
-#include "server/utils/asio_ns.h"
 #include "server/utils/message_buffer.h"
 #include "server/utils/metrics.h"
 
@@ -78,7 +76,7 @@ namespace sdb::network {
 
 struct HttpServerContext {
   HttpRouter& router;
-  asio_ns::ssl::context* ssl = nullptr;
+  SSL_CTX* ssl = nullptr;
   // Same credential store as the pg endpoint (one user database for both
   // protocols); null => trust, matching the pg session.
   const CredentialProvider* credentials = nullptr;
@@ -107,46 +105,16 @@ struct HttpServerContext {
   std::vector<pg::hba::Subnet> proxy_from;
 };
 
-// The v2 session model (the pg-wire shape): RecvLoop and SendWriter are
-// io-pinned byte pumps; SessionMain -- parsing, routing, HANDLERS -- runs as
-// a duckdb task (TaskRunner), so handlers drive queries inline and block
-// on backpressure without ever occupying an io thread. _recv is the io->duck
-// byte channel (watermark-published), _send runs write-behind (committed
-// bytes auto-flush at kSendFlushSize; the callback arms the writer).
-template<SocketKind Kind>
-class HttpSession final
-  : public Transport<Kind, HttpSession<Kind>>,
-    public duckdb::enable_shared_from_this<HttpSession<Kind>>,
-    public http::ResponseSink,
-    public RequestContext {
+class HttpSession final : public StreamTransport<HttpSession>,
+                          public duckdb::enable_shared_from_this<HttpSession>,
+                          public http::ResponseSink,
+                          public RequestContext {
  public:
   using Deps = HttpServerContext;
-  static constexpr SocketKind kSocketKind = Kind;
 
-  HttpSession(HttpServerContext& ctx, IoExecutor& exec)
-    requires(Kind != SocketKind::Ssl)
-    : Transport<Kind, HttpSession<Kind>>{exec},
-      _io{exec.Context()},
-      _deadline{exec.Context()},
-      _router{ctx.router},
-      _auth{ctx.credentials, ctx.api_keys, ctx.bearer},
-      _login{ctx.login},
-      _active{ctx.active},
-      _cancel{ctx.cancel},
-      _sessions{ctx.sessions},
-      _max_conn{ctx.max_connections},
-      _cors_origins{ctx.cors_origins},
-      _database{ctx.database},
-      _schema{ctx.schema},
-      _proxy{ctx.proxy},
-      _proxy_from{ctx.proxy_from},
-      _codec{H1Limits{.max_body_bytes = ctx.max_body_bytes}} {}
-
-  HttpSession(HttpServerContext& ctx, IoExecutor& exec)
-    requires(Kind == SocketKind::Ssl)
-    : Transport<Kind, HttpSession<Kind>>{exec, *ctx.ssl},
-      _io{exec.Context()},
-      _deadline{exec.Context()},
+  HttpSession(HttpServerContext& ctx, irs::network::IoExecutor& exec)
+    : StreamTransport<HttpSession>{exec},
+      _tls_context{ctx.ssl},
       _router{ctx.router},
       _auth{ctx.credentials, ctx.api_keys, ctx.bearer},
       _login{ctx.login},
@@ -169,7 +137,8 @@ class HttpSession final
     if (_cancel) {
       _cancel_key = _cancel->Register(_cancel_token);
     }
-    _sessions->Consume<false>(Run().ToFuture());
+    _sessions->Consume<false>(Run());
+    _task->Start();
   }
 
   void OnStop() {
@@ -177,6 +146,8 @@ class HttpSession final
       _cancel_token->Cancel();
     }
   }
+
+  void OnDeadline();
 
   // --- http::ResponseSink (handler-side backpressure) ----------------------
   yaclib::Task<> Drain() final { return AwaitSendBelowHighWater(); }
@@ -202,7 +173,7 @@ class HttpSession final
       const auto database_id = login.database;
 
       _conn =
-        MakeConnection(irs::DuckDBEngine::Instance().instance(),
+        MakeConnection(irs::Runtime::Get().Db(),
                        {.user = user,
                         .role = role,
                         .database = dbname,
@@ -246,6 +217,7 @@ class HttpSession final
     // (unknown / NOLOGIN role) -- keep it under the same guard so that surfaces
     // as an ErrorData result too, not an escaped exception.
     try {
+      KickSend();
       auto& conn = Connection();
       co_return co_await Drive(conn.Submit(sql, MaterializedQuery()));
     } catch (const std::exception& ex) {
@@ -256,6 +228,7 @@ class HttpSession final
   yaclib::Task<duckdb::unique_ptr<duckdb::QueryResult>> RunPrepared(
     duckdb::PreparedStatement& statement) final {
     try {
+      KickSend();
       duckdb::vector<duckdb::Value> params;
       co_return co_await Drive(statement.Submit(params, MaterializedQuery()));
     } catch (const std::exception& ex) {
@@ -265,6 +238,7 @@ class HttpSession final
   yaclib::Task<duckdb::unique_ptr<duckdb::QueryResult>> RunStatement(
     duckdb::unique_ptr<duckdb::SQLStatement> statement) final {
     try {
+      KickSend();
       auto& conn = Connection();
       co_return co_await Drive(
         conn.Submit(std::move(statement), MaterializedQuery()));
@@ -305,10 +279,10 @@ class HttpSession final
           }
           if (status == duckdb::QueryResultState::NOT_READY) {
             if (duckdb::TaskScheduler::ShouldYield()) {
-              co_await _task->Yield();
+              co_await this->Yield();
             }
           } else {
-            co_await _task->Park();
+            co_await this->Park();
           }
         }
       }
@@ -323,47 +297,9 @@ class HttpSession final
     }
   }
 
-  using Transport<Kind, HttpSession<Kind>>::_socket;
-  using Transport<Kind, HttpSession<Kind>>::_ioexec;
-  using Transport<Kind, HttpSession<Kind>>::_recv;
-  using Transport<Kind, HttpSession<Kind>>::_send;
-  using Transport<Kind, HttpSession<Kind>>::_write_gate;
-  using Transport<Kind, HttpSession<Kind>>::_write_view;
-  using Transport<Kind, HttpSession<Kind>>::_write_armed;
-  using Transport<Kind, HttpSession<Kind>>::_send_written;
-  using Transport<Kind, HttpSession<Kind>>::_send_waiter;
-  using Transport<Kind, HttpSession<Kind>>::_stopping;
-  using Transport<Kind, HttpSession<Kind>>::_producer_gate;
-  using Transport<Kind, HttpSession<Kind>>::_task;
-  using Transport<Kind, HttpSession<Kind>>::_handed_off;
-  using Transport<Kind, HttpSession<Kind>>::KickSend;
-  using Transport<Kind, HttpSession<Kind>>::HasUnsentBytes;
-  using Transport<Kind, HttpSession<Kind>>::SendBroken;
-  using Transport<Kind, HttpSession<Kind>>::OnSendViewReady;
-  using Transport<Kind, HttpSession<Kind>>::ArmSendWaiter;
-  using Transport<Kind, HttpSession<Kind>>::DisarmSendWaiter;
-  using Transport<Kind, HttpSession<Kind>>::AwaitSendBelowHighWater;
-  using Transport<Kind, HttpSession<Kind>>::DrainSendOnTask;
-  using Transport<Kind, HttpSession<Kind>>::AwaitMoreBytes;
-  using Transport<Kind, HttpSession<Kind>>::SendWriter;
-
-  // The session owner. Starts the writer, negotiates the connection, hands off
-  // to the cpu task, pumps recv, then stops everything and joins the cpu +
-  // writer futures before its frame (and the session) is destroyed.
-  yaclib::Task<> Run();
-  // Proxy preface + TLS handshake, lifted out of Run for a single bool exit.
+  yaclib::Future<> Run();
   yaclib::Task<bool> Negotiate();
-  // duck-side: the request loop. Parse -> body -> auth -> route -> handler.
-  yaclib::Future<> SessionMain();
-
-  enum class ReadPhase : uint8_t {
-    Idle,
-    Request,
-    Handling,
-  };
-
-  void WaitReadDeadline();
-  void OnReadDeadline();
+  yaclib::Task<> Serve();
 
   void ReleaseConnection() {
     {
@@ -396,8 +332,7 @@ class HttpSession final
   };
   BodyDecoding DecodeRequestBody(HttpRequest& request);
 
-  asio_ns::io_context& _io;
-  asio_ns::steady_timer _deadline;
+  SSL_CTX* _tls_context = nullptr;
   HttpRouter& _router;
   http::HttpAuthenticator _auth;
   bool _login = true;
@@ -417,10 +352,6 @@ class HttpSession final
   message::Buffer _dechunk{kReadBlock, kWireChunkMax};
   message::Buffer _decoded{kReadBlock, kWireChunkMax};
 
-  std::atomic<ReadPhase> _read_phase{ReadPhase::Idle};
-  std::chrono::steady_clock::time_point _last_read;
-  std::chrono::steady_clock::time_point _busy_at;
-  size_t _written_seen = 0;
   pg::LoginPeer _peer;
   pg::hba::HostLookup _host;
   // Lazily created on first handler use; lives (and dies) on the session
@@ -434,414 +365,5 @@ class HttpSession final
   std::string _user;
   std::string _conn_user;
 };
-
-template<SocketKind Kind>
-yaclib::Task<bool> HttpSession<Kind>::Negotiate() {
-  if (!co_await this->ReadProxyPreface(_proxy, _proxy_from)) {
-    co_return false;
-  }
-  if constexpr (Kind == SocketKind::Ssl) {
-    // Header timeout for the handshake; cancelled on exit, the handler holds a
-    // self so a fire racing teardown is harmless.
-    absl::Cleanup deadline_guard = [this] { _deadline.cancel(); };
-    _deadline.expires_after(gHttpHeaderTimeout);
-    _deadline.async_wait(
-      [self = this->shared_from_this()](const asio_ns::error_code& ec) {
-        if (!ec) {
-          self->_socket.Close();
-        }
-      });
-    if (co_await _socket.Handshake().NoThrow()) {
-      co_return false;
-    }
-  }
-  co_return true;
-}
-
-template<SocketKind Kind>
-yaclib::Task<> HttpSession<Kind>::Run() {
-  auto self = this->shared_from_this();
-  if (_active) {
-    _active->fetch_add(1, std::memory_order_relaxed);
-  }
-  metrics::Add(metrics::Gauge::HttpConnections);
-  absl::Cleanup conn_guard = [this] {
-    if (_active) {
-      _active->fetch_sub(1, std::memory_order_relaxed);
-    }
-    metrics::Sub(metrics::Gauge::HttpConnections);
-  };
-  // Detach-then-Unregister on every exit path, while _conn is still alive, so
-  // a racing Cancel/Terminate can never touch a torn-down context or session.
-  absl::Cleanup cancel_guard = [this] {
-    _cancel_token->Detach();
-    if (_cancel && _cancel_key) {
-      _cancel->Unregister(_cancel_key);
-    }
-  };
-  // The writer drains committed bytes on a raw `this`, concurrently with the
-  // recv loop below; joined before this frame ends.
-  auto writer = this->SendWriter();
-  yaclib::Future<> cpu;
-  if (co_await Negotiate()) {
-    _peer = this->Peer();
-    if (const auto ruleset = pg::hba::GetHbaRuleset();
-        _login && _auth.Enabled() && !_peer.is_local &&
-        ruleset->resolves_host) {
-      co_await this->OffIo(
-        [&] { pg::hba::ResolveHost(*ruleset, _peer.address, _host); });
-    }
-    this->CaptureNetwork();
-    cpu = SessionMain();
-    _handed_off = true;
-    _task->Start();
-
-    for (;;) {
-      _last_read = std::chrono::steady_clock::now();
-      _deadline.expires_at(
-        _last_read +
-        (_read_phase.load(std::memory_order_acquire) == ReadPhase::Request
-           ? gHttpBodyTimeout
-           : gHttpKeepAliveTimeout));
-      WaitReadDeadline();
-      auto [ec, n] =
-        co_await _socket.ReadSome(_recv.Reserve(kReadBlock)).NoThrow();
-      _deadline.cancel();
-      if (ec || n == 0) {
-        break;
-      }
-      _recv.CommitWrite(n);
-      _task->RequestRun();
-    }
-  }
-  this->Stop();
-  if (cpu.Valid()) {
-    co_await std::move(cpu);
-  }
-  co_await std::move(writer);
-  co_return {};
-}
-
-template<SocketKind Kind>
-void HttpSession<Kind>::WaitReadDeadline() {
-  _deadline.async_wait(
-    [self = this->shared_from_this()](const asio_ns::error_code& ec) {
-      if (!ec) {
-        self->OnReadDeadline();
-      }
-    });
-}
-
-template<SocketKind Kind>
-void HttpSession<Kind>::OnReadDeadline() {
-  const auto now = std::chrono::steady_clock::now();
-  if (_deadline.expiry() > now) {
-    return;
-  }
-  const auto phase = _read_phase.load(std::memory_order_acquire);
-  const auto written = _send_written.load(std::memory_order_acquire);
-  const bool sent = std::exchange(_written_seen, written) != written;
-  if (sent || phase == ReadPhase::Handling || HasUnsentBytes()) {
-    _busy_at = now;
-  }
-  const auto at = phase == ReadPhase::Request
-                    ? _last_read + gHttpBodyTimeout
-                    : std::max(_last_read, _busy_at) + gHttpKeepAliveTimeout;
-  if (at <= now || SendBroken()) {
-    _socket.Close();
-    return;
-  }
-  _deadline.expires_at(at);
-  WaitReadDeadline();
-}
-
-template<SocketKind Kind>
-yaclib::Task<std::optional<H1Event>> HttpSession<Kind>::ReadHead() {
-  for (;;) {
-    // Observe the readable size ONCE and use it both to decide whether to
-    // parse and as the AwaitMoreBytes threshold. Re-reading ReadableSize() for
-    // the park threshold would race RecvLoop: bytes committed between the parse
-    // decision and the park would inflate `seen`, so the park would wait for
-    // *more* than what just arrived and never reparse the buffered request.
-    const size_t avail = _recv.ReadableSize();
-    if (const size_t parsed = _codec.HeadSize(); avail > parsed) {
-      _read_phase.store(ReadPhase::Request, std::memory_order_release);
-      auto unparsed = _recv.ReadableView();
-      unparsed.RemovePrefix(parsed);
-      const auto fed = _codec.ParseHead(message::AsChars(*unparsed.begin()));
-      if (fed.event != H1Event::NeedMore) {
-        co_return fed.event;
-      }
-      if (fed.consumed != 0) {
-        continue;
-      }
-    }
-    if (!co_await AwaitMoreBytes(avail)) {
-      co_return std::nullopt;
-    }
-  }
-}
-
-template<SocketKind Kind>
-yaclib::Task<bool> HttpSession<Kind>::ReadBody(HttpRequest& request,
-                                               size_t& pinned) {
-  if (_codec.IsChunked()) {
-    _recv.Consume(_codec.HeadSize());
-    _dechunk.Clear();
-    message::Writer writer{_dechunk};
-    for (;;) {
-      // Single ReadableSize() observation per iteration (see ReadHead): the
-      // park threshold must match what was inspected, or a body chunk that
-      // arrives between the decode and the park is skipped.
-      const size_t avail = _recv.ReadableSize();
-      if (avail != 0) {
-        const auto body = _codec.DecodeBody(_recv.Front(), writer);
-        _recv.Consume(body.consumed);
-        if (body.error) {
-          co_return false;
-        }
-        if (body.done) {
-          break;
-        }
-        if (body.consumed != 0) {
-          continue;
-        }
-      }
-      if (!co_await AwaitMoreBytes(avail)) {
-        co_return false;
-      }
-    }
-    writer.Commit(false);
-    request.body = _dechunk.Written();
-    co_return true;
-  }
-  const size_t head = _codec.HeadSize();
-  const auto length = static_cast<size_t>(_codec.ContentLength());
-  for (;;) {
-    const size_t avail = _recv.ReadableSize();
-    if (avail >= head + length) {
-      break;
-    }
-    if (!co_await AwaitMoreBytes(avail)) {
-      co_return false;
-    }
-  }
-  pinned = head + length;
-  request.body = _recv.ReadableView(pinned);
-  request.body.RemovePrefix(head);
-  co_return true;
-}
-
-template<SocketKind Kind>
-auto HttpSession<Kind>::DecodeRequestBody(HttpRequest& request)
-  -> BodyDecoding {
-  const auto field = request.Header(HttpHeader::ContentEncoding);
-  if (field.empty()) {
-    return {};
-  }
-  const auto codings = http::ParseContentEncoding(field);
-  if (!codings) {
-    return {http::HttpStatus::UnsupportedMediaType,
-            "unsupported_content_encoding"};
-  }
-  if (codings->empty() || request.body.Empty()) {
-    return {};
-  }
-  try {
-    _decoded.Clear();
-    message::Writer out{_decoded};
-    http::DecodeContent(
-      request.body, *codings, [&](std::string_view part) { out.Write(part); },
-      _codec.MaxBodyBytes());
-    out.Commit(false);
-    request.body = _decoded.Written();
-    return {};
-  } catch (const irs::SqlException& error) {
-    switch (error.error().errcode) {
-      case ERRCODE_PROGRAM_LIMIT_EXCEEDED:
-        return {http::HttpStatus::ContentTooLarge, "decoded_body_too_large"};
-      case ERRCODE_DATA_EXCEPTION:
-        return {http::HttpStatus::BadRequest, "bad_content_encoding"};
-      default:
-        return {http::HttpStatus::InternalError, "internal"};
-    }
-  }
-}
-
-template<SocketKind Kind>
-yaclib::Future<> HttpSession<Kind>::SessionMain() {
-  co_await _task->Park();
-  absl::Cleanup finish_guard = [this] { _task->Finish(); };
-  try {
-    for (;;) {
-      const auto event = co_await ReadHead();
-      if (!event) {
-        break;
-      }
-      HttpRequest request;
-      if (*event == H1Event::Head) {
-        request = _codec.TakeHead(_recv.ReadableView(_codec.HeadSize()));
-      }
-      if (_codec.Failed()) {
-        http::HttpResponseWriter error_writer{_send, *this,
-                                              /*keep_alive=*/false,
-                                              /*head_only=*/false};
-        error_writer.Error(_codec.ErrorStatus(), "bad_request");
-        co_await DrainSendOnTask();
-        break;
-      }
-      if (_codec.ExpectsContinue()) {
-        message::Writer writer{_send};
-        writer.Write("HTTP/1.1 100 Continue\r\n\r\n");
-        writer.Commit(true);
-      }
-
-      size_t pinned = 0;
-      if (!co_await ReadBody(request, pinned)) {
-        if (!SendBroken()) {
-          http::HttpResponseWriter error_writer{_send, *this, false, false};
-          error_writer.Error(_codec.ErrorStatus(), "bad_request");
-          co_await DrainSendOnTask();
-        }
-        break;
-      }
-      _read_phase.store(ReadPhase::Handling, std::memory_order_release);
-
-      const bool keep_alive = request.keep_alive;
-      const bool head_only = request.method == HttpMethod::Head;
-      http::HttpResponseWriter writer{_send, *this, keep_alive, head_only};
-      bool close = false;
-      do {
-        const auto negotiated = http::NegotiateContentCoding(
-          request.Header(HttpHeader::AcceptEncoding));
-        if (negotiated.acceptance == http::Acceptance::Malformed) {
-          writer.Error(http::HttpStatus::BadRequest, "bad_accept_encoding");
-          co_await DrainSendOnTask();
-          break;
-        }
-        if (negotiated.acceptance == http::Acceptance::UnsupportedLevel) {
-          writer.Error(http::HttpStatus::BadRequest,
-                       "unsupported_compression_level");
-          co_await DrainSendOnTask();
-          break;
-        }
-        if (negotiated.acceptance == http::Acceptance::NotAcceptable) {
-          writer.Error(http::HttpStatus::NotAcceptable,
-                       "no_acceptable_content_coding");
-          co_await DrainSendOnTask();
-          break;
-        }
-        writer.SetContentCoding(negotiated.coding, negotiated.level);
-        if (_max_conn != 0 && _active &&
-            _active->load(std::memory_order_relaxed) > _max_conn) {
-          writer.Fixed(http::HttpStatus::ServiceUnavailable,
-                       http::kJsonContentType,
-                       R"({"error":"too_many_connections"})", "");
-          co_await DrainSendOnTask();
-          close = true;
-          break;
-        }
-
-        std::string cors_headers;
-        if (const std::string_view origin = request.Header(HttpHeader::Origin);
-            !origin.empty() && !_cors_origins.empty()) {
-          bool allowed = _cors_origins == "*";
-          if (!allowed) {
-            for (std::string_view o :
-                 absl::StrSplit(_cors_origins, ',', absl::SkipEmpty())) {
-              if (absl::StripAsciiWhitespace(o) == origin) {
-                allowed = true;
-                break;
-              }
-            }
-          }
-          if (allowed) {
-            cors_headers =
-              _cors_origins == "*"
-                ? std::string{"Access-Control-Allow-Origin: *\r\n"}
-                : absl::StrCat("Access-Control-Allow-Origin: ", origin,
-                               "\r\nAccess-Control-Allow-Credentials: "
-                               "true\r\nVary: Origin\r\n");
-            if (request.method == HttpMethod::Options) {
-              writer.Fixed(
-                http::HttpStatus::NoContent, "text/plain", "",
-                absl::StrCat(
-                  cors_headers,
-                  "Access-Control-Allow-Methods: GET, POST, PUT, DELETE, HEAD, "
-                  "OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type, "
-                  "Authorization\r\nAccess-Control-Max-Age: 86400\r\n"));
-              co_await DrainSendOnTask();
-              break;
-            }
-            writer.SetExtraHeaders(cors_headers);
-          }
-        }
-
-        auto auth =
-          _login ? _auth.Authenticate(request.Header(HttpHeader::Authorization),
-                                      _peer, _database, _host)
-                 : http::AuthResult{};
-        if (auth.status != http::HttpStatus::None) {
-          writer.Fixed(auth.status, http::kJsonContentType,
-                       R"({"error":"unauthorized"})",
-                       "WWW-Authenticate: Basic realm=\"serenedb\"\r\n");
-        } else if (const auto decoding = DecodeRequestBody(request);
-                   decoding.status != http::HttpStatus::None) {
-          writer.Error(decoding.status, decoding.error);
-        } else if (const auto route = _router.Match(request); route.handler) {
-          BindUser(std::move(auth.context.user), route.session);
-          try {
-            co_await route.handler->Handle(*this, request, writer);
-          } catch (const std::exception& e) {
-            SDB_ERROR(HTTP, "request handler failed: ",
-                      duckdb::ErrorData{e}.RawMessage());
-            if (!writer.HeadWritten()) {
-              writer.Error(http::HttpStatus::InternalError, "internal");
-            }
-          }
-          if (_connection_ctx) {
-            _connection_ctx->ConsumeNotices(
-              [](const irs::pg::SqlErrorData&) {});
-            _connection_ctx->ReportIdle();
-          }
-          if (writer.HeadWritten() && !writer.Finished()) {
-            // The head promised a body that never fully materialized; a clean
-            // HTTP error is no longer possible -- drop the connection so the
-            // client sees truncation, not a corrupt next response.
-            this->Stop();
-            break;
-          }
-          if (!writer.HeadWritten()) {
-            writer.Error(http::HttpStatus::InternalError, "internal");
-          }
-          if (_connection_ctx && route.session == SessionScope::Request) {
-            ReleaseConnection();
-          }
-        } else {
-          writer.Error(http::HttpStatus::NotFound, "not_found");
-        }
-      } while (false);
-      if (close) {
-        break;
-      }
-      KickSend();
-
-      if (pinned != 0) {
-        _recv.Consume(pinned);
-      }
-      if (!keep_alive || SendBroken()) {
-        break;
-      }
-      _codec.Reset();
-      _read_phase.store(ReadPhase::Idle, std::memory_order_release);
-    }
-  } catch (const std::exception& e) {
-    SDB_ERROR(HTTP, "http session terminated by exception: ",
-              duckdb::ErrorData{e}.RawMessage());
-  }
-  co_await DrainSendOnTask();
-  this->Stop();
-  co_return {};
-}
 
 }  // namespace sdb::network

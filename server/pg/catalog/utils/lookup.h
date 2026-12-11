@@ -126,7 +126,7 @@ class ArrayTypeNames final {
 
  private:
   const SystemScan& _scan;
-  duckdb::idx_t _schema = kInvalidOid;
+  duckdb::idx_t _schema = irs::pg::kInvalidOid;
   bool _unprefixed = false;
 };
 

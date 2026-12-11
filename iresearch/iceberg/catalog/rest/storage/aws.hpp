@@ -1,18 +1,16 @@
 #pragma once
 
-#include "iresearch/common/http_util.hpp"
+#include "iresearch/http/client.hpp"
 #include "iresearch/common/string.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/iceberg/catalog/rest/storage/iceberg_authorization.hpp"
 
 namespace duckdb {
 
-//! A SigV4-signed request to an AWS-hosted Iceberg REST catalog. Signing is done here with
-//! duckdb_mbedtls and the request goes out over duckdb's HTTPUtil, so this needs nothing from
-//! aws-sdk-cpp.
+//! A SigV4-signed request to an AWS-hosted Iceberg REST catalog.
 class AWSInput {
 public:
-	unique_ptr<HTTPResponse> Request(RequestType request_type, ClientContext &context, HTTPHeaders &headers,
+	irs::http::Response Request(irs::http::Method method, ClientContext &context, irs::http::HeaderMap &headers,
 	                                 const string &data);
 
 	//! The path that goes into the SigV4 canonical request. Mirrors

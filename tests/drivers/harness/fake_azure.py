@@ -1,7 +1,8 @@
 """An Azure Blob Storage endpoint in the test process, for the Azure client without a real store.
 
 Path-style URLs under one storage account, containers that exist on first use, block blobs
-staged and committed by block lists with the metadata the commit sets, Data Lake files created,
+staged and committed by block lists with the metadata the commit sets, block blobs put whole
+(PUT_BLOB) with their metadata, Data Lake files created,
 appended in order and flushed, Data Lake directories created, listed and deleted with
 what is below them, ranged reads with conditions, blob listings, single and
 batched deletes. Requests are not authenticated, except that while
@@ -9,7 +10,8 @@ batched deletes. Requests are not authenticated, except that while
 AuthenticationFailed, as an expired SAS is. It counts requests by kind. `trickle` sends the bodies
 of reads at that many bytes a second, and `hold_read` holds a ranged read in the middle of its
 body. The next `drop[kind]` requests of a kind (PUT_BLOCK_LIST) take
-effect but get no response: the connection closes, and their blob names are listed in `dropped`.
+effect but get no response: the connection closes, and their blob names are listed in `dropped`;
+PUT_BLOB drops the same way.
 While `hold[kind]` holds an event, the requests of that kind (PUT_BLOCK, PUT_BLOCK_LIST, APPEND,
 FLUSH) after the first `unheld[kind]` wait for it before they are checked, counted as HELD.
 
@@ -193,7 +195,7 @@ class _Handler(Handler):
             self._error(412, "ConditionNotMet")
             return
         headers = self._properties(blob)
-        ranged = self.headers.get("x-ms-range")
+        ranged = self.headers.get("x-ms-range") or self.headers.get("Range")
         if not ranged:
             self._reply(200, blob.data, headers, trickle=True)
             return
@@ -328,6 +330,25 @@ class _Handler(Handler):
                 self._error(400, "InvalidBlockList")
                 return
             if self._dropped("PUT_BLOCK_LIST", name):
+                return
+            self._reply(201, headers={"ETag": blob.etag, "Last-Modified": http_date(blob.modified),
+                                      "x-ms-request-server-encrypted": "true"})
+            return
+        if not comp and self.headers.get("x-ms-blob-type") == "BlockBlob":
+            self.fake.count("PUT_BLOB")
+            metadata = {header[len("x-ms-meta-"):]: value for header, value in self.headers.items()
+                        if header.lower().startswith("x-ms-meta-")}
+            with self.fake.lock:
+                exists = self._occupied(container, name)
+                if not exists:
+                    blob = _Blob(body, metadata=metadata)
+                    self.fake.blobs[(container, name)] = blob
+                    self.fake.staged.pop((container, name), None)
+                    self.fake.add_parents(container, name)
+            if exists:
+                self._error(409, "BlobAlreadyExists")
+                return
+            if self._dropped("PUT_BLOB", name):
                 return
             self._reply(201, headers={"ETag": blob.etag, "Last-Modified": http_date(blob.modified),
                                       "x-ms-request-server-encrypted": "true"})

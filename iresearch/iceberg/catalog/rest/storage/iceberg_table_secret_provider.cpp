@@ -183,7 +183,7 @@ static CreateSecretInput ReVendVendedCredentials(ClientContext &context, CreateS
 		throw HTTPException(StringUtil::Format("Could not refresh Iceberg vended credentials for table '%s': "
 		                                       "GetTableInformation returned response code %s with message \"%s\"",
 		                                       table_name.GetIdentifierName(),
-		                                       magic_enum::enum_name(refreshed_credentials.status_),
+		                                       magic_enum::enum_name(ToHTTPStatusCode(refreshed_credentials.status_)),
 		                                       refreshed_credentials.error_->_error.message));
 	}
 	auto credentials = table_info.GetVendedCredentials(context, refreshed_credentials.result_->storage_credentials);

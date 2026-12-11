@@ -27,13 +27,17 @@
 #include <iresearch/catalog/catalog_entry/collate_catalog_entry.hpp>
 #include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
 #include <iresearch/catalog/catalog_transaction.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <vector>
 
 #include "pg/catalog/tables/tables.h"
 #include "pg/catalog/views/system_views.h"
+
+using irs::pg::BuiltinType;
+using irs::pg::FindByOid;
+using irs::pg::kByOid;
 
 namespace sdb::pg {
 namespace {
@@ -46,8 +50,7 @@ constexpr BuiltinCollation kCollations[] = {
 #include "pg/catalog/generated/builtin_collations.gen.inc"
 };
 
-static_assert(absl::c_is_sorted(kBuiltinTypes, kByOid) &&
-              absl::c_is_sorted(kProcs, kByOid) &&
+static_assert(absl::c_is_sorted(kProcs, kByOid) &&
               absl::c_is_sorted(kCollations, kByOid));
 
 consteval void VisitRowTypes(auto&& visit) {
@@ -94,14 +97,15 @@ constexpr auto kArrayNames = [] {
 }();
 
 constexpr auto kAllTypes = [] {
-  std::array<BuiltinType, std::size(kBuiltinTypes) + 2 * kRowTypeNames.count>
+  std::array<BuiltinType,
+             std::size(irs::pg::kBuiltinTypes) + 2 * kRowTypeNames.count>
     types{};
-  auto out = absl::c_copy(kBuiltinTypes, types.begin());
+  auto out = absl::c_copy(irs::pg::kBuiltinTypes, types.begin());
   const auto* array_name = kArrayNames.data();
   VisitRowTypes([&](duckdb::idx_t relid, std::string_view schema,
                     std::string_view name, int32_t oid, int32_t array) {
-    const auto nsp = FindSystemObject(kSystemNamespaces, schema)->oid;
-    auto row = *FindByOid(kPgTypes, kRecord);
+    const auto nsp = FindSystemObject(irs::pg::kSystemNamespaces, schema)->oid;
+    auto row = *FindByOid(irs::pg::kPgTypes, irs::pg::kRecord);
     row.oid = oid;
     row.name = name;
     row.nsp = nsp;
@@ -110,8 +114,8 @@ constexpr auto kAllTypes = [] {
     row.array = array;
     row.relid = static_cast<int32_t>(relid);
     *out++ = row;
-    auto element =
-      SdbArray(array, std::string_view{array_name, name.size() + 1}, oid);
+    auto element = irs::pg::SdbArray(
+      array, std::string_view{array_name, name.size() + 1}, oid);
     array_name += name.size() + 1;
     element.nsp = nsp;
     element.align = 'd';
@@ -124,8 +128,9 @@ constexpr auto kAllTypes = [] {
 static_assert([] {
   for (size_t i = 0; i < kAllTypes.size(); ++i) {
     const auto& type = kAllTypes[i];
-    if ((type.nsp != kPgCatalogSchema && type.nsp != kPgInformationSchema) ||
-        type.oid <= 0 || type.oid >= kBuiltinTypeOidLimit ||
+    if ((type.nsp != irs::pg::kPgCatalogSchema &&
+         type.nsp != irs::pg::kPgInformationSchema) ||
+        type.oid <= 0 || type.oid >= irs::pg::kBuiltinTypeOidLimit ||
         (i != 0 && kAllTypes[i - 1].oid == type.oid)) {
       return false;
     }
@@ -141,7 +146,7 @@ static_assert(absl::c_all_of(kAllTypes, [](const BuiltinType& type) {
 
 const std::vector<BuiltinCollation>& Collations() {
   static const auto kAll = [] {
-    auto& db = irs::DuckDBEngine::Instance().instance();
+    auto& db = irs::Runtime::Get().Db();
     std::vector<const duckdb::CollateCatalogEntry*> entries;
     auto& system = duckdb::Catalog::GetSystemCatalog(db);
     system
@@ -172,10 +177,6 @@ const std::vector<BuiltinCollation>& Collations() {
   return kAll;
 }
 
-static_assert(absl::c_all_of(kBuiltinTypes, [](const BuiltinType& type) {
-  return type.type != 'd' || FindByOid(kBuiltinTypes, type.basetype);
-}));
-
 template<typename Map>
 auto Find(const Map& index, const typename Map::key_type& key) {
   const auto it = index.find(key);
@@ -193,6 +194,9 @@ const TypeIndex& Types() {
   static const TypeIndex kIndex = [] {
     TypeIndex index;
     for (const auto& type : kAllTypes) {
+      if (irs::pg::FindBaseType(type.oid)) {
+        continue;
+      }
       index.by_name.emplace(std::pair{type.nsp, type.name}, &type);
       if (type.relid != 0) {
         index.by_relid.emplace(type.relid, &type);
@@ -212,6 +216,9 @@ const BuiltinType* FindBuiltinType(int64_t oid) {
 }
 
 const BuiltinType* FindBuiltinType(duckdb::idx_t nsp, std::string_view name) {
+  if (const auto* base = irs::pg::FindBaseType(nsp, name)) {
+    return base;
+  }
   return Find(Types().by_name, std::pair{nsp, name});
 }
 
@@ -242,7 +249,8 @@ int32_t CollationOid(std::string_view collation) {
   const auto it = absl::c_find_if(collations, [&](const BuiltinCollation& row) {
     return row.provider != 'd' && absl::EqualsIgnoreCase(row.name, collation);
   });
-  return it == collations.end() ? static_cast<int32_t>(kInvalidOid) : it->oid;
+  return it == collations.end() ? static_cast<int32_t>(irs::pg::kInvalidOid)
+                                : it->oid;
 }
 
 }  // namespace sdb::pg

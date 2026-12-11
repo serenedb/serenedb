@@ -39,6 +39,8 @@
 #include <iresearch/main/prepared_statement_data.hpp>
 #include <iresearch/main/query_result.hpp>
 #include <iresearch/main/valid_checker.hpp>
+#include <iresearch/network/asio_ns.hpp>
+#include <iresearch/network/io_executor.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/parser/expression/columnref_expression.hpp>
 #include <iresearch/parser/expression/star_expression.hpp>
@@ -47,11 +49,18 @@
 #include <iresearch/parser/statement/copy_statement.hpp>
 #include <iresearch/parser/statement/select_statement.hpp>
 #include <iresearch/parser/tableref/basetableref.hpp>
+#include <iresearch/pg/copy_in_batches.hpp>
+#include <iresearch/pg/deserialize.hpp>
+#include <iresearch/pg/frame_reader.hpp>
+#include <iresearch/pg/protocol.hpp>
+#include <iresearch/pg/serialize.hpp>
+#include <iresearch/pg/types/mapping.hpp>
+#include <iresearch/pg/wire.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/transaction/meta_transaction.hpp>
 #include <iresearch/transaction/transaction_context.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -77,35 +86,24 @@
 #include "connector/duckdb_copy_filesystem.h"
 #include "connector/duckdb_pg_text_copy.h"
 #include "network/cancel_registry.h"
-#include "network/connection.h"
 #include "network/cpu_resumer.h"
 #include "network/credentials.h"
-#include "network/gate.h"
-#include "network/io_executor.h"
-#include "network/pg/frame_reader.h"
 #include "network/pg/hba.h"
-#include "network/pg/pg_frame_codec.h"
 #include "network/pg/protocol_state.h"
 #include "network/pg/startup_request.h"
 #include "network/pg/wire_collector.h"
 #include "network/pg/wire_frames.h"
-#include "network/socket.h"
+#include "network/stream_transport.h"
 #include "pg/command_tag.h"
 #include "pg/connection_context.h"
-#include "pg/copy_in_batches.h"
-#include "pg/deserialize.h"
-#include "pg/protocol.h"
-#include "pg/serialize.h"
-#include "pg/types/mapping.h"
-#include "server/utils/asio_ns.h"
 #include "server/utils/message_buffer.h"
 
 namespace sdb::network::pg {
 
-// `ssl` is non-null when TLS is configured; then the pg endpoint runs as
-// SocketKind::MaybeTls and answers SSLRequest with 'S' + an in-band upgrade.
+// `ssl` is non-null when TLS is configured; then the pg endpoint answers
+// SSLRequest with 'S' + an in-band upgrade.
 struct PgServerContext {
-  asio_ns::ssl::context* ssl = nullptr;
+  SSL_CTX* ssl = nullptr;
   const CredentialProvider* credentials = nullptr;
   bool allow_cleartext_without_tls = false;
   // sslmode=require/verify-ca/verify-full: reject a plaintext startup.
@@ -155,19 +153,15 @@ struct CopyKind {
 // Portal / PageCursor / PortalState live in protocol_state.h (with the stores
 // that own them).
 
-template<SocketKind Kind>
-class PgWireSession
-  : public Transport<Kind, PgWireSession<Kind>>,
-    public duckdb::enable_shared_from_this<PgWireSession<Kind>> {
+class PgWireSession final
+  : public StreamTransport<PgWireSession>,
+    public duckdb::enable_shared_from_this<PgWireSession> {
  public:
   using Deps = PgServerContext;
-  static constexpr SocketKind kSocketKind = Kind;
 
-  PgWireSession(PgServerContext& ctx, IoExecutor& exec)
-    requires(Kind == SocketKind::Tcp)
-    : Transport<Kind, PgWireSession<Kind>>{exec},
-      _io{exec.Context()},
-      _deadline{exec.Context()},
+  PgWireSession(PgServerContext& ctx, irs::network::IoExecutor& exec)
+    : StreamTransport<PgWireSession>{exec},
+      _tls_context{ctx.ssl},
       _credentials{ctx.credentials},
       _allow_cleartext{ctx.allow_cleartext_without_tls},
       _require_tls{ctx.require_tls},
@@ -181,61 +175,23 @@ class PgWireSession
       _proxy_from{ctx.proxy_from},
       _frames{this->_recv} {}
 
-  PgWireSession(PgServerContext& ctx, IoExecutor& exec)
-    requires(Kind == SocketKind::MaybeTls)
-    : Transport<Kind, PgWireSession<Kind>>{exec, *ctx.ssl},
-      _io{exec.Context()},
-      _deadline{exec.Context()},
-      _credentials{ctx.credentials},
-      _allow_cleartext{ctx.allow_cleartext_without_tls},
-      _require_tls{ctx.require_tls},
-      _cancel{ctx.cancel},
-      _max_message{ctx.max_message_bytes},
-      _active{ctx.active},
-      _sessions{ctx.sessions},
-      _max_conn{ctx.max_connections},
-      _auth_timeout{ctx.auth_timeout},
-      _proxy{ctx.proxy},
-      _proxy_from{ctx.proxy_from},
-      _frames{this->_recv} {}
-
-  PgWireSession(PgServerContext& ctx, IoExecutor& exec)
-    requires(Kind == SocketKind::Unix)
-    : Transport<Kind, PgWireSession<Kind>>{exec},
-      _io{exec.Context()},
-      _deadline{exec.Context()},
-      _credentials{ctx.credentials},
-      _allow_cleartext{true},
-      _require_tls{false},
-      _cancel{ctx.cancel},
-      _max_message{ctx.max_message_bytes},
-      _active{ctx.active},
-      _sessions{ctx.sessions},
-      _max_conn{ctx.max_connections},
-      _auth_timeout{ctx.auth_timeout},
-      _proxy{ctx.proxy},
-      _proxy_from{ctx.proxy_from},
-      _frames{this->_recv} {}
-
-  // Run is the session's sole owner: it grabs the one shared_from_this, starts
-  // the writer + cpu futures on a raw `this`, and joins both before it returns.
   void Start() {
     _cancel_token = std::make_shared<CancelToken>();
     _cancel_token->session = this->shared_from_this();
     if (_cancel) {
       _cancel_key = _cancel->Register(_cancel_token);
     }
-    _sessions->Consume<false>(Run().ToFuture());
+    _sessions->Consume<false>(Run());
+    _task->Start();
   }
 
-  // Stop hook: wake the COPY feeder and interrupt any running query.
   void OnStop() {
-    _copy_gate.Kick();
-    _copy_room.Kick();
     if (_cancel_token) {
       _cancel_token->Cancel();
     }
   }
+
+  void OnDeadline() { Stop(); }
 
  protected:
   class CopyDataOutput final : public connector::CopyOutput {
@@ -244,7 +200,7 @@ class PgWireSession
 
     size_t Write(std::string_view bytes) final {
       if (!_session.SendBroken()) {
-        WriteCopyData(_session._send, bytes);
+        irs::pg::WriteCopyData(_session._send, bytes);
       }
       return _session._send.TotalCommitted();
     }
@@ -253,45 +209,15 @@ class PgWireSession
     PgWireSession& _session;
   };
 
-  struct ClientTag {};
-  PgWireSession(IoExecutor& exec, asio_ns::ssl::context& ssl, ClientTag)
-    requires(Kind == SocketKind::Client)
-    : Transport<Kind, PgWireSession<Kind>>{exec, ssl},
-      _io{exec.Context()},
-      _deadline{exec.Context()},
-      _frames{this->_recv},
-      _client{true} {}
-
-  // The session owner. Starts the writer, negotiates startup+auth, hands off to
-  // the cpu task, pumps recv, then stops everything and joins the cpu + writer
-  // futures before its frame (and the session) is destroyed.
-  yaclib::Task<> Run();
-  // Proxy preface + TLS handshake + startup negotiation + auth, lifted out of
-  // Run so it has a single bool exit (proceed / terminal). Sends any fatal
-  // reply itself; the caller tears down regardless.
+  yaclib::Future<> Run();
   yaclib::Task<bool> Negotiate();
-  // Whether the startup negotiation produced a session to proceed with, or a
-  // terminal outcome (frame error / SSL or GSS reply / CancelRequest / bad
-  // version / replication) where Run just closes the socket.
   enum class StartupOutcome : bool {
     Proceed,
     Close,
   };
-  // The SSL/GSS/Cancel/version/_pq_ negotiation loop, lifted out of Run so the
-  // pure decode (ParseStartup) and the co_await IO read as one sequence. Fills
-  // `startup` and returns Proceed on a real StartupMessage.
   yaclib::Task<StartupOutcome> NegotiateStartup(StartupRequest& startup);
-  // Register the cancel token, emplace the task, and start the cpu coroutine on
-  // a duck worker. Returns its future for Run to join.
-  yaclib::Future<> SpawnSession() noexcept;
-  // The steady recv pump: socket read -> _recv -> wake the worker (or the
-  // copy-gate while a COPY FROM STDIN feeder owns the consumer role).
-  yaclib::Task<> PumpRecv();
-  // Each wraps the shared frame assembler (_frames) with its own wait:
-  // NextFrame (RecvLoop startup phase: socket reads), AwaitFrame (SessionTask:
-  // park).
-  yaclib::Task<Frame> NextFrame(FrameKind kind, uint32_t max_len);
-  yaclib::Task<Frame> AwaitFrame(FrameKind kind, uint32_t max_len);
+  yaclib::Task<irs::pg::Frame> NextFrame(irs::pg::FrameKind kind,
+                                         uint32_t max_len);
   void DrainNotices();
   void ReportChangedParameters();
   void ReportParameter(std::string_view name, std::string_view value);
@@ -326,10 +252,7 @@ class PgWireSession
   yaclib::Task<bool> AuthenticateOauth(const hba::Rule& rule,
                                        std::string& authn_id);
 
-  // The duck-side half of the session: an endless coroutine hosted by _task
-  // on the DuckDB scheduler. Prologue (SetupConnection + startup burst) ->
-  // command loop -> teardown. Never runs on an io thread.
-  yaclib::Future<> SessionMain();
+  yaclib::Task<> Serve();
   // The post-bring-up command loop: assemble one frame, dispatch it, resolve
   // sync points. Runs until Terminate / EOF / a fatal frame.
   yaclib::Task<> RunCommandLoop();
@@ -338,8 +261,7 @@ class PgWireSession
   // the executor's on_reschedule wake. With a wire context, every wake also
   // drains the collector (splice chains, reschedule blocked sinks).
   yaclib::Task<duckdb::QueryResultState> DriveQuery(
-    duckdb::QueryResult& pending, WireSinkContext* wire = nullptr,
-    bool own_waiter = true);
+    duckdb::QueryResult& pending, WireSinkContext* wire = nullptr);
   // The drive sequence the simple, extended and COPY flows share: plan, drive
   // to a ready status, then materialize. The error boundaries fire in postgres
   // order -- pending plan error, then mid-stream drive error, then result
@@ -360,9 +282,8 @@ class PgWireSession
   // writes the bytes, the session frames them.
   yaclib::Task<> RunCopyToStdoutViaFormat(
     duckdb::unique_ptr<duckdb::SQLStatement> statement, CopyFormat format);
-  yaclib::Task<> RunCopyInFeeder(sdb::pg::CopyInBatches& batches,
-                                 CopyFormat format);
-  yaclib::Task<> WaitCopyInput();
+  yaclib::Future<> RunCopyInFeeder(irs::pg::CopyInBatches& batches,
+                                   CopyFormat format);
   void HandleParse(std::string_view payload);
   void HandleBind(std::string_view payload);
   void HandleDescribe(std::string_view payload);
@@ -424,7 +345,7 @@ class PgWireSession
     std::shared_ptr<WireSinkContext> wire);
   // Builds an armed per-execution wire-sink contract (see wire_collector.h).
   std::shared_ptr<WireSinkContext> MakeWireContext(
-    std::span<const sdb::pg::VarFormat> formats);
+    std::span<const irs::pg::VarFormat> formats);
   // Splices queued chains onto _send (parallel mode), respecting the send
   // high-water, and reschedules blocked sinks. Returns true while the wire
   // path is healthy (false = client gone).
@@ -449,8 +370,7 @@ class PgWireSession
                        duckdb::QueryResult& result,
                        duckdb::StatementReturnType return_type);
 
-  asio_ns::io_context& _io;
-  asio_ns::steady_timer _deadline;
+  SSL_CTX* const _tls_context;
   const CredentialProvider* _credentials = nullptr;
   bool _allow_cleartext = false;
   bool _require_tls = false;
@@ -466,7 +386,7 @@ class PgWireSession
   std::span<const hba::Subnet> _proxy_from;
   hba::HostLookup _host;
   std::string _system_user;
-  FrameReader _frames;
+  irs::pg::FrameReader _frames;
   // The current command frame's pending _recv consume. Normally the command
   // loop applies it after the handler; COPY FROM STDIN consumes it early (so
   // the feeder reads past it) and zeroes this.
@@ -481,13 +401,8 @@ class PgWireSession
   sdb::pg::ProgressRegistration _progress;
   // Reused across queries (Reset per query); see MakeWireContext.
   std::shared_ptr<WireSinkContext> _wire_ctx;
-  // True while a COPY FROM STDIN feeder owns the recv consumer role: RecvLoop
-  // then kicks _copy_gate instead of RequestRun.
-  std::atomic_bool _copy_route = false;
-  Gate _copy_gate;
-  Gate _copy_room;
-  std::atomic_bool _feeder_done = false;
-  const bool _client = false;
+  duckdb::shared_ptr<CpuResumer> _feeder_task;
+  std::atomic<bool> _feeder_done{true};
   // Prepared-statement + portal stores (named + anon slots) and the cross-store
   // close cascade; see ProtocolState.
   ProtocolState _proto;

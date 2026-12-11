@@ -26,7 +26,7 @@
 #include "iresearch/main/config.hpp"
 #include "iresearch/main/database.hpp"
 #include "iresearch/main/database_manager.hpp"
-#include "iresearch/main/http/http_transport_manager.hpp"
+#include "iresearch/http/client.hpp"
 #include "iresearch/common/tree_renderer.hpp"
 #include "iresearch/main/extension_callback_manager.hpp"
 #include "iresearch/main/query_profiler.hpp"
@@ -1666,12 +1666,9 @@ void AsyncThreadsSetting::OnSet(SettingCallbackInfo &info, Value &input) {
 	if (async_threads < -1) {
 		throw InvalidInputException("async_threads must be -1 (automatic), 0 or a positive number");
 	}
-	auto &config = info.config;
-	if (info.scope != SetScope::GLOBAL || !info.db ||
-	    config.options.http_client_pool_capacity != DConstants::INVALID_INDEX) {
-		return;
+	if (info.scope == SetScope::GLOBAL && info.db) {
+		irs::http::SetPoolCapacity(info.config.GetHTTPPoolCapacity(async_threads));
 	}
-	config.GetHTTPTransportManager().SetCapacity(HTTPTransportManager::AutomaticCapacity(config, async_threads));
 }
 
 void HTTPClientPoolCapacitySetting::SetGlobal(DatabaseInstance *db, DBConfig &config, const Value &input) {
@@ -1683,23 +1680,21 @@ void HTTPClientPoolCapacitySetting::SetGlobal(DatabaseInstance *db, DBConfig &co
 		throw InvalidInputException(
 		    "http_client_pool_capacity must be a positive integer, RESET it to return to the automatic value");
 	}
-	auto new_capacity = NumericCast<idx_t>(new_val);
+	config.options.http_client_pool_capacity = NumericCast<idx_t>(new_val);
 	if (db) {
-		config.GetHTTPTransportManager().SetCapacity(new_capacity);
+		irs::http::SetPoolCapacity(config.options.http_client_pool_capacity);
 	}
-	config.options.http_client_pool_capacity = new_capacity;
 }
 
 void HTTPClientPoolCapacitySetting::ResetGlobal(DatabaseInstance *db, DBConfig &config) {
-	if (db) {
-		config.GetHTTPTransportManager().SetCapacity(HTTPTransportManager::AutomaticCapacity(config));
-	}
 	config.options.http_client_pool_capacity = DConstants::INVALID_INDEX;
+	if (db) {
+		irs::http::SetPoolCapacity(config.GetHTTPPoolCapacity(Settings::Get<AsyncThreadsSetting>(config)));
+	}
 }
 
-Value HTTPClientPoolCapacitySetting::GetSetting(const ClientContext &context) {
-	auto &config = DBConfig::GetConfig(context);
-	return Value::BIGINT(NumericCast<int64_t>(config.GetHTTPTransportManager().GetCapacity()));
+Value HTTPClientPoolCapacitySetting::GetSetting(const ClientContext &) {
+	return Value::BIGINT(NumericCast<int64_t>(irs::http::PoolCapacity()));
 }
 
 //===----------------------------------------------------------------------===//

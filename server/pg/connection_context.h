@@ -69,9 +69,12 @@ namespace sdb::network::pg {
 class WireSinkContext;
 
 }  // namespace sdb::network::pg
-namespace sdb::pg {
+namespace irs::pg {
 
 class CopyInBatches;
+
+}  // namespace irs::pg
+namespace sdb::pg {
 
 struct LoginCheck {
   duckdb::idx_t role;
@@ -97,7 +100,7 @@ class SendGate;
 namespace sdb {
 
 using SideChannel =
-  PointerUnion<pg::CopyInBatches, otel::ExportRequest<otel::LogRecord>,
+  PointerUnion<irs::pg::CopyInBatches, otel::ExportRequest<otel::LogRecord>,
                otel::ExportRequest<otel::Span>,
                otel::ExportRequest<otel::Metric>, connector::EsBulkInput,
                replication::ReplBatch, connector::CopyOutput>;
@@ -202,8 +205,6 @@ class ConnectionContext final : public duckdb::ClientContext {
     }
   }
 
-  int8_t GetExtraFloatDigits() const;
-  ByteaOutput GetByteaOutput();
   std::string GetTimeZone() const;
   IsolationLevel GetIsolationLevel() const {
     return transaction.GetIsolationLevel();

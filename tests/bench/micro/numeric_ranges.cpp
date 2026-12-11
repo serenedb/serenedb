@@ -40,10 +40,10 @@
 #include <iresearch/index/segment.hpp>
 #include <iresearch/index/segment_meta.hpp>
 #include <iresearch/index/segment_reader.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/detail/bitset_of.hpp>
 #include <iresearch/search/queries/multiterm_state.hpp>
 #include <iresearch/store/storage.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/numeric_utils.hpp>
 #include <memory>
 #include <random>
@@ -281,7 +281,7 @@ struct WrittenIndex {
 
 WrittenIndex Write(std::string_view root, const Terms& terms, Ladder ladder,
                    bool ranges, uint64_t rows) {
-  auto& db = irs::DuckDBEngine::Instance().instance();
+  auto& db = irs::Runtime::Get().Db();
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
   irs::FileTracker tracker{fs, root, irs::FileName(kSegment)};
   irs::FlushState state{
@@ -316,7 +316,7 @@ struct Bytes {
 };
 
 Bytes BytesOf(std::string_view root) {
-  auto& db = irs::DuckDBEngine::Instance().instance();
+  auto& db = irs::Runtime::Get().Db();
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
   Bytes bytes;
   fs.ListFiles(std::string{root},
@@ -531,7 +531,7 @@ void Prepare(Data& data, const Shape& shape,
   data.root = path.string();
   const auto written =
     Write(data.root, data.terms, data.ladder, true, data.rows);
-  auto& db = irs::DuckDBEngine::Instance().instance();
+  auto& db = irs::Runtime::Get().Db();
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
   auto meta = irs::ParseSegmentBody(
     db, written.files,
@@ -632,8 +632,7 @@ void Build(benchmark::State& state, const Shape& shape, Ladder ladder) {
     state.SkipWithError(data.error);
     return;
   }
-  auto& fs =
-    duckdb::FileSystem::GetFileSystem(irs::DuckDBEngine::Instance().instance());
+  auto& fs = duckdb::FileSystem::GetFileSystem(irs::Runtime::Get().Db());
   for (auto _ : state) {
     auto root = MemoryRoot();
     Write(root, data.terms, ladder, true, data.rows);

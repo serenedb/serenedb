@@ -1244,7 +1244,7 @@ def test_a_lost_marker_response_is_retried(tmp_path: Path, kind: str) -> None:
         server = _Server(tmp_path / "data")
         try:
             assert server.wait_ready(), server.output()
-            fake.drop["PUT" if kind == "s3" else "PUT_BLOCK_LIST"] = 1
+            fake.drop["PUT" if kind == "s3" else "PUT_BLOB"] = 1
             if kind == "s3":
                 _create_secret(server, _Store(fake.endpoint, "key", "secret", "bucket"),
                                f"s3://bucket/marker-{tmp_path.name}")
@@ -1276,7 +1276,7 @@ def test_a_store_down_at_startup_refuses_the_start(tmp_path: Path) -> None:
         finally:
             server.stop()
     output = _refused(datadir)
-    assert f"/bucket/down-{tmp_path.name}/" in output and "Could not connect" in output, output
+    assert f"/bucket/down-{tmp_path.name}/" in output and "Failed to connect" in output, output
 
 
 @pytest.mark.parametrize("kind", ["table", "index"])
@@ -1935,6 +1935,8 @@ def test_a_rotated_azure_secret_reaches_a_write_in_flight(
         try:
             assert server.wait_ready(), server.output()
             with server.connect() as conn:
+                conn.execute("SET GLOBAL azure_write_block_size = 262144")
+                conn.execute("SET GLOBAL azure_write_staged_blocks_per_commit = 2")
                 conn.execute(_sas_secret(fake, scope, "first"))
             fake.hold[kind] = release
             errors: list[BaseException] = []

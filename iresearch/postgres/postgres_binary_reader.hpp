@@ -8,46 +8,55 @@
 
 #pragma once
 
-#include "iresearch/postgres/postgres_binary_parser.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/postgres/postgres_result_reader.hpp"
+#include "iresearch/common/message_buffer.hpp"
+#include "iresearch/pg/binary_copy_decoder.hpp"
+#include "iresearch/pg/copy_batch_builder.hpp"
 #include "iresearch/postgres/postgres_connection.hpp"
+#include "iresearch/postgres/postgres_result_reader.hpp"
 
 namespace duckdb {
 
 struct PostgresBinaryReader : public PostgresResultReader {
-	explicit PostgresBinaryReader(PostgresConnection &con, const vector<column_t> &column_ids,
-	                              const PostgresBindData &bind_data);
+	PostgresBinaryReader(ClientContext &context, PostgresConnection &con, const vector<column_t> &column_ids,
+	                     const PostgresBindData &bind_data, const vector<LogicalType> &output_types);
 	~PostgresBinaryReader() override;
 
 public:
 	void BeginCopy(ClientContext &context, const string &sql) override;
-	PostgresReadResult Read(DataChunk &result) override;
+	PostgresReadResult Read(DataChunk &output) override;
 
 private:
-	bool FetchNextBuffer();
-	void FreeBuffer();
+	bool NextBatch();
+	std::string_view SkipHeader(std::string_view piece);
+	void Detach();
 
-private:
-	PostgresBinaryParser parser;
-	data_ptr_t buffer = nullptr;
+	irs::pg::BinaryCopyDecoder decoder;
+	PostgresPadding padding;
+	std::optional<irs::pg::CopyBatchBuilder> builder;
+	std::unique_ptr<irs::pg::CopyBatch> batch;
+	message::ChunkPool chunks;
+	message::Chain retained;
+	std::string header;
+	size_t extension = 0;
+	bool attached = false;
+	bool ended = false;
 };
 
-//! Parameterized SELECTs cannot ride COPY (postgres forbids $n there); this
-//! reader executes them via PQexecParams with BINARY results and feeds the
-//! cells to the shared binary parser by repackaging them into COPY tuple
-//! framing.
-struct PostgresParamBinaryReader : public PostgresResultReader {
-	explicit PostgresParamBinaryReader(PostgresConnection &con, const vector<column_t> &column_ids,
-	                                   const PostgresBindData &bind_data);
+struct PostgresRowsReader : public PostgresResultReader {
+	PostgresRowsReader(ClientContext &context, PostgresConnection &con, const vector<column_t> &column_ids,
+	                   const PostgresBindData &bind_data, const vector<LogicalType> &output_types,
+	                   irs::pg::VarFormat format);
 
 public:
 	void BeginCopy(ClientContext &context, const string &sql) override;
-	PostgresReadResult Read(DataChunk &result) override;
+	PostgresReadResult Read(DataChunk &output) override;
 
 private:
-	PostgresBinaryParser parser;
-	vector<char> buffer;
+	PostgresRowDecoder decoder;
+	PostgresPadding padding;
+	irs::pg::VarFormat format;
+	unique_ptr<PostgresResult> result;
+	idx_t row = 0;
 };
 
 } // namespace duckdb

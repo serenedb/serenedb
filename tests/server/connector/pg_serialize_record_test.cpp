@@ -30,6 +30,8 @@
 #include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/common/types/vector.hpp>
+#include <iresearch/pg/deserialize.hpp>
+#include <iresearch/pg/serialize.hpp>
 #include <memory>
 #include <optional>
 #include <random>
@@ -38,8 +40,6 @@
 #include <utility>
 #include <vector>
 
-#include "pg/deserialize.h"
-#include "pg/serialize.h"
 #include "server/utils/message_buffer.h"
 
 namespace {
@@ -47,7 +47,7 @@ namespace {
 using duckdb::idx_t;
 using duckdb::LogicalType;
 using duckdb::Value;
-using sdb::pg::VarFormat;
+using irs::pg::VarFormat;
 
 constexpr idx_t kRows = 37;
 
@@ -77,25 +77,25 @@ std::string Difference(std::string_view expected, std::string_view actual) {
                       around(expected), "', actual '", around(actual), "'");
 }
 
-sdb::pg::SerializationContext Context() {
-  sdb::pg::SerializationContext ctx;
-  ctx.bytea_output = sdb::ByteaOutput::Hex;
-  ctx.caches = std::make_unique<sdb::pg::SerializationCaches>();
+irs::pg::SerializationContext Context() {
+  irs::pg::SerializationContext ctx;
+  ctx.bytea_output = irs::pg::ByteaOutput::Hex;
+  ctx.caches = std::make_unique<irs::pg::SerializationCaches>();
   return ctx;
 }
 
 struct Mode {
   std::string name;
-  std::function<void(sdb::pg::SerializationContext&)> setup;
+  std::function<void(irs::pg::SerializationContext&)> setup;
   std::function<VarFormat(size_t)> format;
-  sdb::pg::RowShape shape;
+  irs::pg::RowShape shape;
 };
 
 std::vector<Mode> Modes() {
   const auto all = [](VarFormat format) {
     return [format](size_t) { return format; };
   };
-  const auto none = [](sdb::pg::SerializationContext&) {};
+  const auto none = [](irs::pg::SerializationContext&) {};
   return {
     {"data row text",
      none,
@@ -112,14 +112,14 @@ std::vector<Mode> Modes() {
      },
      {.tag = 'D', .field_count = true}},
     {"copy text",
-     [](sdb::pg::SerializationContext& ctx) {
-       sdb::pg::SetCopyText(ctx, '\t', "\\N");
+     [](irs::pg::SerializationContext& ctx) {
+       irs::pg::SetCopyText(ctx, '\t', "\\N");
      },
      all(VarFormat::CopyText),
      {.tag = 'd', .delimited = true, .after = "\n"}},
     {"csv",
-     [](sdb::pg::SerializationContext& ctx) {
-       sdb::pg::SetCopyCsv(ctx, ',', '"', '"', "", "\n", false);
+     [](irs::pg::SerializationContext& ctx) {
+       irs::pg::SetCopyCsv(ctx, ',', '"', '"', "", "\n", false);
      },
      all(VarFormat::CopyCsv),
      {.delimited = true, .after = "\n"}},
@@ -344,7 +344,7 @@ std::string Fresh(const Mode& mode, const Shape& shape,
   auto ctx = Context();
   mode.setup(ctx);
   const auto formats = FormatsOf(mode, shape.types.size());
-  sdb::pg::ChunkSerializer serializer{shape.types, formats, ctx};
+  irs::pg::ChunkSerializer serializer{shape.types, formats, ctx};
   sdb::message::Buffer out{64, 4096};
   serializer.Write(out, ctx, chunk, begin, end, mode.shape);
   return Collect(out);
@@ -358,11 +358,11 @@ void ExpectSharedContextMatchesFresh(const std::vector<Shape>& shapes) {
   for (const auto& mode : Modes()) {
     auto shared = Context();
     mode.setup(shared);
-    std::vector<std::unique_ptr<sdb::pg::ChunkSerializer>> serializers;
+    std::vector<std::unique_ptr<irs::pg::ChunkSerializer>> serializers;
     std::vector<std::vector<VarFormat>> formats;
     for (const auto& shape : shapes) {
       formats.push_back(FormatsOf(mode, shape.types.size()));
-      serializers.push_back(std::make_unique<sdb::pg::ChunkSerializer>(
+      serializers.push_back(std::make_unique<irs::pg::ChunkSerializer>(
         shape.types, formats.back(), shared));
     }
     for (int round = 0; round < 2; ++round) {
@@ -432,14 +432,14 @@ TEST(PgSerializeRecordTest, RandomNestedTypesEncodeAsAlone) {
   }
 }
 
-std::string BinaryOf(sdb::pg::SerializationContext& ctx,
+std::string BinaryOf(irs::pg::SerializationContext& ctx,
                      const duckdb::Vector& vector,
                      duckdb::RecursiveUnifiedVectorFormat& decoded) {
   duckdb::Vector::RecursiveToUnifiedFormat(vector, decoded);
   sdb::message::Buffer out{64, 4096};
   sdb::message::Writer writer{out};
   ctx.writer = &writer;
-  sdb::pg::GetSerialization(vector.GetType(), ctx)(ctx, decoded, 0);
+  irs::pg::GetSerialization(vector.GetType(), ctx)(ctx, decoded, 0);
   writer.Commit(false);
   ctx.writer = nullptr;
   return Collect(out);
@@ -489,7 +489,7 @@ TEST(PgSerializeRecordTest, RecordFieldCountsFollowTheRecordType) {
     narrow,
     {Value::INTEGER(1999), Value{"a university with a rather long name"}});
   duckdb::RecursiveUnifiedVectorFormat decoded;
-  const auto render = [&](sdb::pg::SerializationContext& ctx,
+  const auto render = [&](irs::pg::SerializationContext& ctx,
                           const LogicalType& type, const Value& value) {
     const auto vector = Holding(type, value);
     return BinaryOf(ctx, vector, decoded);
@@ -523,17 +523,17 @@ std::string FieldOf(const LogicalType& type, const Value& value,
   chunk.SetCardinality(1);
   const std::vector<LogicalType> types{type};
   const std::vector<VarFormat> formats{format};
-  sdb::pg::ChunkSerializer serializer{types, formats, ctx};
+  irs::pg::ChunkSerializer serializer{types, formats, ctx};
   sdb::message::Buffer out{64, 4096};
   serializer.Write(out, ctx, chunk, 0, 1, {});
   return Collect(out).substr(sizeof(int32_t));
 }
 
-Value Decode(sdb::pg::DeserializeContext& ctx, const LogicalType& type,
+Value Decode(irs::pg::DeserializeContext& ctx, const LogicalType& type,
              std::string_view body, VarFormat format) {
   Value out(type);
-  sdb::pg::ValueSink sink{type, out};
-  EXPECT_TRUE(sdb::pg::GetDeserialization<sdb::pg::ValueSink>(type, format)(
+  irs::pg::ValueSink sink{type, out};
+  EXPECT_TRUE(irs::pg::GetDeserialization<irs::pg::ValueSink>(type, format)(
     ctx, body, sink))
     << type.ToString();
   return out;
@@ -542,7 +542,7 @@ Value Decode(sdb::pg::DeserializeContext& ctx, const LogicalType& type,
 TEST(PgSerializeRecordTest, RecordDecodersFollowTheRecordType) {
   std::mt19937_64 rng{11};
   std::vector<LogicalType> live_types;
-  sdb::pg::DeserializeContext shared{};
+  irs::pg::DeserializeContext shared{};
   for (int round = 0; round < 64; ++round) {
     for (const auto& make : {Texts, Numbers, Mixed}) {
       const auto type = round % 2 == 0 ? make() : LogicalType::LIST(make());
@@ -563,7 +563,7 @@ TEST(PgSerializeRecordTest, RecordsDecodedIntoTheSameVectorKeepTheirOwnFields) {
   std::mt19937_64 rng{13};
   for (const auto format : {VarFormat::Text, VarFormat::Binary}) {
     std::vector<LogicalType> live_types;
-    sdb::pg::DeserializeContext shared{};
+    irs::pg::DeserializeContext shared{};
     std::optional<duckdb::Vector> slot;
     for (int round = 0; round < 16; ++round) {
       for (const auto& make : {Texts, Numbers, Mixed}) {
@@ -571,8 +571,8 @@ TEST(PgSerializeRecordTest, RecordsDecodedIntoTheSameVectorKeepTheirOwnFields) {
         live_types.push_back(type);
         const auto value = Generate(type, rng, false);
         slot.emplace(type, 1);
-        sdb::pg::VectorSink sink{*slot, 0};
-        EXPECT_TRUE(sdb::pg::GetDeserialization<sdb::pg::VectorSink>(
+        irs::pg::VectorSink sink{*slot, 0};
+        EXPECT_TRUE(irs::pg::GetDeserialization<irs::pg::VectorSink>(
           type, format)(shared, FieldOf(type, value, format), sink))
           << type.ToString() << ", format " << static_cast<int>(format);
         EXPECT_EQ(slot->GetValue(0).ToString(), value.ToString())

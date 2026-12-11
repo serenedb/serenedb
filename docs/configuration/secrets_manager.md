@@ -23,6 +23,7 @@ Secrets are typed, their type identifies which service they are for. The followi
 | `aws`         | AWS: takes the options of `s3` and serves the `s3://`, `r2://` and `gcs://` paths that no secret of their own type matches; Iceberg catalogs accept it in place of `s3` |
 | `azure`       | Azure Blob Storage             |
 | `clickhouse`  | [ClickHouse](#clickhouse-secrets) |
+| `gcp`         | Google Cloud: OAuth credentials for Cloud Storage paths that no `gcs` secret with keys or a token matches |
 | `gcs`         | Google Cloud Storage           |
 | `http`        | HTTP and HTTPS                 |
 | `huggingface` | Hugging Face                   |
@@ -35,7 +36,7 @@ Secrets are typed, their type identifies which service they are for. The followi
 
 `sdb_secret_types()` also lists `rds`, which cannot be created.
 
-Per-cloud guides cover how to obtain each kind of credential and which one fits your deployment: [Google Cloud credentials](./google_cloud_credentials.md) (`gcs`, and `iceberg` targeting BigLake), [AWS credentials](./aws_credentials.md) (`s3`, and the S3 Tables / Glue catalogs), and [Azure credentials](./azure_credentials.md) (`azure`). For `iceberg` secrets in general — every supported catalog authentication method, and when to use which — see [Iceberg catalog authentication](./iceberg_authentication.md). The remaining types are single-credential and documented where they are used: [`r2`](../cookbook/network_cloud_storage/cloudflare_r2_import.md), [`http`](../cookbook/network_cloud_storage/http_import.md), `huggingface`, and `postgres`; [`clickhouse`](#clickhouse-secrets) is described below. An AI function refuses an [`openai` or `typesafe`](../sql/functions/ai.md#providers) secret whose `base_url` does not start with `https://`, unless its host is local (`localhost`, an address in `127.0.0.0/8` or `[::1]`) or `sdb_ai_allow_insecure_endpoint` is on; `CREATE SECRET` itself accepts such a secret.
+Per-cloud guides cover how to obtain each kind of credential and which one fits your deployment: [Google Cloud credentials](./google_cloud_credentials.md) (`gcs`, `gcp`, and `iceberg` targeting BigLake), [AWS credentials](./aws_credentials.md) (`s3`, and the S3 Tables / Glue catalogs), and [Azure credentials](./azure_credentials.md) (`azure`). For `iceberg` secrets in general — every supported catalog authentication method, and when to use which — see [Iceberg catalog authentication](./iceberg_authentication.md). The remaining types are single-credential and documented where they are used: [`r2`](../cookbook/network_cloud_storage/cloudflare_r2_import.md), [`http`](../cookbook/network_cloud_storage/http_import.md), `huggingface`, and `postgres`; [`clickhouse`](#clickhouse-secrets) is described below. An AI function refuses an [`openai` or `typesafe`](../sql/functions/ai.md#providers) secret whose `base_url` does not start with `https://`, unless its host is local (`localhost`, an address in `127.0.0.0/8` or `[::1]`) or `sdb_ai_allow_insecure_endpoint` is on; `CREATE SECRET` itself accepts such a secret.
 
 For each type, there are one or more "secret providers" that specify how the secret is created. Secrets can also have an optional scope, which is a file path prefix that the secret applies to. When fetching a secret for a path, the secret scopes are compared to the path, returning the matching secret for the path. In the case of multiple matching secrets, the longest prefix is chosen.
 
@@ -45,7 +46,7 @@ Secrets can be created using the [`CREATE SECRET` SQL statement](../sql/statemen
 
 ### Secret Providers
 
-To create a secret, a **Secret Provider** needs to be used. A Secret Provider is a mechanism through which a secret is generated. To illustrate this, the `S3` secret type supports the `CONFIG` provider, which takes all configuration information in the `CREATE SECRET` statement. When no Secret Provider is specified, the `CONFIG` provider is used. The S3 `credential_chain` provider, which fetches credentials automatically, needs DuckDB's `aws` extension and is not available in SereneDB; the Azure `credential_chain` provider is. See [AWS Credentials](aws_credentials.md) for the ways to authenticate to S3.
+To create a secret, a **Secret Provider** needs to be used. A Secret Provider is a mechanism through which a secret is generated. To illustrate this, the `S3` secret type supports the `CONFIG` provider, which takes all configuration information in the `CREATE SECRET` statement. When no Secret Provider is specified, the `CONFIG` provider is used. The `credential_chain` provider of `s3`, `r2` and `aws` secrets finds AWS credentials automatically, as [AWS Credentials](aws_credentials.md#credential-chain) describes; the one of `gcs` and `gcp` secrets uses Google's application default credentials, and the one of `azure` secrets Azure's credential chain.
 
 ### Temporary Secrets
 
@@ -83,7 +84,7 @@ Now, if the user queries something from `s3://⟨my-other-bucket⟩/something`, 
 
 ## ClickHouse Secrets
 
-A `clickhouse` secret holds the connection options of a ClickHouse server: `host`, `port`, `user`, `password`, `database`, `secure` and `compression` (`none`, `zstd` or `lz4`), or a `uri` that gives them all. `ATTACH '' AS name (TYPE clickhouse, SECRET secret_name)` connects with a named secret. Without `SECRET`, a ClickHouse `ATTACH`, and a [`clickhouse_fdw` server](../sql/statements/create_server/index.md), take every option their connection string leaves out from the unnamed `clickhouse` secret (`__default_clickhouse`), if there is one; a connection string in URI form ignores it.
+A `clickhouse` secret holds the connection options of a ClickHouse server: `host`, `port` (its HTTP port, `8123` by default and `8443` with `secure`), `user`, `password`, `database`, `secure` and `compression` (`none`, `zstd` or `lz4`), or a `uri` that gives them all. `ATTACH '' AS name (TYPE clickhouse, SECRET secret_name)` connects with a named secret. Without `SECRET`, a ClickHouse `ATTACH`, and a [`clickhouse_fdw` server](../sql/statements/create_server/index.md), take every option their connection string leaves out from the unnamed `clickhouse` secret (`__default_clickhouse`), if there is one; a connection string in URI form ignores it.
 
 ```sql
 CREATE SECRET (TYPE clickhouse, host 'clickhouse.internal', user 'reader', password 'secret', compression 'zstd');

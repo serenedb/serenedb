@@ -1,7 +1,6 @@
 target_sources(
     sereneserver
     PRIVATE
-        conninfo.cpp
         functions.cpp
         pgoutput.cpp
         pg_replication_client.cpp
@@ -11,6 +10,5 @@ target_sources(
         spill_buffer.cpp
         subscription_engine.cpp
         sync_session.cpp
+        worker_slots.cpp
 )
-
-target_link_libraries(sereneserver PRIVATE libpq)

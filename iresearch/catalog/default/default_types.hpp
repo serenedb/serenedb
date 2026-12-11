@@ -31,6 +31,7 @@ public:
 	SchemaCatalogEntry &schema;
 
 public:
+	DUCKDB_API static LogicalType PostgresNumericType();
 	DUCKDB_API static LogicalType GetDefaultType(const Identifier &name);
 	DUCKDB_API static LogicalType TryDefaultBind(const string &name, const vector<pair<string, Value>> &params,
 	                                             optional_ptr<ClientContext> context = nullptr);

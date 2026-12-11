@@ -50,13 +50,13 @@
 #include <iresearch/parser/tableref/joinref.hpp>
 #include <iresearch/parser/tableref/subqueryref.hpp>
 #include <iresearch/parser/tableref/table_function_ref.hpp>
+#include <iresearch/pg/deserialize.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <stdexcept>
 #include <utility>
 
 #include "pg/connection_context.h"
-#include "pg/deserialize.h"
 #include "replication/repl_stream.h"
 
 namespace sdb::replication {
@@ -79,14 +79,14 @@ bool ReadTuple(std::string_view tuple, size_t columns,
 }
 
 struct ColDeser {
-  sdb::pg::DeserializationFunction<sdb::pg::VectorSink> text = nullptr;
-  sdb::pg::DeserializationFunction<sdb::pg::VectorSink> bin = nullptr;
+  irs::pg::DeserializationFunction<irs::pg::VectorSink> text = nullptr;
+  irs::pg::DeserializationFunction<irs::pg::VectorSink> bin = nullptr;
 };
 
-void DecodeCell(sdb::pg::DeserializeContext& dctx, duckdb::Vector& vec,
+void DecodeCell(irs::pg::DeserializeContext& dctx, duckdb::Vector& vec,
                 duckdb::idx_t row, const PgColumn& col, const ColDeser& d,
                 size_t column) {
-  sdb::pg::VectorSink sink{vec, row};
+  irs::pg::VectorSink sink{vec, row};
   switch (col.kind) {
     case TupleColKind::Null:
       sink.SetNull();
@@ -293,7 +293,7 @@ void Touch(ReplBatch& batch, std::string_view key) {
 
 bool DecodeRow(ReplBatch& batch, const PgOutputMessage& msg,
                const std::vector<ColDeser>& deser,
-               sdb::pg::DeserializeContext& dctx, duckdb::DataChunk& output,
+               irs::pg::DeserializeContext& dctx, duckdb::DataChunk& output,
                duckdb::idx_t row) {
   const auto relid = RowRelId(msg);
   if (!relid || *relid != batch.relid) {
@@ -363,7 +363,7 @@ struct ReplSourceBindData final : public duckdb::FunctionData {
 
 struct ReplSourceGlobalState final : public duckdb::GlobalTableFunctionState {
   ReplBatch* batch = nullptr;
-  sdb::pg::DeserializeContext dctx;
+  irs::pg::DeserializeContext dctx;
   std::vector<ColDeser> deser;
   bool finished = false;
 };
@@ -400,7 +400,7 @@ duckdb::unique_ptr<duckdb::GlobalTableFunctionState> InitGlobalReplSource(
   duckdb::ClientContext& context, duckdb::TableFunctionInitInput&) {
   auto result = duckdb::make_uniq<ReplSourceGlobalState>();
   result->batch = ConnectionContext::Get(context).GetSideChannel<ReplBatch>();
-  sdb::pg::FillDeserializeContext(context, result->dctx);
+  irs::pg::FillDeserializeContext(context, result->dctx);
   return result;
 }
 
@@ -415,10 +415,10 @@ void ScanReplSource(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
   if (g.deser.empty() && !bind.return_types.empty()) {
     g.deser.reserve(bind.return_types.size());
     for (const auto& type : bind.return_types) {
-      g.deser.push_back({sdb::pg::GetDeserialization<sdb::pg::VectorSink>(
-                           type, sdb::pg::VarFormat::Text),
-                         sdb::pg::GetDeserialization<sdb::pg::VectorSink>(
-                           type, sdb::pg::VarFormat::Binary)});
+      g.deser.push_back({irs::pg::GetDeserialization<irs::pg::VectorSink>(
+                           type, irs::pg::VarFormat::Text),
+                         irs::pg::GetDeserialization<irs::pg::VectorSink>(
+                           type, irs::pg::VarFormat::Binary)});
     }
   }
   auto& stream = *g.batch->stream;

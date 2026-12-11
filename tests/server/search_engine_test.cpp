@@ -20,16 +20,16 @@
 
 #include <gtest/gtest.h>
 
+#include <iresearch/runtime/runtime.hpp>
 #include <thread>
 
-#include "runtime/runtime.h"
 #include "search/engine.h"
 
 namespace sdb::search {
 namespace {
 
 TEST(SearchEngineTest, ManualCompactionKeepsAnnWorkersWhenEverySlotIsBusy) {
-  Runtime runtime{1};
+  auto& runtime = irs::Runtime::Get();
   SearchEngine engine{runtime};
   int held = 0;
   while (engine.TryAcquireCompaction()) {
@@ -46,7 +46,7 @@ TEST(SearchEngineTest, ManualCompactionKeepsAnnWorkersWhenEverySlotIsBusy) {
 }
 
 TEST(SearchEngineTest, CompactionThreadsSetTheNumberOfSlots) {
-  Runtime runtime{1};
+  auto& runtime = irs::Runtime::Get();
   SearchEngine engine{runtime};
   const auto chosen = SearchEngine::MaxConcurrentCompactions();
   SearchEngine::SetConcurrentCompactions(static_cast<uint32_t>(chosen) + 2);
@@ -66,7 +66,7 @@ TEST(SearchEngineTest, CompactionThreadsSetTheNumberOfSlots) {
 }
 
 TEST(SearchEngineTest, SnapshotWorkersTakeOnlyFreeCompactionSlots) {
-  Runtime runtime{1};
+  auto& runtime = irs::Runtime::Get();
   SearchEngine engine{runtime};
   const auto slots =
     static_cast<uint32_t>(SearchEngine::MaxConcurrentCompactions());
@@ -86,7 +86,7 @@ TEST(SearchEngineTest, SnapshotWorkersTakeOnlyFreeCompactionSlots) {
 }
 
 TEST(SearchEngineTest, SnapshotRunsOnItsOwnThreadWhenEverySlotIsBusy) {
-  Runtime runtime{1};
+  auto& runtime = irs::Runtime::Get();
   SearchEngine engine{runtime};
   int busy = 0;
   while (engine.TryAcquireCompaction()) {

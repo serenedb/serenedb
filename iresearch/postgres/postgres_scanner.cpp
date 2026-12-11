@@ -1,7 +1,7 @@
+#include <absl/base/internal/endian.h>
+
 #include "iresearch/duckdb.hpp"
 #include "iresearch/main/client_context.hpp"
-
-#include <libpq-fe.h>
 
 #include "iresearch/main/extension/extension_loader.hpp"
 #include "iresearch/common/shared_ptr.hpp"
@@ -16,7 +16,6 @@
 #include "iresearch/postgres/postgres_scanner.hpp"
 #include "iresearch/postgres/postgres_result.hpp"
 #include "iresearch/postgres/postgres_binary_reader.hpp"
-#include "iresearch/postgres/postgres_text_reader.hpp"
 #include "iresearch/postgres/postgres_type_oids.hpp"
 #include "iresearch/postgres/storage/postgres_catalog.hpp"
 #include "iresearch/postgres/storage/postgres_transaction.hpp"
@@ -29,7 +28,9 @@ static constexpr uint32_t POSTGRES_TID_MAX = 4294967295;
 struct PostgresGlobalState;
 
 struct PostgresLookupState {
-	unique_ptr<PostgresBinaryParser> parser;
+	unique_ptr<PostgresRowDecoder> decoder;
+	unique_ptr<PostgresPadding> padding;
+	vector<idx_t> selected;
 	unique_ptr<PostgresResult> result;
 	idx_t row = 0;
 	vector<vector<char>> param_bufs;
@@ -276,7 +277,7 @@ static void PostgresInitInternal(ClientContext &context, const PostgresBindData 
 	if (!bind_data->order_by_and_limit_bind_data.limit_clause.empty()) {
 		query += bind_data->order_by_and_limit_bind_data.limit_clause;
 	}
-	if (!bind_data->use_text_protocol && bind_data->params.Empty()) {
+	if (!bind_data->use_text_protocol && bind_data->params.Empty() && !bind_data->plain_query) {
 		query = StringUtil::Format(R"(COPY (%s) TO STDOUT (FORMAT "binary");)", query);
 	} else {
 		query += ";";
@@ -515,12 +516,12 @@ void PostgresLocalState::ScanChunk(ClientContext &context, const PostgresBindDat
                                    PostgresGlobalState &gstate, DataChunk &output) {
 	idx_t output_offset = 0;
 	if (!reader) {
-		if (!bind_data.params.Empty()) {
-			reader = make_uniq<PostgresParamBinaryReader>(connection, column_ids, bind_data);
-		} else if (bind_data.use_text_protocol) {
-			reader = make_uniq<PostgresTextReader>(context, connection, column_ids, bind_data);
+		if (bind_data.params.Empty() && !bind_data.use_text_protocol && !bind_data.plain_query) {
+			reader = make_uniq<PostgresBinaryReader>(context, connection, column_ids, bind_data, output.GetTypes());
 		} else {
-			reader = make_uniq<PostgresBinaryReader>(connection, column_ids, bind_data);
+			const auto text = bind_data.params.Empty() && bind_data.use_text_protocol;
+			reader = make_uniq<PostgresRowsReader>(context, connection, column_ids, bind_data, output.GetTypes(),
+			                                       text ? irs::pg::VarFormat::Text : irs::pg::VarFormat::Binary);
 		}
 	}
 	while (true) {
@@ -543,9 +544,9 @@ void PostgresLocalState::ScanChunk(ClientContext &context, const PostgresBindDat
 	}
 }
 
-static OperatorResultType PostgresLookupRows(ClientContext &context, const PostgresBindData &bind_data, PGconn *conn,
-                                             PostgresLookupState &state, DataChunk &keys, std::span<idx_t> survivors,
-                                             DataChunk &output) {
+static OperatorResultType PostgresLookupRows(ClientContext &context, const PostgresBindData &bind_data,
+                                             irs::pg::Connection &conn, PostgresLookupState &state, DataChunk &keys,
+                                             std::span<idx_t> survivors, DataChunk &output) {
 	// A live result means this call continues draining the request the
 	// previous call started (duckdb re-invokes with the same input chunk after
 	// HAVE_MORE_OUTPUT); otherwise the keys begin a new remote request.
@@ -557,76 +558,74 @@ static OperatorResultType PostgresLookupRows(ClientContext &context, const Postg
 		}
 		const idx_t nparams = key_count;
 		state.param_bufs.resize(nparams);
-		vector<const char *> values(nparams);
-		vector<int> lengths(nparams);
-		vector<int> formats(nparams);
+		vector<std::string_view> values(nparams);
+		vector<int16_t> formats(nparams);
 		for (idx_t k = 0; k < nparams; k++) {
 			auto slot =
 			    CreateVectorArrayParam(bind_data.lookup_param_types[k], keys.data[k], keys.size(), state.param_bufs[k]);
-			values[k] = slot.ptr;
-			lengths[k] = slot.length;
-			formats[k] = slot.format;
+			values[k] = std::string_view(slot.ptr, static_cast<size_t>(slot.length));
+			formats[k] = static_cast<int16_t>(slot.format);
 		}
 		auto start = std::chrono::steady_clock::now();
-		PGresult *lookup;
+		state.result = make_uniq<PostgresResult>();
+		bool executed;
 		{
 			TaskScheduler::BlockingScope blocking;
-			lookup = PQexecParams(conn, bind_data.sql.c_str(), static_cast<int>(nparams), nullptr, values.data(),
-			                      lengths.data(), formats.data(), 1);
+			executed = conn.Execute(bind_data.sql, {.values = values, .formats = formats}, 1, state.result->result);
 		}
-		state.result = make_uniq<PostgresResult>(lookup);
 		PostgresConnection::LogQuery(context, bind_data.sql, start);
-		auto res = state.result->res;
-		if (!res || PQresultStatus(res) != PGRES_TUPLES_OK) {
-			string err = res ? PQresultErrorMessage(res) : PQerrorMessage(conn);
+		if (!executed || !state.result->result.HasRows()) {
 			state.result.reset();
-			throw IOException("Failed to execute lookup statement \"%s\": %s", bind_data.sql, err);
+			throw IOException("Failed to execute lookup statement \"%s\": %s", bind_data.sql, conn.ErrorText());
 		}
 		state.row = 0;
 		state.key_count = keys.size();
 		state.seen.assign(keys.size(), false);
 	}
-	auto res = state.result->res;
-	const auto total = static_cast<idx_t>(PQntuples(res));
-	const int nfields = PQnfields(res);
+	auto &res = state.result->result;
+	const auto total = static_cast<idx_t>(res.Rows());
+	const auto nfields = res.Columns();
 	// Result column 0 is the 1-based ordinal of the requested key: consumed per
 	// row (it feeds pk_survivors), never emitted, so the output carries result
 	// columns [1, nfields).
-	if (static_cast<idx_t>(nfields - 1) != output.ColumnCount()) {
-		throw BinderException("postgres_lookup returned %d columns, output expects %llu", nfields - 1,
+	if (nfields - 1 != output.ColumnCount()) {
+		throw BinderException("postgres_lookup returned %llu columns, output expects %llu", nfields - 1,
 		                      output.ColumnCount());
 	}
-	if (!state.parser) {
-		state.parser =
-		    make_uniq<PostgresBinaryParser>(bind_data.types, bind_data.postgres_types, bind_data.type_config);
+	if (!state.decoder) {
+		state.decoder = make_uniq<PostgresRowDecoder>(
+		    context, vector<LogicalType>(bind_data.types.begin() + 1, bind_data.types.begin() + nfields),
+		    irs::pg::VarFormat::Binary, bind_data.type_config);
+		vector<const PostgresType *> types;
+		for (idx_t c = 1; c < nfields; c++) {
+			types.push_back(c < bind_data.postgres_types.size() ? &bind_data.postgres_types[c] : nullptr);
+		}
+		state.padding = make_uniq<PostgresPadding>(std::move(types));
 	}
-	idx_t dst = output.size();
+	const idx_t at = output.size();
+	idx_t dst = at;
+	state.selected.clear();
 	while (state.row < total && dst < STANDARD_VECTOR_SIZE) {
-		const int row = static_cast<int>(state.row++);
-		if (PQgetisnull(res, row, 0)) {
+		const auto row = state.row++;
+		if (res.IsNull(row, 0)) {
 			continue;
 		}
-		if (PQgetlength(res, row, 0) != static_cast<int>(sizeof(uint64_t))) {
+		const auto ordinal = res.Value(row, 0);
+		if (ordinal.size() != sizeof(uint64_t)) {
 			throw BinderException("postgres_lookup expects a bigint first result column");
 		}
-		const auto ord = static_cast<int64_t>(ntohll(Load<uint64_t>(data_ptr_cast(PQgetvalue(res, row, 0)))));
+		const auto ord = static_cast<int64_t>(absl::big_endian::Load64(ordinal.data()));
 		if (ord < 1 || static_cast<idx_t>(ord) > state.key_count || state.seen[ord - 1]) {
 			continue;
 		}
 		state.seen[ord - 1] = true;
 		survivors[dst] = static_cast<idx_t>(ord) - 1;
-		for (int c = 1; c < nfields; c++) {
-			auto &out_vec = output.data[c - 1];
-			if (PQgetisnull(res, row, c)) {
-				FlatVector::SetNull(out_vec, dst, true);
-				continue;
-			}
-			state.parser->ReadCell(bind_data.types[c], bind_data.postgres_types[c],
-			                       data_ptr_cast(PQgetvalue(res, row, c)), static_cast<idx_t>(PQgetlength(res, row, c)),
-			                       out_vec, dst);
-		}
+		state.selected.push_back(row);
 		dst++;
 	}
+	state.decoder->Decode(
+	    res, 1, state.selected.size(), [&](idx_t i) { return state.selected[i]; }, output, at);
+	state.padding->Trim(output, at, dst);
 	output.SetCardinality(dst);
 	if (state.row < total) {
 		return OperatorResultType::HAVE_MORE_OUTPUT;
@@ -734,7 +733,7 @@ static bool IsRemote(PostgresRemoteMode mode, PostgresConnection &connection) {
 	if (mode != PostgresRemoteMode::AUTO) {
 		return mode == PostgresRemoteMode::REMOTE;
 	}
-	const string address = PQhostaddr(connection.GetConn());
+	const auto &address = connection.GetConn().PeerAddress();
 	return !address.empty() && !StringUtil::StartsWith(address, "127.") && address != "::1";
 }
 

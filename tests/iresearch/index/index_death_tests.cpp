@@ -25,8 +25,8 @@
 
 #include <filesystem>
 #include <iresearch/index/index_features.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/filters/term_filter.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/index_utils.hpp>
 #include <magic_enum/magic_enum.hpp>
 #include <thread>
@@ -137,8 +137,7 @@ class IndexDeathTest : public TestBase {
   tests::IndexDir LocalFiles(duckdb::FileSystem& fs) {
     const auto path = test_dir() / absl::StrCat("index", ++_roots);
     std::filesystem::create_directories(path);
-    return tests::IndexDir{irs::DuckDBEngine::Instance().instance(), fs,
-                           path.string()};
+    return tests::IndexDir{irs::Runtime::Get().Db(), fs, path.string()};
   }
 
   void OpenReader(

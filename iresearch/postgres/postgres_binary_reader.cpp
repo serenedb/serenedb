@@ -1,135 +1,294 @@
+#include "iresearch/postgres/postgres_binary_reader.hpp"
+
+#include <algorithm>
+
 #include "iresearch/common/vector/list_vector.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/common/vector/map_vector.hpp"
-#include "iresearch/common/vector/string_vector.hpp"
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
-#include "iresearch/postgres/postgres_binary_reader.hpp"
+#include "iresearch/pg/copy_binary.hpp"
+#include "iresearch/pg/input_error.hpp"
+#include "iresearch/pg/types/logical.hpp"
 #include "iresearch/postgres/postgres_scanner.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
 
 namespace duckdb {
 
-PostgresBinaryReader::PostgresBinaryReader(PostgresConnection &con_p, const vector<column_t> &column_ids,
-                                           const PostgresBindData &bind_data)
+namespace {
+
+constexpr size_t BINARY_BATCH_BYTES = 256 << 10;
+constexpr size_t POOLED_CHUNKS = 4;
+
+vector<LogicalType> CopyTypes(const vector<column_t> &column_ids, const PostgresBindData &bind_data,
+                              const vector<LogicalType> &output_types) {
+	vector<LogicalType> types;
+	types.reserve(column_ids.size());
+	for (idx_t i = 0; i < column_ids.size(); i++) {
+		if (column_ids[i] != COLUMN_IDENTIFIER_ROW_ID) {
+			types.push_back(bind_data.types[column_ids[i]]);
+		} else if (bind_data.table_name.empty() || irs::pg::IsCtid(output_types[i])) {
+			types.push_back(output_types[i]);
+		} else {
+			types.push_back(irs::pg::TID());
+		}
+	}
+	return types;
+}
+
+bool HasPadding(const PostgresType &type) {
+	if (type.info == PostgresTypeAnnotation::FIXED_LENGTH_CHAR) {
+		return true;
+	}
+	for (auto &child : type.children) {
+		if (HasPadding(child)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+void TrimPadding(Vector &vector, const PostgresType &type, idx_t begin, idx_t end) {
+	switch (vector.GetType().id()) {
+	case LogicalTypeId::VARCHAR: {
+		if (type.info != PostgresTypeAnnotation::FIXED_LENGTH_CHAR) {
+			return;
+		}
+		auto strings = FlatVector::GetDataMutable<string_t>(vector);
+		auto &validity = FlatVector::Validity(vector);
+		for (idx_t i = begin; i < end; i++) {
+			if (!validity.RowIsValid(i)) {
+				continue;
+			}
+			const auto *data = strings[i].GetData();
+			auto size = strings[i].GetSize();
+			const auto full = size;
+			while (size > 0 && data[size - 1] == ' ') {
+				size--;
+			}
+			if (size != full) {
+				strings[i] = string_t(data, UnsafeNumericCast<uint32_t>(size));
+			}
+		}
+		return;
+	}
+	case LogicalTypeId::LIST:
+		if (!type.children.empty()) {
+			TrimPadding(ListVector::GetEntry(vector), type.children[0], 0, ListVector::GetListSize(vector));
+		}
+		return;
+	case LogicalTypeId::STRUCT: {
+		auto &entries = StructVector::GetEntries(vector);
+		for (idx_t i = 0; i < MinValue<idx_t>(entries.size(), type.children.size()); i++) {
+			TrimPadding(entries[i], type.children[i], begin, end);
+		}
+		return;
+	}
+	default:
+		return;
+	}
+}
+
+vector<const PostgresType *> PaddedColumns(const vector<column_t> &column_ids, const PostgresBindData &bind_data) {
+	vector<const PostgresType *> types;
+	types.reserve(column_ids.size());
+	for (auto column_id : column_ids) {
+		types.push_back(column_id < bind_data.postgres_types.size() ? &bind_data.postgres_types[column_id] : nullptr);
+	}
+	return types;
+}
+
+vector<column_t> Positions(idx_t count) {
+	vector<column_t> positions(count);
+	for (idx_t i = 0; i < count; i++) {
+		positions[i] = i;
+	}
+	return positions;
+}
+
+} // namespace
+
+PostgresPadding::PostgresPadding(vector<const PostgresType *> types_p) : types(std::move(types_p)) {
+	for (auto &type : types) {
+		if (type && !HasPadding(*type)) {
+			type = nullptr;
+		}
+	}
+	if (std::all_of(types.begin(), types.end(), [](const PostgresType *type) { return !type; })) {
+		types.clear();
+	}
+}
+
+void PostgresPadding::Trim(DataChunk &output, idx_t begin, idx_t end) const {
+	for (idx_t column = 0; column < types.size(); column++) {
+		if (types[column]) {
+			TrimPadding(output.data[column], *types[column], begin, end);
+		}
+	}
+}
+
+PostgresRowDecoder::PostgresRowDecoder(ClientContext &context, const vector<LogicalType> &types,
+                                       irs::pg::VarFormat format_p, const PostgresTypeConfig &config)
+    : fields(STANDARD_VECTOR_SIZE), failed(STANDARD_VECTOR_SIZE / 64), format(format_p) {
+	decoders.reserve(types.size());
+	for (auto &type : types) {
+		decoders.push_back(irs::pg::GetDeserialization<irs::pg::ColumnSink>(type, format));
+	}
+	irs::pg::FillDeserializeContext(context, this->context);
+	this->context.numeric_nan_as_null = config.numeric_nan_as_null;
+}
+
+void PostgresRowDecoder::DecodeColumn(idx_t column, idx_t count, Vector &output, idx_t at) {
+	const auto failed_row =
+	    irs::pg::DecodeFields(decoders[column], context, {fields.data(), count}, output, at, failed);
+	if (failed_row == count) {
+		return;
+	}
+	if (context.column_error) {
+		std::rethrow_exception(context.column_error);
+	}
+	if (format == irs::pg::VarFormat::Text) {
+		std::rethrow_exception(
+		    irs::pg::InputError(*context.client, output.GetType(), fields[failed_row], context.column_failure));
+	}
+	std::rethrow_exception(irs::pg::SqlError(ERRCODE_INVALID_BINARY_REPRESENTATION, "incorrect binary data format"));
+}
+
+PostgresBinaryReader::PostgresBinaryReader(ClientContext &context, PostgresConnection &con_p,
+                                           const vector<column_t> &column_ids, const PostgresBindData &bind_data,
+                                           const vector<LogicalType> &output_types)
     : PostgresResultReader(con_p, column_ids, bind_data),
-      parser(bind_data.types, bind_data.postgres_types, bind_data.type_config) {
+      decoder(context, CopyTypes(column_ids, bind_data, output_types), Positions(column_ids.size())),
+      padding(PaddedColumns(column_ids, bind_data)), chunks(POOLED_CHUNKS) {
+	decoder.Context().numeric_nan_as_null = bind_data.type_config.numeric_nan_as_null;
 }
 
 PostgresBinaryReader::~PostgresBinaryReader() {
-	FreeBuffer();
+	Detach();
+}
+
+void PostgresBinaryReader::Detach() {
+	if (!attached) {
+		return;
+	}
+	attached = false;
+	auto &conn = con.GetConn();
+	conn.RetainConsumed(nullptr);
+	conn.UsePool(nullptr);
 }
 
 void PostgresBinaryReader::BeginCopy(ClientContext &context, const string &sql) {
-	con.BeginCopyFrom(context, sql, PGRES_COPY_OUT);
-	if (!FetchNextBuffer()) {
-		throw IOException("Failed to fetch header for COPY \"%s\"", sql);
+	Detach();
+	decoder.Stop();
+	batch.reset();
+	retained = {};
+	header.clear();
+	extension = 0;
+	ended = false;
+	builder.emplace(irs::pg::CopyBatchFormat::Binary, BINARY_BATCH_BYTES);
+	builder->ExpectFields(column_ids.size());
+	con.BeginCopyFrom(context, sql);
+	auto &conn = con.GetConn();
+	conn.UsePool(&chunks);
+	conn.RetainConsumed(&retained);
+	attached = true;
+}
+
+std::string_view PostgresBinaryReader::SkipHeader(std::string_view piece) {
+	const auto size = irs::pg::kPgCopyHeader.size();
+	if (header.size() < size) {
+		const auto take = std::min(piece.size(), size - header.size());
+		header.append(piece.data(), take);
+		piece.remove_prefix(take);
+		if (header.size() < size) {
+			return {};
+		}
+		extension = irs::pg::BinaryCopyHeaderExtension(header);
 	}
-	parser.CheckHeader();
+	const auto skip = std::min(piece.size(), extension);
+	extension -= skip;
+	piece.remove_prefix(skip);
+	return piece;
+}
+
+bool PostgresBinaryReader::NextBatch() {
+	auto &conn = con.GetConn();
+	while (!ended && !builder->Ready()) {
+		std::string_view piece;
+		auto status = conn.NextCopyPiece(piece, irs::pg::kNoWait);
+		if (status == irs::pg::CopyStatus::Pending) {
+			if (builder->HasRows()) {
+				break;
+			}
+			TaskScheduler::BlockingScope blocking;
+			status = conn.NextCopyPiece(piece, irs::pg::kForever);
+		}
+		if (status == irs::pg::CopyStatus::Data) {
+			builder->Feed(SkipHeader(piece), true);
+			continue;
+		}
+		if (status != irs::pg::CopyStatus::Done) {
+			throw IOException("Failed to read binary COPY data from Postgres: %s", conn.ErrorText());
+		}
+		if (header.size() < irs::pg::kPgCopyHeader.size() || extension != 0) {
+			throw IOException("Unable to read binary COPY data from Postgres: invalid header");
+		}
+		builder->Finish();
+		ended = true;
+		Detach();
+	}
+	batch = builder->Take();
+	return batch != nullptr;
 }
 
 PostgresReadResult PostgresBinaryReader::Read(DataChunk &output) {
-	while (output.size() < STANDARD_VECTOR_SIZE) {
-		if (parser.ReadChunk(output, column_ids)) {
-			return PostgresReadResult::HAVE_MORE_TUPLES;
+	idx_t row = output.size();
+	for (;;) {
+		if (decoder.Active() && !decoder.Exhausted()) {
+			const auto begin = row;
+			row = decoder.Parse(output, row);
+			output.SetChildCardinality(row);
+			if (decoder.Failed()) {
+				std::rethrow_exception(decoder.Error().error);
+			}
+			padding.Trim(output, begin, row);
+			if (row == STANDARD_VECTOR_SIZE) {
+				return PostgresReadResult::HAVE_MORE_TUPLES;
+			}
+			continue;
 		}
-		FreeBuffer();
-		if (!FetchNextBuffer()) {
+		if (decoder.Active()) {
+			decoder.Stop();
+			batch.reset();
+			chunks.Give(std::move(retained));
+		}
+		if (!NextBatch()) {
 			return PostgresReadResult::FINISHED;
 		}
+		decoder.Start(*batch);
 	}
-	return PostgresReadResult::HAVE_MORE_TUPLES;
 }
 
-bool PostgresBinaryReader::FetchNextBuffer() {
-	char *out_buffer;
-	int len = PQgetCopyData(con.GetConn(), &out_buffer, 1);
-	if (len == 0) {
-		TaskScheduler::BlockingScope blocking;
-		len = PQgetCopyData(con.GetConn(), &out_buffer, 0);
-	}
-	auto new_buffer = data_ptr_cast(out_buffer);
-
-	// len -1 signals end
-	if (len == -1) {
-		TaskScheduler::BlockingScope blocking;
-		// consume all available results
-		while (true) {
-			PostgresResult pg_res(PQgetResult(con.GetConn()));
-			auto final_result = pg_res.res;
-			if (!final_result) {
-				break;
-			}
-			if (PQresultStatus(final_result) != PGRES_COMMAND_OK) {
-				throw IOException("Failed to fetch header for COPY: %s", string(PQresultErrorMessage(final_result)));
-			}
-		}
-		return false;
-	}
-
-	// take ownership of the buffer before validating it, so that a short read
-	// does not leak it - PQgetCopyData allocates even when it returns a length
-	// we cannot use
-	buffer = new_buffer;
-
-	// len -2 is error
-	// we expect at least 2 bytes in each message for the tuple count
-	if (!new_buffer || len < sizeof(int16_t)) {
-		throw IOException("Unable to read binary COPY data from Postgres: %s", string(PQerrorMessage(con.GetConn())));
-	}
-	parser.SetBuffer(buffer, len);
-	return true;
-}
-
-void PostgresBinaryReader::FreeBuffer() {
-	if (buffer) {
-		PQfreemem(buffer);
-	}
-	buffer = nullptr;
-}
-
-PostgresParamBinaryReader::PostgresParamBinaryReader(PostgresConnection &con_p, const vector<column_t> &column_ids,
-                                                     const PostgresBindData &bind_data)
+PostgresRowsReader::PostgresRowsReader(ClientContext &context, PostgresConnection &con_p,
+                                       const vector<column_t> &column_ids, const PostgresBindData &bind_data,
+                                       const vector<LogicalType> &output_types, irs::pg::VarFormat format_p)
     : PostgresResultReader(con_p, column_ids, bind_data),
-      parser(bind_data.types, bind_data.postgres_types, bind_data.type_config) {
+      decoder(context, CopyTypes(column_ids, bind_data, output_types), format_p, bind_data.type_config),
+      padding(PaddedColumns(column_ids, bind_data)), format(format_p) {
 }
 
-void PostgresParamBinaryReader::BeginCopy(ClientContext &context, const string &sql) {
-	auto result = con.Query(context, sql, bind_data.params, /*result_format=*/1);
-	auto res = result->res;
-	const int rows = PQntuples(res);
-	const int fields = PQnfields(res);
-	auto put_be16 = [&](uint16_t v) {
-		buffer.push_back(static_cast<char>(v >> 8));
-		buffer.push_back(static_cast<char>(v));
-	};
-	auto put_be32 = [&](uint32_t v) {
-		buffer.push_back(static_cast<char>(v >> 24));
-		buffer.push_back(static_cast<char>(v >> 16));
-		buffer.push_back(static_cast<char>(v >> 8));
-		buffer.push_back(static_cast<char>(v));
-	};
-	buffer.clear();
-	for (int r = 0; r < rows; r++) {
-		put_be16(static_cast<uint16_t>(fields));
-		for (int c = 0; c < fields; c++) {
-			if (PQgetisnull(res, r, c)) {
-				put_be32(static_cast<uint32_t>(-1));
-				continue;
-			}
-			const int len = PQgetlength(res, r, c);
-			put_be32(static_cast<uint32_t>(len));
-			const char *cell = PQgetvalue(res, r, c);
-			buffer.insert(buffer.end(), cell, cell + len);
-		}
-	}
-	parser.SetBuffer(data_ptr_cast(buffer.data()), buffer.size());
+void PostgresRowsReader::BeginCopy(ClientContext &context, const string &sql) {
+	result = con.Query(context, sql, bind_data.params, format == irs::pg::VarFormat::Binary ? 1 : 0);
+	row = 0;
 }
 
-PostgresReadResult PostgresParamBinaryReader::Read(DataChunk &output) {
-	if (parser.ReadChunk(output, column_ids)) {
-		return PostgresReadResult::HAVE_MORE_TUPLES;
-	}
-	return PostgresReadResult::FINISHED;
+PostgresReadResult PostgresRowsReader::Read(DataChunk &output) {
+	const auto &rows = result->result;
+	const auto at = output.size();
+	const auto count = MinValue<idx_t>(STANDARD_VECTOR_SIZE - at, rows.Rows() - row);
+	decoder.Decode(rows, 0, count, [&](idx_t i) { return row + i; }, output, at);
+	padding.Trim(output, at, at + count);
+	row += count;
+	output.SetChildCardinality(at + count);
+	return row == rows.Rows() ? PostgresReadResult::FINISHED : PostgresReadResult::HAVE_MORE_TUPLES;
 }
 
 } // namespace duckdb

@@ -64,7 +64,7 @@ static void ParseAzureConfigOptions(const case_insensitive_map_t<string> &config
 				    StringUtil::Format("AccountName=%s;SharedAccessSignature=%s", account_name, entry.second);
 				// The host is <account-name>.<service>.<endpoint-suffix>, and the suffix is not always
 				// core.windows.net (e.g. OneLake vends adls.sas-token.onelake.dfs.fabric.microsoft.com).
-				// The Azure SDK defaults to core.windows.net unless EndpointSuffix is set explicitly.
+				// A connection string means core.windows.net unless EndpointSuffix is set explicitly.
 				if (dot_pos.IsValid()) {
 					auto suffix_pos = host.find('.', dot_pos.GetIndex() + 1);
 					if (suffix_pos != string::npos && suffix_pos + 1 < host.size()) {
@@ -717,7 +717,7 @@ void IcebergTable::ApplyRefreshResult(ClientContext &context, IcebergLoadTableRe
 	if (get_table_result.error_) {
 		throw HTTPException(
 		    StringUtil::Format("GetTableInformation endpoint returned response code %s with message \"%s\"",
-		                       magic_enum::enum_name(get_table_result.status_), get_table_result.error_->_error.message));
+		                       magic_enum::enum_name(ToHTTPStatusCode(get_table_result.status_)), get_table_result.error_->_error.message));
 	}
 	auto &load_table_result = *get_table_result.result_;
 	schema_versions.clear();

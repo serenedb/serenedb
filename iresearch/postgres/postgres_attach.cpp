@@ -62,7 +62,7 @@ ORDER BY relname;
 )",
 	    PostgresUtils::WriteLiteral(data.source_schema));
 	auto res = conn.Query(context, fetch_table_query);
-	for (idx_t row = 0; row < PQntuples(res->res); row++) {
+	for (idx_t row = 0; row < res->Count(); row++) {
 		auto table_name = res->GetString(row, 0);
 		string query;
 		if (data.overwrite) {

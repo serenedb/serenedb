@@ -48,5 +48,5 @@ target_sources(
 
 target_link_libraries(
     sereneserver
-    PRIVATE libcmark-gfm-extensions_static libcmark-gfm_static _libxml2
+    PRIVATE libcmark-gfm-extensions_static libcmark-gfm_static
 )

@@ -591,6 +591,20 @@ def test_untyped_parameters_compared_with_a_column_take_its_type(conn):
     conn.run_ok("DROP TABLE untyped_scale")
 
 
+def test_a_null_parameter_declared_numeric_is_a_bare_numeric(conn):
+    numeric_38_10 = ((38 << 16) | 10) + 4
+    for query, oid in (("SELECT $1", 1700), ("SELECT $1", 1231)):
+        conn.parse("", query, oids=(oid,))
+        conn.bind("", "", params=(None,))
+        conn.describe("P", "")
+        conn.execute("")
+        conn.sync()
+        msgs = conn.drain_to_ready()
+        assert not errors(msgs), errors(msgs)
+        assert row_description(msgs) == [("?column?", oid, numeric_38_10)]
+        assert all_fields(msgs) == [None]
+
+
 def test_an_untyped_token_list_parameter_is_text(conn):
     assert all_fields(_run_with(
         conn, "SELECT filter_tokens($1, lambda x: length(x) > 1)",
@@ -2947,10 +2961,7 @@ def test_copy_stops_reading_while_its_rows_wait(conn):
         conn.run("drop table if exists t_copy_backlog")
 
 
-@pytest.mark.faults
-@pytest.mark.usefixtures("own_server")
-def test_copy_feeder_wake_outlives_the_session(conn):
-    conn.run_ok("set sdb_faults='copy_feeder_done_wake'")
+def test_copy_disconnect_ends_the_session(conn):
     c = WireConn()
     try:
         conn.run_ok("drop table if exists t_copy_done_wake")
@@ -2966,13 +2977,36 @@ def test_copy_feeder_wake_outlives_the_session(conn):
                 "where query like 'copy t_copy_done_wake%'")) != b"0":
             assert time.time() < deadline, "the COPY session never ended"
             time.sleep(0.1)
-        conn.run_ok("set sdb_faults='-copy_feeder_done_wake'")
-        time.sleep(3)
         assert first_field(conn.run("select count(*) from t_copy_done_wake")) == b"0"
     finally:
-        conn.run("set sdb_faults='-copy_feeder_done_wake'")
         c.sock.close()
         conn.run("drop table if exists t_copy_done_wake")
+
+
+@pytest.mark.faults
+@pytest.mark.usefixtures("own_server")
+def test_bytes_read_while_a_query_runs_keep_their_place(conn):
+    c = WireConn()
+    try:
+        c.send("Q", _cstr("set sdb_faults='pause_recv_completed'; select pg_sleep(1)"))
+        time.sleep(0.3)
+        c.send("Q", _cstr("select 1"))
+        first = c.drain_to_ready()
+        assert not errors(first), errors(first)
+        deadline = time.time() + 10
+        while "E" in types(conn.run("set sdb_faults='-pause_recv_completed:parked'")):
+            assert time.time() < deadline, "the read never completed"
+            time.sleep(0.05)
+        conn.run_ok("set sdb_faults='pause_recv_completed:release'")
+        assert first_field(c.drain_to_ready()) == b"1"
+        for i in range(2, 6):
+            c.send("Q", _cstr(f"select {i}"))
+            msgs = c.drain_to_ready()
+            assert not errors(msgs), errors(msgs)
+            assert first_field(msgs) == str(i).encode()
+    finally:
+        conn.run("reset sdb_faults")
+        c.close()
 
 
 @pytest.mark.parametrize("options,row,rows,taken", [

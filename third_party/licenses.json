@@ -28,20 +28,6 @@
       "paths": ["third_party/parquet"]
     },
     {
-      "name": "Azure SDK for C++",
-      "url": "https://github.com/Azure/azure-sdk-for-cpp",
-      "license": "MIT",
-      "files": [
-        "third_party/azure-sdk-for-cpp/LICENSE.txt",
-        "third_party/azure-sdk-for-cpp/sdk/core/azure-core/NOTICE.txt",
-        "third_party/azure-sdk-for-cpp/sdk/identity/azure-identity/NOTICE.txt",
-        "third_party/azure-sdk-for-cpp/sdk/storage/azure-storage-blobs/NOTICE.txt",
-        "third_party/azure-sdk-for-cpp/sdk/storage/azure-storage-common/NOTICE.txt",
-        "third_party/azure-sdk-for-cpp/sdk/storage/azure-storage-files-datalake/NOTICE.txt"
-      ],
-      "paths": ["third_party/azure-cmake", "third_party/azure-sdk-for-cpp"]
-    },
-    {
       "name": "Boost",
       "url": "https://www.boost.org",
       "license": "BSL-1.0",
@@ -54,20 +40,6 @@
       "license": "MIT",
       "files": ["third_party/brotli/LICENSE"],
       "paths": ["third_party/brotli"]
-    },
-    {
-      "name": "CityHash",
-      "url": "https://github.com/google/cityhash",
-      "license": "MIT",
-      "files": ["third_party/clickhouse-cpp/clickhouse/cityhash/COPYING"],
-      "paths": ["third_party/clickhouse-cpp/clickhouse/cityhash"]
-    },
-    {
-      "name": "clickhouse-cpp",
-      "url": "https://github.com/ClickHouse/clickhouse-cpp",
-      "license": "Apache-2.0",
-      "files": ["third_party/clickhouse-cpp/LICENSE"],
-      "paths": ["third_party/clickhouse-cpp"]
     },
     {
       "name": "cmark-gfm",
@@ -89,13 +61,6 @@
       "license": "Apache-2.0 OR MIT",
       "files": ["third_party/croaring/LICENSE"],
       "paths": ["third_party/croaring"]
-    },
-    {
-      "name": "curl",
-      "url": "https://curl.se",
-      "license": "curl",
-      "files": ["third_party/curl/COPYING"],
-      "paths": ["third_party/curl"]
     },
     {
       "name": "database-connector",
@@ -268,8 +233,8 @@
       "name": "duckdb-azure",
       "url": "https://github.com/duckdb/duckdb-azure",
       "license": "MIT",
-      "files": ["iresearch/azure/LICENSE"],
-      "paths": ["iresearch/azure"]
+      "files": ["iresearch/httpfs/azure/LICENSE"],
+      "paths": ["iresearch/httpfs/azure"]
     },
     {
       "name": "duckdb-httpfs",
@@ -439,13 +404,6 @@
       "paths": ["third_party/OpenBLAS/lapack-netlib"]
     },
     {
-      "name": "libpq",
-      "url": "https://www.postgresql.org",
-      "license": "PostgreSQL",
-      "files": ["third_party/postgres/COPYRIGHT"],
-      "paths": ["third_party/libpq-cmake", "third_party/postgres"]
-    },
-    {
       "name": "libxml2",
       "url": "https://gitlab.gnome.org/GNOME/libxml2",
       "license": "MIT",
@@ -521,6 +479,12 @@
       "license": "Zlib",
       "files": ["third_party/pdqsort/LICENSE"],
       "paths": ["third_party/pdqsort"]
+    },
+    {
+      "name": "PostgreSQL",
+      "url": "https://www.postgresql.org",
+      "license": "PostgreSQL",
+      "files": ["resources/licenses/postgresql/COPYRIGHT"]
     },
     {
       "name": "RE2",

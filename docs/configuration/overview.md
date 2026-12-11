@@ -283,6 +283,7 @@ Server-wide settings of [subscriptions](../sql/statements/create_subscription/in
 
 | Name | Description | Type | Scope | Default value |
 | --- | --- | --- | --- | --- |
+| `max_logical_replication_workers` | How many logical replication workers run at once: each subscription's apply worker and each table synchronization worker takes one. A subscription that finds none free logs `out of logical replication worker slots` and waits until one frees; a table synchronization copies with the workers it can get, or in its apply worker. Unlike in PostgreSQL, a change applies without a restart: running workers keep their slots, and the new limit decides which waiting or new worker starts. `0` starts none. | `UINTEGER` | `GLOBAL` | Half of what the server's thread pool can block without starving queries: (1024 − CPU cores − 1) / 2 |
 | `max_sync_workers_per_subscription` | How many tables one subscription copies at the same time during its initial synchronization, each over its own publisher connection (a walsender on the publisher). | `UINTEGER` | `GLOBAL` | `2` |
 | `wal_receiver_status_interval` | How often a subscription reports its position to the publisher (seconds without a unit; units `us`, `ms`, `s`, `min`, `h`, `d`). 0 disables the periodic reports. | `VARCHAR` | `GLOBAL` | `10s` |
 | `wal_receiver_timeout` | A subscription whose publisher sends nothing for this long drops the connection and reconnects (milliseconds without a unit). 0 disables the timeout. | `VARCHAR` | `GLOBAL` | `1min` |
@@ -334,10 +335,12 @@ What the server records about itself.
 
 Local paths, remote object stores and the external file cache.
 
+Requests to an object store go through `http_proxy`, `azure_http_proxy` for Azure, or the `http_proxy` of the secret the path uses. So do the requests that fetch credentials from a public endpoint: AWS STS and SSO, Microsoft Entra ID and Google's OAuth token endpoint. The metadata endpoints of the machine or container a server runs on are reached directly: the EC2 instance metadata service, ECS and EKS container credentials, Azure managed identity and the GCE metadata server.
+
 | Name | Description | Type | Scope | Default value |
 | --- | --- | --- | --- | --- |
 | `azure_account_name` | Azure storage account name. When set, credentials are detected automatically. | `VARCHAR` | `SESSION` | NULL |
-| `azure_context_caching` | Keep some request context per connection between queries. Turn it off if you suspect the cache causes problems. | `BOOLEAN` | `SESSION` | `true` |
+| `azure_context_caching` | Has no effect. | `BOOLEAN` | `SESSION` | `true` |
 | `azure_credential_chain` | Ordered list of Azure credential providers, separated by `;`, for example `'cli;workload_identity;managed_identity;env'`. | `VARCHAR` | `SESSION` | NULL |
 | `azure_endpoint` | The Azure endpoint used with the Azure credential providers. | `VARCHAR` | `SESSION` | `blob.core.windows.net` |
 | `azure_http_proxy` | Proxy for Azure requests, login included. | `VARCHAR` | `SESSION` | the server's `HTTP_PROXY` environment variable, if set |
@@ -351,7 +354,7 @@ Local paths, remote object stores and the external file cache.
 | `azure_write_staged_blocks_per_commit` | How many blocks a write stages before it commits the blocks written so far; 0 commits only when the file is closed. Non-zero values make partial writes visible sooner at the cost of extra requests. | `UBIGINT` | `SESSION` | `0` |
 | `ca_cert_file` | Path to a custom certificate file for self-signed certificates. | `VARCHAR` | `SESSION` |  |
 | `cache_local_files` | Whether the external file cache also caches local files (remote files are always cached). | `BOOLEAN` | `GLOBAL` | `off` |
-| `enable_server_cert_verification` | Enable server side certificate verification. | `BOOLEAN` | `SESSION` | `false` |
+| `enable_server_cert_verification` | Has no effect; `enable_curl_server_cert_verification` turns certificate verification off. | `BOOLEAN` | `SESSION` | `false` |
 | `external_file_cache_local_max_block_size` | Size in bytes of the pieces a long read of a local file the external file cache caches (cache_local_files) is split into, which are fetched in parallel. | `UBIGINT` | `GLOBAL` | `4194304` |
 | `external_file_cache_min_memory` | The memory that external file cache blocks of remote files keep when queries need memory (e.g. 1GB), by default 5% of memory_limit; below it, queries spill to the temporary directory first. | `VARCHAR` | `GLOBAL` | 5% of `memory_limit` |
 | `external_file_cache_remote_max_block_size` | Size in bytes of the pieces a long read of a remote file (e.g. HTTP/S3) is split into, which are fetched in parallel. | `UBIGINT` | `GLOBAL` | `4194304` |
@@ -362,10 +365,11 @@ Local paths, remote object stores and the external file cache.
 | `file_search_path` | A comma separated list of directories to search for input files | `VARCHAR` | `SESSION` |  |
 | `force_download` | Forces upfront download of file | `BOOLEAN` | `SESSION` | `false` |
 | `gcs_user_project` | GCS billing project for Requester Pays. | `VARCHAR` | `SESSION` |  |
+| `hf_endpoint` | Hugging Face Hub that `hf://` paths read from, for a mirror or a private Hub; empty means the `HF_ENDPOINT` environment variable, else `https://huggingface.co`. | `VARCHAR` | `SESSION` | |
 | `hf_max_per_page` | Debug option to limit number of items returned in list requests. | `UBIGINT` | `SESSION` | `0` |
 | `home_directory` | Sets the home directory used by the system | `VARCHAR` | `SESSION` |  |
-| `http_client_pool_capacity` | Capacity of the HTTP client pool. Unless set, the larger of twice the number of CPU cores (at least 16) and the number of async I/O threads (`async_threads`), at most an eighth of the server's open-file limit. | `BIGINT` | `GLOBAL` | automatic |
-| `http_connect_timeout_ms` | How long connecting to an HTTP server, TLS included, may take before the request is retried (in milliseconds); never longer than http_timeout | `UBIGINT` | `SESSION` | `2000` |
+| `http_client_pool_capacity` | The most idle HTTP connections the server keeps open for reuse; past it, the connection idle the longest closes. Unless set, the larger of twice the number of CPU cores (at least 16, at most 256) and the number of async I/O threads (`async_threads`), at most an eighth of the server's open-file limit. | `BIGINT` | `GLOBAL` | automatic |
+| `http_connect_timeout_ms` | How long connecting to an HTTP server, TLS included, may take before the request is retried (in milliseconds), 0 for no limit; never longer than http_timeout | `UBIGINT` | `SESSION` | `2000` |
 | `http_keep_alive` | Keep alive connections. Setting this to false can help when running into connection failures | `BOOLEAN` | `SESSION` | `true` |
 | `http_proxy` | HTTP proxy host | `VARCHAR` | `GLOBAL` |  |
 | `http_proxy_password` | Password for HTTP proxy | `VARCHAR` | `GLOBAL` |  |
@@ -373,10 +377,11 @@ Local paths, remote object stores and the external file cache.
 | `http_retries` | HTTP retries on I/O error | `UBIGINT` | `SESSION` | `3` |
 | `http_retry_backoff` | Backoff factor for exponentially increasing retry wait time | `FLOAT` | `SESSION` | `4` |
 | `http_retry_wait_ms` | Time between retries | `UBIGINT` | `SESSION` | `100` |
-| `http_timeout` | HTTP timeout read/write/connection/retry (in seconds); a ranged read fails after this many seconds plus one per MiB it asks for | `UBIGINT` | `SESSION` | `30` |
+| `http_timeout` | HTTP timeout read/write/connection/retry (in seconds), 0 for none; a ranged read fails after this many seconds plus one per MiB it asks for | `UBIGINT` | `SESSION` | `30` |
 | `httpfs_enable_credential_refresh` | When S3 refuses a request for its credentials, reload them, refreshing the secret where it supports refresh, and retry the request once. | `BOOLEAN` | `SESSION` | `true` |
 | `s3_access_key_id` | S3 Access Key ID | `VARCHAR` | `SESSION` | NULL |
 | `s3_allow_recursive_globbing` | Whether globs on S3-like storage are optimized with recursive strategy (alterative is listing) | `BOOLEAN` | `SESSION` | `true` |
+| `s3_enable_deprecated_url_parameters` | Read settings from the parameters of S3, GCS and R2 URLs ([AWS credentials](./aws_credentials.md#credentials-in-urls)). NULL leaves them off; `false` turns them off for good: the setting cannot be changed again while the server runs. | `BOOLEAN` | `GLOBAL` | NULL |
 | `s3_endpoint` | S3 Endpoint | `VARCHAR` | `SESSION` | NULL |
 | `s3_kms_key_id` | S3 KMS Key ID | `VARCHAR` | `SESSION` | NULL |
 | `s3_list_concurrency` | Maximum number of concurrent LIST requests issued while expanding an S3 glob. The window is also bounded by `async_threads + 1` and shrinks automatically when the server throttles. | `UBIGINT` | `SESSION` | `256` |
@@ -397,29 +402,19 @@ Local paths, remote object stores and the external file cache.
 
 ### Database connectors
 
-Settings for the PostgreSQL and ClickHouse connectors. The `pg_pool_*` and `ch_pool_*` settings apply to databases attached after the change; `postgres_configure_pool()` and `clickhouse_configure_pool()` change the pool of a database that is already attached.
+Settings for the PostgreSQL and ClickHouse connectors. The `pg_pool_*` settings apply to databases attached after the change; `postgres_configure_pool()` changes the pool of a database that is already attached. ClickHouse requests go over HTTP and keep their connections open for the next request the way every HTTP request does, following `http_keep_alive`, `http_connect_timeout_ms`, `http_retries`, `http_proxy`, `enable_curl_server_cert_verification` and `ca_cert_file`; they have no read timeout, so `ch_statement_timeout_millis` is what bounds a long query. A scan of a MergeTree table of more than two million rows, without a pushed `ORDER BY` or `LIMIT`, reads ranges of the table's first primary-key column in parallel, one request each. An attached database remembers which of its ClickHouse databases exist, like the tables it has read, until `clickhouse_clear_cache()`.
 
 | Name | Description | Type | Scope | Default value |
 | --- | --- | --- | --- | --- |
 | `ch_binary_as_blob` | Read ClickHouse `String` and `FixedString` columns as `BLOB` instead of `VARCHAR`. | `BOOLEAN` | `SESSION` | `off` |
-| `ch_connection_cache` | Reuse pooled ClickHouse connections across statements; `false` bypasses the connection pool. The change applies to the queries of every session, although other sessions keep showing their own value. | `BOOLEAN` | `GLOBAL` | `on` |
 | `ch_experimental_filter_pushdown` | Push filters down to ClickHouse. | `BOOLEAN` | `SESSION` | `on` |
 | `ch_order_pushdown` | Push `ORDER BY` and `LIMIT` down to ClickHouse. | `BOOLEAN` | `SESSION` | `on` |
-| `ch_pool_acquire_mode` | How a query gets a connection from the pool: `force` always connects, ignoring the pool limit; `wait` blocks until one is free; `try` fails at once when none is free. | `VARCHAR` | `GLOBAL` | `force` |
-| `ch_pool_enable_reaper_thread` | Periodically close pooled connections that exceed `ch_pool_max_lifetime_millis` or `ch_pool_idle_timeout_millis`. | `BOOLEAN` | `GLOBAL` | `on` |
-| `ch_pool_enable_thread_local_cache` | Cache connections per thread: such a connection serves only its thread but still takes a place in the pool. | `BOOLEAN` | `GLOBAL` | `off` |
-| `ch_pool_idle_timeout_millis` | Maximum milliseconds a connection may sit idle in the pool; checked when a connection is taken and, with the reaper thread on, in the background. | `UBIGINT` | `GLOBAL` | `60000` |
-| `ch_pool_max_connections` | Maximum number of connections cached in the pool of each attached ClickHouse database. | `UBIGINT` | `GLOBAL` | 1.5 x the number of CPU threads, from 4 to 32 |
-| `ch_pool_max_lifetime_millis` | Maximum milliseconds a connection is kept open; checked when it is taken or returned and, with the reaper thread on, in the background. 0 = no limit. | `UBIGINT` | `GLOBAL` | `0` |
-| `ch_pool_wait_timeout_millis` | Maximum milliseconds to wait for a connection when every pooled connection is taken. | `UBIGINT` | `GLOBAL` | `30000` |
 | `ch_statement_timeout_millis` | Maximum milliseconds a ClickHouse query may run; NULL or 0 = no limit. | `UBIGINT` | `SESSION` | NULL |
-| `pg_array_as_varchar` | Read Postgres arrays as varchar - enables reading mixed dimensional arrays. | `BOOLEAN` | `SESSION` | `off` |
 | `pg_connection_cache` | Deprecated: use `pg_pool_max_connections` (`0` turns pooling off) for databases attached later, or `postgres_configure_pool()` for one already attached. `false` sets the pool limit of every attached PostgreSQL database to 0, and `true` back to its default. | `BOOLEAN` | `GLOBAL` | `on` |
 | `pg_connection_limit` | Deprecated: use `pg_pool_max_connections` for databases attached later, or `postgres_configure_pool()` for one already attached. Sets the connection limit of the pool of every attached PostgreSQL database. | `UBIGINT` | `GLOBAL` | 1.5 x the number of CPU threads, from 4 to 32 |
 | `pg_experimental_filter_pushdown` | Whether or not to use filter pushdown. | `BOOLEAN` | `SESSION` | `on` |
 | `pg_idle_in_transaction_timeout_millis` | Postgres idle in transaction timeout in milliseconds to set on scan connections. | `UINTEGER` | `SESSION` |  |
 | `pg_null_byte_replacement` | When writing NULL bytes to Postgres, replace them with the given character. | `VARCHAR` | `SESSION` |  |
-| `pg_numeric_as_varchar` | Read PostgreSQL `numeric` columns without precision and scale, or with a precision above 38, as `VARCHAR` instead of `DOUBLE`. | `BOOLEAN` | `SESSION` | `off` |
 | `pg_numeric_nan_as_null` | Read a PostgreSQL `numeric` NaN as NULL instead of failing. | `BOOLEAN` | `SESSION` | `on` |
 | `pg_oauth_token` | OAuth bearer token for PostgreSQL OAUTHBEARER authentication. Takes priority over the PGOAUTHTOKEN environment variable. | `VARCHAR` | `SESSION` |  |
 | `pg_order_pushdown` | Push ORDER BY and LIMIT clauses to Postgres (default: true). | `BOOLEAN` | `SESSION` | `on` |
@@ -438,7 +433,7 @@ Settings for the PostgreSQL and ClickHouse connectors. The `pg_pool_*` and `ch_p
 | `pg_use_binary_copy` | Whether or not to use BINARY copy to read data. | `BOOLEAN` | `SESSION` | `on` |
 | `pg_use_ctid_scan` | Whether or not to parallelize scanning using table ctids. | `BOOLEAN` | `SESSION` | `on` |
 | `pg_use_information_schema_introspection` | Discover the schema of an attached database through the SQL-standard `information_schema` views instead of `pg_catalog`, for databases that speak the PostgreSQL protocol without its catalog, such as Spanner, CockroachDB or Redshift. | `BOOLEAN` | `SESSION` | `off` |
-| `pg_use_text_protocol` | Whether or not to use TEXT protocol to read data. This is slower, but provides better compatibility with non-Postgres systems. | `BOOLEAN` | `SESSION` | `off` |
+| `pg_use_text_protocol` | Whether or not to use the TEXT protocol: reads use plain queries and writes use INSERT statements instead of COPY. This is slower, but provides better compatibility with non-Postgres systems. | `BOOLEAN` | `SESSION` | `off` |
 
 ### File formats
 
@@ -504,7 +499,7 @@ Everything that does not fall into the groups above.
 | `default_secret_storage` | Allows switching the default storage for secrets | `VARCHAR` | `GLOBAL` | `local_file` |
 | `disabled_filesystems` | Disable specific file systems preventing access (e.g., LocalFileSystem) | `VARCHAR` | `GLOBAL` |  |
 | `disabled_log_types` | Sets the list of disabled loggers | `VARCHAR` | `GLOBAL` |  |
-| `enable_curl_server_cert_verification` | Enable server side certificate verification for CURL backend. | `BOOLEAN` | `SESSION` | `true` |
+| `enable_curl_server_cert_verification` | Verify the certificates of HTTPS servers; a secret's `VERIFY_SSL` overrides it for its paths. | `BOOLEAN` | `SESSION` | `true` |
 | `enable_external_file_cache` | Allow the database to cache external files (e.g., Parquet) in memory. | `BOOLEAN` | `GLOBAL` | `true` |
 | `enable_geoparquet_conversion` | Attempt to decode/encode geometry data in/as GeoParquet files if the spatial extension is present. | `BOOLEAN` | `SESSION` | `true` |
 | `enable_global_s3_configuration` | Automatically fetch AWS credentials from environment variables. | `BOOLEAN` | `SESSION` | `true` |
@@ -513,7 +508,7 @@ Everything that does not fall into the groups above.
 | `experimental_metadata_reuse` | Deprecated. EXPERIMENTAL: Re-use row group and table metadata when checkpointing. | `BOOLEAN` | `GLOBAL` | `true` |
 | `external_threads` | The number of external threads that work on SereneDB tasks. | `UBIGINT` | `GLOBAL` | `0` |
 | `geometry_always_xy` | Ignore the axis order a coordinate reference system defines and always treat coordinates as (easting, northing) instead of, for example, (latitude, longitude). | `BOOLEAN` | `SESSION` | NULL |
-| `httpfs_connection_caching` | Enable connection caching for HTTP requests | `BOOLEAN` | `GLOBAL` | `true` |
+| `httpfs_connection_caching` | Keep HTTP connections open between requests to the same server; off, every request opens its own connection. | `BOOLEAN` | `GLOBAL` | `true` |
 | `ieee_floating_point_ops` | Use IEEE 754 floating-point operations: dividing a floating-point number by zero returns `Infinity`, `-Infinity` or `NaN` instead of failing or returning NULL, and math functions such as `ln` and `sqrt` return `NaN` or `±Infinity` for an argument outside their domain instead of failing. | `BOOLEAN` | `SESSION` | `false` |
 | `ignore_unknown_crs` | Ignore unknown Coordinate Reference Systems (CRS) when creating geometry types or importing geospatial data. | `BOOLEAN` | `SESSION` | `false` |
 | `integer_division` | Whether or not the / operator defaults to integer division, or to floating point division | `BOOLEAN` | `SESSION` | `true` |

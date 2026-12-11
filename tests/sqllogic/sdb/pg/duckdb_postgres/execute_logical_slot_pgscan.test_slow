@@ -1,0 +1,28 @@
+control substitution on
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pga_${__DATABASE__} (TYPE postgres);
+
+statement ok
+CALL postgres_execute('pga_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE template0', use_transaction = false);
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' AS pge_${__DATABASE__} (TYPE postgres);
+
+statement ok
+CALL postgres_execute('pge_${__DATABASE__}', 'CREATE EXTENSION dblink');
+
+statement ok
+CALL postgres_execute('pge_${__DATABASE__}', 'CREATE PROCEDURE orchestrate() LANGUAGE plpgsql AS $$ DECLARE held bigint; running bigint; deadline timestamptz := clock_timestamp() + interval ''30 seconds''; BEGIN held := txid_current(); WHILE NOT EXISTS (SELECT FROM pg_locks WHERE locktype = ''transactionid'' AND NOT granted AND transactionid::text::bigint = held) AND clock_timestamp() < deadline LOOP PERFORM pg_sleep(0.01); END LOOP; PERFORM dblink_connect(''running'', ''dbname=${__DATABASE__}''); PERFORM dblink_exec(''running'', ''BEGIN''); SELECT x INTO running FROM dblink(''running'', ''SELECT txid_current()'') AS t(x bigint); COMMIT; WHILE NOT EXISTS (SELECT FROM pg_locks WHERE locktype = ''transactionid'' AND NOT granted AND transactionid::text::bigint = running) AND clock_timestamp() < deadline LOOP PERFORM pg_sleep(0.01); END LOOP; PERFORM dblink_exec(''dbname=${__DATABASE__}'', ''CREATE TABLE catalog_change (a int)''); PERFORM dblink_exec(''dbname=${__DATABASE__}'', ''DROP TABLE catalog_change''); PERFORM dblink_exec(''running'', ''COMMIT''); PERFORM dblink_disconnect(''running''); END $$');
+
+statement ok
+CALL postgres_execute('pge_${__DATABASE__}', 'SELECT dblink_connect(''orchestrator'', ''dbname=${__DATABASE__}''), dblink_send_query(''orchestrator'', ''CALL orchestrate()'')');
+
+statement ok retry 40 backoff 250ms
+CALL postgres_execute('pge_${__DATABASE__}', 'SELECT 1 / count(*) FROM pg_stat_activity WHERE datname = current_database() AND query = ''CALL orchestrate()'' AND backend_xid IS NOT NULL');
+
+query
+CALL postgres_execute('pge_${__DATABASE__}', 'SELECT count(*) AS slots FROM (SELECT pg_drop_replication_slot((pg_create_logical_replication_slot(''execute_slot_'' || pg_backend_pid(), ''pgoutput'')).slot_name)) AS s');
+----
+slots
+1

@@ -15,25 +15,50 @@ SereneDB can read and write AWS resources — files in S3, and Iceberg tables in
 | ------------------------------------------------------------------ | ----------------------------------------------------------- |
 | Production                                                          | [Access keys](#access-keys) of a dedicated least-privilege IAM identity |
 | A server running on AWS: EC2, EKS, ECS                              | [The server's own credentials](#the-servers-own-credentials) |
+| An AWS profile, SSO, `credential_process` or a role to assume       | [Credential chain](#credential-chain)                        |
 | Temporary credentials from STS / an assumed role                   | [Session tokens](#session-tokens)                           |
+| A public bucket, read without signing                               | [Unsigned requests](#unsigned-requests)                      |
 | S3-compatible stores (MinIO, Cloudflare R2, Tigris, ...)           | [Custom endpoints](#s3-compatible-stores), or the dedicated [`r2` secret type](../cookbook/network_cloud_storage/cloudflare_r2_import.md) |
-
-<DocCallout type="attention">
-    <code>PROVIDER credential_chain</code> is not available for <code>s3</code> secrets: creating such a secret fails with <em>Secret provider "credential_chain" not found for type "s3"</em>. Configure explicit keys as shown below, or rely on <a href="#the-servers-own-credentials">the server's own credentials</a>.
-</DocCallout>
 
 ## The server's own credentials
 
 Wherever neither a secret nor the `s3_access_key_id` and `s3_secret_access_key` settings name keys, the server signs `s3://` requests with the credentials of its environment, found the way AWS tools find them:
 
 1. `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and `AWS_SESSION_TOKEN`.
-2. A web identity: `AWS_ROLE_ARN` and `AWS_WEB_IDENTITY_TOKEN_FILE`, as EKS sets them for IAM roles for service accounts; the server exchanges the token for credentials with STS in the `AWS_REGION`.
-3. The container credentials endpoint: `AWS_CONTAINER_CREDENTIALS_FULL_URI` or `AWS_CONTAINER_CREDENTIALS_RELATIVE_URI`, with `AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE` or `AWS_CONTAINER_AUTHORIZATION_TOKEN`, as EKS Pod Identity and ECS set them.
-4. The EC2 instance metadata service at `AWS_EC2_METADATA_SERVICE_ENDPOINT`, `http://169.254.169.254` by default, unless `AWS_EC2_METADATA_DISABLED` is `true`. Until it gives credentials, requests go unsigned, and the server asks it again 10 seconds after it last failed to answer, then twice as long after each failure, up to five minutes.
+2. The profile named by `AWS_PROFILE` (or `AWS_DEFAULT_PROFILE`, else `default`) in `~/.aws/credentials` and `~/.aws/config` (`AWS_SHARED_CREDENTIALS_FILE` and `AWS_CONFIG_FILE` name other files): its keys, its SSO session (after `aws sso login`; an expired SSO token is renewed with its refresh token), its `credential_process`, or the role in its `role_arn`, assumed with the credentials of its `source_profile`, `credential_source` or `web_identity_token_file`. Roles can chain through up to ten profiles; `external_id`, `role_session_name` and `duration_seconds` are honored.
+3. A web identity: `AWS_ROLE_ARN` and `AWS_WEB_IDENTITY_TOKEN_FILE`, as EKS sets them for IAM roles for service accounts; the server exchanges the token for credentials with STS in the `AWS_REGION`.
+4. The container credentials endpoint: `AWS_CONTAINER_CREDENTIALS_FULL_URI` or `AWS_CONTAINER_CREDENTIALS_RELATIVE_URI`, with `AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE` or `AWS_CONTAINER_AUTHORIZATION_TOKEN`, as EKS Pod Identity and ECS set them.
+5. The EC2 instance metadata service at `AWS_EC2_METADATA_SERVICE_ENDPOINT`, `http://169.254.169.254` by default, unless `AWS_EC2_METADATA_DISABLED` is `true`; it is asked for a session token first (IMDSv2), and without one only if `AWS_EC2_METADATA_V1_DISABLED` is not `true`. Until it gives credentials, requests go unsigned, and the server asks it again 10 seconds after it last failed to answer, then twice as long after each failure, up to five minutes.
+
+STS, SSO and the SSO token service are reached at `AWS_ENDPOINT_URL_STS`, `AWS_ENDPOINT_URL_SSO` and `AWS_ENDPOINT_URL_SSO_OIDC`, at `AWS_ENDPOINT_URL`, or at the `endpoint_url` of the profile's `services` section when one is set, unless `AWS_IGNORE_CONFIGURED_ENDPOINT_URLS` is `true`.
 
 Credentials that expire are fetched again five minutes before they do, so a server keeps working on them for as long as it runs, background work included. A fetch that fails is tried again 10 seconds after it ends; until then, requests use the credentials the server has while they last, and fail with the error of the fetch after that. Setting `s3_access_key_id` or `s3_secret_access_key`, even to an empty string, or turning `enable_global_s3_configuration` off, stops the server from using them. The keys are not settings, so `current_setting('s3_access_key_id')` does not show them.
 
 The environment also gives the defaults of the region (`AWS_REGION` or `AWS_DEFAULT_REGION`) and, for S3-compatible stores, of the endpoint (`SDB_S3_ENDPOINT`), of TLS (`SDB_S3_USE_SSL`) and of the URL style (`SDB_S3_URL_STYLE`). A [server directory on an object store](../releases/storage-compatibility.md#server-directory) is read with these credentials, since the server needs them before it reads its secrets.
+
+## Credential chain
+
+A secret with `PROVIDER credential_chain` finds credentials the way the server finds its own, or along a `CHAIN` you name, and stores what it found:
+
+<SqlLogicTest id="configuration/aws_credentials/example_chain" />
+
+| Option | Meaning |
+| --- | --- |
+| `CHAIN` | Sources to try, in order, separated by `;`: `env`, `config` (the profile's keys or role), `sso`, `process` (the profile's `credential_process`), `web_identity`, `container`, `instance`, `sts` (assume `ASSUME_ROLE_ARN` with the server's own credentials). Without it, the order of [the server's own credentials](#the-servers-own-credentials) applies. |
+| `PROFILE` | The profile to read; defaults to `AWS_PROFILE`, `AWS_DEFAULT_PROFILE` or `default`. |
+| `ASSUME_ROLE_ARN`, `EXTERNAL_ID`, `SESSION_NAME` | A role to assume with the credentials the chain found first; needs a `CHAIN`. |
+| `WEB_IDENTITY_TOKEN_FILE` | The token file of the `web_identity` source, in place of `AWS_WEB_IDENTITY_TOKEN_FILE`. |
+| `REGION` | Defaults to `AWS_REGION`, `AWS_DEFAULT_REGION` or the profile's `region`. |
+| `VALIDATION` | `'exists'` (default) fails `CREATE SECRET` when no source gives credentials; `'none'` creates the secret anyway. |
+| `REFRESH` | `'auto'` (default) runs the chain again five minutes before the stored credentials expire, and when a request with them is refused; `'none'` keeps them. |
+
+The options of `CONFIG` secrets that are not about keys (`ENDPOINT`, `URL_STYLE`, `USE_SSL`, `KMS_KEY_ID`, `SSE_C_KEY`, ...) work as well, and so does `ENDPOINT` from the profile's `services` section. With `REFRESH 'auto'` the secret keeps working past the lifetime of temporary credentials, background work included; `sdb_secrets()` shows when the stored ones expire as `expiration_epoch_ms`.
+
+## Unsigned requests
+
+A secret with `PROVIDER none` makes the requests whose paths it matches go out unsigned, even where the server has credentials of its own:
+
+<SqlLogicTest id="configuration/aws_credentials/example_none" />
 
 ## Access keys
 
@@ -68,7 +93,7 @@ If your organization issues only **temporary credentials** — from [STS](https:
 <SqlLogicTest id="configuration/aws_credentials/example_session" />
 
 <DocCallout type="attention">
-    Temporary credentials in a secret expire (typically after 1–12 hours) and SereneDB cannot renew them — when they lapse, the secret must be re-created with fresh ones. Fine for interactive sessions and testing; for unattended production use, prefer a dedicated IAM user's permanent keys or <a href="#the-servers-own-credentials">the server's own credentials</a>, which the server renews.
+    Temporary credentials written into a secret expire (typically after 1–12 hours) and SereneDB cannot renew them — when they lapse, the secret must be re-created with fresh ones. Fine for interactive sessions and testing; for unattended production use, prefer a dedicated IAM user's permanent keys, a <a href="#credential-chain">credential chain</a> or <a href="#the-servers-own-credentials">the server's own credentials</a>, which the server renews.
 </DocCallout>
 
 ## S3-compatible stores
@@ -107,6 +132,14 @@ A server has no `getenv()`. From psql 15 or newer, read the variables on the cli
 \getenv secret AWS_SECRET_ACCESS_KEY
 CREATE SECRET (TYPE s3, KEY_ID :'key_id', SECRET :'secret', REGION 'us-east-1');
 ```
+
+## Credentials in URLs
+
+An S3, GCS or R2 URL carries no credentials or other settings: in `s3://bucket/data.parquet?s3_access_key_id=...`, the `?` and the text after it are part of the object key, because the query text a URL is part of can end up in logs. When the store refuses a request for such a key, the error says how to turn URL parameters on.
+
+A superuser turns URL parameters on for every session of the server with `SET s3_enable_deprecated_url_parameters = true`. A URL then sets `s3_region`, `s3_access_key_id`, `s3_secret_access_key`, `s3_session_token`, `s3_endpoint`, `s3_url_style`, `s3_use_ssl`, `s3_requester_pays`, `s3_sse_c_key` and `s3_version_id`, and for GCS also `gcs_user_project` and `gcs_generation`; any other parameter is an error. With `s3_url_compatibility_mode` on, the parameters stay part of the key.
+
+`RESET s3_enable_deprecated_url_parameters` turns URL parameters off again. `SET s3_enable_deprecated_url_parameters = false` turns them off for good: the setting cannot be changed again while the server runs.
 
 ## Putting a credential to work
 

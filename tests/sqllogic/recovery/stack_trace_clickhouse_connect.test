@@ -24,7 +24,7 @@ connection ch
 statement async error
 ATTACH getvariable('stcc_dsn') AS stcc (TYPE clickhouse);
 ----
-db error: ERROR: Failed to connect to ClickHouse at 127.0.0.1:<slt:ignore>: {"exception_type":"IO","exception_message":"Failed to connect to ClickHouse server at 127.0.0.1:<slt:ignore>: fail to connect: Connection timed out"}
+db error: ERROR: Failed to connect to ClickHouse at 127.0.0.1:<slt:ignore>: {"exception_type":"IO","exception_message":"ClickHouse error connecting: Timeout was reached\nSQL: SELECT version()"}
 
 
 system ok retry 40 backoff 250ms

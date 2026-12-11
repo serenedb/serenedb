@@ -72,8 +72,8 @@
 #include <iresearch/planner/expression/bound_reference_expression.hpp>
 #include <iresearch/planner/filter/expression_filter.hpp>
 #include <iresearch/planner/table_filter_state.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -7496,11 +7496,11 @@ TEST_F(ColumnReaderTest, TwoColumnSparsePrefixRepro) {
 }
 
 // Same as the sparse-prefix repro, but uses the PROCESS-WIDE serenedb engine DB
-// (DuckDBEngine::Instance) exactly like the failing index tests -- its
+// (irs::Runtime::Get) exactly like the failing index tests -- its
 // compression config may differ from the fixture's vanilla duckdb::DuckDB and
 // select a codec the read path mishandles.
 TEST_F(ColumnReaderTest, SparsePrefixEngineDbRepro) {
-  auto& edb = ::irs::DuckDBEngine::Instance().instance();
+  auto& edb = ::irs::Runtime::Get().Db();
   constexpr irs::field_id kPrefix = 1;
   tests::IndexDir dir{edb, TestEnv::MemoryRoot()};
   {

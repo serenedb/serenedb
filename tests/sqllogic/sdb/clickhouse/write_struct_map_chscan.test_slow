@@ -49,6 +49,24 @@ id	nk	vx	vz
 2	1	-1	30
 
 statement ok
+DROP TABLE IF EXISTS chsm.default.tup_spaced;
+
+statement ok
+CREATE TABLE chsm.default.tup_spaced (id BIGINT PRIMARY KEY, info STRUCT("first name" VARCHAR, "when" TIMESTAMP_S));
+
+statement ok
+INSERT INTO chsm.default.tup_spaced VALUES (1, {'first name': 'kostya', 'when': TIMESTAMP_S '2021-06-19 12:00:00'});
+
+query
+SELECT typeof(info) AS t, info."first name" AS f, info."when" AS w FROM chsm.default.tup_spaced;
+----
+t	f	w
+STRUCT("first name" VARCHAR, "when" TIMESTAMP)	kostya	2021-06-19 12:00:00
+
+statement ok
+DROP TABLE chsm.default.tup_spaced;
+
+statement ok
 DROP TABLE chsm.default.tup_ved;
 
 statement ok

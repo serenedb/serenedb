@@ -26,6 +26,7 @@
 #include <iresearch/common/multi_file/multi_file_reader.hpp>
 #include <iresearch/common/multi_file/multi_file_states.hpp>
 #include <iresearch/parser/parsed_data/create_view_info.hpp>
+#include <iresearch/pg/types/logical.hpp>
 #include <iresearch/planner/expression/bound_columnref_expression.hpp>
 #include <iresearch/planner/expression_binder/index_binder.hpp>
 #include <iresearch/planner/expression_iterator.hpp>
@@ -50,7 +51,6 @@
 #include "connector/inverted_index_bind.h"
 #include "connector/view_fast_path.h"
 #include "pg/connection_context.h"
-#include "pg/types/logical.h"
 #include "query/config_variable_names.h"
 #include "search/store.h"
 
@@ -187,7 +187,7 @@ duckdb::unique_ptr<duckdb::LogicalOperator> BindCreateIndexOnView(
       const auto slot = LeafSlot(*leaf, vcols[i]);
       if (fp->pk_spec == PkSpec::ExternalPostgresCtid) {
         leaf->virtual_columns.insert_or_assign(
-          vcols[i], duckdb::TableColumn("rowid", pg::CTID()));
+          vcols[i], duckdb::TableColumn("rowid", irs::pg::CTID()));
       }
       const auto& type = ColumnType(*leaf, slot);
       pk_refs.emplace_back(duckdb::make_uniq<duckdb::BoundColumnRefExpression>(

@@ -1,71 +1,35 @@
 #include "iresearch/postgres/postgres_utils.hpp"
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
+#include "iresearch/catalog/default/default_types.hpp"
+#include "iresearch/pg/catalog/builtin_types.hpp"
+#include "iresearch/pg/types/mapping.hpp"
+#include "iresearch/pg/types/typmod.hpp"
 
 #include "iresearch/database_connector/query/query_writer.hpp"
 
 #include "iresearch/postgres/storage/postgres_schema_entry.hpp"
 #include "iresearch/postgres/storage/postgres_transaction.hpp"
+#include "iresearch/postgres/postgres_oauth.hpp"
 #include "iresearch/postgres/postgres_type_oids.hpp"
 #include "iresearch/common/types/geometry_crs.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/utils/pg/sql_exception.hpp"
 
 namespace duckdb {
 
-mutex PostgresUtils::libpq_init_lock;
-bool PostgresUtils::libpq_connect_succeeded_at_least_once = false;
-
-static void PGNoticeProcessor(void *arg, const char *message) {
-}
-
-PGconn *PostgresUtils::PGConnect(const string &dsn, const string &attach_path) {
-	bool lock_needed = true;
-	{
-		lock_guard<mutex> guard(libpq_init_lock);
-		if (libpq_connect_succeeded_at_least_once) {
-			lock_needed = false;
-		}
+void PostgresUtils::PGConnect(irs::pg::Connection &connection, const string &dsn, const string &attach_path) {
+	irs::pg::ConnInfo conninfo;
+	try {
+		conninfo = irs::pg::ParseConnInfo(dsn, true);
+	} catch (const irs::SqlException &ex) {
+		throw IOException("Unable to connect to Postgres at \"%s\": %s", attach_path, ex.message());
 	}
-
-	if (lock_needed) {
-		lock_guard<mutex> guard(libpq_init_lock);
-		idx_t max_attempts = 2;
-		for (idx_t i = 0; i < max_attempts; i++) { // observed sporadic OpenSSL failures on the first connection
-			PostgresConnectCheck check = i < max_attempts - 1 ? PostgresConnectCheck::RETURN_ON_CONNECTION_BAD
-			                                                  : PostgresConnectCheck::THROW_ON_CONNECTION_BAD;
-			PGconn *conn = PGConnectInternal(dsn, attach_path, check);
-			if (PQstatus(conn) == CONNECTION_BAD) {
-				PQfinish(conn);
-				continue;
-			}
-			libpq_connect_succeeded_at_least_once = true;
-			return conn;
-		}
+	irs::pg::StartupOptions options;
+	options.oauth_token = PostgresOAuthToken();
+	TaskScheduler::BlockingScope blocking;
+	if (!connection.Connect(conninfo, options)) {
+		throw IOException("Unable to connect to Postgres at \"%s\": %s", attach_path, connection.ErrorText());
 	}
-
-	return PGConnectInternal(dsn, attach_path, PostgresConnectCheck::THROW_ON_CONNECTION_BAD);
-}
-
-PGconn *PostgresUtils::PGConnectInternal(const string &dsn, const string &attach_path,
-                                         PostgresConnectCheck check_behaviour) {
-	PGconn *conn;
-	{
-		TaskScheduler::BlockingScope blocking;
-		conn = PQconnectdb(dsn.c_str());
-	}
-
-	// both PQStatus and PQerrorMessage check for nullptr
-	if (PQstatus(conn) == CONNECTION_BAD) {
-		if (check_behaviour == PostgresConnectCheck::THROW_ON_CONNECTION_BAD) {
-			char *msg_cstr = PQerrorMessage(conn);
-			string msg = msg_cstr != nullptr ? string(msg_cstr) : string();
-			PQfinish(conn);
-			throw IOException("Unable to connect to Postgres at \"%s\": %s", attach_path, msg);
-		} else {
-			return conn;
-		}
-	}
-	PQsetNoticeProcessor(conn, PGNoticeProcessor, nullptr);
-	return conn;
 }
 
 string PostgresUtils::TypeToString(const LogicalType &input) {
@@ -249,95 +213,115 @@ PostgresTypeConfig PostgresTypeConfig::FromContext(optional_ptr<ClientContext> c
 		return result;
 	}
 	Value setting;
-	if (context->TryGetCurrentSetting("pg_array_as_varchar", setting)) {
-		result.array_as_varchar = BooleanValue::Get(setting);
-	}
-	if (context->TryGetCurrentSetting("pg_numeric_as_varchar", setting)) {
-		result.numeric_as_varchar = BooleanValue::Get(setting);
-	}
 	if (context->TryGetCurrentSetting("pg_numeric_nan_as_null", setting)) {
 		result.numeric_nan_as_null = BooleanValue::Get(setting);
 	}
 	return result;
 }
 
+namespace {
+
+const irs::pg::BuiltinType *FindBuiltin(const PostgresTypeData &type_info) {
+	const irs::pg::BuiltinType *builtin = nullptr;
+	if (type_info.type_oid != 0) {
+		builtin = irs::pg::FindBaseType(type_info.type_oid);
+	} else if (type_info.type_schema.empty() || type_info.type_schema == "pg_catalog") {
+		builtin = irs::pg::FindBaseType(irs::pg::kPgCatalogSchema, type_info.type_name);
+	}
+	return builtin && static_cast<Oid>(builtin->oid) < PostgresUtils::FIRST_GENBKI_OBJECT_ID ? builtin : nullptr;
+}
+
+bool ReadsAsText(int32_t oid) {
+	switch (oid) {
+	case irs::pg::kRegproc:
+	case irs::pg::kRegprocedure:
+	case irs::pg::kRegoper:
+	case irs::pg::kRegoperator:
+	case irs::pg::kRegclass:
+	case irs::pg::kRegtype:
+	case irs::pg::kRegconfig:
+	case irs::pg::kRegdictionary:
+	case irs::pg::kRegnamespace:
+	case irs::pg::kRegrole:
+	case irs::pg::kRegcollation:
+	case irs::pg::kAclitem:
+	case irs::pg::kAnyarray:
+	case irs::pg::kUnknown:
+	case irs::pg::kPgNodeTree:
+	case irs::pg::kPgNdistinct:
+	case irs::pg::kPgDependencies:
+	case irs::pg::kPgMcvList:
+		return true;
+	default:
+		return false;
+	}
+}
+
+LogicalType NumericType(int64_t type_modifier) {
+	if (type_modifier < irs::pg::kVarHdrSz) {
+		return DefaultTypeGenerator::PostgresNumericType();
+	}
+	const auto typmod = static_cast<int32_t>(type_modifier);
+	const auto precision = irs::pg::NumericTypmodPrecision(typmod);
+	const auto scale = irs::pg::NumericTypmodScale(typmod);
+	const int64_t fraction = MaxValue<int32_t>(scale, 0);
+	const int64_t width = MaxValue<int64_t>(precision - scale, 0) + fraction;
+	const auto capped = MinValue<int64_t>(width, Decimal::MAX_WIDTH_DECIMAL);
+	return LogicalType::DECIMAL(static_cast<uint8_t>(capped), static_cast<uint8_t>(MinValue<int64_t>(fraction, capped)));
+}
+
+} // namespace
+
 LogicalType PostgresUtils::TypeToLogicalType(optional_ptr<PostgresTransaction> transaction,
                                              optional_ptr<PostgresSchemaEntry> schema,
-                                             const PostgresTypeConfig &type_config, const PostgresTypeData &type_info,
-                                             PostgresType &postgres_type) {
+                                             const PostgresTypeData &type_info, PostgresType &postgres_type) {
 	auto &pgtypename = type_info.type_name;
+	const auto *builtin = FindBuiltin(type_info);
 
-	// postgres array types start with an _
-	if (StringUtil::StartsWith(pgtypename, "_")) {
-		if (type_config.array_as_varchar) {
-			postgres_type.info = PostgresTypeAnnotation::CAST_TO_VARCHAR;
-			return LogicalType::VARCHAR;
-		}
-		// get the array dimension information
-		idx_t dimensions = type_info.array_dimensions;
-		if (dimensions == 0) {
-			dimensions = 1;
-		}
-		// fetch the child type of the array
+	if ((builtin && builtin->IsArray()) || (!builtin && StringUtil::StartsWith(pgtypename, "_"))) {
+		idx_t dimensions = MaxValue<idx_t>(type_info.array_dimensions, 1);
 		PostgresTypeData child_type_info;
-		child_type_info.type_name = pgtypename.substr(1);
+		child_type_info.type_oid = builtin ? builtin->elem : 0;
+		child_type_info.type_name = pgtypename.empty() ? string() : pgtypename.substr(1);
 		child_type_info.type_modifier = type_info.type_modifier;
 		child_type_info.type_schema = type_info.type_schema;
 		child_type_info.type_kind = type_info.element_kind;
 		PostgresType child_pg_type;
-		auto child_type =
-		    PostgresUtils::TypeToLogicalType(transaction, schema, type_config, child_type_info, child_pg_type);
-		// populate the child OID from the actual Postgres type name
+		auto child_type = PostgresUtils::TypeToLogicalType(transaction, schema, child_type_info, child_pg_type);
 		if (child_pg_type.oid == 0) {
 			child_pg_type.oid = TypeNameToPostgresOid(child_type_info.type_name);
 		}
-		// construct the child type based on the number of dimensions
 		for (idx_t i = 1; i < dimensions; i++) {
 			PostgresType new_pg_type;
 			new_pg_type.children.push_back(std::move(child_pg_type));
 			child_pg_type = std::move(new_pg_type);
 			child_type = LogicalType::LIST(child_type);
 		}
-		auto result = LogicalType::LIST(child_type);
+		postgres_type.oid = builtin ? static_cast<idx_t>(builtin->oid) : 0;
 		postgres_type.children.push_back(std::move(child_pg_type));
-		return result;
+		return LogicalType::LIST(child_type);
 	}
 
-	if (pgtypename == "bool") {
-		return LogicalType::BOOLEAN;
-	} else if (pgtypename == "int2") {
-		return LogicalType::SMALLINT;
-	} else if (pgtypename == "int4") {
-		return LogicalType::INTEGER;
-	} else if (pgtypename == "int8") {
-		return LogicalType::BIGINT;
-	} else if (pgtypename == "oid") { // "The oid type is currently implemented as an unsigned four-byte integer."
-		return LogicalType::UINTEGER;
-	} else if (pgtypename == "float4") {
-		return LogicalType::FLOAT;
-	} else if (pgtypename == "float8") {
-		return LogicalType::DOUBLE;
-	} else if (pgtypename == "numeric") {
-		auto width = ((type_info.type_modifier - sizeof(int32_t)) >> 16) & 0xffff;
-		auto scale = (((type_info.type_modifier - sizeof(int32_t)) & 0x7ff) ^ 1024) - 1024;
-		if (type_info.type_modifier == -1 || width < 0 || scale < 0 || width > 38) {
-			if (type_config.numeric_as_varchar) {
-				postgres_type.info = PostgresTypeAnnotation::CAST_TO_VARCHAR;
-				return LogicalType::VARCHAR;
-			}
-			postgres_type.info = PostgresTypeAnnotation::NUMERIC_AS_DOUBLE;
-			return LogicalType::DOUBLE;
+	if (builtin) {
+		postgres_type.oid = static_cast<idx_t>(builtin->oid);
+		if (builtin->oid == irs::pg::kNumeric) {
+			return NumericType(type_info.type_modifier);
 		}
-		return LogicalType::DECIMAL(width, scale);
-	} else if (pgtypename == "char" || pgtypename == "bpchar") {
-		postgres_type.info = PostgresTypeAnnotation::FIXED_LENGTH_CHAR;
+		if (builtin->oid == irs::pg::kBpchar) {
+			postgres_type.info = PostgresTypeAnnotation::FIXED_LENGTH_CHAR;
+			return LogicalType::VARCHAR;
+		}
+		if (!ReadsAsText(builtin->oid)) {
+			auto type = irs::pg::BuiltinLogicalType(*builtin);
+			if (type.id() != LogicalTypeId::INVALID) {
+				return type;
+			}
+		}
+		postgres_type.info = PostgresTypeAnnotation::CAST_TO_VARCHAR;
 		return LogicalType::VARCHAR;
-	} else if (pgtypename == "varchar" || pgtypename == "text" || pgtypename == "json") {
-		return LogicalType::VARCHAR;
-	} else if (pgtypename == "jsonb") {
-		postgres_type.info = PostgresTypeAnnotation::JSONB;
-		return LogicalType::VARCHAR;
-	} else if (pgtypename == "geometry") {
+	}
+
+	if (pgtypename == "geometry") {
 		// PostGIS encodes the column-level SRID in the type modifier of
 		// `geometry(TYPE, SRID)` columns. The bit layout is:
 		//   bits  0    : has-M
@@ -353,46 +337,6 @@ LogicalType PostgresUtils::TypeToLogicalType(optional_ptr<PostgresTransaction> t
 			}
 		}
 		return LogicalType::GEOMETRY();
-	} else if (pgtypename == "date") {
-		return LogicalType::DATE;
-	} else if (pgtypename == "bytea") {
-		return LogicalType::BLOB;
-	} else if (pgtypename == "time") {
-		return LogicalType::TIME;
-	} else if (pgtypename == "timetz") {
-		return LogicalType::TIME_TZ;
-	} else if (pgtypename == "timestamp") {
-		return LogicalType::TIMESTAMP;
-	} else if (pgtypename == "timestamptz") {
-		return LogicalType::TIMESTAMP_TZ;
-	} else if (pgtypename == "interval") {
-		return LogicalType::INTERVAL;
-	} else if (pgtypename == "uuid") {
-		return LogicalType::UUID;
-	} else if (pgtypename == "point") {
-		postgres_type.info = PostgresTypeAnnotation::GEOM_POINT;
-		child_list_t<LogicalType> point_struct;
-		point_struct.emplace_back(make_pair("x", LogicalType::DOUBLE));
-		point_struct.emplace_back(make_pair("y", LogicalType::DOUBLE));
-		return LogicalType::STRUCT(point_struct);
-	} else if (pgtypename == "line") {
-		postgres_type.info = PostgresTypeAnnotation::GEOM_LINE;
-		return LogicalType::LIST(LogicalType::DOUBLE);
-	} else if (pgtypename == "lseg") {
-		postgres_type.info = PostgresTypeAnnotation::GEOM_LINE_SEGMENT;
-		return LogicalType::LIST(LogicalType::DOUBLE);
-	} else if (pgtypename == "box") {
-		postgres_type.info = PostgresTypeAnnotation::GEOM_BOX;
-		return LogicalType::LIST(LogicalType::DOUBLE);
-	} else if (pgtypename == "path") {
-		postgres_type.info = PostgresTypeAnnotation::GEOM_PATH;
-		return LogicalType::LIST(LogicalType::DOUBLE);
-	} else if (pgtypename == "polygon") {
-		postgres_type.info = PostgresTypeAnnotation::GEOM_POLYGON;
-		return LogicalType::LIST(LogicalType::DOUBLE);
-	} else if (pgtypename == "circle") {
-		postgres_type.info = PostgresTypeAnnotation::GEOM_CIRCLE;
-		return LogicalType::LIST(LogicalType::DOUBLE);
 	}
 
 	if (!transaction || !schema || type_info.type_schema.empty()) {
@@ -439,7 +383,16 @@ LogicalType PostgresUtils::TypeToLogicalType(optional_ptr<PostgresTransaction> t
 	return LogicalType::VARCHAR;
 }
 
+bool PostgresUtils::IsBuiltinType(const LogicalType &type) {
+	const auto *builtin = irs::pg::FindBaseType(irs::pg::CatalogTypeOid(type));
+	return builtin && static_cast<Oid>(builtin->oid) < FIRST_GENBKI_OBJECT_ID &&
+	       irs::pg::BuiltinLogicalType(*builtin) == type;
+}
+
 LogicalType PostgresUtils::ToPostgresType(const LogicalType &input) {
+	if (IsBuiltinType(input)) {
+		return input;
+	}
 	switch (input.id()) {
 	case LogicalTypeId::BOOLEAN:
 	case LogicalTypeId::SMALLINT:
@@ -508,6 +461,8 @@ PostgresType PostgresUtils::CreateEmptyPostgresType(const LogicalType &type) {
 		auto &child_type = ListType::GetChildType(type);
 		if (child_type.id() != LogicalTypeId::LIST && SupportedPostgresOid(child_type)) {
 			child_pg_type.oid = ToPostgresOid(child_type);
+		} else if (child_type.id() != LogicalTypeId::LIST && IsBuiltinType(child_type)) {
+			child_pg_type.oid = irs::pg::CatalogTypeOid(child_type);
 		}
 		result.children.push_back(std::move(child_pg_type));
 		break;
@@ -557,7 +512,8 @@ static bool ContainsCastToVarchar(const PostgresType &type) {
 static const PostgresType &InnermostArrayElement(const LogicalType &type, const PostgresType &postgres_type) {
 	auto *element_type = &type;
 	auto *element = &postgres_type;
-	while (element_type->id() == LogicalTypeId::LIST && element->info == PostgresTypeAnnotation::STANDARD) {
+	while (element_type->id() == LogicalTypeId::LIST && element->info == PostgresTypeAnnotation::STANDARD &&
+	       !element->children.empty()) {
 		element_type = &ListType::GetChildType(*element_type);
 		element = &element->children[0];
 	}
@@ -578,95 +534,6 @@ string PostgresUtils::VarcharCast(const LogicalType &type, const PostgresType &p
 		                              table, column, type.ToString());
 	}
 	return string();
-}
-
-string PostgresUtils::PostgresOidToName(uint32_t oid) {
-	switch (oid) {
-	case BOOLOID:
-		return "bool";
-	case INT2OID:
-		return "int2";
-	case INT4OID:
-		return "int4";
-	case INT8OID:
-		return "int8";
-	case FLOAT4OID:
-		return "float4";
-	case FLOAT8OID:
-		return "float8";
-	case CHAROID:
-	case BPCHAROID:
-		return "char";
-	case TEXTOID:
-	case VARCHAROID:
-		return "varchar";
-	case JSONOID:
-		return "json";
-	case BYTEAOID:
-		return "bytea";
-	case DATEOID:
-		return "date";
-	case TIMEOID:
-		return "time";
-	case TIMESTAMPOID:
-		return "timestamp";
-	case INTERVALOID:
-		return "interval";
-	case TIMETZOID:
-		return "timetz";
-	case TIMESTAMPTZOID:
-		return "timestamptz";
-	case BITOID:
-		return "bit";
-	case UUIDOID:
-		return "uuid";
-	case NUMERICOID:
-		return "numeric";
-	case JSONBOID:
-		return "jsonb";
-	case BOOLARRAYOID:
-		return "_bool";
-	case CHARARRAYOID:
-	case BPCHARARRAYOID:
-		return "_char";
-	case INT8ARRAYOID:
-		return "_int8";
-	case INT2ARRAYOID:
-		return "_int2";
-	case INT4ARRAYOID:
-		return "_int4";
-	case FLOAT4ARRAYOID:
-		return "_float4";
-	case FLOAT8ARRAYOID:
-		return "_float8";
-	case TEXTARRAYOID:
-	case VARCHARARRAYOID:
-		return "_varchar";
-	case JSONARRAYOID:
-		return "_json";
-	case JSONBARRAYOID:
-		return "_jsonb";
-	case NUMERICARRAYOID:
-		return "_numeric";
-	case UUIDARRAYOID:
-		return "_uuid";
-	case DATEARRAYOID:
-		return "_date";
-	case TIMEARRAYOID:
-		return "_time";
-	case TIMESTAMPARRAYOID:
-		return "_timestamp";
-	case TIMESTAMPTZARRAYOID:
-		return "_timestamptz";
-	case INTERVALARRAYOID:
-		return "_interval";
-	case TIMETZARRAYOID:
-		return "_timetz";
-	case BITARRAYOID:
-		return "_bit";
-	default:
-		return "unsupported_type";
-	}
 }
 
 uint32_t PostgresUtils::ToPostgresOid(const LogicalType &input) {

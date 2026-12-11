@@ -48,6 +48,7 @@
 #include <iresearch/parser/statement/select_statement.hpp>
 #include <iresearch/parser/tableref/basetableref.hpp>
 #include <iresearch/parser/tableref/table_function_ref.hpp>
+#include <iresearch/pg/types/logical.hpp>
 #include <iresearch/planner/binder.hpp>
 #include <iresearch/planner/expression/bound_constant_expression.hpp>
 #include <iresearch/planner/expression_binder/table_function_binder.hpp>
@@ -58,7 +59,6 @@
 #include <iterator>
 
 #include "iresearch/iceberg/planning/iceberg_multi_file_list.hpp"
-#include "pg/types/logical.h"
 
 namespace sdb::connector {
 namespace {
@@ -434,7 +434,7 @@ duckdb::LogicalType ViewFastPath::GeneratedPkType() const {
     case PkSpec::FileOffset:
       return duckdb::LogicalType::BIGINT;
     case PkSpec::ExternalPostgresCtid:
-      return pg::CTID();
+      return irs::pg::CTID();
     case PkSpec::ExternalColumnKey:
       return ExternalKeyStructType(key_columns);
   }

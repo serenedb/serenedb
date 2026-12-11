@@ -1,7 +1,16 @@
 control substitution on
 
 statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS rsv_${__DATABASE__} (TYPE postgres);
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgdb_${__DATABASE__} (TYPE postgres);
+
+statement ok
+CALL postgres_execute('pgdb_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__}', use_transaction = false);
+
+statement ok
+DETACH pgdb_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' AS rsv_${__DATABASE__} (TYPE postgres);
 
 
 statement ok
@@ -21,7 +30,7 @@ SET sdb_faults = 'pause_lsn_commit_before_publish';
 
 
 statement ok
-CREATE SUBSCRIPTION rsv_sub CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' PUBLICATION rsv_pub WITH (slot_name = 'rsv_sub');
+CREATE SUBSCRIPTION rsv_sub CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' PUBLICATION rsv_pub WITH (slot_name = 'rsv_sub');
 
 
 statement ok retry 240 backoff 250ms
@@ -107,3 +116,12 @@ CALL postgres_execute('rsv_${__DATABASE__}', 'DO $$ BEGIN DROP PUBLICATION rsv_p
 
 statement ok
 DETACH rsv_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgdb_${__DATABASE__} (TYPE postgres);
+
+statement ok
+CALL postgres_execute('pgdb_${__DATABASE__}', 'DROP DATABASE ${__DATABASE__} WITH (FORCE)', use_transaction = false);
+
+statement ok
+DETACH pgdb_${__DATABASE__};

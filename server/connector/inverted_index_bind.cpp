@@ -41,6 +41,7 @@
 #include <iresearch/main/attached_database.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/database_manager.hpp>
+#include <iresearch/pg/types/logical.hpp>
 #include <iresearch/planner/expression/bound_columnref_expression.hpp>
 #include <iresearch/planner/expression/bound_lambda_expression.hpp>
 #include <iresearch/planner/expression_iterator.hpp>
@@ -52,6 +53,7 @@
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/settings.hpp>
 #include <magic_enum/magic_enum.hpp>
 #include <span>
 #include <string>
@@ -66,7 +68,6 @@
 #include "connector/term_dict.h"
 #include "connector/view_fast_path.h"
 #include "pg/connection_context.h"
-#include "pg/types/logical.h"
 #include "query/config.h"
 #include "query/config_variable_names.h"
 
@@ -671,13 +672,13 @@ void ApplyIncludedOpclass(
 }
 
 float ReadIVFSampleFactor(duckdb::ClientContext& context) {
-  const auto f = GetDoubleSetting(context, "sdb_ivf_sample_factor");
+  const auto f = irs::GetDoubleSetting(context, "sdb_ivf_sample_factor");
   SDB_ASSERT(f > 0.0 && f <= 1.0);
   return static_cast<float>(f);
 }
 
 uint32_t ReadIVFPostingSize(duckdb::ClientContext& context) {
-  const auto n = GetIntSetting(context, "sdb_ivf_posting_size");
+  const auto n = irs::GetIntSetting(context, "sdb_ivf_posting_size");
   SDB_ASSERT(n >= 1);
   return n;
 }
@@ -941,7 +942,7 @@ void ValidateInvertedIndexKey(std::string_view label,
       ERR_MSG("Unknown built-in opclass '", opclass.name, "' on '", label,
               "' (known: ", DescribeKnownOpclassTypes(), ")"));
   }
-  if (pg::IsInetOrCidr(type)) {
+  if (irs::pg::IsInetOrCidr(type)) {
     if (!opclass.name.empty()) {
       const auto& type_name = type.GetAlias();
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
@@ -1134,7 +1135,7 @@ duckdb::optional_ptr<const duckdb::BoundColumnRefExpression> AsColumnRef(
 }
 
 bool ContainsRegLike(const duckdb::Expression& expr) {
-  if (duckdb::TypeVisitor::Contains(expr.GetReturnType(), pg::IsRegLike)) {
+  if (duckdb::TypeVisitor::Contains(expr.GetReturnType(), irs::pg::IsRegLike)) {
     return true;
   }
   if (expr.GetExpressionClass() == duckdb::ExpressionClass::BOUND_LAMBDA) {

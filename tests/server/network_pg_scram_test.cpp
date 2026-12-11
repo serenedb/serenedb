@@ -36,7 +36,7 @@ TEST(NetworkPgMd5, VerifierRecognitionAndBuild) {
   // password 'md5pw'.
   const std::string want = "md5d8e52850c67d91f23e0f978386689553";
   EXPECT_TRUE(sdb::network::IsMd5Verifier(want));
-  EXPECT_EQ(sdb::network::BuildMd5Verifier("eph_md5", "md5pw"), want);
+  EXPECT_EQ(irs::pg::BuildMd5Verifier("eph_md5", "md5pw"), want);
 
   EXPECT_FALSE(sdb::network::IsMd5Verifier("plaintext"));
   EXPECT_FALSE(sdb::network::IsMd5Verifier("md5short"));
@@ -47,7 +47,7 @@ TEST(NetworkPgMd5, VerifierRecognitionAndBuild) {
 }
 
 TEST(NetworkPgMd5, VerifyCleartext) {
-  const std::string stored = sdb::network::BuildMd5Verifier("eph_md5", "md5pw");
+  const std::string stored = irs::pg::BuildMd5Verifier("eph_md5", "md5pw");
   EXPECT_TRUE(
     sdb::network::VerifyCleartextAgainstMd5(stored, "eph_md5", "md5pw"));
   EXPECT_FALSE(

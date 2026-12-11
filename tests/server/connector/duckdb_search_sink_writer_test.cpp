@@ -35,8 +35,8 @@
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/main/config.hpp>
 #include <iresearch/main/database.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/bytes_utils.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/numeric_utils.hpp>
 
 #include "../engine_context.h"
@@ -102,12 +102,10 @@ std::unique_ptr<DocCursor> MaskPostings(const irs::SegmentView& segment,
 
 constexpr irs::field_id kPKFieldId = connector::kGeneratedPKId;
 
-// Process-wide DuckDB instance, owned by irs::DuckDBEngine. tests_main
+// Process-wide DuckDB instance, owned by irs::Runtime. tests_main
 // brings it up before RUN_ALL_TESTS and tears it down before main returns,
 // so the lifetime envelope strictly covers every test body.
-duckdb::DatabaseInstance& TestDb() {
-  return ::irs::DuckDBEngine::Instance().instance();
-}
+duckdb::DatabaseInstance& TestDb() { return ::irs::Runtime::Get().Db(); }
 
 // Builds a flat-storage Vector of typed `T` from a list of values; all rows
 // are valid (no nulls).

@@ -96,7 +96,7 @@ FROM postgres_query('s', 'SELECT ''-Infinity''::NUMERIC(4,3)')
 statement ok
 SET pg_numeric_nan_as_null = FALSE
 
-statement error Unsupported NUMERIC value: NaN
+statement error Could not cast value NaN to DECIMAL
 FROM postgres_query('s', 'SELECT ''NaN''::NUMERIC(4,3)')
 
 statement ok
@@ -131,7 +131,7 @@ FROM postgres_query('s', 'SELECT ''-Infinity''::NUMERIC(9,3)')
 statement ok
 SET pg_numeric_nan_as_null = FALSE
 
-statement error Unsupported NUMERIC value: NaN
+statement error Could not cast value NaN to DECIMAL
 FROM postgres_query('s', 'SELECT ''NaN''::NUMERIC(9,3)')
 
 statement ok
@@ -166,7 +166,7 @@ FROM postgres_query('s', 'SELECT ''-Infinity''::NUMERIC(18,3)')
 statement ok
 SET pg_numeric_nan_as_null = FALSE
 
-statement error Unsupported NUMERIC value: NaN
+statement error Could not cast value NaN to DECIMAL
 FROM postgres_query('s', 'SELECT ''NaN''::NUMERIC(18,3)')
 
 statement ok
@@ -201,7 +201,7 @@ FROM postgres_query('s', 'SELECT ''-Infinity''::NUMERIC(38,19)')
 statement ok
 SET pg_numeric_nan_as_null = FALSE
 
-statement error Unsupported NUMERIC value: NaN
+statement error Could not cast value NaN to DECIMAL
 FROM postgres_query('s', 'SELECT ''NaN''::NUMERIC(38,19)')
 
 # plain scan
@@ -215,7 +215,7 @@ CALL postgres_execute('s', 'CREATE TABLE out_of_bounds_numeric_test(col1 INT, co
 statement ok
 CALL postgres_execute('s', 'INSERT INTO out_of_bounds_numeric_test values(42, ''NaN'')')
 
-statement error Unsupported NUMERIC value: NaN
+statement error Could not cast value NaN to DECIMAL
 SELECT divide(col1, 1), col2 FROM s.out_of_bounds_numeric_test
 
 statement ok
@@ -224,143 +224,34 @@ CALL postgres_execute('s', 'DROP TABLE out_of_bounds_numeric_test')
 statement ok
 RESET pg_numeric_nan_as_null
 
-# NUMERIC as DOUBLE
+# NUMERIC without a precision
 
 query
 SELECT column_type FROM (
   DESCRIBE FROM postgres_query('s', 'SELECT ''NaN''::NUMERIC')
 )
 ----
-DOUBLE
+DECIMAL(38,10)
 
 query
 FROM postgres_query('s', 'SELECT ''NaN''::NUMERIC')
 ----
-NaN
+NULL
 
-query
-SELECT column_type FROM (
-  DESCRIBE FROM postgres_query('s', 'SELECT ''Infinity''::NUMERIC')
-)
-----
-DOUBLE
-
-query
+statement error Could not cast value Infinity to DECIMAL\(38,10\)
 FROM postgres_query('s', 'SELECT ''Infinity''::NUMERIC')
-----
-Infinity
 
-query
-SELECT column_type FROM (
-  DESCRIBE FROM postgres_query('s', 'SELECT ''-Infinity''::NUMERIC')
-)
-----
-DOUBLE
-
-query
+statement error Could not cast value -Infinity to DECIMAL\(38,10\)
 FROM postgres_query('s', 'SELECT ''-Infinity''::NUMERIC')
-----
--Infinity
 
 statement ok
 SET pg_numeric_nan_as_null = FALSE
 
-query
-SELECT column_type FROM (
-  DESCRIBE FROM postgres_query('s', 'SELECT ''NaN''::NUMERIC')
-)
-----
-DOUBLE
-
-query
+statement error Could not cast value NaN to DECIMAL\(38,10\)
 FROM postgres_query('s', 'SELECT ''NaN''::NUMERIC')
-----
-NaN
-
-query
-SELECT column_type FROM (
-  DESCRIBE FROM postgres_query('s', 'SELECT ''Infinity''::NUMERIC')
-)
-----
-DOUBLE
-
-query
-FROM postgres_query('s', 'SELECT ''Infinity''::NUMERIC')
-----
-Infinity
-
-query
-SELECT column_type FROM (
-  DESCRIBE FROM postgres_query('s', 'SELECT ''-Infinity''::NUMERIC')
-)
-----
-DOUBLE
-
-query
-FROM postgres_query('s', 'SELECT ''-Infinity''::NUMERIC')
-----
--Infinity
 
 statement ok
 RESET pg_numeric_nan_as_null
-
-# NUMERIC as VARCHAR
-
-statement ok
-SET pg_numeric_as_varchar = TRUE
-
-query
-SELECT column_type FROM (
-  DESCRIBE FROM postgres_query('s', 'SELECT ''NaN''::NUMERIC')
-)
-----
-VARCHAR
-
-query
-FROM postgres_query('s', 'SELECT ''NaN''::NUMERIC')
-----
-NaN
-
-query
-FROM postgres_query('s', 'SELECT ''Infinity''::NUMERIC')
-----
-Infinity
-
-query
-FROM postgres_query('s', 'SELECT ''-Infinity''::NUMERIC')
-----
--Infinity
-
-statement ok
-SET pg_numeric_nan_as_null = FALSE
-
-query
-SELECT column_type FROM (
-  DESCRIBE FROM postgres_query('s', 'SELECT ''NaN''::NUMERIC')
-)
-----
-VARCHAR
-
-query
-FROM postgres_query('s', 'SELECT ''NaN''::NUMERIC')
-----
-NaN
-
-query
-FROM postgres_query('s', 'SELECT ''Infinity''::NUMERIC')
-----
-Infinity
-
-query
-FROM postgres_query('s', 'SELECT ''-Infinity''::NUMERIC')
-----
--Infinity
-
-statement ok
-RESET pg_numeric_nan_as_null
-
-statement ok
-RESET pg_numeric_as_varchar
 
 statement ok
 DETACH s

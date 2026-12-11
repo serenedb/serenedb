@@ -27,9 +27,9 @@
 #include <iresearch/analysis/geo_tokenizer.hpp>
 #include <iresearch/analysis/token_batch.hpp>
 #include <iresearch/analysis/token_sinks.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/filters/geo_filter.hpp>
 #include <iresearch/utils/down_cast.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/geo/coding.hpp>
 #include <iresearch/utils/geo/geo_json.hpp>
 #include <iresearch/utils/geo/shape_container.hpp>
@@ -54,8 +54,7 @@ inline irs::analysis::Tokenizer::ptr MakeAnalyzer(
   duckdb::LogicalTypeId input = duckdb::LogicalTypeId::VARCHAR) {
   return Owner::Make(
     opts,
-    {.input = input,
-     .cache = irs::DuckDBEngine::Instance().instance().GetSharedObjectCache()});
+    {.input = input, .cache = irs::Runtime::Get().Db().GetSharedObjectCache()});
 }
 
 }  // namespace irs::tests

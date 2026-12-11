@@ -1,0 +1,73 @@
+control substitution on
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgdb_${__DATABASE__} (TYPE postgres);
+
+statement ok
+CALL postgres_execute('pgdb_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__}', use_transaction = false);
+
+statement ok
+DETACH pgdb_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' AS pgrr_${__DATABASE__} (TYPE postgres);
+
+statement ok
+CALL postgres_execute('pgrr_${__DATABASE__}', 'CREATE TABLE docs (id int)');
+
+statement ok
+CALL postgres_execute('pgrr_${__DATABASE__}', 'INSERT INTO docs SELECT generate_series(1, 3)');
+
+query
+SELECT count(*) AS n FROM pgrr_${__DATABASE__}.public.docs WHERE rowid >= -5;
+----
+n
+3
+
+query
+SELECT count(*) AS n FROM pgrr_${__DATABASE__}.public.docs WHERE rowid < 281474976710656;
+----
+n
+3
+
+query
+SELECT count(*) AS n FROM pgrr_${__DATABASE__}.public.docs WHERE rowid IN (-1, 1);
+----
+n
+1
+
+query
+SELECT count(*) AS n FROM pgrr_${__DATABASE__}.public.docs WHERE rowid >= 0;
+----
+n
+3
+
+query
+SELECT count(*) AS n FROM pgrr_${__DATABASE__}.public.docs WHERE rowid = -1 OR rowid > 281474976710656;
+----
+n
+0
+
+query
+SELECT count(*) AS n FROM pgrr_${__DATABASE__}.public.docs WHERE rowid IN (-1, 281474976710656);
+----
+n
+0
+
+query
+SELECT count(*) AS n FROM pgrr_${__DATABASE__}.public.docs WHERE rowid <> -1 AND -1 < rowid;
+----
+n
+3
+
+statement ok
+DETACH pgrr_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgdb_${__DATABASE__} (TYPE postgres);
+
+statement ok
+CALL postgres_execute('pgdb_${__DATABASE__}', 'DROP DATABASE ${__DATABASE__} WITH (FORCE)', use_transaction = false);
+
+statement ok
+DETACH pgdb_${__DATABASE__};

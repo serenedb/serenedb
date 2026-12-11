@@ -33,11 +33,11 @@
 #include <iresearch/common/query_context.hpp>
 #include <iresearch/main/database.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -45,7 +45,6 @@
 #include <vector>
 
 #include "backup/pg_control.h"
-#include "runtime/runtime.h"
 #include "server/utils/lifecycle.h"
 #include "server/utils/unique_id.h"
 
@@ -128,7 +127,7 @@ void ReleaseIfEmpty(std::string_view location) noexcept {
 }
 
 void RunRemoval(Removal&& removal) {
-  auto& runtime = Runtime::Get();
+  auto& runtime = irs::Runtime::Get();
   if (lifecycle::IsStopping() || runtime.IsStopping()) {
     EndStorageWork(removal());
     return;
@@ -194,7 +193,7 @@ bool RemoveTree(const std::string& path) noexcept {
 }
 
 duckdb::FileSystem& StorageFileSystem() {
-  return irs::DuckDBEngine::Instance().instance().GetInternalFileSystem();
+  return irs::Runtime::Get().Db().GetInternalFileSystem();
 }
 
 uint64_t StorageBytes(const std::string& directory) {

@@ -1,5 +1,5 @@
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
-#include "iresearch/common/http_util.hpp"
+#include "iresearch/http/client.hpp"
 #include "iresearch/common/string.hpp"
 #include "iresearch/common/vector/string_vector.hpp"
 #include "iresearch/common/vector/struct_vector.hpp"
@@ -39,7 +39,7 @@ struct IcebergLoadTableResponseGlobalState : public GlobalTableFunctionState {
 	}
 };
 
-static unique_ptr<HTTPResponse> MakeRequest(ClientContext &context, const IcebergLoadTableResponseBindData &bind_data) {
+static irs::http::Response MakeRequest(ClientContext &context, const IcebergLoadTableResponseBindData &bind_data) {
 	auto &ic_catalog = bind_data.ic_catalog;
 	auto &ic_schema = bind_data.ic_schema;
 	auto &ic_table_entry = bind_data.table_entry;
@@ -52,15 +52,15 @@ static unique_ptr<HTTPResponse> MakeRequest(ClientContext &context, const Iceber
 	url_builder.AddPathComponent(IRCPathComponent::RegularComponent("tables"));
 	url_builder.AddPathComponent(IRCPathComponent::RegularComponent(ic_table_entry.name.GetIdentifierName()));
 
-	HTTPHeaders headers(*context.db);
+	irs::http::HeaderMap headers;
 	if (ic_catalog.attach_options.access_mode == IRCAccessDelegationMode::VENDED_CREDENTIALS) {
 		headers.Insert("X-Iceberg-Access-Delegation", "vended-credentials");
 	}
-	unique_ptr<HTTPResponse> response =
-	    ic_catalog.auth_handler->Request(RequestType::GET_REQUEST, context, url_builder, headers);
-	if (!response->Success()) {
+	irs::http::Response response =
+	    ic_catalog.auth_handler->Request(irs::http::Method::Get, context, url_builder, headers);
+	if (!response.Success()) {
 		throw IOException("GET request to '%s' failed with status %s: %s", url_builder.GetURLEncoded(),
-		                  magic_enum::enum_name(response->status), response->body);
+		                  magic_enum::enum_name(ToHTTPStatusCode(response.status)), response.body);
 	}
 	return response;
 }
@@ -154,7 +154,7 @@ static void IcebergLoadTableResponseFunction(ClientContext &context, TableFuncti
 	auto response = MakeRequest(context, bind_data);
 
 	// Parse the response as JSON
-	auto doc = ICUtils::APIResultToDoc(response->body);
+	auto doc = ICUtils::APIResultToDoc(response.body);
 	auto root = doc->GetRoot();
 
 	auto load_result = rest_api_objects::LoadTableResult::FromJSON(root);
@@ -240,7 +240,7 @@ static void IcebergLoadTableResponseFunction(ClientContext &context, TableFuncti
 	// request_url
 	auto &request_endpoint_vector = output.data[4];
 	FlatVector::GetDataMutable<string_t>(request_endpoint_vector)[0] =
-	    StringVector::AddString(request_endpoint_vector, response->url);
+	    StringVector::AddString(request_endpoint_vector, response.url);
 }
 
 TableFunctionSet IcebergFunctions::GetIcebergLoadTableResponseFunction() {

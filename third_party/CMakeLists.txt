@@ -86,7 +86,7 @@ set(OPENSSL_VERSION ${OPENSSL_VERSION} PARENT_SCOPE)
 
 # Repeating the trick done by NuRaft that helped our build survive folly.
 # Pre-seed the cache variables that cmake's FindOpenSSL.cmake consumes so any
-# nested find_package(OpenSSL) (folly, curl, ...) short-circuits onto our vendored
+# nested find_package(OpenSSL) (folly, ...) short-circuits onto our vendored
 # OpenSSL instead of silently linking against the system libssl/libcrypto and
 # producing an ABI-mismatched binary. OPENSSL_INCLUDE_DIR was already set above
 # by openssl-cmake's PARENT_SCOPE export; we only need to promote it to CACHE.
@@ -382,108 +382,6 @@ target_include_directories(
     PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/llhttp/include"
 )
 
-################################################################################
-## CURL (required by DuckDB's httpfs extension for S3 I/O)
-################################################################################
-
-# Force static HTTP(S)-only build, using our vendored OpenSSL.
-set(BUILD_CURL_EXE OFF CACHE BOOL "" FORCE)
-set(CURL_DISABLE_INSTALL ON CACHE BOOL "" FORCE)
-set(CURL_ENABLE_EXPORT_TARGET OFF CACHE BOOL "" FORCE)
-foreach(
-    protocol
-    DICT
-    FILE
-    FTP
-    GOPHER
-    IMAP
-    IPFS
-    LDAP
-    LDAPS
-    MQTT
-    POP3
-    RTSP
-    SMTP
-    TELNET
-    TFTP
-)
-    set(CURL_DISABLE_${protocol} ON CACHE BOOL "" FORCE)
-endforeach()
-# nghttp2 was removed from third_party; force HTTP/2 off so curl does not pick
-# up a system libnghttp2.
-set(USE_NGHTTP2 OFF CACHE BOOL "" FORCE)
-set(CURL_USE_OPENSSL ON CACHE BOOL "" FORCE)
-set(CURL_USE_LIBPSL OFF CACHE BOOL "" FORCE)
-set(CURL_ZSTD OFF CACHE STRING "" FORCE)
-set(CURL_BROTLI OFF CACHE STRING "" FORCE)
-set(CURL_USE_LIBSSH2 OFF CACHE BOOL "" FORCE)
-set(CURL_USE_LIBSSH OFF CACHE BOOL "" FORCE)
-set(USE_LIBIDN2 OFF CACHE BOOL "" FORCE)
-set(ENABLE_UNIX_SOCKETS OFF CACHE BOOL "" FORCE)
-set(PICKY_COMPILER OFF CACHE BOOL "" FORCE)
-set(CURL_ENABLE_SSL ON CACHE BOOL "" FORCE)
-# Pre-answer all of curl's check_symbol_exists() tests that link OpenSSL.
-# Those tests pass OpenSSL::SSL / OpenSSL::Crypto via CMAKE_REQUIRED_LIBRARIES,
-# but those are ALIAS targets from our vendored OpenSSL and don't propagate
-# into a fresh try_compile subproject. We know the flavor and version of the
-# OpenSSL we link, so pre-answer and skip the detection.
-# Keep this list in sync with curl's CMakeLists.txt if curl is bumped.
-set(HAVE_BORINGSSL 0 CACHE INTERNAL "")
-set(HAVE_AWSLC 0 CACHE INTERNAL "")
-set(HAVE_LIBRESSL 0 CACHE INTERNAL "")
-set(HAVE_DES_ECB_ENCRYPT 1 CACHE INTERNAL "")
-set(HAVE_SSL_SET0_WBIO 1 CACHE INTERNAL "")
-set(HAVE_SSL_SET_QUIC_TLS_CBS 0 CACHE INTERNAL "")
-set(HAVE_SSL_SET_QUIC_USE_LEGACY_CODEPOINT 0 CACHE INTERNAL "")
-set(HAVE_SSL_SET1_ECH_CONFIG_LIST 0 CACHE INTERNAL "")
-
-sdb_add_module(curl)
-
-if(NOT TARGET CURL::libcurl)
-    add_library(CURL::libcurl ALIAS libcurl_static)
-endif()
-
-################################################################################
-## clickhouse-cpp (submodule; compiled into our own static lib; do NOT
-## add_subdirectory its CMakeLists -- that bundles contrib/{absl,lz4,zstd}
-## and collides with ours)
-################################################################################
-
-sdb_update_module(clickhouse-cpp)
-
-file(
-    GLOB_RECURSE CLICKHOUSE_CPP_SOURCES
-    "${CMAKE_CURRENT_SOURCE_DIR}/clickhouse-cpp/clickhouse/*.cpp"
-)
-list(
-    APPEND CLICKHOUSE_CPP_SOURCES
-    "${CMAKE_CURRENT_SOURCE_DIR}/clickhouse-cpp/clickhouse/cityhash/city.cc"
-)
-
-add_library(clickhouse_cpp STATIC ${CLICKHOUSE_CPP_SOURCES})
-
-target_include_directories(
-    clickhouse_cpp
-    SYSTEM
-    PUBLIC
-        "${CMAKE_CURRENT_SOURCE_DIR}/clickhouse-cpp"
-        "${CMAKE_CURRENT_SOURCE_DIR}/clickhouse-cpp/clickhouse/cityhash"
-)
-
-target_compile_definitions(
-    clickhouse_cpp
-    PRIVATE WITH_OPENSSL=1
-    PUBLIC
-        CH_MAP_BOOL_TO_UINT8=0
-        CH_USE_ABSEIL_FOR_BIGNUM=0
-        CH_NON_OPTIONAL_CURRENT_ENDPOINT=1
-)
-
-target_link_libraries(
-    clickhouse_cpp
-    PUBLIC lz4_static zstd::zstd OpenSSL::SSL OpenSSL::Crypto
-)
-
 ###############################################################################
 ## ada (WHATWG URL parsing) -- comes after simdutf (ADA_USE_SIMDUTF can use it)
 ################################################################################
@@ -561,12 +459,6 @@ sdb_add_module(fmt)
 sdb_add_module(libxml2 DIR libxml2-cmake)
 
 ################################################################################
-## Azure SDK (monolithic build)
-################################################################################
-
-sdb_add_module(azure-sdk-for-cpp DIR azure-cmake)
-
-################################################################################
 ## cmark-gfm
 ################################################################################
 
@@ -597,12 +489,11 @@ add_subdirectory(mbedtls)
 add_subdirectory(shapelib)
 add_subdirectory(skiplist)
 add_subdirectory(utf8proc)
-sdb_add_module(postgres DIR libpq-cmake NO_WARNINGS)
 
 # !!! KEEP THIS LAST !!!
 # Guard against a future add_subdirectory() in this file re-pointing OpenSSL at
 # a system copy via find_package / CACHE FORCE / etc. The pre-seeded cache
-# variables at the top of this file are what makes sure folly & curl link the
+# variables at the top of this file are what makes sure folly links the
 # vendored libssl/libcrypto; if any of them drift, the binary will silently go
 # back to the ABI-mismatched state that crashes.
 # if this starts breaking  - most likely someone in third_party is playing

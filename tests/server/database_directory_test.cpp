@@ -29,7 +29,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iresearch/common/error_data.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iterator>
 #include <store/simulated_object_store.hpp>
@@ -39,14 +39,13 @@
 
 #include "backup/pg_control.h"
 #include "catalog/database_directory.h"
-#include "runtime/runtime.h"
 
 namespace sdb::catalog {
 namespace {
 
 irs::SimulatedObjectStore& ObjectStore() {
-  static auto& store = irs::SimulatedObjectStore::Register(
-    irs::DuckDBEngine::Instance().instance());
+  static auto& store =
+    irs::SimulatedObjectStore::Register(irs::Runtime::Get().Db());
   return store;
 }
 
@@ -74,7 +73,7 @@ class DatabaseDirectoryTest : public ::testing::Test {
   }
 
   void TearDown() final {
-    Runtime::Get().Background().Drain();
+    irs::Runtime::Get().Background().Drain();
     std::filesystem::remove_all(_root);
   }
 
@@ -201,7 +200,7 @@ TEST_F(DatabaseDirectoryTest, ALocationBelongsToTheServerThatClaimedIt) {
   std::ofstream{owner, std::ios::trunc} << "another\n";
   EXPECT_THROW(ClaimLocation(location), irs::SqlException);
   ReleaseLocation(location);
-  Runtime::Get().Background().Drain();
+  irs::Runtime::Get().Background().Drain();
   EXPECT_TRUE(std::filesystem::exists(owner));
 }
 
@@ -214,7 +213,7 @@ TEST_F(DatabaseDirectoryTest, AReleasedLocationKeepsItsOwnerUntilItsFilesGo) {
   const auto file = std::filesystem::path{store} / "0000000000000007.col";
   std::ofstream{file} << "rows";
   ReleaseLocation(location);
-  Runtime::Get().Background().Drain();
+  irs::Runtime::Get().Background().Drain();
   EXPECT_TRUE(std::filesystem::exists(owner));
   BeginStorageWork();
   RemoveStorage(store, [&] { return std::filesystem::remove(file); });
@@ -228,7 +227,7 @@ TEST_F(DatabaseDirectoryTest, AClaimAfterAReleaseKeepsTheOwner) {
   ClaimLocation(location);
   ReleaseLocation(location);
   ClaimLocation(location);
-  Runtime::Get().Background().Drain();
+  irs::Runtime::Get().Background().Drain();
   EXPECT_TRUE(std::filesystem::exists(_root / "reclaimed" / kOwnerFile));
 }
 

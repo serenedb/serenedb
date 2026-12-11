@@ -838,7 +838,7 @@
     },
     {
         "name": "http_client_pool_capacity",
-        "description": "HTTP client pool capacity derived from CPU and async thread counts unless explicitly set",
+        "description": "Maximum number of idle HTTP connections kept open for reuse, derived from CPU and async thread counts unless explicitly set",
         "type": "BIGINT",
         "scope": "global",
         "custom_implementation": true,

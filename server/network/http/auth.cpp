@@ -23,6 +23,7 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 
+#include <iresearch/pg/scram.hpp>
 #include <iresearch/utils/static_strings.hpp>
 
 #include "network/http/common.h"
@@ -96,7 +97,7 @@ AuthResult HttpAuthenticator::Basic(std::string_view payload,
                                     const pg::LoginPeer& peer,
                                     std::string_view database,
                                     pg::hba::HostLookup& host) const {
-  const auto decoded = network::Base64Decode(payload);
+  const auto decoded = irs::pg::Base64Decode(payload);
   if (!decoded) {
     return {.status = HttpStatus::Unauthorized};
   }
@@ -163,7 +164,7 @@ AuthResult HttpAuthenticator::ApiKey(std::string_view payload) const {
   if (_api_keys == nullptr) {
     return {.status = HttpStatus::Unauthorized};
   }
-  const auto decoded = network::Base64Decode(payload);
+  const auto decoded = irs::pg::Base64Decode(payload);
   if (!decoded) {
     return {.status = HttpStatus::Unauthorized};
   }
@@ -197,7 +198,7 @@ bool SecureEquals(std::string_view a, std::string_view b) {
   // Content compare is constant time; length short-circuits (same as the
   // Basic-password path) so the secret length can leak via timing -- fine
   // for a static flag credential.
-  return network::ConstantTimeEqual(
+  return irs::pg::ConstantTimeEqual(
     {reinterpret_cast<const uint8_t*>(a.data()), a.size()},
     {reinterpret_cast<const uint8_t*>(b.data()), b.size()});
 }

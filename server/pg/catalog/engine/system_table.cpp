@@ -30,6 +30,7 @@
 #include <iresearch/catalog/schema_info.hpp>
 #include <iresearch/common/types/hash.hpp>
 #include <iresearch/common/vector/string_vector.hpp>
+#include <iresearch/pg/types/mapping.hpp>
 #include <iresearch/planner/table_filter_set.hpp>
 #include <iresearch/utils/assert.hpp>
 
@@ -40,7 +41,6 @@
 #include "pg/catalog/engine/scan_function.h"
 #include "pg/catalog/utils/acl.h"
 #include "pg/connection_context.h"
-#include "pg/types/mapping.h"
 
 namespace sdb::pg {
 namespace {
@@ -182,7 +182,8 @@ SystemScan::SystemScan(duckdb::ClientContext& context,
       }
       _slots[column] = place;
       _needed |= uint64_t{1} << column;
-      if (!_roles && _table.Sql().columns[column].type == kAclitemArray) {
+      if (!_roles &&
+          _table.Sql().columns[column].type == irs::pg::kAclitemArray) {
         _roles = catalog::RolesOf(&context);
       }
     }

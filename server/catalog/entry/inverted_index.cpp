@@ -46,8 +46,8 @@
 #include <iresearch/parser/parsed_expression_iterator.hpp>
 #include <iresearch/parser/qualified_name.hpp>
 #include <iresearch/parser/statement/pragma_statement.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/storage_info.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <limits>
@@ -466,8 +466,7 @@ InvertedIndexConfig::InvertedIndexConfig(
     FieldTokenizer resolved;
     if (field.HasTextDictionary()) {
       SDB_ASSERT(field.tokenizer);
-      resolved.tokenizer =
-        PoolOf(irs::DuckDBEngine::Instance().instance(), *field.tokenizer);
+      resolved.tokenizer = PoolOf(irs::Runtime::Get().Db(), *field.tokenizer);
       resolved.features = field.features.GetIndexFeatures();
       if (!field.features.HasFeatures(irs::IndexFeatures::Norm)) {
         resolved.tokenizer_column = field.synthetic_column;

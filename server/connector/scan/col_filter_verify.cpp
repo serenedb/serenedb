@@ -106,8 +106,7 @@ double ColFilterVerify::Share() const {
 void ClassifySegmentColFilters(
   const irs::SegmentView& seg, ScanGlobalState& g,
   std::span<const ScanGlobalState::ColFilter> filters,
-  irs::ColFilterStateCache& states, irs::ColFilterClassification& out,
-  bool prepare_leaves) {
+  irs::ColFilterStateCache& states, irs::ColFilterClassification& out) {
   out.segment_dead = false;
   out.active.clear();
   if (filters.empty()) {
@@ -127,14 +126,8 @@ void ClassifySegmentColFilters(
       .extract_type = &cf.type,
       .row_fields = cf.row_fields,
       .row_types = cf.row_types,
+      .row_leaves = cf.row_leaves,
     };
-    if (prepare_leaves && !cf.row_leaves.empty()) {
-      spec.row_leaves = std::make_shared<std::vector<irs::ColFilterLeaf>>();
-      spec.row_leaves->reserve(cf.row_leaves.size());
-      for (const auto& leaf : cf.row_leaves) {
-        spec.row_leaves->emplace_back(*leaf, seg);
-      }
-    }
     if (spec.is_score || !spec.row_fields.empty()) {
       out.active.push_back(spec);
       continue;
@@ -205,11 +198,10 @@ void ScanLocalState::Classify(ScanGlobalState& g, uint32_t seg) {
     return;
   }
   const auto& segment = g.reader[seg];
-  ClassifySegmentColFilters(segment, g, g.col_filters, filter_states, seg_cls,
-                            true);
+  ClassifySegmentColFilters(segment, g, g.col_filters, filter_states, seg_cls);
   if (!seg_cls.segment_dead && UsesColumnForms(g, segment)) {
     ClassifySegmentColFilters(segment, g, g.dual_filters, filter_states,
-                              column_form_cls, true);
+                              column_form_cls);
     if (column_form_cls.segment_dead) {
       seg_cls.segment_dead = true;
       seg_cls.active.clear();
@@ -235,8 +227,8 @@ irs::detail::TableFilter* BeginColumnVerify(const irs::SegmentView& seg,
   if (g.dual_filters.empty()) {
     return nullptr;
   }
-  ClassifySegmentColFilters(seg, g, g.dual_filters, l.filter_states, l.dual_cls,
-                            true);
+  ClassifySegmentColFilters(seg, g, g.dual_filters, l.filter_states,
+                            l.dual_cls);
   if (l.dual_cls.segment_dead) {
     return nullptr;
   }

@@ -167,7 +167,10 @@ void ColFilterChain::Bind(const irs::SegmentView& segment,
                                    : irs::ColumnReader::ScanState{});
       }
       row.points.resize(row.readers.size());
-      row.leaves = spec.row_leaves;
+      row.leaves.reserve(spec.row_leaves.size());
+      for (const auto& leaf : spec.row_leaves) {
+        row.leaves.emplace_back(*leaf, segment);
+      }
       continue;
     }
     const auto* column = segment.Column(spec.field);
@@ -440,14 +443,11 @@ IRS_FORCE_INLINE duckdb::idx_t ColFilterChain::EvaluateRow(Row& row,
                                                            duckdb::idx_t count,
                                                            const auto& doc_of) {
   auto& chunk = *row.chunk;
-  if (row.leaves) {
-    auto& leaves = *row.leaves;
-    for (size_t l = 0; l < leaves.size(); ++l) {
-      auto writer = duckdb::FlatVector::Writer<bool>(
-        chunk.data[row.readers.size() + l], count);
-      for (duckdb::idx_t k = 0; k < count; ++k) {
-        writer.WriteValue(leaves[l].Contains(doc_of(k)));
-      }
+  for (size_t l = 0; l < row.leaves.size(); ++l) {
+    auto writer = duckdb::FlatVector::Writer<bool>(
+      chunk.data[row.readers.size() + l], count);
+    for (duckdb::idx_t k = 0; k < count; ++k) {
+      writer.WriteValue(row.leaves[l].Contains(doc_of(k)));
     }
   }
   chunk.SetChildCardinality(count);

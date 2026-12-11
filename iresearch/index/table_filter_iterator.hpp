@@ -91,7 +91,7 @@ struct ColFilterSpec {
   const duckdb::LogicalType* extract_type = nullptr;
   std::span<const irs::field_id> row_fields;
   std::span<const duckdb::LogicalType> row_types;
-  std::shared_ptr<std::vector<ColFilterLeaf>> row_leaves;
+  std::span<const std::shared_ptr<const Filter>> row_leaves;
   const duckdb::BaseStatistics* stats = nullptr;
 };
 
@@ -320,7 +320,7 @@ class ColFilterChain {
     std::vector<const irs::ColumnReader*> readers;
     std::vector<irs::ColumnReader::ScanState> scans;
     std::vector<std::unique_ptr<irs::ColumnReader::PointReader>> points;
-    std::shared_ptr<std::vector<ColFilterLeaf>> leaves;
+    std::vector<ColFilterLeaf> leaves;
   };
 
   duckdb::idx_t EvaluateRow(Row& row, duckdb::idx_t count, const auto& doc_of);

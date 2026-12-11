@@ -123,6 +123,7 @@ add_bench(vector_distances)
 add_bench(quant_quality)
 add_bench(vfs_path_calls)
 add_bench(external_file_cache_pins)
+add_bench(pg_row_description)
 
 if(ARCH_AMD64)
     add_bench(ci_lower)

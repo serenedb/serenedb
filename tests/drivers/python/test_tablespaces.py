@@ -1276,7 +1276,7 @@ def test_a_store_down_at_startup_refuses_the_start(tmp_path: Path) -> None:
         finally:
             server.stop()
     output = _refused(datadir)
-    assert f"/bucket/down-{tmp_path.name}/" in output and "Could not connect" in output, output
+    assert f"/bucket/down-{tmp_path.name}/" in output and "Failed to connect" in output, output
 
 
 @pytest.mark.parametrize("kind", ["table", "index"])

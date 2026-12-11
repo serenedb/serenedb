@@ -495,7 +495,7 @@ std::vector<Upload::Part> Upload::Prepare(
       throw duckdb::IOException(
         "Upload exceeds the configured maximum file size of %llu bytes",
         static_cast<unsigned long long>(_config.max_file_size));
-    } else if (hold && _config.checksum && (!_buffered || _buffered->Held())) {
+    } else if (hold && (!_buffered || _buffered->Held())) {
       if (size != 0) {
         if (_buffered &&
             _buffered->size >= _config.TargetPartSize(_parts.size())) {

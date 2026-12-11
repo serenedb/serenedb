@@ -666,10 +666,8 @@ PgWireSession<Kind>::PendingStatementEnsured(
   duckdb::unique_ptr<duckdb::SQLStatement> statement,
   const std::shared_ptr<WireSinkContext>& wire) {
   StagePendingCopyProgress(*_connection_ctx, *statement);
-  if (wire) {
-    FillContext(*_connection_ctx, wire->proto);
-    _connection_ctx->wire_sink = wire;
-  }
+  FillContext(*_connection_ctx, wire->proto);
+  _connection_ctx->wire_sink = wire;
   auto pending = _conn->Submit(std::move(statement), DrivenQuery());
   _connection_ctx->wire_sink.reset();
   if (pending && !pending->HasError() &&
@@ -1458,13 +1456,22 @@ yaclib::Task<> PgWireSession<Kind>::RunSimpleQuery(std::string_view query) {
       continue;
     }
     const bool deallocates = DeallocatesPreparedStatements(*statement);
+    if (!step.ends_raw) {
+      co_await DriveLeading(std::move(statement));
+      DrainNotices();
+      if (deallocates) {
+        ReleaseDeallocated();
+      }
+      if (step.type == duckdb::StatementType::TRANSACTION_STATEMENT) {
+        AfterTxnStatement();
+      }
+      continue;
+    }
     const auto tag = _txn_state->StatusByte() == 'E' && IsCommit(*statement)
                        ? sdb::pg::CommandTag{"ROLLBACK", step.type}
                        : step.tag;
-    const auto wire = step.ends_raw ? MakeWireContext({}) : nullptr;
-    if (wire) {
-      wire->announce_rowdesc = true;
-    }
+    auto wire = MakeWireContext({});
+    wire->announce_rowdesc = true;
     ClosingPending pending;
     auto result =
       co_await DriveStatementToResult(std::move(statement), pending, wire);
@@ -1480,15 +1487,11 @@ yaclib::Task<> PgWireSession<Kind>::RunSimpleQuery(std::string_view query) {
     }
     const auto return_type = result->GetStatementProperties().return_type;
     if (return_type == duckdb::StatementReturnType::QUERY_RESULT) {
-      if (wire) {
-        WriteCommandComplete(this->_send, tag,
-                             wire->rows.load(std::memory_order_relaxed));
-      }
+      WriteCommandComplete(this->_send, tag,
+                           wire->rows.load(std::memory_order_relaxed));
       continue;
     }
-    if (step.ends_raw) {
-      WriteCommandTag(tag, *result, return_type);
-    }
+    WriteCommandTag(tag, *result, return_type);
     if (step.type == duckdb::StatementType::TRANSACTION_STATEMENT) {
       AfterTxnStatement();
     }
@@ -2809,6 +2812,17 @@ yaclib::Task<> PgWireSession<Kind>::ExecutePrepared(Portal& portal,
 }
 
 template<SocketKind Kind>
+yaclib::Task<> PgWireSession<Kind>::DriveLeading(
+  duckdb::unique_ptr<duckdb::SQLStatement> statement) {
+  auto prepared = PrepareInternal(std::move(statement));
+  ThrowIfError(*prepared);
+  duckdb::vector<duckdb::Value> no_params;
+  ClosingPending pending;
+  co_await DriveToResult(*prepared, no_params, pending, nullptr);
+  co_return {};
+}
+
+template<SocketKind Kind>
 yaclib::Task<> PgWireSession<Kind>::ExecuteCompound(Portal& portal) {
   // One user command the parser expanded into several statements (ALTER TABLE
   // ADD COLUMN ... DEFAULT <volatile> -> [ADD COLUMN; SET DEFAULT; UPDATE
@@ -2824,12 +2838,8 @@ yaclib::Task<> PgWireSession<Kind>::ExecuteCompound(Portal& portal) {
   // ExecutePrepared, which emits the one CommandComplete.
   _txn_state->Arm();
   const auto& body = portal.stmt->GetCompound();
-  duckdb::vector<duckdb::Value> no_params;
   for (duckdb::idx_t i = 0; i + 1 < body.size(); ++i) {
-    auto prepared = PrepareInternal(body[i]->Copy());
-    ThrowIfError(*prepared);
-    ClosingPending pending;
-    co_await DriveToResult(*prepared, no_params, pending, nullptr);
+    co_await DriveLeading(body[i]->Copy());
   }
   auto last = PrepareInternal(body.back()->Copy());
   ThrowIfError(*last);

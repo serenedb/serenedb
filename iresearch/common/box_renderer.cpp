@@ -6,7 +6,6 @@
 #include "iresearch/common/printer.hpp"
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/original/std/sstream.hpp"
 #include "utf8proc_wrapper.hpp"
 
 #include <absl/algorithm/container.h>

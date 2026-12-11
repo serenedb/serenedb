@@ -10,10 +10,8 @@
 
 #include "iresearch/common/types/column/partitioned_column_data.hpp"
 #include "iresearch/common/open_file_info.hpp"
-#include "iresearch/original/std/sstream.hpp"
 
 #include <absl/container/btree_map.h>
-#include <iostream>
 
 namespace duckdb {
 struct MultiFilePushdownInfo;

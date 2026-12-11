@@ -1,0 +1,8 @@
+{
+  "label": "Object storage",
+  "position": 2,
+  "link": {
+    "type": "doc",
+    "id": "data/object-storage/index"
+  }
+}

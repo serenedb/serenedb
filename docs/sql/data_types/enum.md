@@ -23,7 +23,7 @@ You can create enums in a specific schema:
 
 <SqlLogicTest id="sql/data_types/enum/example_002" />
 
-Anonymous enums can be created on the fly during [casting](../../sql/expressions/cast/index.md):
+Anonymous enums can be created on the fly during [casting](../../reference/sql/expressions/casting.md):
 
 <SqlLogicTest id="sql/data_types/enum/example_003" />
 

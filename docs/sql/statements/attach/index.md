@@ -1,6 +1,6 @@
 ---
 title: ATTACH AND DETACH
-description: "Attach a PostgreSQL database or a DuckDB database file with ATTACH, query its tables as catalog.schema.table, and close it with DETACH."
+description: "Attach a PostgreSQL or ClickHouse database with ATTACH, query its tables as catalog.schema.table, and close it with DETACH."
 split: headings
 ---
 
@@ -13,7 +13,8 @@ SereneDB can attach and detach whole databases at runtime. Attaching adds a data
 
 Each kind of database has its own dedicated page:
 
-- [PostgreSQL](./postgres.md) — attach an external PostgreSQL database over a connection string.
+- [PostgreSQL](../../../integrations/databases/postgresql.md) — attach an external PostgreSQL database over a connection string.
+- [ClickHouse](../../../integrations/databases/clickhouse.md) — attach a ClickHouse database with `TYPE clickhouse`.
 
 An attachment belongs to the server, not to the session that made it: every session, in every database, sees it until `DETACH` or a restart of the server. `ATTACH` and `DETACH` require a superuser. For a **persistent** attachment of a PostgreSQL or ClickHouse instance or a SereneDB database directory — one that survives restart, has an owner and is guarded by `USAGE` privileges — use [`CREATE SERVER`](../create_server/index.md) instead.
 
@@ -25,9 +26,9 @@ The `ATTACH` statement adds a database to the catalog that can be read from and 
 
 <RailroadDiagram source={RailroadSource} production="rrdiagram1" />
 
-The type of an attached database is either given explicitly with the `TYPE` option or deduced from the path:
+The type of an attached database is given with the `TYPE` option, or by a `postgres:` prefix of a connection string. Any other path without `TYPE` fails with `DuckDB database files are not supported`. The types are:
 
-- A **connection string** (e.g. `host=… port=…`) attaches an external [PostgreSQL database](./postgres.md) with `TYPE postgres`.
+- A **connection string** (e.g. `host=… port=…`) attaches an external [PostgreSQL database](../../../integrations/databases/postgresql.md) with `TYPE postgres`, or a [ClickHouse database](../../../integrations/databases/clickhouse.md) with `TYPE clickhouse`.
 - A **server directory** of another SereneDB server attaches one of its databases with `TYPE serenedb` and `READ_ONLY`: `ATTACH '/mnt/snapshots/shop' AS archive (TYPE serenedb, READ_ONLY, DATABASE 'shop')`; without `DATABASE` it attaches `postgres`. Only a read-only attach is possible; see [Read-only SereneDB databases](../create_server/index.md#read-only-serenedb-databases) for what such a database serves and which directories it accepts.
 
 By default, `ATTACH` opens a database for reading and writing. Pass `READ_ONLY` to open it for reading only.
@@ -70,7 +71,7 @@ Refer to the column `col` inside the table `my_table`:
 
 Note that often the fully qualified name is not required. When a name is not fully qualified, the system looks for which entries to reference using the _catalog search path_. The default catalog search path includes the system catalog, the temporary catalog and the current database together with its `public` schema.
 
-Also note the rules on [identifiers and database names in particular](../../../compatibility/keywords_and_identifiers.md#database-names).
+Also note the rules on [identifiers and database names in particular](../../../reference/sql/identifiers-and-keywords.md#database-names).
 
 ### Default Database and Schema
 

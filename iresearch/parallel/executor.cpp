@@ -24,6 +24,8 @@
 #include "iresearch/parallel/thread_context.hpp"
 #include "iresearch/transaction/meta_transaction.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
 #include <chrono>
 
@@ -50,7 +52,7 @@ bool Executor::TrySubmitInlineTask(const shared_ptr<Task> &task_p) {
 		if (inline_task) {
 			return false;
 		}
-		if (std::find(drivers.begin(), drivers.end(), ThreadUtil::GetThreadId()) != drivers.end()) {
+		if (absl::c_linear_search(drivers, ThreadUtil::GetThreadId())) {
 			inline_task = task_p;
 			// The slot bypasses ConcurrentQueue::Enqueue, which normally stamps the
 			// token (the ProcessPartial reschedule path reads it).

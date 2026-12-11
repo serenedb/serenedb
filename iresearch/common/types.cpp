@@ -32,6 +32,9 @@
 #include <cmath>
 #include "iresearch/common/types/geometry.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 constexpr idx_t ArrayType::MAX_ARRAY_SIZE;
@@ -450,19 +453,13 @@ bool TypeIsInteger(PhysicalType type) {
 }
 
 static string TypeModifierListToString(const vector<LogicalTypeModifier> &mod_list) {
-	string result;
 	if (mod_list.empty()) {
-		return result;
+		return string();
 	}
-	result = "(";
-	for (idx_t i = 0; i < mod_list.size(); i++) {
-		result += mod_list[i].ToString();
-		if (i < mod_list.size() - 1) {
-			result += ", ";
-		}
-	}
-	result += ")";
-	return result;
+	return absl::StrCat("(",
+	                    absl::StrJoin(mod_list, ", ",
+	                                  [](string *out, const LogicalTypeModifier &mod) { out->append(mod.ToString()); }),
+	                    ")");
 }
 
 string LogicalType::ToString() const {
@@ -503,7 +500,7 @@ string LogicalType::ToString() const {
 		switch (type.id()) {
 		case LogicalTypeId::TUPLE:
 		case LogicalTypeId::STRUCT: {
-			string name = type.id() == LogicalTypeId::TUPLE ? "TUPLE" : "STRUCT";
+			const char *name = type.id() == LogicalTypeId::TUPLE ? "TUPLE" : "STRUCT";
 			if (!type.HasParameters() || StructType::GetChildTypes(type).empty()) {
 				result += name;
 				break;
@@ -515,13 +512,13 @@ string LogicalType::ToString() const {
 				auto &child = child_types[i - 1];
 				push_type(child.second);
 				if (print_names) {
-					push_text(SQLIdentifier(child.first) + " ");
+					push_text(absl::StrCat(SQLIdentifier::ToString(child.first), " "));
 				}
 				if (i > 1) {
 					push_text(", ");
 				}
 			}
-			push_text(name + "(");
+			push_text(absl::StrCat(name, "("));
 			break;
 		}
 		case LogicalTypeId::LIST: {
@@ -539,7 +536,7 @@ string LogicalType::ToString() const {
 				break;
 			}
 			auto size = ArrayType::GetSize(type);
-			push_text(size == 0 ? "[ANY]" : "[" + to_string(size) + "]");
+			push_text(size == 0 ? "[ANY]" : absl::StrCat("[", size, "]"));
 			push_type(ArrayType::GetChildType(type));
 			break;
 		}
@@ -564,7 +561,7 @@ string LogicalType::ToString() const {
 			push_text(")");
 			for (idx_t i = count; i > 0; i--) {
 				push_type(UnionType::GetMemberType(type, i - 1));
-				push_text(SQLIdentifier(UnionType::GetMemberName(type, i - 1)) + " ");
+				push_text(absl::StrCat(SQLIdentifier::ToString(UnionType::GetMemberName(type, i - 1)), " "));
 				if (i > 1) {
 					push_text(", ");
 				}
@@ -583,16 +580,13 @@ string LogicalType::ToString() const {
 				result += "DECIMAL";
 				break;
 			}
-			result += StringUtil::Format("DECIMAL(%d,%d)", width, scale);
+			absl::StrAppend(&result, "DECIMAL(", width, ",", scale, ")");
 			break;
 		}
 		case LogicalTypeId::ENUM: {
 			result += "ENUM(";
 			for (idx_t i = 0; i < EnumType::GetSize(type); i++) {
-				if (i > 0) {
-					result += ", ";
-				}
-				result += SQLString(EnumType::GetString(type, i).GetString());
+				absl::StrAppend(&result, i > 0 ? ", " : "", SQLString::ToString(EnumType::GetString(type, i).AsView()));
 			}
 			result += ")";
 			break;
@@ -604,7 +598,7 @@ string LogicalType::ToString() const {
 			}
 			auto &expr = UnboundType::GetTypeExpression(type);
 			if (expr->GetExpressionType() != ExpressionType::TYPE) {
-				result += "(" + expr->ToString() + ")";
+				absl::StrAppend(&result, "(", expr->ToString(), ")");
 			} else {
 				result += expr->ToString();
 			}
@@ -628,7 +622,7 @@ string LogicalType::ToString() const {
 				break;
 			}
 			auto &crs = GeoType::GetCRS(type);
-			result += StringUtil::Format("GEOMETRY(%s)", SQLString(crs.GetDefinition()));
+			absl::StrAppend(&result, "GEOMETRY(", SQLString::ToString(crs.GetDefinition()), ")");
 			break;
 		}
 		default:
@@ -1608,7 +1602,7 @@ bool StructType::IsStruct(LogicalTypeId id) {
 }
 
 string TupleType::GetChildName(idx_t index) {
-	return "element" + to_string(index + 1);
+	return absl::StrCat("element", index + 1);
 }
 
 child_list_t<LogicalType> TupleType::NamedChildren(const LogicalType &type) {
@@ -2050,7 +2044,7 @@ LogicalType UnboundType::TryParseAndDefaultBind(const string &type_str) {
 		return LogicalType::INVALID;
 	}
 	try {
-		ColumnList list = Parser::GetBuiltinParser().ParseColumnList("dummy " + type_str);
+		ColumnList list = Parser::GetBuiltinParser().ParseColumnList(absl::StrCat("dummy ", type_str));
 		auto unbound = list.GetColumn(LogicalIndex(0)).Type();
 		return TryDefaultBind(unbound);
 	} catch (const std::runtime_error &e) {

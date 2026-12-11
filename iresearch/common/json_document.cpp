@@ -2952,7 +2952,7 @@ bool JSONReader::Recover(JSONTreeParser &parser, const char *data, idx_t len, bo
                          JSONParseError &error) {
 	parser.state->buffers.ThrowIfFailed(code);
 	if (!first) {
-		throw InternalException("JSON that parses does not read: %s", string(data, len));
+		throw InternalException("JSON that parses does not read: %s", std::string_view(data, len));
 	}
 	return parser.Parse(data, len, error) != nullptr;
 }

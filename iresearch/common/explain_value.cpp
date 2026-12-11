@@ -25,11 +25,8 @@ ExplainValue ExplainValue::Section(ExplainNode node) {
 }
 
 static void FlattenExplainNode(const ExplainNode &node, idx_t depth, string &result) {
-	if (!result.empty()) {
-		result += "\n";
-	}
 	string indent(depth * 2, ' ');
-	result += indent + node.label;
+	absl::StrAppend(&result, result.empty() ? "" : "\n", indent, node.label);
 	for (auto &attr : node.attributes) {
 		absl::StrAppend(&result, "\n", indent, "  ", attr.first, ": ", attr.second.ToString());
 	}

@@ -11,7 +11,8 @@
 #include "iresearch/main/query_profiler.hpp"
 #include "utf8proc_wrapper.hpp"
 
-#include <sstream>
+#include <absl/strings/ascii.h>
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
@@ -20,7 +21,7 @@ void MermaidTreeRenderer::Render(const ProfilingNode &op, BaseTreeRenderer &ss) 
 	ToStream(*tree, ss);
 }
 
-static string SanitizeMermaidLabel(const string &text) {
+static string SanitizeMermaidLabel(std::string_view text) {
 	string result;
 	result.reserve(text.size() * 2); // Reserve more space for potential escape sequences
 	for (size_t i = 0; i < text.size(); i++) {
@@ -45,8 +46,6 @@ void MermaidTreeRenderer::ToStreamInternal(RenderTree &root, BaseTreeRenderer &s
 	vector<string> nodes;
 	vector<string> edges;
 
-	const string node_format = "    node_%d_%d[\"`**%s**%s`\"]";
-
 	for (idx_t y = 0; y < root.height; y++) {
 		for (idx_t x = 0; x < root.width; x++) {
 			auto node = root.GetNode(x, y);
@@ -62,17 +61,17 @@ void MermaidTreeRenderer::ToStreamInternal(RenderTree &root, BaseTreeRenderer &s
 
 				auto value = QueryProfiler::JSONSanitize(value_raw.ToString());
 				// Add newline and key-value pair
-				extra_info += StringUtil::Format("\n\t%s: %s", key, SanitizeMermaidLabel(value));
+				absl::StrAppend(&extra_info, "\n\t", key, ": ", SanitizeMermaidLabel(value));
 			}
 
 			// Create node with bold operator name and extra info (trim name to remove trailing spaces)
-			auto trimmed_name = node->name;
-			StringUtil::Trim(trimmed_name);
-			nodes.push_back(StringUtil::Format(node_format, x, y, SanitizeMermaidLabel(trimmed_name), extra_info));
+			nodes.push_back(absl::StrCat("    node_", x, "_", y, "[\"`**",
+			                             SanitizeMermaidLabel(absl::StripAsciiWhitespace(node->name)), "**", extra_info,
+			                             "`\"]"));
 
 			// Create Edge(s)
 			for (auto &coord : node->child_positions) {
-				edges.push_back(StringUtil::Format("    node_%d_%d --> node_%d_%d", x, y, coord.x, coord.y));
+				edges.push_back(absl::StrCat("    node_", x, "_", y, " --> node_", coord.x, "_", coord.y));
 			}
 		}
 	}

@@ -13,6 +13,8 @@
 #include "iresearch/catalog/catalog_entry/coordinate_system_catalog_entry.hpp"
 #include "fast_float/fast_float.h"
 
+#include <absl/strings/str_cat.h>
+
 #include <limits>
 
 namespace duckdb {
@@ -317,16 +319,16 @@ static string TryExtractIDFromWKTNode(const WKTKeyword &keyword) {
 			continue;
 		}
 
-		const auto code_auth = first->As<WKTString>().GetValue();
+		const auto &code_auth = first->As<WKTString>().GetValue();
 		if (second->IsNumber()) {
 			const auto number = second->As<WKTNumber>().GetValue();
 			if (number < 0 || number > static_cast<double>(std::numeric_limits<idx_t>::max())) {
 				continue;
 			}
-			return code_auth + ":" + StringUtil::Format("%llu", static_cast<idx_t>(number));
+			return absl::StrCat(code_auth, ":", static_cast<idx_t>(number));
 		}
 		if (second->IsString()) {
-			return code_auth + ":" + second->As<WKTString>().GetValue();
+			return absl::StrCat(code_auth, ":", second->As<WKTString>().GetValue());
 		}
 		return string();
 	}
@@ -519,10 +521,10 @@ bool CoordinateReferenceSystem::TryParsePROJJSON(const string &text, CoordinateR
 
 			auto code_val = id_val.GetMember("code");
 			if (code_val.IsInteger()) {
-				result.identifier += ":" + StringUtil::Format("%d", code_val.GetSignedInteger());
+				absl::StrAppend(&result.identifier, ":", code_val.GetSignedInteger());
 			}
 			if (code_val.IsString()) {
-				result.identifier += ":" + code_val.GetString();
+				absl::StrAppend(&result.identifier, ":", code_val.GetString());
 			}
 		}
 	}
@@ -672,7 +674,7 @@ unique_ptr<CoordinateReferenceSystem> CoordinateReferenceSystem::TryConvert(Clie
 		if (crs_entry.authority.empty() || crs_entry.code.empty()) {
 			return nullptr;
 		}
-		return make_uniq<CoordinateReferenceSystem>(crs_entry.authority + ":" + crs_entry.code);
+		return make_uniq<CoordinateReferenceSystem>(absl::StrCat(crs_entry.authority, ":", crs_entry.code));
 	}
 	case CoordinateReferenceSystemType::SRID: {
 		return make_uniq<CoordinateReferenceSystem>(crs_entry.name.GetIdentifierName());

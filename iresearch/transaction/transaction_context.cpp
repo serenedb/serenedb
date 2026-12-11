@@ -11,6 +11,8 @@
 #include "iresearch/main/attached_database.hpp"
 #include "iresearch/main/database_manager.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 TransactionContext::TransactionContext(ClientContext &context)
@@ -25,7 +27,8 @@ TransactionContext::~TransactionContext() {
 		} catch (std::exception &ex) {
 			ErrorData data(ex);
 			try {
-				DUCKDB_LOG_ERROR(context, "TransactionContext::~TransactionContext()\t\t" + data.Message());
+				DUCKDB_LOG_ERROR(context,
+				                 absl::StrCat("TransactionContext::~TransactionContext()\t\t", data.Message()));
 			} catch (...) { // NOLINT
 			}
 		} catch (...) { // NOLINT

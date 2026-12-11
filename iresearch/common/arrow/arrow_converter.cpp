@@ -14,9 +14,12 @@
 #include "iresearch/common/arrow/arrow_appender.hpp"
 #include "iresearch/common/arrow/schema_metadata.hpp"
 #include "iresearch/main/client_context.hpp"
+
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
-unsafe_unique_array<char> AddName(const string &name) {
+unsafe_unique_array<char> AddName(std::string_view name) {
 	auto name_ptr = make_unsafe_uniq_array<char>(name.size() + 1);
 	for (size_t i = 0; i < name.size(); i++) {
 		name_ptr[i] = name[i];
@@ -36,7 +39,7 @@ static void ReleaseDuckDBArrowSchema(ArrowSchema *schema) {
 	delete holder;
 }
 
-void InitializeChild(ArrowSchema &child, DuckDBArrowSchemaHolder &root_holder, const string &name = "") {
+void InitializeChild(ArrowSchema &child, DuckDBArrowSchemaHolder &root_holder, std::string_view name = {}) {
 	//! Child is cleaned up by parent
 	child.private_data = nullptr;
 	child.release = ReleaseDuckDBArrowSchema;
@@ -71,8 +74,7 @@ void SetArrowStructFormat(DuckDBArrowSchemaHolder &root_holder, ArrowSchema &chi
 	child.children = child_types.empty() ? nullptr : &root_holder.nested_children_ptr.back()[0];
 	for (size_t type_idx = 0; type_idx < child_types.size(); type_idx++) {
 		InitializeChild(*child.children[type_idx], root_holder);
-		auto child_name = child_types[type_idx].first.GetIdentifierName();
-		root_holder.owned_type_names.push_back(AddName(child_name));
+		root_holder.owned_type_names.push_back(AddName(child_types[type_idx].first.GetIdentifierName()));
 		child.children[type_idx]->name = root_holder.owned_type_names.back().get();
 		SetArrowFormat(root_holder, *child.children[type_idx], child_types[type_idx].second, options, context);
 	}
@@ -210,14 +212,12 @@ void SetArrowFormat(DuckDBArrowSchemaHolder &root_holder, ArrowSchema &child, co
 		child.format = "tsu:";
 		break;
 	case LogicalTypeId::TIMESTAMP_TZ: {
-		string format = "tsu:" + options.time_zone;
-		root_holder.owned_type_names.push_back(AddName(format));
+		root_holder.owned_type_names.push_back(AddName(absl::StrCat("tsu:", options.time_zone)));
 		child.format = root_holder.owned_type_names.back().get();
 		break;
 	}
 	case LogicalTypeId::TIMESTAMP_TZ_NS: {
-		string format = "tsn:" + options.time_zone;
-		root_holder.owned_type_names.push_back(AddName(format));
+		root_holder.owned_type_names.push_back(AddName(absl::StrCat("tsn:", options.time_zone)));
 		child.format = root_holder.owned_type_names.back().get();
 		break;
 	}
@@ -256,8 +256,7 @@ void SetArrowFormat(DuckDBArrowSchemaHolder &root_holder, ArrowSchema &child, co
 		}
 
 		type.GetDecimalProperties(width, scale);
-		string format = "d:" + to_string(width) + "," + to_string(scale) + "," + to_string(bit_width);
-		root_holder.owned_type_names.push_back(AddName(format));
+		root_holder.owned_type_names.push_back(AddName(absl::StrCat("d:", width, ",", scale, ",", bit_width)));
 		child.format = root_holder.owned_type_names.back().get();
 		break;
 	}
@@ -325,8 +324,7 @@ void SetArrowFormat(DuckDBArrowSchemaHolder &root_holder, ArrowSchema &child, co
 	case LogicalTypeId::ARRAY: {
 		auto array_size = ArrayType::GetSize(type);
 		auto &child_type = ArrayType::GetChildType(type);
-		auto format = "+w:" + to_string(array_size);
-		root_holder.owned_type_names.push_back(AddName(format));
+		root_holder.owned_type_names.push_back(AddName(absl::StrCat("+w:", array_size)));
 		child.format = root_holder.owned_type_names.back().get();
 
 		child.n_children = 1;
@@ -364,7 +362,7 @@ void SetArrowFormat(DuckDBArrowSchemaHolder &root_holder, ArrowSchema &child, co
 			child.children[type_idx]->name = root_holder.owned_type_names.back().get();
 			SetArrowFormat(root_holder, *child.children[type_idx], child_types[type_idx].second, options, context);
 
-			format += to_string(type_idx) + ",";
+			absl::StrAppend(&format, type_idx, ",");
 		}
 
 		format.pop_back();

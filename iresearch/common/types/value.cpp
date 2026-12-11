@@ -37,6 +37,9 @@
 #include "iresearch/common/types/value_map.hpp"
 #include "iresearch/function/scalar/variant_utils.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 #include <utility>
 #include <cmath>
 
@@ -1697,7 +1700,7 @@ string Value::ToSQLString() const {
 	if (IsNull()) {
 		auto res = ToString();
 		if (type_.id() != LogicalTypeId::SQLNULL) {
-			res += "::" + type_.ToString();
+			absl::StrAppend(&res, "::", type_.ToString());
 		}
 		return res;
 	}
@@ -1717,14 +1720,14 @@ string Value::ToSQLString() const {
 	case LogicalTypeId::BLOB:
 	case LogicalTypeId::BIT:
 	case LogicalTypeId::GEOMETRY:
-		return "'" + ToString() + "'::" + type_.ToString();
+		return absl::StrCat("'", ToString(), "'::", type_.ToString());
 	case LogicalTypeId::VARCHAR:
 	case LogicalTypeId::ENUM: {
 		auto str_val = ToString();
 		if (str_val.size() == 1 && str_val[0] == '\0') {
 			return "chr(0)";
 		}
-		return "'" + StringUtil::Replace(ToString(), "'", "''") + "'";
+		return absl::StrCat("'", StringUtil::Replace(std::move(str_val), "'", "''"), "'");
 	}
 	case LogicalTypeId::VARIANT: {
 		Vector tmp(*this, count_t(1));
@@ -1740,14 +1743,14 @@ string Value::ToSQLString() const {
 				                      values[i].DefaultCastAs(LogicalType::VARIANT()));
 			}
 			val = Value::STRUCT(std::move(children));
-			return "CAST(" + val.ToSQLString() + " AS VARIANT)";
+			return absl::StrCat("CAST(", val.ToSQLString(), " AS VARIANT)");
 		}
 		if (val.type().id() == LogicalTypeId::LIST) {
 			val = Value::LIST(LogicalType::VARIANT(), ListValue::GetChildren(val));
-			return "CAST(" + val.ToSQLString() + " AS VARIANT)";
+			return absl::StrCat("CAST(", val.ToSQLString(), " AS VARIANT)");
 		}
 		// Preserve the payload's type as well as its value (e.g. SMALLINT versus INTEGER).
-		return "CAST(CAST(" + val.ToSQLString() + " AS " + val.type().ToString() + ") AS VARIANT)";
+		return absl::StrCat("CAST(CAST(", val.ToSQLString(), " AS ", val.type().ToString(), ") AS VARIANT)");
 	}
 	case LogicalTypeId::TUPLE:
 	case LogicalTypeId::STRUCT:
@@ -1759,21 +1762,21 @@ string Value::ToSQLString() const {
 	case LogicalTypeId::FLOAT:
 		if (!FloatIsFinite(FloatValue::Get(*this)) ||
 		    (FloatValue::Get(*this) == 0 && std::signbit(FloatValue::Get(*this)))) {
-			return "'" + ToString() + "'::" + type_.ToString();
+			return absl::StrCat("'", ToString(), "'::", type_.ToString());
 		}
 		return ToString();
 	case LogicalTypeId::DOUBLE: {
 		double val = DoubleValue::Get(*this);
 		// A numeric -0.0 literal is parsed as DECIMAL, losing the floating-point sign.
 		if (val == 0 && std::signbit(val)) {
-			return "'" + ToString() + "'::" + type_.ToString();
+			return absl::StrCat("'", ToString(), "'::", type_.ToString());
 		}
 		if (!DoubleIsFinite(val)) {
 			if (!Value::IsNan(val)) {
 				// to infinity and beyond
 				return val < 0 ? "-1e1000" : "1e1000";
 			}
-			return "'" + ToString() + "'::" + type_.ToString();
+			return absl::StrCat("'", ToString(), "'::", type_.ToString());
 		}
 		return ToString();
 	}
@@ -1794,13 +1797,12 @@ string Value::NestedToSQLString(const Value &value, const std::function<string(c
 		for (idx_t i = 0; i < struct_values.size(); i++) {
 			auto &name = child_types[i].first;
 			auto &child = struct_values[i];
+			const char *separator = i < struct_values.size() - 1 ? ", " : "";
 			if (is_unnamed) {
-				ret += child_to_sql(child);
+				absl::StrAppend(&ret, child_to_sql(child), separator);
 			} else {
-				ret += "'" + StringUtil::Replace(name.GetIdentifierName(), "'", "''") + "': " + child_to_sql(child);
-			}
-			if (i < struct_values.size() - 1) {
-				ret += ", ";
+				absl::StrAppend(&ret, "'", StringUtil::Replace(name.GetIdentifierName(), "'", "''"), "': ",
+				                child_to_sql(child), separator);
 			}
 		}
 		// a single-element tuple needs a trailing comma to round-trip: (1,) - otherwise (1) is just grouping
@@ -1814,7 +1816,10 @@ string Value::NestedToSQLString(const Value &value, const std::function<string(c
 	case LogicalTypeId::ARRAY: {
 		auto &children =
 		    type.id() == LogicalTypeId::LIST ? ListValue::GetChildren(value) : ArrayValue::GetChildren(value);
-		return "[" + StringUtil::Join(children, children.size(), ", ", child_to_sql) + "]";
+		return absl::StrCat("[",
+		                    absl::StrJoin(children, ", ",
+		                                  [&](string *out, const Value &child) { out->append(child_to_sql(child)); }),
+		                    "]");
 	}
 	case LogicalTypeId::MAP: {
 		// A bare `MAP {...}` literal infers its element types from the entries
@@ -1824,24 +1829,16 @@ string Value::NestedToSQLString(const Value &value, const std::function<string(c
 		string ret = "MAP {";
 		for (idx_t i = 0; i < entries.size(); i++) {
 			auto &kv = StructValue::GetChildren(entries[i]);
-			if (i > 0) {
-				ret += ", ";
-			}
-			ret += child_to_sql(kv[0]);
-			ret += ": ";
-			ret += child_to_sql(kv[1]);
+			absl::StrAppend(&ret, i > 0 ? ", " : "", child_to_sql(kv[0]), ": ", child_to_sql(kv[1]));
 		}
-		ret += "}::" + type.ToString();
+		absl::StrAppend(&ret, "}::", type.ToString());
 		return ret;
 	}
 	case LogicalTypeId::UNION: {
-		string ret = "union_value(";
 		auto union_tag = UnionValue::GetTag(value);
 		auto &tag_name = UnionType::GetMemberName(type, union_tag);
-		ret += SQLIdentifier(tag_name) + " := ";
-		ret += child_to_sql(UnionValue::GetValue(value));
-		ret += ")::" + type.ToString();
-		return ret;
+		return absl::StrCat("union_value(", SQLIdentifier::ToString(tag_name), " := ",
+		                    child_to_sql(UnionValue::GetValue(value)), ")::", type.ToString());
 	}
 	default:
 		throw InternalException("Value::NestedToSQLString called on non-nested type %s", type.ToString());
@@ -2401,7 +2398,7 @@ static string SanitizeValue(string input) {
 	// on the right
 	StringUtil::RTrim(input);
 	// for result checking code, replace null bytes with their escaped value (\0)
-	return StringUtil::Replace(input, string("\0", 1), "\\0");
+	return StringUtil::Replace(std::move(input), std::string_view("\0", 1), "\\0");
 }
 
 bool Value::ValuesAreEqual(CastFunctionSet &set, GetCastFunctionInput &get_input, const Value &result_value,

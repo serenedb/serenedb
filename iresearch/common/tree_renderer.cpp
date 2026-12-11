@@ -13,6 +13,8 @@
 #include "iresearch/main/client_config.hpp"
 #include "iresearch/main/profiler_extension.hpp"
 
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 //===--------------------------------------------------------------------===//
@@ -67,18 +69,15 @@ static const ProfilerPrintFormatEntry PRINT_FORMATS[] = {
 
 //! Look up the registry entry for a format name, throwing InvalidInputException (listing valid names) when unknown.
 static const ProfilerPrintFormatEntry &LookupProfilerPrintFormat(const string &name) {
-	auto lower = StringUtil::Lower(name);
 	for (auto &entry : PRINT_FORMATS) {
-		if (lower == entry.name) {
+		if (StringUtil::CIEquals(name, entry.name)) {
 			return entry;
 		}
 	}
-	vector<string> options;
-	for (auto &entry : PRINT_FORMATS) {
-		options.push_back(entry.name);
-	}
-	throw InvalidInputException("\"%s\" is not a valid FORMAT argument, valid options are: %s", name,
-	                            StringUtil::Join(options, ", "));
+	throw InvalidInputException(
+	    "\"%s\" is not a valid FORMAT argument, valid options are: %s", name,
+	    absl::StrJoin(PRINT_FORMATS, ", ",
+	                  [](string *out, const ProfilerPrintFormatEntry &entry) { out->append(entry.name); }));
 }
 
 unique_ptr<TreeRenderer> TreeRenderer::CreateRenderer(const string &name) {

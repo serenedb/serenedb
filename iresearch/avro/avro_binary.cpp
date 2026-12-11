@@ -39,7 +39,7 @@ void AppendLong(string &out, int64_t value) {
 	out.append(const_char_ptr_cast(bytes), size);
 }
 
-void AppendBytes(string &out, const string &value) {
+void AppendBytes(string &out, std::string_view value) {
 	AppendLong(out, NumericCast<int64_t>(value.size()));
 	out += value;
 }
@@ -52,8 +52,8 @@ void StoreBigEndian(uint32_t value, data_ptr_t out) {
 	Store<uint32_t>(BSwapIfLE(value), out);
 }
 
-[[noreturn]] void ThrowCorrupt(BlockCodec codec, const string &detail) {
-	throw InvalidInputException("Avro %s block is corrupt: %s", string(AvroCodecName(codec)), detail);
+[[noreturn]] void ThrowCorrupt(BlockCodec codec, std::string_view detail) {
+	throw InvalidInputException("Avro %s block is corrupt: %s", AvroCodecName(codec), detail);
 }
 
 } // namespace
@@ -71,8 +71,7 @@ optional<BlockCodec> AvroCodecFromName(std::string_view name) {
 	if (name == "zstandard") {
 		return BlockCodec::ZSTD;
 	}
-	throw InvalidInputException("Unknown codec %s, the supported codecs are null, deflate, snappy and zstandard",
-	                            string(name));
+	throw InvalidInputException("Unknown codec %s, the supported codecs are null, deflate, snappy and zstandard", name);
 }
 
 std::string_view AvroCodecName(optional<BlockCodec> codec) {

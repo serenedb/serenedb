@@ -13,6 +13,8 @@
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/common/types/variant/parquet_variant_iterator.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 ArrowTypeExtension::ArrowTypeExtension(string extension_name, string arrow_format,
@@ -57,18 +59,17 @@ bool TypeInfo::operator==(const TypeInfo &other) const {
 }
 
 string ArrowExtensionMetadata::ToString() const {
-	std::ostringstream info;
-	info << "Extension Name: " << extension_name << "\n";
+	auto info = absl::StrCat("Extension Name: ", extension_name, "\n");
 	if (!vendor_name.empty()) {
-		info << "Vendor: " << vendor_name << "\n";
+		absl::StrAppend(&info, "Vendor: ", vendor_name, "\n");
 	}
 	if (!type_name.empty()) {
-		info << "Type: " << type_name << "\n";
+		absl::StrAppend(&info, "Type: ", type_name, "\n");
 	}
 	if (!arrow_format.empty()) {
-		info << "Format: " << arrow_format << "\n";
+		absl::StrAppend(&info, "Format: ", arrow_format, "\n");
 	}
-	return info.str();
+	return info;
 }
 
 string ArrowExtensionMetadata::GetExtensionName() const {
@@ -258,7 +259,7 @@ bool DBConfig::HasArrowExtension(ArrowExtensionMetadata info) const {
 struct ArrowJson {
 	static unique_ptr<ArrowType> GetType(ClientContext &context, const ArrowSchema &schema,
 	                                     const ArrowSchemaMetadata &schema_metadata) {
-		const auto format = string(schema.format);
+		const std::string_view format = schema.format;
 		if (format == "u") {
 			return make_uniq<ArrowType>(LogicalType::JSON(), make_uniq<ArrowStringInfo>(ArrowVariableSizeType::NORMAL));
 		} else if (format == "U") {
@@ -267,7 +268,7 @@ struct ArrowJson {
 		} else if (format == "vu") {
 			return make_uniq<ArrowType>(LogicalType::JSON(), make_uniq<ArrowStringInfo>(ArrowVariableSizeType::VIEW));
 		}
-		throw InvalidInputException("Arrow extension type \"%s\" not supported for arrow.json", format.c_str());
+		throw InvalidInputException("Arrow extension type \"%s\" not supported for arrow.json", format);
 	}
 
 	static void PopulateSchema(DuckDBArrowSchemaHolder &root_holder, ArrowSchema &schema, const LogicalType &type,
@@ -293,7 +294,7 @@ struct ArrowJson {
 struct ArrowBit {
 	static unique_ptr<ArrowType> GetType(ClientContext &context, const ArrowSchema &schema,
 	                                     const ArrowSchemaMetadata &schema_metadata) {
-		const auto format = string(schema.format);
+		const std::string_view format = schema.format;
 		if (format == "z") {
 			return make_uniq<ArrowType>(LogicalType::BIT, make_uniq<ArrowStringInfo>(ArrowVariableSizeType::NORMAL));
 		} else if (format == "Z") {
@@ -302,7 +303,7 @@ struct ArrowBit {
 		} else if (format == "vz") {
 			return make_uniq<ArrowType>(LogicalType::BIT, make_uniq<ArrowStringInfo>(ArrowVariableSizeType::VIEW));
 		}
-		throw InvalidInputException("Arrow extension type \"%s\" not supported for BIT type", format.c_str());
+		throw InvalidInputException("Arrow extension type \"%s\" not supported for BIT type", format);
 	}
 
 	static void PopulateSchema(DuckDBArrowSchemaHolder &root_holder, ArrowSchema &schema, const LogicalType &type,
@@ -326,7 +327,7 @@ struct ArrowBit {
 struct ArrowBignum {
 	static unique_ptr<ArrowType> GetType(ClientContext &context, const ArrowSchema &schema,
 	                                     const ArrowSchemaMetadata &schema_metadata) {
-		const auto format = string(schema.format);
+		const std::string_view format = schema.format;
 		if (format == "z") {
 			return make_uniq<ArrowType>(LogicalType::BIGNUM, make_uniq<ArrowStringInfo>(ArrowVariableSizeType::NORMAL));
 		} else if (format == "Z") {
@@ -335,7 +336,7 @@ struct ArrowBignum {
 		} else if (format == "vz") {
 			return make_uniq<ArrowType>(LogicalType::BIGNUM, make_uniq<ArrowStringInfo>(ArrowVariableSizeType::VIEW));
 		}
-		throw InvalidInputException("Arrow extension type \"%s\" not supported for Bignum", format.c_str());
+		throw InvalidInputException("Arrow extension type \"%s\" not supported for Bignum", format);
 	}
 
 	static void PopulateSchema(DuckDBArrowSchemaHolder &root_holder, ArrowSchema &schema, const LogicalType &type,
@@ -417,7 +418,7 @@ struct ArrowGeometry {
 		// Create the geometry type, with or without CRS
 		auto geo_type = duckdb_crs ? LogicalType::GEOMETRY(*duckdb_crs) : LogicalType::GEOMETRY();
 
-		const auto format = string(schema.format);
+		const std::string_view format = schema.format;
 		if (format == "z") {
 			return make_uniq<ArrowType>(std::move(geo_type), make_uniq<ArrowStringInfo>(ArrowVariableSizeType::NORMAL));
 		}
@@ -428,7 +429,7 @@ struct ArrowGeometry {
 		if (format == "vz") {
 			return make_uniq<ArrowType>(std::move(geo_type), make_uniq<ArrowStringInfo>(ArrowVariableSizeType::VIEW));
 		}
-		throw InvalidInputException("Arrow extension type \"%s\" not supported for geoarrow.wkb", format.c_str());
+		throw InvalidInputException("Arrow extension type \"%s\" not supported for geoarrow.wkb", format);
 	}
 
 	static void WriteCRS(JSONStringWriter &writer, const CoordinateReferenceSystem &crs, ClientContext &context) {
@@ -592,14 +593,14 @@ struct ArrowVariant {
 	//! field order (the buffer walk is positional), so the conversion can normalize by name.
 	static unique_ptr<ArrowType> GetType(ClientContext &context, const ArrowSchema &schema,
 	                                     const ArrowSchemaMetadata &schema_metadata) {
-		if (!schema.format || string(schema.format) != "+s") {
+		if (!schema.format || std::string_view(schema.format) != "+s") {
 			throw InvalidInputException("arrow.parquet.variant column must have a struct storage type, got format '%s'",
 			                            schema.format ? schema.format : "(none)");
 		}
 		idx_t metadata_idx = DConstants::INVALID_INDEX;
 		idx_t value_idx = DConstants::INVALID_INDEX;
 		for (idx_t i = 0; i < NumericCast<idx_t>(schema.n_children); i++) {
-			const string name = schema.children[i]->name ? schema.children[i]->name : "";
+			const std::string_view name = schema.children[i]->name ? schema.children[i]->name : "";
 			if (name == "metadata" && metadata_idx == DConstants::INVALID_INDEX) {
 				metadata_idx = i;
 			} else if (name == "value" && value_idx == DConstants::INVALID_INDEX) {

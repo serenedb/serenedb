@@ -5,6 +5,8 @@
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/common/types/column/column_data_collection_segment.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
 
 #include "iresearch/common/vector_operations/vector_operations.hpp"
@@ -198,8 +200,8 @@ void ColumnDataCollectionSegment::InitializeChunkState(idx_t chunk_index, ChunkM
 	for (const auto column : column_ids) {
 		CollectBlocks(types[column], chunk.vector_data[column], needed);
 	}
-	std::sort(needed.begin(), needed.end());
-	needed.erase(std::unique(needed.begin(), needed.end()), needed.end());
+	absl::c_sort(needed);
+	needed.erase(std::ranges::unique(needed).begin(), needed.end());
 	allocator->InitializeChunkState(state, needed);
 }
 

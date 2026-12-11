@@ -255,8 +255,8 @@ void AppendPrintfInteger(string &out, PrintfInteger value, const PrintfSpecs &sp
 			}
 			break;
 		default:
-			throw InvalidInputException(string("Invalid type specifier \"") + specs.type +
-			                            "\" for formatting a value of type int");
+			throw InvalidInputException(absl::StrCat("Invalid type specifier \"", std::string_view(&specs.type, 1),
+			                                         "\" for formatting a value of type int"));
 		}
 	}
 	auto num_digits = digits.size();
@@ -359,8 +359,8 @@ void AppendPrintfDouble(string &out, double value, const PrintfSpecs &specs) {
 		type = '\0';
 		localized = true;
 	} else if (!IsFloatPresentation(type)) {
-		throw InvalidInputException(string("Invalid type specifier \"") + specs.type +
-		                            "\" for formatting a value of type float");
+		throw InvalidInputException(absl::StrCat("Invalid type specifier \"", std::string_view(&specs.type, 1),
+		                                         "\" for formatting a value of type float"));
 	}
 	string spec = "{:";
 	if (specs.align == FormatAlign::LEFT) {
@@ -378,11 +378,10 @@ void AppendPrintfDouble(string &out, double value, const PrintfSpecs &specs) {
 		spec += '0';
 	}
 	if (specs.width > 0) {
-		spec += std::to_string(specs.width);
+		absl::StrAppend(&spec, specs.width);
 	}
 	if (specs.precision >= 0) {
-		spec += '.';
-		spec += std::to_string(specs.precision);
+		absl::StrAppend(&spec, ".", specs.precision);
 	}
 	if (localized) {
 		spec += 'L';
@@ -585,8 +584,8 @@ void AppendPrintfArgument(string &out, const FormatArgument &arg, PrintfLength l
 			return;
 		}
 		if (specs.type != 's') {
-			throw InvalidInputException(string("Invalid type specifier \"") + specs.type +
-			                            "\" for formatting a value of type string");
+			throw InvalidInputException(absl::StrCat("Invalid type specifier \"", std::string_view(&specs.type, 1),
+			                                         "\" for formatting a value of type string"));
 		}
 		AppendPrintfString(out, arg.string, specs);
 		return;
@@ -658,9 +657,10 @@ idx_t ParseFormatArgId(std::string_view format, idx_t &pos, FormatArgumentIds &i
 	do {
 		pos++;
 	} while (pos < format.size() && (IsFormatNameStart(format[pos]) || IsFormatDigit(format[pos])));
-	auto name = string(format.substr(start, pos - start));
-	throw InvalidInputException("Argument with name \"" + name +
-	                            "\" not found, did you mean to use it as a format specifier (e.g. {:" + name + "})");
+	auto name = format.substr(start, pos - start);
+	throw InvalidInputException(absl::StrCat("Argument with name \"", name,
+	                                         "\" not found, did you mean to use it as a format specifier (e.g. {:",
+	                                         name, "})"));
 }
 
 void ParseFormatDynamicSpec(std::string_view format, idx_t &pos, FormatArgumentIds &ids, string &spec) {
@@ -673,9 +673,7 @@ void ParseFormatDynamicSpec(std::string_view format, idx_t &pos, FormatArgumentI
 		throw InvalidInputException("invalid format string");
 	}
 	pos++;
-	spec += '{';
-	spec += std::to_string(id);
-	spec += '}';
+	absl::StrAppend(&spec, "{", id, "}");
 }
 
 void AppendFormatField(string &out, std::string_view format, idx_t &pos, const vector<FormatArgument> &args,
@@ -788,8 +786,8 @@ void AppendFormatField(string &out, std::string_view format, idx_t &pos, const v
 				type = '\0';
 				break;
 			default:
-				throw InvalidInputException(string("Invalid type specifier \"") + type +
-				                            "\" for formatting a value of type int");
+				throw InvalidInputException(absl::StrCat("Invalid type specifier \"", std::string_view(&type, 1),
+				                                         "\" for formatting a value of type int"));
 			}
 		}
 	} else if (arg.type == FormatArgumentType::DOUBLE) {
@@ -798,14 +796,14 @@ void AppendFormatField(string &out, std::string_view format, idx_t &pos, const v
 			localized = true;
 			type = '\0';
 		} else if (type != '\0' && !IsFloatPresentation(type)) {
-			throw InvalidInputException(string("Invalid type specifier \"") + type +
-			                            "\" for formatting a value of type float");
+			throw InvalidInputException(absl::StrCat("Invalid type specifier \"", std::string_view(&type, 1),
+			                                         "\" for formatting a value of type float"));
 		}
 	} else {
 		separator = '\0';
 		if (arg.type == FormatArgumentType::STRING && type != '\0' && type != 's') {
-			throw InvalidInputException(string("Invalid type specifier \"") + type +
-			                            "\" for formatting a value of type string");
+			throw InvalidInputException(absl::StrCat("Invalid type specifier \"", std::string_view(&type, 1),
+			                                         "\" for formatting a value of type string"));
 		}
 	}
 	if (localized) {
@@ -814,12 +812,7 @@ void AppendFormatField(string &out, std::string_view format, idx_t &pos, const v
 	if (type != '\0') {
 		spec += type;
 	}
-	string field = "{" + std::to_string(arg_index);
-	if (!spec.empty()) {
-		field += ':';
-		field += spec;
-	}
-	field += '}';
+	auto field = absl::StrCat("{", arg_index, spec.empty() ? "" : ":", spec, "}");
 	WithFmtErrors([&]() {
 		fmt::vformat_to(std::back_inserter(out), GroupingLocale(localized ? separator : '\0'), fmt::string_view(field),
 		                fmt_args);

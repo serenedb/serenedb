@@ -6,8 +6,10 @@
 #include "iresearch/common/limits.hpp"
 #include "iresearch/main/attached_database.hpp"
 #include "iresearch/parser/keyword_helper.hpp"
+
+#include <absl/strings/str_cat.h>
+
 #include <algorithm>
-#include <sstream>
 
 namespace duckdb {
 
@@ -68,18 +70,11 @@ unique_ptr<CreateInfo> TypeCatalogEntry::GetInfo() const {
 }
 
 string TypeCatalogEntry::ToSQL() const {
-	duckdb::stringstream ss;
-	ss << "CREATE TYPE ";
-	ss << SQLIdentifier(name);
-	ss << " AS ";
-
 	// Strip off the potential alias so ToString doesn't just output the alias
 	auto user_type_copy = user_type.WithAlias("");
 	D_ASSERT(user_type_copy.GetAlias().empty());
 
-	ss << user_type_copy.ToString();
-	ss << ";";
-	return ss.str();
+	return absl::StrCat("CREATE TYPE ", SQLIdentifier::ToString(name), " AS ", user_type_copy.ToString(), ";");
 }
 
 } // namespace duckdb

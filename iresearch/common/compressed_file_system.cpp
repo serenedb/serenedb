@@ -4,6 +4,8 @@
 #include "iresearch/formats/block_codecs.hpp"
 #include "iresearch/main/client_context.hpp"
 
+#include <absl/strings/str_cat.h>
+
 #define ZLIB_CONST
 #include <zlib.h>
 
@@ -213,7 +215,7 @@ CompressedFile::~CompressedFile() {
 			try {
 				const auto logger = child_handle->logger;
 				if (logger) {
-					DUCKDB_LOG_ERROR(logger, "CompressedFile::~CompressedFile()\t\t" + data.Message());
+					DUCKDB_LOG_ERROR(logger, absl::StrCat("CompressedFile::~CompressedFile()\t\t", data.Message()));
 				}
 			} catch (...) { // NOLINT
 			}

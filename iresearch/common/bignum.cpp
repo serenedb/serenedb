@@ -3,6 +3,8 @@
 #include "iresearch/common/printer.hpp"
 #include "iresearch/common/to_string.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 BignumIntermediate::BignumIntermediate(const bignum_t &value) {
 	is_negative = (value.data.GetData()[0] & 0x80) == 0;
@@ -238,15 +240,9 @@ void BignumIntermediate::NegateInPlace() {
 string ProduceOverUnderFlowError(bool is_result_negative, idx_t actual_start, idx_t data_size) {
 	// We must throw an error, usually we should print the numbers, but I have a feeling that it won't be possible
 	// here.
-	std::ostringstream error;
-	if (is_result_negative) {
-		error << "Underflow ";
-	} else {
-		error << "Overflow ";
-	}
-	error << "in Bignum Operation. A Bignum can hold max " << Bignum::MAX_DATA_SIZE
-	      << " data bytes. Current bignum has " << data_size - actual_start << " bytes.";
-	return error.str();
+	return absl::StrCat(is_result_negative ? "Underflow" : "Overflow",
+	                    " in Bignum Operation. A Bignum can hold max ", Bignum::MAX_DATA_SIZE,
+	                    " data bytes. Current bignum has ", data_size - actual_start, " bytes.");
 }
 
 string_t BignumIntermediate::Add(StringHeap &heap, const BignumIntermediate &lhs, const BignumIntermediate &rhs) {

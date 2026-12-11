@@ -20,6 +20,8 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/internal/memutil.h>
 #include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 #include <absl/strings/str_split.h>
 #include <algorithm>
 #include <cctype>
@@ -49,7 +51,7 @@ uint8_t StringUtil::GetHexValue(char c) {
 	auto index = static_cast<uint8_t>(c);
 	uint8_t value = index > 102 ? 255 : hex_lookup[index];
 	if (value == 255) {
-		throw InvalidInputException("Invalid input for hex digit: %s", string(1, c));
+		throw InvalidInputException("Invalid input for hex digit: %s", std::string_view(&c, 1));
 	}
 	return value;
 }
@@ -110,10 +112,7 @@ void StringUtil::RTrim(string &str) {
 }
 
 void StringUtil::RTrim(string &str, std::string_view chars_to_trim) {
-	str.erase(
-	    find_if(str.rbegin(), str.rend(), [&chars_to_trim](char ch) { return chars_to_trim.find(ch) == string::npos; })
-	        .base(),
-	    str.end());
+	str.erase(str.find_last_not_of(chars_to_trim) + 1);
 }
 
 void StringUtil::Trim(string &str) {
@@ -151,11 +150,14 @@ bool StringUtil::FindNextPrefix(string &prefix) {
 }
 
 string StringUtil::Repeat(std::string_view str, idx_t n) {
-	std::ostringstream os;
-	for (idx_t i = 0; i < n; i++) {
-		os << str;
-	}
-	return (os.str());
+	string result;
+	result.resize_and_overwrite(str.size() * n, [&](char *buffer, size_t size) {
+		for (size_t offset = 0; offset < size; offset += str.size()) {
+			std::memcpy(buffer + offset, str.data(), str.size());
+		}
+		return size;
+	});
+	return result;
 }
 
 namespace string_util_internal {
@@ -260,28 +262,16 @@ vector<string> StringUtil::SplitWithParentheses(std::string_view str, char delim
 }
 
 string StringUtil::Join(const vector<Identifier> &input, const string &separator) {
-	return StringUtil::Join(input, input.size(), separator,
-	                        [](const Identifier &id) { return id.GetIdentifierName(); });
+	return absl::StrJoin(input, separator,
+	                     [](string *out, const Identifier &id) { out->append(id.GetIdentifierName()); });
 }
 
 string StringUtil::Join(const vector<string> &input, std::string_view separator) {
-	return StringUtil::Join(input, input.size(), separator, [](std::string_view s) { return s; });
+	return absl::StrJoin(input, separator);
 }
 
 string StringUtil::Join(const set<string> &input, std::string_view separator) {
-	// The result
-	std::string result;
-
-	auto it = input.begin();
-	while (it != input.end()) {
-		result += *it;
-		it++;
-		if (it == input.end()) {
-			break;
-		}
-		result += separator;
-	}
-	return result;
+	return absl::StrJoin(input, separator);
 }
 
 string StringUtil::BytesToHumanReadableString(idx_t bytes, idx_t multiplier) {
@@ -301,11 +291,11 @@ string StringUtil::BytesToHumanReadableString(idx_t bytes, idx_t multiplier) {
 		if (array[i]) {
 			// Map 0 -> 0 and (multiplier-1) -> 9
 			idx_t fractional_part = (array[i - 1] * 10) / multiplier;
-			return to_string(array[i]) + "." + to_string(fractional_part) + " " + unit[sel][i];
+			return absl::StrCat(array[i], ".", fractional_part, " ", unit[sel][i]);
 		}
 	}
 
-	return to_string(array[0]) + (bytes == 1 ? " byte" : " bytes");
+	return absl::StrCat(array[0], bytes == 1 ? " byte" : " bytes");
 }
 
 string StringUtil::FormatTiming(double seconds) {
@@ -345,7 +335,8 @@ string StringUtil::StripOuterParens(string text) {
 		if (!wraps || depth != 0 || in_quote) {
 			break;
 		}
-		text = text.substr(1, text.size() - 2);
+		text.pop_back();
+		text.erase(0, 1);
 	}
 	return text;
 }
@@ -364,13 +355,13 @@ string StringUtil::TryParseFormattedBytes(const string &arg, idx_t &result) {
 	if (idx == num_start) {
 		return "Memory must have a number (e.g. 1GB)";
 	}
-	auto number = arg.substr(num_start, idx - num_start);
+	auto number = std::string_view(arg).substr(num_start, idx - num_start);
 
 	// try to parse the number
 	double limit;
 	bool success = TryCast::Operation<string_t, double>(string_t(number.data(), number.size()), limit);
 	if (!success) {
-		return StringUtil::Format("Invalid memory limit: '%s'", number);
+		return absl::StrCat("Invalid memory limit: '", number, "'");
 	}
 
 	// now parse the memory limit unit (e.g. bytes, gb, etc)
@@ -386,7 +377,7 @@ string StringUtil::TryParseFormattedBytes(const string &arg, idx_t &result) {
 		return "Memory cannot be negative";
 	}
 
-	string unit = StringUtil::Lower(arg.substr(start, idx - start));
+	string unit = StringUtil::Lower(std::string_view(arg).substr(start, idx - start));
 	idx_t multiplier;
 	if (unit == "byte" || unit == "bytes" || unit == "b") {
 		multiplier = 1;
@@ -407,9 +398,8 @@ string StringUtil::TryParseFormattedBytes(const string &arg, idx_t &result) {
 	} else if (unit == "tib") {
 		multiplier = 1024LL * 1024LL * 1024LL * 1024LL;
 	} else {
-		return StringUtil::Format("Unknown unit for memory: '%s' (expected: KB, MB, GB, TB for 1000^i units or KiB, "
-		                          "MiB, GiB, TiB for 1024^i units)",
-		                          unit);
+		return absl::StrCat("Unknown unit for memory: '", unit,
+		                    "' (expected: KB, MB, GB, TB for 1000^i units or KiB, MiB, GiB, TiB for 1024^i units)");
 	}
 
 	// Make sure the result is not greater than `idx_t` max value
@@ -444,23 +434,22 @@ string StringUtil::Lower(std::string_view str) {
 }
 
 string StringUtil::Title(std::string_view str) {
-	string copy;
-	bool first_character = true;
-	for (auto c : str) {
-		bool is_alpha = StringUtil::CharacterIsAlpha(c);
-		if (is_alpha) {
-			if (first_character) {
-				copy += StringUtil::CharacterToUpper(c);
+	string result;
+	result.resize_and_overwrite(str.size(), [&](char *buffer, size_t size) {
+		bool first_character = true;
+		for (size_t i = 0; i < size; i++) {
+			const auto c = str[i];
+			if (StringUtil::CharacterIsAlpha(c)) {
+				buffer[i] = first_character ? StringUtil::CharacterToUpper(c) : StringUtil::CharacterToLower(c);
 				first_character = false;
 			} else {
-				copy += StringUtil::CharacterToLower(c);
+				buffer[i] = c;
+				first_character = true;
 			}
-		} else {
-			first_character = true;
-			copy += c;
 		}
-	}
-	return copy;
+		return size;
+	});
+	return result;
 }
 
 bool StringUtil::IsLower(std::string_view str) {
@@ -544,7 +533,7 @@ vector<string> StringUtil::TopNStrings(vector<pair<string, double>> scores, idx_
 	if (scores.empty()) {
 		return vector<string>();
 	}
-	sort(scores.begin(), scores.end(), [](const pair<string, double> &a, const pair<string, double> &b) -> bool {
+	absl::c_sort(scores, [](const pair<string, double> &a, const pair<string, double> &b) -> bool {
 		if (a.second != b.second) {
 			return a.second > b.second;
 		}
@@ -652,7 +641,7 @@ vector<string> StringUtil::TopNLevenshtein(const vector<string> &strings, std::s
 	scores.reserve(strings.size());
 	for (auto &str : strings) {
 		if (target.size() < str.size()) {
-			scores.emplace_back(str, SimilarityScore(str.substr(0, target.size()), target));
+			scores.emplace_back(str, SimilarityScore(std::string_view(str).substr(0, target.size()), target));
 		} else {
 			scores.emplace_back(str, SimilarityScore(str, target));
 		}
@@ -683,7 +672,7 @@ string StringUtil::CandidatesMessage(const vector<string> &candidates, std::stri
 			if (i > 0) {
 				result_str += ", ";
 			}
-			result_str += "\"" + candidates[i] + "\"";
+			absl::StrAppend(&result_str, "\"", candidates[i], "\"");
 		}
 	}
 	return result_str;
@@ -759,8 +748,8 @@ string StringUtil::ValidateJSON(const char *data, const idx_t &len) {
 	thread_local JSONTreeParser parser(JSON_TYPE_READ_FLAGS);
 	JSONParseError error;
 	if (!parser.IsValid(data, len, error)) {
-		return StringUtil::Format("Malformed JSON at byte %lld of input: %s. Input: \"%s\"", error.position,
-		                          error.message, string(data, len));
+		return absl::StrCat("Malformed JSON at byte ", error.position, " of input: ", error.message, ". Input: \"",
+		                    std::string_view(data, len), "\"");
 	}
 	return string();
 }
@@ -885,10 +874,13 @@ void StringUtil::URLEncodeBuffer(const char *input, idx_t input_size, char *outp
 }
 
 string StringUtil::URLEncode(std::string_view input, bool encode_slash) {
-	idx_t result_size = URLEncodeSize(input.data(), input.size(), encode_slash);
-	auto result_data = make_uniq_array<char>(result_size);
-	URLEncodeBuffer(input.data(), input.size(), result_data.get(), encode_slash);
-	return string(result_data.get(), result_size);
+	const auto result_size = URLEncodeSize(input.data(), input.size(), encode_slash);
+	string result;
+	result.resize_and_overwrite(result_size, [&](char *buffer, size_t size) {
+		URLEncodeBuffer(input.data(), input.size(), buffer, encode_slash);
+		return size;
+	});
+	return result;
 }
 
 template <class OP>
@@ -918,7 +910,7 @@ void StringUtil::URLDecodeBuffer(const char *input, idx_t input_size, char *outp
 	URLDecodeInternal<URLEncodeWrite>(input, input_size, output, plus_to_space);
 	if (!Utf8Proc::IsValid(output_start, NumericCast<idx_t>(output - output_start))) {
 		throw InvalidInputException("Failed to decode string \"%s\" using URL decoding - decoded value is invalid UTF8",
-		                            string(input, input_size));
+		                            std::string_view(input, input_size));
 	}
 }
 
@@ -929,10 +921,9 @@ void StringUtil::SkipBOM(const char *buffer_ptr, const idx_t &buffer_size, idx_t
 }
 
 string StringUtil::URLDecode(std::string_view input, bool plus_to_space) {
-	idx_t result_size = URLDecodeSize(input.data(), input.size(), plus_to_space);
-	auto result_data = make_uniq_array<char>(result_size);
-	URLDecodeBuffer(input.data(), input.size(), result_data.get(), plus_to_space);
-	return string(result_data.get(), result_size);
+	string result(URLDecodeSize(input.data(), input.size(), plus_to_space), '\0');
+	URLDecodeBuffer(input.data(), input.size(), result.data(), plus_to_space);
+	return result;
 }
 
 } // namespace duckdb

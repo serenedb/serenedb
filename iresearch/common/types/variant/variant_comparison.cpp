@@ -14,7 +14,7 @@ constexpr int64_t NANOS_PER_DAY = 86400LL * NANOS_PER_SEC;
 
 //! Build a number key from a sign, the decimal digits of the magnitude (no leading zeros, as e.g.
 //! produced by Uhugeint::ToString) and a base-10 scale (value = magnitude / 10^scale)
-VariantNumberKey BuildNumberKey(bool negative, const string &magnitude_digits, int64_t scale) {
+VariantNumberKey BuildNumberKey(bool negative, std::string_view magnitude_digits, int64_t scale) {
 	VariantNumberKey key;
 	// find the first non-zero digit (magnitude strings have no leading zeros, but be defensive)
 	idx_t first = 0;
@@ -183,7 +183,7 @@ VariantNumberKey VariantGetNumberKey(VariantLogicalType type_id, const VariantNo
 		const auto decimal_string = Bignum::BignumToVarchar(bignum_t(bignum_blob));
 		const bool negative = !decimal_string.empty() && decimal_string[0] == '-';
 		const idx_t offset = negative ? 1 : 0;
-		return BuildNumberKey(negative, decimal_string.substr(offset), 0);
+		return BuildNumberKey(negative, std::string_view(decimal_string).substr(offset), 0);
 	}
 	// integer types - use the native width for the magnitude, only widening to 128-bit when necessary
 	case VariantLogicalType::INT8:

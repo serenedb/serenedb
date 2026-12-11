@@ -13,6 +13,8 @@
 #include "vergesort.h"
 #include "ska_sort.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 //===--------------------------------------------------------------------===//
@@ -214,8 +216,7 @@ struct SkaExtractKey {
 	}
 
 	bool ByteIsSkippable(const idx_t &offset) const {
-		return std::find(sort_skippable_bytes.begin(), sort_skippable_bytes.end(), offset) !=
-		       sort_skippable_bytes.end();
+		return absl::c_linear_search(sort_skippable_bytes, offset);
 	}
 
 	bool Interrupted() const {

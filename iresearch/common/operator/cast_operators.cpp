@@ -32,6 +32,8 @@
 #include "iresearch/common/serializer/binary_deserializer.hpp"
 #include "iresearch/common/serializer/memory_stream.hpp"
 
+#include <absl/strings/str_cat.h>
+
 #include <cctype>
 #include <cmath>
 #include <cstdlib>
@@ -1007,7 +1009,7 @@ bool TryCast::Operation(string_t input, double &result, bool strict) {
 template <>
 bool TryCastErrorMessageCommaSeparated::Operation(string_t input, float &result, CastParameters &parameters) {
 	if (!TryParseNumber(input, result, parameters.strict, ',')) {
-		HandleCastError::AssignError(StringUtil::Format("Could not cast string to float: \"%s\"", input.GetString()),
+		HandleCastError::AssignError(absl::StrCat("Could not cast string to float: \"", input.AsView(), "\""),
 		                             parameters);
 		return false;
 	}
@@ -1017,7 +1019,7 @@ bool TryCastErrorMessageCommaSeparated::Operation(string_t input, float &result,
 template <>
 bool TryCastErrorMessageCommaSeparated::Operation(string_t input, double &result, CastParameters &parameters) {
 	if (!TryParseNumber(input, result, parameters.strict, ',')) {
-		HandleCastError::AssignError(StringUtil::Format("Could not cast string to double: \"%s\"", input.GetString()),
+		HandleCastError::AssignError(absl::StrCat("Could not cast string to double: \"", input.AsView(), "\""),
 		                             parameters);
 		return false;
 	}

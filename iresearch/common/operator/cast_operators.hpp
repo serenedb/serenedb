@@ -61,11 +61,7 @@ struct TryCastErrorMessageCommaSeparated {
 };
 
 inline string CastStringExceptionText(std::string_view input, std::string_view target) {
-	string text = "Could not convert string '";
-	text.append(input);
-	text += "' to ";
-	text += target;
-	return text;
+	return absl::StrCat("Could not convert string '", input, "' to ", target);
 }
 
 template <class SRC, class DST>

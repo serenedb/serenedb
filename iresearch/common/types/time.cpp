@@ -10,6 +10,8 @@
 #include "iresearch/common/operator/multiply.hpp"
 #include "iresearch/common/exception/conversion_exception.hpp"
 
+#include <absl/strings/str_cat.h>
+
 #include <cctype>
 #include <cstring>
 
@@ -327,9 +329,8 @@ dtime_t Time::NormalizeTimeTZ(dtime_tz_t timetz) {
 }
 
 string Time::ConversionError(const string &str) {
-	return StringUtil::Format("time field value out of range: \"%s\", "
-	                          "expected format is ([YYYY-MM-DD ]HH:MM:SS[.MS])",
-	                          str);
+	return absl::StrCat("time field value out of range: \"", str,
+	                    "\", expected format is ([YYYY-MM-DD ]HH:MM:SS[.MS])");
 }
 
 string Time::ConversionError(string_t str) {

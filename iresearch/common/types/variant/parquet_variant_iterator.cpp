@@ -13,6 +13,8 @@
 #include "iresearch/common/types/interval.hpp"
 #include "utf8proc_wrapper.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
 #include <cmath>
 #include <set>
@@ -621,8 +623,8 @@ ParquetArrayIterator ParquetVariantNode::GetArrayChildren() const {
 // ParquetObjectIterator
 //===--------------------------------------------------------------------===//
 void ParquetObjectIterator::Finalize() {
-	std::sort(ordered_entries.begin(), ordered_entries.end(),
-	          [](const ParquetObjectEntry &a, const ParquetObjectEntry &b) { return a.key < b.key; });
+	absl::c_sort(ordered_entries,
+	             [](const ParquetObjectEntry &a, const ParquetObjectEntry &b) { return a.key < b.key; });
 }
 
 ParquetObjectIterator::ParquetObjectIterator(const ParquetVariantIterator &state, const ShreddedGroupView &view,

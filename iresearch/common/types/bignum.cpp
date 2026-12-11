@@ -4,6 +4,9 @@
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/typedefs.hpp"
+
+#include <absl/algorithm/container.h>
+
 #include <cmath>
 
 namespace duckdb {
@@ -131,7 +134,7 @@ static void IncrementDecimalString(string &digits) {
 		carry = digit / 10;
 	}
 	if (carry) {
-		digits = "1" + digits;
+		digits.insert(0, "1");
 	}
 }
 
@@ -359,7 +362,7 @@ string Bignum::BignumToVarchar(const bignum_t &blob) {
 		decimal_string += '-';
 	}
 	// Reverse the string to get the correct decimal representation
-	std::reverse(decimal_string.begin(), decimal_string.end());
+	absl::c_reverse(decimal_string);
 	return decimal_string;
 }
 

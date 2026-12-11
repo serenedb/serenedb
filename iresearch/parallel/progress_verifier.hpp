@@ -97,7 +97,7 @@ private:
 	void Sample(Pipeline &pipeline, PipelineTrace &trace, bool is_final);
 	void VerifyRun(PipelineTrace &trace);
 	void AddViolation(const PipelineTrace &trace, ProgressInvariant invariant, const string &operator_name,
-	                  const string &detail);
+	                  string detail);
 	bool IsIgnored(const Violation &violation) const;
 	static bool FailsQuery(ProgressInvariant invariant);
 

@@ -12,6 +12,7 @@
 #include "iresearch/storage/buffer_manager.hpp"
 #include "mbedtls_wrapper.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
 #include <algorithm>
 #include <bit>
@@ -1466,7 +1467,7 @@ void ExternalFileCache::Prefetch(InputFile &file, std::span<FileRange> ranges, E
 		}
 		ranges = ranges.first(kept);
 	}
-	std::sort(ranges.begin(), ranges.end(), [](const FileRange &l, const FileRange &r) { return l.offset < r.offset; });
+	absl::c_sort(ranges, [](const FileRange &l, const FileRange &r) { return l.offset < r.offset; });
 	const auto piece = PieceBlocks(file);
 	const auto pieces = [&](idx_t first, idx_t last) {
 		return (last - first + piece) / piece;

@@ -7,9 +7,11 @@
 #include "iresearch/parallel/pipeline.hpp"
 #include "iresearch/planner/logical_operator.hpp"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <absl/strings/str_replace.h>
+#include <absl/strings/str_split.h>
 
 namespace duckdb {
 
@@ -33,13 +35,13 @@ void CompactTreeRenderer::RenderProfiler(const QueryProfiler &profiler, BaseTree
 	stats.push_back(StringUtil::Format("time=%.4fs", total_time));
 	auto bytes_read = deterministic ? 0 : metrics.GetBytesRead();
 	if (bytes_read > 0) {
-		stats.push_back("read=" + StringUtil::BytesToHumanReadableString(bytes_read, 1000));
+		stats.push_back(absl::StrCat("read=", StringUtil::BytesToHumanReadableString(bytes_read, 1000)));
 	}
 	auto bytes_written = deterministic ? 0 : metrics.GetBytesWritten();
 	if (bytes_written > 0) {
-		stats.push_back("written=" + StringUtil::BytesToHumanReadableString(bytes_written, 1000));
+		stats.push_back(absl::StrCat("written=", StringUtil::BytesToHumanReadableString(bytes_written, 1000)));
 	}
-	ss << "QUERY (" << StringUtil::Join(stats, ", ") << ")\n";
+	ss << "QUERY (" << absl::StrJoin(stats, ", ") << ")\n";
 	profiler.RenderProfilingNodeTree(*this, ss);
 }
 
@@ -49,16 +51,14 @@ void CompactTreeRenderer::ToStreamInternal(RenderTree &root, BaseTreeRenderer &s
 
 //! Collapse a (possibly multi-line) property value onto one line, quoted when it holds a separator, a brace or a quote
 static string CompactValue(const string &value) {
-	auto lines = StringUtil::Split(value, "\n");
-	vector<string> parts;
-	for (auto &line : lines) {
-		auto trimmed = line;
-		StringUtil::Trim(trimmed);
+	vector<std::string_view> parts;
+	for (std::string_view line : absl::StrSplit(value, '\n', absl::SkipEmpty())) {
+		auto trimmed = absl::StripAsciiWhitespace(line);
 		if (!trimmed.empty()) {
-			parts.push_back(std::move(trimmed));
+			parts.push_back(trimmed);
 		}
 	}
-	auto joined = StringUtil::Join(parts, ", ");
+	auto joined = absl::StrJoin(parts, ", ");
 	if (joined.find_first_of(";{}\"") == string::npos) {
 		return joined;
 	}
@@ -118,32 +118,32 @@ void CompactTreeRenderer::RenderRecursive(RenderTree &tree, BaseTreeRenderer &ss
 		if (entry.second.empty()) {
 			continue;
 		}
-		auto display_key = key;
-		if (StringUtil::StartsWith(display_key, "__")) {
-			display_key = StringUtil::Title(StringUtil::Replace(StringUtil::Replace(display_key, "__", ""), "_", " "));
-		}
+		auto display_key = StringUtil::StartsWith(key, "__")
+		                       ? StringUtil::Title(StringUtil::Replace(StringUtil::Replace(key, "__", ""), "_", " "))
+		                       : key;
 		if (entry.second.IsStructured()) {
 			structured.emplace_back(std::move(display_key), entry.second);
 			continue;
 		}
 		auto value = ValueText(entry.second, deterministic);
 		if (key == RenderTreeNode::CARDINALITY) {
-			stats.push_back("rows=" + value);
+			stats.push_back(absl::StrCat("rows=", value));
 		} else if (key == RenderTreeNode::ESTIMATED_CARDINALITY) {
-			stats.push_back("est=" + value);
+			stats.push_back(absl::StrCat("est=", value));
 		} else if (key == RenderTreeNode::TIMING) {
-			stats.push_back("time=" + (deterministic ? StringUtil::Format("%.6fs", 0.0) : value));
+			stats.push_back(
+			    absl::StrCat("time=", deterministic ? std::string_view("0.000000s") : std::string_view(value)));
 		} else {
-			properties.push_back(display_key + ": " + CompactValue(value));
+			properties.push_back(absl::StrCat(display_key, ": ", CompactValue(value)));
 		}
 	}
 
 	ss << string(depth * 2, ' ') << node.name;
 	if (!stats.empty()) {
-		ss << " (" << StringUtil::Join(stats, ", ") << ")";
+		ss << " (" << absl::StrJoin(stats, ", ") << ")";
 	}
 	if (!properties.empty()) {
-		ss << " " << StringUtil::Join(properties, "; ");
+		ss << " " << absl::StrJoin(properties, "; ");
 	}
 	ss << '\n';
 	for (auto &entry : structured) {

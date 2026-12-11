@@ -10,6 +10,9 @@
 #include "iresearch/main/database.hpp"
 #include "utf8proc_wrapper.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 constexpr LogLevel DefaultLogType::LEVEL;
@@ -38,12 +41,12 @@ FileSystemLogType::FileSystemLogType() : LogType(NAME, LEVEL, GetLogType()) {
 
 // FIXME: Manual JSON strings are not winning any style points
 string FileSystemLogType::ConstructLogMessage(const FileHandle &handle, std::string_view op, int64_t bytes, idx_t pos) {
-	return StringUtil::Format("{\"fs\":\"%s\",\"path\":\"%s\",\"op\":\"%s\",\"bytes\":\"%lld\",\"pos\":\"%llu\"}",
-	                          handle.file_system.GetName(), handle.path, op, bytes, pos);
+	return absl::StrCat("{\"fs\":\"", handle.file_system.GetName(), "\",\"path\":\"", handle.path, "\",\"op\":\"", op,
+	                    "\",\"bytes\":\"", bytes, "\",\"pos\":\"", pos, "\"}");
 }
 string FileSystemLogType::ConstructLogMessage(const FileHandle &handle, std::string_view op) {
-	return StringUtil::Format("{\"fs\":\"%s\",\"path\":\"%s\",\"op\":\"%s\"}", handle.file_system.GetName(),
-	                          handle.path, op);
+	return absl::StrCat("{\"fs\":\"", handle.file_system.GetName(), "\",\"path\":\"", handle.path, "\",\"op\":\"", op,
+	                    "\"}");
 }
 
 LogicalType FileSystemLogType::GetLogType() {
@@ -227,12 +230,10 @@ LogicalType AdaptiveFilterLogType::GetLogType() {
 string AdaptiveFilterLogType::ConstructLogMessage(const char *event, std::string_view file_path,
                                                   const vector<idx_t> &permutation,
                                                   const vector<pair<string, string>> &info) {
-	auto permutation_str =
-	    "[" + StringUtil::Join(permutation, permutation.size(), ", ", [](idx_t v) { return to_string(v); }) + "]";
 	child_list_t<Value> child_list = {
 	    {"event", Value(event)},
 	    {"file_path", Value(file_path)},
-	    {"permutation", Value(std::move(permutation_str))},
+	    {"permutation", Value(absl::StrCat("[", absl::StrJoin(permutation, ", "), "]"))},
 	    {"info", StringPairIterableToMap(info)},
 	};
 	return Value::STRUCT(std::move(child_list)).ToString();

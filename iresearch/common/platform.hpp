@@ -7,7 +7,11 @@
 //===----------------------------------------------------------------------===//
 
 #pragma once
+
+#include <absl/strings/str_cat.h>
+
 #include <string>
+#include <string_view>
 
 // duplicated from string_util.h to avoid linking issues
 #ifndef DUCKDB_QUOTE_DEFINE
@@ -42,15 +46,15 @@ std::string DuckDBPlatform() { // NOLINT: allow definition in header
 	// DuckDB-Wasm requires CUSTOM_PLATFORM to be defined
 	static_assert(0, "DUCKDB_WASM_VERSION should rely on CUSTOM_PLATFORM being provided");
 #endif
-	std::string os = "linux";
+	std::string_view os = "linux";
 #if INTPTR_MAX == INT64_MAX
-	std::string arch = "amd64";
+	std::string_view arch = "amd64";
 #elif INTPTR_MAX == INT32_MAX
-	std::string arch = "i686";
+	std::string_view arch = "i686";
 #else
 #error Unknown pointer size or missing size macros!
 #endif
-	std::string postfix = "";
+	std::string_view postfix;
 
 #ifdef _WIN32
 	os = "windows";
@@ -83,7 +87,7 @@ std::string DuckDBPlatform() { // NOLINT: allow definition in header
 #ifdef DUCKDB_PLATFORM_RTOOLS
 	postfix = "_mingw";
 #endif
-	return os + "_" + arch + postfix;
+	return absl::StrCat(os, "_", arch, postfix);
 #endif
 }
 

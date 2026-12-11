@@ -11,6 +11,8 @@
 
 #include "simdutf.h"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 constexpr const char *Blob::HEX_TABLE;
@@ -69,27 +71,25 @@ void Blob::ToString(string_t blob, char *output) {
 }
 
 string Blob::ToString(string_t blob) {
-	auto str_len = GetStringSize(blob);
-	auto buffer = make_unsafe_uniq_array_uninitialized<char>(str_len);
-	Blob::ToString(blob, buffer.get());
-	return string(buffer.get(), str_len);
+	string result;
+	result.resize_and_overwrite(GetStringSize(blob), [&](char *buffer, size_t size) {
+		Blob::ToString(blob, buffer);
+		return size;
+	});
+	return result;
 }
 
 static string BlobTextError(string_t str, const TextParsed &parsed) {
 	switch (parsed.failure) {
 	case TextFailure::UNTERMINATED:
-		return StringUtil::Format("Invalid hex escape code encountered in string -> blob conversion of "
-		                          "string \"%s\": unterminated escape code at end of blob",
-		                          str.GetString());
+		return absl::StrCat("Invalid hex escape code encountered in string -> blob conversion of string \"",
+		                    str.AsView(), "\": unterminated escape code at end of blob");
 	case TextFailure::ESCAPE:
-		return StringUtil::Format(
-		    "Invalid hex escape code encountered in string -> blob conversion of string \"%s\": %s", str.GetString(),
-		    string(str.GetData() + parsed.position, 4));
+		return absl::StrCat("Invalid hex escape code encountered in string -> blob conversion of string \"",
+		                    str.AsView(), "\": ", std::string_view(str.GetData() + parsed.position, 4));
 	default:
-		return StringUtil::Format(
-		    "Invalid byte encountered in STRING -> BLOB conversion of string \"%s\". All non-ascii characters "
-		    "must be escaped with hex codes (e.g. \\xAA)",
-		    str.GetString());
+		return absl::StrCat("Invalid byte encountered in STRING -> BLOB conversion of string \"", str.AsView(),
+		                    "\". All non-ascii characters must be escaped with hex codes (e.g. \\xAA)");
 	}
 }
 
@@ -136,10 +136,9 @@ string Blob::ToBlob(string_t str) {
 }
 
 string Blob::ToBlob(string_t str, CastParameters &parameters) {
-	auto blob_len = GetBlobSize(str, parameters);
-	auto buffer = make_unsafe_uniq_array_uninitialized<char>(blob_len);
-	Blob::ToBlob(str, data_ptr_cast(buffer.get()));
-	return string(buffer.get(), blob_len);
+	string result(GetBlobSize(str, parameters), '\0');
+	Blob::ToBlob(str, data_ptr_cast(result.data()));
+	return result;
 }
 
 string Blob::ToBase64(string_t blob) {
@@ -181,7 +180,7 @@ string Blob::FromBase64(string_t blob) {
 		return success ? size : 0;
 	});
 	if (!success) {
-		throw ConversionException("Could not decode string \"%s\" as base64", blob.GetString());
+		throw ConversionException("Could not decode string \"%s\" as base64", blob.AsView());
 	}
 	return result;
 }

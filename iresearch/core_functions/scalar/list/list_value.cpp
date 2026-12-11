@@ -16,6 +16,8 @@
 #include "iresearch/parser/tableref/at_clause.hpp"
 #include "iresearch/planner/expression/bound_case_expression.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 namespace {
@@ -295,10 +297,11 @@ unique_ptr<FunctionData> UnpivotBind(BindScalarFunctionInput &input) {
 				if (k == i) {
 					error_index = list_arguments.size();
 				}
-				list_arguments += arguments[k]->ToString() + " " + arguments[k]->GetReturnType().ToString();
+				absl::StrAppend(&list_arguments, arguments[k]->ToString(), " ",
+				                arguments[k]->GetReturnType().ToString());
 			}
-			auto error = StringUtil::Format("Cannot unpivot columns of types %s and %s - an explicit cast is required",
-			                                child_type.ToString(), arg_type.ToString());
+			auto error = absl::StrCat("Cannot unpivot columns of types ", child_type.ToString(), " and ",
+			                          arg_type.ToString(), " - an explicit cast is required");
 			throw BinderException(arguments[i]->GetQueryLocation(),
 			                      QueryErrorContext::Format(list_arguments, error, error_index, false));
 		}

@@ -21,6 +21,10 @@
 #include "iresearch/logging/log_manager.hpp"
 #include "iresearch/common/multi_file/multi_file_list.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_format.h>
+#include <absl/strings/str_split.h>
+
 #include <algorithm>
 #include <climits>
 #include <cstddef>
@@ -271,8 +275,7 @@ public:
 
 static void CloseFileAndAppendError(int fd, string &extended_error) {
 	if (close(fd) == -1) {
-		extended_error += ". Also, failed closing file: ";
-		extended_error += strerror(errno);
+		absl::StrAppend(&extended_error, ". Also, failed closing file: ", strerror(errno));
 	}
 }
 
@@ -383,7 +386,7 @@ static void TryAcquireFileLock(FileSystem &fs, int fd, const string &path, FileO
 		} else {
 			auto process = ProcessUtil::GetProcessDescription(fs, fl.l_pid);
 			if (!process.empty()) {
-				extended_error = "Conflicting lock is held in " + process;
+				extended_error = absl::StrCat("Conflicting lock is held in ", process);
 			}
 		}
 		if (flags.Lock() == FileLockType::WRITE_LOCK) {
@@ -816,7 +819,7 @@ int RemoveDirectoryRecursive(const char *path) {
 			buf = new (std::nothrow) char[len];
 			if (buf) {
 				struct stat statbuf;
-				snprintf(buf, len, "%s/%s", path, p->d_name);
+				absl::SNPrintF(buf, len, "%s/%s", path, p->d_name);
 				if (!lstat(buf, &statbuf)) {
 					if (S_ISDIR(statbuf.st_mode)) {
 						r2 = RemoveDirectoryRecursive(buf);
@@ -1561,14 +1564,14 @@ static string AdditionalLockInfo(const std::wstring path) {
 			}
 			CloseHandle(process);
 		}
-		conflict_string += StringUtil::Format("\n%s (PID %d)", process_name, pid);
+		absl::StrAppend(&conflict_string, "\n", process_name, " (PID ", pid, ")");
 	}
 
 	RmEndSession(session);
 	if (conflict_string.empty()) {
 		return string();
 	}
-	return "File is already open in " + conflict_string;
+	return absl::StrCat("File is already open in ", conflict_string);
 }
 
 bool LocalFileSystem::IsPrivateFile(const string &path_p, FileOpener *opener) {
@@ -1640,7 +1643,7 @@ unique_ptr<FileHandle> LocalFileSystem::OpenFile(const string &path_p, FileOpenF
 
 		auto extended_error = AdditionalLockInfo(unicode_path);
 		if (!extended_error.empty()) {
-			extended_error = "\n" + extended_error;
+			extended_error.insert(0, "\n");
 		}
 		auto abs_path = WindowsUtil::UnicodeToUTF8(unicode_path.c_str());
 		throw IOException("Cannot open file \"%s\": %s%s", abs_path, error, extended_error);
@@ -2413,15 +2416,18 @@ string LocalFileSystem::CanonicalizePath(const string &input, optional_ptr<FileO
 				return current;
 			}
 			if (StringUtil::EndsWith(current, path_sep)) {
-				return current + remainder;
+				current += remainder;
+				return current;
 			}
-			return current + path_sep + remainder;
+			absl::StrAppend(&current, path_sep, remainder);
+			return current;
 		}
 		if (is_drive) {
 			// this is a drive only (e.g. C:\)
 			// if we reach this, this is an unknown drive letter
 			// use fallback canonicalize for the remainder
-			return current + FileSystem::CanonicalizePath(remainder);
+			current += FileSystem::CanonicalizePath(remainder);
+			return current;
 		}
 		// move up one directory
 		optional_idx sep_idx;
@@ -2438,7 +2444,7 @@ string LocalFileSystem::CanonicalizePath(const string &input, optional_ptr<FileO
 			break;
 		}
 		auto sep = sep_idx.GetIndex();
-		auto component = current.substr(sep + 1);
+		auto component = std::string_view(current).substr(sep + 1);
 		if (component == "..") {
 			// dot dot - we need to move up a level
 			// increment the count
@@ -2452,12 +2458,12 @@ string LocalFileSystem::CanonicalizePath(const string &input, optional_ptr<FileO
 				if (remainder.empty()) {
 					remainder = component;
 				} else {
-					remainder = component + path_sep + remainder;
+					remainder = absl::StrCat(component, path_sep, remainder);
 				}
 			}
 		}
 		// continue with remainder
-		current = current.substr(0, sep);
+		current.resize(sep);
 		if (current.size() == 2 && PathStartsWithDrive(current)) {
 			// Windows only
 			// C: and C:\\ mean different things (C: is relative, C:\\ is absolute)
@@ -2549,8 +2555,11 @@ vector<OpenFileInfo> LocalFileSystem::FetchFileWithoutGlob(const string &path, o
 		Value value;
 		if (opener && opener->TryGetCurrentSetting("file_search_path", value)) {
 			auto search_paths_str = value.ToString();
-			vector<std::string> search_paths = StringUtil::Split(search_paths_str, ',');
-			for (const auto &search_path : search_paths) {
+			vector<std::string_view> search_paths = absl::StrSplit(search_paths_str, ',');
+			if (search_paths.back().empty()) {
+				search_paths.pop_back();
+			}
+			for (auto search_path : search_paths) {
 				auto joined_path = JoinPath(search_path, path);
 				if (FileExists(joined_path, opener)) {
 					add_file(joined_path);
@@ -2674,7 +2683,8 @@ LocalGlobResult::LocalGlobResult(LocalFileSystem &fs, const string &path_p, File
 			splits[0].path = home_directory;
 			D_ASSERT(path[0] == '~');
 			if (!fs.HasGlob(path)) {
-				expanded_files = fs.FetchFileWithoutGlob(home_directory + path.substr(1), opener, absolute_path);
+				expanded_files = fs.FetchFileWithoutGlob(absl::StrCat(home_directory, std::string_view(path).substr(1)),
+				                                         opener, absolute_path);
 				finished = true;
 				return;
 			}
@@ -2697,10 +2707,12 @@ LocalGlobResult::LocalGlobResult(LocalFileSystem &fs, const string &path_p, File
 		// If file_search_path is set, use those paths as the first glob elements
 		Value value;
 		if (opener && opener->TryGetCurrentSetting("file_search_path", value)) {
-			auto search_paths_str = value.ToString();
-			auto search_paths = StringUtil::Split(search_paths_str, ',');
-			for (const auto &search_path : search_paths) {
-				expand_directories.emplace(search_path, 0);
+			vector<string> search_paths = absl::StrSplit(value.ToString(), ',');
+			if (search_paths.back().empty()) {
+				search_paths.pop_back();
+			}
+			for (auto &search_path : search_paths) {
+				expand_directories.emplace(std::move(search_path), 0);
 			}
 		}
 		if (expand_directories.empty()) {

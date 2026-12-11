@@ -5,6 +5,9 @@
 #include "iresearch/catalog/entry_lookup_info.hpp"
 #include "iresearch/planner/tableref/bound_at_clause.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 CatalogException::CatalogException(const string &msg) : Exception(ExceptionType::CATALOG, msg) {
@@ -20,14 +23,10 @@ CatalogException CatalogException::MissingEntry(const EntryLookupInfo &lookup_in
 	auto &name = lookup_info.GetEntryName();
 	auto at_clause = lookup_info.GetAtClause();
 
-	string did_you_mean;
-	if (!suggestion.empty()) {
-		did_you_mean = "\nDid you mean \"" + suggestion + "\"?";
-	}
 	string version_info;
 	if (at_clause) {
-		version_info +=
-		    " at " + StringUtil::Lower(at_clause->Unit().GetIdentifierName()) + " " + at_clause->GetValue().ToString();
+		version_info = absl::StrCat(" at ", StringUtil::Lower(at_clause->Unit().GetIdentifierName()), " ",
+		                            at_clause->GetValue().ToString());
 	}
 
 	auto extra_info = Exception::InitializeExtraInfo("MISSING_ENTRY", context.query_location);
@@ -37,9 +36,10 @@ CatalogException CatalogException::MissingEntry(const EntryLookupInfo &lookup_in
 	if (!suggestion.empty()) {
 		extra_info["candidates"] = suggestion;
 	}
-	return CatalogException(extra_info,
-	                        StringUtil::Format("%s with name %s does not exist%s!%s", CatalogTypeToString(type), name,
-	                                           version_info, did_you_mean));
+	const bool has_suggestion = !suggestion.empty();
+	return CatalogException(extra_info, absl::StrCat(CatalogTypeToString(type), " with name ", name, " does not exist",
+	                                                 version_info, "!", has_suggestion ? "\nDid you mean \"" : "",
+	                                                 suggestion, has_suggestion ? "\"?" : ""));
 }
 
 CatalogException CatalogException::MissingEntry(CatalogType type, const Identifier &name, const string &suggestion,
@@ -54,13 +54,17 @@ CatalogException CatalogException::MissingEntry(const string &type, const Identi
 	extra_info["error_subtype"] = "MISSING_ENTRY";
 	extra_info["name"] = name.GetIdentifierName();
 	extra_info["type"] = type;
-	auto message = StringUtil::Format("unrecognized %s %s", type, name);
-	if (!suggestions.empty()) {
-		extra_info["candidates"] = StringUtil::Join(suggestions, ", ");
-		message += "\n" + StringUtil::CandidatesErrorMessage(IdentifiersToStrings(suggestions),
-		                                                     name.GetIdentifierName(), "Did you mean");
+	if (suggestions.empty()) {
+		return CatalogException(extra_info, absl::StrCat("unrecognized ", type, " ", name.GetIdentifierName()));
 	}
-	return CatalogException(extra_info, message);
+	extra_info["candidates"] = absl::StrJoin(suggestions, ", ", [](string *out, const Identifier &suggestion) {
+		out->append(suggestion.GetIdentifierName());
+	});
+	return CatalogException(
+	    extra_info,
+	    absl::StrCat("unrecognized ", type, " ", name.GetIdentifierName(), "\n",
+	                 StringUtil::CandidatesErrorMessage(IdentifiersToStrings(suggestions), name.GetIdentifierName(),
+	                                                    "Did you mean")));
 }
 
 CatalogException CatalogException::EntryAlreadyExists(CatalogType type, const Identifier &name,
@@ -68,8 +72,8 @@ CatalogException CatalogException::EntryAlreadyExists(CatalogType type, const Id
 	auto extra_info = Exception::InitializeExtraInfo("ENTRY_ALREADY_EXISTS", QueryLocation());
 	extra_info["name"] = name.GetIdentifierName();
 	extra_info["type"] = CatalogTypeToString(type);
-	return CatalogException(extra_info, StringUtil::Format("%s with name \"%s\" already exists!",
-	                                                       CatalogTypeToString(type), name.GetIdentifierName()));
+	return CatalogException(extra_info, absl::StrCat(CatalogTypeToString(type), " with name \"",
+	                                                 name.GetIdentifierName(), "\" already exists!"));
 }
 
 CatalogException CatalogException::MissingObject(CatalogType type, const Identifier &name) {
@@ -77,7 +81,7 @@ CatalogException CatalogException::MissingObject(CatalogType type, const Identif
 	extra_info["name"] = name.GetIdentifierName();
 	extra_info["type"] = CatalogTypeToString(type);
 	return CatalogException(
-	    extra_info, StringUtil::Format("%s \"%s\" does not exist", CatalogTypeToNoun(type), name.GetIdentifierName()));
+	    extra_info, absl::StrCat(CatalogTypeToNoun(type), " \"", name.GetIdentifierName(), "\" does not exist"));
 }
 
 CatalogException CatalogException::MissingPreparedStatement(const Identifier &name) {
@@ -85,7 +89,7 @@ CatalogException CatalogException::MissingPreparedStatement(const Identifier &na
 	extra_info["name"] = name.GetIdentifierName();
 	extra_info["type"] = "prepared statement";
 	return CatalogException(extra_info,
-	                        StringUtil::Format("prepared statement \"%s\" does not exist", name.GetIdentifierName()));
+	                        absl::StrCat("prepared statement \"", name.GetIdentifierName(), "\" does not exist"));
 }
 
 CatalogException CatalogException::DuplicatePreparedStatement(const Identifier &name) {
@@ -93,7 +97,7 @@ CatalogException CatalogException::DuplicatePreparedStatement(const Identifier &
 	extra_info["name"] = name.GetIdentifierName();
 	extra_info["type"] = "prepared statement";
 	return CatalogException(extra_info,
-	                        StringUtil::Format("prepared statement \"%s\" already exists", name.GetIdentifierName()));
+	                        absl::StrCat("prepared statement \"", name.GetIdentifierName(), "\" already exists"));
 }
 
 } // namespace duckdb

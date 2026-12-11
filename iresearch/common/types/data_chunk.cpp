@@ -21,6 +21,8 @@
 #include "iresearch/common/enums/debug_verification_mode.hpp"
 #include "iresearch/main/config.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 DataChunk::DataChunk() {
@@ -308,6 +310,7 @@ void DataChunk::Flatten() {
 
 vector<LogicalType> DataChunk::GetTypes() const {
 	vector<LogicalType> types;
+	types.reserve(ColumnCount());
 	for (idx_t i = 0; i < ColumnCount(); i++) {
 		types.push_back(data[i].GetType());
 	}
@@ -315,9 +318,9 @@ vector<LogicalType> DataChunk::GetTypes() const {
 }
 
 string DataChunk::ToString() const {
-	string retval = "Chunk - [" + to_string(ColumnCount()) + " Columns]\n";
+	auto retval = absl::StrCat("Chunk - [", ColumnCount(), " Columns]\n");
 	for (idx_t i = 0; i < ColumnCount(); i++) {
-		retval += "- " + data[i].ToString() + "\n";
+		absl::StrAppend(&retval, "- ", data[i].ToString(), "\n");
 	}
 	return retval;
 }

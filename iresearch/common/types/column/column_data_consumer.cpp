@@ -1,5 +1,7 @@
 #include "iresearch/common/types/column/column_data_consumer.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
 
 namespace duckdb {
@@ -12,7 +14,7 @@ ChunkReference::ChunkReference(ColumnDataCollectionSegment *segment_p, uint32_t 
 
 uint32_t ChunkReference::GetMinimumBlockID() const {
 	const auto &block_ids = segment->chunk_data[chunk_index_in_segment].block_ids;
-	return *std::min_element(block_ids.begin(), block_ids.end());
+	return *absl::c_min_element(block_ids);
 }
 
 ColumnDataConsumer::ColumnDataConsumer(ColumnDataCollection &collection_p, vector<column_t> column_ids)
@@ -31,7 +33,7 @@ void ColumnDataConsumer::InitializeScan() {
 			chunk_references.emplace_back(segment.get(), chunk_index);
 		}
 	}
-	std::sort(chunk_references.begin(), chunk_references.end());
+	absl::c_sort(chunk_references);
 }
 
 bool ColumnDataConsumer::AssignChunk(ColumnDataConsumerScanState &state) {
@@ -68,7 +70,7 @@ void ColumnDataConsumer::FinishChunk(ColumnDataConsumerScanState &state) {
 		lock_guard<mutex> guard(lock);
 		D_ASSERT(chunks_in_progress.find(state.chunk_index) != chunks_in_progress.end());
 		delete_index_start = chunk_delete_index;
-		delete_index_end = *std::min_element(chunks_in_progress.begin(), chunks_in_progress.end());
+		delete_index_end = *absl::c_min_element(chunks_in_progress);
 		chunks_in_progress.erase(state.chunk_index);
 		chunk_delete_index = delete_index_end;
 	}

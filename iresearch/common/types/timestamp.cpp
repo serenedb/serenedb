@@ -14,6 +14,9 @@
 #include "iresearch/common/operator/subtract.hpp"
 #include "iresearch/common/exception/conversion_exception.hpp"
 #include "iresearch/common/windows.hpp"
+
+#include <absl/strings/str_cat.h>
+
 #include <ctime>
 
 namespace duckdb {
@@ -230,19 +233,18 @@ TimestampCastResult Timestamp::TryConvertTimestamp(const char *str, idx_t len, t
 }
 
 string Timestamp::FormatError(const string &str) {
-	return StringUtil::Format("invalid timestamp field format: \"%s\", "
-	                          "expected format is (YYYY-MM-DD HH:MM[:SS[.US]][±HH[:MM[:SS]]| ZONE])",
-	                          str);
+	return absl::StrCat("invalid timestamp field format: \"", str,
+	                    "\", expected format is (YYYY-MM-DD HH:MM[:SS[.US]][±HH[:MM[:SS]]| ZONE])");
 }
 
 string Timestamp::UnsupportedTimezoneError(const string &str) {
-	return StringUtil::Format("timestamp field value \"%s\" has a timestamp that is not UTC.\nUse the TIMESTAMPTZ type "
-	                          "with the ICU extension loaded to handle non-UTC timestamps.",
-	                          str);
+	return absl::StrCat("timestamp field value \"", str,
+	                    "\" has a timestamp that is not UTC.\nUse the TIMESTAMPTZ type with the ICU extension loaded "
+	                    "to handle non-UTC timestamps.");
 }
 
 string Timestamp::RangeError(const string &str) {
-	return StringUtil::Format("timestamp field value out of range: \"%s\"", str);
+	return absl::StrCat("timestamp field value out of range: \"", str, "\"");
 }
 
 string Timestamp::FormatError(string_t str) {

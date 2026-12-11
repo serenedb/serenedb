@@ -11,6 +11,8 @@
 #include "iresearch/common/multi_file/multi_file_list.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 struct PartitioningColumnValue {
@@ -97,11 +99,8 @@ string HivePartitioning::EscapeValue(const string &input) {
 	// original value
 	static constexpr const char *HEX_DIGIT = "0123456789ABCDEF";
 	const auto first = static_cast<unsigned char>(result[0]);
-	string escaped = "%";
-	escaped += HEX_DIGIT[first >> 4];
-	escaped += HEX_DIGIT[first & 15];
-	escaped += result.substr(1);
-	return escaped;
+	const char percent_encoded[] = {'%', HEX_DIGIT[first >> 4], HEX_DIGIT[first & 15]};
+	return absl::StrCat(std::string_view(percent_encoded, sizeof(percent_encoded)), std::string_view(result).substr(1));
 }
 
 string HivePartitioning::Unescape(const string &input) {

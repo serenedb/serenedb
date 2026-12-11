@@ -10,6 +10,7 @@
 #include "iresearch/parser/parsed_data/alter_table_info.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
@@ -163,8 +164,8 @@ unique_ptr<CatalogEntry> MacroCatalogEntry::AlterEntry(CatalogTransaction transa
 		if (existing != macros.end()) {
 			if ((*existing)->is_procedure != function->is_procedure) {
 				auto extra_info = Exception::InitializeExtraInfo("WRONG_OBJECT_TYPE", optional_idx());
-				extra_info["detail"] = StringUtil::Format("\"%s\" is a %s.", name.GetIdentifierName(),
-				                                          (*existing)->is_procedure ? "procedure" : "function");
+				extra_info["detail"] = absl::StrCat("\"", name.GetIdentifierName(), "\" is a ",
+				                                    (*existing)->is_procedure ? "procedure" : "function", ".");
 				throw CatalogException(extra_info, "cannot change routine kind");
 			}
 			function->permissions = (*existing)->permissions;

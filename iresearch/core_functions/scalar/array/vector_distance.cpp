@@ -7,6 +7,8 @@
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/storage/statistics/array_stats.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 static const Identifier &BoundFunctionName(ExpressionState &state) {
@@ -16,7 +18,7 @@ static const Identifier &BoundFunctionName(ExpressionState &state) {
 
 static void ThrowNullElements(const Identifier &func_name, const char *argument) {
 	throw InvalidInputException(
-	    StringUtil::Format("%s: %s can not contain NULL values", SQLIdentifier(func_name), argument));
+	    absl::StrCat(SQLIdentifier::ToString(func_name), ": ", argument, " can not contain NULL values"));
 }
 
 template <class TYPE, class OP>
@@ -83,8 +85,8 @@ static unique_ptr<FunctionData> ArrayBinaryBind(BindScalarFunctionInput &input) 
 
 	if (bound_function.GetArguments()[0].id() != LogicalTypeId::ARRAY ||
 	    bound_function.GetArguments()[1].id() != LogicalTypeId::ARRAY) {
-		throw InvalidInputException(StringUtil::Format("%s: Arguments must be arrays of FLOAT or DOUBLE",
-		                                               SQLIdentifier(bound_function.GetName())));
+		throw InvalidInputException(absl::StrCat(SQLIdentifier::ToString(bound_function.GetName()),
+		                                         ": Arguments must be arrays of FLOAT or DOUBLE"));
 	}
 
 	const auto lhs_size = ArrayType::GetSize(bound_function.GetArguments()[0]);

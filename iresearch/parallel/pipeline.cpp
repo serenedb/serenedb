@@ -22,6 +22,8 @@
 #include "iresearch/main/settings.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 static shared_ptr<GlobalSourceState> ToSharedSourceState(unique_ptr<GlobalSourceState> state) {
@@ -619,7 +621,7 @@ void Pipeline::Ready() {
 		return;
 	}
 	ready = true;
-	std::reverse(operators.begin(), operators.end());
+	absl::c_reverse(operators);
 }
 
 void Pipeline::AddDependency(shared_ptr<Pipeline> &pipeline) {
@@ -950,7 +952,7 @@ static void SelectExternalInputCandidates(PipelineBuildStateData &data) {
 	// materialized, and stream the largest CTEs when materializing all eligible inputs would consume too much memory.
 	auto &context = data.external_input_candidates[0].pipeline.get().GetClientContext();
 	auto materialization_budget = BufferManager::GetBufferManager(context).GetOperatorMemoryLimit() / 2;
-	std::sort(fanout_selections.begin(), fanout_selections.end(), [&](idx_t left, idx_t right) {
+	absl::c_sort(fanout_selections, [&](idx_t left, idx_t right) {
 		return data.cte_selections[left].estimated_materialization_size <
 		       data.cte_selections[right].estimated_materialization_size;
 	});

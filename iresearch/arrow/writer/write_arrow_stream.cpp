@@ -12,6 +12,8 @@
 #include "iresearch/arrow/table_function/read_arrow.hpp"
 #include "iresearch/arrow/writer/arrow_stream_writer.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 namespace ext_arrow {
@@ -54,8 +56,9 @@ vector<ArrowFieldMetadata> ReadFieldMetadata(const Value &columns, const vector<
 		if (!column_index.IsValid()) {
 			throw BinderException("Column \"%s\" in field_metadata is not among the written columns", column);
 		}
-		auto what = StringUtil::Format("field_metadata entry for column \"%s\"", column);
-		result.push_back({column_index.GetIndex(), CopyOptionKeyValues(values[i], what, true)});
+		result.push_back(
+		    {column_index.GetIndex(),
+		     CopyOptionKeyValues(values[i], absl::StrCat("field_metadata entry for column \"", column, "\""), true)});
 	}
 	return result;
 }

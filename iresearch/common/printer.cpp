@@ -2,6 +2,10 @@
 #include "iresearch/common/progress_bar/progress_bar.hpp"
 #include "iresearch/common/windows_util.hpp"
 #include "iresearch/common/windows.hpp"
+
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_format.h>
+
 #include <stdio.h>
 
 #ifndef DUCKDB_DISABLE_PRINT
@@ -22,16 +26,16 @@ void Printer::RawPrint(OutputStream stream, const string &str) {
 	if (IsTerminal(stream)) {
 		// print utf8 to terminal
 		auto unicode = WindowsUtil::UTF8ToMBCS(str.c_str());
-		fprintf(stream == OutputStream::STREAM_STDERR ? stderr : stdout, "%s", unicode.c_str());
+		absl::FPrintF(stream == OutputStream::STREAM_STDERR ? stderr : stdout, "%s", unicode.c_str());
 		return;
 	}
 #endif
-	fprintf(stream == OutputStream::STREAM_STDERR ? stderr : stdout, "%s", str.c_str());
+	absl::FPrintF(stream == OutputStream::STREAM_STDERR ? stderr : stdout, "%s", str.c_str());
 #endif
 }
 
 void Printer::DefaultLinePrint(OutputStream stream, const string &str) {
-	Printer::RawPrint(stream, str + "\n");
+	Printer::RawPrint(stream, absl::StrCat(str, "\n"));
 }
 
 line_printer_f Printer::line_printer = Printer::DefaultLinePrint;

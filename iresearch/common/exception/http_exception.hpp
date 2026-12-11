@@ -11,6 +11,8 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/to_string.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 class HTTPException : public Exception {
@@ -55,7 +57,7 @@ public:
 		extra_info["reason"] = reason;
 		extra_info["response_body"] = response_body;
 		for (auto &entry : headers) {
-			extra_info["header_" + entry.first] = entry.second;
+			extra_info[absl::StrCat("header_", entry.first)] = entry.second;
 		}
 		return extra_info;
 	}

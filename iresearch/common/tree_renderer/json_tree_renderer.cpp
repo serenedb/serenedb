@@ -13,7 +13,7 @@
 
 #include "iresearch/common/json_document.hpp"
 
-#include <sstream>
+#include <absl/strings/str_split.h>
 
 namespace duckdb {
 
@@ -67,7 +67,7 @@ static void RenderRecursive(JSONStringWriter &writer, RenderTree &tree, idx_t x,
 			RenderExplainNode(writer, value.Structured());
 			continue;
 		}
-		auto splits = StringUtil::Split(value.Scalar(), "\n");
+		vector<std::string_view> splits = absl::StrSplit(value.Scalar(), '\n', absl::SkipEmpty());
 		if (splits.size() > 1) {
 			writer.StartArray();
 			for (auto &split : splits) {

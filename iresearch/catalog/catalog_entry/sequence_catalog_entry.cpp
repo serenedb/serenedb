@@ -10,8 +10,9 @@
 #include "iresearch/main/attached_database.hpp"
 #include "iresearch/main/client_data.hpp"
 
+#include <absl/strings/str_cat.h>
+
 #include <algorithm>
-#include <sstream>
 
 namespace duckdb {
 
@@ -449,17 +450,13 @@ unique_ptr<CreateInfo> SequenceCatalogEntry::GetInfo() const {
 string SequenceCatalogEntry::ToSQL() const {
 	auto seq_data = GetData();
 
-	duckdb::stringstream ss;
-	ss << "CREATE SEQUENCE ";
-	ss << name.GetIdentifierName();
-	ss << " INCREMENT BY " << seq_data.increment;
-	ss << " MINVALUE " << seq_data.min_value;
-	ss << " MAXVALUE " << seq_data.max_value;
-	ss << " START " << seq_data.counter;
+	auto result = absl::StrCat("CREATE SEQUENCE ", name.GetIdentifierName(), " INCREMENT BY ", seq_data.increment,
+	                           " MINVALUE ", seq_data.min_value, " MAXVALUE ", seq_data.max_value, " START ",
+	                           seq_data.counter);
 	if (seq_data.cache != 1) {
-		ss << " CACHE " << seq_data.cache;
+		absl::StrAppend(&result, " CACHE ", seq_data.cache);
 	}
-	ss << " " << (seq_data.cycle ? "CYCLE" : "NO CYCLE") << ";";
-	return ss.str();
+	absl::StrAppend(&result, seq_data.cycle ? " CYCLE;" : " NO CYCLE;");
+	return result;
 }
 } // namespace duckdb

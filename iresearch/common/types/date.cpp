@@ -7,6 +7,9 @@
 #include "iresearch/common/assert.hpp"
 #include "iresearch/common/operator/multiply.hpp"
 #include "iresearch/common/exception/conversion_exception.hpp"
+
+#include <absl/strings/str_cat.h>
+
 #include <cstring>
 #include <cctype>
 
@@ -392,13 +395,11 @@ DateCastResult Date::TryConvertDate(const char *buf, idx_t len, idx_t &pos, date
 }
 
 string Date::FormatError(const string &str) {
-	return StringUtil::Format("invalid date field format: \"%s\", "
-	                          "expected format is (YYYY-MM-DD)",
-	                          str);
+	return absl::StrCat("invalid date field format: \"", str, "\", expected format is (YYYY-MM-DD)");
 }
 
 string Date::RangeError(const string &str) {
-	return StringUtil::Format("date field value out of range: \"%s\"", str);
+	return absl::StrCat("date field value out of range: \"", str, "\"");
 }
 
 string Date::RangeError(string_t str) {

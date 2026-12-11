@@ -29,7 +29,8 @@
 #include "iresearch/planner/column_binding.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 
-#include <sstream>
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
@@ -112,8 +113,8 @@ unique_ptr<CreateInfo> TableCatalogEntry::GetInfo() const {
 	result->columns = GetColumns().Copy();
 	result->constraints.reserve(constraints.size());
 	result->dependencies = dependencies;
-	std::for_each(constraints.begin(), constraints.end(),
-	              [&result](const unique_ptr<Constraint> &c) { result->constraints.emplace_back(c->Copy()); });
+	absl::c_for_each(constraints,
+	                 [&result](const unique_ptr<Constraint> &c) { result->constraints.emplace_back(c->Copy()); });
 	result->temporary = temporary;
 	result->internal = internal;
 	result->comment = comment;
@@ -123,16 +124,14 @@ unique_ptr<CreateInfo> TableCatalogEntry::GetInfo() const {
 }
 
 string TableCatalogEntry::ColumnsToSQL(const ColumnList &columns, const vector<unique_ptr<Constraint>> &constraints) {
-	duckdb::stringstream ss;
-
-	ss << "(";
+	string result = "(";
 
 	// find all columns that have NOT NULL specified, but are NOT primary key columns
 	logical_index_set_t not_null_columns;
 	logical_index_map_t<vector<ConstraintCheckMode>> unique_columns;
 	logical_index_map_t<vector<ConstraintCheckMode>> pk_columns;
 	identifier_set_t multi_key_pks;
-	vector<string> extra_constraints;
+	string extra_constraints;
 	for (auto &constraint : constraints) {
 		if (constraint->type == ConstraintType::NOT_NULL) {
 			auto &not_null = constraint->Cast<NotNullConstraint>();
@@ -154,59 +153,49 @@ string TableCatalogEntry::ColumnsToSQL(const ColumnList &columns, const vector<u
 						multi_key_pks.insert(col);
 					}
 				}
-				extra_constraints.push_back(constraint->ToString());
+				absl::StrAppend(&extra_constraints, ", ", constraint->ToString());
 			}
 		} else if (constraint->type == ConstraintType::FOREIGN_KEY) {
 			auto &fk = constraint->Cast<ForeignKeyConstraint>();
 			if (fk.info.type == ForeignKeyType::FK_TYPE_FOREIGN_KEY_TABLE ||
 			    fk.info.type == ForeignKeyType::FK_TYPE_SELF_REFERENCE_TABLE) {
-				extra_constraints.push_back(constraint->ToString());
+				absl::StrAppend(&extra_constraints, ", ", constraint->ToString());
 			}
 		} else {
-			extra_constraints.push_back(constraint->ToString());
+			absl::StrAppend(&extra_constraints, ", ", constraint->ToString());
 		}
 	}
 
 	for (auto &column : columns.Logical()) {
-		if (column.Oid() > 0) {
-			ss << ", ";
-		}
-		ss << column.ToSQLString();
+		absl::StrAppend(&result, column.Oid() > 0 ? ", " : "", column.ToSQLString());
 		bool not_null = not_null_columns.find(column.Logical()) != not_null_columns.end();
 		bool is_single_key_pk = pk_columns.find(column.Logical()) != pk_columns.end();
 		bool is_multi_key_pk = multi_key_pks.find(column.Name()) != multi_key_pks.end();
 		bool is_unique = unique_columns.find(column.Logical()) != unique_columns.end();
 		if (not_null && !is_single_key_pk && !is_multi_key_pk) {
 			// NOT NULL but not a primary key column
-			ss << " NOT NULL";
+			result += " NOT NULL";
 		}
 		if (is_single_key_pk) {
 			// single column pk: insert constraint here
 			for (auto check_mode : pk_columns.at(column.Logical())) {
-				ss << " PRIMARY KEY";
-				if (check_mode != ConstraintCheckMode::DEFAULT) {
-					ss << " " << magic_enum::enum_name(check_mode);
-				}
+				const bool has_mode = check_mode != ConstraintCheckMode::DEFAULT;
+				absl::StrAppend(&result, " PRIMARY KEY", has_mode ? " " : "",
+				                has_mode ? magic_enum::enum_name(check_mode) : std::string_view());
 			}
 		}
 		if (is_unique) {
 			// single column unique: insert constraint here
 			for (auto check_mode : unique_columns.at(column.Logical())) {
-				ss << " UNIQUE";
-				if (check_mode != ConstraintCheckMode::DEFAULT) {
-					ss << " " << magic_enum::enum_name(check_mode);
-				}
+				const bool has_mode = check_mode != ConstraintCheckMode::DEFAULT;
+				absl::StrAppend(&result, " UNIQUE", has_mode ? " " : "",
+				                has_mode ? magic_enum::enum_name(check_mode) : std::string_view());
 			}
 		}
 	}
 	// print any extra constraints that still need to be printed
-	for (auto &extra_constraint : extra_constraints) {
-		ss << ", ";
-		ss << extra_constraint;
-	}
-
-	ss << ")";
-	return ss.str();
+	absl::StrAppend(&result, extra_constraints, ")");
+	return result;
 }
 
 string TableCatalogEntry::ColumnNamesToSQL(const ColumnList &columns) {
@@ -214,17 +203,12 @@ string TableCatalogEntry::ColumnNamesToSQL(const ColumnList &columns) {
 		return "";
 	}
 
-	duckdb::stringstream ss;
-	ss << "(";
-
+	string result = "(";
 	for (auto &column : columns.Logical()) {
-		if (column.Oid() > 0) {
-			ss << ", ";
-		}
-		ss << SQLIdentifier(column.Name()) << " ";
+		absl::StrAppend(&result, column.Oid() > 0 ? ", " : "", SQLIdentifier::ToString(column.Name()), " ");
 	}
-	ss << ")";
-	return ss.str();
+	result += ")";
+	return result;
 }
 
 string TableCatalogEntry::ToSQL() const {
@@ -382,8 +366,7 @@ static void BindMissingColumns(TableCatalogEntry &table, LogicalGet &get, Logica
 				missing.push_back(physical_id);
 			}
 		}
-		std::sort(missing.begin(), missing.end(),
-		          [](PhysicalIndex left, PhysicalIndex right) { return left.index < right.index; });
+		absl::c_sort(missing, [](PhysicalIndex left, PhysicalIndex right) { return left.index < right.index; });
 		for (auto physical_id : missing) {
 			// column is not projected yet: project it by adding the clause "i=i" to the set of updated columns
 			auto &column = table.GetColumns().GetColumn(physical_id);

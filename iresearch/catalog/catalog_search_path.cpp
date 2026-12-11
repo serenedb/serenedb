@@ -18,6 +18,7 @@
 #include "iresearch/common/exception/parser_exception.hpp"
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
+#include <absl/strings/str_cat.h>
 #include <algorithm>
 
 namespace duckdb {
@@ -31,7 +32,7 @@ string CatalogSearchEntry::ToString() const {
 	if (catalog.empty()) {
 		return WriteOptionallyQuoted(schema);
 	} else {
-		return WriteOptionallyQuoted(catalog) + "." + WriteOptionallyQuoted(schema);
+		return absl::StrCat(WriteOptionallyQuoted(catalog), ".", WriteOptionallyQuoted(schema));
 	}
 }
 
@@ -48,7 +49,7 @@ string CatalogSearchEntry::WriteOptionallyQuoted(const Identifier &input_p) {
 	// needs quoting.
 	bool needs_quote = input.empty();
 	if (!needs_quote) {
-		const bool all_digits = std::all_of(input.begin(), input.end(), [](char c) { return c >= '0' && c <= '9'; });
+		const bool all_digits = absl::c_all_of(input, [](char c) { return c >= '0' && c <= '9'; });
 		if (!all_digits) {
 			char first = input.front();
 			if (!((first >= 'a' && first <= 'z') || first == '_')) {
@@ -64,7 +65,7 @@ string CatalogSearchEntry::WriteOptionallyQuoted(const Identifier &input_p) {
 		}
 	}
 	if (needs_quote) {
-		return "\"" + StringUtil::Replace(input, "\"", "\"\"") + "\"";
+		return absl::StrCat("\"", StringUtil::Replace(input, "\"", "\"\""), "\"");
 	}
 	return input;
 }

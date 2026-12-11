@@ -5,6 +5,11 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/helper.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 // cleanly handle both separator types
@@ -128,21 +133,14 @@ bool Path::IsRemote(std::string_view path) {
 	// only the URL form gets a scheme from FromString: remote unless it is a file URL
 	const auto scheme_pos = path.find("://");
 	return scheme_pos != std::string_view::npos && scheme_pos > 1 && path.find('/') == scheme_pos + 1 &&
-	       !StringUtil::CIEquals(string(path.substr(0, 5)), "file:");
+	       !absl::StartsWithIgnoreCase(path, "file:");
 #endif
 }
 
 string Path::ToString() const {
-	string result = scheme + authority + anchor;
-	for (size_t i = 0; i < segments.size(); i++) {
-		if (i) {
-			result += separator;
-		}
-		result += segments[i];
-	}
-	if (has_trailing_separator && !segments.empty()) {
-		result += separator;
-	}
+	const std::string_view separator_text(&separator, 1);
+	auto result = absl::StrCat(scheme, authority, anchor, absl::StrJoin(segments, separator_text),
+	                           has_trailing_separator && !segments.empty() ? separator_text : std::string_view());
 	if (result.empty()) {
 		result = '.';
 	}
@@ -150,21 +148,14 @@ string Path::ToString() const {
 }
 
 string Path::GetBase() const {
-	return scheme + authority + anchor;
+	return absl::StrCat(scheme, authority, anchor);
 }
 
 string Path::GetPath() const {
 	if (segments.empty()) {
 		return (scheme.empty() && anchor.empty()) ? "." : "";
 	}
-	string result;
-	for (size_t i = 0; i < segments.size(); i++) {
-		if (i) {
-			result += separator;
-		}
-		result += segments[i];
-	}
-	return result;
+	return absl::StrJoin(segments, std::string_view(&separator, 1));
 }
 
 bool Path::HasDrive() const {
@@ -263,7 +254,7 @@ void Path::NormalizeSegments(std::string_view raw, size_t path_offset) {
 		if (IsPathSeparator(anchor[0])) {
 			normal.append(1, separator);
 		}
-		auto drive_char = std::find_if_not(anchor.begin(), anchor.end(), IsPathSeparator);
+		auto drive_char = absl::c_find_if_not(anchor, IsPathSeparator);
 		if (drive_char != anchor.end()) {
 			normal.append(1, StringUtil::CharacterToUpper(*drive_char));
 			normal.append(1, ':');
@@ -271,7 +262,7 @@ void Path::NormalizeSegments(std::string_view raw, size_t path_offset) {
 				normal.append(1, separator);
 			}
 		}
-		anchor = normal;
+		anchor = std::move(normal);
 	}
 
 	vector<string> raw_segs;
@@ -400,7 +391,7 @@ size_t Path::ParseUNCScheme(std::string_view input, Path &parsed) {
 	auto pos = input.find_first_of("/\\", share_begin);
 	const auto share_len = (pos == string::npos ? input.size() : pos) - share_begin;
 	if (share_begin - server_begin <= 1 || share_len == 0) {
-		throw InvalidInputException("Path: UNC path missing server\\share: %s", string(input));
+		throw InvalidInputException("Path: UNC path missing server\\share: %s", input);
 	}
 
 	parsed.scheme = extended_unc ? extended_unc_prefix : R"(\\)";
@@ -418,13 +409,11 @@ string Path::AddSuffixToPath(const string &path, const string &suffix) {
 	if (!StringUtil::StartsWith(path, "\\\\?\\")) {
 		question_mark_pos = path.find('?');
 	}
-	auto result = path;
 	if (question_mark_pos != std::string::npos) {
-		result.insert(question_mark_pos, suffix);
-	} else {
-		result += suffix;
+		std::string_view view = path;
+		return absl::StrCat(view.substr(0, question_mark_pos), suffix, view.substr(question_mark_pos));
 	}
-	return result;
+	return absl::StrCat(path, suffix);
 }
 
 } // namespace duckdb

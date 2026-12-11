@@ -8,6 +8,8 @@
 #include "iresearch/parallel/pipeline.hpp"
 #include "iresearch/planner/logical_operator.hpp"
 
+#include <absl/strings/str_split.h>
+
 namespace duckdb {
 
 void YAMLTreeRenderer::Render(const ProfilingNode &op, BaseTreeRenderer &ss) {
@@ -32,7 +34,7 @@ void YAMLTreeRenderer::RenderRecursive(RenderTree &node, BaseTreeRenderer &ss, i
 		for (const auto &info : current_node.extra_text) {
 			auto &key = info.first;
 			auto value = info.second.ToString();
-			auto splits = StringUtil::Split(value, "\n");
+			vector<std::string_view> splits = absl::StrSplit(value, '\n', absl::SkipEmpty());
 			ss << string(indent, ' ') << JSONStringWriter::EscapedString(key) << ":";
 			if (splits.size() > 1) { // list
 				ss << '\n';

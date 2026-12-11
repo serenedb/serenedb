@@ -5,6 +5,8 @@
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/common/serializer/varint.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
 
 namespace duckdb {
@@ -488,8 +490,8 @@ VariantObjectIterator::VariantObjectIterator(const VariantNode &object, VariantI
 		}
 		ordered_entries.push_back(entry);
 	}
-	std::sort(ordered_entries.begin(), ordered_entries.end(),
-	          [](const VariantObjectEntry &a, const VariantObjectEntry &b) { return a.key < b.key; });
+	absl::c_sort(ordered_entries,
+	             [](const VariantObjectEntry &a, const VariantObjectEntry &b) { return a.key < b.key; });
 }
 
 VariantObjectEntry VariantObjectIterator::RawEntry(idx_t raw_pos) const {

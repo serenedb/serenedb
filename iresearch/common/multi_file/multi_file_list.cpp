@@ -9,6 +9,7 @@
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 
+#include <absl/algorithm/container.h>
 #include <algorithm>
 #include "iresearch/main/client_context.hpp"
 
@@ -440,7 +441,7 @@ bool GlobMultiFileList::ExpandNextPath() const {
 	}
 
 	// sort the files and add them to the list of files
-	std::sort(glob_files.begin(), glob_files.end());
+	absl::c_sort(glob_files);
 	expanded_files.insert(expanded_files.end(), std::make_move_iterator(glob_files.begin()),
 	                      std::make_move_iterator(glob_files.end()));
 

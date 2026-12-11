@@ -19,6 +19,7 @@
 
 #include <absl/hash/internal/hash.h>
 #include <absl/strings/match.h>
+#include <absl/strings/str_join.h>
 #include <cstring>
 
 namespace duckdb {
@@ -52,7 +53,7 @@ public:
 		if (c >= '0' && c <= '1') {
 			return UnsafeNumericCast<uint8_t>(c - '0');
 		}
-		throw InvalidInputException("Invalid input for binary digit: %s", string(1, c));
+		throw InvalidInputException("Invalid input for binary digit: %s", std::string_view(&c, 1));
 	}
 
 	static bool CharacterIsSpace(char c) {
@@ -158,16 +159,7 @@ public:
 	//! Join container elements transformed to strings using the given separator
 	template <class CONTAINER, class FUNC>
 	static string Join(const CONTAINER &input, std::string_view separator, const FUNC &f) {
-		string result;
-		bool first = true;
-		for (const auto &entry : input) {
-			if (!first) {
-				result += separator;
-			}
-			result += f(entry);
-			first = false;
-		}
-		return result;
+		return absl::StrJoin(input, separator, [&f](string *out, const auto &entry) { *out += f(entry); });
 	}
 
 	//! Encode special URL characters in a string
@@ -191,11 +183,7 @@ public:
 
 	template <class T>
 	static string ToString(const vector<T> &input, std::string_view separator) {
-		vector<string> input_list;
-		for (auto &i : input) {
-			input_list.push_back(i.ToString());
-		}
-		return StringUtil::Join(input_list, separator);
+		return absl::StrJoin(input, separator, [](string *out, const T &entry) { *out += entry.ToString(); });
 	}
 
 	//! Join multiple items of container with given size, transformed to string

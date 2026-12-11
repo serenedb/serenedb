@@ -3,6 +3,8 @@
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/string_util.hpp"
 
+#include <absl/strings/str_cat.h>
+
 #include <thread>
 #include <cstdint>
 
@@ -20,7 +22,7 @@ extern "C" {}
 namespace duckdb {
 
 static string PurgeArenaString(idx_t arena_idx) {
-	return StringUtil::Format("arena.%llu.purge", arena_idx);
+	return absl::StrCat("arena.", arena_idx, ".purge");
 }
 
 static void JemallocCTL(const char *name, void *old_ptr, size_t *old_len, void *new_ptr, size_t new_len) {
@@ -124,7 +126,7 @@ optional_idx Allocator::UnpurgedBytes() {
 	}
 	idx_t pages = 0;
 	for (const auto stat : {"pdirty", "pmuzzy"}) {
-		const auto name = StringUtil::Format("stats.arenas.%llu.%s", static_cast<idx_t>(MALLCTL_ARENAS_ALL), stat);
+		const auto name = absl::StrCat("stats.arenas.", MALLCTL_ARENAS_ALL, ".", stat);
 		size_t value = 0;
 		size_t len = sizeof(value);
 		if (mallctl(name.c_str(), &value, &len, nullptr, 0) != 0) {

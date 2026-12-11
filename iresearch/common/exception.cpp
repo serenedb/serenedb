@@ -220,7 +220,7 @@ void Exception::SetQueryLocation(QueryLocation error_location, unordered_map<str
 		// "position" is the start offset (kept for backwards compatibility with existing consumers)
 		extra_info["position"] = to_string(error_location.offset);
 		// "location" is the structured [start, length] source range
-		extra_info["location"] = "[" + to_string(error_location.offset) + "," + to_string(error_location.length) + "]";
+		extra_info["location"] = absl::StrCat("[", error_location.offset, ",", error_location.length, "]");
 	}
 }
 

@@ -11,6 +11,7 @@
 #include "iresearch/transaction/meta_transaction.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 #include <algorithm>
 #include <bit>
 
@@ -20,11 +21,9 @@ string RoleOptionsToSQL(RoleOption set_options, RoleOption clear_options) {
 	string result;
 	for (auto &named : ROLE_OPTIONS) {
 		if (HasOption(set_options, named.option)) {
-			result += " ";
-			result += named.keyword;
+			absl::StrAppend(&result, " ", named.keyword);
 		} else if (HasOption(clear_options, named.option)) {
-			result += " NO";
-			result += named.keyword;
+			absl::StrAppend(&result, " NO", named.keyword);
 		}
 	}
 	return result;

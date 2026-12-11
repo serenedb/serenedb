@@ -26,6 +26,11 @@
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/storage/table/row_group_reorderer.hpp"
 #include "iresearch/common/unordered_set.hpp"
+
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 #include <algorithm>
 #include <numeric>
 
@@ -197,32 +202,23 @@ public:
 				if (!result->file_options.union_by_name && bound_on_first_file) {
 					file_string = result->file_list->GetFirstFile().path;
 				} else {
-					for (auto &file : result->file_list->GetAllFiles()) {
-						if (!file_string.empty()) {
-							file_string += ",";
-						}
-						file_string += file.path;
-					}
+					file_string = absl::StrJoin(result->file_list->GetAllFiles(), ",",
+					                            [](string *out, const OpenFileInfo &file) { out->append(file.path); });
 				}
-				string extended_error;
-				extended_error = "Table schema: ";
+				string extended_error = "Table schema: ";
 				for (idx_t col_idx = 0; col_idx < return_types.size(); col_idx++) {
-					if (col_idx > 0) {
-						extended_error += ", ";
-					}
-					extended_error += names[col_idx] + " " + return_types[col_idx].ToString();
+					absl::StrAppend(&extended_error, col_idx > 0 ? ", " : "", names[col_idx].GetIdentifierName(), " ",
+					                return_types[col_idx].ToString());
 				}
 				extended_error += "\nFile schema: ";
 				for (idx_t col_idx = 0; col_idx < result->types.size(); col_idx++) {
-					if (col_idx > 0) {
-						extended_error += ", ";
-					}
-					extended_error += result->names[col_idx] + " " + result->types[col_idx].ToString();
+					absl::StrAppend(&extended_error, col_idx > 0 ? ", " : "",
+					                result->names[col_idx].GetIdentifierName(), " ", result->types[col_idx].ToString());
 				}
-				extended_error += "\n\nPossible solutions:";
-				extended_error += "\n* Manually specify which columns to insert using \"INSERT INTO tbl SELECT ... "
-				                  "FROM " +
-				                  function_name.GetIdentifierName() + "(...)\"";
+				absl::StrAppend(&extended_error,
+				                "\n\nPossible solutions:\n* Manually specify which columns to insert using \"INSERT "
+				                "INTO tbl SELECT ... FROM ",
+				                function_name.GetIdentifierName(), "(...)\"");
 				throw ConversionException(
 				    "Failed to read file(s) \"%s\" - column count mismatch: expected %d columns but found %d\n%s",
 				    file_string, return_types.size(), result->types.size(), extended_error);
@@ -1039,9 +1035,7 @@ public:
 		vector<vector<idx_t>> file_partitions(gstate.readers.size());
 		for (auto partition : order) {
 			const auto file_idx =
-			    NumericCast<idx_t>(std::upper_bound(file_starts.begin(), file_starts.end(), partition) -
-			                       file_starts.begin()) -
-			    1;
+			    NumericCast<idx_t>(absl::c_upper_bound(file_starts, partition) - file_starts.begin()) - 1;
 			file_partitions[file_idx].push_back(partition - file_starts[file_idx]);
 			gstate.planned_files.push_back(file_idx);
 		}
@@ -1551,8 +1545,8 @@ public:
 		const auto files = input.data[0].Values<idx_t>();
 		const auto rows = input.data[1].Values<int64_t>();
 		lstate.order.resize(count);
-		std::iota(lstate.order.begin(), lstate.order.end(), 0);
-		std::sort(lstate.order.begin(), lstate.order.end(), [&](idx_t a, idx_t b) {
+		absl::c_iota(lstate.order, 0);
+		absl::c_sort(lstate.order, [&](idx_t a, idx_t b) {
 			const auto file_a = files[a].GetValue();
 			const auto file_b = files[b].GetValue();
 			return file_a != file_b ? file_a < file_b : rows[a].GetValue() < rows[b].GetValue();
@@ -2034,15 +2028,14 @@ public:
 		constexpr size_t FILE_NAME_LIST_LIMIT = 5;
 		auto file_paths = gstate.file_list.GetDisplayFileList(FILE_NAME_LIST_LIMIT + 1);
 		if (!file_paths.empty()) {
-			vector<std::string> file_path_names;
+			vector<std::string_view> file_path_names;
 			for (idx_t i = 0; i < MinValue<idx_t>(file_paths.size(), FILE_NAME_LIST_LIMIT); i++) {
 				file_path_names.push_back(file_paths[i].path);
 			}
 			if (files_loaded > FILE_NAME_LIST_LIMIT) {
 				file_path_names.push_back("...");
 			}
-			auto list_of_types = StringUtil::Join(file_path_names, ", ");
-			input.operator_metrics.AddExtraInfo("Filename(s)", list_of_types);
+			input.operator_metrics.AddExtraInfo("Filename(s)", absl::StrJoin(file_path_names, ", "));
 		}
 	}
 

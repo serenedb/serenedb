@@ -1,6 +1,8 @@
 #include "iresearch/common/filename_pattern.hpp"
 #include "iresearch/common/string_util.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 FileNameSegment::FileNameSegment(string data) : type(FileNameSegmentType::LITERAL), data(std::move(data)) {
@@ -105,13 +107,14 @@ string FilenamePattern::CreateFilename(FileSystem &fs, const string &path, const
 			result += UUID::ToString(UUIDv7::GenerateRandomUUID());
 			break;
 		case FileNameSegmentType::OFFSET:
-			result += std::to_string(offset);
+			absl::StrAppend(&result, offset);
 			break;
 		default:
 			throw InternalException("Unsupported type for Filename Pattern");
 		}
 	}
-	return fs.JoinPath(path, result + "." + extension);
+	absl::StrAppend(&result, ".", extension);
+	return fs.JoinPath(path, result);
 }
 
 bool FilenamePattern::HasUUID() const {

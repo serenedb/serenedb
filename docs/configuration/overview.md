@@ -430,7 +430,7 @@ Settings for the PostgreSQL and ClickHouse connectors. The `pg_pool_*` settings 
 | `pg_use_binary_copy` | Whether or not to use BINARY copy to read data. | `BOOLEAN` | `SESSION` | `on` |
 | `pg_use_ctid_scan` | Whether or not to parallelize scanning using table ctids. | `BOOLEAN` | `SESSION` | `on` |
 | `pg_use_information_schema_introspection` | Discover the schema of an attached database through the SQL-standard `information_schema` views instead of `pg_catalog`, for databases that speak the PostgreSQL protocol without its catalog, such as Spanner, CockroachDB or Redshift. | `BOOLEAN` | `SESSION` | `off` |
-| `pg_use_text_protocol` | Whether or not to use TEXT protocol to read data. This is slower, but provides better compatibility with non-Postgres systems. | `BOOLEAN` | `SESSION` | `off` |
+| `pg_use_text_protocol` | Whether or not to use the TEXT protocol: reads use plain queries and writes use INSERT statements instead of COPY. This is slower, but provides better compatibility with non-Postgres systems. | `BOOLEAN` | `SESSION` | `off` |
 
 ### File formats
 

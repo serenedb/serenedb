@@ -129,26 +129,29 @@ row
 (10.1.2.3/16,08:00:2b:01:02:03,1/2,42,"(1,2)",{10.0.0.1},7,1.7014118346046923e+38)
 
 statement ok
-CALL postgres_execute('pgwt_${__DATABASE__}', 'CREATE TABLE plain (n int, i inet, c cidr, m macaddr, o oid, l pg_lsn, p point, r4 int4range)');
+CALL postgres_execute('pgwt_${__DATABASE__}', 'CREATE TABLE plain (n int, i inet, c cidr, m macaddr, o oid, l pg_lsn, p point, r4 int4range, s text, bt bytea, tz timestamptz, a varchar[], v2 varchar[][], pr pair)');
 
 statement ok
 SET pg_use_text_protocol = true;
 
 statement ok
-INSERT INTO pgwt_${__DATABASE__}.public.plain VALUES (99, '10.9.9.9/8', '10.0.0.0/8', '08:00:2b:01:02:04', 43, '3/4', '(5,6)', '[2,3)'), (100, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
-
-statement error not supported with compatibility mode
-INSERT INTO pgwt_${__DATABASE__}.public.dst (ia) VALUES ([1, 2]);
+INSERT INTO pgwt_${__DATABASE__}.public.plain VALUES (99, '10.9.9.9/8', '10.0.0.0/8', '08:00:2b:01:02:04', 43, '3/4', '(5,6)', '[2,3)', 'it''s "x" \ y', '\xdead'::BLOB, TIMESTAMPTZ '2020-01-02 03:04:05+02', ['a''b', NULL, 'c,d'], [['p'], ['q']], {'t': 'x''y', 'v': 'w', 'n': 1, 'a': ['z']}), (100, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
 
 statement ok
 RESET pg_use_text_protocol;
 
 query
+SELECT count(*) AS statements FROM sdb_logs_parsed('PostgresQueryLog') WHERE connection_id = current_connection_id() AND query LIKE 'INSERT INTO "public"."plain"  VALUES (%';
+----
+statements
+1
+
+query
 SELECT * FROM postgres_query('pgwt_${__DATABASE__}', 'SELECT (plain.*)::text AS row FROM plain ORDER BY n');
 ----
 row
-(99,10.9.9.9/8,10.0.0.0/8,08:00:2b:01:02:04,43,3/4,"(5,6)","[2,3)")
-(100,,,,,,,)
+(99,10.9.9.9/8,10.0.0.0/8,08:00:2b:01:02:04,43,3/4,"(5,6)","[2,3)","it's ""x"" \\\\ y","\\\\xdead","2020-01-02 01:04:05+00","{a'b,NULL,""c,d""}","{{p},{q}}","(x'y,w,1,{z})")
+(100,,,,,,,,,,,,,)
 
 statement ok
 SET pg_null_byte_replacement = '?';

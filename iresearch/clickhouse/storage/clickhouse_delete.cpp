@@ -15,8 +15,6 @@
 #include <clickhouse/client.h>
 #include <clickhouse/exceptions.h>
 
-#include <unordered_set>
-
 namespace duckdb {
 
 ClickHouseDelete::ClickHouseDelete(PhysicalPlan &physical_plan, LogicalOperator &op, TableCatalogEntry &table,

@@ -2,6 +2,7 @@
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_split.h>
+#include <absl/synchronization/mutex.h>
 
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/catalog/catalog.hpp"
@@ -162,7 +163,7 @@ string PostgresCatalog::GetConnectionString() {
 	}
 
 	// AWS RDS IAM token hadling below
-	std::lock_guard<std::mutex> rds_token_lock(rds_token_mutex);
+	const absl::MutexLock rds_token_lock(rds_token_mutex);
 
 	auto now = std::chrono::steady_clock::now();
 	bool expired = false;

@@ -393,21 +393,8 @@ ClickHouseTableEntry &ClickHouseSchemaEntry::LoadTableEntry(optional_ptr<ClientC
 				for (size_t row = 0; row < block.GetRowCount(); row++) {
 					const auto column_name = names->At(row);
 					string type_str(types->At(row));
-					LogicalType logical_type;
-					bool needs_to_string = false;
-					try {
-						logical_type = ClickHouseTypeStringToLogicalType(type_str);
-					} catch (const NotImplementedException &) {
-						// A column type with no DuckDB mapping must not make the WHOLE
-						// table unreadable: degrade this column to VARCHAR; the scan
-						// projects toString(col) so the wire carries a plain String.
-						logical_type = LogicalType::VARCHAR;
-						needs_to_string = true;
-					}
-					if (binary_as_blob && (type_str == "String" || type_str.starts_with("FixedString("))) {
-						logical_type = LogicalType::BLOB;
-					}
-					ColumnDefinition column(Identifier(column_name), std::move(logical_type));
+					auto column_type = ClickHouseColumnTypeToLogicalType(type_str, binary_as_blob);
+					ColumnDefinition column(Identifier(column_name), std::move(column_type.type));
 					// Since the binder materialises INSERT defaults client-side (the
 					// input-projection rework), an omitted column no longer reaches the
 					// server as "missing" -- surface the remote DEFAULT expression on the
@@ -432,7 +419,7 @@ ClickHouseTableEntry &ClickHouseSchemaEntry::LoadTableEntry(optional_ptr<ClientC
 					}
 					create_info.columns.AddColumn(std::move(column));
 					clickhouse_types.push_back(std::move(type_str));
-					stringified_columns.push_back(needs_to_string);
+					stringified_columns.push_back(column_type.stringified);
 					if (in_pk && in_pk->At(row) != 0) {
 						pk_columns.push_back(Identifier(column_name));
 					}

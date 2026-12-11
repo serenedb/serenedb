@@ -203,6 +203,24 @@ LogicalType ClickHouseTypeStringToLogicalType(const string &type_str) {
 	return ClickHouseToLogicalType(*column->Type());
 }
 
+ClickHouseColumnType ClickHouseColumnTypeToLogicalType(const string &type_str, bool binary_as_blob) {
+	ClickHouseColumnType result {.type = LogicalType::VARCHAR, .stringified = false};
+	try {
+		result.type = ClickHouseTypeStringToLogicalType(type_str);
+	} catch (const NotImplementedException &) {
+		// A column type with no DuckDB mapping must not make the WHOLE table
+		// unreadable: degrade this column to VARCHAR; the scan projects
+		// toString(col) so the wire carries a plain String.
+		result.stringified = true;
+	}
+	// ch_binary_as_blob: read a top-level String / FixedString as BLOB (raw bytes)
+	// rather than VARCHAR, so non-UTF-8 payloads survive intact.
+	if (binary_as_blob && (type_str == "String" || type_str.starts_with("FixedString("))) {
+		result.type = LogicalType::BLOB;
+	}
+	return result;
+}
+
 template <class T, class CHColumn, class F>
 static void CopyConverted(const clickhouse::Column &col, Vector &out, idx_t src_offset, idx_t count, idx_t dst_offset,
                           F &&convert) {

@@ -17,6 +17,7 @@
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/execution/physical_plan_generator.hpp"
 #include "iresearch/planner/logical_operator.hpp"
+#include <absl/base/thread_annotations.h>
 #include <mutex>
 
 #include "iresearch/catalog/catalog.hpp"
@@ -187,9 +188,9 @@ private:
 	string connect_display;
 
 	PostgresAwsRdsTokenConfig rds_token_config;
-	std::mutex rds_token_mutex;
-	std::string rds_token;
-	std::chrono::steady_clock::time_point rds_token_last_refreshed;
+	mutex rds_token_mutex;
+	std::string rds_token ABSL_GUARDED_BY(rds_token_mutex);
+	std::chrono::steady_clock::time_point rds_token_last_refreshed ABSL_GUARDED_BY(rds_token_mutex);
 	std::string connection_string;
 };
 

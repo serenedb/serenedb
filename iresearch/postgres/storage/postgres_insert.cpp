@@ -233,7 +233,7 @@ SinkResultType PostgresInsert::SinkPlain(ExecutionContext &context, DataChunk &c
 			} else {
 				auto data = FlatVector::GetDataMutable<string_t>(gstate.varchar_chunk.data[c]);
 				if (add_quotes[c]) {
-					gstate.insert_values += PostgresUtils::WriteLiteral(data[r].AsView());
+					PostgresUtils::AppendLiteral(gstate.insert_values, data[r].AsView());
 				} else {
 					gstate.insert_values += data[r].AsView();
 				}

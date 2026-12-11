@@ -22,32 +22,35 @@ QueryWriter::Config QueryWriter::CreateConfig(char quote, QuoteEscapeStyle escap
 	return res;
 }
 
+void QueryWriter::AppendQuotedAndEscaped(std::string &out, const QueryWriter::Config &config, std::string_view text) {
+	const char quote = config.quote;
+	const bool backslash = config.escape_style == QuoteEscapeStyle::BACKSLASH;
+	if (!backslash && config.escape_style != QuoteEscapeStyle::DOUBLE_QUOTE && absl::c_linear_search(text, quote)) {
+		throw QueryWriterException(absl::StrCat("Invalid unsupported escape style specified: ",
+		                                        static_cast<int>(config.escape_style)));
+	}
+	const auto escapes =
+	    static_cast<size_t>(absl::c_count_if(text, [&](char c) { return c == quote || (backslash && c == '\\'); }));
+	const auto start = out.size();
+	out.resize_and_overwrite(start + text.size() + escapes + 2, [&](char *buffer, size_t size) {
+		auto *pos = buffer + start;
+		*pos++ = quote;
+		for (const auto c : text) {
+			if (c == quote) {
+				*pos++ = backslash ? '\\' : quote;
+			} else if (backslash && c == '\\') {
+				*pos++ = '\\';
+			}
+			*pos++ = c;
+		}
+		*pos = quote;
+		return size;
+	});
+}
+
 std::string QueryWriter::WriteQuotedAndEscaped(const QueryWriter::Config &config, std::string_view text) {
 	std::string result;
-	result.reserve(text.length() + 2);
-	result.push_back(config.quote);
-	for (auto c : text) {
-		if (c == config.quote) {
-			switch (config.escape_style) {
-			case QuoteEscapeStyle::BACKSLASH:
-				result.push_back('\\');
-				break;
-			case QuoteEscapeStyle::DOUBLE_QUOTE:
-				result.push_back(config.quote);
-				break;
-			default:
-				throw QueryWriterException(absl::StrCat("Invalid unsupported escape style specified: ",
-				                                        static_cast<int>(config.escape_style)));
-			}
-			result.push_back(config.quote);
-		} else if (c == '\\' && config.escape_style == QuoteEscapeStyle::BACKSLASH) {
-			result.push_back('\\');
-			result.push_back('\\');
-		} else {
-			result.push_back(c);
-		}
-	}
-	result.push_back(config.quote);
+	AppendQuotedAndEscaped(result, config, text);
 	return result;
 }
 

@@ -338,25 +338,10 @@ void ClickHouseDiscoverColumns(ClientContext &context, ClickHouseConnection &con
 		for (idx_t row = 0; row < block->GetRowCount(); row++) {
 			names.emplace_back(name_col->At(row));
 			string col_type(type_col->At(row));
-			LogicalType logical_type;
-			bool needs_to_string = false;
-			try {
-				logical_type = ClickHouseTypeStringToLogicalType(col_type);
-			} catch (const NotImplementedException &) {
-				// A column type with no DuckDB mapping must not make the WHOLE table
-				// unreadable: degrade this column to VARCHAR; the scan projects
-				// toString(col) so the wire carries a plain String.
-				logical_type = LogicalType::VARCHAR;
-				needs_to_string = true;
-			}
-			// ch_binary_as_blob: read a top-level String / FixedString as BLOB (raw bytes)
-			// rather than VARCHAR, so non-UTF-8 payloads survive intact.
-			if (binary_as_blob && (col_type == "String" || col_type.starts_with("FixedString("))) {
-				logical_type = LogicalType::BLOB;
-			}
-			stringified.push_back(needs_to_string);
+			auto column_type = ClickHouseColumnTypeToLogicalType(col_type, binary_as_blob);
+			stringified.push_back(column_type.stringified);
 			clickhouse_types.push_back(std::move(col_type));
-			return_types.push_back(logical_type);
+			return_types.push_back(std::move(column_type.type));
 		}
 	}
 }

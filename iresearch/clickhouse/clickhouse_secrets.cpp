@@ -3,10 +3,19 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
+#include <string_view>
 #include <vector>
-#include "iresearch/common/unordered_map.hpp"
 
 namespace duckdb {
+
+namespace {
+
+struct ConnectionOptionAlias {
+	std::string_view alias;
+	std::string_view name;
+};
+
+} // namespace
 
 // clang-format off
 static const vector<string> connection_option_names = {
@@ -19,7 +28,7 @@ static const vector<string> connection_option_names = {
   "compression"
 };
 
-static const unordered_map<string, string> connection_option_aliases = {
+static constexpr ConnectionOptionAlias connection_option_aliases[] = {
   {"username", "user"},
   {"dbname", "database"},
   {"db", "database"},
@@ -31,12 +40,10 @@ static const vector<string> other_option_names = {
 };
 // clang-format on
 
-static const string &ResolveAlias(const string &input_name) {
-	auto it = connection_option_aliases.find(input_name);
-	if (it == connection_option_aliases.end()) {
-		return input_name;
-	}
-	return it->second;
+static std::string_view ResolveAlias(std::string_view input_name) {
+	const auto *it = absl::c_find_if(connection_option_aliases,
+	                                 [&](const ConnectionOptionAlias &entry) { return entry.alias == input_name; });
+	return it == std::end(connection_option_aliases) ? input_name : it->name;
 }
 
 SecretType ClickHouseSecrets::CreateType() {
@@ -52,7 +59,7 @@ unique_ptr<BaseSecret> ClickHouseSecrets::CreateFunction(ClientContext &context,
 	auto result = make_uniq<KeyValueSecret>(prefix_paths, "clickhouse", "config", input.name);
 	for (const auto &named_param : input.options) {
 		auto input_name = StringUtil::Lower(named_param.first);
-		const auto &name = ResolveAlias(input_name);
+		const auto name = ResolveAlias(input_name);
 		if (!absl::c_linear_search(connection_option_names, name) && !absl::c_linear_search(other_option_names, name)) {
 			throw InternalException(
 			    absl::StrCat("Unknown named parameter for a ClickHouse secret: '", named_param.first, "'"));
@@ -67,8 +74,8 @@ void ClickHouseSecrets::SetSecretParameters(CreateSecretFunction &function) {
 	for (const string &name : connection_option_names) {
 		function.named_parameters[Identifier(name)] = LogicalType::VARCHAR;
 	}
-	for (auto &en : connection_option_aliases) {
-		function.named_parameters[Identifier(en.first)] = LogicalType::VARCHAR;
+	for (const auto &entry : connection_option_aliases) {
+		function.named_parameters[Identifier(entry.alias)] = LogicalType::VARCHAR;
 	}
 	// other options
 	function.named_parameters[Identifier("uri")] = LogicalType::VARCHAR;

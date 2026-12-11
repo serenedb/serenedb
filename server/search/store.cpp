@@ -200,6 +200,11 @@ std::vector<std::span<const irs::FieldPatch>> Folded(
   return folded;
 }
 
+size_t SortedMergeInputsMax() {
+  SDB_IF_FAILURE("sorted_merge_4_inputs_max") { return 4; }
+  return irs::kSortedMergeInputsMax;
+}
+
 irs::WrittenSegment RunMerge(irs::MergeWriter& merger, uint64_t id,
                              bool presorted = true) {
   auto& engine = GetSearchEngine();
@@ -878,7 +883,7 @@ Store::Merge::Merge(std::shared_ptr<Store> owner,
     _claim = store._claims.Select(policy, _cold->Segments(),
                                   store._sort.empty()
                                     ? std::numeric_limits<size_t>::max()
-                                    : irs::kSortedMergeInputsMax);
+                                    : SortedMergeInputsMax());
     if (_claim.Empty()) {
       return;
     }
@@ -1009,27 +1014,40 @@ absl::Status Store::VacuumCompact(duckdb::ClientContext& context,
   WriteOut();
   const auto merge = MergeWorkersOf(context);
   const auto workers = GetSearchEngine().BackgroundWorkers(merge.threads);
+  const auto inputs_max = _sort.empty() ? std::numeric_limits<size_t>::max()
+                                        : SortedMergeInputsMax();
   for (size_t pass = 0; pass < 8; ++pass) {
-    std::vector<std::vector<uint64_t>> buckets;
+    std::vector<std::vector<uint64_t>> groups;
     {
       const auto snapshot = ColdView();
       const auto segments = snapshot->Segments();
       if (segments.size() <= target) {
         break;
       }
-      buckets.resize(target);
+      std::vector<std::vector<uint64_t>> buckets(target);
       for (size_t i = 0; i < segments.size(); ++i) {
         buckets[i % target].push_back(segments[i].Id());
       }
+      for (auto& bucket : buckets) {
+        const auto parts = 1 + (bucket.size() - 1) / inputs_max;
+        if (parts == 1) {
+          groups.push_back(std::move(bucket));
+          continue;
+        }
+        for (size_t part = 0; part < parts; ++part) {
+          groups.emplace_back(bucket.begin() + bucket.size() * part / parts,
+                              bucket.begin() + bucket.size() * (part + 1) / parts);
+        }
+      }
     }
-    std::vector<GroupCompaction> groups(buckets.size());
-    irs::ParallelFor(irs::QueryWorkers(context), buckets.size(), [&](size_t b) {
-      groups[b] = CompactGroup(buckets[b], progress, workers, merge);
+    std::vector<GroupCompaction> results(groups.size());
+    irs::ParallelFor(irs::QueryWorkers(context), groups.size(), [&](size_t g) {
+      results[g] = CompactGroup(groups[g], progress, workers, merge);
     });
     absl::Status status;
     bool merged = false;
     bool contended = false;
-    for (const auto& result : groups) {
+    for (const auto& result : results) {
       status.Update(result.status);
       merged = merged || result.merged || result.contended;
       contended = contended || result.contended;

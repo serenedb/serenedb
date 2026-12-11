@@ -1,6 +1,9 @@
 #include "iresearch/planner/expression/bound_lambda_expression.hpp"
 #include "iresearch/common/string_util.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 BoundLambdaExpression::BoundLambdaExpression(ExpressionType type_p, LogicalType return_type_p,
@@ -14,9 +17,12 @@ string BoundLambdaExpression::ToString() const {
 		// we do not know the parameter names, e.g. for an internally synthesized lambda
 		return lambda_expr->ToString();
 	}
-	auto parameters = StringUtil::Join(parameter_names, parameter_names.size(), ", ",
-	                                   [](const Identifier &name) { return name.GetIdentifierName(); });
-	return "lambda " + parameters + ": " + lambda_expr->ToString();
+	return absl::StrCat("lambda ",
+	                    absl::StrJoin(parameter_names, ", ",
+	                                  [](string *out, const Identifier &name) {
+		                                  out->append(name.GetIdentifierName());
+	                                  }),
+	                    ": ", lambda_expr->ToString());
 }
 
 bool BoundLambdaExpression::Equals(const BaseExpression &other_p) const {

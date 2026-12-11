@@ -9,7 +9,7 @@
 namespace duckdb {
 
 static bool TryGetStringStatsMax(const BaseStatistics &stats, string &max) {
-	max = string(StringStats::Max(stats));
+	max = StringStats::Max(stats);
 	// A truncated max stores a prefix. Use the next prefix as its upper bound.
 	return StringStats::GetMaxType(stats) == StringStatsType::EXACT_STATS || StringUtil::FindNextPrefix(max);
 }

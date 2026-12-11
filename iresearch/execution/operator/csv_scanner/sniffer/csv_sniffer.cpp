@@ -2,6 +2,8 @@
 #include "iresearch/execution/operator/csv_scanner/sniffer/csv_sniffer.hpp"
 #include "iresearch/common/types/value.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 CSVSniffer::CSVSniffer(CSVReaderOptions &options_p, const MultiFileOptions &file_options,
@@ -23,12 +25,12 @@ CSVSniffer::CSVSniffer(CSVReaderOptions &options_p, const MultiFileOptions &file
 }
 
 template <class T>
-void MatchAndReplace(CSVOption<T> &original, CSVOption<T> &sniffed, const string &name, string &error) {
+void MatchAndReplace(CSVOption<T> &original, CSVOption<T> &sniffed, std::string_view name, string &error) {
 	if (original.IsSetByUser()) {
 		// We verify that the user input matches the sniffed value
 		if (original != sniffed) {
-			error += "CSV Sniffer: Sniffer detected value different than the user input for the " + name;
-			error += " options \n Set: " + original.FormatValue() + ", Sniffed: " + sniffed.FormatValue() + "\n";
+			absl::StrAppend(&error, "CSV Sniffer: Sniffer detected value different than the user input for the ", name,
+			                " options \n Set: ", original.FormatValue(), ", Sniffed: ", sniffed.FormatValue(), "\n");
 		}
 	} else {
 		// We replace the value of original with the sniffed value
@@ -212,8 +214,9 @@ SnifferResult CSVSniffer::SniffCSV(const bool force_match) {
 			if (set_names.size() == names.size()) {
 				for (idx_t i = 0; i < set_columns.Size(); i++) {
 					if (set_names[i] != names[i]) {
-						header_error += "Column at position: " + to_string(i) + ", Set name: " + set_names[i] +
-						                ", Sniffed Name: " + names[i] + "\n";
+						absl::StrAppend(&header_error, "Column at position: ", i,
+						                ", Set name: ", set_names[i].GetIdentifierName(),
+						                ", Sniffed Name: ", names[i].GetIdentifierName(), "\n");
 						match = false;
 					}
 				}
@@ -229,8 +232,8 @@ SnifferResult CSVSniffer::SniffCSV(const bool force_match) {
 		if (detected_types.size() == set_columns.Size()) {
 			for (idx_t i = 0; i < set_columns.Size(); i++) {
 				if (set_types[i] != detected_types[i]) {
-					type_error += "Column at position: " + to_string(i) + " Set type: " + set_types[i].ToString() +
-					              " Sniffed type: " + detected_types[i].ToString() + "\n";
+					absl::StrAppend(&type_error, "Column at position: ", i, " Set type: ", set_types[i].ToString(),
+					                " Sniffed type: ", detected_types[i].ToString(), "\n");
 					detected_types[i] = set_types[i];
 					manually_set[i] = true;
 					match = false;

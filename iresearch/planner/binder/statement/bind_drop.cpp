@@ -15,6 +15,9 @@
 #include "iresearch/main/config.hpp"
 #include "iresearch/storage/storage_extension.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 void Binder::BindDropTrigger(DropInfo &info, StatementProperties &properties) {
@@ -37,7 +40,7 @@ void Binder::BindDropTrigger(DropInfo &info, StatementProperties &properties) {
 	properties.RegisterDBModify(table_entry.ParentCatalog(), context, DatabaseModificationType::DROP_CATALOG_ENTRY);
 }
 
-static string RelationKind(CatalogType type) {
+static std::string_view RelationKind(CatalogType type) {
 	switch (type) {
 	case CatalogType::VIEW_ENTRY:
 		return "view";
@@ -50,8 +53,8 @@ static string RelationKind(CatalogType type) {
 	}
 }
 
-static string WithArticle(const string &kind) {
-	return (kind == "index" ? "an " : "a ") + kind;
+static std::string_view Article(std::string_view kind) {
+	return kind == "index" ? "an " : "a ";
 }
 
 static void RequireRelationKind(CatalogEntryRetriever &retriever, CatalogType type, const QualifiedName &name,
@@ -67,11 +70,12 @@ static void RequireRelationKind(CatalogEntryRetriever &retriever, CatalogType ty
 		return;
 	}
 	auto extra_info = Exception::InitializeExtraInfo("WRONG_OBJECT_TYPE", optional_idx());
-	auto actual_kind = RelationKind(holder->type);
-	extra_info["hint"] =
-	    StringUtil::Format("Use DROP %s to remove %s.", StringUtil::Upper(actual_kind), WithArticle(actual_kind));
-	throw CatalogException(extra_info, StringUtil::Format("\"%s\" is not %s", name.Name().GetIdentifierName(),
-	                                                      WithArticle(RelationKind(type))));
+	const auto actual_kind = RelationKind(holder->type);
+	extra_info["hint"] = absl::StrCat("Use DROP ", absl::AsciiStrToUpper(actual_kind), " to remove ",
+	                                  Article(actual_kind), actual_kind, ".");
+	const auto kind = RelationKind(type);
+	throw CatalogException(extra_info,
+	                       absl::StrCat("\"", name.Name().GetIdentifierName(), "\" is not ", Article(kind), kind));
 }
 
 bool Binder::BindDropCatalogLevel(const DropInfo &info, const ObjectReference &object) {

@@ -16,6 +16,9 @@
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/query_node/bound_select_node.hpp"
 #include "iresearch/main/settings.hpp"
+#include "iresearch/common/sql_identifier.hpp"
+
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
@@ -325,7 +328,8 @@ BindResult BaseSelectBinder::BindAggregate(FunctionExpression &aggr, AggregateFu
 	// If the function cannot be used as an aggregate, but can be used as a window function, throw a specific error
 	// message
 	if (!aggregate->Function().CanAggregate() && aggregate->Function().CanWindow()) {
-		auto msg = StringUtil::Format("Function %s can only be used as a window function", func.name);
+		auto msg = absl::StrCat("Function ", SQLQuotedIdentifier::ToString(func.name),
+		                        " can only be used as a window function");
 		error = BinderException(msg);
 		error.AddQueryLocation(aggr);
 		error.Throw();

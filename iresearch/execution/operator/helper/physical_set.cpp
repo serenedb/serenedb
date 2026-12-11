@@ -8,6 +8,8 @@
 #include "iresearch/main/database.hpp"
 #include "iresearch/main/setting_info.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 void PhysicalSet::SetGenericVariable(ClientContext &context, idx_t setting_index, SetScope scope, Value target_value) {
@@ -194,7 +196,7 @@ void PhysicalSet::WarnOutsideTransaction(ClientContext &context, SetScope scope,
 	if (scope != SetScope::LOCAL || !context.transaction.IsAutoCommit()) {
 		return;
 	}
-	const auto msg = StringUtil::Format("%s can only be used in transaction blocks", statement);
+	const auto msg = absl::StrCat(statement, " can only be used in transaction blocks");
 	if (!context.EmitWarning(msg.c_str(), "NO_ACTIVE_SQL_TRANSACTION")) {
 		throw InvalidInputException(msg);
 	}

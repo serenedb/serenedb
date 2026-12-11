@@ -14,6 +14,8 @@
 #include "iresearch/parser/expression/window_expression.hpp"
 #include "iresearch/planner/expression_binder/select_binder.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 //! Names for the columns a MATCH_RECOGNIZE clause generates. The input is bound first, so a generated
@@ -22,10 +24,10 @@ struct GeneratedNames {
 	explicit GeneratedNames(case_insensitive_set_t taken_p) : taken(std::move(taken_p)) {
 	}
 
-	string Reserve(const string &base) {
-		auto name = base;
+	string Reserve(std::string_view base) {
+		string name(base);
 		for (idx_t suffix = 0; taken.count(name); suffix++) {
-			name = base + "_" + to_string(suffix);
+			name = absl::StrCat(base, "_", suffix);
 		}
 		taken.insert(name);
 		return name;
@@ -79,7 +81,7 @@ struct MatchRecognizeConditionInputs {
 	idx_t supplied = 1;
 
 	//! Compute this below the matcher and read it back as a column of its own
-	unique_ptr<Expression> Project(unique_ptr<Expression> value, const string &base);
+	unique_ptr<Expression> Project(unique_ptr<Expression> value, std::string_view base);
 	unique_ptr<Expression> ProjectAs(unique_ptr<Expression> value, const string &name);
 };
 

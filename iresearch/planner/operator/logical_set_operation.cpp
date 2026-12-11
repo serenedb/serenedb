@@ -2,6 +2,8 @@
 
 #include "iresearch/main/config.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 LogicalSetOperation::LogicalSetOperation(TableIndex table_index, idx_t column_count, LogicalOperatorType type,
@@ -38,7 +40,7 @@ vector<TableIndex> LogicalSetOperation::GetTableIndex() const {
 string LogicalSetOperation::GetName() const {
 #ifdef DEBUG
 	if (DBConfigOptions::debug_print_bindings) {
-		return LogicalOperator::GetName() + StringUtil::Format(" #%llu", table_index.index);
+		return absl::StrCat(LogicalOperator::GetName(), " #", table_index.index);
 	}
 #endif
 	return LogicalOperator::GetName();

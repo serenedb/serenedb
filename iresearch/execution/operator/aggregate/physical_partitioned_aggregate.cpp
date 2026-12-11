@@ -3,6 +3,9 @@
 #include "iresearch/execution/operator/aggregate/ungrouped_aggregate_state.hpp"
 #include "iresearch/common/types/value_map.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 PhysicalPartitionedAggregate::PhysicalPartitionedAggregate(PhysicalPlan &physical_plan, ClientContext &context,
@@ -203,26 +206,16 @@ SourceResultType PhysicalPartitionedAggregate::GetDataInternal(ExecutionContext 
 //===--------------------------------------------------------------------===//
 InsertionOrderPreservingMap<string> PhysicalPartitionedAggregate::ParamsToString() const {
 	InsertionOrderPreservingMap<string> result;
-	string groups_info;
-	for (idx_t i = 0; i < groups.size(); i++) {
-		if (i > 0) {
-			groups_info += "\n";
-		}
-		groups_info += groups[i]->GetName();
-	}
-	result["Groups"] = groups_info;
-	string aggregate_info;
-	for (idx_t i = 0; i < aggregates.size(); i++) {
-		auto &aggregate = aggregates[i]->Cast<BoundAggregateExpression>();
-		if (i > 0) {
-			aggregate_info += "\n";
-		}
-		aggregate_info += aggregates[i]->GetName();
+	result["Groups"] = absl::StrJoin(groups, "\n", [](string *out, const unique_ptr<Expression> &group) {
+		absl::StrAppend(out, group->GetName().GetIdentifierName());
+	});
+	result["Aggregates"] = absl::StrJoin(aggregates, "\n", [](string *out, const unique_ptr<Expression> &expr) {
+		auto &aggregate = expr->Cast<BoundAggregateExpression>();
+		absl::StrAppend(out, aggregate.GetName().GetIdentifierName());
 		if (aggregate.GetFilter()) {
-			aggregate_info += " Filter: " + aggregate.GetFilter()->GetName();
+			absl::StrAppend(out, " Filter: ", aggregate.GetFilter()->GetName().GetIdentifierName());
 		}
-	}
-	result["Aggregates"] = aggregate_info;
+	});
 	SetEstimatedCardinality(result, estimated_cardinality);
 	return result;
 }

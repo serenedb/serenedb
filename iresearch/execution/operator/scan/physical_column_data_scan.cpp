@@ -14,6 +14,8 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/storage/storage_info.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 static idx_t ColumnDataScanBatchCount(idx_t count, idx_t batch_size) {
@@ -308,13 +310,13 @@ InsertionOrderPreservingMap<string> PhysicalColumnDataScan::ParamsToString() con
 	switch (type) {
 	case PhysicalOperatorType::DELIM_SCAN:
 		if (delim_index.IsValid()) {
-			result["Delim Index"] = StringUtil::Format("%llu", delim_index.GetIndex());
+			result["Delim Index"] = absl::StrCat(delim_index.GetIndex());
 		}
 		break;
 	case PhysicalOperatorType::RECURSIVE_RECURRING_CTE_SCAN:
 	case PhysicalOperatorType::CTE_SCAN:
 	case PhysicalOperatorType::RECURSIVE_CTE_SCAN: {
-		result["CTE Index"] = StringUtil::Format("%llu", cte_index.index);
+		result["CTE Index"] = absl::StrCat(cte_index.index);
 		break;
 	}
 	default:

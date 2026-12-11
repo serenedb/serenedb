@@ -71,8 +71,10 @@
 #include "iresearch/parser/expression/type_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/execution/expression_executor.hpp"
+#include "iresearch/common/sql_identifier.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
@@ -627,10 +629,9 @@ idx_t Binder::MergeMacroOverloads(CreateInfo &info) {
 	const bool replace = info.on_conflict == OnCreateConflict::REPLACE_ON_CONFLICT;
 	auto &existing_macro = existing->Cast<MacroCatalogEntry>();
 	for (auto &overload : existing_macro.macros) {
-		const bool redefined = std::any_of(macro_info.macros.begin(), macro_info.macros.end(),
-		                                   [&](const unique_ptr<MacroFunction> &function) {
-			                                   return function->HasParameterTypes(overload->ParameterTypes());
-		                                   });
+		const bool redefined = absl::c_any_of(macro_info.macros, [&](const unique_ptr<MacroFunction> &function) {
+			return function->HasParameterTypes(overload->ParameterTypes());
+		});
 		if (!redefined) {
 			macro_info.macros.push_back(overload->Copy());
 		} else if (!replace) {
@@ -722,13 +723,15 @@ SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
 				continue;
 			}
 
-			ConstantBinder binder(*this, context, StringUtil::Format("Default value for parameter %s", param_name));
+			ConstantBinder binder(*this, context,
+			                      absl::StrCat("Default value for parameter ",
+			                                   SQLQuotedIdentifier::ToString(param_name)));
 			auto default_expr = param_expr->Copy();
 			auto bound_default = binder.Bind(default_expr);
 			if (!bound_default->IsFoldable()) {
-				auto msg = StringUtil::Format("Default value '%s' for parameter %s is not a constant expression.",
-				                              param_expr->ToString(), param_name);
-				throw BinderException(msg);
+				throw BinderException(absl::StrCat("Default value '", param_expr->ToString(), "' for parameter ",
+				                                   SQLQuotedIdentifier::ToString(param_name),
+				                                   " is not a constant expression."));
 			}
 
 			auto default_val = ExpressionExecutor::EvaluateScalar(context, *bound_default);
@@ -773,10 +776,10 @@ SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
 					val_type = LogicalType::INTEGER_LITERAL(value);
 				}
 				if (CastFunctionSet::ImplicitCastCost(context, val_type, type) < 0) {
-					auto msg = StringUtil::Format(
-					    "Default value '%s' for parameter %s cannot be implicitly cast to '%s'.",
-					    function->default_parameters[param_name]->ToString(), param_name, type.ToString());
-					throw BinderException(msg + " Please add an explicit type cast.");
+					throw BinderException(absl::StrCat(
+					    "Default value '", function->default_parameters[param_name]->ToString(), "' for parameter ",
+					    SQLQuotedIdentifier::ToString(param_name), " cannot be implicitly cast to '", type.ToString(),
+					    "'. Please add an explicit type cast."));
 				}
 			}
 		}
@@ -1169,10 +1172,9 @@ SchemaCatalogEntry &Binder::BindCreateTriggerInfo(CreateTriggerInfo &create_trig
 	auto conflicting = table.GetTriggersForEvent(table.ParentCatalog().GetCatalogTransaction(context),
 	                                             create_trigger_info.event_type, opposite_for_each);
 	bool is_replace = create_trigger_info.on_conflict == OnCreateConflict::REPLACE_ON_CONFLICT;
-	auto has_real_conflict =
-	    std::any_of(conflicting.begin(), conflicting.end(), [&](const_reference<TriggerCatalogEntry> t) {
-		    return !(is_replace && t.get().name == create_trigger_info.GetTriggerName());
-	    });
+	auto has_real_conflict = absl::c_any_of(conflicting, [&](const_reference<TriggerCatalogEntry> t) {
+		return !(is_replace && t.get().name == create_trigger_info.GetTriggerName());
+	});
 	if (has_real_conflict) {
 		throw NotImplementedException(
 		    "Mixing FOR EACH STATEMENT and FOR EACH ROW triggers on the same table is not yet supported");

@@ -18,6 +18,8 @@
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/planner/joinside.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 using ValidityBytes = JoinHashTable::ValidityBytes;
@@ -2627,7 +2629,7 @@ bool JoinHashTable::PrepareExternalFinalize(const idx_t max_ht_size) {
 	}
 
 	// Sort partitions by size, from small to large
-	std::stable_sort(partition_indices.begin(), partition_indices.end(), [&](const idx_t &lhs, const idx_t &rhs) {
+	absl::c_stable_sort(partition_indices, [&](const idx_t &lhs, const idx_t &rhs) {
 		const auto lhs_size = partitions[lhs]->SizeInBytes() + PointerTableSize(partitions[lhs]->Count());
 		const auto rhs_size = partitions[rhs]->SizeInBytes() + PointerTableSize(partitions[rhs]->Count());
 		// We divide by min_partition_size, effectively rounding everything down to a multiple of min_partition_size

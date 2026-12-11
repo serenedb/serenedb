@@ -10,6 +10,7 @@
 #include "iresearch/planner/expression/bound_lambda_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 
+#include <absl/algorithm/container.h>
 #include <algorithm>
 
 namespace duckdb {
@@ -53,7 +54,7 @@ unique_ptr<Expression> ListTransformUnrollingRule::Apply(LogicalOperator &op, ve
 		return argument->CanThrow();
 	};
 	if (ExpressionIterator::CapturesErrors(*children[1]->Cast<BoundLambdaExpression>().LambdaExpr()) &&
-	    (std::any_of(elements.begin(), elements.end(), can_throw) ||
+	    (absl::c_any_of(elements, can_throw) ||
 	     std::any_of(children.begin() + 2, children.end(), can_throw))) {
 		return nullptr;
 	}

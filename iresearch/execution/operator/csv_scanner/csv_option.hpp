@@ -86,7 +86,7 @@ public:
 	}
 
 	//! Returns a formatted string with information regarding how this option was set
-	string FormatSet() const {
+	std::string_view FormatSet() const {
 		if (set_by_user) {
 			return "(Set By User)";
 		}

@@ -1,6 +1,8 @@
 #include "iresearch/planner/operator/logical_materialized_cte.hpp"
 #include "iresearch/planner/operator/logical_cteref.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 bool CTEFilterDependency::MatchesConsumers(const vector<reference<LogicalCTERef>> &references) const {
@@ -19,7 +21,7 @@ bool CTEFilterDependency::MatchesConsumers(const vector<reference<LogicalCTERef>
 InsertionOrderPreservingMap<string> LogicalMaterializedCTE::ParamsToString() const {
 	InsertionOrderPreservingMap<string> result;
 	result["CTE Name"] = ctename.GetIdentifierName();
-	result["Table Index"] = StringUtil::Format("%llu", table_index.index);
+	result["Table Index"] = absl::StrCat(table_index.index);
 	SetParamsEstimatedCardinality(result);
 	return result;
 }

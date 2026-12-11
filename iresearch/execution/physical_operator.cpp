@@ -17,6 +17,8 @@
 #include "iresearch/storage/buffer/buffer_pool.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 PhysicalOperator::PhysicalOperator(PhysicalPlan &physical_plan, PhysicalOperatorType type, vector<LogicalType> types,
@@ -57,12 +59,12 @@ vector<const_reference<PhysicalOperator>> PhysicalOperator::GetChildren() const 
 
 void PhysicalOperator::SetEstimatedCardinality(InsertionOrderPreservingMap<string> &result,
                                                idx_t estimated_cardinality) {
-	result[RenderTreeNode::ESTIMATED_CARDINALITY] = StringUtil::Format("%llu", estimated_cardinality);
+	result[RenderTreeNode::ESTIMATED_CARDINALITY] = absl::StrCat(estimated_cardinality);
 }
 
 void PhysicalOperator::SetEstimatedCardinality(InsertionOrderPreservingMap<ExplainValue> &result,
                                                idx_t estimated_cardinality) {
-	result[RenderTreeNode::ESTIMATED_CARDINALITY] = StringUtil::Format("%llu", estimated_cardinality);
+	result[RenderTreeNode::ESTIMATED_CARDINALITY] = absl::StrCat(estimated_cardinality);
 }
 
 InsertionOrderPreservingMap<ExplainValue> PhysicalOperator::ParamsToValue() const {

@@ -5,6 +5,8 @@
 #include "iresearch/main/config.hpp"
 #include "iresearch/function/encoding_function.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 void CSVEncoderBuffer::Initialize(idx_t encoded_size) {
@@ -45,13 +47,12 @@ CSVEncoder::CSVEncoder(ClientContext &context_p, const string &encoding_name_to_
 	auto function = config.GetEncodeFunction(encoding_name);
 	if (!function) {
 		auto loaded_encodings = config.GetLoadedEncodedFunctions();
-		std::ostringstream error;
-		error << "The CSV Reader does not support the encoding: \"" << encoding_name_to_find << "\"\n";
-		error << "The currently supported encodings are: " << '\n';
+		auto error = absl::StrCat("The CSV Reader does not support the encoding: \"", encoding_name_to_find,
+		                          "\"\nThe currently supported encodings are: \n");
 		for (auto &encoding_function : loaded_encodings) {
-			error << "*  " << encoding_function.get().GetName() << '\n';
+			absl::StrAppend(&error, "*  ", encoding_function.get().GetName(), "\n");
 		}
-		throw InvalidInputException(error.str());
+		throw InvalidInputException(error);
 	}
 
 	const idx_t lookup_bytes = function->GetLookupBytes();

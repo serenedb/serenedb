@@ -18,6 +18,7 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/parser/constraints/not_null_constraint.hpp"
 
+#include <absl/strings/str_cat.h>
 #include <algorithm>
 
 namespace duckdb {
@@ -113,13 +114,12 @@ void ReorderTableEntries(catalog_entry_vector_t &tables) {
 	tables = ordered;
 }
 
-string CreateFileName(const string &id_suffix, TableCatalogEntry &table, const string &extension) {
+string CreateFileName(std::string_view id_suffix, TableCatalogEntry &table, std::string_view extension) {
 	auto name = SanitizeExportIdentifier(table.name);
 	if (table.ParentSchemaName() == DEFAULT_SCHEMA) {
-		return StringUtil::Format("%s%s.%s", name, id_suffix, extension);
+		return absl::StrCat(name, id_suffix, ".", extension);
 	}
-	auto schema = SanitizeExportIdentifier(table.ParentSchemaName());
-	return StringUtil::Format("%s_%s%s.%s", schema, name, id_suffix, extension);
+	return absl::StrCat(SanitizeExportIdentifier(table.ParentSchemaName()), "_", name, id_suffix, ".", extension);
 }
 
 static unique_ptr<QueryNode> CreateSelectStatement(CopyStatement &stmt, child_list_t<LogicalType> &select_list) {
@@ -227,11 +227,9 @@ BoundStatement Binder::Bind(ExportStatement &stmt) {
 
 		idx_t id = 0;
 		while (true) {
-			string id_suffix = id == 0 ? string() : "_" + to_string(id);
-			auto name = CreateFileName(id_suffix, table, copy_function.function.extension);
-			auto directory = stmt.info->file_path;
-			auto full_path = fs.JoinPath(directory, name);
-			info->file_path = full_path;
+			const auto id_suffix = id == 0 ? string() : absl::StrCat("_", id);
+			info->file_path = fs.JoinPath(stmt.info->file_path,
+			                              CreateFileName(id_suffix, table, copy_function.function.extension));
 			auto insert_result = table_name_index.insert(info->file_path);
 			if (insert_result.second) {
 				// this name was not yet taken: take it

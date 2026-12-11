@@ -15,6 +15,8 @@
 #include "iresearch/parser/expression/window_expression.hpp"
 #include "iresearch/common/case_insensitive_map.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 string GetColumnsStringValue(ParsedExpression &expr) {
@@ -171,7 +173,7 @@ string Binder::ReplaceColumnsAlias(const string &alias, const string &column_nam
 				    "Only the backslash escape code \\0 can be used when no regex is supplied to COLUMNS(*)");
 			} else {
 				string extracted;
-				RE2::Extract(column_name, *regex, "\\" + alias.substr(c, 1), &extracted);
+				RE2::Extract(column_name, *regex, absl::StrCat("\\", std::string_view(alias).substr(c, 1)), &extracted);
 				result += extracted;
 			}
 		} else {
@@ -497,12 +499,11 @@ void Binder::ExpandStarExpression(unique_ptr<ParsedExpression> expr,
 					auto &colref = child_expr->Cast<ColumnRefExpression>();
 					candidates.emplace_back(colref.GetColumnName());
 				}
-				string candidate_str;
+				auto err = absl::StrCat("No matching columns found that match regex \"", regex_str, "\"");
 				if (!candidates.empty()) {
-					candidate_str = "\n" + StringUtil::CandidatesErrorMessage(candidates, regex_str, "Did you mean");
+					absl::StrAppend(&err, "\n",
+					                StringUtil::CandidatesErrorMessage(candidates, regex_str, "Did you mean"));
 				}
-				auto err =
-				    StringUtil::Format("No matching columns found that match regex \"%s\"%s", regex_str, candidate_str);
 				throw BinderException(*star, err);
 			}
 			star_list = std::move(new_list);
@@ -511,7 +512,7 @@ void Binder::ExpandStarExpression(unique_ptr<ParsedExpression> expr,
 			// list of varchar columns
 			if (val.IsNull() || ListValue::GetChildren(val).empty()) {
 				auto err =
-				    StringUtil::Format("Star expression \"%s\" resulted in an empty set of columns", star->ToString());
+				    absl::StrCat("Star expression \"", star->ToString(), "\" resulted in an empty set of columns");
 				throw BinderException(*star, err);
 			}
 			auto &children = ListValue::GetChildren(val);

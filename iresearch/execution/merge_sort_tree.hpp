@@ -18,7 +18,8 @@
 #include "iresearch/common/vector.hpp"
 #include "iresearch/common/vector_operations/aggregate_executor.hpp"
 #include "iresearch/main/client_context.hpp"
-#include <iomanip>
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_format.h>
 #include <thread>
 
 namespace duckdb {
@@ -268,7 +269,7 @@ protected:
 
 public:
 	void Print() const {
-		std::ostringstream out;
+		string out;
 		const char *separator = "    ";
 		const char *group_separator = " || ";
 		idx_t level_width = 1;
@@ -286,31 +287,33 @@ public:
 		for (auto &level : tree) {
 			// Print the elements themself
 			{
-				out << 'd';
+				out += "d";
 				for (size_t i = 0; i < level.first.size(); ++i) {
-					out << ((i && i % level_width == 0) ? group_separator : separator);
-					out << std::setw(NumericCast<int32_t>(number_width)) << level.first[i];
+					absl::StrAppendFormat(&out, "%s%*d", (i && i % level_width == 0) ? group_separator : separator,
+					                      NumericCast<int32_t>(number_width), level.first[i]);
 				}
-				out << '\n';
+				out += "\n";
 			}
 			// Print the pointers
 			if (!level.second.empty()) {
 				idx_t run_cnt = (level.first.size() + level_width - 1) / level_width;
 				idx_t cascading_idcs_cnt = run_cnt * (2 + level_width / CASCADING) * FANOUT;
 				for (idx_t child_nr = 0; child_nr < FANOUT; ++child_nr) {
-					out << " ";
+					out += " ";
 					for (idx_t idx = 0; idx < cascading_idcs_cnt; idx += FANOUT) {
-						out << ((idx && ((idx / FANOUT) % (level_width / CASCADING + 2) == 0)) ? group_separator
-						                                                                       : separator);
-						out << std::setw(NumericCast<int32_t>(number_width)) << level.second[idx + child_nr];
+						absl::StrAppendFormat(&out, "%s%*d",
+						                      (idx && ((idx / FANOUT) % (level_width / CASCADING + 2) == 0))
+						                          ? group_separator
+						                          : separator,
+						                      NumericCast<int32_t>(number_width), level.second[idx + child_nr]);
 					}
-					out << '\n';
+					out += "\n";
 				}
 			}
 			level_width *= FANOUT;
 		}
 
-		Printer::Print(out.str());
+		Printer::Print(out);
 	}
 };
 
@@ -490,10 +493,10 @@ pair<idx_t, idx_t> MergeSortTree<E, O, CMP, F, C>::SelectNth(const SubFrames &fr
 			const auto &frame = frames[f];
 			auto &cascade_idx = cascades[f];
 			const auto lower_idx =
-			    UnsafeNumericCast<idx_t>(std::lower_bound(level.begin(), level.end(), frame.start) - level.begin());
+			    UnsafeNumericCast<idx_t>(absl::c_lower_bound(level, frame.start) - level.begin());
 			cascade_idx.first = lower_idx / CASCADING * FANOUT;
 			const auto upper_idx =
-			    UnsafeNumericCast<idx_t>(std::lower_bound(level.begin(), level.end(), frame.end) - level.begin());
+			    UnsafeNumericCast<idx_t>(absl::c_lower_bound(level, frame.end) - level.begin());
 			cascade_idx.second = upper_idx / CASCADING * FANOUT;
 		}
 

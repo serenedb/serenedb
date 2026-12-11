@@ -9,6 +9,9 @@
 #include "iresearch/parser/parsed_data/create_role_info.hpp"
 #include "iresearch/planner/binder.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/substitute.h>
+
 namespace duckdb {
 
 static SettingAccess AccessOf(ClientContext &context, const Identifier &name) {
@@ -18,8 +21,8 @@ static SettingAccess AccessOf(ClientContext &context, const Identifier &name) {
 
 static void CheckConfig(ClientContext &context, const vector<string> &set_config, const vector<string> &reset_config) {
 	for (auto &entry : set_config) {
-		Settings::CheckValue(context, Identifier(string(Settings::ConfigKey(entry))),
-		                     entry.find('=') == string::npos ? Value() : Value(string(Settings::ConfigValue(entry))));
+		Settings::CheckValue(context, Identifier(Settings::ConfigKey(entry)),
+		                     entry.find('=') == string::npos ? Value() : Value(Settings::ConfigValue(entry)));
 	}
 	for (auto &key : reset_config) {
 		Settings::CheckCustomName(Identifier(key));
@@ -29,7 +32,7 @@ static void CheckConfig(ClientContext &context, const vector<string> &set_config
 static void CheckConfigChange(ClientContext &context, const RoleAccess &caller, const vector<string> &set_config,
                               vector<string> &reset_config, bool &reset_all_config, const vector<string> &current) {
 	for (auto &entry : set_config) {
-		const Identifier name(string(Settings::ConfigKey(entry)));
+		const Identifier name(Settings::ConfigKey(entry));
 		Settings::CheckChange(caller, name, AccessOf(context, name), SetScope::SESSION);
 	}
 	for (auto &key : reset_config) {
@@ -42,7 +45,7 @@ static void CheckConfigChange(ClientContext &context, const RoleAccess &caller, 
 	reset_all_config = false;
 	for (auto &entry : current) {
 		const auto key = Settings::ConfigKey(entry);
-		const Identifier name {string(key)};
+		const Identifier name {key};
 		if (Settings::MayChange(caller, AccessOf(context, name), SetScope::SESSION)) {
 			reset_config.emplace_back(key);
 		}
@@ -60,26 +63,24 @@ static void RequireAdminOf(ClientContext &context, const RoleAccess &caller, con
 	auto &name = role.name.GetIdentifierName();
 	const bool grant = change == RoleChange::GRANT || change == RoleChange::REVOKE;
 	const bool membership = grant || change == RoleChange::MEMBERS;
-	const auto message = grant ? StringUtil::Format("permission denied to %s role \"%s\"", verb, name)
-	                           : StringUtil::Format("permission denied to %s role", verb);
+	const auto message = grant ? absl::StrCat("permission denied to ", verb, " role \"", name, "\"")
+	                           : absl::StrCat("permission denied to ", verb, " role");
 	if (role.IsSuperuser()) {
-		throw PermissionException::WithDetail(
-		    StringUtil::Format("Only roles with the SUPERUSER attribute may %s roles with the SUPERUSER attribute.",
-		                       verb),
-		    message);
+		throw PermissionException::WithDetail(absl::StrCat("Only roles with the SUPERUSER attribute may ", verb,
+		                                                   " roles with the SUPERUSER attribute."),
+		                                      message);
 	}
 	if (membership ? Check<AclMode::Admin>(context, caller, role) : Check<AclMode::Own>(context, caller, role)) {
 		return;
 	}
 	string detail;
 	if (change == RoleChange::MEMBERS) {
-		detail = StringUtil::Format("Only roles with the ADMIN option on role \"%s\" may add or drop members.", name);
+		detail = absl::StrCat("Only roles with the ADMIN option on role \"", name, "\" may add or drop members.");
 	} else if (membership) {
-		detail = StringUtil::Format("Only roles with the ADMIN option on role \"%s\" may %s this role.", name, verb);
+		detail = absl::StrCat("Only roles with the ADMIN option on role \"", name, "\" may ", verb, " this role.");
 	} else {
-		detail = StringUtil::Format(
-		    "Only roles with the CREATEROLE attribute and the ADMIN option on role \"%s\" may %s this role.", name,
-		    verb);
+		detail = absl::StrCat("Only roles with the CREATEROLE attribute and the ADMIN option on role \"", name,
+		                      "\" may ", verb, " this role.");
 	}
 	throw PermissionException::WithDetail(detail, message);
 }
@@ -136,22 +137,21 @@ static idx_t ResolveMembershipGrantor(Binder &binder, const RoleAccess &caller, 
 	if (!Check<AclMode::Usage>(context, caller, grantor)) {
 		if (info.revoke) {
 			throw PermissionException::WithDetail(
-			    StringUtil::Format(
-			        "Only roles with privileges of role \"%s\" may revoke privileges granted by this role.",
-			        grantor_name),
+			    absl::StrCat("Only roles with privileges of role \"", grantor_name,
+			                 "\" may revoke privileges granted by this role."),
 			    "permission denied to revoke privileges granted by role \"%s\"", grantor_name);
 		}
 		throw PermissionException::WithDetail(
-		    StringUtil::Format("Only roles with privileges of role \"%s\" may grant privileges as this role.",
-		                       grantor_name),
+		    absl::StrCat("Only roles with privileges of role \"", grantor_name,
+		                 "\" may grant privileges as this role."),
 		    "permission denied to grant privileges as role \"%s\"", grantor_name);
 	}
 	if (!info.revoke && grantor.oid != BOOTSTRAP_ROLE_OID) {
 		auto admin = best_admin(grantor.oid);
 		if (!admin.IsValid() || admin.GetIndex() != grantor.oid) {
 			throw PermissionException::WithDetail(
-			    StringUtil::Format("The grantor must have the ADMIN option on role \"%s\".",
-			                       granted.name.GetIdentifierName()),
+			    absl::StrCat("The grantor must have the ADMIN option on role \"", granted.name.GetIdentifierName(),
+			                 "\"."),
 			    "permission denied to grant privileges as role \"%s\"", grantor_name);
 		}
 	}
@@ -183,7 +183,7 @@ static void BindMemberships(Binder &binder, const RoleAccess &caller, AlterRoleI
 			if (granted->IsPredefined()) {
 				throw Exception({{"error_subtype", "RESERVED_NAME"}, {"detail", "Cannot alter reserved roles."}},
 				                ExceptionType::INVALID_INPUT,
-				                StringUtil::Format("role name \"%s\" is reserved", granted->name.GetIdentifierName()));
+				                absl::StrCat("role name \"", granted->name.GetIdentifierName(), "\" is reserved"));
 			}
 			RequireAdminOf(context, caller, *granted, RoleChange::MEMBERS);
 		} else {
@@ -213,7 +213,7 @@ static void CheckAlterRole(ClientContext &context, const RoleAccess &caller, con
 		throw Exception(
 		    {{"error_subtype", "RESERVED_NAME"},
 		     {"detail", rename ? "Role names starting with \"pg_\" are reserved." : "Cannot alter reserved roles."}},
-		    ExceptionType::INVALID_INPUT, StringUtil::Format("role name \"%s\" is reserved", name));
+		    ExceptionType::INVALID_INPUT, absl::StrCat("role name \"", name, "\" is reserved"));
 	}
 	if (rename) {
 		RequireAdminOf(context, caller, role, RoleChange::RENAME);
@@ -235,8 +235,8 @@ static void CheckAlterRole(ClientContext &context, const RoleAccess &caller, con
 		    "permission denied to alter role");
 	}
 	const bool other = role.oid != caller.role;
-	const auto not_admin = StringUtil::Format(
-	    "Only roles with the CREATEROLE attribute and the ADMIN option on role \"%s\" may alter this role.", name);
+	const auto not_admin = absl::StrCat("Only roles with the CREATEROLE attribute and the ADMIN option on role \"",
+	                                    name, "\" may alter this role.");
 	if (!admin && (changed != RoleOption::None || info.set_conn_limit || info.set_valid_until)) {
 		throw PermissionException::WithDetail(not_admin, "permission denied to alter role");
 	}
@@ -252,8 +252,7 @@ static void CheckAlterRole(ClientContext &context, const RoleAccess &caller, con
 	for (auto &named : ROLE_OPTIONS) {
 		if (HasOption(attributes, named.option) && !caller.Has(named.option)) {
 			throw PermissionException::WithDetail(
-			    StringUtil::Format("Only roles with the %s attribute may change the %s attribute.", named.keyword,
-			                       named.keyword),
+			    absl::Substitute("Only roles with the $0 attribute may change the $0 attribute.", named.keyword),
 			    "permission denied to alter role");
 		}
 	}
@@ -330,7 +329,7 @@ static void CheckDatabaseSettings(ClientContext &context, const RoleAccess &call
 	if (role && role->IsPredefined()) {
 		throw Exception({{"error_subtype", "RESERVED_NAME"}, {"detail", "Cannot alter reserved roles."}},
 		                ExceptionType::INVALID_INPUT,
-		                StringUtil::Format("role name \"%s\" is reserved", role->name.GetIdentifierName()));
+		                absl::StrCat("role name \"", role->name.GetIdentifierName(), "\" is reserved"));
 	}
 	if (role && role->oid != caller.role) {
 		RequireAdminOf(context, caller, *role, RoleChange::ALTER);

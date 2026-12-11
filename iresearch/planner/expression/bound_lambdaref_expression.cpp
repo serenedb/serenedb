@@ -3,6 +3,8 @@
 #include "iresearch/common/types/hash.hpp"
 #include "iresearch/common/to_string.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 BoundLambdaRefExpression::BoundLambdaRefExpression(Identifier alias_p, LogicalType type, ColumnBinding binding,
@@ -41,7 +43,6 @@ string BoundLambdaRefExpression::ToString() const {
 	if (!alias.empty()) {
 		return alias.GetIdentifierName();
 	}
-	return "#[" + to_string(binding.table_index.index) + "." + to_string(binding.column_index) + "." +
-	       to_string(lambda_idx) + "]";
+	return absl::StrCat("#[", binding.table_index.index, ".", binding.column_index.GetIndex(), ".", lambda_idx, "]");
 }
 } // namespace duckdb

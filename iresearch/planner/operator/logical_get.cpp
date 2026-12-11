@@ -10,6 +10,8 @@
 #include "iresearch/planner/bound_result_modifier.hpp"
 #include "iresearch/planner/filter/expression_filter.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 LogicalGet::LogicalGet() : LogicalOperator(LogicalOperatorType::LOGICAL_GET) {
@@ -94,21 +96,18 @@ void LogicalGet::AddScanParams(MAP &result) const {
 			filters_info += filter.ToString(column_name);
 		}
 	}
-	result["Column Filter"] = filters_info;
+	result["Column Filter"] = std::move(filters_info);
 
 	if (extra_info.sample_options) {
-		if (extra_info.sample_options->is_percentage) {
-			result["Sample Method"] = "System: " + extra_info.sample_options->sample_size.ToString() + "%";
-		} else {
-			result["Sample Method"] = "System: " + extra_info.sample_options->sample_size.ToString() + " rows";
-		}
+		result["Sample Method"] = absl::StrCat("System: ", extra_info.sample_options->sample_size.ToString(),
+		                                       extra_info.sample_options->is_percentage ? "%" : " rows");
 	}
 
 	if (!extra_info.file_filters.empty()) {
 		result["File Filters"] = extra_info.file_filters;
 		if (extra_info.filtered_files.IsValid() && extra_info.total_files.IsValid()) {
-			result["Scanning Files"] = StringUtil::Format("%llu/%llu", extra_info.filtered_files.GetIndex(),
-			                                              extra_info.total_files.GetIndex());
+			result["Scanning Files"] =
+			    absl::StrCat(extra_info.filtered_files.GetIndex(), "/", extra_info.total_files.GetIndex());
 		}
 	}
 }
@@ -119,8 +118,8 @@ InsertionOrderPreservingMap<string> LogicalGet::ParamsToString() const {
 	if (function.to_string) {
 		TableFunctionToStringInput input(function, bind_data.get());
 		auto to_string_result = function.to_string(input);
-		for (const auto &it : to_string_result) {
-			result[it.first] = it.second;
+		for (auto &it : to_string_result) {
+			result[it.first] = std::move(it.second);
 		}
 	}
 	SetParamsEstimatedCardinality(result);
@@ -459,8 +458,7 @@ vector<TableIndex> LogicalGet::GetTableIndex() const {
 string LogicalGet::GetName() const {
 #ifdef DEBUG
 	if (DBConfigOptions::debug_print_bindings) {
-		return StringUtil::Upper(function.GetName().GetIdentifierName()) +
-		       StringUtil::Format(" #%llu", table_index.index);
+		return absl::StrCat(StringUtil::Upper(function.GetName().GetIdentifierName()), " #", table_index.index);
 	}
 #endif
 	return StringUtil::Upper(function.GetName().GetIdentifierName());

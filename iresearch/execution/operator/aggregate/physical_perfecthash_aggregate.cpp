@@ -8,6 +8,9 @@
 #include "iresearch/common/reference_map.hpp"
 #include "iresearch/main/client_context.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 PhysicalPerfectHashAggregate::PhysicalPerfectHashAggregate(PhysicalPlan &physical_plan, ClientContext &context,
@@ -223,27 +226,16 @@ SourceResultType PhysicalPerfectHashAggregate::GetDataInternal(ExecutionContext 
 
 InsertionOrderPreservingMap<string> PhysicalPerfectHashAggregate::ParamsToString() const {
 	InsertionOrderPreservingMap<string> result;
-	string groups_info;
-	for (idx_t i = 0; i < groups.size(); i++) {
-		if (i > 0) {
-			groups_info += "\n";
-		}
-		groups_info += groups[i]->GetName();
-	}
-	result["Groups"] = groups_info;
-
-	string aggregate_info;
-	for (idx_t i = 0; i < aggregates.size(); i++) {
-		if (i > 0) {
-			aggregate_info += "\n";
-		}
-		aggregate_info += aggregates[i]->GetName();
-		auto &aggregate = aggregates[i]->Cast<BoundAggregateExpression>();
+	result["Groups"] = absl::StrJoin(groups, "\n", [](string *out, const unique_ptr<Expression> &group) {
+		absl::StrAppend(out, group->GetName().GetIdentifierName());
+	});
+	result["Aggregates"] = absl::StrJoin(aggregates, "\n", [](string *out, const unique_ptr<Expression> &expr) {
+		auto &aggregate = expr->Cast<BoundAggregateExpression>();
+		absl::StrAppend(out, aggregate.GetName().GetIdentifierName());
 		if (aggregate.GetFilter()) {
-			aggregate_info += " Filter: " + aggregate.GetFilter()->GetName();
+			absl::StrAppend(out, " Filter: ", aggregate.GetFilter()->GetName().GetIdentifierName());
 		}
-	}
-	result["Aggregates"] = aggregate_info;
+	});
 	SetEstimatedCardinality(result, estimated_cardinality);
 	return result;
 }

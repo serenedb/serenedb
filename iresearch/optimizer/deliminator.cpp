@@ -13,6 +13,7 @@
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/table_filter.hpp"
 
+#include <absl/algorithm/container.h>
 #include <algorithm>
 
 namespace duckdb {
@@ -66,8 +67,8 @@ unique_ptr<LogicalOperator> Deliminator::Optimize(unique_ptr<LogicalOperator> op
 		auto &delim_join = candidate.delim_join;
 
 		// Sort these so the deepest are first
-		std::sort(candidate.joins.begin(), candidate.joins.end(),
-		          [](const JoinWithDelimGet &lhs, const JoinWithDelimGet &rhs) { return lhs.depth > rhs.depth; });
+		absl::c_sort(candidate.joins,
+		             [](const JoinWithDelimGet &lhs, const JoinWithDelimGet &rhs) { return lhs.depth > rhs.depth; });
 
 		bool all_removed = true;
 		if (!candidate.joins.empty() && HasSelection(delim_join)) {
@@ -469,8 +470,7 @@ void Deliminator::TrySwitchSingleToLeft(LogicalComparisonJoin &delim_join) {
 	}
 
 	for (idx_t group_idx = 0; group_idx < aggr.groups.size(); group_idx++) {
-		if (std::find(join_bindings.begin(), join_bindings.end(),
-		              ColumnBinding(aggr.group_index, ProjectionIndex(group_idx))) == join_bindings.end()) {
+		if (!absl::c_linear_search(join_bindings, ColumnBinding(aggr.group_index, ProjectionIndex(group_idx)))) {
 			return;
 		}
 	}

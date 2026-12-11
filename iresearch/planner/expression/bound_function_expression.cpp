@@ -9,6 +9,10 @@
 #include "iresearch/function/lambda_functions.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+#include <absl/strings/str_replace.h>
+
 namespace duckdb {
 
 static optional_ptr<const Expression> GetLambdaExpression(const BoundFunctionExpression &expr) {
@@ -79,25 +83,23 @@ string BoundFunctionExpression::ToString() const {
 		// built-in operator
 		if (children.size() == 1) {
 			if (StringUtil::Contains(function_name, "__postfix")) {
-				return "((" + children[0]->ToString() + ")" + StringUtil::Replace(function_name, "__postfix", "") + ")";
+				return absl::StrCat("((", children[0]->ToString(), ")",
+				                    absl::StrReplaceAll(function_name, {{"__postfix", ""}}), ")");
 			}
-			return function_name + "(" + children[0]->ToString() + ")";
+			return absl::StrCat(function_name, "(", children[0]->ToString(), ")");
 		}
 		if (children.size() == 2) {
-			return StringUtil::Format("(%s %s %s)", children[0]->ToString(), function_name, children[1]->ToString());
+			return absl::StrCat("(", children[0]->ToString(), " ", function_name, " ", children[1]->ToString(), ")");
 		}
 	}
 
 	// standard function call
-	string result;
-	result += SQLIdentifier(function_name);
-	result += "(";
-
-	result += StringUtil::Join(children, children.size(), ", ",
-	                           [&](const unique_ptr<Expression> &child) { return child->ToString(); });
-
-	result += ")";
-	return result;
+	return absl::StrCat(SQLIdentifier::ToString(function_name), "(",
+	                    absl::StrJoin(children, ", ",
+	                                  [](string *out, const unique_ptr<Expression> &child) {
+		                                  out->append(child->ToString());
+	                                  }),
+	                    ")");
 }
 
 bool BoundFunctionExpression::PropagatesNullValues() const {

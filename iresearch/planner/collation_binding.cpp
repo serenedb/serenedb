@@ -13,6 +13,9 @@
 #include "iresearch/catalog/catalog.hpp"
 #include "iresearch/function/function_binder.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/str_split.h>
+
 namespace duckdb {
 constexpr const char *CollateCatalogEntry::Name;
 
@@ -24,20 +27,17 @@ static vector<string> GetVarcharCollationFunctions(ClientContext &context, const
 		return result;
 	}
 	// replace default collation with system collation
-	auto str_collation = StringType::GetCollation(sql_type);
-	string collation;
-	if (str_collation.empty()) {
+	auto collation = StringType::GetCollation(sql_type);
+	if (collation.empty()) {
 		collation = Settings::Get<DefaultCollationSetting>(context);
-	} else {
-		collation = str_collation;
 	}
-	collation = StringUtil::Lower(collation);
+	absl::AsciiStrToLower(&collation);
 
 	// PG-compat: collations can be schema-qualified ("pg_catalog.default",
 	// "pg_catalog.C", ...).
 	static constexpr std::string_view kPgCatalogPrefix = "pg_catalog.";
 	if (collation.starts_with(kPgCatalogPrefix)) {
-		collation = collation.substr(kPgCatalogPrefix.size());
+		collation.erase(0, kPgCatalogPrefix.size());
 	}
 
 	// bind
@@ -46,11 +46,14 @@ static vector<string> GetVarcharCollationFunctions(ClientContext &context, const
 		// no collation or binary collation: skip
 		return result;
 	}
-	auto splits = StringUtil::Split(StringUtil::Lower(collation), ".");
+	vector<std::string_view> splits = absl::StrSplit(collation, ".", absl::SkipEmpty());
+	if (splits.empty()) {
+		splits.emplace_back(collation);
+	}
 	vector<reference<CollateCatalogEntry>> entries;
 	unordered_set<string> collations;
-	for (auto &collation_argument : splits) {
-		if (collations.count(collation_argument)) {
+	for (auto collation_argument : splits) {
+		if (!collations.emplace(collation_argument).second) {
 			// we already applied this collation
 			continue;
 		}
@@ -64,7 +67,6 @@ static vector<string> GetVarcharCollationFunctions(ClientContext &context, const
 			}
 			entries.push_back(collation_entry);
 		}
-		collations.insert(collation_argument);
 	}
 	for (auto &entry : entries) {
 		auto &collation_entry = entry.get();

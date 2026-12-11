@@ -25,6 +25,9 @@
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/planner/expression_binder/constant_binder.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 static void ConstructPivots(PivotRef &ref, vector<PivotValueElement> &pivot_values, idx_t pivot_idx = 0,
@@ -42,12 +45,12 @@ static void ConstructPivots(PivotRef &ref, vector<PivotValueElement> &pivot_valu
 				if (name.empty()) {
 					name = value.ToString();
 				} else {
-					name += "_" + value.ToString();
+					absl::StrAppend(&name, "_", value.ToString());
 				}
 			}
 		}
 		if (!current_value.name.empty()) {
-			new_value.name = current_value.name + "_" + name;
+			new_value.name = absl::StrCat(current_value.name, "_", name);
 		} else {
 			new_value.name = std::move(name);
 		}
@@ -196,13 +199,13 @@ static unique_ptr<SelectNode> PivotFilteredAggregate(CatalogEntryRetriever &retr
 			auto &aggr = aggregates[0].get().Cast<FunctionExpression>();
 			aggr.FilterMutable() = filter->Copy();
 			auto &aggr_name = aggregate->GetAlias();
-			auto name = pivot_value.name;
-			if (ref.aggregates.size() > 1 || !aggr_name.empty()) {
-				// if there are multiple aggregates specified we add the name of the aggregate as well
-				name += "_" +
-				        (aggr_name.empty() ? aggregate->GetName().GetIdentifierName() : aggr_name.GetIdentifierName());
-			}
-			copied_aggr->SetAlias(Identifier(name));
+			// if there are multiple aggregates specified we add the name of the aggregate as well
+			auto name = ref.aggregates.size() > 1 || !aggr_name.empty()
+			                ? absl::StrCat(pivot_value.name, "_",
+			                               aggr_name.empty() ? aggregate->GetName().GetIdentifierName()
+			                                                 : aggr_name.GetIdentifierName())
+			                : pivot_value.name;
+			copied_aggr->SetAlias(Identifier(std::move(name)));
 			subquery->select_list.push_back(std::move(copied_aggr));
 		}
 	}
@@ -225,7 +228,7 @@ static unique_ptr<SelectNode> PivotInitialAggregate(CatalogEntryRetriever &retri
 	for (auto &expr : subquery_stage1->select_list) {
 		bind_state.group_names.push_back(expr->GetName());
 		if (expr->GetAlias().empty()) {
-			expr->SetAlias(Identifier("__internal_pivot_group" + std::to_string(++group_count)));
+			expr->SetAlias(Identifier(absl::StrCat("__internal_pivot_group", ++group_count)));
 		}
 		bind_state.internal_group_names.emplace_back(expr->GetAlias());
 	}
@@ -234,7 +237,7 @@ static unique_ptr<SelectNode> PivotInitialAggregate(CatalogEntryRetriever &retri
 	for (auto &pivot_column : ref.pivots) {
 		for (auto &pivot_expr : pivot_column.pivot_expressions) {
 			if (pivot_expr->GetAlias().empty()) {
-				pivot_expr->SetAlias(Identifier("__internal_pivot_ref" + std::to_string(++pivot_count)));
+				pivot_expr->SetAlias(Identifier(absl::StrCat("__internal_pivot_ref", ++pivot_count)));
 			}
 			auto pivot_alias = pivot_expr->GetAlias();
 			subquery_stage1->groups.group_expressions.push_back(
@@ -246,13 +249,13 @@ static unique_ptr<SelectNode> PivotInitialAggregate(CatalogEntryRetriever &retri
 	idx_t aggregate_count = 0;
 	// finally add the aggregates
 	for (auto &aggregate : ref.aggregates) {
-		auto aggregate_alias = "__internal_pivot_aggregate" + std::to_string(++aggregate_count);
+		auto aggregate_alias = absl::StrCat("__internal_pivot_aggregate", ++aggregate_count);
 		auto aggr_name = aggregate->GetAlias();
 		if (aggr_name.empty() && ref.aggregates.size() > 1) {
 			aggr_name = Identifier(aggregate->ToString());
 		}
 		if (!aggr_name.empty()) {
-			aggr_name = Identifier("_" + aggr_name);
+			aggr_name = Identifier(absl::StrCat("_", aggr_name.GetIdentifierName()));
 		}
 
 		unique_ptr<ParsedExpression> aggregate_ref;
@@ -361,10 +364,8 @@ static unique_ptr<SelectNode> PivotFinalOperator(PivotBindState &bind_state, Piv
 	vector<Identifier> aggregate_names;
 	for (auto &pivot_value : bound_pivot->bound_pivot_values) {
 		for (idx_t aggr_idx = 0; aggr_idx < ref.aggregates.size(); aggr_idx++) {
-			auto aggr = ref.aggregates[aggr_idx]->Copy();
 			auto &aggr_name = bound_pivot->bound_aggregate_names[aggr_idx];
-			auto pivot_aggr_name = pivot_value.name + aggr_name.GetIdentifierName();
-			aggregate_names.push_back(Identifier(std::move(pivot_aggr_name)));
+			aggregate_names.emplace_back(absl::StrCat(pivot_value.name, aggr_name.GetIdentifierName()));
 		}
 	}
 	QueryResult::DeduplicateColumns(aggregate_names);
@@ -473,19 +474,17 @@ BoundStatement Binder::BindBoundPivot(PivotRef &ref) {
 		for (idx_t aggr_idx = 0; aggr_idx < ref.bound_aggregate_names.size(); aggr_idx++) {
 			auto &aggr = aggregates[aggr_idx];
 			auto &aggr_name = ref.bound_aggregate_names[aggr_idx];
-			auto name = pivot_value.name + aggr_name;
-
 			string pivot_str;
 			for (auto &value : pivot_value.values) {
 				auto str = value.ToString();
 				if (pivot_str.empty()) {
 					pivot_str = std::move(str);
 				} else {
-					pivot_str += "_" + str;
+					absl::StrAppend(&pivot_str, "_", str);
 				}
 			}
 			result.bound_pivot.pivot_values.push_back(std::move(pivot_str));
-			names.push_back(Identifier(std::move(name)));
+			names.push_back(Identifier(absl::StrCat(pivot_value.name, aggr_name.GetIdentifierName())));
 			types.push_back(aggr->GetReturnType());
 		}
 	}
@@ -590,10 +589,12 @@ unique_ptr<SelectNode> Binder::BindPivot(PivotRef &ref, vector<unique_ptr<Parsed
 		idx_t aggregate_count = pivot_aggregates.size();
 		ExtractPivotAggregateExpression(entry_retriever, aggr, pivot_aggregates);
 		if (pivot_aggregates.size() != aggregate_count + 1) {
-			string error_str = pivot_aggregates.size() == aggregate_count
-			                       ? "but no aggregates were found"
-			                       : "but " + to_string(pivot_aggregates.size() - aggregate_count) + " were found";
-			throw BinderException(*aggr, "Pivot expression must contain exactly one aggregate, %s", error_str);
+			if (pivot_aggregates.size() == aggregate_count) {
+				throw BinderException(
+				    *aggr, "Pivot expression must contain exactly one aggregate, but no aggregates were found");
+			}
+			throw BinderException(*aggr, "Pivot expression must contain exactly one aggregate, but %d were found",
+			                      pivot_aggregates.size() - aggregate_count);
 		}
 	}
 	for (auto &aggr : pivot_aggregates) {
@@ -850,7 +851,10 @@ unique_ptr<SelectNode> Binder::BindUnpivot(Binder &child_binder, PivotRef &ref,
 				throw BinderException(
 				    *unpivot_expr,
 				    "UNPIVOT clause must contain exactly one column - expression \"%s\" contains multiple (%s)",
-				    unpivot_expr->ToString(), StringUtil::Join(result, ", "));
+				    unpivot_expr->ToString(),
+				    absl::StrJoin(result, ", ", [](string *out, const Identifier &name) {
+					    out->append(name.GetIdentifierName());
+				    }));
 			}
 			handled_columns.insert(result[0]);
 			entry.column_names.push_back(std::move(result[0]));
@@ -889,12 +893,9 @@ unique_ptr<SelectNode> Binder::BindUnpivot(Binder &child_binder, PivotRef &ref,
 			if (name_entry == name_map.end()) {
 				throw InternalException("Unpivot - could not find column name in name map");
 			}
-			if (!generated_name.empty()) {
-				generated_name += "_";
-			}
-			generated_name += name_entry->second;
+			absl::StrAppend(&generated_name, generated_name.empty() ? "" : "_", name_entry->second.GetIdentifierName());
 		}
-		unpivot_names.emplace_back(!entry.alias.empty() ? entry.alias : Identifier(generated_name));
+		unpivot_names.emplace_back(!entry.alias.empty() ? entry.alias : Identifier(std::move(generated_name)));
 	}
 	vector<vector<unique_ptr<ParsedExpression>>> unpivot_expressions;
 	for (idx_t v_idx = 1; v_idx < unpivot_entries.size(); v_idx++) {
@@ -921,7 +922,7 @@ unique_ptr<SelectNode> Binder::BindUnpivot(Binder &child_binder, PivotRef &ref,
 	select_names.push_back("unpivot_names");
 	for (idx_t i = 0; i < unpivot_expressions.size(); i++) {
 		if (i > 0) {
-			select_names.push_back(Identifier("unpivot_list_" + std::to_string(i + 1)));
+			select_names.push_back(Identifier(absl::StrCat("unpivot_list_", i + 1)));
 		} else {
 			select_names.push_back(Identifier("unpivot_list"));
 		}
@@ -1006,7 +1007,7 @@ BoundStatement Binder::Bind(PivotRef &ref) {
 	// bind the source of the pivot
 	// we need to do this to be able to expand star expressions
 	if (ref.source->type == TableReferenceType::SUBQUERY && ref.source->alias.empty()) {
-		ref.source->alias = Identifier("__internal_pivot_alias_" + to_string(GenerateTableIndex().index));
+		ref.source->alias = Identifier(absl::StrCat("__internal_pivot_alias_", GenerateTableIndex().index));
 	}
 	auto copied_source = ref.source->Copy();
 	auto star_binder = Binder::CreateBinder(context, this);

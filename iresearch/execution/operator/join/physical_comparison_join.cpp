@@ -1,5 +1,7 @@
 #include "iresearch/execution/operator/join/physical_comparison_join.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 #include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/vector/constant_vector.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
@@ -31,26 +33,16 @@ PhysicalComparisonJoin::PhysicalComparisonJoin(PhysicalPlan &physical_plan, Logi
 InsertionOrderPreservingMap<string> PhysicalComparisonJoin::ParamsToString() const {
 	InsertionOrderPreservingMap<string> result;
 	result["Join Type"] = magic_enum::enum_name(join_type);
-	string condition_info;
-	for (idx_t i = 0; i < conditions.size(); i++) {
-		auto &join_condition = conditions[i];
-		if (i > 0) {
-			condition_info += "\n";
-		}
+	auto condition_info = absl::StrJoin(conditions, "\n", [](string *out, const JoinCondition &join_condition) {
 		D_ASSERT(join_condition.IsComparison());
-		condition_info += StringUtil::Format("%s %s %s", join_condition.GetLHS().GetName().GetIdentifierName(),
-		                                     ExpressionTypeToOperator(join_condition.GetComparisonType()),
-		                                     join_condition.GetRHS().GetName().GetIdentifierName());
-	}
-
+		absl::StrAppend(out, join_condition.GetLHS().GetName().GetIdentifierName(), " ",
+		                ExpressionTypeToOperator(join_condition.GetComparisonType()), " ",
+		                join_condition.GetRHS().GetName().GetIdentifierName());
+	});
 	if (predicate) {
-		if (!condition_info.empty()) {
-			condition_info += "\n";
-		}
-		condition_info += predicate->ToString();
+		absl::StrAppend(&condition_info, condition_info.empty() ? "" : "\n", predicate->ToString());
 	}
-
-	result["Conditions"] = condition_info;
+	result["Conditions"] = std::move(condition_info);
 	SetEstimatedCardinality(result, estimated_cardinality);
 	return result;
 }

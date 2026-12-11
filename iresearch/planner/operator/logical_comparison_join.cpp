@@ -1,5 +1,6 @@
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
+#include <absl/strings/str_join.h>
 #include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/type_visitor.hpp"
 
@@ -13,21 +14,15 @@ InsertionOrderPreservingMap<string> LogicalComparisonJoin::ParamsToString() cons
 	InsertionOrderPreservingMap<string> result;
 	result["Join Type"] = magic_enum::enum_name(join_type);
 
-	string conditions_info;
-	for (idx_t i = 0; i < conditions.size(); i++) {
-		if (i > 0) {
-			conditions_info += "\n";
-		}
-		auto &condition = conditions[i];
+	result["Conditions"] = absl::StrJoin(conditions, "\n", [](string *out, const JoinCondition &condition) {
 		if (condition.IsComparison()) {
-			auto expr = BoundComparisonExpression::Create(condition.GetComparisonType(), condition.GetLHS().Copy(),
-			                                              condition.GetRHS().Copy());
-			conditions_info += expr->ToString();
+			out->append(BoundComparisonExpression::Create(condition.GetComparisonType(), condition.GetLHS().Copy(),
+			                                              condition.GetRHS().Copy())
+			                ->ToString());
 		} else {
-			conditions_info += condition.GetJoinExpression().ToString();
+			out->append(condition.GetJoinExpression().ToString());
 		}
-	}
-	result["Conditions"] = conditions_info;
+	});
 	SetParamsEstimatedCardinality(result);
 
 	return result;

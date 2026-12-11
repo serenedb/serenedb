@@ -16,6 +16,8 @@
 #include "iresearch/common/types/decimal.hpp"
 #include "iresearch/planner/collation_binding.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 bool ExpressionBinder::PushCollation(ClientContext &context, unique_ptr<Expression> &source,
@@ -179,10 +181,9 @@ bool ExpressionBinder::PrepareComparison(ExpressionType comparison_type, unique_
 	LogicalType input_type;
 	if (!BoundComparisonExpression::TryBindComparison(context, left_sql_type, right_sql_type, input_type,
 	                                                  comparison_type)) {
-		error =
-		    ErrorData(ExceptionType::BINDER,
-		              StringUtil::Format("Cannot compare values of type %s and type %s - an explicit cast is required",
-		                                 left_sql_type.ToString(), right_sql_type.ToString()));
+		error = ErrorData(ExceptionType::BINDER,
+		                  absl::StrCat("Cannot compare values of type ", left_sql_type.ToString(), " and type ",
+		                               right_sql_type.ToString(), " - an explicit cast is required"));
 		return false;
 	}
 	// add casts (if necessary)

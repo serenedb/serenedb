@@ -7,6 +7,9 @@
 #include "iresearch/function/function_serialization.hpp"
 #include "iresearch/function/scalar/generic_common.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 BoundAggregateExpression::BoundAggregateExpression(BoundAggregateFunction function,
@@ -24,40 +27,24 @@ bool BoundAggregateExpression::IsNodeVolatile() const {
 }
 
 string BoundAggregateExpression::ToString() const {
-	auto distinct = IsDistinct();
-	auto &function_name = function.GetName();
-
-	string result;
-	result += SQLIdentifier(function_name);
-	result += "(";
-	if (distinct) {
-		result += "DISTINCT ";
-	}
-	result += StringUtil::Join(children, children.size(), ", ",
-	                           [&](const unique_ptr<Expression> &child) { return child->ToString(); });
+	auto result = absl::StrCat(SQLIdentifier::ToString(function.GetName()), IsDistinct() ? "(DISTINCT " : "(",
+	                           absl::StrJoin(children, ", ", [](string *out, const unique_ptr<Expression> &child) {
+		                           out->append(child->ToString());
+	                           }));
 
 	// ordered aggregate
 	if (order_bys && !order_bys->orders.empty()) {
-		if (children.empty()) {
-			result += ") WITHIN GROUP (";
-		}
-		result += " ORDER BY ";
-		for (idx_t i = 0; i < order_bys->orders.size(); i++) {
-			if (i > 0) {
-				result += ", ";
-			}
-			result += order_bys->orders[i].ToString();
-		}
+		absl::StrAppend(&result, children.empty() ? ") WITHIN GROUP (" : "", " ORDER BY ",
+		                absl::StrJoin(order_bys->orders, ", ", [](string *out, const BoundOrderByNode &order) {
+			                out->append(order.ToString());
+		                }));
 	}
-	result += ")";
-
-	if (state_export_mode == AggregateStateExportMode::STATE_EXPORT) {
-		result += " EXPORT_STATE";
-	}
+	absl::StrAppend(&result, ")",
+	                state_export_mode == AggregateStateExportMode::STATE_EXPORT ? " EXPORT_STATE" : "");
 
 	// filtered aggregate
 	if (filter) {
-		result += " FILTER (WHERE " + filter->ToString() + ")";
+		absl::StrAppend(&result, " FILTER (WHERE ", filter->ToString(), ")");
 	}
 
 	return result;

@@ -41,6 +41,10 @@
 #include "iresearch/storage/temporary_memory_manager.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 PhysicalHashJoin::PhysicalHashJoin(PhysicalPlan &physical_plan, LogicalOperator &op, PhysicalOperator &left,
@@ -145,7 +149,7 @@ void PhysicalHashJoin::InitializeResidualPredicate(const vector<LogicalType> &lh
 	}
 
 	lhs_probe_columns.col_idxs.assign(required_probe_cols.begin(), required_probe_cols.end());
-	std::sort(lhs_probe_columns.col_idxs.begin(), lhs_probe_columns.col_idxs.end());
+	absl::c_sort(lhs_probe_columns.col_idxs);
 
 	for (auto col_idx : lhs_probe_columns.col_idxs) {
 		lhs_probe_columns.col_types.push_back(lhs_input_types[col_idx]);
@@ -2756,25 +2760,15 @@ InsertionOrderPreservingMap<string> PhysicalHashJoin::ParamsToString() const {
 	InsertionOrderPreservingMap<string> result;
 	result["Join Type"] = magic_enum::enum_name(join_type);
 
-	string condition_info;
-	for (idx_t i = 0; i < conditions.size(); i++) {
-		auto &join_condition = conditions[i];
-		if (i > 0) {
-			condition_info += "\n";
-		}
-		condition_info += StringUtil::Format("%s %s %s", join_condition.GetLHS().GetName().GetIdentifierName(),
-		                                     ExpressionTypeToOperator(join_condition.GetComparisonType()),
-		                                     join_condition.GetRHS().GetName().GetIdentifierName());
-	}
-
+	auto condition_info = absl::StrJoin(conditions, "\n", [](string *out, const JoinCondition &join_condition) {
+		absl::StrAppend(out, join_condition.GetLHS().GetName().GetIdentifierName(), " ",
+		                ExpressionTypeToOperator(join_condition.GetComparisonType()), " ",
+		                join_condition.GetRHS().GetName().GetIdentifierName());
+	});
 	if (predicate) {
-		if (!condition_info.empty()) {
-			condition_info += "\n";
-		}
-		condition_info += predicate->ToString();
+		absl::StrAppend(&condition_info, condition_info.empty() ? "" : "\n", predicate->ToString());
 	}
-
-	result["Conditions"] = condition_info;
+	result["Conditions"] = std::move(condition_info);
 
 	SetEstimatedCardinality(result, estimated_cardinality);
 	return result;

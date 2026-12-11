@@ -2,6 +2,8 @@
 
 #include "iresearch/main/config.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 vector<ColumnBinding> LogicalUnnest::GetColumnBindings() {
@@ -32,7 +34,7 @@ vector<TableIndex> LogicalUnnest::GetTableIndex() const {
 string LogicalUnnest::GetName() const {
 #ifdef DEBUG
 	if (DBConfigOptions::debug_print_bindings) {
-		return LogicalOperator::GetName() + StringUtil::Format(" #%llu", unnest_index.index);
+		return absl::StrCat(LogicalOperator::GetName(), " #", unnest_index.index);
 	}
 #endif
 	return LogicalOperator::GetName();

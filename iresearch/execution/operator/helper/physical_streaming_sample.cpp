@@ -3,6 +3,7 @@
 #include "iresearch/common/random_engine.hpp"
 #include "iresearch/common/to_string.hpp"
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_format.h>
 #include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/numeric_utils.hpp"
 
@@ -148,7 +149,7 @@ InsertionOrderPreservingMap<string> PhysicalStreamingSample::ParamsToString() co
 	InsertionOrderPreservingMap<string> result;
 	if (sample_options->is_percentage) {
 		result["Sample Method"] =
-		    absl::StrCat(magic_enum::enum_name(sample_options->method), ": ", to_string(100 * percentage), "%");
+		    absl::StrFormat("%s: %f%%", magic_enum::enum_name(sample_options->method), 100 * percentage);
 	} else {
 		result["Sample Method"] = absl::StrCat(magic_enum::enum_name(sample_options->method), ": ", rows, " rows");
 	}

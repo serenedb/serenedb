@@ -4,6 +4,8 @@
 #include "iresearch/execution/operator/csv_scanner/sniffer/csv_sniffer.hpp"
 #include "iresearch/function/table/read_csv.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 CSVFileScan::CSVFileScan(ClientContext &context, const OpenFileInfo &file_p, CSVReaderOptions options_p,
@@ -93,7 +95,7 @@ void CSVFileScan::InitializeFileNamesTypes() {
 	}
 
 	// We sort the types on the order of the parsed chunk
-	std::sort(projection_ids.begin(), projection_ids.end());
+	absl::c_sort(projection_ids);
 	vector<LogicalType> sorted_types;
 	for (idx_t i = 0; i < projection_ids.size(); ++i) {
 		sorted_types.push_back(file_types[projection_ids[i].second]);

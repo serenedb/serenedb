@@ -18,6 +18,8 @@
 #include "iresearch/planner/expression_binder/constant_binder.hpp"
 #include "iresearch/planner/binder.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 #include <algorithm>
 
 namespace duckdb {
@@ -36,7 +38,7 @@ string MinimumUniqueAlias(const BindingAlias &alias, const BindingAlias &other) 
 	string qualification = SQLIdentifier::ToString(alias.GetAlias().GetIdentifierName());
 	for (idx_t i = 0; i < schema_path.size(); i++) {
 		auto &schema = schema_path[schema_path.size() - 1 - i];
-		qualification = SQLIdentifier::ToString(schema.GetIdentifierName()) + "." + qualification;
+		qualification = absl::StrCat(SQLIdentifier::ToString(schema.GetIdentifierName()), ".", qualification);
 		bool other_matches = i < other_path.size() && other_path[other_path.size() - 1 - i] == schema;
 		if (!other_matches) {
 			// this schema component distinguishes the two - we are done
@@ -84,7 +86,8 @@ vector<Identifier> BindContext::GetSimilarBindings(const Identifier &column_name
 			// check if we need to qualify the column
 			auto matching_bindings = GetMatchingBindings(name);
 			if (matching_bindings.size() > 1) {
-				scores.emplace_back(binding.GetAlias() + "." + name.GetIdentifierName(), distance);
+				scores.emplace_back(
+				    absl::StrCat(binding.GetAlias().GetIdentifierName(), ".", name.GetIdentifierName()), distance);
 			} else {
 				scores.emplace_back(name, distance);
 			}
@@ -108,21 +111,17 @@ optional_ptr<UsingColumnSet> BindContext::GetUsingBinding(const Identifier &colu
 	}
 
 	if (using_bindings.size() > 1) {
-		string error = "Ambiguous column reference: column \"" + column_name + "\" can refer to either:\n";
+		auto error = absl::StrCat("Ambiguous column reference: column \"", column_name.GetIdentifierName(),
+		                          "\" can refer to either:\n");
 		for (auto &using_set_ref : using_bindings) {
 			auto &using_set = using_set_ref.get();
-			string result_bindings;
-			for (auto &binding : using_set.bindings) {
-				if (result_bindings.empty()) {
-					result_bindings = "[";
-				} else {
-					result_bindings += ", ";
-				}
-				result_bindings += binding.GetAlias();
-				result_bindings += ".";
-				result_bindings += GetActualColumnName(binding, column_name);
-			}
-			error += result_bindings + "]";
+			absl::StrAppend(&error, using_set.bindings.empty() ? "" : "[",
+			                absl::StrJoin(using_set.bindings, ", ",
+			                              [&](string *out, const BindingAlias &binding) {
+				                              absl::StrAppend(out, binding.GetAlias().GetIdentifierName(), ".",
+				                                              GetActualColumnName(binding, column_name));
+			                              }),
+			                "]");
 		}
 		throw BinderException(error);
 	}
@@ -261,14 +260,14 @@ unique_ptr<ParsedExpression> BindContext::CreateColumnReference(const BindingAli
 string GetCandidateAlias(const BindingAlias &main_alias, const BindingAlias &new_alias) {
 	string candidate;
 	if (!main_alias.GetCatalog().empty() && !new_alias.GetCatalog().empty()) {
-		candidate += new_alias.GetCatalog() + ".";
+		absl::StrAppend(&candidate, new_alias.GetCatalog().GetIdentifierName(), ".");
 	}
 	// include as many (nested) schema components as the reference alias provides
 	auto main_path = main_alias.GetSchemaPath();
 	auto new_path = new_alias.GetSchemaPath();
 	idx_t schema_components = MinValue<idx_t>(main_path.size(), new_path.size());
 	for (idx_t i = 0; i < schema_components; i++) {
-		candidate += new_path[new_path.size() - schema_components + i].GetIdentifierName() + ".";
+		absl::StrAppend(&candidate, new_path[new_path.size() - schema_components + i].GetIdentifierName(), ".");
 	}
 	candidate += new_alias.GetAlias();
 	return candidate;
@@ -294,7 +293,7 @@ vector<reference<Binding>> BindContext::GetBindings(const BindingAlias &alias, E
 		string candidate_str =
 		    StringUtil::CandidatesMessage(StringUtil::TopNJaroWinkler(candidates, main_alias), "Candidate tables");
 		out_error = ErrorData(ExceptionType::BINDER,
-		                      StringUtil::Format("Referenced table \"%s\" not found!%s", main_alias, candidate_str));
+		                      absl::StrCat("Referenced table \"", main_alias, "\" not found!", candidate_str));
 	}
 	return matching_bindings;
 }
@@ -329,8 +328,8 @@ string BindContext::AmbiguityException(const BindingAlias &alias, const vector<r
 			}
 		}
 		if (duplicate_alias) {
-			result = "(duplicate alias \"" + alias.ToString() +
-			         "\", explicitly alias one of the tables using \"AS my_alias\"";
+			result = absl::StrCat("(duplicate alias \"", alias.ToString(),
+			                      "\", explicitly alias one of the tables using \"AS my_alias\"");
 		} else {
 			result += minimum_alias;
 		}
@@ -463,7 +462,7 @@ string BindContext::BindColumn(PositionalReferenceExpression &ref, Identifier &t
 			current_position -= entry_column_count;
 		}
 	}
-	return StringUtil::Format("Positional reference %d out of range (total %d columns)", ref.Index(), total_columns);
+	return absl::StrCat("Positional reference ", ref.Index(), " out of range (total ", total_columns, " columns)");
 }
 
 unique_ptr<ColumnRefExpression> BindContext::PositionToColumn(PositionalReferenceExpression &ref) {
@@ -650,8 +649,8 @@ void BindContext::GenerateAllColumnExpressions(StarExpression &expr,
 			auto col_idx = binding->GetBindingIndex(expr.RelationName());
 			auto col_type = column_types[col_idx];
 			if (col_type.id() != LogicalTypeId::STRUCT) {
-				throw BinderException(StringUtil::Format(
-				    "Cannot extract field from expression \"%s\" because it is not a struct", expr.ToString()));
+				throw BinderException(absl::StrCat("Cannot extract field from expression \"", expr.ToString(),
+				                                   "\" because it is not a struct"));
 			}
 			auto &struct_children = StructType::GetChildTypes(col_type);
 			vector<Identifier> column_names(3);
@@ -708,7 +707,7 @@ void BindContext::GenerateAllColumnExpressions(StarExpression &expr,
 		if (star_state.excluded_columns.find(entry.first) == star_state.excluded_columns.end()) {
 			auto candidate_str = CandidateColumnMessage(star_state.candidate_columns, entry.first);
 			throw BinderException("Column %s in REPLACE list not found in %s%s", entry.first,
-			                      expr.RelationName().empty() ? string("FROM clause")
+			                      expr.RelationName().empty() ? std::string_view("FROM clause")
 			                                                  : expr.RelationName().GetIdentifierName(),
 			                      candidate_str);
 		}
@@ -884,9 +883,7 @@ void BindContext::RemoveContext(const vector<BindingAlias> &aliases) {
 		for (auto &using_sets : using_columns) {
 			for (auto &using_set_ref : using_sets.second) {
 				auto &using_set = using_set_ref.get();
-				auto it = std::remove_if(using_set.bindings.begin(), using_set.bindings.end(),
-				                         [&](const BindingAlias &using_alias) { return using_alias == alias; });
-				using_set.bindings.erase(it, using_set.bindings.end());
+				std::erase(using_set.bindings, alias);
 				if (using_set.bindings.empty() || using_set.primary_binding == alias) {
 					// if the using column is no longer referred to - remove it entirely
 					removed_using_columns.push_back(using_sets.first);
@@ -898,9 +895,7 @@ void BindContext::RemoveContext(const vector<BindingAlias> &aliases) {
 		}
 
 		// remove the binding from the list of bindings
-		auto it = std::remove_if(bindings_list.begin(), bindings_list.end(),
-		                         [&](unique_ptr<Binding> &x) { return x->GetBindingAlias() == alias; });
-		bindings_list.erase(it, bindings_list.end());
+		std::erase_if(bindings_list, [&](unique_ptr<Binding> &x) { return x->GetBindingAlias() == alias; });
 	}
 }
 

@@ -21,6 +21,8 @@
 #include "iresearch/planner/operator/logical_materialized_cte.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 optional_idx GetDirectReferenceIndex(const Expression &expression, LogicalOperator &input) {
@@ -86,7 +88,7 @@ optional<TableColumnOrigin> GetTableColumnOrigin(LogicalOperator &op, idx_t outp
 		auto binding = op.GetColumnBindings()[output_idx];
 		for (auto &child : op.children) {
 			auto bindings = child->GetColumnBindings();
-			auto entry = std::find(bindings.begin(), bindings.end(), binding);
+			auto entry = absl::c_find(bindings, binding);
 			if (entry != bindings.end()) {
 				return GetTableColumnOrigin(*child, NumericCast<idx_t>(entry - bindings.begin()), allow_filtered);
 			}
@@ -293,7 +295,7 @@ static optional<ColumnBinding> PromoteAggregateBinding(LogicalOperator &op, Logi
 	auto &filter = op.Cast<LogicalFilter>();
 	if (apply && !filter.projection_map.empty()) {
 		auto bindings = filter.children[0]->GetColumnBindings();
-		auto entry = std::find(bindings.begin(), bindings.end(), *child_binding);
+		auto entry = absl::c_find(bindings, *child_binding);
 		if (entry == bindings.end()) {
 			throw InternalException("Aggregate state is not exposed by the filter child");
 		}
@@ -362,7 +364,7 @@ static optional<ColumnBinding> PromoteReusableAggregate(Optimizer &optimizer, un
 	if (op->type == LogicalOperatorType::LOGICAL_PROJECTION) {
 		auto &projection = op->Cast<LogicalProjection>();
 		auto bindings = projection.GetColumnBindings();
-		auto key_entry = std::find(bindings.begin(), bindings.end(), key_binding);
+		auto key_entry = absl::c_find(bindings, key_binding);
 		if (projection.children.size() != 1 || key_entry == bindings.end()) {
 			return nullopt;
 		}
@@ -387,7 +389,7 @@ static optional<ColumnBinding> PromoteReusableAggregate(Optimizer &optimizer, un
 	if (op->type == LogicalOperatorType::LOGICAL_FILTER) {
 		auto &filter = op->Cast<LogicalFilter>();
 		auto bindings = filter.GetColumnBindings();
-		auto key_entry = std::find(bindings.begin(), bindings.end(), key_binding);
+		auto key_entry = absl::c_find(bindings, key_binding);
 		if (filter.children.size() != 1 || key_entry == bindings.end()) {
 			return nullopt;
 		}
@@ -403,7 +405,7 @@ static optional<ColumnBinding> PromoteReusableAggregate(Optimizer &optimizer, un
 		}
 		if (apply && !filter.projection_map.empty()) {
 			child_bindings = filter.children[0]->GetColumnBindings();
-			auto payload_entry = std::find(child_bindings.begin(), child_bindings.end(), *payload);
+			auto payload_entry = absl::c_find(child_bindings, *payload);
 			if (payload_entry == child_bindings.end()) {
 				throw InternalException("Validated aggregate payload is not exposed by its child plan");
 			}
@@ -502,7 +504,7 @@ static optional<ColumnBinding> PromoteReusableAggregate(Optimizer &optimizer, un
 	}
 	for (auto &child : join.children) {
 		auto child_bindings = child->GetColumnBindings();
-		if (std::find(child_bindings.begin(), child_bindings.end(), key_binding) == child_bindings.end()) {
+		if (!absl::c_linear_search(child_bindings, key_binding)) {
 			continue;
 		}
 		auto payload = PromoteReusableAggregate(optimizer, child, key_binding, outer_probe, outer_key_origin,
@@ -587,7 +589,7 @@ bool AggregateReuseOptimizer::TryReuseSemiAggregate(unique_ptr<LogicalOperator> 
 	vector<unique_ptr<Expression>> upper_groups;
 	upper_groups.reserve(aggregate.groups.size());
 	for (idx_t group_idx = 0; group_idx < candidate->owner_groups.size(); group_idx++) {
-		auto owner_entry = std::find(owner_bindings.begin(), owner_bindings.end(), candidate->owner_groups[group_idx]);
+		auto owner_entry = absl::c_find(owner_bindings, candidate->owner_groups[group_idx]);
 		if (owner_entry == owner_bindings.end()) {
 			throw InternalException("Aggregate owner group changed after validation");
 		}

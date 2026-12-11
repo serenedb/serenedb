@@ -10,6 +10,8 @@
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 namespace {
@@ -277,7 +279,7 @@ unique_ptr<Expression> InvokeInliningRule::Apply(LogicalOperator &op, vector<ref
 		case ParameterAction::SPLIT: {
 			auto elements = children[parameter + 1]->Cast<BoundFunctionExpression>().GetChildren().size();
 			for (idx_t i = 0; i < elements; i++) {
-				names.emplace_back(old_names[parameter].GetIdentifierName() + "_" + to_string(i + 1));
+				names.emplace_back(absl::StrCat(old_names[parameter].GetIdentifierName(), "_", i + 1));
 			}
 			break;
 		}

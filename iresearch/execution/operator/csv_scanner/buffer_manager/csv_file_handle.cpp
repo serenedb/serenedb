@@ -6,6 +6,8 @@
 #include "iresearch/execution/operator/csv_scanner/csv_reader_options.hpp"
 #include "iresearch/formats/copy_options.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 CSVFileHandle::CSVFileHandle(ClientContext &context_p, unique_ptr<FileHandle> file_handle_p, const OpenFileInfo &file_p,
@@ -105,8 +107,8 @@ idx_t CSVFileHandle::Read(void *buffer, idx_t nr_bytes) {
 			if (reason == error.ExtraInfo().end()) {
 				throw;
 			}
-			ThrowCopyError("22021", "invalid byte sequence for encoding \"" + CopyEncodingTitle(encoder.encoding_name) +
-			                            "\": " + reason->second);
+			ThrowCopyError("22021", absl::StrCat("invalid byte sequence for encoding \"",
+			                                     CopyEncodingTitle(encoder.encoding_name), "\": ", reason->second));
 		}
 	}
 	if (!finished) {

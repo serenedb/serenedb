@@ -20,6 +20,9 @@
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/sql_export_helpers.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 static string SQLFunctionCallGuard(const LogicalGet &get, bool has_input) {
@@ -210,8 +213,7 @@ SQLSourceQueryResult LogicalPlanSQLExportHelpers::ReconstructSQLSource(ClientCon
 		auto function = make_uniq<TableFunctionRef>();
 		vector<unique_ptr<ParsedExpression>> parameters;
 		const auto &signature = get.function.GetArguments();
-		const bool table_parameter =
-		    std::find(signature.begin(), signature.end(), LogicalType::TABLE) != signature.end();
+		const bool table_parameter = absl::c_linear_search(signature, LogicalType::TABLE);
 		if (input && !table_parameter) {
 			if (input->column_name_alias.size() < get.input_table_types.size()) {
 				return {nullptr, "input_columns"};
@@ -286,11 +288,10 @@ SQLSourceQueryResult LogicalPlanSQLExportHelpers::ReconstructSQLSource(ClientCon
 	}
 	function_ref.alias = relation_alias;
 	function_ref.column_name_alias.clear();
-	for (idx_t i = 0; i < get.returned_types.size(); i++) {
-		function_ref.column_name_alias.emplace_back("column" + std::to_string(i));
-	}
-	if (source_ordinality) {
-		function_ref.column_name_alias.emplace_back("column" + std::to_string(get.returned_types.size()));
+	const auto alias_count = get.returned_types.size() + (source_ordinality ? 1 : 0);
+	function_ref.column_name_alias.reserve(alias_count);
+	for (idx_t i = 0; i < alias_count; i++) {
+		function_ref.column_name_alias.emplace_back(absl::StrCat("column", i));
 	}
 	auto select = make_uniq<SelectNode>();
 	for (auto &index : get.GetColumnIds()) {

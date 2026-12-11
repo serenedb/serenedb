@@ -11,6 +11,8 @@
 #include "iresearch/execution/physical_table_scan_enum.hpp"
 #include "iresearch/main/settings.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/str_cat.h>
 #include <utility>
 
 namespace duckdb {
@@ -330,7 +332,9 @@ OperatorPartitionData PhysicalTableScan::GetPartitionData(ExecutionContext &cont
 
 string PhysicalTableScan::GetName() const {
 	auto &extra_info = function.GetExtraInfo();
-	return StringUtil::Upper(function.GetName().GetIdentifierName() + (extra_info.empty() ? "" : " " + extra_info));
+	auto name = absl::StrCat(function.GetName().GetIdentifierName(), extra_info.empty() ? "" : " ", extra_info);
+	absl::AsciiStrToUpper(&name);
+	return name;
 }
 
 void AddProjectionNames(const ColumnIndex &index, const string &name, const LogicalType &type, string &result) {
@@ -348,17 +352,19 @@ void AddProjectionNames(const ColumnIndex &index, const string &name, const Logi
 		for (auto &child_index : index.GetChildIndexes()) {
 			if (child_index.HasPrimaryIndex()) {
 				auto &ele = child_types[child_index.GetPrimaryIndex()];
-				AddProjectionNames(child_index, name + "." + ele.first, ele.second, result);
+				AddProjectionNames(child_index, absl::StrCat(name, ".", ele.first.GetIdentifierName()), ele.second,
+				                   result);
 			} else {
 				auto field_type = child_index.HasType() ? child_index.GetType() : LogicalType::VARIANT();
-				AddProjectionNames(child_index, name + "." + child_index.GetFieldName(), field_type, result);
+				AddProjectionNames(child_index, absl::StrCat(name, ".", child_index.GetFieldName()), field_type,
+				                   result);
 			}
 		}
 	} else if (type.id() == LogicalTypeId::VARIANT) {
 		for (auto &child_index : index.GetChildIndexes()) {
 			D_ASSERT(!child_index.HasPrimaryIndex());
 			auto field_type = child_index.HasType() ? child_index.GetType() : LogicalType::VARIANT();
-			AddProjectionNames(child_index, name + "." + child_index.GetFieldName(), field_type, result);
+			AddProjectionNames(child_index, absl::StrCat(name, ".", child_index.GetFieldName()), field_type, result);
 		}
 	} else {
 		throw InternalException("Unexpected type (%s) in AddProjectionNames", type.ToString());
@@ -408,7 +414,7 @@ void PhysicalTableScan::AddScanParams(MAP &result) const {
 			}
 			AddProjectionNames(column_index, names[column_id], returned_types[column_id], projections);
 		}
-		result["Projections"] = projections;
+		result["Projections"] = std::move(projections);
 	}
 	string column_filter;
 	string dynamic_column_filter;
@@ -436,22 +442,22 @@ void PhysicalTableScan::AddScanParams(MAP &result) const {
 		result = std::move(reordered);
 	} else {
 		if (!column_filter.empty()) {
-			result["Column Filter"] = column_filter;
+			result["Column Filter"] = std::move(column_filter);
 		}
 		if (!dynamic_column_filter.empty()) {
-			result["Dynamic Column Filter"] = dynamic_column_filter;
+			result["Dynamic Column Filter"] = std::move(dynamic_column_filter);
 		}
 	}
 
 	if (extra_info.sample_options) {
-		result["Sample Method"] = "System: " + extra_info.sample_options->sample_size.ToString() +
-		                          (extra_info.sample_options->is_percentage ? "%" : " rows");
+		result["Sample Method"] = absl::StrCat("System: ", extra_info.sample_options->sample_size.ToString(),
+		                                       extra_info.sample_options->is_percentage ? "%" : " rows");
 	}
 	if (!extra_info.file_filters.empty()) {
 		result["File Filters"] = extra_info.file_filters;
 		if (extra_info.filtered_files.IsValid() && extra_info.total_files.IsValid()) {
-			result["Scanning Files"] = StringUtil::Format("%llu/%llu", extra_info.filtered_files.GetIndex(),
-			                                              extra_info.total_files.GetIndex());
+			result["Scanning Files"] =
+			    absl::StrCat(extra_info.filtered_files.GetIndex(), "/", extra_info.total_files.GetIndex());
 		}
 	}
 
@@ -474,8 +480,8 @@ InsertionOrderPreservingMap<string> PhysicalTableScan::ParamsToString() const {
 	if (function.to_string) {
 		auto input = MakeToStringInput();
 		auto to_string_result = function.to_string(input);
-		for (const auto &it : to_string_result) {
-			result[it.first] = it.second;
+		for (auto &it : to_string_result) {
+			result[it.first] = std::move(it.second);
 		}
 	} else {
 		result["Function"] = StringUtil::Upper(function.GetName().GetIdentifierName());

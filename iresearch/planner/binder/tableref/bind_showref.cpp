@@ -22,6 +22,9 @@
 #include "iresearch/main/settings.hpp"
 #include "iresearch/common/enums/show_behavior.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/substitute.h>
+
 namespace duckdb {
 
 struct BaseTableColumnInfo {
@@ -168,16 +171,19 @@ BoundStatement Binder::BindDescribeTable(ShowRef &ref) {
 		sql = PragmaShowDatabases(context);
 	} else if (lname == "\"schemas\"") {
 		auto &config = DBConfig::GetConfig(context);
-		sql = StringUtil::Format("SELECT "
-		                         " schema.database_name, "
-		                         " schema.schema_name, "
-		                         " coalesce((select current_schema() = schema.schema_name) "
-		                         "  and (select current_database() = schema.database_name), false) \"current\" "
-		                         "FROM %s() schema "
-		                         "JOIN %s dbs USING (database_oid) "
-		                         "WHERE dbs.internal = false "
-		                         "ORDER BY all;",
-		                         config.SystemObjectName("schemas"), config.SystemObjectName("databases"));
+		sql = absl::StrCat("SELECT "
+		                   " schema.database_name, "
+		                   " schema.schema_name, "
+		                   " coalesce((select current_schema() = schema.schema_name) "
+		                   "  and (select current_database() = schema.database_name), false) \"current\" "
+		                   "FROM ",
+		                   config.SystemObjectName("schemas"),
+		                   "() schema "
+		                   "JOIN ",
+		                   config.SystemObjectName("databases"),
+		                   " dbs USING (database_oid) "
+		                   "WHERE dbs.internal = false "
+		                   "ORDER BY all;");
 	} else if (lname == "\"tables\"") {
 		sql = PragmaShowTables(context);
 	} else if (ref.show_type == ShowType::SHOW_FROM) {
@@ -269,12 +275,12 @@ BoundStatement Binder::BindShowSetting(const Identifier &setting_name) {
 }
 
 //! Warn that using "SHOW name" to describe a table is deprecated in favor of DESCRIBE
-static void WarnShowDescribesTable(ClientContext &context, const string &name) {
-	context.WarnUser(StringUtil::Format(
-	    "\"SHOW %s\" resolved to a table. Describing a table with SHOW is deprecated and will be "
-	    "removed in a future release - use \"DESCRIBE %s\" instead, or \"SET show_behavior='setting'\" "
+static void WarnShowDescribesTable(ClientContext &context, std::string_view name) {
+	context.WarnUser(absl::Substitute(
+	    "\"SHOW $0\" resolved to a table. Describing a table with SHOW is deprecated and will be "
+	    "removed in a future release - use \"DESCRIBE $0\" instead, or \"SET show_behavior='setting'\" "
 	    "to make SHOW resolve settings only.",
-	    name, name));
+	    name));
 }
 
 //! Warn that using "SHOW (query)" to describe a query is deprecated in favor of DESCRIBE

@@ -8,6 +8,7 @@
 #include "iresearch/planner/operator/logical_cteref.hpp"
 #include "iresearch/planner/operator/logical_materialized_cte.hpp"
 
+#include <absl/strings/str_cat.h>
 #include <cmath>
 
 namespace duckdb {
@@ -145,8 +146,9 @@ void CTEJoinFilterPusher::Optimize(LogicalOperator &op) {
 		source_cte.children[0]->ResolveOperatorTypes();
 		auto &source_types = source_cte.children[0]->types;
 		vector<Identifier> names;
+		names.reserve(source_types.size());
 		for (idx_t i = 0; i < source_types.size(); i++) {
-			names.emplace_back("key_" + to_string(i));
+			names.emplace_back(absl::StrCat("key_", i));
 		}
 		auto source_ref = make_uniq<LogicalCTERef>(optimizer.binder.GenerateTableIndex(), best->source, source_types,
 		                                           std::move(names));

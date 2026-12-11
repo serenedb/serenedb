@@ -7,6 +7,8 @@
 #include "iresearch/planner/operator/logical_expression_get.hpp"
 #include "iresearch/planner/operator/logical_dummy_scan.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 static void WarnIfDecimalScaleIsReduced(ClientContext &context, const LogicalType &source_type,
@@ -23,11 +25,11 @@ static void WarnIfDecimalScaleIsReduced(ClientContext &context, const LogicalTyp
 	if (source_scale <= target_scale) {
 		return;
 	}
-	context.WarnUser(
-	    StringUtil::Format("Potential loss of decimal precision while resolving a VALUES column: type %s is being cast "
-	                       "to %s, reducing the scale from %d to %d. This may cause values to be rounded. Explicitly "
-	                       "cast all values to a compatible DECIMAL type to avoid this warning.",
-	                       source_type.ToString(), target_type.ToString(), source_scale, target_scale));
+	context.WarnUser(absl::StrCat(
+	    "Potential loss of decimal precision while resolving a VALUES column: type ", source_type.ToString(),
+	    " is being cast to ", target_type.ToString(), ", reducing the scale from ", source_scale, " to ", target_scale,
+	    ". This may cause values to be rounded. Explicitly cast all values to a compatible DECIMAL type to avoid this "
+	    "warning."));
 	warned_about_scale_reduction[column_idx] = true;
 }
 
@@ -46,7 +48,7 @@ BoundStatement Binder::Bind(ExpressionListRef &expr) {
 		if (result.names.empty()) {
 			// no names provided, generate them
 			for (idx_t val_idx = 0; val_idx < expression_list.size(); val_idx++) {
-				result.names.emplace_back("column" + to_string(val_idx + 1));
+				result.names.emplace_back(absl::StrCat("column", val_idx + 1));
 			}
 		}
 

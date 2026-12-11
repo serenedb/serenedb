@@ -1,6 +1,8 @@
 #include "iresearch/parser/tableref/subqueryref.hpp"
 #include "iresearch/planner/binder.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 BoundStatement Binder::Bind(SubqueryRef &ref) {
@@ -15,7 +17,7 @@ BoundStatement Binder::Bind(SubqueryRef &ref) {
 		auto index = unnamed_subquery_index++;
 		subquery_alias = "unnamed_subquery";
 		if (index > 1) {
-			subquery_alias = Identifier(subquery_alias + to_string(index));
+			subquery_alias = Identifier(absl::StrCat(subquery_alias.GetIdentifierName(), index));
 		}
 	} else {
 		subquery_alias = ref.alias;

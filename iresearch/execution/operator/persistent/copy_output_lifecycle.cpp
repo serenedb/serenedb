@@ -3,6 +3,7 @@
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/main/client_context.hpp"
 
+#include <absl/algorithm/container.h>
 #include <algorithm>
 
 namespace duckdb {
@@ -56,7 +57,7 @@ void CopyOutputLifecycle::Cleanup() {
 		}
 	}
 
-	std::sort(directories_to_remove.begin(), directories_to_remove.end(), [](const string &left, const string &right) {
+	absl::c_sort(directories_to_remove, [](const string &left, const string &right) {
 		if (left.size() != right.size()) {
 			return left.size() > right.size();
 		}

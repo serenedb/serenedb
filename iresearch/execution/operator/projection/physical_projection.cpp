@@ -3,6 +3,9 @@
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 class ProjectionState : public OperatorState {
@@ -51,15 +54,9 @@ bool PhysicalProjection::ParallelOperator() const {
 
 InsertionOrderPreservingMap<string> PhysicalProjection::ParamsToString() const {
 	InsertionOrderPreservingMap<string> result;
-	string projections;
-	for (idx_t i = 0; i < select_list.size(); i++) {
-		if (i > 0) {
-			projections += "\n";
-		}
-		auto &expr = select_list[i];
-		projections += expr->GetName();
-	}
-	result["__projections__"] = projections;
+	result["__projections__"] = absl::StrJoin(select_list, "\n", [](string *out, const unique_ptr<Expression> &expr) {
+		absl::StrAppend(out, expr->GetName().GetIdentifierName());
+	});
 	SetEstimatedCardinality(result, estimated_cardinality);
 	return result;
 }

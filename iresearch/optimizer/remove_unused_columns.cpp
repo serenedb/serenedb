@@ -39,6 +39,7 @@
 #include "iresearch/planner/logical_operator_repeatability.hpp"
 #include "iresearch/planner/subquery/column_binding_layout.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
+#include <absl/algorithm/container.h>
 #include <utility>
 
 namespace duckdb {
@@ -697,8 +698,8 @@ void RemoveUnusedColumns::PruneOperator(unique_ptr<LogicalOperator> &op_ref) {
 			break;
 		}
 		auto source_index = op.Cast<LogicalLookupJoin>().GetSource().table_index;
-		if (std::any_of(column_references.begin(), column_references.end(),
-		                [&](const auto &entry) { return entry.first.table_index == source_index; })) {
+		if (absl::c_any_of(column_references,
+		                   [&](const auto &entry) { return entry.first.table_index == source_index; })) {
 			break;
 		}
 		op_ref = std::move(op.children[0]);

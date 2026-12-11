@@ -20,6 +20,8 @@
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/main/settings.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 struct JoinFilterBuildSideHeuristics {
@@ -102,7 +104,7 @@ static inline idx_t ComputeOverlappingBindings(const vector<ColumnBinding> &hays
                                                const vector<ColumnBinding> &needles) {
 	idx_t result = 0;
 	for (auto &needle : needles) {
-		if (std::find(haystack.begin(), haystack.end(), needle) != haystack.end()) {
+		if (absl::c_linear_search(haystack, needle)) {
 			result++;
 		}
 	}

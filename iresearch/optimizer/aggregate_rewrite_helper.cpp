@@ -11,6 +11,8 @@
 #include "iresearch/planner/operator/logical_cteref.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 optional_idx AggregateRewriteHelper::GetDirectReferenceIndex(const Expression &expression, LogicalOperator &input) {
@@ -31,11 +33,11 @@ optional_idx AggregateRewriteHelper::GetDirectReferenceIndex(const Expression &e
 	return optional_idx();
 }
 
-vector<Identifier> AggregateRewriteHelper::GenerateColumnNames(const string &prefix, idx_t column_count) {
+vector<Identifier> AggregateRewriteHelper::GenerateColumnNames(std::string_view prefix, idx_t column_count) {
 	vector<Identifier> result;
 	result.reserve(column_count);
 	for (idx_t col_idx = 0; col_idx < column_count; col_idx++) {
-		result.emplace_back(StringUtil::Format("%s_%llu", prefix, col_idx));
+		result.emplace_back(absl::StrCat(prefix, "_", col_idx));
 	}
 	return result;
 }

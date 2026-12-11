@@ -9,6 +9,7 @@
 #include "iresearch/formats/csv_grammar.hpp"
 #include "iresearch/formats/value_parsers.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 
 namespace duckdb {
@@ -77,8 +78,8 @@ static bool StartsWithNumericDate(string &separator, const string_t &value) {
 }
 
 string GenerateDateFormat(const string &separator, const char *format_template) {
-	string format_specifier = format_template;
-	const auto amount_of_dashes = NumericCast<idx_t>(std::count(format_specifier.begin(), format_specifier.end(), '-'));
+	const std::string_view format_specifier = format_template;
+	const auto amount_of_dashes = NumericCast<idx_t>(absl::c_count(format_specifier, '-'));
 	// All our date formats must have at least one -
 	D_ASSERT(amount_of_dashes);
 	string result;

@@ -17,6 +17,7 @@
 #include "iresearch/planner/binder.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
@@ -32,18 +33,16 @@ static bool GrantsPublicAnOption(const AlterPermissionsInfo &info) {
 }
 
 static void WarnUngranted(ClientContext &context, const AlterPermissionsInfo &info, AclMode requested,
-                          AclMode grantable, bool all, const string &object) {
+                          AclMode grantable, bool all, std::string_view object) {
 	const auto applied = requested & grantable;
 	if (requested == AclMode::NoRights || applied == requested || (all && applied != AclMode::NoRights)) {
 		return;
 	}
 	const auto amount = applied == AclMode::NoRights ? "no" : "not all";
 	if (info.revoke) {
-		context.WarnUser(StringUtil::Format("%s privileges could be revoked for %s", amount, object),
-		                 "PRIVILEGE_NOT_REVOKED");
+		context.WarnUser(absl::StrCat(amount, " privileges could be revoked for ", object), "PRIVILEGE_NOT_REVOKED");
 	} else {
-		context.WarnUser(StringUtil::Format("%s privileges were granted for %s", amount, object),
-		                 "PRIVILEGE_NOT_GRANTED");
+		context.WarnUser(absl::StrCat(amount, " privileges were granted for ", object), "PRIVILEGE_NOT_GRANTED");
 	}
 }
 
@@ -81,7 +80,7 @@ static void RequireGrantable(Binder &binder, const AlterPermissionsInfo &info, c
 			    .Require(naming);
 		}
 		WarnUngranted(context, info, info.privileges, options, info.privileges == ObjectKindOf(object.type).privileges,
-		              StringUtil::Format("\"%s\"", name));
+		              absl::StrCat("\"", name, "\""));
 	}
 	const auto implied = info.revoke ? info.privileges & ACL_COLUMN_PRIVILEGES : AclMode::NoRights;
 	if ((entry.type != CatalogType::TABLE_ENTRY && entry.type != CatalogType::VIEW_ENTRY) ||
@@ -131,7 +130,7 @@ static void RequireGrantable(Binder &binder, const AlterPermissionsInfo &info, c
 			throw PermissionException("permission denied for column \"%s\" of relation \"%s\"", column_name, name);
 		}
 		WarnUngranted(context, info, requested, options, requested == ACL_COLUMN_PRIVILEGES,
-		              StringUtil::Format("column \"%s\" of relation \"%s\"", column_name, name));
+		              absl::StrCat("column \"", column_name, "\" of relation \"", name, "\""));
 	}
 }
 
@@ -146,7 +145,7 @@ static optional_ptr<CatalogEntry> OwnedRelationOfOtherKind(Binder &binder, Catal
 		    binder.GetCatalogEntry(AclMode::NoRights, EntryLookupInfo(kind, name), OnEntryNotFound::RETURN_NULL)) {
 			throw CatalogException(
 			    Exception::InitializeExtraInfo("WRONG_OBJECT_TYPE", optional_idx()),
-			    StringUtil::Format("\"%s\" is not a %s", name.Name().GetIdentifierName(), ObjectKindOf(declared).noun));
+			    absl::StrCat("\"", name.Name().GetIdentifierName(), "\" is not a ", ObjectKindOf(declared).noun));
 		}
 	}
 	return nullptr;
@@ -198,7 +197,7 @@ static optional_ptr<CatalogEntry> ResolvePermissionsTarget(Binder &binder, const
 	}
 	if (object.type == CatalogType::VIEW_ENTRY && entry->type != CatalogType::VIEW_ENTRY) {
 		throw CatalogException(Exception::InitializeExtraInfo("WRONG_OBJECT_TYPE", optional_idx()),
-		                       StringUtil::Format("\"%s\" is not a view", name.Name().GetIdentifierName()));
+		                       absl::StrCat("\"", name.Name().GetIdentifierName(), "\" is not a view"));
 	}
 	object.type = entry->type == CatalogType::VIEW_ENTRY ? CatalogType::TABLE_ENTRY : entry->type;
 	object.name = QualifiedName::FromCatalogSchema(
@@ -215,9 +214,9 @@ static void RefuseOwnedSequence(ClientContext &context, CatalogEntry &sequence) 
 	}
 	auto &name = sequence.name.GetIdentifierName();
 	throw NotImplementedException(
-	    unordered_map<string, string> {{"detail", StringUtil::Format("Sequence \"%s\" is linked to table \"%s\".", name,
-	                                                                 table->name.GetIdentifierName())}},
-	    StringUtil::Format("cannot change owner of sequence \"%s\"", name));
+	    unordered_map<string, string> {{"detail", absl::StrCat("Sequence \"", name, "\" is linked to table \"",
+	                                                           table->name.GetIdentifierName(), "\".")}},
+	    absl::StrCat("cannot change owner of sequence \"", name, "\""));
 }
 
 static vector<idx_t> GrantorRoles(ClientContext &context, const RoleAccess &acting, std::string_view database) {
@@ -412,8 +411,8 @@ static vector<idx_t> ResolveOwnedRoles(Binder &binder, const RoleAccess &acting,
 		auto &role = *binder.BindRole(name);
 		if (!Check<AclMode::Usage>(binder.context, acting, role)) {
 			throw PermissionException::WithDetail(
-			    StringUtil::Format("Only roles with privileges of role \"%s\" may %s objects owned by it.",
-			                       role.name.GetIdentifierName(), action),
+			    absl::StrCat("Only roles with privileges of role \"", role.name.GetIdentifierName(), "\" may ", action,
+			                 " objects owned by it."),
 			    "permission denied to %s objects", action);
 		}
 		result.push_back(role.oid);

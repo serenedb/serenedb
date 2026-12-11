@@ -40,6 +40,8 @@
 #include "iresearch/planner/bound_result_modifier.hpp"
 #include "iresearch/common/algorithm.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 BoundStatement Binder::BindNode(CopyQueryNode &node) {
@@ -841,7 +843,8 @@ vector<Value> BindCopyOption(ClientContext &context, TableFunctionBinder &option
 
 	auto val = ExpressionExecutor::EvaluateScalar(context, *bound_expr, true);
 	if (val.IsNull()) {
-		throw BinderException("NULL is not supported as a valid option for COPY option \"" + name + "\"");
+		throw BinderException(absl::StrCat("NULL is not supported as a valid option for COPY option \"",
+		                                   name.GetIdentifierName(), "\""));
 	}
 	if (val.type().id() == LogicalTypeId::TUPLE) {
 		// unpack unnamed structs (tuples) into a list of options

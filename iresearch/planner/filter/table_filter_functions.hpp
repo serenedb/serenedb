@@ -244,7 +244,7 @@ struct BloomFilterScalarFun : public TableFilterBloomFilterFun {
 	static constexpr const char *NAME = TableFilterBloomFilterFun::Name;
 	static ScalarFunction GetFunction(const LogicalType &input_type);
 	static FilterPropagateResult FilterPrune(const FunctionStatisticsPruneInput &input);
-	static string ToString(const string &column_name, const string &key_column_name);
+	static string ToString(std::string_view column_name, std::string_view key_column_name);
 };
 
 //! Factory for prefix range internal function
@@ -253,7 +253,7 @@ struct PrefixRangeScalarFun : public TableFilterPrefixRangeFun {
 	static constexpr const char *NAME = TableFilterPrefixRangeFun::Name;
 	static ScalarFunction GetFunction(const LogicalType &input_type);
 	static FilterPropagateResult FilterPrune(const FunctionStatisticsPruneInput &input);
-	static string ToString(const string &column_name, const string &key_column_name);
+	static string ToString(std::string_view column_name, std::string_view key_column_name);
 };
 
 //! Factory for dynamic filter internal function

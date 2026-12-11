@@ -10,6 +10,7 @@
 #include "iresearch/planner/operator/list.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 
+#include <absl/algorithm/container.h>
 #include <algorithm>
 
 namespace duckdb {
@@ -162,13 +163,13 @@ bool NotNullExpressionAnalyzer::IsNotNull(LogicalOperator &op, const Expression 
 			return false;
 		}
 		auto output_bindings = join.GetColumnBindings();
-		if (std::find(output_bindings.begin(), output_bindings.end(), binding) == output_bindings.end()) {
+		if (!absl::c_linear_search(output_bindings, binding)) {
 			return false;
 		}
 		optional_idx binding_child;
 		for (idx_t child_idx = 0; child_idx < join.children.size(); child_idx++) {
 			auto child_bindings = join.children[child_idx]->GetColumnBindings();
-			if (std::find(child_bindings.begin(), child_bindings.end(), binding) == child_bindings.end()) {
+			if (!absl::c_linear_search(child_bindings, binding)) {
 				continue;
 			}
 			if (binding_child.IsValid()) {
@@ -224,7 +225,7 @@ bool NotNullExpressionAnalyzer::IsNotNull(LogicalOperator &op, const Expression 
 		}
 		auto &cte_ref = op.Cast<LogicalCTERef>();
 		if (binding.table_index != cte_ref.table_index ||
-		    std::find(seen_ctes.begin(), seen_ctes.end(), cte_ref.cte_index) != seen_ctes.end()) {
+		    absl::c_linear_search(seen_ctes, cte_ref.cte_index)) {
 			return false;
 		}
 		auto cte = FindCTE(cte_ref.cte_index);

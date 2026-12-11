@@ -12,6 +12,9 @@
 #include "iresearch/parser/constraints/foreign_key_constraint.hpp"
 #include "iresearch/parser/tableref/basetableref.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 BoundStatement Binder::Bind(DeleteStatement &stmt) {
@@ -38,20 +41,17 @@ void Binder::VerifyTruncateGroup(DeleteQueryNode &node, TableCatalogEntry &table
 	}
 	for (auto &entry : table.ReferencingTables(context)) {
 		auto &referencing = entry.get();
-		if (std::find(group.begin(), group.end(), referencing.oid) != group.end()) {
+		if (absl::c_linear_search(group, referencing.oid)) {
 			continue;
 		}
 		auto extra_info = Exception::InitializeExtraInfo("UNSUPPORTED", optional_idx());
 		if (entry_retriever.Shows(referencing)) {
-			extra_info["detail"] =
-			    StringUtil::Format("Table \"%s\" references \"%s\".", referencing.name.GetIdentifierName(),
-			                       table.name.GetIdentifierName());
-			extra_info["hint"] =
-			    StringUtil::Format("Truncate table \"%s\" at the same time, or use TRUNCATE ... CASCADE.",
-			                       referencing.name.GetIdentifierName());
+			extra_info["detail"] = absl::StrCat("Table \"", referencing.name.GetIdentifierName(), "\" references \"",
+			                                    table.name.GetIdentifierName(), "\".");
+			extra_info["hint"] = absl::StrCat("Truncate table \"", referencing.name.GetIdentifierName(),
+			                                  "\" at the same time, or use TRUNCATE ... CASCADE.");
 		} else {
-			extra_info["detail"] =
-			    StringUtil::Format("Another table references \"%s\".", table.name.GetIdentifierName());
+			extra_info["detail"] = absl::StrCat("Another table references \"", table.name.GetIdentifierName(), "\".");
 		}
 		throw CatalogException(extra_info, "cannot truncate a table referenced in a foreign key constraint");
 	}

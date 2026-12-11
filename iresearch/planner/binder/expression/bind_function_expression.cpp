@@ -26,7 +26,9 @@
 #include "iresearch/planner/expression_binder/select_binder.hpp"
 #include "iresearch/main/settings.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
+#include <absl/strings/str_cat.h>
 
 #include <functional>
 
@@ -225,7 +227,7 @@ bool IsLambdaArgument(const FunctionArgument &argument) {
 bool TakesLambdaSource(ClientContext &context, const FunctionExpression &function,
                        const ScalarFunctionCatalogEntry &func) {
 	auto &args = function.GetArguments();
-	if (std::none_of(args.begin(), args.end(), IsLambdaArgument)) {
+	if (absl::c_none_of(args, IsLambdaArgument)) {
 		return false;
 	}
 	vector<LogicalType> positional;
@@ -351,10 +353,8 @@ BindResult ExpressionBinder::TryBindLambdaOrJson(FunctionExpression &function, i
 		return json_bind_result;
 	}
 
-	return BindResult("failed to bind function, either: " + lambda_bind_result.error.RawMessage() +
-	                  "\n"
-	                  " or: " +
-	                  json_bind_result.error.RawMessage());
+	return BindResult(absl::StrCat("failed to bind function, either: ", lambda_bind_result.error.RawMessage(),
+	                               "\n or: ", json_bind_result.error.RawMessage()));
 }
 
 CatalogEntryLookup ExpressionBinder::BindFunction(FunctionExpression &function) {
@@ -684,8 +684,8 @@ BindResult ExpressionBinder::BindLambdaFunction(FunctionExpression &function, Sc
 		}
 
 		if (args[i].GetExpression().GetExpressionClass() == ExpressionClass::LAMBDA) {
-			return BindResult("No function matches the given name and argument types: '" + function.ToString() +
-			                  "'. You might need to add explicit type casts.");
+			return BindResult(absl::StrCat("No function matches the given name and argument types: '",
+			                               function.ToString(), "'. You might need to add explicit type casts."));
 		}
 
 		bound_children[i] = BindChild(function.GetArgumentsMutable()[i].GetExpressionMutable(), depth, error);

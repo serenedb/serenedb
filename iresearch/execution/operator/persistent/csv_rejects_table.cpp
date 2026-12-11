@@ -7,6 +7,8 @@
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/parser/parsed_data/create_type_info.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 TableCatalogEntry &CSVRejectsTable::GetErrorsTable(ClientContext &context) {
@@ -32,8 +34,8 @@ shared_ptr<CSVRejectsTable> CSVRejectsTable::GetOrCreate(ClientContext &context,
 	}
 	// length-prefix the scan name so that different name pairs can't produce the same key
 	auto upper_scan = StringUtil::Upper(rejects_scan);
-	auto key = StringUtil::Format("CSV_REJECTS_TABLE_CACHE_ENTRY_%llu_%s_%s", upper_scan.size(), upper_scan,
-	                              StringUtil::Upper(rejects_error));
+	auto key = absl::StrCat("CSV_REJECTS_TABLE_CACHE_ENTRY_", upper_scan.size(), "_", upper_scan, "_",
+	                        StringUtil::Upper(rejects_error));
 	auto &cache = ObjectCache::GetObjectCache(context);
 	auto &catalog = Catalog::GetCatalog(context, Identifier::TempCatalog());
 	auto rejects_scan_exist =
@@ -43,15 +45,15 @@ shared_ptr<CSVRejectsTable> CSVRejectsTable::GetOrCreate(ClientContext &context,
 	    catalog.GetEntry<TableCatalogEntry>(context, *catalog.GetDefaultSchema(), Identifier(rejects_error),
 	                                        OnEntryNotFound::RETURN_NULL) != nullptr;
 	if ((rejects_scan_exist || rejects_error_exist) && !cache.Get<CSVRejectsTable>(key)) {
-		std::ostringstream error;
+		string error;
 		if (rejects_scan_exist) {
-			error << "Reject Scan Table name \"" << rejects_scan << "\" is already in use. ";
+			absl::StrAppend(&error, "Reject Scan Table name \"", rejects_scan, "\" is already in use. ");
 		}
 		if (rejects_error_exist) {
-			error << "Reject Error Table name \"" << rejects_error << "\" is already in use. ";
+			absl::StrAppend(&error, "Reject Error Table name \"", rejects_error, "\" is already in use. ");
 		}
-		error << "Either drop the used name(s), or give other name options in the CSV Reader function.\n";
-		throw BinderException(error.str());
+		error += "Either drop the used name(s), or give other name options in the CSV Reader function.\n";
+		throw BinderException(error);
 	}
 
 	return cache.GetOrCreate<CSVRejectsTable>(key, rejects_scan, rejects_error);

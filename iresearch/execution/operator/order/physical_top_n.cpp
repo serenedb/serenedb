@@ -11,6 +11,10 @@
 #include "iresearch/planner/filter/table_filter_function_helpers.hpp"
 #include "pdqsort.h"
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 PhysicalTopN::PhysicalTopN(PhysicalPlan &physical_plan, vector<LogicalType> types, vector<BoundOrderByNode> orders,
@@ -217,11 +221,11 @@ private:
 		D_ASSERT(heap_size > 0);
 		if (heap.size() >= heap_size) {
 			D_ASSERT(!heap.empty());
-			std::pop_heap(heap.begin(), heap.end(), HeapOrder());
+			absl::c_pop_heap(heap, HeapOrder());
 			heap.pop_back();
 		}
 		heap.push_back(entry);
-		std::push_heap(heap.begin(), heap.end(), HeapOrder());
+		absl::c_push_heap(heap, HeapOrder());
 	}
 
 private:
@@ -299,10 +303,10 @@ void TopNKeyHeap<SORT_KEY_TYPE>::PublishBoundary(SortKeyBoundary &boundary) {
 			const auto nth = heap.begin() + NumericCast<int64_t>(rows - 1);
 			duckdb_pdqsort::nth_element_branchless(rest, nth, heap.end());
 			const auto bytes = KeyBytes(*nth);
-			quantiles.push_back({string(bytes.GetData(), bytes.GetSize()), rows});
+			quantiles.push_back({string(bytes.AsView()), rows});
 			rest = nth + 1;
 		}
-		std::make_heap(heap.begin(), heap.end(), HeapOrder());
+		absl::c_make_heap(heap, HeapOrder());
 		boundary.Contribute(producer, std::move(quantiles), heap_size);
 		next_contribution = heap.size() * 2;
 	}
@@ -670,15 +674,9 @@ InsertionOrderPreservingMap<string> PhysicalTopN::ParamsToString() const {
 		result["Offset"] = to_string(offset);
 	}
 
-	string orders_info;
-	for (idx_t i = 0; i < orders.size(); i++) {
-		if (i > 0) {
-			orders_info += "\n";
-		}
-		orders_info += orders[i].expression->ToString() + " ";
-		orders_info += orders[i].type == OrderType::DESCENDING ? "DESC" : "ASC";
-	}
-	result["Order By"] = orders_info;
+	result["Order By"] = absl::StrJoin(orders, "\n", [](string *out, const BoundOrderByNode &order) {
+		absl::StrAppend(out, order.expression->ToString(), " ", order.type == OrderType::DESCENDING ? "DESC" : "ASC");
+	});
 	SetEstimatedCardinality(result, estimated_cardinality);
 	return result;
 }

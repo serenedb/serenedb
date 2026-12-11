@@ -17,6 +17,9 @@
 #include "iresearch/planner/operator/logical_join.hpp"
 #include "iresearch/planner/operator/logical_order.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 LogicalOperator::LogicalOperator(LogicalOperatorType type)
@@ -71,13 +74,13 @@ TableIndex LogicalOperator::GetRootIndex() {
 }
 void LogicalOperator::SetParamsEstimatedCardinality(InsertionOrderPreservingMap<string> &result) const {
 	if (has_estimated_cardinality) {
-		result[RenderTreeNode::ESTIMATED_CARDINALITY] = StringUtil::Format("%llu", estimated_cardinality);
+		result[RenderTreeNode::ESTIMATED_CARDINALITY] = absl::StrCat(estimated_cardinality);
 	}
 }
 
 void LogicalOperator::SetParamsEstimatedCardinality(InsertionOrderPreservingMap<ExplainValue> &result) const {
 	if (has_estimated_cardinality) {
-		result[RenderTreeNode::ESTIMATED_CARDINALITY] = StringUtil::Format("%llu", estimated_cardinality);
+		result[RenderTreeNode::ESTIMATED_CARDINALITY] = absl::StrCat(estimated_cardinality);
 	}
 }
 
@@ -96,14 +99,12 @@ void LogicalOperator::SetEstimatedCardinality(idx_t _estimated_cardinality) {
 
 // LCOV_EXCL_START
 string LogicalOperator::ColumnBindingsToString(const vector<ColumnBinding> &bindings) {
-	string result = "{";
-	for (idx_t i = 0; i < bindings.size(); i++) {
-		if (i != 0) {
-			result += ", ";
-		}
-		result += bindings[i].ToString();
-	}
-	return result + "}";
+	return absl::StrCat("{",
+	                    absl::StrJoin(bindings, ", ",
+	                                  [](string *out, const ColumnBinding &binding) {
+		                                  out->append(binding.ToString());
+	                                  }),
+	                    "}");
 }
 
 // LCOV_EXCL_STOP
@@ -114,14 +115,9 @@ string LogicalOperator::GetName() const {
 
 InsertionOrderPreservingMap<string> LogicalOperator::ParamsToString() const {
 	InsertionOrderPreservingMap<string> result;
-	string expressions_info;
-	for (idx_t i = 0; i < expressions.size(); i++) {
-		if (i > 0) {
-			expressions_info += "\n";
-		}
-		expressions_info += expressions[i]->GetName();
-	}
-	result["Expressions"] = expressions_info;
+	result["Expressions"] = absl::StrJoin(expressions, "\n", [](string *out, const unique_ptr<Expression> &expr) {
+		out->append(expr->GetName().GetIdentifierName());
+	});
 	SetParamsEstimatedCardinality(result);
 	return result;
 }

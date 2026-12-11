@@ -27,6 +27,8 @@
 #include "iresearch/common/type_visitor.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 #include "iresearch/main/config.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/common/extension_type_info.hpp"
@@ -396,28 +398,39 @@ static void CollectColumnNames(const ParsedExpression &expr, case_insensitive_se
 	    expr, [&](const ParsedExpression &child) { CollectColumnNames(child, names); });
 }
 
+static void AppendIdentifierName(string *out, const Identifier &name) {
+	out->append(name.GetIdentifierName());
+}
+
 static string DefaultConstraintName(const CreateTableInfo &base, const Constraint &constraint) {
-	auto &table = base.GetTableName();
+	auto &table = base.GetTableName().GetIdentifierName();
 	switch (constraint.type) {
 	case ConstraintType::UNIQUE: {
 		auto &unique = constraint.Cast<UniqueConstraint>();
 		if (unique.IsPrimaryKey()) {
-			return table + "_pkey";
+			return absl::StrCat(table, "_pkey");
 		}
 		if (unique.HasIndex()) {
-			return table + "_" + base.columns.GetColumn(unique.GetIndex()).Name() + "_key";
+			return absl::StrCat(table, "_", base.columns.GetColumn(unique.GetIndex()).Name().GetIdentifierName(),
+			                    "_key");
 		}
-		return table + "_" + StringUtil::Join(unique.GetColumnNames(), "_") + "_key";
+		return absl::StrCat(table, "_", absl::StrJoin(unique.GetColumnNames(), "_", AppendIdentifierName), "_key");
 	}
 	case ConstraintType::CHECK: {
 		case_insensitive_set_t columns;
 		CollectColumnNames(*constraint.Cast<CheckConstraint>().expression, columns);
-		return columns.size() == 1 ? table + "_" + *columns.begin() + "_check" : table + "_check";
+		return columns.size() == 1 ? absl::StrCat(table, "_", *columns.begin(), "_check")
+		                           : absl::StrCat(table, "_check");
 	}
 	case ConstraintType::FOREIGN_KEY:
-		return table + "_" + StringUtil::Join(constraint.Cast<ForeignKeyConstraint>().fk_columns, "_") + "_fkey";
+		return absl::StrCat(
+		    table, "_",
+		    absl::StrJoin(constraint.Cast<ForeignKeyConstraint>().fk_columns, "_", AppendIdentifierName), "_fkey");
 	case ConstraintType::NOT_NULL:
-		return table + "_" + base.columns.GetColumn(constraint.Cast<NotNullConstraint>().index).Name() + "_not_null";
+		return absl::StrCat(
+		    table, "_",
+		    base.columns.GetColumn(constraint.Cast<NotNullConstraint>().index).Name().GetIdentifierName(),
+		    "_not_null");
 	default:
 		throw InternalException("Unrecognized constraint type in DefaultConstraintName");
 	}
@@ -431,8 +444,8 @@ static void NameConstraints(CreateTableInfo &base) {
 			auto extra_info = Exception::InitializeExtraInfo("ENTRY_ALREADY_EXISTS", optional_idx());
 			extra_info["type"] = "Constraint";
 			throw CatalogException(extra_info,
-			                       StringUtil::Format("constraint \"%s\" for relation \"%s\" already exists", name,
-			                                          base.GetTableName().GetIdentifierName()));
+			                       absl::StrCat("constraint \"", name, "\" for relation \"",
+			                                    base.GetTableName().GetIdentifierName(), "\" already exists"));
 		}
 	}
 	for (auto &constraint : base.constraints) {
@@ -442,10 +455,10 @@ static void NameConstraints(CreateTableInfo &base) {
 		auto name = DefaultConstraintName(base, *constraint);
 		auto candidate = name;
 		for (idx_t attempt = 1; names.contains(candidate); attempt++) {
-			candidate = name + to_string(attempt);
+			candidate = absl::StrCat(name, attempt);
 		}
 		names.insert(candidate);
-		constraint->constraint_name = candidate;
+		constraint->constraint_name = std::move(candidate);
 	}
 }
 
@@ -866,7 +879,8 @@ static void FindMatchingPrimaryKeyColumns(const ColumnList &columns, const vecto
 	if (!find_primary_key && fk.pk_columns.size() != fk.fk_columns.size()) {
 		throw BinderException(
 		    "Failed to create foreign key: number of referencing (%s) and referenced columns (%s) differ",
-		    StringUtil::Join(fk.fk_columns, ","), StringUtil::Join(fk.pk_columns, ","));
+		    absl::StrJoin(fk.fk_columns, ",", AppendIdentifierName),
+		    absl::StrJoin(fk.pk_columns, ",", AppendIdentifierName));
 	}
 	for (auto &constr : constraints) {
 		if (constr->type != ConstraintType::UNIQUE) {
@@ -887,11 +901,10 @@ static void FindMatchingPrimaryKeyColumns(const ColumnList &columns, const vecto
 		if (find_primary_key) {
 			// found matching primary key
 			if (pk_names.size() != fk.fk_columns.size()) {
-				auto pk_name_str = StringUtil::Join(pk_names, ",");
-				auto fk_name_str = StringUtil::Join(fk.fk_columns, ",");
 				throw BinderException(
 				    "Failed to create foreign key: number of referencing (%s) and referenced columns (%s) differ",
-				    fk_name_str, pk_name_str);
+				    absl::StrJoin(fk.fk_columns, ",", AppendIdentifierName),
+				    absl::StrJoin(pk_names, ",", AppendIdentifierName));
 			}
 			if (unique.IsDeferred()) {
 				ThrowDeferredReferencedKey();
@@ -916,7 +929,7 @@ static void FindMatchingPrimaryKeyColumns(const ColumnList &columns, const vecto
 	// no match found! examine why
 	if (!found_constraint) {
 		// no unique constraint or primary key
-		string search_term = find_primary_key ? "primary key" : "primary key or unique constraint";
+		const auto search_term = find_primary_key ? "primary key" : "primary key or unique constraint";
 		throw BinderException("Failed to create foreign key: there is no %s for referenced table %s", search_term,
 		                      fk.info.table);
 	}
@@ -928,10 +941,9 @@ static void FindMatchingPrimaryKeyColumns(const ColumnList &columns, const vecto
 			                      fk.info.table, name);
 		}
 	}
-	auto fk_names = StringUtil::Join(fk.pk_columns, ",");
 	throw BinderException("Failed to create foreign key: referenced table %s does not have a primary key or unique "
 	                      "constraint on the columns %s",
-	                      fk.info.table, fk_names);
+	                      fk.info.table, absl::StrJoin(fk.pk_columns, ",", AppendIdentifierName));
 }
 
 static void CheckForeignKeyTypes(const ColumnList &pk_columns, const ColumnList &fk_columns, ForeignKeyConstraint &fk) {
@@ -1045,10 +1057,10 @@ Identifier Binder::FreeSequenceName(CatalogTransaction transaction, SchemaCatalo
 		                         EntryLookupInfo(CatalogType::SEQUENCE_ENTRY, QualifiedName(name)),
 		                         OnEntryNotFound::RETURN_NULL);
 	};
-	auto stem = table.GetIdentifierName() + "_" + column.GetIdentifierName() + "_seq";
+	auto stem = absl::StrCat(table.GetIdentifierName(), "_", column.GetIdentifierName(), "_seq");
 	Identifier candidate(stem);
 	for (idx_t suffix = 1; taken(candidate); suffix++) {
-		candidate = Identifier(stem + to_string(suffix));
+		candidate = Identifier(absl::StrCat(stem, suffix));
 	}
 	return candidate;
 }
@@ -1200,7 +1212,7 @@ unique_ptr<BoundCreateTableInfo> Binder::BindCreateTableInfo(unique_ptr<CreateIn
 			for (idx_t i = 0; i < names.size(); i++) {
 				auto name = names[i];
 				for (idx_t n = 1; !used.insert(name).second; n++) {
-					Identifier candidate(names[i].GetIdentifierName() + "_" + to_string(n));
+					Identifier candidate(absl::StrCat(names[i].GetIdentifierName(), "_", n));
 					if (taken.insert(candidate).second) {
 						name = std::move(candidate);
 					}

@@ -32,6 +32,7 @@
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
@@ -324,7 +325,7 @@ BoundStatement Binder::BindTableFunctionInternal(BoundTableFunction &table_funct
 				ci_return_names.insert(n);
 			}
 			while (ci_return_names.find(ordinality_column_name) != ci_return_names.end()) {
-				ordinality_column_name = ordinality_name + to_string(ordinality_name_suffix++);
+				ordinality_column_name = absl::StrCat(ordinality_name, ordinality_name_suffix++);
 			}
 			if (!correlated_columns.empty()) {
 				return_types.emplace_back(LogicalType::BIGINT);
@@ -354,7 +355,7 @@ BoundStatement Binder::BindTableFunctionInternal(BoundTableFunction &table_funct
 	}
 	for (idx_t i = 0; i < return_names.size(); i++) {
 		if (return_names[i].empty()) {
-			return_names[i] = Identifier("C" + to_string(i));
+			return_names[i] = Identifier(absl::StrCat("C", i));
 		}
 	}
 	virtual_column_map_t virtual_columns;
@@ -566,10 +567,11 @@ BoundStatement Binder::Bind(TableFunctionRef &ref) {
 		query.types = std::move(targets);
 		auto base_column_name = ApplyPostgresBaseResultAlias(*definition, ref, query.names);
 		auto bind_index = query.plan->GetRootIndex();
-		string alias =
-		    (ref.alias.empty() ? "unnamed_query" + to_string(bind_index.index) : ref.alias.GetIdentifierName());
 		// remember ref here is TableFunctionRef and NOT base class
-		bind_context.AddSubquery(bind_index, Identifier(alias), ref, query);
+		bind_context.AddSubquery(bind_index,
+		                         ref.alias.empty() ? Identifier(absl::StrCat("unnamed_query", bind_index.index))
+		                                           : ref.alias,
+		                         ref, query);
 		AddPostgresSetofColumnAlias(bind_context, bind_index, base_column_name);
 		MoveCorrelatedExpressions(*binder_child);
 		return query;

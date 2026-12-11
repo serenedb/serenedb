@@ -27,6 +27,7 @@
 #include "iresearch/planner/operator/logical_alter.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
@@ -180,7 +181,7 @@ static optional_ptr<CatalogEntry> BindSetSchemaEntry(SetSchemaInfo &info, const 
 			continue;
 		}
 		if (declared == CatalogType::VIEW_ENTRY && entry->type != CatalogType::VIEW_ENTRY) {
-			ThrowWrongKindForSetSchema(StringUtil::Format("\"%s\" is not a view", entry->name.GetIdentifierName()));
+			ThrowWrongKindForSetSchema(absl::StrCat("\"", entry->name.GetIdentifierName(), "\" is not a view"));
 		}
 		info.entry_catalog_type = entry->type;
 		return entry;
@@ -188,7 +189,7 @@ static optional_ptr<CatalogEntry> BindSetSchemaEntry(SetSchemaInfo &info, const 
 	if (declared == CatalogType::TABLE_ENTRY) {
 		if (auto index = lookup(CatalogType::INDEX_ENTRY, OnEntryNotFound::RETURN_NULL)) {
 			ThrowWrongKindForSetSchema(
-			    StringUtil::Format("cannot change schema of index \"%s\"", index->name.GetIdentifierName()),
+			    absl::StrCat("cannot change schema of index \"", index->name.GetIdentifierName(), "\""),
 			    "Change the schema of the table instead.");
 		}
 	}
@@ -244,7 +245,7 @@ unique_ptr<LogicalOperator> Binder::BindAlter(unique_ptr<AlterInfo> &info) {
 		if (!entry_retriever.GetEntry(AclMode::Own, EntryLookupInfo(type, name),
 		                              type == CatalogType::DATABASE_ENTRY ? OnEntryNotFound::RETURN_NULL
 		                                                                  : OnEntryNotFound::THROW_EXCEPTION)) {
-			context.WarnUser(StringUtil::Format("database \"%s\" does not exist", name.Name().GetIdentifierName()));
+			context.WarnUser(absl::StrCat("database \"", name.Name().GetIdentifierName(), "\" does not exist"));
 			info.reset();
 		}
 		return nullptr;

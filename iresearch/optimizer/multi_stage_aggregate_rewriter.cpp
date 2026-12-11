@@ -16,6 +16,8 @@
 #include "iresearch/planner/operator/logical_materialized_cte.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 MultiStageAggregateRewriter::MultiStageAggregateRewriter(
@@ -494,13 +496,13 @@ static BranchResult CreateRewriteBranch(Optimizer &optimizer, LogicalAggregate &
 		if (!output.cte_index.IsValid()) {
 			continue;
 		}
-		auto cte_name = Identifier(StringUtil::Format("__aggregate_rewrite_stage_%llu", output.cte_index.GetIndex()));
+		auto cte_name = Identifier(absl::StrCat("__aggregate_rewrite_stage_", output.cte_index.GetIndex()));
 		result.plan = make_uniq<LogicalMaterializedCTE>(
 		    std::move(cte_name), TableIndex(output.cte_index.GetIndex()), output.types.size(), std::move(output.plan),
 		    std::move(result.plan), CTEMaterialize::CTE_MATERIALIZE_DEFAULT);
 	}
 	if (input_cte_index.IsValid()) {
-		auto cte_name = Identifier(StringUtil::Format("__aggregate_rewrite_input_%llu", input_cte_index.GetIndex()));
+		auto cte_name = Identifier(absl::StrCat("__aggregate_rewrite_input_", input_cte_index.GetIndex()));
 		result.plan = make_uniq<LogicalMaterializedCTE>(std::move(cte_name), TableIndex(input_cte_index.GetIndex()),
 		                                                input_types.size(), std::move(input), std::move(result.plan),
 		                                                CTEMaterialize::CTE_MATERIALIZE_DEFAULT);
@@ -796,7 +798,7 @@ bool MultiStageAggregateRewriter::TryRewrite(unique_ptr<LogicalOperator> &op) {
 
 	if (needs_cte) {
 		// DEFAULT keeps the shared input eligible for direct streaming fan-out during CTE planning.
-		auto cte_name = Identifier(StringUtil::Format("__aggregate_cte_%llu", cte_index.index));
+		auto cte_name = Identifier(absl::StrCat("__aggregate_cte_", cte_index.index));
 		result = make_uniq<LogicalMaterializedCTE>(std::move(cte_name), cte_index, input_types.size(),
 		                                           std::move(op->children[0]), std::move(result),
 		                                           CTEMaterialize::CTE_MATERIALIZE_DEFAULT);

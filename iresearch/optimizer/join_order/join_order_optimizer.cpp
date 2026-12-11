@@ -10,6 +10,8 @@
 #include "iresearch/planner/expression/list.hpp"
 #include "iresearch/planner/operator/list.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 static optional<RelationStats> CombineReorderableStats(const vector<ColumnBinding> &bindings,
@@ -23,10 +25,7 @@ static optional<RelationStats> CombineReorderableStats(const vector<ColumnBindin
 			return {};
 		}
 		result.cardinality = MaxValue(result.cardinality, stats.cardinality);
-		if (!table_name.empty()) {
-			table_name += " joined with ";
-		}
-		table_name += stats.table_name.GetIdentifierName();
+		absl::StrAppend(&table_name, table_name.empty() ? "" : " joined with ", stats.table_name.GetIdentifierName());
 	}
 	result.table_name = Identifier(std::move(table_name));
 	vector<RelationColumnLookup> lookups;

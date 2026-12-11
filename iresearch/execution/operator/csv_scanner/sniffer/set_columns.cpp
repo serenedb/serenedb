@@ -1,5 +1,9 @@
 #include "iresearch/execution/operator/csv_scanner/set_columns.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+#include <ranges>
+
 namespace duckdb {
 
 SetColumns::SetColumns(const vector<LogicalType> *types_p, const vector<Identifier> *names_p)
@@ -52,17 +56,12 @@ bool SetColumns::IsCandidateUnacceptable(const idx_t num_cols, bool null_padding
 }
 
 string SetColumns::ToString() const {
-	stringstream ss;
-	ss << "columns = { ";
-	for (idx_t i = 0; i < Size(); ++i) {
-		ss << "'" << names->at(i) << "'"
-		   << " : ";
-		ss << "'" << types->at(i).ToString() << "'";
-		if (i != Size() - 1) {
-			ss << ", ";
-		}
-	}
-	ss << "}";
-	return ss.str();
+	return absl::StrCat("columns = { ",
+	                    absl::StrJoin(std::views::iota(idx_t {0}, Size()), ", ",
+	                                  [&](string *out, idx_t i) {
+		                                  absl::StrAppend(out, "'", names->at(i).GetIdentifierName(), "' : '",
+		                                                  types->at(i).ToString(), "'");
+	                                  }),
+	                    "}");
 }
 } // namespace duckdb

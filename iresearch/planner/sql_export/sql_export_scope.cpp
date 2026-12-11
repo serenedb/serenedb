@@ -15,6 +15,8 @@
 #include "iresearch/planner/sql_export_helpers.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 LogicalPlanVerificationPath LogicalPlanSQLExportHelpers::PlanChildPath(const LogicalPlanVerificationPath &path,
@@ -83,7 +85,7 @@ LogicalPlanSQLExportHelpers::UnsupportedSource(const LogicalPlanVerificationPath
 }
 
 Identifier LogicalPlanSQLExportHelpers::FieldIdentifier(idx_t ordinal) {
-	return Identifier("c" + to_string(ordinal));
+	return Identifier(absl::StrCat("c", ordinal));
 }
 
 LogicalPlanSQLFieldResult LogicalPlanSQLExportHelpers::CreateFields(LogicalOperator &op,

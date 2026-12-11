@@ -132,7 +132,8 @@ struct Tls {
     return *tls;
   }
 
-  SSL_CTX* Context(const TlsOptions& options, std::string& error);
+  SSL_CTX* Context(const TlsOptions& options, std::string& key,
+                   std::string& error);
 
   SSL_SESSION* FindSession(const std::string& peer) {
     absl::MutexLock lock{&mutex};
@@ -191,22 +192,68 @@ struct TlsGlue {
     Tls::Get().StoreSession(stream->_peer, session);
     return 1;
   }
+
+  static int OnCertificateRequest(SSL* ssl, void*) {
+    if (auto* stream =
+          static_cast<Stream*>(SSL_get_ex_data(ssl, PeerIndex()))) {
+      stream->_certificate_requested = true;
+    }
+    return 1;
+  }
 };
 
 namespace {
 
-SSL_CTX* Tls::Context(const TlsOptions& options, std::string& error) {
-  auto key = absl::StrCat(options.verify ? "1" : "0", options.ca_file);
-  if (options.verify && !options.ca_file.empty()) {
-    struct stat info;
-    if (::stat(std::string{options.ca_file}.c_str(), &info) != 0) {
-      error =
-        absl::StrCat("error setting certificate verify locations: CAfile: ",
-                     options.ca_file);
-      return nullptr;
-    }
-    absl::StrAppend(&key, ":", info.st_ino, ":", info.st_size, ":",
-                    info.st_mtim.tv_sec, ".", info.st_mtim.tv_nsec);
+int KeyPassword(char* buffer, int size, int, void* data) {
+  if (data == nullptr || size <= 0) {
+    return 0;
+  }
+  const auto& password = *static_cast<const std::string_view*>(data);
+  const auto length = std::min(password.size(), static_cast<size_t>(size));
+  std::memcpy(buffer, password.data(), length);
+  return static_cast<int>(length);
+}
+
+bool AppendFile(std::string& key, std::string_view path) {
+  key += '|';
+  if (path.empty()) {
+    return true;
+  }
+  struct stat info;
+  if (::stat(std::string{path}.c_str(), &info) != 0) {
+    return false;
+  }
+  absl::StrAppend(&key, path, ":", info.st_ino, ":", info.st_size, ":",
+                  info.st_mtim.tv_sec, ".", info.st_mtim.tv_nsec);
+  return true;
+}
+
+std::string LastSslError() {
+  char reason[256];
+  ERR_error_string_n(ERR_get_error(), reason, sizeof(reason));
+  return reason;
+}
+
+SSL_CTX* Tls::Context(const TlsOptions& options, std::string& key,
+                      std::string& error) {
+  key = absl::StrCat(options.verify ? "1" : "0", options.min_version, ".",
+                     options.max_version, "|", options.crl_dir, "|",
+                     options.key_password);
+  if (!AppendFile(key, options.verify ? options.ca_file : std::string_view{})) {
+    error = absl::StrCat("error setting certificate verify locations: CAfile: ",
+                         options.ca_file);
+    return nullptr;
+  }
+  const bool crl_found = AppendFile(key, options.crl_file);
+  if (!AppendFile(key, options.cert_file)) {
+    error = absl::StrCat("could not open certificate file \"",
+                         options.cert_file, "\"");
+    return nullptr;
+  }
+  if (!AppendFile(key, options.key_file)) {
+    error = absl::StrCat("could not open private key file \"", options.key_file,
+                         "\"");
+    return nullptr;
   }
   absl::MutexLock lock{&mutex};
   if (auto it = contexts.find(key); it != contexts.end()) {
@@ -217,25 +264,34 @@ SSL_CTX* Tls::Context(const TlsOptions& options, std::string& error) {
     error = "SSL: could not create a context";
     return nullptr;
   }
-  SSL_CTX_set_min_proto_version(context, TLS1_2_VERSION);
+  const auto fail = [&](std::string message) -> SSL_CTX* {
+    SSL_CTX_free(context);
+    error = std::move(message);
+    return nullptr;
+  };
+  SSL_CTX_set_min_proto_version(
+    context, options.min_version != 0 ? options.min_version : TLS1_2_VERSION);
+  if (options.max_version != 0) {
+    SSL_CTX_set_max_proto_version(context, options.max_version);
+  }
   SSL_CTX_set_options(context, SSL_OP_IGNORE_UNEXPECTED_EOF |
                                  SSL_OP_NO_COMPRESSION |
                                  SSL_OP_NO_RENEGOTIATION);
   SSL_CTX_set_session_cache_mode(
     context, SSL_SESS_CACHE_CLIENT | SSL_SESS_CACHE_NO_INTERNAL_STORE);
   SSL_CTX_sess_set_new_cb(context, &TlsGlue::OnNewSession);
+  SSL_CTX_set_cert_cb(context, &TlsGlue::OnCertificateRequest, nullptr);
+  SSL_CTX_set_default_passwd_cb(context, &KeyPassword);
   if (options.verify) {
     SSL_CTX_set_verify(context, SSL_VERIFY_PEER, nullptr);
-    X509_STORE_set_flags(SSL_CTX_get_cert_store(context),
-                         X509_V_FLAG_PARTIAL_CHAIN);
+    auto* store = SSL_CTX_get_cert_store(context);
+    X509_STORE_set_flags(store, X509_V_FLAG_PARTIAL_CHAIN);
     if (!options.ca_file.empty()) {
       if (SSL_CTX_load_verify_locations(
             context, std::string{options.ca_file}.c_str(), nullptr) != 1) {
-        SSL_CTX_free(context);
-        error =
+        return fail(
           absl::StrCat("error setting certificate verify locations: CAfile: ",
-                       options.ca_file);
-        return nullptr;
+                       options.ca_file));
       }
     } else {
       const auto* bundle = std::find_if(
@@ -248,8 +304,40 @@ SSL_CTX* Tls::Context(const TlsOptions& options, std::string& error) {
         SSL_CTX_set_default_verify_paths(context);
       }
     }
+    const std::string crl_file{crl_found ? options.crl_file
+                                         : std::string_view{}};
+    const std::string crl_dir{options.crl_dir};
+    if ((!crl_file.empty() || !crl_dir.empty()) &&
+        X509_STORE_load_locations(
+          store, crl_file.empty() ? nullptr : crl_file.c_str(),
+          crl_dir.empty() ? nullptr : crl_dir.c_str()) == 1) {
+      X509_STORE_set_flags(store,
+                           X509_V_FLAG_CRL_CHECK | X509_V_FLAG_CRL_CHECK_ALL);
+    }
+    ERR_clear_error();
   }
-  contexts.emplace(std::move(key), context);
+  if (!options.cert_file.empty()) {
+    if (SSL_CTX_use_certificate_chain_file(
+          context, std::string{options.cert_file}.c_str()) != 1) {
+      return fail(absl::StrCat("could not read certificate file \"",
+                               options.cert_file, "\": ", LastSslError()));
+    }
+    auto password = options.key_password;
+    SSL_CTX_set_default_passwd_cb_userdata(context, &password);
+    const bool loaded =
+      SSL_CTX_use_PrivateKey_file(
+        context, std::string{options.key_file}.c_str(), SSL_FILETYPE_PEM) == 1;
+    SSL_CTX_set_default_passwd_cb_userdata(context, nullptr);
+    if (!loaded) {
+      return fail(absl::StrCat("could not load private key file \"",
+                               options.key_file, "\": ", LastSslError()));
+    }
+    if (SSL_CTX_check_private_key(context) != 1) {
+      return fail(absl::StrCat("certificate does not match private key file \"",
+                               options.key_file, "\": ", LastSslError()));
+    }
+  }
+  contexts.emplace(key, context);
   return context;
 }
 
@@ -321,7 +409,9 @@ void Stream::Close() noexcept {
   _input_eof = false;
   _injected = false;
   _timed_out = false;
+  _certificate_requested = false;
   _io_errno = 0;
+  _code.clear();
   _output.clear();
   _inflight.clear();
 }
@@ -337,11 +427,17 @@ bool Stream::Fail(std::string_view what) {
 }
 
 bool Stream::Fail(std::string_view what, const asio_ns::error_code& ec) {
+  _code = ec;
   if (ec == asio_ns::error::timed_out && _timed_out) {
     return Fail("Timeout was reached");
   }
   _error = absl::StrCat(what, ": ", ec.message());
   return false;
+}
+
+bool Stream::FailErrno(std::string_view what, int error) {
+  _code = {error, asio_ns::error::get_system_category()};
+  return Fail(absl::StrCat(what, ": ", std::strerror(error)));
 }
 
 template<typename Arm>
@@ -394,31 +490,44 @@ bool Stream::Connect(std::string_view host, uint16_t port) {
     return Fail(absl::StrCat("Could not resolve host: ", host), ec);
   }
   for (size_t i = 0; i != endpoints.size(); ++i) {
-    const asio_ns::generic::stream_protocol::endpoint endpoint{
-      endpoints[(first + i) % endpoints.size()]};
-    _socket.open(endpoint.protocol(), ec);
-    if (!ec) {
-      size_t unused = 0;
-      ec = Await(
-        [&](auto&& handler) {
-          _socket.async_connect(
-            endpoint,
-            [handler = std::forward<decltype(handler)>(handler)](
-              const asio_ns::error_code& error) mutable { handler(error, 0); });
-        },
-        unused);
-    }
+    ec = Open(endpoints[(first + i) % endpoints.size()]);
     if (!ec) {
       _socket.set_option(asio_ns::ip::tcp::no_delay{true}, ec);
       return true;
     }
-    asio_ns::error_code ignored;
-    _socket.close(ignored);
     if (_timed_out) {
       break;
     }
   }
   return Fail(absl::StrCat("Failed to connect to ", host, " port ", port), ec);
+}
+
+asio_ns::error_code Stream::Open(
+  const asio_ns::generic::stream_protocol::endpoint& endpoint) {
+  asio_ns::error_code ec;
+  _socket.open(endpoint.protocol(), ec);
+  if (!ec) {
+    size_t unused = 0;
+    ec = Await(
+      [&](auto&& handler) {
+        _socket.async_connect(
+          endpoint,
+          [handler = std::forward<decltype(handler)>(handler)](
+            const asio_ns::error_code& error) mutable { handler(error, 0); });
+      },
+      unused);
+  }
+  if (ec) {
+    asio_ns::error_code ignored;
+    _socket.close(ignored);
+  }
+  return ec;
+}
+
+bool Stream::ConnectUnix(std::string_view path) {
+  Close();
+  const auto ec = Open(asio_ns::local::stream_protocol::endpoint{path});
+  return !ec || Fail(absl::StrCat("Failed to connect to ", path), ec);
 }
 
 bool Stream::StartSsl(SSL_CTX* context) {
@@ -439,19 +548,25 @@ bool Stream::StartSsl(SSL_CTX* context) {
 
 bool Stream::StartTls(std::string_view host, uint16_t port,
                       const TlsOptions& options) {
-  SSL_CTX* context = Tls::Get().Context(options, _error);
+  std::string key;
+  SSL_CTX* context = Tls::Get().Context(options, key, _error);
   if (context == nullptr || !StartSsl(context)) {
     return false;
   }
-  _peer = absl::StrCat(options.verify ? "1" : "0", options.ca_file, "|", host,
-                       ":", port);
+  _peer = absl::StrCat(key, "|", host, ":", port);
   const std::string name{host};
   asio_ns::error_code not_ip;
   asio_ns::ip::make_address(name, not_ip);
-  if (not_ip) {
+  if (not_ip && options.sni) {
     SSL_set_tlsext_host_name(_ssl, name.c_str());
   }
-  if (options.verify) {
+  if (!options.alpn.empty() &&
+      SSL_set_alpn_protos(
+        _ssl, reinterpret_cast<const unsigned char*>(options.alpn.data()),
+        static_cast<unsigned int>(options.alpn.size())) != 0) {
+    return Fail("SSL: could not set ALPN");
+  }
+  if (options.verify && options.verify_host) {
     if (not_ip) {
       SSL_set1_host(_ssl, name.c_str());
     } else {
@@ -578,7 +693,7 @@ Stream::Status Stream::RunTls(int result) {
       if (_io_errno == 0) {
         return Status::End;
       }
-      Fail(absl::StrCat(_io_what, ": ", std::strerror(_io_errno)));
+      FailErrno(_io_what, _io_errno);
       return Status::Failed;
     default:
       break;
@@ -628,7 +743,7 @@ Stream::Status Stream::TryRead(std::span<char> into, size_t& read) {
   if (WouldBlock(errno)) {
     return Status::Again;
   }
-  Fail(absl::StrCat("Recv failure: ", std::strerror(errno)));
+  FailErrno("Recv failure", errno);
   return Status::Failed;
 }
 
@@ -638,7 +753,7 @@ Stream::Status Stream::TryWrite(Buffers& rest) {
       const auto sent = ::send(_socket.native_handle(), _output.data(),
                                _output.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
       if (sent < 0 && !WouldBlock(errno)) {
-        Fail(absl::StrCat("Send failure: ", std::strerror(errno)));
+        FailErrno("Send failure", errno);
         return Status::Failed;
       }
       if (sent > 0) {
@@ -685,7 +800,7 @@ Stream::Status Stream::TryWrite(Buffers& rest) {
       if (WouldBlock(errno)) {
         return Status::Again;
       }
-      Fail(absl::StrCat("Send failure: ", std::strerror(errno)));
+      FailErrno("Send failure", errno);
       return Status::Failed;
     }
     _sent += static_cast<size_t>(sent);

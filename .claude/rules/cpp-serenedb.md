@@ -25,6 +25,7 @@ Naming is in `.clang-tidy` (clangd shows it), formatting and include order in `.
 - Overrides are `final`, not `override`.
 - Leading return types, a trailing one only where the leading form can't be written; one-line methods in the header; no default arguments on virtual functions (they bind statically).
 - `Type var;` for a class type with a default constructor, never `Type var{};`; scalars, pointers and trivial aggregates get an initializer. Braced init over parentheses and `make_pair`, designated initializers for aggregates, `emplace_back` with aggregate members positionally, trailing commas in multi-line initializer lists and enums.
+- A value chosen by a `switch` or an `if`/`else` chain is a `const` initialized by an immediately invoked lambda that returns from each branch (`const auto name = [&] -> std::string_view { switch (type) { ... } }();`), never a variable declared first and assigned in every branch.
 - `template <typename T>`, never `class` (`fix-template-typename`); `static_assert` over concepts unless an overload set needs constraints; no SFINAE; an `auto` parameter when the type needs no name.
 - A const/non-const accessor pair is one deducing-`this` template.
 - `[[nodiscard]]` on guards, awaitables and results a caller must check; `noexcept` on destructors and moves, elsewhere only when truly non-throwing.
@@ -42,13 +43,14 @@ Naming is in `.clang-tidy` (clangd shows it), formatting and include order in `.
 
 - Never reimplement what abseil, `server/utils/`, `iresearch/utils/` or DuckDB has: use, extend or patch it. No pass-through wrappers around a library call.
 - Algorithms: `absl::c_*` over `std::ranges` and iterator pairs (`check-banned-calls`); a projection becomes a lambda; `std::ranges` only for what absl lacks (`unique`, `min`, `to`, views). Loops over `std::views` pipelines.
-- Strings: `absl::StrCat`/`StrAppend`/`StrJoin`/`StrSplit`, `absl::Substitute` for repeated arguments, `absl::StrFormat`/`FPrintF`/`SNPrintF` for printf-like formatting, `fmt` only where none fits. Never the printf family or `std::format` (`check-banned-calls`; the crash handler's `snprintf` is the exception). No streams.
+- Strings: `absl::StrCat`/`StrAppend`/`StrJoin`/`StrSplit`, `absl::Substitute` for repeated arguments. `absl::StrCat` over `absl::StrFormat`: zero-padded and hex numbers through `absl::Dec`/`absl::Hex`, widths as `std::string(n, ' ')` pieces; `absl::StrFormat`/`FPrintF`/`SNPrintF` only for what `StrCat` can't print, such as float precision; `fmt` only where none fits. Never the printf family or `std::format` (`check-banned-calls`; the crash handler's `snprintf` is the exception). No streams.
 - Numbers: `fast_float::from_chars`, checking `ec`; never `std::sto*`, `std::from_chars`, `strto*`, `ato*` or the scanf family (`check-banned-calls`).
 - `magic_enum` for enum names; `std::span<const T>` over `std::initializer_list<T>` parameters; no RTTI.
 
 ## Strings and containers
 
-- A borrowed string is a `std::string_view` (an array a `std::span`); own a `std::string` only when it outlives its source or a C API needs the terminating null.
+- A borrowed string is a `std::string_view` (an array a `std::span`); own a `std::string` only when it outlives its source or a C API needs the terminating null. A function that only reads a string takes a view, so no caller writes `std::string(...)` to call it.
+- A string is built in one call: one `absl::StrCat`/`StrAppend` per finished string, optional parts as conditional arguments, a list through `absl::StrJoin`; never `+`/`+=` chains, a `StrCat` followed by more appends, or a `StrCat` into a temporary that is copied or concatenated again. A number passed to a view parameter is `absl::AlphaNum(x).Piece()`, not a temporary string.
 - A `duckdb::string_t` becomes a view only through its own `AsView()` (`std::string_view`) or `AsBytesView()` (`irs::bytes_view`), and a view becomes a `string_t` only through its constructor (`duckdb::string_t{view}`; a byte view through `irs::ViewCast<char>`): never a conversion helper of our own or an inline `{s.GetData(), s.GetSize()}`.
 - Never build a temporary key: absl containers take the `string_view` you have in `find`, `contains`, `operator[]`, `at`, `try_emplace`, `insert_or_assign` and `erase` (`std::map`/`std::set`: [cpp.md](cpp.md)).
 - One lookup per key: `try_emplace` or `operator[]`, never `find` and then insert.

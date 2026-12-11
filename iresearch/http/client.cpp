@@ -159,6 +159,10 @@ bool IsRetryable(uint16_t status) noexcept {
   }
 }
 
+Clock::duration Limit(std::chrono::milliseconds timeout) noexcept {
+  return timeout.count() == 0 ? Clock::duration::max() : timeout;
+}
+
 }  // namespace
 
 std::string_view MethodName(Method method) noexcept {
@@ -381,9 +385,11 @@ int Connection::OnMessageComplete(llhttp_t* parser) {
 
 bool Connection::Open(const Url& url, const Options& options) {
   const bool proxied = !options.proxy_host.empty();
-  stream.SetTimeouts(
-    Clock::duration::max(),
-    Clock::now() + std::min(options.connect_timeout, options.timeout));
+  const auto connect =
+    std::min(Limit(options.connect_timeout), Limit(options.timeout));
+  stream.SetTimeouts(Clock::duration::max(), connect == Clock::duration::max()
+                                               ? Clock::time_point::max()
+                                               : Clock::now() + connect);
   if (!(proxied ? stream.Connect(options.proxy_host, options.proxy_port)
                 : stream.Connect(url.host, url.port))) {
     error = stream.Error();
@@ -757,11 +763,12 @@ bool Exchange::Attempt() {
       const auto sent_before = connection.stream.BytesSent();
       const auto received_before = connection.stream.BytesReceived();
       connection.stream.SetTimeouts(
-        _options.timeout, _request.expected_bytes == 0
-                            ? Clock::time_point::max()
-                            : Clock::now() + _options.timeout +
-                                std::chrono::seconds{_request.expected_bytes /
-                                                     kMinBytesPerSecond});
+        Limit(_options.timeout),
+        _request.expected_bytes == 0 || _options.timeout.count() == 0
+          ? Clock::time_point::max()
+          : Clock::now() + _options.timeout +
+              std::chrono::seconds{_request.expected_bytes /
+                                   kMinBytesPerSecond});
       connection.WriteHead(url, _method, _request.headers, _body_size,
                            _options);
       absl::InlinedVector<asio_ns::const_buffer, 8> pieces;

@@ -401,6 +401,9 @@ TEST(HttpClientTest, ReadsBodiesAsTheyArrive) {
     if (head.starts_with("POST /cut ")) {
       return Reply{"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nshort", true};
     }
+    if (head.starts_with("POST /late ")) {
+      std::this_thread::sleep_for(std::chrono::milliseconds{300});
+    }
     return Reply{Ok("hello world")};
   }};
   const auto read = [&](std::string_view path, const Options& options) {
@@ -429,6 +432,14 @@ TEST(HttpClientTest, ReadsBodiesAsTheyArrive) {
   const auto [cut, failed] = read("/cut", Fast());
   EXPECT_EQ(cut, "short");
   EXPECT_EQ(failed.error, "Connection closed before the end of the body");
+
+  auto options = Fast();
+  options.retries = 0;
+  options.timeout = std::chrono::milliseconds{100};
+  EXPECT_EQ(read("/late", options).second.error, "Timeout was reached");
+  options.timeout = std::chrono::milliseconds{0};
+  options.connect_timeout = std::chrono::milliseconds{0};
+  EXPECT_EQ(read("/late", options).first, "hello world");
 }
 
 TEST(HttpClientTest, ReconnectsWhenThePooledConnectionDied) {

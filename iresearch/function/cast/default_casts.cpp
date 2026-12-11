@@ -18,6 +18,8 @@
 #include "iresearch/planner/expression.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 void CastParameters::InterruptCheck() const {
@@ -84,19 +86,21 @@ void HandleCastError::AssignError(const string &error_message, CastParameters &p
 void HandleCastError::AssignError(const string &error_message, string *error_message_ptr,
                                   optional_ptr<const Expression> cast_source, QueryLocation error_location,
                                   std::string_view error_subtype) {
-	string column;
+	std::string_view column_prefix;
+	std::string_view column;
 	if (cast_source && cast_source->HasAlias()) {
-		column = " when casting from source column " + cast_source->GetAlias();
+		column_prefix = " when casting from source column ";
+		column = cast_source->GetAlias().GetIdentifierName();
 	}
 	if (!error_message_ptr) {
 		if (error_subtype.empty()) {
-			throw ConversionException(error_location, error_message + column);
+			throw ConversionException(error_location, absl::StrCat(error_message, column_prefix, column));
 		}
 		throw ConversionException(Exception::InitializeExtraInfo(error_subtype, error_location),
-		                          error_message + column);
+		                          absl::StrCat(error_message, column_prefix, column));
 	}
 	if (error_message_ptr->empty()) {
-		*error_message_ptr = error_message + column;
+		*error_message_ptr = absl::StrCat(error_message, column_prefix, column);
 	}
 }
 
@@ -129,8 +133,8 @@ std::string_view StringToDecimalErrorSubtype(string_t input, char decimal_separa
 
 void HandleCastError::AssignStringToDecimalError(string_t input, uint8_t width, uint8_t scale, char decimal_separator,
                                                  CastParameters &parameters) {
-	string error = StringUtil::Format("Could not convert string \"%s\" to DECIMAL(%d,%d)", input.GetString(),
-	                                  (int)width, (int)scale);
+	const auto error = absl::StrCat("Could not convert string \"", input.AsView(), "\" to DECIMAL(", width, ",",
+	                                scale, ")");
 	AssignError(error, parameters,
 	            parameters.error_message ? std::string_view() : StringToDecimalErrorSubtype(input, decimal_separator));
 }

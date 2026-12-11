@@ -4,8 +4,9 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/icu/datetime/grego.hpp"
 
+#include <absl/strings/str_format.h>
+
 #include <climits>
-#include <cstdio>
 #include <cstdlib>
 
 #ifdef _WIN32
@@ -610,9 +611,7 @@ static unique_ptr<TimeZone> TryCreateWindowsDefault() {
 		}
 		// the bias already follows the sign convention of the Etc zones, so it is not negated
 		if (offset_minutes % 60 == 0) {
-			char zone[16];
-			snprintf(zone, sizeof(zone), "Etc/GMT%+ld", long(offset_minutes / 60));
-			auto result = TimeZone::TryCreate(zone);
+			auto result = TimeZone::TryCreate(absl::StrFormat("Etc/GMT%+d", offset_minutes / 60));
 			if (result) {
 				return result;
 			}

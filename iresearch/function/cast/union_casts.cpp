@@ -5,6 +5,12 @@
 #include "iresearch/function/cast/bound_cast_data.hpp"
 #include "iresearch/function/cast/cast_function_set.hpp"
 #include "iresearch/function/cast/default_casts.hpp"
+#include "iresearch/common/sql_identifier.hpp"
+
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
+#include <ranges>
 
 namespace duckdb {
 
@@ -80,36 +86,28 @@ static unique_ptr<BoundCastData> BindToUnionMemberCast(BindCastInput &input, con
 
 	// no possible casts found!
 	if (candidates.empty()) {
-		auto message = StringUtil::Format(
-		    "Type %s can't be cast as %s. %s can't be implicitly cast to any of the union member types: ",
-		    source.ToString(), target.ToString(), source.ToString());
-
-		auto member_count = UnionType::GetMemberCount(target);
-		for (idx_t member_idx = 0; member_idx < member_count; member_idx++) {
-			auto member_type = UnionType::GetMemberType(target, member_idx);
-			message += member_type.ToString();
-			if (member_idx < member_count - 1) {
-				message += ", ";
-			}
-		}
-		throw ConversionException(message);
+		const auto source_name = source.ToString();
+		throw ConversionException(absl::StrCat(
+		    "Type ", source_name, " can't be cast as ", target.ToString(), ". ", source_name,
+		    " can't be implicitly cast to any of the union member types: ",
+		    absl::StrJoin(std::views::iota(idx_t(0), UnionType::GetMemberCount(target)), ", ",
+		                  [&](string *out, idx_t member_idx) {
+			                  absl::StrAppend(out, UnionType::GetMemberType(target, member_idx).ToString());
+		                  })));
 	}
 
 	// check if the cast is ambiguous (2 or more casts have the same cost)
 	if (candidates.size() > 1) {
 		// collect all the ambiguous types
-		auto message = StringUtil::Format(
-		    "Type %s can't be cast as %s. The cast is ambiguous, multiple possible members in target: ", source,
-		    target);
-		for (size_t i = 0; i < candidates.size(); i++) {
-			message += StringUtil::Format("'%s (%s)'", names[i], candidates[i].type.ToString());
-			if (i < candidates.size() - 1) {
-				message += ", ";
-			}
-		}
-		message += ". Disambiguate the target type by using the 'union_value(<tag> := <arg>)' function to promote the "
-		           "source value to a single member union before casting.";
-		throw ConversionException(message);
+		throw ConversionException(absl::StrCat(
+		    "Type ", source.ToString(), " can't be cast as ", target.ToString(),
+		    ". The cast is ambiguous, multiple possible members in target: ",
+		    absl::StrJoin(std::views::iota(size_t(0), candidates.size()), ", ",
+		                  [&](string *out, size_t i) {
+			                  absl::StrAppend(out, "'", names[i], " (", candidates[i].type.ToString(), ")'");
+		                  }),
+		    ". Disambiguate the target type by using the 'union_value(<tag> := <arg>)' function to promote the "
+		    "source value to a single member union before casting."));
 	}
 
 	// otherwise, return the selected cast
@@ -168,10 +166,9 @@ static unique_ptr<BoundCastData> BindUnionToUnionCast(BindCastInput &input, cons
 			} catch (ConversionException &_) {
 			};
 			// no matching member tag found in the target set
-			auto message =
-			    StringUtil::Format("Type %s can't be cast as %s. The member %s is not present in target union",
-			                       source.ToString(), target.ToString(), source_member_name);
-			throw ConversionException(message);
+			throw ConversionException(absl::StrCat("Type ", source.ToString(), " can't be cast as ", target.ToString(),
+			                                       ". The member ", SQLQuotedIdentifier::ToString(source_member_name),
+			                                       " is not present in target union"));
 		}
 	}
 

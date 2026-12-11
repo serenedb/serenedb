@@ -18,33 +18,32 @@
 #include "iresearch/function/cast/cast_function_set.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 MacroFunction::MacroFunction(MacroType type) : type(type) {
 }
 
 string FormatMacroFunction(const MacroFunction &function, const Identifier &name) {
-	auto result = SQLIdentifier::ToString(name.GetIdentifierName()) + "(";
-	string parameters;
-	for (idx_t param_idx = 0; param_idx < function.parameters.size(); param_idx++) {
-		if (!parameters.empty()) {
-			parameters += ", ";
-		}
-		const auto &param_name = function.parameters[param_idx]->Cast<ColumnRefExpression>().GetColumnName();
-		parameters += param_name;
-
-		if (!function.types.empty() && function.types[param_idx] != LogicalType::UNKNOWN) {
-			parameters += " " + function.types[param_idx].ToString();
-		}
-
-		auto it = function.default_parameters.find(param_name);
-		if (it != function.default_parameters.end()) {
-			parameters += " := ";
-			parameters += it->second->ToString();
-		}
-	}
-	result += parameters + ")";
-	return result;
+	idx_t param_idx = 0;
+	return absl::StrCat(
+	    SQLIdentifier::ToString(name.GetIdentifierName()), "(",
+	    absl::StrJoin(function.parameters, ", ",
+	                  [&](string *out, const unique_ptr<ParsedExpression> &param) {
+		                  const auto &param_name = param->Cast<ColumnRefExpression>().GetColumnName();
+		                  absl::StrAppend(out, param_name.GetIdentifierName());
+		                  if (!function.types.empty() && function.types[param_idx] != LogicalType::UNKNOWN) {
+			                  absl::StrAppend(out, " ", function.types[param_idx].ToString());
+		                  }
+		                  param_idx++;
+		                  auto it = function.default_parameters.find(param_name);
+		                  if (it != function.default_parameters.end()) {
+			                  absl::StrAppend(out, " := ", it->second->ToString());
+		                  }
+	                  }),
+	    ")");
 }
 
 static int64_t ArgumentCastCost(ClientContext &context, const LogicalType &argument, const LogicalType &parameter) {
@@ -146,8 +145,9 @@ MacroBindResult MacroFunction::BindMacroFunction(
 			// (e.g. ARRAY(subquery) sets alias="array"), and using GetAlias()
 			// here misclassifies such positional args as named.
 			if (named_arguments.find(arg.GetExpression().GetAlias()) != named_arguments.end()) {
-				return MacroBindResult(StringUtil::Format("Macro %s() has named argument repeated %s", name,
-				                                          arg.GetExpression().GetAlias()));
+				return MacroBindResult(absl::StrCat("Macro ", SQLQuotedIdentifier::ToString(name),
+				                                    "() has named argument repeated ",
+				                                    SQLQuotedIdentifier::ToString(arg.GetExpression().GetAlias())));
 			}
 			named_arg_types.insert(arg.GetExpression().GetAlias(), std::move(arg_type));
 			if (bound_arguments && bound_arg) {
@@ -156,7 +156,8 @@ MacroBindResult MacroFunction::BindMacroFunction(
 			named_arguments[arg.GetExpression().GetAlias()] = std::move(arg.GetExpressionMutable());
 		} else if (!named_arguments.empty()) {
 			return MacroBindResult(
-			    StringUtil::Format("Macro %s() has positional argument following named argument", name));
+			    absl::StrCat("Macro ", SQLQuotedIdentifier::ToString(name),
+			                 "() has positional argument following named argument"));
 		} else {
 			// Positional argument
 			positional_arguments.push_back(std::move(arg.GetExpressionMutable()));
@@ -260,28 +261,28 @@ MacroBindResult MacroFunction::BindMacroFunction(
 		string error;
 		if (result_indices.empty()) {
 			// No matching function found
-			error = StringUtil::Format("Macro %s() does not support the supplied arguments.", SQLIdentifier(name));
-			error += " You might need to add explicit type casts.\n";
-			error += "Candidate macros:";
+			error = absl::StrCat("Macro ", SQLIdentifier::ToString(name),
+			                     "() does not support the supplied arguments. You might need to add explicit type "
+			                     "casts.\nCandidate macros:");
 			for (auto &function : functions) {
 				if (shown(*function)) {
-					error += "\n\t" + FormatMacroFunction(*function, name);
+					absl::StrAppend(&error, "\n\t", FormatMacroFunction(*function, name));
 				}
 			}
 		} else {
 			// Multiple matching functions found
-			error = StringUtil::Format("Macro %s() has multiple overloads that match the supplied arguments.\n",
-			                           SQLIdentifier(name));
-			error += "In order to select one, please supply all arguments by name, and/or add explicit type casts.\n";
-			error += "Candidate macros:";
+			error = absl::StrCat("Macro ", SQLIdentifier::ToString(name),
+			                     "() has multiple overloads that match the supplied arguments.\nIn order to select one, "
+			                     "please supply all arguments by name, and/or add explicit type casts.\nCandidate "
+			                     "macros:");
 			for (const auto &result_idx : result_indices) {
 				if (shown(*functions[result_idx])) {
-					error += "\n\t" + FormatMacroFunction(*functions[result_idx], name);
+					absl::StrAppend(&error, "\n\t", FormatMacroFunction(*functions[result_idx], name));
 				}
 			}
 		}
 
-		return MacroBindResult(error);
+		return MacroBindResult(std::move(error));
 	}
 
 	const auto &macro_idx = result_indices[0];
@@ -410,8 +411,8 @@ bool MacroFunction::HasParameterTypes(const vector<LogicalType> &parameter_types
 }
 
 string MacroFunction::ParameterTypesToString(const vector<LogicalType> &parameter_types) {
-	return StringUtil::Join(parameter_types, parameter_types.size(), ", ",
-	                        [](const LogicalType &type) { return type.ToString(); });
+	return absl::StrJoin(parameter_types, ", ",
+	                     [](string *out, const LogicalType &type) { absl::StrAppend(out, type.ToString()); });
 }
 
 void MacroFunction::CopyProperties(MacroFunction &other) const {
@@ -480,20 +481,22 @@ void MacroFunction::FinalizeDeserialization() {
 }
 
 string MacroFunction::ToSQL() const {
-	vector<string> param_strings;
-	for (idx_t param_idx = 0; param_idx < parameters.size(); param_idx++) {
-		const auto &param_name = parameters[param_idx]->Cast<ColumnRefExpression>().GetColumnName();
-		auto param_string = SQLIdentifier::ToString(param_name);
-		if (types[param_idx] != LogicalType::UNKNOWN) {
-			param_string += " " + types[param_idx].ToString();
-		}
-		auto it = default_parameters.find(param_name);
-		if (it != default_parameters.end()) {
-			param_string += " := " + it->second->ToString();
-		}
-		param_strings.emplace_back(std::move(param_string));
-	}
-	return StringUtil::Format("(%s) AS ", StringUtil::Join(param_strings, ", "));
+	idx_t param_idx = 0;
+	return absl::StrCat("(",
+	                    absl::StrJoin(parameters, ", ",
+	                                  [&](string *out, const unique_ptr<ParsedExpression> &param) {
+		                                  const auto &param_name = param->Cast<ColumnRefExpression>().GetColumnName();
+		                                  absl::StrAppend(out, SQLIdentifier::ToString(param_name));
+		                                  const auto &type = types[param_idx++];
+		                                  if (type != LogicalType::UNKNOWN) {
+			                                  absl::StrAppend(out, " ", type.ToString());
+		                                  }
+		                                  auto it = default_parameters.find(param_name);
+		                                  if (it != default_parameters.end()) {
+			                                  absl::StrAppend(out, " := ", it->second->ToString());
+		                                  }
+	                                  }),
+	                    ") AS ");
 }
 
 } // namespace duckdb

@@ -31,6 +31,9 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/main/builtin_extensions.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 struct AutoCompleteSuggestion;
 
@@ -579,22 +582,17 @@ static duckdb::unique_ptr<FunctionData> CheckPEGParserBind(ClientContext &contex
 	// `+ 1` accounts for the EOI sentinel — the matcher walk may report success without
 	// consuming it.
 	if (!match_result.IsSuccess() || state.token_iterator.Position() + 1 < root_tokens.size()) {
-		auto error_token = string("<eof>");
+		std::string_view error_token = "<eof>";
 		auto current = state.token_iterator.Current();
 		if (current && current->type != TokenType::END_OF_INPUT &&
 		    current->type != TokenType::END_OF_INPUT_AUTOCOMPLETE) {
 			error_token = current->text;
 		}
-		string token_list;
-		for (idx_t i = 0; i < root_tokens.size(); i++) {
-			if (!token_list.empty()) {
-				token_list += "\n";
-			}
-			if (i < 10) {
-				token_list += " ";
-			}
-			token_list += to_string(i) + ":" + root_tokens[i].text;
-		}
+		idx_t token_idx = 0;
+		const auto token_list = absl::StrJoin(root_tokens, "\n", [&](string *out, const MatcherToken &token) {
+			absl::StrAppend(out, token_idx < 10 ? " " : "", token_idx, ":", token.text);
+			token_idx++;
+		});
 		throw BinderException(
 		    "Failed to parse query \"%s\" - did not consume all tokens (got to token %d - %s)\nTokens:\n%s", sql,
 		    state.token_iterator.Position(), error_token, token_list);

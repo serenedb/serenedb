@@ -10,12 +10,18 @@
 
 #include "iresearch/main/config.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_split.h>
+
 namespace duckdb {
 
 static void FillFunctionParameters(FunctionDescription &function_description, const char *function_name,
-                                   vector<string> &parameters, vector<string> &descriptions) {
+                                   vector<string> &parameters) {
 	for (string &parameter : parameters) {
-		vector<string> parameter_name_type = StringUtil::Split(parameter, "::");
+		vector<string> parameter_name_type = absl::StrSplit(parameter, "::", absl::SkipEmpty());
+		if (parameter_name_type.empty()) {
+			parameter_name_type.push_back(parameter);
+		}
 		if (parameter_name_type.size() == 1) {
 			function_description.parameter_names.push_back(std::move(parameter_name_type[0]));
 			function_description.parameter_types.push_back(LogicalType::ANY);
@@ -49,34 +55,38 @@ static vector<string> GetExamplesForFunctionAlias(const Identifier &function_nam
 		for (string &example : all_examples) {
 			if (example.compare(0, alias_of_str.size(), alias_of_str) == 0) {
 				filtered_examples.emplace_back(
-				    function_name + example.substr(alias_of_str.size(), example.size() - alias_of_str.size()));
+				    absl::StrCat(function_name_str, std::string_view(example).substr(alias_of_str.size())));
 			}
 		}
 	}
 	// fallback 2: use available examples anyway
 	if (filtered_examples.empty()) {
-		filtered_examples = all_examples;
+		filtered_examples = std::move(all_examples);
 	}
 	return filtered_examples;
 }
 
 template <class FunctionDefinition, class T>
 static void FillFunctionDescriptions(const FunctionDefinition &function, T &info) {
-	vector<string> variants = StringUtil::Split(function.parameters, '\1');
-	vector<string> descriptions = StringUtil::Split(function.description, '\1');
-	vector<string> examples = StringUtil::Split(function.example, '\1');
-	vector<string> categories = StringUtil::Split(function.categories, '\1');
+	vector<std::string_view> variants = absl::StrSplit(function.parameters, '\1');
+	vector<std::string_view> descriptions = absl::StrSplit(function.description, '\1');
+	vector<std::string_view> examples = absl::StrSplit(function.example, '\1');
+	vector<std::string_view> categories = absl::StrSplit(function.categories, '\1');
+	for (auto *fields : {&descriptions, &examples, &categories}) {
+		if (fields->back().empty()) {
+			fields->pop_back();
+		}
+	}
 
-	// add single variant for functions that take no arguments
-	if (variants.empty()) {
-		variants.push_back("");
+	if (variants.size() > 1 && variants.back().empty()) {
+		variants.pop_back();
 	}
 
 	for (idx_t variant_index = 0; variant_index < variants.size(); variant_index++) {
 		FunctionDescription function_description;
 		// parameter_names and parameter_types
 		vector<string> parameters = StringUtil::SplitWithParentheses(variants[variant_index], ',');
-		FillFunctionParameters(function_description, function.name, parameters, descriptions);
+		FillFunctionParameters(function_description, function.name, parameters);
 		// description
 		if (descriptions.size() == variants.size()) {
 			function_description.description = descriptions[variant_index];
@@ -86,21 +96,31 @@ static void FillFunctionDescriptions(const FunctionDefinition &function, T &info
 			throw InternalException("Incorrect number of function descriptions for function '%s'", function.name);
 		}
 		// examples
-		duckdb::vector<string> variant_examples;
+		std::string_view variant_example_list;
 		if (examples.size() == variants.size()) {
-			variant_examples = StringUtil::Split(examples[variant_index], '\2');
+			variant_example_list = examples[variant_index];
 		} else if (examples.size() == 1) {
-			variant_examples = StringUtil::Split(examples[0], '\2');
+			variant_example_list = examples[0];
 		} else if (!examples.empty()) {
 			throw InternalException("Incorrect number of function examples for function '%s'", function.name);
 		}
+		vector<string> variant_examples = absl::StrSplit(variant_example_list, '\2');
+		if (variant_examples.back().empty()) {
+			variant_examples.pop_back();
+		}
 		function_description.examples = GetExamplesForFunctionAlias(function.name, info.alias_of, variant_examples);
 		// categories
+		std::string_view variant_categories;
 		if (variant_index < categories.size()) {
-			function_description.categories = StringUtil::Split(categories[variant_index], ',');
+			variant_categories = categories[variant_index];
 		} else if (categories.size() == 1) {
-			function_description.categories = StringUtil::Split(categories[0], ',');
+			variant_categories = categories[0];
 		}
+		vector<string> category_list = absl::StrSplit(variant_categories, ',');
+		if (category_list.back().empty()) {
+			category_list.pop_back();
+		}
+		function_description.categories = std::move(category_list);
 		info.descriptions.push_back(std::move(function_description));
 	}
 }

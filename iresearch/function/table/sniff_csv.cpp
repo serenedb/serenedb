@@ -10,6 +10,9 @@
 #include "iresearch/execution/operator/csv_scanner/csv_schema_discovery.hpp"
 #include "iresearch/function/table/read_csv.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 struct CSVSniffFunctionData : public TableFunctionData {
@@ -167,25 +170,20 @@ static void CSVSniffFunction(ClientContext &context, TableFunctionInput &data_p,
 			type = LogicalType::VARCHAR;
 		}
 	}
-	string str_opt;
-	string separator = ", ";
+	constexpr std::string_view separator = ", ";
 	// Set output (called after all Appends below)
 
 	// 1. Delimiter
-	str_opt = sniffer_options.dialect_options.state_machine_options.delimiter.FormatValue();
-	output.data[0].Append(Value(str_opt));
+	output.data[0].Append(Value(sniffer_options.dialect_options.state_machine_options.delimiter.FormatValue()));
 	// 2. Quote
-	str_opt = sniffer_options.dialect_options.state_machine_options.quote.FormatValue();
-	output.data[1].Append(Value(str_opt));
+	output.data[1].Append(Value(sniffer_options.dialect_options.state_machine_options.quote.FormatValue()));
 	// 3. Escape
-	str_opt = sniffer_options.dialect_options.state_machine_options.escape.FormatValue();
-	output.data[2].Append(Value(str_opt));
+	output.data[2].Append(Value(sniffer_options.dialect_options.state_machine_options.escape.FormatValue()));
 	// 4. NewLine Delimiter
 	auto new_line_identifier = sniffer_options.NewLineIdentifierToString();
 	output.data[3].Append(Value(new_line_identifier));
 	// 5. Comment
-	str_opt = sniffer_options.dialect_options.state_machine_options.comment.FormatValue();
-	output.data[4].Append(Value(str_opt));
+	output.data[4].Append(Value(sniffer_options.dialect_options.state_machine_options.comment.FormatValue()));
 	// 6. Skip Rows
 	output.data[5].Append(Value::UINTEGER(NumericCast<uint32_t>(sniffer_options.dialect_options.skip_rows.GetValue())));
 	// 7. Has Header
@@ -193,38 +191,30 @@ static void CSVSniffFunction(ClientContext &context, TableFunctionInput &data_p,
 	output.data[6].Append(has_header);
 	// 8. List<Struct<Column-Name:Types>> {'col1': 'INTEGER', 'col2': 'VARCHAR'}
 	vector<Value> values;
-	std::ostringstream columns;
-	columns << "{";
+	values.reserve(sniffer_result.return_types.size());
+	string columns = "{";
 	for (idx_t i = 0; i < sniffer_result.return_types.size(); i++) {
-		child_list_t<Value> struct_children {{"name", sniffer_result.names[i]},
-		                                     {"type", {sniffer_result.return_types[i].ToString()}}};
-		values.emplace_back(Value::STRUCT(struct_children));
-		columns << "'" << sniffer_result.names[i].GetIdentifierName() << "': '"
-		        << sniffer_result.return_types[i].ToString() << "'";
-		if (i != sniffer_result.return_types.size() - 1) {
-			columns << separator;
-		}
+		auto type_name = sniffer_result.return_types[i].ToString();
+		absl::StrAppend(&columns, i > 0 ? separator : "", "'", sniffer_result.names[i].GetIdentifierName(), "': '",
+		                type_name, "'");
+		child_list_t<Value> struct_children {{"name", sniffer_result.names[i]}, {"type", {std::move(type_name)}}};
+		values.emplace_back(Value::STRUCT(std::move(struct_children)));
 	}
-	columns << "}";
-	output.data[7].Append(Value::LIST(values));
+	columns += "}";
+	output.data[7].Append(Value::LIST(std::move(values)));
 	// 9. Date Format
-	auto date_format = sniffer_options.dialect_options.date_format[LogicalType::DATE].GetValue();
+	const auto &date_format = sniffer_options.dialect_options.date_format[LogicalType::DATE].GetValue();
+	const bool has_date = absl::c_any_of(sniffer_result.return_types,
+	                                     [](const LogicalType &type) { return type.id() == LogicalTypeId::DATE; });
 	if (!date_format.Empty()) {
 		output.data[8].Append(Value(date_format.format_specifier));
 	} else {
-		bool has_date = false;
-		for (auto &c_type : sniffer_result.return_types) {
-			if (c_type.id() == LogicalTypeId::DATE) {
-				has_date = true;
-				break;
-			}
-		}
 		// Must be ISO 8601
 		output.data[8].Append(has_date ? Value("%Y-%m-%d") : Value(nullptr));
 	}
 
 	// 10. Timestamp Format
-	auto timestamp_format = sniffer_options.dialect_options.date_format[LogicalType::TIMESTAMP].GetValue();
+	const auto &timestamp_format = sniffer_options.dialect_options.date_format[LogicalType::TIMESTAMP].GetValue();
 	if (!timestamp_format.Empty()) {
 		output.data[9].Append(Value(timestamp_format.format_specifier));
 	} else {
@@ -239,86 +229,71 @@ static void CSVSniffFunction(ClientContext &context, TableFunctionInput &data_p,
 	}
 
 	// 12. csv_read string
-	std::ostringstream csv_read;
-
 	// Base, Path and auto_detect=false
-	csv_read << "FROM read_csv('" << files[0].path << "'" << separator << "auto_detect=false" << separator;
+	auto csv_read = absl::StrCat("FROM read_csv('", files[0].path, "'", separator, "auto_detect=false", separator);
 	// 10.1. Delimiter
 	if (!sniffer_options.dialect_options.state_machine_options.delimiter.IsSetByUser()) {
-		csv_read << "delim="
-		         << "'" << FormatOptions(sniffer_options.dialect_options.state_machine_options.delimiter.GetValue())
-		         << "'" << separator;
+		absl::StrAppend(&csv_read, "delim='",
+		                FormatOptions(sniffer_options.dialect_options.state_machine_options.delimiter.GetValue()), "'",
+		                separator);
 	}
 	// 11.2. Quote
 	if (!sniffer_options.dialect_options.state_machine_options.quote.IsSetByUser()) {
-		csv_read << "quote="
-		         << "'" << FormatOptions(sniffer_options.dialect_options.state_machine_options.quote.GetValue()) << "'"
-		         << separator;
+		absl::StrAppend(&csv_read, "quote='",
+		                FormatOptions(sniffer_options.dialect_options.state_machine_options.quote.GetValue()), "'",
+		                separator);
 	}
 	// 11.3. Escape
 	if (!sniffer_options.dialect_options.state_machine_options.escape.IsSetByUser()) {
-		csv_read << "escape="
-		         << "'" << FormatOptions(sniffer_options.dialect_options.state_machine_options.escape.GetValue()) << "'"
-		         << separator;
+		absl::StrAppend(&csv_read, "escape='",
+		                FormatOptions(sniffer_options.dialect_options.state_machine_options.escape.GetValue()), "'",
+		                separator);
 	}
 	// 11.4. NewLine Delimiter
 	if (!sniffer_options.dialect_options.state_machine_options.new_line.IsSetByUser()) {
 		if (new_line_identifier != "mix") {
-			csv_read << "new_line="
-			         << "'" << new_line_identifier << "'" << separator;
+			absl::StrAppend(&csv_read, "new_line='", new_line_identifier, "'", separator);
 		}
 	}
 	// 11.5. Skip Rows
 	if (!sniffer_options.dialect_options.skip_rows.IsSetByUser()) {
-		csv_read << "skip=" << sniffer_options.dialect_options.skip_rows.GetValue() << separator;
+		absl::StrAppend(&csv_read, "skip=", sniffer_options.dialect_options.skip_rows.GetValue(), separator);
 	}
 
 	// 11.6. Comment
 	if (!sniffer_options.dialect_options.state_machine_options.comment.IsSetByUser()) {
-		csv_read << "comment="
-		         << "'" << FormatOptions(sniffer_options.dialect_options.state_machine_options.comment.GetValue())
-		         << "'" << separator;
+		absl::StrAppend(&csv_read, "comment='",
+		                FormatOptions(sniffer_options.dialect_options.state_machine_options.comment.GetValue()), "'",
+		                separator);
 	}
 
 	// 11.7. Has Header
 	if (!sniffer_options.dialect_options.header.IsSetByUser()) {
-		csv_read << "header=" << has_header << separator;
+		absl::StrAppend(&csv_read, "header=", has_header.ToString(), separator);
 	}
 	// 11.8. column={'col1': 'INTEGER', 'col2': 'VARCHAR'}
-	csv_read << "columns=" << columns.str();
+	absl::StrAppend(&csv_read, "columns=", columns);
 	// 11.9. Date Format
 	if (!sniffer_options.dialect_options.date_format[LogicalType::DATE].IsSetByUser()) {
-		if (!sniffer_options.dialect_options.date_format[LogicalType::DATE].GetValue().format_specifier.empty()) {
-			csv_read << separator << "dateformat="
-			         << "'"
-			         << sniffer_options.dialect_options.date_format[LogicalType::DATE].GetValue().format_specifier
-			         << "'";
-		} else {
-			for (auto &c_type : sniffer_result.return_types) {
-				// Must be ISO 8601
-				if (c_type.id() == LogicalTypeId::DATE) {
-					csv_read << separator << "dateformat="
-					         << "'%Y-%m-%d'";
-					break;
-				}
-			}
+		if (!date_format.format_specifier.empty()) {
+			absl::StrAppend(&csv_read, separator, "dateformat='", date_format.format_specifier, "'");
+		} else if (has_date) {
+			// Must be ISO 8601
+			absl::StrAppend(&csv_read, separator, "dateformat='%Y-%m-%d'");
 		}
 	}
 	// 11.10. Timestamp Format
 	if (!sniffer_options.dialect_options.date_format[LogicalType::TIMESTAMP].IsSetByUser()) {
-		if (!sniffer_options.dialect_options.date_format[LogicalType::TIMESTAMP].GetValue().format_specifier.empty()) {
-			csv_read << separator << "timestampformat="
-			         << "'"
-			         << sniffer_options.dialect_options.date_format[LogicalType::TIMESTAMP].GetValue().format_specifier
-			         << "'";
+		if (!timestamp_format.format_specifier.empty()) {
+			absl::StrAppend(&csv_read, separator, "timestampformat='", timestamp_format.format_specifier, "'");
 		}
 	}
 	// 11.11 User Arguments
 	if (!data.options.user_defined_parameters.empty()) {
-		csv_read << separator << data.options.GetUserDefinedParameters();
+		absl::StrAppend(&csv_read, separator, data.options.GetUserDefinedParameters());
 	}
-	csv_read << ");";
-	output.data[11].Append(Value(csv_read.str()));
+	csv_read += ");";
+	output.data[11].Append(Value(std::move(csv_read)));
 	global_state.done = true;
 }
 

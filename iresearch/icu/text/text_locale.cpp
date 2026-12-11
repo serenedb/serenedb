@@ -2,6 +2,11 @@
 
 #include "iresearch/icu/text/text_data.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+#include <absl/strings/str_split.h>
+
 #include <algorithm>
 #include <cstring>
 #include <optional>
@@ -153,7 +158,7 @@ bool ParseVariant(std::string_view id, std::string &variant, size_t &consumed) {
 }
 
 bool ParseKeywords(std::string_view id, std::string &keywords) {
-	std::vector<std::pair<std::string, std::string>> list;
+	std::vector<std::pair<std::string, std::string_view>> list;
 	while (!id.empty()) {
 		while (!id.empty() && id.front() == ' ') {
 			id.remove_prefix(1);
@@ -185,21 +190,14 @@ bool ParseKeywords(std::string_view id, std::string &keywords) {
 		while (!value.empty() && value.back() == ' ') {
 			value.remove_suffix(1);
 		}
-		bool duplicate = std::any_of(list.begin(), list.end(), [&](const auto &entry) { return entry.first == key; });
+		bool duplicate = absl::c_any_of(list, [&](const auto &entry) { return entry.first == key; });
 		if (!duplicate) {
 			list.emplace_back(std::move(key), value);
 		}
 		id = semicolon == std::string_view::npos ? std::string_view() : id.substr(semicolon + 1);
 	}
-	std::stable_sort(list.begin(), list.end(), [](const auto &a, const auto &b) { return a.first < b.first; });
-	for (size_t i = 0; i < list.size(); i++) {
-		keywords += list[i].first;
-		keywords += '=';
-		keywords += list[i].second;
-		if (i + 1 < list.size()) {
-			keywords += ';';
-		}
-	}
+	absl::c_stable_sort(list, [](const auto &a, const auto &b) { return a.first < b.first; });
+	absl::StrAppend(&keywords, absl::StrJoin(list, ";", absl::PairFormatter("=")));
 	return true;
 }
 
@@ -313,11 +311,11 @@ bool Parse(std::string_view id, ParsedLocale &result) {
 			result.keywords.assign(keywords);
 			result.posix_modifier = true;
 		} else if (semicolon == std::string_view::npos || semicolon > equals) {
-			std::string parsed;
+			std::string parsed = "@";
 			if (!ParseKeywords(keywords.substr(1), parsed)) {
 				return false;
 			}
-			result.keywords = "@" + parsed;
+			result.keywords = std::move(parsed);
 		}
 		result.rest = id.substr(0, at);
 	} else {
@@ -394,7 +392,7 @@ bool Locale::TryParse(std::string_view id, Locale &result, std::string &error) {
 	}
 	auto &language = parsed.language;
 	if (language.size() < 2 || language.size() > 3 ||
-	    !std::all_of(language.begin(), language.end(), [](char c) { return c >= 'a' && c <= 'z'; })) {
+	    !absl::c_all_of(language, [](char c) { return c >= 'a' && c <= 'z'; })) {
 		return fail("the language is not an ISO 639 code");
 	}
 	auto language_index = FindIndex(iso_languages, iso_languages_current_count, language);
@@ -404,7 +402,7 @@ bool Locale::TryParse(std::string_view id, Locale &result, std::string &error) {
 	if (!parsed.region.empty()) {
 		auto &region = parsed.region;
 		bool letters = region.size() == 2 && IsAsciiLetter(region[0]) && IsAsciiLetter(region[1]);
-		bool digits = region.size() == 3 && std::all_of(region.begin(), region.end(), IsAsciiDigit);
+		bool digits = region.size() == 3 && absl::c_all_of(region, IsAsciiDigit);
 		if (!digits && !(letters && FindIndex(iso_countries, iso_countries_current_count, region))) {
 			return fail("the region is not an ISO 3166 code or a UN M.49 area");
 		}
@@ -429,7 +427,7 @@ bool Locale::TryParse(std::string_view id, Locale &result, std::string &error) {
 		}
 	}
 	if (parsed.has_charset) {
-		if (parsed.charset.empty() || !std::all_of(parsed.charset.begin(), parsed.charset.end(), [](char c) {
+		if (parsed.charset.empty() || !absl::c_all_of(parsed.charset, [](char c) {
 			    return IsAsciiLetter(c) || IsAsciiDigit(c) || c == '-' || c == '_';
 		    })) {
 			return fail("the charset is not letters, digits, '-' and '_'");
@@ -438,7 +436,7 @@ bool Locale::TryParse(std::string_view id, Locale &result, std::string &error) {
 	if (!parsed.keywords.empty()) {
 		auto body = std::string_view(parsed.keywords).substr(1);
 		auto valid = [](std::string_view text, bool key) {
-			return !text.empty() && std::all_of(text.begin(), text.end(), [&](char c) {
+			return !text.empty() && absl::c_all_of(text, [&](char c) {
 				return (c >= 'a' && c <= 'z') || IsAsciiDigit(c) ||
 				       (!key && (IsAsciiLetter(c) || c == '-' || c == '_'));
 			});
@@ -475,19 +473,11 @@ std::string Locale::GetKeyword(std::string_view key) const {
 	if (at == std::string::npos || name.find('=', at) == std::string::npos) {
 		return std::string();
 	}
-	auto keywords = std::string_view(name).substr(at + 1);
-	size_t start = 0;
-	while (start < keywords.size()) {
-		auto end = keywords.find(';', start);
-		if (end == std::string_view::npos) {
-			end = keywords.size();
-		}
-		auto pair = keywords.substr(start, end - start);
+	for (std::string_view pair : absl::StrSplit(std::string_view(name).substr(at + 1), ';')) {
 		auto equals = pair.find('=');
 		if (equals != std::string_view::npos && pair.substr(0, equals) == key) {
 			return std::string(pair.substr(equals + 1));
 		}
-		start = end + 1;
 	}
 	return std::string();
 }

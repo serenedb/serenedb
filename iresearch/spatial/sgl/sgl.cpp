@@ -1,5 +1,7 @@
 #include "iresearch/spatial/sgl/sgl.hpp"
 
+#include <absl/strings/str_cat.h>
+
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
@@ -3998,14 +4000,10 @@ const char *wkt_reader::get_error_message() const {
 	constexpr auto len = 32;
 	const auto range_beg = math::max(pos - len, buf);
 	const auto range_end = math::min(pos + 1, end);
-	auto range = std::string(range_beg, range_end);
-	if (range_beg != buf) {
-		range = "..." + range;
-	}
+	const std::string_view range(range_beg, range_end - range_beg);
 	// Add an arrow to indicate the position
-	const auto err = std::string(error);
-	const auto pos = std::to_string(this->pos - buf);
-	const auto msg = err + " at position '" + pos + "' near: '" + range + "'|<---";
+	const auto msg = absl::StrCat(error, " at position '", pos - buf, "' near: '", range_beg != buf ? "..." : "", range,
+	                              "'|<---");
 
 	// Allocate a new string in the allocator and return it
 	const auto str = static_cast<char *>(alloc.alloc(msg.size() + 1));
@@ -4571,11 +4569,9 @@ const char *wkb_reader::get_error_message() const {
 		return "Unexpected trailing data after WKB geometry";
 	}
 	case wkb_reader_error::RECURSION_LIMIT: {
-		const auto msg_fmt = "Recursion limit '%u' reached";
-		const auto msg_len = std::snprintf(nullptr, 0, msg_fmt, MAX_STACK_DEPTH);
-
-		auto msg_buf = static_cast<char *>(alloc.alloc(msg_len + 1));
-		std::snprintf(msg_buf, msg_len + 1, msg_fmt, MAX_STACK_DEPTH);
+		const auto msg = absl::StrCat("Recursion limit '", MAX_STACK_DEPTH, "' reached");
+		auto msg_buf = static_cast<char *>(alloc.alloc(msg.size() + 1));
+		memcpy(msg_buf, msg.c_str(), msg.size() + 1);
 		return msg_buf;
 	}
 	case wkb_reader_error::UNSUPPORTED_TYPE: {
@@ -4670,18 +4666,19 @@ const char *wkb_reader::get_error_message() const {
 			break;
 		}
 
-		auto fmt_str = "WKB type '%s' is not supported! (type id: %u, SRID: %u)";
+		std::string_view zm_suffix;
 		if (has_z && !has_m) {
-			fmt_str = "WKB type '%s Z' is not supported! (type id: %u, SRID: %u)";
+			zm_suffix = " Z";
 		} else if (!has_z && has_m) {
-			fmt_str = "WKB type '%s M' is not supported! (type id: %u, SRID: %u)";
+			zm_suffix = " M";
 		} else if (has_z && has_m) {
-			fmt_str = "WKB type '%s ZM' is not supported! (type id: %u, SRID: %u)";
+			zm_suffix = " ZM";
 		}
 
-		const auto msg_len = std::snprintf(nullptr, 0, fmt_str, guessed_type, type_id, has_srid ? srid : 0);
-		const auto msg_buf = static_cast<char *>(alloc.alloc(msg_len + 1));
-		std::snprintf(msg_buf, msg_len + 1, fmt_str, guessed_type, type_id, has_srid ? srid : 0);
+		const auto msg = absl::StrCat("WKB type '", guessed_type, zm_suffix, "' is not supported! (type id: ", type_id,
+		                              ", SRID: ", has_srid ? srid : 0, ")");
+		const auto msg_buf = static_cast<char *>(alloc.alloc(msg.size() + 1));
+		memcpy(msg_buf, msg.c_str(), msg.size() + 1);
 		return msg_buf;
 	}
 	case wkb_reader_error::INVALID_CHILD_TYPE: {

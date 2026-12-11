@@ -41,7 +41,7 @@ static OperatorResultType SummaryFunction(ExecutionContext &context, TableFuncti
 		for (idx_t col_idx = 0; col_idx < texts.size(); col_idx++) {
 			auto text = texts[col_idx][row_idx];
 			if (text.IsValid()) {
-				summary_val += text.GetValue().GetString();
+				summary_val += text.GetValue().AsView();
 			} else {
 				summary_val += "NULL";
 			}

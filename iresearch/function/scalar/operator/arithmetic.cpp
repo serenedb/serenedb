@@ -28,6 +28,9 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 #include "iresearch/storage/statistics/numeric_stats.hpp"
+
+#include <absl/strings/str_cat.h>
+
 #include <cmath>
 #include <limits>
 
@@ -1245,10 +1248,9 @@ interval_t DivideOperator::Operation(interval_t left, double right) {
 namespace {
 
 [[noreturn]] void ThrowDivisionByZero(ExpressionState &state) {
-	auto message = StringUtil::Format("Division by zero in expression %s. Use TRY(...) to return NULL for this "
-	                                  "expression, or SET error_on_division_by_zero=false to return NULL for all "
-	                                  "divisions by zero.",
-	                                  state.expr.ToString());
+	auto message = absl::StrCat("Division by zero in expression ", state.expr.ToString(),
+	                            ". Use TRY(...) to return NULL for this expression, or SET "
+	                            "error_on_division_by_zero=false to return NULL for all divisions by zero.");
 	if (state.HasContext() && Catalog::DefaultCompatibility(state.GetContext()) == SqlCompatibility::POSTGRES) {
 		throw Exception(ExceptionType::DIVIDE_BY_ZERO, message);
 	}

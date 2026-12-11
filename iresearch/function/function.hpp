@@ -20,6 +20,8 @@
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/parser/qualified_name.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 class CatalogEntry;
 class Catalog;
@@ -326,8 +328,7 @@ public:
 	//! Adds a positional-only parameter named "col<N>", after its position - a caller cannot pass it by a name that
 	//! was never declared
 	auto AddParameter(LogicalType type) -> FunctionSignature & {
-		auto name = Identifier(StringUtil::Format("col%d", parameters.size()));
-		return AddPositionalOnly(std::move(name), std::move(type));
+		return AddPositionalOnly(Identifier(absl::StrCat("col", parameters.size())), std::move(type));
 	}
 	auto AddKeywordOnly(Identifier name, LogicalType type, optional<Value> default_value = {}) -> FunctionSignature & {
 		return AddParameter(std::move(name), std::move(type), std::move(default_value),

@@ -4,6 +4,8 @@
 #include "iresearch/common/operator/string_cast.hpp"
 #include "iresearch/common/string_util.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 namespace {
@@ -17,7 +19,7 @@ string TimestampCastErrorMessage(SRC input) {
 		return "Can't get TIME_NS of infinite TIMESTAMP";
 	}
 	if (std::is_same<DST, date_t>()) {
-		return StringUtil::Format("Could not convert Timestamp to %s.", magic_enum::enum_name(GetTypeId<DST>()));
+		return absl::StrCat("Could not convert Timestamp to ", magic_enum::enum_name(GetTypeId<DST>()), ".");
 	}
 	return "Could not convert Timestamp to higher precision.";
 }

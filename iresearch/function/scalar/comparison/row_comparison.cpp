@@ -19,6 +19,9 @@
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 namespace {
@@ -385,14 +388,15 @@ unique_ptr<ParsedExpression> RowComparisonUnbind(FunctionUnbindInput &input) {
 string RowComparisonToString(FunctionToStringInput &input) {
 	const auto width = input.children.size() / 2;
 	const auto row = [&](idx_t first) {
-		string result = "ROW(";
-		for (idx_t i = first; i < first + width; i++) {
-			result += (i == first ? "" : ", ") + input.children[i]->ToString();
-		}
-		return result + ")";
+		const auto begin = input.children.begin() + first;
+		return absl::StrJoin(begin, begin + width, ", ",
+		                     [](string *out, const unique_ptr<Expression> &child) {
+			                     absl::StrAppend(out, child->ToString());
+		                     });
 	};
-	return StringUtil::Format("(%s %s %s)", row(0),
-	                          ExpressionTypeToOperator(input.bind_data->Cast<RowComparisonData>().type), row(width));
+	return absl::StrCat("(ROW(", row(0), ") ",
+	                    ExpressionTypeToOperator(input.bind_data->Cast<RowComparisonData>().type), " ROW(", row(width),
+	                    "))");
 }
 
 unique_ptr<FunctionData> RowComparisonBind(BindScalarFunctionInput &input) {

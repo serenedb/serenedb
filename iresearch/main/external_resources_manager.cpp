@@ -13,6 +13,8 @@
 #include "iresearch/main/database.hpp"
 #include "iresearch/parser/qualified_name.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 ResourceDeleter::ResourceDeleter(DatabaseInstance &db, string deleter_function_p, Value deleter_payload_p,
@@ -27,8 +29,8 @@ string ResourceDeleter::DeleteSQL() const {
 	}
 	// Render the (possibly schema-qualified) function name with each component properly quoted, so a
 	// name needing quoting is valid SQL and a registry-supplied string cannot inject SQL.
-	auto function_name = QualifiedName::Parse(deleter_function).ToString();
-	return "SELECT * FROM " + function_name + "(" + deleter_payload.ToSQLString() + ")";
+	return absl::StrCat("SELECT * FROM ", QualifiedName::Parse(deleter_function).ToString(), "(",
+	                    deleter_payload.ToSQLString(), ")");
 }
 
 void ResourceDeleter::Delete() {

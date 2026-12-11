@@ -5,6 +5,8 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/string.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 struct DefaultError {
@@ -53,9 +55,10 @@ InvalidInputException ErrorManager::InvalidUnicodeError(const String &input, con
 	size_t pos;
 	auto unicode = Utf8Proc::Analyze(const_char_ptr_cast(input.c_str()), input.size(), &reason, &pos);
 	if (unicode != UnicodeType::INVALID) {
-		return InvalidInputException("Invalid unicode error thrown but no invalid unicode detected in " + context);
+		return InvalidInputException(
+		    absl::StrCat("Invalid unicode error thrown but no invalid unicode detected in ", context));
 	}
-	string base_message;
+	std::string_view base_message;
 	switch (reason) {
 	case UnicodeInvalidReason::BYTE_MISMATCH:
 		base_message = "Invalid unicode (byte sequence mismatch)";
@@ -66,7 +69,7 @@ InvalidInputException ErrorManager::InvalidUnicodeError(const String &input, con
 	default:
 		break;
 	}
-	return InvalidInputException(base_message + " detected in " + context);
+	return InvalidInputException(absl::StrCat(base_message, " detected in ", context));
 }
 
 FatalException ErrorManager::InvalidatedDatabase(ClientContext &context, const string &invalidated_msg) {

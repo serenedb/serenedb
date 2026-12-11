@@ -8,6 +8,8 @@
 #include "iresearch/function/cast/bound_cast_data.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 unique_ptr<BoundCastData> ArrayBoundCastData::BindArrayToArrayCast(BindCastInput &input, const LogicalType &source,
@@ -48,9 +50,9 @@ static bool ArrayToArrayCast(Vector &source, Vector &result, idx_t count, CastPa
 	auto target_array_size = ArrayType::GetSize(result.GetType());
 	if (source_array_size != target_array_size) {
 		// Cant cast between arrays of different sizes
-		auto msg = StringUtil::Format("Cannot cast array of size %u to array of size %u", source_array_size,
-		                              target_array_size);
-		HandleCastError::AssignError(msg, parameters);
+		HandleCastError::AssignError(absl::StrCat("Cannot cast array of size ", source_array_size,
+		                                          " to array of size ", target_array_size),
+		                             parameters);
 		// every row fails, so just return null
 		ConstantVector::SetNull(result, count_t(count));
 		return false;

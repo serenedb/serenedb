@@ -9,6 +9,8 @@
 #include "iresearch/common/exception/conversion_exception.hpp"
 #include "iresearch/icu/icu-helpers.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 ICUDateFunc::BindData::BindData(const BindData &other)
@@ -258,8 +260,8 @@ int32_t ICUDateFunc::GetTimeTZOffset(Calendar *calendar) {
 
 string ICUDateFunc::TimeTZOffsetError(int32_t offset) {
 	interval_t interval {0, 0, offset * Interval::MICROS_PER_SEC};
-	return StringUtil::Format("Time zone offset %s is out of range, expected a value between -15:59:59 and +15:59:59",
-	                          Interval::ToString(interval));
+	return absl::StrCat("Time zone offset ", Interval::ToString(interval),
+	                    " is out of range, expected a value between -15:59:59 and +15:59:59");
 }
 
 int32_t ICUDateFunc::SubtractField(Calendar *calendar, CalendarField field, timestamp_tz_t end_date) {

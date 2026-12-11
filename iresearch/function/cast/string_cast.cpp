@@ -14,6 +14,8 @@
 #include "iresearch/common/types/bignum.hpp"
 #include "iresearch/common/text_parse.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 template <class T>
@@ -203,8 +205,8 @@ static bool StringToListCastLoop(const string_t *source_data, ValidityMask &sour
 		if (!SplitListParts<CUSTOM_DELIMITER>(source_data[idx], child_data, total, varchar_vector, parameters)) {
 			auto error =
 			    HandleVectorCastError::NeedsMessage(vector_cast_data)
-			        ? StringUtil::Format("Type VARCHAR with value '%s' can't be cast to the destination type %s",
-			                             source_data[idx].GetString(), result.GetType().ToString())
+			        ? absl::StrCat("Type VARCHAR with value '", source_data[idx].AsView(),
+			                       "' can't be cast to the destination type ", result.GetType().ToString())
 			        : string();
 			HandleVectorCastError::Operation<string_t>(error, result_mask, i, vector_cast_data);
 		}
@@ -297,8 +299,8 @@ bool VectorStringToStruct::StringToNestedTypeCastLoop(const string_t *source_dat
 		if (!VectorStringToStruct::SplitStruct(source_data[idx], child_vectors, i, child_names, child_masks)) {
 			auto error =
 			    HandleVectorCastError::NeedsMessage(vector_cast_data)
-			        ? StringUtil::Format("Type VARCHAR with value '%s' can't be cast to the destination type %s",
-			                             source_data[idx].GetString(), result.GetType().ToString())
+			        ? absl::StrCat("Type VARCHAR with value '", source_data[idx].AsView(),
+			                       "' can't be cast to the destination type ", result.GetType().ToString())
 			        : string();
 			for (auto &child_mask : child_masks) {
 				child_mask.get().SetInvalid(i); // some values may have already been found and set valid
@@ -381,8 +383,8 @@ bool VectorStringToMap::StringToNestedTypeCastLoop(const string_t *source_data, 
 		                                       varchar_key_vector, varchar_val_vector, parameters)) {
 			auto error =
 			    HandleVectorCastError::NeedsMessage(vector_cast_data)
-			        ? StringUtil::Format("Type VARCHAR with value '%s' can't be cast to the destination type %s",
-			                             source_data[idx].GetString(), result.GetType().ToString())
+			        ? absl::StrCat("Type VARCHAR with value '", source_data[idx].AsView(),
+			                       "' can't be cast to the destination type ", result.GetType().ToString())
 			        : string();
 			FlatVector::SetNull(result, i, true);
 			HandleVectorCastError::Operation<string_t>(error, result_mask, i, vector_cast_data);
@@ -447,9 +449,9 @@ bool VectorStringToArray::StringToNestedTypeCastLoop(const string_t *source_data
 		if (array_size != str_array_size) {
 			if (all_lengths_match) {
 				all_lengths_match = false;
-				auto msg = StringUtil::Format("Type VARCHAR with value '%s' can't be cast to the destination type %s"
-				                              ", the size of the array must match the destination type",
-				                              source_data[idx].GetString(), result.GetType().ToString());
+				auto msg = absl::StrCat("Type VARCHAR with value '", source_data[idx].AsView(),
+				                        "' can't be cast to the destination type ", result.GetType().ToString(),
+				                        ", the size of the array must match the destination type");
 				if (parameters.strict) {
 					throw ConversionException(msg);
 				}
@@ -487,8 +489,8 @@ bool VectorStringToArray::StringToNestedTypeCastLoop(const string_t *source_data
 		if (!VectorStringToList::SplitStringList(source_data[idx], child_data, total, varchar_vector, parameters)) {
 			auto error =
 			    HandleVectorCastError::NeedsMessage(vector_cast_data)
-			        ? StringUtil::Format("Type VARCHAR with value '%s' can't be cast to the destination type %s",
-			                             source_data[idx].GetString(), result.GetType().ToString())
+			        ? absl::StrCat("Type VARCHAR with value '", source_data[idx].AsView(),
+			                       "' can't be cast to the destination type ", result.GetType().ToString())
 			        : string();
 			HandleVectorCastError::Operation<string_t>(error, result_mask, i, vector_cast_data);
 		}

@@ -11,6 +11,8 @@
 #include "iresearch/main/external_resources_manager.hpp"
 #include "iresearch/parser/qualified_name.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 //===--------------------------------------------------------------------===//
@@ -88,15 +90,15 @@ static void DiscoverExternalResources(ClientContext &context, const ExternalReso
 	// callback in the type's registration-time search path.
 	Connection con(DatabaseInstance::GetDatabase(context));
 	if (!type.search_path.empty()) {
-		auto set_res = con.Query("SET search_path = " + Value(type.search_path).ToSQLString());
+		auto set_res = con.Query(absl::StrCat("SET search_path = ", Value(type.search_path).ToSQLString()));
 		if (set_res->HasError()) {
 			throw InvalidInputException("external resource discovery for type \"%s\": failed to set the type's "
 			                            "registration search path: %s",
 			                            type.name, set_res->GetError());
 		}
 	}
-	auto sql =
-	    "SELECT * FROM " + QualifiedName::Parse(type.list_function).ToString() + "(MAP {}::MAP(VARCHAR, VARCHAR))";
+	auto sql = absl::StrCat("SELECT * FROM ", QualifiedName::Parse(type.list_function).ToString(),
+	                        "(MAP {}::MAP(VARCHAR, VARCHAR))");
 	// con.Query reports query errors in-band, but with statement verification active (a global debug setting
 	// the internal connection inherits) a bind-time failure of the callback is thrown instead. Handle both so
 	// the wrapped message is identical in every mode.

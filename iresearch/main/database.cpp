@@ -43,6 +43,8 @@
 #include "mbedtls_wrapper.hpp"
 
 #include <absl/cleanup/cleanup.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 
 #ifndef DUCKDB_NO_THREADS
 #include "iresearch/common/thread.hpp"
@@ -204,11 +206,11 @@ void DatabaseInstance::CheckUnrecognizedOptions() {
 	if (config.options.unrecognized_options.empty()) {
 		return;
 	}
-	vector<Identifier> options;
-	for (auto &entry : config.options.unrecognized_options) {
-		options.push_back(entry.first);
-	}
-	throw InvalidInputException("The following options were not recognized: " + StringUtil::Join(options, ", "));
+	throw InvalidInputException(
+	    absl::StrCat("The following options were not recognized: ",
+	                 absl::StrJoin(config.options.unrecognized_options, ", ", [](string *out, const auto &entry) {
+		                 absl::StrAppend(out, entry.first.GetIdentifierName());
+	                 })));
 }
 
 void DatabaseInstance::InitializeEmpty(DBConfig *user_config) {

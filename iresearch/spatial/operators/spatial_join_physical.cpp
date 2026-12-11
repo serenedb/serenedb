@@ -26,6 +26,8 @@
 
 #include "iresearch/spatial/util/math.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 //======================================================================================================================
@@ -186,14 +188,11 @@ public:
 		const auto num_vertical_slices = static_cast<uint32_t>(std::ceil(std::sqrt(num_leaf_nodes)));
 		const auto slice_size = (item_count + num_vertical_slices - 1) / num_vertical_slices;
 
-		vector<uint32_t> indexes;
-		for (uint32_t i = 0; i < item_count; i++) {
-			indexes.push_back(i);
-		}
+		vector<uint32_t> indexes(item_count);
+		absl::c_iota(indexes, 0U);
 
 		// Sort by x-axis into vertical slices
-		std::sort(indexes.begin(), indexes.end(),
-		          [&](uint32_t a, uint32_t b) { return box_array[a].Center().x < box_array[b].Center().x; });
+		absl::c_sort(indexes, [&](uint32_t a, uint32_t b) { return box_array[a].Center().x < box_array[b].Center().x; });
 
 		// Then sort each vertical slice by y-axis
 		for (uint32_t slice_idx = 0; slice_idx < num_vertical_slices; slice_idx++) {
@@ -297,7 +296,7 @@ public:
 	}
 
 	size_t UpperBound(size_t node_idx) const {
-		const auto it = std::upper_bound(layer_bounds.begin(), layer_bounds.end(), node_idx);
+		const auto it = absl::c_upper_bound(layer_bounds, node_idx);
 		if (it == layer_bounds.end()) {
 			return layer_bounds.back();
 		}

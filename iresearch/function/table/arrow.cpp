@@ -18,22 +18,22 @@
 #include "iresearch/common/arrow/schema_metadata.hpp"
 #include "iresearch/main/settings.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 void ArrowTableFunction::PopulateArrowTableSchema(ClientContext &context, ArrowTableSchema &arrow_table,
                                                   const ArrowSchema &arrow_schema) {
 	vector<string> names;
+	names.reserve(static_cast<idx_t>(arrow_schema.n_children));
 	// We first gather the column names and deduplicate them
 	for (idx_t col_idx = 0; col_idx < static_cast<idx_t>(arrow_schema.n_children); col_idx++) {
 		const auto &schema = *arrow_schema.children[col_idx];
 		if (!schema.release) {
 			throw InvalidInputException("arrow_scan: released schema passed");
 		}
-		auto name = string(schema.name);
-		if (name.empty()) {
-			name = string("v") + to_string(col_idx);
-		}
-		names.push_back(name);
+		const std::string_view name = schema.name;
+		names.push_back(name.empty() ? absl::StrCat("v", col_idx) : string(name));
 	}
 	QueryResult::DeduplicateColumns(names);
 

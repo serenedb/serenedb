@@ -9,6 +9,9 @@
 #include "iresearch/planner/logical_operator.hpp"
 #include "iresearch/main/client_context.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 int64_t BaseSecret::MatchScore(const string &path) const {
@@ -48,32 +51,17 @@ void BaseSecret::Serialize(Serializer &serializer) const {
 }
 
 string KeyValueSecret::ToString(SecretDisplayType mode) const {
-	string result;
-
-	result += "name=" + name + ";";
-	result += "type=" + type + ";";
-	result += "provider=" + provider + ";";
-	result += string("serializable=") + (serializable ? "true" : "false") + ";";
-	result += "scope=";
-	for (const auto &scope_it : prefix_paths) {
-		result += scope_it + ",";
-	}
-	result = result.substr(0, result.size() - 1);
-	result += ";";
-	for (auto it = secret_map.begin(); it != secret_map.end(); it++) {
-		result.append(it->first.GetIdentifierName());
-		result.append("=");
-		if (mode == SecretDisplayType::REDACTED && redact_keys.find(it->first) != redact_keys.end()) {
-			result.append("redacted");
-		} else {
-			result.append(it->second.ToString());
-		}
-		if (it != --secret_map.end()) {
-			result.append(";");
-		}
-	}
-
-	return result;
+	return absl::StrCat(
+	    "name=", name.GetIdentifierName(), ";type=", type.GetIdentifierName(), ";provider=",
+	    provider.GetIdentifierName(), ";serializable=", serializable ? "true" : "false",
+	    prefix_paths.empty() ? ";scope" : ";scope=", absl::StrJoin(prefix_paths, ","), ";",
+	    absl::StrJoin(secret_map, ";", [&](string *out, const pair<const Identifier, Value> &entry) {
+		    if (mode == SecretDisplayType::REDACTED && redact_keys.contains(entry.first)) {
+			    absl::StrAppend(out, entry.first.GetIdentifierName(), "=redacted");
+		    } else {
+			    absl::StrAppend(out, entry.first.GetIdentifierName(), "=", entry.second.ToString());
+		    }
+	    }));
 }
 
 // FIXME: use serialization scripts

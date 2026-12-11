@@ -20,6 +20,10 @@
 #include "iresearch/parser/statement/create_statement.hpp"
 #include "iresearch/planner/operator/logical_create_secret.hpp"
 #include "iresearch/transaction/meta_transaction.hpp"
+#include "iresearch/common/sql_identifier.hpp"
+
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 
 namespace duckdb {
 
@@ -255,7 +259,7 @@ BoundStatement SecretManager::BindCreateSecret(CatalogTransaction transaction, C
 	}
 	InitializeSecrets(transaction);
 
-	auto type = info.type;
+	const auto &type = info.type;
 	auto provider = info.provider;
 	bool default_provider = false;
 
@@ -265,7 +269,7 @@ BoundStatement SecretManager::BindCreateSecret(CatalogTransaction transaction, C
 		provider = Identifier(secret_type.default_provider);
 	}
 
-	string default_string = default_provider ? "default " : "";
+	const std::string_view default_string = default_provider ? "default " : "";
 
 	auto function = LookupFunctionInternal(type, provider);
 
@@ -292,7 +296,7 @@ BoundStatement SecretManager::BindCreateSecret(CatalogTransaction transaction, C
 			                      matched_param->second.ToString(), error_msg);
 		}
 
-		bound_info.options[Identifier(matched_param->first.GetIdentifierName()).GetIdentifierName()] = {*cast_value};
+		bound_info.options[matched_param->first.GetIdentifierName()] = {*cast_value};
 	}
 
 	BoundStatement result;
@@ -428,23 +432,19 @@ void SecretManager::DropSecretByName(CatalogTransaction transaction, const Ident
 	}
 
 	if (matches.size() > 1) {
-		string list_of_matches;
-		for (const auto &match : matches) {
-			list_of_matches += match.get().GetName() + ",";
-		}
-		list_of_matches.pop_back(); // trailing comma
-
 		throw InvalidInputException(
 		    "Ambiguity found for secret name %s, secret occurs in multiple storages: [%s] Please specify which "
 		    "secret to drop using: 'DROP <PERSISTENT|TEMPORARY> SECRET [FROM <storage>]'.",
-		    name, list_of_matches);
+		    name, absl::StrJoin(matches, ",", [](string *out, const reference<SecretStorage> &match) {
+			    absl::StrAppend(out, match.get().GetName());
+		    }));
 	}
 
 	if (matches.empty()) {
 		if (on_entry_not_found == OnEntryNotFound::THROW_EXCEPTION) {
 			string storage_str;
 			if (!storage.empty()) {
-				storage_str = " for storage '" + storage + "'";
+				storage_str = absl::StrCat(" for storage '", storage.GetIdentifierName(), "'");
 			}
 			throw InvalidInputException("Failed to remove non-existent secret with name %s%s", name, storage_str);
 		}
@@ -615,11 +615,11 @@ void SecretManager::InitializeSecrets(CatalogTransaction transaction) {
 }
 
 void SecretManager::ThrowTypeNotFoundError(const Identifier &type, const string &secret_path) {
-	auto error_message = StringUtil::Format("Secret type %s not found", type);
-	if (!secret_path.empty()) {
-		error_message += StringUtil::Format(", try removing the secret at path '%s'.", secret_path);
+	if (secret_path.empty()) {
+		throw InvalidInputException(absl::StrCat("Secret type ", SQLQuotedIdentifier::ToString(type), " not found"));
 	}
-	throw InvalidInputException(error_message);
+	throw InvalidInputException(absl::StrCat("Secret type ", SQLQuotedIdentifier::ToString(type),
+	                                         " not found, try removing the secret at path '", secret_path, "'."));
 }
 
 void SecretManager::ThrowProviderNotFoundError(const Identifier &type, const Identifier &provider) {

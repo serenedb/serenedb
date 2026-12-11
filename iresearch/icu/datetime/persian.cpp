@@ -2,6 +2,8 @@
 
 #include "iresearch/icu/datetime/grego.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
 
 namespace duckdb {
@@ -63,7 +65,7 @@ static bool IsCorrectedYear(int64_t year) {
 	    year > PERSIAN_NON_LEAP_YEARS[std::end(PERSIAN_NON_LEAP_YEARS) - std::begin(PERSIAN_NON_LEAP_YEARS) - 1]) {
 		return false;
 	}
-	return std::binary_search(std::begin(PERSIAN_NON_LEAP_YEARS), std::end(PERSIAN_NON_LEAP_YEARS), int16_t(year));
+	return absl::c_binary_search(PERSIAN_NON_LEAP_YEARS, int16_t(year));
 }
 
 static bool IsPersianLeapYear(int32_t year) {

@@ -12,6 +12,8 @@
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/tableref/table_function_ref.hpp"
 
+#include <absl/strings/str_cat.h>
+
 #include "utf8proc_wrapper.hpp"
 
 #include "shapefil.h"
@@ -325,7 +327,7 @@ struct ST_ReadSHP {
 	static unique_ptr<FunctionData> Bind(ClientContext &context, TableFunctionBindInput &input,
 	                                     vector<LogicalType> &return_types, vector<Identifier> &names) {
 
-		auto file_name = StringValue::Get(input.inputs[0]);
+		const auto &file_name = StringValue::Get(input.inputs[0]);
 		auto result = make_uniq<ShapefileBindData>(file_name);
 
 		auto &fs = FileSystem::GetFileSystem(context);
@@ -348,11 +350,11 @@ struct ST_ReadSHP {
 			throw InvalidInputException("Invalid shape type %d", result->shape_type);
 		}
 
-		auto base_name = file_name.substr(0, file_name.find_last_of('.'));
+		const auto base_name = std::string_view(file_name).substr(0, file_name.find_last_of('.'));
 
 		// A standards compliant shapefile should use ISO-8859-1 encoding for attributes, but it can be overridden
 		// by a .cpg file. So check if there is a .cpg file, if so use that to determine the encoding
-		auto cpg_file = base_name + ".cpg";
+		auto cpg_file = absl::StrCat(base_name, ".cpg");
 		if (fs.FileExists(cpg_file)) {
 			auto cpg_handle = fs.OpenFile(cpg_file, FileFlags::FILE_FLAGS_READ);
 			auto cpg_type = StringUtil::Lower(cpg_handle->ReadLine());
@@ -389,7 +391,7 @@ struct ST_ReadSHP {
 
 		// Get info about the attributes
 		// Remove file extension and replace with .dbf
-		auto dbf_handle = OpenDBFFile(io, base_name + ".dbf");
+		auto dbf_handle = OpenDBFFile(io, absl::StrCat(base_name, ".dbf"));
 
 		// TODO: Try to get the encoding from the dbf if there is no .cpg file
 		// auto code_page = DBFGetCodePage(dbf_handle.get());
@@ -445,7 +447,7 @@ struct ST_ReadSHP {
 			idx_t count = 1;
 			for (size_t j = i + 1; j < names.size(); j++) {
 				if (names[i] == names[j]) {
-					names[j] = Identifier(names[j].GetIdentifierName() + "_" + std::to_string(count++));
+					names[j] = Identifier(absl::StrCat(names[j].GetIdentifierName(), "_", count++));
 				}
 			}
 		}
@@ -471,8 +473,7 @@ struct ST_ReadSHP {
 
 			// Remove file extension and replace with .dbf
 			auto dot_idx = file_name.find_last_of('.');
-			auto base_name = file_name.substr(0, dot_idx);
-			dbf_handle = OpenDBFFile(io, base_name + ".dbf");
+			dbf_handle = OpenDBFFile(io, absl::StrCat(std::string_view(file_name).substr(0, dot_idx), ".dbf"));
 		}
 	};
 
@@ -672,7 +673,7 @@ struct ST_ReadSHP {
 			const auto shape_idx = record_start++;
 			auto shape = SHPObjectPtr(SHPReadObject(shp_handle, shape_idx));
 			if (!shape) {
-				ThrowShapefileError(shp_handle->sHooks, StringUtil::Format("Failed to read shape %d", shape_idx));
+				ThrowShapefileError(shp_handle->sHooks, absl::StrCat("Failed to read shape ", shape_idx));
 			}
 			if (shape->nSHPType == SHPT_NULL) {
 				FlatVector::SetNull(result, result_idx, true);

@@ -280,7 +280,7 @@ public:
 
 	OrderType ResolveOrder(ClientContext &context, OrderType order_type) const;
 	OrderByNullType ResolveNullOrder(ClientContext &context, OrderType order_type, OrderByNullType null_type) const;
-	const string UserAgent() const;
+	string UserAgent() const;
 
 	//! Returns the value of a setting currently. If the setting is not set by the user, returns the default value.
 	SettingLookupResult TryGetCurrentSetting(const Identifier &key, Value &result) const;

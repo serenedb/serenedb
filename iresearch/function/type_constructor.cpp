@@ -1,7 +1,11 @@
 #include "iresearch/function/type_constructor.hpp"
 
 #include "iresearch/common/exception/binder_exception.hpp"
+#include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/function/function_binder.hpp"
+
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 
 namespace duckdb {
 
@@ -68,46 +72,48 @@ LogicalType MatchType(const TypeArgument &arg) {
 //! How a constructor reads in an error: MAP(key TYPE, value TYPE). Deliberately not SimpleFunction::ToString(),
 //! which quotes identifiers and appends the "-> TYPE" return that every constructor trivially shares.
 string ConstructorToString(const Identifier &type_name, const TypeConstructor &constructor) {
-	const auto &sig = constructor.GetSignature();
-	vector<string> parts;
-	for (auto &param : sig.GetParameters()) {
-		switch (param.GetKind()) {
-		case FunctionParameterKind::VAR_POSITIONAL:
-			parts.push_back(param.GetType().ToString() + "...");
-			continue;
-		case FunctionParameterKind::VAR_KEYWORD:
-			parts.push_back(param.GetName().GetIdentifierName() + " := " + param.GetType().ToString() + "...");
-			continue;
-		default:
-			break;
-		}
-		string part = param.GetName().GetIdentifierName() + " " + param.GetType().ToString();
-		if (param.HasDefaultValue()) {
-			part += " := " + param.GetDefaultValue()->ToString();
-		}
-		parts.push_back(std::move(part));
-	}
-	return type_name.GetIdentifierName() + "(" + StringUtil::Join(parts, ", ") + ")";
+	return absl::StrCat(
+	    type_name.GetIdentifierName(), "(",
+	    absl::StrJoin(constructor.GetSignature().GetParameters(), ", ",
+	                  [](string *out, const FunctionParameter &param) {
+		                  switch (param.GetKind()) {
+		                  case FunctionParameterKind::VAR_POSITIONAL:
+			                  absl::StrAppend(out, param.GetType().ToString(), "...");
+			                  return;
+		                  case FunctionParameterKind::VAR_KEYWORD:
+			                  absl::StrAppend(out, param.GetName().GetIdentifierName(), " := ",
+			                                  param.GetType().ToString(), "...");
+			                  return;
+		                  default:
+			                  break;
+		                  }
+		                  if (param.HasDefaultValue()) {
+			                  absl::StrAppend(out, param.GetName().GetIdentifierName(), " ", param.GetType().ToString(),
+			                                  " := ", param.GetDefaultValue()->ToString());
+		                  } else {
+			                  absl::StrAppend(out, param.GetName().GetIdentifierName(), " ", param.GetType().ToString());
+		                  }
+	                  }),
+	    ")");
 }
 
 //! The type parameters of the call being bound, as (VARCHAR, INTEGER)
 string ArgumentsToString(const vector<TypeArgument> &arguments) {
-	vector<string> parts;
-	for (auto &arg : arguments) {
-		string part;
-		if (arg.HasName()) {
-			part = arg.GetName() + " := ";
-		}
-		parts.push_back(part + arg.GetType().ToString());
-	}
-	return "(" + StringUtil::Join(parts, ", ") + ")";
+	return absl::StrCat("(", absl::StrJoin(arguments, ", ", [](string *out, const TypeArgument &arg) {
+		                    if (arg.HasName()) {
+			                    absl::StrAppend(out, arg.GetName(), " := ", arg.GetType().ToString());
+		                    } else {
+			                    absl::StrAppend(out, arg.GetType().ToString());
+		                    }
+	                    }),
+	                    ")");
 }
 
 string CandidateList(const Identifier &type_name, const vector<shared_ptr<const TypeConstructor>> &constructors,
                      const vector<idx_t> &offsets) {
 	string result = "\n\tCandidate definitions:";
 	for (auto offset : offsets) {
-		result += "\n\t" + ConstructorToString(type_name, *constructors[offset]);
+		absl::StrAppend(&result, "\n\t", ConstructorToString(type_name, *constructors[offset]));
 	}
 	return result;
 }
@@ -115,9 +121,9 @@ string CandidateList(const Identifier &type_name, const vector<shared_ptr<const 
 //! How a modifier is referred to in errors: by its parameter name where it has one, by its position otherwise.
 string ArgumentName(const Identifier &name, idx_t position) {
 	if (name.empty()) {
-		return StringUtil::Format("%llu", position + 1);
+		return absl::StrCat(position + 1);
 	}
-	return StringUtil::Format("%s", name);
+	return SQLQuotedIdentifier::ToString(name);
 }
 
 bool KeepsTypeArgument(const TypeArgument &arg, const LogicalType &target) {

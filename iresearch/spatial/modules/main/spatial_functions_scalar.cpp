@@ -23,6 +23,8 @@
 #include "iresearch/spatial/util/distance_extract.hpp"
 #include "iresearch/spatial/spatial_settings.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 namespace {
@@ -4126,7 +4128,7 @@ struct ST_GeomFromWKB {
 
 			if (!reader.try_parse(geom, wkb_buf, wkb_len)) {
 				const auto error = reader.get_error_message();
-				auto msg = "Could not parse WKB input:" + string(error);
+				auto msg = absl::StrCat("Could not parse WKB input:", error);
 				if (reader.get_error() == sgl::wkb_reader_error::UNSUPPORTED_TYPE) {
 					msg += "\n(You can use TRY_CAST instead to replace unsupported geometries with NULL)";
 				}
@@ -5230,16 +5232,15 @@ struct ST_Distance_Sphere {
 		bind_data->always_xy = SpatialSettings::AlwaysXY(context, is_set);
 
 		if (!is_set) {
-			constexpr auto raw_message =
-			    "The '%s' function is sensitive to the coordinate axis order of the input geometry.\n"
+			context.WarnUser(absl::StrCat(
+			    "The '", func.GetName().GetIdentifierName(),
+			    "' function is sensitive to the coordinate axis order of the input geometry.\n"
 			    "The current default for this function is to assume [LATITUDE, LONGITUDE] axis order.\n"
 			    "This is expected to change to [LONGITUDE, LATITUDE] in the future.\n "
 			    "Please explicitly set the 'geometry_always_xy' setting to avoid unexpected changes in behavior.\n"
 			    " * 'SET geometry_always_xy = true' to make this function assume all geometries are (LONGITUDE, "
 			    "LATITUDE)\n"
-			    " * 'SET geometry_always_xy = false' to keep the current behavior and make this warning go away.";
-
-			context.WarnUser(StringUtil::Format(raw_message, func.GetName().c_str()));
+			    " * 'SET geometry_always_xy = false' to keep the current behavior and make this warning go away."));
 		}
 
 		return std::move(bind_data);

@@ -5,6 +5,8 @@
 #include "iresearch/common/vector/vector_writer.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 namespace {
@@ -20,9 +22,11 @@ void HivePartitionComponentFunction(DataChunk &args, ExpressionState &state, Vec
 		auto name = names[row];
 		auto value = values[row];
 		// the name and the value are escaped the same way url_encode does
-		auto component = HivePartitioning::Escape(name.IsValid() ? name.GetValue().GetString() : "NULL") + "=";
-		component += value.IsValid() ? HivePartitioning::EscapeValue(value.GetValue().GetString())
-		                             : HivePartitioning::DEFAULT_PARTITION_NAME;
+		const auto escaped_name = HivePartitioning::Escape(name.IsValid() ? name.GetValue().GetString() : "NULL");
+		const auto component =
+		    value.IsValid()
+		        ? absl::StrCat(escaped_name, "=", HivePartitioning::EscapeValue(value.GetValue().GetString()))
+		        : absl::StrCat(escaped_name, "=", HivePartitioning::DEFAULT_PARTITION_NAME);
 		writer.WriteValue(string_t::Safe(component));
 	}
 }

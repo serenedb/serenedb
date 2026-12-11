@@ -29,6 +29,10 @@
 #include "iresearch/icu/datetime/timezone.hpp"
 #include "iresearch/main/builtin_extensions.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_format.h>
+#include <absl/strings/str_split.h>
+
 #include <cassert>
 
 namespace duckdb {
@@ -52,7 +56,8 @@ struct IcuBindData : public FunctionData {
 	string tag;
 
 	IcuBindData(string language_p, string country_p)
-	    : collator(country_p.empty() ? language_p : language_p + "_" + country_p), language(std::move(language_p)),
+	    : collator(country_p.empty() ? language_p : absl::StrCat(language_p, "_", country_p)),
+	      language(std::move(language_p)),
 	      country(std::move(country_p)) {
 	}
 
@@ -173,6 +178,20 @@ static void ICUCollateFunction(DataChunk &args, ExpressionState &state, Vector &
 	});
 }
 
+static duckdb::unique_ptr<FunctionData> BindLanguageCollation(const string &collation) {
+	vector<string> splits = absl::StrSplit(collation, "_", absl::SkipEmpty());
+	if (splits.empty()) {
+		return make_uniq<IcuBindData>(collation, "");
+	}
+	if (splits.size() == 1) {
+		return make_uniq<IcuBindData>(std::move(splits[0]), "");
+	}
+	if (splits.size() == 2) {
+		return make_uniq<IcuBindData>(std::move(splits[0]), std::move(splits[1]));
+	}
+	throw InvalidInputException("Expected one or two splits");
+}
+
 static duckdb::unique_ptr<FunctionData> ICUCollateBind(BindScalarFunctionInput &input) {
 	auto &bound_function = input.GetBoundFunction();
 
@@ -181,15 +200,7 @@ static duckdb::unique_ptr<FunctionData> ICUCollateBind(BindScalarFunctionInput &
 		return make_uniq<IcuBindData>(bound_function.GetExtraInfo());
 	}
 
-	const auto collation = IcuBindData::DecodeFunctionName(bound_function.GetName());
-	auto splits = StringUtil::Split(collation, "_");
-	if (splits.size() == 1) {
-		return make_uniq<IcuBindData>(splits[0], "");
-	} else if (splits.size() == 2) {
-		return make_uniq<IcuBindData>(splits[0], splits[1]);
-	} else {
-		throw InvalidInputException("Expected one or two splits");
-	}
+	return BindLanguageCollation(IcuBindData::DecodeFunctionName(bound_function.GetName()));
 }
 
 static duckdb::unique_ptr<FunctionData> ICUSortKeyBind(BindScalarFunctionInput &input) {
@@ -201,14 +212,7 @@ static duckdb::unique_ptr<FunctionData> ICUSortKeyBind(BindScalarFunctionInput &
 	if (!bound_function.GetExtraInfo().empty()) {
 		return make_uniq<IcuBindData>(bound_function.GetExtraInfo());
 	}
-	auto splits = StringUtil::Split(StringValue::Get(val), "_");
-	if (splits.size() == 1) {
-		return make_uniq<IcuBindData>(splits[0], "");
-	} else if (splits.size() == 2) {
-		return make_uniq<IcuBindData>(splits[0], splits[1]);
-	} else {
-		throw InvalidInputException("Expected one or two splits");
-	}
+	return BindLanguageCollation(StringValue::Get(val));
 }
 
 //! The function a collation pushes into a query, it writes the sort key as a blob
@@ -378,9 +382,7 @@ unique_ptr<TimeZone> ICUHelpers::GetTimeZone(string &tz_str, string *error_messa
 	string candidate_str =
 	    StringUtil::CandidatesMessage(StringUtil::TopNJaroWinkler(candidates, tz_str), "Candidate time zones");
 	if (error_message) {
-		duckdb::stringstream ss;
-		ss << "Unknown TimeZone '" << tz_str << "'!\n" << candidate_str;
-		*error_message = ss.str();
+		*error_message = absl::StrCat("Unknown TimeZone '", tz_str, "'!\n", candidate_str);
 		return nullptr;
 	}
 	throw NotImplementedException("Unknown TimeZone '%s'!\n%s", tz_str, candidate_str);
@@ -395,8 +397,8 @@ static unique_ptr<TimeZone> TryGetAbbreviationTimeZone(std::string_view name) {
 		return TimeZone::TryCreate(abbreviation->zone);
 	}
 	const auto magnitude = abbreviation->utc_offset < 0 ? -abbreviation->utc_offset : abbreviation->utc_offset;
-	return TimeZone::TryCreate(StringUtil::Format("GMT%s%02d:%02d:%02d", abbreviation->utc_offset < 0 ? "-" : "+",
-	                                              magnitude / 3600, magnitude / 60 % 60, magnitude % 60));
+	return TimeZone::TryCreate(absl::StrFormat("GMT%s%02d:%02d:%02d", abbreviation->utc_offset < 0 ? "-" : "+",
+	                                           magnitude / 3600, magnitude / 60 % 60, magnitude % 60));
 }
 
 unique_ptr<TimeZone> ICUHelpers::TryGetInputTimeZone(std::string_view tz_str) {

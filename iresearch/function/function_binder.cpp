@@ -22,6 +22,8 @@
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/binder.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 FunctionBinder::FunctionBinder(ClientContext &context_p) : binder(nullptr), context(context_p) {
@@ -309,7 +311,7 @@ static string UnknownNamedArgumentHint(const FunctionSet<T> &functions,
 		}
 		const auto closest = StringUtil::TopNJaroWinkler(names, named_argument.first, 1);
 		if (!closest.empty()) {
-			return StringUtil::Format("\nDid you mean \"%s\"?", closest[0]);
+			return absl::StrCat("\nDid you mean \"", closest[0], "\"?");
 		}
 	}
 	return string();
@@ -390,17 +392,14 @@ MultipleCandidateException(const Identifier &catalog_name, const Identifier &sch
 	D_ASSERT(functions.functions.size() > 1);
 	// there are multiple possible function definitions
 	// throw an exception explaining which overloads are there
-	string call_str = Function::CallToString(catalog_name, schema_name, name, arguments, named_arguments);
-	string candidate_str;
+	auto message = absl::StrCat("Could not choose a best candidate function for the function call \"",
+	                            Function::CallToString(catalog_name, schema_name, name, arguments, named_arguments),
+	                            "\". In order to select one, please add explicit type casts.\n\tCandidate functions:\n");
 	for (auto &conf : candidate_functions) {
 		const auto &f = functions.GetFunctionByOffset(conf);
-		candidate_str += "\t" + f->ToString() + "\n";
+		absl::StrAppend(&message, "\t", f->ToString(), "\n");
 	}
-	error = ErrorData(
-	    ExceptionType::BINDER,
-	    StringUtil::Format("Could not choose a best candidate function for the function call \"%s\". In order to "
-	                       "select one, please add explicit type casts.\n\tCandidate functions:\n%s",
-	                       call_str, candidate_str));
+	error = ErrorData(ExceptionType::BINDER, std::move(message));
 	return optional_idx();
 }
 
@@ -676,15 +675,15 @@ static void VerifyNamedArgumentsAccepted(const Identifier &name, const FunctionS
 		string candidate_list;
 		vector<string> candidate_names;
 		for (auto &candidate : candidates) {
-			candidate_list += "    " + candidate.first + " " + candidate.second + "\n";
+			absl::StrAppend(&candidate_list, "    ", candidate.first, " ", candidate.second, "\n");
 			candidate_names.push_back(candidate.first);
 		}
 		const auto closest = StringUtil::TopNJaroWinkler(candidate_names, named_argument.first, 1);
-		const auto suggestion = closest.empty() ? string() : StringUtil::Format("Did you mean \"%s\"?\n", closest[0]);
+		const auto suggestion = closest.empty() ? string() : absl::StrCat("Did you mean \"", closest[0], "\"?\n");
 		throw BinderException("Invalid named parameter %s for function %s\n%s%s", named_argument.first,
 		                      name.GetIdentifierName(), suggestion,
 		                      candidate_list.empty() ? "Function does not accept any named parameters."
-		                                             : "Candidates:\n" + candidate_list);
+		                                             : absl::StrCat("Candidates:\n", candidate_list));
 	}
 }
 
@@ -1369,21 +1368,21 @@ static void InferTemplateType(ClientContext &context, const LogicalType &source,
 		}
 
 		// If we reach here, it means the types are incompatible
-		string msg =
-		    StringUtil::Format("Cannot deduce template type '%s' in function: '%s'\nType '%s' was inferred to be:\n",
-		                       TemplateType::GetName(source), function.ToString(), TemplateType::GetName(source));
+		const auto &template_name = TemplateType::GetName(source);
+		auto msg = absl::StrCat("Cannot deduce template type '", template_name, "' in function: '", function.ToString(),
+		                        "'\nType '", template_name, "' was inferred to be:\n");
 		const auto &steps = it->second;
 
 		for (idx_t i = 0; i < steps.size(); i += 2) {
 			if (i == 0) {
 				// Normalize the first step to ensure it is a valid type
-				msg += StringUtil::Format(" - '%s', from first occurrence\n", steps[i].ToString());
+				absl::StrAppend(&msg, " - '", steps[i].ToString(), "', from first occurrence\n");
 			} else {
-				msg += StringUtil::Format(" - '%s', by promoting '%s' + '%s'\n", steps[i].ToString(),
-				                          steps[i - 2].ToString(), steps[i - 1]);
+				absl::StrAppend(&msg, " - '", steps[i].ToString(), "', by promoting '", steps[i - 2].ToString(),
+				                "' + '", steps[i - 1].ToString(), "'\n");
 			}
 		}
-		msg += StringUtil::Format(" - '%s', which is incompatible with previously inferred type!", target.ToString());
+		absl::StrAppend(&msg, " - '", target.ToString(), "', which is incompatible with previously inferred type!");
 		throw BinderException(current_expr.GetQueryLocation(), msg);
 	}
 

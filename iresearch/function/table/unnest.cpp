@@ -5,6 +5,8 @@
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/execution/operator/projection/physical_unnest.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 struct UnnestBindData : public FunctionData {
@@ -57,7 +59,8 @@ static unique_ptr<FunctionData> UnnestBind(ClientContext &context, TableFunction
 		} else {
 			return_types.push_back(ArrayType::GetChildType(input_type));
 		}
-		names.push_back(Identifier("unnest" + (input.input_table_types.size() > 1 ? to_string(i + 1) : string())));
+		names.push_back(input.input_table_types.size() > 1 ? Identifier(absl::StrCat("unnest", i + 1))
+		                                                    : Identifier("unnest"));
 	}
 	return make_uniq<UnnestBindData>(input.input_table_types);
 }

@@ -11,6 +11,8 @@
 #include "iresearch/spatial/util/binary_reader.hpp"
 #include "iresearch/spatial/util/binary_writer.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 namespace {
@@ -443,7 +445,7 @@ struct LinestringCasts {
 			if (line.get_type() != sgl::geometry_type::LINESTRING) {
 				// TODO: Dont throw here, return NULL instead to allow TRY_CAST
 				throw ConversionException(
-				    StringUtil::Format("Cannot cast non-linestring GEOMETRY to LINESTRING_%s", HAS_Z ? "3D" : "2D"));
+				    absl::StrCat("Cannot cast non-linestring GEOMETRY to LINESTRING_", HAS_Z ? "3D" : "2D"));
 			}
 
 			const auto line_size = line.get_vertex_count();
@@ -665,7 +667,7 @@ struct PolygonCasts {
 			// TODO: Dont throw here, return NULL instead to allow TRY_CAST
 			if (poly.get_type() != sgl::geometry_type::POLYGON) {
 				throw ConversionException(
-				    StringUtil::Format("Cannot cast non-polygon GEOMETRY to POLYGON_%s", HAS_Z ? "3D" : "2D"));
+				    absl::StrCat("Cannot cast non-polygon GEOMETRY to POLYGON_", HAS_Z ? "3D" : "2D"));
 			}
 
 			const auto poly_size = poly.get_part_count();
@@ -918,7 +920,7 @@ void CoreVectorOperations::Point2DToVarchar(Vector &source, Vector &result, idx_
 			return StringVector::AddString(result, "POINT EMPTY");
 		}
 
-		return StringVector::AddString(result, StringUtil::Format("POINT (%s)", MathUtil::format_coord(x, y)));
+		return StringVector::AddString(result, absl::StrCat("POINT (", MathUtil::format_coord(x, y), ")"));
 	});
 }
 
@@ -938,7 +940,7 @@ void CoreVectorOperations::Point3DToVarchar(Vector &source, Vector &result, idx_
 			return StringVector::AddString(result, "POINT EMPTY");
 		}
 
-		return StringVector::AddString(result, StringUtil::Format("POINT Z (%s)", MathUtil::format_coord(x, y, z)));
+		return StringVector::AddString(result, absl::StrCat("POINT Z (", MathUtil::format_coord(x, y, z), ")"));
 	});
 }
 
@@ -959,7 +961,7 @@ void CoreVectorOperations::Point4DToVarchar(Vector &source, Vector &result, idx_
 			return StringVector::AddString(result, "POINT EMPTY");
 		}
 
-		return StringVector::AddString(result, StringUtil::Format("POINT ZM (%s)", MathUtil::format_coord(x, y, z, m)));
+		return StringVector::AddString(result, absl::StrCat("POINT ZM (", MathUtil::format_coord(x, y, z, m), ")"));
 	});
 }
 
@@ -1114,9 +1116,8 @@ void CoreVectorOperations::Box2DToVarchar(Vector &source, Vector &result, idx_t 
 	using BOX_TYPE = StructTypeQuaternary<double, double, double, double>;
 	using VARCHAR_TYPE = PrimitiveType<string_t>;
 	GenericExecutor::ExecuteUnary<BOX_TYPE, VARCHAR_TYPE>(source, result, count, [&](BOX_TYPE &box) {
-		return StringVector::AddString(result,
-		                               StringUtil::Format("BOX(%s, %s)", MathUtil::format_coord(box.a_val, box.b_val),
-		                                                  MathUtil::format_coord(box.c_val, box.d_val)));
+		return StringVector::AddString(result, absl::StrCat("BOX(", MathUtil::format_coord(box.a_val, box.b_val), ", ",
+		                                                    MathUtil::format_coord(box.c_val, box.d_val), ")"));
 	});
 }
 

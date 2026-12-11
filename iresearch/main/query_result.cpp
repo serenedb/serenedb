@@ -14,6 +14,8 @@
 #include "iresearch/main/prepared_statement_data.hpp"
 #include "iresearch/main/retained_result_collection.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 BaseQueryResult::BaseQueryResult(StatementType statement_type, StatementProperties properties_p,
@@ -157,11 +159,11 @@ const Identifier &QueryResult::ColumnName(idx_t index) const {
 //===--------------------------------------------------------------------===//
 unique_ptr<ClientContextLock> QueryResult::LockContext() {
 	if (!context) {
-		string error_str = "Attempting to execute an unsuccessful or closed query result";
 		if (HasError()) {
-			error_str += StringUtil::Format("\nError: %s", GetError());
+			throw InvalidInputException(
+			    absl::StrCat("Attempting to execute an unsuccessful or closed query result\nError: ", GetError()));
 		}
-		throw InvalidInputException(error_str);
+		throw InvalidInputException("Attempting to execute an unsuccessful or closed query result");
 	}
 	return context->LockContext();
 }
@@ -175,11 +177,11 @@ bool QueryResult::IsOpenInternal(ClientContextLock &lock) {
 
 void QueryResult::CheckExecutableInternal(ClientContextLock &lock) {
 	if (!IsOpenInternal(lock)) {
-		string error_str = "Attempting to execute an unsuccessful or closed query result";
 		if (HasError()) {
-			error_str += StringUtil::Format("\nError: %s", GetError());
+			throw InvalidInputException(
+			    absl::StrCat("Attempting to execute an unsuccessful or closed query result\nError: ", GetError()));
 		}
-		throw InvalidInputException(error_str);
+		throw InvalidInputException("Attempting to execute an unsuccessful or closed query result");
 	}
 }
 

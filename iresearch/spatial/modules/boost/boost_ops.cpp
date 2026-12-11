@@ -1,5 +1,7 @@
 #include "iresearch/spatial/modules/boost/boost_ops.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -41,22 +43,21 @@ const BoostSingle &Only(const BoostGeometry &geom) {
 // Boost's overlay output can carry parts with no extent -- a shared polygon edge comes back as the edge plus a
 // zero-length segment at its end -- which no other engine reports, so they are dropped before anything sees them.
 void Prune(BoostMultiPolygon &multi) {
-	multi.erase(
-	    std::remove_if(multi.begin(), multi.end(), [](const BoostPolygon &poly) { return bg::area(poly) == 0; }),
-	    multi.end());
+	multi.erase(absl::c_remove_if(multi, [](const BoostPolygon &poly) { return bg::area(poly) == 0; }), multi.end());
 }
 
 void Prune(BoostMultiLinestring &multi) {
-	multi.erase(std::remove_if(multi.begin(), multi.end(),
-	                           [](const BoostLinestring &line) { return line.size() < 2 || bg::length(line) == 0; }),
+	multi.erase(absl::c_remove_if(
+	                multi, [](const BoostLinestring &line) { return line.size() < 2 || bg::length(line) == 0; }),
 	            multi.end());
 }
 
 void Prune(BoostMultiPoint &multi) {
-	std::sort(multi.begin(), multi.end(),
-	          [](const BoostPoint &a, const BoostPoint &b) { return a.x() != b.x() ? a.x() < b.x() : a.y() < b.y(); });
-	multi.erase(std::unique(multi.begin(), multi.end(),
-	                        [](const BoostPoint &a, const BoostPoint &b) { return a.x() == b.x() && a.y() == b.y(); }),
+	absl::c_sort(multi,
+	             [](const BoostPoint &a, const BoostPoint &b) { return a.x() != b.x() ? a.x() < b.x() : a.y() < b.y(); });
+	multi.erase(std::ranges::unique(multi, [](const BoostPoint &a,
+	                                          const BoostPoint &b) { return a.x() == b.x() && a.y() == b.y(); })
+	                .begin(),
 	            multi.end());
 }
 
@@ -249,7 +250,7 @@ void NormalizeRing(POINTS &ring, const bool clockwise) {
 	std::rotate(ring.begin(), ring.begin() + first, ring.end() - 1);
 	ring.back() = ring.front();
 	if (IsCounterClockwise(ring) == clockwise) {
-		std::reverse(ring.begin(), ring.end());
+		absl::c_reverse(ring);
 	}
 }
 
@@ -264,7 +265,7 @@ void NormalizeInPlace(BoostLinestring &line) {
 	for (size_t i = 0; i < line.size() / 2; i++) {
 		if (const auto order = ComparePoints(line[i], line[line.size() - 1 - i])) {
 			if (order > 0) {
-				std::reverse(line.begin(), line.end());
+				absl::c_reverse(line);
 			}
 			return;
 		}
@@ -276,20 +277,19 @@ void NormalizeInPlace(BoostPolygon &polygon) {
 	for (auto &hole : polygon.inners()) {
 		NormalizeRing(hole, false);
 	}
-	std::sort(polygon.inners().begin(), polygon.inners().end(),
-	          [](const auto &left, const auto &right) { return ComparePointSequences(left, right) > 0; });
+	absl::c_sort(polygon.inners(),
+	             [](const auto &left, const auto &right) { return ComparePointSequences(left, right) > 0; });
 }
 
 void NormalizeInPlace(BoostMultiPoint &multi) {
-	std::sort(multi.begin(), multi.end(),
-	          [](const BoostPoint &left, const BoostPoint &right) { return ComparePoints(left, right) > 0; });
+	absl::c_sort(multi, [](const BoostPoint &left, const BoostPoint &right) { return ComparePoints(left, right) > 0; });
 }
 
 void NormalizeInPlace(BoostMultiLinestring &multi) {
 	for (auto &line : multi) {
 		NormalizeInPlace(line);
 	}
-	std::sort(multi.begin(), multi.end(), [](const BoostLinestring &left, const BoostLinestring &right) {
+	absl::c_sort(multi, [](const BoostLinestring &left, const BoostLinestring &right) {
 		return ComparePointSequences(left, right) > 0;
 	});
 }
@@ -298,8 +298,8 @@ void NormalizeInPlace(BoostMultiPolygon &multi) {
 	for (auto &polygon : multi) {
 		NormalizeInPlace(polygon);
 	}
-	std::sort(multi.begin(), multi.end(),
-	          [](const BoostPolygon &left, const BoostPolygon &right) { return ComparePolygons(left, right) > 0; });
+	absl::c_sort(multi,
+	             [](const BoostPolygon &left, const BoostPolygon &right) { return ComparePolygons(left, right) > 0; });
 }
 
 double PointDistance(const BoostPoint &left, const BoostPoint &right) {
@@ -474,7 +474,7 @@ InteriorSection WidestInteriorSection(const BoostPolygon &polygon) {
 	if (crossings.size() % 2 != 0) {
 		throw std::runtime_error("ST_PointOnSurface: odd number of scan-line crossings, the polygon is invalid");
 	}
-	std::sort(crossings.begin(), crossings.end());
+	absl::c_sort(crossings);
 	for (size_t i = 0; i < crossings.size(); i += 2) {
 		const auto width = crossings[i + 1] - crossings[i];
 		if (width > section.width) {

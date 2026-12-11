@@ -9,6 +9,8 @@
 #include "iresearch/common/type_visitor.hpp"
 #include "iresearch/main/client_context.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 // FLAT, CONSTANT, DICTIONARY, SEQUENCE
@@ -267,16 +269,12 @@ static unique_ptr<FunctionData> TestVectorTypesBind(ClientContext &context, Tabl
                                                     vector<LogicalType> &return_types, vector<Identifier> &names) {
 	auto result = make_uniq<TestVectorBindData>();
 	for (idx_t i = 0; i < input.inputs.size(); i++) {
-		string name = "test_vector";
-		if (i > 0) {
-			name += to_string(i + 1);
-		}
 		auto &input_val = input.inputs[i];
 		if (TypeVisitor::Contains(input_val.type(), LogicalTypeId::VARIANT)) {
 			throw NotImplementedException("Unimplemented type for test_vector_types");
 		}
 
-		names.emplace_back(name);
+		names.emplace_back(i > 0 ? absl::StrCat("test_vector", i + 1) : string("test_vector"));
 		return_types.push_back(input_val.type());
 		result->types.push_back(input_val.type());
 	}

@@ -5,13 +5,17 @@
 #include "iresearch/function/scalar/compressed_materialization_functions.hpp"
 #include "iresearch/function/scalar/compressed_materialization_utils.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 namespace {
 
 string IntegralCompressFunctionName(const LogicalType &result_type) {
-	return StringUtil::Format("__internal_compress_integral_%s",
-	                          StringUtil::Lower(magic_enum::enum_name(result_type.id())));
+	auto name = absl::StrCat("__internal_compress_integral_", magic_enum::enum_name(result_type.id()));
+	absl::AsciiStrToLower(&name);
+	return name;
 }
 
 template <class INPUT_TYPE, class RESULT_TYPE>
@@ -102,8 +106,9 @@ scalar_function_t GetIntegralCompressFunctionInputSwitch(const LogicalType &inpu
 }
 
 string IntegralDecompressFunctionName(const LogicalType &result_type) {
-	return StringUtil::Format("__internal_decompress_integral_%s",
-	                          StringUtil::Lower(magic_enum::enum_name(result_type.id())));
+	auto name = absl::StrCat("__internal_decompress_integral_", magic_enum::enum_name(result_type.id()));
+	absl::AsciiStrToLower(&name);
+	return name;
 }
 
 template <class INPUT_TYPE, class RESULT_TYPE>

@@ -4,6 +4,10 @@
 #include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/algorithm.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 static bool IsPrimitiveType(VariantLogicalType type) {
@@ -31,30 +35,28 @@ static void VariantTypeofFunction(DataChunk &input, ExpressionState &state, Vect
 
 		auto type = variant.GetTypeId(i, 0);
 
-		string type_str;
 		if (IsPrimitiveType(type)) {
 			if (type != VariantLogicalType::DECIMAL) {
-				type_str = magic_enum::enum_name(type);
+				result_data.WriteValue(string_t(magic_enum::enum_name(type)));
 			} else {
 				auto decimal_data = VariantUtils::DecodeDecimalData(variant, i, 0);
-				type_str = StringUtil::Format("DECIMAL(%d, %d)", decimal_data.width, decimal_data.scale);
+				result_data.WriteValue(
+				    string_t(absl::StrCat("DECIMAL(", decimal_data.width, ", ", decimal_data.scale, ")")));
 			}
-			result_data.WriteValue(string_t(type_str.c_str()));
 			continue;
 		}
 
+		auto nested_data = VariantUtils::DecodeNestedData(variant, i, 0);
 		if (type == VariantLogicalType::OBJECT) {
-			auto nested_data = VariantUtils::DecodeNestedData(variant, i, 0);
 			//! Find all the keys of the children of this object
 			auto object_keys = VariantUtils::GetObjectKeys(variant, i, nested_data);
-			std::sort(object_keys.begin(), object_keys.end());
-			type_str = StringUtil::Format("OBJECT(%s)", StringUtil::Join(object_keys, ", "));
+			absl::c_sort(object_keys);
+			const auto type_str = absl::StrCat("OBJECT(", absl::StrJoin(object_keys, ", "), ")");
+			result_data.WriteValue(string_t(type_str.c_str()));
 		} else {
 			D_ASSERT(type == VariantLogicalType::ARRAY);
-			auto nested_data = VariantUtils::DecodeNestedData(variant, i, 0);
-			type_str = StringUtil::Format("ARRAY(%d)", nested_data.child_count);
+			result_data.WriteValue(string_t(absl::StrCat("ARRAY(", nested_data.child_count, ")")));
 		}
-		result_data.WriteValue(string_t(type_str.c_str()));
 	}
 }
 

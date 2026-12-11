@@ -210,7 +210,7 @@ void PreparedStatementData::Bind(ClientContext &context, const identifier_map_t<
 		if (!cast_value) {
 			throw BinderException(
 			    "Type mismatch for binding parameter with identifier %s, expected type %s but got type %s", identifier,
-			    it.second->return_type.ToString().c_str(), value.type().ToString().c_str());
+			    it.second->return_type, value.type());
 		}
 		it.second->SetValue(std::move(*cast_value));
 	}

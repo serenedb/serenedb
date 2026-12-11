@@ -281,7 +281,7 @@ LogicalType DBConfig::ParseLogicalType(const string &type) {
 
 	if (StringUtil::StartsWith(type, "MAP(") && StringUtil::EndsWith(type, ")")) {
 		// map - recurse
-		string map_args = type.substr(4, type.size() - 5);
+		const auto map_args = std::string_view(type).substr(4, type.size() - 5);
 		vector<string> map_args_vect = StringUtil::SplitWithParentheses(map_args);
 		if (map_args_vect.size() != 2) {
 			throw InternalException("Ill formatted map type: '%s'", type);
@@ -295,7 +295,7 @@ LogicalType DBConfig::ParseLogicalType(const string &type) {
 
 	if (StringUtil::StartsWith(type, "UNION(") && StringUtil::EndsWith(type, ")")) {
 		// union - recurse
-		string union_members_str = type.substr(6, type.size() - 7);
+		const auto union_members_str = std::string_view(type).substr(6, type.size() - 7);
 		vector<string> union_members_vect = StringUtil::SplitWithParentheses(union_members_str);
 		child_list_t<LogicalType> union_members;
 		for (idx_t member_idx = 0; member_idx < union_members_vect.size(); member_idx++) {
@@ -322,7 +322,7 @@ LogicalType DBConfig::ParseLogicalType(const string &type) {
 
 	if (StringUtil::StartsWith(type, "STRUCT(") && StringUtil::EndsWith(type, ")")) {
 		// struct - recurse
-		string struct_members_str = type.substr(7, type.size() - 8);
+		const auto struct_members_str = std::string_view(type).substr(7, type.size() - 8);
 		vector<string> struct_members_vect = StringUtil::SplitWithParentheses(struct_members_str);
 		child_list_t<LogicalType> struct_members;
 		for (idx_t member_idx = 0; member_idx < struct_members_vect.size(); member_idx++) {
@@ -686,20 +686,13 @@ OrderByNullType DBConfig::ResolveNullOrder(ClientContext &context, OrderType ord
 	}
 }
 
-const string DBConfig::UserAgent() const {
-	auto version = options.product_version.empty() ? string(DuckDB::LibraryVersion()) : options.product_version;
-	auto user_agent =
-	    StringUtil::Format("%s/%s(%s)", StringUtil::Lower(options.product_name), version, DuckDB::Platform());
-
-	auto duckdb_api = Settings::Get<DuckDBAPISetting>(*this);
-	if (!duckdb_api.empty()) {
-		user_agent += " " + duckdb_api;
-	}
-
-	if (!options.custom_user_agent.empty()) {
-		user_agent += " " + options.custom_user_agent;
-	}
-	return user_agent;
+string DBConfig::UserAgent() const {
+	const std::string_view version =
+	    options.product_version.empty() ? std::string_view(DuckDB::LibraryVersion()) : options.product_version;
+	const auto duckdb_api = Settings::Get<DuckDBAPISetting>(*this);
+	return absl::StrCat(StringUtil::Lower(options.product_name), "/", version, "(", DuckDB::Platform(), ")",
+	                    duckdb_api.empty() ? "" : " ", duckdb_api, options.custom_user_agent.empty() ? "" : " ",
+	                    options.custom_user_agent);
 }
 
 ExtensionCallbackManager &DBConfig::GetCallbackManager() {
@@ -765,9 +758,9 @@ void DBConfig::AddAllowedPath(const string &path) {
 
 void DBConfig::AddAllowedDatabasePath(const string &database_path) {
 	AddAllowedPath(database_path);
-	AddAllowedPath(database_path + ".wal");
-	AddAllowedPath(database_path + ".wal.checkpoint");
-	AddAllowedPath(database_path + ".wal.recovery");
+	AddAllowedPath(absl::StrCat(database_path, ".wal"));
+	AddAllowedPath(absl::StrCat(database_path, ".wal.checkpoint"));
+	AddAllowedPath(absl::StrCat(database_path, ".wal.recovery"));
 }
 
 vector<string> DBConfig::GetAllowedDirectories() const {

@@ -14,6 +14,7 @@
 #include "re2/segment_plan.h"
 #include "utf8proc_wrapper.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
@@ -939,8 +940,7 @@ static void AppendEscape(string &result, std::string_view pattern, idx_t &i) {
 	case 'u':
 	case 'U': {
 		const idx_t digits = static_cast<idx_t>(
-		    std::find_if_not(rest.begin(), rest.end(),
-		                     [](char c) { return absl::ascii_isxdigit(static_cast<unsigned char>(c)); }) -
+		    absl::c_find_if_not(rest, [](char c) { return absl::ascii_isxdigit(static_cast<unsigned char>(c)); }) -
 		    rest.begin());
 		const idx_t wanted = escaped == 'x' ? MinValue<idx_t>(digits, 8) : escaped == 'u' ? 4 : 8;
 		uint32_t codepoint = 0;

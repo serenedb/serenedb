@@ -2,6 +2,8 @@
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/function/window/window_collection.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 //===--------------------------------------------------------------------===//
@@ -31,7 +33,7 @@ void WindowCollection::GetCollection(idx_t row_idx, ColumnDataCollectionSpec &sp
 	auto collection = make_uniq<ColumnDataCollection>(buffer_manager, types);
 	spec = {row_idx, collection.get()};
 	Range probe {row_idx, collections.size()};
-	auto i = std::upper_bound(ranges.begin(), ranges.end(), probe);
+	auto i = absl::c_upper_bound(ranges, probe);
 	ranges.insert(i, probe);
 	collections.emplace_back(std::move(collection));
 }
@@ -146,10 +148,7 @@ WindowCursor::WindowCursor(const WindowCollection &paged, column_t col_idx)
 LogicalType WindowCollectionChunkScanner::PrefixStructType(column_t end, column_t begin) {
 	child_list_t<LogicalType> partition_children;
 	for (auto c = begin; c < end; ++c) {
-		auto name = std::to_string(c);
-		auto type = chunk.data[c].GetType();
-		std::pair<Identifier, LogicalType> child {Identifier(name), type};
-		partition_children.emplace_back(child);
+		partition_children.emplace_back(Identifier(std::to_string(c)), chunk.data[c].GetType());
 	}
 	//	For single children, don;t build a struct - compare will be slow
 	if (partition_children.size() == 1) {

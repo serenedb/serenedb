@@ -870,10 +870,6 @@ void ShellState::ClearInterrupt() {
 	}
 }
 
-string ShellState::GetSchemaLine(std::string_view str, std::string_view tail) {
-	return absl::StrCat(str, tail);
-}
-
 void ShellState::SetBinaryMode() {
 	setBinaryMode(out, 1);
 }
@@ -1304,7 +1300,7 @@ void ShellState::RunSchemaDumpQuery(const string &zQuery) {
 		auto zSql = row.GetValue<string>(2);
 
 		// print sql
-		PrintSQL(GetSchemaLine(zSql, ";\n"));
+		PrintSQL(absl::StrCat(zSql, ";\n"));
 		if (zType == "table") {
 			// dump table contents
 			auto zSchema = getTableSchema(con, zTable);

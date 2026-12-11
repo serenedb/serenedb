@@ -3,7 +3,6 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
-#include <absl/strings/str_replace.h>
 
 #include "iresearch/markdown/md_block_vocabulary.hpp"
 #include <span>
@@ -2133,7 +2132,15 @@ std::string GenerateBreadcrumb(std::string_view markdown_content, std::string_vi
 }
 
 std::string NormalizeMarkdown(std::string_view markdown_str) {
-	return absl::StrReplaceAll(markdown_str, {{"\r\n", "\n"}, {"\r", "\n"}});
+	std::string normalized;
+	normalized.resize_and_overwrite(markdown_str.size(), [&](char *data, size_t) {
+		const char *end = RewriteSpecials(data, markdown_str, MatchAny('\r'), [&](char *&cursor, idx_t at) -> idx_t {
+			*cursor++ = '\n';
+			return at + 1 < markdown_str.size() && markdown_str[at + 1] == '\n' ? at + 2 : at + 1;
+		});
+		return static_cast<size_t>(end - data);
+	});
+	return normalized;
 }
 
 std::vector<MarkdownWikilink> ExtractWikilinks(std::string_view markdown_str_in) {

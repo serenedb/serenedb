@@ -1684,14 +1684,14 @@ public:
 			} else if (state.ShellHasFlag(ShellFlags::SHFLG_Newlines)) {
 				buffer.OutputQuotedString(data[i].GetString());
 			} else {
-				buffer.Print(EscapeNewlines(data[i].GetString()));
+				buffer.Print(EscapeNewlines(data[i].AsView()));
 			}
 		}
 		buffer.Print(");\n");
 		out.PrintSQL(buffer.result);
 	}
 
-	string EscapeNewlines(const string &str) {
+	string EscapeNewlines(std::string_view str) {
 		bool needs_concat = false;
 		for (auto c : str) {
 			if (c == '\n' || c == '\r' || c == '\0') {
@@ -1738,7 +1738,7 @@ public:
 
 	void RenderRow(PrintStream &out, ResultMetadata &result, RowData &row) override {
 		/* .schema and .fullschema output */
-		out.PrintSQL(state.GetSchemaLine(row.data[0].GetString(), "\n"));
+		out.PrintSQL(absl::StrCat(row.data[0].AsView(), "\n"));
 	}
 };
 

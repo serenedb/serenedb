@@ -18,13 +18,13 @@ InsertQueryNode::InsertQueryNode()
 string InsertQueryNode::ToString() const {
 	const bool or_replace_shorthand_set =
 	    on_conflict_info && on_conflict_info->action_type == OnConflictAction::REPLACE;
-	auto result = absl::StrCat(cte_map.ToString(), "INSERT", or_replace_shorthand_set ? " OR REPLACE" : "", " INTO ",
-	                           qualified_name.ToString());
-	// Write the (optional) alias of the insert target
 	const bool has_alias = table_ref && !table_ref->alias.empty();
-	absl::StrAppend(&result, has_alias ? " AS " : "", has_alias ? SQLIdentifier::ToString(table_ref->alias) : string(),
-	                column_order == InsertColumnOrder::INSERT_BY_NAME ? " BY NAME" : "", columns.empty() ? "" : " (",
-	                absl::StrJoin(columns, ", ", SQLIdentifierFormatter()), columns.empty() ? " " : ") ");
+	auto result = absl::StrCat(cte_map.ToString(), "INSERT", or_replace_shorthand_set ? " OR REPLACE" : "", " INTO ",
+	                           qualified_name.ToString(), has_alias ? " AS " : "",
+	                           has_alias ? SQLIdentifier::ToString(table_ref->alias) : string(),
+	                           column_order == InsertColumnOrder::INSERT_BY_NAME ? " BY NAME" : "",
+	                           columns.empty() ? "" : " (", absl::StrJoin(columns, ", ", SQLIdentifierFormatter()),
+	                           columns.empty() ? " " : ") ");
 	auto values_list = GetValuesList();
 	if (values_list) {
 		D_ASSERT(!default_values);

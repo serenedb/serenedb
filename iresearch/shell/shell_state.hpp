@@ -385,7 +385,6 @@ public:
 	void PopOutputMode();
 	void OutputCSV(const char *z, int bSep);
 	string EscapeCString(const string &z);
-	string GetSchemaLine(std::string_view str, std::string_view tail);
 	bool SetOutputMode(const string &mode, const char *tbl_name);
 	bool ImportData(const vector<string> &args);
 	bool SetOutputFile(const vector<string> &args, OutputCommand output_command);

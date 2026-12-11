@@ -384,6 +384,20 @@
       ]
     },
     {
+      "name": "Google Benchmark",
+      "url": "https://github.com/google/benchmark",
+      "license": "Apache-2.0",
+      "files": ["third_party/benchmark/LICENSE"],
+      "paths": ["third_party/benchmark"]
+    },
+    {
+      "name": "GoogleTest",
+      "url": "https://github.com/google/googletest",
+      "license": "BSD-3-Clause",
+      "files": ["third_party/googletest/LICENSE"],
+      "paths": ["third_party/googletest"]
+    },
+    {
       "name": "HyperLogLog",
       "url": "https://github.com/duckdb/duckdb/tree/main/third_party/hyperloglog",
       "license": "MIT",

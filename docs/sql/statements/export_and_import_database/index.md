@@ -38,7 +38,7 @@ Alternatively, use a `PRAGMA`:
 
 <SqlLogicTest id="sql/statements/export_and_import_database/index/example_006" />
 
-For details regarding the writing of Parquet files, see the [Parquet Files page in the Data Import section](../../../data_import_and_export/parquet/overview.md#writing-to-parquet-files) and the [`COPY` Statement page](../../statements/copy/index.md).
+For details regarding the writing of Parquet files, see [Write Parquet files](../../../data/formats/parquet.md#writing-to-parquet-files) and the [`COPY` Statement page](../../statements/copy/index.md).
 
 ## `EXPORT DATABASE`
 

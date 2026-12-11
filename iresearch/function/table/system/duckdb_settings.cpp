@@ -3,7 +3,7 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/catalog/permissions.hpp"
-#include "iresearch/common/enum_util.hpp"
+#include <magic_enum/magic_enum.hpp>
 
 namespace duckdb {
 
@@ -117,7 +117,7 @@ unique_ptr<GlobalTableFunctionState> DuckDBSettingsInit(ClientContext &context, 
 		}
 		value.description = option->description;
 		value.input_type = option->parameter_type;
-		value.scope = EnumUtil::ToString(scope);
+		value.scope = magic_enum::enum_name(scope);
 		auto entry = aliases.find(option->name);
 		if (entry != aliases.end()) {
 			value.aliases = std::move(entry->second);
@@ -155,7 +155,7 @@ unique_ptr<GlobalTableFunctionState> DuckDBSettingsInit(ClientContext &context, 
 		value.value = std::move(setting_val);
 		value.description = ext_param.second.description;
 		value.input_type = ext_param.second.type.ToString();
-		value.scope = EnumUtil::ToString(scope);
+		value.scope = magic_enum::enum_name(scope);
 
 		result->settings.push_back(std::move(value));
 	}

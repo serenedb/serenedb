@@ -49,9 +49,7 @@ Retrieving one or more values from a list can be accomplished using brackets and
 
 ## Comparison and Ordering
 
-The `LIST` type can be compared using all the [comparison operators](../../sql/expressions/comparison_operators/index.md).
-These comparisons can be used in [logical expressions](../../sql/expressions/logical_operators/index.md)
-such as `WHERE` and `HAVING` clauses, and return [`BOOLEAN` values](../../sql/data_types/boolean.md).
+The `LIST` type can be compared using all the [comparison operators](../../reference/sql/expressions/operators.md#comparison-operators). These comparisons can be used in [logical expressions](../../reference/sql/expressions/operators.md#and-or-and-not) such as `WHERE` and `HAVING` clauses, and return [`BOOLEAN` values](../../reference/sql/types/boolean.md).
 
 The `LIST` ordering is defined positionally using the following rules, where `min_len = min(len(l1), len(l2))`.
 

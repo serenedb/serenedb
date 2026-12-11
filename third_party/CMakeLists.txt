@@ -198,14 +198,16 @@ if(SDB_GTEST)
 endif()
 sdb_add_module(re2 COVERAGE)
 if(SDB_GTEST)
-    target_link_libraries(re2_tests PRIVATE icu_extension)
-    set_target_properties(
-        re2_tests
-        PROPERTIES
-            OUTPUT_NAME re2-tests
-            RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
+    get_target_property(re2_test_dir re2_tests SOURCE_DIR)
+    get_target_property(re2_test_sources re2_tests SOURCES)
+    list(TRANSFORM re2_test_sources PREPEND ${re2_test_dir}/)
+    add_library(re2-test-objects OBJECT ${re2_test_sources})
+    get_target_property(re2_test_features re2_tests COMPILE_FEATURES)
+    target_compile_features(re2-test-objects PUBLIC ${re2_test_features})
+    target_link_libraries(
+        re2-test-objects
+        PUBLIC re2 testing icu_extension gtest
     )
-    add_custom_target(re2-tests DEPENDS re2_tests)
 endif()
 
 ################################################################################

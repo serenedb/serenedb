@@ -175,11 +175,11 @@ void ParseOne(std::string_view url, asio_ns::io_context& resolve_ctx,
 
   ListenSpec base;
   base.url = url;
-  base.protocol = Registry<ListenProtocol>::Find(scheme);
+  base.protocol = irs::Registry<ListenProtocol>::Find(scheme);
   if (!base.protocol) {
     SDB_FATAL(GENERAL, "unsupported scheme '", scheme, "' in endpoint '", url,
-              "' (", absl::StrJoin(Registry<ListenProtocol>::Names(), ", "),
-              ")");
+              "' (",
+              absl::StrJoin(irs::Registry<ListenProtocol>::Names(), ", "), ")");
   }
 
   const auto parse_query = [&] {

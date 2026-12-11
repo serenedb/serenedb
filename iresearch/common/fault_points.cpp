@@ -2,6 +2,7 @@
 
 #ifdef SDB_FAULT_INJECTION
 
+#include "absl/base/no_destructor.h"
 #include "absl/container/flat_hash_set.h"
 #include "absl/synchronization/mutex.h"
 
@@ -24,8 +25,8 @@ struct Registry {
 };
 
 Registry &GetRegistry() {
-	static Registry registry;
-	return registry;
+	static absl::NoDestructor<Registry> registry;
+	return *registry;
 }
 
 } // namespace

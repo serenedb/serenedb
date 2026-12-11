@@ -1916,7 +1916,7 @@ unique_ptr<ParsedExpression> PEGTransformerFactory::TransformCollateExpression(
 			collate_string = StringUtil::Join(col_ref.ColumnNames(), ".");
 		} else {
 			throw NotImplementedException("Unexpected expression encountered for collate, %s",
-			                              EnumUtil::ToString(collate_string_expr->GetExpressionClass()));
+			                              magic_enum::enum_name(collate_string_expr->GetExpressionClass()));
 		}
 		auto collate_expr = make_uniq<CollateExpression>(collate_string, std::move(expr));
 		expr = std::move(collate_expr);
@@ -2035,13 +2035,14 @@ unique_ptr<ParsedExpression> PEGTransformerFactory::TransformAnonymousParameter(
 	return std::move(expr);
 }
 
-static int64_t TransformParameterNumber(const ParsedExpression &number_literal, const char *sigil) {
-	auto &text = number_literal.Cast<ConstantExpression>().GetLiteral().text;
+static int64_t TransformParameterNumber(ParseResult &parse_result, const char *sigil) {
+	const auto text = parse_result.Cast<ListParseResult>().Child<NumberParseResult>(1).number;
 	int64_t param_number = 0;
 	bool overflow = false;
 	for (const char c : text) {
 		if (!StringUtil::CharacterIsDigit(c)) {
-			throw ParserException(number_literal, "trailing junk after parameter at or near \"%s%s\"", sigil, text);
+			throw ParserException(parse_result.GetLocation(), "trailing junk after parameter at or near \"%s%s\"",
+			                      sigil, text);
 		}
 		overflow |= __builtin_mul_overflow(param_number, 10, &param_number) ||
 		            __builtin_add_overflow(param_number, c - '0', &param_number);
@@ -2052,11 +2053,10 @@ static int64_t TransformParameterNumber(const ParsedExpression &number_literal, 
 	return param_number;
 }
 
-unique_ptr<ParsedExpression>
-PEGTransformerFactory::TransformQuestionMarkNumberedParameter(PEGTransformer &transformer,
-                                                              unique_ptr<ParsedExpression> number_literal) {
+unique_ptr<ParsedExpression> PEGTransformerFactory::TransformQuestionMarkNumberedParameter(PEGTransformer &transformer,
+                                                                                           ParseResult &parse_result) {
 	// QuestionMarkNumberedParameter <- '?' NumberLiteral
-	const auto param_number = TransformParameterNumber(*number_literal, "?");
+	const auto param_number = TransformParameterNumber(parse_result, "?");
 
 	auto expr = make_uniq<ParameterExpression>();
 	string identifier = std::to_string(param_number);
@@ -2074,11 +2074,10 @@ PEGTransformerFactory::TransformQuestionMarkNumberedParameter(PEGTransformer &tr
 	return std::move(expr);
 }
 
-unique_ptr<ParsedExpression>
-PEGTransformerFactory::TransformNumberedParameter(PEGTransformer &transformer,
-                                                  unique_ptr<ParsedExpression> number_literal) {
+unique_ptr<ParsedExpression> PEGTransformerFactory::TransformNumberedParameter(PEGTransformer &transformer,
+                                                                               ParseResult &parse_result) {
 	// NumberedParameter <- '$' NumberLiteral
-	const auto param_number = TransformParameterNumber(*number_literal, "$");
+	const auto param_number = TransformParameterNumber(parse_result, "$");
 
 	auto expr = make_uniq<ParameterExpression>();
 	string identifier = std::to_string(param_number);
@@ -2811,7 +2810,7 @@ PEGTransformerFactory::TransformExtractArguments(PEGTransformer &transformer,
 unique_ptr<ParsedExpression>
 PEGTransformerFactory::TransformExtractDatePartArgument(PEGTransformer &transformer,
                                                         const DatePartSpecifier &extract_date_part) {
-	return ConstantExpression::String(EnumUtil::ToString(extract_date_part));
+	return ConstantExpression::String(string(magic_enum::enum_name(extract_date_part)));
 }
 
 unique_ptr<ParsedExpression> PEGTransformerFactory::TransformExtractIdentifierArgument(PEGTransformer &transformer,

@@ -240,6 +240,10 @@ static void ApplyLocalFileSystemDelay(optional_ptr<FileOpener> opener) {
 	ApplyLocalFileSystemDelay(FileOpener::TryGetDatabase(opener));
 }
 
+static FileSyncMode SyncMode(optional_ptr<DatabaseInstance> db) {
+	return db ? Settings::Get<FsyncModeSetting>(*db) : FileSyncMode::STANDARD;
+}
+
 struct UnixFileHandle : public FileHandle {
 public:
 	UnixFileHandle(FileSystem &file_system, string path, int fd, FileOpenFlags flags, optional_ptr<DatabaseInstance> db)
@@ -972,7 +976,7 @@ bool LocalFileSystem::ListFilesExtended(const string &directory,
 
 void LocalFileSystem::FileSync(FileHandle &handle) {
 	auto &unix_handle = handle.Cast<UnixFileHandle>();
-	auto fsync_mode = unix_handle.db ? Settings::Get<FsyncModeSetting>(*unix_handle.db) : FileSyncMode::STANDARD;
+	auto fsync_mode = SyncMode(unix_handle.db);
 	if (fsync_mode == FileSyncMode::NONE) {
 		return;
 	}
@@ -1001,14 +1005,17 @@ void LocalFileSystem::FileSync(FileHandle &handle) {
 
 void LocalFileSystem::HintWriteback(FileHandle &handle, idx_t location, idx_t nr_bytes) {
 #ifdef __linux__
-	::sync_file_range(handle.Cast<UnixFileHandle>().fd, NumericCast<off64_t>(location), NumericCast<off64_t>(nr_bytes),
+	auto &unix_handle = handle.Cast<UnixFileHandle>();
+	if (SyncMode(unix_handle.db) == FileSyncMode::NONE) {
+		return;
+	}
+	::sync_file_range(unix_handle.fd, NumericCast<off64_t>(location), NumericCast<off64_t>(nr_bytes),
 	                  SYNC_FILE_RANGE_WRITE);
 #endif
 }
 
 void LocalFileSystem::SyncDirectory(const string &directory, optional_ptr<FileOpener> opener) {
-	auto db = FileOpener::TryGetDatabase(opener);
-	if (db && Settings::Get<FsyncModeSetting>(*db) == FileSyncMode::NONE) {
+	if (SyncMode(FileOpener::TryGetDatabase(opener)) == FileSyncMode::NONE) {
 		return;
 	}
 	auto path = ExpandPath(directory, opener);

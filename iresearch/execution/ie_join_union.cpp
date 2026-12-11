@@ -114,7 +114,7 @@ IEJoinUnion::IEJoinUnion(SortedTable &l2, ColumnDataCollection &li, ColumnDataCo
 		DUCKDB_FOR_EACH_SORT_KEY_TYPE(DUCKDB_SORT_KEY_CASE)
 #undef DUCKDB_SORT_KEY_CASE
 	default:
-		throw NotImplementedException("IEJoinUnion for %s", EnumUtil::ToString(sort_key_type));
+		throw NotImplementedException("IEJoinUnion for %s", magic_enum::enum_name(sort_key_type));
 	}
 
 	(this->*next_row_func)();

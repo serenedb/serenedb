@@ -525,7 +525,7 @@ void OperatorProfiler::Flush(const PhysicalOperator &phys_op) {
 
 	auto &info = entry->second;
 	if (info.name.empty()) {
-		info.name = EnumUtil::ToString(phys_op.type);
+		info.name = magic_enum::enum_name(phys_op.type);
 	}
 }
 
@@ -693,7 +693,7 @@ string QueryProfiler::JSONSanitize(std::string_view text) {
 profiler_metrics_t OperatorMetrics::GetMetrics(const GatheredMetrics &info) const {
 	profiler_metrics_t result;
 	if (info.MetricIsTracked<MetricOperatorType>()) {
-		result["type"] = Value(EnumUtil::ToString(operator_type));
+		result["type"] = Value(magic_enum::enum_name(operator_type));
 	}
 	if (info.MetricIsTracked<MetricOperatorTiming>()) {
 		result["timing"] = Value::DOUBLE(time);
@@ -876,7 +876,7 @@ unique_ptr<ProfilingNode> QueryProfiler::CreateTree(const PhysicalOperator &root
 	auto &info = node->GetOperatorMetrics();
 	node->depth = depth;
 
-	info.name = EnumUtil::ToString(root_p.type);
+	info.name = magic_enum::enum_name(root_p.type);
 	info.operator_type = root_p.type;
 	auto params = root_p.ParamsToValue();
 	info.SetExtraInfo(std::move(params));

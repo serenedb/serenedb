@@ -230,14 +230,14 @@ static void VerifySchemaDefinitionType(const LogicalType &definition_type, bool 
 	}
 	if (fields[0].second.id() != LogicalTypeId::VARCHAR) {
 		throw InvalidInputException("'schema' expects the 'name' field to be of type VARCHAR, not %s",
-		                            LogicalTypeIdToString(fields[0].second.id()));
+		                            magic_enum::enum_name(fields[0].second.id()));
 	}
 	if (fields[1].first != "type") {
 		throw InvalidInputException("'schema' expects the second field of the struct to be called 'type'");
 	}
 	if (fields[1].second.id() != LogicalTypeId::VARCHAR) {
 		throw InvalidInputException("'schema' expects the 'type' field to be of type VARCHAR, not %s",
-		                            LogicalTypeIdToString(fields[1].second.id()));
+		                            magic_enum::enum_name(fields[1].second.id()));
 	}
 	if (fields[2].first != "default_value") {
 		throw InvalidInputException("'schema' expects the third field of the struct to be called 'default_value'");
@@ -328,10 +328,10 @@ static vector<MultiFileColumnDefinition> ParseSchemaMap(ClientContext &context, 
 	if (schema_value.type().id() != LogicalTypeId::MAP) {
 		if (is_root) {
 			throw InvalidInputException("'schema' expects a value of type MAP, not %s",
-			                            LogicalTypeIdToString(schema_value.type().id()));
+			                            magic_enum::enum_name(schema_value.type().id()));
 		}
 		throw BinderException("'schema' 'children' expects a value of type MAP, not %s",
-		                      LogicalTypeIdToString(schema_value.type().id()));
+		                      magic_enum::enum_name(schema_value.type().id()));
 	}
 	auto &map_type = schema_value.type();
 	auto &key_type = MapType::KeyType(map_type);
@@ -341,7 +341,7 @@ static vector<MultiFileColumnDefinition> ParseSchemaMap(ClientContext &context, 
 		if (key_type.id() != LogicalTypeId::INTEGER && key_type.id() != LogicalTypeId::VARCHAR) {
 			throw InvalidInputException(
 			    "'schema' expects the value type of the map to be either INTEGER or VARCHAR, not %s",
-			    LogicalTypeIdToString(key_type.id()));
+			    magic_enum::enum_name(key_type.id()));
 		}
 	} else if (key_type != root_key_type) {
 		throw BinderException("'schema' 'children' key type must match the root schema key type %s, not %s",
@@ -361,7 +361,7 @@ vector<MultiFileColumnDefinition> MultiFileReader::ParseSchemaOption(ClientConte
                                                                      const Value &schema_value) {
 	if (schema_value.type().id() != LogicalTypeId::MAP) {
 		throw InvalidInputException("'schema' expects a value of type MAP, not %s",
-		                            LogicalTypeIdToString(schema_value.type().id()));
+		                            magic_enum::enum_name(schema_value.type().id()));
 	}
 	return ParseSchemaMap(context, schema_value, MapType::KeyType(schema_value.type()), true);
 }

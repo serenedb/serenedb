@@ -1,6 +1,6 @@
 #include "iresearch/json/json_structure.hpp"
 
-#include "iresearch/common/enum_util.hpp"
+#include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/logical_type_info.hpp"
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/formats/value_parsers.hpp"
@@ -473,7 +473,7 @@ bool JSONStructureNode::EliminateCandidateFormats(const idx_t vec_count, Vector 
 			success = TryParse<TryParseTimeStamp, timestamp_t>(string_vector, format, vec_count);
 			break;
 		default:
-			throw InternalException("No date/timestamp formats for %s", EnumUtil::ToString(type));
+			throw InternalException("No date/timestamp formats for %s", magic_enum::enum_name(type));
 		}
 
 		if (success) {
@@ -626,7 +626,7 @@ static void WriteStructure(const JSONStructureNode &node, JSONStringWriter &writ
 		writer.EndObject();
 		return;
 	default:
-		writer.String(EnumUtil::ToChars(desc.type));
+		writer.String(magic_enum::enum_name(desc.type));
 		return;
 	}
 }

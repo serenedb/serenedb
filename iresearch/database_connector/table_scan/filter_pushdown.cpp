@@ -8,7 +8,6 @@
 #include "iresearch/planner/expression/bound_operator_expression.hpp"
 #include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/planner/filter/table_filter_functions.hpp"
-#include "iresearch/common/enum_util.hpp"
 #include "iresearch/common/string_util.hpp"
 
 #include "iresearch/database_connector/query/query_writer.hpp"

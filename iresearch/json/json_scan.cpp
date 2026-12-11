@@ -4,7 +4,6 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/query_result.hpp"
 
-#include "iresearch/common/enum_util.hpp"
 #include "iresearch/common/multi_file/multi_file_reader.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/serializer/serializer.hpp"

@@ -40,6 +40,7 @@ SOURCE = "duckdb"
 DATA = "${TEST_RESOURCES}/" + SOURCE
 DATA_ROOTS = ("data/", "test/", "benchmark/", "extension/")
 LARGE_FILE = 500 * 1024
+SLOWED_ENV = ("TEST_MAX_EXECUTION_TIME",)
 ENGINE_LABELS = {"pg": "postgres", "duck": "duckdb", "sdb": "serenedb"}
 
 TEST_SUFFIXES = (".test", ".test_slow")
@@ -1599,6 +1600,10 @@ class Converter:
     def on_test_env(self, r):
         name, default = r.params[0], " ".join(r.params[1:])
         self.env[name] = self.keywords(default, r.line)
+        if name in SLOWED_ENV:
+            self.env[name] += " * ${SDB_SLOWDOWN}"
+            self.change(r.line, f"`test-env {name}`: its default times the config's slowdown")
+            return []
         self.change(r.line, f"`test-env {name}`: substituted with its default")
         return []
 

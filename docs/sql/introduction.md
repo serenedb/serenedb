@@ -37,7 +37,7 @@ You can enter this into the shell with the line breaks. The command is not termi
 
 <DocCallout type="tip">
 
-White space (i.e., spaces, tabs and newlines) can be used freely in SQL commands. That means you can type the command aligned differently than above, or even all on one line. Two dash characters (`--`) introduce comments. Whatever follows them is ignored up to the end of the line. SQL is case-insensitive about keywords and identifiers. When returning identifiers, [their original cases are preserved](../compatibility/keywords_and_identifiers.md#rules-for-case-sensitivity).
+White space (i.e., spaces, tabs and newlines) can be used freely in SQL commands. That means you can type the command aligned differently than above, or even all on one line. Two dash characters (`--`) introduce comments. Whatever follows them is ignored up to the end of the line. SQL is case-insensitive about keywords and unquoted identifiers, and an unquoted identifier [folds to lowercase](../reference/sql/identifiers-and-keywords.md#rules-for-case-sensitivity).
 
 </DocCallout>
 

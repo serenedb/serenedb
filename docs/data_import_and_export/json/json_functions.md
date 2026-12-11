@@ -25,7 +25,7 @@ For example:
 <SqlLogicTest id="data_import_and_export/json/json_functions/example_001" />
 
 <DocCallout type="attention">
-SereneDB's JSON data type uses [0-based indexing](../../data_import_and_export/json/overview.md#indexing).
+SereneDB's JSON data type uses [0-based indexing](../../data/formats/json.md#indexing).
 </DocCallout>
 
 The examples below use this dataset:
@@ -46,7 +46,7 @@ The operators chain, so a nested array comes back as `JSON`:
 
 <SqlLogicTest id="data_import_and_export/json/json_functions/example_006" />
 
-Index into an array with an integer ([0-based](../../data_import_and_export/json/overview.md#indexing)); negative indices count from the end:
+Index into an array with an integer ([0-based](../../data/formats/json.md#indexing)); negative indices count from the end:
 
 <SqlLogicTest id="data_import_and_export/json/json_functions/example_007" />
 
@@ -107,7 +107,7 @@ The JSONPath syntax separates fields with a `.`, and accesses array elements wit
 
 <SqlLogicTest id="data_import_and_export/json/json_functions/example_018" />
 
-Note that SereneDB's JSON data type uses [0-based indexing](../../data_import_and_export/json/overview.md#indexing).
+Note that SereneDB's JSON data type uses [0-based indexing](../../data/formats/json.md#indexing).
 
 JSONPath is more expressive, and can also access from the back of lists:
 

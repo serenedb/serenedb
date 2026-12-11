@@ -26,8 +26,8 @@
 // reset cost is included, not hidden by an artificially fresh vector.
 //
 // Build (from build_perf):
-//   ninja serenedb-bench-micro
-//   SDB_BENCH_ROWS=2000000 ./bin/serenedb-bench-micro columnstore_vs_duckdb
+//   ninja serenedb
+//   SDB_BENCH_ROWS=2000000 ./bin/serenedb bench-micro columnstore_vs_duckdb
 //
 // build_perf is RelWithDebInfo/-O3: correct for A/B deltas; re-run headline
 // absolute numbers under the `bench` preset before publishing a claim.

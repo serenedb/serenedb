@@ -2,7 +2,7 @@
 
 #include "iresearch/catalog/catalog.hpp"
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
-#include "iresearch/common/enum_util.hpp"
+#include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/parser/keyword_helper.hpp"
@@ -84,9 +84,9 @@ string TriggerCatalogEntry::ToSQL() const {
 	ss << "CREATE TRIGGER ";
 	ss << SQLIdentifier(name);
 	ss << " ";
-	ss << EnumUtil::ToString(timing);
+	ss << magic_enum::enum_name(timing);
 	ss << " ";
-	ss << EnumUtil::ToString(event_type);
+	ss << magic_enum::enum_name(event_type);
 	if (event_type == TriggerEventType::UPDATE_EVENT && !columns.empty()) {
 		ss << " OF ";
 		for (idx_t i = 0; i < columns.size(); i++) {
@@ -107,7 +107,7 @@ string TriggerCatalogEntry::ToSQL() const {
 			ss << " OLD TABLE AS " << SQLIdentifier(referencing_old_table);
 		}
 	}
-	ss << " FOR EACH " << EnumUtil::ToString(for_each);
+	ss << " FOR EACH " << magic_enum::enum_name(for_each);
 	ss << " " << trigger_action->ToString();
 	ss << ";";
 	return ss.str();

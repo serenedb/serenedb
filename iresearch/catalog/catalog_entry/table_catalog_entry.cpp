@@ -6,7 +6,7 @@
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/enum_util.hpp"
+#include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/logical_type_info.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/execution/expression_executor.hpp"
@@ -185,7 +185,7 @@ string TableCatalogEntry::ColumnsToSQL(const ColumnList &columns, const vector<u
 			for (auto check_mode : pk_columns.at(column.Logical())) {
 				ss << " PRIMARY KEY";
 				if (check_mode != ConstraintCheckMode::DEFAULT) {
-					ss << " " << EnumUtil::ToString(check_mode);
+					ss << " " << magic_enum::enum_name(check_mode);
 				}
 			}
 		}
@@ -194,7 +194,7 @@ string TableCatalogEntry::ColumnsToSQL(const ColumnList &columns, const vector<u
 			for (auto check_mode : unique_columns.at(column.Logical())) {
 				ss << " UNIQUE";
 				if (check_mode != ConstraintCheckMode::DEFAULT) {
-					ss << " " << EnumUtil::ToString(check_mode);
+					ss << " " << magic_enum::enum_name(check_mode);
 				}
 			}
 		}

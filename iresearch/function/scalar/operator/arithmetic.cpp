@@ -6,7 +6,7 @@
 #include "iresearch/function/scalar_function.hpp"
 #include "iresearch/main/settings.hpp"
 
-#include "iresearch/common/enum_util.hpp"
+#include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/bignum.hpp"
 #include "iresearch/common/operator/add.hpp"
 #include "iresearch/common/operator/interpolate.hpp"
@@ -664,8 +664,8 @@ ScalarFunction AddFunction::GetFunction(const LogicalType &left_type, const Logi
 		break;
 	}
 	// LCOV_EXCL_START
-	throw NotImplementedException("AddFunction for types %s, %s", EnumUtil::ToString(left_type.id()),
-	                              EnumUtil::ToString(right_type.id()));
+	throw NotImplementedException("AddFunction for types %s, %s", magic_enum::enum_name(left_type.id()),
+	                              magic_enum::enum_name(right_type.id()));
 	// LCOV_EXCL_STOP
 }
 
@@ -1018,8 +1018,8 @@ ScalarFunction SubtractFunction::GetFunction(const LogicalType &left_type, const
 		break;
 	}
 	// LCOV_EXCL_START
-	throw NotImplementedException("SubtractFun for types %s, %s", EnumUtil::ToString(left_type.id()),
-	                              EnumUtil::ToString(right_type.id()));
+	throw NotImplementedException("SubtractFun for types %s, %s", magic_enum::enum_name(left_type.id()),
+	                              magic_enum::enum_name(right_type.id()));
 	// LCOV_EXCL_STOP
 }
 

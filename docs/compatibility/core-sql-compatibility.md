@@ -324,13 +324,13 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | convert        | No            |                           |
 | convert_from   | Partial       | Converts from `UTF8`, `SQL_ASCII` and `LATIN1`; any other valid encoding raises `default conversion function ... does not exist` |
 | convert_to     | Partial       | Converts to `UTF8`, `SQL_ASCII` and `LATIN1`; any other valid encoding raises `default conversion function ... does not exist` |
-| encode         | Yes           |                           |
-| decode         | Yes           |                           |
+| encode         | Partial       | Format names are case-sensitive: `'Base64'` is refused |
+| decode         | Partial       | No `escape` format, `hex` refuses whitespace between bytes, and format names are case-sensitive |
 
 #### Bit
 | Feature       | Support State | Details |
 |---------------|---------------|---------|
-| \|\|          | Yes           |         |
+| \|\|          | Partial       | Returns `text`: `B'10' \|\| B'01'` is the text `1001` |
 | &             | Yes           |         |
 | \|            | Yes           |         |
 | #             | Yes           |         |
@@ -373,28 +373,28 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 #### Date/Time
 | Feature                | Support State | Details                  |
 |------------------------|---------------|--------------------------|
-| +                      | Yes           |                          |
-| -                      | Yes           |                          |
+| +                      | Partial       | Adding an interval with a negative part to a `TIMESTAMPTZ` applies the time before the months and days, so near the end of a month the result can differ by a day |
+| -                      | Partial       | Subtracting an interval from a `TIMESTAMPTZ` applies the time before the months and days, so near the end of a month the result can differ by a day |
 | *                      | Yes           |                          |
 | /                      | Yes           |                          |
 | age                    | Yes           |                          |
-| clock_timestamp        | Yes           |                          |
-| pg_sleep_for           | Yes           | Also `pg_sleep_until`    |
+| clock_timestamp        | Partial       | Returns the start time of the transaction, as `now()` does |
+| pg_sleep_for           | Partial       | Also `pg_sleep_until`, which counts from the start of the transaction, so later in a transaction it sleeps past the given time |
 | current_date           | Yes           |                          |
-| current_time           | Yes           |                          |
-| current_timestamp      | Yes           |                          |
-| date_add               | Yes           | possible with +          |
-| date_bin               | Yes           |                          |
+| current_time           | Partial       | A precision is not accepted: `current_time(2)` fails |
+| current_timestamp      | Partial       | A precision is not accepted: `current_timestamp(3)` fails |
+| date_add               | Partial       | possible with +. The form with a time zone, `date_add(timestamptz, interval, text)`, is missing |
+| date_bin               | Partial       | `timestamp` only: no `timestamptz` form |
 | date_part              | Yes           | Returns `bigint` for every part but `epoch` and `julian`, where PostgreSQL returns `double precision`: `second` is whole seconds, so `date_part('second', TIMESTAMP '2020-01-01 12:00:00.5')` is `0`, not `0.5` |
 | date_subtract          | Yes           |                          |
 | date_trunc             | Yes           |                          |
 | extract                | Yes           | `pg_catalog.extract(field, source)` returns `numeric`. An infinite source gives `NULL` where PostgreSQL gives `Infinity`, `julian` of a timestamp has 20 fractional digits, and a field that is not a constant gives six fractional digits |
-| isfinite               | Yes           |                          |
+| isfinite               | Partial       | No `interval` form       |
 | justify_days           | Yes           |                          |
 | justify_hours          | Yes           |                          |
 | justify_interval       | Yes           |                          |
-| localtime              | Yes           |                          |
-| localtimestamp         | Yes           |                          |
+| localtime              | Partial       | A precision is not accepted: `localtime(1)` fails |
+| localtimestamp         | Partial       | A precision is not accepted: `localtimestamp(0)` fails |
 | make_date              | Yes           |                          |
 | make_interval          | Yes           |                          |
 | make_time              | Yes           |                          |
@@ -402,7 +402,7 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | make_timestamptz       | Yes           | With time zone name      |
 | now                    | Yes           |                          |
 | statement_timestamp    | Yes           |                          |
-| timeofday              | Yes           |                          |
+| timeofday              | Partial       | Returns the start time of the transaction in whole seconds, in the session's time zone but labelled `UTC` |
 | timestamp              | Yes           | Also `timestamptz`: the casts as functions, and `timestamp(value, precision)` rounds to the precision |
 | transaction_timestamp  | Yes           |                          |
 | to_timestamp           | Yes               |                          |
@@ -815,7 +815,7 @@ The `jsonb` type is a `json` value that keeps its text as written (see [`jsonb`]
 | getpgusername                      | Yes           |  |
 | pg_basetype                        | Yes           |  |
 | pg_collation_for                   | Yes           | An untyped string literal is `text`, so it has the default collation |
-| system_user                        | Yes           | Also the `SYSTEM_USER` keyword. The [authentication method](../security/client_authentication.md) and the role, for example `scram-sha-256:alice`; `NULL` for a connection a `trust` rule admits and for the HTTP API |
+| system_user                        | Yes           | Also the `SYSTEM_USER` keyword. The [authentication method](../security/client_authentication.md) and the role, for example `scram-sha-256:alice`; `NULL` for a login a `trust` rule admits |
 | pg_get_keywords                    | Yes           | Lists the keywords of SereneDB's parser, among them `pivot` and `qualify`, which PostgreSQL does not reserve. A word the parser takes both as a column name and as a type or function name, such as `struct`, is listed once, as unreserved. `barelabel` and `baredesc` are `NULL`: the parser does not say which keywords can be a bare column label |
 | pg_table_is_visible                | Yes           | Also `pg_type_is_visible` and `pg_function_is_visible`. Functions are compared by name, not by argument types |
 | obj_description                    | Yes           | Also `col_description`. Built-in types, functions and schemas have no description, so they return `NULL` |
@@ -859,7 +859,7 @@ Even where a feature is supported, SereneDB intentionally diverges from PostgreS
 
 ### Floating-Point Arithmetic
 
-A division by zero raises a `Division by zero` error with SQLSTATE `22012`, as in PostgreSQL, `'NaN'::float8 / 0` is `NaN`, and operations involving infinity values follow the [IEEE Standard for Floating-Point Arithmetic (IEEE 754)](https://en.wikipedia.org/wiki/IEEE_754) on both engines. `exp` and `power` raise `value out of range: overflow` or `underflow` when a finite argument gives a result beyond the double range or one that rounds to zero, as PostgreSQL does. One case differs: `+`, `-`, `*` and `/` on floats return `Infinity` when the result overflows, where PostgreSQL raises the overflow error. [`SET ieee_floating_point_ops = true`](../configuration/pragmas.md#ieee-floating-point-operation-semantics) makes a division by zero return `Infinity`, `NaN` or `-Infinity` instead. In SereneDB:
+A division by zero raises a `Division by zero` error with SQLSTATE `22012`, as in PostgreSQL, `'NaN'::float8 / 0` is `NaN`, and operations involving infinity values follow the [IEEE Standard for Floating-Point Arithmetic (IEEE 754)](https://en.wikipedia.org/wiki/IEEE_754) on both engines. `exp` and `power` raise `value out of range: overflow` or `underflow` when a finite argument gives a result beyond the double range or one that rounds to zero, as PostgreSQL does. One case differs: `+`, `-`, `*` and `/` on floats return `Infinity` when the result overflows, where PostgreSQL raises the overflow error. [`SET ieee_floating_point_ops = true`](../reference/settings.md#ieee-floating-point-operation-semantics) makes a division by zero return `Infinity`, `NaN` or `-Infinity` instead. In SereneDB:
 
 <SqlLogicTest id="sql/dialect/postgresql_compatibility/example_001" />
 
@@ -914,7 +914,7 @@ The rule works both ways: a table created with a quoted name is not found under 
 
 Case insensitivity therefore only works if you never quote identifiers with different cases. Column names follow the same rule; aliases inside one query, such as the output columns of a subquery, match regardless of case.
 
-`serenedb shell` behaves differently: identifiers are case-insensitive everywhere, even when quoted, and keep the case they were created with. A server session gets the same with the [`preserve_identifier_case` option](../configuration/overview.md), under which the scripts above complete successfully:
+`serenedb shell` follows the same rules. With the [`preserve_identifier_case` option](../reference/settings.md) set to `true`, unquoted names keep the case they are written in and match only in that case, so the scripts above complete successfully:
 
 <SqlLogicTest id="sql/dialect/postgresql_compatibility/preserved_case_tables/example_007" />
 
@@ -968,7 +968,7 @@ Unlike PostgreSQL's `regexp_substr` function, SereneDB's `regexp_extract` return
 
 #### `date_part` Function
 
-Most parts extracted by the [`date_part` function](../sql/functions/datepart.md) are returned as integers. Since there are no infinite integer values in SereneDB, `NULL`s are returned for infinite timestamps:
+Most parts extracted by the [`date_part` function](../reference/sql/functions/date-and-time.md#date_part) are returned as integers. Since there are no infinite integer values in SereneDB, `NULL`s are returned for infinite timestamps:
 
 <SqlLogicTest id="sql/dialect/postgresql_compatibility/example_016" />
 

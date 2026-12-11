@@ -15,6 +15,7 @@
 #include "iresearch/common/types/timestamp.hpp"
 #include "iresearch/common/time_point.hpp"
 #include <functional>
+#include <magic_enum/magic_enum.hpp>
 #include <span>
 
 namespace duckdb {
@@ -470,3 +471,28 @@ public:
 	                    const std::function<void(void)> &retry_cb);
 };
 } // namespace duckdb
+
+namespace magic_enum {
+
+template <>
+constexpr customize::customize_t customize::enum_name<duckdb::RequestType>(duckdb::RequestType value) noexcept {
+	switch (value) {
+	case duckdb::RequestType::GET_REQUEST:
+		return "GET";
+	case duckdb::RequestType::PUT_REQUEST:
+		return "PUT";
+	case duckdb::RequestType::HEAD_REQUEST:
+		return "HEAD";
+	case duckdb::RequestType::DELETE_REQUEST:
+		return "DELETE";
+	case duckdb::RequestType::POST_REQUEST:
+		return "POST";
+	case duckdb::RequestType::OPTIONS_REQUEST:
+		return "OPTIONS";
+	case duckdb::RequestType::PATCH_REQUEST:
+		return "PATCH";
+	}
+	return default_tag;
+}
+
+} // namespace magic_enum

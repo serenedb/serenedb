@@ -62,7 +62,7 @@ When querying many files with filter conditions, performance can be improved by 
 
 ### More Tips on Reading and Writing Parquet Files
 
-For tips on reading and writing Parquet files, see the [Parquet Tips page](../../data_import_and_export/parquet/tips.md).
+For tips on reading and writing Parquet files, see [Read and Write Parquet Files with SQL](../../data/formats/parquet.md).
 
 ## Loading CSV Files
 

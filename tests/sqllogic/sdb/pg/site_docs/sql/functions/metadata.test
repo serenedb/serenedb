@@ -22,7 +22,7 @@ statement ok
 DROP SECRET IF EXISTS demo_secret;
 
 statement ok
-CREATE SECRET demo_secret (TYPE s3, KEY_ID 'k', SECRET 's');
+CREATE SECRET demo_secret (TYPE s3, KEY_ID 'k', SECRET 's', SCOPE 's3://sdb-docs-metadata-demo');
 
 statement ok
 CREATE OR REPLACE JOB demo_job AFTER 1 HOUR AS SELECT count(*) FROM metadata_demo;
@@ -358,3 +358,8 @@ statement ok
 SELECT tid, thread_name, len(frames) AS depth
 FROM sdb_stack_trace()
 ORDER BY depth DESC;
+
+# DOCS_TEST_END
+
+statement ok
+DROP SECRET demo_secret;

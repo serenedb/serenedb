@@ -11,7 +11,7 @@ split: headings
 - 🟡 Supported, with the differences described in Details
 - 🔴 Not supported: the type is in `pg_type` and its name resolves (`'point'::regtype`, `format_type(600, NULL)`), but no value, cast or column can use it
 
-The array type of each type, `<type>[]`, has the same support as the type, and the column shorthands `smallserial`, `serial` and `bigserial` work as in PostgreSQL. An array type has a fixed number of dimensions, where a PostgreSQL array type takes any: `int4[]` holds one-dimensional arrays and `int4[][]` two-dimensional ones, so `'{{1,2},{3,4}}'::int4[]`, or a two-dimensional array a client sends for an `int4[]` parameter, is an error. As in PostgreSQL, a call of a type's name with one argument, such as `int4('42')` or `text(123)`, is a cast to that type when no function of that name takes the argument. Pseudo-types such as `anyelement`, `record` and `trigger` are listed for function signatures and, as in PostgreSQL, hold no values. Besides these types, SereneDB has types of its own, such as [`VARIANT`](../sql/data_types/variant.md), [`MAP`](../sql/data_types/map.md) and [`UNION`](../sql/data_types/union.md).
+The array type of each type, `<type>[]`, has the same support as the type, and the column shorthands `smallserial`, `serial` and `bigserial` work as in PostgreSQL. An array type has a fixed number of dimensions, where a PostgreSQL array type takes any: `int4[]` holds one-dimensional arrays and `int4[][]` two-dimensional ones, so `'{{1,2},{3,4}}'::int4[]`, or a two-dimensional array a client sends for an `int4[]` parameter, is an error. A call of a type's name with one argument, such as `int4('42')` or `text(123)`, is not a cast and fails: write `CAST('42' AS int4)` or `'42'::int4`. The exceptions are `date`, `interval` and `json`, whose calls return the value, such as `date('2020-01-01')`. Pseudo-types such as `anyelement`, `record` and `trigger` are listed for function signatures and, as in PostgreSQL, hold no values. Besides these types, SereneDB has types of its own, such as [`VARIANT`](../sql/data_types/variant.md), [`MAP`](../sql/data_types/map.md) and [`UNION`](../sql/data_types/union.md).
 
 Values of `money`, `xml`, the geometric types and the range types cast to `json`, where PostgreSQL refuses the cast, and `to_json`, `json_build_object` and `COPY ... (FORMAT JSON)` write them in the form the cast gives: an amount as a number, such as `12.34`, an `xml` value as a string, a geometric value or a range as an object of its fields, such as `{"x":1.0,"y":2.0}` for `point '(1,2)'`, and a multirange as an array of such objects. PostgreSQL's `to_json` writes the text form of a `money`, geometric or range value instead, such as `"$12.34"` or `"(1,2)"`.
 
@@ -24,7 +24,7 @@ The coordinates of the geometric types print as `float8` values do, so `point(1e
 | Type                         | Support State | Details |
 |------------------------------|---------------|---------|
 | aclitem                      | 🟢            |         |
-| bit                          | 🟡            | A length is not enforced: `'1011'::bit(3)` stays `1011`. A bit string holds at least one bit: `B''` reads as `0`. |
+| bit                          | 🟡            | A length is not enforced: `'1011'::bit(3)` stays `1011`. |
 | bool                         | 🟢            | `boolean` |
 | box                          | 🟡            | The comparison operators such as `=` and `<` compare the corners one by one, where PostgreSQL compares areas, so `box '(1,1),(0,0)' = box '(2,2),(1,1)'` is false. `ORDER BY`, `DISTINCT` and `GROUP BY` use the same comparison, where PostgreSQL refuses them. A column of this type cannot be indexed. |
 | bpchar                       | 🟡            | `character(n)`: trailing blanks count in comparisons and in `length()`, so `'a '::char(2) = 'a'::char(2)` is false. |
@@ -33,11 +33,11 @@ The coordinates of the geometric types print as `float8` values do, so `point(1e
 | cid                          | 🟢            |         |
 | cidr                         | 🟡            | A column of this type cannot be a `PRIMARY KEY` or `UNIQUE` column, and only an [inverted index](../sql/indexes/inverted/index.md) indexes it. `min` and `max` of a `cidr` column return `cidr`, where PostgreSQL returns `inet`. Parquet files hold a value as text, such as `10.0.0.0/8`. |
 | circle                       | 🟡            | The comparison operators such as `=` and `<` compare the center and then the radius, where PostgreSQL compares areas, so `circle '<(0,0),1>' = circle '<(5,5),1>'` is false. `ORDER BY`, `DISTINCT` and `GROUP BY` use the same comparison, where PostgreSQL refuses them. A column of this type cannot be indexed. |
-| date                         | 🟡            | A date before year 1 is read in the form `'0001-12-31 (BC)'` instead of `'0001-12-31 BC'`, and a cast to `text` gives that form. |
+| date                         | 🟡            | A date before year 1 is read in both forms, `'0044-03-15 BC'` and `'0044-03-15 (BC)'`. A result column shows it as an astronomical year, where 1 BC is year 0: `-0043-03-15`. A cast to `text` gives `0044-03-15 (BC)`. |
 | datemultirange               | 🟡            | A column of this type cannot be indexed, nor be a `PRIMARY KEY` or `UNIQUE` column. |
 | daterange                    | 🟡            | A column of this type cannot be indexed, nor be a `PRIMARY KEY` or `UNIQUE` column. |
-| float4                       | 🟡            | `real`: a value out of range becomes `Infinity` or `0` instead of an error, so `'1e40'::float4` is `Infinity`. A whole number prints without an exponent, so `1000000::float4` is `1000000` where PostgreSQL prints `1e+06`. A cast to `text` spells infinity and NaN `inf` and `nan` where PostgreSQL writes `Infinity` and `NaN`. |
-| float8                       | 🟡            | `double precision`: a value out of range becomes `Infinity` or `0` instead of an error, so `'1e400'::float8` and `1e308::float8 * 10` are `Infinity`. Hexadecimal input such as `'0x10'::float8` is not accepted. A whole number prints without an exponent, so `1e15::float8` is `1000000000000000` where PostgreSQL prints `1e+15`; other values print in their shortest form, so `0.0001::float8` is `1e-04`. A cast to `text` spells infinity and NaN `inf` and `nan` where PostgreSQL writes `Infinity` and `NaN`. |
+| float4                       | 🟡            | `real`: a value out of range becomes `Infinity` or `0` instead of an error, so `'1e40'::float4` is `Infinity`. A whole number prints without an exponent, so `1000000::float4` is `1000000` where PostgreSQL prints `1e+06`. |
+| float8                       | 🟡            | `double precision`: a value out of range becomes `Infinity` or `0` instead of an error, so `'1e400'::float8` and `1e308::float8 * 10` are `Infinity`. Hexadecimal input such as `'0x10'::float8` is not accepted. A whole number prints without an exponent, so `1e15::float8` is `1000000000000000` where PostgreSQL prints `1e+15`; other values print in their shortest form, so `0.0001::float8` is `1e-04`. |
 | gtsvector                    | 🔴            |         |
 | inet                         | 🟡            | A column of this type cannot be a `PRIMARY KEY` or `UNIQUE` column, and only an [inverted index](../sql/indexes/inverted/index.md) indexes it. `concat`, `format` and `array_to_string` print an address with its netmask, as a cast to `text` does (`10.0.0.1/32`), where PostgreSQL prints `10.0.0.1`. Parquet files hold a value as text, such as `10.1.2.3/8`. |
 | int2                         | 🟢            | `smallint` |
@@ -100,7 +100,7 @@ The coordinates of the geometric types print as `float8` values do, so `point(1e
 | tsvector                     | 🔴            |         |
 | txid_snapshot                | 🔴            |         |
 | uuid                         | 🟢            |         |
-| varbit                       | 🟡            | A length such as `varbit(3)` is not accepted. A bit string holds at least one bit, as for `bit`. |
+| varbit                       | 🟡            | A length such as `varbit(3)` is not accepted. |
 | varchar                      | 🟡            | A length is not enforced: `'abc'::varchar(2)` stays `abc`. |
 | xid                          | 🟢            |         |
 | xid8                         | 🟢            |         |

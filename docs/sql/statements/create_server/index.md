@@ -11,14 +11,14 @@ import DocCallout from "@site/src/components/DocCallout";
 
 A **foreign server** names a remote database — ClickHouse or PostgreSQL — or a database on disk — the directory of a SereneDB database — together with what is needed to reach it, and stores that definition in the catalog. Once created, the server is a catalog you query like any other: `server_name.schema.table`.
 
-The difference from [`ATTACH`](../attach/index.md) is persistence and access control. An attachment is session-level state that disappears when the server process restarts, and it carries no privileges of its own. A foreign server is **catalog DDL**: it survives restart, re-connects automatically on boot, has an owner, and is protected by `USAGE` privileges.
+The difference from [`ATTACH`](../attach/index.md) is persistence and access control. An attachment lasts until `DETACH` or a restart of the server, and only superusers can query it. A foreign server is **catalog DDL**: it survives restart, re-connects automatically on boot, has an owner, and is protected by `USAGE` privileges.
 
 | | [`ATTACH`](../attach/index.md) | `CREATE SERVER` |
 |---|---|---|
-| Survives restart | No — re-attach every session | Yes — replayed on boot |
+| Survives restart | No — attach again after a restart | Yes — replayed on boot |
 | Credentials | In the connection string | In the server's `OPTIONS` |
 | Owner | None | The creating role |
-| Access control | None | `USAGE` on the server |
+| Access control | Superusers only | `USAGE` on the server |
 | Catalog visibility | `SHOW DATABASES` | `pg_foreign_server` + `SHOW DATABASES` |
 
 ## `CREATE SERVER`
@@ -47,9 +47,9 @@ The wrapper name selects the connector. Four are implemented:
 
 | `FOREIGN DATA WRAPPER` | Connects to |
 |---|---|
-| `clickhouse_fdw` | ClickHouse, over its native protocol |
+| `clickhouse_fdw` | [ClickHouse](../../../integrations/databases/clickhouse.md), over its native protocol |
 | `iceberg_fdw` | An Iceberg REST catalog; its options and authentication are on [Iceberg Catalog Authentication](../../../configuration/iceberg_authentication.md) |
-| `postgres_fdw` | PostgreSQL, over the wire protocol |
+| `postgres_fdw` | [PostgreSQL](../../../integrations/databases/postgresql.md), over the wire protocol |
 | `serenedb_fdw` | A database in the server directory of another SereneDB server, read-only; see [Read-only SereneDB databases](#read-only-serenedb-databases) |
 
 Any other wrapper name is rejected at `CREATE SERVER` time.
@@ -75,7 +75,7 @@ Common keys, with the aliases each connector accepts:
 | `database` | `dbname`, `db` | Remote database |
 | `secure` | `ssl` (ClickHouse) | Use TLS |
 
-Keys beyond this list are passed through to the connector, so any connection parameter the underlying connector understands (for example `sslpassword`, `connect_timeout`) can be set the same way. An option the connector does not recognize surfaces as a connection error at `CREATE SERVER`. A `clickhouse_fdw` server also takes `compression` (`none`, `zstd` or `lz4`), and takes every option it leaves out from the unnamed `clickhouse` [secret](../../../configuration/secrets_manager.md#clickhouse-secrets), when there is one.
+A `postgres_fdw` server passes keys beyond this list on to its PostgreSQL connection, so a connection parameter such as `sslpassword` or `connect_timeout` can be set the same way. An option the connector does not recognize fails `CREATE SERVER`, such as `Unrecognized ClickHouse connection option "sslpassword"` from `clickhouse_fdw`. A `clickhouse_fdw` server also takes `compression` (`none`, `zstd` or `lz4`), and takes every option it leaves out from the unnamed `clickhouse` [secret](../../../configuration/secrets_manager.md#clickhouse-secrets), when there is one.
 
 Values are stored verbatim and are not parsed further, so a value containing spaces (`password 'pass word'`) round-trips intact.
 
@@ -119,7 +119,7 @@ INSERT INTO orders.staging.import VALUES (1, 'first');
 
 Filter pushdown applies as it does for an attachment: equality, `IN` and other supported predicates are translated into the remote query rather than filtered locally. A predicate the connector cannot translate, such as one comparing a PostgreSQL enum column with a constant, is filtered locally.
 
-To see the queries sent to the remote, enable the `PostgresQueryLog` or `ClickHouseQueryLog` [log type](../../../configuration/logging/index.md#list-of-available-log-types) with the `memory` [log storage](../../../configuration/logging/index.md#log-storages), and read them, with their durations, from `sdb_logs_parsed`. The server logs to `stdout` by default, which `sdb_logs_parsed` cannot read. Both choices apply to the whole server: until `CALL enable_logging(storage = 'stdout')` switches back, its log holds only this log type, in memory.
+To see the queries sent to the remote, enable the `PostgresQueryLog` or `ClickHouseQueryLog` [log type](../../../configuration/logging/index.md#list-of-available-log-types) with the `memory` [log storage](../../../configuration/logging/index.md#log-storages), and read them, with their durations, from `sdb_logs_parsed`. The server logs to `stdout` by default, which `sdb_logs_parsed` cannot read. Both choices apply to the whole server: until `CALL enable_logging(storage = 'stdout')` switches back, its log holds only this log type, in memory. [ClickHouse query log](../../../integrations/databases/clickhouse.md#clickhouse-query-log) shows the rows it records.
 
 ```sql
 CALL enable_logging('ClickHouseQueryLog', storage = 'memory');
@@ -263,7 +263,7 @@ GRANT USAGE ON FOREIGN SERVER analytics TO analyst;
 REVOKE USAGE ON FOREIGN SERVER analytics FROM analyst;
 ```
 
-Without it, a query through the server fails with `permission denied for foreign server analytics`. `USAGE` is the only privilege the object accepts — `GRANT SELECT ON FOREIGN SERVER …` is rejected as an invalid privilege type.
+Without it, a query through the server fails as if the server's tables didn't exist: `Table with name "analytics.events.clicks" does not exist because schema "analytics.events" does not exist`. `USAGE` is the only privilege the object accepts — `GRANT SELECT ON FOREIGN SERVER …` is rejected as an invalid privilege type.
 
 A superuser lets another role create servers by granting `USAGE` on a wrapper; the grant holds in the database where it is made, and `pg_foreign_data_wrapper.fdwacl` shows it. The role owns the servers it creates, and revoking the grant stops new servers without touching existing ones:
 
@@ -308,7 +308,7 @@ The `USAGE` check is enforced wherever the server is referenced, including from 
 
 ## See also
 
-- [`ATTACH` and `DETACH`](../attach/index.md) — the session-level, non-persistent alternative
+- [`ATTACH` and `DETACH`](../attach/index.md) — the alternative that lasts until `DETACH` or a restart
 - [`GRANT`](../grant/index.md) · [`REVOKE`](../revoke/index.md) · [Privileges](../../../security/privileges.md)
-- [PostgreSQL integration](../../../cookbook/database_integration/postgres.md)
+- [Query other databases](../../../integrations/databases/index.md), with the pages on [PostgreSQL](../../../integrations/databases/postgresql.md) and [ClickHouse](../../../integrations/databases/clickhouse.md)
 - [Indexing External Data](../../indexes/inverted/external-data.md) — building a search index over a foreign server's tables

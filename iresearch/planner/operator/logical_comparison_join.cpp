@@ -1,6 +1,6 @@
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
-#include "iresearch/common/enum_util.hpp"
+#include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/type_visitor.hpp"
 
 namespace duckdb {
@@ -11,7 +11,7 @@ LogicalComparisonJoin::LogicalComparisonJoin(JoinType join_type, LogicalOperator
 
 InsertionOrderPreservingMap<string> LogicalComparisonJoin::ParamsToString() const {
 	InsertionOrderPreservingMap<string> result;
-	result["Join Type"] = EnumUtil::ToChars(join_type);
+	result["Join Type"] = magic_enum::enum_name(join_type);
 
 	string conditions_info;
 	for (idx_t i = 0; i < conditions.size(); i++) {

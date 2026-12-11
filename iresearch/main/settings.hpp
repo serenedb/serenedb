@@ -11,7 +11,32 @@
 #include "iresearch/catalog/role_graph.hpp"
 #include "iresearch/main/setting_info.hpp"
 #include "iresearch/common/enum_util.hpp"
+#include "iresearch/common/enums/access_mode.hpp"
+#include "iresearch/common/enums/arrow_format_version.hpp"
+#include "iresearch/common/enums/cache_validation_mode.hpp"
+#include "iresearch/common/enums/checkpoint_abort.hpp"
+#include "iresearch/common/enums/compression_type.hpp"
+#include "iresearch/common/enums/debug_order_verification.hpp"
+#include "iresearch/common/enums/debug_progress_verification.hpp"
+#include "iresearch/common/enums/debug_statement_verification.hpp"
+#include "iresearch/common/enums/debug_vector_verification.hpp"
+#include "iresearch/common/enums/dialect_compatibility_mode.hpp"
+#include "iresearch/common/enums/file_sync_mode.hpp"
+#include "iresearch/common/enums/filter_reorder.hpp"
+#include "iresearch/common/enums/identifier_case_mode.hpp"
+#include "iresearch/common/enums/integer_overflow_mode.hpp"
+#include "iresearch/common/enums/lambda_syntax.hpp"
+#include "iresearch/common/enums/order_type.hpp"
+#include "iresearch/common/enums/output_type.hpp"
+#include "iresearch/common/enums/regex_match_operator_semantics.hpp"
+#include "iresearch/common/enums/show_behavior.hpp"
+#include "iresearch/common/enums/storage_block_prefetch.hpp"
+#include "iresearch/common/enums/table_function_identifier_conversion.hpp"
+#include "iresearch/common/enums/thread_pin_mode.hpp"
+#include "iresearch/common/enums/window_aggregation_mode.hpp"
 #include "iresearch/common/optional.hpp"
+#include "iresearch/execution/physical_table_scan_enum.hpp"
+#include "iresearch/parser/parsed_data/transaction_info.hpp"
 
 namespace duckdb {
 
@@ -21,9 +46,9 @@ struct Settings {
 	Get(const SOURCE &source) {
 		Value result;
 		if (TryGetSettingInternal(source, OP::SettingIndex, result) && !result.IsNull()) {
-			return EnumUtil::FromString<typename OP::RETURN_TYPE>(StringValue::Get(result));
+			return EnumFromString<typename OP::RETURN_TYPE>(StringValue::Get(result));
 		}
-		static const auto default_value = EnumUtil::FromString<typename OP::RETURN_TYPE>(OP::DefaultValue);
+		static const auto default_value = EnumFromString<typename OP::RETURN_TYPE>(OP::DefaultValue);
 		return default_value;
 	}
 

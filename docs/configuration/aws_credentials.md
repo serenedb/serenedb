@@ -16,7 +16,7 @@ SereneDB can read and write AWS resources — files in S3, and Iceberg tables in
 | Production                                                          | [Access keys](#access-keys) of a dedicated least-privilege IAM identity |
 | A server running on AWS: EC2, EKS, ECS                              | [The server's own credentials](#the-servers-own-credentials) |
 | Temporary credentials from STS / an assumed role                   | [Session tokens](#session-tokens)                           |
-| S3-compatible stores (MinIO, Cloudflare R2, Tigris, ...)           | [Custom endpoints](#s3-compatible-stores), or the dedicated [`r2` secret type](../cookbook/network_cloud_storage/cloudflare_r2_import.md) |
+| S3-compatible stores (MinIO, Cloudflare R2, Tigris, ...)           | [Custom endpoints](#s3-compatible-stores), or the dedicated [`r2` secret type](../data/object-storage/index.md#cloudflare-r2) |
 
 <DocCallout type="attention">
     <code>PROVIDER credential_chain</code> is not available for <code>s3</code> secrets: creating such a secret fails with <em>Secret provider "credential_chain" not found for type "s3"</em>. Configure explicit keys as shown below, or rely on <a href="#the-servers-own-credentials">the server's own credentials</a>.
@@ -77,7 +77,7 @@ The same `S3` secret type speaks to any S3-compatible service — point it at th
 
 <SqlLogicTest id="configuration/aws_credentials/example_compatible" />
 
-Cookbooks with service-specific settings: [Cloudflare R2](../cookbook/network_cloud_storage/cloudflare_r2_import.md), [Tigris](../cookbook/network_cloud_storage/tigris_import.md), [Fastly](../cookbook/network_cloud_storage/fastly_object_storage_import.md).
+Service-specific settings: [Cloudflare R2](../data/object-storage/index.md#cloudflare-r2), [Tigris](../data/object-storage/index.md#tigris), [Fastly](../data/object-storage/index.md#fastly-object-storage).
 
 ## Scoping secrets to paths
 
@@ -110,4 +110,4 @@ CREATE SECRET (TYPE s3, KEY_ID :'key_id', SECRET :'secret', REGION 'us-east-1');
 
 ## Putting a credential to work
 
-To attach an S3 Tables or Glue Iceberg catalog with the secret, see [Iceberg catalog authentication](./iceberg_authentication.md#aws-sigv4-s3-tables-and-glue). To read and write plain files, see [S3 Import](../cookbook/network_cloud_storage/s3_import.md), [S3 Export](../cookbook/network_cloud_storage/s3_export.md), and [S3 Iceberg Import](../cookbook/network_cloud_storage/s3_iceberg_import.md).
+To attach an S3 Tables or Glue Iceberg catalog with the secret, see [Iceberg catalog authentication](./iceberg_authentication.md#aws-sigv4-s3-tables-and-glue). To read and write plain files, see [S3 and S3-compatible storage](../data/object-storage/index.md). For Iceberg tables, see [S3 Iceberg Import](../cookbook/network_cloud_storage/s3_iceberg_import.md).

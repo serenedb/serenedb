@@ -1,0 +1,676 @@
+# DOCS_TEST: filter
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE products (name TEXT, category TEXT, price DECIMAL(10, 2), discontinued BOOLEAN);
+
+statement ok
+INSERT INTO products VALUES
+    ('Desk lamp', 'lighting', 39.90, FALSE),
+    ('Floor lamp', 'lighting', 129.00, FALSE),
+    ('Notebook', 'office', 12.00, NULL),
+    ('Pen', 'office', 2.20, FALSE),
+    ('Stapler', 'office', 15.00, TRUE);
+
+query
+SELECT
+    name,
+    price
+FROM products
+WHERE price BETWEEN 10 AND 100
+  AND category IN ('lighting', 'office')
+  AND discontinued IS NOT TRUE
+ORDER BY name;
+----
+name	price
+Desk lamp	39.90
+Notebook	12.00
+
+# DOCS_TEST: comparisons
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    2 < 3 AS less,
+    2 <> 2 AS differ,
+    2 != 3 AS differ_too,
+    'lamp' == 'lamp' AS same_text,
+    4 >= NULL AS with_null,
+    NULL = NULL AS both_null;
+----
+less	differ	differ_too	same_text	with_null	both_null
+t	f	t	t	NULL	NULL
+
+# DOCS_TEST_END
+
+query
+SELECT
+    2 > 3 AS greater,
+    2 <= 2 AS less_or_equal,
+    3 >= 4 AS greater_or_equal,
+    2 = 2 AS equal,
+    NULL <> 1 AS null_differs;
+----
+greater	less_or_equal	greater_or_equal	equal	null_differs
+f	t	f	t	NULL
+
+# DOCS_TEST: chained
+
+# DOCS_TEST_BODY
+
+statement error
+SELECT 1 < 5 < 10 AS in_range;
+----
+db error: ERROR: Chained comparisons are not supported, use AND to combine comparisons
+
+
+query
+SELECT 1 < 5 AND 5 < 10 AS in_range;
+----
+in_range
+t
+
+# DOCS_TEST: mixed_types
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    1 = TRUE AS number_and_boolean,
+    1 = '1.1' AS text_rounded_down,
+    1 = '1.6' AS text_rounded_up;
+----
+number_and_boolean	text_rounded_down	text_rounded_up
+t	t	f
+
+# DOCS_TEST: strict_types
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE MACRO strict_eq(a, b) AS
+    CASE
+        WHEN typeof(a) = typeof(b) THEN a = b
+        ELSE error('cannot compare ' || typeof(a) || ' with ' || typeof(b))
+    END;
+
+query
+SELECT
+    strict_eq(1, 2) AS same_types,
+    strict_eq('lamp', 'lamp') AS same_text;
+----
+same_types	same_text
+f	t
+
+statement error
+SELECT strict_eq(1, '1.1');
+----
+db error: ERROR: cannot compare INTEGER with VARCHAR
+
+
+# DOCS_TEST_END
+
+statement error
+SELECT strict_eq(1, TRUE);
+----
+db error: ERROR: cannot compare INTEGER with BOOLEAN
+
+
+# DOCS_TEST: text_order
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    'B' < 'a' AS upper_case_first,
+    'apple' = 'Apple' AS case_matters,
+    'lamp' = 'lamp ' AS spaces_matter;
+----
+upper_case_first	case_matters	spaces_matter
+t	f	f
+
+# DOCS_TEST: nan
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    'NaN'::DOUBLE = 'NaN'::DOUBLE AS nan_equals_nan,
+    'NaN'::DOUBLE > 'Infinity'::DOUBLE AS nan_is_largest;
+----
+nan_equals_nan	nan_is_largest
+t	t
+
+# DOCS_TEST: nested
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    [1, 2] < [1, 3] AS first_difference,
+    [1, 2] < [1, 2, 3] AS shorter_first,
+    [1, NULL] = [1, NULL] AS nulls_equal,
+    [1, NULL] > [1, 2] AS null_largest,
+    {'id': 1, 'tag': NULL} = {'id': 1, 'tag': NULL} AS struct_nulls_equal;
+----
+first_difference	shorter_first	nulls_equal	null_largest	struct_nulls_equal
+t	t	t	t	t
+
+# DOCS_TEST_END
+
+query
+SELECT
+    FALSE < TRUE AS false_first,
+    {'id': 1, 'tag': 'b'} > {'id': 1, 'tag': 'a'} AS struct_second_field,
+    {'id': 1, 'tag': NULL} > {'id': 1, 'tag': 'z'} AS struct_null_largest,
+    NULL::INTEGER[] = [1] AS null_list,
+    DATE '2024-03-15' < TIMESTAMP '2024-03-15 00:00:01' AS date_before_timestamp;
+----
+false_first	struct_second_field	struct_null_largest	null_list	date_before_timestamp
+t	t	t	NULL	t
+
+# DOCS_TEST: distinct_from
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    2 IS DISTINCT FROM NULL AS value_and_null,
+    NULL IS DISTINCT FROM NULL AS two_nulls,
+    NULL IS NOT DISTINCT FROM NULL AS two_nulls_match,
+    2 IS NOT DISTINCT FROM 3 AS two_values;
+----
+value_and_null	two_nulls	two_nulls_match	two_values
+t	f	t	f
+
+# DOCS_TEST: between
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    5 BETWEEN 1 AND 10 AS inside,
+    10 BETWEEN 1 AND 10 AS on_bound,
+    5 NOT BETWEEN 1 AND 10 AS outside,
+    5 BETWEEN 10 AND 1 AS reversed,
+    5 BETWEEN SYMMETRIC 10 AND 1 AS symmetric;
+----
+inside	on_bound	outside	reversed	symmetric
+t	t	f	f	t
+
+# DOCS_TEST_END
+
+query
+SELECT
+    5 BETWEEN ASYMMETRIC 1 AND 10 AS asymmetric,
+    5 NOT BETWEEN SYMMETRIC 10 AND 1 AS not_symmetric,
+    5 BETWEEN NULL AND 10 AS null_low,
+    5 BETWEEN 6 AND NULL AS null_high_decided,
+    11 NOT BETWEEN NULL AND 10 AS not_between_decided,
+    NULL BETWEEN 10 AND 1 AS null_value;
+----
+asymmetric	not_symmetric	null_low	null_high_decided	not_between_decided	null_value
+t	f	NULL	f	t	NULL
+
+# DOCS_TEST: between_types
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    1 BETWEEN '1.1' AND 1.5 AS between_form,
+    1 >= '1.1' AND 1 <= 1.5 AS comparisons;
+----
+between_form	comparisons
+f	t
+
+# DOCS_TEST_END
+
+query
+SELECT
+    1 NOT BETWEEN '1.1' AND 1.5 AS not_between_form,
+    2 BETWEEN '1.5' AND 3 AS same_result;
+----
+not_between_form	same_result
+t	t
+
+# DOCS_TEST: between_timestamps
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    TIMESTAMP '2024-03-31 10:00:00' BETWEEN '2024-03-01' AND '2024-03-31' AS date_bound,
+    TIMESTAMP '2024-03-31 10:00:00' >= '2024-03-01' AND TIMESTAMP '2024-03-31 10:00:00' < '2024-04-01' AS half_open;
+----
+date_bound	half_open
+f	t
+
+# DOCS_TEST: null_tests
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    x,
+    x IS NULL AS is_null,
+    x IS TRUE AS is_true,
+    x IS NOT FALSE AS is_not_false,
+    x = TRUE AS equals_true
+FROM (VALUES (TRUE), (FALSE), (NULL)) AS t(x)
+ORDER BY x;
+----
+x	is_null	is_true	is_not_false	equals_true
+f	f	f	f	f
+t	f	t	t	t
+NULL	t	f	t	NULL
+
+# DOCS_TEST_END
+
+query
+SELECT
+    NULL ISNULL AS null_isnull,
+    1 NOTNULL AS one_notnull,
+    1 IS NOT NULL AS one_is_not_null,
+    FALSE IS FALSE AS false_is_false,
+    NULL IS NOT TRUE AS null_is_not_true,
+    NULL IS UNKNOWN AS null_is_unknown,
+    TRUE IS NOT UNKNOWN AS true_is_not_unknown,
+    NULL IS FALSE AS null_is_false;
+----
+null_isnull	one_notnull	one_is_not_null	false_is_false	null_is_not_true	null_is_unknown	true_is_not_unknown	null_is_false
+t	t	t	t	t	t	t	f
+
+# DOCS_TEST: rows
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    (1, NULL) = (2, 1) AS one_pair_differs,
+    (1, NULL) = (1, NULL) AS undecided,
+    (1, NULL) < (2, 1) AS decided_by_first,
+    (1, 2) < (1, NULL) AS order_undecided,
+    (1, NULL) IS NOT DISTINCT FROM (1, NULL) AS nulls_match;
+----
+one_pair_differs	undecided	decided_by_first	order_undecided	nulls_match
+f	NULL	t	NULL	t
+
+query
+SELECT
+    (1, NULL) BETWEEN (1, 0) AND (2, 0) AS between_rows,
+    (1, NULL) BETWEEN SYMMETRIC (1, 0) AND (2, 0) AS symmetric_rows;
+----
+between_rows	symmetric_rows
+NULL	t
+
+# DOCS_TEST_END
+
+query
+SELECT
+    ROW(1, 2) = ROW(1, 2) AS equal_rows,
+    (1, NULL) <> (2, 1) AS differs,
+    (1, NULL) <> (1, NULL) AS not_equal_undecided,
+    (1, 'b') >= (1, 'a') AS second_pair,
+    (1, 2) IS DISTINCT FROM (1, NULL) AS distinct_rows,
+    (2, 5) BETWEEN (1, 0) AND (3, 0) AS row_between,
+    (1, NULL) BETWEEN (1, 0) AND (2, 0) AS row_between_undecided;
+----
+equal_rows	differs	not_equal_undecided	second_pair	distinct_rows	row_between	row_between_undecided
+t	t	NULL	t	t	t	NULL
+
+query
+SELECT
+    (1, 1 / 0) < (2, 0) AS second_pair_skipped,
+    ROW(ROW(1, NULL)) = ROW(ROW(1, NULL)) AS nested_row,
+    ROW([1, NULL]) = ROW([1, NULL]) AS nested_list;
+----
+second_pair_skipped	nested_row	nested_list
+t	t	t
+
+statement error
+SELECT (1, 1 / 0) < (1, 0);
+----
+db error: ERROR: Division by zero in expression (1 // 0). Use TRY(...) to return NULL for this expression, or SET error_on_division_by_zero=false to return NULL for all divisions by zero.
+
+
+statement error
+SELECT (1, 2) = (1, 2, 3);
+----
+db error: ERROR: unequal number of entries in row expressions
+
+
+query
+SELECT
+    (2, 5) BETWEEN SYMMETRIC (3, 0) AND (1, 0) AS symmetric_reversed,
+    (NULL, 1) BETWEEN SYMMETRIC (0, 0) AND (2, 2) AS null_field_largest,
+    (1, 2) BETWEEN SYMMETRIC (1, NULL) AND (0, 0) AS null_in_bound,
+    (1, NULL) NOT BETWEEN SYMMETRIC (1, 0) AND (2, 0) AS not_symmetric;
+----
+symmetric_reversed	null_field_largest	null_in_bound	not_symmetric
+t	f	t	f
+
+statement ok
+CREATE SEQUENCE row_ids;
+
+query
+SELECT (1, nextval('row_ids')) < (2, 0) AS decided_by_first;
+----
+decided_by_first
+t
+
+statement error
+SELECT currval('row_ids');
+----
+db error: ERROR: currval: sequence is not yet defined in this session
+
+
+query
+SELECT (1, nextval('row_ids')) < (1, 0) AS second_pair_used;
+----
+second_pair_used
+f
+
+query
+SELECT currval('row_ids') AS last_value;
+----
+last_value
+1
+
+# DOCS_TEST: keyset
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE people (id INTEGER, last_name TEXT);
+
+statement ok
+INSERT INTO people VALUES (1, 'Jones'), (42, 'Smith'), (7, 'Smith'), (50, 'Smith'), (3, 'Young');
+
+query
+SELECT
+    last_name,
+    id
+FROM people
+WHERE (last_name, id) > ('Smith', 42)
+ORDER BY last_name, id;
+----
+last_name	id
+Smith	50
+Young	3
+
+# DOCS_TEST: truth_table
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    a,
+    b,
+    a AND b AS a_and_b,
+    a OR b AS a_or_b,
+    NOT a AS not_a
+FROM (VALUES (TRUE), (FALSE), (NULL)) AS x(a)
+CROSS JOIN (VALUES (TRUE), (FALSE), (NULL)) AS y(b)
+ORDER BY a DESC NULLS LAST, b DESC NULLS LAST;
+----
+a	b	a_and_b	a_or_b	not_a
+t	t	t	t	f
+t	f	f	t	f
+t	NULL	NULL	t	f
+f	t	f	t	t
+f	f	f	f	t
+f	NULL	f	NULL	t
+NULL	t	NULL	t	NULL
+NULL	f	f	NULL	NULL
+NULL	NULL	NULL	NULL	NULL
+
+# DOCS_TEST: logical_casts
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    NOT 0 AS not_zero,
+    2 AND 'yes' AS two_and_yes;
+----
+not_zero	two_and_yes
+t	t
+
+statement error
+SELECT 'maybe' OR FALSE AS answer;
+----
+db error: ERROR: Could not convert string 'maybe' to BOOL
+
+
+# DOCS_TEST: in_values
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    'office' IN ('lighting', 'office') AS found,
+    'garden' IN ('lighting', 'office') AS not_found,
+    'garden' IN ('lighting', NULL) AS not_found_with_null,
+    'garden' NOT IN ('lighting', NULL) AS not_in_with_null;
+----
+found	not_found	not_found_with_null	not_in_with_null
+t	f	NULL	NULL
+
+query
+SELECT
+    'office' IN ('lighting', 'office', NULL) AS found_with_null,
+    'office' NOT IN ('lighting', 'office') AS not_in_found,
+    'garden' NOT IN ('lighting', 'office') AS not_in_missing,
+    NULL IN ('lighting') AS null_value,
+    1 IN (1.0, 2) AS mixed_numbers;
+----
+found_with_null	not_in_found	not_in_missing	null_value	mixed_numbers
+t	f	t	NULL	t
+
+query
+SELECT count(*) AS kept
+FROM products
+WHERE category NOT IN ('garden', NULL);
+----
+kept
+0
+
+# DOCS_TEST: in_subquery
+
+# DOCS_TEST_BODY
+
+query
+SELECT name
+FROM products
+WHERE category IN (
+    SELECT category
+    FROM products
+    WHERE price > 100
+)
+ORDER BY name;
+----
+name
+Desk lamp
+Floor lamp
+
+statement error
+SELECT name
+FROM products
+WHERE category IN (
+    SELECT category, name
+    FROM products
+);
+----
+db error: ERROR: Subquery returns 2 columns - expected 1
+
+
+# DOCS_TEST_END
+
+query
+SELECT
+    'garden' IN (SELECT category FROM products) AS missing,
+    'garden' IN (SELECT NULL UNION ALL SELECT 'office') AS missing_with_null,
+    'garden' NOT IN (SELECT NULL UNION ALL SELECT 'office') AS not_in_with_null;
+----
+missing	missing_with_null	not_in_with_null
+f	NULL	NULL
+
+# DOCS_TEST: in_list_column
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE posts (id INTEGER, tags TEXT[]);
+
+statement ok
+INSERT INTO posts VALUES (1, ['sql', 'search']), (2, ['rust', NULL]), (3, NULL);
+
+query
+SELECT
+    id,
+    'sql' IN tags AS tagged_sql,
+    'sql' NOT IN tags AS untagged_sql
+FROM posts
+ORDER BY id;
+----
+id	tagged_sql	untagged_sql
+1	t	f
+2	f	t
+3	NULL	NULL
+
+query
+SELECT
+    'English' IN ['CS', 'Math', NULL] AS missing_with_null,
+    'Math' IN ['CS', 'Math', NULL] AS found_with_null,
+    NULL IN ['CS', NULL] AS null_value;
+----
+missing_with_null	found_with_null	null_value
+f	t	NULL
+
+# DOCS_TEST: in_map_and_text
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    'color' IN MAP {'color': 'red', 'size': 'L'} AS has_key,
+    'red' IN MAP {'color': 'red', 'size': 'L'} AS has_value,
+    'lamp' IN 'Desk lamp' AS in_text,
+    'lamp' NOT IN 'Desk lamp' AS not_in_text;
+----
+has_key	has_value	in_text	not_in_text
+t	f	t	f
+
+# DOCS_TEST: any_all
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    2 = ANY (ARRAY[1, 2, 3]) AS any_equal,
+    5 > ALL (ARRAY[1, 2, 3]) AS above_all,
+    4 = ANY (ARRAY[1, NULL]) AS any_with_null,
+    4 IN [1, NULL] AS in_with_null;
+----
+any_equal	above_all	any_with_null	in_with_null
+t	t	NULL	f
+
+# DOCS_TEST_END
+
+query
+SELECT
+    2 = SOME (ARRAY[2]) AS some_equal,
+    2 <> ALL (ARRAY[1, 3]) AS differs_from_all,
+    1 = ANY (ARRAY[1, NULL]) AS found_with_null,
+    4 <> ALL (ARRAY[1, NULL]) AS all_with_null,
+    2 = ANY ([1, 2, 3]) AS list_value;
+----
+some_equal	differs_from_all	found_with_null	all_with_null	list_value
+t	t	t	NULL	t
+
+query
+SELECT
+    2 = ANY (SELECT 2) AS any_subquery,
+    2 > ALL (SELECT 1 UNION ALL SELECT 3) AS all_subquery;
+----
+any_subquery	all_subquery
+t	f
+
+# DOCS_TEST: precedence
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    TRUE OR FALSE AND FALSE AS and_first,
+    NOT TRUE AND FALSE AS not_first,
+    NOT 1 = 2 AS comparison_first,
+    NOT NULL IS NULL AS is_before_not,
+    1 + 1 BETWEEN 2 AND 3 AS arithmetic_first;
+----
+and_first	not_first	comparison_first	is_before_not	arithmetic_first
+t	f	t	f	t
+
+# DOCS_TEST_END
+
+query
+SELECT
+    NULL = NULL IS NULL AS comparison_before_is,
+    2 BETWEEN 1 AND 3 = TRUE AS between_before_comparison,
+    1 IN (1, 2) = TRUE AS in_before_comparison,
+    'a' LIKE 'a' = TRUE AS like_before_comparison,
+    'a' || 'b' = 'ab' AS concat_before_comparison;
+----
+comparison_before_is	between_before_comparison	in_before_comparison	like_before_comparison	concat_before_comparison
+t	t	t	t	t
+
+query
+SELECT
+    1 + 2 * 3 AS multiplication_first,
+    'a' || 'b' BETWEEN 'aa' AND 'ac' AS concat_before_between,
+    2 * 3 IN (6) AS arithmetic_before_in,
+    'ab' LIKE 'a' || '%' AS concat_before_like,
+    'a' ILIKE 'A' = TRUE AS ilike_before_comparison,
+    'a' SIMILAR TO 'a' = TRUE AS similar_before_comparison,
+    1 < 2 IS TRUE AS comparison_before_is_true,
+    [1, 2, 3] @> [1] = TRUE AS contains_before_comparison,
+    [1, 2] || [3] @> [3] AS concat_then_contains;
+----
+multiplication_first	concat_before_between	arithmetic_before_in	concat_before_like	ilike_before_comparison	similar_before_comparison	comparison_before_is_true	contains_before_comparison	concat_then_contains
+7	t	t	t	t	t	t	t	t
+
+query
+SELECT
+    2 * 3 ^ 2 AS power_first,
+    2 * 3 ** 2 AS power_alias_first,
+    1 + 2 // 2 AS integer_division_first,
+    1 + 2 || 'x' AS addition_before_concat,
+    10 % 4 * 3 AS modulo_then_multiply,
+    3 * 10 % 4 AS multiply_then_modulo,
+    8 / 2 * 2 AS divide_then_multiply,
+    7 // 2 * 2 AS integer_divide_then_multiply,
+    5 - 2 + 1 AS subtract_then_add,
+    2 ^ 3 ^ 2 AS power_left_to_right;
+----
+power_first	power_alias_first	integer_division_first	addition_before_concat	modulo_then_multiply	multiply_then_modulo	divide_then_multiply	integer_divide_then_multiply	subtract_then_add	power_left_to_right
+18	18	2	3x	6	2	8	6	4	64
+
+statement error
+SELECT 1 = 1 = TRUE;
+----
+db error: ERROR: Chained comparisons are not supported, use AND to combine comparisons
+
+
+query
+SELECT
+    [1, 2, 3] @> [1] AS list_contains,
+    [1, 2] && [2, 3] AS lists_overlap,
+    '{"a": {"b": 1}}'::JSON -> 'a' AS json_field,
+    '{"a": 1}'::JSON ->> 'a' AS json_text,
+    7 % 3 AS remainder;
+----
+list_contains	lists_overlap	json_field	json_text	remainder
+t	t	{"b": 1}	1	1

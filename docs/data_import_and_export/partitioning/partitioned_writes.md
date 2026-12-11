@@ -71,9 +71,11 @@ Write a table to a Hive partitioned dataset of .parquet files, with unique filen
 
 ### Overwriting
 
-By default the partitioned write will not allow overwriting existing directories.
-On a local file system, the `OVERWRITE` and `OVERWRITE_OR_IGNORE` options remove the existing directories.
-On remote file systems, overwriting is not supported.
+A partitioned write to a directory that already holds files fails, unless an option allows it.
+
+`OVERWRITE` deletes the files in the directory first, on local disk and in object storage.
+
+`OVERWRITE_OR_IGNORE` keeps the files, and a new file replaces a file of the same name.
 
 ### Appending
 

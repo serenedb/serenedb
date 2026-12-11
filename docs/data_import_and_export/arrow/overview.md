@@ -92,7 +92,7 @@ Cast it to `TEXT` instead:
 
 <SqlLogicTest id="data_import_and_export/arrow/overview/enum_text" />
 
-A column of a PostgreSQL type that Arrow has no type for, such as `macaddr`, `int4range` or `point`, is written as its text, and loads back into the same type: [PostgreSQL Types](../parquet/overview.md#postgresql-types) applies to Arrow as it does to Parquet.
+A column of a PostgreSQL type that Arrow has no type for, such as `macaddr`, `int4range` or `point`, is written as its text, and loads back into the same type: [PostgreSQL Types](../../data/formats/parquet.md#postgresql-types) applies to Arrow as it does to Parquet.
 
 ## Loading Arrow Files into Tables
 

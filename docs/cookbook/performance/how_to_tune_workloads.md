@@ -20,7 +20,7 @@ When importing or exporting datasets (from/to the Parquet or CSV formats), which
 Out of Memory Error: failed to allocate data of size ... (.../... used)
 ```
 
-In these cases, check that the [`preserve_insertion_order` configuration option](../../configuration/overview.md) is `false`, its default:
+In these cases, check that the [`preserve_insertion_order` configuration option](../../reference/settings.md) is `false`, its default:
 
 <SqlLogicTest id="cookbook/performance/how_to_tune_workloads/example_001" />
 
@@ -55,11 +55,11 @@ Parallelism starts at the level of row groups, therefore, for a query to run on 
 
 A table's row group size is set with its [`row_group_size` option](../../sql/statements/create_table/index.md#table-options) or its database's `ROW_GROUP_SIZE`.
 
-The [performance considerations when choosing `ROW_GROUP_SIZE` for Parquet files](../../data_import_and_export/parquet/tips.md#selecting-a-row_group_size) apply verbatim to SereneDB's own database format.
+The [performance considerations when choosing `ROW_GROUP_SIZE` for Parquet files](../../data/formats/parquet.md#selecting-a-row_group_size) apply verbatim to SereneDB's own database format.
 
 ### Too Many Threads
 
-Note that in certain cases SereneDB may launch _too many threads_ (e.g., due to HyperThreading), which can lead to slowdowns. In these cases, it's worth manually limiting the number of threads using [`SET threads = X`](../../configuration/pragmas.md#threads).
+Note that in certain cases SereneDB may launch _too many threads_ (e.g., due to HyperThreading), which can lead to slowdowns. In these cases, it's worth manually limiting the number of threads using [`SET threads = X`](../../reference/settings.md#threads).
 
 ## Larger-than-Memory Workloads (Out-of-Core Processing)
 
@@ -69,8 +69,7 @@ This section explains the prerequisites, scope, and known limitations of larger-
 
 ### Spilling to Disk
 
-Larger-than-memory workloads are supported by spilling to disk.
-With the default configuration, the server spills to the `temp` directory of its server directory, and `serenedb shell` creates the `.tmp`{:.language-sql .highlight} directory. This directory can be changed using the [`temp_directory` configuration option](../../configuration/pragmas.md#temp-directory-for-spilling-data-to-disk), e.g.:
+Larger-than-memory workloads are supported by spilling to disk. With the default configuration, the server spills to the `temp` directory of its server directory, and `serenedb shell` creates the `.tmp`{:.language-sql .highlight} directory. This directory can be changed using the [`temp_directory` configuration option](../../reference/settings.md#temp-directory-for-spilling-data-to-disk), e.g.:
 
 <SqlLogicTest id="cookbook/performance/how_to_tune_workloads/example_003" />
 

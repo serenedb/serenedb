@@ -11,7 +11,7 @@ The `strftime` and `strptime` functions can be used to convert between [`DATE`](
 
 ## `strftime` Examples
 
-The [`strftime(timestamp, format)`](../../sql/functions/timestamp.md#strftimetimestamp-format) converts timestamps or dates to strings according to the specified pattern.
+The [`strftime(timestamp, format)`](../../reference/sql/functions/date-and-time.md#strftimetimestamp-format) converts timestamps or dates to strings according to the specified pattern.
 
 <SqlLogicTest id="sql/functions/dateformat/example_001" />
 
@@ -19,7 +19,7 @@ The [`strftime(timestamp, format)`](../../sql/functions/timestamp.md#strftimetim
 
 ## `strptime` Examples
 
-The [`strptime(text, format)` function](../../sql/functions/timestamp.md#strptimetext-format) converts strings to timestamps according to the specified pattern.
+The [`strptime(text, format)` function](../../reference/sql/functions/date-and-time.md#strptimetext-format) converts strings to timestamps according to the specified pattern.
 
 <SqlLogicTest id="sql/functions/dateformat/example_003" />
 
@@ -29,7 +29,7 @@ The `strptime` function throws an error on failure:
 
 <SqlLogicTest id="sql/functions/dateformat/example_005" />
 
-To return `NULL` on failure, use the [`try_strptime` function](../../sql/functions/timestamp.md#try_strptimetext-format):
+To return `NULL` on failure, use the [`try_strptime` function](../../reference/sql/functions/date-and-time.md#try_strptimetext-format):
 
 <SqlLogicTest id="sql/functions/dateformat/example_008" />
 
@@ -129,7 +129,7 @@ Parses `text` into a date. Spaces in the template match any amount of white spac
 
 #### `to_timestamp(text, format)`
 
-Parses `text` into a timestamp with time zone. The text is read in the session time zone unless the template has a `TZ`, `TZH`, `TZM` or `OF` field. `TZ` recognizes the abbreviations `UTC`, `GMT`, `UT`, `UCT`, `Z` and `ZULU` and reads a numeric offset like `OF`; other abbreviations raise an error. To convert seconds since the epoch, use [`to_timestamp(double)`](../../sql/functions/timestamptz.md#to_timestampdouble).
+Parses `text` into a timestamp with time zone. The text is read in the session time zone unless the template has a `TZ`, `TZH`, `TZM` or `OF` field. `TZ` recognizes the abbreviations `UTC`, `GMT`, `UT`, `UCT`, `Z` and `ZULU` and reads a numeric offset like `OF`; other abbreviations raise an error. To convert seconds since the epoch, use [`to_timestamp(double)`](../../reference/sql/functions/date-and-time.md#to_timestampdouble).
 
 <SqlLogicTest id="sql/functions/dateformat/to_timestamp" />
 

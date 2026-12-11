@@ -612,7 +612,7 @@ static void WriteLoggingContextsToChunk(DataChunk &chunk, const RegisteredLoggin
 	context_id_data[size] = context.context_id;
 
 	auto context_scope_data = FlatVector::GetDataMutable<string_t>(chunk.data[col]);
-	context_scope_data[size] = StringVector::AddString(chunk.data[col++], EnumUtil::ToString(context.context.scope));
+	context_scope_data[size] = StringVector::AddString(chunk.data[col++], magic_enum::enum_name(context.context.scope));
 
 	if (context.context.connection_id.IsValid()) {
 		auto client_context_data = FlatVector::GetDataMutable<idx_t>(chunk.data[col++]);
@@ -682,7 +682,7 @@ void BufferingLogStorage::WriteLogEntry(timestamp_t timestamp, LogLevel level, s
 
 	auto level_data = FlatVector::GetDataMutable<string_t>(log_entries_buffer->data[col]);
 	level_data[size] = StringVector::AddString(log_entries_buffer->data[col++],
-	                                           EnumUtil::ToString(level)); // TODO: do cast on write out
+	                                           magic_enum::enum_name(level)); // TODO: do cast on write out
 
 	auto message_data = FlatVector::GetDataMutable<string_t>(log_entries_buffer->data[col]);
 	message_data[size] =

@@ -3,7 +3,6 @@
 #include "iresearch/json/json_geojson.hpp"
 #include "iresearch/json/json_scalar.hpp"
 
-#include "iresearch/common/enum_util.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/exception/conversion_exception.hpp"
 #include "iresearch/common/number_text.hpp"

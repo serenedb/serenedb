@@ -11,7 +11,7 @@ namespace {
 
 string IntegralCompressFunctionName(const LogicalType &result_type) {
 	return StringUtil::Format("__internal_compress_integral_%s",
-	                          StringUtil::Lower(LogicalTypeIdToString(result_type.id())));
+	                          StringUtil::Lower(magic_enum::enum_name(result_type.id())));
 }
 
 template <class INPUT_TYPE, class RESULT_TYPE>
@@ -103,7 +103,7 @@ scalar_function_t GetIntegralCompressFunctionInputSwitch(const LogicalType &inpu
 
 string IntegralDecompressFunctionName(const LogicalType &result_type) {
 	return StringUtil::Format("__internal_decompress_integral_%s",
-	                          StringUtil::Lower(LogicalTypeIdToString(result_type.id())));
+	                          StringUtil::Lower(magic_enum::enum_name(result_type.id())));
 }
 
 template <class INPUT_TYPE, class RESULT_TYPE>

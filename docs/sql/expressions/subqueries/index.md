@@ -47,8 +47,7 @@ Subqueries that return multiple values can be wrapped with `ARRAY` to collect al
 
 ## Subquery Comparisons: `ALL`, `ANY` and `SOME`
 
-In the section on [scalar subqueries](#scalar-subquery), a scalar expression was compared directly to a subquery using the equality [comparison operator](../../../sql/expressions/comparison_operators/index.md#comparison-operators) (`=`).
-Such direct comparisons only make sense with scalar subqueries.
+In the section on [scalar subqueries](#scalar-subquery), a scalar expression was compared directly to a subquery using the equality [comparison operator](../../../reference/sql/expressions/operators.md#comparison-operators) (`=`). Such direct comparisons only make sense with scalar subqueries.
 
 Scalar expressions can still be compared to single-column subqueries returning multiple rows by specifying a quantifier. Available quantifiers are `ALL`, `ANY` and `SOME`. The quantifiers `ANY` and `SOME` are equivalent.
 

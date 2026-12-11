@@ -40,11 +40,11 @@ NOT_BUILD_INPUTS = (
 BUILD_INPUT_EXCEPTIONS = ("docs/*", "tests/sqllogic/sdb/pg/site_docs/*", "tests/sqllogic/recovery/site_docs/*")
 SQLLOGIC_TEST_DIR = "tests/sqllogic/"
 BUNDLE_PATHS = (
-    "bin/serenedb", "bin/serened", "bin/serenedb-tests", "bin/iresearch-tests", "bin/iresearch-load-tests",
-    "bin/re2-tests", "bin/croaring-tests", "CMakeCache.txt",
+    "bin/serenedb", "bin/serened", "bin/croaring-tests", "CMakeCache.txt",
     "bin/search-benchmark-game-build", "bin/search-benchmark-game-query",
 )
 BENCH_LATEST = "bench/main-latest.json"
+SIGNATURE_SUITES = ("server", "cancellation", "fuzz", "stress")
 BUNDLE_CACHE = Path(os.environ.get("SDB_BUNDLE_CACHE", "/mnt/data/sdb-ci/bundles"))
 MACHINE = ROOT / "scripts" / "ci" / "machine.sh"
 BUNDLE_MIN_FREE = 200 << 30
@@ -559,12 +559,18 @@ def _unit_key(unit):
     return re.sub(r"#\d+/\d+$", "", unit)
 
 
+def _elsewhere_key(row):
+    if row.get("suite") in SIGNATURE_SUITES and row.get("signature"):
+        return f"signature:{row['signature']}"
+    return _unit_key(row["unit"])
+
+
 def cmd_elsewhere(args):
     src = Path(args.results).resolve()
     rows = _rows(src)
     meta = json.loads((src.parent / "meta.json").read_text())
-    units = sorted({_unit_key(r["unit"]) for r in _failures(rows)})
-    if not units:
+    keys = sorted({_elsewhere_key(r) for r in _failures(rows)})
+    if not keys:
         return
     tmp = Path(tempfile.mkdtemp())
     try:
@@ -574,14 +580,15 @@ def cmd_elsewhere(args):
         if not files:
             return
         found = store.shell(
-            f"SELECT unit, pr, count(DISTINCT run) AS runs, "
+            f"SELECT key, pr, count(DISTINCT run) AS runs, "
             f"string_agg(DISTINCT config, ',' ORDER BY config) AS configs, "
             f"strftime(to_timestamp(max(started)), '%Y-%m-%d') AS last FROM ("
-            f"SELECT regexp_replace(unit, '#[0-9]+/[0-9]+$', '') AS unit, coalesce(pr, '') AS pr, "
-            f"coalesce(branch, '') AS branch, run, config, started "
+            f"SELECT CASE WHEN suite IN ({store.quoted(SIGNATURE_SUITES)}) AND coalesce(signature, '') <> '' "
+            f"THEN 'signature:' || signature ELSE regexp_replace(unit, '#[0-9]+/[0-9]+$', '') END AS key, "
+            f"coalesce(pr, '') AS pr, coalesce(branch, '') AS branch, run, config, started "
             f"FROM read_parquet([{store.quoted(files)}], union_by_name = true)) "
-            f"WHERE unit IN ({store.quoted(units)}) AND (pr NOT IN ('', {store.quoted([meta['pr']])}) "
-            f"OR (pr = '' AND branch = 'main')) GROUP BY unit, pr", tmp)
+            f"WHERE key IN ({store.quoted(keys)}) AND (pr NOT IN ('', {store.quoted([meta['pr']])}) "
+            f"OR (pr = '' AND branch = 'main')) GROUP BY key, pr", tmp)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     found.sort(key=lambda f: f["last"], reverse=True)
@@ -589,16 +596,16 @@ def cmd_elsewhere(args):
     seen = defaultdict(list)
     for f in found:
         where = f"#{f['pr']}" if f["pr"] else "main"
-        seen[f["unit"]].append(f"{where} ({f['configs']}, {f['runs']} run(s), last {f['last']})")
+        seen[f["key"]].append(f"{where} ({f['configs']}, {f['runs']} run(s), last {f['last']})")
     if not seen:
         return
     with open(src, "w") as fh:
         for r in rows:
-            places = seen.get(_unit_key(r["unit"]))
+            places = seen.get(_elsewhere_key(r))
             if places and _is_failure(r):
                 r["elsewhere"] = "; ".join(places[:4])
             fh.write(json.dumps(r) + "\n")
-    print(f"{len(seen)} of {len(units)} failed unit(s) failed elsewhere too")
+    print(f"{len(seen)} of {len(keys)} failure(s) failed elsewhere too")
 
 
 def cmd_results(args):

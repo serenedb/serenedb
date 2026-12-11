@@ -1,0 +1,86 @@
+query
+SELECT * FROM query('SELECT ' || repeat('abs(', 200) || '-67' || repeat(')', 200) || ' AS v')
+----
+v
+67
+
+
+statement ok
+CREATE TABLE explain_doc AS
+SELECT (repeat('{"inputs":{"a":', 10000) || '{}' || repeat('}}', 10000))::JSON AS doc;
+
+
+statement ok
+SET sdb_faults = 'small_stack';
+
+
+statement error
+SELECT * FROM query('SELECT ' || repeat('NOT ', 10000) || 'true')
+----
+db error: ERROR: stack depth limit exceeded
+
+
+statement error
+SELECT * FROM query('SELECT ' || repeat('NOT ', 10000) || '(SELECT true)')
+----
+db error: ERROR: stack depth limit exceeded
+
+
+statement error
+SELECT * FROM query('SELECT ' || repeat('abs(', 10000) || '1' || repeat(')', 10000))
+----
+db error: ERROR: stack depth limit exceeded
+
+
+statement error
+SELECT * FROM query('SELECT 1 FROM generate_series(1, 1) AS t0' || repeat(' CROSS JOIN generate_series(1, 1)', 10000))
+----
+db error: ERROR: stack depth limit exceeded
+
+
+statement error
+SELECT * FROM query('SELECT ' || repeat('(SELECT ', 10000) || '67' || repeat(')', 10000))
+----
+db error: ERROR: stack depth limit exceeded
+
+
+statement error
+SELECT json_structure(repeat('[', 100000) || repeat(']', 100000)) AS s
+----
+db error: ERROR: stack depth limit exceeded
+
+
+statement error
+SELECT json_structure(repeat('{"a":', 100000) || '1' || repeat('}', 100000)) AS s
+----
+db error: ERROR: stack depth limit exceeded
+
+
+statement error
+SELECT ts_explain_json(doc::VARIANT) FROM explain_doc
+----
+db error: ERROR: stack depth limit exceeded
+
+
+query
+SELECT * FROM query('SELECT count(*) FROM (VALUES (1)) a(x) LEFT JOIN (VALUES (1)) b(y) ON x + y > 0' || repeat(' AND x + y > 0', 10000))
+----
+count
+1
+
+
+statement error
+SELECT * FROM query('SELECT ' || repeat('NOT ', 10000) || 'true, $1, $a')
+----
+db error: ERROR: Mixing named and positional parameters is not supported yet
+
+
+statement ok
+SET sdb_faults = '-small_stack';
+
+
+query
+SELECT 1 AS alive
+----
+alive
+1

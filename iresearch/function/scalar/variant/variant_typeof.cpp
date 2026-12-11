@@ -1,7 +1,7 @@
 #include "iresearch/function/scalar/variant_utils.hpp"
 #include "iresearch/function/scalar/variant_functions.hpp"
 #include "iresearch/common/serializer/varint.hpp"
-#include "iresearch/common/enum_util.hpp"
+#include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/algorithm.hpp"
 
 namespace duckdb {
@@ -34,7 +34,7 @@ static void VariantTypeofFunction(DataChunk &input, ExpressionState &state, Vect
 		string type_str;
 		if (IsPrimitiveType(type)) {
 			if (type != VariantLogicalType::DECIMAL) {
-				type_str = EnumUtil::ToString(type);
+				type_str = magic_enum::enum_name(type);
 			} else {
 				auto decimal_data = VariantUtils::DecodeDecimalData(variant, i, 0);
 				type_str = StringUtil::Format("DECIMAL(%d, %d)", decimal_data.width, decimal_data.scale);

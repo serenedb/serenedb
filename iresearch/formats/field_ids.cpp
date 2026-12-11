@@ -172,7 +172,7 @@ void ParseFieldIDs(const Value &field_ids_value, ChildFieldIDs &field_ids, unord
 			const auto &col_type = it->second;
 			if (!HasNamedChildren(col_type)) {
 				throw BinderException("Column \"%s\" with type \"%s\" cannot have a nested FIELD_IDS specification",
-				                      col_name.GetIdentifierName(), LogicalTypeIdToString(col_type.id()));
+				                      col_name.GetIdentifierName(), magic_enum::enum_name(col_type.id()));
 			}
 			ParseFieldIDs(*child_field_ids_value, inserted.first->second.child_field_ids, unique_field_ids,
 			              ChildNameToTypeMap(col_type, element), element);

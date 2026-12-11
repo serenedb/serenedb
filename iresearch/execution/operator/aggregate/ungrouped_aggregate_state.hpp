@@ -103,6 +103,7 @@ public:
 	ExpressionExecutor child_executor;
 	//! The payload chunk, containing all the Vectors for the aggregates
 	DataChunk aggregate_input_chunk;
+	vector<idx_t> written_columns;
 	//! Aggregate filter data set
 	AggregateFilterDataSet filter_set;
 

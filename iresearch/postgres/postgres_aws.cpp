@@ -43,7 +43,7 @@ static void RunQuery(Connection &conn, const std::string &query, const std::stri
 		if (err_msg.empty()) {
 			throw InvalidConfigurationException("Error generating RDS IAM token: %s", res->GetError());
 		} else {
-			std::string error_type = EnumUtil::ToString(res->GetErrorType());
+			const auto error_type = magic_enum::enum_name(res->GetErrorType());
 			throw InvalidConfigurationException("Error generating RDS IAM token, type: %s, %s", error_type, err_msg);
 		}
 	}

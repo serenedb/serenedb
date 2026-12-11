@@ -1,6 +1,6 @@
 #include "iresearch/optimizer/filter_pullup.hpp"
 
-#include "iresearch/common/enum_util.hpp"
+#include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
 #include "iresearch/planner/operator/logical_any_join.hpp"
@@ -98,7 +98,7 @@ unique_ptr<LogicalOperator> FilterPullup::PullupInnerJoin(unique_ptr<LogicalOper
 		break;
 	}
 	default:
-		throw NotImplementedException("PullupInnerJoin for LogicalOperatorType::%s", EnumUtil::ToString(op->type));
+		throw NotImplementedException("PullupInnerJoin for LogicalOperatorType::%s", magic_enum::enum_name(op->type));
 	}
 
 	// Convert to cross product

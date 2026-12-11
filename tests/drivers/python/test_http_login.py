@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import base64
+import concurrent.futures
 import hashlib
 import http.client
 import os
+import time
 from pathlib import Path
 
 import psycopg
@@ -42,6 +44,9 @@ ROLES = {
     "drv_login_ldap": f"LOGIN PASSWORD '{PASSWORD}'",
     "drv_login_unlisted": f"LOGIN PASSWORD '{PASSWORD}'",
     "drv_login_samehost": f"LOGIN PASSWORD '{PASSWORD}'",
+    "drv_login_reuse": f"LOGIN PASSWORD '{PASSWORD}'",
+    "drv_login_recreated": f"LOGIN PASSWORD '{PASSWORD}'",
+    "drv_login_raced": f"LOGIN PASSWORD '{PASSWORD}'",
 }
 
 RULES = """
@@ -59,6 +64,9 @@ host all drv_login_expired_trust 127.0.0.1/32 trust
 host all drv_login_nologin 127.0.0.1/32 trust
 host all drv_login_ldap 127.0.0.1/32 ldap ldapserver=nope ldapbasedn=dc=x
 host all drv_login_samehost samehost scram-sha-256
+host all drv_login_reuse 127.0.0.1/32 scram-sha-256
+host all drv_login_recreated 127.0.0.1/32 scram-sha-256
+host all drv_login_raced 127.0.0.1/32 scram-sha-256
 """
 
 
@@ -90,9 +98,10 @@ def _session_user_as(server: Serened, authorization: str) -> tuple[int, str]:
         conn.close()
 
 
-def _session_user(server: Serened, role: str, password: str) -> tuple[int, str]:
+def _session_user(server: Serened, role: str, password: str,
+                  scheme: str = "Basic") -> tuple[int, str]:
     credentials = base64.b64encode(f"{role}:{password}".encode()).decode()
-    return _session_user_as(server, f"Basic {credentials}")
+    return _session_user_as(server, f"{scheme} {credentials}")
 
 
 def _psql_login(server: Serened, role: str, password: str) -> bool:
@@ -105,6 +114,7 @@ def _psql_login(server: Serened, role: str, password: str) -> bool:
     return True
 
 
+@pytest.mark.parametrize("scheme", ["Basic", "ApiKey", "Bearer"])
 @pytest.mark.parametrize("role, password, allowed", [
     ("drv_login_scram", PASSWORD, True),
     ("drv_login_scram", "wrong", False),
@@ -125,11 +135,11 @@ def _psql_login(server: Serened, role: str, password: str) -> bool:
     ("drv_login_samehost", "wrong", False),
     ("postgres", "", True),
 ])
-def test_a_basic_login_is_decided_as_a_psql_login(server, role, password,
-                                                  allowed):
+def test_an_http_login_is_decided_as_a_psql_login(server, scheme, role,
+                                                 password, allowed):
     assert _psql_login(server, role, password) == allowed
     expected = (200, role) if allowed else (401, '{"error":"unauthorized"}')
-    assert _session_user(server, role, password) == expected
+    assert _session_user(server, role, password, scheme) == expected
 
 
 def test_a_password_rule_checks_the_password(server):
@@ -138,12 +148,110 @@ def test_a_password_rule_checks_the_password(server):
     assert _session_user(server, "drv_login_password", "wrong")[0] == 401
 
 
+def _get(conn: http.client.HTTPConnection, path: str, role: str,
+         password: str) -> tuple[int, str]:
+    credentials = base64.b64encode(f"{role}:{password}".encode()).decode()
+    conn.request("GET", path, headers={"Authorization": f"Basic {credentials}"})
+    response = conn.getresponse()
+    return response.status, response.read().decode()
+
+
+@pytest.mark.parametrize("role, password, system_user", [
+    ("drv_login_scram", PASSWORD, "scram-sha-256:drv_login_scram"),
+    ("drv_login_md5", PASSWORD, "md5:drv_login_md5"),
+    ("drv_login_trust", "anything", "NULL"),
+])
+def test_system_user_names_the_rule_method_and_the_identity(server, role,
+                                                            password,
+                                                            system_user):
+    conn = http.client.HTTPConnection("127.0.0.1", server.http_port, timeout=30)
+    try:
+        assert _get(conn, "/test/system_user", role, password) == (
+            200, system_user)
+    finally:
+        conn.close()
+
+
+def test_a_connection_checks_an_authorization_header_once(server):
+    kept = http.client.HTTPConnection("127.0.0.1", server.http_port, timeout=30)
+    fresh = http.client.HTTPConnection("127.0.0.1", server.http_port,
+                                       timeout=30)
+    try:
+        assert _get(kept, "/test/session_user", "drv_login_reuse",
+                    PASSWORD) == (200, "drv_login_reuse")
+        with psycopg.connect(server.dsn(), autocommit=True) as conn:
+            conn.execute("ALTER ROLE drv_login_reuse PASSWORD 'changed'")
+        assert _get(kept, "/test/session_user", "drv_login_reuse",
+                    PASSWORD) == (200, "drv_login_reuse")
+        assert _get(fresh, "/test/session_user", "drv_login_reuse",
+                    PASSWORD)[0] == 401
+    finally:
+        kept.close()
+        fresh.close()
+
+
+def test_a_connection_forgets_a_login_whose_role_was_recreated(server):
+    conn = http.client.HTTPConnection("127.0.0.1", server.http_port, timeout=30)
+    try:
+        assert _get(conn, "/test/session_user", "drv_login_recreated",
+                    PASSWORD) == (200, "drv_login_recreated")
+        with psycopg.connect(server.dsn(), autocommit=True) as admin:
+            admin.execute(
+                "REVOKE CONNECT ON DATABASE postgres FROM drv_login_recreated")
+            admin.execute("DROP ROLE drv_login_recreated")
+            admin.execute(
+                "CREATE ROLE drv_login_recreated LOGIN PASSWORD 'other'")
+            admin.execute(
+                "GRANT CONNECT ON DATABASE postgres TO drv_login_recreated")
+        assert _get(conn, "/test/session_user", "drv_login_recreated",
+                    PASSWORD) == (401, '{"error":"unauthorized"}')
+        assert _get(conn, "/test/session_user", "drv_login_recreated",
+                    "other") == (200, "drv_login_recreated")
+    finally:
+        conn.close()
+
+
+def _wait_parked(conn: psycopg.Connection, point: str) -> None:
+    deadline = time.monotonic() + 30
+    while True:
+        try:
+            conn.execute(f"SET sdb_faults = '-{point}:parked'")
+            return
+        except psycopg.Error:
+            assert time.monotonic() < deadline, f"nothing parked at {point}"
+            time.sleep(0.05)
+
+
+@pytest.mark.faults
+def test_a_request_refuses_a_role_recreated_after_its_login(server):
+    conn = http.client.HTTPConnection("127.0.0.1", server.http_port, timeout=30)
+    with psycopg.connect(server.dsn(), autocommit=True) as admin, \
+            concurrent.futures.ThreadPoolExecutor(1) as pool:
+        admin.execute("SET sdb_faults = 'pause_http_connection'")
+        try:
+            request = pool.submit(_get, conn, "/test/session_user",
+                                  "drv_login_raced", PASSWORD)
+            _wait_parked(admin, "pause_http_connection")
+            admin.execute(
+                "REVOKE CONNECT ON DATABASE postgres FROM drv_login_raced")
+            admin.execute("DROP ROLE drv_login_raced")
+            admin.execute("CREATE ROLE drv_login_raced LOGIN PASSWORD 'other'")
+            admin.execute(
+                "GRANT CONNECT ON DATABASE postgres TO drv_login_raced")
+        finally:
+            admin.execute("RESET sdb_faults")
+        assert request.result(timeout=30)[0] == 500
+    conn.close()
+
+
 @pytest.mark.parametrize("authorization", [
     "",
     "Digest drv_login_scram",
     "Basic !!!",
     "Basic " + base64.b64encode(b"drv_login_scram").decode(),
     "Basic " + base64.b64encode(f":{PASSWORD}".encode()).decode(),
+    "Bearer opaque-token",
+    "ApiKey " + base64.b64encode(b"drv_login_scram").decode(),
 ])
 def test_a_malformed_authorization_is_refused(server, authorization):
     assert _session_user_as(server, authorization) == (

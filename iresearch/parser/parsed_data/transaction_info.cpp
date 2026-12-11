@@ -1,5 +1,5 @@
 #include "iresearch/parser/parsed_data/transaction_info.hpp"
-#include "iresearch/common/enum_util.hpp"
+#include <magic_enum/magic_enum.hpp>
 
 namespace duckdb {
 
@@ -26,7 +26,7 @@ string TransactionInfo::ToString() const {
 		break;
 	default: {
 		throw InternalException("ToString for TransactionStatement with type: %s not implemented",
-		                        EnumUtil::ToString(type));
+		                        magic_enum::enum_name(type));
 	}
 	}
 	switch (modifier) {
@@ -40,7 +40,7 @@ string TransactionInfo::ToString() const {
 		break;
 	default:
 		throw InternalException("ToString for TransactionStatement with modifier type: %s not implemented",
-		                        EnumUtil::ToString(modifier));
+		                        magic_enum::enum_name(modifier));
 	}
 	result += ";";
 	return result;

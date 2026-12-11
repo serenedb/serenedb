@@ -1,17 +1,17 @@
 #include "iresearch/catalog/job_schedule.hpp"
 
-#include "iresearch/common/enum_util.hpp"
+#include <absl/strings/str_cat.h>
+#include <magic_enum/magic_enum.hpp>
 
 namespace duckdb {
 
 string JobSchedule::ToString() const {
-	string result = EnumUtil::ToString(kind) + " ";
-	result += "INTERVAL '" + interval.ToString() + "'";
+	auto result = absl::StrCat(magic_enum::enum_name(kind), " INTERVAL '", interval.ToString(), "'");
 	if (offset.GetValue<interval_t>() != interval_t()) {
-		result += " OFFSET INTERVAL '" + offset.ToString() + "'";
+		absl::StrAppend(&result, " OFFSET INTERVAL '", offset.ToString(), "'");
 	}
 	if (randomize.GetValue<interval_t>() != interval_t()) {
-		result += " RANDOMIZE FOR INTERVAL '" + randomize.ToString() + "'";
+		absl::StrAppend(&result, " RANDOMIZE FOR INTERVAL '", randomize.ToString(), "'");
 	}
 	if (concurrent) {
 		result += " CONCURRENT";

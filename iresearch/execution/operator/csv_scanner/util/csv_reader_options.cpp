@@ -2,7 +2,7 @@
 #include "iresearch/common/bind_helpers.hpp"
 #include "iresearch/common/vector_size.hpp"
 #include "iresearch/common/string_util.hpp"
-#include "iresearch/common/enum_util.hpp"
+#include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/operator/multiply.hpp"
 #include "iresearch/common/multi_file/multi_file_reader.hpp"
 #include "iresearch/common/set.hpp"
@@ -338,7 +338,7 @@ static uint8_t GetCandidateSpecificity(const LogicalType &candidate_type) {
 	auto it = auto_type_candidates_specificity.find(id);
 	if (it == auto_type_candidates_specificity.end()) {
 		throw BinderException("Auto Type Candidate of type %s is not accepted as a valid input",
-		                      EnumUtil::ToString(candidate_type.id()));
+		                      magic_enum::enum_name(candidate_type.id()));
 	}
 	return it->second;
 }

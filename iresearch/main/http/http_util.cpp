@@ -155,7 +155,7 @@ unique_ptr<HTTPResponse> HTTPUtil::Request(BaseRequest &request) {
 unique_ptr<HTTPResponse> HTTPUtil::Request(BaseRequest &request, unique_ptr<HTTPClient> &client) {
 	auto response = SendRequest(request, client);
 	if (!response) {
-		auto method = EnumUtil::ToString(request.type);
+		auto method = magic_enum::enum_name(request.type);
 		throw IOException("HTTP provider returned no response for HTTP %s to '%s'", method, request.url);
 	}
 	return response;
@@ -482,7 +482,7 @@ HTTPUtil::RunRequestWithRetry(const std::function<unique_ptr<HTTPResponse>(void)
 		response->success = false;
 		return response;
 	}
-	auto method = EnumUtil::ToString(request.type);
+	auto method = magic_enum::enum_name(request.type);
 	if (caught_e) {
 		std::rethrow_exception(caught_e);
 	}

@@ -58,7 +58,7 @@ struct TryCastErrorMessageCommaSeparated {
 	}
 };
 
-inline string CastStringExceptionText(std::string_view input, const string &target) {
+inline string CastStringExceptionText(std::string_view input, std::string_view target) {
 	string text = "Could not convert string '";
 	text.append(input);
 	text += "' to ";

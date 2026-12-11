@@ -12,7 +12,7 @@
 #include "iresearch/common/identifier.hpp"
 #include "iresearch/parser/parsed_data/parse_info.hpp"
 #include "iresearch/parser/qualified_name.hpp"
-#include "iresearch/common/enum_util.hpp"
+#include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/enums/on_create_conflict.hpp"
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/catalog/acl.hpp"
@@ -105,7 +105,7 @@ public:
 
 	virtual string ToString() const {
 		throw NotImplementedException("ToString not supported for this type of CreateInfo: '%s'",
-		                              EnumUtil::ToString(info_type));
+		                              magic_enum::enum_name(info_type));
 	}
 
 protected:

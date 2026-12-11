@@ -542,7 +542,7 @@ static uint8_t TransformCompressionLevel(optional<vector<unique_ptr<ParsedExpres
 }
 
 static CompressionType TransformCompressionName(const Identifier &col_id_or_string) {
-	return EnumUtil::FromString<CompressionType>(StringUtil::Lower(col_id_or_string.GetIdentifierName()));
+	return EnumFromString<CompressionType>(StringUtil::Lower(col_id_or_string.GetIdentifierName()));
 }
 
 ColumnConstraintEntry

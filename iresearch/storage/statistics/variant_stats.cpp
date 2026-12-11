@@ -20,7 +20,7 @@ static void AssertVariant(const BaseStatistics &stats) {
 	if (DUCKDB_UNLIKELY(stats.GetStatsType() != StatisticsType::VARIANT_STATS)) {
 		throw InternalException(
 		    "Calling a VariantStats method on BaseStatistics that are not of type VARIANT, but of type %s",
-		    EnumUtil::ToString(stats.GetStatsType()));
+		    magic_enum::enum_name(stats.GetStatsType()));
 	}
 }
 
@@ -124,7 +124,7 @@ static void AssertShreddedStats(const BaseStatistics &stats) {
 		}
 		if (untyped_entry.second.id() != LogicalTypeId::UINTEGER) {
 			throw InternalException("Shredded stats 'untyped_value_index' should be of type UINTEGER, not %s",
-			                        EnumUtil::ToString(untyped_entry.second.id()));
+			                        magic_enum::enum_name(untyped_entry.second.id()));
 		}
 	}
 }
@@ -166,7 +166,7 @@ optional_ptr<const BaseStatistics> VariantShreddedStats::FindChildStats(const Ba
 	}
 	default:
 		throw InternalException("VariantChildLookupMode::%s not implemented for FindShreddedStats",
-		                        EnumUtil::ToString(component.lookup_mode));
+		                        magic_enum::enum_name(component.lookup_mode));
 	}
 }
 
@@ -434,7 +434,7 @@ child_list_t<Value> VariantStats::ToStruct(const BaseStatistics &stats) {
 	child_list_t<Value> result;
 	bool is_shredded = IsShredded(stats);
 	auto &data = GetDataUnsafe(stats);
-	result.emplace_back("shredding_state", Value(EnumUtil::ToString(data.shredding_state)));
+	result.emplace_back("shredding_state", Value(magic_enum::enum_name(data.shredding_state)));
 	if (is_shredded) {
 		auto fully_shredded_stats = GetShreddedStatsStruct(stats.child_stats[1], true);
 		if (!fully_shredded_stats.IsNull()) {

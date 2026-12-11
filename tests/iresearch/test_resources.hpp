@@ -70,6 +70,8 @@ inline irs::analysis::MakeContext MakeCtx(
 
 duckdb::ClientContext& EngineContext();
 
+void CloseEngineContext();
+
 duckdb::DuckDB NewInstance(duckdb::DBConfig& config);
 
 duckdb::DuckDB NewInstance();

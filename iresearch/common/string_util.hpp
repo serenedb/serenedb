@@ -378,15 +378,5 @@ public:
 
 	DUCKDB_API static string GetFileName(std::string_view file_path);
 	DUCKDB_API static string GetFilePath(std::string_view file_path);
-
-	struct EnumStringLiteral {
-		uint32_t number;
-		const char *string;
-	};
-
-	DUCKDB_API static uint32_t StringToEnum(const EnumStringLiteral enum_list[], idx_t enum_count,
-	                                        const char *enum_name, std::string_view str_value);
-	DUCKDB_API static const char *EnumToString(const EnumStringLiteral enum_list[], idx_t enum_count,
-	                                           const char *enum_name, uint32_t enum_value);
 };
 } // namespace duckdb

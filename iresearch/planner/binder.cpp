@@ -9,7 +9,7 @@
 #include "iresearch/parser/common_table_expression_info.hpp"
 #include "iresearch/parser/expression/star_expression.hpp"
 #include "iresearch/parser/tableref/basetableref.hpp"
-#include "iresearch/common/enum_util.hpp"
+#include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/main/config.hpp"
@@ -188,7 +188,7 @@ BoundStatement Binder::Bind(TableRef &ref) {
 	case TableReferenceType::CTE:
 	case TableReferenceType::INVALID:
 	default:
-		throw InternalException("Unknown table ref type (%s)", EnumUtil::ToString(ref.type));
+		throw InternalException("Unknown table ref type (%s)", magic_enum::enum_name(ref.type));
 	}
 	if (ref.sample) {
 		result.plan = make_uniq<LogicalSample>(std::move(ref.sample), std::move(result.plan));

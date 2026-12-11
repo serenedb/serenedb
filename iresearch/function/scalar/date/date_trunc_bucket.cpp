@@ -142,13 +142,50 @@ bool TryGetConstants(DataChunk &args, int64_t &width, int64_t &anchor) {
 }
 
 template <class INPUT, class RESULT, RESULT (*FUN)(INPUT, int64_t, int64_t)>
+void ConstantRows(Vector &input, Vector &result, idx_t count, int64_t width, int64_t anchor) {
+	UnaryExecutor::Execute<INPUT, RESULT>(input, result, count, [&](INPUT value) { return FUN(value, width, anchor); });
+}
+
+template <class INPUT, int64_t WIDTH>
+int64_t FixedBucket(INPUT ts, int64_t, int64_t anchor) {
+	return DateTrunc::FloorDiv(WrappingSubtract(Micros(ts), anchor), WIDTH);
+}
+
+template <class INPUT, int64_t WIDTH>
+void FixedBucketRows(Vector &input, Vector &result, idx_t count, int64_t width, int64_t anchor) {
+	ConstantRows<INPUT, int64_t, FixedBucket<INPUT, WIDTH>>(input, result, count, width, anchor);
+}
+
+template <class INPUT>
+void BucketRows(Vector &input, Vector &result, idx_t count, int64_t width, int64_t anchor) {
+	switch (width) {
+	case 1:
+		return FixedBucketRows<INPUT, 1>(input, result, count, width, anchor);
+	case Interval::MICROS_PER_MSEC:
+		return FixedBucketRows<INPUT, Interval::MICROS_PER_MSEC>(input, result, count, width, anchor);
+	case Interval::MICROS_PER_SEC:
+		return FixedBucketRows<INPUT, Interval::MICROS_PER_SEC>(input, result, count, width, anchor);
+	case Interval::MICROS_PER_MINUTE:
+		return FixedBucketRows<INPUT, Interval::MICROS_PER_MINUTE>(input, result, count, width, anchor);
+	case Interval::MICROS_PER_HOUR:
+		return FixedBucketRows<INPUT, Interval::MICROS_PER_HOUR>(input, result, count, width, anchor);
+	case Interval::MICROS_PER_DAY:
+		return FixedBucketRows<INPUT, Interval::MICROS_PER_DAY>(input, result, count, width, anchor);
+	case Interval::MICROS_PER_WEEK:
+		return FixedBucketRows<INPUT, Interval::MICROS_PER_WEEK>(input, result, count, width, anchor);
+	default:
+		return ConstantRows<INPUT, int64_t, Bucket<INPUT>>(input, result, count, width, anchor);
+	}
+}
+
+template <class INPUT, class RESULT, RESULT (*FUN)(INPUT, int64_t, int64_t),
+          void (*ROWS)(Vector &, Vector &, idx_t, int64_t, int64_t) = ConstantRows<INPUT, RESULT, FUN>>
 void Execute(DataChunk &args, ExpressionState &state, Vector &result) {
 	int64_t width = 0;
 	int64_t anchor = 0;
 	if (TryGetConstants(args, width, anchor)) {
 		ValidateWidth(width);
-		UnaryExecutor::Execute<INPUT, RESULT>(args.data[0], result, args.size(),
-		                                      [&](INPUT input) { return FUN(input, width, anchor); });
+		ROWS(args.data[0], result, args.size(), width, anchor);
 		return;
 	}
 	TernaryExecutor::Execute<INPUT, int64_t, int64_t, RESULT>(args.data[0], args.data[1], args.data[2], result,
@@ -210,10 +247,11 @@ unique_ptr<BaseStatistics> RangeStatistics(ClientContext &context, FunctionStati
 	return result.ToUnique();
 }
 
-template <class INPUT, class RESULT, RESULT (*FUN)(INPUT, int64_t, int64_t)>
+template <class INPUT, class RESULT, RESULT (*FUN)(INPUT, int64_t, int64_t),
+          void (*ROWS)(Vector &, Vector &, idx_t, int64_t, int64_t) = ConstantRows<INPUT, RESULT, FUN>>
 ScalarFunction BucketFunction(const char *name, const LogicalType &input_type, const LogicalType &result_type) {
 	ScalarFunction function(Identifier(name), {input_type, LogicalType::BIGINT, LogicalType::BIGINT}, result_type,
-	                        Execute<INPUT, RESULT, FUN>, nullptr, RangeStatistics<INPUT, RESULT, FUN>);
+	                        Execute<INPUT, RESULT, FUN, ROWS>, nullptr, RangeStatistics<INPUT, RESULT, FUN>);
 	function.SetFallible();
 	return function;
 }
@@ -229,7 +267,7 @@ ScalarFunction FunctionFor(const ScalarFunctionSet &set, LogicalTypeId input) {
 	case LogicalTypeId::TIME:
 		return *set.functions[3];
 	default:
-		throw InternalException("No bucket function for input type %s", LogicalTypeIdToString(input));
+		throw InternalException("No bucket function for input type %s", magic_enum::enum_name(input));
 	}
 }
 
@@ -1226,13 +1264,14 @@ unique_ptr<Expression> DateBucketRewrite::Unbucket(unique_ptr<Expression> bucket
 
 ScalarFunctionSet InternalDateTruncBucketFun::GetFunctions() {
 	ScalarFunctionSet set(Name);
-	set.AddFunction(
-	    BucketFunction<timestamp_t, int64_t, Bucket<timestamp_t>>(Name, LogicalType::TIMESTAMP, LogicalType::BIGINT));
-	set.AddFunction(BucketFunction<timestamp_tz_t, int64_t, Bucket<timestamp_tz_t>>(Name, LogicalType::TIMESTAMP_TZ,
-	                                                                                LogicalType::BIGINT));
-	set.AddFunction(BucketFunction<timestamp_ns_t, int64_t, Bucket<timestamp_ns_t>>(Name, LogicalType::TIMESTAMP_NS,
-	                                                                                LogicalType::BIGINT));
-	set.AddFunction(BucketFunction<dtime_t, int64_t, Bucket<dtime_t>>(Name, LogicalType::TIME, LogicalType::BIGINT));
+	set.AddFunction(BucketFunction<timestamp_t, int64_t, Bucket<timestamp_t>, BucketRows<timestamp_t>>(
+	    Name, LogicalType::TIMESTAMP, LogicalType::BIGINT));
+	set.AddFunction(BucketFunction<timestamp_tz_t, int64_t, Bucket<timestamp_tz_t>, BucketRows<timestamp_tz_t>>(
+	    Name, LogicalType::TIMESTAMP_TZ, LogicalType::BIGINT));
+	set.AddFunction(BucketFunction<timestamp_ns_t, int64_t, Bucket<timestamp_ns_t>, BucketRows<timestamp_ns_t>>(
+	    Name, LogicalType::TIMESTAMP_NS, LogicalType::BIGINT));
+	set.AddFunction(BucketFunction<dtime_t, int64_t, Bucket<dtime_t>, BucketRows<dtime_t>>(Name, LogicalType::TIME,
+	                                                                                       LogicalType::BIGINT));
 	return set;
 }
 

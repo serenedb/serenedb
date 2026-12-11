@@ -618,7 +618,6 @@ static int Main(int argc, char** argv) {
     gIndexes = {};
     sdb::bench::StopEngine();
   };
-  irs::InitOptimizeRules();
   benchmark::Initialize(&argc, argv);
   if (benchmark::ReportUnrecognizedArguments(argc, argv)) {
     return 1;

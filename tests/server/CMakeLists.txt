@@ -59,6 +59,7 @@ add_library(
     serializer_test.cpp
     stack_trace_test.cpp
     striped_counters_test.cpp
+    text_tree_renderer_test.cpp
     catalog/log_test.cpp
     catalog/pins_test.cpp
     catalog/entry/tokenizer_test.cpp

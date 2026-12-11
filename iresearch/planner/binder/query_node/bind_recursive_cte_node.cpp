@@ -72,21 +72,19 @@ BoundStatement Binder::BindNode(RecursiveCTENode &statement) {
 				                      "In USING KEY, only direct calls to an aggregate function can have an alias.");
 			}
 
-			auto key = expr->ToString();
-			auto key_location = expr->GetQueryLocation();
 			auto bound_expr = expression_binder.Bind(expr);
 			if (bound_expr->GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF) {
 				throw BinderException(
-				    key_location,
+				    expr->GetQueryLocation(),
 				    "'%s' can't be used in the USING KEY clause.\n"
 				    "It has to be either a column name as a key or a direct call to an aggregate function.",
-				    key);
+				    expr->ToString());
 			}
 			auto &bound_ref = bound_expr->Cast<BoundColumnRefExpression>();
 
 			auto column_index = bound_ref.Binding().column_index;
 			if (payload_references.find(column_index) != payload_references.end()) {
-				throw BinderException(key_location,
+				throw BinderException(expr->GetQueryLocation(),
 				                      "Column '%s' cannot be used as both key and aggregate in USING KEY clause.\n"
 				                      "Try using an alias for the aggregation.",
 				                      result.names[column_index]);

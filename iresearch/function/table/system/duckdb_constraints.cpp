@@ -1,7 +1,7 @@
 #include "iresearch/catalog/catalog.hpp"
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
-#include "iresearch/common/enum_util.hpp"
+#include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/exception.hpp"
 #include "iresearch/function/table/system_functions.hpp"
 #include "iresearch/main/client_context.hpp"
@@ -334,7 +334,7 @@ void DuckDBConstraintsFunction(ClientContext &context, TableFunctionInput &data_
 			auto check_mode = constraint->type == ConstraintType::UNIQUE
 			                      ? constraint->Cast<UniqueConstraint>().check_mode
 			                      : ConstraintCheckMode::DEFAULT;
-			constraint_check_mode.Append(Value(EnumUtil::ToString(check_mode)));
+			constraint_check_mode.Append(Value(magic_enum::enum_name(check_mode)));
 			count++;
 		}
 

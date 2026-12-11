@@ -3,7 +3,6 @@
 #include "iresearch/planner/expression_iterator.hpp"
 
 #include "iresearch/original/std/sstream.hpp"
-#include "iresearch/common/enum_util.hpp"
 #include "iresearch/common/printer.hpp"
 #include "iresearch/common/serializer/binary_deserializer.hpp"
 #include "iresearch/common/serializer/binary_serializer.hpp"

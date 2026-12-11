@@ -1111,7 +1111,7 @@ private:
 		}
 		if (column) {
 			throw InvalidInputException("Cannot insert NULL to non-nullable field of type %s",
-			                            LogicalTypeIdToString(column->RejectedType(row).id()));
+			                            magic_enum::enum_name(column->RejectedType(row).id()));
 		}
 	}
 

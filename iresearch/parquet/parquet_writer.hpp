@@ -10,6 +10,7 @@
 
 #include <stdint.h>
 #include <atomic>
+#include <magic_enum/magic_enum.hpp>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -94,12 +95,6 @@ enum class TimeStampIsAdjustedToUTC : uint8_t {
 	//! Always false
 	ALWAYS_FALSE,
 };
-
-template <>
-const char *EnumUtil::ToChars<TimeStampIsAdjustedToUTC>(TimeStampIsAdjustedToUTC value);
-
-template <>
-TimeStampIsAdjustedToUTC EnumUtil::FromString<TimeStampIsAdjustedToUTC>(std::string_view value);
 
 class ParquetWriteTransformData {
 public:
@@ -352,3 +347,20 @@ private:
 };
 
 } // namespace duckdb
+
+namespace magic_enum {
+
+template <>
+constexpr customize::customize_t
+customize::enum_name<duckdb::TimeStampIsAdjustedToUTC>(duckdb::TimeStampIsAdjustedToUTC value) noexcept {
+	switch (value) {
+	case duckdb::TimeStampIsAdjustedToUTC::ALWAYS_TRUE:
+		return "TRUE";
+	case duckdb::TimeStampIsAdjustedToUTC::ALWAYS_FALSE:
+		return "FALSE";
+	default:
+		return default_tag;
+	}
+}
+
+} // namespace magic_enum

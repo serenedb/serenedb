@@ -59,7 +59,7 @@ void DuckDBWhichSecretFunction(ClientContext &context, TableFunctionInput &data_
 	if (secret_match.HasMatch()) {
 		auto &secret_entry = *secret_match.secret_entry;
 		output.data[0].Append(Value(secret_entry.secret->GetName()));
-		output.data[1].Append(Value(EnumUtil::ToString(secret_entry.persist_type)));
+		output.data[1].Append(Value(magic_enum::enum_name(secret_entry.persist_type)));
 		output.data[2].Append(Value(secret_entry.storage_mode));
 	}
 	data.finished = true;

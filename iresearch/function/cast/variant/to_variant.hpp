@@ -51,7 +51,7 @@ bool ConvertToVariant(ToVariantSourceData &source, ToVariantGlobalResultData &re
 			return ConvertVariantToVariant<WRITE_DATA, IGNORE_NULLS>(source, result, count, selvec, values_index_selvec,
 			                                                         is_root);
 		default:
-			throw NotImplementedException("Can't convert nested type '%s'", EnumUtil::ToString(logical_type));
+			throw NotImplementedException("Can't convert nested type '%s'", magic_enum::enum_name(logical_type));
 		};
 	} else {
 		if (type.IsJSONType()) {

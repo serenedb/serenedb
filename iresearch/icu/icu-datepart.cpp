@@ -31,7 +31,7 @@ static string DatePartUnaryFunctionName(DatePartSpecifier part) {
 	case DatePartSpecifier::MICROSECONDS:
 		return "microsecond";
 	default:
-		return StringUtil::Lower(EnumUtil::ToChars(part));
+		return StringUtil::Lower(magic_enum::enum_name(part));
 	}
 }
 

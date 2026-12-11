@@ -65,6 +65,7 @@
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <magic_enum/magic_enum.hpp>
 #include <memory>
 #include <numeric>
 #include <optional>
@@ -353,11 +354,10 @@ duckdb::unique_ptr<duckdb::Expression> PushdownTsDictCall(
     const auto output =
       index->ResolveTermType(index->TermField(col_id), element);
     if (output != duckdb::LogicalTypeId::VARCHAR) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-        ERR_MSG(fn, "(): column has no text term dictionary"),
-        ERR_HINT("its terms are ", duckdb::LogicalTypeIdToString(output),
-                 ", which ts_dict_raw_agg returns"));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG(fn, "(): column has no text term dictionary"),
+                      ERR_HINT("its terms are ", magic_enum::enum_name(output),
+                               ", which ts_dict_raw_agg returns"));
     }
   }
   return MakeTsDictAggregate(
@@ -2350,12 +2350,11 @@ class TsDictFilterClaim {
       const auto output = _bind_data.relation.inverted_config->ResolveTermType(
         req.field_id, duckdb::LogicalTypeId::VARCHAR);
       if (output != duckdb::LogicalTypeId::VARCHAR) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-          ERR_MSG("ts_dict_agg() WHERE evaluates scalar "
-                  "post-filters over text terms only"),
-          ERR_HINT("the column's dictionary produces ",
-                   duckdb::LogicalTypeIdToString(output), " tokens"));
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                        ERR_MSG("ts_dict_agg() WHERE evaluates scalar "
+                                "post-filters over text terms only"),
+                        ERR_HINT("the column's dictionary produces ",
+                                 magic_enum::enum_name(output), " tokens"));
       }
     }
     const auto kind = req.bytes ? TsDictColumn::TermRaw : TsDictColumn::Term;

@@ -382,7 +382,7 @@ void SortKeySetPayload(const data_ptr_t row_locations[], const idx_t offset, con
 #undef DUCKDB_SORT_KEY_CASE
 	default:
 		throw NotImplementedException("SortKeySetPayload for %s",
-		                              EnumUtil::ToString(sort_key_payload_state.sort_key_type));
+		                              magic_enum::enum_name(sort_key_payload_state.sort_key_type));
 	}
 }
 
@@ -542,7 +542,7 @@ void TupleDataAllocator::RecomputeHeapPointers(Vector &old_heap_ptrs, const Sele
 			break;
 		default:
 			throw NotImplementedException("SortKeyRecomputeHeapPointers for %s",
-			                              EnumUtil::ToString(layout.GetSortKeyType()));
+			                              magic_enum::enum_name(layout.GetSortKeyType()));
 		}
 		return;
 	}

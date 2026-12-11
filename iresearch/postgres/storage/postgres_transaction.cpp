@@ -66,20 +66,18 @@ string PostgresTransaction::GetBeginTransactionQuery() {
 }
 
 string PostgresTransaction::GetBeginTransactionQuery(PostgresIsolationLevel isolation_level, AccessMode access_mode) {
-	std::string_view level;
-	switch (isolation_level) {
-	case PostgresIsolationLevel::READ_COMMITTED:
-		level = "READ COMMITTED";
-		break;
-	case PostgresIsolationLevel::REPEATABLE_READ:
-		level = "REPEATABLE READ";
-		break;
-	case PostgresIsolationLevel::SERIALIZABLE:
-		level = "SERIALIZABLE";
-		break;
-	default:
-		throw InternalException("Unsupported isolation level");
-	}
+	const auto level = [&]() -> std::string_view {
+		switch (isolation_level) {
+		case PostgresIsolationLevel::READ_COMMITTED:
+			return "READ COMMITTED";
+		case PostgresIsolationLevel::REPEATABLE_READ:
+			return "REPEATABLE READ";
+		case PostgresIsolationLevel::SERIALIZABLE:
+			return "SERIALIZABLE";
+		default:
+			throw InternalException("Unsupported isolation level");
+		}
+	}();
 	return absl::StrCat("BEGIN TRANSACTION ISOLATION LEVEL ", level,
 	                    access_mode == AccessMode::READ_ONLY ? " READ ONLY" : "");
 }

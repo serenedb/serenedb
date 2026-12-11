@@ -6,10 +6,12 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 #include <absl/synchronization/mutex.h>
 
 #include <algorithm>
 #include <cstring>
+#include <ranges>
 
 namespace duckdb {
 
@@ -217,11 +219,9 @@ string TypeFormat(uint8_t type_id, FlatBufferTable type, int64_t &flags) {
 			ThrowIpc("a union mode is invalid");
 		}
 		auto ids = type.Vector(1, sizeof(int32_t));
-		string format = mode == 0 ? "+us:" : "+ud:";
-		for (idx_t i = 0; i < ids.Size(); i++) {
-			absl::StrAppend(&format, i ? "," : "", ids.Scalar<int32_t>(i));
-		}
-		return format;
+		return absl::StrCat(mode == 0 ? "+us:" : "+ud:",
+		                    absl::StrJoin(std::views::iota(idx_t {0}, ids.Size()), ",",
+		                                  [&](string *out, idx_t i) { absl::StrAppend(out, ids.Scalar<int32_t>(i)); }));
 	}
 	case TYPE_FIXED_BINARY:
 		return absl::StrCat("w:", type.Scalar<int32_t>(0, 0));
@@ -1252,23 +1252,21 @@ void ArrowIpcDecoder::ValidateField(idx_t field_index, const ArrowArray &array, 
 			}
 			return previous;
 		};
-		int64_t previous;
-		switch (run_field.width) {
-		case 2:
-			previous = last_run_end(int16_t());
-			break;
-		case 4:
-			previous = last_run_end(int32_t());
-			break;
-		case 8:
-			previous = last_run_end(int64_t());
-			break;
-		default:
-			if (run_ends.length > 0) {
-				ThrowIpc("run ends must be 16, 32 or 64 bit integers");
+		const auto previous = [&]() -> int64_t {
+			switch (run_field.width) {
+			case 2:
+				return last_run_end(int16_t());
+			case 4:
+				return last_run_end(int32_t());
+			case 8:
+				return last_run_end(int64_t());
+			default:
+				if (run_ends.length > 0) {
+					ThrowIpc("run ends must be 16, 32 or 64 bit integers");
+				}
+				return 0;
 			}
-			previous = 0;
-		}
+		}();
 		if (previous < offset + length) {
 			ThrowIpc("the last run end is before the field's end");
 		}

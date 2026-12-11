@@ -1060,21 +1060,19 @@ unique_ptr<AlterInfo> SetTriggerFiringInfo::Copy() const {
 }
 
 string SetTriggerFiringInfo::ToString() const {
-	std::string_view action;
-	switch (firing) {
-	case TriggerFiring::ORIGIN:
-		action = " ENABLE TRIGGER ";
-		break;
-	case TriggerFiring::REPLICA:
-		action = " ENABLE REPLICA TRIGGER ";
-		break;
-	case TriggerFiring::ALWAYS:
-		action = " ENABLE ALWAYS TRIGGER ";
-		break;
-	case TriggerFiring::DISABLED:
-		action = " DISABLE TRIGGER ";
-		break;
-	}
+	const auto action = [&]() -> std::string_view {
+		switch (firing) {
+		case TriggerFiring::ORIGIN:
+			return " ENABLE TRIGGER ";
+		case TriggerFiring::REPLICA:
+			return " ENABLE REPLICA TRIGGER ";
+		case TriggerFiring::ALWAYS:
+			return " ENABLE ALWAYS TRIGGER ";
+		case TriggerFiring::DISABLED:
+			return " DISABLE TRIGGER ";
+		}
+		return {};
+	}();
 	return absl::StrCat("ALTER TABLE ", GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA),
 	                    action, trigger_name.empty() ? "ALL" : "",
 	                    trigger_name.empty() ? string() : SQLIdentifier::ToString(trigger_name), ";");

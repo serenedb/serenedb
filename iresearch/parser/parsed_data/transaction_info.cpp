@@ -14,36 +14,33 @@ TransactionInfo::TransactionInfo(TransactionType type, TransactionInvalidationPo
 }
 
 string TransactionInfo::ToString() const {
-	std::string_view statement;
-	switch (type) {
-	case TransactionType::BEGIN_TRANSACTION:
-		statement = "BEGIN";
-		break;
-	case TransactionType::COMMIT:
-		statement = "COMMIT";
-		break;
-	case TransactionType::ROLLBACK:
-		statement = "ROLLBACK";
-		break;
-	default: {
-		throw InternalException("ToString for TransactionStatement with type: %s not implemented",
-		                        magic_enum::enum_name(type));
-	}
-	}
-	std::string_view access_mode;
-	switch (modifier) {
-	case TransactionModifierType::TRANSACTION_DEFAULT_MODIFIER:
-		break;
-	case TransactionModifierType::TRANSACTION_READ_ONLY:
-		access_mode = " READ ONLY";
-		break;
-	case TransactionModifierType::TRANSACTION_READ_WRITE:
-		access_mode = " READ WRITE";
-		break;
-	default:
-		throw InternalException("ToString for TransactionStatement with modifier type: %s not implemented",
-		                        magic_enum::enum_name(modifier));
-	}
+	const auto statement = [&]() -> std::string_view {
+		switch (type) {
+		case TransactionType::BEGIN_TRANSACTION:
+			return "BEGIN";
+		case TransactionType::COMMIT:
+			return "COMMIT";
+		case TransactionType::ROLLBACK:
+			return "ROLLBACK";
+		default: {
+			throw InternalException("ToString for TransactionStatement with type: %s not implemented",
+			                        magic_enum::enum_name(type));
+		}
+		}
+	}();
+	const auto access_mode = [&]() -> std::string_view {
+		switch (modifier) {
+		case TransactionModifierType::TRANSACTION_DEFAULT_MODIFIER:
+			return {};
+		case TransactionModifierType::TRANSACTION_READ_ONLY:
+			return " READ ONLY";
+		case TransactionModifierType::TRANSACTION_READ_WRITE:
+			return " READ WRITE";
+		default:
+			throw InternalException("ToString for TransactionStatement with modifier type: %s not implemented",
+			                        magic_enum::enum_name(modifier));
+		}
+	}();
 	return absl::StrCat(statement, access_mode, ";");
 }
 

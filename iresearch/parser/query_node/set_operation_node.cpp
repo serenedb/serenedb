@@ -1,6 +1,7 @@
 #include "iresearch/parser/query_node/set_operation_node.hpp"
 
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/stack_depth.hpp"
 
@@ -10,30 +11,25 @@ SetOperationNode::SetOperationNode() : QueryNode(QueryNodeType::SET_OPERATION_NO
 }
 
 string SetOperationNode::ToString() const {
-	auto result = absl::StrCat(cte_map.ToString(), "(", children[0]->ToString(), ") ");
-
-	for (idx_t i = 1; i < children.size(); i++) {
-		std::string_view keyword;
+	const auto keyword = [&]() -> std::string_view {
 		switch (setop_type) {
 		case SetOperationType::UNION:
-			keyword = setop_all ? "UNION ALL" : "UNION";
-			break;
+			return setop_all ? "UNION ALL" : "UNION";
 		case SetOperationType::UNION_BY_NAME:
-			keyword = setop_all ? "UNION ALL BY NAME" : "UNION BY NAME";
-			break;
+			return setop_all ? "UNION ALL BY NAME" : "UNION BY NAME";
 		case SetOperationType::EXCEPT:
-			keyword = setop_all ? "EXCEPT ALL" : "EXCEPT";
-			break;
+			return setop_all ? "EXCEPT ALL" : "EXCEPT";
 		case SetOperationType::INTERSECT:
-			keyword = setop_all ? "INTERSECT ALL" : "INTERSECT";
-			break;
+			return setop_all ? "INTERSECT ALL" : "INTERSECT";
 		default:
 			throw InternalException("Unsupported set operation type");
 		}
-		absl::StrAppend(&result, keyword, " (", children[i]->ToString(), ")");
-	}
-	result += ResultModifiersToString();
-	return result;
+	};
+	const auto rest = absl::StrJoin(children.begin() + 1, children.end(), "",
+	                                [&](string *out, const unique_ptr<QueryNode> &child) {
+		                                absl::StrAppend(out, keyword(), " (", child->ToString(), ")");
+	                                });
+	return absl::StrCat(cte_map.ToString(), "(", children[0]->ToString(), ") ", rest, ResultModifiersToString());
 }
 
 bool SetOperationNode::Equals(const QueryNode *other_p) const {

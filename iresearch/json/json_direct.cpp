@@ -1169,72 +1169,52 @@ bool JsonDirectDecoder::StringValue(JsonDirectKind kind, data_ptr_t data, Validi
 bool JsonDirectDecoder::CastScalar(const LogicalType &column_type, data_ptr_t data, idx_t row,
                                    const JsonScalar &scalar) {
 	const bool strict = options.strict_cast;
-	bool cast;
 	switch (column_type.id()) {
 	case LogicalTypeId::BOOLEAN:
-		cast = JsonScalarNumber<bool>(scalar, strict, reinterpret_cast<bool *>(data)[row]);
-		break;
+		return JsonScalarNumber<bool>(scalar, strict, reinterpret_cast<bool *>(data)[row]);
 	case LogicalTypeId::TINYINT:
-		cast = JsonScalarNumber<int8_t>(scalar, strict, reinterpret_cast<int8_t *>(data)[row]);
-		break;
+		return JsonScalarNumber<int8_t>(scalar, strict, reinterpret_cast<int8_t *>(data)[row]);
 	case LogicalTypeId::SMALLINT:
-		cast = JsonScalarNumber<int16_t>(scalar, strict, reinterpret_cast<int16_t *>(data)[row]);
-		break;
+		return JsonScalarNumber<int16_t>(scalar, strict, reinterpret_cast<int16_t *>(data)[row]);
 	case LogicalTypeId::INTEGER:
-		cast = JsonScalarNumber<int32_t>(scalar, strict, reinterpret_cast<int32_t *>(data)[row]);
-		break;
+		return JsonScalarNumber<int32_t>(scalar, strict, reinterpret_cast<int32_t *>(data)[row]);
 	case LogicalTypeId::BIGINT:
-		cast = JsonScalarNumber<int64_t>(scalar, strict, reinterpret_cast<int64_t *>(data)[row]);
-		break;
+		return JsonScalarNumber<int64_t>(scalar, strict, reinterpret_cast<int64_t *>(data)[row]);
 	case LogicalTypeId::UTINYINT:
-		cast = JsonScalarNumber<uint8_t>(scalar, strict, reinterpret_cast<uint8_t *>(data)[row]);
-		break;
+		return JsonScalarNumber<uint8_t>(scalar, strict, reinterpret_cast<uint8_t *>(data)[row]);
 	case LogicalTypeId::USMALLINT:
-		cast = JsonScalarNumber<uint16_t>(scalar, strict, reinterpret_cast<uint16_t *>(data)[row]);
-		break;
+		return JsonScalarNumber<uint16_t>(scalar, strict, reinterpret_cast<uint16_t *>(data)[row]);
 	case LogicalTypeId::UINTEGER:
-		cast = JsonScalarNumber<uint32_t>(scalar, strict, reinterpret_cast<uint32_t *>(data)[row]);
-		break;
+		return JsonScalarNumber<uint32_t>(scalar, strict, reinterpret_cast<uint32_t *>(data)[row]);
 	case LogicalTypeId::UBIGINT:
-		cast = JsonScalarNumber<uint64_t>(scalar, strict, reinterpret_cast<uint64_t *>(data)[row]);
-		break;
+		return JsonScalarNumber<uint64_t>(scalar, strict, reinterpret_cast<uint64_t *>(data)[row]);
 	case LogicalTypeId::HUGEINT:
-		cast = JsonScalarNumber<hugeint_t>(scalar, strict, reinterpret_cast<hugeint_t *>(data)[row]);
-		break;
+		return JsonScalarNumber<hugeint_t>(scalar, strict, reinterpret_cast<hugeint_t *>(data)[row]);
 	case LogicalTypeId::UHUGEINT:
-		cast = JsonScalarNumber<uhugeint_t>(scalar, strict, reinterpret_cast<uhugeint_t *>(data)[row]);
-		break;
+		return JsonScalarNumber<uhugeint_t>(scalar, strict, reinterpret_cast<uhugeint_t *>(data)[row]);
 	case LogicalTypeId::FLOAT:
-		cast = JsonScalarNumber<float>(scalar, strict, reinterpret_cast<float *>(data)[row]);
-		break;
+		return JsonScalarNumber<float>(scalar, strict, reinterpret_cast<float *>(data)[row]);
 	case LogicalTypeId::DOUBLE:
-		cast = JsonScalarNumber<double>(scalar, strict, reinterpret_cast<double *>(data)[row]);
-		break;
+		return JsonScalarNumber<double>(scalar, strict, reinterpret_cast<double *>(data)[row]);
 	case LogicalTypeId::DECIMAL: {
 		const auto width = DecimalType::GetWidth(column_type);
 		const auto scale = DecimalType::GetScale(column_type);
 		auto &parameters = options.parameters;
 		switch (column_type.InternalType()) {
 		case PhysicalType::INT16:
-			cast = JsonScalarDecimal<int16_t>(scalar, parameters, width, scale, reinterpret_cast<int16_t *>(data)[row]);
-			break;
+			return JsonScalarDecimal<int16_t>(scalar, parameters, width, scale, reinterpret_cast<int16_t *>(data)[row]);
 		case PhysicalType::INT32:
-			cast = JsonScalarDecimal<int32_t>(scalar, parameters, width, scale, reinterpret_cast<int32_t *>(data)[row]);
-			break;
+			return JsonScalarDecimal<int32_t>(scalar, parameters, width, scale, reinterpret_cast<int32_t *>(data)[row]);
 		case PhysicalType::INT64:
-			cast = JsonScalarDecimal<int64_t>(scalar, parameters, width, scale, reinterpret_cast<int64_t *>(data)[row]);
-			break;
+			return JsonScalarDecimal<int64_t>(scalar, parameters, width, scale, reinterpret_cast<int64_t *>(data)[row]);
 		default:
-			cast = JsonScalarDecimal<hugeint_t>(scalar, parameters, width, scale,
+			return JsonScalarDecimal<hugeint_t>(scalar, parameters, width, scale,
 			                                    reinterpret_cast<hugeint_t *>(data)[row]);
-			break;
 		}
-		break;
 	}
 	default:
 		throw InternalException("JSON value decoder reached a type it does not decode: %s", column_type.ToString());
 	}
-	return cast;
 }
 
 JsonDecodeStatus JsonDirectDecoder::IterateWrapped(idx_t id, ondemand::parser &document_parser,

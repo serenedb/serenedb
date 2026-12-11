@@ -77,58 +77,40 @@ bool MatchRecognizeConfig::Equals(const MatchRecognizeConfig &other) const {
 // Table reference
 //===--------------------------------------------------------------------===//
 string MatchRecognizeRef::ToString() const {
-	auto result = absl::StrCat(input->ToString(), " MATCH_RECOGNIZE(");
-	if (!config->partition_expressions.empty()) {
-		absl::StrAppend(&result, "PARTITION BY ",
-		                absl::StrJoin(config->partition_expressions, ", ", ToStringFormatter()), " ");
-	}
-	if (!config->order_by_expressions.empty()) {
-		absl::StrAppend(&result, "ORDER BY ", absl::StrJoin(config->order_by_expressions, ", ", ToStringFormatter()),
-		                " ");
-	}
-	if (!config->measures_expression_list.empty()) {
-		absl::StrAppend(&result, "MEASURES ",
-		                absl::StrJoin(config->measures_expression_list, ", ",
-		                              [](std::string *out, const unique_ptr<ParsedExpression> &measure) {
-			                              absl::StrAppend(out, measure->ToString(), " AS ",
-			                                              SQLIdentifier::ToString(measure->GetAlias()));
-		                              }),
-		                " ");
-	}
-	switch (config->rows_per_match) {
-	case MatchRecognizeRows::MATCH_RECOGNIZE_ROWS_ONE:
-		result += "ONE ROW PER MATCH ";
-		break;
-	case MatchRecognizeRows::MATCH_RECOGNIZE_ROWS_ALL:
-		result += "ALL ROWS PER MATCH ";
-		break;
-	case MatchRecognizeRows::MATCH_RECOGNIZE_ROWS_ALL_OMIT_EMPTY:
-		result += "ALL ROWS PER MATCH OMIT EMPTY MATCHES ";
-		break;
-	case MatchRecognizeRows::MATCH_RECOGNIZE_ROWS_ALL_UNMATCHED:
-		result += "ALL ROWS PER MATCH WITH UNMATCHED ROWS ";
-		break;
-	default:
-		break;
-	}
-	switch (config->after_match) {
-	case MatchRecognizeAfterMatch::MATCH_RECOGNIZE_AFTER_MATCH_NEXT_ROW:
-		result += "AFTER MATCH SKIP TO NEXT ROW ";
-		break;
-	case MatchRecognizeAfterMatch::MATCH_RECOGNIZE_AFTER_MATCH_LAST_ROW:
-		result += "AFTER MATCH SKIP PAST LAST ROW ";
-		break;
-	case MatchRecognizeAfterMatch::MATCH_RECOGNIZE_AFTER_MATCH_FIRST_VAR:
-		absl::StrAppend(&result, "AFTER MATCH SKIP TO FIRST ", SQLIdentifier::ToString(config->after_match_variable),
-		                " ");
-		break;
-	case MatchRecognizeAfterMatch::MATCH_RECOGNIZE_AFTER_MATCH_LAST_VAR:
-		absl::StrAppend(&result, "AFTER MATCH SKIP TO LAST ", SQLIdentifier::ToString(config->after_match_variable),
-		                " ");
-		break;
-	default:
-		break;
-	}
+	const auto rows_per_match = [&]() -> std::string_view {
+		switch (config->rows_per_match) {
+		case MatchRecognizeRows::MATCH_RECOGNIZE_ROWS_ONE:
+			return "ONE ROW PER MATCH ";
+		case MatchRecognizeRows::MATCH_RECOGNIZE_ROWS_ALL:
+			return "ALL ROWS PER MATCH ";
+		case MatchRecognizeRows::MATCH_RECOGNIZE_ROWS_ALL_OMIT_EMPTY:
+			return "ALL ROWS PER MATCH OMIT EMPTY MATCHES ";
+		case MatchRecognizeRows::MATCH_RECOGNIZE_ROWS_ALL_UNMATCHED:
+			return "ALL ROWS PER MATCH WITH UNMATCHED ROWS ";
+		default:
+			return {};
+		}
+	}();
+	const auto after_match = [&]() -> std::string_view {
+		switch (config->after_match) {
+		case MatchRecognizeAfterMatch::MATCH_RECOGNIZE_AFTER_MATCH_NEXT_ROW:
+			return "AFTER MATCH SKIP TO NEXT ROW ";
+		case MatchRecognizeAfterMatch::MATCH_RECOGNIZE_AFTER_MATCH_LAST_ROW:
+			return "AFTER MATCH SKIP PAST LAST ROW ";
+		case MatchRecognizeAfterMatch::MATCH_RECOGNIZE_AFTER_MATCH_FIRST_VAR:
+			return "AFTER MATCH SKIP TO FIRST ";
+		case MatchRecognizeAfterMatch::MATCH_RECOGNIZE_AFTER_MATCH_LAST_VAR:
+			return "AFTER MATCH SKIP TO LAST ";
+		default:
+			return {};
+		}
+	}();
+	const bool skip_to_variable =
+	    config->after_match == MatchRecognizeAfterMatch::MATCH_RECOGNIZE_AFTER_MATCH_FIRST_VAR ||
+	    config->after_match == MatchRecognizeAfterMatch::MATCH_RECOGNIZE_AFTER_MATCH_LAST_VAR;
+	const auto measure_formatter = [](std::string *out, const unique_ptr<ParsedExpression> &measure) {
+		absl::StrAppend(out, measure->ToString(), " AS ", SQLIdentifier::ToString(measure->GetAlias()));
+	};
 	const auto subset_formatter = [](std::string *out, const MatchRecognizeSubset &subset) {
 		absl::StrAppend(out, SQLIdentifier::ToString(subset.name), " = (",
 		                absl::StrJoin(subset.members, ", ", SQLIdentifierFormatter()), ")");
@@ -136,14 +118,26 @@ string MatchRecognizeRef::ToString() const {
 	const auto define_formatter = [](std::string *out, const unique_ptr<ParsedExpression> &define) {
 		absl::StrAppend(out, SQLIdentifier::ToString(define->GetAlias()), " AS ", define->ToString());
 	};
+	const bool has_partitions = !config->partition_expressions.empty();
+	const bool has_orders = !config->order_by_expressions.empty();
+	const bool has_measures = !config->measures_expression_list.empty();
 	const bool has_defines = !config->define_auto && !config->defines_expression_list.empty();
-	absl::StrAppend(&result, "PATTERN (", config->pattern->ToString(), ")", config->subsets.empty() ? "" : " SUBSET ",
-	                absl::StrJoin(config->subsets, ", ", subset_formatter),
-	                config->define_auto ? " DEFINE AUTO"
-	                : has_defines       ? " DEFINE "
-	                                    : "",
-	                has_defines ? absl::StrJoin(config->defines_expression_list, ", ", define_formatter) : string(), ")");
-	return BaseToString(std::move(result), column_name_alias);
+	return BaseToString(
+	    absl::StrCat(
+	        input->ToString(), " MATCH_RECOGNIZE(", has_partitions ? "PARTITION BY " : "",
+	        absl::StrJoin(config->partition_expressions, ", ", ToStringFormatter()), has_partitions ? " " : "",
+	        has_orders ? "ORDER BY " : "", absl::StrJoin(config->order_by_expressions, ", ", ToStringFormatter()),
+	        has_orders ? " " : "", has_measures ? "MEASURES " : "",
+	        absl::StrJoin(config->measures_expression_list, ", ", measure_formatter), has_measures ? " " : "",
+	        rows_per_match, after_match,
+	        skip_to_variable ? SQLIdentifier::ToString(config->after_match_variable) : string(),
+	        skip_to_variable ? " " : "", "PATTERN (", config->pattern->ToString(), ")",
+	        config->subsets.empty() ? "" : " SUBSET ", absl::StrJoin(config->subsets, ", ", subset_formatter),
+	        config->define_auto ? " DEFINE AUTO"
+	        : has_defines       ? " DEFINE "
+	                            : "",
+	        has_defines ? absl::StrJoin(config->defines_expression_list, ", ", define_formatter) : string(), ")"),
+	    column_name_alias);
 }
 
 bool MatchRecognizeRef::Equals(const TableRef &other_p) const {

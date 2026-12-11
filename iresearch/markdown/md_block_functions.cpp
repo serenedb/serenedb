@@ -794,11 +794,11 @@ string MdBlockFunctions::RenderBlockElementToMarkdown(JSONTreeParser &parser, st
 				ParsePandocListItems(root, items, start, start_from_attribute);
 			}
 			int item_num = start;
-			for (const auto &item : items) {
-				absl::StrAppend(&result, ordered ? absl::AlphaNum(item_num++).Piece() : std::string_view("-"),
+			const auto list = absl::StrJoin(items, "", [&](string *out, const string &item) {
+				absl::StrAppend(out, ordered ? absl::AlphaNum(item_num++).Piece() : std::string_view("-"),
 				                ordered ? ". " : " ", item, "\n");
-			}
-			result += "\n";
+			});
+			result = absl::StrCat(list, "\n");
 		} else {
 			result = absl::StrCat(content, "\n\n");
 		}
@@ -901,8 +901,7 @@ string MdBlockFunctions::RenderBlockElementToMarkdown(JSONTreeParser &parser, st
 			}
 			lines.push_back(line);
 		}
-		result = absl::StrJoin(lines, "  \n");
-		result += "\n\n";
+		result = absl::StrCat(absl::StrJoin(lines, "  \n"), "\n\n");
 	} else if (element_type == Vocab::TYPE_DEFLIST) {
 		// Definition list (Markdown Extra / Pandoc syntax).
 		//
@@ -924,13 +923,12 @@ string MdBlockFunctions::RenderBlockElementToMarkdown(JSONTreeParser &parser, st
 		// have exactly one mention of it and it is this consuming branch.
 		vector<std::pair<string, vector<string>>> entries;
 		if (encoding == Vocab::ENCODING_JSON && ParseDefinitionList(parser, content, entries)) {
-			for (const auto &entry : entries) {
-				absl::StrAppend(&result, entry.first, "\n");
-				for (const auto &definition : entry.second) {
-					absl::StrAppend(&result, ": ", definition, "\n");
-				}
-				result += "\n";
-			}
+			result = absl::StrJoin(entries, "", [](string *out, const std::pair<string, vector<string>> &entry) {
+				const auto definitions = absl::StrJoin(entry.second, "", [](string *lines, const string &definition) {
+					absl::StrAppend(lines, ": ", definition, "\n");
+				});
+				absl::StrAppend(out, entry.first, "\n", definitions, "\n");
+			});
 		} else {
 			result = absl::StrCat(content, "\n\n");
 		}

@@ -644,26 +644,22 @@ bool ShellHighlight::TryGetPrintColor(const char *name, PrintColor &result, stri
 }
 
 string ShellHighlight::TerminalCode(PrintColor color, PrintIntensity intensity) {
-	std::string_view intensity_code;
-	switch (intensity) {
-	case PrintIntensity::BOLD:
-		intensity_code = "\033[1m";
-		break;
-	case PrintIntensity::ITALIC:
-		intensity_code = "\033[3m";
-		break;
-	case PrintIntensity::BOLD_ITALIC:
-		intensity_code = "\033[1m\033[3m";
-		break;
-	case PrintIntensity::UNDERLINE:
-		intensity_code = "\033[4m";
-		break;
-	case PrintIntensity::BOLD_UNDERLINE:
-		intensity_code = "\033[1m\033[4m";
-		break;
-	default:
-		break;
-	}
+	const auto intensity_code = [&]() -> std::string_view {
+		switch (intensity) {
+		case PrintIntensity::BOLD:
+			return "\033[1m";
+		case PrintIntensity::ITALIC:
+			return "\033[3m";
+		case PrintIntensity::BOLD_ITALIC:
+			return "\033[1m\033[3m";
+		case PrintIntensity::UNDERLINE:
+			return "\033[4m";
+		case PrintIntensity::BOLD_UNDERLINE:
+			return "\033[1m\033[4m";
+		default:
+			return {};
+		}
+	}();
 	if (color == PrintColor::STANDARD) {
 		return string(intensity_code);
 	}

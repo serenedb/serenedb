@@ -23,21 +23,18 @@ std::string_view MergeQueryNode::ActionConditionToString(MergeActionCondition co
 }
 
 string MergeQueryNode::ToString() const {
-	auto result = absl::StrCat(cte_map.ToString(), "MERGE INTO ", target->ToString(), " USING ", source->ToString());
-	if (join_condition) {
-		absl::StrAppend(&result, " ON ", join_condition->ToString());
-	} else {
-		absl::StrAppend(&result, " USING (", absl::StrJoin(using_columns, ", ", IdentifierNameFormatter()), ")");
-	}
-	for (auto &entry : actions) {
-		for (auto &action : entry.second) {
-			absl::StrAppend(&result, " ", MergeQueryNode::ActionConditionToString(entry.first), " ", action->ToString());
-		}
-	}
-	if (!returning_list.empty()) {
-		absl::StrAppend(&result, " RETURNING ", SelectListToString(returning_list));
-	}
-	return result;
+	const auto action_list = absl::StrJoin(actions, "", [](string *out, const auto &entry) {
+		const auto condition = MergeQueryNode::ActionConditionToString(entry.first);
+		out->append(absl::StrJoin(entry.second, "", [&](string *entry_out, const auto &action) {
+			absl::StrAppend(entry_out, " ", condition, " ", action->ToString());
+		}));
+	});
+	return absl::StrCat(cte_map.ToString(), "MERGE INTO ", target->ToString(), " USING ", source->ToString(),
+	                    join_condition ? " ON " : " USING (",
+	                    join_condition ? join_condition->ToString()
+	                                   : absl::StrJoin(using_columns, ", ", IdentifierNameFormatter()),
+	                    join_condition ? "" : ")", action_list, returning_list.empty() ? "" : " RETURNING ",
+	                    SelectListToString(returning_list));
 }
 
 bool MergeQueryNode::Equals(const QueryNode *other_p) const {

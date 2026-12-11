@@ -204,16 +204,16 @@ bool RenderExpandedQueryTree(ShellState &state) {
 //! it. Returns the file path, or an empty string on failure.
 static string WriteProfileAndOpen(ShellState &state, const string &html) {
 	if (html.empty()) {
-		return string();
+		return {};
 	}
 	state.NewTempFile("html");
-	auto path = state.zTempFile;
+	auto path = std::move(state.zTempFile);
 	// stop tracking it: the rendered profile should persist for the browser to load (and for the user to revisit)
-	state.zTempFile = string();
+	state.zTempFile.clear();
 	auto out = fopen(path.c_str(), "wb");
 	if (!out) {
 		state.Print(PrintOutput::STDERR, absl::StrCat("Could not write profile to ", path, "\n"));
-		return string();
+		return {};
 	}
 	fwrite(html.c_str(), 1, html.size(), out);
 	fclose(out);
@@ -229,7 +229,7 @@ static string WriteProfileAndOpen(ShellState &state, const string &html) {
 	auto cmd = absl::StrCat(opener, " \"", path, "\"");
 	if (system(cmd.c_str()) != 0) {
 		state.Print(PrintOutput::STDERR, absl::StrCat("Failed to launch browser (", cmd, ")\n"));
-		return string();
+		return {};
 	}
 	return path;
 }

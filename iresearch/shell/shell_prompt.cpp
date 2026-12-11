@@ -28,7 +28,7 @@ void Prompt::AddLiteral(const string &str) {
 
 string Prompt::HandleColor(const PromptComponent &component) {
 	if (!ShellHighlight::IsEnabled()) {
-		return string();
+		return {};
 	}
 	switch (component.type) {
 	case PromptComponentType::SET_COLOR:
@@ -277,7 +277,7 @@ string Prompt::HandleSetting(ShellState &state, const PromptComponent &component
 			if (connected) {
 				return absl::StrCat(connected->GetCatalog().GetConnectDisplay(), " ");
 			}
-			return string();
+			return {};
 		}
 		if (component.literal == "connect_name_prefix") {
 			auto connected = context.TryGetConnectedCatalog();
@@ -289,11 +289,11 @@ string Prompt::HandleSetting(ShellState &state, const PromptComponent &component
 				}
 				return absl::StrCat(catalog.GetAttached().GetName().GetIdentifierName(), " ");
 			}
-			return string();
+			return {};
 		}
 	}
 	if (component.literal == "connect_name_prefix" || component.literal == "connect_display_prefix") {
-		return string();
+		return {};
 	}
 	auto current_db = duckdb::DatabaseManager::GetDefaultDatabase(context);
 	if (component.literal == "current_database") {
@@ -323,7 +323,7 @@ string Prompt::HandleText(ShellState &state, const string &text, idx_t &length) 
 	}
 	if (length > max_length.GetIndex()) {
 		// max length was already exceeded - skip rendering
-		return string();
+		return {};
 	}
 	auto render_length = state.RenderLength(text);
 	if (length + render_length <= max_length.GetIndex()) {

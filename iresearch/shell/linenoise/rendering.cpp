@@ -523,7 +523,7 @@ void Linenoise::AddErrorHighlighting(idx_t render_start, idx_t render_end, vecto
 				if (i < len) {
 					// found a complete marker - store it
 					idx_t marker_start = quote_pos + 1;
-					dollar_quote_marker = string(buf + marker_start, i - marker_start);
+					dollar_quote_marker.assign(buf + marker_start, i - marker_start);
 				}
 				break;
 			}
@@ -600,7 +600,7 @@ void Linenoise::AddErrorHighlighting(idx_t render_start, idx_t render_end, vecto
 				break;
 			}
 			// marker found! revert to standard state
-			dollar_quote_marker = string();
+			dollar_quote_marker.clear();
 			state = ScanState::STANDARD;
 			i = end;
 			break;
@@ -753,8 +753,8 @@ bool Linenoise::AddCompletionMarker(const char *buf, idx_t len, string &result_b
 		}
 	}
 	// add the first completion found for rendering purposes
-	result_buffer = string(buf, len);
-	result_buffer += completion.completions[0].completion.substr(len);
+	result_buffer =
+	    absl::StrCat(std::string_view(buf, len), std::string_view(completion.completions[0].completion).substr(len));
 
 	highlightToken completion_token;
 	completion_token.start = len;
@@ -1075,7 +1075,7 @@ void Linenoise::RefreshMultiLine() {
 				rendered_rows++;
 			} else {
 				idx_t space_count = max_length - completion_length;
-				completion_text += string(space_count, ' ');
+				completion_text.append(space_count, ' ');
 			}
 		}
 

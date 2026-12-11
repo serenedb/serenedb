@@ -31,7 +31,7 @@ static void GetEnvFunction(DataChunk &args, ExpressionState &state, Vector &resu
 		string env_name = input.GetString();
 		auto env_value = getenv(env_name.c_str());
 		if (!env_value) {
-			return heap.AddString(string());
+			return heap.AddString("");
 		}
 		return heap.AddString(env_value);
 	});

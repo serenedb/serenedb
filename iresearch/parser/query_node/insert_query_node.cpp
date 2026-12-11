@@ -8,6 +8,8 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include <ranges>
+
 namespace duckdb {
 
 InsertQueryNode::InsertQueryNode()
@@ -15,60 +17,51 @@ InsertQueryNode::InsertQueryNode()
       column_order(InsertColumnOrder::INSERT_BY_POSITION) {
 }
 
+namespace {
+
+string OnConflictToString(const OnConflictInfo &conflict_info) {
+	const bool has_target = !conflict_info.indexed_columns.empty();
+	const auto *set_info = conflict_info.set_info.get();
+	D_ASSERT(!set_info || conflict_info.action_type == OnConflictAction::UPDATE);
+	D_ASSERT(!set_info || set_info->columns.size() == set_info->expressions.size());
+	const bool has_set_condition = set_info && set_info->condition;
+	return absl::StrCat(
+	    " ON CONFLICT ", has_target ? "(" : "",
+	    absl::StrJoin(conflict_info.indexed_columns, ", ",
+	                  [](std::string *out, const Identifier &column) {
+		                  out->append(StringUtil::Lower(column.GetIdentifierName()));
+	                  }),
+	    has_target ? " )" : "", conflict_info.condition ? " WHERE " : "",
+	    conflict_info.condition ? conflict_info.condition->ToString() : string(), " ",
+	    OnConflictInfo::ActionToString(conflict_info.action_type), set_info ? " SET " : "",
+	    absl::StrJoin(std::views::iota(idx_t {0}, set_info ? set_info->columns.size() : 0), ", ",
+	                  [&](std::string *out, idx_t i) {
+		                  absl::StrAppend(out, StringUtil::Lower(set_info->columns[i].GetIdentifierName()), " = ",
+		                                  set_info->expressions[i]->ToString());
+	                  }),
+	    has_set_condition ? " WHERE " : "", has_set_condition ? set_info->condition->ToString() : string());
+}
+
+} // namespace
+
 string InsertQueryNode::ToString() const {
 	const bool or_replace_shorthand_set =
 	    on_conflict_info && on_conflict_info->action_type == OnConflictAction::REPLACE;
 	const bool has_alias = table_ref && !table_ref->alias.empty();
-	auto result = absl::StrCat(cte_map.ToString(), "INSERT", or_replace_shorthand_set ? " OR REPLACE" : "", " INTO ",
-	                           qualified_name.ToString(), has_alias ? " AS " : "",
-	                           has_alias ? SQLIdentifier::ToString(table_ref->alias) : string(),
-	                           column_order == InsertColumnOrder::INSERT_BY_NAME ? " BY NAME" : "",
-	                           columns.empty() ? "" : " (", absl::StrJoin(columns, ", ", SQLIdentifierFormatter()),
-	                           columns.empty() ? " " : ") ");
+	const bool has_conflict = !or_replace_shorthand_set && on_conflict_info;
 	auto values_list = GetValuesList();
-	if (values_list) {
-		D_ASSERT(!default_values);
-		result += values_list->ValuesToString();
-	} else if (select_statement) {
-		D_ASSERT(!default_values);
-		result += select_statement->ToString();
-	} else {
-		D_ASSERT(default_values);
-		result += "DEFAULT VALUES";
-	}
-	if (!or_replace_shorthand_set && on_conflict_info) {
-		auto &conflict_info = *on_conflict_info;
-		const bool has_target = !conflict_info.indexed_columns.empty();
-		absl::StrAppend(&result, " ON CONFLICT ", has_target ? "(" : "",
-		                absl::StrJoin(conflict_info.indexed_columns, ", ",
-		                              [](std::string *out, const Identifier &column) {
-			                              out->append(StringUtil::Lower(column.GetIdentifierName()));
-		                              }),
-		                has_target ? " )" : "", conflict_info.condition ? " WHERE " : "",
-		                conflict_info.condition ? conflict_info.condition->ToString() : string(), " ",
-		                OnConflictInfo::ActionToString(conflict_info.action_type));
-		if (conflict_info.set_info) {
-			D_ASSERT(conflict_info.action_type == OnConflictAction::UPDATE);
-			result += " SET ";
-			auto &set_info = *conflict_info.set_info;
-			D_ASSERT(set_info.columns.size() == set_info.expressions.size());
-			// SET <column_name> = <expression>
-			for (idx_t i = 0; i < set_info.columns.size(); i++) {
-				auto &column = set_info.columns[i];
-				auto &expr = set_info.expressions[i];
-				absl::StrAppend(&result, i ? ", " : "", StringUtil::Lower(column.GetIdentifierName()), " = ",
-				                expr->ToString());
-			}
-			// (optional) where clause
-			if (set_info.condition) {
-				absl::StrAppend(&result, " WHERE ", set_info.condition->ToString());
-			}
-		}
-	}
-	if (!returning_list.empty()) {
-		absl::StrAppend(&result, " RETURNING ", SelectListToString(returning_list));
-	}
-	return result;
+	D_ASSERT(default_values == (!values_list && !select_statement));
+	return absl::StrCat(cte_map.ToString(), "INSERT", or_replace_shorthand_set ? " OR REPLACE" : "", " INTO ",
+	                    qualified_name.ToString(), has_alias ? " AS " : "",
+	                    has_alias ? SQLIdentifier::ToString(table_ref->alias) : string(),
+	                    column_order == InsertColumnOrder::INSERT_BY_NAME ? " BY NAME" : "",
+	                    columns.empty() ? "" : " (", absl::StrJoin(columns, ", ", SQLIdentifierFormatter()),
+	                    columns.empty() ? " " : ") ",
+	                    values_list        ? values_list->ValuesToString()
+	                    : select_statement ? select_statement->ToString()
+	                                       : "DEFAULT VALUES",
+	                    has_conflict ? OnConflictToString(*on_conflict_info) : string(),
+	                    returning_list.empty() ? "" : " RETURNING ", SelectListToString(returning_list));
 }
 
 bool InsertQueryNode::Equals(const QueryNode *other_p) const {

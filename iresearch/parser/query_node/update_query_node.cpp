@@ -9,17 +9,11 @@ UpdateQueryNode::UpdateQueryNode() : QueryNode(QueryNodeType::UPDATE_QUERY_NODE)
 
 string UpdateQueryNode::ToString() const {
 	D_ASSERT(table && set_info);
-	auto result = absl::StrCat(cte_map.ToString(), "UPDATE ", table->ToString(), " ", set_info->ToString());
-	if (from_table) {
-		absl::StrAppend(&result, " FROM ", from_table->ToString());
-	}
-	if (set_info->condition) {
-		absl::StrAppend(&result, " WHERE ", set_info->condition->ToString());
-	}
-	if (!returning_list.empty()) {
-		absl::StrAppend(&result, " RETURNING ", SelectListToString(returning_list));
-	}
-	return result;
+	auto &condition = set_info->condition;
+	return absl::StrCat(cte_map.ToString(), "UPDATE ", table->ToString(), " ", set_info->ToString(),
+	                    from_table ? " FROM " : "", from_table ? from_table->ToString() : string(),
+	                    condition ? " WHERE " : "", condition ? condition->ToString() : string(),
+	                    returning_list.empty() ? "" : " RETURNING ", SelectListToString(returning_list));
 }
 
 bool UpdateQueryNode::Equals(const QueryNode *other_p) const {

@@ -628,90 +628,7 @@ static bool ChildTypeNullable(const LogicalType &child) {
 }
 
 string LogicalTypeToClickHouseType(const LogicalType &type, bool nullable) {
-	string base;
 	switch (type.id()) {
-	case LogicalTypeId::BOOLEAN:
-		base = "Bool";
-		break;
-	case LogicalTypeId::TINYINT:
-		base = "Int8";
-		break;
-	case LogicalTypeId::SMALLINT:
-		base = "Int16";
-		break;
-	case LogicalTypeId::INTEGER:
-		base = "Int32";
-		break;
-	case LogicalTypeId::BIGINT:
-		base = "Int64";
-		break;
-	case LogicalTypeId::HUGEINT:
-		base = "Int128";
-		break;
-	case LogicalTypeId::UTINYINT:
-		base = "UInt8";
-		break;
-	case LogicalTypeId::USMALLINT:
-		base = "UInt16";
-		break;
-	case LogicalTypeId::UINTEGER:
-		base = "UInt32";
-		break;
-	case LogicalTypeId::UBIGINT:
-		base = "UInt64";
-		break;
-	case LogicalTypeId::UHUGEINT:
-		base = "UInt128";
-		break;
-	case LogicalTypeId::FLOAT:
-		base = "Float32";
-		break;
-	case LogicalTypeId::DOUBLE:
-		base = "Float64";
-		break;
-	case LogicalTypeId::VARCHAR:
-	case LogicalTypeId::BLOB:
-		base = "String";
-		break;
-	case LogicalTypeId::DATE:
-		base = "Date32";
-		break;
-	case LogicalTypeId::TIMESTAMP_SEC:
-		base = "DateTime64(0)";
-		break;
-	case LogicalTypeId::TIMESTAMP_MS:
-		base = "DateTime64(3)";
-		break;
-	case LogicalTypeId::TIMESTAMP:
-		base = "DateTime64(6)";
-		break;
-	case LogicalTypeId::TIMESTAMP_NS:
-		base = "DateTime64(9)";
-		break;
-	case LogicalTypeId::UUID:
-		base = "UUID";
-		break;
-	case LogicalTypeId::DECIMAL:
-		base = absl::StrCat("Decimal(", DecimalType::GetWidth(type), ", ", DecimalType::GetScale(type), ")");
-		break;
-	case LogicalTypeId::ENUM: {
-		// ClickHouse Enum8 values are int8 (fits <=127 positive ordinals), Enum16 are
-		// int16. Members get 1-based ordinals; INSERT and read map by NAME, so the
-		// numeric ordinals are internal and need only be distinct + in range.
-		auto size = EnumType::GetSize(type);
-		// Enum8 fits 127 one-based ordinals; anything larger renders as Enum16. A member
-		// count beyond Int16 is delegated to ClickHouse, which rejects the DDL loudly on
-		// the first out-of-range ordinal.
-		base = absl::StrCat(size <= 127 ? "Enum8(" : "Enum16(",
-		                    absl::StrJoin(std::views::iota(idx_t {0}, size), ", ",
-		                                  [&](string *out, idx_t i) {
-			                                  absl::StrAppend(
-			                                      out, ClickHouseStringLiteral(EnumType::GetString(type, i).AsView()),
-			                                      " = ", i + 1);
-		                                  }),
-		                    ")");
-		break;
-	}
 	case LogicalTypeId::LIST: {
 		// ClickHouse forbids Nullable(Array(...)), so the array is never wrapped
 		// (returned directly, bypassing the Nullable wrap below). Elements can be
@@ -744,8 +661,71 @@ string LogicalTypeToClickHouseType(const LogicalType &type, bool nullable) {
 		                    LogicalTypeToClickHouseType(value, ChildTypeNullable(value)), ")");
 	}
 	default:
-		throw NotImplementedException("Cannot map DuckDB type %s to a ClickHouse type", type.ToString());
+		break;
 	}
+	auto base = [&]() -> string {
+		switch (type.id()) {
+		case LogicalTypeId::BOOLEAN:
+			return "Bool";
+		case LogicalTypeId::TINYINT:
+			return "Int8";
+		case LogicalTypeId::SMALLINT:
+			return "Int16";
+		case LogicalTypeId::INTEGER:
+			return "Int32";
+		case LogicalTypeId::BIGINT:
+			return "Int64";
+		case LogicalTypeId::HUGEINT:
+			return "Int128";
+		case LogicalTypeId::UTINYINT:
+			return "UInt8";
+		case LogicalTypeId::USMALLINT:
+			return "UInt16";
+		case LogicalTypeId::UINTEGER:
+			return "UInt32";
+		case LogicalTypeId::UBIGINT:
+			return "UInt64";
+		case LogicalTypeId::UHUGEINT:
+			return "UInt128";
+		case LogicalTypeId::FLOAT:
+			return "Float32";
+		case LogicalTypeId::DOUBLE:
+			return "Float64";
+		case LogicalTypeId::VARCHAR:
+		case LogicalTypeId::BLOB:
+			return "String";
+		case LogicalTypeId::DATE:
+			return "Date32";
+		case LogicalTypeId::TIMESTAMP_SEC:
+			return "DateTime64(0)";
+		case LogicalTypeId::TIMESTAMP_MS:
+			return "DateTime64(3)";
+		case LogicalTypeId::TIMESTAMP:
+			return "DateTime64(6)";
+		case LogicalTypeId::TIMESTAMP_NS:
+			return "DateTime64(9)";
+		case LogicalTypeId::UUID:
+			return "UUID";
+		case LogicalTypeId::DECIMAL:
+			return absl::StrCat("Decimal(", DecimalType::GetWidth(type), ", ", DecimalType::GetScale(type), ")");
+		case LogicalTypeId::ENUM: {
+			// ClickHouse Enum8 values are int8 (fits <=127 positive ordinals), Enum16 are
+			// int16. Members get 1-based ordinals; INSERT and read map by NAME, so the
+			// numeric ordinals are internal and need only be distinct + in range.
+			auto size = EnumType::GetSize(type);
+			// Enum8 fits 127 one-based ordinals; anything larger renders as Enum16. A member
+			// count beyond Int16 is delegated to ClickHouse, which rejects the DDL loudly on
+			// the first out-of-range ordinal.
+			const auto member = [&](string *out, idx_t i) {
+				absl::StrAppend(out, ClickHouseStringLiteral(EnumType::GetString(type, i).AsView()), " = ", i + 1);
+			};
+			return absl::StrCat(size <= 127 ? "Enum8(" : "Enum16(",
+			                    absl::StrJoin(std::views::iota(idx_t {0}, size), ", ", member), ")");
+		}
+		default:
+			throw NotImplementedException("Cannot map DuckDB type %s to a ClickHouse type", type.ToString());
+		}
+	}();
 	if (nullable) {
 		return absl::StrCat("Nullable(", base, ")");
 	}

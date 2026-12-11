@@ -192,32 +192,31 @@ SinkResultType PostgresInsert::SinkPlain(ExecutionContext &context, DataChunk &c
 	// for each column type check if we need to add quotes or not
 	vector<bool> add_quotes;
 	for (idx_t c = 0; c < chunk.ColumnCount(); c++) {
-		bool add_quotes_for_type;
-		switch (chunk.data[c].GetType().id()) {
-		case LogicalTypeId::BOOLEAN:
-		case LogicalTypeId::TINYINT:
-		case LogicalTypeId::SMALLINT:
-		case LogicalTypeId::INTEGER:
-		case LogicalTypeId::BIGINT:
-		case LogicalTypeId::UTINYINT:
-		case LogicalTypeId::USMALLINT:
-		case LogicalTypeId::UINTEGER:
-		case LogicalTypeId::UBIGINT:
-		case LogicalTypeId::FLOAT:
-		case LogicalTypeId::DOUBLE:
-		case LogicalTypeId::BLOB:
-			add_quotes_for_type = false;
-			break;
-		case LogicalTypeId::ARRAY:
-		case LogicalTypeId::LIST:
-		case LogicalTypeId::STRUCT:
-			throw InvalidInputException("Insertion of '%s' columns is not supported with compatibility mode enabled "
-			                            "('pg_use_text_protocol' option)",
-			                            chunk.data[c].GetType().ToString());
-		default:
-			add_quotes_for_type = true;
-			break;
-		}
+		const auto add_quotes_for_type = [&]() -> bool {
+			switch (chunk.data[c].GetType().id()) {
+			case LogicalTypeId::BOOLEAN:
+			case LogicalTypeId::TINYINT:
+			case LogicalTypeId::SMALLINT:
+			case LogicalTypeId::INTEGER:
+			case LogicalTypeId::BIGINT:
+			case LogicalTypeId::UTINYINT:
+			case LogicalTypeId::USMALLINT:
+			case LogicalTypeId::UINTEGER:
+			case LogicalTypeId::UBIGINT:
+			case LogicalTypeId::FLOAT:
+			case LogicalTypeId::DOUBLE:
+			case LogicalTypeId::BLOB:
+				return false;
+			case LogicalTypeId::ARRAY:
+			case LogicalTypeId::LIST:
+			case LogicalTypeId::STRUCT:
+				throw InvalidInputException("Insertion of '%s' columns is not supported with compatibility mode "
+				                            "enabled ('pg_use_text_protocol' option)",
+				                            chunk.data[c].GetType().ToString());
+			default:
+				return true;
+			}
+		}();
 		add_quotes.push_back(add_quotes_for_type);
 	}
 

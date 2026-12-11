@@ -304,37 +304,34 @@ void ClickHouseSchemaEntry::Alter(CatalogTransaction transaction, AlterInfo &inf
 	const auto quoted_database = ClickHouseQuoteIdentifier(database);
 	const auto quoted_table = ClickHouseQuoteIdentifier(alter.GetQualifiedName().Name().GetIdentifierName());
 
-	string sql;
-	switch (alter.alter_table_type) {
-	case AlterTableType::RENAME_TABLE: {
-		auto &rename = alter.Cast<RenameTableInfo>();
-		sql = absl::StrCat("RENAME TABLE ", quoted_database, ".", quoted_table, " TO ", quoted_database, ".",
-		                   ClickHouseQuoteIdentifier(rename.new_table_name.GetIdentifierName()));
-		break;
-	}
-	case AlterTableType::RENAME_COLUMN: {
-		auto &rename = alter.Cast<RenameColumnInfo>();
-		sql = absl::StrCat("ALTER TABLE ", quoted_database, ".", quoted_table, " RENAME COLUMN ",
-		                   ClickHouseQuoteIdentifier(rename.old_name.GetIdentifierName()), " TO ",
-		                   ClickHouseQuoteIdentifier(rename.new_name.GetIdentifierName()));
-		break;
-	}
-	case AlterTableType::ADD_COLUMN: {
-		auto &add = alter.Cast<AddColumnInfo>();
-		sql = absl::StrCat("ALTER TABLE ", quoted_database, ".", quoted_table, " ADD COLUMN ",
-		                   ClickHouseQuoteIdentifier(add.new_column.Name().GetIdentifierName()), " ",
-		                   LogicalTypeToClickHouseType(add.new_column.Type(), true));
-		break;
-	}
-	case AlterTableType::REMOVE_COLUMN: {
-		auto &remove = alter.Cast<RemoveColumnInfo>();
-		sql = absl::StrCat("ALTER TABLE ", quoted_database, ".", quoted_table, " DROP COLUMN ",
-		                   ClickHouseQuoteIdentifier(remove.removed_column.GetIdentifierName()));
-		break;
-	}
-	default:
-		throw NotImplementedException("ClickHouse: unsupported ALTER TABLE operation");
-	}
+	const auto sql = [&]() -> string {
+		switch (alter.alter_table_type) {
+		case AlterTableType::RENAME_TABLE: {
+			auto &rename = alter.Cast<RenameTableInfo>();
+			return absl::StrCat("RENAME TABLE ", quoted_database, ".", quoted_table, " TO ", quoted_database, ".",
+			                    ClickHouseQuoteIdentifier(rename.new_table_name.GetIdentifierName()));
+		}
+		case AlterTableType::RENAME_COLUMN: {
+			auto &rename = alter.Cast<RenameColumnInfo>();
+			return absl::StrCat("ALTER TABLE ", quoted_database, ".", quoted_table, " RENAME COLUMN ",
+			                    ClickHouseQuoteIdentifier(rename.old_name.GetIdentifierName()), " TO ",
+			                    ClickHouseQuoteIdentifier(rename.new_name.GetIdentifierName()));
+		}
+		case AlterTableType::ADD_COLUMN: {
+			auto &add = alter.Cast<AddColumnInfo>();
+			return absl::StrCat("ALTER TABLE ", quoted_database, ".", quoted_table, " ADD COLUMN ",
+			                    ClickHouseQuoteIdentifier(add.new_column.Name().GetIdentifierName()), " ",
+			                    LogicalTypeToClickHouseType(add.new_column.Type(), true));
+		}
+		case AlterTableType::REMOVE_COLUMN: {
+			auto &remove = alter.Cast<RemoveColumnInfo>();
+			return absl::StrCat("ALTER TABLE ", quoted_database, ".", quoted_table, " DROP COLUMN ",
+			                    ClickHouseQuoteIdentifier(remove.removed_column.GetIdentifierName()));
+		}
+		default:
+			throw NotImplementedException("ClickHouse: unsupported ALTER TABLE operation");
+		}
+	}();
 
 	RunClickHouseDDL(transaction.context, GetClickHouseCatalog(), sql);
 	lock_guard<mutex> l(tables_lock);

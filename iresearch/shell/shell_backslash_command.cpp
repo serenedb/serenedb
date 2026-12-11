@@ -25,7 +25,7 @@ public:
 		while (position < line.size() && !ShellState::IsSpace(line[position]) && line[position] != '\\') {
 			position++;
 		}
-		name = string(line.substr(start, position - start));
+		name = line.substr(start, position - start);
 		return true;
 	}
 
@@ -633,7 +633,7 @@ bool ShellState::SetPrintOption(const string &name, const char *value, bool sile
 	}
 	if (option == "fieldsep" || option == "fieldsep_zero") {
 		if (option == "fieldsep_zero") {
-			colSeparator = string(1, '\0');
+			colSeparator.assign(1, '\0');
 		} else if (value) {
 			colSeparator = value;
 		}
@@ -644,7 +644,7 @@ bool ShellState::SetPrintOption(const string &name, const char *value, bool sile
 	}
 	if (option == "recordsep" || option == "recordsep_zero") {
 		if (option == "recordsep_zero") {
-			rowSeparator = string(1, '\0');
+			rowSeparator.assign(1, '\0');
 		} else if (value) {
 			rowSeparator = value;
 		}

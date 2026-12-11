@@ -10,27 +10,22 @@
 namespace duckdb {
 
 string TableRef::AliasToString(const vector<Identifier> &column_name_alias) const {
-	string result;
-	if (!alias.empty()) {
-		result = absl::StrCat(" AS ", SQLIdentifier::ToString(alias));
-	}
-	if (!column_name_alias.empty()) {
-		D_ASSERT(!alias.empty());
-		absl::StrAppend(&result, "(", absl::StrJoin(column_name_alias, ", ", SQLIdentifierFormatter()), ")");
-	}
-	return result;
+	const bool has_columns = !column_name_alias.empty();
+	D_ASSERT(!has_columns || !alias.empty());
+	return absl::StrCat(alias.empty() ? "" : " AS ", alias.empty() ? string() : SQLIdentifier::ToString(alias),
+	                    has_columns ? "(" : "", absl::StrJoin(column_name_alias, ", ", SQLIdentifierFormatter()),
+	                    has_columns ? ")" : "");
 }
 
 string TableRef::SampleToString() const {
 	if (!sample) {
 		return {};
 	}
-	auto result = absl::StrCat(" TABLESAMPLE ", magic_enum::enum_name(sample->method), "(",
-	                           sample->sample_size.ToString(), " ", sample->is_percentage ? "PERCENT" : "ROWS", ")");
-	if (sample->seed.IsValid()) {
-		absl::StrAppend(&result, "REPEATABLE (", sample->seed.GetIndex(), ")");
-	}
-	return result;
+	const bool has_seed = sample->seed.IsValid();
+	return absl::StrCat(" TABLESAMPLE ", magic_enum::enum_name(sample->method), "(", sample->sample_size.ToString(),
+	                    " ", sample->is_percentage ? "PERCENT" : "ROWS", ")", has_seed ? "REPEATABLE (" : "",
+	                    has_seed ? absl::AlphaNum(sample->seed.GetIndex()).Piece() : std::string_view(),
+	                    has_seed ? ")" : "");
 }
 
 string TableRef::BaseToString(string result, const vector<Identifier> &column_name_alias) const {

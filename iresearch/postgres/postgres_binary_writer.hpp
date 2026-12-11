@@ -398,22 +398,20 @@ public:
 			break;
 		}
 		case LogicalTypeId::ENUM: {
-			idx_t pos;
-			switch (type.InternalType()) {
-			case PhysicalType::UINT8:
-				pos = FlatVector::GetData<uint8_t>(col)[r];
-				break;
-			case PhysicalType::UINT16:
-				pos = FlatVector::GetData<uint16_t>(col)[r];
-				break;
-			case PhysicalType::UINT32:
-				pos = FlatVector::GetData<uint32_t>(col)[r];
-				break;
-			default:
-				throw InternalException("ENUM can only have unsigned integers (except "
-				                        "UINT64) as physical types, got %s",
-				                        magic_enum::enum_name(type.InternalType()));
-			}
+			const auto pos = [&]() -> idx_t {
+				switch (type.InternalType()) {
+				case PhysicalType::UINT8:
+					return FlatVector::GetData<uint8_t>(col)[r];
+				case PhysicalType::UINT16:
+					return FlatVector::GetData<uint16_t>(col)[r];
+				case PhysicalType::UINT32:
+					return FlatVector::GetData<uint32_t>(col)[r];
+				default:
+					throw InternalException("ENUM can only have unsigned integers (except "
+					                        "UINT64) as physical types, got %s",
+					                        magic_enum::enum_name(type.InternalType()));
+				}
+			}();
 			WriteVarchar(EnumType::GetString(type, pos));
 			break;
 		}

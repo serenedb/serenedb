@@ -382,7 +382,7 @@ public:
 	void PushOutputMode();
 	void PopOutputMode();
 	void OutputCSV(const char *z, int bSep);
-	string EscapeCString(const string &z);
+	string EscapeCString(std::string_view z);
 	bool SetOutputMode(const string &mode, const char *tbl_name);
 	bool ImportData(const vector<string> &args);
 	bool SetOutputFile(const vector<string> &args, OutputCommand output_command);
@@ -422,7 +422,7 @@ public:
 
 	void PrintDatabaseError(const string &zErr);
 	//! Print an error, either with its location in the query (default) or as JSON (agent mode)
-	void PrintDatabaseError(ErrorData error, const string &query = string());
+	void PrintDatabaseError(ErrorData error, const string &query = {});
 	int RunInitialCommand(const char *sql, bool bail);
 	//! Expand `{parameter|default}` placeholders in a command using the parameters set on the command line
 	bool ExpandCommandParameters(const string &command, string &result);

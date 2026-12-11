@@ -1983,7 +1983,7 @@ string Linenoise::GetTemporaryDirectory() {
 	ret = GetTempPath(MAX_PATH_LENGTH, tmpdir);
 	if (ret == 0 || ret > MAX_PATH_LENGTH) {
 		Log("cannot locate temporary directory: %s", !ret ? strerror(errno) : "");
-		return string();
+		return {};
 	}
 	return tmpdir;
 #endif

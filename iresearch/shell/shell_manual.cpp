@@ -10,6 +10,7 @@
 #include "utf8proc_wrapper.hpp"
 
 #include <functional>
+#include <ranges>
 
 namespace duckdb_shell {
 
@@ -212,7 +213,7 @@ public:
 	//! Render the accumulated lines.
 	string Render() const {
 		if (lines.empty()) {
-			return string();
+			return {};
 		}
 		auto out = absl::StrJoin(lines, "\n");
 		out += "\n";
@@ -364,24 +365,23 @@ string BuildSignature(const ManualItem &item, const ManualStyle &style) {
 		});
 	};
 
-	string result = absl::StrCat(item.function_name, "(");
-	for (idx_t i = 0; i < item.parameter_types.size(); i++) {
-		const bool named = i < item.parameters.size() && !item.parameters[i].empty();
-		// macros have no declared parameter types, so only append a type when one is present
-		const bool typed = !item.parameter_types[i].empty();
-		absl::StrAppend(&result, i > 0 ? ", " : "",
-		                named ? colorize(item.parameters[i], style.param_on, style.param_off)
-		                      : colorize(absl::StrCat("col", i), style.param_on, style.param_off),
-		                typed ? " " : "",
-		                typed ? colorize(item.parameter_types[i], style.type_on, style.type_off) : string());
-	}
+	const auto parameters =
+	    absl::StrJoin(std::views::iota(idx_t {0}, item.parameter_types.size()), ", ", [&](string *out, idx_t i) {
+		    const bool named = i < item.parameters.size() && !item.parameters[i].empty();
+		    // macros have no declared parameter types, so only append a type when one is present
+		    const bool typed = !item.parameter_types[i].empty();
+		    absl::StrAppend(out,
+		                    named ? colorize(item.parameters[i], style.param_on, style.param_off)
+		                          : colorize(absl::StrCat("col", i), style.param_on, style.param_off),
+		                    typed ? " " : "",
+		                    typed ? colorize(item.parameter_types[i], style.type_on, style.type_off) : string());
+	    });
 	const bool has_varargs = !item.varargs.empty();
 	const bool has_return = !item.return_type.empty();
-	absl::StrAppend(&result, has_varargs && !item.parameter_types.empty() ? ", " : "",
-	                has_varargs ? colorize(item.varargs, style.type_on, style.type_off) : string(),
-	                has_varargs ? "..." : "", ")", has_return ? " -> " : "",
-	                has_return ? colorize(item.return_type, style.type_on, style.type_off) : string());
-	return result;
+	return absl::StrCat(item.function_name, "(", parameters, has_varargs && !item.parameter_types.empty() ? ", " : "",
+	                    has_varargs ? colorize(item.varargs, style.type_on, style.type_off) : string(),
+	                    has_varargs ? "..." : "", ")", has_return ? " -> " : "",
+	                    has_return ? colorize(item.return_type, style.type_on, style.type_off) : string());
 }
 
 } // namespace

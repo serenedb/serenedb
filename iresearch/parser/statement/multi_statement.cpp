@@ -19,9 +19,7 @@ unique_ptr<SQLStatement> MultiStatement::Copy() const {
 }
 
 string MultiStatement::ToString() const {
-	auto result = absl::StrJoin(statements, ";", ToStringFormatter());
-	result += ";";
-	return result;
+	return absl::StrCat(absl::StrJoin(statements, ";", ToStringFormatter()), ";");
 }
 
 } // namespace duckdb

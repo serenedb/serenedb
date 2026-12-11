@@ -100,7 +100,7 @@ void PrintStream::OutputQuotedIdentifier(const string &str) {
 	Print(SQLIdentifier::ToString(str));
 }
 
-void PrintStream::OutputQuotedString(const string &str) {
+void PrintStream::OutputQuotedString(std::string_view str) {
 	string result = "'";
 	for (auto c : str) {
 		if (c == '\'') {
@@ -149,7 +149,7 @@ public:
 			return;
 		}
 		auto nCol = result->ColumnCount();
-		row_data.data.resize(nCol, string());
+		row_data.data.resize(nCol);
 		row_data.is_null.resize(nCol, false);
 		row_data.row_index = 0;
 		chunk_idx = 0;
@@ -1189,7 +1189,7 @@ public:
 	void RenderRow(PrintStream &out, ResultMetadata &result, RowData &row) override {
 		auto &data = row.data;
 		out.Print(data.back());
-		auto plan = data.back().GetString();
+		const auto plan = data.back().AsView();
 		if (!plan.empty() && plan.back() != '\n') {
 			out.Print("\n");
 		}
@@ -1303,7 +1303,7 @@ public:
 		out.Print("<tr>");
 		for (idx_t i = 0; i < data.size(); i++) {
 			out.Print("<td>");
-			OutputHTMLString(out, data[i].GetString());
+			OutputHTMLString(out, data[i].AsView());
 			out.Print("</td>\n");
 		}
 		out.Print("</tr>\n");
@@ -1313,7 +1313,7 @@ public:
 	** Output the given string with characters that are special to
 	** HTML escaped.
 	*/
-	void OutputHTMLString(PrintStream &out, const string &z) {
+	void OutputHTMLString(PrintStream &out, std::string_view z) {
 		string escaped;
 		for (auto c : z) {
 			switch (c) {
@@ -1370,7 +1370,7 @@ public:
 			if (i > 0) {
 				out.Print(col_sep);
 			}
-			out.Print(state.EscapeCString(data[i].GetString()));
+			out.Print(state.EscapeCString(data[i].AsView()));
 		}
 		out.Print(row_sep);
 	}
@@ -1509,7 +1509,7 @@ public:
 			if (types[i].IsNumeric() || is_null[i] || types[i].id() == duckdb::LogicalTypeId::BOOLEAN) {
 				out.Print(data[i]);
 			} else {
-				out.OutputQuotedString(data[i].GetString());
+				out.OutputQuotedString(data[i].AsView());
 			}
 		}
 		out.Print(row_sep);
@@ -1682,7 +1682,7 @@ public:
 			} else if (types[i].IsNumeric()) {
 				buffer.Print(data[i]);
 			} else if (state.ShellHasFlag(ShellFlags::SHFLG_Newlines)) {
-				buffer.OutputQuotedString(data[i].GetString());
+				buffer.OutputQuotedString(data[i].AsView());
 			} else {
 				buffer.Print(EscapeNewlines(data[i].AsView()));
 			}
@@ -2138,27 +2138,23 @@ void ShellLogStorage::WriteLogEntry(duckdb::timestamp_t, duckdb::LogLevel level,
 	const bool loud = level == duckdb::LogLevel::LOG_WARNING || level == duckdb::LogLevel::LOG_ERROR ||
 	                  level == duckdb::LogLevel::LOG_FATAL;
 
-	HighlightElementType element_type;
-	switch (level) {
-	case duckdb::LogLevel::LOG_TRACE:
-		element_type = HighlightElementType::LOG_TRACE;
-		break;
-	case duckdb::LogLevel::LOG_DEBUG:
-		element_type = HighlightElementType::LOG_DEBUG;
-		break;
-	case duckdb::LogLevel::LOG_INFO:
-		element_type = HighlightElementType::LOG_INFO;
-		break;
-	case duckdb::LogLevel::LOG_WARNING:
-		element_type = HighlightElementType::LOG_WARNING;
-		break;
-	case duckdb::LogLevel::LOG_ERROR:
-	case duckdb::LogLevel::LOG_FATAL:
-		element_type = HighlightElementType::ERROR_TOKEN;
-		break;
-	default:
-		throw std::runtime_error("Unsupported log level for WriteLogEntry");
-	}
+	const auto element_type = [&]() -> HighlightElementType {
+		switch (level) {
+		case duckdb::LogLevel::LOG_TRACE:
+			return HighlightElementType::LOG_TRACE;
+		case duckdb::LogLevel::LOG_DEBUG:
+			return HighlightElementType::LOG_DEBUG;
+		case duckdb::LogLevel::LOG_INFO:
+			return HighlightElementType::LOG_INFO;
+		case duckdb::LogLevel::LOG_WARNING:
+			return HighlightElementType::LOG_WARNING;
+		case duckdb::LogLevel::LOG_ERROR:
+		case duckdb::LogLevel::LOG_FATAL:
+			return HighlightElementType::ERROR_TOKEN;
+		default:
+			throw std::runtime_error("Unsupported log level for WriteLogEntry");
+		}
+	}();
 
 	const auto log_level = magic_enum::enum_name(level);
 

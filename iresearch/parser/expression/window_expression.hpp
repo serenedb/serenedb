@@ -177,20 +177,13 @@ public:
 
 	template <class T>
 	static string ToString(const T &entry, std::string_view qualification, std::string_view function_name) {
-		// Start with function call - the qualification (if any) already ends in a "."
-		auto result = absl::StrCat(qualification, function_name, "(");
-
-		//	Only one DISTINCT is allowed (on the first argument)
-		if constexpr (std::is_same_v<T, WindowExpression>) {
-			auto &children = entry.GetArguments();
-			absl::StrAppend(&result, entry.Distinct() && !children.empty() ? "DISTINCT " : "",
-			                absl::StrJoin(children, ", ", ToStringFormatter()));
-		} else {
-			auto &children = entry.GetChildren();
-			absl::StrAppend(&result, entry.Distinct() && !children.empty() ? "DISTINCT " : "",
-			                absl::StrJoin(children, ", ", ToStringFormatter()));
-		}
-
+		const auto &arguments = [&]() -> const auto & {
+			if constexpr (std::is_same_v<T, WindowExpression>) {
+				return entry.GetArguments();
+			} else {
+				return entry.GetChildren();
+			}
+		}();
 		auto &arg_orders = entry.ArgOrders();
 		auto &partitions = entry.Partitions();
 		auto &orders = entry.OrderBy();
@@ -283,40 +276,41 @@ public:
 			}
 		}
 
-		std::string_view exclude_mode;
-		switch (exclude_clause) {
-		case WindowExcludeMode::CURRENT_ROW:
-			exclude_mode = "CURRENT ROW";
-			break;
-		case WindowExcludeMode::GROUP:
-			exclude_mode = "GROUP";
-			break;
-		case WindowExcludeMode::TIES:
-			exclude_mode = "TIES";
-			break;
-		default:
-			break;
-		}
+		const auto exclude_mode = [&]() -> std::string_view {
+			switch (exclude_clause) {
+			case WindowExcludeMode::CURRENT_ROW:
+				return "CURRENT ROW";
+			case WindowExcludeMode::GROUP:
+				return "GROUP";
+			case WindowExcludeMode::TIES:
+				return "TIES";
+			default:
+				return {};
+			}
+		}();
 
 		const bool has_frame = !from.empty() || !to.empty();
 		const bool has_range = !from.empty() && !to.empty();
-		absl::StrAppend(&result, arg_orders.empty() ? "" : " ORDER BY ",
-		                arg_orders.empty() ? string() : absl::StrJoin(arg_orders, ", ", ToStringFormatter()),
-		                entry.IgnoreNulls() ? " IGNORE NULLS" : "", entry.Filter() ? ") FILTER (WHERE " : "",
-		                entry.Filter() ? entry.Filter()->ToString() : string(), ") OVER (",
-		                partitions.empty() ? "" : "PARTITION BY ",
-		                partitions.empty() ? string() : absl::StrJoin(partitions, ", ", ToStringFormatter()),
-		                orders.empty()       ? ""
-		                : partitions.empty() ? "ORDER BY "
-		                                     : " ORDER BY ",
-		                orders.empty() ? string() : absl::StrJoin(orders, ", ", ToStringFormatter()),
-		                has_frame && (!partitions.empty() || !orders.empty()) ? " " : "", has_frame ? units : "",
-		                has_range   ? " BETWEEN "
-		                : has_frame ? " "
-		                            : "",
-		                from, has_range ? " AND " : "", to,
-		                exclude_clause != WindowExcludeMode::NO_OTHER ? " EXCLUDE " : "", exclude_mode, ")");
-		return result;
+		// Start with function call - the qualification (if any) already ends in a "."
+		//	Only one DISTINCT is allowed (on the first argument)
+		return absl::StrCat(qualification, function_name, "(",
+		                    entry.Distinct() && !arguments.empty() ? "DISTINCT " : "",
+		                    absl::StrJoin(arguments, ", ", ToStringFormatter()), arg_orders.empty() ? "" : " ORDER BY ",
+		                    arg_orders.empty() ? string() : absl::StrJoin(arg_orders, ", ", ToStringFormatter()),
+		                    entry.IgnoreNulls() ? " IGNORE NULLS" : "", entry.Filter() ? ") FILTER (WHERE " : "",
+		                    entry.Filter() ? entry.Filter()->ToString() : string(), ") OVER (",
+		                    partitions.empty() ? "" : "PARTITION BY ",
+		                    partitions.empty() ? string() : absl::StrJoin(partitions, ", ", ToStringFormatter()),
+		                    orders.empty()       ? ""
+		                    : partitions.empty() ? "ORDER BY "
+		                                         : " ORDER BY ",
+		                    orders.empty() ? string() : absl::StrJoin(orders, ", ", ToStringFormatter()),
+		                    has_frame && (!partitions.empty() || !orders.empty()) ? " " : "", has_frame ? units : "",
+		                    has_range   ? " BETWEEN "
+		                    : has_frame ? " "
+		                                : "",
+		                    from, has_range ? " AND " : "", to,
+		                    exclude_clause != WindowExcludeMode::NO_OTHER ? " EXCLUDE " : "", exclude_mode, ")");
 	}
 
 	bool IsLegacyFunctionCall() const {

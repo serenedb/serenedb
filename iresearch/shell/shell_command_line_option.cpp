@@ -184,13 +184,13 @@ MetadataResult PsqlNoReadline(ShellState &state, const vector<string> &args) {
 
 // psql -z / --field-separator-zero: column separator = single NUL byte.
 MetadataResult PsqlFieldSepZero(ShellState &state, const vector<string> &args) {
-	state.colSeparator = string(1, '\0');
+	state.colSeparator.assign(1, '\0');
 	return MarkOutputModeFlag(state, args);
 }
 
 // psql -0 / --record-separator-zero: row separator = single NUL byte.
 MetadataResult PsqlRecordSepZero(ShellState &state, const vector<string> &args) {
-	state.rowSeparator = string(1, '\0');
+	state.rowSeparator.assign(1, '\0');
 	return MarkOutputModeFlag(state, args);
 }
 
@@ -311,9 +311,10 @@ static constexpr const char *SERVE_TYPE = "quack";
 //! Split the `TYPE[:SECRET]` argument shared by `-serve` and `-connect`
 static bool ParseConnectionTarget(ShellState &state, const char *option, const string &argument, string &type,
                                   string &secret) {
-	auto separator = argument.find(':');
-	type = argument.substr(0, separator);
-	secret = separator == string::npos ? string() : argument.substr(separator + 1);
+	const std::string_view text = argument;
+	auto separator = text.find(':');
+	type = text.substr(0, separator);
+	secret = separator == string::npos ? std::string_view() : text.substr(separator + 1);
 	if (type.empty() || (separator != string::npos && secret.empty())) {
 		state.Print(PrintOutput::STDERR, absl::StrCat(state.program_name, ": Error: invalid argument (", argument,
 		                                              ") for '-", option, "': expected TYPE[:SECRET]\n"));

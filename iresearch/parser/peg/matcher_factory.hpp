@@ -41,7 +41,7 @@ public:
 
 protected:
 	// Base primitives
-	KeywordMatcher &Keyword(const string &keyword) const;
+	KeywordMatcher &Keyword(std::string_view keyword) const;
 	ListMatcher &List() const;
 	ListMatcher &List(vector<reference<Matcher>> matchers) const;
 	ChoiceMatcher &Choice(vector<reference<Matcher>> &&matchers) const;

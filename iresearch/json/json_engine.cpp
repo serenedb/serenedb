@@ -1306,22 +1306,19 @@ bool JsonScan::WalkRejects(idx_t column, simdjson::ondemand::document &document)
 			if (null) {
 				return true;
 			}
-			bool kept;
-			switch (predicate.leaf) {
-			case LogicalTypeId::VARCHAR:
-				kept =
-				    CompareLeaf(string_t(text_leaf.data(), UnsafeNumericCast<uint32_t>(text_leaf.size())), predicate);
-				break;
-			case LogicalTypeId::BOOLEAN:
-				kept = CompareLeaf(bool_leaf, predicate);
-				break;
-			case LogicalTypeId::BIGINT:
-				kept = CompareLeaf(integer_leaf, predicate);
-				break;
-			default:
-				kept = CompareLeaf(double_leaf, predicate);
-				break;
-			}
+			const auto kept = [&]() -> bool {
+				switch (predicate.leaf) {
+				case LogicalTypeId::VARCHAR:
+					return CompareLeaf(string_t(text_leaf.data(), UnsafeNumericCast<uint32_t>(text_leaf.size())),
+					                   predicate);
+				case LogicalTypeId::BOOLEAN:
+					return CompareLeaf(bool_leaf, predicate);
+				case LogicalTypeId::BIGINT:
+					return CompareLeaf(integer_leaf, predicate);
+				default:
+					return CompareLeaf(double_leaf, predicate);
+				}
+			}();
 			if (!kept) {
 				return true;
 			}

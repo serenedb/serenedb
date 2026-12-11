@@ -15,17 +15,12 @@ string DeleteQueryNode::ToString() const {
 		                                           : absl::StrJoin(truncate_group, ", ", ToStringFormatter()),
 		                    truncate_restart_identity ? " RESTART IDENTITY" : "", truncate_cascade ? " CASCADE" : "");
 	}
-	auto result = absl::StrCat(cte_map.ToString(), "DELETE FROM ", table->ToString());
-	if (!using_clauses.empty()) {
-		absl::StrAppend(&result, " USING ", absl::StrJoin(using_clauses, ", ", ToStringFormatter()));
-	}
-	if (condition) {
-		absl::StrAppend(&result, " WHERE ", condition->ToString());
-	}
-	if (!returning_list.empty()) {
-		absl::StrAppend(&result, " RETURNING ", SelectListToString(returning_list));
-	}
-	return result;
+	const bool has_using = !using_clauses.empty();
+	const bool has_returning = !returning_list.empty();
+	return absl::StrCat(cte_map.ToString(), "DELETE FROM ", table->ToString(), has_using ? " USING " : "",
+	                    absl::StrJoin(using_clauses, ", ", ToStringFormatter()), condition ? " WHERE " : "",
+	                    condition ? condition->ToString() : string(), has_returning ? " RETURNING " : "",
+	                    SelectListToString(returning_list));
 }
 
 bool DeleteQueryNode::Equals(const QueryNode *other_p) const {

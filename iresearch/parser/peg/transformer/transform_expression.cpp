@@ -1755,9 +1755,7 @@ string PEGTransformerFactory::TransformQualifiedOperatorContents(PEGTransformer 
 	if (!col_id_dot || col_id_dot->empty()) {
 		return any_operator_literal;
 	}
-	auto result = absl::StrJoin(*col_id_dot, ".");
-	absl::StrAppend(&result, ".", any_operator_literal);
-	return result;
+	return absl::StrCat(absl::StrJoin(*col_id_dot, "."), ".", any_operator_literal);
 }
 
 pair<string, bool> PEGTransformerFactory::TransformAnyAllOperator(PEGTransformer &transformer,

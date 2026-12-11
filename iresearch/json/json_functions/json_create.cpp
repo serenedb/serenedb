@@ -1640,32 +1640,28 @@ static BoundCastInfo AnyToJSONCastBind(BindCastInput &input, const LogicalType &
 void JSONFunctions::RegisterJSONCreateCastFunctions(ExtensionLoader &loader) {
 	// Anything can be cast to JSON
 	for (const auto &type : LogicalType::AllTypes()) {
-		LogicalType source_type;
-		switch (type.id()) {
-		case LogicalTypeId::STRUCT:
-			source_type = LogicalType::STRUCT({{"any", LogicalType::ANY}});
-			break;
-		case LogicalTypeId::TUPLE:
-			source_type = LogicalType::TUPLE({LogicalType::ANY});
-			break;
-		case LogicalTypeId::LIST:
-			source_type = LogicalType::LIST(LogicalType::ANY);
-			break;
-		case LogicalTypeId::MAP:
-			source_type = LogicalType::MAP(LogicalType::ANY, LogicalType::ANY);
-			break;
-		case LogicalTypeId::UNION:
-			source_type = LogicalType::UNION({{"any", LogicalType::ANY}});
-			break;
-		case LogicalTypeId::ARRAY:
-			source_type = LogicalType::ARRAY(LogicalType::ANY, optional_idx());
-			break;
-		case LogicalTypeId::VARCHAR:
+		if (type.id() == LogicalTypeId::VARCHAR) {
 			// We skip this one here as it's handled in json_functions.cpp
 			continue;
-		default:
-			source_type = type;
 		}
+		const auto source_type = [&]() -> LogicalType {
+			switch (type.id()) {
+			case LogicalTypeId::STRUCT:
+				return LogicalType::STRUCT({{"any", LogicalType::ANY}});
+			case LogicalTypeId::TUPLE:
+				return LogicalType::TUPLE({LogicalType::ANY});
+			case LogicalTypeId::LIST:
+				return LogicalType::LIST(LogicalType::ANY);
+			case LogicalTypeId::MAP:
+				return LogicalType::MAP(LogicalType::ANY, LogicalType::ANY);
+			case LogicalTypeId::UNION:
+				return LogicalType::UNION({{"any", LogicalType::ANY}});
+			case LogicalTypeId::ARRAY:
+				return LogicalType::ARRAY(LogicalType::ANY, optional_idx());
+			default:
+				return type;
+			}
+		}();
 		// We prefer going to JSON over going to VARCHAR if a function can do either
 		const auto source_to_json_cost = MaxValue<int64_t>(
 		    CastFunctionSet::ImplicitCastCost(loader.GetDatabaseInstance(), source_type, LogicalType::VARCHAR) - 1, 0);

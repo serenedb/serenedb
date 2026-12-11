@@ -1,8 +1,10 @@
 #include "iresearch/parser/statement/prepare_statement.hpp"
 
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 
 #include "iresearch/common/sql_identifier.hpp"
+#include "iresearch/common/string_util.hpp"
 
 namespace duckdb {
 
@@ -19,18 +21,18 @@ unique_ptr<SQLStatement> PrepareStatement::Copy() const {
 }
 
 string PrepareStatement::ToString() const {
-	auto result = absl::StrCat("PREPARE ", SQLIdentifier::ToString(name));
+	vector<const LogicalType *> hints;
 	for (idx_t i = 1;; i++) {
-		auto hint = parameter_type_hints.find(absl::StrCat(i));
+		auto hint = parameter_type_hints.find(absl::AlphaNum(i).Piece());
 		if (hint == parameter_type_hints.end()) {
-			result += i == 1 ? "" : ")";
 			break;
 		}
-		absl::StrAppend(&result, i == 1 ? "(" : ", ", hint->second.ToString());
+		hints.push_back(&hint->second);
 	}
-	absl::StrAppend(&result, " AS ", statement->ToString());
 	// NOTE: We expect SQLStatement->ToString() to always end in a ';' ^
-	return result;
+	return absl::StrCat("PREPARE ", SQLIdentifier::ToString(name), hints.empty() ? "" : "(",
+	                    absl::StrJoin(hints, ", ", ToStringFormatter()), hints.empty() ? "" : ")", " AS ",
+	                    statement->ToString());
 }
 
 } // namespace duckdb

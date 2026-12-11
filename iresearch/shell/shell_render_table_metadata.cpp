@@ -2,6 +2,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 
 #include "iresearch/shell/shell_state.hpp"
 #include "iresearch/shell/shell_highlight.hpp"
@@ -176,10 +177,10 @@ void TableMetadataLine::RenderLine(ShellHighlight &highlight, const vector<Shell
 		idx_t lspace = space_count / 2;
 		idx_t rspace = space_count - lspace;
 		string table_line = config.VERTICAL;
-		table_line += string(lspace, ' ');
+		table_line.append(lspace, ' ');
 		highlight.PrintText(table_line, PrintOutput::STDOUT, layout_type);
 		highlight.PrintText(table.table_name, PrintOutput::STDOUT, HighlightElementType::TABLE_NAME);
-		table_line = string(rspace, ' ');
+		table_line.assign(rspace, ' ');
 		table_line += config.VERTICAL;
 		highlight.PrintText(table_line, PrintOutput::STDOUT, layout_type);
 		return;
@@ -211,18 +212,18 @@ void TableMetadataLine::RenderLine(ShellHighlight &highlight, const vector<Shell
 					highlight.PrintText(component.text, PrintOutput::STDOUT, component.type);
 
 					// render space padding between components
-					column_line = string(max_component_widths[component_idx] - component.render_width + 1, ' ');
+					column_line.assign(max_component_widths[component_idx] - component.render_width + 1, ' ');
 					if (extra_render_width > 0) {
 						// if we need extra spacing add it
 						idx_t render_count = is_last ? extra_render_width : render_width_per_column;
-						column_line += string(render_count, ' ');
+						column_line.append(render_count, ' ');
 						extra_render_width -= render_count;
 					}
 					highlight.PrintText(column_line, PrintOutput::STDOUT, layout_type);
 				}
 			} else {
 				// we have already rendered all columns for this line - pad with spaces
-				column_line = string(per_column_render_width - 1, ' ');
+				column_line.assign(per_column_render_width - 1, ' ');
 				highlight.PrintText(column_line, PrintOutput::STDOUT, layout_type);
 			}
 			column_line = is_last ? config.VERTICAL : " ";
@@ -241,10 +242,10 @@ void TableMetadataLine::RenderLine(ShellHighlight &highlight, const vector<Shell
 		idx_t lspace = space_count / 2;
 		idx_t rspace = space_count - lspace;
 		string estimated_size_line = config.VERTICAL;
-		estimated_size_line += string(lspace, ' ');
+		estimated_size_line.append(lspace, ' ');
 		highlight.PrintText(estimated_size_line, PrintOutput::STDOUT, layout_type);
 		highlight.PrintText(render_table.estimated_size_text, PrintOutput::STDOUT, HighlightElementType::COMMENT);
-		estimated_size_line = string(rspace, ' ');
+		estimated_size_line.assign(rspace, ' ');
 		estimated_size_line += config.VERTICAL;
 		highlight.PrintText(estimated_size_line, PrintOutput::STDOUT, layout_type);
 		return;
@@ -426,17 +427,14 @@ idx_t ShellState::GetMaxRenderWidth() const {
 static void RenderTableMetadataCompact(ShellState &state, vector<ShellTableInfo> &tables) {
 	for (auto &table : tables) {
 		const bool has_size = table.estimated_size.IsValid();
-		auto line = absl::StrCat(table.database_name, ".", table.schema_name, ".", table.table_name,
-		                         table.is_view ? " (view" : " (table", has_size ? ", ~" : "",
-		                         has_size ? absl::AlphaNum(table.estimated_size.GetIndex()).Piece() : std::string_view(),
-		                         has_size ? " rows):" : "):");
-		for (idx_t c = 0; c < table.columns.size(); c++) {
-			auto &column = table.columns[c];
-			absl::StrAppend(&line, c == 0 ? " " : ", ", column.column_name, " ", column.column_type,
-			                column.is_primary_key ? " PK" : "");
-		}
-		line += "\n";
-		state.Print(line);
+		const auto columns = absl::StrJoin(table.columns, ", ", [](string *out, const auto &column) {
+			absl::StrAppend(out, column.column_name, " ", column.column_type, column.is_primary_key ? " PK" : "");
+		});
+		state.Print(absl::StrCat(
+		    table.database_name, ".", table.schema_name, ".", table.table_name, table.is_view ? " (view" : " (table",
+		    has_size ? ", ~" : "",
+		    has_size ? absl::AlphaNum(table.estimated_size.GetIndex()).Piece() : std::string_view(),
+		    has_size ? " rows):" : "):", table.columns.empty() ? "" : " ", columns, "\n"));
 	}
 }
 
@@ -629,7 +627,7 @@ void ShellState::RenderTableMetadata(vector<ShellTableInfo> &tables) {
 			RenderLineDisplay(highlight, metadata_display.database_name, metadata_render_width,
 			                  HighlightElementType::DATABASE_NAME);
 			last_displayed_database = metadata_display.database_name;
-			last_displayed_schema = string();
+			last_displayed_schema.clear();
 		}
 		if (!metadata_display.schema_name.empty() && last_displayed_schema != metadata_display.schema_name) {
 			RenderLineDisplay(highlight, metadata_display.schema_name, metadata_render_width,

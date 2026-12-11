@@ -788,7 +788,7 @@ void ShellState::PopOutputMode() {
 /*
 ** Output the given string as a quoted according to C or TCL quoting rules.
 */
-string ShellState::EscapeCString(const string &str) {
+string ShellState::EscapeCString(std::string_view str) {
 	string result = "\"";
 	for (auto c : str) {
 		if (c == '\\') {
@@ -805,7 +805,7 @@ string ShellState::EscapeCString(const string &str) {
 			const auto value = static_cast<unsigned>(c & 0xFF);
 			const char octal[] = {'\\', static_cast<char>('0' + (value >> 6)), static_cast<char>('0' + ((value >> 3) & 7)),
 			                      static_cast<char>('0' + (value & 7))};
-			absl::StrAppend(&result, std::string_view(octal, sizeof(octal)));
+			result.append(octal, sizeof(octal));
 		} else {
 			result += c;
 		}
@@ -1709,7 +1709,7 @@ void ShellState::ResetOutput() {
 		}
 #endif /* !defined(SQLITE_NOHAVE_SYSTEM) */
 	}
-	outfile = string();
+	outfile.clear();
 	out = stdout;
 	stdout_is_console = stdout_is_terminal;
 }
@@ -1816,7 +1816,7 @@ void ShellState::ClearTempFile() {
 	if (shellDeleteFile(zTempFile.c_str())) {
 		return;
 	}
-	zTempFile = string();
+	zTempFile.clear();
 }
 
 /*
@@ -3592,7 +3592,7 @@ static char *linenoise_format(const char *zLine) {
 		if (prepared->HasError()) {
 			return nullptr;
 		}
-		vector<duckdb::Value> params = {duckdb::Value(string(zLine))};
+		vector<duckdb::Value> params = {duckdb::Value(zLine)};
 		auto result = prepared->Execute(params);
 		if (result->HasError()) {
 			return nullptr;

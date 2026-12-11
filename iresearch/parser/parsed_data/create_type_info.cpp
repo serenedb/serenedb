@@ -37,22 +37,20 @@ unique_ptr<CreateInfo> CreateTypeInfo::Copy() const {
 }
 
 string CreateTypeInfo::ToString() const {
-	auto result = GetCreatePrefix("TYPE");
 	if (type.id() == LogicalTypeId::ENUM) {
 		auto &values_insert_order = EnumType::GetValuesInsertOrder(type);
 		const idx_t size = EnumType::GetSize(type);
 		auto values = absl::StrJoin(std::views::iota(idx_t{0}, size), ", ", [&](string *out, idx_t i) {
 			absl::StrAppend(out, SQLString::ToString(values_insert_order.GetValue(i).ToString()));
 		});
-		absl::StrAppend(&result, QualifiedNameToString(), " AS ENUM ( ", values, " );");
-	} else if (type.id() == LogicalTypeId::INVALID) {
+		return absl::StrCat(GetCreatePrefix("TYPE"), QualifiedNameToString(), " AS ENUM ( ", values, " );");
+	}
+	if (type.id() == LogicalTypeId::INVALID) {
 		// CREATE TYPE mood AS ENUM (SELECT 'happy')
 		D_ASSERT(query);
-		absl::StrAppend(&result, QualifiedNameToString(), " AS ENUM (", query->ToString(), ");");
-	} else {
-		absl::StrAppend(&result, QualifiedNameToString(), " AS ", type.ToString(), ";");
+		return absl::StrCat(GetCreatePrefix("TYPE"), QualifiedNameToString(), " AS ENUM (", query->ToString(), ");");
 	}
-	return result;
+	return absl::StrCat(GetCreatePrefix("TYPE"), QualifiedNameToString(), " AS ", type.ToString(), ";");
 }
 
 } // namespace duckdb

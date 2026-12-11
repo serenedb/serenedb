@@ -846,18 +846,17 @@ MetadataResult SetReadLineVersion(ShellState &state, const vector<string> &args)
 MetadataResult SetPager(ShellState &state, const vector<string> &args) {
 	if (args.size() == 1) {
 		// Show current pager status
-		string mode_str;
-		switch (state.pager_mode) {
-		case PagerMode::PAGER_OFF:
-			mode_str = "off";
-			break;
-		case PagerMode::PAGER_ON:
-			mode_str = "on";
-			break;
-		case PagerMode::PAGER_AUTOMATIC:
-			mode_str = "automatic";
-			break;
-		}
+		const auto mode_str = [&]() -> std::string_view {
+			switch (state.pager_mode) {
+			case PagerMode::PAGER_OFF:
+				return "off";
+			case PagerMode::PAGER_ON:
+				return "on";
+			case PagerMode::PAGER_AUTOMATIC:
+				return "automatic";
+			}
+			return {};
+		}();
 		state.Print(absl::StrCat("Pager mode: ", mode_str, "\n"));
 		if (state.pager_mode == PagerMode::PAGER_AUTOMATIC) {
 			if (state.max_width == 0) {
@@ -1097,7 +1096,7 @@ idx_t ShellState::PrintHelp(const char *pattern) {
 		if (StringUtil::Equals(pattern, "-a") || StringUtil::Equals(pattern, "-all") ||
 		    StringUtil::Equals(pattern, "--all")) {
 			// --all matches all commands
-			glob_pattern = string();
+			glob_pattern.clear();
 		} else {
 			glob_pattern = absl::StrCat(pattern, "*");
 		}
@@ -1136,7 +1135,7 @@ idx_t ShellState::PrintHelp(const char *pattern) {
 					// tab
 					if (after_newline) {
 						// tab right after newline - add spaces
-						current_command.first_part += string(SPACING_PER_LAYER, ' ');
+						current_command.first_part.append(SPACING_PER_LAYER, ' ');
 					} else {
 						// tab not right after newline move to second part
 						if (!first_part) {
@@ -1150,7 +1149,7 @@ idx_t ShellState::PrintHelp(const char *pattern) {
 				} else {
 					if (after_newline) {
 						// add one more "layer" to commands
-						current_command.first_part += string(SPACING_PER_LAYER, ' ');
+						current_command.first_part.append(SPACING_PER_LAYER, ' ');
 						if (*c == '-') {
 							current_command.first_part_highlight = HighlightElementType::STRING_CONSTANT;
 						}
@@ -1188,7 +1187,7 @@ idx_t ShellState::PrintHelp(const char *pattern) {
 		string spaces;
 		if (!print_info.second_part.empty()) {
 			// only add padding for lines that have extra info
-			spaces = string(max_lhs_size - lhs_size, ' ');
+			spaces.assign(max_lhs_size - lhs_size, ' ');
 		}
 		ShellHighlight highlighter(*this);
 		if (!print_info.command_name.empty()) {

@@ -792,13 +792,13 @@ string SQLFormatter::InlineStructLiterals(const string &formatted) const {
 				close_line++;
 			}
 			if (found_close && close_line > i + 1) {
-				// Merge: line with '{' + space + flat content + space + '}'
-				auto merged = absl::StrCat(line, " ");
-				const auto flat_start = merged.size();
+				// Build the flat content inside the braces.
+				string flat;
 				for (idx_t k = i + 1; k < close_line; k++) {
-					absl::StrAppend(&merged, merged.size() == flat_start ? "" : " ", TrimLeft(lines[k]));
+					absl::StrAppend(&flat, flat.empty() ? "" : " ", TrimLeft(lines[k]));
 				}
-				merged += " }";
+				// Merge: line with '{' + space + flat content + space + '}'
+				auto merged = absl::StrCat(line, " ", flat, " }");
 				if (Utf8Proc::RenderWidth(merged) <= config.inline_threshold) {
 					out.push_back(std::move(merged));
 					i = close_line + 1;
@@ -879,10 +879,11 @@ string SQLFormatter::MergeShortClauses(const string &formatted) const {
 					}
 				}
 				if (!has_inner_comment) {
-					auto merged = absl::StrCat(string(clause_ind, ' '), trimmed);
+					string flat;
 					for (idx_t k = i + 1; k < content_end; k++) {
-						absl::StrAppend(&merged, " ", TrimLeft(lines[k]));
+						absl::StrAppend(&flat, flat.empty() ? "" : " ", TrimLeft(lines[k]));
 					}
+					auto merged = absl::StrCat(string(clause_ind, ' '), trimmed, " ", flat);
 					// Always merge when there's only one content line — splitting
 					// doesn't save space, it just adds indentation overhead.
 					bool single_content = (content_end == i + 2);

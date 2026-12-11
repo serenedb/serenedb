@@ -203,36 +203,28 @@ string Highlighting::HighlightText(char *buf, size_t len, size_t start_pos, size
 		prev_pos = start;
 		const std::string_view text(buf + start, end - start);
 
-		duckdb_shell::HighlightElementType element_type;
-		switch (token.type) {
-		case tokenType::TOKEN_KEYWORD:
-			element_type = duckdb_shell::HighlightElementType::KEYWORD;
-			break;
-		case tokenType::TOKEN_NUMERIC_CONSTANT:
-			element_type = duckdb_shell::HighlightElementType::NUMERIC_CONSTANT;
-			break;
-		case tokenType::TOKEN_STRING_CONSTANT:
-			element_type = duckdb_shell::HighlightElementType::STRING_CONSTANT;
-			break;
-		case tokenType::TOKEN_CONTINUATION:
-			element_type = duckdb_shell::HighlightElementType::CONTINUATION;
-			break;
-		case tokenType::TOKEN_CONTINUATION_SELECTED:
-			element_type = duckdb_shell::HighlightElementType::CONTINUATION_SELECTED;
-			break;
-		case tokenType::TOKEN_BRACKET:
-			element_type = duckdb_shell::HighlightElementType::BRACKET;
-			break;
-		case tokenType::TOKEN_ERROR:
-			element_type = duckdb_shell::HighlightElementType::ERROR_TOKEN;
-			break;
-		case tokenType::TOKEN_COMMENT:
-			element_type = duckdb_shell::HighlightElementType::COMMENT;
-			break;
-		default:
-			element_type = duckdb_shell::HighlightElementType::NONE;
-			break;
-		}
+		const auto element_type = [&]() -> duckdb_shell::HighlightElementType {
+			switch (token.type) {
+			case tokenType::TOKEN_KEYWORD:
+				return duckdb_shell::HighlightElementType::KEYWORD;
+			case tokenType::TOKEN_NUMERIC_CONSTANT:
+				return duckdb_shell::HighlightElementType::NUMERIC_CONSTANT;
+			case tokenType::TOKEN_STRING_CONSTANT:
+				return duckdb_shell::HighlightElementType::STRING_CONSTANT;
+			case tokenType::TOKEN_CONTINUATION:
+				return duckdb_shell::HighlightElementType::CONTINUATION;
+			case tokenType::TOKEN_CONTINUATION_SELECTED:
+				return duckdb_shell::HighlightElementType::CONTINUATION_SELECTED;
+			case tokenType::TOKEN_BRACKET:
+				return duckdb_shell::HighlightElementType::BRACKET;
+			case tokenType::TOKEN_ERROR:
+				return duckdb_shell::HighlightElementType::ERROR_TOKEN;
+			case tokenType::TOKEN_COMMENT:
+				return duckdb_shell::HighlightElementType::COMMENT;
+			default:
+				return duckdb_shell::HighlightElementType::NONE;
+			}
+		}();
 		auto &element = duckdb_shell::ShellHighlight::GetHighlightElement(element_type);
 		auto color = element.color;
 		auto intensity = element.intensity;

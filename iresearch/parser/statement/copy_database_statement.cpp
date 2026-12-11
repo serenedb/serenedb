@@ -21,17 +21,16 @@ unique_ptr<SQLStatement> CopyDatabaseStatement::Copy() const {
 }
 
 string CopyDatabaseStatement::ToString() const {
-	std::string_view copy_type_name;
-	switch (copy_type) {
-	case CopyDatabaseType::COPY_DATA:
-		copy_type_name = "DATA";
-		break;
-	case CopyDatabaseType::COPY_SCHEMA:
-		copy_type_name = "SCHEMA";
-		break;
-	default:
-		throw InternalException("Unsupported CopyDatabaseType");
-	}
+	const auto copy_type_name = [&]() -> std::string_view {
+		switch (copy_type) {
+		case CopyDatabaseType::COPY_DATA:
+			return "DATA";
+		case CopyDatabaseType::COPY_SCHEMA:
+			return "SCHEMA";
+		default:
+			throw InternalException("Unsupported CopyDatabaseType");
+		}
+	}();
 	return absl::StrCat("COPY FROM DATABASE ", SQLIdentifier::ToString(from_database), " TO ",
 	                    SQLIdentifier::ToString(to_database), " (", copy_type_name, ")");
 }

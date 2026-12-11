@@ -41,17 +41,16 @@ void PostgresConnection::BeginCopyTo(ClientContext &context, PostgresCopyState &
                                      const vector<string> &column_names) {
 	state.Initialize(context);
 	state.format = format;
-	std::string_view format_options;
-	switch (state.format) {
-	case PostgresCopyFormat::BINARY:
-		format_options = "BINARY)";
-		break;
-	case PostgresCopyFormat::TEXT:
-		format_options = "TEXT, NULL '\b')";
-		break;
-	default:
-		throw InternalException("Unsupported type for postgres copy format");
-	}
+	const auto format_options = [&]() -> std::string_view {
+		switch (state.format) {
+		case PostgresCopyFormat::BINARY:
+			return "BINARY)";
+		case PostgresCopyFormat::TEXT:
+			return "TEXT, NULL '\b')";
+		default:
+			throw InternalException("Unsupported type for postgres copy format");
+		}
+	}();
 	const auto column_list =
 	    column_names.empty()
 	        ? string()

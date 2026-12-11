@@ -49,7 +49,7 @@ Matcher &MatcherFactory::CreateMatcher(const PEGExpression &expression, const st
                                        vector<reference<Matcher>> &parameters) {
 	switch (expression.type) {
 	case PEGExpression::Type::LITERAL:
-		return Keyword(expression.text.GetString());
+		return Keyword(expression.text.AsView());
 	case PEGExpression::Type::REFERENCE: {
 		auto parameter = parameter_map.find(expression.text);
 		if (parameter != parameter_map.end()) {
@@ -324,7 +324,7 @@ unique_ptr<RepeatMatcher> MatcherFactory::CreateRepeat(Matcher &matcher) const {
 	return result;
 }
 
-KeywordMatcher &MatcherFactory::Keyword(const string &keyword) const {
+KeywordMatcher &MatcherFactory::Keyword(std::string_view keyword) const {
 	auto it = keywords.find(keyword);
 	if (it != keywords.end()) {
 		return it->second;
@@ -337,7 +337,7 @@ KeywordMatcher &MatcherFactory::Keyword(const string &keyword) const {
 	} else {
 		info.emplace(0, ' ');
 	}
-	auto &result = allocator.Allocate(CreateKeyword(keyword, *info)).Cast<KeywordMatcher>();
+	auto &result = allocator.Allocate(CreateKeyword(string(keyword), *info)).Cast<KeywordMatcher>();
 	keywords.emplace(keyword, result);
 	return result;
 }

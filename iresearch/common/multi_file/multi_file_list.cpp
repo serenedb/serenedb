@@ -10,7 +10,6 @@
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 
 #include <absl/algorithm/container.h>
-#include <algorithm>
 #include "iresearch/main/client_context.hpp"
 
 namespace duckdb {

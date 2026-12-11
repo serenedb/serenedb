@@ -20,10 +20,8 @@
 namespace duckdb {
 
 unsafe_unique_array<char> AddName(std::string_view name) {
-	auto name_ptr = make_unsafe_uniq_array<char>(name.size() + 1);
-	for (size_t i = 0; i < name.size(); i++) {
-		name_ptr[i] = name[i];
-	}
+	auto name_ptr = make_unsafe_uniq_array_uninitialized<char>(name.size() + 1);
+	name.copy(name_ptr.get(), name.size());
 	name_ptr[name.size()] = '\0';
 	return name_ptr;
 }

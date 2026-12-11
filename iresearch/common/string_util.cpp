@@ -9,7 +9,6 @@
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/exception/parser_exception.hpp"
 #include "iresearch/common/random_engine.hpp"
-#include "iresearch/original/std/sstream.hpp"
 #include "fast_float/fast_float.h"
 #include "jaro_winkler.hpp"
 #include "utf8proc_wrapper.hpp"
@@ -359,7 +358,7 @@ string StringUtil::TryParseFormattedBytes(const string &arg, idx_t &result) {
 
 	// try to parse the number
 	double limit;
-	bool success = TryCast::Operation<string_t, double>(string_t(number.data(), number.size()), limit);
+	bool success = TryCast::Operation<string_t, double>(string_t {number}, limit);
 	if (!success) {
 		return absl::StrCat("Invalid memory limit: '", number, "'");
 	}
@@ -665,17 +664,12 @@ vector<string> StringUtil::TopNJaroWinkler(const vector<string> &strings, std::s
 }
 
 string StringUtil::CandidatesMessage(const vector<string> &candidates, std::string_view candidate) {
-	string result_str;
-	if (!candidates.empty()) {
-		result_str = absl::StrCat("\n", candidate, ": ");
-		for (idx_t i = 0; i < candidates.size(); i++) {
-			if (i > 0) {
-				result_str += ", ";
-			}
-			absl::StrAppend(&result_str, "\"", candidates[i], "\"");
-		}
+	if (candidates.empty()) {
+		return string();
 	}
-	return result_str;
+	return absl::StrCat("\n", candidate, ": ", absl::StrJoin(candidates, ", ", [](string *out, const string &entry) {
+		                    absl::StrAppend(out, "\"", entry, "\"");
+	                    }));
 }
 
 string StringUtil::CandidatesErrorMessage(const vector<string> &strings, std::string_view target,

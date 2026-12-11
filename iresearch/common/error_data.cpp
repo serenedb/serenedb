@@ -13,21 +13,16 @@
 #include <absl/strings/str_cat.h>
 #include <fast_float/fast_float.h>
 
-#include <stdexcept>
-
 namespace duckdb {
 namespace {
 
-idx_t ParseLocationNumber(std::string_view text) {
-	idx_t result;
-	auto [end, ec] = fast_float::from_chars(text.data(), text.data() + text.size(), result);
-	if (ec == std::errc::invalid_argument) {
-		throw std::invalid_argument("stoull");
+bool ParseLocationNumber(std::string_view text, idx_t &result) {
+	idx_t parsed = 0;
+	if (fast_float::from_chars(text.data(), text.data() + text.size(), parsed).ec != std::errc {}) {
+		return false;
 	}
-	if (ec == std::errc::result_out_of_range) {
-		throw std::out_of_range("stoull");
-	}
-	return result;
+	result = parsed;
+	return true;
 }
 
 } // namespace
@@ -161,12 +156,14 @@ void ErrorData::AddErrorLocation(std::string_view query) {
 				auto comma = location_entry->second.find(',');
 				if (comma != string::npos) {
 					// value is formatted as "[start,length]"
-					error_length = ParseLocationNumber(std::string_view(location_entry->second).substr(comma + 1));
+					ParseLocationNumber(std::string_view(location_entry->second).substr(comma + 1), error_length);
 				}
 				extra_info.erase(location_entry);
 			}
-			raw_message =
-			    QueryErrorContext::Format(query, raw_message, ParseLocationNumber(entry->second), error_length);
+			idx_t position = 0;
+			if (ParseLocationNumber(entry->second, position)) {
+				raw_message = QueryErrorContext::Format(query, raw_message, position, error_length);
+			}
 			extra_info.erase(entry);
 		}
 	}

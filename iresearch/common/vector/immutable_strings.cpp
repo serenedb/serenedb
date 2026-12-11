@@ -29,8 +29,6 @@
 
 #include <absl/algorithm/container.h>
 
-#include <algorithm>
-
 namespace duckdb {
 
 namespace {

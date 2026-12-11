@@ -1,7 +1,6 @@
 #include "iresearch/catalog/catalog_entry/role_entry.hpp"
 
 #include "iresearch/catalog/acl.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/database.hpp"
 #include "iresearch/main/settings.hpp"

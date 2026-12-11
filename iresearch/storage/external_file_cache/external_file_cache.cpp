@@ -14,7 +14,6 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
-#include <algorithm>
 #include <bit>
 #include <cstring>
 

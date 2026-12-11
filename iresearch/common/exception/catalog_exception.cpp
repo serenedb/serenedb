@@ -33,10 +33,10 @@ CatalogException CatalogException::MissingEntry(const EntryLookupInfo &lookup_in
 
 	extra_info["name"] = name;
 	extra_info["type"] = CatalogTypeToString(type);
-	if (!suggestion.empty()) {
+	const bool has_suggestion = !suggestion.empty();
+	if (has_suggestion) {
 		extra_info["candidates"] = suggestion;
 	}
-	const bool has_suggestion = !suggestion.empty();
 	return CatalogException(extra_info, absl::StrCat(CatalogTypeToString(type), " with name ", name, " does not exist",
 	                                                 version_info, "!", has_suggestion ? "\nDid you mean \"" : "",
 	                                                 suggestion, has_suggestion ? "\"?" : ""));
@@ -54,17 +54,16 @@ CatalogException CatalogException::MissingEntry(const string &type, const Identi
 	extra_info["error_subtype"] = "MISSING_ENTRY";
 	extra_info["name"] = name.GetIdentifierName();
 	extra_info["type"] = type;
-	if (suggestions.empty()) {
-		return CatalogException(extra_info, absl::StrCat("unrecognized ", type, " ", name.GetIdentifierName()));
+	auto message = absl::StrCat("unrecognized ", type, " ", SQLQuotedIdentifier::ToString(name));
+	if (!suggestions.empty()) {
+		extra_info["candidates"] = absl::StrJoin(suggestions, ", ", [](string *out, const Identifier &suggestion) {
+			out->append(suggestion.GetIdentifierName());
+		});
+		absl::StrAppend(&message, "\n",
+		                StringUtil::CandidatesErrorMessage(IdentifiersToStrings(suggestions), name.GetIdentifierName(),
+		                                                   "Did you mean"));
 	}
-	extra_info["candidates"] = absl::StrJoin(suggestions, ", ", [](string *out, const Identifier &suggestion) {
-		out->append(suggestion.GetIdentifierName());
-	});
-	return CatalogException(
-	    extra_info,
-	    absl::StrCat("unrecognized ", type, " ", name.GetIdentifierName(), "\n",
-	                 StringUtil::CandidatesErrorMessage(IdentifiersToStrings(suggestions), name.GetIdentifierName(),
-	                                                    "Did you mean")));
+	return CatalogException(extra_info, message);
 }
 
 CatalogException CatalogException::EntryAlreadyExists(CatalogType type, const Identifier &name,

@@ -15,7 +15,6 @@
 
 #include <absl/algorithm/container.h>
 
-#include <algorithm>
 #include "iresearch/storage/buffer_manager.hpp"
 
 namespace duckdb {

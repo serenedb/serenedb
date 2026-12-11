@@ -2,8 +2,6 @@
 
 #include <absl/algorithm/container.h>
 
-#include <algorithm>
-
 namespace duckdb {
 
 using ChunkReference = ColumnDataConsumer::ChunkReference;

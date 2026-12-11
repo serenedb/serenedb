@@ -1,6 +1,5 @@
 #include "iresearch/common/types/column/column_data_allocator.hpp"
 
-#include <algorithm>
 #include "iresearch/main/client_context.hpp"
 
 #include "iresearch/common/radix_partitioning.hpp"

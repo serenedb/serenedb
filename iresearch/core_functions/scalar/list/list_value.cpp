@@ -5,7 +5,6 @@
 #include "iresearch/core_functions/scalar/list_functions.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/common/pair.hpp"
 #include "iresearch/function/cast/vector_cast_helpers.hpp"

@@ -1,6 +1,5 @@
 #include "iresearch/common/progress_bar/display/terminal_progress_bar_display.hpp"
 #include "iresearch/common/printer.hpp"
-#include "iresearch/common/to_string.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>

@@ -1,6 +1,5 @@
 #include "iresearch/common/stacktrace.hpp"
 #include "iresearch/common/string_util.hpp"
-#include "iresearch/common/to_string.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>

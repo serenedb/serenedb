@@ -2,7 +2,6 @@
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
-#include <absl/strings/str_join.h>
 #include <absl/strings/str_split.h>
 #include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/string_util.hpp"
@@ -350,7 +349,7 @@ string ProgressVerifier::Finalize(const vector<shared_ptr<Pipeline>> &pipelines)
 
 	lock_guard<mutex> guard(lock);
 	string error;
-	vector<string> failing_keys;
+	string failing_keys;
 	for (auto &violation : violations) {
 		auto invariant = magic_enum::enum_name(violation.invariant);
 		if (mode != DebugProgressVerification::ERROR || !FailsQuery(violation.invariant) || IsIgnored(violation)) {
@@ -360,14 +359,14 @@ string ProgressVerifier::Finalize(const vector<shared_ptr<Pipeline>> &pipelines)
 		}
 		absl::StrAppend(&error, "\n- ", invariant, " [", violation.operator_name, "] in pipeline ", violation.pipeline,
 		                ": ", violation.detail);
-		failing_keys.push_back(absl::StrCat(invariant, ":", violation.operator_name));
+		absl::StrAppend(&failing_keys, failing_keys.empty() ? "" : ",", invariant, ":", violation.operator_name);
 	}
 	violations.clear();
 	if (error.empty()) {
 		return error;
 	}
 	return absl::StrCat("Progress verification failed:", error, "\nIgnore with SET debug_verify_progress_ignore='",
-	                    absl::StrJoin(failing_keys, ","), "'");
+	                    failing_keys, "'");
 }
 
 } // namespace duckdb

@@ -2707,11 +2707,7 @@ LocalGlobResult::LocalGlobResult(LocalFileSystem &fs, const string &path_p, File
 		// If file_search_path is set, use those paths as the first glob elements
 		Value value;
 		if (opener && opener->TryGetCurrentSetting("file_search_path", value)) {
-			vector<string> search_paths = absl::StrSplit(value.ToString(), ',');
-			if (search_paths.back().empty()) {
-				search_paths.pop_back();
-			}
-			for (auto &search_path : search_paths) {
+			for (auto &search_path : StringUtil::Split(value.ToString(), ',')) {
 				expand_directories.emplace(std::move(search_path), 0);
 			}
 		}

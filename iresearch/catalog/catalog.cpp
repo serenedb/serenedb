@@ -53,7 +53,6 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
-#include <algorithm>
 
 namespace duckdb {
 
@@ -866,8 +865,7 @@ CatalogException Catalog::CreateMissingEntryException(CatalogEntryRetriever &ret
 				qualify_database = true;
 				qualify_schema = true;
 			}
-			auto qualified_name = unseen_entry.GetQualifiedName(qualify_database, qualify_schema);
-			suggestions.insert(qualified_name);
+			suggestions.insert(unseen_entry.GetQualifiedName(qualify_database, qualify_schema));
 		}
 	} else if (!entries.empty()) {
 		for (auto &entry : entries) {
@@ -878,7 +876,8 @@ CatalogException Catalog::CreateMissingEntryException(CatalogEntryRetriever &ret
 	string did_you_mean;
 	if (suggestions.size() > 2) {
 		auto last = std::prev(suggestions.end());
-		did_you_mean = absl::StrCat(absl::StrJoin(suggestions.begin(), last, ", "), ", or ", *last);
+		did_you_mean = absl::StrJoin(suggestions.begin(), last, ", ");
+		absl::StrAppend(&did_you_mean, ", or ", *last);
 	} else {
 		did_you_mean = absl::StrJoin(suggestions, " or ");
 	}
@@ -1252,14 +1251,13 @@ CatalogEntryLookup Catalog::TryLookupEntry(CatalogEntryRetriever &retriever, con
 	if (schemas.empty() && !lookups.empty() && report_missing_schema) {
 		// the schema qualification is everything between the catalog and the entry name - for a nested schema this
 		// is more than one component
-		vector<std::string_view> schema_components;
+		string schema_name;
 		for (idx_t i = lookup_path.size() > 2 ? 1 : 0; i + 1 < lookup_path.size(); i++) {
 			if (!lookup_path[i].empty()) {
-				schema_components.push_back(lookup_path[i].GetIdentifierName());
+				absl::StrAppend(&schema_name, schema_name.empty() ? "" : ".", lookup_path[i].GetIdentifierName());
 			}
 		}
-		if (!schema_components.empty()) {
-			auto schema_name = absl::StrJoin(schema_components, ".");
+		if (!schema_name.empty()) {
 			auto relation_name = absl::StrCat(schema_name, ".", lookup_info.GetEntryName());
 			auto except =
 			    CatalogException(lookup_info.GetErrorContext(),
@@ -1531,7 +1529,8 @@ Catalog::GetAllSchemas(const CatalogEntryRetriever &retriever, bool include_hidd
 		} catch (const InterruptException &) {
 			throw;
 		} catch (const std::exception &ex) {
-			LogSkippedListing(context, absl::StrCat("database \"", database->GetName().GetIdentifierName(), "\""), ex);
+			LogSkippedListing(context, absl::StrCat("database \"", SQLQuotedIdentifier::ToString(database->GetName()), "\""),
+			                  ex);
 			continue;
 		}
 		for (auto &schema : new_schemas) {
@@ -1571,8 +1570,8 @@ void Catalog::ScanListedEntries(const CatalogEntryRetriever &retriever, SchemaCa
 		throw;
 	} catch (const std::exception &ex) {
 		LogSkippedListing(context,
-		                  absl::StrCat("schema \"", schema.catalog.GetName().GetIdentifierName(), "\".\"",
-		                               schema.name.GetIdentifierName(), "\""),
+		                  absl::StrCat("schema \"", SQLQuotedIdentifier::ToString(schema.catalog.GetName()), "\".\"",
+		                               SQLQuotedIdentifier::ToString(schema.name), "\""),
 		                  ex);
 		return;
 	}
@@ -1587,9 +1586,9 @@ void Catalog::ScanListedEntries(const CatalogEntryRetriever &retriever, SchemaCa
 			throw;
 		} catch (const std::exception &ex) {
 			LogSkippedListing(context,
-			                  absl::StrCat("entry \"", schema.catalog.GetName().GetIdentifierName(), "\".\"",
-			                               schema.name.GetIdentifierName(), "\".\"",
-			                               entry.get().name.GetIdentifierName(), "\""),
+			                  absl::StrCat("entry \"", SQLQuotedIdentifier::ToString(schema.catalog.GetName()), "\".\"",
+			                               SQLQuotedIdentifier::ToString(schema.name), "\".\"",
+			                               SQLQuotedIdentifier::ToString(entry.get().name), "\""),
 			                  ex);
 		}
 	}

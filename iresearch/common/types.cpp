@@ -8,7 +8,6 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/logical_type_info.hpp"
 #include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/common/type_visitor.hpp"
 #include "iresearch/common/types/decimal.hpp"
 #include "iresearch/common/types/hash.hpp"

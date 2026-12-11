@@ -214,7 +214,7 @@ private:
 	void RenderLayoutLine(BaseResultRenderer &ss, const char *layout, const char *boundary, const char *left_corner,
 	                      const char *right_corner);
 	//! Try to format a large number in a readable way (e.g. 1234567 -> 1.23 million)
-	string TryFormatLargeNumber(const string &numeric);
+	string TryFormatLargeNumber(std::string_view numeric);
 
 	bool CanPrettyPrint(const BoxRenderValue &render_value);
 	bool CanHighlight(const BoxRenderValue &render_value);
@@ -533,7 +533,7 @@ ValueRenderAlignment BoxRendererImplementation::TypeAlignment(const LogicalType 
 	}
 }
 
-string BoxRenderer::TryFormatLargeNumber(const string &numeric, char decimal_sep) {
+string BoxRenderer::TryFormatLargeNumber(std::string_view numeric, char decimal_sep) {
 	// we only return a readable rendering if the number is > 1 million
 	if (numeric.size() <= 5) {
 		// number too small for sure
@@ -568,11 +568,11 @@ string BoxRenderer::TryFormatLargeNumber(const string &numeric, char decimal_sep
 		const char *name;
 	};
 	static constexpr idx_t BASE_COUNT = 5;
-	UnitBase bases[] = {{1000000ULL, "million"},
-	                    {1000000000ULL, "billion"},
-	                    {1000000000000ULL, "trillion"},
-	                    {1000000000000000ULL, "quadrillion"},
-	                    {1000000000000000000ULL, "quintillion"}};
+	static constexpr UnitBase bases[] = {{1000000ULL, "million"},
+	                                     {1000000000ULL, "billion"},
+	                                     {1000000000000ULL, "trillion"},
+	                                     {1000000000000000ULL, "quadrillion"},
+	                                     {1000000000000000000ULL, "quintillion"}};
 	idx_t base = 0;
 	const char *unit = nullptr;
 	for (idx_t i = 0; i < BASE_COUNT; i++) {
@@ -588,14 +588,12 @@ string BoxRenderer::TryFormatLargeNumber(const string &numeric, char decimal_sep
 	}
 	number += (base / 100ULL) / 2;
 	idx_t decimal_unit = number / (base / 100ULL);
-	string decimal_str = to_string(decimal_unit);
-	std::string_view digits = decimal_str;
 	const char separator = decimal_sep == '\0' ? '.' : decimal_sep;
-	return absl::StrCat(negative ? "-" : "", digits.substr(0, digits.size() - 2), std::string_view(&separator, 1),
-	                    digits.substr(digits.size() - 2, 2), " ", unit);
+	return absl::StrCat(negative ? "-" : "", decimal_unit / 100, std::string_view(&separator, 1),
+	                    absl::Dec(decimal_unit % 100, absl::kZeroPad2), " ", unit);
 }
 
-string BoxRendererImplementation::TryFormatLargeNumber(const string &numeric) {
+string BoxRendererImplementation::TryFormatLargeNumber(std::string_view numeric) {
 	return BoxRenderer::TryFormatLargeNumber(numeric, config.decimal_separator);
 }
 
@@ -932,7 +930,7 @@ string BoxRendererImplementation::ConvertRenderValue(std::string_view input) {
 string BoxRendererImplementation::FormatNumber(std::string_view input) {
 	if (config.large_number_rendering == LargeNumberRendering::ALL) {
 		// when large number rendering is set to ALL, we try to format all numbers as large numbers
-		auto number = TryFormatLargeNumber(string(input));
+		auto number = TryFormatLargeNumber(input);
 		if (!number.empty()) {
 			return number;
 		}

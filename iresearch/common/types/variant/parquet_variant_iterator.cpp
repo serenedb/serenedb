@@ -15,7 +15,6 @@
 
 #include <absl/algorithm/container.h>
 
-#include <algorithm>
 #include <cmath>
 #include <set>
 #include <type_traits>

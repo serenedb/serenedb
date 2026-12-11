@@ -64,8 +64,7 @@ static const char *ClassifyKind(const string &name, bool is_leaf,
 
 static int64_t ParseCardinality(std::string_view text) {
 	int64_t result = 0;
-	auto [end, ec] = fast_float::from_chars(text.data(), text.data() + text.size(), result);
-	if (ec == std::errc::result_out_of_range) {
+	if (fast_float::from_chars(text.data(), text.data() + text.size(), result).ec == std::errc::result_out_of_range) {
 		return text.starts_with('-') ? NumericLimits<int64_t>::Minimum() : NumericLimits<int64_t>::Maximum();
 	}
 	return result;

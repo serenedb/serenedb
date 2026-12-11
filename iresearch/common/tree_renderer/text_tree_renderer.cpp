@@ -15,8 +15,6 @@
 #include <absl/strings/str_split.h>
 #include <fast_float/fast_float.h>
 
-#include <algorithm>
-
 namespace duckdb {
 
 namespace {
@@ -435,8 +433,8 @@ static void ConvertSection(const string &title, const ExplainNode &section, vect
 
 static optional_idx ParseRows(std::string_view text) {
 	idx_t rows = 0;
-	auto [end, ec] = fast_float::from_chars(text.data(), text.data() + text.size(), rows);
-	if (ec == std::errc::result_out_of_range || rows == DConstants::INVALID_INDEX) {
+	if (fast_float::from_chars(text.data(), text.data() + text.size(), rows).ec == std::errc::result_out_of_range ||
+	    rows == DConstants::INVALID_INDEX) {
 		return optional_idx();
 	}
 	return rows;

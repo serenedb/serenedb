@@ -31,9 +31,6 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
-#include <algorithm>
-#include <numeric>
-
 namespace duckdb {
 
 struct MultiFileReaderInterface {
@@ -202,7 +199,10 @@ public:
 				if (!result->file_options.union_by_name && bound_on_first_file) {
 					file_string = result->file_list->GetFirstFile().path;
 				} else {
-					file_string = absl::StrJoin(result->file_list->GetAllFiles(), ",",
+					const auto files = result->file_list->GetAllFiles();
+					const auto first_named =
+					    absl::c_find_if(files, [](const OpenFileInfo &file) { return !file.path.empty(); });
+					file_string = absl::StrJoin(first_named, files.end(), ",",
 					                            [](string *out, const OpenFileInfo &file) { out->append(file.path); });
 				}
 				string extended_error = "Table schema: ";
@@ -2028,14 +2028,13 @@ public:
 		constexpr size_t FILE_NAME_LIST_LIMIT = 5;
 		auto file_paths = gstate.file_list.GetDisplayFileList(FILE_NAME_LIST_LIMIT + 1);
 		if (!file_paths.empty()) {
-			vector<std::string_view> file_path_names;
-			for (idx_t i = 0; i < MinValue<idx_t>(file_paths.size(), FILE_NAME_LIST_LIMIT); i++) {
-				file_path_names.push_back(file_paths[i].path);
-			}
+			const auto shown = static_cast<ptrdiff_t>(MinValue<idx_t>(file_paths.size(), FILE_NAME_LIST_LIMIT));
+			auto file_names = absl::StrJoin(file_paths.begin(), file_paths.begin() + shown, ", ",
+			                                [](string *out, const OpenFileInfo &file) { out->append(file.path); });
 			if (files_loaded > FILE_NAME_LIST_LIMIT) {
-				file_path_names.push_back("...");
+				file_names += ", ...";
 			}
-			input.operator_metrics.AddExtraInfo("Filename(s)", absl::StrJoin(file_path_names, ", "));
+			input.operator_metrics.AddExtraInfo("Filename(s)", std::move(file_names));
 		}
 	}
 

@@ -3,7 +3,7 @@
 #include "iresearch/common/stack_depth.hpp"
 
 #ifdef DEBUG
-#include "iresearch/common/string_util.hpp"
+#include "iresearch/common/exception.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>

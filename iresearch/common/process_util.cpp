@@ -2,7 +2,6 @@
 
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/common/query_context.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/common/windows.hpp"
 
 #include <absl/strings/str_cat.h>
@@ -135,9 +134,8 @@ string ProcessUtil::GetProcessDescription(FileSystem &fs, int64_t pid) {
 	try {
 		auto loginuid_file = fs.OpenFile(absl::StrCat("/proc/", pid, "/loginuid"), FileFlags::FILE_FLAGS_READ);
 		auto loginuid = loginuid_file->ReadLine(QueryContext());
-		int uid;
-		auto [uid_end, uid_ec] = fast_float::from_chars(loginuid.data(), loginuid.data() + loginuid.size(), uid);
-		if (uid_ec == std::errc{}) {
+		int32_t uid = 0;
+		if (fast_float::from_chars(loginuid.data(), loginuid.data() + loginuid.size(), uid).ec == std::errc {}) {
 			auto pw = getpwuid(uid);
 			if (pw) {
 				process_owner = pw->pw_name;

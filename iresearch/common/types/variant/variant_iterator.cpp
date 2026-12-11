@@ -7,8 +7,6 @@
 
 #include <absl/algorithm/container.h>
 
-#include <algorithm>
-
 namespace duckdb {
 
 //! Indices into the shredded "STRUCT(typed_value, untyped_value_index)" wrapper

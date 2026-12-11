@@ -323,12 +323,14 @@ string FileSystem::ExtractName(const string &path) {
 		return string();
 	}
 	auto normalized_path = ConvertSeparators(path);
-	auto sep = PathSeparator(path);
-	vector<std::string_view> splits = absl::StrSplit(normalized_path, sep, absl::SkipEmpty());
-	if (splits.empty()) {
+	std::string_view name;
+	for (std::string_view piece : absl::StrSplit(normalized_path, PathSeparator(path), absl::SkipEmpty())) {
+		name = piece;
+	}
+	if (name.empty()) {
 		return normalized_path;
 	}
-	return string(splits.back());
+	return string(name);
 }
 
 string FileSystem::ExtractBaseName(const string &path) {
@@ -349,11 +351,16 @@ string FileSystem::ExtractExtension(const string &path) {
 		return string();
 	}
 	auto name = ExtractName(path);
-	vector<std::string_view> pieces = absl::StrSplit(name, '.', absl::SkipEmpty());
-	if (pieces.size() < 2) {
+	std::string_view extension;
+	idx_t piece_count = 0;
+	for (std::string_view piece : absl::StrSplit(name, '.', absl::SkipEmpty())) {
+		extension = piece;
+		piece_count++;
+	}
+	if (piece_count < 2) {
 		return string();
 	}
-	return string(pieces.back());
+	return string(extension);
 }
 
 string FileSystem::GetHomeDirectory(optional_ptr<FileOpener> opener) {
@@ -1197,7 +1204,7 @@ string FileSystem::CanonicalizePath(const string &path_p, optional_ptr<FileOpene
 		elements.push_back(path_p);
 	}
 
-	deque<std::string_view> path_stack;
+	vector<std::string_view> path_stack;
 	for (auto element : elements) {
 		if (element.empty() || element == ".") {
 			// we ignore empty and `.`

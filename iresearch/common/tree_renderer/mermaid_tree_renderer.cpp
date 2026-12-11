@@ -1,7 +1,6 @@
 #include "iresearch/common/tree_renderer/mermaid_tree_renderer.hpp"
 
 #include "iresearch/common/pair.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/execution/operator/aggregate/physical_hash_aggregate.hpp"
 #include "iresearch/execution/operator/join/physical_delim_join.hpp"
 #include "iresearch/execution/operator/scan/physical_positional_scan.hpp"
@@ -43,8 +42,8 @@ static string SanitizeMermaidLabel(std::string_view text) {
 }
 
 void MermaidTreeRenderer::ToStreamInternal(RenderTree &root, BaseTreeRenderer &ss) {
-	vector<string> nodes;
-	vector<string> edges;
+	string nodes;
+	string edges;
 
 	for (idx_t y = 0; y < root.height; y++) {
 		for (idx_t x = 0; x < root.width; x++) {
@@ -53,41 +52,24 @@ void MermaidTreeRenderer::ToStreamInternal(RenderTree &root, BaseTreeRenderer &s
 				continue;
 			}
 
-			// Build node label with markdown formatting
-			string extra_info;
-			for (auto &item : node->extra_text) {
-				auto &key = item.first;
-				auto &value_raw = item.second;
-
-				auto value = QueryProfiler::JSONSanitize(value_raw.ToString());
-				// Add newline and key-value pair
-				absl::StrAppend(&extra_info, "\n\t", key, ": ", SanitizeMermaidLabel(value));
-			}
-
 			// Create node with bold operator name and extra info (trim name to remove trailing spaces)
-			nodes.push_back(absl::StrCat("    node_", x, "_", y, "[\"`**",
-			                             SanitizeMermaidLabel(absl::StripAsciiWhitespace(node->name)), "**", extra_info,
-			                             "`\"]"));
+			absl::StrAppend(&nodes, "    node_", x, "_", y, "[\"`**",
+			                SanitizeMermaidLabel(absl::StripAsciiWhitespace(node->name)), "**");
+			for (auto &item : node->extra_text) {
+				absl::StrAppend(&nodes, "\n\t", item.first, ": ",
+				                SanitizeMermaidLabel(QueryProfiler::JSONSanitize(item.second.ToString())));
+			}
+			nodes += "`\"]\n\n";
 
 			// Create Edge(s)
 			for (auto &coord : node->child_positions) {
-				edges.push_back(absl::StrCat("    node_", x, "_", y, " --> node_", coord.x, "_", coord.y));
+				absl::StrAppend(&edges, "    node_", x, "_", y, " --> node_", coord.x, "_", coord.y, "\n");
 			}
 		}
 	}
 
 	// Output Mermaid flowchart
-	ss << "flowchart TD\n";
-
-	// Output nodes
-	for (auto &node : nodes) {
-		ss << node << "\n\n";
-	}
-
-	// Output edges
-	for (auto &edge : edges) {
-		ss << edge << "\n";
-	}
+	ss << "flowchart TD\n" << nodes << edges;
 }
 
 string MermaidTreeRenderer::RenderProfilerDisabled() {

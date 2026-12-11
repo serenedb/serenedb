@@ -4,7 +4,6 @@
 #include "iresearch/function/scalar_macro_function.hpp"
 #include "iresearch/common/exception/catalog_exception.hpp"
 #include "iresearch/common/fault_points.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/main/database.hpp"
 #include "iresearch/main/database_manager.hpp"
 #include "iresearch/parser/parsed_data/alter_table_info.hpp"

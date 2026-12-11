@@ -7,12 +7,9 @@
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/printer.hpp"
 
-#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_split.h>
 #include <fast_float/fast_float.h>
-
-#include <stdexcept>
 
 namespace duckdb {
 
@@ -27,11 +24,12 @@ static bool Readable(FileSystem &fs, const string &path) {
 	return fs.TryFileExists(path) == FileExistence::EXISTS;
 }
 
-static bool ParseInt64(std::string_view &text, int64_t &value) {
-	text = absl::StripLeadingAsciiWhitespace(text);
-	auto [end, ec] = fast_float::from_chars(text.data(), text.data() + text.size(), value);
+bool ParseInt64(std::string_view &text, int64_t &value) {
+	constexpr fast_float::parse_options kOptions {fast_float::chars_format::skip_white_space |
+	                                              fast_float::chars_format::allow_leading_plus};
+	const auto [end, ec] = fast_float::from_chars_advanced(text.data(), text.data() + text.size(), value, kOptions);
 	text.remove_prefix(static_cast<size_t>(end - text.data()));
-	return ec == std::errc{};
+	return ec == std::errc {};
 }
 
 struct CGroupEntry {
@@ -82,14 +80,9 @@ static vector<CGroupEntry> ParseGroupEntries(FileSystem &fs) {
 			// hierarchy-ID:controller-list:cgroup-path
 			break;
 		}
-		int hierarchy_id;
-		auto [hierarchy_end, hierarchy_ec] =
-		    fast_float::from_chars(parts[0].data(), parts[0].data() + parts[0].size(), hierarchy_id);
-		if (hierarchy_ec == std::errc::invalid_argument) {
-			throw std::invalid_argument("stoi");
-		}
-		if (hierarchy_ec == std::errc::result_out_of_range) {
-			throw std::out_of_range("stoi");
+		int64_t hierarchy_id = 0;
+		if (!ParseInt64(parts[0], hierarchy_id)) {
+			break;
 		}
 		vector<string> controller_list = absl::StrSplit(parts[1], ',');
 		result.emplace_back(hierarchy_id, std::move(controller_list),

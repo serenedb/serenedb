@@ -3,7 +3,6 @@
 #include <cmath>
 #include <limits>
 #include <type_traits>
-#include <unordered_map>
 #include <utility>
 
 #include "iresearch/parquet/parquet_writer.hpp"

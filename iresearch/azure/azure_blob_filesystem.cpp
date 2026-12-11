@@ -568,7 +568,7 @@ bool AzureBlobStorageFileSystem::CreateDirectoryExtended(const string &directory
 	try {
 		return TryCreateEmptyBlob(container.GetBlockBlobClient(url.path));
 	} catch (const Azure::Storage::StorageException &e) {
-		throw IOException({{"status_code", std::to_string(int(e.StatusCode))}},
+		throw IOException({{"status_code", absl::StrCat(e.StatusCode)}},
 		                  "AzureBlobStorageFileSystem creating directory '%s' failed with %s Reason Phrase: %s",
 		                  directory, e.ErrorCode, e.ReasonPhrase);
 	} catch (const Azure::Core::RequestFailedException &e) {
@@ -603,7 +603,7 @@ FileExistence AzureBlobStorageFileSystem::TryDirectoryExists(const string &dirna
 		return container.ListBlobs(options).Blobs.empty() ? FileExistence::MISSING : FileExistence::EXISTS;
 	} catch (Azure::Storage::StorageException &e) {
 		return ClassifyExistenceFailure(
-		    IOException({{"status_code", std::to_string(int(e.StatusCode))}},
+		    IOException({{"status_code", absl::StrCat(e.StatusCode)}},
 		                "AzureBlobStorageFileSystem Read to %s failed with %s Reason Phrase: %s", prefix, e.ErrorCode,
 		                e.ReasonPhrase),
 		    error);

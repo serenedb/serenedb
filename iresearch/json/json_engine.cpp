@@ -25,6 +25,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_replace.h>
 
 #include <bit>
 #include <cmath>
@@ -667,7 +668,7 @@ bool JsonScanGlobal::Claim(idx_t &unit, idx_t &begin) {
 }
 
 static void ThrowJsonError(const string &message, idx_t line) {
-	throw InvalidInputException(StringUtil::Replace(message, "{line}", to_string(line)));
+	throw InvalidInputException(absl::StrReplaceAll(message, {{"{line}", absl::AlphaNum(line).Piece()}}));
 }
 
 void JsonScanGlobal::Finish(idx_t unit, idx_t records) {

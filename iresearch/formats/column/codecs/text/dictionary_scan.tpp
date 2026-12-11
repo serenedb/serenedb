@@ -21,6 +21,7 @@
 #pragma once
 
 #include <absl/algorithm/container.h>
+#include <absl/synchronization/mutex.h>
 
 #include <algorithm>
 #include <atomic>
@@ -43,7 +44,6 @@
 #include <iresearch/planner/table_filter.hpp>
 #include <iresearch/planner/table_filter_state.hpp>
 #include <iresearch/storage/object_cache.hpp>
-#include <mutex>
 #include <optional>
 #include <span>
 #include <string>
@@ -672,7 +672,7 @@ struct DictionaryScan final : SegmentScanState {
     duckdb::Value constant;
     duckdb::idx_t version = 0;
     {
-      const std::lock_guard lock{data->lock};
+      const absl::MutexLock lock{data->lock};
       version = data->version.load(std::memory_order_relaxed);
       constant = data->constant;
     }

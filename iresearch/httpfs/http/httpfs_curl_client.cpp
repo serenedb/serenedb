@@ -6,8 +6,8 @@
 #define CPPHTTPLIB_OPENSSL_SUPPORT
 
 #include <absl/strings/str_cat.h>
+#include <absl/synchronization/mutex.h>
 #include <curl/curl.h>
-#include <mutex>
 #include <sys/stat.h>
 #include "iresearch/common/exception/http_exception.hpp"
 
@@ -98,17 +98,17 @@ static size_t RequestHeaderCallback(char *contents, size_t size, size_t nmemb, v
 // burst of parallel requests still resolves a host only once at this bound.
 static constexpr long SHARED_DNS_CACHE_TIMEOUT_SECONDS = 5;
 
-static std::mutex &GetCurlShareLock(curl_lock_data data) {
-	static std::mutex share_locks[CURL_LOCK_DATA_LAST];
+static absl::Mutex &GetCurlShareLock(curl_lock_data data) {
+	static absl::Mutex share_locks[CURL_LOCK_DATA_LAST];
 	return share_locks[data];
 }
 
 // curl acquires and releases share locks in separate callbacks.
-static void CurlShareLock(CURL *, curl_lock_data data, curl_lock_access, void *) DUCKDB_NO_THREAD_SAFETY_ANALYSIS {
+static void CurlShareLock(CURL *, curl_lock_data data, curl_lock_access, void *) ABSL_NO_THREAD_SAFETY_ANALYSIS {
 	GetCurlShareLock(data).lock();
 }
 
-static void CurlShareUnlock(CURL *, curl_lock_data data, void *) DUCKDB_NO_THREAD_SAFETY_ANALYSIS {
+static void CurlShareUnlock(CURL *, curl_lock_data data, void *) ABSL_NO_THREAD_SAFETY_ANALYSIS {
 	GetCurlShareLock(data).unlock();
 }
 

@@ -257,7 +257,8 @@ struct JSONTableInOutResult {
 			if (vkey) { // Object field
 				key.data[count] = string_t(vkey->str, vkey->size);
 			} else if (arr_el) { // Array element
-				key.data[count] = StringVector::AddString(key.vector, to_string(recursion_nodes.back().child_index));
+				key.data[count] =
+				    StringVector::AddString(key.vector, absl::AlphaNum(recursion_nodes.back().child_index).Piece());
 			} else { // Other
 				key.validity.SetInvalid(count);
 			}

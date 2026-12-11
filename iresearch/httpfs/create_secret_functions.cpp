@@ -4,6 +4,7 @@
 #include "iresearch/httpfs/s3/s3fs.hpp"
 #include "iresearch/main/extension/extension_loader.hpp"
 #include "iresearch/common/local_file_system.hpp"
+#include "iresearch/common/sql_identifier.hpp"
 
 #include <absl/strings/str_cat.h>
 
@@ -182,10 +183,11 @@ bool CreateS3SecretFunctions::TryRefreshS3Secret(ClientContext &context, const S
 		return true;
 	} catch (std::exception &ex) {
 		ErrorData error(ex);
-		string new_message = StringUtil::Format("Exception thrown while trying to refresh secret %s. To fix this, "
-		                                        "please recreate or remove the secret and try again. Error: '%s'",
-		                                        secret_to_refresh.secret->GetName(), error.Message());
-		throw Exception(error.Type(), new_message);
+		throw Exception(error.Type(),
+		                absl::StrCat("Exception thrown while trying to refresh secret ",
+		                             SQLQuotedIdentifier::ToString(secret_to_refresh.secret->GetName()),
+		                             ". To fix this, please recreate or remove the secret and try again. Error: '",
+		                             error.Message(), "'"));
 	}
 }
 

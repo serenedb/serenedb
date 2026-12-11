@@ -1,6 +1,10 @@
 #include "iresearch/json/json_common.hpp"
 #include "iresearch/json/json_functions.hpp"
 
+#include <absl/algorithm/container.h>
+
+#include <span>
+
 namespace duckdb {
 
 struct NormalizeFrame {
@@ -21,8 +25,8 @@ static void WriteSortedKeys(JSONStringWriter &writer, const JSONNode &root, vect
 			for (auto &key : node->Keys()) {
 				keys.push_back(&key);
 			}
-			std::sort(keys.begin() + NumericCast<int64_t>(begin), keys.end(),
-			          [](const JSONNode *a, const JSONNode *b) { return a->GetString() < b->GetString(); });
+			absl::c_sort(std::span {keys}.subspan(begin),
+			             [](const JSONNode *a, const JSONNode *b) { return a->GetString() < b->GetString(); });
 			writer.StartObject();
 			frames.push_back({true, node->size, begin, begin, nullptr});
 			break;

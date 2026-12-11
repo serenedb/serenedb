@@ -9,6 +9,8 @@
 #include "iresearch/parser/parsed_data/create_scalar_function_info.hpp"
 #include "iresearch/common/error_data.hpp"
 
+#include <absl/container/btree_map.h>
+
 namespace duckdb {
 
 namespace {
@@ -371,7 +373,7 @@ void MarkdownFunctions::RegisterMetadataFunctions(ExtensionLoader &loader) {
 		    UnifiedVectorFormat markdowns;
 		    args.data[0].ToUnifiedFormat(markdowns);
 		    result.SetVectorType(VectorType::FLAT_VECTOR);
-		    const std::map<std::string, std::string> no_fields;
+		    const absl::btree_map<std::string, std::string> no_fields;
 
 		    for (idx_t row = 0; row < count; row++) {
 			    const auto idx = markdowns.sel->get_index(row);

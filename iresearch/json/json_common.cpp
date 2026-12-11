@@ -13,9 +13,8 @@ string JSONCommon::ValToString(const JSONNode &val, idx_t max_len) {
 	return Truncate(writer.View(), max_len);
 }
 
-void JSONCommon::ThrowValFormatError(string error_string, const JSONNode &val) {
-	error_string = StringUtil::Format(error_string, JSONCommon::ValToString(val));
-	throw InvalidInputException(error_string);
+void JSONCommon::ThrowValFormatError(std::string_view prefix, const JSONNode &val) {
+	throw InvalidInputException(absl::StrCat(prefix, JSONCommon::ValToString(val)));
 }
 
 string ThrowPathError(const char *ptr, const char *end, const bool binder) {

@@ -4,7 +4,6 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <string.h>
-#include <unordered_map>
 #include <vector>
 
 #include "iresearch/common/optional_ptr.hpp"
@@ -2173,7 +2172,7 @@ ParquetPrefetchStrategy ParquetReader::RegisterRowGroupReads(ClientContext &cont
 	if (state.op) {
 		DUCKDB_LOG(context, PhysicalOperatorLogType, *state.op, "ParquetReader",
 		           row_group_skipped ? "SkipRowGroup" : "ReadRowGroup",
-		           {{"file", file.path}, {"row_group_id", to_string(state.group_index)}});
+		           {{"file", file.path}, {"row_group_id", absl::StrCat(state.group_index)}});
 	}
 
 	if (state.prefetch_mode && !row_group_skipped) {

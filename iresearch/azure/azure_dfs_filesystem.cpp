@@ -256,7 +256,7 @@ bool AzureDfsStorageFileSystem::CreateDirectoryExtended(const string &dirname, c
 	try {
 		return file_system_client.GetDirectoryClient(dir_url.path).CreateIfNotExists().Value.Created;
 	} catch (const Azure::Storage::StorageException &e) {
-		throw IOException({{"status_code", std::to_string(int(e.StatusCode))}},
+		throw IOException({{"status_code", absl::StrCat(e.StatusCode)}},
 		                  "AzureDfsStorageFileSystem creating directory '%s' failed with %s Reason Phrase: %s", dirname,
 		                  e.ErrorCode, e.ReasonPhrase);
 	}

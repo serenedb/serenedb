@@ -2,13 +2,14 @@
 
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/formats/block_codecs.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
+#include <absl/synchronization/mutex.h>
 
 #include <algorithm>
 #include <cstring>
-#include <mutex>
 
 namespace duckdb {
 
@@ -671,8 +672,8 @@ idx_t ArrowIpcFieldTree::Add(const ArrowSchema &schema, const vector<int64_t> &d
 //===--------------------------------------------------------------------===//
 
 struct ArrowIpcDictionaries {
-	std::mutex lock;
-	unordered_map<int64_t, shared_ptr<ArrowArrayWrapper>> arrays;
+	absl::Mutex lock;
+	irs::containers::FlatHashMap<int64_t, shared_ptr<ArrowArrayWrapper>> arrays ABSL_GUARDED_BY(lock);
 };
 
 struct ArrowIpcDecoder::State {
@@ -1082,7 +1083,7 @@ void ArrowIpcDecoder::Decode(const ArrowIpcMessage &message, const ArrowIpcBody 
 	if (field.dictionary_id >= 0) {
 		shared_ptr<ArrowArrayWrapper> dictionary;
 		{
-			std::lock_guard<std::mutex> guard(dictionaries->lock);
+			const absl::MutexLock guard(dictionaries->lock);
 			auto entry = dictionaries->arrays.find(field.dictionary_id);
 			if (entry != dictionaries->arrays.end()) {
 				dictionary = entry->second;
@@ -1331,7 +1332,7 @@ void ArrowIpcDecoder::DecodeDictionary(const ArrowIpcMessage &message, const Arr
 	const auto root = tree.DictionaryRoot(tree_index);
 	Decode(message, body, root, state, decoded->arrow_array);
 	ValidateField(root, decoded->arrow_array, 0, decoded->arrow_array.length, 1);
-	std::lock_guard<std::mutex> guard(dictionaries->lock);
+	const absl::MutexLock guard(dictionaries->lock);
 	auto &slot = dictionaries->arrays[message.dictionary_id];
 	if (slot) {
 		ThrowIpc(absl::StrCat("dictionary ", message.dictionary_id,

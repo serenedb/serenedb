@@ -617,7 +617,7 @@ void S3UploadSession::UploadPart(PreparedPart &part) {
 	auto upload_id = EnsureMultipartUpload();
 	ThrowIfFailed();
 	D_ASSERT(upload_id);
-	S3RequestQuery query {{"partNumber", to_string(part.part_number)}, {"uploadId", *upload_id}};
+	S3RequestQuery query {{"partNumber", absl::StrCat(part.part_number)}, {"uploadId", *upload_id}};
 	S3CompletedPart completed;
 	HTTPHeaders headers;
 	if (config.checksum) {

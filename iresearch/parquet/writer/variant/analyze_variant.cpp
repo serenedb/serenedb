@@ -1,6 +1,5 @@
 #include <stdint.h>
 #include <string>
-#include <unordered_map>
 #include <utility>
 
 #include "iresearch/parquet/writer/variant_column_writer.hpp"

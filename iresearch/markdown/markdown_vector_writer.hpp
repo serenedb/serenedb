@@ -7,7 +7,8 @@
 #include "iresearch/markdown/markdown_utils.hpp"
 #include "iresearch/markdown/md_block_vocabulary.hpp"
 
-#include <map>
+#include <absl/container/btree_map.h>
+
 #include <optional>
 #include <string>
 #include <vector>
@@ -59,7 +60,7 @@ inline void WriteStringList(Vector &list, idx_t row, const std::vector<std::stri
 	}
 }
 
-inline void WriteStringMap(Vector &map, idx_t row, const std::map<std::string, std::string> &fields) {
+inline void WriteStringMap(Vector &map, idx_t row, const absl::btree_map<std::string, std::string> &fields) {
 	const auto offset = WriteList(map, row, fields.size());
 	auto &entry = ListVector::GetChildMutable(map);
 	auto &keys = StructVector::GetEntries(entry)[0];

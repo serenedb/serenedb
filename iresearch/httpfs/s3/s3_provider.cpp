@@ -5,7 +5,6 @@
 
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/http_util.hpp"
-#include "iresearch/common/limits.hpp"
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/main/secret/secret.hpp"
@@ -14,6 +13,7 @@
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
+#include <fast_float/fast_float.h>
 
 namespace duckdb {
 
@@ -37,16 +37,12 @@ HTTPObjectVersion S3Provider::ParseVersionValue(HTTPObjectVersionType type, cons
 	}
 	D_ASSERT(type == HTTPObjectVersionType::GCS_GENERATION);
 	uint64_t generation = 0;
-	for (auto c : value) {
-		if (c < '0' || c > '9' || generation > (NumericLimits<uint64_t>::Maximum() - (c - '0')) / 10) {
-			throw InvalidInputException("%s must be a positive uint64 decimal", GetVersionParameterName(type));
-		}
-		generation = generation * 10 + (c - '0');
-	}
-	if (generation == 0) {
+	const auto end = value.data() + value.size();
+	const auto [parsed_end, error] = fast_float::from_chars(value.data(), end, generation);
+	if (error != std::errc {} || parsed_end != end || generation == 0) {
 		throw InvalidInputException("%s must be a positive uint64 decimal", GetVersionParameterName(type));
 	}
-	return HTTPObjectVersion(type, std::to_string(generation));
+	return HTTPObjectVersion(type, absl::StrCat(generation));
 }
 
 HTTPObjectVersion S3Provider::ParseObjectVersion(S3ProviderType provider, unordered_map<string, string> &query_params) {

@@ -18,7 +18,6 @@
 #include "iresearch/shell/linenoise/highlighting.hpp"
 #include "iresearch/shell/linenoise/terminal.hpp"
 #include "utf8proc_wrapper.hpp"
-#include <unordered_set>
 #include <vector>
 #include <string>
 #include "iresearch/common/string_util.hpp"

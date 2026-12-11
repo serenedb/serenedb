@@ -14,10 +14,12 @@
 #include "iresearch/parallel/task_executor.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_split.h>
 
 #include <exception>
+#include <span>
 
 namespace duckdb {
 
@@ -243,8 +245,8 @@ void S3GlobResult::AppendPage(const S3ListObjectsV2Result &response) const {
 		}
 	}
 	// Merge files and prefixes by decoded key before descending into subdirectories.
-	std::sort(entries.begin() + NumericCast<int64_t>(start), entries.end(),
-	          [](const Entry &left, const Entry &right) { return left.file.path > right.file.path; });
+	absl::c_sort(std::span {entries}.subspan(start),
+	             [](const Entry &left, const Entry &right) { return left.file.path > right.file.path; });
 }
 
 idx_t S3GlobResult::GetConcurrency() const {
@@ -508,7 +510,7 @@ struct S3ListRequest {
 		request_params.emplace_back("encoding-type", "url");
 		request_params.emplace_back("list-type", "2");
 		if (max_keys.IsValid()) {
-			request_params.emplace_back("max-keys", to_string(max_keys.GetIndex()));
+			request_params.emplace_back("max-keys", absl::StrCat(max_keys.GetIndex()));
 		}
 		request_params.emplace_back("prefix", prefix);
 		return S3RequestQuery(std::move(request_params));

@@ -503,7 +503,7 @@ private:
 			return true;
 		}
 		if (border == 2 && show_header) {
-			const idx_t label = std::to_string(row_count).size() + 11;
+			const idx_t label = absl::AlphaNum(row_count).size() + 11;
 			if (label > header_width + 3) {
 				data_width = duckdb::MaxValue(data_width, label - header_width - 3);
 			}

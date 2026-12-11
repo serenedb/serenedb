@@ -2,7 +2,6 @@
 #include "iresearch/parquet/parquet_geometry.hpp"
 #include "iresearch/parquet/parquet_writer.hpp"
 
-#include <unordered_set>
 #include <utility>
 #include <vector>
 

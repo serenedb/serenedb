@@ -326,12 +326,9 @@ ShellTableRenderInfo::ShellTableRenderInfo(ShellTableInfo table_p, char decimal_
 		render_width = PerColumnWidth();
 	}
 	if (table.estimated_size.IsValid()) {
-		estimated_size_text = to_string(table.estimated_size.GetIndex());
-		auto formatted = duckdb::BoxRenderer::TryFormatLargeNumber(estimated_size_text, decimal_sep);
-		if (!formatted.empty()) {
-			estimated_size_text = std::move(formatted);
-		}
-		estimated_size_text += " rows";
+		const absl::AlphaNum estimated_size(table.estimated_size.GetIndex());
+		const auto formatted = duckdb::BoxRenderer::TryFormatLargeNumber(estimated_size.Piece(), decimal_sep);
+		estimated_size_text = absl::StrCat(formatted.empty() ? estimated_size.Piece() : formatted, " rows");
 		estimated_size_length = ShellState::RenderLength(estimated_size_text);
 		if (estimated_size_length.GetIndex() + 4 > render_width) {
 			render_width = estimated_size_length.GetIndex() + 4;

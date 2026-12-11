@@ -245,7 +245,7 @@ public:
 	}
 	//! Slow and easy ToString for errors
 	static string ValToString(const JSONNode &val, idx_t max_len = DConstants::INVALID_INDEX);
-	static void ThrowValFormatError(string error_string, const JSONNode &val);
+	static void ThrowValFormatError(std::string_view prefix, const JSONNode &val);
 
 public:
 	//===--------------------------------------------------------------------===//

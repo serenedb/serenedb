@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include <absl/strings/str_format.h>
+
 #include <vector>
 #include <string>
 #include <string_view>
@@ -411,12 +413,12 @@ public:
 	void Print(const char *str);
 	void Print(const string &str);
 	template <typename... ARGS>
-	void PrintF(PrintOutput stream, const string &str, ARGS... params) {
-		Print(stream, StringUtil::Format(str, params...));
+	void PrintF(PrintOutput stream, const absl::FormatSpec<ARGS...> &format, const ARGS &...params) {
+		Print(stream, absl::StrFormat(format, params...));
 	}
 	template <typename... ARGS>
-	void PrintF(const string &str, ARGS... params) {
-		PrintF(PrintOutput::STDOUT, str, std::forward<ARGS>(params)...);
+	void PrintF(const absl::FormatSpec<ARGS...> &format, const ARGS &...params) {
+		PrintF(PrintOutput::STDOUT, format, params...);
 	}
 	bool ColumnTypeIsInteger(const char *type);
 	unique_ptr<ShellRenderer> GetRenderer();

@@ -16,6 +16,7 @@
 #include "iresearch/json/json_direct.hpp"
 #include "iresearch/json/json_functions.hpp"
 #include "iresearch/json/json_scan.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -62,25 +63,24 @@ static LogicalType StructureStringToTypeArray(const JSONNode &arr, ClientContext
 }
 
 static LogicalType StructureToTypeObject(const JSONNode &obj, ClientContext &context) {
-	unordered_set<string> names;
+	irs::containers::FlatHashSet<std::string_view> names;
 	child_list_t<LogicalType> child_types;
 	for (auto &key : obj.Keys()) {
 		auto &val = *(&key + 1);
-		string key_str(key.GetString());
+		const auto key_str = key.GetString();
 		if (key_str.empty()) {
 			throw BinderException("Empty key in object in JSON structure");
 		}
-		if (names.find(key_str) != names.end()) {
-			JSONCommon::ThrowValFormatError("Duplicate keys in object in JSON structure: %s", val);
+		if (!names.insert(key_str).second) {
+			JSONCommon::ThrowValFormatError("Duplicate keys in object in JSON structure: ", val);
 		}
-		names.insert(key_str);
 		child_types.emplace_back(key_str, StructureStringToType(val, context));
 	}
 	D_ASSERT(obj.size == names.size());
 	if (child_types.empty()) {
 		throw BinderException("Empty object in JSON structure");
 	}
-	return LogicalType::STRUCT(child_types);
+	return LogicalType::STRUCT(std::move(child_types));
 }
 
 static LogicalType StructureStringToType(const JSONNode &val, ClientContext &context) {

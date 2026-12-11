@@ -5,7 +5,6 @@
 
 #include <stdint.h>
 #include <atomic>
-#include <unordered_map>
 
 #include "iresearch/common/multi_file/multi_file_function.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"

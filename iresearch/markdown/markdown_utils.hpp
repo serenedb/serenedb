@@ -1,9 +1,12 @@
 #pragma once
 
 #include "iresearch/duckdb.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+
+#include <absl/container/btree_map.h>
+
 #include <array>
 #include <string>
-#include <unordered_map>
 #include <vector>
 
 struct cmark_syntax_extension;
@@ -51,7 +54,7 @@ struct MarkdownMetadata {
 	std::string description;
 	std::vector<std::string> tags;
 	std::string date;
-	std::map<std::string, std::string> custom_fields;
+	absl::btree_map<std::string, std::string> custom_fields;
 };
 
 struct MarkdownStats {
@@ -121,7 +124,7 @@ std::vector<MarkdownSection> ParseSections(std::string_view markdown_str, int32_
                                            bool include_content = true, std::string_view content_mode = "minimal",
                                            idx_t max_content_length = 0);
 
-using SectionIdCounts = std::unordered_map<std::string, int32_t>;
+using SectionIdCounts = irs::containers::FlatHashMap<std::string, int32_t>;
 
 // The GitHub anchor of a heading: its slug, suffixed -1, -2, ... when an earlier
 // heading of the same document already took it
@@ -147,8 +150,8 @@ struct MarkdownBlock {
 	std::string content;    // Primary content ("" for containers with structured children)
 	int32_t level;          // Heading level (1-6), nesting depth, or 0
 	std::string encoding;   // text, json, yaml, base64
-	std::map<std::string, std::string> attributes; // language, id, class, etc.
-	int32_t block_order;                           // Optional ordering for table storage
+	absl::btree_map<std::string, std::string> attributes; // language, id, class, etc.
+	int32_t block_order;                                  // Optional ordering for table storage
 };
 
 // Parse document into blocks (block-level AST). Formatted paragraphs/headings

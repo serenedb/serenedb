@@ -10,12 +10,11 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/json_document.hpp"
 #include "iresearch/formats/byte_escaper.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "utf8proc_wrapper.hpp"
 #include <algorithm>
 #include <cctype>
-#include <set>
-#include <unordered_map>
-#include <map>
 #include <memory>
 
 // Include actual Markdown parser headers
@@ -575,7 +574,8 @@ class BodyKeepingLines {
 public:
 	explicit BodyKeepingLines(std::string_view markdown_str)
 	    : text(StripFrontmatter(markdown_str)),
-	      line_offset(static_cast<idx_t>(std::count(markdown_str.data(), text.data(), '\n'))) {
+	      line_offset(
+	          static_cast<idx_t>(absl::c_count(markdown_str.substr(0, markdown_str.size() - text.size()), '\n'))) {
 	}
 
 	std::string_view View() const {
@@ -801,15 +801,16 @@ static std::string SectionSlug(std::string_view heading_text) {
 
 std::string GenerateSectionId(std::string_view heading_text, SectionIdCounts &id_counts) {
 	auto id = SectionSlug(heading_text);
-	const auto it = id_counts.find(id);
-	if (it != id_counts.end()) {
-		const auto slug_size = id.size();
-		auto &suffix = it->second;
-		do {
-			id.resize(slug_size);
-			absl::StrAppend(&id, "-", ++suffix);
-		} while (id_counts.count(id));
+	const auto [it, inserted] = id_counts.try_emplace(id, 0);
+	if (inserted) {
+		return id;
 	}
+	const auto slug_size = id.size();
+	auto &suffix = it->second;
+	do {
+		id.resize(slug_size);
+		absl::StrAppend(&id, "-", ++suffix);
+	} while (id_counts.contains(id));
 	id_counts.emplace(id, 0);
 	return id;
 }
@@ -1574,9 +1575,9 @@ static void EmitListStructural(cmark_node *list_node, int level, int32_t &order,
 	lb.attributes[Vocab::ATTR_LIST_TYPE] = is_ordered ? Vocab::LIST_TYPE_ORDERED : Vocab::LIST_TYPE_BULLET;
 	lb.attributes[Vocab::ATTR_ORDERED_LEGACY] = is_ordered ? "true" : "false";
 	if (is_ordered) {
-		lb.attributes["start"] = std::to_string(cmark_node_get_list_start(list_node));
+		lb.attributes["start"] = absl::StrCat(cmark_node_get_list_start(list_node));
 	}
-	out.push_back(lb);
+	out.push_back(std::move(lb));
 
 	// TIGHTNESS IS A PROPERTY OF THE LIST, not of an item -- cmark carries it on
 	// the list node, beside the list type read above. This reader never asked for
@@ -1695,7 +1696,7 @@ static void EmitBlock(cmark_node *c, int level, int32_t &order, std::vector<Mark
 		b.content = GetInlineText(c);
 		std::string simple;
 		walk = !SingleTextChild(c, simple);
-		b.attributes[Vocab::ATTR_HEADING_LEVEL] = std::to_string(cmark_node_get_heading_level(c));
+		b.attributes[Vocab::ATTR_HEADING_LEVEL] = absl::StrCat(cmark_node_get_heading_level(c));
 		b.attributes["id"] = GenerateSectionId(RenderNodeContent(c), id_counts);
 		break;
 	}
@@ -1872,7 +1873,7 @@ std::vector<MarkdownLink> ExtractLinks(std::string_view markdown_str_in) {
 	// Reference definitions look like: [id]: url "optional title".
 	// Linear per-line parser replacing R"(^\s*\[([^\]]+)\]:\s+<?([^\s>]+)>?)"
 	// (a single unterminated "[" line could otherwise overflow the stack).
-	std::set<std::string> reference_urls;
+	irs::containers::FlatHashSet<std::string> reference_urls;
 	std::string_view line;
 	size_t line_position = 0;
 	while (NextLine(markdown_str, line_position, line)) {
@@ -1943,7 +1944,7 @@ std::vector<MarkdownLink> ExtractLinks(std::string_view markdown_str_in) {
 			link.line_number = cmark_node_get_start_line(cur) + body.LineOffset();
 
 			// Check if this URL matches a reference definition
-			link.is_reference = reference_urls.find(link.url) != reference_urls.end();
+			link.is_reference = reference_urls.contains(link.url);
 
 			// Get link text from child text nodes
 			cmark_node *child = cmark_node_first_child(cur);
@@ -2098,7 +2099,7 @@ std::string GenerateBreadcrumb(std::string_view markdown_content, std::string_vi
 	}
 
 	// Build a map of section_id -> section for quick lookup
-	std::map<std::string, const MarkdownSection *> section_map;
+	irs::containers::FlatHashMap<std::string_view, const MarkdownSection *> section_map;
 	for (const auto &section : sections) {
 		section_map[section.id] = &section;
 	}

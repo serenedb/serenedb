@@ -20,6 +20,11 @@
 
 #pragma once
 
+#include <absl/base/thread_annotations.h>
+#include <absl/synchronization/mutex.h>
+
+#include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <iresearch/common/message_buffer.hpp>
@@ -111,6 +116,10 @@ enum class CopyStatus : uint8_t {
   Pending,
 };
 
+using Deadline = std::chrono::steady_clock::time_point;
+inline constexpr Deadline kNoWait = Deadline::min();
+inline constexpr Deadline kForever = Deadline::max();
+
 class Connection {
  public:
   Connection();
@@ -123,6 +132,8 @@ class Connection {
   bool Reset();
   void Close() noexcept;
   bool IsOpen() const noexcept;
+  void Interrupt() noexcept;
+  void Wake() noexcept;
 
   const SqlErrorData& Error() const noexcept { return _error; }
   const std::string& ErrorText() const noexcept { return _text; }
@@ -133,6 +144,7 @@ class Connection {
   }
   int ServerVersion() const noexcept { return _server_version; }
   const std::string& PeerAddress() const noexcept { return _address; }
+  const ConnHost& Host() const noexcept { return _host; }
 
   bool Execute(std::string_view sql, Result* result);
   bool Execute(std::string_view sql, std::vector<Result>& results);
@@ -141,11 +153,13 @@ class Connection {
   bool Describe(std::string_view sql, Result& result);
 
   bool StartCopyOut(std::string_view sql);
-  CopyStatus NextCopyData(std::string_view& data, bool wait);
+  bool StartCopyBoth(std::string_view sql);
+  CopyStatus NextCopyData(std::string_view& data, Deadline until);
 
   bool StartCopyIn(std::string_view sql);
   bool PutCopyData(std::string_view data);
   bool EndCopyIn(Result* result);
+  bool Flush();
 
  private:
   Outcome Attempt(const ConnInfo& conninfo, const ConnHost& host,
@@ -158,7 +172,7 @@ class Connection {
   Outcome CheckSession(const ConnInfo& conninfo, const ConnHost& host);
   void Configure(const ConnInfo& conninfo);
   bool Begin();
-  bool Flush();
+  bool StartCopy(std::string_view sql, char expected);
   bool TakeFrame(char& type, std::string_view& payload);
   bool Fill();
   bool ReadFrame(char& type, std::string_view& payload);
@@ -181,6 +195,7 @@ class Connection {
   std::optional<ConnInfo> _conninfo;
   StartupOptions _options;
   std::vector<ServerParameter> _parameters;
+  ConnHost _host;
   std::string _address;
   std::string _query;
   SqlErrorData _error;
@@ -189,6 +204,9 @@ class Connection {
   char _transaction = 0;
   char _copy = 0;
   bool _broken = false;
+  std::atomic<bool> _interrupted = false;
+  absl::Mutex _socket_mutex;
+  int _socket ABSL_GUARDED_BY(_socket_mutex) = -1;
 };
 
 }  // namespace irs::pg

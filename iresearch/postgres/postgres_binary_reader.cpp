@@ -40,10 +40,10 @@ PostgresReadResult PostgresBinaryReader::Read(DataChunk &output) {
 bool PostgresBinaryReader::FetchNextBuffer() {
 	auto &conn = con.GetConn();
 	std::string_view data;
-	auto status = conn.NextCopyData(data, false);
+	auto status = conn.NextCopyData(data, irs::pg::kNoWait);
 	if (status == irs::pg::CopyStatus::Pending) {
 		TaskScheduler::BlockingScope blocking;
-		status = conn.NextCopyData(data, true);
+		status = conn.NextCopyData(data, irs::pg::kForever);
 	}
 	if (status == irs::pg::CopyStatus::Done) {
 		return false;

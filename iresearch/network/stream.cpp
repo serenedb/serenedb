@@ -442,17 +442,29 @@ bool Stream::FailErrno(std::string_view what, int error) {
 }
 
 template<typename Arm>
+asio_ns::error_code Stream::AwaitUntil(Arm&& arm, Clock::time_point deadline,
+                                       size_t& bytes, bool& expired) {
+  const auto waited = AwaitIo(
+    _socket.get_executor(), std::forward<Arm>(arm), [this] { Cancel(); },
+    deadline);
+  expired = waited.timed_out;
+  bytes = waited.bytes;
+  return waited.ec;
+}
+
+template<typename Arm>
 asio_ns::error_code Stream::Await(Arm&& arm, size_t& bytes) {
   auto deadline = _deadline;
   if (_stall != Clock::duration::max()) {
     deadline = std::min(deadline, Clock::now() + _stall);
   }
-  const auto waited = AwaitIo(
-    _socket.get_executor(), std::forward<Arm>(arm), [this] { Cancel(); },
-    deadline);
-  _timed_out = _timed_out || waited.timed_out;
-  bytes = waited.bytes;
-  return waited.ec;
+  bool expired = false;
+  const auto ec = AwaitUntil(std::forward<Arm>(arm), deadline, bytes, expired);
+  if (expired) {
+    _timed_out = true;
+    return asio_ns::error::timed_out;
+  }
+  return ec;
 }
 
 bool Stream::Connect(std::string_view host, uint16_t port) {
@@ -822,6 +834,70 @@ bool Stream::Settle() {
     }
   }
   return true;
+}
+
+bool Stream::WaitReadable(Clock::time_point until) {
+  if (_input_begin != _input_end ||
+      (_ssl != nullptr && SSL_has_pending(_ssl) == 1)) {
+    return true;
+  }
+  asio_ns::error_code ec;
+  if (_socket.available(ec) != 0 || ec) {
+    return true;
+  }
+  if (until <= Clock::now()) {
+    return false;
+  }
+  {
+    absl::MutexLock lock{&_wake_mutex};
+    if (std::exchange(_woken, false)) {
+      return false;
+    }
+  }
+  size_t ignored = 0;
+  bool expired = false;
+  ec = AwaitUntil(
+    [&](auto&& handler) {
+      _socket.async_wait(
+        asio_ns::socket_base::wait_read,
+        [handler = std::forward<decltype(handler)>(handler)](
+          const asio_ns::error_code& code) mutable { handler(code, 0); });
+      absl::MutexLock lock{&_wake_mutex};
+      _waiting = true;
+      if (_woken) {
+        PostWakeCancel();
+      }
+    },
+    until, ignored, expired);
+  duckdb::TaskScheduler::BlockingScope blocking;
+  absl::MutexLock lock{&_wake_mutex};
+  _waiting = false;
+  _wake_mutex.Await(absl::Condition(
+    +[](size_t* cancels) { return *cancels == 0; }, &_wake_cancels));
+  if (!expired && ec != asio_ns::error::operation_aborted) {
+    return true;
+  }
+  _woken = false;
+  return false;
+}
+
+void Stream::Wake() {
+  absl::MutexLock lock{&_wake_mutex};
+  _woken = true;
+  if (_waiting) {
+    PostWakeCancel();
+  }
+}
+
+void Stream::PostWakeCancel() {
+  ++_wake_cancels;
+  asio_ns::post(_socket.get_executor(), [this] {
+    absl::MutexLock lock{&_wake_mutex};
+    if (_waiting) {
+      Cancel();
+    }
+    --_wake_cancels;
+  });
 }
 
 ptrdiff_t Stream::ReadSome(std::span<char> into) {

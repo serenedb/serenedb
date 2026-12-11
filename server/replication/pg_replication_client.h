@@ -22,10 +22,12 @@
 
 #include <absl/functional/function_ref.h>
 #include <absl/hash/hash.h>
+#include <absl/synchronization/mutex.h>
 #include <absl/types/span.h>
 
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <iresearch/main/prepared_statement.hpp>
 #include <iresearch/parser/parsed_data/create_subscription_info.hpp>
@@ -37,9 +39,6 @@
 #include <span>
 #include <string>
 #include <vector>
-#include <yaclib/algo/one_shot_event.hpp>
-#include <yaclib/async/future.hpp>
-#include <yaclib/coro/task.hpp>
 
 #include "query/prepared_cache.h"
 #include "replication/pgoutput.h"
@@ -70,11 +69,10 @@ struct ConflictCounters {
 
 class PgReplicationClient final : public SyncSession {
  public:
-  PgReplicationClient(irs::network::IoExecutor& exec, ReplicationTarget target,
-                      size_t host_index, size_t encryption);
+  explicit PgReplicationClient(ReplicationTarget target);
 
-  yaclib::Task<> RunClient();
-  void StopClient() { this->Stop(); }
+  void RunClient();
+  void StopClient() noexcept;
 
   const ReplicationTarget& Target() const noexcept { return _target; }
   bool Connected() const noexcept {
@@ -105,37 +103,36 @@ class PgReplicationClient final : public SyncSession {
   void ResetConflicts() noexcept { _conflicts.Reset(); }
 
  private:
-  yaclib::Task<bool> SyncTables();
+  void WaitStopped(std::chrono::steady_clock::duration timeout);
+  bool SyncTables();
   std::string SyncSlotName() const;
-  yaclib::Task<bool> DescribeTables();
-  yaclib::Task<bool> SyncSequential();
-  yaclib::Task<bool> SyncParallel(size_t workers);
+  bool DescribeTables();
+  bool SyncSequential();
+  bool SyncParallel(size_t workers);
   void MarkSynced(const SyncTable& table, uint64_t lsn);
-  yaclib::Task<bool> StartReplication();
-  yaclib::Task<> Feeder();
-  yaclib::Future<> FeedbackLoop();
-  yaclib::Task<> AwaitDrained();
+  bool StartReplication();
+  void Feeder();
+  void Tick();
+  std::chrono::steady_clock::time_point NextTick() const noexcept;
+  void AwaitDrained();
   bool Full() const noexcept;
-  yaclib::Task<bool> Flush();
-  yaclib::Task<bool> Enqueue(std::string_view payload, bool in_stream,
-                             bool borrowed);
-  yaclib::Task<bool> Enqueue(PgOutputMessage message);
-  yaclib::Task<bool> ReplayStream(uint32_t xid,
-                                  const StreamCommitMessage& commit);
-  yaclib::Task<bool> CancelEager();
+  bool Flush();
+  bool Enqueue(std::string_view payload, bool in_stream);
+  bool Enqueue(PgOutputMessage message);
+  bool ReplayStream(uint32_t xid, const StreamCommitMessage& commit);
+  bool CancelEager();
+  bool Receive(std::string_view payload);
   void SendFeedback(bool reply, bool force);
 
-  yaclib::Future<> ReplicationMain();
-  yaclib::Task<> ReplicationLoop();
+  void ReplicationLoop();
   void UpdateDefinition(
     absl::FunctionRef<void(duckdb::CreateSubscriptionInfo&)> edit);
   const RelInfo* Relation(uint32_t relation_id) const;
   void OnRelation(const RelationMessage& message);
   void CheckRelation(const RelInfo& relation) const;
-  yaclib::Task<bool> MultipleUniqueConflicts(
-    duckdb::ColumnDataCollection& rows);
+  bool MultipleUniqueConflicts(duckdb::ColumnDataCollection& rows);
   bool ApplyChanges(const RelInfo& relation) const;
-  yaclib::Task<bool> ApplyMessage(const PgOutputMessage& message);
+  bool ApplyMessage(const PgOutputMessage& message);
   void BeginTxn(const BeginMessage& message);
   void RollbackTxn();
   void PushRemoteLsn(uint64_t end_lsn);
@@ -144,10 +141,13 @@ class PgReplicationClient final : public SyncSession {
   bool Reorder(std::span<const PgOutputMessage> messages);
   void GroupCommit(const CommitMessage& message);
   bool PassThrough(const PgOutputMessage& message);
-  yaclib::Task<> ApplyTruncate(const TruncateMessage& message);
+  void ApplyTruncate(const TruncateMessage& message);
   std::string ApplyContext() const;
-  yaclib::Task<bool> RunBatch();
+  bool RunBatch();
 
+  absl::Mutex _stop_mutex;
+  bool _stopped ABSL_GUARDED_BY(_stop_mutex) = false;
+  std::vector<SyncSession*> _workers ABSL_GUARDED_BY(_stop_mutex);
   ReplStream _stream;
   std::atomic<bool> _connected{false};
   std::atomic<bool> _sync_failed{false};
@@ -161,11 +161,12 @@ class PgReplicationClient final : public SyncSession {
   ConflictCounters _conflicts;
   bool _published = false;
   int64_t _last_activity = 0;
+  int64_t _next_tick = 0;
+  int64_t _pinged_at = 0;
+  int64_t _reported_at = 0;
   uint64_t _reported_flush = 0;
-  std::optional<asio_ns::steady_timer> _feedback_timer;
   struct Outbox {
     std::vector<PgOutputMessage> messages;
-    message::Chain recv;
     message::Buffer copies{4 << 10, 1 << 20};
     size_t bytes = 0;
 

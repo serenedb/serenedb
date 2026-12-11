@@ -1,6 +1,8 @@
 #include "iresearch/spatial/sgl/sgl.hpp"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
+#include <fast_float/fast_float.h>
 
 #include <algorithm>
 #include <cstdlib>
@@ -3673,52 +3675,16 @@ bool wkt_reader::match_char(char c) {
 }
 
 bool wkt_reader::match_number(double &val) {
-	// Because we care about the length, we cant just use std::strtod straight away without risking
-	// out-of-bounds reads. Instead, we will manually parse the number and then use std::strtod to
-	// convert the value.
-
-	auto ptr = pos;
-
-	// Match sign
-	if (ptr < end && (*ptr == '+' || *ptr == '-')) {
-		ptr++;
-	}
-
-	// Match number part
-	while (ptr < end && std::isdigit(*ptr)) {
-		ptr++;
-	}
-	// Match decimal part
-	if (ptr < end && *ptr == '.') {
-		ptr++;
-		while (ptr < end && std::isdigit(*ptr)) {
-			ptr++;
-		}
-	}
-	// Match exponent part
-	if (ptr < end && (*ptr == 'e' || *ptr == 'E')) {
-		ptr++;
-		if (ptr < end && (*ptr == '+' || *ptr == '-')) {
-			ptr++;
-		}
-		while (ptr < end && std::isdigit(*ptr)) {
-			ptr++;
-		}
-	}
-
-	// Did we manage to parse anything?
-	if (ptr == pos) {
+	if (pos == end || (*pos != '+' && *pos != '-' && *pos != '.' && !absl::ascii_isdigit(*pos))) {
 		return false;
 	}
-
-	// If we got here, we know there is something resembling a number within the bounds of the buffer
-	// We can now use std::strtod to actually parse the number
-	char *end_ptr = nullptr;
-	val = std::strtod(pos, &end_ptr);
-	if (end_ptr == pos) {
+	const auto parsed = fast_float::from_chars_advanced(
+	    pos, end, val,
+	    fast_float::parse_options {fast_float::chars_format::general | fast_float::chars_format::allow_leading_plus});
+	if (parsed.ec != std::errc {} && parsed.ec != std::errc::result_out_of_range) {
 		return false;
 	}
-	pos = end_ptr;
+	pos = parsed.ptr;
 	match_ws();
 	return true;
 }

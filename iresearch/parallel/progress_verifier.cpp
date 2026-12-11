@@ -2,6 +2,7 @@
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_format.h>
 #include <absl/strings/str_split.h>
 #include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/string_util.hpp"
@@ -58,11 +59,11 @@ static double ProgressFraction(const ProgressData &progress) {
 }
 
 static string FormatPercentage(double fraction) {
-	return StringUtil::Format("%.1f%%", fraction * 100);
+	return absl::StrFormat("%.1f%%", fraction * 100);
 }
 
 static string FormatProgress(const ProgressData &progress) {
-	return StringUtil::Format("done=%g, total=%g", progress.done, progress.total);
+	return absl::StrFormat("done=%g, total=%g", progress.done, progress.total);
 }
 
 ProgressVerifier::PipelineTrace &ProgressVerifier::GetTrace(Pipeline &pipeline) {

@@ -33,6 +33,7 @@
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
+#include <fast_float/fast_float.h>
 
 namespace duckdb {
 struct AutoCompleteSuggestion;
@@ -630,10 +631,22 @@ static FormatterConfig ParseFormatterConfig(const string &function_name, const V
 		const auto &kv = StructValue::GetChildren(pair);
 		const auto key = StringUtil::Lower(kv[0].ToString());
 		const auto val_str = kv[1].ToString();
+		const auto parse_size = [&]() {
+			constexpr fast_float::parse_options kStoullSyntax {fast_float::chars_format::allow_leading_plus |
+			                                                   fast_float::chars_format::skip_white_space};
+			idx_t size = 0;
+			const auto parsed =
+			    fast_float::from_chars_advanced(val_str.data(), val_str.data() + val_str.size(), size, kStoullSyntax);
+			if (parsed.ec != std::errc {}) {
+				throw InvalidInputException("%s: %s must be a non-negative integer; got '%s'", function_name, key,
+				                            val_str);
+			}
+			return size;
+		};
 		if (key == "indent_size") {
-			config.indent_size = std::stoull(val_str);
+			config.indent_size = parse_size();
 		} else if (key == "inline_threshold") {
-			config.inline_threshold = std::stoull(val_str);
+			config.inline_threshold = parse_size();
 		} else if (key == "keyword_case") {
 			const string kc = StringUtil::Lower(val_str);
 			if (kc == "upper") {

@@ -23,6 +23,7 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
+#include <absl/strings/substitute.h>
 
 namespace duckdb {
 
@@ -552,7 +553,7 @@ static constexpr StatementRequirement STATEMENT_RULES[] = {
     {},
     {},
     {},
-    {.message = "permission denied to create tablespace \"%s\"",
+    {.message = "permission denied to create tablespace \"$0\"",
      .named = true,
      .hint = "Must be superuser to create a tablespace."},
     {.option = RoleOption::CreateDb, .message = "permission denied to create database"},
@@ -578,7 +579,7 @@ static constexpr StatementRequirement STATEMENT_RULES[] = {
     {.option = RoleOption::CreateRole,
      .message = "permission denied to drop role",
      .detail = "Only roles with the CREATEROLE attribute and the ADMIN option on the target roles may drop roles."},
-    {.message = "permission denied to set session authorization \"%s\"", .named = true},
+    {.message = "permission denied to set session authorization \"$0\"", .named = true},
 };
 
 static_assert(std::size(STATEMENT_RULES) == static_cast<idx_t>(StatementRule::SetSessionAuthorization) + 1);
@@ -598,7 +599,7 @@ void PrivilegeCheck::Throw(optional_ptr<const StatementNaming> naming) const {
 	if (denial == Denial::Statement) {
 		auto &statement = STATEMENT_RULES[static_cast<idx_t>(rule)];
 		const auto message = statement.named
-		                         ? StringUtil::Format(statement.message, naming->name.back().GetIdentifierName())
+		                         ? absl::Substitute(statement.message, naming->name.back().GetIdentifierName())
 		                         : string(statement.message);
 		if (statement.detail) {
 			throw PermissionException::WithDetail(statement.detail, message);

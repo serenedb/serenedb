@@ -28,6 +28,7 @@ DUCKDB_API ArrowSchema &ArrowSchemaAddDictionary(ArrowSchema &owned);
 DUCKDB_API void ArrowSchemaSetMetadata(ArrowSchema &owned, string metadata);
 //! Replaces the name of an owned schema node
 DUCKDB_API void ArrowSchemaSetName(ArrowSchema &owned, string name);
+DUCKDB_API void ArrowSchemaSetFormat(ArrowSchema &owned, string format);
 //! Copies a schema into an owned one
 DUCKDB_API void ArrowSchemaCopy(const ArrowSchema &source, ArrowSchema &out);
 

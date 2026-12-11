@@ -39,8 +39,7 @@ generated per-arch config headers: `jemalloc-cmake`, `libxml2-cmake`,
 
 Anything non-obvious about a specific library is commented where it happens in
 `CMakeLists.txt` -- the OpenSSL pre-seeding and its drift guard, the header-only
-ICU target that avoids a `re2 -> ICU::uc -> duckdb_static -> re2` cycle, why
-clickhouse-cpp is compiled by us instead of `add_subdirectory`, curl's
+ICU target that avoids a `re2 -> ICU::uc -> duckdb_static -> re2` cycle, curl's
 pre-answered `HAVE_*` probes.
 
 # Updating

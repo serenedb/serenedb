@@ -1,61 +1,55 @@
-#include "iresearch/duckdb.hpp"
-#include "iresearch/planner/filter/expression_filter.hpp"
-#include "iresearch/planner/filter/table_filter_functions.hpp"
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include "iresearch/clickhouse/clickhouse_filter_pushdown.hpp"
+
+#include <absl/strings/str_cat.h>
 
 #include "iresearch/database_connector/query/query_writer.hpp"
 #include "iresearch/database_connector/table_scan/filter_pushdown.hpp"
-
-#include "iresearch/clickhouse/clickhouse_filter_pushdown.hpp"
-#include "iresearch/clickhouse/clickhouse_scanner.hpp"
+#include "iresearch/planner/filter/expression_filter.hpp"
 
 namespace duckdb {
 
-string ClickHouseFilterPushdown::TransformFilters(const vector<column_t> &column_ids,
-                                                  optional_ptr<TableFilterSet> filters,
-                                                  const ClickHouseBindData &bind_data, vector<idx_t> &inexact_filters) {
-	if (!filters || !filters->HasFilters()) {
-		return string();
-	}
-	// Backslash escaping: CH treats backslash as an escape inside both `...`
-	// and '...'; BLOBs render as unhex('HEX').
-	auto config = dbconnector::table_scan::FilterPushdown::CreateConfig(
-	    '`', '\'', dbconnector::query::QuoteEscapeStyle::BACKSLASH, dbconnector::query::Dialect::ClickHouse, "unhex('",
-	    ")");
-	string result;
-	for (auto &entry : *filters) {
-		auto column_id = column_ids[entry.GetIndex()];
-		auto &filter = entry.Filter();
-		string filter_text;
-
-		// Keep the filter local (do not push) when:
-		//  - virtual column (rowid; checked FIRST -- its column_id is out of bounds
-		//    for the per-column metadata), or
-		//  - ColumnPushdownUnsafe: the column's type makes a remote comparison
-		//    diverge from DuckDB's (NaN floats, timezone-parsed timestamps, Enum/IP
-		//    text, decimal) -- pushing could wrongly EXCLUDE rows the local re-check
-		//    can't recover -- or the column is stringified (surfaced as VARCHAR via
-		//    toString()): the shared renderer quotes the bare column, so it cannot
-		//    inject toString().
-		if (!IsVirtualColumn(column_id) && !bind_data.ColumnPushdownUnsafe(column_id)) {
-			filter_text = dbconnector::table_scan::FilterPushdown::TransformFilter(config, bind_data.names[column_id],
-			                                                                       filter, column_id);
-		}
-
-		if (filter_text.empty()) {
-			// The remote WHERE misses this required filter, and the optimizer erased
-			// it from the plan believing the scan applies it -- the scan must
-			// re-apply it locally or rows leak through unfiltered.
-			if (!ExpressionFilter::IsOptionalFilter(filter)) {
-				inexact_filters.push_back(entry.GetIndex());
-			}
-			continue;
-		}
-		if (!result.empty()) {
-			result += " AND ";
-		}
-		result += filter_text;
-	}
-	return result;
+std::string ClickHouseWhere(const vector<column_t>& column_ids,
+                            const TableFilterSet& filters,
+                            const ClickHouseColumns& columns,
+                            vector<idx_t>& inexact) {
+  const auto config = dbconnector::table_scan::FilterPushdown::CreateConfig(
+    '`', '\'', dbconnector::query::QuoteEscapeStyle::BACKSLASH,
+    dbconnector::query::Dialect::ClickHouse, "unhex('", ")");
+  std::string result;
+  for (const auto& entry : filters) {
+    const auto column = column_ids[entry.GetIndex().GetIndex()];
+    std::string text;
+    if (!IsVirtualColumn(column) && !columns.PushdownUnsafe(column)) {
+      text = dbconnector::table_scan::FilterPushdown::TransformFilter(
+        config, columns.names[column], entry.Filter(), column);
+    }
+    if (!text.empty()) {
+      absl::StrAppend(&result, result.empty() ? "" : " AND ", text);
+    } else if (!ExpressionFilter::IsOptionalFilter(entry.Filter())) {
+      inexact.push_back(entry.GetIndex().GetIndex());
+    }
+  }
+  return result;
 }
 
-} // namespace duckdb
+}  // namespace duckdb

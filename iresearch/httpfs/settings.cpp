@@ -139,8 +139,8 @@ void RegisterSettings(duckdb::DBConfig& config) {
   const http::Options defaults;
   config.AddExtensionOption(
     "http_timeout",
-    "HTTP timeout read/write/connection/retry (in seconds); a ranged read "
-    "fails after this many seconds plus one per MiB it asks for",
+    "HTTP timeout read/write/connection/retry (in seconds), 0 for none; a "
+    "ranged read fails after this many seconds plus one per MiB it asks for",
     LogicalType::UBIGINT,
     Value::UBIGINT(static_cast<uint64_t>(
       std::chrono::duration_cast<std::chrono::seconds>(defaults.timeout)
@@ -148,7 +148,8 @@ void RegisterSettings(duckdb::DBConfig& config) {
   config.AddExtensionOption(
     "http_connect_timeout_ms",
     "How long connecting to an HTTP server, TLS included, may take before the "
-    "request is retried (in milliseconds); never longer than http_timeout",
+    "request is retried (in milliseconds), 0 for no limit; never longer than "
+    "http_timeout",
     LogicalType::UBIGINT,
     Value::UBIGINT(static_cast<uint64_t>(defaults.connect_timeout.count())));
   config.AddExtensionOption("http_retries", "HTTP retries on I/O error",

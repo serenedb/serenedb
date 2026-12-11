@@ -209,12 +209,12 @@ statement ok
 ROLLBACK
 
 query
-EXPLAIN WITH RECURSIVE q(i, x) AS (SELECT 0, range FROM range(10000) UNION ALL SELECT i + 1, x + 100000 * c FROM (SELECT i, x, count(*) AS c FROM q GROUP BY i, x ORDER BY x LIMIT 100) t WHERE i < 3) SELECT i, count(*), min(x), max(x) FROM q GROUP BY i ORDER BY i
+EXPLAIN WITH RECURSIVE q(i, x) AS (SELECT 0, range FROM range(10000) UNION ALL (WITH q AS NOT MATERIALIZED (SELECT * FROM q) SELECT i + 1, x + 100000 * c FROM (SELECT i, x, count(*) AS c FROM q GROUP BY i, x ORDER BY x LIMIT 100) t WHERE i < 3)) SELECT i, count(*), min(x), max(x) FROM q GROUP BY i ORDER BY i
 ----
 physical_plan	<REGEX>:.*Group Limit: 100.*
 
 query
-WITH RECURSIVE q(i, x) AS (SELECT 0, range FROM range(10000) UNION ALL SELECT i + 1, x + 100000 * c FROM (SELECT i, x, count(*) AS c FROM q GROUP BY i, x ORDER BY x LIMIT 100) t WHERE i < 3) SELECT i, count(*), min(x), max(x) FROM q GROUP BY i ORDER BY i
+WITH RECURSIVE q(i, x) AS (SELECT 0, range FROM range(10000) UNION ALL (WITH q AS NOT MATERIALIZED (SELECT * FROM q) SELECT i + 1, x + 100000 * c FROM (SELECT i, x, count(*) AS c FROM q GROUP BY i, x ORDER BY x LIMIT 100) t WHERE i < 3)) SELECT i, count(*), min(x), max(x) FROM q GROUP BY i ORDER BY i
 ----
 0	10000	0	9999
 1	100	100000	100099
@@ -222,7 +222,7 @@ WITH RECURSIVE q(i, x) AS (SELECT 0, range FROM range(10000) UNION ALL SELECT i 
 3	100	300000	300099
 
 query
-WITH RECURSIVE q(i, x) AS (SELECT 0, range FROM range(10000) UNION ALL SELECT i + 1, x + 100000 * c FROM (SELECT i, x, count(*) AS c FROM q GROUP BY i, x ORDER BY x DESC LIMIT 100) t WHERE i < 3) SELECT i, count(*), min(x), max(x) FROM q GROUP BY i ORDER BY i
+WITH RECURSIVE q(i, x) AS (SELECT 0, range FROM range(10000) UNION ALL (WITH q AS NOT MATERIALIZED (SELECT * FROM q) SELECT i + 1, x + 100000 * c FROM (SELECT i, x, count(*) AS c FROM q GROUP BY i, x ORDER BY x DESC LIMIT 100) t WHERE i < 3)) SELECT i, count(*), min(x), max(x) FROM q GROUP BY i ORDER BY i
 ----
 0	10000	0	9999
 1	100	109900	109999

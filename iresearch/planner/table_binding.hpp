@@ -229,6 +229,8 @@ public:
 	void Reference();
 
 	bool trigger_generated = false;
+	optional_ptr<const Binder> recursive_term;
+	QueryLocation recursive_reference;
 
 private:
 	CTEType cte_type;

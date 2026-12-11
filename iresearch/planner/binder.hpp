@@ -119,6 +119,7 @@ enum class BindingMode : uint8_t {
 };
 enum class BinderType : uint8_t { REGULAR_BINDER, VIEW_BINDER };
 enum class TableRefUse : uint8_t { READ, DML_TARGET, UTILITY_TARGET };
+enum class RecursiveReferenceScope : uint8_t { QUERY, JOIN, OUTER_JOIN, SUBQUERY, INTERSECT, EXCEPT };
 
 struct CorrelatedColumnInfo {
 	ColumnBinding binding;
@@ -577,7 +578,7 @@ public:
 	void AdoptStatementProperties(Binder &other);
 	void SetInsideSubquery();
 	bool IsInsideSubquery() const;
-	void RefuseRecursiveReferences(const LogicalOperator &subquery) const;
+	bool ReadsRecursiveReference() const;
 
 	StatementProperties &GetStatementProperties();
 	static void ReplaceStarExpression(unique_ptr<ParsedExpression> &expr, unique_ptr<ParsedExpression> &replacement);
@@ -613,8 +614,8 @@ private:
 	//! Whether procedure calls are allowed (set by CALL statement binding)
 	bool allow_procedure_call = false;
 	bool cte_barrier = false;
-	TableIndex recursive_working_table;
-	Identifier recursive_query;
+	RecursiveReferenceScope recursive_reference_scope = RecursiveReferenceScope::QUERY;
+	bool reads_recursive_reference = false;
 	//! The set of bound views
 	reference_set_t<ViewCatalogEntry> bound_views;
 	//! Used to retrieve CatalogEntry's
@@ -759,6 +760,7 @@ private:
 
 	BoundStatement BindJoin(Binder &parent, TableRef &ref);
 	BoundStatement Bind(BaseTableRef &ref, TableRefUse use = TableRefUse::READ, AclMode target = AclMode::NoRights);
+	void BindRecursiveReference(const BaseTableRef &ref, CTEBinding &binding);
 	BoundStatement Bind(BoundRefWrapper &ref);
 	BoundStatement Bind(JoinRef &ref);
 	BoundStatement Bind(MatchRecognizeRef &ref);

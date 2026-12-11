@@ -14,119 +14,60 @@
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/planner/operator/logical_set_operation.hpp"
 #include "iresearch/planner/operator/logical_recursive_cte.hpp"
-#include "iresearch/planner/operator/logical_cteref.hpp"
-#include "iresearch/planner/operator/logical_join.hpp"
+#include "iresearch/parser/tableref/basetableref.hpp"
 #include "iresearch/planner/expression_binder.hpp"
+#include "iresearch/planner/table_binding.hpp"
 #include "iresearch/catalog/catalog.hpp"
-#include "iresearch/common/stack_depth.hpp"
 
 namespace duckdb {
 
 namespace {
 
-[[noreturn]] void ThrowInvalidRecursion(const Identifier &ctename, const string &placement) {
-	throw BinderException(Exception::InitializeExtraInfo("INVALID_RECURSION", QueryLocation()),
-	                      StringUtil::Format("recursive reference to query \"%s\" must not appear %s",
-	                                         ctename.GetIdentifierName(), placement));
+const char *RefusedPlacement(RecursiveReferenceScope scope) {
+	switch (scope) {
+	case RecursiveReferenceScope::OUTER_JOIN:
+		return "within an outer join";
+	case RecursiveReferenceScope::SUBQUERY:
+		return "within a subquery";
+	case RecursiveReferenceScope::INTERSECT:
+		return "within INTERSECT";
+	case RecursiveReferenceScope::EXCEPT:
+		return "within EXCEPT";
+	case RecursiveReferenceScope::QUERY:
+	case RecursiveReferenceScope::JOIN:
+		return nullptr;
+	}
 }
-
-bool ReadsWorkingTable(const LogicalOperator &op, TableIndex working_table) {
-	StackDepth::Check();
-	if (op.type == LogicalOperatorType::LOGICAL_CTE_REF) {
-		auto &ref = op.Cast<LogicalCTERef>();
-		return ref.cte_index == working_table && !ref.is_recurring;
-	}
-	for (auto &child : op.children) {
-		if (ReadsWorkingTable(*child, working_table)) {
-			return true;
-		}
-	}
-	return false;
-}
-
-class RecursiveTermCheck {
-public:
-	RecursiveTermCheck(TableIndex working_table, const Identifier &ctename)
-	    : working_table(working_table), ctename(ctename) {
-	}
-
-	void Check(LogicalOperator &term) {
-		Visit(term, nullptr, nullptr);
-		if (aggregate) {
-			throw BinderException(Exception::InitializeExtraInfo("INVALID_RECURSION", aggregate->GetQueryLocation()),
-			                      "aggregate functions are not allowed in a recursive query's recursive term");
-		}
-	}
-
-private:
-	void Visit(LogicalOperator &op, const char *refused, optional_ptr<Expression> over) {
-		StackDepth::Check();
-		switch (op.type) {
-		case LogicalOperatorType::LOGICAL_CTE_REF: {
-			auto &ref = op.Cast<LogicalCTERef>();
-			if (ref.cte_index != working_table || ref.is_recurring) {
-				return;
-			}
-			if (refused) {
-				ThrowInvalidRecursion(ctename, refused);
-			}
-			if (++references > 1) {
-				ThrowInvalidRecursion(ctename, "more than once");
-			}
-			aggregate = over;
-			return;
-		}
-		case LogicalOperatorType::LOGICAL_PROJECTION:
-			over = nullptr;
-			break;
-		case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY:
-			for (auto &expr : op.expressions) {
-				if (expr->GetAlias() != "__collated_group") {
-					over = expr.get();
-					break;
-				}
-			}
-			break;
-		case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
-		case LogicalOperatorType::LOGICAL_ANY_JOIN:
-		case LogicalOperatorType::LOGICAL_DEPENDENT_JOIN: {
-			const auto type = op.Cast<LogicalJoin>().join_type;
-			const auto nullable = refused ? refused : "within an outer join";
-			Visit(*op.children[0], type == JoinType::RIGHT || type == JoinType::OUTER ? nullable : refused, over);
-			Visit(*op.children[1], type == JoinType::LEFT || type == JoinType::OUTER ? nullable : refused, over);
-			return;
-		}
-		case LogicalOperatorType::LOGICAL_INTERSECT:
-			if (op.Cast<LogicalSetOperation>().setop_all) {
-				refused = "within INTERSECT";
-			}
-			break;
-		case LogicalOperatorType::LOGICAL_EXCEPT:
-			Visit(*op.children[0], op.Cast<LogicalSetOperation>().setop_all ? "within EXCEPT" : refused, over);
-			Visit(*op.children[1], "within EXCEPT", over);
-			return;
-		default:
-			break;
-		}
-		for (auto &child : op.children) {
-			Visit(*child, refused, over);
-		}
-	}
-
-	const TableIndex working_table;
-	const Identifier &ctename;
-	idx_t references = 0;
-	optional_ptr<Expression> aggregate;
-};
 
 } // namespace
 
-void Binder::RefuseRecursiveReferences(const LogicalOperator &subquery) const {
-	for (auto scope = this; scope; scope = scope->parent.get()) {
-		if (scope->recursive_working_table.IsValid() && ReadsWorkingTable(subquery, scope->recursive_working_table)) {
-			ThrowInvalidRecursion(scope->recursive_query, "within a subquery");
+void Binder::BindRecursiveReference(const BaseTableRef &ref, CTEBinding &binding) {
+	auto query = this;
+	while (query->recursive_reference_scope == RecursiveReferenceScope::JOIN) {
+		query = query->parent.get();
+	}
+	auto placement = RecursiveReferenceScope::QUERY;
+	for (auto binder = this; binder != binding.recursive_term.get(); binder = binder->parent.get()) {
+		const auto scope = binder->recursive_reference_scope;
+		if (placement != RecursiveReferenceScope::SUBQUERY && RefusedPlacement(scope)) {
+			placement = scope;
 		}
 	}
+	auto refused = RefusedPlacement(placement);
+	if (!refused && binding.recursive_reference.IsValid() && !(binding.recursive_reference == ref.query_location)) {
+		refused = "more than once";
+	}
+	if (refused) {
+		throw BinderException(Exception::InitializeExtraInfo("INVALID_RECURSION", ref.query_location),
+		                      StringUtil::Format("recursive reference to query \"%s\" must not appear %s",
+		                                         ref.Table().GetIdentifierName(), refused));
+	}
+	binding.recursive_reference = ref.query_location;
+	query->reads_recursive_reference = true;
+}
+
+bool Binder::ReadsRecursiveReference() const {
+	return reads_recursive_reference;
 }
 
 BoundStatement Binder::BindNode(RecursiveCTENode &statement) {
@@ -136,7 +77,6 @@ BoundStatement Binder::BindNode(RecursiveCTENode &statement) {
 	D_ASSERT(statement.right);
 
 	auto is_using_key = !statement.key_targets.empty();
-	auto postgres_recursion = !is_using_key && Catalog::DefaultCompatibility(context) == SqlCompatibility::POSTGRES;
 
 	auto ctename = statement.ctename;
 	auto union_all = statement.union_all;
@@ -332,23 +272,19 @@ BoundStatement Binder::BindNode(RecursiveCTENode &statement) {
 	}
 
 	auto right_binder = Binder::CreateBinder(context, this);
-	if (postgres_recursion) {
-		right_binder->recursive_working_table = setop_index;
-		right_binder->recursive_query = ctename;
-	}
 
 	// Add bindings of left side to temporary CTE bindings context
 	BindingAlias cte_alias(statement.ctename);
 	auto &recursive_types = is_using_key && !union_all ? result.types : internal_types;
 	right_binder->bind_context.AddCTEBinding(setop_index, std::move(cte_alias), result.names, recursive_types);
+	if (!is_using_key && Catalog::DefaultCompatibility(context) == SqlCompatibility::POSTGRES) {
+		right_binder->bind_context.GetCTEBinding(BindingAlias(ctename))->recursive_term = right_binder.get();
+	}
 
 	BindingAlias recurring_alias("recurring", statement.ctename);
 	right_binder->bind_context.AddCTEBinding(setop_index, std::move(recurring_alias), result.names, result.types);
 
 	auto right = right_binder->BindNode(*statement.right);
-	if (postgres_recursion) {
-		RecursiveTermCheck(setop_index, ctename).Check(*right.plan);
-	}
 	for (auto &c : left_binder->correlated_columns) {
 		right_binder->AddCorrelatedColumn(c);
 	}

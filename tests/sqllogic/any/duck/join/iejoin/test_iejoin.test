@@ -92,13 +92,13 @@ WITH RECURSIVE t AS
 (
 	SELECT 1 AS x, 0 AS begin, 4 AS end
 UNION ALL
-	SELECT lhs.x + 1 AS x,
+	(WITH t AS NOT MATERIALIZED (SELECT * FROM t) SELECT lhs.x + 1 AS x,
 		GREATEST(lhs.begin, rhs.begin) as begin,
 		LEAST(lhs.end, rhs.end) AS end
 	FROM t lhs, t rhs
 	WHERE lhs.begin + 1 < rhs.end - 1
 	  AND rhs.begin + 1 < lhs.end - 1
-	  AND lhs.x < 3
+	  AND lhs.x < 3)
 )
 SELECT COUNT(*) FROM t
 ----

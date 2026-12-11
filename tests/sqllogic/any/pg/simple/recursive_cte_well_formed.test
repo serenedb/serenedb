@@ -447,6 +447,115 @@ aa
 aaa
 
 
+statement error
+WITH RECURSIVE x(n) AS (SELECT 1 UNION ALL SELECT a FROM rcte_y LEFT JOIN (SELECT 1 AS b WHERE EXISTS (SELECT 1 FROM x)) AS s ON true) SELECT * FROM x
+----
+db error: ERROR: recursive reference to query "x" must not appear within a subquery
+
+
+statement error
+WITH RECURSIVE x(n) AS (SELECT 1 UNION ALL SELECT 2 WHERE EXISTS (SELECT 1 FROM rcte_y LEFT JOIN x ON true)) SELECT * FROM x
+----
+db error: ERROR: recursive reference to query "x" must not appear within a subquery
+
+
+statement error
+WITH RECURSIVE x(n) AS (SELECT 1 UNION ALL SELECT a FROM rcte_y LEFT JOIN (SELECT 1 AS b EXCEPT SELECT n FROM x) AS s ON true) SELECT * FROM x
+----
+db error: ERROR: recursive reference to query "x" must not appear within an outer join
+
+
+statement error
+WITH RECURSIVE x(n) AS (SELECT 1 UNION ALL (SELECT 5 EXCEPT SELECT a FROM rcte_y LEFT JOIN x ON true)) SELECT * FROM x
+----
+db error: ERROR: recursive reference to query "x" must not appear within EXCEPT
+
+
+statement error
+WITH RECURSIVE x(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM rcte_y LEFT JOIN (x JOIN rcte_y AS z ON z.a = n) ON true WHERE n < 3 AND rcte_y.a = 1) SELECT * FROM x
+----
+db error: ERROR: recursive reference to query "x" must not appear within an outer join
+
+
+statement error
+WITH RECURSIVE x(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM x JOIN rcte_y ON a = n AND EXISTS (SELECT 1 FROM x)) SELECT * FROM x
+----
+db error: ERROR: recursive reference to query "x" must not appear within a subquery
+
+
+statement error
+WITH RECURSIVE x(n) AS (SELECT 1 UNION ALL SELECT max(a)::int FROM rcte_y JOIN x ON a = n) SELECT * FROM x
+----
+db error: ERROR: aggregate functions are not allowed in a recursive query's recursive term
+
+
+statement error
+WITH RECURSIVE x(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM x WHERE n < 3 GROUP BY n HAVING count(*) > 0) SELECT * FROM x
+----
+db error: ERROR: aggregate functions are not allowed in a recursive query's recursive term
+
+
+statement error
+WITH RECURSIVE x(n) AS (SELECT 1 UNION ALL (SELECT n + 1 FROM x WHERE n < 3 GROUP BY n ORDER BY count(*))) SELECT * FROM x
+----
+db error: ERROR: aggregate functions are not allowed in a recursive query's recursive term
+
+
+query
+WITH RECURSIVE x(n) AS (SELECT 1 UNION ALL (WITH a AS (SELECT n FROM x) SELECT a.n + 1 FROM a JOIN a AS b ON a.n = b.n WHERE a.n < 3)) SELECT n FROM x ORDER BY n
+----
+n
+1
+2
+3
+
+
+query
+WITH RECURSIVE x(n) AS (SELECT 1 UNION (WITH a AS (SELECT n FROM x) SELECT (sum(n) + 1)::int FROM a HAVING sum(n) < 3)) SELECT n FROM x ORDER BY n
+----
+n
+1
+2
+3
+
+
+query
+WITH RECURSIVE x(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM x, (SELECT count(*) AS c FROM rcte_y) AS s WHERE n < 3) SELECT n FROM x ORDER BY n
+----
+n
+1
+2
+3
+
+
+query
+WITH RECURSIVE x(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM (x JOIN rcte_y ON a = n) LEFT JOIN rcte_y AS z ON true WHERE n < 3 AND z.a = 1) SELECT n FROM x ORDER BY n
+----
+n
+1
+2
+3
+
+
+query
+WITH RECURSIVE x(n) AS (SELECT 1 UNION ALL SELECT (sum(n) OVER ())::int + 1 FROM x WHERE n < 3) SELECT n FROM x ORDER BY n
+----
+n
+1
+2
+3
+
+
+onlyif serenedb
+query
+WITH RECURSIVE x(n) AS (SELECT 1 UNION ALL SELECT v + 1 FROM (UNPIVOT x ON n INTO NAME k VALUE v) WHERE v < 3) SELECT n FROM x ORDER BY n
+----
+n
+1
+2
+3
+
+
 statement ok
 DROP TYPE rcte_bits
 

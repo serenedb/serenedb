@@ -348,6 +348,44 @@ def test_a_shared_server_takes_its_settings_once_it_answers(monkeypatch, tmp_pat
         server.start()
 
 
+def test_every_instance_of_a_service_keeps_its_log(monkeypatch, tmp_path):
+    monkeypatch.setattr(services, "_docker", lambda *args, **kwargs: SimpleNamespace(
+        stdout=f"log of {args[-1]}\n".encode() if args[0] == "logs" else b"", stderr=b"", returncode=0))
+    names = []
+    for _ in range(2):
+        s = services.ServiceSet(log_dir=tmp_path)
+        names.append(s.run("minio", "image"))
+        s.stop()
+    assert sorted(p.name for p in tmp_path.iterdir()) == sorted(f"{name}.log" for name in names)
+    assert [(tmp_path / f"{name}.log").read_text() for name in names] == [f"log of {name}\n" for name in names]
+
+
+def test_a_service_that_fails_to_start_goes_with_its_volatile_volume(monkeypatch, tmp_path):
+    calls = []
+
+    def docker(*args, **kwargs):
+        calls.append(args)
+        if args[0] == "run":
+            raise subprocess.CalledProcessError(125, ["docker", *args])
+        return SimpleNamespace(stdout=b"", stderr=b"", returncode=0)
+
+    monkeypatch.setattr(services, "_docker", docker)
+    monkeypatch.setenv("SDB_TEST_TMP_ROOT", str(tmp_path))
+    s = services.ServiceSet()
+    with pytest.raises(subprocess.CalledProcessError):
+        s.run("minio", "image", extra=s.volatile_volume("minio", "/data"))
+    (base,) = tmp_path.iterdir()
+    assert (base / "upper").stat().st_mode & 0o7777 == 0o1777
+    created = next(c for c in calls if c[:2] == ("volume", "create"))
+    assert created[-2] == f"o=lowerdir={base}/lower,upperdir={base}/upper,workdir={base}/work,volatile"
+    run = next(c for c in calls if c[0] == "run")
+    assert f"type=volume,src={s.name}-minio-data,dst=/data,volume-nocopy" in run
+    s.stop()
+    assert [c for c in calls if c[0] == "rm" or c[:2] == ("volume", "rm")] == [
+        ("rm", "-fv", f"{s.name}-minio"), ("volume", "rm", "-f", f"{s.name}-minio-data")]
+    assert not base.exists()
+
+
 def test_an_override_has_time_to_run_every_retry_of_its_file_to_the_end(monkeypatch, tmp_path):
     base = tmp_path / "tests" / "sqllogic"
     (base / "sdb").mkdir(parents=True)

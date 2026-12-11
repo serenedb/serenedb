@@ -976,7 +976,8 @@ bool MergePlan::Plan() {
     _memory.Hold(absl::c_accumulate(
       _sources, uint64_t{0}, [](uint64_t bytes, const MergeSource& source) {
         return source.reader->HasDeletes()
-                 ? bytes + source.alive_count * sizeof(duckdb::sel_t)
+                 ? bytes + ColumnMerger::KeptRowsBytes(source.reader->Docs(),
+                                                       source.alive_count)
                  : bytes;
       }));
   }

@@ -77,6 +77,8 @@ class ColumnMerger {
   ColumnMerger(const ColumnMerger&) = delete;
   ColumnMerger& operator=(const ColumnMerger&) = delete;
 
+  static uint64_t KeptRowsBytes(uint64_t docs, uint64_t live) noexcept;
+
   std::span<const field_id> Columns() const noexcept { return _ids; }
 
   uint64_t StoredBytes(field_id column) const;
@@ -108,7 +110,8 @@ class ColumnMerger {
  private:
   struct KeptRows {
     OnceFlag once;
-    std::vector<std::vector<duckdb::sel_t>> windows;
+    std::vector<duckdb::sel_t> rows;
+    std::vector<uint32_t> starts;
   };
 
   struct ColumnSlot {
@@ -127,7 +130,7 @@ class ColumnMerger {
   class ColumnItem;
   class PartItem;
 
-  std::vector<duckdb::sel_t>& KeptFor(size_t si, uint64_t pos);
+  std::span<duckdb::sel_t> KeptFor(size_t si, uint64_t pos);
 
   auto& Slot(this auto& self, field_id column);
 

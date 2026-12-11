@@ -105,7 +105,10 @@ uint32_t OrderedStep(size_t inputs) {
   return static_cast<uint32_t>(std::bit_floor(rows));
 }
 
-uint32_t ValuedIn(const std::vector<duckdb::sel_t>& kept, uint64_t take) {
+constexpr uint64_t kKeptWindowRows =
+  STANDARD_VECTOR_SIZE + doc_limits::kDocsSlack;
+
+uint32_t ValuedIn(std::span<const duckdb::sel_t> kept, uint64_t take) {
   return static_cast<uint32_t>(
     absl::c_lower_bound(kept, static_cast<duckdb::sel_t>(take)) - kept.begin());
 }
@@ -175,25 +178,38 @@ std::vector<std::unique_ptr<ColumnReader>> ConcatInMemory(
   return columns;
 }
 
-std::vector<duckdb::sel_t>& ColumnMerger::KeptFor(size_t si, uint64_t pos) {
+uint64_t ColumnMerger::KeptRowsBytes(uint64_t docs, uint64_t live) noexcept {
+  return (live + kKeptWindowRows) * sizeof(duckdb::sel_t) +
+         (math::DivCeil64(docs, STANDARD_VECTOR_SIZE) + 1) * sizeof(uint32_t);
+}
+
+std::span<duckdb::sel_t> ColumnMerger::KeptFor(size_t si, uint64_t pos) {
   auto& kept = _kept_rows[si];
   kept.once.Call([&] {
-    const auto& reader = *_sources[si].reader;
-    auto mask = MakeGenericDocsMask(reader);
-    const uint64_t rows = reader.Docs();
-    kept.windows.resize((rows + STANDARD_VECTOR_SIZE - 1) /
-                        STANDARD_VECTOR_SIZE);
-    for (size_t w = 0; w != kept.windows.size(); ++w) {
-      auto& slot = kept.windows[w];
-      slot.resize(STANDARD_VECTOR_SIZE + doc_limits::kDocsSlack);
-      const auto first = static_cast<doc_id_t>(
-        uint64_t{w} * STANDARD_VECTOR_SIZE + doc_limits::min());
-      slot.resize(mask.FillLive(first, STANDARD_VECTOR_SIZE, slot.data()));
+    const auto& source = _sources[si];
+    auto mask = MakeGenericDocsMask(*source.reader);
+    const uint64_t docs = source.reader->Docs();
+    const auto windows = math::DivCeil64(docs, STANDARD_VECTOR_SIZE);
+    kept.rows.reserve(source.alive_count + kKeptWindowRows);
+    kept.starts.reserve(windows + 1);
+    kept.starts.push_back(0);
+    for (uint64_t w = 0; w != windows; ++w) {
+      const auto at = kept.rows.size();
+      kept.rows.resize(at + kKeptWindowRows);
+      const auto begin = w * STANDARD_VECTOR_SIZE;
+      const auto count = static_cast<uint32_t>(
+        std::min<uint64_t>(docs - begin, STANDARD_VECTOR_SIZE));
+      kept.rows.resize(
+        at + mask.FillLive(static_cast<doc_id_t>(begin + doc_limits::min()),
+                           count, kept.rows.data() + at));
+      kept.starts.push_back(static_cast<uint32_t>(kept.rows.size()));
     }
+    SDB_ASSERT(kept.rows.size() == source.alive_count);
   });
   const size_t w = pos / STANDARD_VECTOR_SIZE;
-  SDB_ASSERT(w < kept.windows.size());
-  return kept.windows[w];
+  SDB_ASSERT(w + 1 < kept.starts.size());
+  return std::span{kept.rows}.subspan(kept.starts[w],
+                                      kept.starts[w + 1] - kept.starts[w]);
 }
 
 auto& ColumnMerger::Slot(this auto& self, field_id column) {
@@ -325,7 +341,7 @@ class ColumnMerger::RowsCursor final : public Cursor {
     for (; _pos < _total && _need != 0; _pos += STANDARD_VECTOR_SIZE) {
       const auto take =
         std::min<duckdb::idx_t>(_total - _pos, STANDARD_VECTOR_SIZE);
-      auto& kept_idx = _merger->KeptFor(_source, _pos);
+      const auto kept_idx = _merger->KeptFor(_source, _pos);
       const uint64_t kept_in_window = ValuedIn(kept_idx, take);
       if (_to_skip >= kept_in_window) {
         _to_skip -= kept_in_window;
@@ -449,7 +465,7 @@ void ColumnMerger::LoadOrdered(OrderedInput& in, size_t si) {
   while (true) {
     const auto pos = in.window;
     const auto take = std::min<uint64_t>(total - pos, in.step);
-    const auto& kept = KeptFor(si, pos);
+    const auto kept = KeptFor(si, pos);
     const auto off = static_cast<duckdb::sel_t>(pos % STANDARD_VECTOR_SIZE);
     const auto first = absl::c_lower_bound(kept, off);
     const auto last = std::lower_bound(first, kept.end(),

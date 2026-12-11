@@ -560,6 +560,70 @@ TEST_F(ColumnReaderTest, MergeCopiesFullyLiveRowGroupsOfSourcesWithDeletes) {
     SameBlocks(from(*src.Column(kA), kGroup), from_ctx, copied, dst_ctx));
 }
 
+TEST_F(ColumnReaderTest, KeptRowsOfASourceWithDeletesGrowWithItsLiveRows) {
+#ifndef SERENEDB_HAVE_JEMALLOC
+  GTEST_SKIP() << "needs jemalloc's per-thread counters";
+#else
+  constexpr uint64_t kRows = uint64_t{1} << 20;
+  constexpr uint64_t kLive = kRows / 10;
+  constexpr irs::field_id kA = 1;
+  const auto live_bytes = [] {
+    uint64_t epoch = 1;
+    size_t epoch_size = sizeof(epoch);
+    mallctl("epoch", &epoch, &epoch_size, &epoch, sizeof(epoch));
+    uint64_t allocated = 0;
+    uint64_t deallocated = 0;
+    size_t size = sizeof(uint64_t);
+    mallctl("thread.allocated", &allocated, &size, nullptr, 0);
+    mallctl("thread.deallocated", &deallocated, &size, nullptr, 0);
+    return static_cast<int64_t>(allocated - deallocated);
+  };
+  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+  {
+    irs::ColWriter w{Db(), dir.Tracker("src")};
+    auto& cw = w.OpenColumn(kA, duckdb::LogicalType::BIGINT,
+                            {.compression = COMPRESSION_UNCOMPRESSED});
+    for (uint64_t pos = 0; pos < kRows; pos += STANDARD_VECTOR_SIZE) {
+      duckdb::Vector v{duckdb::LogicalType::BIGINT, STANDARD_VECTOR_SIZE};
+      auto* data = duckdb::FlatVector::GetDataMutable<int64_t>(v);
+      for (duckdb::idx_t k = 0; k < STANDARD_VECTOR_SIZE; ++k) {
+        data[k] = static_cast<int64_t>(pos + k);
+      }
+      duckdb::FlatVector::SetSize(v, STANDARD_VECTOR_SIZE);
+      cw.Append(v, STANDARD_VECTOR_SIZE);
+    }
+    w.Commit(kRows);
+    dir.Seal("src", *w.TakeReader());
+  }
+  const auto written = tests::MakeSegment(1, kRows, kLive, 0,
+                                          irs::tests::MakeCsReader(dir, "src"));
+  const auto segment = written.View();
+  const std::array sources{
+    irs::MergeSource{.reader = &segment,
+                     .col_reader = &written.segment->Reader(),
+                     .alive_count = kLive},
+  };
+  irs::ColWriter out{Db(), dir.Tracker("merged")};
+  auto merger = std::make_unique<irs::ColumnMerger>(sources, nullptr, nullptr,
+                                                    Db().GetObjectCache());
+  merger->Open(kA, out);
+  ASSERT_TRUE(tests::merge::RunSteps(*merger->MergeColumn(kA, out),
+                                     [] { return true; }));
+  ASSERT_TRUE(out.Commit(kLive));
+  dir.Seal("merged", *out.TakeReader());
+  const auto held = live_bytes();
+  merger.reset();
+  EXPECT_LE(held - live_bytes(),
+            static_cast<int64_t>(
+              irs::ColumnMerger::KeptRowsBytes(kRows, kLive) * 5 / 4));
+  irs::SegmentReader merged = irs::tests::OpenColReader(dir, "merged");
+  irs::ReadContext ctx{merged};
+  VerifyBigint(
+    *merged.Column(kA), ctx, kLive, [](uint64_t) { return true; },
+    [](uint64_t g) { return static_cast<int64_t>(g + kRows - kLive); });
+#endif
+}
+
 TEST_F(ColumnReaderTest, CopiedUncompressedOverflowStringsReadBack) {
   constexpr uint64_t kRows = 5000;
   constexpr uint32_t kRgSize = 4096;

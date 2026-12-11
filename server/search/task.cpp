@@ -23,6 +23,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/base/thread_annotations.h>
+#include <absl/cleanup/cleanup.h>
 #include <absl/synchronization/mutex.h>
 #include <absl/time/time.h>
 
@@ -114,6 +115,13 @@ irs::CompactionPolicy MakeTierPolicy(const TasksSettings& settings,
     };
 }
 
+enum class TargetState : uint8_t {
+  Idle,
+  Cascade,
+  Merging,
+  Settling,
+};
+
 struct Target {
   std::weak_ptr<Store> store;
   size_t compaction_interval = 0;
@@ -122,8 +130,7 @@ struct Target {
   uint64_t generation = 0;
   Tick last_write = 0;
   uint32_t quiet_claims = 0;
-  bool cascade = false;
-  bool merging = false;
+  TargetState state = TargetState::Idle;
 };
 
 struct Due {
@@ -157,6 +164,14 @@ void NoteWrite(Target& target, const Store& store, Clock::time_point now) {
                                   now + ToDuration(target.compaction_interval));
 }
 
+void BackOff(Target& target) {
+  const auto every = ToDuration(target.compaction_interval);
+  target.backoff = std::min(
+    kMaxCompactionBackoff,
+    target.backoff == Clock::duration{} ? every : target.backoff * 2);
+  target.compaction_at = Clock::now() + every + target.backoff;
+}
+
 void Merged(const std::weak_ptr<Target>& weak, duckdb::idx_t id,
             const MergeOutcome& outcome) {
   if (outcome.status.ok()) {
@@ -173,21 +188,64 @@ void Merged(const std::weak_ptr<Target>& weak, duckdb::idx_t id,
   }
   {
     absl::MutexLock lock{&GetTargets().mutex};
-    target->merging = false;
-    const auto every = ToDuration(target->compaction_interval);
     if (outcome.merged) {
+      target->state = TargetState::Cascade;
       target->backoff = {};
-      target->cascade = true;
+      target->compaction_at =
+        Clock::now() + ToDuration(target->compaction_interval);
     } else {
-      target->backoff = std::min(
-        kMaxCompactionBackoff,
-        target->backoff == Clock::duration{} ? every : target->backoff * 2);
+      target->state = TargetState::Idle;
+      BackOff(*target);
     }
-    target->compaction_at = Clock::now() + every + target->backoff;
   }
   if (outcome.merged) {
     WakeMaintenance();
   }
+}
+
+void Settled(const std::weak_ptr<Target>& weak, bool settled, bool failed) {
+  if (settled) {
+    GetTargets().settle_log.store(true, std::memory_order_release);
+  }
+  if (const auto target = weak.lock()) {
+    absl::MutexLock lock{&GetTargets().mutex};
+    target->state = TargetState::Idle;
+    if (failed) {
+      BackOff(*target);
+    }
+  }
+  WakeMaintenance();
+}
+
+void StartSettle(const std::shared_ptr<Target>& target,
+                 const std::shared_ptr<Store>& store) {
+  if (!GetSearchEngine().EnterMerge()) {
+    return;
+  }
+  absl::Cleanup leave = [] { GetSearchEngine().LeaveMerge(); };
+  {
+    absl::MutexLock lock{&GetTargets().mutex};
+    target->state = TargetState::Settling;
+    target->compaction_at =
+      Clock::now() + ToDuration(target->compaction_interval);
+  }
+  Runtime::Get()
+    .Run([target = std::weak_ptr{target}, store = std::weak_ptr{store},
+          leave = std::move(leave)] {
+      bool settled = false;
+      bool failed = false;
+      if (const auto live = store.lock()) {
+        try {
+          settled = live->Settle();
+        } catch (const std::exception& e) {
+          failed = true;
+          SDB_WARN(SEARCH, "error while settling Search index '",
+                   live->GetId(), "': ", duckdb::ErrorData{e}.RawMessage());
+        }
+      }
+      Settled(target, settled, failed);
+    })
+    .Detach();
 }
 
 void ClaimMerge(const std::shared_ptr<Target>& target,
@@ -205,8 +263,9 @@ void ClaimMerge(const std::shared_ptr<Target>& target,
     NoteWrite(*target, *store, Clock::now());
     quiet_claims = target->quiet_claims;
   }
-  if (quiet_claims != 0 && store->Settle()) {
-    GetTargets().settle_log.store(true, std::memory_order_release);
+  if (quiet_claims != 0 && store->HasVersions() && store->Unsettled()) {
+    StartSettle(target, store);
+    return;
   }
   auto& engine = GetSearchEngine();
   const auto workers = engine.BackgroundMerges();
@@ -218,7 +277,7 @@ void ClaimMerge(const std::shared_ptr<Target>& target,
     if (merge->Empty()) {
       target->quiet_claims = std::min(target->quiet_claims + 1, kQuietClaims);
     } else {
-      target->merging = true;
+      target->state = TargetState::Merging;
     }
   }
   Store::Merge::Submit(
@@ -316,18 +375,21 @@ Clock::time_point RunMaintenanceTurn(Targets& targets,
       if (compaction_interval != target->compaction_interval) {
         target->compaction_interval = compaction_interval;
         target->backoff = {};
-        target->cascade = false;
+        if (target->state == TargetState::Cascade) {
+          target->state = TargetState::Idle;
+        }
         target->compaction_at = now + ToDuration(compaction_interval);
       }
       NoteWrite(*target, *store, now);
-      if (compaction_interval == 0 || target->merging) {
+      if (compaction_interval == 0 || target->state == TargetState::Merging ||
+          target->state == TargetState::Settling) {
         continue;
       }
       const auto generation = store->CompactionGeneration();
-      if (target->cascade || generation != target->generation ||
-          now >= target->compaction_at) {
+      if (target->state == TargetState::Cascade ||
+          generation != target->generation || now >= target->compaction_at) {
         target->generation = generation;
-        target->cascade = false;
+        target->state = TargetState::Idle;
         due.push_back({.target = target, .store = store});
       } else {
         next = std::min(next, target->compaction_at);

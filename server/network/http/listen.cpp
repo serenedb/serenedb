@@ -203,15 +203,8 @@ class HttpListener final : public AcceptorBase {
     _deps.schema = options.schema;
     _deps.proxy = spec.proxy;
     _deps.proxy_from = spec.proxy_from;
-    if (_ssl) {
-      _acceptor =
-        std::make_shared<Acceptor<HttpSession<irs::network::SocketKind::Ssl>>>(
-          context.pool, spec.endpoint, _deps, MakeAcceptorOptions(spec));
-    } else {
-      _acceptor =
-        std::make_shared<Acceptor<HttpSession<irs::network::SocketKind::Tcp>>>(
-          context.pool, spec.endpoint, _deps, MakeAcceptorOptions(spec));
-    }
+    _acceptor = std::make_shared<Acceptor<HttpSession>>(
+      context.pool, spec.endpoint, _deps, MakeAcceptorOptions(spec));
     LogListening(spec, static_cast<bool>(_ssl));
   }
 

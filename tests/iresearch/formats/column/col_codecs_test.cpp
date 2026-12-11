@@ -4038,6 +4038,8 @@ TEST(ColCodecNames, ColumnstoreCompressionTypesRoundTrip) {
     {duckdb::CompressionType::COMPRESSION_COL_RLE_LZ4, "RLE_LZ4"},
     {duckdb::CompressionType::COMPRESSION_COL_DELTA_ZSTD, "DELTA_ZSTD"},
     {duckdb::CompressionType::COMPRESSION_COL_RLE_ZSTD, "RLE_ZSTD"},
+    {duckdb::CompressionType::COMPRESSION_BEST_SPEED, "BEST_SPEED"},
+    {duckdb::CompressionType::COMPRESSION_BEST_SIZE, "BEST_SIZE"},
   };
   EXPECT_EQ(
     static_cast<size_t>(duckdb::CompressionType::COMPRESSION_SERENEDB_COUNT) -

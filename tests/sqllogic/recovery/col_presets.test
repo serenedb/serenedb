@@ -1,0 +1,198 @@
+control substitution on
+
+
+statement ok
+CREATE TABLE cp (a INTEGER PRIMARY KEY,
+                 runs BIGINT USING COMPRESSION best_speed,
+                 hashes BIGINT USING COMPRESSION best_speed,
+                 steps BIGINT USING COMPRESSION best_speed,
+                 small SMALLINT USING COMPRESSION best_speed,
+                 ts TIMESTAMP USING COMPRESSION best_speed,
+                 day DATE USING COMPRESSION best_speed,
+                 price DECIMAL(12, 2) USING COMPRESSION best_speed,
+                 ratio DOUBLE USING COMPRESSION best_speed,
+                 tags BIGINT[] USING COMPRESSION best_speed,
+                 url TEXT USING COMPRESSION best_speed,
+                 note TEXT USING COMPRESSION best_speed,
+                 s_runs BIGINT USING COMPRESSION best_size,
+                 s_hashes BIGINT USING COMPRESSION best_size,
+                 s_ts TIMESTAMP USING COMPRESSION best_size,
+                 s_ratio DOUBLE USING COMPRESSION best_size,
+                 s_url TEXT USING COMPRESSION best_size,
+                 s_note TEXT USING COMPRESSION best_size)
+  WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO cp SELECT a,
+  a // 1000,
+  (hash(a % 3000) >> 2)::BIGINT,
+  1000000 + a * 7,
+  (a % 300)::SMALLINT,
+  TIMESTAMP '2026-01-01' + (a * 37) * INTERVAL 1 SECOND,
+  DATE '2020-01-01' + (a // 50)::INTEGER,
+  ((a * 13) % 100000) / 100.0,
+  CASE WHEN a % 9 = 0 THEN NULL ELSE (a % 1000) / 8.0 END,
+  [a % 10, a % 7],
+  'https://example.org/p/' || (a % 5000) || '?q=' || (a % 37),
+  CASE WHEN a % 13 = 0 THEN NULL WHEN a % 13 = 1 THEN '' ELSE repeat('word' || (a % 101) || ' ', 1 + a % 5) END,
+  a // 1000,
+  (hash(a % 3000) >> 2)::BIGINT,
+  TIMESTAMP '2026-01-01' + (a * 37) * INTERVAL 1 SECOND,
+  CASE WHEN a % 9 = 0 THEN NULL ELSE (a % 1000) / 8.0 END,
+  'https://example.org/p/' || (a % 5000) || '?q=' || (a % 37),
+  CASE WHEN a % 13 = 0 THEN NULL WHEN a % 13 = 1 THEN '' ELSE repeat('word' || (a % 101) || ' ', 1 + a % 5) END
+  FROM range(150000) t(a);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) cp;
+
+
+query
+SELECT column_name, string_agg(DISTINCT compression, ',' ORDER BY compression) AS compression
+FROM pragma_storage_info('cp')
+WHERE column_name NOT IN ('a', 'tags') AND segment_type <> 'VALIDITY'
+GROUP BY ALL ORDER BY column_name;
+----
+column_name	compression
+day	BEST_SPEED
+hashes	BEST_SPEED
+note	BEST_SPEED
+price	BEST_SPEED
+ratio	BEST_SPEED
+runs	BEST_SPEED
+s_hashes	BEST_SIZE
+s_note	BEST_SIZE
+s_ratio	BEST_SIZE
+s_runs	BEST_SIZE
+s_ts	BEST_SIZE
+s_url	BEST_SIZE
+small	BEST_SPEED
+steps	BEST_SPEED
+ts	BEST_SPEED
+url	BEST_SPEED
+
+
+query
+SELECT count(*) AS mismatches FROM cp
+WHERE runs IS DISTINCT FROM a // 1000
+   OR hashes IS DISTINCT FROM (hash(a % 3000) >> 2)::BIGINT
+   OR steps IS DISTINCT FROM 1000000 + a * 7
+   OR small IS DISTINCT FROM (a % 300)::SMALLINT
+   OR ts IS DISTINCT FROM TIMESTAMP '2026-01-01' + (a * 37) * INTERVAL 1 SECOND
+   OR day IS DISTINCT FROM DATE '2020-01-01' + (a // 50)::INTEGER
+   OR price IS DISTINCT FROM ((a * 13) % 100000) / 100.0
+   OR ratio IS DISTINCT FROM CASE WHEN a % 9 = 0 THEN NULL ELSE (a % 1000) / 8.0 END
+   OR tags IS DISTINCT FROM [a % 10, a % 7]
+   OR url IS DISTINCT FROM 'https://example.org/p/' || (a % 5000) || '?q=' || (a % 37)
+   OR note IS DISTINCT FROM CASE WHEN a % 13 = 0 THEN NULL WHEN a % 13 = 1 THEN '' ELSE repeat('word' || (a % 101) || ' ', 1 + a % 5) END
+   OR s_runs IS DISTINCT FROM a // 1000
+   OR s_hashes IS DISTINCT FROM (hash(a % 3000) >> 2)::BIGINT
+   OR s_ts IS DISTINCT FROM TIMESTAMP '2026-01-01' + (a * 37) * INTERVAL 1 SECOND
+   OR s_ratio IS DISTINCT FROM CASE WHEN a % 9 = 0 THEN NULL ELSE (a % 1000) / 8.0 END
+   OR s_url IS DISTINCT FROM 'https://example.org/p/' || (a % 5000) || '?q=' || (a % 37)
+   OR s_note IS DISTINCT FROM CASE WHEN a % 13 = 0 THEN NULL WHEN a % 13 = 1 THEN '' ELSE repeat('word' || (a % 101) || ' ', 1 + a % 5) END;
+----
+mismatches
+0
+
+
+query
+SELECT count(*) AS mismatches FROM cp
+WHERE a IN (0, 1, 1023, 1024, 12345, 122879, 122880, 149999)
+  AND (runs IS DISTINCT FROM a // 1000
+   OR hashes IS DISTINCT FROM (hash(a % 3000) >> 2)::BIGINT
+   OR ts IS DISTINCT FROM TIMESTAMP '2026-01-01' + (a * 37) * INTERVAL 1 SECOND
+   OR ratio IS DISTINCT FROM CASE WHEN a % 9 = 0 THEN NULL ELSE (a % 1000) / 8.0 END
+   OR url IS DISTINCT FROM 'https://example.org/p/' || (a % 5000) || '?q=' || (a % 37)
+   OR note IS DISTINCT FROM CASE WHEN a % 13 = 0 THEN NULL WHEN a % 13 = 1 THEN '' ELSE repeat('word' || (a % 101) || ' ', 1 + a % 5) END
+   OR s_hashes IS DISTINCT FROM (hash(a % 3000) >> 2)::BIGINT
+   OR s_url IS DISTINCT FROM 'https://example.org/p/' || (a % 5000) || '?q=' || (a % 37)
+   OR s_note IS DISTINCT FROM CASE WHEN a % 13 = 0 THEN NULL WHEN a % 13 = 1 THEN '' ELSE repeat('word' || (a % 101) || ' ', 1 + a % 5) END);
+----
+mismatches
+0
+
+
+query
+SELECT count(*) FILTER (WHERE runs = 42) AS runs,
+       count(*) FILTER (WHERE s_runs = 42) AS s_runs,
+       count(*) FILTER (WHERE url = 'https://example.org/p/7?q=7') AS url,
+       count(*) FILTER (WHERE s_url = 'https://example.org/p/7?q=7') AS s_url,
+       count(*) FILTER (WHERE note = '') AS empty_notes,
+       count(*) FILTER (WHERE s_note IS NULL) AS null_notes,
+       count(*) FILTER (WHERE steps BETWEEN 1000000 AND 1000070) AS steps
+FROM cp;
+----
+runs	s_runs	url	s_url	empty_notes	null_notes	steps
+1000	1000	1	1	11539	11539	11
+
+
+statement error
+CREATE TABLE cp_bool (a INTEGER, b BOOLEAN USING COMPRESSION best_speed);
+----
+db error: ERROR: Can't compress column "b" with type 'BOOLEAN' (physical: BOOL) using compression type 'BEST_SPEED'
+
+
+statement ok
+SET GLOBAL force_compression = 'best_size';
+
+
+statement ok
+CREATE TABLE cp_forced (a INTEGER PRIMARY KEY, n BIGINT, f FLOAT, b BOOLEAN, h HUGEINT, v TEXT)
+  WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO cp_forced SELECT a, a % 977, a / 3.0, a % 3 = 0, a::HUGEINT * 1000000007, 'v' || (a % 211) FROM range(20000) t(a);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) cp_forced;
+
+
+statement ok
+RESET GLOBAL force_compression;
+
+
+query
+SELECT column_name, bool_and(compression = 'BEST_SIZE') AS preset
+FROM pragma_storage_info('cp_forced')
+WHERE column_name IN ('n', 'f', 'b', 'h', 'v') AND segment_type <> 'VALIDITY'
+GROUP BY ALL ORDER BY column_name;
+----
+column_name	preset
+b	f
+f	f
+h	f
+n	t
+v	t
+
+
+query
+SELECT count(*) AS mismatches FROM cp_forced
+WHERE n IS DISTINCT FROM a % 977 OR f IS DISTINCT FROM (a / 3.0)::FLOAT OR b IS DISTINCT FROM a % 3 = 0
+   OR h IS DISTINCT FROM a::HUGEINT * 1000000007 OR v IS DISTINCT FROM 'v' || (a % 211);
+----
+mismatches
+0
+
+
+# --- restart ---
+
+connection after_crash
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT count(*) AS mismatches FROM cp
+WHERE runs IS DISTINCT FROM a // 1000
+   OR hashes IS DISTINCT FROM (hash(a % 3000) >> 2)::BIGINT
+   OR ts IS DISTINCT FROM TIMESTAMP '2026-01-01' + (a * 37) * INTERVAL 1 SECOND
+   OR price IS DISTINCT FROM ((a * 13) % 100000) / 100.0
+   OR ratio IS DISTINCT FROM CASE WHEN a % 9 = 0 THEN NULL ELSE (a % 1000) / 8.0 END
+   OR url IS DISTINCT FROM 'https://example.org/p/' || (a % 5000) || '?q=' || (a % 37)
+   OR s_ts IS DISTINCT FROM TIMESTAMP '2026-01-01' + (a * 37) * INTERVAL 1 SECOND
+   OR s_url IS DISTINCT FROM 'https://example.org/p/' || (a % 5000) || '?q=' || (a % 37)
+   OR s_note IS DISTINCT FROM CASE WHEN a % 13 = 0 THEN NULL WHEN a % 13 = 1 THEN '' ELSE repeat('word' || (a % 101) || ' ', 1 + a % 5) END;
+----
+mismatches
+0

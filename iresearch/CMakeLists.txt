@@ -87,6 +87,10 @@ target_include_directories(
 target_include_directories(
     iresearch
     SYSTEM
+    PRIVATE
+        ${CMAKE_SOURCE_DIR}/third_party/fastpforlib
+        ${CMAKE_SOURCE_DIR}/third_party/utf8proc/include
+        ${CMAKE_SOURCE_DIR}/third_party/zstd/lib/common
     PUBLIC
         ${CMAKE_SOURCE_DIR}/third_party/stringzilla/include
         ${CMAKE_SOURCE_DIR}/third_party/magic_enum
@@ -137,6 +141,7 @@ target_link_libraries(
         absl::symbolize
         duckdb_fsst
         lz4_static
+        zxc::zxc_lib
 )
 
 add_subdirectory(optimizer)

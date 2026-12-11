@@ -340,6 +340,7 @@ class ColumnReader {
       const ColumnReader* reader;
       std::vector<OpenBlock> open;
       BlockWindow window{};
+      std::unique_ptr<codecs::SharedScanState> shared_state;
     };
 
     OpenBlock& Block(Blocks& blocks, uint64_t row);
@@ -507,6 +508,9 @@ class ColumnReader {
   uint8_t _compression_level = 0;
   bool _frame_point_reads = false;
 };
+
+void KeepShared(ColumnReader::ScanState& from,
+                ColumnReader::ScanState& to) noexcept;
 
 inline duckdb::Vector& ResetScratch(
   std::unique_ptr<ColumnReader::VectorScratch>& slot, const auto& type,

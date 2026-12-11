@@ -10,6 +10,12 @@ target_sources(
         column/codecs/numeric/alp.cpp
         column/codecs/numeric/alprd.cpp
         column/codecs/numeric/numeric.cpp
+        column/codecs/preset/floats.cpp
+        column/codecs/preset/ints.cpp
+        column/codecs/preset/leaves.cpp
+        column/codecs/preset/numbers.cpp
+        column/codecs/preset/rlz.cpp
+        column/codecs/preset/text.cpp
         column/codecs/registry.cpp
         column/codecs/text/fsst_front.cpp
         column/codecs/text/fsst_plus.cpp
@@ -53,6 +59,14 @@ target_sources(
         index/term_dict_walk.cpp
         piece_fields.cpp
         posting/block_codec.cpp
+)
+set_property(
+    SOURCE column/codecs/preset/leaves.cpp TARGET_DIRECTORY iresearch
+    APPEND
+    PROPERTY
+        INCLUDE_DIRECTORIES
+            ${CMAKE_SOURCE_DIR}/third_party/zxc/src/lib
+            ${CMAKE_SOURCE_DIR}/third_party/zxc/src/lib/vendors
 )
 
 add_library_unity(

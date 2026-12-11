@@ -218,10 +218,14 @@ constexpr ColArm kNumArms[] = {
   {"dict_lz4", COMPRESSION_DICT_LZ4, 0},
   {"dict_zstd", COMPRESSION_DICT_ZSTD, 0},
   {"uncompressed", COMPRESSION_UNCOMPRESSED, 0},
+  {"best_speed", COMPRESSION_BEST_SPEED, 0},
+  {"best_size", COMPRESSION_BEST_SIZE, 0},
 };
 
 constexpr ColArm kColArms[] = {
   {"auto", COMPRESSION_AUTO, 0},
+  {"best_speed", COMPRESSION_BEST_SPEED, 0},
+  {"best_size", COMPRESSION_BEST_SIZE, 0},
   {"dict_fsst", COMPRESSION_DICT_FSST, 0},
   {"fsst", COMPRESSION_FSST, 0},
   {"dict_fsst_plus", COMPRESSION_COL_DICT_FSST_PLUS, 0},
@@ -739,7 +743,7 @@ void PrintSegmentInfo(const ColArm& arm, const ColSeg& seg) {
       auto info = block.codec->decompression.get_segment_info(*segment);
       for (const auto* name :
            {"transform", "leaf", "stored", "shuffled", "codec", "shape",
-            "dictionary", "codes_transform"}) {
+            "dictionary", "codes_transform", "encoding"}) {
         if (info.contains(name)) {
           key += std::string{" "} + name + "=" + info[name];
         }

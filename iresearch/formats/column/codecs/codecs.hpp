@@ -52,6 +52,9 @@ const Codec* NumericCodecOf(Shape shape, ByteCodec leaf,
                             duckdb::PhysicalType physical);
 const Codec* ConstantCodec(duckdb::PhysicalType physical);
 const Codec* EmptyCodec(duckdb::PhysicalType physical);
+const Codec* PresetCodec(duckdb::CompressionType type,
+                         duckdb::PhysicalType physical);
+const Codec* PresetTextCodec(duckdb::CompressionType type);
 const Codec* UncompressedCodec(duckdb::PhysicalType physical);
 const Codec* AlpCodec(duckdb::PhysicalType physical);
 const Codec* AlpRdCodec(duckdb::PhysicalType physical);

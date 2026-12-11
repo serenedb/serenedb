@@ -59,6 +59,7 @@ SereneDB and the libraries below are built into serened. `SELECT * FROM sdb_lice
 * [RE2](https://github.com/google/re2): `third_party/re2/LICENSE`
 * [Snappy](https://github.com/google/snappy): `third_party/snappy/COPYING`
 * [Snowball](https://snowballstem.org): `third_party/libstemmer_c/COPYING`
+* [ZXC](https://github.com/serenedb/zxc): `third_party/zxc/LICENSE`
 
 ### BSD-3-Clause OR GPL-2.0-only
 

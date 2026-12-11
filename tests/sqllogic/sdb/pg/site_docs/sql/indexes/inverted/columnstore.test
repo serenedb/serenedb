@@ -50,3 +50,48 @@ GROUP BY ALL ORDER BY column_name;
 column_name	compression	segments
 body	LZ4	1
 host	DICT_LZ4	1
+
+# DOCS_TEST: example_005
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE visits (
+    id BIGINT PRIMARY KEY,
+    visited TIMESTAMP USING COMPRESSION best_speed,
+    duration DOUBLE USING COMPRESSION best_speed,
+    url TEXT USING COMPRESSION best_size
+) WITH (compaction_interval = 0);
+
+# DOCS_TEST: example_006
+
+statement ok
+SET threads = 1;
+
+statement ok
+INSERT INTO visits
+SELECT
+    i,
+    TIMESTAMP '2026-01-01' + i * INTERVAL 1 SECOND,
+    (i % 1000) / 10.0,
+    'https://example.com/page/' || (i % 300)
+FROM range(5000) t(i);
+
+statement ok
+RESET threads;
+
+statement ok
+VACUUM (FLUSH_TABLE) visits;
+
+# DOCS_TEST_BODY
+
+query
+SELECT column_name, compression, count(*) AS segments
+FROM pragma_storage_info('visits')
+WHERE segment_type <> 'VALIDITY' AND column_name IN ('visited', 'duration', 'url')
+GROUP BY ALL ORDER BY column_name;
+----
+column_name	compression	segments
+duration	BEST_SPEED	1
+url	BEST_SIZE	1
+visited	BEST_SPEED	1

@@ -31,7 +31,7 @@
 
 #include <iresearch/cloud/aws/sigv4.hpp>
 #include <iresearch/cloud/json.hpp>
-#include <iresearch/cloud/xml.hpp>
+#include <iresearch/cloud/xml_reader.hpp>
 #include <iresearch/common/exception.hpp>
 #include <iresearch/common/types/uuid.hpp>
 #include <iresearch/main/database_file_opener.hpp>
@@ -306,13 +306,27 @@ std::string AzureStore::Explain(const Call& call,
                                 const Failure& failure) const {
   std::string code{failure.Header("x-ms-error-code").value_or("")};
   std::string message;
-  if (auto root = cloud::xml::Parse(failure.body);
-      root && root->name == "Error") {
+  bool xml_error = false;
+  std::string xml_code;
+  const bool xml = cloud::ReadXml(
+    failure.body,
+    [&](int depth, std::string_view name) {
+      if (depth == 0) {
+        xml_error = name == "Error";
+      }
+    },
+    [&](int depth, std::string_view name, std::string_view text) {
+      if (depth == 1 && xml_error && name == "Code") {
+        xml_code = text;
+      } else if (depth == 1 && xml_error && name == "Message") {
+        message = text;
+      }
+    });
+  if (xml && xml_error) {
     if (code.empty()) {
-      code = root->Text("Code").value_or("");
+      code = std::move(xml_code);
     }
-    message = root->Text("Message").value_or("");
-  } else if (auto json = cloud::Json::Parse(failure.body)) {
+  } else if (message.clear(); auto json = cloud::Json::Parse(failure.body)) {
     const auto* error = cloud::Json::Member(json->Root(), "error");
     if (code.empty()) {
       code = cloud::Json::Text(error, "code");
@@ -381,42 +395,83 @@ void AzureStore::ListBlobs(std::string_view prefix, bool delimited,
     call.query.emplace_back("maxresults", absl::StrCat(max_keys));
   }
   const auto body = Must(call);
-  auto root = cloud::xml::Parse(body);
-  if (!root || root->name != "EnumerationResults") {
+  enum class Entry {
+    None,
+    Prefix,
+    Blob,
+  };
+  bool results = false;
+  bool blobs = false;
+  bool properties = false;
+  bool blobs_seen = false;
+  Entry entry = Entry::None;
+  std::string name;
+  std::string length;
+  std::string modified;
+  std::string etag;
+  ListPage result;
+  const bool parsed = cloud::ReadXml(
+    body,
+    [&](int depth, std::string_view element) {
+      if (depth == 0) {
+        results = element == "EnumerationResults";
+      } else if (depth == 1) {
+        blobs = !blobs_seen && element == "Blobs";
+        blobs_seen = blobs_seen || blobs;
+      } else if (depth == 2 && blobs) {
+        entry = element == "BlobPrefix" ? Entry::Prefix
+                : element == "Blob"     ? Entry::Blob
+                                        : Entry::None;
+        name.clear();
+        properties = false;
+        length = "0";
+        modified.clear();
+        etag.clear();
+      } else if (depth == 3 && entry == Entry::Blob &&
+                 element == "Properties") {
+        properties = true;
+      }
+    },
+    [&](int depth, std::string_view element, std::string_view text) {
+      if (depth == 1) {
+        if (element == "NextMarker") {
+          result.token = text;
+        }
+        blobs = false;
+      } else if (depth == 2 && blobs) {
+        if (entry == Entry::Prefix && !name.empty()) {
+          result.prefixes.push_back(std::move(name));
+        } else if (entry == Entry::Blob) {
+          auto& object = result.objects.emplace_back();
+          object.key = std::move(name);
+          if (properties) {
+            if (!absl::SimpleAtoi(length, &object.size)) {
+              throw duckdb::IOException(
+                "Malformed Azure list response for \"%s\"",
+                Display(object.key));
+            }
+            ParseHttpDate(modified, object.last_modified);
+            object.etag = Quoted(etag);
+          }
+        }
+        entry = Entry::None;
+      } else if (depth == 3 && entry != Entry::None && element == "Name") {
+        name = text;
+      } else if (depth == 4 && entry == Entry::Blob && properties) {
+        if (element == "Content-Length") {
+          length = text;
+        } else if (element == "Last-Modified") {
+          modified = text;
+        } else if (element == "Etag") {
+          etag = text;
+        }
+      }
+    });
+  if (!parsed || !results) {
     throw duckdb::IOException("Malformed Azure list response for \"%s\"",
                               Display(prefix));
   }
-  page = {};
-  page.token = root->Text("NextMarker").value_or("");
-  const auto* blobs = root->Child("Blobs");
-  if (!blobs) {
-    return;
-  }
-  for (const auto& entry : blobs->children) {
-    if (entry.name == "BlobPrefix") {
-      if (auto name = entry.Text("Name"); name && !name->empty()) {
-        page.prefixes.emplace_back(*name);
-      }
-      continue;
-    }
-    if (entry.name != "Blob") {
-      continue;
-    }
-    auto& object = page.objects.emplace_back();
-    object.key = entry.Text("Name").value_or("");
-    const auto* properties = entry.Child("Properties");
-    if (!properties) {
-      continue;
-    }
-    if (!absl::SimpleAtoi(properties->Text("Content-Length").value_or("0"),
-                          &object.size)) {
-      throw duckdb::IOException("Malformed Azure list response for \"%s\"",
-                                Display(object.key));
-    }
-    ParseHttpDate(properties->Text("Last-Modified").value_or(""),
-                  object.last_modified);
-    object.etag = Quoted(properties->Text("Etag").value_or(""));
-  }
+  page = std::move(result);
 }
 
 void AzureStore::ListPaths(std::string_view prefix, bool delimited,

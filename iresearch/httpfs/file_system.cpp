@@ -25,6 +25,7 @@
 #include <absl/strings/str_cat.h>
 
 #include <cstring>
+#include <exception>
 #include <iresearch/common/exception/http_exception.hpp>
 #include <iresearch/common/string_util.hpp>
 #include <iresearch/httpfs/settings.hpp>
@@ -315,11 +316,19 @@ RemoteHandle::RemoteHandle(RemoteFileSystem& fs,
 }
 
 RemoteHandle::~RemoteHandle() {
-  if (upload) {
+  if (!upload) {
+    return;
+  }
+  if (std::uncaught_exceptions() == 0) {
     try {
-      upload->Abort();
+      Close();
+      return;
     } catch (...) {
     }
+  }
+  try {
+    upload->Abort();
+  } catch (...) {
   }
 }
 

@@ -34,7 +34,7 @@
 
 #include <iresearch/cloud/command.hpp>
 #include <iresearch/cloud/json.hpp>
-#include <iresearch/cloud/xml.hpp>
+#include <iresearch/cloud/xml_reader.hpp>
 #include <iresearch/common/exception.hpp>
 #include <iresearch/common/json_document.hpp>
 #include <iresearch/http/client.hpp>
@@ -710,33 +710,50 @@ std::optional<Credentials> ParseCredentialsJson(std::string_view json) {
 }
 
 std::optional<Credentials> ParseAssumeRoleXml(std::string_view text) {
-  auto root = cloud::xml::Parse(text);
-  if (!root) {
-    return std::nullopt;
-  }
-  const cloud::xml::Node* result = nullptr;
-  for (const auto& child : root->children) {
-    if (absl::EndsWith(child.name, "Result")) {
-      result = &child;
-      break;
-    }
-  }
-  const auto* credentials = result ? result->Child("Credentials") : nullptr;
-  if (!credentials) {
-    return std::nullopt;
-  }
-  Credentials out{
-    .access_key_id = std::string{credentials->Text("AccessKeyId").value_or("")},
-    .secret_access_key =
-      std::string{credentials->Text("SecretAccessKey").value_or("")},
-    .session_token =
-      std::string{credentials->Text("SessionToken").value_or("")},
+  enum class Within {
+    Nothing,
+    Result,
+    Credentials,
+    Done,
   };
-  if (out.access_key_id.empty() || out.secret_access_key.empty()) {
+  Within within = Within::Nothing;
+  bool found = false;
+  Credentials out;
+  std::string expiration;
+  const bool parsed = cloud::ReadXml(
+    text,
+    [&](int depth, std::string_view name) {
+      if (depth == 1 && within == Within::Nothing &&
+          absl::EndsWith(name, "Result")) {
+        within = Within::Result;
+      } else if (depth == 2 && within == Within::Result && !found &&
+                 name == "Credentials") {
+        within = Within::Credentials;
+        found = true;
+      }
+    },
+    [&](int depth, std::string_view name, std::string_view value) {
+      if (within == Within::Credentials && depth == 3) {
+        if (name == "AccessKeyId") {
+          out.access_key_id = value;
+        } else if (name == "SecretAccessKey") {
+          out.secret_access_key = value;
+        } else if (name == "SessionToken") {
+          out.session_token = value;
+        } else if (name == "Expiration") {
+          expiration = value;
+        }
+      } else if (within == Within::Credentials && depth == 2) {
+        within = Within::Result;
+      } else if (within == Within::Result && depth == 1) {
+        within = Within::Done;
+      }
+    });
+  if (!parsed || !found || out.access_key_id.empty() ||
+      out.secret_access_key.empty()) {
     return std::nullopt;
   }
-  out.expiration =
-    cloud::ParseTime(credentials->Text("Expiration").value_or("")).value_or(0);
+  out.expiration = cloud::ParseTime(expiration).value_or(0);
   return out;
 }
 

@@ -8,5 +8,7 @@ target_sources(
         gcp/credentials.cpp
         json.cpp
         token.cpp
-        xml.cpp
+        xml_reader.cpp
 )
+
+target_link_libraries(iresearch PRIVATE _libxml2)

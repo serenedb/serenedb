@@ -21,6 +21,7 @@
 #include "iresearch/httpfs/file_system.hpp"
 
 #include <absl/cleanup/cleanup.h>
+#include <absl/container/inlined_vector.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
@@ -944,10 +945,18 @@ bool RemoteFileSystem::TryRange(RemoteHandle& handle,
     *this, handle,    Targets{targets, progress}, Now(), http::Clock::now(), {},
     false, coordinate};
   const auto capacity = sink.targets.Capacity();
+  absl::InlinedVector<std::span<char>, 4> destination;
+  for (const auto& target : targets) {
+    if (target.data != nullptr) {
+      destination.emplace_back(reinterpret_cast<char*>(target.data),
+                               target.size);
+    }
+  }
   Call call{.method = http::Method::Get,
             .op = Op::Get,
             .key = handle.key,
-            .expected_bytes = capacity};
+            .expected_bytes = capacity,
+            .destination = {destination.data(), destination.size()}};
   call.headers.Set(
     "Range", absl::StrCat("bytes=", location, "-", location + capacity - 1));
   handle.store->Select(call, {.condition = handle.read.condition,

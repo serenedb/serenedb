@@ -26,6 +26,8 @@
 #include <absl/strings/str_cat.h>
 #include <absl/synchronization/mutex.h>
 #include <llhttp.h>
+#include <sys/mman.h>
+#include <unistd.h>
 
 #include <cmath>
 #include <iresearch/common/enum_util.hpp>
@@ -54,6 +56,7 @@ constexpr uint64_t kDrainLimit = 64 * 1024;
 constexpr uint32_t kThrottleExtraRetries = 5;
 constexpr std::chrono::milliseconds kThrottleMaxWait{10000};
 constexpr uint64_t kMinBytesPerSecond = uint64_t{1} << 20;
+constexpr size_t kPopulateBytes = 64 * 1024;
 
 struct Url {
   bool tls = false;
@@ -711,6 +714,23 @@ bool Connection::Drain(uint64_t length) {
 
 namespace {
 
+void Populate(std::span<const std::span<char>> destination) noexcept {
+  static const auto page = static_cast<uintptr_t>(::sysconf(_SC_PAGESIZE));
+  for (const auto into : destination) {
+    if (into.size() < kPopulateBytes) {
+      continue;
+    }
+    const auto begin =
+      (reinterpret_cast<uintptr_t>(into.data()) + page - 1) & ~(page - 1);
+    const auto end =
+      reinterpret_cast<uintptr_t>(into.data() + into.size()) & ~(page - 1);
+    if (end > begin) {
+      ::madvise(reinterpret_cast<void*>(begin), end - begin,
+                MADV_POPULATE_WRITE);
+    }
+  }
+}
+
 class Pool {
  public:
   static Pool& Get() {
@@ -912,8 +932,11 @@ bool Exchange::Attempt() {
         pieces.emplace_back(piece.data(), piece.size());
       }
       connection.error.clear();
-      if (connection.stream.Write(pieces) &&
-          connection.ReadHead(_method == Method::Head)) {
+      const bool written = connection.stream.Write(pieces);
+      if (written) {
+        Populate(_request.destination);
+      }
+      if (written && connection.ReadHead(_method == Method::Head)) {
         break;
       }
       if (!fresh && connection.stream.BytesReceived() == received_before) {

@@ -1935,6 +1935,8 @@ def test_a_rotated_azure_secret_reaches_a_write_in_flight(
         try:
             assert server.wait_ready(), server.output()
             with server.connect() as conn:
+                conn.execute("SET GLOBAL azure_write_block_size = 262144")
+                conn.execute("SET GLOBAL azure_write_staged_blocks_per_commit = 2")
                 conn.execute(_sas_secret(fake, scope, "first"))
             fake.hold[kind] = release
             errors: list[BaseException] = []

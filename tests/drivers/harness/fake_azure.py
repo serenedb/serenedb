@@ -195,7 +195,7 @@ class _Handler(Handler):
             self._error(412, "ConditionNotMet")
             return
         headers = self._properties(blob)
-        ranged = self.headers.get("x-ms-range")
+        ranged = self.headers.get("x-ms-range") or self.headers.get("Range")
         if not ranged:
             self._reply(200, blob.data, headers, trickle=True)
             return

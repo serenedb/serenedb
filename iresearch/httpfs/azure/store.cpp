@@ -34,7 +34,6 @@
 #include <iresearch/cloud/xml.hpp>
 #include <iresearch/common/exception.hpp>
 #include <iresearch/common/types/uuid.hpp>
-#include <iresearch/main/client_context_file_opener.hpp>
 #include <iresearch/main/database_file_opener.hpp>
 
 namespace irs::httpfs::azure {
@@ -137,9 +136,7 @@ AzureStore::AzureStore(Config config, Service service, Url url,
     _layout{layout} {
   _options = _config->options;
   _options.follow_redirects = false;
-  if (auto context = duckdb::FileOpener::TryGetClientContext(opener)) {
-    _context = context->shared_from_this();
-  } else if (auto db = duckdb::FileOpener::TryGetDatabase(opener)) {
+  if (auto db = duckdb::FileOpener::TryGetDatabase(opener)) {
     _db = db->shared_from_this();
   }
 }
@@ -291,17 +288,12 @@ bool AzureStore::Refresh(const Config& failed, const void* used) {
     auto fresh = failed.tokens->Refresh(stale);
     return fresh && (!stale || fresh->value != stale->value);
   }
-  auto context = _context.lock();
-  auto db = context ? nullptr : _db.lock();
-  std::unique_ptr<duckdb::FileOpener> opener;
-  if (context) {
-    opener = std::make_unique<duckdb::ClientContextFileOpener>(*context);
-  } else if (db) {
-    opener = std::make_unique<duckdb::DatabaseFileOpener>(*db);
-  } else {
+  auto db = _db.lock();
+  if (!db) {
     return false;
   }
-  auto config = Resolve(opener.get(), _refresh_path, _url, _service);
+  duckdb::DatabaseFileOpener opener{*db};
+  auto config = Resolve(&opener, _refresh_path, _url, _service);
   if (config.SameAuth(failed)) {
     return false;
   }

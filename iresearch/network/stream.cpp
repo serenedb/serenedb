@@ -294,6 +294,9 @@ SSL_CTX* Tls::Context(const TlsOptions& options, std::string& key,
           absl::StrCat("error setting certificate verify locations: CAfile: ",
                        options.ca_file));
       }
+    } else if (std::getenv(X509_get_default_cert_file_env()) != nullptr ||
+               std::getenv(X509_get_default_cert_dir_env()) != nullptr) {
+      SSL_CTX_set_default_verify_paths(context);
     } else {
       const auto* bundle = std::find_if(
         std::begin(kCaBundles), std::end(kCaBundles), [](const char* path) {
@@ -467,6 +470,17 @@ asio_ns::error_code Stream::Await(Arm&& arm, size_t& bytes) {
   return ec;
 }
 
+asio_ns::error_code Stream::AwaitReady(asio_ns::socket_base::wait_type wait) {
+  size_t unused = 0;
+  return Await(
+    [&](auto&& handler) {
+      _socket.async_wait(
+        wait, [handler = std::forward<decltype(handler)>(handler)](
+                const asio_ns::error_code& ec) mutable { handler(ec, 0); });
+    },
+    unused);
+}
+
 bool Stream::Connect(std::string_view host, uint16_t port) {
   Close();
   std::vector<Endpoint> endpoints;
@@ -594,14 +608,10 @@ bool Stream::StartTls(std::string_view host, uint16_t port,
       return status == Status::End &&
              Fail("SSL connection closed during the handshake");
     }
-    size_t read = 0;
-    const auto ec = Await(
-      [&](auto&& handler) {
-        ArmRead({}, std::forward<decltype(handler)>(handler));
-      },
-      read);
-    if (ec && ec != asio_ns::error::eof) {
-      return Fail("Recv failure", ec);
+    const bool write = SSL_want_write(_ssl) != 0;
+    if (const auto ec = AwaitReady(write ? asio_ns::socket_base::wait_write
+                                         : asio_ns::socket_base::wait_read)) {
+      return Fail(write ? "Send failure" : "Recv failure", ec);
     }
   }
 }
@@ -823,13 +833,7 @@ bool Stream::Settle() {
     if (status == Status::Failed) {
       return false;
     }
-    size_t written = 0;
-    const auto ec = Await(
-      [&](auto&& handler) {
-        ArmWrite(none, std::forward<decltype(handler)>(handler));
-      },
-      written);
-    if (ec) {
+    if (const auto ec = AwaitReady(asio_ns::socket_base::wait_write)) {
       return Fail("Send failure", ec);
     }
   }
@@ -901,41 +905,33 @@ void Stream::PostWakeCancel() {
 }
 
 ptrdiff_t Stream::ReadSome(std::span<char> into) {
+  size_t total = 0;
   while (true) {
     size_t read = 0;
-    const auto status = TryRead(into, read);
+    const auto status = TryRead(into.subspan(total), read);
     if (_ssl != nullptr && !Settle()) {
-      return -1;
+      return total != 0 ? static_cast<ptrdiff_t>(total) : -1;
     }
     switch (status) {
       case Status::Done:
-        return static_cast<ptrdiff_t>(read);
+        total += read;
+        if (total == into.size()) {
+          return static_cast<ptrdiff_t>(total);
+        }
+        continue;
       case Status::End:
-        return 0;
+        return static_cast<ptrdiff_t>(total);
       case Status::Failed:
-        return -1;
+        return total != 0 ? static_cast<ptrdiff_t>(total) : -1;
       case Status::Again:
         break;
     }
-    const bool direct = _ssl == nullptr && !_injected;
-    size_t got = 0;
-    const auto ec = Await(
-      [&](auto&& handler) {
-        ArmRead(into, std::forward<decltype(handler)>(handler));
-      },
-      got);
-    if (ec == asio_ns::error::eof) {
-      if (direct) {
-        return 0;
-      }
-      continue;
+    if (total != 0) {
+      return static_cast<ptrdiff_t>(total);
     }
-    if (ec) {
+    if (const auto ec = AwaitReady(asio_ns::socket_base::wait_read)) {
       Fail("Recv failure", ec);
       return -1;
-    }
-    if (direct) {
-      return static_cast<ptrdiff_t>(got);
     }
   }
 }
@@ -964,17 +960,8 @@ bool Stream::Write(std::span<const asio_ns::const_buffer> pieces) {
       case Status::Again:
         break;
     }
-    size_t written = 0;
-    const auto ec = Await(
-      [&](auto&& handler) {
-        ArmWrite(rest, std::forward<decltype(handler)>(handler));
-      },
-      written);
-    if (ec) {
+    if (const auto ec = AwaitReady(asio_ns::socket_base::wait_write)) {
       return Fail("Send failure", ec);
-    }
-    if (_ssl == nullptr) {
-      return true;
     }
   }
 }

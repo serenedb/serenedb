@@ -25,7 +25,9 @@
 #include <openssl/sha.h>
 
 #include <atomic>
+#include <chrono>
 #include <iresearch/cloud/aws/credentials.hpp>
+#include <iresearch/cloud/command.hpp>
 #include <iresearch/cloud/json.hpp>
 #include <iresearch/cloud/refresh.hpp>
 #include <iresearch/common/exception.hpp>
@@ -213,6 +215,24 @@ TEST_F(AwsCredentialsTest, RunsTheCredentialProcess) {
   } catch (const duckdb::IOException& error) {
     EXPECT_TRUE(absl::StrContains(error.what(), "nope")) << error.what();
   }
+}
+
+TEST(CommandTest, StopsAHelperAtItsDeadlineAndDrainsBothOutputs) {
+  const auto started = std::chrono::steady_clock::now();
+  const auto slow = cloud::RunCommand("echo partial; exec sleep 30",
+                                      std::chrono::milliseconds{300});
+  EXPECT_EQ(slow.status, -1);
+  EXPECT_EQ(slow.out, "partial\n");
+  EXPECT_EQ(slow.err, "timed out after 300 ms");
+  EXPECT_LT(std::chrono::steady_clock::now() - started,
+            std::chrono::seconds{10});
+  const auto loud = cloud::RunCommand(
+    "head -c 300000 /dev/zero | tr '\\0' e >&2; "
+    "head -c 300000 /dev/zero | tr '\\0' o; exit 4",
+    std::chrono::seconds{60});
+  EXPECT_EQ(loud.status, 4);
+  EXPECT_EQ(loud.out, std::string(300000, 'o'));
+  EXPECT_EQ(loud.err, std::string(300000, 'e'));
 }
 
 TEST_F(AwsCredentialsTest, RefreshesExpiringIcebergSigV4Secrets) {

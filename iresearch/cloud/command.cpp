@@ -21,24 +21,99 @@
 #include "iresearch/cloud/command.hpp"
 
 #include <absl/cleanup/cleanup.h>
+#include <absl/functional/any_invocable.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/time/clock.h>
 #include <absl/time/time.h>
 #include <fcntl.h>
-#include <poll.h>
 #include <signal.h>
 #include <spawn.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include <array>
 #include <cerrno>
 #include <cstdlib>
+#include <iresearch/network/await.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/runtime/runtime.hpp>
+#include <utility>
 
 extern char** environ;
 
 namespace irs::cloud {
+namespace {
+
+struct Outputs {
+  struct Pipe {
+    asio_ns::posix::stream_descriptor descriptor;
+    std::string& sink;
+    bool open = true;
+  };
+
+  void Drain() {
+    for (auto& pipe : pipes) {
+      while (pipe.open) {
+        char buffer[4096];
+        const auto read =
+          ::read(pipe.descriptor.native_handle(), buffer, sizeof(buffer));
+        if (read > 0) {
+          pipe.sink.append(buffer, static_cast<size_t>(read));
+        } else if (read < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+          break;
+        } else if (read == 0 || errno != EINTR) {
+          pipe.open = false;
+        }
+      }
+    }
+  }
+
+  bool Open() const noexcept { return pipes[0].open || pipes[1].open; }
+
+  void Arm() {
+    for (auto& pipe : pipes) {
+      if (!pipe.open) {
+        continue;
+      }
+      ++waiting;
+      pipe.descriptor.async_wait(asio_ns::posix::descriptor_base::wait_read,
+                                 [this](const asio_ns::error_code&) {
+                                   Cancel();
+                                   if (--waiting == 0) {
+                                     Finish();
+                                   }
+                                 });
+    }
+    if (waiting == 0) {
+      Finish();
+    }
+  }
+
+  void Expire() {
+    expired = true;
+    Cancel();
+  }
+
+  void Cancel() {
+    for (auto& pipe : pipes) {
+      asio_ns::error_code ignored;
+      pipe.descriptor.cancel(ignored);
+    }
+  }
+
+  void Finish() {
+    done(expired ? asio_ns::error::operation_aborted : asio_ns::error_code{},
+         0);
+  }
+
+  std::array<Pipe, 2> pipes;
+  int waiting = 0;
+  bool expired = false;
+  absl::AnyInvocable<void(const asio_ns::error_code&, size_t)> done;
+};
+
+}  // namespace
 
 CommandResult RunCommand(std::string_view command,
                          std::chrono::milliseconds timeout) {
@@ -75,46 +150,42 @@ CommandResult RunCommand(std::string_view command,
   ::close(out[1]);
   ::close(err[1]);
   out[1] = err[1] = -1;
+  auto& io = Runtime::Get().IoPool().Next().Context();
+  Outputs outputs{
+    .pipes = {
+      {{.descriptor = {io, std::exchange(out[0], -1)}, .sink = result.out},
+       {.descriptor = {io, std::exchange(err[0], -1)}, .sink = result.err}}}};
+  for (auto& pipe : outputs.pipes) {
+    asio_ns::error_code ignored;
+    pipe.descriptor.non_blocking(true, ignored);
+  }
   const auto deadline = std::chrono::steady_clock::now() + timeout;
-  duckdb::TaskScheduler::BlockingScope blocking;
-  pollfd fds[] = {{out[0], POLLIN, 0}, {err[0], POLLIN, 0}};
-  std::string* sinks[] = {&result.out, &result.err};
-  int open = 2;
   bool timed_out = false;
-  while (open != 0) {
-    const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(
-      deadline - std::chrono::steady_clock::now());
-    if (left.count() <= 0) {
-      timed_out = true;
+  while (true) {
+    outputs.Drain();
+    if (!outputs.Open()) {
       break;
     }
-    const int ready = ::poll(fds, 2, static_cast<int>(left.count()));
-    if (ready < 0 && errno == EINTR) {
-      continue;
-    }
-    if (ready <= 0) {
-      timed_out = ready == 0;
+    timed_out = network::AwaitIo(
+                  io.get_executor(),
+                  [&](auto&& done) {
+                    outputs.done = std::forward<decltype(done)>(done);
+                    asio_ns::post(io, [&] { outputs.Arm(); });
+                  },
+                  [&] { outputs.Expire(); }, deadline)
+                  .timed_out;
+    if (timed_out) {
       break;
-    }
-    for (int i = 0; i != 2; ++i) {
-      if (fds[i].fd < 0 || fds[i].revents == 0) {
-        continue;
-      }
-      char buffer[4096];
-      const auto read = ::read(fds[i].fd, buffer, sizeof(buffer));
-      if (read > 0) {
-        sinks[i]->append(buffer, static_cast<size_t>(read));
-      } else if (read == 0 || errno != EINTR) {
-        fds[i].fd = -1;
-        --open;
-      }
     }
   }
   if (timed_out) {
     ::kill(pid, SIGKILL);
   }
   int status = 0;
-  while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+  {
+    duckdb::TaskScheduler::BlockingScope blocking;
+    while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+    }
   }
   if (timed_out) {
     result.status = -1;

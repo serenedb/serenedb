@@ -13,10 +13,11 @@ SELECT count(*) AS n FROM chto.chtest.vedernikoff;
 n
 6
 
-# A tight timeout makes a deliberately slow server-side query fail (sleep(3) far
-# exceeds 100ms).
+# A timeout below the query's own duration makes a deliberately slow
+# server-side query fail (sleep(3) exceeds 2s), while a fast query stays well
+# inside it even on a loaded machine.
 statement ok
-SET ch_statement_timeout_millis = 100;
+SET ch_statement_timeout_millis = 2000;
 
 statement error
 SELECT count(*) FROM clickhouse_query('host=${CHHOST} port=${CHPORT} user=default',

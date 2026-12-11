@@ -33,7 +33,7 @@ The `pg_config` view, which superusers can read, lists the same and how the serv
 
 ## Server Flags
 
-The `sdb_flags` table lists the command-line flags of the server, those `serenedb server --help` prints, in the columns of `pg_settings`: `setting` is the value the server runs with, `boot_val` the default, and `context` is always `postmaster`, since a flag changes only when the server restarts. The values of `auth_api_key` and `auth_bearer_token` show as `***`. SQL settings, the ones `SET` changes, are in `pg_settings` and `sdb_settings()`.
+The `sdb_flags` table lists the command-line flags of the server, those `serenedb server --help` prints, in the columns of `pg_settings`: `setting` is the value the server runs with, `boot_val` the default, and `context` is always `postmaster`, since a flag changes only when the server restarts. SQL settings, the ones `SET` changes, are in `pg_settings` and `sdb_settings()`.
 
 ## Platform
 

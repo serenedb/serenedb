@@ -29,7 +29,7 @@ At startup, the listener creates the tables that are missing, in the `public` sc
 
 ## Create a role for the collector
 
-With `Basic` authentication, the collector logs in to SereneDB as a role. Give it a role of its own that may insert into the OpenTelemetry tables:
+The collector logs in to SereneDB as a role. Give it a role of its own that may insert into the OpenTelemetry tables:
 
 <SqlLogicTest id="integrations/opentelemetry-collector/collector_role" />
 
@@ -95,7 +95,7 @@ service:
 - `otlp` receives OTLP from applications on every interface, over gRPC on port 4317 and over HTTP on port 4318.
 - `memory_limiter` makes the collector refuse data while it is short of memory. Keep it first when you add processors.
 - `otlp_http/serenedb` sends to the SereneDB listener at `endpoint` and merges the data into large exports, as [Batching](#batching) describes.
-- `basic_auth/serenedb` logs in as `otel_collector`, with the password from the `SERENEDB_PASSWORD` environment variable. [Authentication](#authentication) describes the other ways to log in.
+- `basic_auth/serenedb` logs in as `otel_collector`, with the password from the `SERENEDB_PASSWORD` environment variable. [Authentication](#authentication) shows how to log in without this extension.
 - Each pipeline, one per signal, passes data from the receiver through the processor to the exporter.
 
 The exporter adds `/v1/logs`, `/v1/traces` or `/v1/metrics` to `endpoint`. So `endpoint` holds only the scheme, host and port. With a path, such as `http://serenedb:4318/otlp`, the exporter sends to `/otlp/v1/logs`, which SereneDB answers with `404`. To set the full URL of one signal, use `logs_endpoint`, `traces_endpoint` or `metrics_endpoint`.
@@ -114,23 +114,21 @@ A table the collector sends nothing to has no rows, and its `newest` is `NULL`. 
 
 Every request needs an `Authorization` header, from the local machine too. A request without one, or with credentials that fail, gets `401`.
 
-`Basic` takes a role and its password. The server's [client authentication rules](../security/client_authentication.md) decide the login as they decide a `psql` login, and with the default rules the collector's role logs in with its password. Over HTTP, the rule must use `trust`, `cert` or a password method, or the login fails with `401`.
+The header carries a role and its password: `Basic` followed by the base64 encoding of `<role>:<password>`. The server's [client authentication rules](../security/client_authentication.md) decide the login as they decide a `psql` login, and with the default rules the collector's role logs in with its password.
 
-The `basic_auth` extension is part of the contrib and k8s distributions of the collector. A collector without it, such as the core distribution, sends the header with the exporter's `headers`: `Basic` followed by the base64 encoding of `otel_collector:<password>`.
-
-`Bearer` and `ApiKey` need no role: a request with them acts as the `postgres` superuser. For `Bearer`, start the server with `--auth_bearer_token=<token>`, and send the token with `headers`:
+The `basic_auth` extension sends this header. It is part of the contrib and k8s distributions of the collector. A collector without it, such as the core distribution, sends the header with the exporter's `headers`:
 
 ```yaml
 exporters:
   otlp_http/serenedb:
     endpoint: http://serenedb:4318
     headers:
-      Authorization: "Bearer ${env:SERENEDB_TOKEN}"
+      Authorization: "Basic ${env:SERENEDB_CREDENTIALS}"
 ```
 
-For `ApiKey`, start the server with `--auth_api_key=<id>:<key>`, and send `ApiKey` followed by the base64 encoding of `<id>:<key>`.
+`SERENEDB_CREDENTIALS` holds the base64 encoding of `otel_collector:<password>`. SereneDB also accepts `Bearer` and `ApiKey` in place of `Basic`, with the same value.
 
-These headers carry the password, token or key readable to anyone on the network, so expose the listener only over `https://` or on a trusted network. An `https://` listener takes its certificate from `--tls_cert` and `--tls_key`. Point the exporter at it, with the CA that signed the certificate:
+The header carries the password readable to anyone on the network, so expose the listener only over `https://` or on a trusted network. An `https://` listener takes its certificate from `--tls_cert` and `--tls_key`. Point the exporter at it, with the CA that signed the certificate:
 
 ```yaml
 exporters:

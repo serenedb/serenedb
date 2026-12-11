@@ -35,6 +35,7 @@
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <ranges>
 #include <vector>
 
 #include "catalog/base_catalog.h"
@@ -45,6 +46,26 @@
 
 namespace sdb::catalog {
 namespace {
+
+const duckdb::CatalogEntry* SkipOthersPending(duckdb::CatalogEntry* head,
+                                              duckdb::transaction_t own) {
+  while (head && head->timestamp >= duckdb::TRANSACTION_ID_START &&
+         head->timestamp != own) {
+    head = head->HasChild() ? &head->Child() : nullptr;
+  }
+  return head;
+}
+
+void ThrowIfDeleted(const duckdb::CatalogEntry* head,
+                    const duckdb::Identifier& name) {
+  if (!head || head->deleted) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_T_R_SERIALIZATION_FAILURE),
+      ERR_MSG("Failed to commit: Could not commit creation of dependency, "
+              "subject \"",
+              name.GetIdentifierName(), "\" has been deleted"));
+  }
+}
 
 bool Dropped(duckdb::AttachedDatabase& database) {
   auto& catalog = database.GetCatalog();
@@ -445,6 +466,23 @@ void OidIndex::VisitNewest(
   }
 }
 
+void OidIndex::VisitSettled(
+  duckdb::transaction_t own, duckdb::idx_t oid,
+  absl::FunctionRef<void(EntrySet&, const duckdb::Identifier&)> visit) {
+  absl::ReaderMutexLock lock{&_mutex};
+  const auto it = _slots.find(oid);
+  if (it == _slots.end()) {
+    return;
+  }
+  for (const auto& slot : it->second | std::views::reverse) {
+    if (slot.set->Settles(own, slot.name, oid)) {
+      visit(*slot.set, slot.name);
+      return;
+    }
+  }
+  visit(*it->second.back().set, it->second.back().name);
+}
+
 void OidIndex::CheckCreated(const duckdb::SnapshotView& view,
                             const duckdb::CatalogEntry& version) {
   const bool columns = ReadsColumns(version);
@@ -501,19 +539,27 @@ void OidIndex::CheckCreated(const duckdb::SnapshotView& view,
 void OidIndex::CheckLive(const duckdb::SnapshotView& view, duckdb::idx_t oid,
                          bool columns) {
   bool indexed = false;
-  VisitNewest(oid, [&](EntrySet& set, const duckdb::Identifier& name) {
-    indexed = true;
-    set.CheckSubjectLive(view, name, oid, 0, columns);
-  });
+  VisitSettled(view.transaction_id, oid,
+               [&](EntrySet& set, const duckdb::Identifier& name) {
+                 indexed = true;
+                 set.CheckSubjectLive(view, name, oid, 0, columns);
+               });
   if (indexed) {
     return;
   }
   if (const auto owners = OwnersOf(oid); !owners.empty()) {
     const auto owner = owners.back();
-    VisitNewest(owner, [&](EntrySet& set, const duckdb::Identifier& name) {
-      set.CheckSubjectLive(view, name, owner, oid, false);
-    });
+    VisitSettled(view.transaction_id, owner,
+                 [&](EntrySet& set, const duckdb::Identifier& name) {
+                   set.CheckSubjectLive(view, name, owner, oid, false);
+                 });
   }
+}
+
+void OidIndex::CheckExists(duckdb::transaction_t own, duckdb::idx_t oid) {
+  VisitSettled(own, oid, [&](EntrySet& set, const duckdb::Identifier& name) {
+    set.CheckSubjectExists(own, name, oid);
+  });
 }
 
 void OidIndex::CheckChangedParts(const duckdb::SnapshotView& view,
@@ -578,23 +624,42 @@ EntrySet::~EntrySet() {
   _oids.Forget(*this, indexed);
 }
 
+bool EntrySet::Settles(duckdb::transaction_t own,
+                       const duckdb::Identifier& name, duckdb::idx_t oid) {
+  absl::ReaderMutexLock lock{&_mutex};
+  const auto it = _entries.find(name);
+  const auto* head =
+    it == _entries.end() ? nullptr : SkipOthersPending(it->second.get(), own);
+  return head && head->oid == oid;
+}
+
+void EntrySet::CheckSubjectExists(duckdb::transaction_t own,
+                                  const duckdb::Identifier& name,
+                                  duckdb::idx_t oid) {
+  absl::ReaderMutexLock lock{&_mutex};
+  const auto it = _entries.find(name);
+  const auto* head =
+    it == _entries.end() ? nullptr : SkipOthersPending(it->second.get(), own);
+  if (head && head->timestamp >= duckdb::TRANSACTION_ID_START) {
+    return;
+  }
+  ThrowIfDeleted(head && head->oid == oid ? head : nullptr, name);
+}
+
 void EntrySet::CheckSubjectLive(const duckdb::SnapshotView& view,
                                 const duckdb::Identifier& name,
                                 duckdb::idx_t oid, duckdb::idx_t part,
                                 bool columns) {
   absl::ReaderMutexLock lock{&_mutex};
   const auto it = _entries.find(name);
-  const auto* head = it == _entries.end() ? nullptr : it->second.get();
+  const auto* head =
+    it == _entries.end()
+      ? nullptr
+      : SkipOthersPending(it->second.get(), view.transaction_id);
   if (head && head->timestamp >= duckdb::TRANSACTION_ID_START) {
     return;
   }
-  if (!head || head->deleted) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_T_R_SERIALIZATION_FAILURE),
-      ERR_MSG("Failed to commit: Could not commit creation of dependency, "
-              "subject \"",
-              name.GetIdentifierName(), "\" has been deleted"));
-  }
+  ThrowIfDeleted(head, name);
   if (head->oid != oid) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_T_R_SERIALIZATION_FAILURE),

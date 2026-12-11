@@ -197,8 +197,9 @@ void duckdb::RegisterPostgresScannerExtension(ExtensionLoader &loader) {
 	                          "Takes priority over the PGOAUTHTOKEN environment variable",
 	                          LogicalType::VARCHAR, Value(), nullptr, SetScope::SESSION);
 	config.AddExtensionOption("pg_use_text_protocol",
-	                          "Whether or not to use TEXT protocol to read data. This is slower, but provides better "
-	                          "compatibility with non-Postgres systems",
+	                          "Whether or not to use the TEXT protocol: reads use plain queries and writes use INSERT "
+	                          "statements instead of COPY. This is slower, but provides better compatibility with "
+	                          "non-Postgres systems",
 	                          LogicalType::BOOLEAN, Value::BOOLEAN(false));
 	config.AddExtensionOption(
 	    "pg_use_information_schema_introspection",

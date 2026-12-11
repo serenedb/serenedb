@@ -1,4 +1,5 @@
 #include "iresearch/postgres/storage/postgres_insert.hpp"
+#include "iresearch/pg/serialize.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
@@ -38,6 +39,7 @@ class PostgresInsertCopyGlobalState : public GlobalSinkState {
 public:
 	explicit PostgresInsertCopyGlobalState(ClientContext &context, PostgresTableEntry &table, PostgresCopyFormat format)
 	    : table(table), insert_count(0), format(format) {
+		copy_state.remote_types = table.GetRemoteTypes();
 	}
 
 	PostgresTableEntry &table;
@@ -57,17 +59,32 @@ public:
 
 class PostgresInsertPlainGlobalState : public GlobalSinkState {
 public:
-	explicit PostgresInsertPlainGlobalState(ClientContext &context, PostgresTableEntry &table,
-	                                        const vector<LogicalType> &varchar_types)
-	    : table(table), insert_count(0) {
-		varchar_chunk.Initialize(context, varchar_types);
+	explicit PostgresInsertPlainGlobalState(PostgresTableEntry &table) : table(table), insert_count(0) {
 	}
 
 	PostgresTableEntry &table;
-	DataChunk varchar_chunk;
 	idx_t insert_count;
 	string base_insert_query;
-	string insert_values;
+	unique_ptr<irs::pg::SerializationContext> serialization;
+	unique_ptr<irs::pg::ChunkSerializer> serializer;
+	message::Buffer values {1 << 16, 1 << 24};
+	size_t flushed = 0;
+
+	size_t Pending() const {
+		return values.TotalCommitted() - flushed;
+	}
+
+	void Flush(ClientContext &context, PostgresConnection &connection) {
+		string query = base_insert_query;
+		query.reserve(query.size() + Pending());
+		for (const auto piece : values.Written()) {
+			query.append(reinterpret_cast<const char *>(piece.data()), piece.size());
+		}
+		query.pop_back();
+		flushed = values.TotalCommitted();
+		values.Clear();
+		connection.Execute(context, query);
+	}
 };
 
 unique_ptr<GlobalSinkState> PostgresInsert::GetGlobalSinkStateCopy(ClientContext &context) const {
@@ -104,8 +121,7 @@ unique_ptr<GlobalSinkState> PostgresInsert::GetGlobalSinkStatePlain(ClientContex
 	} else {
 		insert_table = &table.get_mutable()->Cast<PostgresTableEntry>();
 	}
-	vector<LogicalType> insert_types(insert_table->GetColumns().LogicalColumnCount(), LogicalType::VARCHAR);
-	auto result = make_uniq<PostgresInsertPlainGlobalState>(context, *insert_table, insert_types);
+	auto result = make_uniq<PostgresInsertPlainGlobalState>(*insert_table);
 	result->base_insert_query = GetBaseInsertQuery(*insert_table);
 	return std::move(result);
 }
@@ -133,129 +149,25 @@ SinkResultType PostgresInsert::SinkCopy(ExecutionContext &context, DataChunk &ch
 	return SinkResultType::NEED_MORE_INPUT;
 }
 
-static void PostgresCastBlob(const Vector &input, Vector &result, idx_t count) {
-	static constexpr const char *HEX_TABLE = "0123456789ABCDEF";
-	auto input_data = FlatVector::GetData<string_t>(input);
-	auto result_data = FlatVector::GetDataMutable<string_t>(result);
-	for (idx_t r = 0; r < count; r++) {
-		if (FlatVector::IsNull(input, r)) {
-			FlatVector::SetNull(result, r, true);
-			continue;
-		}
-		auto blob_data = const_data_ptr_cast(input_data[r].GetData());
-		auto blob_size = input_data[r].GetSize();
-		if (blob_size == 0) {
-			result_data[r] = StringVector::AddString(result, "''");
-			continue;
-		}
-		string result_blob = "'\\x";
-		for (idx_t b = 0; b < blob_size; b++) {
-			auto blob_entry = blob_data[b];
-			auto byte_a = blob_entry >> 4;
-			auto byte_b = blob_entry & 0x0F;
-			result_blob += string(1, HEX_TABLE[byte_a]);
-			result_blob += string(1, HEX_TABLE[byte_b]);
-		}
-		result_blob += "'::BYTEA";
-		result_data[r] = StringVector::AddString(result, result_blob);
-	}
-}
-
 SinkResultType PostgresInsert::SinkPlain(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input) const {
 	static constexpr const idx_t INSERT_FLUSH_SIZE = 8000;
 
 	auto &gstate = input.global_state.Cast<PostgresInsertPlainGlobalState>();
-	auto &transaction = PostgresTransaction::Get(context.client, gstate.table.catalog);
-	auto &con = transaction.GetConnection();
-	// cast to varchar
-	D_ASSERT(chunk.ColumnCount() == gstate.varchar_chunk.ColumnCount());
-	chunk.Flatten();
-	gstate.varchar_chunk.Reset();
-	for (idx_t c = 0; c < chunk.ColumnCount(); c++) {
-		switch (chunk.data[c].GetType().id()) {
-		case LogicalTypeId::BLOB:
-			PostgresCastBlob(chunk.data[c], gstate.varchar_chunk.data[c], chunk.size());
-			break;
-		case LogicalTypeId::TIMESTAMP_TZ: {
-			Vector timestamp_vector(LogicalType::TIMESTAMP);
-			timestamp_vector.Reinterpret(chunk.data[c]);
-			VectorOperations::Cast(context.client, timestamp_vector, gstate.varchar_chunk.data[c], chunk.size());
-			break;
-		}
-		default:
-			VectorOperations::Cast(context.client, chunk.data[c], gstate.varchar_chunk.data[c], chunk.size());
-			break;
-		}
+	if (!gstate.serializer) {
+		gstate.serialization = make_uniq<irs::pg::SerializationContext>();
+		irs::pg::FillContext(context.client, *gstate.serialization);
+		irs::pg::SetCopyCsv(*gstate.serialization, ',', '\'', '\'', "NULL", "", false);
+		const vector<irs::pg::VarFormat> formats(chunk.ColumnCount(), irs::pg::VarFormat::CopyCsvQuoted);
+		gstate.serializer =
+		    make_uniq<irs::pg::ChunkSerializer>(chunk.GetTypes(), formats, *gstate.serialization);
 	}
-	gstate.varchar_chunk.SetChildCardinality(chunk.size());
-	// for each column type check if we need to add quotes or not
-	vector<bool> add_quotes;
-	for (idx_t c = 0; c < chunk.ColumnCount(); c++) {
-		const auto &type = chunk.data[c].GetType();
-		bool add_quotes_for_type = true;
-		switch (type.id()) {
-		case LogicalTypeId::BOOLEAN:
-		case LogicalTypeId::TINYINT:
-		case LogicalTypeId::SMALLINT:
-		case LogicalTypeId::INTEGER:
-		case LogicalTypeId::BIGINT:
-		case LogicalTypeId::UTINYINT:
-		case LogicalTypeId::USMALLINT:
-		case LogicalTypeId::UINTEGER:
-		case LogicalTypeId::UBIGINT:
-		case LogicalTypeId::FLOAT:
-		case LogicalTypeId::DOUBLE:
-			add_quotes_for_type = type.HasAlias();
-			break;
-		case LogicalTypeId::BLOB:
-			add_quotes_for_type = false;
-			break;
-		case LogicalTypeId::ARRAY:
-		case LogicalTypeId::LIST:
-		case LogicalTypeId::STRUCT:
-			if (!type.HasAlias() || !PostgresUtils::IsBuiltinType(type)) {
-				throw InvalidInputException(
-				    "Insertion of '%s' columns is not supported with compatibility mode enabled "
-				    "('pg_use_text_protocol' option)",
-				    type.ToString());
-			}
-			break;
-		default:
-			break;
-		}
-		add_quotes.push_back(add_quotes_for_type);
-	}
-
-	// generate INSERT INTO statements
-	for (idx_t r = 0; r < chunk.size(); r++) {
-		if (!gstate.insert_values.empty()) {
-			gstate.insert_values += ", ";
-		}
-		gstate.insert_values += "(";
-		for (idx_t c = 0; c < gstate.varchar_chunk.ColumnCount(); c++) {
-			if (c > 0) {
-				gstate.insert_values += ", ";
-			}
-			if (FlatVector::IsNull(gstate.varchar_chunk.data[c], r)) {
-				gstate.insert_values += "NULL";
-			} else {
-				auto data = FlatVector::GetDataMutable<string_t>(gstate.varchar_chunk.data[c]);
-				if (add_quotes[c]) {
-					gstate.insert_values += PostgresUtils::WriteLiteral(data[r].GetString());
-				} else {
-					gstate.insert_values += data[r].GetString();
-				}
-			}
-		}
-		gstate.insert_values += ")";
-		if (gstate.insert_values.size() >= INSERT_FLUSH_SIZE) {
-			// perform the actual insert
-			con.Execute(context.client, gstate.base_insert_query + gstate.insert_values);
-			// reset the to-be-inserted values
-			gstate.insert_values = string();
-		}
-	}
+	gstate.serializer->Write(gstate.values, *gstate.serialization, chunk, 0, chunk.size(),
+	                         {.delimited = true, .before = "(", .after = "),"});
 	gstate.insert_count += chunk.size();
+	if (gstate.Pending() >= INSERT_FLUSH_SIZE) {
+		auto &transaction = PostgresTransaction::Get(context.client, gstate.table.catalog);
+		gstate.Flush(context.client, transaction.GetConnection());
+	}
 	return SinkResultType::NEED_MORE_INPUT;
 }
 
@@ -279,11 +191,9 @@ SinkFinalizeType PostgresInsert::FinalizeCopy(Pipeline &pipeline, Event &event, 
 SinkFinalizeType PostgresInsert::FinalizePlain(Pipeline &pipeline, Event &event, ClientContext &context,
                                                OperatorSinkFinalizeInput &input) const {
 	auto &gstate = input.global_state.Cast<PostgresInsertPlainGlobalState>();
-	if (!gstate.insert_values.empty()) {
-		// perform the final insert
+	if (gstate.Pending() != 0) {
 		auto &transaction = PostgresTransaction::Get(context, gstate.table.catalog);
-		auto &con = transaction.GetConnection();
-		con.Execute(context, gstate.base_insert_query + gstate.insert_values);
+		gstate.Flush(context, transaction.GetConnection());
 	}
 	return SinkFinalizeType::READY;
 }

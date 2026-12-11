@@ -215,7 +215,7 @@ pg_statement_timeout_millis	NULL	Postgres statement timeout in milliseconds to s
 pg_use_binary_copy	on	Whether or not to use BINARY copy to read data
 pg_use_ctid_scan	on	Whether or not to parallelize scanning using table ctids
 pg_use_information_schema_introspection	off	Use SQL-standard information_schema views for ATTACH-time schema discovery instead of pg_catalog.For compatibility with pg protocol compatible databases like spanner, cockroach, redshift, ...
-pg_use_text_protocol	off	Whether or not to use TEXT protocol to read data. This is slower, but provides better compatibility with non-Postgres systems
+pg_use_text_protocol	off	Whether or not to use the TEXT protocol: reads use plain queries and writes use INSERT statements instead of COPY. This is slower, but provides better compatibility with non-Postgres systems
 pin_threads	auto	Whether to pin threads to cores. Linux only, and the default is AUTO. AUTO means the setting is on when there are more than 64 cores.
 pivot_filter_threshold	20	The threshold determining when a dedicated pivot operator switches from using filtered aggregates to LIST.
 pivot_limit	100000	The maximum number of pivot columns in a pivot statement.
@@ -547,7 +547,7 @@ pg_statement_timeout_millis	NULL	Postgres statement timeout in milliseconds to s
 pg_use_binary_copy	on	Whether or not to use BINARY copy to read data
 pg_use_ctid_scan	on	Whether or not to parallelize scanning using table ctids
 pg_use_information_schema_introspection	off	Use SQL-standard information_schema views for ATTACH-time schema discovery instead of pg_catalog.For compatibility with pg protocol compatible databases like spanner, cockroach, redshift, ...
-pg_use_text_protocol	off	Whether or not to use TEXT protocol to read data. This is slower, but provides better compatibility with non-Postgres systems
+pg_use_text_protocol	off	Whether or not to use the TEXT protocol: reads use plain queries and writes use INSERT statements instead of COPY. This is slower, but provides better compatibility with non-Postgres systems
 pin_threads	auto	Whether to pin threads to cores. Linux only, and the default is AUTO. AUTO means the setting is on when there are more than 64 cores.
 pivot_filter_threshold	20	The threshold determining when a dedicated pivot operator switches from using filtered aggregates to LIST.
 pivot_limit	100000	The maximum number of pivot columns in a pivot statement.

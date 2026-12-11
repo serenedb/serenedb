@@ -10,6 +10,7 @@
 #include "iresearch/parser/constraints/unique_constraint.hpp"
 #include "iresearch/postgres/postgres_filter_pushdown.hpp"
 #include "iresearch/postgres/postgres_scanner.hpp"
+#include "iresearch/pg/serialize.hpp"
 #include "iresearch/pg/types/mapping.hpp"
 
 namespace duckdb {
@@ -117,8 +118,12 @@ static bool CopyRequiresText(const LogicalType &type, const PostgresType &pg_typ
 			return false;
 		}
 		auto &child_type = ListType::GetChildType(type);
-		return (child_type.id() != LogicalTypeId::LIST && pg_type.children[0].oid != irs::pg::Type2Oid(child_type)) ||
-		       CopyRequiresText(child_type, pg_type.children[0]);
+		if (child_type.id() != LogicalTypeId::LIST &&
+		    (pg_type.children[0].oid == 0 ||
+		     (child_type.id() == LogicalTypeId::STRUCT && irs::pg::Type2Oid(child_type) == irs::pg::kRecord))) {
+			return true;
+		}
+		return CopyRequiresText(child_type, pg_type.children[0]);
 	}
 	case LogicalTypeId::STRUCT: {
 		if (const auto oid = irs::pg::Type2Oid(type); oid != irs::pg::kRecord) {
@@ -126,11 +131,13 @@ static bool CopyRequiresText(const LogicalType &type, const PostgresType &pg_typ
 		}
 		auto &children = StructType::GetChildTypes(type);
 		if (pg_type.children.size() != children.size()) {
-			return !pg_type.children.empty();
+			return true;
 		}
 		for (idx_t c = 0; c < children.size(); c++) {
-			if (pg_type.children[c].oid != irs::pg::Type2Oid(children[c].second) ||
-			    CopyRequiresText(children[c].second, pg_type.children[c])) {
+			auto &child_type = children[c].second;
+			if (pg_type.children[c].oid == 0 ||
+			    (child_type.id() == LogicalTypeId::STRUCT && irs::pg::Type2Oid(child_type) == irs::pg::kRecord) ||
+			    CopyRequiresText(child_type, pg_type.children[c])) {
 				return true;
 			}
 		}
@@ -139,6 +146,24 @@ static bool CopyRequiresText(const LogicalType &type, const PostgresType &pg_typ
 	default:
 		return false;
 	}
+}
+
+static irs::pg::RemoteType ToRemoteType(const PostgresType &pg_type) {
+	irs::pg::RemoteType result {.oid = static_cast<uint32_t>(pg_type.oid)};
+	result.children.reserve(pg_type.children.size());
+	for (auto &child : pg_type.children) {
+		result.children.push_back(ToRemoteType(child));
+	}
+	return result;
+}
+
+std::vector<irs::pg::RemoteType> PostgresTableEntry::GetRemoteTypes() const {
+	std::vector<irs::pg::RemoteType> result;
+	result.reserve(postgres_types.size());
+	for (auto &pg_type : postgres_types) {
+		result.push_back(ToRemoteType(pg_type));
+	}
+	return result;
 }
 
 PostgresCopyFormat PostgresTableEntry::GetCopyFormat(ClientContext &context) {

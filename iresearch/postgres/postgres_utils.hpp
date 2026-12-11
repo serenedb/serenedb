@@ -15,6 +15,7 @@
 #include "iresearch/main/secret/secret_manager.hpp"
 
 namespace irs::pg {
+struct RemoteType;
 struct SerializationContext;
 class ChunkSerializer;
 } // namespace irs::pg
@@ -64,6 +65,7 @@ struct PostgresCopyState {
 	string null_byte_replacement;
 	unique_ptr<irs::pg::SerializationContext> context;
 	unique_ptr<irs::pg::ChunkSerializer> serializer;
+	std::vector<irs::pg::RemoteType> remote_types;
 	vector<int32_t> srids;
 	DataChunk wire;
 	bool header = false;

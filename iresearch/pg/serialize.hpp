@@ -95,11 +95,17 @@ struct SerializationSettings {
   duckdb::ByteSet csv_specials;
 };
 
+struct RemoteType {
+  uint32_t oid = 0;
+  std::vector<RemoteType> children;
+};
+
 struct SerializationContext : SerializationSettings {
   duckdb::message::Writer* writer = nullptr;
   std::unique_ptr<SerializationCaches> caches;
   std::vector<duckdb::RecursiveUnifiedVectorFormat> decoded;
   duckdb::idx_t decoded_begin = 0;
+  const RemoteType* remote = nullptr;
 };
 
 inline constexpr size_t kMaxMessageSize = std::numeric_limits<int32_t>::max();
@@ -176,7 +182,8 @@ class ChunkSerializer {
  public:
   ChunkSerializer(std::span<const duckdb::LogicalType> types,
                   std::span<const VarFormat> formats,
-                  SerializationContext& context);
+                  SerializationContext& context,
+                  std::span<const RemoteType> remote = {});
   ~ChunkSerializer();
 
   void Write(duckdb::message::Buffer& out, SerializationContext& context,
@@ -214,6 +221,7 @@ class ChunkSerializer {
   std::vector<duckdb::TextRenderedColumn> _rendered;
   duckdb::vector<duckdb::TextColumn> _text;
   std::vector<std::vector<ScratchField>> _fields;
+  std::vector<RemoteType> _remote;
   duckdb::TextRows _rows;
   duckdb::message::Buffer _scratch{1 << 10, 1 << 20};
 };

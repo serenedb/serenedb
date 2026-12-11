@@ -297,6 +297,7 @@ LogicalType PostgresUtils::TypeToLogicalType(optional_ptr<PostgresTransaction> t
 			child_pg_type = std::move(new_pg_type);
 			child_type = LogicalType::LIST(child_type);
 		}
+		postgres_type.oid = builtin ? static_cast<idx_t>(builtin->oid) : 0;
 		postgres_type.children.push_back(std::move(child_pg_type));
 		return LogicalType::LIST(child_type);
 	}
@@ -460,6 +461,8 @@ PostgresType PostgresUtils::CreateEmptyPostgresType(const LogicalType &type) {
 		auto &child_type = ListType::GetChildType(type);
 		if (child_type.id() != LogicalTypeId::LIST && SupportedPostgresOid(child_type)) {
 			child_pg_type.oid = ToPostgresOid(child_type);
+		} else if (child_type.id() != LogicalTypeId::LIST && IsBuiltinType(child_type)) {
+			child_pg_type.oid = irs::pg::CatalogTypeOid(child_type);
 		}
 		result.children.push_back(std::move(child_pg_type));
 		break;

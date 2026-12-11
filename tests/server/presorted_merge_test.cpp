@@ -99,6 +99,19 @@ class FailingInput final : public duckdb::PresortedMergeInput {
   };
 };
 
+void Partition(duckdb::PresortedMerge& merge, idx_t inputs,
+               idx_t max_partitions) {
+  auto state = merge.BeginPartition(max_partitions);
+  for (idx_t i = 0; i != inputs; ++i) {
+    merge.Sample(state, i);
+  }
+  merge.Split(state);
+  for (idx_t i = 0; i != inputs; ++i) {
+    merge.Locate(state, i);
+  }
+  merge.EndPartition(state);
+}
+
 struct Key {
   duckdb::LogicalType type;
   duckdb::OrderType order = duckdb::OrderType::ASCENDING;
@@ -258,12 +271,8 @@ class PresortedMergeTest : public ::testing::Test {
     std::vector<duckdb::PresortedRun> runs;
     for (idx_t p = 0; p != merge.PartitionCount(); ++p) {
       duckdb::vector<duckdb::PresortedRun> part;
-      duckdb::optional_idx unsorted;
-      const auto state = merge.BeginMerge(p);
-      EXPECT_TRUE(merge.Merge(
-        *state, part, std::numeric_limits<idx_t>::max(), [] { return true; },
-        unsorted));
-      EXPECT_FALSE(unsorted.IsValid());
+      auto state = merge.BeginMerge(p);
+      state.Merge(part, std::numeric_limits<idx_t>::max());
       runs.insert(runs.end(), part.begin(), part.end());
     }
     return runs;
@@ -273,7 +282,7 @@ class PresortedMergeTest : public ::testing::Test {
              idx_t partitions) {
     inputs = SortEach(keys, inputs);
     const auto merge = MakeMerge(keys, inputs);
-    merge->Partition(partitions);
+    Partition(*merge, inputs.size(), partitions);
     EXPECT_LE(merge->PartitionCount(), std::max<idx_t>(partitions, 1));
     EXPECT_EQ(Expected(keys, inputs), Expand(MergeAll(*merge)));
   }
@@ -395,7 +404,7 @@ TEST_F(PresortedMergeTest, LongRunsAreNotReadRowByRow) {
   }
   std::vector<duckdb::shared_ptr<ValuesInput>> sources;
   const auto merge = MakeMerge(keys, inputs, &sources);
-  merge->Partition(1);
+  Partition(*merge, inputs.size(), 1);
   const auto runs = MergeAll(*merge);
   EXPECT_EQ(Expected(keys, inputs), Expand(runs));
   EXPECT_GE(9, runs.size());
@@ -411,85 +420,28 @@ TEST_F(PresortedMergeTest, ManyAndEmptyInputs) {
   Check(keys, one, 4);
 }
 
-TEST_F(PresortedMergeTest, UnsortedInputsAreReported) {
-  const std::vector<Key> keys{{duckdb::LogicalType::BIGINT}};
-  const auto check = [&](std::vector<std::vector<Row>> inputs, idx_t partitions,
-                         idx_t bad) {
-    const auto merge = MakeMerge(keys, inputs);
-    merge->Partition(partitions);
-    duckdb::optional_idx unsorted;
-    bool failed = false;
-    for (idx_t p = 0; p != merge->PartitionCount() && !failed; ++p) {
-      duckdb::vector<duckdb::PresortedRun> runs;
-      const auto state = merge->BeginMerge(p);
-      failed = !merge->Merge(
-        *state, runs, std::numeric_limits<idx_t>::max(), [] { return true; },
-        unsorted);
-    }
-    ASSERT_TRUE(failed);
-    EXPECT_EQ(bad, unsorted.GetIndex());
-  };
-  std::vector<std::vector<Row>> inside(2);
-  for (int64_t r = 0; r != 100; ++r) {
-    inside[0].push_back({duckdb::Value::BIGINT(r)});
-    inside[1].push_back({duckdb::Value::BIGINT(r == 50 ? 0 : r)});
-  }
-  check(inside, 1, 1);
-  std::vector<std::vector<Row>> across(2);
-  for (int64_t r = 0; r != 5000; ++r) {
-    across[0].push_back({duckdb::Value::BIGINT(r)});
-    across[1].push_back(
-      {duckdb::Value::BIGINT(r == STANDARD_VECTOR_SIZE ? 1 : r)});
-  }
-  check(across, 1, 1);
-  std::vector<std::vector<Row>> descending(2);
-  for (int64_t r = 0; r != 40000; ++r) {
-    descending[0].push_back({duckdb::Value::BIGINT(r)});
-    descending[1].push_back({duckdb::Value::BIGINT(40000 - r)});
-  }
-  check(descending, 8, 1);
-}
-
-TEST_F(PresortedMergeTest, InterruptStopsTheMerge) {
-  const std::vector<Key> keys{{duckdb::LogicalType::BIGINT}};
-  const auto merge =
-    MakeMerge(keys, SortEach(keys, RandomInputs(keys, 3, 3000, 100, 3)));
-  merge->Partition(1);
-  duckdb::optional_idx unsorted;
-  duckdb::vector<duckdb::PresortedRun> runs;
-  const auto state = merge->BeginMerge(0);
-  EXPECT_FALSE(merge->Merge(
-    *state, runs, std::numeric_limits<idx_t>::max(), [] { return false; },
-    unsorted));
-  EXPECT_FALSE(unsorted.IsValid());
-}
-
 TEST_F(PresortedMergeTest, MergingInStepsGivesTheSameOrder) {
   const std::vector<Key> keys{{duckdb::LogicalType::VARCHAR},
                               {duckdb::LogicalType::BIGINT}};
   const auto inputs = SortEach(keys, RandomInputs(keys, 5, 1500, 30, 21));
   const auto merge = MakeMerge(keys, inputs);
-  merge->Partition(3);
+  Partition(*merge, inputs.size(), 3);
   ASSERT_LT(1, merge->PartitionCount());
-  duckdb::optional_idx unsorted;
   for (const idx_t step : {idx_t{1}, idx_t{3}, idx_t{2048}}) {
     SCOPED_TRACE(step);
     std::vector<duckdb::PresortedRun> runs;
     for (idx_t p = 0; p != merge->PartitionCount(); ++p) {
-      const auto state = merge->BeginMerge(p);
-      while (!state->Done()) {
+      auto state = merge->BeginMerge(p);
+      while (!state.Done()) {
         duckdb::vector<duckdb::PresortedRun> chunk;
-        ASSERT_TRUE(
-          merge->Merge(*state, chunk, step, [] { return true; }, unsorted));
+        state.Merge(chunk, step);
         ASSERT_LE(chunk.size(), step);
         runs.insert(runs.end(), chunk.begin(), chunk.end());
       }
       duckdb::vector<duckdb::PresortedRun> none;
-      EXPECT_TRUE(
-        merge->Merge(*state, none, step, [] { return true; }, unsorted));
+      state.Merge(none, step);
       EXPECT_TRUE(none.empty());
     }
-    EXPECT_FALSE(unsorted.IsValid());
     EXPECT_EQ(Expected(keys, inputs), Expand(runs));
   }
 }
@@ -506,19 +458,19 @@ TEST_F(PresortedMergeTest, PartitionStepsInAnyOrderCutLikePartition) {
     std::mt19937_64 gen{seed};
     SCOPED_TRACE(seed);
     const auto serial = MakeMerge(keys, inputs);
-    serial->Partition(16);
+    Partition(*serial, inputs.size(), 16);
     const auto stepped = MakeMerge(keys, inputs);
-    const auto state = stepped->BeginPartition(16);
+    auto state = stepped->BeginPartition(16);
     absl::c_shuffle(order, gen);
     for (const auto i : order) {
-      stepped->Sample(*state, i);
+      stepped->Sample(state, i);
     }
-    stepped->Split(*state);
+    stepped->Split(state);
     absl::c_shuffle(order, gen);
     for (const auto i : order) {
-      stepped->Locate(*state, i);
+      stepped->Locate(state, i);
     }
-    stepped->EndPartition(*state);
+    stepped->EndPartition(state);
     ASSERT_EQ(serial->PartitionCount(), stepped->PartitionCount());
     ASSERT_LT(1, stepped->PartitionCount());
     std::vector<idx_t> taken(inputs.size());
@@ -555,7 +507,7 @@ TEST_F(PresortedMergeTest, FailedReadStopsPartition) {
                             duckdb::OrderByNullType::NULLS_LAST}},
     std::move(sources)};
   try {
-    merge.Partition(8);
+    Partition(merge, inputs.size() + 1, 8);
     ADD_FAILURE() << "the partition read every input";
   } catch (const std::exception& e) {
     EXPECT_NE(std::string_view{e.what()}.find("unreadable input"),

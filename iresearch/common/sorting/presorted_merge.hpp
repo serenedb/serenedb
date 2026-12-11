@@ -21,15 +21,14 @@
 #pragma once
 
 #include "iresearch/common/helper.hpp"
-#include "iresearch/common/optional_idx.hpp"
 #include "iresearch/common/shared_ptr.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
+#include "iresearch/common/types/string_type.hpp"
+#include "iresearch/common/types/vector.hpp"
 #include "iresearch/common/unique_ptr.hpp"
 #include "iresearch/common/vector.hpp"
 #include "iresearch/function/create_sort_key.hpp"
-
-#include <functional>
 
 namespace duckdb {
 
@@ -54,55 +53,101 @@ struct PresortedRun {
 	idx_t count;
 };
 
+class PresortedKeyEncoder {
+public:
+	PresortedKeyEncoder(const vector<LogicalType> &types, const vector<OrderModifiers> &modifiers);
+
+	unique_ptr<Vector> Load(PresortedMergeReader &reader, idx_t begin, idx_t count);
+	string Encode(PresortedMergeReader &reader, idx_t row);
+
+private:
+	const vector<OrderModifiers> &modifiers;
+	DataChunk chunk;
+};
+
+struct PresortedKeyRow {
+	string key;
+	idx_t input;
+	idx_t row;
+};
+
+struct PresortedPartitionState {
+	idx_t max_partitions;
+	bool sampling;
+	vector<unique_ptr<PresortedMergeReader>> readers;
+	vector<vector<PresortedKeyRow>> sampled;
+	vector<reference<const PresortedKeyRow>> splits;
+	vector<vector<idx_t>> located;
+};
+
+struct PresortedCursor {
+	idx_t input;
+	idx_t next;
+	idx_t end;
+	unique_ptr<PresortedMergeReader> reader;
+	unique_ptr<Vector> keys;
+	const string_t *data = nullptr;
+	idx_t window_begin = 0;
+	idx_t size = 0;
+	idx_t at = 0;
+	bool done = false;
+
+	const string_t &Head() const {
+		return data[at];
+	}
+	idx_t HeadRow() const {
+		return window_begin + at;
+	}
+	idx_t WindowEnd() const {
+		return window_begin + size;
+	}
+};
+
 class PresortedMergeState {
 public:
-	virtual ~PresortedMergeState() = default;
+	PresortedMergeState(vector<PresortedCursor> cursors, const vector<LogicalType> &types,
+	                    const vector<OrderModifiers> &modifiers);
 
 	bool Done() const {
 		return done;
 	}
 
-	template <class TARGET>
-	TARGET &Cast() {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<TARGET &>(*this);
-	}
+	void Merge(vector<PresortedRun> &runs, idx_t max_runs);
 
-protected:
-	bool done = false;
-};
+private:
+	void Load(PresortedCursor &cursor);
+	void Advance(PresortedCursor &cursor, idx_t end);
+	bool HeadBefore(idx_t a, idx_t b) const;
+	idx_t Build(idx_t node);
+	void Replay();
+	idx_t RunnerUp() const;
+	idx_t RunEnd(PresortedCursor &cursor, idx_t rival);
 
-class PresortedPartitionState {
-public:
-	virtual ~PresortedPartitionState() = default;
-
-	template <class TARGET>
-	TARGET &Cast() {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<TARGET &>(*this);
-	}
+	vector<PresortedCursor> cursors;
+	PresortedKeyEncoder encoder;
+	vector<idx_t> losers;
+	idx_t winner = 0;
+	idx_t last = 0;
+	bool started = false;
+	bool done;
 };
 
 class PresortedMerge {
 public:
 	PresortedMerge(vector<LogicalType> key_types, vector<OrderModifiers> modifiers,
 	               vector<shared_ptr<PresortedMergeInput>> inputs);
-	~PresortedMerge();
 
 	PresortedMerge(const PresortedMerge &) = delete;
 	PresortedMerge &operator=(const PresortedMerge &) = delete;
 
-	void Partition(idx_t max_partitions);
-	unique_ptr<PresortedPartitionState> BeginPartition(idx_t max_partitions) const;
+	PresortedPartitionState BeginPartition(idx_t max_partitions) const;
 	void Sample(PresortedPartitionState &state, idx_t input) const;
 	void Split(PresortedPartitionState &state) const;
 	void Locate(PresortedPartitionState &state, idx_t input) const;
 	void EndPartition(PresortedPartitionState &state);
 	idx_t PartitionCount() const;
 	idx_t PartitionBegin(idx_t partition, idx_t input) const;
-	unique_ptr<PresortedMergeState> BeginMerge(idx_t partition) const;
-	bool Merge(PresortedMergeState &state, vector<PresortedRun> &runs, idx_t max_runs,
-	           const std::function<bool()> &proceed, optional_idx &unsorted_input) const;
+	PresortedMergeState BeginMerge(idx_t partition) const;
 
 private:
 	vector<LogicalType> key_types;

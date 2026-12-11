@@ -516,31 +516,6 @@ TEST_F(SortedMergeTest, ContiguousInputsThatCannotBeCopiedCostTheirOwnBytes) {
   EXPECT_EQ("", MergedDifference(out, inputs, spec));
 }
 
-TEST_F(SortedMergeTest, UnsortedInputsFailTheMerge) {
-  auto first = Keys(0, 2, 300);
-  std::swap(first[5], first[250]);
-  AddSegment(first);
-  AddSegment(Keys(1, 2, 300));
-  const auto inputs = Snapshot();
-  const std::vector<irs::SortKey> spec{{{.column = kBigint}}};
-  const auto out = MemoryDir();
-  auto& plan = MakePlan(out, inputs, spec);
-  ASSERT_SQL_ERROR(PreparePlan(plan, 4), ERRCODE_INDEX_CORRUPTED);
-}
-
-TEST_F(SortedMergeTest, AnUnsortedInputThatLooksApartFailsTheMerge) {
-  auto unsorted = Keys(3000, 1, 3000);
-  std::swap(unsorted[10], unsorted[20]);
-  AddSegment(unsorted);
-  AddSegment(Keys(0, 1, 3000));
-  const auto inputs = Snapshot();
-  const std::vector<irs::SortKey> spec{{{.column = kBigint}}};
-  const auto out = MemoryDir();
-  auto& plan = MakePlan(out, inputs, spec);
-  ASSERT_SQL_ERROR(PreparePlan(plan, 1), ERRCODE_INDEX_CORRUPTED);
-  EXPECT_TRUE(plan.Units().empty());
-}
-
 TEST_F(SortedMergeTest, PartitionsExpandedOnSeveralThreadsGiveOneOrder) {
   AddSegment(Keys(0, 3, 3000));
   AddSegment(Keys(1, 3, 3000));

@@ -124,7 +124,7 @@ class KeyOrder {
   duckdb::vector<duckdb::OrderModifiers> _modifiers;
   std::vector<Phase> _phases;
   std::optional<duckdb::PresortedMerge> _merge;
-  duckdb::unique_ptr<duckdb::PresortedPartitionState> _partition;
+  std::optional<duckdb::PresortedPartitionState> _partition;
   std::vector<uint64_t> _isolated;
   std::optional<MergeOrder> _order;
   std::vector<Part> _parts;

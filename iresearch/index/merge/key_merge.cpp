@@ -43,7 +43,6 @@
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/formats/term_reader.hpp"
 #include "iresearch/index/docs_mask/docs_mask.hpp"
-#include "iresearch/index/file_names.hpp"
 #include "iresearch/index/merge/merge_item.hpp"
 #include "iresearch/index/merge/merged_postings.hpp"
 #include "iresearch/types.hpp"
@@ -402,21 +401,12 @@ class KeyOrder::ExpandItem final : public MergeItem {
 
   bool Step() final {
     if (_run == _runs.size()) {
-      if (_state->Done()) {
+      if (_state.Done()) {
         return false;
       }
       _runs.clear();
       _run = 0;
-      duckdb::optional_idx unsorted;
-      if (!_merge.Merge(
-            *_state, _runs, STANDARD_VECTOR_SIZE, [] { return true; },
-            unsorted)) {
-        SDB_ASSERT(unsorted.IsValid());
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INDEX_CORRUPTED),
-          ERR_MSG("segment ", FileName(_order.Reader(unsorted.GetIndex()).Id()),
-                  " is not sorted by the sort key of its merge"));
-      }
+      _state.Merge(_runs, STANDARD_VECTOR_SIZE);
     }
     for (auto budget = kMergeStepRows; budget != 0 && _run != _runs.size();) {
       const auto& run = _runs[_run];
@@ -434,14 +424,14 @@ class KeyOrder::ExpandItem final : public MergeItem {
         _offset = 0;
       }
     }
-    return _run != _runs.size() || !_state->Done();
+    return _run != _runs.size() || !_state.Done();
   }
 
  private:
   KeyOrder& _order;
   const duckdb::PresortedMerge& _merge;
   size_t _partition;
-  duckdb::unique_ptr<duckdb::PresortedMergeState> _state;
+  duckdb::PresortedMergeState _state;
   duckdb::vector<duckdb::PresortedRun> _runs;
   size_t _run = 0;
   uint64_t _offset = 0;
@@ -522,7 +512,7 @@ void KeyOrder::Begin(size_t partitions) {
       duckdb::make_shared_ptr<SegmentKeys>(*input.reader, _keys, _cache));
   }
   _merge.emplace(_types, _modifiers, std::move(keys));
-  _partition = _merge->BeginPartition(partitions);
+  _partition.emplace(_merge->BeginPartition(partitions));
   const auto parts = static_cast<uint32_t>(std::max<size_t>(partitions, 1));
   _phases = {
     init,

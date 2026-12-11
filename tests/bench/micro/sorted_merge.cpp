@@ -523,23 +523,24 @@ void BM_PresortedMerge(benchmark::State& state) {
     const auto base_kb = ResetPeakKb();
     state.ResumeTiming();
     duckdb::PresortedMerge merge{types, modifiers, inputs};
-    merge.Partition(threads > 1 ? threads * 4 : 1);
+    auto partition = merge.BeginPartition(threads > 1 ? threads * 4 : 1);
+    for (duckdb::idx_t i = 0; i != inputs.size(); ++i) {
+      merge.Sample(partition, i);
+    }
+    merge.Split(partition);
+    for (duckdb::idx_t i = 0; i != inputs.size(); ++i) {
+      merge.Locate(partition, i);
+    }
+    merge.EndPartition(partition);
     partitions = merge.PartitionCount();
     std::atomic<size_t> next{0};
     std::atomic<size_t> total{0};
-    std::atomic<bool> failed{false};
     auto work = [&] {
       duckdb::vector<duckdb::PresortedRun> part;
       for (auto p = next++; p < partitions; p = next++) {
         part.clear();
-        duckdb::optional_idx bad;
-        const auto merge_state = merge.BeginMerge(p);
-        if (!merge.Merge(
-              *merge_state, part, std::numeric_limits<duckdb::idx_t>::max(),
-              [] { return true; }, bad)) {
-          failed = true;
-          return;
-        }
+        auto merge_state = merge.BeginMerge(p);
+        merge_state.Merge(part, std::numeric_limits<duckdb::idx_t>::max());
         total += part.size();
       }
     };
@@ -550,10 +551,6 @@ void BM_PresortedMerge(benchmark::State& state) {
     work();
     for (auto& helper : helpers) {
       helper.join();
-    }
-    if (failed) {
-      state.SkipWithError("the merge failed");
-      return;
     }
     runs = total;
     state.PauseTiming();

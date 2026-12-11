@@ -1515,31 +1515,34 @@ public:
 			workspace.scan_chunk_file_index = group.file_index;
 		}
 		auto &scan_chunk = workspace.scans_into_output ? workspace.file_output : workspace.scan_chunk;
-		const auto count = group.end - group.begin;
-		workspace.survivors.resize(count);
-		scan_chunk.Reset();
-		reader.Lookup(context, *gstate.global_state, *lstate.scan_states.at(group.file_index),
-		              std::span<const int64_t>(lstate.rows.data() + group.begin, count), workspace.survivors,
-		              scan_chunk);
-		const auto read = scan_chunk.size();
-		if (read == 0) {
-			return;
+		const auto batch = reader.LookupBatchSize();
+		for (idx_t begin = group.begin; begin < group.end; begin += batch) {
+			const auto count = MinValue<idx_t>(batch, group.end - begin);
+			workspace.survivors.resize(count);
+			scan_chunk.Reset();
+			reader.Lookup(context, *gstate.global_state, *lstate.scan_states.at(group.file_index),
+			              std::span<const int64_t>(lstate.rows.data() + begin, count), workspace.survivors,
+			              scan_chunk);
+			const auto read = scan_chunk.size();
+			if (read == 0) {
+				continue;
+			}
+			if (!workspace.scans_into_output) {
+				workspace.file_output.Reset();
+				workspace.file_output.SetChildCardinality(read);
+			}
+			bind_data.multi_file_reader->FinalizeChunk(context, bind_data, reader, reader_data, scan_chunk,
+			                                           workspace.file_output, workspace.executor,
+			                                           gstate.multi_file_reader_state);
+			lock_guard<mutex> guard(result.lock);
+			for (idx_t c = 0; c < result.output.ColumnCount(); c++) {
+				VectorOperations::Copy(workspace.file_output.data[c], result.output.data[c], read, 0, result.found);
+			}
+			for (idx_t r = 0; r < read; r++) {
+				result.survivors[result.found + r] = lstate.order[begin + workspace.survivors[r]];
+			}
+			result.found += read;
 		}
-		if (!workspace.scans_into_output) {
-			workspace.file_output.Reset();
-			workspace.file_output.SetChildCardinality(read);
-		}
-		bind_data.multi_file_reader->FinalizeChunk(context, bind_data, reader, reader_data, scan_chunk,
-		                                           workspace.file_output, workspace.executor,
-		                                           gstate.multi_file_reader_state);
-		lock_guard<mutex> guard(result.lock);
-		for (idx_t c = 0; c < result.output.ColumnCount(); c++) {
-			VectorOperations::Copy(workspace.file_output.data[c], result.output.data[c], read, 0, result.found);
-		}
-		for (idx_t r = 0; r < read; r++) {
-			result.survivors[result.found + r] = lstate.order[group.begin + workspace.survivors[r]];
-		}
-		result.found += read;
 	}
 
 	static OperatorResultType MultiFileLookup(ExecutionContext &context, TableFunctionInput &data, DataChunk &input,

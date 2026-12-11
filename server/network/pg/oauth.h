@@ -29,9 +29,11 @@ namespace sdb::network::pg {
 
 std::string_view ParseOauthBearer(std::string_view message);
 
+std::string_view BearerToken(std::string_view header);
+
 std::string OauthErrorChallenge(const hba::OauthOptions& options);
 
 std::string ValidateBearer(const hba::OauthOptions& options,
-                           std::string_view auth);
+                           std::string_view token);
 
 }  // namespace sdb::network::pg

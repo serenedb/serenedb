@@ -57,7 +57,7 @@ static unique_ptr<HTTPResponse> MakeRequest(ClientContext &context, const Iceber
 	    ic_catalog.auth_handler->Request(RequestType::GET_REQUEST, context, url_builder, headers);
 	if (!response->Success()) {
 		throw IOException("GET request to '%s' failed with status %s: %s", url_builder.GetURLEncoded(),
-		                  EnumUtil::ToString(response->status), response->body);
+		                  magic_enum::enum_name(response->status), response->body);
 	}
 	return response;
 }

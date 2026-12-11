@@ -237,6 +237,22 @@ class PgWireSession
     }
   }
 
+  yaclib::Task<LoginStatus> Password(std::string& password);
+  yaclib::Task<LoginStatus> Prove(hba::Method method, bool doomed);
+  yaclib::Task<LoginStatus> Token(std::string& token);
+  yaclib::Task<LoginStatus> RefuseToken(const hba::OauthOptions& options);
+  yaclib::Task<std::string> Ldap(const hba::LdapOptions& options,
+                                 std::string_view user,
+                                 std::string_view password);
+  yaclib::Task<bool> Radius(const hba::RadiusOptions& options,
+                            std::string_view user, std::string_view password);
+  yaclib::Task<std::string> Ident();
+
+  template<typename Func>
+  yaclib::Task<std::invoke_result_t<Func>> Offload(Func func) {
+    return this->OffIo(std::move(func));
+  }
+
  protected:
   class CopyDataOutput final : public connector::CopyOutput {
    public:
@@ -311,20 +327,9 @@ class PgWireSession
   bool AuthFailed(hba::Method method);
   yaclib::Task<bool> ReadAuthMessage(uint32_t max_length, std::string_view what,
                                      std::string& out);
-  yaclib::Task<bool> ReadCleartextPassword(std::string& password);
-  yaclib::Task<bool> AuthenticatePassword(hba::Method method);
-  yaclib::Task<bool> AuthenticateCleartext(const Credential& credential);
-  yaclib::Task<bool> AuthenticateMd5(std::string stored_md5);
-  yaclib::Task<bool> AuthenticateScram(ScramVerifier verifier, bool doomed);
-  yaclib::Task<bool> AuthenticatePeer(const hba::Rule& rule,
-                                      std::string& authn_id);
-  yaclib::Task<bool> AuthenticateIdent(const hba::Rule& rule,
-                                       std::string& authn_id);
-  yaclib::Task<bool> AuthenticateLdap(const hba::Rule& rule,
-                                      std::string& authn_id);
-  yaclib::Task<bool> AuthenticateRadius(const hba::Rule& rule);
-  yaclib::Task<bool> AuthenticateOauth(const hba::Rule& rule,
-                                       std::string& authn_id);
+  yaclib::Task<LoginStatus> AuthenticateMd5(std::string stored_md5);
+  yaclib::Task<LoginStatus> AuthenticateScram(ScramVerifier verifier,
+                                              bool doomed);
 
   // The duck-side half of the session: an endless coroutine hosted by _task
   // on the DuckDB scheduler. Prologue (SetupConnection + startup burst) ->

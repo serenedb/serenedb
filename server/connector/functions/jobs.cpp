@@ -24,7 +24,6 @@
 #include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
 #include <iresearch/catalog/catalog_entry_retriever.hpp>
 #include <iresearch/catalog/entry_lookup_info.hpp>
-#include <iresearch/common/enum_util.hpp>
 #include <iresearch/common/numeric_utils.hpp>
 #include <iresearch/function/table_function.hpp>
 #include <iresearch/main/attached_database.hpp>
@@ -36,6 +35,7 @@
 #include <iresearch/planner/binder.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <magic_enum/magic_enum.hpp>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -147,9 +147,8 @@ void JobsExecute(duckdb::ClientContext& context,
     output.SetValue(col++, count, duckdb::Value{job.name});
     output.SetValue(col++, count, Count(job.oid));
     output.SetValue(col++, count, duckdb::Value{job.Schedule().ToString()});
-    output.SetValue(
-      col++, count,
-      duckdb::Value{duckdb::EnumUtil::ToString(job.Schedule().kind)});
+    output.SetValue(col++, count,
+                    duckdb::Value{magic_enum::enum_name(job.Schedule().kind)});
     output.SetValue(col++, count, job.Schedule().interval);
     output.SetValue(col++, count, job.Schedule().offset);
     output.SetValue(col++, count, job.Schedule().randomize);

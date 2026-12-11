@@ -122,7 +122,7 @@ static void AddUnnamedField(JSONWriter &writer, JSONMutableValue field_obj, cons
 		break;
 	}
 	default:
-		throw NotImplementedException("Unrecognized nested type %s", LogicalTypeIdToString(column.type.id()));
+		throw NotImplementedException("Unrecognized nested type %s", magic_enum::enum_name(column.type.id()));
 	}
 }
 

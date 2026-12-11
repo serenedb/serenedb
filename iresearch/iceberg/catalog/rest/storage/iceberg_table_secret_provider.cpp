@@ -1,7 +1,7 @@
 #include "iresearch/iceberg/catalog/rest/storage/iceberg_table_secret_provider.hpp"
 
 #include "iresearch/catalog/catalog.hpp"
-#include "iresearch/common/enum_util.hpp"
+#include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/exception/http_exception.hpp"
 #include "iresearch/common/string_util.hpp"
@@ -183,7 +183,7 @@ static CreateSecretInput ReVendVendedCredentials(ClientContext &context, CreateS
 		throw HTTPException(StringUtil::Format("Could not refresh Iceberg vended credentials for table '%s': "
 		                                       "GetTableInformation returned response code %s with message \"%s\"",
 		                                       table_name.GetIdentifierName(),
-		                                       EnumUtil::ToString(refreshed_credentials.status_),
+		                                       magic_enum::enum_name(refreshed_credentials.status_),
 		                                       refreshed_credentials.error_->_error.message));
 	}
 	auto credentials = table_info.GetVendedCredentials(context, refreshed_credentials.result_->storage_credentials);

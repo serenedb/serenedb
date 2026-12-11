@@ -382,7 +382,7 @@ The names in `inputs` are:
 
 `ts_explain` is computed for every row the scan returns and costs about as much as running the query again for that row, so request it together with a `LIMIT`. A query without a scorer function or a vector distance on the index raises an error.
 
-**Elasticsearch's layout.** `ts_explain_json(explanation) -> JSON` turns a `ts_explain` result into the layout Elasticsearch and Lucene use, the one the [Elasticsearch-compatible API](../../../clients/elasticsearch-api.md#explaining-scores) returns: every node has a `value`, a `description` that says in words what the value is and how it was computed, and its `details`:
+**Elasticsearch's layout.** `ts_explain_json(explanation) -> JSON` turns a `ts_explain` result into the layout Elasticsearch and Lucene use, the one the [Elasticsearch-compatible API](../../../integrations/elasticsearch-api.md#explaining-scores) returns: every node has a `value`, a `description` that says in words what the value is and how it was computed, and its `details`:
 
 <SqlLogicTest id="sql/functions/full_text_search/ts_explain_json" />
 

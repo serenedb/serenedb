@@ -5,7 +5,7 @@
 #include "iresearch/common/types/bit.hpp"
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/common/types/variant.hpp"
-#include "iresearch/common/enum_util.hpp"
+#include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/types/variant_iterator.hpp"
 #include "iresearch/common/types/variant_comparison.hpp"
@@ -196,7 +196,7 @@ void EncodeVariantValue(const VariantNode &it, SINK &sink) {
 	}
 	default:
 		throw NotImplementedException("Variant type %s is not supported in variant_comparator",
-		                              EnumUtil::ToString(type_id));
+		                              magic_enum::enum_name(type_id));
 	}
 }
 

@@ -41,6 +41,7 @@
 #include <iresearch/main/settings.hpp>
 #include <iresearch/parser/parsed_data/extra_drop_info.hpp>
 #include <iresearch/parser/statement/drop_statement.hpp>
+#include <iresearch/pg/catalog/oids.hpp>
 #include <iresearch/planner/operator/logical_attach.hpp>
 #include <iresearch/planner/operator/logical_create.hpp>
 #include <iresearch/planner/operator/logical_drop.hpp>
@@ -64,7 +65,6 @@
 #include "connector/duckdb_copy_filesystem.h"
 #include "connector/iresearch_replacement_scan.h"
 #include "network/send_gate.h"
-#include "pg/catalog/oids.h"
 #include "pg/progress_registry.h"
 
 namespace sdb::pg {
@@ -157,13 +157,6 @@ void CheckConnectionLimits(const LoginCheck& login, std::string_view dbname) {
 }  // namespace sdb::pg
 namespace sdb {
 namespace {
-
-template<typename T>
-T GetEnumValue(std::string_view value) noexcept {
-  const auto r = magic_enum::enum_cast<T>(value, magic_enum::case_insensitive);
-  SDB_ASSERT(r, "enum value is not validated");
-  return *r;
-}
 
 std::string RoleName(const duckdb::SecuritySnapshot& roles, duckdb::idx_t role,
                      std::string_view fallback) {
@@ -325,19 +318,6 @@ void ConnectionContext::PreventInTransactionBlock(
       ERR_CODE(ERRCODE_ACTIVE_SQL_TRANSACTION),
       ERR_MSG(statement, " cannot run inside a transaction block"));
   }
-}
-
-int8_t ConnectionContext::GetExtraFloatDigits() const {
-  duckdb::Value value;
-  auto ok = TryGetCurrentSetting("extra_float_digits", value);
-  SDB_ASSERT(ok);
-  return static_cast<int8_t>(value.GetValue<int32_t>());
-}
-
-ByteaOutput ConnectionContext::GetByteaOutput() {
-  auto value = Get("bytea_output");
-  SDB_ASSERT(value);
-  return GetEnumValue<ByteaOutput>(*value);
 }
 
 std::string ConnectionContext::GetTimeZone() const {

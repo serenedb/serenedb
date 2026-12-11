@@ -23,14 +23,14 @@
 #include <iresearch/common/vector/vector_iterator.hpp>
 #include <iresearch/common/vector_operations/unary_executor.hpp>
 #include <iresearch/function/cast/default_casts.hpp>
+#include <iresearch/pg/types/cast.hpp>
+#include <iresearch/pg/types/logical.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <optional>
 #include <string_view>
 
 #include "pg/catalog/functions/pg_catalog/regproc.h"
 #include "pg/catalog/utils/session.h"
-#include "pg/types/cast.h"
-#include "pg/types/logical.h"
 
 namespace sdb::pg {
 namespace {

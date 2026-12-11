@@ -24,10 +24,9 @@
 #include <iresearch/function/copy_function.hpp>
 #include <iresearch/function/table_function.hpp>
 #include <iresearch/main/client_context.hpp>
+#include <iresearch/pg/copy_in_batches.hpp>
 #include <memory>
 #include <string>
-
-#include "pg/copy_in_batches.h"
 
 namespace sdb::connector {
 

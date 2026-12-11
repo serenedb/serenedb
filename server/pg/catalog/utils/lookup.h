@@ -30,6 +30,7 @@
 #include <iresearch/catalog/permissions.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/parser/constraints/unique_constraint.hpp>
+#include <iresearch/pg/catalog/oids.hpp>
 #include <optional>
 #include <span>
 #include <string>
@@ -40,7 +41,6 @@
 #include "catalog/snapshot.h"
 #include "pg/catalog/engine/registry.h"
 #include "pg/catalog/engine/system_table.h"
-#include "pg/catalog/oids.h"
 #include "pg/catalog/utils/session.h"
 
 namespace sdb::pg {

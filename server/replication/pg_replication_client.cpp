@@ -51,6 +51,8 @@
 #include <iresearch/parser/parsed_data/alter_sequence_info.hpp>
 #include <iresearch/parser/parsed_data/alter_table_info.hpp>
 #include <iresearch/parser/statement/alter_statement.hpp>
+#include <iresearch/pg/types/mapping.hpp>
+#include <iresearch/pg/types/pg_lsn.hpp>
 #include <iresearch/planner/binder.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/buffer_manager.hpp>
@@ -68,8 +70,6 @@
 #include "catalog/transaction.h"
 #include "pg/connection_context.h"
 #include "pg/sql_utils.h"
-#include "pg/types/mapping.h"
-#include "pg/types/pg_lsn.h"
 #include "replication/repl_source.h"
 #include "replication/settings.h"
 #include "replication/worker_slots.h"

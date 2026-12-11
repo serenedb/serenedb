@@ -21,14 +21,15 @@
 #include "catalog/entry/role.h"
 
 #include <iresearch/catalog/permissions.hpp>
+#include <iresearch/pg/catalog/oids.hpp>
 #include <iresearch/pg/scram.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/settings.hpp>
 #include <iresearch/utils/static_strings.hpp>
 #include <string_view>
 
 #include "network/credentials.h"
-#include "pg/catalog/oids.h"
 #include "pg/connection_context.h"
 #include "query/config.h"
 
@@ -70,7 +71,7 @@ std::string StoredPassword(duckdb::ClientContext& context,
   if (network::IsScramVerifier(password) || network::IsMd5Verifier(password)) {
     return std::string{password};
   }
-  if (GetEnumSetting<PasswordEncryption>(context, "password_encryption") ==
+  if (irs::GetEnumSetting<PasswordEncryption>(context, "password_encryption") ==
       PasswordEncryption::Md5) {
     return irs::pg::BuildMd5Verifier(role, password);
   }

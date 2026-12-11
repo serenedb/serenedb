@@ -41,6 +41,9 @@
 #include <iresearch/formats/row_ranges.hpp>
 #include <iresearch/function/table_function.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/pg/binary_copy_decoder.hpp>
+#include <iresearch/pg/copy_batch_builder.hpp>
+#include <iresearch/pg/copy_binary.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/system_compiler.hpp>
@@ -52,10 +55,6 @@
 #include <string_view>
 #include <utility>
 #include <vector>
-
-#include "formats/binary_copy_decoder.h"
-#include "pg/copy_batch_builder.h"
-#include "pg/copy_binary.h"
 
 namespace sdb::connector {
 namespace {

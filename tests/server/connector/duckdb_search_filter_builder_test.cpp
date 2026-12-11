@@ -36,6 +36,7 @@
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/inet/inet_ipaddress.hpp>
 #include <iresearch/optimizer/optimizer_extension.hpp>
+#include <iresearch/pg/types/logical.hpp>
 #include <iresearch/planner/expression/bound_columnref_expression.hpp>
 #include <iresearch/planner/expression/bound_conjunction_expression.hpp>
 #include <iresearch/planner/expression_iterator.hpp>
@@ -75,7 +76,6 @@
 #include "connector/scan/scan_function.h"
 #include "connector/search_filter_builder.hpp"
 #include "gtest/gtest.h"
-#include "pg/types/logical.h"
 #include "query/config.h"
 
 namespace {

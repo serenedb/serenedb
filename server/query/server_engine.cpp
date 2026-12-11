@@ -30,6 +30,8 @@
 #include <iresearch/duckdb.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/parser/expression/function_expression.hpp>
+#include <iresearch/pg/pg_value_decoder.hpp>
+#include <iresearch/pg/types/mapping.hpp>
 #include <iresearch/utils/number_of_cores.hpp>
 
 #include "catalog/boot.h"
@@ -61,12 +63,10 @@
 #include "connector/iresearch_replacement_scan.h"
 #include "connector/scan/scan_function.h"
 #include "docs/docs_functions.h"
-#include "formats/pg_value_decoder.h"
 #include "pg/catalog/engine/registry.h"
 #include "pg/catalog/engine/scan_function.h"
 #include "pg/catalog/functions/functions.h"
 #include "pg/connection_context.h"
-#include "pg/types/mapping.h"
 #include "pg/types/register.h"
 #include "query/config.h"
 #include "query/config_variable_names.h"

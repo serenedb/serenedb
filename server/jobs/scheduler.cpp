@@ -50,6 +50,7 @@
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/settings.hpp>
 #include <utility>
 
 #include "catalog/catalog.h"
@@ -177,7 +178,7 @@ duckdb::ErrorData RunQuery(JobState& state, const JobDefinition& job,
   const uint32_t depth =
     (caller ? ConnectionContext::Get(*caller).job_depth : 0) + 1;
   const uint32_t max_depth =
-    caller ? GetIntSetting(*caller, "sdb_job_max_depth") : depth;
+    caller ? irs::GetIntSetting(*caller, "sdb_job_max_depth") : depth;
   if (depth > max_depth) {
     return duckdb::ErrorData{
       duckdb::ExceptionType::INVALID_INPUT,

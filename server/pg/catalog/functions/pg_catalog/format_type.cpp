@@ -24,14 +24,14 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
+#include <iresearch/pg/types/logical.hpp>
+#include <iresearch/pg/types/mapping.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/static_strings.hpp>
 
 #include "pg/catalog/functions/functions.h"
 #include "pg/catalog/functions/pg_catalog/regproc.h"
-#include "pg/types/logical.h"
-#include "pg/types/mapping.h"
 
 namespace sdb::pg {
 

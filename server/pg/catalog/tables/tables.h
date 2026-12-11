@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <iresearch/pg/catalog/oids.hpp>
+#include <iresearch/pg/types/mapping.hpp>
 #include <optional>
 #include <ranges>
 #include <span>
@@ -27,8 +29,7 @@
 #include "catalog/entry/system_table.h"
 #include "pg/catalog/engine/builtin_functions.h"
 #include "pg/catalog/engine/system_table.h"
-#include "pg/catalog/oids.h"
-#include "pg/types/mapping.h"
+#include "pg/catalog/utils/types.h"
 
 namespace sdb::pg {
 

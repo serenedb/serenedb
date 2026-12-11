@@ -36,6 +36,8 @@
 #include <iresearch/parser/parser.hpp>
 #include <iresearch/parser/statement/create_statement.hpp>
 #include <iresearch/parser/statement/select_statement.hpp>
+#include <iresearch/pg/types/logical.hpp>
+#include <iresearch/pg/types/mapping.hpp>
 #include <iresearch/planner/expression/bound_constant_expression.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
@@ -49,8 +51,6 @@
 #include "pg/catalog/functions/functions.h"
 #include "pg/catalog/tables/tables.h"
 #include "pg/catalog/views/system_views.h"
-#include "pg/types/logical.h"
-#include "pg/types/mapping.h"
 
 namespace sdb::pg {
 

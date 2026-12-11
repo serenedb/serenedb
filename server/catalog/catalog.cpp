@@ -44,6 +44,7 @@
 #include <iresearch/parser/parsed_data/create_subscription_info.hpp>
 #include <iresearch/parser/parsed_data/drop_info.hpp>
 #include <iresearch/parser/statement/create_statement.hpp>
+#include <iresearch/pg/catalog/oids.hpp>
 #include <iresearch/planner/binder.hpp>
 #include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/planner/expression_binder/index_binder.hpp>
@@ -80,7 +81,6 @@
 #include "connector/scan/scan_bind.h"
 #include "connector/view_index_bind.h"
 #include "pg/catalog/engine/registry.h"
-#include "pg/catalog/oids.h"
 #include "pg/connection_context.h"
 #include "query/config.h"
 #include "query/config_variable_names.h"

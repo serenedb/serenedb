@@ -23,11 +23,11 @@
 
 #include <cstdint>
 #include <initializer_list>
+#include <iresearch/pg/serialize.hpp>
 #include <string>
 #include <string_view>
 
 #include "network/pg/bind_decoder.h"
-#include "pg/serialize.h"
 
 using namespace sdb::network::pg;
 

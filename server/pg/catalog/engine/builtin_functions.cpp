@@ -40,6 +40,8 @@
 #include <iresearch/function/macro_function.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/database_manager.hpp>
+#include <iresearch/pg/catalog/oids.hpp>
+#include <iresearch/pg/types/mapping.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/static_strings.hpp>
 #include <tuple>
@@ -47,8 +49,6 @@
 
 #include "pg/catalog/builtin/builtin.h"
 #include "pg/catalog/engine/registry.h"
-#include "pg/catalog/oids.h"
-#include "pg/types/mapping.h"
 
 namespace sdb::pg {
 namespace {

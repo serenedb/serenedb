@@ -21,13 +21,14 @@
 #include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
 #include <iresearch/catalog/catalog_entry/type_catalog_entry.hpp>
 #include <iresearch/catalog/catalog_entry/view_catalog_entry.hpp>
+#include <iresearch/pg/types/mapping.hpp>
 #include <type_traits>
 
 #include "pg/catalog/builtin/builtin.h"
 #include "pg/catalog/functions/pg_catalog/regproc.h"
 #include "pg/catalog/tables/tables.h"
 #include "pg/catalog/utils/lookup.h"
-#include "pg/types/mapping.h"
+#include "pg/catalog/utils/types.h"
 
 namespace sdb::pg {
 namespace {

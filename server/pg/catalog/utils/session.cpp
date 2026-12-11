@@ -27,10 +27,10 @@
 #include <iresearch/catalog/catalog_search_path.hpp>
 #include <iresearch/catalog/permissions.hpp>
 #include <iresearch/main/client_data.hpp>
+#include <iresearch/pg/catalog/oids.hpp>
 #include <iresearch/utils/static_strings.hpp>
 
 #include "catalog/catalog.h"
-#include "pg/catalog/oids.h"
 #include "pg/catalog/utils/lookup.h"
 
 namespace sdb::pg {

@@ -32,6 +32,8 @@
 #include <iresearch/main/database_manager.hpp>
 #include <iresearch/main/extension/extension_loader.hpp>
 #include <iresearch/parser/parsed_data/drop_info.hpp>
+#include <iresearch/pg/types/logical.hpp>
+#include <iresearch/pg/types/pg_lsn.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -43,8 +45,6 @@
 #include "catalog/cluster.h"
 #include "catalog/entry/replication_lsn.h"
 #include "pg/connection_context.h"
-#include "pg/types/logical.h"
-#include "pg/types/pg_lsn.h"
 #include "replication/origin_session.h"
 #include "replication/subscription_engine.h"
 

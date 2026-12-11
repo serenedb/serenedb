@@ -41,6 +41,7 @@
 #include <iresearch/parser/expression/columnref_expression.hpp>
 #include <iresearch/parser/parsed_expression_iterator.hpp>
 #include <iresearch/parser/statement/create_statement.hpp>
+#include <iresearch/pg/types/logical.hpp>
 #include <iresearch/planner/binder.hpp>
 #include <iresearch/planner/expression/bound_columnref_expression.hpp>
 #include <iresearch/planner/expression/bound_constant_expression.hpp>
@@ -74,7 +75,6 @@
 #include "connector/view_index_bind.h"
 #include "pg/connection_context.h"
 #include "pg/progress_registry.h"
-#include "pg/types/logical.h"
 #include "query/config_variable_names.h"
 #include "search/store.h"
 #include "search/table_keys.h"

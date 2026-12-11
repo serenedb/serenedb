@@ -44,6 +44,7 @@
 #include <iresearch/main/connection.hpp>
 #include <iresearch/main/prepared_statement.hpp>
 #include <iresearch/main/query_result.hpp>
+#include <iresearch/pg/catalog/oids.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/log.hpp>
@@ -60,7 +61,6 @@
 #include "connector/column_id.h"
 #include "docs/builder/docs_data.h"
 #include "docs/docs_index_data.h"
-#include "pg/catalog/oids.h"
 #include "pg/connection_context.h"
 #include "search/store.h"
 

@@ -31,6 +31,7 @@
 #include <iresearch/main/database_manager.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/parser/parsed_data/alter_table_info.hpp>
+#include <iresearch/pg/types/mapping.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -43,7 +44,6 @@
 #include "catalog/cluster.h"
 #include "catalog/entry/subscription.h"
 #include "pg/connection_context.h"
-#include "pg/types/mapping.h"
 #include "replication/settings.h"
 
 namespace sdb::replication {

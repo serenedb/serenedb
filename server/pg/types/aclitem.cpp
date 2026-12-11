@@ -21,6 +21,8 @@
 #include "pg/types/aclitem.h"
 
 #include <iresearch/common/vector_operations/unary_executor.hpp>
+#include <iresearch/pg/types/cast.hpp>
+#include <iresearch/pg/types/logical.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <optional>
 #include <string>
@@ -28,8 +30,6 @@
 #include "catalog/cluster.h"
 #include "connector/common.h"
 #include "pg/catalog/utils/acl.h"
-#include "pg/types/cast.h"
-#include "pg/types/logical.h"
 
 namespace sdb::pg {
 namespace {

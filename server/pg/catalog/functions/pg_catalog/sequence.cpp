@@ -22,6 +22,7 @@
 
 #include <iresearch/catalog/catalog_entry/sequence_catalog_entry.hpp>
 #include <iresearch/common/vector/vector_writer.hpp>
+#include <iresearch/pg/types/logical.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/static_strings.hpp>
@@ -31,7 +32,6 @@
 #include "pg/catalog/functions/functions.h"
 #include "pg/catalog/utils/lookup.h"
 #include "pg/connection_context.h"
-#include "pg/types/logical.h"
 
 namespace sdb::pg {
 namespace {

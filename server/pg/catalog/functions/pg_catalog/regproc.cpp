@@ -41,6 +41,7 @@
 #include <iresearch/common/vector_operations/unary_executor.hpp>
 #include <iresearch/function/macro_function.hpp>
 #include <iresearch/main/database_manager.hpp>
+#include <iresearch/pg/types/logical.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/static_strings.hpp>
@@ -58,7 +59,6 @@
 #include "pg/catalog/functions/pg_catalog/format_type.h"
 #include "pg/catalog/utils/lookup.h"
 #include "pg/sql_utils.h"
-#include "pg/types/logical.h"
 
 namespace sdb::pg {
 namespace {
@@ -1009,46 +1009,6 @@ duckdb::optional_ptr<duckdb::CatalogEntry> AttachedRelation(
     ERR_MSG("relation \"", absl::StrJoin(*names, "."), "\" does not exist"));
 }
 
-std::string_view SqlTypeName(int32_t oid) {
-  switch (oid) {
-    case kBit:
-      return "bit";
-    case kBool:
-      return "boolean";
-    case kBpchar:
-      return "character";
-    case kFloat4:
-      return "real";
-    case kFloat8:
-      return "double precision";
-    case kInt2:
-      return "smallint";
-    case kInt4:
-      return "integer";
-    case kInt8:
-      return "bigint";
-    case kNumeric:
-      return "numeric";
-    case kInterval:
-      return "interval";
-    case kTime:
-      return "time without time zone";
-    case kTimetz:
-      return "time with time zone";
-    case kTimestamp:
-      return "timestamp without time zone";
-    case kTimestamptz:
-      return "timestamp with time zone";
-    case kVarbit:
-      return "bit varying";
-    case kVarchar:
-      return "character varying";
-    case kJson:
-      return "json";
-  }
-  return {};
-}
-
 namespace {
 
 OutText BuiltinTypeName(const Session& session, const BuiltinType& builtin,
@@ -1800,43 +1760,6 @@ std::string_view RegOut(const Session& session, RegKind kind, uint64_t oid) {
     return recent.text;
   }
   return CacheRegOut(session, kind, oid, key, recent);
-}
-
-std::optional<RegKind> RegKindOf(const duckdb::LogicalType& type) {
-  if (IsRegtype(type)) {
-    return RegKind::Type;
-  }
-  if (IsRegclass(type)) {
-    return RegKind::Class;
-  }
-  if (IsRegnamespace(type)) {
-    return RegKind::Namespace;
-  }
-  if (IsRegproc(type)) {
-    return RegKind::Proc;
-  }
-  if (IsRegprocedure(type)) {
-    return RegKind::Procedure;
-  }
-  if (IsRegoper(type)) {
-    return RegKind::Oper;
-  }
-  if (IsRegoperator(type)) {
-    return RegKind::Operator;
-  }
-  if (IsRegrole(type)) {
-    return RegKind::Role;
-  }
-  if (IsRegconfig(type)) {
-    return RegKind::Config;
-  }
-  if (IsRegdictionary(type)) {
-    return RegKind::Dictionary;
-  }
-  if (IsRegcollation(type)) {
-    return RegKind::Collation;
-  }
-  return std::nullopt;
 }
 
 std::optional<uint64_t> RegIn(const Session& session, RegKind kind,

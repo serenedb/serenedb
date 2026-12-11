@@ -45,15 +45,15 @@
 #include <iresearch/common/types/vector.hpp>
 #include <iresearch/common/vector/array_vector.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/pg/deserialize.hpp>
+#include <iresearch/pg/serialize.hpp>
+#include <iresearch/pg/types/mapping.hpp>
 #include <memory>
 #include <optional>
 #include <span>
 #include <string>
 #include <vector>
 
-#include "pg/deserialize.h"
-#include "pg/serialize.h"
-#include "pg/types/mapping.h"
 #include "server/utils/message_buffer.h"
 
 namespace {

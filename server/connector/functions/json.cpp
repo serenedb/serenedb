@@ -43,6 +43,7 @@
 #include <iresearch/function/table_function.hpp>
 #include <iresearch/main/extension/extension_loader.hpp>
 #include <iresearch/parser/parsed_data/create_scalar_function_info.hpp>
+#include <iresearch/pg/types/json.hpp>
 #include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/planner/logical_operator.hpp>
@@ -61,7 +62,6 @@
 #include <vector>
 
 #include "connector/functions/function_alias.h"
-#include "pg/types/json.h"
 
 namespace sdb::connector {
 namespace {

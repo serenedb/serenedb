@@ -46,8 +46,7 @@ constexpr BuiltinCollation kCollations[] = {
 #include "pg/catalog/generated/builtin_collations.gen.inc"
 };
 
-static_assert(absl::c_is_sorted(kBuiltinTypes, kByOid) &&
-              absl::c_is_sorted(kProcs, kByOid) &&
+static_assert(absl::c_is_sorted(kProcs, kByOid) &&
               absl::c_is_sorted(kCollations, kByOid));
 
 consteval void VisitRowTypes(auto&& visit) {
@@ -172,10 +171,6 @@ const std::vector<BuiltinCollation>& Collations() {
   return kAll;
 }
 
-static_assert(absl::c_all_of(kBuiltinTypes, [](const BuiltinType& type) {
-  return type.type != 'd' || FindByOid(kBuiltinTypes, type.basetype);
-}));
-
 template<typename Map>
 auto Find(const Map& index, const typename Map::key_type& key) {
   const auto it = index.find(key);
@@ -193,6 +188,9 @@ const TypeIndex& Types() {
   static const TypeIndex kIndex = [] {
     TypeIndex index;
     for (const auto& type : kAllTypes) {
+      if (FindBaseType(type.oid)) {
+        continue;
+      }
       index.by_name.emplace(std::pair{type.nsp, type.name}, &type);
       if (type.relid != 0) {
         index.by_relid.emplace(type.relid, &type);
@@ -212,6 +210,9 @@ const BuiltinType* FindBuiltinType(int64_t oid) {
 }
 
 const BuiltinType* FindBuiltinType(duckdb::idx_t nsp, std::string_view name) {
+  if (const auto* base = FindBaseType(nsp, name)) {
+    return base;
+  }
   return Find(Types().by_name, std::pair{nsp, name});
 }
 

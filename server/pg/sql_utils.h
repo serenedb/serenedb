@@ -30,21 +30,6 @@
 
 namespace sdb::pg {
 
-static constexpr size_t kSqlStateSize = 5;
-
-// Unpack MAKE_SQLSTATE code.
-template<typename T>
-void UnpackSqlState(T& buf, int sql_state) {
-  if constexpr (requires { std::size(buf); }) {
-    SDB_ASSERT(std::size(buf) >= kSqlStateSize);
-  }
-
-  for (size_t i = 0; i < kSqlStateSize; i++) {
-    buf[i] = PGUNSIXBIT(sql_state);
-    sql_state >>= 6;
-  }
-}
-
 bool RequiresQuotes(std::string_view ident);
 
 std::string QuoteIdentifier(std::string_view ident);

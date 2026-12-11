@@ -45,6 +45,7 @@
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/settings.hpp>
 #include <magic_enum/magic_enum.hpp>
 #include <ranges>
 
@@ -372,7 +373,7 @@ float AnnRescoreWidth(duckdb::ClientContext& context,
   if (vs.quant == irs::VectorQuantization::None) {
     return 0.f;
   }
-  const auto z = GetDoubleSetting(context, "sdb_ann_rescore_width");
+  const auto z = irs::GetDoubleSetting(context, "sdb_ann_rescore_width");
   return z < 0.0 ? AutoRescoreWidth(vs.quant, vs.nb_bits, vs.kind)
                  : static_cast<float>(z);
 }
@@ -469,12 +470,12 @@ uint32_t ClampCandidates(double pool, double k, uint64_t live) noexcept {
 void RefreshVectorKnobs(VectorScorerOptions& vs,
                         duckdb::ClientContext& context) {
   const auto count = [&](std::string_view name) {
-    const auto n = GetSignedIntSetting(context, name);
+    const auto n = irs::GetSignedIntSetting(context, name);
     return n < 0 ? 0 : static_cast<uint32_t>(n);
   };
   const auto mode = [&]<typename E>(std::string_view name, E fallback) {
     static constexpr auto kNames = magic_enum::enum_names<E>();
-    const auto i = GetEnumSetting(context, name, kNames);
+    const auto i = irs::GetEnumSetting(context, name, kNames);
     return i < kNames.size() ? static_cast<E>(i) : fallback;
   };
   vs.nprobe = count("sdb_ivf_search_nprobe");
@@ -484,7 +485,7 @@ void RefreshVectorKnobs(VectorScorerOptions& vs,
   vs.hnsw_filter_mode = mode("sdb_hnsw_filter_mode", irs::HnswFilterMode::Auto);
   vs.hnsw_column_filter =
     mode("sdb_hnsw_column_filter", irs::HnswColumnFilter::Auto);
-  vs.exact = GetBoolSetting(context, "sdb_ann_force_exact");
+  vs.exact = irs::GetBoolSetting(context, "sdb_ann_force_exact");
   vs.rescore_width = AnnRescoreWidth(context, vs);
 }
 

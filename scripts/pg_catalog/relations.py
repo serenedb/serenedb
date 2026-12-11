@@ -290,7 +290,7 @@ def generate(gen, constants, all_types):
     tables.append('inline constexpr const SystemSql* kGeneratedTables[] = {')
     tables += ['  ' + line for line in all_tables]
     tables.append('};')
-    gen.write('catalog_oids.gen.inc', oids)
+    gen.write_types('catalog_oids.gen.inc', oids)
     gen.write('tables.gen.inc', tables)
     object_classes(gen)
     for schema, name in coded:

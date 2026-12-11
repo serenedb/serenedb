@@ -25,14 +25,14 @@
 #include <iresearch/common/file_opener.hpp>
 #include <iresearch/formats/row_stream.hpp>
 #include <iresearch/main/client_context.hpp>
+#include <iresearch/pg/copy_in_batches.hpp>
+#include <iresearch/pg/copy_in_stream.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 
 #include "network/send_gate.h"
 #include "pg/connection_context.h"
-#include "pg/copy_in_batches.h"
-#include "pg/copy_in_stream.h"
 #include "server/utils/message_buffer.h"
 
 namespace sdb::connector {

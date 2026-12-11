@@ -202,8 +202,6 @@ class ConnectionContext final : public duckdb::ClientContext {
     }
   }
 
-  int8_t GetExtraFloatDigits() const;
-  ByteaOutput GetByteaOutput();
   std::string GetTimeZone() const;
   IsolationLevel GetIsolationLevel() const {
     return transaction.GetIsolationLevel();

@@ -43,12 +43,15 @@
 #include <iresearch/main/config.hpp>
 #include <iresearch/main/database.hpp>
 #include <iresearch/main/settings.hpp>
+#include <iresearch/pg/types/bytea.hpp>
+#include <iresearch/pg/types/xml.hpp>
 #include <iresearch/search/detail/pattern_cache.hpp>
 #include <iresearch/storage/object_cache.hpp>
 #include <iresearch/storage/storage_info.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/serializer.hpp>
+#include <iresearch/utils/settings.hpp>
 #include <iresearch/utils/static_strings.hpp>
 #include <iterator>
 #include <limits>
@@ -66,7 +69,6 @@
 #include "network/pg/hba.h"
 #include "network/pg/ident_map.h"
 #include "pg/connection_context.h"
-#include "pg/types/xml.h"
 #include "pg/version.h"
 #include "query/config.h"
 #include "query/config_variable_names.h"
@@ -141,15 +143,6 @@ duckdb::Value GetGlobalSetting(const duckdb::DBConfig& config,
 
 namespace {
 
-duckdb::Value GetSetting(duckdb::ClientContext& context,
-                         std::string_view name) {
-  duckdb::Value value;
-  auto found = context.TryGetCurrentSetting(duckdb::Identifier{name}, value);
-  SDB_ASSERT(found);
-  SDB_ASSERT(!value.IsNull());
-  return value;
-}
-
 CreateroleSelfGrant ParseCreateroleSelfGrant(std::string_view text) {
   CreateroleSelfGrant result;
   if (text.empty()) {
@@ -177,38 +170,9 @@ CreateroleSelfGrant ParseCreateroleSelfGrant(std::string_view text) {
 
 }  // namespace
 
-uint32_t GetIntSetting(duckdb::ClientContext& context, std::string_view name) {
-  return GetSetting(context, name).GetValue<uint32_t>();
-}
-
-int64_t GetSignedIntSetting(duckdb::ClientContext& context,
-                            std::string_view name) {
-  return GetSetting(context, name).GetValue<int64_t>();
-}
-
-double GetDoubleSetting(duckdb::ClientContext& context, std::string_view name) {
-  return GetSetting(context, name).GetValue<double>();
-}
-
-bool GetBoolSetting(duckdb::ClientContext& context, std::string_view name) {
-  return GetSetting(context, name).GetValue<bool>();
-}
-
-uint32_t GetEnumSetting(duckdb::ClientContext& context, std::string_view name,
-                        std::span<const std::string_view> options) {
-  const auto v = GetSetting(context, name);
-  const std::string_view value = duckdb::StringValue::Get(v);
-  for (uint32_t i = 0; i != options.size(); ++i) {
-    if (absl::EqualsIgnoreCase(value, options[i])) {
-      return i;
-    }
-  }
-  return static_cast<uint32_t>(options.size());
-}
-
 CreateroleSelfGrant GetCreateroleSelfGrant(duckdb::ClientContext& context) {
-  return ParseCreateroleSelfGrant(
-    duckdb::StringValue::Get(GetSetting(context, "createrole_self_grant")));
+  return ParseCreateroleSelfGrant(duckdb::StringValue::Get(
+    irs::GetSetting(context, "createrole_self_grant")));
 }
 
 using duckdb::LogicalTypeId;
@@ -785,7 +749,7 @@ constexpr std::pair<std::string_view, VariableDescription>
         LogicalTypeId::VARCHAR,
         "Sets the output format for bytea.",
         [] { return duckdb::Value{"hex"}; },
-        OneOfEnum<ByteaOutput, "bytea_output">,
+        OneOfEnum<pg::ByteaOutput, "bytea_output">,
       },
     },
     {

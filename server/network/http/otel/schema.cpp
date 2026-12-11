@@ -27,6 +27,7 @@
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/connection.hpp>
 #include <iresearch/main/query_result.hpp>
+#include <iresearch/pg/catalog/oids.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/static_strings.hpp>
 #include <memory>
@@ -38,7 +39,6 @@
 #include "connector/functions/otel.h"
 #include "network/http/common.h"
 #include "otel/schema_sql.h"
-#include "pg/catalog/oids.h"
 #include "pg/connection_context.h"
 
 namespace sdb::otel {

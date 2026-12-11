@@ -32,6 +32,7 @@
 #include <iresearch/main/valid_checker.hpp>
 #include <iresearch/parser/sql_statement.hpp>
 #include <iresearch/parser/statement/transaction_statement.hpp>
+#include <iresearch/pg/serialize.hpp>
 #include <iresearch/transaction/transaction_context.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -46,7 +47,6 @@
 #include "network/pg/wire_frames.h"
 #include "pg/command_tag.h"
 #include "pg/progress_registry.h"
-#include "pg/serialize.h"
 
 namespace sdb::network::pg {
 

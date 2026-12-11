@@ -25,6 +25,7 @@
 #include <iresearch/common/types.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/formats/copy_options.hpp>
+#include <iresearch/pg/serialize.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/sql_error.hpp>
 #include <span>
@@ -33,7 +34,6 @@
 #include <utility>
 
 #include "pg/command_tag.h"
-#include "pg/serialize.h"
 #include "server/utils/message_buffer.h"
 
 namespace duckdb {

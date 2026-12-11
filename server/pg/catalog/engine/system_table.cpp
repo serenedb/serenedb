@@ -30,6 +30,7 @@
 #include <iresearch/catalog/schema_info.hpp>
 #include <iresearch/common/types/hash.hpp>
 #include <iresearch/common/vector/string_vector.hpp>
+#include <iresearch/pg/types/mapping.hpp>
 #include <iresearch/planner/table_filter_set.hpp>
 #include <iresearch/utils/assert.hpp>
 
@@ -40,7 +41,6 @@
 #include "pg/catalog/engine/scan_function.h"
 #include "pg/catalog/utils/acl.h"
 #include "pg/connection_context.h"
-#include "pg/types/mapping.h"
 
 namespace sdb::pg {
 namespace {

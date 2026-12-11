@@ -22,14 +22,13 @@
 
 #include <array>
 #include <cstdint>
+#include <iresearch/pg/types/typmod.hpp>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 
 namespace sdb::pg {
-
-inline constexpr int32_t kVarHdrSz = 4;
 
 inline constexpr int32_t kIntervalMonth = 1 << 1;
 inline constexpr int32_t kIntervalYear = 1 << 2;
@@ -68,18 +67,6 @@ inline constexpr std::array kIntervalRanges{
 inline constexpr auto kIntervalFields = std::span{kIntervalRanges}.first<6>();
 
 const IntervalRange* FindIntervalRange(int32_t typmod);
-
-constexpr int32_t NumericTypmod(int32_t precision, int32_t scale) {
-  return ((precision << 16) | (scale & 0x7FF)) + kVarHdrSz;
-}
-
-constexpr int32_t NumericTypmodPrecision(int32_t typmod) {
-  return ((typmod - kVarHdrSz) >> 16) & 0xFFFF;
-}
-
-constexpr int32_t NumericTypmodScale(int32_t typmod) {
-  return (((typmod - kVarHdrSz) & 0x7FF) ^ 1024) - 1024;
-}
 
 std::optional<int32_t> CharMaxLength(int64_t typid, int32_t typmod);
 std::optional<int32_t> CharOctetLength(int64_t typid, int32_t typmod);

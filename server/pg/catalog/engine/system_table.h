@@ -53,6 +53,7 @@
 #include <iresearch/common/vector/list_vector.hpp>
 #include <iresearch/function/table_function.hpp>
 #include <iresearch/parser/column_list.hpp>
+#include <iresearch/pg/types/mapping.hpp>
 #include <iresearch/planner/expression.hpp>
 #include <iresearch/planner/table_filter.hpp>
 #include <iresearch/planner/table_filter_state.hpp>
@@ -82,7 +83,6 @@
 #include "catalog/entry/tokenizer.h"
 #include "catalog/snapshot.h"
 #include "pg/catalog/utils/session.h"
-#include "pg/types/mapping.h"
 
 namespace sdb::pg {
 

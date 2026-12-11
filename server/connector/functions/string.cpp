@@ -47,6 +47,10 @@
 #include <iresearch/main/extension/extension_loader.hpp>
 #include <iresearch/parser/keyword_helper.hpp>
 #include <iresearch/parser/parsed_data/create_scalar_function_info.hpp>
+#include <iresearch/pg/catalog/oids.hpp>
+#include <iresearch/pg/encoding.hpp>
+#include <iresearch/pg/serialize.hpp>
+#include <iresearch/pg/types/logical.hpp>
 #include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -57,11 +61,7 @@
 #include <utf8proc_wrapper.hpp>
 
 #include "connector/common.h"
-#include "pg/catalog/oids.h"
-#include "pg/encoding.h"
-#include "pg/serialize.h"
 #include "pg/sql_utils.h"
-#include "pg/types/logical.h"
 
 namespace sdb::connector {
 namespace {

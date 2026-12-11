@@ -30,6 +30,7 @@
 #include <chrono>
 #include <iresearch/main/connection.hpp>
 #include <iresearch/main/query_result.hpp>
+#include <iresearch/pg/types/float.hpp>
 #include <memory>
 #include <optional>
 #include <string_view>
@@ -46,7 +47,6 @@
 #include "network/http/prepared_source.h"
 #include "network/http/result_texts.h"
 #include "pg/connection_context.h"
-#include "pg/types/float.h"
 #include "utils/json_builder.h"
 
 namespace sdb::network::http::es {

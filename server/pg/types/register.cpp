@@ -21,26 +21,60 @@
 #include "pg/types/register.h"
 
 #include <iresearch/main/config.hpp>
+#include <iresearch/pg/hooks.hpp>
+#include <iresearch/pg/types/bytea.hpp>
+#include <iresearch/pg/types/char.hpp>
+#include <iresearch/pg/types/float.hpp>
+#include <iresearch/pg/types/function.hpp>
+#include <iresearch/pg/types/geometric.hpp>
+#include <iresearch/pg/types/mac.hpp>
+#include <iresearch/pg/types/money.hpp>
+#include <iresearch/pg/types/pg_lsn.hpp>
+#include <iresearch/pg/types/range.hpp>
+#include <iresearch/pg/types/tid.hpp>
+#include <iresearch/pg/types/time_zone.hpp>
+#include <iresearch/pg/types/vector.hpp>
+#include <iresearch/pg/types/xml.hpp>
+#include <string>
 
+#include "connector/functions/ts_query_codec.h"
+#include "pg/catalog/builtin/builtin.h"
+#include "pg/catalog/functions/pg_catalog/regproc.h"
+#include "pg/catalog/utils/session.h"
 #include "pg/types/aclitem.h"
-#include "pg/types/bytea.h"
-#include "pg/types/char.h"
-#include "pg/types/float.h"
-#include "pg/types/function.h"
-#include "pg/types/geometric.h"
-#include "pg/types/mac.h"
-#include "pg/types/money.h"
-#include "pg/types/pg_lsn.h"
-#include "pg/types/range.h"
 #include "pg/types/reg.h"
-#include "pg/types/tid.h"
-#include "pg/types/time_zone.h"
-#include "pg/types/vector.h"
-#include "pg/types/xml.h"
 
 namespace sdb::pg {
 
 void RegisterTypes(duckdb::DatabaseInstance& db) {
+  SetHooks({
+    .find_type =
+      [](duckdb::idx_t nsp, std::string_view name) {
+        return FindBuiltinType(nsp, name);
+      },
+    .open_session = [](duckdb::ClientContext* context) -> const Session* {
+      return new Session{MakeSession(context)};
+    },
+    .close_session = [](const Session* session) { delete session; },
+    .reg_out = &RegOut,
+    .reg_in =
+      [](duckdb::ClientContext& context, RegKind kind, std::string_view text) {
+        return *RegIn(MakeSession(&context), kind, text, nullptr);
+      },
+    .type_name =
+      [](duckdb::ClientContext& context, uint64_t oid) {
+        return std::string{
+          AsView(FormatTypeOut(MakeSession(&context), oid, std::nullopt))};
+      },
+    .is_tsquery = &connector::IsTSQueryStructType,
+    .tsquery_out = &connector::WriteTSQueryRowText,
+    .tsquery_in =
+      [](duckdb::Vector& out, duckdb::idx_t row, std::string_view text) {
+        connector::WriteTSQueryRow(
+          out, row, connector::TSQueryPartsForType(out.GetType(), text));
+      },
+    .tsquery_value = &connector::MakeTSQueryValue,
+  });
   auto& casts = duckdb::DBConfig::GetConfig(db).GetCastFunctions();
   Functions functions;
   RegisterRegTypes(casts);

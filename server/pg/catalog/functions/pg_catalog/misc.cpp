@@ -57,6 +57,12 @@
 #include <iresearch/main/settings.hpp>
 #include <iresearch/parser/expression/function_expression.hpp>
 #include <iresearch/parser/qualified_name.hpp>
+#include <iresearch/pg/catalog/oids.hpp>
+#include <iresearch/pg/encoding.hpp>
+#include <iresearch/pg/types/cast.hpp>
+#include <iresearch/pg/types/logical.hpp>
+#include <iresearch/pg/types/mapping.hpp>
+#include <iresearch/pg/types/time_zone.hpp>
 #include <iresearch/planner/binder.hpp>
 #include <iresearch/planner/expression/bound_constant_expression.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>
@@ -82,20 +88,16 @@
 #include "connector/common.h"
 #include "network/cancel_registry.h"
 #include "network/pg/login.h"
+#include "pg/catalog/builtin/builtin.h"
 #include "pg/catalog/engine/registry.h"
 #include "pg/catalog/functions/functions.h"
 #include "pg/catalog/functions/pg_catalog/regproc.h"
-#include "pg/catalog/oids.h"
 #include "pg/catalog/utils/columns.h"
 #include "pg/catalog/utils/lookup.h"
+#include "pg/catalog/utils/types.h"
 #include "pg/connection_context.h"
-#include "pg/encoding.h"
 #include "pg/progress_registry.h"
 #include "pg/sql_utils.h"
-#include "pg/types/cast.h"
-#include "pg/types/logical.h"
-#include "pg/types/mapping.h"
-#include "pg/types/time_zone.h"
 #include "pg/version.h"
 #include "query/config.h"
 #include "search/store.h"
@@ -1464,22 +1466,22 @@ void InputErrorInfoFunction(duckdb::DataChunk& args,
       continue;
     }
     const auto error = check.Input(type.GetValue()).Error(text.GetValue());
-    writer.WriteValue(
-      [&](auto& message, auto& detail, auto& hint, auto& sql_error_code) {
-        if (!error) {
-          message.WriteNull();
-          detail.WriteNull();
-          hint.WriteNull();
-          sql_error_code.WriteNull();
-          return;
-        }
-        message.WriteValue(duckdb::string_t{error->errmsg});
-        WriteNonEmpty(detail, error->errdetail);
-        WriteNonEmpty(hint, error->errhint);
-        char code[kSqlStateSize];
-        UnpackSqlState(code, error->errcode);
-        sql_error_code.WriteValue(duckdb::string_t{code, kSqlStateSize});
-      });
+    writer.WriteValue([&](auto& message, auto& detail, auto& hint,
+                          auto& sql_error_code) {
+      if (!error) {
+        message.WriteNull();
+        detail.WriteNull();
+        hint.WriteNull();
+        sql_error_code.WriteNull();
+        return;
+      }
+      message.WriteValue(duckdb::string_t{error->errmsg});
+      WriteNonEmpty(detail, error->errdetail);
+      WriteNonEmpty(hint, error->errhint);
+      char code[irs::pg::kSqlStateSize];
+      irs::pg::UnpackSqlState(code, error->errcode);
+      sql_error_code.WriteValue(duckdb::string_t{code, irs::pg::kSqlStateSize});
+    });
   }
 }
 

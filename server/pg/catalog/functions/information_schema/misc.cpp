@@ -22,6 +22,7 @@
 
 #include <iresearch/catalog/catalog_entry/index_catalog_entry.hpp>
 #include <iresearch/common/vector_operations/variadic_executor.hpp>
+#include <iresearch/pg/types/logical.hpp>
 #include <iresearch/utils/static_strings.hpp>
 #include <optional>
 #include <string_view>
@@ -30,7 +31,6 @@
 #include "pg/catalog/functions/pg_catalog/format_type.h"
 #include "pg/catalog/utils/columns.h"
 #include "pg/catalog/utils/lookup.h"
-#include "pg/types/logical.h"
 
 namespace sdb::pg {
 namespace {

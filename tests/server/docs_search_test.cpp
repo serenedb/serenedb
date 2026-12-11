@@ -323,7 +323,7 @@ TEST_F(DocsIndex, ResolveLinkOpensMovedPagesAtTheirCurrentPath) {
       "https://serenedb.com/docs/clients/elasticsearch-api#authentication")),
     "integrations/elasticsearch-api.md#Elasticsearch_API#Authentication");
   EXPECT_EQ(path(ResolveLink(Db(), "clients/serene-docs-search.mdx")),
-            "integrations/serene-docs-search.mdx");
+            "integrations/serene-docs-search.mdx#Serene_Docs_Search");
   EXPECT_FALSE(ResolveLink(Db(), "index.md").has_value());
   EXPECT_FALSE(ResolveLink(Db(), "clients/no-such-page").has_value());
   EXPECT_FALSE(GetRedirects().empty());

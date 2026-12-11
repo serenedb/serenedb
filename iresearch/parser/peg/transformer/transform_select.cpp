@@ -113,6 +113,11 @@ PEGTransformerFactory::FinalizeSelectStatementInternalTrampoline(PEGTransformer 
 	}
 	auto select_statement = process.TakeResult<unique_ptr<SelectStatement>>(1);
 	if (!cte_map.map.empty()) {
+		if (!select_statement->node->cte_map.map.empty()) {
+			auto &list_pr = process.parse_result.Cast<ListParseResult>();
+			throw ParserException(list_pr.Child<OptionalParseResult>(0).GetResult().GetLocation(),
+			                      "multiple WITH clauses not allowed");
+		}
 		select_statement->node->cte_map = std::move(cte_map);
 	}
 	if (process.child_results[2]) {

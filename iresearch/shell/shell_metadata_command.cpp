@@ -1,4 +1,11 @@
 #include "iresearch/shell/shell_state.hpp"
+
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_format.h>
+#include <absl/strings/str_join.h>
+#include <absl/strings/str_replace.h>
+
 #include "iresearch/shell/shell_highlight.hpp"
 #include "iresearch/shell/shell_prompt.hpp"
 #include "iresearch/shell/shell_progress_bar.hpp"
@@ -124,10 +131,9 @@ MetadataResult DumpTable(ShellState &state, const vector<string> &args) {
 				state.PrintF(PrintOutput::STDERR, "Unknown option \"%s\" on \".dump\"\n", args[i].c_str());
 				return MetadataResult::FAIL;
 			}
-		} else if (!zLike.empty()) {
-			zLike = StringUtil::Format("%s OR name LIKE %s ESCAPE '\\'", zLike, SQLString(args[i]));
 		} else {
-			zLike = StringUtil::Format("name LIKE %s ESCAPE '\\'", SQLString(args[i]));
+			absl::StrAppend(&zLike, zLike.empty() ? "" : " OR ", "name LIKE ", SQLString::ToString(args[i]),
+			                " ESCAPE '\\'");
 		}
 	}
 
@@ -139,29 +145,22 @@ MetadataResult DumpTable(ShellState &state, const vector<string> &args) {
 	}
 
 	// Emit CREATE SCHEMA for non-main schemas first
-	auto zSql = StringUtil::Format("SELECT DISTINCT table_schema FROM information_schema.tables "
-	                               "WHERE table_schema != 'main' AND table_schema NOT LIKE 'pg_%%' "
-	                               "AND table_schema != 'information_schema' "
-	                               "AND table_name IN (SELECT name FROM sqlite_schema WHERE (%s) AND type=='table') "
-	                               "ORDER BY table_schema",
-	                               zLike);
+	auto zSql = absl::StrCat("SELECT DISTINCT table_schema FROM information_schema.tables "
+	                         "WHERE table_schema != 'main' AND table_schema NOT LIKE 'pg_%' "
+	                         "AND table_schema != 'information_schema' "
+	                         "AND table_name IN (SELECT name FROM sqlite_schema WHERE (",
+	                         zLike, ") AND type=='table') ORDER BY table_schema");
 	auto result = state.conn->Query(zSql);
 	for (auto &row : *result) {
 		auto schema = row.GetValue<string>(0);
-		auto create_schema = StringUtil::Format("CREATE SCHEMA IF NOT EXISTS %s;", SQLIdentifier(schema));
-		state.PrintSQL(create_schema + ";\n");
+		state.PrintSQL(absl::StrCat("CREATE SCHEMA IF NOT EXISTS ", SQLIdentifier::ToString(schema), ";;\n"));
 	}
 
-	zSql = StringUtil::Format("SELECT name, type, sql FROM sqlite_schema "
-	                          "WHERE (%s) AND type=='table'"
-	                          "  AND sql NOT NULL"
-	                          " ORDER BY tbl_name='sqlite_sequence'",
-	                          zLike);
+	zSql = absl::StrCat("SELECT name, type, sql FROM sqlite_schema WHERE (", zLike,
+	                    ") AND type=='table'  AND sql NOT NULL ORDER BY tbl_name='sqlite_sequence'");
 	state.RunSchemaDumpQuery(zSql);
-	zSql = StringUtil::Format("SELECT sql FROM sqlite_schema "
-	                          "WHERE (%s) AND sql NOT NULL"
-	                          "  AND type IN ('index','trigger','view')",
-	                          zLike);
+	zSql = absl::StrCat("SELECT sql FROM sqlite_schema WHERE (", zLike,
+	                    ") AND sql NOT NULL  AND type IN ('index','trigger','view')");
 	state.RunTableDumpQuery(zSql);
 	state.PrintSQL(state.nErr ? "ROLLBACK; -- due to errors\n" : "COMMIT;\n");
 	state.showHeader = savedShowHeader;
@@ -324,9 +323,9 @@ MetadataResult PrintHistory(ShellState &state, const vector<string> &args) {
 		state.HighlightSQL(sql);
 		// prefix each entry with its index - align any continuation lines (from multi-line
 		// statements) underneath the SQL by padding them with spaces to the prefix width
-		string prefix = StringUtil::Format("%5lld  ", static_cast<long long>(id));
-		sql = StringUtil::Replace(sql, "\n", "\n" + string(prefix.size(), ' '));
-		state.PrintF("%s%s\n", prefix.c_str(), sql.c_str());
+		const string prefix = absl::StrFormat("%5d  ", id);
+		const auto continuation = absl::StrCat("\n", string(prefix.size(), ' '));
+		state.PrintF("%s%s\n", prefix.c_str(), absl::StrReplaceAll(sql, {{"\n", continuation}}).c_str());
 	}
 	return MetadataResult::SUCCESS;
 }
@@ -529,10 +528,13 @@ MetadataResult RunShellCommand(ShellState &state, const vector<string> &args) {
 	if (args.size() < 2) {
 		return MetadataResult::PRINT_USAGE;
 	}
-	auto zCmd = StringUtil::Format(StringUtil::Contains(args[1], ' ') ? "%s" : "\"%s\"", args[1]);
-	for (idx_t i = 2; i < args.size(); i++) {
-		zCmd += StringUtil::Format(StringUtil::Contains(args[i], ' ') ? " %s" : " \"%s\"", args[i]);
-	}
+	const auto zCmd = absl::StrJoin(args.begin() + 1, args.end(), " ", [](string *out, const string &arg) {
+		if (StringUtil::Contains(arg, ' ')) {
+			absl::StrAppend(out, arg);
+		} else {
+			absl::StrAppend(out, "\"", arg, "\"");
+		}
+	});
 	x = system(zCmd.c_str());
 	if (x) {
 		state.PrintF(PrintOutput::STDERR, "System command returns %d\n", x);
@@ -559,10 +561,10 @@ MetadataResult SetStartupText(ShellState &state, const vector<string> &args) {
 	if (state.displayed_loading_resources_message && prev_display == StartupText::ALL &&
 	    state.startup_text != StartupText::ALL) {
 		ShellHighlight highlight(state);
-		string warning = "WARNING: .startup_text should be on top of your ~/" + state.InitFileName() +
-		                 " in order to "
-		                 "prevent the \"Loading resources\" message from being displayed\n";
-		highlight.PrintText(warning, PrintOutput::STDERR, HighlightElementType::STARTUP_TEXT);
+		highlight.PrintText(absl::StrCat("WARNING: .startup_text should be on top of your ~/", state.InitFileName(),
+		                                 " in order to "
+		                                 "prevent the \"Loading resources\" message from being displayed\n"),
+		                    PrintOutput::STDERR, HighlightElementType::STARTUP_TEXT);
 	}
 	return MetadataResult::SUCCESS;
 }
@@ -807,7 +809,7 @@ MetadataResult DisplayColors(ShellState &state, const vector<string> &args) {
 	                                     {"brown"},
 	                                     {"grey", "gray", "black"},
 	                                     {"white", "silver", "cornsilk"}};
-	std::sort(color_list.begin(), color_list.end(), [&](const HighlightColorInfo &a, const HighlightColorInfo &b) {
+	absl::c_sort(color_list, [&](const HighlightColorInfo &a, const HighlightColorInfo &b) {
 		// find the group index of this color
 		auto a_group = FindColorGroup(color_groups, a.color_name);
 		auto b_group = FindColorGroup(color_groups, b.color_name);
@@ -868,13 +870,13 @@ MetadataResult SetPager(ShellState &state, const vector<string> &args) {
 		}
 		state.PrintF("Pager mode: %s\n", mode_str);
 		if (state.pager_mode == PagerMode::PAGER_AUTOMATIC) {
-			string page_mode = StringUtil::Format("Trigger pager when rows exceed %d", state.pager_min_rows);
 			if (state.max_width == 0) {
-				page_mode += " or result set is wider than terminal";
+				state.Print(absl::StrCat("Trigger pager when rows exceed ", state.pager_min_rows,
+				                         " or result set is wider than terminal"));
 			} else {
-				page_mode += StringUtil::Format(" or result set is wider than %d characters", state.max_width);
+				state.Print(absl::StrCat("Trigger pager when rows exceed ", state.pager_min_rows,
+				                         " or result set is wider than ", state.max_width, " characters"));
 			}
-			state.Print(page_mode);
 		}
 		if (state.pager_mode != PagerMode::PAGER_OFF || !state.pager_command.empty()) {
 			state.PrintF("Pager command: %s\n", state.pager_command);
@@ -1107,7 +1109,7 @@ idx_t ShellState::PrintHelp(const char *pattern) {
 			// --all matches all commands
 			glob_pattern = string();
 		} else {
-			glob_pattern = StringUtil::Format("%s*", pattern);
+			glob_pattern = absl::StrCat(pattern, "*");
 		}
 	}
 
@@ -1121,8 +1123,8 @@ idx_t ShellState::PrintHelp(const char *pattern) {
 			continue;
 		}
 		PrintCommandInfo print_info;
-		print_info.command_name = StringUtil::Format(".%s", command.command);
-		print_info.first_part += StringUtil::Format(" %s", command.usage);
+		print_info.command_name = absl::StrCat(".", command.command);
+		absl::StrAppend(&print_info.first_part, " ", command.usage);
 		print_info.second_part = FormatHelpText(command.description);
 		print_info.first_part_highlight = HighlightElementType::STRING_CONSTANT;
 		print_info_list.push_back(std::move(print_info));
@@ -1251,16 +1253,14 @@ optional_ptr<const MetadataCommand> ShellState::FindMetadataCommand(const string
 		return command;
 	}
 	// no command found
-	error_msg = StringUtil::Format("Unknown Command Error: Unrecognized command '%s'\n", option);
-
 	vector<string> command_names;
 	for (idx_t command_idx = 0; metadata_commands[command_idx].command; command_idx++) {
 		auto &command = metadata_commands[command_idx];
-		command_names.push_back(string(".") + command.command);
+		command_names.push_back(absl::StrCat(".", command.command));
 	}
-	auto candidates_msg = StringUtil::CandidatesErrorMessage(command_names, option, "Did you mean");
-	error_msg += candidates_msg + "\n";
-	error_msg += "Run '.help' for more information.";
+	error_msg = absl::StrCat("Unknown Command Error: Unrecognized command '", option, "'\n",
+	                         StringUtil::CandidatesErrorMessage(command_names, option, "Did you mean"),
+	                         "\nRun '.help' for more information.");
 	return nullptr;
 }
 

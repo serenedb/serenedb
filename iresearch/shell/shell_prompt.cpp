@@ -1,4 +1,9 @@
 #include "iresearch/shell/shell_prompt.hpp"
+
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 #include "iresearch/main/query_profiler.hpp"
 #include "iresearch/catalog/catalog.hpp"
 #include "iresearch/main/attached_database.hpp"
@@ -31,7 +36,7 @@ string Prompt::HandleColor(const PromptComponent &component) {
 	case PromptComponentType::SET_INTENSITY:
 		return ShellHighlight::TerminalCode(PrintColor::STANDARD, component.intensity);
 	case PromptComponentType::RESET_COLOR:
-		return ShellHighlight::ResetTerminalCode();
+		return string(ShellHighlight::ResetTerminalCode());
 	case PromptComponentType::SET_HIGHLIGHT_ELEMENT: {
 		auto &element = ShellHighlight::GetHighlightElement(component.highlight_element);
 		return ShellHighlight::TerminalCode(element.color, element.intensity);
@@ -60,16 +65,9 @@ void Prompt::AddComponent(const string &bracket_type, const string &value) {
 			throw InvalidInputException("setting requires a parameter");
 		}
 		auto supported_settings = GetSupportedSettings();
-		bool found = false;
-		for (auto &entry : supported_settings) {
-			if (value == entry) {
-				found = true;
-				break;
-			}
-		}
-		if (!found) {
+		if (!absl::c_linear_search(supported_settings, value)) {
 			throw InvalidInputException("unsupported setting \"%s\" for setting, supported values: %s", value,
-			                            StringUtil::Join(supported_settings, ", "));
+			                            absl::StrJoin(supported_settings, ", "));
 		}
 		component.type = PromptComponentType::SETTING;
 		component.literal = value;
@@ -277,7 +275,7 @@ string Prompt::HandleSetting(ShellState &state, const PromptComponent &component
 		if (component.literal == "connect_display_prefix") {
 			auto connected = context.TryGetConnectedCatalog();
 			if (connected) {
-				return connected->GetCatalog().GetConnectDisplay() + " ";
+				return absl::StrCat(connected->GetCatalog().GetConnectDisplay(), " ");
 			}
 			return string();
 		}
@@ -287,9 +285,9 @@ string Prompt::HandleSetting(ShellState &state, const PromptComponent &component
 				auto &catalog = connected->GetCatalog();
 				// Ephemeral connections (CONNECT '<uri>') have no user-facing name; show the display (URI).
 				if (catalog.GetAttached().IsEphemeral()) {
-					return catalog.GetConnectDisplay() + " ";
+					return absl::StrCat(catalog.GetConnectDisplay(), " ");
 				}
-				return catalog.GetAttached().GetName() + " ";
+				return absl::StrCat(catalog.GetAttached().GetName().GetIdentifierName(), " ");
 			}
 			return string();
 		}
@@ -312,7 +310,7 @@ string Prompt::HandleSetting(ShellState &state, const PromptComponent &component
 		if (current_schema.empty() || current_schema == "main") {
 			return current_db.GetIdentifierName();
 		} else {
-			return current_db + "." + current_schema;
+			return absl::StrCat(current_db.GetIdentifierName(), ".", current_schema.GetIdentifierName());
 		}
 	}
 	throw InternalException("Unsupported setting %s", component.literal);

@@ -4,6 +4,7 @@
 #include "iresearch/common/printer.hpp"
 #include "iresearch/formats/csv_encoder.hpp"
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 #include <cstring>
 
 namespace duckdb_shell {
@@ -67,9 +68,7 @@ private:
 					width++;
 				} while (width % 8 != 0);
 			} else {
-				buffer += "\\x";
-				buffer += HEX_DIGITS[c >> 4];
-				buffer += HEX_DIGITS[c & 0xf];
+				buffer.append({'\\', 'x', HEX_DIGITS[c >> 4], HEX_DIGITS[c & 0xf]});
 				width += 4;
 			}
 			run_start = i + 1;
@@ -570,13 +569,7 @@ public:
 		if (expanded || !show_header) {
 			return;
 		}
-		buffer.clear();
-		for (idx_t c = 0; c < result.ColumnCount(); c++) {
-			if (c > 0) {
-				buffer += col_sep;
-			}
-			buffer += result.column_names[c];
-		}
+		buffer = absl::StrJoin(result.column_names, col_sep);
 		need_separator = true;
 		out.Print(buffer);
 	}
@@ -584,22 +577,15 @@ public:
 	void RenderRow(PrintStream &out, ResultMetadata &result, RowData &row) override {
 		buffer.clear();
 		if (need_separator) {
-			buffer += row_sep;
-			if (expanded) {
-				buffer += row_sep;
-			}
+			absl::StrAppend(&buffer, row_sep, expanded ? std::string_view(row_sep) : std::string_view());
 		}
 		for (idx_t c = 0; c < row.data.size(); c++) {
 			if (expanded) {
-				if (c > 0) {
-					buffer += row_sep;
-				}
-				buffer += result.column_names[c];
-				buffer += col_sep;
-			} else if (c > 0) {
-				buffer += col_sep;
+				absl::StrAppend(&buffer, c > 0 ? std::string_view(row_sep) : std::string_view(), result.column_names[c],
+				                col_sep, row.data[c].AsView());
+			} else {
+				absl::StrAppend(&buffer, c > 0 ? std::string_view(col_sep) : std::string_view(), row.data[c].AsView());
 			}
-			buffer.append(row.data[c].GetData(), row.data[c].GetSize());
 		}
 		need_separator = true;
 		row_count++;

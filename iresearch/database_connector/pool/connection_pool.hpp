@@ -34,7 +34,7 @@ public:
 
 	AcquireMode GetAcquireMode() const;
 	void SetAcquireMode(AcquireMode mode);
-	void SetAcquireMode(const std::string &mode_str);
+	void SetAcquireMode(std::string_view mode_str);
 
 	uint64_t GetMaxConnections() const;
 	void SetMaxConnections(uint64_t new_max);
@@ -68,7 +68,7 @@ public:
 	uint64_t GetPinnedConnections() const;
 
 	std::string GetHealthCheckQuery() const;
-	void SetHealthCheckQuery(const std::string &query);
+	void SetHealthCheckQuery(std::string_view query);
 
 protected:
 	virtual std::unique_ptr<ConnectionT> CreateNewConnection() = 0;

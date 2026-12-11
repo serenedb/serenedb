@@ -47,11 +47,9 @@ optional_ptr<CatalogEntry> ClickHouseCatalog::CreateSchema(CatalogTransaction tr
 	auto connection = connection_pool->GetConnection();
 	// Conflict handling delegated to ClickHouse: IF NOT EXISTS only when the statement
 	// asked for it; a plain CREATE on an existing database is CH's own loud error.
-	string sql = "CREATE DATABASE ";
-	if (info.on_conflict == OnCreateConflict::IGNORE_ON_CONFLICT) {
-		sql += "IF NOT EXISTS ";
-	}
-	sql += ClickHouseQuoteIdentifier(info.GetQualifiedName().Schema().GetIdentifierName());
+	const auto sql =
+	    absl::StrCat("CREATE DATABASE ", info.on_conflict == OnCreateConflict::IGNORE_ON_CONFLICT ? "IF NOT EXISTS " : "",
+	                 ClickHouseQuoteIdentifier(info.GetQualifiedName().Schema().GetIdentifierName()));
 	try {
 		connection->Execute(transaction.context, sql);
 	} catch (const clickhouse::Error &e) {
@@ -76,8 +74,8 @@ optional_ptr<CatalogEntry> ClickHouseCatalog::CreateSchema(CatalogTransaction tr
 
 void ClickHouseCatalog::DropSchema(ClientContext &context, DropInfo &info) {
 	auto connection = connection_pool->GetConnection();
-	auto sql =
-	    "DROP DATABASE IF EXISTS " + ClickHouseQuoteIdentifier(info.GetQualifiedName().Name().GetIdentifierName());
+	auto sql = absl::StrCat("DROP DATABASE IF EXISTS ",
+	                        ClickHouseQuoteIdentifier(info.GetQualifiedName().Name().GetIdentifierName()));
 	try {
 		connection->Execute(context, sql);
 	} catch (const clickhouse::Error &e) {
@@ -164,7 +162,7 @@ optional_ptr<SchemaCatalogEntry> ClickHouseCatalog::LookupSchema(CatalogTransact
 	auto schema_name = schema_lookup.GetEntryName();
 	auto connection = connection_pool->GetConnection();
 	bool found = false;
-	auto sql = "SELECT name FROM system.databases WHERE name = " + ClickHouseStringLiteral(schema_name);
+	auto sql = absl::StrCat("SELECT name FROM system.databases WHERE name = ", ClickHouseStringLiteral(schema_name));
 	try {
 		connection->BeginSelect(transaction.context, sql);
 		while (auto block = connection->NextBlock()) {
@@ -201,9 +199,8 @@ optional_ptr<SchemaCatalogEntry> ClickHouseCatalog::LookupSchema(CatalogTransact
 
 DatabaseSize ClickHouseCatalog::GetDatabaseSize(ClientContext &context) {
 	auto connection = connection_pool->GetConnection();
-	auto sql =
-	    "SELECT sum(bytes_on_disk) FROM system.parts WHERE database = " + ClickHouseStringLiteral(default_schema) +
-	    " AND active";
+	auto sql = absl::StrCat("SELECT sum(bytes_on_disk) FROM system.parts WHERE database = ",
+	                        ClickHouseStringLiteral(default_schema), " AND active");
 	DatabaseSize size;
 	try {
 		connection->BeginSelect(context, sql);

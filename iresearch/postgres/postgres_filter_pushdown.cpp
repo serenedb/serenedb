@@ -1,6 +1,7 @@
 #include "iresearch/postgres/postgres_filter_pushdown.hpp"
 #include "iresearch/postgres/postgres_scanner.hpp"
 
+#include <absl/strings/str_cat.h>
 #include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/planner/expression/bound_operator_expression.hpp"
@@ -11,13 +12,13 @@
 
 namespace duckdb {
 
-static string WriteDistinctFrom(ExpressionType distinct_type, const string &column_name,
-                                const string &constant_string) {
+static string WriteDistinctFrom(ExpressionType distinct_type, std::string_view column_name,
+                                std::string_view constant_string) {
 	switch (distinct_type) {
 	case ExpressionType::COMPARE_DISTINCT_FROM:
-		return StringUtil::Format("%s %s %s", column_name, "IS DISTINCT FROM", constant_string);
+		return absl::StrCat(column_name, " IS DISTINCT FROM ", constant_string);
 	case ExpressionType::COMPARE_NOT_DISTINCT_FROM:
-		return StringUtil::Format("%s %s %s", column_name, "IS NOT DISTINCT FROM", constant_string);
+		return absl::StrCat(column_name, " IS NOT DISTINCT FROM ", constant_string);
 	default:
 		throw InvalidInputException("Unsupported DISTINCT FROM comparion type: %s", magic_enum::enum_name(distinct_type));
 	}
@@ -61,7 +62,7 @@ namespace {
 string CtidLiteral(int64_t rowid) {
 	int64_t page = rowid >> 16;
 	int64_t tuple = rowid & 0xFFFF;
-	return "'(" + std::to_string(page) + "," + std::to_string(tuple) + ")'::tid";
+	return absl::StrCat("'(", page, ",", tuple, ")'::tid");
 }
 
 const char *CtidComparisonOp(ExpressionType type) {
@@ -133,7 +134,7 @@ string RenderCtidFilter(const Expression &expr) {
 		if (!op) {
 			return string();
 		}
-		return "ctid" + string(op) + CtidLiteral(rowid);
+		return absl::StrCat("ctid", op, CtidLiteral(rowid));
 	}
 	switch (expr.GetExpressionClass()) {
 	case ExpressionClass::BOUND_CONJUNCTION: {
@@ -150,12 +151,9 @@ string RenderCtidFilter(const Expression &expr) {
 			if (rendered.empty()) {
 				return string();
 			}
-			if (!out.empty()) {
-				out += join;
-			}
-			out += rendered;
+			absl::StrAppend(&out, out.empty() ? "" : join, rendered);
 		}
-		return out.empty() ? string() : "(" + out + ")";
+		return out.empty() ? string() : absl::StrCat("(", out, ")");
 	}
 	case ExpressionClass::BOUND_OPERATOR: {
 		auto &op = expr.Cast<BoundOperatorExpression>();
@@ -168,12 +166,9 @@ string RenderCtidFilter(const Expression &expr) {
 			if (!ConstRowId(*op.GetChildren()[i], rowid)) {
 				return string();
 			}
-			if (!in_list.empty()) {
-				in_list += ", ";
-			}
-			in_list += CtidLiteral(rowid);
+			absl::StrAppend(&in_list, in_list.empty() ? "" : ", ", CtidLiteral(rowid));
 		}
-		return in_list.empty() ? string() : "ctid IN (" + in_list + ")";
+		return in_list.empty() ? string() : absl::StrCat("ctid IN (", in_list, ")");
 	}
 	case ExpressionClass::BOUND_FUNCTION: {
 		auto &func = expr.Cast<BoundFunctionExpression>();
@@ -203,6 +198,7 @@ string PostgresFilterPushdown::TransformFilters(const vector<column_t> &column_i
 		// no filters
 		return string();
 	}
+	const auto config = CreatePostgresConfig();
 	string result;
 	for (auto &entry : *filters) {
 		auto column_id = column_ids[entry.GetIndex()];
@@ -214,7 +210,6 @@ string PostgresFilterPushdown::TransformFilters(const vector<column_t> &column_i
 			filter_text =
 			    RenderCtidFilter(table_scan::FilterUtil::GetExpression(filter, "PostgresFilterPushdown ctid"));
 		} else {
-			auto config = CreatePostgresConfig();
 			filter_text = table_scan::FilterPushdown::TransformFilter(config, names[column_id], filter, column_id);
 		}
 
@@ -227,10 +222,7 @@ string PostgresFilterPushdown::TransformFilters(const vector<column_t> &column_i
 			    " Problematic filter: \"%s\"",
 			    table_scan::FilterUtil::ToString(filter));
 		}
-		if (!result.empty()) {
-			result += " AND ";
-		}
-		result += filter_text;
+		absl::StrAppend(&result, result.empty() ? "" : " AND ", filter_text);
 	}
 	return result;
 }

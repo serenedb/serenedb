@@ -5,48 +5,47 @@ namespace functions {
 
 using namespace duckdb;
 
-static Value Lookup(const named_argument_map_t &map, const std::string &key) {
+static const Value *Lookup(const named_argument_map_t &map, std::string_view key) {
 	auto it = map.find(Identifier(key));
-	if (it == map.end()) {
-		return Value();
+	if (it == map.end() || it->second.IsNull()) {
+		return nullptr;
 	}
-	return it->second;
+	return &it->second;
 }
 
-static std::pair<std::string, bool> LookupString(const named_argument_map_t &map, const std::string &key) {
-	Value val = Lookup(map, key);
-	if (val.IsNull()) {
+static std::pair<std::string, bool> LookupString(const named_argument_map_t &map, std::string_view key) {
+	const auto *val = Lookup(map, key);
+	if (!val) {
 		return std::make_pair("", true);
 	}
-	std::string str = StringValue::Get(val);
-	return std::make_pair(std::move(str), false);
+	return std::make_pair(StringValue::Get(*val), false);
 }
 
-static std::pair<uint64_t, bool> LookupUBigInt(const named_argument_map_t &map, const std::string &key) {
-	Value val = Lookup(map, key);
-	if (val.IsNull()) {
+static std::pair<uint64_t, bool> LookupUBigInt(const named_argument_map_t &map, std::string_view key) {
+	const auto *val = Lookup(map, key);
+	if (!val) {
 		return std::make_pair(0, true);
 	}
-	uint64_t num = UBigIntValue::Get(val);
+	uint64_t num = UBigIntValue::Get(*val);
 	return std::make_pair(num, false);
 }
 
-static std::pair<bool, bool> LookupBool(const named_argument_map_t &map, const std::string &key) {
-	Value val = Lookup(map, key);
-	if (val.IsNull()) {
+static std::pair<bool, bool> LookupBool(const named_argument_map_t &map, std::string_view key) {
+	const auto *val = Lookup(map, key);
+	if (!val) {
 		return std::make_pair(false, true);
 	}
-	bool flag = BooleanValue::Get(val);
+	bool flag = BooleanValue::Get(*val);
 	return std::make_pair(flag, false);
 }
 
 static std::pair<dbconnector::pool::AcquireMode, bool> LookupAcquireMode(const named_argument_map_t &map,
-                                                                         const std::string &key) {
-	std::pair<std::string, bool> st_pair = LookupString(map, key);
-	if (st_pair.second) {
+                                                                         std::string_view key) {
+	const auto *val = Lookup(map, key);
+	if (!val) {
 		return std::make_pair(dbconnector::pool::AcquireMode::FORCE, true);
 	}
-	return std::make_pair(dbconnector::pool::AcquireModeHelpers::FromString(st_pair.first), false);
+	return std::make_pair(dbconnector::pool::AcquireModeHelpers::FromString(StringValue::Get(*val)), false);
 }
 
 ConfigurePool::BindData::BindData(const named_argument_map_t &map)

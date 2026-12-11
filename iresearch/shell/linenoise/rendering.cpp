@@ -1,4 +1,8 @@
 #include "iresearch/shell/linenoise/linenoise.hpp"
+
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_format.h>
+
 #include "iresearch/shell/linenoise/highlighting.hpp"
 #include "iresearch/shell/linenoise/history.hpp"
 #include "utf8proc_wrapper.hpp"
@@ -150,7 +154,7 @@ void Linenoise::RefreshSingleLine() const {
 	/* Erase to right */
 	append_buffer.Append("\x1b[0K");
 	/* Move cursor to original position. */
-	snprintf(seq, 64, "\r\x1b[%dC", (int)(render_pos + plen));
+	absl::SNPrintF(seq, 64, "\r\x1b[%dC", (int)(render_pos + plen));
 	append_buffer.Append(seq);
 	append_buffer.Write(fd);
 }
@@ -161,25 +165,19 @@ void Linenoise::RefreshSearch() {
 	std::string no_matches_text = "(no matches)";
 	bool no_matches = search_index >= search_matches.size();
 	if (search_buf.empty()) {
-		search_prompt = "search" + std::string(SEARCH_PROMPT_RENDER_SIZE - 8, ' ') + "> ";
+		search_prompt = absl::StrCat("search", std::string(SEARCH_PROMPT_RENDER_SIZE - 8, ' '), "> ");
 		no_matches_text = "(type to search)";
 	} else {
-		std::string search_text;
-		std::string matches_text;
-		search_text += search_buf;
-		if (!no_matches) {
-			matches_text += std::to_string(search_index + 1);
-			matches_text += "/" + std::to_string(search_matches.size());
-		}
+		std::string search_text = search_buf;
+		const std::string matches_text =
+		    no_matches ? std::string() : absl::StrCat(search_index + 1, "/", search_matches.size());
 		size_t search_text_length = ComputeRenderWidth(search_text.c_str(), search_text.size());
 		size_t matches_text_length = ComputeRenderWidth(matches_text.c_str(), matches_text.size());
 		size_t total_text_length = search_text_length + matches_text_length;
 		if (total_text_length < SEARCH_PROMPT_RENDER_SIZE - 2) {
 			// search text is short: we can render the entire search text
-			search_prompt = search_text;
-			search_prompt += std::string(SEARCH_PROMPT_RENDER_SIZE - 2 - total_text_length, ' ');
-			search_prompt += matches_text;
-			search_prompt += "> ";
+			search_prompt = absl::StrCat(search_text, std::string(SEARCH_PROMPT_RENDER_SIZE - 2 - total_text_length, ' '),
+			                             matches_text, "> ");
 		} else {
 			// search text length is too long to fit: truncate
 			bool render_matches = matches_text_length < SEARCH_PROMPT_RENDER_SIZE - 8;
@@ -193,14 +191,10 @@ void Linenoise::RefreshSearch() {
 			std::string highlight_buffer;
 			renderText(search_render_pos, search_buf, search_len, search_len, max_render_size, 0, highlight_buffer,
 			           false);
-			search_prompt = std::string(search_buf, search_len);
-			for (size_t i = search_render_pos; i < max_render_size; i++) {
-				search_prompt += " ";
-			}
-			if (render_matches) {
-				search_prompt += matches_text;
-			}
-			search_prompt += "> ";
+			search_prompt = absl::StrCat(
+			    std::string_view(search_buf, search_len),
+			    std::string(search_render_pos < max_render_size ? max_render_size - search_render_pos : 0, ' '),
+			    render_matches ? std::string_view(matches_text) : std::string_view(), "> ");
 		}
 	}
 	auto old_highlighting = duckdb_shell::ShellHighlight::IsEnabled();
@@ -911,7 +905,7 @@ void Linenoise::RefreshMultiLine() {
 	if (old_rows > old_cursor_rows) {
 		int extra_rows = old_rows - old_cursor_rows;
 		Linenoise::Log("go down %d\n", extra_rows);
-		snprintf(seq, 64, "\x1b[%dB", extra_rows);
+		absl::SNPrintF(seq, 64, "\x1b[%dB", extra_rows);
 		append_buffer.Append(seq);
 	}
 
@@ -1067,11 +1061,9 @@ void Linenoise::RefreshMultiLine() {
 				}
 			}
 			auto terminal_text = duckdb_shell::ShellHighlight::TerminalCode(color, intensity);
-			completion_text += terminal_text;
-			completion_text += rendered_text;
-			if (!terminal_text.empty()) {
-				completion_text += duckdb_shell::ShellHighlight::ResetTerminalCode();
-			}
+			absl::StrAppend(&completion_text, terminal_text, rendered_text,
+			                terminal_text.empty() ? std::string_view()
+			                                      : duckdb_shell::ShellHighlight::ResetTerminalCode());
 			if (i + 1 == completion_list.completions.size()) {
 				continue;
 			}
@@ -1125,7 +1117,7 @@ void Linenoise::RefreshMultiLine() {
 	/* Go up till we reach the expected position. */
 	if (rows - new_cursor_row > 0) {
 		Linenoise::Log("go-up %d\n", rows - new_cursor_row);
-		snprintf(seq, 64, "\x1b[%dA", rows - new_cursor_row);
+		absl::SNPrintF(seq, 64, "\x1b[%dA", rows - new_cursor_row);
 		append_buffer.Append(seq);
 	}
 
@@ -1133,9 +1125,9 @@ void Linenoise::RefreshMultiLine() {
 	col = new_cursor_x;
 	Linenoise::Log("set col %d\n", 1 + col);
 	if (col) {
-		snprintf(seq, 64, "\r\x1b[%dC", col);
+		absl::SNPrintF(seq, 64, "\r\x1b[%dC", col);
 	} else {
-		snprintf(seq, 64, "\r");
+		absl::SNPrintF(seq, 64, "\r");
 	}
 	append_buffer.Append(seq);
 

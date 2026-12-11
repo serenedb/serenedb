@@ -1,5 +1,12 @@
 #include "iresearch/duckdb.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_replace.h>
+#include <absl/strings/str_split.h>
+
+#include <string_view>
+
 #include "iresearch/main/attached_database.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/parser/parsed_data/attach_info.hpp"
@@ -96,38 +103,16 @@ static void OverlaySecretParams(optional_ptr<SecretEntry> secret_entry, ClickHou
 // Quote a value so it round-trips through FromConnectionString even when it
 // contains a space/quote/backslash or is empty (single-quote + backslash-escape,
 // matching the parser); plain values are emitted unquoted.
-static string QuoteValue(const string &v) {
+static string QuoteValue(std::string_view v) {
 	// Also quote any value containing "://" so it can never be mistaken for a URI
 	// scheme separator when the whole connstr is re-parsed.
-	bool needs = v.empty() || v.find("://") != string::npos;
-	for (char c : v) {
-		if (c == ' ' || c == '\t' || c == '\n' || c == '\'' || c == '\\' || c == '=') {
-			needs = true;
-			break;
-		}
+	if (!v.empty() && !v.contains("://") && v.find_first_of(" \t\n'\\=") == std::string_view::npos) {
+		return string(v);
 	}
-	if (!needs) {
-		return v;
-	}
-	string out = "'";
-	for (char c : v) {
-		if (c == '\'' || c == '\\') {
-			out += '\\';
-		}
-		out += c;
-	}
-	out += "'";
-	return out;
+	return absl::StrCat("'", absl::StrReplaceAll(v, {{"'", "\\'"}, {"\\", "\\\\"}}), "'");
 }
 
 static string BuildConnectionString(const ClickHouseConnectionParams &params) {
-	string result;
-	result += "host=" + QuoteValue(params.host);
-	result += " port=" + to_string(params.port);
-	result += " user=" + QuoteValue(params.user);
-	result += " password=" + QuoteValue(params.password);
-	result += " database=" + QuoteValue(params.database);
-	result += string(" secure=") + (params.secure ? "true" : "false");
 	// Round-trip the compression method too; otherwise it is lost here and the
 	// catalog connection silently falls back to the default (LZ4), so an
 	// ATTACH ... (compression=none) had no effect.
@@ -143,8 +128,9 @@ static string BuildConnectionString(const ClickHouseConnectionParams &params) {
 		compression = "lz4";
 		break;
 	}
-	result += string(" compression=") + compression;
-	return result;
+	return absl::StrCat("host=", QuoteValue(params.host), " port=", params.port, " user=", QuoteValue(params.user),
+	                    " password=", QuoteValue(params.password), " database=", QuoteValue(params.database),
+	                    " secure=", params.secure ? "true" : "false", " compression=", compression);
 }
 
 static unique_ptr<Catalog> ClickHouseAttach(optional_ptr<StorageExtensionInfo> storage_info, ClientContext &context,
@@ -184,15 +170,13 @@ static unique_ptr<Catalog> ClickHouseAttach(optional_ptr<StorageExtensionInfo> s
 			params = ClickHouseConnectionParams::FromConnectionString(info.path);
 		} else {
 			auto path_params = ClickHouseConnectionParams::FromConnectionString(info.path);
-			for (auto &token : StringUtil::Split(info.path, ' ')) {
-				auto trimmed = token;
-				StringUtil::Trim(trimmed);
+			for (std::string_view token : absl::StrSplit(info.path, ' ')) {
+				const auto trimmed = absl::StripAsciiWhitespace(token);
 				if (trimmed.empty()) {
 					continue;
 				}
 				auto eq_pos = trimmed.find('=');
-				auto lkey = StringUtil::Lower(trimmed.substr(0, eq_pos));
-				StringUtil::Trim(lkey);
+				auto lkey = StringUtil::Lower(absl::StripAsciiWhitespace(trimmed.substr(0, eq_pos)));
 				if (lkey == "host" || lkey == "hostname") {
 					params.host = path_params.host;
 				} else if (lkey == "port") {

@@ -13,6 +13,8 @@
 #include <cctype>
 #include <chrono>
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/match.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
 
@@ -21,7 +23,7 @@
 
 namespace duckdb {
 
-uint16_t ParseClickHousePort(const string &value) {
+uint16_t ParseClickHousePort(std::string_view value) {
 	uint32_t port;
 	if (!absl::SimpleAtoi(value, &port)) {
 		throw InvalidInputException("Invalid ClickHouse port: '%s'", value);
@@ -29,7 +31,7 @@ uint16_t ParseClickHousePort(const string &value) {
 	return NumericCast<uint16_t>(port);
 }
 
-static void ApplyParam(ClickHouseConnectionParams &result, const string &key, const string &value) {
+static void ApplyParam(ClickHouseConnectionParams &result, std::string_view key, std::string_view value) {
 	auto lkey = StringUtil::Lower(key);
 	if (lkey == "host" || lkey == "hostname") {
 		result.host = value;
@@ -60,10 +62,10 @@ static void ApplyParam(ClickHouseConnectionParams &result, const string &key, co
 	}
 }
 
-static ClickHouseConnectionParams ParseURI(const string &connection_string) {
+static ClickHouseConnectionParams ParseURI(std::string_view connection_string) {
 	ClickHouseConnectionParams result;
 
-	string rest = connection_string;
+	auto rest = connection_string;
 	auto scheme_end = rest.find("://");
 	auto scheme = StringUtil::Lower(rest.substr(0, scheme_end));
 	if (scheme == "clickhouses" || scheme == "https") {
@@ -75,7 +77,7 @@ static ClickHouseConnectionParams ParseURI(const string &connection_string) {
 	// authority ends at the first '/' or '?'. Isolating it BEFORE removing
 	// userinfo means a '/' or '?' inside a user/password is never mistaken for
 	// the path separator.
-	string tail;
+	std::string_view tail;
 	auto authority_end = rest.find_first_of("/?");
 	if (authority_end != string::npos) {
 		tail = rest.substr(authority_end);
@@ -114,12 +116,7 @@ static ClickHouseConnectionParams ParseURI(const string &connection_string) {
 			}
 		}
 	} else {
-		size_t ncolon = 0;
-		for (char c : rest) {
-			if (c == ':') {
-				ncolon++;
-			}
-		}
+		const auto ncolon = absl::c_count(rest, ':');
 		if (ncolon > 1) {
 			// bare IPv6 literal without brackets or port (e.g. ::1)
 			result.host = rest;
@@ -136,7 +133,7 @@ static ClickHouseConnectionParams ParseURI(const string &connection_string) {
 	// path (database) and query (?key=value&...) options, parsed from the tail
 	// split off the authority above.
 	if (!tail.empty()) {
-		string path = tail, query;
+		std::string_view path = tail, query;
 		auto qpos = tail.find('?');
 		if (qpos != string::npos) {
 			path = tail.substr(0, qpos);
@@ -152,7 +149,7 @@ static ClickHouseConnectionParams ParseURI(const string &connection_string) {
 			if (eq != string::npos) {
 				auto qkey = kv.substr(0, eq);
 				ApplyParam(result, qkey, kv.substr(eq + 1));
-				if (StringUtil::Lower(qkey) == "port") {
+				if (absl::EqualsIgnoreCase(qkey, "port")) {
 					explicit_port = true;
 				}
 			}
@@ -169,7 +166,7 @@ static ClickHouseConnectionParams ParseURI(const string &connection_string) {
 	return result;
 }
 
-ClickHouseConnectionParams ClickHouseConnectionParams::FromConnectionString(const string &connection_string) {
+ClickHouseConnectionParams ClickHouseConnectionParams::FromConnectionString(std::string_view connection_string) {
 	// Treat the input as a URI only when "://" is a real scheme separator at the
 	// start -- before the first '=' and the first whitespace. A key=value DSN
 	// whose VALUE legitimately contains "://" (e.g. password='http://tok@x') must
@@ -192,7 +189,7 @@ ClickHouseConnectionParams ClickHouseConnectionParams::FromConnectionString(cons
 	// single-quoted to contain spaces (e.g. password='p w'); inside the quotes
 	// a literal quote/backslash is backslash-escaped (libpq DSN rules). Bare
 	// (unquoted) values parse exactly as before.
-	const auto &s = connection_string;
+	const auto s = connection_string;
 	size_t i = 0;
 	while (i < s.size()) {
 		while (i < s.size() && std::isspace(static_cast<unsigned char>(s[i]))) {
@@ -209,7 +206,7 @@ ClickHouseConnectionParams ClickHouseConnectionParams::FromConnectionString(cons
 			throw InvalidInputException("Invalid ClickHouse connection option \"%s\": expected key=value",
 			                            s.substr(key_start, i - key_start));
 		}
-		string key = s.substr(key_start, i - key_start);
+		const auto key = s.substr(key_start, i - key_start);
 		i++; // skip '='
 		string value;
 		if (i < s.size() && s[i] == '\'') {
@@ -230,7 +227,7 @@ ClickHouseConnectionParams ClickHouseConnectionParams::FromConnectionString(cons
 				value += s[i++];
 			}
 		}
-		if (StringUtil::Lower(key) == "port") {
+		if (absl::EqualsIgnoreCase(key, "port")) {
 			explicit_port = true;
 		}
 		ApplyParam(result, key, value);

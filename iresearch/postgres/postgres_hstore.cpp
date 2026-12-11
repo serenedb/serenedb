@@ -1,4 +1,9 @@
 #include "iresearch/postgres/postgres_hstore.hpp"
+
+#include <absl/strings/str_format.h>
+
+#include <string_view>
+
 #include "iresearch/common/exception.hpp"
 #include "iresearch/function/scalar_function.hpp"
 
@@ -16,7 +21,7 @@ bool IsSpace(const char c) {
 	return std::isspace(u);
 }
 
-void SkipWhitespace(const std::string &input, size_t &pos) {
+void SkipWhitespace(std::string_view input, size_t &pos) {
 	while (pos < input.size() && IsSpace(input[pos])) {
 		++pos;
 	}
@@ -29,7 +34,7 @@ bool IsNullLiteral(const std::string &s) {
 	       std::tolower(static_cast<unsigned char>(s[3])) == 'l';
 }
 
-unique_ptr<std::string> ReadToken(const std::string &input, size_t &pos, bool is_key) {
+unique_ptr<std::string> ReadToken(std::string_view input, size_t &pos, bool is_key) {
 	SkipWhitespace(input, pos);
 	if (pos >= input.size()) {
 		return nullptr;
@@ -88,7 +93,7 @@ unique_ptr<std::string> ReadToken(const std::string &input, size_t &pos, bool is
 	return make_uniq<std::string>(std::move(result));
 }
 
-void ExpectArrow(const std::string &input, size_t &pos) {
+void ExpectArrow(std::string_view input, size_t &pos) {
 	SkipWhitespace(input, pos);
 	if (pos + 1 >= input.size() || input[pos] != '=' || input[pos + 1] != '>') {
 		throw InvalidInputException("syntax error in hstore, near \"%c\" at position %d",
@@ -97,7 +102,7 @@ void ExpectArrow(const std::string &input, size_t &pos) {
 	pos += 2;
 }
 
-std::vector<HstorePair> ParseHstore(const std::string &input) {
+std::vector<HstorePair> ParseHstore(std::string_view input) {
 	std::vector<HstorePair> pairs;
 	size_t pos = 0;
 
@@ -125,7 +130,7 @@ std::vector<HstorePair> ParseHstore(const std::string &input) {
 	return pairs;
 }
 
-void JsonEscapeString(std::string &out, const std::string &s) {
+void JsonEscapeString(std::string &out, std::string_view s) {
 	out += '"';
 	for (char c : s) {
 		switch (c) {
@@ -152,9 +157,7 @@ void JsonEscapeString(std::string &out, const std::string &s) {
 			break;
 		default:
 			if (static_cast<unsigned char>(c) < 0x20) {
-				char buf[8];
-				snprintf(buf, sizeof(buf), "\\u%04x", static_cast<unsigned char>(c));
-				out += buf;
+				absl::StrAppendFormat(&out, "\\u%04x", static_cast<unsigned>(static_cast<unsigned char>(c)));
 			} else {
 				out += c;
 			}
@@ -170,10 +173,10 @@ void PostgresHstoreGetFun(DataChunk &args, ExpressionState &state, Vector &resul
 
 	BinaryExecutor::Execute<string_t, string_t, string_t>(
 	    hstore_vector, key_vector, result, args.size(), [&](string_t hstore, string_t key) -> optional<string_t> {
-		    auto pairs = ParseHstore(hstore.GetString());
+		    auto pairs = ParseHstore(hstore.AsView());
 
 		    for (auto it = pairs.rbegin(); it != pairs.rend(); ++it) {
-			    if (it->key == key.GetString()) {
+			    if (it->key == key.AsView()) {
 				    if (!it->value) {
 					    return nullopt;
 				    }
@@ -187,11 +190,11 @@ void PostgresHstoreGetFun(DataChunk &args, ExpressionState &state, Vector &resul
 void PostgresHstoreToJsonFun(DataChunk &args, ExpressionState &state, Vector &result) {
 	auto &hstore_vector = args.data[0];
 
+	std::string json;
 	UnaryExecutor::Execute<string_t, string_t>(hstore_vector, result, args.size(),
 	                                           [&](string_t hstore_str) -> string_t {
-		                                           auto pairs = ParseHstore(hstore_str.GetString());
-		                                           std::string json;
-		                                           json += '{';
+		                                           auto pairs = ParseHstore(hstore_str.AsView());
+		                                           json = "{";
 		                                           bool first = true;
 		                                           for (auto &pair : pairs) {
 			                                           if (!first) {

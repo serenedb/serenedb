@@ -1,6 +1,9 @@
 #include "iresearch/duckdb.hpp"
 
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
+#include <ranges>
 
 #include "iresearch/database_connector/query/query_writer.hpp"
 
@@ -188,8 +191,8 @@ LogicalType ClickHouseTypeStringToLogicalType(const string &type_str) {
 	// null-placeholder dictionary (GetNullItemForDictionary constructs a zero-byte
 	// numeric ItemView) -- a clickhouse-cpp quirk -- and would make every column of a
 	// table that has such a column unreadable at bind time.
-	static const string lc_prefix = "LowCardinality(";
-	if (type_str.rfind(lc_prefix, 0) == 0 && type_str.back() == ')') {
+	constexpr std::string_view lc_prefix = "LowCardinality(";
+	if (type_str.starts_with(lc_prefix) && type_str.back() == ')') {
 		return ClickHouseTypeStringToLogicalType(
 		    type_str.substr(lc_prefix.size(), type_str.size() - lc_prefix.size() - 1));
 	}
@@ -536,12 +539,12 @@ void ClickHouseColumnToVector(const clickhouse::Column &col, Vector &out, idx_t 
 // identifiers and single-quoted string literals, both backslash-escaped -- the
 // exact configs the shared filter pushdown and order-by optimizer already use,
 // so the SELECT list, WHERE clause and DDL render an identifier identically.
-string ClickHouseQuoteIdentifier(const string &name) {
+string ClickHouseQuoteIdentifier(std::string_view name) {
 	auto config = dbconnector::query::QueryWriter::CreateConfig('`', dbconnector::query::QuoteEscapeStyle::BACKSLASH);
 	return dbconnector::query::QueryWriter::WriteQuotedAndEscaped(config, name);
 }
 
-string ClickHouseStringLiteral(const string &value) {
+string ClickHouseStringLiteral(std::string_view value) {
 	auto config = dbconnector::query::QueryWriter::CreateConfig('\'', dbconnector::query::QuoteEscapeStyle::BACKSLASH);
 	return dbconnector::query::QueryWriter::WriteQuotedAndEscaped(config, value);
 }
@@ -604,7 +607,7 @@ string ClickHouseValueLiteral(const Value &value) {
 		return absl::StrCat("fromUnixTimestamp64Micro(", ts.value, ")");
 	}
 	case LogicalTypeId::UUID:
-		return "toUUID(" + ClickHouseStringLiteral(value.ToString()) + ")";
+		return absl::StrCat("toUUID(", ClickHouseStringLiteral(value.ToString()), ")");
 	case LogicalTypeId::LIST:
 	case LogicalTypeId::ARRAY:
 	case LogicalTypeId::STRUCT:
@@ -699,14 +702,14 @@ string LogicalTypeToClickHouseType(const LogicalType &type, bool nullable) {
 		// Enum8 fits 127 one-based ordinals; anything larger renders as Enum16. A member
 		// count beyond Int16 is delegated to ClickHouse, which rejects the DDL loudly on
 		// the first out-of-range ordinal.
-		base = size <= 127 ? "Enum8(" : "Enum16(";
-		for (idx_t i = 0; i < size; i++) {
-			if (i > 0) {
-				base += ", ";
-			}
-			base += absl::StrCat(ClickHouseStringLiteral(EnumType::GetString(type, i).GetString()), " = ", i + 1);
-		}
-		base += ")";
+		base = absl::StrCat(size <= 127 ? "Enum8(" : "Enum16(",
+		                    absl::StrJoin(std::views::iota(idx_t {0}, size), ", ",
+		                                  [&](string *out, idx_t i) {
+			                                  absl::StrAppend(
+			                                      out, ClickHouseStringLiteral(EnumType::GetString(type, i).AsView()),
+			                                      " = ", i + 1);
+		                                  }),
+		                    ")");
 		break;
 	}
 	case LogicalTypeId::LIST: {
@@ -715,37 +718,35 @@ string LogicalTypeToClickHouseType(const LogicalType &type, bool nullable) {
 		// NULL at runtime, so a scalar element type is made Nullable; nested element
 		// types (Array/Map/Tuple) cannot be, and are left bare.
 		auto &child = ListType::GetChildType(type);
-		return "Array(" + LogicalTypeToClickHouseType(child, ChildTypeNullable(child)) + ")";
+		return absl::StrCat("Array(", LogicalTypeToClickHouseType(child, ChildTypeNullable(child)), ")");
 	}
 	case LogicalTypeId::STRUCT: {
 		// DuckDB STRUCT -> ClickHouse named Tuple. Like arrays, ClickHouse forbids
 		// Nullable(Tuple(...)), so the tuple is returned directly; scalar fields are
 		// made Nullable (nested Array/Struct/Map fields cannot be).
-		string s = "Tuple(";
-		auto field_count = StructType::GetChildCount(type);
-		for (idx_t i = 0; i < field_count; i++) {
-			if (i > 0) {
-				s += ", ";
-			}
-			auto &field = StructType::GetChildType(type, i);
-			s += ClickHouseQuoteIdentifier(StructType::GetChildName(type, i).GetIdentifierName()) + " " +
-			     LogicalTypeToClickHouseType(field, ChildTypeNullable(field));
-		}
-		s += ")";
-		return s;
+		return absl::StrCat("Tuple(",
+		                    absl::StrJoin(StructType::GetChildTypes(type), ", ",
+		                                  [](string *out, const std::pair<Identifier, LogicalType> &field) {
+			                                  absl::StrAppend(out,
+			                                                  ClickHouseQuoteIdentifier(field.first.GetIdentifierName()),
+			                                                  " ",
+			                                                  LogicalTypeToClickHouseType(
+			                                                      field.second, ChildTypeNullable(field.second)));
+		                                  }),
+		                    ")");
 	}
 	case LogicalTypeId::MAP: {
 		// DuckDB MAP -> ClickHouse Map(K, V). ClickHouse forbids Nullable(Map) and a
 		// Nullable Map key, so neither is wrapped; the value may be Nullable when scalar.
 		auto &key = MapType::KeyType(type);
 		auto &value = MapType::ValueType(type);
-		return "Map(" + LogicalTypeToClickHouseType(key, false) + ", " +
-		       LogicalTypeToClickHouseType(value, ChildTypeNullable(value)) + ")";
+		return absl::StrCat("Map(", LogicalTypeToClickHouseType(key, false), ", ",
+		                    LogicalTypeToClickHouseType(value, ChildTypeNullable(value)), ")");
 	}
 	default:
 		throw NotImplementedException("Cannot map DuckDB type %s to a ClickHouse type", type.ToString());
 	}
-	return nullable ? "Nullable(" + base + ")" : base;
+	return nullable ? absl::StrCat("Nullable(", base, ")") : base;
 }
 
 static clickhouse::Int128 HugeintToCH(const hugeint_t &value) {
@@ -1043,8 +1044,8 @@ static void AppendScalarColumn(const clickhouse::ColumnRef &col, Vector &vec, id
 		// the key/value child vectors, then wrap it in a ColumnMap and append.
 		auto map_type = col->Type()->As<clickhouse::MapType>();
 		string tuple_type =
-		    "Tuple(" + map_type->GetKeyType()->GetName() + ", " + map_type->GetValueType()->GetName() + ")";
-		auto array_col = clickhouse::CreateColumnByType("Array(" + tuple_type + ")");
+		    absl::StrCat("Tuple(", map_type->GetKeyType()->GetName(), ", ", map_type->GetValueType()->GetName(), ")");
+		auto array_col = clickhouse::CreateColumnByType(absl::StrCat("Array(", tuple_type, ")"));
 		// Parse the tuple type string once; per-row sub-columns are cheap empty clones.
 		auto tuple_prototype = clickhouse::CreateColumnByType(tuple_type);
 		auto list_entries = FlatVector::GetData<list_entry_t>(vec);
@@ -1104,11 +1105,10 @@ clickhouse::ColumnRef ClickHouseColumnFromVector(const string &ch_type, Vector &
 // (compares as an address), and the schemaless JSON family. Matched by substring
 // so wrappers -- Nullable(Enum8(...)), LowCardinality(...), Array(IPv4) -- are
 // caught too; a plain String/FixedString type string contains none of these.
-static bool ClickHouseTypeTextDiverges(const string &ch_type) {
-	return ch_type.find("Enum8(") != string::npos || ch_type.find("Enum16(") != string::npos ||
-	       ch_type.find("IPv4") != string::npos || ch_type.find("IPv6") != string::npos ||
-	       ch_type.find("JSON") != string::npos || ch_type.find("Variant(") != string::npos ||
-	       ch_type.find("Dynamic") != string::npos;
+static bool ClickHouseTypeTextDiverges(std::string_view ch_type) {
+	return ch_type.contains("Enum8(") || ch_type.contains("Enum16(") || ch_type.contains("IPv4") ||
+	       ch_type.contains("IPv6") || ch_type.contains("JSON") || ch_type.contains("Variant(") ||
+	       ch_type.contains("Dynamic");
 }
 
 // The type-id switch below only sees the TOP-LEVEL DuckDB type, so a divergent
@@ -1118,9 +1118,9 @@ static bool ClickHouseTypeTextDiverges(const string &ch_type) {
 // Matched by substring on the original CH type string: floats (NaN placement),
 // UUID (half-swapped byte order) and the date family ("Date" also covers
 // Date32/DateTime/DateTime64: literals parse in the server's time zone).
-static bool ClickHouseInnerComparisonDiverges(const string &ch_type) {
-	return ch_type.find("Float32") != string::npos || ch_type.find("Float64") != string::npos ||
-	       ch_type.find("UUID") != string::npos || ch_type.find("Date") != string::npos;
+static bool ClickHouseInnerComparisonDiverges(std::string_view ch_type) {
+	return ch_type.contains("Float32") || ch_type.contains("Float64") || ch_type.contains("UUID") ||
+	       ch_type.contains("Date");
 }
 
 static bool IsCompoundType(const LogicalType &duckdb_type) {
@@ -1135,7 +1135,7 @@ static bool IsCompoundType(const LogicalType &duckdb_type) {
 	}
 }
 
-bool ClickHouseComparisonUnsafe(const LogicalType &duckdb_type, const string &ch_type) {
+bool ClickHouseComparisonUnsafe(const LogicalType &duckdb_type, std::string_view ch_type) {
 	switch (duckdb_type.id()) {
 	case LogicalTypeId::FLOAT:
 	case LogicalTypeId::DOUBLE:

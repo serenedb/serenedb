@@ -1,4 +1,12 @@
 #include "iresearch/postgres/storage/postgres_secret_storage.hpp"
+
+#include <absl/strings/escaping.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/substitute.h>
+
+#include <string_view>
+
+#include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/postgres/storage/postgres_catalog.hpp"
 #include "iresearch/postgres/storage/postgres_transaction.hpp"
 #include "iresearch/main/secret/secret.hpp"
@@ -27,7 +35,7 @@ bool SecretStorageTable::Exists(PostgresConnection &connection) {
 
 	// Check whether the table exists, 'to_regclass' should require the least priviliges
 	{
-		string query = StringUtil::Format("SELECT to_regclass('%s')", name);
+		string query = absl::StrCat("SELECT to_regclass('", name, "')");
 		string err_msg;
 		auto res = connection.TryQuery(nullptr, query, &err_msg);
 		if (err_msg.empty()) {
@@ -39,26 +47,22 @@ bool SecretStorageTable::Exists(PostgresConnection &connection) {
 	// or we are talking with a Postgres-lookalike that does not have 'to_regclass()',
 	// lets try the SQL standard way instead
 	{
-		string query = R"(SELECT EXISTS (
+		string query = absl::Substitute(R"(SELECT EXISTS (
 			SELECT 1
 			FROM information_schema.tables
 			WHERE table_schema = 
-				CASE WHEN ')" +
-		               name + R"(' LIKE '%.%'
-				THEN split_part(')" +
-		               name + R"(', '.', 1)
+				CASE WHEN '$0' LIKE '%.%'
+				THEN split_part('$0', '.', 1)
 				ELSE 'public'
 				END
 			AND table_name = 
 				CASE
-				WHEN ')" +
-		               name + R"(' LIKE '%.%'
-				THEN split_part(')" +
-		               name + R"(', '.', 2)
-				ELSE ')" +
-		               name + R"('
+				WHEN '$0' LIKE '%.%'
+				THEN split_part('$0', '.', 2)
+				ELSE '$0'
 				END
-	))";
+	))",
+		                                name);
 		string err_msg;
 		auto res = connection.TryQuery(nullptr, query, &err_msg);
 		if (!err_msg.empty()) {
@@ -72,14 +76,14 @@ bool SecretStorageTable::Exists(PostgresConnection &connection) {
 string SecretStorageTable::Create(PostgresConnection &connection) {
 	// Create the table to store secrets, 'IF NOT EXISTS' added due to the race on the
 	// existence pre-check in PostgresCatalog::Initialize
-	string create_table_query = StringUtil::Format(R"(
-		CREATE TABLE IF NOT EXISTS %s (
+	string create_table_query = absl::StrCat(R"(
+		CREATE TABLE IF NOT EXISTS )",
+	                                         name, R"( (
 			secret_name VARCHAR PRIMARY KEY,
 			secret_type VARCHAR NOT NULL,
 			serialized_secret BYTEA NOT NULL
 		)
-	)",
-	                                               name);
+	)");
 	string err_msg;
 	connection.TryQuery(nullptr, create_table_query, &err_msg);
 	return err_msg;
@@ -87,19 +91,6 @@ string SecretStorageTable::Create(PostgresConnection &connection) {
 
 bool SecretStorageTable::DisabledByUser() {
 	return specified_explicitly && name.empty();
-}
-
-// Helper function to escape SQL strings
-static string EscapeSQLString(const string &str) {
-	string result;
-	for (char c : str) {
-		if (c == '\'') {
-			result += "''";
-		} else {
-			result += c;
-		}
-	}
-	return result;
 }
 
 // Initialize static counter starting at 25
@@ -178,8 +169,8 @@ unique_ptr<const BaseSecret> PostgresSecretStorage::DeserializeSecret(PostgresCa
 unique_ptr<SecretEntry> PostgresSecretStorage::StoreSecret(unique_ptr<const BaseSecret> secret,
                                                            OnCreateConflict on_conflict,
                                                            optional_ptr<CatalogTransaction> transaction) {
-	string secret_name = secret->GetName().GetIdentifierName();
-	string secret_type = secret->GetType().GetIdentifierName();
+	const auto &secret_name = secret->GetName().GetIdentifierName();
+	const auto &secret_type = secret->GetType().GetIdentifierName();
 
 	// Check if secret already exists
 	auto existing = GetSecretByName(secret_name, transaction);
@@ -205,23 +196,16 @@ unique_ptr<SecretEntry> PostgresSecretStorage::StoreSecret(unique_ptr<const Base
 	auto &postgres_catalog = *postgres_catalog_ptr;
 	auto &postgres_transaction = PostgresTransaction::Get(context, postgres_catalog);
 
-	string escaped_name = EscapeSQLString(secret_name);
-	string escaped_type = EscapeSQLString(secret_type);
-
 	// Build the INSERT query based on conflict handling
-	string query;
-	if (on_conflict == OnCreateConflict::ERROR_ON_CONFLICT) {
-		query = StringUtil::Format(
-		    "INSERT INTO %s (secret_name, secret_type, serialized_secret) VALUES ('%s', '%s', E'%s')",
-		    secrets_table_name, escaped_name, escaped_type, serialized);
-	} else {
-		// REPLACE_ON_CONFLICT or IGNORE (though IGNORE is handled above)
-		query = StringUtil::Format(
-		    "INSERT INTO %s (secret_name, secret_type, serialized_secret) VALUES ('%s', '%s', E'%s') "
-		    "ON CONFLICT (secret_name) DO UPDATE SET secret_type = EXCLUDED.secret_type, "
-		    "serialized_secret = EXCLUDED.serialized_secret",
-		    secrets_table_name, escaped_name, escaped_type, serialized);
-	}
+	const std::string_view on_conflict_clause =
+	    on_conflict == OnCreateConflict::ERROR_ON_CONFLICT
+	        ? ""
+	        : " ON CONFLICT (secret_name) DO UPDATE SET secret_type = EXCLUDED.secret_type, "
+	          "serialized_secret = EXCLUDED.serialized_secret";
+	const auto query = absl::StrCat("INSERT INTO ", secrets_table_name,
+	                                " (secret_name, secret_type, serialized_secret) VALUES (",
+	                                SQLString::ToString(secret_name), ", ", SQLString::ToString(secret_type), ", E'",
+	                                serialized, "')", on_conflict_clause);
 
 	PostgresConnection &conn = postgres_transaction.GetConnection();
 	string err_msg;
@@ -255,8 +239,8 @@ vector<SecretEntry> PostgresSecretStorage::AllSecrets(optional_ptr<CatalogTransa
 	auto &postgres_catalog = *postgres_catalog_ptr;
 	auto &postgres_transaction = PostgresTransaction::Get(context, postgres_catalog);
 
-	string query = StringUtil::Format("SELECT secret_name, serialized_secret FROM %s", secrets_table_name);
-	auto query_result = postgres_transaction.Query(query);
+	auto query_result =
+	    postgres_transaction.Query(absl::StrCat("SELECT secret_name, serialized_secret FROM ", secrets_table_name));
 
 	for (idx_t i = 0; i < query_result->Count(); i++) {
 		auto secret_name = query_result->GetString(i, 0);
@@ -296,9 +280,8 @@ void PostgresSecretStorage::DropSecretByName(const Identifier &name, OnEntryNotF
 	auto &postgres_transaction = PostgresTransaction::Get(context, postgres_catalog);
 
 	// Delete the secret
-	string escaped_name = EscapeSQLString(name.GetIdentifierName());
-	string query = StringUtil::Format("DELETE FROM %s WHERE secret_name = '%s'", secrets_table_name, escaped_name);
-	postgres_transaction.Query(query);
+	postgres_transaction.Query(absl::StrCat("DELETE FROM ", secrets_table_name, " WHERE secret_name = ",
+	                                        SQLString::ToString(name.GetIdentifierName())));
 }
 
 SecretMatch PostgresSecretStorage::LookupSecret(const string &path, const string &type,
@@ -315,10 +298,9 @@ SecretMatch PostgresSecretStorage::LookupSecret(const string &path, const string
 
 	auto &postgres_transaction = PostgresTransaction::Get(context, postgres_catalog);
 
-	string escaped_type = EscapeSQLString(StringUtil::Lower(type));
-	string query = StringUtil::Format("SELECT secret_name, serialized_secret FROM %s WHERE LOWER(secret_type) = '%s'",
-	                                  secrets_table_name, escaped_type);
-	auto query_result = postgres_transaction.Query(query);
+	auto query_result = postgres_transaction.Query(absl::StrCat("SELECT secret_name, serialized_secret FROM ",
+	                                                            secrets_table_name, " WHERE LOWER(secret_type) = ",
+	                                                            SQLString::ToString(StringUtil::Lower(type))));
 
 	for (idx_t i = 0; i < query_result->Count(); i++) {
 		auto secret_name = query_result->GetString(i, 0);
@@ -347,10 +329,8 @@ unique_ptr<SecretEntry> PostgresSecretStorage::GetSecretByName(const string &nam
 	auto &postgres_catalog = *postgres_catalog_ptr;
 	auto &postgres_transaction = PostgresTransaction::Get(context, postgres_catalog);
 
-	string escaped_name = EscapeSQLString(name);
-	string query = StringUtil::Format("SELECT serialized_secret FROM %s WHERE secret_name = '%s'", secrets_table_name,
-	                                  escaped_name);
-	auto result = postgres_transaction.Query(query);
+	auto result = postgres_transaction.Query(absl::StrCat("SELECT serialized_secret FROM ", secrets_table_name,
+	                                                      " WHERE secret_name = ", SQLString::ToString(name)));
 
 	if (result->Count() == 0) {
 		return nullptr;
@@ -377,18 +357,8 @@ string PostgresSecretStorage::SerializeSecret(const BaseSecret &secret) {
 	serializer.End();
 
 	// Encode as PostgreSQL hex format (\\x followed by hex digits)
-	auto data = stream.GetData();
-	auto size = stream.GetPosition();
-	string result = "\\\\x";
-	result.reserve(size * 2 + 3);
-
-	const char *hex_chars = "0123456789abcdef";
-	for (idx_t i = 0; i < size; i++) {
-		result.push_back(hex_chars[(data[i] >> 4) & 0xF]);
-		result.push_back(hex_chars[data[i] & 0xF]);
-	}
-
-	return result;
+	return absl::StrCat("\\\\x", absl::BytesToHexString(
+	                                 std::string_view(const_char_ptr_cast(stream.GetData()), stream.GetPosition())));
 }
 
 } // namespace duckdb

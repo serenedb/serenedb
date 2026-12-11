@@ -114,11 +114,11 @@ MarkdownStats CalculateStats(std::string_view markdown_str, bool exact = false);
 // - "full": Content until next same-or-higher level heading (includes subsections)
 // - "smart": Adaptive - include small subsections, summarize large ones
 
-void CheckContentMode(const std::string &content_mode);
+void CheckContentMode(std::string_view content_mode);
 
 // Parse document into sections
 std::vector<MarkdownSection> ParseSections(std::string_view markdown_str, int32_t min_level = 1, int32_t max_level = 6,
-                                           bool include_content = true, const std::string &content_mode = "minimal",
+                                           bool include_content = true, std::string_view content_mode = "minimal",
                                            idx_t max_content_length = 0);
 
 using SectionIdCounts = std::unordered_map<std::string, int32_t>;
@@ -213,7 +213,7 @@ std::vector<CodeBlock> ExtractCodeBlocks(std::string_view markdown_str, const st
 // Extract sections using cmark-gfm AST (replacement for regex-based ParseSections)
 std::vector<MarkdownSection> ExtractSections(std::string_view markdown_str, int32_t min_level = 1,
                                              int32_t max_level = 6, bool include_content = true,
-                                             const std::string &content_mode = "minimal", idx_t max_content_length = 0);
+                                             std::string_view content_mode = "minimal", idx_t max_content_length = 0);
 
 // Extract links
 std::vector<MarkdownLink> ExtractLinks(std::string_view markdown_str);

@@ -1,7 +1,9 @@
 #include "iresearch/postgres/postgres_secrets.hpp"
 #include "iresearch/main/client_context.hpp"
 
-#include <algorithm>
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+
 #include <vector>
 #include <unordered_map>
 
@@ -107,11 +109,10 @@ unique_ptr<BaseSecret> PostgresSecrets::CreateFunction(ClientContext &context, C
 	auto result = make_uniq<KeyValueSecret>(prefix_paths, "postgres", "config", input.name);
 	for (const auto &named_param : input.options) {
 		auto input_name = StringUtil::Lower(named_param.first);
-		auto name = ResolveAlias(input_name);
-		if (std::find(connection_option_names.begin(), connection_option_names.end(), name) ==
-		        connection_option_names.end() &&
-		    std::find(other_option_names.begin(), other_option_names.end(), name) == other_option_names.end()) {
-			throw InternalException("Unknown named parameter for a Postgres secret: '" + named_param.first + "'");
+		const auto &name = ResolveAlias(input_name);
+		if (!absl::c_linear_search(connection_option_names, name) && !absl::c_linear_search(other_option_names, name)) {
+			throw InternalException(
+			    absl::StrCat("Unknown named parameter for a Postgres secret: '", named_param.first, "'"));
 		}
 		result->secret_map[Identifier(name)] = named_param.second.ToString();
 	}

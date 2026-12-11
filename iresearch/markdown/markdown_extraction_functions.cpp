@@ -199,10 +199,10 @@ static void SectionExtractionFunctionWithContentMode(DataChunk &args, Expression
 		    if (!min_levels.validity.RowIsValid(min_idx) || !max_levels.validity.RowIsValid(max_idx)) {
 			    return std::nullopt;
 		    }
-		    std::string content_mode = "minimal";
+		    std::string_view content_mode = "minimal";
 		    const auto mode_idx = content_modes.sel->get_index(row);
 		    if (content_modes.validity.RowIsValid(mode_idx)) {
-			    content_mode = UnifiedVectorFormat::GetData<string_t>(content_modes)[mode_idx].GetString();
+			    content_mode = UnifiedVectorFormat::GetData<string_t>(content_modes)[mode_idx].AsView();
 		    }
 		    return markdown_utils::ExtractSections(markdown, UnifiedVectorFormat::GetData<int32_t>(min_levels)[min_idx],
 		                                           UnifiedVectorFormat::GetData<int32_t>(max_levels)[max_idx], true,

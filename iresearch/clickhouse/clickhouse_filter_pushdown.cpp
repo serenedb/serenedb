@@ -1,4 +1,7 @@
 #include "iresearch/duckdb.hpp"
+
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/planner/filter/table_filter_functions.hpp"
 
@@ -50,10 +53,7 @@ string ClickHouseFilterPushdown::TransformFilters(const vector<column_t> &column
 			}
 			continue;
 		}
-		if (!result.empty()) {
-			result += " AND ";
-		}
-		result += filter_text;
+		absl::StrAppend(&result, result.empty() ? "" : " AND ", filter_text);
 	}
 	return result;
 }

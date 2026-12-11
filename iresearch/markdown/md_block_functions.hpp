@@ -128,7 +128,7 @@ public:
 	/**
 	 * @brief Look up a key in a md_block's attributes, or "" when absent
 	 */
-	static string GetAttribute(const MdBlockAttributes &attributes, std::string_view key);
+	static std::string_view GetAttribute(const MdBlockAttributes &attributes, std::string_view key);
 
 private:
 	static void RegisterMdBlockToMdFunction(ExtensionLoader &loader);

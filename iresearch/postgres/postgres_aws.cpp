@@ -2,6 +2,8 @@
 #include "iresearch/main/attached_database.hpp"
 #include "iresearch/main/database.hpp"
 
+#include <absl/strings/str_cat.h>
+
 #include <mutex>
 #include <stdexcept>
 
@@ -24,20 +26,16 @@ int64_t PostgresAwsRdsTokenConfig::MaxAgeSeconds() {
 
 static std::string MakeCreateSecretQuery(const std::string &template_secret_name, const std::string &secret_name,
                                          const KeyValueSecret &kv_secret) {
-	std::string query("CREATE OR REPLACE TEMPORARY SECRET \"");
-	query += secret_name;
-	query += "\" (\n";
-	query += "  TYPE rds,\n";
-	query += "  PROVIDER credential_chain,\n";
+	auto query = absl::StrCat("CREATE OR REPLACE TEMPORARY SECRET \"", secret_name,
+	                          "\" (\n  TYPE rds,\n  PROVIDER credential_chain,\n");
 	for (auto &en : kv_secret.secret_map) {
-		query += "  " + en.first + " " + en.second.ToSQLString() + ",\n";
+		absl::StrAppend(&query, "  ", en.first.GetIdentifierName(), " ", en.second.ToSQLString(), ",\n");
 	}
-	query += "  RDS_TEMPLATE_SECRET_NAME " + PostgresUtils::WriteLiteral(template_secret_name) + "\n";
-	query += ")";
+	absl::StrAppend(&query, "  RDS_TEMPLATE_SECRET_NAME ", PostgresUtils::WriteLiteral(template_secret_name), "\n)");
 	return query;
 }
 
-static void RunQuery(Connection &conn, const std::string &query, const std::string &err_msg = std::string()) {
+static void RunQuery(Connection &conn, const std::string &query, std::string_view err_msg = {}) {
 	auto res = conn.Query(query);
 	if (res->HasError()) {
 		if (err_msg.empty()) {
@@ -70,14 +68,16 @@ std::string PostgresAws::GenerateRdsAuthToken(AttachedDatabase &attached_db,
 	auto template_secret = GetRdsSecret(secret_manager, conn, token_config.rds_secret_name);
 	const auto &kv_template_secret = dynamic_cast<const KeyValueSecret &>(*template_secret->secret);
 
-	std::string secret_name = token_config.rds_secret_name + "_" + attached_db.GetName() + "_postgres_temp";
+	std::string secret_name =
+	    absl::StrCat(token_config.rds_secret_name, "_", attached_db.GetName().GetIdentifierName(), "_postgres_temp");
 	std::string create_secret_query =
 	    MakeCreateSecretQuery(token_config.rds_secret_name, secret_name, kv_template_secret);
 
-	std::string quoted_secret_name = PostgresUtils::WriteIdentifier(secret_name);
-	RunQuery(conn, create_secret_query, "error creating RDS secret from template: " + token_config.rds_secret_name);
+	std::string drop_secret_query = absl::StrCat("DROP SECRET ", PostgresUtils::WriteIdentifier(secret_name));
+	RunQuery(conn, create_secret_query,
+	         absl::StrCat("error creating RDS secret from template: ", token_config.rds_secret_name));
 	auto deferred_drop_secret =
-	    dbconnector::Defer([&conn, quoted_secret_name] { conn.Query("DROP SECRET " + quoted_secret_name); });
+	    dbconnector::Defer([&conn, &drop_secret_query] { conn.Query(drop_secret_query); });
 
 	auto secret = GetRdsSecret(secret_manager, conn, secret_name);
 	const auto &kv_secret = dynamic_cast<const KeyValueSecret &>(*secret->secret);
@@ -91,7 +91,7 @@ std::string PostgresAws::GenerateRdsAuthToken(AttachedDatabase &attached_db,
 	return token;
 }
 
-static std::string ExtractString(const KeyValueSecret &kv, const std::string name) {
+static std::string ExtractString(const KeyValueSecret &kv, std::string_view name) {
 	Value val = kv.TryGetValue(Identifier(name));
 	if (val.IsNull()) {
 		return std::string();

@@ -337,8 +337,8 @@ void PostgresBinaryParser::ReadValueBody(const LogicalType &type, const Postgres
 		break;
 	}
 	case LogicalTypeId::ENUM: {
-		auto enum_val = string(ReadString(value_len), value_len);
-		auto offset = EnumType::GetPos(type, enum_val);
+		const std::string_view enum_val(ReadString(value_len), value_len);
+		auto offset = EnumType::GetPos(type, string_t {enum_val});
 		if (offset < 0) {
 			throw IOException("Could not map ENUM value %s", enum_val);
 		}

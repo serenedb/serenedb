@@ -1,4 +1,8 @@
 #include "iresearch/duckdb.hpp"
+
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/shell/shell_state.hpp"
 #include "iresearch/shell/shell_highlight.hpp"
 #include "iresearch/parser/query_node/select_node.hpp"
@@ -228,10 +232,8 @@ void TableMetadataLine::RenderLine(ShellHighlight &highlight, const vector<Shell
 	}
 	if (line_idx == 2 || (table.estimated_size.IsValid() && line_idx == render_table.ColumnLines() + 3)) {
 		// blank line after table name
-		string blank_line = config.VERTICAL;
-		blank_line += string(render_width - 2, ' ');
-		blank_line += config.VERTICAL;
-		highlight.PrintText(blank_line, PrintOutput::STDOUT, layout_type);
+		highlight.PrintText(absl::StrCat(config.VERTICAL, string(render_width - 2, ' '), config.VERTICAL),
+		                    PrintOutput::STDOUT, layout_type);
 		return;
 	}
 	if (table.estimated_size.IsValid() && line_idx == render_table.ColumnLines() + 4) {
@@ -287,20 +289,17 @@ ShellTableRenderInfo::ShellTableRenderInfo(ShellTableInfo table_p, char decimal_
 		                                    HighlightElementType::COLUMN_TYPE);
 		if (has_constraint_component) {
 			string constraint_text;
+			auto add_constraint = [&](std::string_view text, std::string_view value) {
+				absl::StrAppend(&constraint_text, constraint_text.empty() ? "" : " ", text, value);
+			};
 			if (col_p.is_not_null) {
-				constraint_text = "not null";
+				add_constraint("not null", {});
 			}
 			if (col_p.is_unique) {
-				if (!constraint_text.empty()) {
-					constraint_text += " ";
-				}
-				constraint_text += "unique";
+				add_constraint("unique", {});
 			}
 			if (!col_p.default_value.empty()) {
-				if (!constraint_text.empty()) {
-					constraint_text += " ";
-				}
-				constraint_text += "default " + col_p.default_value;
+				add_constraint("default ", col_p.default_value);
 			}
 
 			col_display.components.emplace_back(constraint_text, HighlightElementType::COLUMN_TYPE);
@@ -413,20 +412,9 @@ void RenderLineDisplay(ShellHighlight &highlight, string text, idx_t total_rende
 	idx_t lline = total_lines / 2;
 	idx_t rline = total_lines - lline;
 
-	string middle_line;
-	middle_line += " ";
-	for (idx_t i = 0; i < lline; i++) {
-		middle_line += config.HORIZONTAL;
-	}
-	middle_line += " ";
-	middle_line += text;
-	middle_line += " ";
-	for (idx_t i = 0; i < rline; i++) {
-		middle_line += config.HORIZONTAL;
-	}
-	middle_line += " ";
-	middle_line += "\n";
-	highlight.PrintText(middle_line, PrintOutput::STDOUT, element_type);
+	highlight.PrintText(absl::StrCat(" ", StringUtil::Repeat(config.HORIZONTAL, lline), " ", text, " ",
+	                                 StringUtil::Repeat(config.HORIZONTAL, rline), " \n"),
+	                    PrintOutput::STDOUT, element_type);
 }
 
 idx_t ShellState::GetMaxRenderWidth() const {
@@ -440,21 +428,20 @@ idx_t ShellState::GetMaxRenderWidth() const {
 //! One line per table, for a reader that cannot use the box layout: "db.schema.name (table, ~N rows): col TYPE, ..."
 static void RenderTableMetadataCompact(ShellState &state, vector<ShellTableInfo> &tables) {
 	for (auto &table : tables) {
-		string line = table.database_name + "." + table.schema_name + "." + table.table_name;
-		line += table.is_view ? " (view" : " (table";
+		auto line = absl::StrCat(table.database_name, ".", table.schema_name, ".", table.table_name,
+		                         table.is_view ? " (view" : " (table");
 		if (table.estimated_size.IsValid()) {
-			line += StringUtil::Format(", ~%llu rows", table.estimated_size.GetIndex());
+			absl::StrAppend(&line, ", ~", table.estimated_size.GetIndex(), " rows):");
+		} else {
+			line += "):";
 		}
-		line += "):";
 		for (idx_t c = 0; c < table.columns.size(); c++) {
 			auto &column = table.columns[c];
-			line += c == 0 ? " " : ", ";
-			line += column.column_name + " " + column.column_type;
-			if (column.is_primary_key) {
-				line += " PK";
-			}
+			absl::StrAppend(&line, c == 0 ? " " : ", ", column.column_name, " ", column.column_type,
+			                column.is_primary_key ? " PK" : "");
 		}
-		state.Print(line + "\n");
+		line += "\n";
+		state.Print(line);
 	}
 }
 
@@ -516,7 +503,7 @@ void ShellState::RenderTableMetadata(vector<ShellTableInfo> &tables) {
 		for (auto &schema_entry : db_entry.second) {
 			auto &result = schema_entry.second;
 			// sort from biggest to smallest table
-			std::sort(result.begin(), result.end(), [](const ShellTableRenderInfo &a, const ShellTableRenderInfo &b) {
+			absl::c_sort(result, [](const ShellTableRenderInfo &a, const ShellTableRenderInfo &b) {
 				return a.LineCount() > b.LineCount();
 			});
 
@@ -611,8 +598,8 @@ void ShellState::RenderTableMetadata(vector<ShellTableInfo> &tables) {
 						displayed_tables.insert(next_idx);
 					}
 				}
-				std::sort(metadata_display.display_lines.begin(), metadata_display.display_lines.end(),
-				          [](TableMetadataLine &a, TableMetadataLine &b) { return a.render_height > b.render_height; });
+				absl::c_sort(metadata_display.display_lines,
+				             [](TableMetadataLine &a, TableMetadataLine &b) { return a.render_height > b.render_height; });
 				metadata_displays.push_back(std::move(metadata_display));
 			}
 		}

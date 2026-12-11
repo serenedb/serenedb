@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <string_view>
 
 #include "iresearch/common/types/value.hpp"
 
@@ -26,15 +27,13 @@ public:
 		Dialect dialect = Dialect::Postgres;
 	};
 
-	static Config CreateConfig(char quote, QuoteEscapeStyle escape_style,
-	                           const std::string &blob_literal_prefix = std::string(),
-	                           const std::string &blob_literal_suffix = std::string(),
-	                           Dialect dialect = Dialect::Postgres);
-	static std::string WriteQuotedAndEscaped(const QueryWriter::Config &config, const std::string &text);
+	static Config CreateConfig(char quote, QuoteEscapeStyle escape_style, std::string_view blob_literal_prefix = {},
+	                           std::string_view blob_literal_suffix = {}, Dialect dialect = Dialect::Postgres);
+	static std::string WriteQuotedAndEscaped(const QueryWriter::Config &config, std::string_view text);
 	static std::string WriteConstant(const QueryWriter::Config &config, const duckdb::Value &val);
 
 private:
-	static std::string EncodeBlob(const QueryWriter::Config &config, const std::string &val);
+	static std::string EncodeBlob(const QueryWriter::Config &config, std::string_view val);
 };
 
 } // namespace query

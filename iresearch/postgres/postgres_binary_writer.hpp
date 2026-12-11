@@ -8,6 +8,10 @@
 
 #pragma once
 
+#include <fast_float/fast_float.h>
+
+#include <string_view>
+
 #include "iresearch/duckdb.hpp"
 #include "iresearch/common/operator/subtract.hpp"
 #include "iresearch/common/types/interval.hpp"
@@ -236,9 +240,8 @@ public:
 			return;
 		}
 		int32_t srid;
-		try {
-			srid = std::stoi(id.substr(colon + 1));
-		} catch (...) {
+		const auto srid_text = std::string_view(id).substr(colon + 1);
+		if (fast_float::from_chars(srid_text.data(), srid_text.data() + srid_text.size(), srid).ec != std::errc()) {
 			WriteRawBlob(value);
 			return;
 		}

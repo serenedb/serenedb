@@ -1,4 +1,10 @@
 #include "iresearch/markdown/markdown_reader.hpp"
+
+#include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_split.h>
+
 #include "iresearch/markdown/markdown_types.hpp"
 #include "iresearch/markdown/markdown_vector_writer.hpp"
 #include "iresearch/catalog/catalog.hpp"
@@ -91,7 +97,7 @@ static void HandleUnreadableFile(ClientContext &context, const MarkdownReader::M
 	if (!options.ignore_errors) {
 		throw InvalidInputException("Error reading Markdown file %s: %s", file_path, reason);
 	}
-	context.WarnUser(StringUtil::Format("Skipped %s, it could not be read: %s", file_path, reason));
+	context.WarnUser(absl::StrCat("Skipped ", file_path, ", it could not be read: ", reason));
 }
 
 static void ParseMarkdownOptions(const named_argument_map_t &named_parameters,
@@ -136,10 +142,13 @@ static void ParseMarkdownOptions(const named_argument_map_t &named_parameters,
 			// ('obsidian' -> wikilinks + tags) or a feature ('wikilinks', 'tags').
 			// NULL/unset is the default (no extensions); unknown tokens throw.
 			if (!kv.second.IsNull()) {
-				auto raw = StringValue::Get(kv.second);
-				auto tokens = StringUtil::Split(raw, ",");
-				for (auto &tok : tokens) {
-					StringUtil::Trim(tok);
+				const auto &raw = StringValue::Get(kv.second);
+				vector<std::string_view> tokens = absl::StrSplit(raw, ',', absl::SkipEmpty());
+				if (tokens.empty()) {
+					tokens.emplace_back(raw);
+				}
+				for (auto tok : tokens) {
+					tok = absl::StripAsciiWhitespace(tok);
 					if (tok.empty()) {
 						continue;
 					}
@@ -173,7 +182,7 @@ static std::pair<string, string> ParseFragmentFromPath(const string &path) {
 }
 
 // Helper to check if a section matches the filter (exact match or is a child of the filter)
-static bool SectionMatchesFilter(const string &section_id, const string &section_path, const string &filter) {
+static bool SectionMatchesFilter(std::string_view section_id, std::string_view section_path, std::string_view filter) {
 	if (filter.empty()) {
 		return true;
 	}
@@ -181,15 +190,14 @@ static bool SectionMatchesFilter(const string &section_id, const string &section
 	if (section_id == filter) {
 		return true;
 	}
+	const auto slash_filter_slash = absl::StrCat("/", filter, "/");
+	const std::string_view component = slash_filter_slash;
 	// Check if section_path starts with filter (is a child of the filtered section)
-	if (StringUtil::StartsWith(section_path, filter + "/")) {
+	if (section_path.starts_with(component.substr(1))) {
 		return true;
 	}
 	// Check if section_path contains the filter as a component
-	if (section_path.find("/" + filter + "/") != string::npos || StringUtil::EndsWith(section_path, "/" + filter)) {
-		return true;
-	}
-	return false;
+	return section_path.contains(component) || section_path.ends_with(component.substr(0, component.size() - 1));
 }
 
 static void AddTrailingColumns(const MarkdownReader::MarkdownReadOptions &options, vector<LogicalType> &return_types,
@@ -351,15 +359,14 @@ static void LoadMarkdownFile(ClientContext &context, const MarkdownFileBindData 
 					fm_section.section_path = "frontmatter";
 					fm_section.level = 0; // Special level for frontmatter
 					fm_section.title = "frontmatter";
-					if (options.include_content) {
-						fm_section.OwnContent(frontmatter);
-					}
 					fm_section.parent_id = "";
 					fm_section.position = 0;
 					fm_section.start_line = 1;
-					fm_section.end_line =
-					    static_cast<idx_t>(std::count(frontmatter.begin(), frontmatter.end(), '\n') + 3);
-					state.sections.push_back(fm_section);
+					fm_section.end_line = static_cast<idx_t>(absl::c_count(frontmatter, '\n') + 3);
+					if (options.include_content) {
+						fm_section.OwnContent(std::move(frontmatter));
+					}
+					state.sections.push_back(std::move(fm_section));
 				}
 			}
 			const bool drop_empty = !options.include_empty_sections;

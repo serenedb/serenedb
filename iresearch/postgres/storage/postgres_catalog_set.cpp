@@ -57,15 +57,13 @@ static string ComputeStalenessSignature(PostgresResult &result) {
 		    "pg_staleness_query must return at least 3 columns (identity, name, revision marker), got %llu",
 		    result.ColumnCount());
 	}
+	constexpr std::string_view field_separator("\0", 1);
 	string signature;
 	auto rows = result.Count();
 	for (idx_t row = 0; row < rows; row++) {
-		signature += result.GetString(row, 0);
-		signature += '\0';
-		signature += result.GetString(row, 1);
-		signature += '\0';
-		signature += result.GetString(row, 2);
-		signature += '\x01';
+		absl::StrAppend(&signature, result.GetStringRef(row, 0).AsView(), field_separator,
+		                result.GetStringRef(row, 1).AsView(), field_separator, result.GetStringRef(row, 2).AsView(),
+		                "\x01");
 	}
 	return signature;
 }
@@ -166,19 +164,14 @@ optional_ptr<CatalogEntry> PostgresCatalogSet::ReloadEntry(PostgresTransaction &
 }
 
 void PostgresCatalogSet::DropEntry(PostgresTransaction &transaction, DropInfo &info) {
-	auto entry_name = info.GetQualifiedName().Name().GetIdentifierName();
-	auto drop_query = absl::StrCat("DROP ", CatalogTypeToString(info.type), " ");
-	if (info.if_not_found == OnEntryNotFound::RETURN_NULL) {
-		drop_query += " IF EXISTS ";
-	}
+	const auto &entry_name = info.GetQualifiedName().Name().GetIdentifierName();
+	auto drop_query = absl::StrCat("DROP ", CatalogTypeToString(info.type), " ",
+	                               info.if_not_found == OnEntryNotFound::RETURN_NULL ? " IF EXISTS " : "");
 	if (!info.GetQualifiedName().Schema().empty() && info.type != CatalogType::SCHEMA_ENTRY) {
 		absl::StrAppend(&drop_query,
 		                PostgresUtils::WriteIdentifier(info.GetQualifiedName().Schema().GetIdentifierName()), ".");
 	}
-	drop_query += PostgresUtils::WriteIdentifier(entry_name);
-	if (info.cascade) {
-		drop_query += " CASCADE";
-	}
+	absl::StrAppend(&drop_query, PostgresUtils::WriteIdentifier(entry_name), info.cascade ? " CASCADE" : "");
 	transaction.Query(drop_query);
 
 	// erase the entry from the catalog set

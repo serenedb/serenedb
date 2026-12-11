@@ -1,4 +1,11 @@
 #include "iresearch/postgres/postgres_utils.hpp"
+
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+#include <fast_float/fast_float.h>
+
+#include <limits>
+
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
 
 #include "iresearch/database_connector/query/query_writer.hpp"
@@ -79,13 +86,11 @@ string PostgresUtils::TypeToString(const LogicalType &input) {
 		auto &id = crs.GetIdentifier();
 		auto colon = id.find(':');
 		if (colon != string::npos) {
-			try {
-				int32_t srid = std::stoi(id.substr(colon + 1));
-				if (srid > 0) {
-					return "geometry(Geometry, " + std::to_string(srid) + ")";
-				}
-			} catch (...) {
-				// fall through to plain GEOMETRY
+			int32_t srid;
+			const auto srid_text = std::string_view(id).substr(colon + 1);
+			const auto parsed = fast_float::from_chars(srid_text.data(), srid_text.data() + srid_text.size(), srid);
+			if (parsed.ec == std::errc() && srid > 0) {
+				return absl::StrCat("geometry(Geometry, ", srid, ")");
 			}
 		}
 	}
@@ -102,7 +107,7 @@ string PostgresUtils::TypeToString(const LogicalType &input) {
 	case LogicalTypeId::BLOB:
 		return "BYTEA";
 	case LogicalTypeId::LIST:
-		return PostgresUtils::TypeToString(ListType::GetChildType(input)) + "[]";
+		return absl::StrCat(PostgresUtils::TypeToString(ListType::GetChildType(input)), "[]");
 	case LogicalTypeId::ENUM:
 		throw NotImplementedException("Enums in Postgres must be named - unnamed enums are not supported. Use CREATE "
 		                              "TYPE to create a named enum.");
@@ -204,7 +209,7 @@ string PostgresUtils::DataTypeToTypeName(const string &data_type) {
 	return data_type;
 }
 
-uint32_t PostgresUtils::TypeNameToPostgresOid(const string &type_name) {
+uint32_t PostgresUtils::TypeNameToPostgresOid(std::string_view type_name) {
 	if (type_name == "bool") {
 		return BOOLOID;
 	} else if (type_name == "int2") {
@@ -349,7 +354,7 @@ LogicalType PostgresUtils::TypeToLogicalType(optional_ptr<PostgresTransaction> t
 		if (type_info.type_modifier > 0) {
 			int32_t srid = static_cast<int32_t>((static_cast<uint32_t>(type_info.type_modifier) & 0x0FFFFF00u) >> 8);
 			if (srid > 0) {
-				return LogicalType::GEOMETRY("EPSG:" + std::to_string(srid));
+				return LogicalType::GEOMETRY(absl::StrCat("EPSG:", srid));
 			}
 		}
 		return LogicalType::GEOMETRY();
@@ -564,8 +569,8 @@ static const PostgresType &InnermostArrayElement(const LogicalType &type, const 
 	return *element;
 }
 
-string PostgresUtils::VarcharCast(const LogicalType &type, const PostgresType &postgres_type, const string &table,
-                                  const string &column) {
+std::string_view PostgresUtils::VarcharCast(const LogicalType &type, const PostgresType &postgres_type,
+                                            const string &table, const string &column) {
 	if (postgres_type.info == PostgresTypeAnnotation::CAST_TO_VARCHAR) {
 		return "::VARCHAR";
 	}
@@ -577,10 +582,10 @@ string PostgresUtils::VarcharCast(const LogicalType &type, const PostgresType &p
 		                              "composite column \"%s\" (type %s)",
 		                              table, column, type.ToString());
 	}
-	return string();
+	return {};
 }
 
-string PostgresUtils::PostgresOidToName(uint32_t oid) {
+std::string_view PostgresUtils::PostgresOidToName(uint32_t oid) {
 	switch (oid) {
 	case BOOLOID:
 		return "bool";
@@ -730,8 +735,11 @@ PostgresVersion PostgresUtils::ExtractPostgresVersion(const string &version_str)
 			break;
 		}
 		// our version is at [digit_start..pos)
-		auto digit_str = version_str.substr(digit_start, pos - digit_start);
-		auto digit = std::strtoll(digit_str.c_str(), 0, 10);
+		int64_t digit;
+		if (fast_float::from_chars(version_str.data() + digit_start, version_str.data() + pos, digit).ec !=
+		    std::errc()) {
+			digit = std::numeric_limits<int64_t>::max();
+		}
 		switch (version_idx) {
 		case 0:
 			result.major_v = digit;
@@ -753,52 +761,40 @@ PostgresVersion PostgresUtils::ExtractPostgresVersion(const string &version_str)
 	return result;
 }
 
-string PostgresUtils::QuotePostgresIdentifier(const string &text) {
+string PostgresUtils::QuotePostgresIdentifier(std::string_view text) {
 	if (!KeywordHelper::RequiresQuotes(text, false)) {
-		return text;
+		return string(text);
 	}
 	return PostgresUtils::WriteIdentifier(text);
 }
 
-string PostgresUtils::EscapeConnectionString(const string &input) {
+string PostgresUtils::EscapeConnectionString(std::string_view input) {
 	using namespace dbconnector::query;
 	auto config = QueryWriter::CreateConfig('\'', QuoteEscapeStyle::BACKSLASH);
 	return QueryWriter::WriteQuotedAndEscaped(config, input);
 }
 
-string PostgresUtils::ExtractConnectionOption(const KeyValueSecret &kv_secret, const string &name) {
+string PostgresUtils::ExtractConnectionOption(const KeyValueSecret &kv_secret, std::string_view name) {
 	Value input_val = kv_secret.TryGetValue(Identifier(name));
 	if (input_val.IsNull()) {
 		// not provided
 		return string();
 	}
-	string result;
-	result += name;
-	result += "=";
-	result += EscapeConnectionString(input_val.ToString());
-	result += " ";
-	return result;
+	return absl::StrCat(name, "=", EscapeConnectionString(input_val.ToString()), " ");
 }
 
-string PostgresUtils::WriteLiteral(const string &literal) {
+string PostgresUtils::WriteLiteral(std::string_view literal) {
 	using namespace dbconnector::query;
 	auto config = QueryWriter::CreateConfig('\'', QuoteEscapeStyle::DOUBLE_QUOTE);
 	return QueryWriter::WriteQuotedAndEscaped(config, literal);
 }
 
 string PostgresUtils::WriteLiteralsCommaSeparated(const vector<string> &literals) {
-	string res;
-	for (idx_t i = 0; i < literals.size(); i++) {
-		const string &lit = literals[i];
-		if (i > 0) {
-			res.append(", ");
-		}
-		res.append(WriteLiteral(lit));
-	}
-	return res;
+	return absl::StrJoin(literals, ", ",
+	                     [](string *out, const string &literal) { absl::StrAppend(out, WriteLiteral(literal)); });
 }
 
-string PostgresUtils::WriteIdentifier(const string &identifier) {
+string PostgresUtils::WriteIdentifier(std::string_view identifier) {
 	using namespace dbconnector::query;
 	auto config = QueryWriter::CreateConfig('"', QuoteEscapeStyle::DOUBLE_QUOTE);
 	return QueryWriter::WriteQuotedAndEscaped(config, identifier);

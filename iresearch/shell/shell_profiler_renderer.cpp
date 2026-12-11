@@ -1,4 +1,7 @@
 #include "iresearch/shell/shell_highlight.hpp"
+
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/shell/shell_state.hpp"
 
 #include "iresearch/common/tree_renderer.hpp"
@@ -109,9 +112,9 @@ protected:
 			auto end = text.find('\n', start);
 			auto line_end = end == string::npos ? text.size() : end;
 			if (line_end > start) {
-				result += ShellHighlight::TerminalCode(element.color, element.intensity);
-				result.append(text, start, line_end - start);
-				result += ShellHighlight::ResetTerminalCode();
+				absl::StrAppend(&result, ShellHighlight::TerminalCode(element.color, element.intensity),
+				                std::string_view(text).substr(start, line_end - start),
+				                ShellHighlight::ResetTerminalCode());
 			}
 			if (end == string::npos) {
 				break;
@@ -225,7 +228,7 @@ static string WriteProfileAndOpen(ShellState &state, const string &html) {
 #else
 	    "xdg-open";
 #endif
-	auto cmd = duckdb::StringUtil::Format("%s \"%s\"", opener, path);
+	auto cmd = absl::StrCat(opener, " \"", path, "\"");
 	if (system(cmd.c_str()) != 0) {
 		state.PrintF(PrintOutput::STDERR, "Failed to launch browser (%s)\n", cmd.c_str());
 		return string();
@@ -245,8 +248,8 @@ protected:
 		auto &context = *state.conn->context;
 		try {
 			duckdb::Connection con(*context.db);
-			auto prepared = con.Prepare(duckdb::StringUtil::Format(
-			    "SELECT %s($1)", duckdb::DBConfig::GetConfig(context).SystemObjectName("format_sql")));
+			auto prepared = con.Prepare(absl::StrCat(
+			    "SELECT ", duckdb::DBConfig::GetConfig(context).SystemObjectName("format_sql"), "($1)"));
 			if (!prepared || prepared->HasError()) {
 				return sql;
 			}

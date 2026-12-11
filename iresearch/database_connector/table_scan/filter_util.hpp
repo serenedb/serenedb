@@ -10,7 +10,7 @@ namespace table_scan {
 
 class FilterUtil {
 public:
-	static const duckdb::Expression &GetExpression(const duckdb::TableFilter &filter, const std::string &call_context);
+	static const duckdb::Expression &GetExpression(const duckdb::TableFilter &filter, const char *call_context);
 
 	static bool IsInternalFilter(const duckdb::TableFilter &filter);
 

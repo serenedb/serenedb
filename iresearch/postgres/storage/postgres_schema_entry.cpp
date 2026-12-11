@@ -1,4 +1,8 @@
 #include "iresearch/postgres/storage/postgres_schema_entry.hpp"
+
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/catalog/catalog.hpp"
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
@@ -79,25 +83,19 @@ optional_ptr<CatalogEntry> PostgresSchemaEntry::CreateIndex(CatalogTransaction t
 }
 
 string PGGetCreateViewSQL(PostgresSchemaEntry &schema, CreateViewInfo &info) {
-	string sql;
-	sql = "CREATE VIEW ";
-	sql += PostgresUtils::QuotePostgresIdentifier(schema.name.GetIdentifierName()) + ".";
-	sql += PostgresUtils::QuotePostgresIdentifier(info.GetViewName().GetIdentifierName());
-	sql += " ";
-	if (!info.aliases.empty()) {
-		sql += "(";
-		for (idx_t i = 0; i < info.aliases.size(); i++) {
-			if (i > 0) {
-				sql += ", ";
-			}
-			auto &alias = info.aliases[i];
-			sql += PostgresUtils::QuotePostgresIdentifier(alias.GetIdentifierName());
-		}
-		sql += ") ";
-	}
-	sql += "AS ";
-	sql += info.query->ToString();
-	return sql;
+	const auto aliases =
+	    info.aliases.empty()
+	        ? string()
+	        : absl::StrCat("(",
+	                       absl::StrJoin(info.aliases, ", ",
+	                                     [](string *out, const Identifier &alias) {
+		                                     absl::StrAppend(
+		                                         out, PostgresUtils::QuotePostgresIdentifier(alias.GetIdentifierName()));
+	                                     }),
+	                       ") ");
+	return absl::StrCat("CREATE VIEW ", PostgresUtils::QuotePostgresIdentifier(schema.name.GetIdentifierName()), ".",
+	                    PostgresUtils::QuotePostgresIdentifier(info.GetViewName().GetIdentifierName()), " ", aliases,
+	                    "AS ", info.query->ToString());
 }
 
 optional_ptr<CatalogEntry> PostgresSchemaEntry::CreateView(CatalogTransaction transaction, CreateViewInfo &info) {

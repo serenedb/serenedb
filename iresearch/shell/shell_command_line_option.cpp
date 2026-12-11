@@ -3,6 +3,10 @@
 #include "iresearch/shell/linenoise/terminal.hpp"
 
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_format.h>
+#include <absl/strings/str_replace.h>
+#include <absl/strings/str_split.h>
+#include <absl/strings/substitute.h>
 
 #include <algorithm>
 
@@ -89,7 +93,7 @@ MetadataResult AllowUnredacted(ShellState &state, const vector<string> &args) {
 }
 
 MetadataResult ShowVersionAndExit(ShellState &state, const vector<string> &args) {
-	printf("SereneDB %s\n", SERENEDB_SHELL_VERSION);
+	absl::PrintF("SereneDB %s\n", SERENEDB_SHELL_VERSION);
 	return MetadataResult::EXIT;
 }
 
@@ -140,7 +144,7 @@ MetadataResult PsqlCsvOutput(ShellState &state, const vector<string> &args) {
 // psql -o FILE / --output=FILE: send query output to FILE. Same effect
 // as ".output FILE" but runs as a pre-init option.
 MetadataResult PsqlOutputFile(ShellState &state, const vector<string> &args) {
-	string cmd = ".output " + args[1];
+	string cmd = absl::StrCat(".output ", args[1]);
 	auto rc = state.DoMetaCommand(cmd);
 	if (rc != 0) {
 		return MetadataResult::FAIL;
@@ -249,28 +253,33 @@ bool ShellState::ExpandCommandParameters(const string &command, string &result) 
 			continue;
 		}
 		auto close_pos = command.find('}', pos);
+		const std::string_view command_view = command;
 		if (close_pos == string::npos) {
 			// no closing bracket - emit the remainder of the command verbatim
-			result += command.substr(pos);
+			result += command_view.substr(pos);
 			break;
 		}
-		auto placeholder = command.substr(pos + 1, close_pos - pos - 1);
+		const auto placeholder = command_view.substr(pos + 1, close_pos - pos - 1);
 		pos = close_pos;
 
 		// placeholders have the form {parameter} or {parameter|default_value}
 		auto separator = placeholder.find('|');
-		auto parameter = placeholder.substr(0, separator);
+		const auto parameter = placeholder.substr(0, separator);
 		auto entry = command_parameters.find(parameter);
 		if (entry != command_parameters.end()) {
-			result += in_string_literal ? StringUtil::Replace(entry->second, "'", "''") : entry->second;
+			if (in_string_literal) {
+				result += absl::StrReplaceAll(entry->second, {{"'", "''"}});
+			} else {
+				result += entry->second;
+			}
 			continue;
 		}
-		if (separator == string::npos) {
+		if (separator == std::string_view::npos) {
 			// no value provided and no default value specified
-			PrintDatabaseError(
-			    StringUtil::Format("Invalid Command Error: no value provided for parameter '%s' in command \"%s\"\n"
-			                       "Provide a value using '-%s VALUE', or specify a default value using '{%s|default}'",
-			                       parameter, command, parameter, parameter));
+			PrintDatabaseError(absl::Substitute(
+			    "Invalid Command Error: no value provided for parameter '$0' in command \"$1\"\n"
+			    "Provide a value using '-$0 VALUE', or specify a default value using '{$0|default}'",
+			    parameter, command));
 			return false;
 		}
 		result += placeholder.substr(separator + 1);
@@ -315,7 +324,7 @@ static bool ParseConnectionTarget(ShellState &state, const char *option, const s
 }
 
 static string QuoteSecretName(const string &secret) {
-	return StringUtil::Replace(secret, "'", "''");
+	return absl::StrReplaceAll(secret, {{"'", "''"}});
 }
 
 //! Runs while the command line is still being parsed, so that the database argument can be rejected
@@ -333,7 +342,7 @@ MetadataResult MarkClientMode(ShellState &state, const vector<string> &args) {
 	}
 	state.command_parameters["type"] = type;
 	if (!secret.empty()) {
-		state.command_parameters["connect_secret"] = StringUtil::Format(" (SECRET '%s')", QuoteSecretName(secret));
+		state.command_parameters["connect_secret"] = absl::StrCat(" (SECRET '", QuoteSecretName(secret), "')");
 	}
 	return MetadataResult::SUCCESS;
 }
@@ -355,7 +364,7 @@ MetadataResult SetServeTarget(ShellState &state, const vector<string> &args) {
 		return MetadataResult::EXIT;
 	}
 	if (!secret.empty()) {
-		state.command_parameters["serve_secret"] = StringUtil::Format(", secret='%s'", QuoteSecretName(secret));
+		state.command_parameters["serve_secret"] = absl::StrCat(", secret='", QuoteSecretName(secret), "'");
 	}
 	return MetadataResult::SUCCESS;
 }
@@ -676,7 +685,7 @@ static const char *DashPrefix(const char *name) {
 // Subcommand-aware "Run X --help" footer for error messages.
 static string HelpHintLine(const ShellState &state) {
 	const char *display = (state.subcommand == ShellSubcommand::PSQL) ? "serenedb psql" : "serenedb shell";
-	return StringUtil::Format("Run '%s --help' for a list of options.\n", display);
+	return absl::StrCat("Run '", display, " --help' for a list of options.\n");
 }
 
 optional_ptr<const CommandLineOption> ShellState::FindCommandLineOption(const string &option, const string &raw_arg,
@@ -684,13 +693,12 @@ optional_ptr<const CommandLineOption> ShellState::FindCommandLineOption(const st
 	const CommandLineOption *opt = FindOptionPtr(option.c_str(), subcommand);
 	if (!opt) {
 		// Legacy alias: underscores map to dashes (e.g. -no_init).
-		auto option_name = StringUtil::Replace(option, "_", "-");
+		auto option_name = absl::StrReplaceAll(option, {{"_", "-"}});
 		opt = FindOptionPtr(option_name.c_str(), subcommand);
 	}
 	if (!opt) {
 		// Echo the user-typed form (preserves dash count: `--foo`, `---`, etc).
-		const string display_arg = raw_arg.empty() ? string("-") + option : raw_arg;
-		error_msg = StringUtil::Format("Unknown Option Error: Unrecognized option '%s'\n", display_arg);
+		const string display_arg = raw_arg.empty() ? absl::StrCat("-", option) : raw_arg;
 		vector<string> option_names;
 		// Both modes see both tables for suggestions. Connection options
 		// are hidden in SHELL mode (no auto-connect in shell mode).
@@ -698,16 +706,16 @@ optional_ptr<const CommandLineOption> ShellState::FindCommandLineOption(const st
 			if (subcommand != ShellSubcommand::PSQL && IsConnectionOption(psql_options[c].option)) {
 				continue;
 			}
-			option_names.push_back(string(DashPrefix(psql_options[c].option)) + psql_options[c].option);
+			option_names.push_back(absl::StrCat(DashPrefix(psql_options[c].option), psql_options[c].option));
 		}
 		for (idx_t c = 0; command_line_options[c].option; c++) {
-			option_names.push_back(string(DashPrefix(command_line_options[c].option)) + command_line_options[c].option);
+			option_names.push_back(absl::StrCat(DashPrefix(command_line_options[c].option), command_line_options[c].option));
 		}
 		// Match what the user typed when computing candidate suggestions
 		// (so `--foo` looks for similar `--xxx` names, not `-xxx`).
-		auto candidates_msg = StringUtil::CandidatesErrorMessage(option_names, display_arg, "Did you mean");
-		error_msg += candidates_msg + "\n";
-		error_msg += HelpHintLine(*this);
+		error_msg = absl::StrCat("Unknown Option Error: Unrecognized option '", display_arg, "'\n",
+		                         StringUtil::CandidatesErrorMessage(option_names, display_arg, "Did you mean"), "\n",
+		                         HelpHintLine(*this));
 		return nullptr;
 	}
 	return opt;
@@ -763,7 +771,11 @@ static void PrintPsqlEntry(ShellState &state, ShellHighlight &h, const string &l
 		i = gt + 1;
 	}
 
-	auto lines = StringUtil::Split(state.FormatHelpText(desc), '\n');
+	const auto help_text = state.FormatHelpText(desc);
+	vector<std::string_view> lines = absl::StrSplit(help_text, '\n');
+	if (!lines.empty() && lines.back().empty()) {
+		lines.pop_back();
+	}
 	const string indent(PSQL_DESC_COL, ' ');
 	for (idx_t row = 0; row < lines.size(); row++) {
 		if (row == 0) {
@@ -775,7 +787,7 @@ static void PrintPsqlEntry(ShellState &state, ShellHighlight &h, const string &l
 		} else {
 			state.PrintF("%s", indent.c_str());
 		}
-		state.PrintF("%s\n", lines[row].c_str());
+		state.PrintF("%s\n", lines[row]);
 	}
 }
 

@@ -9,6 +9,10 @@
 #endif
 #include "iresearch/shell/linenoise/linenoise.h"
 #include "iresearch/shell/linenoise/linenoise.hpp"
+
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_format.h>
+
 #include "iresearch/shell/linenoise/shortcuts.hpp"
 #include "iresearch/shell/linenoise/history.hpp"
 #include "iresearch/shell/linenoise/highlighting.hpp"
@@ -188,7 +192,7 @@ bool Linenoise::CompleteLine(KeyPress &next_key) {
 			}
 			if (common_len > (idx_t)len) {
 				// there is a common prefix longer than the current input - apply it
-				int nwritten = snprintf(buf, buflen, "%.*s", (int)common_len, first.c_str());
+				int nwritten = absl::SNPrintF(buf, buflen, "%.*s", static_cast<int>(common_len), first);
 				pos = nwritten;
 				len = nwritten;
 			}
@@ -352,7 +356,7 @@ bool Linenoise::CompleteLine(KeyPress &next_key) {
 				next_key.action = KEY_NULL;
 			}
 			/* Update buffer and return */
-			int nwritten = snprintf(buf, buflen, "%s", accepted_completion.completion.c_str());
+			int nwritten = absl::SNPrintF(buf, buflen, "%s", accepted_completion.completion);
 			pos = accepted_completion.cursor_pos;
 			len = nwritten;
 		}
@@ -977,7 +981,7 @@ void Linenoise::EditCapitalizeNextWord(Capitalization capitalization) {
 void Linenoise::StartSearch() {
 	// initiate reverse search
 	search = true;
-	search_buf = std::string(buf, len);
+	search_buf.assign(buf, len);
 	search_matches.clear();
 	search_index = 0;
 	PerformSearch();
@@ -986,7 +990,7 @@ void Linenoise::StartSearch() {
 
 void Linenoise::CancelSearch() {
 	search = false;
-	search_buf = std::string();
+	search_buf.clear();
 	search_matches.clear();
 	search_index = 0;
 	RefreshLine();
@@ -1903,14 +1907,14 @@ void Linenoise::LogMessageRecursive(std::string_view msg, std::vector<ExceptionF
 	if (!lndebug_fp) {
 		string path;
 #if defined(_WIN32) || defined(WIN32)
-		path = GetTemporaryDirectory() + "\\lndebug.txt";
+		path = absl::StrCat(GetTemporaryDirectory(), "\\lndebug.txt");
 #else
 		path = "/tmp/lndebug.txt";
 #endif
 		lndebug_fp = fopen(path.c_str(), "a");
 	}
 	auto log_message = Exception::ConstructMessageRecursive(msg, values);
-	fprintf(lndebug_fp, "%s", log_message.c_str());
+	absl::FPrintF(lndebug_fp, "%s", log_message);
 	fflush(lndebug_fp);
 }
 #endif
@@ -1940,11 +1944,10 @@ bool Linenoise::EditFileWithEditor(std::string_view file_name, const char *edito
 	 * severe brain damage in their command shell plus the fact that standard
 	 * program paths include spaces.
 	 */
-	string command;
 #ifndef WIN32
-	command = "exec " + string(editor) + " '" + file_name + "'";
+	const auto command = absl::StrCat("exec ", editor, " '", file_name, "'");
 #else
-	command = "\"" + string(editor) + "\" \"" + file_name + "\"";
+	const auto command = absl::StrCat("\"", editor, "\" \"", file_name, "\"");
 #endif
 	int result = system(command.c_str());
 	if (result == -1) {
@@ -1980,11 +1983,10 @@ string Linenoise::GetTemporaryDirectory() {
 
 bool Linenoise::EditBufferWithEditor(const char *editor) {
 	auto tmpdir = GetTemporaryDirectory();
-	string temporary_file_name;
 #ifndef WIN32
-	temporary_file_name = tmpdir + "/duckdb.edit." + std::to_string(getpid()) + ".sql";
+	const auto temporary_file_name = absl::StrCat(tmpdir, "/duckdb.edit.", getpid(), ".sql");
 #else
-	temporary_file_name = tmpdir + "duckdb.edit." + std::to_string(getpid()) + ".sql";
+	const auto temporary_file_name = absl::StrCat(tmpdir, "duckdb.edit.", getpid(), ".sql");
 #endif
 
 	FILE *f = fopen(temporary_file_name.c_str(), "w+");

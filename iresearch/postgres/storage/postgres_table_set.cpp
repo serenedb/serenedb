@@ -1,4 +1,14 @@
 #include "iresearch/postgres/storage/postgres_table_set.hpp"
+
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+#include <absl/strings/str_replace.h>
+#include <absl/strings/str_split.h>
+#include <fast_float/fast_float.h>
+
+#include <ranges>
+#include <stdexcept>
+
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 
@@ -25,13 +35,11 @@ PostgresTableSet::PostgresTableSet(PostgresSchemaEntry &schema, unique_ptr<Postg
 }
 
 string PostgresTableSet::GetInitializeQuery(const string &schema, const string &table) {
-	vector<string> vec;
-	vec.push_back(schema);
-	return GetInitializeQuery(vec, table);
+	return GetInitializeQuery(vector<string> {schema}, table);
 }
 
 string PostgresTableSet::GetInitializeQuery(const vector<string> &schemas, const string &table) {
-	string base_query = R"(
+	constexpr std::string_view base_query = R"(
 SELECT pg_namespace.oid AS namespace_id, relname, relpages, attname,
     pg_type.typname type_name, atttypmod type_modifier, pg_attribute.attndims ndim,
     attnum, pg_attribute.attnotnull AS notnull, NULL constraint_id,
@@ -62,22 +70,21 @@ ORDER BY namespace_id, relname, attnum, constraint_id;
 )";
 	string condition;
 	if (schemas.size() > 0) {
-		condition += "AND pg_namespace.nspname IN (" + PostgresUtils::WriteLiteralsCommaSeparated(schemas) + ")";
+		absl::StrAppend(&condition, "AND pg_namespace.nspname IN (", PostgresUtils::WriteLiteralsCommaSeparated(schemas),
+		                ")");
 	}
 	if (!table.empty()) {
-		condition += "AND relname=" + PostgresUtils::WriteLiteral(table);
+		absl::StrAppend(&condition, "AND relname=", PostgresUtils::WriteLiteral(table));
 	}
-	return StringUtil::Replace(base_query, "${CONDITION}", condition);
+	return absl::StrReplaceAll(base_query, {{"${CONDITION}", condition}});
 }
 
 string PostgresTableSet::GetInitializeQueryInformationSchema(const string &schema, const string &table) {
-	vector<string> vec;
-	vec.push_back(schema);
-	return GetInitializeQueryInformationSchema(vec, table);
+	return GetInitializeQueryInformationSchema(vector<string> {schema}, table);
 }
 
 string PostgresTableSet::GetInitializeQueryInformationSchema(const vector<string> &schemas, const string &table) {
-	string base_query = R"(
+	constexpr std::string_view base_query = R"(
 SELECT table_schema AS namespace_id, table_name AS relname, 0 AS relpages, column_name AS attname,
     data_type AS type_name, -1 AS type_modifier, 0 AS ndim, ordinal_position AS attnum,
     CASE WHEN is_nullable = 'NO' THEN 't' ELSE 'f' END AS notnull,
@@ -89,12 +96,12 @@ ORDER BY table_schema, table_name, ordinal_position;
 )";
 	string condition;
 	if (schemas.size() > 0) {
-		condition += "AND table_schema IN (" + PostgresUtils::WriteLiteralsCommaSeparated(schemas) + ")";
+		absl::StrAppend(&condition, "AND table_schema IN (", PostgresUtils::WriteLiteralsCommaSeparated(schemas), ")");
 	}
 	if (!table.empty()) {
-		condition += " AND table_name=" + PostgresUtils::WriteLiteral(table);
+		absl::StrAppend(&condition, " AND table_name=", PostgresUtils::WriteLiteral(table));
 	}
-	return StringUtil::Replace(base_query, "${CONDITION}", condition);
+	return absl::StrReplaceAll(base_query, {{"${CONDITION}", condition}});
 }
 
 void PostgresTableSet::AddColumn(optional_ptr<PostgresTransaction> transaction,
@@ -128,7 +135,7 @@ void PostgresTableSet::AddColumn(optional_ptr<PostgresTransaction> transaction,
 	table_info.postgres_names.push_back(column_name);
 	ColumnDefinition column(Identifier(std::move(column_name)), std::move(column_type));
 	if (!column_comment.empty()) {
-		column.SetComment(Value(column_comment));
+		column.SetComment(Value(std::move(column_comment)));
 	}
 	if (!default_value.empty()) {
 		auto expressions = Parser::GetBuiltinParser().ParseExpressionList(default_value);
@@ -160,10 +167,21 @@ void PostgresTableSet::AddConstraint(PostgresResult &result, idx_t row, Postgres
 	}
 
 	auto &create_info = *table_info.create_info;
-	auto splits = StringUtil::Split(constraint_key.substr(1, constraint_key.size() - 2), ",");
+	const auto keys = std::string_view(constraint_key).substr(1, constraint_key.size() - 2);
+	vector<std::string_view> splits = absl::StrSplit(keys, ',', absl::SkipEmpty());
+	if (splits.empty()) {
+		splits.push_back(keys);
+	}
 	vector<Identifier> columns;
-	for (auto &split : splits) {
-		auto attnum = std::stoll(split);
+	for (auto split : splits) {
+		int64_t attnum;
+		const auto parsed = fast_float::from_chars(split.data(), split.data() + split.size(), attnum);
+		if (parsed.ec == std::errc::invalid_argument) {
+			throw std::invalid_argument("stoll");
+		}
+		if (parsed.ec == std::errc::result_out_of_range) {
+			throw std::out_of_range("stoll");
+		}
 		auto entry = table_info.attnum_to_logical.find(attnum);
 		if (entry == table_info.attnum_to_logical.end()) {
 			return;
@@ -235,19 +253,20 @@ string PostgresTableSet::GetStalenessQuery(ClientContext &context) const {
 	if (!PostgresUtils::StalenessQueryEnabled(context)) {
 		return string();
 	}
-	auto custom_query = PostgresUtils::GetCustomStalenessQuery(context);
+	const auto custom_query = PostgresUtils::GetCustomStalenessQuery(context);
 	if (!custom_query.empty()) {
-		return StringUtil::Replace(custom_query, "${SCHEMA}",
-		                           PostgresUtils::WriteLiteral(schema.name.GetIdentifierName()));
+		return absl::StrReplaceAll(custom_query,
+		                           {{"${SCHEMA}", PostgresUtils::WriteLiteral(schema.name.GetIdentifierName())}});
 	}
-	string base_query = R"(
+	constexpr std::string_view base_query = R"(
 SELECT pg_class.oid, relname, pg_class.xmin
 FROM pg_class
 JOIN pg_namespace ON relnamespace = pg_namespace.oid
 WHERE relkind IN ('r', 'v', 'm', 'f', 'p') AND pg_namespace.nspname = ${SCHEMA}
 ORDER BY pg_class.oid;
 )";
-	return StringUtil::Replace(base_query, "${SCHEMA}", PostgresUtils::WriteLiteral(schema.name.GetIdentifierName()));
+	return absl::StrReplaceAll(base_query,
+	                           {{"${SCHEMA}", PostgresUtils::WriteLiteral(schema.name.GetIdentifierName())}});
 }
 
 unique_ptr<PostgresTableInfo> PostgresTableSet::GetTableInfo(PostgresTransaction &transaction,
@@ -309,10 +328,6 @@ optional_ptr<CatalogEntry> PostgresTableSet::ReloadEntry(PostgresTransaction &tr
 
 // FIXME - this is almost entirely copied from TableCatalogEntry::ColumnsToSQL - should be unified
 string PostgresColumnsToSQL(const ColumnList &columns, const vector<unique_ptr<Constraint>> &constraints) {
-	std::stringstream ss;
-
-	ss << "(";
-
 	// find all columns that have NOT NULL specified, but are NOT primary key
 	// columns
 	logical_index_set_t not_null_columns;
@@ -326,7 +341,6 @@ string PostgresColumnsToSQL(const ColumnList &columns, const vector<unique_ptr<C
 			not_null_columns.insert(not_null.index);
 		} else if (constraint->type == ConstraintType::UNIQUE) {
 			auto &pk = constraint->Cast<UniqueConstraint>();
-			vector<Identifier> constraint_columns = pk.columns;
 			if (pk.index.index != DConstants::INVALID_INDEX) {
 				// no columns specified: single column constraint
 				if (pk.is_primary_key) {
@@ -343,14 +357,14 @@ string PostgresColumnsToSQL(const ColumnList &columns, const vector<unique_ptr<C
 						multi_key_pks.insert(col.GetIdentifierName());
 					}
 				}
-				string base = pk.is_primary_key ? "PRIMARY KEY(" : "UNIQUE(";
-				for (idx_t i = 0; i < pk.columns.size(); i++) {
-					if (i > 0) {
-						base += ", ";
-					}
-					base += PostgresUtils::WriteIdentifier(pk.columns[i].GetIdentifierName());
-				}
-				extra_constraints.push_back(base + ")");
+				extra_constraints.push_back(
+				    absl::StrCat(pk.is_primary_key ? "PRIMARY KEY(" : "UNIQUE(",
+				                 absl::StrJoin(pk.columns, ", ",
+				                               [](string *out, const Identifier &column) {
+					                               absl::StrAppend(
+					                                   out, PostgresUtils::WriteIdentifier(column.GetIdentifierName()));
+				                               }),
+				                 ")"));
 			}
 		} else if (constraint->type == ConstraintType::FOREIGN_KEY) {
 			auto &fk = constraint->Cast<ForeignKeyConstraint>();
@@ -363,42 +377,26 @@ string PostgresColumnsToSQL(const ColumnList &columns, const vector<unique_ptr<C
 		}
 	}
 
-	for (auto &column : columns.Logical()) {
-		if (column.Oid() > 0) {
-			ss << ", ";
-		}
-		ss << PostgresUtils::WriteIdentifier(column.Name().GetIdentifierName()) << " ";
-		ss << PostgresUtils::TypeToString(column.Type());
-		bool not_null = not_null_columns.find(column.Logical()) != not_null_columns.end();
-		bool is_single_key_pk = pk_columns.find(column.Logical()) != pk_columns.end();
-		bool is_multi_key_pk = multi_key_pks.find(column.Name().GetIdentifierName()) != multi_key_pks.end();
-		bool is_unique = unique_columns.find(column.Logical()) != unique_columns.end();
-		if (not_null && !is_single_key_pk && !is_multi_key_pk) {
-			// NOT NULL but not a primary key column
-			ss << " NOT NULL";
-		}
-		if (is_single_key_pk) {
-			// single column pk: insert constraint here
-			ss << " PRIMARY KEY";
-		}
-		if (is_unique) {
-			// single column unique: insert constraint here
-			ss << " UNIQUE";
-		}
-		if (column.Generated()) {
-			ss << " GENERATED ALWAYS AS(" << column.GeneratedExpression().ToString() << ")";
-		} else if (column.HasDefaultValue()) {
-			ss << " DEFAULT(" << column.DefaultValue().ToString() << ")";
-		}
-	}
+	const auto column_definitions = absl::StrJoin(
+	    std::views::iota(idx_t {0}, columns.LogicalColumnCount()), ", ", [&](string *out, idx_t i) {
+		    auto &column = columns.GetColumn(LogicalIndex(i));
+		    bool not_null = not_null_columns.find(column.Logical()) != not_null_columns.end();
+		    bool is_single_key_pk = pk_columns.find(column.Logical()) != pk_columns.end();
+		    bool is_multi_key_pk = multi_key_pks.find(column.Name().GetIdentifierName()) != multi_key_pks.end();
+		    bool is_unique = unique_columns.find(column.Logical()) != unique_columns.end();
+		    absl::StrAppend(out, PostgresUtils::WriteIdentifier(column.Name().GetIdentifierName()), " ",
+		                    PostgresUtils::TypeToString(column.Type()),
+		                    not_null && !is_single_key_pk && !is_multi_key_pk ? " NOT NULL" : "",
+		                    is_single_key_pk ? " PRIMARY KEY" : "", is_unique ? " UNIQUE" : "");
+		    if (column.Generated()) {
+			    absl::StrAppend(out, " GENERATED ALWAYS AS(", column.GeneratedExpression().ToString(), ")");
+		    } else if (column.HasDefaultValue()) {
+			    absl::StrAppend(out, " DEFAULT(", column.DefaultValue().ToString(), ")");
+		    }
+	    });
 	// print any extra constraints that still need to be printed
-	for (auto &extra_constraint : extra_constraints) {
-		ss << ", ";
-		ss << extra_constraint;
-	}
-
-	ss << ")";
-	return ss.str();
+	return absl::StrCat("(", column_definitions, extra_constraints.empty() ? "" : ", ",
+	                    absl::StrJoin(extra_constraints, ", "), ")");
 }
 
 string GetPostgresCreateTable(CreateTableInfo &info) {
@@ -407,19 +405,15 @@ string GetPostgresCreateTable(CreateTableInfo &info) {
 		col.SetType(PostgresUtils::ToPostgresType(col.GetType()));
 	}
 
-	std::stringstream ss;
-	ss << "CREATE TABLE ";
-	if (info.on_conflict == OnCreateConflict::IGNORE_ON_CONFLICT) {
-		ss << "IF NOT EXISTS ";
-	}
+	auto result =
+	    absl::StrCat("CREATE TABLE ", info.on_conflict == OnCreateConflict::IGNORE_ON_CONFLICT ? "IF NOT EXISTS " : "");
 	if (!info.GetQualifiedName().Schema().empty()) {
-		ss << PostgresUtils::WriteIdentifier(info.GetQualifiedName().Schema().GetIdentifierName());
-		ss << ".";
+		absl::StrAppend(&result, PostgresUtils::WriteIdentifier(info.GetQualifiedName().Schema().GetIdentifierName()),
+		                ".");
 	}
-	ss << PostgresUtils::WriteIdentifier(info.GetTableName().GetIdentifierName());
-	ss << PostgresColumnsToSQL(info.columns, info.constraints);
-	ss << ";";
-	return ss.str();
+	absl::StrAppend(&result, PostgresUtils::WriteIdentifier(info.GetTableName().GetIdentifierName()),
+	                PostgresColumnsToSQL(info.columns, info.constraints), ";");
+	return result;
 }
 
 optional_ptr<CatalogEntry> PostgresTableSet::CreateTable(PostgresTransaction &transaction, BoundCreateTableInfo &info) {
@@ -432,10 +426,8 @@ optional_ptr<CatalogEntry> PostgresTableSet::CreateTable(PostgresTransaction &tr
 }
 
 string PostgresTableSet::GetAlterTablePrefix(const string &name, optional_ptr<CatalogEntry> entry) {
-	string sql = "ALTER TABLE ";
-	sql += PostgresUtils::WriteIdentifier(schema.name.GetIdentifierName()) + ".";
-	sql += PostgresUtils::WriteIdentifier(entry ? entry->name.GetIdentifierName() : name);
-	return sql;
+	return absl::StrCat("ALTER TABLE ", PostgresUtils::WriteIdentifier(schema.name.GetIdentifierName()), ".",
+	                    PostgresUtils::WriteIdentifier(entry ? entry->name.GetIdentifierName() : name));
 }
 
 string PostgresTableSet::GetAlterTableColumnName(const string &name, optional_ptr<CatalogEntry> entry) {
@@ -459,32 +451,25 @@ string PostgresTableSet::GetAlterTablePrefix(ClientContext &context, PostgresTra
 
 void PostgresTableSet::AlterTable(ClientContext &context, PostgresTransaction &transaction, RenameTableInfo &info) {
 	string sql = GetAlterTablePrefix(context, transaction, info.GetQualifiedName().Name().GetIdentifierName());
-	sql += " RENAME TO ";
-	sql += PostgresUtils::WriteIdentifier(info.new_table_name.GetIdentifierName());
+	absl::StrAppend(&sql, " RENAME TO ", PostgresUtils::WriteIdentifier(info.new_table_name.GetIdentifierName()));
 	transaction.Query(sql);
 }
 
 void PostgresTableSet::AlterTable(ClientContext &context, PostgresTransaction &transaction, RenameColumnInfo &info) {
 	auto entry = GetEntry(context, transaction, info.GetQualifiedName().Name().GetIdentifierName());
 	string sql = GetAlterTablePrefix(info.GetQualifiedName().Name().GetIdentifierName(), entry);
-	sql += " RENAME COLUMN  ";
-	string column_name = GetAlterTableColumnName(info.old_name.GetIdentifierName(), entry);
-	sql += PostgresUtils::WriteIdentifier(column_name);
-	sql += " TO ";
-	sql += PostgresUtils::WriteIdentifier(info.new_name.GetIdentifierName());
+	absl::StrAppend(&sql, " RENAME COLUMN  ",
+	                PostgresUtils::WriteIdentifier(GetAlterTableColumnName(info.old_name.GetIdentifierName(), entry)),
+	                " TO ", PostgresUtils::WriteIdentifier(info.new_name.GetIdentifierName()));
 
 	transaction.Query(sql);
 }
 
 void PostgresTableSet::AlterTable(ClientContext &context, PostgresTransaction &transaction, AddColumnInfo &info) {
 	string sql = GetAlterTablePrefix(context, transaction, info.GetQualifiedName().Name().GetIdentifierName());
-	sql += " ADD COLUMN  ";
-	if (info.if_column_not_exists) {
-		sql += "IF NOT EXISTS ";
-	}
-	sql += PostgresUtils::WriteIdentifier(info.new_column.Name().GetIdentifierName());
-	sql += " ";
-	sql += info.new_column.Type().ToString();
+	absl::StrAppend(&sql, " ADD COLUMN  ", info.if_column_not_exists ? "IF NOT EXISTS " : "",
+	                PostgresUtils::WriteIdentifier(info.new_column.Name().GetIdentifierName()), " ",
+	                info.new_column.Type().ToString());
 
 	if (info.new_column.HasDefaultValue()) {
 		const ParsedExpression &default_expr = info.new_column.DefaultValue();
@@ -493,9 +478,7 @@ void PostgresTableSet::AlterTable(ClientContext &context, PostgresTransaction &t
 			                      "only constant DEFAULT expressions are supported");
 		}
 		const ConstantExpression &default_const_expr = default_expr.Cast<ConstantExpression>();
-		std::string sql_str = default_const_expr.GetLiteral().ToValue().ToSQLString();
-		sql += " DEFAULT ";
-		sql += sql_str;
+		absl::StrAppend(&sql, " DEFAULT ", default_const_expr.GetLiteral().ToValue().ToSQLString());
 	}
 
 	transaction.Query(sql);
@@ -504,12 +487,9 @@ void PostgresTableSet::AlterTable(ClientContext &context, PostgresTransaction &t
 void PostgresTableSet::AlterTable(ClientContext &context, PostgresTransaction &transaction, RemoveColumnInfo &info) {
 	auto entry = GetEntry(context, transaction, info.GetQualifiedName().Name().GetIdentifierName());
 	string sql = GetAlterTablePrefix(info.GetQualifiedName().Name().GetIdentifierName(), entry);
-	sql += " DROP COLUMN  ";
-	if (info.if_column_exists) {
-		sql += "IF EXISTS ";
-	}
-	string column_name = GetAlterTableColumnName(info.removed_column.GetIdentifierName(), entry);
-	sql += PostgresUtils::WriteIdentifier(column_name);
+	absl::StrAppend(
+	    &sql, " DROP COLUMN  ", info.if_column_exists ? "IF EXISTS " : "",
+	    PostgresUtils::WriteIdentifier(GetAlterTableColumnName(info.removed_column.GetIdentifierName(), entry)));
 	transaction.Query(sql);
 }
 

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <string_view>
 
 #include "iresearch/common/enums/expression_type.hpp"
 #include "iresearch/planner/table_filter.hpp"
@@ -15,8 +16,8 @@ namespace table_scan {
 //! compare above (infinity, nan) or below (-infinity) every value in the column.
 enum class FilterConstantRange { FINITE, ABOVE_ALL_VALUES, BELOW_ALL_VALUES };
 
-using write_distinct_from_t = std::string (*)(duckdb::ExpressionType distict_type, const std::string &column,
-                                              const std::string &constant);
+using write_distinct_from_t = std::string (*)(duckdb::ExpressionType distict_type, std::string_view column,
+                                              std::string_view constant);
 
 using get_constant_range_t = FilterConstantRange (*)(const duckdb::Value &constant);
 
@@ -48,7 +49,7 @@ public:
 	static std::string TransformFilter(const Config &config, const std::string &column_name,
 	                                   const duckdb::TableFilter &filter, duckdb::column_t column_id);
 
-	static std::string TransformFilterExpression(const FilterPushdown::Config &config, const std::string &column_name,
+	static std::string TransformFilterExpression(const FilterPushdown::Config &config, std::string_view column_name,
 	                                             const duckdb::Expression &expr);
 };
 

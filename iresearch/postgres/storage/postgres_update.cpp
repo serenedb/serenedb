@@ -1,4 +1,8 @@
 #include "iresearch/postgres/storage/postgres_update.hpp"
+
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/execution/physical_plan_generator.hpp"
@@ -47,43 +51,27 @@ public:
 };
 
 string CreateUpdateTable(const string &name, PostgresTableEntry &table, const vector<PhysicalIndex> &index) {
-	string result;
-	result = "CREATE LOCAL TEMPORARY TABLE " + PostgresUtils::QuotePostgresIdentifier(name);
-	result += "(";
+	auto result = absl::StrCat("CREATE LOCAL TEMPORARY TABLE ", PostgresUtils::QuotePostgresIdentifier(name), "(");
 	for (idx_t i = 0; i < index.size(); i++) {
 		auto &column_name = table.postgres_names[index[i].index];
 		auto &col = table.GetColumn(LogicalIndex(index[i].index));
-		result += PostgresUtils::WriteIdentifier(column_name);
-		result += " ";
-		result += PostgresUtils::TypeToString(col.GetType());
-		result += ", ";
+		absl::StrAppend(&result, PostgresUtils::WriteIdentifier(column_name), " ",
+		                PostgresUtils::TypeToString(col.GetType()), ", ");
 	}
 	result += "__page_id_string VARCHAR) ON COMMIT DROP;";
 	return result;
 }
 
 string GetUpdateSQL(const string &name, PostgresTableEntry &table, const vector<PhysicalIndex> &index) {
-	string result;
-	result = "UPDATE ";
-	result += PostgresUtils::WriteIdentifier(table.ParentSchemaName().GetIdentifierName()) + ".";
-	result += PostgresUtils::WriteIdentifier(table.name.GetIdentifierName());
-	result += " SET ";
-	for (idx_t i = 0; i < index.size(); i++) {
-		if (i > 0) {
-			result += ", ";
-		}
-		auto &column_name = table.postgres_names[index[i].index];
-		result += PostgresUtils::WriteIdentifier(column_name);
-		result += " = ";
-		result += PostgresUtils::WriteIdentifier(name);
-		result += ".";
-		result += PostgresUtils::WriteIdentifier(column_name);
-	}
-	result += " FROM " + PostgresUtils::QuotePostgresIdentifier(name);
-	result += " WHERE ";
-	result += PostgresUtils::WriteIdentifier(table.name.GetIdentifierName());
-	result += ".ctid=__page_id_string::TID";
-	return result;
+	const auto quoted_name = PostgresUtils::WriteIdentifier(name);
+	const auto assignments = absl::StrJoin(index, ", ", [&](string *out, const PhysicalIndex &column) {
+		const auto quoted_column = PostgresUtils::WriteIdentifier(table.postgres_names[column.index]);
+		absl::StrAppend(out, quoted_column, " = ", quoted_name, ".", quoted_column);
+	});
+	return absl::StrCat("UPDATE ", PostgresUtils::WriteIdentifier(table.ParentSchemaName().GetIdentifierName()), ".",
+	                    PostgresUtils::WriteIdentifier(table.name.GetIdentifierName()), " SET ", assignments, " FROM ",
+	                    PostgresUtils::QuotePostgresIdentifier(name), " WHERE ",
+	                    PostgresUtils::WriteIdentifier(table.name.GetIdentifierName()), ".ctid=__page_id_string::TID");
 }
 
 unique_ptr<GlobalSinkState> PostgresUpdate::GetGlobalSinkState(ClientContext &context) const {
@@ -93,7 +81,7 @@ unique_ptr<GlobalSinkState> PostgresUpdate::GetGlobalSinkState(ClientContext &co
 	auto result = make_uniq<PostgresUpdateGlobalState>(postgres_table);
 	auto &connection = transaction.GetConnection();
 	// create a temporary table to stream the update data into
-	result->update_table_name = "update_data_" + UUID::ToString(UUID::GenerateRandomUUID());
+	result->update_table_name = absl::StrCat("update_data_", UUID::ToString(UUID::GenerateRandomUUID()));
 	connection.Execute(context, CreateUpdateTable(result->update_table_name, postgres_table, columns));
 	// generate the final UPDATE sql
 	result->update_sql = GetUpdateSQL(result->update_table_name, postgres_table, columns);
@@ -132,17 +120,14 @@ SinkResultType PostgresUpdate::Sink(ExecutionContext &context, DataChunk &chunk,
 	auto row_data = FlatVector::GetDataMutable<row_t>(row_identifiers);
 	auto varchar_data = FlatVector::GetDataMutable<string_t>(ctid_vector);
 
+	string ctid_string;
 	for (idx_t r = 0; r < chunk.size(); r++) {
 		// extract the ctid from the row id
 		auto row_in_page = row_data[r] & 0xFFFF;
 		auto page_index = row_data[r] >> 16;
 
-		string ctid_string;
-		ctid_string += "'(";
-		ctid_string += to_string(page_index);
-		ctid_string += ",";
-		ctid_string += to_string(row_in_page);
-		ctid_string += ")'";
+		ctid_string.clear();
+		absl::StrAppend(&ctid_string, "'(", page_index, ",", row_in_page, ")'");
 		varchar_data[r] = StringVector::AddString(ctid_vector, ctid_string);
 	}
 	gstate.insert_chunk.SetChildCardinality(chunk.size());

@@ -1,4 +1,7 @@
 #include "iresearch/shell/linenoise/linenoise.hpp"
+
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/shell/linenoise/linenoise.h"
 #include "iresearch/shell/linenoise/highlighting.hpp"
 
@@ -174,7 +177,7 @@ vector<highlightToken> Highlighting::Tokenize(char *buf, size_t len, bool is_dot
 
 string Highlighting::HighlightText(char *buf, size_t len, size_t start_pos, size_t end_pos,
                                    const vector<highlightToken> &tokens) {
-	duckdb::stringstream ss;
+	string result;
 	size_t prev_pos = 0;
 	for (size_t i = 0; i < tokens.size(); i++) {
 		size_t next = i + 1 < tokens.size() ? tokens[i + 1].start : len;
@@ -198,7 +201,7 @@ string Highlighting::HighlightText(char *buf, size_t len, size_t start_pos, size
 			continue;
 		}
 		prev_pos = start;
-		std::string text = std::string(buf + start, end - start);
+		const std::string_view text(buf + start, end - start);
 
 		duckdb_shell::HighlightElementType element_type;
 		switch (token.type) {
@@ -251,16 +254,14 @@ string Highlighting::HighlightText(char *buf, size_t len, size_t start_pos, size
 				intensity = duckdb_shell::PrintIntensity::BOLD;
 			}
 		}
-		string terminal_code = duckdb_shell::ShellHighlight::TerminalCode(color, intensity);
+		const string terminal_code = duckdb_shell::ShellHighlight::TerminalCode(color, intensity);
 		if (terminal_code.empty()) {
-			ss << text;
+			result += text;
 		} else {
-			ss << terminal_code;
-			ss << text;
-			ss << duckdb_shell::ShellHighlight::ResetTerminalCode();
+			absl::StrAppend(&result, terminal_code, text, duckdb_shell::ShellHighlight::ResetTerminalCode());
 		}
 	}
-	return ss.str();
+	return result;
 }
 
 } // namespace duckdb

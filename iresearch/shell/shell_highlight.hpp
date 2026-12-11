@@ -118,7 +118,7 @@ struct ShellHighlight {
 	//! Gets the terminal code for a given print color (POSIX only)
 	static string TerminalCode(PrintColor color, PrintIntensity intensity);
 	//! Terminal code for resetting the state
-	static string ResetTerminalCode();
+	static std::string_view ResetTerminalCode();
 	//! Whether or not shell highlighting is enabled
 	static bool IsEnabled();
 	//! Enable or disable highlighting

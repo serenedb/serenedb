@@ -1,5 +1,8 @@
 #include "iresearch/shell/shell_state.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_format.h>
+
 #include "iresearch/common/file_system.hpp"
 #include <cerrno>
 #include <cstdio>
@@ -146,7 +149,7 @@ private:
 	bool quoted = false;
 };
 
-void PrintInfo(const string &text) {
+void PrintInfo(std::string_view text) {
 	fwrite(text.data(), 1, text.size(), stdout);
 }
 
@@ -188,10 +191,7 @@ string DuckDBModeNames() {
 		if (entry.mode == RenderMode::PSQL) {
 			continue;
 		}
-		if (!names.empty()) {
-			names += ", ";
-		}
-		names += entry.name;
+		absl::StrAppend(&names, names.empty() ? "" : ", ", entry.name);
 	}
 	return names;
 }
@@ -228,7 +228,7 @@ bool IsZeroSeparator(const string &separator) {
 	return separator.size() == 1 && separator[0] == '\0';
 }
 
-string QuoteSetting(const string &value) {
+string QuoteSetting(std::string_view value) {
 	string result = "'";
 	for (auto c : value) {
 		if (c == '\n') {
@@ -243,12 +243,10 @@ string QuoteSetting(const string &value) {
 	return result;
 }
 
-void AddHelpLine(string &help, const string &command, const string &description) {
-	help += "  ";
-	help += command;
-	help.append(command.size() < 23 ? 23 - command.size() : 1, ' ');
-	help += description;
-	help += '\n';
+void AddHelpLine(string &help, std::string_view command, std::string_view description) {
+	constexpr std::string_view padding = "                       ";
+	absl::StrAppend(&help, "  ", command, padding.substr(0, command.size() < 23 ? 23 - command.size() : 1),
+	                description, "\n");
 }
 
 enum class ClientCopyTarget : uint8_t { FILE, SHELL, PROCESS };
@@ -398,7 +396,7 @@ MetadataResult ToResult(SuccessState success) {
 MetadataResult RunBackslashCommand(ShellState &state, const string &command, BackslashLine &line,
                                    std::string_view query_buffer, bool &query_consumed) {
 	string argument;
-	auto context = "\\" + command;
+	auto context = absl::StrCat("\\", command);
 	if (command == "q" || command == "quit") {
 		state.quit_requested = true;
 		return MetadataResult::EXIT;
@@ -539,18 +537,18 @@ const char *ShellState::PsqlNullValue() const {
 
 bool ShellState::SetPrintOption(const string &name, const char *value, bool silent, const char *context) {
 	auto option = StringUtil::Lower(name);
-	auto fail = [&](const string &message) {
+	auto fail = [&](std::string_view message) {
 		PrintF(PrintOutput::STDERR, "%s: %s\n", context, message);
 		return false;
 	};
-	auto info = [&](const string &message) {
+	auto info = [&](std::string_view message) {
 		if (!silent) {
-			PrintInfo(message + "\n");
+			PrintInfo(absl::StrCat(message, "\n"));
 		}
 		return true;
 	};
 	auto boolean_expected = [&]() {
-		return fail(StringUtil::Format("unrecognized value \"%s\" for \"%s\": Boolean expected", value, option));
+		return fail(absl::StrCat("unrecognized value \"", value, "\" for \"", option, "\": Boolean expected"));
 	};
 	if (option == "format") {
 		if (value) {
@@ -566,13 +564,14 @@ bool ShellState::SetPrintOption(const string &name, const char *value, bool sile
 			} else if (IsDuckDBMode(format)) {
 				SetOutputMode(format, nullptr);
 			} else {
-				return fail(StringUtil::Format("format \"%s\" is not supported; use a psql format (aligned, unaligned, "
-				                               "wrapped, csv, html, latex) or a duckdb mode (%s)",
-				                               value, DuckDBModeNames()));
+				return fail(absl::StrCat("format \"", value,
+				                         "\" is not supported; use a psql format (aligned, unaligned, "
+				                         "wrapped, csv, html, latex) or a duckdb mode (",
+				                         DuckDBModeNames(), ")"));
 			}
 			cMode = mode;
 		}
-		return info(StringUtil::Format("Output format is %s.", PrintFormatName(*this)));
+		return info(absl::StrCat("Output format is ", PrintFormatName(*this), "."));
 	}
 	if (option == "expanded" || option == "x" || option == "vertical") {
 		if (mode == RenderMode::PSQL) {
@@ -583,8 +582,8 @@ bool ShellState::SetPrintOption(const string &name, const char *value, bool sile
 			} else if (value && ParsePsqlBoolean(value, on)) {
 				expanded = on ? PsqlExpanded::ON : PsqlExpanded::OFF;
 			} else if (value) {
-				return fail(StringUtil::Format(
-				    "unrecognized value \"%s\" for \"expanded\"; available values are: on, off, auto", value));
+				return fail(absl::StrCat("unrecognized value \"", value,
+				                         "\" for \"expanded\"; available values are: on, off, auto"));
 			}
 			psql_expanded = expanded;
 		} else {
@@ -592,8 +591,8 @@ bool ShellState::SetPrintOption(const string &name, const char *value, bool sile
 			if (value && StringUtil::CIEquals(value, "auto")) {
 				on = false;
 			} else if (value && !ParsePsqlBoolean(value, on)) {
-				return fail(StringUtil::Format(
-				    "unrecognized value \"%s\" for \"expanded\"; available values are: on, off, auto", value));
+				return fail(absl::StrCat("unrecognized value \"", value,
+				                         "\" for \"expanded\"; available values are: on, off, auto"));
 			}
 			if (on) {
 				mode = RenderMode::LINE;
@@ -602,11 +601,11 @@ bool ShellState::SetPrintOption(const string &name, const char *value, bool sile
 			}
 			cMode = mode;
 		}
-		auto expanded = string(ExpandedName(*this));
+		const std::string_view expanded = ExpandedName(*this);
 		if (expanded == "auto") {
 			return info("Expanded display is used automatically.");
 		}
-		return info("Expanded display is " + expanded + ".");
+		return info(absl::StrCat("Expanded display is ", expanded, "."));
 	}
 	if (option == "tuples_only" || option == "t") {
 		auto on = showHeader;
@@ -633,8 +632,9 @@ bool ShellState::SetPrintOption(const string &name, const char *value, bool sile
 			nullValue = value;
 			null_value_set = true;
 		}
-		return info(StringUtil::Format("Null display is \"%s\".",
-		                               mode == RenderMode::PSQL ? string(PsqlNullValue()) : nullValue));
+		return info(absl::StrCat("Null display is \"",
+		                         mode == RenderMode::PSQL ? std::string_view(PsqlNullValue()) : std::string_view(nullValue),
+		                         "\"."));
 	}
 	if (option == "fieldsep" || option == "fieldsep_zero") {
 		if (option == "fieldsep_zero") {
@@ -645,7 +645,7 @@ bool ShellState::SetPrintOption(const string &name, const char *value, bool sile
 		if (IsZeroSeparator(colSeparator)) {
 			return info("Field separator is zero byte.");
 		}
-		return info(StringUtil::Format("Field separator is \"%s\".", colSeparator));
+		return info(absl::StrCat("Field separator is \"", colSeparator, "\"."));
 	}
 	if (option == "recordsep" || option == "recordsep_zero") {
 		if (option == "recordsep_zero") {
@@ -659,7 +659,7 @@ bool ShellState::SetPrintOption(const string &name, const char *value, bool sile
 		if (rowSeparator == "\n") {
 			return info("Record separator is <newline>.");
 		}
-		return info(StringUtil::Format("Record separator is \"%s\".", rowSeparator));
+		return info(absl::StrCat("Record separator is \"", rowSeparator, "\"."));
 	}
 	if (option == "csv_fieldsep") {
 		if (value) {
@@ -671,13 +671,13 @@ bool ShellState::SetPrintOption(const string &name, const char *value, bool sile
 			}
 			psql_csv_separator = value[0];
 		}
-		return info(StringUtil::Format("Field separator for CSV is \"%s\".", string(1, psql_csv_separator)));
+		return info(absl::StrCat("Field separator for CSV is \"", std::string_view(&psql_csv_separator, 1), "\"."));
 	}
 	if (option == "border") {
 		if (value) {
 			psql_border = StringToInt(value);
 		}
-		return info(StringUtil::Format("Border style is %lld.", static_cast<long long>(psql_border)));
+		return info(absl::StrCat("Border style is ", psql_border, "."));
 	}
 	if (option == "footer") {
 		auto on = !psql_footer;
@@ -695,8 +695,8 @@ bool ShellState::SetPrintOption(const string &name, const char *value, bool sile
 		} else if (value && ParsePsqlBoolean(value, on)) {
 			pager = on ? PagerMode::PAGER_AUTOMATIC : PagerMode::PAGER_OFF;
 		} else if (value) {
-			return fail(StringUtil::Format(
-			    "unrecognized value \"%s\" for \"pager\"; available values are: on, off, always", value));
+			return fail(
+			    absl::StrCat("unrecognized value \"", value, "\" for \"pager\"; available values are: on, off, always"));
 		}
 		pager_mode = pager;
 		if (pager == PagerMode::PAGER_ON && pager_command.empty()) {
@@ -707,39 +707,38 @@ bool ShellState::SetPrintOption(const string &name, const char *value, bool sile
 		}
 		return info(pager == PagerMode::PAGER_OFF ? "Pager usage is off." : "Pager is used for long output.");
 	}
-	return fail("unknown option: " + name);
+	return fail(absl::StrCat("unknown option: ", name));
 }
 
 void ShellState::PrintPrintOptions() {
-	auto on_off = [](bool on) {
-		return string(on ? "on" : "off");
+	auto on_off = [](bool on) -> std::string_view {
+		return on ? "on" : "off";
 	};
-	string pager = pager_mode == PagerMode::PAGER_OFF ? "0" : pager_mode == PagerMode::PAGER_ON ? "2" : "1";
+	const std::string_view pager =
+	    pager_mode == PagerMode::PAGER_OFF ? "0" : pager_mode == PagerMode::PAGER_ON ? "2" : "1";
 	auto fieldsep_zero = IsZeroSeparator(colSeparator);
 	auto recordsep_zero = IsZeroSeparator(rowSeparator);
 	string settings;
-	auto add = [&](const char *setting, const string &value) {
-		settings += StringUtil::Format("%-24s %s\n", setting, value);
+	auto add = [&](const char *setting, std::string_view value) {
+		absl::StrAppendFormat(&settings, "%-24s %s\n", setting, value);
 	};
-	add("border", to_string(psql_border));
-	add("csv_fieldsep", QuoteSetting(string(1, psql_csv_separator)));
+	add("border", absl::StrCat(psql_border));
+	add("csv_fieldsep", QuoteSetting(std::string_view(&psql_csv_separator, 1)));
 	add("expanded", ExpandedName(*this));
-	add("fieldsep", QuoteSetting(fieldsep_zero ? string() : colSeparator));
+	add("fieldsep", QuoteSetting(fieldsep_zero ? std::string_view() : std::string_view(colSeparator)));
 	add("fieldsep_zero", on_off(fieldsep_zero));
 	add("footer", on_off(psql_footer));
 	add("format", PrintFormatName(*this));
-	add("null", QuoteSetting(mode == RenderMode::PSQL ? string(PsqlNullValue()) : nullValue));
+	add("null",
+	    QuoteSetting(mode == RenderMode::PSQL ? std::string_view(PsqlNullValue()) : std::string_view(nullValue)));
 	add("pager", pager);
-	add("recordsep", QuoteSetting(recordsep_zero ? string() : rowSeparator));
+	add("recordsep", QuoteSetting(recordsep_zero ? std::string_view() : std::string_view(rowSeparator)));
 	add("recordsep_zero", on_off(recordsep_zero));
 	add("tuples_only", on_off(!showHeader));
 	PrintInfo(settings);
 }
 
 void ShellState::PrintBackslashHelp() {
-	auto currently = [](const char *value) {
-		return StringUtil::Format(" (currently %s)", value);
-	};
 	string help;
 	help += "General\n";
 	AddHelpLine(help, "\\q", "quit");
@@ -762,10 +761,12 @@ void ShellState::PrintBackslashHelp() {
 	AddHelpLine(help, "", "(border|csv_fieldsep|expanded|fieldsep|fieldsep_zero|");
 	AddHelpLine(help, "", "footer|format|null|pager|recordsep|recordsep_zero|");
 	AddHelpLine(help, "", "tuples_only)");
-	AddHelpLine(help, "\\t [on|off]", "show only rows" + currently(showHeader ? "off" : "on"));
-	AddHelpLine(help, "\\x [on|off|auto]", "toggle expanded output" + currently(ExpandedName(*this)));
+	AddHelpLine(help, "\\t [on|off]", absl::StrCat("show only rows (currently ", showHeader ? "off" : "on", ")"));
+	AddHelpLine(help, "\\x [on|off|auto]",
+	            absl::StrCat("toggle expanded output (currently ", ExpandedName(*this), ")"));
 	help += "\nOperating System\n";
-	AddHelpLine(help, "\\timing [on|off]", "toggle timing of commands" + currently(TimerEnabled() ? "on" : "off"));
+	AddHelpLine(help, "\\timing [on|off]",
+	            absl::StrCat("toggle timing of commands (currently ", TimerEnabled() ? "on" : "off", ")"));
 	help += "\nThe dot commands work as well: .help lists them.\n";
 	PrintInfo(help);
 }
@@ -794,7 +795,7 @@ SuccessState ShellState::CopyClientSide(const string &arguments) {
 	} else if (copy.target == ClientCopyTarget::PROCESS) {
 		stream = copy.from ? stdin : stdout;
 	}
-	auto sql = "COPY " + copy.before + (copy.from ? " FROM STDIN " : " TO STDOUT ") + copy.after;
+	auto sql = absl::StrCat("COPY ", copy.before, copy.from ? " FROM STDIN " : " TO STDOUT ", copy.after);
 	if (copy.from) {
 		copy_in_file = stream;
 	} else {

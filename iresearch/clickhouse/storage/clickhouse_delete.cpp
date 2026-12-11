@@ -1,4 +1,7 @@
 #include "iresearch/clickhouse/storage/clickhouse_delete.hpp"
+
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/clickhouse/storage/clickhouse_catalog.hpp"
 #include "iresearch/clickhouse/storage/clickhouse_transaction.hpp"
 #include "iresearch/clickhouse/storage/clickhouse_table_entry.hpp"
@@ -82,10 +85,7 @@ SinkFinalizeType ClickHouseDelete::Finalize(Pipeline &pipeline, Event &event, Cl
 		if (!seen.insert(id).second) {
 			continue;
 		}
-		if (!id_list.empty()) {
-			id_list += ",";
-		}
-		id_list += to_string(id);
+		absl::StrAppend(&id_list, id_list.empty() ? "" : ",", id);
 	}
 
 	auto &transaction = ClickHouseTransaction::Get(context, gstate.table.catalog);
@@ -95,9 +95,10 @@ SinkFinalizeType ClickHouseDelete::Finalize(Pipeline &pipeline, Event &event, Cl
 	// (per-statement settings would lift it).
 	VerifyRowIdCoverage(context, connection, gstate.table.database, gstate.table.table, gstate.pk_column, id_list,
 	                    seen.size(), "DELETE");
-	string sql = "ALTER TABLE " + ClickHouseQuoteIdentifier(gstate.table.database) + "." +
-	             ClickHouseQuoteIdentifier(gstate.table.table) + " DELETE WHERE " +
-	             ClickHouseQuoteIdentifier(gstate.pk_column) + " IN (" + id_list + ") SETTINGS mutations_sync = 1";
+	string sql = absl::StrCat("ALTER TABLE ", ClickHouseQuoteIdentifier(gstate.table.database), ".",
+	                          ClickHouseQuoteIdentifier(gstate.table.table), " DELETE WHERE ",
+	                          ClickHouseQuoteIdentifier(gstate.pk_column), " IN (", id_list,
+	                          ") SETTINGS mutations_sync = 1");
 	try {
 		connection.Execute(context, sql);
 	} catch (const clickhouse::Error &e) {

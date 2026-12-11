@@ -1,5 +1,7 @@
 #pragma once
 
+#include <absl/strings/str_cat.h>
+
 #include <memory>
 #include <string>
 #include <vector>
@@ -166,7 +168,7 @@ PooledConnection<ConnectionT> ConnectionPool<ConnectionT>::Acquire() {
 	case AcquireMode::TRY:
 		return TryAcquire();
 	default:
-		throw PoolException("Invalid unsupported acquire mode: " + std::to_string(static_cast<int>(mode)));
+		throw PoolException(absl::StrCat("Invalid unsupported acquire mode: ", static_cast<int>(mode)));
 	}
 }
 
@@ -235,10 +237,10 @@ PooledConnection<ConnectionT> ConnectionPool<ConnectionT>::WaitAcquire() {
 
 		// Spurious wakeups re-evaluate all conditions above. The deadline is not reset.
 		if (pool_cv.wait_until(lock, deadline) == std::cv_status::timeout) {
-			throw PoolException("Connection pool timeout: all " +
-			                    std::to_string(max_connections.load(std::memory_order_relaxed)) +
-			                    " connections in use, waited " +
-			                    std::to_string(wait_timeout_millis.load(std::memory_order_relaxed)) + "ms");
+			throw PoolException(absl::StrCat("Connection pool timeout: all ",
+			                                 max_connections.load(std::memory_order_relaxed),
+			                                 " connections in use, waited ",
+			                                 wait_timeout_millis.load(std::memory_order_relaxed), "ms"));
 		}
 	}
 }
@@ -444,7 +446,7 @@ void ConnectionPool<ConnectionT>::SetAcquireMode(AcquireMode mode) {
 }
 
 template <typename ConnectionT>
-void ConnectionPool<ConnectionT>::SetAcquireMode(const std::string &mode_str) {
+void ConnectionPool<ConnectionT>::SetAcquireMode(std::string_view mode_str) {
 	AcquireMode mode = AcquireModeHelpers::FromString(mode_str);
 	SetAcquireMode(mode);
 }
@@ -773,18 +775,18 @@ bool ConnectionPool<ConnectionT>::IsPoolDisabled() {
 template <typename ConnectionT>
 uint64_t ConnectionPool<ConnectionT>::PinConnection(PooledConnection<ConnectionT> conn) {
 	if (!conn.OriginatesFrom(this)) {
-		throw PoolException("Specified connection, ID: " + std::to_string(conn.Id()) +
-		                    " does not originate from the specified attached database");
+		throw PoolException(absl::StrCat("Specified connection, ID: ", conn.Id(),
+		                                 " does not originate from the specified attached database"));
 	}
 	if (!conn || conn.Id() == 0) {
-		throw PoolException("Specified connection, ID:" + std::to_string(conn.Id()) + " is invalid");
+		throw PoolException(absl::StrCat("Specified connection, ID:", conn.Id(), " is invalid"));
 	}
 
 	std::lock_guard<std::mutex> guard(pinned_connections_lock);
 	uint64_t conn_id = conn.Id();
 	auto inserted = pinned_connections.emplace(conn_id, std::move(conn));
 	if (!inserted.second) {
-		throw PoolException("Error inserting pinned connection, ID: " + std::to_string(conn.Id()));
+		throw PoolException(absl::StrCat("Error inserting pinned connection, ID: ", conn.Id()));
 	}
 	return conn_id;
 }
@@ -794,13 +796,13 @@ PooledConnection<ConnectionT> ConnectionPool<ConnectionT>::UnpinConnection(uint6
 	std::lock_guard<std::mutex> guard(pinned_connections_lock);
 	auto it = pinned_connections.find(conn_id);
 	if (it == pinned_connections.end()) {
-		throw PoolException("Pinned connection, ID: " + std::to_string(conn_id) +
-		                    " not found in the specified attached database");
+		throw PoolException(
+		    absl::StrCat("Pinned connection, ID: ", conn_id, " not found in the specified attached database"));
 	}
 	PooledConnection<ConnectionT> res = std::move(it->second);
 	bool erased = pinned_connections.erase(conn_id);
 	if (!erased) {
-		throw PoolException("Error erasing pinned connection, ID:" + std::to_string(conn_id));
+		throw PoolException(absl::StrCat("Error erasing pinned connection, ID:", conn_id));
 	}
 	return res;
 }
@@ -814,13 +816,13 @@ uint64_t ConnectionPool<ConnectionT>::GetPinnedConnections() const {
 template <typename ConnectionT>
 std::string ConnectionPool<ConnectionT>::GetHealthCheckQuery() const {
 	std::lock_guard<std::mutex> guard(config_lock);
-	return std::string(health_check_query.data(), health_check_query.length());
+	return health_check_query;
 }
 
 template <typename ConnectionT>
-void ConnectionPool<ConnectionT>::SetHealthCheckQuery(const std::string &query) {
+void ConnectionPool<ConnectionT>::SetHealthCheckQuery(std::string_view query) {
 	std::lock_guard<std::mutex> guard(config_lock);
-	this->health_check_query = std::string(query.data(), query.length());
+	this->health_check_query = query;
 }
 
 } // namespace pool

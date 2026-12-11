@@ -1,4 +1,7 @@
 #include "iresearch/shell/shell_extension.hpp"
+
+#include <absl/strings/str_replace.h>
+
 #include "iresearch/main/extension/extension_loader.hpp"
 #include "iresearch/common/vector_operations/unary_executor.hpp"
 #include "iresearch/main/config.hpp"
@@ -109,7 +112,7 @@ static void ShellHistoryFunction(ClientContext &context, TableFunctionInput &dat
 #ifdef HAVE_LINENOISE
 		string entry = History::GetEntry(history_index);
 		// multi-line history entries are stored with \r\n separators - normalize to \n
-		entry = StringUtil::Replace(entry, "\r\n", "\n");
+		absl::StrReplaceAll({{"\r\n", "\n"}}, &entry);
 #else
 		string entry;
 #endif

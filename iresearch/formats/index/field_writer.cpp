@@ -276,7 +276,10 @@ bool FieldWriter::StepAppend(uint64_t& budget) {
     in.Seek(_split.copied);
     auto& out = _pw.Output(kStreams[_split.stream]);
     while (budget != 0 && _split.copied != size) {
-      const uint64_t take = std::min(kCopyChunk, size - _split.copied);
+      const uint64_t room = budget < kCopyChunk / kCopyUnitBytes
+                              ? budget * kCopyUnitBytes
+                              : kCopyChunk;
+      const uint64_t take = std::min(room, size - _split.copied);
       _split.copy.resize(take);
       in.ReadData(_split.copy.data(), take);
       out.WriteData(_split.copy.data(), take);

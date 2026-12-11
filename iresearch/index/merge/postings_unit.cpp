@@ -213,7 +213,7 @@ class FieldsItem final : public PostingsItem {
     if (Failed()) {
       return false;
     }
-    if (_writer.Step(kMergeStepRows)) {
+    if (_writer.Step(PostingsStepBudget())) {
       return !Failed();
     }
     _slot.reset();

@@ -31,6 +31,7 @@
 #include <filesystem>
 #include <functional>
 #include <iresearch/common/exception.hpp>
+#include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/memory_file_system.hpp>
 #include <iresearch/formats/posting/block_index.hpp>
 #include <iresearch/index/merge/merge_executor.hpp>
@@ -492,6 +493,60 @@ INSTANTIATE_TEST_SUITE_P(
                       irs::IndexFeatures::Norm,
                     irs::IndexFeatures::Freq | irs::IndexFeatures::Pos |
                       irs::IndexFeatures::Offs));
+
+class TermSplitStepTest
+  : public TermSplitTest,
+    public ::testing::WithParamInterface<irs::MergedDocOrder> {};
+
+TEST_P(TermSplitStepTest, PostingsStepsOfOneUnitMergeLikeFullSteps) {
+  const auto order = GetParam();
+  const std::vector<irs::SortKey> spec{{{.column = kKey}}};
+  const bool sorted = order != irs::MergedDocOrder::Concatenated;
+  Open(order == irs::MergedDocOrder::Interleaved ? spec
+                                                 : std::vector<irs::SortKey>{});
+  AddSegments(12);
+  const auto inputs = Snapshot();
+  const auto expected =
+    sorted ? ExpectedSortedMerge(inputs, spec) : ExpectedMerge(inputs);
+  const irs::BM25 bm25;
+  for (const size_t threads : {1, 8}) {
+    SCOPED_TRACE(threads);
+    std::string stats[2];
+    size_t calls[2]{};
+    for (const bool stepped : {false, true}) {
+      SCOPED_TRACE(stepped ? "one unit per step" : "full steps");
+      if (stepped && !duckdb::FaultPoints::Arm("irs::PostingsStepBudget")) {
+        GTEST_SKIP() << "built without fault injection";
+      }
+      const absl::Cleanup disarm = [stepped] {
+        if (stepped) {
+          duckdb::FaultPoints::Disarm("irs::PostingsStepBudget");
+        }
+      };
+      std::atomic_size_t progress{0};
+      const auto out = MemoryDir();
+      auto& plan = MakePlan(
+        out, inputs, sorted ? &spec : nullptr, [&] { return ++progress != 0; },
+        order != irs::MergedDocOrder::Permuted, &bm25);
+      ASSERT_TRUE(PreparePlan(plan, threads));
+      EXPECT_EQ(threads != 1, !TermParts(plan).empty());
+      ASSERT_TRUE(ExecutePlan(plan));
+      calls[stepped] = progress;
+      EXPECT_EQ("", MergedDifference(out, expected));
+      const auto merged = Merged(out);
+      ASSERT_NE(nullptr, merged);
+      stats[stepped] = DictionaryStats(*merged);
+    }
+    EXPECT_LT(calls[0], calls[1]);
+    EXPECT_EQ(stats[0], stats[1]);
+  }
+  EXPECT_EQ(std::vector<std::string>{}, MergePartFiles());
+}
+
+INSTANTIATE_TEST_SUITE_P(orders, TermSplitStepTest,
+                         ::testing::Values(irs::MergedDocOrder::Concatenated,
+                                           irs::MergedDocOrder::Interleaved,
+                                           irs::MergedDocOrder::Permuted));
 
 TEST_F(TermSplitTest, SplitPiecesMergeAgainLikeWholeOnes) {
   Open();

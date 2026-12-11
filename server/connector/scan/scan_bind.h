@@ -20,7 +20,6 @@
 
 #pragma once
 
-#include <absl/algorithm/container.h>
 #include <absl/functional/function_ref.h>
 
 #include <array>
@@ -29,6 +28,7 @@
 #include <iresearch/duckdb.hpp>
 #include <iresearch/execution/physical_operator.hpp>
 #include <iresearch/function/table_function.hpp>
+#include <iresearch/planner/expression/bound_columnref_expression.hpp>
 #include <iresearch/planner/operator/logical_get.hpp>
 #include <iresearch/planner/table_filter.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
@@ -46,7 +46,6 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -395,43 +394,37 @@ DeferredBuild BuildDeferredFilter(duckdb::ClientContext& context,
                                   const ScanBindData& scan,
                                   const search::StoreVersion& reader);
 
-struct ClaimedColumns {
-  std::vector<ColumnId> columns;
-  std::string key;
-  bool checkable = false;
-};
-
 struct GroupedClaim {
+  struct Dual {
+    size_t index;
+    uint8_t group;
+  };
+
   irs::Filter::ptr filter;
   std::shared_ptr<const irs::ClauseGroups> groups;
-  std::vector<uint8_t> conjunct_groups;
-  std::vector<uint8_t> deferred_groups;
+  std::vector<DeferredCheck> checks;
+  std::vector<Dual> duals;
 };
 
 std::optional<GroupedClaim> GroupClaim(
-  std::span<const ClaimedColumns> conjuncts,
+  std::span<const duckdb::unique_ptr<duckdb::Expression>> conjuncts,
+  std::span<const size_t> duals,
+  absl::FunctionRef<
+    std::optional<ColumnId>(const duckdb::BoundColumnRefExpression&)>
+    column_of,
   absl::FunctionRef<std::unique_ptr<irs::BooleanFilter>(size_t)> make,
   const irs::OptimizeContext& optimize);
 
 template<typename Row>
-void OrderDuals(std::vector<Row>& duals, std::span<const size_t> conjunct_of,
-                std::span<const ClaimedColumns> conjuncts,
-                const GroupedClaim& grouped) {
-  std::vector<size_t> order(duals.size());
-  for (size_t i = 0; i != order.size(); ++i) {
-    order[i] = i;
-    duals[i].group = grouped.conjunct_groups[conjunct_of[i]];
-  }
-  absl::c_stable_sort(order, [&](size_t l, size_t r) {
-    return std::tie(duals[l].group, conjuncts[conjunct_of[l]].key) <
-           std::tie(duals[r].group, conjuncts[conjunct_of[r]].key);
-  });
+void OrderDuals(std::vector<Row>& rows,
+                std::span<const GroupedClaim::Dual> order) {
   std::vector<Row> sorted;
-  sorted.reserve(duals.size());
-  for (const auto i : order) {
-    sorted.push_back(std::move(duals[i]));
+  sorted.reserve(rows.size());
+  for (const auto& dual : order) {
+    sorted.push_back(std::move(rows[dual.index]));
+    sorted.back().group = dual.group;
   }
-  duals = std::move(sorted);
+  rows = std::move(sorted);
 }
 
 bool RowsOnlySegment(const irs::SegmentView& segment);

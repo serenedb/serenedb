@@ -76,6 +76,8 @@ inline bool SameField(const TermClause& lhs, const TermClause& rhs) noexcept {
   return lhs.field == rhs.field && lhs.dict == rhs.dict;
 }
 
+bool SingleField(std::span<const TermClause> terms) noexcept;
+
 struct TermPostingLess {
   bool operator()(const TermClause& lhs, const TermClause& rhs) const noexcept {
     return std::tie(lhs.field, lhs.dict, lhs.term) <

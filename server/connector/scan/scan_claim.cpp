@@ -33,12 +33,9 @@
 #include <iresearch/planner/table_filter_state.hpp>
 #include <iresearch/search/filters/automaton_filter.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
-#include <iresearch/search/filters/levenshtein_filter.hpp>
 #include <iresearch/search/filters/prefix_filter.hpp>
 #include <iresearch/search/filters/range_filter.hpp>
-#include <iresearch/search/filters/regexp_filter.hpp>
 #include <iresearch/search/filters/term_filter.hpp>
-#include <iresearch/search/filters/wildcard_filter.hpp>
 #include <iresearch/storage/table/row_group_reorderer.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/down_cast.hpp>
@@ -390,41 +387,27 @@ bool SingleValued(const irs::SegmentView& segment, irs::field_id field,
 template<typename... Filters>
 bool CountsFromTerms(const irs::Filter& filter,
                      const irs::SegmentView& segment) {
-  bool counts = false;
-  const auto check = [&]<typename Typed> {
-    if (filter.type() != irs::Type<Typed>::id()) {
-      return false;
-    }
-    const auto& typed = irs::utils::downCast<Typed>(filter);
-    counts = SingleValued(segment, typed.field_id(), typed.dict());
-    return true;
-  };
-  (check.template operator()<Filters>() || ...);
-  return counts;
+  return (
+    (filter.type() == irs::Type<Filters>::id() &&
+     SingleValued(segment, irs::utils::downCast<Filters>(filter).field_id(),
+                  irs::utils::downCast<Filters>(filter).dict())) ||
+    ...);
 }
 
 bool CountsFromTermList(const irs::BooleanFilter& boolean,
                         const irs::SegmentView& segment) {
   const auto terms = boolean.Terms(irs::Occur::Should);
-  if (terms.size() < 2 || boolean.Size(irs::Occur::Must) != 0 ||
-      boolean.Size(irs::Occur::MustNot) != 0 ||
-      !boolean.Filters(irs::Occur::Should).empty() ||
-      boolean.MinShouldMatch() > 1 ||
-      !absl::c_all_of(terms, [&](const irs::TermClause& term) {
-        return irs::SameField(term, terms.front());
-      })) {
-    return false;
-  }
-  return SingleValued(segment, terms.front().field, terms.front().dict);
+  return terms.size() > 1 && boolean.Size(irs::Occur::Must) == 0 &&
+         boolean.Size(irs::Occur::MustNot) == 0 &&
+         boolean.Filters(irs::Occur::Should).empty() &&
+         boolean.MinShouldMatch() <= 1 && irs::SingleField(terms) &&
+         SingleValued(segment, terms.front().field, terms.front().dict);
 }
 
 bool ConstantCount(const irs::Filter& filter, const irs::SegmentView& segment) {
-  if (filter.type() == irs::Type<irs::ByTerm>::id()) {
-    return true;
-  }
-  if (CountsFromTerms<irs::ByPrefix, irs::ByPrefixes, irs::ByRange,
-                      irs::ByRegexp, irs::AutomatonFilter, irs::ByWildcard,
-                      irs::ByEditDistance>(filter, segment)) {
+  if (filter.type() == irs::Type<irs::ByTerm>::id() ||
+      CountsFromTerms<irs::ByPrefix, irs::ByPrefixes, irs::ByRange,
+                      irs::AutomatonFilter>(filter, segment)) {
     return true;
   }
   if (filter.type() != irs::Type<irs::BooleanFilter>::id()) {
@@ -434,8 +417,7 @@ bool ConstantCount(const irs::Filter& filter, const irs::SegmentView& segment) {
   if (const auto must = boolean.Filters(irs::Occur::Must);
       must.size() == 1 && boolean.Size(irs::Occur::Must) == 1 &&
       boolean.Size(irs::Occur::Should) == 0 &&
-      boolean.Size(irs::Occur::MustNot) == 0 && must.front() &&
-      must.front()->type() != irs::Type<irs::ByTerm>::id()) {
+      boolean.Size(irs::Occur::MustNot) == 0) {
     return ConstantCount(*must.front(), segment);
   }
   if (CountsFromTermList(boolean, segment)) {

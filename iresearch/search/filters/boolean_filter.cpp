@@ -37,6 +37,13 @@
 #include "iresearch/utils/down_cast.hpp"
 
 namespace irs {
+
+bool SingleField(std::span<const TermClause> terms) noexcept {
+  return absl::c_all_of(terms, [&](const TermClause& clause) noexcept {
+    return SameField(clause, terms.front());
+  });
+}
+
 namespace {
 
 template<typename OnTerms, typename OnFilter>
@@ -135,12 +142,6 @@ class TermsIterator : public WrappedTermIterator {
   std::span<const TermClause> _terms;
   size_t _next = 0;
 };
-
-bool SingleField(std::span<const TermClause> terms) noexcept {
-  return absl::c_all_of(terms, [&](const TermClause& clause) noexcept {
-    return SameField(clause, terms.front());
-  });
-}
 
 TermPredicate::ptr CombinePredicates(std::vector<TermPredicate::ptr>&& preds) {
   if (preds.empty()) {
@@ -440,11 +441,11 @@ bool BooleanFilter::Prefetch(const SegmentView& segment) const {
 
 namespace {
 
-template<typename TermBuilder, typename FilterBuilder>
+template<typename Route>
 void PrepareClauses(const BooleanFilter& node, const SegmentView& segment,
                     const PrepareContext& ctx, score_t composite_boost,
-                    CompoundCollector* compound, TermBuilder&& term_builder,
-                    FilterBuilder&& filter_builder) {
+                    CompoundCollector* compound, const ClauseGroups* groups,
+                    Route&& route) {
   PrepareContext child = ctx;
   child.columns = nullptr;
   uint32_t idx = 0;
@@ -458,7 +459,8 @@ void PrepareClauses(const BooleanFilter& node, const SegmentView& segment,
     node,
     [&](std::span<const TermClause> run, Occur occur) {
       advance();
-      auto* const builder = term_builder(run.front(), occur);
+      auto* const builder =
+        route(groups ? GroupOf(*groups, run.front().field) : 0, occur);
       if (!builder) {
         return;
       }
@@ -513,8 +515,11 @@ void PrepareClauses(const BooleanFilter& node, const SegmentView& segment,
     },
     [&](const Filter& filter, Occur occur) {
       advance();
-      auto* const builder =
-        filter_builder(filter_idx[OccurIndex(occur)]++, occur);
+      const auto i = filter_idx[OccurIndex(occur)]++;
+      auto* const builder = route(!groups                ? 0
+                                  : occur == Occur::Must ? groups->must[i]
+                                                         : groups->must_not[i],
+                                  occur);
       if (!builder) {
         return;
       }
@@ -542,7 +547,7 @@ uint64_t ChooseChecked(std::span<const QueryBuilder::ptr> groups,
   for (size_t i = 0; i != size; ++i) {
     const auto g = order[i];
     const auto& query = *groups[g];
-    if (i != 0 && (checkable >> g & 1) != 0) {
+    if (i != 0 && CheckBit(checkable, g)) {
       const uint64_t leaves = std::max(query.Leaves(), uint32_t{1});
       const auto fold =
         leaves * detail::FoldRead(query.Postings() / leaves, docs, words);
@@ -551,7 +556,7 @@ uint64_t ChooseChecked(std::span<const QueryBuilder::ptr> groups,
                  candidates * static_cast<double>(leaves) *
                    static_cast<double>(detail::kProbePostings));
       if (candidates * static_cast<double>(detail::kColumnCheck) < index) {
-        checked |= uint64_t{1} << g;
+        SetBit(checked, g);
         continue;
       }
     }
@@ -575,30 +580,23 @@ QueryBuilder::ptr PrepareGrouped(const BooleanFilter& node,
                           nullptr, ctx.needs_terms);
   }
   uint64_t included = 0;
-  const auto route = [&](uint8_t g, Occur occur) -> BooleanBuilder* {
-    if (g == ClauseGroups::kNone || (choice.skipped >> g & 1) != 0) {
-      return nullptr;
-    }
-    if (occur == Occur::Must) {
-      included |= uint64_t{1} << g;
-    }
-    return &builders[g];
-  };
   PrepareClauses(
-    node, segment, ctx, boost, nullptr,
-    [&](const TermClause& term, Occur occur) {
-      return route(GroupOf(groups, term.field), occur);
-    },
-    [&](uint32_t i, Occur occur) {
-      return route(occur == Occur::Must ? groups.must[i] : groups.must_not[i],
-                   occur);
+    node, segment, ctx, boost, nullptr, &groups,
+    [&](uint8_t g, Occur occur) -> BooleanBuilder* {
+      if (g == ClauseGroups::kNone || CheckBit(choice.skipped, g)) {
+        return nullptr;
+      }
+      if (occur == Occur::Must) {
+        SetBit(included, g);
+      }
+      return &builders[g];
     });
-  std::vector<QueryBuilder::ptr> queries(groups.count);
+  std::array<QueryBuilder::ptr, ClauseGroups::kMax> queries;
   for (uint8_t g = 0; g != groups.count; ++g) {
-    if ((choice.skipped >> g & 1) != 0) {
+    if (CheckBit(choice.skipped, g)) {
       continue;
     }
-    if ((included >> g & 1) == 0) {
+    if (!CheckBit(included, g)) {
       builders[g].Add(MakeAllQuery(segment, ctx, kNoBoost), Occur::Must);
     }
     queries[g] = builders[g].Finish();
@@ -607,15 +605,15 @@ QueryBuilder::ptr PrepareGrouped(const BooleanFilter& node,
       return QueryBuilder::Empty();
     }
   }
-  const auto checked =
-    ChooseChecked(queries, groups.checkable & ~choice.skipped,
-                  static_cast<uint32_t>(segment.Docs())) |
-    choice.skipped;
+  const auto checked = ChooseChecked(std::span{queries}.first(groups.count),
+                                     groups.checkable & ~choice.skipped,
+                                     static_cast<uint32_t>(segment.Docs())) |
+                       choice.skipped;
   *choice.checked = checked;
   BooleanBuilder out{segment, ctx.memory,     0, boost, node.MergeType(),
                      nullptr, ctx.needs_terms};
   for (uint8_t g = 0; g != groups.count; ++g) {
-    if ((checked >> g & 1) == 0 && queries[g]->Kind() != QueryKind::All) {
+    if (!CheckBit(checked, g) && queries[g]->Kind() != QueryKind::All) {
       out.Add(std::move(queries[g]), Occur::Must);
     }
   }
@@ -645,10 +643,8 @@ QueryBuilder::ptr BooleanFilter::PrepareSegment(
   BooleanBuilder builder{segment,         ctx.memory,  _min_should_match,
                          composite_boost, _merge_type, compound,
                          ctx.needs_terms};
-  PrepareClauses(
-    *this, segment, ctx, composite_boost, compound,
-    [&](const TermClause&, Occur) { return &builder; },
-    [&](uint32_t, Occur) { return &builder; });
+  PrepareClauses(*this, segment, ctx, composite_boost, compound, nullptr,
+                 [&](uint8_t, Occur) { return &builder; });
   return builder.Finish();
 }
 

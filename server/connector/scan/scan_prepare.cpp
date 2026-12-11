@@ -49,22 +49,19 @@ const irs::QueryBuilder& EnsureSegmentQuery(ScanGlobalState& g,
     }
     const auto& segment = g.reader[seg_idx];
     const auto parallel = irs::On(*g.client_context);
-    irs::ColumnChoice choice;
-    if (g.GroupsClaims()) {
-      const auto& groups = *g.ClaimedGroups();
-      choice = {
-        .groups = &groups,
-        .skipped = RowsOnlySegment(segment) ? groups.checkable : 0,
-        .checked = &g.segments[seg_idx].checked,
-      };
-    }
+    const auto* groups = g.GroupsClaims() ? g.ClaimedGroups() : nullptr;
+    const irs::ColumnChoice choice{
+      .groups = groups,
+      .skipped = groups && RowsOnlySegment(segment) ? groups->checkable : 0,
+      .checked = &g.segments[seg_idx].checked,
+    };
     const irs::PrepareContext ctx{
       .collector = collector,
       .thread = collector != nullptr ? l->thread_slot : 0,
       .needs_terms = g.needs_terms,
       .profile = g.profile ? &g.profile->Query() : nullptr,
       .parallel = parallel,
-      .columns = choice.groups ? &choice : nullptr};
+      .columns = groups ? &choice : nullptr};
     const auto index_only = g.ClaimedIndexOnly();
     const auto& filter = !UsesColumnForms(g, segment) ? *g.filter
                          : index_only                 ? *index_only

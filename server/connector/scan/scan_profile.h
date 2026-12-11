@@ -22,13 +22,13 @@
 
 #include <array>
 #include <atomic>
-#include <bit>
 #include <cstdint>
 #include <iresearch/common/explain_value.hpp>
 #include <iresearch/common/time_point.hpp>
 #include <iresearch/index/index_source.hpp>
 #include <iresearch/main/profiler/profiling_node.hpp>
 #include <iresearch/search/filters/query_profile.hpp>
+#include <iresearch/utils/bit_utils.hpp>
 #include <memory>
 #include <string>
 #include <vector>
@@ -46,7 +46,6 @@ struct ScanChecks {
   std::vector<duckdb::ExplainNode> duals;
   std::vector<uint8_t> dual_groups;
   bool duals_on_rows = false;
-  bool grouped = false;
 };
 
 class ScanProfile {
@@ -69,10 +68,9 @@ class ScanProfile {
   }
 
   void AddCheckedGroups(uint64_t groups) noexcept {
-    for (; groups != 0; groups &= groups - 1) {
-      _group_segments[std::countr_zero(groups)].fetch_add(
-        1, std::memory_order_relaxed);
-    }
+    irs::ForEachSetBit(groups, [&](uint32_t g) {
+      _group_segments[g].fetch_add(1, std::memory_order_relaxed);
+    });
   }
 
   void AddLookup(uint64_t ticks, uint64_t rows, uint64_t dropped) noexcept {

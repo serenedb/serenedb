@@ -186,7 +186,7 @@ Info ScanProfile::Render() const {
   }
   const auto& columns = _query.Checks().columns;
   auto nodes = _checks.nodes;
-  if (_checks.grouped) {
+  if (!_checks.dual_groups.empty()) {
     for (size_t i = 0; i != _checks.duals.size(); ++i) {
       const uint64_t segments = _group_segments[_checks.dual_groups[i]];
       if (segments != 0) {

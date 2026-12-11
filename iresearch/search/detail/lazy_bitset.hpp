@@ -93,7 +93,6 @@ class LazyBitset {
       _dropped = skip;
 #endif
       _filled = skip;
-      _empty_to = std::max(_empty_to, skip);
     }
   }
 
@@ -135,8 +134,7 @@ class LazyBitset {
                        static_cast<uint32_t>(last - first));
       }
       _filled = std::min<doc_id_t>(min + kWindowDocs, end);
-      _empty_to =
-        next >= end ? end : std::max(_filled, BitsetStorage::WindowMin(next));
+      _empty_to = next >= end ? end : BitsetStorage::WindowMin(next);
     } while (_filled < upto);
     if (_filled >= end) {
       Finish();
@@ -156,10 +154,12 @@ class LazyBitset {
   bool Contains(doc_id_t doc) {
     SDB_ASSERT(doc_limits::valid(doc));
     CheckRead(doc);
-    if (doc >= _filled && doc < _empty_to) {
-      return false;
+    if (doc >= _filled) {
+      if (doc < _empty_to) {
+        return false;
+      }
+      Reach(doc + 1);
     }
-    Reach(doc + 1);
     const auto offset = doc - kMin;
     return CheckBit(_set.Words()[offset / kBits], offset % kBits);
   }

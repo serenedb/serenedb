@@ -624,7 +624,6 @@ struct ScanLocalState : public duckdb::LocalTableFunctionState {
   irs::ColFilterStateCache filter_states;
   uint32_t classified_seg = std::numeric_limits<uint32_t>::max();
   irs::ColFilterClassification seg_cls;
-  irs::ColFilterClassification column_form_cls;
   uint32_t checked_seg = std::numeric_limits<uint32_t>::max();
   RowGroupChecks rg_checks;
   ScanUnits::Range claimed;
@@ -786,7 +785,7 @@ void ClassifySegmentColFilters(
   const irs::SegmentView& seg, ScanGlobalState& g,
   std::span<const ScanGlobalState::ColFilter> filters,
   irs::ColFilterStateCache& states, irs::ColFilterClassification& out,
-  bool prepare_leaves, uint64_t skip_groups = 0);
+  bool prepare_leaves);
 
 bool UsesColumnForms(const ScanGlobalState& g, const irs::SegmentView& seg);
 

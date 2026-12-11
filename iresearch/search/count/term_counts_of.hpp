@@ -66,22 +66,6 @@ class TermCountsOf : public TermCounts {
       detail::PostingProbe<Input> posting{term, _doc, _layout, _bounds};
       return Scan(posting, min, max);
     }
-    return Scan(ProbeOf(ordinal, term), min, max);
-  }
-
-  bool Any(const PostingMeta& term) final {
-    SDB_ASSERT(term.docs_count != 0);
-    if (term.docs_count == 1) {
-      return _set.Contains(doc_limits::min() + term.doc_delta);
-    }
-    detail::PostingProbe<Input> posting{term, _doc, _layout, _bounds};
-    return !doc_limits::eof(
-      NextBoth(posting, doc_limits::min(), doc_limits::eof()));
-  }
-
- private:
-  detail::PostingProbe<Input>& ProbeOf(uint32_t ordinal,
-                                       const PostingMeta& term) {
     if (_probes.size() <= ordinal) {
       _probes.resize(ordinal + 1);
     }
@@ -90,25 +74,19 @@ class TermCountsOf : public TermCounts {
       slot = std::make_unique<detail::PostingProbe<Input>>(term, _doc, _layout,
                                                            _bounds);
     }
-    return *slot;
+    return Scan(*slot, min, max);
   }
 
-  IRS_FORCE_INLINE doc_id_t NextBoth(detail::PostingProbe<Input>& posting,
-                                     doc_id_t doc, doc_id_t max) {
-    while (doc < max) {
-      if (const auto hint = posting.Probe(doc); hint != doc) {
-        doc = hint;
-        continue;
-      }
-      const auto next = _set.Probe(doc, max);
-      if (next == doc) {
-        return doc;
-      }
-      doc = next;
+  bool Any(const PostingMeta& term) final {
+    SDB_ASSERT(term.docs_count != 0);
+    if (term.docs_count == 1) {
+      return _set.Contains(doc_limits::min() + term.doc_delta);
     }
-    return doc_limits::eof();
+    detail::PostingProbe<Input> posting{term, _doc, _layout, _bounds};
+    return Scan(posting, doc_limits::min(), doc_limits::eof());
   }
 
+ private:
   uint64_t CountRange(const PostingMeta& term, doc_id_t min, doc_id_t max) {
     max = std::min(max, _set.End());
     const auto first = _set.Probe(min, max);
@@ -122,9 +100,20 @@ class TermCountsOf : public TermCounts {
                            detail::BitsetStorage::kMin);
   }
 
-  IRS_FORCE_INLINE bool Scan(detail::PostingProbe<Input>& posting, doc_id_t min,
+  IRS_FORCE_INLINE bool Scan(detail::PostingProbe<Input>& posting, doc_id_t doc,
                              doc_id_t max) {
-    return NextBoth(posting, min, max) < max;
+    while (doc < max) {
+      if (const auto hint = posting.Probe(doc); hint != doc) {
+        doc = hint;
+        continue;
+      }
+      const auto next = _set.Probe(doc, max);
+      if (next == doc) {
+        return true;
+      }
+      doc = next;
+    }
+    return false;
   }
 
   detail::LazyBitset& _set;

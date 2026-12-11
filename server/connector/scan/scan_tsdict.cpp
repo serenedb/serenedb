@@ -25,7 +25,6 @@
 #include <iresearch/common/types/string_heap.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/search/count/term_counts.hpp>
-#include <iresearch/search/detail/fold_reach.hpp>
 #include <iresearch/search/detail/lazy_bitset.hpp>
 #include <iresearch/search/detail/resolve.hpp>
 #include <iresearch/search/docs/family.hpp>
@@ -277,8 +276,7 @@ irs::detail::LazyBitset& TsDictLocalState::Live() {
   if (!_live) {
     const auto& query = where_query ? *where_query : *_all_query;
     SDB_ASSERT(!irs::QueryBuilder::IsEmpty(query));
-    const irs::detail::FoldReachScope reach{_reach};
-    auto node = irs::fill::MakeRoot(query);
+    auto node = irs::fill::MakeRoot(query, _reach);
     EnsurePlanned(node != nullptr);
     if (auto* folded = node->Folded()) {
       _live = std::make_unique<irs::detail::LazyBitset>(

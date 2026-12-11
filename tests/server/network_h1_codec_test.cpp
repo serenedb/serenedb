@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/strings/str_cat.h>
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -298,6 +299,37 @@ TEST(NetworkH1Codec, ExpectContinueWithBody) {
   ASSERT_TRUE(result.ok);
   EXPECT_TRUE(result.cont);
   EXPECT_EQ(result.content_length, 4u);
+}
+
+TEST(NetworkH1Codec, HeaderValuesExcludeSurroundingWhitespace) {
+  const std::string_view request =
+    "GET / HTTP/1.1\r\n"
+    "Host: \t example \t \r\n"
+    "Authorization: Bearer token \r\n"
+    "X-Trace: a b\t\r\n"
+    "X-Blank:  \t\r\n"
+    "\r\n";
+  for (const size_t step : {size_t{1}, size_t{3}, size_t{4096}}) {
+    Connection connection;
+    const HeadResult result = connection.ReadHead(request, step);
+    ASSERT_TRUE(result.ok) << "step=" << step;
+    EXPECT_EQ(result.request.Header(HttpHeader::Host), "example");
+    EXPECT_EQ(result.request.Header(HttpHeader::Authorization), "Bearer token");
+    EXPECT_EQ(result.request.Header("x-trace"), "a b");
+    EXPECT_EQ(result.request.Header("x-blank"), "");
+  }
+}
+
+TEST(NetworkH1Codec, ExpectContinueWithTrailingWhitespace) {
+  for (const std::string_view expect : {"100-continue ", "100-continue\t"}) {
+    Connection connection;
+    const HeadResult result = connection.ReadHead(
+      absl::StrCat("POST /x HTTP/1.1\r\nHost: h\r\nContent-Length: 4\r\n"
+                   "Expect: ",
+                   expect, "\r\n\r\n"));
+    ASSERT_TRUE(result.ok);
+    EXPECT_TRUE(result.cont);
+  }
 }
 
 TEST(NetworkH1Codec, ExpectContinueWithoutBodyIsHead) {

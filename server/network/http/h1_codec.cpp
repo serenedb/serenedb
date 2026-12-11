@@ -44,6 +44,16 @@ HttpMethod MapMethod(uint8_t method) {
   }
 }
 
+// llhttp skips the whitespace before a field value but reports the value up to
+// its CR; the whitespace after it isn't part of the value either (RFC 9112
+// section 5.1).
+std::string_view StripTrailingOws(std::string_view value) noexcept {
+  while (!value.empty() && (value.back() == ' ' || value.back() == '\t')) {
+    value.remove_suffix(1);
+  }
+  return value;
+}
+
 }  // namespace
 
 H1Codec::H1Codec(H1Limits limits) : _limits{limits} {
@@ -171,8 +181,8 @@ HttpRequest H1Codec::TakeHead(message::SequenceView head) {
   std::string_view expect;
   for (const auto& range : _ranges) {
     const auto raw = view(range.raw);
-    const auto& field =
-      _fields.emplace_back(InternHeader(raw), raw, view(range.value));
+    const auto& field = _fields.emplace_back(
+      InternHeader(raw), raw, StripTrailingOws(view(range.value)));
     if (field.name == HttpHeader::Expect) {
       expect = field.value;
     }

@@ -18,8 +18,8 @@ import ci  # noqa: E402
 import generated  # noqa: E402
 import services  # noqa: E402
 from testlib import cli, proc, report, scheduler, servers  # noqa: E402
-from testlib.scheduler import (FAILED, INTERRUPTED, PASSED, SKIPPED, Outcome, Result,  # noqa: E402
-                               Unit)
+from testlib.scheduler import (CRASHED, FAILED, INTERRUPTED, PASSED, SKIPPED, Outcome,  # noqa: E402
+                               Result, Unit)
 from testlib.suites import Skip, drivers, fuzz, gtest, plan, sqllogic  # noqa: E402
 from testlib.timing import TYPICAL_MIN_UNITS, Timing  # noqa: E402
 
@@ -347,6 +347,52 @@ def test_a_shared_server_takes_its_settings_once_it_answers(monkeypatch, tmp_pat
     with pytest.raises(RuntimeError, match="did not take SET GLOBAL fsync_mode"):
         server.start()
 
+
+
+@pytest.mark.parametrize("suite", ["sqllogic", "drivers"])
+def test_every_unit_a_shared_serened_dies_under_is_crashed_even_when_its_records_pass(monkeypatch, tmp_path, suite):
+    released = []
+    pool = SimpleNamespace(acquire=lambda: (0, 1), release=released.append,
+                           watch=lambda r, i: SimpleNamespace(host="127.0.0.1", port=1, ssl_port=None),
+                           crashed_during=lambda i, generation: "SIGSEGV in x")
+    r = SimpleNamespace(fixture=lambda name: pool, env={}, exec=lambda *args, **kwargs: None,
+                        outcome=lambda res: Outcome(PASSED, ""), log=tmp_path / "log.txt")
+    ctx = SimpleNamespace(root=tmp_path)
+    if suite == "sqllogic":
+        monkeypatch.setattr(sqllogic, "runner_binary", lambda ctx: "sqllogictest")
+        run = sqllogic._shared_run(ctx, SimpleNamespace(override=False), "sdb/a.test", "pg-wire-simple",
+                                   "servers", "serenedb")
+    else:
+        monkeypatch.setattr(drivers, "_run_lang", lambda *args: None)
+        run = drivers._driver_run(ctx, "python", False, "")
+    out = run(r)
+    assert (out.status, out.signature) == (CRASHED, "SIGSEGV in x")
+    assert released == [0]
+
+
+def test_a_shared_serened_crash_is_found_elsewhere_by_its_signature_and_a_test_by_its_name(monkeypatch, tmp_path):
+    rows = [{"unit": "server:servers:0", "suite": "server", "status": CRASHED, "attempt": 0,
+             "signature": "SIGSEGV in x"},
+            {"unit": "sqllogic:pg-wire-simple:sdb/a.test#1/2", "suite": "sqllogic", "status": FAILED,
+             "attempt": 0, "signature": "query result mismatch"}]
+    results = tmp_path / "results.jsonl"
+    results.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    (tmp_path / "meta.json").write_text(json.dumps({"run": "9-1", "pr": "5"}))
+    monkeypatch.setattr(ci.store, "recent", lambda prefix, days: ["failures/2026-12-10/1-1.parquet"])
+    monkeypatch.setattr(ci.store, "fetch_all", lambda keys, work: [tmp_path / "1-1.parquet"])
+    queries = []
+
+    def shell(sql, work):
+        queries.append(sql)
+        return [{"key": "signature:SIGSEGV in x", "pr": "7", "runs": 1, "configs": "tsan", "last": "2026-12-10"},
+                {"key": "sqllogic:pg-wire-simple:sdb/a.test", "pr": "", "runs": 2, "configs": "dev",
+                 "last": "2026-12-09"}]
+
+    monkeypatch.setattr(ci.store, "shell", shell)
+    ci.cmd_elsewhere(SimpleNamespace(results=str(results), days=7))
+    assert "key IN ('signature:SIGSEGV in x', 'sqllogic:pg-wire-simple:sdb/a.test')" in queries[0]
+    assert [json.loads(line).get("elsewhere") for line in results.read_text().splitlines()] == [
+        "#7 (tsan, 1 run(s), last 2026-12-10)", "main (dev, 2 run(s), last 2026-12-09)"]
 
 def test_every_instance_of_a_service_keeps_its_log(monkeypatch, tmp_path):
     monkeypatch.setattr(services, "_docker", lambda *args, **kwargs: SimpleNamespace(

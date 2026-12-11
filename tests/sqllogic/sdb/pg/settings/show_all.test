@@ -86,7 +86,7 @@ disabled_filesystems	(empty)	Disable specific file systems, thereby preventing t
 disabled_log_types	(empty)	Sets the list of disabled log types.
 disabled_optimizers	(empty)	Disable a specific, comma-separated set of optimizers.
 dynamic_or_filter_threshold	50	The maximum amount of OR filters that are generated dynamically from a hash join.
-enable_curl_server_cert_verification	on	Enable server side certificate verification for CURL backend.
+enable_curl_server_cert_verification	on	Enable server side certificate verification.
 enable_external_access	on	Allow the database to access external state, e.g. through loading/installing modules, COPY TO/FROM, CSV readers, pandas replacement scans, etc.
 enable_external_file_cache	on	Allow the database to cache external files like Parquet in memory.
 enable_geoparquet_conversion	on	Attempt to decode/encode geometry data in/as GeoParquet files if the spatial extension is present.
@@ -136,7 +136,7 @@ http_retries	3	HTTP retries on I/O error
 http_retry_backoff	4	Backoff factor for exponentially increasing retry wait time
 http_retry_wait_ms	100	Time between retries
 http_timeout	30	HTTP timeout read/write/connection/retry (in seconds), 0 for none; a ranged read fails after this many seconds plus one per MiB it asks for
-httpfs_connection_caching	on	Enable connection caching for HTTP requests
+httpfs_connection_caching	on	Keep HTTP connections open between requests to the same server
 httpfs_enable_credential_refresh	on	Enable credential refresh for HTTPFS S3 secrets
 iceberg_default_format_version	2	The Iceberg format version used when creating a new table without an explicit 'format-version' property. Valid values are 2 and 3.
 iceberg_equality_delete_fast_filter	on	Apply byte-comparable equality deletes through a shared columnar flat hash filter instead of a bound expression per delete row. Unsupported types retain the upstream expression path.
@@ -418,7 +418,7 @@ disabled_filesystems	(empty)	Disable specific file systems, thereby preventing t
 disabled_log_types	(empty)	Sets the list of disabled log types.
 disabled_optimizers	(empty)	Disable a specific, comma-separated set of optimizers.
 dynamic_or_filter_threshold	50	The maximum amount of OR filters that are generated dynamically from a hash join.
-enable_curl_server_cert_verification	on	Enable server side certificate verification for CURL backend.
+enable_curl_server_cert_verification	on	Enable server side certificate verification.
 enable_external_access	on	Allow the database to access external state, e.g. through loading/installing modules, COPY TO/FROM, CSV readers, pandas replacement scans, etc.
 enable_external_file_cache	on	Allow the database to cache external files like Parquet in memory.
 enable_geoparquet_conversion	on	Attempt to decode/encode geometry data in/as GeoParquet files if the spatial extension is present.
@@ -468,7 +468,7 @@ http_retries	3	HTTP retries on I/O error
 http_retry_backoff	4	Backoff factor for exponentially increasing retry wait time
 http_retry_wait_ms	100	Time between retries
 http_timeout	30	HTTP timeout read/write/connection/retry (in seconds), 0 for none; a ranged read fails after this many seconds plus one per MiB it asks for
-httpfs_connection_caching	on	Enable connection caching for HTTP requests
+httpfs_connection_caching	on	Keep HTTP connections open between requests to the same server
 httpfs_enable_credential_refresh	on	Enable credential refresh for HTTPFS S3 secrets
 iceberg_default_format_version	2	The Iceberg format version used when creating a new table without an explicit 'format-version' property. Valid values are 2 and 3.
 iceberg_equality_delete_fast_filter	on	Apply byte-comparable equality deletes through a shared columnar flat hash filter instead of a bound expression per delete row. Unsupported types retain the upstream expression path.

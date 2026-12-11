@@ -496,7 +496,7 @@ Everything that does not fall into the groups above.
 | `default_secret_storage` | Allows switching the default storage for secrets | `VARCHAR` | `GLOBAL` | `local_file` |
 | `disabled_filesystems` | Disable specific file systems preventing access (e.g., LocalFileSystem) | `VARCHAR` | `GLOBAL` |  |
 | `disabled_log_types` | Sets the list of disabled loggers | `VARCHAR` | `GLOBAL` |  |
-| `enable_curl_server_cert_verification` | Enable server side certificate verification for CURL backend. | `BOOLEAN` | `SESSION` | `true` |
+| `enable_curl_server_cert_verification` | Enable server side certificate verification. | `BOOLEAN` | `SESSION` | `true` |
 | `enable_external_file_cache` | Allow the database to cache external files (e.g., Parquet) in memory. | `BOOLEAN` | `GLOBAL` | `true` |
 | `enable_geoparquet_conversion` | Attempt to decode/encode geometry data in/as GeoParquet files if the spatial extension is present. | `BOOLEAN` | `SESSION` | `true` |
 | `enable_global_s3_configuration` | Automatically fetch AWS credentials from environment variables. | `BOOLEAN` | `SESSION` | `true` |
@@ -505,7 +505,7 @@ Everything that does not fall into the groups above.
 | `experimental_metadata_reuse` | Deprecated. EXPERIMENTAL: Re-use row group and table metadata when checkpointing. | `BOOLEAN` | `GLOBAL` | `true` |
 | `external_threads` | The number of external threads that work on SereneDB tasks. | `UBIGINT` | `GLOBAL` | `0` |
 | `geometry_always_xy` | Ignore the axis order a coordinate reference system defines and always treat coordinates as (easting, northing) instead of, for example, (latitude, longitude). | `BOOLEAN` | `SESSION` | NULL |
-| `httpfs_connection_caching` | Enable connection caching for HTTP requests | `BOOLEAN` | `GLOBAL` | `true` |
+| `httpfs_connection_caching` | Keep HTTP connections open between requests to the same server | `BOOLEAN` | `GLOBAL` | `true` |
 | `ieee_floating_point_ops` | Use IEEE 754 floating-point operations: dividing a floating-point number by zero returns `Infinity`, `-Infinity` or `NaN` instead of failing or returning NULL, and math functions such as `ln` and `sqrt` return `NaN` or `±Infinity` for an argument outside their domain instead of failing. | `BOOLEAN` | `SESSION` | `false` |
 | `ignore_unknown_crs` | Ignore unknown Coordinate Reference Systems (CRS) when creating geometry types or importing geospatial data. | `BOOLEAN` | `SESSION` | `false` |
 | `integer_division` | Whether or not the / operator defaults to integer division, or to floating point division | `BOOLEAN` | `SESSION` | `true` |

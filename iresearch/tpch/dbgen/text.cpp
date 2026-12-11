@@ -70,9 +70,6 @@
 #include "iresearch/common/helper.hpp"
 #include "iresearch/storage/storage_info.hpp"
 
-#include <atomic>
-#include <thread>
-
 using duckdb::idx_t;
 using duckdb::InternalException;
 using duckdb::MinValue;
@@ -291,26 +288,7 @@ static void gen_text_pool_chunk(char *text_pool, idx_t chunk) {
 }
 
 static void ensure_text_pool_chunk(DBGenTextPool &pool, idx_t chunk) {
-	auto &state = pool.chunk_state[chunk];
-	auto current = state.load(std::memory_order_acquire);
-	if (current == TextPoolChunkState::READY) {
-		return;
-	}
-	if (current == TextPoolChunkState::EMPTY &&
-	    state.compare_exchange_strong(current, TextPoolChunkState::GENERATING, std::memory_order_acq_rel)) {
-		try {
-			gen_text_pool_chunk(pool.text.get(), chunk);
-		} catch (...) {
-			state.store(TextPoolChunkState::EMPTY, std::memory_order_release);
-			throw;
-		}
-		state.store(TextPoolChunkState::READY, std::memory_order_release);
-		return;
-	}
-	// another thread is generating this chunk
-	while (state.load(std::memory_order_acquire) != TextPoolChunkState::READY) {
-		std::this_thread::yield();
-	}
+	pool.chunk_once[chunk].Call([&] { gen_text_pool_chunk(pool.text.get(), chunk); });
 }
 
 /*

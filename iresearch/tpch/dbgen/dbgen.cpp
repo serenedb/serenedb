@@ -3,6 +3,7 @@
 #include "iresearch/tpch/dbgen/tpch_constants.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/fault_points.hpp"
+#include "iresearch/common/mutex.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/date.hpp"
 #include "iresearch/parser/column_definition.hpp"
@@ -218,7 +219,7 @@ static void AppendText(tpch_append_information &info, int average_length, seed_t
 	const char *source;
 	auto length =
 	    dbg_text_source(int(average_length * V_STR_LOW), int(average_length * V_STR_HGH), seed, &source, text_pool);
-	// Text pool memory is stable until the generator frees its text pool, after all pending chunks have been appended.
+	// Text pool memory is stable until the generator releases its text pool, after all pending chunks have been appended.
 	append_string_reference(info, source, NumericCast<idx_t>(length));
 }
 
@@ -1002,6 +1003,18 @@ private:
 DBGenGenerator::~DBGenGenerator() {
 }
 
+static shared_ptr<DBGenTextPool> AcquireTextPool() {
+	static mutex lock;
+	static weak_ptr<DBGenTextPool> shared_pool;
+	lock_guard<mutex> guard(lock);
+	auto pool = shared_pool.lock();
+	if (!pool) {
+		pool = make_shared_ptr<DBGenTextPool>();
+		shared_pool = pool;
+	}
+	return pool;
+}
+
 class TPCHDBGenGenerator : public DBGenGenerator {
 public:
 	TPCHDBGenGenerator(ClientContext &context, double flt_scale, const Identifier &catalog_name,
@@ -1033,7 +1046,7 @@ public:
 		parameters = make_uniq<TPCHDBgenParameters>(context, catalog, schema, suffix);
 
 		load_dists(TEXT_POOL_SIZE, &base_context);
-		text_pool = make_uniq<DBGenTextPool>();
+		text_pool = AcquireTextPool();
 		base_context.text_pool = text_pool.get();
 		SDB_PARK_ONCE_ON_FAILURE("dbgen_after_load");
 		/* have to do this after init */
@@ -1317,7 +1330,7 @@ private:
 	int current_step;
 	DBGenContext base_context;
 	unique_ptr<TPCHDBgenParameters> parameters;
-	unique_ptr<DBGenTextPool> text_pool;
+	shared_ptr<DBGenTextPool> text_pool;
 	atomic<bool> finished {false};
 	DBGenMode mode = DBGenMode::SEQUENTIAL;
 	atomic<idx_t> generated_work {0};

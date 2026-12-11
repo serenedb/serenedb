@@ -1,7 +1,5 @@
 #include "iresearch/common/enums/expression_type.hpp"
 
-#include <magic_enum/magic_enum.hpp>
-
 #include "iresearch/common/exception.hpp"
 
 namespace duckdb {
@@ -54,6 +52,12 @@ std::string_view ExpressionTypeToString(ExpressionType type) {
 		return "VECTOR";
 	case ExpressionType::VALUE_SCALAR:
 		return "SCALAR";
+	case ExpressionType::AGGREGATE:
+		return "AGGREGATE";
+	case ExpressionType::WINDOW_AGGREGATE:
+		return "WINDOW_AGGREGATE";
+	case ExpressionType::WINDOW_FUNCTION:
+		return "WINDOW_FUNCTION";
 	case ExpressionType::WINDOW_RANK:
 		return "RANK";
 	case ExpressionType::WINDOW_RANK_DENSE:
@@ -78,6 +82,8 @@ std::string_view ExpressionTypeToString(ExpressionType type) {
 		return "NTILE";
 	case ExpressionType::WINDOW_FILL:
 		return "FILL";
+	case ExpressionType::FUNCTION:
+		return "FUNCTION";
 	case ExpressionType::CASE_EXPR:
 		return "CASE";
 	case ExpressionType::OPERATOR_NULLIF:
@@ -86,11 +92,78 @@ std::string_view ExpressionTypeToString(ExpressionType type) {
 		return "COALESCE";
 	case ExpressionType::OPERATOR_TRY:
 		return "TRY";
+	case ExpressionType::ARRAY_EXTRACT:
+		return "ARRAY_EXTRACT";
+	case ExpressionType::ARRAY_SLICE:
+		return "ARRAY_SLICE";
+	case ExpressionType::STRUCT_EXTRACT:
+		return "STRUCT_EXTRACT";
+	case ExpressionType::SUBQUERY:
+		return "SUBQUERY";
+	case ExpressionType::STAR:
+		return "STAR";
+	case ExpressionType::PLACEHOLDER:
+		return "PLACEHOLDER";
+	case ExpressionType::COLUMN_REF:
+		return "COLUMN_REF";
+	case ExpressionType::LAMBDA_REF:
+		return "LAMBDA_REF";
+	case ExpressionType::FUNCTION_REF:
+		return "FUNCTION_REF";
+	case ExpressionType::TABLE_REF:
+		return "TABLE_REF";
+	case ExpressionType::CAST:
+		return "CAST";
+	case ExpressionType::COMPARE_NOT_IN:
+		return "COMPARE_NOT_IN";
+	case ExpressionType::COMPARE_BETWEEN:
+		return "COMPARE_BETWEEN";
+	case ExpressionType::COMPARE_NOT_BETWEEN:
+		return "COMPARE_NOT_BETWEEN";
+	case ExpressionType::VALUE_DEFAULT:
+		return "VALUE_DEFAULT";
+	case ExpressionType::ALTERNATION:
+		return "ALTERNATION";
+	case ExpressionType::CONCATENATION:
+		return "CONCATENATION";
+	case ExpressionType::QUANTIFIER:
+		return "QUANTIFIER";
+	case ExpressionType::ANCHOR:
+		return "ANCHOR";
+	case ExpressionType::BOUND_REF:
+		return "BOUND_REF";
+	case ExpressionType::BOUND_COLUMN_REF:
+		return "BOUND_COLUMN_REF";
+	case ExpressionType::BOUND_FUNCTION:
+		return "BOUND_FUNCTION";
+	case ExpressionType::BOUND_AGGREGATE:
+		return "BOUND_AGGREGATE";
 	case ExpressionType::GROUPING_FUNCTION:
 		return "GROUPING";
-	default:
-		return magic_enum::enum_name(type);
+	case ExpressionType::ARRAY_CONSTRUCTOR:
+		return "ARRAY_CONSTRUCTOR";
+	case ExpressionType::TABLE_STAR:
+		return "TABLE_STAR";
+	case ExpressionType::BOUND_UNNEST:
+		return "BOUND_UNNEST";
+	case ExpressionType::COLLATE:
+		return "COLLATE";
+	case ExpressionType::POSITIONAL_REFERENCE:
+		return "POSITIONAL_REFERENCE";
+	case ExpressionType::BOUND_LAMBDA_REF:
+		return "BOUND_LAMBDA_REF";
+	case ExpressionType::LAMBDA:
+		return "LAMBDA";
+	case ExpressionType::ARROW:
+		return "ARROW";
+	case ExpressionType::TYPE:
+		return "TYPE";
+	case ExpressionType::BOUND_EXPANDED:
+		return "BOUND_EXPANDED";
+	case ExpressionType::INVALID:
+		break;
 	}
+	return "INVALID";
 }
 
 std::string_view ExpressionTypeToOperator(ExpressionType type) {

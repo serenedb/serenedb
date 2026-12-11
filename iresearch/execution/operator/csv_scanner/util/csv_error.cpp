@@ -2,7 +2,6 @@
 
 #include "utf8proc_wrapper.hpp"
 #include "iresearch/common/exception/conversion_exception.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/function/table/read_csv.hpp"
 #include "iresearch/execution/operator/persistent/csv_rejects_table.hpp"
 #include "iresearch/execution/operator/csv_scanner/csv_file_scanner.hpp"
@@ -113,16 +112,12 @@ void CSVErrorHandler::ThrowError(const CSVError &csv_error) {
 	}
 	string error;
 	if (PrintLineNumber(error_to_throw)) {
-		absl::StrAppend(&error, "CSV Error on Line: ", error_to_throw_row, "\n");
-		if (!error_to_throw.csv_row.empty()) {
-			absl::StrAppend(&error, "Original Line: ", error_to_throw.csv_row, "\n");
-		}
+		const bool has_row = !error_to_throw.csv_row.empty();
+		absl::StrAppend(&error, "CSV Error on Line: ", error_to_throw_row, "\n", has_row ? "Original Line: " : "",
+		                error_to_throw.csv_row, has_row ? "\n" : "");
 	}
-	if (error_to_throw.full_error_message.empty()) {
-		error += error_to_throw.error_message;
-	} else {
-		error += error_to_throw.full_error_message;
-	}
+	error += error_to_throw.full_error_message.empty() ? error_to_throw.error_message
+	                                                   : error_to_throw.full_error_message;
 	switch (csv_error.type) {
 	case CAST_ERROR:
 		throw ConversionException(error);
@@ -380,11 +375,8 @@ CSVError::CSVError(string error_message_p, CSVErrorType type_p, idx_t column_idx
 }
 
 CSVError CSVError::ColumnTypesError(identifier_map_t<idx_t> sql_types_per_column, const vector<Identifier> &names) {
-	for (idx_t i = 0; i < names.size(); i++) {
-		auto it = sql_types_per_column.find(names[i]);
-		if (it != sql_types_per_column.end()) {
-			sql_types_per_column.erase(names[i]);
-		}
+	for (auto &name : names) {
+		sql_types_per_column.erase(name);
 	}
 	if (sql_types_per_column.empty()) {
 		return CSVError("", COLUMN_NAME_TYPE_MISMATCH, {});
@@ -410,7 +402,6 @@ void CSVError::RemoveNewLine(string &error) {
 CSVError CSVError::CastError(const CSVReaderOptions &options, const string &column_name, string &cast_error,
                              idx_t column_idx, string &csv_row, LinesPerBoundary error_info, idx_t row_byte_position,
                              optional_idx byte_position, LogicalTypeId type, const String &current_path) {
-	// Which column, and what was the cast error
 	auto error = absl::StrCat("Error when converting column \"", column_name, "\". ", cast_error, "\n");
 	const auto type_name = magic_enum::enum_name(type);
 	const auto how_to_fix_it =
@@ -467,11 +458,8 @@ CSVError CSVError::HeaderSniffingError(const CSVReaderOptions &options, const ve
 	                  [](string *out, const HeaderValue &value) {
 		                  out->append(value.is_null ? std::string_view("NULL") : std::string_view(value.value));
 	                  }),
-	    "\nPossible fixes:\n");
-	// 3. Suggest how to fix it!
-	if (options.dialect_options.state_machine_options.strict_mode.GetValue()) {
-		error += kDisableStrictModeFix;
-	}
+	    "\nPossible fixes:\n",
+	    options.dialect_options.state_machine_options.strict_mode.GetValue() ? kDisableStrictModeFix : "");
 	// header
 	if (!options.dialect_options.header.IsSetByUser()) {
 		error += "* Set header (header = true) if your CSV has a header, or (header = false) if it doesn't\n";
@@ -486,14 +474,12 @@ CSVError CSVError::HeaderSniffingError(const CSVReaderOptions &options, const ve
 		absl::StrAppend(&error, "* Skip is set to '", options.dialect_options.skip_rows.GetValue(),
 		                "'. Consider unsetting it.\n");
 	}
-	// ignore_errors
-	if (!options.ignore_errors.GetValue()) {
-		error += "* Enable ignore errors (ignore_errors=true) to ignore potential errors\n";
-	}
-	// null_padding
-	if (!options.null_padding) {
-		error += "* Enable null padding (null_padding=true) to pad missing columns with NULL values\n";
-	}
+	absl::StrAppend(
+	    &error,
+	    options.ignore_errors.GetValue() ? ""
+	                                     : "* Enable ignore errors (ignore_errors=true) to ignore potential errors\n",
+	    options.null_padding ? ""
+	                         : "* Enable null padding (null_padding=true) to pad missing columns with NULL values\n");
 
 	return CSVError(std::move(error), SNIFFING, {});
 }
@@ -504,64 +490,42 @@ CSVError CSVError::SniffingError(const CSVReaderOptions &options, const string &
 	auto error = absl::StrCat("Error when sniffing file \"", options.file_path,
 	                          "\".\nIt was not possible to automatically detect the CSV parsing ",
 	                          type_detection ? "types" : "dialect", "\nThe search space used was:\n", search_space,
-	                          "Encoding: ", options.encoding, "\nPossible fixes:\n");
-	// 3.0 Inform the user about the strict_mode
-	// 3.1 Inform the reader of the dialect
-	if (state_machine_options.strict_mode.GetValue()) {
-		error += kDisableStrictModeFix;
-	}
+	                          "Encoding: ", options.encoding, "\nPossible fixes:\n",
+	                          state_machine_options.strict_mode.GetValue() ? kDisableStrictModeFix : "");
 	if (options.columns_set) {
 		// If columns are set, suggest to either unset it or validate that it matches the schema
 		absl::StrAppend(&error, "* Columns are set as: \"", set_columns.ToString(), "\", and they contain: ",
 		                set_columns.Size(), " columns. It does not match the number of columns found by the sniffer: ",
 		                max_columns_found, ". Verify the columns parameter is correctly set.\n");
 	}
-	// 3.0.1 Inform the user about encoding
-	error += "* Make sure you are using the correct file encoding. If not, set it (e.g., encoding = 'utf-16').\n";
-	// 3.1 Inform the reader of the dialect
-	// delimiter
-	if (!state_machine_options.delimiter.IsSetByUser()) {
-		error += "* Set delimiter (e.g., delim=',')\n";
-	} else {
-		absl::StrAppend(&error, "* Delimiter is set to '", state_machine_options.delimiter.GetValue(),
-		                "'. Consider unsetting it.\n");
-	}
-	// quote
-	if (!state_machine_options.quote.IsSetByUser()) {
-		error += "* Set quote (e.g., quote='\"')\n";
-	} else {
-		absl::StrAppend(&error, "* Quote is set to '", std::string_view(&state_machine_options.quote.GetValue(), 1),
-		                "'. Consider unsetting it.\n");
-	}
-	// escape
-	if (!state_machine_options.escape.IsSetByUser()) {
-		error += "* Set escape (e.g., escape='\"')\n";
-	} else {
-		absl::StrAppend(&error, "* Escape is set to '", std::string_view(&state_machine_options.escape.GetValue(), 1),
-		                "'. Consider unsetting it.\n");
-	}
-	// comment
-	if (!state_machine_options.comment.IsSetByUser()) {
-		error += "* Set comment (e.g., comment='#')\n";
-	} else {
-		absl::StrAppend(&error, "* Comment is set to '",
-		                std::string_view(&state_machine_options.comment.GetValue(), 1), "'. Consider unsetting it.\n");
-	}
-	// 3.2 skip_rows
-	if (!options.dialect_options.skip_rows.IsSetByUser()) {
-		error += "* Set skip (skip=${n}) to skip ${n} lines at the top of the file\n";
-	}
-	// 3.3 ignore_errors
-	if (!options.ignore_errors.GetValue()) {
-		error += "* Enable ignore errors (ignore_errors=true) to ignore potential errors\n";
-	}
-	// 3.4 null_padding
-	if (!options.null_padding) {
-		error += "* Enable null padding (null_padding=true) to pad missing columns with NULL values\n";
-	}
-	error += "* Check you are using the correct file compression, otherwise set it (e.g., compression = 'zstd')\n"
-	         "* Be sure that the maximum line size is set to an appropriate value, otherwise set it (e.g., "
-	         "max_line_size=10000000)\n";
+	const bool delimiter_set = state_machine_options.delimiter.IsSetByUser();
+	const bool quote_set = state_machine_options.quote.IsSetByUser();
+	const bool escape_set = state_machine_options.escape.IsSetByUser();
+	const bool comment_set = state_machine_options.comment.IsSetByUser();
+	absl::StrAppend(
+	    &error, "* Make sure you are using the correct file encoding. If not, set it (e.g., encoding = 'utf-16').\n",
+	    delimiter_set ? "* Delimiter is set to '" : "* Set delimiter (e.g., delim=',')\n",
+	    delimiter_set ? std::string_view(state_machine_options.delimiter.GetValue()) : "",
+	    delimiter_set ? "'. Consider unsetting it.\n" : "",
+	    quote_set ? "* Quote is set to '" : "* Set quote (e.g., quote='\"')\n",
+	    quote_set ? std::string_view(&state_machine_options.quote.GetValue(), 1) : "",
+	    quote_set ? "'. Consider unsetting it.\n" : "",
+	    escape_set ? "* Escape is set to '" : "* Set escape (e.g., escape='\"')\n",
+	    escape_set ? std::string_view(&state_machine_options.escape.GetValue(), 1) : "",
+	    escape_set ? "'. Consider unsetting it.\n" : "",
+	    comment_set ? "* Comment is set to '" : "* Set comment (e.g., comment='#')\n",
+	    comment_set ? std::string_view(&state_machine_options.comment.GetValue(), 1) : "",
+	    comment_set ? "'. Consider unsetting it.\n" : "",
+	    options.dialect_options.skip_rows.IsSetByUser()
+	        ? ""
+	        : "* Set skip (skip=${n}) to skip ${n} lines at the top of the file\n",
+	    options.ignore_errors.GetValue() ? ""
+	                                     : "* Enable ignore errors (ignore_errors=true) to ignore potential errors\n",
+	    options.null_padding ? ""
+	                         : "* Enable null padding (null_padding=true) to pad missing columns with NULL values\n",
+	    "* Check you are using the correct file compression, otherwise set it (e.g., compression = 'zstd')\n"
+	    "* Be sure that the maximum line size is set to an appropriate value, otherwise set it (e.g., "
+	    "max_line_size=10000000)\n");
 	return CSVError(std::move(error), SNIFFING, {});
 }
 

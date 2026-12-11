@@ -160,7 +160,7 @@ public:
 			constants.push_back(value->GetValueUnsafe<T>());
 		}
 		absl::c_sort(constants, ConstantLess);
-		constants.erase(std::unique(constants.begin(), constants.end(), ConstantEquals), constants.end());
+		constants.erase(std::ranges::unique(constants, ConstantEquals).begin(), constants.end());
 	}
 
 	FilterPropagateResult Check(const BaseStatistics &stats, optional_ptr<ClientContext> context) const final {
@@ -251,7 +251,7 @@ public:
 			constants.emplace_back(StringValue::Get(*value));
 		}
 		absl::c_sort(constants, LessThan::Operation<string_t>);
-		constants.erase(std::unique(constants.begin(), constants.end(), Equals::Operation<string_t>), constants.end());
+		constants.erase(std::ranges::unique(constants, Equals::Operation<string_t>).begin(), constants.end());
 	}
 
 	FilterPropagateResult Check(const BaseStatistics &stats, optional_ptr<ClientContext> context) const final {

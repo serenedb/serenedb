@@ -63,8 +63,7 @@ void CopyOutputLifecycle::Cleanup() {
 		}
 		return left < right;
 	});
-	directories_to_remove.erase(std::unique(directories_to_remove.begin(), directories_to_remove.end()),
-	                            directories_to_remove.end());
+	directories_to_remove.erase(std::ranges::unique(directories_to_remove).begin(), directories_to_remove.end());
 	for (auto &directory : directories_to_remove) {
 		try {
 			fs.RemoveDirectoryExtended(directory, {RemoveDirectoryMode::SINGLE});

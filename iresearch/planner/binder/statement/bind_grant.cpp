@@ -7,7 +7,6 @@
 #include "iresearch/catalog/permissions.hpp"
 #include "iresearch/catalog/role_graph.hpp"
 #include "iresearch/common/fault_points.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/common/unordered_set.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/client_data.hpp"

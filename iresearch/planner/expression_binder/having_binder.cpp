@@ -3,7 +3,6 @@
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/window_expression.hpp"
 #include "iresearch/planner/binder.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/planner/query_node/bound_select_node.hpp"
 #include "iresearch/planner/column_qualifier.hpp"
 #include "iresearch/common/sql_identifier.hpp"

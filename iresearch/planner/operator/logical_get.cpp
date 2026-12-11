@@ -81,19 +81,14 @@ void LogicalGet::AddScanParams(MAP &result) const {
 		if (col_id_entry.IsVirtualColumn()) {
 			auto entry = virtual_columns.find(col_id);
 			if (entry != virtual_columns.end()) {
-				if (!first_item) {
-					filters_info += "\n";
-				}
+				absl::StrAppend(&filters_info, first_item ? "" : "\n",
+				                filter.ToString(entry->second.name.GetIdentifierName()));
 				first_item = false;
-				filters_info += filter.ToString(entry->second.name.GetIdentifierName());
 			}
 		} else if (col_id < names.size()) {
-			if (!first_item) {
-				filters_info += "\n";
-			}
 			auto column_name = col_id_entry.GetName(names[col_id].GetIdentifierName());
+			absl::StrAppend(&filters_info, first_item ? "" : "\n", filter.ToString(column_name));
 			first_item = false;
-			filters_info += filter.ToString(column_name);
 		}
 	}
 	result["Column Filter"] = std::move(filters_info);

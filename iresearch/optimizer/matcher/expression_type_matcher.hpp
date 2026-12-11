@@ -13,7 +13,6 @@
 #include "iresearch/common/vector.hpp"
 
 #include <absl/algorithm/container.h>
-#include <algorithm>
 
 namespace duckdb {
 

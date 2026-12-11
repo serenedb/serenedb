@@ -340,10 +340,7 @@ string PhysicalTableScan::GetName() const {
 void AddProjectionNames(const ColumnIndex &index, const string &name, const LogicalType &type, string &result) {
 	if (!index.HasChildren()) {
 		// base case - no children projected out
-		if (!result.empty()) {
-			result += "\n";
-		}
-		result += name;
+		absl::StrAppend(&result, result.empty() ? "" : "\n", name);
 		return;
 	}
 
@@ -378,11 +375,6 @@ string PhysicalTableScan::GetFilterInfo(const TableFilterSet &filter_set) const 
 		auto filter_idx = f.GetIndex();
 		auto &filter = f.Filter().Cast<ExpressionFilter>();
 		if (filter_idx < column_ids.size()) {
-			if (!first_item) {
-				filters_info += "\n";
-			}
-			first_item = false;
-
 			auto &column_id = column_ids[filter_idx];
 			const auto col_id = column_id.GetPrimaryIndex();
 			if (IsVirtualColumn(col_id)) {
@@ -390,11 +382,13 @@ string PhysicalTableScan::GetFilterInfo(const TableFilterSet &filter_set) const 
 				if (entry == virtual_columns.end()) {
 					throw InternalException("Virtual column not found");
 				}
-				filters_info += filter.ToString(entry->second.name.GetIdentifierName());
+				absl::StrAppend(&filters_info, first_item ? "" : "\n",
+				                filter.ToString(entry->second.name.GetIdentifierName()));
 			} else {
 				auto column_name = column_id.GetName(names[col_id]);
-				filters_info += filter.ToString(column_name);
+				absl::StrAppend(&filters_info, first_item ? "" : "\n", filter.ToString(column_name));
 			}
+			first_item = false;
 		}
 	}
 	return filters_info;
@@ -432,10 +426,10 @@ void PhysicalTableScan::AddScanParams(MAP &result) const {
 			reordered[entry.first] = std::move(entry.second);
 			if (entry.first == "Index Filter") {
 				if (!column_filter.empty()) {
-					reordered["Column Filter"] = column_filter;
+					reordered["Column Filter"] = std::move(column_filter);
 				}
 				if (!dynamic_column_filter.empty()) {
-					reordered["Dynamic Column Filter"] = dynamic_column_filter;
+					reordered["Dynamic Column Filter"] = std::move(dynamic_column_filter);
 				}
 			}
 		}

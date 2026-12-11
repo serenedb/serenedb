@@ -1,4 +1,3 @@
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/planner/operator/logical_distinct.hpp"
 
 #include <absl/strings/str_join.h>

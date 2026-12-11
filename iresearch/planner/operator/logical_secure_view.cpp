@@ -3,7 +3,6 @@
 #include "iresearch/planner/tableref/bound_at_clause.hpp"
 
 #include "iresearch/common/render_tree.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
 
 #include <absl/strings/str_join.h>

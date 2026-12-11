@@ -1,7 +1,6 @@
 #include "iresearch/execution/operator/helper/physical_secure_view.hpp"
 
 #include "iresearch/common/render_tree.hpp"
-#include "iresearch/common/string_util.hpp"
 
 #include <absl/strings/str_join.h>
 

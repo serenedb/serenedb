@@ -15,10 +15,8 @@ BoundStatement Binder::Bind(SubqueryRef &ref) {
 	Identifier subquery_alias;
 	if (ref.alias.empty()) {
 		auto index = unnamed_subquery_index++;
-		subquery_alias = "unnamed_subquery";
-		if (index > 1) {
-			subquery_alias = Identifier(absl::StrCat(subquery_alias.GetIdentifierName(), index));
-		}
+		subquery_alias =
+		    index > 1 ? Identifier(absl::StrCat("unnamed_subquery", index)) : Identifier("unnamed_subquery");
 	} else {
 		subquery_alias = ref.alias;
 	}

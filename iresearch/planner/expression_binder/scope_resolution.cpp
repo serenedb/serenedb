@@ -90,11 +90,11 @@ static bool CombineMissingColumns(ErrorData &current, ErrorData new_error) {
 		return true;
 	}
 	// both errors have candidates - combine the candidates
-	vector<std::string_view> current_candidates = absl::StrSplit(current_entry->second, ",", absl::SkipEmpty());
+	vector<std::string_view> current_candidates = absl::StrSplit(current_entry->second, ',', absl::SkipEmpty());
 	if (current_candidates.empty()) {
 		current_candidates.emplace_back(current_entry->second);
 	}
-	vector<std::string_view> new_candidates = absl::StrSplit(new_entry->second, ",", absl::SkipEmpty());
+	vector<std::string_view> new_candidates = absl::StrSplit(new_entry->second, ',', absl::SkipEmpty());
 	if (new_candidates.empty()) {
 		new_candidates.emplace_back(new_entry->second);
 	}
@@ -110,7 +110,7 @@ static bool CombineMissingColumns(ErrorData &current, ErrorData new_error) {
 		}
 		// split by "." since the candidates might be in the form "table.column"
 		auto candidate_column = candidate;
-		for (auto part : absl::StrSplit(candidate, ".", absl::SkipEmpty())) {
+		for (auto part : absl::StrSplit(candidate, '.', absl::SkipEmpty())) {
 			candidate_column = part;
 		}
 		scores.emplace_back(candidate, StringUtil::SimilarityRating(candidate_column, column_name));

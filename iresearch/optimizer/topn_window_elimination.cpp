@@ -32,6 +32,7 @@
 #include "iresearch/common/enums/order_type.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
@@ -339,11 +340,12 @@ TopNWindowElimination::CreateAggregateExpression(vector<unique_ptr<Expression>> 
 	}
 
 	D_ASSERT(params.order_type == OrderType::ASCENDING || params.order_type == OrderType::DESCENDING);
-	string fun_name = requires_arg || change_to_arg ? "arg_" : "";
-	fun_name += params.order_type == OrderType::ASCENDING ? "min" : "max";
-	fun_name += params.can_be_null && (requires_arg || change_to_arg) ? "_nulls_last" : "";
+	const bool uses_arg = requires_arg || change_to_arg;
+	const Identifier fun_name(absl::StrCat(uses_arg ? "arg_" : "",
+	                                       params.order_type == OrderType::ASCENDING ? "min" : "max",
+	                                       params.can_be_null && uses_arg ? "_nulls_last" : ""));
 
-	auto fun = GetBuiltinAggregateFunction(context, Identifier(fun_name), ExtractReturnTypes(aggregate_params));
+	auto fun = GetBuiltinAggregateFunction(context, fun_name, ExtractReturnTypes(aggregate_params));
 	return function_binder.BindAggregateFunction(std::move(fun), std::move(aggregate_params));
 }
 

@@ -205,50 +205,41 @@ SnifferResult CSVSniffer::SniffCSV(const bool force_match) {
 	// Check if everything matches
 	auto &error = options.sniffer_user_mismatch_error;
 	if (set_columns.IsSet()) {
-		bool match = true;
 		// Columns and their types were set, let's validate they match
 		if (options.dialect_options.header.GetValue()) {
 			// If the header exists it should match
-			string header_error = "The Column names set by the user do not match the ones found by the sniffer. \n";
 			auto &set_names = *set_columns.names;
 			if (set_names.size() == names.size()) {
+				bool match = true;
 				for (idx_t i = 0; i < set_columns.Size(); i++) {
 					if (set_names[i] != names[i]) {
-						absl::StrAppend(&header_error, "Column at position: ", i,
-						                ", Set name: ", set_names[i].GetIdentifierName(),
-						                ", Sniffed Name: ", names[i].GetIdentifierName(), "\n");
+						absl::StrAppend(
+						    &error,
+						    match ? "The Column names set by the user do not match the ones found by the sniffer. \n"
+						          : "",
+						    "Column at position: ", i, ", Set name: ", set_names[i].GetIdentifierName(),
+						    ", Sniffed Name: ", names[i].GetIdentifierName(), "\n");
 						match = false;
 					}
 				}
 			}
-
-			if (!match) {
-				error += header_error;
-			}
 		}
-		match = true;
-		string type_error = "The Column types set by the user do not match the ones found by the sniffer. \n";
 		auto &set_types = *set_columns.types;
 		if (detected_types.size() == set_columns.Size()) {
+			bool match = true;
 			for (idx_t i = 0; i < set_columns.Size(); i++) {
 				if (set_types[i] != detected_types[i]) {
-					absl::StrAppend(&type_error, "Column at position: ", i, " Set type: ", set_types[i].ToString(),
-					                " Sniffed type: ", detected_types[i].ToString(), "\n");
+					absl::StrAppend(
+					    &error,
+					    match ? "The Column types set by the user do not match the ones found by the sniffer. \n" : "",
+					    "Column at position: ", i, " Set type: ", set_types[i].ToString(),
+					    " Sniffed type: ", detected_types[i].ToString(), "\n");
 					detected_types[i] = set_types[i];
 					manually_set[i] = true;
 					match = false;
 				}
 			}
 		}
-
-		if (!match) {
-			error += type_error;
-		}
-
-		if (!error.empty() && force_match) {
-			throw InvalidInputException(error);
-		}
-		options.was_type_manually_set = manually_set;
 	}
 	if (!error.empty() && force_match) {
 		throw InvalidInputException(error);

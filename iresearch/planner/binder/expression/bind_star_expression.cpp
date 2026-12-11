@@ -173,7 +173,7 @@ string Binder::ReplaceColumnsAlias(const string &alias, const string &column_nam
 				    "Only the backslash escape code \\0 can be used when no regex is supplied to COLUMNS(*)");
 			} else {
 				string extracted;
-				RE2::Extract(column_name, *regex, absl::StrCat("\\", std::string_view(alias).substr(c, 1)), &extracted);
+				RE2::Extract(column_name, *regex, std::string_view(alias).substr(c - 1, 2), &extracted);
 				result += extracted;
 			}
 		} else {

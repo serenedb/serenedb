@@ -16,6 +16,8 @@
 
 #include <absl/algorithm/container.h>
 
+#include <algorithm>
+
 namespace duckdb {
 
 enum class LogicalPlanVerificationPathRoot { LOGICAL_PLAN, STANDALONE_EXPRESSION };
@@ -152,7 +154,7 @@ public:
 			issue.Normalize();
 		}
 		absl::c_sort(issues);
-		issues.erase(std::unique(issues.begin(), issues.end()), issues.end());
+		issues.erase(std::ranges::unique(issues).begin(), issues.end());
 		return LogicalPlanVerificationResult(optional<T>(), std::move(issues));
 	}
 

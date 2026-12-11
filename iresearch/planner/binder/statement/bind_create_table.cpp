@@ -22,7 +22,6 @@
 #include "iresearch/parser/parsed_data/create_index_info.hpp"
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
 #include "iresearch/parser/parsed_expression_iterator.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/parser/parsed_data/alter_table_info.hpp"
 #include "iresearch/common/type_visitor.hpp"
 
@@ -110,6 +109,10 @@ struct NameSite {
 struct TableExpressionName : NameSite {
 	CatalogEntry &entry;
 };
+
+void AppendIdentifierName(string *out, const Identifier &name) {
+	out->append(name.GetIdentifierName());
+}
 
 } // namespace
 
@@ -396,10 +399,6 @@ static void CollectColumnNames(const ParsedExpression &expr, case_insensitive_se
 	}
 	ParsedExpressionIterator::EnumerateChildren(
 	    expr, [&](const ParsedExpression &child) { CollectColumnNames(child, names); });
-}
-
-static void AppendIdentifierName(string *out, const Identifier &name) {
-	out->append(name.GetIdentifierName());
 }
 
 static string DefaultConstraintName(const CreateTableInfo &base, const Constraint &constraint) {

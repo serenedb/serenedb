@@ -8,7 +8,6 @@
 #include <absl/strings/str_join.h>
 #include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/common/unordered_map.hpp"
 #include "iresearch/common/vector.hpp"
 #include "iresearch/planner/table_filter_set.hpp"

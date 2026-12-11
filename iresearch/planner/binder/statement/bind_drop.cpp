@@ -8,7 +8,6 @@
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/common/exception/catalog_exception.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/parser/parsed_data/drop_info.hpp"
 #include "iresearch/parser/parsed_data/extra_drop_info.hpp"
 #include "iresearch/parser/tableref/basetableref.hpp"

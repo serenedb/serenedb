@@ -45,15 +45,14 @@ shared_ptr<CSVRejectsTable> CSVRejectsTable::GetOrCreate(ClientContext &context,
 	    catalog.GetEntry<TableCatalogEntry>(context, *catalog.GetDefaultSchema(), Identifier(rejects_error),
 	                                        OnEntryNotFound::RETURN_NULL) != nullptr;
 	if ((rejects_scan_exist || rejects_error_exist) && !cache.Get<CSVRejectsTable>(key)) {
-		string error;
-		if (rejects_scan_exist) {
-			absl::StrAppend(&error, "Reject Scan Table name \"", rejects_scan, "\" is already in use. ");
-		}
-		if (rejects_error_exist) {
-			absl::StrAppend(&error, "Reject Error Table name \"", rejects_error, "\" is already in use. ");
-		}
-		error += "Either drop the used name(s), or give other name options in the CSV Reader function.\n";
-		throw BinderException(error);
+		throw BinderException(absl::StrCat(
+		    rejects_scan_exist ? "Reject Scan Table name \"" : "",
+		    rejects_scan_exist ? std::string_view(rejects_scan) : "",
+		    rejects_scan_exist ? "\" is already in use. " : "",
+		    rejects_error_exist ? "Reject Error Table name \"" : "",
+		    rejects_error_exist ? std::string_view(rejects_error) : "",
+		    rejects_error_exist ? "\" is already in use. " : "",
+		    "Either drop the used name(s), or give other name options in the CSV Reader function.\n"));
 	}
 
 	return cache.GetOrCreate<CSVRejectsTable>(key, rejects_scan, rejects_error);

@@ -1,6 +1,5 @@
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 
-#include "iresearch/common/to_string.hpp"
 #include "iresearch/common/types/hash.hpp"
 #include "iresearch/main/config.hpp"
 

@@ -30,7 +30,7 @@ bool KeepSmallest(vector<KEY> &keys, idx_t limit, bool may_repeat) {
 		if (keys.size() < limit) {
 			if (may_repeat) {
 				duckdb_pdqsort::pdqsort_branchless(keys.begin(), keys.end());
-				keys.erase(std::unique(keys.begin(), keys.end()), keys.end());
+				keys.erase(std::ranges::unique(keys).begin(), keys.end());
 			}
 			return false;
 		}

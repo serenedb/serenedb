@@ -2,7 +2,6 @@
 #include "iresearch/catalog/catalog_entry/database_entry.hpp"
 #include "iresearch/catalog/catalog_entry/role_entry.hpp"
 #include "iresearch/catalog/permissions.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/parser/parsed_data/alter_table_info.hpp"

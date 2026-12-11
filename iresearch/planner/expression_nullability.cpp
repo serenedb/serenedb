@@ -11,7 +11,6 @@
 #include "iresearch/storage/statistics/base_statistics.hpp"
 
 #include <absl/algorithm/container.h>
-#include <algorithm>
 
 namespace duckdb {
 

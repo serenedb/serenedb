@@ -85,7 +85,7 @@ BindResult TableFunctionBinder::BindColumnReference(unique_ptr<ParsedExpression>
 	}
 
 	if (identifiers_are_strings || inside_struct_literal) {
-		return BindResult(make_uniq<BoundConstantExpression>(Value(result_name)));
+		return BindResult(make_uniq<BoundConstantExpression>(Value(std::move(result_name))));
 	}
 	auto setting = Settings::Get<TableFunctionIdentifierConversionSetting>(context);
 	auto implicit_conversion_disabled = setting == TableFunctionIdentifierConversion::DISABLE_IMPLICIT_STRING;
@@ -102,7 +102,7 @@ BindResult TableFunctionBinder::BindColumnReference(unique_ptr<ParsedExpression>
 	if (warn_implicit_conversion) {
 		DUCKDB_LOG_WARNING(context, msg);
 	}
-	return BindResult(make_uniq<BoundConstantExpression>(Value(result_name)));
+	return BindResult(make_uniq<BoundConstantExpression>(Value(std::move(result_name))));
 }
 
 BindResult TableFunctionBinder::BindExpression(unique_ptr<ParsedExpression> &expr_ptr, idx_t depth,

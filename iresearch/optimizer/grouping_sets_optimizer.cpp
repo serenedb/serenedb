@@ -1,7 +1,6 @@
 #include "iresearch/optimizer/grouping_sets_optimizer.hpp"
 
 #include "iresearch/common/algorithm.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/function/aggregate/distributive_functions.hpp"
 #include "iresearch/function/function_binder.hpp"
 #include "iresearch/function/scalar/generic_common.hpp"

@@ -8,7 +8,6 @@
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/operator/logical_cross_product.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/parser/constraints/foreign_key_constraint.hpp"
 #include "iresearch/parser/tableref/basetableref.hpp"
 

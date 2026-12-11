@@ -1,6 +1,5 @@
 #include "iresearch/optimizer/multi_stage_aggregate_rewriter.hpp"
 
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/optimizer/aggregate_rewrite_helper.hpp"
 #include "iresearch/optimizer/aggregate_rewrite.hpp"
 #include "iresearch/optimizer/optimizer.hpp"

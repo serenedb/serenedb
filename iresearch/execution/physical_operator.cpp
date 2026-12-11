@@ -4,7 +4,6 @@
 
 #include "iresearch/common/printer.hpp"
 #include "iresearch/common/render_tree.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/common/tree_renderer.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/execution/execution_context.hpp"

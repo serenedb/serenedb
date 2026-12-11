@@ -6,7 +6,6 @@
 #include "iresearch/planner/operator/logical_vacuum.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/catalog/permissions.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/main/client_context.hpp"
 
 #include <absl/strings/str_cat.h>

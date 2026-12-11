@@ -147,7 +147,6 @@ idx_t CSVSchema::GetRowsRead() const {
 bool CSVSchema::SchemasMatch(string &error_message, SnifferResult &sniffer_result, const string &cur_file_path,
                              bool is_minimal_sniffer) const {
 	D_ASSERT(sniffer_result.names.size() == sniffer_result.return_types.size());
-	bool match = true;
 	unordered_map<string, TypeIdxPair> current_schema;
 
 	for (idx_t i = 0; i < sniffer_result.names.size(); i++) {
@@ -196,30 +195,26 @@ bool CSVSchema::SchemasMatch(string &error_message, SnifferResult &sniffer_resul
 	// We consider it's not a match if:
 	// 1. The file misses columns that were defined in the original schema.
 	// 2. They have a column match, but the types do not match.
-	auto error = absl::StrCat("Schema mismatch between globbed files.\nMain file schema: ", file_path,
-	                          "\nCurrent file: ", cur_file_path, "\n");
-
+	string mismatches;
 	for (auto &column : columns) {
-		if (current_schema.find(column.name.GetIdentifierName()) == current_schema.end()) {
-			absl::StrAppend(&error, "Column with name: \"", column.name.GetIdentifierName(), "\" is missing\n");
-			match = false;
-		} else {
-			if (!CanWeCastIt(current_schema[column.name.GetIdentifierName()].type.id(), column.type.id())) {
-				absl::StrAppend(&error, "Column with name: \"", column.name.GetIdentifierName(),
-				                "\" is expected to have type: ", column.type.ToString(), " But has type: ",
-				                current_schema[column.name.GetIdentifierName()].type.ToString(), "\n");
-				match = false;
-			}
+		auto &name = column.name.GetIdentifierName();
+		auto entry = current_schema.find(name);
+		if (entry == current_schema.end()) {
+			absl::StrAppend(&mismatches, "Column with name: \"", name, "\" is missing\n");
+		} else if (!CanWeCastIt(entry->second.type.id(), column.type.id())) {
+			absl::StrAppend(&mismatches, "Column with name: \"", name, "\" is expected to have type: ",
+			                column.type.ToString(), " But has type: ", entry->second.type.ToString(), "\n");
 		}
 	}
-
-	// Lets suggest some potential fixes
-	absl::StrAppend(&error, "Potential Fixes \n* Consider setting union_by_name=true.\n",
-	                "* Consider setting files_to_sniff to a higher value (e.g., files_to_sniff = -1)\n");
-	if (!match) {
-		error_message = std::move(error);
+	if (mismatches.empty()) {
+		return true;
 	}
-	return match;
+	// Lets suggest some potential fixes
+	error_message = absl::StrCat("Schema mismatch between globbed files.\nMain file schema: ", file_path,
+	                             "\nCurrent file: ", cur_file_path, "\n", mismatches,
+	                             "Potential Fixes \n* Consider setting union_by_name=true.\n"
+	                             "* Consider setting files_to_sniff to a higher value (e.g., files_to_sniff = -1)\n");
+	return false;
 }
 
 } // namespace duckdb

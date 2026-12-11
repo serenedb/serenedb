@@ -15,7 +15,6 @@
 #include "iresearch/parser/tableref/basetableref.hpp"
 #include "iresearch/parser/query_node/select_node.hpp"
 #include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/parser/constraints/not_null_constraint.hpp"
 
 #include <absl/strings/str_cat.h>

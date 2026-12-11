@@ -9,8 +9,8 @@
 #include "iresearch/formats/csv_grammar.hpp"
 #include "iresearch/formats/value_parsers.hpp"
 
-#include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
+#include <absl/strings/str_replace.h>
 
 namespace duckdb {
 struct TryCastFloatingOperator {
@@ -78,20 +78,9 @@ static bool StartsWithNumericDate(string &separator, const string_t &value) {
 }
 
 string GenerateDateFormat(const string &separator, const char *format_template) {
-	const std::string_view format_specifier = format_template;
-	const auto amount_of_dashes = NumericCast<idx_t>(absl::c_count(format_specifier, '-'));
 	// All our date formats must have at least one -
-	D_ASSERT(amount_of_dashes);
-	string result;
-	result.reserve(format_specifier.size() - amount_of_dashes + (amount_of_dashes * separator.size()));
-	for (const auto &character : format_specifier) {
-		if (character == '-') {
-			result += separator;
-		} else {
-			result += character;
-		}
-	}
-	return result;
+	D_ASSERT(std::string_view(format_template).find('-') != std::string_view::npos);
+	return absl::StrReplaceAll(format_template, {{"-", separator}});
 }
 
 const StrpTimeFormat &CSVSniffer::ParsedDateFormat(const string &format_specifier) {

@@ -24,7 +24,6 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
-#include <algorithm>
 
 namespace duckdb {
 
@@ -354,12 +353,12 @@ static void WriteCopyStatement(FileSystem &fs, string &out, CopyInfo &info, Expo
 			// empty options are interpreted as TRUE
 			copy_option.second.push_back(true);
 		}
-		absl::StrAppend(&out, ", ", copy_option.first.GetIdentifierName(), " ");
+		auto &name = copy_option.first.GetIdentifierName();
 		if (copy_option.second.size() == 1) {
-			out += copy_option.second[0].ToSQLString();
+			absl::StrAppend(&out, ", ", name, " ", copy_option.second[0].ToSQLString());
 		} else {
 			// For Lists
-			absl::StrAppend(&out, "(",
+			absl::StrAppend(&out, ", ", name, " (",
 			                absl::StrJoin(copy_option.second, ", ",
 			                              [](string *list, const Value &value) { *list += value.ToSQLString(); }),
 			                ")");

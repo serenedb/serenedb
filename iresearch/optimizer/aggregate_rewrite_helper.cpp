@@ -1,6 +1,5 @@
 #include "iresearch/optimizer/aggregate_rewrite_helper.hpp"
 
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/optimizer/optimizer.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"

@@ -2,13 +2,11 @@
 
 #include "iresearch/planner/expression_iterator.hpp"
 
-#include "iresearch/original/std/sstream.hpp"
 #include "iresearch/common/printer.hpp"
 #include "iresearch/common/serializer/binary_deserializer.hpp"
 #include "iresearch/common/serializer/binary_serializer.hpp"
 #include "iresearch/common/serializer/memory_stream.hpp"
 #include "iresearch/common/stack_depth.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/common/tree_renderer.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/parser/parser.hpp"

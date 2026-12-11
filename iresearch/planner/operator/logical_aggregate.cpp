@@ -1,6 +1,5 @@
 #include "iresearch/planner/operator/logical_aggregate.hpp"
 
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/main/config.hpp"
 
 #include <absl/strings/str_cat.h>

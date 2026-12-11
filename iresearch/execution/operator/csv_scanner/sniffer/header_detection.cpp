@@ -155,8 +155,8 @@ static void ReplaceNames(vector<Identifier> &detected_names, CSVStateMachine &st
 bool CSVSniffer::DetectHeaderWithSetColumn(ClientContext &context, vector<HeaderValue> &best_header_row,
                                            const SetColumns &set_columns, CSVReaderOptions &options) {
 	bool has_header = true;
+	idx_t mismatch = 0;
 
-	string error;
 	// User set the names, we must check if they match the first row
 	// We do a +1 to check for situations where the csv file has an extra all null column
 	if (set_columns.Size() != best_header_row.size() && set_columns.Size() + 1 != best_header_row.size()) {
@@ -169,9 +169,7 @@ bool CSVSniffer::DetectHeaderWithSetColumn(ClientContext &context, vector<Header
 			return false;
 		}
 		if (best_header_row[i].value != (*set_columns.names)[i]) {
-			error = absl::StrCat("Header mismatch at position: ", i, "\nExpected name: \"",
-			                     (*set_columns.names)[i].GetIdentifierName(), "\", Actual name: \"",
-			                     best_header_row[i].value, "\".\n");
+			mismatch = i;
 			has_header = false;
 			break;
 		}
@@ -196,7 +194,9 @@ bool CSVSniffer::DetectHeaderWithSetColumn(ClientContext &context, vector<Header
 			}
 		}
 		if (!first_row_consistent) {
-			options.sniffer_user_mismatch_error += error;
+			absl::StrAppend(&options.sniffer_user_mismatch_error, "Header mismatch at position: ", mismatch,
+			                "\nExpected name: \"", (*set_columns.names)[mismatch].GetIdentifierName(),
+			                "\", Actual name: \"", best_header_row[mismatch].value, "\".\n");
 		}
 		return !first_row_consistent;
 	}

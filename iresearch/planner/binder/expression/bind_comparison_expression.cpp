@@ -9,7 +9,6 @@
 #include "iresearch/planner/expression/bound_parameter_expression.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/catalog/catalog_entry/collate_catalog_entry.hpp"
-#include "iresearch/common/string_util.hpp"
 
 #include "iresearch/function/scalar/string_functions.hpp"
 

@@ -37,7 +37,6 @@
 #include "iresearch/common/types/uuid.hpp"
 
 #include <absl/algorithm/container.h>
-#include <algorithm>
 
 namespace duckdb {
 

@@ -1,7 +1,6 @@
 #include "iresearch/planner/logical_plan_verifier.hpp"
 
 #include "iresearch/common/reference_map.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/common/unordered_map.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"

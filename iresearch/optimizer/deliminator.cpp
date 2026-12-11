@@ -14,7 +14,6 @@
 #include "iresearch/planner/table_filter.hpp"
 
 #include <absl/algorithm/container.h>
-#include <algorithm>
 
 namespace duckdb {
 

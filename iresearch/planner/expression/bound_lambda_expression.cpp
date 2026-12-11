@@ -1,5 +1,4 @@
 #include "iresearch/planner/expression/bound_lambda_expression.hpp"
-#include "iresearch/common/string_util.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>

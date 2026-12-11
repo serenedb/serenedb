@@ -10,7 +10,6 @@
 #include "iresearch/catalog/permissions.hpp"
 #include "iresearch/catalog/privileges.hpp"
 #include "iresearch/common/extension_type_info.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/database_manager.hpp"
 #include "iresearch/main/settings.hpp"

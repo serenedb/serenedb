@@ -46,7 +46,7 @@ static vector<string> GetVarcharCollationFunctions(ClientContext &context, const
 		// no collation or binary collation: skip
 		return result;
 	}
-	vector<std::string_view> splits = absl::StrSplit(collation, ".", absl::SkipEmpty());
+	vector<std::string_view> splits = absl::StrSplit(collation, '.', absl::SkipEmpty());
 	if (splits.empty()) {
 		splits.emplace_back(collation);
 	}

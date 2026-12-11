@@ -1,7 +1,6 @@
 #include "iresearch/execution/operator/helper/physical_streaming_sample.hpp"
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/random_engine.hpp"
-#include "iresearch/common/to_string.hpp"
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
 #include <magic_enum/magic_enum.hpp>

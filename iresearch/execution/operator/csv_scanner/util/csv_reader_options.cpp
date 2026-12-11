@@ -284,8 +284,6 @@ string CSVReaderOptions::ToString(const String &current_file_path) const {
 	auto &header = dialect_options.header;
 	auto &date_format = dialect_options.date_format.at(LogicalType::DATE);
 	auto &timestamp_format = dialect_options.date_format.at(LogicalType::TIMESTAMP);
-	// First the options that can either be set by the user or by the sniffer, then the ones that can only be set by
-	// the user, that might hold some general significance, and the information regarding sniffer mismatches (if any)
 	return absl::StrCat("  file = ", current_file_path.ToStdString(),
 	                    "\n  delimiter = ", delimiter.FormatValue(), " ", delimiter.FormatSet(),
 	                    "\n  quote = ", quote.FormatValue(), " ", quote.FormatSet(),

@@ -1,7 +1,6 @@
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/parser/tableref/expressionlistref.hpp"
 #include "iresearch/planner/expression_binder/insert_binder.hpp"
-#include "iresearch/common/to_string.hpp"
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/operator/logical_expression_get.hpp"

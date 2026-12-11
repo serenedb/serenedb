@@ -1,7 +1,6 @@
 #include "iresearch/execution/operator/helper/physical_set.hpp"
 
 #include "iresearch/catalog/catalog.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/connection_manager.hpp"
 #include "iresearch/main/settings.hpp"

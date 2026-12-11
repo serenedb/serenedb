@@ -94,9 +94,7 @@ constexpr std::tuple kProgressBase = std::tuple_cat(
   kProgressRole,
   std::tuple{Col<"datid">(&ProgressSnapshot::datid),
              Col<"datname">(&ProgressSnapshot::database),
-             Col<"application_name">([](const auto& s) {
-               return NonEmpty<std::string_view>(s.application_name);
-             })});
+             Col<"application_name">(&ProgressSnapshot::application_name)});
 
 const ClientNetwork* SslOf(const ProgressSnapshot& s) {
   return s.network && s.network->ssl ? s.network.get() : nullptr;

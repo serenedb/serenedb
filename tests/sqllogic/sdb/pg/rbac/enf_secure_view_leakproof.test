@@ -88,6 +88,14 @@ n
 
 connection c_esvl user=esvl_reader password=esvl_pw
 query
+SELECT count(*) AS n FROM esvl_joined WHERE j->>'a' BETWEEN 'a' AND 'z';
+----
+n
+2
+
+
+connection c_esvl user=esvl_reader password=esvl_pw
+query
 SELECT count(*) AS n FROM esvl_joined WHERE jsonin(CASE WHEN setting LIKE 'esvl_h%' THEN 'x' ELSE '1' END) IS NOT NULL;
 ----
 n
@@ -188,6 +196,45 @@ SELECT id FROM esvl_excepted WHERE a IS NOT NULL;
 ----
 id
 3
+
+
+statement ok
+CREATE SEQUENCE esvl_seq;
+
+
+statement ok
+CREATE SECURE VIEW esvl_counted AS SELECT d.id, nextval('esvl_seq') AS n FROM esvl_data d JOIN esvl_allowed a ON d.id = a.id;
+
+
+statement ok
+GRANT SELECT ON esvl_counted TO esvl_reader;
+
+
+statement ok
+GRANT USAGE ON SEQUENCE esvl_seq TO esvl_reader;
+
+
+connection c_esvl user=esvl_reader password=esvl_pw
+query
+SELECT count(*) AS n FROM esvl_counted WHERE n > 0;
+----
+n
+2
+
+
+query
+SELECT nextval('esvl_seq') AS n;
+----
+n
+3
+
+
+statement ok
+DROP VIEW esvl_counted;
+
+
+statement ok
+DROP SEQUENCE esvl_seq;
 
 
 statement ok

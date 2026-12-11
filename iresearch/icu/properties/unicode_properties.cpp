@@ -2,6 +2,9 @@
 
 #include "iresearch/icu/properties/property_data.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/charconv.h>
+#include <absl/strings/strip.h>
 #include <fast_float/fast_float.h>
 
 #include <algorithm>
@@ -249,23 +252,25 @@ std::string MungeName(std::string_view name, bool &fits) {
 	return result;
 }
 
-constexpr fast_float::parse_options kStrtoSyntax {fast_float::chars_format::general |
-                                                  fast_float::chars_format::allow_leading_plus |
-                                                  fast_float::chars_format::skip_white_space};
-
 bool ParseNumber(std::string_view text, double &value) {
-	const auto parsed = fast_float::from_chars_advanced(text.data(), text.data() + text.size(), value, kStrtoSyntax);
-	return (parsed.ec == std::errc {} || parsed.ec == std::errc::result_out_of_range) &&
-	       parsed.ptr == text.data() + text.size();
+	auto number = absl::StripLeadingAsciiWhitespace(text);
+	if (absl::ConsumePrefix(&number, "+") && number.starts_with('-')) {
+		return false;
+	}
+	const char *const end = number.data() + number.size();
+	const auto parsed = absl::from_chars(number.data(), end, value);
+	return (parsed.ec == std::errc {} || parsed.ec == std::errc::result_out_of_range) && parsed.ptr == end;
 }
 
 void ParseVersion(std::string_view text, uint8_t version[4]) {
+	constexpr fast_float::parse_options kStrtoulSyntax {fast_float::chars_format::allow_leading_plus |
+	                                                    fast_float::chars_format::skip_white_space};
 	const char *position = text.data();
 	const char *const end = text.data() + text.size();
 	uint32_t part = 0;
 	for (;;) {
 		uint64_t number = 0;
-		const auto parsed = fast_float::from_chars_advanced(position, end, number, kStrtoSyntax);
+		const auto parsed = fast_float::from_chars_advanced(position, end, number, kStrtoulSyntax);
 		if (parsed.ec == std::errc::invalid_argument) {
 			break;
 		}

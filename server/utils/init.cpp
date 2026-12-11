@@ -39,7 +39,6 @@
 #include <iresearch/utils/crash_handler.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/remap_executable.hpp>
-#include <iresearch/utils/string_utils.hpp>
 #include <string>
 #include <string_view>
 #include <yaclib/log.hpp>

@@ -659,6 +659,7 @@ Session state, and the settings PostgreSQL clients read or set when they connect
 | `max_index_keys` | Kept for PostgreSQL clients, which read it as the size of index and constraint key arrays such as `pg_index.indkey` and `pg_constraint.conkey`. | `INTEGER` | read-only | `internal` | `32` |
 | `max_parallel_workers_per_gather` | Accepted for PostgreSQL compatibility. It has no effect. | `INTEGER` | `SESSION` | `user` | `2` |
 | `regex_match_operator_semantics` | Deprecated. Whether the regular expression match operators match a part of the string (`partial`) or all of it (`full`). | `VARCHAR` | `SESSION` | `user` | `partial` |
+| `request.jwt.claims` | The claims of the token the session logged in with, as JSON (see [client authentication](../security/client_authentication.md)); empty for any other login. | `VARCHAR` | read-only | `internal` | depends on the login |
 | `role` | The current role, as `SET ROLE` sets it. `none` means the user of the session. | `VARCHAR` | `SESSION` | `user` | `none` |
 | `row_security` | Accepted for PostgreSQL compatibility. It has no effect. | `BOOLEAN` | `SESSION` | `user` | `on` |
 | `sdb_rendering` | How values in text-format results are written. `postgres` writes them as PostgreSQL does, such as `{1,2}` and `t`. `duckdb` writes them as a cast to `VARCHAR` does, such as `[1, 2]` and `true`. Binary-format results do not change, and `COPY` takes its own `RENDERING` option. | `VARCHAR` | `SESSION` | `user` | `postgres` |

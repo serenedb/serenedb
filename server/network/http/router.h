@@ -23,7 +23,6 @@
 #include <ada.h>
 
 #include <array>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <magic_enum/magic_enum.hpp>
 #include <memory>
 #include <string>
@@ -40,33 +39,29 @@ struct RouteTarget {
   SessionScope session = SessionScope::Connection;
 };
 
+struct RouteScratch {
+  std::vector<HttpParam> params;
+  std::vector<HttpParam> query;
+  std::string decoded;
+};
+
 class HttpRouter {
  public:
   void Add(HttpMethod method, std::string_view pattern,
            std::unique_ptr<HttpHandler> handler,
            SessionScope session = SessionScope::Connection);
 
-  RouteTarget Match(HttpRequest& request);
+  RouteTarget Match(HttpRequest& request, RouteScratch& scratch) const;
 
  private:
-  using PathPattern = ada::url_pattern_component<AdaRe2Provider>;
-
-  static constexpr size_t kMethods = magic_enum::enum_count<HttpMethod>();
-
-  using Handlers = std::array<RouteTarget, kMethods>;
-
-  struct Entry {
-    PathPattern path;
-    size_t handlers;
+  struct Routes {
+    std::vector<std::string> patterns;
+    std::vector<RouteTarget> targets;
+    ada::url_pattern_list<AdaRe2Provider> list;
   };
 
-  size_t HandlersOf(std::string_view pattern);
-
+  std::array<Routes, magic_enum::enum_count<HttpMethod>()> _methods;
   std::vector<std::unique_ptr<HttpHandler>> _handlers;
-  std::vector<Handlers> _methods;
-  irs::containers::FlatHashMap<std::string, size_t> _patterns;
-  irs::containers::FlatHashMap<std::string, size_t> _literal;
-  std::vector<Entry> _parameterized;
 };
 
 }  // namespace sdb::network

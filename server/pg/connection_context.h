@@ -105,6 +105,7 @@ using SideChannel =
 struct SessionIdentity {
   std::string_view user;
   std::string_view system_user;
+  std::string_view claims;
   duckdb::idx_t role = 0;
   std::string_view database;
   duckdb::idx_t database_id = 0;

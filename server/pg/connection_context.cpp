@@ -228,6 +228,9 @@ ConnectionContext::ConnectionContext(duckdb::DatabaseInstance& db,
   security.session_role = identity.role;
   security.SetCurrentRole(*this, identity.role);
   PublishSuperuser();
+  if (!identity.claims.empty()) {
+    SetSetting("request.jwt.claims", std::string{identity.claims});
+  }
   _progress->pid = _backend_pid;
   _progress->datid = static_cast<int64_t>(_database_id);
   _progress->user = _user;

@@ -90,6 +90,10 @@ class AuthConfig {
 
   std::shared_ptr<const T> Get() const { return std::atomic_load(&_live); }
 
+  uint64_t Version() const noexcept {
+    return _version.load(std::memory_order_acquire);
+  }
+
   std::string Set(std::string_view text) {
     absl::MutexLock lock{&_mutex};
     std::string error;
@@ -125,11 +129,13 @@ class AuthConfig {
 
   void Publish(T value) {
     std::atomic_store(&_live, std::make_shared<const T>(std::move(value)));
+    _version.fetch_add(1, std::memory_order_acq_rel);
   }
 
   std::string_view _what;
   Parser _parse;
   std::shared_ptr<const T> _live;
+  std::atomic<uint64_t> _version{0};
   absl::Mutex _mutex;
   std::string _path ABSL_GUARDED_BY(_mutex);
 };

@@ -1816,6 +1816,16 @@ constexpr std::pair<std::string_view, VariableDescription>
       },
     },
     {
+      "request.jwt.claims",
+      {
+        kInternalSetting,
+        LogicalTypeId::VARCHAR,
+        "Shows the claims of the token the session logged in with, as JSON.",
+        [] { return duckdb::Value{""}; },
+        nullptr,
+      },
+    },
+    {
       kDefaultTablespaceSetting,
       {
         .access = kUserSetting,

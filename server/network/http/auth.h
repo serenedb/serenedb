@@ -21,12 +21,14 @@
 #pragma once
 
 #include <cstdint>
+#include <limits>
 #include <string>
 #include <string_view>
 #include <yaclib/coro/task.hpp>
 
 #include "network/credentials.h"
 #include "network/http/common.h"
+#include "network/http/request.h"
 #include "network/pg/hba.h"
 #include "network/pg/login.h"
 
@@ -36,6 +38,7 @@ struct AuthContext {
   std::string user;
   std::string system_user;
   uint64_t role = 0;
+  std::string claims;
 
   bool operator==(const AuthContext&) const = default;
 };
@@ -45,6 +48,7 @@ struct AuthResult {
   // (401 with WWW-Authenticate).
   HttpStatus status = HttpStatus::None;
   AuthContext context;
+  int64_t valid_until = std::numeric_limits<int64_t>::max();
 };
 
 class HeaderSecrets {
@@ -77,35 +81,73 @@ class HeaderSecrets {
 
 std::string DecodeAuthorization(std::string_view authorization);
 
+std::string_view BareBearerToken(std::string_view authorization);
+
+struct Refusal {
+  HttpStatus status = HttpStatus::Unauthorized;
+  std::string body;
+  std::string headers;
+};
+
+Refusal Refuse(const pg::hba::Rule* token_rule, const HttpRequest& request,
+               bool https);
+
 template<typename Session>
-yaclib::Task<AuthResult> Authenticate(const CredentialProvider* credentials,
-                                      std::string_view authorization,
-                                      const pg::LoginPeer& peer,
-                                      std::string_view database,
-                                      pg::hba::HostLookup& host,
-                                      Session& session) {
+yaclib::Task<AuthResult> Authenticate(
+  const CredentialProvider* credentials, std::string_view authorization,
+  std::string_view anonymous_role, const pg::LoginPeer& peer,
+  std::string_view database, pg::hba::HostLookup& host, Session& session) {
   const AuthResult refused{.status = HttpStatus::Unauthorized};
   if (!credentials) {
     co_return peer.address.is_loopback() ? AuthResult{} : refused;
   }
-  const auto decoded = DecodeAuthorization(authorization);
-  const std::string_view pair = decoded;
-  const auto colon = pair.find(':');
-  if (colon == 0 || colon == std::string_view::npos) {
+  std::string decoded;
+  std::string derived_role;
+  std::string_view user;
+  std::string_view secret;
+  const auto token = BareBearerToken(authorization);
+  if (!token.empty() || authorization.empty()) {
+    const auto ruleset = pg::hba::GetHbaRuleset();
+    const auto pick = [&] {
+      return token.empty()
+               ? pg::CertRole(*ruleset, peer, database, host)
+               : pg::TokenRole(*ruleset, peer, database, host, token);
+    };
+    derived_role = ruleset->resolves_host && !peer.is_local
+                     ? co_await session.Offload(pick)
+                     : pick();
+    user = derived_role.empty() && token.empty()
+             ? anonymous_role
+             : std::string_view{derived_role};
+    secret = token;
+  } else {
+    decoded = DecodeAuthorization(authorization);
+    const std::string_view pair = decoded;
+    const auto colon = pair.find(':');
+    if (colon != std::string_view::npos) {
+      user = pair.substr(0, colon);
+      secret = pair.substr(colon + 1);
+    }
+  }
+  if (user.empty()) {
     co_return refused;
   }
-  const auto user = pair.substr(0, colon);
-  HeaderSecrets secrets{*credentials, user, pair.substr(colon + 1)};
+  HeaderSecrets secrets{*credentials, user, secret};
   auto result =
     co_await pg::Login(peer, user, database, host, secrets, session);
   const auto role = pg::ReadRoleLogin(user);
   if (result.status != pg::LoginStatus::kOk || !role.can_login) {
     co_return refused;
   }
+  const bool password = result.method == pg::hba::Method::Password ||
+                        result.method == pg::hba::Method::Md5 ||
+                        result.method == pg::hba::Method::Scram;
   co_return AuthResult{
     .context = {.user = std::string{user},
                 .system_user = std::move(result.system_user),
-                .role = role.oid},
+                .role = role.oid,
+                .claims = std::move(result.claims)},
+    .valid_until = password ? role.valid_until : result.expires,
   };
 }
 

@@ -213,11 +213,19 @@ public:
 		}
 	}
 
-	std::string_view Copy(std::string &scratch) const {
-		scratch.clear();
+	size_t Size() const {
+		size_t size = 0;
 		for (const auto piece : *this) {
-			scratch.append(AsChars(piece));
+			size += piece.size();
 		}
+		return size;
+	}
+
+	std::string_view Copy(std::string &scratch) const {
+		scratch.resize_and_overwrite(Size(), [&](char *out, size_t size) {
+			CopyTo(reinterpret_cast<uint8_t *>(out));
+			return size;
+		});
 		return scratch;
 	}
 

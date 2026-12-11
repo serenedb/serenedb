@@ -191,9 +191,19 @@ bool ConstantTimeEqual(std::span<const uint8_t> a, std::span<const uint8_t> b) {
   if (a.size() != b.size()) {
     return false;
   }
-  uint8_t diff = 0;
-  for (size_t i = 0; i < a.size(); ++i) {
+  uint64_t diff = 0;
+  size_t i = 0;
+  for (; i + sizeof(diff) <= a.size(); i += sizeof(diff)) {
+    uint64_t x;
+    uint64_t y;
+    std::memcpy(&x, a.data() + i, sizeof(x));
+    std::memcpy(&y, b.data() + i, sizeof(y));
+    diff |= x ^ y;
+    asm volatile("" : "+r"(diff));
+  }
+  for (; i < a.size(); ++i) {
     diff |= a[i] ^ b[i];
+    asm volatile("" : "+r"(diff));
   }
   return diff == 0;
 }

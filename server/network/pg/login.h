@@ -25,6 +25,7 @@
 
 #include <cstdint>
 #include <iresearch/utils/system_compiler.hpp>
+#include <limits>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -67,6 +68,7 @@ struct RoleLogin {
   uint64_t oid = 0;
   bool can_login = false;
   bool password_expired = false;
+  int64_t valid_until = std::numeric_limits<int64_t>::max();
 };
 
 RoleLogin ReadRoleLogin(std::string_view user);
@@ -85,7 +87,19 @@ struct LoginResult {
   LoginStatus status = LoginStatus::kFailed;
   hba::Method method = hba::Method::ImplicitReject;
   std::string system_user;
+  int64_t expires = std::numeric_limits<int64_t>::max();
+  std::string claims;
 };
+
+const hba::Rule* TokenRule(const hba::Ruleset& ruleset, const LoginPeer& peer,
+                           std::string_view database, hba::HostLookup& host);
+
+std::string TokenRole(const hba::Ruleset& ruleset, const LoginPeer& peer,
+                      std::string_view database, hba::HostLookup& host,
+                      std::string_view token);
+
+std::string CertRole(const hba::Ruleset& ruleset, const LoginPeer& peer,
+                     std::string_view database, hba::HostLookup& host);
 
 template<typename Secrets, typename Services>
 yaclib::Task<LoginResult> Login(const LoginPeer& peer, std::string_view user,
@@ -131,6 +145,7 @@ yaclib::Task<LoginResult> Login(const LoginPeer& peer, std::string_view user,
                    hba::CheckUserMap(rule.map, user, identity, IsRoleMember));
   };
   std::string authn_id;
+  VerifiedToken verified;
   auto status = LoginStatus::kOk;
   switch (method) {
     case Method::Trust:
@@ -187,12 +202,27 @@ yaclib::Task<LoginResult> Login(const LoginPeer& peer, std::string_view user,
       if (status != LoginStatus::kOk) {
         break;
       }
-      authn_id = co_await services.Offload(
+      verified = co_await services.Offload(
         [&] { return ValidateBearer(rule.oauth, token); });
+      authn_id = verified.identity;
       status = mapped(authn_id);
       if (status == LoginStatus::kFailed) {
         status = co_await secrets.RefuseToken(rule.oauth);
       }
+      break;
+    }
+    case Method::Jwt: {
+      std::string token;
+      status = co_await secrets.Password(token);
+      if (status != LoginStatus::kOk) {
+        break;
+      }
+      if (!token.empty()) {
+        verified = co_await services.Offload(
+          [&] { return ValidateJwt(rule.jwt, token); });
+        authn_id = verified.identity;
+      }
+      status = mapped(authn_id);
       break;
     }
     case Method::ImplicitReject:
@@ -209,12 +239,15 @@ yaclib::Task<LoginResult> Login(const LoginPeer& peer, std::string_view user,
   if (status != LoginStatus::kOk) {
     co_return LoginResult{.status = status, .method = method};
   }
+  const bool token = !verified.identity.empty();
   co_return LoginResult{
     .status = LoginStatus::kOk,
     .method = method,
     .system_user = authn_id.empty()
                      ? std::string{}
                      : absl::StrCat(hba::MethodName(method), ":", authn_id),
+    .expires = token ? verified.expires : std::numeric_limits<int64_t>::max(),
+    .claims = std::move(verified.claims),
   };
 }
 

@@ -51,15 +51,20 @@ The server reports version 8.11.0. Responses from its endpoints carry the `X-Ela
 
 ## Authentication
 
-Every request needs an `Authorization` header, from the local machine too. A request without one or with wrong credentials gets `401` with a `WWW-Authenticate: Basic` challenge.
+Every request needs credentials, from the local machine too. A request without them or with wrong ones gets `401` with a `WWW-Authenticate: Basic` challenge, and a `Bearer` one too where an `oauth` or `jwt` rule applies.
 
-The header carries a catalog role and its [password](../security/client_authentication.md#passwords), the same credentials `psql` uses, as base64 of `<role>:<password>` after any of these schemes:
+The `Authorization` header carries a catalog role and its [password](../security/client_authentication.md#passwords), the same credentials `psql` uses, as base64 of `<role>:<password>` after any of these schemes, or a token alone after `Bearer`:
 
 | Scheme | Header |
 |---|---|
 | `Basic` | `Authorization: Basic <base64 of role:password>` |
 | `ApiKey` | `Authorization: ApiKey <base64 of role:password>` |
 | `Bearer` | `Authorization: Bearer <base64 of role:password>` |
+| `Bearer` | `Authorization: Bearer <JWT>`, under an [`oauth` or `jwt` rule](../security/client_authentication.md), which maps the token to its role |
+
+Over `https://`, a client certificate a `cert` rule accepts logs in without the header, as the role it maps to. A listener started with `anonymous_role=<role>` lets a request without credentials in as that role, when a rule (`trust`) admits it.
+
+`GET /_security/_authenticate` returns the role a request runs as, with the method that admitted it as the realm (`native` for passwords and `trust`, `ldap`, `pki` for certificates, `jwt` for tokens). A request with the header `es-security-runas-user: <role>` runs as that role, as after `SET ROLE`: the login must be a member of it, otherwise the request gets `403`.
 
 A login follows the server's [client authentication rules](../security/client_authentication.md), as a `psql` login does, whatever the scheme: with the default rules `postgres` is trusted from a loopback address, which is why the examples on this page use `-u postgres:`, and every other role needs its password. A role that does not exist or has no `LOGIN`, a role whose `VALID UNTIL` has passed, a wrong password and a login a rule rejects get `401`.
 

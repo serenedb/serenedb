@@ -44,28 +44,26 @@ string BoundOrderByNode::GetOrderModifier() const {
 }
 
 string BoundOrderByNode::ToString() const {
-	std::string_view order;
-	switch (type) {
-	case OrderType::ASCENDING:
-		order = " ASC";
-		break;
-	case OrderType::DESCENDING:
-		order = " DESC";
-		break;
-	default:
-		break;
-	}
-	std::string_view nulls;
-	switch (null_order) {
-	case OrderByNullType::NULLS_FIRST:
-		nulls = " NULLS FIRST";
-		break;
-	case OrderByNullType::NULLS_LAST:
-		nulls = " NULLS LAST";
-		break;
-	default:
-		break;
-	}
+	const auto order = [&]() -> std::string_view {
+		switch (type) {
+		case OrderType::ASCENDING:
+			return " ASC";
+		case OrderType::DESCENDING:
+			return " DESC";
+		default:
+			return {};
+		}
+	}();
+	const auto nulls = [&]() -> std::string_view {
+		switch (null_order) {
+		case OrderByNullType::NULLS_FIRST:
+			return " NULLS FIRST";
+		case OrderByNullType::NULLS_LAST:
+			return " NULLS LAST";
+		default:
+			return {};
+		}
+	}();
 	return absl::StrCat(expression->ToString(), order, nulls);
 }
 

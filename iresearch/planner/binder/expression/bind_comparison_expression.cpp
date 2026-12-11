@@ -79,20 +79,19 @@ bool BoundComparisonExpression::TryBindComparison(ClientContext &context, const 
                                                   const LogicalType &right_type, LogicalType &result_type,
                                                   ExpressionType comparison_type) {
 	LogicalType res;
-	bool is_equality;
-	switch (comparison_type) {
-	case ExpressionType::COMPARE_EQUAL:
-	case ExpressionType::COMPARE_NOTEQUAL:
-	case ExpressionType::COMPARE_IN:
-	case ExpressionType::COMPARE_NOT_IN:
-	case ExpressionType::COMPARE_DISTINCT_FROM:
-	case ExpressionType::COMPARE_NOT_DISTINCT_FROM:
-		is_equality = true;
-		break;
-	default:
-		is_equality = false;
-		break;
-	}
+	const auto is_equality = [&]() -> bool {
+		switch (comparison_type) {
+		case ExpressionType::COMPARE_EQUAL:
+		case ExpressionType::COMPARE_NOTEQUAL:
+		case ExpressionType::COMPARE_IN:
+		case ExpressionType::COMPARE_NOT_IN:
+		case ExpressionType::COMPARE_DISTINCT_FROM:
+		case ExpressionType::COMPARE_NOT_DISTINCT_FROM:
+			return true;
+		default:
+			return false;
+		}
+	}();
 	if (is_equality) {
 		res = LogicalType::ForceMaxLogicalType(context, left_type, right_type);
 	} else {

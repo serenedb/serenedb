@@ -57,6 +57,20 @@ n	ids	chars
 100000	4999950000	14940000
 
 statement ok
+CALL postgres_execute('pgwt_${__DATABASE__}', 'CREATE TABLE arrs (id int, va varchar(5)[], ba char(3)[], na name[], v2 varchar[][], ia int[])');
+
+statement ok
+INSERT INTO pgwt_${__DATABASE__}.public.arrs VALUES (1, ['a', NULL, 'bc'], ['x', 'yz'], ['n1'], [['p', 'q'], ['r', NULL]], [1, 2]), (2, [], [], [], [], []), (3, NULL, NULL, NULL, NULL, NULL);
+
+query
+SELECT * FROM postgres_query('pgwt_${__DATABASE__}', 'SELECT (arrs.*)::text AS row FROM arrs ORDER BY id');
+----
+row
+(1,"{a,NULL,bc}","{""x  "",""yz ""}",{n1},"{{p,q},{r,NULL}}","{1,2}")
+(2,{},{},{},{},{})
+(3,,,,,)
+
+statement ok
 CALL postgres_execute('pgwt_${__DATABASE__}', 'CREATE TABLE textual (jb jsonb, tv tsvector, va varchar[], id int)');
 
 statement ok

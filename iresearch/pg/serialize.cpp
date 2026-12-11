@@ -813,16 +813,19 @@ struct OneDimArrayCore {
     } else {
       element_oid = ElementOID;
     }
+    const auto wire_oid = context.array_element_oid != 0
+                            ? context.array_element_oid
+                            : WireOid(element_oid);
     if (array_size == 0) {
       auto* prefix_data = context.writer->Alloc(12);
       absl::big_endian::Store32(prefix_data, /*dims*/ 0);
       absl::big_endian::Store32(prefix_data + 4, /*array_size*/ 0);
-      absl::big_endian::Store32(prefix_data + 8, WireOid(element_oid));
+      absl::big_endian::Store32(prefix_data + 8, wire_oid);
       return;
     }
     auto* prefix_data = context.writer->Alloc(20);
     absl::big_endian::Store32(prefix_data, /*dims*/ 1);
-    absl::big_endian::Store32(prefix_data + 8, WireOid(element_oid));
+    absl::big_endian::Store32(prefix_data + 8, wire_oid);
     absl::big_endian::Store32(prefix_data + 12, array_size);
     absl::big_endian::Store32(prefix_data + 16, 1);
     const bool has_null =
@@ -944,7 +947,9 @@ struct MultiDimArrayCore {
       auto* prefix_data = context.writer->Alloc(12);
       absl::big_endian::Store32(prefix_data, 0);
       absl::big_endian::Store32(prefix_data + 4, 0);
-      absl::big_endian::Store32(prefix_data + 8, WireOid(leaf_oid));
+      absl::big_endian::Store32(prefix_data + 8, context.array_element_oid != 0
+                                                   ? context.array_element_oid
+                                                   : WireOid(leaf_oid));
       return;
     }
     // 12-byte top header (ndim, flags, elemtype) followed by ndim*8 bytes of
@@ -956,7 +961,9 @@ struct MultiDimArrayCore {
                        prefix_data + 12, 0);
     absl::big_endian::Store32(prefix_data, ndim);
     absl::big_endian::Store32(prefix_data + 4, has_null ? 1 : 0);
-    absl::big_endian::Store32(prefix_data + 8, WireOid(leaf_oid));
+    absl::big_endian::Store32(prefix_data + 8, context.array_element_oid != 0
+                                                 ? context.array_element_oid
+                                                 : WireOid(leaf_oid));
   }
 };
 
@@ -2299,8 +2306,11 @@ SerializationFunction GetSerialization(const duckdb::LogicalType& type,
 
 ChunkSerializer::ChunkSerializer(std::span<const duckdb::LogicalType> types,
                                  std::span<const VarFormat> formats,
-                                 SerializationContext& context) {
+                                 SerializationContext& context,
+                                 std::span<const uint32_t> element_oids)
+  : _element_oids(element_oids.begin(), element_oids.end()) {
   SDB_ASSERT(types.size() == formats.size());
+  SDB_ASSERT(element_oids.empty() || element_oids.size() == types.size());
   _columns.reserve(types.size());
   _nodes.reserve(types.size());
   _framed.reserve(types.size());
@@ -2363,6 +2373,9 @@ void ChunkSerializer::FieldSize(const duckdb::TextColumn& column,
   auto& fields = self._fields[binding.column];
   fields.resize(count);
   const auto& serializer = self._columns[binding.column];
+  context.array_element_oid =
+    self._element_oids.empty() ? 0 : self._element_oids[binding.column];
+  absl::Cleanup reset = [&] { context.array_element_oid = 0; };
   for (duckdb::idx_t row = 0; row < count; ++row) {
     duckdb::message::Writer writer{self._scratch};
     context.writer = &writer;

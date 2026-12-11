@@ -117,8 +117,12 @@ static bool CopyRequiresText(const LogicalType &type, const PostgresType &pg_typ
 			return false;
 		}
 		auto &child_type = ListType::GetChildType(type);
-		return (child_type.id() != LogicalTypeId::LIST && pg_type.children[0].oid != irs::pg::Type2Oid(child_type)) ||
-		       CopyRequiresText(child_type, pg_type.children[0]);
+		if (child_type.id() != LogicalTypeId::LIST &&
+		    (pg_type.children[0].oid == 0 ||
+		     (child_type.id() == LogicalTypeId::STRUCT && irs::pg::Type2Oid(child_type) == irs::pg::kRecord))) {
+			return true;
+		}
+		return CopyRequiresText(child_type, pg_type.children[0]);
 	}
 	case LogicalTypeId::STRUCT: {
 		if (const auto oid = irs::pg::Type2Oid(type); oid != irs::pg::kRecord) {
@@ -139,6 +143,26 @@ static bool CopyRequiresText(const LogicalType &type, const PostgresType &pg_typ
 	default:
 		return false;
 	}
+}
+
+static uint32_t ArrayElementOid(const LogicalType &type, const PostgresType &pg_type) {
+	if (type.id() != LogicalTypeId::LIST || pg_type.children.empty()) {
+		return 0;
+	}
+	auto &child_type = ListType::GetChildType(type);
+	if (child_type.id() == LogicalTypeId::LIST) {
+		return ArrayElementOid(child_type, pg_type.children[0]);
+	}
+	return static_cast<uint32_t>(pg_type.children[0].oid);
+}
+
+vector<uint32_t> PostgresTableEntry::GetArrayElementOids() const {
+	vector<uint32_t> result;
+	result.reserve(postgres_types.size());
+	for (idx_t c = 0; c < postgres_types.size(); c++) {
+		result.push_back(ArrayElementOid(columns.GetColumn(LogicalIndex(c)).GetType(), postgres_types[c]));
+	}
+	return result;
 }
 
 PostgresCopyFormat PostgresTableEntry::GetCopyFormat(ClientContext &context) {

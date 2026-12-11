@@ -100,6 +100,7 @@ struct SerializationContext : SerializationSettings {
   std::unique_ptr<SerializationCaches> caches;
   std::vector<duckdb::RecursiveUnifiedVectorFormat> decoded;
   duckdb::idx_t decoded_begin = 0;
+  uint32_t array_element_oid = 0;
 };
 
 inline constexpr size_t kMaxMessageSize = std::numeric_limits<int32_t>::max();
@@ -176,7 +177,8 @@ class ChunkSerializer {
  public:
   ChunkSerializer(std::span<const duckdb::LogicalType> types,
                   std::span<const VarFormat> formats,
-                  SerializationContext& context);
+                  SerializationContext& context,
+                  std::span<const uint32_t> element_oids = {});
   ~ChunkSerializer();
 
   void Write(duckdb::message::Buffer& out, SerializationContext& context,
@@ -214,6 +216,7 @@ class ChunkSerializer {
   std::vector<duckdb::TextRenderedColumn> _rendered;
   duckdb::vector<duckdb::TextColumn> _text;
   std::vector<std::vector<ScratchField>> _fields;
+  std::vector<uint32_t> _element_oids;
   duckdb::TextRows _rows;
   duckdb::message::Buffer _scratch{1 << 10, 1 << 20};
 };

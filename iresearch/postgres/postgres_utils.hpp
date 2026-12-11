@@ -64,6 +64,7 @@ struct PostgresCopyState {
 	string null_byte_replacement;
 	unique_ptr<irs::pg::SerializationContext> context;
 	unique_ptr<irs::pg::ChunkSerializer> serializer;
+	vector<uint32_t> element_oids;
 	vector<int32_t> srids;
 	DataChunk wire;
 	bool header = false;

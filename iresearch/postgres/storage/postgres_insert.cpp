@@ -38,6 +38,7 @@ class PostgresInsertCopyGlobalState : public GlobalSinkState {
 public:
 	explicit PostgresInsertCopyGlobalState(ClientContext &context, PostgresTableEntry &table, PostgresCopyFormat format)
 	    : table(table), insert_count(0), format(format) {
+		copy_state.element_oids = table.GetArrayElementOids();
 	}
 
 	PostgresTableEntry &table;

@@ -460,6 +460,8 @@ PostgresType PostgresUtils::CreateEmptyPostgresType(const LogicalType &type) {
 		auto &child_type = ListType::GetChildType(type);
 		if (child_type.id() != LogicalTypeId::LIST && SupportedPostgresOid(child_type)) {
 			child_pg_type.oid = ToPostgresOid(child_type);
+		} else if (child_type.id() != LogicalTypeId::LIST && IsBuiltinType(child_type)) {
+			child_pg_type.oid = irs::pg::CatalogTypeOid(child_type);
 		}
 		result.children.push_back(std::move(child_pg_type));
 		break;

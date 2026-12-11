@@ -1052,6 +1052,38 @@ TEST(PgSerializeChunkTest, MatchesPostgresForSingleColumnCsv) {
   Compare(mode, types, chunk, {texts, texts}, 0, kRows);
 }
 
+TEST(PgSerializeChunkTest, ArraysCarryTheGivenElementOid) {
+  const std::vector<duckdb::LogicalType> types{
+    duckdb::LogicalType::LIST(duckdb::LogicalType::VARCHAR),
+    duckdb::LogicalType::LIST(duckdb::LogicalType::VARCHAR),
+    duckdb::LogicalType::LIST(
+      duckdb::LogicalType::LIST(duckdb::LogicalType::VARCHAR))};
+  duckdb::DataChunk chunk;
+  chunk.Initialize(duckdb::Allocator::DefaultAllocator(), types);
+  chunk.SetValue(0, 0, duckdb::Value::LIST({duckdb::Value("a")}));
+  chunk.SetValue(1, 0, duckdb::Value::LIST(duckdb::LogicalType::VARCHAR, {}));
+  chunk.SetValue(
+    2, 0, duckdb::Value::LIST({duckdb::Value::LIST({duckdb::Value("b")})}));
+  chunk.SetCardinality(1);
+  const std::vector<VarFormat> formats(types.size(), VarFormat::Binary);
+  const std::vector<uint32_t> element_oids{1043, 1042, 1043};
+  auto ctx = Context();
+  sdb::message::Buffer out{64, 4096};
+  irs::pg::ChunkSerializer serializer{types, formats, ctx, element_oids};
+  serializer.Write(out, ctx, chunk, 0, 1, {.field_count = true});
+  const auto bytes = Collect(out);
+  const auto element_oid = [&](size_t at) {
+    return absl::big_endian::Load32(bytes.data() + at);
+  };
+  constexpr size_t kFirst = 2;
+  constexpr size_t kEmpty = kFirst + 4 + 20 + 4 + 1;
+  constexpr size_t kNested = kEmpty + 4 + 12;
+  ASSERT_GE(bytes.size(), kNested + 4 + 12);
+  EXPECT_EQ(element_oid(kFirst + 4 + 8), 1043U);
+  EXPECT_EQ(element_oid(kEmpty + 4 + 8), 1042U);
+  EXPECT_EQ(element_oid(kNested + 4 + 8), 1043U);
+}
+
 TEST(PgSerializeChunkTest, WritesRowsWithoutColumns) {
   duckdb::DataChunk chunk;
   chunk.SetCardinality(4);

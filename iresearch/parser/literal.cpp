@@ -49,28 +49,22 @@ static uint32_t PrefixedIntegerDigitBits(const string &text) {
 	}
 }
 
-static bool ReadEightHexDigits(const char *pos, uint64_t &digits) {
-	uint64_t chars;
-	memcpy(&chars, pos, sizeof(chars));
-	if ((chars & chars >> 2 & 0x1010101010101010) != 0) {
-		return false;
-	}
-	chars = (chars & 0x0F0F0F0F0F0F0F0F) + 9 * (chars >> 6 & 0x0101010101010101);
-	chars = (chars << 4 | chars >> 8) & 0x00FF00FF00FF00FF;
-	chars = (chars << 8 | chars >> 16) & 0x0000FFFF0000FFFF;
-	digits = static_cast<uint32_t>(chars << 16 | chars >> 32);
-	return true;
-}
-
-static inline const char *ReadPrefixedDigits(const char *pos, const char *end, uint32_t digit_bits,
-                                             uint64_t &magnitude) {
+static inline const char *ReadPrefixedInteger(const char *pos, const char *end, uint32_t digit_bits,
+                                              uint64_t &magnitude) {
 	const auto unchecked_digits = static_cast<ptrdiff_t>(64 / digit_bits);
 	const char *const unchecked_end = end - pos > unchecked_digits ? pos + unchecked_digits : end;
 	uint64_t value = 0;
-	uint64_t eight;
-	while (digit_bits == 4 && unchecked_end - pos >= 8 && ReadEightHexDigits(pos, eight)) {
-		value = value << 32 | eight;
-		pos += 8;
+	for (; digit_bits == 4 && unchecked_end - pos >= 8; pos += 8) {
+		uint64_t chars;
+		memcpy(&chars, pos, sizeof(chars));
+		if ((chars & chars >> 2 & 0x1010101010101010) != 0) {
+			break;
+		}
+		chars = (chars & 0x0F0F0F0F0F0F0F0F) + 9 * (chars >> 6 & 0x0101010101010101);
+		chars = (chars << 4 | chars >> 8) & 0x00FF00FF00FF00FF;
+		chars = (chars << 8 | chars >> 16) & 0x0000FFFF0000FFFF;
+		chars = static_cast<uint32_t>(chars << 16 | chars >> 32);
+		value = value << 32 | chars;
 	}
 	for (; pos != unchecked_end; pos++) {
 		if (*pos != '_') {
@@ -88,11 +82,6 @@ static inline const char *ReadPrefixedDigits(const char *pos, const char *end, u
 	}
 	magnitude = value;
 	return pos;
-}
-
-static const char *ReadPrefixedInteger(const string &text, uint32_t digit_bits, uint64_t &magnitude) {
-	return ReadPrefixedDigits(text.data() + (text[0] == '-' ? 3 : 2), text.data() + text.size(), digit_bits,
-	                          magnitude);
 }
 
 static const char *ReadDecimalInteger(const string &text, uint64_t &magnitude) {
@@ -124,6 +113,17 @@ static bool TryMagnitudeToInt64(bool negative, uint64_t magnitude, int64_t &resu
 	}
 	result = static_cast<int64_t>(negative ? 0 - magnitude : magnitude);
 	return true;
+}
+
+static Value MagnitudeToValue(bool negative, uint64_t magnitude) {
+	int64_t value;
+	if (!TryMagnitudeToInt64(negative, magnitude, value)) {
+		return Value::HUGEINT(hugeint_t(negative ? -1 : 0, negative ? 0 - magnitude : magnitude));
+	}
+	if (value >= NumericLimits<int32_t>::Minimum() && value <= NumericLimits<int32_t>::Maximum()) {
+		return Value::INTEGER(static_cast<int32_t>(value));
+	}
+	return Value::BIGINT(value);
 }
 
 static string PrefixedIntegerToBignum(const char *begin, const char *end, uint32_t digit_bits, idx_t bit_count,
@@ -158,15 +158,12 @@ static string PrefixedIntegerToBignum(const char *begin, const char *end, uint32
 
 [[gnu::noinline]] static Value PrefixedIntegerToValue(const string &text, uint32_t digit_bits) {
 	const bool negative = text[0] == '-';
+	const char *const begin = text.data() + (negative ? 3 : 2);
 	const char *const end = text.data() + text.size();
 	uint64_t low;
-	const char *pos = ReadPrefixedInteger(text, digit_bits, low);
-	int64_t value;
-	if (pos == end && TryMagnitudeToInt64(negative, low, value)) {
-		if (value >= NumericLimits<int32_t>::Minimum() && value <= NumericLimits<int32_t>::Maximum()) {
-			return Value::INTEGER(static_cast<int32_t>(value));
-		}
-		return Value::BIGINT(value);
+	const char *pos = ReadPrefixedInteger(begin, end, digit_bits, low);
+	if (pos == end) {
+		return MagnitudeToValue(negative, low);
 	}
 	uint64_t high = 0;
 	for (; pos != end; pos++) {
@@ -190,8 +187,7 @@ static string PrefixedIntegerToBignum(const char *begin, const char *end, uint32
 	}
 	const auto rest_digits = static_cast<idx_t>(end - pos) - static_cast<idx_t>(std::count(pos, end, '_'));
 	const idx_t bit_count = 128 - static_cast<idx_t>(std::countl_zero(high)) + rest_digits * digit_bits;
-	return Value::BIGNUM(
-	    PrefixedIntegerToBignum(text.data() + (negative ? 3 : 2), end, digit_bits, bit_count, negative));
+	return Value::BIGNUM(PrefixedIntegerToBignum(begin, end, digit_bits, bit_count, negative));
 }
 
 [[gnu::noinline]] static Value WideDecimalIntegerToValue(const string &text) {
@@ -216,15 +212,7 @@ static string PrefixedIntegerToBignum(const char *begin, const char *end, uint32
 	if (ReadDecimalInteger(text, magnitude) != text.data() + text.size()) {
 		return WideDecimalIntegerToValue(text);
 	}
-	const bool negative = text[0] == '-';
-	int64_t value;
-	if (!TryMagnitudeToInt64(negative, magnitude, value)) {
-		return Value::HUGEINT(hugeint_t(negative ? -1 : 0, negative ? 0 - magnitude : magnitude));
-	}
-	if (value >= NumericLimits<int32_t>::Minimum() && value <= NumericLimits<int32_t>::Maximum()) {
-		return Value::INTEGER(static_cast<int32_t>(value));
-	}
-	return Value::BIGINT(value);
+	return MagnitudeToValue(text[0] == '-', magnitude);
 }
 
 [[gnu::noinline]] static Literal SpelledInteger(string &text, uint32_t digit_bits) {
@@ -235,7 +223,7 @@ static string PrefixedIntegerToBignum(const char *begin, const char *end, uint32
 	}
 	const char *const end = text.data() + text.size();
 	uint64_t value;
-	if (ReadPrefixedDigits(text.data() + 2, end, digit_bits, value) != end) {
+	if (ReadPrefixedInteger(text.data() + 2, end, digit_bits, value) != end) {
 		return Literal(LiteralKind::INTEGER, std::move(text));
 	}
 	Literal result(LiteralKind::INTEGER, string());
@@ -314,11 +302,14 @@ bool Literal::TryGetInt64(int64_t &result) const {
 	if (kind != LiteralKind::INTEGER) {
 		return false;
 	}
+	const bool negative = text[0] == '-';
+	const char *const end = text.data() + text.size();
 	const auto digit_bits = PrefixedIntegerDigitBits(text);
 	uint64_t magnitude;
-	const char *const pos =
-	    digit_bits != 0 ? ReadPrefixedInteger(text, digit_bits, magnitude) : ReadDecimalInteger(text, magnitude);
-	return pos == text.data() + text.size() && TryMagnitudeToInt64(text[0] == '-', magnitude, result);
+	const char *const pos = digit_bits != 0
+	                            ? ReadPrefixedInteger(text.data() + (negative ? 3 : 2), end, digit_bits, magnitude)
+	                            : ReadDecimalInteger(text, magnitude);
+	return pos == end && TryMagnitudeToInt64(negative, magnitude, result);
 }
 
 Literal Literal::Negate() const {

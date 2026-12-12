@@ -220,6 +220,18 @@ SELECT count(*) FROM t8
 ----
 5
 
+# a JSON key, a string type with an alias
+statement ok
+CREATE TABLE t8j (k JSON PRIMARY KEY, n INTEGER);
+
+statement ok
+INSERT INTO t8j VALUES ('{"a": 1}', 0);
+
+query
+INSERT INTO t8j SELECT '{"a": 1}', 1 ON CONFLICT DO UPDATE SET n = excluded.n RETURNING k, n;
+----
+{"a": 1}	1
+
 statement ok
 CREATE TABLE t8b (k VARCHAR COLLATE NOACCENT UNIQUE);
 

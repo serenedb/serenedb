@@ -43,7 +43,7 @@ Then start the server. It keeps its data in a `serenedb-data` folder in the curr
 serened
 ```
 
-Direct downloads are available on the [GitHub releases page](https://github.com/serenedb/serenedb/releases). [Installation](../installation/index.md) covers the other ways to install.
+Direct downloads are available on the [GitHub releases page](https://github.com/serenedb/serenedb/releases). [Installation](./install/index.md) covers the other ways to install.
 
 </TabItem>
 </Tabs>
@@ -70,7 +70,7 @@ SereneDB reads Parquet, CSV and JSON directly from [object storage](../data/obje
 
 <SqlLogicTest id="get-started/quick-start/example_001" hideResult />
 
-That is a real public dataset of films, read over the network in one statement. You can also skip loading and index files **in place** on S3 or disk: see [zero-ETL search over external data](../sql/indexes/inverted/external-data.md).
+That is a real public dataset of films, read over the network in one statement. You can also skip loading and index files **in place** on S3 or disk: see [zero-ETL search over external data](../search/files-and-data-lakes.md).
 
 The results on this page come from a smaller table of 12 films, so the numbers you get from the full dataset differ. To get the same results, or to work without network access, create that table instead of loading the dataset:
 
@@ -89,9 +89,9 @@ The results on this page come from a smaller table of 12 films, so the numbers y
 
 ### Generate embeddings
 
-To search by *meaning* as well as by keywords, turn each overview into an embedding vector. [`ai_embed`](../sql/functions/ai.md#ai_embed) calls an embedding model from SQL and returns a vector you store in a fixed-size `FLOAT[N]` column, with no pipeline and no separate vector service.
+To search by *meaning* as well as by keywords, turn each overview into an embedding vector. [`ai_embed`](../reference/sql/functions/ai.md#ai_embed) calls an embedding model from SQL and returns a vector you store in a fixed-size `FLOAT[N]` column, with no pipeline and no separate vector service.
 
-`ai_embed` reaches the model through a secret, which [`CREATE SECRET`](../sql/statements/create_secret/index.md) makes. For OpenAI, the secret needs only your API key:
+`ai_embed` reaches the model through a secret, which [`CREATE SECRET`](../reference/sql/statements/create-secret.md) makes. For OpenAI, the secret needs only your API key:
 
 <SqlLogicTest id="get-started/quick-start/openai_secret" hideResult />
 
@@ -99,11 +99,11 @@ Then add a column for the vectors and fill it. `text-embedding-3-small` returns 
 
 <SqlLogicTest id="get-started/quick-start/example_003" hideResult />
 
-Any OpenAI-compatible endpoint works, including a local [Ollama](https://ollama.com/) server: see [Providers](../sql/functions/ai.md#providers).
+Any OpenAI-compatible endpoint works, including a local [Ollama](https://ollama.com/) server: see [Providers](../reference/sql/functions/ai.md#providers).
 
 ### Index for full-text and vector search
 
-A single [inverted index](../sql/indexes/inverted/index.md) covers both kinds of search: a [text analyzer](../sql/indexes/inverted/text-analysis.md) over the text columns and an `ivf` index over the embedding. The index is stored with the table, beside its [columnar data](../sql/indexes/inverted/columnstore.md), so `movies` keeps serving analytical queries. Without embeddings, index the text columns only:
+A single [inverted index](../search/index.md) covers both kinds of search: a [text analyzer](../search/text-analysis.md) over the text columns and an `ivf` index over the embedding. The index is stored with the table, beside its [columnar data](../data/compression.md), so `movies` keeps serving analytical queries. Without embeddings, index the text columns only:
 
 <Tabs>
 <TabItem value="vector" label="Full-text and vector" default>
@@ -120,7 +120,7 @@ A single [inverted index](../sql/indexes/inverted/index.md) covers both kinds of
 
 ### Full-text search
 
-Query the index by name, match text with the [`@@` operator](../sql/indexes/inverted/full-text-search.md) and a query constructor like `ts_phrase`, then [rank by `BM25`](../sql/indexes/inverted/ranking.md):
+Query the index by name, match text with the [`@@` operator](../search/full-text-search.md) and a query constructor like `ts_phrase`, then [rank by `BM25`](../search/relevance.md):
 
 <SqlLogicTest id="get-started/quick-start/example_005" />
 
@@ -168,22 +168,22 @@ psql -h localhost -p 7890 -U postgres -f demo.sql
 
 Start with the concepts, then read about the search type you need:
 
-- [Inverted Index](../sql/indexes/inverted/index.md) — how it works, the query model, mixing field types in one index
-- [Text Analysis](../sql/indexes/inverted/text-analysis.md) — dictionaries, tokenizers and the index-time = query-time rule
-- [What to Index](../sql/indexes/inverted/modeling.md) — columns, expressions and JSON
+- [Inverted Index](../search/index.md) — how it works, the query model, mixing field types in one index
+- [Text Analysis](../search/text-analysis.md) — dictionaries, tokenizers and the index-time = query-time rule
+- [What to Index](../search/what-to-index.md) — columns, expressions and JSON
 
 Query types:
 
-- [Full-Text Search](../sql/indexes/inverted/full-text-search.md) — phrases, fuzzy and boolean queries with the `@@` operator
-- [Ranking](../sql/indexes/inverted/ranking.md) — BM25 and other scorers, boosting, top-K / WAND
-- [Vector Search](../sql/indexes/inverted/vector-search.md) — IVF and HNSW indexing, kNN and range search
-- [Hybrid Search](../sql/indexes/inverted/hybrid-search.md) — combine full-text filters with vector ranking
-- [Geospatial Search](../sql/indexes/inverted/geospatial-search.md) — `ST_*` predicates over GeoJSON / `GEOMETRY`
+- [Full-Text Search](../search/full-text-search.md) — phrases, fuzzy and boolean queries with the `@@` operator
+- [Ranking](../search/relevance.md) — BM25 and other scorers, boosting, top-K / WAND
+- [Vector Search](../search/vector-search.md) — IVF and HNSW indexing, kNN and range search
+- [Hybrid Search](../search/hybrid-search.md) — combine full-text filters with vector ranking
+- [Geospatial Search](../search/geospatial-search.md) — `ST_*` predicates over GeoJSON / `GEOMETRY`
 
 Going further:
 
-- [Indexing External Data](../sql/indexes/inverted/external-data.md) — search Parquet, CSV or Iceberg data without loading it
+- [Indexing External Data](../search/files-and-data-lakes.md) — search Parquet, CSV or Iceberg data without loading it
 - [S3 and S3-compatible storage](../data/object-storage/index.md) — read and write files in object storage
-- [Maintenance & Introspection](../sql/indexes/inverted/maintenance.md) — flushing, compaction and inspecting indexes
-- [Migrating from Elasticsearch](../sql/indexes/inverted/migrating-from-elasticsearch.md) — feature mapping, including aggregations
-- [AI Functions](../sql/functions/ai.md) — generate embeddings with `ai_embed`
+- [Maintenance & Introspection](../search/visibility-and-maintenance.md) — flushing, compaction and inspecting indexes
+- [Migrating from Elasticsearch](./migration/elasticsearch.md) — feature mapping, including aggregations
+- [AI Functions](../reference/sql/functions/ai.md) — generate embeddings with `ai_embed`

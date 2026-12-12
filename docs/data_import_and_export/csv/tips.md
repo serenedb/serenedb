@@ -30,7 +30,7 @@ The `types` flag can be used to override types of only certain columns by provid
 
 ## Use `COPY` When Loading Data into a Table
 
-The [`COPY` statement](../../sql/statements/copy/index.md) copies data directly into a table. The CSV reader uses the schema of the table instead of auto-detecting types from the file. This speeds up the auto-detection, and prevents mistakes from being made during auto-detection.
+The [`COPY` statement](../../reference/sql/statements/copy.md) copies data directly into a table. The CSV reader uses the schema of the table instead of auto-detecting types from the file. This speeds up the auto-detection, and prevents mistakes from being made during auto-detection.
 
 <SqlLogicTest id="data_import_and_export/csv/tips/example_004" />
 
@@ -40,7 +40,7 @@ The `union_by_name` option can be used to unify the schema of files that have di
 
 <SqlLogicTest id="data_import_and_export/csv/tips/example_005" />
 
-To load data into _an existing table_ where the table has more columns than the CSV file, you can use the [`INSERT INTO ... BY NAME` clause](../../sql/statements/insert/index.md#insert-into--by-name):
+To load data into _an existing table_ where the table has more columns than the CSV file, you can use the [`INSERT INTO ... BY NAME` clause](../../reference/sql/statements/insert.md#insert-into--by-name):
 
 <SqlLogicTest id="data_import_and_export/csv/tips/example_006" />
 

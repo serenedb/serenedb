@@ -48,7 +48,8 @@
 #include <vector>
 
 // Aggregates over OpenTelemetry metrics. Users see them in
-// docs/sql/functions/aggregates/index.md, "Counter and Histogram Aggregates".
+// docs/reference/sql/functions/aggregates.md, "Counter and Histogram
+// Aggregates".
 //
 // Each aggregate collects the rows of a group into its state, sorts them by
 // time in Finalize, and computes one result:

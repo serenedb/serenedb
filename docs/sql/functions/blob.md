@@ -16,7 +16,7 @@ This section describes functions and operators for examining and manipulating [`
 
 | Function                                           | Description                                                                                                                                                                                                                             |
 | :------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| <a href="#arg1--arg2"><code>arg1 &#124;&#124; arg2</code></a> | Concatenates two strings, lists, or blobs. A `NULL` string or blob makes the result `NULL`; a `NULL` list counts as an empty one, so a list result is `NULL` only when every input is `NULL`. See also [`concat(arg1, arg2, ...)`](../../sql/functions/text.md#concatvalue-) and [`list_concat(list1, list2, ...)`](../../sql/functions/list.md#list_concatlist_1--list_n). |
+| <a href="#arg1--arg2"><code>arg1 &#124;&#124; arg2</code></a> | Concatenates two strings, lists, or blobs. A `NULL` string or blob makes the result `NULL`; a `NULL` list counts as an empty one, so a list result is `NULL` only when every input is `NULL`. See also [`concat(arg1, arg2, ...)`](../../reference/sql/functions/text.md#concatvalue-) and [`list_concat(list1, list2, ...)`](../../sql/functions/list.md#list_concatlist_1--list_n). |
 | [`base64(blob)`](#to_base64blob)                   | Alias for `to_base64`.                                                                                                                                                                                                                  |
 | [`bit_length(blob)`](#bit_lengthblob)              | Number of bits in `blob`. |
 | [`btrim(blob, bytes)`](#btrimblob-bytes)           | Removes the bytes that occur in `bytes` from both ends of `blob`. |
@@ -51,7 +51,7 @@ This section describes functions and operators for examining and manipulating [`
 
 #### `arg1 || arg2`
 
-Concatenates two strings, lists, or blobs. A `NULL` string or blob makes the result `NULL`; a `NULL` list counts as an empty one, so a list result is `NULL` only when every input is `NULL`. See also [`concat(arg1, arg2, ...)`](../../sql/functions/text.md#concatvalue-) and [`list_concat(list1, list2, ...)`](../../sql/functions/list.md#list_concatlist_1--list_n).
+Concatenates two strings, lists, or blobs. A `NULL` string or blob makes the result `NULL`; a `NULL` list counts as an empty one, so a list result is `NULL` only when every input is `NULL`. See also [`concat(arg1, arg2, ...)`](../../reference/sql/functions/text.md#concatvalue-) and [`list_concat(list1, list2, ...)`](../../sql/functions/list.md#list_concatlist_1--list_n).
 
 <SqlLogicTest id="sql/functions/blob/string_concat_op" />
 

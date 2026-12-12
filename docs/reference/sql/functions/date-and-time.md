@@ -30,7 +30,7 @@ The functions work on these types:
 - [`TIMESTAMP` and `TIMESTAMPTZ`](../../../sql/data_types/timestamp.md): a date and a time of day. A `TIMESTAMPTZ` is a moment, shown in the [session time zone](#set-the-session-time-zone).
 - [`INTERVAL`](../../../sql/data_types/interval.md): a length of time, such as `1 month 3 days 02:00:00`.
 
-To turn values into text with a format string and back, see [date formatting](../../../sql/functions/dateformat.md).
+To turn values into text with a format string and back, see [date formatting](./date-formatting.md).
 
 ## Current date and time
 
@@ -917,7 +917,7 @@ Functions that need the parts of the value, such as `year`, `dayname` and `date_
 
 ### timetz_byte_comparable(timetz)
 
-Returns a [`UBIGINT`](../../../sql/data_types/numeric.md) that sorts `TIMETZ` values in the same order as `ORDER BY` on the values themselves. Clients receive it as a `numeric`.
+Returns a [`UBIGINT`](../types/numeric.md) that sorts `TIMETZ` values in the same order as `ORDER BY` on the values themselves. Clients receive it as a `numeric`.
 
 <SqlLogicTest id="reference/sql/functions/date-and-time/timetz_sort_key" />
 
@@ -1015,7 +1015,7 @@ The `Calendar` [setting](../../settings.md#session-and-postgresql-compatibility)
 
 ## Format and parse
 
-`strftime` writes a date or a timestamp as text, and `strptime` reads text into a timestamp. Both use format strings such as `%d/%m/%Y`, described in [Format specifiers](../../../sql/functions/dateformat.md#format-specifiers).
+`strftime` writes a date or a timestamp as text, and `strptime` reads text into a timestamp. Both use format strings such as `%d/%m/%Y`, described in [Format specifiers](./date-formatting.md#format-specifiers).
 
 Text in ISO 8601 form casts to a date or a timestamp without a format, and back:
 
@@ -1062,7 +1062,7 @@ Same as `strptime(text, format_list)`, but returns NULL when no format matches.
 
 ### Templates
 
-`to_char`, `to_date` and `to_timestamp(text, template)` read and write text with templates such as `YYYY-MM-DD`. See [Template patterns](../../../sql/functions/dateformat.md#template-patterns).
+`to_char`, `to_date` and `to_timestamp(text, template)` read and write text with templates such as `YYYY-MM-DD`. See [Template patterns](./date-formatting.md#template-patterns).
 
 ## Pause execution
 

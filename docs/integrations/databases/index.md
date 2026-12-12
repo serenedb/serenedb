@@ -10,9 +10,9 @@ SereneDB reads and writes tables in PostgreSQL and ClickHouse databases, and joi
 
 | Way | What it does | How long it lasts | Who can query the data |
 |---|---|---|---|
-| [`ATTACH`](../../sql/statements/attach/index.md) | Opens another database as a catalog of SereneDB | Until `DETACH` or a restart of the server | Superusers |
-| [`CREATE SERVER`](../../sql/statements/create_server/index.md) | Stores the connection in the catalog and opens the database as `ATTACH` does | Until `DROP SERVER`; SereneDB connects again after a restart | Roles with `USAGE` on the server |
-| [`CREATE SUBSCRIPTION`](../../sql/statements/create_subscription/index.md) | Copies PostgreSQL tables into SereneDB tables and keeps applying their changes | Until `DROP SUBSCRIPTION`, across restarts | Roles with privileges on the SereneDB tables |
+| [`ATTACH`](../../reference/sql/statements/attach.md) | Opens another database as a catalog of SereneDB | Until `DETACH` or a restart of the server | Superusers |
+| [`CREATE SERVER`](../../reference/sql/statements/create-server.md) | Stores the connection in the catalog and opens the database as `ATTACH` does | Until `DROP SERVER`; SereneDB connects again after a restart | Roles with `USAGE` on the server |
+| [`CREATE SUBSCRIPTION`](../../reference/sql/statements/create-subscription.md) | Copies PostgreSQL tables into SereneDB tables and keeps applying their changes | Until `DROP SUBSCRIPTION`, across restarts | Roles with privileges on the SereneDB tables |
 | Table functions | Read one table, or run one query in the other database | One query | Superusers |
 
 Pick the way by what you need:
@@ -36,4 +36,4 @@ A server with `iceberg_fdw` opens an Iceberg REST catalog, and you query its tab
 
 ## SereneDB databases
 
-A server with `serenedb_fdw` opens a database from the server directory of another SereneDB server, read-only. See [Read-only SereneDB databases](../../sql/statements/create_server/index.md#read-only-serenedb-databases).
+A server with `serenedb_fdw` opens a database from the server directory of another SereneDB server, read-only. See [Read-only SereneDB databases](../../reference/sql/statements/create-server.md#read-only-serenedb-databases).

@@ -10,7 +10,7 @@ split: headings
 
 # Hybrid Search with LangChain
 
-Hybrid retrieval combines a **lexical** ranking (full-text `@@` matching on the content column, scored with `BM25`) and a [**dense**](./vector-store.md#dense) ranking (vector ANN distance) into a single relevance order. Because one SereneDB [inverted index](../../sql/indexes/inverted/index.md) can cover both a text column and a vector column, the integration does this in **one** query rather than two round trips — see [Hybrid Search](../../sql/indexes/inverted/hybrid-search.md) for the SQL-level picture and [Reciprocal Rank Fusion](../../cookbook/search/reciprocal-rank-fusion.md) for the fusion maths.
+Hybrid retrieval combines a **lexical** ranking (full-text `@@` matching on the content column, scored with `BM25`) and a [**dense**](./vector-store.md#dense) ranking (vector ANN distance) into a single relevance order. Because one SereneDB [inverted index](../../search/index.md) can cover both a text column and a vector column, the integration does this in **one** query rather than two round trips — see [Hybrid Search](../../search/hybrid-search.md) for the SQL-level picture and [Reciprocal Rank Fusion](../../search/recipes/ranking/reciprocal-rank-fusion.md) for the fusion maths.
 
 Two separate concerns are configured with two separate classes, so it is clear which belongs where:
 
@@ -93,7 +93,7 @@ The query-time half: how each search windows, scores and fuses the two branches.
 | `secondary_results_weight` | `float` | `0.5` | Weight of the **lexical** branch. `NORMALIZED` and `WEIGHTED_SUM` only. |
 | `primary_top_k` | `int` | `4` | Per-branch window: rows the vector branch contributes to fusion. |
 | `secondary_top_k` | `int` | `4` | Per-branch window: rows the lexical branch contributes to fusion. |
-| `scorer` | `str` | `"BM25"` | Relevance scorer. Any [SereneDB scorer](../../sql/functions/search/scoring.md) name — `BM25`, `TFIDF`, `dfi`, … |
+| `scorer` | `str` | `"BM25"` | Relevance scorer. Any [SereneDB scorer](../../reference/sql/functions/search/scoring.md) name — `BM25`, `TFIDF`, `dfi`, … |
 | `tsquery_function` | `str` | `"plainto_tsquery"` | Query constructor: `plainto_tsquery`, `to_tsquery`, `phraseto_tsquery` or `websearch_to_tsquery`. |
 
 :::note
@@ -114,7 +114,7 @@ A `str` enum, so the raw strings `"rrf"`, `"normalized"` and `"weighted_sum"` ar
 
 ## Query shape {#query-shape}
 
-The generated SQL follows SereneDB's standard fusion patterns, see [Reciprocal Rank Fusion](../../cookbook/search/reciprocal-rank-fusion.md) — [How it works](../../cookbook/search/reciprocal-rank-fusion.md#how-it-works) for the formula, [Template](../../cookbook/search/reciprocal-rank-fusion.md#template) for the `WITH fused AS (...)` skeleton the store emits, and [Another RRF strategy: normalized scores](../../cookbook/search/reciprocal-rank-fusion.md#another-rrf-strategy-normalized-scores) for what `NORMALIZED` does.
+The generated SQL follows SereneDB's standard fusion patterns, see [Reciprocal Rank Fusion](../../search/recipes/ranking/reciprocal-rank-fusion.md) — [How it works](../../search/recipes/ranking/reciprocal-rank-fusion.md#how-it-works) for the formula, [Template](../../search/recipes/ranking/reciprocal-rank-fusion.md#template) for the `WITH fused AS (...)` skeleton the store emits, and [Another RRF strategy: normalized scores](../../search/recipes/ranking/reciprocal-rank-fusion.md#another-rrf-strategy-normalized-scores) for what `NORMALIZED` does.
 
 The store fills that skeleton in as follows:
 
@@ -122,8 +122,8 @@ The store fills that skeleton in as follows:
 | :--- | :--- |
 | Branch 1 | Lexical: `content @@ tsquery_function(...)`, ranked by `scorer` |
 | Branch 2 | Vector: the [distance strategy](./indexes.md#distancestrategy)'s operator against the query embedding |
-| Per-branch [`LIMIT`](../../cookbook/search/reciprocal-rank-fusion.md#window-size--per-branch-limit) | `secondary_top_k` for the lexical branch, `primary_top_k` for the vector one |
-| RRF [`k`](../../cookbook/search/reciprocal-rank-fusion.md#k--top-rank-weight) | `rrf_k` |
+| Per-branch [`LIMIT`](../../search/recipes/ranking/reciprocal-rank-fusion.md#window-size--per-branch-limit) | `secondary_top_k` for the lexical branch, `primary_top_k` for the vector one |
+| RRF [`k`](../../search/recipes/ranking/reciprocal-rank-fusion.md#k--top-rank-weight) | `rrf_k` |
 | Final `LIMIT` | The search's `k` |
 
 Both branches read from the combined index *by name*, and the outer query joins the base table back to project the content and metadata columns.
@@ -159,7 +159,7 @@ store.similarity_search(
 
 ## The text search dictionary {#dictionary}
 
-The lexical branch scores with `BM25`, which needs term frequencies recorded in the index. That comes from the content column's [text search dictionary](../../sql/statements/create_text_search_dictionary/index.md), created for you from the [`HybridIndexConfig`](#hybridindexconfig) in the table's schema — it has to live there, because an index in a non-`public` schema cannot resolve a dictionary from elsewhere.
+The lexical branch scores with `BM25`, which needs term frequencies recorded in the index. That comes from the content column's [text search dictionary](../../reference/sql/statements/create-text-search-dictionary/index.md), created for you from the [`HybridIndexConfig`](#hybridindexconfig) in the table's schema — it has to live there, because an index in a non-`public` schema cannot resolve a dictionary from elsewhere.
 
 Because this is settled when the index is built, changing it later means rebuilding: drop the dictionary, then re-create the index with the new config.
 
@@ -171,7 +171,7 @@ If you customize `dictionary_expression`, keep these flags in its `WITH` clause:
 | `position` | Phrase and proximity queries |
 | `norm` | The language-model scorers |
 
-See [Text Analysis](../../sql/indexes/inverted/text-analysis.md) for the available templates and options, and [Scoring](../../sql/functions/search/scoring.md) for the scorers.
+See [Text Analysis](../../search/text-analysis.md) for the available templates and options, and [Scoring](../../reference/sql/functions/search/scoring.md) for the scorers.
 
 :::note
 [`drop_table()`](./engine.md#drop_table) removes the table and its index but leaves the dictionary behind. It is created with `IF NOT EXISTS`, so recreating the table reuses it — including its old expression. Drop it by hand if you change `dictionary_expression`.
@@ -221,5 +221,5 @@ Separately, [`max_marginal_relevance_search()`](./vector-store.md#max_marginal_r
 
 - [Vector Store](./vector-store.md) — the search methods themselves
 - [Indexes and Tuning](./indexes.md#apply_hybrid_search_index) — building the combined index
-- [Hybrid Search](../../sql/indexes/inverted/hybrid-search.md) · [Ranking](../../sql/indexes/inverted/ranking.md) · [Full-Text Search](../../sql/indexes/inverted/full-text-search.md)
+- [Hybrid Search](../../search/hybrid-search.md) · [Ranking](../../search/relevance.md) · [Full-Text Search](../../search/full-text-search.md)
 - [FAQ](./faq.md)

@@ -1133,11 +1133,11 @@ def test_docs_index_lists_sections() -> None:
 
 
 def test_docs_renders_a_page_with_its_sections() -> None:
-    r = _docs_shell("sql/indexes/index.md")
+    r = _docs_shell("search/inverted-index.md")
     assert r.returncode == 0, r.stderr
-    assert "path: sql/indexes/index.md#Indexes" in r.stdout
+    assert "path: search/inverted-index.md#Indexes" in r.stdout
     assert "Sections" in r.stdout
-    assert ".docs sql/indexes/index.md#Indexes#Index_Types" in r.stdout
+    assert ".docs search/inverted-index.md#Indexes#Index_Types" in r.stdout
 
 
 def test_docs_looks_up_an_object_by_name() -> None:
@@ -1174,9 +1174,9 @@ def test_docs_number_opens_an_item_of_the_last_list() -> None:
 
 
 def test_docs_number_walks_into_a_page_section() -> None:
-    r = _docs_session(".docs sql/indexes/index.md", ".docs 1")
+    r = _docs_session(".docs search/inverted-index.md", ".docs 1")
     assert r.returncode == 0, r.stderr
-    assert r.stdout.count("path: sql/indexes/index.md#Indexes") >= 2
+    assert r.stdout.count("path: search/inverted-index.md#Indexes") >= 2
 
 
 def test_docs_all_renders_every_match() -> None:
@@ -1208,18 +1208,18 @@ def test_docs_a_directory_name_lists_its_pages() -> None:
 def test_docs_a_page_name_offers_every_page_of_that_name() -> None:
     r = _docs_shell("geometry")
     assert r.returncode == 0, r.stderr
-    assert ".docs sql/functions/geometry.md" in r.stdout
-    assert ".docs sql/data_types/geometry.md" in r.stdout
+    assert ".docs reference/sql/functions/geometry.md" in r.stdout
+    assert ".docs reference/sql/types/geometry.md" in r.stdout
 
 
 def test_docs_a_page_documenting_an_object_is_listed_once() -> None:
     r = _docs_shell("union")
     assert r.returncode == 0, r.stderr
-    page = ".docs sql/statements/create_text_search_dictionary/union.md#union"
+    page = ".docs reference/sql/statements/create-text-search-dictionary/union.md#union"
     assert r.stdout.count(page) == 1
 
 
-_SHELL_PAGE = "clients/serened-shell.md"
+_SHELL_PAGE = "reference/cli/serenedb-shell.md"
 
 
 def _docs_link(prefix: str) -> str:
@@ -1234,17 +1234,17 @@ def _docs_link(prefix: str) -> str:
 
 
 def test_docs_numbers_links_and_follows_them() -> None:
-    number = _docs_link(".docs clients/serened-psql.md")
+    number = _docs_link(".docs reference/cli/serenedb-psql.md")
     r = _docs_session(f".docs {_SHELL_PAGE}", f".docs {number}")
     assert r.returncode == 0, r.stderr
-    assert "path: clients/serened-psql.md" in r.stdout
+    assert "path: reference/cli/serenedb-psql.md" in r.stdout
 
 
 def test_docs_follows_a_link_to_the_heading_it_names() -> None:
-    number = _docs_link(".docs sql/functions/docs.md#")
+    number = _docs_link(".docs reference/sql/functions/docs.md#")
     r = _docs_session(f".docs {_SHELL_PAGE}", f".docs {number}")
     assert r.returncode == 0, r.stderr
-    assert any(line.startswith("path: sql/functions/docs.md#")
+    assert any(line.startswith("path: reference/sql/functions/docs.md#")
                and line.endswith("#The_object_catalog")
                for line in r.stdout.splitlines()), r.stdout
 
@@ -1261,7 +1261,7 @@ def test_docs_a_section_lists_its_subsections() -> None:
     assert r.returncode == 0, r.stderr
     assert ".docs sql/functions" in [line.strip()
                                      for line in r.stdout.splitlines()]
-    assert ".docs sql/functions/text.md" not in r.stdout
+    assert ".docs reference/sql/functions/text.md" not in r.stdout
 
 
 def test_docs_a_one_page_subsection_is_listed_as_its_page() -> None:
@@ -1438,12 +1438,12 @@ def test_docs_writes_no_escapes_into_an_output_file(docs_terminal,
                                                     tmp_path: Path) -> None:
     target = tmp_path / "docs.txt"
     docs_terminal.send(f".output {target}\r", until=f".output {target}")
-    docs_terminal.send(".docs sql/indexes/index.md\r",
-                       until=".docs sql/indexes/index.md")
+    docs_terminal.send(".docs search/inverted-index.md\r",
+                       until=".docs search/inverted-index.md")
     docs_terminal.send(".output\rSELECT 'writ' || 'ten' AS done;\r",
                        until="written")
     text = target.read_text()
-    assert "path: sql/indexes/index.md" in text
+    assert "path: search/inverted-index.md" in text
     assert "\x1b" not in text
 
 
@@ -1491,8 +1491,8 @@ def test_docs_contents_fit_a_narrow_terminal(narrow_docs_terminal) -> None:
 
 def test_docs_hyperlinks_do_not_widen_a_page(narrow_docs_terminal) -> None:
     out = narrow_docs_terminal.send(
-        ".docs clients/serened-psql.md#serenedb_psql#Dot_and_backslash_commands\r",
-        until=".docs clients/serened-shell.md#serenedb_shell#Dot_commands")
+        ".docs reference/cli/serenedb-psql.md#serenedb_psql#Dot_and_backslash_commands\r",
+        until=".docs reference/cli/serenedb-shell.md#serenedb_shell#Dot_commands")
     assert ("\x1b]8;;https://serenedb.com/docs/clients/serened-shell"
             "#dot-commands\x1b\\") in narrow_docs_terminal.raw
     assert "PAGER_USED" not in out
@@ -1500,9 +1500,9 @@ def test_docs_hyperlinks_do_not_widen_a_page(narrow_docs_terminal) -> None:
 
 def test_docs_hyperlinks_keep_the_sites_heading_id(docs_terminal) -> None:
     docs_terminal.send(
-        ".docs sql/functions/search/full-text.md#Full-Text_Search_Functions"
+        ".docs reference/sql/functions/search/full-text.md#Full-Text_Search_Functions"
         "#TSQUERY_Constructors#ts_all(list)\r",
-        until=".docs sql/functions/search/full-text.md"
+        until=".docs reference/sql/functions/search/full-text.md"
               "#Full-Text_Search_Functions#TSQUERY_Operators#a_&&_b")
     assert ("\x1b]8;;https://serenedb.com/docs/sql/functions/search/full-text"
             "#a--b-and\x1b\\") in docs_terminal.raw
@@ -1528,7 +1528,7 @@ def test_docs_tab_completes_names_flags_and_paths(docs_terminal) -> None:
                               ".docs --kind setting threads"),
                              (".docs --kind ty", ".docs --kind type "),
                              (".docs sql/functions/dat",
-                              "sql/functions/dateformat.md")]:
+                              "reference/sql/functions/date-formatting.md")]:
         docs_terminal.send(f"\x15{typed}", until=typed)
         docs_terminal.send("\t", until=completed)
 
@@ -1657,10 +1657,10 @@ def test_docs_number_without_a_list_fails() -> None:
 
 
 def test_docs_browses_a_section() -> None:
-    r = _docs_shell("cookbook")
+    r = _docs_shell("search")
     assert r.returncode == 0, r.stderr
-    assert "Documentation under 'cookbook'" in r.stdout
-    assert ".docs cookbook/" in r.stdout
+    assert "Documentation under 'search'" in r.stdout
+    assert ".docs search/" in r.stdout
 
 
 def test_docs_list_flag_emits_paths() -> None:
@@ -1678,7 +1678,7 @@ def test_docs_search_flag_returns_pasteable_paths() -> None:
     assert "Documentation matching 'phrase search'" in r.stdout
     first = next(line for line in r.stdout.splitlines() if line.startswith("1. "))
     assert "phrase" in first.lower(), first
-    assert re.search(r"\n +\.docs sql/", r.stdout), r.stdout
+    assert re.search(r"\n +\.docs (search|reference)/", r.stdout), r.stdout
 
 
 def test_docs_unknown_name_offers_candidates_and_fails() -> None:
@@ -1735,7 +1735,7 @@ def test_docs_answers_a_question_with_its_search_results() -> None:
     r = _docs_shell("how do I create an inverted index?")
     assert r.returncode == 0, r.stderr
     assert "Documentation matching 'how do I create an inverted index?':" in r.stdout
-    assert "sql/indexes/inverted/" in r.stdout
+    assert re.search(r"\n +\.docs search/", r.stdout), r.stdout
 
 
 def test_docs_finds_the_page_of_a_pasted_error() -> None:
@@ -1759,9 +1759,9 @@ def test_docs_question_mark_shows_the_index() -> None:
 def test_docs_opens_a_pasted_site_url() -> None:
     r = _docs_shell("https://serenedb.com/docs/sql/indexes#index-types")
     assert r.returncode == 0, r.stderr
-    assert r.stdout.startswith("path: sql/indexes/index.md#Indexes#Index_Types\n")
+    assert r.stdout.startswith("path: search/inverted-index.md#Indexes#Index_Types\n")
     site = _docs_shell("https://serenedb.com/docs/sql/functions/search/scoring")
-    assert site.stdout == _docs_shell("sql/functions/search/scoring.md").stdout
+    assert site.stdout == _docs_shell("reference/sql/functions/search/scoring.md").stdout
     assert _docs_shell("sql/functions/search/scoring").stdout == site.stdout
 
 
@@ -1785,13 +1785,13 @@ def test_docs_rejects_unknown_option() -> None:
 
 
 def test_docs_emits_no_escapes_without_a_tty() -> None:
-    r = _docs_shell("sql/functions/search/scoring.md")
+    r = _docs_shell("reference/sql/functions/search/scoring.md")
     assert r.returncode == 0, r.stderr
     assert "\x1b" not in r.stdout
 
 
 def test_docs_wraps_table_cells_instead_of_truncating() -> None:
-    r = _docs_shell("sql/functions/aggregates/index.md")
+    r = _docs_shell("reference/sql/functions/aggregates.md")
     assert r.returncode == 0, r.stderr
     assert "approx_count_distinct(x)" in r.stdout
     assert "\N{HORIZONTAL ELLIPSIS}" not in r.stdout
@@ -1801,9 +1801,9 @@ def test_docs_shell_and_psql_modes_agree_byte_for_byte() -> None:
     if not _has_docs_index():
         pytest.skip("build has no embedded documentation index")
     k = _kw()
-    shell = _run_shell(["-c", ".docs sql/indexes/index.md"])
+    shell = _run_shell(["-c", ".docs search/inverted-index.md"])
     psql = _run(["-h", k["host"], "-p", k["port"], "-U", k["user"],
-                 "-d", k["dbname"], "-c", ".docs sql/indexes/index.md"])
+                 "-d", k["dbname"], "-c", ".docs search/inverted-index.md"])
     assert shell.returncode == 0, shell.stderr
     assert psql.returncode == 0, psql.stderr
     assert shell.stdout == psql.stdout

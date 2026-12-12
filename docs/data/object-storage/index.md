@@ -42,7 +42,7 @@ The examples on this page use a bucket with two files of orders, `orders/2025-01
 
 <a id="google-cloud-storage-gcs-and-cloudflare-r2"></a>
 
-[Google Cloud Storage](../../cookbook/network_cloud_storage/gcs_import.md), [Azure Blob Storage](../../configuration/azure_credentials.md) and [files over HTTP](../../cookbook/network_cloud_storage/http_import.md) have pages of their own.
+[Google Cloud Storage](../../cookbook/network_cloud_storage/gcs_import.md), [Azure Blob Storage](./azure.md) and [files over HTTP](./http.md) have pages of their own.
 
 <a id="querying"></a>
 
@@ -76,7 +76,7 @@ A view reads the files each time a query uses it, so files added to the bucket l
 
 <SqlLogicTest id="data/object-storage/index_s3/view" />
 
-To search the files with an index, without loading them into a table, see [Indexing external data](../../sql/indexes/inverted/external-data.md).
+To search the files with an index, without loading them into a table, see [Indexing external data](../../search/files-and-data-lakes.md).
 
 ## Write files
 

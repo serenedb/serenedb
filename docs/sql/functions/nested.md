@@ -11,7 +11,7 @@ There are six [nested data types](../../sql/data_types/index.md#nested--composit
 | -------- | ----------------------------------------------- | --------------------------------------------------- |
 | `ARRAY`  | [`ARRAY` type](../../sql/data_types/array.md)   | [`ARRAY` functions](../../sql/functions/array.md)   |
 | `LIST`   | [`LIST` type](../../sql/data_types/list.md)     | [`LIST` functions](../../sql/functions/list.md)     |
-| `MAP`    | [`MAP` type](../../sql/data_types/map.md)       | [`MAP` functions](../../sql/functions/map.md)       |
-| `STRUCT` | [`STRUCT` type](../../sql/data_types/struct.md) | [`STRUCT` functions](../../sql/functions/struct.md) |
-| `TUPLE`  | [`TUPLE` type](../../sql/data_types/tuple.md)   | [`STRUCT` functions](../../sql/functions/struct.md) |
-| `UNION`  | [`UNION` type](../../sql/data_types/union.md)   | [`UNION` functions](../../sql/functions/union.md)   |
+| `MAP`    | [`MAP` type](../../reference/sql/types/map.md)       | [`MAP` functions](../../reference/sql/functions/map.md)       |
+| `STRUCT` | [`STRUCT` type](../../sql/data_types/struct.md) | [`STRUCT` functions](../../reference/sql/functions/struct.md) |
+| `TUPLE`  | [`TUPLE` type](../../sql/data_types/tuple.md)   | [`STRUCT` functions](../../reference/sql/functions/struct.md) |
+| `UNION`  | [`UNION` type](../../reference/sql/types/union.md)   | [`UNION` functions](../../reference/sql/functions/union.md)   |

@@ -15,7 +15,7 @@ The `NULL` literal is denoted with the keyword `NULL`. The `NULL` literal can be
 
 ## Integer Literals
 
-Integer literals are denoted as a sequence of one or more decimal digits. At runtime, these result in values of the `INTEGER_LITERAL` type. `INTEGER_LITERAL` types can be implicitly converted to any [fixed-width integer type](../../sql/data_types/numeric.md#fixed-width-integer-types) in which the value fits. For example, the integer literal `42` can be implicitly converted to a `TINYINT`, but the integer literal `1000` cannot be.
+Integer literals are denoted as a sequence of one or more decimal digits. At runtime, these result in values of the `INTEGER_LITERAL` type. `INTEGER_LITERAL` types can be implicitly converted to any [fixed-width integer type](../../reference/sql/types/numeric.md#fixed-width-integer-types) in which the value fits. For example, the integer literal `42` can be implicitly converted to a `TINYINT`, but the integer literal `1000` cannot be.
 
 Integer literals can also be written in hexadecimal, octal or binary notation, with the prefix `0x`, `0o` or `0b` in either case: `0xFF` is `255`, `0o17` is `15` and `0b101` is `5`. Such a literal takes the type of the decimal literal with the same value: `0x7FFF_FFFF` is an `INTEGER`, `0x8000_0000` a `BIGINT`. Every letter, digit and underscore after the prefix belongs to the literal, so `0x1G`, `0o8` and `0x1_` are errors rather than a number followed by a column alias. A string in hexadecimal or binary notation can be cast to an integer type too, e.g., `'0xFF'::INT = 255`.
 

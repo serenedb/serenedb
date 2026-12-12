@@ -85,7 +85,7 @@ A foreign server stores the connection in the catalog. It survives restarts, and
 
 <SqlLogicTest id="integrations/databases/postgresql_pgscan/create_server" />
 
-[CREATE SERVER](../../sql/statements/create_server/index.md) describes its options and privileges.
+[CREATE SERVER](../../reference/sql/statements/create-server.md) describes its options and privileges.
 
 ## LIMIT queries on remote servers {#remote-servers}
 
@@ -136,7 +136,7 @@ A change that commits on PostgreSQL after that, such as this row, arrives in the
 
 <SqlLogicTest id="integrations/databases/postgresql_pgscan/subscribed_rows" />
 
-A subscription belongs to the SereneDB database it is created in. Creating one needs the `pg_create_subscription` role and `CREATE` on that database. [CREATE SUBSCRIPTION](../../sql/statements/create_subscription/index.md) describes its options, such as `copy_data` and `binary`.
+A subscription belongs to the SereneDB database it is created in. Creating one needs the `pg_create_subscription` role and `CREATE` on that database. [CREATE SUBSCRIPTION](../../reference/sql/statements/create-subscription.md) describes its options, such as `copy_data` and `binary`.
 
 ## Keep a subscription running
 
@@ -156,7 +156,7 @@ PostgreSQL doesn't replicate schema changes. To add a column, add it to the Sere
 
 To replicate one more table, add it to the publication on PostgreSQL and create it in SereneDB. Then run `ALTER SUBSCRIPTION shop_sub REFRESH PUBLICATION`, which copies its rows.
 
-SereneDB applies each PostgreSQL transaction once. After a restart, a subscription continues from the last change it applied. A server restored from a backup starts with its subscriptions disabled, see [Restoring from a backup](../../sql/statements/create_subscription/index.md#restoring-from-a-backup).
+SereneDB applies each PostgreSQL transaction once. After a restart, a subscription continues from the last change it applied. A server restored from a backup starts with its subscriptions disabled, see [Restoring from a backup](../../reference/sql/statements/create-subscription.md#restoring-from-a-backup).
 
 While a subscription is disabled or can't connect, PostgreSQL keeps the WAL that the subscription's replication slot needs, and its disk use grows. Drop a subscription you no longer need. `DROP SUBSCRIPTION` also drops its replication slot on PostgreSQL:
 
@@ -171,6 +171,6 @@ While a subscription is disabled or can't connect, PostgreSQL keeps the WAL that
 ## See also
 
 - [Query other databases](./index.md)
-- [ATTACH and DETACH](../../sql/statements/attach/index.md)
-- [CREATE SERVER](../../sql/statements/create_server/index.md)
-- [CREATE SUBSCRIPTION](../../sql/statements/create_subscription/index.md)
+- [ATTACH and DETACH](../../reference/sql/statements/attach.md)
+- [CREATE SERVER](../../reference/sql/statements/create-server.md)
+- [CREATE SUBSCRIPTION](../../reference/sql/statements/create-subscription.md)

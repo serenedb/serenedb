@@ -39,12 +39,12 @@ Each guide shows how to install the driver, connect and run queries.
 | Client | Version | Support | Guide |
 |---|---|---|---|
 | psql | any | Full | [psql](./sql-clients/psql.md) |
-| `serenedb psql` | included in `serenedb` | Full | [serenedb psql](../clients/serened-psql.md) |
-| `serenedb shell` | included in `serenedb` | Full | [serenedb shell](../clients/serened-shell.md) |
+| `serenedb psql` | included in `serenedb` | Full | [serenedb psql](../reference/cli/serenedb-psql.md) |
+| `serenedb shell` | included in `serenedb` | Full | [serenedb shell](../reference/cli/serenedb-shell.md) |
 | DBeaver | 24.2.2 | Partial | [DBeaver](./sql-clients/dbeaver.md) |
 | DataGrip | 2024.2.2 | Partial | [DataGrip](./sql-clients/datagrip.md) |
 
-The `serenedb` binary includes two command-line clients: [`serenedb psql`](../clients/serened-psql.md) connects to a running server, and [`serenedb shell`](../clients/serened-shell.md) runs SQL locally without a server.
+The `serenedb` binary includes two command-line clients: [`serenedb psql`](../reference/cli/serenedb-psql.md) connects to a running server, and [`serenedb shell`](../reference/cli/serenedb-shell.md) runs SQL locally without a server.
 
 ## Databases
 
@@ -74,6 +74,6 @@ SereneDB queries the tables of other databases and joins them with its own. [Que
 
 PostgreSQL connections require a user name. If the startup packet omits the database name or sends an empty one, SereneDB connects to the database named after that user. An explicit database name takes precedence.
 
-Any other parameter in the startup packet, such as `search_path`, `TimeZone` or `role`, is applied as if the session ran `SET` with the user's privileges, after the user's [role defaults](../sql/statements/alter_role/index.md). A parameter the user may not set, such as a `role` the user cannot `SET ROLE` to, refuses the connection. The `options` parameter takes PostgreSQL's `-c name=value` and `--name=value` arguments, applied the same way before the other parameters.
+Any other parameter in the startup packet, such as `search_path`, `TimeZone` or `role`, is applied as if the session ran `SET` with the user's privileges, after the user's [role defaults](../reference/sql/statements/alter-role.md). A parameter the user may not set, such as a `role` the user cannot `SET ROLE` to, refuses the connection. The `options` parameter takes PostgreSQL's `-c name=value` and `--name=value` arguments, applied the same way before the other parameters.
 
 A connection keeps one paged result open at a time. A result fetched a page at a time (a portal executed with a row limit, as JDBC's `setFetchSize`, psycopg's server-side cursors and asyncpg's cursors do) is closed by any other statement run on the same connection, and its next fetch fails with SQLSTATE `22023`. Read such a result to its end before running another statement, or run the other statements on another connection.

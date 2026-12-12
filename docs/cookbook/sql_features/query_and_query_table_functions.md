@@ -21,7 +21,7 @@ Both functions only accept constant strings. For example, they allow passing in 
 
 <SqlLogicTest id="cookbook/sql_features/query_and_query_table_functions/example_001" />
 
-When combined with the [`COLUMNS` expression](../../sql/expressions/star/index.md#columns-expression), we can write very generic SQL-only macros. For example, below is a custom version of `SUMMARIZE` that computes the `min` and `max` of every column in a table:
+When combined with the [`COLUMNS` expression](../../reference/sql/expressions/star.md#columns-expression), we can write very generic SQL-only macros. For example, below is a custom version of `SUMMARIZE` that computes the `min` and `max` of every column in a table:
 
 <SqlLogicTest id="cookbook/sql_features/query_and_query_table_functions/example_002" />
 

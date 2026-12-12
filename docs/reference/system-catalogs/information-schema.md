@@ -26,9 +26,9 @@ The `email` column is declared `VARCHAR` and shows `text`: [`columns`](#columns-
 ## Query the views
 
 - Write the schema name in every query: `information_schema` is not on the default `search_path`.
-- The views describe the database you are connected to. Columns such as `table_catalog` hold its name, which [`current_catalog`](../../sql/functions/catalog.md) also returns.
-- Other databases on the server, databases attached with `ATTACH` and [temporary tables and views](#tables-tables-and-views) are not listed. A superuser finds them with [`sdb_tables()`](../../sql/functions/metadata.md#sdb_tables) and the other [`sdb_` functions](../../sql/functions/metadata.md).
-- The `sdb_` functions also show details that the views lack, such as the `CREATE TABLE` statement of a table and its number of indexes. The [catalog functions](../../sql/functions/catalog.md) return the current schema and the schemas on the search path.
+- The views describe the database you are connected to. Columns such as `table_catalog` hold its name, which [`current_catalog`](../sql/functions/catalog.md) also returns.
+- Other databases on the server, databases attached with `ATTACH` and [temporary tables and views](#tables-tables-and-views) are not listed. A superuser finds them with [`sdb_tables()`](./sdb-functions.md#sdb_tables) and the other [`sdb_` functions](./sdb-functions.md).
+- The `sdb_` functions also show details that the views lack, such as the `CREATE TABLE` statement of a table and its number of indexes. The [catalog functions](../sql/functions/catalog.md) return the current schema and the schemas on the search path.
 - The system schemas `pg_catalog` and `information_schema` are listed too. Leave them out with `WHERE table_schema NOT IN ('pg_catalog', 'information_schema')`.
 - A role sees the objects it owns or holds a privilege on, and a superuser sees all of them.
 - Some views list only the objects the role owns, such as `check_constraints`, `constraint_column_usage` and `view_table_usage`.
@@ -68,7 +68,7 @@ The same filter lists them by name:
 
 <SqlLogicTest id="reference/system-catalogs/information-schema/view_names" hideResult />
 
-The sections below group them by topic and list the columns of each in order. Five views whose names start with `_pg_` are helpers outside the SQL standard, and they are not described here. The [system table compatibility](../../compatibility/system-table-compatibility.md#information-schema) page compares each view with PostgreSQL's.
+The sections below group them by topic and list the columns of each in order. Five views whose names start with `_pg_` are helpers outside the SQL standard, and they are not described here. The [system table compatibility](./pg-catalog.md#information-schema) page compares each view with PostgreSQL's.
 
 ## Schemas, tables and views
 
@@ -92,7 +92,7 @@ SereneDB has no typed tables, so `is_typed` is `NO` and the three `user_defined_
 
 <SqlLogicTest id="reference/system-catalogs/information-schema/table_details" />
 
-Temporary tables and temporary views are left out of `tables`, `columns` and the other views. A superuser finds them with [`sdb_tables()`](../../sql/functions/metadata.md#sdb_tables) and [`sdb_views()`](../../sql/functions/metadata.md#sdb_views), in the `pg_temp` schema of the `temp` database:
+Temporary tables and temporary views are left out of `tables`, `columns` and the other views. A superuser finds them with [`sdb_tables()`](./sdb-functions.md#sdb_tables) and [`sdb_views()`](./sdb-functions.md#sdb_views), in the `pg_temp` schema of the `temp` database:
 
 <SqlLogicTest id="reference/system-catalogs/information-schema/temporary_tables" />
 
@@ -110,9 +110,9 @@ Columns: `table_catalog`, `table_schema`, `table_name`, `view_definition`, `chec
 
 One row for each column of a table or view, numbered from 1 by `ordinal_position`.
 
-- `data_type` names the type as PostgreSQL clients know it, and `udt_name` names the exact type. [Data type compatibility](../../compatibility/data-type-compatibility.md) says which PostgreSQL types SereneDB supports.
+- `data_type` names the type as PostgreSQL clients know it, and `udt_name` names the exact type. [Data type compatibility](../postgresql-compatibility/data-types.md) says which PostgreSQL types SereneDB supports.
 - `VARCHAR`, `CHAR` and `TEXT` columns show `text`. Their `character_maximum_length` is empty, since SereneDB does not enforce a declared length.
-- `character_octet_length` is 1073741824, which is 1 GB, for every text column, whatever length it declares. A text value can be longer, up to the string size in [Limits](../../configuration/limits.md). For the other types, `character_octet_length` is empty.
+- `character_octet_length` is 1073741824, which is 1 GB, for every text column, whatever length it declares. A text value can be longer, up to the string size in [Limits](../limits.md). For the other types, `character_octet_length` is empty.
 - `BIT` columns show `bit varying`, and their `character_maximum_length` is empty too: SereneDB ignores a length such as `BIT(8)`, as [Bit strings](../sql/types/binary.md#bit-strings) explains.
 - An array column shows `ARRAY`, and its `udt_name` is the name of the array type, such as `_text` for `TEXT[]`. [`element_types`](#element_types) gives the type of the elements.
 - A column of an enum, or of a struct type created with `CREATE TYPE`, shows `USER-DEFINED`, with the type's name in `udt_name`. A column declared as `STRUCT(...)` shows `record`.
@@ -368,7 +368,7 @@ Columns: `udt_catalog`, `udt_schema`, `udt_name`, `specific_catalog`, `specific_
 
 ## Privileges and roles
 
-The views below list [privileges](../../security/privileges.md) granted to or by a role the current role can act as, and those granted to `PUBLIC`. Grant a role a privilege on one table, and that table is all the role sees in `tables`:
+The views below list [privileges](../../operate/security/privileges.md) granted to or by a role the current role can act as, and those granted to `PUBLIC`. Grant a role a privilege on one table, and that table is all the role sees in `tables`:
 
 <SqlLogicTest id="reference/system-catalogs/information-schema/privileges" />
 
@@ -442,7 +442,7 @@ Columns: `role_name`
 
 ### applicable_roles
 
-The [role memberships](../../security/role_membership.md) of the roles the current role can act as. `is_grantable` is `YES` for a membership held with `ADMIN OPTION`.
+The [role memberships](../../operate/security/role-membership.md) of the roles the current role can act as. `is_grantable` is `YES` for a membership held with `ADMIN OPTION`.
 
 Columns: `grantee`, `role_name`, `is_grantable`
 
@@ -456,7 +456,7 @@ Columns: `grantee`, `role_name`, `is_grantable`
 
 ### foreign_data_wrappers
 
-The foreign data wrappers that [`CREATE SERVER`](../../sql/statements/create_server/index.md) takes:
+The foreign data wrappers that [`CREATE SERVER`](../sql/statements/create-server.md) takes:
 
 - `clickhouse_fdw`
 - `iceberg_fdw`

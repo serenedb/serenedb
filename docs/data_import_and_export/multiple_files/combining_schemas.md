@@ -52,7 +52,7 @@ Reading the two files at the same time will produce the following result set:
 
 <SqlLogicTest id="data_import_and_export/multiple_files/combining_schemas/example_004" />
 
-This is equivalent to the SQL construct [`UNION ALL`](../../sql/query_syntax/setops/index.md#union-all-bag-semantics).
+This is equivalent to the SQL construct [`UNION ALL`](../../reference/sql/select/set-operations.md#union-all-bag-semantics).
 
 ## Union by Name
 
@@ -77,7 +77,7 @@ Reading these when unifying column names **by position** results in an error –
 
 <SqlLogicTest id="data_import_and_export/multiple_files/combining_schemas/example_003" />
 
-This is equivalent to the SQL construct [`UNION ALL BY NAME`](../../sql/query_syntax/setops/index.md#union-all-by-name).
+This is equivalent to the SQL construct [`UNION ALL BY NAME`](../../reference/sql/select/set-operations.md#union-all-by-name).
 
 <DocCallout type="tip">
 Using the `union_by_name` option increases memory consumption.

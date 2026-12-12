@@ -53,7 +53,7 @@ SereneDB parallelizes the workload based on _row groups,_ i.e., groups of rows t
 The default row group size is 122,880 rows.
 Parallelism starts at the level of row groups, therefore, for a query to run on _k_ threads, it needs to scan at least _k_ \* 122,880 rows.
 
-A table's row group size is set with its [`row_group_size` option](../../sql/statements/create_table/index.md#table-options) or its database's `ROW_GROUP_SIZE`.
+A table's row group size is set with its [`row_group_size` option](../../reference/sql/statements/create-table.md#table-options) or its database's `ROW_GROUP_SIZE`.
 
 The [performance considerations when choosing `ROW_GROUP_SIZE` for Parquet files](../../data/formats/parquet.md#selecting-a-row_group_size) apply verbatim to SereneDB's own database format.
 
@@ -81,9 +81,9 @@ and are the most memory-intensive operators in relational database systems.
 The main blocking operators are the following:
 
 - _grouping:_ [`GROUP BY`](../../sql/query_syntax/groupby/index.md)
-- _joining:_ [`JOIN`](../../sql/query_syntax/from_and_join/index.md#joins)
+- _joining:_ [`JOIN`](../../reference/sql/select/joins.md#joins)
 - _sorting:_ [`ORDER BY`](../../sql/query_syntax/orderby/index.md)
-- _windowing:_ [`OVER ... (PARTITION BY ... ORDER BY ...)`](../../sql/functions/window_functions/index.md)
+- _windowing:_ [`OVER ... (PARTITION BY ... ORDER BY ...)`](../../reference/sql/functions/window.md)
 
 SereneDB supports larger-than-memory processing for all of these operators.
 
@@ -93,9 +93,9 @@ SereneDB strives to always complete workloads even if they are larger-than-memor
 That said, there are some limitations at the moment:
 
 - If multiple blocking operators appear in the same query, SereneDB may still throw an out-of-memory exception due to the complex interplay of these operators.
-- Some [aggregate functions](../../sql/functions/aggregates/index.md), such as `list()` and `string_agg()`, do not support offloading to disk.
-- [Aggregate functions that use sorting](../../sql/functions/aggregates/index.md#order-by-clause-in-aggregate-functions) are holistic, i.e., they need all inputs before the aggregation can start. As SereneDB cannot yet offload some complex intermediate aggregate states to disk, these functions can cause an out-of-memory exception when run on large datasets.
-- The [`PIVOT` operation](../../sql/statements/pivot/index.md) internally uses the `list()` function, therefore it is subject to the same limitation.
+- Some [aggregate functions](../../reference/sql/functions/aggregates.md), such as `list()` and `string_agg()`, do not support offloading to disk.
+- [Aggregate functions that use sorting](../../reference/sql/functions/aggregates.md#order-by-clause-in-aggregate-functions) are holistic, i.e., they need all inputs before the aggregation can start. As SereneDB cannot yet offload some complex intermediate aggregate states to disk, these functions can cause an out-of-memory exception when run on large datasets.
+- The [`PIVOT` operation](../../reference/sql/statements/pivot.md) internally uses the `list()` function, therefore it is subject to the same limitation.
 
 ## Profiling
 
@@ -112,13 +112,13 @@ Query plans can point to the root of performance issues. A few general direction
 
 ## Prepared Statements
 
-[Prepared statements](../../sql/query_syntax/prepared_statements.md) can improve performance when running the same query many times, but with different parameters. Every execution skips parsing, and a statement that reads only tables and inverted indexes also skips planning while those indexes are unchanged ([Plans](../../sql/query_syntax/prepared_statements.md#plans)). This is beneficial mostly for repeatedly running small queries (with a runtime of < 100ms) with different sets of parameters.
+[Prepared statements](../../reference/sql/prepared-statements.md) can improve performance when running the same query many times, but with different parameters. Every execution skips parsing, and a statement that reads only tables and inverted indexes also skips planning while those indexes are unchanged ([Plans](../../reference/sql/prepared-statements.md#plans)). This is beneficial mostly for repeatedly running small queries (with a runtime of < 100ms) with different sets of parameters.
 
 Note that it is not a primary design goal for SereneDB to quickly execute many small queries concurrently. Rather, it is optimized for running larger, less frequent queries.
 
 ## Querying Remote Files
 
-SereneDB uses synchronous IO when reading remote files. This means that each SereneDB thread can make at most one HTTP request at a time. If a query must make many small requests over the network, growing SereneDB's thread pool with [`SET GLOBAL threads`](../../sql/statements/set/index.md#threads) to larger than the total number of CPU cores (approx. 2-5 times CPU cores) can improve parallelism and performance.
+SereneDB uses synchronous IO when reading remote files. This means that each SereneDB thread can make at most one HTTP request at a time. If a query must make many small requests over the network, growing SereneDB's thread pool with [`SET GLOBAL threads`](../../reference/sql/statements/set.md#threads) to larger than the total number of CPU cores (approx. 2-5 times CPU cores) can improve parallelism and performance.
 
 ### Avoid Reading Unnecessary Data
 

@@ -42,7 +42,7 @@ Rows are compared as values, so two `NULL` fields are equal and a row containing
 
 ## `SWITCH` Expression
 
-The `SWITCH` expression is syntactic sugar for the `CASE` expression. It takes an expression, a [`MAP`](../../../sql/data_types/map.md) of values to results, and an optional default value.
+The `SWITCH` expression is syntactic sugar for the `CASE` expression. It takes an expression, a [`MAP`](../../../reference/sql/types/map.md) of values to results, and an optional default value.
 
 <SqlLogicTest id="sql/expressions/case/index/example_007" />
 

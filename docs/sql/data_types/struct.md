@@ -11,13 +11,13 @@ Conceptually, a `STRUCT` column contains an ordered list of columns called “en
 
 `STRUCT`s are typically used to nest multiple columns into a single column, and the nested column can be of any type, including other `STRUCT`s and `LIST`s.
 
-`STRUCT`s are similar to PostgreSQL's `ROW` type. The key difference is that SereneDB `STRUCT`s require the same keys in each row of a `STRUCT` column. This allows SereneDB to provide significantly improved performance by fully utilizing its vectorized execution engine, and also enforces type consistency for improved correctness. SereneDB's `row` function returns a [`TUPLE`](./tuple.md), a struct without field names, which casts to a `STRUCT` field by field, and `ROW(a INTEGER, b VARCHAR)` as a type is another way to write `STRUCT(a INTEGER, b VARCHAR)`. See an example below and the [`STRUCT` functions documentation](../../sql/functions/struct.md) for details.
+`STRUCT`s are similar to PostgreSQL's `ROW` type. The key difference is that SereneDB `STRUCT`s require the same keys in each row of a `STRUCT` column. This allows SereneDB to provide significantly improved performance by fully utilizing its vectorized execution engine, and also enforces type consistency for improved correctness. SereneDB's `row` function returns a [`TUPLE`](./tuple.md), a struct without field names, which casts to a `STRUCT` field by field, and `ROW(a INTEGER, b VARCHAR)` as a type is another way to write `STRUCT(a INTEGER, b VARCHAR)`. See an example below and the [`STRUCT` functions documentation](../../reference/sql/functions/struct.md) for details.
 
 See the [data types overview](../../sql/data_types/index.md) for a comparison between nested data types.
 
 ## Creating Structs
 
-Structs can be created using the [`struct_pack(name := expr, ...)`](../../sql/functions/struct.md) function, the equivalent array notation `{'name': expr, ...}`, using a row variable, or by casting the [tuple](./tuple.md) that the `row` function returns.
+Structs can be created using the [`struct_pack(name := expr, ...)`](../../reference/sql/functions/struct.md) function, the equivalent array notation `{'name': expr, ...}`, using a row variable, or by casting the [tuple](./tuple.md) that the `row` function returns.
 
 Create a struct using the `struct_pack` function. Note the lack of single quotes around the keys and the use of the `:=` operator:
 
@@ -57,7 +57,7 @@ Alternatively, `struct_insert` also allows adding new fields but not updating ex
 
 ## Retrieving from Structs
 
-Retrieving a value from a struct can be accomplished using dot notation, bracket notation, or through [struct functions](../../sql/functions/struct.md) like `struct_extract`.
+Retrieving a value from a struct can be accomplished using dot notation, bracket notation, or through [struct functions](../../reference/sql/functions/struct.md) like `struct_extract`.
 
 Use dot notation to retrieve the value at a key's location. In the following query, the subquery generates a struct column `a`, which we then query with `a.x`.
 
@@ -82,7 +82,7 @@ This is particularly useful when a prior operation creates a struct of unknown s
 
 <SqlLogicTest id="sql/data_types/struct/example_013" />
 
-The same can be achieved with the star notation (`*`), which additionally allows [modifications of the returned columns](../../sql/expressions/star/index.md):
+The same can be achieved with the star notation (`*`), which additionally allows [modifications of the returned columns](../../reference/sql/expressions/star.md):
 
 <SqlLogicTest id="sql/data_types/struct/example_014" />
 
@@ -194,9 +194,7 @@ The following queries return `false`:
 
 ## Updating the Schema
 
-With SereneDB it's possible to update the sub-schema of structs
-using the [`ALTER TABLE` clause](../../sql/statements/alter_table/index.md).
-Adding, dropping or renaming a struct field rewrites the stored values of the column; added fields are backfilled with `NULL`. Nested structs are addressed with a dotted path (`s.sub.field`).
+With SereneDB it's possible to update the sub-schema of structs using the [`ALTER TABLE` clause](../../reference/sql/statements/alter-table.md). Adding, dropping or renaming a struct field rewrites the stored values of the column; added fields are backfilled with `NULL`. Nested structs are addressed with a dotted path (`s.sub.field`).
 
 To follow the examples, initialize the `test` table as follows:
 
@@ -222,4 +220,4 @@ Rename field `j` of struct `s` to `v1` in table `test`:
 
 ## Functions
 
-See [Struct Functions](../../sql/functions/struct.md).
+See [Struct Functions](../../reference/sql/functions/struct.md).

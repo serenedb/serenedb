@@ -85,7 +85,7 @@ Naming is in `.clang-tidy` (clangd shows it), formatting and include order in `.
 - **A runtime choice between template arguments:** `Resolve(value, f)` over an axis from `iresearch/utils/dispatch.hpp` (a `bool`, an enum, or your own axis with `Of` and `Call`); never a hand-written switch or if-chain that calls a template. The lambda is `IRS_FORCE_INLINE` where it runs during execution (per block, doc, batch or value), plain in one-time paths such as plan building and factories.
 - **A setting:** define it in `server/query/config_variables.cpp` and document it in its group's table under All settings in `docs/reference/settings.md`.
 - **A serened flag:** `python3 tests/drivers/python/cli_help.py override --bin <build>/bin/serened` regenerates the CLI reference the docs render.
-- **What pg_catalog and information_schema support:** update `docs/compatibility/system-table-compatibility.md`; a test generated from it checks its claims.
-- **A type mapping in `server/pg/types/mapping.cpp`:** update `docs/compatibility/data-type-compatibility.md`, then run `python3 scripts/generate_pg_catalog.py`.
+- **What pg_catalog and information_schema support:** update `docs/reference/system-catalogs/pg-catalog.md`; a test generated from it checks its claims.
+- **A type mapping in `server/pg/types/mapping.cpp`:** update `docs/reference/postgresql-compatibility/data-types.md`, then run `python3 scripts/generate_pg_catalog.py`.
 - **Generated tables:** the unicode tables come from `scripts/generate_unicode_tables.py`; `server/pg/catalog/generated/` from `scripts/generate_pg_catalog.py`, which reads PostgreSQL's catalog sources in the `third_party/postgres` submodule.
 - **Anything written to disk:** [storage.md](storage.md).

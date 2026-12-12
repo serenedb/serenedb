@@ -20,4 +20,4 @@ The result of queries can also be directly exported to a CSV file:
 
 <SqlLogicTest id="cookbook/file_formats/csv_export/example_002" />
 
-For additional options, see the [`COPY` statement documentation](../../sql/statements/copy/index.md#csv-options).
+For additional options, see the [`COPY` statement documentation](../../reference/sql/statements/copy.md#csv-options).

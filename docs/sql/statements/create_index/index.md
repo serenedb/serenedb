@@ -47,7 +47,7 @@ Create an index on an expression — e.g., the sum of columns `j` and `k` from t
 | `column`     | The name of the column to be indexed.                                                                                                                                                                                                            |
 | `expression` | An expression over one or more columns of the table (see the example above). [Inverted indexes](./inverted.md) also support indexed expressions. It cannot call a temporary function. |
 | `predicate` | A `WHERE` condition that keeps only the matching rows in the index, see [Partial indexes](./inverted.md#partial-indexes). A constant predicate is evaluated when the index is created: one that holds leaves the index without a predicate, any other is stored as `false` or `NULL`. A `UNIQUE` index on a table can't have one: it fails with `partial unique indexes are not supported on a table`. Optional. |
-| `index type` | `inverted` or `btree`, which both build an inverted index, see [Indexes](../../indexes/index.md). Optional.                                                                                                                                      |
+| `index type` | `inverted` or `btree`, which both build an inverted index, see [Indexes](../../../search/inverted-index.md). Optional.                                                                                                                                      |
 | `option`     | Index option in the form of a Boolean true value (e.g., `is_cool`) or a key-value pair (e.g., `my_option = 2`). Optional.                                                                                                                        |
 
 ### Syntax
@@ -56,7 +56,7 @@ Create an index on an expression — e.g., the sum of columns `j` and `k` from t
 
 ## Inverted Indexes
 
-An index on a table is an [inverted index](../../indexes/inverted/index.md), with or without `USING inverted`, and serves full-text, [vector](../../indexes/inverted/vector-search.md) and [geospatial](../../indexes/inverted/geospatial-search.md) search as well as equality and range lookups. Its grammar adds column dictionaries, feature flags, `INCLUDE` columns and index options. See [CREATE INDEX … USING inverted](./inverted.md) for the full syntax reference.
+An index on a table is an [inverted index](../../../search/index.md), with or without `USING inverted`, and serves full-text, [vector](../../../search/vector-search.md) and [geospatial](../../../search/geospatial-search.md) search as well as equality and range lookups. Its grammar adds column dictionaries, feature flags, `INCLUDE` columns and index options. See [CREATE INDEX … USING inverted](./inverted.md) for the full syntax reference.
 
 ## `DROP INDEX`
 

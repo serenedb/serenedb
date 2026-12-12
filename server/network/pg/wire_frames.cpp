@@ -20,6 +20,7 @@
 
 #include "network/pg/wire_frames.h"
 
+#include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
@@ -79,13 +80,14 @@ bool HasNul(std::string_view value) {
 }
 
 void WriteEscaped(message::Writer& w, std::string_view value) {
-  for (auto nul = value.find('\0'); nul != std::string_view::npos;
-       nul = value.find('\0')) {
-    w.Write(value.substr(0, nul));
-    w.Write("\\x00");
-    value.remove_prefix(nul + 1);
+  auto* out = w.Alloc(value.size() + 3 * absl::c_count(value, '\0'));
+  for (const char c : value) {
+    if (c) {
+      *out++ = c;
+    } else {
+      out = absl::c_copy(std::string_view{"\\x00"}, out);
+    }
   }
-  w.Write(value);
 }
 
 IRS_FORCE_INLINE void WriteCString(message::Writer& w, std::string_view value) {

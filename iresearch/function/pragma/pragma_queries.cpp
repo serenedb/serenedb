@@ -16,10 +16,6 @@
 
 namespace duckdb {
 
-static string PragmaTableInfo(ClientContext &context, const FunctionParameters &parameters) {
-	return StringUtil::Format("SELECT * FROM pragma_table_info(%s);", SQLString(parameters.values[0].ToString()));
-}
-
 string PragmaShowTables(ClientContext &context, const string &database, const string &schema, optional_idx schema_oid) {
 	auto &config = DBConfig::GetConfig(context);
 	string where_clause = "";
@@ -123,14 +119,6 @@ string PragmaShowVariables(ClientContext &context) {
 	                          DBConfig::GetConfig(context).SystemObjectName("variables"));
 }
 
-static string PragmaDatabaseList(ClientContext &context, const FunctionParameters &parameters) {
-	return "SELECT * FROM pragma_database_list;";
-}
-
-static string PragmaCollations(ClientContext &context, const FunctionParameters &parameters) {
-	return "SELECT * FROM pragma_collations() ORDER BY 1;";
-}
-
 static string PragmaFunctionsQuery(ClientContext &context, const FunctionParameters &parameters) {
 	return StringUtil::Format("SELECT function_name AS name, upper(function_type) AS type, parameter_types AS "
 	                          "parameters, varargs, return_type, has_side_effects AS side_effects"
@@ -138,14 +126,6 @@ static string PragmaFunctionsQuery(ClientContext &context, const FunctionParamet
 	                          " WHERE function_type IN ('scalar', 'aggregate')"
 	                          " ORDER BY 1;",
 	                          DBConfig::GetConfig(context).SystemObjectName("functions"));
-}
-
-string PragmaShow(const string &table_name) {
-	return StringUtil::Format("SELECT * FROM pragma_show(%s);", SQLString(table_name));
-}
-
-static string PragmaShow(ClientContext &context, const FunctionParameters &parameters) {
-	return PragmaShow(parameters.values[0].ToString());
 }
 
 static string PragmaVersion(ClientContext &context, const FunctionParameters &parameters) {
@@ -214,16 +194,10 @@ static string PragmaUserAgent(ClientContext &context, const FunctionParameters &
 
 void PragmaQueries::RegisterFunction(BuiltinFunctions &set) {
 	set.AddFunction(PragmaFunction::PragmaCall(
-	    "table_info", PragmaTableInfo, FunctionSignature().AddPositionalOnly("table_name", LogicalType::VARCHAR)));
-	set.AddFunction(PragmaFunction::PragmaCall(
 	    "storage_info", PragmaStorageInfo, FunctionSignature().AddPositionalOnly("table_name", LogicalType::VARCHAR)));
 	set.AddFunction(PragmaFunction::PragmaStatement("show_tables", PragmaShowTables));
 	set.AddFunction(PragmaFunction::PragmaStatement("show_tables_expanded", PragmaShowTablesExpanded));
 	set.AddFunction(PragmaFunction::PragmaStatement("show_databases", PragmaShowDatabases));
-	set.AddFunction(PragmaFunction::PragmaStatement("database_list", PragmaDatabaseList));
-	set.AddFunction(PragmaFunction::PragmaStatement("collations", PragmaCollations));
-	set.AddFunction(PragmaFunction::PragmaCall(
-	    "show", PragmaShow, FunctionSignature().AddPositionalOnly("table_name", LogicalType::VARCHAR)));
 	set.AddFunction(PragmaFunction::PragmaStatement("version", PragmaVersion));
 	set.AddFunction(PragmaFunction::PragmaStatement("platform", PragmaPlatform));
 	set.AddFunction(PragmaFunction::PragmaStatement("database_size", PragmaDatabaseSize));

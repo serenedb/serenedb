@@ -109,12 +109,9 @@ postgres_lookup
 postgres_query
 postgres_scan
 postgres_scan_pushdown
-pragma_collations
 pragma_database_size
 pragma_platform
-pragma_show
 pragma_storage_info
-pragma_table_info
 pragma_user_agent
 pragma_version
 query
@@ -157,11 +154,9 @@ repeat
 repeat_row
 repl_src
 scan_arrow_ipc
-sdb_approx_database_count
 sdb_available_metrics
 sdb_catalog_sets
 sdb_columns
-sdb_connection_count
 sdb_constraints
 sdb_coordinate_systems
 sdb_databases

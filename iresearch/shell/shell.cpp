@@ -1241,14 +1241,14 @@ SuccessState ShellState::ExecuteSQL(const string &zSql) {
 vector<string> ShellState::TableColumnList(const char *zTab) {
 	vector<string> result;
 
-	auto zSql = StringUtil::Format("PRAGMA table_info=%s", SQLString(zTab));
+	auto zSql = StringUtil::Format("DESCRIBE %s", zTab);
 	auto &con = *conn;
 	auto query_result = con.Query(zSql);
 	if (query_result->HasError()) {
 		return result;
 	}
 	for (auto &row : *query_result) {
-		result.push_back(row.GetValue<string>(1));
+		result.push_back(row.GetValue<string>(0));
 	}
 	return result;
 }
@@ -2247,10 +2247,11 @@ bool ShellState::DisplaySchemas(const vector<string> &args) {
 	// by default the stored SQL is pretty-printed through the SQL formatter function
 	// (unless --no-indent/--no-format was passed)
 	if (bFormat) {
-		sSelect += StringUtil::Format("SELECT %s(sql) FROM sqlite_master WHERE ",
-		                              duckdb::DBConfig::GetConfig(*conn->context).SystemObjectName("format_sql"));
+		sSelect += StringUtil::Format("SELECT %s(sql) FROM %s WHERE ",
+		                              duckdb::DBConfig::GetConfig(*conn->context).SystemObjectName("format_sql"),
+		                              SchemaObjectsSQL());
 	} else {
-		sSelect += "SELECT sql FROM sqlite_master WHERE ";
+		sSelect += StringUtil::Format("SELECT sql FROM %s WHERE ", SchemaObjectsSQL());
 	}
 	if (zName) {
 		auto zQarg = StringUtil::Format("%s", SQLString(zName));
@@ -2607,11 +2608,7 @@ SELECT DISTINCT display_name FROM disambiguated ORDER BY display_name
 		                       config.SystemObjectName("tables"), schema_filter_str, config.SystemObjectName("views"),
 		                       schema_filter_str, name_filter);
 	} else {
-		// For indexes, use the original SQLite approach
-		s = R"(
-SELECT name FROM
-sqlite_schema
-WHERE type='index' AND tbl_name LIKE ?1)";
+		s = StringUtil::Format("SELECT name FROM %s WHERE type='index' AND tbl_name LIKE ?1", SchemaObjectsSQL());
 	}
 
 	auto &con = *conn;
@@ -2690,11 +2687,22 @@ SuccessState ShellState::ChangeDirectory(const string &path) {
 	return SuccessState::SUCCESS;
 }
 
+string ShellState::SchemaObjectsSQL() const {
+	auto &config = duckdb::DBConfig::GetConfig(*conn->context);
+	return StringUtil::Format(
+	    "(SELECT 'table' AS type, schema_name AS sname, table_name AS name, table_name AS tbl_name, sql FROM %s "
+	    "UNION ALL SELECT 'view', schema_name, view_name, view_name, sql FROM %s "
+	    "UNION ALL SELECT 'index', schema_name, index_name, table_name, sql FROM %s) schema_objects",
+	    config.SystemObjectName("tables"), config.SystemObjectName("views"), config.SystemObjectName("indexes"));
+}
+
 SuccessState ShellState::ShowDatabases() {
 	OpenDB();
 
 	auto &con = *conn;
-	auto query_result = con.Query("SELECT name, file FROM pragma_database_list");
+	auto query_result = con.Query(StringUtil::Format(
+	    "SELECT database_name, path FROM %s() WHERE NOT internal ORDER BY database_oid",
+	    duckdb::DBConfig::GetConfig(*conn->context).SystemObjectName("databases")));
 	if (query_result->HasError()) {
 		PrintDatabaseError(query_result->GetError());
 		return SuccessState::FAILURE;

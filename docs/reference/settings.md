@@ -339,15 +339,12 @@ A table compresses its text columns in segments of about twice its block size.
 
 | PRAGMA | Table function or view | What it does |
 | --- | --- | --- |
-| `PRAGMA database_list` | `pragma_database_list` | Lists the databases with their oids and the folders that hold their tables. |
 | `PRAGMA show_databases` |  | Lists the databases, the same as [`SHOW DATABASES`](../sql/statements/show.md#show-databases). |
 | `PRAGMA show_tables` |  | Lists the tables and views of the current schema. |
 | `PRAGMA show_tables_expanded` |  | Lists the tables and views of every schema with their columns and types. |
-| `PRAGMA table_info('name')` | `pragma_table_info('name')` | Lists the columns of a table or view. |
 | `PRAGMA storage_info('name')` | `pragma_storage_info('name')` | Lists the segments a table stores its columns in, with their compression. |
 | `PRAGMA database_size` | `pragma_database_size()` | Returns the size of each database. |
 | `PRAGMA functions` |  | Lists every function with its parameters and return type. |
-| `PRAGMA collations` | `pragma_collations()` | Lists the collations. |
 | `PRAGMA version` | `pragma_version()` | Returns the SereneDB release and the commit it was built from. |
 | `PRAGMA platform` | `pragma_platform()` | Returns the platform the server was built for: `linux_amd64` or `linux_arm64`. |
 | `PRAGMA user_agent` | `pragma_user_agent()` | Returns the user agent of the server's HTTP requests, in the form `serenedb/<release>(<platform>) cpp`. |
@@ -373,22 +370,18 @@ In a `FROM` clause, the names of the second column return the same rows as their
 
 A superuser is needed for these `PRAGMA` statements and their table functions:
 
-- `PRAGMA database_list`, `PRAGMA database_size` and `PRAGMA show_databases`
+- `PRAGMA database_size` and `PRAGMA show_databases`
 - `PRAGMA show_tables`, `PRAGMA show_tables_expanded` and `PRAGMA storage_info`
-- `PRAGMA functions` and `PRAGMA collations`
+- `PRAGMA functions`
 
-The same holds for `PRAGMA add_parquet_key`. `PRAGMA table_info`, `PRAGMA version` and the statements that turn a feature on or off work for any role.
+The same holds for `PRAGMA add_parquet_key`. `PRAGMA version` and the statements that turn a feature on or off work for any role.
 
 <a id="schema-information"></a>
 <a id="show-databases"></a>
 
 ### Databases
 
-`PRAGMA database_list` lists the databases. `seq` is the oid of a database, and `file` the `segments` folder of its tablespace, which holds its tables:
-
-<SqlLogicTest id="reference/settings/pragma_database_list" />
-
-`PRAGMA show_databases` lists their names:
+`PRAGMA show_databases` lists the names of the databases:
 
 <SqlLogicTest id="reference/settings/pragma_show_databases" />
 
@@ -404,28 +397,15 @@ The same holds for `PRAGMA add_parquet_key`. `PRAGMA table_info`, `PRAGMA versio
 
 <SqlLogicTest id="reference/settings/pragma_show_tables_expanded" />
 
-`PRAGMA table_info` returns one row per column of a table or view:
-
-<SqlLogicTest id="reference/settings/pragma_table_info" />
-
-| Column | Type | Description |
-| --- | --- | --- |
-| `cid` | `INTEGER` | The position of the column, from 0. |
-| `name` | `VARCHAR` | The name of the column. |
-| `type` | `VARCHAR` | The type of the column. |
-| `notnull` | `BOOLEAN` | Whether the column is `NOT NULL`. |
-| `dflt_value` | `VARCHAR` | The default of the column, or `NULL` when it has none. |
-| `pk` | `BOOLEAN` | Whether the column is part of the primary key. |
-
 ### Functions and collations
 
 `PRAGMA functions` lists every function with its parameters and return type:
 
 <SqlLogicTest id="reference/settings/pragma_functions" hideResult />
 
-`pragma_collations()` returns the names of the collations:
+`pg_collation` lists the collations:
 
-<SqlLogicTest id="reference/settings/pragma_collations" />
+<SqlLogicTest id="reference/settings/pg_collation" />
 
 ### Storage information
 

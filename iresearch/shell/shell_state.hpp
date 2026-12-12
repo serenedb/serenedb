@@ -438,6 +438,7 @@ public:
 	void AddError();
 
 	SuccessState ExecuteSQL(const string &zSql);
+	string SchemaObjectsSQL() const;
 	void RunSchemaDumpQuery(const string &zQuery);
 	void RunTableDumpQuery(const string &zSelect);
 	void OpenDB();

@@ -851,16 +851,6 @@ SET default_block_size = 16384;
 statement ok
 RESET default_block_size;
 
-# DOCS_TEST: pragma_database_list
-
-# DOCS_TEST_BODY
-
-query
-PRAGMA database_list;
-----
-seq	name	file
-<slt:ignore>	postgres	<slt:ignore>
-
 # DOCS_TEST: pragma_show_databases
 
 # DOCS_TEST_RAW
@@ -906,18 +896,6 @@ PRAGMA show_tables_expanded;
 database	schema	name	column_names	column_types	temporary
 <slt:ignore>	public	items	{id,name,price}	{INTEGER,VARCHAR,"DECIMAL(10,2)"}	f
 
-# DOCS_TEST: pragma_table_info
-
-# DOCS_TEST_BODY
-
-query
-PRAGMA table_info('items');
-----
-cid	name	type	notnull	dflt_value	pk
-0	id	INTEGER	t	NULL	t
-1	name	VARCHAR	t	NULL	f
-2	price	DECIMAL(10,2)	f	0	f
-
 # DOCS_TEST: catalog_error
 
 # DOCS_TEST_BODY
@@ -949,13 +927,13 @@ RESET SESSION catalog_error_max_schemas;
 statement ok
 PRAGMA functions;
 
-# DOCS_TEST: pragma_collations
+# DOCS_TEST: pg_collation
 
 # DOCS_TEST_BODY
 
 query
 SELECT collname
-FROM pragma_collations()
+FROM pg_collation
 WHERE collname LIKE 'no%'
 ORDER BY collname;
 ----

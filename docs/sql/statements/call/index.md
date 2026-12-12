@@ -21,7 +21,7 @@ Invoke the 'sdb_functions' table function:
 <SqlLogicTest id="sql/statements/call/index/example_001" />
 
 
-Invoke the 'pragma_table_info' table function:
+Invoke the 'range' table function:
 
 <SqlLogicTest id="sql/statements/call/index/example_002" />
 

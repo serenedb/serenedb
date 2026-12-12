@@ -20,7 +20,7 @@ CREATE VIEW test.v (b,c) AS SELECT * FROM test.t;
 
 # check the view info
 query rowsort view_info
-PRAGMA table_info('test.v')
+DESCRIBE test.v
 ----
 
 statement ok

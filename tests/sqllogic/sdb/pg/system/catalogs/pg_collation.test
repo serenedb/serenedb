@@ -90,14 +90,6 @@ dangling
 
 
 query
-SELECT (SELECT count(*) FROM pg_collation) - 3 = (SELECT count(*) FROM pragma_collations()) AS every_duckdb_collation,
-       (SELECT count(*) FROM pg_collation WHERE oid >= 17384 AND collname NOT IN (SELECT collname FROM pragma_collations())) AS unknown
-----
-every_duckdb_collation	unknown
-t	0
-
-
-query
 SELECT collname, collnamespace::regnamespace::text AS nsp, collprovider, collisdeterministic, collcollate, collctype, colllocale
 FROM pg_collation
 WHERE collname IN ('nocase', 'noaccent', 'nfc', 'de')

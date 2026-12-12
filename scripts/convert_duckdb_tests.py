@@ -111,6 +111,13 @@ AREAS = [
     ("copy/parquet/parquet_debug_use_openssl.test", "drop", "DuckDB's deprecated Parquet options, which serened doesn't take"),
     ("copy/parquet/dictionary_compression_ratio_threshold.test", "drop",
      "DuckDB's deprecated Parquet options, which serened doesn't take"),
+    *((rel, "drop", "DuckDB's listings that serened covers otherwise: pragma_table_info (DESCRIBE), PRAGMA database_list, "
+                    "sqlite_master, duckdb_connection_count and duckdb_approx_database_count")
+      for rel in ("pragma/test_table_info.test", "pragma/test_table_info_quoted_names.test",
+                  "pragma/test_table_info_many_columns.test_slow", "pragma/test_pragma_database_list.test",
+                  "table_function/sqlite_master*.test", "function/generic/test_connection_count.test",
+                  "function/generic/test_approx_database_count.test", "attach/attach_table_info.test",
+                  "issues/rigger/test_491.test")),
     ("window/test_window_filtered_count.test_slow", "sdb",
      "the fork's running count of a filtered frame: DuckDB 2.0.1 counts row by row, past the file's max_execution_time"),
     ("storage/*", "pg duck", "our tables' storage: what a restart replays from our log, what a checkpoint writes"),
@@ -210,7 +217,7 @@ DATABASE_OPTIONS = {"block_size": "BLOCK_SIZE", "row_group_size": "ROW_GROUP_SIZ
 CREATE_INDEX = re.compile(r"\bCREATE\s+(?:UNIQUE\s+)?INDEX\b", re.I)
 ART_INDEX = re.compile(r"(\bCREATE\s+(?:UNIQUE\s+)?INDEX\b[^;]*?)\s+USING\s+ART\b", re.I | re.S)
 SYSTEM_FUNCTIONS = re.compile(
-    r"\b(truncate_|parse_)?duckdb_(approx_database_count|available_metrics|catalog_sets|columns|connection_count|constraints|"
+    r"\b(truncate_|parse_)?duckdb_(available_metrics|catalog_sets|columns|constraints|"
     r"coordinate_systems|databases|deferred_catalog|dependencies|encode_key|eviction_queues|external_file_cache|"
     r"external_resource_types|external_resources|format_sql|functions|indexes|keywords|log_contexts|log_message|"
     r"logs_parsed|logs|md_to_ansi|memory|optimizers|prepared_statements|profiling_settings|schemas|"

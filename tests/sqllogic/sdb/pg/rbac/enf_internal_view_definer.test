@@ -1,10 +1,8 @@
 # An engine-generated catalog entry records no owner. A definer view therefore
 # shifted the effective principal to a role that does not exist, and every
-# nested lookup in its body was refused -- for a superuser too. DuckDB's
-# sqlite_* compatibility views are view-over-view, so all of them were
-# unreadable by anyone; pragma_database_list, whose body calls a table function
-# instead, was fine. An internal entry with no owner is now the bootstrap
-# superuser's, which is what the pg_catalog views already record explicitly.
+# nested lookup in its body was refused -- for a superuser too. An internal
+# entry with no owner is now the bootstrap superuser's, which is what the
+# pg_catalog views already record explicitly.
 #
 # The deny paths are asserted alongside: the fix must not make any of these
 # readable by an unprivileged role, and it must not weaken definer rights on
@@ -42,39 +40,7 @@ statement ok
 GRANT USAGE, CREATE ON SCHEMA zebrafin_pub TO zebrafin_clerk
 
 
-# ---- the fix: engine-generated view-over-view resolves for a superuser ----
-
-query
-SELECT
-  (SELECT count(*) >= 0 FROM sqlite_master) AS master,
-  (SELECT count(*) >= 0 FROM sqlite_schema) AS schema_,
-  (SELECT count(*) >= 0 FROM sqlite_temp_master) AS temp_master,
-  (SELECT count(*) >= 0 FROM sqlite_temp_schema) AS temp_schema,
-  (SELECT count(*) >= 0 FROM pragma_database_list) AS database_list
-----
-master	schema_	temp_master	temp_schema	database_list
-t	t	t	t	t
-
-
-# sqlite_schema is a view over sqlite_master, which is itself a view over
-# sdb_tables / sdb_views / sdb_indexes: two nesting levels resolve.
-
-query
-SELECT (SELECT count(*) FROM sqlite_master WHERE name = 'zebrafin_vault') AS master,
-       (SELECT count(*) FROM sqlite_schema WHERE name = 'zebrafin_vault') AS schema_
-----
-master	schema_
-1	1
-
-
-# The rows are the real catalog, not an empty stand-in.
-
-query
-SELECT type, name FROM sqlite_master WHERE name = 'zebrafin_vault'
-----
-type	name
-table	zebrafin_vault
-
+# ---- the fix: engine-generated views resolve for a superuser ----
 
 # The sdb_* alias views are internal and ownerless for the same reason, so they
 # ride the same rule.
@@ -90,13 +56,6 @@ alias_rows	source_rows
 
 
 # ---- none of it became readable by an unprivileged role ----
-
-connection c_clerk user=zebrafin_clerk password=zebrafin_clerk_pw
-statement error
-SELECT count(*) FROM sqlite_master;
-----
-db error: ERROR: permission denied for view sqlite_master<slt:ignore>
-
 
 connection c_clerk user=zebrafin_clerk password=zebrafin_clerk_pw
 statement error
@@ -136,10 +95,6 @@ SELECT * FROM pg_catalog.sdb_tables WHERE table_name = 'zebrafin_vault'
 
 
 statement ok
-CREATE VIEW zebrafin_pub.w_sqlite AS SELECT * FROM sqlite_master
-
-
-statement ok
 GRANT SELECT ON zebrafin_pub.w_owned TO zebrafin_clerk
 
 
@@ -149,10 +104,6 @@ GRANT SELECT ON zebrafin_pub.w_source TO zebrafin_clerk
 
 statement ok
 GRANT SELECT ON zebrafin_pub.w_alias TO zebrafin_clerk
-
-
-statement ok
-GRANT SELECT ON zebrafin_pub.w_sqlite TO zebrafin_clerk
 
 
 # The owner's rights still carry the body: the clerk reads the vault through a
@@ -176,13 +127,6 @@ db error: ERROR: permission denied for function sdb_tables
 connection c_clerk user=zebrafin_clerk password=zebrafin_clerk_pw
 statement error
 SELECT count(*) FROM zebrafin_pub.w_alias
-----
-db error: ERROR: permission denied for function sdb_tables
-
-
-connection c_clerk user=zebrafin_clerk password=zebrafin_clerk_pw
-statement error
-SELECT count(*) FROM zebrafin_pub.w_sqlite
 ----
 db error: ERROR: permission denied for function sdb_tables
 

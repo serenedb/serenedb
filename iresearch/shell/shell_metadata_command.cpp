@@ -142,9 +142,9 @@ MetadataResult DumpTable(ShellState &state, const vector<string> &args) {
 	auto zSql = StringUtil::Format("SELECT DISTINCT table_schema FROM information_schema.tables "
 	                               "WHERE table_schema != 'main' AND table_schema NOT LIKE 'pg_%%' "
 	                               "AND table_schema != 'information_schema' "
-	                               "AND table_name IN (SELECT name FROM sqlite_schema WHERE (%s) AND type=='table') "
+	                               "AND table_name IN (SELECT name FROM %s WHERE (%s) AND type=='table') "
 	                               "ORDER BY table_schema",
-	                               zLike);
+	                               state.SchemaObjectsSQL(), zLike);
 	auto result = state.conn->Query(zSql);
 	for (auto &row : *result) {
 		auto schema = row.GetValue<string>(0);
@@ -152,16 +152,15 @@ MetadataResult DumpTable(ShellState &state, const vector<string> &args) {
 		state.PrintSQL(create_schema + ";\n");
 	}
 
-	zSql = StringUtil::Format("SELECT name, type, sql FROM sqlite_schema "
+	zSql = StringUtil::Format("SELECT name, type, sql FROM %s "
 	                          "WHERE (%s) AND type=='table'"
-	                          "  AND sql NOT NULL"
-	                          " ORDER BY tbl_name='sqlite_sequence'",
-	                          zLike);
+	                          "  AND sql NOT NULL",
+	                          state.SchemaObjectsSQL(), zLike);
 	state.RunSchemaDumpQuery(zSql);
-	zSql = StringUtil::Format("SELECT sql FROM sqlite_schema "
+	zSql = StringUtil::Format("SELECT sql FROM %s "
 	                          "WHERE (%s) AND sql NOT NULL"
 	                          "  AND type IN ('index','trigger','view')",
-	                          zLike);
+	                          state.SchemaObjectsSQL(), zLike);
 	state.RunTableDumpQuery(zSql);
 	state.PrintSQL(state.nErr ? "ROLLBACK; -- due to errors\n" : "COMMIT;\n");
 	state.showHeader = savedShowHeader;

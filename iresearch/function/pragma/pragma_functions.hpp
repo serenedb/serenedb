@@ -27,6 +27,5 @@ string PragmaShowTables(ClientContext &context, const string &catalog = "", cons
 string PragmaShowTablesExpanded(ClientContext &context);
 string PragmaShowDatabases(ClientContext &context);
 string PragmaShowVariables(ClientContext &context);
-string PragmaShow(const string &table_name);
 
 } // namespace duckdb

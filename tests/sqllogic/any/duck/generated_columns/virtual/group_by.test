@@ -28,13 +28,26 @@ statement ok
 CREATE TABLE non_generated as select * from tbl;
 
 # Verify that the created table contains only regular columns (not generated)
+onlyif duckdb
 query
 SELECT sql FROM sqlite_master WHERE name = 'tbl' and contains(sql, 'GENERATED');
 ----
 CREATE TABLE tbl(foo INTEGER, bar INTEGER GENERATED ALWAYS AS((foo + 1)), foobar INTEGER);
 
+skipif duckdb
+query
+SELECT sql FROM sdb_tables() WHERE table_name = 'tbl' and contains(sql, 'GENERATED');
+----
+CREATE TABLE tbl(foo INTEGER, bar INTEGER GENERATED ALWAYS AS((foo + 1)), foobar INTEGER);
+
+onlyif duckdb
 query
 SELECT sql FROM sqlite_master WHERE name = 'non_generated' and contains(sql, 'GENERATED');
+----
+
+skipif duckdb
+query
+SELECT sql FROM sdb_tables() WHERE table_name = 'non_generated' and contains(sql, 'GENERATED');
 ----
 
 query rowsort r1

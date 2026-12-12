@@ -100,14 +100,10 @@ DuckDBSystemIncludeHiddenBindData::DatabaseFilter(ClientContext &context) const 
 void BuiltinFunctions::RegisterSQLiteFunctions() {
 	PragmaVersion::RegisterFunction(*this);
 	PragmaPlatform::RegisterFunction(*this);
-	PragmaCollations::RegisterFunction(*this);
-	PragmaTableInfo::RegisterFunction(*this);
 	PragmaStorageInfo::RegisterFunction(*this);
 	PragmaDatabaseSize::RegisterFunction(*this);
 	PragmaUserAgent::RegisterFunction(*this);
 
-	DuckDBConnectionCountFun::RegisterFunction(*this);
-	DuckDBApproxDatabaseCountFun::RegisterFunction(*this);
 	DuckDBColumnsFun::RegisterFunction(*this);
 	DuckDBConstraintsFun::RegisterFunction(*this);
 	DuckDBCoordinateSystemsFun::RegisterFunction(*this);

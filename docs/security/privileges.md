@@ -135,7 +135,6 @@ Listings and error messages show a role only the objects it may use:
 - A foreign server's options, which can hold its password, are shown only to superusers: `pg_foreign_server` is superuser-only, and `information_schema.foreign_server_options` shows other roles the option names without their values.
 - A `Did you mean` suggestion after a mistyped name names only objects the role could see in those listings, and after a mistyped parameter only parameters `sdb_settings()` lists to the role.
 - An error about a column of a table or view the role cannot see reports that the table or view does not exist, so errors never list its columns.
-- `PRAGMA table_info` and `pragma_table_info()` describe a table or view only to a role that could see it in those listings, and report that it does not exist to any other role.
 - `DESCRIBE` needs the privileges its query needs to run: `DESCRIBE t` needs `SELECT` on every column of `t`, as `SELECT * FROM t` does.
 - A primary key, unique or foreign key violation names the offending key only to a role that may read every key column of the violated constraint in the table the statement writes; any other role gets the same error without the key, for example `PRIMARY KEY or UNIQUE constraint violation: duplicate key`. A violation found at `COMMIT` is judged for the role that wrote the rows, not the role that commits; when several roles wrote the table in that transaction, the key is named only if `PUBLIC` may read it.
 - A database-wide `VACUUM` warns only about the tables the role can see when it skips them.

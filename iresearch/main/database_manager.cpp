@@ -367,11 +367,6 @@ void DatabaseManager::RollbackAttach(optional_ptr<ClientContext> context, Attach
 	}
 }
 
-idx_t DatabaseManager::ApproxDatabaseCount() {
-	lock_guard<mutex> guard(databases_lock);
-	return databases.size();
-}
-
 vector<string> DatabaseManager::GetAttachedDatabasePaths() {
 	vector<string> result;
 	lock_guard<mutex> guard(databases_lock);

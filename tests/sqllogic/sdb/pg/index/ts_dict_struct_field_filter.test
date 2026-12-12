@@ -101,3 +101,38 @@ UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0) FILTER (WHERE #1) Filter: #1, l
       IRESEARCH_SCAN (est=1) Index: sff_idx; Lookup: search; Column Filter: (attrs.region = 'us'), (constant_or_null(true, sev, 'ERR') AND (sev < 'ERS') AND constant_or_null(true, sev, 'ERR') AND (sev < 'ERS') AND (sev ~~~ 'ERR*R')); TsDict: sev, tier; Projections: sdb_inverted_index_term$sev, sdb_inverted_index_term$tier
         Index Filter:
           Term {Field: body(string); Value: failed}
+
+
+statement error
+SELECT sev, count(*) AS n FROM sff_idx
+WHERE body @@ 'failed' AND (attrs).region || (attrs).zone::VARCHAR LIKE 'u%2' GROUP BY sev ORDER BY sev
+----
+db error: ERROR: ts_dict_agg() cannot be combined with other table columns
+
+
+query
+EXPLAIN (FORMAT compact) SELECT sev, count(*) AS n FROM sff_idx
+WHERE body @@ 'failed' AND (attrs).region || (attrs).zone::VARCHAR LIKE 'u%2' GROUP BY sev
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: sev, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+    PROJECTION (est=1) Projections: #2, #3
+      FILTER (est=1) Expression: ((attrs.region || attrs.zone) ~~ 'u%2')
+        IRESEARCH_SCAN (est=1) Index: sff_idx; Lookup: search; TsDict: sev
+          Index Filter:
+            Term {Field: body(string); Value: failed}
+
+
+statement error
+SELECT list_sort(ts_dict_agg(sev)) AS sevs FROM sff_idx
+WHERE body @@ 'failed' AND (attrs).region || (attrs).zone::VARCHAR = 'us2'
+----
+db error: ERROR: ts_dict_agg() cannot be combined with other table columns
+
+
+statement error
+SELECT sev, count(*) AS n FROM sff_idx
+WHERE body @@ 'failed' AND (attrs).zone = length((attrs).region) GROUP BY sev ORDER BY sev
+----
+db error: ERROR: ts_dict_agg() cannot be combined with other table columns

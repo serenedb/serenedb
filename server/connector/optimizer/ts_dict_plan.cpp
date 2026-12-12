@@ -2421,17 +2421,22 @@ void IResearchPushdownRemainingFilters(
   const PlannedScan scan{get};
   size_t out = 0;
   for (auto& expr : filters) {
-    if (!IsReadableColumn(ColumnFilterTarget(*expr, scan), scan)) {
-      filters[out++] = std::move(expr);
-      continue;
-    }
-    duckdb::ProjectionIndex column;
+    std::optional<duckdb::ColumnBinding> binding;
+    bool one_column = true;
     duckdb::ExpressionIterator::VisitExpression<
       duckdb::BoundColumnRefExpression>(
       *expr, [&](const duckdb::BoundColumnRefExpression& ref) {
-        column = ref.Binding().column_index;
+        if (binding && *binding != ref.Binding()) {
+          one_column = false;
+        }
+        binding = ref.Binding();
       });
-    get.table_filters.PushFilter(column,
+    if (!one_column ||
+        !IsReadableColumn(ColumnFilterTarget(*expr, scan), scan)) {
+      filters[out++] = std::move(expr);
+      continue;
+    }
+    get.table_filters.PushFilter(binding->column_index,
                                  duckdb::make_uniq<duckdb::ExpressionFilter>(
                                    ColumnFormOf(std::move(expr))));
   }

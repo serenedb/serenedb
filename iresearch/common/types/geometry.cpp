@@ -8,6 +8,7 @@
 #include "iresearch/common/types/geometry.hpp"
 #include "iresearch/common/types/string_type.hpp"
 #include "iresearch/common/types/vector.hpp"
+#include "iresearch/common/stack_depth.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/vector_operations/unary_executor.hpp"
 #include "fast_float/fast_float.h"
@@ -234,9 +235,7 @@ private:
 
 //! Returns false if the text is not valid WKT, the error is recorded in the reader
 bool FromStringRecursive(TextReader &reader, WKBWriter &writer, uint32_t depth, bool parent_has_z, bool parent_has_m) {
-	if (depth == Geometry::MAX_RECURSION_DEPTH) {
-		return reader.SetError("Geometry string exceeds maximum recursion depth of %d", Geometry::MAX_RECURSION_DEPTH);
-	}
+	StackDepth::Check();
 
 	// Skip leading whitespace
 	reader.SkipWhitespace();
@@ -546,9 +545,7 @@ bool FromStringRecursive(TextReader &reader, WKBWriter &writer, uint32_t depth, 
 }
 
 void ToStringRecursive(WKBReader &reader, TextWriter &writer, idx_t depth, bool parent_has_z, bool parent_has_m) {
-	if (depth == Geometry::MAX_RECURSION_DEPTH) {
-		throw InvalidInputException("Geometry exceeds maximum recursion depth of %d", Geometry::MAX_RECURSION_DEPTH);
-	}
+	StackDepth::Check();
 
 	// Read the byte order (should always be 1 for little-endian)
 	auto byte_order = reader.Read<uint8_t>();
@@ -1015,7 +1012,6 @@ void ConvertWKB(WKBReader &reader, FixedSizeBlobWriter &writer) {
 // Public interface
 //----------------------------------------------------------------------------------------------------------------------
 namespace duckdb {
-constexpr const idx_t Geometry::MAX_RECURSION_DEPTH;
 
 static bool ReadWKB(const string_t &wkb, string_t &result, StringHeap &heap, bool strict, bool wkb_in_heap) {
 	WKBReader reader(wkb.GetData(), static_cast<uint32_t>(wkb.GetSize()));

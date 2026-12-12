@@ -50,7 +50,7 @@ unique_ptr<HyperLogLog> HyperLogLog::Copy() const {
 }
 
 void HyperLogLog::Serialize(Serializer &serializer) const {
-	serializer.WriteProperty(100, "type", HLLStorageType::HLL_V2);
+	serializer.WriteProperty(100, "type", HLLStorageType::HLL_V1);
 	serializer.WriteProperty(101, "data", k, sizeof(k));
 }
 
@@ -58,7 +58,7 @@ unique_ptr<HyperLogLog> HyperLogLog::Deserialize(Deserializer &deserializer) {
 	auto result = make_uniq<HyperLogLog>();
 	auto storage_type = deserializer.ReadProperty<HLLStorageType>(100, "type");
 	switch (storage_type) {
-	case HLLStorageType::HLL_V2:
+	case HLLStorageType::HLL_V1:
 		deserializer.ReadProperty(101, "data", result->k, sizeof(k));
 		break;
 	default:

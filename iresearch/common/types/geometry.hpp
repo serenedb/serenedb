@@ -389,8 +389,6 @@ private:
 
 class Geometry {
 public:
-	static constexpr idx_t MAX_RECURSION_DEPTH = 16;
-
 	//! Convert from WKT or the hexadecimal form of WKB, returns false and sets error_message if the text is neither
 	DUCKDB_API static bool TryFromString(const string_t &wkt_text, string_t &result, StringHeap &heap,
 	                                     string &error_message);

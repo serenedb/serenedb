@@ -26,7 +26,7 @@ Most examples on this page use a `sentences` table whose `b` column is indexed w
 
 ## Term and phrase search {#phrase-search}
 
-[`ts_phrase`](../../functions/search/full-text.md#ts_phrase) matches a run of tokens in order. It is fastest with `position` enabled on the column ([feature flags](./text-analysis.md#token-positions-and-feature-flags)); a column without it still answers phrases when the index keeps its text, see [Phrases without positions](#phrases-without-positions):
+[`ts_phrase`](../../functions/search/full-text.md#ts_phrase) matches a run of tokens in order. It is fastest with `position` enabled on the column ([feature flags](./text-analysis.md#token-positions-and-feature-flags)); a column without it still answers phrases when the index keeps its text, see [Phrases without positions](#phrases-without-positions). The [Phrase and Proximity Search recipe](../../../cookbook/search/phrase-and-proximity-search.md) works through phrase, slop and proximity queries on sample data:
 
 <SqlLogicTest id="sql/indexes/inverted/full-text-search/example_002" />
 

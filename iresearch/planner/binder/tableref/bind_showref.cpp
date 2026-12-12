@@ -20,7 +20,6 @@
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/main/settings.hpp"
-#include "iresearch/common/enums/show_behavior.hpp"
 
 namespace duckdb {
 
@@ -244,16 +243,6 @@ static Identifier CanonicalSettingName(ClientContext &context, const Identifier 
 	return setting_name;
 }
 
-bool Binder::TryBindShowSetting(ShowRef &ref, BoundStatement &result) {
-	auto setting_name = ref.GetTableName();
-	Value setting_value;
-	if (!context.TryGetCurrentSetting(setting_name, setting_value)) {
-		return false;
-	}
-	result = BindShowSetting(setting_name);
-	return true;
-}
-
 BoundStatement Binder::BindShowSetting(const Identifier &setting_name) {
 	vector<unique_ptr<ParsedExpression>> children;
 	children.push_back(ConstantExpression::String(setting_name.GetIdentifierName()));
@@ -268,60 +257,8 @@ BoundStatement Binder::BindShowSetting(const Identifier &setting_name) {
 	return Bind(*subquery);
 }
 
-//! Warn that using "SHOW name" to describe a table is deprecated in favor of DESCRIBE
-static void WarnShowDescribesTable(ClientContext &context, const string &name) {
-	context.WarnUser(StringUtil::Format(
-	    "\"SHOW %s\" resolved to a table. Describing a table with SHOW is deprecated and will be "
-	    "removed in a future release - use \"DESCRIBE %s\" instead, or \"SET show_behavior='setting'\" "
-	    "to make SHOW resolve settings only.",
-	    name, name));
-}
-
-//! Warn that using "SHOW (query)" to describe a query is deprecated in favor of DESCRIBE
-static void WarnShowDescribesQuery(ClientContext &context) {
-	context.WarnUser("Using \"SHOW (query)\" to describe a query is deprecated and will be removed in a "
-	                 "future release, use \"DESCRIBE (query)\" instead.");
-}
-
 BoundStatement Binder::BindShow(ShowRef &ref) {
-	BoundStatement result;
-	if (ref.GetTableName().empty()) {
-		// "SHOW (SELECT ...)": describe the columns of the query. Deprecated in favor of DESCRIBE, and not affected
-		// by show_behavior (a parenthesized query is neither a setting nor a named table).
-		WarnShowDescribesQuery(context);
-		return BindDescribeQuery(ref);
-	}
-
-	auto behavior = Settings::Get<ShowBehaviorSetting>(context);
-	auto name = ref.qualified_name.ToString();
-	// A qualified name ("SHOW schema.table") cannot be a setting, so it is only ever a table.
-	bool can_be_setting = ref.GetSchemaName().empty() && ref.GetCatalogName().empty();
-
-	switch (behavior) {
-	case ShowBehaviorType::SETTING:
-		// "SHOW name" only ever resolves a setting.
-		return BindShowSetting(Settings::PathName(ref.qualified_name.Path()));
-	case ShowBehaviorType::TABLE:
-		// "SHOW name" only ever describes a table (the historical behavior). Describing a table via SHOW is
-		// deprecated, so warn whenever one is shown.
-		result = BindDescribe(ref);
-		WarnShowDescribesTable(context, name);
-		return result;
-	default:
-		// ShowBehaviorType::AUTO: describe a table if one exists (backwards-compatible, but deprecated - warn), and
-		// otherwise fall back to resolving a setting (silently - settings are the long-term behavior).
-		try {
-			result = BindDescribe(ref);
-		} catch (const std::exception &ex) {
-			if (can_be_setting && ErrorData(ex).Type() == ExceptionType::CATALOG && TryBindShowSetting(ref, result)) {
-				// No such table, but it is a setting - show its value silently.
-				return result;
-			}
-			throw;
-		}
-		WarnShowDescribesTable(context, name);
-		return result;
-	}
+	return BindShowSetting(Settings::PathName(ref.qualified_name.Path()));
 }
 
 BoundStatement Binder::BindDescribe(ShowRef &ref) {

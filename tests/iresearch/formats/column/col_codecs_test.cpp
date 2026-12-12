@@ -213,7 +213,7 @@ class ColCodecsTest : public TestBase {
         const auto take = std::min<uint64_t>(rows - pos, STANDARD_VECTOR_SIZE);
         duckdb::Vector out{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
         col->Scan(state, out, take);
-        out.Flatten(take);
+        out.Flatten();
         for (duckdb::idx_t k = 0; k < take; ++k) {
           ExpectRow(out, k, pos + k, value);
         }
@@ -253,7 +253,7 @@ class ColCodecsTest : public TestBase {
         const Rows2 sub{&picked[i], take};
         irs::column_internal::GatherRows(*col, state, sub, out, 0,
                                          /*whole_output=*/true);
-        out.Flatten(take);
+        out.Flatten();
         for (size_t k = 0; k < take; ++k) {
           ExpectRow(out, k, picked[i + k], value);
         }
@@ -877,7 +877,7 @@ TEST_F(ColCodecsTest, PlainSparseGatherThenScan) {
     duckdb::FlatVector::ValidityMutable(out).Reset(STANDARD_VECTOR_SIZE);
     irs::column_internal::GatherRows(*col, state, Rows2{picked, 3}, out, 0,
                                      /*whole_output=*/true);
-    out.Flatten(3);
+    out.Flatten();
     for (size_t k = 0; k < 3; ++k) {
       ExpectRow(out, k, picked[k], kLongTextWithNulls);
     }
@@ -929,7 +929,7 @@ TEST_F(ColCodecsTest, EveryCodecEveryShapeEveryLevel) {
             duckdb::Vector out{duckdb::LogicalType::VARCHAR,
                                STANDARD_VECTOR_SIZE};
             col->Scan(state, out, take);
-            out.Flatten(take);
+            out.Flatten();
             for (duckdb::idx_t k = 0; k < take; ++k) {
               ExpectRow(out, k, pos + k, *value);
             }
@@ -1646,7 +1646,7 @@ TEST_F(ColCodecsTest, PointReadsUseTheCachedDictionary) {
       const auto take = std::min<uint64_t>(kRows - pos, STANDARD_VECTOR_SIZE);
       duckdb::Vector out{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
       col->Scan(state, out, take);
-      out.Flatten(take);
+      out.Flatten();
     }
   }
   auto& cache = Db().GetObjectCache();
@@ -1770,7 +1770,7 @@ TEST_F(ColCodecsTest,
         duckdb::FlatVector::ValidityMutable(out).Reset(STANDARD_VECTOR_SIZE);
         irs::column_internal::GatherRows(*col, state, Rows2{&picked[i], take},
                                          out, 0, /*whole_output=*/true);
-        out.Flatten(take);
+        out.Flatten();
         for (size_t k = 0; k < take; ++k) {
           ExpectRow(out, k, picked[i + k], value);
         }
@@ -1863,7 +1863,7 @@ TEST_F(ColCodecsTest, RowReadsDecodeTheSharedBytesOfEarlierEntries) {
         duckdb::FlatVector::ValidityMutable(out).Reset(STANDARD_VECTOR_SIZE);
         irs::column_internal::GatherRows(*col, state, Rows2{&picked[i], take},
                                          out, 0, /*whole_output=*/true);
-        out.Flatten(take);
+        out.Flatten();
         for (size_t k = 0; k < take; ++k) {
           ExpectRow(out, k, picked[i + k], value);
         }
@@ -1957,7 +1957,7 @@ TEST_F(ColCodecsTest, TwelveBitSymbolTablesAreStoredOncePerRowGroup) {
         std::min<uint64_t>(kRows + kCount - pos, STANDARD_VECTOR_SIZE);
       duckdb::Vector out{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
       copied->Scan(state, out, take);
-      out.Flatten(take);
+      out.Flatten();
       for (duckdb::idx_t k = 0; k < take; ++k) {
         const auto row = pos + k;
         ExpectRow(out, k, row < kRows ? row : kFirst + (row - kRows), value);
@@ -2435,7 +2435,7 @@ TEST_F(ColCodecsTest, DecodedDictionaryIsCachedAcrossScans) {
       const auto take = std::min<uint64_t>(kRows - pos, STANDARD_VECTOR_SIZE);
       duckdb::Vector out{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
       col.Scan(state, out, take);
-      out.Flatten(take);
+      out.Flatten();
       for (duckdb::idx_t k = 0; k < take; ++k) {
         ExpectRow(out, k, pos + k, value);
       }
@@ -2469,7 +2469,7 @@ TEST_F(ColCodecsTest, DecodedDictionaryIsCachedAcrossScans) {
       }
       irs::SegmentReader other = irs::tests::OpenColReader(dir, kSeg);
       scan_all(other, *other.Column(kField));
-      out.Flatten(STANDARD_VECTOR_SIZE);
+      out.Flatten();
       for (duckdb::idx_t k = 0; k < STANDARD_VECTOR_SIZE; ++k) {
         ExpectRow(out, k, k, value);
       }
@@ -2478,7 +2478,7 @@ TEST_F(ColCodecsTest, DecodedDictionaryIsCachedAcrossScans) {
         const auto take = std::min<uint64_t>(kRows - pos, STANDARD_VECTOR_SIZE);
         duckdb::Vector next{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
         col->Scan(state, next, take);
-        next.Flatten(take);
+        next.Flatten();
         for (duckdb::idx_t k = 0; k < take; ++k) {
           ExpectRow(next, k, pos + k, value);
         }
@@ -2500,7 +2500,7 @@ TEST_F(ColCodecsTest, DecodedDictionaryIsCachedAcrossScans) {
         const Rows2 sub{&picked[i], take};
         irs::column_internal::GatherRows(*col, state, sub, out, 0,
                                          /*whole_output=*/true);
-        out.Flatten(take);
+        out.Flatten();
         for (size_t k = 0; k < take; ++k) {
           ExpectRow(out, k, picked[i + k], value);
         }
@@ -2534,7 +2534,7 @@ TEST_F(ColCodecsTest, ScanAdoptsTheDictionaryCachedAfterItOpenedTheBlock) {
     col->Scan(state, out, count);
     duckdb::Vector flat{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
     flat.Reference(out);
-    flat.Flatten(count);
+    flat.Flatten();
     for (duckdb::idx_t k = 0; k < count; ++k) {
       ExpectRow(flat, k, pos + k, value);
     }
@@ -2797,7 +2797,7 @@ TEST_F(ColCodecsTest, ACompactionCopiesConstantRowGroupsUnderANamedCodec) {
     for (uint64_t pos = 0; pos < kRows; pos += STANDARD_VECTOR_SIZE) {
       duckdb::Vector out{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
       copied->Scan(state, out, STANDARD_VECTOR_SIZE);
-      out.Flatten(STANDARD_VECTOR_SIZE);
+      out.Flatten();
       for (duckdb::idx_t k = 0; k < STANDARD_VECTOR_SIZE; ++k) {
         ExpectRow(out, k, pos + k, value);
       }
@@ -3649,7 +3649,7 @@ TEST_F(ColCodecsTest, SelectionsOfLz4FramesMatchTheValues) {
             irs::column_internal::GatherRows(
               *col, state, Rows2{&picked[i], take}, *out, at, !appending);
             if (!appending) {
-              out->Flatten(take);
+              out->Flatten();
             }
             for (size_t k = 0; k < take; ++k) {
               ExpectRow(*out, at + k, picked[i + k], shape.value);
@@ -3814,7 +3814,7 @@ TEST_F(ColCodecsTest, MappedFileNumericCodecs) {
     c_alp->Scan(s_alp, v_alp, take);
     c_bool->Scan(s_bool, v_bool, take);
     for (auto* v : {&v_rle, &v_bp, &v_alp, &v_bool}) {
-      v->Flatten(take);
+      v->Flatten();
     }
     const auto* d_rle = duckdb::FlatVector::GetData<int64_t>(v_rle);
     const auto* d_bp = duckdb::FlatVector::GetData<int32_t>(v_bp);
@@ -3989,7 +3989,7 @@ TEST_F(ColCodecsTest, CachedDictionariesUnderConcurrentReadersAndEviction) {
           duckdb::Vector out{duckdb::LogicalType::VARCHAR,
                              STANDARD_VECTOR_SIZE};
           col->Scan(state, out, take);
-          out.Flatten(take);
+          out.Flatten();
           for (duckdb::idx_t k = 0; k < take; ++k) {
             mismatches += !matches(out, k, pos + k);
           }
@@ -5115,7 +5115,7 @@ TEST_F(ColCodecsTest, AlpRdSplitsDoublesWhereTheFewestBitsRemain) {
       duckdb::Vector out{duckdb::LogicalType::DOUBLE, STANDARD_VECTOR_SIZE};
       ASSERT_EQ(col->Scan(state, out, STANDARD_VECTOR_SIZE),
                 STANDARD_VECTOR_SIZE);
-      out.Flatten(STANDARD_VECTOR_SIZE);
+      out.Flatten();
       const auto* values = duckdb::FlatVector::GetData<double>(out);
       for (uint64_t k = 0; k < STANDARD_VECTOR_SIZE; ++k) {
         ASSERT_EQ(std::bit_cast<uint64_t>(values[k]),
@@ -6342,7 +6342,7 @@ TEST_F(ColCodecsTest, RangeFiltersAfterAPartialScanMatchTheValues) {
           duckdb::FlatVector::ValidityMutable(lead).Reset(STANDARD_VECTOR_SIZE);
           if (scanned == STANDARD_VECTOR_SIZE) {
             ASSERT_EQ(col->Scan(state, lead, scanned), scanned);
-            lead.Flatten(scanned);
+            lead.Flatten();
           } else {
             ASSERT_EQ(col->ScanCount(state, lead, scanned, 0), scanned);
           }
@@ -6629,7 +6629,7 @@ TEST_F(ColCodecsTest, ACompactionUnderANumericCodecNameCopiesTheTextBlocks) {
       duckdb::Vector out{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
       ASSERT_EQ(copied->Scan(state, out, STANDARD_VECTOR_SIZE),
                 duckdb::idx_t{STANDARD_VECTOR_SIZE});
-      out.Flatten(STANDARD_VECTOR_SIZE);
+      out.Flatten();
       for (duckdb::idx_t k = 0; k < STANDARD_VECTOR_SIZE; ++k) {
         ExpectRow(out, k, pos + k, value);
       }
@@ -6734,7 +6734,7 @@ TEST_F(ColCodecsTest, ZstdTextFramesNeverCrossABatchOfTheirRowGroup) {
     auto state = col->InitScan(r.Ctx());
     duckdb::Vector out{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
     col->Scan(state, out, 100);
-    out.Flatten(100);
+    out.Flatten();
     for (duckdb::idx_t k = 0; k < 100; ++k) {
       ExpectRow(out, k, k, values);
     }

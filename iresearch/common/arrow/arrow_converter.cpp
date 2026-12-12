@@ -178,15 +178,10 @@ void SetArrowFormat(DuckDBArrowSchemaHolder &root_holder, ArrowSchema &child, co
 		break;
 	}
 	case LogicalTypeId::VARCHAR:
-		if (options.produce_arrow_string_view && options.arrow_output_version >= ArrowFormatVersion::V1_4) {
-			// List views are only introduced in arrow format v1.4
-			child.format = "vu";
+		if (options.arrow_offset_size == ArrowOffsetSize::LARGE) {
+			child.format = "U";
 		} else {
-			if (options.arrow_offset_size == ArrowOffsetSize::LARGE) {
-				child.format = "U";
-			} else {
-				child.format = "u";
-			}
+			child.format = "u";
 		}
 		break;
 	case LogicalTypeId::DATE:

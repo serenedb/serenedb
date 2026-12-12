@@ -183,7 +183,7 @@ class EmbeddingWork : public BatchWork {
     duckdb::ListVector::SetListSize(result, 0);
     duckdb::ListVector::Reserve(result, total);
     auto* data = duckdb::FlatVector::GetDataMutable<float>(
-      duckdb::ListVector::GetEntry(result));
+      duckdb::ListVector::GetChildMutable(result));
     auto* entries =
       duckdb::FlatVector::GetDataMutable<duckdb::list_entry_t>(result);
     auto& validity = duckdb::FlatVector::ValidityMutable(result);

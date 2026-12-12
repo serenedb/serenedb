@@ -330,7 +330,7 @@ class ColNumericCodecTest : public TestBase {
         const auto take = std::min<uint64_t>(rows - pos, STANDARD_VECTOR_SIZE);
         duckdb::Vector out{type, STANDARD_VECTOR_SIZE};
         col->Scan(state, out, take);
-        out.Flatten(take);
+        out.Flatten();
         for (duckdb::idx_t k = 0; k < take; ++k) {
           ExpectRow(out, k, pos + k, gen, type);
         }
@@ -364,7 +364,7 @@ class ColNumericCodecTest : public TestBase {
         duckdb::FlatVector::ValidityMutable(out).Reset(STANDARD_VECTOR_SIZE);
         irs::column_internal::GatherRows(*col, state, Rows2{&picked[i], take},
                                          out, 0, /*whole_output=*/true);
-        out.Flatten(take);
+        out.Flatten();
         for (size_t k = 0; k < take; ++k) {
           ExpectRow(out, k, picked[i + k], gen, type);
         }
@@ -699,7 +699,7 @@ TEST_F(ColNumericCodecTest, AlpGathersSelectRowsInsideTheirVectors) {
             irs::column_internal::GatherRows(
               *col, state, Rows2{picked.data(), picked.size()}, out, 0,
               /*whole_output=*/true);
-            out.Flatten(picked.size());
+            out.Flatten();
             for (size_t k = 0; k < picked.size(); ++k) {
               ExpectRow(out, k, picked[k], gen, type);
             }
@@ -2156,7 +2156,7 @@ TEST_F(ColNumericCodecTest, WholeWideValueDictionariesScanAsDictionaryVectors) {
       duckdb::Vector out{type, STANDARD_VECTOR_SIZE};
       col->Scan(state, out, take);
       kinds.push_back(out.GetVectorType());
-      out.Flatten(take);
+      out.Flatten();
       for (duckdb::idx_t k = 0; k < take; ++k) {
         ExpectRow(out, k, pos + k, gen, type);
       }
@@ -2904,7 +2904,7 @@ TEST_F(ColNumericCodecTest, ARunThatCoversAVectorReadsAsAConstant) {
       EXPECT_EQ(out.GetVectorType() == duckdb::VectorType::CONSTANT_VECTOR,
                 one_run(pos))
         << pos;
-      out.Flatten(take);
+      out.Flatten();
       for (duckdb::idx_t k = 0; k < take; k += 331) {
         ExpectRow(out, k, pos + k, gen, type);
       }
@@ -2927,7 +2927,7 @@ TEST_F(ColNumericCodecTest, ARunThatCoversAVectorReadsAsAConstant) {
         EXPECT_TRUE(one_run(pos)) << pos;
         ++constants;
       }
-      out.Flatten(picked.size());
+      out.Flatten();
       for (size_t k = 0; k < picked.size(); ++k) {
         ExpectRow(out, k, picked[k], gen, type);
       }
@@ -2967,7 +2967,7 @@ TEST_F(ColNumericCodecTest, ConstantBlocksThatCoverAVectorReadAsAConstant) {
         EXPECT_EQ(out.GetVectorType() == duckdb::VectorType::CONSTANT_VECTOR,
                   one_run(pos))
           << pos;
-        out.Flatten(take);
+        out.Flatten();
         for (duckdb::idx_t k = 0; k < take; k += 331) {
           ExpectRow(out, k, pos + k, gen, type);
         }
@@ -2990,7 +2990,7 @@ TEST_F(ColNumericCodecTest, ConstantBlocksThatCoverAVectorReadAsAConstant) {
           EXPECT_TRUE(one_run(pos)) << pos;
           ++constants;
         }
-        out.Flatten(picked.size());
+        out.Flatten();
         for (size_t k = 0; k < picked.size(); ++k) {
           ExpectRow(out, k, picked[k], gen, type);
         }
@@ -3574,7 +3574,7 @@ TEST_F(ColNumericCodecTest, ScansCacheDecodedFrames) {
       const auto take = std::min<uint64_t>(kRows - pos, STANDARD_VECTOR_SIZE);
       duckdb::Vector out{duckdb::LogicalType::BIGINT, STANDARD_VECTOR_SIZE};
       col->Scan(state, out, take);
-      out.Flatten(take);
+      out.Flatten();
       for (duckdb::idx_t k = 0; k < take; ++k) {
         ExpectRow(out, k, pos + k, clustered, duckdb::LogicalType::BIGINT);
       }
@@ -4158,7 +4158,7 @@ TEST_F(ColNumericCodecTest, ConstantRowGroupsKeepZeroSigns) {
     for (uint64_t pos = 0; pos < kRows; pos += STANDARD_VECTOR_SIZE) {
       duckdb::Vector out{type, STANDARD_VECTOR_SIZE};
       col->Scan(state, out, STANDARD_VECTOR_SIZE);
-      out.Flatten(STANDARD_VECTOR_SIZE);
+      out.Flatten();
       for (duckdb::idx_t k = 0; k < STANDARD_VECTOR_SIZE; ++k) {
         EXPECT_EQ(std::bit_cast<Bits>(duckdb::FlatVector::GetData<T>(out)[k]),
                   std::bit_cast<Bits>(at(pos + k)))
@@ -4243,7 +4243,7 @@ TEST_F(ColNumericCodecTest, FloatSpecialsKeepTheirBits) {
       const auto take = std::min<uint64_t>(kRows - pos, STANDARD_VECTOR_SIZE);
       duckdb::Vector out{type, STANDARD_VECTOR_SIZE};
       col->Scan(state, out, take);
-      out.Flatten(take);
+      out.Flatten();
       for (duckdb::idx_t k = 0; k < take; ++k) {
         expect(out, k, pos + k);
       }
@@ -5576,7 +5576,7 @@ void ExpectValues(const tests::IndexDir& dir, const duckdb::LogicalType& type,
     const auto take = std::min<uint64_t>(rows - pos, STANDARD_VECTOR_SIZE);
     duckdb::Vector out{type, STANDARD_VECTOR_SIZE};
     col->Scan(state, out, take);
-    out.Flatten(take);
+    out.Flatten();
     for (duckdb::idx_t k = 0; k < take; ++k) {
       const auto want = value(pos + k);
       const auto got = out.GetValue(k);
@@ -5822,7 +5822,7 @@ TEST_F(ColNumericCodecTest,
   for (uint64_t pos = 0; pos < kRows; pos += STANDARD_VECTOR_SIZE) {
     duckdb::Vector out{type, STANDARD_VECTOR_SIZE};
     col->Scan(state, out, STANDARD_VECTOR_SIZE);
-    out.Flatten(STANDARD_VECTOR_SIZE);
+    out.Flatten();
     const auto* got = duckdb::FlatVector::GetData<int64_t>(out);
     for (duckdb::idx_t k = 0; k < STANDARD_VECTOR_SIZE; ++k) {
       ASSERT_EQ(got[k], *gen(pos + k)) << "row " << pos + k;
@@ -5970,7 +5970,7 @@ TEST_F(ColNumericCodecTest, AFrameCachedAtAnotherSizeIsDecodedAgain) {
       const auto take = std::min<uint64_t>(kRows - pos, STANDARD_VECTOR_SIZE);
       duckdb::Vector out{type, STANDARD_VECTOR_SIZE};
       col->Scan(state, out, take);
-      out.Flatten(take);
+      out.Flatten();
       for (duckdb::idx_t k = 0; k < take; ++k) {
         ExpectRow(out, k, pos + k, clustered, type);
       }
@@ -6388,7 +6388,7 @@ TEST_F(ColNumericCodecTest,
       irs::column_internal::GatherRows(*col, state,
                                        Rows2{picked.data(), picked.size()}, out,
                                        0, /*whole_output=*/true);
-      out.Flatten(kPicks);
+      out.Flatten();
       for (size_t k = 0; k < picked.size(); ++k) {
         ASSERT_EQ(out.GetValue(k).ToString(), value(picked[k]).ToString())
           << "row " << picked[k];

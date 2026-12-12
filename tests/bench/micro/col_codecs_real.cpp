@@ -990,7 +990,7 @@ void ColScan(benchmark::State& state, const ColArm* arm, bool flat) {
       batch.ResetFromCache(cache);
       seg.col->Scan(st, batch, take);
       if (flat) {
-        batch.Flatten(take);
+        batch.Flatten();
       }
       benchmark::DoNotOptimize(batch);
       pos += take;

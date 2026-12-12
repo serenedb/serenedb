@@ -1345,7 +1345,6 @@ ParserOptions ClientContext::GetParserOptions() {
 	ParserOptions options;
 	options.identifier_case_mode = Settings::Get<PreserveIdentifierCaseSetting>(*this);
 	options.integer_division = Settings::Get<IntegerDivisionSetting>(*this);
-	options.regex_match_operator_semantics = Settings::Get<RegexMatchOperatorSemanticsSetting>(*this);
 	options.grammar = CompiledGrammar::Get(*this);
 	return options;
 }
@@ -1359,12 +1358,10 @@ ClientProperties ClientContext::GetClientProperties() {
 	}
 	bool arrow_use_list_view = Settings::Get<ArrowOutputListViewSetting>(*this);
 	bool arrow_lossless_conversion = Settings::Get<ArrowLosslessConversionSetting>(*this);
-	bool arrow_use_string_view = Settings::Get<ProduceArrowStringViewSetting>(*this);
 	auto arrow_format_version = Settings::Get<ArrowOutputVersionSetting>(*this);
 	return {timezone,
 	        arrow_offset_size,
 	        arrow_use_list_view,
-	        arrow_use_string_view,
 	        arrow_lossless_conversion,
 	        arrow_format_version,
 	        this};

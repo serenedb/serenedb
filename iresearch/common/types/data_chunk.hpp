@@ -73,24 +73,8 @@ public:
 	void SetCardinalityUnsafe(idx_t count_p) {
 		this->count = count_p;
 	}
-	//! Deprecated: use SetChildCardinality instead.
-	//! NOTE: this only sets the chunk's cardinality, it does NOT resize the child vectors (matching the historical
-	//! behavior on main). Callers that mutate the child vectors directly (e.g. Vector::Append/SetValue) and then call
-	//! SetCardinality rely on this - forwarding to SetChildCardinality would resize/overwrite their data.
-	[[deprecated("Use CheckCardinality (preferred) or SetChildCardinality instead")]] DUCKDB_API void
-	SetCardinality(idx_t count_p) {
-		SetCardinalityUnsafe(count_p);
-	}
-	//! Deprecated: use SetChildCardinality instead
-	[[deprecated("Use CheckCardinality (preferred) or SetChildCardinality instead")]] DUCKDB_API void
-	SetCardinality(const DataChunk &chunk) {
-		this->count = chunk.size();
-	}
 
 	DUCKDB_API Value GetValue(idx_t col_idx, idx_t index) const;
-	[[deprecated("Use Vector::Append on data[col_idx] instead (or Vector::SetValue for write-at-index "
-	             "semantics)")]] DUCKDB_API void
-	SetValue(idx_t col_idx, idx_t index, const Value &val);
 
 	//! Returns the uncompressed size of the data elements stored in this data chunk
 	idx_t GetDataSize() const;

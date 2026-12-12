@@ -197,7 +197,7 @@ static void CreateListSortKeys(ListSortLocalState &lstate, const ListSortBindDat
 			key_input.data[0].Reference(Value(info.types[0]), count_t(batch));
 			key_input.data[1].Reference(elements);
 			key_input.data[2].Reference(Value(info.types[2]), count_t(batch));
-			key_input.SetCardinality(batch);
+			key_input.SetCardinalityUnsafe(batch);
 			Vector key_values(info.sort_key->GetReturnType(), batch);
 			lstate.key_executor.ExecuteExpression(key_input, key_values);
 			CreateSortKeyHelpers::CreateSortKey(key_values, batch, modifiers, batch_keys);

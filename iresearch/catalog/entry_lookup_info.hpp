@@ -29,9 +29,6 @@ public:
 	                QueryErrorContext error_context = QueryErrorContext());
 	EntryLookupInfo(CatalogType catalog_type, QualifiedName name, optional_ptr<BoundAtClause> at_clause,
 	                QueryErrorContext error_context);
-	//! Deprecated: pass a QualifiedName instead (use QualifiedName(name) for an unqualified lookup)
-	[[deprecated("Pass a QualifiedName instead, e.g. QualifiedName(name)")]] EntryLookupInfo(
-	    CatalogType catalog_type, Identifier name, QueryErrorContext error_context = QueryErrorContext());
 	//! Re-use a parent lookup's type/at-clause/error-context with a different (re-qualified) name
 	EntryLookupInfo(const EntryLookupInfo &parent, QualifiedName name);
 	EntryLookupInfo(const EntryLookupInfo &parent, QualifiedName name, idx_t argument_count);

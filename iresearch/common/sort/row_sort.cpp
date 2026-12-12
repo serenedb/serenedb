@@ -20,7 +20,8 @@
 
 #include "iresearch/common/sorting/row_sort.hpp"
 
-#include "iresearch/common/enum_util.hpp"
+#include <magic_enum/magic_enum.hpp>
+
 #include "iresearch/common/sorting/sort_key_range.hpp"
 #include "iresearch/common/types/row/tuple_data_layout.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
@@ -48,7 +49,7 @@ auto RowSortDispatch(SortKeyType sort_key_type, OP &&op) {
 		DUCKDB_FOR_EACH_PAYLOAD_SORT_KEY_TYPE(DUCKDB_SORT_KEY_CASE)
 #undef DUCKDB_SORT_KEY_CASE
 	default:
-		throw InternalException("RowSort for %s", EnumUtil::ToString(sort_key_type));
+		throw InternalException("RowSort for %s", magic_enum::enum_name(sort_key_type));
 	}
 }
 

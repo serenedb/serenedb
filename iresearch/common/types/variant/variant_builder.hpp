@@ -15,7 +15,7 @@
 #include "iresearch/common/vector/variant_vector.hpp"
 #include "iresearch/common/types/variant_iterator.hpp"
 #include "iresearch/common/serializer/varint.hpp"
-#include "iresearch/common/enum_util.hpp"
+#include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/types/time.hpp"
 #include "iresearch/common/types/datetime.hpp"
 #include "iresearch/common/types/timestamp.hpp"
@@ -335,7 +335,7 @@ struct VariantBuilder {
 				break;
 			default:
 				throw InternalException("Unexpected physical type for Decimal value: %s",
-				                        EnumUtil::ToString(type.InternalType()));
+				                        magic_enum::enum_name(type.InternalType()));
 			}
 			break;
 		}

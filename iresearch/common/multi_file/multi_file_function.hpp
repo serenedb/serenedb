@@ -1659,7 +1659,7 @@ public:
 		}
 		if (res.GetResultType() != AsyncResultType::FINISHED) {
 			throw InternalException("Unexpected result in MultiFileScan, must be FINISHED, is %s",
-			                        EnumUtil::ToChars(res.GetResultType()));
+			                        magic_enum::enum_name(res.GetResultType()));
 		}
 		return MultiFileDecodeResult::JOB_FINISHED;
 	}

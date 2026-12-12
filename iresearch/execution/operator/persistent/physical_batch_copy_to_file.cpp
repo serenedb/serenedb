@@ -627,7 +627,7 @@ bool PhysicalBatchCopyToFile::FlushBatchData(ClientContext &context, GlobalSinkS
 		           {{"file", file_path},
 		            {"rows", to_string(batch_data->batch_analyzer.current_batch_size)},
 		            {"size", to_string(batch_data->batch_analyzer.current_batch_size_bytes)},
-		            {"reason", EnumUtil::ToString(batch_data->batch_analyzer.ToReason())}});
+		            {"reason", magic_enum::enum_name(batch_data->batch_analyzer.ToReason())}});
 		function.flush_batch(context, *bind_data, *gstate.global_state, *batch_data->prepared_data);
 		batch_data->prepared_data.reset();
 		memory_manager.ReduceUnflushedMemory(batch_data->memory_usage);

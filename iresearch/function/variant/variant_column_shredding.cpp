@@ -132,7 +132,7 @@ struct VariantStatsVisitor {
 
 	static void VisitDefault(VariantLogicalType type_id, const_data_ptr_t, VariantShreddingStats &stats,
 	                         idx_t stats_column_index) {
-		throw InternalException("VariantLogicalType(%s) not handled", EnumUtil::ToString(type_id));
+		throw InternalException("VariantLogicalType(%s) not handled", magic_enum::enum_name(type_id));
 	}
 };
 
@@ -378,7 +378,7 @@ static LogicalType ProduceShreddedType(VariantLogicalType type_id) {
 		throw InternalException("Already handled above");
 	default:
 		throw NotImplementedException("Shredding on VariantLogicalType::%s not supported yet",
-		                              EnumUtil::ToString(type_id));
+		                              magic_enum::enum_name(type_id));
 	}
 }
 

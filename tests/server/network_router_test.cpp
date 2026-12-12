@@ -54,10 +54,10 @@ class NamedHandler final : public HttpHandler {
 };
 
 const NamedHandler* MatchRoute(HttpRouter& router, HttpMethod method,
-                               std::string target, HttpRequest& request) {
+                               std::string_view target, HttpRequest& request) {
   request = HttpRequest{};
   request.method = method;
-  request.target = std::move(target);
+  request.target = target;
   return static_cast<const NamedHandler*>(router.Match(request).handler);
 }
 

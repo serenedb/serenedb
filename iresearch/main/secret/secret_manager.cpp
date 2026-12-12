@@ -114,7 +114,7 @@ unique_ptr<BaseSecret> SecretManager::DeserializeSecret(Deserializer &deserializ
 		break;
 	default:
 		throw IOException("Unrecognized secret serialization type found in secret '%s': %s", secret_path,
-		                  EnumUtil::ToString(serialization_type));
+		                  magic_enum::enum_name(serialization_type));
 	}
 
 	SecretType deserialized_type;

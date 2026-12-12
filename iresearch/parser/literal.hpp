@@ -49,7 +49,7 @@ public:
 	static Literal Boolean(bool value);
 	static Literal Integer(int64_t value);
 	//! Classifies the number text as INTEGER or NUMERIC
-	static Literal Number(string text);
+	static Literal Number(std::string_view text);
 	static Literal String(string text);
 	//! Validates the hex digits (throws ParserException)
 	static Literal Hex(string text);

@@ -96,5 +96,5 @@ Some column types cannot be searchable keys, and a column or expression takes at
 
 - [Inverted Index](./index.md) · [Text Analysis](./text-analysis.md)
 - [`CREATE INDEX ... USING inverted`](../../statements/create_index/inverted.md) -- full syntax
-- [`VARIANT` type](../../data_types/variant.md) · [JSON overview](../../../data_import_and_export/json/overview.md)
+- [`VARIANT` type](../../data_types/variant.md) · [JSON type](../../../data_import_and_export/json/json_type.md)
 - [Indexing Views](./views.md) -- indexing expressions over external/view data

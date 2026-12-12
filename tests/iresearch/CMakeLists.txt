@@ -91,6 +91,7 @@ add_library(
     duckdb/catalog_less_instance_tests.cpp
     duckdb/immutable_strings_tests.cpp
     duckdb/row_lexer_tests.cpp
+    duckdb/tuple_data_collection_tests.cpp
     duckdb/validity_mask_tests.cpp
     formats/column/col_codec_corruption_test.cpp
     formats/column/col_codec_paths_test.cpp
@@ -147,6 +148,7 @@ add_library(
     index/piece_tests.cpp
     index/segment_writer_tests.cpp
     index/sorted_index_tests.cpp
+    parser/literal_tests.cpp
     parser/lucene_parser_test.cpp
     search/all_filter_tests.cpp
     search/bitset_docs_test.cpp

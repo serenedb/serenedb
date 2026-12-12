@@ -11,7 +11,7 @@
 #include "iresearch/common/types/vector_buffer.hpp"
 
 #include "iresearch/common/assert.hpp"
-#include "iresearch/common/enum_util.hpp"
+#include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/storage/buffer/buffer_handle.hpp"
@@ -161,7 +161,7 @@ buffer_ptr<VectorBuffer> VectorBuffer::Deserialize(Deserializer &deserializer, V
 	case VectorType::SHREDDED_VECTOR:
 		return ShreddedVectorBuffer::Deserialize(deserializer, type, count);
 	default:
-		throw SerializationException("Unsupported vector type %s for deserialization", EnumUtil::ToString(vector_type));
+		throw SerializationException("Unsupported vector type %s for deserialization", magic_enum::enum_name(vector_type));
 	}
 }
 

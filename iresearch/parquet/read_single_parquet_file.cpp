@@ -1,7 +1,7 @@
 #include "iresearch/common/multi_file/multi_file_list.hpp"
 #include "iresearch/common/multi_file/table_function_multi_file.hpp"
 #include "iresearch/parquet/parquet_multi_file_info.hpp"
-#include "iresearch/common/enum_util.hpp"
+#include <magic_enum/magic_enum.hpp>
 #include "iresearch/parquet/parquet_reader.hpp"
 #include "iresearch/common/mutex.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
@@ -384,7 +384,7 @@ static void ReadSingleParquetFileFunction(ClientContext &context, TableFunctionI
 			break;
 		default:
 			throw InternalException("Unexpected result type %s scanning a parquet file",
-			                        EnumUtil::ToChars(scan_result.GetResultType()));
+			                        magic_enum::enum_name(scan_result.GetResultType()));
 		}
 		if (gstate.CanRemoveFilterColumns()) {
 			output.ReferenceColumns(scanned, gstate.projection_ids);

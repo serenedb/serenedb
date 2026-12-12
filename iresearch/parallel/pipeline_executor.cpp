@@ -235,7 +235,7 @@ bool PipelineExecutor::TryFlushCachingOperators(ExecutionBudget &chunk_budget) {
 			break;
 		default:
 			throw InternalException("Unexpected OperatorResultType (%s) in TryFlushCachingOperators",
-			                        EnumUtil::ToString(push_result));
+			                        magic_enum::enum_name(push_result));
 		}
 	}
 	return true;

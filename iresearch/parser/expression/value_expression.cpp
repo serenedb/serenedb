@@ -36,8 +36,8 @@ unique_ptr<ConstantExpression> ConstantExpression::Integer(int64_t value) {
 	return FromLiteral(Literal::Integer(value));
 }
 
-unique_ptr<ConstantExpression> ConstantExpression::Number(string text) {
-	return FromLiteral(Literal::Number(std::move(text)));
+unique_ptr<ConstantExpression> ConstantExpression::Number(std::string_view text) {
+	return FromLiteral(Literal::Number(text));
 }
 
 unique_ptr<ConstantExpression> ConstantExpression::String(string text) {

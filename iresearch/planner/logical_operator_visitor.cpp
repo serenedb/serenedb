@@ -32,7 +32,7 @@ void LogicalOperatorVisitor::VisitOperatorWithProjectionMapChildren(LogicalOpera
 	for (idx_t child_index = 0; child_index < op.children.size(); child_index++) {
 		auto projection_map = GetProjectionMap(op, child_index);
 		if (!projection_map) {
-			throw NotImplementedException("VisitOperatorWithProjectionMapChildren for %s", EnumUtil::ToString(op.type));
+			throw NotImplementedException("VisitOperatorWithProjectionMapChildren for %s", magic_enum::enum_name(op.type));
 		}
 		VisitChildOfOperatorWithProjectionMap(op.children[child_index], *projection_map);
 	}

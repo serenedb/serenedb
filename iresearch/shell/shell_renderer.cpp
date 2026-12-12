@@ -2188,7 +2188,7 @@ void ShellLogStorage::WriteLogEntry(duckdb::timestamp_t, duckdb::LogLevel level,
 		throw std::runtime_error("Unsupported log level for WriteLogEntry");
 	}
 
-	const auto log_level = duckdb::EnumUtil::ToString(level);
+	const auto log_level = magic_enum::enum_name(level);
 
 	if (loud) {
 		// De-duplicate repeated WARNINGS so they don't spam the shell; errors/fatals are always shown
@@ -2200,7 +2200,7 @@ void ShellLogStorage::WriteLogEntry(duckdb::timestamp_t, duckdb::LogLevel level,
 			printed_logs.emplace(log_id);
 		}
 
-		shell_highlight.PrintText(log_level + ":\n", PrintOutput::STDOUT, element_type);
+		shell_highlight.PrintText(absl::StrCat(log_level, ":\n"), PrintOutput::STDOUT, element_type);
 		shell_highlight.PrintText(absl::StrCat(log_message, "\n\n"), PrintOutput::STDOUT, element_type);
 		return;
 	}

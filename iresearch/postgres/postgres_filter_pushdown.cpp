@@ -1,7 +1,7 @@
 #include "iresearch/postgres/postgres_filter_pushdown.hpp"
 #include "iresearch/postgres/postgres_scanner.hpp"
 
-#include "iresearch/common/enum_util.hpp"
+#include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/planner/expression/bound_operator_expression.hpp"
 #include "iresearch/planner/filter/table_filter_functions.hpp"
@@ -19,7 +19,7 @@ static string WriteDistinctFrom(ExpressionType distinct_type, const string &colu
 	case ExpressionType::COMPARE_NOT_DISTINCT_FROM:
 		return StringUtil::Format("%s %s %s", column_name, "IS NOT DISTINCT FROM", constant_string);
 	default:
-		throw InvalidInputException("Unsupported DISTINCT FROM comparion type: %s", EnumUtil::ToString(distinct_type));
+		throw InvalidInputException("Unsupported DISTINCT FROM comparion type: %s", magic_enum::enum_name(distinct_type));
 	}
 }
 

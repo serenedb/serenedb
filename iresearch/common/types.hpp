@@ -16,6 +16,7 @@
 #include "iresearch/common/atomic.hpp"
 
 #include <limits>
+#include <magic_enum/magic_enum.hpp>
 
 namespace duckdb {
 
@@ -698,9 +699,6 @@ struct GeoType {
 	DUCKDB_API static const CoordinateReferenceSystem &GetCRS(const LogicalType &type);
 };
 
-// **DEPRECATED**: Use EnumUtil directly instead.
-DUCKDB_API string LogicalTypeIdToString(LogicalTypeId type);
-
 DUCKDB_API LogicalTypeId TransformStringToLogicalTypeId(std::string_view str);
 
 DUCKDB_API LogicalType TransformStringToLogicalType(const string &str, ClientContext &context);
@@ -719,3 +717,25 @@ bool ApproxEqual(float l, float r);
 bool ApproxEqual(double l, double r);
 
 } // namespace duckdb
+
+namespace magic_enum {
+
+template <>
+constexpr customize::customize_t customize::enum_name<duckdb::LogicalTypeId>(duckdb::LogicalTypeId value) noexcept {
+	switch (value) {
+	case duckdb::LogicalTypeId::SQLNULL:
+		return "NULL";
+	case duckdb::LogicalTypeId::TIMESTAMP_SEC:
+		return "TIMESTAMP_S";
+	case duckdb::LogicalTypeId::TIMESTAMP_TZ:
+		return "TIMESTAMP WITH TIME ZONE";
+	case duckdb::LogicalTypeId::TIMESTAMP_TZ_NS:
+		return "TIMESTAMPTZ_NS";
+	case duckdb::LogicalTypeId::TIME_TZ:
+		return "TIME WITH TIME ZONE";
+	default:
+		return default_tag;
+	}
+}
+
+} // namespace magic_enum

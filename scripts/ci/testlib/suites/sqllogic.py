@@ -6,7 +6,7 @@ from pathlib import Path
 
 import services
 
-from ..scheduler import CRASHED, FAILED, PASSED, STUCK, Fixture, Outcome, Unit
+from ..scheduler import CRASHED, FAILED, STUCK, Fixture, Outcome, Unit
 from ..servers import RestartingServer, Server, ServerPool, private_outcome
 from . import Skip, plan, skipped
 
@@ -162,11 +162,11 @@ class PostgresReference(ExternalServer):
         image = f"serenedb/serenedb-test-postgres:{services.fixture_image_tag('postgres')}"
         ctx.tmp_root.chmod(0o755)
         resources = ctx.root / services.TEST_RESOURCES
-        name = self.services.run("pgref", image, "-c", "max_connections=900", ports=(5432,), extra=[
-            "--tmpfs", "/var/lib/postgresql:size=16g",
+        name = self.services.run("pgref", image, "-c", "max_connections=900", "-c", "fsync=off", ports=(5432,), extra=[
             "-v", f"{ctx.tmp_root}:{ctx.tmp_root}",
             "-v", f"{resources}:{resources}:ro",
-            "-e", "POSTGRES_HOST_AUTH_METHOD=trust", "-e", "POSTGRES_DB=postgres"])
+            "-e", "POSTGRES_HOST_AUTH_METHOD=trust", "-e", "POSTGRES_INITDB_ARGS=--no-sync",
+            "-e", "POSTGRES_DB=postgres"])
         services.wait_for("PostgreSQL", lambda: subprocess.run(
             ["docker", "exec", name, "pg_isready", "-h", "127.0.0.1", "-U", "postgres"],
             capture_output=True).returncode == 0, 120)
@@ -422,7 +422,7 @@ def _shared_run(ctx, args, rel, engine, fixture, label, part=None):
             pool.release(i)
         out = r.outcome(res)
         crash = pool.crashed_during(i, generation)
-        if crash and out.status != PASSED:
+        if crash:
             return Outcome(CRASHED, f"shared serened died during this unit: {crash}", signature=crash)
         if out.status == FAILED and not out.signature:
             out.detail = _runner_failure(r.log) or out.detail

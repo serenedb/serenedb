@@ -1,4 +1,5 @@
 #include "iresearch/parser/query_node/select_node.hpp"
+#include <absl/strings/str_cat.h>
 #include "iresearch/parser/expression_util.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 
@@ -93,14 +94,10 @@ string SelectNode::ToString() const {
 		result += " QUALIFY " + qualify->ToString();
 	}
 	if (sample) {
-		result += " USING SAMPLE ";
-		result += sample->sample_size.ToString();
-		if (sample->is_percentage) {
-			result += "%";
-		}
-		result += " (" + EnumUtil::ToString(sample->method);
+		absl::StrAppend(&result, " USING SAMPLE ", sample->sample_size.ToString(), sample->is_percentage ? "%" : "",
+		                " (", magic_enum::enum_name(sample->method));
 		if (sample->seed.IsValid()) {
-			result += ", " + std::to_string(sample->seed.GetIndex());
+			absl::StrAppend(&result, ", ", sample->seed.GetIndex());
 		}
 		result += ")";
 	}

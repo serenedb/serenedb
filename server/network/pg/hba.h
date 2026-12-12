@@ -187,9 +187,6 @@ struct Decision {
 Decision Decide(std::span<const Rule> rules, const ClientInfo& client,
                 HostLookup& host, MembershipFn is_member);
 
-void ResolveHost(const Ruleset& ruleset, const asio_ns::ip::address& client,
-                 HostLookup& host);
-
 Ruleset Parse(std::string_view text, std::string_view file, std::string& error);
 
 std::shared_ptr<const Ruleset> GetHbaRuleset();

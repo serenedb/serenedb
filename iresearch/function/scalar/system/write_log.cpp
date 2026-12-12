@@ -86,7 +86,7 @@ unique_ptr<FunctionData> WriteLogBind(BindScalarFunctionInput &input) {
 			if (arg->GetReturnType().id() != LogicalTypeId::VARCHAR) {
 				throw BinderException("write_log: 'level' argument must be a string");
 			}
-			result->level = EnumUtil::FromString<LogLevel>(StringValue::Get(input.GetConstant(i)));
+			result->level = EnumFromString<LogLevel>(StringValue::Get(input.GetConstant(i)));
 		} else if (names[i] == "log_type") {
 			if (arg->GetReturnType().id() != LogicalTypeId::VARCHAR) {
 				throw BinderException("write_log: 'log_type' argument must be a string");

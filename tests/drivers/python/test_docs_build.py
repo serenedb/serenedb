@@ -422,6 +422,63 @@ def test_docs_generation_rejects_a_title_two_pages_share(
     assert not out.exists()
 
 
+def _generate_redirects(tmp_path: Path, pages: dict[str, str]
+                        ) -> tuple[subprocess.CompletedProcess, Path]:
+    docs = tmp_path / "docs"
+    for name, frontmatter in pages.items():
+        (docs / name).parent.mkdir(parents=True, exist_ok=True)
+        (docs / name).write_text(
+            f"---\n{frontmatter}title: {name}\nsplit: page\n---\nText.\n",
+            encoding="utf-8")
+    redirects = tmp_path / "docs_redirects.cpp"
+    r = _run(str(SCRIPTS / "generate_docs.py"), str(docs),
+             str(tmp_path / "docs_data.cpp"),
+             "--tests-dir", str(REPO / "tests" / "sqllogic"),
+             "--redirects", str(redirects))
+    return r, redirects
+
+
+def test_docs_generation_writes_the_old_urls_of_moved_pages(
+        tmp_path: Path) -> None:
+    r, redirects = _generate_redirects(tmp_path, {
+        "new/page.md": ("redirect_from:\n    - /docs/old/page\n"
+                        "    - /docs/older/page/\n    - /dev/page\n"),
+        "new/index.md": "redirect_from: [/docs/old, '/docs/old-name']\n",
+        "draft.md": "redirect_from:\n    - /docs/draft\ndraft: true\n",
+    })
+    assert r.returncode == 0, r.stderr
+    pairs = re.findall(r'\{R"sdbdoc\((.*?)\)sdbdoc", R"sdbdoc\((.*?)\)sdbdoc"\}',
+                       redirects.read_text(encoding="utf-8"))
+    assert pairs == [("old", "new/index.md"), ("old-name", "new/index.md"),
+                     ("old/page", "new/page.md"),
+                     ("older/page", "new/page.md")]
+
+
+def test_docs_generation_writes_no_old_urls_when_nothing_moved(
+        tmp_path: Path) -> None:
+    r, redirects = _generate_redirects(tmp_path, {"page.md": ""})
+    assert r.returncode == 0, r.stderr
+    assert ("std::span<const Redirect> GetRedirects() { return {}; }"
+            in redirects.read_text(encoding="utf-8"))
+
+
+def test_docs_generation_rejects_an_old_url_another_page_answers(
+        tmp_path: Path) -> None:
+    r, redirects = _generate_redirects(tmp_path, {
+        "a/index.md": "",
+        "b.md": "redirect_from:\n    - /docs/a/\n",
+        "c.md": "redirect_from:\n    - /docs/old\n",
+        "d.md": "redirect_from:\n    - /docs/old\n",
+        "e.md": "redirect_from: /docs/e-old\n",
+    })
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert r.stderr.strip().splitlines() == [
+        "e.md: redirect_from must be a list of URL paths",
+        "b.md: redirect_from /docs/a/ is the URL of a/index.md",
+        "d.md: redirect_from /docs/old is in c.md too"]
+    assert not redirects.exists()
+
+
 def test_docs_generation_keeps_code_that_starts_with_import_or_export(
         tmp_path: Path) -> None:
     docs = tmp_path / "docs"

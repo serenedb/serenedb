@@ -267,6 +267,9 @@ void ClaimMerge(const std::shared_ptr<Target>& target,
     StartSettle(target, store);
     return;
   }
+  SDB_IF_FAILURE("SearchCompactionTask::compactUnsafe") {
+    THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
+  }
   auto& engine = GetSearchEngine();
   const auto workers = engine.BackgroundMerges();
   auto merge = store->Claim(
@@ -400,7 +403,15 @@ Clock::time_point RunMaintenanceTurn(Targets& targets,
     if (ShouldStop()) {
       break;
     }
-    ClaimMerge(target, store);
+    try {
+      ClaimMerge(target, store);
+    } catch (const std::exception& e) {
+      SDB_WARN(SEARCH, "background compaction of Search index '",
+               store->GetId(), "' failed: ", duckdb::ErrorData{e}.RawMessage());
+      absl::MutexLock lock{&targets.mutex};
+      target->state = TargetState::Idle;
+      BackOff(*target);
+    }
   }
   if (settle_log) {
     const auto commit = catalog::Transactions::Get().LastCommit();
@@ -434,7 +445,7 @@ yaclib::Future<> MaintenanceLoop() {
           next - Clock::now(), std::chrono::milliseconds{1}, kPoll)),
         std::move(woken));
     }
-  } catch (const yaclib::ResultError<yaclib::StopError>&) {
+  } catch (const yaclib::StopException&) {
     SDB_TRACE(SEARCH, "maintenance loop stopped");
   } catch (const std::exception& ex) {
     SDB_ERROR(SEARCH, "maintenance loop terminated by exception: ",

@@ -10,6 +10,7 @@
 
 #include "iresearch/common/identifier.hpp"
 #include "iresearch/common/common.hpp"
+#include "iresearch/common/enums/on_create_conflict.hpp"
 #include "iresearch/common/named_parameter_map.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/serializer/serializer.hpp"

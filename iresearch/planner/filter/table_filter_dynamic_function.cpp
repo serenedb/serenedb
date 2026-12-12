@@ -74,7 +74,7 @@ static idx_t SelectDynamicFilter(const Vector &input, ExpressionType comparison_
 	case ExpressionType::COMPARE_LESSTHANOREQUALTO:
 		return VectorOperations::LessThanEquals(input, constant, nullptr, count, &result_sel, nullptr);
 	default:
-		throw InternalException("Unknown comparison type for DynamicFilter: " + EnumUtil::ToString(comparison_type));
+		throw InternalException("Unknown comparison type for DynamicFilter: %s", magic_enum::enum_name(comparison_type));
 	}
 }
 

@@ -335,7 +335,7 @@ static unique_ptr<FunctionData> ListSortBind(ClientContext &context, BoundScalar
 template <class T>
 static T GetOrder(const Value &order_value) {
 	auto order_name = StringUtil::Upper(order_value.ToString());
-	return EnumUtil::FromString<T>(order_name);
+	return EnumFromString<T>(order_name);
 }
 
 static unique_ptr<FunctionData> ListGradeUpBind(BindScalarFunctionInput &input) {

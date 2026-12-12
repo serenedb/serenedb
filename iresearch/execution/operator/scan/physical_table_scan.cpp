@@ -172,18 +172,18 @@ static void ValidateAsyncStrategyResult(const PhysicalTableScanExecutionStrategy
 	if (execution_mode_pre_computed != execution_mode_pre) {
 		throw InternalException("ValidateAsyncStrategyResult: invalid conversion PhysicalTableScanExecutionStrategy to "
 		                        "AsyncResultsExecutionMode, from '%s', to '%s'",
-		                        EnumUtil::ToChars(strategy), EnumUtil::ToChars(execution_mode_pre));
+		                        magic_enum::enum_name(strategy), magic_enum::enum_name(execution_mode_pre));
 	}
 
 	if (execution_mode_pre != execution_mode_post) {
 		throw InternalException("ValidateAsyncStrategyResult: results_execution_mode changed within table API's "
 		                        "`function` call, before '%s', after '%s'",
-		                        EnumUtil::ToChars(execution_mode_pre), EnumUtil::ToChars(execution_mode_post));
+		                        magic_enum::enum_name(execution_mode_pre), magic_enum::enum_name(execution_mode_post));
 	}
 	if (result_pre != AsyncResultType::IMPLICIT) {
 		throw InternalException("ValidateAsyncStrategyResult: async_result is supposed to be IMPLICIT, was '%s', "
 		                        "before table API's `function` call",
-		                        EnumUtil::ToChars(result_pre));
+		                        magic_enum::enum_name(result_pre));
 	}
 	switch (strategy) {
 	case PhysicalTableScanExecutionStrategy::TASK_EXECUTOR_BUT_FORCE_SYNC_CHECKS:

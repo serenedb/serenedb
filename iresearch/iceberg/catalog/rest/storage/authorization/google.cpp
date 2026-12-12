@@ -111,7 +111,7 @@ string SignRs256(const string &private_key_pem, const string &message) {
 rest_api_objects::OAuthTokenResponse ParseTokenResponse(const string &uri, HTTPResponse &response) {
 	if (response.status < HTTPStatusCode::OK_200 || response.status >= HTTPStatusCode::MultipleChoices_300) {
 		throw InvalidConfigurationException("Could not get token from %s: HTTP %s - %s", uri,
-		                                    EnumUtil::ToString(response.status), response.body);
+		                                    magic_enum::enum_name(response.status), response.body);
 	}
 	JSONParseError parse_error;
 	auto doc = JSONDocument::TryParse(response.body.c_str(), response.body.size(), parse_error);

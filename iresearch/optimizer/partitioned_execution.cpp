@@ -97,7 +97,7 @@ PartitionedExecutionHandleColumnRemoval(const LogicalOperatorType type, vector<P
 		columns.erase(it, columns.end()); // Have to remove from the first non-colref onward
 		return columns.end();
 	default:
-		throw NotImplementedException("PartitionedExecutionHandleColumnRemoval for %s", EnumUtil::ToString(type));
+		throw NotImplementedException("PartitionedExecutionHandleColumnRemoval for %s", magic_enum::enum_name(type));
 	}
 }
 
@@ -187,7 +187,7 @@ static bool PartitionedExecutionMinMaxEqual(const BaseStatistics &stats) {
 		return StringStats::Min(stats) == StringStats::Max(stats);
 	default:
 		throw NotImplementedException("PartitionedExecutionMinMaxEqual for %s",
-		                              EnumUtil::ToString(stats.GetStatsType()));
+		                              magic_enum::enum_name(stats.GetStatsType()));
 	}
 }
 
@@ -241,7 +241,7 @@ static void PartitionedExecutionAddStatsNodes(const BaseStatistics &stats, const
 		break;
 	default:
 		throw NotImplementedException("PartitionedExecutionAddStatsNodes for %s",
-		                              EnumUtil::ToString(stats.GetStatsType()));
+		                              magic_enum::enum_name(stats.GetStatsType()));
 	}
 
 	stats_nodes.emplace_back(std::move(min), NumericCast<int64_t>(count));

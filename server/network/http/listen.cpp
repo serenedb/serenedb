@@ -42,12 +42,6 @@
 #include "network/http/session.h"
 #include "network/listen_protocol.h"
 
-ABSL_FLAG(std::string, auth_api_key, "",
-          "Static HTTP ApiKey credential as id:key (empty = ApiKey rejected).");
-
-ABSL_FLAG(std::string, auth_bearer_token, "",
-          "Static HTTP Bearer token (empty = Bearer rejected).");
-
 ABSL_FLAG(std::string, http_cors_origins, "",
           "CORS allow-origin list for the HTTP/ES API: comma-separated origins "
           "or '*' (empty disables CORS). Echoes a listed Origin with "
@@ -64,27 +58,6 @@ ABSL_FLAG(absl::Duration, http_body_timeout, absl::Seconds(30),
 
 namespace sdb::network {
 namespace {
-
-std::unique_ptr<http::ApiKeyValidator> MakeApiKeyValidator() {
-  const auto api_key = absl::GetFlag(FLAGS_auth_api_key);
-  if (api_key.empty()) {
-    return nullptr;
-  }
-  const auto colon = api_key.find(':');
-  if (colon == std::string::npos) {
-    SDB_FATAL(GENERAL, "--auth_api_key must be 'id:key'");
-  }
-  return std::make_unique<http::FlagApiKeyValidator>(api_key.substr(0, colon),
-                                                     api_key.substr(colon + 1));
-}
-
-std::unique_ptr<http::BearerValidator> MakeBearerValidator() {
-  auto token = absl::GetFlag(FLAGS_auth_bearer_token);
-  if (token.empty()) {
-    return nullptr;
-  }
-  return std::make_unique<http::FlagBearerValidator>(std::move(token));
-}
 
 void SetTimeouts() {
   static constexpr std::chrono::milliseconds kOff{0};
@@ -180,16 +153,12 @@ class HttpListener final : public AcceptorBase {
   HttpListener(const ListenContext& context, const ListenSpec& spec)
     : _ssl{HttpOptions(spec).https ? MakeTls(context, spec, {.required = true})
                                    : nullptr},
-      _api_keys{MakeApiKeyValidator()},
-      _bearer{MakeBearerValidator()},
       _cors_origins{absl::GetFlag(FLAGS_http_cors_origins)},
       _deps{.router = _router} {
     const auto& options = HttpOptions(spec);
     http::AddRoutes(_router, options.apis);
     _deps.ssl = _ssl.get();
     _deps.credentials = context.credentials;
-    _deps.api_keys = _api_keys.get();
-    _deps.bearer = _bearer.get();
     _deps.active = &context.active;
     _deps.max_connections =
       spec.max_connections.value_or(context.max_connections);
@@ -203,6 +172,7 @@ class HttpListener final : public AcceptorBase {
     _deps.schema = options.schema;
     _deps.proxy = spec.proxy;
     _deps.proxy_from = spec.proxy_from;
+    _deps.auth_timeout = AuthTimeout();
     if (_ssl) {
       _acceptor = std::make_shared<Acceptor<HttpSession<SocketKind::Ssl>>>(
         context.pool, spec.endpoint, _deps, MakeAcceptorOptions(spec));
@@ -220,8 +190,6 @@ class HttpListener final : public AcceptorBase {
  private:
   HttpRouter _router;
   std::unique_ptr<asio_ns::ssl::context> _ssl;
-  std::unique_ptr<http::ApiKeyValidator> _api_keys;
-  std::unique_ptr<http::BearerValidator> _bearer;
   std::string _cors_origins;
   HttpServerContext _deps;
   std::shared_ptr<AcceptorBase> _acceptor;

@@ -10,7 +10,7 @@ namespace {
 
 string StringCompressFunctionName(const LogicalType &result_type) {
 	return StringUtil::Format("__internal_compress_string_%s",
-	                          StringUtil::Lower(LogicalTypeIdToString(result_type.id())));
+	                          StringUtil::Lower(magic_enum::enum_name(result_type.id())));
 }
 
 template <idx_t LENGTH>

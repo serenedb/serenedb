@@ -7,7 +7,9 @@ Runnable standalone:
 
 import argparse
 import os
+import shutil
 import sys
+import tempfile
 
 import psycopg
 
@@ -124,6 +126,57 @@ def run(binary):
             [(1, "office", "alice", "worker1"),
              (2, "office", "/^(.*)@corp$", "\\1")])
 
+        with open(os.path.join(srv.datadir, "pg_ident.conf"), "wb") as out:
+            out.write("# Zugang für Müller\noffice müller worker1\n"
+                      .encode("latin-1"))
+        with open(hba, "wb") as out:
+            out.write("# für Müller\ninclude_dir hba.d\n".encode("latin-1"))
+        check("latin-1 reload", sql("SELECT pg_reload_conf()").fetchone()[0],
+              True)
+        check("latin-1 SHOW hba", sql("SHOW hba").fetchone()[0],
+              "# für Müller\ninclude_dir hba.d\n")
+        check("latin-1 mappings", sql(
+            "SELECT map_name, sys_name, pg_username "
+            "FROM pg_ident_file_mappings ORDER BY map_number").fetchall(),
+            [("office", "müller", "worker1")])
+        admin.close()
+        srv.restart()
+        admin = connect()
+        sql = admin.execute
+        check("latin-1 restart", sql(
+            "SELECT (SELECT count(*) FROM pg_ident_file_mappings), "
+            "(SELECT count(*) FROM pg_hba_file_rules "
+            "WHERE line_number IS NOT NULL)").fetchone(), (1, 1))
+
+        sql('CREATE ROLE "müller" LOGIN')
+        with open(hba, "wb") as out:
+            out.write("host all müller 127.0.0.1/32 trust\n"
+                      "include_dir hba.d\n".encode("latin-1"))
+        sql("SELECT pg_reload_conf()")
+        check("latin-1 rule matches", refusal("müller"), "connected")
+
+        with open(hba, "wb") as out:
+            out.write("host all müller 127.0.0.1/32 reject\n".encode()
+                      + "# Zugang für Müller gesperrt\n".encode("latin-1")
+                      + b"host all all 127.0.0.1/32 trust\n")
+        sql("SELECT pg_reload_conf()")
+        check("mixed file user", sql(
+            "SELECT user_name FROM pg_hba_file_rules "
+            "WHERE auth_method = 'reject'").fetchall(), [(["müller"],)])
+        check("mixed file rejects", refusal("müller") == "connected", False)
+
+        latin = os.path.join(os.path.dirname(hba), "latin.d")
+        os.makedirs(latin)
+        with open(os.path.join(os.fsencode(latin), "für.conf".encode(
+                "latin-1")), "w") as out:
+            out.write("host all all 127.0.0.1/32 trust\n")
+        write(hba, "include_dir latin.d\n")
+        sql("SELECT pg_reload_conf()")
+        check("latin-1 file name", sql(
+            "SELECT file_name FROM pg_hba_file_rules "
+            "WHERE line_number IS NOT NULL").fetchall(),
+            [(os.path.join(latin, "für.conf"),)])
+
         with connect("worker1") as conn:
             check("pg_reload_conf needs superuser", conn.execute(
                 "SELECT has_function_privilege('pg_reload_conf()', "
@@ -134,6 +187,71 @@ def run(binary):
     finally:
         admin.close()
         srv.stop()
+
+    base = tempfile.mkdtemp(prefix="auth_config_dir_")
+    root = os.path.join(os.fsencode(base), "règles".encode("latin-1"))
+    os.makedirs(root)
+    for name, text in ((b"pg_hba.conf", b"host all nobody 127.0.0.1/32 reject\n"
+                                        b"include_if_exists missing.conf\n"
+                                        b"include extra.conf\n"),
+                       (b"extra.conf", b"include more.conf\n"),
+                       (b"more.conf", b"host all all 127.0.0.1/32 trust\n")):
+        with open(os.path.join(root, name), "wb") as out:
+            out.write(text)
+    hba_file = os.fsdecode(os.path.join(root, b"pg_hba.conf"))
+    srv = Serened(binary, prefix="auth_config_latin_",
+                  extra_args=[f"--hba_config={hba_file}"],
+                  log_path=os.path.join(base, "serened.log"))
+    srv.start()
+    try:
+        with connect() as conn:
+            shown = os.path.join(base, "règles")
+            check("latin-1 directory", conn.execute(
+                "SELECT file_name, line_number FROM pg_hba_file_rules "
+                "WHERE line_number IS NOT NULL ORDER BY rule_number")
+                .fetchall(),
+                [(os.path.join(shown, "pg_hba.conf"), 1),
+                 (os.path.join(shown, "more.conf"), 1)])
+            check("latin-1 log", os.path.join(shown, "missing.conf")
+                  in srv.log.tail(0), True)
+            check("latin-1 directory reload", conn.execute(
+                "SELECT pg_reload_conf()").fetchone()[0], True)
+
+            notices = []
+            conn.add_notice_handler(
+                lambda notice: notices.append(notice.message_primary))
+            with open(os.path.join(root, b"extra.conf"), "wb") as out:
+                out.write(b"include absent.conf\n")
+            conn.execute("SELECT pg_reload_conf()")
+            main = os.path.join(shown, "pg_hba.conf")
+            check("latin-1 include error", notices, [
+                f"hba config file '{main}': line 1 of configuration file "
+                f'"{os.path.join(shown, "extra.conf")}": could not open file '
+                f'"{os.path.join(shown, "absent.conf")}": '
+                "No such file or directory"])
+            try:
+                conn.execute("SET hba = 'include absent.conf'")
+                refused = None
+            except psycopg.Error as error:
+                refused = error.diag.message_primary
+            check("latin-1 set error", refused,
+                  "invalid hba ruleset: line 1: could not open file "
+                  f'"{os.path.join(shown, "absent.conf")}": '
+                  "No such file or directory")
+
+            notices.clear()
+            os.remove(os.path.join(root, b"pg_hba.conf"))
+            os.symlink(b"pg_hba.conf", os.path.join(root, b"pg_hba.conf"))
+            conn.execute("SELECT pg_reload_conf()")
+            repaired = os.path.join(base, "r\N{REPLACEMENT CHARACTER}gles",
+                                    "pg_hba.conf")
+            check("latin-1 read error", notices, [
+                f"hba config file '{main}' could not be read: Cannot check "
+                f'whether "{repaired}" exists: Too many levels of symbolic '
+                "links"])
+    finally:
+        srv.stop()
+        shutil.rmtree(base)
     if failures:
         print(f"\nFAILED: {', '.join(failures)}")
         return 1

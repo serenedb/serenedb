@@ -32,7 +32,7 @@ void SortedRunScanState::Scan(const SortedRun &sorted_run, const Vector &sort_ke
 #undef DUCKDB_SORT_KEY_CASE
 	default:
 		throw NotImplementedException("SortedRunMergerLocalState::ScanPartition for %s",
-		                              EnumUtil::ToString(sort_key_type));
+		                              magic_enum::enum_name(sort_key_type));
 	}
 }
 
@@ -66,7 +66,7 @@ static void GetKeyAndPayload(SORT_KEY *const *const sort_keys, SORT_KEY *temp_ke
 	case LogicalTypeId::BIGINT:
 		return TemplatedGetKeyAndPayload<SORT_KEY, int64_t>(sort_keys, temp_keys, count, key, payload_ptrs);
 	default:
-		throw NotImplementedException("GetKeyAndPayload for %s", EnumUtil::ToString(type_id));
+		throw NotImplementedException("GetKeyAndPayload for %s", magic_enum::enum_name(type_id));
 	}
 }
 
@@ -183,7 +183,7 @@ static void SetPayloadPointer(const Vector &key_locations, const Vector &payload
 		DUCKDB_FOR_EACH_PAYLOAD_SORT_KEY_TYPE(DUCKDB_SORT_KEY_CASE)
 #undef DUCKDB_SORT_KEY_CASE
 	default:
-		throw NotImplementedException("SetPayloadPointer for %s", EnumUtil::ToString(sort_key_type));
+		throw NotImplementedException("SetPayloadPointer for %s", magic_enum::enum_name(sort_key_type));
 	}
 }
 
@@ -222,7 +222,7 @@ static void SortSwitch(ClientContext &context, TupleDataCollection &key_data, bo
 		DUCKDB_FOR_EACH_SORT_KEY_TYPE(DUCKDB_SORT_KEY_CASE)
 #undef DUCKDB_SORT_KEY_CASE
 	default:
-		throw NotImplementedException("TemplatedSort for %s", EnumUtil::ToString(sort_key_type));
+		throw NotImplementedException("TemplatedSort for %s", magic_enum::enum_name(sort_key_type));
 	}
 }
 
@@ -347,7 +347,7 @@ static void Reorder(ClientContext &context, unique_ptr<TupleDataCollection> &key
 		DUCKDB_FOR_EACH_REORDERABLE_SORT_KEY_TYPE(DUCKDB_SORT_KEY_CASE)
 #undef DUCKDB_SORT_KEY_CASE
 	default:
-		throw NotImplementedException("TemplatedReorderPayload for %s", EnumUtil::ToString(sort_key_type));
+		throw NotImplementedException("TemplatedReorderPayload for %s", magic_enum::enum_name(sort_key_type));
 	}
 }
 

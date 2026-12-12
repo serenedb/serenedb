@@ -24,7 +24,7 @@ Write a table to a Hive partitioned dataset of GZIP-compressed CSV files, settin
 
 ## Partitioned Writes
 
-When the `PARTITION_BY` clause is specified for the [`COPY` statement](../../sql/statements/copy/index.md), the files are written in a [Hive partitioned](./hive_partitioning.md) folder hierarchy. The target is the name of the root directory (in the example above: `orders`). The files are written in-order in the file hierarchy. Currently, one file is written per thread to each directory.
+When the `PARTITION_BY` clause is specified for the [`COPY` statement](../../sql/statements/copy/index.md), the files are written in a [Hive partitioned](./hive_partitioning.md) folder hierarchy. The target is the name of the root directory (in the example above: `orders`). The files are written in-order in the file hierarchy. Each thread writes one file to each directory.
 
 ```text
 orders
@@ -71,9 +71,11 @@ Write a table to a Hive partitioned dataset of .parquet files, with unique filen
 
 ### Overwriting
 
-By default the partitioned write will not allow overwriting existing directories.
-On a local file system, the `OVERWRITE` and `OVERWRITE_OR_IGNORE` options remove the existing directories.
-On remote file systems, overwriting is not supported.
+A partitioned write to a directory that already holds files fails, unless an option allows it.
+
+`OVERWRITE` deletes the files in the directory first, on local disk and in object storage.
+
+`OVERWRITE_OR_IGNORE` keeps the files, and a new file replaces a file of the same name.
 
 ### Appending
 

@@ -966,6 +966,74 @@ std::vector<Entry> KnownFirst(const DocsIndex& index, std::string_view query,
   return known;
 }
 
+std::string_view MovedTo(std::string_view page) {
+  auto route = absl::StripSuffix(page, "/");
+  if (!absl::ConsumeSuffix(&route, ".md")) {
+    absl::ConsumeSuffix(&route, ".mdx");
+  }
+  route =
+    route == "index" ? std::string_view{} : absl::StripSuffix(route, "/index");
+  const auto redirects = GetRedirects();
+  const auto it = absl::c_find_if(redirects, [&](const Redirect& redirect) {
+    return redirect.from == route;
+  });
+  return it == redirects.end() ? std::string_view{} : it->to;
+}
+
+std::optional<Entry> ResolveIn(const DocsIndex& index, std::string_view link,
+                               std::string_view base, Content content) {
+  if (auto exact = ExactPath(index, link, content)) {
+    return exact;
+  }
+  for (auto parent = link.rfind('#');
+       parent != std::string_view::npos && parent != link.find('#');
+       parent = link.rfind('#', parent - 1)) {
+    if (auto ancestor = ExactPath(index, link.substr(0, parent), content)) {
+      return ancestor;
+    }
+  }
+  const auto hash = std::min(link.find('#'), link.size());
+  const auto anchor = link.substr(std::min(hash + 1, link.size()));
+  std::string page{link.substr(0, hash)};
+  if (page.empty()) {
+    page = base.substr(0, base.find('#'));
+  } else if (auto resolved = connector::ResolveHref(base, page);
+             !resolved.empty()) {
+    page = std::move(resolved);
+  }
+  if (page.empty()) {
+    return std::nullopt;
+  }
+  const auto resolve = [&](std::string_view at) -> std::optional<Entry> {
+    if (const auto section = SectionForAnchor(index, at, anchor)) {
+      if (auto entry = ExactPath(index, *section, content)) {
+        return entry;
+      }
+    }
+    return PageEntry(index, at, content);
+  };
+  if (auto entry = resolve(page)) {
+    return entry;
+  }
+  if (!page.ends_with(".md") && !page.ends_with(".mdx")) {
+    const auto stem = absl::StripSuffix(page, "/");
+    for (const std::string_view suffix :
+         {".md", ".mdx", "/index.md", "/index.mdx"}) {
+      if (auto entry = resolve(absl::StrCat(stem, suffix))) {
+        return entry;
+      }
+    }
+  }
+  if (const auto moved = MovedTo(page); !moved.empty()) {
+    return ResolveIn(index, absl::StrCat(moved, link.substr(hash)), {},
+                     content);
+  }
+  if (const auto only = OnlyPageNamed(index, page)) {
+    return resolve(*only);
+  }
+  return std::nullopt;
+}
+
 }  // namespace
 
 void CheckLayout(std::span<const IndexFile> files) { ReadLayout(files); }
@@ -1059,54 +1127,8 @@ std::optional<Entry> ResolveLink(duckdb::DatabaseInstance& db,
   if (link.empty() || connector::IsExternal(link)) {
     return std::nullopt;
   }
-  return WithIndex(db, [&](const DocsIndex& index) -> std::optional<Entry> {
-    if (auto exact = ExactPath(index, link, content)) {
-      return exact;
-    }
-    for (auto parent = link.rfind('#');
-         parent != std::string_view::npos && parent != link.find('#');
-         parent = link.rfind('#', parent - 1)) {
-      if (auto ancestor = ExactPath(index, link.substr(0, parent), content)) {
-        return ancestor;
-      }
-    }
-    const auto hash = link.find('#');
-    const auto anchor = hash == std::string_view::npos ? std::string_view{}
-                                                       : link.substr(hash + 1);
-    std::string page{link.substr(0, hash)};
-    if (page.empty()) {
-      page = base.substr(0, base.find('#'));
-    } else if (auto resolved = connector::ResolveHref(base, page);
-               !resolved.empty()) {
-      page = std::move(resolved);
-    }
-    if (page.empty()) {
-      return std::nullopt;
-    }
-    const auto resolve = [&](std::string_view at) -> std::optional<Entry> {
-      if (const auto section = SectionForAnchor(index, at, anchor)) {
-        if (auto entry = ExactPath(index, *section, content)) {
-          return entry;
-        }
-      }
-      return PageEntry(index, at, content);
-    };
-    if (auto entry = resolve(page)) {
-      return entry;
-    }
-    if (!page.ends_with(".md") && !page.ends_with(".mdx")) {
-      const auto stem = absl::StripSuffix(page, "/");
-      for (const std::string_view suffix :
-           {".md", ".mdx", "/index.md", "/index.mdx"}) {
-        if (auto entry = resolve(absl::StrCat(stem, suffix))) {
-          return entry;
-        }
-      }
-    }
-    if (const auto only = OnlyPageNamed(index, page)) {
-      return resolve(*only);
-    }
-    return std::nullopt;
+  return WithIndex(db, [&](const DocsIndex& index) {
+    return ResolveIn(index, link, base, content);
   });
 }
 

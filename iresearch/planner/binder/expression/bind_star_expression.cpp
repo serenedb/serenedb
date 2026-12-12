@@ -471,7 +471,9 @@ void Binder::ExpandStarExpression(unique_ptr<ParsedExpression> expr,
 				throw BinderException("COLUMNS does not support NULL as regex argument");
 			}
 			auto &regex_str = StringValue::Get(val);
-			regex = make_uniq<duckdb_re2::RE2>(regex_str);
+			duckdb_re2::RE2::Options options;
+			options.set_thread_safe(false);
+			regex = make_uniq<duckdb_re2::RE2>(regex_str, options);
 			if (!regex->ok()) {
 				regexp_util::ThrowPatternError(*regex);
 			}

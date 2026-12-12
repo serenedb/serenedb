@@ -29,7 +29,6 @@
 #include <iresearch/catalog/catalog_search_path.hpp>
 #include <iresearch/catalog/catalog_transaction.hpp>
 #include <iresearch/catalog/permissions.hpp>
-#include <iresearch/common/enum_util.hpp>
 #include <iresearch/common/error_data.hpp>
 #include <iresearch/common/exception.hpp>
 #include <iresearch/common/fault_points.hpp>
@@ -553,8 +552,8 @@ void ConnectionContext::ValidateIsolationLevel(
       level != duckdb::TransactionIsolationLevel::REPEATABLE_READ) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-      ERR_MSG("transaction isolation level \"",
-              duckdb::EnumUtil::ToChars(level), "\" is not supported"),
+      ERR_MSG("transaction isolation level \"", magic_enum::enum_name(level),
+              "\" is not supported"),
       ERR_HINT("Available values: repeatable read, read committed."));
   }
   if (IsExplicitTransaction() && HadQueryInTransaction() &&

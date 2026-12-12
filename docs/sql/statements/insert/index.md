@@ -140,6 +140,8 @@ Because we need a way to refer to both the **to-be-inserted** tuple and the **ex
 When the `EXCLUDED` qualifier is provided, the reference refers to the **to-be-inserted** tuple, otherwise, it refers to the **existing** tuple.
 This special qualifier can be used within the `WHERE` clauses and `SET` expressions of the `ON CONFLICT` clause.
 
+`EXCLUDED` has the types and the collations of the table's columns: a proposed value is cast to its column's type before the `SET` and `WHERE` expressions read it, so `EXCLUDED.v * 2` is `4` when `1.6` is proposed for an `INTEGER` column `v`, and `EXCLUDED.c = 'x'` is true when `'X'` is proposed for a `VARCHAR COLLATE NOCASE` column `c`.
+
 <SqlLogicTest id="sql/statements/insert/do_update_clause/example_016" />
 
 #### Examples

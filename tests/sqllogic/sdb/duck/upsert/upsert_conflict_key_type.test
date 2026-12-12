@@ -263,6 +263,23 @@ B
 a
 b
 
+# excluded holds the proposed row with the collations of the columns
+statement ok
+CREATE TABLE t8g (k INTEGER PRIMARY KEY, c VARCHAR COLLATE NOCASE, d VARCHAR);
+
+statement ok
+INSERT INTO t8g VALUES (1, 'x', 'x');
+
+query
+INSERT INTO t8g SELECT 1, 'X', 'Y' ON CONFLICT DO UPDATE SET d = 'nocase' WHERE excluded.c = 'x' RETURNING k, c, d;
+----
+1	x	nocase
+
+query
+INSERT INTO t8g SELECT 1, 'X', 'X' COLLATE NOCASE ON CONFLICT DO UPDATE SET d = CASE WHEN excluded.d = 'x' THEN 'nocase' ELSE 'binary' END RETURNING k, c, d;
+----
+1	x	binary
+
 # such a key is compared as its unique constraint compares it, without the default collation
 statement ok
 SET SESSION default_collation = 'nocase';

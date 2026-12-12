@@ -145,7 +145,7 @@ Returns the `TIME` with the given hour, minute and seconds. The seconds can have
 
 ### make_timestamp(year, month, day, hour, minute, seconds) {#make_timestampbigint-bigint-bigint-bigint-bigint-double}
 
-Returns the `TIMESTAMP` with the given date and time of day. The seconds can have a fraction.
+Returns the `TIMESTAMP` with the given date and time of day. The seconds can have a fraction and are rounded to the microsecond. 60 seconds is the next minute and hour 24 is midnight of the next day; a time past 24:00:00 is an error.
 
 ### make_timestamptz
 

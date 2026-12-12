@@ -1,0 +1,98 @@
+# A WHERE mixing a stored column and a text match, beside a vector distance,
+# checks each segment's rows against that segment's own text matches.
+
+statement ok
+CREATE TABLE hrs (pk INTEGER PRIMARY KEY, emb FLOAT[2], label VARCHAR,
+  body TEXT)
+  WITH (compaction_interval = 0);
+
+statement ok
+CREATE INDEX hrs_idx ON hrs
+  USING inverted (pk, body, emb hnsw (metric = 'l2', quant = 'none'))
+  INCLUDE (label);
+
+statement ok
+INSERT INTO hrs SELECT i, [i, 0]::FLOAT[2],
+  CASE WHEN i % 2 = 0 THEN 'even' ELSE 'odd' END,
+  CASE WHEN i < 10 THEN 'alpha' ELSE 'beta' END
+FROM range(0, 100) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) hrs;
+
+statement ok
+INSERT INTO hrs SELECT i, [i, 0]::FLOAT[2],
+  CASE WHEN i % 2 = 0 THEN 'even' ELSE 'odd' END,
+  CASE WHEN i BETWEEN 150 AND 159 THEN 'alpha' ELSE 'beta' END
+FROM range(100, 200) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) hrs;
+
+query
+SELECT pk
+FROM hrs
+WHERE (label = 'odd' OR body @@ 'alpha')
+  AND emb <-> [100, 0]::FLOAT[2] < 1000
+  AND pk % 2 = 0
+ORDER BY pk;
+----
+pk
+0
+2
+4
+6
+8
+150
+152
+154
+156
+158
+
+query
+SELECT pk, emb <-> [100, 0]::FLOAT[2] < 1000 AS near
+FROM hrs_idx
+WHERE (label = 'odd' OR body @@ 'alpha') AND pk % 2 = 0
+ORDER BY pk;
+----
+pk	near
+0	t
+2	t
+4	t
+6	t
+8	t
+150	t
+152	t
+154	t
+156	t
+158	t
+
+query
+SELECT label, count(*) AS n, sum(pk) AS pks
+FROM hrs
+WHERE (label = 'odd' OR body @@ 'alpha')
+  AND emb <-> [100, 0]::FLOAT[2] < 1000
+GROUP BY label
+ORDER BY label;
+----
+label	n	pks
+even	10	790
+odd	100	10000
+
+query
+SELECT count(*) AS mismatched
+FROM (
+  (SELECT pk FROM hrs_idx
+   WHERE (label = 'odd' OR body @@ 'alpha')
+     AND emb <-> [100, 0]::FLOAT[2] < 1000
+   EXCEPT ALL
+   SELECT pk FROM hrs WHERE label = 'odd' OR body = 'alpha')
+  UNION ALL
+  (SELECT pk FROM hrs WHERE label = 'odd' OR body = 'alpha'
+   EXCEPT ALL
+   SELECT pk FROM hrs_idx
+   WHERE (label = 'odd' OR body @@ 'alpha')
+     AND emb <-> [100, 0]::FLOAT[2] < 1000)) d;
+----
+mismatched
+0

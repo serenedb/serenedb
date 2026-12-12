@@ -30,7 +30,9 @@ string CreateViewInfo::ToString() const {
 		result += ")";
 	}
 	if (binding_mode == CreateViewBindingMode::SKIP_BINDING) {
-		result += " WITH (DEFER_BINDING)";
+		result += security_invoker ? " WITH (DEFER_BINDING, security_invoker = true)" : " WITH (DEFER_BINDING)";
+	} else if (security_invoker) {
+		result += " WITH (security_invoker = true)";
 	}
 	result += " AS ";
 	result += query->ToString();

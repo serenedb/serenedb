@@ -198,3 +198,57 @@ def test_permission_command_tags():
                 assert cur.statusmessage == tag, (statement, cur.statusmessage)
     finally:
         c.close()
+
+
+def test_import_database_returns_no_rows(tmp_path):
+    c = psycopg.connect(**conn_kwargs(), autocommit=True)
+    try:
+        with c.cursor() as cur:
+            for prepare in (False, True):
+                database = f"cmdtag_seq_{os.getpid()}_{int(prepare)}"
+                export = tmp_path / f"sequence_{int(prepare)}"
+                cur.execute(f"CREATE DATABASE {database}")
+                with psycopg.connect(**{**conn_kwargs(), "dbname": database}, autocommit=True) as d, d.cursor() as dcur:
+                    dcur.execute("CREATE SEQUENCE cmdtag_s START 10")
+                    dcur.execute("SELECT nextval('cmdtag_s')")
+                    dcur.execute(f"EXPORT DATABASE '{export}'")
+                    dcur.execute("DROP SEQUENCE cmdtag_s")
+                    dcur.execute(f"IMPORT DATABASE '{export}'", prepare=prepare)
+                    assert (dcur.statusmessage, dcur.description, dcur.nextset()) == (
+                        "IMPORT DATABASE",
+                        None,
+                        None,
+                    ), prepare
+                    dcur.execute("SELECT nextval('cmdtag_s')")
+                    assert dcur.fetchone() == (11,), prepare
+                cur.execute(f"DROP DATABASE {database}")
+    finally:
+        c.close()
+
+
+def test_execute_reports_the_prepared_statement_tag(tmp_path):
+    prefix = f"cmdtag_exec_{os.getpid()}"
+    c = psycopg.connect(**conn_kwargs(), autocommit=True)
+    try:
+        with c.cursor() as cur:
+            cur.execute(f"CREATE TABLE {prefix}_t (id INT PRIMARY KEY, v TEXT)")
+            cur.execute(f"CREATE TABLE {prefix}_s (id INT, v TEXT)")
+            cur.execute(f"INSERT INTO {prefix}_s VALUES (1, 'x'), (3, 'y')")
+            cur.execute(
+                f"PREPARE {prefix}_merge AS MERGE INTO {prefix}_t t USING {prefix}_s s ON t.id = s.id "
+                "WHEN MATCHED THEN UPDATE SET v = s.v WHEN NOT MATCHED THEN INSERT VALUES (s.id, s.v)"
+            )
+            cur.execute(f"PREPARE {prefix}_copy AS COPY {prefix}_t TO '{tmp_path / 'rows.csv'}'")
+            cur.execute(f"PREPARE {prefix}_truncate AS TRUNCATE {prefix}_t")
+            for prepare in (False, True):
+                for name, tag, rowcount in (
+                    ("merge", "MERGE 2", 2),
+                    ("copy", "COPY 2", 2),
+                    ("truncate", "TRUNCATE TABLE", -1),
+                ):
+                    cur.execute(f"EXECUTE {prefix}_{name}", prepare=prepare)
+                    assert (cur.statusmessage, cur.rowcount) == (tag, rowcount), (prepare, name, cur.statusmessage)
+            cur.execute(f"DROP TABLE {prefix}_t")
+            cur.execute(f"DROP TABLE {prefix}_s")
+    finally:
+        c.close()

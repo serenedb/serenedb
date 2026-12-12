@@ -25,6 +25,7 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_replace.h>
 #include <absl/strings/str_split.h>
+#include <simdutf.h>
 
 #include <exception>
 #include <iresearch/common/error_data.hpp>
@@ -41,6 +42,27 @@
 #include <utility>
 
 namespace sdb::network::pg {
+
+std::string ToUtf8(std::string text) {
+  auto valid = simdutf::validate_utf8_with_errors(text);
+  if (valid.error == simdutf::error_code::SUCCESS) {
+    return text;
+  }
+  std::string_view rest = text;
+  std::string utf8;
+  utf8.reserve(simdutf::utf8_length_from_latin1(rest));
+  do {
+    utf8.append(rest.substr(0, valid.count));
+    char latin1[2]{};
+    utf8.append(latin1, simdutf::convert_latin1_to_utf8(
+                          rest.data() + valid.count, 1, latin1));
+    rest.remove_prefix(valid.count + 1);
+    valid = simdutf::validate_utf8_with_errors(rest);
+  } while (valid.error != simdutf::error_code::SUCCESS);
+  utf8.append(rest);
+  return utf8;
+}
+
 namespace {
 
 constexpr uint32_t kMaxDepth = 10;
@@ -185,11 +207,12 @@ class Tokenizer {
           return Fail(line, absl::StrCat("could not open file \"", path,
                                          "\": No such file or directory"));
         }
-        SDB_INFO(GENERAL, "skipping missing authentication file \"", path,
-                 "\"");
+        SDB_INFO(GENERAL, "skipping missing authentication file \"",
+                 ToUtf8(std::move(path)), "\"");
         return true;
       }
-      text = irs::ReadWhole<std::string>(duckdb::QueryContext{}, Fs(), path);
+      text =
+        ToUtf8(irs::ReadWhole<std::string>(duckdb::QueryContext{}, Fs(), path));
     } catch (const std::exception& e) {
       return Fail(line, absl::StrCat("could not open file \"", path, "\": ",
                                      duckdb::ErrorData{e}.RawMessage()));
@@ -258,6 +281,9 @@ AuthFile TokenizeAuthFile(std::string_view text, std::string_view file,
   if (!tokenizer.Tokenize(text, 0, 0, result.lines)) {
     return {};
   }
+  for (auto& name : result.files) {
+    name = ToUtf8(std::move(name));
+  }
   return std::move(result);
 }
 
@@ -315,7 +341,8 @@ std::string ReadAuthConfig(std::string_view what, const std::string& path,
     if (!Fs().FileExists(path)) {
       return {};
     }
-    text = irs::ReadWhole<std::string>(duckdb::QueryContext{}, Fs(), path);
+    text =
+      ToUtf8(irs::ReadWhole<std::string>(duckdb::QueryContext{}, Fs(), path));
   } catch (const std::exception& e) {
     return absl::StrCat(what, " config file '", path, "' could not be read: ",
                         duckdb::ErrorData{e}.RawMessage());

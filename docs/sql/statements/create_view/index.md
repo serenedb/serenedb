@@ -76,6 +76,8 @@ The role can query `open_orders`, because a view reads its tables with the privi
 
 A role that queries `shipped_orders` needs `SELECT` on `orders` as well. The functions a view calls always run with the privileges of the role that runs the query.
 
+A view reads its tables with its owner's [privileges](../../../security/privileges.md). `WITH (security_invoker = true)` makes it read them with the privileges of the role that queries it. The option takes `true`, `false`, `on`, `off`, `yes`, `no`, `1` or `0`, and `WITH (security_invoker)` alone means `true`; any other value is an error.
+
 ## Secure views
 
 A plain view can tell a role something about the rows it leaves out. `stats()` on a column, for example, returns the smallest and the largest value of the whole table. `CREATE SECURE VIEW` prevents this:

@@ -76,16 +76,20 @@ const ColumnReader* FilteredColumn(const ColumnReader& column,
   return DirectExtractLeaf(column, spec.extract_path, *spec.extract_type);
 }
 
-ColFilterLeaf::ColFilterLeaf(const Filter& filter, const SegmentView& segment)
-  : _query{filter.PrepareSegment(segment, {})} {
+void ColFilterLeaf::Prepare() {
+  _query = _filter->PrepareSegment(*_segment, {});
+  _filter = nullptr;
   if (QueryBuilder::IsEmpty(*_query)) {
     return;
   }
   _set = std::make_unique<detail::LazyBitset>(
-    detail::MakeDocSet(_query.get(), static_cast<doc_id_t>(segment.Docs())));
+    detail::MakeDocSet(_query.get(), static_cast<doc_id_t>(_segment->Docs())));
 }
 
 bool ColFilterLeaf::Contains(doc_id_t doc) {
+  if (_filter) [[unlikely]] {
+    Prepare();
+  }
   return _set && doc < _set->End() && _set->Contains(doc);
 }
 
@@ -137,18 +141,6 @@ duckdb::DataChunk& ColFilterStateCache::Chunk(
   return *e.chunk;
 }
 
-std::span<ColFilterLeaf> ColFilterStateCache::Leaves(
-  const duckdb::TableFilter& filter, const SegmentView& segment,
-  std::span<const std::shared_ptr<const Filter>> leaves) {
-  auto& e = Find(filter);
-  e.leaves.clear();
-  e.leaves.reserve(leaves.size());
-  for (const auto& leaf : leaves) {
-    e.leaves.emplace_back(*leaf, segment);
-  }
-  return e.leaves;
-}
-
 ColFilterStateCache::Entry& ColFilterStateCache::Find(
   const duckdb::TableFilter& filter) {
   for (auto& e : _entries) {
@@ -185,7 +177,10 @@ void ColFilterChain::Bind(const irs::SegmentView& segment,
                                    : irs::ColumnReader::ScanState{});
       }
       row.points.resize(row.readers.size());
-      row.leaves = spec.row_leaves;
+      row.leaves.reserve(spec.row_leaves.size());
+      for (const auto& leaf : spec.row_leaves) {
+        row.leaves.emplace_back(*leaf, segment);
+      }
       continue;
     }
     const auto* column = segment.Column(spec.field);

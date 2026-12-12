@@ -375,6 +375,12 @@ BoundStatement Binder::BindNode(SetOperationNode &statement) {
 	for (auto &child : statement.children) {
 		auto child_binder = Binder::CreateBinder(context, this);
 		child_binder->SetCanContainNulls(true);
+		if (statement.setop_type == SetOperationType::INTERSECT && statement.setop_all) {
+			child_binder->recursive_reference_scope = RecursiveReferenceScope::INTERSECT;
+		} else if (statement.setop_type == SetOperationType::EXCEPT &&
+		           (statement.setop_all || !result.bound_children.empty())) {
+			child_binder->recursive_reference_scope = RecursiveReferenceScope::EXCEPT;
+		}
 		auto child_node = child_binder->BindNode(*child);
 		MoveCorrelatedExpressions(*child_binder);
 		result.bound_children.push_back(std::move(child_node));

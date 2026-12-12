@@ -145,6 +145,9 @@ BoundStatement Binder::Bind(BaseTableRef &ref, TableRefUse use, AclMode target) 
 	BindingAlias binding_alias(ref.GetQualifiedName().Schema(), ref.Table());
 	auto ctebinding = GetCTEBinding(binding_alias);
 	if (ctebinding && ctebinding->CanBeReferenced()) {
+		if (ctebinding->recursive_term) {
+			BindRecursiveReference(ref, *ctebinding);
+		}
 		ctebinding->Reference();
 
 		// There is a CTE binding in the BindContext.

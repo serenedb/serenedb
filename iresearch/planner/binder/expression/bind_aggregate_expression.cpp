@@ -156,6 +156,10 @@ BindResult BaseSelectBinder::BindAggregate(FunctionExpression &aggr, AggregateFu
 	if (inside_try) {
 		throw BinderException("aggregates are not allowed inside the TRY expression");
 	}
+	if (binder.ReadsRecursiveReference()) {
+		throw BinderException(Exception::InitializeExtraInfo("INVALID_RECURSION", aggr.GetQueryLocation()),
+		                      "aggregate functions are not allowed in a recursive query's recursive term");
+	}
 	// PG-compat: report "nested" before the FILTER-specific message. The
 	// canonical PG error for `COUNT(x) FILTER (WHERE SUM(y) > 5)` is
 	// "aggregate function calls cannot be nested", not the FILTER-specific

@@ -14,12 +14,12 @@ PREPARE recursive_sorted_aggregate AS
 WITH RECURSIVE r(iter, asc_value, desc_value) AS (
 	VALUES (0, 'seed'::VARCHAR, 'seed'::VARCHAR)
 	UNION ALL
-	SELECT iter + 1,
+	(WITH r AS NOT MATERIALIZED (SELECT * FROM r) SELECT iter + 1,
 	       string_agg(v, ',' ORDER BY ord ASC NULLS FIRST),
 	       string_agg(v, ',' ORDER BY ord DESC NULLS LAST)
 	FROM r, (VALUES ('a', 2), ('b', 1), ('n', NULL)) t(v, ord)
 	WHERE iter < 3
-	GROUP BY iter
+	GROUP BY iter)
 )
 SELECT * FROM r WHERE iter = 3;
 

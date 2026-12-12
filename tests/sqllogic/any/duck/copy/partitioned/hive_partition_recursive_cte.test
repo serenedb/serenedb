@@ -27,10 +27,10 @@ query
 WITH RECURSIVE cte AS (
 	SELECT 0 AS count, 1999 AS selected_year
 	UNION ALL
-	SELECT COUNT(*) AS count, MAX(partitioned_tbl.year)
+	(WITH cte AS NOT MATERIALIZED (SELECT * FROM cte) SELECT COUNT(*) AS count, MAX(partitioned_tbl.year)
 	FROM partitioned_tbl, (SELECT MAX(selected_year) AS next_year FROM cte)
 	WHERE partitioned_tbl.year = (SELECT MAX(selected_year) + 1 FROM cte)
-	HAVING COUNT(*)>0
+	HAVING COUNT(*)>0)
 )
 SELECT SUM(count), MIN(selected_year), MAX(selected_year)
 FROM cte

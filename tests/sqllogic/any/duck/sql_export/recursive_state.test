@@ -14,7 +14,7 @@ statement ok
 SET max_execution_time=60000;
 
 query rowsort
-WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT count(*)::INTEGER FROM c WHERE false) SELECT x FROM c LIMIT 4;
+WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL (WITH c AS NOT MATERIALIZED (SELECT * FROM c) SELECT count(*)::INTEGER FROM c WHERE false)) SELECT x FROM c LIMIT 4;
 ----
 0
 0
@@ -22,21 +22,21 @@ WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT count(*)::INTEGER FROM c WHERE
 1
 
 query rowsort
-WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT count(*) FROM c WHERE false) SELECT x FROM c LIMIT 3;
+WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL (WITH c AS NOT MATERIALIZED (SELECT * FROM c) SELECT count(*) FROM c WHERE false)) SELECT x FROM c LIMIT 3;
 ----
 0
 0
 1
 
 query rowsort
-WITH RECURSIVE c(x) AS (SELECT 1 WHERE false UNION ALL SELECT count(*) FROM c WHERE false) SELECT x FROM c LIMIT 3;
+WITH RECURSIVE c(x) AS (SELECT 1 WHERE false UNION ALL (WITH c AS NOT MATERIALIZED (SELECT * FROM c) SELECT count(*) FROM c WHERE false)) SELECT x FROM c LIMIT 3;
 ----
 0
 0
 0
 
 query rowsort
-WITH RECURSIVE c(x) AS (VALUES (1),(1) UNION ALL SELECT count(*) FROM c WHERE false) SELECT x FROM c LIMIT 4;
+WITH RECURSIVE c(x) AS (VALUES (1),(1) UNION ALL (WITH c AS NOT MATERIALIZED (SELECT * FROM c) SELECT count(*) FROM c WHERE false)) SELECT x FROM c LIMIT 4;
 ----
 0
 0
@@ -44,12 +44,12 @@ WITH RECURSIVE c(x) AS (VALUES (1),(1) UNION ALL SELECT count(*) FROM c WHERE fa
 1
 
 query
-WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT count(*) FROM c WHERE false GROUP BY x) SELECT x FROM c LIMIT 3;
+WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL (WITH c AS NOT MATERIALIZED (SELECT * FROM c) SELECT count(*) FROM c WHERE false GROUP BY x)) SELECT x FROM c LIMIT 3;
 ----
 1
 
 query
-WITH RECURSIVE c(x) AS MATERIALIZED (SELECT 1 UNION SELECT count(*) FROM c WHERE false) SELECT x FROM c ORDER BY x;
+WITH RECURSIVE c(x) AS MATERIALIZED (SELECT 1 UNION (WITH c AS NOT MATERIALIZED (SELECT * FROM c) SELECT count(*) FROM c WHERE false)) SELECT x FROM c ORDER BY x;
 ----
 0
 1
@@ -434,7 +434,7 @@ statement ok
 CREATE SEQUENCE seq;
 
 query rowsort
-WITH RECURSIVE c(x) AS  (SELECT 0::BIGINT UNION SELECT count(*)+CASE WHEN nextval('seq')<3 THEN currval('seq') ELSE error('recursive iteration') END FROM c WHERE false) SELECT x FROM c LIMIT 3;
+WITH RECURSIVE c(x) AS  (SELECT 0::BIGINT UNION (WITH c AS NOT MATERIALIZED (SELECT * FROM c) SELECT count(*)+CASE WHEN nextval('seq')<3 THEN currval('seq') ELSE error('recursive iteration') END FROM c WHERE false)) SELECT x FROM c LIMIT 3;
 ----
 0
 1
@@ -452,7 +452,7 @@ statement ok
 CREATE SEQUENCE seq;
 
 statement error
-WITH RECURSIVE c(x) AS  (SELECT 0::BIGINT UNION SELECT count(*)+CASE WHEN nextval('seq')<3 THEN currval('seq') ELSE error('recursive iteration') END FROM c WHERE false) SELECT x FROM c LIMIT 4;
+WITH RECURSIVE c(x) AS  (SELECT 0::BIGINT UNION (WITH c AS NOT MATERIALIZED (SELECT * FROM c) SELECT count(*)+CASE WHEN nextval('seq')<3 THEN currval('seq') ELSE error('recursive iteration') END FROM c WHERE false)) SELECT x FROM c LIMIT 4;
 ----
 <REGEX>:.*recursive iteration.*
 
@@ -472,7 +472,7 @@ statement ok
 CREATE SEQUENCE seq;
 
 statement error
-WITH RECURSIVE c(x) AS MATERIALIZED (SELECT 0::BIGINT UNION SELECT count(*)+CASE WHEN nextval('seq')<3 THEN currval('seq') ELSE error('recursive iteration') END FROM c WHERE false) SELECT x FROM c LIMIT 3;
+WITH RECURSIVE c(x) AS MATERIALIZED (SELECT 0::BIGINT UNION (WITH c AS NOT MATERIALIZED (SELECT * FROM c) SELECT count(*)+CASE WHEN nextval('seq')<3 THEN currval('seq') ELSE error('recursive iteration') END FROM c WHERE false)) SELECT x FROM c LIMIT 3;
 ----
 <REGEX>:.*recursive iteration.*
 
@@ -489,7 +489,7 @@ statement ok
 CREATE SEQUENCE seq;
 
 statement error
-WITH RECURSIVE c(x) AS MATERIALIZED (SELECT 0::BIGINT UNION SELECT count(*)+CASE WHEN nextval('seq')<3 THEN currval('seq') ELSE error('recursive iteration') END FROM c WHERE false) SELECT x FROM c LIMIT 4;
+WITH RECURSIVE c(x) AS MATERIALIZED (SELECT 0::BIGINT UNION (WITH c AS NOT MATERIALIZED (SELECT * FROM c) SELECT count(*)+CASE WHEN nextval('seq')<3 THEN currval('seq') ELSE error('recursive iteration') END FROM c WHERE false)) SELECT x FROM c LIMIT 4;
 ----
 <REGEX>:.*recursive iteration.*
 
@@ -509,7 +509,7 @@ statement ok
 CREATE SEQUENCE seq;
 
 statement error
-WITH RECURSIVE c(x) AS MATERIALIZED (SELECT 0::BIGINT UNION SELECT count(*)+CASE WHEN nextval('seq')<3 THEN currval('seq') ELSE error('recursive iteration') END FROM c WHERE false) SELECT x FROM c LIMIT 3;
+WITH RECURSIVE c(x) AS MATERIALIZED (SELECT 0::BIGINT UNION (WITH c AS NOT MATERIALIZED (SELECT * FROM c) SELECT count(*)+CASE WHEN nextval('seq')<3 THEN currval('seq') ELSE error('recursive iteration') END FROM c WHERE false)) SELECT x FROM c LIMIT 3;
 ----
 <REGEX>:.*recursive iteration.*
 
@@ -526,7 +526,7 @@ statement ok
 CREATE SEQUENCE seq;
 
 statement error
-WITH RECURSIVE c(x) AS MATERIALIZED (SELECT 0::BIGINT UNION SELECT count(*)+CASE WHEN nextval('seq')<3 THEN currval('seq') ELSE error('recursive iteration') END FROM c WHERE false) SELECT x FROM c LIMIT 4;
+WITH RECURSIVE c(x) AS MATERIALIZED (SELECT 0::BIGINT UNION (WITH c AS NOT MATERIALIZED (SELECT * FROM c) SELECT count(*)+CASE WHEN nextval('seq')<3 THEN currval('seq') ELSE error('recursive iteration') END FROM c WHERE false)) SELECT x FROM c LIMIT 4;
 ----
 <REGEX>:.*recursive iteration.*
 
@@ -546,7 +546,7 @@ statement ok
 CREATE SEQUENCE seq;
 
 query rowsort
-WITH RECURSIVE c(x) AS  (SELECT 0::BIGINT UNION ALL SELECT count(*)+CASE WHEN nextval('seq')<3 THEN currval('seq') ELSE error('recursive iteration') END FROM c WHERE false) SELECT x FROM c LIMIT 3;
+WITH RECURSIVE c(x) AS  (SELECT 0::BIGINT UNION ALL (WITH c AS NOT MATERIALIZED (SELECT * FROM c) SELECT count(*)+CASE WHEN nextval('seq')<3 THEN currval('seq') ELSE error('recursive iteration') END FROM c WHERE false)) SELECT x FROM c LIMIT 3;
 ----
 0
 1
@@ -564,7 +564,7 @@ statement ok
 CREATE SEQUENCE seq;
 
 statement error
-WITH RECURSIVE c(x) AS  (SELECT 0::BIGINT UNION ALL SELECT count(*)+CASE WHEN nextval('seq')<3 THEN currval('seq') ELSE error('recursive iteration') END FROM c WHERE false) SELECT x FROM c LIMIT 4;
+WITH RECURSIVE c(x) AS  (SELECT 0::BIGINT UNION ALL (WITH c AS NOT MATERIALIZED (SELECT * FROM c) SELECT count(*)+CASE WHEN nextval('seq')<3 THEN currval('seq') ELSE error('recursive iteration') END FROM c WHERE false)) SELECT x FROM c LIMIT 4;
 ----
 <REGEX>:.*recursive iteration.*
 
@@ -584,7 +584,7 @@ statement ok
 CREATE SEQUENCE seq;
 
 statement error
-WITH RECURSIVE c(x) AS MATERIALIZED (SELECT 0::BIGINT UNION ALL SELECT count(*)+CASE WHEN nextval('seq')<3 THEN currval('seq') ELSE error('recursive iteration') END FROM c WHERE false) SELECT x FROM c LIMIT 3;
+WITH RECURSIVE c(x) AS MATERIALIZED (SELECT 0::BIGINT UNION ALL (WITH c AS NOT MATERIALIZED (SELECT * FROM c) SELECT count(*)+CASE WHEN nextval('seq')<3 THEN currval('seq') ELSE error('recursive iteration') END FROM c WHERE false)) SELECT x FROM c LIMIT 3;
 ----
 <REGEX>:.*recursive iteration.*
 
@@ -601,7 +601,7 @@ statement ok
 CREATE SEQUENCE seq;
 
 statement error
-WITH RECURSIVE c(x) AS MATERIALIZED (SELECT 0::BIGINT UNION ALL SELECT count(*)+CASE WHEN nextval('seq')<3 THEN currval('seq') ELSE error('recursive iteration') END FROM c WHERE false) SELECT x FROM c LIMIT 4;
+WITH RECURSIVE c(x) AS MATERIALIZED (SELECT 0::BIGINT UNION ALL (WITH c AS NOT MATERIALIZED (SELECT * FROM c) SELECT count(*)+CASE WHEN nextval('seq')<3 THEN currval('seq') ELSE error('recursive iteration') END FROM c WHERE false)) SELECT x FROM c LIMIT 4;
 ----
 <REGEX>:.*recursive iteration.*
 
@@ -621,7 +621,7 @@ statement ok
 CREATE SEQUENCE seq;
 
 statement error
-WITH RECURSIVE c(x) AS MATERIALIZED (SELECT 0::BIGINT UNION ALL SELECT count(*)+CASE WHEN nextval('seq')<3 THEN currval('seq') ELSE error('recursive iteration') END FROM c WHERE false) SELECT x FROM c LIMIT 3;
+WITH RECURSIVE c(x) AS MATERIALIZED (SELECT 0::BIGINT UNION ALL (WITH c AS NOT MATERIALIZED (SELECT * FROM c) SELECT count(*)+CASE WHEN nextval('seq')<3 THEN currval('seq') ELSE error('recursive iteration') END FROM c WHERE false)) SELECT x FROM c LIMIT 3;
 ----
 <REGEX>:.*recursive iteration.*
 
@@ -638,7 +638,7 @@ statement ok
 CREATE SEQUENCE seq;
 
 statement error
-WITH RECURSIVE c(x) AS MATERIALIZED (SELECT 0::BIGINT UNION ALL SELECT count(*)+CASE WHEN nextval('seq')<3 THEN currval('seq') ELSE error('recursive iteration') END FROM c WHERE false) SELECT x FROM c LIMIT 4;
+WITH RECURSIVE c(x) AS MATERIALIZED (SELECT 0::BIGINT UNION ALL (WITH c AS NOT MATERIALIZED (SELECT * FROM c) SELECT count(*)+CASE WHEN nextval('seq')<3 THEN currval('seq') ELSE error('recursive iteration') END FROM c WHERE false)) SELECT x FROM c LIMIT 4;
 ----
 <REGEX>:.*recursive iteration.*
 

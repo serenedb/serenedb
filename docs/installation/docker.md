@@ -18,6 +18,8 @@ docker run -d --name serenedb -p 7890:7890 -e POSTGRES_PASSWORD=<password> -v se
 - `-e POSTGRES_PASSWORD=<password>` sets the password of the `postgres` superuser when the server directory is first created. A connection through `-p` reaches the container from Docker's network, not over loopback, so the server asks for this password.
 - `-v serenedb-data:/var/lib/serenedb` stores your data in a Docker-managed volume named `serenedb-data`, so it survives a restart. Leave it off for a throwaway container.
 
+Only the container's `serenedb` user (uid `999`) and the root group can open a new volume: it holds passwords, secrets and data. On a Linux host, to keep the data in a host directory instead, create it for that user and mount it in the volume's place: `sudo install -d -o 999 -g 999 -m 700 /srv/serenedb`, then `-v /srv/serenedb:/var/lib/serenedb`.
+
 Connect with the password you set:
 
 ```sh

@@ -37,9 +37,10 @@ docker run -d --name serenedb -p 7890:7890 -e SERENEDB_HOST_AUTH_METHOD=trust se
 curl https://linux.serenedb.com | sh
 ```
 
-Then start the server. It keeps its data in a `serenedb-data` folder in the current directory:
+Then start the server. It keeps its data in a `serenedb-data` folder in the current directory, and `chmod 700` lets only your user open it:
 
 ```sh
+mkdir -p serenedb-data && chmod 700 serenedb-data
 serened
 ```
 

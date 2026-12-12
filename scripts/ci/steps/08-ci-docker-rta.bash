@@ -48,6 +48,16 @@ if [[ "$log_lines" -eq 0 ]]; then
 	test_rc=1
 fi
 
+if [[ $test_rc -eq 0 ]]; then
+	echo "=== Data volume mode ==="
+	volume_mode=$(docker run --rm ${SDB_DOCKER_OWNER:+--label "serenedb.owner=$SDB_DOCKER_OWNER"} \
+		--entrypoint stat "$DOCKER_TEST_IMAGE" -c %a:%U:%g /var/lib/serenedb) || test_rc=$?
+	if [[ "$volume_mode" != 770:serenedb:0 ]]; then
+		echo "ERROR: a new data volume is '$volume_mode', expected 770:serenedb:0"
+		test_rc=1
+	fi
+fi
+
 # HBA network tests: standalone service (launches its own released serened
 # in-container), so it goes through `run`, not the client/server `up`.
 if [[ $test_rc -eq 0 ]]; then

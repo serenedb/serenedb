@@ -260,6 +260,7 @@ wraps for itself.
 An HTTP listener with `?api=mcp` serves this documentation to AI agents over the [Model Context Protocol](https://modelcontextprotocol.io). The endpoint is `POST /mcp`. It speaks JSON-RPC 2.0 and accepts protocol versions `2025-06-18`, `2025-03-26` and `2024-11-05`. A request body is at most 4 MiB, the limit of the MCP TypeScript SDK's HTTP transport, and a larger one answers `413`. A listener that also serves other APIs (`?api=mcp&api=otel`) applies the largest of their limits to every request. The [Elasticsearch API](../../integrations/elasticsearch-api.md#enabling-the-api) takes a listener of its own, so it never shares a port with this endpoint.
 
 ```bash
+mkdir -p data && chmod 700 data
 serened ./data --listen 'postgres://127.0.0.1:7890,http://127.0.0.1:8080?api=mcp'
 ```
 

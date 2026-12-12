@@ -55,6 +55,7 @@
 #include <iresearch/common/vector/struct_vector.hpp>
 #include <iresearch/formats/array_tokenizer.hpp>
 #include <iresearch/formats/byte_escaper.hpp>
+#include <iresearch/formats/copy_fields.hpp>
 #include <iresearch/function/cast/default_casts.hpp>
 #include <iresearch/icu/icu-zone-lut.hpp>
 #include <iresearch/inet/inet_ipaddress.hpp>
@@ -179,6 +180,23 @@ struct BoolBin {
     return true;
   }
 };
+
+template<typename Bin>
+struct ValidTextBin {
+  template<typename Sink>
+  static bool Decode(DeserializeContext& context, std::string_view data,
+                     Sink& sink) {
+    if (!duckdb::CopyValidText(data)) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+                      ERR_MSG(duckdb::CopyInvalidUtf8(data)));
+    }
+    return Bin::Decode(context, data, sink);
+  }
+};
+
+template<typename Bin, typename Sink>
+using TextBin =
+  std::conditional_t<std::is_same_v<Sink, VectorSink>, ValidTextBin<Bin>, Bin>;
 
 struct VarcharBin {
   template<typename Sink>
@@ -2452,12 +2470,13 @@ DeserializationFunction<Sink> GetDeserialization(
         return SelectDecoder<CharBin, CharText, Sink>(binary);
       }
       if (IsXml(type)) {
-        return SelectDecoder<XmlIn, XmlIn, Sink>(binary);
+        return SelectDecoder<TextBin<XmlIn, Sink>, XmlIn, Sink>(binary);
       }
       if (type.IsJSONType()) {
-        return SelectDecoder<JsonBin, JsonText, Sink>(binary);
+        return SelectDecoder<TextBin<JsonBin, Sink>, JsonText, Sink>(binary);
       }
-      return SelectDecoder<VarcharBin, VarcharText, Sink>(binary);
+      return SelectDecoder<TextBin<VarcharBin, Sink>, VarcharText, Sink>(
+        binary);
     case BLOB:
       return SelectDecoder<BlobBin, BlobText, Sink>(binary);
     case DATE:
@@ -2524,7 +2543,8 @@ DeserializationFunction<Sink> GetDeserialization(
                              Nested<DeserializeTextInet<true>>, Sink>(binary);
       }
       if (connector::IsTSQueryStructType(type)) {
-        return DecoderFor<TsqueryCore, Sink>();
+        return SelectDecoder<ValidTextBin<TsqueryCore>, TsqueryCore, Sink>(
+          binary);
       }
       if (IsRange(type)) {
         return SelectDecoder<Nested<DeserializeBinaryRange>,

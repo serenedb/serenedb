@@ -745,6 +745,7 @@ private:
 	unique_ptr<LogicalOperator> VisitQueryNode(BoundQueryNode &node, unique_ptr<LogicalOperator> root);
 	unique_ptr<LogicalOperator> CreatePlan(BoundSelectNode &statement);
 	unique_ptr<LogicalOperator> PlanLateralAliases(BoundSelectNode &statement, unique_ptr<LogicalOperator> root);
+	unique_ptr<LogicalProjection> PlanSortInput(BoundSelectNode &statement, LogicalProjection &projection);
 	unique_ptr<LogicalOperator> CreatePlan(BoundSetOperationNode &node);
 	unique_ptr<LogicalOperator> CreatePlan(BoundQueryNode &node);
 

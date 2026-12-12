@@ -15,6 +15,8 @@
 #include "iresearch/catalog/catalog_entry/aggregate_function_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 unique_ptr<LogicalOperator> Binder::PlanFilter(unique_ptr<Expression> condition, unique_ptr<LogicalOperator> root) {
@@ -224,6 +226,81 @@ unique_ptr<LogicalOperator> Binder::PlanLateralAliases(BoundSelectNode &statemen
 	return root;
 }
 
+unique_ptr<LogicalProjection> Binder::PlanSortInput(BoundSelectNode &statement, LogicalProjection &projection) {
+	auto &select_list = projection.expressions;
+	const auto is_order = [](const unique_ptr<BoundResultModifier> &modifier) {
+		return modifier->type == ResultModifierType::ORDER_MODIFIER;
+	};
+	const auto is_volatile = [](const unique_ptr<Expression> &expr) {
+		return expr->IsVolatile();
+	};
+	if (absl::c_none_of(statement.modifiers, is_order) || absl::c_none_of(select_list, is_volatile)) {
+		return nullptr;
+	}
+	vector<reference<unique_ptr<Expression>>> keys;
+	for (auto &modifier : statement.modifiers) {
+		if (modifier->type == ResultModifierType::ORDER_MODIFIER) {
+			for (auto &order : modifier->Cast<BoundOrderModifier>().orders) {
+				keys.push_back(order.expression);
+			}
+		} else if (modifier->type == ResultModifierType::DISTINCT_MODIFIER) {
+			for (auto &target : modifier->Cast<BoundDistinctModifier>().target_distincts) {
+				keys.push_back(target);
+			}
+		}
+	}
+	vector<bool> postpone(select_list.size());
+	for (idx_t i = 0; i < select_list.size(); i++) {
+		postpone[i] = select_list[i]->IsVolatile();
+	}
+	for (auto &key : keys) {
+		for (auto &reference : CollectReferences(*key.get())) {
+			if (reference.binding.table_index == statement.projection_index) {
+				postpone[reference.binding.column_index.GetIndex()] = false;
+			}
+		}
+	}
+	if (!absl::c_linear_search(postpone, true)) {
+		return nullptr;
+	}
+	const auto index = GenerateTableIndex();
+	vector<unique_ptr<Expression>> expressions;
+	column_binding_map_t<ColumnBinding> columns;
+	column_binding_map_t<ColumnBinding> inputs;
+	for (idx_t i = 0; i < select_list.size(); i++) {
+		if (postpone[i]) {
+			continue;
+		}
+		const ColumnBinding binding(index, ProjectionIndex(expressions.size()));
+		columns.emplace(ColumnBinding(statement.projection_index, ProjectionIndex(i)), binding);
+		auto &expr = select_list[i];
+		if (expr->GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF &&
+		    expr->Cast<BoundColumnRefExpression>().Depth() == 0) {
+			inputs.emplace(expr->Cast<BoundColumnRefExpression>().Binding(), binding);
+		}
+		auto type = expr->GetReturnType();
+		auto alias = expr->GetAlias();
+		expressions.push_back(std::move(expr));
+		expr = make_uniq<BoundColumnRefExpression>(std::move(alias), std::move(type), binding);
+	}
+	for (idx_t i = 0; i < select_list.size(); i++) {
+		if (!postpone[i]) {
+			continue;
+		}
+		for (auto &reference : CollectReferences(*select_list[i])) {
+			const ColumnBinding binding(index, ProjectionIndex(expressions.size()));
+			if (inputs.try_emplace(reference.binding, binding).second) {
+				expressions.push_back(make_uniq<BoundColumnRefExpression>(reference.type, reference.binding));
+			}
+		}
+		RebindColumns(select_list[i], inputs);
+	}
+	for (auto &key : keys) {
+		RebindColumns(key.get(), columns);
+	}
+	return make_uniq<LogicalProjection>(index, std::move(expressions));
+}
+
 unique_ptr<LogicalOperator> Binder::CreatePlan(BoundSelectNode &statement) {
 	D_ASSERT(statement.from_table.plan);
 	auto root = std::move(statement.from_table.plan);
@@ -320,11 +397,16 @@ unique_ptr<LogicalOperator> Binder::CreatePlan(BoundSelectNode &statement) {
 
 	auto proj = make_uniq<LogicalProjection>(statement.projection_index, std::move(statement.select_list));
 	auto &projection = *proj;
-	proj->AddChild(std::move(root));
-	root = std::move(proj);
 
 	// finish the plan by handling the elements of the QueryNode
-	root = VisitQueryNode(statement, std::move(root));
+	if (auto sort_input = PlanSortInput(statement, projection)) {
+		sort_input->AddChild(std::move(root));
+		proj->AddChild(VisitQueryNode(statement, std::move(sort_input)));
+		root = std::move(proj);
+	} else {
+		proj->AddChild(std::move(root));
+		root = VisitQueryNode(statement, std::move(proj));
+	}
 
 	// add a prune node if necessary
 	if (statement.need_prune) {

@@ -1,0 +1,542 @@
+statement ok
+CREATE SEQUENCE vsl_s;
+
+
+statement ok
+CREATE TABLE vsl_t AS SELECT g AS a FROM generate_series(1, 100) g;
+
+
+statement ok
+CREATE TABLE vsl_wide AS SELECT i AS a, i * 2 AS b, 'row ' || i AS c FROM generate_series(1, 1000) i;
+
+
+statement ok
+CREATE TABLE vsl_big AS SELECT i AS a FROM generate_series(1, 10000) i;
+
+
+statement ok
+SELECT setval('vsl_s', 1, false);
+
+
+query
+SELECT a, nextval('vsl_s') AS n FROM vsl_t ORDER BY a LIMIT 3;
+----
+a	n
+1	1
+2	2
+3	3
+
+
+query
+SELECT currval('vsl_s') AS calls;
+----
+calls
+3
+
+
+onlyif serenedb
+query
+EXPLAIN (FORMAT compact) SELECT a, nextval('vsl_s') AS n FROM vsl_t ORDER BY a LIMIT 3;
+----
+QUERY PLAN
+PROJECTION (est=3) Projections: a, n
+  TOP_N (est=3) Top: 3; Order By: a ASC
+    IRESEARCH_SCAN (est=100) Table: vsl_t; Projections: a; Column Filter: optional: Dynamic Filter (a < ?)
+
+
+statement ok
+SELECT setval('vsl_s', 1, false);
+
+
+onlyif postgres
+query
+SELECT a, nextval('vsl_s') AS n FROM vsl_t ORDER BY a LIMIT 3 OFFSET 2;
+----
+a	n
+3	3
+4	4
+5	5
+
+
+skipif postgres
+query
+SELECT a, nextval('vsl_s') AS n FROM vsl_t ORDER BY a LIMIT 3 OFFSET 2;
+----
+a	n
+3	1
+4	2
+5	3
+
+
+onlyif postgres
+query
+SELECT currval('vsl_s') AS calls;
+----
+calls
+5
+
+
+skipif postgres
+query
+SELECT currval('vsl_s') AS calls;
+----
+calls
+3
+
+
+onlyif serenedb
+query
+EXPLAIN (FORMAT compact) SELECT a, nextval('vsl_s') AS n FROM vsl_t ORDER BY a LIMIT 3 OFFSET 2;
+----
+QUERY PLAN
+PROJECTION (est=3) Projections: a, n
+  TOP_N (est=3) Top: 3; Offset: 2; Order By: a ASC
+    IRESEARCH_SCAN (est=100) Table: vsl_t; Projections: a; Column Filter: optional: Dynamic Filter (a < ?)
+
+
+statement ok
+SELECT setval('vsl_s', 1, false);
+
+
+query
+SELECT a, nextval('vsl_s') AS n FROM vsl_t ORDER BY a DESC LIMIT 3;
+----
+a	n
+100	1
+99	2
+98	3
+
+
+query
+SELECT currval('vsl_s') AS calls;
+----
+calls
+3
+
+
+statement ok
+SELECT setval('vsl_s', 1, false);
+
+
+query
+SELECT a, nextval('vsl_s') AS n FROM vsl_t ORDER BY a + 1 LIMIT 3;
+----
+a	n
+1	1
+2	2
+3	3
+
+
+query
+SELECT currval('vsl_s') AS calls;
+----
+calls
+3
+
+
+onlyif serenedb
+query
+EXPLAIN (FORMAT compact) SELECT a, nextval('vsl_s') AS n FROM vsl_t ORDER BY a + 1 LIMIT 3;
+----
+QUERY PLAN
+PROJECTION (est=3) Projections: a, n
+  TOP_N (est=3) Top: 3; Order By: #1 ASC
+    PROJECTION (est=100) Projections: a, (a + 1)
+      IRESEARCH_SCAN (est=100) Table: vsl_t; Projections: a
+
+
+statement ok
+SELECT setval('vsl_s', 1, false);
+
+
+query
+SELECT a + 1 AS k, a * 1000 + nextval('vsl_s') AS n FROM vsl_t ORDER BY k LIMIT 3;
+----
+k	n
+2	1001
+3	2002
+4	3003
+
+
+query
+SELECT currval('vsl_s') AS calls;
+----
+calls
+3
+
+
+onlyif serenedb
+query
+EXPLAIN (FORMAT compact) SELECT a + 1 AS k, a * 1000 + nextval('vsl_s') AS n FROM vsl_t ORDER BY k LIMIT 3;
+----
+QUERY PLAN
+PROJECTION (est=3) Projections: k, n
+  TOP_N (est=3) Top: 3; Order By: k ASC
+    PROJECTION (est=100) Projections: k, #0
+      IRESEARCH_SCAN (est=100) Table: vsl_t; Projections: a
+
+
+statement ok
+SELECT setval('vsl_s', 1, false);
+
+
+query
+SELECT a, a * 1000 + nextval('vsl_s') AS n FROM vsl_t ORDER BY a LIMIT 3;
+----
+a	n
+1	1001
+2	2002
+3	3003
+
+
+query
+SELECT currval('vsl_s') AS calls;
+----
+calls
+3
+
+
+statement ok
+SELECT setval('vsl_s', 1, false);
+
+
+query
+SELECT count(*) AS c FROM (SELECT a, nextval('vsl_s') AS n, nextval('vsl_s') AS m FROM vsl_t ORDER BY a LIMIT 3) x;
+----
+c
+3
+
+
+query
+SELECT currval('vsl_s') AS calls;
+----
+calls
+6
+
+
+statement ok
+SELECT setval('vsl_s', 1, false);
+
+
+query
+SELECT nextval('vsl_s') AS n FROM vsl_t ORDER BY n LIMIT 3;
+----
+n
+1
+2
+3
+
+
+query
+SELECT currval('vsl_s') AS calls;
+----
+calls
+100
+
+
+onlyif serenedb
+query
+EXPLAIN (FORMAT compact) SELECT nextval('vsl_s') AS n FROM vsl_t ORDER BY n LIMIT 3;
+----
+QUERY PLAN
+TOP_N (est=3) Top: 3; Order By: n ASC
+  PROJECTION (est=100) Projections: n
+    IRESEARCH_SCAN (est=100) Table: vsl_t; Output: row-count only
+
+
+statement ok
+SELECT setval('vsl_s', 1, false);
+
+
+query
+SELECT a, nextval('vsl_s') AS n FROM vsl_t WHERE a > 95 ORDER BY a DESC;
+----
+a	n
+100	1
+99	2
+98	3
+97	4
+96	5
+
+
+query
+SELECT currval('vsl_s') AS calls;
+----
+calls
+5
+
+
+onlyif serenedb
+query
+EXPLAIN (FORMAT compact) SELECT a, nextval('vsl_s') AS n FROM vsl_t WHERE a > 95 ORDER BY a DESC;
+----
+QUERY PLAN
+PROJECTION (est=20) Projections: CAST(#0 AS INTEGER), n
+  ORDER_BY (est=20) Order By: a DESC
+    PROJECTION (est=20) Projections: CAST(a AS TINYINT)
+      IRESEARCH_SCAN (est=20) Table: vsl_t; Projections: a; Column Filter: (a > 95)
+
+
+statement ok
+SELECT setval('vsl_s', 1, false);
+
+
+query
+SELECT count(*) AS c FROM (SELECT a, nextval('vsl_s') FROM vsl_big ORDER BY a LIMIT 6000) x;
+----
+c
+6000
+
+
+query
+SELECT currval('vsl_s') AS calls;
+----
+calls
+6000
+
+
+onlyif serenedb
+query
+EXPLAIN (FORMAT compact) SELECT count(*) AS c FROM (SELECT a, nextval('vsl_s') FROM vsl_big ORDER BY a LIMIT 6000) x;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  PROJECTION (est=6000) Projections: nextval('vsl_s')
+    LIMIT (est=6000) Limit: 6000
+      ORDER_BY (est=10000) Order By: a ASC
+        IRESEARCH_SCAN (est=10000) Table: vsl_big; Projections: a
+
+
+statement ok
+SELECT setval('vsl_s', 1, false);
+
+
+query
+SELECT a % 7 AS k, count(*) AS c, nextval('vsl_s') AS n FROM vsl_t GROUP BY a % 7 ORDER BY k LIMIT 3;
+----
+k	c	n
+0	14	1
+1	15	2
+2	15	3
+
+
+query
+SELECT currval('vsl_s') AS calls;
+----
+calls
+3
+
+
+onlyif serenedb
+query
+EXPLAIN (FORMAT compact) SELECT a % 7 AS k, count(*) AS c, nextval('vsl_s') AS n FROM vsl_t GROUP BY a % 7 ORDER BY k LIMIT 3;
+----
+QUERY PLAN
+PROJECTION (est=3) Projections: k, c, n
+  TOP_N (est=3) Top: 3; Order By: k ASC
+    HASH_GROUP_BY (est=50) Groups: #0; Aggregates: count_star(); Group Limit: 3
+      PROJECTION (est=100) Projections: (a % 7)
+        IRESEARCH_SCAN (est=100) Table: vsl_t; Projections: a
+
+
+statement ok
+SELECT setval('vsl_s', 1, false);
+
+
+query
+SELECT DISTINCT ON (i % 10) i, nextval('vsl_s') AS n FROM generate_series(1, 100) i ORDER BY i % 10, i;
+----
+i	n
+10	1
+1	2
+2	3
+3	4
+4	5
+5	6
+6	7
+7	8
+8	9
+9	10
+
+
+query
+SELECT currval('vsl_s') AS calls;
+----
+calls
+10
+
+
+onlyif serenedb
+query
+EXPLAIN (FORMAT compact) SELECT DISTINCT ON (i % 10) i, nextval('vsl_s') AS n FROM generate_series(1, 100) i ORDER BY i % 10, i;
+----
+QUERY PLAN
+PROJECTION (est=100) Projections: i, n
+  ORDER_BY (est=100) Order By: #1 ASC
+    PROJECTION (est=100) Projections: #1, #0
+      HASH_GROUP_BY (est=100) Groups: #0; Aggregates: arg_min_null(#1, #2)
+        PROJECTION (est=100) Projections: #1, #0, create_sort_key(i, 'ASC NULLS LAST')
+          PROJECTION (est=100) Projections: i, (i % 10)
+            GENERATE_SERIES (est=100) Function: GENERATE_SERIES
+
+
+statement ok
+SELECT setval('vsl_s', 1, false);
+
+
+query
+SELECT DISTINCT ON (i % 10) i, nextval('vsl_s') AS n FROM generate_series(1, 100) i ORDER BY i % 10, i LIMIT 3;
+----
+i	n
+10	1
+1	2
+2	3
+
+
+query
+SELECT currval('vsl_s') AS calls;
+----
+calls
+3
+
+
+statement ok
+SELECT setval('vsl_s', 1, false);
+
+
+query
+SELECT count(*) AS c FROM (SELECT DISTINCT ON (a % 10) a, nextval('vsl_s') FROM vsl_t) x;
+----
+c
+10
+
+
+query
+SELECT currval('vsl_s') AS calls;
+----
+calls
+100
+
+
+statement ok
+SELECT setval('vsl_s', 1, false);
+
+
+query
+SELECT count(*) AS c FROM (SELECT DISTINCT a % 10, nextval('vsl_s') FROM vsl_t ORDER BY 1 LIMIT 3) x;
+----
+c
+3
+
+
+query
+SELECT currval('vsl_s') AS calls;
+----
+calls
+100
+
+
+statement ok
+SELECT setval('vsl_s', 1, false);
+
+
+query
+SELECT a, b, c, nextval('vsl_s') AS n FROM vsl_wide ORDER BY a DESC LIMIT 3;
+----
+a	b	c	n
+1000	2000	row 1000	1
+999	1998	row 999	2
+998	1996	row 998	3
+
+
+query
+SELECT currval('vsl_s') AS calls;
+----
+calls
+3
+
+
+onlyif serenedb
+query
+EXPLAIN (FORMAT compact) SELECT a, b, c, nextval('vsl_s') AS n FROM vsl_wide ORDER BY a DESC LIMIT 3;
+----
+QUERY PLAN
+PROJECTION (est=3) Projections: a, b, c, n
+  LOOKUP_JOIN (est=3) Key: rowid
+    TOP_N (est=3) Top: 3; Order By: a DESC
+      IRESEARCH_SCAN (est=1000) Table: vsl_wide; Projections: a, rowid; Column Filter: optional: Dynamic Filter (a > ?)
+    IRESEARCH_SCAN (est=3) Index: vsl_wide; Projections: b, c
+
+
+statement ok
+SELECT setval('vsl_s', 1, false);
+
+
+query
+SELECT * FROM (SELECT a, nextval('vsl_s') AS n FROM vsl_t ORDER BY a LIMIT 3) x ORDER BY a DESC;
+----
+a	n
+3	3
+2	2
+1	1
+
+
+query
+SELECT currval('vsl_s') AS calls;
+----
+calls
+3
+
+
+statement ok
+SELECT setval('vsl_s', 1, false);
+
+
+query
+SELECT count(*) AS c FROM (SELECT * FROM (SELECT a, nextval('vsl_s') FROM vsl_t) x ORDER BY a LIMIT 3) y;
+----
+c
+3
+
+
+query
+SELECT currval('vsl_s') AS calls;
+----
+calls
+100
+
+
+statement ok
+SELECT setval('vsl_s', 1, false);
+
+
+query
+SELECT count(*) AS c FROM (SELECT o.a, (SELECT x.a * 1000 + nextval('vsl_s') FROM vsl_t x WHERE x.a > o.a ORDER BY x.a LIMIT 1) AS n FROM vsl_t o) z;
+----
+c
+100
+
+
+query
+SELECT currval('vsl_s') AS calls;
+----
+calls
+99
+
+
+statement ok
+SELECT setval('vsl_s', 1, false);
+
+
+query
+SELECT count(*) AS c FROM vsl_t o, LATERAL (SELECT o.a AS oa, x.a AS b, nextval('vsl_s') AS n FROM vsl_t x WHERE x.a > o.a ORDER BY x.a LIMIT 1) l WHERE l.oa + 1 = l.b;
+----
+c
+99
+
+
+query
+SELECT currval('vsl_s') AS calls;
+----
+calls
+99

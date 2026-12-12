@@ -40,6 +40,12 @@ Use the `default_order` option to change the direction of the default sorting or
 
 <SqlLogicTest id="sql/query_syntax/orderby/index/example_002" />
 
+## Volatile Functions in the Select List
+
+In a query with `ORDER BY`, a select-list expression that calls a volatile function, such as `nextval` or `random()`, and that no `ORDER BY` or `DISTINCT ON` expression uses, runs after the sort and only for the rows the query returns, after `DISTINCT ON`, `LIMIT` and `OFFSET`. With `LIMIT 2`, `nextval` runs twice and numbers the returned rows in their order:
+
+<SqlLogicTest id="sql/query_syntax/orderby/index/example_010" />
+
 ## Collations
 
 Text is sorted using the binary comparison collation by default, which means values are sorted on their binary UTF-8 values. While this works well for ASCII text (e.g., for English language data), the sorting order can be incorrect for other languages. For this purpose, SereneDB provides collations. For more information on collations, see the [Collations page](../../../reference/sql/expressions/collations.md).

@@ -56,4 +56,4 @@ A `CASE` expression labels a raw value at index time, so you can filter or facet
 
 - [What to Index](../../what-to-index.md): choosing what to index and where expressions and generated columns fit
 - [Range Queries](../matching/ranges.md): filtering indexed values by order with `ts_le`, `ts_ge` and friends
-- [JSON Search](../../../cookbook/search/json-search.md): indexing and querying values pulled out of JSON documents
+- [JSON Search](../../json.md): indexing and querying values pulled out of JSON documents

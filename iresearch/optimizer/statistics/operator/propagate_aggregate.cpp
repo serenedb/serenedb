@@ -249,6 +249,9 @@ void StatisticsPropagator::TryExecuteAggregates(LogicalAggregate &aggr, unique_p
 		// child must be a LOGICAL_GET
 		return;
 	}
+	if (aggr.children[0]->HasVolatileExpressions()) {
+		return;
+	}
 	auto &get = child_ref.get().Cast<LogicalGet>();
 	if (!get.function.get_partition_stats) {
 		// GET does not support getting the partition stats

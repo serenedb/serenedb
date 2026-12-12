@@ -14,6 +14,9 @@
 namespace duckdb {
 
 bool StatisticsPropagator::HandleJoinNeverMatches(LogicalJoin &join, unique_ptr<LogicalOperator> &node_ptr) {
+	if (join.HasVolatileExpressions()) {
+		return false;
+	}
 	switch (join.join_type) {
 	case JoinType::RIGHT_SEMI:
 	case JoinType::SEMI:

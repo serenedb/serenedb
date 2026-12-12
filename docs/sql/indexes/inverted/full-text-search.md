@@ -175,7 +175,7 @@ See the [Range Queries](../../../cookbook/search/range-queries.md) recipe for le
 
 ## PostgreSQL-compatible query parsers
 
-For compatibility with PostgreSQL full-text search, SereneDB accepts the familiar parser functions. They produce a `TSQUERY` from a single string. Note these are SereneDB inverted-index queries, not PG `tsvector`/`tsquery`.
+For compatibility with PostgreSQL full-text search, SereneDB accepts the familiar parser functions. They produce a `TSQUERY` from a single string. Note these are SereneDB inverted-index queries, not PG `tsvector`/`tsquery`. [Move PostgreSQL full-text search to SereneDB](../../../get-started/migration/postgresql-full-text-search.md) shows how to replace a `tsvector` column and its queries.
 
 - [`plainto_tsquery`](../../functions/search/full-text.md#postgresql-compatible-parsers) — tokenize and `AND` the terms:
 
@@ -221,7 +221,7 @@ Columns the index stores (`INCLUDE`d columns) are read from the index, by a `LOO
 
 A predicate the index cannot serve shows up as a `Column Filter` instead, checked row by row after the scan. A condition the index can only narrow down — a [phrase without `position`](#phrases-without-positions), a [geo predicate](./geospatial-search.md#how-rows-are-checked) or a [`ts_like`](../../functions/search/tokenizers/generate_wildcard_ngrams.md) pattern the grams can't decide alone — keeps its lookup in the `Index Filter` and lists the exact check under `Table Filter`, where it runs with the query's other filters.
 
-A search composes with the rest of SQL: a `JOIN`, a `GROUP BY`, or an `ORDER BY <scorer>` over the same query is planned and run as one statement. See [Profiling](../../../cookbook/performance/profiling.md) for reading plans, and [Ranking](./ranking.md#top-k-queries-and-wand-pruning) for the WAND-optimized `Top: k, optimized` plan.
+A search composes with the rest of SQL: a `JOIN`, a `GROUP BY`, or an `ORDER BY <scorer>` over the same query is planned and run as one statement. See [Profiling](../../../cookbook/performance/profiling.md#search-queries) for reading the profile of a search, and [Ranking](./ranking.md#top-k-queries-and-wand-pruning) for the WAND-optimized `Top: k, optimized` plan.
 
 ## Relevance ranking {#relevance-ranking}
 

@@ -30,7 +30,7 @@ query
 SELECT id, name,
        round((emb <-> [1.0, 0.0, 0.0]::FLOAT[3])::numeric, 3) AS distance
 FROM items_idx
-ORDER BY distance, id
+ORDER BY emb <-> [1.0, 0.0, 0.0]::FLOAT[3]
 LIMIT 3;
 ----
 id	name	distance
@@ -57,7 +57,7 @@ query
 SELECT id, name
 FROM items_idx
 WHERE name @@ 'shoe'
-ORDER BY emb <-> [1.0, 0.0, 0.0]::FLOAT[3], id
+ORDER BY emb <-> [1.0, 0.0, 0.0]::FLOAT[3]
 LIMIT 2;
 ----
 id	name

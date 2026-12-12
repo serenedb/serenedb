@@ -113,7 +113,7 @@ Edge n-grams: each word emits prefix-anchored fragments measured in codepoints, 
 
 ### Coming from the former `split_text` template
 
-Earlier releases had a fused `split_text` template whose options selected these stages internally. Its dictionaries are written as chains now, stage for stage:
+A dictionary written for the former `split_text` template, which took all of these options at once, becomes a chain with one stage for each option:
 
 | Former option | Stage |
 |---|---|

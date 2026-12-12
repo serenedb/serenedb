@@ -47,7 +47,7 @@ Altering a role that does not exist is an error:
 
 ## Notes
 
-- Changing role attributes requires the `CREATEROLE` attribute (or superuser); only a superuser can grant or remove `SUPERUSER`.
+- Changing or renaming a role requires the `CREATEROLE` attribute and the `ADMIN` option on that role, which the role that created it has. A superuser needs neither, and every role can change its own password. Only a superuser can grant or remove `SUPERUSER`.
 - Granting or removing `SUPERUSER` reconnects the [foreign servers](../create_server/index.md#servers-owned-by-roles-without-superuser) the role owns under the rules for their new owner, and fails if one of them breaks those rules or cannot connect under them.
 - `PASSWORD NULL` removes the stored password, disabling password authentication for the role.
 - A new `CONNECTION LIMIT` applies to the logins that follow; sessions already open stay open.

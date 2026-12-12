@@ -121,13 +121,13 @@ repo1-path=/var/lib/pgbackrest
 
 [serenedb]
 pg1-path=/var/lib/serenedb/data
-pg1-port=5432
+pg1-port=7890
 pg1-socket-path=127.0.0.1
 pg1-user=postgres
 ```
 
 - `pg1-path` is the server directory.
-- `pg1-socket-path` is the address the server listens on. SereneDB does not listen on a Unix socket, so this makes pgBackRest connect over TCP.
+- `pg1-port` and `pg1-socket-path` are the port and address the server listens on. By default SereneDB listens on `127.0.0.1:7890` only. An IP address in `pg1-socket-path` makes pgBackRest connect over TCP instead of a Unix socket.
 
 Create the stanza once, then back up and restore:
 

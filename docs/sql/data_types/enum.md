@@ -54,37 +54,33 @@ The following query will fail since the mood type does not have a `quackity-quac
 
 ## Enums vs. Strings
 
-SereneDB enums are automatically cast to `VARCHAR` types whenever necessary.
-This characteristic allows for comparisons between different enums, or an enum and a `VARCHAR` column.
-
-It also allows for an enum to be used in any `VARCHAR` function. For example:
+An enum value converts to `VARCHAR` wherever a function needs text, so text functions take enums:
 
 <SqlLogicTest id="sql/data_types/enum/example_009" />
 
-When comparing two different enum types, SereneDB will cast both to strings and perform a string comparison:
+Values of two different enum types are equal when their labels are:
 
 <SqlLogicTest id="sql/data_types/enum/example_010" />
 
-When comparing an enum to a `VARCHAR`, SereneDB will cast the enum to `VARCHAR` and perform a string comparison:
+To order values of two different enum types, cast both to `TEXT`.
+
+When you compare an enum with text, the text is converted to the enum type. Text that isn't one of the values converts to `NULL`, so the comparison is `NULL` and finds no rows, also with `<>`. Here no name is a mood:
 
 <SqlLogicTest id="sql/data_types/enum/example_011" />
 
-When comparing against a constant string, SereneDB will perform an optimization
-and `try_cast(⟨constant string⟩, enum_type)`{:.language-sql .highlight} so that physically
-we are doing an integer comparison instead of a string comparison
-(but logically it is still a string comparison):
+A constant that is one of the values finds its rows:
 
 <SqlLogicTest id="sql/data_types/enum/example_012" />
 
 <DocCallout type="attention" title="Warning">
 
-This means that comparing against a random (non-equivalent) string always results in `false` (and does not error):
+A misspelled value finds no rows and raises no error:
 
 </DocCallout>
 
 <SqlLogicTest id="sql/data_types/enum/example_013" />
 
-If you want to enforce type-safety, cast to the enum explicitly:
+To get an error for a value that isn't in the enum, cast it to the enum type:
 
 <SqlLogicTest id="sql/data_types/enum/example_014" />
 
@@ -96,15 +92,11 @@ Enum values are ordered according to their order in the enum's definition. For e
 
 <SqlLogicTest id="sql/data_types/enum/example_016" />
 
-<DocCallout type="attention">
-If you compare an enum to a non-enum (e.g., a `VARCHAR` or a different enum type),
-the enum will first be cast to a string (as described in the previous section),
-and the comparison will be done lexicographically as with strings:
-</DocCallout>
+A comparison with text follows the enum's order too, because the text is converted to the enum type:
 
 <SqlLogicTest id="sql/data_types/enum/example_017" />
 
-So, if you want to e.g. "get all priorities at or above `medium`" then explicitly cast to the enum type:
+Casting the text to the enum type gives the same rows, and an error for a value that isn't in the enum:
 
 <SqlLogicTest id="sql/data_types/enum/example_018" />
 
@@ -118,14 +110,10 @@ For example, show the available values in the `mood` enum using the `enum_range`
 
 ## Enum Removal
 
-Enum types are stored in the catalog, and a catalog dependency is added to each table that uses them. It is possible to drop an enum from the catalog using the following command:
+Enum types are stored in the catalog. `DROP TYPE` removes one:
 
 <SqlLogicTest id="sql/data_types/enum/example_020" hideResult />
 
-Currently, it is possible to drop enums that are used in tables without affecting the tables.
+`DROP TYPE` fails while a column declared with the type in `CREATE TABLE` uses it: `cannot drop type ⟨name⟩ because other objects depend on it`. `DROP TYPE ... CASCADE` drops such columns with the type. A column that got the type from `ALTER TABLE` or `CREATE TABLE ... AS` doesn't stop `DROP TYPE`.
 
-<DocCallout type="attention" title="Warning">
-
-This behavior of the enum removal feature is subject to change. In future releases, it is expected that any dependent columns must be removed before dropping the enum, or the enum must be dropped with the additional `CASCADE` parameter.
-
-</DocCallout>
+`ALTER TYPE ... ADD VALUE` and `ALTER TYPE ... RENAME VALUE` are not supported. To add a value, create a type with all the values, then change the column to it with [`ALTER TABLE ... ALTER COLUMN ... TYPE`](../statements/alter_table/index.md).

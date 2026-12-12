@@ -12,7 +12,7 @@ Semi-structured JSON documents are indexed and searched the same way as relation
 
 <DocCallout type="tip">
 
-**Use the shredded [`VARIANT`](../../data_types/variant.md) type — it is the fastest way to store, search and return JSON.** Raw `JSON` is stored as text and re-parsed on every access; `VARIANT` is **shredded** at write time into a columnar, per-field, self-describing layout, so sub-field extraction reads a single column instead of parsing a string. Reach for raw-`JSON`-text indexing only when you cannot change the column type.
+**Store documents as [`VARIANT`](../../data_types/variant.md) when queries read their fields.** `VARIANT` takes less space than `JSON`, and a field of the rows that an index finds reads more than twice as fast from it. A query that returns whole documents as text is faster on `JSON`: with 100,000 rows found through an index, it took 17 times as long on `VARIANT`. To keep a `JSON` column, index it [as `VARIANT`](#indexing-a-json-column-as-variant) or [as text](#indexing-raw-json-text).
 
 </DocCallout>
 
@@ -55,6 +55,8 @@ The **cast type** of the extraction decides how the sub-field behaves in the ind
 | Nested | `(doc['nested']['region']::VARCHAR)` | Address any depth by chaining subscripts |
 
 A sub-field that is absent from a row yields `NULL` and is simply not indexed for that row — documents need not share a uniform shape.
+
+The index answers `@@` conditions on these expressions. A comparison such as `=`, `>=` or `BETWEEN` on the same expression returns the same rows, but it checks every row of the index. To find the whole value of a sub-field without a dictionary, write `(doc['sku']::VARCHAR) @@ 'A-100'`, and for a range use [range matching](./full-text-search.md#range-queries), as in `(doc['priority']::INTEGER) @@ ts_ge(3)`.
 
 ## Nested fields
 

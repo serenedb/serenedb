@@ -1,69 +1,387 @@
-# DOCS_TEST: example_001
+control substitution on
+
+# DOCS_TEST: json_file
+
+# DOCS_TEST_RAW
+#| CREATE TABLE orders (
+#|     id INTEGER,
+#|     customer TEXT,
+#|     amount NUMERIC(8, 2),
+#|     ordered_on DATE
+#| );
+#|
+#| INSERT INTO orders VALUES
+#|     (1, 'Ana', 19.95, '2026-01-09'),
+#|     (2, 'Ben', 45.25, '2026-01-21'),
+#|     (3, 'Ana', 12.39, '2026-02-02');
+#|
+#| COPY (
+#|     SELECT
+#|         id,
+#|         customer,
+#|         amount
+#|     FROM orders
+#|     ORDER BY id
+#| ) TO '/data/orders.json';
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE orders (
+    id INTEGER,
+    customer TEXT,
+    amount NUMERIC(8, 2),
+    ordered_on DATE
+);
+
+statement ok
+INSERT INTO orders VALUES
+    (1, 'Ana', 19.95, '2026-01-09'),
+    (2, 'Ben', 45.25, '2026-01-21'),
+    (3, 'Ana', 12.39, '2026-02-02');
+
+statement ok
+COPY (
+    SELECT
+        id,
+        customer,
+        amount
+    FROM orders
+    ORDER BY id
+) TO '${__TEST_DIR__}/orders.json';
+
+# DOCS_TEST_END
+
+query
+SELECT content = E'{"id":1,"customer":"Ana","amount":19.95}\n{"id":2,"customer":"Ben","amount":45.25}\n{"id":3,"customer":"Ana","amount":12.39}\n' AS matches
+FROM read_text('${__TEST_DIR__}/orders.json');
+----
+matches
+t
+
+# DOCS_TEST: rows
 
 # DOCS_TEST_BODY
 
 query
-SELECT to_json('mercury');
+SELECT to_json(orders) AS document
+FROM orders
+ORDER BY id;
 ----
-to_json
-"mercury"
+document
+{"id":1,"customer":"Ana","amount":19.95,"ordered_on":"2026-01-09"}
+{"id":2,"customer":"Ben","amount":45.25,"ordered_on":"2026-01-21"}
+{"id":3,"customer":"Ana","amount":12.39,"ordered_on":"2026-02-02"}
 
-# DOCS_TEST: example_002
+# DOCS_TEST_END
+
+query
+SELECT to_json(recent) AS document
+FROM (
+    SELECT
+        id,
+        customer
+    FROM orders
+    WHERE id = 3
+) AS recent;
+----
+document
+{"id":3,"customer":"Ana"}
+
+query error
+SELECT to_json(orders.*)
+FROM orders;
+----
+db error: ERROR: STAR expression is only allowed as the root element of an expression. Use COLUMNS(*) instead.
+
+
+# DOCS_TEST: nested_file
+
+# DOCS_TEST_RAW
+#| COPY (
+#|     SELECT
+#|         customer,
+#|         json_agg(json_object('id', id, 'amount', amount) ORDER BY id) AS orders
+#|     FROM orders
+#|     GROUP BY customer
+#|     ORDER BY customer
+#| ) TO '/data/customers.json' (FORMAT json, ARRAY true);
+
+# DOCS_TEST_BODY
+
+statement ok
+COPY (
+    SELECT
+        customer,
+        json_agg(json_object('id', id, 'amount', amount) ORDER BY id) AS orders
+    FROM orders
+    GROUP BY customer
+    ORDER BY customer
+) TO '${__TEST_DIR__}/customers.json' (FORMAT json, ARRAY true);
+
+# DOCS_TEST_END
+
+query
+SELECT content = E'[\n\t{"customer":"Ana","orders":[{"id":1,"amount":19.95},{"id":3,"amount":12.39}]},\n\t{"customer":"Ben","orders":[{"id":2,"amount":45.25}]}\n]\n' AS matches
+FROM read_text('${__TEST_DIR__}/customers.json');
+----
+matches
+t
+
+# DOCS_TEST: documents_file
+
+# DOCS_TEST_RAW
+#| COPY (
+#|     SELECT json_object('customer', customer, 'total', sum(amount))
+#|     FROM orders
+#|     GROUP BY customer
+#|     ORDER BY customer
+#| ) TO '/data/totals.json' (FORMAT csv, HEADER false, QUOTE '');
+
+# DOCS_TEST_BODY
+
+statement ok
+COPY (
+    SELECT json_object('customer', customer, 'total', sum(amount))
+    FROM orders
+    GROUP BY customer
+    ORDER BY customer
+) TO '${__TEST_DIR__}/totals.json' (FORMAT csv, HEADER false, QUOTE '');
+
+# DOCS_TEST_END
+
+query
+SELECT content = E'{"customer":"Ana","total":32.34}\n{"customer":"Ben","total":45.25}\n' AS matches
+FROM read_text('${__TEST_DIR__}/totals.json');
+----
+matches
+t
+
+statement ok
+COPY (
+    SELECT json_object('note', E'a,"b"\n\\c')
+) TO '${__TEST_DIR__}/note.json' (FORMAT csv, HEADER false, QUOTE '');
+
+query
+SELECT note = E'a,"b"\n\\c' AS same_text
+FROM read_json('${__TEST_DIR__}/note.json');
+----
+same_text
+t
+
+# DOCS_TEST: to_json
 
 # DOCS_TEST_BODY
 
 query
-SELECT to_json([1, 2, 3]);
+SELECT
+    to_json('Ana'::TEXT) AS text,
+    to_json(19.95::NUMERIC(8, 2)) AS number,
+    to_json(DATE '2026-01-09') AS date,
+    to_json(['new', 'vip']) AS list,
+    to_json({id: 7, name: 'Ana'}) AS struct,
+    to_json(MAP {'red': 3}) AS map;
 ----
-to_json
-[1,2,3]
+text	number	date	list	struct	map
+"Ana"	19.95	"2026-01-09"	["new","vip"]	{"id":7,"name":"Ana"}	{"red":3}
 
-# DOCS_TEST: example_003
+# DOCS_TEST_END
+
+query
+SELECT
+    to_jsonb({id: 7}) AS to_jsonb,
+    json_quote('Ana') AS json_quote,
+    array_to_json(['new', 'vip']) AS array_to_json,
+    array_to_json(ARRAY[1, 2]) AS array_value,
+    row_to_json({id: 7}) AS row_to_json,
+    row_to_json(ROW(7, 'Ana')) AS unnamed_row,
+    to_json(NULL::TEXT) IS NULL AS null_value;
+----
+to_jsonb	json_quote	array_to_json	array_value	row_to_json	unnamed_row	null_value
+{"id":7}	"Ana"	["new","vip"]	[1,2]	{"id":7}	{"f1":7,"f2":"Ana"}	t
+
+query error
+SELECT array_to_json({id: 7});
+----
+db error: ERROR: array_to_json() argument type must be LIST or ARRAY
+
+
+query error
+SELECT row_to_json([7]);
+----
+db error: ERROR: row_to_json() argument type must be STRUCT
+
+
+# DOCS_TEST: text_or_json
+
+# DOCS_TEST_RAW
+#| SELECT
+#|     json_object('tags', '["new", "vip"]') AS from_text,
+#|     json_object('tags', '["new", "vip"]'::JSON) AS from_json;
+#| ----
+#| from_text	from_json
+#| {"tags":"[\"new\", \"vip\"]"}	{"tags":["new","vip"]}
 
 # DOCS_TEST_BODY
 
 query
-SELECT to_json({mercury : 42});
+SELECT
+    json_object('tags', '["new", "vip"]') AS from_text,
+    json_object('tags', '["new", "vip"]'::JSON) AS from_json;
 ----
-to_json
-{"mercury":42}
+from_text	from_json
+{"tags":"[\\"new\\", \\"vip\\"]"}	{"tags":["new","vip"]}
 
-# DOCS_TEST: example_004
+# DOCS_TEST: json_object
 
 # DOCS_TEST_BODY
 
 query
-SELECT to_json(MAP(['mercury'], [42]));
+SELECT json_object(
+    'order', id,
+    'customer', json_object('name', customer, 'phone', NULL),
+    'large', amount > 40
+) AS document
+FROM orders
+ORDER BY id;
 ----
-to_json
-{"mercury":42}
+document
+{"order":1,"customer":{"name":"Ana","phone":null},"large":false}
+{"order":2,"customer":{"name":"Ben","phone":null},"large":true}
+{"order":3,"customer":{"name":"Ana","phone":null},"large":false}
 
-# DOCS_TEST: example_005
+# DOCS_TEST_END
+
+query
+SELECT
+    json_object() AS empty_object,
+    json_build_object('id', 7) AS build_object,
+    json_object('id', 1, 'id', 2) AS repeated_key,
+    json_object('{id,name}'::TEXT[], '{7,Ana}'::TEXT[]) AS from_arrays,
+    json_strip_nulls(json_object('name', 'Ana', 'phone', NULL)) AS without_nulls;
+----
+empty_object	build_object	repeated_key	from_arrays	without_nulls
+{}	{"id":7}	{"id":1,"id":2}	{"id" : "7", "name" : "Ana"}	{"name":"Ana"}
+
+query error
+SELECT json_object('id', 7, 'name');
+----
+db error: ERROR: json_object() requires an even number of arguments
+
+
+# DOCS_TEST: object_keys
+
+# DOCS_TEST_BODY
+
+query error
+SELECT json_object(id, customer)
+FROM orders;
+----
+db error: ERROR: json_object() keys must be VARCHAR, add an explicit cast to argument "id"
+
+
+query
+SELECT json_object(id::TEXT, customer) AS document
+FROM orders
+ORDER BY id;
+----
+document
+{"1":"Ana"}
+{"2":"Ben"}
+{"3":"Ana"}
+
+# DOCS_TEST_END
+
+query error
+SELECT json_object(NULL::TEXT, 7);
+----
+db error: ERROR: JSON key cannot be NULL
+
+
+# DOCS_TEST: json_array
 
 # DOCS_TEST_BODY
 
 query
-SELECT json_array('mercury', 42, 'venus', 123);
+SELECT json_array(7, 'Ana', NULL, DATE '2026-01-09', ['new', 'vip']) AS items;
 ----
-json_array
-["mercury",42,"venus",123]
+items
+[7,"Ana",null,"2026-01-09",["new","vip"]]
 
-# DOCS_TEST: example_006
+# DOCS_TEST_END
+
+query
+SELECT
+    json_array() AS empty_array,
+    json_build_array(7, 'Ana') AS build_array;
+----
+empty_array	build_array
+[]	[7,"Ana"]
+
+# DOCS_TEST: json_agg
 
 # DOCS_TEST_BODY
 
 query
-SELECT json_object('mercury', 42, 'venus', 123);
+SELECT json_object(
+    'customer', customer,
+    'orders', json_agg(json_object('id', id, 'amount', amount) ORDER BY id)
+) AS document
+FROM orders
+GROUP BY customer
+ORDER BY customer;
 ----
-json_object
-{"mercury":42,"venus":123}
+document
+{"customer":"Ana","orders":[{"id":1,"amount":19.95},{"id":3,"amount":12.39}]}
+{"customer":"Ben","orders":[{"id":2,"amount":45.25}]}
 
-# DOCS_TEST: example_007
+# DOCS_TEST_END
+
+query
+SELECT
+    json_agg(customer ORDER BY id) AS customers,
+    json_agg(customer) FILTER (WHERE id > 10) IS NULL AS no_rows
+FROM orders;
+----
+customers	no_rows
+["Ana", "Ben", "Ana"]	t
+
+# DOCS_TEST: json_object_agg
 
 # DOCS_TEST_BODY
 
 query
-SELECT json_merge_patch('{"mercury": 42}', '{"venus": 123}');
+SELECT json_object_agg(customer, total ORDER BY customer) AS totals
+FROM (
+    SELECT
+        customer,
+        sum(amount) AS total
+    FROM orders
+    GROUP BY customer
+) AS customer_totals;
 ----
-json_merge_patch
-{"mercury":42,"venus":123}
+totals
+{ "Ana" : 32.34, "Ben" : 45.25 }
+
+# DOCS_TEST: merge_patch
+
+# DOCS_TEST_BODY
+
+query
+SELECT json_merge_patch(
+    '{"name": "Ana", "city": "Bonn", "phone": "555-0100"}',
+    '{"city": "Berlin", "phone": null, "vip": true}'
+) AS customer;
+----
+customer
+{"name":"Ana","city":"Berlin","vip":true}
+
+# DOCS_TEST_END
+
+query
+SELECT
+    json_merge_patch('{"a": {"b": 1}}', '{"a": {"c": 2}}', '{"d": 3}') AS three_documents,
+    json_merge_patch('{"a": 1}', NULL) IS NULL AS null_document;
+----
+three_documents	null_document
+{"a":{"b":1,"c":2},"d":3}	t

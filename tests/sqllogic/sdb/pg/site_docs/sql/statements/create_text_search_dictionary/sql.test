@@ -85,23 +85,11 @@ DROP TEXT SEARCH DICTIONARY sql_nullif;
 # DOCS_TEST_BODY
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY sql_expr_words AS (lambda x: regexp_split_to_array(lower(x), '\W+'));
+CREATE TEXT SEARCH DICTIONARY sql_calls AS
+    lower() | string_split(' ') | remove_stopwords(['the']);
 
 query
-SELECT ts_lexize('sql_expr_words', 'Hello, World! FOO bar');
-----
-ts_lexize
-{hello,world,foo,bar}
-
-# DOCS_TEST: example_005
-
-# DOCS_TEST_BODY
-
-statement ok
-CREATE TEXT SEARCH DICTIONARY sql_expr_pipe AS (lambda x: string_split(lower(x), ' ')) | remove_stopwords(['the']);
-
-query
-SELECT ts_lexize('sql_expr_pipe', 'The Quick Fox');
+SELECT ts_lexize('sql_calls', 'The Quick Fox');
 ----
 ts_lexize
 {quick,fox}

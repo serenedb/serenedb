@@ -41,10 +41,6 @@ Index text both as individual words and as the whole phrase:
 
 <SqlLogicTest id="sql/statements/create_text_search_dictionary/union/example_002" />
 
-The same dictionary written as a list in the expression form:
-
-<SqlLogicTest id="sql/statements/create_text_search_dictionary/union/example_003" />
-
 ## See also
 
 - [`pipeline`](./pipeline/index.md) — chain analyzers in sequence (vs. union's parallel merge)

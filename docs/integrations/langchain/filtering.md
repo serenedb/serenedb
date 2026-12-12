@@ -38,7 +38,7 @@ The same field name compiles to three different SQL expressions depending on how
 | :--- | :--- | :--- |
 | A declared metadata column | `"category" = %(p)s` | Real SQL type, so comparisons are typed. Index-covered when the column joins the [metadata index](./indexes.md#metadata-index). |
 | A JSON field declared in `metadata_index.json_fields` | `("langchain_metadata"->>'year')::INTEGER = %(p)s` | The expression is byte-identical to the index entry, so the predicate pushes into the index scan. |
-| Any other key | `(langchain_metadata->>'year')::INTEGER = %(p)s` | Same shape, but the cast is inferred from the Python value rather than declared. Not index-covered. |
+| Any other key | `(langchain_metadata->>'year')::INTEGER = %(p)s` | Same shape, but the cast is inferred from the Python value rather than declared. Index-covered only when the index holds the key with that same type. |
 
 For an undeclared key the SQL type comes from the value's Python type:
 
@@ -54,10 +54,17 @@ For an undeclared key the SQL type comes from the value's Python type:
 
 For a list value the type is taken from the first element. Any other Python type raises `ValueError("Unsupported type: <type>")`. The `$exists` operator never casts, since it only tests for null.
 
-The JSON extraction is always parenthesized before the comparison, because `->` and `->>` are low-precedence operators in SereneDB. Dotted paths walk with `->` and finish with `->>`: `"attrs.brand"` becomes `(langchain_metadata->'attrs'->>'brand')`.
+The JSON extraction is always parenthesized, so that a cast applies to the extracted value: in `langchain_metadata->>'year'::INTEGER` it would apply to the key. Dotted paths walk with `->` and finish with `->>`: `"attrs.brand"` becomes `(langchain_metadata->'attrs'->>'brand')`.
 
 :::caution
 Declaring a JSON field in `metadata_index.json_fields` fixes its type for *all* filters on that field. An undeclared field, by contrast, is cast per call — so `{"year": "2024"}` and `{"year": 2024}` compile to different SQL against the same data. Declare the fields you filter on.
+
+The types inferred for numbers are also too narrow for some values:
+
+- An `int` is compared as `INTEGER`. A stored fraction is rounded, so `{"score": 1}` matches a stored `0.9`. A stored number above `2147483647` makes the query fail with an error such as `Could not convert string '1700000000000' to INT32`.
+- A `float` is compared as single-precision `FLOAT`, so `{"score": {"$lte": 0.4}}` misses a stored `0.4`.
+
+Declare fractions as `DOUBLE` and large integers as `BIGINT`.
 :::
 
 :::caution
@@ -75,6 +82,8 @@ With `store_metadata=False` there is no JSON column, so an unknown key is emitte
 | `$gt` | `>` | `{"score": {"$gt": 0.5}}` |
 | `$gte` | `>=` | `{"score": {"$gte": 0.5}}` |
 
+As in SQL, a comparison never matches a missing value. This holds for `$ne`, `$nin` and `$not` too: `{"category": {"$ne": "draft"}}` leaves out the rows that have no category. To get these rows as well, add [`{"category": {"$exists": False}}`](#exists) with `$or`.
+
 ## Sets, ranges and existence {#sets}
 
 ### `$in` and `$nin` {#in}
@@ -84,10 +93,10 @@ filter={"category": {"$in": ["animal", "science"]}}
 filter={"category": {"$nin": ["draft"]}}
 ```
 
-Expands to `IN (...)` / `NOT IN (...)` with one bound parameter per element. SereneDB does not support `= ANY(:array)` or `<> ALL(:array)` in a comparison like this, so the list is unrolled into individual placeholders rather than bound as one array.
+Expands to `IN (...)` / `NOT IN (...)` with one bound parameter per element.
 
 :::note
-That limitation is specific to the comparison operators. Arrays are fine as function arguments, which is how [`$match`](#match) works — it emits `column @@ ts_any(ARRAY[...])`. The two are worth telling apart:
+[`$match`](#match) takes a list as well, but emits `column @@ ts_any(ARRAY[...])`. The two are worth telling apart:
 
 | | `$in` | `$match` |
 | :--- | :--- | :--- |
@@ -104,6 +113,7 @@ Reach for `$match` when you want "contains any of these terms" on an analyzed co
 | Element types | Only `str`, `int` and `float`. A `bool` — or anything else — raises `NotImplementedError`. |
 | Empty list with `$in` | Compiles to `(1 = 0)` — matches nothing. |
 | Empty list with `$nin` | Compiles to `(1 = 1)` — matches everything. |
+| Empty list on an [undeclared JSON key](#field-resolution) | Raises `ValueError("Unsupported type: <class 'list'>")` with both operators. |
 
 ### `$between` {#between}
 
@@ -119,7 +129,7 @@ A two-element sequence, compiled to `BETWEEN low AND high` (inclusive on both en
 filter={"reviewer": {"$exists": True}}
 ```
 
-Compiles to `IS NOT NULL` for `True` and `IS NULL` for `False`. The value must be a real `bool`; anything else raises `ValueError`. No cast is applied to the extracted JSON value, since the test is only for presence.
+Compiles to `IS NOT NULL` for `True` and `IS NULL` for `False`. The value must be a real `bool`; anything else raises `ValueError`. No cast is applied to the value of an undeclared JSON key, since the test is only for presence.
 
 ## Pattern operators {#patterns}
 
@@ -128,7 +138,7 @@ Compiles to `IS NOT NULL` for `True` and `IS NULL` for `False`. The value must b
 | `$like` | `LIKE` | `{"title": {"$like": "Intro%"}}` |
 | `$ilike` | `ILIKE` | `{"title": {"$ilike": "intro%"}}` |
 
-These are ordinary SQL string predicates, not index matches — they are evaluated row by row. For an index-served prefix match use [`$startswith`](#startswith) instead.
+These are ordinary SQL string predicates on the whole stored value. The index answers them on a verbatim-indexed column or JSON field. For an index-served prefix match on a column with a dictionary use [`$startswith`](#startswith), which matches the column's terms.
 
 ## Logical operators {#logical}
 
@@ -167,6 +177,11 @@ store's metadata index (or drop the operator).
 ```
 
 Unlike the plain operators, these have no exact-scan fallback.
+
+The check reads the store's `metadata_index`. Two other requirements are checked by the database:
+
+- The table's index has to cover the field, or the query fails with `@@ requires an inverted-indexed column on one side`.
+- The column has to hold text, or the query fails with an error such as `ts_starts_with field is not VARCHAR`.
 
 :::caution
 Passing the index check is necessary but not sufficient. Whether an operator actually matches depends on the column's [text search dictionary](../../sql/indexes/inverted/text-analysis.md). A column indexed *verbatim* (no dictionary) is a single whole-value token, so `$startswith` and `$regex` match against the entire value, while `$phrase` and `$ngram` need an analyzed column — and `$ngram` specifically needs an n-gram dictionary of a single gram size. Attach one with [`MetadataColumnIndex(name, dictionary=...)`](./indexes.md#metadatacolumnindex), remembering that doing so defeats plain-equality pushdown on that column.
@@ -212,7 +227,7 @@ filter={"category": {"$match": ["drama", "comedy"]}}
 filter={"tags": {"$match": {"tokens": ["a", "b", "c"], "min_match": 2}}}
 ```
 
-The token list must be non-empty, and `min_match` must be a real `int` — it is emitted as a SQL integer literal rather than a bound parameter, which is why it is validated strictly.
+The token list must be non-empty, and `min_match` must be a real `int` — it is emitted as a SQL integer literal rather than a bound parameter, which is why it is validated strictly. The database rejects a `min_match` below `1` or above the number of tokens.
 
 ### `$ngram` {#ngram}
 
@@ -273,17 +288,17 @@ Validation rules:
 | Non-integer or negative `slop` | `$phrase 'slop' must be a non-negative integer.` |
 | `slop` together with an interval gap | `$phrase 'slop' is incompatible with an interval [min, max] gap.` |
 
-Phrase matching needs positional information: the column's dictionary carries `position = true`, or the index keeps the column's text, as every column of a table and every `INCLUDE` column does ([phrases without positions](../../sql/indexes/inverted/full-text-search.md#phrases-without-positions)).
+Phrase matching needs positional information: the column's dictionary carries `position = true`, or the index keeps the column's text, as every column of a table and every `INCLUDE` column does ([phrases without positions](../../sql/indexes/inverted/full-text-search.md#phrases-without-positions)). A declared JSON field needs a dictionary with `position`. Without it the query fails with `ts_phrase on a column without positions needs the column's text in the index`.
 
 ## Making filters index-covered {#pushdown}
 
-A filter on metadata that the inverted index covers is evaluated during the index scan; a filter on anything else is a post-filter over the rows the scan returns. Which is which comes down to [`MetadataIndexConfig`](./indexes.md#metadata-index):
+The index answers a filter on metadata that it covers; for a filter on anything else the search tests the stored value of each row, which can be slower. Both return the same rows. Which is which comes down to [`MetadataIndexConfig`](./indexes.md#metadata-index):
 
-- By default **all** declared metadata columns are indexed verbatim, and no JSON fields are.
-- A verbatim column (no dictionary) supports `=`, `IN` and range pushdown. Attaching a dictionary analyzes the column for full-text instead, which enables the `@@` operators but defeats plain-equality pushdown.
-- JSON sub-fields must be declared explicitly in `json_fields` to be indexed at all.
+- By default **all** declared metadata columns are indexed verbatim, except columns of [a few types](./indexes.md#metadataindexconfig), and no JSON fields are.
+- A verbatim column (no dictionary) supports pushdown of every plain operator. Attaching a dictionary analyzes the column for full-text instead: the full-text operators match its terms, but of the plain operators only `$exists` is pushed down.
+- JSON sub-fields must be declared explicitly in `json_fields` to be indexed at all. A `dictionary` on a JSON field has the same effect as on a column.
 
-`metadata_index` is read on two sides. [`init_vectorstore_table()`](./engine.md#init_vectorstore_table) and [`apply_vector_index()`](./indexes.md#apply_vector_index) use it to build the index entries — the **writer** side. The store uses it to build query expressions — the **reader** side, where it is consulted as a per-field lookup, never compared as a whole.
+`metadata_index` is read on two sides. [`init_vectorstore_table()`](./engine.md#init_vectorstore_table), [`apply_vector_index()`](./indexes.md#apply_vector_index) and [`apply_hybrid_search_index()`](./indexes.md#apply_hybrid_search_index) use it to build the index entries — the **writer** side. The store uses it to build query expressions — the **reader** side, where it is consulted as a per-field lookup, never compared as a whole.
 
 That means the store's copy can be a **subset**: declare only the fields you actually filter on. What matters is that a field you *do* declare on the reader side carries the same `field` and `data_type` the index was built with, so the two expressions match and the predicate can push into the index scan.
 
@@ -292,7 +307,9 @@ That means the store's copy can be a **subset**: declare only the fields you act
 write_index = MetadataIndexConfig(
     json_fields=[JsonFieldIndex("tag", "TEXT"), JsonFieldIndex("year", "INTEGER")]
 )
-engine.init_vectorstore_table("my_docs", 768, metadata_index=write_index)
+engine.init_vectorstore_table(
+    "my_docs", 768, vector_index=IVFIndex(), metadata_index=write_index
+)
 
 # Reader: this service only ever filters on `tag`, so declaring it alone is fine.
 store = SereneDBVectorStore.create_sync(
@@ -305,32 +322,32 @@ store = SereneDBVectorStore.create_sync(
 
 Omitting a field on the reader side has two consequences, and only the second is an error:
 
-- A plain filter on it still returns correct rows — it just compiles to the generic inferred-cast expression rather than the indexed one, so it may run as a post-filter.
+- A plain filter on it compiles to the generic [inferred-cast expression](#field-resolution) rather than the declared one. The index answers it only when both casts are the same.
 - A [full-text operator](#full-text) on it **raises**. The FTS gate is a lookup against the reader's own declaration, so an undeclared JSON field is treated as not indexed regardless of what the index actually contains.
 
 The same holds for `columns`: on the reader side it does nothing but gate the full-text operators, and leaving it `None` permits them on every metadata column. Plain filters key off the table's real columns, not this list.
 
 :::caution
-Declaring a JSON field with a **different** `data_type` on the two sides is the case to avoid. `TEXT` is indexed as a bare `(md ->> 'k')` term while every other type carries a `::TYPE` cast, so a disagreement means the query expression is not the indexed one. Indexing the bare extraction and casting only in the query is worse than losing pushdown: SereneDB can still push the predicate down and then compare raw string tokens against the cast bound, which returns wrong rows. Declare a field with the type you intend to query it as.
+Declaring a JSON field with a **different** `data_type` on the two sides is the case to avoid. `TEXT` is indexed as a bare `(md ->> 'k')` term while every other type carries a `::TYPE` cast, so a disagreement means the query expression is not the indexed one. The filter still returns the right rows, but the index does not answer it. Declare a field with the type you intend to query it as.
 :::
 
-Indexing metadata never changes which rows match — provided the declared types agree, it is purely an optimization.
+Indexing metadata never changes which rows match — it is purely an optimization.
 
 ## Operator reference {#operators}
 
 | Operator | Argument | SQL | Index-covered |
 | :--- | :--- | :--- | :--- |
-| `$eq` | scalar | `= %(p)s` | Verbatim-indexed column or declared JSON field |
-| `$ne` | scalar | `!= %(p)s` | No |
-| `$lt` `$lte` `$gt` `$gte` | scalar | `<` `<=` `>` `>=` | Verbatim-indexed column or declared JSON field |
-| `$in` | `list[str \| int \| float]` | `IN (...)` | Verbatim-indexed column or declared JSON field |
-| `$nin` | `list[str \| int \| float]` | `NOT IN (...)` | No |
-| `$between` | 2-element sequence | `BETWEEN ... AND ...` | Verbatim-indexed column or declared JSON field |
-| `$exists` | `bool` | `IS NULL` / `IS NOT NULL` | No |
-| `$like` | `str` | `LIKE %(p)s` | No |
-| `$ilike` | `str` | `ILIKE %(p)s` | No |
+| `$eq` | scalar | `= %(p)s` | Verbatim-indexed column or JSON field |
+| `$ne` | scalar | `!= %(p)s` | Verbatim-indexed column or JSON field |
+| `$lt` `$lte` `$gt` `$gte` | scalar | `<` `<=` `>` `>=` | Verbatim-indexed column or JSON field |
+| `$in` | `list[str \| int \| float]` | `IN (...)` | Verbatim-indexed column or JSON field |
+| `$nin` | `list[str \| int \| float]` | `NOT IN (...)` | Verbatim-indexed column or JSON field |
+| `$between` | 2-element sequence | `BETWEEN ... AND ...` | Verbatim-indexed column or JSON field |
+| `$exists` | `bool` | `IS NULL` / `IS NOT NULL` | Any indexed column or JSON field |
+| `$like` | `str` | `LIKE %(p)s` | Verbatim-indexed column or JSON field |
+| `$ilike` | `str` | `ILIKE %(p)s` | Verbatim-indexed column or JSON field |
 | `$and` `$or` | `list[dict]` | `AND` / `OR` | Per operand |
-| `$not` | `dict` or `list[dict]` | `NOT` | No |
+| `$not` | `dict` or `list[dict]` | `NOT` | Per operand |
 | `$startswith` | `str` | `@@ ts_starts_with(...)` | Required |
 | `$regex` | `str` | `@@ ts_regexp(...)` | Required |
 | `$fuzzy` | `str` | `@@ ts_levenshtein(...)` | Required |
@@ -346,19 +363,25 @@ The operator sets themselves — `SUPPORTED_OPERATORS`, `COMPARISONS_TO_NATIVE`,
 
 | Message | Cause |
 | :--- | :--- |
-| `Invalid type: Expected a dictionary but got type: <type>` | `filter` is not a dict. |
+| `Invalid type: Expected a dictionary but got type: <type>` | The `filter` of [`delete()`](./vector-store.md#delete), or an element of `$and`, `$or` or `$not`, is not a dict. A search ignores a `filter` that is not a dict and returns unfiltered results. |
+| `Invalid filter condition. Expected a dictionary but got an empty dictionary` | `$and` / `$or` given an empty list. |
 | `Invalid filter condition. Expected $and, $or or $not but got: <key>` | Another `$`-operator used at the top level. |
 | `Invalid filter condition. Expected a field but got: <key>` | A `$`-operator alongside other top-level keys. |
 | `Invalid filter condition. Expected a field but got an operator: <field>` | A field name starting with `$`. |
 | `Invalid field name: <field>. Expected a valid identifier.` | The field name, or a part of a dotted path, is not an identifier. |
 | `Invalid operator: <op>. Expected one of {...}` | Unknown operator. |
-| `Invalid filter condition. Expected a value which is a dictionary with a single key ...` | More than one operator in one dict. |
+| `Invalid filter condition. Expected a value which is a dictionary with a single key ...` | No operator, or more than one, in one dict. |
 | `Expected a list, but got <type> for value: ...` | `$and` / `$or` given a non-list. |
 | `Invalid filter condition. Expected a dictionary or a list but got: <type>` | `$not` given something else. |
 | `Unsupported type: <type>` | A JSON comparison value whose Python type has no SQL mapping. |
 | `Unsupported type: <type> for value: <value>` | A `bool` or other disallowed element inside `$in` / `$nin`. |
 | `Expected a boolean value for $exists operator, but got: <value>` | `$exists` given a non-bool. |
-| `Operator <op> requires '<field>' to be an inverted-indexed metadata column ...` | A full-text operator on a field the index does not cover. |
+| `$match expects a non-empty list of tokens, or {'tokens': [...], 'min_match': N}.` | `$match` given something else. |
+| `$match 'min_match' must be an integer.` | `min_match` is not an `int`. |
+| `$ngram expects a string, or {'text': str, 'threshold': float}.` | `$ngram` given something else. |
+| `$ngram 'threshold' must be a number in [0, 1].` | `threshold` is not a number. |
+| `Operator <op> requires '<field>' to be an inverted-indexed metadata column ...` | A full-text operator on a field the store's `metadata_index` does not cover. |
+| `@@ requires an inverted-indexed column on one side` | A full-text operator on a field the table's index does not cover, or on a table without an index. |
 
 ## See also
 

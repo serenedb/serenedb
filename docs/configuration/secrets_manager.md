@@ -1,105 +1,217 @@
 ---
-title: "Secrets Manager: create, scope and list secrets"
+title: "Secrets Manager: store and scope credentials in SQL"
 sidebar_label: Secrets Manager
-description: "Store credentials for S3, Azure and other services with CREATE SECRET. Make secrets temporary or persistent, scope them to paths and list them."
+description: "Store credentials for object stores, databases and AI providers with CREATE SECRET. Tie a secret to a path, keep it after a restart and see who uses it."
 split: headings
 ---
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 import DocCallout from "@site/src/components/DocCallout";
 
-The **Secrets manager** provides a unified user interface for secrets across all backends that use them. Secrets can be scoped, so different storage prefixes can have different secrets, allowing for example to join data across organizations in a single query. Secrets can also be persisted, so that they do not need to be specified every time SereneDB is launched.
+The Secrets Manager stores the credentials that SereneDB needs to reach object stores, remote databases and web services. `CREATE SECRET` adds a secret:
+
+<SqlLogicTest id="configuration/secrets_manager/create" />
+
+A query on `'s3://⟨my-bucket⟩/orders.parquet'` then uses this key without naming it, because the path starts with the secret's `SCOPE`. Each path finds its own secret, so one query can join files from several accounts.
+
+Secrets belong to the server and work in all of its databases and sessions. Only a superuser can create, drop and list them. [Who uses secrets](#who-uses-secrets) explains how other roles get to the data behind them.
+
+## Secret types {#types-of-secrets}
+
+`TYPE` names the service that a secret is for:
+
+| Type | Service | Details |
+|---|---|---|
+| `s3` | Amazon S3 and services with an S3-compatible API | [Object storage](../data/object-storage/index.md), [AWS credentials](aws_credentials.md) |
+| `r2` | Cloudflare R2 | [Cloudflare R2](../data/object-storage/index.md#cloudflare-r2) |
+| `gcs` | Google Cloud Storage | [Google Cloud credentials](google_cloud_credentials.md) |
+| `azure` | Azure Blob Storage | [Azure credentials](azure_credentials.md) |
+| `aws` | AWS: serves the `s3://`, `r2://` and `gcs://` paths that no secret of their own type matches, and Iceberg catalogs that take an `s3` secret. Its options are those of `s3`, except `SSE_C_KEY`. | [AWS credentials](aws_credentials.md) |
+| `iceberg` | Iceberg REST catalogs | [Iceberg catalog authentication](iceberg_authentication.md) |
+| `http` | `http://` and `https://` URLs | [HTTP secrets](#http-secrets) |
+| `huggingface` | `hf://` paths on Hugging Face | [HTTP secrets](#http-secrets) |
+| `postgres` | PostgreSQL servers | [PostgreSQL secrets](#postgres-secrets) |
+| `clickhouse` | ClickHouse servers | [ClickHouse secrets](#clickhouse-secrets) |
+| `openai` | Model APIs compatible with OpenAI's, for the AI functions | [AI secrets](#ai-secrets) |
+| `typesafe` | TypeSafe Jev or a local Kev server, for the AI function `ai_system_one` | [AI secrets](#ai-secrets) |
+
+`sdb_secret_type_parameters()` lists the options of each type. This query shows those of an `http` secret:
+
+<SqlLogicTest id="configuration/secrets_manager/options" />
+
+`sdb_secret_types()` lists the types. It also shows `rds`, a type that `CREATE SECRET` refuses.
+
+## Create a secret {#creating-a-secret}
+
+[`CREATE SECRET`](../sql/statements/create_secret/index.md) fails when the name is taken. To change a secret, for example to rotate its key, replace it and give all of its options again:
+
+<SqlLogicTest id="configuration/secrets_manager/replace" />
+
+The next query uses the second key, also when it reads through a view. `CREATE SECRET IF NOT EXISTS` leaves an existing secret as it is.
+
+- A secret created without a name is called `__default_` and its type, such as `__default_s3`. There can be one per type.
+- `CREATE SECRET` and `DROP SECRET` are part of their transaction, so `ROLLBACK` undoes them.
+- Most secrets are stored without contacting the service. A wrong key shows up in the first query that uses it.
+- The text of `CREATE SECRET` contains the credentials. psql keeps it in its history file, and superusers see it in `pg_stat_activity` until the session runs another statement. [Keeping keys out of scripts](aws_credentials.md#keeping-keys-out-of-scripts) shows how to read keys from environment variables.
+
+### Secret providers {#secret-providers}
+
+`PROVIDER` says where the values of a secret come from. The default is `config`, which takes them from the statement. These types have other providers as well:
+
+| Type | Providers | Values |
+|---|---|---|
+| `azure` | `service_principal`, `managed_identity`, `credential_chain`, `access_token` | See [Azure credentials](azure_credentials.md#which-credential-should-i-use) |
+| `iceberg` | `google` | See [Google service account key](iceberg_authentication.md#google-service-account-key) |
+| `http` | `env` | The proxy from the server's environment variables `HTTP_PROXY`, `HTTP_PROXY_USERNAME` and `HTTP_PROXY_PASSWORD` |
+
+An `s3` secret has no `credential_chain` provider. [AWS credentials](aws_credentials.md#which-credential-should-i-use) shows the ways to authenticate to S3, including with the credentials of the machine that the server runs on.
+
+## Secrets for different paths {#creating-multiple-secrets-for-the-same-service-type}
+
+`SCOPE` is the beginning of the paths that a secret serves. When several secrets of a type match a path, the longest scope wins. Here, a second secret serves one folder of the bucket. `which_secret` takes a path and a secret type, and returns the secret for that path:
+
+<SqlLogicTest id="configuration/secrets_manager/scopes" />
+
+- Scopes are compared as text, and upper and lower case differ. The scope `s3://shop` also matches `s3://shop-archive/orders.parquet`, so end a scope with `/`.
+- `SCOPE ['s3://orders/', 's3://invoices/']` gives a secret two scopes.
+- Without `SCOPE`, a secret serves every path of its type. An `s3` secret then serves all `s3://`, `s3a://` and `s3n://` paths.
+- When two scopes are equal, a temporary secret wins over a [persistent](#persistent-secrets) one. Within the same kind, the first name in alphabetical order wins.
+- When no secret matches, the query reads the path without one, which works for public files. Requests to `s3://` paths can still carry [the server's own credentials](aws_credentials.md#the-servers-own-credentials).
+
+<a id="temporary-secrets"></a>
+
+## Temporary and persistent secrets {#persistent-secrets}
+
+A secret is temporary by default: the server keeps it in memory and forgets it when it stops. `CREATE PERSISTENT SECRET` creates one that is also there after a restart:
+
+<SqlLogicTest id="configuration/secrets_manager/persistent" />
 
 <DocCallout type="attention">
-    Persistent secrets are stored in an unencrypted format.
+    Persistent secrets are stored unencrypted in the server's files. Anyone who can read these files or a backup of them can read the credentials. That includes the members of <code>pg_read_server_files</code>, who can read server files with SQL.
 </DocCallout>
 
-## Types of Secrets
+Tables and indexes in an object store need a persistent secret: see [Object store credentials](index_storage.md#object-store-credentials). So does a [foreign server](#postgres-secrets) that names a secret.
 
-Secrets are typed, their type identifies which service they are for. The following secret types are available:
+`CREATE OR REPLACE PERSISTENT SECRET` replaces a persistent secret. Without the word `PERSISTENT`, the statement creates a temporary secret with the same name beside it.
 
-| Secret type   | Service / protocol             |
-| ------------- | ------------------------------ |
-| `aws`         | AWS: takes the options of `s3` and serves the `s3://`, `r2://` and `gcs://` paths that no secret of their own type matches; Iceberg catalogs accept it in place of `s3` |
-| `azure`       | Azure Blob Storage             |
-| `clickhouse`  | [ClickHouse](#clickhouse-secrets) |
-| `gcs`         | Google Cloud Storage           |
-| `http`        | HTTP and HTTPS                 |
-| `huggingface` | Hugging Face                   |
-| `iceberg`     | Iceberg REST Catalog           |
-| `openai`      | OpenAI-compatible model API, used by the [AI functions](../sql/functions/ai.md#providers) |
-| `postgres`    | PostgreSQL                     |
-| `r2`          | Cloudflare R2                  |
-| `s3`          | AWS S3                         |
-| `typesafe`    | TypeSafe Jev or a local Kev server, used by [`ai_system_one`](../sql/functions/ai.md#ai_system_one) |
+## List secrets {#listing-secrets}
 
-`sdb_secret_types()` also lists `rds`, which cannot be created.
+[`sdb_secrets()`](../sql/functions/metadata.md#sdb_secrets) lists the secrets of the server:
 
-Per-cloud guides cover how to obtain each kind of credential and which one fits your deployment: [Google Cloud credentials](./google_cloud_credentials.md) (`gcs`, and `iceberg` targeting BigLake), [AWS credentials](./aws_credentials.md) (`s3`, and the S3 Tables / Glue catalogs), and [Azure credentials](./azure_credentials.md) (`azure`). For `iceberg` secrets in general — every supported catalog authentication method, and when to use which — see [Iceberg catalog authentication](./iceberg_authentication.md). The remaining types are single-credential and documented where they are used: [`r2`](../data/object-storage/index.md#cloudflare-r2), [`http`](../cookbook/network_cloud_storage/http_import.md), `huggingface`, and `postgres`; [`clickhouse`](#clickhouse-secrets) is described below. An AI function refuses an [`openai` or `typesafe`](../sql/functions/ai.md#providers) secret whose `base_url` does not start with `https://`, unless its host is local (`localhost`, an address in `127.0.0.0/8` or `[::1]`) or `sdb_ai_allow_insecure_endpoint` is on; `CREATE SECRET` itself accepts such a secret.
+<SqlLogicTest id="configuration/secrets_manager/list" />
 
-For each type, there are one or more "secret providers" that specify how the secret is created. Secrets can also have an optional scope, which is a file path prefix that the secret applies to. When fetching a secret for a path, the secret scopes are compared to the path, returning the matching secret for the path. In the case of multiple matching secrets, the longest prefix is chosen.
+Its column `secret_string` shows the options of a secret. Passwords, keys and tokens appear as `redacted`:
 
-## Creating a Secret
+<SqlLogicTest id="configuration/secrets_manager/redacted" />
 
-Secrets can be created using the [`CREATE SECRET` SQL statement](../sql/statements/create_secret/index.md). Secrets can be **temporary** or **persistent**. Temporary secrets are used by default and live in memory for the lifespan of the SereneDB instance. Persistent secrets are stored in an **unencrypted** format and are automatically loaded when SereneDB starts.
+These options are hidden. `sdb_secrets()` shows all others as they are:
 
-### Secret Providers
+| Type | Hidden options |
+|---|---|
+| `s3`, `r2`, `gcs`, `aws` | `SECRET`, `SESSION_TOKEN`, `BEARER_TOKEN`, `SSE_C_KEY`, `HTTP_PROXY_PASSWORD`, and `REFRESH_INFO`, which repeats the options that the secret was created with |
+| `azure` | `CONNECTION_STRING`, `CLIENT_SECRET`, `CLIENT_CERTIFICATE_PATH`, `ACCESS_TOKEN`, `PROXY_PASSWORD` |
+| `iceberg` | `CLIENT_ID`, `CLIENT_SECRET`, `TOKEN`, `REFRESH_TOKEN`, `PRIVATE_KEY` |
+| `http` | `BEARER_TOKEN`, `HTTP_PROXY_PASSWORD` |
+| `huggingface` | `TOKEN` |
+| `postgres` | `PASSWORD`, `SSLPASSWORD`, `OAUTH_CLIENT_SECRET`, `URI` |
+| `clickhouse` | `PASSWORD`, `URI` |
+| `openai`, `typesafe` | `API_KEY` |
 
-To create a secret, a **Secret Provider** needs to be used. A Secret Provider is a mechanism through which a secret is generated. To illustrate this, the `S3` secret type supports the `CONFIG` provider, which takes all configuration information in the `CREATE SECRET` statement. When no Secret Provider is specified, the `CONFIG` provider is used. The S3 `credential_chain` provider, which fetches credentials automatically, needs DuckDB's `aws` extension and is not available in SereneDB; the Azure `credential_chain` provider is. See [AWS Credentials](aws_credentials.md) for the ways to authenticate to S3.
+A key in `EXTRA_HTTP_HEADERS` and a password in the address of `HTTP_PROXY` are therefore visible in the list. Use `BEARER_TOKEN` and `HTTP_PROXY_PASSWORD` for them where the service allows it.
 
-### Temporary Secrets
+Only a superuser can call `sdb_secrets()` and `which_secret`. Other roles get an error:
 
-To create a temporary unscoped secret to access S3, we can now use the following:
+<SqlLogicTest id="configuration/secrets_manager/other_role" />
 
-<SqlLogicTest id="configuration/secrets_manager/example_001" />
+## Drop a secret {#deleting-secrets}
 
-Note that we implicitly use the default `CONFIG` secret provider here.
+[`DROP SECRET`](../sql/statements/create_secret/index.md#syntax-for-drop-secret) removes a secret. It fails when there is no secret with this name, unless you write `DROP SECRET IF EXISTS`:
 
-### Persistent Secrets
+<SqlLogicTest id="configuration/secrets_manager/drop" />
 
-In order to persist secrets between SereneDB database instances, we can now use the `CREATE PERSISTENT SECRET` command, e.g.:
+When a temporary and a persistent secret have the same name, say which one to drop with `TEMPORARY` or `PERSISTENT`:
 
-<SqlLogicTest id="configuration/secrets_manager/example_002" />
+<SqlLogicTest id="configuration/secrets_manager/drop_persistent" />
 
-This writes the secret (unencrypted) so that it is available again the next time SereneDB starts.
+## Who uses secrets {#who-uses-secrets}
 
-## Deleting Secrets
+Files and URLs are read and written with secrets only for a superuser. The requests of other roles go out without secrets, also when the role may [read or write server files](../security/privileges.md#server-files-and-urls). After `SET ROLE`, the role that it names counts:
 
-Secrets can be deleted using the [`DROP SECRET` statement](../sql/statements/create_secret/index.md#syntax-for-drop-secret), e.g.:
+| Statement | Secrets it uses |
+|---|---|
+| A query or a `COPY` | All for a superuser, none for another role |
+| A query on a view | Those of the view's owner. With [`security_invoker`](../sql/statements/create_view/index.md#give-access-through-a-view), those of the role that runs the query |
+| An SQL function | Those of the role that calls it. With [`SECURITY DEFINER`](../sql/statements/create_macro/index.md#sql-functions), those of the function's owner |
+| A query on a [foreign server](../sql/statements/create_server/index.md) | Those of the server's owner |
+| An AI function | For every role, the [default secret of the server](../sql/functions/ai.md#default-secret). Another secret only for a superuser |
 
-<SqlLogicTest id="configuration/secrets_manager/example_004" />
+To share private files without sharing the key, a superuser creates a view over them and grants `SELECT` on it: see [Who can read and write](../data/object-storage/index.md#who-can-read-and-write).
 
-## Creating Multiple Secrets for the Same Service Type
+AWS keys from the server's environment are not secrets. They also sign the `s3://` requests of other roles that may read or write server files: see [The server's own credentials](aws_credentials.md#the-servers-own-credentials).
 
-If two secrets exist for a service type, the scope can be used to decide which one should be used. For example:
+## HTTP and Hugging Face secrets {#http-secrets}
 
-<SqlLogicTest id="configuration/secrets_manager/example_005" />
+An `http` secret adds credentials to the requests for `http://` and `https://` URLs:
 
-<SqlLogicTest id="configuration/secrets_manager/example_006" />
+<SqlLogicTest id="configuration/secrets_manager/http" />
 
-Now, if the user queries something from `s3://⟨my-other-bucket⟩/something`, secret `secret2` will be chosen automatically for that request. To see which secret is being used, the `which_secret` table function can be used, which takes a path and a secret type as parameters:
+Always set `SCOPE` for an `http` secret. Without it, the token goes to every host that a query reads from.
 
-<SqlLogicTest id="configuration/secrets_manager/example_007" />
+| Option | Meaning |
+|---|---|
+| `BEARER_TOKEN` | Token for the `Authorization` header |
+| `EXTRA_HTTP_HEADERS` | `MAP` of more headers, such as `MAP {'X-Api-Key': '⟨key⟩'}` |
+| `HTTP_PROXY` | Proxy server, such as `proxy.example.com:3128` |
+| `HTTP_PROXY_USERNAME` | User name for the proxy |
+| `HTTP_PROXY_PASSWORD` | Password for the proxy |
+| `VERIFY_SSL` | `false` accepts any TLS certificate. Default: `true` |
 
-## ClickHouse Secrets
+A `huggingface` secret holds the access token for `hf://` paths, such as `'hf://datasets/⟨owner⟩/⟨dataset⟩/orders.parquet'`:
 
-A `clickhouse` secret holds the connection options of a ClickHouse server: `host`, `port`, `user`, `password`, `database`, `secure` and `compression` (`none`, `zstd` or `lz4`), or a `uri` that gives them all. `ATTACH '' AS name (TYPE clickhouse, SECRET secret_name)` connects with a named secret. Without `SECRET`, a ClickHouse `ATTACH`, and a [`clickhouse_fdw` server](../sql/statements/create_server/index.md), take every option their connection string leaves out from the unnamed `clickhouse` secret (`__default_clickhouse`), if there is one; a connection string in URI form ignores it.
+<SqlLogicTest id="configuration/secrets_manager/huggingface" />
+
+## PostgreSQL secrets {#postgres-secrets}
+
+A `postgres` secret holds [connection options](../integrations/databases/postgresql.md#connection-string), so that other statements need no password:
+
+<SqlLogicTest id="configuration/secrets_manager/postgres" />
+
+`ATTACH` and a foreign server connect with it when they name it:
 
 ```sql
-CREATE SECRET (TYPE clickhouse, host 'clickhouse.internal', user 'reader', password 'secret', compression 'zstd');
+ATTACH '' AS shop (TYPE postgres, SECRET shop_login);
+
+CREATE SERVER shop_server FOREIGN DATA WRAPPER postgres_fdw
+    OPTIONS (secret 'shop_login');
+```
+
+- Options in the statement win over those of the secret. `ATTACH 'dbname=archive' AS archive (TYPE postgres, SECRET shop_login)` opens another database with the same login.
+- A statement that names no secret takes the options it leaves out from the unnamed `postgres` secret, if there is one.
+- Write these options as `key=value` pairs, because a connection string in URI form doesn't combine with a secret. The secret itself can hold a `URI`, and the connection string is then empty.
+- A foreign server connects each time SereneDB starts, so its secret has to be persistent.
+
+## ClickHouse secrets {#clickhouse-secrets}
+
+A `clickhouse` secret holds the [connection options](../integrations/databases/clickhouse.md#clickhouse-connection-options) of a ClickHouse server, or a `URI` that gives them all. Besides the options in this example, it takes `PORT`, `DATABASE` and `SECURE`. `COMPRESSION` is `none`, `zstd` or `lz4`:
+
+<SqlLogicTest id="configuration/secrets_manager/clickhouse" />
+
+This secret has no name, so it fills in every option that a ClickHouse `ATTACH` or a [`clickhouse_fdw` server](../sql/statements/create_server/index.md) leaves out:
+
+```sql
 ATTACH 'database=events' AS analytics (TYPE clickhouse);
 ```
 
-[ClickHouse](../integrations/databases/clickhouse.md#clickhouse-secrets) shows a secret in use.
+A connection string in URI form takes nothing from the secret. To use a secret with a name, write `ATTACH '' AS analytics (TYPE clickhouse, SECRET ⟨name⟩)`. A `clickhouse_fdw` server can't name a secret. [ClickHouse](../integrations/databases/clickhouse.md#clickhouse-secrets) shows a secret in use.
 
-## Who Uses Secrets
+## AI provider secrets {#ai-secrets}
 
-A function that reads files or URLs, such as `read_parquet`, uses secrets only for a superuser: for another role it reads without them, also when the role may read server files and URLs. A view reads with its owner's secrets when its owner is a superuser. A [foreign server](../sql/statements/create_server/index.md) owned by a role that is not a superuser connects without secrets.
+An `openai` or `typesafe` secret holds the API key, the address and the default model of an AI provider. [Providers](../sql/functions/ai.md#providers) lists the options and shows examples.
 
-## Listing Secrets
+`CREATE SECRET` accepts any address in `BASE_URL`. The AI functions refuse one that doesn't start with `https://`, unless its host is local (`localhost`, `127.0.0.0/8` or `[::1]`) or a superuser turns on `sdb_ai_allow_insecure_endpoint`.
 
-Secrets can be listed using the built-in table-producing function, e.g., by using the [`sdb_secrets()` table function](../sql/functions/metadata.md#sdb_secrets):
+## See also
 
-<SqlLogicTest id="configuration/secrets_manager/example_008" />
-
-`sdb_secrets()` can be called only by a superuser. It shows the credentials of a secret as `redacted`: the `secret`, `session_token` and `http_proxy_password` of an `s3`, `r2`, `gcs` or `aws` secret, and its whole `refresh_info`, which repeats the options the secret was created with.
+- [CREATE SECRET](../sql/statements/create_secret/index.md): the syntax of both statements.
+- [Object storage](../data/object-storage/index.md): secrets for S3 and the services like it, with all of their options.
+- [Privileges](../security/privileges.md): what roles without superuser rights may do.

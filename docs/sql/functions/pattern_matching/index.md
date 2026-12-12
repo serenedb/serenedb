@@ -164,9 +164,9 @@ README.md
 SereneDB's regular expression support is documented on the [Regular Expressions page](../../../sql/functions/regular_expressions.md).
 SereneDB supports some PostgreSQL-style operators for regular expression matching:
 
-| PostgreSQL-style | Equivalent expression                                                                     |
-| :--------------- | :---------------------------------------------------------------------------------------- |
-| `~`              | [`regexp_full_match`](../../../sql/functions/text.md#regexp_full_matchstring-regex-col2)       |
-| `!~`             | `NOT` [`regexp_full_match`](../../../sql/functions/text.md#regexp_full_matchstring-regex-col2) |
-| `~*`             | (not supported)                                                                           |
-| `!~*`            | (not supported)                                                                           |
+| PostgreSQL-style | Equivalent expression                                                                                |
+| :--------------- | :--------------------------------------------------------------------------------------------------- |
+| `~`              | [`regexp_matches(string, regex)`](../../../sql/functions/text.md#regexp_matchesstring-regex-options) |
+| `!~`             | `NOT regexp_matches(string, regex)`                                                                  |
+| `~*`             | `regexp_matches(string, regex, 'i')`                                                                 |
+| `!~*`            | `NOT regexp_matches(string, regex, 'i')`                                                             |

@@ -22,6 +22,19 @@ SELECT (row(42, 84))[1] AS first;
 first
 42
 
+# DOCS_TEST: remap_struct
+# DOCS_TEST_BODY
+query
+SELECT remap_struct(
+    {'i': 1, 'j': 2},
+    NULL::STRUCT(v1 BIGINT, v2 INTEGER, v3 VARCHAR),
+    {'v1': 'j', 'v3': 'i'},
+    {'v2': 42}
+) AS s;
+----
+s
+(2,42,1)
+
 # DOCS_TEST: rowany
 # DOCS_TEST_BODY
 query
@@ -77,6 +90,14 @@ SELECT struct_insert({'a': 1}, b := 2) AS s;
 ----
 s
 (1,2)
+
+# DOCS_TEST: struct_keys
+# DOCS_TEST_BODY
+query
+SELECT struct_keys({'a': 1, 'b': 2}) AS keys;
+----
+keys
+{a,b}
 
 # DOCS_TEST: struct_pack
 # DOCS_TEST_BODY

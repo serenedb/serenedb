@@ -1,170 +1,872 @@
-control substitution on
-
-# DOCS_TEST: example_001
+# DOCS_TEST: overview
 
 # DOCS_TEST_BODY
 
 query
-SELECT strftime(DATE '1992-03-02', '%d/%m/%Y');
+SELECT
+    to_char(TIMESTAMP '2024-03-05 14:07:09', 'DD.MM.YYYY HH24:MI') AS as_text,
+    to_timestamp('03/05/2024 02:07 PM', 'MM/DD/YYYY HH12:MI AM') AS as_timestamp,
+    to_date('5 March 2024', 'DD Month YYYY') AS as_date;
 ----
-strftime
-02/03/1992
+as_text	as_timestamp	as_date
+05.03.2024 14:07	2024-03-05 14:07:00+00	2024-03-05
 
-# DOCS_TEST: example_002
+# DOCS_TEST: percent_overview
 
 # DOCS_TEST_BODY
 
 query
-SELECT strftime(TIMESTAMP '1992-03-02 20:32:45', '%A, %-d %B %Y - %I:%M:%S %p');
+SELECT
+    strftime(TIMESTAMP '2024-03-05 14:07:09', '%d.%m.%Y %H:%M') AS as_text,
+    strptime('03/05/2024 02:07 PM', '%m/%d/%Y %I:%M %p') AS as_timestamp;
 ----
-strftime
-Monday, 2 March 1992 - 08:32:45 PM
+as_text	as_timestamp
+05.03.2024 14:07	2024-03-05 14:07:00
 
-# DOCS_TEST: example_003
-
-# DOCS_TEST_BODY
+# DOCS_TEST_END
 
 query
-SELECT strptime('02/03/1992', '%d/%m/%Y');
+SELECT
+    to_char(moment, 'YYYY-MM-DD HH24:MI:SS') AS iso,
+    to_char(moment, 'YYYY-MM-DD"T"HH24:MI:SS.MS') AS milliseconds,
+    to_char(moment, 'YYYYMMDD') AS digits,
+    to_char(moment, 'MM/DD/YYYY') AS month_first,
+    to_char(moment, 'DD.MM.YYYY HH24:MI') AS day_first,
+    to_char(moment, 'FMDD Mon YYYY') AS short_month,
+    to_char(moment, 'FMDay, FMMonth FMDD, YYYY') AS full_names,
+    to_char(moment, 'HH12:MI AM') AS twelve_hours,
+    to_char(moment, 'YYYY-MM') AS month
+FROM (VALUES (TIMESTAMP '2024-03-05 14:07:09.123')) AS events(moment);
 ----
-strptime
-1992-03-02 00:00:00
-
-# DOCS_TEST: example_004
-
-# DOCS_TEST_BODY
+iso	milliseconds	digits	month_first	day_first	short_month	full_names	twelve_hours	month
+2024-03-05 14:07:09	2024-03-05T14:07:09.123	20240305	03/05/2024	05.03.2024 14:07	5 Mar 2024	Tuesday, March 5, 2024	02:07 PM	2024-03
 
 query
-SELECT strptime('Monday, 2 March 1992 - 08:32:45 PM', '%A, %-d %B %Y - %I:%M:%S %p');
+SELECT
+    strftime(moment, '%Y-%m-%d %H:%M:%S') AS iso,
+    strftime(moment, '%Y-%m-%dT%H:%M:%S.%g') AS milliseconds,
+    strftime(moment, '%Y%m%d') AS digits,
+    strftime(moment, '%m/%d/%Y') AS month_first,
+    strftime(moment, '%d.%m.%Y %H:%M') AS day_first,
+    strftime(moment, '%-d %b %Y') AS short_month,
+    strftime(moment, '%A, %B %-d, %Y') AS full_names,
+    strftime(moment, '%I:%M %p') AS twelve_hours,
+    strftime(moment, '%Y-%m') AS month
+FROM (VALUES (TIMESTAMP '2024-03-05 14:07:09.123')) AS events(moment);
 ----
-strptime
-1992-03-02 20:32:45
+iso	milliseconds	digits	month_first	day_first	short_month	full_names	twelve_hours	month
+2024-03-05 14:07:09	2024-03-05T14:07:09.123	20240305	03/05/2024	05.03.2024 14:07	5 Mar 2024	Tuesday, March 5, 2024	02:07 PM	2024-03
 
-# DOCS_TEST: example_005
+# DOCS_TEST: orders
 
 # DOCS_TEST_BODY
-
-query error
-SELECT strptime('02/50/1992', '%d/%m/%Y') AS x;
-----
-db error: ERROR: Could not parse string "02/50/1992" according to format specifier "%d/%m/%Y"
-02/50/1992
-   ^
-Error: Month out of range, expected a value between 1 and 12
-
-
-# DOCS_TEST: example_008
-
-# DOCS_TEST_BODY
-
-query
-SELECT try_strptime('02/50/1992', '%d/%m/%Y') AS x;
-----
-x
-NULL
-
-# DOCS_TEST: example_006
 
 statement ok
-CREATE TABLE dates ("d" DATE, "ts" TIMESTAMP);
+CREATE TABLE orders (
+    id INTEGER,
+    ordered_at TIMESTAMP,
+    total NUMERIC(8, 2)
+);
 
 statement ok
-COPY (SELECT * FROM (VALUES
-    ('02/03/1992', 'Monday, 2 March 1992 - 08:32:45 PM')
-) AS t("d", "ts")) TO '${__TEST_DIR__}/sql_functions_dateformat_example_006_1_test_csv.csv' (FORMAT CSV, HEADER false, DELIMITER ',');
+INSERT INTO orders VALUES
+    (1, '2024-03-05 14:07:09', 40.00),
+    (2, '2024-03-28 09:30:00', 25.50),
+    (3, '2024-04-12 18:45:30', 99.90);
 
-statement ok
-COPY dates FROM '${__TEST_DIR__}/sql_functions_dateformat_example_006_1_test_csv.csv' (DATEFORMAT '%d/%m/%Y', TIMESTAMPFORMAT '%A, %-d %B %Y - %I:%M:%S %p');
-
-# DOCS_TEST_RAW
-#| COPY dates FROM 'test.csv' (DATEFORMAT '%d/%m/%Y', TIMESTAMPFORMAT '%A, %-d %B %Y - %I:%M:%S %p');
-#| SELECT * FROM dates;
-#| ----
-#| 1992-03-02	1992-03-02 20:32:45
+# DOCS_TEST: default_format
 
 # DOCS_TEST_BODY
 
 query
-SELECT * FROM dates;
+SELECT
+    DATE '2024-03-05' AS order_date,
+    TIME '14:07:09' AS order_time,
+    TIMESTAMP '2024-03-05 14:07:09' AS ordered_at,
+    TIMESTAMPTZ '2024-03-05 14:07:09+00' AS shipped_at;
 ----
-d	ts
-1992-03-02	1992-03-02 20:32:45
+order_date	order_time	ordered_at	shipped_at
+2024-03-05	14:07:09	2024-03-05 14:07:09	2024-03-05 14:07:09+00
 
-# DOCS_TEST: example_007
+# DOCS_TEST: cast_error
+
+# DOCS_TEST_BODY
+
+statement error
+SELECT '05/03/2024'::DATE;
+----
+db error: ERROR: invalid date field format: "05/03/2024", expected format is (YYYY-MM-DD)
+
+
+# DOCS_TEST_END
 
 statement ok
-COPY (SELECT * FROM (VALUES
-    ('02/03/1992', 'Monday, 2 March 1992 - 08:32:45 PM')
-) AS t("d", "ts")) TO '${__TEST_DIR__}/sql_functions_dateformat_example_007_1_test_csv.csv' (FORMAT CSV, HEADER true, DELIMITER ',');
+SET DateStyle = 'German, DMY';
 
-# DOCS_TEST_RAW
-#| SELECT *
-#| FROM read_csv('test.csv', dateformat = '%m/%d/%Y', timestampformat = '%A, %-d %B %Y - %I:%M:%S %p');
+query
+SELECT
+    DATE '2024-03-05' AS order_date,
+    TIMESTAMP '2024-03-05 14:07:09' AS ordered_at;
+----
+order_date	ordered_at
+2024-03-05	2024-03-05 14:07:09
+
+statement error
+SELECT '05.03.2024'::DATE;
+----
+db error: ERROR: invalid date field format: "05.03.2024", expected format is (YYYY-MM-DD)
+
+
+statement ok
+RESET DateStyle;
+
+# DOCS_TEST: to_char_orders
 
 # DOCS_TEST_BODY
 
 query
-SELECT *
-FROM read_csv('${__TEST_DIR__}/sql_functions_dateformat_example_007_1_test_csv.csv', dateformat = '%m/%d/%Y', timestampformat = '%A, %-d %B %Y - %I:%M:%S %p');
+SELECT
+    id,
+    to_char(ordered_at, 'MM/DD/YYYY') AS order_date,
+    to_char(ordered_at, 'HH12:MI AM') AS order_time,
+    to_char(ordered_at, 'Dy, DD Mon YYYY') AS with_names
+FROM orders
+ORDER BY id;
 ----
-d	ts
-1992-02-03	1992-03-02 20:32:45
+id	order_date	order_time	with_names
+1	03/05/2024	02:07 PM	Tue, 05 Mar 2024
+2	03/28/2024	09:30 AM	Thu, 28 Mar 2024
+3	04/12/2024	06:45 PM	Fri, 12 Apr 2024
 
-# DOCS_TEST: to_char_timestamp
+# DOCS_TEST: by_month
 
 # DOCS_TEST_BODY
 
 query
-SELECT to_char(TIMESTAMP '2024-03-05 14:07:09', 'FMDay, FMDD FMMonth YYYY, HH12:MI AM') AS result;
+SELECT
+    to_char(ordered_at, 'YYYY-MM') AS month,
+    sum(total) AS revenue
+FROM orders
+GROUP BY month
+ORDER BY month;
 ----
-result
-Tuesday, 5 March 2024, 02:07 PM
+month	revenue
+2024-03	65.50
+2024-04	99.90
+
+# DOCS_TEST_END
+
+query
+SELECT
+    to_char(DATE '2024-03-05', 'YYYY-MM-DD HH24:MI') AS date_at_midnight,
+    to_char(NULL::DATE, 'YYYY') AS null_date,
+    to_char(DATE '2024-03-05', NULL) AS null_template,
+    to_char(DATE '2024-03-05', '') AS empty_template,
+    to_char(DATE 'infinity', 'YYYY') AS infinite;
+----
+date_at_midnight	null_date	null_template	empty_template	infinite
+2024-03-05 00:00	NULL	NULL	NULL	NULL
+
+query
+SELECT to_char(DATE '2024-03-05', template) AS day
+FROM (VALUES ('DD/MM/YYYY'), ('YYYY-MM-DD')) AS formats(template)
+ORDER BY template;
+----
+day
+05/03/2024
+2024-03-05
+
+statement error
+SELECT to_char('2024-03-05', 'DD.MM.YYYY');
+----
+db error: ERROR: Could not choose a best candidate function for the function call "to_char(STRING_LITERAL, STRING_LITERAL)". In order to select one, please add explicit type casts.
+	Candidate functions:
+	to_char(col0 BIGINT, col1 VARCHAR, /) -> VARCHAR
+	to_char(col0 FLOAT, col1 VARCHAR, /) -> VARCHAR
+	to_char(col0 DOUBLE, col1 VARCHAR, /) -> VARCHAR
+	to_char(col0 INTEGER, col1 VARCHAR, /) -> VARCHAR
+
 
 # DOCS_TEST: to_char_timestamptz
 
 # DOCS_TEST_BODY
 
+statement ok
+SET TimeZone = 'Asia/Kolkata';
+
 query
-SELECT to_char(TIMESTAMPTZ '2024-03-05 14:07:09+00', 'YYYY-MM-DD HH24:MI:SS TZ OF') AS result;
+SELECT
+    to_char(TIMESTAMPTZ '2024-03-05 14:07:09+00', 'YYYY-MM-DD HH24:MI:SS OF') AS in_kolkata,
+    to_char(
+        TIMESTAMPTZ '2024-03-05 14:07:09+00' AT TIME ZONE 'America/New_York',
+        'YYYY-MM-DD HH24:MI:SS'
+    ) AS in_new_york;
 ----
-result
-2024-03-05 14:07:09 UTC +00
+in_kolkata	in_new_york
+2024-03-05 19:37:09 +05:30	2024-03-05 09:07:09
+
+statement ok
+RESET TimeZone;
+
+# DOCS_TEST_END
+
+statement ok
+SET TimeZone = 'Asia/Kolkata';
+
+query
+SELECT to_char(TIMESTAMPTZ '2024-03-05 14:07:09+00', 'TZ tz OF TZH:TZM') AS kolkata;
+----
+kolkata
++0530 +0530 +05:30 +05:30
+
+statement ok
+SET TimeZone = 'GMT';
+
+query
+SELECT to_char(TIMESTAMPTZ '2024-03-05 14:07:09+00', 'TZ tz OF TZH:TZM') AS gmt;
+----
+gmt
+GMT gmt +00 +00:00
+
+statement ok
+SET TimeZone = 'Europe/London';
+
+query
+SELECT to_char(TIMESTAMPTZ '2024-03-05 14:07:09+00', 'TZ tz OF TZH:TZM') AS london;
+----
+london
++00 +00 +00 +00:00
+
+statement ok
+RESET TimeZone;
+
+query
+SELECT
+    to_char(TIMESTAMPTZ '2024-03-05 14:07:09+00', 'TZ tz OF TZH:TZM') AS default_zone,
+    to_char(TIMESTAMP '2024-03-05 14:07:09', '[TZ] OF') AS plain_timestamp;
+----
+default_zone	plain_timestamp
+UTC utc +00 +00:00	[] +00
 
 # DOCS_TEST: to_char_interval
 
 # DOCS_TEST_BODY
 
 query
-SELECT to_char(INTERVAL '1 day 02:03:04', 'DD "days" HH24:MI:SS') AS result;
+SELECT
+    to_char(INTERVAL '26 hours 5 minutes', 'HH24:MI') AS all_hours,
+    to_char(INTERVAL '2 days 03:05:00', 'FMDD "days," HH24:MI') AS days_and_hours,
+    to_char(TIME '14:07:09', 'HH12:MI AM') AS time_of_day;
 ----
-result
-01 days 02:03:04
+all_hours	days_and_hours	time_of_day
+26:05	2 days, 03:05	02:07 PM
+
+# DOCS_TEST: to_char_interval_error
+
+# DOCS_TEST_BODY
+
+statement error
+SELECT to_char(INTERVAL '3 days', 'Day');
+----
+db error: ERROR: invalid format specification for an interval value
+HINT: Intervals are not tied to specific calendar dates.
+
+
+# DOCS_TEST_END
+
+query
+SELECT
+    to_char(INTERVAL '1 year 2 months 3 days', 'YYYY-MM-DD') AS parts,
+    to_char(INTERVAL '36 hours', 'HH12') AS twelve_hour_clock;
+----
+parts	twelve_hour_clock
+0001-02-03	12
+
+statement error
+SELECT to_char(INTERVAL '3 days', 'Month');
+----
+db error: ERROR: invalid format specification for an interval value
+HINT: Intervals are not tied to specific calendar dates.
+
+
+statement error
+SELECT to_char(INTERVAL '3 days', 'D');
+----
+db error: ERROR: invalid format specification for an interval value
+HINT: Intervals are not tied to specific calendar dates.
+
+
+statement error
+SELECT to_char(INTERVAL '3 days', 'TZ');
+----
+db error: ERROR: invalid format specification for an interval value
+HINT: Intervals are not tied to specific calendar dates.
+
 
 # DOCS_TEST: to_date
 
 # DOCS_TEST_BODY
 
 query
-SELECT to_date('05 Mar 2024', 'DD Mon YYYY') AS result;
+SELECT
+    to_date('05/03/2024', 'DD/MM/YYYY') AS day_first,
+    to_date('03/05/2024', 'MM/DD/YYYY') AS month_first,
+    to_date('20240305', 'YYYYMMDD') AS only_digits,
+    to_date('march 5, 2024', 'Month DD, YYYY') AS month_name;
 ----
-result
-2024-03-05
+day_first	month_first	only_digits	month_name
+2024-03-05	2024-03-05	2024-03-05	2024-03-05
+
+# DOCS_TEST: to_date_out_of_range
+
+# DOCS_TEST_BODY
+
+statement error
+SELECT to_date('05/13/2024', 'DD/MM/YYYY');
+----
+db error: ERROR: date/time field value out of range: "05/13/2024"
+
+
+# DOCS_TEST: to_date_mismatch
+
+# DOCS_TEST_BODY
+
+statement error
+SELECT to_date('March 5, 2024', 'DD Month YYYY');
+----
+db error: ERROR: invalid value "Ma" for "DD"
+DETAIL: Value must be an integer.
+
 
 # DOCS_TEST: to_timestamp
 
 # DOCS_TEST_BODY
 
 query
-SELECT to_timestamp('2024-03-05 02:07:09 PM +02', 'YYYY-MM-DD HH12:MI:SS AM TZH') AS result;
+SELECT
+    to_timestamp('2024-03-05 14:07:09', 'YYYY-MM-DD HH24:MI:SS') AS session_zone,
+    to_timestamp('2024-03-05 14:07:09 +02', 'YYYY-MM-DD HH24:MI:SS TZH') AS with_offset,
+    to_timestamp('2024-03-05 14:07:09', 'YYYY-MM-DD HH24:MI:SS')::TIMESTAMP AS no_zone;
 ----
-result
-2024-03-05 12:07:09+00
+session_zone	with_offset	no_zone
+2024-03-05 14:07:09+00	2024-03-05 12:07:09+00	2024-03-05 14:07:09
 
-# DOCS_TEST: to_date_out_of_range
+# DOCS_TEST: to_timestamp_hour_error
 
 # DOCS_TEST_BODY
 
-query error
-SELECT to_date('2024-13-05', 'YYYY-MM-DD');
+statement error
+SELECT to_timestamp('2024-03-05 14:07', 'YYYY-MM-DD HH:MI');
 ----
-db error: ERROR: date/time field value out of range: "2024-13-05"
+db error: ERROR: hour "14" is invalid for the 12-hour clock
+HINT: Use the 24-hour clock, or give an hour between 1 and 12.
+
+
+# DOCS_TEST_END
+
+statement ok
+SET TimeZone = 'Europe/Berlin';
+
+query
+SELECT
+    to_timestamp('2024-03-05 14:07', 'YYYY-MM-DD HH24:MI') AS session_zone,
+    to_timestamp('2024-03-05 14:07 UTC', 'YYYY-MM-DD HH24:MI TZ') AS utc;
+----
+session_zone	utc
+2024-03-05 14:07:00+01	2024-03-05 15:07:00+01
+
+statement ok
+RESET TimeZone;
+
+query
+SELECT
+    to_timestamp('14:07 GMT', 'HH24:MI TZ')::TIME AS gmt,
+    to_timestamp('14:07 ut', 'HH24:MI TZ')::TIME AS ut,
+    to_timestamp('14:07 UCT', 'HH24:MI TZ')::TIME AS uct,
+    to_timestamp('14:07 Z', 'HH24:MI TZ')::TIME AS z,
+    to_timestamp('14:07 zulu', 'HH24:MI TZ')::TIME AS zulu,
+    to_timestamp('14:07 +05:30', 'HH24:MI TZ')::TIME AS tz_offset,
+    to_timestamp('14:07 +05:30', 'HH24:MI OF')::TIME AS of_offset,
+    to_timestamp('14:07 -02:30', 'HH24:MI TZH:TZM')::TIME AS tzh_tzm;
+----
+gmt	ut	uct	z	zulu	tz_offset	of_offset	tzh_tzm
+14:07:00	14:07:00	14:07:00	14:07:00	14:07:00	08:37:00	08:37:00	16:37:00
+
+statement error
+SELECT to_timestamp('2024-03-05 14:07 PST', 'YYYY-MM-DD HH24:MI TZ');
+----
+db error: ERROR: invalid value "PST" for "TZ"
+DETAIL: Time zone abbreviation is not recognized.
+
+
+# DOCS_TEST: reading_rules
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    to_date('05.03.2024', 'DD/MM/YYYY') AS other_separator,
+    to_date('2024-03-05 14:07', 'YYYY-MM-DD') AS longer_text,
+    to_date('March 2024', 'Month YYYY') AS no_day,
+    to_date('5/3/70', 'DD/MM/YY') AS short_year;
+----
+other_separator	longer_text	no_day	short_year
+2024-03-05	2024-03-05	2024-03-01	1970-03-05
+
+# DOCS_TEST_END
+
+query
+SELECT
+    to_date('  5   MARCH 2024', 'DD Month YYYY') AS spaces_and_case,
+    to_date('5/3/69', 'DD/MM/YY') AS y69,
+    to_date('5/3/95', 'DD/MM/YY') AS y95,
+    to_date('Monday 5 March 2024', 'Day DD Month YYYY') AS wrong_weekday,
+    to_date('2024 Q2', 'YYYY "Q"Q') AS quarter,
+    to_date('2024', 'YYYY') AS only_year,
+    to_date('', 'YYYY-MM-DD') = '0001-01-01 (BC)'::DATE AS empty_text,
+    to_date(nullif('', ''), 'YYYY-MM-DD') AS empty_to_null,
+    to_date(NULL, 'YYYY-MM-DD') AS null_text;
+----
+spaces_and_case	y69	y95	wrong_weekday	quarter	only_year	empty_text	empty_to_null	null_text
+2024-03-05	2069-03-05	1995-03-05	2024-03-05	2024-01-01	2024-01-01	t	NULL	NULL
+
+query
+SELECT
+    to_date('2024-W10-2', 'IYYY-"W"IW-ID') AS iso_week,
+    to_date('2024-W10', 'IYYY-"W"IW') AS iso_week_monday,
+    to_date('2024 065', 'YYYY DDD') AS day_of_year,
+    to_date('2460375', 'J') AS julian,
+    to_timestamp('09.5', 'SS.US')::TIME AS fraction;
+----
+iso_week	iso_week_monday	day_of_year	julian	fraction
+2024-03-05	2024-03-04	2024-03-05	2024-03-05	00:00:09.5
+
+statement error
+SELECT to_date('2024-W10-05', 'IYYY-"W"IW-DD');
+----
+db error: ERROR: invalid combination of date conventions
+HINT: Do not mix Gregorian and ISO week date conventions in a formatting template.
+
+
+statement error
+SELECT to_date('5  March 2024', 'FXDD Month YYYY');
+----
+db error: ERROR: invalid value "" for "Month"
+DETAIL: The given value did not match any of the allowed values for this field.
+
+
+# DOCS_TEST: literal_text
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    to_char(TIMESTAMP '2024-03-05 14:07:09', 'YYYY-MM-DD"T"HH24:MI:SS') AS quoted,
+    to_char(TIMESTAMP '2024-03-05 14:07:09', 'YYYY-MM-DDTHH24:MI:SS') AS unquoted;
+----
+quoted	unquoted
+2024-03-05T14:07:09	2024-03-05THH24:07:09
+
+# DOCS_TEST_END
+
+query
+SELECT
+    to_char(DATE '2024-03-05', '\"DD\"') AS double_quotes,
+    to_char(DATE '2024-03-05', 'yyyy-mm-dd') AS lower_case,
+    to_char(DATE '2024-03-05', 'DD de MONTH') AS read_as_pattern,
+    to_char(DATE '2024-03-05', 'DD "de" MONTH') AS read_as_text;
+----
+double_quotes	lower_case	read_as_pattern	read_as_text
+"05"	2024-03-05	05 3e MARCH    	05 de MARCH
+
+query
+SELECT
+    to_char(DATE '2024-03-05', 'Y,YYY YYYY YYY YY Y') AS years,
+    to_char(DATE '2024-03-05', 'IYYY IYY IY I') AS iso_years,
+    to_char(DATE '2024-03-05', 'Q CC J') AS quarter_century_julian,
+    to_char(DATE '2024-03-05', 'MM MONTH|Month|month|MON|Mon|mon|RM|rm|') AS months,
+    to_char(DATE '2024-03-05', 'DAY|Day|day|DY|Dy|dy') AS weekdays,
+    to_char(DATE '2024-03-05', 'DD DDD IDDD D ID') AS days,
+    to_char(DATE '2024-03-29', 'W WW IW') AS weeks,
+    to_char(DATE '2024-03-05', 'BC bc AD ad B.C. b.c. A.D. a.d.') AS eras;
+----
+years	iso_years	quarter_century_julian	months	weekdays	days	weeks	eras
+2,024 2024 024 24 4	2024 024 24 4	1 21 2460375	03 MARCH    |March    |march    |MAR|Mar|mar|III |iii |	TUESDAY  |Tuesday  |tuesday  |TUE|Tue|tue	05 065 065 3 2	5 13 13	AD ad AD ad A.D. a.d. A.D. a.d.
+
+query
+SELECT
+    to_char(TIMESTAMP '2024-03-05 14:07:09.123456', 'HH24 HH12 HH MI SS') AS clock,
+    to_char(TIMESTAMP '2024-03-05 14:07:09.123456', 'AM am PM pm A.M. a.m. P.M. p.m.') AS half_days,
+    to_char(TIMESTAMP '2024-03-05 14:07:09.123456', 'MS US FF1 FF2 FF3 FF4 FF5 FF6') AS fractions,
+    to_char(TIMESTAMP '2024-03-05 14:07:09.123456', 'SSSS SSSSS') AS seconds_of_day;
+----
+clock	half_days	fractions	seconds_of_day
+14 02 02 07 09	PM pm PM pm P.M. p.m. P.M. p.m.	123 123456 1 12 123 1234 12345 123456	50829 50829
+
+query
+SELECT
+    to_char(moment, 'y,yyy yyyy yyy yy y cc q mm mon rm| dd ddd d w ww') AS dates,
+    to_char(moment, 'iyyy iyy iy i iw id iddd j') AS iso_dates,
+    to_char(moment, 'hh24 hh12 hh mi ss ms us ff1 ff6 ssss sssss') AS times,
+    to_char(moment, 'of tzh tzm') AS offsets,
+    to_char(moment, 'fmmonth fmddth') AS modifiers
+FROM (VALUES (TIMESTAMP '2024-03-05 14:07:09.123456')) AS events(moment);
+----
+dates	iso_dates	times	offsets	modifiers
+2,024 2024 024 24 4 21 1 03 mar iii | 05 065 3 1 10	2024 024 24 4 10 2 065 2460375	14 02 02 07 09 123 123456 1 123456 50829 50829	+00 +00 00	march 5th
+
+# DOCS_TEST: modifiers
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    to_char(DATE '2024-03-05', 'Day, DD Month YYYY') AS padded,
+    to_char(DATE '2024-03-05', 'FMDay, FMDD FMMonth YYYY') AS trimmed,
+    to_char(DATE '2024-03-05', 'FMMonth FMDDth') AS ordinal;
+----
+padded	trimmed	ordinal
+Tuesday  , 05 March     2024	Tuesday, 5 March 2024	March 5th
+
+# DOCS_TEST_END
+
+query
+SELECT
+    to_char(DATE '2024-03-05', 'DDTH') AS upper_suffix,
+    to_char(DATE '2024-03-22', 'DDth') AS lower_suffix,
+    to_char(DATE '2024-03-05', 'TMDay TMMonth DD') AS no_padding;
+----
+upper_suffix	lower_suffix	no_padding
+05TH	22nd	Tuesday March 05
+
+# DOCS_TEST: strftime
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    id,
+    strftime(ordered_at, '%d/%m/%Y') AS order_date,
+    strftime(ordered_at, '%A, %-d %B %Y at %-I:%M %p') AS with_names
+FROM orders
+ORDER BY id;
+----
+id	order_date	with_names
+1	05/03/2024	Tuesday, 5 March 2024 at 2:07 PM
+2	28/03/2024	Thursday, 28 March 2024 at 9:30 AM
+3	12/04/2024	Friday, 12 April 2024 at 6:45 PM
+
+# DOCS_TEST: strptime
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    strptime('05/03/2024', '%d/%m/%Y') AS date_only,
+    strptime('Tuesday, 5 March 2024 - 02:07:09 PM', '%A, %d %B %Y - %I:%M:%S %p') AS with_time,
+    strptime('2024-03-05T14:07:09.123+0200', '%Y-%m-%dT%H:%M:%S.%g%z') AS with_offset;
+----
+date_only	with_time	with_offset
+2024-03-05 00:00:00	2024-03-05 14:07:09	2024-03-05 12:07:09.123+00
+
+# DOCS_TEST: strptime_error
+
+# DOCS_TEST_BODY
+
+statement error
+SELECT strptime('05/13/2024', '%d/%m/%Y');
+----
+db error: ERROR: Could not parse string "05/13/2024" according to format specifier "%d/%m/%Y"
+05/13/2024
+   ^
+Error: Month out of range, expected a value between 1 and 12
+
+
+# DOCS_TEST: try_strptime
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    input,
+    try_strptime(input, '%d/%m/%Y')::DATE AS one_format,
+    try_strptime(input, ['%d/%m/%Y', '%Y-%m-%d'])::DATE AS two_formats
+FROM (VALUES ('05/03/2024'), ('2024-03-05'), ('next week')) AS deliveries(input)
+ORDER BY input;
+----
+input	one_format	two_formats
+05/03/2024	2024-03-05	2024-03-05
+2024-03-05	NULL	2024-03-05
+next week	NULL	NULL
+
+# DOCS_TEST_END
+
+query
+SELECT
+    strptime('5/3/24', '%d/%m/%y') AS no_zeros,
+    strptime('05/03/2024', '%-d/%-m/%Y') AS zeros_for_dash,
+    strptime('  05/03/2024 ', '%d/%m/%Y') AS outer_spaces,
+    strptime('monday, 5 MARCH 2024', '%A, %d %B %Y') AS wrong_weekday,
+    strptime('14:07', '%H:%M') AS only_time,
+    strptime('2024-03-05 14:07:09.5', '%Y-%m-%d %H:%M:%S.%f') AS short_fraction,
+    strptime(NULL, '%Y') AS null_text;
+----
+no_zeros	zeros_for_dash	outer_spaces	wrong_weekday	only_time	short_fraction	null_text
+2024-03-05 00:00:00	2024-03-05 00:00:00	2024-03-05 00:00:00	2024-03-05 00:00:00	1900-01-01 14:07:00	2024-03-05 14:07:09.5	NULL
+
+query
+SELECT
+    strptime('00', '%y') AS y00,
+    strptime('68', '%y') AS y68,
+    strptime('69', '%-y') AS y69,
+    strptime('99', '%y') AS y99;
+----
+y00	y68	y69	y99
+2000-01-01 00:00:00	2068-01-01 00:00:00	1969-01-01 00:00:00	1999-01-01 00:00:00
+
+query
+SELECT
+    strptime('2024-03-05 14:07 +05', '%Y-%m-%d %H:%M %z') AS hours,
+    strptime('2024-03-05 14:07 +0530', '%Y-%m-%d %H:%M %z') AS hours_minutes,
+    strptime('2024-03-05 14:07 +05:30', '%Y-%m-%d %H:%M %z') AS with_colon,
+    strptime('2024-03-05 14:07 Z', '%Y-%m-%d %H:%M %Z') AS utc,
+    strptime('2024-03-05 14:07 Europe/Berlin', '%Y-%m-%d %H:%M %Z') AS zone_name;
+----
+hours	hours_minutes	with_colon	utc	zone_name
+2024-03-05 09:07:00+00	2024-03-05 08:37:00+00	2024-03-05 08:37:00+00	2024-03-05 14:07:00+00	2024-03-05 13:07:00+00
+
+statement error
+SELECT strptime('05/03/2024 14:07', '%d/%m/%Y');
+----
+db error: ERROR: Could not parse string "05/03/2024 14:07" according to format specifier "%d/%m/%Y"
+05/03/2024 14:07
+           ^
+Error: Full specifier did not match: trailing characters
+
+
+statement error
+SELECT strptime('2024-02-30', '%Y-%m-%d');
+----
+db error: ERROR: Date out of range: 2024-2-30
+
+
+query
+SELECT
+    strftime('%d/%m/%Y', DATE '2024-03-05') AS format_first,
+    strftime(DATE '2024-03-05', '%Y-%m-%d %H:%M') AS date_at_midnight,
+    strftime(NULL::DATE, '%Y') AS null_date,
+    strftime(DATE 'infinity', '%Y') AS infinite;
+----
+format_first	date_at_midnight	null_date	infinite
+05/03/2024	2024-03-05 00:00	NULL	infinity
+
+statement error
+SELECT strftime(ordered_at, '%k')
+FROM orders;
+----
+db error: ERROR: Failed to parse format specifier %k: Unrecognized format for strftime/strptime: %k
+
+
+statement error
+SELECT strftime(ordered_at, '')
+FROM orders;
+----
+db error: ERROR: Failed to parse format specifier : Empty format string
+
+
+statement error
+SELECT strftime(DATE '2024-03-05', format)
+FROM (VALUES ('%Y')) AS formats(format);
+----
+db error: ERROR: The "format" argument in function "strftime" must be a constant expression
+
+
+query
+SELECT
+    strftime(TIMESTAMP '2024-03-05 14:07:09.123456', '%Y %y %-y') AS years,
+    strftime(TIMESTAMP '2024-03-05 14:07:09.123456', '%m %-m %B %b %h') AS months,
+    strftime(TIMESTAMP '2024-03-05 14:07:09.123456', '%d %-d %j %-j') AS days,
+    strftime(TIMESTAMP '2024-03-05 14:07:09.123456', '%A %a %u %w') AS weekdays,
+    strftime(TIMESTAMP '2024-03-05 04:07:09.123456', '%H %-H %I %-I %p %M %-M %S %-S') AS clock,
+    strftime(TIMESTAMP '2024-03-05 14:07:09.123456', '%g %f %n') AS fractions,
+    strftime(TIMESTAMP '2024-03-05 14:07:09.123456', '[%z] [%Z]') AS no_zone,
+    strftime(TIMESTAMPTZ '2024-03-05 14:07:09.123456+00', '[%z] [%Z]') AS zone,
+    strftime(TIMESTAMP '2024-03-05 14:07:09.123456', '%%') AS percent;
+----
+years	months	days	weekdays	clock	fractions	no_zone	zone	percent
+2024 24 24	03 3 March Mar Mar	05 5 065 65	Tuesday Tue 2 2	04 4 04 4 AM 07 7 09 9	123 123456 123456000	[+00] []	[+00] [Etc/UTC]	%
+
+query
+SELECT
+    strftime(TIMESTAMP '2024-03-05 14:07:09', '%c') AS c,
+    strftime(TIMESTAMP '2024-03-05 14:07:09', '%x') AS x,
+    strftime(TIMESTAMP '2024-03-05 14:07:09', '%X') AS time_x,
+    strftime(TIMESTAMP '2024-03-05 14:07:09', '%T') AS time_t;
+----
+c	x	time_x	time_t
+2024-03-05 14:07:09	2024-03-05	14:07:09	14:07:09
+
+# DOCS_TEST: week_numbers
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    strftime(DATE '2024-12-30', '%G-W%V') AS iso_week,
+    strftime(DATE '2024-12-30', '%Y-W%V') AS wrong_year,
+    to_char(DATE '2024-12-30', 'IYYY-"W"IW') AS iso_week_template;
+----
+iso_week	wrong_year	iso_week_template
+2025-W01	2024-W01	2025-W01
+
+# DOCS_TEST_END
+
+query
+SELECT
+    strftime(DATE '2023-01-01', '%U %W %V') AS first_sunday,
+    strftime(DATE '2024-01-01', '%U %W %V') AS first_monday,
+    strftime(DATE '2024-12-31', '%U %W %V') AS last_day;
+----
+first_sunday	first_monday	last_day
+01 00 52	00 01 01	52 53 01
+
+# DOCS_TEST: mixed_up_formats
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    to_char(DATE '2024-03-05', '%Y-%m-%d') AS percent_in_to_char,
+    strftime(DATE '2024-03-05', 'YYYY-MM-DD') AS template_in_strftime,
+    to_char(TIMESTAMP '2024-03-05 14:07:09', 'HH24:MM') AS month_for_minute;
+----
+percent_in_to_char	template_in_strftime	month_for_minute
+%4-%m-%3	YYYY-MM-DD	14:03
+
+# DOCS_TEST_END
+
+control substitution on
+
+# DOCS_TEST: csv_write
+
+# DOCS_TEST_RAW
+#| COPY (
+#|     SELECT
+#|         id,
+#|         strftime(ordered_at, '%d.%m.%Y %H:%M') AS ordered_at,
+#|         total
+#|     FROM orders
+#| ) TO 'orders.csv' (HEADER);
+
+# DOCS_TEST_BODY
+
+statement ok
+COPY (
+    SELECT
+        id,
+        strftime(ordered_at, '%d.%m.%Y %H:%M') AS ordered_at,
+        total
+    FROM orders
+) TO '${__TEST_DIR__}/dateformat_orders.csv' (HEADER);
+
+# DOCS_TEST_END
+
+query
+SELECT *
+FROM read_csv('${__TEST_DIR__}/dateformat_orders.csv', all_varchar = true)
+ORDER BY id;
+----
+id	ordered_at	total
+1	05.03.2024 14:07	40.00
+2	28.03.2024 09:30	25.50
+3	12.04.2024 18:45	99.90
+
+statement ok
+COPY orders TO '${__TEST_DIR__}/dateformat_rows.csv' (
+    HEADER false,
+    TIMESTAMPFORMAT '%d.%m.%Y %H:%M'
+);
+
+query
+SELECT *
+FROM read_csv('${__TEST_DIR__}/dateformat_rows.csv', header = false, all_varchar = true)
+ORDER BY column0;
+----
+column0	column1	column2
+1	05.03.2024 14:07	40.00
+2	28.03.2024 09:30	25.50
+3	12.04.2024 18:45	99.90
+
+# DOCS_TEST: csv_read
+
+# DOCS_TEST_RAW
+#| SELECT *
+#| FROM read_csv('orders.csv', timestampformat = '%d.%m.%Y %H:%M')
+#| ORDER BY id;
+#| ----
+#| id	ordered_at	total
+#| 1	2024-03-05 14:07:00	40
+#| 2	2024-03-28 09:30:00	25.5
+#| 3	2024-04-12 18:45:00	99.9
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM read_csv('${__TEST_DIR__}/dateformat_orders.csv', timestampformat = '%d.%m.%Y %H:%M')
+ORDER BY id;
+----
+id	ordered_at	total
+1	2024-03-05 14:07:00	40
+2	2024-03-28 09:30:00	25.5
+3	2024-04-12 18:45:00	99.9
+
+# DOCS_TEST: csv_load
+
+# DOCS_TEST_RAW
+#| CREATE TABLE deliveries (
+#|     id INTEGER,
+#|     delivered DATE
+#| );
+#|
+#| COPY deliveries FROM 'deliveries.csv' (
+#|     HEADER,
+#|     DATEFORMAT '%d/%m/%Y'
+#| );
+#|
+#| SELECT *
+#| FROM deliveries
+#| ORDER BY id;
+#| ----
+#| id	delivered
+#| 1	2024-03-07
+#| 2	2024-04-02
+
+# DOCS_TEST_BODY
+
+statement ok
+COPY (
+    SELECT *
+    FROM (VALUES (1, '07/03/2024'), (2, '02/04/2024')) AS rows(id, delivered)
+) TO '${__TEST_DIR__}/dateformat_deliveries.csv' (HEADER);
+
+statement ok
+CREATE TABLE deliveries (
+    id INTEGER,
+    delivered DATE
+);
+
+statement ok
+COPY deliveries FROM '${__TEST_DIR__}/dateformat_deliveries.csv' (
+    HEADER,
+    DATEFORMAT '%d/%m/%Y'
+);
+
+query
+SELECT *
+FROM deliveries
+ORDER BY id;
+----
+id	delivered
+1	2024-03-07
+2	2024-04-02

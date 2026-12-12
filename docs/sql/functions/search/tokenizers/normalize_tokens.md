@@ -10,7 +10,7 @@ import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
 The `normalize_tokens` template normalizes the whole input and returns it as a single token without splitting it into words. Normalization to the Unicode form named by `FORM` always happens; on top of it `CASE` folds case and `ACCENT = false` strips accent marks; the defaults do neither. Because the entire value becomes one token, it behaves like a normalized keyword: two strings match only if they are equal after normalization.
 
-Use it for exact-match or keyword columns — tags, codes, names, enum-like values — that should still compare case-insensitively or accent-insensitively, rather than for free-text search. For per-word tokenization with comparable case and accent options, use [`split_text`](./split_text.md).
+Use it for exact-match or keyword columns — tags, codes, names, enum-like values — that should still compare case-insensitively or accent-insensitively, rather than for free-text search. To normalize each word of a text, put it after [`split_text`](./split_text.md): `split_text(case := 'lower') | normalize_tokens(accent := false)`.
 
 The template name is unrelated to the `NORM` [feature flag](../../../statements/create_text_search_dictionary/index.md#feature-flags), which stores per-document length factors. A `norm` dictionary accepts all four flags — `FREQUENCY`, `POSITION`, `NORM` and `OFFSET` — as long as their dependencies hold: `OFFSET` requires `POSITION`, and `POSITION` and `NORM` require `FREQUENCY`.
 

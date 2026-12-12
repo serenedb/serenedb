@@ -29,6 +29,8 @@ The same order applies to `<`, `<=`, `>`, `>=`, `BETWEEN`, `ORDER BY`, `min`, `m
 
 <SqlLogicTest id="sql/data_types/inet/example_003" />
 
+`subnet_contained_by_or_equals(a, b)` is the function form of `a <<= b`, and `subnet_contains_or_equals(a, b)` of `a >>= b`.
+
 `a << b` and `a >> b` are the strict forms: they are false when `a` and `b` have the same network and netmask. `a && b` is true when either network contains the other or they are equal.
 
 <SqlLogicTest id="sql/data_types/inet/example_009" />
@@ -41,7 +43,7 @@ The same order applies to `<`, `<=`, `>`, `>=`, `BETWEEN`, `ORDER BY`, `min`, `m
 
 ## Indexing
 
-An [inverted index](../indexes/inverted/index.md) over an `INET` column answers equality, `IN`, comparisons, `BETWEEN`, `<<=`, `>>=`, `<<`, `>>` and `&&`. Index the column without a text search dictionary. An expression that returns `INET`, such as `network(ip)`, can be indexed and searched the same way.
+An [inverted index](../indexes/inverted/index.md) over an `INET` column answers equality, `IN`, comparisons, `BETWEEN`, `<<=`, `>>=`, `<<`, `>>` and `&&`. Index the column without a text search dictionary. An expression that returns `INET` or `CIDR`, such as `network(ip)`, can be indexed and searched the same way.
 
 <SqlLogicTest id="sql/data_types/inet/example_005" />
 
@@ -53,7 +55,9 @@ An [inverted index](../indexes/inverted/index.md) over an `INET` column answers 
 
 A string converts to `INET` when it is a valid address, as in PostgreSQL, and so does a `JSON` or `VARIANT` string. A `STRUCT`, row, `JSON` object or `VARIANT` object converts when its fields `ip_type` (`1` for IPv4, `2` for IPv6), `address` and `mask` form a valid address. `address` is the value as stored, which for IPv6 has its top bit flipped, so an `INET` converted to such a `STRUCT` converts back unchanged. If one of these fields is `NULL`, the result is `NULL`. Any other invalid value is an error; `TRY_CAST` returns `NULL` instead.
 
-`to_json`, `row_to_json`, `json_build_object` and a cast to `JSON` write an `INET` or `CIDR` value as a JSON string of its text, as in PostgreSQL.
+A cast to text always writes the netmask, as in PostgreSQL: `'10.0.0.1'::INET::TEXT` is `10.0.0.1/32`, although a query result shows the address as `10.0.0.1`. `host(ip)` returns the address without its netmask.
+
+`to_json`, `row_to_json`, `json_build_object` and a cast to `JSON` write an `INET` or `CIDR` value as a JSON string in the form a query result shows, as in PostgreSQL.
 
 <SqlLogicTest id="sql/data_types/inet/example_007" />
 

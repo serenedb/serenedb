@@ -58,8 +58,7 @@ This query produces a result that is identical to the one above:
 <SqlLogicTest id="sql/statements/pivot/index/example_005" />
 
 <DocCallout type="tip">
-The SQL syntax permits [`FILTER` clauses](../../query_syntax/filter/index.md) with aggregate functions in the `USING` clause.
-In SereneDB, the `PIVOT` statement currently does not support these and they are silently ignored.
+The SQL syntax permits [`FILTER` clauses](../../query_syntax/filter/index.md) with aggregate functions in the `USING` clause. The `PIVOT` statement ignores them without an error.
 </DocCallout>
 
 ### Expressions in the `USING` clause

@@ -9,7 +9,7 @@ import RailroadSource from './diagram.js';
 
 import DocCallout from "@site/src/components/DocCallout";
 
-A **foreign server** names a remote database — ClickHouse or PostgreSQL — or a database on disk — the directory of a SereneDB database — together with what is needed to reach it, and stores that definition in the catalog. Once created, the server is a catalog you query like any other: `server_name.schema.table`.
+A **foreign server** names a database outside this server, together with what is needed to reach it, and stores that definition in the catalog. The database is in ClickHouse or PostgreSQL, in an Iceberg REST catalog, or in the directory of another SereneDB server. Once created, the server is a catalog you query like any other: `server_name.schema.table`.
 
 The difference from [`ATTACH`](../attach/index.md) is persistence and access control. An attachment lasts until `DETACH` or a restart of the server, and only superusers can query it. A foreign server is **catalog DDL**: it survives restart, re-connects automatically on boot, has an owner, and is protected by `USAGE` privileges.
 
@@ -64,18 +64,18 @@ The name is also the **attach alias**, and that alias is instance-wide: it share
 
 `OPTIONS` is a list of `key 'value'` pairs. Keys are identifiers — unquoted or quoted, and normalized to lower case, so `"PASSWORD"` and `password` are the same key. Values are always **single-quoted strings**, including numeric ones like `port '9000'`.
 
-Common keys, with the aliases each connector accepts:
+Common keys of ClickHouse and PostgreSQL servers:
 
 | Option | Aliases | Meaning |
 |---|---|---|
 | `host` | `hostname` | Remote host |
 | `port` | | Remote port |
 | `user` | `username` | Remote role |
-| `password` | `passwd` | Password for that role |
-| `database` | `dbname`, `db` | Remote database |
-| `secure` | `ssl` (ClickHouse) | Use TLS |
+| `password` | `passwd` (ClickHouse) | Password for that role |
+| `database` | `dbname`, `db` (ClickHouse) | Remote database |
+| `secure` (ClickHouse) | `ssl` (ClickHouse) | Use TLS; PostgreSQL has `sslmode` for it |
 
-A `postgres_fdw` server passes keys beyond this list on to its PostgreSQL connection, so a connection parameter such as `sslpassword` or `connect_timeout` can be set the same way. An option the connector does not recognize fails `CREATE SERVER`, such as `Unrecognized ClickHouse connection option "sslpassword"` from `clickhouse_fdw`. A `clickhouse_fdw` server also takes `compression` (`none`, `zstd` or `lz4`), and takes every option it leaves out from the unnamed `clickhouse` [secret](../../../configuration/secrets_manager.md#clickhouse-secrets), when there is one.
+A `postgres_fdw` server passes keys beyond this list on to its PostgreSQL connection, so a connection parameter such as `sslpassword` or `connect_timeout` can be set the same way. A `postgres_fdw` server owned by a superuser takes its connection options from a persistent [`postgres` secret](../../../configuration/secrets_manager.md#postgres-secrets) that its option `secret` names. An option the connector does not recognize fails `CREATE SERVER`, such as `Unrecognized ClickHouse connection option "sslpassword"` from `clickhouse_fdw`. A `clickhouse_fdw` server also takes `compression` (`none`, `zstd` or `lz4`), and takes every option it leaves out from the unnamed `clickhouse` [secret](../../../configuration/secrets_manager.md#clickhouse-secrets), when there is one.
 
 Values are stored verbatim and are not parsed further, so a value containing spaces (`password 'pass word'`) round-trips intact.
 
@@ -93,7 +93,7 @@ This makes a successful `CREATE SERVER` a positive statement about reachability,
 
 ### `IF NOT EXISTS`
 
-`IF NOT EXISTS` makes the statement a no-op when the name is already taken. The check happens **before** the connection attempt, so the `OPTIONS` of a skipped `CREATE SERVER` are never applied — an existing server is not reconfigured by re-running `CREATE SERVER IF NOT EXISTS` with different options.
+`IF NOT EXISTS` makes the statement a no-op when the current database has a server of that name. The check happens **before** the connection attempt, so the `OPTIONS` of a skipped `CREATE SERVER` are never applied — an existing server is not reconfigured by re-running `CREATE SERVER IF NOT EXISTS` with different options. When the name belongs to a database, an `ATTACH` alias or a server of another database, the statement fails with `Failed to attach database: database with name "..." already exists`.
 
 <DocCallout type="attention">
 
@@ -148,7 +148,7 @@ Tables and inverted indexes are read from the server directory only. A database 
 
 - **It shows every committed transaction.** The database reads the other server's WAL, so it holds every transaction that server committed before it stopped or before the copy was taken, also rows still kept in memory there. A copy with a `backup_label` shows the transactions committed before `pg_backup_start` returned.
 - **Nothing on disk changes.** The server directory is only read: what the database writes while it serves queries stays in memory, and no compaction or other maintenance runs on it.
-- **Writes are refused.** `INSERT`, `UPDATE`, `DELETE`, `TRUNCATE`, `MERGE`, other DDL and `nextval` fail as on any read-only attachment, and `CREATE INDEX`, `VACUUM`, `REINDEX` and `es_refresh` fail with `it is attached read-only`. Jobs and subscriptions of the database do not run.
+- **Writes are refused.** `INSERT`, `UPDATE`, `DELETE`, `TRUNCATE`, `MERGE`, other DDL and `nextval` fail as on any read-only attachment. `CREATE INDEX`, `REINDEX`, `es_refresh` and a `VACUUM` that names an object of the database fail with `it is attached read-only`. Jobs and subscriptions of the database do not run.
 - **Names resolve in this server.** A view of the database reads the relations it names without a database from the database itself; a relation it names with a database, its own name included, is read from the database of that name in this server.
 - **`USAGE` on the server is the only privilege checked on the database's own objects.** Owners and grants recorded in the directory belong to the other server's roles and are not used, so a view of the database reads with the privileges of the role that runs the query: a table outside the database that the view reads needs that role's `SELECT`. `has_table_privilege` and the other privilege functions report every privilege on the database's own objects. The system catalogs in its `pg_catalog` and `information_schema` keep the privileges they have in any database.
 - **`DROP SERVER` only detaches.** It never removes files from the directory.
@@ -183,7 +183,9 @@ CREATE SERVER analytics FOREIGN DATA WRAPPER clickhouse_fdw
 SELECT count(*) FROM analytics.events.pageviews;   -- still works
 ```
 
-If a remote is unreachable at boot, the replay for that server is skipped rather than failing startup; the catalog row remains and queries through the server error until the remote returns.
+If a remote is unreachable at boot, SereneDB starts without connecting that server and logs a warning. The catalog row remains, but queries fail with `schema "analytics.public" does not exist`, also after the remote returns. Restart SereneDB while the remote is reachable to connect it again.
+
+A remote that goes away while SereneDB runs needs no restart: queries through the server fail with a connection error and work again when the remote is back.
 
 ## `DROP SERVER`
 
@@ -199,7 +201,7 @@ DROP SERVER analytics;
 
 After the drop the server is gone from `pg_foreign_server` and from `SHOW DATABASES`, and querying through it errors. `DROP SERVER IF EXISTS` on a missing server is a no-op.
 
-`RESTRICT` is the default. `CASCADE` is accepted for PostgreSQL compatibility; because nothing in SereneDB can depend on a foreign server — there are no user mappings and no foreign tables — the two behave identically today.
+`RESTRICT` is the default. `CASCADE` is accepted for PostgreSQL compatibility; because nothing in SereneDB can depend on a foreign server — there are no user mappings and no foreign tables — the two behave the same.
 
 ### What `DROP SCHEMA` and `DROP DATABASE` do
 
@@ -225,7 +227,7 @@ Created servers appear in `pg_foreign_server`, scoped to the current database:
 SELECT srvname FROM pg_foreign_server WHERE srvname = 'analytics';
 ```
 
-`srvowner` holds the owning role, and `srvoptions` is a `text[]` of `key=value` entries in the order they were given:
+`srvowner` holds the owning role, and `srvoptions` is a `text[]` of `key=value` entries in no particular order, with the keys in lower case:
 
 ```sql
 SELECT r.rolname, s.srvoptions

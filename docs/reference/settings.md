@@ -28,7 +28,9 @@ The scope of a change decides where it applies:
 
 - `SESSION`: the current session, until it ends or resets the setting.
 - `LOCAL`: the current transaction, until it ends.
-- `GLOBAL`: the whole server, in every session that has not set a value of its own. Only a superuser can make such a change.
+- `GLOBAL`: the whole server, in every session that has not set a value of its own, until the server stops. Only a superuser can make such a change.
+
+After a restart, `GLOBAL` settings have their defaults again. `hba` and `sdb_ident` are exceptions: the server keeps them in files. A few [flags of `serened`](../configuration/cli.mdx), such as `--cpu_threads` and `--temp_directory`, set a value at startup.
 
 A plain `SET` changes a setting at its own scope, which the Scope column of [All settings](#configuration-reference) gives. `SET SESSION`, `SET LOCAL` and `SET GLOBAL` name the scope, for the settings that take it:
 
@@ -143,7 +145,7 @@ If the operating system stops the server for using too much memory, set the limi
 
 ## Temp directory for spilling data to disk
 
-Queries spill data that does not fit in memory to `temp_directory`. By default it is the `temp` folder of the server directory, or the directory the `--temp_directory` flag of `serened` names. `max_temp_directory_size` caps the space it takes: 90% of the available disk space by default. The `--max_temp_directory_size` flag of `serened` sets it at startup, such as when several servers share a disk:
+Data of queries and rows of temporary tables that do not fit in memory go to `temp_directory`. By default it is the `temp` folder of the server directory, or the directory the `--temp_directory` flag of `serened` names. `max_temp_directory_size` caps the space it takes: 90% of the available disk space by default. The `--max_temp_directory_size` flag of `serened` sets it at startup, such as when several servers share a disk:
 
 <SqlLogicTest id="reference/settings/temp_directory" />
 
@@ -523,7 +525,7 @@ Background maintenance of tables and of inverted indexes on views, and the setti
 | `sdb_ivf_min_search_fanout` | The fewest centroids a search through a multi-level IVF index keeps at each level. A higher value reaches clusters a narrow search misses. `-1` sets no limit. | `INTEGER` | `SESSION` | `user` | `-1` |
 | `sdb_ivf_posting_size` | The target number of vectors in one list of an IVF index, read when the index is created. A smaller value builds an index with more levels, which is mostly useful for testing. | `INTEGER` | `SESSION` | `user` | `1024` |
 | `sdb_ivf_sample_factor` | The share of rows used to train the centroids of an IVF index when it is created, above 0 and at most 1. | `DOUBLE` | `SESSION` | `user` | `0.2` |
-| `sdb_ivf_search_nprobe` | How many lists of an IVF index each segment scans per vector search. A higher value raises recall and latency. `-1` picks a number per segment from the `LIMIT` and the segment's size, which keeps recall near 0.95. | `INTEGER` | `SESSION` | `user` | `-1` |
+| `sdb_ivf_search_nprobe` | How many lists of an IVF index each segment scans per vector search. A higher value raises recall and latency. `-1` picks a number per segment from the `LIMIT` and the segment's size, which kept recall between 0.91 and 0.96 in the [measurements](../sql/indexes/inverted/vector-tuning.md#ivf-nprobe). | `INTEGER` | `SESSION` | `user` | `-1` |
 | `sdb_levenshtein_max_terms` | The most dictionary terms a fuzzy search with `ts_levenshtein` expands to in each index segment. The terms closest to the query are kept, and the others neither match nor count for scoring. `0` sets no limit. | `INTEGER` | `SESSION` | `user` | `50` |
 | `sdb_object_cache_size` | Memory in bytes for decompressed column data and other objects that queries reuse. A smaller value saves memory and makes repeated reads slower. `0` uses an eighth of `max_memory`, at least 256 MB. | `UBIGINT` | `GLOBAL` | `superuser` | `0` |
 | `sdb_pattern_cache_size` | Memory in bytes for compiled search patterns kept between queries, such as those of `ts_regexp`, `ts_like` and `LIKE` over an inverted index. The least recently used patterns are dropped first. `0` keeps none, so each query compiles its own. | `UBIGINT` | `GLOBAL` | `superuser` | `0` |
@@ -700,7 +702,7 @@ Authentication, [secrets](../sql/statements/create_secret/index.md), and what qu
 | Name | Description | Type | Scope | Context | Default value |
 | --- | --- | --- | --- | --- | --- |
 | `allow_asterisks_in_http_paths` | Allows `*` in the paths of HTTP URLs that queries read. | `BOOLEAN` | `SESSION` | `superuser` | `off` |
-| `allow_persistent_secrets` | Allows persistent secrets, which are kept across restarts. | `BOOLEAN` | `GLOBAL` | `superuser` | `on` |
+| `allow_persistent_secrets` | Allows persistent secrets, which are kept across restarts. Off, the server neither loads nor creates persistent secrets. It can change only before the server first uses a secret after a start. | `BOOLEAN` | `GLOBAL` | `superuser` | `on` |
 | `allow_unredacted_secrets` | Allows secrets to be shown without redaction. It cannot change while the server runs. | `BOOLEAN` | `GLOBAL` | `superuser` | `off` |
 | `enable_external_access` | Whether queries may reach files and other state outside the server, such as with `COPY` or `read_csv`. Off, the server's own databases, tables, indexes and existing tablespaces keep working, and `CREATE TABLESPACE` is refused for a location outside `allowed_directories`. Once it is off, it cannot be turned on again while the server runs. | `BOOLEAN` | `GLOBAL` | `superuser` | `on` |
 | `enable_macro_dependencies` | Whether a macro depends on the objects it uses, such as tables, so that they cannot be dropped while the macro exists. | `BOOLEAN` | `GLOBAL` | `superuser` | `on` |
@@ -798,7 +800,7 @@ Local paths, remote object stores and the external file cache.
 | `s3_url_style` | The S3 URL style: `vhost` or `path`. | `VARCHAR` | `SESSION` | `superuser` | `vhost` |
 | `s3_use_ssl` | Uses HTTPS for S3 requests. | `BOOLEAN` | `SESSION` | `superuser` | `on` |
 | `s3_version_id_pinning` | Pins each S3 read to one version of the object, so that a file that changes during a query is read consistently. | `BOOLEAN` | `SESSION` | `superuser` | `off` |
-| `temp_directory` | The directory where queries spill data that does not fit in memory. | `VARCHAR` | `GLOBAL` | `superuser` | `temp` in the server directory, or the `--temp_directory` flag |
+| `temp_directory` | The directory for data of queries and rows of temporary tables that do not fit in memory. | `VARCHAR` | `GLOBAL` | `superuser` | `temp` in the server directory, or the `--temp_directory` flag |
 
 ### Database connectors
 

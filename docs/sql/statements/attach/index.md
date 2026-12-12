@@ -16,7 +16,7 @@ Each kind of database has its own dedicated page:
 - [PostgreSQL](../../../integrations/databases/postgresql.md) — attach an external PostgreSQL database over a connection string.
 - [ClickHouse](../../../integrations/databases/clickhouse.md) — attach a ClickHouse database with `TYPE clickhouse`.
 
-An attachment belongs to the server, not to the session that made it: every session, in every database, sees it until `DETACH` or a restart of the server. `ATTACH` and `DETACH` require a superuser. For a **persistent** attachment of a PostgreSQL or ClickHouse instance or a SereneDB database directory — one that survives restart, has an owner and is guarded by `USAGE` privileges — use [`CREATE SERVER`](../create_server/index.md) instead.
+An attachment belongs to the server, not to the session that made it: every session, in every database, sees it until `DETACH` or a restart of the server. `ATTACH` and `DETACH` require a superuser. For a **persistent** attachment — one that survives restart, has an owner and is guarded by `USAGE` privileges — use [`CREATE SERVER`](../create_server/index.md) instead, which connects to the same [types of databases](#attach-syntax).
 
 ## `ATTACH`
 
@@ -29,6 +29,7 @@ The `ATTACH` statement adds a database to the catalog that can be read from and 
 The type of an attached database is given with the `TYPE` option, or by a `postgres:` prefix of a connection string. Any other path without `TYPE` fails with `DuckDB database files are not supported`. The types are:
 
 - A **connection string** (e.g. `host=… port=…`) attaches an external [PostgreSQL database](../../../integrations/databases/postgresql.md) with `TYPE postgres`, or a [ClickHouse database](../../../integrations/databases/clickhouse.md) with `TYPE clickhouse`.
+- A **warehouse** name attaches an Iceberg REST catalog with `TYPE iceberg`, the `URI` of the catalog and a secret that holds its credentials: `ATTACH 'lake' AS ice (TYPE iceberg, URI 'https://catalog.example.com', SECRET catalog_oauth)`. [Iceberg Catalog Authentication](../../../configuration/iceberg_authentication.md) shows how to create the secret and describes the other options.
 - A **server directory** of another SereneDB server attaches one of its databases with `TYPE serenedb` and `READ_ONLY`: `ATTACH '/mnt/snapshots/shop' AS archive (TYPE serenedb, READ_ONLY, DATABASE 'shop')`; without `DATABASE` it attaches `postgres`. Only a read-only attach is possible; see [Read-only SereneDB databases](../create_server/index.md#read-only-serenedb-databases) for what such a database serves and which directories it accepts.
 
 By default, `ATTACH` opens a database for reading and writing. Pass `READ_ONLY` to open it for reading only.

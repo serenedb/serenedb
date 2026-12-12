@@ -1,157 +1,589 @@
-control substitution on
-
-# DOCS_TEST: example_001
-
-# DOCS_TEST_BODY
-
-statement ok
-CREATE OR REPLACE TABLE integers AS SELECT unnest([1, 2, 3]) AS i;
-
-query
-SELECT i, CASE WHEN i > 2 THEN 1 ELSE 0 END AS test
-FROM integers;
-----
-i	test
-1	0
-2	0
-3	1
-
-# DOCS_TEST: example_002
+# DOCS_TEST: switch_case
 
 # DOCS_TEST_BODY
 
 query
-SELECT i, IF(i > 2, 1, 0) AS test
-FROM integers;
+SELECT
+    code,
+    CASE code
+        WHEN 'P' THEN 'pending'
+        WHEN 'S' THEN 'shipped'
+        ELSE 'unknown'
+    END AS status
+FROM (VALUES ('P'), ('S'), ('X')) AS orders(code)
+ORDER BY code;
 ----
-i	test
-1	0
-2	0
-3	1
+code	status
+P	pending
+S	shipped
+X	unknown
 
-# DOCS_TEST: example_003
+# DOCS_TEST: case_when
 
-statement ok
-USE $__DATABASE__;
+# DOCS_TEST_BODY
 
-statement ok
-DROP TABLE IF EXISTS integers;
+query
+SELECT
+    total,
+    CASE
+        WHEN total >= 100 THEN 'large'
+        WHEN total >= 30 THEN 'medium'
+        ELSE 'small'
+    END AS size
+FROM (VALUES (25.50), (40.00), (120.00)) AS orders(total)
+ORDER BY total;
+----
+total	size
+25.50	small
+40.00	medium
+120.00	large
+
+# DOCS_TEST_END
+
+query
+SELECT
+    total,
+    CASE
+        WHEN total >= 30 THEN 'medium'
+        WHEN total >= 100 THEN 'large'
+        ELSE 'small'
+    END AS size
+FROM (VALUES (25.50), (40.00), (120.00)) AS orders(total)
+ORDER BY total;
+----
+total	size
+25.50	small
+40.00	medium
+120.00	medium
+
+statement error
+SELECT CASE WHEN 1 = 1 THEN 'one';
+----
+db error: ERROR: syntax error at or near ";"
+
+
+# DOCS_TEST: orders
 
 # DOCS_TEST_BODY
 
 statement ok
-CREATE OR REPLACE TABLE integers AS SELECT unnest([1, 2, 3]) AS i;
-
-query
-SELECT i, CASE WHEN i = 1 THEN 10 WHEN i = 2 THEN 20 ELSE 0 END AS test
-FROM integers;
-----
-i	test
-1	10
-2	20
-3	0
-
-# DOCS_TEST: example_004
+CREATE TABLE orders (
+    id INTEGER,
+    customer TEXT,
+    status TEXT,
+    items INTEGER,
+    total NUMERIC(8, 2)
+);
 
 statement ok
-USE $__DATABASE__;
+INSERT INTO orders VALUES
+    (1, 'Ada', 'shipped', 2, 40.00),
+    (2, 'Ben', 'pending', 0, 0.00),
+    (3, 'Ada', 'cancelled', 1, 25.50),
+    (4, 'Cleo', NULL, 3, 120.00);
 
-statement ok
-DROP TABLE IF EXISTS integers;
+# DOCS_TEST: both_forms
 
 # DOCS_TEST_BODY
 
-statement ok
-CREATE OR REPLACE TABLE integers AS SELECT unnest([1, 2, 3]) AS i;
+query
+SELECT
+    id,
+    CASE status
+        WHEN 'shipped' THEN 'done'
+        WHEN 'pending' THEN 'open'
+    END AS compare_value,
+    CASE
+        WHEN status = 'shipped' THEN 'done'
+        WHEN status = 'pending' THEN 'open'
+    END AS test_condition
+FROM orders
+ORDER BY id;
+----
+id	compare_value	test_condition
+1	done	done
+2	open	open
+3	NULL	NULL
+4	NULL	NULL
+
+# DOCS_TEST_END
 
 query
-SELECT i, CASE WHEN i = 1 THEN 10 END AS test
-FROM integers;
+SELECT
+    id,
+    CASE lower(customer) WHEN 'ada' THEN 'any letter case' END AS expression,
+    CASE customer WHEN 'ada' THEN 'exact text' END AS exact,
+    CASE items WHEN '2' THEN 'two' END AS text_constant
+FROM orders
+ORDER BY id;
 ----
-i	test
-1	10
+id	expression	exact	text_constant
+1	any letter case	NULL	two
+2	NULL	NULL	NULL
+3	any letter case	NULL	NULL
+4	NULL	NULL	NULL
+
+# DOCS_TEST: several_values_error
+
+# DOCS_TEST_BODY
+
+statement error
+SELECT
+    CASE status
+        WHEN 'shipped', 'delivered' THEN 'done'
+    END
+FROM orders;
+----
+db error: ERROR: syntax error at or near ","
+
+
+# DOCS_TEST: several_values
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    id,
+    CASE
+        WHEN status IN ('shipped', 'delivered') THEN 'done'
+        WHEN status = 'cancelled' AND total > 0 THEN 'refund'
+        ELSE 'open'
+    END AS next_step
+FROM orders
+ORDER BY id;
+----
+id	next_step
+1	done
+2	open
+3	refund
+4	open
+
+# DOCS_TEST: without_else
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    id,
+    total,
+    CASE
+        WHEN total >= 30 THEN 'free shipping'
+    END AS shipping
+FROM orders
+ORDER BY id;
+----
+id	total	shipping
+1	40.00	free shipping
+2	0.00	NULL
+3	25.50	NULL
+4	120.00	free shipping
+
+# DOCS_TEST: null_value
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    id,
+    status,
+    CASE status WHEN NULL THEN 'missing' ELSE 'known' END AS when_null,
+    CASE WHEN status IS NULL THEN 'missing' ELSE 'known' END AS is_null
+FROM orders
+ORDER BY id;
+----
+id	status	when_null	is_null
+1	shipped	known	known
+2	pending	known	known
+3	cancelled	known	known
+4	NULL	known	missing
+
+# DOCS_TEST_END
+
+query
+SELECT
+    CASE NULL WHEN NULL THEN 'match' ELSE 'no match' END AS two_nulls,
+    CASE WHEN NULL THEN 'true' ELSE 'not true' END AS null_condition;
+----
+two_nulls	null_condition
+no match	not true
+
+# DOCS_TEST: several_columns
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    id,
+    CASE (customer, status)
+        WHEN ('Ada', 'shipped') THEN 'send an invoice'
+        WHEN ('Cleo', NULL) THEN 'ask for the status'
+    END AS task
+FROM orders
+ORDER BY id;
+----
+id	task
+1	send an invoice
 2	NULL
 3	NULL
+4	ask for the status
 
-# DOCS_TEST: example_005
+# DOCS_TEST_END
 
-statement ok
-USE $__DATABASE__;
+query
+SELECT
+    id,
+    CASE
+        WHEN (customer, status) = ('Ada', 'shipped') THEN 'send an invoice'
+        WHEN (customer, status) = ('Cleo', NULL) THEN 'ask for the status'
+    END AS task
+FROM orders
+ORDER BY id;
+----
+id	task
+1	send an invoice
+2	NULL
+3	NULL
+4	NULL
 
-statement ok
-DROP TABLE IF EXISTS integers;
+query
+SELECT
+    CASE ROW(1, NULL::INTEGER) WHEN ROW(1, NULL::INTEGER) THEN 'match' ELSE 'no match' END AS rows,
+    CASE ARRAY[1, NULL] WHEN ARRAY[1, NULL] THEN 'match' ELSE 'no match' END AS lists;
+----
+rows	lists
+match	match
+
+# DOCS_TEST: mixed_types_error
 
 # DOCS_TEST_BODY
 
-statement ok
-CREATE OR REPLACE TABLE integers AS SELECT unnest([1, 2, 3]) AS i;
+statement error
+SELECT CASE WHEN total > 0 THEN total ELSE 'free' END
+FROM orders;
+----
+db error: ERROR: Could not convert string "free" to DECIMAL(8,2)
+
+
+# DOCS_TEST_END
+
+statement error
+SELECT CASE WHEN total > 0 THEN total ELSE status END
+FROM orders;
+----
+db error: ERROR: Cannot mix values of type VARCHAR and DECIMAL(8,2) in CASE expression - an explicit cast is required
+
 
 query
-SELECT i, CASE i WHEN 1 THEN 10 WHEN 2 THEN 20 WHEN 3 THEN 30 END AS test
-FROM integers;
+SELECT
+    id,
+    CASE WHEN items >= 0 THEN items ELSE 'none' END AS never_converted,
+    pg_typeof(CASE WHEN items > 1 THEN items ELSE total END) AS number_type,
+    pg_typeof(CASE WHEN items > 1 THEN DATE '2024-03-05' ELSE TIMESTAMP '2024-03-05 10:00' END) AS time_type
+FROM orders
+ORDER BY id
+LIMIT 1;
 ----
-i	test
-1	10
-2	20
-3	30
+id	never_converted	number_type	time_type
+1	2	numeric	timestamp without time zone
 
-# DOCS_TEST: example_006
-
-# DOCS_TEST_BODY
-
-query
-SELECT i, CASE WHEN i = 1 THEN 10 WHEN i = 2 THEN 20 WHEN i = 3 THEN 30 END AS test
-FROM integers;
-----
-i	test
-1	10
-2	20
-3	30
-
-# DOCS_TEST: example_007
-
-statement ok
-USE $__DATABASE__;
-
-statement ok
-DROP TABLE IF EXISTS integers;
-
-# DOCS_TEST_BODY
-
-statement ok
-CREATE OR REPLACE TABLE integers AS SELECT unnest([1, 2, 3]) AS i;
-
-query
-SELECT i, SWITCH(i, MAP {1: 'one', 2: 'two', 3: 'three'}) AS test
-FROM integers;
-----
-i	test
-1	one
-2	two
-3	three
-
-# DOCS_TEST: example_008
-
-# DOCS_TEST_BODY
-
-query
-SELECT i, SWITCH(i, MAP {1: 'one', 2: 'two'}, 'other') AS test
-FROM integers;
-----
-i	test
-1	one
-2	two
-3	other
-
-# DOCS_TEST: example_009
+# DOCS_TEST: mixed_types_cast
 
 # DOCS_TEST_BODY
 
 query
-SELECT CASE ROW(1, NULL::INTEGER)
-           WHEN ROW(1, NULL::INTEGER) THEN 'match'
-           ELSE 'no match'
-       END AS test;
+SELECT
+    id,
+    CASE WHEN total > 0 THEN total::TEXT ELSE 'free' END AS price
+FROM orders
+ORDER BY id;
 ----
-test
-match
+id	price
+1	40.00
+2	free
+3	25.50
+4	120.00
+
+# DOCS_TEST: division_by_zero
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    id,
+    CASE WHEN items > 0 THEN total / items ELSE 0 END AS price_per_item
+FROM orders
+ORDER BY id;
+----
+id	price_per_item
+1	20
+2	0
+3	25.5
+4	40
+
+# DOCS_TEST_END
+
+statement error
+SELECT total / items AS price_per_item
+FROM orders;
+----
+db error: ERROR: Division by zero in expression <slt:ignore>
+
+
+query
+SELECT
+    id,
+    total / nullif(items, 0) AS price_per_item
+FROM orders
+ORDER BY id;
+----
+id	price_per_item
+1	20
+2	NULL
+3	25.5
+4	40
+
+query
+SELECT id
+FROM orders
+WHERE CASE WHEN items > 0 THEN total / items > 30 ELSE false END;
+----
+id
+4
+
+# DOCS_TEST: aggregate
+
+# DOCS_TEST_BODY
+
+query
+SELECT avg(CASE WHEN items > 0 THEN total / items END) AS average_price
+FROM orders;
+----
+average_price
+28.5
+
+# DOCS_TEST_END
+
+statement error
+SELECT CASE WHEN min(items) > 0 THEN avg(total / items) END AS average_price
+FROM orders;
+----
+db error: ERROR: Division by zero in expression <slt:ignore>
+
+
+statement error
+SELECT
+    id,
+    CASE WHEN items >= 0 THEN items ELSE (SELECT max(10 / items) FROM orders) END AS never_selected
+FROM orders
+ORDER BY id;
+----
+db error: ERROR: Division by zero in expression <slt:ignore>
+
+
+# DOCS_TEST: order_by
+
+# DOCS_TEST_BODY
+
+query
+SELECT id, status
+FROM orders
+ORDER BY
+    CASE status
+        WHEN 'pending' THEN 1
+        WHEN 'shipped' THEN 2
+        ELSE 3
+    END,
+    id;
+----
+id	status
+2	pending
+1	shipped
+3	cancelled
+4	NULL
+
+# DOCS_TEST: group_by
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    CASE
+        WHEN total >= 100 THEN 'large'
+        WHEN total >= 30 THEN 'medium'
+        ELSE 'small'
+    END AS size,
+    count(*) AS orders,
+    sum(total) AS revenue
+FROM orders
+GROUP BY size
+ORDER BY revenue DESC;
+----
+size	orders	revenue
+large	1	120.00
+medium	1	40.00
+small	2	25.50
+
+# DOCS_TEST: conditional_totals
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    customer,
+    count(CASE WHEN status = 'shipped' THEN 1 END) AS shipped_orders,
+    sum(CASE WHEN status = 'shipped' THEN total ELSE 0 END) AS shipped_total,
+    sum(CASE WHEN status = 'cancelled' THEN total ELSE 0 END) AS cancelled_total
+FROM orders
+GROUP BY customer
+ORDER BY customer;
+----
+customer	shipped_orders	shipped_total	cancelled_total
+Ada	1	40.00	25.50
+Ben	0	0.00	0.00
+Cleo	0	0.00	0.00
+
+# DOCS_TEST: if
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    id,
+    if(total >= 100, 'large', 'small') AS if_form,
+    CASE WHEN total >= 100 THEN 'large' ELSE 'small' END AS case_form
+FROM orders
+ORDER BY id;
+----
+id	if_form	case_form
+1	small	small
+2	small	small
+3	small	small
+4	large	large
+
+# DOCS_TEST_END
+
+query
+SELECT
+    if(NULL, 'yes', 'no') AS null_condition,
+    if(true, NULL, 'no') AS null_result;
+----
+null_condition	null_result
+no	NULL
+
+# DOCS_TEST: switch_map
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    id,
+    switch(status, MAP {'shipped': 'done', 'pending': 'open'}) AS without_default,
+    switch(status, MAP {'shipped': 'done', 'pending': 'open'}, 'other') AS with_default
+FROM orders
+ORDER BY id;
+----
+id	without_default	with_default
+1	done	done
+2	open	open
+3	NULL	other
+4	NULL	other
+
+# DOCS_TEST_END
+
+query
+SELECT
+    id,
+    switch(status, MAP {'shipped': 'done'}, customer) AS column_default,
+    switch(items, MAP {1: 10, 2: 20}, 0) AS numbers,
+    switch(items > 1, MAP {true: 'many', false: 'few'}) AS booleans
+FROM orders
+ORDER BY id;
+----
+id	column_default	numbers	booleans
+1	done	20	many
+2	Ben	0	few
+3	Ada	10	few
+4	Cleo	0	many
+
+# DOCS_TEST: switch_map_error
+
+# DOCS_TEST_BODY
+
+statement error
+SELECT switch(status, MAP {'shipped': customer})
+FROM orders;
+----
+db error: ERROR: SWITCH expected a constant map for the cases
+
+
+# DOCS_TEST_END
+
+statement error
+SELECT switch(status, MAP {'shipped': 1, 'pending': 2.5})
+FROM orders;
+----
+db error: ERROR: Only constant expressions are supported for keys inside SWITCH
+
+
+statement error
+SELECT switch(DATE '2024-03-05', MAP {DATE '2024-03-05': 'Tuesday'});
+----
+db error: ERROR: Only constant expressions are supported for keys inside SWITCH
+
+
+# DOCS_TEST: condition_types
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    id,
+    CASE WHEN items THEN 'some items' ELSE 'no items' END AS number_as_condition
+FROM orders
+ORDER BY id;
+----
+id	number_as_condition
+1	some items
+2	no items
+3	some items
+4	some items
+
+# DOCS_TEST: update
+
+# DOCS_TEST_BODY
+
+statement ok
+UPDATE orders
+SET status = CASE
+    WHEN status = 'pending' AND total = 0 THEN 'cancelled'
+    WHEN status IS NULL THEN 'pending'
+    ELSE status
+END;
+
+query
+SELECT id, status
+FROM orders
+ORDER BY id;
+----
+id	status
+1	shipped
+2	cancelled
+3	cancelled
+4	pending
+
+# DOCS_TEST_END
+
+statement ok
+UPDATE orders
+SET status = CASE WHEN id = 4 THEN 'shipped' END;
+
+query
+SELECT id, status
+FROM orders
+ORDER BY id;
+----
+id	status
+1	NULL
+2	NULL
+3	NULL
+4	shipped

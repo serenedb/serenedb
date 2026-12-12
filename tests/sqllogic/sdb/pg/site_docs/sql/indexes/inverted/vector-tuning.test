@@ -1,0 +1,112 @@
+# DOCS_TEST: items
+# DOCS_TEST_BODY
+statement ok
+CREATE TABLE items (id INTEGER PRIMARY KEY, title TEXT, emb FLOAT[8]);
+
+statement ok
+INSERT INTO items
+SELECT i, 'Item ' || i, list_transform(range(8), lambda j: (hash(i * 8 + j) % 2000) / 1000.0 - 1.0)::FLOAT[8]
+FROM range(1, 5001) t(i);
+
+statement ok
+CREATE INDEX items_idx ON items USING inverted (id, emb hnsw (metric = 'cosine'));
+
+# DOCS_TEST: plan
+# DOCS_TEST_BODY
+query
+EXPLAIN (FORMAT compact)
+SELECT id, title
+FROM items
+ORDER BY emb <=> [0.1, 0.9, -0.3, 0.4, -0.5, 0.6, 0.2, -0.8]::FLOAT[8]
+LIMIT 5;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=5000) Table: items; Score: cosine_distance(emb, FLOAT[8]); Top: 5; Projections: id, title
+
+# DOCS_TEST: ties
+# DOCS_TEST_BODY
+query
+SELECT id, title
+FROM (
+    SELECT id, title, emb <=> [0.1, 0.9, -0.3, 0.4, -0.5, 0.6, 0.2, -0.8]::FLOAT[8] AS distance
+    FROM items
+    ORDER BY distance
+    LIMIT 3
+)
+ORDER BY distance, id;
+----
+id	title
+4155	Item 4155
+2171	Item 2171
+2041	Item 2041
+
+# DOCS_TEST: near_row
+# DOCS_TEST_BODY
+query
+SELECT set_config('app.near', (SELECT emb::TEXT FROM items WHERE id = 7), false) IS NOT NULL AS stored;
+----
+stored
+t
+
+query
+SELECT id, title
+FROM items
+WHERE id <> 7
+ORDER BY emb <=> current_setting('app.near')::FLOAT[8]
+LIMIT 3;
+----
+id	title
+231	Item 231
+3247	Item 3247
+1688	Item 1688
+
+# DOCS_TEST: recall
+# DOCS_TEST_BODY
+statement ok
+CREATE TEMP TABLE found AS
+SELECT id
+FROM items
+ORDER BY emb <=> [0.1, 0.9, -0.3, 0.4, -0.5, 0.6, 0.2, -0.8]::FLOAT[8]
+LIMIT 10;
+
+statement ok
+SET sdb_ann_force_exact = on;
+
+statement ok
+CREATE TEMP TABLE nearest AS
+SELECT id
+FROM items
+ORDER BY emb <=> [0.1, 0.9, -0.3, 0.4, -0.5, 0.6, 0.2, -0.8]::FLOAT[8]
+LIMIT 10;
+
+statement ok
+RESET sdb_ann_force_exact;
+
+query
+SELECT (count(*) / 10.0)::DECIMAL(3, 2) AS recall_at_10
+FROM found
+JOIN nearest USING (id);
+----
+recall_at_10
+1.00
+
+# DOCS_TEST: second_index
+# DOCS_TEST_BODY
+statement ok
+CREATE INDEX items_osq ON items USING inverted (id, emb hnsw (metric = 'cosine', quant = 'osq'));
+
+query
+SELECT id
+FROM items_osq
+ORDER BY emb <=> [0.1, 0.9, -0.3, 0.4, -0.5, 0.6, 0.2, -0.8]::FLOAT[8]
+LIMIT 3;
+----
+id
+4155
+2171
+2041
+
+# DOCS_TEST: ef_search
+# DOCS_TEST_BODY
+statement ok
+SET sdb_hnsw_ef_search = 400;

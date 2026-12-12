@@ -156,6 +156,8 @@ Order by the operator and `LIMIT` to the number of neighbours you want. The quer
 
 <SqlLogicTest id="sql/functions/full_text_search/a---b-distance" />
 
+The index answers the query when the distance is the only sort key. A second key, such as `ORDER BY distance, id`, or a sort by a rounded distance computes the distance of every row. [Keep the query shape the index serves](../indexes/inverted/vector-tuning.md#query-shape) shows how to order rows at the same distance.
+
 ### Range search: every vector within a radius {#range}
 
 Compare the same operator in a `WHERE` clause to return **all** vectors closer than a threshold, rather than a fixed count:
@@ -201,18 +203,19 @@ Inner product (`<#>`, `ip` index) -- the operator returns the *negative* dot pro
 
 ## Coming from Elasticsearch
 
-Elasticsearch [kNN search](https://www.elastic.co/guide/en/elasticsearch/reference/current/knn-search.html) over a [`dense_vector`](https://www.elastic.co/guide/en/elasticsearch/reference/current/dense-vector.html) field maps onto a SereneDB `ivf` index queried with a distance operator:
+Elasticsearch [kNN search](https://www.elastic.co/guide/en/elasticsearch/reference/current/knn-search.html) over a [`dense_vector`](https://www.elastic.co/guide/en/elasticsearch/reference/current/dense-vector.html) field maps onto a SereneDB `hnsw` or `ivf` index queried with a distance operator:
 
 | Elasticsearch / OpenSearch | SereneDB |
 | :--- | :--- |
-| [`dense_vector`](https://www.elastic.co/guide/en/elasticsearch/reference/current/dense-vector.html) field + `index: ivf` | `FLOAT[N]` column with an [`ivf` operator class](../indexes/inverted/vector-search.md) |
+| [`dense_vector`](https://www.elastic.co/guide/en/elasticsearch/reference/current/dense-vector.html) field with an HNSW `index_options.type`, such as `hnsw` or `int8_hnsw` | `FLOAT[N]` column with an [`hnsw` operator class](../indexes/inverted/vector-search.md#hnsw) |
+| `dense_vector` field with the clustered `index_options.type: bbq_disk` | `FLOAT[N]` column with an [`ivf` operator class](../indexes/inverted/vector-search.md) |
 | [`similarity: l2_norm`](https://www.elastic.co/guide/en/elasticsearch/reference/current/dense-vector.html#dense-vector-similarity) | [`<->`](#distance-operators) / [`l2_distance`](#l2_distance) (metric `l2`) |
 | [`similarity: cosine`](https://www.elastic.co/guide/en/elasticsearch/reference/current/dense-vector.html#dense-vector-similarity) | [`<=>`](#distance-operators) / [`cosine_distance`](#cosine_distance) (metric `cosine`) |
 | [`similarity: dot_product`](https://www.elastic.co/guide/en/elasticsearch/reference/current/dense-vector.html#dense-vector-similarity) / `max_inner_product` | [`<#>`](#distance-operators) / [`negative_inner_product`](#negative_inner_product) (metric `ip`) |
 | [`knn`](https://www.elastic.co/guide/en/elasticsearch/reference/current/knn-search.html) query (`k`, `num_candidates`) | [`ORDER BY emb <-> $q LIMIT k`](#knn) |
 | [`knn`](https://www.elastic.co/guide/en/elasticsearch/reference/current/knn-search.html) with `filter` | a `WHERE` clause beside the `ORDER BY` ([Hybrid Search](../indexes/inverted/hybrid-search.md)) |
 
-**Notable differences.** SereneDB adds a Manhattan metric ([`<+>`](#distance-operators) / [`l1_distance`](#l1_distance)) that Elasticsearch lacks, while Elasticsearch's `l_inf` / Hamming (binary-vector) similarities have no SereneDB equivalent. Cluster count ([`nlist`](../indexes/inverted/vector-search.md)) and vector compression ([`quant`](../indexes/inverted/vector-search.md#quantization)) are set at index build time, while [`sdb_ivf_search_nprobe`](../indexes/inverted/maintenance.md#session-settings) and [`sdb_hnsw_ef_search`](../indexes/inverted/maintenance.md#session-settings) -- SereneDB's analogues of `num_candidates` -- and [`sdb_ann_rescore_width`](../indexes/inverted/maintenance.md#session-settings) tune recall per session.
+**Notable differences.** SereneDB adds a Manhattan metric ([`<+>`](#distance-operators) / [`l1_distance`](#l1_distance)) that Elasticsearch's `similarity` lacks. Elasticsearch's Hamming distance for `bit` vectors and OpenSearch's `linf` have no SereneDB equivalent. Cluster size ([`sdb_ivf_posting_size`](../indexes/inverted/vector-search.md)) and vector compression ([`quant`](../indexes/inverted/vector-search.md#quantization)) are set at index build time, while [`sdb_ivf_search_nprobe`](../indexes/inverted/maintenance.md#session-settings) and [`sdb_hnsw_ef_search`](../indexes/inverted/maintenance.md#session-settings) -- SereneDB's analogues of `num_candidates` -- and [`sdb_ann_rescore_width`](../indexes/inverted/maintenance.md#session-settings) tune recall per session.
 
 ## See also
 

@@ -94,7 +94,7 @@ By default the index records only which terms appear in which rows. Some query a
 | `frequency` | how often each term occurs | [relevance scoring](./ranking.md) by how often terms occur; without it every match of a term scores the same |
 | `position` | each token's ordinal position | [phrase and proximity](./full-text-search.md#phrase-search) queries answered by the index alone ([without it](./full-text-search.md#phrases-without-positions), they need the column's text in the index) |
 | `offset` | each token's byte offsets in the source value | [highlighting](./full-text-search.md#highlighting) from stored offsets; without it they are recomputed for each matching row |
-| `norm` | a length-normalization factor | some scorers |
+| `norm` | a length-normalization factor | scorers that weigh a row's length, such as `BM25` with `b` above 0: without it they score long and short rows alike |
 
 The flags have dependencies: `position` and `norm` require `frequency`, and `offset` requires `frequency` and `position`. Positions are what let phrase search distinguish `quick brown fox` from `fox brown quick` — the tokens are the same, but their positions differ:
 

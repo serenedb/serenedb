@@ -22,7 +22,7 @@ Eight help-center articles carry a `title` and a three-dimensional `emb`. The th
 
 ## More like this
 
-Name the row by id and use its own embedding as the probe. The subquery reads the vector for article 1, then `emb <-> ...` scores every other row by distance to it and the closest rows are the ones most like it. The nearest result here is a reworded copy of the same article sitting at distance 0, with the genuinely related account articles just behind it. This form scores every other row inline, which is fine at this size. On a large collection split it into two steps: fetch the row's embedding first, then issue the nearest-neighbor query with that vector as the probe so the planner can drive the IVF index instead of scoring the whole table.
+Name the row by id and use its own embedding as the probe. The subquery reads the vector for article 1, then `emb <-> ...` scores every other row by distance to it and the closest rows are the ones most like it. The nearest result here is a reworded copy of the same article sitting at distance 0, with the genuinely related account articles just behind it. This form scores every other row inline, which is fine at this size. On a large collection split it into two steps: fetch the row's embedding first, then issue the nearest-neighbor query with that vector as the probe so the planner can drive the IVF index instead of scoring the whole table. [Keep the query shape the index serves](../../sql/indexes/inverted/vector-tuning.md#query-shape) shows both steps in SQL.
 
 <SqlLogicTest id="cookbook/search/similar-documents/example_001" />
 

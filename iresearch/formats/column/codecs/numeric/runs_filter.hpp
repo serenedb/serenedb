@@ -152,9 +152,9 @@ class RunsFilter {
     const auto first = static_cast<uint32_t>(row - pass.start);
     const auto* ends = frames.RunEnds() + runs.first;
     const auto end = pass.every_row ? idx_t{0}
-                     : alone        ? pass.sel_count
-                                    : Seek(pass.sel, next, pass.sel_count,
-                                           first + rows);
+                     : alone
+                       ? pass.sel_count
+                       : Seek(pass.sel, next, pass.sel_count, first + rows);
     const auto listed = end - next;
     if (!pass.every_row && listed == 0) {
       return {kept, end, false};
@@ -172,9 +172,8 @@ class RunsFilter {
         (pass.projected || !pass.every_row)) {
       few = PrefersWalk(pass, n, accepted, rows, listed);
     }
-    if (guessed &&
-        !(few || accepted == 0 ||
-          (accepted == n && (pass.every_row || listed * 2 >= n)))) {
+    if (guessed && !(few || accepted == 0 ||
+                     (accepted == n && (pass.every_row || listed * 2 >= n)))) {
       _rows_mode = true;
     }
     if (!few && accepted != 0 && accepted != n && pass.projected &&
@@ -234,9 +233,9 @@ class RunsFilter {
       return 10000 * uint64_t{accepted} <=
              1800 * changes + copy + 180 * uint64_t{rows};
     }
-    const uint64_t rows_cost =
-      pass.projected ? copy + 700 * listed
-                     : 35000 + 1800 * changes + 700 * listed;
+    const uint64_t rows_cost = pass.projected
+                                 ? copy + 700 * listed
+                                 : 35000 + 1800 * changes + 700 * listed;
     return 15000 * uint64_t{accepted} + 900 * listed <= rows_cost;
   }
 
@@ -300,10 +299,9 @@ class RunsFilter {
               uint32_t first, idx_t kept, idx_t next, idx_t end) {
     pass.frames.CopyFrom(run, row, rows, pass.out + first);
     if (pass.every_row) {
-      duckdb::Vector values{pass.result.GetType(),
-                            reinterpret_cast<duckdb::data_ptr_t>(pass.out +
-                                                                 first),
-                            rows};
+      duckdb::Vector values{
+        pass.result.GetType(),
+        reinterpret_cast<duckdb::data_ptr_t>(pass.out + first), rows};
       if (MaskOf(values, rows, rows, _row_mask, pass.filter_state) == rows) {
         return {kept, next, true};
       }
@@ -313,16 +311,15 @@ class RunsFilter {
     duckdb::SelectionVector part;
     part.Initialize(pass.sel + next, end - next);
     idx_t approved = end - next;
-    FilterSelection(part, pass.result, pass.filter_state, pass.count,
-                    approved);
+    FilterSelection(part, pass.result, pass.filter_state, pass.count, approved);
     if (part.data() != pass.sel + kept) {
       std::memmove(pass.sel + kept, part.data(), approved * sizeof(sel_t));
     }
     return {kept + approved, end, false};
   }
 
-  static uint32_t MaskOf(duckdb::Vector& values, uint32_t count,
-                         uint32_t valid, uint64_t* mask,
+  static uint32_t MaskOf(duckdb::Vector& values, uint32_t count, uint32_t valid,
+                         uint64_t* mask,
                          duckdb::TableFilterState& filter_state) {
     const auto words = (count + 63) / 64;
     auto& state = filter_state.Cast<duckdb::ExpressionFilterState>();
@@ -351,8 +348,7 @@ class RunsFilter {
     return passed;
   }
 
-  void RowMask(uint32_t n, const uint32_t* ends, uint32_t pos0,
-               uint32_t rows) {
+  void RowMask(uint32_t n, const uint32_t* ends, uint32_t pos0, uint32_t rows) {
     const auto words = (rows + 63) / 64;
     std::memset(_marks, 0, size_t{words} * 64);
     const auto run_words = (n + 63) / 64;

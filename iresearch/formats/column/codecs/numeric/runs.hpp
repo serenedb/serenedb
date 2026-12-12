@@ -435,8 +435,7 @@ class RunsReader final : public FrameReader<T> {
   Runs RunsOf(uint64_t row, uint64_t count) noexcept {
     const auto pos = static_cast<uint32_t>(row - this->_begin);
     const auto first = pos == 0 ? 0 : RunOf(pos);
-    const auto last =
-      LastRunOf(first, pos + static_cast<uint32_t>(count));
+    const auto last = LastRunOf(first, pos + static_cast<uint32_t>(count));
     _hint = last;
     return {first, last - first + 1};
   }
@@ -624,8 +623,8 @@ class RunsReader final : public FrameReader<T> {
     if (ends[run] >= end) {
       return run;
     }
-    return static_cast<uint32_t>(PartitionIndex(
-      run + 1, last, [&](size_t r) { return ends[r] < end; }));
+    return static_cast<uint32_t>(
+      PartitionIndex(run + 1, last, [&](size_t r) { return ends[r] < end; }));
   }
 
   IRS_NO_INLINE uint32_t FindRun(uint32_t pos) const noexcept {

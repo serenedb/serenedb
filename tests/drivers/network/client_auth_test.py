@@ -895,6 +895,11 @@ def run(binary):
               login(f"{local} user=alice",
                     hs256_token(jwt_claims, secret, "hs")),
               "jwt:alice@example.com")
+        check("jwt, a claim named identity is not the identity",
+              login(f"{local} user=alice",
+                    hs256_token(dict(jwt_claims, identity="bob@example.com"),
+                                secret, "hs")),
+              "jwt:alice@example.com")
         rotated = os.urandom(32)
         with open(keys, "w") as out:
             json.dump({"keys": [{"kty": "oct", "kid": "hs",

@@ -9,7 +9,7 @@ split: headings
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 import DocCallout from "@site/src/components/DocCallout";
 
-**Search your data lake in place — no ETL.** An [inverted index](./index.md) can be built directly over **external files** — Parquet, CSV, JSON and Iceberg, on local disk or S3 — so you get full-text, [vector](./vector-search.md) and [geospatial](./geospatial-search.md) search over data that **never gets copied into the database**. You point a [view](./views.md) at a reader function and index the view; the rows stay in the files, and only the search postings are built.
+**Search your data lake in place — no ETL.** An [inverted index](./index.md) can be built directly over **external files** — Parquet, CSV, JSON and Iceberg, on local disk or S3 — so you get full-text, [vector](./vector-search.md) and [geospatial](./geospatial-search.md) search over data that **never gets copied into the database**. You point a [view](./views.md) at a reader function and index the view (the [Indexing Views recipe](../../../cookbook/search/indexing-views.md) walks through it on a table first); the rows stay in the files, and only the search postings are built.
 
 ```mermaid
 flowchart LR
@@ -24,7 +24,7 @@ flowchart LR
     idx --> q["full-text · vector · geo search"]
 ```
 
-This is **zero-ETL search**: no pipeline to move data into a search engine, no second copy to keep in sync, no separate cluster. The files remain the source of truth; the index is a searchable view over them. It is ideal for log and event lakes, document and embedding archives, and any large Parquet/Iceberg dataset you want to search without an ingest step.
+This is **zero-ETL search**: no pipeline to move data into a search engine, no second copy to keep in sync, no separate cluster. The files remain the source of truth; the index is a searchable view over them. It is ideal for log and event lakes, document and embedding archives, and any large Parquet/Iceberg dataset you want to search without an ingest step. The [Indexing External Data recipe](../../../cookbook/search/indexing-external-data.md) builds such an index over Parquet files, and [Search over Iceberg](../../../cookbook/search/iceberg-insert-to-searchable.md) keeps one fresh over an Iceberg table that other engines write to.
 
 The same applies to data that lives in another **database** rather than in files: a table in an attached PostgreSQL or ClickHouse instance can be indexed the same way — see [External databases](#external-databases).
 

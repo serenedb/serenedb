@@ -12,6 +12,8 @@ split: page
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
+To find which of these settings a slow workload needs, go through the [My Workload Is Slow checklist](./my_workload_is_slow.md) first: each check links to the section that fixes it.
+
 ## The `preserve_insertion_order` Option
 
 When importing or exporting datasets (from/to the Parquet or CSV formats), which are much larger than the available memory, an out of memory error may occur:

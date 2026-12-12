@@ -56,7 +56,7 @@ A target field that is in neither `mapping` nor `defaults` fails with `Missing t
 
 #### `row(any, ...)`
 
-Create an unnamed `STRUCT` (tuple) containing the argument values.
+Create an unnamed `STRUCT` (tuple) containing the argument values. The result is a [`TUPLE`](../data_types/tuple.md), whose fields are read by position.
 
 <SqlLogicTest id="sql/functions/struct/rowany" />
 

@@ -124,3 +124,15 @@ column_name	column_type	min	max	approx_unique	avg	std	q25	q50	q75	count	null_per
 a	BIGINT	1	2	2	1.5	0.7071067811865476	1	2	2	2	0.00
 b	VARCHAR	[2,3]	[5,8]	2	NULL	NULL	NULL	NULL	NULL	2	0.00
 c	DOUBLE	4.5	9.5	2	7	3.5355339059327378	4.5	7	9.5	2	0.00
+
+# DOCS_TEST: example_007
+
+# DOCS_TEST_BODY
+
+query
+SELECT column_name, null_percentage
+FROM (SUMMARIZE TABLE tbl)
+WHERE null_percentage > 0;
+----
+column_name	null_percentage
+number	33.33

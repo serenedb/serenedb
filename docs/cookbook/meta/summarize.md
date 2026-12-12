@@ -3,44 +3,49 @@ redirect_from:
 - /docs/guides/meta/summarize
 - /docs/preview/guides/meta/summarize
 - /docs/stable/guides/meta/summarize
-title: "Summarizing Tables and Queries: column statistics"
+title: "Exploring a New Dataset with SUMMARIZE: ranges, NULLs and distinct values"
 sidebar_label: Summarize
-description: "Compute column statistics for a table or query result with SUMMARIZE, such as min, max and NULL percentage, and summarize remote files over HTTP(S) or S3."
+description: "Get a first look at an unfamiliar table or file with SUMMARIZE: spot out-of-range values, NULL-heavy columns and candidate keys, keep the summary, and check a remote file before loading it."
 split: page
 ---
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-The `SUMMARIZE` command can be used to easily compute a number of aggregates over a table or a query.
-The `SUMMARIZE` command launches a query that computes a number of aggregates over all columns (`min`, `max`, `approx_unique`, `avg`, `std`, `q25`, `q50`, `q75`, `count`), and return these along the column name, column type, and the percentage of `NULL` values in the column.
-Note that the quantiles and percentiles are **approximate values**.
+A new table or file raises the same first questions: what ranges do the values span, which columns have gaps, and which columns could serve as keys or categories. One `SUMMARIZE` answers them all at once. This page shows how to read its result and filter it; the syntax and every output column are in the [`SUMMARIZE` reference](../../sql/statements/summarize.md).
 
-## Usage
+## Take a first look
 
-To summarize the contents of a table, use `SUMMARIZE` followed by the table name.
-
-<SqlLogicTest id="cookbook/meta/summarize/example_001" />
-
-To summarize a query, prepend `SUMMARIZE` to a query.
-
-<SqlLogicTest id="cookbook/meta/summarize/example_002" />
-
-## Example
-
-Below is an example of `SUMMARIZE` on a sample `lineitem` table modeled on the TPC-H schema.
+Below is a sample `lineitem` table modeled on the TPC-H schema:
 
 <SqlLogicTest id="cookbook/meta/summarize/example_003" />
 
+`SUMMARIZE` followed by the table name returns one row per column:
+
 <SqlLogicTest id="cookbook/meta/summarize/example_004" />
 
-## Using `SUMMARIZE` in a Subquery
+## Read the result
 
-`SUMMARIZE` can be used as a subquery. This allows creating a table from the summary, for example:
+- **Ranges:** `min` and `max` show values outside the range you expect, such as a negative quantity or a date decades off.
+- **Distinct values:** `approx_unique` close to `count` marks a candidate key; a small `approx_unique` marks a column that works as a category, such as `l_returnflag` or `l_shipmode` above.
+- **Gaps:** `null_percentage` is the share of `NULL` values in the column.
+- **Distribution:** `q25`, `q50` and `q75` show where the values sit between `min` and `max`.
+
+`approx_unique` and the quantiles are approximate values. `avg`, `std` and the quantiles are `NULL` for `VARCHAR` columns.
+
+## Find the columns with NULLs
+
+The result of `SUMMARIZE` is a relation, so it can be filtered like any query. Here it lists only the columns that have `NULL` values:
+
+<SqlLogicTest id="cookbook/meta/summarize/example_007" />
+
+## Keep the summary
+
+To compare a dataset's statistics over time, save its summary as a table:
 
 <SqlLogicTest id="cookbook/meta/summarize/example_005" />
 
-## Summarizing Remote Tables
+## Check a file before loading it
 
-It is possible to summarize remote tables over HTTP(S) and S3 using the `SUMMARIZE TABLE` statement. For example:
+`SUMMARIZE TABLE` also reads a file over HTTP(S) or S3, so you can check its columns before you [import the CSV](../file_formats/csv_import.md) or [the Parquet file](../file_formats/parquet_import.md):
 
 <SqlLogicTest id="cookbook/meta/summarize/example_006" />

@@ -9,6 +9,8 @@ split: page
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
+This page is for queries that fail with an out-of-memory error. When a workload runs but is slow, see the [My Workload Is Slow checklist](./my_workload_is_slow.md) instead.
+
 ### Configuration Options
 
 If you are experiencing out-of-memory issues with SereneDB, try tweaking the following configuration options:

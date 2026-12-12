@@ -1,0 +1,42 @@
+statement ok
+CREATE TABLE vpl_big AS SELECT i FROM generate_series(1, 1000000) i;
+
+
+statement ok
+CREATE SEQUENCE vpl_s;
+
+
+query
+SELECT count(*) AS n FROM (SELECT i FROM vpl_big LIMIT (CASE WHEN nextval('vpl_s') = 1 THEN 5 ELSE 0 END)) l;
+----
+n
+5
+
+
+query
+SELECT currval('vpl_s') AS calls;
+----
+calls
+1
+
+
+query
+SELECT count(*) AS n FROM (SELECT i FROM vpl_big OFFSET (CASE WHEN nextval('vpl_s') = 2 THEN 5 ELSE 0 END)) l;
+----
+n
+999995
+
+
+query
+SELECT currval('vpl_s') AS calls;
+----
+calls
+2
+
+
+statement ok
+DROP TABLE vpl_big;
+
+
+statement ok
+DROP SEQUENCE vpl_s;

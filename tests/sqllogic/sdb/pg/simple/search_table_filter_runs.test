@@ -11,7 +11,8 @@ CREATE TABLE fr (
   big BIGINT USING COMPRESSION rle,
   wide HUGEINT USING COMPRESSION rle,
   edge SMALLINT USING COMPRESSION rle,
-  nn INTEGER USING COMPRESSION rle)
+  nn INTEGER USING COMPRESSION rle,
+  near HUGEINT USING COMPRESSION rle)
 WITH (compaction_interval = 0);
 
 
@@ -28,7 +29,8 @@ CREATE VIEW fro AS SELECT
   ((i // 3) % 50) * 1000 AS big,
   ((i // 4) % 30)::HUGEINT * 100000000000000000000 AS wide,
   (CASE WHEN (i // 5) % 2 = 0 THEN -32768 ELSE 32767 END)::SMALLINT AS edge,
-  (CASE WHEN i % 97 = 0 THEN NULL ELSE (i // 8) % 6 END)::INTEGER AS nn
+  (CASE WHEN i % 97 = 0 THEN NULL ELSE (i // 8) % 6 END)::INTEGER AS nn,
+  100000000000000000000 + ((i // 4) % 30)::HUGEINT AS near
 FROM range(70000) t(i);
 
 
@@ -52,6 +54,7 @@ dbl	RLE
 edge	RLE
 far	RLE
 grow	RLE
+near	RLE
 nn	RLE
 one	RLE,Uncompressed
 rare	RLE
@@ -132,10 +135,14 @@ SELECT
   (SELECT {'c': count(*), 's': sum(id), 'v': sum(wide)} FROM fr WHERE wide = 700000000000000000000) =
     (SELECT {'c': count(*), 's': sum(id), 'v': sum(wide)} FROM fro WHERE wide = 700000000000000000000) AS wide_eq,
   (SELECT {'c': count(*), 's': sum(id)} FROM fr WHERE wide > 2000000000000000000000) =
-    (SELECT {'c': count(*), 's': sum(id)} FROM fro WHERE wide > 2000000000000000000000) AS wide_gt;
+    (SELECT {'c': count(*), 's': sum(id)} FROM fro WHERE wide > 2000000000000000000000) AS wide_gt,
+  (SELECT {'c': count(*), 's': sum(id), 'v': sum(near)} FROM fr WHERE near = 100000000000000000007) =
+    (SELECT {'c': count(*), 's': sum(id), 'v': sum(near)} FROM fro WHERE near = 100000000000000000007) AS near_eq,
+  (SELECT {'c': count(*), 's': sum(id)} FROM fr WHERE near > 100000000000000000020) =
+    (SELECT {'c': count(*), 's': sum(id)} FROM fro WHERE near > 100000000000000000020) AS near_gt;
 ----
-dbl_eq	dbl_lt	big_eq	big_ge	wide_eq	wide_gt
-t	t	t	t	t	t
+dbl_eq	dbl_lt	big_eq	big_ge	wide_eq	wide_gt	near_eq	near_gt
+t	t	t	t	t	t	t	t
 
 
 query

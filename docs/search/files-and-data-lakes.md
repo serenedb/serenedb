@@ -27,7 +27,7 @@ flowchart LR
     idx --> q["full-text · vector · geo search"]
 ```
 
-This is **zero-ETL search**: no pipeline to move data into a search engine, no second copy to keep in sync, no separate cluster. The files remain the source of truth; the index is a searchable view over them. It is ideal for log and event lakes, document and embedding archives, and any large Parquet/Iceberg dataset you want to search without an ingest step. The [Indexing External Data recipe](../../../cookbook/search/indexing-external-data.md) builds such an index over Parquet files, and [Search over Iceberg](../../../cookbook/search/iceberg-insert-to-searchable.md) keeps one fresh over an Iceberg table that other engines write to.
+This is **zero-ETL search**: no pipeline to move data into a search engine, no second copy to keep in sync, no separate cluster. The files remain the source of truth; the index is a searchable view over them. It is ideal for log and event lakes, document and embedding archives, and any large Parquet/Iceberg dataset you want to search without an ingest step. [Search over Iceberg](./recipes/indexing/iceberg.md) keeps such an index fresh over an Iceberg table that other engines write to.
 
 The same applies to data that lives in another **database** rather than in files: a table in an attached PostgreSQL or ClickHouse instance can be indexed the same way — see [External databases](#external-databases).
 

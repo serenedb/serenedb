@@ -47,9 +47,9 @@ Symmetry is the default, not a hard rule. To analyze a query string with a *diff
 
 ## Tokenizing templates
 
-The tokenizing template decides how text is split. The most common is [`split_text`](../../functions/search/tokenizers/split_text.md), which splits on word boundaries (shown above). Others target specific needs:
+The tokenizing template decides how text is split. The most common is [`split_text`](../reference/sql/functions/search/tokenizers/split-text.md), which splits on word boundaries (shown above). Others target specific needs:
 
-A **verbatim** column — the `keyword` template, or simply a column with *no* dictionary — emits the whole value as a single token, giving exact, case-sensitive matching for ids, codes and categories. The [Exact Value Matching recipe](../../../cookbook/search/exact-value-matching.md) queries such columns with single values, alternatives and negation:
+A **verbatim** column — the `keyword` template, or simply a column with *no* dictionary — emits the whole value as a single token, giving exact, case-sensitive matching for ids, codes and categories. The [Exact Value Matching recipe](./recipes/matching/exact-values.md) queries such columns with single values, alternatives and negation:
 
 <SqlLogicTest id="search/text-analysis/example_002" />
 

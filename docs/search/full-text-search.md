@@ -221,7 +221,7 @@ When the query keeps only some of the matches — `ORDER BY … LIMIT k`, a plai
 
 Columns the index stores (`INCLUDE`d columns) are read from the index, by a `LOOKUP_JOIN` with an `IRESEARCH_SCAN` on its right. Other columns are read from the indexed table or view. When the query also returns stored columns, or its sort or filters already read a column the index does not store, those columns are read by a `LOOKUP_JOIN` with an `INDEX_SOURCE` on its right, keyed by the row's [identity in the source](../sql/indexes/inverted/views.md#row-identity), which `Key` names as the source does (`Key: rowid` for a table); otherwise the `LOOKUP_JOIN` into the index reads them as well. A query can therefore show two `LOOKUP_JOIN`s, one above the other.
 
-A predicate the index cannot serve shows up as a `Column Filter` instead, checked row by row after the scan. A condition the index can only narrow down — a [phrase without `position`](#phrases-without-positions), a [geo predicate](../sql/indexes/inverted/geospatial-search.md#how-rows-are-checked) or a [`ts_like`](../reference/sql/functions/search/tokenizers/generate-wildcard-ngrams.md) pattern the grams can't decide alone — keeps its lookup in the `Index Filter` and lists the exact check under `Table Filter`, where it runs with the query's other filters.
+A predicate the index cannot serve shows up as a `Column Filter` instead, checked row by row after the scan. A condition the index can only narrow down — a [phrase without `position`](#phrases-without-positions), a [geo predicate](./geospatial-search.md#how-rows-are-checked) or a [`ts_like`](../reference/sql/functions/search/tokenizers/generate-wildcard-ngrams.md) pattern the grams can't decide alone — keeps its lookup in the `Index Filter` and lists the exact check under `Table Filter`, where it runs with the query's other filters.
 
 A search composes with the rest of SQL: a `JOIN`, a `GROUP BY`, or an `ORDER BY <scorer>` over the same query is planned and run as one statement. See [Profiling](../cookbook/performance/profiling.md) for reading plans, and [Ranking](./relevance.md#top-k-queries-and-wand-pruning) for the WAND-optimized `Top: k, optimized` plan.
 
@@ -234,5 +234,5 @@ Matching is a yes/no filter. To score and order matches by relevance — `BM25` 
 - [Inverted Index](./index.md) — creating the index
 - [Full-Text Search Functions](../reference/sql/functions/search/full-text.md) — complete function reference
 - [`tsquery` data type](../reference/sql/types/tsquery.md)
-- [Vector Search](./vector-search.md) · [Hybrid Search](./hybrid-search.md) · [Geospatial Search](../sql/indexes/inverted/geospatial-search.md)
+- [Vector Search](./vector-search.md) · [Hybrid Search](./hybrid-search.md) · [Geospatial Search](./geospatial-search.md)
 - [Search cookbook](./recipes/index.md)

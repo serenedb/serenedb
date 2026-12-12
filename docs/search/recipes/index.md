@@ -45,7 +45,7 @@ Examples demonstrating SereneDB's full-text search capabilities using inverted i
 | [Pagination](./results/pagination.md) | Page through ranked results with LIMIT/OFFSET or keyset |
 | [Match Several Terms](./matching/several-terms.md) | Match rows that contain at least N of several terms |
 | [Saved Searches](./results/saved-searches.md) | Match a document against stored queries for reverse search and alerting |
-| [Geospatial Search](../../cookbook/search/geospatial-search.md) | Filter by distance, mix location with keyword search and roll points into a heatmap grid |
+| [Geospatial Search](../geospatial-search.md) | Filter by distance, mix location with keyword search and roll points into a heatmap grid |
 | [Searching JSON](../../cookbook/search/json-search.md) | Full-text and range queries over nested JSON fields |
 | [Computed Values](./indexing/computed-values.md) | Index expressions and generated columns, then query them |
 | [Indexing Views](../../cookbook/search/indexing-views.md) | Build the index on a view to search projections, joins and files |

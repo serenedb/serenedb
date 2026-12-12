@@ -12,7 +12,7 @@ import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
 ## Geospatial Functions {#geospatial-functions}
 
-These predicates run inside a [geospatial search](../../../../sql/indexes/inverted/geospatial-search.md) over an [inverted index](../../../../search/index.md). They answer the common spatial questions: which shapes overlap a region, which region encloses a point, what falls within a distance band of a location.
+These predicates run inside a [geospatial search](../../../../search/geospatial-search.md) over an [inverted index](../../../../search/index.md). They answer the common spatial questions: which shapes overlap a region, which region encloses a point, what falls within a distance band of a location.
 
 The **indexed column must be `JSON` (holding [GeoJSON](https://geojson.org/)) or [`GEOMETRY`](../../types/geometry.md)** — a plain `VARCHAR` is rejected for geo analyzers. The query shape passed as the other argument may be supplied either way: as GeoJSON text or as a `GEOMETRY` literal. In GeoJSON and WKT alike, coordinates are written **`[longitude, latitude]`** (x then y), not lat/lon.
 
@@ -174,5 +174,5 @@ For `OGC:CRS84` data the coordinates are longitude and latitude, so `<->` return
 ## See also
 
 - [Full-Text Search Functions](./full-text.md) — operators, constructors, parsers
-- [Inverted Index](../../../../search/index.md) · [Geospatial Search](../../../../sql/indexes/inverted/geospatial-search.md)
+- [Inverted Index](../../../../search/index.md) · [Geospatial Search](../../../../search/geospatial-search.md)
 - [`GEOMETRY` data type](../../types/geometry.md) · [CREATE TEXT SEARCH DICTIONARY](../../statements/create-text-search-dictionary/index.md)

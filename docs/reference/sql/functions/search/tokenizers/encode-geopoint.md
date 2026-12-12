@@ -60,11 +60,11 @@ Create the dictionary naming the coordinate fields; a `USING inverted` index the
 
 <SqlLogicTest id="reference/sql/functions/search/tokenizers/encode-geopoint/example_002" />
 
-For the full indexing-and-query walkthrough — `ST_Intersects`, `ST_Contains` and distance predicates — see [Geospatial Search](../../../../../sql/indexes/inverted/geospatial-search.md).
+For the full indexing-and-query walkthrough — `ST_Intersects`, `ST_Contains` and distance predicates — see [Geospatial Search](../../../../../search/geospatial-search.md).
 
 ## See also
 
-- [Geospatial Search](../../../../../sql/indexes/inverted/geospatial-search.md) — index and query points with `ST_*`
+- [Geospatial Search](../../../../../search/geospatial-search.md) — index and query points with `ST_*`
 - [`encode_geojson`](./encode-geojson.md) — index arbitrary GeoJSON geometries
 - [Geospatial Search Functions](../geo.md) — `ST_*` reference
 - [CREATE TEXT SEARCH DICTIONARY](../../../statements/create-text-search-dictionary/index.md)

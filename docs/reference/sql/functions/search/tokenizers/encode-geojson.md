@@ -68,11 +68,11 @@ With `CODING = 's2point'` the same geometries are stored as compact S2 points �
 
 <SqlLogicTest id="reference/sql/functions/search/tokenizers/encode-geojson/example_003" />
 
-For the full indexing-and-query walkthrough — `ST_Intersects`, `ST_Contains` and distance predicates over both `JSON` and `GEOMETRY` columns — see [Geospatial Search](../../../../../sql/indexes/inverted/geospatial-search.md).
+For the full indexing-and-query walkthrough — `ST_Intersects`, `ST_Contains` and distance predicates over both `JSON` and `GEOMETRY` columns — see [Geospatial Search](../../../../../search/geospatial-search.md).
 
 ## See also
 
-- [Geospatial Search](../../../../../sql/indexes/inverted/geospatial-search.md) — index and query geometries with `ST_*`
+- [Geospatial Search](../../../../../search/geospatial-search.md) — index and query geometries with `ST_*`
 - [`encode_geopoint`](./encode-geopoint.md) — index points from latitude/longitude fields
 - [`GEOMETRY` data type](../../../types/geometry.md)
 - [Geospatial Search Functions](../geo.md) — `ST_*` reference

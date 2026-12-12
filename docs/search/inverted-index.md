@@ -20,7 +20,7 @@ An index in SereneDB is an [inverted index](./index.md), on a table or on a view
 
 | Index | Created | Purpose |
 |---|---|---|
-| [Inverted Index](./index.md) | With `CREATE INDEX` or `CREATE UNIQUE INDEX`, with or without `USING inverted` | Equality and range lookups, full-text search, [vector / ANN search](./vector-search.md) and [geospatial search](../sql/indexes/inverted/geospatial-search.md) |
+| [Inverted Index](./index.md) | With `CREATE INDEX` or `CREATE UNIQUE INDEX`, with or without `USING inverted` | Equality and range lookups, full-text search, [vector / ANN search](./vector-search.md) and [geospatial search](./geospatial-search.md) |
 
 The catalog lists the keys of `PRIMARY KEY` and `UNIQUE` constraints as indexes with the `inverted` access method.
 

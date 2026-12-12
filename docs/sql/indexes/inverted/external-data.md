@@ -9,7 +9,7 @@ split: headings
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 import DocCallout from "@site/src/components/DocCallout";
 
-**Search your data lake in place — no ETL.** An [inverted index](../../../search/index.md) can be built directly over **external files** — Parquet, CSV, JSON and Iceberg, on local disk or S3 — so you get full-text, [vector](../../../search/vector-search.md) and [geospatial](./geospatial-search.md) search over data that **never gets copied into the database**. You point a [view](./views.md) at a reader function and index the view; the rows stay in the files, and only the search postings are built.
+**Search your data lake in place — no ETL.** An [inverted index](../../../search/index.md) can be built directly over **external files** — Parquet, CSV, JSON and Iceberg, on local disk or S3 — so you get full-text, [vector](../../../search/vector-search.md) and [geospatial](../../../search/geospatial-search.md) search over data that **never gets copied into the database**. You point a [view](./views.md) at a reader function and index the view; the rows stay in the files, and only the search postings are built.
 
 ```mermaid
 flowchart LR
@@ -143,5 +143,5 @@ The same split applies to an [external database](#external-databases), with one 
 
 - [Indexing Views](./views.md) — row identity, fast paths, materialization
 - [`CREATE SERVER`](../../../reference/sql/statements/create-server.md) — persistent foreign servers over PostgreSQL and ClickHouse
-- [Inverted Index](../../../search/index.md) · [Full-Text Search](../../../search/full-text-search.md) · [Vector Search](../../../search/vector-search.md) · [Geospatial Search](./geospatial-search.md)
+- [Inverted Index](../../../search/index.md) · [Full-Text Search](../../../search/full-text-search.md) · [Vector Search](../../../search/vector-search.md) · [Geospatial Search](../../../search/geospatial-search.md)
 - [Indexing External Data recipe](../../../cookbook/search/indexing-external-data.md)

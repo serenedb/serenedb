@@ -20,4 +20,4 @@ These functions operate on an [inverted index](../../../../search/index.md) — 
 | [Scoring](./scoring.md) | `BM25`, `TFIDF` and the other relevance scorers |
 | [Highlighting](./highlighting.md) | `ts_highlight`, `ts_offsets` |
 
-For task-oriented guides see [Full-Text Search](../../../../search/full-text-search.md), [Vector Search](../../../../search/vector-search.md) and [Geospatial Search](../../../../sql/indexes/inverted/geospatial-search.md).
+For task-oriented guides see [Full-Text Search](../../../../search/full-text-search.md), [Vector Search](../../../../search/vector-search.md) and [Geospatial Search](../../../../search/geospatial-search.md).

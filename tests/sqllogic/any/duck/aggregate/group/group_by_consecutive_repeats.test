@@ -25,4 +25,24 @@ SELECT count(*) = (SELECT count(*) FROM (SELECT DISTINCT ${key} FROM shuffled)) 
 ----
 t
 
+query
+SELECT count(*) FROM ((SELECT ${key}, count(*) AS c FROM t GROUP BY ${key}) EXCEPT ALL (SELECT ${key}, count(*) FROM shuffled GROUP BY ${key}))
+----
+0
+
+query
+SELECT count(*) FROM ((SELECT ${key}, count(*) AS c, count() AS d FROM t GROUP BY ${key}) EXCEPT ALL (SELECT ${key}, count(*), count() FROM shuffled GROUP BY ${key}))
+----
+0
+
+query
+SELECT count(*) FROM ((SELECT ${key}, count(*) AS c, sum(v) AS sv FROM t GROUP BY ${key}) EXCEPT ALL (SELECT ${key}, count(*), sum(v) FROM shuffled GROUP BY ${key}))
+----
+0
+
+query
+SELECT count(*) FROM ((SELECT ${key}, min(i) AS mi, max(v) AS mv, count(v) AS cv FROM t GROUP BY ${key}) EXCEPT ALL (SELECT ${key}, min(i), max(v), count(v) FROM shuffled GROUP BY ${key}))
+----
+0
+
 endloop

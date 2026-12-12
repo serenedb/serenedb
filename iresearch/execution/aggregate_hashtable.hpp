@@ -218,13 +218,11 @@ private:
 		bool address_high_bits_uniform = true;
 	};
 
-	//! If we have this many or more radix bits, we use the unpartitioned data collection too
-	static constexpr idx_t UNPARTITIONED_RADIX_BITS_THRESHOLD = 3;
 	//! The number of radix bits to partition by
 	idx_t radix_bits;
 	//! The data of the HT
 	unique_ptr<PartitionedTupleData> partitioned_data;
-	unique_ptr<PartitionedTupleData> unpartitioned_data;
+	PartitionedTupleDataAppendState partitioned_append;
 
 	//! Predicates for matching groups (always ExpressionType::COMPARE_EQUAL)
 	vector<ExpressionType> predicates;
@@ -260,15 +258,12 @@ private:
 	struct AggregateHTAppendState : public AggregateHTProbeState {
 		explicit AggregateHTAppendState(ArenaAllocator &allocator);
 
-		PartitionedTupleDataAppendState partitioned_append_state;
-		PartitionedTupleDataAppendState unpartitioned_append_state;
-
 		SelectionVector new_groups;
 		optional_ptr<DataChunk> created_from;
 		optional_ptr<const SelectionVector> created;
 		AggregateDictionaryState dict_state;
 
-		bool run_repeats[STANDARD_VECTOR_SIZE];
+		validity_t run_bits[ValidityMask::STANDARD_ENTRY_COUNT];
 		SelectionVector run_starts {STANDARD_VECTOR_SIZE};
 		sel_t row_runs[STANDARD_VECTOR_SIZE];
 		DataChunk run_groups;
@@ -283,12 +278,10 @@ private:
 	GroupedAggregateHashTable(const GroupedAggregateHashTable &) = delete;
 	//! Destroy the HT
 	void Destroy();
-	void DestroyAggregateData(PartitionedTupleData &data, PartitionedTupleDataAppendState &append_state);
 
 	//! Initializes the PartitionedTupleData
 	void InitializePartitionedData();
-	//! Initializes the PartitionedTupleData that only has 1 partition
-	void InitializeUnpartitionedData();
+	void AppendGroups(const SelectionVector &sel, idx_t count);
 	//! Apply bitmask to get the entry in the HT
 	inline idx_t ApplyBitMask(hash_t hash) const;
 	//! Reinserts tuples (triggered by Resize)

@@ -152,6 +152,7 @@ public:
 	idx_t GetRadixBits() const;
 	idx_t GetMaximumSinkRadixBits() const;
 	idx_t MaximumSinkRadixBits(idx_t width) const;
+	idx_t SinkRadixBitsTarget(idx_t width) const;
 
 private:
 	void SetRadixBitsInternal(idx_t radix_bits_p, bool external);
@@ -474,6 +475,13 @@ idx_t RadixHTConfig::MaximumSinkRadixBits(idx_t width) const {
 	return MinValue(bits, ExternalRadixBits(false));
 }
 
+idx_t RadixHTConfig::SinkRadixBitsTarget(const idx_t width) const {
+	if (GetRadixBits() == InitialSinkRadixBits()) {
+		return MaximumSinkRadixBits(width);
+	}
+	return MaximumSinkRadixBits(MaxValue(width, ROW_WIDTH_THRESHOLD_TWO));
+}
+
 idx_t RadixHTConfig::SinkCapacity() const {
 	if (sink.number_of_threads <= GROW_STRATEGY_THREAD_THRESHOLD) {
 		// Grow strategy, start off a bit bigger
@@ -751,9 +759,18 @@ void FreezeGroupBound(ClientContext &context, const RadixPartitionedHashTable &r
 	gstate.frozen.store(true, std::memory_order_release);
 }
 
-void DecideAdaptation(RadixHTGlobalSinkState &gstate, RadixHTLocalSinkState &lstate) {
+static idx_t UniqueCountBound(const GroupedAggregateHashTable &ht) {
+	return MinValue(ht.GetHLLUpperBound(), ht.GetMaterializedCount());
+}
+
+static bool MostlyUnique(const idx_t unique_count, const idx_t sink_count) {
 	//! If the number of unique values is greater than this percentage, we skip lookups altogether
 	static constexpr double SKIP_LOOKUP_UNIQUE_PERCENTAGE_THRESHOLD = 0.95;
+	return static_cast<double>(unique_count) / static_cast<double>(sink_count) >
+	       SKIP_LOOKUP_UNIQUE_PERCENTAGE_THRESHOLD;
+}
+
+void DecideAdaptation(RadixHTGlobalSinkState &gstate, RadixHTLocalSinkState &lstate) {
 	//! If the deduplication rate could be increased by this number, we increase our sink capacity
 	static constexpr double CAPACITY_INCREASE_DEDUPLICATION_RATE_THRESHOLD = 2.0;
 
@@ -768,12 +785,12 @@ void DecideAdaptation(RadixHTGlobalSinkState &gstate, RadixHTLocalSinkState &lst
 	// Deduplicated count (affected by HT size)
 	const auto deduplicated_count = ht.GetMaterializedCount();
 	// Estimated unique count (unaffected by HT size)
-	const auto hll_count = MinValue(ht.GetHLLUpperBound(), deduplicated_count);
+	const auto hll_count = UniqueCountBound(ht);
 
 	// Compute actual deduplicated percentage and potential deduplicated count (estimated by hll)
 	const auto deduplicated_percentage = static_cast<double>(deduplicated_count) / static_cast<double>(sink_count);
 	const auto hll_percentage = static_cast<double>(hll_count) / static_cast<double>(sink_count);
-	if (hll_percentage > SKIP_LOOKUP_UNIQUE_PERCENTAGE_THRESHOLD) {
+	if (MostlyUnique(hll_count, sink_count)) {
 		// Almost everything is unique, skip lookups, just append, defer deduplication to GetData phase
 		ht.SkipLookups();
 		return;
@@ -800,7 +817,7 @@ void GrowAbandonedDataToRadixBits(ClientContext &context, RadixHTGlobalSinkState
 	    lstate.abandoned_data->PartitionCount() >= RadixPartitioning::NumberOfPartitions(radix_bits)) {
 		return;
 	}
-	auto new_abandoned_data = make_uniq<RadixPartitionedTupleData>(
+	auto new_abandoned_data = make_uniq<PartitionedTupleData>(
 	    BufferManager::GetBufferManager(context), gstate.radix_ht.GetLayoutPtr(), MemoryTag::HASH_TABLE, radix_bits,
 	    gstate.radix_ht.GetLayout().ColumnCount() - 1, context);
 	absl::Cleanup destroy = [&] {
@@ -927,8 +944,8 @@ void ExportAbandonedData(ClientContext &context, RadixHTGlobalSinkState &gstate,
 	}
 	// The source rows were destroyed as they were exported, start over with an empty collection
 	lstate.abandoned_data =
-	    make_uniq<RadixPartitionedTupleData>(BufferManager::GetBufferManager(context), gstate.radix_ht.GetLayoutPtr(),
-	                                         MemoryTag::HASH_TABLE, radix_bits, hash_col_idx, context);
+	    make_uniq<PartitionedTupleData>(BufferManager::GetBufferManager(context), gstate.radix_ht.GetLayoutPtr(),
+	                                    MemoryTag::HASH_TABLE, radix_bits, hash_col_idx, context);
 }
 
 // Whether the aggregate arena alone approaches the thread memory limit
@@ -1001,7 +1018,7 @@ void MaybeRepartition(ClientContext &context, RadixHTGlobalSinkState &gstate, Ra
 			// We're approaching the memory limit, unpin the data
 			const auto external_radix_bits = config.GetRadixBits();
 			if (!lstate.abandoned_data) {
-				lstate.abandoned_data = make_uniq<RadixPartitionedTupleData>(
+				lstate.abandoned_data = make_uniq<PartitionedTupleData>(
 				    BufferManager::GetBufferManager(context), gstate.radix_ht.GetLayoutPtr(), MemoryTag::HASH_TABLE,
 				    external_radix_bits, gstate.radix_ht.GetLayout().ColumnCount() - 1, context);
 			} else {
@@ -1029,8 +1046,7 @@ void MaybeRepartition(ClientContext &context, RadixHTGlobalSinkState &gstate, Ra
 		// We crossed our block filling threshold, try to increment radix bits
 		const auto bytes_per_row = (ht.GetPartitionedData().SizeInBytes() + generation_size) /
 		                           (ht.GetMaterializedCount() + lstate.generation_count);
-		config.SetRadixBits(
-		    MinValue(current_radix_bits + config.REPARTITION_RADIX_BITS, config.MaximumSinkRadixBits(bytes_per_row)));
+		config.SetRadixBits(config.SinkRadixBitsTarget(bytes_per_row));
 	}
 
 	const auto global_radix_bits = config.GetRadixBits();
@@ -1137,6 +1153,11 @@ void RadixPartitionedHashTable::Sink(ExecutionContext &context, DataChunk &chunk
 	}
 
 	if (gstate.number_of_threads > RadixHTConfig::GROW_STRATEGY_THREAD_THRESHOLD || gstate.external) {
+		if (!lstate.adapted && !gstate.external && MostlyUnique(UniqueCountBound(ht), ht.GetSinkCount())) {
+			ht.SkipLookups();
+			ht.EnableHLL(false);
+			lstate.adapted = true;
+		}
 		// 'Reset' the HT without taking its data, we can just keep appending to the same collection
 		// This only works because we never resize the HT
 		// We don't do this when running with 1 or 2 threads, it only makes sense when there's many threads
@@ -1170,7 +1191,7 @@ void RadixPartitionedHashTable::Sink(ExecutionContext &context, DataChunk &chunk
 		gstate.any_abandoned = true;
 		ht.Abandon();
 		if (!lstate.abandoned_data) {
-			lstate.abandoned_data = make_uniq<RadixPartitionedTupleData>(
+			lstate.abandoned_data = make_uniq<PartitionedTupleData>(
 			    BufferManager::GetBufferManager(context.client), gstate.radix_ht.GetLayoutPtr(), MemoryTag::HASH_TABLE,
 			    ht.GetRadixBits(), gstate.radix_ht.GetLayout().ColumnCount() - 1, context.client);
 		} else {

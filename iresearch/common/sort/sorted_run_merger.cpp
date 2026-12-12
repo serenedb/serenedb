@@ -765,8 +765,7 @@ unique_ptr<SortedRun> SortedRunMergerLocalState::TemplatedMaterializePartition(S
 				sorted_run->payload_data->FindHeapPointers(payload_data_input, count);
 			}
 			sorted_run->payload_append_state.chunk_state.heap_sizes.Reference(payload_data_input.heap_sizes);
-			sorted_run->payload_data->Build(sorted_run->payload_append_state.pin_state,
-			                                sorted_run->payload_append_state.chunk_state, 0, count);
+			sorted_run->payload_data->TakeRows(sorted_run->payload_append_state, count);
 			sorted_run->payload_data->CopyRows(sorted_run->payload_append_state.chunk_state, payload_data_input,
 			                                   *FlatVector::IncrementalSelectionVector(), count);
 
@@ -779,17 +778,16 @@ unique_ptr<SortedRun> SortedRunMergerLocalState::TemplatedMaterializePartition(S
 		}
 
 		sorted_run->key_append_state.chunk_state.heap_sizes.Reference(key_data_input.heap_sizes);
-		sorted_run->key_data->Build(sorted_run->key_append_state.pin_state, sorted_run->key_append_state.chunk_state, 0,
-		                            count);
+		sorted_run->key_data->TakeRows(sorted_run->key_append_state, count);
 		sorted_run->key_data->CopyRows(sorted_run->key_append_state.chunk_state, key_data_input,
 		                               *FlatVector::IncrementalSelectionVector(), count);
 
 		merged_partition_index += count;
 	}
 
-	sorted_run->key_data->FinalizePinState(sorted_run->key_append_state.pin_state);
+	sorted_run->key_data->FinishAppend(sorted_run->key_append_state);
 	if (sorted_run->payload_data) {
-		sorted_run->payload_data->FinalizePinState(sorted_run->payload_append_state.pin_state);
+		sorted_run->payload_data->FinishAppend(sorted_run->payload_append_state);
 	}
 
 	return sorted_run;

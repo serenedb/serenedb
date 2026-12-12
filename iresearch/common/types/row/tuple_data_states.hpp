@@ -70,6 +70,10 @@ public:
 		return handles.end();
 	}
 
+	bool empty() const {
+		return handles.empty();
+	}
+
 	void clear() {
 		handles.clear();
 	}
@@ -133,9 +137,7 @@ struct TupleDataChunkState {
 	vector<unique_ptr<Vector>> cached_cast_vectors;
 	vector<unique_ptr<VectorCache>> cached_cast_vector_cache;
 
-	//! Re-usable arrays used while building buffer space
 	unsafe_vector<reference<TupleDataChunkPart>> chunk_parts;
-	unsafe_vector<pair<idx_t, idx_t>> chunk_part_indices;
 
 	void ResetForScan() {
 		column_ids.clear();
@@ -143,7 +145,6 @@ struct TupleDataChunkState {
 		cached_cast_vectors.clear();
 		cached_cast_vector_cache.clear();
 		chunk_parts.clear();
-		chunk_part_indices.clear();
 	}
 };
 
@@ -152,9 +153,46 @@ struct SortKeyPayloadState {
 	SortKeyType sort_key_type;
 };
 
+struct TupleDataCursorSpace {
+	void Assign(const data_ptr_t begin, const idx_t size) {
+		next = begin;
+		limit = begin + size;
+		committed_end = begin;
+	}
+	data_ptr_t Take(const idx_t size) {
+		D_ASSERT(next + size <= limit);
+		const auto result = next;
+		next += size;
+		return result;
+	}
+	idx_t Free() const {
+		return idx_t(limit - next);
+	}
+	idx_t Uncommitted() const {
+		return idx_t(next - committed_end);
+	}
+
+	data_ptr_t next = nullptr;
+	data_ptr_t limit = nullptr;
+	data_ptr_t committed_end = nullptr;
+};
+
+struct TupleDataCursor {
+	bool Fits(const idx_t heap_size) const {
+		return rows.next != rows.limit && heap_size <= heap.Free();
+	}
+	idx_t UncommittedBytes() const {
+		return rows.Uncommitted() + heap.Uncommitted();
+	}
+
+	TupleDataCursorSpace rows;
+	TupleDataCursorSpace heap;
+};
+
 struct TupleDataAppendState {
 	TupleDataPinState pin_state;
 	TupleDataChunkState chunk_state;
+	TupleDataCursor cursor;
 };
 
 struct TupleDataScanState {

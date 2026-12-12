@@ -282,7 +282,7 @@ static void ReorderKeyData(TupleDataCollection &new_key_data, TupleDataAppendSta
 	}
 
 	new_key_data_append_state.chunk_state.heap_sizes.Reference(input.heap_sizes);
-	new_key_data.Build(new_key_data_append_state.pin_state, new_key_data_append_state.chunk_state, 0, count);
+	new_key_data.TakeRows(new_key_data_append_state, count);
 	new_key_data.CopyRows(new_key_data_append_state.chunk_state, input, *FlatVector::IncrementalSelectionVector(),
 	                      count);
 }
@@ -302,8 +302,7 @@ static void ReorderPayloadData(TupleDataCollection &new_payload_data,
 		new_payload_data.FindHeapPointers(input, count);
 	}
 	new_payload_data_append_state.chunk_state.heap_sizes.Reference(input.heap_sizes);
-	new_payload_data.Build(new_payload_data_append_state.pin_state, new_payload_data_append_state.chunk_state, 0,
-	                       count);
+	new_payload_data.TakeRows(new_payload_data_append_state, count);
 	new_payload_data.CopyRows(new_payload_data_append_state.chunk_state, input,
 	                          *FlatVector::IncrementalSelectionVector(), count);
 }
@@ -368,12 +367,12 @@ static void TemplatedReorder(ClientContext &context, unique_ptr<TupleDataCollect
 
 	key_data->Unpin();
 	if (!SORT_KEY::CONSTANT_SIZE) {
-		new_key_data->FinalizePinState(new_key_data_append_state.pin_state);
+		new_key_data->FinishAppend(new_key_data_append_state);
 		key_data = std::move(new_key_data);
 	}
 
 	if (SORT_KEY::HAS_PAYLOAD) {
-		new_payload_data->FinalizePinState(new_payload_data_append_state.pin_state);
+		new_payload_data->FinishAppend(new_payload_data_append_state);
 		new_payload_data->Unpin();
 		payload_data = std::move(new_payload_data);
 	}
@@ -397,11 +396,11 @@ void SortedRun::Finalize(bool external) {
 	D_ASSERT(!finalized);
 
 	// Finalize the append
-	key_data->FinalizePinState(key_append_state.pin_state);
+	key_data->FinishAppend(key_append_state);
 	key_data->VerifyEverythingPinned();
 	if (payload_data) {
 		D_ASSERT(key_data->Count() == payload_data->Count());
-		payload_data->FinalizePinState(payload_append_state.pin_state);
+		payload_data->FinishAppend(payload_append_state);
 		payload_data->VerifyEverythingPinned();
 	}
 

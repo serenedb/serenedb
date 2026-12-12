@@ -126,7 +126,7 @@ A `CASE` inside an aggregate function selects the rows that it counts or adds up
 
 <SqlLogicTest id="sql/expressions/case/index/conditional_totals" />
 
-`count` skips `NULL`, so its `CASE` has no `ELSE`. The [`FILTER` clause](../../query_syntax/filter/index.md) is a shorter form: `count(*) FILTER (WHERE status = 'shipped')`. [`PIVOT`](../../statements/pivot/index.md) makes a column for each value.
+`count` skips `NULL`, so its `CASE` has no `ELSE`. The [`FILTER` clause](../../query_syntax/filter/index.md) is a shorter form: `count(*) FILTER (WHERE status = 'shipped')`. [`PIVOT`](../../../reference/sql/statements/pivot.md) makes a column for each value.
 
 ## Update rows by condition
 
@@ -134,7 +134,7 @@ An `UPDATE` with a `CASE` can set a different value in each row:
 
 <SqlLogicTest id="sql/expressions/case/index/update" />
 
-`ELSE status` keeps the other rows as they are. Without `ELSE`, the [`UPDATE`](../../statements/update/index.md) sets them to `NULL`.
+`ELSE status` keeps the other rows as they are. Without `ELSE`, the [`UPDATE`](../../../reference/sql/statements/update.md) sets them to `NULL`.
 
 ## IF for a single condition
 
@@ -146,7 +146,7 @@ When the condition is `NULL`, the result is `b`.
 
 ## SWITCH with a map of values {#switch-expression}
 
-`switch(value, cases)` is another way to write `CASE value WHEN`. It takes a [`MAP`](../../data_types/map.md) from values to results. The optional third argument is the result when no key of the map matches:
+`switch(value, cases)` is another way to write `CASE value WHEN`. It takes a [`MAP`](../../../reference/sql/types/map.md) from values to results. The optional third argument is the result when no key of the map matches:
 
 <SqlLogicTest id="sql/expressions/case/index/switch_map" />
 

@@ -52,7 +52,7 @@ The `SELECT` statement retrieves rows from the database. The canonical order of 
 
 <SqlLogicTest id="sql/statements/select/index/example_009" hideResult />
 
-Optionally, the `SELECT` statement can be prefixed with a [`WITH` clause](../../query_syntax/with/index.md).
+Optionally, the `SELECT` statement can be prefixed with a [`WITH` clause](../../../reference/sql/select/with.md).
 
 As the `SELECT` statement is so complex, we have split up the syntax diagrams into several parts. The full syntax diagram can be found at the bottom of the page.
 
@@ -70,7 +70,7 @@ Unquoted column names fold to lowercase, so they match in any case. See [Case se
 
 <RailroadDiagram source={RailroadSource} production="rrdiagram4" />
 
-The [`FROM` clause](../../query_syntax/from_and_join/index.md) specifies the _source_ of the data on which the remainder of the query should operate. Logically, the `FROM` clause is where the query starts execution. The `FROM` clause can contain a single table, a combination of multiple tables that are joined together, or another `SELECT` query inside a subquery node.
+The [`FROM` clause](../../../reference/sql/select/joins.md) specifies the _source_ of the data on which the remainder of the query should operate. Logically, the `FROM` clause is where the query starts execution. The `FROM` clause can contain a single table, a combination of multiple tables that are joined together, or another `SELECT` query inside a subquery node.
 
 ### `SAMPLE` Clause
 
@@ -100,7 +100,7 @@ The [`WINDOW` clause](../../query_syntax/window/index.md) allows you to specify 
 
 <RailroadDiagram source={RailroadSource} production="rrdiagram11" />
 
-The [`QUALIFY` clause](../../query_syntax/qualify/index.md) is used to filter the result of [`WINDOW` functions](../../functions/window_functions/index.md).
+The [`QUALIFY` clause](../../query_syntax/qualify/index.md) is used to filter the result of [`WINDOW` functions](../../../reference/sql/functions/window.md).
 
 ### `ORDER BY`, `LIMIT` and `OFFSET` Clauses
 
@@ -127,7 +127,7 @@ The rows of one storage segment get consecutive identifiers (0, 1, ...) as long 
 
 <SqlLogicTest id="sql/statements/select/index/example_011" />
 
-On a table of a SereneDB database, the `rowid` is the row's position in the snapshot the statement reads: the upper 32 bits number the storage segment that holds the row and the lower 32 bits the row within it. Every row has a distinct `rowid` within a snapshot, but a later snapshot can give the same value to another row: an `UPDATE` moves the rows it changes, and a commit, a [compaction](../../indexes/inverted/maintenance.md#background-compaction) or an index build can renumber the others. A `rowid` is therefore valid only within the statement that read it, and across statements only in a `REPEATABLE READ` transaction or once the transaction has changed data; a `rowid` carried from an earlier snapshot can update or delete a different row.
+On a table of a SereneDB database, the `rowid` is the row's position in the snapshot the statement reads: the upper 32 bits number the storage segment that holds the row and the lower 32 bits the row within it. Every row has a distinct `rowid` within a snapshot, but a later snapshot can give the same value to another row: an `UPDATE` moves the rows it changes, and a commit, a [compaction](../../../search/visibility-and-maintenance.md#background-compaction) or an index build can renumber the others. A `rowid` is therefore valid only within the statement that read it, and across statements only in a `REPEATABLE READ` transaction or once the transaction has changed data; a `rowid` carried from an earlier snapshot can update or delete a different row.
 
 <DocCallout type="bestPractice">
 It is strongly advised to avoid using rowids as identifiers.

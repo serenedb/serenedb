@@ -54,7 +54,6 @@ When they are wrapped into a `TRY` expression, they return `NULL`:
 
 ## Limitations
 
-`TRY` cannot be used in combination with a volatile function, an aggregate function, or a [scalar subquery](../../sql/expressions/subqueries/index.md#scalar-subquery).
-For example:
+`TRY` cannot be used in combination with a volatile function, an aggregate function, or a [scalar subquery](../../reference/sql/expressions/subqueries.md#scalar-subquery). For example:
 
 <SqlLogicTest id="sql/expressions/try/example_007" />

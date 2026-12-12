@@ -122,12 +122,12 @@ t	t	t
 connection docs database=postgres
 query
 SELECT (SELECT string_agg(path, ',') FROM sdb_docs.search('path:configuration\/limits.md', 5)) AS term,
-       (SELECT string_agg(path, ',') FROM sdb_docs.search('path:"sql/statements/create_table/index.md#CREATE_TABLE"', 5)) AS phrase,
+       (SELECT string_agg(path, ',') FROM sdb_docs.search('path:"reference/sql/statements/create-table.md#CREATE_TABLE"', 5)) AS phrase,
        (SELECT count(*) FROM sdb_docs.search('path:sql', 5)) AS partial,
        (SELECT bool_and(starts_with(path, 'configuration/')) FROM sdb_docs.search('path:configuration*', 500)) AS prefix;
 ----
 term	phrase	partial	prefix
-configuration/limits.md	sql/statements/create_table/index.md#CREATE_TABLE	0	t
+reference/limits.md	reference/sql/statements/create-table.md#CREATE_TABLE	0	t
 
 # Exclusion is refused rather than silently scoped to one field.
 connection docs database=postgres
@@ -139,7 +139,7 @@ db error: ERROR: sdb_docs.search: exclusion (-term or NOT) is not supported here
 
 connection docs database=postgres
 query
-SELECT (SELECT starts_with(path, 'sql/functions/search/scoring.md') FROM sdb_docs.search('Only one scorer function is allowed per inverted index', 1)) AS pasted,
+SELECT (SELECT starts_with(path, 'reference/sql/functions/search/scoring.md') FROM sdb_docs.search('Only one scorer function is allowed per inverted index', 1)) AS pasted,
        (SELECT count(*) FROM sdb_docs.search('How do I create an inverted index?', 5)) = 5 AS question,
        (SELECT count(*) FROM sdb_docs.search('SELECT * FROM t WHERE body @@ ''fox''', 5)) > 0 AS unparsed,
        (SELECT count(*) FROM sdb_docs.search('@@', 5)) > 0 AS symbol;
@@ -174,7 +174,7 @@ count	bool_and
 
 connection docs database=postgres
 query
-SELECT (SELECT length(content) FROM sdb_docs.docs WHERE path = 'sql/statements/create_table/index.md#CREATE_TABLE') > 100,
+SELECT (SELECT length(content) FROM sdb_docs.docs WHERE path = 'reference/sql/statements/create-table.md#CREATE_TABLE') > 100,
        (SELECT count(*) FROM sdb_docs.docs WHERE path = 'no/such/page.md') = 0;
 ----
 ?column?	?column?
@@ -203,7 +203,7 @@ count	?column?
 
 connection docs database=postgres
 query
-SELECT (SELECT count(*) FROM sdb_docs.docs WHERE path IN ('configuration/limits.md', 'sql/indexes/index.md#Indexes', 'no/such/page.md')),
+SELECT (SELECT count(*) FROM sdb_docs.docs WHERE path IN ('reference/limits.md', 'search/inverted-index.md#Indexes', 'no/such/page.md')),
        (SELECT count(*) FROM sdb_docs.docs WHERE path LIKE 'sql/statements/create_table/%') = (SELECT count(*) FROM sdb_docs.docs WHERE starts_with(path, 'sql/statements/create_table/'));
 ----
 count	?column?
@@ -219,7 +219,7 @@ count	count
 connection docs database=postgres
 query
 SELECT (length(r) - length(replace(r, 'Metadata Filtering', ''))) / length('Metadata Filtering'),
-       starts_with((SELECT sdb_md_to_ansi(markdown, 0, false, path) FROM sdb_docs.docs WHERE path = 'configuration/limits.md'), '# Limits')
+       starts_with((SELECT sdb_md_to_ansi(markdown, 0, false, path) FROM sdb_docs.docs WHERE path = 'reference/limits.md'), '# Limits')
 FROM (SELECT sdb_md_to_ansi(markdown, 0, false, path) AS r FROM sdb_docs.docs WHERE path = 'integrations/langchain/filtering.md#Metadata_Filtering');
 ----
 ?column?	starts_with

@@ -22,8 +22,8 @@ On this page, we provide an overview of these methods so you can select which on
 
 When importing data from another system into SereneDB, we recommend the following order:
 
-1. If the source system has a bulk export feature, export the data to Parquet, Arrow or CSV, then load it with SereneDB's [Parquet](../data/formats/parquet.md), [Arrow](../data_import_and_export/arrow/overview.md) or [CSV](../data_import_and_export/csv/overview.md) reader.
-2. If that is not possible, stream the rows over the PostgreSQL [`COPY ... FROM STDIN`](../sql/statements/copy/index.md#stdin-and-stdout) protocol, in the `text`, `csv`, `binary`, `json` or Arrow IPC stream (`arrows`) format. Every PostgreSQL driver exposes it, for example libpq's `PQputCopyData`, psycopg's `copy`, JDBC's `CopyManager` or Go's `pq.CopyIn`, and it is far faster than row-by-row `INSERT`s.
+1. If the source system has a bulk export feature, export the data to Parquet, Arrow or CSV, then load it with SereneDB's [Parquet](../data/formats/parquet.md), [Arrow](../data/formats/arrow.md) or [CSV](../data_import_and_export/csv/overview.md) reader.
+2. If that is not possible, stream the rows over the PostgreSQL [`COPY ... FROM STDIN`](../reference/sql/statements/copy.md#stdin-and-stdout) protocol, in the `text`, `csv`, `binary`, `json` or Arrow IPC stream (`arrows`) format. Every PostgreSQL driver exposes it, for example libpq's `PQputCopyData`, psycopg's `copy`, JDBC's `CopyManager` or Go's `pq.CopyIn`, and it is far faster than row-by-row `INSERT`s.
 
 Avoid looping row-by-row (tuple-at-a-time): performing row-by-row inserts, even with prepared statements, is detrimental to performance and results in slow load times. Prefer bulk operations instead.
 
@@ -55,7 +55,7 @@ Alternatively, use the [`read_csv` function](../data_import_and_export/csv/overv
 
 <SqlLogicTest id="data_import_and_export/overview/example_003" />
 
-Or use the [`COPY` statement](../sql/statements/copy/index.md#copy--from):
+Or use the [`COPY` statement](../reference/sql/statements/copy.md#copy--from):
 
 <SqlLogicTest id="data_import_and_export/overview/example_004" />
 
@@ -63,7 +63,7 @@ It is also possible to read data directly from **compressed CSV files** (e.g., c
 
 <SqlLogicTest id="data_import_and_export/overview/example_005" />
 
-SereneDB can create a table from the loaded data using the [`CREATE TABLE ... AS SELECT` statement](../sql/statements/create_table/index.md#create-table--as-select-ctas):
+SereneDB can create a table from the loaded data using the [`CREATE TABLE ... AS SELECT` statement](../reference/sql/statements/create-table.md#create-table--as-select-ctas):
 
 <SqlLogicTest id="data_import_and_export/overview/example_006" />
 
@@ -79,7 +79,7 @@ Alternatively, use the [`read_parquet` function](../data/formats/parquet.md):
 
 <SqlLogicTest id="data_import_and_export/overview/example_008" />
 
-Or use the [`COPY` statement](../sql/statements/copy/index.md#copy--from):
+Or use the [`COPY` statement](../reference/sql/statements/copy.md#copy--from):
 
 <SqlLogicTest id="data_import_and_export/overview/example_009" />
 
@@ -95,7 +95,7 @@ Alternatively, use the [`read_json_auto` function](../data/formats/json.md#read-
 
 <SqlLogicTest id="data_import_and_export/overview/example_011" />
 
-Or use the [`COPY` statement](../sql/statements/copy/index.md#copy--from):
+Or use the [`COPY` statement](../reference/sql/statements/copy.md#copy--from):
 
 <SqlLogicTest id="data_import_and_export/overview/example_012" />
 
@@ -107,15 +107,15 @@ Arrow IPC files and streams can be loaded and queried using their filename:
 
 <SqlLogicTest id="data_import_and_export/overview/example_014" />
 
-Alternatively, use the [`read_arrow` function](../data_import_and_export/arrow/overview.md#reading-arrow-files):
+Alternatively, use the [`read_arrow` function](../data/formats/arrow.md#reading-arrow-files):
 
 <SqlLogicTest id="data_import_and_export/overview/example_015" />
 
-Or use the [`COPY` statement](../sql/statements/copy/index.md#copy--from):
+Or use the [`COPY` statement](../reference/sql/statements/copy.md#copy--from):
 
 <SqlLogicTest id="data_import_and_export/overview/example_016" />
 
-For more details, see the [page on Arrow](../data_import_and_export/arrow/overview.md).
+For more details, see the [page on Arrow](../data/formats/arrow.md).
 
 ### Avro Loading
 
@@ -123,15 +123,15 @@ Avro files can be loaded and queried using their filename:
 
 <SqlLogicTest id="data_import_and_export/overview/example_018" />
 
-Alternatively, use the [`read_avro` function](../data_import_and_export/avro/overview.md#reading-avro-files):
+Alternatively, use the [`read_avro` function](../data/formats/avro.md#reading-avro-files):
 
 <SqlLogicTest id="data_import_and_export/overview/example_019" />
 
-Or use the [`COPY` statement](../sql/statements/copy/index.md#copy--from):
+Or use the [`COPY` statement](../reference/sql/statements/copy.md#copy--from):
 
 <SqlLogicTest id="data_import_and_export/overview/example_020" />
 
-For more details, see the [page on Avro](../data_import_and_export/avro/overview.md).
+For more details, see the [page on Avro](../data/formats/avro.md).
 
 ### Markdown Loading
 
@@ -139,7 +139,7 @@ Markdown files are read a row per file, per section or per block, for example th
 
 <SqlLogicTest id="data_import_and_export/overview/example_017" />
 
-For more details, see the [page on Markdown files](../data_import_and_export/markdown/overview.md).
+For more details, see the [page on Markdown files](../data/formats/markdown.md).
 
 ### Returning the Filename
 

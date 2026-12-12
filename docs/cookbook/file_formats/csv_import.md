@@ -20,11 +20,11 @@ Alternatively, you can omit the `read_csv` function and let SereneDB infer the f
 
 <SqlLogicTest id="cookbook/file_formats/csv_import/example_002" />
 
-To create a new table using the result from a query, use [`CREATE TABLE ... AS SELECT` statement](../../sql/statements/create_table/index.md#create-table--as-select-ctas):
+To create a new table using the result from a query, use [`CREATE TABLE ... AS SELECT` statement](../../reference/sql/statements/create-table.md#create-table--as-select-ctas):
 
 <SqlLogicTest id="cookbook/file_formats/csv_import/example_003" />
 
-We can use SereneDB's [optional `FROM`-first syntax](../../sql/query_syntax/from_and_join/index.md#from-first-syntax) to omit `SELECT *`:
+We can use SereneDB's [optional `FROM`-first syntax](../../reference/sql/select/joins.md#from-first-syntax) to omit `SELECT *`:
 
 <SqlLogicTest id="cookbook/file_formats/csv_import/example_004" />
 
@@ -36,4 +36,4 @@ Alternatively, the `COPY` statement can also be used to load data from a CSV fil
 
 <SqlLogicTest id="cookbook/file_formats/csv_import/example_006" />
 
-For additional options, see the [CSV import reference](../../data_import_and_export/csv/overview.md) and the [`COPY` statement documentation](../../sql/statements/copy/index.md).
+For additional options, see the [CSV import reference](../../data_import_and_export/csv/overview.md) and the [`COPY` statement documentation](../../reference/sql/statements/copy.md).

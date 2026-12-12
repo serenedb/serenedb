@@ -108,7 +108,7 @@ Abbreviations such as `CEST` and `PST` are accepted in upper and lower case. The
 
 ### Errors in timestamp text {#text-errors}
 
-Text in another form is an error. Read it with [`strptime`](../functions/dateformat.md#strptime-examples) and a format:
+Text in another form is an error. Read it with [`strptime`](../../reference/sql/functions/date-formatting.md#strptime-examples) and a format:
 
 <SqlLogicTest id="sql/data_types/timestamp/text_error" />
 
@@ -151,7 +151,7 @@ The setting `TimeZone` holds the time zone of the session. It applies when a `TI
 
 <SqlLogicTest id="sql/data_types/timestamp/set_time_zone_error" />
 
-[SET TIME ZONE](../statements/set/index.md#time-zone) also takes a fixed offset. To set the time zone for more than one session:
+[SET TIME ZONE](../../reference/sql/statements/set.md#time-zone) also takes a fixed offset. To set the time zone for more than one session:
 
 - `ALTER ROLE app SET TimeZone = 'Europe/Berlin'` sets it for the sessions of a role.
 - `ALTER DATABASE shop SET TimeZone = 'Europe/Berlin'` sets it for the sessions in a database.
@@ -197,4 +197,4 @@ If a query returns an unexpected day, hour or year, check the two settings:
 
 ## Functions on timestamps {#functions}
 
-[Date and time functions](../../reference/sql/functions/date-and-time.md) covers the current time, `date_trunc`, `EXTRACT` and the arithmetic with intervals. [Date format functions](../functions/dateformat.md) turn timestamps into text and back.
+[Date and time functions](../../reference/sql/functions/date-and-time.md) covers the current time, `date_trunc`, `EXTRACT` and the arithmetic with intervals. [Date format functions](../../reference/sql/functions/date-formatting.md) turn timestamps into text and back.

@@ -27,7 +27,7 @@ PostgreSQL's form `ARRAY[1, 2, 3]` works too, and a comma after the last element
 
 <SqlLogicTest id="sql/data_types/list/element_type_error" />
 
-The aggregate functions [`list`](../functions/aggregates/index.md#listarg) and `array_agg` collect the values of a column into a list. They return `NULL` when there are no rows:
+The aggregate functions [`list`](../../reference/sql/functions/aggregates.md#listarg) and `array_agg` collect the values of a column into a list. They return `NULL` when there are no rows:
 
 <SqlLogicTest id="sql/data_types/list/collect_rows" />
 
@@ -79,7 +79,7 @@ An [inverted index](../statements/create_index/inverted.md) can index the elemen
 
 ## Turn a list into rows {#unnest}
 
-[`unnest`](../query_syntax/unnest.md) returns a row for each element. Use it to group or join by element:
+[`unnest`](../../reference/sql/select/unnest.md) returns a row for each element. Use it to group or join by element:
 
 <SqlLogicTest id="sql/data_types/list/unnest" />
 

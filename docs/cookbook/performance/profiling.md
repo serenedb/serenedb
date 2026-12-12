@@ -124,10 +124,10 @@ These lines show where a slow search spends its time:
 
 | The profile shows | What it means | What helps |
 |---|---|---|
-| A ranked query with a `TOP_N` above the scan, or with `Rows` under `Index Filter Execute` close to the `Estimated Matches` of its filter | The index scored every match | The query shape and filters that [WAND pruning](../../sql/indexes/inverted/ranking.md#top-k-queries-and-wand-pruning) needs. A column ranked by `BM25` with `b` above 0 also needs `norm` in its [dictionary](../../sql/indexes/inverted/text-analysis.md#token-positions-and-feature-flags) |
+| A ranked query with a `TOP_N` above the scan, or with `Rows` under `Index Filter Execute` close to the `Estimated Matches` of its filter | The index scored every match | The query shape and filters that [WAND pruning](../../search/relevance.md#top-k-queries-and-wand-pruning) needs. A column ranked by `BM25` with `b` above 0 also needs `norm` in its [dictionary](../../search/text-analysis.md#token-positions-and-feature-flags) |
 | A `Column Filter` whose `Rows Removed` is close to its `Rows` | A condition the index can't answer is checked on each row the index returns, and in a vector search on every row | Index the column the condition reads: a comparison, a range or a match on an indexed column joins the `Index Filter` |
 | `Posting Lists` in the thousands under a prefix, a pattern or a fuzzy match | The filter reads one list for each word it matches, in each segment | A longer prefix or a smaller edit distance |
-| A vector search with `Exact: brute force over the stored vectors` on its scan | The distance of every stored vector was computed | The [query shape the index serves](../../sql/indexes/inverted/vector-tuning.md#query-shape) |
+| A vector search with `Exact: brute force over the stored vectors` on its scan | The distance of every stored vector was computed | The [query shape the index serves](../../search/vector-tuning.md#query-shape) |
 
 An `hnsw` index finds the nearest vectors while the scan chooses its plan, so most of the search's time shows under the plan's `Plan` line.
 

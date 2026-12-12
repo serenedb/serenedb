@@ -25,7 +25,7 @@ import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
 An alias names the same type: a `BLOB` column is a `BYTEA` column, and clients see a `BIT` column as `bit varying`. The name `BLOB` is short for binary large object.
 
-A `BYTEA` value holds up to 4 GB. [Limits](../../../configuration/limits.md) gives the largest value a client can send and receive. Keep very large files out of the database: store each file on disk or in [object storage](../../../data/object-storage/index.md), and its path in a `TEXT` column.
+A `BYTEA` value holds up to 4 GB. [Limits](../../limits.md) gives the largest value a client can send and receive. Keep very large files out of the database: store each file on disk or in [object storage](../../../data/object-storage/index.md), and its path in a `TEXT` column.
 
 `BYTEA` takes no length:
 

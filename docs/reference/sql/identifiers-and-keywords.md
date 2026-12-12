@@ -164,6 +164,6 @@ A query result can have several columns with the same name, such as the two `id`
 
 <SqlLogicTest id="reference/sql/identifiers-and-keywords/temp_name" />
 
-[`sdb_databases()`](../../sql/functions/metadata.md#sdb_databases) lists the databases, `temp` among them:
+[`sdb_databases()`](../system-catalogs/sdb-functions.md#sdb_databases) lists the databases, `temp` among them:
 
 <SqlLogicTest id="reference/sql/identifiers-and-keywords/temp_database" />

@@ -34,7 +34,7 @@ Write 128-bit and 192-bit keys as plain characters. Their base64 forms have 24 a
 The keys belong to the whole server:
 
 - Only a superuser can add a key. Other roles get the error `permission denied for function add_parquet_key`.
-- Every session in every database can use a key by its name. A role that may [read server files](../../security/privileges.md#server-files-and-urls) can decrypt a file while the server has its key.
+- Every session in every database can use a key by its name. A role that may [read server files](../../operate/security/privileges.md#server-files-and-urls) can decrypt a file while the server has its key.
 - The server forgets the keys when it stops. Add them again after a restart.
 - A second key with the same name replaces the first. Names are case-sensitive.
 

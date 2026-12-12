@@ -33,7 +33,7 @@ Select all rows that match the given composite expression:
 
 <SqlLogicTest id="sql/query_syntax/where/index/example_004" />
 
-To find the rows where a column has no value, use `IS NULL`: `= NULL` finds no rows, as [NULL values](../../data_types/nulls.md#compare-with-null) explains.
+To find the rows where a column has no value, use `IS NULL`: `= NULL` finds no rows, as [NULL values](../../../reference/sql/types/nulls.md#compare-with-null) explains.
 
 
 ## Syntax

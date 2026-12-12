@@ -90,7 +90,7 @@ Select all columns matching the given regular expression from the table:
 <SqlLogicTest id="sql/query_syntax/select/index/example_012" />
 
 
-The [star expression](../../expressions/star/index.md) is a special expression that expands to _multiple expressions_ based on the contents of the `FROM` clause. In the simplest case, `*` expands to **all** expressions in the `FROM` clause. Columns can also be selected using regular expressions or lambda functions. See the [star expression page](../../expressions/star/index.md) for more details.
+The [star expression](../../../reference/sql/expressions/star.md) is a special expression that expands to _multiple expressions_ based on the contents of the `FROM` clause. In the simplest case, `*` expands to **all** expressions in the `FROM` clause. Columns can also be selected using regular expressions or lambda functions. See the [star expression page](../../../reference/sql/expressions/star.md) for more details.
 
 ### `DISTINCT` Clause
 
@@ -130,7 +130,7 @@ Return the total number of rows in the addresses table grouped by city:
 <SqlLogicTest id="sql/query_syntax/select/index/example_016" />
 
 
-[Aggregate functions](../../functions/aggregates/index.md) are special functions that _combine_ multiple rows into a single value. When aggregate functions are present in the `SELECT` clause, the query is turned into an aggregate query. In an aggregate query, **all** expressions must either be part of an aggregate function, or part of a group (as specified by the [`GROUP BY clause`](../../query_syntax/groupby/index.md)).
+[Aggregate functions](../../../reference/sql/functions/aggregates.md) are special functions that _combine_ multiple rows into a single value. When aggregate functions are present in the `SELECT` clause, the query is turned into an aggregate query. In an aggregate query, **all** expressions must either be part of an aggregate function, or part of a group (as specified by the [`GROUP BY clause`](../../query_syntax/groupby/index.md)).
 
 ### Window Functions
 
@@ -144,7 +144,7 @@ Compute the difference between the current amount, and the previous amount, by o
 <SqlLogicTest id="sql/query_syntax/select/index/example_018" />
 
 
-[Window functions](../../functions/window_functions/index.md) are special functions that allow the computation of values relative to _other rows_ in a result. Window functions are marked by the `OVER` clause which contains the _window specification_. The window specification defines the frame or context in which the window function is computed. See the [window functions page](../../functions/window_functions/index.md) for more information.
+[Window functions](../../../reference/sql/functions/window.md) are special functions that allow the computation of values relative to _other rows_ in a result. Window functions are marked by the `OVER` clause which contains the _window specification_. The window specification defines the frame or context in which the window function is computed. See the [window functions page](../../../reference/sql/functions/window.md) for more information.
 
 ### `unnest` Function
 
@@ -158,4 +158,4 @@ Unnest a struct by one level:
 <SqlLogicTest id="sql/query_syntax/select/index/example_020" />
 
 
-The [`unnest`](../../query_syntax/unnest.md) function is a special function that can be used together with [arrays](../../data_types/array.md), [lists](../../data_types/list.md), or [structs](../../data_types/struct.md). The unnest function strips one level of nesting from the type. For example, `INTEGER[]` is transformed into `INTEGER`. `STRUCT(a INTEGER, b INTEGER)` is transformed into `a INTEGER, b INTEGER`. The unnest function can be used to transform nested types into regular scalar types, which makes them easier to operate on.
+The [`unnest`](../../../reference/sql/select/unnest.md) function is a special function that can be used together with [arrays](../../data_types/array.md), [lists](../../data_types/list.md), or [structs](../../data_types/struct.md). The unnest function strips one level of nesting from the type. For example, `INTEGER[]` is transformed into `INTEGER`. `STRUCT(a INTEGER, b INTEGER)` is transformed into `a INTEGER, b INTEGER`. The unnest function can be used to transform nested types into regular scalar types, which makes them easier to operate on.

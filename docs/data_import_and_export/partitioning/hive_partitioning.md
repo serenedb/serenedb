@@ -161,4 +161,4 @@ To search the text in the files, create an [inverted index on the view](../../sq
 - [Partitioned Writes](./partitioned_writes.md)
 - [Reading Multiple Files](../multiple_files/overview.md)
 - [Read and write Parquet files](../../data/formats/parquet.md)
-- [`COPY`](../../sql/statements/copy/index.md)
+- [`COPY`](../../reference/sql/statements/copy.md)

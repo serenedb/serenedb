@@ -9,7 +9,7 @@ import RailroadDiagram from '@site/src/components/RailroadDiagram';
 import RailroadSource from './diagram.js';
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-The `WINDOW` clause allows you to specify named windows that can be used within [window functions](../../functions/window_functions/index.md). These are useful when you have multiple window functions, as they allow you to avoid repeating the same window clause.
+The `WINDOW` clause allows you to specify named windows that can be used within [window functions](../../../reference/sql/functions/window.md). These are useful when you have multiple window functions, as they allow you to avoid repeating the same window clause.
 
 ## Examples
 

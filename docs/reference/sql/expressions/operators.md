@@ -46,7 +46,7 @@ Two values of different types are cast to a common type before they are compared
 
 <SqlLogicTest id="reference/sql/expressions/operators/mixed_types" />
 
-Comparison operators have no strict mode that rejects values of different types. A [macro](../../../sql/statements/create_macro/index.md) can check the types with [`typeof`](../../../sql/functions/utility.md#typeofexpression) before it compares the values:
+Comparison operators have no strict mode that rejects values of different types. A [macro](../statements/create-macro.md) can check the types with [`typeof`](../../../sql/functions/utility.md#typeofexpression) before it compares the values:
 
 <SqlLogicTest id="reference/sql/expressions/operators/strict_types" />
 
@@ -115,7 +115,7 @@ For a `NULL` value, `x = TRUE` is `NULL`, while `x IS TRUE` is `false`:
 
 <SqlLogicTest id="reference/sql/expressions/operators/null_tests" />
 
-[NULL values](../../../sql/data_types/nulls.md) describes what `NULL` does in functions, aggregates and sorts.
+[NULL values](../types/nulls.md) describes what `NULL` does in functions, aggregates and sorts.
 
 ## Row comparisons
 
@@ -157,7 +157,7 @@ With a subquery, `IN` tests the values that the subquery returns. The subquery m
 
 <SqlLogicTest id="reference/sql/expressions/operators/in_subquery" />
 
-A `NULL` among the returned values has the same effect as in a list of values. [Subqueries](../../../sql/expressions/subqueries/index.md) describes the other tests on subqueries.
+A `NULL` among the returned values has the same effect as in a list of values. [Subqueries](./subqueries.md) describes the other tests on subqueries.
 
 <a id="in-val1-val2--list"></a>
 
@@ -172,7 +172,7 @@ When the right side is a list value, written in brackets or read from a list col
 
 ### IN with a map or text
 
-When the right side is a [`MAP`](../../../sql/data_types/map.md), `IN` tests its keys. When it is text, `IN` tests whether the text contains `x`, as [`contains`](../../../sql/functions/text.md#containsstring-search_string) does:
+When the right side is a [`MAP`](../types/map.md), `IN` tests its keys. When it is text, `IN` tests whether the text contains `x`, as [`contains`](../functions/text.md#containsstring-search_string) does:
 
 <SqlLogicTest id="reference/sql/expressions/operators/in_map_and_text" />
 
@@ -231,9 +231,9 @@ Use parentheses to apply operators in another order.
 
 Operators that work on one kind of value are described with it:
 
-- arithmetic, such as `+` and `%`: [Numeric functions](../../../sql/functions/numeric.md#numeric-operators)
-- text concatenation with `||`: [Text functions](../../../sql/functions/text.md)
+- arithmetic, such as `+` and `%`: [Numeric functions](../functions/numeric.md#numeric-operators)
+- text concatenation with `||`: [Text functions](../functions/text.md)
 - pattern matching with `LIKE` and `SIMILAR TO`: [Pattern matching](../../../sql/functions/pattern_matching/index.md)
 - lists, such as `@>` and `&&`: [List functions](../../../sql/functions/list.md)
 - JSON access with `->` and `->>`: [JSON functions](../../../data_import_and_export/json/json_functions.md)
-- full-text search with `@@`: [Full-text search](../../../sql/functions/search/full-text.md)
+- full-text search with `@@`: [Full-text search](../functions/search/full-text.md)

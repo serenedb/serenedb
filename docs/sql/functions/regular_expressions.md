@@ -113,7 +113,7 @@ Returns the groups of the first match as a [struct](../../sql/data_types/struct.
 
 <SqlLogicTest id="sql/functions/regular_expressions/regexp_extract_names" />
 
-[`unnest`](../../sql/query_syntax/unnest.md#unnesting-structs) turns the fields into columns:
+[`unnest`](../../reference/sql/select/unnest.md#unnesting-structs) turns the fields into columns:
 
 <SqlLogicTest id="sql/functions/regular_expressions/regexp_extract_columns" />
 
@@ -153,7 +153,7 @@ Returns the groups of the first match as a text array. If the pattern has no gro
 
 ### `regexp_substr(string, regex[, start])`
 
-Returns the first match, or `NULL` if nothing matches. `start` is the position of the character where the search begins. [`substring(string FROM regex)`](../../sql/functions/text.md#substringstring-pattern) is similar, and returns the first group if the pattern has one:
+Returns the first match, or `NULL` if nothing matches. `start` is the position of the character where the search begins. [`substring(string FROM regex)`](../../reference/sql/functions/text.md#substringstring-pattern) is similar, and returns the first group if the pattern has one:
 
 <SqlLogicTest id="sql/functions/regular_expressions/regexp_substr" />
 
@@ -205,7 +205,7 @@ Some patterns also match an empty string, as `x*` does. Such a match doesn't spl
 
 ### `regexp_split_to_table(string, regex)` {#regexp_split_to_tablestring-regex-options}
 
-Returns one row for each part, with the same parts as `regexp_split_to_array`. In `FROM`, the function can read a column of the table before it. [`WITH ORDINALITY`](../../sql/query_syntax/unnest.md#keeping-track-of-list-entry-positions) adds the position of each part:
+Returns one row for each part, with the same parts as `regexp_split_to_array`. In `FROM`, the function can read a column of the table before it. [`WITH ORDINALITY`](../../reference/sql/select/unnest.md#keeping-track-of-list-entry-positions) adds the position of each part:
 
 <SqlLogicTest id="sql/functions/regular_expressions/regexp_split_to_table" />
 
@@ -343,7 +343,7 @@ A filter with `~` or `regexp_matches` is as fast as one with `LIKE` when the pat
 
 A filter that ignores letter case, with `~*`, `(?i)` or the option `'i'`, is slower than `LIKE`.
 
-On a large table, an [inverted index with `generate_wildcard_ngrams`](../../sql/functions/search/tokenizers/generate_wildcard_ngrams.md#searching) makes filters with `~`, `~*` and `regexp_matches` faster.
+On a large table, an [inverted index with `generate_wildcard_ngrams`](../../reference/sql/functions/search/tokenizers/generate-wildcard-ngrams.md#searching) makes filters with `~`, `~*` and `regexp_matches` faster.
 
 ## Limits of regular expressions {#limitations}
 

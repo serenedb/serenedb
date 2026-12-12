@@ -7,7 +7,7 @@ split: headings
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-**Hybrid search** combines a lexical signal (full-text [`@@`](./full-text-search.md) matching, ranked by [BM25](./ranking.md)) with a [vector](./vector-search.md) signal (ANN distance). Because a single [inverted index](./index.md) can cover both a text column and a vector column, the two can be combined in one query. There are two common strategies.
+**Hybrid search** combines a lexical signal (full-text [`@@`](../../../search/full-text-search.md) matching, ranked by [BM25](../../../search/relevance.md)) with a [vector](../../../search/vector-search.md) signal (ANN distance). Because a single [inverted index](../../../search/index.md) can cover both a text column and a vector column, the two can be combined in one query. There are two common strategies.
 
 ```mermaid
 flowchart LR
@@ -44,10 +44,10 @@ The query below runs a BM25 branch and a vector branch, ranks each independently
 
 <SqlLogicTest id="sql/indexes/inverted/hybrid-search/example_003" />
 
-Each branch caps its contribution with a per-branch `LIMIT` (the window size), assigns ranks with `RANK()`, so rows that tie on score share a rank, and the outer query sums `1 / (k + rank)` per id. See [Reciprocal Rank Fusion](../../../cookbook/search/reciprocal-rank-fusion.md) for the full treatment of `k`, window size and tuning.
+Each branch caps its contribution with a per-branch `LIMIT` (the window size), assigns ranks with `RANK()`, so rows that tie on score share a rank, and the outer query sums `1 / (k + rank)` per id. See [Reciprocal Rank Fusion](../../../search/recipes/ranking/reciprocal-rank-fusion.md) for the full treatment of `k`, window size and tuning.
 
 ## See also
 
-- [Vector Search](./vector-search.md) · [Full-Text Search](./full-text-search.md)
-- [Reciprocal Rank Fusion](../../../cookbook/search/reciprocal-rank-fusion.md) — RRF theory and tuning
-- [BM25 vs TF-IDF](../../../cookbook/search/ranking.md)
+- [Vector Search](../../../search/vector-search.md) · [Full-Text Search](../../../search/full-text-search.md)
+- [Reciprocal Rank Fusion](../../../search/recipes/ranking/reciprocal-rank-fusion.md) — RRF theory and tuning
+- [BM25 vs TF-IDF](../../../search/bm25-vs-tf-idf.md)

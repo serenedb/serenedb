@@ -12,7 +12,7 @@ split: page
 import DocCallout from "@site/src/components/DocCallout";
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-This guide covers the indexes that affect analytical query performance: the automatic zonemaps and the indexes created with `CREATE INDEX`. For full-text, vector and geospatial search, see the [inverted index](../../sql/indexes/inverted/index.md).
+This guide covers the indexes that affect analytical query performance: the automatic zonemaps and the indexes created with `CREATE INDEX`. For full-text, vector and geospatial search, see the [inverted index](../../search/index.md).
 
 ## Zonemaps
 
@@ -51,7 +51,7 @@ An ordered `INTEGER` column allows skipping all row groups except those containi
 
 `PRIMARY KEY`, `FOREIGN KEY` and `UNIQUE` [constraints](./schema.md#constraints) are enforced by the table itself and need no index.
 
-The [`CREATE INDEX`](../../sql/indexes/index.md) statement creates an inverted index on the target column(s):
+The [`CREATE INDEX`](../../search/inverted-index.md) statement creates an inverted index on the target column(s):
 
 <SqlLogicTest id="cookbook/performance/indexing/example_001" />
 

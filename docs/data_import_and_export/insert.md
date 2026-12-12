@@ -26,4 +26,4 @@ An example of using `INSERT INTO` to load data in a table is as follows:
 
 <SqlLogicTest id="data_import_and_export/insert/example_001" />
 
-For a more detailed description together with a syntax diagram, see the [page on the `INSERT` statement](../sql/statements/insert/index.md).
+For a more detailed description together with a syntax diagram, see the [page on the `INSERT` statement](../reference/sql/statements/insert.md).

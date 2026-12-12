@@ -23,10 +23,10 @@ Expressions appear in many parts of a statement, such as the `SELECT` list, `WHE
 | `CAST`, `::` and `TRY_CAST` | [Casting](casting.md) |
 | `COLLATE` | [Collations](collations.md) |
 | `CASE` | [CASE expression](../../../sql/expressions/case/index.md) |
-| `*` and `COLUMNS(...)` | [Star expression](../../../sql/expressions/star/index.md) |
-| Subqueries and `EXISTS` | [Subqueries](../../../sql/expressions/subqueries/index.md) |
+| `*` and `COLUMNS(...)` | [Star expression](./star.md) |
+| Subqueries and `EXISTS` | [Subqueries](./subqueries.md) |
 | `TRY` | [TRY](../../../sql/expressions/try.md) |
 | Function calls | [SQL functions](../../../sql/functions/index.md) |
-| Aggregate functions, such as `sum` | [Aggregate functions](../../../sql/functions/aggregates/index.md) |
-| Window functions, such as `row_number() OVER (...)` | [Window functions](../../../sql/functions/window_functions/index.md) |
+| Aggregate functions, such as `sum` | [Aggregate functions](../functions/aggregates.md) |
+| Window functions, such as `row_number() OVER (...)` | [Window functions](../functions/window.md) |
 | Lambda functions | [Lambda functions](../../../sql/functions/lambda.md) |

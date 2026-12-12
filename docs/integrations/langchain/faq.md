@@ -39,7 +39,7 @@ Questions that come up when working with the integration, each with the cause an
 
 ### How do I make a large bulk load faster? {#bulk-load}
 
-Build the index last. The store writes each document as an upsert, and upserts run [several times slower](../../sql/indexes/inverted/maintenance.md#performance) on an indexed table: 20,000 documents loaded in 86 seconds with the index in place, and in 33 to 37 seconds when it was built after the load.
+Build the index last. The store writes each document as an upsert, and upserts run [several times slower](../../search/visibility-and-maintenance.md#performance) on an indexed table: 20,000 documents loaded in 86 seconds with the index in place, and in 33 to 37 seconds when it was built after the load.
 
 ```python
 store = SereneDBVectorStore.create_sync(engine, embeddings, "my_docs")
@@ -253,4 +253,4 @@ Build a fresh `IVFIndex` or `HNSWIndex` per store rather than sharing one instan
 
 - [Overview](./index.md) · [Engine and Tables](./engine.md) · [Vector Store](./vector-store.md)
 - [Metadata Filtering](./filtering.md) · [Hybrid Search](./hybrid-search.md) · [Indexes and Tuning](./indexes.md) · [Async API](./async.md)
-- [Maintenance & Introspection](../../sql/indexes/inverted/maintenance.md)
+- [Maintenance & Introspection](../../search/visibility-and-maintenance.md)

@@ -12,7 +12,7 @@ Connecting SereneDB to an [Iceberg REST catalog](https://iceberg.apache.org/rest
 1. **The catalog** — the REST API that serves table metadata and coordinates commits. Authenticated by the method you pick on `CREATE SERVER` (directly, or through an `ICEBERG` secret).
 2. **The data files** — the Parquet/Avro files in object storage (S3, GCS, R2, ...). Either the catalog hands out storage credentials for you (*credential vending*), or you configure your own storage secret.
 
-This page lists every supported method for both planes, what each is for, and which ones belong in production. Credentials are managed through the [Secrets manager](./secrets_manager.md); see [`CREATE SECRET`](../sql/statements/create_secret/index.md) for the statement itself.
+This page lists every supported method for both planes, what each is for, and which ones belong in production. Credentials are managed through the [Secrets manager](./secrets_manager.md); see [`CREATE SECRET`](../reference/sql/statements/create-secret.md) for the statement itself.
 
 ## Which method should I use?
 

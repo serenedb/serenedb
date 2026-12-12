@@ -24,11 +24,11 @@ The form of a literal decides its type:
 | [Typed constant](#typed-constants) | `DATE '2024-03-15'` | The type before the quotes |
 | [Bytes and bits](../../reference/sql/types/binary.md) | `X'1F2E'`, `B'101'` | `BYTEA`, `BIT` |
 
-Values of nested types are built from other values. `[1, 2]` is a [list](./list.md), `{'width': 30}` a [struct](./struct.md) and `MAP {'width': 30}` a [map](./map.md).
+Values of nested types are built from other values. `[1, 2]` is a [list](./list.md), `{'width': 30}` a [struct](./struct.md) and `MAP {'width': 30}` a [map](../../reference/sql/types/map.md).
 
 ## NULL {#null-literals}
 
-The keyword `NULL` stands for a missing value. It converts to every type on its own, so the same `NULL` fits a number, a text or a date column. [NULL values](./nulls.md) describes how comparisons, functions and sorts treat it.
+The keyword `NULL` stands for a missing value. It converts to every type on its own, so the same `NULL` fits a number, a text or a date column. [NULL values](../../reference/sql/types/nulls.md) describes how comparisons, functions and sorts treat it.
 
 ## Integer literals {#integer-literals}
 
@@ -41,7 +41,7 @@ Digits without a decimal point are an integer literal. Its type is the first of 
 | `HUGEINT` | 170141183460469231731687303715884105727 |
 | `UHUGEINT` | 340282366920938463463374607431768211455 |
 
-A larger number is a [`BIGNUM`](./numeric.md#variable-length-integers). Selecting it fails with `Type 'BIGNUM' is not supported`, so cast it to `TEXT` in the `SELECT` list.
+A larger number is a [`BIGNUM`](../../reference/sql/types/numeric.md#variable-length-integers). Selecting it fails with `Type 'BIGNUM' is not supported`, so cast it to `TEXT` in the `SELECT` list.
 
 Next to a value of another integer type, the literal takes that type when the type can hold it. `stock` is a `SMALLINT` column, so `stock + 1` is a `SMALLINT`. `100000` is too large for a `SMALLINT` and makes the result an `INTEGER`:
 
@@ -71,11 +71,11 @@ A prefix, underscores and leading zeros only change how a number is written: `0x
 
 ## Decimal numbers and exponents {#other-numeric-literals}
 
-A number with a decimal point is a [`DECIMAL`](./numeric.md#fixed-point-decimals) that has the digits as written. The digits before the point or after it can be left out:
+A number with a decimal point is a [`DECIMAL`](../../reference/sql/types/numeric.md#fixed-point-decimals) that has the digits as written. The digits before the point or after it can be left out:
 
 <SqlLogicTest id="sql/data_types/literal_types/decimals" />
 
-An `e` or `E` and an integer after a number multiply it by a power of ten. `1.5e3` is 1.5 times 1000, and `25E-2` is 25 divided by 100. Such a number is a [`DOUBLE`](./numeric.md#floating-point-types):
+An `e` or `E` and an integer after a number multiply it by a power of ten. `1.5e3` is 1.5 times 1000, and `25E-2` is 25 divided by 100. Such a number is a [`DOUBLE`](../../reference/sql/types/numeric.md#floating-point-types):
 
 <SqlLogicTest id="sql/data_types/literal_types/exponents" />
 

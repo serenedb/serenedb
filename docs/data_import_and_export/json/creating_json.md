@@ -46,7 +46,7 @@ A query can also build each document itself, with the functions below. These CSV
 {"customer":"Ben","total":45.25}
 ```
 
-`COPY` writes the file on the server, which takes a superuser or a member of [`pg_write_server_files`](../../security/privileges.md#server-files-and-urls). The psql command `\copy` writes it on your own computer and needs no such role:
+`COPY` writes the file on the server, which takes a superuser or a member of [`pg_write_server_files`](../../operate/security/privileges.md#server-files-and-urls). The psql command `\copy` writes it on your own computer and needs no such role:
 
 ```text
 \copy orders TO 'orders.json' (FORMAT json)
@@ -56,7 +56,7 @@ A query can also build each document itself, with the functions below. These CSV
 
 ## Functions that create JSON {#json-creation-functions}
 
-All of these functions return a value of the type [`JSON`](json_type.md):
+All of these functions return a value of the type [`JSON`](../../reference/sql/types/json.md):
 
 | Function | Result |
 |---|---|
@@ -69,7 +69,7 @@ All of these functions return a value of the type [`JSON`](json_type.md):
 | `json_object_agg(key, value)` | An object with a key and a value from each row. |
 | `json_merge_patch(json, json, ...)` | One document made from several. |
 
-PostgreSQL's `jsonb_build_object` and `jsonb_agg` don't exist in SereneDB, where [`JSON` and `JSONB` are the same type](json_type.md#json-vs-jsonb). The SQL-standard form `json_object('id' VALUE 7)` isn't supported either.
+PostgreSQL's `jsonb_build_object` and `jsonb_agg` don't exist in SereneDB, where [`JSON` and `JSONB` are the same type](../../reference/sql/types/json.md#json-vs-jsonb). The SQL-standard form `json_object('id' VALUE 7)` isn't supported either.
 
 ## Convert a value to JSON with to_json {#to-json}
 
@@ -129,6 +129,6 @@ Nested objects merge the same way. With more than two documents, the function ap
 
 ## See also
 
-- [JSON and JSONB data types](json_type.md): which values are valid, and how they compare and cast.
+- [JSON and JSONB data types](../../reference/sql/types/json.md): which values are valid, and how they compare and cast.
 - [JSON Functions](json_functions.md): read fields and turn JSON into rows.
 - [JSON files](../../data/formats/json.md): read, load and write JSON files.

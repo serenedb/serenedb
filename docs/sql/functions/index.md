@@ -19,7 +19,7 @@ import DocCallout from "@site/src/components/DocCallout";
 
 ## Function Chaining via the Dot Operator
 
-SereneDB supports the dot syntax for function chaining. This allows the function call `fn(arg1, arg2, arg3, ...)` to be rewritten as `arg1.fn(arg2, arg3, ...)`. For example, take the following use of the [`replace` function](../../sql/functions/text.md#replacestring-source-target):
+SereneDB supports the dot syntax for function chaining. This allows the function call `fn(arg1, arg2, arg3, ...)` to be rewritten as `arg1.fn(arg2, arg3, ...)`. For example, take the following use of the [`replace` function](../../reference/sql/functions/text.md#replacestring-source-target):
 
 <SqlLogicTest id="sql/functions/index/example_001" />
 

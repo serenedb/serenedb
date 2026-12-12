@@ -178,7 +178,7 @@ A cast to `TIMESTAMPTZ` applies a time zone offset that the text holds, such as 
 
 The words `epoch`, `infinity` and `-infinity` cast to dates and timestamps. The words `now` and `today` don't: use `now()` and `current_date`.
 
-To read text in another format, use [`strptime`](../../../sql/functions/dateformat.md) with a format string, or [`to_date`](../../../sql/functions/dateformat.md#to_datetext-format):
+To read text in another format, use [`strptime`](../functions/date-formatting.md) with a format string, or [`to_date`](../functions/date-formatting.md#to_datetext-format):
 
 <SqlLogicTest id="reference/sql/expressions/casting/strptime" />
 
@@ -196,7 +196,7 @@ Casts between `TIMESTAMPTZ` and the types without a time zone use the [`TimeZone
 
 ### To TEXT
 
-Values of every type cast to [`TEXT`](../../../sql/data_types/text.md). Each type has its own text form, and casting the text back to the type gives the same value:
+Values of every type cast to [`TEXT`](../types/text.md). Each type has its own text form, and casting the text back to the type gives the same value:
 
 <SqlLogicTest id="reference/sql/expressions/casting/to_text" />
 
@@ -204,7 +204,7 @@ Values of every type cast to [`TEXT`](../../../sql/data_types/text.md). Each typ
 
 The length in `VARCHAR(n)` has no effect, so the cast keeps the whole text.
 
-[`serenedb shell`](../../../clients/serened-shell.md) displays each value in its `TEXT` form:
+[`serenedb shell`](../../cli/serenedb-shell.md) displays each value in its `TEXT` form:
 
 ```sh
 serenedb shell -c "SELECT [1, 2, 3] AS list, {'id': 7} AS struct, TRUE AS flag;"
@@ -259,7 +259,7 @@ The value and the target type need at least one field in common. A cast between 
 
 ### Unions
 
-Casts to and from `UNION` types follow the rules in [UNION type](../../../sql/data_types/union.md#union-casts).
+Casts to and from `UNION` types follow the rules in [UNION type](../types/union.md#union-casts).
 
 ### Object names
 
@@ -267,7 +267,7 @@ Text casts to an object identifier type, such as `REGCLASS` for a table or `REGT
 
 <SqlLogicTest id="reference/sql/expressions/casting/object_names" />
 
-[Data type compatibility](../../../compatibility/data-type-compatibility.md) lists the object identifier types.
+[Data type compatibility](../../postgresql-compatibility/data-types.md) lists the object identifier types.
 
 ## Implicit casts {#implicit-casting}
 
@@ -385,11 +385,11 @@ The fields of nested structs combine the same way, at every level:
 
 <SqlLogicTest id="reference/sql/expressions/casting/cast_to_type_model" />
 
-In a [macro](../../../sql/statements/create_macro/index.md), it keeps a result in the type of an argument:
+In a [macro](../statements/create-macro.md), it keeps a result in the type of an argument:
 
 <SqlLogicTest id="reference/sql/expressions/casting/cast_to_type" />
 
-A `CASE` returns one type from all of its branches. In a macro that takes values of several types, `cast_to_type` casts the result of a branch back to the type of the argument. This macro adds a number to the `INTEGER` columns of a table and keeps the other columns as they are. [`COLUMNS(*)`](../../../sql/expressions/star/index.md#columns-expression) applies it to each column:
+A `CASE` returns one type from all of its branches. In a macro that takes values of several types, `cast_to_type` casts the result of a branch back to the type of the argument. This macro adds a number to the `INTEGER` columns of a table and keeps the other columns as they are. [`COLUMNS(*)`](./star.md#columns-expression) applies it to each column:
 
 <SqlLogicTest id="reference/sql/expressions/casting/cast_to_type_case" />
 

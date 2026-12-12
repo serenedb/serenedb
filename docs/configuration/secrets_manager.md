@@ -25,7 +25,7 @@ Secrets belong to the server and work in all of its databases and sessions. Only
 | `s3` | Amazon S3 and services with an S3-compatible API | [Object storage](../data/object-storage/index.md), [AWS credentials](aws_credentials.md) |
 | `r2` | Cloudflare R2 | [Cloudflare R2](../data/object-storage/index.md#cloudflare-r2) |
 | `gcs` | Google Cloud Storage | [Google Cloud credentials](google_cloud_credentials.md) |
-| `azure` | Azure Blob Storage | [Azure credentials](azure_credentials.md) |
+| `azure` | Azure Blob Storage | [Azure credentials](../data/object-storage/azure.md) |
 | `aws` | AWS: serves the `s3://`, `r2://` and `gcs://` paths that no secret of their own type matches, and Iceberg catalogs that take an `s3` secret. Its options are those of `s3`, except `SSE_C_KEY`. | [AWS credentials](aws_credentials.md) |
 | `iceberg` | Iceberg REST catalogs | [Iceberg catalog authentication](iceberg_authentication.md) |
 | `http` | `http://` and `https://` URLs | [HTTP secrets](#http-secrets) |
@@ -43,7 +43,7 @@ Secrets belong to the server and work in all of its databases and sessions. Only
 
 ## Create a secret {#creating-a-secret}
 
-[`CREATE SECRET`](../sql/statements/create_secret/index.md) fails when the name is taken. To change a secret, for example to rotate its key, replace it and give all of its options again:
+[`CREATE SECRET`](../reference/sql/statements/create-secret.md) fails when the name is taken. To change a secret, for example to rotate its key, replace it and give all of its options again:
 
 <SqlLogicTest id="configuration/secrets_manager/replace" />
 
@@ -60,7 +60,7 @@ The next query uses the second key, also when it reads through a view. `CREATE S
 
 | Type | Providers | Values |
 |---|---|---|
-| `azure` | `service_principal`, `managed_identity`, `credential_chain`, `access_token` | See [Azure credentials](azure_credentials.md#which-credential-should-i-use) |
+| `azure` | `service_principal`, `managed_identity`, `credential_chain`, `access_token` | See [Azure credentials](../data/object-storage/azure.md#which-credential-should-i-use) |
 | `iceberg` | `google` | See [Google service account key](iceberg_authentication.md#google-service-account-key) |
 | `http` | `env` | The proxy from the server's environment variables `HTTP_PROXY`, `HTTP_PROXY_USERNAME` and `HTTP_PROXY_PASSWORD` |
 
@@ -90,13 +90,13 @@ A secret is temporary by default: the server keeps it in memory and forgets it w
     Persistent secrets are stored unencrypted in the server's files. Anyone who can read these files or a backup of them can read the credentials. That includes the members of <code>pg_read_server_files</code>, who can read server files with SQL.
 </DocCallout>
 
-Tables and indexes in an object store need a persistent secret: see [Object store credentials](index_storage.md#object-store-credentials). So does a [foreign server](#postgres-secrets) that names a secret.
+Tables and indexes in an object store need a persistent secret: see [Object store credentials](../operate/storage.md#object-store-credentials). So does a [foreign server](#postgres-secrets) that names a secret.
 
 `CREATE OR REPLACE PERSISTENT SECRET` replaces a persistent secret. Without the word `PERSISTENT`, the statement creates a temporary secret with the same name beside it.
 
 ## List secrets {#listing-secrets}
 
-[`sdb_secrets()`](../sql/functions/metadata.md#sdb_secrets) lists the secrets of the server:
+[`sdb_secrets()`](../reference/system-catalogs/sdb-functions.md#sdb_secrets) lists the secrets of the server:
 
 <SqlLogicTest id="configuration/secrets_manager/list" />
 
@@ -125,7 +125,7 @@ Only a superuser can call `sdb_secrets()` and `which_secret`. Other roles get an
 
 ## Drop a secret {#deleting-secrets}
 
-[`DROP SECRET`](../sql/statements/create_secret/index.md#syntax-for-drop-secret) removes a secret. It fails when there is no secret with this name, unless you write `DROP SECRET IF EXISTS`:
+[`DROP SECRET`](../reference/sql/statements/create-secret.md#syntax-for-drop-secret) removes a secret. It fails when there is no secret with this name, unless you write `DROP SECRET IF EXISTS`:
 
 <SqlLogicTest id="configuration/secrets_manager/drop" />
 
@@ -135,15 +135,15 @@ When a temporary and a persistent secret have the same name, say which one to dr
 
 ## Who uses secrets {#who-uses-secrets}
 
-Files and URLs are read and written with secrets only for a superuser. The requests of other roles go out without secrets, also when the role may [read or write server files](../security/privileges.md#server-files-and-urls). After `SET ROLE`, the role that it names counts:
+Files and URLs are read and written with secrets only for a superuser. The requests of other roles go out without secrets, also when the role may [read or write server files](../operate/security/privileges.md#server-files-and-urls). After `SET ROLE`, the role that it names counts:
 
 | Statement | Secrets it uses |
 |---|---|
 | A query or a `COPY` | All for a superuser, none for another role |
-| A query on a view | Those of the view's owner. With [`security_invoker`](../sql/statements/create_view/index.md#give-access-through-a-view), those of the role that runs the query |
-| An SQL function | Those of the role that calls it. With [`SECURITY DEFINER`](../sql/statements/create_macro/index.md#sql-functions), those of the function's owner |
-| A query on a [foreign server](../sql/statements/create_server/index.md) | Those of the server's owner |
-| An AI function | For every role, the [default secret of the server](../sql/functions/ai.md#default-secret). Another secret only for a superuser |
+| A query on a view | Those of the view's owner. With [`security_invoker`](../reference/sql/statements/create-view.md#give-access-through-a-view), those of the role that runs the query |
+| An SQL function | Those of the role that calls it. With [`SECURITY DEFINER`](../reference/sql/statements/create-macro.md#sql-functions), those of the function's owner |
+| A query on a [foreign server](../reference/sql/statements/create-server.md) | Those of the server's owner |
+| An AI function | For every role, the [default secret of the server](../reference/sql/functions/ai.md#default-secret). Another secret only for a superuser |
 
 To share private files without sharing the key, a superuser creates a view over them and grants `SELECT` on it: see [Who can read and write](../data/object-storage/index.md#who-can-read-and-write).
 
@@ -196,7 +196,7 @@ A `clickhouse` secret holds the [connection options](../integrations/databases/c
 
 <SqlLogicTest id="configuration/secrets_manager/clickhouse" />
 
-This secret has no name, so it fills in every option that a ClickHouse `ATTACH` or a [`clickhouse_fdw` server](../sql/statements/create_server/index.md) leaves out:
+This secret has no name, so it fills in every option that a ClickHouse `ATTACH` or a [`clickhouse_fdw` server](../reference/sql/statements/create-server.md) leaves out:
 
 ```sql
 ATTACH 'database=events' AS analytics (TYPE clickhouse);
@@ -206,12 +206,12 @@ A connection string in URI form takes nothing from the secret. To use a secret w
 
 ## AI provider secrets {#ai-secrets}
 
-An `openai` or `typesafe` secret holds the API key, the address and the default model of an AI provider. [Providers](../sql/functions/ai.md#providers) lists the options and shows examples.
+An `openai` or `typesafe` secret holds the API key, the address and the default model of an AI provider. [Providers](../reference/sql/functions/ai.md#providers) lists the options and shows examples.
 
 `CREATE SECRET` accepts any address in `BASE_URL`. The AI functions refuse one that doesn't start with `https://`, unless its host is local (`localhost`, `127.0.0.0/8` or `[::1]`) or a superuser turns on `sdb_ai_allow_insecure_endpoint`.
 
 ## See also
 
-- [CREATE SECRET](../sql/statements/create_secret/index.md): the syntax of both statements.
+- [CREATE SECRET](../reference/sql/statements/create-secret.md): the syntax of both statements.
 - [Object storage](../data/object-storage/index.md): secrets for S3 and the services like it, with all of their options.
-- [Privileges](../security/privileges.md): what roles without superuser rights may do.
+- [Privileges](../operate/security/privileges.md): what roles without superuser rights may do.

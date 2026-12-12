@@ -56,5 +56,5 @@ An external-data index holds a snapshot of the files. When they change, refresh 
 
 - [Working with Parquet](../../data/formats/parquet.md)
 - [CREATE INDEX](../../sql/statements/create_index/index.md)
-- [CREATE TEXT SEARCH DICTIONARY](../../sql/statements/create_text_search_dictionary/index.md)
-- [COPY](../../sql/statements/copy/index.md)
+- [CREATE TEXT SEARCH DICTIONARY](../../reference/sql/statements/create-text-search-dictionary/index.md)
+- [COPY](../../reference/sql/statements/copy.md)

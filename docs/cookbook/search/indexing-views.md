@@ -9,7 +9,7 @@ import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
 # Indexing Views
 
-An [inverted index](../../sql/indexes/inverted/index.md) in SereneDB is a named relation, and you can build it on a [view](../../sql/indexes/inverted/views.md) just as easily as on a table. That is the hook for searching anything a view can express: a projection of a table, a join, a union or a pile of [Parquet and CSV files](./indexing-external-data.md). You point the index at the view and query the index relation, and every search feature works the same as on a table.
+An [inverted index](../../search/index.md) in SereneDB is a named relation, and you can build it on a [view](../../sql/indexes/inverted/views.md) just as easily as on a table. That is the hook for searching anything a view can express: a projection of a table, a join, a union or a pile of [Parquet and CSV files](./indexing-external-data.md). You point the index at the view and query the index relation, and every search feature works the same as on a table.
 
 <details>
 <summary>Schema and sample data</summary>
@@ -20,13 +20,13 @@ An [inverted index](../../sql/indexes/inverted/index.md) in SereneDB is a named 
 
 ## Index a view and search it
 
-Build the index on the view with `CREATE INDEX ... ON v_docs USING inverted(...)`, then query the index relation `v_docs_idx`. Full-text `@@` and [BM25](./ranking.md) ranking work exactly as they do on a table-backed index. The view here reads a table, so the index [`INCLUDE`s](../../sql/indexes/inverted/views.md#include-columns) the columns the queries return; over [files](./indexing-external-data.md) the columns it does not store are read live from the source instead.
+Build the index on the view with `CREATE INDEX ... ON v_docs USING inverted(...)`, then query the index relation `v_docs_idx`. Full-text `@@` and [BM25](../../search/bm25-vs-tf-idf.md) ranking work exactly as they do on a table-backed index. The view here reads a table, so the index [`INCLUDE`s](../../sql/indexes/inverted/views.md#include-columns) the columns the queries return; over [files](./indexing-external-data.md) the columns it does not store are read live from the source instead.
 
 <SqlLogicTest id="cookbook/search/indexing-views/example_001" />
 
 ## Facet through it
 
-`GROUP BY` and the [`ts_dict_*`](../../sql/functions/search/term-dictionary.md) aggregates read that same index, so faceting a search over a view is no different from faceting one over a table.
+`GROUP BY` and the [`ts_dict_*`](../../reference/sql/functions/search/term-dictionary.md) aggregates read that same index, so faceting a search over a view is no different from faceting one over a table.
 
 <SqlLogicTest id="cookbook/search/indexing-views/example_002" />
 
@@ -44,4 +44,4 @@ SereneDB has no `MATERIALIZED VIEW`. You do not need one here: an index on a vie
 
 - [Indexing Views](../../sql/indexes/inverted/views.md): the reference on building an index over a view, including which views read columns live from their source
 - [Indexing External Data](./indexing-external-data.md): the real payoff, an index over a view of Parquet, CSV or S3 files
-- [Migrating from Elasticsearch](../../sql/indexes/inverted/migrating-from-elasticsearch.md): where index aliases map to views
+- [Migrating from Elasticsearch](../../get-started/migration/elasticsearch.md): where index aliases map to views

@@ -12,13 +12,13 @@ split: page
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 import DocCallout from "@site/src/components/DocCallout";
 
-This page helps you choose a machine for SereneDB and prepare its operating system. [Installation](../../installation/index.md#system-requirements) lists the minimum requirements.
+This page helps you choose a machine for SereneDB and prepare its operating system. [Installation](../../get-started/install/index.md#system-requirements) lists the minimum requirements.
 
 <a id="hardware-configuration"></a>
 
 ## CPU
 
-SereneDB runs on x86-64 (AMD64) and ARM64 (AArch64) processors and is fast on both. The [CPU requirements](../../installation/index.md#cpu) name the oldest models that work. A query runs on several cores at once, so more cores shorten large scans, aggregations and index builds.
+SereneDB runs on x86-64 (AMD64) and ARM64 (AArch64) processors and is fast on both. The [CPU requirements](../../get-started/install/index.md#cpu) name the oldest models that work. A query runs on several cores at once, so more cores shorten large scans, aggregations and index builds.
 
 ## Memory {#memory}
 
@@ -57,7 +57,7 @@ Use SSD or NVMe disks. Hard disks work, but they are slow, especially for writes
 
 <DocCallout type="attention">
 
-SereneDB adds checksums to the write-ahead log and to the metadata of its data files. The rows and index entries themselves have none, so damage by a faulty disk [can go unnoticed](../../releases/storage-compatibility.md). A file system that verifies what it reads, such as ZFS or Btrfs, detects it. Keep [backups](../../operations/backup.md) in any case.
+SereneDB adds checksums to the write-ahead log and to the metadata of its data files. The rows and index entries themselves have none, so damage by a faulty disk [can go unnoticed](../../operate/upgrades.md). A file system that verifies what it reads, such as ZFS or Btrfs, detects it. Keep [backups](../../operate/backup.md) in any case.
 
 </DocCallout>
 
@@ -73,7 +73,7 @@ The disk with the server directory has to be reliable, and fast if you load data
 
 ## Object storage
 
-The files of tables and inverted indexes can live in an S3 bucket, an S3-compatible store or an Azure Blob Storage container ([Index Storage](../../configuration/index_storage.md)); the write-ahead log (WAL) stays on the local disk. A query reads index data from memory when the cache holds it and from the store otherwise:
+The files of tables and inverted indexes can live in an S3 bucket, an S3-compatible store or an Azure Blob Storage container ([Index Storage](../../operate/storage.md)); the write-ahead log (WAL) stays on the local disk. A query reads index data from memory when the cache holds it and from the store otherwise:
 
 * Run the server in the same region as the bucket or container: a query over uncached data waits for a few round trips to the store.
 * Give the cache memory (`memory_limit`) for the parts of the indexes that queries touch: it uses the memory queries leave free. A query over cached data runs about as fast as over local files.
@@ -84,15 +84,15 @@ The files of tables and inverted indexes can live in an S3 bucket, an S3-compati
 
 ## Linux
 
-Release builds of SereneDB run on any modern 64-bit Linux distribution. They are statically linked, so the version of the C library doesn't matter. If you have no preference, choose an Ubuntu LTS release, which SereneDB is tested on. On macOS and Windows, run SereneDB in [Docker](../../installation/docker.md).
+Release builds of SereneDB run on any modern 64-bit Linux distribution. They are statically linked, so the version of the C library doesn't matter. If you have no preference, choose an Ubuntu LTS release, which SereneDB is tested on. On macOS and Windows, run SereneDB in [Docker](../../get-started/install/docker.md).
 
 <a id="file-descriptors-and-memory-maps"></a>
 
 ### Open files
 
-SereneDB keeps many files open at once: the write-ahead log, the files of tables and [inverted indexes](../../sql/indexes/inverted/index.md), and the Parquet, CSV and JSON files that queries read. A limit that is too low shows up as `Too many open files` errors under load.
+SereneDB keeps many files open at once: the write-ahead log, the files of tables and [inverted indexes](../../search/index.md), and the Parquet, CSV and JSON files that queries read. A limit that is too low shows up as `Too many open files` errors under load.
 
-Linux has a soft limit, which a process can raise itself, and a hard limit, which only an administrator can raise. At startup, `serened` raises its soft limit to 65535, or to the hard limit if that is lower. The service of the `.deb` package sets a higher limit (`LimitNOFILE=131072`). For a [shell-script](../../installation/shell-script.md) or [tarball](../../installation/tarball.md) install, raise it in the shell that starts the server:
+Linux has a soft limit, which a process can raise itself, and a hard limit, which only an administrator can raise. At startup, `serened` raises its soft limit to 65535, or to the hard limit if that is lower. The service of the `.deb` package sets a higher limit (`LimitNOFILE=131072`). For a [shell-script](../../get-started/install/shell-script.md) or [tarball](../../get-started/install/tarball.md) install, raise it in the shell that starts the server:
 
 ```sh
 ulimit -n 131072

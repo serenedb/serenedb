@@ -184,7 +184,7 @@ Each statement changes ClickHouse as it runs, and `ROLLBACK` doesn't undo the ch
 
 `CREATE VIEW` in a ClickHouse schema creates the view in ClickHouse, and ClickHouse runs its query. The query can read only tables of the same server. Drop such a view with `DROP TABLE`.
 
-SereneDB can't create indexes, sequences, types or functions in ClickHouse. To search ClickHouse data, build an inverted index on a SereneDB view over the table, as [External databases](../../sql/indexes/inverted/external-data.md#external-databases) shows.
+SereneDB can't create indexes, sequences, types or functions in ClickHouse. To search ClickHouse data, build an inverted index on a SereneDB view over the table, as [External databases](../../search/files-and-data-lakes.md#external-databases) shows.
 
 `clickhouse_execute` runs any other statement in ClickHouse. It takes a connection string and the statement, and only superusers can call it.
 

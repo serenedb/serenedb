@@ -241,7 +241,7 @@ The index holds a snapshot of the files. After files are added, changed or remov
 
 <SqlLogicTest id="data/formats/parquet/reindex" />
 
-[Indexing External Data](../../cookbook/search/indexing-external-data.md) and the [external data reference](../../sql/indexes/inverted/external-data.md) cover phrase queries and filters. They also cover automatic refresh and indexes over S3.
+[Indexing External Data](../../search/files-and-data-lakes.md) and the [external data reference](../../search/files-and-data-lakes.md) cover phrase queries and filters. They also cover automatic refresh and indexes over S3.
 
 The same index can also hold an embedding column from the Parquet file, for nearest-neighbor and hybrid search next to BM25. Cast the column to a fixed-size array such as `FLOAT[384]` in the view, because Parquet stores it as a list; see [Vector Search](../../search/vector-search.md) and [Hybrid Search](../../search/hybrid-search.md).
 
@@ -485,4 +485,4 @@ No. A single SQL query in SereneDB reads a Parquet file on disk, in S3 or over H
 - [`COPY`](../../reference/sql/statements/copy.md)
 - [Multiple Files](../../data_import_and_export/multiple_files/overview.md)
 - [S3 Parquet Import](../object-storage/index.md)
-- [Indexing External Data](../../cookbook/search/indexing-external-data.md)
+- [Indexing External Data](../../search/files-and-data-lakes.md)

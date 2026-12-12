@@ -49,7 +49,7 @@ Examples demonstrating SereneDB's full-text search capabilities using inverted i
 | [Searching JSON](../json.md) | Full-text and range queries over nested JSON fields |
 | [Computed Values](./indexing/computed-values.md) | Index expressions and generated columns, then query them |
 | [Indexing Views](../views.md) | Build the index on a view to search projections, joins and files |
-| [Indexing External Data](../../cookbook/search/indexing-external-data.md) | Full-text search over Parquet/CSV files on S3 or local disk |
+| [Indexing External Data](../files-and-data-lakes.md) | Full-text search over Parquet/CSV files on S3 or local disk |
 | [Search over Iceberg](./indexing/iceberg.md) | Keep a search index over an Iceberg table that any engine writes to |
 
 These are task-oriented recipes. For the authoritative reference see [Inverted Index](../index.md), [Full-Text Search](../full-text-search.md) and [Full-Text Search Functions](../../reference/sql/functions/search/full-text.md).

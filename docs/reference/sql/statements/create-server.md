@@ -314,4 +314,4 @@ The `USAGE` check is enforced wherever the server is referenced, including from 
 - [`ATTACH` and `DETACH`](./attach.md) — the alternative that lasts until `DETACH` or a restart
 - [`GRANT`](./grant.md) · [`REVOKE`](./revoke.md) · [Privileges](../../../operate/security/privileges.md)
 - [Query other databases](../../../integrations/databases/index.md), with the pages on [PostgreSQL](../../../integrations/databases/postgresql.md) and [ClickHouse](../../../integrations/databases/clickhouse.md)
-- [Indexing External Data](../../../sql/indexes/inverted/external-data.md) — building a search index over a foreign server's tables
+- [Indexing External Data](../../../search/files-and-data-lakes.md) — building a search index over a foreign server's tables

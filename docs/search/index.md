@@ -124,11 +124,11 @@ See [What to Index](./what-to-index.md) for choosing indexed vs. `INCLUDE`d colu
 An inverted index can be built over a base **table** or a **view**:
 
 - **Tables** need no `PRIMARY KEY`: the index is part of the table and changes with it, transaction by transaction.
-- **Views** let you index data the database does not own a primary copy of — including [external Parquet/CSV/JSON files](../sql/indexes/inverted/external-data.md) on disk or S3. A view-backed index holds a snapshot of its source that `REINDEX INDEX` or the `reindex_interval` option refreshes; see [Refreshing the index](./views.md#refreshing-the-index).
+- **Views** let you index data the database does not own a primary copy of — including [external Parquet/CSV/JSON files](./files-and-data-lakes.md) on disk or S3. A view-backed index holds a snapshot of its source that `REINDEX INDEX` or the `reindex_interval` option refreshes; see [Refreshing the index](./views.md#refreshing-the-index).
 
 <SqlLogicTest id="search/index/example_005" />
 
-See [Indexing Views](./views.md) and [Indexing External Data](../sql/indexes/inverted/external-data.md).
+See [Indexing Views](./views.md) and [Indexing External Data](./files-and-data-lakes.md).
 
 ## Lifecycle
 
@@ -144,6 +144,6 @@ An inverted index on a table is **transactional**: it changes in the same transa
 
 - [Text Analysis](./text-analysis.md) · [What to Index](./what-to-index.md)
 - [Full-Text Search](./full-text-search.md) · [Ranking](./relevance.md) · [Vector Search](./vector-search.md) · [Hybrid Search](./hybrid-search.md) · [Geospatial Search](./geospatial-search.md)
-- [Indexing Views](./views.md) · [Indexing External Data](../sql/indexes/inverted/external-data.md) · [Maintenance & Introspection](./visibility-and-maintenance.md)
+- [Indexing Views](./views.md) · [Indexing External Data](./files-and-data-lakes.md) · [Maintenance & Introspection](./visibility-and-maintenance.md)
 - [`CREATE INDEX … USING inverted`](../sql/statements/create_index/inverted.md) — full syntax reference
 - [Migrating from Elasticsearch](../get-started/migration/elasticsearch.md) · [Search cookbook](./recipes/index.md)

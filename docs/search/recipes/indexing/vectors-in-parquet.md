@@ -10,7 +10,7 @@ split: page
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-SereneDB runs nearest-neighbor and hybrid search over embeddings stored in Parquet files without loading the rows into a table. You expose the files through a view over `read_parquet`, index the view with an [inverted index](../../../sql/indexes/inverted/external-data.md) that holds a vector column, and order by the distance to a query vector. Every query runs from `psql` or any Postgres driver.
+SereneDB runs nearest-neighbor and hybrid search over embeddings stored in Parquet files without loading the rows into a table. You expose the files through a view over `read_parquet`, index the view with an [inverted index](../../files-and-data-lakes.md) that holds a vector column, and order by the distance to a query vector. Every query runs from `psql` or any Postgres driver.
 
 Tested with SereneDB 26.11.2 on 2026-11-20.
 
@@ -136,9 +136,9 @@ The rows stay in the Parquet files, and SereneDB reads them through the view. Th
 ## Related pages
 
 - [Read and Write Parquet Files with SQL](../../../data/formats/parquet.md)
-- [Indexing External Data](../../../cookbook/search/indexing-external-data.md)
+- [Indexing External Data](../../files-and-data-lakes.md)
 - [Hybrid Search](../../hybrid-search.md)
 - [Reciprocal Rank Fusion](../ranking/reciprocal-rank-fusion.md)
 - [Vector Search reference](../../vector-search.md)
-- [External data reference](../../../sql/indexes/inverted/external-data.md)
+- [External data reference](../../files-and-data-lakes.md)
 - [AI Functions](../../../reference/sql/functions/ai.md)

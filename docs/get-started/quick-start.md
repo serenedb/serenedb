@@ -70,7 +70,7 @@ SereneDB reads Parquet, CSV and JSON directly from [object storage](../data/obje
 
 <SqlLogicTest id="get-started/quick-start/example_001" hideResult />
 
-That is a real public dataset of films, read over the network in one statement. You can also skip loading and index files **in place** on S3 or disk: see [zero-ETL search over external data](../sql/indexes/inverted/external-data.md).
+That is a real public dataset of films, read over the network in one statement. You can also skip loading and index files **in place** on S3 or disk: see [zero-ETL search over external data](../search/files-and-data-lakes.md).
 
 The results on this page come from a smaller table of 12 films, so the numbers you get from the full dataset differ. To get the same results, or to work without network access, create that table instead of loading the dataset:
 
@@ -182,7 +182,7 @@ Query types:
 
 Going further:
 
-- [Indexing External Data](../sql/indexes/inverted/external-data.md) — search Parquet, CSV or Iceberg data without loading it
+- [Indexing External Data](../search/files-and-data-lakes.md) — search Parquet, CSV or Iceberg data without loading it
 - [S3 and S3-compatible storage](../data/object-storage/index.md) — read and write files in object storage
 - [Maintenance & Introspection](../search/visibility-and-maintenance.md) — flushing, compaction and inspecting indexes
 - [Migrating from Elasticsearch](./migration/elasticsearch.md) — feature mapping, including aggregations

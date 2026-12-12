@@ -12,7 +12,7 @@ split: headings
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 import DocCallout from "@site/src/components/DocCallout";
 
-An [inverted index](./index.md) can be built over a **view**, not just a base table. The index is a named relation: you point it at the view and query the index relation, and every search feature works the same as on a table. That is the hook for searching anything a view can express: a projection of a table, a join, a union or a pile of Parquet and CSV files. It is also how SereneDB searches data it does not own a primary copy of — most importantly [external files](../sql/indexes/inverted/external-data.md) (Parquet, CSV, JSON on disk or S3) exposed through a view.
+An [inverted index](./index.md) can be built over a **view**, not just a base table. The index is a named relation: you point it at the view and query the index relation, and every search feature works the same as on a table. That is the hook for searching anything a view can express: a projection of a table, a join, a union or a pile of Parquet and CSV files. It is also how SereneDB searches data it does not own a primary copy of — most importantly [external files](./files-and-data-lakes.md) (Parquet, CSV, JSON on disk or S3) exposed through a view.
 
 A view has no primary key of its own, so two things have to be resolved: a **row identity** (so each indexed document can be located again) and, when a query needs a column the index does not hold, a way to **fetch that column on demand**. SereneDB handles both through a *fast-path source*.
 
@@ -46,7 +46,7 @@ The next sections search a view over a table of documents.
 
 ### Index a view and search it
 
-Build the index on the view with `CREATE INDEX ... ON v_docs USING inverted(...)`, then query the index relation `v_docs_idx`. Full-text `@@` and [BM25](./bm25-vs-tf-idf.md) ranking work exactly as they do on a table-backed index. The view here reads a table, so the index [`INCLUDE`s](#include-columns) the columns the queries return; over [files](../sql/indexes/inverted/external-data.md) the columns it does not store are read live from the source instead.
+Build the index on the view with `CREATE INDEX ... ON v_docs USING inverted(...)`, then query the index relation `v_docs_idx`. Full-text `@@` and [BM25](./bm25-vs-tf-idf.md) ranking work exactly as they do on a table-backed index. The view here reads a table, so the index [`INCLUDE`s](#include-columns) the columns the queries return; over [files](./files-and-data-lakes.md) the columns it does not store are read live from the source instead.
 
 <SqlLogicTest id="search/views-examples/example_001" />
 
@@ -88,11 +88,11 @@ How the index derives a stable per-row identity depends on the view body:
 | Attached **ClickHouse** table | The engine's primary-key columns | `WITH (key_columns = '…')` |
 | Generic body (a SereneDB table, inline `VALUES`, `UNION ALL`, joins) | None; see [Generic views](#generic-views) | — |
 
-Row identity is always derived automatically — there is no `pk` index option. The only sources that accept an explicit key are [attached external databases](../sql/indexes/inverted/external-data.md#external-databases), via `key_columns`.
+Row identity is always derived automatically — there is no `pk` index option. The only sources that accept an explicit key are [attached external databases](./files-and-data-lakes.md#external-databases), via `key_columns`.
 
 ## Fast-path sources
 
-A **fast-path source** is a view body SereneDB recognizes well enough to both derive the row identity and re-read columns by it later. The recognized sources are: `read_parquet` / `read_arrow` / `read_csv` / `read_json` / `read_avro` / [`read_binary`](../data/formats/postgres-binary.md) (and their `*_auto` / `parquet_scan` / `read_ndjson` variants), `read_json_objects` / `read_json_objects_auto` / `read_ndjson_objects`, `read_text`, `read_blob`, `read_markdown` / `read_markdown_sections` / `read_markdown_blocks`, Iceberg tables and [attached PostgreSQL and ClickHouse tables](../sql/indexes/inverted/external-data.md#external-databases).
+A **fast-path source** is a view body SereneDB recognizes well enough to both derive the row identity and re-read columns by it later. The recognized sources are: `read_parquet` / `read_arrow` / `read_csv` / `read_json` / `read_avro` / [`read_binary`](../data/formats/postgres-binary.md) (and their `*_auto` / `parquet_scan` / `read_ndjson` variants), `read_json_objects` / `read_json_objects_auto` / `read_ndjson_objects`, `read_text`, `read_blob`, `read_markdown` / `read_markdown_sections` / `read_markdown_blocks`, Iceberg tables and [attached PostgreSQL and ClickHouse tables](./files-and-data-lakes.md#external-databases).
 
 The view body may shape the source and still qualify as fast-path:
 
@@ -143,7 +143,7 @@ Names in a view body are resolved each time the view is used — first in the vi
 
   Prefer the catalog to `iceberg_scan('⟨path⟩')`. A metadata-file path pins the view to that one snapshot, so a refresh never sees newer commits; a table-directory path needs a `version-hint.text` file, which catalog-managed tables usually do not have. The catalog always knows the current snapshot, and every refresh loads it.
 - **Parquet, CSV, JSON, Avro and text files** — give one path, and use a glob for a dataset that grows: a refresh then re-reads only the files that appeared, changed or disappeared.
-- **Attached PostgreSQL and ClickHouse** — matches are re-fetched by key; see [the default key](../sql/indexes/inverted/external-data.md#the-default-key) and when to [override it](../sql/indexes/inverted/external-data.md#overriding-the-key-with-key_columns).
+- **Attached PostgreSQL and ClickHouse** — matches are re-fetched by key; see [the default key](./files-and-data-lakes.md#the-default-key) and when to [override it](./files-and-data-lakes.md#overriding-the-key-with-key_columns).
 
 ## What runs without materialization
 
@@ -234,6 +234,6 @@ Between refreshes a view-backed index is a **static snapshot**: its postings are
 
 ## See also
 
-- [Indexing External Data](../sql/indexes/inverted/external-data.md) — Parquet/CSV/JSON on disk or S3, and attached PostgreSQL/ClickHouse; the real payoff of an index over a view
+- [Indexing External Data](./files-and-data-lakes.md) — Parquet/CSV/JSON on disk or S3, and attached PostgreSQL/ClickHouse; the real payoff of an index over a view
 - [Inverted Index](./index.md) — creating an index · [Full-Text Search](./full-text-search.md)
 - [CREATE INDEX … USING inverted](../sql/statements/create_index/inverted.md)

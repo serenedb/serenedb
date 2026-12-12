@@ -1,0 +1,202 @@
+statement ok
+CREATE TABLE Person(id BIGINT, name VARCHAR);
+
+
+statement ok
+INSERT INTO Person VALUES (1, 'a'), (2, 'b');
+
+
+statement ok
+CREATE TABLE Knows(src BIGINT, dst BIGINT);
+
+
+statement ok
+INSERT INTO Knows VALUES (1, 2);
+
+
+statement ok
+CREATE SCHEMA s1;
+
+
+statement ok
+CREATE SCHEMA "My Schema";
+
+
+statement ok
+CREATE PROPERTY GRAPH g VERTEX TABLES (Person KEY ("id") LABEL Node);
+
+
+statement error
+SELECT property_graph, graph_catalog, graph_schema FROM __duckpgq_internal WHERE property_graph = 'g';
+----
+db error: ERROR: Table with name __duckpgq_internal does not exist!
+Did you mean "pg_publication_rel"?
+
+
+statement error
+SELECT count(*) FROM (DESCRIBE PROPERTY GRAPH main.g);
+----
+db error: ERROR: syntax error at or near "GRAPH"
+
+
+statement error
+SELECT count(*) FROM (DESC PROPERTY GRAPH qualified_graph_names.main.g);
+----
+db error: ERROR: syntax error at or near "GRAPH"
+
+
+statement ok
+CREATE PROPERTY GRAPH s1.qg VERTEX TABLES (Person KEY ("id") LABEL Node);
+
+
+statement error
+SELECT property_graph, graph_catalog, graph_schema FROM __duckpgq_internal WHERE property_graph = 'qg';
+----
+db error: ERROR: Table with name __duckpgq_internal does not exist!
+Did you mean "pg_publication_rel"?
+
+
+statement error
+SELECT count(*) FROM GRAPH_TABLE (s1.qg MATCH (n:Node));
+----
+db error: ERROR: syntax error at or near ")"
+
+
+statement error
+SELECT count(*) FROM GRAPH_TABLE (qualified_graph_names.s1.qg MATCH (n:Node));
+----
+db error: ERROR: syntax error at or near ")"
+
+
+statement error
+SELECT count(*) FROM GRAPH_TABLE (qg MATCH (n:Node));
+----
+db error: ERROR: syntax error at or near ")"
+
+
+statement error
+SELECT count(*) FROM (SHOW PROPERTY GRAPH s1.qg);
+----
+db error: ERROR: syntax error at or near "GRAPH"
+
+
+statement error
+SELECT count(*) FROM (SUMMARIZE PROPERTY GRAPH s1.qg);
+----
+db error: ERROR: syntax error at or near "GRAPH"
+
+
+statement error
+SELECT count(*) FROM GRAPH_TABLE (main.qg MATCH (n:Node));
+----
+db error: ERROR: syntax error at or near ")"
+
+
+statement error
+DESCRIBE PROPERTY GRAPH main.qg;
+----
+db error: ERROR: syntax error at or near "GRAPH"
+
+
+statement error
+SUMMARIZE PROPERTY GRAPH memory.s1.qg;
+----
+db error: ERROR: syntax error at or near "GRAPH"
+
+
+statement error
+DROP PROPERTY GRAPH main.qg;
+----
+db error: ERROR: Property Graph with name qg does not exist!
+Did you mean "s1.qg"?
+
+
+statement ok
+DROP PROPERTY GRAPH IF EXISTS main.qg;
+
+
+statement error
+SELECT count(*) FROM (DESCRIBE PROPERTY GRAPH s1.qg);
+----
+db error: ERROR: syntax error at or near "GRAPH"
+
+
+statement error
+CREATE PROPERTY GRAPH nosuchschema.g2 VERTEX TABLES (Person KEY ("id"));
+----
+db error: ERROR: Schema with name nosuchschema does not exist!
+
+
+statement error
+CREATE PROPERTY GRAPH main.qg VERTEX TABLES (Person KEY ("id"));
+----
+db error: ERROR: Schema with name main does not exist!
+
+
+statement ok
+CREATE PROPERTY GRAPH "My Schema"."Q G" VERTEX TABLES (Person KEY ("id") LABEL Node);
+
+
+statement error
+SELECT count(*) FROM GRAPH_TABLE ("My Schema"."Q G" MATCH (n:Node));
+----
+db error: ERROR: syntax error at or near ")"
+
+
+statement error
+DESCRIBE PROPERTY GRAPH main."Q G";
+----
+db error: ERROR: syntax error at or near "GRAPH"
+
+
+statement ok
+CREATE PROPERTY GRAPH aliased VERTEX TABLES (Person AS p KEY ("id")) EDGE TABLES (Knows KEY ("src") SOURCE KEY (src) REFERENCES p (id) DESTINATION KEY (dst) REFERENCES p (id) LABEL knows);
+
+
+query
+SELECT a_id, b_id FROM GRAPH_TABLE (aliased MATCH (a:p)-[e:knows]->(b:p) COLUMNS (a.id AS a_id, b.id AS b_id));
+----
+a_id	b_id
+1	2
+
+
+statement error
+SELECT source_table, destination_table FROM __duckpgq_internal WHERE property_graph = 'aliased' AND NOT is_vertex_table;
+----
+db error: ERROR: Table with name __duckpgq_internal does not exist!
+Did you mean "pg_publication_rel"?
+
+
+statement error
+SELECT count(*) FROM GRAPH_TABLE (s1.qg MATCH (n:Node));
+----
+db error: ERROR: syntax error at or near ")"
+
+
+statement error
+SELECT count(*) FROM (DESCRIBE PROPERTY GRAPH "My Schema"."Q G");
+----
+db error: ERROR: syntax error at or near "GRAPH"
+
+
+statement error
+DESCRIBE PROPERTY GRAPH main.qg;
+----
+db error: ERROR: syntax error at or near "GRAPH"
+
+
+query
+SELECT a_id, b_id FROM GRAPH_TABLE (aliased MATCH (a:p)-[e:knows]->(b:p) COLUMNS (a.id AS a_id, b.id AS b_id));
+----
+a_id	b_id
+1	2
+
+
+statement ok
+DROP PROPERTY GRAPH s1.qg;
+
+
+statement error
+SELECT count(*) FROM GRAPH_TABLE (qg MATCH (n:Node));
+----
+db error: ERROR: syntax error at or near ")"

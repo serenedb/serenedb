@@ -1,0 +1,40 @@
+statement ok
+CREATE TABLE vdata(id TEXT PRIMARY KEY);
+
+
+statement ok
+CREATE VIEW v AS SELECT * FROM vdata;
+
+
+statement ok
+CREATE TABLE w(id TEXT PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE v_w(v_id TEXT, w_id TEXT);
+
+
+statement ok
+create view v_w_view as select * from v_w;
+
+
+statement ok
+CREATE PROPERTY GRAPH g1
+  VERTEX TABLES (v KEY ("id"), w)
+  EDGE TABLES (
+    v_w KEY ("v_id") SOURCE KEY (v_id) REFERENCES v (id)
+        DESTINATION KEY (w_id) REFERENCES w (id)
+    LABEL hasW
+  );
+
+
+statement error
+CREATE PROPERTY GRAPH g1
+  VERTEX TABLES (vdata, w)
+  EDGE TABLES (
+    v_w_view KEY ("v_id") SOURCE KEY (v_id) REFERENCES vdata (id)
+        DESTINATION KEY (w_id) REFERENCES w (id)
+    LABEL hasW
+  );
+----
+db error: ERROR: relation "g1" already exists

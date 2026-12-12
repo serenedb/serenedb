@@ -1,0 +1,210 @@
+skipif pg-wire-extended
+statement ok
+CREATE TABLE Student(id BIGINT, name VARCHAR);INSERT INTO Student VALUES (0, 'Daniel'), (1, 'Tavneet'), (2, 'Gabor'), (3, 'Peter'), (4, 'David');
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE TABLE Student(id BIGINT, name VARCHAR);
+
+
+onlyif pg-wire-extended
+statement ok
+INSERT INTO Student VALUES (0, 'Daniel'), (1, 'Tavneet'), (2, 'Gabor'), (3, 'Peter'), (4, 'David');
+
+
+skipif pg-wire-extended
+statement ok
+CREATE TABLE know(src BIGINT, dst BIGINT, createDate BIGINT);INSERT INTO know VALUES (0,1, 10), (0,2, 11), (0,3, 12), (3,0, 13), (1,2, 14), (1,3, 15), (2,3, 16), (4,3, 17);
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE TABLE know(src BIGINT, dst BIGINT, createDate BIGINT);
+
+
+onlyif pg-wire-extended
+statement ok
+INSERT INTO know VALUES (0,1, 10), (0,2, 11), (0,3, 12), (3,0, 13), (1,2, 14), (1,3, 15), (2,3, 16), (4,3, 17);
+
+
+statement ok
+CREATE PROPERTY GRAPH pg
+VERTEX TABLES (
+    Student KEY ("id")
+    )
+EDGE TABLES (
+    know KEY ("src")    SOURCE KEY ( src ) REFERENCES Student ( id )
+            DESTINATION KEY ( dst ) REFERENCES Student ( id )
+    );
+
+
+query
+FROM GRAPH_TABLE(pg MATCH (a:Student WHERE a.id = 0) COLUMNS (a.name))
+UNION ALL
+FROM GRAPH_TABLE(pg MATCH (a:Student WHERE a.id = 1) COLUMNS (a.name))
+ORDER BY name;
+----
+name
+Daniel
+Tavneet
+
+
+query
+FROM GRAPH_TABLE(pg MATCH (a:Student WHERE a.id = 0) COLUMNS (a.name))
+UNION
+FROM GRAPH_TABLE(pg MATCH (a:Student WHERE a.id = 0) COLUMNS (a.name))
+ORDER BY name;
+----
+name
+Daniel
+
+
+query
+FROM GRAPH_TABLE(pg MATCH (a:Student) COLUMNS (a.name))
+EXCEPT
+FROM GRAPH_TABLE(pg MATCH (a:Student WHERE a.id = 0) COLUMNS (a.name))
+ORDER BY name;
+----
+name
+David
+Gabor
+Peter
+Tavneet
+
+
+query
+FROM GRAPH_TABLE(pg MATCH (a:Student) COLUMNS (a.name))
+INTERSECT
+FROM GRAPH_TABLE(pg MATCH (a:Student WHERE a.id = 0) COLUMNS (a.name))
+ORDER BY name;
+----
+name
+Daniel
+
+
+query
+WITH cte AS (
+    FROM GRAPH_TABLE(pg MATCH (a:Student WHERE a.id = 0) COLUMNS (a.name))
+    UNION ALL
+    FROM GRAPH_TABLE(pg MATCH (a:Student WHERE a.id = 1) COLUMNS (a.name))
+)
+SELECT * FROM cte
+ORDER BY name;
+----
+name
+Daniel
+Tavneet
+
+
+query
+WITH friends AS (
+    FROM GRAPH_TABLE(pg
+        MATCH (a:Student WHERE a.name = 'Daniel')-[k:know]->(b:Student)
+        COLUMNS (b.name)
+    )
+)
+SELECT * FROM friends
+UNION ALL
+FROM GRAPH_TABLE(pg MATCH (a:Student WHERE a.id = 4) COLUMNS (a.name))
+ORDER BY name;
+----
+name
+David
+Gabor
+Peter
+Tavneet
+
+
+query
+WITH cte1 AS (
+    FROM GRAPH_TABLE(pg MATCH (a:Student WHERE a.id = 0) COLUMNS (a.id, a.name))
+),
+cte2 AS (
+    FROM GRAPH_TABLE(pg MATCH (a:Student WHERE a.id = 1) COLUMNS (a.id, a.name))
+)
+SELECT * FROM cte1
+UNION ALL
+SELECT * FROM cte2
+ORDER BY id;
+----
+id	name
+0	Daniel
+1	Tavneet
+
+
+statement ok
+CREATE TABLE Person(id VARCHAR PRIMARY KEY, name VARCHAR);
+
+
+statement ok
+INSERT INTO Person VALUES ('p1', 'Alice'), ('p2', 'Bob'), ('p3', 'Carol');
+
+
+statement ok
+CREATE TABLE Location(id VARCHAR PRIMARY KEY, city VARCHAR);
+
+
+statement ok
+INSERT INTO Location VALUES ('l1', 'Paris'), ('l2', 'Berlin');
+
+
+statement ok
+CREATE TABLE LivesIn(person_id VARCHAR, location_id VARCHAR);
+
+
+statement ok
+INSERT INTO LivesIn VALUES ('p1', 'l1'), ('p2', 'l1'), ('p3', 'l2');
+
+
+statement ok
+CREATE PROPERTY GRAPH rdf_pg
+VERTEX TABLES (Person, Location)
+EDGE TABLES (
+    LivesIn KEY ("person_id") SOURCE KEY (person_id) REFERENCES Person (id)
+            DESTINATION KEY (location_id) REFERENCES Location (id)
+    );
+
+
+query rowsort
+SELECT 'ex:' || addr AS addr, 'ex:Person' AS org, 'ex:' || p AS p, 'rdf:type' AS rel
+FROM GRAPH_TABLE(rdf_pg
+  MATCH (n0:Person)-[e0:LivesIn]->(n1:Location)
+  COLUMNS (n1.id AS addr, n0.id AS p, n1.city AS city)
+)
+WHERE city = 'Paris'
+UNION
+SELECT 'ex:' || addr AS addr, org AS org, 'ex:' || p AS p, 'ex:name' AS rel
+FROM GRAPH_TABLE(rdf_pg
+  MATCH (n0:Person)-[e0:LivesIn]->(n1:Location)
+  COLUMNS (n1.id AS addr, n0.name AS org, n0.id AS p, n1.city AS city)
+)
+WHERE city = 'Paris';
+----
+addr	org	p	rel
+ex:l1	Alice	ex:p1	ex:name
+ex:l1	Bob	ex:p2	ex:name
+ex:l1	ex:Person	ex:p1	rdf:type
+ex:l1	ex:Person	ex:p2	rdf:type
+
+
+query rowsort
+SELECT 'ex:' || addr AS addr, 'ex:Person' AS org, 'ex:' || p AS p, 'rdf:type' AS rel
+FROM GRAPH_TABLE(rdf_pg
+  MATCH (n0:Person)-[e0:LivesIn]->(n1:Location)
+  COLUMNS (n1.id AS addr, n0.id AS p, n1.city AS city)
+)
+WHERE city = 'Paris'
+UNION ALL
+SELECT 'ex:' || addr AS addr, org AS org, 'ex:' || p AS p, 'ex:name' AS rel
+FROM GRAPH_TABLE(rdf_pg
+  MATCH (n0:Person)-[e0:LivesIn]->(n1:Location)
+  COLUMNS (n1.id AS addr, n0.name AS org, n0.id AS p, n1.city AS city)
+)
+WHERE city = 'Paris';
+----
+addr	org	p	rel
+ex:l1	Alice	ex:p1	ex:name
+ex:l1	Bob	ex:p2	ex:name
+ex:l1	ex:Person	ex:p1	rdf:type
+ex:l1	ex:Person	ex:p2	rdf:type

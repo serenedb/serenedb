@@ -1,0 +1,45 @@
+statement ok
+CREATE TABLE Person (id BIGINT PRIMARY KEY, name VARCHAR);
+
+
+statement ok
+CREATE TABLE Knows (src BIGINT, dst BIGINT);
+
+
+statement ok
+INSERT INTO Person VALUES (1, 'a'), (2, 'b'), (3, 'c');
+
+
+statement ok
+INSERT INTO Knows VALUES (1, 2);
+
+
+statement ok
+CREATE PROPERTY GRAPH g
+VERTEX TABLES (Person)
+EDGE TABLES (Knows KEY ("src") SOURCE KEY (src) REFERENCES Person (id) DESTINATION KEY (dst) REFERENCES Person (id) LABEL friend);
+
+
+statement error
+FROM GRAPH_TABLE (g MATCH (p:Person)-[k:friend]->(q:Person) COLUMNS (P))
+----
+db error: ERROR: complex graph table column must specify an explicit column name
+
+
+statement error
+FROM GRAPH_TABLE (g MATCH (p:Person)-[k:friend]->(q:Person) COLUMNS (P.name, Q.ROWID AS r))
+----
+db error: ERROR: property "rowid" does not exist
+
+
+statement error
+FROM GRAPH_TABLE (g MATCH (p:Person)-[k:friend]->?(q:Person) COLUMNS (P.name AS pn, Q.name AS qn))
+----
+db error: ERROR: syntax error at or near "?"
+
+
+statement error
+FROM pagerank(g, Person, Knows);
+----
+db error: ERROR: Table Function with name pagerank does not exist!
+Did you mean "parquet_scan"?

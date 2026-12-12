@@ -1,0 +1,97 @@
+statement ok
+CREATE TABLE v(id BIGINT, name VARCHAR, kind INTEGER);
+
+
+statement ok
+CREATE TABLE e(src BIGINT, dst BIGINT);
+
+
+statement ok
+CREATE PROPERTY GRAPH incomplete;
+
+
+statement error
+CREATE PROPERTY GRAPH empty_graph VERTEX TABLES ();
+----
+db error: ERROR: syntax error at or near ")"
+
+
+statement error
+CREATE PROPERTY GRAPH bad_properties VERTEX TABLES (v KEY ("id") PROPERTIES (*));
+----
+db error: ERROR: property name required
+
+
+statement error
+CREATE PROPERTY GRAPH missing_destination VERTEX TABLES (v KEY ("id")) EDGE TABLES (e KEY ("src") SOURCE KEY (src) REFERENCES v (id));
+----
+db error: ERROR: syntax error at or near ")"
+
+
+statement error
+CREATE OR REPLACE PROPERTY GRAPH IF NOT EXISTS conflicts VERTEX TABLES (v KEY ("id"));
+----
+db error: ERROR: syntax error at or near "NOT"
+
+
+statement error
+CREATE PROPERTY GRAPH "" VERTEX TABLES (v KEY ("id"));
+----
+db error: ERROR: zero-length delimited identifier
+
+
+statement error
+CREATE PROPERTY GRAPH duplicate_label VERTEX TABLES (v KEY ("id") LABEL Person IN kind (Student, student));
+----
+db error: ERROR: syntax error at or near "IN"
+
+
+statement ok
+CREATE PROPERTY GRAPH duplicate_table_label VERTEX TABLES (v KEY ("id") LABEL Person, v AS other KEY ("id") LABEL person);
+
+
+statement error
+CREATE PROPERTY GRAPH missing_table VERTEX TABLES (does_not_exist);
+----
+db error: ERROR: Table with name does_not_exist does not exist!
+Did you mean "e"?
+
+
+statement error
+CREATE PROPERTY GRAPH missing_column VERTEX TABLES (v KEY ("id") PROPERTIES (does_not_exist));
+----
+db error: ERROR: Referenced column "does_not_exist" not found in FROM clause!
+Candidate bindings: "id"
+
+
+statement error
+CREATE PROPERTY GRAPH missing_except VERTEX TABLES (v KEY ("id") PROPERTIES ARE ALL COLUMNS EXCEPT (does_not_exist));
+----
+db error: ERROR: syntax error at or near "ARE"
+
+
+statement error
+CREATE PROPERTY GRAPH missing_vertex VERTEX TABLES (v KEY ("id")) EDGE TABLES (e KEY ("src") SOURCE KEY (src) REFERENCES absent (id) DESTINATION KEY (dst) REFERENCES v (id));
+----
+db error: ERROR: source vertex "absent" of edge "e" does not exist
+
+
+statement ok
+CREATE PROPERTY GRAPH existing_graph VERTEX TABLES (v KEY ("id"));
+
+
+statement error
+CREATE PROPERTY GRAPH existing_graph VERTEX TABLES (v KEY ("id"));
+----
+db error: ERROR: relation "existing_graph" already exists
+
+
+statement ok
+DROP PROPERTY GRAPH existing_graph;
+
+
+statement error
+DROP PROPERTY GRAPH existing_graph;
+----
+db error: ERROR: Property Graph with name existing_graph does not exist!
+Did you mean "duplicate_table_label"?

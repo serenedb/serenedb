@@ -1,0 +1,71 @@
+statement error
+FROM duckdb_constraints()
+----
+db error: ERROR: Table Function with name duckdb_constraints does not exist!
+Did you mean "sdb_constraints"?
+
+
+statement error
+SELECT
+      *,
+      regexp_extract(constraint_text, 'FOREIGN KEY \\(([a-zA-Z_0-9]+)\\) REFERENCES ([a-zA-Z_0-9]+)\\(([a-zA-Z_0-9]+)\\)', ['source', 'target', 'target_column']) AS name_extract
+    FROM duckdb_constraints()
+    WHERE constraint_type = 'FOREIGN KEY'
+----
+db error: ERROR: Table Function with name duckdb_constraints does not exist!
+Did you mean "sdb_constraints"?
+
+
+statement error
+SELECT
+    *,
+    name_extract['source'] AS source,
+    name_extract['target'] AS target,
+    name_extract['target_column'] AS target_column
+FROM (
+    SELECT
+      *,
+      regexp_extract(constraint_text, 'FOREIGN KEY \\(([a-zA-Z_0-9]+)\\) REFERENCES ([a-zA-Z_0-9]+)\\(([a-zA-Z_0-9]+)\\)', ['source', 'target', 'target_column']) AS name_extract
+    FROM duckdb_constraints()
+    WHERE constraint_type = 'FOREIGN KEY'
+);
+----
+db error: ERROR: Table Function with name duckdb_constraints does not exist!
+Did you mean "sdb_constraints"?
+
+
+statement error
+SELECT
+  f.database_name AS constraint_catalog,
+  f.schema_name AS constraint_schema,
+  CONCAT(f.source, '_', f.target, '_', f.target_column, '_fkey') AS constraint_name,
+  current_database() AS unique_constraint_catalog,
+  c.schema_name AS unique_constraint_schema,
+  CONCAT(c.table_name, '_', f.target_column, '_',
+        CASE WHEN c.constraint_type = 'UNIQUE' THEN 'key' ELSE 'pkey' END) AS unique_constraint_name,
+  'NONE' AS match_option,
+  'NO ACTION' AS update_rule,
+  'NO ACTION' AS delete_rule
+FROM duckdb_constraints() c
+JOIN (
+  SELECT
+    *,
+    name_extract['source'] AS source,
+    name_extract['target'] AS target,
+    name_extract['target_column'] AS target_column
+  FROM (
+    SELECT
+      *,
+      regexp_extract(constraint_text, 'FOREIGN KEY \\(([a-zA-Z_0-9]+)\\) REFERENCES ([a-zA-Z_0-9]+)\\(([a-zA-Z_0-9]+)\\)', ['source', 'target', 'target_column']) AS name_extract
+    FROM duckdb_constraints()
+    WHERE constraint_type = 'FOREIGN KEY'
+  )
+) f ON name_extract['target'] = c.table_name
+AND (c.constraint_type = 'UNIQUE' OR c.constraint_type = 'PRIMARY KEY');
+----
+db error: ERROR: Table Function with name duckdb_constraints does not exist!
+Did you mean "sdb_constraints"?
+
+
+statement ok
+FROM information_schema.tables;

@@ -1,6 +1,7 @@
 #include "iresearch/parser/query_node/delete_query_node.hpp"
-#include "iresearch/parser/keyword_helper.hpp"
-#include "iresearch/common/string_util.hpp"
+
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 
 namespace duckdb {
 
@@ -9,50 +10,17 @@ DeleteQueryNode::DeleteQueryNode() : QueryNode(QueryNodeType::DELETE_QUERY_NODE)
 
 string DeleteQueryNode::ToString() const {
 	if (is_truncate) {
-		string result = "TRUNCATE ";
-		if (truncate_group.empty()) {
-			result += table->ToString();
-		} else {
-			result += StringUtil::Join(truncate_group, ", ", [](const auto &target) { return target->ToString(); });
-		}
-		if (truncate_restart_identity) {
-			result += " RESTART IDENTITY";
-		}
-		if (truncate_cascade) {
-			result += " CASCADE";
-		}
-		return result;
+		return absl::StrCat("TRUNCATE ",
+		                    truncate_group.empty() ? table->ToString()
+		                                           : absl::StrJoin(truncate_group, ", ", ToStringFormatter()),
+		                    truncate_restart_identity ? " RESTART IDENTITY" : "", truncate_cascade ? " CASCADE" : "");
 	}
-	string result;
-	result = cte_map.ToString();
-	result += "DELETE FROM ";
-	result += table->ToString();
-	if (!using_clauses.empty()) {
-		result += " USING ";
-		for (idx_t i = 0; i < using_clauses.size(); i++) {
-			if (i > 0) {
-				result += ", ";
-			}
-			result += using_clauses[i]->ToString();
-		}
-	}
-	if (condition) {
-		result += " WHERE " + condition->ToString();
-	}
-	if (!returning_list.empty()) {
-		result += " RETURNING ";
-		for (idx_t i = 0; i < returning_list.size(); i++) {
-			if (i > 0) {
-				result += ", ";
-			}
-			auto col = returning_list[i]->ToString();
-			if (!returning_list[i]->GetAlias().empty()) {
-				col += StringUtil::Format(" AS %s", SQLIdentifier(returning_list[i]->GetAlias()));
-			}
-			result += col;
-		}
-	}
-	return result;
+	const bool has_using = !using_clauses.empty();
+	const bool has_returning = !returning_list.empty();
+	return absl::StrCat(cte_map.ToString(), "DELETE FROM ", table->ToString(), has_using ? " USING " : "",
+	                    absl::StrJoin(using_clauses, ", ", ToStringFormatter()), condition ? " WHERE " : "",
+	                    condition ? condition->ToString() : string(), has_returning ? " RETURNING " : "",
+	                    SelectListToString(returning_list));
 }
 
 bool DeleteQueryNode::Equals(const QueryNode *other_p) const {

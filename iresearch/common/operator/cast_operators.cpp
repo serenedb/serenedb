@@ -31,6 +31,8 @@
 #include "iresearch/common/serializer/binary_deserializer.hpp"
 #include "iresearch/common/serializer/memory_stream.hpp"
 
+#include <absl/strings/str_cat.h>
+
 #include <cctype>
 #include <cmath>
 #include <cstdlib>
@@ -53,7 +55,7 @@ ConversionException TryCast::UnimplementedErrorMessage(PhysicalType source, Phys
 }
 
 string TryCast::UnimplementedCastMessage(const LogicalType &source, const LogicalType &target) {
-	return StringUtil::Format("Unimplemented type for cast (%s -> %s)", source, target);
+	return absl::StrCat("Unimplemented type for cast (", source.ToString(), " -> ", target.ToString(), ")");
 }
 
 //===--------------------------------------------------------------------===//
@@ -1006,7 +1008,7 @@ bool TryCast::Operation(string_t input, double &result, bool strict) {
 template <>
 bool TryCastErrorMessageCommaSeparated::Operation(string_t input, float &result, CastParameters &parameters) {
 	if (!TryParseNumber(input, result, parameters.strict, ',')) {
-		HandleCastError::AssignError(StringUtil::Format("Could not cast string to float: \"%s\"", input.GetString()),
+		HandleCastError::AssignError(absl::StrCat("Could not cast string to float: \"", input.AsView(), "\""),
 		                             parameters);
 		return false;
 	}
@@ -1016,7 +1018,7 @@ bool TryCastErrorMessageCommaSeparated::Operation(string_t input, float &result,
 template <>
 bool TryCastErrorMessageCommaSeparated::Operation(string_t input, double &result, CastParameters &parameters) {
 	if (!TryParseNumber(input, result, parameters.strict, ',')) {
-		HandleCastError::AssignError(StringUtil::Format("Could not cast string to double: \"%s\"", input.GetString()),
+		HandleCastError::AssignError(absl::StrCat("Could not cast string to double: \"", input.AsView(), "\""),
 		                             parameters);
 		return false;
 	}
@@ -1155,7 +1157,7 @@ static DST CastTimestampPrecisionOperation(const SRC &input) {
 template <typename SRC, typename DST>
 static DST CastTimestampTargetOperation(const SRC &input) {
 	return CastTimestampOperation<SRC, DST>(
-	    input, StringUtil::Format("Could not convert Timestamp to %s.", TypeIdToString(GetTypeId<DST>())));
+	    input, absl::StrCat("Could not convert Timestamp to ", magic_enum::enum_name(GetTypeId<DST>()), "."));
 }
 
 template <typename SRC>
@@ -1653,12 +1655,12 @@ uintptr_t CastToPointer::Operation(string_t input) {
 	auto data = input.GetData();
 	auto size = input.GetSize();
 	if (size < 3 || data[0] != '0' || (data[1] != 'x' && data[1] != 'X')) {
-		throw ConversionException("Could not convert string '%s' to a pointer", input.GetString());
+		throw ConversionException("Could not convert string '%s' to a pointer", input.AsView());
 	}
 	uint64_t address = 0;
 	for (idx_t i = 2; i < size; i++) {
 		if (!StringUtil::CharacterIsHex(data[i]) || address > (NumericLimits<uint64_t>::Maximum() >> 4)) {
-			throw ConversionException("Could not convert string '%s' to a pointer", input.GetString());
+			throw ConversionException("Could not convert string '%s' to a pointer", input.AsView());
 		}
 		address = (address << 4) | StringUtil::GetHexValue(data[i]);
 	}
@@ -1725,8 +1727,8 @@ bool CastFromBitToNumeric::Operation(string_t input, bool &result, CastParameter
 template <>
 bool CastFromBitToNumeric::Operation(string_t input, hugeint_t &result, CastParameters &parameters) {
 	if (input.GetSize() - 1 > sizeof(hugeint_t)) {
-		HandleCastError::AssignError("Bitstring doesn't fit inside of " + TypeIdToString(GetTypeId<hugeint_t>()),
-		                             parameters);
+		HandleCastError::AssignError(
+		    absl::StrCat("Bitstring doesn't fit inside of ", magic_enum::enum_name(GetTypeId<hugeint_t>())), parameters);
 		return false;
 	}
 	Bit::BitToNumeric(input, result);
@@ -1736,8 +1738,8 @@ bool CastFromBitToNumeric::Operation(string_t input, hugeint_t &result, CastPara
 template <>
 bool CastFromBitToNumeric::Operation(string_t input, uhugeint_t &result, CastParameters &parameters) {
 	if (input.GetSize() - 1 > sizeof(uhugeint_t)) {
-		HandleCastError::AssignError("Bitstring doesn't fit inside of " + TypeIdToString(GetTypeId<uhugeint_t>()),
-		                             parameters);
+		HandleCastError::AssignError(
+		    absl::StrCat("Bitstring doesn't fit inside of ", magic_enum::enum_name(GetTypeId<uhugeint_t>())), parameters);
 		return false;
 	}
 	Bit::BitToNumeric(input, result);
@@ -2291,7 +2293,7 @@ bool StandardNumericToDecimalCast(SRC input, DST &result, CastParameters &parame
 	// check for overflow
 	DST max_width = UnsafeNumericCast<DST>(NumericHelper::POWERS_OF_TEN[width - scale]);
 	if (OP::template Operation<SRC, DST>(input, max_width)) {
-		string error = StringUtil::Format("Could not cast value %d to DECIMAL(%d,%d)", input, width, scale);
+		string error = absl::StrCat("Could not cast value ", input, " to DECIMAL(", width, ",", scale, ")");
 		HandleCastError::AssignError(error, parameters, HandleCastError::NUMERIC_VALUE_OUT_OF_RANGE);
 		return false;
 	}
@@ -2305,7 +2307,7 @@ bool NumericToHugeDecimalCast(SRC input, hugeint_t &result, CastParameters &para
 	hugeint_t max_width = Hugeint::POWERS_OF_TEN[width - scale];
 	hugeint_t hinput = Hugeint::Convert(input);
 	if (hinput >= max_width || hinput <= -max_width) {
-		string error = StringUtil::Format("Could not cast value %s to DECIMAL(%d,%d)", hinput.ToString(), width, scale);
+		string error = absl::StrCat("Could not cast value ", hinput.ToString(), " to DECIMAL(", width, ",", scale, ")");
 		HandleCastError::AssignError(error, parameters, HandleCastError::NUMERIC_VALUE_OUT_OF_RANGE);
 		return false;
 	}
@@ -2525,7 +2527,7 @@ bool HugeintToDecimalCast(hugeint_t input, DST &result, CastParameters &paramete
 	// check for overflow
 	hugeint_t max_width = Hugeint::POWERS_OF_TEN[width - scale];
 	if (input >= max_width || input <= -max_width) {
-		string error = StringUtil::Format("Could not cast value %s to DECIMAL(%d,%d)", input.ToString(), width, scale);
+		string error = absl::StrCat("Could not cast value ", input.ToString(), " to DECIMAL(", width, ",", scale, ")");
 		HandleCastError::AssignError(error, parameters, HandleCastError::NUMERIC_VALUE_OUT_OF_RANGE);
 		return false;
 	}
@@ -2565,7 +2567,7 @@ bool UhugeintToDecimalCast(uhugeint_t input, DST &result, CastParameters &parame
 	// check for overflow
 	uhugeint_t max_width = Uhugeint::POWERS_OF_TEN[width - scale];
 	if (input >= max_width) {
-		string error = StringUtil::Format("Could not cast value %s to DECIMAL(%d,%d)", input.ToString(), width, scale);
+		string error = absl::StrCat("Could not cast value ", input.ToString(), " to DECIMAL(", width, ",", scale, ")");
 		HandleCastError::AssignError(error, parameters, HandleCastError::NUMERIC_VALUE_OUT_OF_RANGE);
 		return false;
 	}
@@ -2677,7 +2679,8 @@ bool TryCastDecimalToNumeric(SRC input, DST &result, CastParameters &parameters,
 	const auto rounding = ((power ^ -fNegate) + fNegate) / 2;
 	const auto scaled_value = (input + rounding) / power;
 	if (!TryCast::Operation<SRC, DST>(UnsafeNumericCast<SRC>(scaled_value), result)) {
-		string error = StringUtil::Format("Failed to cast decimal value %d to type %s", scaled_value, GetTypeId<DST>());
+		string error = absl::StrCat("Failed to cast decimal value ", scaled_value, " to type ",
+		                            magic_enum::enum_name(GetTypeId<DST>()));
 		HandleCastError::AssignError(error, parameters);
 		return false;
 	}
@@ -2690,8 +2693,8 @@ bool TryCastHugeDecimalToNumeric(hugeint_t input, DST &result, CastParameters &p
 	const auto rounding = ((input < 0) ? -power : power) / 2;
 	auto scaled_value = (input + rounding) / power;
 	if (!TryCast::Operation<hugeint_t, DST>(scaled_value, result)) {
-		string error = StringUtil::Format("Failed to cast decimal value %s to type %s",
-		                                  ConvertToString::Operation(scaled_value), GetTypeId<DST>());
+		string error = absl::StrCat("Failed to cast decimal value ", ConvertToString::Operation(scaled_value),
+		                            " to type ", magic_enum::enum_name(GetTypeId<DST>()));
 		HandleCastError::AssignError(error, parameters);
 		return false;
 	}

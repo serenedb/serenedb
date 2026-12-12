@@ -22,7 +22,7 @@ unique_ptr<SQLStatement> PEGTransformerFactory::TransformCommentStatement(PEGTra
 		// Column type returned
 		column_name = Identifier(comment_target.back());
 		if (comment_target.size() == 1) {
-			throw ParserException("Invalid column reference: %s", SQLIdentifier(column_name));
+			throw ParserException("Invalid column reference: %s", SQLIdentifier::ToString(column_name));
 		}
 		auto qualified_name =
 		    StringToQualifiedName(std::span<const string>(comment_target).first(comment_target.size() - 1));

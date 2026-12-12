@@ -5,6 +5,8 @@
 #include "iresearch/execution/operator/scan/physical_positional_scan.hpp"
 #include "iresearch/planner/logical_operator.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 struct PipelineRenderNode {
@@ -139,11 +141,10 @@ static unique_ptr<RenderTreeNode> CreateNode(const ProfilingNode &op) {
 	auto result = make_uniq<RenderTreeNode>(node_name, info.GetExtraInfo());
 	if (info.total_row_groups_to_scan > 0) {
 		result->extra_text["Row Groups Scanned"] =
-		    to_string(info.row_groups_scanned) + " / " + to_string(info.total_row_groups_to_scan);
+		    absl::StrCat(info.row_groups_scanned, " / ", info.total_row_groups_to_scan);
 	}
-	result->extra_text[RenderTreeNode::CARDINALITY] = to_string(info.elements_returned);
-	string timing = StringUtil::Format("%.6f", info.time);
-	result->extra_text[RenderTreeNode::TIMING] = timing + "s";
+	result->extra_text[RenderTreeNode::CARDINALITY] = absl::StrCat(info.elements_returned);
+	result->extra_text[RenderTreeNode::TIMING] = StringUtil::Format("%.6fs", info.time);
 	return result;
 }
 
@@ -227,8 +228,8 @@ void RenderTree::SanitizeKeyNames() {
 		for (auto &entry : nodes[i]->extra_text) {
 			auto key = entry.first;
 			if (StringUtil::StartsWith(key, "__")) {
-				key = StringUtil::Replace(key, "__", "");
-				key = StringUtil::Replace(key, "_", " ");
+				key = StringUtil::Replace(std::move(key), "__", "");
+				key = StringUtil::Replace(std::move(key), "_", " ");
 				key = StringUtil::Title(key);
 			}
 			auto &value = entry.second;

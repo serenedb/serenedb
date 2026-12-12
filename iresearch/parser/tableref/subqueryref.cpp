@@ -1,12 +1,13 @@
 #include "iresearch/parser/tableref/subqueryref.hpp"
 
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/common/limits.hpp"
 
 namespace duckdb {
 
 string SubqueryRef::ToString() const {
-	string result = "(" + subquery->ToString() + ")";
-	return BaseToString(result, column_name_alias);
+	return BaseToString(absl::StrCat("(", subquery->ToString(), ")"), column_name_alias);
 }
 
 SubqueryRef::SubqueryRef() : TableRef(TableReferenceType::SUBQUERY) {

@@ -1,4 +1,7 @@
 #include "iresearch/parser/tableref/pivotref.hpp"
+
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 #include "iresearch/parser/expression_util.hpp"
 #include "iresearch/common/limits.hpp"
 
@@ -10,6 +13,7 @@
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/types/value.hpp"
+#include "iresearch/parser/keyword_helper.hpp"
 
 namespace duckdb {
 
@@ -22,59 +26,35 @@ string PivotColumn::ToString() const {
 		D_ASSERT(pivot_expressions.empty());
 		// unpivot
 		if (unpivot_names.size() == 1) {
-			result += SQLIdentifier(unpivot_names[0]);
+			result = SQLIdentifier::ToString(unpivot_names[0]);
 		} else {
-			result += "(";
-			for (idx_t n = 0; n < unpivot_names.size(); n++) {
-				if (n > 0) {
-					result += ", ";
-				}
-				result += SQLIdentifier(unpivot_names[n]);
-			}
-			result += ")";
+			result = absl::StrCat("(", absl::StrJoin(unpivot_names, ", ", SQLIdentifierFormatter()), ")");
 		}
 	} else if (!pivot_expressions.empty()) {
 		// pivot
-		result += "(";
-		for (idx_t n = 0; n < pivot_expressions.size(); n++) {
-			if (n > 0) {
-				result += ", ";
-			}
-			result += pivot_expressions[n]->ToString();
-		}
-		result += ")";
+		result = absl::StrCat("(", absl::StrJoin(pivot_expressions, ", ", ToStringFormatter()), ")");
 	}
-	result += " IN ";
-	if (pivot_enum.empty()) {
-		result += "(";
-		for (idx_t e = 0; e < entries.size(); e++) {
-			auto &entry = entries[e];
-			if (e > 0) {
-				result += ", ";
-			}
-			if (entry.expr) {
-				D_ASSERT(entry.values.empty());
-				result += entry.expr->ToString();
-			} else if (entry.values.size() == 1) {
-				result += entry.values[0].ToSQLString();
-			} else {
-				result += "(";
-				for (idx_t v = 0; v < entry.values.size(); v++) {
-					if (v > 0) {
-						result += ", ";
-					}
-					result += entry.values[v].ToSQLString();
-				}
-				result += ")";
-			}
-			if (!entry.alias.empty()) {
-				result += " AS " + SQLIdentifier(entry.alias);
-			}
-		}
-		result += ")";
-	} else {
-		result += SQLIdentifier(pivot_enum);
+	if (!pivot_enum.empty()) {
+		absl::StrAppend(&result, " IN ", SQLIdentifier::ToString(pivot_enum));
+		return result;
 	}
+	const auto value_formatter = [](std::string *out, const Value &value) {
+		out->append(value.ToSQLString());
+	};
+	const auto entry_formatter = [&](std::string *out, const PivotColumnEntry &entry) {
+		if (entry.expr) {
+			D_ASSERT(entry.values.empty());
+			out->append(entry.expr->ToString());
+		} else if (entry.values.size() == 1) {
+			out->append(entry.values[0].ToSQLString());
+		} else {
+			absl::StrAppend(out, "(", absl::StrJoin(entry.values, ", ", value_formatter), ")");
+		}
+		if (!entry.alias.empty()) {
+			absl::StrAppend(out, " AS ", SQLIdentifier::ToString(entry.alias));
+		}
+	};
+	absl::StrAppend(&result, " IN (", absl::StrJoin(entries, ", ", entry_formatter), ")");
 	return result;
 }
 
@@ -228,68 +208,25 @@ vector<PivotColumnEntry> PivotColumn::GetEntriesForSerialization(Serializer &ser
 // PivotRef
 //===--------------------------------------------------------------------===//
 string PivotRef::ToString() const {
-	string result;
-	result = source->ToString();
+	auto result = source->ToString();
 	if (!aggregates.empty()) {
 		// pivot
-		result += " PIVOT (";
-		for (idx_t aggr_idx = 0; aggr_idx < aggregates.size(); aggr_idx++) {
-			if (aggr_idx > 0) {
-				result += ", ";
-			}
-			result += aggregates[aggr_idx]->ToString();
-			if (!aggregates[aggr_idx]->GetAlias().empty()) {
-				result += " AS " + SQLIdentifier(aggregates[aggr_idx]->GetAlias());
-			}
-		}
-	} else {
+		absl::StrAppend(&result, " PIVOT (", QueryNode::SelectListToString(aggregates));
+	} else if (unpivot_names.size() == 1) {
 		// unpivot
-		result += " UNPIVOT ";
-		if (include_nulls) {
-			result += "INCLUDE NULLS ";
-		}
-		result += "(";
-		if (unpivot_names.size() == 1) {
-			result += SQLIdentifier(unpivot_names[0]);
-		} else {
-			result += "(";
-			for (idx_t n = 0; n < unpivot_names.size(); n++) {
-				if (n > 0) {
-					result += ", ";
-				}
-				result += SQLIdentifier(unpivot_names[n]);
-			}
-			result += ")";
-		}
+		absl::StrAppend(&result, " UNPIVOT ", include_nulls ? "INCLUDE NULLS " : "", "(",
+		                SQLIdentifier::ToString(unpivot_names[0]));
+	} else {
+		absl::StrAppend(&result, " UNPIVOT ", include_nulls ? "INCLUDE NULLS " : "", "((",
+		                absl::StrJoin(unpivot_names, ", ", SQLIdentifierFormatter()), ")");
 	}
-	result += " FOR";
-	for (auto &pivot : pivots) {
-		result += " ";
-		result += pivot.ToString();
-	}
-	if (!groups.empty()) {
-		result += " GROUP BY ";
-		for (idx_t i = 0; i < groups.size(); i++) {
-			if (i > 0) {
-				result += ", ";
-			}
-			result += SQLIdentifier(groups[i]);
-		}
-	}
-	result += ")";
-	if (!alias.empty()) {
-		result += " AS " + SQLIdentifier(alias);
-		if (!column_name_alias.empty()) {
-			result += "(";
-			for (idx_t i = 0; i < column_name_alias.size(); i++) {
-				if (i > 0) {
-					result += ", ";
-				}
-				result += SQLIdentifier(column_name_alias[i]);
-			}
-			result += ")";
-		}
-	}
+	const bool has_column_aliases = !alias.empty() && !column_name_alias.empty();
+	absl::StrAppend(&result, " FOR", pivots.empty() ? "" : " ", absl::StrJoin(pivots, " ", ToStringFormatter()),
+	                groups.empty() ? "" : " GROUP BY ", absl::StrJoin(groups, ", ", SQLIdentifierFormatter()), ")",
+	                alias.empty() ? "" : " AS ", alias.empty() ? string() : SQLIdentifier::ToString(alias),
+	                has_column_aliases ? "(" : "",
+	                has_column_aliases ? absl::StrJoin(column_name_alias, ", ", SQLIdentifierFormatter()) : string(),
+	                has_column_aliases ? ")" : "");
 	return result;
 }
 

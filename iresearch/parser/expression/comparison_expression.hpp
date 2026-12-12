@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/parser/parsed_expression.hpp"
 
 namespace duckdb {
@@ -50,7 +52,7 @@ public:
 
 	template <class T>
 	static string ToString(ExpressionType type, const T &left, const T &right) {
-		return StringUtil::Format("(%s %s %s)", left.ToString(), ExpressionTypeToOperator(type), right.ToString());
+		return absl::StrCat("(", left.ToString(), " ", ExpressionTypeToOperator(type), " ", right.ToString(), ")");
 	}
 
 private:

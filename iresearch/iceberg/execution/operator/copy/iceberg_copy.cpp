@@ -9,6 +9,8 @@
 #include "iresearch/iceberg/common/iceberg_utils.hpp"
 #include "iresearch/iceberg/core/expression/iceberg_value.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 void IcebergLogicalCopy::ResolveTypes() {
@@ -160,7 +162,7 @@ static void WriteIcebergMetadata(ClientContext &context, CopyIcebergBindData &bi
 		//! Construct the manifest list
 		auto manifest_list_uuid = UUID::ToString(UUID::GenerateRandomUUID());
 		auto manifest_list_path =
-		    fs.JoinPath(metadata_path, "snap-" + std::to_string(snapshot_id) + "-" + manifest_list_uuid + ".avro");
+		    fs.JoinPath(metadata_path, absl::StrCat("snap-", snapshot_id, "-", manifest_list_uuid, ".avro"));
 
 		auto manifest_file = IcebergManifestListEntry::CreateFromEntries(
 		    fs, sequence_number, table_metadata,
@@ -210,7 +212,7 @@ static void WriteIcebergMetadata(ClientContext &context, CopyIcebergBindData &bi
 	auto version_hint = UUID::ToString(UUID::GenerateRandomUUID());
 
 	// Write metadata.json
-	auto metadata_file_path = fs.JoinPath(metadata_path, version_hint + ".metadata.json");
+	auto metadata_file_path = fs.JoinPath(metadata_path, absl::StrCat(version_hint, ".metadata.json"));
 	files_written.push_back(metadata_file_path);
 	table_metadata.WriteMetadata(context, metadata_file_path);
 

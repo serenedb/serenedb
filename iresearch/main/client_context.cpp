@@ -2,6 +2,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
+#include <absl/strings/str_cat.h>
 
 #include "iresearch/catalog/catalog.hpp"
 #include "iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp"
@@ -410,9 +411,9 @@ void ClientContext::CheckIfPreparedStatementIsExecutable(PreparedStatementData &
 			throw InvalidInputException("Database %s not found", modified_database);
 		}
 		if (entry->IsReadOnly()) {
-			throw InvalidInputException(StringUtil::Format(
+			throw InvalidInputException(
 			    "Cannot execute statement of type \"%s\" on database %s which is attached in read-only mode!",
-			    StatementTypeToString(statement.statement_type), modified_database));
+			    StatementTypeToString(statement.statement_type), modified_database);
 		}
 		meta_transaction.ModifyDatabase(*entry, it.second.modifications);
 	}
@@ -533,7 +534,7 @@ ClientContext::PrepareInternal(ClientContextLock &lock, unique_ptr<SQLStatement>
                                optional_ptr<const Identifier> name) {
 	auto statement_query = statement->query;
 	// prepare the statement under a generated name - the returned PreparedStatement only refers to that name
-	Identifier handle(string(PREPARED_STATEMENT_HANDLE_PREFIX) + UUID::ToString(UUID::GenerateRandomUUID()));
+	Identifier handle(absl::StrCat(PREPARED_STATEMENT_HANDLE_PREFIX, UUID::ToString(UUID::GenerateRandomUUID())));
 	auto prepare = make_uniq<PrepareStatement>();
 	prepare->name = handle;
 	prepare->query = statement_query;

@@ -199,6 +199,23 @@ SELECT sdb_format_sql('select 1', MAP {'keyword_case': 'mixed'})
 statement error
 SELECT sdb_format_sql('select 1', MAP {'bad_key': 'x'})
 
+statement error
+SELECT sdb_format_sql('select 1', MAP {'indent_size': '-1'})
+----
+db error: ERROR: sdb_format_sql: indent_size must be a non-negative integer; got '-1'
+
+
+statement error
+SELECT sdb_format_sql('select 1', MAP {'inline_threshold': 'wide'})
+----
+db error: ERROR: sdb_format_sql: inline_threshold must be a non-negative integer; got 'wide'
+
+
+query
+SELECT sdb_format_sql('select a from t where x = 1', MAP {'inline_threshold': ' +0'}) = sdb_format_sql('select a from t where x = 1', MAP {'inline_threshold': '0'})
+----
+t
+
 # ══ CREATE TABLE / DDL ════════════════════════════════════════════════════════
 
 # ── Short CREATE TABLE — single column stays inline ──────────────────────────

@@ -10,6 +10,8 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/storage/standard_buffer_manager.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 static constexpr const idx_t PIPELINE_BROADCAST_HIGH_WATERMARK_CHUNKS = 32;
@@ -1985,26 +1987,23 @@ void PipelineBroadcastExchange::LogTransitions(const vector<ExchangeLogEntry> &l
 		return;
 	}
 	for (auto &entry : log_entries) {
-		const char *event;
-		switch (entry.event) {
-		case ExchangeLogEvent::SPOOL_CREATED:
-			event = "SpoolCreated";
-			break;
-		case ExchangeLogEvent::HIGH_WATERMARK_BLOCKED:
-			event = "HighWatermarkBlocked";
-			break;
-		case ExchangeLogEvent::LOW_WATERMARK_WAKE:
-			event = "LowWatermarkWake";
-			break;
-		case ExchangeLogEvent::CONSUMER_UNREGISTERED:
-			event = "ConsumerUnregistered";
-			break;
-		default:
-			throw InternalException("Unknown pipeline broadcast exchange log event");
-		}
+		const auto event = [&]() -> std::string_view {
+			switch (entry.event) {
+			case ExchangeLogEvent::SPOOL_CREATED:
+				return "SpoolCreated";
+			case ExchangeLogEvent::HIGH_WATERMARK_BLOCKED:
+				return "HighWatermarkBlocked";
+			case ExchangeLogEvent::LOW_WATERMARK_WAKE:
+				return "LowWatermarkWake";
+			case ExchangeLogEvent::CONSUMER_UNREGISTERED:
+				return "ConsumerUnregistered";
+			default:
+				throw InternalException("Unknown pipeline broadcast exchange log event");
+			}
+		}();
 		DUCKDB_LOG(context, PhysicalOperatorLogType, *log_operator, "PipelineBroadcastExchange", event,
-		           {{"active_consumers", to_string(entry.consumer_count)},
-		            {"buffered_chunks", to_string(entry.buffered_chunks)}});
+		           {{"active_consumers", absl::StrCat(entry.consumer_count)},
+		            {"buffered_chunks", absl::StrCat(entry.buffered_chunks)}});
 	}
 }
 

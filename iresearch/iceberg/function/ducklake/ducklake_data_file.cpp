@@ -1,6 +1,8 @@
 #include "iresearch/iceberg/function/ducklake/ducklake_data_file.hpp"
 #include "iresearch/iceberg/function/ducklake/ducklake_utils.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 namespace iceberg {
@@ -31,60 +33,24 @@ string DuckLakeDataFile::FinalizeEntry(int64_t table_id, const map<timestamp_t, 
 	auto snapshot_ids = DuckLakeUtils::GetSnapshots(start_snapshot, has_end, end_snapshot, snapshots);
 	int64_t partition_id = partition.partition_id.GetIndex();
 
-	const auto DATA_FILE_SQL = R"(
-		INSERT INTO {METADATA_CATALOG}.ducklake_data_file VALUES(
-			%d, -- data_file_id
-			%d, -- table_id
-			%d, -- begin_snapshot
-			%s, -- end_snapshot
-			%s, -- file_order
-			'%s', -- path
-			%s, -- path_is_relative
-			'%s', -- file_format
-			%d, -- record_count
-			%d, -- file_size_bytes
-			%s, -- footer_size
-			%s, -- row_id_start
-			%d, -- partition_id
-			%s, -- encryption_key
-			%s, -- mapping_id
-			%s -- partial_max
-		);
-	)";
-
-	return StringUtil::Format(DATA_FILE_SQL,
-	                          // data_file_id
-	                          data_file_id,
-	                          // table_id
-	                          table_id,
-	                          // begin_snapshot
-	                          snapshot_ids.first,
-	                          // end_snapshot
-	                          snapshot_ids.second,
-	                          // file_order
-	                          "NULL",
-	                          // path
-	                          path,
-	                          // path_is_relative
-	                          "False",
-	                          // file_format
-	                          "parquet",
-	                          // record_count
-	                          record_count,
-	                          // file_size_bytes
-	                          file_size_bytes,
-	                          // footer_size
-	                          "NULL",
-	                          // row_id_start
-	                          "NULL",
-	                          // partition_id
-	                          partition_id,
-	                          // encryption_key
-	                          "NULL",
-	                          // mapping_id
-	                          "NULL",
-	                          // partial_max
-	                          "NULL");
+	return absl::StrCat("\n\t\tINSERT INTO {METADATA_CATALOG}.ducklake_data_file VALUES(\n",
+	                    "\t\t\t", data_file_id, ", -- data_file_id\n",
+	                    "\t\t\t", table_id, ", -- table_id\n",
+	                    "\t\t\t", snapshot_ids.first, ", -- begin_snapshot\n",
+	                    "\t\t\t", snapshot_ids.second, ", -- end_snapshot\n",
+	                    "\t\t\tNULL, -- file_order\n",
+	                    "\t\t\t'", path, "', -- path\n",
+	                    "\t\t\tFalse, -- path_is_relative\n",
+	                    "\t\t\t'parquet', -- file_format\n",
+	                    "\t\t\t", record_count, ", -- record_count\n",
+	                    "\t\t\t", file_size_bytes, ", -- file_size_bytes\n",
+	                    "\t\t\tNULL, -- footer_size\n",
+	                    "\t\t\tNULL, -- row_id_start\n",
+	                    "\t\t\t", partition_id, ", -- partition_id\n",
+	                    "\t\t\tNULL, -- encryption_key\n",
+	                    "\t\t\tNULL, -- mapping_id\n",
+	                    "\t\t\tNULL -- partial_max\n",
+	                    "\t\t);\n\t");
 }
 
 } // namespace ducklake

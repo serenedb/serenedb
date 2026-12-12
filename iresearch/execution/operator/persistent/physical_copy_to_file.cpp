@@ -25,9 +25,15 @@
 #include "iresearch/execution/operator/persistent/copy_output_lifecycle.hpp"
 #include "fmt/format.h"
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+#include <absl/strings/str_split.h>
+#include <absl/synchronization/mutex.h>
 #include <algorithm>
 #include <exception>
 #include <functional>
+#include <ranges>
 #include <type_traits>
 #include "iresearch/common/types/hyperloglog.hpp"
 #include "iresearch/main/client_context.hpp"
@@ -133,7 +139,6 @@ private:
 
 private:
 	mutex lock;
-	absl::CondVar condition;
 	unordered_map<string, DirectoryEntry> directories;
 };
 
@@ -1538,12 +1543,9 @@ static unique_ptr<Expression> CreateHivePartitionPath(ClientContext &context, co
 
 //! e.g. "year=2024, month=NULL"
 static string PartitionValuesToString(const PhysicalCopyToFile &op, const vector<Value> &values) {
-	string result;
-	for (idx_t i = 0; i < values.size(); i++) {
-		result += i > 0 ? ", " : "";
-		result += op.names[op.partition_columns[i]].GetIdentifierName() + "=" + values[i].ToString();
-	}
-	return result;
+	return absl::StrJoin(std::views::iota(size_t {0}, values.size()), ", ", [&](string *out, size_t i) {
+		absl::StrAppend(out, op.names[op.partition_columns[i]].GetIdentifierName(), "=", values[i].ToString());
+	});
 }
 
 static string EvaluatePartitionPath(ClientContext &context, const PhysicalCopyToFile &op,
@@ -1736,28 +1738,20 @@ void CopyFileLifecycleExecutor::ThrowError() {
 // Copy File State Helpers
 //===--------------------------------------------------------------------===//
 bool CopyDirectoryManager::EnsureDirectory(FileSystem &fs, const string &dir_path) {
-#ifdef D_ASSERT_IS_ENABLED
-	bool created_entry = false;
-#endif
+	DirectoryEntry *entry = nullptr;
 	{
-		std::unique_lock<mutex> guard(lock);
-		while (true) {
-			auto entry = directories.find(dir_path);
-			if (entry == directories.end()) {
-				directories.emplace(dir_path, DirectoryEntry());
-#ifdef D_ASSERT_IS_ENABLED
-				created_entry = true;
-#endif
-				break;
+		absl::MutexLock guard(lock);
+		auto [slot, inserted] = directories.try_emplace(dir_path);
+		entry = &slot->second;
+		if (!inserted) {
+			const auto settled = [entry] {
+				return entry->state != CopyDirectoryState::PENDING;
+			};
+			lock.Await(absl::Condition(&settled));
+			if (entry->state == CopyDirectoryState::FAILED) {
+				std::rethrow_exception(entry->error);
 			}
-
-			if (entry->second.state == CopyDirectoryState::COMPLETE) {
-				return entry->second.created;
-			}
-			if (entry->second.state == CopyDirectoryState::FAILED) {
-				std::rethrow_exception(entry->second.error);
-			}
-			condition.Wait(guard.mutex());
+			return entry->created;
 		}
 	}
 
@@ -1770,17 +1764,11 @@ bool CopyDirectoryManager::EnsureDirectory(FileSystem &fs, const string &dir_pat
 	}
 
 	{
-		lock_guard<mutex> guard(lock);
-		auto entry = directories.find(dir_path);
-		D_ASSERT(entry != directories.end());
-#ifdef D_ASSERT_IS_ENABLED
-		D_ASSERT(created_entry);
-#endif
-		entry->second.state = error ? CopyDirectoryState::FAILED : CopyDirectoryState::COMPLETE;
-		entry->second.error = error;
-		entry->second.created = created;
+		absl::MutexLock guard(lock);
+		entry->state = error ? CopyDirectoryState::FAILED : CopyDirectoryState::COMPLETE;
+		entry->error = error;
+		entry->created = created;
 	}
-	condition.SignalAll();
 
 	if (error) {
 		std::rethrow_exception(error);
@@ -2587,7 +2575,7 @@ void PartitionedCopyState::CreateTaskList() {
 		}
 		partition_blocks.emplace_back(hash_group->blocks, group_idx);
 	}
-	std::sort(partition_blocks.begin(), partition_blocks.end(), std::greater<PartitionBlock>());
+	absl::c_sort(partition_blocks, std::greater<PartitionBlock>());
 
 	const auto &max_block = partition_blocks.front();
 
@@ -2692,8 +2680,7 @@ vector<vector<Value>> PartitionedCopyState::FinishTask(const PartitionedCopyTask
 
 	if (hash_group_completed) {
 		annotated_lock_guard<annotated_mutex> global_guard(lock);
-		auto &v = active_groups;
-		v.erase(std::remove(v.begin(), v.end(), group_idx), v.end());
+		std::erase(active_groups, group_idx);
 		finished_hash_group.reset();
 	}
 	return partitions_to_finalize;
@@ -3268,9 +3255,9 @@ PartitionDirectory PartitionFileRequestBuilder::BuildDirectory(string path) cons
 	if (!FileSystem::IsRemoteFile(result.path)) {
 		partition_path = fs.ConvertSeparators(partition_path);
 	}
-	vector<string> components;
-	for (auto &component : StringUtil::Split(partition_path, separator)) {
-		if (component.empty() || component == ".") {
+	vector<std::string_view> components;
+	for (const std::string_view component : absl::StrSplit(partition_path, separator, absl::SkipEmpty())) {
+		if (component == ".") {
 			continue;
 		}
 		if (component == "..") {
@@ -3285,7 +3272,7 @@ PartitionDirectory PartitionFileRequestBuilder::BuildDirectory(string path) cons
 		throw InvalidInputException("PARTITION_PATH evaluated to an empty path for partition %s",
 		                            PartitionValuesToString(partitioned_copy.op, values));
 	}
-	result.relative_path = StringUtil::Join(components, "/");
+	result.relative_path = absl::StrJoin(components, "/");
 	return result;
 }
 
@@ -4335,8 +4322,8 @@ void PhysicalCopyToFile::FlushBatch(ClientContext &context, GlobalSinkState &gst
 
 			DUCKDB_LOG(context, PhysicalOperatorLogType, *this, "PhysicalCopyToFile", "FlushBatch",
 			           {{"file", ready_file_state->path},
-			            {"rows", to_string(batch_analyzer.current_batch_size)},
-			            {"size", to_string(batch_analyzer.current_batch_size_bytes)},
+			            {"rows", absl::StrCat(batch_analyzer.current_batch_size)},
+			            {"size", absl::StrCat(batch_analyzer.current_batch_size_bytes)},
 			            {"reason", magic_enum::enum_name(batch_analyzer.ToReason())}});
 			if (UsesLegacyCopyBatchAPI(function)) {
 				FlushLegacyCopyBatch(context, function, *bind_data, *ready_file_state, *prepared_batch);

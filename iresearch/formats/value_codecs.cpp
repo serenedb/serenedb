@@ -50,11 +50,10 @@ private:
 } // namespace
 
 ValueRendering ValueRenderingFromString(const string &name, const string &option) {
-	const auto lowered = StringUtil::Lower(name);
-	if (lowered == "duckdb") {
+	if (StringUtil::CIEquals(name, "duckdb")) {
 		return ValueRendering::NATIVE;
 	}
-	if (lowered == "postgres") {
+	if (StringUtil::CIEquals(name, "postgres")) {
 		return ValueRendering::POSTGRES;
 	}
 	throw InvalidInputException("%s must be 'duckdb' or 'postgres', got '%s'", option, name);

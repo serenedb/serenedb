@@ -4,6 +4,8 @@
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 LogicalExplain::LogicalExplain(unique_ptr<LogicalOperator> plan, ExplainType explain_type,
@@ -21,13 +23,13 @@ unique_ptr<LogicalOperator> LogicalExplain::CreateSQLResult(ClientContext &conte
 	auto exported = LogicalPlanSQLExporter::Export(context, *children[0], options);
 	if (exported.HasError()) {
 		auto &issue = exported.GetIssues()[0];
-		auto message = "EXPLAIN (SQL) cannot render this query: " + issue.message;
+		auto message = absl::StrCat("EXPLAIN (SQL) cannot render this query: ", issue.message);
 		if (issue.construct && issue.construct->type == LogicalPlanVerificationConstructType::SOURCE_FUNCTION) {
 			auto &construct = *issue.construct;
 			if (construct.function) {
 				auto &function = *construct.function;
 				if (function.name != "logical_source") {
-					message = StringUtil::Format("EXPLAIN (SQL) cannot render table function \"%s\".", function.name);
+					message = absl::StrCat("EXPLAIN (SQL) cannot render table function \"", function.name, "\".");
 				}
 			}
 		}
@@ -41,7 +43,7 @@ unique_ptr<LogicalOperator> LogicalExplain::CreateSQLResult(ClientContext &conte
 			case LogicalPlanVerificationIssueCode::UNSUPPORTED_EXPORT_FEATURE:
 				break;
 			default:
-				throw InternalException("EXPLAIN (SQL) cannot render this query: " + entry.message);
+				throw InternalException(absl::StrCat("EXPLAIN (SQL) cannot render this query: ", entry.message));
 			}
 		}
 		if (!allow_unsupported_sql) {

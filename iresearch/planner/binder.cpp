@@ -37,7 +37,6 @@
 #include "iresearch/common/types/uuid.hpp"
 
 #include <absl/algorithm/container.h>
-#include <algorithm>
 
 namespace duckdb {
 
@@ -387,7 +386,7 @@ void Binder::MergeCorrelatedColumns(CorrelatedColumns &other) {
 
 void Binder::AddCorrelatedColumn(const CorrelatedColumnInfo &info) {
 	// we only add correlated columns to the list if they are not already there
-	if (std::find(correlated_columns.begin(), correlated_columns.end(), info) == correlated_columns.end()) {
+	if (!absl::c_linear_search(correlated_columns, info)) {
 		correlated_columns.AddColumn(info);
 	}
 }

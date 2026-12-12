@@ -2,7 +2,6 @@
 
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/identifier.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/geometry.hpp"
 
 #include "iresearch/iceberg/core/expression/iceberg_metrics.hpp"
@@ -10,6 +9,8 @@
 #include "iresearch/iceberg/core/metadata/schema/iceberg_table_schema.hpp"
 #include "iresearch/iceberg/storage/statistics/iceberg_statistics.hpp"
 #include "iresearch/iceberg/storage/statistics/iceberg_variant_statistics.hpp"
+
+#include <absl/strings/str_join.h>
 
 namespace duckdb {
 
@@ -63,7 +64,7 @@ static vector<string> ParseQuotedList(const string &input, char list_separator) 
 			break;
 		}
 		if (input[pos] != list_separator) {
-			throw InvalidInputException("Failed to parse list - expected a %s", string(1, list_separator));
+			throw InvalidInputException("Failed to parse list - expected a %s", std::string_view(&list_separator, 1));
 		}
 		pos++;
 	}
@@ -101,7 +102,7 @@ void IcebergDataFileStats::PopulateFromReturnStats(ClientContext &context, Icebe
 		optional_idx name_offset;
 		auto column_info_p = ic_schema.GetFromPath(StringsToIdentifiers(column_names), &name_offset);
 		if (!column_info_p) {
-			auto normalized_col_name = StringUtil::Join(column_names, ".");
+			auto normalized_col_name = absl::StrJoin(column_names, ".");
 			throw InternalException("Column '%s' can not be found in the schema, but returned by RETURN_STATS",
 			                        normalized_col_name);
 		}
@@ -116,11 +117,11 @@ void IcebergDataFileStats::PopulateFromReturnStats(ClientContext &context, Icebe
 		//! The map's own container counts distinguish empty maps from null maps.
 		const bool is_map_leaf = stats.column_size_bytes && HasMapParent(column_names, ic_schema);
 		if (!is_map_leaf && column_info.required && stats.null_count && *stats.null_count > 0) {
-			auto normalized_col_name = StringUtil::Join(column_names, ".");
+			auto normalized_col_name = absl::StrJoin(column_names, ".");
 			throw ConstraintException("NOT NULL constraint failed: %s.%s", table_name, normalized_col_name);
 		}
 
-		auto metrics = GetColumnMetricsConfig(table_metadata, default_metrics, StringUtil::Join(column_names, "."));
+		auto metrics = GetColumnMetricsConfig(table_metadata, default_metrics, absl::StrJoin(column_names, "."));
 		if (metrics.mode == IcebergMetricsMode::NONE) {
 			continue;
 		}

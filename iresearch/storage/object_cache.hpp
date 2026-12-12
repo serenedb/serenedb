@@ -17,6 +17,8 @@
 #include "iresearch/common/unordered_map.hpp"
 #include "iresearch/storage/buffer/buffer_pool_reservation.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 class ClientContext;
 
@@ -232,7 +234,7 @@ private:
 	//! ObjectType.
 	template <class T>
 	static string MakeCacheKey(std::string_view key) {
-		return StringUtil::Format("%s-%s", T::ObjectType(), key);
+		return absl::StrCat(T::ObjectType(), "-", key);
 	}
 
 private:

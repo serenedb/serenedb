@@ -2952,7 +2952,7 @@ bool JSONReader::Recover(JSONTreeParser &parser, const char *data, idx_t len, bo
                          JSONParseError &error) {
 	parser.state->buffers.ThrowIfFailed(code);
 	if (!first) {
-		throw InternalException("JSON that parses does not read: %s", string(data, len));
+		throw InternalException("JSON that parses does not read: %s", std::string_view(data, len));
 	}
 	return parser.Parse(data, len, error) != nullptr;
 }
@@ -3571,11 +3571,11 @@ bool JSONValue::IsInteger() const {
 	return node && node->IsInteger();
 }
 
-string JSONValue::GetString() const {
+std::string_view JSONValue::GetString() const {
 	if (!node || (node->type != JSONValueType::STRING && node->type != JSONValueType::RAW)) {
-		return string();
+		return {};
 	}
-	return string(node->GetString());
+	return node->GetString();
 }
 
 bool JSONValue::GetBoolean() const {
@@ -3609,13 +3609,13 @@ void JSONValue::IterateArray(const std::function<void(JSONValue)> &callback) con
 	}
 }
 
-void JSONValue::IterateObject(const std::function<void(const string &, JSONValue)> &callback) const {
+void JSONValue::IterateObject(const std::function<void(std::string_view, JSONValue)> &callback) const {
 	if (!IsObject()) {
 		return;
 	}
 	auto member = node->First();
 	for (uint32_t i = 0; i < node->size; i++) {
-		callback(string(member->GetString()), JSONValue(member + 1));
+		callback(member->GetString(), JSONValue(member + 1));
 		member = (member + 1)->Next();
 	}
 }

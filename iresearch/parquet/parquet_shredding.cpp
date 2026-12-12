@@ -1,6 +1,5 @@
 #include "iresearch/parquet/parquet_shredding.hpp"
 
-#include <unordered_map>
 #include <utility>
 #include <vector>
 

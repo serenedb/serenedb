@@ -13,6 +13,9 @@
 #include "iresearch/iceberg/rest_catalog/objects/struct_field.hpp"
 #include "iresearch/iceberg/rest_catalog/objects/type.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 static string ConvertBlobDefault(const string_t &str) {
@@ -59,7 +62,7 @@ string IcebergTypeHelper::LogicalTypeToIcebergType(const LogicalType &type) {
 	case LogicalTypeId::DECIMAL: {
 		auto width = DecimalType::GetWidth(type);
 		auto scale = DecimalType::GetScale(type);
-		return StringUtil::Format("decimal(%d, %d)", width, scale);
+		return absl::StrCat("decimal(", width, ", ", scale, ")");
 	}
 	case LogicalTypeId::UUID:
 		return "uuid";
@@ -87,10 +90,10 @@ string IcebergTypeHelper::LogicalTypeToIcebergType(const LogicalType &type) {
 	}
 	case LogicalTypeId::GEOMETRY: {
 		if (GeoType::HasCRS(type)) {
-			return StringUtil::Format("geometry(%s)", GeoType::GetCRS(type).GetIdentifier());
+			return absl::StrCat("geometry(", GeoType::GetCRS(type).GetIdentifier(), ")");
 		}
 		// use default coordinate system
-		return "geometry(" + StringUtil::Lower(IcebergConstants::DefaultGeometryCRS) + ")";
+		return absl::StrCat("geometry(", StringUtil::Lower(IcebergConstants::DefaultGeometryCRS), ")");
 	}
 	case LogicalTypeId::SQLNULL: {
 		return "unknown";
@@ -215,20 +218,18 @@ rest_api_objects::PrimitiveTypeValue IcebergTypeHelper::PrimitiveTypeFromValue(c
 	case LogicalTypeId::TIMESTAMP_NS:
 	case LogicalTypeId::TIMESTAMP_TZ:
 	case LogicalTypeId::TIMESTAMP_TZ_NS: {
-		auto raw = value.ToString();
-		auto splits = StringUtil::Split(raw, ' ');
-		D_ASSERT(splits.size() == 2);
-		auto str = StringUtil::Join(splits, "T");
+		auto str = value.ToString();
+		absl::c_replace(str, ' ', 'T');
 
 		if (type.id() == LogicalTypeId::TIMESTAMP || type.id() == LogicalTypeId::TIMESTAMP_NS) {
 			result.string_type_value = rest_api_objects::StringTypeValue();
-			result.string_type_value->value = str;
+			result.string_type_value->value = std::move(str);
 			return result;
 		}
 
 		str += ":00";
 		result.string_type_value = rest_api_objects::StringTypeValue();
-		result.string_type_value->value = str;
+		result.string_type_value->value = std::move(str);
 		return result;
 	}
 	//! FIXME: missing FixedTypeValue

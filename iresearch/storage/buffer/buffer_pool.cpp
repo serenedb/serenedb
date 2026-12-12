@@ -8,6 +8,7 @@
 #include "iresearch/storage/object_cache.hpp"
 #include "iresearch/storage/temporary_memory_manager.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/base/optimization.h>
 
 namespace duckdb {
@@ -129,7 +130,7 @@ public:
 	}
 
 	bool HasFileBufferType(const FileBufferType &type) const {
-		return std::find(file_buffer_types.begin(), file_buffer_types.end(), type) != file_buffer_types.end();
+		return absl::c_linear_search(file_buffer_types, type);
 	}
 	idx_t GetApproximateSize() const {
 		idx_t result = 0;

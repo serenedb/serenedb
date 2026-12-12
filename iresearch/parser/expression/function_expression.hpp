@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/common/identifier.hpp"
 #include "iresearch/common/vector.hpp"
 #include "iresearch/parser/parsed_expression.hpp"
@@ -62,7 +64,7 @@ public:
 		if (name.empty()) {
 			return expression->ToString();
 		}
-		return StringUtil::Format("%s := %s", SQLIdentifier(name), expression->ToString());
+		return absl::StrCat(SQLIdentifier::ToString(name), " := ", expression->ToString());
 	}
 
 	void Serialize(Serializer &serializer) const;

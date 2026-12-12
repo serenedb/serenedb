@@ -20,6 +20,7 @@
 
 #include "iresearch/formats/column/norm_writer.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
 
 #include <algorithm>
@@ -259,8 +260,8 @@ void NormColumnWriter::EncodeValues(std::span<const uint32_t> values,
                                     uint64_t first_row) {
   switch (_region.bits) {
     case 0:
-      SDB_ASSERT(std::all_of(values.begin(), values.end(),
-                             [&](uint32_t v) { return v == _region.value; }));
+      SDB_ASSERT(
+        absl::c_all_of(values, [&](uint32_t v) { return v == _region.value; }));
       return;
     case 8:
       return EncodeSlots<1>(values, first_row);

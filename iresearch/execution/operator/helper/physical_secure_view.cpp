@@ -1,7 +1,8 @@
 #include "iresearch/execution/operator/helper/physical_secure_view.hpp"
 
 #include "iresearch/common/render_tree.hpp"
-#include "iresearch/common/string_util.hpp"
+
+#include <absl/strings/str_join.h>
 
 namespace duckdb {
 
@@ -23,7 +24,7 @@ InsertionOrderPreservingMap<string> PhysicalSecureView::ParamsToString() const {
 	InsertionOrderPreservingMap<string> result;
 	result["View"] = view_name;
 	if (!pushed_filters.empty()) {
-		result["Filters"] = StringUtil::Join(pushed_filters, "\n");
+		result["Filters"] = absl::StrJoin(pushed_filters, "\n");
 	}
 	if (hides_estimate) {
 		result[RenderTreeNode::ESTIMATED_CARDINALITY] = RenderTreeNode::HIDDEN_ESTIMATE;

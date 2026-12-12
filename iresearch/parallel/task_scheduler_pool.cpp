@@ -193,14 +193,13 @@ static void ThreadExecuteTasks(TaskScheduler *scheduler, atomic<bool> *marker) {
 
 void TaskSchedulerPool::ReapSpares() {
 #ifndef DUCKDB_NO_THREADS
-	auto reaped = std::remove_if(spares.begin(), spares.end(), [](const unique_ptr<TaskSchedulerSpare> &spare) {
+	std::erase_if(spares, [](const unique_ptr<TaskSchedulerSpare> &spare) {
 		if (!spare->done.load()) {
 			return false;
 		}
 		spare->thread->Join();
 		return true;
 	});
-	spares.erase(reaped, spares.end());
 #endif
 }
 

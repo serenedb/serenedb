@@ -66,7 +66,7 @@ enum class IcebergManifestContentType : uint8_t {
 	DELETE = 1,
 };
 
-string IcebergManifestContentTypeToString(IcebergManifestContentType type);
+std::string_view IcebergManifestContentTypeToString(IcebergManifestContentType type);
 
 struct IcebergManifestMetadata {
 public:
@@ -110,7 +110,7 @@ public:
 	ManifestPartitions partitions;
 
 public:
-	IcebergManifestFile(const string &manifest_path) : manifest_path(manifest_path) {
+	IcebergManifestFile(string manifest_path_p) : manifest_path(std::move(manifest_path_p)) {
 	}
 
 	void SetCountsFromEntries(const vector<IcebergManifestEntry> &entries);

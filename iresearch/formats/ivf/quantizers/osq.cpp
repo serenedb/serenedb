@@ -18,6 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
+
 #include <limits>
 
 #include "iresearch/formats/ivf/quantizers/common.hpp"
@@ -757,7 +759,7 @@ class OsqQuantizerReader final : public QuantizerReader {
     if constexpr (M == VectorMetric::InnerProduct) {
       _query.extra = static_cast<float>(centroid_dot);
     }
-    std::fill(_q.begin(), _q.end(), int8_t{0});
+    absl::c_fill(_q, int8_t{0});
     for (uint32_t i = 0; i < _lay.d; ++i) {
       _q[i] = static_cast<int8_t>(int32_t{_codes[i]} - _lay.query_offset);
     }

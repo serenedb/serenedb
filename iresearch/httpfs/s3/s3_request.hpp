@@ -7,7 +7,6 @@
 
 #include <functional>
 #include <initializer_list>
-#include <unordered_map>
 
 namespace duckdb {
 
@@ -170,7 +169,7 @@ struct S3RequestUtil {
 
 	static string ParseError(const string &error);
 	static HTTPException GetError(const S3AuthParams &auth_params, const HTTPResponse &response,
-	                              RequestType request_type, const string &operation, const string &display_url);
+	                              RequestType request_type, std::string_view operation, std::string_view display_url);
 	static HTTPException GetRequestError(const S3RequestContext &request_context, const HTTPResponse &response);
 	static HTTPException GetRequestError(const S3RequestData &request_data, const HTTPResponse &response);
 };

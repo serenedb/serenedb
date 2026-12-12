@@ -1,6 +1,8 @@
 #include "iresearch/parser/expression/collate_expression.hpp"
 #include "iresearch/common/exception.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 CollateExpression::CollateExpression(string collation_p, unique_ptr<ParsedExpression> child)
@@ -13,7 +15,7 @@ CollateExpression::CollateExpression() : ParsedExpression(ExpressionType::COLLAT
 }
 
 string CollateExpression::ToString() const {
-	return StringUtil::Format("%s COLLATE %s", child->ToString(), SQLIdentifier(collation));
+	return absl::StrCat(child->ToString(), " COLLATE ", SQLIdentifier::ToString(collation));
 }
 
 } // namespace duckdb

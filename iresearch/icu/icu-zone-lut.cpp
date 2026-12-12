@@ -26,6 +26,8 @@
 #include "iresearch/common/unordered_map.hpp"
 #include "iresearch/icu/icu-helpers.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 namespace {
@@ -174,13 +176,13 @@ bool ZoneLUT::OriginDaysSupported(int64_t origin_day, int64_t lo_day, int64_t hi
 	}
 	const auto lo = MinValue(MinValue(lo_day, hi_day), origin_day) - 1 - DateTruncTable::FIRST_DAY;
 	const auto hi = MaxValue(MaxValue(lo_day, hi_day), origin_day) + 1 - DateTruncTable::FIRST_DAY;
-	auto jump = std::lower_bound(jump_days.begin(), jump_days.end(), lo);
+	auto jump = absl::c_lower_bound(jump_days, lo);
 	if (jump != jump_days.end() && *jump <= hi) {
 		return false;
 	}
-	auto repeated =
-	    std::lower_bound(repeated_midnights.begin(), repeated_midnights.end(), lo,
-	                     [](const pair<int64_t, int32_t> &entry, int64_t day) { return entry.first < day; });
+	auto repeated = absl::c_lower_bound(repeated_midnights, lo, [](const pair<int64_t, int32_t> &entry, int64_t day) {
+		return entry.first < day;
+	});
 	for (; repeated != repeated_midnights.end() && repeated->first <= hi; repeated++) {
 		if (int64_t(repeated->second) * Interval::MICROS_PER_SEC != origin_offset) {
 			return false;

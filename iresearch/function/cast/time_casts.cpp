@@ -2,7 +2,8 @@
 #include "iresearch/function/cast/vector_cast_helpers.hpp"
 #include "iresearch/common/operator/coarsen_timestamp.hpp"
 #include "iresearch/common/operator/string_cast.hpp"
-#include "iresearch/common/string_util.hpp"
+
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
@@ -17,7 +18,7 @@ string TimestampCastErrorMessage(SRC input) {
 		return "Can't get TIME_NS of infinite TIMESTAMP";
 	}
 	if (std::is_same<DST, date_t>()) {
-		return StringUtil::Format("Could not convert Timestamp to %s.", TypeIdToString(GetTypeId<DST>()));
+		return absl::StrCat("Could not convert Timestamp to ", magic_enum::enum_name(GetTypeId<DST>()), ".");
 	}
 	return "Could not convert Timestamp to higher precision.";
 }

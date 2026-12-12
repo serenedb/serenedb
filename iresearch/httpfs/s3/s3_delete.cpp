@@ -5,10 +5,13 @@
 #include "iresearch/httpfs/s3/s3_xml_response.hpp"
 
 #include "iresearch/common/crypto/md5.hpp"
-#include "iresearch/common/string_util.hpp"
+#include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/types/blob.hpp"
 #include "iresearch/common/unordered_map.hpp"
 #include "iresearch/main/secret/secret_manager.hpp"
+
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 
 #include <functional>
 
@@ -355,16 +358,12 @@ void S3FileSystem::RemoveFiles(const vector<string> &paths, optional_ptr<FileOpe
 				throw IOException("Malformed S3 bulk delete response for \"%s\"", request_context.display_url);
 			}
 			if (!delete_result.errors.empty()) {
-				vector<string> errors;
-				for (const auto &error : delete_result.errors) {
-					auto description = StringUtil::Format("\"%s\": %s", error.key, error.code);
-					if (!error.message.empty()) {
-						description += ": " + error.message;
-					}
-					errors.push_back(std::move(description));
-				}
 				throw IOException("S3 bulk delete for \"%s\" failed: %s", request_context.display_url,
-				                  StringUtil::Join(errors, "; "));
+				                  absl::StrJoin(delete_result.errors, "; ",
+				                                [](string *out, const S3DeleteObjectsError &error) {
+					                                absl::StrAppend(out, "\"", error.key, "\": ", error.code,
+					                                                error.message.empty() ? "" : ": ", error.message);
+				                                }));
 			}
 		}
 	}
@@ -376,7 +375,8 @@ void S3FileSystem::RemoveDirectory(const string &directory, optional_ptr<FileOpe
 	ListFilesOptions recursive;
 	recursive.recursive = true;
 	ListDirectory(
-	    path, [&](OpenFileInfo &file) { files_to_remove.push_back(path + file.path); }, opener, recursive, true);
+	    path, [&](OpenFileInfo &file) { files_to_remove.push_back(absl::StrCat(path, file.path)); }, opener, recursive,
+	    true);
 
 	RemoveFiles(files_to_remove, opener);
 }

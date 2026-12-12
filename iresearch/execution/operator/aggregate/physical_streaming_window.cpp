@@ -9,6 +9,9 @@
 #include "iresearch/parallel/thread_context.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 PhysicalStreamingWindow::PhysicalStreamingWindow(PhysicalPlan &physical_plan, vector<LogicalType> types,
@@ -469,14 +472,7 @@ OperatorFinalizeResultType PhysicalStreamingWindow::FinalExecute(ExecutionContex
 
 InsertionOrderPreservingMap<string> PhysicalStreamingWindow::ParamsToString() const {
 	InsertionOrderPreservingMap<string> result;
-	string projections;
-	for (idx_t i = 0; i < select_list.size(); i++) {
-		if (i > 0) {
-			projections += "\n";
-		}
-		projections += select_list[i]->GetName();
-	}
-	result["Projections"] = projections;
+	result["Projections"] = absl::StrJoin(select_list, "\n", ExpressionNameFormatter());
 	SetEstimatedCardinality(result, estimated_cardinality);
 	return result;
 }

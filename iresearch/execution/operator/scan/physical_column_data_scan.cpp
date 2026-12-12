@@ -14,6 +14,8 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/storage/storage_info.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 static idx_t ColumnDataScanBatchCount(idx_t count, idx_t batch_size) {
@@ -257,7 +259,7 @@ void PhysicalColumnDataScan::BuildPipelines(Pipeline &current, MetaPipeline &met
 			}
 			if (cte.TryRegisterDirectConsumer(current, source.consumer_idx)) {
 				DUCKDB_LOG(current.GetClientContext(), PhysicalOperatorLogType, cte, "PhysicalCTE", "SelectConsumer",
-				           {{"consumer", to_string(source.consumer_idx)}, {"mode", "DIRECT"}});
+				           {{"consumer", absl::StrCat(source.consumer_idx)}, {"mode", "DIRECT"}});
 				state.SetPipelineSource(current, *cte_source);
 				return;
 			}
@@ -265,7 +267,7 @@ void PhysicalColumnDataScan::BuildPipelines(Pipeline &current, MetaPipeline &met
 				cte.RegisterBufferedConsumer(current, source.consumer_idx);
 				current.AddDataflowDependency(cte_dependency);
 				DUCKDB_LOG(current.GetClientContext(), PhysicalOperatorLogType, cte, "PhysicalCTE", "SelectConsumer",
-				           {{"consumer", to_string(source.consumer_idx)}, {"mode", "BUFFERED"}});
+				           {{"consumer", absl::StrCat(source.consumer_idx)}, {"mode", "BUFFERED"}});
 				state.SetPipelineSource(current, *cte_source);
 				return;
 			}
@@ -273,7 +275,7 @@ void PhysicalColumnDataScan::BuildPipelines(Pipeline &current, MetaPipeline &met
 			cte.RegisterMaterializedConsumer(source.consumer_idx);
 			current.AddDependency(cte_dependency);
 			DUCKDB_LOG(current.GetClientContext(), PhysicalOperatorLogType, cte, "PhysicalCTE", "SelectConsumer",
-			           {{"consumer", to_string(source.consumer_idx)}, {"mode", "MATERIALIZED"}});
+			           {{"consumer", absl::StrCat(source.consumer_idx)}, {"mode", "MATERIALIZED"}});
 			state.SetPipelineSource(current, *this);
 			return;
 		}
@@ -308,13 +310,13 @@ InsertionOrderPreservingMap<string> PhysicalColumnDataScan::ParamsToString() con
 	switch (type) {
 	case PhysicalOperatorType::DELIM_SCAN:
 		if (delim_index.IsValid()) {
-			result["Delim Index"] = StringUtil::Format("%llu", delim_index.GetIndex());
+			result["Delim Index"] = absl::StrCat(delim_index.GetIndex());
 		}
 		break;
 	case PhysicalOperatorType::RECURSIVE_RECURRING_CTE_SCAN:
 	case PhysicalOperatorType::CTE_SCAN:
 	case PhysicalOperatorType::RECURSIVE_CTE_SCAN: {
-		result["CTE Index"] = StringUtil::Format("%llu", cte_index.index);
+		result["CTE Index"] = absl::StrCat(cte_index.index);
 		break;
 	}
 	default:

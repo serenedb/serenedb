@@ -3,7 +3,7 @@
 namespace duckdb {
 
 // LCOV_EXCL_START
-string PhysicalOperatorToString(PhysicalOperatorType type) {
+std::string_view PhysicalOperatorToString(PhysicalOperatorType type) {
 	switch (type) {
 	case PhysicalOperatorType::TABLE_SCAN:
 		return "TABLE_SCAN";

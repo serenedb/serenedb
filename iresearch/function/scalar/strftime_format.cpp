@@ -9,6 +9,8 @@
 #include "iresearch/common/operator/add.hpp"
 #include "iresearch/common/operator/multiply.hpp"
 
+#include <absl/strings/str_cat.h>
+
 #include <cctype>
 
 namespace duckdb {
@@ -474,9 +476,12 @@ string StrfTimeFormat::Format(timestamp_t timestamp, const string &format_str) {
 	auto time = Timestamp::GetTime(timestamp);
 
 	auto len = format.GetLength(date, time, 0, nullptr);
-	auto result = make_unsafe_uniq_array_uninitialized<char>(len);
-	format.FormatString(date, time, result.get());
-	return string(result.get(), len);
+	string result;
+	result.resize_and_overwrite(len, [&](char *buffer, size_t size) {
+		format.FormatString(date, time, buffer);
+		return size;
+	});
+	return result;
 }
 
 string StrTimeFormat::ParseFormatSpecifier(const string &format_string, StrTimeFormat &format) {
@@ -497,7 +502,7 @@ string StrTimeFormat::ParseFormatSpecifier(const string &format_string, StrTimeF
 			}
 			if (i > pos) {
 				// push the previous string to the current literal
-				current_literal += format_string.substr(pos, i - pos);
+				current_literal.append(format_string, pos, i - pos);
 			}
 			char format_char = format_string[++i];
 			if (format_char == '%') {
@@ -535,7 +540,8 @@ string StrTimeFormat::ParseFormatSpecifier(const string &format_string, StrTimeF
 					specifier = StrTimeSpecifier::DAY_OF_YEAR_DECIMAL;
 					break;
 				default:
-					return "Unrecognized format for strftime/strptime: %-" + string(1, format_char);
+					return absl::StrCat("Unrecognized format for strftime/strptime: %-",
+					                    std::string_view(&format_char, 1));
 				}
 			} else {
 				switch (format_char) {
@@ -650,7 +656,8 @@ string StrTimeFormat::ParseFormatSpecifier(const string &format_string, StrTimeF
 					continue;
 				}
 				default:
-					return "Unrecognized format for strftime/strptime: %" + string(1, format_char);
+					return absl::StrCat("Unrecognized format for strftime/strptime: %",
+					                    std::string_view(&format_char, 1));
 				}
 			}
 			format.AddFormatSpecifier(std::move(current_literal), specifier);
@@ -660,7 +667,7 @@ string StrTimeFormat::ParseFormatSpecifier(const string &format_string, StrTimeF
 	}
 	// add the final literal
 	if (pos < format_string.size()) {
-		current_literal += format_string.substr(pos, format_string.size() - pos);
+		current_literal.append(format_string, pos);
 	}
 	format.AddLiteral(std::move(current_literal));
 	return string();
@@ -895,7 +902,7 @@ bool StrpTimeFormat::Parse(const char *data, size_t size, ParseResult &result, b
 			// Match runs of spaces to runs of spaces.
 			if (StringUtil::CharacterIsSpace(literal[l])) {
 				if (pos >= size || !StringUtil::CharacterIsSpace(data[pos])) {
-					error_message = "Space does not match, expected " + literals[i];
+					error_message = absl::StrCat("Space does not match, expected ", literals[i]);
 					error_position = pos;
 					return false;
 				}
@@ -909,7 +916,7 @@ bool StrpTimeFormat::Parse(const char *data, size_t size, ParseResult &result, b
 			}
 			// literal does not match
 			if (pos >= size || data[pos] != literal[l]) {
-				error_message = "Literal does not match, expected " + literal;
+				error_message = absl::StrCat("Literal does not match, expected ", literal);
 				error_position = pos;
 				return false;
 			}
@@ -1346,7 +1353,7 @@ bool StrpTimeFormat::Parse(const char *data, size_t size, ParseResult &result, b
 	if (ampm != TimeSpecifierAMOrPM::TIME_SPECIFIER_NONE) {
 		if (result_data[3] > 12) {
 			error_message =
-			    "Invalid hour: " + to_string(result_data[3]) + " AM/PM, expected an hour within the range [0..12]";
+			    absl::StrCat("Invalid hour: ", result_data[3], " AM/PM, expected an hour within the range [0..12]");
 			return false;
 		}
 		// adjust the hours based on the AM or PM specifier
@@ -1441,11 +1448,11 @@ bool StrTimeFormat::Empty() const {
 	return format_specifier.empty();
 }
 
-string StrpTimeFormat::FormatStrpTimeError(const string &input, optional_idx position) {
+string StrpTimeFormat::FormatStrpTimeError(std::string_view input, optional_idx position) {
 	if (!position.IsValid()) {
 		return string();
 	}
-	return input + "\n" + string(position.GetIndex(), ' ') + "^";
+	return absl::StrCat(input, "\n", string(position.GetIndex(), ' '), "^");
 }
 
 date_t StrpTimeFormat::ParseResult::ToDate() {
@@ -1543,17 +1550,16 @@ bool StrpTimeFormat::ParseResult::TryToTimestampNS(timestamp_ns_t &result) {
 }
 
 string StrpTimeFormat::ParseResult::FormatError(string_t input, const string &format_specifier) {
-	return StringUtil::Format("Could not parse string \"%s\" according to format specifier \"%s\"\n%s\nError: %s",
-	                          input.GetString(), format_specifier,
-	                          FormatStrpTimeError(input.GetString(), error_position), error_message);
+	return absl::StrCat("Could not parse string \"", input.AsView(), "\" according to format specifier \"",
+	                    format_specifier, "\"\n", FormatStrpTimeError(input.AsView(), error_position),
+	                    "\nError: ", error_message);
 }
 
 static bool ConvertedOrError(bool converted, string_t input, const string &format_specifier, const char *type,
                              string &error_message) {
 	if (!converted) {
-		error_message = StringUtil::Format("Could not convert string \"%s\" according to format specifier \"%s\" to a "
-		                                   "valid %s",
-		                                   input.GetString(), format_specifier, type);
+		error_message = absl::StrCat("Could not convert string \"", input.AsView(),
+		                             "\" according to format specifier \"", format_specifier, "\" to a valid ", type);
 	}
 	return converted;
 }

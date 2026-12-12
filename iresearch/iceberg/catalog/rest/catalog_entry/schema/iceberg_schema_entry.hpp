@@ -9,6 +9,8 @@
 #include "iresearch/iceberg/catalog/rest/api/catalog_api.hpp"
 #include "iresearch/iceberg/catalog/rest/iceberg_table_set.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 class IcebergTransaction;
 struct IRCAPISchema;
@@ -50,7 +52,7 @@ public:
 		return exists.load(std::memory_order_relaxed);
 	}
 	string GetSchemaKey() const {
-		return this->catalog.GetName() + "." + this->name;
+		return absl::StrCat(this->catalog.GetName().GetIdentifierName(), ".", this->name.GetIdentifierName());
 	};
 	void LoadProperties(ClientContext &context);
 

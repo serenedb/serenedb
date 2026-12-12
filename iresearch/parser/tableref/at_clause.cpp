@@ -1,5 +1,7 @@
 #include "iresearch/parser/tableref/at_clause.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 AtClause::AtClause(Identifier unit_p, unique_ptr<ParsedExpression> expr_p)
@@ -7,7 +9,7 @@ AtClause::AtClause(Identifier unit_p, unique_ptr<ParsedExpression> expr_p)
 }
 
 string AtClause::ToString() const {
-	return "AT (" + unit + " => " + expr->ToString() + ")";
+	return absl::StrCat("AT (", unit.GetIdentifierName(), " => ", expr->ToString(), ")");
 }
 
 bool AtClause::Equals(const AtClause &other) const {

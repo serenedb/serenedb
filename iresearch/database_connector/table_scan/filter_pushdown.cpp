@@ -1,5 +1,7 @@
 #include "iresearch/database_connector/table_scan/filter_pushdown.hpp"
 
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/function/scalar/struct_utils.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
@@ -8,7 +10,6 @@
 #include "iresearch/planner/expression/bound_operator_expression.hpp"
 #include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/planner/filter/table_filter_functions.hpp"
-#include "iresearch/common/string_util.hpp"
 
 #include "iresearch/database_connector/query/query_writer.hpp"
 
@@ -22,12 +23,11 @@ using namespace duckdb;
 
 FilterPushdown::Config
 FilterPushdown::CreateConfig(char identifier_quote, char constant_quote, query::QuoteEscapeStyle escape_style,
-                             query::Dialect dialect, const string &blob_literal_prefix,
-                             const string &blob_literal_suffix, const std::string &varchar_comparison_collation,
+                             query::Dialect dialect, std::string_view blob_literal_prefix,
+                             std::string_view blob_literal_suffix, std::string_view varchar_comparison_collation,
                              write_distinct_from_t write_distinct_from, get_constant_range_t get_constant_range) {
 	Config res;
-	res.identifier_config =
-	    query::QueryWriter::CreateConfig(identifier_quote, escape_style, std::string(), std::string(), dialect);
+	res.identifier_config = query::QueryWriter::CreateConfig(identifier_quote, escape_style, {}, {}, dialect);
 	res.constant_config = query::QueryWriter::CreateConfig(constant_quote, escape_style, blob_literal_prefix,
 	                                                       blob_literal_suffix, dialect);
 	res.varchar_comparison_collation = varchar_comparison_collation;
@@ -36,7 +36,7 @@ FilterPushdown::CreateConfig(char identifier_quote, char constant_quote, query::
 	return res;
 }
 
-static string GetComparizonOperator(ExpressionType type) {
+static std::string_view GetComparizonOperator(ExpressionType type) {
 	switch (type) {
 	case ExpressionType::COMPARE_EQUAL:
 		return "=";
@@ -52,7 +52,7 @@ static string GetComparizonOperator(ExpressionType type) {
 		return ">=";
 	default:
 		// unsupported comparison type
-		return string();
+		return {};
 	}
 }
 
@@ -111,23 +111,23 @@ static bool IsTypeSupported(const Value &value) {
 	}
 }
 
-static string WriteIsNull(const string &column_name, const BoundOperatorExpression &op) {
+static string WriteIsNull(std::string_view column_name, const BoundOperatorExpression &op) {
 	if (op.GetChildren().size() == 1 && IsDirectReference(*op.GetChildren()[0])) {
-		return column_name + " IS NULL";
+		return absl::StrCat(column_name, " IS NULL");
 	}
-	return string();
+	return {};
 }
 
-static string WriteIsNotNull(const string &column_name, const BoundOperatorExpression &op) {
+static string WriteIsNotNull(std::string_view column_name, const BoundOperatorExpression &op) {
 	if (op.GetChildren().size() == 1 && IsDirectReference(*op.GetChildren()[0])) {
-		return column_name + " IS NOT NULL";
+		return absl::StrCat(column_name, " IS NOT NULL");
 	}
-	return string();
+	return {};
 }
 
 //! Serialize a comparison against a constant that compares above / below every value the column
 //! can contain - the comparison is always true (for non-NULL values) or always false
-static string WriteNonFiniteComparison(const string &column_name, ExpressionType comparison_type,
+static string WriteNonFiniteComparison(std::string_view column_name, ExpressionType comparison_type,
                                        dbconnector::table_scan::FilterConstantRange range) {
 	using dbconnector::table_scan::FilterConstantRange;
 
@@ -148,22 +148,23 @@ static string WriteNonFiniteComparison(const string &column_name, ExpressionType
 		always_true = false;
 		break;
 	default:
-		return string();
+		return {};
 	}
 	// note: a NULL value compares as NULL and is filtered out either way, matching IS NOT NULL
-	return always_true ? column_name + " IS NOT NULL" : "FALSE";
+	return always_true ? absl::StrCat(column_name, " IS NOT NULL") : "FALSE";
 }
 
 static bool Collates(const FilterPushdown::Config &config, const Value &constant) {
 	return constant.type().id() == LogicalTypeId::VARCHAR && !config.varchar_comparison_collation.empty();
 }
 
-static string WriteCollated(const FilterPushdown::Config &config, const string &constant_string) {
-	return constant_string + " COLLATE " +
-	       query::QueryWriter::WriteQuotedAndEscaped(config.identifier_config, config.varchar_comparison_collation);
+static string WriteCollated(const FilterPushdown::Config &config, std::string_view constant_string) {
+	return absl::StrCat(constant_string, " COLLATE ",
+	                    query::QueryWriter::WriteQuotedAndEscaped(config.identifier_config,
+	                                                              config.varchar_comparison_collation));
 }
 
-static string WriteComparison(const FilterPushdown::Config &config, const string &column_name,
+static string WriteComparison(const FilterPushdown::Config &config, std::string_view column_name,
                               ExpressionType comparison_type, const Value &constant) {
 	if (config.get_constant_range) {
 		auto range = config.get_constant_range(constant);
@@ -173,27 +174,28 @@ static string WriteComparison(const FilterPushdown::Config &config, const string
 	}
 	const auto constant_string = query::QueryWriter::WriteConstant(config.constant_config, constant);
 	const bool collates = Collates(config, constant);
-	const auto compared = collates ? WriteCollated(config, constant_string) : constant_string;
+	const auto collated = collates ? WriteCollated(config, constant_string) : string();
+	const auto &compared = collates ? collated : constant_string;
 	if ((comparison_type == ExpressionType::COMPARE_DISTINCT_FROM ||
 	     comparison_type == ExpressionType::COMPARE_NOT_DISTINCT_FROM) &&
 	    config.write_distinct_from) {
 		return config.write_distinct_from(comparison_type, column_name, compared);
 	}
-	string operator_string = GetComparizonOperator(comparison_type);
+	const auto operator_string = GetComparizonOperator(comparison_type);
 	if (operator_string.empty()) {
-		return string();
+		return {};
 	}
-	auto comparison = StringUtil::Format("%s %s %s", column_name, operator_string, compared);
 	if (collates && comparison_type == ExpressionType::COMPARE_EQUAL) {
-		return "(" + column_name + " = " + constant_string + " AND " + comparison + ")";
+		return absl::StrCat("(", column_name, " = ", constant_string, " AND ", column_name, " ", operator_string, " ",
+		                    compared, ")");
 	}
-	return comparison;
+	return absl::StrCat(column_name, " ", operator_string, " ", compared);
 }
 
-static string WriteConjunction(const FilterPushdown::Config &config, const string &column_name,
-                               const vector<unique_ptr<Expression>> &filters, const string &op) {
+static string WriteConjunction(const FilterPushdown::Config &config, std::string_view column_name,
+                               const vector<unique_ptr<Expression>> &filters, std::string_view op) {
 	const bool is_or = op == "OR";
-	vector<string> filter_entries;
+	string result;
 	for (auto &filter : filters) {
 		auto new_filter = FilterPushdown::TransformFilterExpression(config, column_name, *filter);
 		if (new_filter.empty()) {
@@ -205,92 +207,102 @@ static string WriteConjunction(const FilterPushdown::Config &config, const strin
 			if (!is_or && ExpressionFilter::IsRootOptionalExpression(*filter)) {
 				continue;
 			}
-			return string();
+			return {};
 		}
-		filter_entries.push_back(std::move(new_filter));
+		if (result.empty()) {
+			absl::StrAppend(&result, "(", new_filter);
+		} else {
+			absl::StrAppend(&result, " ", op, " ", new_filter);
+		}
 	}
-	if (filter_entries.empty()) {
-		return string();
+	if (result.empty()) {
+		return {};
 	}
-	return "(" + StringUtil::Join(filter_entries, " " + op + " ") + ")";
+	result += ")";
+	return result;
 }
 
-static string WriteCompareIn(const FilterPushdown::Config &config, const string &column_name,
+static string WriteCompareIn(const FilterPushdown::Config &config, std::string_view column_name,
                              const BoundOperatorExpression &op) {
 	if (op.GetChildren().empty() || !IsDirectReference(*op.GetChildren()[0])) {
-		return string();
+		return {};
 	}
+	const auto quoted_collation =
+	    config.varchar_comparison_collation.empty()
+	        ? string()
+	        : query::QueryWriter::WriteQuotedAndEscaped(config.identifier_config, config.varchar_comparison_collation);
 	string in_list;
 	string collated_list;
 	bool collates = false;
 	for (idx_t i = 1; i < op.GetChildren().size(); i++) {
 		if (op.GetChildren()[i]->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
-			return string();
+			return {};
 		}
 		auto &constant = op.GetChildren()[i]->Cast<BoundConstantExpression>().GetValue();
 		if (!IsTypeSupported(constant)) {
-			return string();
+			return {};
 		}
 		if (config.get_constant_range && config.get_constant_range(constant) != FilterConstantRange::FINITE) {
 			// the column can never contain a non-finite value - drop the element
 			continue;
 		}
-		if (!in_list.empty()) {
-			in_list += ", ";
-			collated_list += ", ";
-		}
+		const std::string_view separator = in_list.empty() ? "" : ", ";
 		const auto constant_string = query::QueryWriter::WriteConstant(config.constant_config, constant);
 		collates = Collates(config, constant);
-		in_list += constant_string;
-		collated_list += collates ? WriteCollated(config, constant_string) : constant_string;
+		absl::StrAppend(&in_list, separator, constant_string);
+		if (collates) {
+			absl::StrAppend(&collated_list, separator, constant_string, " COLLATE ", quoted_collation);
+		} else {
+			absl::StrAppend(&collated_list, separator, constant_string);
+		}
 	}
 	if (in_list.empty()) {
 		// all elements were non-finite - the filter matches no rows
 		return "FALSE";
 	}
 	if (!collates) {
-		return column_name + " IN (" + in_list + ")";
+		return absl::StrCat(column_name, " IN (", in_list, ")");
 	}
-	return "(" + column_name + " IN (" + in_list + ") AND " + column_name + " IN (" + collated_list + "))";
+	return absl::StrCat("(", column_name, " IN (", in_list, ") AND ", column_name, " IN (", collated_list, "))");
 }
 
-static string TransformExpressionSubject(const FilterPushdown::Config &config, const string &column_name,
+static string TransformExpressionSubject(const FilterPushdown::Config &config, std::string_view column_name,
                                          const Expression &expr) {
 	switch (expr.GetExpressionClass()) {
 	case ExpressionClass::BOUND_REF:
 	case ExpressionClass::BOUND_COLUMN_REF:
-		return column_name;
+		return string(column_name);
 	case ExpressionClass::BOUND_FUNCTION: {
 		auto &func = expr.Cast<BoundFunctionExpression>();
 		idx_t child_idx;
 		if (!TryGetStructExtractChildIndex(func, child_idx) || func.GetChildren().empty()) {
-			return string();
+			return {};
 		}
 		auto parent_name = TransformExpressionSubject(config, column_name, *func.GetChildren()[0]);
 		if (parent_name.empty()) {
-			return string();
+			return {};
 		}
 		auto &struct_type = func.GetChildren()[0]->GetReturnType();
 		if (struct_type.id() != LogicalTypeId::STRUCT || StructType::IsUnnamed(struct_type)) {
-			return string();
+			return {};
 		}
-		auto field = StructType::GetChildName(struct_type, child_idx).GetIdentifierName();
+		const auto &field = StructType::GetChildName(struct_type, child_idx).GetIdentifierName();
 		auto &identifier_config = config.identifier_config;
 		if (identifier_config.dialect == query::Dialect::ClickHouse) {
 			// ClickHouse addresses a Tuple field as tupleElement(col, 'name').
 			auto constant_config = query::QueryWriter::CreateConfig('\'', identifier_config.escape_style);
-			return "tupleElement(" + parent_name + ", " +
-			       query::QueryWriter::WriteQuotedAndEscaped(constant_config, field) + ")";
+			return absl::StrCat("tupleElement(", parent_name, ", ",
+			                    query::QueryWriter::WriteQuotedAndEscaped(constant_config, field), ")");
 		}
-		auto child_name = query::QueryWriter::WriteQuotedAndEscaped(identifier_config, field);
-		return "(" + parent_name + ")." + child_name;
+		return absl::StrCat("(", parent_name, ").",
+		                    query::QueryWriter::WriteQuotedAndEscaped(identifier_config, field));
 	}
 	default:
-		return string();
+		return {};
 	}
 }
 
-string FilterPushdown::TransformFilterExpression(const FilterPushdown::Config &config, const string &column_name,
+string FilterPushdown::TransformFilterExpression(const FilterPushdown::Config &config, std::string_view column_name,
                                                  const Expression &expr) {
 	if (BoundComparisonExpression::IsComparison(expr)) {
 		auto &comparison = expr.Cast<BoundFunctionExpression>();
@@ -309,7 +321,7 @@ string FilterPushdown::TransformFilterExpression(const FilterPushdown::Config &c
 			}
 		}
 		if (!constant || subject.empty() || !IsTypeSupported(*constant)) {
-			return string();
+			return {};
 		}
 		return WriteComparison(config, subject, comparison_type, *constant);
 	}
@@ -323,17 +335,17 @@ string FilterPushdown::TransformFilterExpression(const FilterPushdown::Config &c
 		case ExpressionType::CONJUNCTION_OR:
 			return WriteConjunction(config, column_name, conjunction.GetChildren(), "OR");
 		default:
-			return string();
+			return {};
 		}
 	}
 	case ExpressionClass::BOUND_OPERATOR: {
 		auto &op = expr.Cast<BoundOperatorExpression>();
 		if (op.GetChildren().empty()) {
-			return string();
+			return {};
 		}
 		auto subject = TransformExpressionSubject(config, column_name, *op.GetChildren()[0]);
 		if (subject.empty()) {
-			return string();
+			return {};
 		}
 		switch (op.GetExpressionType()) {
 		case ExpressionType::OPERATOR_IS_NULL:
@@ -343,7 +355,7 @@ string FilterPushdown::TransformFilterExpression(const FilterPushdown::Config &c
 		case ExpressionType::COMPARE_IN:
 			return WriteCompareIn(config, subject, op);
 		default:
-			return string();
+			return {};
 		}
 	}
 	case ExpressionClass::BOUND_FUNCTION: {
@@ -358,19 +370,19 @@ string FilterPushdown::TransformFilterExpression(const FilterPushdown::Config &c
 			return data.child_filter_expr ? TransformFilterExpression(config, column_name, *data.child_filter_expr)
 			                              : string();
 		}
-		return string();
+		return {};
 	}
 	default:
-		return string();
+		return {};
 	}
 }
 
-string FilterPushdown::TransformFilter(const FilterPushdown::Config &config, const string &column_name,
+string FilterPushdown::TransformFilter(const FilterPushdown::Config &config, std::string_view column_name,
                                        const TableFilter &filter, column_t column_id) {
 	if (IsVirtualColumn(column_id)) {
 		// A rowid has no remote SQL identity; rendering anything (the old FALSE)
 		// makes the SQL narrower than the filter. Unrenderable -> stays local.
-		return string();
+		return {};
 	}
 	string column_name_quoted = query::QueryWriter::WriteQuotedAndEscaped(config.identifier_config, column_name);
 	auto &expr = FilterUtil::GetExpression(filter, "FilterPushdown::TransformFilter");

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <string_view>
 
 #include "iresearch/catalog/catalog.hpp"
 #include "iresearch/main/client_context.hpp"
@@ -32,7 +33,7 @@ public:
 		return catalog->Cast<T>();
 	}
 
-	static AttachedCatalog Lookup(duckdb::ClientContext &ctx, const std::string &catalog_type,
+	static AttachedCatalog Lookup(duckdb::ClientContext &ctx, std::string_view catalog_type,
 	                              const duckdb::Identifier &name);
 
 private:

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <absl/strings/str_cat.h>
 #include <curl/curl.h>
 #include <utility>
 
@@ -89,18 +90,18 @@ private:
 	}
 
 public:
-	void Add(const string &header) {
-		auto new_headers = curl_slist_append(headers, header.c_str());
+	void Add(const char *header) {
+		auto new_headers = curl_slist_append(headers, header);
 		if (!new_headers) {
 			throw OutOfMemoryException("Failed to allocate curl request headers");
 		}
 		headers = new_headers;
 	}
-	void Add(const string &name, const string &value) {
+	void Add(std::string_view name, std::string_view value) {
 		if (HTTPFSHeaderValue::IsEmpty(value)) {
-			Add(name + ";");
+			Add(absl::StrCat(name, ";").c_str());
 		} else {
-			Add(name + ": " + value);
+			Add(absl::StrCat(name, ": ", value).c_str());
 		}
 	}
 

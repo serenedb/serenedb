@@ -1,4 +1,7 @@
 #include "iresearch/shell/linenoise/linenoise.hpp"
+
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/shell/linenoise/linenoise.h"
 #include "iresearch/shell/linenoise/history.hpp"
 #include "iresearch/shell/linenoise/terminal.hpp"
@@ -28,7 +31,7 @@ char *linenoise(const char *prompt) {
 	} else if (Terminal::IsUnsupportedTerm()) {
 		size_t len;
 
-		printf("%s", prompt);
+		fputs(prompt, stdout);
 		fflush(stdout);
 		if (fgets(buf, LINENOISE_MAX_LINE, stdin) == NULL) {
 			return NULL;
@@ -135,10 +138,8 @@ void linenoiseAddCompletion(linenoiseCompletions *lc, const char *zLine, const c
                             size_t completion_start, const char *completion_type, size_t score, char extra_char) {
 	auto &completions = *reinterpret_cast<duckdb::TabCompletion *>(lc);
 	duckdb::Completion c;
-	c.original_completion = duckdb::string(completion, nCompletion);
-	c.completion.reserve(completion_start + nCompletion + 1);
-	c.completion += duckdb::string(zLine, completion_start);
-	c.completion += c.original_completion;
+	c.original_completion.assign(completion, nCompletion);
+	c.completion = absl::StrCat(std::string_view(zLine, completion_start), c.original_completion);
 	c.completion_type = Linenoise::GetCompletionType(completion_type);
 	c.cursor_pos = c.completion.size();
 	c.score = score;
@@ -151,8 +152,7 @@ void linenoiseAddLabeledCompletion(linenoiseCompletions *lc, const char *zLine, 
                                    const char *completion_type) {
 	linenoiseAddCompletion(lc, zLine, completion, nCompletion, completion_start, completion_type, 0, '\0');
 	if (nLabel > 0) {
-		reinterpret_cast<duckdb::TabCompletion *>(lc)->completions.back().original_completion =
-		    duckdb::string(label, nLabel);
+		reinterpret_cast<duckdb::TabCompletion *>(lc)->completions.back().original_completion.assign(label, nLabel);
 	}
 }
 

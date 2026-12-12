@@ -1,10 +1,11 @@
 #include "iresearch/parser/expression/pattern_expression.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 #include "iresearch/common/exception/parser_exception.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/common/to_string.hpp"
 
 namespace duckdb {
 
@@ -29,10 +30,7 @@ unique_ptr<ParsedExpression> PatternExpression::Deserialize(Deserializer &deseri
 //===--------------------------------------------------------------------===//
 string ConcatenationExpression::ToString() const {
 	// the parentheses keep a quantifier on the concatenation as a whole from binding to its last part
-	return "(" +
-	       StringUtil::Join(children, children.size(), " ",
-	                        [](const unique_ptr<ParsedExpression> &expr) { return expr->ToString(); }) +
-	       ")";
+	return absl::StrCat("(", absl::StrJoin(children, " ", ToStringFormatter()), ")");
 }
 
 bool ConcatenationExpression::Equals(const ParsedExpression &other_p) const {
@@ -83,26 +81,23 @@ string QuantifiedExpression::QuantifierString(optional_idx min_count, optional_i
 		return "";
 	}
 	if (min_count.IsValid() && min_count.GetIndex() == 0 && !max_count.IsValid()) {
-		return "*" + string(suffix);
+		return absl::StrCat("*", suffix);
 	}
 	if (min_count.IsValid() && min_count.GetIndex() == 1 && !max_count.IsValid()) {
-		return "+" + string(suffix);
+		return absl::StrCat("+", suffix);
 	}
 	if (min_count.IsValid() && min_count.GetIndex() == 0 && max_count.IsValid() && max_count.GetIndex() == 1) {
-		return "?" + string(suffix);
+		return absl::StrCat("?", suffix);
 	}
-	return StringUtil::Format("{%s,%s}%s", min_count.IsValid() ? to_string(min_count.GetIndex()) : "",
-	                          max_count.IsValid() ? to_string(max_count.GetIndex()) : "", suffix);
+	return absl::StrCat("{", min_count.IsValid() ? absl::StrCat(min_count.GetIndex()) : "", ",",
+	                    max_count.IsValid() ? absl::StrCat(max_count.GetIndex()) : "", "}", suffix);
 }
 
 string QuantifiedExpression::ToString() const {
-	auto inner = child->ToString();
-	if (child->GetExpressionType() == ExpressionType::QUANTIFIER) {
-		// two quantifiers written back to back would be read as a single token
-		inner = "(" + inner + ")";
-	}
-	auto quantified = excluded ? "{- " + inner + " -}" : inner;
-	return quantified + QuantifierString(min_count, max_count, reluctant);
+	// two quantifiers written back to back would be read as a single token
+	const bool parenthesize = child->GetExpressionType() == ExpressionType::QUANTIFIER;
+	return absl::StrCat(excluded ? "{- " : "", parenthesize ? "(" : "", child->ToString(), parenthesize ? ")" : "",
+	                    excluded ? " -}" : "", QuantifierString(min_count, max_count, reluctant));
 }
 
 bool QuantifiedExpression::Equals(const ParsedExpression &other_p) const {
@@ -148,7 +143,7 @@ unique_ptr<ParsedExpression> QuantifiedExpression::Deserialize(Deserializer &des
 string AlternationExpression::ToString() const {
 	// the parentheses keep a quantifier from binding to the right hand side alone, and the spaces keep
 	// the bar out of a neighbouring quantifier
-	return StringUtil::Format("(%s | %s)", child_left->ToString(), child_right->ToString());
+	return absl::StrCat("(", child_left->ToString(), " | ", child_right->ToString(), ")");
 }
 
 bool AlternationExpression::Equals(const ParsedExpression &other_p) const {

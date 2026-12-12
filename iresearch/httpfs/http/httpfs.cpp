@@ -26,6 +26,12 @@
 #include "iresearch/storage/external_file_cache/external_file_cache_util.hpp"
 #include "iresearch/httpfs/http/http_state.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_split.h>
+#include <absl/strings/strip.h>
+#include <fast_float/fast_float.h>
+
 #include <map>
 #include <string>
 
@@ -146,7 +152,7 @@ private:
 	void SetUserAgent() {
 		auto db = FileOpener::TryGetDatabase(opener);
 		if (db) {
-			result->user_agent = StringUtil::Format("%s %s", db->config.UserAgent(), DuckDB::SourceID());
+			result->user_agent = absl::StrCat(db->config.UserAgent(), " ", DuckDB::SourceID());
 		}
 	}
 
@@ -744,33 +750,25 @@ bool HTTPFileSystem::TryParseLastModifiedTime(const string &timestamp, timestamp
 	return true;
 }
 
-static bool TryParseNonNegativeSeconds(const string &input, int64_t &result) {
+static bool TryParseNonNegativeSeconds(std::string_view input, int64_t &result) {
 	return TryCast::Operation<string_t, int64_t>(string_t(input), result) && result >= 0;
 }
 
-static vector<string> GetCacheControlDirectives(const HTTPHeaders &headers) {
-	vector<string> result;
+// Commas inside RFC quoted-strings (e.g., no-cache="a,b") are also split; the resulting
+// fragments are either unparseable (ignored) or match a directive name (conservative).
+static std::span<const string> GetCacheControlValues(const HTTPHeaders &headers) {
 	if (!headers.HasHeader("Cache-Control")) {
-		return result;
+		return {};
 	}
-	for (const auto &header_value : headers.GetHeaderValues("Cache-Control")) {
-		// Commas inside RFC quoted-strings (e.g., no-cache="a,b") are also split; the resulting
-		// fragments are either unparseable (ignored) or match a directive name (conservative).
-		for (auto &directive : StringUtil::Split(header_value, ',')) {
-			result.push_back(std::move(directive));
-		}
-	}
-	return result;
+	return headers.GetHeaderValues("Cache-Control");
 }
 
-static bool HasCacheControlDirective(const HTTPHeaders &headers, const string &name) {
-	for (auto directive : GetCacheControlDirectives(headers)) {
-		StringUtil::Trim(directive);
-		const auto separator = directive.find('=');
-		auto directive_name = separator == string::npos ? directive : directive.substr(0, separator);
-		StringUtil::Trim(directive_name);
-		if (StringUtil::CIEquals(directive_name, name)) {
-			return true;
+static bool HasCacheControlDirective(const HTTPHeaders &headers, std::string_view name) {
+	for (const auto &header_value : GetCacheControlValues(headers)) {
+		for (const auto directive : absl::StrSplit(header_value, ',')) {
+			if (StringUtil::CIEquals(absl::StripAsciiWhitespace(directive.substr(0, directive.find('='))), name)) {
+				return true;
+			}
 		}
 	}
 	return false;
@@ -781,8 +779,11 @@ static bool VaryProhibitsReuse(const HTTPHeaders &headers, const unordered_map<s
 		return false;
 	}
 	for (const auto &header_value : headers.GetHeaderValues("Vary")) {
-		for (auto field : StringUtil::Split(header_value, ',')) {
-			StringUtil::Trim(field);
+		if (header_value.empty()) {
+			continue;
+		}
+		for (const auto piece : absl::StrSplit(absl::StripSuffix(header_value, ","), ',')) {
+			const auto field = absl::StripAsciiWhitespace(piece);
 			if (field == "*") {
 				return true;
 			}
@@ -796,30 +797,29 @@ static bool VaryProhibitsReuse(const HTTPHeaders &headers, const unordered_map<s
 	return false;
 }
 
-static bool TryGetCacheControlSeconds(const HTTPHeaders &headers, const string &name, bool &found, int64_t &result) {
+static bool TryGetCacheControlSeconds(const HTTPHeaders &headers, std::string_view name, bool &found,
+                                      int64_t &result) {
 	found = false;
-	for (auto directive : GetCacheControlDirectives(headers)) {
-		StringUtil::Trim(directive);
-		const auto separator = directive.find('=');
-		if (separator == string::npos) {
-			continue;
-		}
-		auto directive_name = directive.substr(0, separator);
-		StringUtil::Trim(directive_name);
-		if (!StringUtil::CIEquals(directive_name, name)) {
-			continue;
-		}
-		if (found) {
-			return false;
-		}
-		found = true;
-		auto value = directive.substr(separator + 1);
-		StringUtil::Trim(value);
-		if (value.size() >= 2 && value.front() == '"' && value.back() == '"') {
-			value = value.substr(1, value.size() - 2);
-		}
-		if (!TryParseNonNegativeSeconds(value, result)) {
-			return false;
+	for (const auto &header_value : GetCacheControlValues(headers)) {
+		for (const auto directive : absl::StrSplit(header_value, ',')) {
+			const auto separator = directive.find('=');
+			if (separator == std::string_view::npos) {
+				continue;
+			}
+			if (!StringUtil::CIEquals(absl::StripAsciiWhitespace(directive.substr(0, separator)), name)) {
+				continue;
+			}
+			if (found) {
+				return false;
+			}
+			found = true;
+			auto value = absl::StripAsciiWhitespace(directive.substr(separator + 1));
+			if (value.size() >= 2 && value.front() == '"' && value.back() == '"') {
+				value = value.substr(1, value.size() - 2);
+			}
+			if (!TryParseNonNegativeSeconds(value, result)) {
+				return false;
+			}
 		}
 	}
 	return true;
@@ -951,12 +951,12 @@ public:
 		if (!headers.HasHeader("Content-Range")) {
 			return {};
 		}
-		auto content_range = headers.GetHeaderValue("Content-Range");
+		const std::string_view content_range = headers.GetHeaderValue("Content-Range");
 		auto range_find = content_range.find('/');
 		if (range_find == string::npos || content_range.size() < range_find + 1) {
 			return {};
 		}
-		auto range_length = content_range.substr(range_find + 1);
+		const auto range_length = content_range.substr(range_find + 1);
 		if (range_length == "*") {
 			return {};
 		}
@@ -971,12 +971,16 @@ public:
 	}
 
 private:
-	static optional_idx TryParseLength(const string &input) {
-		try {
-			return NumericCast<idx_t>(std::stoull(input));
-		} catch (...) {
+	static optional_idx TryParseLength(std::string_view input) {
+		idx_t length = 0;
+		if (fast_float::from_chars_advanced(input.data(), input.data() + input.size(), length,
+		                                    fast_float::parse_options {fast_float::chars_format::allow_leading_plus |
+		                                                               fast_float::chars_format::skip_white_space})
+		        .ec != std::errc {} ||
+		    length == DConstants::INVALID_INDEX) {
 			return {};
 		}
+		return length;
 	}
 };
 
@@ -1083,8 +1087,7 @@ HTTPMetadataCacheEntry HTTPFileHandle::ReadFileInfo(const HTTPResponse &response
 	result.cache_valid_until = GetCacheValidUntil();
 	result.object_version = ReadObjectVersion(response.headers);
 	if (response.headers.HasHeader("Accept-Ranges")) {
-		auto accept_ranges = response.headers.GetHeaderValue("Accept-Ranges");
-		StringUtil::Trim(accept_ranges);
+		const auto accept_ranges = absl::StripAsciiWhitespace(response.headers.GetHeaderValue("Accept-Ranges"));
 		if (StringUtil::CIEquals(accept_ranges, "bytes")) {
 			file_state->MarkRangeRequestsSupported();
 		}

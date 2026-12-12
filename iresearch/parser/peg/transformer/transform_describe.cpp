@@ -1,3 +1,5 @@
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/parser/tableref/showref.hpp"
 #include "iresearch/parser/expression/star_expression.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
@@ -106,7 +108,7 @@ static bool TrySetSpecialShowForm(ShowRef &showref, const BaseTableRef &relation
 		return false;
 	}
 
-	showref.SetTableName(Identifier("\"" + name + "\""));
+	showref.SetTableName(Identifier(absl::StrCat("\"", name, "\"")));
 	showref.show_type = ShowType::SHOW_SPECIAL;
 	return true;
 }

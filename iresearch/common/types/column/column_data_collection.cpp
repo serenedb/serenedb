@@ -10,13 +10,14 @@
 #include "iresearch/common/printer.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/column/column_data_collection_segment.hpp"
 #include "iresearch/common/types/value_map.hpp"
 #include "iresearch/common/uhugeint.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/main/database.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
+
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
@@ -1293,13 +1294,12 @@ string ColumnDataCollection::ToString() const {
 	ColumnDataScanState scan_state;
 	InitializeScan(scan_state);
 
-	string result = StringUtil::Format("ColumnDataCollection - [%llu Chunks, %llu Rows]\n", ChunkCount(), Count());
+	auto result = absl::StrCat("ColumnDataCollection - [", ChunkCount(), " Chunks, ", Count(), " Rows]\n");
 	idx_t chunk_idx = 0;
 	idx_t row_count = 0;
 	while (Scan(scan_state, chunk)) {
-		result +=
-		    StringUtil::Format("Chunk %llu - [Rows %llu - %llu]\n", chunk_idx, row_count, row_count + chunk.size()) +
-		    chunk.ToString();
+		absl::StrAppend(&result, "Chunk ", chunk_idx, " - [Rows ", row_count, " - ", row_count + chunk.size(), "]\n",
+		                chunk.ToString());
 		chunk_idx++;
 		row_count += chunk.size();
 	}
@@ -1348,11 +1348,11 @@ struct ValueResultEquals {
 bool ColumnDataCollection::ResultEquals(const ColumnDataCollection &left, const ColumnDataCollection &right,
                                         string &error_message, bool ordered) {
 	if (left.ColumnCount() != right.ColumnCount()) {
-		error_message = StringUtil::Format("Column count mismatch (%d vs %d)", left.Count(), right.Count());
+		error_message = absl::StrCat("Column count mismatch (", left.Count(), " vs ", right.Count(), ")");
 		return false;
 	}
 	if (left.Count() != right.Count()) {
-		error_message = StringUtil::Format("Row count mismatch (%d vs %d)", left.Count(), right.Count());
+		error_message = absl::StrCat("Row count mismatch (", left.Count(), " vs ", right.Count(), ")");
 		return false;
 	}
 	auto left_rows = left.GetRows();
@@ -1364,7 +1364,7 @@ bool ColumnDataCollection::ResultEquals(const ColumnDataCollection &left, const 
 
 			if (!Value::DefaultValuesAreEqual(lvalue, rvalue)) {
 				error_message =
-				    StringUtil::Format("%s <> %s (row: %lld, col: %lld)\n", lvalue.ToString(), rvalue.ToString(), r, c);
+				    absl::StrCat(lvalue.ToString(), " <> ", rvalue.ToString(), " (row: ", r, ", col: ", c, ")\n");
 				break;
 			}
 		}
@@ -1401,7 +1401,7 @@ bool ColumnDataCollection::ResultEquals(const ColumnDataCollection &left, const 
 		if (!found_all) {
 			return false;
 		}
-		error_message = string();
+		error_message.clear();
 	}
 	return true;
 }

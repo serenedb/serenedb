@@ -109,4 +109,9 @@ private:
 	//! The order by expression for this aggregate - if any
 	unique_ptr<BoundOrderModifier> order_bys;
 };
+
+struct AggregateNameFormatter {
+	void operator()(std::string *out, const unique_ptr<Expression> &expression) const;
+};
+
 } // namespace duckdb

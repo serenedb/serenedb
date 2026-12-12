@@ -246,7 +246,7 @@ scalar_function_t GetOverflowCheckFunction(PhysicalType type) {
 	case PhysicalType::UINT128:
 		return &OverflowCheckFunction<uhugeint_t, CHECKED_OP, MODE>;
 	default:
-		throw NotImplementedException("Unimplemented type for GetOverflowCheckFunction: %s", TypeIdToString(type));
+		throw NotImplementedException("Unimplemented type for GetOverflowCheckFunction: %s", magic_enum::enum_name(type));
 	}
 }
 

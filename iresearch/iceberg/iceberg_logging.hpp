@@ -18,7 +18,7 @@ struct IcebergLogType : public LogType {
 	}
 
 	template <typename... ARGS>
-	static string ConstructLogMessage(const string &str, ARGS... params) {
+	static string ConstructLogMessage(std::string_view str, const ARGS &...params) {
 		return StringUtil::Format(str, params...);
 	}
 };

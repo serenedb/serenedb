@@ -44,11 +44,11 @@ public:
 
 	string ToString() const;
 	static string ListToString(const vector<CatalogSearchEntry> &input);
-	static CatalogSearchEntry Parse(const string &input);
-	static vector<CatalogSearchEntry> ParseList(const string &input);
+	static CatalogSearchEntry Parse(std::string_view input);
+	static vector<CatalogSearchEntry> ParseList(std::string_view input);
 
 private:
-	static CatalogSearchEntry ParseInternal(const string &input, idx_t &pos);
+	static CatalogSearchEntry ParseInternal(std::string_view input, idx_t &pos);
 	static string WriteOptionallyQuoted(const Identifier &input);
 
 private:

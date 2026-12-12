@@ -5,6 +5,8 @@
 #include "iresearch/storage/statistics/numeric_stats.hpp"
 #include "iresearch/storage/statistics/string_stats.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 namespace {
@@ -389,7 +391,7 @@ vector<idx_t> RowGroupReorderer::OrderPartitions(const RowGroupOrderOptions &opt
 			break;
 		}
 	}
-	std::sort(row_group_map.begin(), row_group_map.end(), [](const auto &lhs, const auto &rhs) {
+	absl::c_sort(row_group_map, [](const auto &lhs, const auto &rhs) {
 		return std::tie(lhs.first, lhs.second.first) < std::tie(rhs.first, rhs.second.first);
 	});
 

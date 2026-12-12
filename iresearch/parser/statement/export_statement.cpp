@@ -1,4 +1,7 @@
 #include "iresearch/parser/statement/export_statement.hpp"
+
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/parser/parsed_data/copy_info.hpp"
 
 namespace duckdb {
@@ -16,17 +19,10 @@ unique_ptr<SQLStatement> ExportStatement::Copy() const {
 }
 
 string ExportStatement::ToString() const {
-	string result = "";
-	result += "EXPORT DATABASE";
-	if (!database.empty()) {
-		result += " " + database + " TO";
-	}
-	auto &path = info->file_path;
 	D_ASSERT(info->is_from == false);
-	result += StringUtil::Format(" '%s'", path);
-	result += info->CopyOptionsToString();
-	result += ";";
-	return result;
+	const bool has_database = !database.empty();
+	return absl::StrCat("EXPORT DATABASE", has_database ? " " : "", database, has_database ? " TO" : "", " '",
+	                    info->file_path, "'", info->CopyOptionsToString(), ";");
 }
 
 } // namespace duckdb

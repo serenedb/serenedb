@@ -12,7 +12,8 @@
 #include "iresearch/common/json_parser_buffers.hpp"
 #include "simdjson.h"
 
-#include <algorithm>
+#include <absl/algorithm/container.h>
+
 #include <string_view>
 
 namespace duckdb {
@@ -105,7 +106,7 @@ struct JSONSource {
 		}
 		const auto offset = static_cast<idx_t>(token.data() - input);
 		auto end = offset + token.size();
-		const auto comma = std::lower_bound(commas->begin(), commas->end(), offset);
+		const auto comma = absl::c_lower_bound(*commas, offset);
 		if (comma != commas->end() && *comma < end) {
 			end = *comma;
 		}

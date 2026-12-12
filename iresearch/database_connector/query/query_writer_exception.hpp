@@ -1,6 +1,8 @@
 #pragma once
 
 #include <stdexcept>
+#include <string>
+#include <utility>
 
 namespace dbconnector {
 namespace query {
@@ -12,7 +14,7 @@ protected:
 public:
 	QueryWriterException() = default;
 
-	QueryWriterException(const std::string &message) : message(message.data(), message.length()) {
+	QueryWriterException(std::string message) : message(std::move(message)) {
 	}
 
 	virtual const char *what() const noexcept {

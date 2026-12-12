@@ -2,6 +2,8 @@
 #include "iresearch/iceberg/function/ducklake/ducklake_utils.hpp"
 #include "iresearch/common/string.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 namespace iceberg {
@@ -66,57 +68,27 @@ bool DuckLakeColumn::operator!=(const DuckLakeColumn &other) {
 
 string DuckLakeColumn::FinalizeEntry(int64_t table_id, const map<timestamp_t, DuckLakeSnapshot> &snapshots) {
 	auto snapshot_ids = DuckLakeUtils::GetSnapshots(start_snapshot, has_end, end_snapshot, snapshots);
-	string parent_column = this->parent_column.IsValid() ? to_string(this->parent_column.GetIndex()) : "NULL";
-	auto initial_default = this->initial_default.IsNull() ? "NULL" : "'" + this->initial_default.ToString() + "'";
-	auto default_value = this->default_value.IsNull() ? "NULL" : "'" + this->default_value.ToString() + "'";
-	auto nulls_allowed = this->nulls_allowed ? "true" : "false";
-
-	const auto COLUMN_SQL = R"(
-		INSERT INTO {METADATA_CATALOG}.ducklake_column VALUES
-			(
-				%d, -- column_id
-				%d, -- begin_snapshot
-				%s, -- end_snapshot
-				%d, -- table_id
-				%d, -- column_order
-				'%s', -- column_name
-				'%s', -- column_type
-				%s, -- initial_default
-				%s, -- default_value
-				%s, -- nulls_allowed
-				%s, -- parent_column
-				'%s', -- default_value_type
-				'%s' -- default_value_dialect
-			);
-	)";
-
-	return StringUtil::Format(COLUMN_SQL,
-	                          //! column_id
-	                          column_id,
-	                          //! begin_snapshot
-	                          snapshot_ids.first,
-	                          //! end_snapshot
-	                          snapshot_ids.second,
-	                          //! table_id
-	                          table_id,
-	                          //! column_order
-	                          column_order,
-	                          //! column_name
-	                          column_name,
-	                          //! column_type
-	                          column_type,
-	                          //! initial_default
-	                          initial_default,
-	                          //! default_value
-	                          default_value,
-	                          //! nulls_allowed
-	                          nulls_allowed,
-	                          //! parent_column
-	                          parent_column,
-	                          //! default_value_type
-	                          "literal",
-	                          //! default_value_dialect
-	                          "duckdb");
+	const bool initial_null = initial_default.IsNull();
+	const bool default_null = default_value.IsNull();
+	return absl::StrCat(
+	    "\n\t\tINSERT INTO {METADATA_CATALOG}.ducklake_column VALUES\n\t\t\t(\n",
+	    "\t\t\t\t", column_id, ", -- column_id\n",
+	    "\t\t\t\t", snapshot_ids.first, ", -- begin_snapshot\n",
+	    "\t\t\t\t", snapshot_ids.second, ", -- end_snapshot\n",
+	    "\t\t\t\t", table_id, ", -- table_id\n",
+	    "\t\t\t\t", column_order, ", -- column_order\n",
+	    "\t\t\t\t'", column_name, "', -- column_name\n",
+	    "\t\t\t\t'", column_type, "', -- column_type\n",
+	    "\t\t\t\t", initial_null ? "NULL" : "'", initial_null ? string() : initial_default.ToString(),
+	    initial_null ? "" : "'", ", -- initial_default\n",
+	    "\t\t\t\t", default_null ? "NULL" : "'", default_null ? string() : default_value.ToString(),
+	    default_null ? "" : "'", ", -- default_value\n",
+	    "\t\t\t\t", nulls_allowed ? "true" : "false", ", -- nulls_allowed\n",
+	    "\t\t\t\t", parent_column.IsValid() ? absl::StrCat(parent_column.GetIndex()) : "NULL",
+	    ", -- parent_column\n",
+	    "\t\t\t\t'literal', -- default_value_type\n",
+	    "\t\t\t\t'duckdb' -- default_value_dialect\n",
+	    "\t\t\t);\n\t");
 }
 
 } // namespace ducklake

@@ -10,6 +10,8 @@
 
 #include "iresearch/common/constants.hpp"
 
+#include <string_view>
+
 namespace duckdb {
 
 //===--------------------------------------------------------------------===//
@@ -213,16 +215,14 @@ enum class ExpressionClass : uint8_t {
 	BOUND_EXPANDED = 51
 };
 
-DUCKDB_API string ExpressionTypeToString(ExpressionType type);
-string ExpressionTypeToOperator(ExpressionType type);
+DUCKDB_API std::string_view ExpressionTypeToString(ExpressionType type);
+std::string_view ExpressionTypeToOperator(ExpressionType type);
 
 // Operator String to ExpressionType (e.g. + => OPERATOR_ADD)
-ExpressionType OperatorToExpressionType(const string &op);
+ExpressionType OperatorToExpressionType(std::string_view op);
 //! Negate a comparison expression, turning e.g. = into !=, or < into >=
 ExpressionType NegateComparisonExpression(ExpressionType type);
 //! Flip a comparison expression, turning e.g. < into >, or = into =
 ExpressionType FlipComparisonExpression(ExpressionType type);
-
-DUCKDB_API string ExpressionClassToString(ExpressionClass type);
 
 } // namespace duckdb

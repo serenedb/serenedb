@@ -23,6 +23,8 @@
 #include "iresearch/planner/collation_binding.hpp"
 #include "iresearch/main/builtin_extensions.hpp"
 
+#include <absl/strings/str_cat.h>
+
 #include <memory>
 #include <string.h>
 
@@ -266,15 +268,15 @@ static bool TextToInet(Vector &text, idx_t count, optional_ptr<const SelectionVe
 			inet = CIDR ? cidr_from_string(input.GetData(), input.GetSize())
 			            : ipaddress_from_string(input.GetData(), input.GetSize());
 		} catch (const std::exception &) {
-			HandleCastError::AssignError(StringUtil::Format("invalid input syntax for type %s: \"%s\"",
-			                                                CIDR ? "cidr" : "inet", input.GetString()),
-			                             parameters);
+			HandleCastError::AssignError(
+			    absl::StrCat("invalid input syntax for type ", CIDR ? "cidr" : "inet", ": \"", input.AsView(), "\""),
+			    parameters);
 			out.SetNull(row);
 			success = false;
 			continue;
 		}
 		if (CIDR && ipaddress_has_host_bits(&inet)) {
-			const auto message = StringUtil::Format("invalid cidr value: \"%s\"", input.GetString());
+			const auto message = absl::StrCat("invalid cidr value: \"", input.AsView(), "\"");
 			if (!parameters.error_message) {
 				throw Exception({{"detail", "Value has bits set to right of mask."}}, ExceptionType::CONVERSION,
 				                message);
@@ -389,7 +391,7 @@ static bool FieldsToInet(const StructToInetCastData &cast_data, StructToInetLoca
 			reason = "bits are set to the right of the mask";
 		}
 		if (reason) {
-			HandleCastError::AssignError(StringUtil::Format("Invalid %s value: %s", CIDR ? "CIDR" : "INET", reason),
+			HandleCastError::AssignError(absl::StrCat("Invalid ", CIDR ? "CIDR" : "INET", " value: ", reason),
 			                             parameters);
 			out.SetNull(row);
 			success = false;
@@ -832,18 +834,12 @@ static void AppendCidrAbbrevV4(const uint8_t bytes[16], int bits, string &out) {
 	}
 	idx_t at = 0;
 	for (int b = bits / 8; b > 0; --b) {
-		out += std::to_string(bytes[at++]);
-		if (b > 1) {
-			out += '.';
-		}
+		absl::StrAppend(&out, bytes[at++], b > 1 ? "." : "");
 	}
 	if (const int b = bits % 8; b > 0) {
-		if (!out.empty()) {
-			out += '.';
-		}
-		out += std::to_string(bytes[at] & (((1U << b) - 1) << (8 - b)));
+		absl::StrAppend(&out, out.empty() ? "" : ".", bytes[at] & (((1U << b) - 1) << (8 - b)));
 	}
-	out += "/" + std::to_string(bits);
+	absl::StrAppend(&out, "/", bits);
 }
 
 static void AppendCidrAbbrevV6(const uint8_t bytes[16], int bits, string &out) {
@@ -884,31 +880,21 @@ static void AppendCidrAbbrevV6(const uint8_t bytes[16], int bits, string &out) {
 	idx_t at = 0;
 	for (int word = 0; word < words; ++word) {
 		if (zero_length != 0 && word >= zero_start && word < zero_start + zero_length) {
-			if (word == zero_start) {
-				out += ':';
-			}
-			if (word == words - 1) {
-				out += ':';
-			}
+			absl::StrAppend(&out, word == zero_start ? ":" : "", word == words - 1 ? ":" : "");
 			at += 2;
 			continue;
 		}
 		if (ipv4 && word > 5) {
-			out += word == 6 ? ':' : '.';
-			out += std::to_string(s[at++]);
+			absl::StrAppend(&out, word == 6 ? ":" : ".", s[at++]);
 			if (word != 7 || bits > 120) {
-				out += '.';
-				out += std::to_string(s[at++]);
+				absl::StrAppend(&out, ".", s[at++]);
 			}
 		} else {
-			if (!out.empty()) {
-				out += ':';
-			}
-			out += StringUtil::Format("%x", s[at] * 256 + s[at + 1]);
+			absl::StrAppend(&out, out.empty() ? "" : ":", absl::Hex(s[at] * 256 + s[at + 1]));
 			at += 2;
 		}
 	}
-	out += "/" + std::to_string(bits);
+	absl::StrAppend(&out, "/", bits);
 }
 
 template <bool CIDR>

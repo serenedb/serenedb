@@ -4,6 +4,7 @@
 
 #include <absl/algorithm/container.h>
 #include <algorithm>
+#include <span>
 
 namespace duckdb {
 namespace text {
@@ -323,7 +324,7 @@ bool Normalizer::IsNormalized(NormalizationForm form, const uint32_t *input, siz
 		return true;
 	}
 	Normalize(form, input, size, scratch);
-	return scratch.size() == size && std::equal(scratch.begin(), scratch.end(), input);
+	return absl::c_equal(scratch, std::span {input, size});
 }
 
 bool Normalizer::IsInert(NormalizationForm form, uint32_t c) {

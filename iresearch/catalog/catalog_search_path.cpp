@@ -18,7 +18,8 @@
 #include "iresearch/common/exception/parser_exception.hpp"
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
-#include <algorithm>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 
 namespace duckdb {
 
@@ -31,7 +32,7 @@ string CatalogSearchEntry::ToString() const {
 	if (catalog.empty()) {
 		return WriteOptionallyQuoted(schema);
 	} else {
-		return WriteOptionallyQuoted(catalog) + "." + WriteOptionallyQuoted(schema);
+		return absl::StrCat(WriteOptionallyQuoted(catalog), ".", WriteOptionallyQuoted(schema));
 	}
 }
 
@@ -48,7 +49,7 @@ string CatalogSearchEntry::WriteOptionallyQuoted(const Identifier &input_p) {
 	// needs quoting.
 	bool needs_quote = input.empty();
 	if (!needs_quote) {
-		const bool all_digits = std::all_of(input.begin(), input.end(), [](char c) { return c >= '0' && c <= '9'; });
+		const bool all_digits = absl::c_all_of(input, [](char c) { return c >= '0' && c <= '9'; });
 		if (!all_digits) {
 			char first = input.front();
 			if (!((first >= 'a' && first <= 'z') || first == '_')) {
@@ -64,30 +65,23 @@ string CatalogSearchEntry::WriteOptionallyQuoted(const Identifier &input_p) {
 		}
 	}
 	if (needs_quote) {
-		return "\"" + StringUtil::Replace(input, "\"", "\"\"") + "\"";
+		return absl::StrCat("\"", StringUtil::Replace(input, "\"", "\"\""), "\"");
 	}
 	return input;
 }
 
 string CatalogSearchEntry::ListToString(const vector<CatalogSearchEntry> &input) {
-	string result;
-	for (auto &entry : input) {
-		if (!result.empty()) {
-			result += ", ";
-		}
-		result += entry.ToString();
-	}
-	return result;
+	return absl::StrJoin(input, ", ", ToStringFormatter());
 }
 
-CatalogSearchEntry CatalogSearchEntry::ParseInternal(const string &input, idx_t &idx) {
+CatalogSearchEntry CatalogSearchEntry::ParseInternal(std::string_view input, idx_t &idx) {
 	string catalog;
 	string schema;
 	string entry;
 	idx_t quoted_size = 0;
 	bool finished = false;
 normal:
-	idx = input.size() - absl::StripLeadingAsciiWhitespace(std::string_view(input).substr(idx)).size();
+	idx = input.size() - absl::StripLeadingAsciiWhitespace(input.substr(idx)).size();
 	for (; idx < input.size();) {
 		if (input[idx] == '"') {
 			string quoted;
@@ -136,7 +130,7 @@ final:
 	return CatalogSearchEntry(Identifier(std::move(catalog)), Identifier(std::move(schema)));
 }
 
-CatalogSearchEntry CatalogSearchEntry::Parse(const string &input) {
+CatalogSearchEntry CatalogSearchEntry::Parse(std::string_view input) {
 	idx_t pos = 0;
 	auto result = ParseInternal(input, pos);
 	if (pos < input.size()) {
@@ -145,12 +139,11 @@ CatalogSearchEntry CatalogSearchEntry::Parse(const string &input) {
 	return result;
 }
 
-vector<CatalogSearchEntry> CatalogSearchEntry::ParseList(const string &input) {
+vector<CatalogSearchEntry> CatalogSearchEntry::ParseList(std::string_view input) {
 	idx_t pos = 0;
 	vector<CatalogSearchEntry> result;
 	while (pos < input.size()) {
-		auto entry = ParseInternal(input, pos);
-		result.push_back(entry);
+		result.push_back(ParseInternal(input, pos));
 	}
 	return result;
 }

@@ -53,7 +53,8 @@ unique_ptr<FunctionData> WriteBlobBind(ClientContext &context, CopyFunctionBindI
 
 	for (auto &[option_name, option_values] : input.info.options) {
 		if (option_name != "compression" && option_name != "compression_level") {
-			throw BinderException("Unrecognized option for COPY (FORMAT BLOB): %s", SQLIdentifier(option_name));
+			throw BinderException("Unrecognized option for COPY (FORMAT BLOB): %s",
+			                      SQLIdentifier::ToString(option_name));
 		}
 	}
 	auto compression = ParseCompressionOptions(input.info.options);

@@ -5,11 +5,9 @@
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/pair.hpp"
 #include "iresearch/common/stack.hpp"
-#include "iresearch/common/to_string.hpp"
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/exception/parser_exception.hpp"
 #include "iresearch/common/random_engine.hpp"
-#include "iresearch/original/std/sstream.hpp"
 #include "fast_float/fast_float.h"
 #include "jaro_winkler.hpp"
 #include "utf8proc_wrapper.hpp"
@@ -20,15 +18,17 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/internal/memutil.h>
 #include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_format.h>
+#include <absl/strings/str_join.h>
 #include <absl/strings/str_split.h>
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
-#include <iomanip>
 #include <memory>
+#include <ranges>
 #include <stdarg.h>
 #include <string.h>
-#include <stack>
 
 #include "iresearch/common/json_document.hpp"
 
@@ -49,7 +49,7 @@ uint8_t StringUtil::GetHexValue(char c) {
 	auto index = static_cast<uint8_t>(c);
 	uint8_t value = index > 102 ? 255 : hex_lookup[index];
 	if (value == 255) {
-		throw InvalidInputException("Invalid input for hex digit: %s", string(1, c));
+		throw InvalidInputException("Invalid input for hex digit: %s", std::string_view(&c, 1));
 	}
 	return value;
 }
@@ -151,11 +151,7 @@ bool StringUtil::FindNextPrefix(string &prefix) {
 }
 
 string StringUtil::Repeat(std::string_view str, idx_t n) {
-	std::ostringstream os;
-	for (idx_t i = 0; i < n; i++) {
-		os << str;
-	}
-	return (os.str());
+	return absl::StrJoin(std::views::repeat(str, n), "");
 }
 
 namespace string_util_internal {
@@ -259,31 +255,6 @@ vector<string> StringUtil::SplitWithParentheses(std::string_view str, char delim
 	return result;
 }
 
-string StringUtil::Join(const vector<Identifier> &input, const string &separator) {
-	return StringUtil::Join(input, input.size(), separator,
-	                        [](const Identifier &id) { return id.GetIdentifierName(); });
-}
-
-string StringUtil::Join(const vector<string> &input, std::string_view separator) {
-	return StringUtil::Join(input, input.size(), separator, [](std::string_view s) { return s; });
-}
-
-string StringUtil::Join(const set<string> &input, std::string_view separator) {
-	// The result
-	std::string result;
-
-	auto it = input.begin();
-	while (it != input.end()) {
-		result += *it;
-		it++;
-		if (it == input.end()) {
-			break;
-		}
-		result += separator;
-	}
-	return result;
-}
-
 string StringUtil::BytesToHumanReadableString(idx_t bytes, idx_t multiplier) {
 	D_ASSERT(multiplier == 1000 || multiplier == 1024);
 	idx_t array[6] = {};
@@ -301,11 +272,11 @@ string StringUtil::BytesToHumanReadableString(idx_t bytes, idx_t multiplier) {
 		if (array[i]) {
 			// Map 0 -> 0 and (multiplier-1) -> 9
 			idx_t fractional_part = (array[i - 1] * 10) / multiplier;
-			return to_string(array[i]) + "." + to_string(fractional_part) + " " + unit[sel][i];
+			return absl::StrCat(array[i], ".", fractional_part, " ", unit[sel][i]);
 		}
 	}
 
-	return to_string(array[0]) + (bytes == 1 ? " byte" : " bytes");
+	return absl::StrCat(array[0], bytes == 1 ? " byte" : " bytes");
 }
 
 string StringUtil::FormatTiming(double seconds) {
@@ -364,13 +335,13 @@ string StringUtil::TryParseFormattedBytes(const string &arg, idx_t &result) {
 	if (idx == num_start) {
 		return "Memory must have a number (e.g. 1GB)";
 	}
-	auto number = arg.substr(num_start, idx - num_start);
+	auto number = std::string_view(arg).substr(num_start, idx - num_start);
 
 	// try to parse the number
 	double limit;
-	bool success = TryCast::Operation<string_t, double>(string_t(number.data(), number.size()), limit);
+	bool success = TryCast::Operation<string_t, double>(string_t {number}, limit);
 	if (!success) {
-		return StringUtil::Format("Invalid memory limit: '%s'", number);
+		return absl::StrCat("Invalid memory limit: '", number, "'");
 	}
 
 	// now parse the memory limit unit (e.g. bytes, gb, etc)
@@ -386,7 +357,7 @@ string StringUtil::TryParseFormattedBytes(const string &arg, idx_t &result) {
 		return "Memory cannot be negative";
 	}
 
-	string unit = StringUtil::Lower(arg.substr(start, idx - start));
+	string unit = StringUtil::Lower(std::string_view(arg).substr(start, idx - start));
 	idx_t multiplier;
 	if (unit == "byte" || unit == "bytes" || unit == "b") {
 		multiplier = 1;
@@ -407,9 +378,8 @@ string StringUtil::TryParseFormattedBytes(const string &arg, idx_t &result) {
 	} else if (unit == "tib") {
 		multiplier = 1024LL * 1024LL * 1024LL * 1024LL;
 	} else {
-		return StringUtil::Format("Unknown unit for memory: '%s' (expected: KB, MB, GB, TB for 1000^i units or KiB, "
-		                          "MiB, GiB, TiB for 1024^i units)",
-		                          unit);
+		return absl::StrCat("Unknown unit for memory: '", unit,
+		                    "' (expected: KB, MB, GB, TB for 1000^i units or KiB, MiB, GiB, TiB for 1024^i units)");
 	}
 
 	// Make sure the result is not greater than `idx_t` max value
@@ -544,7 +514,7 @@ vector<string> StringUtil::TopNStrings(vector<pair<string, double>> scores, idx_
 	if (scores.empty()) {
 		return vector<string>();
 	}
-	sort(scores.begin(), scores.end(), [](const pair<string, double> &a, const pair<string, double> &b) -> bool {
+	absl::c_sort(scores, [](const pair<string, double> &a, const pair<string, double> &b) -> bool {
 		if (a.second != b.second) {
 			return a.second > b.second;
 		}
@@ -650,12 +620,8 @@ vector<string> StringUtil::TopNLevenshtein(const vector<string> &strings, std::s
                                            idx_t threshold) {
 	vector<pair<string, idx_t>> scores;
 	scores.reserve(strings.size());
-	for (auto &str : strings) {
-		if (target.size() < str.size()) {
-			scores.emplace_back(str, SimilarityScore(str.substr(0, target.size()), target));
-		} else {
-			scores.emplace_back(str, SimilarityScore(str, target));
-		}
+	for (const std::string_view str : strings) {
+		scores.emplace_back(str, SimilarityScore(str.substr(0, target.size()), target));
 	}
 	return TopNStrings(scores, n, threshold);
 }
@@ -676,17 +642,12 @@ vector<string> StringUtil::TopNJaroWinkler(const vector<string> &strings, std::s
 }
 
 string StringUtil::CandidatesMessage(const vector<string> &candidates, std::string_view candidate) {
-	string result_str;
-	if (!candidates.empty()) {
-		result_str = absl::StrCat("\n", candidate, ": ");
-		for (idx_t i = 0; i < candidates.size(); i++) {
-			if (i > 0) {
-				result_str += ", ";
-			}
-			result_str += "\"" + candidates[i] + "\"";
-		}
+	if (candidates.empty()) {
+		return {};
 	}
-	return result_str;
+	return absl::StrCat("\n", candidate, ": ", absl::StrJoin(candidates, ", ", [](string *out, const string &entry) {
+		                    absl::StrAppend(out, "\"", entry, "\"");
+	                    }));
 }
 
 string StringUtil::CandidatesErrorMessage(const vector<string> &strings, std::string_view target,
@@ -700,16 +661,16 @@ string StringUtil::CandidatesErrorMessage(const vector<string> &strings, std::st
 static string JSONValueToString(std::string_view json, JSONValue value) {
 	switch (value.GetType()) {
 	case JSONValueType::STRING:
-		return value.GetString();
+		return string(value.GetString());
 	case JSONValueType::BOOLEAN:
 		return value.GetBoolean() ? "true" : "false";
 	case JSONValueType::UNSIGNED_INTEGER:
-		return to_string(value.GetUnsignedInteger());
+		return absl::StrCat(value.GetUnsignedInteger());
 	case JSONValueType::SIGNED_INTEGER:
-		return to_string(value.GetSignedInteger());
+		return absl::StrCat(value.GetSignedInteger());
 	case JSONValueType::DOUBLE:
 	case JSONValueType::RAW:
-		return to_string(value.GetDouble());
+		return absl::StrFormat("%f", value.GetDouble());
 	case JSONValueType::JSON_NULL:
 		return "null";
 	case JSONValueType::OBJECT:
@@ -740,7 +701,7 @@ unordered_map<string, string> StringUtil::ParseJSONMap(std::string_view json, bo
 		}
 		throw SerializationException("Failed to parse JSON string: %s", json);
 	}
-	root.IterateObject([&](const string &key, JSONValue value) { result[key] = JSONValueToString(json, value); });
+	root.IterateObject([&](std::string_view key, JSONValue value) { result[key] = JSONValueToString(json, value); });
 	return result;
 }
 
@@ -759,8 +720,8 @@ string StringUtil::ValidateJSON(const char *data, const idx_t &len) {
 	thread_local JSONTreeParser parser(JSON_TYPE_READ_FLAGS);
 	JSONParseError error;
 	if (!parser.IsValid(data, len, error)) {
-		return StringUtil::Format("Malformed JSON at byte %lld of input: %s. Input: \"%s\"", error.position,
-		                          error.message, string(data, len));
+		return absl::StrCat("Malformed JSON at byte ", error.position, " of input: ", error.message, ". Input: \"",
+		                    std::string_view(data, len), "\"");
 	}
 	return string();
 }
@@ -784,10 +745,10 @@ string StringUtil::ExceptionToJSONMap(ExceptionType type, std::string_view messa
 	return writer.ToString();
 }
 
-string StringUtil::GetFileName(std::string_view file_path) {
+std::string_view StringUtil::GetFileName(std::string_view file_path) {
 	idx_t pos = file_path.find_last_of("/\\");
 	if (pos == string::npos) {
-		return string(file_path);
+		return file_path;
 	}
 	auto end = file_path.size() - 1;
 
@@ -801,14 +762,14 @@ string StringUtil::GetFileName(std::string_view file_path) {
 		// Now find the next slash
 		pos = file_path.find_last_of("/\\", end);
 		if (pos == string::npos) {
-			return string(file_path.substr(0, end + 1));
+			return file_path.substr(0, end + 1);
 		}
 	}
 
-	return string(file_path.substr(pos + 1, end - pos));
+	return file_path.substr(pos + 1, end - pos);
 }
 
-string StringUtil::GetFilePath(std::string_view file_path) {
+std::string_view StringUtil::GetFilePath(std::string_view file_path) {
 	// Trim the trailing slashes
 	auto end = file_path.size() - 1;
 	while (end > 0 && (file_path[end] == '/' || file_path[end] == '\\')) {
@@ -824,7 +785,7 @@ string StringUtil::GetFilePath(std::string_view file_path) {
 		pos--;
 	}
 
-	return string(file_path.substr(0, pos + 1));
+	return file_path.substr(0, pos + 1);
 }
 
 struct URLEncodeLength {
@@ -918,7 +879,7 @@ void StringUtil::URLDecodeBuffer(const char *input, idx_t input_size, char *outp
 	URLDecodeInternal<URLEncodeWrite>(input, input_size, output, plus_to_space);
 	if (!Utf8Proc::IsValid(output_start, NumericCast<idx_t>(output - output_start))) {
 		throw InvalidInputException("Failed to decode string \"%s\" using URL decoding - decoded value is invalid UTF8",
-		                            string(input, input_size));
+		                            std::string_view(input, input_size));
 	}
 }
 

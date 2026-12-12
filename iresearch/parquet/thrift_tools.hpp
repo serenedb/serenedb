@@ -15,6 +15,8 @@
 #include "parquet_types.h"
 #include "iresearch/parquet/resizable_buffer.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 // A ReadHead for prefetching data in a specific range
@@ -178,10 +180,9 @@ struct ReadAheadBuffer {
 		}
 
 		if (read_head.GetEnd() > file_handle.GetFileSize()) {
-			throw std::runtime_error("Prefetch registered for bytes outside file: " + file_handle.GetPath() +
-			                         ", attempted range: [" + std::to_string(pos) + ", " +
-			                         std::to_string(read_head.GetEnd()) +
-			                         "), file size: " + std::to_string(file_handle.GetFileSize()));
+			throw std::runtime_error(absl::StrCat("Prefetch registered for bytes outside file: ", file_handle.GetPath(),
+			                                      ", attempted range: [", pos, ", ", read_head.GetEnd(),
+			                                      "), file size: ", file_handle.GetFileSize()));
 		}
 	}
 

@@ -9,6 +9,7 @@
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
 
+#include <absl/algorithm/container.h>
 #include <math.h>
 
 namespace duckdb {
@@ -326,10 +327,8 @@ void CardinalityEstimator::InitEquivalentRelations() {
 }
 
 void CardinalityEstimator::RemoveEmptyTotalDomains() {
-	auto remove_start =
-	    std::remove_if(state->relation_set_stats.begin(), state->relation_set_stats.end(),
-	                   [](RelationsSetToStats &r_2_tdom) { return r_2_tdom.equivalent_relations.empty(); });
-	state->relation_set_stats.erase(remove_start, state->relation_set_stats.end());
+	std::erase_if(state->relation_set_stats,
+	              [](RelationsSetToStats &r_2_tdom) { return r_2_tdom.equivalent_relations.empty(); });
 }
 
 double CardinalityEstimator::GetNumerator(JoinRelationSet &set) {
@@ -824,9 +823,7 @@ void CardinalityEstimator::MergeDenominatorSubgraphs(const vector<idx_t> &subgra
 	ApplyCompositeJoinPairCaps(subgraph_to_merge_into->denom, *subgraph_to_merge_into->relations, state.join_pair_stats,
 	                           state.capped_join_pairs);
 	subgraph_to_delete->relations = nullptr;
-	auto remove_start = std::remove_if(state.subgraphs.begin(), state.subgraphs.end(),
-	                                   [](Subgraph2Denominator &s) { return !s.relations; });
-	state.subgraphs.erase(remove_start, state.subgraphs.end());
+	std::erase_if(state.subgraphs, [](Subgraph2Denominator &s) { return !s.relations; });
 }
 
 void CardinalityEstimator::MergeDisconnectedDenominatorSubgraphs(DenominatorState &state) {
@@ -943,7 +940,7 @@ void CardinalityEstimator::InitCardinalityEstimatorProps(optional_ptr<JoinRelati
 	UpdateTotalDomains(set, stats);
 
 	// sort relations from greatest tdom to lowest tdom.
-	std::sort(state->relation_set_stats.begin(), state->relation_set_stats.end(), SortTdoms);
+	absl::c_sort(state->relation_set_stats, SortTdoms);
 }
 
 void CardinalityEstimator::UpdateTotalDomains(optional_ptr<JoinRelationSet> set, RelationStats &stats) {

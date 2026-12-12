@@ -8,6 +8,10 @@
 
 #pragma once
 
+#include <fast_float/fast_float.h>
+
+#include <optional>
+
 #include "iresearch/duckdb.hpp"
 #include "iresearch/common/operator/subtract.hpp"
 #include "iresearch/common/types/interval.hpp"
@@ -222,26 +226,12 @@ public:
 	//! Write GEOMETRY to PostGIS. If the type carries CRS metadata, writes EWKB
 	//! (WKB with SRID) so PostGIS receives the correct SRID.
 	void WriteGeometry(string_t value, const LogicalType &type) {
-		if (!GeoType::HasCRS(type)) {
+		const auto geometry_srid = GeometrySrid(type);
+		if (!geometry_srid) {
 			WriteRawBlob(value);
 			return;
 		}
-		auto &crs = GeoType::GetCRS(type);
-
-		// Extract SRID from CRS identifier (e.g., "EPSG:4326" → 4326)
-		auto &id = crs.GetIdentifier();
-		auto colon = id.find(':');
-		if (colon == string::npos) {
-			WriteRawBlob(value);
-			return;
-		}
-		int32_t srid;
-		try {
-			srid = std::stoi(id.substr(colon + 1));
-		} catch (...) {
-			WriteRawBlob(value);
-			return;
-		}
+		const int32_t srid = *geometry_srid;
 
 		// Write EWKB: WKB with SRID flag set on the type field + 4-byte SRID inserted.
 		// [byte_order:1] [type|0x20000000:4] [srid:4] [coordinates...]
@@ -408,22 +398,20 @@ public:
 			break;
 		}
 		case LogicalTypeId::ENUM: {
-			idx_t pos;
-			switch (type.InternalType()) {
-			case PhysicalType::UINT8:
-				pos = FlatVector::GetData<uint8_t>(col)[r];
-				break;
-			case PhysicalType::UINT16:
-				pos = FlatVector::GetData<uint16_t>(col)[r];
-				break;
-			case PhysicalType::UINT32:
-				pos = FlatVector::GetData<uint32_t>(col)[r];
-				break;
-			default:
-				throw InternalException("ENUM can only have unsigned integers (except "
-				                        "UINT64) as physical types, got %s",
-				                        TypeIdToString(type.InternalType()));
-			}
+			const auto pos = [&]() -> idx_t {
+				switch (type.InternalType()) {
+				case PhysicalType::UINT8:
+					return FlatVector::GetData<uint8_t>(col)[r];
+				case PhysicalType::UINT16:
+					return FlatVector::GetData<uint16_t>(col)[r];
+				case PhysicalType::UINT32:
+					return FlatVector::GetData<uint32_t>(col)[r];
+				default:
+					throw InternalException("ENUM can only have unsigned integers (except "
+					                        "UINT64) as physical types, got %s",
+					                        magic_enum::enum_name(type.InternalType()));
+				}
+			}();
 			WriteVarchar(EnumType::GetString(type, pos));
 			break;
 		}
@@ -495,6 +483,34 @@ public:
 public:
 	MemoryStream stream;
 	PostgresCopyState &state;
+
+private:
+	struct TypeSrid {
+		const LogicalType *type;
+		std::optional<int32_t> srid;
+	};
+
+	std::optional<int32_t> GeometrySrid(const LogicalType &type) {
+		for (const auto &entry : type_srids) {
+			if (entry.type == &type) {
+				return entry.srid;
+			}
+		}
+		std::optional<int32_t> srid;
+		if (GeoType::HasCRS(type)) {
+			const auto &id = GeoType::GetCRS(type).GetIdentifier();
+			const auto colon = id.find(':');
+			int32_t parsed;
+			if (colon != string::npos &&
+			    fast_float::from_chars(id.data() + colon + 1, id.data() + id.size(), parsed).ec == std::errc()) {
+				srid = parsed;
+			}
+		}
+		type_srids.emplace_back(&type, srid);
+		return srid;
+	}
+
+	vector<TypeSrid> type_srids;
 };
 
 } // namespace duckdb

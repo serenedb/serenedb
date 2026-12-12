@@ -3,6 +3,7 @@
 #include "iresearch/common/string_util.hpp"
 
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 
 namespace duckdb {
 
@@ -25,14 +26,11 @@ ExplainValue ExplainValue::Section(ExplainNode node) {
 }
 
 static void FlattenExplainNode(const ExplainNode &node, idx_t depth, string &result) {
-	if (!result.empty()) {
-		result += "\n";
-	}
 	string indent(depth * 2, ' ');
-	result += indent + node.label;
-	for (auto &attr : node.attributes) {
-		absl::StrAppend(&result, "\n", indent, "  ", attr.first, ": ", attr.second.ToString());
-	}
+	absl::StrAppend(&result, result.empty() ? "" : "\n", indent, node.label,
+	                absl::StrJoin(node.attributes, "", [&](string *out, const auto &attr) {
+		                absl::StrAppend(out, "\n", indent, "  ", attr.first, ": ", attr.second.ToString());
+	                }));
 	for (auto &child : node.children) {
 		FlattenExplainNode(child, depth + 1, result);
 	}
@@ -42,14 +40,14 @@ string ExplainValue::ToString() const {
 	if (!structured) {
 		return scalar;
 	}
-	string result;
 	if (!section) {
+		string result;
 		FlattenExplainNode(*structured, 0, result);
 		return result;
 	}
-	for (auto &attr : structured->attributes) {
-		absl::StrAppend(&result, result.empty() ? "" : "\n", attr.first, ": ", attr.second.ToString());
-	}
+	auto result = absl::StrJoin(structured->attributes, "\n", [](string *out, const auto &attr) {
+		absl::StrAppend(out, attr.first, ": ", attr.second.ToString());
+	});
 	for (auto &child : structured->children) {
 		FlattenExplainNode(child, 0, result);
 	}

@@ -1,5 +1,7 @@
 #include "iresearch/iceberg/function/ducklake/ducklake_partition_column.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 namespace iceberg {
@@ -28,27 +30,13 @@ DuckLakePartitionColumn::DuckLakePartitionColumn(const IcebergPartitionSpecField
 }
 
 string DuckLakePartitionColumn::FinalizeEntry(int64_t table_id, int64_t partition_id, int64_t partition_key_index) {
-	const auto PARTITION_COLUMN_SQL = R"(
-		INSERT INTO {METADATA_CATALOG}.ducklake_partition_column VALUES(
-			%d, -- partition_id
-			%d, -- table_id
-			%d, -- partition_key_index
-			%d, -- column_id
-			'%s' -- transform
-		);
-	)";
-
-	return StringUtil::Format(PARTITION_COLUMN_SQL,
-	                          // partition_id
-	                          partition_id,
-	                          // table_id
-	                          table_id,
-	                          // partition_key_index
-	                          partition_key_index,
-	                          // column_id
-	                          column_id,
-	                          // transform
-	                          transform);
+	return absl::StrCat("\n\t\tINSERT INTO {METADATA_CATALOG}.ducklake_partition_column VALUES(\n",
+	                    "\t\t\t", partition_id, ", -- partition_id\n",
+	                    "\t\t\t", table_id, ", -- table_id\n",
+	                    "\t\t\t", partition_key_index, ", -- partition_key_index\n",
+	                    "\t\t\t", column_id, ", -- column_id\n",
+	                    "\t\t\t'", transform, "' -- transform\n",
+	                    "\t\t);\n\t");
 }
 
 } // namespace ducklake

@@ -55,27 +55,20 @@ static ScalarFunction NameXPrecisionArguments(ScalarFunction fun, const LogicalT
 
 template <class TR, class OP>
 static scalar_function_t GetScalarIntegerUnaryFunctionFixedReturn(const LogicalType &type) {
-	scalar_function_t function;
 	switch (type.id()) {
 	case LogicalTypeId::TINYINT:
-		function = &ScalarFunction::UnaryFunction<int8_t, TR, OP>;
-		break;
+		return &ScalarFunction::UnaryFunction<int8_t, TR, OP>;
 	case LogicalTypeId::SMALLINT:
-		function = &ScalarFunction::UnaryFunction<int16_t, TR, OP>;
-		break;
+		return &ScalarFunction::UnaryFunction<int16_t, TR, OP>;
 	case LogicalTypeId::INTEGER:
-		function = &ScalarFunction::UnaryFunction<int32_t, TR, OP>;
-		break;
+		return &ScalarFunction::UnaryFunction<int32_t, TR, OP>;
 	case LogicalTypeId::BIGINT:
-		function = &ScalarFunction::UnaryFunction<int64_t, TR, OP>;
-		break;
+		return &ScalarFunction::UnaryFunction<int64_t, TR, OP>;
 	case LogicalTypeId::HUGEINT:
-		function = &ScalarFunction::UnaryFunction<hugeint_t, TR, OP>;
-		break;
+		return &ScalarFunction::UnaryFunction<hugeint_t, TR, OP>;
 	default:
 		throw NotImplementedException("Unimplemented type for GetScalarIntegerUnaryFunctionFixedReturn");
 	}
-	return function;
 }
 
 //===--------------------------------------------------------------------===//
@@ -1647,17 +1640,16 @@ static unique_ptr<BaseStatistics> PropagateIsNanStats(ClientContext &, FunctionS
 	}
 
 	// NaN sorts above every other floating-point value, so a non-NaN maximum proves there is no NaN.
-	bool max_is_nan;
-	switch (input.expr.GetChildren()[0]->GetReturnType().id()) {
-	case LogicalTypeId::FLOAT:
-		max_is_nan = Value::IsNan(NumericStats::GetMax<float>(child_stats));
-		break;
-	case LogicalTypeId::DOUBLE:
-		max_is_nan = Value::IsNan(NumericStats::GetMax<double>(child_stats));
-		break;
-	default:
-		throw InternalException("Unsupported type for isnan statistics propagation");
-	}
+	const auto max_is_nan = [&]() -> bool {
+		switch (input.expr.GetChildren()[0]->GetReturnType().id()) {
+		case LogicalTypeId::FLOAT:
+			return Value::IsNan(NumericStats::GetMax<float>(child_stats));
+		case LogicalTypeId::DOUBLE:
+			return Value::IsNan(NumericStats::GetMax<double>(child_stats));
+		default:
+			throw InternalException("Unsupported type for isnan statistics propagation");
+		}
+	}();
 	if (max_is_nan) {
 		return nullptr;
 	}

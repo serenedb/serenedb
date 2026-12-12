@@ -1,13 +1,18 @@
 #include "iresearch/database_connector/query/query_writer.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+
 #include <cstdint>
+
+#include "iresearch/common/types/blob.hpp"
 
 namespace dbconnector {
 namespace query {
 
 QueryWriter::Config QueryWriter::CreateConfig(char quote, QuoteEscapeStyle escape_style,
-                                              const std::string &blob_literal_prefix,
-                                              const std::string &blob_literal_suffix, Dialect dialect) {
+                                              std::string_view blob_literal_prefix,
+                                              std::string_view blob_literal_suffix, Dialect dialect) {
 	Config res;
 	res.quote = quote;
 	res.escape_style = escape_style;
@@ -17,45 +22,53 @@ QueryWriter::Config QueryWriter::CreateConfig(char quote, QuoteEscapeStyle escap
 	return res;
 }
 
-std::string QueryWriter::WriteQuotedAndEscaped(const QueryWriter::Config &config, const std::string &text) {
-	std::string result;
-	result.reserve(text.length() + 2);
-	result.push_back(config.quote);
+void QueryWriter::AppendQuotedAndEscaped(std::string &out, const QueryWriter::Config &config, std::string_view text) {
+	out.push_back(config.quote);
 	for (auto c : text) {
 		if (c == config.quote) {
 			switch (config.escape_style) {
 			case QuoteEscapeStyle::BACKSLASH:
-				result.push_back('\\');
+				out.push_back('\\');
 				break;
 			case QuoteEscapeStyle::DOUBLE_QUOTE:
-				result.push_back(config.quote);
+				out.push_back(config.quote);
 				break;
 			default:
-				throw QueryWriterException("Invalid unsupported escape style specified: " +
-				                           std::to_string(static_cast<int>(config.escape_style)));
+				throw QueryWriterException(absl::StrCat("Invalid unsupported escape style specified: ",
+				                                        static_cast<int>(config.escape_style)));
 			}
-			result.push_back(config.quote);
+			out.push_back(config.quote);
 		} else if (c == '\\' && config.escape_style == QuoteEscapeStyle::BACKSLASH) {
-			result.push_back('\\');
-			result.push_back('\\');
+			out.push_back('\\');
+			out.push_back('\\');
 		} else {
-			result.push_back(c);
+			out.push_back(c);
 		}
 	}
-	result.push_back(config.quote);
+	out.push_back(config.quote);
+}
+
+std::string QueryWriter::WriteQuotedAndEscaped(const QueryWriter::Config &config, std::string_view text) {
+	std::string result;
+	result.reserve(text.length() + 2);
+	AppendQuotedAndEscaped(result, config, text);
 	return result;
 }
 
-std::string QueryWriter::EncodeBlob(const QueryWriter::Config &config, const std::string &val) {
-	char const HEX_DIGITS[] = "0123456789ABCDEF";
-
-	std::string result = config.blob_literal_prefix;
-	for (size_t i = 0; i < val.size(); i++) {
-		uint8_t byte_val = static_cast<uint8_t>(val[i]);
-		result += HEX_DIGITS[(byte_val >> 4) & 0xf];
-		result += HEX_DIGITS[byte_val & 0xf];
-	}
-	result += config.blob_literal_suffix;
+std::string QueryWriter::EncodeBlob(const QueryWriter::Config &config, std::string_view val) {
+	const auto &prefix = config.blob_literal_prefix;
+	const auto &suffix = config.blob_literal_suffix;
+	std::string result;
+	result.resize_and_overwrite(prefix.size() + val.size() * 2 + suffix.size(), [&](char *out, size_t size) {
+		out = absl::c_copy(prefix, out);
+		for (const auto c : val) {
+			const auto byte_val = static_cast<uint8_t>(c);
+			*out++ = duckdb::Blob::HEX_TABLE[byte_val >> 4];
+			*out++ = duckdb::Blob::HEX_TABLE[byte_val & 0x0F];
+		}
+		absl::c_copy(suffix, out);
+		return size;
+	});
 	return result;
 }
 
@@ -73,11 +86,11 @@ std::string QueryWriter::WriteConstant(const QueryWriter::Config &config, const 
 	if (config.dialect == Dialect::ClickHouse) {
 		switch (val.type().id()) {
 		case LogicalTypeId::HUGEINT:
-			return "toInt128('" + val.ToString() + "')";
+			return absl::StrCat("toInt128('", val.ToString(), "')");
 		case LogicalTypeId::UHUGEINT:
-			return "toUInt128('" + val.ToString() + "')";
+			return absl::StrCat("toUInt128('", val.ToString(), "')");
 		case LogicalTypeId::DECIMAL:
-			return "toDecimal128('" + val.ToString() + "', " + std::to_string(DecimalType::GetScale(val.type())) + ")";
+			return absl::StrCat("toDecimal128('", val.ToString(), "', ", DecimalType::GetScale(val.type()), ")");
 		default:
 			break;
 		}
@@ -97,7 +110,7 @@ std::string QueryWriter::WriteConstant(const QueryWriter::Config &config, const 
 		// pass through
 	}
 	if (val.type().id() == LogicalTypeId::FLOAT) {
-		return "'" + val.ToString() + "'::REAL";
+		return absl::StrCat("'", val.ToString(), "'::REAL");
 	}
 	if (val.type().IsNumeric() || val.type().id() == LogicalTypeId::BOOLEAN) {
 		return val.ToSQLString();

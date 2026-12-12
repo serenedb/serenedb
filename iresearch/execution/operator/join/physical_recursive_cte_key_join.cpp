@@ -7,6 +7,9 @@
 #include "iresearch/execution/operator/set/physical_recursive_cte_state.hpp"
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 RecursiveCTEKeyJoinLayout::RecursiveCTEKeyJoinLayout(
@@ -23,8 +26,8 @@ RecursiveCTEKeyJoinLayout::RecursiveCTEKeyJoinLayout(
 	if (state_key_indices.empty() || state_key_indices.size() != probe_key_indices.size() ||
 	    state_key_indices.size() != key_comparisons.size() ||
 	    state_key_indices.size() > state_scan.distinct_idx.size() ||
-	    !std::is_sorted(state_key_indices.begin(), state_key_indices.end()) ||
-	    std::adjacent_find(state_key_indices.begin(), state_key_indices.end()) != state_key_indices.end()) {
+	    !absl::c_is_sorted(state_key_indices) ||
+	    absl::c_adjacent_find(state_key_indices) != state_key_indices.end()) {
 		throw InternalException("Invalid USING KEY join key layout");
 	}
 	for (idx_t key_idx = 0; key_idx < state_scan.distinct_idx.size(); key_idx++) {
@@ -547,7 +550,7 @@ string PhysicalRecursiveCTEKeyJoin::GetName() const {
 InsertionOrderPreservingMap<string> PhysicalRecursiveCTEKeyJoin::ParamsToString() const {
 	InsertionOrderPreservingMap<string> result;
 	result["Join Type"] = "INNER";
-	result["Key Columns"] = to_string(layout.ProbeKeyIndices().size());
+	result["Key Columns"] = absl::StrCat(layout.ProbeKeyIndices().size());
 	result["Key Mode"] = layout.IsPartial() ? "PARTIAL" : "COMPLETE";
 	SetEstimatedCardinality(result, estimated_cardinality);
 	return result;

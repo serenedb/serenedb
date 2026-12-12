@@ -18,6 +18,9 @@
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/planner/joinside.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 using ValidityBytes = JoinHashTable::ValidityBytes;
@@ -1086,8 +1089,8 @@ void JoinHashTable::AllocatePointerTable() {
 	bitmask = capacity - 1;
 
 	DUCKDB_LOG(context, PhysicalOperatorLogType, op, "JoinHashTable", "Build",
-	           {{"rows", to_string(data_collection->Count())},
-	            {"size", to_string(data_collection->SizeInBytes() + hash_map.GetSize())}});
+	           {{"rows", absl::StrCat(data_collection->Count())},
+	            {"size", absl::StrCat(data_collection->SizeInBytes() + hash_map.GetSize())}});
 }
 
 void JoinHashTable::PrepareBloomFilterForFinalize() {
@@ -2627,7 +2630,7 @@ bool JoinHashTable::PrepareExternalFinalize(const idx_t max_ht_size) {
 	}
 
 	// Sort partitions by size, from small to large
-	std::stable_sort(partition_indices.begin(), partition_indices.end(), [&](const idx_t &lhs, const idx_t &rhs) {
+	absl::c_stable_sort(partition_indices, [&](const idx_t &lhs, const idx_t &rhs) {
 		const auto lhs_size = partitions[lhs]->SizeInBytes() + PointerTableSize(partitions[lhs]->Count());
 		const auto rhs_size = partitions[rhs]->SizeInBytes() + PointerTableSize(partitions[rhs]->Count());
 		// We divide by min_partition_size, effectively rounding everything down to a multiple of min_partition_size

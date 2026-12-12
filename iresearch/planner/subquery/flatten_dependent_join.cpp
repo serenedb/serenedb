@@ -26,6 +26,7 @@
 #include "iresearch/planner/subquery/rewrite_correlated_expressions.hpp"
 #include "iresearch/planner/operator/logical_dependent_join.hpp"
 
+#include <absl/algorithm/container.h>
 #include <algorithm>
 
 namespace duckdb {
@@ -241,9 +242,7 @@ void FlattenDependentJoins::PatchAccessingOperators(LogicalOperator &subtree_roo
 		}
 		if (has_cte_ref_child) {
 			for (auto &column : correlated_columns) {
-				bool found = std::find(join.correlated_columns.begin(), join.correlated_columns.end(), column) !=
-				             join.correlated_columns.end();
-				if (!found) {
+				if (!absl::c_linear_search(join.correlated_columns, column)) {
 					join.correlated_columns.AddColumnToBack(column);
 				}
 			}
@@ -303,7 +302,7 @@ FlattenDependentJoins::DecorrelateIndependentSubtree(unique_ptr<LogicalOperator>
 static void RemoveDummyScanBindings(LogicalOperator &op, vector<ColumnBinding> &bindings) {
 	if (op.type == LogicalOperatorType::LOGICAL_DUMMY_SCAN) {
 		auto dummy_binding = op.GetColumnBindings()[0];
-		bindings.erase(std::remove(bindings.begin(), bindings.end(), dummy_binding), bindings.end());
+		std::erase(bindings, dummy_binding);
 	}
 	for (auto &child : op.children) {
 		RemoveDummyScanBindings(*child, bindings);
@@ -346,11 +345,11 @@ FlattenDependentJoins::DecorrelateSubtreeInternal(unique_ptr<LogicalOperator> &p
 		RemoveDummyScanBindings(*op.children[0], output.left_payload);
 		RemoveDummyScanBindings(*op.children[1], output.right_payload);
 		for (auto &binding : state) {
-			auto left_entry = std::find(output.left_payload.begin(), output.left_payload.end(), binding);
+			auto left_entry = absl::c_find(output.left_payload, binding);
 			if (left_entry != output.left_payload.end()) {
 				output.left_payload.erase(left_entry);
 			}
-			auto right_entry = std::find(output.right_payload.begin(), output.right_payload.end(), binding);
+			auto right_entry = absl::c_find(output.right_payload, binding);
 			if (right_entry != output.right_payload.end()) {
 				output.right_payload.erase(right_entry);
 			}
@@ -678,14 +677,14 @@ FlattenDependentJoins::UnnestingState FlattenDependentJoins::FinalizeDependentJo
 			if (op.join_type == JoinType::RIGHT_SEMI || op.join_type == JoinType::RIGHT_ANTI) {
 				throw InternalException("Dependent-join state is not emitted by the right-only join output");
 			}
-			if (std::find(left_selected.begin(), left_selected.end(), binding) == left_selected.end()) {
+			if (!absl::c_linear_search(left_selected, binding)) {
 				left_selected.push_back(binding);
 			}
 		} else {
 			if (op.join_type == JoinType::SEMI || op.join_type == JoinType::ANTI || op.join_type == JoinType::MARK) {
 				throw InternalException("Dependent-join state is not emitted by the left-only join output");
 			}
-			if (std::find(right_selected.begin(), right_selected.end(), binding) == right_selected.end()) {
+			if (!absl::c_linear_search(right_selected, binding)) {
 				right_selected.push_back(binding);
 			}
 		}
@@ -1367,7 +1366,7 @@ FlattenDependentJoins::UnnestingState FlattenDependentJoins::PushDownGet(unique_
 	// find position of each correlated binding in the child's output
 	auto child_bindings = plan->children[0]->GetColumnBindings();
 	for (idx_t i = 0; i < correlated_columns.size(); i++) {
-		auto it = std::find(child_bindings.begin(), child_bindings.end(), result.bindings[i]);
+		auto it = absl::c_find(child_bindings, result.bindings[i]);
 		if (it == child_bindings.end()) {
 			throw InternalException("Flatten dependent joins - correlated binding not found in child output");
 		}

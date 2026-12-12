@@ -35,6 +35,8 @@
 #include "iresearch/planner/operator/logical_trigger.hpp"
 #include "iresearch/planner/operator/logical_update.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 #include <algorithm>
 #include <unordered_set>
 
@@ -85,11 +87,11 @@ unique_ptr<BoundStatement> Binder::TryExpandTriggers(QueryNode &node, TableCatal
 		}
 		auto trigger_does_not_fire = [&](const_reference<TriggerCatalogEntry> trig) {
 			const auto &of_cols = trig.get().columns;
-			return !of_cols.empty() && std::none_of(of_cols.begin(), of_cols.end(),
-			                                        [&](const Identifier &c) { return updated_columns.count(c) > 0; });
+			return !of_cols.empty() &&
+			       absl::c_none_of(of_cols, [&](const Identifier &c) { return updated_columns.count(c) > 0; });
 		};
 		auto drop_non_firing = [&](vector<const_reference<TriggerCatalogEntry>> &triggers) {
-			triggers.erase(std::remove_if(triggers.begin(), triggers.end(), trigger_does_not_fire), triggers.end());
+			std::erase_if(triggers, trigger_does_not_fire);
 		};
 		drop_non_firing(before_triggers);
 		drop_non_firing(after_triggers);
@@ -164,7 +166,7 @@ static vector<Identifier> OldCaptureColumnNames(const TableCatalogEntry &table) 
 	idx_t physical_index = 0;
 	for (auto &column : table.GetColumns().Physical()) {
 		(void)column;
-		names.push_back(Identifier(prefix + to_string(physical_index)));
+		names.push_back(Identifier(absl::StrCat(prefix, physical_index)));
 		physical_index++;
 	}
 	return names;
@@ -353,7 +355,7 @@ static void AddAfterTriggerCTEs(ClientContext &context, SelectNode &outer,
 
 	for (idx_t i = 0; i < after_triggers.size(); i++) {
 		auto &trigger = after_triggers[i].get();
-		Identifier body_cte_name(string(TRIGGER_BODY_CTE_PREFIX) + to_string(i + 1) + "_" + uuid_suffix);
+		Identifier body_cte_name(absl::StrCat(TRIGGER_BODY_CTE_PREFIX, i + 1, "_", uuid_suffix));
 
 		auto trig_cte = make_uniq<CommonTableExpressionInfo>();
 		trig_cte->query_node = trigger.trigger_action->Copy();
@@ -401,7 +403,7 @@ static unique_ptr<SelectNode> BuildTriggerChain(ClientContext &context, const Qu
 
 	// BEFORE bodies (no transition tables — REFERENCING is rejected at CREATE time).
 	for (idx_t i = 0; i < before_triggers.size(); i++) {
-		Identifier body_cte_name(string(TRIGGER_BEFORE_BODY_CTE_PREFIX) + to_string(i + 1) + "_" + uuid_suffix);
+		Identifier body_cte_name(absl::StrCat(TRIGGER_BEFORE_BODY_CTE_PREFIX, i + 1, "_", uuid_suffix));
 		auto &trigger = before_triggers[i].get();
 		auto trig_cte = make_uniq<CommonTableExpressionInfo>();
 		trig_cte->query_node = trigger.trigger_action->Copy();
@@ -462,8 +464,8 @@ BoundStatement Binder::ExpandTriggers(QueryNode &node, TableCatalogEntry &table,
 	// The reserved OLD-capture column names are computed once here and threaded to every consumer.
 	vector<Identifier> old_capture_names;
 	if (node.type == QueryNodeType::UPDATE_QUERY_NODE &&
-	    std::any_of(after_triggers.begin(), after_triggers.end(),
-	                [](const_reference<TriggerCatalogEntry> t) { return !t.get().referencing_old_table.empty(); })) {
+	    absl::c_any_of(after_triggers,
+	                   [](const_reference<TriggerCatalogEntry> t) { return !t.get().referencing_old_table.empty(); })) {
 		old_capture_names = OldCaptureColumnNames(table);
 	}
 
@@ -725,7 +727,7 @@ BoundStatement Binder::ExpandRowTriggers(QueryNode &node, vector<unique_ptr<Pars
 	// remove row_scope_binder
 	PopScope();
 
-	Identifier trigger_cte_name(string(TRIGGER_BODY_CTE_PREFIX) + "row_" + uuid_suffix);
+	Identifier trigger_cte_name(absl::StrCat(TRIGGER_BODY_CTE_PREFIX, "row_", uuid_suffix));
 	auto trigger_cte_idx = GenerateTableIndex();
 	auto outer_query = std::move(bound.plan->children[1]);
 

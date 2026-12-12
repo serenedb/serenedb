@@ -24,6 +24,8 @@
 #include "iresearch/function/table_macro_function.hpp"
 #include "iresearch/function/scalar_macro_function.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 unique_ptr<QueryNode> Binder::BindTableMacro(FunctionExpression &function, MacroCatalogEntry &macro_func, idx_t depth,
@@ -73,7 +75,7 @@ unique_ptr<QueryNode> Binder::BindTableMacro(FunctionExpression &function, Macro
 		eb.FoldArguments(positional_arguments);
 	}
 	if (own_body && !eb.BindAnywhere(positional_arguments)) {
-		const Identifier alias(DummyBinding::VALUES_NAME + to_string(global_binder_state->shared_macro_arguments++));
+		const Identifier alias(absl::StrCat(DummyBinding::VALUES_NAME, global_binder_state->shared_macro_arguments++));
 		vector<FunctionArgument> call_arguments;
 		auto join = make_uniq<JoinRef>(JoinRefType::CROSS);
 		join->left =

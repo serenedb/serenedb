@@ -13,6 +13,8 @@
 #include "iresearch/catalog/catalog_entry/coordinate_system_catalog_entry.hpp"
 #include "fast_float/fast_float.h"
 
+#include <absl/strings/str_cat.h>
+
 #include <limits>
 
 namespace duckdb {
@@ -114,8 +116,8 @@ private:
 
 class WKTParser {
 public:
-	static unique_ptr<WKTValue> Parse(const string &wkt) {
-		WKTParser parser(wkt.c_str(), wkt.size());
+	static unique_ptr<WKTValue> Parse(std::string_view wkt) {
+		WKTParser parser(wkt.data(), wkt.size());
 
 		// Skip initial whitespace
 		parser.SkipWhitespace();
@@ -168,7 +170,7 @@ private:
 			// Didnt match any text
 			return false;
 		}
-		result = string(start, UnsafeNumericCast<size_t>(pos - start));
+		result.assign(start, UnsafeNumericCast<size_t>(pos - start));
 
 		SkipWhitespace();
 		return true;
@@ -205,7 +207,7 @@ private:
 		Match('"');
 		SkipWhitespace();
 
-		return make_uniq<WKTString>(result);
+		return make_uniq<WKTString>(std::move(result));
 	}
 
 	unique_ptr<WKTValue> ParseKeywordNode() {
@@ -317,16 +319,16 @@ static string TryExtractIDFromWKTNode(const WKTKeyword &keyword) {
 			continue;
 		}
 
-		const auto code_auth = first->As<WKTString>().GetValue();
+		const auto &code_auth = first->As<WKTString>().GetValue();
 		if (second->IsNumber()) {
 			const auto number = second->As<WKTNumber>().GetValue();
 			if (number < 0 || number > static_cast<double>(std::numeric_limits<idx_t>::max())) {
 				continue;
 			}
-			return code_auth + ":" + StringUtil::Format("%llu", static_cast<idx_t>(number));
+			return absl::StrCat(code_auth, ":", static_cast<idx_t>(number));
 		}
 		if (second->IsString()) {
-			return code_auth + ":" + second->As<WKTString>().GetValue();
+			return absl::StrCat(code_auth, ":", second->As<WKTString>().GetValue());
 		}
 		return string();
 	}
@@ -336,7 +338,7 @@ static string TryExtractIDFromWKTNode(const WKTKeyword &keyword) {
 
 } // namespace
 
-bool CoordinateReferenceSystem::TryParseWKT2(const string &text, CoordinateReferenceSystem &result) {
+bool CoordinateReferenceSystem::TryParseWKT2(std::string_view text, CoordinateReferenceSystem &result) {
 	const auto node = WKTParser::Parse(text);
 
 	if (!node) {
@@ -458,9 +460,9 @@ bool CoordinateReferenceSystem::TryParseWKT2(const string &text, CoordinateRefer
 //----------------------------------------------------------------------------------------------------------------------
 // PROJJSON Parsing
 //----------------------------------------------------------------------------------------------------------------------
-bool CoordinateReferenceSystem::TryParsePROJJSON(const string &text, CoordinateReferenceSystem &result) {
+bool CoordinateReferenceSystem::TryParsePROJJSON(std::string_view text, CoordinateReferenceSystem &result) {
 	JSONParseError error;
-	auto doc = JSONDocument::TryParse(text.c_str(), text.size(), error);
+	auto doc = JSONDocument::TryParse(text.data(), text.size(), error);
 	if (!doc) {
 		// Not a valid JSON
 		return false;
@@ -480,7 +482,7 @@ bool CoordinateReferenceSystem::TryParsePROJJSON(const string &text, CoordinateR
 
 	// Check that the type is one of the PROJJSON CRS types
 	// There are other (derived CRS) types, but they can not be used as root CRS definitions
-	const string type_str = type_val.GetString();
+	const auto type_str = type_val.GetString();
 	static const case_insensitive_set_view_t projjson_crs_types {
 	    "GeographicCRS", "GeodeticCRS",    "ProjectedCRS", "CompoundCRS",   "BoundCRS",
 	    "VerticalCRS",   "EngineeringCRS", "TemporalCRS",  "ParametricCRS",
@@ -519,10 +521,10 @@ bool CoordinateReferenceSystem::TryParsePROJJSON(const string &text, CoordinateR
 
 			auto code_val = id_val.GetMember("code");
 			if (code_val.IsInteger()) {
-				result.identifier += ":" + StringUtil::Format("%d", code_val.GetSignedInteger());
+				absl::StrAppend(&result.identifier, ":", code_val.GetSignedInteger());
 			}
 			if (code_val.IsString()) {
-				result.identifier += ":" + code_val.GetString();
+				absl::StrAppend(&result.identifier, ":", code_val.GetString());
 			}
 		}
 	}
@@ -539,8 +541,8 @@ bool CoordinateReferenceSystem::TryParsePROJJSON(const string &text, CoordinateR
 //----------------------------------------------------------------------------------------------------------------------
 // AUTH:CODE Parsing
 //----------------------------------------------------------------------------------------------------------------------
-bool CoordinateReferenceSystem::TryParseAuthCode(const string &text, CoordinateReferenceSystem &result) {
-	auto beg = text.c_str();
+bool CoordinateReferenceSystem::TryParseAuthCode(std::string_view text, CoordinateReferenceSystem &result) {
+	auto beg = text.data();
 	auto end = beg + text.size();
 
 	// Remove whitespace
@@ -578,7 +580,7 @@ bool CoordinateReferenceSystem::TryParseAuthCode(const string &text, CoordinateR
 			if (auth_valid && code_valid) {
 				// Valid AUTH:CODE
 				result.type = CoordinateReferenceSystemType::AUTH_CODE;
-				result.definition = string(beg, UnsafeNumericCast<size_t>(end - beg));
+				result.definition.assign(beg, UnsafeNumericCast<size_t>(end - beg));
 				return true;
 			}
 			break;
@@ -590,7 +592,7 @@ bool CoordinateReferenceSystem::TryParseAuthCode(const string &text, CoordinateR
 //----------------------------------------------------------------------------------------------------------------------
 // Coordinate Reference System Parsing
 //----------------------------------------------------------------------------------------------------------------------
-void CoordinateReferenceSystem::ParseDefinition(const string &definition, CoordinateReferenceSystem &result) {
+void CoordinateReferenceSystem::ParseDefinition(std::string_view definition, CoordinateReferenceSystem &result) {
 	if (definition.empty()) {
 		result.type = CoordinateReferenceSystemType::INVALID;
 		return;
@@ -672,7 +674,7 @@ unique_ptr<CoordinateReferenceSystem> CoordinateReferenceSystem::TryConvert(Clie
 		if (crs_entry.authority.empty() || crs_entry.code.empty()) {
 			return nullptr;
 		}
-		return make_uniq<CoordinateReferenceSystem>(crs_entry.authority + ":" + crs_entry.code);
+		return make_uniq<CoordinateReferenceSystem>(absl::StrCat(crs_entry.authority, ":", crs_entry.code));
 	}
 	case CoordinateReferenceSystemType::SRID: {
 		return make_uniq<CoordinateReferenceSystem>(crs_entry.name.GetIdentifierName());
@@ -697,14 +699,14 @@ unique_ptr<CoordinateReferenceSystem> CoordinateReferenceSystem::TryConvert(Clie
 }
 
 unique_ptr<CoordinateReferenceSystem> CoordinateReferenceSystem::TryConvert(ClientContext &context,
-                                                                            const string &source_crs,
+                                                                            std::string_view source_crs,
                                                                             CoordinateReferenceSystemType target_type) {
 	const CoordinateReferenceSystem source(source_crs);
 	return TryConvert(context, source, target_type);
 }
 
 unique_ptr<CoordinateReferenceSystem> CoordinateReferenceSystem::TryIdentify(ClientContext &context,
-                                                                             const string &source_crs) {
+                                                                             std::string_view source_crs) {
 	CoordinateReferenceSystem source(source_crs);
 
 	// We couldnt even parse the CRS

@@ -19,6 +19,9 @@
 #include "iresearch/parser/statement/execute_statement.hpp"
 #include "iresearch/parser/statement/prepare_statement.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 struct PreparedStatementVerification {
@@ -43,11 +46,11 @@ void PreparedStatementVerification::ConvertConstants(unique_ptr<ParsedExpression
 		expr->ClearAlias();
 		// check if the value already exists
 		idx_t index = values.size();
-		auto identifier = Identifier(std::to_string(index + 1));
+		auto identifier = Identifier(absl::StrCat(index + 1));
 		const auto predicate = [&](const std::pair<const Identifier, unique_ptr<ParsedExpression>> &pair) {
 			return pair.second->Equals(*expr.get());
 		};
-		auto result = std::find_if(values.begin(), values.end(), predicate);
+		auto result = absl::c_find_if(values, predicate);
 		if (result == values.end()) {
 			// If it doesn't exist yet, add it
 			values[identifier] = std::move(expr);
@@ -203,7 +206,7 @@ void ClientContext::StatementVerification(ClientContextLock &lock, unique_ptr<SQ
 		}
 
 		// create the PREPARE and EXECUTE statements
-		string name = "__duckdb_verification_prepared_statement_" + UUID::ToString(UUID::GenerateRandomUUID());
+		auto name = absl::StrCat("__duckdb_verification_prepared_statement_", UUID::ToString(UUID::GenerateRandomUUID()));
 		auto prepare = make_uniq<PrepareStatement>();
 		prepare->name = Identifier(name);
 		prepare->statement = std::move(prepare_base);
@@ -229,7 +232,7 @@ void ClientContext::StatementVerification(ClientContextLock &lock, unique_ptr<SQ
 		// create and return the EXECUTE statement
 		// i.e. EXECUTE p('hello', 42)
 		auto execute = make_uniq<ExecuteStatement>();
-		execute->name = Identifier(name);
+		execute->name = Identifier(std::move(name));
 		execute->named_values = std::move(prep_verifier.values);
 
 		ReplaceStatement(statement, std::move(execute));

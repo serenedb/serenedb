@@ -5,6 +5,8 @@
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/function/scalar/variant_utils.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 ShreddedVectorBuffer::ShreddedVectorBuffer(Vector &shredded_data_p, count_t count_p)
@@ -35,7 +37,7 @@ void ShreddedVectorBuffer::VerifyInternal(const LogicalType &type, const Selecti
 string ShreddedVectorBuffer::ToString(const LogicalType &type, idx_t count) const {
 	auto &shredded = StructVector::GetEntries(*shredded_data)[1];
 	auto &unshredded = StructVector::GetEntries(*shredded_data)[0];
-	return "Shredded: " + shredded.ToString() + ", Unshredded: " + unshredded.ToString();
+	return absl::StrCat("Shredded: ", shredded.ToString(), ", Unshredded: ", unshredded.ToString());
 }
 
 void ShreddedVectorBuffer::SetVectorType(VectorType new_vector_type) {

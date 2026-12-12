@@ -37,8 +37,13 @@
 #include "iresearch/common/types/value_map.hpp"
 #include "iresearch/function/scalar/variant_utils.hpp"
 
-#include <utility>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+#include <absl/strings/string_view.h>
+
 #include <cmath>
+#include <ranges>
+#include <utility>
 
 namespace duckdb {
 
@@ -156,13 +161,13 @@ Value::Value(double val) : type_(LogicalType::DOUBLE), is_null(false) {
 Value::Value(const Identifier &val) : Value(val.GetIdentifierName()) {
 }
 
-Value::Value(const char *val) : Value(val ? string(val) : string()) {
+Value::Value(const char *val) : Value(absl::NullSafeStringView(val)) {
 }
 
 Value::Value(std::nullptr_t val) : Value(LogicalType::VARCHAR) {
 }
 
-Value::Value(string_t val) : Value(val.GetString()) {
+Value::Value(string_t val) : Value(val.AsView()) {
 }
 
 Value::Value(string val) : type_(LogicalType::VARCHAR), is_null(false) {
@@ -174,7 +179,7 @@ Value::Value(string val) : type_(LogicalType::VARCHAR), is_null(false) {
 
 Value::Value(std::string_view val) : type_(LogicalType::VARCHAR), is_null(false) {
 	if (!Value::StringIsValid(val.data(), val.size())) {
-		throw ErrorManager::InvalidUnicodeError(string(val), "value construction");
+		throw ErrorManager::InvalidUnicodeError(val, "value construction");
 	}
 	value_info_ = make_shared_ptr<StringValueInfo>(string(val));
 }
@@ -1144,7 +1149,7 @@ Value Value::CreateValue(timestamp_tz_ns_t value) {
 
 template <>
 Value Value::CreateValue(const char *value) {
-	return Value(string(value));
+	return Value(std::string_view(value));
 }
 
 template <>
@@ -1697,7 +1702,7 @@ string Value::ToSQLString() const {
 	if (IsNull()) {
 		auto res = ToString();
 		if (type_.id() != LogicalTypeId::SQLNULL) {
-			res += "::" + type_.ToString();
+			absl::StrAppend(&res, "::", type_.ToString());
 		}
 		return res;
 	}
@@ -1717,14 +1722,14 @@ string Value::ToSQLString() const {
 	case LogicalTypeId::BLOB:
 	case LogicalTypeId::BIT:
 	case LogicalTypeId::GEOMETRY:
-		return "'" + ToString() + "'::" + type_.ToString();
+		return absl::StrCat("'", ToString(), "'::", type_.ToString());
 	case LogicalTypeId::VARCHAR:
 	case LogicalTypeId::ENUM: {
 		auto str_val = ToString();
 		if (str_val.size() == 1 && str_val[0] == '\0') {
 			return "chr(0)";
 		}
-		return "'" + StringUtil::Replace(ToString(), "'", "''") + "'";
+		return absl::StrCat("'", StringUtil::Replace(std::move(str_val), "'", "''"), "'");
 	}
 	case LogicalTypeId::VARIANT: {
 		Vector tmp(*this, count_t(1));
@@ -1740,14 +1745,14 @@ string Value::ToSQLString() const {
 				                      values[i].DefaultCastAs(LogicalType::VARIANT()));
 			}
 			val = Value::STRUCT(std::move(children));
-			return "CAST(" + val.ToSQLString() + " AS VARIANT)";
+			return absl::StrCat("CAST(", val.ToSQLString(), " AS VARIANT)");
 		}
 		if (val.type().id() == LogicalTypeId::LIST) {
 			val = Value::LIST(LogicalType::VARIANT(), ListValue::GetChildren(val));
-			return "CAST(" + val.ToSQLString() + " AS VARIANT)";
+			return absl::StrCat("CAST(", val.ToSQLString(), " AS VARIANT)");
 		}
 		// Preserve the payload's type as well as its value (e.g. SMALLINT versus INTEGER).
-		return "CAST(CAST(" + val.ToSQLString() + " AS " + val.type().ToString() + ") AS VARIANT)";
+		return absl::StrCat("CAST(CAST(", val.ToSQLString(), " AS ", val.type().ToString(), ") AS VARIANT)");
 	}
 	case LogicalTypeId::TUPLE:
 	case LogicalTypeId::STRUCT:
@@ -1759,21 +1764,21 @@ string Value::ToSQLString() const {
 	case LogicalTypeId::FLOAT:
 		if (!FloatIsFinite(FloatValue::Get(*this)) ||
 		    (FloatValue::Get(*this) == 0 && std::signbit(FloatValue::Get(*this)))) {
-			return "'" + ToString() + "'::" + type_.ToString();
+			return absl::StrCat("'", ToString(), "'::", type_.ToString());
 		}
 		return ToString();
 	case LogicalTypeId::DOUBLE: {
 		double val = DoubleValue::Get(*this);
 		// A numeric -0.0 literal is parsed as DECIMAL, losing the floating-point sign.
 		if (val == 0 && std::signbit(val)) {
-			return "'" + ToString() + "'::" + type_.ToString();
+			return absl::StrCat("'", ToString(), "'::", type_.ToString());
 		}
 		if (!DoubleIsFinite(val)) {
 			if (!Value::IsNan(val)) {
 				// to infinity and beyond
 				return val < 0 ? "-1e1000" : "1e1000";
 			}
-			return "'" + ToString() + "'::" + type_.ToString();
+			return absl::StrCat("'", ToString(), "'::", type_.ToString());
 		}
 		return ToString();
 	}
@@ -1787,61 +1792,47 @@ string Value::NestedToSQLString(const Value &value, const std::function<string(c
 	switch (type.id()) {
 	case LogicalTypeId::TUPLE:
 	case LogicalTypeId::STRUCT: {
-		bool is_unnamed = type.id() == LogicalTypeId::TUPLE;
-		string ret = is_unnamed ? "(" : "{";
+		const bool is_unnamed = type.id() == LogicalTypeId::TUPLE;
 		auto &child_types = StructType::GetChildTypes(type);
 		auto &struct_values = StructValue::GetChildren(value);
-		for (idx_t i = 0; i < struct_values.size(); i++) {
-			auto &name = child_types[i].first;
-			auto &child = struct_values[i];
-			if (is_unnamed) {
-				ret += child_to_sql(child);
-			} else {
-				ret += "'" + StringUtil::Replace(name.GetIdentifierName(), "'", "''") + "': " + child_to_sql(child);
-			}
-			if (i < struct_values.size() - 1) {
-				ret += ", ";
-			}
-		}
 		// a single-element tuple needs a trailing comma to round-trip: (1,) - otherwise (1) is just grouping
-		if (is_unnamed && struct_values.size() == 1) {
-			ret += ",";
-		}
-		ret += is_unnamed ? ")" : "}";
-		return ret;
+		return absl::StrCat(is_unnamed ? "(" : "{",
+		                    absl::StrJoin(std::views::iota(idx_t {0}, struct_values.size()), ", ",
+		                                  [&](string *out, idx_t i) {
+			                                  if (!is_unnamed) {
+				                                  SQLStringFormatter()(out, child_types[i].first);
+				                                  out->append(": ");
+			                                  }
+			                                  out->append(child_to_sql(struct_values[i]));
+		                                  }),
+		                    is_unnamed && struct_values.size() == 1 ? "," : "", is_unnamed ? ")" : "}");
 	}
 	case LogicalTypeId::LIST:
 	case LogicalTypeId::ARRAY: {
 		auto &children =
 		    type.id() == LogicalTypeId::LIST ? ListValue::GetChildren(value) : ArrayValue::GetChildren(value);
-		return "[" + StringUtil::Join(children, children.size(), ", ", child_to_sql) + "]";
+		return absl::StrCat("[",
+		                    absl::StrJoin(children, ", ",
+		                                  [&](string *out, const Value &child) { out->append(child_to_sql(child)); }),
+		                    "]");
 	}
 	case LogicalTypeId::MAP: {
 		// A bare `MAP {...}` literal infers its element types from the entries
 		// (and `MAP {}` infers MAP(INTEGER, INTEGER)), so it does not faithfully
 		// round-trip on its own. Append an explicit cast to the real type
-		auto &entries = MapValue::GetChildren(value);
-		string ret = "MAP {";
-		for (idx_t i = 0; i < entries.size(); i++) {
-			auto &kv = StructValue::GetChildren(entries[i]);
-			if (i > 0) {
-				ret += ", ";
-			}
-			ret += child_to_sql(kv[0]);
-			ret += ": ";
-			ret += child_to_sql(kv[1]);
-		}
-		ret += "}::" + type.ToString();
-		return ret;
+		return absl::StrCat("MAP {",
+		                    absl::StrJoin(MapValue::GetChildren(value), ", ",
+		                                  [&](string *out, const Value &entry) {
+			                                  auto &kv = StructValue::GetChildren(entry);
+			                                  absl::StrAppend(out, child_to_sql(kv[0]), ": ", child_to_sql(kv[1]));
+		                                  }),
+		                    "}::", type.ToString());
 	}
 	case LogicalTypeId::UNION: {
-		string ret = "union_value(";
 		auto union_tag = UnionValue::GetTag(value);
 		auto &tag_name = UnionType::GetMemberName(type, union_tag);
-		ret += SQLIdentifier(tag_name) + " := ";
-		ret += child_to_sql(UnionValue::GetValue(value));
-		ret += ")::" + type.ToString();
-		return ret;
+		return absl::StrCat("union_value(", SQLIdentifier::ToString(tag_name), " := ",
+		                    child_to_sql(UnionValue::GetValue(value)), ")::", type.ToString());
 	}
 	default:
 		throw InternalException("Value::NestedToSQLString called on non-nested type %s", type.ToString());
@@ -2401,7 +2392,7 @@ static string SanitizeValue(string input) {
 	// on the right
 	StringUtil::RTrim(input);
 	// for result checking code, replace null bytes with their escaped value (\0)
-	return StringUtil::Replace(input, string("\0", 1), "\\0");
+	return StringUtil::Replace(std::move(input), std::string_view("\0", 1), "\\0");
 }
 
 bool Value::ValuesAreEqual(CastFunctionSet &set, GetCastFunctionInput &get_input, const Value &result_value,

@@ -2,9 +2,13 @@
 
 #include "iresearch/common/string_util.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/str_cat.h>
+#include <fast_float/fast_float.h>
+
 namespace duckdb {
 
-static bool IsValidIPv4Address(const string &address) {
+static bool IsValidIPv4Address(std::string_view address) {
 	idx_t component_count = 0;
 	idx_t position = 0;
 	while (position <= address.size()) {
@@ -32,7 +36,7 @@ static bool IsValidIPv4Address(const string &address) {
 	return component_count == 4;
 }
 
-static bool IsValidIPv6Section(const string &section, bool allow_ipv4, idx_t &group_count) {
+static bool IsValidIPv6Section(std::string_view section, bool allow_ipv4, idx_t &group_count) {
 	if (section.empty()) {
 		return true;
 	}
@@ -68,7 +72,7 @@ static bool IsValidIPv6Section(const string &section, bool allow_ipv4, idx_t &gr
 	return true;
 }
 
-static bool IsValidIPv6Address(const string &address) {
+static bool IsValidIPv6Address(std::string_view address) {
 	if (address.empty() || address.find('%') != string::npos) {
 		return false;
 	}
@@ -86,7 +90,7 @@ static bool IsValidIPv6Address(const string &address) {
 	       group_count < 8;
 }
 
-static void ValidateEndpointHost(const string &host) {
+static void ValidateEndpointHost(std::string_view host) {
 	for (const auto character : host) {
 		if (!StringUtil::CharacterIsAlphaNumeric(character) && character != '-' && character != '.' &&
 		    character != '_') {
@@ -110,7 +114,7 @@ static void ValidateEndpointBasePath(string &base_path) {
 	while (position <= base_path.size()) {
 		auto separator = base_path.find('/', position);
 		auto segment_end = separator == string::npos ? base_path.size() : separator;
-		auto segment = base_path.substr(position, segment_end - position);
+		const auto segment = std::string_view {base_path}.substr(position, segment_end - position);
 		if (segment == "." || segment == "..") {
 			throw InvalidInputException("S3 endpoint paths cannot contain '.' or '..' segments");
 		}
@@ -124,21 +128,13 @@ static void ValidateEndpointBasePath(string &base_path) {
 	}
 }
 
-static optional_idx ParseEndpointPort(const string &port) {
+static optional_idx ParseEndpointPort(std::string_view port) {
 	if (port.empty()) {
 		throw InvalidInputException("S3 endpoint port cannot be empty");
 	}
-	idx_t result = 0;
-	for (const auto character : port) {
-		if (!StringUtil::CharacterIsDigit(character)) {
-			throw InvalidInputException("Invalid S3 endpoint port '%s'", port);
-		}
-		result = result * 10 + NumericCast<idx_t>(character - '0');
-		if (result > 65535) {
-			throw InvalidInputException("Invalid S3 endpoint port '%s'", port);
-		}
-	}
-	if (result == 0) {
+	uint32_t result = 0;
+	const auto [ptr, ec] = fast_float::from_chars(port.data(), port.data() + port.size(), result);
+	if (ec != std::errc {} || ptr != port.data() + port.size() || result == 0 || result > 65535) {
 		throw InvalidInputException("Invalid S3 endpoint port '%s'", port);
 	}
 	return optional_idx(result);
@@ -147,8 +143,7 @@ static optional_idx ParseEndpointPort(const string &port) {
 NormalizedS3Endpoint NormalizedS3Endpoint::Parse(const string &endpoint, bool fallback_use_ssl) {
 	NormalizedS3Endpoint result;
 	result.scheme = fallback_use_ssl ? Scheme::HTTPS : Scheme::HTTP;
-	auto input = endpoint;
-	StringUtil::Trim(input);
+	const auto input = absl::StripAsciiWhitespace(endpoint);
 	if (input.empty()) {
 		return result;
 	}
@@ -160,13 +155,13 @@ NormalizedS3Endpoint NormalizedS3Endpoint::Parse(const string &endpoint, bool fa
 	auto first_slash = input.find('/');
 	auto scheme_end = input.find("://");
 	if (scheme_end != string::npos && (first_slash == string::npos || scheme_end < first_slash)) {
-		auto scheme = StringUtil::Lower(input.substr(0, scheme_end));
-		if (scheme == "http") {
+		const auto scheme = input.substr(0, scheme_end);
+		if (StringUtil::CIEquals(scheme, "http")) {
 			result.scheme = Scheme::HTTP;
-		} else if (scheme == "https") {
+		} else if (StringUtil::CIEquals(scheme, "https")) {
 			result.scheme = Scheme::HTTPS;
 		} else {
-			throw InvalidInputException("Unsupported S3 endpoint scheme '%s'", scheme);
+			throw InvalidInputException("Unsupported S3 endpoint scheme '%s'", StringUtil::Lower(scheme));
 		}
 		authority_start = scheme_end + 3;
 	}
@@ -209,7 +204,7 @@ NormalizedS3Endpoint NormalizedS3Endpoint::Parse(const string &endpoint, bool fa
 			throw InvalidInputException("S3 endpoint host cannot be empty");
 		}
 		ValidateEndpointHost(result.host);
-		result.host = StringUtil::Lower(result.host);
+		absl::AsciiStrToLower(&result.host);
 	}
 
 	if (path_start != string::npos) {
@@ -244,19 +239,18 @@ const string &NormalizedS3Endpoint::GetBasePath() const {
 }
 
 string NormalizedS3Endpoint::GetAuthority() const {
-	auto result = is_ipv6 ? "[" + host + "]" : host;
-	if (port.IsValid() && !IsDefaultPort()) {
-		result += ":" + std::to_string(port.GetIndex());
+	if (!port.IsValid() || IsDefaultPort()) {
+		return is_ipv6 ? absl::StrCat("[", host, "]") : host;
 	}
-	return result;
+	return absl::StrCat(is_ipv6 ? "[" : "", host, is_ipv6 ? "]:" : ":", port.GetIndex());
 }
 
-string NormalizedS3Endpoint::GetProtocol() const {
+std::string_view NormalizedS3Endpoint::GetProtocol() const {
 	return UsesSSL() ? "https://" : "http://";
 }
 
 string NormalizedS3Endpoint::GetCanonicalValue() const {
-	return GetProtocol() + GetAuthority() + base_path;
+	return absl::StrCat(GetProtocol(), GetAuthority(), base_path);
 }
 
 bool NormalizedS3Endpoint::IsDefaultPort() const {

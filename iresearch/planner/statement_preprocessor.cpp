@@ -34,6 +34,8 @@
 #include "iresearch/parser/statement/set_statement.hpp"
 #include "iresearch/common/enums/current_transaction_state.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 static Parser RenderedSQLParser(ClientContext &context) {
@@ -268,7 +270,7 @@ void StatementPreprocessor::ResolveAddColumn(MultiStatement &multi_statement) co
 		for (auto &step : statements) {
 			if (step->type == StatementType::UPDATE_STATEMENT) {
 				step->Cast<UpdateStatement>().node->set_info->expressions[0] = NextvalOf(name);
-				step->query = step->ToString() + ";";
+				step->query = absl::StrCat(step->ToString(), ";");
 			} else if (step->type == StatementType::ALTER_STATEMENT) {
 				auto &step_info = *step->Cast<AlterStatement>().info;
 				if (step_info.type == AlterType::ALTER_TABLE &&

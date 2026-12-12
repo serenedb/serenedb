@@ -14,6 +14,8 @@
 #include "re2/re2.h"
 #include "re2/regexp.h"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 RegexOptimizationRule::RegexOptimizationRule(ExpressionRewriter &rewriter) : Rule(rewriter) {
@@ -96,13 +98,8 @@ static LikeString LikeMatchFromRegex(duckdb_re2::RE2 &pattern) {
 	while (cur_sub_index < num_subs) {
 		switch (subs[cur_sub_index]->op()) {
 		case duckdb_re2::kRegexpAnyChar:
-			if (cur_sub_index == 0) {
-				ret.like_string += "%";
-			}
-			ret.like_string += "_";
-			if (cur_sub_index + 1 == num_subs) {
-				ret.like_string += "%";
-			}
+			absl::StrAppend(&ret.like_string, cur_sub_index == 0 ? "%" : "", "_",
+			                cur_sub_index + 1 == num_subs ? "%" : "");
 			break;
 		case duckdb_re2::kRegexpStar:
 			// .* is a Star operator is a anyChar operator as a child.
@@ -118,20 +115,15 @@ static LikeString LikeMatchFromRegex(duckdb_re2::RE2 &pattern) {
 			// if this is the only matching op, we should have directly called
 			// GetEscapedLikeString
 			D_ASSERT(!(cur_sub_index == 0 && cur_sub_index + 1 == num_subs));
-			if (cur_sub_index == 0) {
-				ret.like_string += "%";
-			}
 			// if the kRegexpLiteral or kRegexpLiteralString is the only op to match
 			// the string can directly be converted into a contains
 			LikeString escaped_like_string = GetLikeStringEscaped(subs[cur_sub_index], false);
 			if (!escaped_like_string.exists) {
 				return escaped_like_string;
 			}
-			ret.like_string += escaped_like_string.like_string;
+			absl::StrAppend(&ret.like_string, cur_sub_index == 0 ? "%" : "", escaped_like_string.like_string,
+			                cur_sub_index + 1 == num_subs ? "%" : "");
 			ret.escaped = escaped_like_string.escaped;
-			if (cur_sub_index + 1 == num_subs) {
-				ret.like_string += "%";
-			}
 			break;
 		}
 		case duckdb_re2::kRegexpBeginText:

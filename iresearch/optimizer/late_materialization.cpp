@@ -22,6 +22,8 @@
 #include "iresearch/main/config.hpp"
 #include "iresearch/main/settings.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 LateMaterialization::LateMaterialization(Optimizer &optimizer) : optimizer(optimizer) {
@@ -33,10 +35,10 @@ static void MapThroughProjectionMap(vector<ProjectionIndex> &projection_map, Log
                                     const vector<ColumnBinding> &bindings) {
 	auto child_bindings = child.GetColumnBindings();
 	for (auto &binding : bindings) {
-		auto entry = std::find(child_bindings.begin(), child_bindings.end(), binding);
+		auto entry = absl::c_find(child_bindings, binding);
 		D_ASSERT(entry != child_bindings.end());
 		ProjectionIndex child_index(NumericCast<idx_t>(entry - child_bindings.begin()));
-		if (std::find(projection_map.begin(), projection_map.end(), child_index) == projection_map.end()) {
+		if (!absl::c_linear_search(projection_map, child_index)) {
 			projection_map.push_back(child_index);
 		}
 	}
@@ -71,7 +73,7 @@ vector<ColumnBinding> LateMaterialization::ConstructRHS(unique_ptr<LogicalOperat
 			auto &proj = op.Cast<LogicalProjection>();
 			// push projection of the columns
 			for (idx_t c = 0; c < bindings.size(); c++) {
-				auto existing = std::find_if(proj.expressions.begin(), proj.expressions.end(), [&](const auto &expr) {
+				auto existing = absl::c_find_if(proj.expressions, [&](const auto &expr) {
 					return expr->GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF &&
 					       expr->template Cast<BoundColumnRefExpression>().Binding() == bindings[c];
 				});
@@ -292,7 +294,7 @@ bool LateMaterialization::TryLookupJoin(unique_ptr<LogicalOperator> &op, Logical
 			key_resolved = true;
 		}
 	}
-	if (std::find(fetched.begin(), fetched.end(), true) == fetched.end()) {
+	if (!absl::c_linear_search(fetched, true)) {
 		return false;
 	}
 	vector<ProjectionIndex> source_columns;
@@ -307,7 +309,7 @@ bool LateMaterialization::TryLookupJoin(unique_ptr<LogicalOperator> &op, Logical
 		                                               optimizer.binder.GenerateTableIndex());
 	}
 	if (!lookup_source) {
-		std::fill(from_source.begin(), from_source.end(), false);
+		absl::c_fill(from_source, false);
 		index_lookup = true;
 	} else if (!key_resolved) {
 		index_lookup = true;
@@ -320,8 +322,7 @@ bool LateMaterialization::TryLookupJoin(unique_ptr<LogicalOperator> &op, Logical
 	auto final_proj_list = ConstructFinalProjection(*source, source->GetColumnIds().size(), source_operators);
 	if (source_operators.empty() && !get.projection_ids.empty()) {
 		for (idx_t i = 0; i < final_proj_list.size(); i++) {
-			if (std::find(get.projection_ids.begin(), get.projection_ids.end(), ProjectionIndex(i)) ==
-			    get.projection_ids.end()) {
+			if (!absl::c_linear_search(get.projection_ids, ProjectionIndex(i))) {
 				final_proj_list[i] = make_uniq<BoundConstantExpression>(Value(final_proj_list[i]->GetReturnType()));
 			}
 		}
@@ -333,7 +334,7 @@ bool LateMaterialization::TryLookupJoin(unique_ptr<LogicalOperator> &op, Logical
 		    *expr, [&](const BoundColumnRefExpression &colref) {
 			    auto &binding = colref.Binding();
 			    if (binding.table_index == source_index && !fetched[binding.column_index] &&
-			        std::find(carried.begin(), carried.end(), binding.column_index) == carried.end()) {
+			        !absl::c_linear_search(carried, binding.column_index)) {
 				    carried.push_back(binding.column_index);
 			    }
 		    });
@@ -370,10 +371,10 @@ bool LateMaterialization::TryLookupJoin(unique_ptr<LogicalOperator> &op, Logical
 				    return;
 			    }
 			    if (!fetched[binding.column_index]) {
-				    auto entry = std::find(carried.begin(), carried.end(), binding.column_index);
+				    auto entry = absl::c_find(carried, binding.column_index);
 				    binding = rhs_bindings[carried_offset + NumericCast<idx_t>(entry - carried.begin())];
 			    } else if (from_source[binding.column_index]) {
-				    auto entry = std::find(source_columns.begin(), source_columns.end(), binding.column_index);
+				    auto entry = absl::c_find(source_columns, binding.column_index);
 				    binding = ColumnBinding(lookup_source->table_index,
 				                            ProjectionIndex(NumericCast<idx_t>(entry - source_columns.begin())));
 			    }

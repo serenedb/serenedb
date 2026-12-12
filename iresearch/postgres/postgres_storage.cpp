@@ -4,7 +4,8 @@
 #include "iresearch/catalog/catalog.hpp"
 #include "iresearch/main/config.hpp"
 
-#include <algorithm>
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 
 #include "iresearch/main/settings.hpp"
 #include "iresearch/postgres/postgres_secrets.hpp"
@@ -168,16 +169,16 @@ static unique_ptr<Catalog> PostgresAttach(optional_ptr<StorageExtensionInfo> sto
 		} else if (lower_name == "connect_display") {
 			connect_display = ExtractConnectDisplay(entry.second);
 		} else {
-			auto &name = PostgresSecrets::ResolveAlias(lower_name);
+			const auto name = PostgresSecrets::ResolveAlias(lower_name);
 			auto &names = PostgresSecrets::ConnectionOptionNames();
-			if (std::find(names.begin(), names.end(), name) == names.end()) {
+			if (!absl::c_linear_search(names, name)) {
 				throw BinderException("Unrecognized option for Postgres attach: %s", entry.first);
 			}
 			auto &options = PostgresSecrets::RedactedOptionNames().contains(name) ? credentials : connection_options;
-			options += name + "=" + PostgresUtils::EscapeConnectionString(entry.second.ToString()) + " ";
+			absl::StrAppend(&options, name, "=", PostgresUtils::EscapeConnectionString(entry.second.ToString()), " ");
 		}
 	}
-	attach_path = connection_options + attach_path;
+	attach_path.insert(0, connection_options);
 	SecretStorageTable secret_storage_table(std::move(secret_storage_table_name),
 	                                        secret_storage_table_specified_explicitly);
 	return make_uniq<PostgresCatalog>(context, db, std::move(attach_path), std::move(credentials),

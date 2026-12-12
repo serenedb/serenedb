@@ -33,7 +33,7 @@ ExceptionFormatValue::ExceptionFormatValue(const String &str_val) : ExceptionFor
 
 template <>
 ExceptionFormatValue ExceptionFormatValue::CreateFormatValue(const PhysicalType &value) {
-	return ExceptionFormatValue(TypeIdToString(value));
+	return CreateFormatValue<std::string_view>(magic_enum::enum_name(value));
 }
 template <>
 ExceptionFormatValue ExceptionFormatValue::CreateFormatValue(const LogicalType &value) {
@@ -58,16 +58,6 @@ ExceptionFormatValue ExceptionFormatValue::CreateFormatValue(const String &value
 template <>
 ExceptionFormatValue ExceptionFormatValue::CreateFormatValue(const Identifier &value) {
 	return SQLQuotedIdentifier::ToString(value);
-}
-
-template <>
-ExceptionFormatValue ExceptionFormatValue::CreateFormatValue(const SQLString &value) {
-	return SQLString::ToString(value.raw_string);
-}
-
-template <>
-ExceptionFormatValue ExceptionFormatValue::CreateFormatValue(const SQLIdentifier &value) {
-	return SQLIdentifier::ToString(value.raw_string);
 }
 
 template <>

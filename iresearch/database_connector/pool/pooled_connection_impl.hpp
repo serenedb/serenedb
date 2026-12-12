@@ -1,5 +1,7 @@
 #pragma once
 
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/database_connector/pool/pooled_connection.hpp"
 
 #include "iresearch/database_connector/pool/connection_pool.hpp"
@@ -94,8 +96,8 @@ bool PooledConnection<ConnectionT>::OriginatesFrom(ConnectionPool<ConnectionT> *
 template <typename ConnectionT>
 void PooledConnection<ConnectionT>::PinBack() {
 	if (!pool) {
-		throw PoolException("Cannot pin the connection, ID: " + std::to_string(Id()) +
-		                    " back because it is does not belong to the pool");
+		throw PoolException(absl::StrCat("Cannot pin the connection, ID: ", Id(),
+		                                 " back because it is does not belong to the pool"));
 	}
 	pool->PinConnection(std::move(*this));
 }

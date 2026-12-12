@@ -34,6 +34,9 @@
 #include "iresearch/planner/operator/logical_filter.hpp"
 #include "iresearch/planner/operator/logical_window.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 //! main's SelectNode and SelectStatement only default construct, so the members are filled in here
@@ -112,19 +115,16 @@ struct HoistedInputRefs {
 	//! The subquery column standing for this reference, allocated on first use
 	const string &Hoist(const ColumnRefExpression &colref) {
 		// length prefixed, so a dot inside a quoted identifier cannot read as a component boundary
-		string key;
-		for (auto &name : colref.ColumnNames()) {
+		auto key = absl::StrJoin(colref.ColumnNames(), "", [](string *out, const Identifier &name) {
 			const auto &identifier = name.GetIdentifierName();
-			key += to_string(identifier.size());
-			key += ":";
-			key += identifier;
-		}
+			absl::StrAppend(out, identifier.size(), ":", identifier);
+		});
 		auto entry = columns.find(key);
 		if (entry != columns.end()) {
 			return entry->second;
 		}
 		auto hoisted = colref.Copy();
-		auto column = names.Reserve("__mr_ref_" + to_string(columns.size()));
+		auto column = names.Reserve(absl::StrCat("__mr_ref_", columns.size()));
 		// a reference the input itself answers reads the row pattern input, and so every row of the
 		// match; one it does not is the surrounding query's, and the same value on all of them
 		const auto &root = colref.ColumnNames()[0].GetIdentifierName();
@@ -949,7 +949,7 @@ BoundStatement Binder::Bind(MatchRecognizeRef &ref) {
 	const case_insensitive_set_t input_column_names = input_names;
 	GeneratedNames names(std::move(input_names));
 	const string state_column = names.Reserve("__pattern_window");
-	const string spans_column = names.Reserve(state_column + "_spans");
+	const string spans_column = names.Reserve(absl::StrCat(state_column, "_spans"));
 	HoistedInputRefs input_refs(names, input_column_names, input_tables);
 
 	const auto symbols = CollectSymbols(*ref.config);
@@ -1131,7 +1131,7 @@ BoundStatement Binder::Bind(MatchRecognizeRef &ref) {
 		for (auto &expr : ref.config->measures_expression_list) {
 			D_ASSERT(!expr->GetAlias().empty());
 			measure_names.aliases.push_back(expr->GetAlias());
-			measure_names.columns.push_back(names.Reserve("__mr_measure_" + to_string(measure_names.columns.size())));
+			measure_names.columns.push_back(names.Reserve(absl::StrCat("__mr_measure_", measure_names.columns.size())));
 			auto bound = measure_expression_binder.Bind(expr);
 			// one more measure is now there to be named by the ones after it
 			measures.bound_column_count++;

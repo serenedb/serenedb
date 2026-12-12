@@ -26,6 +26,9 @@
 #include "iresearch/common/type_visitor.hpp"
 #include "iresearch/parser/expression/type_expression.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 namespace {
@@ -274,7 +277,8 @@ unique_ptr<ExportAggregateBindData> BindExportedAggregate(ClientContext &context
 	}
 	if (!signature_matches) {
 		throw InternalException("Type mismatch for exported aggregate %s: bound=[%s] requested=[%s]", function_name,
-		                        StringUtil::ToString(bound_args, ", "), StringUtil::ToString(argument_types, ", "));
+		                        absl::StrJoin(bound_args, ", ", ToStringFormatter()),
+		                        absl::StrJoin(argument_types, ", ", ToStringFormatter()));
 	}
 
 	const auto state_size = bound_aggr.GetStateSize(bind_info.get());
@@ -577,7 +581,7 @@ LogicalType OrderByEntryType() {
 
 // renders an order modifier (e.g. ASC NULLS LAST) into the string form parsed by OrderModifiers::Parse
 string OrderModifierToString(OrderType order_type, OrderByNullType null_order) {
-	return StringUtil::Format("%s %s", magic_enum::enum_name(order_type), magic_enum::enum_name(null_order));
+	return absl::StrCat(magic_enum::enum_name(order_type), " ", magic_enum::enum_name(null_order));
 }
 
 // constructs the AGGREGATE_STATE type for the given bound aggregate function

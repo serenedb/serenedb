@@ -1,5 +1,6 @@
 #include "iresearch/parser/query_node/select_node.hpp"
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 #include "iresearch/parser/expression_util.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 
@@ -14,95 +15,44 @@ string SelectNode::ToString() const {
 		D_ASSERT(select_list.size() == 1);
 		return from_table->ToString();
 	}
-	string result;
-	result = cte_map.ToString();
-	result += "SELECT ";
-
 	// search for a distinct modifier
-	for (idx_t modifier_idx = 0; modifier_idx < modifiers.size(); modifier_idx++) {
-		if (modifiers[modifier_idx]->type == ResultModifierType::DISTINCT_MODIFIER) {
-			auto &distinct_modifier = modifiers[modifier_idx]->Cast<DistinctModifier>();
-			result += "DISTINCT ";
-			if (!distinct_modifier.distinct_on_targets.empty()) {
-				result += "ON (";
-				for (idx_t k = 0; k < distinct_modifier.distinct_on_targets.size(); k++) {
-					if (k > 0) {
-						result += ", ";
-					}
-					result += distinct_modifier.distinct_on_targets[k]->ToString();
-				}
-				result += ") ";
-			}
+	const auto distinct = absl::StrJoin(modifiers, "", [](std::string *out, const unique_ptr<ResultModifier> &modifier) {
+		if (modifier->type != ResultModifierType::DISTINCT_MODIFIER) {
+			return;
 		}
-	}
-	for (idx_t i = 0; i < select_list.size(); i++) {
-		if (i > 0) {
-			result += ", ";
+		auto &targets = modifier->Cast<DistinctModifier>().distinct_on_targets;
+		absl::StrAppend(out, "DISTINCT ", targets.empty() ? "" : "ON (",
+		                absl::StrJoin(targets, ", ", ToStringFormatter()), targets.empty() ? "" : ") ");
+	});
+	const bool has_from = from_table && from_table->type != TableReferenceType::EMPTY_FROM;
+	// if we are dealing with multiple grouping sets, we have to add a few additional brackets
+	const bool grouping_sets = groups.grouping_sets.size() > 1;
+	const auto group_formatter = [&](std::string *out, const ProjectionIndex &grp) {
+		out->append(groups.group_expressions[grp]->ToString());
+	};
+	const auto grouping_set_formatter = [&](std::string *out, const GroupingSet &grouping_set) {
+		if (grouping_set.empty()) {
+			out->append("()");
+			return;
 		}
-		result += select_list[i]->ToString();
-		if (!select_list[i]->GetAlias().empty()) {
-			result += StringUtil::Format(" AS %s", SQLIdentifier(select_list[i]->GetAlias()));
-		}
-	}
-	if (from_table && from_table->type != TableReferenceType::EMPTY_FROM) {
-		result += " FROM " + from_table->ToString();
-	}
-	if (where_clause) {
-		result += " WHERE " + where_clause->ToString();
-	}
-	if (!groups.grouping_sets.empty()) {
-		result += " GROUP BY ";
-		// if we are dealing with multiple grouping sets, we have to add a few additional brackets
-		bool grouping_sets = groups.grouping_sets.size() > 1;
-		if (grouping_sets) {
-			result += "GROUPING SETS (";
-		}
-		for (idx_t i = 0; i < groups.grouping_sets.size(); i++) {
-			auto &grouping_set = groups.grouping_sets[i];
-			if (i > 0) {
-				result += ",";
-			}
-			if (grouping_set.empty()) {
-				result += "()";
-				continue;
-			}
-			if (grouping_sets) {
-				result += "(";
-			}
-			bool first = true;
-			for (auto &grp : grouping_set) {
-				if (!first) {
-					result += ", ";
-				}
-				result += groups.group_expressions[grp]->ToString();
-				first = false;
-			}
-			if (grouping_sets) {
-				result += ")";
-			}
-		}
-		if (grouping_sets) {
-			result += ")";
-		}
-	} else if (aggregate_handling == AggregateHandling::FORCE_AGGREGATES) {
-		result += " GROUP BY ALL";
-	}
-	if (having) {
-		result += " HAVING " + having->ToString();
-	}
-	if (qualify) {
-		result += " QUALIFY " + qualify->ToString();
-	}
-	if (sample) {
-		absl::StrAppend(&result, " USING SAMPLE ", sample->sample_size.ToString(), sample->is_percentage ? "%" : "",
-		                " (", magic_enum::enum_name(sample->method));
-		if (sample->seed.IsValid()) {
-			absl::StrAppend(&result, ", ", sample->seed.GetIndex());
-		}
-		result += ")";
-	}
-
-	return result + ResultModifiersToString();
+		absl::StrAppend(out, grouping_sets ? "(" : "", absl::StrJoin(grouping_set, ", ", group_formatter),
+		                grouping_sets ? ")" : "");
+	};
+	const bool group_by_all =
+	    groups.grouping_sets.empty() && aggregate_handling == AggregateHandling::FORCE_AGGREGATES;
+	const bool has_seed = sample && sample->seed.IsValid();
+	return absl::StrCat(
+	    cte_map.ToString(), "SELECT ", distinct, SelectListToString(select_list), has_from ? " FROM " : "",
+	    has_from ? from_table->ToString() : string(), where_clause ? " WHERE " : "",
+	    where_clause ? where_clause->ToString() : string(), groups.grouping_sets.empty() ? "" : " GROUP BY ",
+	    grouping_sets ? "GROUPING SETS (" : "", absl::StrJoin(groups.grouping_sets, ",", grouping_set_formatter),
+	    grouping_sets ? ")" : "", group_by_all ? " GROUP BY ALL" : "", having ? " HAVING " : "",
+	    having ? having->ToString() : string(), qualify ? " QUALIFY " : "", qualify ? qualify->ToString() : string(),
+	    sample ? " USING SAMPLE " : "", sample ? sample->sample_size.ToString() : string(),
+	    sample && sample->is_percentage ? "%" : "", sample ? " (" : "",
+	    sample ? magic_enum::enum_name(sample->method) : std::string_view(), has_seed ? ", " : "",
+	    has_seed ? absl::StrCat(sample->seed.GetIndex()) : std::string_view(), sample ? ")" : "",
+	    ResultModifiersToString());
 }
 
 bool SelectNode::Equals(const QueryNode *other_p) const {

@@ -9,6 +9,8 @@
 
 #include <azure/storage/common/storage_exception.hpp>
 
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/azure/azure_storage_account_client.hpp"
 
 namespace duckdb {
@@ -83,7 +85,7 @@ bool AzureStorageFileSystem::LoadFileInfo(AzureFileHandle &handle) {
 			return false;
 		}
 		throw IOException(
-		    {{"status_code", std::to_string(int(e.StatusCode))}},
+		    {{"status_code", absl::StrCat(e.StatusCode)}},
 		    "AzureStorageFileSystem open file '%s' failed with code '%s', Reason Phrase: '%s', Message: '%s'",
 		    handle.path, e.ErrorCode, e.ReasonPhrase, e.Message);
 	} catch (const IOException &e) {
@@ -269,7 +271,7 @@ static string GetContextKeyPath(optional_ptr<FileOpener> opener, const string &p
 		return "";
 	}
 	if (has_account && has_endpoint) {
-		return account + "." + endpoint;
+		return absl::StrCat(account, ".", endpoint);
 	}
 	return has_account ? account : endpoint;
 }
@@ -291,7 +293,7 @@ shared_ptr<AzureContextState> AzureStorageFileSystem::GetOrCreateStorageContext(
 
 		// Ok, now use account in key, or otherwise skip the cache
 		if (!key_path.empty()) {
-			auto context_key = GetContextPrefix() + key_path;
+			auto context_key = absl::StrCat(GetContextPrefix(), key_path);
 			result = registered_state->Get<AzureContextState>(context_key);
 			if (!result || !result->IsValid()) {
 				result = CreateStorageContext(opener, path, parsed_url);

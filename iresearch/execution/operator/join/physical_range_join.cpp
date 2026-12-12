@@ -13,6 +13,8 @@
 #include "iresearch/parallel/executor_task.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 PhysicalRangeJoin::LocalSortedTable::LocalSortedTable(ExecutionContext &context, GlobalSortedTable &global_table,
@@ -331,8 +333,7 @@ PhysicalRangeJoin::PhysicalRangeJoin(PhysicalPlan &physical_plan, LogicalCompari
 		for (idx_t i = 0; i < conditions.size(); ++i) {
 			cond_idx.emplace_back(i);
 		}
-		std::sort(cond_idx.begin(), cond_idx.end(),
-		          [&](const idx_t &a, const idx_t &b) { return LessThan(conditions[a], conditions[b]); });
+		absl::c_sort(cond_idx, [&](const idx_t &a, const idx_t &b) { return LessThan(conditions[a], conditions[b]); });
 
 		//	Move the conditions into the new order
 		vector<JoinCondition> reordered(conditions.size());

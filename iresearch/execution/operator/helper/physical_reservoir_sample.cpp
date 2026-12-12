@@ -2,6 +2,8 @@
 #include "iresearch/execution/reservoir_sample.hpp"
 #include "iresearch/common/atomic.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 //===--------------------------------------------------------------------===//
@@ -135,7 +137,7 @@ SourceResultType PhysicalReservoirSample::GetDataInternal(ExecutionContext &cont
 
 InsertionOrderPreservingMap<string> PhysicalReservoirSample::ParamsToString() const {
 	InsertionOrderPreservingMap<string> result;
-	result["Sample Size"] = options->sample_size.ToString() + (options->is_percentage ? "%" : " rows");
+	result["Sample Size"] = absl::StrCat(options->sample_size.ToString(), options->is_percentage ? "%" : " rows");
 	SetEstimatedCardinality(result, estimated_cardinality);
 	return result;
 }

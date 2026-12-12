@@ -1,4 +1,7 @@
 #include "iresearch/shell/shell_highlight.hpp"
+
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/shell/shell_state.hpp"
 
 #include "iresearch/common/tree_renderer.hpp"
@@ -7,7 +10,6 @@
 #include "iresearch/main/config.hpp"
 #include "iresearch/main/profiler_extension.hpp"
 #include "iresearch/main/query_profiler.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/common/tree_renderer/html_tree_renderer.hpp"
 #include "iresearch/main/connection.hpp"
 
@@ -56,12 +58,12 @@ static HighlightElementType ToHighlightElement(duckdb::TreeRenderType type) {
 //! highlighted text is printed to the terminal or accumulated into a string.
 class CLIHighlightRenderer : public duckdb::BaseTreeRenderer {
 public:
-	void Render(const string &text, duckdb::TreeRenderType type) override {
+	void Render(std::string_view text, duckdb::TreeRenderType type) override {
 		Emit(text, ToHighlightElement(type));
 	}
 
 protected:
-	virtual void Emit(const string &text, HighlightElementType type) = 0;
+	virtual void Emit(std::string_view text, HighlightElementType type) = 0;
 };
 
 //! Prints the highlighted tree directly to an output stream (used by PRAGMA enable_profiling).
@@ -72,7 +74,7 @@ public:
 	}
 
 protected:
-	void Emit(const string &text, HighlightElementType type) override {
+	void Emit(std::string_view text, HighlightElementType type) override {
 		auto &state = highlight.state;
 		bool is_console = output == PrintOutput::STDOUT ? state.stdout_is_console : state.stderr_is_console;
 		if (is_console) {
@@ -80,7 +82,7 @@ protected:
 			highlight.PrintText(text, output, type);
 		} else {
 			// not a console - emit plain text so redirected output has no escape codes
-			state.Print(output, text);
+			state.Print(output, text.data(), text.size());
 		}
 	}
 
@@ -97,7 +99,7 @@ public:
 	}
 
 protected:
-	void Emit(const string &text, HighlightElementType type) override {
+	void Emit(std::string_view text, HighlightElementType type) override {
 		auto &element = ShellHighlight::GetHighlightElement(type);
 		if (!ShellHighlight::IsEnabled() ||
 		    (element.color == PrintColor::STANDARD && element.intensity == PrintIntensity::STANDARD)) {
@@ -107,13 +109,12 @@ protected:
 		idx_t start = 0;
 		while (start < text.size()) {
 			auto end = text.find('\n', start);
-			auto line_end = end == string::npos ? text.size() : end;
+			auto line_end = end == std::string_view::npos ? text.size() : end;
 			if (line_end > start) {
-				result += ShellHighlight::TerminalCode(element.color, element.intensity);
-				result.append(text, start, line_end - start);
-				result += ShellHighlight::ResetTerminalCode();
+				absl::StrAppend(&result, ShellHighlight::TerminalCode(element.color, element.intensity),
+				                text.substr(start, line_end - start), ShellHighlight::ResetTerminalCode());
 			}
-			if (end == string::npos) {
+			if (end == std::string_view::npos) {
 				break;
 			}
 			result += '\n';
@@ -203,16 +204,16 @@ bool RenderExpandedQueryTree(ShellState &state) {
 //! it. Returns the file path, or an empty string on failure.
 static string WriteProfileAndOpen(ShellState &state, const string &html) {
 	if (html.empty()) {
-		return string();
+		return {};
 	}
 	state.NewTempFile("html");
-	auto path = state.zTempFile;
+	auto path = std::move(state.zTempFile);
 	// stop tracking it: the rendered profile should persist for the browser to load (and for the user to revisit)
-	state.zTempFile = string();
+	state.zTempFile.clear();
 	auto out = fopen(path.c_str(), "wb");
 	if (!out) {
-		state.PrintF(PrintOutput::STDERR, "Could not write profile to %s\n", path.c_str());
-		return string();
+		state.Print(PrintOutput::STDERR, absl::StrCat("Could not write profile to ", path, "\n"));
+		return {};
 	}
 	fwrite(html.c_str(), 1, html.size(), out);
 	fclose(out);
@@ -225,10 +226,10 @@ static string WriteProfileAndOpen(ShellState &state, const string &html) {
 #else
 	    "xdg-open";
 #endif
-	auto cmd = duckdb::StringUtil::Format("%s \"%s\"", opener, path);
+	auto cmd = absl::StrCat(opener, " \"", path, "\"");
 	if (system(cmd.c_str()) != 0) {
-		state.PrintF(PrintOutput::STDERR, "Failed to launch browser (%s)\n", cmd.c_str());
-		return string();
+		state.Print(PrintOutput::STDERR, absl::StrCat("Failed to launch browser (", cmd, ")\n"));
+		return {};
 	}
 	return path;
 }
@@ -245,8 +246,8 @@ protected:
 		auto &context = *state.conn->context;
 		try {
 			duckdb::Connection con(*context.db);
-			auto prepared = con.Prepare(duckdb::StringUtil::Format(
-			    "SELECT %s($1)", duckdb::DBConfig::GetConfig(context).SystemObjectName("format_sql")));
+			auto prepared = con.Prepare(absl::StrCat(
+			    "SELECT ", duckdb::DBConfig::GetConfig(context).SystemObjectName("format_sql"), "($1)"));
 			if (!prepared || prepared->HasError()) {
 				return sql;
 			}
@@ -299,7 +300,7 @@ public:
 		}
 		auto path = WriteProfileAndOpen(state, html);
 		if (!path.empty()) {
-			state.PrintF(PrintOutput::STDOUT, "Opening query profile in browser: %s\n", path.c_str());
+			state.Print(PrintOutput::STDOUT, absl::StrCat("Opening query profile in browser: ", path, "\n"));
 		}
 	}
 
@@ -335,7 +336,7 @@ bool OpenProfileInBrowser(ShellState &state) {
 		// render the current profile through the "web" format, which opens it in a browser (WebTreeRenderer::Finish)
 		profiler.RenderProfile("web");
 	} catch (const std::exception &e) {
-		state.PrintF(PrintOutput::STDERR, "Failed to render profile: %s\n", e.what());
+		state.Print(PrintOutput::STDERR, absl::StrCat("Failed to render profile: ", e.what(), "\n"));
 		return false;
 	}
 	return true;

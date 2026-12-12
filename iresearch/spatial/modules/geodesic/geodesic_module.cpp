@@ -9,6 +9,8 @@
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 
+#include <absl/strings/str_cat.h>
+
 #include "geodesic.h"
 
 namespace duckdb {
@@ -50,16 +52,15 @@ struct GeodesicBindData final : FunctionData {
 		result->always_xy = SpatialSettings::AlwaysXY(ctx, is_set);
 
 		if (!is_set) {
-			constexpr auto raw_message =
-			    "The '%s' function is sensitive to the coordinate axis order of the input geometry.\n"
+			ctx.WarnUser(absl::StrCat(
+			    "The '", func.GetName().GetIdentifierName(),
+			    "' function is sensitive to the coordinate axis order of the input geometry.\n"
 			    "The current default for this function is to assume [LATITUDE, LONGITUDE] axis order.\n"
 			    "This is expected to change to [LONGITUDE, LATITUDE] in the future.\n "
 			    "Please explicitly set the 'geometry_always_xy' setting to avoid unexpected changes in behavior.\n"
 			    " * 'SET geometry_always_xy = true' to make this function assume all geometries are [LONGITUDE, "
 			    "LATITUDE]\n"
-			    " * 'SET geometry_always_xy = false' to keep the current behavior and make this warning go away.";
-
-			ctx.WarnUser(StringUtil::Format(raw_message, func.GetName().c_str()));
+			    " * 'SET geometry_always_xy = false' to keep the current behavior and make this warning go away."));
 		}
 
 		return std::move(result);

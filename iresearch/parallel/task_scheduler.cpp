@@ -11,6 +11,8 @@
 #include "iresearch/parallel/task_scheduler_queue.hpp"
 #include "iresearch/storage/block_allocator.hpp"
 
+#include <absl/algorithm/container.h>
+
 #ifndef DUCKDB_NO_THREADS
 #include "lightweightsemaphore.h"
 #include "iresearch/common/thread.hpp"
@@ -230,8 +232,8 @@ bool TaskScheduler::StartBlockingTask(shared_ptr<Task> task) {
 	}
 	{
 		const annotated_lock_guard<annotated_mutex> guard(started_lock);
-		const auto entry = std::find_if(started_tasks.begin(), started_tasks.end(),
-		                                [&](const shared_ptr<Task> &candidate) { return candidate.get() == started; });
+		const auto entry = absl::c_find_if(
+		    started_tasks, [&](const shared_ptr<Task> &candidate) { return candidate.get() == started; });
 		if (entry == started_tasks.end()) {
 			return true;
 		}

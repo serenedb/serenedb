@@ -8,7 +8,7 @@ namespace optimizer {
 
 using namespace duckdb;
 
-bool OptimizerUtil::FindExtensionGet(const std::string &table_scan_name, LogicalOperator &start, LogicalGet *&get_out,
+bool OptimizerUtil::FindExtensionGet(std::string_view table_scan_name, LogicalOperator &start, LogicalGet *&get_out,
                                      dbconnector::BindData *&bind_out) {
 	reference<LogicalOperator> current = start;
 	while (current.get().type == LogicalOperatorType::LOGICAL_PROJECTION) {

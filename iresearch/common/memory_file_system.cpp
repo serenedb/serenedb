@@ -10,6 +10,8 @@
 #include "iresearch/main/database.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 
+#include <absl/strings/str_cat.h>
+
 #include <cerrno>
 #include <cstring>
 
@@ -40,15 +42,11 @@ struct MemoryFile {
 namespace {
 
 string DirectoryPrefix(std::string_view directory) {
-	string prefix(directory);
-	if (!prefix.ends_with('/')) {
-		prefix += '/';
-	}
-	return prefix;
+	return directory.ends_with('/') ? string(directory) : absl::StrCat(directory, "/");
 }
 
 unordered_map<string, string> ErrnoInfo(int error) {
-	return {{"errno", std::to_string(error)}};
+	return {{"errno", absl::StrCat(error)}};
 }
 
 [[noreturn]] void ThrowMissing(const char *verb, const string &path) {
@@ -453,12 +451,13 @@ bool MemoryFileSystem::ListFiles(const string &directory, const std::function<vo
 			if (!file.first.starts_with(prefix)) {
 				continue;
 			}
-			auto rest = file.first.substr(prefix.size());
+			const auto rest = std::string_view(file.first).substr(prefix.size());
 			const auto separator = rest.find('/');
-			if (separator == string::npos) {
-				entries.emplace_back(std::move(rest), false);
-			} else if (subdirectories.insert(rest.substr(0, separator)).second) {
-				entries.emplace_back(rest.substr(0, separator), true);
+			if (separator == std::string_view::npos) {
+				entries.emplace_back(rest, false);
+			} else if (const auto subdirectory = rest.substr(0, separator);
+			           subdirectories.emplace(subdirectory).second) {
+				entries.emplace_back(subdirectory, true);
 			}
 		}
 	}

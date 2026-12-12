@@ -14,6 +14,8 @@
 #include "iresearch/iceberg/maintenance/maintenance_table_loader.hpp"
 #include "iresearch/iceberg/maintenance/rewrite_data_files_executor.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 namespace {
@@ -220,7 +222,7 @@ string PhysicalRewriteDataFiles::GetName() const {
 
 InsertionOrderPreservingMap<string> PhysicalRewriteDataFiles::ParamsToString() const {
 	InsertionOrderPreservingMap<string> result;
-	result["Selected Files"] = std::to_string(plan.selected_candidates.size());
+	result["Selected Files"] = absl::StrCat(plan.selected_candidates.size());
 	return result;
 }
 

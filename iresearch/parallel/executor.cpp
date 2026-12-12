@@ -24,6 +24,9 @@
 #include "iresearch/parallel/thread_context.hpp"
 #include "iresearch/transaction/meta_transaction.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/synchronization/mutex.h>
+
 #include <algorithm>
 #include <chrono>
 
@@ -50,7 +53,7 @@ bool Executor::TrySubmitInlineTask(const shared_ptr<Task> &task_p) {
 		if (inline_task) {
 			return false;
 		}
-		if (std::find(drivers.begin(), drivers.end(), ThreadUtil::GetThreadId()) != drivers.end()) {
+		if (absl::c_linear_search(drivers, ThreadUtil::GetThreadId())) {
 			inline_task = task_p;
 			// The slot bypasses ConcurrentQueue::Enqueue, which normally stamps the
 			// token (the ProcessPartial reschedule path reads it).
@@ -462,7 +465,7 @@ void Executor::WaitForTask(absl::FunctionRef<bool()> is_done) {
 	auto begin = TimePoint::Tick();
 	idx_t epoch;
 	{
-		std::unique_lock<mutex> l(executor_lock);
+		absl::MutexLock l(executor_lock);
 		auto end = TimePoint::Tick();
 		blocked_thread_time += NumericCast<idx_t>(TimePoint::ElapsedMicros(begin, end));
 		{

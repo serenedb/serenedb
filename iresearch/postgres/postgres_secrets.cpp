@@ -1,11 +1,22 @@
 #include "iresearch/postgres/postgres_secrets.hpp"
 #include "iresearch/main/client_context.hpp"
 
-#include <algorithm>
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+
+#include <string_view>
 #include <vector>
-#include <unordered_map>
 
 namespace duckdb {
+
+namespace {
+
+struct ConnectionOptionAlias {
+	std::string_view alias;
+	std::string_view name;
+};
+
+} // namespace
 
 // clang-format off
 static const std::vector<std::string> connection_option_names = {
@@ -62,7 +73,7 @@ static const std::vector<std::string> connection_option_names = {
   "oauth_scope"
 };
 
-static const std::unordered_map<std::string, std::string> connection_option_aliases = {
+static constexpr ConnectionOptionAlias connection_option_aliases[] = {
   {"database", "dbname"},
   {"hostname", "host"},
   {"username", "user"}
@@ -74,12 +85,10 @@ static const std::vector<std::string> other_option_names = {
 };
 // clang-format on
 
-const std::string &PostgresSecrets::ResolveAlias(const std::string &input_name) {
-	auto it = connection_option_aliases.find(input_name);
-	if (it == connection_option_aliases.end()) {
-		return input_name;
-	}
-	return it->second;
+std::string_view PostgresSecrets::ResolveAlias(std::string_view input_name) {
+	const auto *it = absl::c_find_if(connection_option_aliases,
+	                                 [&](const ConnectionOptionAlias &entry) { return entry.alias == input_name; });
+	return it == std::end(connection_option_aliases) ? input_name : it->name;
 }
 
 const std::vector<std::string> &PostgresSecrets::ConnectionOptionNames() {
@@ -107,11 +116,10 @@ unique_ptr<BaseSecret> PostgresSecrets::CreateFunction(ClientContext &context, C
 	auto result = make_uniq<KeyValueSecret>(prefix_paths, "postgres", "config", input.name);
 	for (const auto &named_param : input.options) {
 		auto input_name = StringUtil::Lower(named_param.first);
-		auto name = ResolveAlias(input_name);
-		if (std::find(connection_option_names.begin(), connection_option_names.end(), name) ==
-		        connection_option_names.end() &&
-		    std::find(other_option_names.begin(), other_option_names.end(), name) == other_option_names.end()) {
-			throw InternalException("Unknown named parameter for a Postgres secret: '" + named_param.first + "'");
+		const auto name = ResolveAlias(input_name);
+		if (!absl::c_linear_search(connection_option_names, name) && !absl::c_linear_search(other_option_names, name)) {
+			throw InternalException(
+			    absl::StrCat("Unknown named parameter for a Postgres secret: '", named_param.first, "'"));
 		}
 		result->secret_map[Identifier(name)] = named_param.second.ToString();
 	}
@@ -128,8 +136,8 @@ void PostgresSecrets::SetSecretParameters(CreateSecretFunction &function) {
 	for (const std::string &name : connection_option_names) {
 		function.named_parameters[Identifier(name)] = LogicalType::VARCHAR;
 	}
-	for (auto &en : connection_option_aliases) {
-		function.named_parameters[Identifier(en.first)] = LogicalType::VARCHAR;
+	for (const auto &entry : connection_option_aliases) {
+		function.named_parameters[Identifier(entry.alias)] = LogicalType::VARCHAR;
 	}
 	// other options
 	function.named_parameters["uri"] = LogicalType::VARCHAR;

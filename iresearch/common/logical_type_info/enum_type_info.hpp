@@ -25,7 +25,7 @@ struct EnumTypeInfoTemplated : public EnumTypeInfo {
 			}
 			if (values.count(data[idx]) > 0) {
 				throw InvalidInputException("Attempted to create ENUM type with duplicate value %s",
-				                            data[idx].GetString());
+				                            data[idx].AsView());
 			}
 			values[data[idx]] = UnsafeNumericCast<T>(i);
 		}

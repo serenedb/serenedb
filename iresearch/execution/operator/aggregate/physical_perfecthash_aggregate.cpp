@@ -8,6 +8,9 @@
 #include "iresearch/common/reference_map.hpp"
 #include "iresearch/main/client_context.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 PhysicalPerfectHashAggregate::PhysicalPerfectHashAggregate(PhysicalPlan &physical_plan, ClientContext &context,
@@ -223,27 +226,8 @@ SourceResultType PhysicalPerfectHashAggregate::GetDataInternal(ExecutionContext 
 
 InsertionOrderPreservingMap<string> PhysicalPerfectHashAggregate::ParamsToString() const {
 	InsertionOrderPreservingMap<string> result;
-	string groups_info;
-	for (idx_t i = 0; i < groups.size(); i++) {
-		if (i > 0) {
-			groups_info += "\n";
-		}
-		groups_info += groups[i]->GetName();
-	}
-	result["Groups"] = groups_info;
-
-	string aggregate_info;
-	for (idx_t i = 0; i < aggregates.size(); i++) {
-		if (i > 0) {
-			aggregate_info += "\n";
-		}
-		aggregate_info += aggregates[i]->GetName();
-		auto &aggregate = aggregates[i]->Cast<BoundAggregateExpression>();
-		if (aggregate.GetFilter()) {
-			aggregate_info += " Filter: " + aggregate.GetFilter()->GetName();
-		}
-	}
-	result["Aggregates"] = aggregate_info;
+	result["Groups"] = absl::StrJoin(groups, "\n", ExpressionNameFormatter());
+	result["Aggregates"] = absl::StrJoin(aggregates, "\n", AggregateNameFormatter());
 	SetEstimatedCardinality(result, estimated_cardinality);
 	return result;
 }

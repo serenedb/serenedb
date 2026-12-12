@@ -7,7 +7,7 @@
 
 namespace duckdb {
 
-string GetSuggestionType(SuggestionState type) {
+std::string_view GetSuggestionType(SuggestionState type) {
 	switch (type) {
 	case SuggestionState::SUGGEST_KEYWORD:
 		return "keyword";
@@ -71,11 +71,10 @@ static vector<AutoCompleteSuggestion> ComputeSuggestions(vector<AutoCompleteCand
 			str += suggestion.extra_char;
 		}
 		auto bonus = suggestion.score_bonus;
-		if (matches.find(str) != matches.end()) {
+		if (!matches.try_emplace(str, i).second) {
 			// entry already exists
 			continue;
 		}
-		matches[str] = i;
 
 		D_ASSERT(BASE_SCORE - bonus >= 0);
 		auto score = idx_t(BASE_SCORE - bonus);
@@ -102,7 +101,7 @@ static vector<AutoCompleteSuggestion> ComputeSuggestions(vector<AutoCompleteCand
 		}
 		score += match_score;
 		suggestion.score = match_score;
-		scores.emplace_back(str, score);
+		scores.emplace_back(std::move(str), score);
 	}
 	idx_t fuzzy_suggestion_count = parameters.max_suggestion_count;
 	if (parameters.suggestion_contains_files) {
@@ -139,8 +138,8 @@ static vector<AutoCompleteSuggestion> ComputeSuggestions(vector<AutoCompleteCand
 		if (suggestion.extra_char != '\0') {
 			result += suggestion.extra_char;
 		}
-		string type = GetSuggestionType(suggestion.suggestion_type);
-		results.emplace_back(std::move(result), suggestion.suggestion_pos, std::move(type), suggestion.score.GetIndex(),
+		results.emplace_back(std::move(result), suggestion.suggestion_pos,
+		                     string {GetSuggestionType(suggestion.suggestion_type)}, suggestion.score.GetIndex(),
 		                     suggestion.extra_char);
 	}
 	return results;
@@ -261,7 +260,7 @@ vector<AutoCompleteSuggestion> GenerateAutoCompleteSuggestions(AutoCompleteCatal
 			available_suggestions.push_back(std::move(new_suggestion));
 		}
 	}
-	return ComputeSuggestions(available_suggestions, behavior.last_word, parameters);
+	return ComputeSuggestions(std::move(available_suggestions), behavior.last_word, parameters);
 }
 
 } // namespace duckdb

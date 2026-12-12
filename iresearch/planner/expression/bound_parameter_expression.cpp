@@ -3,6 +3,8 @@
 #include "iresearch/common/to_string.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 BoundParameterExpression::BoundParameterExpression(const duckdb::Identifier &identifier)
@@ -39,7 +41,7 @@ bool BoundParameterExpression::IsFoldable() const {
 }
 
 string BoundParameterExpression::ToString() const {
-	return "$" + identifier;
+	return absl::StrCat("$", identifier.GetIdentifierName());
 }
 
 bool BoundParameterExpression::Equals(const BaseExpression &other_p) const {

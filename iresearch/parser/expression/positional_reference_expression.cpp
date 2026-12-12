@@ -1,8 +1,9 @@
 #include "iresearch/parser/expression/positional_reference_expression.hpp"
 
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/types/hash.hpp"
-#include "iresearch/common/to_string.hpp"
 
 namespace duckdb {
 
@@ -15,7 +16,7 @@ PositionalReferenceExpression::PositionalReferenceExpression(idx_t index)
 }
 
 string PositionalReferenceExpression::ToString() const {
-	return "#" + to_string(index);
+	return absl::StrCat("#", index);
 }
 
 } // namespace duckdb

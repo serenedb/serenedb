@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/parser/parsed_expression.hpp"
 
 namespace duckdb {
@@ -52,7 +54,7 @@ public:
 public:
 	template <class T>
 	static string ToString(const T &input, const T &lower, const T &upper) {
-		return "(" + input.ToString() + " BETWEEN " + lower.ToString() + " AND " + upper.ToString() + ")";
+		return absl::StrCat("(", input.ToString(), " BETWEEN ", lower.ToString(), " AND ", upper.ToString(), ")");
 	}
 
 private:

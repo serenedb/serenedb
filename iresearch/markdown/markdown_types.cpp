@@ -1,4 +1,7 @@
 #include "iresearch/markdown/markdown_types.hpp"
+
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/markdown/markdown_utils.hpp"
 #include "iresearch/markdown/md_block_functions.hpp"
 #include "iresearch/markdown/md_block_vocabulary.hpp"
@@ -65,7 +68,7 @@ static bool MarkdownToHTMLCast(Vector &source, Vector &result, idx_t count, Cast
 		} catch (const std::exception &e) {
 			if (success) {
 				HandleCastError::AssignError(
-				    StringUtil::Format("Error converting Markdown to HTML: %s", ErrorData(e).RawMessage()), parameters);
+				    absl::StrCat("Error converting Markdown to HTML: ", ErrorData(e).RawMessage()), parameters);
 				success = false;
 			}
 			return nullopt;
@@ -88,7 +91,7 @@ static bool MarkdownToTextCast(Vector &source, Vector &result, idx_t count, Cast
 		} catch (const std::exception &e) {
 			if (success) {
 				HandleCastError::AssignError(
-				    StringUtil::Format("Error converting Markdown to text: %s", ErrorData(e).RawMessage()), parameters);
+				    absl::StrCat("Error converting Markdown to text: ", ErrorData(e).RawMessage()), parameters);
 				success = false;
 			}
 			return nullopt;

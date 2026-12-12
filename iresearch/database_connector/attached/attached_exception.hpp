@@ -1,6 +1,8 @@
 #pragma once
 
 #include <stdexcept>
+#include <string>
+#include <utility>
 
 namespace dbconnector {
 namespace attached {
@@ -12,7 +14,7 @@ protected:
 public:
 	AttachedException() = default;
 
-	AttachedException(const std::string &message) : message(message.data(), message.length()) {
+	AttachedException(std::string message) : message(std::move(message)) {
 	}
 
 	virtual const char *what() const noexcept {

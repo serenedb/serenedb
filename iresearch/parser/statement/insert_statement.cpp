@@ -49,7 +49,7 @@ InsertStatement::InsertStatement(const InsertStatement &other)
     : SQLStatement(other), node(unique_ptr_cast<QueryNode, InsertQueryNode>(other.node->Copy())) {
 }
 
-string OnConflictInfo::ActionToString(OnConflictAction action) {
+std::string_view OnConflictInfo::ActionToString(OnConflictAction action) {
 	switch (action) {
 	case OnConflictAction::NOTHING:
 		return "DO NOTHING";

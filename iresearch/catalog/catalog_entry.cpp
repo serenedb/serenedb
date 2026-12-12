@@ -93,7 +93,8 @@ unique_ptr<CreateInfo> CatalogEntry::GetInfo(CatalogTransaction transaction) con
 }
 
 string CatalogEntry::ToSQL() const {
-	throw InternalException({{"catalog_type", CatalogTypeToString(type)}}, "Unsupported catalog type for ToSQL()");
+	throw InternalException({{"catalog_type", string(CatalogTypeToString(type))}},
+	                        "Unsupported catalog type for ToSQL()");
 }
 
 void CatalogEntry::SetChild(unique_ptr<CatalogEntry> child_p) {

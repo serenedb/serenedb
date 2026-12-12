@@ -17,8 +17,8 @@
 #include "iresearch/common/vector.hpp"
 
 #include <absl/hash/hash.h>
+#include <absl/strings/str_cat.h>
 #include <concepts>
-#include <iosfwd>
 #include <string_view>
 
 namespace duckdb {
@@ -116,6 +116,12 @@ private:
 	string value;
 };
 
+struct IdentifierNameFormatter {
+	void operator()(std::string *out, const Identifier &identifier) const {
+		out->append(identifier.GetIdentifierName());
+	}
+};
+
 class IdentifierRef {
 public:
 	IdentifierRef() = default;
@@ -138,10 +144,6 @@ public:
 		return value;
 	}
 
-	friend std::ostream &operator<<(std::ostream &os, const IdentifierRef &id) {
-		return os << id.value;
-	}
-
 private:
 	std::string_view value;
 };
@@ -149,30 +151,27 @@ private:
 //! Generate an internal name: the given prefix followed by a random UUID
 Identifier GenerateInternalName(const char *prefix);
 
-//! Streaming an identifier writes its raw name (without quotes) - this mirrors writing the underlying string
-DUCKDB_API std::ostream &operator<<(std::ostream &os, const Identifier &id);
-
 //! String concatenation (std::operator+ is a template and cannot use the implicit conversion, so we provide our own)
 inline string operator+(const Identifier &a, const string &b) {
-	return a.GetIdentifierName() + b;
+	return absl::StrCat(a.GetIdentifierName(), b);
 }
 inline string operator+(const string &a, const Identifier &b) {
-	return a + b.GetIdentifierName();
+	return absl::StrCat(a, b.GetIdentifierName());
 }
 inline string operator+(const Identifier &a, const char *b) {
-	return a.GetIdentifierName() + b;
+	return absl::StrCat(a.GetIdentifierName(), b);
 }
 inline string operator+(const char *a, const Identifier &b) {
-	return a + b.GetIdentifierName();
+	return absl::StrCat(a, b.GetIdentifierName());
 }
 inline string operator+(const Identifier &a, const Identifier &b) {
-	return a.GetIdentifierName() + b.GetIdentifierName();
+	return absl::StrCat(a.GetIdentifierName(), b.GetIdentifierName());
 }
 inline string operator+(const Identifier &a, char b) {
-	return a.GetIdentifierName() + b;
+	return absl::StrCat(a.GetIdentifierName(), std::string_view(&b, 1));
 }
 inline string operator+(char a, const Identifier &b) {
-	return a + b.GetIdentifierName();
+	return absl::StrCat(std::string_view(&a, 1), b.GetIdentifierName());
 }
 
 //! Appending an identifier to a string appends the raw name

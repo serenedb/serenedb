@@ -8,6 +8,8 @@
 #include "iresearch/planner/operator/logical_distinct.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 CTEJoinFilterCollector::CTEJoinFilterCollector(const unordered_map<TableIndex, TableIndex> &targets)
@@ -33,7 +35,7 @@ static bool CanPassCTEJoinFilter(LogicalOperator &op) {
 static bool ContainsCTEJoinKeys(LogicalOperator &op, const vector<ColumnBinding> &keys) {
 	auto bindings = op.GetColumnBindings();
 	for (auto &key : keys) {
-		if (std::find(bindings.begin(), bindings.end(), key) == bindings.end()) {
+		if (!absl::c_linear_search(bindings, key)) {
 			return false;
 		}
 	}
@@ -162,7 +164,7 @@ void CTEJoinFilterCollector::PushFilter(LogicalOperator &op, const LogicalCTERef
 			auto child_bindings = child->GetColumnBindings();
 			auto child_keys = target_keys;
 			for (auto &key : child_keys) {
-				auto position = std::find(bindings.begin(), bindings.end(), key) - bindings.begin();
+				auto position = absl::c_find(bindings, key) - bindings.begin();
 				key = child_bindings[position];
 			}
 			PushFilter(*child, source, source_keys, std::move(child_keys), comparisons);

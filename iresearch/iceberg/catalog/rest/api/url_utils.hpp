@@ -13,27 +13,30 @@
 #include "iresearch/common/vector.hpp"
 #include "iresearch/common/unordered_map.hpp"
 
+#include <absl/base/attributes.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
-string AddHttpHostIfMissing(const string &url);
+string AddHttpHostIfMissing(string url);
 
 //! Strip the scheme (http:// or https://) from a URL string, returning the bare host+path
-string StripScheme(const string &url);
+std::string_view StripScheme(std::string_view url ABSL_ATTRIBUTE_LIFETIME_BOUND);
 
 struct IRCPathComponent {
 private:
-	IRCPathComponent(const string &raw, const string &encoded) : raw(raw), encoded(encoded) {
+	IRCPathComponent(string raw_p, string encoded_p) : raw(std::move(raw_p)), encoded(std::move(encoded_p)) {
 	}
 
 public:
-	static IRCPathComponent RegularComponent(const string &raw) {
-		return IRCPathComponent(raw, StringUtil::URLEncode(raw));
+	static IRCPathComponent RegularComponent(std::string_view raw) {
+		return IRCPathComponent(string(raw), StringUtil::URLEncode(raw));
 	}
-	static IRCPathComponent NamespaceComponent(const vector<string> &items, const string &namespace_separator) {
-		auto raw = StringUtil::Join(items, items.size(), namespace_separator, [](const string &item) { return item; });
-		auto encoded = StringUtil::Join(items, items.size(), namespace_separator,
-		                                [](const string &item) { return StringUtil::URLEncode(item); });
-		return IRCPathComponent(raw, encoded);
+	static IRCPathComponent NamespaceComponent(const vector<string> &items, std::string_view namespace_separator) {
+		return IRCPathComponent(absl::StrJoin(items, namespace_separator),
+		                        absl::StrJoin(items, namespace_separator, [](string *out, const string &item) {
+			                        out->append(StringUtil::URLEncode(item));
+		                        }));
 	}
 
 public:
@@ -48,7 +51,7 @@ public:
 	void AddPrefixComponents(const vector<string> &components);
 
 	void SetHost(const string &host);
-	string GetHost() const;
+	const string &GetHost() const;
 
 	void SetParam(const string &key, IRCPathComponent &&param);
 	const unordered_map<string, IRCPathComponent> &GetParams() const;

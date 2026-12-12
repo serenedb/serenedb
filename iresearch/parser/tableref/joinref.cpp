@@ -1,9 +1,13 @@
 #include "iresearch/parser/tableref/joinref.hpp"
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
+#include <array>
 
 #include "iresearch/common/limits.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/stack_depth.hpp"
+#include "iresearch/parser/keyword_helper.hpp"
 
 namespace duckdb {
 
@@ -24,58 +28,45 @@ static bool JoinTypeUsesStandardSyntax(JoinType type) {
 }
 
 string JoinRef::ToString() const {
-	auto result = absl::StrCat(is_implicit ? "" : "(", left->ToString(), " ");
-	switch (ref_type) {
-	case JoinRefType::REGULAR:
-		if (JoinTypeUsesStandardSyntax(type)) {
-			absl::StrAppend(&result, magic_enum::enum_name(type), " JOIN ");
-		} else {
-			absl::StrAppend(&result, "JOIN BY (TYPE ", magic_enum::enum_name(type), ") ");
-		}
-		break;
-	case JoinRefType::NATURAL:
-		absl::StrAppend(&result, "NATURAL ", magic_enum::enum_name(type), " JOIN ");
-		break;
-	case JoinRefType::ASOF:
-		absl::StrAppend(&result, "ASOF ", magic_enum::enum_name(type), " JOIN ");
-		break;
-	case JoinRefType::CROSS:
-		result += is_implicit ? ", " : "CROSS JOIN ";
-		break;
-	case JoinRefType::POSITIONAL:
-		result += "POSITIONAL JOIN ";
-		break;
-	case JoinRefType::DEPENDENT:
-		result += "DEPENDENT JOIN ";
-		break;
-	case JoinRefType::NEAREST:
-		absl::StrAppend(&result, magic_enum::enum_name(type), " JOIN ");
-		break;
-	}
-	result += right->ToString();
-	if (ref_type == JoinRefType::NEAREST) {
-		absl::StrAppend(&result, nearest_approx ? " APPROX" : " EXACT", " NEAREST ", nearest_count,
-		                nearest_order_type == OrderType::DESCENDING ? " BY SIMILARITY " : " BY DISTANCE ",
-		                ranking_expression->ToString(), is_implicit ? "" : ")");
-		return result;
-	}
-	if (condition) {
-		D_ASSERT(using_columns.empty());
-		absl::StrAppend(&result, " ON (", condition->ToString(), ")");
-	} else if (!using_columns.empty()) {
-		result += " USING (";
-		for (idx_t i = 0; i < using_columns.size(); i++) {
-			if (i > 0) {
-				result += ", ";
+	const auto type_name = magic_enum::enum_name(type);
+	const auto [join_prefix, join_type, join_suffix] = [&]() -> std::array<std::string_view, 3> {
+		switch (ref_type) {
+		case JoinRefType::REGULAR:
+			if (JoinTypeUsesStandardSyntax(type)) {
+				return {"", type_name, " JOIN "};
 			}
-			result += SQLIdentifier(using_columns[i]);
+			return {"JOIN BY (TYPE ", type_name, ") "};
+		case JoinRefType::NATURAL:
+			return {"NATURAL ", type_name, " JOIN "};
+		case JoinRefType::ASOF:
+			return {"ASOF ", type_name, " JOIN "};
+		case JoinRefType::CROSS:
+			return {"", "", is_implicit ? ", " : "CROSS JOIN "};
+		case JoinRefType::POSITIONAL:
+			return {"", "", "POSITIONAL JOIN "};
+		case JoinRefType::DEPENDENT:
+			return {"", "", "DEPENDENT JOIN "};
+		case JoinRefType::NEAREST:
+			return {"", type_name, " JOIN "};
 		}
-		result += ")";
+		return {};
+	}();
+	if (ref_type == JoinRefType::NEAREST) {
+		return absl::StrCat(is_implicit ? "" : "(", left->ToString(), " ", join_prefix, join_type, join_suffix,
+		                    right->ToString(), nearest_approx ? " APPROX" : " EXACT", " NEAREST ", nearest_count,
+		                    nearest_order_type == OrderType::DESCENDING ? " BY SIMILARITY " : " BY DISTANCE ",
+		                    ranking_expression->ToString(), is_implicit ? "" : ")");
 	}
-	if (!is_implicit) {
-		result += ")";
-	}
-	return result;
+	D_ASSERT(!condition || using_columns.empty());
+	const bool has_using = !condition && !using_columns.empty();
+	return absl::StrCat(is_implicit ? "" : "(", left->ToString(), " ", join_prefix, join_type, join_suffix,
+	                    right->ToString(),
+	                    condition   ? " ON ("
+	                    : has_using ? " USING ("
+	                                : "",
+	                    condition ? condition->ToString() : string(),
+	                    has_using ? absl::StrJoin(using_columns, ", ", SQLIdentifierFormatter()) : string(),
+	                    condition || has_using ? ")" : "", is_implicit ? "" : ")");
 }
 
 bool JoinRef::Equals(const TableRef &other_p) const {

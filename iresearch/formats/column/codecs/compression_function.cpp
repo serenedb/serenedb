@@ -26,6 +26,7 @@
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/common/vector/vector_iterator.hpp>
 #include <iresearch/storage/buffer_manager.hpp>
+#include <magic_enum/magic_enum.hpp>
 
 #include "iresearch/formats/column/codecs/codecs.hpp"
 #include "iresearch/formats/column/codecs/registry.hpp"
@@ -62,7 +63,7 @@ duckdb::BufferHandle& ColumnFetchState::GetOrInsertHandle(
 void CompressUncompressed(ColumnDataCheckpointData& data) {
   SDB_ENSURE(CompressAs(COMPRESSION_UNCOMPRESSED, data),
              "column writer: no codec writes the physical type ",
-             duckdb::TypeIdToString(data.type.InternalType()));
+             magic_enum::enum_name(data.type.InternalType()));
 }
 
 void Compress(duckdb::CompressionType method, ColumnDataCheckpointData& data) {

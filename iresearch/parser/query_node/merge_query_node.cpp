@@ -1,14 +1,15 @@
 #include "iresearch/parser/query_node/merge_query_node.hpp"
 #include "iresearch/parser/statement/merge_into_statement.hpp"
-#include "iresearch/parser/keyword_helper.hpp"
-#include "iresearch/common/string_util.hpp"
+
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 
 namespace duckdb {
 
 MergeQueryNode::MergeQueryNode() : QueryNode(QueryNodeType::MERGE_QUERY_NODE) {
 }
 
-string MergeQueryNode::ActionConditionToString(MergeActionCondition condition) {
+std::string_view MergeQueryNode::ActionConditionToString(MergeActionCondition condition) {
 	switch (condition) {
 	case MergeActionCondition::WHEN_MATCHED:
 		return "WHEN MATCHED";
@@ -22,47 +23,18 @@ string MergeQueryNode::ActionConditionToString(MergeActionCondition condition) {
 }
 
 string MergeQueryNode::ToString() const {
-	string result;
-	result = cte_map.ToString();
-	result += "MERGE INTO ";
-	result += target->ToString();
-	result += " USING ";
-	result += source->ToString();
-	if (join_condition) {
-		result += " ON ";
-		result += join_condition->ToString();
-	} else {
-		result += " USING (";
-		for (idx_t c = 0; c < using_columns.size(); c++) {
-			if (c > 0) {
-				result += ", ";
-			}
-			result += using_columns[c].GetIdentifierName();
-		}
-		result += ")";
-	}
-	for (auto &entry : actions) {
-		for (auto &action : entry.second) {
-			result += " ";
-			result += MergeQueryNode::ActionConditionToString(entry.first);
-			result += " ";
-			result += action->ToString();
-		}
-	}
-	if (!returning_list.empty()) {
-		result += " RETURNING ";
-		for (idx_t i = 0; i < returning_list.size(); i++) {
-			if (i > 0) {
-				result += ", ";
-			}
-			auto column = returning_list[i]->ToString();
-			if (!returning_list[i]->GetAlias().empty()) {
-				column += StringUtil::Format(" AS %s", SQLIdentifier(returning_list[i]->GetAlias()));
-			}
-			result += column;
-		}
-	}
-	return result;
+	const auto action_list = absl::StrJoin(actions, "", [](string *out, const auto &entry) {
+		const auto condition = MergeQueryNode::ActionConditionToString(entry.first);
+		out->append(absl::StrJoin(entry.second, "", [&](string *entry_out, const auto &action) {
+			absl::StrAppend(entry_out, " ", condition, " ", action->ToString());
+		}));
+	});
+	return absl::StrCat(cte_map.ToString(), "MERGE INTO ", target->ToString(), " USING ", source->ToString(),
+	                    join_condition ? " ON " : " USING (",
+	                    join_condition ? join_condition->ToString()
+	                                   : absl::StrJoin(using_columns, ", ", IdentifierNameFormatter()),
+	                    join_condition ? "" : ")", action_list, returning_list.empty() ? "" : " RETURNING ",
+	                    SelectListToString(returning_list));
 }
 
 bool MergeQueryNode::Equals(const QueryNode *other_p) const {

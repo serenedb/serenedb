@@ -252,7 +252,7 @@ public:
 	void QueryEnd(ClientContext &context) override {
 		Reset();
 	}
-	void WriteProfilingInformation(std::ostream &ss) override;
+	void WriteProfilingInformation(std::string *out) override;
 	bool RunCredentialRefresh(const std::function<bool()> &callback) DUCKDB_EXCLUDES(credential_refresh_mutex);
 
 private:

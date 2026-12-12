@@ -1,5 +1,7 @@
 #include "iresearch/database_connector/optimizer/order_by_and_limit_optimizer.hpp"
 
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/operator/logical_limit.hpp"
@@ -20,7 +22,7 @@ namespace optimizer {
 using namespace duckdb;
 
 OrderByAndLimitOptimizer::Config
-OrderByAndLimitOptimizer::CreateConfig(ClientContext &ctx, const std::string &enabled_option, char identifier_quote,
+OrderByAndLimitOptimizer::CreateConfig(ClientContext &ctx, std::string_view enabled_option, char identifier_quote,
                                        query::QuoteEscapeStyle escape_style, std::string table_scan_name,
                                        query::Dialect dialect) {
 	Config res;
@@ -111,12 +113,13 @@ static bool LimitFoldUnsafe(const OrderByAndLimitOptimizer::Config &config, cons
 
 static string TryBuildOrderByClause(const OrderByAndLimitOptimizer::Config &config, vector<BoundOrderByNode> &orders,
                                     LogicalOperator &child, LogicalGet &get) {
-	vector<string> fragments;
+	string result = " ORDER BY ";
+	std::string_view separator;
 	for (auto &order : orders) {
 		string quoted;
 		LogicalType key_type;
 		if (!TraceOrderKey(config, *order.expression, child, get, quoted, key_type)) {
-			return std::string();
+			return {};
 		}
 
 		OrderType direction = order.type;
@@ -135,8 +138,9 @@ static string TryBuildOrderByClause(const OrderByAndLimitOptimizer::Config &conf
 		// sorts NULLs first on ASC; Postgres and ClickHouse sort them last). A bare
 		// "col ASC" for NULLS FIRST returns the wrong rows on the latter two -- and
 		// since the fold removes the local sort node, nothing downstream corrects it.
-		const char *null_key = (null_order == OrderByNullType::NULLS_FIRST) ? " IS NOT NULL, " : " IS NULL, ";
-		const char *dir = (direction == OrderType::ASCENDING) ? " ASC" : " DESC";
+		const std::string_view null_key =
+		    (null_order == OrderByNullType::NULLS_FIRST) ? " IS NOT NULL, " : " IS NULL, ";
+		const std::string_view dir = (direction == OrderType::ASCENDING) ? " ASC" : " DESC";
 
 		// Rewrite the value key per dialect so the remote reproduces DuckDB's
 		// ordering: an isNaN() prefix pins NaN to the greatest position (CH
@@ -144,41 +148,39 @@ static string TryBuildOrderByClause(const OrderByAndLimitOptimizer::Config &conf
 		// text-backed columns and half-swapped UUIDs (the connector surfaces
 		// those AS their toString() text, so the orders match by construction);
 		// COLLATE "C" replaces postgres' locale collation with byte order.
-		string value_key = quoted;
-		string nan_key;
 		switch (config.dialect) {
 		case query::Dialect::ClickHouse:
 			switch (key_type.id()) {
 			case LogicalTypeId::FLOAT:
 			case LogicalTypeId::DOUBLE:
-				nan_key = "isNaN(" + quoted + ")" + dir + ", ";
+				absl::StrAppend(&result, separator, quoted, null_key, "isNaN(", quoted, ")", dir, ", ", quoted, dir);
 				break;
 			case LogicalTypeId::VARCHAR:
 			case LogicalTypeId::UUID:
-				value_key = "toString(" + quoted + ")";
+				absl::StrAppend(&result, separator, quoted, null_key, "toString(", quoted, ")", dir);
 				break;
 			case LogicalTypeId::STRUCT:
 			case LogicalTypeId::LIST:
 			case LogicalTypeId::ARRAY:
 			case LogicalTypeId::MAP:
 				if (CompoundContainsDivergent(key_type)) {
-					return std::string();
+					return {};
 				}
+				absl::StrAppend(&result, separator, quoted, null_key, quoted, dir);
 				break;
 			default:
+				absl::StrAppend(&result, separator, quoted, null_key, quoted, dir);
 				break;
 			}
 			break;
 		case query::Dialect::Postgres:
-			if (key_type.id() == LogicalTypeId::VARCHAR) {
-				value_key = quoted + " COLLATE \"C\"";
-			}
+			absl::StrAppend(&result, separator, quoted, null_key, quoted,
+			                key_type.id() == LogicalTypeId::VARCHAR ? " COLLATE \"C\"" : "", dir);
 			break;
 		}
-
-		fragments.push_back(quoted + null_key + nan_key + value_key + dir);
+		separator = ", ";
 	}
-	return " ORDER BY " + StringUtil::Join(fragments, ", ");
+	return result;
 }
 
 static void CollectBindingRefs(Expression &expr, idx_t target_table_index, unordered_set<idx_t> &referenced) {
@@ -320,11 +322,11 @@ void OrderByAndLimitOptimizer::Optimize(const OrderByAndLimitOptimizer::Config &
 			string order_clause = TryBuildOrderByClause(config, topn.orders, *op->children[0], *get);
 			if (!order_clause.empty()) {
 				auto &order_by_and_limit_bind_data = bind_data->GetOrderByAndLimitBindData();
-				order_by_and_limit_bind_data.order_by_clause = order_clause;
-				order_by_and_limit_bind_data.limit_clause = " LIMIT " + to_string(topn.limit);
-				if (topn.offset > 0) {
-					order_by_and_limit_bind_data.limit_clause += " OFFSET " + to_string(topn.offset);
-				}
+				order_by_and_limit_bind_data.order_by_clause = std::move(order_clause);
+				const bool has_offset = topn.offset > 0;
+				order_by_and_limit_bind_data.limit_clause =
+				    absl::StrCat(" LIMIT ", topn.limit, has_offset ? " OFFSET " : "",
+				                 has_offset ? absl::StrCat(topn.offset) : std::string_view());
 				op = std::move(op->children[0]);
 				return;
 			}
@@ -342,7 +344,7 @@ void OrderByAndLimitOptimizer::Optimize(const OrderByAndLimitOptimizer::Config &
 			string order_clause = TryBuildOrderByClause(config, order.orders, *op->children[0], *get);
 			if (!order_clause.empty()) {
 				auto &order_by_and_limit_bind_data = bind_data->GetOrderByAndLimitBindData();
-				order_by_and_limit_bind_data.order_by_clause = order_clause;
+				order_by_and_limit_bind_data.order_by_clause = std::move(order_clause);
 				if (!order.projection_map.empty()) {
 					PruneColumnsAfterOrderByRemoval(*op->children[0], *get, order.projection_map);
 				}
@@ -386,12 +388,11 @@ void OrderByAndLimitOptimizer::Optimize(const OrderByAndLimitOptimizer::Config &
 		if (!has_limit && has_offset) {
 			return;
 		}
-		if (has_limit) {
-			order_by_and_limit_bind_data.limit_clause = " LIMIT " + to_string(limit.limit_val.GetConstantValue());
-		}
-		if (has_offset) {
-			order_by_and_limit_bind_data.limit_clause += " OFFSET " + to_string(limit.offset_val.GetConstantValue());
-		}
+		order_by_and_limit_bind_data.limit_clause = absl::StrCat(
+		    has_limit ? " LIMIT " : "",
+		    has_limit ? absl::StrCat(limit.limit_val.GetConstantValue()) : std::string_view(),
+		    has_offset ? " OFFSET " : "",
+		    has_offset ? absl::StrCat(limit.offset_val.GetConstantValue()) : std::string_view());
 		op = std::move(op->children[0]);
 		return;
 	}

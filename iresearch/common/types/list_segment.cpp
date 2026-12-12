@@ -8,6 +8,8 @@
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/uhugeint.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 // forward declarations
@@ -846,7 +848,7 @@ void GetSegmentDataFunctions(ListSegmentFunctions &functions, const LogicalType 
 		break;
 	}
 	default:
-		throw InternalException("LIST aggregate not yet implemented for " + type.ToString());
+		throw InternalException(absl::StrCat("LIST aggregate not yet implemented for ", type.ToString()));
 	}
 }
 

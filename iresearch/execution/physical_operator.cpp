@@ -4,7 +4,6 @@
 
 #include "iresearch/common/printer.hpp"
 #include "iresearch/common/render_tree.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/common/tree_renderer.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/execution/execution_context.hpp"
@@ -17,6 +16,8 @@
 #include "iresearch/storage/buffer/buffer_pool.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 PhysicalOperator::PhysicalOperator(PhysicalPlan &physical_plan, PhysicalOperatorType type, vector<LogicalType> types,
@@ -26,7 +27,7 @@ PhysicalOperator::PhysicalOperator(PhysicalPlan &physical_plan, PhysicalOperator
 }
 
 string PhysicalOperator::GetName() const {
-	return PhysicalOperatorToString(type);
+	return string(PhysicalOperatorToString(type));
 }
 
 string PhysicalOperator::ToString(optional_ptr<ClientContext> context, const ProfilerPrintFormat &format) const {
@@ -57,12 +58,12 @@ vector<const_reference<PhysicalOperator>> PhysicalOperator::GetChildren() const 
 
 void PhysicalOperator::SetEstimatedCardinality(InsertionOrderPreservingMap<string> &result,
                                                idx_t estimated_cardinality) {
-	result[RenderTreeNode::ESTIMATED_CARDINALITY] = StringUtil::Format("%llu", estimated_cardinality);
+	result[RenderTreeNode::ESTIMATED_CARDINALITY] = absl::StrCat(estimated_cardinality);
 }
 
 void PhysicalOperator::SetEstimatedCardinality(InsertionOrderPreservingMap<ExplainValue> &result,
                                                idx_t estimated_cardinality) {
-	result[RenderTreeNode::ESTIMATED_CARDINALITY] = StringUtil::Format("%llu", estimated_cardinality);
+	result[RenderTreeNode::ESTIMATED_CARDINALITY] = absl::StrCat(estimated_cardinality);
 }
 
 InsertionOrderPreservingMap<ExplainValue> PhysicalOperator::ParamsToValue() const {

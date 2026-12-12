@@ -2,6 +2,8 @@
 #include "iresearch/common/algorithm.hpp"
 #include "iresearch/common/atomic.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 struct RepeatRowFunctionData : public TableFunctionData {
@@ -24,7 +26,7 @@ static unique_ptr<FunctionData> RepeatRowBind(ClientContext &context, TableFunct
 	auto &inputs = input.inputs;
 	for (idx_t input_idx = 0; input_idx < inputs.size(); input_idx++) {
 		return_types.push_back(inputs[input_idx].type());
-		names.emplace_back("column" + std::to_string(input_idx));
+		names.emplace_back(absl::StrCat("column", input_idx));
 	}
 	auto &num_rows = input.named_parameters.at("num_rows");
 	if (inputs.empty()) {

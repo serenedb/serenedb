@@ -9,6 +9,8 @@
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/function/cast/vector_cast_helpers.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 unique_ptr<BoundCastData> ListBoundCastData::BindListToListCast(BindCastInput &input, const LogicalType &source,
@@ -205,8 +207,8 @@ static bool ListToArrayCast(Vector &source, Vector &result, idx_t count, CastPar
 		auto ldata = ConstantVector::GetData<list_entry_t>(source)[0];
 		if (!ConstantVector::IsNull(source) && ldata.length != array_size) {
 			// Cant cast to array, list size mismatch
-			auto msg = StringUtil::Format("Cannot cast list with length %llu to array with length %u", ldata.length,
-			                              array_size);
+			auto msg =
+			    absl::StrCat("Cannot cast list with length ", ldata.length, " to array with length ", array_size);
 			HandleCastError::AssignError(msg, parameters);
 			ConstantVector::SetNull(result, count_t(count));
 			return false;
@@ -256,8 +258,8 @@ static bool ListToArrayCast(Vector &source, Vector &result, idx_t count, CastPar
 			} else if (ldata[i].length != array_size) {
 				if (all_ok) {
 					all_ok = false;
-					auto msg = StringUtil::Format("Cannot cast list with length %llu to array with length %u",
-					                              ldata[i].length, array_size);
+					auto msg = absl::StrCat("Cannot cast list with length ", ldata[i].length, " to array with length ",
+					                        array_size);
 					HandleCastError::AssignError(msg, parameters);
 				}
 				FlatVector::SetNull(result, i, true);

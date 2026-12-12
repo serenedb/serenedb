@@ -5,7 +5,6 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/file_opener.hpp"
 #include "iresearch/common/shared_ptr.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/database.hpp"
@@ -27,14 +26,17 @@
 #include <azure/storage/blobs/blob_service_client.hpp>
 #include <azure/storage/files/datalake/datalake_options.hpp>
 #include <azure/storage/files/datalake/datalake_service_client.hpp>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_split.h>
+#include <absl/strings/strip.h>
 #include <cstdlib>
 #include <memory>
 #include <string>
 #include <type_traits>
 
 namespace duckdb {
-const static std::string DEFAULT_BLOB_ENDPOINT = "blob.core.windows.net";
-const static std::string DEFAULT_DFS_ENDPOINT = "dfs.core.windows.net";
+constexpr std::string_view DEFAULT_BLOB_ENDPOINT = "blob.core.windows.net";
+constexpr std::string_view DEFAULT_DFS_ENDPOINT = "dfs.core.windows.net";
 
 static std::string TryGetCurrentSetting(optional_ptr<FileOpener> opener, const Identifier &name) {
 	Value val;
@@ -44,8 +46,8 @@ static std::string TryGetCurrentSetting(optional_ptr<FileOpener> opener, const I
 	return "";
 }
 
-static bool ConnectionStringMatchStorageAccountName(const std::string &connection_string,
-                                                    const std::string &provided_storage_account) {
+static bool ConnectionStringMatchStorageAccountName(std::string_view connection_string,
+                                                    std::string_view provided_storage_account) {
 	auto storage_account_name_pos = connection_string.find("AccountName=");
 	if (storage_account_name_pos == std::string::npos) {
 		throw InvalidInputException("A invalid connection string has been provided.");
@@ -54,19 +56,16 @@ static bool ConnectionStringMatchStorageAccountName(const std::string &connectio
 	                                      provided_storage_account);
 }
 
-static std::string AccountUrl(const std::string &storage_account, const std::string &endpoint) {
-	return "https://" + storage_account + '.' + endpoint;
+static std::string AccountUrl(std::string_view storage_account, std::string_view endpoint) {
+	return absl::StrCat("https://", storage_account, ".", endpoint);
 }
 
-static std::string AccountUrl(const KeyValueSecret &secret, const std::string &defaultEndpoint) {
-	std::string endpoint;
+static std::string AccountUrl(const KeyValueSecret &secret, std::string_view default_endpoint) {
 	auto endpoint_value = secret.TryGetValue("endpoint");
 	if (endpoint_value.IsNull()) {
-		endpoint = defaultEndpoint;
-	} else {
-		endpoint = endpoint_value.ToString();
+		return AccountUrl(secret.TryGetValue("account_name", true).ToString(), default_endpoint);
 	}
-
+	const auto endpoint = endpoint_value.ToString();
 	return AccountUrl(secret.TryGetValue("account_name", true).ToString(), endpoint);
 }
 
@@ -130,7 +129,7 @@ static T ToClientOptions(const Azure::Core::Http::Policies::TransportOptions &tr
 	auto db = FileOpener::TryGetDatabase(opener);
 	if (db) {
 		options.PerRetryPolicies.emplace_back(
-		    new UserAgentPolicy(StringUtil::Format("%s %s", db->config.UserAgent(), DuckDB::SourceID())));
+		    new UserAgentPolicy(absl::StrCat(db->config.UserAgent(), " ", DuckDB::SourceID())));
 	}
 
 	return options;
@@ -161,9 +160,11 @@ CreateChainedTokenCredential(const std::string &chain,
 	auto credential_options = ToTokenCredentialOptions(transport_options);
 
 	// Create credential chain
-	auto chain_list = StringUtil::Split(chain, ';');
 	Azure::Identity::ChainedTokenCredential::Sources sources;
-	for (const auto &item : chain_list) {
+	if (chain.empty()) {
+		return std::make_shared<Azure::Identity::ChainedTokenCredential>(sources);
+	}
+	for (const auto item : absl::StrSplit(absl::StripSuffix(chain, ";"), ';')) {
 		if (item == "cli") {
 			sources.push_back(std::make_shared<Azure::Identity::AzureCliCredential>(credential_options));
 		} else if (item == "workload_identity") {
@@ -175,7 +176,7 @@ CreateChainedTokenCredential(const std::string &chain,
 		} else if (item == "default") {
 			sources.push_back(std::make_shared<Azure::Identity::DefaultAzureCredential>(credential_options));
 		} else {
-			throw InvalidInputException("Unknown credential provider found: " + item);
+			throw InvalidInputException(absl::StrCat("Unknown credential provider found: ", item));
 		}
 	}
 	return std::make_shared<Azure::Identity::ChainedTokenCredential>(sources);
@@ -541,21 +542,18 @@ static Azure::Storage::Blobs::BlobServiceClient GetBlobStorageAccountClient(opti
 		return Azure::Storage::Blobs::BlobServiceClient::CreateFromConnectionString(connection_string, blob_options);
 	}
 
-	std::string endpoint;
-	if (provided_endpoint.empty()) {
-		endpoint = TryGetCurrentSetting(opener, "azure_endpoint");
-		if (endpoint.empty()) {
-			endpoint = DEFAULT_BLOB_ENDPOINT;
-		}
-	} else {
-		endpoint = provided_endpoint;
+	std::string endpoint_setting;
+	std::string_view endpoint = provided_endpoint;
+	if (endpoint.empty()) {
+		endpoint_setting = TryGetCurrentSetting(opener, "azure_endpoint");
+		endpoint = endpoint_setting.empty() ? DEFAULT_BLOB_ENDPOINT : std::string_view {endpoint_setting};
 	}
 
-	std::string azure_account_name;
-	if (provided_storage_account.empty()) {
-		azure_account_name = TryGetCurrentSetting(opener, "azure_account_name");
-	} else {
-		azure_account_name = provided_storage_account;
+	std::string account_name_setting;
+	std::string_view azure_account_name = provided_storage_account;
+	if (azure_account_name.empty()) {
+		account_name_setting = TryGetCurrentSetting(opener, "azure_account_name");
+		azure_account_name = account_name_setting;
 	}
 	if (azure_account_name.empty()) {
 		throw InvalidInputException("No valid Azure credentials found!");
@@ -616,7 +614,7 @@ ConnectToDfsStorageAccount(optional_ptr<FileOpener> opener, const std::string &p
 
 	// No secret but FQDN has been provided, connect to a public storage account
 	auto transport_options = GetTransportOptions(opener);
-	auto account_url = "https://" + azure_parsed_url.storage_account_name + '.' + azure_parsed_url.endpoint;
+	auto account_url = AccountUrl(azure_parsed_url);
 	auto dfs_options = ToDfsClientOptions(transport_options, opener);
 	return Azure::Storage::Files::DataLake::DataLakeServiceClient(account_url, dfs_options);
 }

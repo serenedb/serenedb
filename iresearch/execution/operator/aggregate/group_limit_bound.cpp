@@ -30,7 +30,7 @@ bool KeepSmallest(vector<KEY> &keys, idx_t limit, bool may_repeat) {
 		if (keys.size() < limit) {
 			if (may_repeat) {
 				duckdb_pdqsort::pdqsort_branchless(keys.begin(), keys.end());
-				keys.erase(std::unique(keys.begin(), keys.end()), keys.end());
+				keys.erase(std::ranges::unique(keys).begin(), keys.end());
 			}
 			return false;
 		}
@@ -40,7 +40,7 @@ bool KeepSmallest(vector<KEY> &keys, idx_t limit, bool may_repeat) {
 			break;
 		}
 		duckdb_pdqsort::pdqsort_branchless(keys.begin(), end);
-		const auto distinct_end = std::unique(keys.begin(), end);
+		const auto distinct_end = std::ranges::unique(keys.begin(), end).begin();
 		if (distinct_end == end) {
 			break;
 		}

@@ -1,6 +1,8 @@
 #include "iresearch/parser/result_modifier.hpp"
 #include "iresearch/parser/expression_util.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 bool ResultModifier::Equals(const ResultModifier &other) const {
@@ -108,29 +110,27 @@ unique_ptr<ResultModifier> OrderModifier::Copy() const {
 }
 
 string OrderByNode::ToString() const {
-	auto str = expression->ToString();
-	switch (type) {
-	case OrderType::ASCENDING:
-		str += " ASC";
-		break;
-	case OrderType::DESCENDING:
-		str += " DESC";
-		break;
-	default:
-		break;
-	}
-
-	switch (null_order) {
-	case OrderByNullType::NULLS_FIRST:
-		str += " NULLS FIRST";
-		break;
-	case OrderByNullType::NULLS_LAST:
-		str += " NULLS LAST";
-		break;
-	default:
-		break;
-	}
-	return str;
+	const auto direction = [&]() -> std::string_view {
+		switch (type) {
+		case OrderType::ASCENDING:
+			return " ASC";
+		case OrderType::DESCENDING:
+			return " DESC";
+		default:
+			return {};
+		}
+	}();
+	const auto nulls = [&]() -> std::string_view {
+		switch (null_order) {
+		case OrderByNullType::NULLS_FIRST:
+			return " NULLS FIRST";
+		case OrderByNullType::NULLS_LAST:
+			return " NULLS LAST";
+		default:
+			return {};
+		}
+	}();
+	return absl::StrCat(expression->ToString(), direction, nulls);
 }
 
 bool LegacyLimitPercentModifier::Equals(const ResultModifier &other) const {

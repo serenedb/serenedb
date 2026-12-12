@@ -10,7 +10,6 @@
 
 #include <stdint.h>
 #include <string>
-#include <unordered_map>
 
 #include "iresearch/parquet/column_writer.hpp"
 #include "iresearch/common/string.hpp"

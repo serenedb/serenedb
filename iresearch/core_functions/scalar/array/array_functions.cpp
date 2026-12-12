@@ -2,6 +2,8 @@
 #include "iresearch/core_functions/scalar/array_functions.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 //------------------------------------------------------------------------------
@@ -66,13 +68,13 @@ static void ArrayFixedCombine(DataChunk &args, ExpressionState &state, Vector &r
 		const auto left_offset = lhs_idx * N;
 		if (!lhs_child_validity.CheckAllValid(left_offset + N, left_offset)) {
 			throw InvalidInputException(
-			    StringUtil::Format("%s: left argument can not contain NULL values", SQLIdentifier(func_name)));
+			    absl::StrCat(SQLIdentifier::ToString(func_name), ": left argument can not contain NULL values"));
 		}
 
 		const auto right_offset = rhs_idx * N;
 		if (!rhs_child_validity.CheckAllValid(right_offset + N, right_offset)) {
 			throw InvalidInputException(
-			    StringUtil::Format("%s: right argument can not contain NULL values", SQLIdentifier(func_name)));
+			    absl::StrCat(SQLIdentifier::ToString(func_name), ": right argument can not contain NULL values"));
 		}
 		const auto result_offset = i * N;
 

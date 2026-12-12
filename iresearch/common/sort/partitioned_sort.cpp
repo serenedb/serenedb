@@ -3,6 +3,8 @@
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/common/sorting/sorted_run.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 //===--------------------------------------------------------------------===//
@@ -135,7 +137,7 @@ SinkResultType PartitionedSort::Sink(ExecutionContext &context, DataChunk &chunk
 		child_list_t<Value> partition_values;
 		const auto &partition_columns = partition_info.partition_columns;
 		for (idx_t partition_idx = 0; partition_idx < partition_columns.size(); partition_idx++) {
-			auto column_name = to_string(partition_idx);
+			auto column_name = absl::StrCat(partition_idx);
 			auto &partition = lstate.partition_info.partition_data[partition_idx];
 			D_ASSERT(Value::NotDistinctFrom(partition.min_val, partition.max_val));
 			partition_values.emplace_back(make_pair(std::move(column_name), partition.min_val));

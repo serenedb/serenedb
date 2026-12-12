@@ -10,6 +10,8 @@
 #include "iresearch/planner/operator/logical_window.hpp"
 #include "iresearch/main/settings.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 namespace {
@@ -180,10 +182,9 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalWindow &op) {
 	//	Find the widest partitioning supported by the input
 	if (!partitioned_windows.empty()) {
 		vector<idx_t> remaining;
-		auto widest = *std::max_element(partitioned_windows.begin(), partitioned_windows.end(),
-		                                [&](const idx_t lhs, const idx_t rhs) {
-			                                return partitioned_columns[lhs].size() < partitioned_columns[rhs].size();
-		                                });
+		auto widest = *absl::c_max_element(partitioned_windows, [&](const idx_t lhs, const idx_t rhs) {
+			return partitioned_columns[lhs].size() < partitioned_columns[rhs].size();
+		});
 		for (auto &expr_idx : partitioned_windows) {
 			if (partitioned_columns[expr_idx] == partitioned_columns[widest]) {
 				remaining.emplace_back(expr_idx);
@@ -195,7 +196,7 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalWindow &op) {
 	}
 
 	//	Restore blocking function order
-	std::sort(blocking_windows.begin(), blocking_windows.end());
+	absl::c_sort(blocking_windows);
 
 	// Process the window functions by sharing the partition/order definitions
 	unordered_map<idx_t, idx_t> projection_map;
@@ -301,8 +302,8 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalWindow &op) {
 
 	// Put everything back into place if it moved
 	if (degenerate_frames.empty() && plan.get().types.size() == op.types.size() &&
-	    std::all_of(projection_map.begin(), projection_map.end(),
-	                [](const pair<const idx_t, idx_t> &entry) { return entry.first == entry.second; })) {
+	    absl::c_all_of(projection_map,
+	                   [](const pair<const idx_t, idx_t> &entry) { return entry.first == entry.second; })) {
 		return plan;
 	}
 	vector<unique_ptr<Expression>> select_list(op.types.size());

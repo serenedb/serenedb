@@ -17,8 +17,10 @@
 #include "iresearch/common/unordered_map.hpp"
 #include "iresearch/common/exception/parser_exception.hpp"
 
+#include <absl/base/attributes.h>
 #include <absl/hash/internal/hash.h>
 #include <absl/strings/match.h>
+#include <absl/strings/str_join.h>
 #include <cstring>
 
 namespace duckdb {
@@ -52,7 +54,7 @@ public:
 		if (c >= '0' && c <= '1') {
 			return UnsafeNumericCast<uint8_t>(c - '0');
 		}
-		throw InvalidInputException("Invalid input for binary digit: %s", string(1, c));
+		throw InvalidInputException("Invalid input for binary digit: %s", std::string_view(&c, 1));
 	}
 
 	static bool CharacterIsSpace(char c) {
@@ -101,23 +103,6 @@ public:
 		return false;
 	}
 
-	template <class TO>
-	static vector<TO> ConvertStrings(const vector<string> &strings) {
-		vector<TO> result;
-		for (auto &string : strings) {
-			result.emplace_back(string);
-		}
-		return result;
-	}
-
-	static vector<SQLIdentifier> ConvertToSQLIdentifiers(const vector<string> &strings) {
-		return ConvertStrings<SQLIdentifier>(strings);
-	}
-
-	static vector<SQLString> ConvertToSQLStrings(const vector<string> &strings) {
-		return ConvertStrings<SQLString>(strings);
-	}
-
 	//! Returns true if the needle string exists in the haystack
 	DUCKDB_API static bool Contains(std::string_view haystack, std::string_view needle);
 	DUCKDB_API static bool Contains(std::string_view haystack, char needle_char);
@@ -150,26 +135,6 @@ public:
 	//! Read one quoted token with doubled-quote escaping. On failure, leave pos and result unchanged.
 	DUCKDB_API static bool TryParseQuotedString(std::string_view str, idx_t &pos, string &result, char quote = '"');
 
-	//! Join multiple strings into one string. Components are concatenated by the given separator
-	DUCKDB_API static string Join(const vector<string> &input, std::string_view separator);
-	DUCKDB_API static string Join(const vector<Identifier> &input, const string &separator);
-	DUCKDB_API static string Join(const set<string> &input, std::string_view separator);
-
-	//! Join container elements transformed to strings using the given separator
-	template <class CONTAINER, class FUNC>
-	static string Join(const CONTAINER &input, std::string_view separator, const FUNC &f) {
-		string result;
-		bool first = true;
-		for (const auto &entry : input) {
-			if (!first) {
-				result += separator;
-			}
-			result += f(entry);
-			first = false;
-		}
-		return result;
-	}
-
 	//! Encode special URL characters in a string
 	DUCKDB_API static string URLEncode(std::string_view str, bool encode_slash = true);
 	DUCKDB_API static idx_t URLEncodeSize(const char *input, idx_t input_size, bool encode_slash = true);
@@ -188,37 +153,6 @@ public:
 
 	DUCKDB_API static idx_t ToUnsigned(std::string_view str);
 	DUCKDB_API static int64_t ToSigned(std::string_view str);
-
-	template <class T>
-	static string ToString(const vector<T> &input, std::string_view separator) {
-		vector<string> input_list;
-		for (auto &i : input) {
-			input_list.push_back(i.ToString());
-		}
-		return StringUtil::Join(input_list, separator);
-	}
-
-	//! Join multiple items of container with given size, transformed to string
-	//! using function, into one string using the given separator
-	template <typename C, typename S, typename FUNC>
-	static string Join(const C &input, S count, std::string_view separator, FUNC f) {
-		// The result
-		std::string result;
-
-		// If the input isn't empty, append the first element. We do this so we
-		// don't need to introduce an if into the loop.
-		if (count > 0) {
-			result += f(input[0]);
-		}
-
-		// Append the remaining input components, after the first
-		for (size_t i = 1; i < count; i++) {
-			result += separator;
-			result += f(input[i]);
-		}
-
-		return result;
-	}
 
 	//! Return a string that formats the give number of bytes
 	DUCKDB_API static string BytesToHumanReadableString(idx_t bytes, idx_t multiplier = 1024);
@@ -376,7 +310,18 @@ public:
 
 	DUCKDB_API static string ValidateJSON(const char *data, const idx_t &len);
 
-	DUCKDB_API static string GetFileName(std::string_view file_path);
-	DUCKDB_API static string GetFilePath(std::string_view file_path);
+	DUCKDB_API static std::string_view GetFileName(std::string_view file_path ABSL_ATTRIBUTE_LIFETIME_BOUND);
+	DUCKDB_API static std::string_view GetFilePath(std::string_view file_path ABSL_ATTRIBUTE_LIFETIME_BOUND);
 };
+
+struct ToStringFormatter {
+	void operator()(std::string *out, const auto &value) const {
+		if constexpr (requires { value.ToString(); }) {
+			out->append(value.ToString());
+		} else {
+			out->append(value->ToString());
+		}
+	}
+};
+
 } // namespace duckdb

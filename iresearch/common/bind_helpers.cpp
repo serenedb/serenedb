@@ -12,7 +12,8 @@
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/main/config.hpp"
 
-#include <numeric>
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_join.h>
 
 namespace duckdb {
 
@@ -87,7 +88,7 @@ vector<idx_t> ParseColumnsOrdered(const Value &value, const vector<Identifier> &
 		// Support a single argument if it's '*'
 		if (value.type().id() == LogicalTypeId::VARCHAR && value.GetValue<string>() == "*") {
 			result.resize(names.size(), 0);
-			std::iota(std::begin(result), std::end(result), 0);
+			absl::c_iota(result, 0);
 			return result;
 		}
 		throw BinderException("%s expects a column list or * as parameter", option_name);
@@ -97,7 +98,7 @@ vector<idx_t> ParseColumnsOrdered(const Value &value, const vector<Identifier> &
 	if (children.size() == 1 && children[0].type().id() == LogicalTypeId::VARCHAR &&
 	    children[0].GetValue<string>() == "*") {
 		result.resize(names.size(), 0);
-		std::iota(std::begin(result), std::end(result), 0);
+		absl::c_iota(result, 0);
 		return result;
 	}
 	return ParseColumnsOrdered(children, names, option_name);
@@ -119,11 +120,7 @@ vector<BoundOrderByNode> BindOrderByNodes(Binder &binder, TableIndex table_index
 vector<BoundOrderByNode> ParseOrderByColumns(Binder &binder, const vector<Value> &set,
                                              const BoundStatement &bound_statement, const Identifier &option_name) {
 	// Parse
-	vector<string> order_by_strings;
-	for (auto &value : set) {
-		order_by_strings.push_back(value.ToString());
-	}
-	const auto order_by_clause = StringUtil::Join(order_by_strings, ", ");
+	const auto order_by_clause = absl::StrJoin(set, ", ", ToStringFormatter());
 	auto parsed_orders = Parser(binder.context).ParseOrderList(order_by_clause);
 
 	// Bind

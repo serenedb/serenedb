@@ -1,10 +1,11 @@
 #include "iresearch/parquet/parquet_writer.hpp"
 #include "iresearch/parquet/parquet_codecs.hpp"
 
-#include <algorithm>
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+
 #include <functional>
 #include <limits>
-#include <numeric>
 #include <vector>
 
 #include "iresearch/parquet/parquet_crypto.hpp"
@@ -497,8 +498,8 @@ ParquetWriter::ParquetWriter(ClientContext &context, FileSystem &fs, ParquetWrit
 		compressors = make_uniq<BlockCompressorPool>(block_codec, NumericCast<int>(options.compression_level));
 	}
 	// initialize the file writer
-	file = make_uniq<CopyFileWriter>(context, fs, options.file_name, FileCompressionType::UNCOMPRESSED, string(),
-	                                 nullopt, true);
+	file = make_uniq<CopyFileWriter>(context, fs, options.file_name, FileCompressionType::UNCOMPRESSED, "", nullopt,
+	                                 true);
 	if (options.encryption_config) {
 		// Get the encryption util
 		encryption_util = context.db->GetEncryptionUtil(false);
@@ -515,7 +516,7 @@ ParquetWriter::ParquetWriter(ClientContext &context, FileSystem &fs, ParquetWrit
 	file_meta_data.version = UnsafeNumericCast<int32_t>(options.parquet_version);
 
 	file_meta_data.__set_created_by(
-	    KeepString(StringUtil::Format("DuckDB version %s (build %s)", DuckDB::LibraryVersion(), DuckDB::SourceID())));
+	    KeepString(absl::StrCat("DuckDB version ", DuckDB::LibraryVersion(), " (build ", DuckDB::SourceID(), ")")));
 
 	for (auto &kv_pair : kv_metadata) {
 		duckdb_parquet::KeyValue kv;
@@ -741,14 +742,14 @@ void ParquetWriter::PrepareRowGroup(ColumnDataCollection &raw_buffer, PreparedRo
 		col_writer.PrepareWrite(write_state);
 	};
 	vector<idx_t> order(buffer.ColumnCount());
-	std::iota(order.begin(), order.end(), idx_t(0));
+	absl::c_iota(order, idx_t(0));
 	const auto codec = GetCodec();
 	if (codec == CompressionCodec::GZIP || codec == CompressionCodec::ZSTD || codec == CompressionCodec::BROTLI) {
 		const auto width = [&](idx_t col_idx) {
 			const auto physical = buffer.Types()[col_idx].InternalType();
 			return TypeIsConstantSize(physical) ? GetTypeIdSize(physical) : NumericLimits<idx_t>::Maximum();
 		};
-		std::stable_sort(order.begin(), order.end(), [&](idx_t a, idx_t b) { return width(a) > width(b); });
+		absl::c_stable_sort(order, [&](idx_t a, idx_t b) { return width(a) > width(b); });
 	}
 	atomic<idx_t> next {0};
 	const auto write_columns = [&]() {
@@ -901,7 +902,7 @@ template <class T>
 struct NumericStatsUnifier : public BaseNumericStatsUnifier<T> {
 	string StatsToString(const string &stats) override {
 		if (stats.empty()) {
-			return string();
+			return {};
 		}
 		return Value::CreateValue<T>(Load<T>(const_data_ptr_cast(stats.data()))).ToString();
 	}
@@ -910,7 +911,7 @@ struct NumericStatsUnifier : public BaseNumericStatsUnifier<T> {
 struct TimeTZStatsUnifier : public BaseNumericStatsUnifier<int64_t> {
 	string StatsToString(const string &stats) override {
 		if (stats.empty()) {
-			return string();
+			return {};
 		}
 		return Value::TIMETZ(ParquetIntToTimeTZ(Load<int64_t>(const_data_ptr_cast(stats.data())))).ToString();
 	}
@@ -926,7 +927,7 @@ struct DecimalStatsUnifier : public NumericStatsUnifier<T> {
 
 	string StatsToString(const string &stats) override {
 		if (stats.empty()) {
-			return string();
+			return {};
 		}
 		auto stats_data = const_data_ptr_cast(stats.data());
 		if (sizeof(T) == sizeof(hugeint_t)) {
@@ -1031,7 +1032,7 @@ struct GeoStatsUnifier : public ColumnStatsUnifier {
 
 	string StatsToString(const string &stats) override {
 		if (!geo_stats) {
-			return string();
+			return {};
 		}
 
 		const auto &bbox = geo_stats->extent;
@@ -1058,7 +1059,7 @@ struct GeoStatsUnifier : public ColumnStatsUnifier {
 struct UUIDStatsUnifier : public BaseStringStatsUnifier {
 	string StatsToString(const string &stats) override {
 		if (stats.size() != 16) {
-			return string();
+			return {};
 		}
 		auto data_ptr = const_data_ptr_cast(stats.c_str());
 		static char const UUID_DIGITS[] = "0123456789abcdef";
@@ -1080,7 +1081,7 @@ struct NullStatsUnifier : public ColumnStatsUnifier {
 	}
 
 	string StatsToString(const string &stats) override {
-		return string();
+		return {};
 	}
 };
 
@@ -1170,13 +1171,10 @@ static bool IsVariantMetadataField(const ColumnWriter &writer) {
 }
 
 static void GetStatsUnifier(const ColumnWriter &column_writer, ParquetStatsAccumulator &accumulator,
-                            string base_name = string()) {
+                            string base_name = {}) {
 	auto &schema = column_writer.Schema();
 	if (schema.repetition_type != duckdb_parquet::FieldRepetitionType::REPEATED) {
-		if (!base_name.empty()) {
-			base_name += ".";
-		}
-		base_name += SQLQuotedIdentifier(schema.name);
+		absl::StrAppend(&base_name, base_name.empty() ? "" : ".", SQLQuotedIdentifier::ToString(schema.name));
 	}
 
 	auto &children = column_writer.ChildWriters();

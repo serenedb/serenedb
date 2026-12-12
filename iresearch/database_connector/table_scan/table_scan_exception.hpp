@@ -1,6 +1,8 @@
 #pragma once
 
 #include <stdexcept>
+#include <string>
+#include <utility>
 
 namespace dbconnector {
 namespace table_scan {
@@ -12,7 +14,7 @@ protected:
 public:
 	TableScanException() = default;
 
-	TableScanException(const std::string &message) : message(message.data(), message.length()) {
+	TableScanException(std::string message) : message(std::move(message)) {
 	}
 
 	virtual const char *what() const noexcept {

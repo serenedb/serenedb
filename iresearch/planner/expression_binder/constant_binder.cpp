@@ -1,6 +1,8 @@
 #include "iresearch/planner/expression_binder/constant_binder.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 ConstantBinder::ConstantBinder(Binder &binder, ClientContext &context, string clause)
@@ -19,21 +21,21 @@ BindResult ConstantBinder::BindExpression(unique_ptr<ParsedExpression> &expr_ptr
 				return BindExpression(expr_ptr, depth, root_expression);
 			}
 		}
-		throw BinderException::Unsupported(expr, clause + " cannot contain column names");
+		throw BinderException::Unsupported(expr, absl::StrCat(clause, " cannot contain column names"));
 	}
 	case ExpressionClass::SUBQUERY:
-		throw BinderException(clause + " cannot contain subqueries");
+		throw BinderException(absl::StrCat(clause, " cannot contain subqueries"));
 	case ExpressionClass::DEFAULT:
-		return BindUnsupportedExpression(expr, depth, clause + " cannot contain DEFAULT clause");
+		return BindUnsupportedExpression(expr, depth, absl::StrCat(clause, " cannot contain DEFAULT clause"));
 	case ExpressionClass::WINDOW:
-		return BindUnsupportedExpression(expr, depth, clause + " cannot contain window functions!");
+		return BindUnsupportedExpression(expr, depth, absl::StrCat(clause, " cannot contain window functions!"));
 	default:
 		return ExpressionBinder::BindExpression(expr_ptr, depth);
 	}
 }
 
 string ConstantBinder::UnsupportedAggregateMessage() {
-	return clause + " cannot contain aggregates!";
+	return absl::StrCat(clause, " cannot contain aggregates!");
 }
 
 } // namespace duckdb

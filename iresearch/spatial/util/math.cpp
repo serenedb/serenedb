@@ -1,5 +1,8 @@
 #include "iresearch/spatial/util/math.hpp"
-#include "iresearch/common/string_util.hpp"
+#include "iresearch/common/assert.hpp"
+
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_format.h>
 
 #include <charconv>
 
@@ -70,7 +73,7 @@ static string FormatTrimmed(double d, int32_t precision) {
 	if (d == 0) {
 		d = 0;
 	}
-	auto str = StringUtil::Format(StringUtil::Format("%%.%df", precision), d);
+	auto str = absl::StrFormat("%.*f", precision, d);
 	const auto dot = str.find('.');
 	if (dot == string::npos) {
 		return str;
@@ -84,9 +87,9 @@ static string FormatTrimmed(double d, int32_t precision) {
 }
 
 void MathUtil::format_coord(double x, double y, vector<char> &buffer, int32_t precision) {
-	D_ASSERT(precision >= 0 && precision <= 15);
-	const auto str = FormatTrimmed(x, precision) + " " + FormatTrimmed(y, precision);
-	buffer.insert(buffer.end(), str.c_str(), str.c_str() + str.size());
+	format_coord(x, buffer, precision);
+	buffer.push_back(' ');
+	format_coord(y, buffer, precision);
 }
 
 void MathUtil::format_coord(double d, vector<char> &buffer, int32_t precision) {
@@ -101,12 +104,12 @@ static string FormatShortest(double d) {
 	}
 	char buf[64];
 	const auto res = std::to_chars(buf, buf + sizeof(buf), d);
-	string str(buf, res.ptr);
+	const std::string_view str(buf, res.ptr - buf);
 	const auto dot = str.find('.');
-	if (dot != string::npos && str.find('e') == string::npos && str.size() - dot - 1 > 15) {
+	if (dot != std::string_view::npos && str.find('e') == std::string_view::npos && str.size() - dot - 1 > 15) {
 		return FormatTrimmed(d, 15);
 	}
-	return str;
+	return string(str);
 }
 
 string MathUtil::format_coord(double d) {
@@ -114,15 +117,15 @@ string MathUtil::format_coord(double d) {
 }
 
 string MathUtil::format_coord(double x, double y) {
-	return FormatShortest(x) + " " + FormatShortest(y);
+	return absl::StrCat(FormatShortest(x), " ", FormatShortest(y));
 }
 
 string MathUtil::format_coord(double x, double y, double zm) {
-	return FormatShortest(x) + " " + FormatShortest(y) + " " + FormatShortest(zm);
+	return absl::StrCat(FormatShortest(x), " ", FormatShortest(y), " ", FormatShortest(zm));
 }
 
 string MathUtil::format_coord(double x, double y, double z, double m) {
-	return FormatShortest(x) + " " + FormatShortest(y) + " " + FormatShortest(z) + " " + FormatShortest(m);
+	return absl::StrCat(FormatShortest(x), " ", FormatShortest(y), " ", FormatShortest(z), " ", FormatShortest(m));
 }
 
 #endif

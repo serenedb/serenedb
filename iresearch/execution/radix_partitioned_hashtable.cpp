@@ -17,6 +17,7 @@
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/common/type_visitor.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
 
 namespace duckdb {
@@ -1638,8 +1639,8 @@ void RadixHTLocalSourceState::Finalize(RadixHTGlobalSinkState &sink, RadixHTGlob
 	partition.combine_chunk_count = partition.data->ChunkCount();
 	const auto in_place =
 	    !imports_states &&
-	    std::none_of(sink.radix_ht.GetLayout().GetTypes().begin(), sink.radix_ht.GetLayout().GetTypes().end(),
-	                 [](const LogicalType &type) { return TypeVisitor::Contains(type, LogicalTypeId::ARRAY); });
+	    absl::c_none_of(sink.radix_ht.GetLayout().GetTypes(),
+	                    [](const LogicalType &type) { return TypeVisitor::Contains(type, LogicalTypeId::ARRAY); });
 	partition.combined_in_place = in_place;
 	if (in_place && slice_bits != 0) {
 		partition.group_count =

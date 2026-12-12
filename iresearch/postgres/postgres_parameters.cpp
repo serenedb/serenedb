@@ -5,9 +5,9 @@
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 
+#include <absl/strings/strip.h>
+#include <fast_float/fast_float.h>
 #include <libpq-fe.h>
-
-#include <cstdio>
 
 #include "iresearch/postgres/postgres_conversion.hpp"
 #include "iresearch/postgres/postgres_type_oids.hpp"
@@ -102,6 +102,18 @@ static void PutBe64(vector<char> &buf, uint64_t v) {
 	buf.insert(buf.end(), p, p + sizeof(v));
 }
 
+static bool ParseTidText(std::string_view text, int64_t &block, int64_t &offset) {
+	constexpr fast_float::parse_options syntax {fast_float::chars_format::allow_leading_plus |
+	                                            fast_float::chars_format::skip_white_space};
+	if (!absl::ConsumePrefix(&text, "(")) {
+		return false;
+	}
+	const auto *end = text.data() + text.size();
+	const auto block_end = fast_float::from_chars_advanced(text.data(), end, block, syntax);
+	return block_end.ec == std::errc {} && block_end.ptr != end && *block_end.ptr == ',' &&
+	       fast_float::from_chars_advanced(block_end.ptr + 1, end, offset, syntax).ec == std::errc {};
+}
+
 // One element in the array's binary payload: int32 byte length, then the
 // element's binary wire encoding. The child value is cast to the element
 // type first, so any duckdb list child type postgres can hold round-trips.
@@ -142,13 +154,15 @@ static void EncodeArrayElem(vector<char> &buf, Oid elem_oid, const Value &v) {
 	case TEXTOID:
 	case VARCHAROID:
 	case BPCHAROID: {
-		const string s = StringValue::Get(v.DefaultCastAs(LogicalType::VARCHAR));
+		const auto text = v.DefaultCastAs(LogicalType::VARCHAR);
+		const auto &s = StringValue::Get(text);
 		PutBe32(buf, static_cast<uint32_t>(s.size()));
 		buf.insert(buf.end(), s.begin(), s.end());
 		return;
 	}
 	case BYTEAOID: {
-		const string s = StringValue::Get(v.DefaultCastAs(LogicalType::BLOB));
+		const auto blob = v.DefaultCastAs(LogicalType::BLOB);
+		const auto &s = StringValue::Get(blob);
 		PutBe32(buf, static_cast<uint32_t>(s.size()));
 		buf.insert(buf.end(), s.begin(), s.end());
 		return;
@@ -166,10 +180,11 @@ static void EncodeArrayElem(vector<char> &buf, Oid elem_oid, const Value &v) {
 			block = static_cast<uint32_t>(BigIntValue::Get(children[0].DefaultCastAs(LogicalType::BIGINT)));
 			offset = static_cast<uint16_t>(BigIntValue::Get(children[1].DefaultCastAs(LogicalType::BIGINT)));
 		} else {
-			const string s = StringValue::Get(v.DefaultCastAs(LogicalType::VARCHAR));
-			unsigned long parsed_block = 0;
-			unsigned int parsed_offset = 0;
-			if (sscanf(s.c_str(), "(%lu,%u)", &parsed_block, &parsed_offset) != 2) {
+			const auto text = v.DefaultCastAs(LogicalType::VARCHAR);
+			const auto &s = StringValue::Get(text);
+			int64_t parsed_block = 0;
+			int64_t parsed_offset = 0;
+			if (!ParseTidText(s, parsed_block, parsed_offset)) {
 				throw BinderException("Invalid tid array element: %s", s.c_str());
 			}
 			block = static_cast<uint32_t>(parsed_block);

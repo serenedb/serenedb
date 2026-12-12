@@ -10,9 +10,8 @@
 
 #include "iresearch/common/types/column/partitioned_column_data.hpp"
 #include "iresearch/common/open_file_info.hpp"
-#include "iresearch/original/std/sstream.hpp"
 
-#include <iostream>
+#include <absl/container/btree_map.h>
 
 namespace duckdb {
 struct MultiFilePushdownInfo;
@@ -30,7 +29,7 @@ public:
 
 public:
 	//! Parse a filename that follows the hive partitioning scheme
-	DUCKDB_API static std::map<string, string> Parse(const string &filename);
+	DUCKDB_API static absl::btree_map<string, string> Parse(std::string_view filename);
 	//! Prunes a list of filenames based on a set of filters, can be used by TableFunctions in the
 	//! pushdown_complex_filter function to skip files with filename-based filters. Also removes the filters that always
 	//! evaluate to true.
@@ -39,16 +38,16 @@ public:
 	                                              const HivePartitioningFilterInfo &filter_info,
 	                                              MultiFilePushdownInfo &info);
 
-	DUCKDB_API static Value GetValue(ClientContext &context, const string &key, const string &value,
+	DUCKDB_API static Value GetValue(ClientContext &context, std::string_view key, std::string_view value,
 	                                 const LogicalType &type);
 	//! Escape a hive partition key or value using URL encoding
-	DUCKDB_API static string Escape(const string &input);
+	DUCKDB_API static string Escape(std::string_view input);
 	//! Escape a non-NULL hive partition value, avoiding a collision with the NULL partition directory
-	DUCKDB_API static string EscapeValue(const string &input);
+	DUCKDB_API static string EscapeValue(std::string_view input);
 	//! Unescape a hive partition key or value encoded using URL encoding
-	DUCKDB_API static string Unescape(const string &input);
+	DUCKDB_API static string Unescape(std::string_view input);
 	//! Whether the value is a null marker when detecting Hive partition types
-	DUCKDB_API static bool IsNull(const string &input);
+	DUCKDB_API static bool IsNull(std::string_view input);
 };
 
 } // namespace duckdb

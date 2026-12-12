@@ -1,6 +1,8 @@
 #include "iresearch/duckdb.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/string_util.hpp"
@@ -11,7 +13,6 @@
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 
-#include <algorithm>
 #include <atomic>
 
 #include <clickhouse/client.h>
@@ -146,11 +147,10 @@ clickhouse::ColumnRef BuildLookupColumn(Vector &vec, idx_t count) {
 		for (idx_t i = 0; i < count; i++) {
 			idx_t idx;
 			if (!valid(i, idx)) {
-				col->Append(string());
+				col->Append(std::string_view());
 				continue;
 			}
-			const auto str = UnifiedVectorFormat::GetData<string_t>(fmt)[idx];
-			col->Append(string(str.GetData(), str.GetSize()));
+			col->Append(UnifiedVectorFormat::GetData<string_t>(fmt)[idx].AsView());
 		}
 		return wrap(std::move(col));
 	}
@@ -246,7 +246,7 @@ bool ClickHouseBindData::ColumnPushdownUnsafe(idx_t col) const {
 	if (col < stringified.size() && stringified[col]) {
 		return true;
 	}
-	const auto ch_type = col < clickhouse_types.size() ? clickhouse_types[col] : string();
+	const auto ch_type = col < clickhouse_types.size() ? clickhouse_types[col] : std::string_view {};
 	return ClickHouseComparisonUnsafe(types[col], ch_type);
 }
 
@@ -336,9 +336,8 @@ void ClickHouseDiscoverColumns(ClientContext &context, ClickHouseConnection &con
 			continue;
 		}
 		for (idx_t row = 0; row < block->GetRowCount(); row++) {
-			string col_name(name_col->At(row));
+			names.emplace_back(name_col->At(row));
 			string col_type(type_col->At(row));
-			names.push_back(col_name);
 			LogicalType logical_type;
 			bool needs_to_string = false;
 			try {
@@ -356,8 +355,8 @@ void ClickHouseDiscoverColumns(ClientContext &context, ClickHouseConnection &con
 				logical_type = LogicalType::BLOB;
 			}
 			stringified.push_back(needs_to_string);
-			clickhouse_types.push_back(col_type);
-			return_types.push_back(logical_type);
+			clickhouse_types.push_back(std::move(col_type));
+			return_types.push_back(std::move(logical_type));
 		}
 	}
 }
@@ -372,8 +371,8 @@ static unique_ptr<FunctionData> ClickHouseBind(ClientContext &context, TableFunc
 	bind_data->database = input.inputs[1].GetValue<string>();
 	bind_data->table = input.inputs[2].GetValue<string>();
 
-	auto describe_sql = StringUtil::Format("DESCRIBE TABLE %s.%s", ClickHouseQuoteIdentifier(bind_data->database),
-	                                       ClickHouseQuoteIdentifier(bind_data->table));
+	auto describe_sql = absl::StrCat("DESCRIBE TABLE ", ClickHouseQuoteIdentifier(bind_data->database), ".",
+	                                 ClickHouseQuoteIdentifier(bind_data->table));
 
 	Value binary_setting;
 	bool binary_as_blob =
@@ -386,10 +385,9 @@ static unique_ptr<FunctionData> ClickHouseBind(ClientContext &context, TableFunc
 		// (clickhouse_table_entry): without it an ad-hoc clickhouse_scan reports ~1
 		// row and joins plan badly. Stats-only -- a failure must never fail the bind.
 		try {
-			string count_sql =
-			    "SELECT ifNull(total_rows, 0), total_rows IS NOT NULL FROM system.tables WHERE database = " +
-			    ClickHouseStringLiteral(bind_data->database) +
-			    " AND name = " + ClickHouseStringLiteral(bind_data->table);
+			string count_sql = absl::StrCat(
+			    "SELECT ifNull(total_rows, 0), total_rows IS NOT NULL FROM system.tables WHERE database = ",
+			    ClickHouseStringLiteral(bind_data->database), " AND name = ", ClickHouseStringLiteral(bind_data->table));
 			connection.Select(context, count_sql, [&](const clickhouse::Block &block) {
 				if (block.GetColumnCount() < 2 || block.GetRowCount() == 0) {
 					return;
@@ -418,56 +416,44 @@ static unique_ptr<FunctionData> ClickHouseBind(ClientContext &context, TableFunc
 
 static string BuildScanSQL(const ClickHouseBindData &bind_data, const vector<column_t> &column_ids,
                            optional_ptr<TableFilterSet> filters, bool filter_pushdown, vector<idx_t> &inexact_filters) {
-	string col_names;
-	for (auto &column_id : column_ids) {
-		if (!col_names.empty()) {
-			col_names += ", ";
-		}
+	auto col_names = absl::StrJoin(column_ids, ", ", [&](string *out, column_t column_id) {
 		if (column_id == COLUMN_IDENTIFIER_ROW_ID) {
 			if (bind_data.rowid_column.empty()) {
-				col_names += "NULL";
+				out->append("NULL");
 			} else {
-				col_names += "toInt64(" + ClickHouseQuoteIdentifier(bind_data.rowid_column) + ")";
+				absl::StrAppend(out, "toInt64(", ClickHouseQuoteIdentifier(bind_data.rowid_column), ")");
 			}
+		} else if (column_id < bind_data.stringified.size() && bind_data.stringified[column_id]) {
+			// Unmapped column type surfaced as VARCHAR: project its text form so the
+			// wire carries a plain String.
+			absl::StrAppend(out, "toString(", ClickHouseQuoteIdentifier(bind_data.names[column_id]), ")");
 		} else {
-			auto quoted = ClickHouseQuoteIdentifier(bind_data.names[column_id]);
-			if (column_id < bind_data.stringified.size() && bind_data.stringified[column_id]) {
-				// Unmapped column type surfaced as VARCHAR: project its text form so the
-				// wire carries a plain String.
-				col_names += "toString(" + quoted + ")";
-			} else {
-				col_names += quoted;
-			}
+			absl::StrAppend(out, ClickHouseQuoteIdentifier(bind_data.names[column_id]));
 		}
-	}
+	});
 	if (col_names.empty()) {
 		col_names = "NULL";
 	}
 
-	string query;
-	if (bind_data.from_query) {
-		query = StringUtil::Format("SELECT %s FROM (%s)", col_names, bind_data.sql);
-	} else {
-		query = StringUtil::Format("SELECT %s FROM %s.%s", col_names, ClickHouseQuoteIdentifier(bind_data.database),
-		                           ClickHouseQuoteIdentifier(bind_data.table));
-	}
-
+	string filter_string;
 	if (filter_pushdown && filters) {
-		auto filter_string =
-		    ClickHouseFilterPushdown::TransformFilters(column_ids, filters, bind_data, inexact_filters);
-		if (!filter_string.empty()) {
-			// WHERE only: ClickHouse's optimize_move_to_prewhere (on by default)
-			// moves it to PREWHERE server-side on MergeTree (verified to yield the
-			// identical Prewhere plan), and WHERE is legal on every engine whereas
-			// PREWHERE is not.
-			query += " WHERE " + filter_string;
-		}
+		filter_string = ClickHouseFilterPushdown::TransformFilters(column_ids, filters, bind_data, inexact_filters);
 	}
+	// WHERE only: ClickHouse's optimize_move_to_prewhere (on by default)
+	// moves it to PREWHERE server-side on MergeTree (verified to yield the
+	// identical Prewhere plan), and WHERE is legal on every engine whereas
+	// PREWHERE is not.
+	const std::string_view where = filter_string.empty() ? "" : " WHERE ";
 	// ORDER BY / LIMIT clauses the optimizer proved safe to push (see
 	// ClickHouseOptimizer; the folded plan node was removed).
-	query += bind_data.order_by_and_limit.order_by_clause;
-	query += bind_data.order_by_and_limit.limit_clause;
-	return query;
+	const auto &pushed = bind_data.order_by_and_limit;
+	if (bind_data.from_query) {
+		return absl::StrCat("SELECT ", col_names, " FROM (", bind_data.sql, ")", where, filter_string,
+		                    pushed.order_by_clause, pushed.limit_clause);
+	}
+	return absl::StrCat("SELECT ", col_names, " FROM ", ClickHouseQuoteIdentifier(bind_data.database), ".",
+	                    ClickHouseQuoteIdentifier(bind_data.table), where, filter_string, pushed.order_by_clause,
+	                    pushed.limit_clause);
 }
 
 static unique_ptr<GlobalTableFunctionState>
@@ -484,7 +470,7 @@ ClickHouseInitGlobalStateInternal(ClientContext &context, TableFunctionInitInput
 		vector<unique_ptr<Expression>> conjuncts;
 		for (auto &entry : *input.filters) {
 			auto proj_idx = entry.GetIndex();
-			if (std::find(inexact_filters.begin(), inexact_filters.end(), proj_idx) == inexact_filters.end()) {
+			if (!absl::c_linear_search(inexact_filters, proj_idx)) {
 				continue;
 			}
 			auto column_id = input.column_ids[proj_idx];
@@ -769,11 +755,11 @@ static InsertionOrderPreservingMap<string> ClickHouseScanToString(TableFunctionT
 	}
 	auto &bind_data = input.bind_data->Cast<ClickHouseBindData>();
 	if (!bind_data.from_query) {
-		result["Table"] = bind_data.database + "." + bind_data.table;
+		result["Table"] = absl::StrCat(bind_data.database, ".", bind_data.table);
 	}
-	auto trim_leading = [](const string &s) {
+	auto trim_leading = [](std::string_view s) {
 		auto pos = s.find_first_not_of(' ');
-		return pos == string::npos ? s : s.substr(pos);
+		return pos == std::string_view::npos ? s : s.substr(pos);
 	};
 	if (!bind_data.order_by_and_limit.order_by_clause.empty()) {
 		result["Pushed Order"] = trim_leading(bind_data.order_by_and_limit.order_by_clause);

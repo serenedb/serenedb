@@ -22,11 +22,11 @@ struct PragmaFunctions {
 	static void RegisterFunction(BuiltinFunctions &set);
 };
 
-string PragmaShowTables(ClientContext &context, const string &catalog = "", const string &schema = "",
+string PragmaShowTables(ClientContext &context, std::string_view catalog = {}, std::string_view schema = {},
                         optional_idx schema_oid = optional_idx());
 string PragmaShowTablesExpanded(ClientContext &context);
 string PragmaShowDatabases(ClientContext &context);
 string PragmaShowVariables(ClientContext &context);
-string PragmaShow(const string &table_name);
+string PragmaShow(std::string_view table_name);
 
 } // namespace duckdb

@@ -28,6 +28,8 @@
 #include "iresearch/iceberg/core/metadata/iceberg_table_metadata.hpp"
 #include "iresearch/iceberg/iceberg_options.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 //! Equality-delete write helpers. The functions defined here are only invoked when the
@@ -395,8 +397,8 @@ void IcebergDelete::WriteEqualityDeleteFile(ClientContext &context, IcebergDelet
 
 	auto &fs = FileSystem::GetFileSystem(context);
 	auto data_path = table.table_info.table_metadata.GetDataPath(fs);
-	string delete_filename = UUID::ToString(UUID::GenerateRandomUUID()) + "-equality-deletes.parquet";
-	string delete_file_path = fs.JoinPath(data_path, delete_filename);
+	string delete_file_path =
+	    fs.JoinPath(data_path, absl::StrCat(UUID::ToString(UUID::GenerateRandomUUID()), "-equality-deletes.parquet"));
 
 	auto info = make_uniq<CopyInfo>();
 	info->file_path = delete_file_path;

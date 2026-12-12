@@ -13,6 +13,8 @@
 #include "iresearch/planner/expression_iterator.hpp"
 
 #include <absl/cleanup/cleanup.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 
 namespace duckdb {
 
@@ -230,9 +232,9 @@ BindResult ExpressionBinder::BindExpression(LambdaExpression &expr, idx_t depth,
 	}
 
 	// base table alias
-	auto table_alias = StringUtil::Join(column_aliases, ", ");
+	auto table_alias = absl::StrJoin(column_aliases, ", ");
 	if (column_aliases.size() > 1) {
-		table_alias = "(" + table_alias + ")";
+		table_alias = absl::StrCat("(", table_alias, ")");
 	}
 
 	// create a lambda binding and push it to the lambda bindings vector

@@ -13,6 +13,9 @@
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/storage/temporary_memory_manager.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 Sort::Sort(ClientContext &client_context_p, const vector<BoundOrderByNode> &orders,
@@ -22,8 +25,11 @@ Sort::Sort(ClientContext &client_context_p, const vector<BoundOrderByNode> &orde
 	// Convert orders to a single "create_sort_key" expression (and corresponding "decode_sort_key")
 	FunctionBinder binder(client_context);
 	vector<unique_ptr<Expression>> create_children;
+	create_children.reserve(orders.size() * 2);
 	child_list_t<LogicalType> decode_columns;
+	decode_columns.reserve(orders.size());
 	vector<OrderModifiers> decode_modifiers;
+	decode_modifiers.reserve(orders.size());
 	for (idx_t col_idx = 0; col_idx < orders.size(); col_idx++) {
 		const auto &order = orders[col_idx];
 		const auto order_modifier = order.GetOrderModifier();
@@ -33,7 +39,7 @@ Sort::Sort(ClientContext &client_context_p, const vector<BoundOrderByNode> &orde
 		create_children.emplace_back(make_uniq<BoundConstantExpression>(Value(order_modifier)));
 
 		// Decode: bind field types directly and use the same modifiers as the encoder
-		decode_columns.emplace_back(StringUtil::Format("c%llu", col_idx), order.expression->GetReturnType());
+		decode_columns.emplace_back(absl::StrCat("c", col_idx), order.expression->GetReturnType());
 		decode_modifiers.push_back(OrderModifiers::Parse(order_modifier));
 	}
 
@@ -87,13 +93,12 @@ Sort::Sort(ClientContext &client_context_p, const vector<BoundOrderByNode> &orde
 	payload_layout->Initialize(payload_types, TupleDataValidityType::CAN_HAVE_NULL_VALUES);
 
 	// Sort the output projection columns so we're gathering the columns in order
-	std::sort(output_projection_columns.begin(), output_projection_columns.end(),
-	          [](const SortProjectionColumn &lhs, const SortProjectionColumn &rhs) {
-		          if (lhs.is_payload == rhs.is_payload) {
-			          return lhs.layout_col_idx < rhs.layout_col_idx;
-		          }
-		          return lhs.is_payload < rhs.is_payload;
-	          });
+	absl::c_sort(output_projection_columns, [](const SortProjectionColumn &lhs, const SortProjectionColumn &rhs) {
+		if (lhs.is_payload == rhs.is_payload) {
+			return lhs.layout_col_idx < rhs.layout_col_idx;
+		}
+		return lhs.is_payload < rhs.is_payload;
+	});
 
 	// Finally, initialize the key layout (now that we know whether we have a payload)
 	key_layout->Initialize(orders, create_sort_key->GetReturnType(), !payload_types.empty());

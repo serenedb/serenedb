@@ -49,7 +49,7 @@ Matcher &MatcherFactory::CreateMatcher(const PEGExpression &expression, const st
                                        vector<reference<Matcher>> &parameters) {
 	switch (expression.type) {
 	case PEGExpression::Type::LITERAL:
-		return Keyword(expression.text.GetString());
+		return Keyword(expression.text.AsView());
 	case PEGExpression::Type::REFERENCE: {
 		auto parameter = parameter_map.find(expression.text);
 		if (parameter != parameter_map.end()) {
@@ -64,7 +64,7 @@ Matcher &MatcherFactory::CreateMatcher(const PEGExpression &expression, const st
 	}
 	case PEGExpression::Type::FUNCTION_CALL: {
 		if (expression.children.size() != 1) {
-			throw InternalException("Function call '%s' expected a single argument", expression.text.GetString());
+			throw InternalException("Function call '%s' expected a single argument", expression.text.AsView());
 		}
 		vector<reference<Matcher>> function_parameters;
 		function_parameters.push_back(CreateMatcher(expression.children[0], parameter_map, parameters));
@@ -107,7 +107,7 @@ Matcher &MatcherFactory::CreateMatcher(const PEGExpression &expression, const st
 	}
 }
 
-optional_ptr<const CompiledGrammarRule> MatcherFactory::GetRule(const string &rule_name) const {
+optional_ptr<const CompiledGrammarRule> MatcherFactory::GetRule(std::string_view rule_name) const {
 	auto entry = rules.find(rule_name);
 	if (entry == rules.end()) {
 		return nullptr;
@@ -136,7 +136,7 @@ Matcher &MatcherFactory::CreateMatcher(string_t rule_name, vector<reference<Matc
 	if (!is_function_call) {
 		if (matcher_entry == matchers.end()) {
 			throw InvalidConfigurationException("Recipe references rule %s, which doesn't exist in the grammar",
-			                                    rule_name.GetString());
+			                                    rule_name.AsView());
 		}
 		if (!construction_state.Begin(rule_name)) {
 			//! Already constructed, return the cached matcher
@@ -150,10 +150,10 @@ Matcher &MatcherFactory::CreateMatcher(string_t rule_name, vector<reference<Matc
 
 	// fill the matcher from the given set of rules
 	// look up the rule
-	auto entry = grammar.rules.find(rule_name.GetString());
+	auto entry = grammar.rules.find(rule_name.AsView());
 	if (entry == grammar.rules.end()) {
 		throw InvalidConfigurationException("Failed to create matcher for rule %s - rule is missing",
-		                                    rule_name.GetString());
+		                                    rule_name.AsView());
 	}
 	auto &rule = entry->second->recipe;
 	if (rule.parameters.size() > 1) {
@@ -161,7 +161,7 @@ Matcher &MatcherFactory::CreateMatcher(string_t rule_name, vector<reference<Matc
 	}
 	if (parameters.size() != rule.parameters.size()) {
 		throw InvalidConfigurationException("Parameter count mismatch (rule %s expected %d parameters but got %d)",
-		                                    rule_name.GetString(), rule.parameters.size(), parameters.size());
+		                                    rule_name.AsView(), rule.parameters.size(), parameters.size());
 	}
 	auto &expression_matcher = CreateMatcher(rule.expression, rule.parameters, parameters);
 	if (rule.expression.type == PEGExpression::Type::SEQUENCE) {
@@ -170,10 +170,10 @@ Matcher &MatcherFactory::CreateMatcher(string_t rule_name, vector<reference<Matc
 		matcher.matchers.push_back(expression_matcher);
 	}
 
-	auto rule_name_str = rule_name.GetString();
-	auto rule_p = GetRule(rule_name_str);
+	auto rule_p = GetRule(rule_name.AsView());
 	if (!rule_p) {
-		throw InvalidInputException("Failed to compile rule '%s', no registered data exists for it", rule_name_str);
+		throw InvalidInputException("Failed to compile rule '%s', no registered data exists for it",
+		                            rule_name.AsView());
 	}
 	auto &compiled_rule = *rule_p;
 
@@ -324,7 +324,7 @@ unique_ptr<RepeatMatcher> MatcherFactory::CreateRepeat(Matcher &matcher) const {
 	return result;
 }
 
-KeywordMatcher &MatcherFactory::Keyword(const string &keyword) const {
+KeywordMatcher &MatcherFactory::Keyword(std::string_view keyword) const {
 	auto it = keywords.find(keyword);
 	if (it != keywords.end()) {
 		return it->second;
@@ -337,7 +337,7 @@ KeywordMatcher &MatcherFactory::Keyword(const string &keyword) const {
 	} else {
 		info.emplace(0, ' ');
 	}
-	auto &result = allocator.Allocate(CreateKeyword(keyword, *info)).Cast<KeywordMatcher>();
+	auto &result = allocator.Allocate(CreateKeyword(string(keyword), *info)).Cast<KeywordMatcher>();
 	keywords.emplace(keyword, result);
 	return result;
 }

@@ -9,6 +9,12 @@
 #include "iresearch/iceberg/catalog/rest/api/iceberg_create_table_request.hpp"
 #include "iresearch/iceberg/iceberg_options.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+#include <absl/strings/str_split.h>
+#include <absl/strings/strip.h>
+
 namespace duckdb {
 
 optional_ptr<const IcebergColumnDefinition> IcebergTableMetadataSchemas::FindColumnByFieldId(int32_t field_id) const {
@@ -147,7 +153,7 @@ const IcebergSortOrder &IcebergTableMetadata::GetLatestSortOrder() const {
 optional_ptr<const IcebergSnapshot> IcebergTableMetadata::GetSnapshotById(int64_t snapshot_id) const {
 	auto snapshot = FindSnapshotByIdInternal(snapshot_id);
 	if (!snapshot) {
-		throw InvalidConfigurationException("Could not find snapshot with id " + to_string(snapshot_id));
+		throw InvalidConfigurationException(absl::StrCat("Could not find snapshot with id ", snapshot_id));
 	}
 	return snapshot;
 }
@@ -188,10 +194,13 @@ static string GenerateMetaDataUrl(FileSystem &fs, const string &meta_path, strin
 	if (options.metadata_compression_codec == "gzip") {
 		compression_suffix = ".gz";
 	}
-	auto version_name_formats = StringUtil::Split(options.version_name_format, ',');
+	vector<std::string_view> version_name_formats;
+	if (!options.version_name_format.empty()) {
+		version_name_formats = absl::StrSplit(absl::StripSuffix(options.version_name_format, ","), ',');
+	}
 	vector<string> tried_paths;
 	ErrorData refused;
-	for (auto try_format : version_name_formats) {
+	for (const auto try_format : version_name_formats) {
 		url = fs.JoinPath(meta_path, StringUtil::Format(try_format, table_version, compression_suffix));
 		tried_paths.push_back(url);
 		ErrorData error;
@@ -210,29 +219,18 @@ static string GenerateMetaDataUrl(FileSystem &fs, const string &meta_path, strin
 		}
 	}
 
-	string error;
-	error = StringUtil::Format("Iceberg metadata file not found for table version '%s' using '%s' compression and "
-	                           "format(s): '%s', tried paths:\n",
-	                           table_version, options.metadata_compression_codec, options.version_name_format);
-	error += StringUtil::Join(tried_paths, "\n");
+	auto error = absl::StrCat("Iceberg metadata file not found for table version '", table_version, "' using '",
+	                          options.metadata_compression_codec, "' compression and format(s): '",
+	                          options.version_name_format, "', tried paths:\n", absl::StrJoin(tried_paths, "\n"));
 	if (refused.HasError()) {
-		refused.Throw(error + "\n");
+		refused.Throw(absl::StrCat(error, "\n"));
 	}
 	throw InvalidConfigurationException(error);
 }
 
 string IcebergTableMetadata::GetTableVersionFromHint(const string &meta_path, FileSystem &fs,
                                                      string version_file = DEFAULT_VERSION_HINT_FILE) {
-	auto version_file_path = fs.JoinPath(meta_path, version_file);
-	auto version_file_content = IcebergUtils::FileToString(version_file_path, fs);
-
-	try {
-		return version_file_content;
-	} catch (std::invalid_argument &e) {
-		throw InvalidConfigurationException("Iceberg version hint file contains invalid value");
-	} catch (std::out_of_range &e) {
-		throw InvalidConfigurationException("Iceberg version hint file contains invalid value");
-	}
+	return IcebergUtils::FileToString(fs.JoinPath(meta_path, version_file), fs);
 }
 
 bool IcebergTableMetadata::UnsafeVersionGuessingEnabled(ClientContext &context) {
@@ -253,7 +251,11 @@ string IcebergTableMetadata::GuessTableVersion(const string &meta_path, FileSyst
 		compression_suffix = ".gz";
 	}
 
-	for (auto try_format : StringUtil::Split(version_format, ',')) {
+	vector<std::string_view> version_formats;
+	if (!version_format.empty()) {
+		version_formats = absl::StrSplit(absl::StripSuffix(version_format, ","), ',');
+	}
+	for (const auto try_format : version_formats) {
 		auto glob_pattern = StringUtil::Format(try_format, version_pattern, compression_suffix);
 
 		auto found_versions = fs.Glob(fs.JoinPath(meta_path, glob_pattern));
@@ -275,11 +277,10 @@ string IcebergTableMetadata::PickTableVersion(vector<OpenFileInfo> &found_metada
 	// TODO: Different "table_version" strings could customize this
 	// For now: just sort the versions and take the largest
 	if (!found_metadata.empty()) {
-		std::sort(found_metadata.begin(), found_metadata.end(),
-		          [](const OpenFileInfo &a, const OpenFileInfo &b) { return a.path < b.path; });
+		absl::c_sort(found_metadata, [](const OpenFileInfo &a, const OpenFileInfo &b) { return a.path < b.path; });
 		return found_metadata.back().path;
 	} else {
-		return string();
+		return {};
 	}
 }
 
@@ -424,10 +425,10 @@ IcebergTableMetadata IcebergTableMetadata::FromTableMetadata(const rest_api_obje
 		for (auto &entry : table_metadata.snapshot_log->value) {
 			res.snapshot_log.emplace_back(entry.snapshot_id, entry.timestamp_ms);
 		}
-		std::sort(res.snapshot_log.begin(), res.snapshot_log.end(),
-		          [](const pair<int64_t, timestamp_ms_t> &a, const pair<int64_t, timestamp_ms_t> &b) {
-			          return a.second < b.second;
-		          });
+		absl::c_sort(res.snapshot_log,
+		             [](const pair<int64_t, timestamp_ms_t> &a, const pair<int64_t, timestamp_ms_t> &b) {
+			             return a.second < b.second;
+		             });
 	}
 	if (table_metadata.partition_specs) {
 		for (auto &spec : *table_metadata.partition_specs) {

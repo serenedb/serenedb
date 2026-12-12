@@ -5,6 +5,8 @@
 #include "iresearch/parser/parsed_data/create_table_info.hpp"
 #include "iresearch/planner/binder.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 LogicalDelete::LogicalDelete(TableCatalogEntry &table, TableIndex table_index)
@@ -53,7 +55,7 @@ void LogicalDelete::ResolveTypes() {
 string LogicalDelete::GetName() const {
 #ifdef DEBUG
 	if (DBConfigOptions::debug_print_bindings) {
-		return LogicalOperator::GetName() + StringUtil::Format(" #%llu", table_index.index);
+		return absl::StrCat(LogicalOperator::GetName(), " #", table_index.index);
 	}
 #endif
 	return LogicalOperator::GetName();

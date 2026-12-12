@@ -78,7 +78,7 @@ void CurrentSettingDynamic(DataChunk &args, ExpressionState &state, Vector &resu
 			writer.WriteNull();
 			continue;
 		}
-		Identifier key(entry.GetValue().GetString());
+		Identifier key(entry.GetValue().AsView());
 		Value val;
 		if (!FunctionSetting(function_path, key, val) && !context.TryGetCurrentSetting(role, key, val)) {
 			throw Catalog::UnrecognizedConfigurationError(context, key);

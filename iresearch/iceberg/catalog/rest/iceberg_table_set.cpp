@@ -31,6 +31,8 @@
 #include "iresearch/iceberg/catalog/rest/transaction/iceberg_transaction_update.hpp"
 #include "iresearch/iceberg/iceberg_options.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 IcebergTableSet::IcebergTableSet(IcebergSchemaEntry &schema) : schema(schema), catalog(schema.ParentCatalog()) {
@@ -84,9 +86,9 @@ bool IcebergTableSet::ApplyLoadResult(ClientContext &context, IcebergTable &tabl
 		}
 		// surface all other errror messages. Not found will be returned as a catalog exception
 		// User should not if they do not have permission or if they are not authorized (or 500)
-		throw HTTPException(
-		    StringUtil::Format("GetTableInformation endpoint returned response code %s with message \"%s\"",
-		                       magic_enum::enum_name(get_table_result.status_), get_table_result.error_->_error.message));
+		throw HTTPException(absl::StrCat("GetTableInformation endpoint returned response code ",
+		                                 magic_enum::enum_name(get_table_result.status_), " with message \"",
+		                                 get_table_result.error_->_error.message, "\""));
 	}
 	auto &load_table_result = *get_table_result.result_;
 	table.InitializeFromCatalogResponse(context, load_table_result);
@@ -110,8 +112,8 @@ struct PendingTableLoad {
 };
 
 void WarnTableLoadFailure(ClientContext &context, IcebergTable &table, const ErrorData &error) {
-	context.WarnUser(StringUtil::Format("Could not resolve the columns of Iceberg table '%s' while listing: %s",
-	                                    table.GetTableKey(), error.RawMessage()));
+	context.WarnUser(absl::StrCat("Could not resolve the columns of Iceberg table '", table.GetTableKey(),
+	                              "' while listing: ", error.RawMessage()));
 }
 
 } // namespace
@@ -384,9 +386,9 @@ IcebergTable &IcebergTableSet::CreateNewEntry(ClientContext &context, IcebergCat
 		schema.LoadProperties(context);
 		auto ns_location_it = schema.schema_info.properties.find("location");
 		if (ns_location_it != schema.schema_info.properties.end() && !ns_location_it->second.empty()) {
-			location = ns_location_it->second;
-			StringUtil::RTrim(location, "/");
-			location += "/" + info.GetTableName().GetIdentifierName();
+			const std::string_view ns_location = ns_location_it->second;
+			location = absl::StrCat(ns_location.substr(0, ns_location.find_last_not_of('/') + 1), "/",
+			                        info.GetTableName().GetIdentifierName());
 		}
 	}
 
@@ -618,9 +620,9 @@ optional_ptr<CatalogEntry> IcebergTableSet::ApplyViewLoadResult(ClientContext &c
 			return nullptr;
 		}
 		// 401 / 403 / 500 / etc. — surface the real error rather than silently masking it as "not found".
-		throw HTTPException(StringUtil::Format("GetView endpoint returned response code %s with message \"%s\"",
-		                                       magic_enum::enum_name(get_view_result.status_),
-		                                       get_view_result.error_->_error.message));
+		throw HTTPException(absl::StrCat("GetView endpoint returned response code ",
+		                                 magic_enum::enum_name(get_view_result.status_), " with message \"",
+		                                 get_view_result.error_->_error.message, "\""));
 	}
 	auto &load_result = *get_view_result.result_;
 
@@ -661,7 +663,7 @@ optional_ptr<CatalogEntry> IcebergTableSet::ApplyViewLoadResult(ClientContext &c
 			parser.ParseQuery(view_sql);
 		} catch (const ParserException &ex) {
 			const auto parser_error = ErrorData(ex).RawMessage();
-			unsupported_reason = "its SQL cannot be parsed: " + parser_error;
+			unsupported_reason = absl::StrCat("its SQL cannot be parsed: ", parser_error);
 			DUCKDB_LOG_DEBUG(context, "View '%s' SQL could not be parsed: %s", view_name, parser_error);
 		}
 		if (unsupported_reason.empty()) {

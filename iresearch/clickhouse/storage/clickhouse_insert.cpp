@@ -1,4 +1,7 @@
 #include "iresearch/clickhouse/storage/clickhouse_insert.hpp"
+
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/clickhouse/storage/clickhouse_catalog.hpp"
 #include "iresearch/clickhouse/storage/clickhouse_transaction.hpp"
 #include "iresearch/clickhouse/storage/clickhouse_table_entry.hpp"
@@ -56,8 +59,8 @@ unique_ptr<GlobalSinkState> ClickHouseInsert::GetGlobalSinkState(ClientContext &
 		insert_table = &table.get_mutable()->Cast<ClickHouseTableEntry>();
 	}
 	auto result = make_uniq<ClickHouseInsertGlobalState>(*insert_table);
-	result->qualified_table =
-	    ClickHouseQuoteIdentifier(insert_table->database) + "." + ClickHouseQuoteIdentifier(insert_table->table);
+	result->qualified_table = absl::StrCat(ClickHouseQuoteIdentifier(insert_table->database), ".",
+	                                       ClickHouseQuoteIdentifier(insert_table->table));
 
 	auto &columns = insert_table->GetColumns();
 	for (idx_t col_index = 0; col_index < columns.LogicalColumnCount(); col_index++) {

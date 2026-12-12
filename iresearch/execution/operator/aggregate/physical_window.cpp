@@ -10,6 +10,10 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 //	Global sink state
@@ -492,7 +496,7 @@ void WindowGlobalSourceState::CreateTaskList() {
 		}
 		partition_blocks.emplace_back(window_hash_group->blocks, group_idx);
 	}
-	std::sort(partition_blocks.begin(), partition_blocks.end(), std::greater<PartitionBlock>());
+	absl::c_sort(partition_blocks, std::greater<PartitionBlock>());
 
 	//	Schedule the largest group on as many threads as possible
 	const auto threads = TaskScheduler::QueryThreads(client);
@@ -987,8 +991,7 @@ void WindowGlobalSourceState::FinishTask(TaskPtr task) {
 	if (++finished_hash_group->completed >= finished_hash_group->GetTaskCount()) {
 		finished_hash_group.reset();
 		//	Remove it from the active groups
-		auto &v = active_groups;
-		v.erase(std::remove(v.begin(), v.end(), group_idx), v.end());
+		std::erase(active_groups, group_idx);
 	}
 
 	//	Count the global tasks completed.
@@ -1191,14 +1194,7 @@ SourceResultType PhysicalWindow::GetDataInternal(ExecutionContext &context, Data
 
 InsertionOrderPreservingMap<string> PhysicalWindow::ParamsToString() const {
 	InsertionOrderPreservingMap<string> result;
-	string projections;
-	for (idx_t i = 0; i < select_list.size(); i++) {
-		if (i > 0) {
-			projections += "\n";
-		}
-		projections += select_list[i]->GetName();
-	}
-	result["Projections"] = projections;
+	result["Projections"] = absl::StrJoin(select_list, "\n", ExpressionNameFormatter());
 	SetEstimatedCardinality(result, estimated_cardinality);
 	return result;
 }

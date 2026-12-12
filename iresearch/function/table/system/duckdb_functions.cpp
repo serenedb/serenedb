@@ -19,6 +19,9 @@
 #include "iresearch/main/database.hpp"
 #include "iresearch/function/scalar_function.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 constexpr const char *AggregateFunctionCatalogEntry::Name;
 
@@ -130,7 +133,7 @@ unique_ptr<GlobalTableFunctionState> DuckDBFunctionsInit(ClientContext &context,
 		ExtractFunctionsFromSchema(context, schema.get(), *result);
 	};
 
-	std::sort(result->entries.begin(), result->entries.end(), [&](const ListedFunction &a, const ListedFunction &b) {
+	absl::c_sort(result->entries, [&](const ListedFunction &a, const ListedFunction &b) {
 		return (int32_t)a.entry.get().type < (int32_t)b.entry.get().type;
 	});
 	return std::move(result);
@@ -642,7 +645,7 @@ static Value GetParameterNames(CatalogEntry &entry, idx_t function_idx, Function
 			if (param_idx < function_description.parameter_names.size()) {
 				parameter_names.emplace_back(function_description.parameter_names[param_idx]);
 			} else {
-				parameter_names.emplace_back("column" + to_string(param_idx + 1));
+				parameter_names.emplace_back(absl::StrCat("column", param_idx + 1));
 			}
 		}
 	}

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/parser/peg/matcher.hpp"
 #include "iresearch/common/string.hpp"
 
@@ -25,12 +27,9 @@ public:
 	}
 
 	string ToString() const override {
-		string result = "";
+		string result;
 		for (auto &matcher : matchers) {
-			if (!result.empty()) {
-				result += " / ";
-			}
-			result += matcher.get().GetName();
+			absl::StrAppend(&result, result.empty() ? "" : " / ", matcher.get().GetName());
 		}
 		return result;
 	}

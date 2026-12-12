@@ -38,7 +38,7 @@ public:
 private:
 	static constexpr idx_t SINGLE_BYTE_LITERALS = 128;
 
-	void Register(const string &text, keyword_categories_t categories = keyword_categories_t());
+	void Register(std::string_view text, keyword_categories_t categories = keyword_categories_t());
 
 private:
 	const uint32_t cache_id;

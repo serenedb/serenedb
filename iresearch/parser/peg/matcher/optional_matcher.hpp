@@ -1,5 +1,7 @@
 #pragma once
 
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/parser/peg/matcher.hpp"
 #include "iresearch/common/string.hpp"
 
@@ -21,7 +23,7 @@ public:
 	}
 
 	string ToString() const override {
-		return matcher.GetName() + "?";
+		return absl::StrCat(matcher.GetName(), "?");
 	}
 	const Matcher &GetChildMatcher() const {
 		return matcher;

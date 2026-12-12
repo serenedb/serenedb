@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
 #include <absl/random/distributions.h>
 
 #include <cmath>
@@ -176,7 +177,7 @@ struct BqLloyd {
 };
 
 BqLloyd BqLloydCuts(std::vector<float>& col, uint32_t levels) {
-  std::sort(col.begin(), col.end());
+  absl::c_sort(col);
   const size_t n = col.size();
   std::vector<double> prefix(n + 1, 0.0);
   for (size_t i = 0; i < n; ++i) {
@@ -202,8 +203,8 @@ BqLloyd BqLloydCuts(std::vector<float>& col, uint32_t levels) {
     for (uint32_t k = 1; k < levels; ++k) {
       const auto cut = static_cast<float>((mean[k - 1] + mean[k]) / 2.0);
       out.cuts[k - 1] = cut;
-      const auto at = k == 1 ? std::upper_bound(col.begin(), col.end(), cut)
-                             : std::lower_bound(col.begin(), col.end(), cut);
+      const auto at =
+        k == 1 ? absl::c_upper_bound(col, cut) : absl::c_lower_bound(col, cut);
       const auto e = static_cast<size_t>(at - col.begin());
       moved |= e != edge[k];
       edge[k] = e;
@@ -613,7 +614,7 @@ class BinaryQuantizerCodebook final : public QuantizerCodebook {
     const float* step1 = _stats->Model(kBqStep1);
     const float* joint = _stats->Model(kBqJoint);
     const bool two_planes = lay.plane1_bytes != 0;
-    std::fill(_w1.begin(), _w1.end(), 0.f);
+    absl::c_fill(_w1, 0.f);
     double bias = 0.0;
     for (uint32_t i = 0; i < lay.d; ++i) {
       const uint32_t j = BqPlane1Index(lay, i);

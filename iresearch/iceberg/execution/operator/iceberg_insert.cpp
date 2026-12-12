@@ -41,6 +41,8 @@
 #include "iresearch/iceberg/iceberg_logging.hpp"
 #include "iresearch/iceberg/iceberg_options.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 static bool WriteRowId(IcebergInsertVirtualColumns virtual_columns) {
@@ -146,7 +148,8 @@ static LogicalType GetWrittenType(const LogicalType &type, const string &path) {
 			if (!IsWrittenToDataFile(child.second)) {
 				continue;
 			}
-			children.emplace_back(child.first, GetWrittenType(child.second, path + "." + child.first));
+			children.emplace_back(child.first,
+			                      GetWrittenType(child.second, absl::StrCat(path, ".", child.first.GetIdentifierName())));
 		}
 		if (children.empty()) {
 			throw NotImplementedException(
@@ -161,7 +164,7 @@ static LogicalType GetWrittenType(const LogicalType &type, const string &path) {
 			throw NotImplementedException(
 			    "Cannot write \"%s\": a list element of type unknown has no data file representation", path);
 		}
-		return LogicalType::LIST(GetWrittenType(element, path + ".element"));
+		return LogicalType::LIST(GetWrittenType(element, absl::StrCat(path, ".element")));
 	}
 	case LogicalTypeId::MAP: {
 		auto &key = MapType::KeyType(type);
@@ -170,7 +173,8 @@ static LogicalType GetWrittenType(const LogicalType &type, const string &path) {
 			throw NotImplementedException(
 			    "Cannot write \"%s\": a map key or value of type unknown has no data file representation", path);
 		}
-		return LogicalType::MAP(GetWrittenType(key, path + ".key"), GetWrittenType(value, path + ".value"));
+		return LogicalType::MAP(GetWrittenType(key, absl::StrCat(path, ".key")),
+		                        GetWrittenType(value, absl::StrCat(path, ".value")));
 	}
 	default:
 		return type;

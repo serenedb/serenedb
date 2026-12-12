@@ -4,7 +4,11 @@
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/typedefs.hpp"
+
+#include <absl/algorithm/container.h>
+
 #include <cmath>
+#include <span>
 
 namespace duckdb {
 
@@ -131,7 +135,7 @@ static void IncrementDecimalString(string &digits) {
 		carry = digit / 10;
 	}
 	if (carry) {
-		digits = "1" + digits;
+		digits.insert(0, "1");
 	}
 }
 
@@ -281,7 +285,8 @@ string Bignum::EncodeBignum(const string_t &value, idx_t start_pos, idx_t end_po
 			result.push_back(static_cast<char>(remainder));
 		}
 	}
-	std::reverse(result.begin() + BIGNUM_HEADER_SIZE, result.end());
+	const auto magnitude = std::span(result).subspan(BIGNUM_HEADER_SIZE);
+	absl::c_reverse(magnitude);
 	// Set header after we know the size of the bignum
 	SetHeader(&result[0], result.size() - BIGNUM_HEADER_SIZE, is_negative);
 	return result;
@@ -359,7 +364,7 @@ string Bignum::BignumToVarchar(const bignum_t &blob) {
 		decimal_string += '-';
 	}
 	// Reverse the string to get the correct decimal representation
-	std::reverse(decimal_string.begin(), decimal_string.end());
+	absl::c_reverse(decimal_string);
 	return decimal_string;
 }
 
@@ -385,7 +390,7 @@ bool Bignum::TryVarcharToBignum(const string_t &value, Vector &result, string_t 
 string Bignum::VarcharToBignum(const string_t &value) {
 	string result;
 	if (!TryVarcharToBignum(value, result)) {
-		throw ConversionException("Could not convert string \'%s\' to Bignum", value.GetString());
+		throw ConversionException("Could not convert string \'%s\' to Bignum", value.AsView());
 	}
 	return result;
 }

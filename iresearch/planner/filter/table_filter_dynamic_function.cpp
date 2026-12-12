@@ -7,6 +7,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "iresearch/planner/filter/table_filter_functions.hpp"
+#include <absl/strings/str_cat.h>
 #include "iresearch/planner/filter/table_filter_function_helpers.hpp"
 
 #include "iresearch/execution/expression_executor_state.hpp"
@@ -152,7 +153,8 @@ FilterPropagateResult DynamicFilterScalarFun::FilterPrune(const FunctionStatisti
 string DynamicFilterScalarFun::ToString(const string &column_name, optional_ptr<const DynamicFilterData> filter_data) {
 	if (filter_data) {
 		// The comparison operator is fixed at plan time; the bound (?) is filled in at runtime.
-		return "Dynamic Filter (" + column_name + " " + ExpressionTypeToOperator(filter_data->comparison_type) + " ?)";
+		return absl::StrCat("Dynamic Filter (", column_name, " ", ExpressionTypeToOperator(filter_data->comparison_type),
+		                    " ?)");
 	}
 	return "Dynamic Filter";
 }

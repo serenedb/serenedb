@@ -1,17 +1,20 @@
 #include "iresearch/markdown/markdown_utils.hpp"
+
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 #include "iresearch/markdown/md_block_vocabulary.hpp"
 #include <span>
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/json_document.hpp"
 #include "iresearch/formats/byte_escaper.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "utf8proc_wrapper.hpp"
 #include <algorithm>
 #include <cctype>
-#include <set>
-#include <sstream>
-#include <unordered_map>
-#include <map>
 #include <memory>
 
 // Include actual Markdown parser headers
@@ -531,13 +534,13 @@ MarkdownMetadata ExtractMetadata(std::string_view markdown_str) {
 	return metadata;
 }
 
-std::string ExtractRawFrontmatter(std::string_view markdown_str) {
+std::string_view ExtractRawFrontmatter(std::string_view markdown_str) {
 	// Linear scan (see FindFrontmatter) instead of a backtracking std::regex.
 	auto fm = FindFrontmatter(markdown_str);
 	if (fm.found) {
-		return std::string(markdown_str.substr(fm.body_start, fm.body_len));
+		return markdown_str.substr(fm.body_start, fm.body_len);
 	}
-	return "";
+	return {};
 }
 
 std::string_view StripFrontmatter(std::string_view markdown_str) {
@@ -571,7 +574,8 @@ class BodyKeepingLines {
 public:
 	explicit BodyKeepingLines(std::string_view markdown_str)
 	    : text(StripFrontmatter(markdown_str)),
-	      line_offset(static_cast<idx_t>(std::count(markdown_str.data(), text.data(), '\n'))) {
+	      line_offset(
+	          static_cast<idx_t>(absl::c_count(markdown_str.substr(0, markdown_str.size() - text.size()), '\n'))) {
 	}
 
 	std::string_view View() const {
@@ -654,7 +658,7 @@ MarkdownStats CalculateStats(std::string_view markdown_str_in, bool exact) {
 
 	stats.char_count = markdown_str.length();
 	stats.line_count =
-	    markdown_str.empty() ? 0 : static_cast<idx_t>(std::count(markdown_str.begin(), markdown_str.end(), '\n')) + 1;
+	    markdown_str.empty() ? 0 : static_cast<idx_t>(absl::c_count(markdown_str, '\n')) + 1;
 
 	// Exact mode: the three structural counts come from cmark's AST instead of
 	// the scanners below. Everything above (word/char/line) is textual and the
@@ -799,24 +803,24 @@ std::string GenerateSectionId(std::string_view heading_text, SectionIdCounts &id
 	auto id = SectionSlug(heading_text);
 	const auto it = id_counts.find(id);
 	if (it != id_counts.end()) {
-		const auto slug = id + "-";
+		const auto slug = absl::StrCat(id, "-");
 		auto &suffix = it->second;
 		do {
-			id = slug + std::to_string(++suffix);
+			id = absl::StrCat(slug, ++suffix);
 		} while (id_counts.count(id));
 	}
 	id_counts.emplace(id, 0);
 	return id;
 }
 
-void CheckContentMode(const std::string &content_mode) {
+void CheckContentMode(std::string_view content_mode) {
 	if (content_mode != "minimal" && content_mode != "full" && content_mode != "smart") {
 		throw InvalidInputException("content_mode must be 'minimal', 'full', or 'smart', got: %s", content_mode);
 	}
 }
 
 std::vector<MarkdownSection> ParseSections(std::string_view markdown_str, int32_t min_level, int32_t max_level,
-                                           bool include_content, const std::string &content_mode,
+                                           bool include_content, std::string_view content_mode,
                                            idx_t max_content_length) {
 	// Use the new cmark-based ExtractSections function instead of regex parsing
 	return ExtractSections(markdown_str, min_level, max_level, include_content, content_mode, max_content_length);
@@ -824,7 +828,7 @@ std::vector<MarkdownSection> ParseSections(std::string_view markdown_str, int32_
 
 std::string ExtractSection(std::string_view markdown_str, std::string_view section_id, bool include_subsections) {
 	// Parse sections with content using appropriate mode
-	const std::string mode = include_subsections ? "full" : "minimal";
+	const std::string_view mode = include_subsections ? "full" : "minimal";
 	auto sections = ParseSections(markdown_str, 1, 6, true, mode, 0);
 
 	for (const auto &section : sections) {
@@ -913,7 +917,7 @@ static std::string_view SourceSpan(std::string_view text, const std::vector<size
 }
 
 std::vector<MarkdownSection> ExtractSections(std::string_view markdown_str, int32_t min_level, int32_t max_level,
-                                             bool include_content, const std::string &content_mode,
+                                             bool include_content, std::string_view content_mode,
                                              idx_t max_content_length) {
 	CheckContentMode(content_mode);
 	std::vector<MarkdownSection> sections;
@@ -1004,7 +1008,7 @@ std::vector<MarkdownSection> ExtractSections(std::string_view markdown_str, int3
 		if (!open_sections.empty()) {
 			const auto &parent = sections[open_sections.back()];
 			section.parent_id = parent.id;
-			section.section_path = parent.section_path + "/" + section.id;
+			section.section_path = absl::StrCat(parent.section_path, "/", section.id);
 		}
 
 		// Find the stopping point based on content_mode (needed for end_line and content extraction)
@@ -1079,12 +1083,13 @@ std::vector<MarkdownSection> ExtractSections(std::string_view markdown_str, int3
 					while (cut > 0 && Utf8Proc::IsContinuation(content_text[cut])) {
 						cut--;
 					}
-					smart_content = content_text.substr(0, cut);
+					auto truncated = content_text.substr(0, cut);
 					// Find last complete word/line
-					size_t last_newline = smart_content.rfind('\n');
-					if (last_newline != std::string::npos && last_newline > effective_max_length / 2) {
-						smart_content = smart_content.substr(0, last_newline);
+					size_t last_newline = truncated.rfind('\n');
+					if (last_newline != std::string_view::npos && last_newline > effective_max_length / 2) {
+						truncated = truncated.substr(0, last_newline);
 					}
+					smart_content = truncated;
 				}
 
 				// Add subsection references
@@ -1094,7 +1099,7 @@ std::vector<MarkdownSection> ExtractSections(std::string_view markdown_str, int3
 						break; // Reached end of subsections
 					}
 					if (sub_level == section.level + 1) {
-						smart_content += "\n... (see #" + heading_ids[j] + ")\n";
+						absl::StrAppend(&smart_content, "\n... (see #", heading_ids[j], ")\n");
 					}
 				}
 
@@ -1166,20 +1171,15 @@ static std::string GetInlineText(cmark_node *node, int depth = 0) {
 		} else if (type == CMARK_NODE_LINK || type == CMARK_NODE_IMAGE) {
 			const char *url_c = cmark_node_get_url(child);
 			const char *title_c = cmark_node_get_title(child);
-			std::string url = url_c ? url_c : "";
-			std::string title = title_c ? title_c : "";
-			std::string label = GetInlineText(child, depth + 1);
+			const std::string_view url = url_c ? url_c : "";
+			const std::string_view title = title_c ? title_c : "";
+			const std::string label = GetInlineText(child, depth + 1);
 			if (type == CMARK_NODE_LINK && title.empty() && !url.empty() && label == url) {
-				result += "<" + url + ">"; // autolink shape
+				absl::StrAppend(&result, "<", url, ">"); // autolink shape
+			} else if (title.empty()) {
+				absl::StrAppend(&result, type == CMARK_NODE_IMAGE ? "![" : "[", label, "](", url, ")");
 			} else {
-				if (type == CMARK_NODE_IMAGE) {
-					result += "!";
-				}
-				result += "[" + label + "](" + url;
-				if (!title.empty()) {
-					result += " \"" + title + "\"";
-				}
-				result += ")";
+				absl::StrAppend(&result, type == CMARK_NODE_IMAGE ? "![" : "[", label, "](", url, " \"", title, "\")");
 			}
 		} else {
 			// Emphasis, strong, strikethrough, and anything else whose text is
@@ -1349,18 +1349,23 @@ char *WriteTableCell(char *out, std::string_view value, const ByteSet &specials)
 }
 
 void AppendTableRow(std::string &out, const std::vector<std::string> &cells, const ByteSet &specials) {
-	out += '|';
+	idx_t row_size = 2;
 	for (const auto &cell : cells) {
-		out += ' ';
-		const auto at = out.size();
-		const auto size = at + TableCellSize(cell, specials);
-		out.resize_and_overwrite(size, [&](char *data, size_t) {
-			WriteTableCell(data + at, cell, specials);
-			return size;
-		});
-		out += " |";
+		row_size += TableCellSize(cell, specials) + 3;
 	}
-	out += '\n';
+	const auto at = out.size();
+	out.resize_and_overwrite(at + row_size, [&](char *data, size_t size) {
+		auto *cursor = data + at;
+		*cursor++ = '|';
+		for (const auto &cell : cells) {
+			*cursor++ = ' ';
+			cursor = WriteTableCell(cursor, cell, specials);
+			*cursor++ = ' ';
+			*cursor++ = '|';
+		}
+		*cursor = '\n';
+		return size;
+	});
 }
 
 void AppendTableSeparator(std::string &out, idx_t columns, const std::vector<std::string> &alignments) {
@@ -1549,9 +1554,9 @@ static void ReadCodeBlock(cmark_node *node, MarkdownBlock &block) {
 	if (info && *info) {
 		const std::string_view info_str(info);
 		const auto language = FenceLanguage(info_str);
-		block.attributes["language"] = std::string(language);
+		block.attributes["language"] = language;
 		if (language.size() != info_str.size()) {
-			block.attributes["info_string"] = std::string(info_str);
+			block.attributes["info_string"] = info_str;
 		}
 	}
 }
@@ -1573,9 +1578,9 @@ static void EmitListStructural(cmark_node *list_node, int level, int32_t &order,
 	lb.attributes[Vocab::ATTR_LIST_TYPE] = is_ordered ? Vocab::LIST_TYPE_ORDERED : Vocab::LIST_TYPE_BULLET;
 	lb.attributes[Vocab::ATTR_ORDERED_LEGACY] = is_ordered ? "true" : "false";
 	if (is_ordered) {
-		lb.attributes["start"] = std::to_string(cmark_node_get_list_start(list_node));
+		lb.attributes["start"] = absl::StrCat(cmark_node_get_list_start(list_node));
 	}
-	out.push_back(lb);
+	out.push_back(std::move(lb));
 
 	// TIGHTNESS IS A PROPERTY OF THE LIST, not of an item -- cmark carries it on
 	// the list node, beside the list type read above. This reader never asked for
@@ -1694,7 +1699,7 @@ static void EmitBlock(cmark_node *c, int level, int32_t &order, std::vector<Mark
 		b.content = GetInlineText(c);
 		std::string simple;
 		walk = !SingleTextChild(c, simple);
-		b.attributes[Vocab::ATTR_HEADING_LEVEL] = std::to_string(cmark_node_get_heading_level(c));
+		b.attributes[Vocab::ATTR_HEADING_LEVEL] = absl::StrCat(cmark_node_get_heading_level(c));
 		b.attributes["id"] = GenerateSectionId(RenderNodeContent(c), id_counts);
 		break;
 	}
@@ -1871,7 +1876,7 @@ std::vector<MarkdownLink> ExtractLinks(std::string_view markdown_str_in) {
 	// Reference definitions look like: [id]: url "optional title".
 	// Linear per-line parser replacing R"(^\s*\[([^\]]+)\]:\s+<?([^\s>]+)>?)"
 	// (a single unterminated "[" line could otherwise overflow the stack).
-	std::set<std::string> reference_urls;
+	irs::containers::FlatHashSet<std::string> reference_urls;
 	std::string_view line;
 	size_t line_position = 0;
 	while (NextLine(markdown_str, line_position, line)) {
@@ -1942,7 +1947,7 @@ std::vector<MarkdownLink> ExtractLinks(std::string_view markdown_str_in) {
 			link.line_number = cmark_node_get_start_line(cur) + body.LineOffset();
 
 			// Check if this URL matches a reference definition
-			link.is_reference = reference_urls.find(link.url) != reference_urls.end();
+			link.is_reference = reference_urls.contains(link.url);
 
 			// Get link text from child text nodes
 			cmark_node *child = cmark_node_first_child(cur);
@@ -2097,19 +2102,19 @@ std::string GenerateBreadcrumb(std::string_view markdown_content, std::string_vi
 	}
 
 	// Build a map of section_id -> section for quick lookup
-	std::map<std::string, const MarkdownSection *> section_map;
+	irs::containers::FlatHashMap<std::string_view, const MarkdownSection *> section_map;
 	for (const auto &section : sections) {
 		section_map[section.id] = &section;
 	}
 
 	// Find the target section
-	auto it = section_map.find(std::string(section_id));
+	auto it = section_map.find(section_id);
 	if (it == section_map.end()) {
 		return ""; // Section not found
 	}
 
 	// Walk up the parent chain to collect titles
-	std::vector<std::string> titles;
+	std::vector<std::string_view> titles;
 	const MarkdownSection *current = it->second;
 
 	while (current != nullptr) {
@@ -2121,19 +2126,7 @@ std::string GenerateBreadcrumb(std::string_view markdown_content, std::string_vi
 		current = (parent_it != section_map.end()) ? parent_it->second : nullptr;
 	}
 
-	// Reverse to get root-to-leaf order
-	std::reverse(titles.begin(), titles.end());
-
-	// Join with separator
-	std::string result;
-	for (size_t i = 0; i < titles.size(); i++) {
-		if (i > 0) {
-			result += separator;
-		}
-		result += titles[i];
-	}
-
-	return result;
+	return absl::StrJoin(titles.rbegin(), titles.rend(), separator);
 }
 
 std::string NormalizeMarkdown(std::string_view markdown_str) {
@@ -2141,8 +2134,7 @@ std::string NormalizeMarkdown(std::string_view markdown_str) {
 	normalized.reserve(markdown_str.size());
 	size_t begin = 0;
 	for (auto end = markdown_str.find('\r'); end != std::string_view::npos; end = markdown_str.find('\r', begin)) {
-		normalized.append(markdown_str.substr(begin, end - begin));
-		normalized.push_back('\n');
+		absl::StrAppend(&normalized, markdown_str.substr(begin, end - begin), "\n");
 		begin = end + 1;
 		if (begin < markdown_str.size() && markdown_str[begin] == '\n') {
 			begin++;

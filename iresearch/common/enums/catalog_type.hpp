@@ -62,7 +62,7 @@ enum class CatalogType : uint8_t {
 
 };
 
-DUCKDB_API string CatalogTypeToString(CatalogType type);
-DUCKDB_API string CatalogTypeToNoun(CatalogType type);
+DUCKDB_API std::string_view CatalogTypeToString(CatalogType type);
+DUCKDB_API std::string_view CatalogTypeToNoun(CatalogType type);
 
 } // namespace duckdb

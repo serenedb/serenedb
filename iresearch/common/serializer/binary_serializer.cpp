@@ -3,7 +3,10 @@
 #include "iresearch/common/stack_depth.hpp"
 
 #ifdef DEBUG
-#include "iresearch/common/string_util.hpp"
+#include "iresearch/common/exception.hpp"
+
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 #endif
 
 namespace duckdb {
@@ -27,12 +30,11 @@ void BinarySerializer::OnPropertyBegin(const field_id_t field_id, const char *ta
 	auto &seen_fields = state.seen_fields;
 
 	if (seen_field_ids.find(field_id) != seen_field_ids.end() || seen_field_tags.find(tag) != seen_field_tags.end()) {
-		string all_fields;
-		for (auto &field : seen_fields) {
-			all_fields += StringUtil::Format("\"%s\":%d ", field.first, field.second);
-		}
-		throw InternalException("Duplicate field id/tag in field: \"%s\":%d, other fields: %s", tag, field_id,
-		                        all_fields);
+		throw InternalException(
+		    "Duplicate field id/tag in field: \"%s\":%d, other fields: %s", tag, field_id,
+		    absl::StrJoin(seen_fields, "", [](string *out, const pair<const char *, field_id_t> &field) {
+			    absl::StrAppend(out, "\"", field.first, "\":", field.second, " ");
+		    }));
 	}
 
 	seen_field_ids.insert(field_id);

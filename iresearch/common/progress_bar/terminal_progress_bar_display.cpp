@@ -1,6 +1,7 @@
 #include "iresearch/common/progress_bar/display/terminal_progress_bar_display.hpp"
 #include "iresearch/common/printer.hpp"
-#include "iresearch/common/to_string.hpp"
+
+#include <absl/strings/str_cat.h>
 
 #include <cmath>
 
@@ -45,27 +46,23 @@ string TerminalProgressBarDisplay::FormatETA(double seconds, bool elapsed) {
 	uint32_t minutes = static_cast<uint32_t>((total_seconds % 3600) / 60);
 	uint32_t secs = static_cast<uint32_t>(total_seconds % 60);
 	string result;
-	result = "(";
-	if (!elapsed) {
-		if (hours == 0 && minutes == 0 && secs == 0) {
-			result += StringUtil::Format("<1 second");
-		} else if (hours == 0 && minutes == 0) {
-			result += StringUtil::Format("~%u second%s", secs, secs > 1 ? "s" : "");
-		} else if (hours == 0) {
-			auto minute_fraction = static_cast<uint32_t>(static_cast<double>(secs) / 60.0 * 10);
-			result += StringUtil::Format("~%u.%u minutes", minutes, minute_fraction);
-		} else {
-			auto hour_fraction = static_cast<uint32_t>(static_cast<double>(minutes) / 60.0 * 10);
-			result += StringUtil::Format("~%llu.%u hours", hours, hour_fraction);
-		}
-		result += " remaining";
+	if (elapsed) {
+		result = absl::StrCat("(", absl::Dec(hours, absl::kZeroPad2), ":", absl::Dec(minutes, absl::kZeroPad2), ":",
+		                      absl::Dec(secs, absl::kZeroPad2), ".", absl::Dec(centiseconds, absl::kZeroPad2),
+		                      " elapsed)");
+	} else if (hours == 0 && minutes == 0 && secs == 0) {
+		result = "(<1 second remaining)";
+	} else if (hours == 0 && minutes == 0) {
+		result = absl::StrCat("(~", secs, secs > 1 ? " seconds" : " second", " remaining)");
+	} else if (hours == 0) {
+		auto minute_fraction = static_cast<uint32_t>(static_cast<double>(secs) / 60.0 * 10);
+		result = absl::StrCat("(~", minutes, ".", minute_fraction, " minutes remaining)");
 	} else {
-		result += StringUtil::Format("%02llu:%02u:%02u.%02llu", hours, minutes, secs, centiseconds);
-		result += " elapsed";
+		auto hour_fraction = static_cast<uint32_t>(static_cast<double>(minutes) / 60.0 * 10);
+		result = absl::StrCat("(~", hours, ".", hour_fraction, " hours remaining)");
 	}
-	result += ")";
 	if (result.size() < RENDER_SIZE) {
-		result += string(RENDER_SIZE - result.size(), ' ');
+		result.append(RENDER_SIZE - result.size(), ' ');
 	}
 	return result;
 }
@@ -121,23 +118,10 @@ double TerminalProgressBarDisplay::EstimateRemainingSeconds(double percentage, d
 }
 
 void TerminalProgressBarDisplay::PrintProgressInternal(int32_t percentage, double seconds, bool finished) {
-	string result;
-
 	// render the percentage with some padding to ensure everything stays nicely aligned
-	result = "\r";
-	if (percentage < 100) {
-		result += " ";
-	}
-	if (percentage < 10) {
-		result += " ";
-	}
-	result += to_string(percentage) + "%";
-	result += " ";
-	result += FormatProgressBar(display_info, percentage);
-	result += " ";
-	result += FormatETA(seconds, finished);
-
-	Printer::RawPrint(OutputStream::STREAM_STDOUT, result);
+	Printer::RawPrint(OutputStream::STREAM_STDOUT,
+	                  absl::StrCat("\r", percentage < 100 ? " " : "", percentage < 10 ? " " : "", percentage, "% ",
+	                               FormatProgressBar(display_info, percentage), " ", FormatETA(seconds, finished)));
 }
 
 void TerminalProgressBarDisplay::Update(double percentage) {

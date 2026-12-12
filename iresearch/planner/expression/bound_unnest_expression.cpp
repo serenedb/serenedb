@@ -3,6 +3,8 @@
 #include "iresearch/common/types/hash.hpp"
 #include "iresearch/common/string_util.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 BoundUnnestExpression::BoundUnnestExpression(LogicalType return_type)
@@ -14,7 +16,7 @@ bool BoundUnnestExpression::IsFoldable() const {
 }
 
 string BoundUnnestExpression::ToString() const {
-	return "UNNEST(" + child->ToString() + ")";
+	return absl::StrCat("UNNEST(", child->ToString(), ")");
 }
 
 hash_t BoundUnnestExpression::NodeHash() const {

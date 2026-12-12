@@ -105,8 +105,8 @@ struct HighlightElement {
 struct ShellHighlight {
 	explicit ShellHighlight(ShellState &state);
 
-	void PrintText(const string &text, PrintOutput output, PrintColor color, PrintIntensity intensity);
-	void PrintText(const string &text, PrintOutput output, HighlightElementType type);
+	void PrintText(std::string_view text, PrintOutput output, PrintColor color, PrintIntensity intensity);
+	void PrintText(std::string_view text, PrintOutput output, HighlightElementType type);
 
 	void PrintError(string error_msg);
 
@@ -118,7 +118,7 @@ struct ShellHighlight {
 	//! Gets the terminal code for a given print color (POSIX only)
 	static string TerminalCode(PrintColor color, PrintIntensity intensity);
 	//! Terminal code for resetting the state
-	static string ResetTerminalCode();
+	static std::string_view ResetTerminalCode();
 	//! Whether or not shell highlighting is enabled
 	static bool IsEnabled();
 	//! Enable or disable highlighting

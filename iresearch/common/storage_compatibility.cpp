@@ -2,6 +2,8 @@
 #include "iresearch/storage/storage_info.hpp"
 #include "iresearch/common/optional_idx.hpp"
 
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 StorageCompatibility StorageCompatibility::FromIndex(StorageVersion storage_version_p) {
@@ -20,9 +22,8 @@ StorageCompatibility StorageCompatibility::FromString(const string &input) {
 
 	auto storage_version = GetStorageVersion(input.c_str());
 	if (storage_version == StorageVersion::INVALID) {
-		auto candidates = GetStorageCandidates();
 		throw InvalidInputException("The version string '%s' is not a known storage version, valid options are: %s",
-		                            input, StringUtil::Join(candidates, ", "));
+		                            input, absl::StrJoin(GetStorageCandidates(), ", "));
 	}
 	if (IsSereneDBStorageVersion(storage_version) && !IsReadableStorageVersion(storage_version)) {
 		throw InvalidInputException(

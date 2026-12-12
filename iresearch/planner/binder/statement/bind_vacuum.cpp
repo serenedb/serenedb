@@ -6,8 +6,9 @@
 #include "iresearch/planner/operator/logical_vacuum.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/catalog/permissions.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/main/client_context.hpp"
+
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
@@ -29,9 +30,8 @@ void Binder::BindVacuumTable(LogicalVacuum &vacuum) {
 	auto &table = *table_ptr;
 	auto &base_ref = info.ref->Cast<BaseTableRef>();
 	if (!Check<AclMode::Maintain>(context, CheckAs(), table)) {
-		context.WarnUser(StringUtil::Format("permission denied to %s \"%s\", skipping it",
-		                                    info.options.vacuum ? "vacuum" : "analyze",
-		                                    base_ref.Table().GetIdentifierName()));
+		context.WarnUser(absl::StrCat("permission denied to ", info.options.vacuum ? "vacuum" : "analyze", " \"",
+		                              base_ref.Table().GetIdentifierName(), "\", skipping it"));
 		info.has_table = false;
 		info.columns.clear();
 		return;

@@ -1,6 +1,8 @@
 #include "iresearch/parser/statement/external_resource_statement.hpp"
 
-#include "iresearch/common/string_util.hpp"
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 #include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/parser/keyword_helper.hpp"
 
@@ -25,37 +27,29 @@ unique_ptr<SQLStatement> ExternalResourceStatement::Copy() const {
 }
 
 string ExternalResourceStatement::ToString() const {
-	string result;
+	const bool has_name = !name.empty();
 	switch (operation) {
-	case ExternalResourceOperation::CREATE:
-		result = "CREATE EXTERNAL RESOURCE " + SQLString(type);
-		if (!name.GetIdentifierName().empty()) {
-			result += " AS " + SQLIdentifier(name);
-		}
-		if (!options.empty()) {
-			result += " (";
-			result += StringUtil::Join(options, ", ", [](const auto &opt) {
-				return StringUtil::Format("%s %s", SQLIdentifier(opt.first).ToString(opt.first),
-				                          opt.second->ToString());
-			});
-			result += ")";
-		}
-		break;
-	case ExternalResourceOperation::REGISTER:
-		result = "REGISTER EXTERNAL RESOURCE " + SQLString(type);
-		if (!name.GetIdentifierName().empty()) {
-			result += " AS " + SQLIdentifier(name);
-		}
-		result += " FROM " + (handle ? handle->ToString() : string());
-		break;
-	case ExternalResourceOperation::DESTROY:
-		result = "DESTROY EXTERNAL RESOURCE " + SQLIdentifier(name);
-		break;
-	case ExternalResourceOperation::SHOW:
-		result = all ? "SHOW ALL EXTERNAL RESOURCES" : "SHOW EXTERNAL RESOURCES";
-		break;
+	case ExternalResourceOperation::CREATE: {
+		const bool has_options = !options.empty();
+		return absl::StrCat("CREATE EXTERNAL RESOURCE ", SQLString::ToString(type), has_name ? " AS " : "",
+		                    has_name ? SQLIdentifier::ToString(name) : "", has_options ? " (" : "",
+		                    absl::StrJoin(options, ", ",
+		                                  [](std::string *out, const auto &opt) {
+			                                  absl::StrAppend(out, SQLIdentifier::ToString(opt.first), " ",
+			                                                  opt.second->ToString());
+		                                  }),
+		                    has_options ? ")" : "");
 	}
-	return result;
+	case ExternalResourceOperation::REGISTER:
+		return absl::StrCat("REGISTER EXTERNAL RESOURCE ", SQLString::ToString(type), has_name ? " AS " : "",
+		                    has_name ? SQLIdentifier::ToString(name) : "", " FROM ",
+		                    handle ? handle->ToString() : "");
+	case ExternalResourceOperation::DESTROY:
+		return absl::StrCat("DESTROY EXTERNAL RESOURCE ", SQLIdentifier::ToString(name));
+	case ExternalResourceOperation::SHOW:
+		return all ? "SHOW ALL EXTERNAL RESOURCES" : "SHOW EXTERNAL RESOURCES";
+	}
+	return {};
 }
 
 } // namespace duckdb

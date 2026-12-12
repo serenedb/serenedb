@@ -49,6 +49,9 @@
 #include "iresearch/iceberg/function/ducklake/ducklake_table.hpp"
 #include "iresearch/iceberg/function/ducklake/ducklake_utils.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 namespace iceberg {
@@ -89,7 +92,7 @@ static string GetNumericStats(const unordered_map<int32_t, int64_t> &stats, int6
 	if (it == stats.end()) {
 		return "NULL";
 	}
-	return to_string(it->second);
+	return absl::StrCat(it->second);
 }
 
 struct IcebergToDuckLakeBindData : public TableFunctionData {
@@ -323,69 +326,6 @@ public:
 		sql.push_back("DELETE FROM {METADATA_CATALOG}.ducklake_snapshot;");
 		sql.push_back("DELETE FROM {METADATA_CATALOG}.ducklake_snapshot_changes;");
 
-		const auto SCHEMA_VERSION_SQL = R"(
-			INSERT INTO {METADATA_CATALOG}.ducklake_schema_versions VALUES(
-				%llu, -- begin_snapshot
-				%llu, -- schema_version
-				%llu -- table_id
-			);
-		)";
-
-		const auto FILE_COLUMN_STATS_SQL = R"(
-			INSERT INTO {METADATA_CATALOG}.ducklake_file_column_stats VALUES(
-				%d, -- data_file_id
-				%d, -- table_id
-				%d, -- column_id
-				%s, -- column_size_bytes
-				%s, -- value_count
-				%s, -- null_count
-				%s, -- min_value
-				%s, -- max_value
-				%s, -- contains_nan
-				%s -- extra_stats
-			);
-		)";
-
-		const auto FILE_PARTITION_VALUE_SQL = R"(
-			INSERT INTO {METADATA_CATALOG}.ducklake_file_partition_value VALUES(
-				%d, -- data_file_id
-				%d, -- table_id
-				%d, -- partition_key_index
-				%s -- partition_value
-			);
-		)";
-
-		const auto TABLE_STATS_SQL = R"(
-			INSERT INTO {METADATA_CATALOG}.ducklake_table_stats VALUES(
-				%d, -- table_id
-				%d, -- record_count
-				%d, -- next_row_id
-				%d -- file_size_bytes
-			);
-		)";
-
-		const auto TABLE_COLUMN_STATS_SQL = R"(
-			INSERT INTO {METADATA_CATALOG}.ducklake_table_column_stats VALUES(
-				%d, -- table_id
-				%d, -- column_id
-				%s, -- contains_null
-				%s, -- contains_nan
-				%s, -- min_value
-				%s, -- max_value
-				%s -- extra_stats
-			);
-		)";
-
-		const auto SNAPSHOT_CHANGES_SQL = R"(
-			INSERT INTO {METADATA_CATALOG}.ducklake_snapshot_changes VALUES(
-				%d, -- snapshot_id
-				'%s', -- changes_made
-				%s, -- author
-				%s, -- commit_message
-				%s -- commit_extra_info
-			);
-		)";
-
 		vector<DuckLakeSchemaVersionIntermediate> schema_versions;
 		//! ducklake_snapshot
 		for (auto &it : snapshots) {
@@ -401,9 +341,9 @@ public:
 				new_schema_version.table_uuids.insert(snapshot.created_table.begin(), snapshot.created_table.end());
 				new_schema_version.table_uuids.insert(snapshot.altered_table.begin(), snapshot.altered_table.end());
 				//! Push a new schema version
-				schema_versions.push_back(new_schema_version);
+				schema_versions.push_back(std::move(new_schema_version));
 			}
-			sql.push_back(insert_statement);
+			sql.push_back(std::move(insert_statement));
 		}
 
 		//! ducklake_schema
@@ -415,8 +355,7 @@ public:
 				//! FIXME: we *could* assign it to the earliest snapshot in existence???
 				continue;
 			}
-			auto insert_statement = schema.FinalizeEntry(snapshots);
-			sql.push_back(insert_statement);
+			sql.push_back(schema.FinalizeEntry(snapshots));
 		}
 
 		//! ducklake_table
@@ -425,36 +364,31 @@ public:
 
 			auto &schema = schemas.at(table.schema_name);
 			auto schema_id = schema.schema_id.GetIndex();
-			auto insert_statement = table.FinalizeEntry(schema_id, snapshots);
-			sql.push_back(insert_statement);
+			sql.push_back(table.FinalizeEntry(schema_id, snapshots));
 
 			int64_t table_id = table.table_id.GetIndex();
 			//! ducklake_partition_info
 			for (auto &partition : table.all_partitions) {
-				auto insert_statement = partition->FinalizeEntry(table_id, serializer, snapshots);
-				sql.push_back(insert_statement);
+				sql.push_back(partition->FinalizeEntry(table_id, serializer, snapshots));
 				D_ASSERT(partition->partition_id.IsValid());
 				auto partition_id = partition->partition_id.GetIndex();
 				//! ducklake_partition_column
 				for (idx_t i = 0; i < partition->columns.size(); i++) {
 					auto &column = partition->columns[i];
-					auto insert_statement = column.FinalizeEntry(table_id, partition_id, i);
-					sql.push_back(insert_statement);
+					sql.push_back(column.FinalizeEntry(table_id, partition_id, i));
 				}
 			}
 
 			//! ducklake_column
 			for (auto &column : table.all_columns) {
-				auto insert_statement = column.FinalizeEntry(table_id, snapshots);
-				sql.push_back(insert_statement);
+				sql.push_back(column.FinalizeEntry(table_id, snapshots));
 			}
 
 			unordered_map<int32_t, DuckLakeColumnStats> column_stats;
 
 			//! ducklake_data_file
 			for (auto &data_file : table.all_data_files) {
-				auto insert_statement = data_file.FinalizeEntry(table_id, snapshots);
-				sql.push_back(insert_statement);
+				sql.push_back(data_file.FinalizeEntry(table_id, snapshots));
 
 				auto data_file_id = data_file.data_file_id.GetIndex();
 				auto &start_snapshot = snapshots.at(data_file.start_snapshot);
@@ -505,35 +439,26 @@ public:
 					}
 
 					auto contains_nan = (!stats.has_nan || *stats.has_nan) ? "true" : "false";
-					auto min_value = !stats.lower_bound || stats.lower_bound->IsNull()
-					                     ? "NULL"
-					                     : "'" + stats.lower_bound->ToString() + "'";
-					auto max_value = !stats.upper_bound || stats.upper_bound->IsNull()
-					                     ? "NULL"
-					                     : "'" + stats.upper_bound->ToString() + "'";
+					const bool min_null = !stats.lower_bound || stats.lower_bound->IsNull();
+					const bool max_null = !stats.upper_bound || stats.upper_bound->IsNull();
 
-					auto insert_statement = StringUtil::Format(FILE_COLUMN_STATS_SQL,
-					                                           // data_file_id
-					                                           data_file_id,
-					                                           // table_id
-					                                           table_id,
-					                                           // column_id
-					                                           column_id,
-					                                           // column_size_bytes
-					                                           column_size_bytes,
-					                                           // value_count
-					                                           value_count,
-					                                           // null_count
-					                                           null_count.ToString(),
-					                                           // min_value
-					                                           min_value,
-					                                           // max_value
-					                                           max_value,
-					                                           // contains_nan
-					                                           contains_nan,
-					                                           // extra_stats
-					                                           "NULL");
-					sql.push_back(insert_statement);
+					sql.push_back(
+					    absl::StrCat("\n\t\t\tINSERT INTO {METADATA_CATALOG}.ducklake_file_column_stats VALUES(\n",
+					                 "\t\t\t\t", data_file_id, ", -- data_file_id\n",
+					                 "\t\t\t\t", table_id, ", -- table_id\n",
+					                 "\t\t\t\t", column_id, ", -- column_id\n",
+					                 "\t\t\t\t", column_size_bytes, ", -- column_size_bytes\n",
+					                 "\t\t\t\t", value_count, ", -- value_count\n",
+					                 "\t\t\t\t", null_count.ToString(), ", -- null_count\n",
+					                 "\t\t\t\t", min_null ? "NULL" : "'",
+					                 min_null ? string() : stats.lower_bound->ToString(), min_null ? "" : "'",
+					                 ", -- min_value\n",
+					                 "\t\t\t\t", max_null ? "NULL" : "'",
+					                 max_null ? string() : stats.upper_bound->ToString(), max_null ? "" : "'",
+					                 ", -- max_value\n",
+					                 "\t\t\t\t", contains_nan, ", -- contains_nan\n",
+					                 "\t\t\t\tNULL -- extra_stats\n",
+					                 "\t\t\t);\n\t\t"));
 
 					if (!data_file.has_end && !column.has_end && !column.IsNested()) {
 						//! This data file is currently active, collect stats for it
@@ -561,29 +486,22 @@ public:
 					auto &partition_column = partition.columns[partition_key_index];
 
 					auto partition_it = field_id_to_info.find(partition_column.partition_field_id);
-					string partition_value;
-					if (partition_it == field_id_to_info.end()) {
-						partition_value = "NULL";
-					} else {
-						partition_value = "'" + partition_it->second.get().value.ToString() + "'";
-					}
-					auto values = StringUtil::Format(FILE_PARTITION_VALUE_SQL,
-					                                 // data_file_id
-					                                 data_file_id,
-					                                 // table_id
-					                                 table_id,
-					                                 // partition_key_index
-					                                 partition_key_index,
-					                                 // partition_value
-					                                 partition_value);
-					sql.push_back(StringUtil::Format(" %s", values));
+					const bool has_value = partition_it != field_id_to_info.end();
+					sql.push_back(
+					    absl::StrCat(" \n\t\t\tINSERT INTO {METADATA_CATALOG}.ducklake_file_partition_value VALUES(\n",
+					                 "\t\t\t\t", data_file_id, ", -- data_file_id\n",
+					                 "\t\t\t\t", table_id, ", -- table_id\n",
+					                 "\t\t\t\t", partition_key_index, ", -- partition_key_index\n",
+					                 "\t\t\t\t", has_value ? "'" : "NULL",
+					                 has_value ? partition_it->second.get().value.ToString() : string(), has_value ? "'" : "",
+					                 " -- partition_value\n",
+					                 "\t\t\t);\n\t\t"));
 				}
 			}
 
 			//! ducklake_delete_file
 			for (auto &delete_file : table.all_delete_files) {
-				auto insert_statement = delete_file.FinalizeEntry(table_id, table.all_data_files, snapshots);
-				sql.push_back(insert_statement);
+				sql.push_back(delete_file.FinalizeEntry(table_id, table.all_data_files, snapshots));
 			}
 
 			//! ducklake_table_stats
@@ -608,16 +526,12 @@ public:
 
 			if (!column_stats.empty()) {
 				//! FIXME: for v2 compatibility this uses the 'record_count' as the 'next_row_id'
-				auto insert_statement = StringUtil::Format(TABLE_STATS_SQL,
-				                                           // table_id
-				                                           table_id,
-				                                           // record_count
-				                                           record_count,
-				                                           // next_row_id
-				                                           record_count,
-				                                           // file_size_bytes
-				                                           file_size_bytes);
-				sql.push_back(insert_statement);
+				sql.push_back(absl::StrCat("\n\t\t\tINSERT INTO {METADATA_CATALOG}.ducklake_table_stats VALUES(\n",
+				                           "\t\t\t\t", table_id, ", -- table_id\n",
+				                           "\t\t\t\t", record_count, ", -- record_count\n",
+				                           "\t\t\t\t", record_count, ", -- next_row_id\n",
+				                           "\t\t\t\t", file_size_bytes, " -- file_size_bytes\n",
+				                           "\t\t\t);\n\t\t"));
 			}
 
 			//! ducklake_table_column_stats
@@ -627,24 +541,21 @@ public:
 
 				auto contains_null = stats.contains_null ? "true" : "false";
 				auto contains_nan = stats.contains_nan ? "true" : "false";
-				auto min_value = stats.min_value.IsNull() ? "NULL" : "'" + stats.min_value.ToString() + "'";
-				auto max_value = stats.max_value.IsNull() ? "NULL" : "'" + stats.max_value.ToString() + "'";
-				auto insert_statement = StringUtil::Format(TABLE_COLUMN_STATS_SQL,
-				                                           // table_id
-				                                           table_id,
-				                                           // column_id
-				                                           column_id,
-				                                           // contains_null
-				                                           contains_null,
-				                                           // contains_nan
-				                                           contains_nan,
-				                                           // min_value
-				                                           min_value,
-				                                           // max_value
-				                                           max_value,
-				                                           // extra_stats
-				                                           "NULL");
-				sql.push_back(insert_statement);
+				const bool min_null = stats.min_value.IsNull();
+				const bool max_null = stats.max_value.IsNull();
+				sql.push_back(absl::StrCat("\n\t\t\tINSERT INTO {METADATA_CATALOG}.ducklake_table_column_stats VALUES(\n",
+				                           "\t\t\t\t", table_id, ", -- table_id\n",
+				                           "\t\t\t\t", column_id, ", -- column_id\n",
+				                           "\t\t\t\t", contains_null, ", -- contains_null\n",
+				                           "\t\t\t\t", contains_nan, ", -- contains_nan\n",
+				                           "\t\t\t\t", min_null ? "NULL" : "'",
+				                           min_null ? string() : stats.min_value.ToString(), min_null ? "" : "'",
+				                           ", -- min_value\n",
+				                           "\t\t\t\t", max_null ? "NULL" : "'",
+				                           max_null ? string() : stats.max_value.ToString(), max_null ? "" : "'",
+				                           ", -- max_value\n",
+				                           "\t\t\t\tNULL -- extra_stats\n",
+				                           "\t\t\t);\n\t\t"));
 			}
 		}
 
@@ -662,13 +573,11 @@ public:
 				auto &table = table_it->second;
 				auto table_id = table.table_id.GetIndex();
 
-				sql.push_back(StringUtil::Format(SCHEMA_VERSION_SQL,
-				                                 //! begin_snapshot
-				                                 snapshot_id,
-				                                 //! schema_version
-				                                 schema_version,
-				                                 //! table_id
-				                                 table_id));
+				sql.push_back(absl::StrCat("\n\t\t\tINSERT INTO {METADATA_CATALOG}.ducklake_schema_versions VALUES(\n",
+				                           "\t\t\t\t", snapshot_id, ", -- begin_snapshot\n",
+				                           "\t\t\t\t", schema_version, ", -- schema_version\n",
+				                           "\t\t\t\t", table_id, " -- table_id\n",
+				                           "\t\t\t);\n\t\t"));
 			}
 		}
 
@@ -680,7 +589,7 @@ public:
 			for (auto &schema_name : snapshot.created_schema) {
 				auto escaped_name = SQLString::ToString(schema_name);
 
-				changes.push_back(StringUtil::Format("created_schema:%s", escaped_name));
+				changes.push_back(absl::StrCat("created_schema:", escaped_name));
 			}
 
 			for (auto &table_uuid : snapshot.created_table) {
@@ -689,35 +598,35 @@ public:
 				auto schema_name = SQLString::ToString(table.schema_name);
 				auto table_name = SQLString::ToString(table.table_name);
 
-				changes.push_back(StringUtil::Format("created_table:%s.%s", schema_name, table_name));
+				changes.push_back(absl::StrCat("created_table:", schema_name, ".", table_name));
 			}
 
 			for (auto &table_uuid : snapshot.inserted_into_table) {
 				auto &table = tables.at(table_uuid);
 
 				auto table_id = table.table_id.GetIndex();
-				changes.push_back(StringUtil::Format("inserted_into_table:%d", table_id));
+				changes.push_back(absl::StrCat("inserted_into_table:", table_id));
 			}
 
 			for (auto &table_uuid : snapshot.deleted_from_table) {
 				auto &table = tables.at(table_uuid);
 
 				auto table_id = table.table_id.GetIndex();
-				changes.push_back(StringUtil::Format("deleted_from_table:%d", table_id));
+				changes.push_back(absl::StrCat("deleted_from_table:", table_id));
 			}
 
 			for (auto &schema_name : snapshot.dropped_schema) {
 				auto &schema = schemas.at(schema_name);
 				auto schema_id = schema.schema_id.GetIndex();
 
-				changes.push_back(StringUtil::Format("dropped_schema:%d", schema_id));
+				changes.push_back(absl::StrCat("dropped_schema:", schema_id));
 			}
 
 			for (auto &table_uuid : snapshot.dropped_table) {
 				auto &table = tables.at(table_uuid);
 
 				auto table_id = table.table_id.GetIndex();
-				changes.push_back(StringUtil::Format("dropped_table:%d", table_id));
+				changes.push_back(absl::StrCat("dropped_table:", table_id));
 			}
 
 			for (auto &table_uuid : snapshot.altered_table) {
@@ -730,21 +639,16 @@ public:
 				auto &table = tables.at(table_uuid);
 
 				auto table_id = table.table_id.GetIndex();
-				changes.push_back(StringUtil::Format("altered_table:%d", table_id));
+				changes.push_back(absl::StrCat("altered_table:", table_id));
 			}
 			auto snapshot_id = snapshot.snapshot_id.GetIndex();
-			auto insert_statement = StringUtil::Format(SNAPSHOT_CHANGES_SQL,
-			                                           // snapshot_id
-			                                           snapshot_id,
-			                                           // changes_made
-			                                           StringUtil::Join(changes, ","),
-			                                           // author
-			                                           "NULL",
-			                                           // commit_message
-			                                           "NULL",
-			                                           // commit_extra_info
-			                                           "NULL");
-			sql.push_back(insert_statement);
+			sql.push_back(absl::StrCat("\n\t\t\tINSERT INTO {METADATA_CATALOG}.ducklake_snapshot_changes VALUES(\n",
+			                           "\t\t\t\t", snapshot_id, ", -- snapshot_id\n",
+			                           "\t\t\t\t'", absl::StrJoin(changes, ","), "', -- changes_made\n",
+			                           "\t\t\t\tNULL, -- author\n",
+			                           "\t\t\t\tNULL, -- commit_message\n",
+			                           "\t\t\t\tNULL -- commit_extra_info\n",
+			                           "\t\t\t);\n\t\t"));
 		}
 		sql.push_back("COMMIT TRANSACTION;");
 
@@ -858,8 +762,8 @@ static unique_ptr<FunctionData> IcebergToDuckLakeBind(ClientContext &context, Ta
 
 struct IcebergToDuckLakeGlobalTableFunctionState : public GlobalTableFunctionState {
 public:
-	IcebergToDuckLakeGlobalTableFunctionState(unique_ptr<Connection> connection, const string &metadata_catalog)
-	    : connection(std::move(connection)), metadata_catalog(metadata_catalog) {};
+	IcebergToDuckLakeGlobalTableFunctionState(unique_ptr<Connection> connection, string metadata_catalog)
+	    : connection(std::move(connection)), metadata_catalog(std::move(metadata_catalog)) {};
 	virtual ~IcebergToDuckLakeGlobalTableFunctionState() {
 		if (connection) {
 			connection.reset();
@@ -934,13 +838,14 @@ public:
 			throw InvalidInputException("Second parameter must be the name of an attached DuckLake catalog");
 		}
 
-		auto metadata_catalog = StringUtil::Format("__ducklake_metadata_%s", input_string);
+		auto metadata_catalog = absl::StrCat("__ducklake_metadata_", input_string);
 		//! Verify the existence of the metadata catalog and that it's attached as well.
 		(void)Catalog::GetCatalog(context, Identifier(metadata_catalog));
 
 		auto &db = DatabaseInstance::GetDatabase(context);
 		auto connection = make_uniq<Connection>(db);
-		auto res = make_uniq<IcebergToDuckLakeGlobalTableFunctionState>(std::move(connection), metadata_catalog);
+		auto res =
+		    make_uniq<IcebergToDuckLakeGlobalTableFunctionState>(std::move(connection), std::move(metadata_catalog));
 		res->VerifyDuckLakeVersion();
 		res->VerifyEmptyCatalog();
 		return std::move(res);
@@ -959,8 +864,8 @@ static void IcebergToDuckLakeFunction(ClientContext &context, TableFunctionInput
 	auto &connection = *global_state.connection;
 	auto &statements = bind_data.sql_statements;
 
-	auto query = StringUtil::Join(statements, "\n");
-	query = StringUtil::Replace(query, "{METADATA_CATALOG}", StringUtil::Format("%s", global_state.metadata_catalog));
+	auto query =
+	    StringUtil::Replace(absl::StrJoin(statements, "\n"), "{METADATA_CATALOG}", global_state.metadata_catalog);
 	auto result = connection.Query(query);
 	if (result->HasError()) {
 		result->ThrowError("'iceberg_to_ducklake' failed to commit to the DuckLake metadata catalog: ");

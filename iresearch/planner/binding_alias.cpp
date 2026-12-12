@@ -4,6 +4,9 @@
 #include "iresearch/catalog/standard_entry.hpp"
 #include "iresearch/common/sql_identifier.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 //! Build a QualifiedName holding [schema path..., alias], skipping empty schema components
@@ -54,26 +57,19 @@ const Identifier &BindingAlias::GetAlias() const {
 vector<Identifier> BindingAlias::GetSchemaPath() const {
 	auto &path = qualified_name.Path();
 	// the path is [schema path..., alias] - everything but the trailing alias is the schema path
-	vector<Identifier> result;
-	for (idx_t i = 0; i + 1 < path.size(); i++) {
-		result.push_back(path[i]);
+	if (path.empty()) {
+		return {};
 	}
-	return result;
+	return vector<Identifier>(path.begin(), path.end() - 1);
 }
 
 string BindingAlias::ToString() const {
+	auto path = absl::StrJoin(qualified_name.Path(), ".", SQLIdentifierFormatter());
+	if (catalog.empty()) {
+		return path;
+	}
 	// the catalog is stored separately from the [schema path..., alias] path
-	string result;
-	if (!catalog.empty()) {
-		result += SQLIdentifier(catalog);
-	}
-	for (auto &component : qualified_name.Path()) {
-		if (!result.empty()) {
-			result += ".";
-		}
-		result += SQLIdentifier(component);
-	}
-	return result;
+	return absl::StrCat(SQLIdentifier::ToString(catalog), path.empty() ? "" : ".", path);
 }
 
 bool BindingAlias::Matches(const BindingAlias &other) const {

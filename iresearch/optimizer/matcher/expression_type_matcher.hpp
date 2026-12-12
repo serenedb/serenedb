@@ -12,7 +12,7 @@
 #include "iresearch/common/enums/expression_type.hpp"
 #include "iresearch/common/vector.hpp"
 
-#include <algorithm>
+#include <absl/algorithm/container.h>
 
 namespace duckdb {
 
@@ -46,7 +46,7 @@ public:
 	}
 
 	bool Match(ExpressionType type) override {
-		return std::find(types.begin(), types.end(), type) != types.end();
+		return absl::c_linear_search(types, type);
 	}
 
 private:

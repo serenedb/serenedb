@@ -1,6 +1,8 @@
 #include "iresearch/duckdb.hpp"
 #include "iresearch/main/client_context.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 #include <libpq-fe.h>
 
 #include "iresearch/main/extension/extension_loader.hpp"
@@ -88,7 +90,7 @@ private:
 static void PostgresGetSnapshot(ClientContext &context, const PostgresBindData &bind_data,
                                 PostgresGlobalState &gstate) {
 	// by default disable snapshotting
-	gstate.snapshot = string();
+	gstate.snapshot.clear();
 	if (gstate.max_threads <= 1) {
 		return;
 	}
@@ -217,28 +219,24 @@ static void PostgresInitInternal(ClientContext &context, const PostgresBindData 
 
 	auto bind_data = (const PostgresBindData *)bind_data_p;
 
-	string col_names;
-	for (auto &column_id : lstate.column_ids) {
-		if (!col_names.empty()) {
-			col_names += ", ";
-		}
+	const auto col_names = absl::StrJoin(lstate.column_ids, ", ", [&](string *out, column_t column_id) {
 		if (column_id == COLUMN_IDENTIFIER_ROW_ID) {
 			if (bind_data->table_name.empty()) {
 				// count(*) over postgres_query: no base table to take a ctid from.
-				col_names += "NULL";
+				out->append("NULL");
 			} else {
 				// A named base table: the duckdb rowid IS the postgres ctid
 				// (page<<16 | tuple). Emit it whenever the rowid is projected --
 				// e.g. a view-backed inverted index keying its lookup on ctid --
 				// not only on the update/delete row-identity path (emit_ctid).
-				col_names += "ctid";
+				out->append("ctid");
 			}
 		} else {
-			col_names += PostgresUtils::WriteIdentifier(bind_data->names[column_id]);
-			col_names += PostgresUtils::VarcharCast(bind_data->types[column_id], bind_data->postgres_types[column_id],
-			                                        bind_data->table_name, bind_data->names[column_id]);
+			absl::StrAppend(out, PostgresUtils::WriteIdentifier(bind_data->names[column_id]),
+			                PostgresUtils::VarcharCast(bind_data->types[column_id], bind_data->postgres_types[column_id],
+			                                           bind_data->table_name, bind_data->names[column_id]));
 		}
-	}
+	});
 
 	string filter_string =
 	    PostgresFilterPushdown::TransformFilters(lstate.column_ids, lstate.filters, bind_data->names);
@@ -248,39 +246,27 @@ static void PostgresInitInternal(ClientContext &context, const PostgresBindData 
 	lstate.exec = false;
 	lstate.done = false;
 	if (bind_data->pages_approx > 0) {
-		filter = StringUtil::Format("WHERE ctid BETWEEN '(%d,0)'::tid AND '(%d,0)'::tid", task_min, task_max);
+		filter = absl::StrCat("WHERE ctid BETWEEN '(", task_min, ",0)'::tid AND '(", task_max, ",0)'::tid");
 	}
 	if (!filter_string.empty()) {
-		if (filter.empty()) {
-			filter += "WHERE ";
-		} else {
-			filter += " AND ";
-		}
-		filter += filter_string;
+		absl::StrAppend(&filter, filter.empty() ? "WHERE " : " AND ", filter_string);
 	}
+	const bool binary = !bind_data->use_text_protocol && bind_data->params.Empty();
 	string query;
 	if (bind_data->table_name.empty()) {
 		D_ASSERT(!bind_data->sql.empty());
-		query =
-		    StringUtil::Format(R"(SELECT %s FROM (%s) AS __unnamed_subquery %s)", col_names, bind_data->sql, filter);
+		query = absl::StrCat(binary ? "COPY (" : "", "SELECT ", col_names, " FROM (", bind_data->sql,
+		                     ") AS __unnamed_subquery ", filter);
 
 	} else {
-		query = StringUtil::Format(R"(SELECT %s FROM %s.%s %s)", col_names,
-		                           PostgresUtils::WriteIdentifier(bind_data->schema_name),
-		                           PostgresUtils::WriteIdentifier(bind_data->table_name), filter);
+		query = absl::StrCat(binary ? "COPY (" : "", "SELECT ", col_names, " FROM ",
+		                     PostgresUtils::WriteIdentifier(bind_data->schema_name), ".",
+		                     PostgresUtils::WriteIdentifier(bind_data->table_name), " ", filter);
 	}
-	if (!bind_data->order_by_and_limit_bind_data.order_by_clause.empty()) {
-		query += bind_data->order_by_and_limit_bind_data.order_by_clause;
-		query += " NULLS LAST";
-	}
-	if (!bind_data->order_by_and_limit_bind_data.limit_clause.empty()) {
-		query += bind_data->order_by_and_limit_bind_data.limit_clause;
-	}
-	if (!bind_data->use_text_protocol && bind_data->params.Empty()) {
-		query = StringUtil::Format(R"(COPY (%s) TO STDOUT (FORMAT "binary");)", query);
-	} else {
-		query += ";";
-	}
+	const auto &order_by = bind_data->order_by_and_limit_bind_data.order_by_clause;
+	absl::StrAppend(&query, order_by, order_by.empty() ? "" : " NULLS LAST",
+	                bind_data->order_by_and_limit_bind_data.limit_clause,
+	                binary ? R"() TO STDOUT (FORMAT "binary");)" : ";");
 	lstate.sql = std::move(query);
 }
 
@@ -296,21 +282,21 @@ static idx_t PostgresMaxThreads(ClientContext &context, const FunctionData *bind
 static unique_ptr<LocalTableFunctionState> GetLocalState(ClientContext &context, TableFunctionInitInput &input,
                                                          PostgresGlobalState &gstate);
 
-static void PostgresScanConnect(ClientContext &context, PostgresConnection &conn, const string &snapshot,
+static void PostgresScanConnect(ClientContext &context, PostgresConnection &conn, std::string_view snapshot,
                                 AccessMode access_mode, PostgresIsolationLevel isolation_level) {
 	conn.Execute(context, PostgresTransaction::GetBeginTransactionQuery(isolation_level, access_mode));
 	if (!snapshot.empty()) {
 		D_ASSERT(isolation_level != PostgresIsolationLevel::READ_COMMITTED);
-		conn.Query(context, StringUtil::Format("SET TRANSACTION SNAPSHOT '%s'", snapshot));
+		conn.Query(context, absl::StrCat("SET TRANSACTION SNAPSHOT '", snapshot, "'"));
 	}
 	Value statement_timeout;
 	if (context.TryGetCurrentSetting("pg_statement_timeout_millis", statement_timeout) && !statement_timeout.IsNull()) {
-		conn.Execute(context, StringUtil::Format("SET statement_timeout=%u", UIntegerValue::Get(statement_timeout)));
+		conn.Execute(context, absl::StrCat("SET statement_timeout=", UIntegerValue::Get(statement_timeout)));
 	}
 	Value idle_timeout;
 	if (context.TryGetCurrentSetting("pg_idle_in_transaction_timeout_millis", idle_timeout) && !idle_timeout.IsNull()) {
-		conn.Execute(context, StringUtil::Format("SET idle_in_transaction_session_timeout=%u",
-		                                         UIntegerValue::Get(idle_timeout)));
+		conn.Execute(context,
+		             absl::StrCat("SET idle_in_transaction_session_timeout=", UIntegerValue::Get(idle_timeout)));
 	}
 }
 
@@ -373,7 +359,7 @@ static unique_ptr<GlobalTableFunctionState> PostgresInitGlobalState(ClientContex
 	} else {
 		auto con = PostgresConnection::Open(bind_data.dsn, bind_data.attach_path);
 		if (bind_data.use_transaction) {
-			PostgresScanConnect(context, con, string(), AccessMode::READ_ONLY, PostgresIsolationLevel::REPEATABLE_READ);
+			PostgresScanConnect(context, con, {}, AccessMode::READ_ONLY, PostgresIsolationLevel::REPEATABLE_READ);
 		}
 		result->SetConnection(std::move(con));
 	}
@@ -682,14 +668,13 @@ static unique_ptr<GlobalTableFunctionState> PostgresTableLookupInitGlobal(Client
 		lookup.types.push_back(bind_data.types[column_id]);
 		lookup.postgres_types.push_back(bind_data.postgres_types[column_id]);
 		lookup.names.push_back(name);
-		columns += ", t." + PostgresUtils::WriteIdentifier(name) +
-		           PostgresUtils::VarcharCast(bind_data.types[column_id], bind_data.postgres_types[column_id],
-		                                      bind_data.table_name, name);
+		absl::StrAppend(&columns, ", t.", PostgresUtils::WriteIdentifier(name),
+		                PostgresUtils::VarcharCast(bind_data.types[column_id], bind_data.postgres_types[column_id],
+		                                           bind_data.table_name, name));
 	}
-	lookup.sql = StringUtil::Format("SELECT u.ord%s FROM unnest($1::tid[]) WITH ORDINALITY u(id, ord) JOIN %s.%s AS t "
-	                                "ON t.ctid = u.id",
-	                                columns, PostgresUtils::WriteIdentifier(bind_data.schema_name),
-	                                PostgresUtils::WriteIdentifier(bind_data.table_name));
+	lookup.sql = absl::StrCat("SELECT u.ord", columns, " FROM unnest($1::tid[]) WITH ORDINALITY u(id, ord) JOIN ",
+	                          PostgresUtils::WriteIdentifier(bind_data.schema_name), ".",
+	                          PostgresUtils::WriteIdentifier(bind_data.table_name), " AS t ON t.ctid = u.id");
 	result->max_threads = TaskScheduler::GetScheduler(context).NumberOfThreads();
 	return std::move(result);
 }
@@ -734,8 +719,8 @@ static bool IsRemote(PostgresRemoteMode mode, PostgresConnection &connection) {
 	if (mode != PostgresRemoteMode::AUTO) {
 		return mode == PostgresRemoteMode::REMOTE;
 	}
-	const string address = PQhostaddr(connection.GetConn());
-	return !address.empty() && !StringUtil::StartsWith(address, "127.") && address != "::1";
+	const std::string_view address = PQhostaddr(connection.GetConn());
+	return !address.empty() && !address.starts_with("127.") && address != "::1";
 }
 
 static bool PostgresScanSupportsLookup(ClientContext &context, const LogicalGet &get, TableFunctionLookupInfo &info) {
@@ -754,9 +739,10 @@ static bool PostgresScanSupportsLookup(ClientContext &context, const LogicalGet 
 		return false;
 	}
 	auto relation = transaction.Query(
-	    StringUtil::Format("SELECT relkind IN ('r', 'm') AND NOT relhassubclass FROM pg_class WHERE oid = %s::regclass",
-	                       PostgresUtils::WriteLiteral(PostgresUtils::WriteIdentifier(bind_data.schema_name) + "." +
-	                                                   PostgresUtils::WriteIdentifier(bind_data.table_name))));
+	    absl::StrCat("SELECT relkind IN ('r', 'm') AND NOT relhassubclass FROM pg_class WHERE oid = ",
+	                 PostgresUtils::WriteLiteral(absl::StrCat(PostgresUtils::WriteIdentifier(bind_data.schema_name), ".",
+	                                                          PostgresUtils::WriteIdentifier(bind_data.table_name))),
+	                 "::regclass"));
 	if (!relation->GetBool(0, 0)) {
 		return false;
 	}

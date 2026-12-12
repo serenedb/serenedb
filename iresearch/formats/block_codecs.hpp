@@ -40,7 +40,7 @@ class BlockStreamDecoder;
 enum class BlockCodec : uint8_t { DEFLATE, GZIP, SNAPPY, ZSTD, LZ4, LZ4_FRAME, BROTLI, LZ4_HADOOP, ZLIB };
 
 optional<BlockCodec> ParseBlockCodecOption(const string &value, std::initializer_list<BlockCodec> allowed,
-                                           const string &format);
+                                           std::string_view format);
 int ParseBlockLevelOption(optional<BlockCodec> codec, optional<int64_t> level);
 
 constexpr idx_t SnappyMaxUncompressedLength(idx_t compressed_size) {

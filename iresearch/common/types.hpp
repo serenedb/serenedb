@@ -15,6 +15,7 @@
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/atomic.hpp"
 
+#include <absl/base/attributes.h>
 #include <limits>
 #include <magic_enum/magic_enum.hpp>
 
@@ -569,7 +570,7 @@ public:
 	DUCKDB_API static LogicalType ARRAY(const LogicalType &child, optional_idx index); // NOLINT
 	DUCKDB_API static LogicalType ENUM(const Vector &ordered_data, idx_t size);        // NOLINT
 	DUCKDB_API static LogicalType GEOMETRY();                                          // NOLINT
-	DUCKDB_API static LogicalType GEOMETRY(const string &crs);
+	DUCKDB_API static LogicalType GEOMETRY(std::string_view crs);
 	DUCKDB_API static LogicalType GEOMETRY(const CoordinateReferenceSystem &crs);
 	// ANY but with special rules (default is LogicalType::ANY, 5)
 	DUCKDB_API static LogicalType ANY_PARAMS(LogicalType target, idx_t cast_score = 5); // NOLINT
@@ -605,7 +606,7 @@ struct DecimalType {
 };
 
 struct StringType {
-	DUCKDB_API static string GetCollation(const LogicalType &type);
+	DUCKDB_API static std::string_view GetCollation(const LogicalType &type ABSL_ATTRIBUTE_LIFETIME_BOUND);
 };
 
 struct ListType {
@@ -701,12 +702,10 @@ struct GeoType {
 
 DUCKDB_API LogicalTypeId TransformStringToLogicalTypeId(std::string_view str);
 
-DUCKDB_API LogicalType TransformStringToLogicalType(const string &str, ClientContext &context);
+DUCKDB_API LogicalType TransformStringToLogicalType(std::string_view str, ClientContext &context);
 
 //! The PhysicalType used by the row identifiers column
 extern const PhysicalType ROW_TYPE;
-
-DUCKDB_API string TypeIdToString(PhysicalType type);
 DUCKDB_API idx_t GetTypeIdSize(PhysicalType type);
 DUCKDB_API bool TypeIsConstantSize(PhysicalType type);
 DUCKDB_API bool TypeIsIntegral(PhysicalType type);

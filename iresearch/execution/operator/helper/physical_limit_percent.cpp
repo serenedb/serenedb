@@ -6,6 +6,9 @@
 #include "iresearch/execution/operator/helper/physical_limit.hpp"
 #include "iresearch/common/exception/binder_exception.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_format.h>
+
 namespace duckdb {
 
 PhysicalLimitPercent::PhysicalLimitPercent(PhysicalPlan &physical_plan, vector<LogicalType> types,
@@ -190,12 +193,12 @@ SourceResultType PhysicalLimitPercent::GetDataInternal(ExecutionContext &context
 InsertionOrderPreservingMap<string> PhysicalLimitPercent::ParamsToString() const {
 	InsertionOrderPreservingMap<string> result;
 	if (limit_val.Type() == LimitNodeType::CONSTANT_PERCENTAGE) {
-		result["Limit"] = to_string(limit_val.GetConstantPercentage()) + "%";
+		result["Limit"] = absl::StrFormat("%f%%", limit_val.GetConstantPercentage());
 	}
 	if (offset_val.Type() == LimitNodeType::CONSTANT_VALUE) {
 		auto offset = offset_val.GetConstantValue();
 		if (offset > 0) {
-			result["Offset"] = to_string(offset);
+			result["Offset"] = absl::StrCat(offset);
 		}
 	}
 	SetEstimatedCardinality(result, estimated_cardinality);

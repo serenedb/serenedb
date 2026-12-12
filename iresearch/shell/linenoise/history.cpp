@@ -1,4 +1,7 @@
 #include "iresearch/shell/linenoise/history.hpp"
+
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/shell/linenoise/linenoise.hpp"
 #include "iresearch/shell/linenoise/terminal.hpp"
 #include "utf8proc_wrapper.hpp"
@@ -136,7 +139,8 @@ int History::Add(const char *line, idx_t len) {
 		if (fp == nullptr) {
 			return 1;
 		}
-		fprintf(fp, "%s\n", line);
+		fputs(line, fp);
+		fputc('\n', fp);
 		fclose(fp);
 	}
 	return 1;
@@ -192,7 +196,8 @@ int History::Save(const char *filename) {
 	chmod(filename, S_IRUSR | S_IWUSR);
 #endif
 	for (idx_t j = 0; j < history_len; j++) {
-		fprintf(fp, "%s\n", history[j]);
+		fputs(history[j], fp);
+		fputc('\n', fp);
 	}
 	fclose(fp);
 	return 0;
@@ -319,8 +324,10 @@ public:
 			end_of_file = true;
 		}
 		if (total_read >= LINENOISE_MAX_HISTORY) {
-			fprintf(stderr, "History file \"%s\" exceeds maximum history file size of %d MB - skipping full load\n",
-			        filename, LINENOISE_MAX_HISTORY / 1024 / 1024);
+			fputs(absl::StrCat("History file \"", filename, "\" exceeds maximum history file size of ",
+			                   LINENOISE_MAX_HISTORY / 1024 / 1024, " MB - skipping full load\n")
+			          .c_str(),
+			      stderr);
 			capacity = 0;
 			end_of_file = true;
 		}
@@ -357,7 +364,7 @@ int History::Load(const char *filename) {
 		if (duckdb_shell::ShellState::SQLIsComplete(result.c_str())) {
 			// this line contains a full SQL statement - add it to the history
 			History::Add(result.c_str(), result.size());
-			result = std::string();
+			result.clear();
 			continue;
 		}
 		// the result does not contain a full SQL statement - add a newline deliminator and move on to the next line

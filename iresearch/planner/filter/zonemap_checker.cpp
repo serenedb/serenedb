@@ -20,6 +20,8 @@
 #include "iresearch/storage/statistics/numeric_stats.hpp"
 #include "iresearch/storage/statistics/string_stats.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 //===--------------------------------------------------------------------===//
@@ -157,8 +159,8 @@ public:
 		for (auto *value : values) {
 			constants.push_back(value->GetValueUnsafe<T>());
 		}
-		std::sort(constants.begin(), constants.end(), ConstantLess);
-		constants.erase(std::unique(constants.begin(), constants.end(), ConstantEquals), constants.end());
+		absl::c_sort(constants, ConstantLess);
+		constants.erase(std::ranges::unique(constants, ConstantEquals).begin(), constants.end());
 	}
 
 	FilterPropagateResult Check(const BaseStatistics &stats, optional_ptr<ClientContext> context) const final {
@@ -170,7 +172,7 @@ public:
 		}
 		const auto min_value = NumericStats::GetMinUnsafe<T>(stats);
 		const auto max_value = NumericStats::GetMaxUnsafe<T>(stats);
-		const auto lower = std::lower_bound(constants.begin(), constants.end(), min_value, ConstantLess);
+		const auto lower = absl::c_lower_bound(constants, min_value, ConstantLess);
 		const auto upper = std::upper_bound(lower, constants.end(), max_value, ConstantLess);
 		if (lower == upper) {
 			return FilterPropagateResult::FILTER_ALWAYS_FALSE;
@@ -248,8 +250,8 @@ public:
 		for (auto *value : values) {
 			constants.emplace_back(StringValue::Get(*value));
 		}
-		std::sort(constants.begin(), constants.end(), LessThan::Operation<string_t>);
-		constants.erase(std::unique(constants.begin(), constants.end(), Equals::Operation<string_t>), constants.end());
+		absl::c_sort(constants, LessThan::Operation<string_t>);
+		constants.erase(std::ranges::unique(constants, Equals::Operation<string_t>).begin(), constants.end());
 	}
 
 	FilterPropagateResult Check(const BaseStatistics &stats, optional_ptr<ClientContext> context) const final {

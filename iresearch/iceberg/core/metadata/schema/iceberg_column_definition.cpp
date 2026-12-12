@@ -8,18 +8,30 @@
 #include "iresearch/function/scalar/generic_functions.hpp"
 #include "iresearch/iceberg/common/iceberg_default.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_split.h>
+#include <fast_float/fast_float.h>
+
+#include <utility>
+
 namespace duckdb {
 
 // https://iceberg.apache.org/spec/#schemas
 
 //! Hexadecimal values are given without the proper escape sequences, so we add them, for simplicity of conversion
 static string AddEscapesToBlob(const string &hexadecimal_string) {
-	string result;
 	D_ASSERT(hexadecimal_string.size() % 2 == 0);
-	for (idx_t i = 0; i < hexadecimal_string.size() / 2; i++) {
-		result += "\\x";
-		result += hexadecimal_string.substr(i * 2, 2);
-	}
+	const idx_t byte_count = hexadecimal_string.size() / 2;
+	string result;
+	result.resize_and_overwrite(byte_count * 4, [&](char *buffer, size_t) {
+		for (idx_t i = 0; i < byte_count; i++) {
+			buffer[i * 4] = '\\';
+			buffer[i * 4 + 1] = 'x';
+			buffer[i * 4 + 2] = hexadecimal_string[i * 2];
+			buffer[i * 4 + 3] = hexadecimal_string[i * 2 + 1];
+		}
+		return byte_count * 4;
+	});
 	return result;
 }
 
@@ -79,6 +91,27 @@ LogicalType IcebergColumnDefinition::ParsePrimitiveType(const rest_api_objects::
 	return ParsePrimitiveTypeString(type_str);
 }
 
+LogicalType IcebergColumnDefinition::ParseDecimalType(std::string_view type_str) {
+	D_ASSERT(type_str[7] == '(');
+	D_ASSERT(type_str.back() == ')');
+	const auto start = type_str.find('(');
+	const auto end = type_str.rfind(')');
+	const std::pair<std::string_view, std::string_view> digits =
+	    absl::StrSplit(type_str.substr(start + 1, end - start), absl::MaxSplits(',', 1));
+	constexpr fast_float::parse_options syntax {fast_float::chars_format::allow_leading_plus |
+	                                            fast_float::chars_format::skip_white_space};
+	int32_t width = 0;
+	int32_t scale = 0;
+	if (fast_float::from_chars_advanced(digits.first.data(), digits.first.data() + digits.first.size(), width, syntax)
+	            .ec != std::errc {} ||
+	    fast_float::from_chars_advanced(digits.second.data(), digits.second.data() + digits.second.size(), scale,
+	                                    syntax)
+	            .ec != std::errc {}) {
+		throw InvalidConfigurationException("Invalid decimal type format: %s", type_str);
+	}
+	return LogicalType::DECIMAL(width, scale);
+}
+
 LogicalType IcebergColumnDefinition::ParsePrimitiveTypeString(const string &type_str) {
 	if (type_str == "boolean") {
 		return LogicalType::BOOLEAN;
@@ -127,17 +160,7 @@ LogicalType IcebergColumnDefinition::ParsePrimitiveTypeString(const string &type
 		return LogicalType::BLOB;
 	}
 	if (StringUtil::StartsWith(type_str, "decimal")) {
-		D_ASSERT(type_str[7] == '(');
-		D_ASSERT(type_str.back() == ')');
-		auto start = type_str.find('(');
-		auto end = type_str.rfind(')');
-		auto raw_digits = type_str.substr(start + 1, end - start);
-		auto digits = StringUtil::Split(raw_digits, ',');
-		D_ASSERT(digits.size() == 2);
-
-		auto width = std::stoi(digits[0]);
-		auto scale = std::stoi(digits[1]);
-		return LogicalType::DECIMAL(width, scale);
+		return ParseDecimalType(type_str);
 	}
 	if (type_str == "variant") {
 		return LogicalType::VARIANT();
@@ -431,7 +454,7 @@ static bool DefaultsAreEqual(const unique_ptr<Value> &a, const unique_ptr<Value>
 }
 
 void IcebergColumnDefinition::RemoveChild(const string &name) {
-	auto it = std::find_if(children.begin(), children.end(), [&name](const unique_ptr<IcebergColumnDefinition> &child) {
+	auto it = absl::c_find_if(children, [&name](const unique_ptr<IcebergColumnDefinition> &child) {
 		return StringUtil::CIEquals(child->name, name);
 	});
 	if (it == children.end()) {
@@ -488,7 +511,7 @@ void IcebergColumnDefinition::RewriteType() {
 }
 
 optional_ptr<const IcebergColumnDefinition> IcebergColumnDefinition::GetChild(const string &name) const {
-	auto it = std::find_if(children.begin(), children.end(), [&name](const unique_ptr<IcebergColumnDefinition> &child) {
+	auto it = absl::c_find_if(children, [&name](const unique_ptr<IcebergColumnDefinition> &child) {
 		return StringUtil::CIEquals(child->name, name);
 	});
 	if (it == children.end()) {

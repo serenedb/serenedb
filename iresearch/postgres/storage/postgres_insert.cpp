@@ -1,4 +1,9 @@
 #include "iresearch/postgres/storage/postgres_insert.hpp"
+
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+
+#include "iresearch/common/types/blob.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
@@ -87,13 +92,8 @@ unique_ptr<GlobalSinkState> PostgresInsert::GetGlobalSinkStateCopy(ClientContext
 }
 
 static string GetBaseInsertQuery(const PostgresTableEntry &table) {
-	string query;
-	query += "INSERT INTO ";
-	query += PostgresUtils::WriteIdentifier(table.ParentSchemaName().GetIdentifierName());
-	query += ".";
-	query += PostgresUtils::WriteIdentifier(table.name.GetIdentifierName());
-	query += "  VALUES ";
-	return query;
+	return absl::StrCat("INSERT INTO ", PostgresUtils::WriteIdentifier(table.ParentSchemaName().GetIdentifierName()),
+	                    ".", PostgresUtils::WriteIdentifier(table.name.GetIdentifierName()), "  VALUES ");
 }
 
 unique_ptr<GlobalSinkState> PostgresInsert::GetGlobalSinkStatePlain(ClientContext &context) const {
@@ -135,7 +135,8 @@ SinkResultType PostgresInsert::SinkCopy(ExecutionContext &context, DataChunk &ch
 }
 
 static void PostgresCastBlob(const Vector &input, Vector &result, idx_t count) {
-	static constexpr const char *HEX_TABLE = "0123456789ABCDEF";
+	static constexpr std::string_view PREFIX = "'\\x";
+	static constexpr std::string_view SUFFIX = "'::BYTEA";
 	auto input_data = FlatVector::GetData<string_t>(input);
 	auto result_data = FlatVector::GetDataMutable<string_t>(result);
 	for (idx_t r = 0; r < count; r++) {
@@ -149,16 +150,15 @@ static void PostgresCastBlob(const Vector &input, Vector &result, idx_t count) {
 			result_data[r] = StringVector::AddString(result, "''");
 			continue;
 		}
-		string result_blob = "'\\x";
+		auto target = StringVector::EmptyString(result, PREFIX.size() + blob_size * 2 + SUFFIX.size());
+		auto out = absl::c_copy(PREFIX, target.GetDataWriteable());
 		for (idx_t b = 0; b < blob_size; b++) {
-			auto blob_entry = blob_data[b];
-			auto byte_a = blob_entry >> 4;
-			auto byte_b = blob_entry & 0x0F;
-			result_blob += string(1, HEX_TABLE[byte_a]);
-			result_blob += string(1, HEX_TABLE[byte_b]);
+			*out++ = Blob::HEX_TABLE[blob_data[b] >> 4];
+			*out++ = Blob::HEX_TABLE[blob_data[b] & 0x0F];
 		}
-		result_blob += "'::BYTEA";
-		result_data[r] = StringVector::AddString(result, result_blob);
+		absl::c_copy(SUFFIX, out);
+		target.Finalize();
+		result_data[r] = target;
 	}
 }
 
@@ -192,41 +192,37 @@ SinkResultType PostgresInsert::SinkPlain(ExecutionContext &context, DataChunk &c
 	// for each column type check if we need to add quotes or not
 	vector<bool> add_quotes;
 	for (idx_t c = 0; c < chunk.ColumnCount(); c++) {
-		bool add_quotes_for_type;
-		switch (chunk.data[c].GetType().id()) {
-		case LogicalTypeId::BOOLEAN:
-		case LogicalTypeId::TINYINT:
-		case LogicalTypeId::SMALLINT:
-		case LogicalTypeId::INTEGER:
-		case LogicalTypeId::BIGINT:
-		case LogicalTypeId::UTINYINT:
-		case LogicalTypeId::USMALLINT:
-		case LogicalTypeId::UINTEGER:
-		case LogicalTypeId::UBIGINT:
-		case LogicalTypeId::FLOAT:
-		case LogicalTypeId::DOUBLE:
-		case LogicalTypeId::BLOB:
-			add_quotes_for_type = false;
-			break;
-		case LogicalTypeId::ARRAY:
-		case LogicalTypeId::LIST:
-		case LogicalTypeId::STRUCT:
-			throw InvalidInputException("Insertion of '%s' columns is not supported with compatibility mode enabled "
-			                            "('pg_use_text_protocol' option)",
-			                            chunk.data[c].GetType().ToString());
-		default:
-			add_quotes_for_type = true;
-			break;
-		}
+		const auto add_quotes_for_type = [&]() -> bool {
+			switch (chunk.data[c].GetType().id()) {
+			case LogicalTypeId::BOOLEAN:
+			case LogicalTypeId::TINYINT:
+			case LogicalTypeId::SMALLINT:
+			case LogicalTypeId::INTEGER:
+			case LogicalTypeId::BIGINT:
+			case LogicalTypeId::UTINYINT:
+			case LogicalTypeId::USMALLINT:
+			case LogicalTypeId::UINTEGER:
+			case LogicalTypeId::UBIGINT:
+			case LogicalTypeId::FLOAT:
+			case LogicalTypeId::DOUBLE:
+			case LogicalTypeId::BLOB:
+				return false;
+			case LogicalTypeId::ARRAY:
+			case LogicalTypeId::LIST:
+			case LogicalTypeId::STRUCT:
+				throw InvalidInputException("Insertion of '%s' columns is not supported with compatibility mode "
+				                            "enabled ('pg_use_text_protocol' option)",
+				                            chunk.data[c].GetType().ToString());
+			default:
+				return true;
+			}
+		}();
 		add_quotes.push_back(add_quotes_for_type);
 	}
 
 	// generate INSERT INTO statements
 	for (idx_t r = 0; r < chunk.size(); r++) {
-		if (!gstate.insert_values.empty()) {
-			gstate.insert_values += ", ";
-		}
-		gstate.insert_values += "(";
+		gstate.insert_values += gstate.insert_values.empty() ? "(" : ", (";
 		for (idx_t c = 0; c < gstate.varchar_chunk.ColumnCount(); c++) {
 			if (c > 0) {
 				gstate.insert_values += ", ";
@@ -236,18 +232,18 @@ SinkResultType PostgresInsert::SinkPlain(ExecutionContext &context, DataChunk &c
 			} else {
 				auto data = FlatVector::GetDataMutable<string_t>(gstate.varchar_chunk.data[c]);
 				if (add_quotes[c]) {
-					gstate.insert_values += PostgresUtils::WriteLiteral(data[r].GetString());
+					PostgresUtils::AppendLiteral(gstate.insert_values, data[r].AsView());
 				} else {
-					gstate.insert_values += data[r].GetString();
+					gstate.insert_values += data[r].AsView();
 				}
 			}
 		}
 		gstate.insert_values += ")";
 		if (gstate.insert_values.size() >= INSERT_FLUSH_SIZE) {
 			// perform the actual insert
-			con.Execute(context.client, gstate.base_insert_query + gstate.insert_values);
+			con.Execute(context.client, absl::StrCat(gstate.base_insert_query, gstate.insert_values));
 			// reset the to-be-inserted values
-			gstate.insert_values = string();
+			gstate.insert_values.clear();
 		}
 	}
 	gstate.insert_count += chunk.size();
@@ -278,7 +274,7 @@ SinkFinalizeType PostgresInsert::FinalizePlain(Pipeline &pipeline, Event &event,
 		// perform the final insert
 		auto &transaction = PostgresTransaction::Get(context, gstate.table.catalog);
 		auto &con = transaction.GetConnection();
-		con.Execute(context, gstate.base_insert_query + gstate.insert_values);
+		con.Execute(context, absl::StrCat(gstate.base_insert_query, gstate.insert_values));
 	}
 	return SinkFinalizeType::READY;
 }

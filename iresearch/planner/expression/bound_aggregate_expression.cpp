@@ -7,6 +7,9 @@
 #include "iresearch/function/function_serialization.hpp"
 #include "iresearch/function/scalar/generic_common.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 BoundAggregateExpression::BoundAggregateExpression(BoundAggregateFunction function,
@@ -24,43 +27,22 @@ bool BoundAggregateExpression::IsNodeVolatile() const {
 }
 
 string BoundAggregateExpression::ToString() const {
-	auto distinct = IsDistinct();
-	auto &function_name = function.GetName();
-
-	string result;
-	result += SQLIdentifier(function_name);
-	result += "(";
-	if (distinct) {
-		result += "DISTINCT ";
-	}
-	result += StringUtil::Join(children, children.size(), ", ",
-	                           [&](const unique_ptr<Expression> &child) { return child->ToString(); });
-
 	// ordered aggregate
-	if (order_bys && !order_bys->orders.empty()) {
-		if (children.empty()) {
-			result += ") WITHIN GROUP (";
-		}
-		result += " ORDER BY ";
-		for (idx_t i = 0; i < order_bys->orders.size(); i++) {
-			if (i > 0) {
-				result += ", ";
-			}
-			result += order_bys->orders[i].ToString();
-		}
-	}
-	result += ")";
+	const bool ordered = order_bys && !order_bys->orders.empty();
+	return absl::StrCat(SQLIdentifier::ToString(function.GetName()), IsDistinct() ? "(DISTINCT " : "(",
+	                    absl::StrJoin(children, ", ", ToStringFormatter()),
+	                    ordered && children.empty() ? ") WITHIN GROUP (" : "", ordered ? " ORDER BY " : "",
+	                    ordered ? absl::StrJoin(order_bys->orders, ", ", ToStringFormatter()) : string(), ")",
+	                    state_export_mode == AggregateStateExportMode::STATE_EXPORT ? " EXPORT_STATE" : "",
+	                    filter ? " FILTER (WHERE " : "", filter ? filter->ToString() : string(), filter ? ")" : "");
+}
 
-	if (state_export_mode == AggregateStateExportMode::STATE_EXPORT) {
-		result += " EXPORT_STATE";
+void AggregateNameFormatter::operator()(std::string *out, const unique_ptr<Expression> &expression) const {
+	auto &aggregate = expression->Cast<BoundAggregateExpression>();
+	absl::StrAppend(out, aggregate.GetName().GetIdentifierName());
+	if (aggregate.GetFilter()) {
+		absl::StrAppend(out, " Filter: ", aggregate.GetFilter()->GetName().GetIdentifierName());
 	}
-
-	// filtered aggregate
-	if (filter) {
-		result += " FILTER (WHERE " + filter->ToString() + ")";
-	}
-
-	return result;
 }
 
 hash_t BoundAggregateExpression::NodeHash() const {

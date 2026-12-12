@@ -31,6 +31,10 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/main/builtin_extensions.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+#include <fast_float/fast_float.h>
+
 namespace duckdb {
 struct AutoCompleteSuggestion;
 
@@ -462,7 +466,7 @@ void SQLAutoCompleteFunction(ClientContext &context, TableFunctionInput &data_p,
 		suggestion_start.Append(Value::INTEGER(NumericCast<int32_t>(entry.pos)));
 		suggestion_type.Append(Value(entry.type));
 		suggestion_score.Append(Value::UBIGINT(entry.score));
-		extra_char.Append(entry.extra_char == '\0' ? Value() : Value(string(1, entry.extra_char)));
+		extra_char.Append(entry.extra_char == '\0' ? Value() : Value(std::string_view(&entry.extra_char, 1)));
 		count++;
 	}
 }
@@ -579,22 +583,17 @@ static duckdb::unique_ptr<FunctionData> CheckPEGParserBind(ClientContext &contex
 	// `+ 1` accounts for the EOI sentinel — the matcher walk may report success without
 	// consuming it.
 	if (!match_result.IsSuccess() || state.token_iterator.Position() + 1 < root_tokens.size()) {
-		auto error_token = string("<eof>");
+		std::string_view error_token = "<eof>";
 		auto current = state.token_iterator.Current();
 		if (current && current->type != TokenType::END_OF_INPUT &&
 		    current->type != TokenType::END_OF_INPUT_AUTOCOMPLETE) {
 			error_token = current->text;
 		}
-		string token_list;
-		for (idx_t i = 0; i < root_tokens.size(); i++) {
-			if (!token_list.empty()) {
-				token_list += "\n";
-			}
-			if (i < 10) {
-				token_list += " ";
-			}
-			token_list += to_string(i) + ":" + root_tokens[i].text;
-		}
+		idx_t token_idx = 0;
+		const auto token_list = absl::StrJoin(root_tokens, "\n", [&](string *out, const MatcherToken &token) {
+			absl::StrAppend(out, token_idx < 10 ? " " : "", token_idx, ":", token.text);
+			token_idx++;
+		});
 		throw BinderException(
 		    "Failed to parse query \"%s\" - did not consume all tokens (got to token %d - %s)\nTokens:\n%s", sql,
 		    state.token_iterator.Position(), error_token, token_list);
@@ -632,10 +631,22 @@ static FormatterConfig ParseFormatterConfig(const string &function_name, const V
 		const auto &kv = StructValue::GetChildren(pair);
 		const auto key = StringUtil::Lower(kv[0].ToString());
 		const auto val_str = kv[1].ToString();
+		const auto parse_size = [&]() {
+			constexpr fast_float::parse_options kStoullSyntax {fast_float::chars_format::allow_leading_plus |
+			                                                   fast_float::chars_format::skip_white_space};
+			idx_t size = 0;
+			const auto parsed =
+			    fast_float::from_chars_advanced(val_str.data(), val_str.data() + val_str.size(), size, kStoullSyntax);
+			if (parsed.ec != std::errc {}) {
+				throw InvalidInputException("%s: %s must be a non-negative integer; got '%s'", function_name, key,
+				                            val_str);
+			}
+			return size;
+		};
 		if (key == "indent_size") {
-			config.indent_size = std::stoull(val_str);
+			config.indent_size = parse_size();
 		} else if (key == "inline_threshold") {
-			config.inline_threshold = std::stoull(val_str);
+			config.inline_threshold = parse_size();
 		} else if (key == "keyword_case") {
 			const string kc = StringUtil::Lower(val_str);
 			if (kc == "upper") {

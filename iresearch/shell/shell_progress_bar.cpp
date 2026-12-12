@@ -1,4 +1,8 @@
 #include "iresearch/shell/shell_progress_bar.hpp"
+
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_format.h>
+
 #include "iresearch/main/query_profiler.hpp"
 #include "iresearch/common/printer.hpp"
 #include "iresearch/main/client_data.hpp"
@@ -54,11 +58,7 @@ public:
 		default:
 			throw InternalException("Unsupported alignment type");
 		}
-		string result;
-		result += string(left_padding, ' ');
-		result += text;
-		result += string(right_padding, ' ');
-		text = result;
+		text = absl::StrCat(string(left_padding, ' '), text, string(right_padding, ' '));
 		render_length += padding_required;
 	}
 
@@ -108,15 +108,8 @@ protected:
 
 	string HandleSetting(ShellState &state, const PromptComponent &component) override {
 		if (component.literal == "progress_bar_percentage") {
-			string result;
-			if (status_bar.percentage < 100) {
-				result += " ";
-			}
-			if (status_bar.percentage < 10) {
-				result += " ";
-			}
-			result += to_string(status_bar.percentage) + "%";
-			return result;
+			return absl::StrCat(status_bar.percentage < 100 ? " " : "", status_bar.percentage < 10 ? " " : "",
+			                    status_bar.percentage, "%");
 		}
 		if (component.literal == "progress_bar") {
 			return duckdb::TerminalProgressBarDisplay::FormatProgressBar(status_bar.display_info,
@@ -189,13 +182,10 @@ string ShellProgressBar::GenerateProgressBar(ShellState &state, idx_t terminal_w
 			rhs += text;
 		}
 	}
-	string result;
-	result = lhs;
 	if (total_render_length < terminal_width) {
-		result += string(terminal_width - total_render_length, ' ');
-		result += rhs;
+		return absl::StrCat(lhs, string(terminal_width - total_render_length, ' '), rhs);
 	}
-	return result;
+	return lhs;
 }
 
 ShellProgressBarDisplay::ShellProgressBarDisplay() {
@@ -252,7 +242,7 @@ void AgentProgressBarDisplay::PrintProgressInternal(int32_t percentage, double s
 			// the query finished before we printed anything - stay silent
 			return;
 		}
-		Printer::RawPrint(OutputStream::STREAM_STDERR, StringUtil::Format("progress: done (elapsed %.1fs)\n", seconds));
+		Printer::RawPrint(OutputStream::STREAM_STDERR, absl::StrFormat("progress: done (elapsed %.1fs)\n", seconds));
 		Printer::Flush(OutputStream::STREAM_STDERR);
 		return;
 	}
@@ -260,11 +250,10 @@ void AgentProgressBarDisplay::PrintProgressInternal(int32_t percentage, double s
 		return;
 	}
 	last_print_time = elapsed;
-	string line = StringUtil::Format("progress: %d%% (elapsed %.1fs", percentage, elapsed);
-	if (seconds >= 0 && seconds < 2147483647.0) {
-		line += StringUtil::Format(", remaining ~%.1fs", seconds);
-	}
-	line += ")\n";
+	const string line =
+	    seconds >= 0 && seconds < 2147483647.0
+	        ? absl::StrFormat("progress: %d%% (elapsed %.1fs, remaining ~%.1fs)\n", percentage, elapsed, seconds)
+	        : absl::StrFormat("progress: %d%% (elapsed %.1fs)\n", percentage, elapsed);
 	Printer::RawPrint(OutputStream::STREAM_STDERR, line);
 	Printer::Flush(OutputStream::STREAM_STDERR);
 }

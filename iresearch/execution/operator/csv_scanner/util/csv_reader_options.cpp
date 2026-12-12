@@ -8,6 +8,9 @@
 #include "iresearch/common/set.hpp"
 #include "iresearch/formats/copy_options.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 namespace {
@@ -262,11 +265,6 @@ void CSVReaderOptions::SetWriteOption(const Identifier &loption, const Value &va
 	ApplyOption(ParseCopyOption(CopyDialect::ForDuckDB(false), loption, {value}), loption, name_list, true);
 }
 
-template <class T>
-string FormatOptionLine(const string &name, const CSVOption<T> &option) {
-	return name + " = " + option.FormatValue() + " " + option.FormatSet() + "\n  ";
-}
-
 bool CSVReaderOptions::WasTypeManuallySet(idx_t i) const {
 	if (i >= was_type_manually_set.size()) {
 		return false;
@@ -284,42 +282,23 @@ string CSVReaderOptions::ToString(const String &current_file_path) const {
 	auto &skip_rows = dialect_options.skip_rows;
 
 	auto &header = dialect_options.header;
-	string error = "  file = " + current_file_path.ToStdString() + "\n  ";
-	// Let's first print options that can either be set by the user or by the sniffer
-	// delimiter
-	error += FormatOptionLine("delimiter", delimiter);
-	// quote
-	error += FormatOptionLine("quote", quote);
-	// escape
-	error += FormatOptionLine("escape", escape);
-	// newline
-	error += FormatOptionLine("new_line", new_line);
-	// has_header
-	error += FormatOptionLine("header", header);
-	// skip_rows
-	error += FormatOptionLine("skip_rows", skip_rows);
-	// comment
-	error += FormatOptionLine("comment", comment);
-	// strict_mode
-	error += FormatOptionLine("strict_mode", strict_mode);
-	// date format
-	error += FormatOptionLine("date_format", dialect_options.date_format.at(LogicalType::DATE));
-	// timestamp format
-	error += FormatOptionLine("timestamp_format", dialect_options.date_format.at(LogicalType::TIMESTAMP));
-
-	// Now we do options that can only be set by the user, that might hold some general significance
-	// null padding
-	error += "null_padding = " + std::to_string(null_padding) + "\n  ";
-	// sample_size
-	error += "sample_size = " + std::to_string(sample_size_chunks * STANDARD_VECTOR_SIZE) + "\n  ";
-	// ignore_errors
-	error += "ignore_errors = " + ignore_errors.FormatValue() + "\n  ";
-	// all_varchar
-	error += "all_varchar = " + std::to_string(all_varchar) + "\n";
-
-	// Add information regarding sniffer mismatches (if any)
-	error += sniffer_user_mismatch_error;
-	return error;
+	auto &date_format = dialect_options.date_format.at(LogicalType::DATE);
+	auto &timestamp_format = dialect_options.date_format.at(LogicalType::TIMESTAMP);
+	return absl::StrCat("  file = ", current_file_path.AsView(),
+	                    "\n  delimiter = ", delimiter.FormatValue(), " ", delimiter.FormatSet(),
+	                    "\n  quote = ", quote.FormatValue(), " ", quote.FormatSet(),
+	                    "\n  escape = ", escape.FormatValue(), " ", escape.FormatSet(),
+	                    "\n  new_line = ", new_line.FormatValue(), " ", new_line.FormatSet(),
+	                    "\n  header = ", header.FormatValue(), " ", header.FormatSet(),
+	                    "\n  skip_rows = ", skip_rows.FormatValue(), " ", skip_rows.FormatSet(),
+	                    "\n  comment = ", comment.FormatValue(), " ", comment.FormatSet(),
+	                    "\n  strict_mode = ", strict_mode.FormatValue(), " ", strict_mode.FormatSet(),
+	                    "\n  date_format = ", date_format.FormatValue(), " ", date_format.FormatSet(),
+	                    "\n  timestamp_format = ", timestamp_format.FormatValue(), " ", timestamp_format.FormatSet(),
+	                    "\n  null_padding = ", null_padding,
+	                    "\n  sample_size = ", sample_size_chunks * STANDARD_VECTOR_SIZE,
+	                    "\n  ignore_errors = ", ignore_errors.FormatValue(), "\n  all_varchar = ", all_varchar, "\n",
+	                    sniffer_user_mismatch_error);
 }
 
 static uint8_t GetCandidateSpecificity(const LogicalType &candidate_type) {
@@ -412,14 +391,9 @@ void CSVReaderOptions::Verify(MultiFileOptions &file_options) {
 }
 
 string CSVReaderOptions::GetUserDefinedParameters() const {
-	string result;
-	for (auto &udf_parameter : user_defined_parameters) {
-		if (!result.empty()) {
-			result += ", ";
-		}
-		result += udf_parameter.first + "=" + udf_parameter.second;
-	}
-	return result;
+	return absl::StrJoin(user_defined_parameters, ", ", [](string *out, const auto &udf_parameter) {
+		absl::StrAppend(out, udf_parameter.first.GetIdentifierName(), "=", udf_parameter.second);
+	});
 }
 
 void CSVReaderOptions::FromNamedParameters(const named_argument_map_t &in, ClientContext &context,

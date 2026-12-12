@@ -1,5 +1,9 @@
 #include "iresearch/parser/statement/merge_into_statement.hpp"
+#include "iresearch/parser/keyword_helper.hpp"
 #include "iresearch/parser/query_node/merge_query_node.hpp"
+
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 
 namespace duckdb {
 
@@ -56,64 +60,27 @@ bool MergeIntoAction::Equals(const MergeIntoAction &left, const MergeIntoAction 
 }
 
 string MergeIntoAction::ToString() const {
-	string result;
-	if (condition) {
-		result += " AND " + condition->ToString() + " ";
-	}
-	result += "THEN ";
+	string result = condition ? absl::StrCat(" AND ", condition->ToString(), " THEN ") : "THEN ";
+	const std::string_view by_name = column_order == InsertColumnOrder::INSERT_BY_NAME ? "BY NAME " : "";
 	switch (action_type) {
 	case MergeActionType::MERGE_UPDATE:
-		result += "UPDATE ";
-		if (column_order == InsertColumnOrder::INSERT_BY_NAME) {
-			result += "BY NAME ";
-		}
-		if (update_info) {
-			result += update_info->ToString();
-		}
+		absl::StrAppend(&result, "UPDATE ", by_name, update_info ? update_info->ToString() : "");
 		break;
 	case MergeActionType::MERGE_DELETE:
 		result += "DELETE";
 		break;
 	case MergeActionType::MERGE_INSERT:
-		result += "INSERT ";
-		if (column_order == InsertColumnOrder::INSERT_BY_NAME) {
-			result += "BY NAME ";
-		}
-		if (!insert_columns.empty()) {
-			result += "(";
-			for (idx_t c = 0; c < insert_columns.size(); c++) {
-				if (c > 0) {
-					result += ", ";
-				}
-				result += SQLIdentifier(insert_columns[c]);
-			}
-			result += ") ";
-		}
-		if (expressions.empty()) {
-			if (default_values) {
-				result += "DEFAULT VALUES";
-			} else {
-				result += "*";
-			}
-		} else {
-			result += "VALUES (";
-			for (idx_t c = 0; c < expressions.size(); c++) {
-				if (c > 0) {
-					result += ", ";
-				}
-				result += expressions[c]->ToString();
-			}
-			result += ")";
-		}
+		absl::StrAppend(&result, "INSERT ", by_name, insert_columns.empty() ? "" : "(",
+		                absl::StrJoin(insert_columns, ", ", SQLIdentifierFormatter()), insert_columns.empty() ? "" : ") ",
+		                expressions.empty() ? (default_values ? "DEFAULT VALUES" : "*") : "VALUES (",
+		                absl::StrJoin(expressions, ", ", ToStringFormatter()), expressions.empty() ? "" : ")");
 		break;
 	case MergeActionType::MERGE_DO_NOTHING:
 		result += "DO NOTHING";
 		break;
 	case MergeActionType::MERGE_ERROR:
-		result += "ERROR";
-		if (!expressions.empty()) {
-			result += " " + expressions[0]->ToString();
-		}
+		absl::StrAppend(&result, "ERROR", expressions.empty() ? "" : " ",
+		                expressions.empty() ? string() : expressions[0]->ToString());
 		break;
 	default:
 		throw InternalException("Unsupported merge action in ToString");

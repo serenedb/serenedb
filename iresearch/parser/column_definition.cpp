@@ -1,4 +1,5 @@
 #include "iresearch/parser/column_definition.hpp"
+#include <absl/strings/str_cat.h>
 #include "iresearch/parser/parsed_expression_iterator.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/cast_expression.hpp"
@@ -148,19 +149,15 @@ bool ColumnDefinition::Generated() const {
 }
 
 string ColumnDefinition::ToSQLString() const {
-	string result = SQLIdentifier(Name()) + " ";
 	auto &column_type = Type();
-	if (column_type.id() != LogicalTypeId::ANY) {
-		result += Type().ToString();
-	}
 	auto &type_info = column_type.GetTypeInfo();
+	std::string_view collation;
 	if (type_info.type == LogicalTypeInfoType::STRING_TYPE_INFO) {
-		auto &string_info = type_info.Cast<StringTypeInfo>();
-		if (!string_info.collation.empty()) {
-			result += " COLLATE " + string_info.collation;
-		}
+		collation = type_info.Cast<StringTypeInfo>().collation;
 	}
-	if (Generated()) {
+	const bool generated = Generated();
+	string generated_sql;
+	if (generated) {
 		reference<const ParsedExpression> generated_expression = GeneratedExpression();
 		if (column_type.id() != LogicalTypeId::ANY) {
 			// We artificially add a cast if the type is specified, need to strip it
@@ -169,20 +166,20 @@ string ColumnDefinition::ToSQLString() const {
 			auto &cast_expr = expr.Cast<CastExpression>();
 			generated_expression = cast_expr.Child();
 		}
-		result += " GENERATED ALWAYS AS(" + generated_expression.get().ToString() + ")";
-		if (category == TableColumnType::GENERATED_STORED) {
-			result += " STORED";
-		}
-	} else if (HasDefaultValue()) {
-		result += " DEFAULT(" + DefaultValue().ToString() + ")";
+		generated_sql = generated_expression.get().ToString();
 	}
-	if (CompressionType() != CompressionType::COMPRESSION_AUTO) {
-		result += " USING COMPRESSION " + CompressionTypeToString(CompressionType());
-		if (compression_level != 0) {
-			result += "(compression_level = " + to_string(compression_level) + ")";
-		}
-	}
-	return result;
+	const bool has_default = !generated && HasDefaultValue();
+	const bool has_compression = CompressionType() != CompressionType::COMPRESSION_AUTO;
+	const bool has_level = has_compression && compression_level != 0;
+	return absl::StrCat(
+	    SQLIdentifier::ToString(Name()), " ", column_type.id() != LogicalTypeId::ANY ? column_type.ToString() : "",
+	    collation.empty() ? "" : " COLLATE ", collation, generated ? " GENERATED ALWAYS AS(" : "", generated_sql,
+	    generated ? ")" : "", generated && category == TableColumnType::GENERATED_STORED ? " STORED" : "",
+	    has_default ? " DEFAULT(" : "", has_default ? DefaultValue().ToString() : string(), has_default ? ")" : "",
+	    has_compression ? " USING COMPRESSION " : "",
+	    has_compression ? CompressionTypeToString(CompressionType()) : std::string_view(),
+	    has_level ? "(compression_level = " : "",
+	    has_level ? absl::StrCat(compression_level) : std::string_view(), has_level ? ")" : "");
 }
 
 //===--------------------------------------------------------------------===//
@@ -191,7 +188,7 @@ string ColumnDefinition::ToSQLString() const {
 
 static void InnerGetListOfDependencies(ParsedExpression &expr, vector<string> &dependencies) {
 	if (expr.GetExpressionType() == ExpressionType::COLUMN_REF) {
-		auto columnref = expr.Cast<ColumnRefExpression>();
+		auto &columnref = expr.Cast<ColumnRefExpression>();
 		auto &name = columnref.GetColumnName();
 		dependencies.emplace_back(name);
 	}

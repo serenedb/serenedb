@@ -1,4 +1,6 @@
 #include "iresearch/parser/parsed_data/create_schema_info.hpp"
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 #include "iresearch/common/exception/catalog_exception.hpp"
 
 namespace duckdb {
@@ -42,45 +44,22 @@ unique_ptr<CreateInfo> CreateSchemaInfo::Copy() const {
 }
 
 string CreateSchemaInfo::ToString() const {
-	auto qualified = SchemaName().empty() ? string() : GetQualifiedName().Parent().ToString();
-	if (!authorization.empty()) {
-		qualified += (qualified.empty() ? "AUTHORIZATION " : " AUTHORIZATION ") + authorization.ToString();
-	}
-
-	string temp = temporary ? "TEMPORARY " : "";
-	if (!options.empty()) {
-		qualified += " WITH (";
-		idx_t i = 0;
-		for (auto &entry : options) {
-			if (i > 0) {
-				qualified += ", ";
-			}
-			qualified += SQLString(entry.first) + "=" + entry.second->ToString();
-			i++;
-		}
-		qualified += ")";
-	}
-
-	string ret = "";
-	switch (on_conflict) {
-	case OnCreateConflict::ALTER_ON_CONFLICT: {
-		ret += "CREATE " + temp + "SCHEMA " + qualified + " ON CONFLICT INSERT OR REPLACE;";
-		break;
-	}
-	case OnCreateConflict::IGNORE_ON_CONFLICT: {
-		ret += "CREATE " + temp + "SCHEMA IF NOT EXISTS " + qualified + ";";
-		break;
-	}
-	case OnCreateConflict::REPLACE_ON_CONFLICT: {
-		ret += "CREATE OR REPLACE " + temp + "SCHEMA " + qualified + ";";
-		break;
-	}
-	case OnCreateConflict::ERROR_ON_CONFLICT: {
-		ret += "CREATE " + temp + "SCHEMA " + qualified + ";";
-		break;
-	}
-	}
-	return ret;
+	const auto parent = SchemaName().empty() ? string() : GetQualifiedName().Parent().ToString();
+	const bool has_authorization = !authorization.empty();
+	const bool has_options = !options.empty();
+	auto options_sql = absl::StrJoin(options, ", ", [](string *out, const auto &entry) {
+		absl::StrAppend(out, SQLString::ToString(entry.first), "=", entry.second->ToString());
+	});
+	return absl::StrCat(on_conflict == OnCreateConflict::REPLACE_ON_CONFLICT ? "CREATE OR REPLACE " : "CREATE ",
+	                    temporary ? "TEMPORARY " : "",
+	                    on_conflict == OnCreateConflict::IGNORE_ON_CONFLICT ? "SCHEMA IF NOT EXISTS " : "SCHEMA ",
+	                    parent,
+	                    !has_authorization ? ""
+	                    : parent.empty()   ? "AUTHORIZATION "
+	                                       : " AUTHORIZATION ",
+	                    has_authorization ? authorization.ToString() : string(), has_options ? " WITH (" : "",
+	                    options_sql, has_options ? ")" : "",
+	                    on_conflict == OnCreateConflict::ALTER_ON_CONFLICT ? " ON CONFLICT INSERT OR REPLACE;" : ";");
 }
 
 } // namespace duckdb

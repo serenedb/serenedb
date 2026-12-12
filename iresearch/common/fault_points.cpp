@@ -2,11 +2,12 @@
 
 #ifdef SDB_FAULT_INJECTION
 
+#include "absl/algorithm/container.h"
 #include "absl/base/no_destructor.h"
 #include "absl/container/flat_hash_set.h"
+#include "absl/strings/str_cat.h"
 #include "absl/synchronization/mutex.h"
 
-#include <algorithm>
 #include <atomic>
 
 namespace duckdb {
@@ -71,7 +72,7 @@ vector<string> FaultPoints::List() {
 		const absl::ReaderMutexLock guard(&registry.lock);
 		names.assign(registry.armed.begin(), registry.armed.end());
 	}
-	std::sort(names.begin(), names.end());
+	absl::c_sort(names);
 	return names;
 }
 
@@ -96,8 +97,8 @@ void FaultPoints::ParkOnce(std::string_view name) {
 	if (registry.armed.erase(name) == 0) {
 		return;
 	}
-	registry.armed.emplace(string(name) + ":parked");
-	const auto release = string(name) + ":release";
+	registry.armed.emplace(absl::StrCat(name, ":parked"));
+	const auto release = absl::StrCat(name, ":release");
 	const auto clears = registry.clears;
 	const auto released = [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(registry.lock) {
 		return registry.clears != clears || registry.armed.contains(release);

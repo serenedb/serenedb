@@ -158,7 +158,7 @@ static unique_ptr<FunctionData> BindTransform(BindScalarFunctionInput &input) {
 			                      expr_return_type);
 		}
 		auto type_str = input.GetNonNullConstant(1);
-		auto shredded_type = TransformStringToLogicalType(type_str.GetValue<string>(), context);
+		auto shredded_type = TransformStringToLogicalType(StringValue::Get(type_str), context);
 		bound_function.SetReturnType(GetParquetVariantType(shredded_type));
 	} else {
 		bound_function.SetReturnType(GetParquetVariantType());

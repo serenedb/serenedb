@@ -1,10 +1,14 @@
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
+
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/default_expression.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/exception.hpp"
+#include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/interval.hpp"
 #include "iresearch/common/types/time.hpp"
@@ -32,7 +36,7 @@ unique_ptr<SetStatement> TransformSetSearchPath(const Identifier &name, SetScope
 		if (expr.GetExpressionType() == ExpressionType::VALUE_CONSTANT) {
 			auto &literal = expr.Cast<ConstantExpression>().GetLiteral();
 			if (literal.kind == LiteralKind::STRING && !literal.text.empty()) {
-				return "\"" + StringUtil::Replace(literal.text, "\"", "\"\"") + "\"";
+				return SQLQuotedIdentifier::ToString(literal.text);
 			}
 			return literal.ToValue().ToString();
 		}
@@ -60,10 +64,7 @@ unique_ptr<SetStatement> TransformSetSearchPath(const Identifier &name, SetScope
 	// Multi-arg: comma-join each PG-quoted element.
 	string joined;
 	for (auto &value : values) {
-		if (!joined.empty()) {
-			joined += ",";
-		}
-		joined += serialize(*value);
+		absl::StrAppend(&joined, joined.empty() ? "" : ",", serialize(*value));
 	}
 	return make_set(std::move(joined));
 }
@@ -328,8 +329,9 @@ static unique_ptr<ParsedExpression> TimeZoneFromInterval(const string &literal) 
 	    minutes >= Interval::HOURS_PER_DAY * Interval::MINS_PER_HOUR) {
 		throw InvalidInputException("invalid interval value for time zone: UTC timezone offset is out of range");
 	}
-	return ConstantExpression::String("GMT" + Time::ToUTCOffset(static_cast<int>(minutes / Interval::MINS_PER_HOUR),
-	                                                            static_cast<int>(minutes % Interval::MINS_PER_HOUR)));
+	return ConstantExpression::String(
+	    absl::StrCat("GMT", Time::ToUTCOffset(static_cast<int>(minutes / Interval::MINS_PER_HOUR),
+	                                          static_cast<int>(minutes % Interval::MINS_PER_HOUR))));
 }
 
 // ZoneIntervalWithInterval <- 'INTERVAL' StringLiteral ZoneIntervalField?
@@ -337,7 +339,7 @@ unique_ptr<ParsedExpression>
 PEGTransformerFactory::TransformZoneIntervalWithInterval(PEGTransformer &transformer, const string &string_literal,
                                                          const optional<DatePartSpecifier> &zone_interval_field) {
 	if (zone_interval_field && *zone_interval_field != DatePartSpecifier::INVALID) {
-		return TimeZoneFromInterval(string_literal + " " + magic_enum::enum_name(*zone_interval_field));
+		return TimeZoneFromInterval(absl::StrCat(string_literal, " ", magic_enum::enum_name(*zone_interval_field)));
 	}
 	return TimeZoneFromInterval(string_literal);
 }

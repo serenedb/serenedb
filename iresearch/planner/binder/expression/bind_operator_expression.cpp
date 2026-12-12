@@ -13,6 +13,8 @@
 #include "iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp"
 #include "iresearch/function/function_binder.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 LogicalType ExpressionBinder::ResolveNotType(OperatorExpression &op, vector<unique_ptr<Expression>> &children) {
@@ -252,9 +254,9 @@ BindResult ExpressionBinder::BindExpression(OperatorExpression &op, idx_t depth)
 		    extract_expr_type.id() != LogicalTypeId::MAP && extract_expr_type.id() != LogicalTypeId::SQLNULL &&
 		    !extract_expr_type.IsJSONType() && extract_expr_type.id() != LogicalTypeId::VARIANT &&
 		    extract_expr_type.id() != LogicalTypeId::GEOMETRY) {
-			return BindResult(StringUtil::Format("Cannot extract field %s from expression \"%s\" because it is not a "
-			                                     "struct, union, map, json or geometry",
-			                                     name_exp.ToString(), extract_exp.ToString()));
+			return BindResult(absl::StrCat("Cannot extract field ", name_exp.ToString(), " from expression \"",
+			                               extract_exp.ToString(),
+			                               "\" because it is not a struct, union, map, json or geometry"));
 		}
 		if (extract_expr_type.id() == LogicalTypeId::UNION) {
 			function_name = "union_extract";
@@ -266,7 +268,7 @@ BindResult ExpressionBinder::BindExpression(OperatorExpression &op, idx_t depth)
 			if (i_exp.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
 				auto &const_exp = i_exp.Cast<BoundConstantExpression>();
 				if (!const_exp.GetValue().IsNull()) {
-					const_exp.SetValue(StringUtil::Format("%s", const_exp.GetValue().ToString()));
+					const_exp.SetValue(const_exp.GetValue().ToString());
 					const_exp.SetReturnType(LogicalType::VARCHAR);
 				}
 			}
@@ -276,7 +278,7 @@ BindResult ExpressionBinder::BindExpression(OperatorExpression &op, idx_t depth)
 			if (name_exp.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
 				auto &const_exp = name_exp.Cast<BoundConstantExpression>();
 				if (!const_exp.GetValue().IsNull()) {
-					const_exp.SetValue(StringUtil::Format("$.\"%s\"", const_exp.GetValue().ToString()));
+					const_exp.SetValue(absl::StrCat("$.\"", const_exp.GetValue().ToString(), "\""));
 					const_exp.SetReturnType(LogicalType::VARCHAR);
 				}
 			}

@@ -16,6 +16,7 @@
 #include "iresearch/json/json_direct.hpp"
 #include "iresearch/json/json_functions.hpp"
 #include "iresearch/json/json_scan.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -62,25 +63,24 @@ static LogicalType StructureStringToTypeArray(const JSONNode &arr, ClientContext
 }
 
 static LogicalType StructureToTypeObject(const JSONNode &obj, ClientContext &context) {
-	unordered_set<string> names;
+	irs::containers::FlatHashSet<std::string_view> names;
 	child_list_t<LogicalType> child_types;
 	for (auto &key : obj.Keys()) {
 		auto &val = *(&key + 1);
-		string key_str(key.GetString());
+		const auto key_str = key.GetString();
 		if (key_str.empty()) {
 			throw BinderException("Empty key in object in JSON structure");
 		}
-		if (names.find(key_str) != names.end()) {
-			JSONCommon::ThrowValFormatError("Duplicate keys in object in JSON structure: %s", val);
+		if (!names.insert(key_str).second) {
+			JSONCommon::ThrowValFormatError("Duplicate keys in object in JSON structure: ", val);
 		}
-		names.insert(key_str);
 		child_types.emplace_back(key_str, StructureStringToType(val, context));
 	}
 	D_ASSERT(obj.size == names.size());
 	if (child_types.empty()) {
 		throw BinderException("Empty object in JSON structure");
 	}
-	return LogicalType::STRUCT(child_types);
+	return LogicalType::STRUCT(std::move(child_types));
 }
 
 static LogicalType StructureStringToType(const JSONNode &val, ClientContext &context) {
@@ -90,7 +90,7 @@ static LogicalType StructureStringToType(const JSONNode &val, ClientContext &con
 	case JSONValueType::OBJECT:
 		return StructureToTypeObject(val, context);
 	case JSONValueType::STRING:
-		return TransformStringToLogicalType(string(val.GetString()), context);
+		return TransformStringToLogicalType(val.GetString(), context);
 	default:
 		throw BinderException("invalid JSON structure");
 	}
@@ -387,7 +387,7 @@ bool TransformDecoded(const UnifiedVectorFormat &input_data, const string_t *inp
 			                               wrapped, wrapped + padding, i);
 			lstate.rewrites.push_back(std::move(rewrite));
 			if (status == JsonDecodeStatus::SYNTAX) {
-				throw InternalException("JSON that parses does not decode: %s", string(input, size));
+				throw InternalException("JSON that parses does not decode: %s", std::string_view(input, size));
 			}
 		}
 		if (status == JsonDecodeStatus::CONVERSION) {
@@ -510,32 +510,28 @@ static BoundCastInfo JSONToAnyCastBind(BindCastInput &input, const LogicalType &
 void JSONFunctions::RegisterJSONTransformCastFunctions(ExtensionLoader &loader) {
 	// JSON can be cast to anything
 	for (const auto &type : LogicalType::AllTypes()) {
-		LogicalType target_type;
-		switch (type.id()) {
-		case LogicalTypeId::STRUCT:
-			target_type = LogicalType::STRUCT({{"any", LogicalType::ANY}});
-			break;
-		case LogicalTypeId::TUPLE:
-			target_type = LogicalType::TUPLE({LogicalType::ANY});
-			break;
-		case LogicalTypeId::LIST:
-			target_type = LogicalType::LIST(LogicalType::ANY);
-			break;
-		case LogicalTypeId::MAP:
-			target_type = LogicalType::MAP(LogicalType::ANY, LogicalType::ANY);
-			break;
-		case LogicalTypeId::UNION:
-			target_type = LogicalType::UNION({{"any", LogicalType::ANY}});
-			break;
-		case LogicalTypeId::ARRAY:
-			target_type = LogicalType::ARRAY(LogicalType::ANY, optional_idx());
-			break;
-		case LogicalTypeId::VARCHAR:
+		if (type.id() == LogicalTypeId::VARCHAR) {
 			// We skip this one here as it's handled in json_functions.cpp
 			continue;
-		default:
-			target_type = type;
 		}
+		const auto target_type = [&]() -> LogicalType {
+			switch (type.id()) {
+			case LogicalTypeId::STRUCT:
+				return LogicalType::STRUCT({{"any", LogicalType::ANY}});
+			case LogicalTypeId::TUPLE:
+				return LogicalType::TUPLE({LogicalType::ANY});
+			case LogicalTypeId::LIST:
+				return LogicalType::LIST(LogicalType::ANY);
+			case LogicalTypeId::MAP:
+				return LogicalType::MAP(LogicalType::ANY, LogicalType::ANY);
+			case LogicalTypeId::UNION:
+				return LogicalType::UNION({{"any", LogicalType::ANY}});
+			case LogicalTypeId::ARRAY:
+				return LogicalType::ARRAY(LogicalType::ANY, optional_idx());
+			default:
+				return type;
+			}
+		}();
 		// Going from JSON to another type has the same cost as going from VARCHAR to that type
 		const auto json_to_target_cost =
 		    CastFunctionSet::ImplicitCastCost(loader.GetDatabaseInstance(), LogicalType::VARCHAR, target_type);

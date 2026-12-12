@@ -1,6 +1,9 @@
 #include "iresearch/execution/operator/helper/physical_streaming_limit.hpp"
 #include "iresearch/execution/operator/helper/physical_limit.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_format.h>
+
 namespace duckdb {
 
 PhysicalStreamingLimit::PhysicalStreamingLimit(PhysicalPlan &physical_plan, vector<LogicalType> types,
@@ -82,14 +85,14 @@ bool PhysicalStreamingLimit::ParallelOperator() const {
 InsertionOrderPreservingMap<string> PhysicalStreamingLimit::ParamsToString() const {
 	InsertionOrderPreservingMap<string> result;
 	if (limit_val.Type() == LimitNodeType::CONSTANT_VALUE) {
-		result["Limit"] = to_string(limit_val.GetConstantValue());
+		result["Limit"] = absl::StrCat(limit_val.GetConstantValue());
 	} else if (limit_val.Type() == LimitNodeType::CONSTANT_PERCENTAGE) {
-		result["Limit"] = to_string(limit_val.GetConstantPercentage()) + "%";
+		result["Limit"] = absl::StrFormat("%f%%", limit_val.GetConstantPercentage());
 	}
 	if (offset_val.Type() == LimitNodeType::CONSTANT_VALUE) {
 		auto offset = offset_val.GetConstantValue();
 		if (offset > 0) {
-			result["Offset"] = to_string(offset);
+			result["Offset"] = absl::StrCat(offset);
 		}
 	}
 	SetEstimatedCardinality(result, estimated_cardinality);

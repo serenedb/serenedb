@@ -121,7 +121,7 @@ public:
 	void ParseNamespaceSeparator();
 	void GetConfig(ClientContext &context, IcebergEndpointType &endpoint_type);
 	IRCEndpointBuilder GetBaseUrl() const;
-	string GetWarehouse() const {
+	const string &GetWarehouse() const {
 		return warehouse;
 	}
 	//! Whether or not this catalog should search a specific type with the standard priority

@@ -1,5 +1,7 @@
 #include "iresearch/common/column_index.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 void ColumnIndex::SetPushdownExtractType(const LogicalType &type_information,
@@ -132,14 +134,11 @@ string ColumnIndex::GetName(const string &column_name) const {
 	}
 	D_ASSERT(child_indexes.size() == 1);
 	auto &child = child_indexes[0];
-	string current_name = column_name + ".";
-	if (child.HasPrimaryIndex()) {
-		//! 'type' is the parent struct type at this level; child.GetPrimaryIndex() is the field's index within it
-		current_name += StructType::GetChildName(type, child.GetPrimaryIndex());
-	} else {
-		current_name += child.GetFieldName();
-	}
-	return child.GetName(current_name);
+	//! 'type' is the parent struct type at this level; child.GetPrimaryIndex() is the field's index within it
+	auto &field_name = child.HasPrimaryIndex()
+	                       ? StructType::GetChildName(type, child.GetPrimaryIndex()).GetIdentifierName()
+	                       : child.GetFieldName();
+	return child.GetName(absl::StrCat(column_name, ".", field_name));
 }
 
 } // namespace duckdb

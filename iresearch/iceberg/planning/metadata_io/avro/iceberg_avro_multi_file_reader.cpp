@@ -21,6 +21,9 @@
 #include "iresearch/iceberg/rest_catalog/objects/schema.hpp"
 #include "iresearch/common/json_document.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <fast_float/fast_float.h>
+
 namespace duckdb {
 
 unique_ptr<MultiFileReader> IcebergAvroMultiFileReader::CreateInstance(const BoundTableFunction &table) {
@@ -32,11 +35,15 @@ static optional<int32_t> TryGetMetadataInt(const InsertionOrderPreservingMap<Val
 	if (entry == metadata.end()) {
 		return nullopt;
 	}
-	try {
-		return std::stoi(entry->second.GetValue<string>());
-	} catch (...) {
+	const auto text = entry->second.GetValue<string>();
+	int32_t value = 0;
+	if (fast_float::from_chars_advanced(text.data(), text.data() + text.size(), value,
+	                                    fast_float::parse_options {fast_float::chars_format::allow_leading_plus |
+	                                                               fast_float::chars_format::skip_white_space})
+	        .ec != std::errc {}) {
 		return nullopt;
 	}
+	return value;
 }
 
 static optional<string> TryGetMetadataString(const InsertionOrderPreservingMap<Value> &metadata, const string &key) {
@@ -51,7 +58,7 @@ static string ManifestMetadataErrorPrefix(const string &path) {
 	if (path.empty()) {
 		return "Manifest";
 	}
-	return StringUtil::Format("Manifest '%s'", path);
+	return absl::StrCat("Manifest '", path, "'");
 }
 
 static int32_t GetRequiredMetadataInt(const InsertionOrderPreservingMap<Value> &metadata, const string &key,
@@ -263,7 +270,7 @@ static vector<MultiFileColumnDefinition> BuildManifestListSchema(const IcebergTa
 
 namespace manifest_file {
 
-static MultiFileColumnDefinition CreateManifestPartitionColumn(const map<idx_t, LogicalType> partition_field_id_to_type,
+static MultiFileColumnDefinition CreateManifestPartitionColumn(const map<idx_t, LogicalType> &partition_field_id_to_type,
                                                                const LogicalType &partition_type) {
 	MultiFileColumnDefinition partition("partition", partition_type);
 	partition.identifier = Value::INTEGER(PARTITION);
@@ -271,10 +278,10 @@ static MultiFileColumnDefinition CreateManifestPartitionColumn(const map<idx_t, 
 		auto partition_field_id = it.first;
 		auto &type = it.second;
 
-		MultiFileColumnDefinition partition_field(StringUtil::Format("r%d", partition_field_id), type);
+		MultiFileColumnDefinition partition_field(absl::StrCat("r", partition_field_id), type);
 		partition_field.identifier = Value::INTEGER(partition_field_id);
 		partition_field.default_expression = ConstantExpression::FromValue(Value(type));
-		partition.children.push_back(partition_field);
+		partition.children.push_back(std::move(partition_field));
 	}
 	return partition;
 }

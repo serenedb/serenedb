@@ -1,4 +1,6 @@
 #include "iresearch/parser/parsed_data/alter_scalar_function_info.hpp"
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 #include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/function/macro_function.hpp"
 #include "iresearch/main/settings.hpp"
@@ -31,15 +33,12 @@ unique_ptr<AlterInfo> RenameScalarFunctionInfo::Copy() const {
 }
 
 string RenameScalarFunctionInfo::ToString() const {
-	string result = "ALTER " + ParseInfo::RoutineKeyword(include_functions, include_procedures) + " ";
-	if (if_not_found == OnEntryNotFound::RETURN_NULL) {
-		result += "IF EXISTS ";
-	}
-	result += GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA);
-	if (has_func_args) {
-		result += "(" + MacroFunction::ParameterTypesToString(func_parameters) + ")";
-	}
-	return result + " RENAME TO " + SQLIdentifier(new_name) + ";";
+	const auto args = has_func_args ? MacroFunction::ParameterTypesToString(func_parameters) : string();
+	return absl::StrCat("ALTER ", ParseInfo::RoutineKeyword(include_functions, include_procedures), " ",
+	                    if_not_found == OnEntryNotFound::RETURN_NULL ? "IF EXISTS " : "",
+	                    GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA),
+	                    has_func_args ? "(" : "", args, has_func_args ? ")" : "", " RENAME TO ",
+	                    SQLIdentifier::ToString(new_name), ";");
 }
 
 AlterFunctionAttributesInfo::AlterFunctionAttributesInfo()
@@ -65,29 +64,28 @@ unique_ptr<AlterInfo> AlterFunctionAttributesInfo::Copy() const {
 }
 
 string AlterFunctionAttributesInfo::ToString() const {
-	string result = "ALTER " + ParseInfo::RoutineKeyword(include_functions, include_procedures) + " " +
-	                GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA);
-	if (has_func_args) {
-		result += "(" + MacroFunction::ParameterTypesToString(func_parameters) + ")";
-	}
+	const auto args = has_func_args ? MacroFunction::ParameterTypesToString(func_parameters) : string();
+	std::string_view security;
 	if (set_security) {
-		result += security_definer ? " SECURITY DEFINER" : " SECURITY INVOKER";
+		security = security_definer ? " SECURITY DEFINER" : " SECURITY INVOKER";
 	}
+	std::string_view volatility;
 	if (set_stability) {
-		result += stability == FunctionStability::CONSISTENT
-		              ? " IMMUTABLE"
-		              : (stability == FunctionStability::CONSISTENT_WITHIN_QUERY ? " STABLE" : " VOLATILE");
+		volatility = stability == FunctionStability::CONSISTENT                ? " IMMUTABLE"
+		             : stability == FunctionStability::CONSISTENT_WITHIN_QUERY ? " STABLE"
+		                                                                       : " VOLATILE";
 	}
+	std::string_view null_input;
 	if (set_strict) {
-		result += strict ? " STRICT" : " CALLED ON NULL INPUT";
+		null_input = strict ? " STRICT" : " CALLED ON NULL INPUT";
 	}
-	if (replace_config && config.empty()) {
-		result += " RESET ALL";
-	}
-	for (auto &entry : config) {
-		result += " SET " + Settings::ConfigToSQL(entry);
-	}
-	return result + ";";
+	auto settings = absl::StrJoin(config, "", [](string *out, const string &entry) {
+		absl::StrAppend(out, " SET ", Settings::ConfigToSQL(entry));
+	});
+	return absl::StrCat("ALTER ", ParseInfo::RoutineKeyword(include_functions, include_procedures), " ",
+	                    GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA),
+	                    has_func_args ? "(" : "", args, has_func_args ? ")" : "", security, volatility, null_input,
+	                    replace_config && config.empty() ? " RESET ALL" : "", settings, ";");
 }
 
 //===--------------------------------------------------------------------===//

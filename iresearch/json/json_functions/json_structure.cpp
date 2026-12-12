@@ -464,17 +464,16 @@ bool JSONStructureNode::EliminateCandidateFormats(const idx_t vec_count, Vector 
 			continue;
 		}
 
-		bool success;
-		switch (type) {
-		case LogicalTypeId::DATE:
-			success = TryParse<TryParseDate, date_t>(string_vector, format, vec_count);
-			break;
-		case LogicalTypeId::TIMESTAMP:
-			success = TryParse<TryParseTimeStamp, timestamp_t>(string_vector, format, vec_count);
-			break;
-		default:
-			throw InternalException("No date/timestamp formats for %s", magic_enum::enum_name(type));
-		}
+		const auto success = [&]() -> bool {
+			switch (type) {
+			case LogicalTypeId::DATE:
+				return TryParse<TryParseDate, date_t>(string_vector, format, vec_count);
+			case LogicalTypeId::TIMESTAMP:
+				return TryParse<TryParseTimeStamp, timestamp_t>(string_vector, format, vec_count);
+			default:
+				throw InternalException("No date/timestamp formats for %s", magic_enum::enum_name(type));
+			}
+		}();
 
 		if (success) {
 			return true;

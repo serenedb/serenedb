@@ -9,6 +9,8 @@
 #include "iresearch/iceberg/catalog/rest/iceberg_request_executor.hpp"
 #include "iresearch/iceberg/catalog/rest/transaction/iceberg_transaction.hpp"
 
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 IcebergSchemaSet::IcebergSchemaSet(Catalog &catalog) : catalog(catalog) {
@@ -141,10 +143,6 @@ void IcebergSchemaSet::RemoveEntry(const string &name) {
 	entries.erase(name);
 }
 
-static string GetSchemaName(const vector<string> &items) {
-	return StringUtil::Join(items, ".");
-}
-
 void IcebergSchemaSet::LoadEntries(ClientContext &context) {
 	annotated_lock_guard<annotated_mutex> l(entry_lock);
 	LoadEntriesInternal(context);
@@ -172,7 +170,7 @@ void IcebergSchemaSet::ApplyListResult(IcebergListSchemasResult schemas) {
 	unordered_set<string> listed;
 	for (auto &schema : schemas.schemas) {
 		CreateSchemaInfo info;
-		info.SetQualifiedName(QualifiedName(info.GetQualifiedName().Catalog(), Identifier(GetSchemaName(schema.items)),
+		info.SetQualifiedName(QualifiedName(info.GetQualifiedName().Catalog(), Identifier(absl::StrJoin(schema.items, ".")),
 		                                    info.GetQualifiedName().Name()));
 		info.internal = false;
 		auto schema_entry = make_shared_ptr<IcebergSchemaEntry>(catalog, info);

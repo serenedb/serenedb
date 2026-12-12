@@ -1,7 +1,9 @@
 #include "iresearch/parser/parsed_data/alter_schema_info.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 #include "iresearch/common/sql_identifier.hpp"
-#include "iresearch/parser/keyword_helper.hpp"
 
 namespace duckdb {
 
@@ -39,18 +41,12 @@ vector<Identifier> AlterSchemaInfo::SchemaPath() const {
 }
 
 string AlterSchemaInfo::QualifiedSchemaToString() const {
-	string result = "ALTER SCHEMA ";
-	if (if_not_found == OnEntryNotFound::RETURN_NULL) {
-		result += "IF EXISTS ";
-	}
 	auto &path = GetQualifiedName().Path();
-	for (idx_t i = 0; i + 1 < path.size(); i++) {
-		if (i > 0) {
-			result += ".";
-		}
-		result += SQLIdentifier(path[i]);
+	string schema;
+	if (!path.empty()) {
+		schema = absl::StrJoin(path.begin(), path.end() - 1, ".", SQLIdentifierFormatter());
 	}
-	return result;
+	return absl::StrCat("ALTER SCHEMA ", if_not_found == OnEntryNotFound::RETURN_NULL ? "IF EXISTS " : "", schema);
 }
 
 //===--------------------------------------------------------------------===//
@@ -76,17 +72,11 @@ unique_ptr<AlterInfo> SetSchemaOptionsInfo::Copy() const {
 }
 
 string SetSchemaOptionsInfo::ToString() const {
-	string result = QualifiedSchemaToString();
-	result += " SET (";
-	idx_t i = 0;
-	for (auto &entry : options) {
-		if (i > 0) {
-			result += ", ";
-		}
-		result += SQLString(entry.first) + "=" + entry.second->ToString();
-		i++;
-	}
-	result += ")";
+	auto list = absl::StrJoin(options, ", ", [](string *out, const auto &entry) {
+		absl::StrAppend(out, SQLString::ToString(entry.first), "=", entry.second->ToString());
+	});
+	auto result = QualifiedSchemaToString();
+	absl::StrAppend(&result, " SET (", list, ")");
 	return result;
 }
 
@@ -108,22 +98,16 @@ unique_ptr<AlterInfo> ResetSchemaOptionsInfo::Copy() const {
 }
 
 string ResetSchemaOptionsInfo::ToString() const {
-	string result = QualifiedSchemaToString();
-	result += " RESET (";
-	idx_t i = 0;
-	for (auto &entry : options) {
-		if (i > 0) {
-			result += ", ";
-		}
-		result += SQLString(entry.GetIdentifierName());
-		i++;
-	}
-	result += ")";
+	auto list = absl::StrJoin(options, ", ", SQLStringFormatter());
+	auto result = QualifiedSchemaToString();
+	absl::StrAppend(&result, " RESET (", list, ")");
 	return result;
 }
 
 string RenameSchemaInfo::ToString() const {
-	return QualifiedSchemaToString() + " RENAME TO " + SQLIdentifier(new_name) + ";";
+	auto result = QualifiedSchemaToString();
+	absl::StrAppend(&result, " RENAME TO ", SQLIdentifier::ToString(new_name), ";");
+	return result;
 }
 
 } // namespace duckdb

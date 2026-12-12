@@ -1,4 +1,7 @@
 #include "iresearch/parser/parsed_data/create_view_info.hpp"
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 #include "iresearch/parser/parsed_data/alter_table_info.hpp"
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
 #include "iresearch/catalog/catalog.hpp"
@@ -21,20 +24,12 @@ CreateViewInfo::CreateViewInfo(SchemaCatalogEntry &schema, const Identifier &vie
 }
 
 string CreateViewInfo::ToString() const {
-	string result = GetCreatePrefix(security_type == ViewSecurityType::SECURE_VIEW ? "SECURE VIEW" : "VIEW");
-	result += QualifiedNameToString();
-	if (!aliases.empty()) {
-		result += " (";
-		result +=
-		    StringUtil::Join(aliases, aliases.size(), ", ", [](const Identifier &name) { return SQLIdentifier(name); });
-		result += ")";
-	}
-	if (binding_mode == CreateViewBindingMode::SKIP_BINDING) {
-		result += " WITH (DEFER_BINDING)";
-	}
-	result += " AS ";
-	result += query->ToString();
-	result += ";";
+	auto columns = absl::StrJoin(aliases, ", ", SQLIdentifierFormatter());
+	const bool has_aliases = !aliases.empty();
+	auto result = GetCreatePrefix(security_type == ViewSecurityType::SECURE_VIEW ? "SECURE VIEW" : "VIEW");
+	absl::StrAppend(&result, QualifiedNameToString(), has_aliases ? " (" : "", columns, has_aliases ? ")" : "",
+	                binding_mode == CreateViewBindingMode::SKIP_BINDING ? " WITH (DEFER_BINDING)" : "", " AS ",
+	                query->ToString(), ";");
 	return result;
 }
 
@@ -60,7 +55,7 @@ unique_ptr<AlterInfo> CreateViewInfo::GetAlterInfo() const {
 	return make_uniq_base<AlterInfo, ReplaceDefinitionInfo>(Copy());
 }
 
-unique_ptr<SelectStatement> CreateViewInfo::ParseSelect(Parser &parser, const string &sql) {
+unique_ptr<SelectStatement> CreateViewInfo::ParseSelect(Parser &parser, std::string_view sql) {
 	parser.ParseQuery(sql);
 	if (parser.statements.size() != 1 || parser.statements[0]->type != StatementType::SELECT_STATEMENT) {
 		throw BinderException(
@@ -92,7 +87,7 @@ vector<Value> CreateViewInfo::GetColumnCommentsList() const {
 	vector<Value> result;
 	result.resize(names.size());
 	for (auto &entry : column_comments_map) {
-		auto it = std::find_if(names.begin(), names.end(), [&](const Identifier &n) { return entry.first == n; });
+		auto it = absl::c_find_if(names, [&](const Identifier &n) { return entry.first == n; });
 		if (it == names.end()) {
 			throw InternalException("While serializing comments for view %s - did not find column %s in list of names",
 			                        GetViewName(), entry.first);

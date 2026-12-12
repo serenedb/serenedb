@@ -12,6 +12,9 @@
 #include "iresearch/iceberg/core/metadata/schema/iceberg_table_schema.hpp"
 #include "iresearch/iceberg/core/metadata/schema/iceberg_column_definition.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 IcebergTransform::IcebergTransform() : raw_transform() {
@@ -34,7 +37,7 @@ IcebergTransform IcebergTransform::FromExpression(const ParsedExpression &expr, 
 		auto &colref = expr.Cast<ColumnRefExpression>();
 		auto column_lookup = schema.GetFromPath(colref.ColumnNames(), nullptr);
 		if (!column_lookup) {
-			auto column_name = StringUtil::Join(colref.ColumnNames(), ".");
+			auto column_name = absl::StrJoin(colref.ColumnNames(), ".", IdentifierNameFormatter());
 			throw InvalidInputException("No column by the name '%s' exists in the current schema (id: %d)", column_name,
 			                            schema.schema_id);
 		}
@@ -67,7 +70,7 @@ IcebergTransform IcebergTransform::FromExpression(const ParsedExpression &expr, 
 		}
 		auto column_lookup = schema.GetFromPath(fields, nullptr);
 		if (!column_lookup) {
-			auto column_name = StringUtil::Join(fields, ".");
+			auto column_name = absl::StrJoin(fields, ".", IdentifierNameFormatter());
 			throw InvalidInputException("No column by the name '%s' exists in the current schema (id: %d)", column_name,
 			                            schema.schema_id);
 		}
@@ -104,7 +107,7 @@ IcebergTransform IcebergTransform::FromExpression(const ParsedExpression &expr, 
 				throw InvalidInputException("%s requires a positive integer argument, got %d", transform, raw_val);
 			}
 			constant_value = NumericCast<idx_t>(raw_val);
-			transform = StringUtil::Format("%s[%d]", transform, constant_value);
+			absl::StrAppend(&transform, "[", constant_value, "]");
 			//! Source columns start behind the constant argument
 			source_columns_offset = 1;
 		}
@@ -228,10 +231,10 @@ string IcebergTransform::PartitionValueToString(const Value &partition_value) co
 		// Floor-divide to correctly handle months before 1970
 		int32_t year = Date::EPOCH_YEAR + (m >= 0 ? m : m - 11) / 12;
 		int32_t month = ((m % 12) + 12) % 12 + 1;
-		return StringUtil::Format("%04d-%02d", year, month);
+		return absl::StrCat(absl::Dec(year, absl::kZeroPad4), "-", absl::Dec(month, absl::kZeroPad2));
 	}
 	case IcebergTransformType::YEAR: {
-		return std::to_string(Date::EPOCH_YEAR + partition_value.GetValue<int32_t>());
+		return absl::StrCat(Date::EPOCH_YEAR + partition_value.GetValue<int32_t>());
 	}
 	case IcebergTransformType::HOUR: {
 		int64_t hours = partition_value.GetValue<int32_t>();

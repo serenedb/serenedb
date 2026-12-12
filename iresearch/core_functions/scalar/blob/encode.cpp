@@ -30,7 +30,7 @@ DecodeErrorBehavior GetDecodeErrorBehavior(const string_t &specifier_p) {
 	} else if (StringUtil::CIEquals(data, size, "ignore", 6)) {
 		return DecodeErrorBehavior::IGNORE;
 	} else {
-		throw ConversionException("decode error behavior specifier \"%s\" not recognized", specifier_p.GetString());
+		throw ConversionException("decode error behavior specifier \"%s\" not recognized", specifier_p.AsView());
 	}
 }
 

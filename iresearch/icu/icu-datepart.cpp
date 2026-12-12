@@ -344,12 +344,12 @@ struct ICUDatePart : public ICUDateFunc {
 		    part_arg, date_arg, result, [&](string_t specifier, INPUT_TYPE input) -> optional<RESULT_TYPE> {
 			    if (input.IsFinite()) {
 				    const auto micros = SetTime(calendar, input);
-				    const auto part_code = GetDatePartSpecifier(specifier.GetString());
+				    const auto part_code = GetDatePartSpecifier(specifier.AsView());
 				    if (IsBigintDatepart(part_code)) {
-					    auto adapter = PartCodeBigintFactory(GetDatePartSpecifier(specifier.GetString()));
+					    auto adapter = PartCodeBigintFactory(GetDatePartSpecifier(specifier.AsView()));
 					    return adapter(calendar, micros);
 				    } else {
-					    auto adapter = PartCodeDoubleFactory(GetDatePartSpecifier(specifier.GetString()));
+					    auto adapter = PartCodeDoubleFactory(GetDatePartSpecifier(specifier.AsView()));
 					    return adapter(calendar, micros);
 				    }
 			    } else {

@@ -1,7 +1,6 @@
 #include "iresearch/optimizer/grouping_sets_optimizer.hpp"
 
 #include "iresearch/common/algorithm.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/function/aggregate/distributive_functions.hpp"
 #include "iresearch/function/function_binder.hpp"
 #include "iresearch/function/scalar/generic_common.hpp"
@@ -16,6 +15,9 @@
 #include "iresearch/planner/operator/logical_materialized_cte.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/planner/operator/logical_set_operation.hpp"
+
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
@@ -87,7 +89,7 @@ static bool FindCascade(const vector<GroupingSet> &grouping_sets, vector<Groupin
 	for (idx_t set_idx = 0; set_idx < grouping_sets.size(); set_idx++) {
 		levels.emplace_back(set_idx);
 	}
-	std::stable_sort(levels.begin(), levels.end(), [&](const GroupingSetLevel &a, const GroupingSetLevel &b) {
+	absl::c_stable_sort(levels, [&](const GroupingSetLevel &a, const GroupingSetLevel &b) {
 		return grouping_sets[a.grouping_set_idx].size() > grouping_sets[b.grouping_set_idx].size();
 	});
 	// each level is computed from the smallest already-computed level that is a superset of it
@@ -96,7 +98,7 @@ static bool FindCascade(const vector<GroupingSet> &grouping_sets, vector<Groupin
 		auto &grouping_set = grouping_sets[levels[level_idx].grouping_set_idx];
 		for (idx_t source_idx = level_idx; source_idx > 0; source_idx--) {
 			auto &source_set = grouping_sets[levels[source_idx - 1].grouping_set_idx];
-			if (std::includes(source_set.begin(), source_set.end(), grouping_set.begin(), grouping_set.end())) {
+			if (absl::c_includes(source_set, grouping_set)) {
 				levels[level_idx].source_level = source_idx - 1;
 				levels[source_idx - 1].materialized = true;
 				break;
@@ -191,7 +193,7 @@ bool GroupingSetsOptimizer::TryExpandGroupingSets(unique_ptr<LogicalOperator> &o
 		result->SetEstimatedCardinality(aggr.estimated_cardinality);
 	}
 
-	auto cte_name = Identifier(StringUtil::Format("__grouping_sets_input_cte_%llu", cte_index.index));
+	auto cte_name = Identifier(absl::StrCat("__grouping_sets_input_cte_", cte_index.index));
 	auto input = LogicalProjection::CreateIdentity(optimizer.binder.GenerateTableIndex(), std::move(op->children[0]));
 	result = make_uniq<LogicalMaterializedCTE>(std::move(cte_name), cte_index, input_types.size(), std::move(input),
 	                                           std::move(result), CTEMaterialize::CTE_MATERIALIZE_DEFAULT);
@@ -316,11 +318,11 @@ bool GroupingSetsOptimizer::TryRewriteGroupingSets(unique_ptr<LogicalOperator> &
 		for (auto &group_idx : grouping_set) {
 			level.group_positions[group_idx] = level.output_types.size();
 			level.output_types.push_back(aggr.groups[group_idx]->GetReturnType());
-			level.output_names.push_back(Identifier(StringUtil::Format("group_%llu", group_idx.GetIndex())));
+			level.output_names.push_back(Identifier(absl::StrCat("group_", group_idx.GetIndex())));
 		}
 		for (idx_t aggr_idx = 0; aggr_idx < aggregate_count; aggr_idx++) {
 			level.output_types.push_back(state_types[aggr_idx]);
-			level.output_names.push_back(Identifier(StringUtil::Format("state_%llu", aggr_idx)));
+			level.output_names.push_back(Identifier(absl::StrCat("state_", aggr_idx)));
 		}
 
 		level.aggregate = make_uniq<LogicalAggregate>(
@@ -420,7 +422,7 @@ bool GroupingSetsOptimizer::TryRewriteGroupingSets(unique_ptr<LogicalOperator> &
 		if (!level.materialized) {
 			continue;
 		}
-		auto cte_name = Identifier(StringUtil::Format("__grouping_sets_cte_%llu", level.cte_index.index));
+		auto cte_name = Identifier(absl::StrCat("__grouping_sets_cte_", level.cte_index.index));
 		auto cte = make_uniq<LogicalMaterializedCTE>(std::move(cte_name), level.cte_index, level.output_types.size(),
 		                                             std::move(level.aggregate), std::move(result),
 		                                             CTEMaterialize::CTE_MATERIALIZE_DEFAULT);

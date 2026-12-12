@@ -11,6 +11,8 @@
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/query_node.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 TableMacroFunction::TableMacroFunction(unique_ptr<QueryNode> query_node)
@@ -28,7 +30,9 @@ unique_ptr<MacroFunction> TableMacroFunction::Copy() const {
 }
 
 string TableMacroFunction::ToSQL() const {
-	return MacroFunction::ToSQL() + StringUtil::Format("TABLE (%s)", query_node->ToString());
+	auto result = MacroFunction::ToSQL();
+	absl::StrAppend(&result, "TABLE (", query_node->ToString(), ")");
+	return result;
 }
 
 } // namespace duckdb

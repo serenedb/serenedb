@@ -2,12 +2,15 @@
 
 #include "iresearch/main/query_profiler.hpp"
 
+#include "iresearch/common/limits.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/json_document.hpp"
 #include "iresearch/common/tree_renderer/html_template.hpp"
 #include "iresearch/parser/parser.hpp"
 
-#include <cstdlib>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_split.h>
+#include <fast_float/fast_float.h>
 
 namespace duckdb {
 
@@ -59,14 +62,20 @@ static const char *ClassifyKind(const string &name, bool is_leaf,
 	return "generic";
 }
 
+static int64_t ParseCardinality(std::string_view text) {
+	int64_t result = 0;
+	if (fast_float::from_chars(text.data(), text.data() + text.size(), result).ec == std::errc::result_out_of_range) {
+		return text.starts_with('-') ? NumericLimits<int64_t>::Minimum() : NumericLimits<int64_t>::Maximum();
+	}
+	return result;
+}
+
 //! Prettify a leftover internal key (e.g. "__some_metric__" -> "Some Metric"). Regular keys are returned unchanged.
 static string PrettifyKey(const string &key) {
 	if (!StringUtil::StartsWith(key, "__")) {
 		return key;
 	}
-	auto result = StringUtil::Replace(key, "__", "");
-	result = StringUtil::Replace(result, "_", " ");
-	return StringUtil::Title(result);
+	return StringUtil::Title(StringUtil::Replace(StringUtil::Replace(key, "__", ""), "_", " "));
 }
 
 static JSONBuildValue *BuildNodeJSON(JSONBuilder &builder, RenderTree &tree, idx_t x, idx_t y, double &total_time,
@@ -87,19 +96,19 @@ static JSONBuildValue *BuildNodeJSON(JSONBuilder &builder, RenderTree &tree, idx
 		auto value = entry.second.ToString();
 		if (key == RenderTreeNode::CARDINALITY) {
 			if (!value.empty()) {
-				JSONBuilder::Add(*obj, "cardinality", builder.SignedInteger(std::strtoll(value.c_str(), nullptr, 10)));
+				JSONBuilder::Add(*obj, "cardinality", builder.SignedInteger(ParseCardinality(value)));
 			}
 			continue;
 		}
 		if (key == RenderTreeNode::ESTIMATED_CARDINALITY) {
 			if (!value.empty()) {
-				JSONBuilder::Add(*obj, "estimated_cardinality",
-				                 builder.SignedInteger(std::strtoll(value.c_str(), nullptr, 10)));
+				JSONBuilder::Add(*obj, "estimated_cardinality", builder.SignedInteger(ParseCardinality(value)));
 			}
 			continue;
 		}
 		if (key == RenderTreeNode::TIMING) {
-			double seconds = std::strtod(value.c_str(), nullptr);
+			double seconds = 0;
+			fast_float::from_chars(value.data(), value.data() + value.size(), seconds);
 			JSONBuilder::Add(*obj, "timing", builder.Double(seconds));
 			total_time += seconds;
 			has_timing = true;
@@ -111,8 +120,12 @@ static JSONBuildValue *BuildNodeJSON(JSONBuilder &builder, RenderTree &tree, idx
 		auto detail = builder.Object();
 		JSONBuilder::Add(*detail, "key", builder.String(PrettifyKey(key)));
 		auto values = builder.Array();
-		for (auto &split : StringUtil::Split(value, "\n")) {
-			JSONBuilder::Append(*values, builder.String(split));
+		vector<std::string_view> lines = absl::StrSplit(value, '\n', absl::SkipEmpty());
+		if (lines.empty()) {
+			lines.push_back(value);
+		}
+		for (auto line : lines) {
+			JSONBuilder::Append(*values, builder.String(line));
 		}
 		JSONBuilder::Add(*detail, "values", values);
 		JSONBuilder::Append(*details, detail);
@@ -160,12 +173,10 @@ void HTMLTreeRenderer::ToStreamInternal(RenderTree &root, BaseTreeRenderer &ss) 
 	writer.Value(*doc);
 	auto json = writer.ToString();
 	// escape angle brackets so the JSON cannot break out of the <script> tag it is embedded in
-	json = StringUtil::Replace(json, "<", "\\u003c");
-	json = StringUtil::Replace(json, ">", "\\u003e");
+	json = StringUtil::Replace(std::move(json), "<", "\\u003c");
+	json = StringUtil::Replace(std::move(json), ">", "\\u003e");
 
-	string html(reinterpret_cast<const char *>(HTML_TEMPLATE));
-	html = StringUtil::Replace(html, "__PLAN_JSON__", json);
-	ss << html;
+	ss << StringUtil::Replace(reinterpret_cast<const char *>(HTML_TEMPLATE), "__PLAN_JSON__", json);
 }
 
 // HTML-escape text for safe embedding in the generated page (matches the viewer's escHtml: & < >).
@@ -240,9 +251,7 @@ static string HighlightSQL(const string &sql) {
 			break;
 		}
 		if (cls) {
-			out += "<span class=\"";
-			out += cls;
-			out += "\">";
+			absl::StrAppend(&out, "<span class=\"", cls, "\">");
 			AppendEscapedHTML(out, sql.c_str() + start, end - start);
 			out += "</span>";
 		} else {

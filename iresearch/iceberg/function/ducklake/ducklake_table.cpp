@@ -1,6 +1,8 @@
 #include "iresearch/iceberg/function/ducklake/ducklake_table.hpp"
 #include "iresearch/iceberg/function/ducklake/ducklake_utils.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 namespace iceberg {
@@ -146,36 +148,16 @@ string DuckLakeTable::FinalizeEntry(int64_t schema_id, const map<timestamp_t, Du
 
 	auto snapshot_ids = DuckLakeUtils::GetSnapshots(start_snapshot, false, timestamp_t(0), snapshots);
 
-	const auto TABLE_SQL = R"(
-		INSERT INTO {METADATA_CATALOG}.ducklake_table VALUES(
-			%d, -- table_id
-			'%s', -- table_uuid
-			%d, -- begin_snapshot
-			%s, -- end_snapshot
-			%d, -- schema_id
-			'%s', -- table_name
-			'%s', -- path
-			%s -- path_is_relative
-		);
-	)";
-
-	return StringUtil::Format(TABLE_SQL,
-	                          // table_id
-	                          table_id,
-	                          // table_uuid
-	                          table_uuid,
-	                          // begin_snapshot
-	                          snapshot_ids.first,
-	                          // end_snapshot
-	                          snapshot_ids.second,
-	                          // schema_id
-	                          schema_id,
-	                          // table_name
-	                          table_name,
-	                          // path
-	                          "",
-	                          // path_is_relative
-	                          "false");
+	return absl::StrCat("\n\t\tINSERT INTO {METADATA_CATALOG}.ducklake_table VALUES(\n",
+	                    "\t\t\t", table_id, ", -- table_id\n",
+	                    "\t\t\t'", table_uuid, "', -- table_uuid\n",
+	                    "\t\t\t", snapshot_ids.first, ", -- begin_snapshot\n",
+	                    "\t\t\t", snapshot_ids.second, ", -- end_snapshot\n",
+	                    "\t\t\t", schema_id, ", -- schema_id\n",
+	                    "\t\t\t'", table_name, "', -- table_name\n",
+	                    "\t\t\t'', -- path\n",
+	                    "\t\t\tfalse -- path_is_relative\n",
+	                    "\t\t);\n\t");
 }
 
 } // namespace ducklake

@@ -3,6 +3,8 @@
 #include "iresearch/execution/physical_plan_generator.hpp"
 #include "iresearch/planner/operator/logical_copy_to_file.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalCopyToFile &op) {
@@ -17,7 +19,7 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalCopyToFile &op, Physi
 		auto &fs = FileSystem::GetFileSystem(context);
 		auto path = StringUtil::GetFilePath(op.file_path);
 		auto base = StringUtil::GetFileName(op.file_path);
-		op.file_path = fs.JoinPath(path, "tmp_" + base);
+		op.file_path = fs.JoinPath(path, absl::StrCat("tmp_", base));
 	}
 	bool preserve_insertion_order = PhysicalPlanGenerator::PreserveInsertionOrder(context, plan);
 	bool supports_batch_index = PhysicalPlanGenerator::UseBatchIndex(context, plan);

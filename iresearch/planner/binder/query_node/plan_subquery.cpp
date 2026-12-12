@@ -33,6 +33,8 @@
 #include "iresearch/function/scalar/struct_functions.hpp"
 #include "iresearch/main/settings.hpp"
 
+#include <algorithm>
+
 namespace duckdb {
 
 static bool PlanReturnsExactlyOneRow(const LogicalOperator &op) {
@@ -646,7 +648,7 @@ bool PlanSubqueryConjunctsSeparately(LogicalFilter &filter, PLAN_EXPRESSION &&pl
 #ifdef D_ASSERT_IS_ENABLED
 		const auto planned_bindings = child->GetColumnBindings();
 		D_ASSERT(planned_bindings.size() >= input_bindings.size());
-		D_ASSERT(std::equal(input_bindings.begin(), input_bindings.end(), planned_bindings.begin()));
+		D_ASSERT(std::ranges::starts_with(planned_bindings, input_bindings));
 #endif
 		auto conjunct_filter = make_uniq<LogicalFilter>();
 		conjunct_filter->projection_map.reserve(input_bindings.size());

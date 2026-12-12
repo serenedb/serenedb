@@ -15,6 +15,8 @@
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/planner/table_filter_state.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 struct SelectivityTrackingLocalState : public FunctionLocalState {
@@ -159,11 +161,11 @@ unique_ptr<FunctionData> TableFilterFunctionDeserialize(Deserializer &deserializ
 //! when it is pushed into a scan (e.g. "optional: Dynamic Filter (col)" instead of the raw function call).
 string TableFilterFunctionToString(FunctionToStringInput &input);
 
-inline string FormatOptionalFilterString(const string &child_filter_string) {
+inline string FormatOptionalFilterString(std::string_view child_filter_string) {
 	if (child_filter_string.empty()) {
 		return "optional";
 	}
-	return "optional: " + child_filter_string;
+	return absl::StrCat("optional: ", child_filter_string);
 }
 
 } // namespace duckdb

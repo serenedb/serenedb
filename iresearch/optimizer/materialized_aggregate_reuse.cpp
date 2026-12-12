@@ -16,6 +16,8 @@
 #include "iresearch/planner/operator/logical_materialized_cte.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 struct RelationEdge {
@@ -40,7 +42,7 @@ static bool ContainsSource(const RelationGraph &graph, TableCatalogEntry &table)
 
 static optional<TableColumnOrigin> FindBindingOrigin(LogicalOperator &op, const ColumnBinding &binding) {
 	auto bindings = op.GetColumnBindings();
-	auto entry = std::find(bindings.begin(), bindings.end(), binding);
+	auto entry = absl::c_find(bindings, binding);
 	if (entry != bindings.end()) {
 		auto result = GetTableColumnOrigin(op, NumericCast<idx_t>(entry - bindings.begin()), true);
 		if (result) {
@@ -328,9 +330,8 @@ static bool SourceFiltersMatch(const RelationGraph &core, const RelationGraph &p
 				continue;
 			}
 			TableColumnOrigin subject {*table, column};
-			bool is_core_key = std::find_if(core_keys.begin(), core_keys.end(), [&](const TableColumnOrigin &key) {
-				                   return SameOrigin(subject, key);
-			                   }) != core_keys.end();
+			bool is_core_key =
+			    absl::c_any_of(core_keys, [&](const TableColumnOrigin &key) { return SameOrigin(subject, key); });
 			if (!is_core_key ||
 			    !IsDomainCorrelationFilter(entry.Filter(), subject, producer_op, core_keys, domain_keys)) {
 				return false;
@@ -486,7 +487,7 @@ bool AggregateReuseOptimizer::TryReuseMaterializedAggregate(unique_ptr<LogicalOp
 			return false;
 		}
 	}
-	if (std::find(matched_core_edges.begin(), matched_core_edges.end(), false) != matched_core_edges.end() ||
+	if (absl::c_linear_search(matched_core_edges, false) ||
 	    cross_edges.size() != domain->core_keys.size()) {
 		return false;
 	}

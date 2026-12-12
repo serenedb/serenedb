@@ -1,11 +1,12 @@
 #include "iresearch/parser/expression/type_expression.hpp"
+
+#include <absl/strings/str_cat.h>
 #include "iresearch/common/types/geometry_crs.hpp"
 #include "iresearch/common/extension_type_info.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/value.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/common/types/hash.hpp"
 #include "iresearch/common/type_visitor.hpp"
@@ -99,12 +100,12 @@ string TypeExpression::ToString() const {
 				for (idx_t i = params.size(); i > 0; i--) {
 					auto &curr_param = *params[i - 1];
 					PushChild(stack, curr_param);
-					stack.push_back(StackItem {nullptr, SQLIdentifier(curr_param.GetAlias()) + " "});
+					stack.push_back(StackItem {nullptr, absl::StrCat(SQLIdentifier::ToString(curr_param.GetAlias()), " ")});
 					if (i > 1) {
 						stack.push_back(StackItem {nullptr, ", "});
 					}
 				}
-				stack.push_back(StackItem {nullptr, head + "("});
+				stack.push_back(StackItem {nullptr, absl::StrCat(head, "(")});
 			} else if (qual.empty() && type_name == "MAP" && params.size() == 2) {
 				stack.push_back(StackItem {nullptr, ")"});
 				PushChild(stack, *params[1]);
@@ -116,22 +117,22 @@ string TypeExpression::ToString() const {
 				// Special case for VARCHAR with collation
 				auto &collate_expr = params.back()->Cast<ConstantExpression>();
 				stack.push_back(StackItem {
-				    nullptr, StringUtil::Format("VARCHAR COLLATE %s",
-				                                SQLIdentifier(collate_expr.GetLiteral().ToValue().ToString()))});
+				    nullptr, absl::StrCat("VARCHAR COLLATE ",
+				                          SQLIdentifier::ToString(collate_expr.GetLiteral().ToValue().ToString()))});
 			} else if (qual.empty() && type_name == "INTERVAL" && !params.empty()) {
 				// We ignore interval types parameters.
 				stack.push_back(StackItem {nullptr, "INTERVAL"});
 			} else {
-				string result = qual;
+				auto result = std::move(qual);
 				auto type_id = TransformStringToLogicalTypeId(type_name.GetIdentifierName());
 				if (type_id != LogicalTypeId::UNBOUND && type_id != LogicalTypeId::SQLNULL) {
 					// Built-in type name
 					result += type_name.GetIdentifierName();
 				} else {
-					result += SQLIdentifier(type_name);
+					result += SQLIdentifier::ToString(type_name);
 				}
 				if (params.empty()) {
-					stack.push_back(StackItem {nullptr, result});
+					stack.push_back(StackItem {nullptr, std::move(result)});
 					continue;
 				}
 				stack.push_back(StackItem {nullptr, ")"});
@@ -141,7 +142,8 @@ string TypeExpression::ToString() const {
 						stack.push_back(StackItem {nullptr, ", "});
 					}
 				}
-				stack.push_back(StackItem {nullptr, result + "("});
+				result += "(";
+				stack.push_back(StackItem {nullptr, std::move(result)});
 			}
 		}
 	}
@@ -308,7 +310,7 @@ unique_ptr<TypeExpression> TypeExpression::FromLogicalType(const LogicalType &ty
 	case LogicalTypeId::VARCHAR: {
 		auto collation = StringType::GetCollation(type);
 		if (!collation.empty()) {
-			children.push_back(LiteralChild(ConstantExpression::String(collation), "collation"));
+			children.push_back(LiteralChild(ConstantExpression::String(string(collation)), "collation"));
 		}
 		break;
 	}

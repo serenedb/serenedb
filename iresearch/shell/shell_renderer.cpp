@@ -10,6 +10,8 @@
 #include "iresearch/formats/csv_encoder.hpp"
 #include "utf8proc_wrapper.hpp"
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_format.h>
+#include <absl/strings/str_replace.h>
 #include <stdexcept>
 #include <cstring>
 
@@ -95,10 +97,10 @@ struct StringPrintStream : public PrintStream {
 };
 
 void PrintStream::OutputQuotedIdentifier(const string &str) {
-	Print(StringUtil::Format("%s", SQLIdentifier(str)));
+	Print(SQLIdentifier::ToString(str));
 }
 
-void PrintStream::OutputQuotedString(const string &str) {
+void PrintStream::OutputQuotedString(std::string_view str) {
 	string result = "'";
 	for (auto c : str) {
 		if (c == '\'') {
@@ -147,7 +149,7 @@ public:
 			return;
 		}
 		auto nCol = result->ColumnCount();
-		row_data.data.resize(nCol, string());
+		row_data.data.resize(nCol);
 		row_data.is_null.resize(nCol, false);
 		row_data.row_index = 0;
 		chunk_idx = 0;
@@ -278,7 +280,7 @@ SuccessState ShellRenderer::RenderQueryResult(PrintStream &out, ShellState &stat
 	RenderHeader(out, result.metadata);
 	for (auto &row_data : result) {
 		if (state.seenInterrupt) {
-			state.PrintF("Interrupt\n");
+			state.Print("Interrupt\n");
 			return SuccessState::FAILURE;
 		}
 		RenderRow(out, result.metadata, row_data);
@@ -433,7 +435,7 @@ void ColumnRenderer::Analyze(RenderingQueryResult &result) {
 	// materialize the query result
 	while (result.TryConvertChunk()) {
 		if (state.seenInterrupt) {
-			state.PrintF("Interrupt\n");
+			state.Print("Interrupt\n");
 			return;
 		}
 	}
@@ -645,7 +647,7 @@ public:
 		bool capped = false;
 		for (auto &row_data : result) {
 			if (state.seenInterrupt) {
-				state.PrintF("Interrupt\n");
+				state.Print("Interrupt\n");
 				return SuccessState::FAILURE;
 			}
 			auto line = FormatRow(row_data);
@@ -711,8 +713,7 @@ public:
 				auto omitted = row_count - head_rows - tail_rows;
 				if (omitted > 0) {
 					// a one-cell row is a valid table row (the missing cells read as empty) and stands out
-					out.Print(
-					    StringUtil::Format("%s… %llu rows omitted …%s", GetRowStart(), omitted, GetRowSeparator()));
+					out.Print(absl::StrCat(GetRowStart(), "… ", omitted, " rows omitted …", GetRowSeparator()));
 				}
 				for (idx_t i = tail_rows; i > 0; i--) {
 					out.Print(tail_lines[i - 1]);
@@ -728,18 +729,18 @@ public:
 			return;
 		}
 		if (!complete) {
-			out.Print(StringUtil::Format("first %llu of at least %llu rows (query stopped early; %s)\n", head_rows,
-			                             row_count, cap_hint));
+			out.Print(absl::StrCat("first ", head_rows, " of at least ", row_count, " rows (query stopped early; ",
+			                       cap_hint, ")\n"));
 		} else if (head_rows + tail_rows < row_count) {
 			if (tail_rows > 0) {
-				out.Print(StringUtil::Format("first %llu and last %llu of %llu rows (%s), hash %016llx\n", head_rows,
-				                             tail_rows, row_count, cap_hint, result_hash));
+				out.Print(absl::StrCat("first ", head_rows, " and last ", tail_rows, " of ", row_count, " rows (",
+				                       cap_hint, "), hash ", absl::Hex(result_hash, absl::kZeroPad16), "\n"));
 			} else {
-				out.Print(StringUtil::Format("first %llu of %llu rows (%s), hash %016llx\n", head_rows, row_count,
-				                             cap_hint, result_hash));
+				out.Print(absl::StrCat("first ", head_rows, " of ", row_count, " rows (", cap_hint, "), hash ",
+				                       absl::Hex(result_hash, absl::kZeroPad16), "\n"));
 			}
 		} else if (row_count == 0 || row_count >= 10) {
-			out.Print(StringUtil::Format("%llu rows, hash %016llx\n", row_count, result_hash));
+			out.Print(absl::StrCat(row_count, " rows, hash ", absl::Hex(result_hash, absl::kZeroPad16), "\n"));
 		}
 	}
 
@@ -771,7 +772,7 @@ public:
 			if (c > 0) {
 				line += GetColumnSeparator();
 			}
-			line += row.data[c].GetString();
+			line += row.data[c].AsView();
 		}
 		line += GetRowSeparator();
 		return line;
@@ -815,22 +816,18 @@ public:
 
 	string ConvertValue(const char *value, idx_t str_len) override {
 		// cut an over-long cell, but say so: a reader cannot tell a cut value from a short one otherwise
-		string marker;
 		idx_t cut, char_count;
-		if (ExceedsCellWidth(value, str_len, cut, char_count)) {
-			marker = StringUtil::Format("…(+%llu chars)", char_count - max_cell_width);
+		const bool exceeds = ExceedsCellWidth(value, str_len, cut, char_count);
+		if (exceeds) {
 			str_len = cut;
 		}
 		// when rendering for markdown we need to escape pipes
-		string result;
-		for (idx_t idx = 0; idx < str_len; idx++) {
-			auto c = value[idx];
-			if (c == '|') {
-				result += '\\';
-			}
-			result += c;
+		const std::string_view text(value, str_len);
+		auto result = absl::StrReplaceAll(text, {{"|", "\\|"}});
+		if (exceeds) {
+			absl::StrAppend(&result, "…(+", char_count - max_cell_width, " chars)");
 		}
-		return result + marker;
+		return result;
 	}
 
 	unique_ptr<duckdb::DataChunk> ConvertChunk(duckdb::DataChunk &chunk) override {
@@ -853,7 +850,7 @@ public:
 				auto &type = result.types[c];
 				// the NULL type renders quoted (to not read as the keyword) - the header is not SQL
 				auto type_name = type.id() == duckdb::LogicalTypeId::SQLNULL ? "NULL" : type.ToString();
-				out.Print(result.column_names[c] + ":" + type_name);
+				out.Print(absl::StrCat(result.column_names[c], ":", type_name));
 			} else {
 				out.RenderAlignedValue(result.column_names[c], column_width[c]);
 			}
@@ -959,16 +956,7 @@ public:
 	}
 
 	string ConvertValue(const char *value, idx_t str_len) override {
-		string result;
-		for (idx_t i = 0; i < str_len; i++) {
-			auto c = value[i];
-			if (c == '\n') {
-				result += "\\n";
-			} else {
-				result += c;
-			}
-		}
-		return result;
+		return absl::StrReplaceAll(std::string_view(value, str_len), {{"\n", "\\n"}});
 	}
 
 	void RenderHeader(PrintStream &out, ResultMetadata &result) override {
@@ -1095,7 +1083,7 @@ public:
 			if (render_width > max_width) {
 				max_width = render_width;
 			}
-			output = string();
+			output.clear();
 			return;
 		}
 		output += c;
@@ -1201,7 +1189,7 @@ public:
 	void RenderRow(PrintStream &out, ResultMetadata &result, RowData &row) override {
 		auto &data = row.data;
 		out.Print(data.back());
-		auto plan = data.back().GetString();
+		const auto plan = data.back().AsView();
 		if (!plan.empty() && plan.back() != '\n') {
 			out.Print("\n");
 		}
@@ -1315,7 +1303,7 @@ public:
 		out.Print("<tr>");
 		for (idx_t i = 0; i < data.size(); i++) {
 			out.Print("<td>");
-			OutputHTMLString(out, data[i].GetString());
+			OutputHTMLString(out, data[i].AsView());
 			out.Print("</td>\n");
 		}
 		out.Print("</tr>\n");
@@ -1325,7 +1313,7 @@ public:
 	** Output the given string with characters that are special to
 	** HTML escaped.
 	*/
-	void OutputHTMLString(PrintStream &out, const string &z) {
+	void OutputHTMLString(PrintStream &out, std::string_view z) {
 		string escaped;
 		for (auto c : z) {
 			switch (c) {
@@ -1382,7 +1370,7 @@ public:
 			if (i > 0) {
 				out.Print(col_sep);
 			}
-			out.Print(state.EscapeCString(data[i].GetString()));
+			out.Print(state.EscapeCString(data[i].AsView()));
 		}
 		out.Print(row_sep);
 	}
@@ -1521,7 +1509,7 @@ public:
 			if (types[i].IsNumeric() || is_null[i] || types[i].id() == duckdb::LogicalTypeId::BOOLEAN) {
 				out.Print(data[i]);
 			} else {
-				out.OutputQuotedString(data[i].GetString());
+				out.OutputQuotedString(data[i].AsView());
 			}
 		}
 		out.Print(row_sep);
@@ -1694,16 +1682,16 @@ public:
 			} else if (types[i].IsNumeric()) {
 				buffer.Print(data[i]);
 			} else if (state.ShellHasFlag(ShellFlags::SHFLG_Newlines)) {
-				buffer.OutputQuotedString(data[i].GetString());
+				buffer.OutputQuotedString(data[i].AsView());
 			} else {
-				buffer.Print(EscapeNewlines(data[i].GetString()));
+				buffer.Print(EscapeNewlines(data[i].AsView()));
 			}
 		}
 		buffer.Print(");\n");
 		out.PrintSQL(buffer.result);
 	}
 
-	string EscapeNewlines(const string &str) {
+	string EscapeNewlines(std::string_view str) {
 		bool needs_concat = false;
 		for (auto c : str) {
 			if (c == '\n' || c == '\r' || c == '\0') {
@@ -1711,31 +1699,18 @@ public:
 				break;
 			}
 		}
-		string res;
-		if (needs_concat) {
-			res = "concat('";
-		} else {
-			res = "'";
-		}
+		string res = needs_concat ? "concat('" : "'";
 		for (auto c : str) {
 			switch (c) {
 			case '\n':
 			case '\r':
 			case '\0':
 				// newline - finish the current string literal and write the newline with a chr function
-				res += "', chr(";
-				switch (c) {
-				case '\n':
-					res += "10";
-					break;
-				case '\r':
-					res += "13";
-					break;
-				case '\0':
-					res += "0";
-					break;
-				}
-				res += "), '";
+				absl::StrAppend(&res, "', chr(",
+				                c == '\n'   ? "10"
+				                : c == '\r' ? "13"
+				                            : "0",
+				                "), '");
 				break;
 			case '\'':
 				// escape the quote
@@ -1746,10 +1721,7 @@ public:
 				break;
 			}
 		}
-		res += "'";
-		if (needs_concat) {
-			res += ")";
-		}
+		res += needs_concat ? "')" : "'";
 		return res;
 	}
 
@@ -1766,7 +1738,7 @@ public:
 
 	void RenderRow(PrintStream &out, ResultMetadata &result, RowData &row) override {
 		/* .schema and .fullschema output */
-		out.PrintSQL(state.GetSchemaLine(row.data[0].GetString(), "\n"));
+		out.PrintSQL(absl::StrCat(row.data[0].AsView(), "\n"));
 	}
 };
 
@@ -1779,19 +1751,19 @@ public:
 	    : out(out), shell_highlight(state), output(PrintOutput::STDOUT), highlight(highlight) {
 	}
 
-	void RenderLayout(const string &text) override {
+	void RenderLayout(std::string_view text) override {
 		PrintText(text, HighlightElementType::LAYOUT);
 	}
 
-	void RenderColumnName(const string &text) override {
+	void RenderColumnName(std::string_view text) override {
 		PrintText(text, HighlightElementType::COLUMN_NAME);
 	}
 
-	void RenderType(const string &text) override {
+	void RenderType(std::string_view text) override {
 		PrintText(text, HighlightElementType::COLUMN_TYPE);
 	}
 
-	void RenderValue(const string &text, const duckdb::LogicalType &type) override {
+	void RenderValue(std::string_view text, const duckdb::LogicalType &type) override {
 		if (type.IsNumeric()) {
 			PrintText(text, HighlightElementType::NUMERIC_VALUE);
 		} else if (type.IsTemporal()) {
@@ -1801,19 +1773,19 @@ public:
 		}
 	}
 
-	void RenderStringLiteral(const string &text, const duckdb::LogicalType &type) override {
+	void RenderStringLiteral(std::string_view text, const duckdb::LogicalType &type) override {
 		PrintText(text, HighlightElementType::STRING_CONSTANT);
 	}
 
-	void RenderNull(const string &text, const duckdb::LogicalType &type) override {
+	void RenderNull(std::string_view text, const duckdb::LogicalType &type) override {
 		PrintText(text, HighlightElementType::NULL_VALUE);
 	}
 
-	void RenderFooter(const string &text) override {
+	void RenderFooter(std::string_view text) override {
 		PrintText(text, HighlightElementType::FOOTER);
 	}
 
-	void PrintText(const string &text, HighlightElementType element_type) {
+	void PrintText(std::string_view text, HighlightElementType element_type) {
 		if (highlight) {
 			shell_highlight.PrintText(text, output, element_type);
 		} else {
@@ -1936,8 +1908,7 @@ SuccessState ModeDuckBoxRenderer::RenderQueryResult(PrintStream &out, ShellState
 		render_state->Render(result_renderer);
 		return SuccessState::SUCCESS;
 	} catch (std::exception &ex) {
-		string error_str = duckdb::ErrorData(ex).Message() + "\n";
-		result_renderer.RenderLayout(error_str);
+		result_renderer.RenderLayout(absl::StrCat(duckdb::ErrorData(ex).Message(), "\n"));
 		return SuccessState::FAILURE;
 	}
 }
@@ -1997,7 +1968,7 @@ public:
 		// the rows are discarded, but the query still runs to completion
 		result.Drain(state);
 		if (state.seenInterrupt) {
-			state.PrintF("Interrupt\n");
+			state.Print("Interrupt\n");
 			return SuccessState::FAILURE;
 		}
 		return SuccessState::SUCCESS;
@@ -2106,17 +2077,18 @@ string FormatElapsed(int64_t micros) {
 
 	string str;
 	if (rounded < MICROS_PER_MIN) {
-		str = duckdb::StringUtil::Format("%.2f", double(rounded) / double(MICROS_PER_SEC));
+		str = absl::StrFormat("%.2f", double(rounded) / double(MICROS_PER_SEC));
 	} else if (rounded < MICROS_PER_HOUR) {
 		auto minutes = static_cast<int32_t>(rounded / MICROS_PER_MIN);
 		auto seconds = double(rounded % MICROS_PER_MIN) / double(MICROS_PER_SEC);
-		str = duckdb::StringUtil::Format("%d'%05.2f", minutes, seconds);
+		str = absl::StrFormat("%d'%05.2f", minutes, seconds);
 	} else {
 		auto total_seconds = rounded / MICROS_PER_SEC;
 		auto hours = static_cast<int32_t>(total_seconds / 3600);
 		auto minutes = static_cast<int32_t>((total_seconds % 3600) / 60);
 		auto seconds = static_cast<int32_t>(total_seconds % 60);
-		str = duckdb::StringUtil::Format("%02dh%02d'%02d", hours, minutes, seconds);
+		str = absl::StrCat(absl::Dec(hours, absl::kZeroPad2), "h", absl::Dec(minutes, absl::kZeroPad2), "'",
+		                   absl::Dec(seconds, absl::kZeroPad2));
 	}
 	// Right-align within the fixed field so successive lines' elapsed values align on the right
 	if (str.size() < ELAPSED_WIDTH) {
@@ -2166,27 +2138,23 @@ void ShellLogStorage::WriteLogEntry(duckdb::timestamp_t, duckdb::LogLevel level,
 	const bool loud = level == duckdb::LogLevel::LOG_WARNING || level == duckdb::LogLevel::LOG_ERROR ||
 	                  level == duckdb::LogLevel::LOG_FATAL;
 
-	HighlightElementType element_type;
-	switch (level) {
-	case duckdb::LogLevel::LOG_TRACE:
-		element_type = HighlightElementType::LOG_TRACE;
-		break;
-	case duckdb::LogLevel::LOG_DEBUG:
-		element_type = HighlightElementType::LOG_DEBUG;
-		break;
-	case duckdb::LogLevel::LOG_INFO:
-		element_type = HighlightElementType::LOG_INFO;
-		break;
-	case duckdb::LogLevel::LOG_WARNING:
-		element_type = HighlightElementType::LOG_WARNING;
-		break;
-	case duckdb::LogLevel::LOG_ERROR:
-	case duckdb::LogLevel::LOG_FATAL:
-		element_type = HighlightElementType::ERROR_TOKEN;
-		break;
-	default:
-		throw std::runtime_error("Unsupported log level for WriteLogEntry");
-	}
+	const auto element_type = [&]() -> HighlightElementType {
+		switch (level) {
+		case duckdb::LogLevel::LOG_TRACE:
+			return HighlightElementType::LOG_TRACE;
+		case duckdb::LogLevel::LOG_DEBUG:
+			return HighlightElementType::LOG_DEBUG;
+		case duckdb::LogLevel::LOG_INFO:
+			return HighlightElementType::LOG_INFO;
+		case duckdb::LogLevel::LOG_WARNING:
+			return HighlightElementType::LOG_WARNING;
+		case duckdb::LogLevel::LOG_ERROR:
+		case duckdb::LogLevel::LOG_FATAL:
+			return HighlightElementType::ERROR_TOKEN;
+		default:
+			throw std::runtime_error("Unsupported log level for WriteLogEntry");
+		}
+	}();
 
 	const auto log_level = magic_enum::enum_name(level);
 
@@ -2211,17 +2179,10 @@ void ShellLogStorage::WriteLogEntry(duckdb::timestamp_t, duckdb::LogLevel level,
 	const string prefix = absl::StrCat(log_level, ":", log_type);
 	shell_highlight.PrintText(prefix, PrintOutput::STDOUT, element_type);
 
-	string rest;
-	if (prefix.size() < PRETTY_PREFIX_WIDTH) {
-		rest.append(PRETTY_PREFIX_WIDTH - prefix.size(), ' ');
-	} else {
-		rest += "  ";
-	}
-	rest += FormatElapsed(start_time.ElapsedMicros());
-	rest += "  ";
-	rest += SanitizeLogMessage(log_message);
-	rest += "\n";
-	shell_highlight.PrintText(rest, PrintOutput::STDOUT, PrintColor::STANDARD, PrintIntensity::STANDARD);
+	shell_highlight.PrintText(
+	    absl::StrCat(string(prefix.size() < PRETTY_PREFIX_WIDTH ? PRETTY_PREFIX_WIDTH - prefix.size() : 2, ' '),
+	                 FormatElapsed(start_time.ElapsedMicros()), "  ", SanitizeLogMessage(log_message), "\n"),
+	    PrintOutput::STDOUT, PrintColor::STANDARD, PrintIntensity::STANDARD);
 }
 
 } // namespace duckdb_shell

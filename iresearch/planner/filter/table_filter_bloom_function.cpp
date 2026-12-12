@@ -18,6 +18,8 @@
 #include "iresearch/storage/statistics/numeric_stats.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 static constexpr idx_t MAX_NUM_SECTORS = (1ULL << 26);
@@ -264,8 +266,8 @@ ScalarFunction BloomFilterScalarFun::GetFunction(const LogicalType &input_type) 
 	return func;
 }
 
-string BloomFilterScalarFun::ToString(const string &column_name, const string &key_column_name) {
-	return column_name + " IN BF(" + key_column_name + ")";
+string BloomFilterScalarFun::ToString(std::string_view column_name, std::string_view key_column_name) {
+	return absl::StrCat(column_name, " IN BF(", key_column_name, ")");
 }
 
 FilterPropagateResult BloomFilterScalarFun::FilterPrune(const FunctionStatisticsPruneInput &input) {

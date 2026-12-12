@@ -20,6 +20,8 @@
 #include "iresearch/planner/operator/logical_dummy_scan.hpp"
 #include "iresearch/planner/operator/logical_secure_view.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 static bool IsFilePath(const string &name) {
@@ -191,7 +193,7 @@ BoundStatement Binder::Bind(BaseTableRef &ref, TableRefUse use, AclMode target) 
 			auto table_index = GenerateTableIndex();
 			auto ref_alias = ref.alias.empty() ? ref.Table() : ref.alias;
 			vector<LogicalType> types {LogicalType::INTEGER};
-			vector<Identifier> names {Identifier("__dummy_col" + to_string(table_index.index))};
+			vector<Identifier> names {Identifier(absl::StrCat("__dummy_col", table_index.index))};
 			bind_context.AddGenericBinding(table_index, ref_alias, names, types);
 
 			BoundStatement result;

@@ -23,6 +23,7 @@
 #include <azure/storage/files/datalake/datalake_file_system_client.hpp>
 #include <azure/storage/files/datalake/datalake_options.hpp>
 #include <azure/storage/files/datalake/datalake_responses.hpp>
+#include <absl/strings/str_cat.h>
 #include <cstddef>
 #include <filesystem>
 
@@ -82,7 +83,7 @@ static void Walk(const Azure::Storage::Files::DataLake::DataLakeFileSystemClient
 					if (!etag.empty()) {
 						options.emplace("etag", Value(std::move(etag)));
 					}
-					out_result->push_back(info);
+					out_result->push_back(std::move(info));
 				}
 			}
 		}
@@ -255,7 +256,7 @@ bool AzureDfsStorageFileSystem::CreateDirectoryExtended(const string &dirname, c
 	try {
 		return file_system_client.GetDirectoryClient(dir_url.path).CreateIfNotExists().Value.Created;
 	} catch (const Azure::Storage::StorageException &e) {
-		throw IOException({{"status_code", std::to_string(int(e.StatusCode))}},
+		throw IOException({{"status_code", absl::StrCat(e.StatusCode)}},
 		                  "AzureDfsStorageFileSystem creating directory '%s' failed with %s Reason Phrase: %s", dirname,
 		                  e.ErrorCode, e.ReasonPhrase);
 	}
@@ -342,12 +343,11 @@ vector<OpenFileInfo> AzureDfsStorageFileSystem::Glob(const string &path, FileOpe
 
 	if (!result.empty()) {
 		const auto path_result_prefix =
-		    (azure_url.is_fully_qualified ? (azure_url.prefix + azure_url.storage_account_name + '.' +
-		                                     azure_url.endpoint + '/' + azure_url.container)
-		                                  : (azure_url.prefix + azure_url.container)) +
-		    '/';
+		    azure_url.is_fully_qualified ? absl::StrCat(azure_url.prefix, azure_url.storage_account_name, ".",
+		                                                azure_url.endpoint, "/", azure_url.container, "/")
+		                                 : absl::StrCat(azure_url.prefix, azure_url.container, "/");
 		for (auto &elt : result) {
-			elt.path = path_result_prefix + elt.path;
+			elt.path = absl::StrCat(path_result_prefix, elt.path);
 		}
 	}
 

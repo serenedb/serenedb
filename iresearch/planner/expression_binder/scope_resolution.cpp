@@ -11,6 +11,8 @@
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/column_qualifier.hpp"
 
+#include <absl/strings/str_split.h>
+
 namespace duckdb {
 
 idx_t ExpressionBinder::ScopeCount() const {
@@ -75,7 +77,7 @@ static bool CombineMissingColumns(ErrorData &current, ErrorData new_error) {
 		// error does not concern the same name/column
 		return false;
 	}
-	auto column_name = current_entry->second;
+	const auto &column_name = current_entry->second;
 	current_entry = current_info.find("candidates");
 	new_entry = new_info.find("candidates");
 	if (current_entry == current_info.end()) {
@@ -88,28 +90,30 @@ static bool CombineMissingColumns(ErrorData &current, ErrorData new_error) {
 		return true;
 	}
 	// both errors have candidates - combine the candidates
-	auto current_candidates = StringUtil::Split(current_entry->second, ",");
-	auto new_candidates = StringUtil::Split(new_entry->second, ",");
+	vector<std::string_view> current_candidates = absl::StrSplit(current_entry->second, ',', absl::SkipEmpty());
+	if (current_candidates.empty()) {
+		current_candidates.emplace_back(current_entry->second);
+	}
+	vector<std::string_view> new_candidates = absl::StrSplit(new_entry->second, ',', absl::SkipEmpty());
+	if (new_candidates.empty()) {
+		new_candidates.emplace_back(new_entry->second);
+	}
 	current_candidates.insert(current_candidates.end(), new_candidates.begin(), new_candidates.end());
 
 	// run the similarity ranking on both sets of candidates
-	unordered_set<string> candidates;
+	unordered_set<std::string_view> candidates;
 	vector<pair<string, double>> scores;
-	for (auto &candidate : current_candidates) {
-		// split by "." since the candidates might be in the form "table.column"
-		auto column_splits = StringUtil::Split(candidate, ".");
-		if (column_splits.empty()) {
-			continue;
-		}
-		auto &candidate_column = column_splits.back();
-		auto entry = candidates.find(candidate);
-		if (entry != candidates.end()) {
+	for (auto candidate : current_candidates) {
+		if (!candidates.insert(candidate).second) {
 			// already found
 			continue;
 		}
-		auto score = StringUtil::SimilarityRating(candidate_column, column_name);
-		candidates.insert(candidate);
-		scores.emplace_back(std::move(candidate), score);
+		// split by "." since the candidates might be in the form "table.column"
+		auto candidate_column = candidate;
+		for (auto part : absl::StrSplit(candidate, '.', absl::SkipEmpty())) {
+			candidate_column = part;
+		}
+		scores.emplace_back(candidate, StringUtil::SimilarityRating(candidate_column, column_name));
 	}
 	// get a new top-n
 	auto top_candidates = StringUtil::TopNStrings(scores);

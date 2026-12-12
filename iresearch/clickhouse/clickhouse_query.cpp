@@ -1,5 +1,7 @@
 #include "iresearch/duckdb.hpp"
 
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/common/string_util.hpp"
 
 #include "iresearch/main/database_manager.hpp"
@@ -41,7 +43,7 @@ static unique_ptr<FunctionData> ClickHouseQueryBindInternal(ClientContext &conte
 	auto sql = input.inputs[1].GetValue<string>();
 	StringUtil::RTrim(sql);
 	while (!sql.empty() && sql.back() == ';') {
-		sql = sql.substr(0, sql.size() - 1);
+		sql.pop_back();
 		StringUtil::RTrim(sql);
 	}
 
@@ -49,12 +51,10 @@ static unique_ptr<FunctionData> ClickHouseQueryBindInternal(ClientContext &conte
 	// only for DESCRIBE. A caller re-issuing a large-literal query per batch
 	// (e.g. the external-lookup index source) passes a tiny constant variant so
 	// ClickHouse does not parse the full statement twice.
-	auto schema_sql = sql;
 	auto schema_it = input.named_parameters.find("schema_query");
-	if (schema_it != input.named_parameters.end() && !schema_it->second.IsNull()) {
-		schema_sql = schema_it->second.GetValue<string>();
-	}
-	auto describe_sql = StringUtil::Format("DESCRIBE (%s)", schema_sql);
+	const bool has_schema_query = schema_it != input.named_parameters.end() && !schema_it->second.IsNull();
+	const auto describe_sql =
+	    absl::StrCat("DESCRIBE (", has_schema_query ? StringValue::Get(schema_it->second) : sql, ")");
 
 	Value binary_setting;
 	bool binary_as_blob =
@@ -72,7 +72,7 @@ static unique_ptr<FunctionData> ClickHouseQueryBindInternal(ClientContext &conte
 			// thread-local caches and stalls the shared pool.
 			auto &transaction = ClickHouseTransaction::Get(context, db->GetCatalog());
 			auto &connection = transaction.GetConnection();
-			const auto cache_key = StringUtil::Format("%d:%s", binary_as_blob ? 1 : 0, describe_sql);
+			const auto cache_key = absl::StrCat(binary_as_blob ? "1:" : "0:", describe_sql);
 			ClickHouseCatalog::DescribeCacheEntry cached;
 			if (ch_catalog.TryGetDescribe(cache_key, cached)) {
 				column_names = cached.names;
@@ -158,7 +158,7 @@ static unique_ptr<FunctionData> ClickHouseExecuteBind(ClientContext &context, Ta
 	auto sql = input.inputs[1].GetValue<string>();
 	StringUtil::RTrim(sql);
 	while (!sql.empty() && sql.back() == ';') {
-		sql = sql.substr(0, sql.size() - 1);
+		sql.pop_back();
 		StringUtil::RTrim(sql);
 	}
 	bind_data->sql = std::move(sql);

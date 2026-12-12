@@ -41,7 +41,7 @@ static void SetGenericCopyOptionExpression(GenericCopyOption &copy_option, uniqu
 				copy_option.children.push_back(Value(child->Cast<ColumnRefExpression>().GetColumnName()));
 			} else {
 				throw InternalException("Unexpected expression type %s encountered for GenericCopyOption",
-				                        ExpressionClassToString(child->GetExpressionClass()));
+				                        magic_enum::enum_name(child->GetExpressionClass()));
 			}
 		}
 	} else if (expression->GetExpressionType() == ExpressionType::FUNCTION) {
@@ -233,7 +233,7 @@ void PEGTransformerFactory::CollectGenericOptions(const vector<GenericCopyOption
                                                   case_insensitive_map_t<unique_ptr<ParsedExpression>> &options,
                                                   const char *statement_name) {
 	for (const auto &option : options_in) {
-		auto name = option.name.GetIdentifierName();
+		const auto &name = option.name.GetIdentifierName();
 		if (option.expression) {
 			options[name] = option.expression->Copy();
 			continue;

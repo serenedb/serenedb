@@ -22,6 +22,11 @@
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/binder.hpp"
 
+#include <absl/base/attributes.h>
+#include <absl/container/btree_map.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 FunctionBinder::FunctionBinder(ClientContext &context_p) : binder(nullptr), context(context_p) {
@@ -309,7 +314,7 @@ static string UnknownNamedArgumentHint(const FunctionSet<T> &functions,
 		}
 		const auto closest = StringUtil::TopNJaroWinkler(names, named_argument.first, 1);
 		if (!closest.empty()) {
-			return StringUtil::Format("\nDid you mean \"%s\"?", closest[0]);
+			return absl::StrCat("\nDid you mean \"", closest[0], "\"?");
 		}
 	}
 	return string();
@@ -390,17 +395,14 @@ MultipleCandidateException(const Identifier &catalog_name, const Identifier &sch
 	D_ASSERT(functions.functions.size() > 1);
 	// there are multiple possible function definitions
 	// throw an exception explaining which overloads are there
-	string call_str = Function::CallToString(catalog_name, schema_name, name, arguments, named_arguments);
-	string candidate_str;
-	for (auto &conf : candidate_functions) {
-		const auto &f = functions.GetFunctionByOffset(conf);
-		candidate_str += "\t" + f->ToString() + "\n";
-	}
 	error = ErrorData(
 	    ExceptionType::BINDER,
-	    StringUtil::Format("Could not choose a best candidate function for the function call \"%s\". In order to "
-	                       "select one, please add explicit type casts.\n\tCandidate functions:\n%s",
-	                       call_str, candidate_str));
+	    absl::StrCat("Could not choose a best candidate function for the function call \"",
+	                 Function::CallToString(catalog_name, schema_name, name, arguments, named_arguments),
+	                 "\". In order to select one, please add explicit type casts.\n\tCandidate functions:\n",
+	                 absl::StrJoin(candidate_functions, "", [&](string *out, idx_t conf) {
+		                 absl::StrAppend(out, "\t", functions.GetFunctionByOffset(conf)->ToString(), "\n");
+	                 })));
 	return optional_idx();
 }
 
@@ -665,7 +667,7 @@ static void VerifyNamedArgumentsAccepted(const Identifier &name, const FunctionS
 			continue;
 		}
 		// list every option any overload accepts, in name order
-		map<string, string> candidates;
+		absl::btree_map<string, string> candidates;
 		for (idx_t i = 0; i < functions.functions.size(); i++) {
 			for (auto &param : functions.functions[i]->GetSignature().GetParameters()) {
 				if (!param.IsVariadic() && param.HasDefaultValue()) {
@@ -673,18 +675,21 @@ static void VerifyNamedArgumentsAccepted(const Identifier &name, const FunctionS
 				}
 			}
 		}
-		string candidate_list;
 		vector<string> candidate_names;
 		for (auto &candidate : candidates) {
-			candidate_list += "    " + candidate.first + " " + candidate.second + "\n";
 			candidate_names.push_back(candidate.first);
 		}
 		const auto closest = StringUtil::TopNJaroWinkler(candidate_names, named_argument.first, 1);
-		const auto suggestion = closest.empty() ? string() : StringUtil::Format("Did you mean \"%s\"?\n", closest[0]);
-		throw BinderException("Invalid named parameter %s for function %s\n%s%s", named_argument.first,
-		                      name.GetIdentifierName(), suggestion,
-		                      candidate_list.empty() ? "Function does not accept any named parameters."
-		                                             : "Candidates:\n" + candidate_list);
+		const auto suggestion = closest.empty() ? string() : absl::StrCat("Did you mean \"", closest[0], "\"?\n");
+		throw BinderException(
+		    "Invalid named parameter %s for function %s\n%s%s", named_argument.first, name.GetIdentifierName(),
+		    suggestion,
+		    candidates.empty() ? "Function does not accept any named parameters."
+		                       : absl::StrCat("Candidates:\n",
+		                                      absl::StrJoin(candidates, "", [](string *out, const auto &candidate) {
+			                                      absl::StrAppend(out, "    ", candidate.first, " ", candidate.second,
+			                                                      "\n");
+		                                      })));
 	}
 }
 
@@ -1047,7 +1052,7 @@ unique_ptr<Expression> FunctionBinder::BindScalarFunction(const ScalarFunctionCa
 	vector<pair<Identifier, unique_ptr<Expression>>> arguments;
 	arguments.reserve(children.size());
 	for (auto &child : children) {
-		arguments.emplace_back(string(), std::move(child));
+		arguments.emplace_back(Identifier(), std::move(child));
 	}
 	return BindScalarFunction(func, std::move(arguments), error, is_operator, binder);
 }
@@ -1128,7 +1133,7 @@ struct FunctionCollations {
 };
 
 static Identifier CollationFieldName(const LogicalType &type, idx_t index) {
-	return StructType::IsUnnamed(type) ? Identifier(to_string(index)) : StructType::GetChildName(type, index);
+	return StructType::IsUnnamed(type) ? Identifier(absl::StrCat(index)) : StructType::GetChildName(type, index);
 }
 
 //! Recursively extracts the collation of a (possibly nested) type, e.g. the element collation of a LIST(VARCHAR).
@@ -1143,7 +1148,7 @@ static void ExtractCollationFromType(const LogicalType &source_type, const Logic
 	case LogicalTypeId::VARCHAR: {
 		auto collation = StringType::GetCollation(source_type);
 		if (collations.collation.empty()) {
-			collations.collation = std::move(collation);
+			collations.collation = collation;
 		} else if (!collation.empty() && collations.collation != collation) {
 			throw BinderException("Cannot combine types with different collation");
 		}
@@ -1228,8 +1233,8 @@ static LogicalType ApplyCollationToType(const LogicalType &type, const FunctionC
 	}
 }
 
-static string ExtractCollation(const vector<unique_ptr<Expression>> &children) {
-	string collation;
+static std::string_view ExtractCollation(const vector<unique_ptr<Expression>> &children ABSL_ATTRIBUTE_LIFETIME_BOUND) {
+	std::string_view collation;
 	for (auto &arg : children) {
 		if (!RequiresCollationPropagation(arg->GetReturnType())) {
 			// not a varchar column
@@ -1257,7 +1262,7 @@ static void PropagateCollations(ClientContext &, BoundSimpleFunction &bound_func
 		return;
 	}
 	// propagate the collation to the return type
-	auto collation_type = LogicalType::VARCHAR_COLLATION(std::move(collation));
+	auto collation_type = LogicalType::VARCHAR_COLLATION(string(collation));
 	bound_function.SetReturnType(std::move(collation_type));
 }
 
@@ -1369,22 +1374,23 @@ static void InferTemplateType(ClientContext &context, const LogicalType &source,
 		}
 
 		// If we reach here, it means the types are incompatible
-		string msg =
-		    StringUtil::Format("Cannot deduce template type '%s' in function: '%s'\nType '%s' was inferred to be:\n",
-		                       TemplateType::GetName(source), function.ToString(), TemplateType::GetName(source));
 		const auto &steps = it->second;
-
+		string inferred_steps;
 		for (idx_t i = 0; i < steps.size(); i += 2) {
 			if (i == 0) {
 				// Normalize the first step to ensure it is a valid type
-				msg += StringUtil::Format(" - '%s', from first occurrence\n", steps[i].ToString());
+				absl::StrAppend(&inferred_steps, " - '", steps[i].ToString(), "', from first occurrence\n");
 			} else {
-				msg += StringUtil::Format(" - '%s', by promoting '%s' + '%s'\n", steps[i].ToString(),
-				                          steps[i - 2].ToString(), steps[i - 1]);
+				absl::StrAppend(&inferred_steps, " - '", steps[i].ToString(), "', by promoting '",
+				                steps[i - 2].ToString(), "' + '", steps[i - 1].ToString(), "'\n");
 			}
 		}
-		msg += StringUtil::Format(" - '%s', which is incompatible with previously inferred type!", target.ToString());
-		throw BinderException(current_expr.GetQueryLocation(), msg);
+		const auto &template_name = TemplateType::GetName(source);
+		throw BinderException(current_expr.GetQueryLocation(),
+		                      absl::StrCat("Cannot deduce template type '", template_name, "' in function: '",
+		                                   function.ToString(), "'\nType '", template_name, "' was inferred to be:\n",
+		                                   inferred_steps, " - '", target.ToString(),
+		                                   "', which is incompatible with previously inferred type!"));
 	}
 
 	// Otherwise, recurse downwards into nested types, and try to infer nested type members

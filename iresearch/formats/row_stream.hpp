@@ -12,6 +12,8 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/client_context_state.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 class RowStreamState : public ClientContextState {
@@ -22,11 +24,11 @@ public:
 	shared_ptr<RowSource> source;
 };
 
-inline string RowStreamKey(const string &path) {
-	return "row_stream:" + path;
+inline string RowStreamKey(std::string_view path) {
+	return absl::StrCat("row_stream:", path);
 }
 
-inline shared_ptr<RowSource> FindRowStream(ClientContext &context, const string &path) {
+inline shared_ptr<RowSource> FindRowStream(ClientContext &context, std::string_view path) {
 	auto state = context.registered_state->Get<RowStreamState>(RowStreamKey(path));
 	return state ? state->source : nullptr;
 }

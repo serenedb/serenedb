@@ -1,4 +1,10 @@
 #include "iresearch/clickhouse/storage/clickhouse_update.hpp"
+
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
+#include <ranges>
+
 #include "iresearch/clickhouse/storage/clickhouse_catalog.hpp"
 #include "iresearch/clickhouse/storage/clickhouse_transaction.hpp"
 #include "iresearch/clickhouse/storage/clickhouse_table_entry.hpp"
@@ -95,9 +101,8 @@ SinkFinalizeType ClickHouseUpdate::Finalize(Pipeline &pipeline, Event &event, Cl
 	unordered_map<int64_t, idx_t> first_occurrence;
 	vector<idx_t> rows;
 	for (idx_t r = 0; r < gstate.ids.size(); r++) {
-		auto it = first_occurrence.find(gstate.ids[r]);
-		if (it == first_occurrence.end()) {
-			first_occurrence.emplace(gstate.ids[r], r);
+		const auto [it, inserted] = first_occurrence.try_emplace(gstate.ids[r], r);
+		if (inserted) {
 			rows.push_back(r);
 			continue;
 		}
@@ -111,33 +116,24 @@ SinkFinalizeType ClickHouseUpdate::Finalize(Pipeline &pipeline, Event &event, Cl
 		}
 	}
 
-	string pk = ClickHouseQuoteIdentifier(pk_column);
-	string id_list;
-	for (idx_t i = 0; i < rows.size(); i++) {
-		if (i > 0) {
-			id_list += ",";
-		}
-		id_list += to_string(gstate.ids[rows[i]]);
-	}
+	const string pk = ClickHouseQuoteIdentifier(pk_column);
+	const string id_list =
+	    absl::StrJoin(rows, ",", [&](string *out, idx_t row) { absl::StrAppend(out, gstate.ids[row]); });
 
 	// multiIf rather than CASE: ClickHouse lowers a `CASE pk WHEN ...` chain to
 	// transform(), which rejects wide types (e.g. Int128); multiIf takes any type.
-	string assignments;
-	for (idx_t c = 0; c < gstate.column_names.size(); c++) {
-		if (c > 0) {
-			assignments += ", ";
-		}
-		string col = ClickHouseQuoteIdentifier(gstate.column_names[c]);
-		assignments += col + " = multiIf(";
-		for (auto r : rows) {
-			assignments += pk + " = " + to_string(gstate.ids[r]) + ", " + gstate.values[c][r] + ", ";
-		}
-		assignments += col + ")";
-	}
+	const string assignments = absl::StrJoin(
+	    std::views::iota(size_t {0}, gstate.column_names.size()), ", ", [&](string *out, size_t c) {
+		    const string col = ClickHouseQuoteIdentifier(gstate.column_names[c]);
+		    absl::StrAppend(out, col, " = multiIf(", absl::StrJoin(rows, "", [&](string *cases, auto r) {
+			                    absl::StrAppend(cases, pk, " = ", gstate.ids[r], ", ", gstate.values[c][r], ", ");
+		                    }),
+		                    col, ")");
+	    });
 
-	string sql = "ALTER TABLE " + ClickHouseQuoteIdentifier(gstate.table.database) + "." +
-	             ClickHouseQuoteIdentifier(gstate.table.table) + " UPDATE " + assignments + " WHERE " + pk + " IN (" +
-	             id_list + ") SETTINGS mutations_sync = 1";
+	string sql = absl::StrCat("ALTER TABLE ", ClickHouseQuoteIdentifier(gstate.table.database), ".",
+	                          ClickHouseQuoteIdentifier(gstate.table.table), " UPDATE ", assignments, " WHERE ", pk,
+	                          " IN (", id_list, ") SETTINGS mutations_sync = 1");
 
 	auto &transaction = ClickHouseTransaction::Get(context, gstate.table.catalog);
 	auto &connection = transaction.GetConnection();

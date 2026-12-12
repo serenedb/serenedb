@@ -18,6 +18,8 @@
 #include "iresearch/planner/sql_export_helpers.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 static LogicalPlanVerificationIssue UnsupportedOperator(const LogicalPlanVerificationPath &path,
@@ -165,7 +167,7 @@ Identifier LogicalPlanSQLExportContext::NextRelationAlias(const Identifier &pref
 		return preferred;
 	}
 	while (true) {
-		auto name = Identifier("r" + to_string(next_relation_ordinal++));
+		auto name = Identifier(absl::StrCat("r", next_relation_ordinal++));
 		if (relation_aliases.insert(name).second) {
 			return name;
 		}

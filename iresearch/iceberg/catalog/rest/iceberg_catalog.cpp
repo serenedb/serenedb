@@ -20,6 +20,10 @@
 #include "iresearch/iceberg/catalog/rest/api/api_utils.hpp"
 #include "iresearch/iceberg/rest_catalog/objects/catalog_config.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_split.h>
+#include <absl/strings/strip.h>
+
 namespace duckdb {
 
 LoadTableCachePublication::~LoadTableCachePublication() {
@@ -281,12 +285,12 @@ unique_ptr<SecretEntry> IcebergCatalog::GetStorageSecret(ClientContext &context,
 		if (secret_name.empty()) {
 			//! Lookup the default secret for this type
 			auto secret_entry =
-			    context.db->GetSecretManager().GetSecretByName(transaction, StringUtil::Format("__default_%s", type));
+			    context.db->GetSecretManager().GetSecretByName(transaction, absl::StrCat("__default_", type));
 			if (secret_entry) {
 				return secret_entry;
 			}
 		}
-		auto secret_match = context.db->GetSecretManager().LookupSecret(transaction, type + "://", type);
+		auto secret_match = context.db->GetSecretManager().LookupSecret(transaction, absl::StrCat(type, "://"), type);
 		if (secret_match.HasMatch()) {
 			return std::move(secret_match.secret_entry);
 		}
@@ -421,8 +425,8 @@ void IcebergCatalog::ParsePrefix() {
 	auto decoded_prefix = StringUtil::URLDecode(*prefix_property);
 	if (attach_options.encode_entire_prefix || !StringUtil::Equals(decoded_prefix, *prefix_property)) {
 		prefix.push_back(std::move(decoded_prefix));
-	} else {
-		prefix = StringUtil::Split(decoded_prefix, '/');
+	} else if (!decoded_prefix.empty()) {
+		prefix = absl::StrSplit(absl::StripSuffix(decoded_prefix, "/"), '/');
 	}
 }
 

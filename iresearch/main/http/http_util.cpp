@@ -14,6 +14,10 @@
 #include "iresearch/main/settings.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_split.h>
+#include <absl/strings/strip.h>
+
 namespace duckdb {
 
 HTTPParams::~HTTPParams() {
@@ -33,7 +37,7 @@ uint64_t HTTPParams::BodyDeadlineMs(idx_t bytes) const {
 }
 
 HTTPHeaders::HTTPHeaders(DatabaseInstance &db) {
-	headers.insert({"User-Agent", StringUtil::Format("%s %s", db.config.UserAgent(), DuckDB::SourceID())});
+	headers.insert({"User-Agent", absl::StrCat(db.config.UserAgent(), " ", DuckDB::SourceID())});
 }
 
 HTTPHeaders::~HTTPHeaders() = default;
@@ -56,11 +60,11 @@ void HTTPHeaders::Append(string key, string value) {
 	}
 }
 
-bool HTTPHeaders::HasHeader(const string &key) const {
-	return headers.find(key) != headers.end();
+bool HTTPHeaders::HasHeader(std::string_view key) const {
+	return headers.contains(key);
 }
 
-string HTTPHeaders::GetHeaderValue(const string &key) const {
+const string &HTTPHeaders::GetHeaderValue(std::string_view key) const {
 	auto entry = headers.find(key);
 	if (entry == headers.end()) {
 		throw InternalException("Header value not found");
@@ -68,12 +72,12 @@ string HTTPHeaders::GetHeaderValue(const string &key) const {
 	return entry->second;
 }
 
-HTTPHeaders::header_values_t HTTPHeaders::GetHeaderValues(const string &key) const {
+std::span<const string> HTTPHeaders::GetHeaderValues(std::string_view key) const {
 	auto repeated_entry = repeated_headers.find(key);
 	if (repeated_entry != repeated_headers.end()) {
 		return repeated_entry->second;
 	}
-	return {GetHeaderValue(key)};
+	return {&GetHeaderValue(key), 1};
 }
 
 HTTPResponse::HTTPResponse(HTTPStatusCode code) : status(code) {
@@ -81,11 +85,11 @@ HTTPResponse::HTTPResponse(HTTPStatusCode code) : status(code) {
 
 HTTPResponse::~HTTPResponse() = default;
 
-bool HTTPResponse::HasHeader(const string &key) const {
+bool HTTPResponse::HasHeader(std::string_view key) const {
 	return headers.HasHeader(key);
 }
 
-string HTTPResponse::GetHeaderValue(const string &key) const {
+const string &HTTPResponse::GetHeaderValue(std::string_view key) const {
 	return headers.GetHeaderValue(key);
 }
 
@@ -302,13 +306,10 @@ void HTTPUtil::LogRequest(BaseRequest &request, optional_ptr<HTTPResponse> respo
 }
 
 void HTTPUtil::ParseHTTPProxyHost(string &proxy_value, string &hostname_out, idx_t &port_out, idx_t default_port) {
-	auto sanitized_proxy_value = proxy_value;
-	if (StringUtil::StartsWith(proxy_value, "http://")) {
-		sanitized_proxy_value = proxy_value.substr(7);
-	}
-	auto proxy_split = StringUtil::Split(sanitized_proxy_value, ":");
-	if (proxy_split.size() == 1) {
-		hostname_out = proxy_split[0];
+	const auto sanitized_proxy_value = absl::StripPrefix(proxy_value, "http://");
+	vector<std::string_view> proxy_split = absl::StrSplit(sanitized_proxy_value, ":", absl::SkipEmpty());
+	if (proxy_split.size() <= 1) {
+		hostname_out = proxy_split.empty() ? sanitized_proxy_value : proxy_split[0];
 		port_out = default_port;
 	} else if (proxy_split.size() == 2) {
 		idx_t port;
@@ -383,10 +384,12 @@ URISchemeDetectionResult DetectURIScheme(const string &uri) {
 
 void HTTPUtil::DecomposeURL(const string &input, string &path_out, string &proto_host_port_out) {
 	auto detection_result = DetectURIScheme(input);
-	auto url = input;
+	string prefixed_url;
+	std::string_view url = input;
 	if (detection_result.scheme_type == URISchemeType::NONE) {
 		//! Assume it's HTTP
-		url = "http://" + url;
+		prefixed_url = absl::StrCat("http://", input);
+		url = prefixed_url;
 	}
 
 	auto slash_pos = url.find('/', 8);
@@ -570,10 +573,11 @@ string HTTPUtil::CreateSignatureV4(EncryptionUtil &encryption_util, const Signat
 	       sig_params.canonical_request.length(), canonical_request_hash);
 	hex256(canonical_request_hash, canonical_request_hash_str);
 
-	auto string_to_sign = "AWS4-HMAC-SHA256\n" + sig_params.datetime_now + "\n" + sig_params.credential_scope + "\n" +
-	                      string(const_char_ptr_cast(canonical_request_hash_str), sizeof(hash_str));
+	auto string_to_sign =
+	    absl::StrCat("AWS4-HMAC-SHA256\n", sig_params.datetime_now, "\n", sig_params.credential_scope, "\n",
+	                 std::string_view(const_char_ptr_cast(canonical_request_hash_str), sizeof(hash_str)));
 	hash_bytes k_date, k_region, k_service, signing_key, signature;
-	auto sign_key = "AWS4" + sig_params.secret_access_key;
+	auto sign_key = absl::StrCat("AWS4", sig_params.secret_access_key);
 	hmac256(encryption_util, sig_params.date_now, const_data_ptr_cast(sign_key.data()), sign_key.length(), k_date);
 	hmac256(encryption_util, sig_params.region, k_date, k_region);
 	hmac256(encryption_util, sig_params.service, k_region, k_service);

@@ -1,5 +1,7 @@
 #include "iresearch/function/pragma_function.hpp"
-#include "iresearch/common/string_util.hpp"
+#include "iresearch/common/sql_identifier.hpp"
+
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
@@ -55,9 +57,9 @@ PragmaFunction PragmaFunction::PragmaStatement(const Identifier &name, pragma_fu
 string PragmaFunction::ToString() const {
 	switch (type) {
 	case PragmaType::PRAGMA_STATEMENT:
-		return StringUtil::Format("PRAGMA %s", name);
+		return absl::StrCat("PRAGMA ", SQLQuotedIdentifier::ToString(name));
 	case PragmaType::PRAGMA_CALL: {
-		return StringUtil::Format("PRAGMA %s", SimpleFunction::ToString());
+		return absl::StrCat("PRAGMA ", SimpleFunction::ToString());
 	}
 	default:
 		return "UNKNOWN";

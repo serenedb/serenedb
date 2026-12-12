@@ -1,4 +1,6 @@
 #pragma once
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/common/arena_linked_list.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/optional_ptr.hpp"
@@ -10,6 +12,7 @@
 #include "iresearch/parser/parsed_expression.hpp"
 #include "iresearch/parser/peg/special_string_utils.hpp"
 #include "iresearch/parser/peg/token_type.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/common/windows_undefs.hpp"
 
 #include <span>
@@ -180,26 +183,26 @@ public:
 		}
 	}
 
-	void ToStringInternal(std::stringstream &ss, std::unordered_set<const ParseResult *> &visited,
-	                      const std::string &indent, bool is_last) const;
+	void ToStringInternal(std::string *out, irs::containers::FlatHashSet<const ParseResult *> &visited, std::string_view indent,
+	                      bool is_last) const;
 
 	// The public entry point
 	std::string ToString() const {
-		std::stringstream ss;
-		std::unordered_set<const ParseResult *> visited;
+		std::string result;
+		irs::containers::FlatHashSet<const ParseResult *> visited;
 		// The root is always the "last" element at its level
-		ToStringInternal(ss, visited, "", true);
-		return ss.str();
+		ToStringInternal(&result, visited, "", true);
+		return result;
 	}
 
 protected:
 	~ParseResult() = default;
 
-	void HeaderToString(std::stringstream &ss, const std::string &indent, bool is_last) const {
-		ss << indent << (is_last ? "└─" : "├─") << " " << ParseResultToString(type);
+	void HeaderToString(std::string *out, std::string_view indent, bool is_last) const {
+		absl::StrAppend(out, indent, is_last ? "└─" : "├─", " ", ParseResultToString(type));
 		auto name = Name();
 		if (!name.empty()) {
-			ss << " (" << name << ")";
+			absl::StrAppend(out, " (", name, ")");
 		}
 	}
 };
@@ -212,10 +215,10 @@ struct IdentifierParseResult : ParseResult {
 	    : ParseResult(TYPE, offset, length), identifier(identifier_p) {
 	}
 
-	void ToStringInternal(std::stringstream &ss, std::unordered_set<const ParseResult *> &visited,
-	                      const std::string &indent, bool is_last) const {
-		HeaderToString(ss, indent, is_last);
-		ss << ": " << identifier.GetIdentifierName() << "\n";
+	void ToStringInternal(std::string *out, irs::containers::FlatHashSet<const ParseResult *> &visited, std::string_view indent,
+	                      bool is_last) const {
+		HeaderToString(out, indent, is_last);
+		absl::StrAppend(out, ": ", std::string_view(identifier), "\n");
 	}
 };
 
@@ -228,10 +231,10 @@ struct TokenParseResult : ParseResult {
 	    : ParseResult(TYPE, offset, length), text(text_p) {
 	}
 
-	void ToStringInternal(std::stringstream &ss, std::unordered_set<const ParseResult *> &visited,
-	                      const std::string &indent, bool is_last) const {
-		HeaderToString(ss, indent, is_last);
-		ss << ": " << text << "\n";
+	void ToStringInternal(std::string *out, irs::containers::FlatHashSet<const ParseResult *> &visited, std::string_view indent,
+	                      bool is_last) const {
+		HeaderToString(out, indent, is_last);
+		absl::StrAppend(out, ": ", text, "\n");
 	}
 };
 
@@ -241,10 +244,10 @@ struct EndOfInputParseResult : ParseResult {
 	EndOfInputParseResult() : ParseResult(TYPE, optional_idx()) {
 	}
 
-	void ToStringInternal(std::stringstream &ss, std::unordered_set<const ParseResult *> &visited,
-	                      const std::string &indent, bool is_last) const {
-		HeaderToString(ss, indent, is_last);
-		ss << "\n";
+	void ToStringInternal(std::string *out, irs::containers::FlatHashSet<const ParseResult *> &visited, std::string_view indent,
+	                      bool is_last) const {
+		HeaderToString(out, indent, is_last);
+		*out += "\n";
 	}
 };
 
@@ -256,10 +259,10 @@ struct KeywordParseResult : ParseResult {
 	    : ParseResult(TYPE, offset, length), keyword(keyword_p) {
 	}
 
-	void ToStringInternal(std::stringstream &ss, std::unordered_set<const ParseResult *> &visited,
-	                      const std::string &indent, bool is_last) const {
-		HeaderToString(ss, indent, is_last);
-		ss << ": \"" << keyword << "\"\n";
+	void ToStringInternal(std::string *out, irs::containers::FlatHashSet<const ParseResult *> &visited, std::string_view indent,
+	                      bool is_last) const {
+		HeaderToString(out, indent, is_last);
+		absl::StrAppend(out, ": \"", keyword, "\"\n");
 	}
 };
 
@@ -288,26 +291,25 @@ public:
 		return GetChild(index).Cast<T>();
 	}
 
-	void ToStringInternal(std::stringstream &ss, std::unordered_set<const ParseResult *> &visited,
-	                      const std::string &indent, bool is_last) const {
-		ss << indent << (is_last ? "└─" : "├─");
+	void ToStringInternal(std::string *out, irs::containers::FlatHashSet<const ParseResult *> &visited, std::string_view indent,
+	                      bool is_last) const {
+		absl::StrAppend(out, indent, is_last ? "└─" : "├─");
 
 		auto name = Name();
-		if (visited.count(this)) {
-			ss << " List (" << name << ") [... already printed ...]\n";
+		if (!visited.insert(this).second) {
+			absl::StrAppend(out, " List (", name, ") [... already printed ...]\n");
 			return;
 		}
-		visited.insert(this);
 
-		ss << " " << ParseResultToString(type);
+		absl::StrAppend(out, " ", ParseResultToString(type));
 		if (!name.empty()) {
-			ss << " (" << name << ")";
+			absl::StrAppend(out, " (", name, ")");
 		}
-		ss << " [" << children.size() << " children]\n";
+		absl::StrAppend(out, " [", children.size(), " children]\n");
 
-		std::string child_indent = indent + (is_last ? "   " : "│  ");
+		const auto child_indent = absl::StrCat(indent, is_last ? "   " : "│  ");
 		for (size_t i = 0; i < children.size(); ++i) {
-			children[i].get().ToStringInternal(ss, visited, child_indent, i == children.size() - 1);
+			children[i].get().ToStringInternal(out, visited, child_indent, i == children.size() - 1);
 		}
 	}
 
@@ -335,26 +337,25 @@ struct RepeatParseResult : ParseResult {
 		return children[index].get().Cast<T>();
 	}
 
-	void ToStringInternal(std::stringstream &ss, std::unordered_set<const ParseResult *> &visited,
-	                      const std::string &indent, bool is_last) const {
-		ss << indent << (is_last ? "└─" : "├─");
+	void ToStringInternal(std::string *out, irs::containers::FlatHashSet<const ParseResult *> &visited, std::string_view indent,
+	                      bool is_last) const {
+		absl::StrAppend(out, indent, is_last ? "└─" : "├─");
 
 		auto name = Name();
-		if (visited.count(this)) {
-			ss << " Repeat (" << name << ") [... already printed ...]\n";
+		if (!visited.insert(this).second) {
+			absl::StrAppend(out, " Repeat (", name, ") [... already printed ...]\n");
 			return;
 		}
-		visited.insert(this);
 
-		ss << " " << ParseResultToString(type);
+		absl::StrAppend(out, " ", ParseResultToString(type));
 		if (!name.empty()) {
-			ss << " (" << name << ")";
+			absl::StrAppend(out, " (", name, ")");
 		}
-		ss << " [" << children.size() << " children]\n";
+		absl::StrAppend(out, " [", children.size(), " children]\n");
 
-		std::string child_indent = indent + (is_last ? "   " : "│  ");
+		const auto child_indent = absl::StrCat(indent, is_last ? "   " : "│  ");
 		for (size_t i = 0; i < children.size(); ++i) {
-			children[i].get().ToStringInternal(ss, visited, child_indent, i == children.size() - 1);
+			children[i].get().ToStringInternal(out, visited, child_indent, i == children.size() - 1);
 		}
 	}
 
@@ -394,15 +395,15 @@ struct OptionalParseResult : ParseResult {
 		return *optional_result;
 	}
 
-	void ToStringInternal(std::stringstream &ss, std::unordered_set<const ParseResult *> &visited,
-	                      const std::string &indent, bool is_last) const {
+	void ToStringInternal(std::string *out, irs::containers::FlatHashSet<const ParseResult *> &visited, std::string_view indent,
+	                      bool is_last) const {
 		if (HasResult()) {
 			// The optional node has a value, so we "collapse" it by just printing its child.
 			// We pass the same indentation and is_last status, so it takes the place of the Optional node.
-			optional_result->ToStringInternal(ss, visited, indent, is_last);
+			optional_result->ToStringInternal(out, visited, indent, is_last);
 		} else {
 			// The optional node is empty, which is useful information, so we print it.
-			ss << indent << (is_last ? "└─" : "├─") << " " << ParseResultToString(type) << " [empty]\n";
+			absl::StrAppend(out, indent, is_last ? "└─" : "├─", " ", ParseResultToString(type), " [empty]\n");
 		}
 	}
 
@@ -426,15 +427,14 @@ public:
 		return result;
 	}
 
-	void ToStringInternal(std::stringstream &ss, std::unordered_set<const ParseResult *> &visited,
-	                      const std::string &indent, bool is_last) const {
+	void ToStringInternal(std::string *out, irs::containers::FlatHashSet<const ParseResult *> &visited, std::string_view indent,
+	                      bool is_last) const {
 		// The choice was resolved. We print a marker and then print the child below it.
-		ss << indent << (is_last ? "└─" : "├─") << " [" << ParseResultToString(type) << " (idx: " << selected_idx
-		   << ")] ->\n";
+		absl::StrAppend(out, indent, is_last ? "└─" : "├─", " [", ParseResultToString(type), " (idx: ", selected_idx,
+		                ")] ->\n");
 
 		// The child is now on a new indentation level and is the only child of our marker.
-		std::string child_indent = indent + (is_last ? "   " : "│  ");
-		result.ToStringInternal(ss, visited, child_indent, true);
+		result.ToStringInternal(out, visited, absl::StrCat(indent, is_last ? "   " : "│  "), true);
 	}
 
 private:
@@ -451,10 +451,10 @@ public:
 	}
 	std::string_view number;
 
-	void ToStringInternal(std::stringstream &ss, std::unordered_set<const ParseResult *> &visited,
-	                      const std::string &indent, bool is_last) const {
-		HeaderToString(ss, indent, is_last);
-		ss << ": " << number << "\n";
+	void ToStringInternal(std::string *out, irs::containers::FlatHashSet<const ParseResult *> &visited, std::string_view indent,
+	                      bool is_last) const {
+		HeaderToString(out, indent, is_last);
+		absl::StrAppend(out, ": ", number, "\n");
 	}
 };
 
@@ -477,10 +477,10 @@ public:
 
 	SpecialStringCharacter string_type;
 
-	void ToStringInternal(std::stringstream &ss, std::unordered_set<const ParseResult *> &visited,
-	                      const std::string &indent, bool is_last) const {
-		HeaderToString(ss, indent, is_last);
-		string special_string;
+	void ToStringInternal(std::string *out, irs::containers::FlatHashSet<const ParseResult *> &visited, std::string_view indent,
+	                      bool is_last) const {
+		HeaderToString(out, indent, is_last);
+		std::string_view special_string;
 		if (string_type == SpecialStringCharacter::ESCAPE_STRING) {
 			special_string = "E";
 		} else if (string_type == SpecialStringCharacter::NATIONAL_STRING) {
@@ -488,7 +488,7 @@ public:
 		} else if (string_type == SpecialStringCharacter::HEXADECIMAL_STRING) {
 			special_string = "X";
 		}
-		ss << ": " << special_string << "\"" << result << "\"n";
+		absl::StrAppend(out, ": ", special_string, "\"", result, "\"n");
 	}
 };
 
@@ -501,51 +501,51 @@ public:
 	}
 	std::string_view operator_token;
 
-	void ToStringInternal(std::stringstream &ss, std::unordered_set<const ParseResult *> &visited,
-	                      const std::string &indent, bool is_last) const {
-		HeaderToString(ss, indent, is_last);
-		ss << ": " << operator_token << "\n";
+	void ToStringInternal(std::string *out, irs::containers::FlatHashSet<const ParseResult *> &visited, std::string_view indent,
+	                      bool is_last) const {
+		HeaderToString(out, indent, is_last);
+		absl::StrAppend(out, ": ", operator_token, "\n");
 	}
 };
 
-inline void ParseResult::ToStringInternal(std::stringstream &ss, std::unordered_set<const ParseResult *> &visited,
-                                          const std::string &indent, bool is_last) const {
+inline void ParseResult::ToStringInternal(std::string *out, irs::containers::FlatHashSet<const ParseResult *> &visited,
+                                          std::string_view indent, bool is_last) const {
 	switch (type) {
 	case ParseResultType::LIST:
-		static_cast<const ListParseResult &>(*this).ToStringInternal(ss, visited, indent, is_last);
+		static_cast<const ListParseResult &>(*this).ToStringInternal(out, visited, indent, is_last);
 		break;
 	case ParseResultType::OPTIONAL:
-		static_cast<const OptionalParseResult &>(*this).ToStringInternal(ss, visited, indent, is_last);
+		static_cast<const OptionalParseResult &>(*this).ToStringInternal(out, visited, indent, is_last);
 		break;
 	case ParseResultType::REPEAT:
-		static_cast<const RepeatParseResult &>(*this).ToStringInternal(ss, visited, indent, is_last);
+		static_cast<const RepeatParseResult &>(*this).ToStringInternal(out, visited, indent, is_last);
 		break;
 	case ParseResultType::CHOICE:
-		static_cast<const ChoiceParseResult &>(*this).ToStringInternal(ss, visited, indent, is_last);
+		static_cast<const ChoiceParseResult &>(*this).ToStringInternal(out, visited, indent, is_last);
 		break;
 	case ParseResultType::IDENTIFIER:
-		static_cast<const IdentifierParseResult &>(*this).ToStringInternal(ss, visited, indent, is_last);
+		static_cast<const IdentifierParseResult &>(*this).ToStringInternal(out, visited, indent, is_last);
 		break;
 	case ParseResultType::KEYWORD:
-		static_cast<const KeywordParseResult &>(*this).ToStringInternal(ss, visited, indent, is_last);
+		static_cast<const KeywordParseResult &>(*this).ToStringInternal(out, visited, indent, is_last);
 		break;
 	case ParseResultType::OPERATOR:
-		static_cast<const OperatorParseResult &>(*this).ToStringInternal(ss, visited, indent, is_last);
+		static_cast<const OperatorParseResult &>(*this).ToStringInternal(out, visited, indent, is_last);
 		break;
 	case ParseResultType::NUMBER:
-		static_cast<const NumberParseResult &>(*this).ToStringInternal(ss, visited, indent, is_last);
+		static_cast<const NumberParseResult &>(*this).ToStringInternal(out, visited, indent, is_last);
 		break;
 	case ParseResultType::STRING:
-		static_cast<const StringLiteralParseResult &>(*this).ToStringInternal(ss, visited, indent, is_last);
+		static_cast<const StringLiteralParseResult &>(*this).ToStringInternal(out, visited, indent, is_last);
 		break;
 	case ParseResultType::END_OF_INPUT:
-		static_cast<const EndOfInputParseResult &>(*this).ToStringInternal(ss, visited, indent, is_last);
+		static_cast<const EndOfInputParseResult &>(*this).ToStringInternal(out, visited, indent, is_last);
 		break;
 	case ParseResultType::TOKEN:
-		static_cast<const TokenParseResult &>(*this).ToStringInternal(ss, visited, indent, is_last);
+		static_cast<const TokenParseResult &>(*this).ToStringInternal(out, visited, indent, is_last);
 		break;
 	default:
-		HeaderToString(ss, indent, is_last);
+		HeaderToString(out, indent, is_last);
 		break;
 	}
 }

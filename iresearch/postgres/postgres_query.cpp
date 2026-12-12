@@ -1,6 +1,8 @@
 #include "iresearch/duckdb.hpp"
 #include "iresearch/main/client_context.hpp"
 
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/parser/parsed_data/create_table_function_info.hpp"
 #include "iresearch/postgres/postgres_parameters.hpp"
 #include "iresearch/postgres/postgres_scanner.hpp"
@@ -13,8 +15,8 @@
 
 namespace duckdb {
 
-static bool ExtractFlag(TableFunctionBindInput &input, const string &name, bool default_val) {
-	auto it = input.named_parameters.find(Identifier(name));
+static bool ExtractFlag(TableFunctionBindInput &input, std::string_view name, bool default_val) {
+	auto it = input.named_parameters.find(name);
 	if (it != input.named_parameters.end()) {
 		Value &bool_val = it->second;
 		if (!bool_val.IsNull()) {
@@ -82,13 +84,14 @@ static void CastLookupColumnsToVarchar(PostgresBindData &bind_data) {
 	string columns;
 	string projection;
 	for (idx_t c = 0; c < bind_data.types.size(); c++) {
-		const string column = (c == 0 ? "c" : ", c") + std::to_string(c);
-		columns += column;
-		projection += column + PostgresUtils::VarcharCast(bind_data.types[c], bind_data.postgres_types[c],
-		                                                  bind_data.table_name, bind_data.names[c]);
+		const std::string_view prefix = c == 0 ? "c" : ", c";
+		absl::StrAppend(&columns, prefix, c);
+		absl::StrAppend(&projection, prefix, c,
+		                PostgresUtils::VarcharCast(bind_data.types[c], bind_data.postgres_types[c], bind_data.table_name,
+		                                           bind_data.names[c]));
 	}
 	if (projection != columns) {
-		bind_data.sql = "SELECT " + projection + " FROM (" + bind_data.sql + ") AS t(" + columns + ")";
+		bind_data.sql = absl::StrCat("SELECT ", projection, " FROM (", bind_data.sql, ") AS t(", columns, ")");
 	}
 }
 
@@ -116,7 +119,7 @@ static unique_ptr<FunctionData> PGQueryBindInternal(ClientContext &context, Tabl
 	// strip any trailing semicolons
 	StringUtil::RTrim(sql);
 	while (!sql.empty() && sql.back() == ';') {
-		sql = sql.substr(0, sql.size() - 1);
+		sql.pop_back();
 		StringUtil::RTrim(sql);
 	}
 
@@ -144,16 +147,19 @@ static unique_ptr<FunctionData> PGQueryBindInternal(ClientContext &context, Tabl
 	// passes a tiny constant variant whose describe result caches in the
 	// catalog, so repeated binds cost no round trip at all. Ignored when
 	// `params` are given: parameter-count validation needs the real statement.
-	auto schema_sql = sql;
+	string schema_query;
 	auto schema_it = input.named_parameters.find("schema_query");
-	if (!lookup && param_values.empty() && schema_it != input.named_parameters.end() && !schema_it->second.IsNull()) {
-		schema_sql = schema_it->second.GetValue<string>();
-		StringUtil::RTrim(schema_sql);
-		while (!schema_sql.empty() && schema_sql.back() == ';') {
-			schema_sql = schema_sql.substr(0, schema_sql.size() - 1);
-			StringUtil::RTrim(schema_sql);
+	const bool has_schema_query =
+	    !lookup && param_values.empty() && schema_it != input.named_parameters.end() && !schema_it->second.IsNull();
+	if (has_schema_query) {
+		schema_query = schema_it->second.GetValue<string>();
+		StringUtil::RTrim(schema_query);
+		while (!schema_query.empty() && schema_query.back() == ';') {
+			schema_query.pop_back();
+			StringUtil::RTrim(schema_query);
 		}
 	}
+	const string &schema_sql = has_schema_query ? schema_query : sql;
 
 	auto &con = use_transaction ? transaction.GetConnection() : transaction.GetConnectionWithoutTransaction();
 

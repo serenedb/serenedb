@@ -1,4 +1,7 @@
 #include "iresearch/postgres/postgres_connection.hpp"
+
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/postgres/postgres_binary_reader.hpp"
 
@@ -9,7 +12,7 @@ void PostgresConnection::BeginCopyFrom(ClientContext &context, const string &que
 	auto result = pg_res.res;
 	if (!result || PQresultStatus(result) != expected_result) {
 		auto error = result ? PQresultErrorMessage(result) : PQerrorMessage(GetConn());
-		throw std::runtime_error("Failed to prepare COPY \"" + query + "\": " + string(error));
+		throw std::runtime_error(absl::StrCat("Failed to prepare COPY \"", query, "\": ", error));
 	}
 }
 

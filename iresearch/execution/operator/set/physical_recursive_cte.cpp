@@ -10,14 +10,16 @@
 
 #include "iresearch/main/settings.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 #include <cmath>
 
 namespace duckdb {
 
 RecursiveCTEPartialKeySpec::RecursiveCTEPartialKeySpec(vector<idx_t> indices_p, idx_t full_key_count)
     : indices(std::move(indices_p)) {
-	if (indices.empty() || indices.size() >= full_key_count || !std::is_sorted(indices.begin(), indices.end()) ||
-	    std::adjacent_find(indices.begin(), indices.end()) != indices.end() || indices.back() >= full_key_count) {
+	if (indices.empty() || indices.size() >= full_key_count || !absl::c_is_sorted(indices) ||
+	    absl::c_adjacent_find(indices) != indices.end() || indices.back() >= full_key_count) {
 		throw InternalException("Invalid USING KEY partial-key index specification");
 	}
 }
@@ -658,7 +660,7 @@ void RecursiveCTEState::SinkDistinct(DataChunk &chunk, RecursiveCTELocalState &l
 	D_ASSERT(!partitions.empty());
 	D_ASSERT((partitions.size() & (partitions.size() - 1)) == 0);
 	lstate.InitializePartitions(partitions.size());
-	std::fill(lstate.partition_counts.begin(), lstate.partition_counts.end(), 0);
+	absl::c_fill(lstate.partition_counts, 0);
 
 	chunk.Hash(lstate.hashes);
 	auto hash_data = FlatVector::GetData<hash_t>(lstate.hashes);
@@ -1272,7 +1274,7 @@ ProgressData PhysicalRecursiveCTEStateScan::GetProgress(ClientContext &context, 
 
 InsertionOrderPreservingMap<string> PhysicalRecursiveCTEStateScan::ParamsToString() const {
 	InsertionOrderPreservingMap<string> result;
-	result["CTE Index"] = StringUtil::Format("%llu", cte_index.index);
+	result["CTE Index"] = absl::StrCat(cte_index.index);
 	SetEstimatedCardinality(result, estimated_cardinality);
 	return result;
 }
@@ -1660,7 +1662,7 @@ vector<const_reference<PhysicalOperator>> PhysicalRecursiveCTE::GetSources() con
 InsertionOrderPreservingMap<string> PhysicalRecursiveCTE::ParamsToString() const {
 	InsertionOrderPreservingMap<string> result;
 	result["CTE Name"] = ctename.GetIdentifierName();
-	result["Table Index"] = StringUtil::Format("%llu", table_index.index);
+	result["Table Index"] = absl::StrCat(table_index.index);
 	SetEstimatedCardinality(result, estimated_cardinality);
 	return result;
 }

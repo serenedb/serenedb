@@ -13,6 +13,8 @@
 #include "iresearch/iceberg/catalog/rest/iceberg_table_set.hpp"
 #include "iresearch/iceberg/common/iceberg_utils.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 IcebergAddSnapshot::IcebergAddSnapshot(const IcebergTable &table_info, IcebergSnapshotOperationType operation)
@@ -177,7 +179,7 @@ void IcebergAddSnapshot::CreateUpdate(DatabaseInstance &db, ClientContext &conte
 	auto &fs = FileSystem::GetFileSystem(context);
 	auto manifest_list_uuid = UUID::ToString(UUID::GenerateRandomUUID());
 	auto manifest_list_path = fs.JoinPath(table_metadata.GetMetadataPath(fs),
-	                                      "snap-" + std::to_string(snapshot_id) + "-" + manifest_list_uuid + ".avro");
+	                                      absl::StrCat("snap-", snapshot_id, "-", manifest_list_uuid, ".avro"));
 
 	//! Construct the snapshot
 	IcebergSnapshot new_snapshot(schema_id);

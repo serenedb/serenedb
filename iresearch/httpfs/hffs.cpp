@@ -6,34 +6,37 @@
 #include "iresearch/main/secret/secret_manager.hpp"
 #include "iresearch/function/scalar/string_common.hpp"
 
-#include <sstream>
+#include <absl/base/attributes.h>
+#include <absl/strings/ascii.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_split.h>
+#include <absl/strings/strip.h>
+
 #include <string>
 
 namespace duckdb {
 
-static string JoinHFPath(const string &base, const string &path) {
-	return Path::FromString(base).Join(path).ToString();
+static string JoinHFPath(std::string_view base, std::string_view path) {
+	return Path::FromString(base).Join(Path::FromString(path)).ToString();
 }
 
 HuggingFaceFileSystem::~HuggingFaceFileSystem() = default;
 
-static string ParseNextUrlFromLinkHeader(const string &link_header_content) {
-	auto split_outer = StringUtil::Split(link_header_content, ',');
-	for (auto &split : split_outer) {
-		auto split_inner = StringUtil::Split(split, ';');
+static std::string_view ParseNextUrlFromLinkHeader(std::string_view link_header_content ABSL_ATTRIBUTE_LIFETIME_BOUND) {
+	for (const auto split : absl::StrSplit(absl::StripSuffix(link_header_content, ","), ',')) {
+		const vector<std::string_view> split_inner = absl::StrSplit(absl::StripSuffix(split, ";"), ';');
 		if (split_inner.size() != 2) {
 			throw IOException("Unexpected link header for huggingface pagination: %s", link_header_content);
 		}
 
-		StringUtil::Trim(split_inner[1]);
-		if (split_inner[1] == "rel=\"next\"") {
-			StringUtil::Trim(split_inner[0]);
+		if (absl::StripAsciiWhitespace(split_inner[1]) == "rel=\"next\"") {
+			const auto link = absl::StripAsciiWhitespace(split_inner[0]);
 
-			if (!StringUtil::StartsWith(split_inner[0], "<") || !StringUtil::EndsWith(split_inner[0], ">")) {
+			if (!link.starts_with('<') || !link.ends_with('>')) {
 				throw IOException("Unexpected link header for huggingface pagination: %s", link_header_content);
 			}
 
-			return split_inner[0].substr(1, split_inner[0].size() - 2);
+			return link.substr(1, link.size() - 2);
 		}
 	}
 
@@ -49,16 +52,14 @@ string HuggingFaceFileSystem::ListHFRequest(const ParsedHFUrl &url, HTTPRequestS
 	auto session_request = captured.snapshot->CreateRequest();
 	auto &http_params = *session_request.params;
 
-	std::stringstream response;
-	string fragment_next_page_url = next_page_url;
-	if (StringUtil::StartsWith(next_page_url, url.endpoint)) {
-		fragment_next_page_url = next_page_url.substr(url.endpoint.size());
+	string response_body;
+	std::string_view fragment_next_page_url = next_page_url;
+	if (fragment_next_page_url.starts_with(url.endpoint)) {
+		fragment_next_page_url.remove_prefix(url.endpoint.size());
 	}
-	if (!StringUtil::StartsWith(fragment_next_page_url, "/")) {
-		fragment_next_page_url = "/" + fragment_next_page_url;
-	}
+	const std::string_view fragment_separator = fragment_next_page_url.starts_with('/') ? "" : "/";
 	GetRequestInfo get_request(
-	    url.endpoint + fragment_next_page_url, session_request.headers, http_params,
+	    absl::StrCat(url.endpoint, fragment_separator, fragment_next_page_url), session_request.headers, http_params,
 	    [&](const HTTPResponse &response) {
 		    if (static_cast<int>(response.status) >= 400) {
 			    throw HTTPFSUtil::GetHTTPStatusError(response, RequestType::GET_REQUEST, "listing", next_page_url);
@@ -69,12 +70,12 @@ string HuggingFaceFileSystem::ListHFRequest(const ParsedHFUrl &url, HTTPRequestS
 		    return true;
 	    },
 	    [&](const_data_ptr_t data, idx_t data_length) {
-		    response << string(const_char_ptr_cast(data), data_length);
+		    response_body.append(const_char_ptr_cast(data), data_length);
 		    return true;
 	    });
 	auto res = session.Request(get_request);
 	if (res->HasRequestError()) {
-		throw IOException(res->GetRequestError() + " error for HTTP GET to '" + next_page_url + "'");
+		throw IOException(absl::StrCat(res->GetRequestError(), " error for HTTP GET to '", next_page_url, "'"));
 	}
 	if (res->status != HTTPStatusCode::OK_200) {
 		throw HTTPFSUtil::GetHTTPStatusError(*res, RequestType::GET_REQUEST, "listing", next_page_url);
@@ -83,14 +84,15 @@ string HuggingFaceFileSystem::ListHFRequest(const ParsedHFUrl &url, HTTPRequestS
 	if (!link_header_result.empty()) {
 		next_page_url = ParseNextUrlFromLinkHeader(link_header_result);
 	} else {
-		next_page_url = "";
+		next_page_url.clear();
 	}
 
-	return response.str();
+	return response_body;
 }
 
-static bool Match(vector<string>::const_iterator key, vector<string>::const_iterator key_end,
-                  vector<string>::const_iterator pattern, vector<string>::const_iterator pattern_end) {
+static bool Match(vector<std::string_view>::const_iterator key, vector<std::string_view>::const_iterator key_end,
+                  vector<std::string_view>::const_iterator pattern,
+                  vector<std::string_view>::const_iterator pattern_end) {
 
 	while (key != key_end && pattern != pattern_end) {
 		if (*pattern == "**") {
@@ -175,7 +177,7 @@ private:
 		}
 	}
 
-	bool Consume(const string &token) {
+	bool Consume(std::string_view token) {
 		if (input.compare(position, token.size(), token) != 0) {
 			return false;
 		}
@@ -206,9 +208,9 @@ private:
 			throw IOException("Failed to parse list result");
 		}
 		if (type == EntryType::FILE) {
-			files.push_back("/" + path);
+			files.push_back(absl::StrCat("/", path));
 		} else {
-			directories.push_back("/" + path);
+			directories.push_back(absl::StrCat("/", path));
 		}
 	}
 
@@ -239,16 +241,7 @@ vector<OpenFileInfo> HuggingFaceFileSystem::Glob(const string &path, FileOpener 
 		return {path};
 	}
 
-	string shared_path = parsed_glob_url.path.substr(0, first_wildcard_pos);
-	auto last_path_slash = shared_path.find_last_of('/', first_wildcard_pos);
-
-	// trim the final
-	if (last_path_slash == string::npos) {
-		// Root path
-		shared_path = "";
-	} else {
-		shared_path = shared_path.substr(0, last_path_slash);
-	}
+	const auto last_path_slash = parsed_glob_url.path.find_last_of('/', first_wildcard_pos);
 
 	FileOpenerInfo info;
 	info.file_path = path;
@@ -258,17 +251,17 @@ vector<OpenFileInfo> HuggingFaceFileSystem::Glob(const string &path, FileOpener 
 	SetParams(http_params, path, opener);
 	request_session->TryPublish(captured.snapshot, make_shared_ptr<HTTPRequestSnapshot>(http_params));
 	ParsedHFUrl curr_hf_path = parsed_glob_url;
-	curr_hf_path.path = shared_path;
 
 	vector<string> files;
-	vector<string> dirs = {shared_path};
-	string next_page_url = "";
+	vector<string> dirs;
+	dirs.push_back(last_path_slash == string::npos ? string() : parsed_glob_url.path.substr(0, last_path_slash));
+	string next_page_url;
 
 	// Loop over the paths and paginated responses for each path
 	while (true) {
 		if (next_page_url.empty() && !dirs.empty()) {
 			// Done with previous dir, load the next one
-			curr_hf_path.path = dirs.back();
+			curr_hf_path.path = std::move(dirs.back());
 			dirs.pop_back();
 			next_page_url = HuggingFaceFileSystem::GetTreeUrl(curr_hf_path, http_params.hf_max_per_page);
 		} else if (next_page_url.empty()) {
@@ -280,11 +273,14 @@ vector<OpenFileInfo> HuggingFaceFileSystem::Glob(const string &path, FileOpener 
 		ParseListResult(response_str, files, dirs);
 	}
 
-	vector<string> pattern_splits = StringUtil::Split(parsed_glob_url.path, "/");
+	const vector<std::string_view> pattern_splits = absl::StrSplit(parsed_glob_url.path, '/', absl::SkipEmpty());
 	vector<OpenFileInfo> result;
 	for (const auto &file : files) {
 
-		vector<string> file_splits = StringUtil::Split(file, "/");
+		vector<std::string_view> file_splits = absl::StrSplit(file, '/', absl::SkipEmpty());
+		if (file_splits.empty()) {
+			file_splits.emplace_back(file);
+		}
 		bool is_match = Match(file_splits.begin(), file_splits.end(), pattern_splits.begin(), pattern_splits.end());
 
 		if (is_match) {
@@ -418,48 +414,37 @@ ParsedHFUrl HuggingFaceFileSystem::HFUrlParse(const string &url) {
 
 string HuggingFaceFileSystem::GetHFUrl(const ParsedHFUrl &url) {
 	if (url.IsBucket() || url.revision == "main") {
-		return "hf://" + url.repo_type + "/" + url.repository + url.path;
+		return absl::StrCat("hf://", url.repo_type, "/", url.repository, url.path);
 	} else {
-		return "hf://" + url.repo_type + "/" + url.repository + "@" + url.revision + url.path;
+		return absl::StrCat("hf://", url.repo_type, "/", url.repository, "@", url.revision, url.path);
 	}
 }
 
 string HuggingFaceFileSystem::GetTreeUrl(const ParsedHFUrl &url, idx_t limit) {
 	//! Url format {endpoint}/api/{repo_type}/{repository}/tree/{revision}{encoded_path_in_repo}
-	string http_url = url.endpoint;
-	http_url = JoinHFPath(http_url, "api");
+	string http_url = JoinHFPath(url.endpoint, "api");
 	http_url = JoinHFPath(http_url, url.repo_type);
 	http_url = JoinHFPath(http_url, url.repository);
 	http_url = JoinHFPath(http_url, "tree");
 	if (!url.IsBucket()) {
 		http_url = JoinHFPath(http_url, url.revision);
 	}
-	http_url += url.path;
-
-	if (url.IsBucket()) {
-		// Bucket /tree defaults to recursive listings; force directory listings for glob traversal.
-		http_url += "?recursive=false";
-	}
-
-	if (limit > 0) {
-		http_url += url.IsBucket() ? "&limit=" : "?limit=";
-		http_url += to_string(limit);
-	}
-
+	// Bucket /tree defaults to recursive listings; force directory listings for glob traversal.
+	const std::string_view limit_key = url.IsBucket() ? "&limit=" : "?limit=";
+	absl::StrAppend(&http_url, url.path, url.IsBucket() ? "?recursive=false" : "", limit > 0 ? limit_key : "",
+	                limit > 0 ? absl::StrCat(limit) : std::string_view());
 	return http_url;
 }
 
 string HuggingFaceFileSystem::GetFileUrl(const ParsedHFUrl &url) {
 	//! Url format {endpoint}/{repo_type}/{repository}/resolve/{revision}{encoded_path_in_repo}
-	string http_url = url.endpoint;
-	http_url = JoinHFPath(http_url, url.repo_type);
+	string http_url = JoinHFPath(url.endpoint, url.repo_type);
 	http_url = JoinHFPath(http_url, url.repository);
 	http_url = JoinHFPath(http_url, "resolve");
 	if (!url.IsBucket()) {
 		http_url = JoinHFPath(http_url, url.revision);
 	}
 	http_url += url.path;
-
 	return http_url;
 }
 

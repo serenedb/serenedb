@@ -1,69 +1,140 @@
 ---
-title: "NULL Values: comparisons, functions and aggregates"
+title: "NULL in SQL: IS NULL, IS NOT NULL and COALESCE"
 sidebar_label: NULL Values
-description: "How NULL behaves in SQL comparisons, functions and aggregates. Test for it with IS NULL or IS NOT DISTINCT FROM and replace it with coalesce or ifnull."
+description: "Find rows with IS NULL or IS NOT NULL and replace NULL with coalesce. See what NULL does in comparisons, NOT IN, aggregates, sorts and constraints."
 split: headings
 ---
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
-import DocCallout from "@site/src/components/DocCallout";
 
-`NULL` values are special values that are used to represent missing data in SQL. Columns of any type can contain `NULL` values. Logically, a `NULL` value can be seen as “the value of this field is unknown”.
+`NULL` stands for a value that is missing or unknown. To find the rows where a column has no value, write `WHERE column IS NULL`. To find the rows where it has one, write `WHERE column IS NOT NULL`:
 
-A `NULL` value can be inserted to any field that does not have the `NOT NULL` qualifier:
+<SqlLogicTest id="sql/data_types/nulls/find_null" />
 
-<SqlLogicTest id="sql/data_types/nulls/example_001" />
+A condition with `= NULL` or `<> NULL` finds no rows at all, as [Compare with NULL](#compare-with-null) explains. `ISNULL` and `NOTNULL` are short forms of the two tests.
 
-`NULL` values have special semantics in many parts of the query as well as in many functions:
+`psql` prints a `NULL` as an empty cell. The command `\pset null NULL` makes it visible.
 
-<DocCallout type="tip">
-Any comparison with a `NULL` value returns `NULL`, including `NULL = NULL`.
-</DocCallout>
+## Store NULL values {#store-null}
 
-You can use `IS NOT DISTINCT FROM` to perform an equality comparison where `NULL` values compare equal to each other. Use `IS (NOT) NULL` to check if a value is `NULL`.
+A column of any type can hold `NULL`. `INSERT` writes it when the list of values says `NULL`, and when a column without a default value is left out:
 
-<SqlLogicTest id="sql/data_types/nulls/example_002" />
+<SqlLogicTest id="sql/data_types/nulls/insert_null" />
 
-<SqlLogicTest id="sql/data_types/nulls/example_003" />
+A column declared `NOT NULL` or `PRIMARY KEY` rejects it:
 
-<SqlLogicTest id="sql/data_types/nulls/example_004" />
+<SqlLogicTest id="sql/data_types/nulls/not_null_error" />
 
-## NULL and Functions
+An empty string is a value, so `'' IS NULL` is `false`. The same holds for a JSON `null`, and for a list, struct or row that has only `NULL` elements. In PostgreSQL, `ROW(NULL, NULL) IS NULL` is `true`.
 
-A function that has an input argument as `NULL` **usually** returns `NULL`.
+In files, [`COPY`](../statements/copy/index.md#null-values) has an option for the text that stands for `NULL`.
 
-<SqlLogicTest id="sql/data_types/nulls/example_005" />
+## Compare with NULL {#compare-with-null}
 
-The `coalesce` function is an exception to this: it takes any number of arguments, and returns for each row the first argument that is not `NULL`. If all arguments are `NULL`, `coalesce` also returns `NULL`.
+A comparison with `NULL` returns `NULL`, even `NULL = NULL`. `IS NULL` always returns `true` or `false`:
 
-<SqlLogicTest id="sql/data_types/nulls/example_006" />
+<SqlLogicTest id="sql/data_types/nulls/compare_with_null" />
 
-<SqlLogicTest id="sql/data_types/nulls/example_007" />
+`WHERE` keeps the rows for which its condition is `true`, so it drops a row when the condition is `NULL`. That is why `discount <> 10` leaves out the customers without a discount. `IS DISTINCT FROM` is like `<>`, except that `NULL` counts as different from every other value:
 
-<SqlLogicTest id="sql/data_types/nulls/example_008" />
+<SqlLogicTest id="sql/data_types/nulls/distinct_from" />
 
-The `ifnull` function is a two-argument version of `coalesce`.
+`IS NOT DISTINCT FROM` is like `=`, except that two `NULL` values count as equal. Use it when a query parameter can be `NULL`. [IS DISTINCT FROM](../../reference/sql/expressions/operators.md#is-distinct-from) describes both.
 
-<SqlLogicTest id="sql/data_types/nulls/example_009" />
+Two more places compare with `=`:
 
-<SqlLogicTest id="sql/data_types/nulls/example_010" />
+- A join with `ON a.discount = b.discount` doesn't match rows whose `discount` is `NULL`.
+- `CASE discount WHEN NULL THEN ...` never takes that branch. Write `CASE WHEN discount IS NULL THEN ...`.
 
-## `NULL` and `AND` / `OR`
+## NULL in AND, OR and NOT {#null-and-and--or}
 
-`NULL` values have special behavior when used with `AND` and `OR`. For details, see [`AND`, `OR` and `NOT`](../../reference/sql/expressions/operators.md#and-or-and-not).
+`AND` with a `NULL` is `false` when the other side is `false`. `OR` with a `NULL` is `true` when the other side is `true`. In all other cases the result is `NULL`, and so is `NOT NULL`. [AND, OR and NOT](../../reference/sql/expressions/operators.md#and-or-and-not) has the full table.
 
-## `NULL` and `IN` / `NOT IN`
+## NULL in IN and NOT IN {#null-and-in--not-in}
 
-The behavior of `... IN ⟨something with a NULL⟩` is different from `... IN ⟨something with no NULLs⟩`. For details, see [`IN`](../../reference/sql/expressions/operators.md#in).
+`NOT IN` never returns `true` when the values include a `NULL`. One order without a customer is enough to make the first query empty. `NOT EXISTS` finds the customers without orders:
 
-## `NULL` and Aggregate Functions
+<SqlLogicTest id="sql/data_types/nulls/not_in" />
 
-`NULL` values are ignored in most aggregate functions.
+You can also keep the `NULL` values out of the subquery with `WHERE customer_id IS NOT NULL`. `IN` still finds the values that match. [IN](../../reference/sql/expressions/operators.md#in) describes its result when nothing matches, and how it treats a list value.
 
-Aggregate functions that do not ignore `NULL` values include: `first`, `last`, `list` and `array_agg`. To exclude `NULL` values from those aggregate functions, the [`FILTER` clause](../../sql/query_syntax/filter/index.md) can be used.
+## Replace NULL with coalesce and ifnull {#coalesce}
 
-<SqlLogicTest id="sql/data_types/nulls/example_011" />
+[`coalesce`](../functions/utility.md#coalesceexpr-) takes any number of values and returns the first one that isn't `NULL`. When all of them are `NULL`, it returns `NULL`:
 
-<SqlLogicTest id="sql/data_types/nulls/example_012" />
+<SqlLogicTest id="sql/data_types/nulls/coalesce" />
 
-<SqlLogicTest id="sql/data_types/nulls/example_013" />
+`ifnull(a, b)` is `coalesce` with exactly two values.
+
+All values of `coalesce` need a common type. Cast a number to `TEXT` to replace its `NULL` with a word:
+
+<SqlLogicTest id="sql/data_types/nulls/coalesce_types" />
+
+[`nullif(a, b)`](../functions/utility.md#nullifa-b) turns a value into `NULL`. It returns `NULL` when `a` equals `b`, and `a` otherwise. Use it to store an empty string as `NULL`:
+
+<SqlLogicTest id="sql/data_types/nulls/nullif" />
+
+## NULL in functions and operators {#null-and-functions}
+
+Most functions and operators return `NULL` when one of their arguments is `NULL`, as `cos(NULL)` and `5 + NULL` do. Some skip it:
+
+- `coalesce` and `ifnull`, described above
+- `concat` and `concat_ws`, while the operator `||` returns `NULL`
+- `greatest` and `least`, which return `NULL` only when all arguments are `NULL`
+
+<SqlLogicTest id="sql/data_types/nulls/functions" />
+
+[`num_nulls`](../functions/utility.md#num_nullsvalue-) returns how many of its arguments are `NULL`.
+
+## NULL in aggregate functions {#null-and-aggregate-functions}
+
+Most aggregate functions ignore `NULL` values. `avg` divides by the number of values it has seen, so a missing discount doesn't count as zero. `count(*)` counts rows, and `count(column)` counts values, so the difference is the number of `NULL` values:
+
+<SqlLogicTest id="sql/data_types/nulls/aggregates" />
+
+When there are no values, `count` returns `0`. Most other aggregate functions, such as `sum`, return `NULL`:
+
+<SqlLogicTest id="sql/data_types/nulls/aggregate_without_values" />
+
+Some functions don't ignore `NULL`:
+
+- `array_agg` and `list` put it into the list. `json_agg` writes it as `null`.
+- `first`, also called `arbitrary`, and `last` return the value of one row, which can be `NULL`.
+
+Leave the `NULL` values out with a [`FILTER` clause](../query_syntax/filter/index.md), or use `any_value`, which returns the first value that isn't `NULL`:
+
+<SqlLogicTest id="sql/data_types/nulls/aggregates_with_null" />
+
+Some [window functions](../functions/window_functions/index.md#nulls), such as `lag` and `last_value`, skip `NULL` values with `IGNORE NULLS`. [`SUMMARIZE`](../statements/summarize.md) shows the percentage of `NULL` values in each column of a table.
+
+## NULL in ORDER BY, GROUP BY and DISTINCT {#sort-and-group}
+
+`ORDER BY` puts `NULL` values last, with `ASC` and with `DESC`. PostgreSQL puts them first with `DESC`. `NULLS FIRST` and `NULLS LAST` set the position in a query, and the setting [`default_null_order`](../query_syntax/orderby/index.md#null-order-modifier) changes the default:
+
+<SqlLogicTest id="sql/data_types/nulls/sort_order" />
+
+`GROUP BY` puts all `NULL` values into one group:
+
+<SqlLogicTest id="sql/data_types/nulls/group_by" />
+
+`DISTINCT` and `UNION` keep one `NULL`. `count(DISTINCT discount)` doesn't count it.
+
+## NULL in UNIQUE and CHECK constraints {#constraints}
+
+A `UNIQUE` column can hold any number of `NULL` values, and a `CHECK` constraint accepts a row when its condition is `NULL`:
+
+<SqlLogicTest id="sql/data_types/nulls/constraints" />
+
+PostgreSQL's `UNIQUE NULLS NOT DISTINCT` is not supported.
+
+Add [`NOT NULL`](../constraints/index.md#not-null-constraint) to a column to require a value. This fails while the column holds a `NULL`, so replace the `NULL` values first:
+
+<SqlLogicTest id="sql/data_types/nulls/set_not_null" />
+
+## Type of NULL {#type-of-null}
+
+`NULL` fits every type, so it needs no cast in an `INSERT` or a comparison. `CREATE TABLE ... AS` is different: a column made from a plain `NULL` can hold only `NULL`. Cast it to the type that the column needs:
+
+<SqlLogicTest id="sql/data_types/nulls/typed_null" />
+
+Without the cast, the `INSERT` fails with `Unimplemented type for cast (VARCHAR -> "NULL")`. PostgreSQL gives such a column the type `text`.

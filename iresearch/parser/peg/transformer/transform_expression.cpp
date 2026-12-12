@@ -1058,13 +1058,6 @@ bool TryNegateLikeFunction(Identifier &function_name) {
 	return false;
 }
 
-static string RegexMatchOperatorFunctionName(PEGTransformer &transformer) {
-	if (transformer.options.regex_match_operator_semantics == RegexMatchOperatorSemantics::FULL) {
-		return "regexp_full_match";
-	}
-	return "regexp_matches";
-}
-
 static bool IsRegexMatchFunctionName(const string &function_name) {
 	auto name = function_name;
 	if (StringUtil::StartsWith(name, "!")) {
@@ -1095,28 +1088,28 @@ static bool TryRemoveRegexCaseInsensitiveSuffix(string &function_name) {
 	return true;
 }
 
-static bool TryGetRegexMatchOperator(const string &op_string, PEGTransformer &transformer, string &function_name,
-                                     bool &negated, bool &case_insensitive) {
+static bool TryGetRegexMatchOperator(const string &op_string, string &function_name, bool &negated,
+                                     bool &case_insensitive) {
 	if (op_string == "~") {
-		function_name = RegexMatchOperatorFunctionName(transformer);
+		function_name = "regexp_matches";
 		negated = false;
 		case_insensitive = false;
 		return true;
 	}
 	if (op_string == "!~") {
-		function_name = RegexMatchOperatorFunctionName(transformer);
+		function_name = "regexp_matches";
 		negated = true;
 		case_insensitive = false;
 		return true;
 	}
 	if (op_string == "~*") {
-		function_name = RegexMatchOperatorFunctionName(transformer);
+		function_name = "regexp_matches";
 		negated = false;
 		case_insensitive = true;
 		return true;
 	}
 	if (op_string == "!~*") {
-		function_name = RegexMatchOperatorFunctionName(transformer);
+		function_name = "regexp_matches";
 		negated = true;
 		case_insensitive = true;
 		return true;
@@ -1440,11 +1433,11 @@ string PEGTransformerFactory::TransformSimilarToToken(PEGTransformer &transforme
 }
 
 string PEGTransformerFactory::TransformRegexMatchToken(PEGTransformer &transformer) {
-	return RegexMatchOperatorFunctionName(transformer);
+	return "regexp_matches";
 }
 
 string PEGTransformerFactory::TransformRegexInsensitiveMatchToken(PEGTransformer &transformer) {
-	return RegexMatchOperatorFunctionName(transformer) + "__case_insensitive";
+	return "regexp_matches__case_insensitive";
 }
 
 string PEGTransformerFactory::TransformNotILikeOp(PEGTransformer &transformer) {
@@ -1456,11 +1449,11 @@ string PEGTransformerFactory::TransformNotLikeOp(PEGTransformer &transformer) {
 }
 
 string PEGTransformerFactory::TransformNotRegexInsensitiveMatchOp(PEGTransformer &transformer) {
-	return "!" + RegexMatchOperatorFunctionName(transformer) + "__case_insensitive";
+	return "!regexp_matches__case_insensitive";
 }
 
 string PEGTransformerFactory::TransformNotSimilarToOp(PEGTransformer &transformer) {
-	return "!" + RegexMatchOperatorFunctionName(transformer);
+	return "!regexp_matches";
 }
 
 static unique_ptr<ParsedExpression> TransformOperatorFunction(const string &operator_name,
@@ -1507,8 +1500,7 @@ static unique_ptr<ParsedExpression> TransformBinaryOperator(PEGTransformer &tran
 	string regex_function_name;
 	bool regex_negated;
 	bool regex_case_insensitive;
-	if (!op.empty() &&
-	    TryGetRegexMatchOperator(op, transformer, regex_function_name, regex_negated, regex_case_insensitive)) {
+	if (!op.empty() && TryGetRegexMatchOperator(op, regex_function_name, regex_negated, regex_case_insensitive)) {
 		if (regex_case_insensitive) {
 			children.push_back(ConstantExpression::String("i"));
 		}
@@ -1629,8 +1621,7 @@ PEGTransformerFactory::TransformInfixOtherOperatorExpression(PEGTransformer &tra
 				string regex_function_name;
 				bool regex_negated;
 				bool regex_case_insensitive;
-				if (TryGetRegexMatchOperator(op_string, transformer, regex_function_name, regex_negated,
-				                             regex_case_insensitive)) {
+				if (TryGetRegexMatchOperator(op_string, regex_function_name, regex_negated, regex_case_insensitive)) {
 					expr = TransformRegexAnyAllList(std::move(expr), std::move(right_expr), regex_function_name,
 					                                regex_negated, regex_case_insensitive, is_any);
 					transformer.AddDepth(6);

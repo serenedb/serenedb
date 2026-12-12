@@ -386,10 +386,6 @@ string Vector::ToString() const {
 
 // LCOV_EXCL_STOP
 
-void Vector::Flatten(idx_t count) const {
-	Flatten();
-}
-
 void Vector::Flatten() const {
 	auto new_buffer = Buffer().Flatten(GetType());
 	if (new_buffer) {
@@ -404,10 +400,6 @@ void Vector::Flatten(const SelectionVector &sel, idx_t count) const {
 	}
 }
 
-void Vector::ToUnifiedFormat(idx_t count, UnifiedVectorFormat &format) const {
-	ToUnifiedFormat(format);
-}
-
 void Vector::ToUnifiedFormat(UnifiedVectorFormat &format) const {
 	format.physical_type = GetType().InternalType();
 	auto vtype = GetVectorType();
@@ -417,10 +409,6 @@ void Vector::ToUnifiedFormat(UnifiedVectorFormat &format) const {
 		Flatten();
 	}
 	Buffer().ToUnifiedFormat(format);
-}
-
-void Vector::RecursiveToUnifiedFormat(const Vector &input, idx_t, RecursiveUnifiedVectorFormat &data) {
-	RecursiveToUnifiedFormat(input, data);
 }
 
 void Vector::RecursiveToUnifiedFormat(const Vector &input, RecursiveUnifiedVectorFormat &data) {
@@ -915,10 +903,6 @@ void Vector::FlattenAndSetConstant() {
 		BufferMutable().Cast<VectorStructBuffer>().PrepareChildrenForSetConstant();
 	}
 	SetVectorType(VectorType::CONSTANT_VECTOR);
-}
-
-void Vector::Verify(idx_t) const {
-	Verify();
 }
 
 void Vector::Verify() const {

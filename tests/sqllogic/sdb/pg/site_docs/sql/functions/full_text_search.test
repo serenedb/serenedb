@@ -39,7 +39,7 @@ statement ok
 CREATE INDEX vecs_l2 ON vecs USING inverted (id, emb ivf (metric = 'l2'));
 
 statement ok
-INSERT INTO vecs VALUES (1, [1, 0, 0]::FLOAT[3]), (2, [0, 5, 0]::FLOAT[3]), (3, [0, 0, 1]::FLOAT[3]);
+INSERT INTO vecs VALUES (1, [1, 0, 0]::FLOAT[3]), (2, [0, 5, 0]::FLOAT[3]), (3, [0, 0, 2]::FLOAT[3]);
 
 statement ok
 CREATE TABLE vecs_c (id INTEGER, emb FLOAT[3]);
@@ -57,7 +57,7 @@ statement ok
 CREATE INDEX vecs_l1 ON vecs_l USING inverted (id, emb ivf (metric = 'l1'));
 
 statement ok
-INSERT INTO vecs_l VALUES (1, [1, 0, 0]::FLOAT[3]), (2, [0, 5, 0]::FLOAT[3]), (3, [0, 0, 1]::FLOAT[3]);
+INSERT INTO vecs_l VALUES (1, [1, 0, 0]::FLOAT[3]), (2, [0, 5, 0]::FLOAT[3]), (3, [0, 0, 2]::FLOAT[3]);
 
 statement ok
 CREATE TABLE vecs_i (id INTEGER, emb FLOAT[3]);
@@ -805,43 +805,43 @@ unit
 query
 SELECT id, emb <-> [0, 0, 0]::FLOAT[3] AS distance
 FROM vecs_l2
-ORDER BY distance, id
+ORDER BY distance
 LIMIT 2;
 ----
 id	distance
 1	1
-3	1
+3	2
 
 # DOCS_TEST: a---b-range
 # DOCS_TEST_BODY
 query
 SELECT id, emb <-> [0, 0, 0]::FLOAT[3] AS distance
 FROM vecs_l2
-WHERE emb <-> [0, 0, 0]::FLOAT[3] < 2
-ORDER BY distance, id;
+WHERE emb <-> [0, 0, 0]::FLOAT[3] < 3
+ORDER BY distance;
 ----
 id	distance
 1	1
-3	1
+3	2
 
 # DOCS_TEST: a-plus-b-distance
 # DOCS_TEST_BODY
 query
 SELECT id, emb <+> [0, 0, 0]::FLOAT[3] AS distance
 FROM vecs_l
-ORDER BY distance, id
+ORDER BY distance
 LIMIT 2;
 ----
 id	distance
 1	1
-3	1
+3	2
 
 # DOCS_TEST: a-eq-b-distance
 # DOCS_TEST_BODY
 query
 SELECT id, emb <=> [1, 0, 0]::FLOAT[3] AS distance
 FROM vecs_c
-ORDER BY distance, id
+ORDER BY distance
 LIMIT 2;
 ----
 id	distance
@@ -853,7 +853,7 @@ id	distance
 query
 SELECT id, emb <#> [1, 1, 1]::FLOAT[3] AS distance
 FROM vecs_i
-ORDER BY distance, id
+ORDER BY distance
 LIMIT 3;
 ----
 id	distance

@@ -17,7 +17,7 @@ unique_ptr<CreateInfo> CreateReplicationOriginInfo::Copy() const {
 
 string CreateReplicationOriginInfo::ToString() const {
 	return "SELECT pg_replication_origin_create(" +
-	       KeywordHelper::WriteQuoted(GetQualifiedName().Name().GetIdentifierName(), '\'') + ");";
+	       SQLString::ToString(GetQualifiedName().Name().GetIdentifierName()) + ");";
 }
 
 } // namespace duckdb

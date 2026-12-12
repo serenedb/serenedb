@@ -79,7 +79,7 @@ A value whose base stream holds fewer than `MIN_GRAM` tokens produces no shingle
 | no `position`, the column's text in the index | yes | yes | yes, with `OUTPUT_UNIGRAMS` on |
 | no `position` | yes | no | no |
 
-A phrase the dictionary cannot answer fails with `ts_phrase on a column without positions needs the column's text in the index`. Leaving `position` out keeps the index smaller. A row ranks by how often the phrase occurs in it.
+A phrase that needs `position` or the column's text fails without them: `ts_phrase on a column without positions needs the column's text in the index`. With `OUTPUT_UNIGRAMS` off, the shingles have to cover every word of the phrase: a phrase with slop, a pattern part or a single word beside a gap fails with `ts_phrase on a shingle column without unigrams supports only phrases its shingles cover`. Leaving `position` out keeps the index smaller. A row ranks by how often the phrase occurs in it.
 
 A phrase of one word looks up that word, so it needs `OUTPUT_UNIGRAMS`. Without it the phrase fails with `ts_phrase on a shingle column without unigrams can't match a single word`. `FALLBACK_UNIGRAMS` doesn't help here: it indexes words only for values too short to form a shingle.
 

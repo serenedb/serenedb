@@ -1238,13 +1238,6 @@ void PreserveIdentifierCaseSetting::OnSet(SettingCallbackInfo &, Value &input) {
 	if (input.IsNull()) {
 		throw InvalidInputException("preserve_identifier_case setting cannot be NULL");
 	}
-	// backwards compatibility with the 1.x boolean setting: accept anything that casts to BOOLEAN,
-	// mapping true to preserve_case and false to lowercase
-	auto boolean_value = input.DefaultTryCastAs(LogicalType::BOOLEAN);
-	if (boolean_value) {
-		input = Value(BooleanValue::Get(*boolean_value) ? "preserve_case" : "lowercase");
-		return;
-	}
 	auto parameter = StringValue::Get(input);
 	try {
 		EnumFromString<IdentifierCaseMode>(parameter);
@@ -1337,37 +1330,6 @@ Value ProfilingRendererSettingsSetting::GetSetting(const ClientContext &context)
 		values.push_back(config.profiling_renderer_settings.at(name).DefaultCastAs(LogicalType::VARCHAR));
 	}
 	return Value::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR, std::move(keys), std::move(values));
-}
-
-//===----------------------------------------------------------------------===//
-// Profiling Mode
-//===----------------------------------------------------------------------===//
-void ProfilingModeSetting::SetLocal(ClientContext &context, const Value &input) {
-	auto parameter = StringUtil::Lower(input.ToString());
-	auto &config = ClientConfig::GetConfig(context);
-	if (parameter == "standard" || parameter == "detailed" || parameter == "all") {
-		// the profiling_mode setting is deprecated - detailed profiling information is always gathered, and all
-		// modes behave the same
-		context.WarnUser("the profiling_mode setting is deprecated: detailed profiling information is "
-		                 "always collected - use \"PRAGMA enable_profiling\" to enable profiling instead");
-		config.enable_profiler = true;
-	} else {
-		throw ParserException("Unrecognized profiling mode \"%s\", supported formats: [standard, detailed, all]",
-		                      parameter);
-	}
-}
-
-void ProfilingModeSetting::ResetLocal(ClientContext &context) {
-	auto &config = ClientConfig::GetConfig(context);
-	config.enable_profiler = ClientConfig().enable_profiler;
-}
-
-Value ProfilingModeSetting::GetSetting(const ClientContext &context) {
-	auto &config = ClientConfig::GetConfig(context);
-	if (!config.enable_profiler) {
-		return Value();
-	}
-	return Value("standard");
 }
 
 //===----------------------------------------------------------------------===//
@@ -1723,63 +1685,6 @@ void CurrentTransactionInvalidationPolicySetting::OnSet(SettingCallbackInfo &inf
 	}
 	info.context->transaction.SetInvalidationPolicy(
 	    EnumFromString<TransactionInvalidationPolicy>(input.GetValue<string>()));
-}
-
-//===----------------------------------------------------------------------===//
-// Deprecated Settings
-//===----------------------------------------------------------------------===//
-//! Settings below are still honored, but are scheduled for removal. Setting one emits a deprecation warning;
-//! resetting it back to its default does not.
-static void WarnDeprecatedSetting(SettingCallbackInfo &info, const char *name) {
-	if (info.is_reset) {
-		return;
-	}
-	auto message = StringUtil::Format("The '%s' setting is deprecated and will be removed in a future release.", name);
-	if (info.context) {
-		info.context->WarnUser(message);
-	} else if (info.db) {
-		DUCKDB_LOG_DEBUG(*info.db, message);
-	}
-}
-
-void DelimJoinAsCteSetting::OnSet(SettingCallbackInfo &info, Value &) {
-	WarnDeprecatedSetting(info, DelimJoinAsCteSetting::Name);
-}
-
-void ErrorOnDivisionByZeroSetting::OnSet(SettingCallbackInfo &info, Value &) {
-	WarnDeprecatedSetting(info, ErrorOnDivisionByZeroSetting::Name);
-}
-
-void ExperimentalMetadataReuseSetting::OnSet(SettingCallbackInfo &info, Value &) {
-	WarnDeprecatedSetting(info, ExperimentalMetadataReuseSetting::Name);
-}
-
-void LegacyDisableNullTypeSetting::OnSet(SettingCallbackInfo &info, Value &) {
-	WarnDeprecatedSetting(info, LegacyDisableNullTypeSetting::Name);
-}
-
-void ProduceArrowStringViewSetting::OnSet(SettingCallbackInfo &info, Value &) {
-	WarnDeprecatedSetting(info, ProduceArrowStringViewSetting::Name);
-}
-
-void OldImplicitCastingSetting::OnSet(SettingCallbackInfo &info, Value &) {
-	WarnDeprecatedSetting(info, OldImplicitCastingSetting::Name);
-}
-
-void RegexMatchOperatorSemanticsSetting::OnSet(SettingCallbackInfo &info, Value &input) {
-	if (input.IsNull()) {
-		throw InvalidInputException("regex_match_operator_semantics setting cannot be NULL");
-	}
-	EnumFromString<RegexMatchOperatorSemantics>(StringValue::Get(input));
-	WarnDeprecatedSetting(info, RegexMatchOperatorSemanticsSetting::Name);
-}
-
-void TableFunctionIdentifierConversionSetting::OnSet(SettingCallbackInfo &info, Value &input) {
-	if (input.IsNull()) {
-		throw InvalidInputException("table_function_identifier_conversion setting cannot be NULL");
-	}
-	EnumFromString<TableFunctionIdentifierConversion>(StringValue::Get(input));
-	WarnDeprecatedSetting(info, TableFunctionIdentifierConversionSetting::Name);
 }
 
 //===----------------------------------------------------------------------===//

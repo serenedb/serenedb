@@ -12,6 +12,8 @@ split: page
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
+To find which of these settings a slow workload needs, go through the [My Workload Is Slow checklist](./my_workload_is_slow.md) first: each check links to the section that fixes it.
+
 ## The `preserve_insertion_order` Option
 
 When importing or exporting datasets (from/to the Parquet or CSV formats), which are much larger than the available memory, an out of memory error may occur:
@@ -134,7 +136,7 @@ To inspect how much remote data is transferred for a query, [`EXPLAIN ANALYZE`](
 
 ### Caching
 
-Starting with version 1.3.0, SereneDB supports caching remote data. A remote file that fits in one request (`external_file_cache_remote_max_block_size`, 4 MiB by default) is fetched whole by its first read, so reads of its other parts make no request. To inspect the content of the external file cache, run:
+SereneDB caches the data it reads from remote files. A remote file that fits in one request (`external_file_cache_remote_max_block_size`, 4 MiB by default) is fetched whole by its first read, so reads of its other parts make no request. To inspect the content of the external file cache, run:
 
 <SqlLogicTest id="cookbook/performance/how_to_tune_workloads/example_004" />
 

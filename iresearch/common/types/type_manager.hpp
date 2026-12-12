@@ -8,11 +8,10 @@ namespace duckdb {
 class ClientContext;
 class DatabaseInstance;
 class CastFunctionSet;
-struct DBConfig;
 
 class TypeManager {
 public:
-	explicit TypeManager(DBConfig &config);
+	TypeManager();
 
 	~TypeManager();
 

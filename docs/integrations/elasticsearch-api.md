@@ -528,7 +528,7 @@ Errors use the Elasticsearch envelope:
 | 400 | `invalid_index_name_exception` | an index name outside the naming rules |
 | 400 | `resource_already_exists_exception` | the index already exists |
 | 400 | `query_shard_exception` | a sort or aggregation on a field that is not in the mapping |
-| 403 | `security_exception` | the role does not exist or cannot log in, or lacks a [privilege](#privileges) the request needs |
+| 403 | `security_exception` | the role lacks a [privilege](#privileges) the request needs |
 | 404 | `index_not_found_exception` | the index does not exist |
 | 404 | `resource_not_found_exception` | `_source/<id>` for a missing document |
 | 404 | `search_context_missing_exception` | a scroll ID that does not decode |
@@ -536,4 +536,9 @@ Errors use the Elasticsearch envelope:
 | 429 | `es_rejected_execution_exception` | the role or the listener's database has reached its `CONNECTION LIMIT` |
 | 500 | `exception` | any other failure |
 
-A few answers have no envelope: `401` with `{"error":"unauthorized"}` for missing or wrong credentials, `404` with `{"error":"not_found"}` for a path the API does not serve, `413` for a body over 100 MiB and, as in Elasticsearch, the `404` with `"found": false` for a missing document on `GET /<index>/_doc/<id>`.
+A few answers have no envelope:
+
+- `401` with `{"error":"unauthorized"}` for missing or wrong credentials, and for a role that doesn't exist or has `NOLOGIN`
+- `404` with `{"error":"not_found"}` for a path the API does not serve
+- `413` for a body over 100 MiB
+- `404` with `"found": false` for a missing document on `GET /<index>/_doc/<id>`, as in Elasticsearch

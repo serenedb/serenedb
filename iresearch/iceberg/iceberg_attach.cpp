@@ -6,7 +6,7 @@
 #include "iresearch/iceberg/catalog/rest/storage/authorization/sigv4.hpp"
 #include "iresearch/iceberg/catalog/rest/storage/authorization/none.hpp"
 #include "iresearch/logging/logger.hpp"
-#include "regex"
+#include "re2/re2.h"
 
 namespace duckdb {
 
@@ -118,18 +118,16 @@ static void S3TablesAttach(IcebergAttachOptions &input) {
 static bool SanityCheckGlueWarehouse(const string &warehouse) {
 	// See: https://docs.aws.amazon.com/glue/latest/dg/connect-glu-iceberg-rest.html#prefix-catalog-path-parameters
 
-	const std::regex patterns[] = {
-	    std::regex("^:$"),                  // Default catalog ":" in current account
-	    std::regex("^\\d{12}$"),            // Default catalog in a specific account
-	    std::regex("^\\d{12}:[^:/]+$"),     // Specific catalog in a specific account
-	    std::regex("^[^:]+/[^:]+$"),        // Nested catalog in the current account
-	    std::regex("^\\d{12}:[^/]+/[^:]+$") // Nested catalog in a specific account
-	};
-
-	for (const auto &pattern : patterns) {
-		if (std::regex_match(warehouse, pattern)) {
-			return true;
-		}
+	duckdb_re2::RE2::Options options;
+	options.set_thread_safe(false);
+	const duckdb_re2::RE2 pattern(":"                    // Default catalog ":" in current account
+	                              "|\\d{12}"             // Default catalog in a specific account
+	                              "|\\d{12}:[^:/]+"      // Specific catalog in a specific account
+	                              "|[^:]+/[^:]+"         // Nested catalog in the current account
+	                              "|\\d{12}:[^/]+/[^:]+", // Nested catalog in a specific account
+	                              options);
+	if (duckdb_re2::RE2::FullMatch(warehouse, pattern)) {
+		return true;
 	}
 
 	throw InvalidConfigurationException(

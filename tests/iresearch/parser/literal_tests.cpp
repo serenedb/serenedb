@@ -122,6 +122,9 @@ TEST(LiteralTest, IntegerStoredWithItsSpellingBindsLikeItsDecimal) {
   EXPECT_EQ(position, -16);
   EXPECT_FALSE(Literal(LiteralKind::INTEGER, "9_223_372_036_854_775_808")
                  .TryGetInt64(position));
+  EXPECT_FALSE(Literal(LiteralKind::INTEGER, "12a").TryGetInt64(position));
+  EXPECT_FALSE(Literal(LiteralKind::INTEGER, "1234567890123456789a")
+                 .TryGetInt64(position));
 }
 
 TEST(LiteralTest, IntegerIsWrittenInDecimal) {

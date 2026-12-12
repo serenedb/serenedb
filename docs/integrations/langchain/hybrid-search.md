@@ -64,8 +64,10 @@ store.apply_hybrid_search_index()                                     # default 
 store.apply_hybrid_search_index(index_config=HybridIndexConfig(...))  # or a custom one
 ```
 
+The method keeps an index that the table already has, also when that index covers only the vectors. To replace it, call [`drop_vector_index()`](./indexes.md#drop_vector_index) first.
+
 :::caution
-**A hybrid query has no fallback.** Both branches select from the combined index *by name*, because `BM25` needs the index's `tableoid` and `@@` only resolves against an indexed column. If the combined index does not exist, the query fails — unlike a dense search, which quietly falls back to an exact table scan.
+**A hybrid query has no fallback.** Both branches select from the combined index *by name*, and `@@` only resolves against an indexed column. If the combined index does not exist, the query fails — unlike a dense search, which quietly falls back to an exact table scan. The error is `Table with name my_docslangchainvectorindex does not exist!` when the table has no index, and `@@ requires an inverted-indexed column on one side` when its index covers only the vectors.
 
 So the one thing still worth checking is that the two sides agree in intent: a store carrying a `HybridSearchConfig` needs a combined index to have been built for its table. Giving the store a search config does not create one.
 :::
@@ -137,7 +139,7 @@ The lexical branch needs a query string, and it is **per call** — the config h
 1. An explicit `fts_query=` keyword argument on the search call, if given.
 2. Otherwise, for [`similarity_search()`](./vector-store.md#similarity_search), the query text itself, filled in automatically.
 
-If neither applies, no lexical branch runs and the search is a plain dense query. That is what happens with [`similarity_search_by_vector()`](./vector-store.md#similarity_search_by_vector) and the MMR methods, which have no query text to borrow — pass `fts_query` yourself if you want fusion:
+If neither applies, no lexical branch runs and the search is a plain dense query. The [MMR](./vector-store.md#max_marginal_relevance_search) methods always run a dense query and ignore `fts_query`. [`similarity_search_by_vector()`](./vector-store.md#similarity_search_by_vector) has no query text to borrow — pass `fts_query` yourself if you want fusion:
 
 ```python
 store.similarity_search_by_vector(embedding, k=5, fts_query="index configuration")
@@ -159,19 +161,25 @@ store.similarity_search(
 
 ## The text search dictionary {#dictionary}
 
-The lexical branch scores with `BM25`, which needs term frequencies recorded in the index. That comes from the content column's [text search dictionary](../../sql/statements/create_text_search_dictionary/index.md), created for you from the [`HybridIndexConfig`](#hybridindexconfig) in the table's schema — it has to live there, because an index in a non-`public` schema cannot resolve a dictionary from elsewhere.
+The lexical branch scores with `BM25`, which uses the term frequencies and document lengths recorded in the index. They come from the content column's [text search dictionary](../../sql/statements/create_text_search_dictionary/index.md), created for you from the [`HybridIndexConfig`](#hybridindexconfig) in the table's schema. An index finds dictionaries in its table's schema and in `public`.
 
-Because this is settled when the index is built, changing it later means rebuilding: drop the dictionary, then re-create the index with the new config.
+Because this is settled when the index is built, changing it later means rebuilding. A dictionary cannot be dropped while an index uses it, so the steps are:
 
-If you customize `dictionary_expression`, keep these flags in its `WITH` clause:
+1. Call `store.drop_vector_index()`.
+2. Run `DROP TEXT SEARCH DICTIONARY langchain_fts_dict;` in SQL.
+3. Call `store.apply_hybrid_search_index(index_config=HybridIndexConfig(dictionary_expression="..."))`.
+
+Tables of one schema that use the same `dictionary_name` share the dictionary, and the first one to create it sets the expression. If you customize `dictionary_expression`, set a `dictionary_name` of its own too. A changed index then gets its own dictionary, and you can leave out step 2.
+
+Keep these flags in the `WITH` clause of a custom `dictionary_expression`:
 
 | Flag | Needed for |
 | :--- | :--- |
-| `frequency` | Any relevance scoring at all |
-| `position` | Phrase and proximity queries |
-| `norm` | The language-model scorers |
+| `frequency` | Scores that count how often a term occurs. Without it every document that contains a term scores the same for it. |
+| `position` | Phrase and proximity queries that the index answers by itself, which is faster. |
+| `norm` | Scores that take the document length into account, as `BM25` does by default. Without it every document counts as equally long. |
 
-See [Text Analysis](../../sql/indexes/inverted/text-analysis.md) for the available templates and options, and [Scoring](../../sql/functions/search/scoring.md) for the scorers.
+See [Text Analysis](../../sql/indexes/inverted/text-analysis.md) for the available templates and options, and [Scoring](../../sql/functions/search/scoring.md) for the scorers and [the flags they read](../../sql/functions/search/scoring.md#requirements).
 
 :::note
 [`drop_table()`](./engine.md#drop_table) removes the table and its index but leaves the dictionary behind. It is created with `IF NOT EXISTS`, so recreating the table reuses it — including its old expression. Drop it by hand if you change `dictionary_expression`.

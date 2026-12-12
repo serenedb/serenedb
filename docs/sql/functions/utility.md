@@ -17,7 +17,7 @@ The functions below are difficult to categorize into specific function types and
 | :--------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [`alias(column)`](#aliascolumn)                                                                      | Return the name of the column.                                                                                                                                                                                                                                                                                                                                                      |
 | [`can_cast_implicitly(source_value, target_value)`](#can_cast_implicitlysource_value-target_value)   | Whether or not we can implicitly cast from the types of the source value to the target value.                                                                                                                                                                                                                                                                                       |
-| [`checkpoint(database)`](#checkpointdatabase)                                                        | Synchronize WAL with file for (optional) database without interrupting transactions.                                                                                                                                                                                                                                                                                                |
+| [`checkpoint(database)`](#checkpointdatabase)                                                        | Write a snapshot of every database of the server while other transactions run. The `database` argument is optional.                                                                                                                                                                                                                                                                 |
 | [`coalesce(expr, ...)`](#coalesceexpr-)                                                              | Return the first expression that evaluates to a non-`NULL` value. Accepts 1 or more parameters. Each expression can be a column, literal value, function result, or many others.                                                                                                                                                                                                    |
 | [`constant_or_null(arg1, arg2)`](#constant_or_nullarg1-arg2)                                         | If `arg2` is `NULL`, return `NULL`. Otherwise, return `arg1`.                                                                                                                                                                                                                                                                                                                       |
 | [`count_if(x)`](#count_ifx)                                                                          | Aggregate function; counts the rows for which the `BOOLEAN` argument `x` is `true`.                                                                                                                                                                                                                                                                                                  |
@@ -31,10 +31,12 @@ The functions below are difficult to categorize into specific function types and
 | [`currval('sequence_name')`](#currvalsequence_name)                                                  | Return the current value of the sequence. Note that `nextval` must be called at least once prior to calling `currval`.                                                                                                                                                                                                                                                              |
 | [`error(message)`](#errormessage)                                                                    | Throws the given error `message`.                                                                                                                                                                                                                                                                                                                                                   |
 | [`equi_width_bins(min, max, bincount, nice := false)`](#equi_width_binsmin-max-bincount-nice--false) | Returns the upper boundaries of a partition of the interval `[min, max]` into `bin_count` equal-sized subintervals (for use with, e.g., [`histogram`](../../sql/functions/aggregates/index.md#histogramarg-boundaries)). If `nice = true`, then `min`, `max` and `bincount` may be adjusted to produce more aesthetically pleasing results.                                          |
-| [`force_checkpoint(database)`](#force_checkpointdatabase)                                            | Synchronize WAL with file for (optional) database interrupting transactions.                                                                                                                                                                                                                                                                                                        |
+| [`force_checkpoint(database)`](#force_checkpointdatabase)                                            | Does the same as `checkpoint(database)`.                                                                                                                                                                                                                                                                                                                                            |
+| [`format_type(type_oid, typemod)`](#format_typetype_oid-typemod)                                     | Returns the SQL name of the type with the given oid and type modifier, such as `numeric(10,2)`.                                                                                                                                                                                                                                                                                     |
 | [`gen_random_uuid()`](#gen_random_uuid)                                                              | Return a random UUID similar to this: `eeccb8c5-9943-b2bb-bb5e-222f4e14b687`.                                                                                                                                                                                                                                                                                                       |
 | [`getenv(var)`](#getenvvar)                                                                          | Returns the value of the environment variable `var`. Only available in the command line client (`serenedb shell`).                                                                                                                                                                                                                                  |
 | [`hash(value)`](#hashvalue)                                                                          | Returns a `UBIGINT` with a hash of `value`. The used hash function may change across SereneDB versions.                                                                                                                                                                                                                                                                             |
+| [`hash_city64(value, ...)`](#hash_city64value-)                                                      | Returns a `UBIGINT` with the CityHash64 hash of the values. It is the same in every SereneDB version.                                                                                                                                                                                                                                                                               |
 | [`icu_sort_key(string, collator)`](#icu_sort_keystring-collator)                                     | Surrogate [sort key](https://unicode-org.github.io/icu/userguide/collation/architecture.html#sort-keys) used to sort special characters according to the specific locale. Collator parameter is optional.                                                                                                                                                                             |
 | [`if(a, b, c)`](#ifa-b-c)                                                                            | Ternary conditional operator.                                                                                                                                                                                                                                                                                                                                                       |
 | [`ifnull(expr, other)`](#ifnullexpr-other)                                                           | A two-argument version of coalesce.                                                                                                                                                                                                                                                                                                                                                 |
@@ -46,26 +48,32 @@ The functions below are difficult to categorize into specific function types and
 | [`md5_number_upper(string)`](#md5_number_upperstring)                                                | Returns the upper 64-bit segment of the MD5 hash of the `string` as a `UBIGINT`.                                                                                                                                                                                                                                                                                                    |
 | [`nextval('sequence_name')`](#nextvalsequence_name)                                                  | Return the following value of the sequence.                                                                                                                                                                                                                                                                                                                                         |
 | [`nullif(a, b)`](#nullifa-b)                                                                         | Return `NULL` if `a = b`, else return `a`, in the type `a` and `b` are compared in.                                                                                                                                                                                                                                                                                                 |
+| [`num_nonnulls(value, ...)`](#num_nonnullsvalue-)                                                    | Returns the number of arguments that are not `NULL`.                                                                                                                                                                                                                                                                                                                                |
+| [`num_nulls(value, ...)`](#num_nullsvalue-)                                                          | Returns the number of arguments that are `NULL`.                                                                                                                                                                                                                                                                                                                                    |
 | [`parse_formatted_bytes(string)`](#parse_formatted_bytesstring)                                      | Parse a human-readable byte size string (e.g., `'16 KiB'`) into a `UBIGINT` number of bytes. Throws an error on invalid input.                                                                                                                                                                                                                                                      |
+| [`pg_backend_pid()`](#pg_backend_pid)                                                                | Returns the ID of the current session, as `pg_stat_activity` shows it.                                                                                                                                                                                                                                                                                                              |
+| [`pg_cancel_backend(pid)`](#pg_cancel_backendpid)                                                    | Cancels the statement that the session with the ID `pid` is running.                                                                                                                                                                                                                                                                                                                |
+| [`pg_database_size(database)`](#pg_database_sizedatabase)                                            | Returns the size of a database in bytes.                                                                                                                                                                                                                                                                                                                                            |
+| [`pg_relation_size(relation)`](#pg_relation_sizerelation)                                            | Returns the size of a table in bytes. `pg_table_size` and `pg_total_relation_size` return the same.                                                                                                                                                                                                                                                                                 |
 | [`pg_typeof(expression)`](#pg_typeofexpression)                                                      | Returns the lower case name of the data type of the result of the expression. For PostgreSQL compatibility.                                                                                                                                                                                                                                                                         |
 | [`query(`_`query_string`_`)`](#queryquery_string)                                                    | Table function that parses and executes the query defined in _`query_string`_. Only constant strings are allowed. Warning: this function allows invoking arbitrary queries, potentially altering the database state.                                                                                                                                                                |
 | [`query_table(`_`tbl_name`_`)`](#query_tabletbl_name)                                                | Table function that returns the table given in _`tbl_name`_.                                                                                                                                                                                                                                                                                                                        |
 | [`query_table(`_`tbl_names`_`, [`_`by_name`_`])`](#query_tabletbl_names-by_name)                     | Table function that returns the union of tables given in _`tbl_names`_. If the optional _`by_name`_ parameter is set to `true`, it uses [`UNION ALL BY NAME`](../../sql/query_syntax/setops/index.md#union-all-by-name) semantics.                                                                                                                                                  |
-| [`read_blob(source)`](#read_blobsource)                                                              | Returns the content from `source` (a filename, a list of filenames, or a glob pattern) as a `BLOB`. See the [`read_blob` guide](../../cookbook/file_formats/read_file.md#read_blob) for more details.                                                                                                                                                                               |
-| [`read_text(source)`](#read_textsource)                                                              | Returns the content from `source` (a filename, a list of filenames, or a glob pattern) as a `VARCHAR`. The file content is first validated to be valid UTF-8. If `read_text` attempts to read a file with invalid UTF-8 an error is thrown suggesting to use `read_blob` instead. See the [`read_text` guide](../../cookbook/file_formats/read_file.md#read_text) for more details. |
 | [`set_config(setting_name, new_value, is_local)`](#set_configsetting_name-new_value-is_local)        | Set the configuration setting and return its new value; with `is_local` `true`, until the end of the transaction. |
 | [`sha1(string)`](#sha1string)                                                                        | Returns a `VARCHAR` with the SHA-1 hash of the `string`.                                                                                                                                                                                                                                                                                                                            |
 | [`sha256(string)`](#sha256string)                                                                    | Returns a `VARCHAR` with the SHA-256 hash of the `string`.                                                                                                                                                                                                                                                                                                                          |
 | [`sleep_ms(milliseconds)`](#sleep_msmilliseconds)                                                    | Pause execution for the specified number of milliseconds. Returns `NULL`.                                                                                                                                                                                                                                                                                                           |
 | [`stats(expression)`](#statsexpression)                                                              | Returns a string with statistics about the expression. Expression can be a column, constant, or SQL expression.                                                                                                                                                                                                                                                                     |
-| [`txid_current()`](#txid_current)                                                                    | Returns the current transaction's identifier, a `BIGINT` value. It will assign a new one if the current transaction does not have one already.                                                                                                                                                                                                                                      |
+| [`switch(value, cases[, default])`](#switchvalue-cases-default)                                      | Returns the value that the map `cases` holds for the key `value`, and `default` if it has no such key.                                                                                                                                                                                                                                                                              |
+| [`to_regtype(type_name)`](#to_regtypetype_name)                                                      | Returns the type with the given name, or `NULL` if there is none.                                                                                                                                                                                                                                                                                                                   |
+| [`txid_current()`](#txid_current)                                                                    | Returns the current transaction's identifier, a `UBIGINT` value. It will assign a new one if the current transaction does not have one already.                                                                                                                                                                                                                                     |
 | [`typeof(expression)`](#typeofexpression)                                                            | Returns the name of the data type of the result of the expression.                                                                                                                                                                                                                                                                                                                  |
 | [`uuid()`](#uuid)                                                                                    | Return a random UUID (UUIDv4) similar to this: `eeccb8c5-9943-b2bb-bb5e-222f4e14b687`.                                                                                                                                                                                                                                                                                              |
 | [`uuidv4()`](#uuidv4)                                                                                | Return a random UUID (UUIDv4) similar to this: `eeccb8c5-9943-b2bb-bb5e-222f4e14b687`.                                                                                                                                                                                                                                                                                              |
 | [`uuidv7()`](#uuidv7)                                                                                | Return a random UUIDv7 similar to this: `81964ebe-00b1-7e1d-b0f9-43c29b6fb8f5`.                                                                                                                                                                                                                                                                                                     |
 | [`uuid_extract_timestamp(uuidv7)`](#uuid_extract_timestampuuidv7)                                    | Extracts `TIMESTAMP WITH TIME ZONE` from a UUIDv7 value.                                                                                                                                                                                                                                                                                                                            |
 | [`uuid_extract_version(uuid)`](#uuid_extract_versionuuid)                                            | Extracts UUID version (`4` or `7`).                                                                                                                                                                                                                                                                                                                                                 |
-| [`version()`](#version)                                                                              | Return the currently active version of SereneDB in this format.                                                                                                                                                                                                                                                                                                                     |
+| [`version()`](#version)                                                                              | Return the currently active version of SereneDB.                                                                                                                                                                                                                                                                                                                                    |
 
 ### Setup {#setup}
 
@@ -85,7 +93,7 @@ Whether or not we can implicitly cast from the types of the source value to the 
 
 #### `checkpoint(database)`
 
-Synchronize the WAL with the file for the (optional) database without interrupting transactions.
+Write a snapshot of the catalog and of every table, then remove the write-ahead log (WAL) files it covers, so that a restart replays less. Other transactions keep running meanwhile. The `database` argument is optional, and the snapshot always covers every database of the server. The function requires a superuser or a member of `pg_checkpoint`. See [Durability](../indexes/inverted/maintenance.md#durability).
 
 <SqlLogicTest id="sql/functions/utility/checkpoint" />
 
@@ -94,6 +102,8 @@ Synchronize the WAL with the file for the (optional) database without interrupti
 Return the first expression that evaluates to a non-`NULL` value. Accepts 1 or more parameters. Each expression can be a column, literal value, function result, or many others.
 
 <SqlLogicTest id="sql/functions/utility/coalesce" />
+
+[NULL values](../data_types/nulls.md#coalesce) has more examples.
 
 #### `constant_or_null(arg1, arg2)`
 
@@ -171,9 +181,13 @@ Returns the upper boundaries of a partition of the interval `[min, max]` into `b
 
 #### `force_checkpoint(database)`
 
-Synchronize the WAL with the file for the (optional) database, interrupting transactions.
+Does the same as [`checkpoint(database)`](#checkpointdatabase), and so does the `FORCE CHECKPOINT` statement:
 
 <SqlLogicTest id="sql/functions/utility/force_checkpoint" />
+
+#### `format_type(type_oid, typemod)`
+
+Returns the SQL name of the type with the oid `type_oid` and the type modifier `typemod`: `format_type(1700, 655366)` returns `numeric(10,2)`. With `NULL` as the modifier it returns the name alone. For the columns of a table, the two values are `atttypid` and `atttypmod` in `pg_attribute`.
 
 #### `gen_random_uuid()`
 
@@ -195,7 +209,7 @@ Returns a `UBIGINT` with the hash of the `value`. The used hash function may cha
 
 #### `hash_city64(value, ...)`
 
-Returns a `UBIGINT` with the [CityHash64](https://github.com/google/cityhash) hash (CityHash v1.1) of the bytes of `value`: the UTF-8 bytes of a `VARCHAR`, the bytes of a `BLOB`, and for a `BOOLEAN` or a number its little-endian bytes at the width of its type, so `hash_city64(1)` (an `INTEGER`) and `hash_city64(1::BIGINT)` differ. Each further value is hashed with `CityHash64WithSeed`, seeded with the hash of the values before it. The result is the same in every SereneDB version and matches other CityHash v1.1 implementations. Other types must be cast to one of these first.
+Returns a `UBIGINT` with the [CityHash64](https://github.com/google/cityhash) hash (CityHash v1.1) of the bytes of `value`: the UTF-8 bytes of a `VARCHAR`, the bytes of a `BLOB`, and for a `BOOLEAN`, an integer or a floating-point number its little-endian bytes at the width of its type, so `hash_city64(1)` (an `INTEGER`) and `hash_city64(1::BIGINT)` differ. Each further value is hashed with `CityHash64WithSeed`, seeded with the hash of the values before it. The result is the same in every SereneDB version and matches other CityHash v1.1 implementations. It is `NULL` if any argument is `NULL`. Other types must be cast to one of these first, `DECIMAL` included: `hash_city64(1.5)` fails, and `hash_city64(1.5::DOUBLE)` works.
 
 <SqlLogicTest id="sql/functions/utility/hash_city64" />
 
@@ -265,11 +279,35 @@ Return `NULL` if `a = b`, else return `a`. The result has the type `a` and `b` a
 
 <SqlLogicTest id="sql/functions/utility/nullif" />
 
+#### `num_nonnulls(value, ...)`
+
+Returns the number of arguments that are not `NULL`: `num_nonnulls(1, NULL, 'a')` returns `2`.
+
+#### `num_nulls(value, ...)`
+
+Returns the number of arguments that are `NULL`: `num_nulls(1, NULL, 'a')` returns `1`.
+
 #### `parse_formatted_bytes(string)`
 
 Parse a human-readable byte size string (e.g., `'16 KiB'`) into a `UBIGINT` number of bytes. Throws an error on invalid input.
 
 <SqlLogicTest id="sql/functions/utility/parse_formatted_bytes" />
+
+#### `pg_backend_pid()`
+
+Returns the ID of the current session, which `pg_stat_activity` shows in its `pid` column.
+
+#### `pg_cancel_backend(pid)`
+
+Cancels the statement that the session with the ID `pid` is running. The session stays connected; `pg_terminate_backend(pid)` closes it. Both return `true`, or `false` with a warning if there is no such session. A role can call them on its own sessions; [privileges](../../security/privileges.md#predefined-roles) describes who may call them on the sessions of other roles.
+
+#### `pg_database_size(database)`
+
+Returns the size of the tables and indexes of a database in bytes. The argument is the name or the oid of the database.
+
+#### `pg_relation_size(relation)`
+
+Returns the size in bytes of a table with its indexes, or of an inverted index on a view. `pg_table_size(relation)` and `pg_total_relation_size(relation)` return the same. An index on a table has no storage of its own, so its size is `0`. [`pg_size_pretty`](./text.md#format_bytesinteger) adds a unit: `pg_size_pretty(pg_relation_size('events'))` returns a text such as `10.5 MiB`.
 
 #### `pg_typeof(expression)`
 
@@ -294,18 +332,6 @@ Table function that returns the table given in `tbl_name`.
 Table function that returns the union of tables given in `tbl_names`. If the optional `by_name` parameter is set to `true`, it uses [`UNION ALL BY NAME`](../../sql/query_syntax/setops/index.md#union-all-by-name) semantics.
 
 <SqlLogicTest id="sql/functions/utility/query_table_union" />
-
-#### `read_blob(source)`
-
-Returns the content from `source` (a filename, a list of filenames, or a glob pattern) as a `BLOB`. See the [`read_blob` guide](../../cookbook/file_formats/read_file.md#read_blob) for more details.
-
-<SqlLogicTest id="sql/functions/utility/read_blob" />
-
-#### `read_text(source)`
-
-Returns the content from `source` (a filename, a list of filenames, or a glob pattern) as a `VARCHAR`. The file content is first validated to be valid UTF-8. If `read_text` attempts to read a file with invalid UTF-8 an error is thrown suggesting to use `read_blob` instead. See the [`read_text` guide](../../cookbook/file_formats/read_file.md#read_text) for more details.
-
-<SqlLogicTest id="sql/functions/utility/read_text" />
 
 #### `set_config(setting_name, new_value, is_local)`
 
@@ -335,9 +361,17 @@ Returns a string with statistics about the expression. Expression can be a colum
 
 <SqlLogicTest id="sql/functions/utility/stats" />
 
+#### `switch(value, cases[, default])`
+
+Returns the value that the map `cases` holds for the key `value`: `switch(2, MAP {1: 'one', 2: 'two'})` returns `two`. If the map has no such key, the result is `default`, or `NULL` without a default. `cases` must be a constant map; use [`CASE`](../expressions/case/index.md) when a key or a result comes from a column.
+
+#### `to_regtype(type_name)`
+
+Returns the type with the given name as a `regtype`, or `NULL` if there is none: `to_regtype('int4')` returns `integer`.
+
 #### `txid_current()`
 
-Returns the current transaction's identifier, a `BIGINT` value. It will assign a new one if the current transaction does not have one already.
+Returns the current transaction's identifier, a `UBIGINT` value. It will assign a new one if the current transaction does not have one already.
 
 <SqlLogicTest id="sql/functions/utility/txid_current" />
 
@@ -390,6 +424,8 @@ A [table function](../../sql/query_syntax/from_and_join/index.md#table-functions
 | Name                                                           | Description                                                                                                                                                                                                         |
 | :------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | [`glob(search_path)`](#globsearch_path)                        | Return filenames found at the location indicated by the _search_path_ in a single column named `file`. The _search_path_ may contain [glob pattern matching syntax](../../sql/functions/pattern_matching/index.md). |
+| [`read_blob(source)`](#read_blobsource)                        | Returns a row for each file of `source` (a filename, a list of filenames, or a glob pattern), with its content as a `BLOB`.                                                                                         |
+| [`read_text(source)`](#read_textsource)                        | Returns a row for each file of `source` (a filename, a list of filenames, or a glob pattern), with its content as a `VARCHAR`.                                                                                      |
 | [`repeat_row(varargs, num_rows)`](#repeat_rowvarargs-num_rows) | Returns a table with `num_rows` rows, each containing the fields defined in `varargs`.                                                                                                                              |
 
 #### `glob(search_path)`
@@ -397,6 +433,18 @@ A [table function](../../sql/query_syntax/from_and_join/index.md#table-functions
 Return filenames found at the location indicated by the _search_path_ in a single column named `file`. The _search_path_ may contain [glob pattern matching syntax](../../sql/functions/pattern_matching/index.md).
 
 <SqlLogicTest id="sql/functions/utility/glob" />
+
+#### `read_blob(source)`
+
+Returns a row for each file of `source` (a filename, a list of filenames, or a glob pattern), with its content as a `BLOB` in the column `content`. The other columns are `filename`, `size` and `last_modified`. See the [`read_blob` guide](../../cookbook/file_formats/read_file.md#read_blob) for more details.
+
+<SqlLogicTest id="sql/functions/utility/read_blob" />
+
+#### `read_text(source)`
+
+Returns a row for each file of `source` (a filename, a list of filenames, or a glob pattern), with its content as a `VARCHAR` in the column `content`. The other columns are `filename`, `size` and `last_modified`. The file content is first validated to be valid UTF-8. If `read_text` attempts to read a file with invalid UTF-8 an error is thrown suggesting to use `read_blob` instead. See the [`read_text` guide](../../cookbook/file_formats/read_file.md#read_text) for more details.
+
+<SqlLogicTest id="sql/functions/utility/read_text" />
 
 #### `repeat_row(varargs, num_rows)`
 

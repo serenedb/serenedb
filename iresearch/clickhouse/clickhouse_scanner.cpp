@@ -47,7 +47,7 @@ namespace {
 // supertypes.
 clickhouse::ColumnRef BuildLookupColumn(Vector &vec, idx_t count) {
 	UnifiedVectorFormat fmt;
-	vec.ToUnifiedFormat(count, fmt);
+	vec.ToUnifiedFormat(fmt);
 	auto nulls = std::make_shared<clickhouse::ColumnUInt8>();
 	for (idx_t i = 0; i < count; i++) {
 		nulls->Append(fmt.validity.RowIsValid(fmt.sel->get_index(i)) ? 0 : 1);

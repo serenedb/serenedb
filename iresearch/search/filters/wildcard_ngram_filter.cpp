@@ -283,6 +283,15 @@ bool MatchStoredTerms(const re2::RE2& matcher, bytes_view terms) {
   return false;
 }
 
+std::unique_ptr<const re2::RE2> OwnedFullMatcher(const re2::RE2& shared) {
+  if (shared.FullMatchWithoutEngine()) {
+    return nullptr;
+  }
+  auto options = shared.options();
+  options.set_thread_safe(false);
+  return std::make_unique<const re2::RE2>(shared.pattern(), options);
+}
+
 PrepareCollector::ptr ByWildcardNGram::MakeCollectorImpl(const Scorer* scorer,
                                                          StatsArena& stats,
                                                          uint32_t) const {

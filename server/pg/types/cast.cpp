@@ -252,7 +252,7 @@ void ReplaceTextInput(duckdb::CastFunctionSet& casts,
     casts, type,
     [&] { return duckdb::BoundCastInfo{input, nullptr, InitInput}; },
     [&](const duckdb::LogicalType& source) {
-      return casts.ImplicitCastCost(nullptr, source, type);
+      return casts.ImplicitCastCost(source, type);
     });
 }
 

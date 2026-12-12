@@ -89,6 +89,7 @@ TEST(NetworkRouter, LiteralWildcardAndGroups) {
              std::make_unique<NamedHandler>("search"));
   router.Add(HttpMethod::Post, "/:index/_doc/:id",
              std::make_unique<NamedHandler>("doc"));
+  router.Build();
 
   HttpRequest request;
   RouteScratch scratch;
@@ -121,6 +122,7 @@ TEST(NetworkRouter, LiteralRoutesWinOverParams) {
              std::make_unique<NamedHandler>("bulk"));
   router.Add(HttpMethod::Post, "/:index/_doc",
              std::make_unique<NamedHandler>("doc"));
+  router.Build();
 
   HttpRequest request;
   RouteScratch scratch;
@@ -153,6 +155,7 @@ TEST(NetworkRouter, MethodAndPathMismatch) {
   HttpRouter router;
   router.Add(HttpMethod::Get, "/:index/_search",
              std::make_unique<NamedHandler>("search"));
+  router.Build();
 
   HttpRequest request;
   RouteScratch scratch;
@@ -171,6 +174,7 @@ TEST(NetworkRouter, LiteralPrefixFallsBackToParams) {
   router.Add(HttpMethod::Get, "/:index/_search",
              std::make_unique<NamedHandler>("search"));
   router.Add(HttpMethod::Get, "/", std::make_unique<NamedHandler>("root"));
+  router.Build();
 
   HttpRequest request;
   RouteScratch scratch;
@@ -196,6 +200,7 @@ TEST(NetworkRouter, ParamsAndQueryArePercentDecoded) {
   HttpRouter router;
   router.Add(HttpMethod::Get, "/:index/_doc/:id",
              std::make_unique<NamedHandler>("doc"));
+  router.Build();
 
   HttpRequest request;
   RouteScratch scratch;
@@ -224,6 +229,7 @@ TEST(NetworkRouter, RouteTableIsFilteredByApi) {
     for (const auto& route : Api(name)->routes) {
       HttpRouter router;
       router.Add(route.method, route.pattern, route.make());
+      router.Build();
     }
   }
 

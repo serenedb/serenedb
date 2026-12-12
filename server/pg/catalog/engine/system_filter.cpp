@@ -457,7 +457,7 @@ void SystemScan::Compile(duckdb::column_t column,
   }
   const bool passes =
     !compiled.texts.Empty()
-      ? (meta.zero_default ? compiled.texts.Passes(std::string_view{""})
+      ? (meta.zero_default ? compiled.texts.Passes("")
                            : compiled.texts.PassesNull())
       : (meta.zero_default ? compiled.numbers.Passes(int64_t{0})
                            : compiled.numbers.PassesNull());

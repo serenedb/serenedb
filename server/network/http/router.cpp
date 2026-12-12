@@ -56,7 +56,7 @@ std::string_view Decode(std::string_view raw, bool plus_is_space,
 void HttpRouter::Add(HttpMethod method, std::string_view pattern,
                      std::unique_ptr<HttpHandler> handler,
                      SessionScope session) {
-  SDB_VERIFY(pattern.starts_with('/') &&
+  SDB_ASSERT(pattern.starts_with('/') &&
                pattern.find_first_of("(){}*?+") == std::string_view::npos,
              "HTTP route pattern must be '/'-separated literal and ':name' "
              "segments: '",
@@ -69,11 +69,17 @@ void HttpRouter::Add(HttpMethod method, std::string_view pattern,
   routes.targets.push_back(
     {.handler = _handlers.emplace_back(std::move(handler)).get(),
      .session = session});
-  const std::vector<std::string_view> patterns{routes.patterns.begin(),
-                                               routes.patterns.end()};
-  auto list = ada::parse_url_pattern_list<AdaRe2Provider>(patterns);
-  SDB_VERIFY(list.has_value(), "invalid HTTP route pattern: '", pattern, "'");
-  routes.list = std::move(*list);
+}
+
+void HttpRouter::Build() {
+  for (auto& routes : _methods) {
+    if (routes.patterns.empty()) {
+      continue;
+    }
+    auto list = ada::parse_url_pattern_list<AdaRe2Provider>(routes.patterns);
+    SDB_ASSERT(list, "invalid HTTP route pattern");
+    routes.list = std::move(*list);
+  }
 }
 
 RouteTarget HttpRouter::Match(HttpRequest& request,

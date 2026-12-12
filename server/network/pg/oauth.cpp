@@ -32,7 +32,6 @@
 #include <absl/synchronization/mutex.h>
 #include <ada.h>
 #include <openssl/core_names.h>
-#include <openssl/crypto.h>
 #include <openssl/ec.h>
 #include <openssl/evp.h>
 #include <openssl/hmac.h>
@@ -53,6 +52,7 @@
 #include <tuple>
 #include <vector>
 
+#include "network/credentials.h"
 #include "network/pg/auth_file.h"
 #include "server/utils/asio_ns.h"
 #include "utils/json_builder.h"
@@ -396,8 +396,9 @@ bool VerifyHmac(const Jwk& jwk, std::string_view algorithm,
          HMAC(digest, jwk.secret.data(), static_cast<int>(jwk.secret.size()),
               reinterpret_cast<const uint8_t*>(input.data()), input.size(), mac,
               &size) &&
-         size == signature.size() &&
-         CRYPTO_memcmp(mac, signature.data(), size) == 0;
+         ConstantTimeEqual({mac, size},
+                           {reinterpret_cast<const uint8_t*>(signature.data()),
+                            signature.size()});
 }
 
 bool VerifySignature(const Jwk& jwk, std::string_view algorithm,

@@ -286,8 +286,7 @@ static void ResolveGrant(Binder &binder, AlterPermissionsInfo &info, const RoleA
 	                     ? ClientData::Get(binder.context).default_database
 	                     : target.ParentCatalog().GetName();
 	auto grantors = ObjectGrantors(binder.context, info, role, database.GetIdentifierName());
-	if (&object != &info.objects.front() &&
-	    (grantors.size() != info.grantors.size() || (!grantors.empty() && grantors != info.grantors))) {
+	if (&object != &info.objects.front() && grantors != info.grantors) {
 		throw NotImplementedException("GRANT and REVOKE cannot name objects of databases with different grantors");
 	}
 	info.grantors = std::move(grantors);

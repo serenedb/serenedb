@@ -179,13 +179,13 @@ struct JSONPathStep {
 		return {JSONPathStepType::KEY, false, fold, Escaped(key), key, 0};
 	}
 	static JSONPathStep Index(idx_t index, bool from_end = false) {
-		return {JSONPathStepType::INDEX, from_end, false, false, std::string_view(""), index};
+		return {JSONPathStepType::INDEX, from_end, false, false, "", index};
 	}
 	static JSONPathStep Member(std::string_view key, idx_t index, bool from_end = false) {
 		return {JSONPathStepType::MEMBER, from_end, false, Escaped(key), key, index};
 	}
 	static JSONPathStep Wildcard(JSONPathStepType type) {
-		return {type, false, false, false, std::string_view(""), 0};
+		return {type, false, false, false, "", 0};
 	}
 
 	bool operator==(const JSONPathStep &other) const {

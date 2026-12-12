@@ -75,11 +75,8 @@ struct RowShape {
   std::vector<PgColumn> old_cells;
 
   bool SameAs(const RowShape& other) const noexcept {
-    return op == other.op && full == other.full &&
-           keys.size() == other.keys.size() &&
-           cols.size() == other.cols.size() &&
-           (keys.empty() || keys == other.keys) &&
-           (cols.empty() || cols == other.cols);
+    return op == other.op && full == other.full && keys == other.keys &&
+           cols == other.cols;
   }
 };
 

@@ -1172,13 +1172,6 @@ std::span<const duckdb::idx_t> ArgTypes(const ProcArgs& args) {
                             : std::span<const duckdb::idx_t>{args.macro};
 }
 
-bool SameArgs(const ProcArgs& lhs, const ProcArgs& rhs) {
-  const auto left = ArgTypes(lhs);
-  const auto right = ArgTypes(rhs);
-  return left.size() == right.size() &&
-         (left.empty() || absl::c_equal(left, right));
-}
-
 struct ProcCandidate {
   uint64_t oid;
   uint64_t nsp;
@@ -1205,8 +1198,9 @@ void CollectProcs(const Session& session, const BuiltinFunctions& builtins,
                   std::string_view schema, std::string_view name,
                   std::vector<ProcCandidate>& candidates) {
   const auto add = [&](uint64_t oid, uint64_t nsp, ProcArgs args) {
+    const auto types = ArgTypes(args);
     if (absl::c_none_of(candidates, [&](const ProcCandidate& candidate) {
-          return SameArgs(candidate.args, args);
+          return absl::c_equal(ArgTypes(candidate.args), types);
         })) {
       candidates.emplace_back(
         ProcCandidate{.oid = oid, .nsp = nsp, .args = std::move(args)});
@@ -1288,7 +1282,8 @@ bool ProcVisible(const Session& session, const BuiltinFunctions& builtins,
            ? absl::c_any_of(candidates,
                             [&](const ProcCandidate& candidate) {
                               return candidate.nsp == info.nsp &&
-                                     SameArgs(candidate.args, info.args);
+                                     absl::c_equal(ArgTypes(candidate.args),
+                                                   ArgTypes(info.args));
                             })
            : candidates.size() == 1 && candidates.front().nsp == info.nsp;
 }
@@ -1439,9 +1434,8 @@ std::optional<uint64_t> ProcedureIn(const Session& session,
   const auto builtins = GetBuiltinFunctions(*session.context);
   const auto candidates = FindProcs(session, *builtins, signature->names);
   SDB_PARK_ONCE_ON_FAILURE("pause_procedure_in_after_find");
-  const ProcArgs wanted{.builtin = signature->args};
   for (const auto& candidate : candidates) {
-    if (SameArgs(candidate.args, wanted)) {
+    if (absl::c_equal(ArgTypes(candidate.args), signature->args)) {
       return candidate.oid;
     }
   }

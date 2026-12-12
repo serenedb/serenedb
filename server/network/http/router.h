@@ -51,11 +51,13 @@ class HttpRouter {
            std::unique_ptr<HttpHandler> handler,
            SessionScope session = SessionScope::Connection);
 
+  void Build();
+
   RouteTarget Match(HttpRequest& request, RouteScratch& scratch) const;
 
  private:
   struct Routes {
-    std::vector<std::string> patterns;
+    std::vector<std::string_view> patterns;
     std::vector<RouteTarget> targets;
     ada::url_pattern_list<AdaRe2Provider> list;
   };

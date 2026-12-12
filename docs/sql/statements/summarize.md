@@ -27,7 +27,7 @@ The `SUMMARIZE` statement returns summary statistics for a table, view or a quer
 | `avg`, `std` | Mean and standard deviation; `NULL` for `VARCHAR` columns |
 | `q25`, `q50`, `q75` | Approximate 25th, 50th and 75th percentiles; `NULL` for `VARCHAR` columns |
 | `count` | Number of rows |
-| `null_percentage` | Percentage of `NULL` values in the column |
+| `null_percentage` | Percentage of `NULL` values in the column, rounded to two decimals; under 0.005% shows as `0.00` |
 
 ## Usage
 

@@ -27,16 +27,20 @@ Below is a sample `lineitem` table modeled on the TPC-H schema:
 
 - **Ranges:** `min` and `max` show values outside the range you expect, such as a negative quantity or a date decades off.
 - **Distinct values:** `approx_unique` close to `count` marks a candidate key; a small `approx_unique` marks a column that works as a category, such as `l_returnflag` or `l_shipmode` above.
-- **Gaps:** `null_percentage` is the share of `NULL` values in the column.
+- **Gaps:** `null_percentage` is the share of `NULL` values in the column, rounded to two decimals.
 - **Distribution:** `q25`, `q50` and `q75` show where the values sit between `min` and `max`.
 
 `approx_unique` and the quantiles are approximate values. `avg`, `std` and the quantiles are `NULL` for `VARCHAR` columns.
 
 ## Find the columns with NULLs
 
-The result of `SUMMARIZE` is a relation, so it can be filtered like any query. Here it lists only the columns that have `NULL` values:
+The result of `SUMMARIZE` is a relation, so it can be filtered like any query. Here it lists the columns whose `null_percentage` is above zero:
 
 <SqlLogicTest id="cookbook/meta/summarize/example_007" />
+
+Because `null_percentage` is rounded to two decimals, a share of `NULL` values under 0.005% shows as `0.00`: in a table of 30,000 rows, a column with one `NULL` is left out by this filter. To get the exact number of `NULL` values in a column, subtract `count(column)` from `count(*)`:
+
+<SqlLogicTest id="cookbook/meta/summarize/example_008" />
 
 ## Keep the summary
 

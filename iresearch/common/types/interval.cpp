@@ -50,8 +50,7 @@ bool IntervalTryAddition(std::string_view input, T &target, int64_t value, int64
 		} else {
 			addition = static_cast<int64_t>(round(scaled));
 		}
-		if (!TryCast::Operation<int64_t, T>(addition, addition_base) ||
-		    !TryAddOperator::Operation<T, T, T>(target, addition_base, target)) {
+		if (!TryAddOperator::Operation<T, T, T>(target, UnsafeNumericCast<T>(addition), target)) {
 			AssignFieldOverflowErrorOrThrow(input, error_message);
 			return false;
 		}

@@ -452,6 +452,14 @@ def test_startup_parameter_bad_value_is_fatal():
     assert [(e.get("S"), e.get("C")) for e in errors(m)] == [("FATAL", "22023")]
 
 
+def test_startup_unrecognized_protocol_option_is_negotiated():
+    m = _startup_collect({"_pq_.sdb_unknown": "on"})
+    assert "Z" in types(m) and "E" not in types(m), errors(m)
+    assert [body for t, body in m if t == "v"] == [
+        struct.pack("!ii", 196608, 1) + _cstr("_pq_.sdb_unknown")
+    ]
+
+
 def test_startup_utf8_client_encoding_no_warning():
     # The matching encoding (UTF8 and its aliases) applies cleanly: connection up,
     # no client_encoding NoticeResponse.

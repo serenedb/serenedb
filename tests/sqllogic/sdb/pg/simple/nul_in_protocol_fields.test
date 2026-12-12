@@ -1,0 +1,50 @@
+control substitution on
+
+statement ok
+CREATE TABLE nef_t (v VARCHAR PRIMARY KEY);
+
+
+statement ok
+INSERT INTO nef_t VALUES ('hello'), ('hello' || chr(0));
+
+
+statement error
+INSERT INTO nef_t VALUES ('hello' || chr(0));
+----
+db error: ERROR: duplicate key value violates unique constraint "nef_t_pkey"
+DETAIL: Key (v)=(hello\x00) already exists.
+
+
+query
+SELECT count(*) AS n FROM nef_t;
+----
+n
+2
+
+
+statement ok
+COPY (SELECT chr(0) AS a, 'x' AS b) TO '${__TEST_DIR__}/nef.csv';
+
+
+query
+SELECT * FROM read_csv('${__TEST_DIR__}/nef.csv');
+----
+\\x00	x
+
+
+statement ok
+SET DateStyle = 'ISO, EURO' || chr(0);
+
+
+query
+SELECT octet_length(current_setting('DateStyle')) AS n;
+----
+n
+10
+
+
+query
+SELECT unnest(from_json('{}', '{"\u0000":"INTEGER","a\u0000c":"INTEGER","ab\u0000":"INTEGER","ab\u0000cd":"INTEGER","\u0000bcdefghij":"INTEGER","abcdefghijk\u0000":"INTEGER","abcdefghij\u0000lmnopqrstu":"INTEGER"}'));
+----
+\\x00	a\\x00c	ab\\x00	ab\\x00cd	\\x00bcdefghij	abcdefghijk\\x00	abcdefghij\\x00lmnopqrstu
+NULL	NULL	NULL	NULL	NULL	NULL	NULL

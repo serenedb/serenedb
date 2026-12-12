@@ -158,7 +158,7 @@ Each line is a map name, an identity and a role. An identity that starts with `/
 
 ### Rule files
 
-Both files may pull in other files. A line `include <file>` reads that file's rules in its place, `include_if_exists <file>` does the same when the file exists, and `include_dir <directory>` reads every file of a directory whose name ends with `.conf` and does not start with `.`, in name order. In a database or role list, `@<file>` stands for the names in that file. A relative name is relative to the file that names it, and for `SET hba` and `SET sdb_ident` to the server directory. `pg_hba_file_rules` shows the file and line of each rule.
+Both files may pull in other files. A line `include <file>` reads that file's rules in its place, `include_if_exists <file>` does the same when the file exists, and `include_dir <directory>` reads every file of a directory whose name ends with `.conf` and does not start with `.`, in name order. In a database or role list, `@<file>` stands for the names in that file. A relative name is relative to the file that names it, and for `SET hba` and `SET sdb_ident` to the server directory. `pg_hba_file_rules` shows the file and line of each rule. Bytes that are not valid UTF-8 are read as Latin-1.
 
 `SELECT pg_reload_conf()` reads both files again, so edits made to them directly take effect without a restart, and `SHOW hba` and `SHOW sdb_ident` show the new contents. A file with an error is not loaded: the previous rules or maps stay in effect, and `pg_reload_conf()` raises a warning with the error. Only superusers may run it, unless granted `EXECUTE` on it.
 

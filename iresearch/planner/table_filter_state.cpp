@@ -13,6 +13,7 @@
 #include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/planner/filter/table_filter_functions.hpp"
 #include "iresearch/planner/filter/zonemap_checker.hpp"
+#include "iresearch/utils/simd.hpp"
 
 #include <bit>
 
@@ -175,6 +176,44 @@ static auto DispatchComparison(PhysicalType type, ExpressionType comparison, FUN
 	return VisitPhysicalType<STRINGS>(type, [&]<class T>() { return DispatchComparison<T>(comparison, func); });
 }
 
+template <class T>
+static constexpr bool COMPARES_LANES = std::is_integral_v<T> && sizeof(T) <= sizeof(uint32_t);
+
+template <class T>
+using MaskLanes = irs::simd::Vec<std::conditional_t<std::is_same_v<T, bool>, uint8_t, T>, 64>;
+
+template <class T, class OP>
+static uint64_t CompareMask(const void *data, T predicate) {
+	MaskLanes<T> values;
+	std::memcpy(&values, data, sizeof(values));
+	const auto constant = static_cast<irs::simd::Element<MaskLanes<T>>>(predicate);
+	if constexpr (std::is_same_v<OP, Equals>) {
+		return irs::simd::MoveMask(values == constant);
+	} else if constexpr (std::is_same_v<OP, NotEquals>) {
+		return irs::simd::MoveMask(values != constant);
+	} else if constexpr (std::is_same_v<OP, GreaterThan>) {
+		return irs::simd::MoveMask(values > constant);
+	} else if constexpr (std::is_same_v<OP, GreaterThanEquals>) {
+		return irs::simd::MoveMask(values >= constant);
+	} else if constexpr (std::is_same_v<OP, LessThan>) {
+		return irs::simd::MoveMask(values < constant);
+	} else {
+		static_assert(std::is_same_v<OP, LessThanEquals>);
+		return irs::simd::MoveMask(values <= constant);
+	}
+}
+
+template <class T>
+static uint64_t EqualsAnyMask(const void *data, const vector<T> &constants) {
+	MaskLanes<T> values;
+	std::memcpy(&values, data, sizeof(values));
+	decltype(values == values) lanes {};
+	for (const auto &constant : constants) {
+		lanes |= values == static_cast<irs::simd::Element<MaskLanes<T>>>(constant);
+	}
+	return irs::simd::MoveMask(lanes);
+}
+
 struct InlineComparison {
 	template <class T>
 	static constexpr bool IS_WIDE = std::is_same_v<T, hugeint_t> || std::is_same_v<T, uhugeint_t>;
@@ -312,9 +351,14 @@ private:
 			const auto dense = rows == 64 && (InlineComparison::COMPARES_ANY_BITS<T> || valid == in_rows);
 			uint64_t bits = 0;
 			if (dense) {
-				for (idx_t j = 0; j < 64; j++) {
-					bits |= uint64_t(InlineComparison::CompareInline<T, OP>(static_cast<T>(data[first + j]), predicate))
-					        << j;
+				if constexpr (COMPARES_LANES<T>) {
+					bits = CompareMask<T, OP>(data + first, predicate);
+				} else {
+					for (idx_t j = 0; j < 64; j++) {
+						bits |= uint64_t(InlineComparison::CompareInline<T, OP>(static_cast<T>(data[first + j]),
+						                                                        predicate))
+						        << j;
+					}
 				}
 				bits &= valid;
 			} else {
@@ -497,11 +541,15 @@ private:
 			const auto dense = rows == 64 && (InlineComparison::COMPARES_ANY_BITS<T> || valid == in_rows);
 			uint64_t bits = 0;
 			if (dense) {
-				for (const auto &constant : constants) {
-					for (idx_t j = 0; j < 64; j++) {
-						bits |= uint64_t(InlineComparison::CompareInline<T, Equals>(static_cast<T>(data[first + j]),
-						                                                            constant))
-						        << j;
+				if constexpr (COMPARES_LANES<T>) {
+					bits = EqualsAnyMask<T>(data + first, constants);
+				} else {
+					for (const auto &constant : constants) {
+						for (idx_t j = 0; j < 64; j++) {
+							bits |= uint64_t(InlineComparison::CompareInline<T, Equals>(static_cast<T>(data[first + j]),
+							                                                            constant))
+							        << j;
+						}
 					}
 				}
 				bits &= valid;

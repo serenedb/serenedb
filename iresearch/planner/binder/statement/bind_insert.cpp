@@ -617,7 +617,7 @@ unique_ptr<MergeIntoStatement> Binder::GenerateMergeInto(InsertQueryNode &node, 
 		}
 		join_conditions.push_back(std::move(condition));
 	}
-	if (table_name == "excluded" && !on_conflict_info.indexed_columns.empty()) {
+	if (StringUtil::CIEquals(table_name, "excluded") && !on_conflict_info.indexed_columns.empty()) {
 		merge_into->node->using_columns = on_conflict_info.indexed_columns;
 	} else if (join_conditions.size() == 1) {
 		merge_into->node->join_condition = std::move(join_conditions[0]);

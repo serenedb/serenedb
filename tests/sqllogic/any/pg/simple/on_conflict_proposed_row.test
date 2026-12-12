@@ -73,4 +73,34 @@ DROP TABLE excluded;
 
 
 statement ok
+CREATE TABLE "EXCLUDED" (k INT PRIMARY KEY, v INT);
+
+
+statement ok
+INSERT INTO "EXCLUDED" VALUES (1, 1);
+
+
+statement ok
+INSERT INTO "EXCLUDED" VALUES (1, 2) ON CONFLICT (k) DO UPDATE SET v = 3;
+
+
+query
+SELECT * FROM "EXCLUDED";
+----
+k	v
+1	3
+
+
+statement ok
+DROP TABLE "EXCLUDED";
+
+
+query
+INSERT INTO ocp AS "Excluded" (k, v) VALUES (2, 0) ON CONFLICT (k) DO UPDATE SET v = 12 RETURNING k, v;
+----
+k	v
+2	12
+
+
+statement ok
 DROP TABLE ocp;

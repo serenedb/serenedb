@@ -151,6 +151,14 @@ class RunsFilter {
     const auto pos1 = pos0 + rows;
     const auto first = static_cast<uint32_t>(row - pass.start);
     const auto* ends = frames.RunEnds() + runs.first;
+    const auto end = pass.every_row ? idx_t{0}
+                     : alone        ? pass.sel_count
+                                    : Seek(pass.sel, next, pass.sel_count,
+                                           first + rows);
+    const auto listed = end - next;
+    if (!pass.every_row && listed == 0) {
+      return {kept, end, false};
+    }
     const bool dense = uint64_t{n} * kWalkedRunRows > rows;
     const bool guessed = dense && (pass.projected || !pass.every_row);
     frames.RunValues(runs.first, n, _values);
@@ -158,11 +166,6 @@ class RunsFilter {
     std::fill(_values + n, _values + padded, _values[0]);
     const auto accepted =
       MaskOf(_runs, padded, n, _run_mask, pass.filter_state);
-    const auto end = pass.every_row ? idx_t{0}
-                     : alone        ? pass.sel_count
-                                    : Seek(pass.sel, next, pass.sel_count,
-                                           first + rows);
-    const auto listed = end - next;
     bool few = pass.every_row ? accepted <= kFewRuns
                               : uint64_t{accepted} * 64 <= 256 + listed;
     if (!few && !dense && accepted != n &&

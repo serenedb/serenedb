@@ -185,8 +185,7 @@ bool TopN::PushdownDistinctOrderBound(LogicalTopN &op, idx_t total) {
 		return false;
 	}
 	auto &targets = distinct.distinct_targets;
-	vector<idx_t> columns;
-	vector<OrderModifiers> order;
+	GroupLimit group_limit;
 	for (auto &node : op.orders) {
 		if (node.expression->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
 			return false;
@@ -199,20 +198,15 @@ bool TopN::PushdownDistinctOrderBound(LogicalTopN &op, idx_t total) {
 		if (target == targets.end()) {
 			return false;
 		}
-		const auto column = NumericCast<idx_t>(target - targets.begin());
-		if (std::find(columns.begin(), columns.end(), column) == columns.end()) {
-			columns.push_back(column);
-			order.emplace_back(node.type, node.null_order);
-		}
+		group_limit.AddColumn(NumericCast<idx_t>(target - targets.begin()), node.type, node.null_order);
 	}
-	auto &key = *targets[columns[0]];
-	auto &group_limit = distinct.group_limit;
+	auto &key = *targets[group_limit.columns[0]];
+	auto &first = group_limit.order[0];
 	group_limit.limit = total;
 	group_limit.filter =
 	    PushGroupFilter(context, distinct, key.Cast<BoundColumnRefExpression>().Binding(), key.GetReturnType(),
-	                    BoundComparison(order[0].order_type), order[0].null_type == OrderByNullType::NULLS_FIRST);
-	group_limit.columns = std::move(columns);
-	group_limit.order = std::move(order);
+	                    BoundComparison(first.order_type), first.null_type == OrderByNullType::NULLS_FIRST);
+	distinct.group_limit = std::move(group_limit);
 	return true;
 }
 
@@ -235,8 +229,7 @@ static optional_idx OrderGroupColumn(const Expression &expr, optional_ptr<Logica
 	if (binding.table_index != aggregate.group_index) {
 		return optional_idx();
 	}
-	const idx_t column = binding.column_index;
-	return column;
+	return optional_idx(binding.column_index.GetIndex());
 }
 
 void TopN::ReserveGroupFilter(LogicalTopN &op) {
@@ -266,25 +259,19 @@ bool TopN::PushdownGroupOrderBound(LogicalTopN &op) {
 	if (!aggregate) {
 		return PushdownDistinctOrderBound(op, total);
 	}
-	vector<idx_t> columns;
-	vector<OrderModifiers> order;
+	GroupLimit group_limit;
 	for (auto &node : op.orders) {
-		const auto group_column = OrderGroupColumn(*node.expression, projection, *aggregate);
-		if (!group_column.IsValid()) {
+		const auto column = OrderGroupColumn(*node.expression, projection, *aggregate);
+		if (!column.IsValid()) {
 			return false;
 		}
-		const idx_t column = group_column.GetIndex();
-		if (std::find(columns.begin(), columns.end(), column) == columns.end()) {
-			columns.push_back(column);
-			order.emplace_back(node.type, node.null_order);
-		}
+		group_limit.AddColumn(column.GetIndex(), node.type, node.null_order);
 	}
-	auto &group_limit = aggregate->group_limit;
+	auto &first = group_limit.order[0];
 	group_limit.limit = total;
-	group_limit.filter = PushGroupFilter(context, *aggregate, columns[0], BoundComparison(order[0].order_type),
-	                                     order[0].null_type == OrderByNullType::NULLS_FIRST);
-	group_limit.columns = std::move(columns);
-	group_limit.order = std::move(order);
+	group_limit.filter = PushGroupFilter(context, *aggregate, group_limit.columns[0], BoundComparison(first.order_type),
+	                                     first.null_type == OrderByNullType::NULLS_FIRST);
+	aggregate->group_limit = std::move(group_limit);
 	return true;
 }
 

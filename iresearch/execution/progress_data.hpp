@@ -68,11 +68,7 @@ public:
 		}
 		auto fraction = static_cast<idx_t>(progress.done / progress.total * static_cast<double>(PRECISION));
 		fraction = fraction > PRECISION ? PRECISION : fraction;
-		auto previous = max_fraction.load(std::memory_order_relaxed);
-		while (fraction > previous &&
-		       !max_fraction.compare_exchange_weak(previous, fraction, std::memory_order_relaxed)) {
-		}
-		auto result_fraction = fraction > previous ? fraction : previous;
+		const auto result_fraction = AtomicMax(max_fraction, fraction, std::memory_order_relaxed);
 		ProgressData result;
 		result.done = static_cast<double>(result_fraction) / static_cast<double>(PRECISION) * progress.total;
 		result.total = progress.total;

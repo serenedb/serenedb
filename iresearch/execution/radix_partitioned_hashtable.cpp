@@ -18,6 +18,7 @@
 #include "iresearch/storage/temporary_memory_manager.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/common/type_visitor.hpp"
+#include "pdqsort.h"
 
 #include <absl/cleanup/cleanup.h>
 
@@ -267,7 +268,7 @@ GroupRank::GroupRank(const RadixPartitionedHashTable &radix_ht, const GroupLimit
 	auto &layout = radix_ht.GetLayout();
 	const auto &name = layout.GetAggregates()[first.index].function.GetName();
 	if (name == CountStarFun::Name || name == CountFun::Name) {
-		count_offset = layout.GetAggrOffset(first.index);
+		count_offset = layout.GetOffsets()[layout.ColumnCount() + first.index];
 		strict_count = columns.size() == 1;
 	}
 }
@@ -279,6 +280,124 @@ unique_ptr<GroupRank> GroupRank::TryCreate(const RadixPartitionedHashTable &radi
 	}
 	D_ASSERT(group_limit.limit.IsValid() && group_limit.limit.GetIndex() != 0);
 	return make_uniq<GroupRank>(radix_ht, group_limit);
+}
+
+static idx_t KeepCounted(const data_ptr_t rows[], idx_t count, idx_t count_offset, int64_t minimum, data_ptr_t kept[]) {
+	idx_t kept_count = 0;
+	for (idx_t i = 0; i < count; i++) {
+		const auto row = rows[i];
+		kept[kept_count] = row;
+		kept_count += Load<int64_t>(row + count_offset) >= minimum;
+	}
+	return kept_count;
+}
+
+class TopCandidates {
+public:
+	explicit TopCandidates(GroupRank &rank_p) : rank(rank_p), count_offset(rank_p.count_offset.GetIndex()) {
+	}
+
+	void Reset(idx_t partition_rows);
+	void Offer(const data_ptr_t group_rows[], const data_ptr_t row_locations[], idx_t count);
+	bool GaveUp() const {
+		return gave_up;
+	}
+	idx_t Finish();
+	data_ptr_t *Rows() {
+		return rows.get();
+	}
+
+private:
+	idx_t FirstCompaction() const {
+		return MaxValue<idx_t>(4 * rank.limit, 2 * STANDARD_VECTOR_SIZE);
+	}
+	void Compact();
+
+	GroupRank &rank;
+	const idx_t count_offset;
+	idx_t maximum = 0;
+	idx_t capacity = 0;
+	unsafe_unique_array<data_ptr_t> rows;
+	unsafe_unique_array<int64_t> counts;
+	idx_t row_count = 0;
+	idx_t next_compaction = 0;
+	bool filtering = false;
+	bool distinct = true;
+	bool gave_up = false;
+};
+
+void TopCandidates::Reset(idx_t partition_rows) {
+	maximum = MaxValue<idx_t>(MaxValue<idx_t>(8 * rank.limit, 2 * STANDARD_VECTOR_SIZE), partition_rows / 16);
+	const auto needed = MinValue<idx_t>(2 * maximum, partition_rows) + STANDARD_VECTOR_SIZE;
+	if (needed > capacity) {
+		capacity = needed;
+		rows = make_unsafe_uniq_array_uninitialized<data_ptr_t>(capacity);
+		counts = make_unsafe_uniq_array_uninitialized<int64_t>(capacity);
+	}
+	row_count = 0;
+	next_compaction = FirstCompaction();
+	filtering = false;
+	distinct = true;
+	gave_up = false;
+}
+
+void TopCandidates::Offer(const data_ptr_t group_rows[], const data_ptr_t row_locations[], idx_t count) {
+	if (gave_up) {
+		return;
+	}
+	D_ASSERT(row_count + count <= capacity);
+	const auto out = rows.get() + row_count;
+	idx_t offered = 0;
+	if (filtering) {
+		const auto minimum = rank.count_floor.load(std::memory_order_relaxed) + rank.strict_count;
+		offered = KeepCounted(group_rows, count, count_offset, minimum, out);
+		distinct = distinct && offered == 0;
+	} else {
+		for (idx_t i = 0; i < count; i++) {
+			const auto row = group_rows[i];
+			out[offered] = row;
+			offered += row == row_locations[i];
+		}
+	}
+	row_count += offered;
+	if (row_count < next_compaction) {
+		return;
+	}
+	Compact();
+	if (row_count > maximum) {
+		gave_up = true;
+		row_count = 0;
+		return;
+	}
+	next_compaction = MaxValue<idx_t>(2 * row_count, FirstCompaction());
+}
+
+void TopCandidates::Compact() {
+	const auto begin = rows.get();
+	auto count = row_count;
+	if (!distinct) {
+		duckdb_pdqsort::pdqsort_branchless(begin, begin + count);
+		count = NumericCast<idx_t>(std::unique(begin, begin + count) - begin);
+		distinct = true;
+	}
+	if (count >= rank.limit) {
+		const auto group_counts = counts.get();
+		for (idx_t i = 0; i < count; i++) {
+			group_counts[i] = Load<int64_t>(begin[i] + count_offset);
+		}
+		const auto nth = group_counts + rank.limit - 1;
+		duckdb_pdqsort::nth_element_branchless(group_counts, nth, group_counts + count, std::greater<int64_t>());
+		AtomicMax(rank.count_floor, *nth, std::memory_order_relaxed);
+	}
+	row_count = KeepCounted(begin, count, count_offset, rank.count_floor.load(std::memory_order_relaxed), begin);
+	filtering = true;
+}
+
+idx_t TopCandidates::Finish() {
+	if (!gave_up) {
+		Compact();
+	}
+	return row_count;
 }
 
 class RadixHTGlobalSinkState : public GlobalSinkState {
@@ -1588,7 +1707,6 @@ private:
 	DataChunk scan_chunk;
 	idx_t scan_row_offset = 0;
 	DataChunk location_chunk;
-	SelectionVector alive_sel;
 	Vector alive_row_locations;
 	vector<unique_ptr<Vector>> alive_cast_vectors;
 	SelectionVector bound_sel {STANDARD_VECTOR_SIZE};
@@ -1658,7 +1776,7 @@ SourceResultType RadixHTGlobalSourceState::AssignTask(RadixHTGlobalSinkState &si
 
 RadixHTLocalSourceState::RadixHTLocalSourceState(ExecutionContext &context, const RadixPartitionedHashTable &radix_ht)
     : layout(radix_ht.GetLayout().Copy()), aggregate_allocator(BufferAllocator::Get(context.client)),
-      row_state(aggregate_allocator), alive_sel(STANDARD_VECTOR_SIZE), alive_row_locations(LogicalType::POINTER) {
+      row_state(aggregate_allocator), alive_row_locations(LogicalType::POINTER) {
 	auto &allocator = BufferAllocator::Get(context.client);
 	auto scan_chunk_types = radix_ht.group_types;
 	for (auto &aggr_type : radix_ht.op.aggregate_return_types) {
@@ -1757,8 +1875,7 @@ void RadixHTLocalSourceState::Finalize(RadixHTGlobalSinkState &sink, RadixHTGlob
 		const auto ranks_counts = sink.rank && sink.rank->count_offset.IsValid();
 		if (ranks_counts) {
 			if (!candidates) {
-				candidates = make_uniq<TopCandidates>(sink.rank->count_offset.GetIndex(), sink.rank->limit,
-				                                      sink.rank->strict_count, sink.rank->count_floor);
+				candidates = make_uniq<TopCandidates>(*sink.rank);
 			}
 			candidates->Reset(partition.data->Count());
 			candidates_partition = task_idx;
@@ -1829,19 +1946,6 @@ void RadixHTLocalSourceState::Finalize(RadixHTGlobalSinkState &sink, RadixHTGlob
 	scan_status = RadixHTScanStatus::INIT;
 }
 
-static idx_t SelectAliveRows(const ValidityMask &alive, idx_t row_offset, const data_ptr_t locations[], idx_t count,
-                             SelectionVector &sel, data_ptr_t alive_locations[]) {
-	const auto alive_data = alive.GetData();
-	idx_t alive_count = 0;
-	for (idx_t i = 0; i < count; i++) {
-		const auto row = row_offset + i;
-		sel.set_index(alive_count, i);
-		alive_locations[alive_count] = locations[i];
-		alive_count += (alive_data[row / ValidityMask::BITS_PER_VALUE] >> (row % ValidityMask::BITS_PER_VALUE)) & 1;
-	}
-	return alive_count;
-}
-
 void RadixHTLocalSourceState::Scan(RadixHTGlobalSinkState &sink, RadixHTGlobalSourceState &gstate, DataChunk &chunk) {
 	D_ASSERT(task == RadixHTSourceTaskType::SCAN);
 	D_ASSERT(scan_status != RadixHTScanStatus::DONE);
@@ -1880,9 +1984,9 @@ void RadixHTLocalSourceState::Scan(RadixHTGlobalSinkState &sink, RadixHTGlobalSo
 			break;
 		}
 		const auto chunk_count = location_chunk.size();
-		const auto alive_count =
-		    SelectAliveRows(partition.alive, scan_row_offset, FlatVector::GetData<data_ptr_t>(*row_locations),
-		                    chunk_count, alive_sel, FlatVector::GetDataMutable<data_ptr_t>(alive_row_locations));
+		const auto alive_count = GroupedAggregateHashTable::SelectAlive(
+		    partition.alive, scan_row_offset, FlatVector::GetData<data_ptr_t>(*row_locations), chunk_count,
+		    FlatVector::GetDataMutable<data_ptr_t>(alive_row_locations));
 		scan_row_offset += chunk_count;
 		if (alive_count == 0) {
 			if (sink.scan_pin_properties == TupleDataPinProperties::DESTROY_AFTER_DONE && layout.HasDestructor()) {
@@ -1891,12 +1995,13 @@ void RadixHTLocalSourceState::Scan(RadixHTGlobalSinkState &sink, RadixHTGlobalSo
 			}
 			continue;
 		}
-		scan_chunk.Reset();
-		data_collection.Gather(scan_state.chunk_state.row_locations, alive_sel, alive_count, gstate.column_ids,
-		                       scan_chunk, *FlatVector::IncrementalSelectionVector(), alive_cast_vectors);
-		scan_chunk.SetChildCardinality(alive_count);
 		FlatVector::SetSize(alive_row_locations, alive_count);
 		row_locations = &alive_row_locations;
+		scan_chunk.Reset();
+		data_collection.Gather(alive_row_locations, *FlatVector::IncrementalSelectionVector(), alive_count,
+		                       gstate.column_ids, scan_chunk, *FlatVector::IncrementalSelectionVector(),
+		                       alive_cast_vectors);
+		scan_chunk.SetChildCardinality(alive_count);
 		break;
 	}
 
@@ -2002,12 +2107,11 @@ void RadixHTLocalSourceState::KeepRanked(GroupRank &rank, TopNHeap &heap) {
 	TopNScanState top_state;
 	heap.InitializeScan(top_state, false);
 	auto &kept = heap.heap_data.data[rank.columns.size()];
-	UnifiedVectorFormat kept_format;
-	kept.ToUnifiedFormat(heap.heap_data.size(), kept_format);
-	const auto kept_rows = UnifiedVectorFormat::GetData<data_ptr_t>(kept_format);
+	D_ASSERT(kept.GetVectorType() == VectorType::FLAT_VECTOR);
+	const auto kept_rows = FlatVector::GetData<data_ptr_t>(kept);
 	source.rows.clear();
 	for (const auto index : top_state.scan_order) {
-		source.rows.push_back(kept_rows[kept_format.sel->get_index(index)]);
+		source.rows.push_back(kept_rows[index]);
 	}
 	source.emitted = 0;
 	if (!rank.count_offset.IsValid() || source.rows.size() < rank.limit) {
@@ -2018,7 +2122,7 @@ void RadixHTLocalSourceState::KeepRanked(GroupRank &rank, TopNHeap &heap) {
 	for (const auto row : source.rows) {
 		floor = MinValue(floor, Load<int64_t>(row + count_offset));
 	}
-	AtomicMax(rank.count_floor, floor);
+	AtomicMax(rank.count_floor, floor, std::memory_order_relaxed);
 }
 
 void RadixHTLocalSourceState::SelectRanked(RadixHTGlobalSinkState &sink, RadixHTGlobalSourceState &gstate,
@@ -2063,8 +2167,9 @@ void RadixHTLocalSourceState::SelectRanked(RadixHTGlobalSinkState &sink, RadixHT
 			source.chunk.Reset();
 			auto alive_count = count;
 			if (partition.combined_in_place) {
-				alive_count = SelectAliveRows(partition.alive, row_offset, FlatVector::GetData<data_ptr_t>(locations),
-				                              count, alive_sel, FlatVector::GetDataMutable<data_ptr_t>(rows));
+				alive_count = GroupedAggregateHashTable::SelectAlive(partition.alive, row_offset,
+				                                                     FlatVector::GetData<data_ptr_t>(locations), count,
+				                                                     FlatVector::GetDataMutable<data_ptr_t>(rows));
 			} else {
 				rows.Reference(locations);
 			}

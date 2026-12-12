@@ -16,7 +16,7 @@
 #include "iresearch/execution/ht_entry.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/common/atomic.hpp"
-#include "pdqsort.h"
+#include "iresearch/common/fault_points.hpp"
 
 #include <absl/cleanup/cleanup.h>
 namespace duckdb {
@@ -240,14 +240,9 @@ void GroupedAggregateHashTable::DestroyStates(RowOperationsState &row_state, Tup
 				Vector alive_row_locations(LogicalType::POINTER);
 				do {
 					const auto count = iterator.GetCurrentChunkCount();
-					const auto locations = FlatVector::GetData<data_ptr_t>(row_locations);
-					const auto alive_locations = FlatVector::GetDataMutable<data_ptr_t>(alive_row_locations);
-					idx_t alive_count = 0;
-					for (idx_t i = 0; i < count; i++) {
-						if (alive->RowIsValid(row_offset + i)) {
-							alive_locations[alive_count++] = locations[i];
-						}
-					}
+					const auto alive_count =
+					    SelectAlive(*alive, row_offset, FlatVector::GetData<data_ptr_t>(row_locations), count,
+					                FlatVector::GetDataMutable<data_ptr_t>(alive_row_locations));
 					row_offset += count;
 					FlatVector::SetSize(alive_row_locations, alive_count);
 					RowOperations::DestroyStates(row_state, layout, alive_row_locations);
@@ -258,6 +253,18 @@ void GroupedAggregateHashTable::DestroyStates(RowOperationsState &row_state, Tup
 		}
 	}
 	data.Reset();
+}
+
+idx_t GroupedAggregateHashTable::SelectAlive(const ValidityMask &alive, idx_t row_offset, const data_ptr_t locations[],
+                                             idx_t count, data_ptr_t alive_locations[]) {
+	const auto alive_data = alive.GetData();
+	idx_t alive_count = 0;
+	for (idx_t i = 0; i < count; i++) {
+		const auto row = row_offset + i;
+		alive_locations[alive_count] = locations[i];
+		alive_count += (alive_data[row / ValidityMask::BITS_PER_VALUE] >> (row % ValidityMask::BITS_PER_VALUE)) & 1;
+	}
+	return alive_count;
 }
 
 void GroupedAggregateHashTable::DestroyStates(PartitionedTupleData &data) {
@@ -1520,99 +1527,12 @@ void GroupedAggregateHashTable::Combine(TupleDataCollection &other_data, optiona
 	Verify();
 }
 
-static idx_t FirstCountCompaction(idx_t limit) {
-	return MaxValue<idx_t>(4 * limit, 2 * STANDARD_VECTOR_SIZE);
-}
-
-TopCandidates::TopCandidates(idx_t count_offset_p, idx_t limit_p, bool strict_p, atomic<int64_t> &floor_p)
-    : count_offset(count_offset_p), limit(limit_p), strict(strict_p), floor(floor_p) {
-}
-
-void TopCandidates::Reset(idx_t partition_rows) {
-	maximum = MaxValue<idx_t>(FirstCountCompaction(limit), MaxValue<idx_t>(8 * limit, partition_rows / 16));
-	const auto needed = MinValue<idx_t>(2 * maximum, partition_rows) + STANDARD_VECTOR_SIZE;
-	if (needed > capacity) {
-		capacity = needed;
-		rows = make_unsafe_uniq_array_uninitialized<data_ptr_t>(capacity);
-		counts = make_unsafe_uniq_array_uninitialized<int64_t>(capacity);
+static vector<column_t> GroupColumns(const TupleDataLayout &layout) {
+	vector<column_t> group_indexes(layout.ColumnCount() - 1);
+	for (idx_t i = 0; i < group_indexes.size(); i++) {
+		group_indexes[i] = i;
 	}
-	row_count = 0;
-	next_compaction = FirstCountCompaction(limit);
-	filtering = false;
-	distinct = true;
-	gave_up = false;
-}
-
-void TopCandidates::Offer(const data_ptr_t group_rows[], const data_ptr_t row_locations[], idx_t count) {
-	if (gave_up) {
-		return;
-	}
-	D_ASSERT(row_count + count <= capacity);
-	const auto out = rows.get() + row_count;
-	idx_t offered = 0;
-	if (filtering) {
-		const auto accept = floor.load(std::memory_order_relaxed) + strict;
-		const auto offset = count_offset;
-		for (idx_t i = 0; i < count; i++) {
-			const auto row = group_rows[i];
-			out[offered] = row;
-			offered += Load<int64_t>(row + offset) >= accept;
-		}
-		distinct = distinct && offered == 0;
-	} else {
-		for (idx_t i = 0; i < count; i++) {
-			const auto row = group_rows[i];
-			out[offered] = row;
-			offered += row == row_locations[i];
-		}
-	}
-	row_count += offered;
-	if (row_count < next_compaction) {
-		return;
-	}
-	Compact();
-	if (row_count > maximum) {
-		gave_up = true;
-		row_count = 0;
-		return;
-	}
-	next_compaction = MaxValue<idx_t>(2 * row_count, FirstCountCompaction(limit));
-}
-
-void TopCandidates::Compact() {
-	const auto begin = rows.get();
-	auto count = row_count;
-	if (!distinct) {
-		duckdb_pdqsort::pdqsort_branchless(begin, begin + count);
-		count = NumericCast<idx_t>(std::unique(begin, begin + count) - begin);
-		distinct = true;
-	}
-	const auto offset = count_offset;
-	if (count >= limit) {
-		const auto group_counts = counts.get();
-		for (idx_t i = 0; i < count; i++) {
-			group_counts[i] = Load<int64_t>(begin[i] + offset);
-		}
-		const auto nth = group_counts + limit - 1;
-		duckdb_pdqsort::nth_element_branchless(group_counts, nth, group_counts + count, std::greater<int64_t>());
-		AtomicMax(floor, *nth);
-	}
-	const auto bound = floor.load(std::memory_order_relaxed);
-	idx_t kept = 0;
-	for (idx_t i = 0; i < count; i++) {
-		const auto row = begin[i];
-		begin[kept] = row;
-		kept += Load<int64_t>(row + offset) >= bound;
-	}
-	row_count = kept;
-	filtering = true;
-}
-
-idx_t TopCandidates::Finish() {
-	if (!gave_up) {
-		Compact();
-	}
-	return row_count;
+	return group_indexes;
 }
 
 GroupedAggregateHashTable::InPlaceCombine::InPlaceCombine(GroupedAggregateHashTable &ht_p,
@@ -1620,32 +1540,25 @@ GroupedAggregateHashTable::InPlaceCombine::InPlaceCombine(GroupedAggregateHashTa
                                                           ValidityMask &alive_p, idx_t radix_bits, idx_t slice_bits,
                                                           bool keep_pinned_p)
     : ht(ht_p), data(data_p), alive(alive_p), keep_pinned(keep_pinned_p), row_count(data_p->Count()),
-      hash_column(ht_p.layout_ptr->ColumnCount() - 1), hashes(LogicalType::HASH), addresses(LogicalType::POINTER),
-      sources(LogicalType::POINTER), targets(LogicalType::POINTER), new_groups_sel(STANDARD_VECTOR_SIZE) {
+      hash_column(ht_p.layout_ptr->ColumnCount() - 1), group_column_ids(GroupColumns(*ht_p.layout_ptr)),
+      hashes(LogicalType::HASH), addresses(LogicalType::POINTER), sources(LogicalType::POINTER),
+      targets(LogicalType::POINTER), new_groups_sel(STANDARD_VECTOR_SIZE) {
 	D_ASSERT(data->GetLayout().GetRowWidth() == ht.layout_ptr->GetRowWidth());
 	D_ASSERT(ht.Count() == 0 && ht.GetMaterializedCount() == 0);
-	for (column_t col_idx = 0; col_idx < hash_column; col_idx++) {
-		group_column_ids.push_back(col_idx);
-	}
 	alive.Initialize(row_count);
 	if (slice_bits == 0) {
-		if (row_count != 0) {
-			current = data.get();
-			ht.adopted_rows = true;
-			current->InitializeScan(scan_state, group_column_ids, TupleDataPinProperties::KEEP_EVERYTHING_PINNED);
-			current->InitializeScanChunk(scan_state, groups);
-		}
 		return;
 	}
-	source = make_uniq<RadixPartitionedTupleData>(ht.buffer_manager, ht.layout_ptr, MemoryTag::HASH_TABLE, 0,
-	                                              hash_column, ht.context);
-	source->GetPartitions()[0] = std::move(data);
+	RadixPartitionedTupleData source(ht.buffer_manager, ht.layout_ptr, MemoryTag::HASH_TABLE, 0, hash_column,
+	                                 ht.context);
+	source.GetPartitions()[0] = std::move(data);
 	slices = make_uniq<RadixPartitionedTupleData>(ht.buffer_manager, ht.layout_ptr, MemoryTag::HASH_TABLE, slice_bits,
 	                                              hash_column, ht.context, radix_bits);
 	absl::Cleanup destroy = [&] {
+		DestroyStates(ht.state.row_state, *source.GetPartitions()[0], 0, 0, nullptr);
 		DestroyUnfinished();
 	};
-	source->Repartition(ht.context, *slices);
+	source.Repartition(ht.context, *slices);
 	idx_t max_slice_count = 0;
 	for (auto &slice : slices->GetPartitions()) {
 		max_slice_count = MaxValue(max_slice_count, slice->Count());
@@ -1666,18 +1579,11 @@ void GroupedAggregateHashTable::InPlaceCombine::DestroyUnfinished() {
 	if (!slices) {
 		return;
 	}
-	try {
-		auto &unmoved = source->GetPartitions()[0];
-		if (unmoved) {
-			DestroyStates(ht.state.row_state, *unmoved, 0, 0, nullptr);
-		}
-		idx_t offset = 0;
-		for (auto &slice : slices->GetPartitions()) {
-			DestroyStates(ht.state.row_state, *slice, 0, offset, &alive);
-			offset += slice->Count();
-		}
-	} catch (const OutOfMemoryException &) {
-	} catch (const IOException &) {
+	idx_t offset = 0;
+	for (auto &slice : slices->GetPartitions()) {
+		const auto slice_rows = slice->Count();
+		DestroyStates(ht.state.row_state, *slice, 0, offset, &alive);
+		offset += slice_rows;
 	}
 	slices.reset();
 }
@@ -1705,19 +1611,23 @@ void GroupedAggregateHashTable::InPlaceCombine::EndSlice() {
 }
 
 bool GroupedAggregateHashTable::InPlaceCombine::StartSlice() {
-	if (!slices) {
-		return false;
-	}
-	auto &partitions = slices->GetPartitions();
-	for (; slice_idx < partitions.size(); slice_idx++) {
-		auto &slice = partitions[slice_idx];
-		if (slice->Count() == 0) {
+	const auto slice_count = slices ? slices->PartitionCount() : 1;
+	for (; slice_idx < slice_count; slice_idx++) {
+		auto &slice = slices ? *slices->GetPartitions()[slice_idx] : *data;
+		if (slice.Count() == 0) {
 			continue;
 		}
-		ht.ClearPointerTable();
-		ht.count = 0;
+		SDB_IF_FAILURE("in_place_combine_third_slice") {
+			if (slice_idx >= 2) {
+				throw OutOfMemoryException("in_place_combine_third_slice");
+			}
+		}
+		if (ht.Count() != 0) {
+			ht.ClearPointerTable();
+			ht.count = 0;
+		}
 		ht.adopted_rows = true;
-		current = slice.get();
+		current = &slice;
 		current->InitializeScan(scan_state, group_column_ids, TupleDataPinProperties::KEEP_EVERYTHING_PINNED);
 		if (groups.ColumnCount() == 0) {
 			current->InitializeScanChunk(scan_state, groups);
@@ -1730,17 +1640,14 @@ bool GroupedAggregateHashTable::InPlaceCombine::StartSlice() {
 void GroupedAggregateHashTable::InPlaceCombine::CombineChunk() {
 	ht.context.InterruptCheck();
 	const auto count = groups.size();
-	chunk_count = count;
 	auto &row_locations_v = scan_state.chunk_state.row_locations;
 	current->Gather(row_locations_v, *FlatVector::IncrementalSelectionVector(), count, hash_column, hashes,
 	                *FlatVector::IncrementalSelectionVector(), nullptr);
 	FlatVector::SetSize(hashes, count);
 	const auto rows = FlatVector::GetData<data_ptr_t>(row_locations_v);
-	row_locations = rows;
 	ht.FindOrCreateGroupsInternal(groups, hashes, addresses, new_groups_sel, rows);
 
 	const auto groups_of_rows = FlatVector::GetData<data_ptr_t>(addresses);
-	group_rows = groups_of_rows;
 	const auto source_data = FlatVector::GetDataMutable<data_ptr_t>(sources);
 	const auto target_data = FlatVector::GetDataMutable<data_ptr_t>(targets);
 	const auto alive_data = alive.GetData();
@@ -1782,31 +1689,17 @@ void GroupedAggregateHashTable::InPlaceCombine::CombineChunk() {
 			RowOperations::DestroyStates(ht.state.row_state, *ht.layout_ptr, sources);
 		}
 	}
-	row_offset += chunk_count;
+	row_offset += count;
 }
 
 idx_t GroupedAggregateHashTable::InPlaceCombine::Finish() {
 	D_ASSERT(!current && row_offset == row_count);
 	if (slices) {
-		for (auto &slice : slices->GetPartitions()) {
-			if (!data) {
-				data = std::move(slice);
-			} else {
-				data->Combine(*slice);
-			}
-		}
+		data = slices->GetUnpartitioned();
 		slices.reset();
 	}
 	finished = true;
 	return group_count;
-}
-
-static vector<column_t> GroupColumns(const TupleDataLayout &layout) {
-	vector<column_t> group_indexes(layout.ColumnCount() - 1);
-	for (idx_t i = 0; i < group_indexes.size(); i++) {
-		group_indexes[i] = i;
-	}
-	return group_indexes;
 }
 
 void GroupedAggregateHashTable::InitializeScan(AggregateHTScanState &scan_state) {

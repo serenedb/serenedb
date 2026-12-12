@@ -1772,9 +1772,7 @@ idx_t CsvScan::CopyEndMarker(idx_t first, idx_t count, idx_t &tail) {
 		}
 		if (!published) {
 			published = true;
-			auto latest = global.copy_data_range.load();
-			while (latest < range && !global.copy_data_range.compare_exchange_weak(latest, range)) {
-			}
+			AtomicMax(global.copy_data_range, range);
 			if (global.copy_marker_range.load() < range) {
 				copy_ended = true;
 				rows = 0;

@@ -14,19 +14,14 @@
 namespace duckdb {
 
 static optional_idx DecompressedColumn(const Expression &expr) {
-	if (expr.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
+	const auto input = CMUtils::GetWrappedInput(expr);
+	if (!input || input->GetExpressionType() != ExpressionType::BOUND_REF) {
 		return optional_idx();
 	}
 	const auto &type = expr.GetReturnType();
-	if (!TypeIsIntegral(type.InternalType()) && type.id() != LogicalTypeId::VARCHAR) {
-		return optional_idx();
-	}
 	const auto kind = CMUtils::GetExpressionType(expr.Cast<BoundFunctionExpression>());
-	if (kind != CMExpressionType::CAST && kind != CMExpressionType::DECOMPRESS) {
-		return optional_idx();
-	}
-	const auto input = CMUtils::GetWrappedInput(expr);
-	if (!input || input->GetExpressionType() != ExpressionType::BOUND_REF) {
+	if ((kind != CMExpressionType::CAST && kind != CMExpressionType::DECOMPRESS) ||
+	    (!TypeIsIntegral(type.InternalType()) && type.id() != LogicalTypeId::VARCHAR)) {
 		return optional_idx();
 	}
 	return input->Cast<BoundReferenceExpression>().Index();
@@ -44,7 +39,7 @@ static void TrySetGroupRank(PhysicalOperator &plan, const vector<BoundOrderByNod
 		return;
 	}
 	auto &data = aggregate->grouped_aggregate_data;
-	if (data.group_limit.limit.IsValid() || aggregate->grouping_sets[0].size() != data.groups.size()) {
+	if (data.group_limit.limit.IsValid()) {
 		return;
 	}
 	GroupLimit group_limit;
@@ -74,10 +69,7 @@ static void TrySetGroupRank(PhysicalOperator &plan, const vector<BoundOrderByNod
 		if (group_limit.columns.empty()) {
 			leading_decompressed = decompressed;
 		}
-		if (std::find(group_limit.columns.begin(), group_limit.columns.end(), column) == group_limit.columns.end()) {
-			group_limit.columns.push_back(column);
-			group_limit.order.emplace_back(node.type, node.null_order);
-		}
+		group_limit.AddColumn(column, node.type, node.null_order);
 	}
 	if (!group_limit.RanksByAggregate(data.groups.size())) {
 		return;

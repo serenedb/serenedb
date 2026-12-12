@@ -1,0 +1,25 @@
+# description: a GROUP BY whose finalize merges a partition slice by slice in place and fails in the third slice destroys each aggregate state once; the same query then returns every group
+
+statement ok
+SET threads = 2;
+
+statement ok
+CREATE TABLE icsf_t AS SELECT range % 1000000 AS k, range AS v FROM range(4000000);
+
+statement ok
+SET sdb_faults = 'in_place_combine_third_slice';
+
+statement error
+SELECT count(*) AS groups, sum(m)::BIGINT AS medians FROM (SELECT k, median(v) AS m FROM icsf_t GROUP BY k);
+----
+<REGEX>:.*in_place_combine_third_slice.*
+
+
+statement ok
+SET sdb_faults = '-in_place_combine_third_slice';
+
+query
+SELECT count(*) AS groups, sum(m)::BIGINT AS medians FROM (SELECT k, median(v) AS m FROM icsf_t GROUP BY k);
+----
+groups	medians
+1000000	1999999500000

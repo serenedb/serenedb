@@ -8,7 +8,6 @@
 
 #pragma once
 
-#include "iresearch/common/radix_partitioning.hpp"
 #include "iresearch/common/row_operations/row_matcher.hpp"
 #include "iresearch/common/types/row/partitioned_tuple_data.hpp"
 #include "iresearch/execution/base_aggregate_hashtable.hpp"
@@ -23,6 +22,7 @@ namespace duckdb {
 
 class BlockHandle;
 class GroupedAggregateHashTable;
+class RadixPartitionedTupleData;
 
 struct FlushMoveState;
 
@@ -69,38 +69,6 @@ public:
 	vector<TupleDataGatherFunction> gather_functions;
 };
 
-class TopCandidates {
-public:
-	TopCandidates(idx_t count_offset, idx_t limit, bool strict, atomic<int64_t> &floor);
-
-	void Reset(idx_t partition_rows);
-	void Offer(const data_ptr_t group_rows[], const data_ptr_t row_locations[], idx_t count);
-	bool GaveUp() const {
-		return gave_up;
-	}
-	idx_t Finish();
-	data_ptr_t *Rows() {
-		return rows.get();
-	}
-
-private:
-	void Compact();
-
-	const idx_t count_offset;
-	const idx_t limit;
-	const bool strict;
-	atomic<int64_t> &floor;
-	idx_t maximum = 0;
-	idx_t capacity = 0;
-	unsafe_unique_array<data_ptr_t> rows;
-	unsafe_unique_array<int64_t> counts;
-	idx_t row_count = 0;
-	idx_t next_compaction = 0;
-	bool filtering = false;
-	bool distinct = true;
-	bool gave_up = false;
-};
-
 class GroupedAggregateHashTable : public BaseAggregateHashTable {
 public:
 	class InPlaceCombine {
@@ -111,13 +79,13 @@ public:
 
 		bool Next();
 		const data_ptr_t *GroupRows() const {
-			return group_rows;
+			return FlatVector::GetData<data_ptr_t>(addresses);
 		}
 		const data_ptr_t *RowLocations() const {
-			return row_locations;
+			return FlatVector::GetData<data_ptr_t>(scan_state.chunk_state.row_locations);
 		}
 		idx_t ChunkCount() const {
-			return chunk_count;
+			return groups.size();
 		}
 		idx_t Finish();
 
@@ -133,7 +101,6 @@ public:
 		const bool keep_pinned;
 		const idx_t row_count;
 		const idx_t hash_column;
-		unique_ptr<RadixPartitionedTupleData> source;
 		unique_ptr<RadixPartitionedTupleData> slices;
 		idx_t slice_idx = 0;
 		optional_ptr<TupleDataCollection> current;
@@ -147,9 +114,6 @@ public:
 		SelectionVector new_groups_sel;
 		idx_t row_offset = 0;
 		idx_t group_count = 0;
-		const data_ptr_t *group_rows = nullptr;
-		const data_ptr_t *row_locations = nullptr;
-		idx_t chunk_count = 0;
 		bool finished = false;
 	};
 
@@ -262,6 +226,8 @@ public:
 	static void DestroyStates(RowOperationsState &row_state, TupleDataCollection &data, idx_t chunk_from,
 	                          idx_t row_offset, optional_ptr<const ValidityMask> alive);
 	static void DestroyStates(PartitionedTupleData &data);
+	static idx_t SelectAlive(const ValidityMask &alive, idx_t row_offset, const data_ptr_t locations[], idx_t count,
+	                         data_ptr_t alive_locations[]);
 	//! Reset the HT for a new execution while reusing internal allocations where possible
 	void ResetForNewIteration(idx_t radix_bits);
 

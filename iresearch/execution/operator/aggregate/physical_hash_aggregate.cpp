@@ -6,6 +6,7 @@
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/execution/aggregate_hashtable.hpp"
 #include "iresearch/execution/operator/aggregate/distinct_aggregate_data.hpp"
+#include "iresearch/execution/operator/projection/physical_projection.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/parallel/base_pipeline_event.hpp"
 #include "iresearch/parallel/interrupt.hpp"

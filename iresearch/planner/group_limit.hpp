@@ -28,6 +28,12 @@ struct GroupLimit {
 		}
 		return false;
 	}
+	void AddColumn(idx_t column, OrderType order_type, OrderByNullType null_type) {
+		if (std::find(columns.begin(), columns.end(), column) == columns.end()) {
+			columns.push_back(column);
+			order.emplace_back(order_type, null_type);
+		}
+	}
 };
 
 } // namespace duckdb

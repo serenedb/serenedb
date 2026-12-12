@@ -11,7 +11,6 @@
 #include "iresearch/common/reference_map.hpp"
 #include "iresearch/execution/operator/aggregate/distinct_aggregate_data.hpp"
 #include "iresearch/execution/operator/aggregate/grouped_aggregate_data.hpp"
-#include "iresearch/execution/operator/projection/physical_projection.hpp"
 #include "iresearch/execution/physical_operator.hpp"
 #include "iresearch/execution/radix_partitioned_hashtable.hpp"
 #include "iresearch/parser/group_by_node.hpp"
@@ -21,6 +20,7 @@ namespace duckdb {
 class ClientContext;
 class BufferManager;
 class PhysicalHashAggregate;
+class PhysicalProjection;
 
 struct HashAggregateGroupingData {
 public:

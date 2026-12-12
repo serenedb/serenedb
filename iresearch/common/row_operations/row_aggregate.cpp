@@ -159,7 +159,7 @@ static Vector &OffsetAddresses(RowOperationsState &state, Vector &addresses, idx
 	}
 	auto &states = *state.addresses;
 	UnifiedVectorFormat format;
-	addresses.ToUnifiedFormat(count, format);
+	addresses.ToUnifiedFormat(format);
 	const auto rows = UnifiedVectorFormat::GetData<data_ptr_t>(format);
 	const auto targets = FlatVector::GetDataMutable<data_ptr_t>(states);
 	if (format.sel->IsSet()) {
@@ -193,7 +193,7 @@ static void InitializeFinalizeStates(RowOperationsState &state, vector<Aggregate
 static void FinalizeAggregate(RowOperationsState &state, TupleDataLayout &layout, Vector &addresses, idx_t count,
                               idx_t aggr_idx, Vector &result) {
 	auto &aggregates = layout.GetAggregates();
-	auto &states = OffsetAddresses(state, addresses, count, layout.GetAggrOffset(aggr_idx));
+	auto &states = OffsetAddresses(state, addresses, count, layout.GetOffsets()[layout.ColumnCount() + aggr_idx]);
 	InitializeFinalizeStates(state, aggregates);
 	auto &aggr = aggregates[aggr_idx];
 	AggregateFinalizeInputData finalize_input_data(aggr, state.allocator, state.local_states[aggr_idx].get());

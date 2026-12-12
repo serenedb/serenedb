@@ -113,6 +113,14 @@ class HotColumnReader final : public ColumnReader {
                              NullCheckKind null_check,
                              duckdb::Vector& scratch) const final;
 
+  duckdb::idx_t CountFilter(ScanState& s, uint64_t anchor, uint64_t count,
+                            duckdb::SelectionVector& sel,
+                            const duckdb::TableFilter& filter,
+                            duckdb::TableFilterState& filter_state,
+                            duckdb::Vector& scratch) const final {
+    return CountWindows(s, anchor, count, sel, filter, filter_state, scratch);
+  }
+
   IRS_COLUMN_READER_GATHER_SCATTER
   IRS_COLUMN_READER_GATHER_DENSE
 

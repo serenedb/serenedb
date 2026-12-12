@@ -445,6 +445,27 @@ class RunsReader final : public FrameReader<T> {
             std::min(_ends[run], pos + static_cast<uint32_t>(count)) - pos};
   }
 
+  uint32_t FirstRun(uint64_t row) noexcept {
+    _hint = RunOf(static_cast<uint32_t>(row - this->_begin));
+    return _hint;
+  }
+
+  Runs ReadRunsFrom(uint32_t first, uint64_t row, uint64_t count,
+                    std::span<T> values) noexcept {
+    const auto end = static_cast<uint32_t>(row - this->_begin + count);
+    const auto limit = std::min<size_t>(values.size(), _ends.size() - first);
+    uint32_t read = 0;
+    while (read < limit) {
+      values[read] = this->Scaled(_values[first + read]);
+      if (_ends[first + read++] >= end) {
+        break;
+      }
+    }
+    return {first, read};
+  }
+
+  using FrameReader<T>::EndRow;
+
  private:
   template<uint32_t kSize>
   void CopyRuns(uint32_t pos, uint64_t count, T* out) noexcept {

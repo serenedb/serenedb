@@ -22,6 +22,7 @@
 
 #include <array>
 #include <cstdint>
+#include <limits>
 #include <type_traits>
 #include <utility>
 
@@ -59,7 +60,8 @@ class Walk : public Root {
         }
         if constexpr (kRuns) {
           const auto first = doc;
-          total += _table.CountRun(first, _node.Take(doc, max, kRun));
+          total += _table.CountRun(
+            first, _node.Take(doc, max, std::numeric_limits<uint32_t>::max()));
         } else {
           const auto n = lead::Gather(_node, doc, max, _docs.data(), kRun);
           total += _table.Run(_docs.data(), nullptr, n);

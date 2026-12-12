@@ -275,10 +275,14 @@ void ColFilterChain::FinishBind() {
     _adaptive.reset();
   }
   _dense = nullptr;
+  _counts_column = false;
   if (_rows.empty() && _cols.size() == 1) {
     const auto& c = _cols.front();
     const auto& executor =
       c.state->Cast<duckdb::ExpressionFilterState>().fast_executor;
+    _counts_column = !c.nested && !c.list_like && !c.row_gather && !c.extract &&
+                     !c.is_dynamic && c.output_slots.empty() &&
+                     c.null_check == NullCheckKind::None;
     if (executor && executor->FiltersMasks() && !c.nested && !c.list_like &&
         !c.row_gather && !c.extract && c.output_slots.empty() &&
         c.null_check == NullCheckKind::None) {
@@ -544,6 +548,28 @@ duckdb::idx_t ColFilterChain::CountRun(uint64_t row, duckdb::idx_t n) {
   }
   duckdb::idx_t total = 0;
   for (const auto end = row + n; row < end;) {
+    if (const auto dead = DeadUntil(row); dead != 0) {
+      row = std::min<uint64_t>(dead, end);
+      continue;
+    }
+    if (_counts_column) {
+      auto& f = _cols.front();
+      if (row >= f.checked.end || row < f.checked.begin) {
+        f.checked = f.reader->Locate(row, f.checked);
+        const auto& stats = f.reader->DataBlocks()[f.checked.block].statistics;
+        f.verdict = f.expr->CheckStatistics(stats, *f.state);
+      }
+      const auto stop = std::min<uint64_t>(end, f.checked.end);
+      if (f.verdict == duckdb::FilterPropagateResult::FILTER_ALWAYS_TRUE) {
+        total += stop - row;
+      } else if (!ZoneDead(f.verdict)) {
+        _sel.Initialize(_sel_data);
+        total += f.reader->CountFilter(f.scan, row, stop - row, _sel, *f.filter,
+                                       *f.state, f.scratch->Reset());
+      }
+      row = stop;
+      continue;
+    }
     const auto span = static_cast<duckdb::idx_t>(
       std::min({RowGroupEndOf(row), row + STANDARD_VECTOR_SIZE, end}) - row);
     _sel.Initialize(_sel_data);

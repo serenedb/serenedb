@@ -343,6 +343,7 @@ class ColFilterChain {
   std::vector<Col> _cols;
   std::vector<Row> _rows;
   duckdb::ExpressionFilterExecutor* _dense = nullptr;
+  bool _counts_column = false;
   detail::PointRead _point_reads = detail::PointRead::None;
   uint64_t _rg_begin = 1;
   uint64_t _rg_end = 0;

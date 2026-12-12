@@ -16,3 +16,24 @@ statement error
 SELECT ?0o1;
 ----
 db error: ERROR: trailing junk after parameter at or near "?0o1"
+
+
+# An integer in serialized SQL has at most one sign: a text with more is not
+# an integer and fails to bind, however many signs it starts with.
+query
+SELECT x FROM json_execute_serialized_sql(replace(json_serialize_sql('SELECT 5 AS x'), '"text":"5"', '"text":"-5"'));
+----
+x
+-5
+
+
+statement error
+SELECT x FROM json_execute_serialized_sql(replace(json_serialize_sql('SELECT 5 AS x'), '"text":"5"', '"text":"--5"'));
+----
+db error: ERROR: Could not convert string '--5' to Bignum
+
+
+statement error
+SELECT x FROM json_execute_serialized_sql(replace(json_serialize_sql('SELECT 5 AS x'), '"text":"5"', '"text":"' || repeat('-', 100000) || '5"'));
+----
+db error: ERROR: Could not convert string '---<slt:ignore>

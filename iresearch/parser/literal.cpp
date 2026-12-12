@@ -87,6 +87,22 @@ static inline const char *ReadPrefixedInteger(const char *pos, const char *end, 
 	return pos;
 }
 
+static const char *ReadDecimalDigits(const char *pos, const char *end, uint64_t &value) {
+	for (; pos != end; pos++) {
+		const auto digit = static_cast<uint8_t>(*pos - '0');
+		if (digit > 9) {
+			if (*pos == '_') {
+				continue;
+			}
+			break;
+		}
+		if (__builtin_mul_overflow(value, 10, &value) || __builtin_add_overflow(value, digit, &value)) {
+			break;
+		}
+	}
+	return pos;
+}
+
 static const char *ReadDecimalInteger(std::string_view text, uint64_t &magnitude) {
 	const char *pos = text.data() + (text[0] == '-' ? 1 : 0);
 	const char *const end = text.data() + text.size();
@@ -101,18 +117,7 @@ static const char *ReadDecimalInteger(std::string_view text, uint64_t &magnitude
 			break;
 		}
 	}
-	for (; pos != end; pos++) {
-		const auto digit = static_cast<uint8_t>(*pos - '0');
-		if (digit > 9) {
-			if (*pos == '_') {
-				continue;
-			}
-			break;
-		}
-		if (__builtin_mul_overflow(value, 10, &value) || __builtin_add_overflow(value, digit, &value)) {
-			break;
-		}
-	}
+	pos = ReadDecimalDigits(pos, end, value);
 	magnitude = value;
 	return pos;
 }
@@ -248,97 +253,44 @@ static string IntegerText(bool negative, uint64_t magnitude) {
 	return text;
 }
 
-[[gnu::noinline]] static Literal NumericLiteral(std::string_view text) {
-	return Literal(LiteralKind::NUMERIC, string(text));
-}
-
-[[gnu::noinline]] static Literal PrefixedLiteral(std::string_view text) {
-	SDB_IF_FAILURE("integer_literal_keeps_spelling") {
-		return Literal(LiteralKind::INTEGER, string(text));
-	}
-	const char *const end = text.data() + text.size();
-	uint64_t value;
-	const char *pos;
-	switch (text[1] | 0x20) {
-	case 'x':
-		pos = ReadPrefixedInteger(text.data() + 2, end, 4, value);
-		break;
-	case 'o':
-		pos = ReadPrefixedInteger(text.data() + 2, end, 3, value);
-		break;
-	default:
-		pos = ReadPrefixedInteger(text.data() + 2, end, 1, value);
-		break;
-	}
-	if (pos == end) {
-		return Literal::Integer(false, value);
-	}
-	return Literal(LiteralKind::INTEGER, string(text));
-}
-
-[[gnu::noinline]] static Literal WideDecimalInteger(std::string_view text) {
-	string decimal;
-	decimal.resize_and_overwrite(text.size(), [text](char *out, size_t) {
-		char *pos = out;
-		for (const char c : text) {
-			if (c != '_' && (c != '0' || pos != out)) {
-				*pos++ = c;
-			}
-		}
-		return pos - out;
-	});
-	return Literal(LiteralKind::INTEGER, std::move(decimal));
-}
-
 static bool IsNumericMark(char c) {
 	return c == '.' || c == 'e' || c == 'E';
-}
-
-[[gnu::noinline]] static Literal SeparatedLiteral(std::string_view text, idx_t pos, uint64_t value) {
-	if (text[pos] == '-') {
-		return Literal::Number(text.substr(1)).Negate();
-	}
-	const char *it = text.data() + pos;
-	const char *const end = text.data() + text.size();
-	bool fits = true;
-	bool separated = false;
-	for (; it != end; it++) {
-		const auto digit = static_cast<uint8_t>(*it - '0');
-		if (digit > 9) {
-			if (*it != '_') {
-				break;
-			}
-			separated = true;
-		} else if (fits) {
-			fits = !__builtin_mul_overflow(value, 10, &value) && !__builtin_add_overflow(value, digit, &value);
-		}
-	}
-	if (std::any_of(it, end, IsNumericMark)) {
-		return NumericLiteral(text);
-	}
-	SDB_IF_FAILURE("integer_literal_keeps_spelling") {
-		return Literal(LiteralKind::INTEGER, string(text));
-	}
-	if (fits && it == end) {
-		return Literal::Integer(false, value);
-	}
-	if (!separated && text[0] != '0' && it == end) {
-		return Literal(LiteralKind::INTEGER, string(text));
-	}
-	return WideDecimalInteger(text);
 }
 
 Literal Literal::SpelledNumber(std::string_view text, idx_t pos, uint64_t value) {
 	if (IsNumericMark(text[pos])) {
 		return Literal(LiteralKind::NUMERIC, string(text));
 	}
-	if (pos == 1 && text[0] == '0' && text.size() > 2) {
-		const auto prefix = text[1] | 0x20;
-		if (prefix == 'x' || prefix == 'o' || prefix == 'b') {
-			return PrefixedLiteral(text);
-		}
+	const bool negative = text[0] == '-';
+	const char *const end = text.data() + text.size();
+	const auto digit_bits = PrefixedIntegerDigitBits(text);
+	const char *const stop = digit_bits != 0
+	                             ? ReadPrefixedInteger(text.data() + (negative ? 3 : 2), end, digit_bits, value)
+	                             : ReadDecimalDigits(text.data() + pos + negative, end, value);
+	if (digit_bits == 0 && std::any_of(stop, end, IsNumericMark)) {
+		return Literal(LiteralKind::NUMERIC, string(text));
 	}
-	return SeparatedLiteral(text, pos, value);
+	SDB_IF_FAILURE("integer_literal_keeps_spelling") {
+		return Literal(LiteralKind::INTEGER, string(text));
+	}
+	if (stop == end) {
+		return Integer(negative, value);
+	}
+	if (digit_bits != 0 || (text[negative] != '0' && text.find('_', pos) == std::string_view::npos)) {
+		return Literal(LiteralKind::INTEGER, string(text));
+	}
+	string decimal;
+	decimal.resize_and_overwrite(text.size(), [text, negative](char *out, size_t) {
+		char *const digits = out + negative;
+		char *last = out;
+		for (const char c : text) {
+			if (c != '_' && (c != '0' || last != digits)) {
+				*last++ = c;
+			}
+		}
+		return last - out;
+	});
+	return Literal(LiteralKind::INTEGER, std::move(decimal));
 }
 
 Literal Literal::String(string text) {

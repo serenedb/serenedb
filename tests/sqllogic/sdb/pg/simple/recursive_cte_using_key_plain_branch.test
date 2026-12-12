@@ -1,0 +1,48 @@
+query
+WITH RECURSIVE t(k, v) USING KEY (k) AS (SELECT 1, 1 UNION SELECT 1, 5) SELECT k, v FROM t;
+----
+k	v
+1	5
+
+
+query
+WITH RECURSIVE t(k, v) USING KEY (k) AS (SELECT * FROM (VALUES (1, 1), (2, 2)) s(k, v) UNION SELECT 1, 5) SELECT k, v FROM t ORDER BY k;
+----
+k	v
+1	5
+2	2
+
+
+query
+WITH RECURSIVE t(k, v) USING KEY (k) AS (SELECT 1, 1 UNION SELECT 1, NULL) SELECT k, v FROM t;
+----
+k	v
+1	NULL
+
+
+query
+WITH RECURSIVE t(k, v) USING KEY (k, max(v) AS v) AS (SELECT 1, 7 UNION SELECT 1, 5) SELECT k, v FROM t;
+----
+k	v
+1	7
+
+
+query
+WITH RECURSIVE t(k, v) USING KEY (k) AS (SELECT i, 1 FROM generate_series(1, 100000) g(i) UNION SELECT i, 5 FROM generate_series(1, 100000) g(i)) SELECT count(*) FILTER (WHERE v = 5) AS replaced, count(*) AS n FROM t;
+----
+replaced	n
+100000	100000
+
+
+query
+WITH RECURSIVE t(k, v) USING KEY (k, last(v) AS v) AS (SELECT 1, 1 UNION SELECT 1, 5) SELECT k, v FROM t;
+----
+k	v
+1	5
+
+
+query
+WITH RECURSIVE t(k, a, b, c) USING KEY (k, last(a) AS a, first(b) AS b, string_agg(c, ',') AS c) AS (SELECT i, 1, 1, 'x' FROM generate_series(1, 100000) g(i) UNION SELECT i, 5, 5, 'y' FROM generate_series(1, 100000) g(i)) SELECT count(*) FILTER (WHERE a = 5) AS last_second, count(*) FILTER (WHERE b = 1) AS first_anchor, count(*) FILTER (WHERE c = 'x,y') AS in_order, count(*) AS n FROM t;
+----
+last_second	first_anchor	in_order	n
+100000	100000	100000	100000

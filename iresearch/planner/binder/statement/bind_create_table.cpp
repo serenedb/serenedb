@@ -75,7 +75,7 @@ string Binder::SequenceText(const QualifiedName &name) {
 		if (!result.empty()) {
 			result += '.';
 		}
-		result += KeywordHelper::WriteOptionallyQuoted(component.GetIdentifierName(), '"', false);
+		result += SQLIdentifier::ToString(component.GetIdentifierName(), false);
 	}
 	return result;
 }

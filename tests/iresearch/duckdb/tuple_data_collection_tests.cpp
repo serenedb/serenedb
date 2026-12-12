@@ -46,9 +46,9 @@ TEST(TupleDataCollection, StringRowsAppendedOneAtATimeShareOneChunkPart) {
   chunk.Initialize(duckdb::Allocator::DefaultAllocator(),
                    {duckdb::LogicalType::VARCHAR});
   for (duckdb::idx_t i = 0; i < STANDARD_VECTOR_SIZE; ++i) {
-    chunk.SetValue(0, i, duckdb::Value{first_value});
+    chunk.data[0].SetValue(i, duckdb::Value{first_value});
   }
-  chunk.SetCardinality(STANDARD_VECTOR_SIZE);
+  chunk.SetCardinalityUnsafe(STANDARD_VECTOR_SIZE);
   rows.Append(append_state, chunk);
 
   const std::vector<std::string> values{
@@ -64,8 +64,8 @@ TEST(TupleDataCollection, StringRowsAppendedOneAtATimeShareOneChunkPart) {
                  {duckdb::LogicalType::VARCHAR});
   for (duckdb::idx_t i = 0; i < kRows; ++i) {
     row.Reset();
-    row.SetValue(0, 0, duckdb::Value{values[i % values.size()]});
-    row.SetCardinality(1);
+    row.data[0].SetValue(0, duckdb::Value{values[i % values.size()]});
+    row.SetCardinalityUnsafe(1);
     rows.Append(append_state, row);
   }
   rows.FinalizePinState(append_state.pin_state);

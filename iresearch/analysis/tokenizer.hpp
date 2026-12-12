@@ -66,7 +66,7 @@ template<typename OnRow,
 IRS_FORCE_INLINE bool ForEachValidRow(const duckdb::UnifiedVectorFormat& fmt,
                                       duckdb::idx_t base, uint32_t count,
                                       OnRow on_row, OnNull on_null = {}) {
-  if (fmt.validity.AllValid()) {
+  if (fmt.validity.CannotHaveNull()) {
     for (uint32_t i = 0; i < count; ++i) {
       if (!on_row(i, fmt.sel->get_index(base + i))) [[unlikely]] {
         return false;
@@ -120,7 +120,7 @@ inline bool HasInvalidRows(const duckdb::UnifiedVectorFormat& fmt,
 template<typename OnRun>
 IRS_FORCE_INLINE bool ForEachValidRun(const duckdb::UnifiedVectorFormat& fmt,
                                       uint32_t count, OnRun on_run) {
-  if (count != 0 && fmt.validity.AllValid()) {
+  if (count != 0 && fmt.validity.CannotHaveNull()) {
     return on_run(0, count);
   }
   uint32_t i = 0;

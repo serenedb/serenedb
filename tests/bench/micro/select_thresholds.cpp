@@ -129,7 +129,7 @@ std::unique_ptr<Blk> BuildBlk(const Shape& shape, uint64_t w) {
       if (take == 0) {
         break;
       }
-      chunk->data[0].Flatten(take);
+      chunk->data[0].Flatten();
       cw.Append(pos, chunk->data[0], take);
       pos += take;
     }

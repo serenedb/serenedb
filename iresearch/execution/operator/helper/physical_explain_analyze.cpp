@@ -17,8 +17,8 @@ void AppendExplainLines(const string &text, DataChunk &chunk, ColumnDataCollecti
 		if (line.empty()) {
 			continue;
 		}
-		chunk.SetValue(0, chunk.size(), Value(std::move(line)));
-		chunk.SetCardinality(chunk.size() + 1);
+		chunk.data[0].SetValue(chunk.size(), Value(std::move(line)));
+		chunk.SetCardinalityUnsafe(chunk.size() + 1);
 		if (chunk.size() == STANDARD_VECTOR_SIZE) {
 			collection.Append(chunk);
 			chunk.Reset();
@@ -35,8 +35,8 @@ void AppendExplainOutput(const string &text, bool split_lines, DataChunk &chunk,
 	if (end == string::npos) {
 		return;
 	}
-	chunk.SetValue(0, chunk.size(), Value(text.substr(0, end + 1)));
-	chunk.SetCardinality(chunk.size() + 1);
+	chunk.data[0].SetValue(chunk.size(), Value(text.substr(0, end + 1)));
+	chunk.SetCardinalityUnsafe(chunk.size() + 1);
 	if (chunk.size() == STANDARD_VECTOR_SIZE) {
 		collection.Append(chunk);
 		chunk.Reset();
@@ -74,9 +74,9 @@ SinkFinalizeType PhysicalExplainAnalyze::Finalize(Pipeline &pipeline, Event &eve
 		AppendExplainOutput(analyzed_plan, renderer && renderer->RendersLines(), chunk, gstate.collection);
 	} else {
 		// DuckDB native shape: a single {key, value} row.
-		chunk.SetValue(0, 0, Value("analyzed_plan"));
-		chunk.SetValue(1, 0, Value(std::move(analyzed_plan)));
-		chunk.SetCardinality(1);
+		chunk.data[0].SetValue(0, Value("analyzed_plan"));
+		chunk.data[1].SetValue(0, Value(std::move(analyzed_plan)));
+		chunk.SetCardinalityUnsafe(1);
 	}
 	gstate.collection.Append(chunk);
 	return SinkFinalizeType::READY;

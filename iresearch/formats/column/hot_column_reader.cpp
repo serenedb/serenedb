@@ -462,7 +462,7 @@ void HotColumnReader::CopyRows(uint64_t row, duckdb::idx_t count,
         duckdb::FlatVector::GetDataMutable<duckdb::string_t>(out) + out_offset);
       const auto& valid = duckdb::FlatVector::Validity(source);
       auto& target = duckdb::FlatVector::ValidityMutable(out);
-      if (!valid.AllValid() || !target.AllValid()) {
+      if (!valid.CannotHaveNull() || !target.CannotHaveNull()) {
         for (duckdb::idx_t i = 0; i < take; ++i) {
           target.Set(out_offset + i, valid.RowIsValid(in_chunk + i));
         }

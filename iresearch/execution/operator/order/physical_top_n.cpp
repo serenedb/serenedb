@@ -507,7 +507,7 @@ void TopNHeap::Scan(TopNScanState &state, DataChunk &chunk, idx_t &pos) {
 		D_ASSERT(projections[i] < heap_data.ColumnCount());
 		chunk.data[i].Slice(heap_data.data[projections[i]], sel, count);
 	}
-	chunk.SetCardinality(count);
+	chunk.SetCardinalityUnsafe(count);
 }
 
 class TopNGlobalSinkState : public GlobalSinkState {

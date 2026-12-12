@@ -347,7 +347,7 @@ std::vector<Result> FillBlock(irs::analysis::Tokenizer& tokenizer,
   }
 
   duckdb::UnifiedVectorFormat fmt;
-  vec.ToUnifiedFormat(count, fmt);
+  vec.ToUnifiedFormat(fmt);
   tokenizer.Fill(fmt, count, first_doc, collector.writer, {layout});
   collector.writer.Finish();
 
@@ -730,7 +730,7 @@ size_t Drain(irs::analysis::Tokenizer& tokenizer,
       slots[i] = Handle(values[base + i]);
     }
     duckdb::UnifiedVectorFormat fmt;
-    vec.ToUnifiedFormat(n, fmt);
+    vec.ToUnifiedFormat(fmt);
     tokenizer.Fill(fmt, n, irs::doc_limits::min(), writer, {layout});
     writer.Finish();
   }

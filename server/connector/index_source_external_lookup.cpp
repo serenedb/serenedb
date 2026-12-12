@@ -54,11 +54,11 @@ namespace sdb::connector {
 namespace {
 
 std::string Quote(const std::string& id) {
-  return duckdb::KeywordHelper::WriteQuoted(id, '"');
+  return duckdb::SQLQuotedIdentifier::ToString(id);
 }
 
 std::string SingleQuote(const std::string& s) {
-  return duckdb::KeywordHelper::WriteQuoted(s, '\'');
+  return duckdb::SQLString::ToString(s);
 }
 
 }  // namespace

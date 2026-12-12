@@ -699,7 +699,7 @@ void XpathFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
   std::optional<NamespaceArrays> arrays;
   if constexpr (kNamespaces) {
     if (args.data[2].GetVectorType() == duckdb::VectorType::DICTIONARY_VECTOR) {
-      args.data[2].Flatten(count);
+      args.data[2].Flatten();
     }
     arrays.emplace(args.data[2]);
   }

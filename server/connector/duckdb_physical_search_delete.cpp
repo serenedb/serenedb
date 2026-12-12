@@ -178,7 +178,7 @@ duckdb::SinkResultType SereneDBSearchDelete::Sink(
           duckdb::count_t(num_rows));
       }
     }
-    row.SetCardinality(num_rows);
+    row.SetCardinalityUnsafe(num_rows);
     lstate.returned->Append(row);
   }
 
@@ -241,8 +241,8 @@ duckdb::SourceResultType SereneDBSearchDelete::GetDataInternal(
                              : duckdb::SourceResultType::HAVE_MORE_OUTPUT;
   }
 
-  chunk.SetCardinality(1);
-  chunk.SetValue(0, 0, duckdb::Value::BIGINT(gstate.delete_count));
+  chunk.SetCardinalityUnsafe(1);
+  chunk.data[0].SetValue(0, duckdb::Value::BIGINT(gstate.delete_count));
   return duckdb::SourceResultType::FINISHED;
 }
 

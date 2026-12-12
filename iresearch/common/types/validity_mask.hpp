@@ -88,10 +88,6 @@ public:
 	inline bool CanHaveNull() const {
 		return validity_mask;
 	}
-	//! Deprecated - use CannotHaveNull() instead
-	[[deprecated("Use CannotHaveNull() instead")]] inline bool AllValid() const {
-		return CannotHaveNull();
-	}
 	inline bool CheckAllValid(idx_t count) const {
 		return CountValid(count) == count;
 	}
@@ -407,10 +403,6 @@ struct ValidityArray {
 	}
 	inline bool CanHaveNull() const {
 		return validity_mask;
-	}
-	//! Deprecated - use CannotHaveNull() instead
-	[[deprecated("Use CannotHaveNull() instead")]] inline bool AllValid() const {
-		return CannotHaveNull();
 	}
 
 	inline void Initialize(idx_t count, bool initial = true) {

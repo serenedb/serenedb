@@ -113,14 +113,14 @@ duckdb::OperatorResultType RowsInOut(duckdb::ExecutionContext& context,
   }
   if (state.next == state.rows.size()) {
     state.loaded = false;
-    output.SetCardinality(0);
+    output.SetCardinalityUnsafe(0);
     return duckdb::OperatorResultType::NEED_MORE_INPUT;
   }
   const auto count =
     std::min<size_t>(state.rows.size() - state.next, STANDARD_VECTOR_SIZE);
   Write(std::span<const Row>{state.rows}.subspan(state.next, count), output);
   state.next += count;
-  output.SetCardinality(count);
+  output.SetCardinalityUnsafe(count);
   return duckdb::OperatorResultType::HAVE_MORE_OUTPUT;
 }
 

@@ -68,7 +68,7 @@ class PostgresDecoder final : public duckdb::ValueDecoder {
   bool Decode(duckdb::Vector& text, duckdb::Vector& out, duckdb::idx_t offset,
               duckdb::idx_t count, duckdb::ErrorData& error) final {
     duckdb::UnifiedVectorFormat format;
-    text.ToUnifiedFormat(offset + count, format);
+    text.ToUnifiedFormat(format);
     const auto* values =
       duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(format);
     _fields.resize(count);

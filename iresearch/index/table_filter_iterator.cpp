@@ -337,7 +337,7 @@ duckdb::idx_t ColFilterChain::DenseMask(
     } else {
       auto& values = f.scratch->Reset();
       f.reader->Scan(f.scan, values, n);
-      values.Flatten(n);
+      values.Flatten();
       _dense->FilterMask(values, n, chunk);
       kept = CountBits(chunk, chunk_words);
     }

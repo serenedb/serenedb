@@ -276,14 +276,6 @@ Vector &ListVector::GetChildMutable(Vector &vector) {
 	return GetEntryInternal<Vector>(vector);
 }
 
-const Vector &ListVector::GetEntry(const Vector &vector) {
-	return GetChild(vector);
-}
-
-Vector &ListVector::GetEntry(Vector &vector) {
-	return GetChildMutable(vector);
-}
-
 void ListVector::Reserve(Vector &vector, idx_t required_capacity) {
 	D_ASSERT(vector.GetType().id() == LogicalTypeId::LIST || vector.GetType().id() == LogicalTypeId::MAP);
 	D_ASSERT(vector.GetVectorType() == VectorType::FLAT_VECTOR ||

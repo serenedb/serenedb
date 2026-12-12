@@ -824,7 +824,7 @@ void Execute(ClientContext &context, TableFunctionInput &input, DataChunk &outpu
 			local_state.SetBlock(std::move(next_block));
 		}
 	}
-	output.SetCardinality(row_id);
+	output.SetCardinalityUnsafe(row_id);
 }
 
 double Progress(ClientContext &context, const FunctionData *bind_data, const GlobalTableFunctionState *global_state) {

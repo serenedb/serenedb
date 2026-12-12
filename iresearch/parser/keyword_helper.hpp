@@ -23,16 +23,6 @@ public:
 	//! Returns true if the given string needs to be quoted when written as an identifier
 	static bool RequiresQuotes(std::string_view text, bool allow_caps = true);
 
-	//! Writes a string that is quoted
-	[[deprecated("This function has been deprecated due to it having confusing syntax, use SQLString instead for "
-	             "literals, or SQLIdentifier/SQLQuotedIdentifier for identifiers")]] static string
-	WriteQuoted(std::string_view text, char quote = '\'');
-
-	//! Writes a string that is optionally quoted + escaped so it can be used as an identifier
-	[[deprecated("This function has been deprecated due to it having confusing syntax, use "
-	             "SQLIdentifier/SQLQuotedIdentifier instead for identifiers, or SQLString for literals")]] static string
-	WriteOptionallyQuoted(const string &text, char quote = '"', bool allow_caps = true);
-
 	static string WriteQuotedAndEscaped(std::string_view text, char quote);
 };
 

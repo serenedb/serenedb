@@ -62,7 +62,7 @@ void VerifyNotNull(duckdb::DataChunk& chunk, std::span<const KeySlot> slots,
   }
   duckdb::UnifiedVectorFormat format;
   for (const auto& slot : slots) {
-    chunk.data[slot.input_col_idx].ToUnifiedFormat(count, format);
+    chunk.data[slot.input_col_idx].ToUnifiedFormat(format);
     if (format.validity.CheckAllValid(count)) {
       continue;
     }

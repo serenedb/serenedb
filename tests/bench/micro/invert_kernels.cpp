@@ -709,7 +709,7 @@ void RunNumericUvfFused(benchmark::State& state,
       inv.Emplace(1, NumericLayout::kNumbers, IndexFeatures::Ranges);
     doc_id_t doc = doc_limits::min();
     for (auto& vec : chunks) {
-      vec.ToUnifiedFormat(kNumChunk, fmt);
+      vec.ToUnifiedFormat(fmt);
       const auto* data = duckdb::UnifiedVectorFormat::GetData<int64_t>(fmt);
       benchmark::DoNotOptimize(field->InvertNumericBlock(
         fmt, kNumChunk, doc, [&](size_t j) { return data[j]; }));
@@ -1364,7 +1364,7 @@ void RunInvertBlockKeyword(benchmark::State& state, const C& corpus,
     auto* field = inv.Emplace(1, StringLayout::kStrings, features);
     doc_id_t doc = doc_limits::min();
     for (auto& vec : chunks) {
-      vec.ToUnifiedFormat(kChunk, fmt);
+      vec.ToUnifiedFormat(fmt);
       benchmark::DoNotOptimize(field->InvertKeywordBlock(fmt, kChunk, doc));
       doc += kChunk;
     }
@@ -1421,7 +1421,7 @@ void RunInvertBlockKeywordWarm(benchmark::State& state, const C& corpus,
     auto* field = inv.Emplace(1, StringLayout::kStrings, features);
     doc_id_t doc = doc_limits::min();
     for (auto& vec : chunks) {
-      vec.ToUnifiedFormat(kChunk, fmt);
+      vec.ToUnifiedFormat(fmt);
       benchmark::DoNotOptimize(field->InvertKeywordBlock(fmt, kChunk, doc));
       doc += kChunk;
     }
@@ -1448,7 +1448,7 @@ void RunUvfKeyword(benchmark::State& state, const C& corpus,
     auto* field = inv.Emplace(1, StringLayout::kStrings, kTermsFeatures);
     doc_id_t doc = doc_limits::min();
     for (auto& vec : chunks) {
-      vec.ToUnifiedFormat(kChunk, fmt);
+      vec.ToUnifiedFormat(fmt);
       benchmark::DoNotOptimize(field->InvertKeywordBlock(fmt, kChunk, doc));
       doc += kChunk;
     }
@@ -1492,7 +1492,7 @@ void BM_UvfKeywordDict(benchmark::State& state) {
     auto* field = inv.Emplace(1, StringLayout::kStrings, kTermsFeatures);
     doc_id_t doc = doc_limits::min();
     for (auto& vec : chunks) {
-      vec.ToUnifiedFormat(kChunk, fmt);
+      vec.ToUnifiedFormat(fmt);
       benchmark::DoNotOptimize(field->InvertKeywordBlock(fmt, kChunk, doc));
       doc += kChunk;
     }
@@ -1653,7 +1653,7 @@ void BM_UvfBool(benchmark::State& state) {
     auto docs = inv.Docs(1, DictLayout::Bool);
     doc_id_t doc = doc_limits::min();
     for (auto& vec : chunks) {
-      vec.ToUnifiedFormat(kChunk, fmt);
+      vec.ToUnifiedFormat(fmt);
       docs.PushBools(fmt, kChunk, doc);
       doc += kChunk;
     }
@@ -1672,7 +1672,7 @@ void BM_UvfNull(benchmark::State& state) {
     auto docs = inv.Docs(1, DictLayout::String);
     doc_id_t doc = doc_limits::min();
     for (auto& vec : chunks) {
-      vec.ToUnifiedFormat(kChunk, fmt);
+      vec.ToUnifiedFormat(fmt);
       docs.PushNulls(fmt, kChunk, doc);
       doc += kChunk;
     }
@@ -1790,7 +1790,7 @@ void FillSparseKeyword(FieldInverter& field, uint32_t null_pct) {
   duckdb::UnifiedVectorFormat fmt;
   doc_id_t doc = doc_limits::min();
   for (auto& vec : GetSparseChunks(null_pct)) {
-    vec.ToUnifiedFormat(kChunk, fmt);
+    vec.ToUnifiedFormat(fmt);
     benchmark::DoNotOptimize(field.InvertKeywordBlock(fmt, kChunk, doc));
     doc += kChunk;
   }
@@ -1814,7 +1814,7 @@ void BM_TermsMemorySparse(benchmark::State& state) {
     duckdb::UnifiedVectorFormat fmt;
     doc_id_t doc = doc_limits::min();
     for (auto& vec : chunks) {
-      vec.ToUnifiedFormat(kChunk, fmt);
+      vec.ToUnifiedFormat(fmt);
       benchmark::DoNotOptimize(field->InvertKeywordBlock(fmt, kChunk, doc));
       doc += kChunk;
     }

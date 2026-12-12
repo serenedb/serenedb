@@ -221,7 +221,7 @@ void KeyEncoder::Encode(duckdb::DataChunk& input, duckdb::Vector& keys) {
   }
   duckdb::CreateSortKeyHelpers::CreateSortKey(input, _modifiers, keys);
   for (auto& column : input.data) {
-    column.ToUnifiedFormat(count, _format);
+    column.ToUnifiedFormat(_format);
     if (_format.validity.CheckAllValid(count)) {
       continue;
     }

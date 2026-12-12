@@ -169,7 +169,7 @@ void VerifyBigint(const irs::ColumnReader& col, irs::ReadContext& ctx,
     const auto take = std::min<duckdb::idx_t>(rows - pos, STANDARD_VECTOR_SIZE);
     duckdb::Vector result{duckdb::LogicalType::BIGINT, STANDARD_VECTOR_SIZE};
     col.Scan(state, result, take);
-    result.Flatten(take);
+    result.Flatten();
     const auto* rd = duckdb::FlatVector::GetData<int64_t>(result);
     const auto& rv = duckdb::FlatVector::Validity(result);
     for (duckdb::idx_t k = 0; k < take; ++k) {
@@ -309,7 +309,7 @@ TEST_F(ColumnReaderTest, SegmentRoundTripVarcharOverflow) {
       std::min<duckdb::idx_t>(kRows - pos, STANDARD_VECTOR_SIZE);
     duckdb::Vector result{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
     cs->Scan(state, result, take);
-    result.Flatten(take);
+    result.Flatten();
     const auto* rd = duckdb::FlatVector::GetData<duckdb::string_t>(result);
     const auto& rv = duckdb::FlatVector::Validity(result);
     for (duckdb::idx_t k = 0; k < take; ++k) {
@@ -853,7 +853,7 @@ TEST_F(ColumnReaderTest, CopiesFixedArraysAcrossEncodedBlocks) {
         std::min<uint64_t>(column->RowCount() - first, STANDARD_VECTOR_SIZE);
       duckdb::Vector batch{type, STANDARD_VECTOR_SIZE};
       column->Scan(state, batch, take);
-      batch.Flatten(take);
+      batch.Flatten();
       const auto& valid = duckdb::FlatVector::Validity(batch);
       const auto& child = duckdb::ArrayVector::GetChild(batch);
       const auto* values = duckdb::FlatVector::GetData<T>(child);
@@ -1364,7 +1364,7 @@ TEST_F(ColumnReaderTest, DictFsstValidityAbsorbed) {
       std::min<duckdb::idx_t>(kRows - pos, STANDARD_VECTOR_SIZE);
     duckdb::Vector result{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
     cs->Scan(state, result, take);
-    result.Flatten(take);
+    result.Flatten();
     const auto* rd = duckdb::FlatVector::GetData<duckdb::string_t>(result);
     const auto& rv = duckdb::FlatVector::Validity(result);
     for (duckdb::idx_t k = 0; k < take; ++k) {
@@ -1531,7 +1531,7 @@ TEST_F(ColumnReaderTest, GatherSparseAndDenseAcrossRowGroups) {
   auto state = cs->InitScan(r.Ctx());
   duckdb::Vector result{duckdb::LogicalType::BIGINT, STANDARD_VECTOR_SIZE};
   irs::column_internal::GatherRows(*cs, state, rows, result, /*out_offset=*/0);
-  result.Flatten(rows.size());
+  result.Flatten();
   const auto* rd = duckdb::FlatVector::GetData<int64_t>(result);
   const auto& rv = duckdb::FlatVector::Validity(result);
   for (size_t i = 0; i < rows.size(); ++i) {
@@ -3026,7 +3026,7 @@ TEST_F(ColumnReaderTest, ScansTrustTheWarmMapBetweenTwoResidentEnds) {
       for (uint64_t pos = 0; pos < kRows; pos += kRgSize) {
         duckdb::Vector result{duckdb::LogicalType::BIGINT, kRgSize};
         col.Scan(state, result, kRgSize);
-        result.Flatten(kRgSize);
+        result.Flatten();
         const auto* values = duckdb::FlatVector::GetData<int64_t>(result);
         for (duckdb::idx_t k = 0; k < kRgSize; ++k) {
           ASSERT_EQ(values[k], value_of(pos + k)) << "row " << pos + k;
@@ -3179,7 +3179,7 @@ TEST_F(ColumnReaderTest, ScansAskAboutABlockLargerThanARunInFull) {
     for (uint64_t pos = 0; pos < kRows; pos += STANDARD_VECTOR_SIZE) {
       duckdb::Vector result{duckdb::LogicalType::BIGINT, STANDARD_VECTOR_SIZE};
       col.Scan(state, result, STANDARD_VECTOR_SIZE);
-      result.Flatten(STANDARD_VECTOR_SIZE);
+      result.Flatten();
       const auto* values = duckdb::FlatVector::GetData<int64_t>(result);
       for (duckdb::idx_t k = 0; k < STANDARD_VECTOR_SIZE; ++k) {
         ASSERT_EQ(values[k], value(pos + k)) << "row " << pos + k;
@@ -3362,7 +3362,7 @@ TEST_F(ColumnReaderTest, SegmentRoundTripStruct) {
       std::min<duckdb::idx_t>(kRows - pos, STANDARD_VECTOR_SIZE);
     duckdb::Vector result{stype, STANDARD_VECTOR_SIZE};
     ct->Scan(state, result, take);
-    result.Flatten(take);
+    result.Flatten();
     auto& entries = duckdb::StructVector::GetEntries(result);
     const auto* da = duckdb::FlatVector::GetData<int64_t>(entries[0]);
     const auto* db = duckdb::FlatVector::GetData<duckdb::string_t>(entries[1]);
@@ -3452,7 +3452,7 @@ TEST_F(ColumnReaderTest, SegmentRoundTripTuple) {
       std::min<duckdb::idx_t>(kRows - pos, STANDARD_VECTOR_SIZE);
     duckdb::Vector result{ttype, STANDARD_VECTOR_SIZE};
     ct->Scan(state, result, take);
-    result.Flatten(take);
+    result.Flatten();
     auto& entries = duckdb::StructVector::GetEntries(result);
     const auto* dx = duckdb::FlatVector::GetData<int64_t>(entries[0]);
     const auto* dy = duckdb::FlatVector::GetData<double>(entries[1]);
@@ -3537,7 +3537,7 @@ TEST_F(ColumnReaderTest, GatherStructAcrossRowGroups) {
   auto state = ct->InitScan(r.Ctx());
   duckdb::Vector result{stype, STANDARD_VECTOR_SIZE};
   irs::column_internal::GatherRows(*ct, state, rows, result, /*out_offset=*/0);
-  result.Flatten(rows.size());
+  result.Flatten();
   auto& entries = duckdb::StructVector::GetEntries(result);
   const auto* da = duckdb::FlatVector::GetData<int64_t>(entries[0]);
   const auto* db = duckdb::FlatVector::GetData<duckdb::string_t>(entries[1]);
@@ -3612,7 +3612,7 @@ TEST_F(ColumnReaderTest, GatherStructDenseKeepsFieldsOnOneRow) {
         }
         duckdb::Vector out{stype, STANDARD_VECTOR_SIZE};
         ct->GatherDense(state, anchor, sel, hits, STANDARD_VECTOR_SIZE, out);
-        out.Flatten(hits);
+        out.Flatten();
         auto& entries = duckdb::StructVector::GetEntries(out);
         const auto* da = duckdb::FlatVector::GetData<int64_t>(entries[0]);
         const auto* db =
@@ -3682,7 +3682,7 @@ TEST_F(ColumnReaderTest, ScanStructAfterNullBlockKeepsFieldsOnOneRow) {
   for (uint64_t pos = 0; pos < kRows; pos += STANDARD_VECTOR_SIZE) {
     duckdb::Vector out{stype, STANDARD_VECTOR_SIZE};
     ASSERT_EQ(ct->Scan(state, out, STANDARD_VECTOR_SIZE), STANDARD_VECTOR_SIZE);
-    out.Flatten(STANDARD_VECTOR_SIZE);
+    out.Flatten();
     auto& entries = duckdb::StructVector::GetEntries(out);
     const auto* da = duckdb::FlatVector::GetData<int64_t>(entries[0]);
     const auto* db = duckdb::FlatVector::GetData<duckdb::string_t>(entries[1]);
@@ -3762,7 +3762,7 @@ TEST_F(ColumnReaderTest, SegmentRoundTripArray) {
       std::min<duckdb::idx_t>(kRows - pos, STANDARD_VECTOR_SIZE);
     duckdb::Vector result{atype, STANDARD_VECTOR_SIZE};
     ca->Scan(state, result, take);
-    result.Flatten(take);
+    result.Flatten();
     const auto& child = duckdb::ArrayVector::GetChild(result);
     const auto* cd = duckdb::FlatVector::GetData<int64_t>(child);
     const auto& av = duckdb::FlatVector::Validity(result);
@@ -3840,7 +3840,7 @@ TEST_F(ColumnReaderTest, GatherArrayAcrossRowGroups) {
   auto state = ca->InitScan(r.Ctx());
   duckdb::Vector result{atype, STANDARD_VECTOR_SIZE};
   irs::column_internal::GatherRows(*ca, state, rows, result, /*out_offset=*/0);
-  result.Flatten(rows.size());
+  result.Flatten();
   const auto& child = duckdb::ArrayVector::GetChild(result);
   const auto* cd = duckdb::FlatVector::GetData<int64_t>(child);
   const auto& av = duckdb::FlatVector::Validity(result);
@@ -3889,7 +3889,7 @@ TEST_F(ColumnReaderTest, SkipLandsOnItsRowFromAnywhere) {
   const auto row_at = [&](irs::ColumnReader::ScanState& state) {
     duckdb::Vector out{duckdb::LogicalType::BIGINT, STANDARD_VECTOR_SIZE};
     col->Scan(state, out, 1);
-    out.Flatten(1);
+    out.Flatten();
     return duckdb::FlatVector::GetData<int64_t>(out)[0];
   };
   for (const uint64_t row :
@@ -4035,7 +4035,7 @@ TEST_F(ColumnReaderTest, SegmentRoundTripList) {
       std::min<duckdb::idx_t>(kRows - pos, STANDARD_VECTOR_SIZE);
     duckdb::Vector result{ltype, STANDARD_VECTOR_SIZE};
     cl->Scan(state, result, take);
-    result.Flatten(take);
+    result.Flatten();
     const auto* le = duckdb::FlatVector::GetData<duckdb::list_entry_t>(result);
     const auto& lv = duckdb::FlatVector::Validity(result);
     const auto& child = duckdb::ListVector::GetChild(result);
@@ -4096,7 +4096,7 @@ TEST_F(ColumnReaderTest, SegmentRoundTripNestedList) {
       for (duckdb::idx_t k = 0; k < take; ++k) {
         v.SetValue(k, make_row(pos + k));
       }
-      v.Flatten(take);
+      v.Flatten();
       cwL.Append(v, take);
       pos += take;
     }
@@ -4115,7 +4115,7 @@ TEST_F(ColumnReaderTest, SegmentRoundTripNestedList) {
       std::min<duckdb::idx_t>(kRows - pos, STANDARD_VECTOR_SIZE);
     duckdb::Vector result{ltype, STANDARD_VECTOR_SIZE};
     cl->Scan(state, result, take);
-    result.Flatten(take);
+    result.Flatten();
     for (duckdb::idx_t k = 0; k < take; ++k) {
       EXPECT_EQ(result.GetValue(k).ToString(), make_row(pos + k).ToString())
         << "nested list row " << (pos + k);
@@ -4146,7 +4146,7 @@ TEST_F(ColumnReaderTest, ListsWhoseElementsArriveInUnevenChunksReadBack) {
       for (duckdb::idx_t k = 0; k < STANDARD_VECTOR_SIZE; ++k) {
         v.SetValue(k, make_row(pos + k));
       }
-      v.Flatten(STANDARD_VECTOR_SIZE);
+      v.Flatten();
       cw.Append(v, STANDARD_VECTOR_SIZE);
     }
     ASSERT_TRUE(w.Commit(0));
@@ -4160,7 +4160,7 @@ TEST_F(ColumnReaderTest, ListsWhoseElementsArriveInUnevenChunksReadBack) {
   for (uint64_t pos = 0; pos < kRows; pos += STANDARD_VECTOR_SIZE) {
     duckdb::Vector result{ltype, STANDARD_VECTOR_SIZE};
     cl->Scan(state, result, STANDARD_VECTOR_SIZE);
-    result.Flatten(STANDARD_VECTOR_SIZE);
+    result.Flatten();
     for (duckdb::idx_t k = 0; k < STANDARD_VECTOR_SIZE; ++k) {
       EXPECT_EQ(result.GetValue(k).ToString(), make_row(pos + k).ToString())
         << "list row " << (pos + k);
@@ -4197,7 +4197,7 @@ TEST_F(ColumnReaderTest, ListsUnderANamedDeltaReadBackARowGroupOfEmptyLists) {
         for (duckdb::idx_t k = 0; k < STANDARD_VECTOR_SIZE; ++k) {
           v.SetValue(k, make_row(pos + k));
         }
-        v.Flatten(STANDARD_VECTOR_SIZE);
+        v.Flatten();
         cw.Append(v, STANDARD_VECTOR_SIZE);
       }
       ASSERT_TRUE(w.Commit(0));
@@ -4211,7 +4211,7 @@ TEST_F(ColumnReaderTest, ListsUnderANamedDeltaReadBackARowGroupOfEmptyLists) {
     for (uint64_t pos = 0; pos < kRows; pos += STANDARD_VECTOR_SIZE) {
       duckdb::Vector result{ltype, STANDARD_VECTOR_SIZE};
       cl->Scan(state, result, STANDARD_VECTOR_SIZE);
-      result.Flatten(STANDARD_VECTOR_SIZE);
+      result.Flatten();
       for (duckdb::idx_t k = 0; k < STANDARD_VECTOR_SIZE; ++k) {
         EXPECT_EQ(result.GetValue(k).ToString(), make_row(pos + k).ToString())
           << "list row " << (pos + k);
@@ -4258,7 +4258,7 @@ TEST_F(ColumnReaderTest, SegmentRoundTripNestedArray) {
       for (duckdb::idx_t k = 0; k < take; ++k) {
         v.SetValue(k, make_row(pos + k));
       }
-      v.Flatten(take);
+      v.Flatten();
       cwL.Append(v, take);
       pos += take;
     }
@@ -4277,7 +4277,7 @@ TEST_F(ColumnReaderTest, SegmentRoundTripNestedArray) {
       std::min<duckdb::idx_t>(kRows - pos, STANDARD_VECTOR_SIZE);
     duckdb::Vector result{ltype, STANDARD_VECTOR_SIZE};
     cl->Scan(state, result, take);
-    result.Flatten(take);
+    result.Flatten();
     for (duckdb::idx_t k = 0; k < take; ++k) {
       EXPECT_EQ(result.GetValue(k).ToString(), make_row(pos + k).ToString())
         << "nested array row " << (pos + k);
@@ -4351,7 +4351,7 @@ TEST_F(ColumnReaderTest, ListGatherSparse) {
   auto state = cl->InitScan(r.Ctx());
   duckdb::Vector result{ltype, STANDARD_VECTOR_SIZE};
   irs::column_internal::GatherRows(*cl, state, rows, result, /*out_offset=*/0);
-  result.Flatten(rows.size());
+  result.Flatten();
   const auto* le = duckdb::FlatVector::GetData<duckdb::list_entry_t>(result);
   const auto& lv = duckdb::FlatVector::Validity(result);
   const auto& child = duckdb::ListVector::GetChild(result);
@@ -4432,7 +4432,7 @@ TEST_F(ColumnReaderTest, PointReadsAfterASpreadVectorReturnTheirOwnLists) {
     duckdb::Vector result{ltype, STANDARD_VECTOR_SIZE};
     ASSERT_EQ(col->Scan(state, result, count), count);
     at = first + count;
-    result.Flatten(count);
+    result.Flatten();
     const auto* le = duckdb::FlatVector::GetData<duckdb::list_entry_t>(result);
     const auto* cd = duckdb::FlatVector::GetData<int64_t>(
       duckdb::ListVector::GetChild(result));
@@ -6868,7 +6868,7 @@ TEST_F(ColumnReaderTest, SegmentRoundTripStructAllNullRowGroup) {
       std::min<duckdb::idx_t>(kRows - pos, STANDARD_VECTOR_SIZE);
     duckdb::Vector result{stype, STANDARD_VECTOR_SIZE};
     ct->Scan(state, result, take);
-    result.Flatten(take);
+    result.Flatten();
     auto& entries = duckdb::StructVector::GetEntries(result);
     const auto* da = duckdb::FlatVector::GetData<int64_t>(entries[0]);
     const auto& sv = duckdb::FlatVector::Validity(result);
@@ -7223,7 +7223,7 @@ TEST_F(ColumnReaderTest, SparseArrayNullPaddingNullsChildren) {
       std::min<duckdb::idx_t>(kTotal - pos, STANDARD_VECTOR_SIZE);
     duckdb::Vector result{atype, STANDARD_VECTOR_SIZE};
     ca->Scan(state, result, take);
-    result.Flatten(take);
+    result.Flatten();
     const auto& child = duckdb::ArrayVector::GetChild(result);
     const auto* cd = duckdb::FlatVector::GetData<float>(child);
     const auto& av = duckdb::FlatVector::Validity(result);
@@ -7284,7 +7284,7 @@ TEST_F(ColumnReaderTest, DictFsstShortRepeatedStrings) {
       std::min<duckdb::idx_t>(kRows - pos, STANDARD_VECTOR_SIZE);
     duckdb::Vector result{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
     cs->Scan(state, result, take);
-    result.Flatten(take);
+    result.Flatten();
     const auto* rd = duckdb::FlatVector::GetData<duckdb::string_t>(result);
     for (duckdb::idx_t k = 0; k < take; ++k) {
       EXPECT_EQ(rd[k].GetString(), val(pos + k)) << "scan row " << (pos + k);
@@ -7336,7 +7336,7 @@ TEST_F(ColumnReaderTest, SparseDictFsstTinyRepro) {
   auto state = cs->InitScan(r.Ctx());
   duckdb::Vector result{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
   cs->Scan(state, result, 4);
-  result.Flatten(4);
+  result.Flatten();
   const auto* rd = duckdb::FlatVector::GetData<duckdb::string_t>(result);
   const auto& rv = duckdb::FlatVector::Validity(result);
   EXPECT_TRUE(rv.RowIsValid(0));
@@ -7390,7 +7390,7 @@ TEST_F(ColumnReaderTest, ScanCountDictFsstNulls) {
   auto state = cs->InitScan(r.Ctx());
   duckdb::Vector result{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
   cs->ScanCount(state, result, 4, /*result_offset=*/0);
-  result.Flatten(4);
+  result.Flatten();
   const auto& rv = duckdb::FlatVector::Validity(result);
   EXPECT_TRUE(rv.RowIsValid(0)) << "scancount row 0";
   EXPECT_FALSE(rv.RowIsValid(1)) << "scancount row 1";
@@ -7686,7 +7686,7 @@ TEST_F(ColumnReaderTest, VectorColumnForcedUncompressed) {
       std::min<duckdb::idx_t>(kRows - pos, STANDARD_VECTOR_SIZE);
     duckdb::Vector result{vtype, STANDARD_VECTOR_SIZE};
     cv->Scan(state, result, take);
-    result.Flatten(take);
+    result.Flatten();
     const auto& child_out = duckdb::ArrayVector::GetChild(result);
     const auto* cd = duckdb::FlatVector::GetData<float>(child_out);
     for (duckdb::idx_t k = 0; k < take; ++k) {

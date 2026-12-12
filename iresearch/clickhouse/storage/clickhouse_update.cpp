@@ -161,7 +161,7 @@ SourceResultType ClickHouseUpdate::GetDataInternal(ExecutionContext &context, Da
                                                    OperatorSourceInput &input) const {
 	auto &gstate = sink_state->Cast<ClickHouseUpdateGlobalState>();
 	chunk.SetChildCardinality(1);
-	chunk.SetValue(0, 0, Value::BIGINT(gstate.update_count));
+	chunk.data[0].SetValue(0, Value::BIGINT(gstate.update_count));
 	return SourceResultType::FINISHED;
 }
 

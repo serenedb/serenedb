@@ -942,7 +942,7 @@ duckdb::idx_t EmitReadyBatch(duckdb::ClientContext&, ScanGlobalState& g,
     SDB_IF_FAILURE("SearchPkFetchFault") {
       THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
     }
-    batch.pk->Flatten(batch.count);
+    batch.pk->Flatten();
     f.pk_column = batch.pk;
   }
   WriteChunkOffsets(f, g, batch.seg, batch.docs, output);

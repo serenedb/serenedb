@@ -38,12 +38,13 @@ static bool DateTimestampComparisonIsInvertible(ClientContext &context, BoundFun
 		    context, std::move(BoundCastExpression::ChildMutable(cast_expression)), Value::BOOLEAN(true));
 		return true;
 	case ExpressionType::COMPARE_DISTINCT_FROM:
-		// d IS DISTINCT FROM T     -> true
-		replacement = make_uniq<BoundConstantExpression>(Value::BOOLEAN(true));
-		return true;
 	case ExpressionType::COMPARE_NOT_DISTINCT_FROM:
+		if (BoundCastExpression::Child(cast_expression).IsVolatile()) {
+			return false;
+		}
+		// d IS DISTINCT FROM T     -> true
 		// d IS NOT DISTINCT FROM T -> false
-		replacement = make_uniq<BoundConstantExpression>(Value::BOOLEAN(false));
+		replacement = make_uniq<BoundConstantExpression>(Value::BOOLEAN(op == ExpressionType::COMPARE_DISTINCT_FROM));
 		return true;
 	default:
 		break;

@@ -272,12 +272,15 @@ unique_ptr<Expression> EnumCompareSimplificationRule::Apply(LogicalOperator &op,
 		switch (expr.GetExpressionType()) {
 		case ExpressionType::COMPARE_EQUAL:
 			return rewriter.ConstantOrNull(GetContext(), std::move(cmp_children[0]), Value::BOOLEAN(false));
-		case ExpressionType::COMPARE_NOT_DISTINCT_FROM:
-			return make_uniq<BoundConstantExpression>(Value::BOOLEAN(false));
 		case ExpressionType::COMPARE_NOTEQUAL:
 			return rewriter.ConstantOrNull(GetContext(), std::move(cmp_children[0]), Value::BOOLEAN(true));
+		case ExpressionType::COMPARE_NOT_DISTINCT_FROM:
 		case ExpressionType::COMPARE_DISTINCT_FROM:
-			return make_uniq<BoundConstantExpression>(Value::BOOLEAN(true));
+			if (enum_expr.IsVolatile()) {
+				return nullptr;
+			}
+			return make_uniq<BoundConstantExpression>(
+			    Value::BOOLEAN(expr.GetExpressionType() == ExpressionType::COMPARE_DISTINCT_FROM));
 		default:
 			break;
 		}

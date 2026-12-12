@@ -95,7 +95,7 @@ IVFIndex(
 # "ivf (metric = 'l2', quant = 'sq8', compression = false)"
 ```
 
-Option combinations are validated by the database at `CREATE INDEX` time, not in Python, so an invalid pairing surfaces as a SereneDB error. `partial_indexes` is the exception -- the integration does not build [partial indexes](../../sql/statements/create_index/inverted.md#partial-indexes), so a non-empty value raises immediately. A `rabitq_bits` that differs from `nb_bits` raises `ValueError` too, because both set the same option.
+Option combinations are validated by the database at `CREATE INDEX` time, not in Python, so an invalid pairing surfaces as a SereneDB error. `partial_indexes` is the exception -- the integration does not build [partial indexes](../../reference/sql/statements/create-index.md#partial-indexes), so a non-empty value raises immediately. A `rabitq_bits` that differs from `nb_bits` raises `ValueError` too, because both set the same option.
 
 `get_index_metric()` returns the metric string the current `distance_strategy` implies.
 

@@ -131,7 +131,7 @@ A query that needs more memory than the limit fails. The error tells how much me
 
 <SqlLogicTest id="reference/settings/memory_limit_exceeded" />
 
-If the operating system stops the server for using too much memory, set the limit lower, such as to 50% or 60% of the machine's memory. [Out-of-memory issues](../cookbook/performance/oom.md) lists more ways to avoid such errors.
+If the operating system stops the server for using too much memory, set the limit lower, such as to 50% or 60% of the machine's memory. [Out-of-memory issues](../analytics/performance/memory.md) lists more ways to avoid such errors.
 
 `operator_memory_limit` caps the memory of the sorts and hash tables of each query in a session.
 
@@ -151,7 +151,7 @@ Data of queries and rows of temporary tables that do not fit in memory go to `te
 
 ## Profiling
 
-A profile shows how long each part of a query takes. Without `profiling_output`, the server prints profiles to the standard error of the `serened` process, and the client receives nothing. [`EXPLAIN ANALYZE`](../sql/statements/profiling.md) returns the profile of one query to the client.
+A profile shows how long each part of a query takes. Without `profiling_output`, the server prints profiles to the standard error of the `serened` process, and the client receives nothing. [`EXPLAIN ANALYZE`](../analytics/performance/query-plans.md) returns the profile of one query to the client.
 
 ### Enable profiling
 
@@ -250,7 +250,7 @@ Where `NULL` values sort can also depend on the direction. With `nulls_last_on_a
 
 ## EXPLAIN output
 
-`explain_output` sets the plans [`EXPLAIN`](../sql/statements/profiling.md) shows. `physical_only`, the default, shows the physical plan, `optimized_only` the optimized logical plan, and `all` every plan:
+`explain_output` sets the plans [`EXPLAIN`](../analytics/performance/query-plans.md) shows. `physical_only`, the default, shows the physical plan, `optimized_only` the optimized logical plan, and `all` every plan:
 
 <SqlLogicTest id="reference/settings/explain_output" />
 
@@ -340,7 +340,7 @@ A table compresses its text columns in segments of about twice its block size.
 | PRAGMA | Table function or view | What it does |
 | --- | --- | --- |
 | `PRAGMA database_list` | `pragma_database_list` | Lists the databases with their oids and the folders that hold their tables. |
-| `PRAGMA show_databases` |  | Lists the databases, the same as [`SHOW DATABASES`](../sql/statements/show.md#show-databases). |
+| `PRAGMA show_databases` |  | Lists the databases, the same as [`SHOW DATABASES`](./sql/statements/show.md#show-databases). |
 | `PRAGMA show_tables` |  | Lists the tables and views of the current schema. |
 | `PRAGMA show_tables_expanded` |  | Lists the tables and views of every schema with their columns and types. |
 | `PRAGMA table_info('name')` | `pragma_table_info('name')` | Lists the columns of a table or view. |
@@ -353,7 +353,7 @@ A table compresses its text columns in segments of about twice its block size.
 | `PRAGMA user_agent` | `pragma_user_agent()` | Returns the user agent of the server's HTTP requests, in the form `serenedb/<release>(<platform>) cpp`. |
 | `PRAGMA import_database('path')` |  | The same as [`IMPORT DATABASE 'path'`](./sql/statements/export-import-database.md). |
 | `PRAGMA copy_database('from', 'to')` |  | The same as [`COPY FROM DATABASE from TO to`](./sql/statements/copy.md#copy-from-database--to). |
-| `PRAGMA add_parquet_key('name', 'key')` |  | Adds a named key for [Parquet encryption](../data_import_and_export/parquet/encryption.md). |
+| `PRAGMA add_parquet_key('name', 'key')` |  | Adds a named key for [Parquet encryption](../data/formats/parquet-metadata-and-encryption.md). |
 | `PRAGMA tpch(n)` |  | Runs TPC-H query `n` on the tables `dbgen` created. |
 | `PRAGMA tpcds(n)` |  | Runs TPC-DS query `n` on the tables `dsdgen` created. |
 | `PRAGMA enable_profiling` |  | Turns profiling on, in the format `enable_profiling` named last: `query_tree` by default. |
@@ -400,7 +400,7 @@ The same holds for `PRAGMA add_parquet_key`. `PRAGMA table_info`, `PRAGMA versio
 
 <SqlLogicTest id="reference/settings/pragma_show_tables" />
 
-`PRAGMA show_tables_expanded` lists the tables and views of every schema, with the names and types of their columns. [`DESCRIBE`](../sql/statements/describe.md) shows the columns of one table in more detail:
+`PRAGMA show_tables_expanded` lists the tables and views of every schema, with the names and types of their columns. [`DESCRIBE`](./sql/statements/describe.md) shows the columns of one table in more detail:
 
 <SqlLogicTest id="reference/settings/pragma_show_tables_expanded" />
 
@@ -610,7 +610,7 @@ Planning, join methods and the order of query results.
 | `partitioned_write_flush_threshold` | How many rows a thread of a write with `PARTITION_BY` collects before it writes them out. | `UBIGINT` | `SESSION` | `user` | `524288` |
 | `partitioned_write_max_open_files` | The most files a write with `PARTITION_BY` keeps open before it writes data out. | `UBIGINT` | `SESSION` | `user` | `100` |
 | `prefer_range_joins` | Uses range joins for join conditions that mix equality and range comparisons. | `BOOLEAN` | `SESSION` | `user` | `off` |
-| `preserve_insertion_order` | Whether the results of queries without `ORDER BY` keep the order of their input. Off, rows may come back in any order. A table returns its rows in the order it stores them either way; see [Order preservation](../compatibility/order_preservation.md#insertion-order). | `BOOLEAN` | `GLOBAL` | `user` | `off` |
+| `preserve_insertion_order` | Whether the results of queries without `ORDER BY` keep the order of their input. Off, rows may come back in any order. A table returns its rows in the order it stores them either way; see [Order preservation](./postgresql-compatibility/behavior-differences.md#insertion-order). | `BOOLEAN` | `GLOBAL` | `user` | `off` |
 | `read_ahead_depth` | How many scan jobs are prepared ahead of decoding. `-1` picks the number within a memory budget, and `0` turns read-ahead off. | `BIGINT` | `GLOBAL` | `superuser` | `-1` |
 | `sdb_job_max_depth` | The most job runs one chain of `EXECUTE JOB` calls may hold, where a job's body runs another job. A run that would go deeper fails. | `UINTEGER` | `GLOBAL` | `superuser` | `16` |
 | `standard_vector_size` | The number of rows the engine processes as one vector, fixed when the server is built. | `UBIGINT` | read-only | `superuser` | `2048` |

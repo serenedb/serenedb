@@ -26,4 +26,4 @@ Moreover, the `read_parquet` function itself can also be omitted thanks to the r
 
 <SqlLogicTest id="data/object-storage/http/example_005" />
 
-To send a token or other headers with the request, create an [`http` secret](../../configuration/secrets_manager.md#http-secrets).
+To send a token or other headers with the request, create an [`http` secret](./credentials.md#http-secrets).

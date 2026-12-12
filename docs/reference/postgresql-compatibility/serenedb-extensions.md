@@ -15,23 +15,23 @@ On top of standard PostgreSQL syntax, SereneDB offers several SQL extensions and
 
 -   Creating tables and inserting data:
     -   [`CREATE OR REPLACE TABLE`](../sql/statements/create-table.md#create-or-replace): avoid `DROP TABLE IF EXISTS` followed by `CREATE TABLE` in scripts.
-    -   [`CREATE OR REPLACE INDEX`](../../sql/statements/create_index/index.md#create-or-replace-index): avoid `DROP INDEX IF EXISTS` followed by `CREATE INDEX` in scripts.
+    -   [`CREATE OR REPLACE INDEX`](../sql/statements/create-index.md#create-or-replace-index): avoid `DROP INDEX IF EXISTS` followed by `CREATE INDEX` in scripts.
     -   [`CREATE TABLE ... AS SELECT` (CTAS)](../sql/statements/create-table.md#create-table--as-select-ctas): create a new table from the output of a table without manually defining a schema.
     -   [`INSERT INTO ... BY NAME`](../sql/statements/insert.md#insert-into--by-name): this variant of the `INSERT` statement allows using column names instead of positions.
     -   [`INSERT OR IGNORE INTO ...`](../sql/statements/insert.md#insert-or-ignore-into): insert the rows that do not result in a conflict due to `UNIQUE` or `PRIMARY KEY` constraints.
     -   [`INSERT OR REPLACE INTO ...`](../sql/statements/insert.md#insert-or-replace-into): insert the rows that do not result in a conflict due to `UNIQUE` or `PRIMARY KEY` constraints. For those that result in a conflict, replace the columns of the existing row to the new values of the to-be-inserted row.
 -   Describing tables and computing statistics:
-    -   [`DESCRIBE`](../../cookbook/meta/describe.md): provides a succinct summary of the schema of a table or query.
-    -   [`SUMMARIZE`](../../cookbook/meta/summarize.md): returns summary statistics for a table or query.
+    -   [`DESCRIBE`](../sql/statements/describe.md): provides a succinct summary of the schema of a table or query.
+    -   [`SUMMARIZE`](../sql/statements/summarize.md): returns summary statistics for a table or query.
 -   Making SQL clauses more compact and readable:
     -   [`FROM`-first syntax with an optional `SELECT` clause](../sql/select/joins.md#from-first-syntax): SereneDB allows queries in the form of `FROM tbl` which selects all columns (performing a `SELECT *` statement).
-    -   [`GROUP BY ALL`](../../sql/query_syntax/groupby/index.md#group-by-all): omit the group-by columns by inferring them from the list of attributes in the `SELECT` clause.
-    -   [`ORDER BY ALL`](../../sql/query_syntax/orderby/index.md#order-by-all): shorthand to order on all columns (e.g., to ensure deterministic results).
+    -   [`GROUP BY ALL`](../sql/select/index.md#group-by-all): omit the group-by columns by inferring them from the list of attributes in the `SELECT` clause.
+    -   [`ORDER BY ALL`](../sql/select/index.md#order-by-all): shorthand to order on all columns (e.g., to ensure deterministic results).
     -   [`SELECT * EXCLUDE`](../sql/expressions/star.md#exclude-clause): the `EXCLUDE` option allows excluding specific columns from the `*` expression.
     -   [`SELECT * REPLACE`](../sql/expressions/star.md#replace-clause): the `REPLACE` option allows replacing specific columns with different expressions in a `*` expression.
     -   [`UNION BY NAME`](../sql/select/set-operations.md#union-all-by-name): perform the `UNION` operation along the names of columns (instead of relying on positions).
-    -   [Prefix aliases in the `SELECT` and `FROM` clauses](../../sql/query_syntax/select/index.md): write `x: 42` instead of `42 AS x` for improved readability.
-    -   [Specifying a percentage of the table size for the `LIMIT` clause](../../sql/query_syntax/limit/index.md): write `LIMIT 10%` to return 10% of the query results.
+    -   [Prefix aliases in the `SELECT` and `FROM` clauses](../sql/select/index.md): write `x: 42` instead of `42 AS x` for improved readability.
+    -   [Specifying a percentage of the table size for the `LIMIT` clause](../sql/select/index.md): write `LIMIT 10%` to return 10% of the query results.
 -   Transforming tables:
     -   [`PIVOT`](../sql/statements/pivot.md) to turn long tables to wide tables.
     -   [`UNPIVOT`](../sql/statements/unpivot.md) to turn wide tables to long tables.
@@ -48,7 +48,7 @@ On top of standard PostgreSQL syntax, SereneDB offers several SQL extensions and
     -   with lambda functions
 -   Reusable column aliases (also known as “lateral column aliases”), e.g.: `SELECT i + 1 AS j, j + 2 AS k FROM range(0, 3) t(i)`
 -   Advanced aggregation features for analytical (OLAP) queries:
-    -   [`FILTER` clause](../../sql/query_syntax/filter/index.md)
+    -   [`FILTER` clause](../sql/select/index.md)
     -   [`GROUPING SETS`, `GROUP BY CUBE`, `GROUP BY ROLLUP` clauses](../sql/select/grouping-sets.md)
 -   [`count()` shorthand](../sql/functions/aggregates.md) for `count(*)`
 -   [`IN` operator for lists and maps](../sql/expressions/operators.md#in-with-a-list-value)
@@ -56,12 +56,12 @@ On top of standard PostgreSQL syntax, SereneDB offers several SQL extensions and
 -   [Specifying column names in the `JOIN` clause](../sql/select/joins.md#shorthands-in-the-join-clause)
 -   [Using `VALUES` in the `JOIN` clause](../sql/select/joins.md#shorthands-in-the-join-clause)
 -   [Using `VALUES` in the anchor part of common table expressions](../sql/select/with.md#using-values)
--   [`SWITCH` statements as syntactic sugar for the `CASE` expression](../../sql/expressions/case/index.md#switch-expression)
+-   [`SWITCH` statements as syntactic sugar for the `CASE` expression](../sql/expressions/conditional.md#switch-expression)
 
 ## Literals and Identifiers
 
 -   [Output columns of subqueries, CTEs and views that match in any case](../sql/identifiers-and-keywords.md#case-sensitivity-of-identifiers)
--   [Underscores as digit separators in numeric literals](../../sql/data_types/literal_types.md#underscores-in-numeric-literals)
+-   [Underscores as digit separators in numeric literals](../sql/types/index.md#underscores-in-numeric-literals)
 
 ## Data Types
 
@@ -70,21 +70,21 @@ On top of standard PostgreSQL syntax, SereneDB offers several SQL extensions and
 
 ## Data Import
 
--   [Auto-detecting the headers and schema of CSV files](../../data_import_and_export/csv/auto_detection.md)
--   Directly querying [CSV files](../../data_import_and_export/csv/overview.md) and [Parquet files](../../data/formats/parquet.md)
--   [Filename expansion (globbing)](../../sql/functions/pattern_matching/index.md#globbing), e.g.: `FROM 'my-data/part-*.parquet'`
+-   [Auto-detecting the headers and schema of CSV files](../../data/formats/csv-detection-and-errors.md)
+-   Directly querying [CSV files](../../data/formats/csv.md) and [Parquet files](../../data/formats/parquet.md)
+-   [Filename expansion (globbing)](../sql/functions/pattern-matching.md#globbing), e.g.: `FROM 'my-data/part-*.parquet'`
 
 ## Functions and Expressions
 
--   [Dot operator for function chaining](../../sql/functions/index.md#function-chaining-via-the-dot-operator): `SELECT ('hello').upper()`
+-   [Dot operator for function chaining](../sql/functions/index.md#function-chaining-via-the-dot-operator): `SELECT ('hello').upper()`
 -   String formatters: the [`format()` function with the `fmt` syntax](../sql/functions/text.md#format-syntax) and the [`printf()` function](../sql/functions/text.md#printf-syntax)
 -   List comprehensions
--   [List slicing](../../sql/data_types/list.md) and indexing from the back (`[-1]`)
+-   [List slicing](../sql/types/arrays-and-lists.md) and indexing from the back (`[-1]`)
 -   [String slicing](../sql/functions/text.md)
--   [`STRUCT.*` notation](../../sql/data_types/struct.md)
--   [Creating `LIST` using square brackets](../../sql/data_types/list.md#creating-lists)
--   [Simple `LIST` and `STRUCT` creation](../../sql/data_types/list.md#creating-lists)
--   [Updating the schema of `STRUCT`s](../../sql/data_types/struct.md#updating-the-schema)
+-   [`STRUCT.*` notation](../sql/types/struct-and-row.md)
+-   [Creating `LIST` using square brackets](../sql/types/arrays-and-lists.md#creating-lists)
+-   [Simple `LIST` and `STRUCT` creation](../sql/types/arrays-and-lists.md#creating-lists)
+-   [Updating the schema of `STRUCT`s](../sql/types/struct-and-row.md#updating-the-schema)
 
 ## Join Types
 
@@ -94,7 +94,7 @@ On top of standard PostgreSQL syntax, SereneDB offers several SQL extensions and
 
 ## Trailing Commas
 
-SereneDB allows [trailing commas](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Trailing_commas), both when listing entities (e.g., column and table names) and when constructing [`LIST` items](../../sql/data_types/list.md#creating-lists). For example, the following query works:
+SereneDB allows [trailing commas](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Trailing_commas), both when listing entities (e.g., column and table names) and when constructing [`LIST` items](../sql/types/arrays-and-lists.md#creating-lists). For example, the following query works:
 
 <SqlLogicTest id="sql/dialect/sql_extensions/example_001" />
 

@@ -63,7 +63,7 @@ You can also keep the `NULL` values out of the subquery with `WHERE customer_id 
 
 ## Replace NULL with coalesce and ifnull {#coalesce}
 
-[`coalesce`](../../../sql/functions/utility.md#coalesceexpr-) takes any number of values and returns the first one that isn't `NULL`. When all of them are `NULL`, it returns `NULL`:
+[`coalesce`](../functions/utility.md#coalesceexpr-) takes any number of values and returns the first one that isn't `NULL`. When all of them are `NULL`, it returns `NULL`:
 
 <SqlLogicTest id="reference/sql/types/nulls/coalesce" />
 
@@ -73,7 +73,7 @@ All values of `coalesce` need a common type. Cast a number to `TEXT` to replace 
 
 <SqlLogicTest id="reference/sql/types/nulls/coalesce_types" />
 
-[`nullif(a, b)`](../../../sql/functions/utility.md#nullifa-b) turns a value into `NULL`. It returns `NULL` when `a` equals `b`, and `a` otherwise. Use it to store an empty string as `NULL`:
+[`nullif(a, b)`](../functions/utility.md#nullifa-b) turns a value into `NULL`. It returns `NULL` when `a` equals `b`, and `a` otherwise. Use it to store an empty string as `NULL`:
 
 <SqlLogicTest id="reference/sql/types/nulls/nullif" />
 
@@ -87,7 +87,7 @@ Most functions and operators return `NULL` when one of their arguments is `NULL`
 
 <SqlLogicTest id="reference/sql/types/nulls/functions" />
 
-[`num_nulls`](../../../sql/functions/utility.md#num_nullsvalue-) returns how many of its arguments are `NULL`.
+[`num_nulls`](../functions/utility.md#num_nullsvalue-) returns how many of its arguments are `NULL`.
 
 ## NULL in aggregate functions {#null-and-aggregate-functions}
 
@@ -104,15 +104,15 @@ Some functions don't ignore `NULL`:
 - `array_agg` and `list` put it into the list. `json_agg` writes it as `null`.
 - `first`, also called `arbitrary`, and `last` return the value of one row, which can be `NULL`.
 
-Leave the `NULL` values out with a [`FILTER` clause](../../../sql/query_syntax/filter/index.md), or use `any_value`, which returns the first value that isn't `NULL`:
+Leave the `NULL` values out with a [`FILTER` clause](../select/index.md), or use `any_value`, which returns the first value that isn't `NULL`:
 
 <SqlLogicTest id="reference/sql/types/nulls/aggregates_with_null" />
 
-Some [window functions](../functions/window.md#nulls), such as `lag` and `last_value`, skip `NULL` values with `IGNORE NULLS`. [`SUMMARIZE`](../../../sql/statements/summarize.md) shows the percentage of `NULL` values in each column of a table.
+Some [window functions](../functions/window.md#nulls), such as `lag` and `last_value`, skip `NULL` values with `IGNORE NULLS`. [`SUMMARIZE`](../statements/summarize.md) shows the percentage of `NULL` values in each column of a table.
 
 ## NULL in ORDER BY, GROUP BY and DISTINCT {#sort-and-group}
 
-`ORDER BY` puts `NULL` values last, with `ASC` and with `DESC`. PostgreSQL puts them first with `DESC`. `NULLS FIRST` and `NULLS LAST` set the position in a query, and the setting [`default_null_order`](../../../sql/query_syntax/orderby/index.md#null-order-modifier) changes the default:
+`ORDER BY` puts `NULL` values last, with `ASC` and with `DESC`. PostgreSQL puts them first with `DESC`. `NULLS FIRST` and `NULLS LAST` set the position in a query, and the setting [`default_null_order`](../select/index.md#null-order-modifier) changes the default:
 
 <SqlLogicTest id="reference/sql/types/nulls/sort_order" />
 

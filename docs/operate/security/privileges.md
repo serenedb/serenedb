@@ -173,7 +173,7 @@ Reading server files and URLs requires a superuser or a member of `pg_read_serve
 
 The `save_location` of `enable_profiling` sets the `profiling_output` parameter, which only superusers may change.
 
-A function reads with the [secrets](../../configuration/secrets_manager.md#who-uses-secrets) of the Secrets Manager only for a superuser.
+A function reads with the [secrets](../../data/object-storage/credentials.md#who-uses-secrets) of the Secrets Manager only for a superuser.
 
 ## Superuser-only operations
 

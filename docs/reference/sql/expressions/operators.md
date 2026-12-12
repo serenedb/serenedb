@@ -46,7 +46,7 @@ Two values of different types are cast to a common type before they are compared
 
 <SqlLogicTest id="reference/sql/expressions/operators/mixed_types" />
 
-Comparison operators have no strict mode that rejects values of different types. A [macro](../statements/create-macro.md) can check the types with [`typeof`](../../../sql/functions/utility.md#typeofexpression) before it compares the values:
+Comparison operators have no strict mode that rejects values of different types. A [macro](../statements/create-macro.md) can check the types with [`typeof`](../functions/utility.md#typeofexpression) before it compares the values:
 
 <SqlLogicTest id="reference/sql/expressions/operators/strict_types" />
 
@@ -233,7 +233,7 @@ Operators that work on one kind of value are described with it:
 
 - arithmetic, such as `+` and `%`: [Numeric functions](../functions/numeric.md#numeric-operators)
 - text concatenation with `||`: [Text functions](../functions/text.md)
-- pattern matching with `LIKE` and `SIMILAR TO`: [Pattern matching](../../../sql/functions/pattern_matching/index.md)
-- lists, such as `@>` and `&&`: [List functions](../../../sql/functions/list.md)
-- JSON access with `->` and `->>`: [JSON functions](../../../data_import_and_export/json/json_functions.md)
+- pattern matching with `LIKE` and `SIMILAR TO`: [Pattern matching](../functions/pattern-matching.md)
+- lists, such as `@>` and `&&`: [List functions](../functions/lists-and-arrays.md)
+- JSON access with `->` and `->>`: [JSON functions](../functions/json.md)
 - full-text search with `@@`: [Full-text search](../functions/search/full-text.md)

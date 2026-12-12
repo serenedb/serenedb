@@ -393,4 +393,4 @@ Because `name` is also full-text indexed in the same index, you can pair a lexic
 - [Vector Search](../../../search/vector-search.md): IVF indexing and the `<->` operator
 - [Hybrid Search](../../../search/hybrid-search.md): combine full-text filters with vector ranking
 - [CREATE SECRET](../statements/create-secret.md): configure the provider
-- [Secrets Manager](../../../configuration/secrets_manager.md): secret types and scopes
+- [Secrets Manager](../../../data/object-storage/credentials.md): secret types and scopes

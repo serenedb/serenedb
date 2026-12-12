@@ -213,4 +213,4 @@ A growing `num_failed_*` or a climbing `avg_consolidation_time_ms` are signs tha
 
 - [Inverted Index](./index.md) · [Ranking](./relevance.md)
 - [`VACUUM`](../reference/sql/statements/vacuum.md) -- full statement reference
-- [`CREATE INDEX ... USING inverted`](../sql/statements/create_index/inverted.md) -- index `WITH` options
+- [`CREATE INDEX ... USING inverted`](../reference/sql/statements/create-index.md) -- index `WITH` options

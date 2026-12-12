@@ -79,7 +79,7 @@ Use the `FROM`-first syntax with `WHERE` clause and aggregation:
 
 ### Table Functions
 
-Some functions in SereneDB return entire tables rather than individual values. These functions are accordingly called _table functions_ and can be used with a `FROM` clause like regular table references. Examples include [`read_csv`](../../../data_import_and_export/csv/overview.md#csv-functions), [`read_parquet`](../../../data/formats/parquet.md#read_parquet-function), [`range`](../../../sql/functions/list.md#rangestart-stop-step), [`generate_series`](../../../sql/functions/list.md#generate_seriesstart-stop-step), [`repeat`](../../../sql/functions/utility.md#repeat_rowvarargs-num_rows), [`unnest`](./unnest.md), and [`glob`](../../../sql/functions/utility.md#globsearch_path) (note that some of the examples here can be used as both scalar and table functions).
+Some functions in SereneDB return entire tables rather than individual values. These functions are accordingly called _table functions_ and can be used with a `FROM` clause like regular table references. Examples include [`read_csv`](../../../data/formats/csv.md#read-a-csv-file), [`read_parquet`](../../../data/formats/parquet.md#read_parquet-function), [`range`](../functions/lists-and-arrays.md#rangestart-stop-step), [`generate_series`](../functions/lists-and-arrays.md#generate_seriesstart-stop-step), [`repeat`](../functions/utility.md#repeat_rowvarargs-num_rows), [`unnest`](./unnest.md), and [`glob`](../functions/utility.md#globsearch_path) (note that some of the examples here can be used as both scalar and table functions).
 
 For example,
 
@@ -255,7 +255,7 @@ for (i = 0; i < n; i++) {
 }
 ```
 
-It is difficult to express this in standard SQL because relational tables are not ordered, but imported tables such as data frames or disk files (like [CSVs](../../../data_import_and_export/csv/overview.md) or [Parquet files](../../../data/formats/parquet.md)) do have a natural ordering.
+It is difficult to express this in standard SQL because relational tables are not ordered, but imported tables such as data frames or disk files (like [CSVs](../../../data/formats/csv.md) or [Parquet files](../../../data/formats/parquet.md)) do have a natural ordering.
 
 Connecting them using this ordering is called a _positional join:_
 

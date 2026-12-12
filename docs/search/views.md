@@ -236,4 +236,4 @@ Between refreshes a view-backed index is a **static snapshot**: its postings are
 
 - [Indexing External Data](./files-and-data-lakes.md) — Parquet/CSV/JSON on disk or S3, and attached PostgreSQL/ClickHouse; the real payoff of an index over a view
 - [Inverted Index](./index.md) — creating an index · [Full-Text Search](./full-text-search.md)
-- [CREATE INDEX … USING inverted](../sql/statements/create_index/inverted.md)
+- [CREATE INDEX … USING inverted](../reference/sql/statements/create-index.md)

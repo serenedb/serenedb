@@ -124,7 +124,7 @@ Add a new column with name `l` to the table integers, it will be filled with the
 
 The `ADD [COLUMN]` clause can be used to add a new column of a specified type to a table. The new column will be filled with the specified default value, or `NULL` if none is specified. Besides `DEFAULT`, the new column can declare `UNIQUE` or `PRIMARY KEY`, and the constraint is enforced from the start. A `PRIMARY KEY` is also checked against the rows already in the table, which all get the default value: adding `id INT DEFAULT 5 PRIMARY KEY` to a table of two rows fails because the key contains duplicates. An inline `CHECK` constraint and a named constraint (`CONSTRAINT ⟨name⟩ UNIQUE`) are not supported; add them with [`ADD CONSTRAINT`](#add-constraint), and `NOT NULL` with `ALTER COLUMN ... SET NOT NULL`, in a separate `ALTER TABLE` step.
 
-A [serial column](../../../sql/data_types/index.md#general-purpose-data-types) gets a sequence of its own, every row already in the table gets a number from it, and new rows continue from there:
+A [serial column](../types/index.md#general-purpose-data-types) gets a sequence of its own, every row already in the table gets a number from it, and new rows continue from there:
 
 <SqlLogicTest id="reference/sql/statements/alter-table/add_column_serial" />
 
@@ -162,7 +162,7 @@ The `[SET [DATA]] TYPE` clause changes the type of a column in a table. Any data
 
 ### Handling Structs
 
-There are two options to change the sub-schema of a [`STRUCT`](../../../sql/data_types/struct.md)-typed column.
+There are two options to change the sub-schema of a [`STRUCT`](../types/struct-and-row.md)-typed column.
 
 #### `ALTER TABLE` with `struct_insert`
 
@@ -172,7 +172,7 @@ You can add fields to a `STRUCT` column with `ALTER TABLE`: give the new struct 
 
 #### `ALTER TABLE` with `ADD COLUMN` / `DROP COLUMN` / `RENAME COLUMN`
 
-SereneDB `ALTER TABLE` supports the [`ADD COLUMN`, `DROP COLUMN` and `RENAME COLUMN` clauses](../../../sql/data_types/struct.md#updating-the-schema) to update the sub-schema of a `STRUCT`.
+SereneDB `ALTER TABLE` supports the [`ADD COLUMN`, `DROP COLUMN` and `RENAME COLUMN` clauses](../types/struct-and-row.md#updating-the-schema) to update the sub-schema of a `STRUCT`.
 
 ## `SET` / `DROP DEFAULT`
 
@@ -258,4 +258,4 @@ Renaming the table or a column, `ALTER COLUMN SET DEFAULT` / `DROP DEFAULT`, `DR
 
 Every row written is checked against the `NOT NULL` and `CHECK` constraints. `SET NOT NULL` and adding a `CHECK` constraint fail if a row of the table violates the new constraint.
 
-`ADD COLUMN`, `DROP COLUMN`, `ALTER COLUMN TYPE`, `SET NOT NULL`, adding a `CHECK`, `UNIQUE`, `PRIMARY KEY` or `FOREIGN KEY` constraint and dropping a `UNIQUE`, `PRIMARY KEY` or `FOREIGN KEY` constraint don't wait for the other transactions that wrote to the table; they wait only for a commit of the table that is already under way. Another transaction that wrote to the table fails at `COMMIT` with `table "<name>" was altered by a concurrent transaction` (SQLSTATE `40001`), unless the `ALTER TABLE` rolled back first; retry the transaction. While such an `ALTER TABLE` is uncommitted, and in transactions whose snapshot predates its commit, `INSERT` and `UPDATE` of the table fail with the same error. An `ALTER TABLE` holds the table until its transaction ends, like a change of its indexes; see [Concurrent changes](../../../sql/statements/create_index/inverted.md#concurrent-changes). An `ALTER TABLE` that rewrites the table waits for the table's running compactions and holds off new ones the way `CREATE INDEX` does.
+`ADD COLUMN`, `DROP COLUMN`, `ALTER COLUMN TYPE`, `SET NOT NULL`, adding a `CHECK`, `UNIQUE`, `PRIMARY KEY` or `FOREIGN KEY` constraint and dropping a `UNIQUE`, `PRIMARY KEY` or `FOREIGN KEY` constraint don't wait for the other transactions that wrote to the table; they wait only for a commit of the table that is already under way. Another transaction that wrote to the table fails at `COMMIT` with `table "<name>" was altered by a concurrent transaction` (SQLSTATE `40001`), unless the `ALTER TABLE` rolled back first; retry the transaction. While such an `ALTER TABLE` is uncommitted, and in transactions whose snapshot predates its commit, `INSERT` and `UPDATE` of the table fail with the same error. An `ALTER TABLE` holds the table until its transaction ends, like a change of its indexes; see [Concurrent changes](./create-index.md#concurrent-changes). An `ALTER TABLE` that rewrites the table waits for the table's running compactions and holds off new ones the way `CREATE INDEX` does.

@@ -17,8 +17,7 @@ import useBaseUrl from "@docusaurus/useBaseUrl";
 
 <!-- markdownlint-disable MD001 -->
 
-SereneDB supports [window functions](https://en.wikipedia.org/wiki/Window_function_%28SQL%29), which can use multiple rows to calculate a value for each row.
-Window functions are [blocking operators](../../../cookbook/performance/how_to_tune_workloads.md#blocking-operators), i.e., they require their entire input to be buffered, making them one of the most memory-intensive operators in SQL.
+SereneDB supports [window functions](https://en.wikipedia.org/wiki/Window_function_%28SQL%29), which can use multiple rows to calculate a value for each row. Window functions are [blocking operators](../../../analytics/performance/index.md#blocking-operators), i.e., they require their entire input to be buffered, making them one of the most memory-intensive operators in SQL.
 
 Window functions are available in SQL since [SQL:2003](https://en.wikipedia.org/wiki/SQL:2003) and are supported by major SQL database systems.
 
@@ -30,7 +29,7 @@ Generate a `row_number` column to enumerate rows:
 
 <DocCallout type="tip">
 
-If you only need a number for each row in a table, you can use the [`rowid` pseudocolumn](../../../sql/statements/select/index.md#row-ids).
+If you only need a number for each row in a table, you can use the [`rowid` pseudocolumn](../select/index.md#row-ids).
 
 </DocCallout>
 
@@ -54,7 +53,7 @@ Compute the percentage of the total `amount` of sales per `region` for each row:
 
 <RailroadDiagram source={RailroadSource} production="rrdiagram" />
 
-Window functions can only be used in the `SELECT` clause. To share `OVER` specifications between functions, use the statement's [`WINDOW` clause](../../../sql/query_syntax/window/index.md) and use the `OVER ⟨window_name⟩` syntax.
+Window functions can only be used in the `SELECT` clause. To share `OVER` specifications between functions, use the statement's [`WINDOW` clause](../select/window-and-qualify.md) and use the `OVER ⟨window_name⟩` syntax.
 
 ## General-Purpose Window Functions
 
@@ -210,7 +209,7 @@ The table below shows the available general window functions.
 
 ## Aggregate Window Functions
 
-All [aggregate functions](./aggregates.md) can be used in a windowing context, including the optional [`FILTER` clause](../../../sql/query_syntax/filter/index.md). The `first` and `last` aggregate functions are shadowed by the respective general-purpose window functions, with the minor consequence that the `FILTER` clause is not available for these but `IGNORE NULLS` is.
+All [aggregate functions](./aggregates.md) can be used in a windowing context, including the optional [`FILTER` clause](../select/index.md). The `first` and `last` aggregate functions are shadowed by the respective general-purpose window functions, with the minor consequence that the `FILTER` clause is not available for these but `IGNORE NULLS` is.
 
 ## DISTINCT Arguments
 
@@ -377,13 +376,11 @@ Multiple windows can be defined in the same `WINDOW` clause by comma-separating 
 
 <SqlLogicTest id="reference/sql/functions/window/example_016" />
 
-The queries above do not use a number of clauses commonly found in select statements, like
-`WHERE`, `GROUP BY`, etc. For more complex queries you can find where `WINDOW` clauses fall in
-the canonical order of the [`SELECT statement`](../../../sql/statements/select/index.md).
+The queries above do not use a number of clauses commonly found in select statements, like `WHERE`, `GROUP BY`, etc. For more complex queries you can find where `WINDOW` clauses fall in the canonical order of the [`SELECT statement`](../select/index.md).
 
 ### Filtering the Results of Window Functions Using `QUALIFY`
 
-Window functions are executed after the [`WHERE`](../../../sql/query_syntax/where/index.md) and [`HAVING`](../../../sql/query_syntax/having/index.md) clauses have been already evaluated, so it's not possible to use these clauses to filter the results of window functions The [`QUALIFY` clause](../../../sql/query_syntax/qualify/index.md) avoids the need for a subquery or [`WITH` clause](../select/with.md) to perform this filtering.
+Window functions are executed after the [`WHERE`](../select/index.md) and [`HAVING`](../select/index.md) clauses have been already evaluated, so it's not possible to use these clauses to filter the results of window functions The [`QUALIFY` clause](../select/window-and-qualify.md) avoids the need for a subquery or [`WITH` clause](../select/with.md) to perform this filtering.
 
 ### Box and Whisker Queries
 

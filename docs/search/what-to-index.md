@@ -10,7 +10,7 @@ split: headings
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 import DocCallout from "@site/src/components/DocCallout";
 
-Deciding *what* goes into an [inverted index](./index.md) -- which columns, whether to index a raw column or an expression over it, what to merely store for retrieval, and how big the result will be -- is the main modeling decision. This page covers those choices. For the exact `CREATE INDEX` grammar, see the [statement reference](../sql/statements/create_index/inverted.md).
+Deciding *what* goes into an [inverted index](./index.md) -- which columns, whether to index a raw column or an expression over it, what to merely store for retrieval, and how big the result will be -- is the main modeling decision. This page covers those choices. For the exact `CREATE INDEX` grammar, see the [statement reference](../reference/sql/statements/create-index.md).
 
 ## Indexed vs. `INCLUDE`d columns
 
@@ -87,7 +87,7 @@ The index only stores what you ask it to -- keep it lean:
 - **Feature flags** (`frequency`, `position`, `offset`, `norm`) each enlarge the index. Enable only what your queries need -- see [Text Analysis](./text-analysis.md#token-positions-and-feature-flags).
 - **`INCLUDE` codecs**: each `INCLUDE`d column can set a `compression` codec (`auto` by default); the codecs are listed in [Columnstore Storage & Compression](../data/compression.md#codecs).
 - **Vector columns**: the index kind (`ivf` or `hnsw`) decides how a search narrows -- an `ivf` index takes no sizing options (its number of clusters follows each segment's row count), `m` / `ef_construction` trade build time against query precision for an HNSW graph, and `quant` trades index size against recall (recoverable with `sdb_ann_rescore_width`) -- see [Vector Search](./vector-search.md).
-- **Partial indexes**: a `WHERE <predicate>` on `CREATE INDEX` keeps only matching rows in the index -- see [Partial indexes](../sql/statements/create_index/inverted.md#partial-indexes).
+- **Partial indexes**: a `WHERE <predicate>` on `CREATE INDEX` keeps only matching rows in the index -- see [Partial indexes](../reference/sql/statements/create-index.md#partial-indexes).
 - Prefer `INCLUDE` over post-hoc materialization for columns you routinely return.
 
 ## Limitations
@@ -97,6 +97,6 @@ Some column types cannot be searchable keys, and a column or expression takes at
 ## See also
 
 - [Inverted Index](./index.md) · [Text Analysis](./text-analysis.md)
-- [`CREATE INDEX ... USING inverted`](../sql/statements/create_index/inverted.md) -- full syntax
+- [`CREATE INDEX ... USING inverted`](../reference/sql/statements/create-index.md) -- full syntax
 - [`VARIANT` type](../reference/sql/types/variant.md) · [JSON type](../reference/sql/types/json.md)
 - [Indexing Views](./views.md) -- indexing expressions over external/view data

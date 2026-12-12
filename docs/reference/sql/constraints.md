@@ -18,7 +18,7 @@ In SQL, constraints can be specified for tables. Constraints enforce certain pro
 
 <DocCallout type="attention">
 
-`PRIMARY KEY`, `UNIQUE` and `FOREIGN KEY` constraints guarantee integrity and cost time on every load and update; most analytical tables are better off without them. See the [Performance Guide](../../cookbook/performance/schema.md#constraints) for when to declare them.
+`PRIMARY KEY`, `UNIQUE` and `FOREIGN KEY` constraints guarantee integrity and cost time on every load and update; most analytical tables are better off without them. See the [Performance Guide](../../analytics/performance/schema-and-indexes.md#constraints) for when to declare them.
 
 </DocCallout>
 

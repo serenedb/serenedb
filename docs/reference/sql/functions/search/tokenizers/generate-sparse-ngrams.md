@@ -99,4 +99,4 @@ Lowering `MAX_NGRAM_LENGTH` caps how long a gram can grow. Here the longer `lo w
 - [`generate_ngrams`](./generate-ngrams.md) — every n-gram in a length range, optionally anchored to the start or the end of the token
 - [`generate_wildcard_ngrams`](./generate-wildcard-ngrams.md) — `LIKE`-style pattern matching over the terms of a nested tokenizer
 - [CREATE TEXT SEARCH DICTIONARY](../../../statements/create-text-search-dictionary/index.md)
-- [CREATE INDEX](../../../../../sql/statements/create_index/index.md) — attach a dictionary to a column with an inverted index
+- [CREATE INDEX](../../../statements/create-index.md) — attach a dictionary to a column with an inverted index

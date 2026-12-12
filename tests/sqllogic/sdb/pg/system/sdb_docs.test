@@ -121,10 +121,10 @@ t	t	t
 
 connection docs database=postgres
 query
-SELECT (SELECT string_agg(path, ',') FROM sdb_docs.search('path:configuration\/limits.md', 5)) AS term,
+SELECT (SELECT string_agg(path, ',') FROM sdb_docs.search('path:reference\/limits.md', 5)) AS term,
        (SELECT string_agg(path, ',') FROM sdb_docs.search('path:"reference/sql/statements/create-table.md#CREATE_TABLE"', 5)) AS phrase,
        (SELECT count(*) FROM sdb_docs.search('path:sql', 5)) AS partial,
-       (SELECT bool_and(starts_with(path, 'configuration/')) FROM sdb_docs.search('path:configuration*', 500)) AS prefix;
+       (SELECT bool_and(starts_with(path, 'search/')) FROM sdb_docs.search('path:search*', 500)) AS prefix;
 ----
 term	phrase	partial	prefix
 reference/limits.md	reference/sql/statements/create-table.md#CREATE_TABLE	0	t
@@ -182,14 +182,14 @@ t	t
 
 connection docs database=postgres
 query
-SELECT count(*) > 3, bool_and(starts_with(path, 'sql/statements/create_table/')) FROM sdb_docs.docs WHERE starts_with(path, 'sql/statements/create_table/');
+SELECT count(*) > 3, bool_and(starts_with(path, 'reference/sql/statements/create-table.md')) FROM sdb_docs.docs WHERE starts_with(path, 'reference/sql/statements/create-table.md');
 ----
 ?column?	bool_and
 t	t
 
 connection docs database=postgres
 query
-SELECT count(*) > 3, count(*) FILTER (WHERE length(path) - length(replace(path, '#', '')) > 1) FROM sdb_docs.docs WHERE starts_with(path, 'sql/') AND depth <= 1;
+SELECT count(*) > 3, count(*) FILTER (WHERE length(path) - length(replace(path, '#', '')) > 1) FROM sdb_docs.docs WHERE starts_with(path, 'reference/sql/') AND depth <= 1;
 ----
 ?column?	count
 t	0
@@ -204,7 +204,7 @@ count	?column?
 connection docs database=postgres
 query
 SELECT (SELECT count(*) FROM sdb_docs.docs WHERE path IN ('reference/limits.md', 'search/inverted-index.md#Indexes', 'no/such/page.md')),
-       (SELECT count(*) FROM sdb_docs.docs WHERE path LIKE 'sql/statements/create_table/%') = (SELECT count(*) FROM sdb_docs.docs WHERE starts_with(path, 'sql/statements/create_table/'));
+       (SELECT count(*) FROM sdb_docs.docs WHERE path LIKE 'reference/sql/statements/create-table.md%') = (SELECT count(*) FROM sdb_docs.docs WHERE starts_with(path, 'reference/sql/statements/create-table.md'));
 ----
 count	?column?
 2	t

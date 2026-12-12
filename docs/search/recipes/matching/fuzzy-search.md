@@ -129,7 +129,7 @@ Both fuzzy functions work with `AND`, `OR` and other search predicates:
 
 ## See also
 
-- [CREATE INDEX](../../../sql/statements/create_index/index.md)
+- [CREATE INDEX](../../../reference/sql/statements/create-index.md)
 - [CREATE TEXT SEARCH DICTIONARY](../../../reference/sql/statements/create-text-search-dictionary/index.md)
 - [Phrase and Proximity Search](./phrases-and-proximity.md)
 - [Spell Correction](./spell-correction.md): correct the input before you query instead of matching fuzzily at query time

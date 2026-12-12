@@ -25,8 +25,8 @@ Beyond core compatibility, SereneDB's dialect adds a few deliberate behaviors an
 
 - [SQL Extensions](./serenedb-extensions.md) — dialect extensions such as `GROUP BY ALL`, `CREATE OR REPLACE TABLE` and `SELECT * EXCLUDE`.
 - [Identifiers and Keywords](../sql/identifiers-and-keywords.md) — quoting, case sensitivity and reserved keywords.
-- [Order Preservation](../../compatibility/order_preservation.md) — when and how insertion order is preserved.
-- [SQL Quirks](../../compatibility/sql_quirks.md) — idiosyncrasies worth knowing about.
+- [Order Preservation](./behavior-differences.md) — when and how insertion order is preserved.
+- [SQL Quirks](./behavior-differences.md) — idiosyncrasies worth knowing about.
 
 ## System Tables
 

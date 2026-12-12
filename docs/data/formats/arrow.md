@@ -53,13 +53,13 @@ Arrow IPC is the binary format of [Apache Arrow](https://arrow.apache.org/) for 
 
 ## Reading Arrow Files
 
-`read_arrow` reads a file, a list of files or the files that match a [glob](../../data_import_and_export/multiple_files/overview.md#glob-syntax) as one table. A file whose name ends in `.arrow` or `.arrows` can also be queried by its name, as in `SELECT * FROM 'fruit.arrow'`. Only the columns a query uses are decoded, and record batches compressed with `zstd` or `lz4` are decompressed as they are read. String and binary columns stored as views (`Utf8View`, `BinaryView`), as Polars writes them, read as `TEXT` and `BYTEA`. `read_arrow` takes these parameters:
+`read_arrow` reads a file, a list of files or the files that match a [glob](../many-files.md#glob-syntax) as one table. A file whose name ends in `.arrow` or `.arrows` can also be queried by its name, as in `SELECT * FROM 'fruit.arrow'`. Only the columns a query uses are decoded, and record batches compressed with `zstd` or `lz4` are decompressed as they are read. String and binary columns stored as views (`Utf8View`, `BinaryView`), as Polars writes them, read as `TEXT` and `BYTEA`. `read_arrow` takes these parameters:
 
 | Name                | Description                                                                                                                              | Type   | Default         |
 | :------------------ | :--------------------------------------------------------------------------------------------------------------------------------------- | :----- | :-------------- |
 | `filename`          | Whether to add a `filename` column with the file each row comes from.                                                                    | `BOOL` | `false`         |
-| `hive_partitioning` | Whether to interpret the path as a [Hive partitioned path](../../data_import_and_export/partitioning/hive_partitioning.md).                                        | `BOOL` | (auto-detected) |
-| `union_by_name`     | Whether to [unify the columns](../../data_import_and_export/multiple_files/combining_schemas.md) of files with different schemas by name, rather than by position. | `BOOL` | `false`         |
+| `hive_partitioning` | Whether to interpret the path as a [Hive partitioned path](../partitioned-files.md).                                        | `BOOL` | (auto-detected) |
+| `union_by_name`     | Whether to [unify the columns](../many-files.md) of files with different schemas by name, rather than by position. | `BOOL` | `false`         |
 | `utf8_validation` | What a text value that is not valid UTF-8 does: `strict` fails the read, `replace` writes `?` in place of each invalid byte sequence, `ignore` drops the invalid bytes. | `VARCHAR` | `strict` |
 
 Read two files with different columns, matching the columns by name:

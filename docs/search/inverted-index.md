@@ -30,7 +30,7 @@ Indexes are persisted on disk.
 
 ## `CREATE INDEX` and `DROP INDEX`
 
-Indexes are created with `CREATE INDEX` and removed with `DROP INDEX`. `CREATE INDEX` creates an inverted index, with or without `USING inverted`; `USING btree` creates one too, and any other access method fails, for example with `access method "gin" does not exist`. See [CREATE INDEX](../sql/statements/create_index/index.md) for the full statement reference and [the inverted index pages](./index.md) for the column dictionaries, `INCLUDE` columns and index options.
+Indexes are created with `CREATE INDEX` and removed with `DROP INDEX`. `CREATE INDEX` creates an inverted index, with or without `USING inverted`; `USING btree` creates one too, and any other access method fails, for example with `access method "gin" does not exist`. See [CREATE INDEX](../reference/sql/statements/create-index.md) for the full statement reference and [the inverted index pages](./index.md) for the column dictionaries, `INCLUDE` columns and index options.
 
 ### `CREATE INDEX`
 
@@ -42,6 +42,6 @@ Indexes are created with `CREATE INDEX` and removed with `DROP INDEX`. `CREATE I
 
 <DocCallout type="tip">
 
-Indexes have a strong effect on performance, slowing down loading and updates, but speeding up certain queries. Please consult the [Performance Guide](../cookbook/performance/indexing.md) for details.
+Indexes have a strong effect on performance, slowing down loading and updates, but speeding up certain queries. Please consult the [Performance Guide](../analytics/performance/schema-and-indexes.md) for details.
 
 </DocCallout>

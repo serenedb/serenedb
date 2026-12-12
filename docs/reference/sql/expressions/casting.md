@@ -29,7 +29,7 @@ A cast has one of these forms:
 - `TRY_CAST(value AS type)`, which returns `NULL` where the other forms fail
 - `type 'text'`, a type name before a string constant, which converts the constant
 
-`type` is a [data type](../../../sql/data_types/index.md) with its parameters, such as `INTEGER`, `DECIMAL(10, 2)` or `TEXT[]`. When the conversion succeeds, `CAST`, `::` and `TRY_CAST` give the same value:
+`type` is a [data type](../types/index.md) with its parameters, such as `INTEGER`, `DECIMAL(10, 2)` or `TEXT[]`. When the conversion succeeds, `CAST`, `::` and `TRY_CAST` give the same value:
 
 <SqlLogicTest id="reference/sql/expressions/casting/forms" />
 
@@ -55,7 +55,7 @@ In a list, each element that fails becomes `NULL`, and the other elements conver
 
 `TRY_CAST` also returns `NULL` when the two types have no cast between them.
 
-`TRY_CAST` covers only the conversion. An error in the expression it converts still fails the query. [`TRY`](../../../sql/expressions/try.md) returns `NULL` for an error anywhere in its expression:
+`TRY_CAST` covers only the conversion. An error in the expression it converts still fails the query. [`TRY`](./conditional.md) returns `NULL` for an error anywhere in its expression:
 
 <SqlLogicTest id="reference/sql/expressions/casting/try_cast_scope" />
 
@@ -188,7 +188,7 @@ A `TIMESTAMP` casts to `DATE` by dropping the time of day, and to `TIME` by drop
 
 <SqlLogicTest id="reference/sql/expressions/casting/between_dates" />
 
-Casts between `TIMESTAMPTZ` and the types without a time zone use the [`TimeZone`](../../../sql/data_types/timestamp.md#time-zones) setting of the session. A `TIMESTAMPTZ` becomes the local date and time in that zone, and a `TIMESTAMP` is read as a local time there:
+Casts between `TIMESTAMPTZ` and the types without a time zone use the [`TimeZone`](../types/date-and-time.md#time-zones) setting of the session. A `TIMESTAMPTZ` becomes the local date and time in that zone, and a `TIMESTAMP` is read as a local time there:
 
 <SqlLogicTest id="reference/sql/expressions/casting/time_zones" />
 
@@ -319,13 +319,13 @@ A function or an operator casts an argument of another type when this table has 
 
 <SqlLogicTest id="reference/sql/expressions/casting/widening" />
 
-An integer constant casts to every integer type that holds its value, so `1::SMALLINT + 1` is a `SMALLINT`. [Literal types](../../../sql/data_types/literal_types.md) gives the rules for integer and string constants.
+An integer constant casts to every integer type that holds its value, so `1::SMALLINT + 1` is a `SMALLINT`. [Literal types](../types/index.md) gives the rules for integer and string constants.
 
 Values of other types don't cast to `TEXT` on their own. Cast a number to `TEXT` to pass it to a text function:
 
 <SqlLogicTest id="reference/sql/expressions/casting/no_text" />
 
-[`can_cast_implicitly(value, model)`](../../../sql/functions/utility.md#can_cast_implicitlysource_value-target_value) returns whether the type of `value` casts on its own to the type of `model`:
+[`can_cast_implicitly(value, model)`](../functions/utility.md#can_cast_implicitlysource_value-target_value) returns whether the type of `value` casts on its own to the type of `model`:
 
 <SqlLogicTest id="reference/sql/expressions/casting/can_cast_implicitly" />
 

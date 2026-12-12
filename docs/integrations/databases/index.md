@@ -32,7 +32,7 @@ Create a `clickhouse_fdw` server or attach a ClickHouse database to query, join 
 
 ## Iceberg catalogs
 
-A server with `iceberg_fdw` opens an Iceberg REST catalog, and you query its tables as `server.namespace.table`. [Iceberg catalog authentication](../../configuration/iceberg_authentication.md) shows how to create such a server.
+A server with `iceberg_fdw` opens an Iceberg REST catalog, and you query its tables as `server.namespace.table`. [Iceberg catalog authentication](../../data/formats/iceberg.md) shows how to create such a server.
 
 ## SereneDB databases
 

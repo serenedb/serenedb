@@ -14,7 +14,7 @@ A value of the type `JSON` is a valid JSON document, such as an object, an array
 
 <SqlLogicTest id="reference/sql/types/json/create_table" />
 
-`->>` reads a field as text, and `->` reads it as JSON. [JSON Functions](../../../data_import_and_export/json/json_functions.md) lists the other operators and functions, and [JSON files](../../../data/formats/json.md) shows how to read and write JSON files.
+`->>` reads a field as text, and `->` reads it as JSON. [JSON Functions](../functions/json.md) lists the other operators and functions, and [JSON files](../../../data/formats/json.md) shows how to read and write JSON files.
 
 ## JSON vs JSONB {#json-vs-jsonb}
 
@@ -119,7 +119,7 @@ A cast to `JSON` gives a value its JSON form:
 | `TEXT` | the document that the text holds, or an error when the text isn't valid JSON |
 | `NULL` | SQL `NULL` |
 
-Other types cast too; the notes in [Data type compatibility](../../postgresql-compatibility/data-types.md) cover the ones whose JSON form differs from PostgreSQL's. [Creating JSON](../../../data_import_and_export/json/creating_json.md) shows the functions that build objects and arrays.
+Other types cast too; the notes in [Data type compatibility](../../postgresql-compatibility/data-types.md) cover the ones whose JSON form differs from PostgreSQL's. [Creating JSON](../functions/json.md) shows the functions that build objects and arrays.
 
 ## Cast JSON to SQL types {#cast-from-json}
 
@@ -137,11 +137,11 @@ An object casts to a `STRUCT` when both have the same keys. An extra key or a mi
 
 <SqlLogicTest id="reference/sql/types/json/from_json" />
 
-[Transforming JSON to nested types](../../../data_import_and_export/json/json_functions.md#transforming-json-to-nested-types) describes `from_json` and its strict form.
+[Transforming JSON to nested types](../functions/json.md#transforming-json-to-nested-types) describes `from_json` and its strict form.
 
 ## See also
 
-- [JSON Functions](../../../data_import_and_export/json/json_functions.md): read fields, loop over arrays and aggregate rows.
+- [JSON Functions](../functions/json.md): read fields, loop over arrays and aggregate rows.
 - [Indexing JSON](../../../search/json.md): search the fields of a JSON column.
 - [`VARIANT` type](./variant.md): documents whose values keep their SQL types.
 - [JSON files](../../../data/formats/json.md): read, load and write JSON files.

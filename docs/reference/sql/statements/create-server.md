@@ -51,7 +51,7 @@ The wrapper name selects the connector. Four are implemented:
 | `FOREIGN DATA WRAPPER` | Connects to |
 |---|---|
 | `clickhouse_fdw` | [ClickHouse](../../../integrations/databases/clickhouse.md), over its native protocol |
-| `iceberg_fdw` | An Iceberg REST catalog; its options and authentication are on [Iceberg Catalog Authentication](../../../configuration/iceberg_authentication.md) |
+| `iceberg_fdw` | An Iceberg REST catalog; its options and authentication are on [Iceberg Catalog Authentication](../../../data/formats/iceberg.md) |
 | `postgres_fdw` | [PostgreSQL](../../../integrations/databases/postgresql.md), over the wire protocol |
 | `serenedb_fdw` | A database in the server directory of another SereneDB server, read-only; see [Read-only SereneDB databases](#read-only-serenedb-databases) |
 
@@ -78,7 +78,7 @@ Common keys of ClickHouse and PostgreSQL servers:
 | `database` | `dbname`, `db` (ClickHouse) | Remote database |
 | `secure` (ClickHouse) | `ssl` (ClickHouse) | Use TLS; PostgreSQL has `sslmode` for it |
 
-A `postgres_fdw` server passes keys beyond this list on to its PostgreSQL connection, so a connection parameter such as `sslpassword` or `connect_timeout` can be set the same way. A `postgres_fdw` server owned by a superuser takes its connection options from a persistent [`postgres` secret](../../../configuration/secrets_manager.md#postgres-secrets) that its option `secret` names. An option the connector does not recognize fails `CREATE SERVER`, such as `Unrecognized ClickHouse connection option "sslpassword"` from `clickhouse_fdw`. A `clickhouse_fdw` server also takes `compression` (`none`, `zstd` or `lz4`), and takes every option it leaves out from the unnamed `clickhouse` [secret](../../../configuration/secrets_manager.md#clickhouse-secrets), when there is one.
+A `postgres_fdw` server passes keys beyond this list on to its PostgreSQL connection, so a connection parameter such as `sslpassword` or `connect_timeout` can be set the same way. A `postgres_fdw` server owned by a superuser takes its connection options from a persistent [`postgres` secret](../../../data/object-storage/credentials.md#postgres-secrets) that its option `secret` names. An option the connector does not recognize fails `CREATE SERVER`, such as `Unrecognized ClickHouse connection option "sslpassword"` from `clickhouse_fdw`. A `clickhouse_fdw` server also takes `compression` (`none`, `zstd` or `lz4`), and takes every option it leaves out from the unnamed `clickhouse` [secret](../../../data/object-storage/credentials.md#clickhouse-secrets), when there is one.
 
 Values are stored verbatim and are not parsed further, so a value containing spaces (`password 'pass word'`) round-trips intact.
 
@@ -286,7 +286,7 @@ A server whose owner is not a superuser connects only with what its own options 
 - Its wrapper is `postgres_fdw`. A `serenedb_fdw` server opens files on the server, an `iceberg_fdw` server reads with the server's storage credentials and ClickHouse does not tell a `clickhouse_fdw` server whether it checked the password, so only a superuser owns one.
 - Its options set a `password`; without one the statement fails with `password is required`. A `postgres_fdw` server also requires the remote to authenticate with that password (password, MD5 or SCRAM authentication), so a remote that lets the connection in without asking for it refuses the connection.
 - Its options are only connection settings: `host`, `hostname`, `port`, `database`, `dbname`, `user`, `username` and `password`, and also `hostaddr`, `connect_timeout`, `client_encoding`, `options`, `application_name`, the `keepalives` settings, `tcp_user_timeout`, `sslmode`, `sslnegotiation`, `sslcompression`, `sslsni`, the protocol version bounds, `target_session_attrs`, `load_balance_hosts`, `channel_binding`, `schema`, `isolation_level` and `use_text_protocol`. Any other option, such as `secret` or one naming a file on the server, fails with `permission denied to use option`.
-- No [secret](../../../configuration/secrets_manager.md), the unnamed default ones included, fills in its options.
+- No [secret](../../../data/object-storage/credentials.md), the unnamed default ones included, fills in its options.
 
 These rules are checked when the server is created, when `ALTER SERVER ... OWNER TO` or `REASSIGN OWNED` hands it to such a role, when its owner loses `SUPERUSER`, and each time SereneDB starts. When the owner of a server changes between a superuser and another role, or the owner gains or loses `SUPERUSER`, the statement reconnects the server under the rules for its new owner and fails if the server cannot connect under them; rolling the transaction back restores the previous connection.
 

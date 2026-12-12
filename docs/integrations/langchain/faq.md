@@ -108,7 +108,7 @@ Relevance statistics never need a refresh: SereneDB keeps them current, see [Ind
 
 ### Does `concurrently=True` change how the index is built? {#concurrently}
 
-No. `concurrently` is accepted by [`apply_vector_index()`](./indexes.md#apply_vector_index) and [`apply_hybrid_search_index()`](./indexes.md#apply_hybrid_search_index) for API parity with other LangChain vector stores, and is never emitted in the DDL. A plain `CREATE INDEX` already leaves reads and writes of the table running while it builds; see [Concurrent changes](../../sql/statements/create_index/inverted.md#concurrent-changes).
+No. `concurrently` is accepted by [`apply_vector_index()`](./indexes.md#apply_vector_index) and [`apply_hybrid_search_index()`](./indexes.md#apply_hybrid_search_index) for API parity with other LangChain vector stores, and is never emitted in the DDL. A plain `CREATE INDEX` already leaves reads and writes of the table running while it builds; see [Concurrent changes](../../reference/sql/statements/create-index.md#concurrent-changes).
 
 ### Why isn't my metadata filter using the index? {#metadata-index-config}
 

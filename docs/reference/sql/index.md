@@ -50,7 +50,7 @@ The second one holds their books:
 | `DATE` | A day, without a time |
 | `TIME`, `TIMESTAMP` | A time of day, and a day with a time |
 
-[Data types](../../sql/data_types/index.md) lists all of them.
+[Data types](./types/index.md) lists all of them.
 
 <a id="populating-a-table-with-rows"></a>
 
@@ -83,7 +83,7 @@ Then load it:
 
 <SqlLogicTest id="reference/sql/index/copy" hideResult />
 
-The file has to be on the machine that runs the server. To load a file from your own machine, use `\copy` in `psql`. [Data import](../../data_import_and_export/overview.md) describes the other ways to load data.
+The file has to be on the machine that runs the server. To load a file from your own machine, use `\copy` in `psql`. [Data import](../../data/index.md) describes the other ways to load data.
 
 <a id="querying-a-table"></a>
 
@@ -183,7 +183,7 @@ Compute the highest price in a subquery instead. It runs on its own, and the out
 
 <SqlLogicTest id="reference/sql/index/where_and_having" />
 
-Put a condition that needs no aggregate function in `WHERE`. The query is faster, because the rows it removes are never grouped. [Pattern matching](../../sql/functions/pattern_matching/index.md) explains `LIKE` and its relatives.
+Put a condition that needs no aggregate function in `WHERE`. The query is faster, because the rows it removes are never grouped. [Pattern matching](./functions/pattern-matching.md) explains `LIKE` and its relatives.
 
 <a id="updates"></a>
 
@@ -215,7 +215,7 @@ SereneDB is a search and analytics database, so its SQL goes beyond PostgreSQL's
 
 The same index can rank results by relevance and find similar vectors. The [quick start](../../get-started/quick-start.md) shows all of it on a larger dataset, and [Inverted Index](../../search/index.md) explains how it works.
 
-**Files as tables.** `FROM` accepts the name of a Parquet, CSV or JSON file, also in object storage: `SELECT * FROM 'new_books.csv'`. See [data sources](../../data_import_and_export/overview.md).
+**Files as tables.** `FROM` accepts the name of a Parquet, CSV or JSON file, also in object storage: `SELECT * FROM 'new_books.csv'`. See [data sources](../../data/index.md).
 
 **Shorter queries.** `GROUP BY ALL`, `SELECT * EXCLUDE (price)` and a query that starts with `FROM` save typing. [SQL extensions](../postgresql-compatibility/serenedb-extensions.md) lists these forms.
 

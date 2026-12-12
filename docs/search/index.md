@@ -42,13 +42,13 @@ One inverted index can serve several kinds of search, each documented on its own
 
 ## Creating an inverted index
 
-An inverted index is created with [`CREATE INDEX`](../sql/statements/create_index/inverted.md); `USING inverted` names it explicitly and is optional. The example below indexes two text columns with a dictionary, then queries the index by name:
+An inverted index is created with [`CREATE INDEX`](../reference/sql/statements/create-index.md); `USING inverted` names it explicitly and is optional. The example below indexes two text columns with a dictionary, then queries the index by name:
 
 <SqlLogicTest id="search/index/example_001" />
 
-This page covers the concepts. For the complete `CREATE INDEX … USING inverted` grammar — every operator-class option, `INCLUDE` codec, index `WITH` option and supported column type — see the [statement reference](../sql/statements/create_index/inverted.md).
+This page covers the concepts. For the complete `CREATE INDEX … USING inverted` grammar — every operator-class option, `INCLUDE` codec, index `WITH` option and supported column type — see the [statement reference](../reference/sql/statements/create-index.md).
 
-A trailing `WHERE <predicate>` builds a [partial index](../sql/statements/create_index/inverted.md#partial-indexes) that contains only the matching rows; DML keeps membership current as rows cross the predicate boundary.
+A trailing `WHERE <predicate>` builds a [partial index](../reference/sql/statements/create-index.md#partial-indexes) that contains only the matching rows; DML keeps membership current as rows cross the predicate boundary.
 
 <DocCallout type="tip">
 
@@ -145,6 +145,6 @@ An inverted index on a table is **transactional**: it changes in the same transa
 - [Text Analysis](./text-analysis.md) · [What to Index](./what-to-index.md)
 - [Full-Text Search](./full-text-search.md) · [Ranking](./relevance.md) · [Vector Search](./vector-search.md) · [Hybrid Search](./hybrid-search.md) · [Geospatial Search](./geospatial-search.md)
 - [Indexing Views](./views.md) · [Indexing External Data](./files-and-data-lakes.md) · [Maintenance & Introspection](./visibility-and-maintenance.md)
-- [`CREATE INDEX … USING inverted`](../sql/statements/create_index/inverted.md) — full syntax reference
+- [`CREATE INDEX … USING inverted`](../reference/sql/statements/create-index.md) — full syntax reference
 - [Migrating from Elasticsearch](../get-started/migration/elasticsearch.md) · [Search cookbook](./recipes/index.md)
 - [Benchmarks](../resources/benchmarks.md): SereneDB against Lucene, Tantivy and Elasticsearch on search queries

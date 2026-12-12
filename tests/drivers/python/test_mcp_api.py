@@ -288,10 +288,10 @@ def test_read_doc_unknown_heading_falls_back_to_its_section(conn):
 
 
 def test_list_docs(conn):
-    text, is_error = call_tool(conn, "list_docs", {"prefix": "sql/functions/search/"})
+    text, is_error = call_tool(conn, "list_docs", {"prefix": "reference/sql/functions/search/"})
     assert not is_error
     lines = text.split("\n")
-    assert all(line.startswith("sql/functions/search/") for line in lines)
+    assert all(line.startswith("reference/sql/functions/search/") for line in lines)
     assert "reference/sql/functions/search/scoring.md#Relevance_Scoring - Relevance Scoring" in lines
     assert not any("#Relevance_Scoring#" in line for line in lines)
     everything, _ = call_tool(conn, "list_docs", {})

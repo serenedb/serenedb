@@ -41,7 +41,7 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | Foreign Keys            | Yes           | Enforced; referential actions such as `ON DELETE CASCADE` are not supported |
 | Named Constraints       | Yes           |  |
 | Exclusion Constraints   | No            | See [issue](https://github.com/serenedb/serenedb/issues/205) |
-| System Columns          | Partial       | Every table has `tableoid`, `ctid`, `xmin`, `xmax`, `cmin` and `cmax`. `ctid` identifies a row and orders rows by their position, but its block and offset don't name storage pages, and the row a `ctid` names can move after an `UPDATE`, a commit, a compaction or an index build (see [Row IDs](../../sql/statements/select/index.md#row-ids)). `xmin`, `xmax`, `cmin` and `cmax` are always `0`. |
+| System Columns          | Partial       | Every table has `tableoid`, `ctid`, `xmin`, `xmax`, `cmin` and `cmax`. `ctid` identifies a row and orders rows by their position, but its block and offset don't name storage pages, and the row a `ctid` names can move after an `UPDATE`, a commit, a compaction or an index build (see [Row IDs](../sql/select/index.md#row-ids)). `xmin`, `xmax`, `cmin` and `cmax` are always `0`. |
 
 ### Table Modification (ALTER TABLE)
 | Feature            | Support State | Details                                                      |
@@ -85,8 +85,8 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | Ordered Indexes         | Yes           |  |
 | Unique Indexes          | Yes           |                                                    |
 | Indexes on Expressions  | Yes           |                                                    |
-| Partial Indexes         | Partial       | [Indexes](../../sql/statements/create_index/inverted.md#partial-indexes) honor `WHERE`; a partial `UNIQUE` index is not supported |
-| INCLUDE                 | Yes           | [Indexes](../../sql/statements/create_index/inverted.md#include-columns) store `INCLUDE` columns, with or without `USING inverted`; a `UNIQUE` index is unique on its key columns alone, as in PostgreSQL |
+| Partial Indexes         | Partial       | [Indexes](../sql/statements/create-index.md#partial-indexes) honor `WHERE`; a partial `UNIQUE` index is not supported |
+| INCLUDE                 | Yes           | [Indexes](../sql/statements/create-index.md#include-columns) store `INCLUDE` columns, with or without `USING inverted`; a `UNIQUE` index is unique on its key columns alone, as in PostgreSQL |
 
 ### Misc
 | Feature                    | Support State | Details                                         |
@@ -581,7 +581,7 @@ An operator with a string literal on one side, as in `point '(1,2)' <-> '(3,4)'`
 
 #### JSON
 
-Most of the PostgreSQL `json` functions below are supported. SereneDB also provides JSON access through the [`JSON` column type](../sql/types/json.md) and SereneDB-style functions -- `json_extract`, `json_extract_string`, `json_keys`, `json_type`, `json_valid` and more (see [JSON Functions](../../data_import_and_export/json/json_functions.md)). The PostgreSQL accessor operators `->`, `->>`, `#>` and `#>>` are supported.
+Most of the PostgreSQL `json` functions below are supported. SereneDB also provides JSON access through the [`JSON` column type](../sql/types/json.md) and SereneDB-style functions -- `json_extract`, `json_extract_string`, `json_keys`, `json_type`, `json_valid` and more (see [JSON Functions](../sql/functions/json.md)). The PostgreSQL accessor operators `->`, `->>`, `#>` and `#>>` are supported.
 
 The `jsonb` type is a `json` value that keeps its text as written (see [`jsonb`](./data-types.md)); the `jsonb_*` functions and the `jsonb`-only operators are unavailable. A query parameter a client sends as `jsonb` is read as `JSON`.
 
@@ -726,9 +726,9 @@ The `jsonb` type is a `json` value that keeps its text as written (see [`jsonb`]
 | bool_or                    | Yes           | [Aggregate functions](../sql/functions/aggregates.md) |
 | `count(*)`                 | Yes           | [Aggregate functions](../sql/functions/aggregates.md) |
 | `count("any")`             | Yes           | [Aggregate functions](../sql/functions/aggregates.md) |
-| json(b)_agg                | Partial       | `json_agg` and `json_agg_strict`, not `jsonb_agg`: [JSON aggregate functions](../../data_import_and_export/json/json_functions.md#json-aggregate-functions) |
+| json(b)_agg                | Partial       | `json_agg` and `json_agg_strict`, not `jsonb_agg`: [JSON aggregate functions](../sql/functions/json.md#json-aggregate-functions) |
 | json(b)_objectagg          | No            |                               |
-| json(b)_object_agg         | Partial       | `json_object_agg` and its `_strict`, `_unique` and `_unique_strict` forms, not `jsonb_object_agg`: [JSON aggregate functions](../../data_import_and_export/json/json_functions.md#json-aggregate-functions) |
+| json(b)_object_agg         | Partial       | `json_object_agg` and its `_strict`, `_unique` and `_unique_strict` forms, not `jsonb_object_agg`: [JSON aggregate functions](../sql/functions/json.md#json-aggregate-functions) |
 | json_arrayagg              | No            |                               |
 | max                        | Yes           | [Aggregate functions](../sql/functions/aggregates.md) |
 | min                        | Yes           | [Aggregate functions](../sql/functions/aggregates.md) |
@@ -1010,4 +1010,4 @@ PostgreSQL can exploit functional dependencies, such as `i -> j` in the followin
 
 <SqlLogicTest id="sql/dialect/postgresql_compatibility/functional_dependencies/example_013" />
 
-To work around this, add the other attributes or use the [`GROUP BY ALL` clause](../../sql/query_syntax/groupby/index.md#group-by-all).
+To work around this, add the other attributes or use the [`GROUP BY ALL` clause](../sql/select/index.md#group-by-all).

@@ -11,7 +11,7 @@ import RailroadDiagram from '@site/src/components/RailroadDiagram';
 import RailroadSource from './create-secret.diagram.js';
 import DocCallout from "@site/src/components/DocCallout";
 
-The `CREATE SECRET` statement creates a new secret in the [Secrets Manager](../../../configuration/secrets_manager.md). `CREATE SECRET` and `DROP SECRET` require a superuser.
+The `CREATE SECRET` statement creates a new secret in the [Secrets Manager](../../../data/object-storage/credentials.md). `CREATE SECRET` and `DROP SECRET` require a superuser.
 
 ## Syntax for `CREATE SECRET`
 

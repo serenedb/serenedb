@@ -162,7 +162,7 @@ A `format` that does not match the file fails, and the error suggests another:
 
 <SqlLogicTest id="data/formats/json/many_files" />
 
-A query can name the `filename` column, the path of the file each row came from, without asking for it. `SELECT *` includes it only with `filename = true`. The parameters `hive_partitioning` and `union_by_name` work as for [many Parquet files](parquet.md#tips-for-reading-parquet-files); see [Multiple Files](../../data_import_and_export/multiple_files/overview.md).
+A query can name the `filename` column, the path of the file each row came from, without asking for it. `SELECT *` includes it only with `filename = true`. The parameters `hive_partitioning` and `union_by_name` work as for [many Parquet files](parquet.md#tips-for-reading-parquet-files); see [Multiple Files](../many-files.md).
 
 A file whose name ends in `.gz` or `.zst` is decompressed while it is read. For other names, `compression` names the codec, `gzip` or `zstd`:
 
@@ -261,7 +261,7 @@ cat events.json | serenedb shell -c "SELECT * FROM read_json('/dev/stdin')"
 
 <SqlLogicTest id="data/formats/json/copy_to" />
 
-To build the objects of a file in SQL, such as nested documents, see [Create JSON in SQL](../../data_import_and_export/json/creating_json.md).
+To build the objects of a file in SQL, such as nested documents, see [Create JSON in SQL](../../reference/sql/functions/json.md).
 
 A table name in place of the query writes the whole table:
 
@@ -373,7 +373,7 @@ Comparisons and sorting of `json` values use their text. Values that differ in s
 
 <SqlLogicTest id="data/formats/json/json_equality" />
 
-[JSON Functions](../../data_import_and_export/json/json_functions.md) lists the operators and functions that extract, build and transform JSON, and [JSON Type](../../reference/sql/types/json.md) describes the `json` type.
+[JSON Functions](../../reference/sql/functions/json.md) lists the operators and functions that extract, build and transform JSON, and [JSON Type](../../reference/sql/types/json.md) describes the `json` type.
 
 <a id="parameters"></a>
 <a id="parameters-1"></a>
@@ -426,9 +426,9 @@ Comparisons and sorting of `json` values use their text. Values that differ in s
 
 ## See also
 
-- [JSON Functions](../../data_import_and_export/json/json_functions.md)
+- [JSON Functions](../../reference/sql/functions/json.md)
 - [JSON Type](../../reference/sql/types/json.md)
-- [Create JSON in SQL](../../data_import_and_export/json/creating_json.md)
+- [Create JSON in SQL](../../reference/sql/functions/json.md)
 - [`COPY`](../../reference/sql/statements/copy.md)
-- [Multiple Files](../../data_import_and_export/multiple_files/overview.md)
+- [Multiple Files](../many-files.md)
 - [Parquet](parquet.md)

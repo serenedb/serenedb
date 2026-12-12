@@ -15,7 +15,7 @@ split: page
 
 | LangChain concept | SereneDB feature | Reference |
 | :--- | :--- | :--- |
-| Embedding column | `FLOAT[N]` array column | [Array](../../sql/data_types/array.md) |
+| Embedding column | `FLOAT[N]` array column | [Array](../../reference/sql/types/arrays-and-lists.md) |
 | Distance metrics | `<->`, `<=>`, `<#>`, `<+>` and their named functions | [Vector functions](../../reference/sql/functions/vector.md) |
 | ANN index | `CREATE INDEX ... USING inverted (embedding ivf (metric = '...'))`, or `hnsw (metric = '...')` | [Vector search](../../search/vector-search.md) |
 | Hybrid retrieval | One inverted index over the content **and** embedding columns, scored with `BM25()` | [Hybrid search](../../search/hybrid-search.md) |

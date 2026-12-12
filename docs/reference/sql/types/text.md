@@ -41,16 +41,16 @@ The codecs a text column takes, and the level some of them accept, are listed in
 Values of the text type are character strings, also known as string values or simply strings. At runtime, string values are constructed in one of the following ways:
 
 -   referencing columns whose declared or implied type is the text data type
--   [string literals](../../../sql/data_types/literal_types.md#string-literals)
+-   [string literals](./index.md#string-literals)
 -   [casting](../expressions/casting.md#explicit-casting) expressions to a text type
 -   applying a [string operator](../functions/text.md#text-functions-and-operators), or invoking a function that returns a text type value
 
 ## Strings with Special Characters
 
-To use special characters in a string, use [escape string literals](../../../sql/data_types/literal_types.md#escape-string-literals) or [dollar-quoted string literals](../../../sql/data_types/literal_types.md#dollar-quoted-string-literals). Alternatively, you can use concatenation and the [`chr` character function](../functions/text.md):
+To use special characters in a string, use [escape string literals](./index.md#escape-string-literals) or [dollar-quoted string literals](./index.md#dollar-quoted-string-literals). Alternatively, you can use concatenation and the [`chr` character function](../functions/text.md):
 
 <SqlLogicTest id="reference/sql/types/text/example_003" />
 
 ## Functions
 
-See [Text Functions](../functions/text.md) and [Pattern Matching](../../../sql/functions/pattern_matching/index.md).
+See [Text Functions](../functions/text.md) and [Pattern Matching](../functions/pattern-matching.md).

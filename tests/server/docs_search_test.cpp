@@ -100,9 +100,9 @@ TEST_F(DocsIndex, UnknownNameHasNoHits) {
 
 TEST_F(DocsIndex, ListPrefixPagesOnlySkipsSections) {
   const auto pages =
-    ListPrefix(Db(), "sql/functions/search/", /*pages_only=*/true);
+    ListPrefix(Db(), "reference/sql/functions/search/", /*pages_only=*/true);
   const auto all =
-    ListPrefix(Db(), "sql/functions/search/", /*pages_only=*/false);
+    ListPrefix(Db(), "reference/sql/functions/search/", /*pages_only=*/false);
   EXPECT_LT(pages.size(), all.size());
   for (const auto& doc : pages) {
     EXPECT_LE(HeadingDepth(doc.path), 1U);
@@ -129,14 +129,14 @@ TEST_F(DocsIndex, ChildrenAreImmediateSectionsOnly) {
 }
 
 TEST_F(DocsIndex, CompletesSectionsAndPagePaths) {
-  const auto sections = CompletePath(Db(), "cook", 40);
+  const auto sections = CompletePath(Db(), "reso", 40);
   ASSERT_FALSE(sections.empty());
-  EXPECT_EQ(sections.front(), "cookbook");
+  EXPECT_EQ(sections.front(), "resources");
 
-  const auto pages = CompletePath(Db(), "sql/functions/sea", 40);
+  const auto pages = CompletePath(Db(), "reference/sql/functions/sea", 40);
   ASSERT_FALSE(pages.empty());
   for (const auto& page : pages) {
-    EXPECT_TRUE(page.starts_with("sql/functions/sea"));
+    EXPECT_TRUE(page.starts_with("reference/sql/functions/sea"));
     EXPECT_EQ(page.find('#'), std::string::npos);
   }
 }
@@ -259,10 +259,11 @@ TEST_F(DocsIndex, ResolveLinkFollowsPagesAnchorsAndRelativeLinks) {
   const auto settings = path(
     ResolveLink(Db(), "search/visibility-and-maintenance.md#session-settings"));
   EXPECT_TRUE(settings.ends_with("#Session_settings")) << settings;
-  EXPECT_EQ(path(ResolveLink(
-              Db(), "../../indexes/inverted/maintenance.md#session-settings",
-              "reference/sql/functions/search/full-text.md#Full")),
-            settings);
+  EXPECT_EQ(
+    path(ResolveLink(
+      Db(), "../../../../search/visibility-and-maintenance.md#session-settings",
+      "reference/sql/functions/search/full-text.md#Full")),
+    settings);
   EXPECT_EQ(path(ResolveLink(Db(), "./full-text.md#ts_levenshtein")), fuzzy);
   EXPECT_EQ(path(ResolveLink(Db(), "#session-settings",
                              "search/visibility-and-maintenance.md")),
@@ -572,10 +573,9 @@ TEST(DocsRender, ShallowNestingKeepsItsLayout) {
 TEST(DocsRender, LinkLabelPrecedesItsResolvedTarget) {
   const auto out = connector::RenderMarkdown(
     "see [`serenedb shell`](./serened-shell.md#x) now", 80, false,
-    "reference/cli/serenedb-psql.md");
-  EXPECT_NE(
-    out.find("see serenedb shell (reference/cli/serenedb-shell.md) now"),
-    std::string::npos);
+    "clients/serened-psql.md");
+  EXPECT_NE(out.find("see serenedb shell (clients/serened-shell.md) now"),
+            std::string::npos);
 }
 
 TEST(DocsRender, NumbersLinksAndCollectsTheirTargets) {
@@ -584,14 +584,14 @@ TEST(DocsRender, NumbersLinksAndCollectsTheirTargets) {
   const auto out = connector::RenderMarkdown(
     "see [psql](./serened-psql.md#options), [indexes](../sql/indexes/index.md),"
     " [psql again](./serened-psql.md#options) and [web](https://duckdb.org)",
-    0, false, "reference/cli/serenedb-shell.md", &links);
+    0, false, "clients/serened-shell.md", &links);
   EXPECT_NE(out.find("psql [3]"), std::string::npos) << out;
   EXPECT_NE(out.find("indexes [4]"), std::string::npos) << out;
   EXPECT_NE(out.find("psql again [3]"), std::string::npos) << out;
   EXPECT_NE(out.find("web [5]"), std::string::npos) << out;
   ASSERT_EQ(links.links.size(), 3U);
   EXPECT_EQ(links.links[0].label, "psql");
-  EXPECT_EQ(links.links[0].page, "reference/cli/serenedb-psql.md");
+  EXPECT_EQ(links.links[0].page, "clients/serened-psql.md");
   EXPECT_EQ(links.links[0].anchor, "options");
   EXPECT_EQ(links.links[0].url,
             "https://example.org/docs/clients/serened-psql#options");

@@ -89,7 +89,7 @@ The following query returns the path from the node `Oasis` to the root of the tr
 
 ### Graph Traversal
 
-The `WITH RECURSIVE` clause can be used to express graph traversal on arbitrary graphs. However, if the graph has cycles, the query must perform cycle detection to prevent infinite loops. One way to achieve this is to store the path of a traversal in a [list](../../../sql/data_types/list.md) and, before extending the path with a new edge, check whether its endpoint has been visited before (see the example later).
+The `WITH RECURSIVE` clause can be used to express graph traversal on arbitrary graphs. However, if the graph has cycles, the query must perform cycle detection to prevent infinite loops. One way to achieve this is to store the path of a traversal in a [list](../types/arrays-and-lists.md) and, before extending the path with a new edge, check whether its endpoint has been visited before (see the example later).
 
 Take the following directed graph from the [LDBC Graphalytics benchmark](https://arxiv.org/pdf/2011.15028.pdf):
 

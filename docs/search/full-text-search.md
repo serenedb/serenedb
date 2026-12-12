@@ -81,7 +81,7 @@ Leaving `position` out of a column's dictionary keeps the index smaller, and phr
 
 <SqlLogicTest id="search/full-text-search/phrase_without_positions" />
 
-An [indexed expression](../sql/statements/create_index/inverted.md) such as `(lower(body))` is kept by listing it a second time with `included()`, as in `USING inverted (id, (lower(body)) words, (lower(body)) included())`, also when it reads several columns. Keeping only the columns the expression reads in `INCLUDE` is not enough. A JSON expression such as `(content->'v')` works the same way: its strings match as the index analyzes them, and a JSON number, boolean or `null` never matches a phrase.
+An [indexed expression](../reference/sql/statements/create-index.md) such as `(lower(body))` is kept by listing it a second time with `included()`, as in `USING inverted (id, (lower(body)) words, (lower(body)) included())`, also when it reads several columns. Keeping only the columns the expression reads in `INCLUDE` is not enough. A JSON expression such as `(content->'v')` works the same way: its strings match as the index analyzes them, and a JSON number, boolean or `null` never matches a phrase.
 
 Every phrase form returns the same rows as with `position`: gaps, `[min, max]` intervals and `slop` in `ts_phrase`, `##` chains with pattern parts, `phraseto_tsquery` and the phrases of `to_tsquery` and `websearch_to_tsquery`, on plain, `TEXT[]` and [shingle](../reference/sql/functions/search/tokenizers/generate-shingles.md#phrase-search) columns. Scores are the same too, except that a ranked phrase with a `ts_levenshtein` part scores each fuzzy word like an exact match, where `position` scores a closer word higher. On a column without `frequency`, a ranked phrase gives every row the same score.
 
@@ -223,7 +223,7 @@ Columns the index stores (`INCLUDE`d columns) are read from the index, by a `LOO
 
 A predicate the index cannot serve shows up as a `Column Filter` instead, checked row by row after the scan. A condition the index can only narrow down — a [phrase without `position`](#phrases-without-positions), a [geo predicate](./geospatial-search.md#how-rows-are-checked) or a [`ts_like`](../reference/sql/functions/search/tokenizers/generate-wildcard-ngrams.md) pattern the grams can't decide alone — keeps its lookup in the `Index Filter` and lists the exact check under `Table Filter`, where it runs with the query's other filters.
 
-A search composes with the rest of SQL: a `JOIN`, a `GROUP BY`, or an `ORDER BY <scorer>` over the same query is planned and run as one statement. See [Profiling](../cookbook/performance/profiling.md#search-queries) for reading the profile of a search, and [Ranking](./relevance.md#top-k-queries-and-wand-pruning) for the WAND-optimized `Top: k, optimized` plan.
+A search composes with the rest of SQL: a `JOIN`, a `GROUP BY`, or an `ORDER BY <scorer>` over the same query is planned and run as one statement. See [Profiling](../analytics/performance/query-plans.md#search-queries) for reading the profile of a search, and [Ranking](./relevance.md#top-k-queries-and-wand-pruning) for the WAND-optimized `Top: k, optimized` plan.
 
 ## Relevance ranking {#relevance-ranking}
 

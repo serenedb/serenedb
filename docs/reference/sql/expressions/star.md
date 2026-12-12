@@ -28,7 +28,7 @@ The `*` expression can be prepended by a table name to select only columns from 
 
 <SqlLogicTest id="reference/sql/expressions/star/example_002" />
 
-Similarly, the `*` expression can also be used to retrieve all keys from a struct as separate columns. This is particularly useful when a prior operation creates a struct of unknown shape, or if a query must handle any potential struct keys. See the [`STRUCT` data type](../../../sql/data_types/struct.md) and [`STRUCT` functions](../functions/struct.md) pages for more details on working with structs.
+Similarly, the `*` expression can also be used to retrieve all keys from a struct as separate columns. This is particularly useful when a prior operation creates a struct of unknown shape, or if a query must handle any potential struct keys. See the [`STRUCT` data type](../types/struct-and-row.md) and [`STRUCT` functions](../functions/struct.md) pages for more details on working with structs.
 
 For example:
 
@@ -58,7 +58,7 @@ A parenthesized expression that returns a struct, such as a function call, expan
 
 ### Column Filtering via Pattern Matching Operators
 
-The [pattern matching operators](../../../sql/functions/pattern_matching/index.md) `LIKE` and `GLOB` allow you to select columns by matching their names to patterns.
+The [pattern matching operators](../functions/pattern-matching.md) `LIKE` and `GLOB` allow you to select columns by matching their names to patterns.
 
 <SqlLogicTest id="reference/sql/expressions/star/example_007" />
 
@@ -96,7 +96,7 @@ To combine conditions using the logical `OR` operator, you can `UNPACK` the `COL
 
 ### `COLUMNS` Expression in `DISTINCT ON`
 
-`COLUMNS` expressions can be used in [`DISTINCT ON`](../../../sql/query_syntax/select/index.md#distinct-on-clause) clauses to specify distinct columns by pattern:
+`COLUMNS` expressions can be used in [`DISTINCT ON`](../select/index.md#distinct-on-clause) clauses to specify distinct columns by pattern:
 
 <SqlLogicTest id="reference/sql/expressions/star/example_016" />
 

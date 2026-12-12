@@ -24,7 +24,7 @@ This query joins each order with the elements of its own array:
 
 Cleo's order has no products, so it isn't in the result. A [`LEFT JOIN`](#keep-rows-with-an-empty-array) keeps it.
 
-The argument can be an array, a [list](../../../sql/data_types/list.md) or a [fixed-size array](../../../sql/data_types/array.md) with elements of any type. A multirange gives one row for each of its ranges.
+The argument can be an array, a [list](../types/arrays-and-lists.md) or a [fixed-size array](../types/arrays-and-lists.md) with elements of any type. A multirange gives one row for each of its ranges.
 
 <a id="examples"></a>
 
@@ -78,7 +78,7 @@ Rows have no fixed order without `ORDER BY`. `WITH ORDINALITY` adds a `BIGINT` c
 
 Without a name of its own, this column is called `ordinality`.
 
-In the select list, [`generate_subscripts`](../../../sql/functions/list.md#generate_subscriptsarr-dim) returns the positions:
+In the select list, [`generate_subscripts`](../functions/lists-and-arrays.md#generate_subscriptsarr-dim) returns the positions:
 
 <SqlLogicTest id="reference/sql/select/unnest/generate_subscripts" />
 
@@ -118,13 +118,13 @@ Text in the form of an array needs a cast, such as `'{pen,lamp}'::TEXT[]`. Witho
 
 Other values need a function that fits their type:
 
-- [`regexp_split_to_table`](../../../sql/functions/regular_expressions.md#regexp_split_to_tablestring-regex-options) splits text at a regular expression.
-- [`json_array_elements`](../../../data_import_and_export/json/json_functions.md#json-set-returning-functions) returns the elements of a JSON array.
+- [`regexp_split_to_table`](../functions/pattern-matching.md#regexp_split_to_tablestring-regex-options) splits text at a regular expression.
+- [`json_array_elements`](../functions/json.md#json-set-returning-functions) returns the elements of a JSON array.
 - `unnest(map_entries(m), recursive := true)` returns the keys and values of the [map](../types/map.md) `m`.
 
 ## Unnest structs into columns {#unnesting-structs}
 
-`unnest` turns a [struct](../../../sql/data_types/struct.md) into columns, one for each field. A struct inside it stays a single column:
+`unnest` turns a [struct](../types/struct-and-row.md) into columns, one for each field. A struct inside it stays a single column:
 
 <SqlLogicTest id="reference/sql/select/unnest/struct" />
 
@@ -190,7 +190,7 @@ Combine it with `max_depth` to open only some of the levels.
 
 <SqlLogicTest id="reference/sql/select/unnest/back_to_array" />
 
-To change or sort the elements of an array, a [list function](../../../sql/functions/list.md) such as `list_transform` or `list_sort` is enough.
+To change or sort the elements of an array, a [list function](../functions/lists-and-arrays.md) such as `list_transform` or `list_sort` is enough.
 
 ## Differences from PostgreSQL
 

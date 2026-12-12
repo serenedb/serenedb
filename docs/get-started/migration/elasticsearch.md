@@ -136,18 +136,18 @@ This is where SereneDB's SQL model shines: every Elasticsearch aggregation maps 
 
 ### Bucket aggregations
 
-Bucket aggregations group documents into buckets — SereneDB's [`GROUP BY`](../../sql/query_syntax/groupby/index.md) clause:
+Bucket aggregations group documents into buckets — SereneDB's [`GROUP BY`](../../reference/sql/select/index.md) clause:
 
 | Elasticsearch | SereneDB |
 | :--- | :--- |
-| [`terms`](https://www.elastic.co/guide/en/elasticsearch/reference/current/search-aggregations-bucket-terms-aggregation.html) / [`multi_terms`](https://www.elastic.co/guide/en/elasticsearch/reference/current/search-aggregations-bucket-multi-terms-aggregation.html) | [`GROUP BY`](../../sql/query_syntax/groupby/index.md) `col` (one or more columns) |
-| [`histogram`](https://www.elastic.co/guide/en/elasticsearch/reference/current/search-aggregations-bucket-histogram-aggregation.html) | [`GROUP BY`](../../sql/query_syntax/groupby/index.md) `width_bucket(col, …)` |
-| [`date_histogram`](https://www.elastic.co/guide/en/elasticsearch/reference/current/search-aggregations-bucket-datehistogram-aggregation.html) | [`GROUP BY`](../../sql/query_syntax/groupby/index.md) [`date_trunc('month', col)`](../../reference/sql/functions/date-and-time.md#date_truncpart-timestamp) |
-| [`range`](https://www.elastic.co/guide/en/elasticsearch/reference/current/search-aggregations-bucket-range-aggregation.html) / [`date_range`](https://www.elastic.co/guide/en/elasticsearch/reference/current/search-aggregations-bucket-daterange-aggregation.html) / [`ip_range`](https://www.elastic.co/guide/en/elasticsearch/reference/current/search-aggregations-bucket-iprange-aggregation.html) | [`GROUP BY`](../../sql/query_syntax/groupby/index.md) [`CASE …`](../../sql/expressions/case/index.md) |
-| [`filter`](https://www.elastic.co/guide/en/elasticsearch/reference/current/search-aggregations-bucket-filter-aggregation.html) | [`WHERE …`](../../sql/query_syntax/where/index.md) |
-| [`filters`](https://www.elastic.co/guide/en/elasticsearch/reference/current/search-aggregations-bucket-filters-aggregation.html) | `count(*)` with a [`FILTER` clause](../../sql/query_syntax/filter/index.md) per branch |
-| [`missing`](https://www.elastic.co/guide/en/elasticsearch/reference/current/search-aggregations-bucket-missing-aggregation.html) | [`WHERE`](../../sql/query_syntax/where/index.md) `col IS NULL` |
-| [`rare_terms`](https://www.elastic.co/guide/en/elasticsearch/reference/current/search-aggregations-bucket-rare-terms-aggregation.html) | [`GROUP BY`](../../sql/query_syntax/groupby/index.md) `col` with [`HAVING count(*) <= n`](../../sql/query_syntax/having/index.md) |
+| [`terms`](https://www.elastic.co/guide/en/elasticsearch/reference/current/search-aggregations-bucket-terms-aggregation.html) / [`multi_terms`](https://www.elastic.co/guide/en/elasticsearch/reference/current/search-aggregations-bucket-multi-terms-aggregation.html) | [`GROUP BY`](../../reference/sql/select/index.md) `col` (one or more columns) |
+| [`histogram`](https://www.elastic.co/guide/en/elasticsearch/reference/current/search-aggregations-bucket-histogram-aggregation.html) | [`GROUP BY`](../../reference/sql/select/index.md) `width_bucket(col, …)` |
+| [`date_histogram`](https://www.elastic.co/guide/en/elasticsearch/reference/current/search-aggregations-bucket-datehistogram-aggregation.html) | [`GROUP BY`](../../reference/sql/select/index.md) [`date_trunc('month', col)`](../../reference/sql/functions/date-and-time.md#date_truncpart-timestamp) |
+| [`range`](https://www.elastic.co/guide/en/elasticsearch/reference/current/search-aggregations-bucket-range-aggregation.html) / [`date_range`](https://www.elastic.co/guide/en/elasticsearch/reference/current/search-aggregations-bucket-daterange-aggregation.html) / [`ip_range`](https://www.elastic.co/guide/en/elasticsearch/reference/current/search-aggregations-bucket-iprange-aggregation.html) | [`GROUP BY`](../../reference/sql/select/index.md) [`CASE …`](../../reference/sql/expressions/conditional.md) |
+| [`filter`](https://www.elastic.co/guide/en/elasticsearch/reference/current/search-aggregations-bucket-filter-aggregation.html) | [`WHERE …`](../../reference/sql/select/index.md) |
+| [`filters`](https://www.elastic.co/guide/en/elasticsearch/reference/current/search-aggregations-bucket-filters-aggregation.html) | `count(*)` with a [`FILTER` clause](../../reference/sql/select/index.md) per branch |
+| [`missing`](https://www.elastic.co/guide/en/elasticsearch/reference/current/search-aggregations-bucket-missing-aggregation.html) | [`WHERE`](../../reference/sql/select/index.md) `col IS NULL` |
+| [`rare_terms`](https://www.elastic.co/guide/en/elasticsearch/reference/current/search-aggregations-bucket-rare-terms-aggregation.html) | [`GROUP BY`](../../reference/sql/select/index.md) `col` with [`HAVING count(*) <= n`](../../reference/sql/select/index.md) |
 | [`nested`](https://www.elastic.co/guide/en/elasticsearch/reference/current/search-aggregations-bucket-nested-aggregation.html) | [`UNNEST`](../../reference/sql/select/unnest.md) / [`LATERAL`](../../reference/sql/select/joins.md) |
 
 ### Metric aggregations
@@ -160,13 +160,13 @@ Metric aggregations compute a value over each bucket — SereneDB's [aggregate f
 | [`stats`](https://www.elastic.co/guide/en/elasticsearch/reference/current/search-aggregations-metrics-stats-aggregation.html) / [`extended_stats`](https://www.elastic.co/guide/en/elasticsearch/reference/current/search-aggregations-metrics-extendedstats-aggregation.html) | those together (+ [`stddev` / `variance`](../../reference/sql/functions/aggregates.md)) |
 | [`cardinality`](https://www.elastic.co/guide/en/elasticsearch/reference/current/search-aggregations-metrics-cardinality-aggregation.html) | [`approx_count_distinct(col)`](../../reference/sql/functions/aggregates.md) (or `count(DISTINCT col)`) |
 | [`percentiles`](https://www.elastic.co/guide/en/elasticsearch/reference/current/search-aggregations-metrics-percentile-aggregation.html) | [`quantile_cont(col, p)`](../../reference/sql/functions/aggregates.md) |
-| [`percentile_ranks`](https://www.elastic.co/guide/en/elasticsearch/reference/current/search-aggregations-metrics-percentile-rank-aggregation.html) | `count(*)` [`FILTER (WHERE col <= v)`](../../sql/query_syntax/filter/index.md) `/ count(*)` |
+| [`percentile_ranks`](https://www.elastic.co/guide/en/elasticsearch/reference/current/search-aggregations-metrics-percentile-rank-aggregation.html) | `count(*)` [`FILTER (WHERE col <= v)`](../../reference/sql/select/index.md) `/ count(*)` |
 | [`weighted_avg`](https://www.elastic.co/guide/en/elasticsearch/reference/current/search-aggregations-metrics-weight-avg-aggregation.html) | [`sum(w*x) / sum(w)`](../../reference/sql/functions/aggregates.md) |
-| [`top_hits`](https://www.elastic.co/guide/en/elasticsearch/reference/current/search-aggregations-metrics-top-hits-aggregation.html) | [`DISTINCT ON`](../../sql/query_syntax/select/index.md) / windowed [`row_number()`](../../reference/sql/functions/window.md) |
+| [`top_hits`](https://www.elastic.co/guide/en/elasticsearch/reference/current/search-aggregations-metrics-top-hits-aggregation.html) | [`DISTINCT ON`](../../reference/sql/select/index.md) / windowed [`row_number()`](../../reference/sql/functions/window.md) |
 
 ### Pipeline aggregations
 
-Pipeline aggregations post-process the output of other aggregations — SereneDB's [window functions](../../sql/query_syntax/window/index.md):
+Pipeline aggregations post-process the output of other aggregations — SereneDB's [window functions](../../reference/sql/select/window-and-qualify.md):
 
 | Elasticsearch | SereneDB |
 | :--- | :--- |
@@ -174,8 +174,8 @@ Pipeline aggregations post-process the output of other aggregations — SereneDB
 | [`derivative`](https://www.elastic.co/guide/en/elasticsearch/reference/current/search-aggregations-pipeline-derivative-aggregation.html) / [`serial_diff`](https://www.elastic.co/guide/en/elasticsearch/reference/current/search-aggregations-pipeline-serialdiff-aggregation.html) | `x - ` [`lag(x) OVER (…)`](../../reference/sql/functions/window.md) |
 | [`moving_fn`](https://www.elastic.co/guide/en/elasticsearch/reference/current/search-aggregations-pipeline-movfn-aggregation.html) | [`avg(x) OVER (… ROWS BETWEEN …)`](../../reference/sql/functions/window.md) |
 | [`bucket_script`](https://www.elastic.co/guide/en/elasticsearch/reference/current/search-aggregations-pipeline-bucket-script-aggregation.html) | arithmetic over aggregated columns |
-| [`bucket_selector`](https://www.elastic.co/guide/en/elasticsearch/reference/current/search-aggregations-pipeline-bucket-selector-aggregation.html) | [`HAVING`](../../sql/query_syntax/having/index.md) |
-| [`bucket_sort`](https://www.elastic.co/guide/en/elasticsearch/reference/current/search-aggregations-pipeline-bucket-sort-aggregation.html) | [`ORDER BY`](../../sql/query_syntax/orderby/index.md) `… ` [`LIMIT`](../../sql/query_syntax/limit/index.md) |
+| [`bucket_selector`](https://www.elastic.co/guide/en/elasticsearch/reference/current/search-aggregations-pipeline-bucket-selector-aggregation.html) | [`HAVING`](../../reference/sql/select/index.md) |
+| [`bucket_sort`](https://www.elastic.co/guide/en/elasticsearch/reference/current/search-aggregations-pipeline-bucket-sort-aggregation.html) | [`ORDER BY`](../../reference/sql/select/index.md) `… ` [`LIMIT`](../../reference/sql/select/index.md) |
 
 Aggregates run **over the inverted index itself** — `GROUP BY` and aggregate functions over [`INCLUDE`d](../../search/what-to-index.md#indexed-vs-included-columns) columns are answered without materializing the base table, so `INCLUDE` the columns you frequently aggregate. On an indexed keyword column a `terms` aggregation, a count grouped by the column, reads the [term dictionary](../../reference/sql/functions/search/term-dictionary.md) directly, so facet counts cost a dictionary walk rather than a scan; see [Faceted Search](../../search/facets.md). The query below filters with `@@` and buckets the matches by category in one statement — the Elasticsearch equivalent of a `terms` aggregation inside a query:
 
@@ -185,12 +185,12 @@ Aggregates run **over the inverted index itself** — `GROUP BY` and aggregate f
 
 | Elasticsearch | SereneDB | Notes |
 |---|:---:|---|
-| [Create / delete index](https://www.elastic.co/guide/en/elasticsearch/reference/current/indices-create-index.html) | ✅ | [`CREATE INDEX … USING inverted`](../../sql/statements/create_index/inverted.md) / [`DROP INDEX`](../../reference/sql/statements/drop.md) |
+| [Create / delete index](https://www.elastic.co/guide/en/elasticsearch/reference/current/indices-create-index.html) | ✅ | [`CREATE INDEX … USING inverted`](../../reference/sql/statements/create-index.md) / [`DROP INDEX`](../../reference/sql/statements/drop.md) |
 | [Reindex](https://www.elastic.co/guide/en/elasticsearch/reference/current/docs-reindex.html) | ✅ | [`REINDEX INDEX`](../../search/views.md#refreshing-the-index) for indexes over views, files and lakes; an index on a table follows its writes |
 | [Refresh](https://www.elastic.co/guide/en/elasticsearch/reference/current/indices-refresh.html) | ✅ | Not needed: a search through an index on a table finds every row committed before its snapshot was taken ([Maintenance](../../search/visibility-and-maintenance.md#visibility)) |
 | [Force merge](https://www.elastic.co/guide/en/elasticsearch/reference/current/indices-forcemerge.html) | ✅ | [`VACUUM (COMPACT_TABLE)`](../../reference/sql/statements/vacuum.md) |
 | [Aliases](https://www.elastic.co/guide/en/elasticsearch/reference/current/aliases.html) | ✅ | Use a [view](../../reference/sql/statements/create-view.md) |
-| [Pagination](https://www.elastic.co/guide/en/elasticsearch/reference/current/paginate-search-results.html) (`from`/`size`, `search_after`) | ✅ | [`LIMIT` / `OFFSET`](../../sql/query_syntax/limit/index.md), keyset pagination |
+| [Pagination](https://www.elastic.co/guide/en/elasticsearch/reference/current/paginate-search-results.html) (`from`/`size`, `search_after`) | ✅ | [`LIMIT` / `OFFSET`](../../reference/sql/select/index.md), keyset pagination |
 
 ## See also
 

@@ -25,10 +25,10 @@ Date and time functions return the current date and time, build date and time va
 
 The functions work on these types:
 
-- [`DATE`](../../../sql/data_types/date.md): a calendar date.
-- [`TIME` and `TIMETZ`](../../../sql/data_types/time.md): a time of day. A `TIMETZ` also has an offset from UTC.
-- [`TIMESTAMP` and `TIMESTAMPTZ`](../../../sql/data_types/timestamp.md): a date and a time of day. A `TIMESTAMPTZ` is a moment, shown in the [session time zone](#set-the-session-time-zone).
-- [`INTERVAL`](../../../sql/data_types/interval.md): a length of time, such as `1 month 3 days 02:00:00`.
+- [`DATE`](../types/date-and-time.md): a calendar date.
+- [`TIME` and `TIMETZ`](../types/date-and-time.md): a time of day. A `TIMETZ` also has an offset from UTC.
+- [`TIMESTAMP` and `TIMESTAMPTZ`](../types/date-and-time.md): a date and a time of day. A `TIMESTAMPTZ` is a moment, shown in the [session time zone](#set-the-session-time-zone).
+- [`INTERVAL`](../types/date-and-time.md): a length of time, such as `1 month 3 days 02:00:00`.
 
 To turn values into text with a format string and back, see [date formatting](./date-formatting.md).
 
@@ -1003,7 +1003,7 @@ Time zones have names such as `Europe/Berlin` and `America/New_York`. The `pg_ti
 
 <SqlLogicTest id="reference/sql/functions/date-and-time/time_zone_names" />
 
-[Time zones](../../../sql/data_types/timezones.md) has more on the names and their abbreviations.
+[Time zones](../types/date-and-time.md) has more on the names and their abbreviations.
 
 <a id="calendars"></a>
 

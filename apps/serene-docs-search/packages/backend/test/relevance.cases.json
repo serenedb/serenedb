@@ -11,7 +11,7 @@
     { "cat": "exact-title", "q": "spell correction", "expect": ["/docs/search/recipes/matching/spell-correction"] },
     { "cat": "exact-title", "q": "faceted search", "expect": ["/docs/search/facets"] },
     { "cat": "exact-title", "q": "autocomplete", "expect": ["/docs/search/recipes/results/autocomplete"] },
-    { "cat": "exact-title", "q": "create index", "expect": ["/docs/sql/statements/create_index"] },
+    { "cat": "exact-title", "q": "create index", "expect": ["/docs/reference/sql/statements/create-index"] },
     { "cat": "exact-title", "q": "vacuum", "expect": ["/docs/reference/sql/statements/vacuum"] },
     { "cat": "exact-title", "q": "prepared statements", "expect": ["/docs/reference/sql/prepared-statements"] },
     { "cat": "exact-title", "q": "transactions", "expect": ["/docs/reference/sql/statements/transactions"] },
@@ -32,8 +32,8 @@
 
     { "cat": "sql-keywords", "q": "on conflict", "expect": ["/docs/reference/sql/statements/insert"] },
     { "cat": "sql-keywords", "q": "not null", "expect": [{ "title": "not null" }] },
-    { "cat": "sql-keywords", "q": "group by", "expect": ["/docs/sql/query_syntax/groupby"] },
-    { "cat": "sql-keywords", "q": "order by", "expect": ["/docs/sql/query_syntax/orderby"] },
+    { "cat": "sql-keywords", "q": "group by", "expect": ["/docs/reference/sql/select"] },
+    { "cat": "sql-keywords", "q": "order by", "expect": ["/docs/reference/sql/select"] },
     { "cat": "sql-keywords", "q": "is not null", "expect": [{ "title": "null" }] },
 
     { "cat": "code-identifiers", "q": "ts_starts_with", "expect": ["/docs/reference/sql/functions/search/full-text", "/docs/search/recipes/matching/wildcards", "/docs/search/recipes/results/autocomplete"] },
@@ -50,10 +50,10 @@
     { "cat": "semantic", "q": "search as you type", "expect": ["/docs/search/recipes/results/autocomplete"], "known": "the autocomplete page never says 'as you type'; nomic embeddings don't bridge it — a search.pins case" },
     { "cat": "semantic", "q": "fix typos in search queries", "expect": ["/docs/search/recipes/matching/spell-correction", "/docs/search/recipes/matching/fuzzy-search"] },
     { "cat": "semantic", "q": "combine keyword and vector results", "expect": ["/docs/search/hybrid-search", "/docs/search/hybrid-search", "/docs/search/recipes/ranking/reciprocal-rank-fusion"] },
-    { "cat": "semantic", "q": "import csv files", "expect": ["/docs/cookbook/file_formats/csv_import", "/docs/data_import_and_export/csv"] },
-    { "cat": "semantic", "q": "load data from s3", "expect": ["/docs/data/object-storage", "/docs/cookbook/network_cloud_storage/s3_iceberg_import"] },
-    { "cat": "semantic", "q": "out of memory errors", "expect": ["/docs/cookbook/performance/oom"] },
-    { "cat": "semantic", "q": "why is my query slow", "expect": ["/docs/cookbook/performance/my_workload_is_slow", "/docs/cookbook/performance/profiling", "/docs/cookbook/performance/how_to_tune_workloads"] },
+    { "cat": "semantic", "q": "import csv files", "expect": ["/docs/data/formats/csv", "/docs/data_import_and_export/csv"] },
+    { "cat": "semantic", "q": "load data from s3", "expect": ["/docs/data/object-storage", "/docs/data/formats/iceberg"] },
+    { "cat": "semantic", "q": "out of memory errors", "expect": ["/docs/analytics/performance/memory"] },
+    { "cat": "semantic", "q": "why is my query slow", "expect": ["/docs/analytics/performance", "/docs/analytics/performance/query-plans", "/docs/analytics/performance"] },
     { "cat": "semantic", "q": "connect with python", "expect": ["/docs/integrations/drivers/python"] },
     { "cat": "semantic", "q": "upsert rows", "expect": ["/docs/reference/sql/statements/insert", "/docs/reference/sql/statements/merge-into"] },
     { "cat": "semantic", "q": "rank results by relevance", "expect": ["/docs/search/relevance", "/docs/search/bm25-vs-tf-idf", "/docs/search/recipes/ranking/relevance-tuning", "/docs/reference/sql/functions/search/scoring"] },
@@ -70,6 +70,6 @@
     { "cat": "natural", "q": "stop words", "expect": ["/docs/search/recipes/matching/stemming-and-stopwords", "/docs/reference/sql/functions/search/tokenizers/remove-stopwords"] },
     { "cat": "natural", "q": "export to parquet", "expect": ["/docs/data/formats/parquet"] },
     { "cat": "natural", "q": "attach postgres database", "expect": ["/docs/integrations/databases/postgresql", "/docs/reference/sql/statements/attach"] },
-    { "cat": "natural", "q": "window functions", "expect": ["/docs/sql/query_syntax/window", "/docs/reference/sql/functions/window"] }
+    { "cat": "natural", "q": "window functions", "expect": ["/docs/reference/sql/select/window-and-qualify", "/docs/reference/sql/functions/window"] }
   ]
 }

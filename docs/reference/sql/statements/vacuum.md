@@ -13,7 +13,7 @@ import RailroadSource from './vacuum.diagram.js';
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 import DocCallout from "@site/src/components/DocCallout";
 
-`VACUUM` serves two roles in SereneDB. Without options it is a PostgreSQL-compatible no-op on SereneDB tables, accepted so that existing tooling keeps working. It is also extended with options that maintain tables and their [inverted indexes](../../../sql/statements/create_index/index.md).
+`VACUUM` serves two roles in SereneDB. Without options it is a PostgreSQL-compatible no-op on SereneDB tables, accepted so that existing tooling keeps working. It is also extended with options that maintain tables and their [inverted indexes](./create-index.md).
 
 ## Standard `VACUUM` and `ANALYZE`
 
@@ -41,7 +41,7 @@ Targeting a specific table, optionally with a column list, is also accepted and 
 
 ## Table and Index Maintenance
 
-SereneDB extends `VACUUM` with options that maintain tables and their [inverted indexes](../../../sql/statements/create_index/index.md). A statement takes **at most one** of these options, and an extension option cannot be combined with standard options such as `ANALYZE`. The options fall into three families.
+SereneDB extends `VACUUM` with options that maintain tables and their [inverted indexes](./create-index.md). A statement takes **at most one** of these options, and an extension option cannot be combined with standard options such as `ANALYZE`. The options fall into three families.
 
 ### Flushing — `FLUSH_*`
 

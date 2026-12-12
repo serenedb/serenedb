@@ -133,7 +133,7 @@ To keep a `VARIANT` only for *retrieval*, `INCLUDE` the column so it is returned
 
 ## Indexing raw JSON text
 
-When the column must stay `JSON`, index a [JSON extraction expression](../data_import_and_export/json/json_functions.md#json-extraction-functions) such as `doc ->> 'host'`, and repeat the same extraction in the query. This works, but every match re-parses the JSON text and pays the [whitespace/round-trip pitfalls](../reference/sql/types/json.md) that `VARIANT` avoids. Without a dictionary, as below, the extracted value is indexed verbatim and matches only as a whole; give the expression a dictionary to search the words in it:
+When the column must stay `JSON`, index a [JSON extraction expression](../reference/sql/functions/json.md#json-extraction-functions) such as `doc ->> 'host'`, and repeat the same extraction in the query. This works, but every match re-parses the JSON text and pays the [whitespace/round-trip pitfalls](../reference/sql/types/json.md) that `VARIANT` avoids. Without a dictionary, as below, the extracted value is indexed verbatim and matches only as a whole; give the expression a dictionary to search the words in it:
 
 <SqlLogicTest id="search/json/example_004" />
 

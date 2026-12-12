@@ -89,7 +89,7 @@ The following metadata functions are available:
 
 ## `sdb_available_metrics`
 
-The `sdb_available_metrics()` function lists the metrics the [query profiler](../../cookbook/performance/profiling.md) can collect. The [`tracked_metrics`](../settings.md#logging-metrics-and-profiling) setting selects the ones it collects.
+The `sdb_available_metrics()` function lists the metrics the [query profiler](../../analytics/performance/query-plans.md) can collect. The [`tracked_metrics`](../settings.md#logging-metrics-and-profiling) setting selects the ones it collects.
 
 <SqlLogicTest id="reference/system-catalogs/sdb-functions/example_033" />
 
@@ -461,7 +461,7 @@ The `sdb_secrets()` function provides metadata about the secrets available in th
 | `persistent`    | Denotes whether the secret is persistent.                                                                           | `BOOLEAN`   |
 | `storage`       | The backend for storing the secret.                                                                                 | `VARCHAR`   |
 | `scope`         | The scope of the secret.                                                                                            | `VARCHAR[]` |
-| `secret_string` | Returns the content of the secret as a string. Passwords, secret keys and tokens are redacted; the [hidden options](../../configuration/secrets_manager.md#listing-secrets) are listed per type. | `VARCHAR`   |
+| `secret_string` | Returns the content of the secret as a string. Passwords, secret keys and tokens are redacted; the [hidden options](../../data/object-storage/credentials.md#listing-secrets) are listed per type. | `VARCHAR`   |
 
 ## `sdb_sequences`
 

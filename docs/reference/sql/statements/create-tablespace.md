@@ -181,4 +181,4 @@ When one transaction places an object in a tablespace while another drops the ta
 
 - [Index Storage](../../../operate/storage.md) — object store credentials, caching and requests
 - [CREATE DATABASE](./create-database.md)
-- [CREATE INDEX](../../../sql/statements/create_index/index.md)
+- [CREATE INDEX](./create-index.md)

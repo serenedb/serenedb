@@ -83,7 +83,7 @@ An example for how to use the `get_users` table macro is the following:
 
 <SqlLogicTest id="reference/sql/statements/create-macro/example_014" />
 
-To define macros on arbitrary tables, use the [`query_table` function](../../../cookbook/sql_features/query_and_query_table_functions.md). For example, the following macro computes a column-wise checksum on a table:
+To define macros on arbitrary tables, use the [`query_table` function](../functions/utility.md). For example, the following macro computes a column-wise checksum on a table:
 
 <SqlLogicTest id="reference/sql/statements/create-macro/example_015" />
 

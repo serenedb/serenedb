@@ -42,7 +42,7 @@ The examples on this page use a bucket with two files of orders, `orders/2025-01
 
 <a id="google-cloud-storage-gcs-and-cloudflare-r2"></a>
 
-[Google Cloud Storage](../../cookbook/network_cloud_storage/gcs_import.md), [Azure Blob Storage](./azure.md) and [files over HTTP](./http.md) have pages of their own.
+[Google Cloud Storage](./google-cloud-storage.md), [Azure Blob Storage](./azure.md) and [files over HTTP](./http.md) have pages of their own.
 
 <a id="querying"></a>
 
@@ -60,7 +60,7 @@ A path to a CSV, JSON or Parquet file can also take the place of a table name:
 
 <SqlLogicTest id="data/object-storage/index_s3/glob" />
 
-[Reading multiple files](../../data_import_and_export/multiple_files/overview.md) covers patterns and files with different columns.
+[Reading multiple files](../many-files.md) covers patterns and files with different columns.
 
 An `s3` secret without `SCOPE` also serves `s3a://` and `s3n://` paths, which work like `s3://` paths.
 
@@ -93,7 +93,7 @@ To search the files with an index, without loading them into a table, see [Index
 - `OVERWRITE` deletes the files in the folder first.
 - `APPEND` adds files beside the ones that are there.
 
-[Partitioned writes](../../data_import_and_export/partitioning/partitioned_writes.md) has the details.
+[Partitioned writes](../partitioned-files.md) has the details.
 
 ## Amazon S3 {#credentials-and-configuration}
 
@@ -103,7 +103,7 @@ When a bucket is in another region, SereneDB finds the bucket's region and sends
 
 Public buckets need no secret.
 
-[AWS credentials](../../configuration/aws_credentials.md) helps you choose between the kinds of keys. A server that runs on AWS can also sign requests with the credentials of its environment, such as those of an EC2 instance: see [The server's own credentials](../../configuration/aws_credentials.md#the-servers-own-credentials).
+[AWS credentials](./credentials.md) helps you choose between the kinds of keys. A server that runs on AWS can also sign requests with the credentials of its environment, such as those of an EC2 instance: see [The server's own credentials](./credentials.md#the-servers-own-credentials).
 
 ### Temporary credentials
 
@@ -161,7 +161,7 @@ us-east-1f
 
 <a id="performance"></a>
 
-To compare how fast servers in different places read a bucket, time the same query on each. [`EXPLAIN ANALYZE`](../../cookbook/performance/profiling.md#the-explain-analyze-statement) times the read alone: it runs the query without returning the rows, and shows the time it took and the number of HTTP requests. To time a load into a table, run the query in `CREATE TABLE ... AS`.
+To compare how fast servers in different places read a bucket, time the same query on each. [`EXPLAIN ANALYZE`](../../analytics/performance/query-plans.md#explain-analyze) times the read alone: it runs the query without returning the rows, and shows the time it took and the number of HTTP requests. To time a load into a table, run the query in `CREATE TABLE ... AS`.
 
 ## Cloudflare R2
 
@@ -217,7 +217,7 @@ A secret serves the paths that start with its `SCOPE`. When several secrets matc
 
 <SqlLogicTest id="data/object-storage/index/scope" />
 
-Secrets serve every session and database on the server until it stops. `CREATE PERSISTENT SECRET` keeps a secret across restarts: see [Secrets manager](../../configuration/secrets_manager.md).
+Secrets serve every session and database on the server until it stops. `CREATE PERSISTENT SECRET` keeps a secret across restarts: see [Secrets manager](./credentials.md).
 
 ## Secret options
 
@@ -264,4 +264,4 @@ A role with `SELECT` on the view reads it without access to the files themselves
 
 <SqlLogicTest id="data/object-storage/index_s3/view_grant_read" />
 
-See [Who uses secrets](../../configuration/secrets_manager.md#who-uses-secrets) for the rules.
+See [Who uses secrets](./credentials.md#who-uses-secrets) for the rules.

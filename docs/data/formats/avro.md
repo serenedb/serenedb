@@ -46,13 +46,13 @@ Query the codec of an Avro file:
 
 ## Reading Avro Files
 
-`read_avro` reads a file, a list of files or the files that match a [glob](../../data_import_and_export/multiple_files/overview.md#glob-syntax) as one table. A file whose name ends in `.avro` can also be queried by its name, as in `SELECT * FROM 'fruit.avro'`. `read_avro` reads blocks in the codecs `null` (uncompressed), `deflate`, `snappy` and `zstandard`, and a large file on several threads. Only the columns a query uses are decoded, and filters on its columns are applied as the file is read. `read_avro` takes these parameters:
+`read_avro` reads a file, a list of files or the files that match a [glob](../many-files.md#glob-syntax) as one table. A file whose name ends in `.avro` can also be queried by its name, as in `SELECT * FROM 'fruit.avro'`. `read_avro` reads blocks in the codecs `null` (uncompressed), `deflate`, `snappy` and `zstandard`, and a large file on several threads. Only the columns a query uses are decoded, and filters on its columns are applied as the file is read. `read_avro` takes these parameters:
 
 | Name                | Description                                                                                                                              | Type   | Default         |
 | :------------------ | :--------------------------------------------------------------------------------------------------------------------------------------- | :----- | :-------------- |
 | `filename`          | Whether to add a `filename` column with the file each row comes from.                                                                    | `BOOL` | `false`         |
-| `hive_partitioning` | Whether to interpret the path as a [Hive partitioned path](../../data_import_and_export/partitioning/hive_partitioning.md).                                        | `BOOL` | (auto-detected) |
-| `union_by_name`     | Whether to [unify the columns](../../data_import_and_export/multiple_files/combining_schemas.md) of files with different schemas by name, rather than by position. | `BOOL` | `false`         |
+| `hive_partitioning` | Whether to interpret the path as a [Hive partitioned path](../partitioned-files.md).                                        | `BOOL` | (auto-detected) |
+| `union_by_name`     | Whether to [unify the columns](../many-files.md) of files with different schemas by name, rather than by position. | `BOOL` | `false`         |
 | `utf8_validation` | What a text value that is not valid UTF-8 does: `strict` fails the read, `replace` writes `?` in place of each invalid byte sequence, `ignore` drops the invalid bytes. | `VARCHAR` | `strict` |
 
 A `snappy` block whose CRC32 checksum does not match its data fails the query. So does a file in another codec, such as `bzip2` or `xz`, with the error `Unknown codec bzip2, the supported codecs are null, deflate, snappy and zstandard`.

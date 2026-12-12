@@ -28,7 +28,7 @@ Create a simple `UNION` type:
 
 <SqlLogicTest id="reference/sql/statements/create-type/example_003" />
 
-Create a [`TUPLE`](../../../sql/data_types/tuple.md) type, whose fields have no names:
+Create a [`TUPLE`](../types/struct-and-row.md) type, whose fields have no names:
 
 <SqlLogicTest id="reference/sql/statements/create-type/example_005" />
 

@@ -161,4 +161,4 @@ The same split applies to an [external database](#external-databases), with one 
 - [`CREATE SERVER`](../reference/sql/statements/create-server.md) — persistent foreign servers over PostgreSQL, ClickHouse, Iceberg REST catalogs and other SereneDB databases
 - [Inverted Index](./index.md) · [Full-Text Search](./full-text-search.md) · [Vector Search](./vector-search.md) · [Geospatial Search](./geospatial-search.md)
 - [Working with Parquet](../data/formats/parquet.md) · [COPY](../reference/sql/statements/copy.md)
-- [CREATE INDEX](../sql/statements/create_index/index.md) · [CREATE TEXT SEARCH DICTIONARY](../reference/sql/statements/create-text-search-dictionary/index.md)
+- [CREATE INDEX](../reference/sql/statements/create-index.md) · [CREATE TEXT SEARCH DICTIONARY](../reference/sql/statements/create-text-search-dictionary/index.md)

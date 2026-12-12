@@ -328,4 +328,4 @@ Templates and `%` specifiers belong to different functions. The wrong kind isn't
 
 <SqlLogicTest id="reference/sql/functions/date-formatting/csv_load" />
 
-Without these options, the CSV reader [detects common formats](../../../data_import_and_export/csv/auto_detection.md#dates-and-timestamps). [`COPY`](../statements/copy.md) lists the options for writing files. [JSON files](../../../data/formats/json.md#set-the-columns-yourself) take the same two options.
+Without these options, the CSV reader [detects common formats](../../../data/formats/csv-detection-and-errors.md#dates-and-timestamps). [`COPY`](../statements/copy.md) lists the options for writing files. [JSON files](../../../data/formats/json.md#set-the-columns-yourself) take the same two options.

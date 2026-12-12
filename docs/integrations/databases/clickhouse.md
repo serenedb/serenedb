@@ -61,7 +61,7 @@ A `clickhouse` secret holds the connection options, or a `uri` that gives all of
 
 <SqlLogicTest id="integrations/databases/clickhouse_chscan/secret" />
 
-The unnamed `clickhouse` secret fills in every option that a server or an `ATTACH` without `SECRET` leaves out. A connection string in URI form takes no options from a secret. A foreign server can't name a secret in its `OPTIONS`. See [ClickHouse secrets](../../configuration/secrets_manager.md#clickhouse-secrets).
+The unnamed `clickhouse` secret fills in every option that a server or an `ATTACH` without `SECRET` leaves out. A connection string in URI form takes no options from a secret. A foreign server can't name a secret in its `OPTIONS`. See [ClickHouse secrets](../../data/object-storage/credentials.md#clickhouse-secrets).
 
 ## Query ClickHouse tables
 
@@ -133,9 +133,9 @@ SereneDB reads ClickHouse columns as these types:
 | `UUID` | `UUID` |
 | `Enum8`, `Enum16` | `VARCHAR` with the label of the value |
 | `IPv4`, `IPv6`, `JSON` | `VARCHAR` |
-| `Array(T)` | [`LIST`](../../sql/data_types/list.md) |
+| `Array(T)` | [`LIST`](../../reference/sql/types/arrays-and-lists.md) |
 | `Map(K, V)` | [`MAP`](../../reference/sql/types/map.md) |
-| `Tuple(...)` | [`STRUCT`](../../sql/data_types/struct.md) |
+| `Tuple(...)` | [`STRUCT`](../../reference/sql/types/struct-and-row.md) |
 | `Nullable(T)`, `LowCardinality(T)` | the type that `T` maps to |
 
 Columns of other types, such as `Int256` or a `Decimal` with a precision above 38, are read as `VARCHAR` with the text of each value.
@@ -193,6 +193,6 @@ SereneDB can't create indexes, sequences, types or functions in ClickHouse. To s
 - [Query other databases](./index.md)
 - [`CREATE SERVER`](../../reference/sql/statements/create-server.md)
 - [`ATTACH` and `DETACH`](../../reference/sql/statements/attach.md)
-- [Secrets](../../configuration/secrets_manager.md#clickhouse-secrets)
+- [Secrets](../../data/object-storage/credentials.md#clickhouse-secrets)
 - [Logging](../../operate/logging.md)
 - [Database connector settings](../../reference/settings.md#database-connectors)

@@ -50,7 +50,7 @@ The `^` operator multiplies a sub-query's contribution to the score, so you can 
 
 ## Top-K queries and WAND pruning
 
-The common shape `ORDER BY <scorer> DESC LIMIT k` returns the best `k` matches. Creating the table with the [`optimize_top_k` table option](../reference/sql/statements/create-table.md#table-options) enables **WAND** pruning, which skips candidates that provably cannot reach the top `k`; an index over a view takes the option in its own [`CREATE INDEX ... WITH`](../sql/statements/create_index/inverted.md#index-options):
+The common shape `ORDER BY <scorer> DESC LIMIT k` returns the best `k` matches. Creating the table with the [`optimize_top_k` table option](../reference/sql/statements/create-table.md#table-options) enables **WAND** pruning, which skips candidates that provably cannot reach the top `k`; an index over a view takes the option in its own [`CREATE INDEX ... WITH`](../reference/sql/statements/create-index.md#index-options):
 
 ```sql
 CREATE TABLE movies (

@@ -31,7 +31,7 @@ These rules apply to the members:
 - A member can have any type, including a list, a struct or another `UNION`.
 - Several members can have the [same type](#same-type).
 
-Use a [`STRUCT`](../../../sql/data_types/struct.md) for values that have several fields at once, and a [`VARIANT`](./variant.md) for a column whose types you don't know in advance.
+Use a [`STRUCT`](./struct-and-row.md) for values that have several fields at once, and a [`VARIANT`](./variant.md) for a column whose types you don't know in advance.
 
 ## Read a member of a UNION value {#read-a-member}
 

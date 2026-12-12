@@ -1,0 +1,253 @@
+---
+redirect_from:
+    - /docs/cookbook/meta/explain
+    - /docs/cookbook/performance/profiling
+    - /docs/sql/statements/profiling
+    - /docs/guides/meta/explain
+    - /docs/preview/guides/meta/explain
+    - /docs/stable/guides/meta/explain
+    - /dev/profiling
+    - /docs/dev/profiling
+    - /docs/preview/dev/profiling
+    - /docs/stable/dev/profiling
+    - /docs/contribution/profiling
+    - /docs/guides/meta/explain_analyze
+    - /docs/preview/guides/meta/explain_analyze
+    - /docs/stable/guides/meta/explain_analyze
+    - /docs/cookbook/meta/explain_analyze
+    - /docs/cookbook/performance/explain_analyze
+title: Query plans and profiling
+description: "Read a query's plan with EXPLAIN, measure each operator with EXPLAIN ANALYZE or profiling settings, and find where a slow query or search spends its time."
+sidebar_position: 4
+split: headings
+---
+
+import SqlLogicTest from "@site/src/components/SqlLogicTest";
+
+SereneDB runs every query as a plan: a tree of operators, each of which takes rows from the operators below it and passes its own rows up. `EXPLAIN` shows the plan a query would run, `EXPLAIN ANALYZE` runs the query and shows how much time and how many rows each operator took, and the profiling settings record the same for every query a session runs. [Search queries](#search-queries) lists what to look for in the profile of a slow full-text or vector search.
+
+When a whole workload is slow rather than one query, start with the [My workload is slow checklist](./index.md#my-workload-is-slow), which covers memory, disks and threads as well as query plans.
+
+<a id="statements"></a>
+<a id="the-explain-statement"></a>
+
+## `EXPLAIN`
+
+Put `EXPLAIN` in front of a query to see its plan without running it:
+
+<SqlLogicTest id="analytics/performance/query-plans/statement_001" hideResult />
+
+The plan `EXPLAIN` prints is the physical plan, the one SereneDB will run. Before a query runs, the optimizer rewrites its plan into one that is faster to run. A query over a single table gives a plan of one scan:
+
+<SqlLogicTest id="analytics/performance/query-plans/example_001" />
+
+A join with a filter gives a tree:
+
+<SqlLogicTest id="analytics/performance/query-plans/example_002" />
+
+Since `EXPLAIN` doesn't run the query, the row counts it shows are estimates: `est=N` in the `compact` format, a `~N rows` line in the default `text` format. SereneDB estimates them from the statistics of the tables and from rules for each kind of operator.
+
+A table scan names the table it reads in its `Table` line.
+
+<a id="additional-explain-settings"></a>
+
+### Choosing the plans to print
+
+The `explain_output` setting chooses which plans `EXPLAIN` prints.
+
+`physical_only`, the default, prints only the physical plan:
+
+<SqlLogicTest id="analytics/performance/query-plans/example_003" />
+
+`optimized_only` prints only the optimized logical plan:
+
+<SqlLogicTest id="analytics/performance/query-plans/example_004" />
+
+`all` prints the logical plan before optimization, the optimized logical plan and the physical plan, each after a line with its name (`logical_plan`, `logical_opt`, `physical_plan`):
+
+<SqlLogicTest id="analytics/performance/query-plans/example_005" />
+
+<a id="the-explain-analyze-statement"></a>
+
+## `EXPLAIN ANALYZE`
+
+The plan tells what a query will do, but finding why it is slow usually takes the time each operator spends and the number of rows that passes through it. Put `EXPLAIN ANALYZE` in front of a query to run it and get its plan with these numbers:
+
+<SqlLogicTest id="analytics/performance/query-plans/statement_002" hideResult />
+
+Each operator shows the rows it produced and the time spent in it:
+
+<SqlLogicTest id="analytics/performance/query-plans/analyze_001" />
+
+The time of each operator is its **cumulative** wall-clock time. When several threads run the query in parallel, the operators' times can add up to more than the total time of the query.
+
+The text output leaves out the time of each optimizer and planner step. `EXPLAIN (ANALYZE, FORMAT json)` gives them in its `optimizer`, `planner` and `physical_planner` fields.
+
+For reads of several files, such as a set of Parquet files, the output includes the names of the files.
+
+Here is `EXPLAIN ANALYZE` on a join. The output starts with the `Total Time` of the query, followed by the tree of operators with their times and the rows each produced (the times change from run to run):
+
+<SqlLogicTest id="analytics/performance/query-plans/analyze_002" />
+
+The `deterministic` key of `profiling_renderer_settings` prints every timing as zero and leaves out the bytes read and written, in the `text` and `compact` formats, so the output of a query stays the same from run to run.
+
+<a id="the-format-option"></a>
+<a id="see-also"></a>
+
+## Output formats
+
+`EXPLAIN (FORMAT name)` and `EXPLAIN (ANALYZE, FORMAT name)` choose how the plan is written:
+
+- `text`: the default, a tree of boxes drawn with text characters;
+- `compact`: one operator per line, with its properties after it and its filter trees indented below it; a value that holds a `;`, a brace or a double quote is written in double quotes. Programs and AI agents that read plans parse it easily;
+- `json` and `yaml`: the plan as a JSON or YAML document;
+- `html`: an HTML page, which [treeflex](https://www.jsdelivr.com/package/npm/treeflex) can draw;
+- `graphviz`: a DOT graph for [Graphviz](https://graphviz.org/);
+- `mermaid`: a [Mermaid](https://mermaid.js.org/) flowchart.
+
+A filter in the `compact` format:
+
+<SqlLogicTest id="analytics/performance/query-plans/example_006" />
+
+The `html` format:
+
+<SqlLogicTest id="analytics/performance/query-plans/profiling_001" />
+
+Over the PostgreSQL protocol, `EXPLAIN` returns a single column, `QUERY PLAN`. A `text` or `compact` plan comes back as one row per line. The other formats come back as one row per plan holding the whole document, so a client can parse a `json` plan as it arrives.
+
+<a id="pragmas"></a>
+
+## Profiling settings
+
+Profiling records the plan and metrics of every query a session runs, without changing the queries. These settings turn it on and off and choose what it records. Change them with `PRAGMA` or `SET`, and go back to the default with `RESET` followed by the setting's name. [Profiling](../../reference/settings.md#profiling) on the settings page has more on each.
+
+| Setting | Description | Default | Options |
+| --- | --- | --- | --- |
+| [`enable_profiling`](../../reference/settings.md#enable-profiling), [`enable_profile`](../../reference/settings.md#enable-profiling) | Turn on profiling | `query_tree` | `query_tree`, `json`, `query_tree_optimizer`, `no_output` |
+| [`profiling_coverage`](../../reference/settings.md#profiling-coverage) | Choose the statements to profile | `SELECT` | `SELECT`, `ALL` |
+| [`profiling_output`](../../reference/settings.md#profiling-output) | Write the profiles to a file | The standard error of `serened` | A file path |
+| [`tracked_metrics`](../../reference/settings.md#logging-metrics-and-profiling) | Choose the metrics to collect | `[*]` | A list of metric glob patterns, such as `['query.*', 'optimizer.*']` |
+| [`disable_profiling`](../../reference/settings.md#disable-profiling), [`disable_profile`](../../reference/settings.md#disable-profiling) | Turn off profiling | | |
+
+<a id="table-functions"></a>
+
+## Profiling functions
+
+Two functions set up profiling and turn it off, each in one call instead of several settings.
+
+### `enable_profiling()`
+
+`enable_profiling()` turns profiling on with the options you pass:
+
+<SqlLogicTest id="analytics/performance/query-plans/profiling_002" />
+
+| Parameter | Type | Description |
+| --- | --- | --- |
+| `metrics` | `LIST`, `STRUCT` or JSON | The metrics to collect |
+| `save_location` | `VARCHAR` | The file to write the profiles to |
+| `coverage` | `VARCHAR` | The statements to profile: `'select'` or `'all'` |
+| `format` | `VARCHAR` | The output format: `'query_tree'`, `'json'`, `'query_tree_optimizer'` or `'no_output'` |
+
+Every parameter is optional and passed by name. The metrics can also be passed alone, without a name:
+
+<SqlLogicTest id="analytics/performance/query-plans/profiling_003" />
+
+### `disable_profiling()`
+
+`disable_profiling()` turns profiling off:
+
+<SqlLogicTest id="analytics/performance/query-plans/profiling_004" />
+
+<a id="detailed-profiling"></a>
+
+## Metrics
+
+Each metric can be collected or left out on its own: `tracked_metrics` takes glob patterns of the metric names. `sdb_available_metrics()` lists every metric with its type and meaning, here those of the whole query:
+
+<SqlLogicTest id="analytics/performance/query-plans/metrics" />
+
+Every profile also holds the time of each phase before the query runs: the planner, every optimizer and the physical planner. These timings belong to the query as a whole, so they appear only at its root, such as the top-level `optimizer`, `planner` and `physical_planner` fields of a `json` profile. Like the other metrics, each of them can be turned off on its own, such as with a pattern that leaves out `optimizer.*`.
+
+## Search queries
+
+A full-text or vector search runs as a scan of an inverted index. `EXPLAIN` names that scan `IRESEARCH_SCAN`. `EXPLAIN ANALYZE` names every scan `TABLE_SCAN` and shows what the index did in sections of the search's scan, which [Inverted index scans](#inverted-index-scans) describes line by line.
+
+These lines show where a slow search spends its time:
+
+| The profile shows | What it means | What helps |
+|---|---|---|
+| A ranked query with a `TOP_N` above the scan, or with `Rows` under `Index Filter Execute` close to the `Estimated Matches` of its filter | The index scored every match | The query shape and filters that [WAND pruning](../../search/relevance.md#top-k-queries-and-wand-pruning) needs. A column ranked by `BM25` with `b` above 0 also needs `norm` in its [dictionary](../../search/text-analysis.md#token-positions-and-feature-flags) |
+| A `Column Filter` whose `Rows Removed` is close to its `Rows` | A condition the index can't answer is checked on each row the index returns, and in a vector search on every row | Index the column the condition reads: a comparison, a range or a match on an indexed column joins the `Index Filter` |
+| `Posting Lists` in the thousands under a prefix, a pattern or a fuzzy match | The filter reads one list for each word it matches, in each segment | A longer prefix or a smaller edit distance |
+| A vector search with `Exact: brute force over the stored vectors` on its scan | The distance of every stored vector was computed | The [query shape the index serves](../../search/vector-tuning.md#query-shape) |
+
+An `hnsw` index finds the nearest vectors while the scan chooses its plan, so most of the search's time shows under the plan's `Plan` line.
+
+## Inverted index scans
+
+In `EXPLAIN ANALYZE` and in the profiling output, a scan over an inverted index shows what the index did in sections of the scan's own box, and the box's time covers the whole scan.
+
+<SqlLogicTest id="analytics/performance/query-plans/profiling_005" />
+
+`Index Filter Prepare` is the time the index spends getting ready for the query, summed over threads:
+
+| Line | Meaning |
+|---|---|
+| `Total` | The whole preparation, the filters included |
+| `Snapshot` | Opening the index for the query |
+| `Segments` | How many index segments the query reads, of how many the index has: a segment none of whose rows can pass the scan's column filters is skipped |
+| `Stats` | Gathering the statistics a ranking function needs |
+
+Below these lines is the filter the index ran, drawn as `EXPLAIN` draws the scan's `Index Filter`, with the numbers of each filter: how many posting lists it opened (`Posting Lists`) and how many documents they hold (`Postings`), the index's estimate of the documents it matches (`Estimated Matches`) and the time spent preparing it, such as looking up its terms or expanding a pattern (`Time`; `Total` adds the filters below it). Filters over n-grams, geo shapes or vectors, and filters that match every row, leave `Posting Lists` and `Postings` out. In a vector search, the tree starts with the vector search, with the scan's other index filters below it.
+
+`Index Filter Execute` is the time spent choosing and running the index's execution plans (`Total`) and the documents they produced (`Rows`). Below these lines is one tree per kind of execution plan that ran. Each plan shows how many times the scan chose it (`Plans`) and the time that took (`Plan`), how many times the scan called it (`Calls`), the time spent running it (`Time`; `Total` adds the parts below it) and how many documents it produced (`Rows`). Both counts depend on how the scan's threads split the work. In a query that orders by a ranking function with a `LIMIT`, `Rows` counts the documents offered to the top results. The plans do not follow the shape of the filter: one filter can run as several kinds of plan, and one plan can run several filters. The plan names identify the plans the index chose and can change between releases.
+
+A query over the term dictionary, such as `ts_dict_agg`, has one plan per segment: the one that finds the documents its `WHERE` matches, as the walk over the dictionary asks for them. Its `Rows` counts those documents, and walking the dictionary is the scan's own time. Without a `WHERE`, and with no deleted rows, the counts come from the dictionary itself and `Index Filter Execute` is left out.
+
+`SET sdb_index_profile_nodes = true` adds the nested parts of each execution plan below it. Each part shows the filter it runs (`Filter`), how many times its plan called it (`Calls`) and the documents it matched (`Rows`). A part that marks a window of documents at a time counts the documents it added to the window, or removed from it when it excludes them, so in an `OR` a part counts only the documents the parts before it had not marked. Their times are estimated from the calls they timed (`Timed`), about one in 32, and the query runs slower while the setting is on, so they compare the parts of a plan rather than measure them exactly. Parts that are called very often for very little work each time can add up to more than the time of the plan they belong to; the plan then shows no time of its own.
+
+`Column Filter` draws the checks the scan runs on column values: its column filters (`Column`, or `Dynamic Column` for a filter the query tightens while it runs), the column form of filters that can run either way when the scan checks them on columns (`EXPLAIN` shows them as `Index or Column Filter`), the exact checks behind index filters that the index can only approximate (`Verify: table filter`, which `EXPLAIN` shows as `Table Filter`), filters over several columns of a row (`Row`), filters on the ranking score (`Score`) and filters on columns the index does not store, which run when the scan looks the rows up (`Verify: lookup`). Above them:
+
+| Line | Meaning |
+|---|---|
+| `Rows` | The rows the index handed to the checks |
+| `Rows Removed` | The rows the checks removed |
+| `Time` | The time spent checking them |
+
+`Rows`, `Rows Removed` and `Time` appear when the query counts rows, orders by a ranking function with a `LIMIT` or searches vectors. Other scans check the filters while they read the columns and leave them out.
+
+`Lookup` appears when the scan looks its rows up in the indexed table or view:
+
+| Line | Meaning |
+|---|---|
+| `Source` | Where the scan looks the rows up, as `EXPLAIN` shows it in `Lookup` |
+| `Rows` | The rows the scan looked up |
+| `Rows Removed` | The rows that did not come back: a filter on a column the index does not store removed them, or they are no longer in the source |
+| `Time` | The time spent looking the rows up |
+
+`EXPLAIN (ANALYZE, FORMAT compact)` prints each section on its own line below the scan, with its trees indented below it, and the JSON output has each section as an object among the scan's details.
+
+Removing `operator.index_profile` from [`tracked_metrics`](../../reference/settings.md#logging-metrics-and-profiling) leaves the sections out.
+
+## Notation in query plans
+
+In a [hash join](https://en.wikipedia.org/wiki/Hash_join), the left input is the _probe side_ and the right input is the _build side_.
+
+A join operator shows its join type:
+
+- `INNER` for an inner join;
+- `LEFT` and `RIGHT` for left and right outer joins;
+- `FULL` for a full outer join.
+
+A `LOOKUP_JOIN` reads columns of rows its left input picked — after a `TOP_N`, a `LIMIT` or a `SAMPLE` — from the scan on its right. The right scan is not run as a scan: it reads only the rows the left input produces, and its row count in `EXPLAIN ANALYZE` is the number of rows it read. Its `Key` names the row ids it finds the rows by:
+
+| Scan on the right | `Key` |
+|---|---|
+| Parquet files | `file_index, file_row_number` |
+| CSV and JSON files | `file_index, file_offset`, the byte offset of the row in its file |
+| A PostgreSQL table | `ctid` |
+| A table, or an inverted index on one | `rowid` |
+| An inverted index | `iresearch_pk`, the row's address in the index |
+| The source of an inverted index (`INDEX_SOURCE`) | the [row identity](../../search/views.md#row-identity) the index stores, named as its source names it: `rowid` for a table, `ctid` for a PostgreSQL view, `file_index, file_row_number` for a Parquet glob |
+
+A row that is no longer in the source produces no output row. It is used when the `TOP_N`, `LIMIT` or `SAMPLE` keeps at most [`late_materialization_lookup_max_rows`](../../reference/settings.md#query-execution-and-the-optimizer) rows; `SET late_materialization_lookup_max_rows = 0` turns it off, and the plan then joins the scan with itself on the row ids (a `HASH_JOIN`), as long as the limit is at most `late_materialization_max_rows`. Scans of CSV and JSON files and of PostgreSQL tables use it only when the file or the [server](../../integrations/databases/postgresql.md#remote-servers) is remote; a local one is read in one pass. Over an inverted index, two `LOOKUP_JOIN`s can sit one above the other: one reads the columns the index stores, the other reads the remaining columns from the indexed table or view (an `INDEX_SOURCE` on its right, keyed by the row identity the index stores).

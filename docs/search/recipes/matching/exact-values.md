@@ -48,4 +48,4 @@ Search and aggregate in the same query:
 ## See also
 
 - [Range Queries](./ranges.md) — compare terms with `>`, `<`, `>=`, `<=`
-- [Inverted index query functions](../../../sql/statements/create_index/index.md) — `@@`, `ts_any` and more
+- [Inverted index query functions](../../../reference/sql/statements/create-index.md) — `@@`, `ts_any` and more

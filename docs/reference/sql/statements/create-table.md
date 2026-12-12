@@ -58,7 +58,7 @@ They can be created using the `CREATE TEMP TABLE` or the `CREATE TEMPORARY TABLE
 
 Temporary tables reside in memory. Rows written when `memory_limit` leaves no room for them go to the directory that `temp_directory` names.
 
-A temporary table can have [inverted indexes](../../../sql/statements/create_index/inverted.md). They are kept in memory with the table, are visible only to the session, and are dropped with the table. What a temporary table writes out of its newest rows is packed so that queries read it as fast as a table on a local disk; [`VACUUM (PACK_TABLE)`](./vacuum.md#packing-in-memory-tables--pack_table) packs what was written when memory was short. The text search dictionaries of its indexes come from the session's database, and dropping a dictionary that such an index uses makes queries on the index and changes to the table's rows fail until the index is dropped. Neither a temporary table nor its indexes can be placed in a [tablespace](./create-tablespace.md).
+A temporary table can have [inverted indexes](./create-index.md). They are kept in memory with the table, are visible only to the session, and are dropped with the table. What a temporary table writes out of its newest rows is packed so that queries read it as fast as a table on a local disk; [`VACUUM (PACK_TABLE)`](./vacuum.md#packing-in-memory-tables--pack_table) packs what was written when memory was short. The text search dictionaries of its indexes come from the session's database, and dropping a dictionary that such an index uses makes queries on the index and changes to the table's rows fail until the index is dropped. Neither a temporary table nor its indexes can be placed in a [tablespace](./create-tablespace.md).
 
 Create a temporary table from a CSV file (automatically detecting column names and types):
 
@@ -90,7 +90,7 @@ SereneDB supports the `CREATE TABLE ... AS SELECT` syntax, also known as “CTAS
 
 <SqlLogicTest id="reference/sql/statements/create-table/example_013" />
 
-This syntax can be used in combination with the [CSV reader](../../../data_import_and_export/csv/overview.md), the shorthand to read directly from CSV files without specifying a function, the [`FROM`-first syntax](../select/joins.md), and HTTP(S) support, yielding concise SQL commands such as the following:
+This syntax can be used in combination with the [CSV reader](../../../data/formats/csv.md), the shorthand to read directly from CSV files without specifying a function, the [`FROM`-first syntax](../select/joins.md), and HTTP(S) support, yielding concise SQL commands such as the following:
 
 <SqlLogicTest id="reference/sql/statements/create-table/example_014" />
 

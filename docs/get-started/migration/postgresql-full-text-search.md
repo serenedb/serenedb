@@ -21,7 +21,7 @@ This guide moves one table, which looks like this in PostgreSQL:
 | PostgreSQL | SereneDB |
 |---|---|
 | `tsvector` column, `to_tsvector` | A text column in an inverted index |
-| GIN or GiST index | [`CREATE INDEX ... USING inverted`](../../sql/statements/create_index/inverted.md) |
+| GIN or GiST index | [`CREATE INDEX ... USING inverted`](../../reference/sql/statements/create-index.md) |
 | Text search configuration | [Text search dictionary](../../reference/sql/statements/create-text-search-dictionary/index.md) |
 | `websearch_to_tsquery('english', q)` | [`websearch_to_tsquery(q)`](../../reference/sql/functions/search/full-text.md#websearch_to_tsquery) |
 | `plainto_tsquery('english', q)` | [`plainto_tsquery(q)`](../../reference/sql/functions/search/full-text.md#plainto_tsquery) |

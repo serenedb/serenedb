@@ -38,7 +38,7 @@ The types `UTINYINT`, `USMALLINT`, `UINTEGER`, `UBIGINT` and `UHUGEINT` store wh
 
 The type integer is the common choice, as it offers the best balance between range, storage size, and performance. The `SMALLINT` type is generally only used if disk space is at a premium. The `BIGINT` and `HUGEINT` types are designed to be used when the range of the integer type is insufficient.
 
-Text converted to an integer type, by a cast or by `COPY`, may use the notations of [integer literals](../../../sql/data_types/literal_types.md#integer-literals): a sign, the prefixes `0x`, `0o` and `0b` in either case, and single underscores between digits and after the prefix. Spaces around the number are ignored:
+Text converted to an integer type, by a cast or by `COPY`, may use the notations of [integer literals](./index.md#integer-literals): a sign, the prefixes `0x`, `0o` and `0b` in either case, and single underscores between digits and after the prefix. Spaces around the number are ignored:
 
 <SqlLogicTest id="reference/sql/types/numeric/integer_text" />
 
@@ -113,15 +113,15 @@ SereneDB supports [universally unique identifiers (UUIDs)](https://en.wikipedia.
 These use 128 bits and are represented internally as `HUGEINT` values.
 When printed, they are shown with lowercase hexadecimal characters, separated by dashes as follows: `⟨12345678⟩-⟨1234⟩-⟨1234⟩-⟨1234⟩-⟨1234567890ab⟩`{:.language-sql .highlight} (using 36 characters in total including the dashes). For example, `4ac7a9e9-607c-4c8a-84f3-843f0191e3fd` is a valid UUID.
 
-SereneDB supports generating UUIDv4 and [UUIDv7](https://uuid7.com/) identifiers. To retrieve the version of a UUID value, use the [`uuid_extract_version` function](../../../sql/functions/utility.md#uuid_extract_versionuuid).
+SereneDB supports generating UUIDv4 and [UUIDv7](https://uuid7.com/) identifiers. To retrieve the version of a UUID value, use the [`uuid_extract_version` function](../functions/utility.md#uuid_extract_versionuuid).
 
 ### UUIDv4
 
-To generate a UUIDv4 value, use the [`uuid()` function](../../../sql/functions/utility.md#uuid) or its aliases the [`uuidv4()`](../../../sql/functions/utility.md#uuidv4) and [`gen_random_uuid()`](../../../sql/functions/utility.md#gen_random_uuid) functions.
+To generate a UUIDv4 value, use the [`uuid()` function](../functions/utility.md#uuid) or its aliases the [`uuidv4()`](../functions/utility.md#uuidv4) and [`gen_random_uuid()`](../functions/utility.md#gen_random_uuid) functions.
 
 ### UUIDv7
 
-To generate a UUIDv7 value, use the [`uuidv7()`](../../../sql/functions/utility.md#uuidv7) function. To retrieve the timestamp from a UUIDv7 value, use the [`uuid_extract_timestamp` function](../../../sql/functions/utility.md#uuid_extract_timestampuuidv7):
+To generate a UUIDv7 value, use the [`uuidv7()`](../functions/utility.md#uuidv7) function. To retrieve the timestamp from a UUIDv7 value, use the [`uuid_extract_timestamp` function](../functions/utility.md#uuid_extract_timestampuuidv7):
 
 <SqlLogicTest id="reference/sql/types/numeric/example_002" />
 

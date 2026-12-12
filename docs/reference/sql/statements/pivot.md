@@ -61,7 +61,7 @@ This query produces a result that is identical to the one above:
 <SqlLogicTest id="reference/sql/statements/pivot/example_005" />
 
 <DocCallout type="tip">
-The SQL syntax permits [`FILTER` clauses](../../../sql/query_syntax/filter/index.md) with aggregate functions in the `USING` clause. The `PIVOT` statement ignores them without an error.
+The SQL syntax permits [`FILTER` clauses](../select/index.md) with aggregate functions in the `USING` clause. The `PIVOT` statement ignores them without an error.
 </DocCallout>
 
 ### Expressions in the `USING` clause

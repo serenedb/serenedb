@@ -10,7 +10,7 @@ sidebar_position: 2
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 import DocCallout from "@site/src/components/DocCallout";
 
-SereneDB reads and writes files in Azure Blob Storage (including Data Lake Storage / ABFSS paths) through `azure` secrets in the [Secrets manager](../../configuration/secrets_manager.md). Azure authenticates with several very different credential kinds; this page explains each one, how to obtain it, and which one fits your deployment.
+SereneDB reads and writes files in Azure Blob Storage (including Data Lake Storage / ABFSS paths) through `azure` secrets in the [Secrets manager](./credentials.md). Azure authenticates with several very different credential kinds; this page explains each one, how to obtain it, and which one fits your deployment.
 
 ## Which credential should I use?
 
@@ -44,7 +44,7 @@ When SereneDB runs **on Azure** (a VM or AKS), the machine itself has a [managed
 
 <SqlLogicTest id="data/object-storage/azure/example_managed_identity" />
 
-**The most production-friendly option on Azure's own compute** — the same pattern as an [attached service account on Google Cloud](../../configuration/google_cloud_credentials.md#attached-service-account). `CLIENT_ID` (or `OBJECT_ID`/`RESOURCE_ID`) selects a user-assigned identity; omit them for the system-assigned one.
+**The most production-friendly option on Azure's own compute** — the same pattern as an [attached service account on Google Cloud](./google-cloud-storage.md#attached-service-account). `CLIENT_ID` (or `OBJECT_ID`/`RESOURCE_ID`) selects a user-assigned identity; omit them for the system-assigned one.
 
 ## Credential chain
 
@@ -76,4 +76,4 @@ With a secret in place, `az://` and `abfss://` paths just work:
 
 <SqlLogicTest id="data/object-storage/azure/example_query" />
 
-Secrets can be scoped to specific containers via `SCOPE`, longest prefix first — see the [Secrets manager](../../configuration/secrets_manager.md). For the AWS and Google Cloud equivalents of this page, see [AWS credentials](../../configuration/aws_credentials.md) and [Google Cloud credentials](../../configuration/google_cloud_credentials.md).
+Secrets can be scoped to specific containers via `SCOPE`, longest prefix first — see the [Secrets manager](./credentials.md). For the AWS and Google Cloud equivalents of this page, see [AWS credentials](./credentials.md) and [Google Cloud credentials](./google-cloud-storage.md).

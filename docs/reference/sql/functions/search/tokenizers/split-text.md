@@ -140,4 +140,4 @@ So the former `split_text('en_US.UTF-8', case := 'lower', accent := false)` is `
 - [`split_text_csv`](./split-text-csv.md) — split space-separated text on a literal character
 - [`keyword`](../../../statements/create-text-search-dictionary/keyword.md) — emit the whole input as one verbatim token
 - [CREATE TEXT SEARCH DICTIONARY](../../../statements/create-text-search-dictionary/index.md)
-- [CREATE INDEX](../../../../../sql/statements/create_index/index.md)
+- [CREATE INDEX](../../../statements/create-index.md)

@@ -176,43 +176,47 @@ static auto DispatchComparison(PhysicalType type, ExpressionType comparison, FUN
 	return VisitPhysicalType<STRINGS>(type, [&]<class T>() { return DispatchComparison<T>(comparison, func); });
 }
 
-template <class T>
-static constexpr bool COMPARES_LANES = std::is_integral_v<T> && sizeof(T) <= sizeof(uint32_t);
+namespace {
 
-template <class T>
+template <typename T>
+constexpr bool kComparesLanes = std::is_integral_v<T> && sizeof(T) <= sizeof(uint32_t);
+
+template <typename T>
 using MaskLanes = irs::simd::Vec<std::conditional_t<std::is_same_v<T, bool>, uint8_t, T>, 64>;
 
-template <class T, class OP>
-static uint64_t CompareMask(const void *data, T predicate) {
+template <typename T, typename Op>
+uint64_t CompareMask(const void *data, T predicate) {
 	MaskLanes<T> values;
 	std::memcpy(&values, data, sizeof(values));
-	const auto constant = static_cast<irs::simd::Element<MaskLanes<T>>>(predicate);
-	if constexpr (std::is_same_v<OP, Equals>) {
+	const irs::simd::Element<MaskLanes<T>> constant {predicate};
+	if constexpr (std::is_same_v<Op, Equals>) {
 		return irs::simd::MoveMask(values == constant);
-	} else if constexpr (std::is_same_v<OP, NotEquals>) {
+	} else if constexpr (std::is_same_v<Op, NotEquals>) {
 		return irs::simd::MoveMask(values != constant);
-	} else if constexpr (std::is_same_v<OP, GreaterThan>) {
+	} else if constexpr (std::is_same_v<Op, GreaterThan>) {
 		return irs::simd::MoveMask(values > constant);
-	} else if constexpr (std::is_same_v<OP, GreaterThanEquals>) {
+	} else if constexpr (std::is_same_v<Op, GreaterThanEquals>) {
 		return irs::simd::MoveMask(values >= constant);
-	} else if constexpr (std::is_same_v<OP, LessThan>) {
+	} else if constexpr (std::is_same_v<Op, LessThan>) {
 		return irs::simd::MoveMask(values < constant);
 	} else {
-		static_assert(std::is_same_v<OP, LessThanEquals>);
+		static_assert(std::is_same_v<Op, LessThanEquals>);
 		return irs::simd::MoveMask(values <= constant);
 	}
 }
 
-template <class T>
-static uint64_t EqualsAnyMask(const void *data, const vector<T> &constants) {
+template <typename T>
+uint64_t EqualsAnyMask(const void *data, const vector<T> &constants) {
 	MaskLanes<T> values;
 	std::memcpy(&values, data, sizeof(values));
 	decltype(values == values) lanes {};
-	for (const auto &constant : constants) {
-		lanes |= values == static_cast<irs::simd::Element<MaskLanes<T>>>(constant);
+	for (const irs::simd::Element<MaskLanes<T>> constant : constants) {
+		lanes |= values == constant;
 	}
 	return irs::simd::MoveMask(lanes);
 }
+
+} // namespace
 
 struct InlineComparison {
 	template <class T>
@@ -351,7 +355,7 @@ private:
 			const auto dense = rows == 64 && (InlineComparison::COMPARES_ANY_BITS<T> || valid == in_rows);
 			uint64_t bits = 0;
 			if (dense) {
-				if constexpr (COMPARES_LANES<T>) {
+				if constexpr (kComparesLanes<T>) {
 					bits = CompareMask<T, OP>(data + first, predicate);
 				} else {
 					for (idx_t j = 0; j < 64; j++) {
@@ -541,7 +545,7 @@ private:
 			const auto dense = rows == 64 && (InlineComparison::COMPARES_ANY_BITS<T> || valid == in_rows);
 			uint64_t bits = 0;
 			if (dense) {
-				if constexpr (COMPARES_LANES<T>) {
+				if constexpr (kComparesLanes<T>) {
 					bits = EqualsAnyMask<T>(data + first, constants);
 				} else {
 					for (const auto &constant : constants) {

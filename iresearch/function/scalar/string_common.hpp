@@ -19,8 +19,8 @@ inline uint64_t Utf8ContinuationBytes(uint64_t word) {
 }
 
 template <idx_t N>
-inline auto Utf8ContinuationLanes(const char *input) {
-	return irs::simd::MoveMask(irs::simd::Load<irs::simd::Vec<int8_t, N>>(input) < int8_t(-64));
+auto Utf8ContinuationLanes(const char *input) {
+	return irs::simd::MoveMask(irs::simd::Load<irs::simd::Vec<int8_t, N>>(input) < -64);
 }
 
 inline idx_t Utf8CharacterCount(const char *input, idx_t n) {
@@ -30,16 +30,16 @@ inline idx_t Utf8CharacterCount(const char *input, idx_t n) {
 		for (; i + 32 <= n; i += 32) {
 			continuation += std::popcount(Utf8ContinuationLanes<32>(input + i));
 		}
-		const auto unseen = i == n ? uint32_t(0) : ~uint32_t(0) << (32 - (n - i));
+		const auto unseen = ~uint64_t {0} << (32 - (n - i));
 		return n - continuation - std::popcount(Utf8ContinuationLanes<32>(input + n - 32) & unseen);
 	}
 	if (n >= 16) {
-		const auto unseen = n == 16 ? uint16_t(0) : static_cast<uint16_t>(~uint32_t(0) << (32 - n));
+		const auto unseen = ~uint32_t {0} << (32 - n);
 		return n - std::popcount(Utf8ContinuationLanes<16>(input)) -
-		       std::popcount(static_cast<uint16_t>(Utf8ContinuationLanes<16>(input + n - 16) & unseen));
+		       std::popcount(Utf8ContinuationLanes<16>(input + n - 16) & unseen);
 	}
 	if (n >= SwarWord::SIZE) {
-		const auto unseen = n == SwarWord::SIZE ? uint64_t(0) : ~uint64_t(0) << ((2 * SwarWord::SIZE - n) * 8);
+		const auto unseen = n == SwarWord::SIZE ? uint64_t {0} : ~uint64_t {0} << ((2 * SwarWord::SIZE - n) * 8);
 		return n - std::popcount(Utf8ContinuationBytes(Load<uint64_t>(const_data_ptr_cast(input)))) -
 		       std::popcount(Utf8ContinuationBytes(Load<uint64_t>(const_data_ptr_cast(input + n - SwarWord::SIZE))) &
 		                     unseen);

@@ -973,8 +973,7 @@ duckdb::idx_t ColumnReader::CountWindows(ScanState& s, uint64_t anchor,
                                          duckdb::Vector& scratch) const {
   duckdb::idx_t total = 0;
   for (const uint64_t end = anchor + count; anchor < end;) {
-    const auto span = static_cast<duckdb::idx_t>(
-      std::min<uint64_t>(end - anchor, STANDARD_VECTOR_SIZE));
+    const auto span = std::min<uint64_t>(end - anchor, STANDARD_VECTOR_SIZE);
     total += GatherFilter(s, anchor, span, sel, span, filter, filter_state,
                           NullCheckKind::None, scratch);
     anchor += span;
@@ -988,7 +987,7 @@ duckdb::idx_t ColumnReader::CountFilter(ScanState& s, uint64_t anchor,
                                         const duckdb::TableFilter& filter,
                                         duckdb::TableFilterState& filter_state,
                                         duckdb::Vector& scratch) const {
-  if (!_children.empty() || filter_state.can_throw) {
+  if (!CountsByCodec() || !_children.empty() || filter_state.can_throw) {
     return CountWindows(s, anchor, count, sel, filter, filter_state, scratch);
   }
   duckdb::idx_t total = 0;
@@ -997,9 +996,8 @@ duckdb::idx_t ColumnReader::CountFilter(ScanState& s, uint64_t anchor,
     SkipTo(s, anchor);
     BeginScanVector(s);
     const auto& seg = *s.segments.back();
-    const auto rows =
-      static_cast<duckdb::idx_t>(std::min<uint64_t>(end - anchor, RowsLeft(s)));
-    if (seg.function.count == nullptr ||
+    const auto rows = std::min<uint64_t>(end - anchor, RowsLeft(s));
+    if (!seg.function.count ||
         (seg.function.validity !=
            codecs::CompressionValidity::NoValidityRequired &&
          !ValiditySpanAllValid(s, anchor, rows))) {

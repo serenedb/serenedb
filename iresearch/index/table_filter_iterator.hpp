@@ -37,6 +37,7 @@
 #include <vector>
 
 #include "iresearch/formats/column/column_reader.hpp"
+#include "iresearch/formats/column/filter_selection.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/index/column_extract.hpp"
 #include "iresearch/index/iterators.hpp"
@@ -196,7 +197,6 @@ class ColFilterChain {
   void Clear() noexcept {
     _cols.clear();
     _rows.clear();
-    _rg_begin = 1;
     _rg_end = 0;
   }
   // The column whose blocks bound a window; null when only row-gather
@@ -345,7 +345,7 @@ class ColFilterChain {
   duckdb::ExpressionFilterExecutor* _dense = nullptr;
   bool _counts_column = false;
   detail::PointRead _point_reads = detail::PointRead::None;
-  uint64_t _rg_begin = 1;
+  uint64_t _rg_begin = 0;
   uint64_t _rg_end = 0;
   duckdb::SelectionVector _row_sel{STANDARD_VECTOR_SIZE};
   // FilterDocs' block-run selection. FilterSelection repoints `_sel` to a
@@ -367,11 +367,6 @@ struct ColFilterClassification {
   bool segment_dead = false;
   std::vector<ColFilterSpec> active;
 };
-
-inline bool ZoneDead(duckdb::FilterPropagateResult verdict) noexcept {
-  return verdict == duckdb::FilterPropagateResult::FILTER_ALWAYS_FALSE ||
-         verdict == duckdb::FilterPropagateResult::FILTER_FALSE_OR_NULL;
-}
 
 const ColumnReader* FilteredColumn(const ColumnReader& column,
                                    const ColFilterSpec& spec);

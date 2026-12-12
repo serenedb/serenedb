@@ -93,7 +93,7 @@ uint64_t ColFilterVerify::CountAndClear(irs::doc_id_t base, uint64_t* mask,
 }
 
 uint32_t ColFilterVerify::CountRun(irs::doc_id_t first, uint32_t n) {
-  SDB_ASSERT(_score_filter == nullptr);
+  SDB_ASSERT(!_score_filter);
   return static_cast<uint32_t>(
     _chain.CountRun(first - irs::doc_limits::min(), n));
 }

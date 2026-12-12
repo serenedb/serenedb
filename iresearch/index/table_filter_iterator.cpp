@@ -159,10 +159,7 @@ void ColFilterChain::Bind(const irs::SegmentView& segment,
   _context = &context;
   _states = &states;
   _col_reader = &segment.Base().Reader();
-  _cols.clear();
-  _rows.clear();
-  _rg_begin = 1;
-  _rg_end = 0;
+  Clear();
   _cols.reserve(specs.size());
   for (const auto& spec : specs) {
     if (spec.is_score) {
@@ -280,12 +277,11 @@ void ColFilterChain::FinishBind() {
     const auto& c = _cols.front();
     const auto& executor =
       c.state->Cast<duckdb::ExpressionFilterState>().fast_executor;
-    _counts_column = !c.nested && !c.list_like && !c.row_gather && !c.extract &&
-                     !c.is_dynamic && c.output_slots.empty() &&
-                     c.null_check == NullCheckKind::None;
-    if (executor && executor->FiltersMasks() && !c.nested && !c.list_like &&
-        !c.row_gather && !c.extract && c.output_slots.empty() &&
-        c.null_check == NullCheckKind::None) {
+    const bool plain = !c.nested && !c.list_like && !c.row_gather &&
+                       !c.extract && c.output_slots.empty() &&
+                       c.null_check == NullCheckKind::None;
+    _counts_column = plain && !c.is_dynamic;
+    if (plain && executor && executor->FiltersMasks()) {
       _dense = executor.get();
     }
   }
@@ -535,8 +531,8 @@ bool ColFilterChain::AdmitRows(uint64_t row) {
 uint64_t ColFilterChain::RowGroupEndOf(uint64_t row) noexcept {
   if (row < _rg_begin || row >= _rg_end) {
     const auto* const window_col = WindowColumn();
-    _rg_end = window_col != nullptr ? window_col->RowGroupEnd(row)
-                                    : std::numeric_limits<uint64_t>::max();
+    _rg_end = window_col ? window_col->RowGroupEnd(row)
+                         : std::numeric_limits<uint64_t>::max();
     _rg_begin = row;
   }
   return _rg_end;
@@ -552,27 +548,21 @@ duckdb::idx_t ColFilterChain::CountRun(uint64_t row, duckdb::idx_t n) {
       row = std::min<uint64_t>(dead, end);
       continue;
     }
+    _sel.Initialize(_sel_data);
     if (_counts_column) {
       auto& f = _cols.front();
-      if (row >= f.checked.end || row < f.checked.begin) {
-        f.checked = f.reader->Locate(row, f.checked);
-        const auto& stats = f.reader->DataBlocks()[f.checked.block].statistics;
-        f.verdict = f.expr->CheckStatistics(stats, *f.state);
-      }
+      SDB_ASSERT(row >= f.checked.begin && row < f.checked.end);
       const auto stop = std::min<uint64_t>(end, f.checked.end);
-      if (f.verdict == duckdb::FilterPropagateResult::FILTER_ALWAYS_TRUE) {
-        total += stop - row;
-      } else if (!ZoneDead(f.verdict)) {
-        _sel.Initialize(_sel_data);
-        total += f.reader->CountFilter(f.scan, row, stop - row, _sel, *f.filter,
-                                       *f.state, f.scratch->Reset());
-      }
+      total +=
+        f.verdict == duckdb::FilterPropagateResult::FILTER_ALWAYS_TRUE
+          ? stop - row
+          : f.reader->CountFilter(f.scan, row, stop - row, _sel, *f.filter,
+                                  *f.state, f.scratch->Reset());
       row = stop;
       continue;
     }
-    const auto span = static_cast<duckdb::idx_t>(
-      std::min({RowGroupEndOf(row), row + STANDARD_VECTOR_SIZE, end}) - row);
-    _sel.Initialize(_sel_data);
+    const auto span =
+      std::min({RowGroupEndOf(row), row + STANDARD_VECTOR_SIZE, end}) - row;
     total += FilterWindow(row, span, _sel, span, nullptr);
     row += span;
   }
@@ -814,7 +804,6 @@ duckdb::idx_t ColFilterChain::FilterMask(irs::doc_id_t base, const uint64_t* in,
 }
 
 void ColFilterChain::Rewind(irs::ReadContext& ctx) {
-  _rg_begin = 1;
   _rg_end = 0;
   for (auto& f : _cols) {
     f.scan = f.reader->InitScan(ctx);

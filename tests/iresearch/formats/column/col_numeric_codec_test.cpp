@@ -1617,9 +1617,12 @@ TEST_F(ColNumericCodecTest, RunCountsOfAnyRangeMatchTheValues) {
     }
   };
   const auto type = duckdb::LogicalType::INTEGER;
-  const std::pair<uint64_t, uint64_t> ranges[] = {
-    {0, kRows}, {1, kRows - 1}, {777, 20000},
-    {12345, 1}, {12345, 3000},  {40001, kRows - 40006}};
+  struct Range {
+    uint64_t anchor;
+    uint64_t count;
+  };
+  const Range ranges[] = {{0, kRows}, {1, kRows - 1}, {777, 20000},
+                          {12345, 1}, {12345, 3000},  {40001, kRows - 40006}};
   for (const auto codec : {COMPRESSION_RLE, COMPRESSION_COL_RLE_LZ4}) {
     SCOPED_TRACE(magic_enum::enum_name(codec));
     tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
@@ -1646,7 +1649,7 @@ TEST_F(ColNumericCodecTest, RunCountsOfAnyRangeMatchTheValues) {
         duckdb::Vector scratch{type, STANDARD_VECTOR_SIZE};
         uint64_t expected = 0;
         for (uint64_t g = anchor; g < anchor + count; ++g) {
-          expected += holds(cmp, values[g]) ? 1 : 0;
+          expected += holds(cmp, values[g]);
         }
         EXPECT_EQ(col->CountFilter(state, anchor, count, sel, filter,
                                    *filter_state, scratch),

@@ -328,7 +328,6 @@ class RunsReader final : public FrameReader<T> {
   static constexpr uint32_t kExpandedRunRows =
     sizeof(T) < sizeof(uint32_t) ? 8 * sizeof(T) : 64;
   static constexpr size_t kNearRuns = 32;
-  static constexpr uint32_t kLinearRuns = 16;
 
  public:
   RunsReader(duckdb::const_data_ptr_t base, const FrameHeader& frames,
@@ -379,26 +378,8 @@ class RunsReader final : public FrameReader<T> {
                  _lengths.width, mask, rows);
   }
 
-  uint64_t KeptRows(uint32_t first, uint32_t count, const uint64_t* mask,
-                    uint64_t row, uint64_t rows) const noexcept {
-    const auto pos = static_cast<uint32_t>(row - this->_begin);
-    const auto end = pos + static_cast<uint32_t>(rows);
-    uint64_t kept = 0;
-    for (uint32_t w = 0; w < (count + 63) / 64; ++w) {
-      for (auto bits = mask[w]; bits != 0; bits &= bits - 1) {
-        const auto run =
-          first + w * 64 + static_cast<uint32_t>(std::countr_zero(bits));
-        const auto begin = run == 0 ? 0 : _ends[run - 1];
-        kept += std::min(_ends[run], end) - std::max(begin, pos);
-      }
-    }
-    return kept;
-  }
-
   void CheckRows(const CountedRows& rows) const {
-    if (rows.shortest == 0 || rows.total != _lengths.rows) [[unlikely]] {
-      ThrowCorrupted("numeric", "runs are inconsistent");
-    }
+    CheckRuns(rows.shortest, rows.total, _lengths.rows);
   }
 
   T At(uint64_t row) noexcept {
@@ -481,14 +462,6 @@ class RunsReader final : public FrameReader<T> {
     const auto begin = run == 0 ? 0 : _ends[run - 1];
     return {std::max(begin, pos) - pos,
             std::min(_ends[run], pos + static_cast<uint32_t>(count)) - pos};
-  }
-
-  Runs RunsOf(uint64_t row, uint64_t count) noexcept {
-    const auto pos = static_cast<uint32_t>(row - this->_begin);
-    const auto first = RunOf(pos);
-    const auto last = LastRunOf(first, pos + static_cast<uint32_t>(count));
-    _hint = last;
-    return {first, last - first + 1};
   }
 
   using FrameReader<T>::EndRow;
@@ -621,11 +594,15 @@ class RunsReader final : public FrameReader<T> {
     return bound;
   }
 
-  void EndRuns(const uint8_t* lengths, uint8_t width, uint32_t rows) {
-    const auto ends = PrefixRunEnds(lengths, _ends.size(), width, _ends.data());
-    if (ends.shortest == 0 || ends.total != rows) [[unlikely]] {
+  static void CheckRuns(uint32_t shortest, uint64_t total, uint32_t rows) {
+    if (shortest == 0 || total != rows) [[unlikely]] {
       ThrowCorrupted("numeric", "runs are inconsistent");
     }
+  }
+
+  void EndRuns(const uint8_t* lengths, uint8_t width, uint32_t rows) {
+    const auto ends = PrefixRunEnds(lengths, _ends.size(), width, _ends.data());
+    CheckRuns(ends.shortest, ends.total, rows);
     _long_runs = ends.total >= uint64_t{kBurst} * _ends.size();
     _short_runs = ends.total < uint64_t{kExpandedRunRows} * _ends.size();
     _hint = 0;
@@ -641,24 +618,6 @@ class RunsReader final : public FrameReader<T> {
       return _hint + 1;
     }
     return FindRun(pos);
-  }
-
-  uint32_t LastRunOf(uint32_t first, uint32_t end) const noexcept {
-    const auto* ends = _ends.data();
-    const auto last = static_cast<uint32_t>(_ends.size()) - 1;
-    if (end == ends[last]) {
-      return last;
-    }
-    auto run = first;
-    for (const auto near = std::min(last, first + kLinearRuns);
-         run < near && ends[run] < end;) {
-      ++run;
-    }
-    if (ends[run] >= end) {
-      return run;
-    }
-    return static_cast<uint32_t>(
-      PartitionIndex(run + 1, last, [&](size_t r) { return ends[r] < end; }));
   }
 
   IRS_NO_INLINE uint32_t FindRun(uint32_t pos) const noexcept {

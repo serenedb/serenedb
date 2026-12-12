@@ -355,7 +355,7 @@ void RunningSums(U* values, size_t n, U acc) noexcept {
     acc = carry[0];
   }
   for (; i < n; ++i) {
-    acc = static_cast<U>(acc + values[i]);
+    acc += values[i];
     values[i] = acc;
   }
 }
@@ -470,7 +470,6 @@ struct CountedRows {
   uint64_t total = 0;
   uint64_t kept = 0;
   uint32_t shortest = std::numeric_limits<uint32_t>::max();
-  uint32_t longest = 0;
 };
 
 template<typename S>
@@ -500,24 +499,21 @@ void CountRunRowsAs(const uint8_t* in, size_t n, const uint64_t* mask,
   uint64_t sum = __builtin_reduce_add(total);
   uint64_t passed = __builtin_reduce_add(kept);
   auto shortest = std::min(rows.shortest, __builtin_reduce_min(low));
-  auto longest = std::max(rows.longest, __builtin_reduce_max(high));
-  if (uint64_t{longest} * n > std::numeric_limits<uint32_t>::max()) {
+  if (uint64_t{__builtin_reduce_max(high)} * n >
+      std::numeric_limits<uint32_t>::max()) {
     sum = 0;
     passed = 0;
     i = 0;
   }
   for (; i < n; ++i) {
-    const auto length =
-      static_cast<uint32_t>(duckdb::Load<S>(in + i * sizeof(S)));
+    const uint32_t length = duckdb::Load<S>(in + i * sizeof(S));
     shortest = std::min(shortest, length);
-    longest = std::max(longest, length);
     sum += length;
     passed += (mask[i / 64] >> (i % 64)) & 1 ? length : 0;
   }
   rows.total += sum;
   rows.kept += passed;
   rows.shortest = shortest;
-  rows.longest = longest;
 }
 
 inline void CountRunRows(const uint8_t* in, size_t n, uint8_t width,

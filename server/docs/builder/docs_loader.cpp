@@ -217,7 +217,9 @@ SELECT 'function' AS kind, name, signature, summary, aliases, origin.path, page,
 FROM fn_merged
 UNION ALL
 SELECT 'statement', title, title, summary, NULL, path, page, NULL, breadcrumb
-FROM d WHERE starts_with(page, 'reference/sql/statements/') AND is_title_row
+FROM d WHERE (starts_with(page, 'reference/sql/statements/')
+              OR page IN ('reference/sql/select/index.md', 'analytics/performance/query-plans.md'))
+   AND is_title_row
    AND NOT starts_with(page, 'reference/sql/statements/create-text-search-dictionary/')
 UNION ALL
 SELECT 'tokenizer', title, title, summary, NULL, path, page, NULL, breadcrumb

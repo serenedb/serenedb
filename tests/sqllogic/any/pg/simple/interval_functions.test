@@ -84,3 +84,76 @@ SELECT pg_input_is_valid('P1W2147483647D', 'interval') AS days, pg_input_is_vali
 ----
 days	digits	minutes	minute_fraction	hours	hour_fraction	seconds	second_fraction	fits
 f	f	f	f	f	f	f	f	t
+
+
+query
+SELECT interval 'P1.5Y' AS y, interval 'P1.5M' AS m, interval 'P1.5W' AS w, interval 'P1.5D' AS d, interval 'PT1.5H' AS h;
+----
+y	m	w	d	h
+1 year 6 mons	1 mon 15 days	10 days 12:00:00	1 day 12:00:00	01:30:00
+
+
+query
+SELECT interval 'P-1.5Y' AS y, interval 'P1.5Y2.5M' AS ym, interval 'P1.5Y' = interval '1.5 years' AS same;
+----
+y	ym	same
+-1 years -6 mons	1 year 8 mons 15 days	t
+
+
+query
+SELECT interval 'PT0.0000001H' AS h, interval 'PT0.1234567S' AS s, interval 'PT0.0000005S' AS half,
+       interval 'PT0.0000015S' AS one_and_half, interval '0.0000005 seconds' AS word_half;
+----
+h	s	half	one_and_half	word_half
+00:00:00.00036	00:00:00.123457	00:00:00	00:00:00.000001	00:00:00
+
+
+query
+SELECT interval 'PT0.0000005000000000001S' AS past_fifteen_digits, interval 'PT-0.0000005000000000001S' AS negative,
+       pg_input_is_valid('PT2562047788.0200000H', 'interval') AS hour_fraction_digits,
+       pg_input_is_valid('P2147483647M0.1Y', 'interval') AS year_fraction,
+       pg_input_is_valid('PT1.5D', 'interval') AS day_after_t;
+----
+past_fifteen_digits	negative	hour_fraction_digits	year_fraction	day_after_t
+00:00:00.000001	-00:00:00.000001	f	f	f
+
+
+query
+SELECT pg_input_is_valid('P2147483647Y', 'interval') AS years, pg_input_is_valid('P306783379W', 'interval') AS weeks,
+       pg_input_is_valid('P1H', 'interval') AS hour_before_t, pg_input_is_valid('P1S', 'interval') AS second_before_t,
+       pg_input_is_valid('P1Y2', 'interval') AS trailing_number, pg_input_is_valid('P1Y1.5', 'interval') AS trailing_fraction;
+----
+years	weeks	hour_before_t	second_before_t	trailing_number	trailing_fraction
+f	f	f	f	f	f
+
+
+query
+SELECT pg_input_is_valid('2147484 millennia', 'interval') AS millennia,
+       pg_input_is_valid('21474837 centuries', 'interval') AS centuries,
+       pg_input_is_valid('214748365 decades', 'interval') AS decades,
+       pg_input_is_valid('2147483647 days 0.5 months', 'interval') AS month_days,
+       pg_input_is_valid('2562047788 hours 0.01 months', 'interval') AS month_time,
+       pg_input_is_valid('2562047788 hours 0.1 days', 'interval') AS day_time,
+       pg_input_is_valid('306783379 weeks', 'interval') AS weeks,
+       pg_input_is_valid('2147483647 days 0.5 weeks', 'interval') AS week_days,
+       pg_input_is_valid('2562047788 hours 0.01 weeks', 'interval') AS week_time,
+       pg_input_is_valid('9223372036854775807 microseconds 1 microsecond', 'interval') AS microseconds,
+       pg_input_is_valid('9223372036854776 milliseconds', 'interval') AS milliseconds,
+       pg_input_is_valid('9223372036855 seconds', 'interval') AS seconds,
+       pg_input_is_valid('153722867281 minutes', 'interval') AS minutes,
+       pg_input_is_valid('2562047789 hours', 'interval') AS hours;
+----
+millennia	centuries	decades	month_days	month_time	day_time	weeks	week_days	week_time	microseconds	milliseconds	seconds	minutes	hours
+f	f	f	f	f	f	f	f	f	f	f	f	f	f
+
+
+statement error (invalid input syntax for type interval|Could not convert string 'PT1D' to INTERVAL)
+SELECT interval 'PT1D';
+
+
+statement error (invalid input syntax for type interval|Could not convert string 'PT1Y' to INTERVAL)
+SELECT interval 'PT1Y';
+
+
+statement error (invalid input syntax for type interval|Could not convert string 'PT1W' to INTERVAL)
+SELECT interval 'PT1W';

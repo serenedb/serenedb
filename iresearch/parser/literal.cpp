@@ -257,6 +257,10 @@ static bool IsNumericMark(char c) {
 	return c == '.' || c == 'e' || c == 'E';
 }
 
+static bool IsDigitOrSeparator(char c) {
+	return c == '_' || StringUtil::CharacterIsDigit(c);
+}
+
 Literal Literal::SpelledNumber(std::string_view text, idx_t pos, uint64_t value) {
 	if (IsNumericMark(text[pos])) {
 		return Literal(LiteralKind::NUMERIC, string(text));
@@ -276,7 +280,8 @@ Literal Literal::SpelledNumber(std::string_view text, idx_t pos, uint64_t value)
 	if (stop == end) {
 		return Integer(negative, value);
 	}
-	if (digit_bits != 0 || (text[negative] != '0' && text.find('_', pos) == std::string_view::npos)) {
+	if (digit_bits != 0 || (text[negative] != '0' && text.find('_', pos) == std::string_view::npos) ||
+	    !std::all_of(stop, end, IsDigitOrSeparator)) {
 		return Literal(LiteralKind::INTEGER, string(text));
 	}
 	string decimal;
@@ -484,7 +489,10 @@ Literal Literal::Deserialize(Deserializer &deserializer) {
 	deserializer.ReadProperty<LiteralKind>(100, "kind", result.kind);
 	deserializer.ReadPropertyWithDefault<string>(101, "text", result.text);
 	if (result.kind == LiteralKind::INTEGER) {
-		return Number(result.text);
+		auto integer = Number(result.text);
+		if (integer.kind == LiteralKind::INTEGER) {
+			return integer;
+		}
 	}
 	return result;
 }

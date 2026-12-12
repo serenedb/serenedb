@@ -1,0 +1,343 @@
+statement ok
+CREATE TABLE customer_orders (customer_orders_id integer PRIMARY KEY, customer_id integer, order_id integer);
+
+
+statement ok
+INSERT INTO customer_orders VALUES (1, 1, 1), (2, 2, 2);
+
+
+statement ok
+CREATE VIEW customer_stats AS
+SELECT customer_id, count(*) AS orders, row_number() OVER (ORDER BY customer_id) AS rank, generate_series(1, 2) AS copy
+FROM customer_orders GROUP BY customer_id;
+
+
+statement ok
+CREATE PROPERTY GRAPH stats VERTEX TABLES (customer_stats KEY (customer_id, copy));
+
+
+query
+SELECT * FROM GRAPH_TABLE (stats MATCH (s) COLUMNS (s.customer_id, s.orders, s.rank, s.copy)) ORDER BY customer_id, copy;
+----
+customer_id	orders	rank	copy
+1	1	1	1
+1	1	1	2
+2	1	2	1
+2	1	2	2
+
+
+statement ok
+DROP PROPERTY GRAPH stats;
+
+
+statement ok
+DROP VIEW customer_stats;
+
+
+statement ok
+CREATE TABLE pv (id int, val int);
+
+
+statement ok
+INSERT INTO pv VALUES (1, 10), (2, 20), (3, 30);
+
+
+statement ok
+CREATE TABLE pe (id int, src int, dest int, val int, flag boolean);
+
+
+statement ok
+INSERT INTO pe VALUES (1, 1, 2, 100, false), (2, 2, 3, 200, false), (3, 3, 1, 300, true);
+
+
+statement ok
+CREATE PROPERTY GRAPH g3
+    NODE TABLES (
+        pv KEY (id)
+    )
+    RELATIONSHIP TABLES (
+        pe KEY (id)
+            SOURCE KEY(src) REFERENCES pv(id)
+            DESTINATION KEY(dest) REFERENCES pv(id)
+    );
+
+
+query
+SELECT * FROM GRAPH_TABLE (g3 MATCH (s IS pv)-[e IS pe]->(d IS pv) COLUMNS (s.val, e.val, d.val)) ORDER BY 1, 2, 3;
+----
+val	val	val
+10	100	20
+20	200	30
+30	300	10
+
+
+query
+SELECT * FROM GRAPH_TABLE (g3 MATCH (s:pv)-[e:pe]->(d:pv) COLUMNS (s.val, e.val, d.val)) ORDER BY 1, 2, 3;
+----
+val	val	val
+10	100	20
+20	200	30
+30	300	10
+
+
+query
+SELECT * FROM GRAPH_TABLE (g3 MATCH (:pv)-[e:pe|pe]->(d) COLUMNS (e.val, d.val)) ORDER BY 1, 2;
+----
+val	val
+100	20
+200	30
+300	10
+
+
+query
+SELECT * FROM GRAPH_TABLE (g3 MATCH (s IS pv)-[e IS pe WHERE e.flag]->(d IS pv) COLUMNS (s.val, e.val, d.val)) ORDER BY 1, 2, 3;
+----
+val	val	val
+30	300	10
+
+
+query
+SELECT * FROM GRAPH_TABLE (g3 MATCH (s IS pv)-[e IS pe]->(d IS pv) WHERE e.flag COLUMNS (s.val, e.val, d.val)) ORDER BY 1, 2, 3;
+----
+val	val	val
+30	300	10
+
+
+statement ok
+CREATE TEMPORARY PROPERTY GRAPH gtmp
+    VERTEX TABLES (
+        pv KEY (id)
+    )
+    EDGE TABLES (
+        pe KEY (id)
+            SOURCE KEY(src) REFERENCES pv(id)
+            DESTINATION KEY(dest) REFERENCES pv(id)
+    );
+
+
+query
+SELECT * FROM GRAPH_TABLE (gtmp MATCH (s IS pv)-[e IS pe]->(d IS pv) COLUMNS (s.val, e.val, d.val)) ORDER BY 1, 2, 3;
+----
+val	val	val
+10	100	20
+20	200	30
+30	300	10
+
+
+statement ok
+CREATE TABLE ptnv (id int PRIMARY KEY, val int);
+
+
+statement ok
+INSERT INTO ptnv VALUES (1, 10), (2, 20), (3, 30);
+
+
+statement ok
+CREATE TABLE ptne (id int PRIMARY KEY, src int REFERENCES ptnv(id), dest int REFERENCES ptnv(id), val int);
+
+
+statement ok
+INSERT INTO ptne VALUES (1, 1, 2, 100), (2, 2, 3, 200), (3, 3, 1, 300);
+
+
+statement ok
+CREATE PROPERTY GRAPH g4
+    VERTEX TABLES (ptnv)
+    EDGE TABLES (
+        ptne
+            SOURCE KEY (src) REFERENCES ptnv(id)
+            DESTINATION KEY (dest) REFERENCES ptnv(id)
+    );
+
+
+query
+SELECT * FROM GRAPH_TABLE (g4 MATCH (s IS ptnv)-[e IS ptne]->(d IS ptnv) COLUMNS (s.val, e.val, d.val)) ORDER BY 1, 2, 3;
+----
+val	val	val
+10	100	20
+20	200	30
+30	300	10
+
+
+query
+SELECT * FROM GRAPH_TABLE (g4 MATCH (s)-[e]-(d) WHERE s.id = 3 COLUMNS (s.val, e.val, d.val)) ORDER BY 1, 2, 3;
+----
+val	val	val
+30	200	20
+30	300	10
+
+
+query
+SELECT * FROM GRAPH_TABLE (g4 MATCH (s WHERE s.id = 3)-[e]-(d) COLUMNS (s.val, e.val, d.val)) ORDER BY 1, 2, 3;
+----
+val	val	val
+30	200	20
+30	300	10
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (g4 MATCH (s IS ptnv)-[e IS ptne]->(d IS ptnv) COLUMNS (s AS x));
+----
+db error: ERROR: Referenced column "s" not found in FROM clause!
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (g4 MATCH (s IS ptnv)-[e IS ptne]->(d IS ptnv) WHERE s = d COLUMNS (s.id AS x));
+----
+db error: ERROR: Referenced column "s" not found in FROM clause!
+
+
+query
+SELECT g.* FROM (VALUES (7)) AS t(s), GRAPH_TABLE (g4 MATCH (s IS ptnv) COLUMNS (s AS outer_s, s.id AS id)) AS g ORDER BY id;
+----
+outer_s	id
+7	1
+7	2
+7	3
+
+
+query
+SELECT g.* FROM (VALUES (5)) AS "#1"(v), GRAPH_TABLE (g4 MATCH (s IS ptnv) COLUMNS ("#1".v AS outer_v, s.id AS id)) AS g ORDER BY id;
+----
+outer_v	id
+5	1
+5	2
+5	3
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (g4 MATCH (s IS ptnv) COLUMNS (s.id AS i, "p:id" AS x));
+----
+db error: ERROR: Referenced column "p:id" not found in FROM clause!
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (g4 MATCH (s IS ptnv)-[IS ptne]->(d) COLUMNS (s.id AS i, e.src AS x));
+----
+db error: ERROR: Referenced table "e" not found!
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (g4 MATCH (s IS ptnv) COLUMNS (val AS v));
+----
+db error: ERROR: Referenced column "val" not found in FROM clause!
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (g4 MATCH (s IS ptnv) COLUMNS (#1 AS v));
+----
+db error: ERROR: positional references within GRAPH_TABLE reference are not supported
+
+
+statement ok
+CREATE TABLE c1 (id int PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE c2 (id int PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE c3 (id int PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE c4 (id int PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE c5 (id int PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE c6 (id int PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE l12 (id int PRIMARY KEY, s int, d int);
+
+
+statement ok
+CREATE TABLE l23 (id int PRIMARY KEY, s int, d int);
+
+
+statement ok
+CREATE TABLE l34 (id int PRIMARY KEY, s int, d int);
+
+
+statement ok
+CREATE TABLE l45 (id int PRIMARY KEY, s int, d int);
+
+
+statement ok
+CREATE TABLE l56 (id int PRIMARY KEY, s int, d int);
+
+
+statement ok
+INSERT INTO c1 VALUES (1);
+
+
+statement ok
+INSERT INTO c2 VALUES (2);
+
+
+statement ok
+INSERT INTO c3 VALUES (3);
+
+
+statement ok
+INSERT INTO c4 VALUES (4);
+
+
+statement ok
+INSERT INTO c5 VALUES (5);
+
+
+statement ok
+INSERT INTO c6 VALUES (6);
+
+
+statement ok
+INSERT INTO l12 VALUES (1, 1, 2);
+
+
+statement ok
+INSERT INTO l23 VALUES (1, 2, 3);
+
+
+statement ok
+INSERT INTO l34 VALUES (1, 3, 4);
+
+
+statement ok
+INSERT INTO l45 VALUES (1, 4, 5);
+
+
+statement ok
+INSERT INTO l56 VALUES (1, 5, 6);
+
+
+statement ok
+CREATE PROPERTY GRAPH chain
+    VERTEX TABLES (c1, c2, c3, c4, c5, c6)
+    EDGE TABLES (
+        l12 SOURCE KEY (s) REFERENCES c1 (id) DESTINATION KEY (d) REFERENCES c2 (id),
+        l23 SOURCE KEY (s) REFERENCES c2 (id) DESTINATION KEY (d) REFERENCES c3 (id),
+        l34 SOURCE KEY (s) REFERENCES c3 (id) DESTINATION KEY (d) REFERENCES c4 (id),
+        l45 SOURCE KEY (s) REFERENCES c4 (id) DESTINATION KEY (d) REFERENCES c5 (id),
+        l56 SOURCE KEY (s) REFERENCES c5 (id) DESTINATION KEY (d) REFERENCES c6 (id)
+    );
+
+
+query
+SELECT * FROM GRAPH_TABLE (chain MATCH (a)-[]->(b)-[]->(c)-[]->(d)-[]->(e)-[]->(f) COLUMNS (a.id AS first, f.id AS last));
+----
+first	last
+1	6
+
+
+query
+SELECT count(*) FROM GRAPH_TABLE (chain MATCH (a)-[]-(b)-[]-(c)-[]-(d)-[]-(e) COLUMNS (a.id AS first));
+----
+count
+58

@@ -34,6 +34,7 @@
 #include <iresearch/catalog/catalog_entry/database_entry.hpp>
 #include <iresearch/catalog/catalog_entry/index_catalog_entry.hpp>
 #include <iresearch/catalog/catalog_entry/macro_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/property_graph_catalog_entry.hpp>
 #include <iresearch/catalog/catalog_entry/role_entry.hpp>
 #include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
 #include <iresearch/catalog/catalog_entry/sequence_catalog_entry.hpp>
@@ -1161,6 +1162,8 @@ void Dispatch(T& table, duckdb::CatalogEntry& entry) {
       return Visit<catalog::SubscriptionCatalogEntry>(table, entry);
     case duckdb::CatalogType::TABLESPACE_ENTRY:
       return Visit<catalog::TablespaceCatalogEntry>(table, entry);
+    case duckdb::CatalogType::PROPERTY_GRAPH_ENTRY:
+      return Visit<duckdb::PropertyGraphCatalogEntry>(table, entry);
     case duckdb::CatalogType::INVALID:
     case duckdb::CatalogType::PREPARED_STATEMENT:
     case duckdb::CatalogType::COLLATION_ENTRY:
@@ -1344,6 +1347,11 @@ class SystemCursor<SystemEntries> final {
     if constexpr (Visits<T, catalog::TokenizerCatalogEntry>) {
       if (type == duckdb::CatalogType::TOKENIZER_ENTRY) {
         return Walk<catalog::TokenizerCatalogEntry>(table, schema);
+      }
+    }
+    if constexpr (Visits<T, duckdb::PropertyGraphCatalogEntry>) {
+      if (type == duckdb::CatalogType::PROPERTY_GRAPH_ENTRY) {
+        return Walk<duckdb::PropertyGraphCatalogEntry>(table, schema);
       }
     }
     SDB_UNREACHABLE();

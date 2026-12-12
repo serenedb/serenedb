@@ -163,7 +163,8 @@ unique_ptr<ParsedExpression> ColumnQualifier::QualifyColumnName(const ParsedExpr
 	// it's not, find candidates and error
 	if (report_errors) {
 		auto similar_bindings = binder.bind_context.GetSimilarBindings(column_name);
-		error = ErrorData(BinderException::ColumnNotFound(column_name, similar_bindings));
+		error = ErrorData(BinderException::ColumnNotFound(column_name, similar_bindings,
+		                                                  !binder.bind_context.GetBindingsList().empty()));
 	}
 	return nullptr;
 }

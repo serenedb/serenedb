@@ -8,6 +8,7 @@ add_library_unity(
   index_catalog_entry.cpp
   macro_catalog_entry.cpp
   pragma_function_catalog_entry.cpp
+  property_graph_catalog_entry.cpp
   role_entry.cpp
   schema_catalog_entry.cpp
   sequence_catalog_entry.cpp

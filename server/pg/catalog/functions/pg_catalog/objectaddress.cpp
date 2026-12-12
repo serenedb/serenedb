@@ -99,6 +99,9 @@ std::string_view RelationKind(const RelationAccess& relation) {
   if (type == SEQUENCE_ENTRY) {
     return "sequence";
   }
+  if (type == PROPERTY_GRAPH_ENTRY) {
+    return "property graph";
+  }
   return "composite type";
 }
 
@@ -438,6 +441,96 @@ ObjectIdentity IdentifyDefaultAcl(const Session& session, uint64_t oid) {
   return identity;
 }
 
+std::string_view GraphPartType(uint64_t classid) {
+  if (classid == kPgPropgraphElementTable) {
+    return "property graph element";
+  }
+  if (classid == kPgPropgraphElementLabelTable) {
+    return "property graph element label";
+  }
+  if (classid == kPgPropgraphLabelTable) {
+    return "property graph label";
+  }
+  if (classid == kPgPropgraphLabelPropertyTable) {
+    return "property graph label property";
+  }
+  return "property graph property";
+}
+
+ObjectIdentity IdentifyGraphPart(const Session& session, uint64_t classid,
+                                 uint64_t oid) {
+  const std::string type{GraphPartType(classid)};
+  const auto owner = OwnerGraph(session, oid);
+  if (!owner) {
+    return Missing(type);
+  }
+  const auto& graph = *owner;
+  const auto [schema, name] = NameOf(*session.transaction, graph);
+  const auto described =
+    absl::StrCat("property graph ", RegOut(session, RegKind::Class, graph.oid));
+  const auto identified =
+    absl::StrCat("property graph ", QualifiedOutName(schema, name));
+  const auto identify = [&](std::string description, std::string identity) {
+    return ObjectIdentity{.type = type,
+                          .description = std::move(description),
+                          .identity = std::move(identity)};
+  };
+  const auto text = [](const duckdb::Identifier& name) -> const std::string& {
+    return name.GetIdentifierName();
+  };
+  const auto quoted = [&](const duckdb::Identifier& name) {
+    return QuoteIdentifier(text(name));
+  };
+  const auto graph_object = [&](std::string_view kind, const auto& names) {
+    for (const auto& object : names) {
+      if (object.oid == oid) {
+        return identify(
+          absl::StrCat(kind, " ", text(object.name), " of ", described),
+          absl::StrCat(quoted(object.name), " of ", identified));
+      }
+    }
+    return Missing(type);
+  };
+  if (classid == kPgPropgraphLabelTable) {
+    return graph_object("label", graph.Labels());
+  }
+  if (classid == kPgPropgraphPropertyTable) {
+    return graph_object("property", graph.Properties());
+  }
+  for (const auto& element : graph.Elements()) {
+    const auto element_description = absl::StrCat(
+      element.kind == duckdb::PropertyGraphElementKind::EDGE ? "edge"
+                                                             : "vertex",
+      " ", text(element.alias), " of ", described);
+    if (classid == kPgPropgraphElementTable && element.oid == oid) {
+      return identify(element_description,
+                      absl::StrCat(quoted(element.alias), " of ", identified));
+    }
+    for (const auto& label : element.labels) {
+      const auto label_description =
+        absl::StrCat("label ", text(label.name), " of ", element_description);
+      const auto label_identity =
+        absl::StrCat(quoted(label.name), " of element ", quoted(element.alias),
+                     " of ", identified);
+      if (classid == kPgPropgraphElementLabelTable && label.oid == oid) {
+        return identify(label_description, label_identity);
+      }
+      if (classid != kPgPropgraphLabelPropertyTable) {
+        continue;
+      }
+      for (const auto& property : label.properties) {
+        if (property.oid == oid) {
+          return identify(
+            absl::StrCat("property ", text(property.name), " of ",
+                         label_description),
+            absl::StrCat(quoted(property.name), " of label ", label_identity));
+        }
+      }
+    }
+  }
+  return Missing(type);
+}
+
 std::optional<ObjectIdentity> IdentifyObject(const Session& session,
                                              const ObjectAddress& address) {
   const auto [classid, objid, objsubid] = address;
@@ -492,6 +585,13 @@ std::optional<ObjectIdentity> IdentifyObject(const Session& session,
   }
   if (classid == kPgDefaultAclTable) {
     return IdentifyDefaultAcl(session, objid);
+  }
+  if (classid == kPgPropgraphElementTable ||
+      classid == kPgPropgraphElementLabelTable ||
+      classid == kPgPropgraphLabelTable ||
+      classid == kPgPropgraphLabelPropertyTable ||
+      classid == kPgPropgraphPropertyTable) {
+    return IdentifyGraphPart(session, classid, objid);
   }
   return std::nullopt;
 }

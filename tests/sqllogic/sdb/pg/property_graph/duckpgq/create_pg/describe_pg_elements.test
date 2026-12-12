@@ -1,0 +1,155 @@
+statement ok
+CREATE SCHEMA s;
+
+
+statement ok
+CREATE TABLE s.person (id BIGINT PRIMARY KEY, name VARCHAR, age INTEGER);
+
+
+statement ok
+CREATE TABLE org (id BIGINT, kind INTEGER, title VARCHAR);
+
+
+statement ok
+CREATE TABLE knows (src BIGINT, dst BIGINT, since DATE);
+
+
+statement ok
+CREATE TABLE works_at (person_id BIGINT, org_id BIGINT);
+
+
+statement error
+CREATE PROPERTY GRAPH g
+VERTEX TABLES (
+    s.person LABEL Person PROPERTIES (id, name AS full_name),
+    org KEY ("id") LABEL Org IN kind (company, university)
+)
+EDGE TABLES (
+    knows KEY ("src") SOURCE KEY (src) REFERENCES person (id)
+          DESTINATION KEY (dst) REFERENCES person (id)
+          LABEL Knows
+          PROPERTIES ARE ALL COLUMNS EXCEPT (src, dst),
+    works_at KEY ("person_id") SOURCE KEY (person_id) REFERENCES person (id)
+             DESTINATION KEY (org_id) REFERENCES org (id)
+             LABEL WorksAt
+             NO PROPERTIES
+);
+----
+db error: ERROR: syntax error at or near "IN"
+
+
+statement error
+SELECT property_graph, property_graph_catalog, property_graph_schema, is_vertex_table, table_catalog, table_schema,
+       table_name, label, discriminator, sub_labels
+FROM describe_property_graph('g');
+----
+db error: ERROR: Table Function with name describe_property_graph does not exist!
+Did you mean "read_postgres_binary"?
+
+
+statement error
+SELECT property_graph, property_graph_catalog, property_graph_schema, is_vertex_table, table_catalog, table_schema,
+       table_name, label, discriminator, sub_labels
+FROM (DESCRIBE PROPERTY GRAPH g);
+----
+db error: ERROR: syntax error at or near "GRAPH"
+
+
+statement error
+SELECT table_name, source_table_catalog, source_table_schema, source_table, source_label, source_pk, source_fk,
+       destination_table_catalog, destination_table_schema, destination_table, destination_label, destination_pk,
+       destination_fk
+FROM describe_property_graph('g');
+----
+db error: ERROR: Table Function with name describe_property_graph does not exist!
+Did you mean "read_postgres_binary"?
+
+
+statement error
+SELECT table_name, properties FROM describe_property_graph('g');
+----
+db error: ERROR: Table Function with name describe_property_graph does not exist!
+Did you mean "read_postgres_binary"?
+
+
+statement error
+SELECT count(*) FROM describe_property_graph('main.g');
+----
+db error: ERROR: Table Function with name describe_property_graph does not exist!
+Did you mean "read_postgres_binary"?
+
+
+statement error
+FROM describe_property_graph('s.g');
+----
+db error: ERROR: Table Function with name describe_property_graph does not exist!
+Did you mean "read_postgres_binary"?
+
+
+statement error
+FROM describe_property_graph('nope');
+----
+db error: ERROR: Table Function with name describe_property_graph does not exist!
+Did you mean "read_postgres_binary"?
+
+
+statement error
+FROM describe_property_graph(NULL);
+----
+db error: ERROR: Table Function with name describe_property_graph does not exist!
+Did you mean "read_postgres_binary"?
+
+
+statement error
+FROM describe_property_graph();
+----
+db error: ERROR: Table Function with name describe_property_graph does not exist!
+Did you mean "read_postgres_binary"?
+
+
+statement error
+SELECT property_graph, table_schema, table_name, source_fk, properties FROM describe_property_graph('g')
+WHERE NOT is_vertex_table;
+----
+db error: ERROR: Table Function with name describe_property_graph does not exist!
+Did you mean "read_postgres_binary"?
+
+
+statement ok
+BEGIN;
+
+
+statement error
+DROP PROPERTY GRAPH g;
+----
+db error: ERROR: Property Graph with name g does not exist!
+
+
+statement error
+FROM describe_property_graph('g');
+----
+db error: ERROR: current transaction is aborted, commands ignored until end of transaction block
+
+
+statement ok
+ROLLBACK;
+
+
+statement error
+SELECT count(*) FROM describe_property_graph('g');
+----
+db error: ERROR: Table Function with name describe_property_graph does not exist!
+Did you mean "read_postgres_binary"?
+
+
+statement error
+DROP PROPERTY GRAPH g;
+----
+db error: ERROR: Property Graph with name g does not exist!
+
+
+statement error
+FROM describe_property_graph('g');
+----
+db error: ERROR: Table Function with name describe_property_graph does not exist!
+Did you mean "read_postgres_binary"?

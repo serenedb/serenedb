@@ -30,6 +30,7 @@ struct ExportEntries {
 	vector<reference<CatalogEntry>> macros;
 	vector<reference<CatalogEntry>> tokenizers;
 	vector<reference<CatalogEntry>> jobs;
+	vector<reference<CatalogEntry>> property_graphs;
 };
 
 void ReorderTableEntries(catalog_entry_vector_t &tables);

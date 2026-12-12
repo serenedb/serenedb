@@ -26,6 +26,7 @@ add_library_unity(
   create_foreign_server_info.cpp
   create_macro_info.cpp
   create_pragma_function_info.cpp
+  create_property_graph_info.cpp
   create_replication_origin_info.cpp
   create_role_info.cpp
   create_secret_info.cpp
@@ -34,6 +35,7 @@ add_library_unity(
   create_tokenizer_info.cpp
   create_job_info.cpp
   alter_job_info.cpp
+  alter_property_graph_info.cpp
   create_tablespace_info.cpp
   alter_tablespace_info.cpp
   create_trigger_info.cpp

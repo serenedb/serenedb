@@ -236,6 +236,12 @@ optional_ptr<CatalogEntry> Catalog::CreateTokenizer(ClientContext &context, Crea
 	return schema.CreateTokenizer(transaction, info);
 }
 
+optional_ptr<CatalogEntry> Catalog::CreatePropertyGraph(ClientContext &context, CreatePropertyGraphInfo &info) {
+	auto transaction = GetCatalogTransaction(context);
+	auto &schema = GetEntrySchema(transaction, info.GetQualifiedName());
+	return schema.CreatePropertyGraph(transaction, info);
+}
+
 //===--------------------------------------------------------------------===//
 // Type
 //===--------------------------------------------------------------------===//

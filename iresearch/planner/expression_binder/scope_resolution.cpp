@@ -120,7 +120,8 @@ static bool CombineMissingColumns(ErrorData &current, ErrorData new_error) {
 	}
 	QueryErrorContext context(location);
 	// generate a new (combined) error
-	current = BinderException::ColumnNotFound(Identifier(column_name), StringsToIdentifiers(top_candidates), context);
+	current =
+	    BinderException::ColumnNotFound(Identifier(column_name), StringsToIdentifiers(top_candidates), true, context);
 	return true;
 }
 

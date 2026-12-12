@@ -98,6 +98,10 @@ With two or three `integer` arguments, the `generate_series` table function retu
 
 <SqlLogicTest id="sql/query_syntax/from_and_join/index/range_st" />
 
+### Graph Patterns
+
+A [`GRAPH_TABLE`](../graph_table.md) in the `FROM` clause matches a path pattern against a [property graph](../../statements/create_property_graph.md) and returns one row per match, so graph queries join, filter and aggregate like any other table.
+
 ## Joins
 
 Joins are a fundamental relational operation used to connect two tables or relations horizontally.

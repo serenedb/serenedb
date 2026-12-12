@@ -15,6 +15,8 @@
 #include "iresearch/parser/parsed_data/alter_table_info.hpp"
 #include "iresearch/parser/parsed_data/create_foreign_server_info.hpp"
 #include "iresearch/planner/binder.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 #include <absl/algorithm/container.h>
 
@@ -152,6 +154,29 @@ static optional_ptr<CatalogEntry> OwnedRelationOfOtherKind(Binder &binder, Catal
 	return nullptr;
 }
 
+static void RefuseGrantOnOtherKind(Binder &binder, CatalogType declared, const QualifiedName &name) {
+	const auto exists = [&](CatalogType kind) {
+		return kind != declared &&
+		       binder.GetCatalogEntry(AclMode::NoRights, EntryLookupInfo(kind, name), OnEntryNotFound::RETURN_NULL);
+	};
+	auto &relation = name.Name().GetIdentifierName();
+	if (declared == CatalogType::PROPERTY_GRAPH_ENTRY) {
+		if (absl::c_any_of(RELATION_KINDS, exists)) {
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE), ERR_MSG("\"", relation, "\" is not a property graph"));
+		}
+		return;
+	}
+	if (!exists(CatalogType::PROPERTY_GRAPH_ENTRY)) {
+		return;
+	}
+	if (declared == CatalogType::TABLE_ENTRY) {
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE), ERR_MSG("\"", relation, "\" is a property graph"),
+		                ERR_HINT("Use GRANT ... ON PROPERTY GRAPH instead."));
+	}
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+	                ERR_MSG("\"", relation, "\" is not a ", ObjectKindOf(declared).noun));
+}
+
 static optional_ptr<CatalogEntry> ResolvePermissionsTarget(Binder &binder, const AlterPermissionsInfo &info,
                                                            ObjectReference &object, AclMode relation_use) {
 	auto &context = binder.context;
@@ -188,6 +213,9 @@ static optional_ptr<CatalogEntry> ResolvePermissionsTarget(Binder &binder, const
 		entry = binder.GetCatalogEntry(use, EntryLookupInfo(object.type, name), OnEntryNotFound::RETURN_NULL);
 		if (!entry && relation && !info.new_owner.empty()) {
 			entry = OwnedRelationOfOtherKind(binder, object.type, name);
+		}
+		if (!entry && relation && info.new_owner.empty()) {
+			RefuseGrantOnOtherKind(binder, object.type, name);
 		}
 	}
 	if (!entry) {

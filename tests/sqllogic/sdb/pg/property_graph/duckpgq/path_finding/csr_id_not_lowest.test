@@ -1,0 +1,51 @@
+statement ok
+CREATE TABLE p(id BIGINT);
+
+
+statement ok
+INSERT INTO p VALUES (0), (1), (2);
+
+
+statement ok
+CREATE TABLE k(s BIGINT, d BIGINT);
+
+
+statement ok
+INSERT INTO k VALUES (0, 1);
+
+
+statement ok
+CREATE PROPERTY GRAPH g VERTEX TABLES (p KEY ("id"))
+  EDGE TABLES (k KEY ("s") SOURCE KEY (s) REFERENCES p (id) DESTINATION KEY (d) REFERENCES p (id));
+
+
+statement error
+(FROM GRAPH_TABLE (g MATCH (a:p)-[e:k]->{1,3}(b:p) COLUMNS (a.id AS a, b.id AS b)) LIMIT 0)
+UNION ALL
+(FROM GRAPH_TABLE (g MATCH (a:p)-[e:k]->{0,3}(b:p) COLUMNS (a.id AS a, b.id AS b)));
+----
+db error: ERROR: element pattern quantifier is not supported
+
+
+statement error
+SELECT * FROM (FROM GRAPH_TABLE (g MATCH (a:p)-[e:k]->{1,3}(b:p) COLUMNS (a.id AS a, b.id AS b))) WHERE false
+UNION ALL
+(FROM GRAPH_TABLE (g MATCH (a:p)-[e:k]->{0,3}(b:p) COLUMNS (a.id AS a, b.id AS b)));
+----
+db error: ERROR: element pattern quantifier is not supported
+
+
+statement error
+(FROM GRAPH_TABLE (g MATCH (a:p)-[e:k]->{1,3}(b:p) COLUMNS (a.id AS a, b.id AS b)) LIMIT 0)
+UNION ALL
+(FROM GRAPH_TABLE (g MATCH ANY SHORTEST (a:p)-[e:k]->*(b:p) COLUMNS (a.id AS a, b.id AS b)));
+----
+db error: ERROR: syntax error at or near "ANY"
+
+
+statement error
+(FROM GRAPH_TABLE (g MATCH (a:p)-[e:k]->{0,3}(b:p) COLUMNS (a.id AS a, b.id AS b)) LIMIT 0)
+UNION ALL
+(FROM GRAPH_TABLE (g MATCH (a:p)-[e:k]->{0,3}(b:p) COLUMNS (a.id AS a, b.id AS b)));
+----
+db error: ERROR: element pattern quantifier is not supported

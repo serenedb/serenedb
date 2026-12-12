@@ -7,6 +7,7 @@
 #include "iresearch/execution/operator/schema/physical_create_sequence.hpp"
 #include "iresearch/execution/operator/schema/physical_create_tablespace.hpp"
 #include "iresearch/execution/operator/schema/physical_create_subscription.hpp"
+#include "iresearch/execution/operator/schema/physical_create_property_graph.hpp"
 #include "iresearch/execution/operator/schema/physical_create_tokenizer.hpp"
 #include "iresearch/execution/operator/schema/physical_create_trigger.hpp"
 #include "iresearch/execution/operator/schema/physical_create_type.hpp"
@@ -42,6 +43,9 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalCreate &op) {
 	case LogicalOperatorType::LOGICAL_CREATE_TOKENIZER:
 		return Make<PhysicalCreateTokenizer>(unique_ptr_cast<CreateInfo, CreateTokenizerInfo>(std::move(op.info)),
 		                                     op.estimated_cardinality);
+	case LogicalOperatorType::LOGICAL_CREATE_PROPERTY_GRAPH:
+		return Make<PhysicalCreatePropertyGraph>(
+		    unique_ptr_cast<CreateInfo, CreatePropertyGraphInfo>(std::move(op.info)), op.estimated_cardinality);
 	case LogicalOperatorType::LOGICAL_CREATE_TABLESPACE:
 		return Make<PhysicalCreateTablespace>(unique_ptr_cast<CreateInfo, CreateTablespaceInfo>(std::move(op.info)),
 		                                      op.estimated_cardinality);

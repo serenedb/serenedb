@@ -396,6 +396,7 @@ NameKind KindOf(CatalogType type) {
 	switch (type) {
 	case CatalogType::TABLE_ENTRY:
 	case CatalogType::VIEW_ENTRY:
+	case CatalogType::PROPERTY_GRAPH_ENTRY:
 		return NameKind::RELATION;
 	case CatalogType::SCALAR_FUNCTION_ENTRY:
 	case CatalogType::AGGREGATE_FUNCTION_ENTRY:
@@ -426,6 +427,8 @@ public:
 		    [&](TableRef &ref) {
 			    if (ref.type == TableReferenceType::BASE_TABLE && ref.query_location.IsValid()) {
 				    Qualify(ref.Cast<BaseTableRef>().GetQualifiedNameMutable(), NameKind::RELATION, ref.query_location);
+			    } else if (ref.type == TableReferenceType::GRAPH_TABLE && ref.query_location.IsValid()) {
+				    Qualify(ref.Cast<GraphTableRef>().graph_name, NameKind::RELATION, ref.query_location);
 			    }
 		    });
 	}
@@ -1693,6 +1696,15 @@ BoundStatement Binder::Bind(CreateStatement &stmt) {
 		info.parsed_options.clear();
 		result.plan =
 		    make_uniq<LogicalCreate>(LogicalOperatorType::LOGICAL_CREATE_TOKENIZER, std::move(stmt.info), &schema);
+		break;
+	}
+	case CatalogType::PROPERTY_GRAPH_ENTRY: {
+		auto &info = stmt.info->Cast<CreatePropertyGraphInfo>();
+		BindPropertyGraphDefinition(info, 0, nullptr);
+		auto &schema = BindCreateSchema(info);
+		RequirePropertyGraphCatalog(info, schema.ParentCatalog());
+		result.plan = make_uniq<LogicalCreate>(LogicalOperatorType::LOGICAL_CREATE_PROPERTY_GRAPH, std::move(stmt.info),
+		                                       &schema);
 		break;
 	}
 	default:

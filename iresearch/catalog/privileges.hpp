@@ -136,6 +136,8 @@ constexpr ObjectKind MakeObjectKind(CatalogType type) {
 		return {CatalogType::FOREIGN_DATA_WRAPPER_ENTRY, ObjectContainer::DATABASE, AclMode::Usage, AclMode::NoRights, 2328, false, false, AclMode::NoRights, AclMode::NoRights, AclMode::NoRights, "foreign-data wrapper"};
 	case CatalogType::JOB_ENTRY:
 		return {CatalogType::JOB_ENTRY, ObjectContainer::SCHEMA, AclMode::NoRights, AclMode::NoRights, 0, false, false, AclMode::NoRights, AclMode::NoRights, AclMode::NoRights, ""};
+	case CatalogType::PROPERTY_GRAPH_ENTRY:
+		return {CatalogType::PROPERTY_GRAPH_ENTRY, ObjectContainer::SCHEMA, AclMode::Select, AclMode::NoRights, 1259, false, false, AclMode::NoRights, AclMode::NoRights, AclMode::NoRights, "property graph"};
 	case CatalogType::TABLE_FUNCTION_ENTRY:
 		return {CatalogType::TABLE_FUNCTION_ENTRY, ObjectContainer::NONE, AclMode::NoRights, AclMode::NoRights, 0, false, true, AclMode::NoRights, AclMode::NoRights, AclMode::NoRights, "function"};
 	case CatalogType::SCALAR_FUNCTION_ENTRY:
@@ -164,7 +166,7 @@ constexpr ObjectKind MakeObjectKind(CatalogType type) {
 	return {type, ObjectContainer::NONE, AclMode::NoRights, AclMode::NoRights, 0, false, false, AclMode::NoRights, AclMode::NoRights, AclMode::NoRights, {}};
 }
 
-inline constexpr CatalogType RELATION_KINDS[] = {CatalogType::TABLE_ENTRY, CatalogType::VIEW_ENTRY, CatalogType::SEQUENCE_ENTRY, CatalogType::INDEX_ENTRY};
+inline constexpr CatalogType RELATION_KINDS[] = {CatalogType::TABLE_ENTRY, CatalogType::VIEW_ENTRY, CatalogType::SEQUENCE_ENTRY, CatalogType::INDEX_ENTRY, CatalogType::PROPERTY_GRAPH_ENTRY};
 
 inline constexpr auto OBJECT_KINDS = [] {
 	std::array<ObjectKind, std::numeric_limits<std::underlying_type_t<CatalogType>>::max() + 1> kinds {};

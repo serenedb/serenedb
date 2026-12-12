@@ -6,9 +6,10 @@ CommentStringLiteralIdentifier <- StringLiteralIdentifier
 
 CommentOnType <-    CommentTable / CommentSequence / CommentMacroTable / CommentMacro /
                     CommentView / CommentDatabase / CommentIndex / CommentSchema / CommentType / CommentColumn /
-                    CommentRole
+                    CommentRole / CommentPropertyGraph
 
 CommentTable <- 'TABLE'
+CommentPropertyGraph <- 'PROPERTY' 'GRAPH'
 CommentSequence <- 'SEQUENCE'
 CommentMacroTable <- 'MACRO' 'TABLE'
 CommentMacro <- 'MACRO'

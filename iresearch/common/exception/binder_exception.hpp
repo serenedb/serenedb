@@ -54,7 +54,7 @@ public:
 	}
 
 	static BinderException ColumnNotFound(const Identifier &name, const vector<Identifier> &similar_bindings,
-	                                      QueryErrorContext context = QueryErrorContext());
+	                                      bool from_clause, QueryErrorContext context = QueryErrorContext());
 	static BinderException NoMatchingFunction(const Identifier &catalog_name, const Identifier &schema_name,
 	                                          const Identifier &name, const vector<LogicalType> &arguments,
 	                                          const vector<pair<Identifier, LogicalType>> &named_arguments,

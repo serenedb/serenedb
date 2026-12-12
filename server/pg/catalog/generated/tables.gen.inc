@@ -46,7 +46,7 @@ inline constexpr SystemSqlColumn kInfoColumnsColumns[] = {
   {"generation_expression", kCharacterData, 0, false, false, 950, 0, SystemKey::None},
   {"is_updatable", kYesOrNo, 0, false, false, 950, 0, SystemKey::None},
 };
-inline constexpr SystemSql kInfoColumnsSql{kInfoColumnsTable, "information_schema", "columns", 12292, 12291, 12551, 'v', 'n', false, 0x0, false, kInfoColumnsColumns};
+inline constexpr SystemSql kInfoColumnsSql{kInfoColumnsTable, "information_schema", "columns", 12292, 12291, 12581, 'v', 'n', false, 0x0, false, kInfoColumnsColumns};
 inline constexpr SystemSqlColumn kInfoSqlFeaturesColumns[] = {
   {"feature_id", kCharacterData, 0, false, false, 950, 0, SystemKey::None},
   {"feature_name", kCharacterData, 0, false, false, 950, 0, SystemKey::None},
@@ -572,6 +572,51 @@ inline constexpr SystemSqlColumn kPgProcColumns[] = {
   {"proacl", kAclitemArray, kAclitem, false, false, 0, 1, SystemKey::None},
 };
 inline constexpr SystemSql kPgProcSql{kPgProcTable, "pg_catalog", "pg_proc", 81, 272, 0, 'r', 'n', false, 0x0, false, kPgProcColumns};
+inline constexpr SystemSqlColumn kPgPropgraphElementColumns[] = {
+  {"oid", kOid, 0, false, true, 0, 0, SystemKey::Unique},
+  {"pgepgid", kOid, 0, false, true, 0, 0, SystemKey::Indexed},
+  {"pgerelid", kOid, 0, false, true, 0, 0, SystemKey::None},
+  {"pgealias", kName, 0, false, true, 950, 0, SystemKey::Indexed},
+  {"pgekind", kChar, 0, false, true, 0, 0, SystemKey::None},
+  {"pgesrcvertexid", kOid, 0, false, true, 0, 0, SystemKey::None},
+  {"pgedestvertexid", kOid, 0, false, true, 0, 0, SystemKey::None},
+  {"pgekey", kInt2Array, kInt2, false, true, 0, 1, SystemKey::None},
+  {"pgesrckey", kInt2Array, kInt2, false, false, 0, 1, SystemKey::None},
+  {"pgesrcref", kInt2Array, kInt2, false, false, 0, 1, SystemKey::None},
+  {"pgesrceqop", kOidArray, kOid, false, false, 0, 1, SystemKey::None},
+  {"pgedestkey", kInt2Array, kInt2, false, false, 0, 1, SystemKey::None},
+  {"pgedestref", kInt2Array, kInt2, false, false, 0, 1, SystemKey::None},
+  {"pgedesteqop", kOidArray, kOid, false, false, 0, 1, SystemKey::None},
+};
+inline constexpr SystemSql kPgPropgraphElementSql{kPgPropgraphElementTable, "pg_catalog", "pg_propgraph_element", 10116, 10115, 0, 'r', 'n', false, 0x0, false, kPgPropgraphElementColumns};
+inline constexpr SystemSqlColumn kPgPropgraphElementLabelColumns[] = {
+  {"oid", kOid, 0, false, true, 0, 0, SystemKey::Unique},
+  {"pgellabelid", kOid, 0, false, true, 0, 0, SystemKey::Indexed},
+  {"pgelelid", kOid, 0, false, true, 0, 0, SystemKey::Indexed},
+};
+inline constexpr SystemSql kPgPropgraphElementLabelSql{kPgPropgraphElementLabelTable, "pg_catalog", "pg_propgraph_element_label", 10118, 10117, 0, 'r', 'n', false, 0x0, false, kPgPropgraphElementLabelColumns};
+inline constexpr SystemSqlColumn kPgPropgraphLabelColumns[] = {
+  {"oid", kOid, 0, false, true, 0, 0, SystemKey::Unique},
+  {"pglpgid", kOid, 0, false, true, 0, 0, SystemKey::Indexed},
+  {"pgllabel", kName, 0, false, true, 950, 0, SystemKey::Indexed},
+};
+inline constexpr SystemSql kPgPropgraphLabelSql{kPgPropgraphLabelTable, "pg_catalog", "pg_propgraph_label", 10120, 10119, 0, 'r', 'n', false, 0x0, false, kPgPropgraphLabelColumns};
+inline constexpr SystemSqlColumn kPgPropgraphLabelPropertyColumns[] = {
+  {"oid", kOid, 0, false, true, 0, 0, SystemKey::Unique},
+  {"plppropid", kOid, 0, false, true, 0, 0, SystemKey::Indexed},
+  {"plpellabelid", kOid, 0, false, true, 0, 0, SystemKey::Indexed},
+  {"plpexpr", kPgNodeTree, 0, false, true, 950, 0, SystemKey::None},
+};
+inline constexpr SystemSql kPgPropgraphLabelPropertySql{kPgPropgraphLabelPropertyTable, "pg_catalog", "pg_propgraph_label_property", 10122, 10121, 0, 'r', 'n', false, 0x0, false, kPgPropgraphLabelPropertyColumns};
+inline constexpr SystemSqlColumn kPgPropgraphPropertyColumns[] = {
+  {"oid", kOid, 0, false, true, 0, 0, SystemKey::Unique},
+  {"pgppgid", kOid, 0, false, true, 0, 0, SystemKey::Indexed},
+  {"pgpname", kName, 0, false, true, 950, 0, SystemKey::Indexed},
+  {"pgptypid", kOid, 0, false, true, 0, 0, SystemKey::None},
+  {"pgptypmod", kInt4, 0, false, true, 0, 0, SystemKey::None},
+  {"pgpcollation", kOid, 0, false, true, 0, 0, SystemKey::None},
+};
+inline constexpr SystemSql kPgPropgraphPropertySql{kPgPropgraphPropertyTable, "pg_catalog", "pg_propgraph_property", 10124, 10123, 0, 'r', 'n', false, 0x0, false, kPgPropgraphPropertyColumns};
 inline constexpr SystemSqlColumn kPgPublicationColumns[] = {
   {"oid", kOid, 0, false, true, 0, 0, SystemKey::Unique},
   {"pubname", kName, 0, false, true, 950, 0, SystemKey::Unique},
@@ -977,6 +1022,11 @@ inline constexpr const SystemSql* kGeneratedTables[] = {
   &kPgPartitionedTableSql,
   &kPgPolicySql,
   &kPgProcSql,
+  &kPgPropgraphElementSql,
+  &kPgPropgraphElementLabelSql,
+  &kPgPropgraphLabelSql,
+  &kPgPropgraphLabelPropertySql,
+  &kPgPropgraphPropertySql,
   &kPgPublicationSql,
   &kPgPublicationNamespaceSql,
   &kPgPublicationRelSql,

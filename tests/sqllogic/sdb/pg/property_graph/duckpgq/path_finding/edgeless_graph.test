@@ -1,0 +1,31 @@
+statement ok
+CREATE TABLE nodes (id INTEGER);
+
+
+statement ok
+CREATE TABLE edges (src INTEGER, dst INTEGER);
+
+
+statement ok
+INSERT INTO nodes VALUES (1), (2), (3);
+
+
+statement ok
+CREATE PROPERTY GRAPH testgraph
+  	VERTEX TABLES (
+	    nodes KEY ("id") LABEL N
+	)
+	EDGE TABLES (
+  	    edges KEY ("src") SOURCE KEY (src) REFERENCES nodes (id)
+        	  DESTINATION KEY (dst) REFERENCES nodes (id)
+  		  LABEL E
+);
+
+
+statement error
+FROM GRAPH_TABLE(testgraph
+      MATCH p = ANY SHORTEST (n1:N)-[e:E]-> * (n2:N)
+      COLUMNS (n1.id, n2.id, element_id(p), edges(p) AS path_edges, path_length(p))
+);
+----
+db error: ERROR: syntax error at or near "p"

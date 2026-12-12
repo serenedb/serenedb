@@ -1,0 +1,217 @@
+statement error
+CREATE PROPERTY GRAPH pg4
+VERTEX TABLES (tabledoesnotexist);
+----
+db error: ERROR: Table with name tabledoesnotexist does not exist!
+Did you mean "pg_backend_memory_contexts"?
+
+
+statement ok
+CREATE TABLE Student(id BIGINT, name VARCHAR);
+
+
+statement error
+CREATE PROPERTY GRAPH pg4
+VERTEX TABLES (Student KEY ("id"))
+EDGE TABLES (edgetabledoesnotexist SOURCE KEY (id) REFERENCES Student (id)
+                                    DESTINATION KEY (id) REFERENCES Student (id)
+            );
+----
+db error: ERROR: Table with name edgetabledoesnotexist does not exist!
+Did you mean "pg_statio_user_indexes"?
+
+
+statement ok
+CREATE TABLE know(src BIGINT, dst BIGINT, createDate BIGINT);
+
+
+statement ok
+CREATE TABLE School(school_name VARCHAR, school_id BIGINT, school_kind BIGINT);
+
+
+statement ok
+INSERT INTO Student VALUES (0, 'Daniel'), (1, 'Tavneet'), (2, 'Gabor'), (3, 'Peter');
+
+
+statement ok
+INSERT INTO know VALUES (0,1, 10), (0,2, 11), (0,3, 12), (1,2, 14), (1,3, 15), (2,3, 16);
+
+
+statement error
+CREATE PROPERTY GRAPH pg
+VERTEX TABLES (
+    Student KEY ("id") LABEL Person PROPERTIES ( id, name ),
+    School as school_alias KEY ("school_name") LABEL School PROPERTIES ( school_id, school_name ) IN School_kind (Hogeschool, University)
+    )
+EDGE TABLES (
+    know KEY ("src")    SOURCE KEY ( src ) REFERENCES Student ( id )
+            DESTINATION KEY ( dst ) REFERENCES Student ( id )
+            LABEL Knows PROPERTIES ( createDate )
+    )
+----
+db error: ERROR: syntax error at or near "IN"
+
+
+statement error
+SELECT count(id)
+FROM
+  GRAPH_TABLE (PG 
+    MATCH p = (s1:Person)-[k:Knows]->(s2:Person WHERE s2.name='Daniel') 
+    COLUMNS (s1.id));
+----
+db error: ERROR: syntax error at or near "p"
+
+
+statement error
+SELECT count(id)
+FROM
+  GRAPH_TABLE (PG 
+    MATCH p = (s1:Person)-[k:Knows]->(s2:Person WHERE s2.name='Peter') 
+    COLUMNS (s1.id));
+----
+db error: ERROR: syntax error at or near "p"
+
+
+statement error
+CREATE PROPERTY GRAPH pg
+VERTEX TABLES (
+    Student KEY ("id") LABEL Person PROPERTIES ( id, name ),
+    School KEY ("school_name") LABEL School PROPERTIES ( school_id, school_name) IN School_kind (Hogeschool, University)
+    )
+EDGE TABLES (
+    know KEY ("src")    SOURCE KEY ( src ) REFERENCES Student ( id )
+            DESTINATION KEY ( dst ) REFERENCES Student ( id )
+            LABEL Knows PROPERTIES ( createDate )
+    )
+----
+db error: ERROR: syntax error at or near "IN"
+
+
+statement error
+CREATE PROPERTY GRAPH pg1
+VERTEX TABLES (
+    Student as Student_alias KEY ("id") LABEL Person PROPERTIES ( id as id_alias, name )
+    )
+EDGE TABLES (
+    know KEY ("src")    SOURCE KEY ( src ) REFERENCES Student ( id )
+            DESTINATION KEY ( dst ) REFERENCES Student ( id )
+            LABEL Knows PROPERTIES ( createDate )
+    )
+----
+db error: ERROR: source vertex "student" of edge "know" does not exist
+
+
+statement error
+CREATE PROPERTY GRAPH pg2
+VERTEX TABLES (
+    Student as Student_alias KEY ("id") LABEL Person PROPERTIES ( id as id_alias, name )
+    )
+EDGE TABLES (
+    know KEY ("src")    SOURCE KEY ( src ) REFERENCES Student_alias ( id )
+            DESTINATION KEY ( dst ) REFERENCES Student ( id )
+            LABEL Knows PROPERTIES ( createDate )
+    )
+----
+db error: ERROR: destination vertex "student" of edge "know" does not exist
+
+
+statement error
+CREATE PROPERTY GRAPH pg
+VERTEX TABLES (
+    Student KEY ("id") LABEL Person PROPERTIES ( id as id, name ) Person_alias Person2_alias,
+    )
+EDGE TABLES (
+    know KEY ("src")    SOURCE KEY ( src ) REFERENCES Student ( id )
+            DESTINATION KEY ( dst ) REFERENCES Student ( id )
+            LABEL Knows PROPERTIES ( createDate )
+    )
+----
+db error: ERROR: syntax error at or near "Person_alias"
+
+
+statement error
+CREATE PROPERTY GRAPH pg_duplicate_labels
+VERTEX TABLES (
+    Student KEY ("id") LABEL Person PROPERTIES ( id, name ),
+    School as school_alias KEY ("school_name") LABEL School PROPERTIES ( school_id, school_name) IN School_kind (University, Hogeschool, University)
+    )
+EDGE TABLES (
+    know KEY ("src")    SOURCE KEY ( src ) REFERENCES Student ( id )
+            DESTINATION KEY ( dst ) REFERENCES Student ( id )
+            LABEL Knows PROPERTIES ( createDate )
+    )
+----
+db error: ERROR: syntax error at or near "IN"
+
+
+statement error
+CREATE PROPERTY GRAPH pg3
+VERTEX TABLES (
+    Student KEY ("id") LABEL Person PROPERTIES ( * ),
+    School KEY ("school_name") LABEL School PROPERTIES ( * ) IN School_kind (Hogeschool, University)
+    )
+EDGE TABLES (
+    know KEY ("src")    SOURCE KEY ( src ) REFERENCES Student ( id )
+            DESTINATION KEY ( dst ) REFERENCES Student ( id )
+            LABEL Knows PROPERTIES ( createDate )
+    )
+----
+db error: ERROR: syntax error at or near "IN"
+
+
+statement error
+CREATE PROPERTY GRAPH pg3
+VERTEX TABLES (
+    School KEY ("school_name")  LABEL School IN School_kind (Hogeschool, University)
+    )
+EDGE TABLES (
+    know KEY ("src")    SOURCE KEY ( src ) REFERENCES Student ( id )
+            DESTINATION KEY ( dst ) REFERENCES Student ( id )
+            LABEL Knows PROPERTIES ( createDate )
+    )
+----
+db error: ERROR: syntax error at or near "IN"
+
+
+statement error
+CREATE PROPERTY GRAPH pg3
+VERTEX TABLES (
+    School KEY ("school_name")  LABEL School IN School_kind (Hogeschool, University)
+    )
+EDGE TABLES (
+    know KEY ("src")    SOURCE KEY ( src ) REFERENCES School ( school_id )
+            DESTINATION KEY ( dst ) REFERENCES Student__ ( id )
+            LABEL Knows PROPERTIES ( createDate )
+    );
+----
+db error: ERROR: syntax error at or near "IN"
+
+
+statement error
+CREATE PROPERTY GRAPH pg4
+VERTEX TABLES (
+    School KEY ("school_name")  LABEL School IN School_kind (Hogeschool, Hogeschool),
+    Student KEY ("id")
+    )
+EDGE TABLES (
+    know KEY ("src")    SOURCE KEY ( src ) REFERENCES Student ( id )
+            DESTINATION KEY ( dst ) REFERENCES Student ( id )
+            LABEL Knows PROPERTIES ( createDate )
+    );
+----
+db error: ERROR: syntax error at or near "IN"
+
+
+statement error
+CREATE PROPERTY GRAPH pg4
+VERTEX TABLES (
+    School KEY ("school_name")  LABEL School IN School_kind (HOGESCHOOL, University),
+    Student KEY ("id") LABEL Hogeschool
+    )
+EDGE TABLES (
+    know KEY ("src")    SOURCE KEY ( src ) REFERENCES Student ( id )
+            DESTINATION KEY ( dst ) REFERENCES Student ( id )
+            LABEL Knows PROPERTIES ( createDate )
+    );
+----
+db error: ERROR: syntax error at or near "IN"

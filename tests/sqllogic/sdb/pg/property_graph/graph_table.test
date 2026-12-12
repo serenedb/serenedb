@@ -1,0 +1,1603 @@
+control substitution on
+
+statement ok
+CREATE SCHEMA graph_table_tests;
+
+
+statement ok
+GRANT USAGE ON SCHEMA graph_table_tests TO PUBLIC;
+
+
+statement ok
+SET search_path = graph_table_tests;
+
+
+statement ok
+CREATE TABLE products (
+    product_no integer PRIMARY KEY,
+    name varchar,
+    price numeric
+);
+
+
+statement ok
+CREATE TABLE customers (
+    customer_id integer PRIMARY KEY,
+    name varchar,
+    address varchar
+);
+
+
+statement ok
+CREATE TABLE orders (
+    order_id integer PRIMARY KEY,
+    ordered_when date
+);
+
+
+statement ok
+CREATE TABLE order_items (
+    order_items_id integer PRIMARY KEY,
+    order_id integer REFERENCES orders (order_id),
+    product_no integer REFERENCES products (product_no),
+    quantity integer
+);
+
+
+statement ok
+CREATE TABLE customer_orders (
+    customer_orders_id integer PRIMARY KEY,
+    customer_id integer REFERENCES customers (customer_id),
+    order_id integer REFERENCES orders (order_id)
+);
+
+
+statement ok
+CREATE TABLE wishlists (
+    wishlist_id integer PRIMARY KEY,
+    wishlist_name varchar
+);
+
+
+statement ok
+CREATE TABLE wishlist_items (
+    wishlist_items_id integer PRIMARY KEY,
+    wishlist_id integer REFERENCES wishlists (wishlist_id),
+    product_no integer REFERENCES products (product_no)
+);
+
+
+statement ok
+CREATE TABLE customer_wishlists (
+    customer_wishlist_id integer PRIMARY KEY,
+    customer_id integer REFERENCES customers (customer_id),
+    wishlist_id integer REFERENCES wishlists (wishlist_id)
+);
+
+
+statement ok
+CREATE PROPERTY GRAPH myshop
+    VERTEX TABLES (
+        products,
+        customers,
+        orders
+           DEFAULT LABEL
+           LABEL lists PROPERTIES (order_id AS node_id, 'order'::varchar(10) AS list_type),
+        wishlists
+           DEFAULT LABEL
+           LABEL lists PROPERTIES (wishlist_id AS node_id, 'wishlist'::varchar(10) AS list_type)
+    )
+    EDGE TABLES (
+        order_items KEY (order_items_id)
+            SOURCE KEY (order_id) REFERENCES orders (order_id)
+            DESTINATION KEY (product_no) REFERENCES products (product_no)
+            DEFAULT LABEL
+            LABEL list_items PROPERTIES (order_id AS link_id, product_no),
+        wishlist_items KEY (wishlist_items_id)
+            SOURCE KEY (wishlist_id) REFERENCES wishlists (wishlist_id)
+            DESTINATION KEY (product_no) REFERENCES products (product_no)
+            DEFAULT LABEL
+            LABEL list_items PROPERTIES (wishlist_id AS link_id, product_no),
+        customer_orders KEY (customer_orders_id)
+            SOURCE KEY (customer_id) REFERENCES customers (customer_id)
+            DESTINATION KEY (order_id) REFERENCES orders (order_id)
+            DEFAULT LABEL
+            LABEL cust_lists PROPERTIES (customer_id, order_id AS link_id),
+        customer_wishlists KEY (customer_wishlist_id)
+            SOURCE KEY (customer_id) REFERENCES customers (customer_id)
+            DESTINATION KEY (wishlist_id) REFERENCES wishlists (wishlist_id)
+            DEFAULT LABEL
+            LABEL cust_lists PROPERTIES (customer_id, wishlist_id AS link_id)
+    );
+
+
+statement error
+SELECT customer_name FROM GRAPH_TABLE (xxx MATCH (c IS customers WHERE c.address = 'US')-[IS customer_orders]->(o IS orders) COLUMNS (c.name AS customer_name));  -- error
+----
+db error: ERROR: Property Graph with name xxx does not exist!
+
+
+statement error
+SELECT customer_name FROM GRAPH_TABLE (pg_class MATCH (c IS customers WHERE c.address = 'US')-[IS customer_orders]->(o IS orders) COLUMNS (c.name AS customer_name));  -- error
+----
+db error: ERROR: "pg_class" is not a property graph
+
+
+statement error
+SELECT customer_name FROM GRAPH_TABLE (myshop MATCH (c IS customers WHERE c.address = 'US')-[IS customer_orders]->(o IS orders) COLUMNS (cx.name AS customer_name));  -- error
+----
+db error: ERROR: Referenced table "cx" not found!
+
+
+statement error
+SELECT customer_name FROM GRAPH_TABLE (myshop MATCH (c IS customers WHERE c.address = 'US')-[IS customer_orders]->(o IS orders) COLUMNS (c.namex AS customer_name));  -- error
+----
+db error: ERROR: property "namex" does not exist
+
+
+statement error
+SELECT customer_name FROM GRAPH_TABLE (myshop MATCH (c IS customers|employees WHERE c.address = 'US')-[IS customer_orders]->(o IS orders) COLUMNS (c.name AS customer_name));  -- error
+----
+db error: ERROR: label "employees" does not exist in property graph "myshop"
+
+
+statement error
+SELECT customer_name FROM GRAPH_TABLE (myshop MATCH (c IS customers WHERE c.address = 'US')-[IS customer_orders] COLUMNS (c.name AS customer_name));  -- error
+----
+db error: ERROR: syntax error at or near "COLUMNS"
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (myshop MATCH (c IS customers), (o IS orders) COLUMNS (c.name AS customer_name));  -- error
+----
+db error: ERROR: multiple path patterns in one GRAPH_TABLE clause not supported
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (myshop MATCH COLUMNS (1 AS col));  -- error, empty match clause
+----
+db error: ERROR: syntax error at or near "COLUMNS"
+
+
+statement error
+SELECT customer_name FROM GRAPH_TABLE (myshop MATCH (c IS customers)->{1,2}(o IS orders) COLUMNS (c.name AS customer_name));  -- error
+----
+db error: ERROR: element pattern quantifier is not supported
+
+
+query
+SELECT customer_name FROM GRAPH_TABLE (myshop MATCH (c IS customers WHERE c.name) COLUMNS (c.name AS customer_name));  -- error, WHERE must yield boolean
+----
+customer_name
+
+
+query
+SELECT customer_name FROM GRAPH_TABLE (myshop MATCH (c IS customers) WHERE c.customer_id COLUMNS (c.name AS customer_name));  -- error, WHERE must yield boolean
+----
+customer_name
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (myshop MATCH ((c IS customers)->(o IS orders)) COLUMNS (c.name));
+----
+db error: ERROR: unsupported element pattern kind: "nested path pattern"
+
+
+statement error
+SELECT * FROM myshop; -- error
+----
+db error: ERROR: cannot open relation "myshop"
+
+
+statement error
+COPY myshop TO stdout; -- error
+----
+db error: ERROR: cannot open relation "myshop"
+
+
+statement error
+INSERT INTO myshop VALUES (1); -- error
+----
+db error: ERROR: Table with name myshop does not exist!
+Did you mean "pg_shmem_allocations"?
+
+
+statement ok
+INSERT INTO products VALUES
+    (1, 'product1', 10),
+    (2, 'product2', 20),
+    (3, 'product3', 30);
+
+
+statement ok
+INSERT INTO customers VALUES
+    (1, 'customer1', 'US'),
+    (2, 'customer2', 'CA'),
+    (3, 'customer3', 'GL');
+
+
+statement ok
+INSERT INTO orders VALUES
+    (1, date '2024-01-01'),
+    (2, date '2024-01-02'),
+    (3, date '2024-01-03');
+
+
+statement ok
+INSERT INTO wishlists VALUES
+    (1, 'wishlist1'),
+    (2, 'wishlist2'),
+    (3, 'wishlist3');
+
+
+statement ok
+INSERT INTO order_items (order_items_id, order_id, product_no, quantity) VALUES
+    (1, 1, 1, 5),
+    (2, 1, 2, 10),
+    (3, 2, 1, 7);
+
+
+statement ok
+INSERT INTO customer_orders (customer_orders_id, customer_id, order_id) VALUES
+    (1, 1, 1),
+    (2, 2, 2);
+
+
+statement ok
+INSERT INTO customer_wishlists (customer_wishlist_id, customer_id, wishlist_id) VALUES
+    (1, 2, 3),
+    (2, 3, 1),
+    (3, 3, 2);
+
+
+statement ok
+INSERT INTO wishlist_items (wishlist_items_id, wishlist_id, product_no) VALUES
+    (1, 1, 2),
+    (2, 1, 3),
+    (3, 2, 1),
+    (4, 3, 1);
+
+
+query rowsort
+SELECT * FROM GRAPH_TABLE (myshop MATCH (c IS customers) COLUMNS (c.name));
+----
+name
+customer1
+customer2
+customer3
+
+
+query rowsort
+SELECT *, pg_typeof(unknown_col) AS unknown_col_type, pg_typeof(null_col) AS null_col_type FROM GRAPH_TABLE (myshop MATCH (c IS customers) COLUMNS (c.name, 'unknown-literal' AS unknown_col, NULL AS null_col));
+----
+name	unknown_col	null_col	unknown_col_type	null_col_type
+customer1	unknown-literal	NULL	text	unknown
+customer2	unknown-literal	NULL	text	unknown
+customer3	unknown-literal	NULL	text	unknown
+
+
+query
+SELECT * FROM GRAPH_TABLE (myshop MATCH (c IS customers WHERE c.address = 'US')-[IS customer_orders]->(o IS orders) COLUMNS (c.name));
+----
+name
+customer1
+
+
+query
+SELECT * FROM GRAPH_TABLE (myshop MATCH (c IS customers WHERE c.address = 'US')-[]->(o IS orders) COLUMNS (c.name AS customer_name));
+----
+customer_name
+customer1
+
+
+query
+SELECT * FROM GRAPH_TABLE (myshop MATCH (c IS customers)-[co IS customer_orders]->(o IS orders WHERE o.ordered_when = date '2024-01-02') COLUMNS (c.name, c.address));
+----
+name	address
+customer2	CA
+
+
+query
+SELECT * FROM GRAPH_TABLE (myshop MATCH (o IS orders)-[IS customer_orders]->(c IS customers) COLUMNS (c.name, o.ordered_when));
+----
+name	ordered_when
+
+
+query rowsort
+SELECT * FROM GRAPH_TABLE (myshop MATCH (o IS orders)<-[IS customer_orders]-(c IS customers) COLUMNS (c.name, o.ordered_when));
+----
+name	ordered_when
+customer1	2024-01-01
+customer2	2024-01-02
+
+
+query rowsort
+SELECT * FROM GRAPH_TABLE (myshop MATCH ( o IS orders ) <- [ IS customer_orders ] - (c IS customers) COLUMNS ( c.name, o.ordered_when));
+----
+name	ordered_when
+customer1	2024-01-01
+customer2	2024-01-02
+
+
+query
+SELECT * FROM GRAPH_TABLE (myshop MATCH (c IS customers)-[IS cust_lists]->(l IS lists)-[ IS list_items]->(p IS products) COLUMNS (c.name AS customer_name, p.name AS product_name, l.list_type)) ORDER BY customer_name, product_name, list_type;
+----
+customer_name	product_name	list_type
+customer1	product1	order
+customer1	product2	order
+customer2	product1	order
+customer2	product1	wishlist
+customer3	product1	wishlist
+customer3	product2	wishlist
+customer3	product3	wishlist
+
+
+query
+SELECT * FROM GRAPH_TABLE (myshop MATCH (c IS customers)-[IS customer_orders | customer_wishlists ]->(l IS orders | wishlists)-[ IS list_items]->(p IS products) COLUMNS (c.name AS customer_name, p.name AS product_name)) ORDER BY customer_name, product_name;
+----
+customer_name	product_name
+customer1	product1
+customer1	product2
+customer2	product1
+customer2	product1
+customer3	product1
+customer3	product2
+customer3	product3
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (myshop MATCH (c IS customers)-[IS customer_orders | customer_wishlists ]->(l IS orders | wishlists)-[ IS list_items]->(p IS products) COLUMNS (c.name AS customer_name, p.name AS product_name, l.list_type)) ORDER BY 1, 2, 3;
+----
+db error: ERROR: property "list_type" for element variable "l" not found
+
+
+query
+SELECT * FROM GRAPH_TABLE (myshop MATCH (c IS customers)->(o IS orders) COLUMNS (c.name, o.ordered_when)) ORDER BY 1;
+----
+name	ordered_when
+customer1	2024-01-01
+customer2	2024-01-02
+
+
+statement ok
+CREATE TABLE x1 (a int, address text, flag boolean);
+
+
+statement ok
+INSERT INTO x1 VALUES (1, 'one', true), (2, 'two', false);
+
+
+query
+SELECT * FROM x1, GRAPH_TABLE (myshop MATCH (c IS customers WHERE c.address = 'US' AND c.customer_id = x1.a)-[IS customer_orders]->(o IS orders) COLUMNS (c.name AS customer_name, c.customer_id AS cid));
+----
+a	address	flag	customer_name	cid
+1	one	t	customer1	1
+
+
+query rowsort
+SELECT x1.a, g.* FROM x1, GRAPH_TABLE (myshop MATCH (x1 IS customers WHERE x1.address = 'US')-[IS customer_orders]->(o IS orders) COLUMNS (x1.name AS customer_name, x1.customer_id AS cid, o.order_id)) g;
+----
+a	customer_name	cid	order_id
+1	customer1	1	1
+2	customer1	1	1
+
+
+query
+SELECT * FROM x1, GRAPH_TABLE (myshop MATCH (c IS customers WHERE c.customer_id = x1.a) WHERE x1.flag COLUMNS (c.name AS customer_name));
+----
+a	address	flag	customer_name
+1	one	t	customer1
+
+
+query
+SELECT x1.a, g.* FROM x1,
+    GRAPH_TABLE (myshop MATCH (c IS customers WHERE c.customer_id = x1.a)-[IS customer_orders | customer_wishlists]->(l IS lists)-[IS list_items]->(p IS products)
+        COLUMNS (x1.a AS outer_id, c.name AS customer_name, p.name AS product_name, l.list_type)) g
+    ORDER BY 1, 3, 4, 5;
+----
+a	outer_id	customer_name	product_name	list_type
+1	1	customer1	product1	order
+1	1	customer1	product2	order
+2	2	customer2	product1	order
+2	2	customer2	product1	wishlist
+
+
+statement error
+SELECT x1.a, g.* FROM x1, GRAPH_TABLE (myshop MATCH (x1 IS customers)-[IS customer_orders]->(o IS orders WHERE o.order_id = x1.a) COLUMNS (x1.name AS customer_name, x1.customer_id AS cid, o.order_id)) g; -- error
+----
+db error: ERROR: non-local element variable reference is not supported
+
+
+statement error
+SELECT x1.a, g.* FROM x1, GRAPH_TABLE (myshop MATCH (c IS customers WHERE c.address = 'US' AND c.customer_id = x1.a)-[IS customer_orders]->(x1 IS orders) COLUMNS (c.name AS customer_name, c.customer_id AS cid, x1.order_id)) g; -- error
+----
+db error: ERROR: non-local element variable reference is not supported
+
+
+statement ok
+CREATE TABLE v1 (
+    id int PRIMARY KEY,
+    vname varchar(10),
+    vprop1 int,
+    vprop2 int
+);
+
+
+statement ok
+CREATE TABLE v2 (
+    id1 int,
+    id2 int,
+    vname varchar(10),
+    vprop1 int,
+    vprop2 int
+);
+
+
+statement ok
+CREATE TABLE v3 (
+    id int PRIMARY KEY,
+    vname varchar(10),
+    vprop1 int,
+    vprop2 int
+);
+
+
+statement ok
+CREATE TABLE e1_2 (
+    id_1 int,
+    id_2_1 int,
+    id_2_2 int,
+    ename varchar(10),
+    eprop1 int
+);
+
+
+statement ok
+CREATE TABLE e1_3 (
+    id_1 int,
+    id_3 int,
+    ename varchar(10),
+    eprop1 int,
+    PRIMARY KEY (id_1, id_3)
+);
+
+
+statement ok
+CREATE TABLE e2_3 (
+    id_2_1 int,
+    id_2_2 int,
+    id_3 int,
+    ename varchar(10),
+    eprop1 int
+);
+
+
+statement ok
+CREATE PROPERTY GRAPH g1
+    VERTEX TABLES (
+        v1
+            LABEL vl1 PROPERTIES (vname, vprop1)
+            LABEL l1 PROPERTIES (vname AS elname), -- label shared by vertices as well as edges
+        v2 KEY (id1, id2)
+            LABEL vl2 PROPERTIES (vname, vprop2, 'vl2_prop'::varchar(10) AS lprop1)
+            LABEL vl3 PROPERTIES (vname, vprop1, 'vl2_prop'::varchar(10) AS lprop1)
+            LABEL l1 PROPERTIES (vname AS elname),
+        v3
+            LABEL vl3 PROPERTIES (vname, vprop1, 'vl3_prop'::varchar(10) AS lprop1)
+            LABEL l1 PROPERTIES (vname AS elname)
+    )
+    -- edges with differing number of columns in destination keys
+    EDGE TABLES (
+        e1_2 key (id_1, id_2_1, id_2_2)
+            SOURCE KEY (id_1) REFERENCES v1 (id)
+            DESTINATION KEY (id_2_1, id_2_2) REFERENCES v2 (id1, id2)
+            LABEL el1 PROPERTIES (eprop1, ename)
+            LABEL l1 PROPERTIES (ename AS elname),
+        e1_3
+            SOURCE KEY (id_1) REFERENCES v1 (id)
+            DESTINATION KEY (id_3) REFERENCES v3 (id)
+            -- order of property names doesn't matter
+            LABEL el1 PROPERTIES (ename, eprop1)
+            LABEL l1 PROPERTIES (ename AS elname),
+        e2_3 key (id_2_1, id_2_2, id_3)
+            SOURCE KEY (id_2_1, id_2_2) REFERENCES v2 (id1, id2)
+            DESTINATION KEY (id_3) REFERENCES v3 (id)
+            -- new property lprop2 not shared by el1
+            -- does not share eprop1 from by el1
+            LABEL el2 PROPERTIES (ename, eprop1 * 10 AS lprop2)
+            LABEL l1 PROPERTIES (ename AS elname)
+    );
+
+
+statement ok
+INSERT INTO v1 VALUES
+    (1, 'v11', 10, 100),
+    (2, 'v12', 20, 200),
+    (3, 'v13', 30, 300);
+
+
+statement ok
+INSERT INTO v2 VALUES
+    (1000, 1, 'v21', 1010, 1100),
+    (1000, 2, 'v22', 1020, 1200),
+    (1000, 3, 'v23', 1030, 1300);
+
+
+statement ok
+INSERT INTO v3 VALUES
+    (2001, 'v31', 2010, 2100),
+    (2002, 'v32', 2020, 2200),
+    (2003, 'v33', 2030, 2300);
+
+
+statement ok
+INSERT INTO e1_2 VALUES
+    (1, 1000, 2, 'e121', 10001),
+    (2, 1000, 1, 'e122', 10002);
+
+
+statement ok
+INSERT INTO e1_3 VALUES
+    (1, 2003, 'e131', 10003),
+    (1, 2001, 'e132', 10004);
+
+
+statement ok
+INSERT INTO e2_3 VALUES (1000, 2, 2002, 'e231', 10005);
+
+
+query
+SELECT count(*) FROM GRAPH_TABLE (g1 MATCH ()-[]->() COLUMNS (1 AS one));
+----
+count
+5
+
+
+query
+SELECT count(*) FROM GRAPH_TABLE (g1 MATCH ()->() COLUMNS (1 AS one));
+----
+count
+5
+
+
+query rowsort
+SELECT * FROM GRAPH_TABLE (g1 MATCH (a IS vl1 | vl2) COLUMNS (a.vname, a.vprop1));
+----
+vname	vprop1
+v11	10
+v12	20
+v13	30
+v21	1010
+v22	1020
+v23	1030
+
+
+query rowsort
+SELECT src, conn, dest, lprop1, vprop2, vprop1 FROM GRAPH_TABLE (g1 MATCH (a IS vl1)-[b IS el1]->(c IS vl2 | vl3) COLUMNS (a.vname AS src, b.ename AS conn, c.vname AS dest, c.lprop1, c.vprop2, c.vprop1));
+----
+src	conn	dest	lprop1	vprop2	vprop1
+v11	e121	v22	vl2_prop	1200	1020
+v11	e131	v33	vl3_prop	NULL	2030
+v11	e132	v31	vl3_prop	NULL	2010
+v12	e122	v21	vl2_prop	1100	1010
+
+
+query rowsort
+SELECT * FROM GRAPH_TABLE (g1 MATCH (v1 IS vl2)-[conn]-(v2) COLUMNS (v1.vname AS v1name, conn.ename AS cname, v2.vname AS v2name));
+----
+v1name	cname	v2name
+v21	e122	v12
+v22	e121	v11
+v22	e231	v32
+
+
+query rowsort
+SELECT * FROM GRAPH_TABLE (g1 MATCH (v1 IS vl2)-(v2) COLUMNS (v1.vname AS v1name, v2.vname AS v2name));
+----
+v1name	v2name
+v21	v12
+v22	v11
+v22	v32
+
+
+statement error
+SELECT src, src_vprop2, conn, dest FROM GRAPH_TABLE (g1 MATCH (a IS vl1)-[b IS el1]->(c IS vl2 | vl3) COLUMNS (a.vname AS src, a.vprop2 AS src_vprop2, b.ename AS conn, c.vname AS dest));
+----
+db error: ERROR: property "vprop2" for element variable "a" not found
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (g1 MATCH (src)-[conn]->(dest) COLUMNS (src.vname AS svname, src.ename AS sename));
+----
+db error: ERROR: property "ename" for element variable "src" not found
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (g1 MATCH (src)-[conn]->(dest) COLUMNS (conn.vname AS cvname, conn.ename AS cename));
+----
+db error: ERROR: property "vname" for element variable "conn" not found
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (g1 MATCH (src IS el1)-[conn]->(dest) COLUMNS (conn.ename AS cename));
+----
+db error: ERROR: no property graph element of type "vertex" has label "el1" associated with it in property graph "g1"
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (g1 MATCH (src IS el1 | vl1)-[conn]->(dest) COLUMNS (conn.ename AS cename));
+----
+db error: ERROR: no property graph element of type "vertex" has label "el1" associated with it in property graph "g1"
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (myshop MATCH (c IS customers WHERE c.address = 'US')-[IS customer_orders]->(o IS orders) COLUMNS (c.*));
+----
+db error: ERROR: "*" is not supported here
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (myshop MATCH (c IS customers WHERE c.* IS NOT NULL)-[IS customer_orders]->(o IS orders) COLUMNS (c.name));
+----
+db error: ERROR: "*" not allowed here
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (myshop MATCH (c IS customers) COLUMNS (count(*) AS num));
+----
+db error: ERROR: aggregate functions in GRAPH_TABLE COLUMNS are not supported
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (myshop MATCH (c IS customers) COLUMNS (row_number() OVER () AS rn));
+----
+db error: ERROR: window functions in GRAPH_TABLE COLUMNS are not supported
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (myshop MATCH (c IS customers) COLUMNS (generate_series(1, 2) AS gs));
+----
+db error: ERROR: set-returning functions in GRAPH_TABLE COLUMNS are not supported
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (g1 MATCH ()() COLUMNS (1 as one));
+----
+db error: ERROR: adjacent vertex patterns are not supported
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (g1 MATCH -> COLUMNS (1 AS one));
+----
+db error: ERROR: path pattern cannot start with an edge pattern
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (g1 MATCH ()-[]- COLUMNS (1 AS one));
+----
+db error: ERROR: path pattern cannot end with an edge pattern
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (g1 MATCH ()-> ->() COLUMNS (1 AS one));
+----
+db error: ERROR: edge pattern must be preceded by a vertex pattern
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (g1 MATCH (a)-[WHERE a.vprop1 = 10]->(c) COLUMNS (a.vname AS aname, c.vname AS cname));
+----
+db error: ERROR: non-local element variable reference is not supported
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (g1 MATCH (WHERE b.eprop1 = 10001)-[b]->(c) COLUMNS (b.ename AS bname, c.vname AS cname));
+----
+db error: ERROR: non-local element variable reference is not supported
+
+
+query rowsort
+SELECT * FROM GRAPH_TABLE (g1 MATCH (src)-[conn]->(dest) COLUMNS (src.vname AS svname, conn.ename AS cename, dest.vname AS dvname, src.vprop1 AS svp1, src.vprop2 AS svp2, src.lprop1 AS slp1, dest.vprop1 AS dvp1, dest.vprop2 AS dvp2, dest.lprop1 AS dlp1, conn.eprop1 AS cep1, conn.lprop2 AS clp2));
+----
+svname	cename	dvname	svp1	svp2	slp1	dvp1	dvp2	dlp1	cep1	clp2
+v11	e121	v22	10	NULL	NULL	1020	1200	vl2_prop	10001	NULL
+v11	e131	v33	10	NULL	NULL	2030	NULL	vl3_prop	10003	NULL
+v11	e132	v31	10	NULL	NULL	2010	NULL	vl3_prop	10004	NULL
+v12	e122	v21	20	NULL	NULL	1010	1100	vl2_prop	10002	NULL
+v22	e231	v32	1020	1200	vl2_prop	2020	NULL	vl3_prop	NULL	100050
+
+
+query rowsort
+SELECT * FROM GRAPH_TABLE (g1 MATCH (src IS vl1 | vl2 | vl3)-[conn]->(dest) COLUMNS (src.vname AS svname, conn.ename AS cename, dest.vname AS dvname));
+----
+svname	cename	dvname
+v11	e121	v22
+v11	e131	v33
+v11	e132	v31
+v12	e122	v21
+v22	e231	v32
+
+
+query
+WITH all_connected_vertices AS (SELECT svn, dvn FROM GRAPH_TABLE (g1 MATCH (src)-[conn]->(dest) COLUMNS (src.vname AS svn, dest.vname AS dvn))),
+    all_vertices AS (SELECT vn FROM GRAPH_TABLE (g1 MATCH (vertex) COLUMNS (vertex.vname AS vn)))
+SELECT vn FROM all_vertices EXCEPT (SELECT svn FROM all_connected_vertices UNION SELECT dvn FROM all_connected_vertices) ORDER BY vn;
+----
+vn
+v13
+v23
+
+
+query rowsort
+SELECT sn, cn, dn FROM GRAPH_TABLE (g1 MATCH (src IS l1)-[conn IS l1]->(dest IS l1) COLUMNS (src.elname AS sn, conn.elname AS cn, dest.elname AS dn));
+----
+sn	cn	dn
+v11	e121	v22
+v11	e131	v33
+v11	e132	v31
+v12	e122	v21
+v22	e231	v32
+
+
+statement ok
+CREATE TABLE e2_1 (
+    id_2_1 int,
+    id_2_2 int,
+    id_1 int,
+    ename varchar(10),
+    eprop1 int
+);
+
+
+statement ok
+CREATE TABLE e3_2 (
+    id_3 int,
+    id_2_1 int,
+    id_2_2 int,
+    ename varchar(10),
+    eprop1 int
+);
+
+
+statement ok
+ALTER PROPERTY GRAPH g1
+    ADD EDGE TABLES (
+        e2_1 KEY (id_2_1, id_2_2, id_1)
+            SOURCE KEY (id_2_1, id_2_2) REFERENCES v2 (id1, id2)
+            DESTINATION KEY (id_1) REFERENCES v1 (id)
+            LABEL el1 PROPERTIES (eprop1, ename)
+            LABEL l1 PROPERTIES (ename AS elname),
+        e3_2 KEY (id_3, id_2_1, id_2_2)
+            SOURCE KEY (id_3) REFERENCES v3 (id)
+            DESTINATION KEY (id_2_1, id_2_2) REFERENCES v2 (id1, id2)
+            LABEL el2 PROPERTIES (ename, eprop1 * 10 AS lprop2)
+            LABEL l1 PROPERTIES (ename AS elname)
+    );
+
+
+statement ok
+INSERT INTO e1_2 VALUES (3, 1000, 3, 'e123', 10007);
+
+
+statement ok
+INSERT INTO e2_1 VALUES (1000, 1, 2, 'e211', 10006);
+
+
+statement ok
+INSERT INTO e2_1 VALUES (1000, 3, 3, 'e212', 10008);
+
+
+statement ok
+INSERT INTO e3_2 VALUES (2002, 1000, 2, 'e321', 10009);
+
+
+query
+SELECT * FROM GRAPH_TABLE (g1 MATCH (a)->(b)->(c) WHERE a.vname = c.vname COLUMNS (a.vname AS self, b.vname AS through, a.vprop1 AS self_p1, b.vprop1 AS through_p1)) ORDER BY self, through;
+----
+self	through	self_p1	through_p1
+v12	v21	20	1010
+v13	v23	30	1030
+v21	v12	1010	20
+v22	v32	1020	2020
+v23	v13	1030	30
+v32	v22	2020	1020
+
+
+query
+SELECT * FROM GRAPH_TABLE (g1 MATCH (a)->(b)->(a) COLUMNS (a.vname AS self, b.vname AS through, a.vprop1 AS self_p1, b.vprop1 AS through_p1)) ORDER BY self, through;
+----
+self	through	self_p1	through_p1
+v12	v21	20	1010
+v13	v23	30	1030
+v21	v12	1010	20
+v22	v32	1020	2020
+v23	v13	1030	30
+v32	v22	2020	1020
+
+
+query
+SELECT * FROM GRAPH_TABLE (g1 MATCH (a WHERE a.vprop1 < 2000)->(b WHERE b.vprop1 > 20)->(a WHERE a.vprop1 > 20) COLUMNS (a.vname AS self, b.vname AS through, a.vprop1 AS self_p1, b.vprop1 AS through_p1)) ORDER BY self, through;
+----
+self	through	self_p1	through_p1
+v13	v23	30	1030
+v22	v32	1020	2020
+v23	v13	1030	30
+
+
+query
+SELECT * FROM GRAPH_TABLE (g1 MATCH (a)->(b WHERE b.vprop1 > 20)->(a WHERE a.vprop1 between 20 and 2000) COLUMNS (a.vname AS self, b.vname AS through, a.vprop1 AS self_p1, b.vprop1 AS through_p1)) ORDER BY self, through;
+----
+self	through	self_p1	through_p1
+v12	v21	20	1010
+v13	v23	30	1030
+v22	v32	1020	2020
+v23	v13	1030	30
+
+
+query
+SELECT * FROM GRAPH_TABLE (g1 MATCH (a WHERE a.vprop1 between 20 and 2000)->(b WHERE b.vprop1 > 20)->(a WHERE a.vprop1 between 20 and 2000) COLUMNS (a.vname AS self, b.vname AS through, a.vprop1 AS self_p1, b.vprop1 AS through_p1)) ORDER BY self, through;
+----
+self	through	self_p1	through_p1
+v12	v21	20	1010
+v13	v23	30	1030
+v22	v32	1020	2020
+v23	v13	1030	30
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (g1 MATCH (a IS l1)-[a IS l1]->(b IS l1) COLUMNS (a.ename AS aename, b.ename AS bename)) ORDER BY 1, 2; -- error
+----
+db error: ERROR: element patterns with same variable name "a" but different element pattern types
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (g1 MATCH (a IS vl1)->(b)->(a IS vl2) WHERE a.vname <> b.vname COLUMNS (a.vname AS self, b.vname AS through, a.vprop1 AS self_p1, b.vprop1 AS through_p1)) ORDER BY self, through;  -- error
+----
+db error: ERROR: element patterns with same variable name "a" but different label expressions are not supported
+
+
+query
+SELECT * FROM GRAPH_TABLE (g1 MATCH (a IS vl1)->(b)->(a) COLUMNS (a.vname AS self, b.vname AS through, a.vprop1 AS self_p1, b.vprop1 AS through_p1)) ORDER BY self, through;
+----
+self	through	self_p1	through_p1
+v12	v21	20	1010
+v13	v23	30	1030
+
+
+query
+SELECT * FROM GRAPH_TABLE (g1 MATCH (a)->(b)->(a IS vl1) COLUMNS (a.vname AS self, b.vname AS through, a.vprop1 AS self_p1, b.vprop1 AS through_p1)) ORDER BY self, through;
+----
+self	through	self_p1	through_p1
+v12	v21	20	1010
+v13	v23	30	1030
+
+
+statement ok
+CREATE TABLE e3_3 (
+    src_id int,
+    dest_id int,
+    ename varchar(10),
+    eprop1 int
+);
+
+
+statement ok
+ALTER PROPERTY GRAPH g1
+    ADD EDGE TABLES (
+        e3_3 KEY (src_id, dest_id)
+            SOURCE KEY (src_id) REFERENCES v3 (id)
+            DESTINATION KEY (dest_id) REFERENCES v3 (id)
+            LABEL el2 PROPERTIES (ename, eprop1 * 10 AS lprop2)
+            LABEL l1 PROPERTIES (ename AS elname)
+    );
+
+
+statement ok
+INSERT INTO e3_3 VALUES (2003, 2003, 'e331', 10010);
+
+
+query
+SELECT * FROM GRAPH_TABLE (g1 MATCH (a)-[b]->(a)-[b]->(a) COLUMNS (a.vname AS self, b.ename AS loop_name));
+----
+self	loop_name
+v33	e331
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (g1 MATCH (a)-[b]->(c)-[b]->(d) COLUMNS (a.vname AS aname, b.ename AS bname, c.vname AS cname, d.vname AS dname)); --error
+----
+db error: ERROR: an edge cannot connect more than two vertices even in a cyclic pattern
+
+
+query
+SELECT * FROM GRAPH_TABLE (g1 MATCH (a)-[c]-(a) COLUMNS (a.vname AS self, c.ename AS loop_name));
+----
+self	loop_name
+v33	e331
+
+
+query
+SELECT * FROM GRAPH_TABLE (g1 MATCH (a)-(a) COLUMNS (a.vname AS self));
+----
+self
+v33
+
+
+statement ok
+INSERT INTO e3_3 VALUES (2003, 2003, 'E331', 10011);
+
+
+query
+SELECT * FROM GRAPH_TABLE (g1 MATCH (a)-[b]->(a)-[b]->(a) COLUMNS (upper(a.vname) AS self, b.ename AS loop_name)) ORDER BY loop_name COLLATE "C" ASC;
+----
+self	loop_name
+V33	E331
+V33	e331
+
+
+query
+SELECT * FROM GRAPH_TABLE (g1 MATCH (a)-[b IS el2 WHERE b.ename > 'E331' COLLATE "C"]->(a)-[b]->(a) COLUMNS (a.vname AS self, b.ename AS loop_name));
+----
+self	loop_name
+v33	e331
+
+
+query
+SELECT * FROM GRAPH_TABLE (g1 MATCH (a)-[b]->(a)-[b]->(a) WHERE b.ename > 'E331' COLLATE "C" COLUMNS (a.vname AS self, b.ename AS loop_name));
+----
+self	loop_name
+v33	e331
+
+
+query
+SELECT * FROM GRAPH_TABLE (g1 MATCH (a)-[b]->(a)-[b]->(a) COLUMNS (a.vname AS self, b.ename AS loop_name)) WHERE loop_name > 'E331' COLLATE "C";
+----
+self	loop_name
+v33	e331
+
+
+statement ok
+CREATE PROPERTY GRAPH g2
+    VERTEX TABLES (
+        v1
+            LABEL l1 PROPERTIES ('g2.' || vname COLLATE "C" AS elname),
+        v2 KEY (id1, id2)
+            LABEL l1 PROPERTIES ('g2.' || vname COLLATE "C" AS elname),
+        v3
+            LABEL l1 PROPERTIES ('g2.' || vname COLLATE "C" AS elname)
+    )
+    EDGE TABLES (
+        e1_2 key (id_1, id_2_1, id_2_2)
+            SOURCE KEY (id_1) REFERENCES v1 (id)
+            DESTINATION KEY (id_2_1, id_2_2) REFERENCES v2 (id1, id2)
+            LABEL l1 PROPERTIES ('g2.' || ename COLLATE "C" AS elname),
+        e1_3
+            SOURCE KEY (id_1) REFERENCES v1 (id)
+            DESTINATION KEY (id_3) REFERENCES v3 (id)
+            LABEL l1 PROPERTIES ('g2.' || ename COLLATE "C" AS elname),
+        e2_3 KEY (id_2_1, id_2_2, id_3)
+            SOURCE KEY (id_2_1, id_2_2) REFERENCES v2 (id1, id2)
+            DESTINATION KEY (id_3) REFERENCES v3 (id)
+            LABEL l1 PROPERTIES ('g2.' || ename COLLATE "C" AS elname),
+        e3_3 KEY (src_id, dest_id)
+            SOURCE KEY (src_id) REFERENCES v3 (id)
+            DESTINATION KEY (src_id) REFERENCES v3 (id)
+            LABEL l1 PROPERTIES ('g2.' || ename COLLATE "C" AS elname)
+    );
+
+
+query
+SELECT sn, cn, dn FROM GRAPH_TABLE (g2 MATCH (src IS l1)-[conn IS l1]->(dest IS l1) COLUMNS (src.elname AS sn, conn.elname AS cn, dest.elname AS dn)) ORDER BY 1, 2, 3;
+----
+sn	cn	dn
+g2.v11	g2.e121	g2.v22
+g2.v11	g2.e131	g2.v33
+g2.v11	g2.e132	g2.v31
+g2.v12	g2.e122	g2.v21
+g2.v13	g2.e123	g2.v23
+g2.v22	g2.e231	g2.v32
+g2.v33	g2.E331	g2.v33
+g2.v33	g2.e331	g2.v33
+
+
+query
+SELECT * FROM GRAPH_TABLE (g2 MATCH (a)-[b WHERE b.elname > 'g2.E331']->(a)-[b]->(a) COLUMNS (a.elname AS self, b.elname AS loop_name));
+----
+self	loop_name
+g2.v33	g2.e331
+
+
+query
+SELECT * FROM GRAPH_TABLE (g2 MATCH (a)-[b]->(a)-[b]->(a) WHERE b.elname > 'g2.E331' COLUMNS (a.elname AS self, b.elname AS loop_name));
+----
+self	loop_name
+g2.v33	g2.e331
+
+
+query
+SELECT * FROM GRAPH_TABLE (g2 MATCH (a)-[b]->(a)-[b]->(a) COLUMNS (a.elname AS self, b.elname AS loop_name)) WHERE loop_name > 'g2.E331';
+----
+self	loop_name
+g2.v33	g2.e331
+
+
+statement ok
+PREPARE cyclestmt AS SELECT * FROM GRAPH_TABLE (g1 MATCH (a IS l1)->(b IS l1)->(c IS l1) WHERE a.elname = c.elname COLUMNS (a.elname AS self, b.elname AS through)) ORDER BY self, through;
+
+
+query rowsort
+EXECUTE cyclestmt;
+----
+self	through
+v12	v21
+v13	v23
+v21	v12
+v22	v32
+v23	v13
+v32	v22
+v33	v33
+v33	v33
+v33	v33
+v33	v33
+
+
+statement ok
+ALTER PROPERTY GRAPH g1 DROP EDGE TABLES (e3_2, e3_3);
+
+
+query rowsort
+EXECUTE cyclestmt;
+----
+self	through
+v12	v21
+v13	v23
+v21	v12
+v23	v13
+
+
+statement ok
+ALTER PROPERTY GRAPH g1
+    ADD EDGE TABLES (
+        e3_2 KEY (id_3, id_2_1, id_2_2)
+            SOURCE KEY (id_3) REFERENCES v3 (id)
+            DESTINATION KEY (id_2_1, id_2_2) REFERENCES v2 (id1, id2)
+            LABEL el2 PROPERTIES (ename, eprop1 * 10 AS lprop2)
+            LABEL l1 PROPERTIES (ename AS elname)
+    );
+
+
+query rowsort
+EXECUTE cyclestmt;
+----
+self	through
+v12	v21
+v13	v23
+v21	v12
+v22	v32
+v23	v13
+v32	v22
+
+
+statement ok
+ALTER PROPERTY GRAPH g1 ALTER VERTEX TABLE v3 DROP LABEL l1;
+
+
+query rowsort
+EXECUTE cyclestmt;
+----
+self	through
+v12	v21
+v13	v23
+v21	v12
+v23	v13
+
+
+statement ok
+ALTER PROPERTY GRAPH g1 ALTER VERTEX TABLE v3 ADD LABEL l1 PROPERTIES (vname AS elname);
+
+
+query rowsort
+EXECUTE cyclestmt;
+----
+self	through
+v12	v21
+v13	v23
+v21	v12
+v22	v32
+v23	v13
+v32	v22
+
+
+statement ok
+ALTER PROPERTY GRAPH g1
+    ADD EDGE TABLES (
+        e3_3 KEY (src_id, dest_id)
+            SOURCE KEY (src_id) REFERENCES v3 (id)
+            DESTINATION KEY (src_id) REFERENCES v3 (id)
+            LABEL l2 PROPERTIES (ename AS elname)
+    );
+
+
+statement ok
+PREPARE loopstmt AS SELECT * FROM GRAPH_TABLE (g1 MATCH (a)-[e IS l2]->(a) COLUMNS (e.elname AS loop)) ORDER BY loop COLLATE "C" ASC;
+
+
+query rowsort
+EXECUTE loopstmt;
+----
+loop
+E331
+e331
+
+
+statement ok
+ALTER PROPERTY GRAPH g1 ALTER EDGE TABLE e3_3 ALTER LABEL l2 DROP PROPERTIES (elname);
+
+
+statement error
+EXECUTE loopstmt; -- error
+----
+db error: ERROR: property "elname" for element variable "e" not found
+
+
+statement ok
+ALTER PROPERTY GRAPH g1 ALTER EDGE TABLE e3_3 ALTER LABEL l2 ADD PROPERTIES ((ename || '_new')::varchar(10) AS elname);
+
+
+query rowsort
+EXECUTE loopstmt;
+----
+loop
+E331_new
+e331_new
+
+
+statement ok
+CREATE TABLE pv (id int, val int);
+
+
+statement error
+CREATE TABLE cv1 () INHERITS (pv);
+----
+db error: ERROR: syntax error at or near "INHERITS"
+
+
+statement error
+CREATE TABLE cv2 () INHERITS (pv);
+----
+db error: ERROR: syntax error at or near "INHERITS"
+
+
+statement ok
+INSERT INTO pv VALUES (1, 10);
+
+
+statement error
+INSERT INTO cv1 VALUES (2, 20);
+----
+db error: ERROR: Table with name cv1 does not exist!
+Did you mean "pv"?
+
+
+statement ok
+INSERT INTO pv VALUES (2, 20);
+
+
+statement error
+INSERT INTO cv2 VALUES (3, 30);
+----
+db error: ERROR: Table with name cv2 does not exist!
+Did you mean "pv"?
+
+
+statement ok
+INSERT INTO pv VALUES (3, 30);
+
+
+statement ok
+CREATE TABLE pe (id int, src int, dest int, val int, flag boolean);
+
+
+statement error
+CREATE TABLE ce1 () INHERITS (pe);
+----
+db error: ERROR: syntax error at or near "INHERITS"
+
+
+statement error
+CREATE TABLE ce2 () INHERITS (pe);
+----
+db error: ERROR: syntax error at or near "INHERITS"
+
+
+statement ok
+INSERT INTO pe VALUES (1, 1, 2, 100, false);
+
+
+statement error
+INSERT INTO ce1 VALUES (2, 2, 3, 200, false);
+----
+db error: ERROR: Table with name ce1 does not exist!
+Did you mean "e1_2"?
+
+
+statement ok
+INSERT INTO pe VALUES (2, 2, 3, 200, false);
+
+
+statement error
+INSERT INTO ce2 VALUES (3, 3, 1, 300, true);
+----
+db error: ERROR: Table with name ce2 does not exist!
+Did you mean "e1_2"?
+
+
+statement ok
+INSERT INTO pe VALUES (3, 3, 1, 300, true);
+
+
+statement ok
+CREATE PROPERTY GRAPH g3
+    NODE TABLES (
+        pv KEY (id)
+    )
+    RELATIONSHIP TABLES (
+        pe KEY (id)
+            SOURCE KEY(src) REFERENCES pv(id)
+            DESTINATION KEY(dest) REFERENCES pv(id)
+    );
+
+
+query
+SELECT * FROM GRAPH_TABLE (g3 MATCH (s IS pv)-[e IS pe]->(d IS pv) COLUMNS (s.val, e.val, d.val)) ORDER BY 1, 2, 3;
+----
+val	val	val
+10	100	20
+20	200	30
+30	300	10
+
+
+query
+SELECT * FROM GRAPH_TABLE (g3 MATCH (s IS pv)-[e IS pe WHERE e.flag]->(d IS pv) COLUMNS (s.val, e.val, d.val)) ORDER BY 1, 2, 3;
+----
+val	val	val
+30	300	10
+
+
+query
+SELECT * FROM GRAPH_TABLE (g3 MATCH (s IS pv)-[e IS pe]->(d IS pv) WHERE e.flag COLUMNS (s.val, e.val, d.val)) ORDER BY 1, 2, 3;
+----
+val	val	val
+30	300	10
+
+
+statement ok
+CREATE TEMPORARY PROPERTY GRAPH gtmp
+    VERTEX TABLES (
+        pv KEY (id)
+    )
+    EDGE TABLES (
+        pe KEY (id)
+            SOURCE KEY(src) REFERENCES pv(id)
+            DESTINATION KEY(dest) REFERENCES pv(id)
+    );
+
+
+query
+SELECT * FROM GRAPH_TABLE (gtmp MATCH (s IS pv)-[e IS pe]->(d IS pv) COLUMNS (s.val, e.val, d.val)) ORDER BY 1, 2, 3;
+----
+val	val	val
+10	100	20
+20	200	30
+30	300	10
+
+
+statement error
+CREATE TABLE ptnv (id int PRIMARY KEY, val int) PARTITION BY LIST(id);
+----
+db error: ERROR: syntax error at or near "PARTITION"
+
+
+statement ok
+CREATE TABLE ptnv (id int PRIMARY KEY, val int);
+
+
+statement error
+CREATE TABLE prtv1 PARTITION OF ptnv FOR VALUES IN (1, 2);
+----
+db error: ERROR: syntax error at or near "PARTITION"
+
+
+statement error
+CREATE TABLE prtv2 PARTITION OF ptnv FOR VALUES IN (3);
+----
+db error: ERROR: syntax error at or near "PARTITION"
+
+
+statement ok
+INSERT INTO ptnv VALUES (1, 10), (2, 20), (3, 30);
+
+
+statement error
+CREATE TABLE ptne (id int PRIMARY KEY, src int REFERENCES ptnv(id), dest int REFERENCES ptnv(id), val int) PARTITION BY LIST(id);
+----
+db error: ERROR: syntax error at or near "PARTITION"
+
+
+statement ok
+CREATE TABLE ptne (id int PRIMARY KEY, src int REFERENCES ptnv(id), dest int REFERENCES ptnv(id), val int);
+
+
+statement error
+CREATE TABLE ptne1 PARTITION OF ptne FOR VALUES IN (1, 2);
+----
+db error: ERROR: syntax error at or near "PARTITION"
+
+
+statement error
+CREATE TABLE ptne2 PARTITION OF ptne FOR VALUES IN (3);
+----
+db error: ERROR: syntax error at or near "PARTITION"
+
+
+statement ok
+INSERT INTO ptne VALUES (1, 1, 2, 100), (2, 2, 3, 200), (3, 3, 1, 300);
+
+
+statement ok
+CREATE PROPERTY GRAPH g4
+    VERTEX TABLES (ptnv)
+    EDGE TABLES (
+        ptne
+            SOURCE KEY (src) REFERENCES ptnv(id)
+            DESTINATION KEY (dest) REFERENCES ptnv(id)
+    );
+
+
+query
+SELECT * FROM GRAPH_TABLE (g4 MATCH (s IS ptnv)-[e IS ptne]->(d IS ptnv) COLUMNS (s.val, e.val, d.val)) ORDER BY 1, 2, 3;
+----
+val	val	val
+10	100	20
+20	200	30
+30	300	10
+
+
+query
+SELECT * FROM GRAPH_TABLE (g4 MATCH (s)-[e]-(d) WHERE s.id = 3 COLUMNS (s.val, e.val, d.val)) ORDER BY 1, 2, 3;
+----
+val	val	val
+30	200	20
+30	300	10
+
+
+query
+SELECT * FROM GRAPH_TABLE (g4 MATCH (s WHERE s.id = 3)-[e]-(d) COLUMNS (s.val, e.val, d.val)) ORDER BY 1, 2, 3;
+----
+val	val	val
+30	200	20
+30	300	10
+
+
+statement ok
+CREATE VIEW customers_us AS
+SELECT g.* FROM x1,
+                GRAPH_TABLE (myshop MATCH (c IS customers WHERE c.address = 'US' AND c.customer_id = x1.a)
+                                          -[IS customer_orders | customer_wishlists ]->
+                                          (l IS orders | wishlists)-[ IS list_items]->(p IS products)
+                                    WHERE p.price > 0
+                                    COLUMNS (c.name AS customer_name, p.name AS product_name, p.price, x1.a AS a)) g
+           ORDER BY customer_name, product_name;
+
+
+statement error
+ALTER PROPERTY GRAPH myshop ALTER VERTEX TABLE orders DROP LABEL orders; -- error
+----
+db error: ERROR: cannot drop label orders of property graph myshop because other objects depend on it
+DETAIL: view customers_us depends on label orders of property graph myshop
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement error
+ALTER PROPERTY GRAPH myshop ALTER VERTEX TABLE customers
+    ALTER LABEL customers DROP PROPERTIES (address);  -- error
+----
+db error: ERROR: cannot drop property address of property graph myshop because other objects depend on it
+DETAIL: view customers_us depends on property address of property graph myshop
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement error
+ALTER PROPERTY GRAPH myshop ALTER VERTEX TABLE products
+    ALTER LABEL products DROP PROPERTIES (price);  -- error
+----
+db error: ERROR: cannot drop property price of property graph myshop because other objects depend on it
+DETAIL: view customers_us depends on property price of property graph myshop
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+query
+SELECT pg_get_viewdef('customers_us'::regclass);
+----
+pg_get_viewdef
+SELECT g.* FROM graph_table_tests.x1 , GRAPH_TABLE (graph_table_tests.myshop MATCH (c IS customers WHERE ((c.address = 'US') AND (c.customer_id = x1.a)))-[IS customer_orders|customer_wishlists]->(l IS orders|wishlists)-[IS list_items]->(p IS products) WHERE (p.price > 0) COLUMNS (c."name" AS customer_name, p."name" AS product_name, p.price, x1.a AS a)) AS g ORDER BY customer_name, product_name;
+
+
+statement ok
+CREATE VIEW v_shared_label AS SELECT * FROM GRAPH_TABLE (g1 MATCH (v IS l1) COLUMNS (v.elname));
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+ALTER PROPERTY GRAPH g1 ALTER VERTEX TABLE v1 DROP LABEL l1;
+
+
+statement ok
+ALTER PROPERTY GRAPH g1 ALTER VERTEX TABLE v2 DROP LABEL l1;
+
+
+statement error
+ALTER PROPERTY GRAPH g1 ALTER VERTEX TABLE v3 DROP LABEL l1;
+----
+db error: ERROR: cannot drop label l1 of vertex v3 of property graph g1 because other objects depend on it
+DETAIL: view v_shared_label depends on label l1 of vertex v3 of property graph g1
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement error
+SELECT * FROM v_shared_label;
+----
+db error: ERROR: current transaction is aborted, commands ignored until end of transaction block
+
+
+statement ok
+ROLLBACK;
+
+
+query
+SELECT pg_get_viewdef('v_shared_label'::regclass);
+----
+pg_get_viewdef
+SELECT * FROM GRAPH_TABLE (graph_table_tests.g1 MATCH (v IS l1) COLUMNS (v.elname));
+
+
+statement ok
+CREATE VIEW customers_view AS SELECT customer_id, 'redacted' || customer_id AS name_redacted, address FROM customers;
+
+
+query rowsort
+SELECT * FROM customers;
+----
+customer_id	name	address
+1	customer1	US
+2	customer2	CA
+3	customer3	GL
+
+
+query rowsort
+SELECT * FROM customers_view;
+----
+customer_id	name_redacted	address
+1	redacted1	US
+2	redacted2	CA
+3	redacted3	GL
+
+
+statement ok
+CREATE PROPERTY GRAPH myshop2
+    VERTEX TABLES (
+        products,
+        customers_view KEY (customer_id) LABEL customers,
+        orders
+    )
+    EDGE TABLES (
+        order_items KEY (order_items_id)
+            SOURCE KEY (order_id) REFERENCES orders (order_id)
+            DESTINATION KEY (product_no) REFERENCES products (product_no),
+        customer_orders KEY (customer_orders_id)
+            SOURCE KEY (customer_id) REFERENCES customers_view (customer_id)
+            DESTINATION KEY (order_id) REFERENCES orders (order_id)
+    );
+
+
+statement ok
+CREATE VIEW customers_us_redacted AS SELECT * FROM GRAPH_TABLE (myshop2 MATCH (c IS customers WHERE c.address = 'US')-[IS customer_orders]->(o IS orders) COLUMNS (c.name_redacted AS customer_name_redacted));
+
+
+query
+SELECT * FROM customers_us_redacted;
+----
+customer_name_redacted
+redacted1
+
+
+statement error
+CREATE FUNCTION out_degree(sname varchar) RETURNS varchar AS $$
+DECLARE
+    out_degree int;
+BEGIN
+    SELECT count(*) INTO out_degree FROM GRAPH_TABLE (g1 MATCH (src WHERE src.vname = sname)->() COLUMNS (src.vname));
+    RETURN out_degree;
+END;
+$$ LANGUAGE plpgsql;
+----
+db error: ERROR: language "plpgsql" is not supported
+
+
+statement ok
+CREATE FUNCTION direct_connections(sname varchar)
+RETURNS TABLE (cname varchar, dname varchar)
+AS $$
+    SELECT cname, dname FROM GRAPH_TABLE (g1 MATCH (src WHERE src.vname = sname)-[conn]->(dst) COLUMNS (conn.ename AS cname, dst.vname AS dname));
+$$ LANGUAGE SQL;
+
+
+statement error
+SELECT sname, out_degree(sname) FROM GRAPH_TABLE (g1 MATCH (src IS vl1) COLUMNS (src.vname AS sname));
+----
+db error: ERROR: Scalar Function with name out_degree does not exist!
+Did you mean "degrees"?
+
+
+query rowsort
+SELECT sname, cname, dname FROM GRAPH_TABLE (g1 MATCH (src IS vl1) COLUMNS (src.vname AS sname)), LATERAL direct_connections(sname);
+----
+sname	cname	dname
+v11	e121	v22
+v11	e131	v33
+v11	e132	v31
+v12	e122	v21
+v13	e123	v23
+
+
+query
+SELECT * FROM customers co, GRAPH_TABLE (myshop2 MATCH (cg IS customers WHERE cg.address = co.address)-[IS customer_orders]->(o IS orders) COLUMNS (cg.name_redacted AS customer_name_redacted)) WHERE co.customer_id = 1;
+----
+customer_id	name	address	customer_name_redacted
+1	customer1	US	redacted1
+
+
+query
+SELECT * FROM customers co WHERE co.customer_id = (SELECT customer_id FROM GRAPH_TABLE (myshop2 MATCH (cg IS customers WHERE cg.address = 'US')-[IS customer_orders]->(o IS orders) COLUMNS (cg.customer_id)));
+----
+customer_id	name	address
+1	customer1	US
+
+
+statement error
+SELECT sname, dname FROM GRAPH_TABLE (g1 MATCH (src)->(dest) WHERE src.vprop1 > (SELECT max(v1.vprop1) FROM v1) COLUMNS(src.vname AS sname, dest.vname AS dname));
+----
+db error: ERROR: subqueries within GRAPH_TABLE reference are not supported
+
+
+statement error
+SELECT sname, dname FROM GRAPH_TABLE (g1 MATCH (src)->(dest) WHERE out_degree(src.vname) > (SELECT max(out_degree(nname)) FROM GRAPH_TABLE (g1 MATCH (node) COLUMNS (node.vname AS nname))) COLUMNS(src.vname AS sname, dest.vname AS dname));
+----
+db error: ERROR: subqueries within GRAPH_TABLE reference are not supported
+
+
+query
+SELECT src.vname, count(*) FROM v1 AS src
+  GROUP BY src.vname
+  HAVING count(*) >= (SELECT count(*) FROM GRAPH_TABLE (g1 MATCH (a IS vl1 | vl2) COLUMNS (a.vname AS n)) WHERE n = src.vname)
+  ORDER BY vname;
+----
+vname	count
+v11	1
+v12	1
+v13	1
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (g1 MATCH (src IS vl1) COLUMNS (src.vname)) gt FOR UPDATE OF gt;  -- not supported
+----
+db error: ERROR: syntax error at or near "FOR"
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (g1 MATCH (src IS vl1) COLUMNS (src.vname)) gt FOR UPDATE;  -- ignored
+----
+db error: ERROR: syntax error at or near "FOR"

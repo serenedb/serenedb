@@ -61,6 +61,8 @@ string CatalogTypeToString(CatalogType type) {
 		return "Tablespace";
 	case CatalogType::FOREIGN_DATA_WRAPPER_ENTRY:
 		return "Foreign Data Wrapper";
+	case CatalogType::PROPERTY_GRAPH_ENTRY:
+		return "Property Graph";
 	case CatalogType::SECRET_ENTRY:
 		return "Secret";
 	case CatalogType::SECRET_TYPE_ENTRY:
@@ -118,6 +120,8 @@ string CatalogTypeToNoun(CatalogType type) {
 		return "tablespace";
 	case CatalogType::COORDINATE_SYSTEM_ENTRY:
 		return "coordinate system";
+	case CatalogType::PROPERTY_GRAPH_ENTRY:
+		return "property graph";
 	default:
 		return "object";
 	}

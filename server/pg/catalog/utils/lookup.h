@@ -46,12 +46,15 @@
 namespace sdb::pg {
 
 inline constexpr std::array kSchemaObjectTypes{
-  duckdb::CatalogType::TABLE_ENTRY,       duckdb::CatalogType::VIEW_ENTRY,
-  duckdb::CatalogType::INDEX_ENTRY,       duckdb::CatalogType::SEQUENCE_ENTRY,
-  duckdb::CatalogType::TYPE_ENTRY,        duckdb::CatalogType::MACRO_ENTRY,
-  duckdb::CatalogType::TABLE_MACRO_ENTRY,
+  duckdb::CatalogType::TABLE_ENTRY, duckdb::CatalogType::VIEW_ENTRY,
+  duckdb::CatalogType::INDEX_ENTRY, duckdb::CatalogType::SEQUENCE_ENTRY,
+  duckdb::CatalogType::TYPE_ENTRY,  duckdb::CatalogType::PROPERTY_GRAPH_ENTRY,
+  duckdb::CatalogType::MACRO_ENTRY, duckdb::CatalogType::TABLE_MACRO_ENTRY,
 };
 inline constexpr auto kRelationTypes = std::span{kSchemaObjectTypes}.first<5>();
+inline constexpr auto kClassTypes = std::span{kSchemaObjectTypes}.first<6>();
+inline constexpr auto kPropertyGraphTypes =
+  std::span{kSchemaObjectTypes}.subspan<5, 1>();
 inline constexpr auto kTableTypes = std::span{kSchemaObjectTypes}.first<1>();
 inline constexpr auto kTableViewTypes =
   std::span{kSchemaObjectTypes}.first<2>();
@@ -67,9 +70,9 @@ inline constexpr std::array kIndexTypes{duckdb::CatalogType::TABLE_ENTRY,
                                         duckdb::CatalogType::INDEX_ENTRY};
 inline constexpr std::array kTokenizerTypes{
   duckdb::CatalogType::TOKENIZER_ENTRY};
-inline constexpr std::array kRelationSets{duckdb::CatalogType::TABLE_ENTRY,
-                                          duckdb::CatalogType::SEQUENCE_ENTRY,
-                                          duckdb::CatalogType::INDEX_ENTRY};
+inline constexpr std::array kRelationSets{
+  duckdb::CatalogType::TABLE_ENTRY, duckdb::CatalogType::SEQUENCE_ENTRY,
+  duckdb::CatalogType::INDEX_ENTRY, duckdb::CatalogType::PROPERTY_GRAPH_ENTRY};
 
 struct ObjectName {
   std::string_view schema;
@@ -99,6 +102,8 @@ inline duckdb::optional_ptr<duckdb::CatalogEntry> FindMember(
   return schema.Cast<catalog::Schema>().Set(type).Get(transaction, name);
 }
 duckdb::optional_ptr<duckdb::TableCatalogEntry> OwnerTable(
+  const Session& session, uint64_t oid);
+duckdb::optional_ptr<duckdb::PropertyGraphCatalogEntry> OwnerGraph(
   const Session& session, uint64_t oid);
 std::optional<ObjectName> TypeObject(const Session& session, uint64_t oid);
 duckdb::optional_ptr<duckdb::CatalogEntry> ArrayElementEntry(

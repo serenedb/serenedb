@@ -1,0 +1,88 @@
+skipif pg-wire-extended
+statement ok
+CREATE TABLE Student(id BIGINT, name VARCHAR);INSERT INTO Student VALUES (0, 'Daniel'), (1, 'Tavneet');
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE TABLE Student(id BIGINT, name VARCHAR);
+
+
+onlyif pg-wire-extended
+statement ok
+INSERT INTO Student VALUES (0, 'Daniel'), (1, 'Tavneet');
+
+
+skipif pg-wire-extended
+statement ok
+CREATE TABLE know(src BIGINT, dst BIGINT);INSERT INTO know VALUES (0, 1);
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE TABLE know(src BIGINT, dst BIGINT);
+
+
+onlyif pg-wire-extended
+statement ok
+INSERT INTO know VALUES (0, 1);
+
+
+statement ok
+CREATE PROPERTY GRAPH pg
+VERTEX TABLES (Student KEY ("id") LABEL Person PROPERTIES (id, name))
+EDGE TABLES (
+    know KEY ("src") SOURCE KEY (src) REFERENCES Student (id)
+         DESTINATION KEY (dst) REFERENCES Student (id)
+         LABEL Knows
+);
+
+
+statement error
+SELECT id FROM GRAPH TABLE (pg MATCH (Person) COLUMNS (Person.id as id)) ORDER BY id;
+----
+db error: ERROR: syntax error at or near "TABLE"
+
+
+query
+SELECT id FROM GRAPH_TABLE (pg MATCH (Person) COLUMNS (Person.id as id)) ORDER BY id;
+----
+id
+0
+1
+
+
+query
+SELECT person, friend
+FROM GRAPH_TABLE (
+    pg MATCH (p:Person)-[k:Knows]->(q:Person)
+    COLUMNS (p.name AS person, q.name AS friend)
+)
+ORDER BY person, friend;
+----
+person	friend
+Daniel	Tavneet
+
+
+query
+SELECT person, friend
+FROM GRAPH_TABLE (
+    pg MATCH (q:Person)<-[k:Knows]-(p:Person)
+    COLUMNS (p.name AS person, q.name AS friend)
+)
+ORDER BY person, friend;
+----
+person	friend
+Daniel	Tavneet
+
+
+query
+SELECT gt.person, gt.friend
+FROM GRAPH_TABLE (
+    pg MATCH (p:Person)-[k:Knows]->(q:Person)
+    COLUMNS (p.name AS person, q.name AS friend)
+) AS gt
+ORDER BY gt.person, gt.friend;
+----
+person	friend
+Daniel	Tavneet

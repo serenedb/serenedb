@@ -137,6 +137,16 @@ duckdb::optional_ptr<duckdb::TableCatalogEntry> OwnerTable(
   return owner->Cast<duckdb::TableCatalogEntry>();
 }
 
+duckdb::optional_ptr<duckdb::PropertyGraphCatalogEntry> OwnerGraph(
+  const Session& session, uint64_t oid) {
+  auto owner = OwnerByOid(session, oid);
+  if (!owner || owner->type != duckdb::CatalogType::PROPERTY_GRAPH_ENTRY ||
+      !Shown(session, *owner)) {
+    return nullptr;
+  }
+  return owner->Cast<duckdb::PropertyGraphCatalogEntry>();
+}
+
 uint64_t RowTypeOid(const duckdb::CatalogEntry& relation) {
   switch (relation.type) {
     case duckdb::CatalogType::TABLE_ENTRY:

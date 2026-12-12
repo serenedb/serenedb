@@ -28,6 +28,7 @@
 
 #include <cstdint>
 #include <iresearch/catalog/catalog_entry/index_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/property_graph_catalog_entry.hpp>
 #include <iresearch/catalog/catalog_entry/sequence_catalog_entry.hpp>
 #include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
 #include <iresearch/catalog/catalog_entry/trigger_catalog_entry.hpp>
@@ -49,6 +50,7 @@
 #include <iresearch/parser/parsed_data/alter_table_info.hpp>
 #include <iresearch/parser/parsed_data/create_index_info.hpp>
 #include <iresearch/parser/parsed_data/create_macro_info.hpp>
+#include <iresearch/parser/parsed_data/create_property_graph_info.hpp>
 #include <iresearch/parser/parsed_data/create_table_info.hpp>
 #include <iresearch/parser/parsed_data/create_view_info.hpp>
 #include <iresearch/parser/parsed_expression_iterator.hpp>
@@ -63,9 +65,11 @@
 #include <iresearch/parser/statement/update_statement.hpp>
 #include <iresearch/parser/tableref/basetableref.hpp>
 #include <iresearch/parser/tableref/expressionlistref.hpp>
+#include <iresearch/parser/tableref/graph_table_ref.hpp>
 #include <iresearch/parser/tableref/joinref.hpp>
 #include <iresearch/parser/tableref/subqueryref.hpp>
 #include <iresearch/planner/binder.hpp>
+#include <iresearch/planner/graph_table_resolution.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -306,16 +310,26 @@ class Closure {
     std::erase_if(edges, [&](const Edge& edge) {
       return edge.part != Part::Whole && _seen.contains(edge.dependent->oid);
     });
+    std::erase_if(graphs, [&](const Edge& edge) {
+      return _seen.contains(edge.dependent->oid);
+    });
   }
 
   std::vector<Edge> edges;
   std::vector<duckdb::CatalogEntry*> drops;
+  std::vector<Edge> graphs;
 
  private:
   void Visit(duckdb::CatalogEntry& subject) {
     for (auto& edge : DirectDependents(_transaction, subject)) {
       if (edge.part == Part::Owned &&
           edge.dependent->type == duckdb::CatalogType::TRIGGER_ENTRY) {
+        continue;
+      }
+      if (edge.part == Part::Whole &&
+          edge.dependent->type == duckdb::CatalogType::PROPERTY_GRAPH_ENTRY &&
+          subject.type != duckdb::CatalogType::SCHEMA_ENTRY) {
+        graphs.push_back(edge);
         continue;
       }
       if (edge.part != Part::Whole && edge.part != Part::Owned) {
@@ -344,6 +358,7 @@ class Closure {
 
 enum class Kind : uint8_t {
   Relation,
+  PropertyGraph,
   Sequence,
   Function,
   Type,
@@ -354,6 +369,8 @@ std::optional<Kind> KindOf(duckdb::CatalogType type) {
     case duckdb::CatalogType::TABLE_ENTRY:
     case duckdb::CatalogType::VIEW_ENTRY:
       return Kind::Relation;
+    case duckdb::CatalogType::PROPERTY_GRAPH_ENTRY:
+      return Kind::PropertyGraph;
     case duckdb::CatalogType::SEQUENCE_ENTRY:
       return Kind::Sequence;
     case duckdb::CatalogType::MACRO_ENTRY:
@@ -493,6 +510,11 @@ class Rewriter {
   }
 
   void VisitRef(duckdb::TableRef& ref) {
+    if (_kind == Kind::PropertyGraph &&
+        ref.type == duckdb::TableReferenceType::GRAPH_TABLE) {
+      Rename(ref.Cast<duckdb::GraphTableRef>().graph_name);
+      return;
+    }
     if (_kind != Kind::Relation ||
         ref.type != duckdb::TableReferenceType::BASE_TABLE) {
       return;
@@ -586,6 +608,51 @@ class ColumnRewriter {
   bool changed = false;
   bool expands_all = false;
   bool uncertain = false;
+
+  void VisitGraph(duckdb::CreatePropertyGraphInfo& graph) {
+    std::vector<bool> owned;
+    owned.reserve(graph.elements.size());
+    for (const auto& element : graph.elements) {
+      const auto found =
+        Resolve(_transaction, _dependent, duckdb::CatalogType::TABLE_ENTRY,
+                element.table);
+      owned.push_back(found && found->oid == _table.oid);
+    }
+    for (size_t i = 0; i < graph.elements.size(); ++i) {
+      auto& element = graph.elements[i];
+      for (auto* endpoint : {&element.source, &element.destination}) {
+        const auto vertex =
+          absl::c_find_if(graph.elements, [&](const auto& candidate) {
+            return candidate.kind == duckdb::PropertyGraphElementKind::VERTEX &&
+                   _equals(candidate.alias, endpoint->vertex);
+          });
+        if (vertex != graph.elements.end() &&
+            owned[vertex - graph.elements.begin()]) {
+          RenameColumns(endpoint->references);
+        }
+      }
+      if (!owned[i]) {
+        continue;
+      }
+      RenameColumns(element.key);
+      RenameColumns(element.source.key);
+      RenameColumns(element.destination.key);
+      for (auto& label : element.labels) {
+        for (auto& property : label.properties) {
+          VisitElementExpression(element.table, *property.expression);
+        }
+      }
+    }
+  }
+
+  void VisitElementExpression(const duckdb::QualifiedName& table,
+                              duckdb::ParsedExpression& expression) {
+    Scope scope;
+    scope.qualifiers.push_back(table.Name());
+    _scopes.push_back(&scope);
+    absl::Cleanup pop = [&] { _scopes.pop_back(); };
+    Rewrite(expression);
+  }
 
   void VisitTrigger(duckdb::CreateTriggerInfo& trigger, bool own) {
     Scope row;
@@ -1047,6 +1114,22 @@ void Rewrite(duckdb::CatalogTransaction transaction, const Edge& edge,
     }
     return;
   }
+  if (dependent.type == duckdb::CatalogType::PROPERTY_GRAPH_ENTRY) {
+    auto info = dependent.GetInfo();
+    for (auto& element :
+         info->Cast<duckdb::CreatePropertyGraphInfo>().elements) {
+      rewriter.VisitTarget(element.table);
+      for (auto& label : element.labels) {
+        for (auto& property : label.properties) {
+          rewriter.Visit(*property.expression);
+        }
+      }
+    }
+    if (rewriter.changed) {
+      schema.Alter(transaction, *info->GetAlterInfo());
+    }
+    return;
+  }
   if (dependent.type == duckdb::CatalogType::TRIGGER_ENTRY) {
     auto info = dependent.GetInfo();
     auto& trigger = info->Cast<duckdb::CreateTriggerInfo>();
@@ -1139,6 +1222,7 @@ bool Unfollowable(const Edge& edge, bool rewrites) {
     case duckdb::CatalogType::MACRO_ENTRY:
     case duckdb::CatalogType::TABLE_MACRO_ENTRY:
     case duckdb::CatalogType::INDEX_ENTRY:
+    case duckdb::CatalogType::PROPERTY_GRAPH_ENTRY:
       return false;
     case duckdb::CatalogType::TABLE_ENTRY:
       if (edge.part == Part::Default) {
@@ -1217,10 +1301,492 @@ duckdb::unique_ptr<duckdb::AlterTableInfo> DropPart(
   }
 }
 
+void CollectNestedDependents(duckdb::CatalogTransaction transaction,
+                             duckdb::CatalogEntry& schema,
+                             NamingDependents& dependents) {
+  schema.Cast<Schema>().ScanMembers(
+    transaction, [&](duckdb::CatalogEntry& member) {
+      if (member.type == duckdb::CatalogType::SCHEMA_ENTRY) {
+        CollectNestedDependents(transaction, member, dependents);
+      } else if (!member.internal) {
+        CollectNamingDependents(transaction, member, dependents);
+      }
+    });
+}
+
+bool HasName(std::span<const duckdb::Identifier> names,
+             const duckdb::Identifier& name,
+             const duckdb::IdentifierEquality& equals) {
+  return absl::c_any_of(names, [&](const duckdb::Identifier& known) {
+    return equals(known, name);
+  });
+}
+
+class GraphTableRefs {
+ public:
+  GraphTableRefs(duckdb::CatalogTransaction transaction,
+                 duckdb::CatalogEntry& dependent,
+                 const duckdb::CatalogEntry& graph)
+    : _transaction{transaction}, _dependent{dependent}, _graph{graph} {}
+
+  std::vector<duckdb::GraphTableRef*> refs;
+
+  void Visit(duckdb::QueryNode& node) {
+    duckdb::ParsedExpressionIterator::EnumerateQueryNodeChildren(
+      node,
+      [&](duckdb::unique_ptr<duckdb::ParsedExpression>& child) {
+        Visit(*child);
+      },
+      [&](duckdb::TableRef& ref) { VisitRef(ref); });
+  }
+
+  void Visit(duckdb::ParsedExpression& expr) {
+    if (expr.GetExpressionClass() == duckdb::ExpressionClass::SUBQUERY) {
+      Visit(*expr.Cast<duckdb::SubqueryExpression>().SubqueryMutable()->node);
+    }
+    duckdb::ParsedExpressionIterator::EnumerateChildren(
+      expr, [&](duckdb::ParsedExpression& child) { Visit(child); });
+  }
+
+ private:
+  void VisitRef(duckdb::TableRef& ref) {
+    if (ref.type != duckdb::TableReferenceType::GRAPH_TABLE) {
+      return;
+    }
+    auto& graph_ref = ref.Cast<duckdb::GraphTableRef>();
+    const auto found =
+      Resolve(_transaction, _dependent,
+              duckdb::CatalogType::PROPERTY_GRAPH_ENTRY, graph_ref.graph_name);
+    if (found && found->oid == _graph.oid) {
+      refs.push_back(&graph_ref);
+    }
+  }
+
+  duckdb::CatalogTransaction _transaction;
+  duckdb::CatalogEntry& _dependent;
+  const duckdb::CatalogEntry& _graph;
+};
+
+const duckdb::PropertyGraphElement* FindGraphElement(
+  std::span<const duckdb::PropertyGraphElement> elements,
+  const duckdb::Identifier& alias, const duckdb::IdentifierEquality& equals) {
+  const auto found =
+    absl::c_find_if(elements, [&](const duckdb::PropertyGraphElement& element) {
+      return equals(element.alias, alias);
+    });
+  return found == elements.end() ? nullptr : &*found;
+}
+
+const duckdb::PropertyGraphLabel* FindGraphLabel(
+  const duckdb::PropertyGraphElement& element, const duckdb::Identifier& name,
+  const duckdb::IdentifierEquality& equals) {
+  const auto found = absl::c_find_if(
+    element.labels, [&](const duckdb::PropertyGraphLabel& label) {
+      return equals(label.name, name);
+    });
+  return found == element.labels.end() ? nullptr : &*found;
+}
+
+bool LabelHasProperty(const duckdb::PropertyGraphLabel& label,
+                      const duckdb::Identifier& name,
+                      const duckdb::IdentifierEquality& equals) {
+  return absl::c_any_of(label.properties,
+                        [&](const duckdb::PropertyGraphProperty& property) {
+                          return equals(property.name, name);
+                        });
+}
+
+bool GraphHasProperty(std::span<const duckdb::PropertyGraphElement> elements,
+                      const duckdb::Identifier& name,
+                      const duckdb::IdentifierEquality& equals) {
+  return absl::c_any_of(
+    elements, [&](const duckdb::PropertyGraphElement& element) {
+      return absl::c_any_of(element.labels,
+                            [&](const duckdb::PropertyGraphLabel& label) {
+                              return LabelHasProperty(label, name, equals);
+                            });
+    });
+}
+
+std::string ElementDescription(duckdb::ClientContext& context,
+                               duckdb::CatalogEntry& graph,
+                               const duckdb::PropertyGraphElement& element) {
+  return absl::StrCat(element.kind == duckdb::PropertyGraphElementKind::VERTEX
+                        ? "vertex "
+                        : "edge ",
+                      element.alias.GetIdentifierName(), " of ",
+                      pg::DescribeObject(context, graph));
+}
+
+struct GraphPart {
+  duckdb::Identifier element;
+  duckdb::Identifier label;
+  duckdb::Identifier property;
+};
+
+struct GraphParts {
+  duckdb::CatalogEntry* graph;
+  std::vector<GraphPart> parts;
+};
+
+std::string GraphPartDescription(
+  duckdb::ClientContext& context, duckdb::CatalogEntry& graph,
+  std::span<const duckdb::PropertyGraphElement> elements, const GraphPart& part,
+  const duckdb::IdentifierEquality& equals) {
+  const auto* element = FindGraphElement(elements, part.element, equals);
+  SDB_ASSERT(element);
+  auto description = ElementDescription(context, graph, *element);
+  if (part.property.empty()) {
+    return description;
+  }
+  return absl::StrCat("property ", part.property.GetIdentifierName(),
+                      " of label ", part.label.GetIdentifierName(), " of ",
+                      description);
+}
+
+void AddGraphPart(std::vector<GraphPart>& parts, GraphPart part,
+                  const duckdb::IdentifierEquality& equals) {
+  if (absl::c_none_of(parts, [&](const GraphPart& known) {
+        return equals(known.element, part.element) &&
+               equals(known.label, part.label) &&
+               equals(known.property, part.property);
+      })) {
+    parts.push_back(std::move(part));
+  }
+}
+
+void AddAttachedEdges(std::span<const duckdb::PropertyGraphElement> elements,
+                      std::vector<GraphPart>& parts,
+                      const duckdb::IdentifierEquality& equals) {
+  const auto removed = [&](const duckdb::Identifier& vertex) {
+    return absl::c_any_of(parts, [&](const GraphPart& part) {
+      return part.property.empty() && equals(part.element, vertex);
+    });
+  };
+  for (const auto& element : elements) {
+    if (element.kind == duckdb::PropertyGraphElementKind::EDGE &&
+        (removed(element.source.vertex) ||
+         removed(element.destination.vertex))) {
+      AddGraphPart(parts, {element.alias, {}, {}}, equals);
+    }
+  }
+}
+
+bool UsesRelation(duckdb::CatalogTransaction transaction,
+                  duckdb::CatalogEntry& graph,
+                  const duckdb::PropertyGraphElement& element,
+                  const duckdb::CatalogEntry& relation) {
+  const auto found = Resolve(transaction, graph, relation.type, element.table);
+  return found && found->oid == relation.oid;
+}
+
+bool ReferencesEntry(duckdb::CatalogTransaction transaction,
+                     duckdb::CatalogEntry& graph,
+                     const duckdb::CatalogEntry& subject,
+                     const duckdb::ParsedExpression& expression) {
+  const auto kind = KindOf(subject.type);
+  const auto refers = [&](const duckdb::QualifiedName& name) {
+    const auto found = Resolve(transaction, graph, subject.type, name);
+    return found && found->oid == subject.oid;
+  };
+  bool found = false;
+  const auto visit = [&](const duckdb::ParsedExpression& expr,
+                         const auto& self) -> void {
+    switch (expr.GetExpressionClass()) {
+      case duckdb::ExpressionClass::FUNCTION:
+        found =
+          found ||
+          (kind == Kind::Function &&
+           refers(expr.Cast<duckdb::FunctionExpression>().GetQualifiedName()));
+        break;
+      case duckdb::ExpressionClass::TYPE:
+        found =
+          found ||
+          (kind == Kind::Type &&
+           refers(expr.Cast<duckdb::TypeExpression>().GetQualifiedName()));
+        break;
+      case duckdb::ExpressionClass::CAST:
+        self(expr.Cast<duckdb::CastExpression>().TargetType(), self);
+        break;
+      default:
+        break;
+    }
+    duckdb::ParsedExpressionIterator::EnumerateChildren(
+      expr, [&](const duckdb::ParsedExpression& child) { self(child, self); });
+  };
+  visit(expression, visit);
+  return found;
+}
+
+std::vector<GraphPart> GraphPartsUsing(
+  duckdb::CatalogTransaction transaction, duckdb::CatalogEntry& graph,
+  std::span<const duckdb::PropertyGraphElement> elements,
+  const duckdb::CatalogEntry& subject) {
+  const duckdb::IdentifierEquality equals{
+    graph.ParentCatalog().IsCaseSensitive()};
+  std::vector<GraphPart> parts;
+  const bool relation = subject.type == duckdb::CatalogType::TABLE_ENTRY ||
+                        subject.type == duckdb::CatalogType::VIEW_ENTRY;
+  for (const auto& element : elements) {
+    if (relation) {
+      if (UsesRelation(transaction, graph, element, subject)) {
+        AddGraphPart(parts, {element.alias, {}, {}}, equals);
+      }
+      continue;
+    }
+    for (const auto& label : element.labels) {
+      for (const auto& property : label.properties) {
+        if (ReferencesEntry(transaction, graph, subject,
+                            *property.expression)) {
+          AddGraphPart(parts, {element.alias, label.name, property.name},
+                       equals);
+        }
+      }
+    }
+  }
+  AddAttachedEdges(elements, parts, equals);
+  return parts;
+}
+
+std::vector<GraphPart> GraphPartsUsingColumn(
+  duckdb::CatalogTransaction transaction, duckdb::CatalogEntry& graph,
+  std::span<const duckdb::PropertyGraphElement> elements,
+  duckdb::CatalogEntry& table, const duckdb::Identifier& column) {
+  const duckdb::IdentifierEquality equals{
+    table.ParentCatalog().IsCaseSensitive()};
+  const auto uses = [&](std::span<const duckdb::Identifier> columns) {
+    return HasName(columns, column, equals);
+  };
+  std::vector<GraphPart> parts;
+  for (const auto& element : elements) {
+    const bool own = UsesRelation(transaction, graph, element, table);
+    bool removed = own && (uses(element.key) || uses(element.source.key) ||
+                           uses(element.destination.key));
+    for (const auto* endpoint : {&element.source, &element.destination}) {
+      const auto* vertex = FindGraphElement(elements, endpoint->vertex, equals);
+      removed = removed ||
+                (vertex && UsesRelation(transaction, graph, *vertex, table) &&
+                 uses(endpoint->references));
+    }
+    if (removed) {
+      AddGraphPart(parts, {element.alias, {}, {}}, equals);
+      continue;
+    }
+    if (!own) {
+      continue;
+    }
+    for (const auto& label : element.labels) {
+      for (const auto& property : label.properties) {
+        ColumnRewriter reads{transaction, graph, table, column, column};
+        auto expression = property.expression->Copy();
+        reads.VisitElementExpression(element.table, *expression);
+        if (reads.changed) {
+          AddGraphPart(parts, {element.alias, label.name, property.name},
+                       equals);
+        }
+      }
+    }
+  }
+  AddAttachedEdges(elements, parts, equals);
+  return parts;
+}
+
+std::string UnresolvedDescription(
+  duckdb::ClientContext& context, duckdb::CatalogEntry& graph,
+  std::span<const duckdb::PropertyGraphElement> before,
+  std::span<const duckdb::PropertyGraphElement> after,
+  const duckdb::UnresolvedGraphObject& missing,
+  const duckdb::IdentifierEquality& equals) {
+  const auto& name = missing.name.GetIdentifierName();
+  if (missing.kind == duckdb::GraphObjectKind::LABEL) {
+    const auto kept_anywhere =
+      absl::c_any_of(after, [&](const duckdb::PropertyGraphElement& element) {
+        return FindGraphLabel(element, missing.name, equals);
+      });
+    if (kept_anywhere) {
+      for (const auto& element : before) {
+        const auto* kept = FindGraphElement(after, element.alias, equals);
+        if (FindGraphLabel(element, missing.name, equals) &&
+            (!kept || !FindGraphLabel(*kept, missing.name, equals))) {
+          return absl::StrCat("label ", name, " of ",
+                              ElementDescription(context, graph, element));
+        }
+      }
+    }
+    return absl::StrCat("label ", name, " of ",
+                        pg::DescribeObject(context, graph));
+  }
+  if (GraphHasProperty(after, missing.name, equals)) {
+    for (const auto& element : before) {
+      for (const auto& label : element.labels) {
+        if (!LabelHasProperty(label, missing.name, equals)) {
+          continue;
+        }
+        const auto* kept = FindGraphElement(after, element.alias, equals);
+        const auto* kept_label =
+          kept ? FindGraphLabel(*kept, label.name, equals) : nullptr;
+        if (!kept_label ||
+            !LabelHasProperty(*kept_label, missing.name, equals)) {
+          return absl::StrCat("property ", name, " of label ",
+                              label.name.GetIdentifierName(), " of ",
+                              ElementDescription(context, graph, element));
+        }
+      }
+    }
+  }
+  return absl::StrCat("property ", name, " of ",
+                      pg::DescribeObject(context, graph));
+}
+
+struct GraphReader {
+  duckdb::CatalogEntry* entry;
+  std::string object;
+};
+
+std::vector<GraphReader> BrokenGraphReaders(
+  duckdb::CatalogTransaction transaction, duckdb::CatalogEntry& graph,
+  const duckdb::vector<duckdb::PropertyGraphElement>& after) {
+  auto& context = transaction.GetContext();
+  const duckdb::IdentifierEquality equals{
+    graph.ParentCatalog().IsCaseSensitive()};
+  const auto& before =
+    graph.Cast<duckdb::PropertyGraphCatalogEntry>().Elements();
+  std::vector<GraphReader> broken;
+  irs::containers::FlatHashSet<duckdb::idx_t> seen;
+  for (const auto& edge : DirectDependents(transaction, graph)) {
+    auto& dependent = *edge.dependent;
+    if (!seen.insert(dependent.oid).second) {
+      continue;
+    }
+    auto definition = dependent.GetInfo();
+    GraphTableRefs references{transaction, dependent, graph};
+    if (dependent.type == duckdb::CatalogType::VIEW_ENTRY) {
+      references.Visit(*definition->Cast<duckdb::CreateViewInfo>().query->node);
+    } else if (dependent.type == duckdb::CatalogType::MACRO_ENTRY ||
+               dependent.type == duckdb::CatalogType::TABLE_MACRO_ENTRY) {
+      for (auto& macro : definition->Cast<duckdb::CreateMacroInfo>().macros) {
+        if (macro->type == duckdb::MacroType::SCALAR_MACRO) {
+          references.Visit(
+            *macro->Cast<duckdb::ScalarMacroFunction>().expression);
+        } else {
+          references.Visit(
+            *macro->Cast<duckdb::TableMacroFunction>().query_node);
+        }
+      }
+    } else {
+      continue;
+    }
+    for (auto* reference : references.refs) {
+      if (const auto missing = duckdb::FindUnresolvedGraphObject(
+            context, *reference, graph.name, after)) {
+        broken.push_back(
+          {&dependent, UnresolvedDescription(context, graph, before, after,
+                                             *missing, equals)});
+        break;
+      }
+    }
+  }
+  return broken;
+}
+
+void DropBrokenGraphReaders(
+  duckdb::CatalogTransaction transaction, duckdb::CatalogEntry& graph,
+  const duckdb::vector<duckdb::PropertyGraphElement>& after, bool cascade) {
+  const auto broken = BrokenGraphReaders(transaction, graph, after);
+  if (broken.empty()) {
+    return;
+  }
+  auto& context = transaction.GetContext();
+  size_t hidden = 0;
+  if (!cascade) {
+    const auto& subject = broken.front().object;
+    std::vector<std::string> lines;
+    for (const auto& reader : broken) {
+      if (reader.object != subject) {
+        continue;
+      }
+      if (Shown(transaction, *reader.entry)) {
+        lines.push_back(absl::StrCat(pg::DescribeObject(context, *reader.entry),
+                                     " depends on ", subject));
+      } else {
+        ++hidden;
+      }
+    }
+    if (hidden) {
+      lines.push_back(OthersDependOn(hidden, subject));
+    }
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_DEPENDENT_OBJECTS_STILL_EXIST),
+      ERR_MSG("cannot drop ", subject, " because other objects depend on it"),
+      ERR_DETAIL(absl::StrJoin(lines, "\n")),
+      ERR_HINT("Use DROP ... CASCADE to drop the dependent objects too."));
+  }
+  for (const auto& reader : broken) {
+    if (Shown(transaction, *reader.entry)) {
+      ConnectionContext::Get(context).AddNotice(
+        SQL_ERROR_DATA(ERR_CODE(ERRCODE_SUCCESSFUL_COMPLETION),
+                       ERR_MSG("drop cascades to ",
+                               pg::DescribeObject(context, *reader.entry))));
+    } else {
+      ++hidden;
+    }
+    DropDependents(transaction, *reader.entry, true);
+    reader.entry->ParentSchema(transaction)
+      .Cast<Schema>()
+      .Drop(transaction, *reader.entry);
+  }
+  if (hidden) {
+    ConnectionContext::Get(context).AddNotice(
+      SQL_ERROR_DATA(ERR_CODE(ERRCODE_SUCCESSFUL_COMPLETION),
+                     ERR_MSG("drop cascades to ", OtherObjects(hidden))));
+  }
+}
+
+void RemoveGraphParts(duckdb::CatalogTransaction transaction,
+                      duckdb::CatalogEntry& graph,
+                      std::span<const GraphPart> parts) {
+  const duckdb::IdentifierEquality equals{
+    graph.ParentCatalog().IsCaseSensitive()};
+  auto info = graph.GetInfo();
+  auto& definition = info->Cast<duckdb::CreatePropertyGraphInfo>();
+  auto& elements = definition.elements;
+  for (const auto& part : parts) {
+    if (part.property.empty()) {
+      continue;
+    }
+    for (auto& element : elements) {
+      if (!equals(element.alias, part.element)) {
+        continue;
+      }
+      for (auto& label : element.labels) {
+        if (equals(label.name, part.label)) {
+          std::erase_if(label.properties,
+                        [&](const duckdb::PropertyGraphProperty& property) {
+                          return equals(property.name, part.property);
+                        });
+        }
+      }
+    }
+  }
+  std::erase_if(elements, [&](const duckdb::PropertyGraphElement& element) {
+    return absl::c_any_of(parts, [&](const GraphPart& part) {
+      return part.property.empty() && equals(part.element, element.alias);
+    });
+  });
+  duckdb::Binder::CreateBinder(transaction.GetContext())
+    ->RebindPropertyGraph(definition,
+                          graph.Cast<duckdb::PropertyGraphCatalogEntry>());
+  DropBrokenGraphReaders(transaction, graph, elements, true);
+  graph.ParentSchema(transaction)
+    .Cast<Schema>()
+    .Alter(transaction, *info->GetAlterInfo());
+}
+
 void DropClosure(duckdb::CatalogTransaction transaction,
                  duckdb::CatalogEntry& entry, const Closure& closure,
                  bool cascade, std::string_view subject) {
-  if (closure.edges.empty() && closure.drops.empty()) {
+  if (closure.edges.empty() && closure.drops.empty() &&
+      closure.graphs.empty()) {
     return;
   }
   auto& context = transaction.GetContext();
@@ -1230,16 +1796,66 @@ void DropClosure(duckdb::CatalogTransaction transaction,
       hidden.insert(edge.dependent->oid);
     }
   }
-  if (!cascade && !closure.edges.empty()) {
-    std::vector<std::string> lines;
-    lines.reserve(closure.edges.size());
-    for (const auto& edge : closure.edges) {
-      if (!hidden.contains(edge.dependent->oid)) {
+  std::vector<std::string> lines;
+  std::vector<std::string> items;
+  for (const auto& edge : closure.edges) {
+    if (!hidden.contains(edge.dependent->oid)) {
+      lines.push_back(absl::StrCat(DescribeDependent(context, edge),
+                                   " depends on ",
+                                   pg::DescribeObject(context, *edge.subject)));
+      items.push_back(
+        absl::StrCat("drop cascades to ", DescribeDependent(context, edge)));
+    }
+  }
+  std::vector<GraphParts> graphs;
+  std::vector<duckdb::CatalogEntry*> whole_graphs;
+  for (const auto& edge : closure.graphs) {
+    auto& graph = *edge.dependent;
+    const duckdb::IdentifierEquality equals{
+      graph.ParentCatalog().IsCaseSensitive()};
+    const auto& elements =
+      graph.Cast<duckdb::PropertyGraphCatalogEntry>().Elements();
+    const auto parts =
+      GraphPartsUsing(transaction, graph, elements, *edge.subject);
+    const bool shown = Shown(transaction, graph);
+    if (!shown) {
+      hidden.insert(graph.oid);
+    }
+    if (parts.empty()) {
+      if (!absl::c_linear_search(whole_graphs, &graph)) {
+        whole_graphs.push_back(&graph);
+        if (shown) {
+          lines.push_back(
+            absl::StrCat(pg::DescribeObject(context, graph), " depends on ",
+                         pg::DescribeObject(context, *edge.subject)));
+          items.push_back(absl::StrCat("drop cascades to ",
+                                       pg::DescribeObject(context, graph)));
+        }
+      }
+      continue;
+    }
+    auto known = absl::c_find_if(
+      graphs, [&](const GraphParts& other) { return other.graph == &graph; });
+    if (known == graphs.end()) {
+      graphs.push_back({&graph, {}});
+      known = graphs.end() - 1;
+    }
+    for (const auto& part : parts) {
+      AddGraphPart(known->parts, part, equals);
+      if (shown) {
+        const auto description =
+          GraphPartDescription(context, graph, elements, part, equals);
         lines.push_back(
-          absl::StrCat(DescribeDependent(context, edge), " depends on ",
+          absl::StrCat(description, " depends on ",
                        pg::DescribeObject(context, *edge.subject)));
+        items.push_back(absl::StrCat("drop cascades to ", description));
       }
     }
+  }
+  std::erase_if(graphs, [&](const GraphParts& graph) {
+    return absl::c_linear_search(whole_graphs, graph.graph);
+  });
+  if (!cascade && (!closure.edges.empty() || !closure.graphs.empty())) {
     if (!hidden.empty()) {
       lines.push_back(OthersDependOn(hidden.size(), subject));
     }
@@ -1248,14 +1864,6 @@ void DropClosure(duckdb::CatalogTransaction transaction,
       ERR_MSG("cannot drop ", subject, " because other objects depend on it"),
       ERR_DETAIL(absl::StrJoin(lines, "\n")),
       ERR_HINT("Use DROP ... CASCADE to drop the dependent objects too."));
-  }
-  std::vector<std::string> items;
-  items.reserve(closure.edges.size());
-  for (const auto& edge : closure.edges) {
-    if (!hidden.contains(edge.dependent->oid)) {
-      items.push_back(
-        absl::StrCat("drop cascades to ", DescribeDependent(context, edge)));
-    }
   }
   if (!hidden.empty()) {
     items.push_back(
@@ -1301,19 +1909,13 @@ void DropClosure(duckdb::CatalogTransaction transaction,
       .Cast<Schema>()
       .Drop(transaction, *dependent);
   }
-}
-
-void CollectNestedDependents(duckdb::CatalogTransaction transaction,
-                             duckdb::CatalogEntry& schema,
-                             NamingDependents& dependents) {
-  schema.Cast<Schema>().ScanMembers(
-    transaction, [&](duckdb::CatalogEntry& member) {
-      if (member.type == duckdb::CatalogType::SCHEMA_ENTRY) {
-        CollectNestedDependents(transaction, member, dependents);
-      } else if (!member.internal) {
-        CollectNamingDependents(transaction, member, dependents);
-      }
-    });
+  for (auto* graph : whole_graphs) {
+    DropDependents(transaction, *graph, true);
+    graph->ParentSchema(transaction).Cast<Schema>().Drop(transaction, *graph);
+  }
+  for (const auto& [graph, parts] : graphs) {
+    RemoveGraphParts(transaction, *graph, parts);
+  }
 }
 
 }  // namespace
@@ -1777,6 +2379,14 @@ void FollowColumnRename(duckdb::CatalogTransaction transaction,
       }
       continue;
     }
+    if (dependent.type == duckdb::CatalogType::PROPERTY_GRAPH_ENTRY) {
+      auto info = dependent.GetInfo();
+      rewriter.VisitGraph(info->Cast<duckdb::CreatePropertyGraphInfo>());
+      if (rewriter.changed) {
+        schema.Alter(transaction, *info->GetAlterInfo());
+      }
+      continue;
+    }
     if (dependent.type == duckdb::CatalogType::VIEW_ENTRY) {
       auto info = dependent.GetInfo();
       auto& view = info->Cast<duckdb::CreateViewInfo>();
@@ -1836,13 +2446,47 @@ void DropColumnReaders(duckdb::CatalogTransaction transaction,
   std::vector<duckdb::CatalogEntry*> readers;
   std::vector<std::string> lines;
   irs::containers::FlatHashSet<duckdb::idx_t> hidden;
+  std::vector<GraphParts> graphs;
   auto& context = transaction.GetContext();
+  const duckdb::IdentifierEquality equals{
+    table.ParentCatalog().IsCaseSensitive()};
   for (const auto column : columns) {
     const auto& name = table.GetColumns().GetColumn(column).Name();
+    const auto column_description = pg::DescribeObject(
+      context, table, static_cast<int32_t>(column.index + 1));
     irs::containers::FlatHashSet<duckdb::idx_t> seen;
     for (const auto& edge : DirectDependents(transaction, table)) {
       auto& dependent = *edge.dependent;
       if (!seen.insert(dependent.oid).second) {
+        continue;
+      }
+      if (dependent.type == duckdb::CatalogType::PROPERTY_GRAPH_ENTRY) {
+        const auto& elements =
+          dependent.Cast<duckdb::PropertyGraphCatalogEntry>().Elements();
+        const auto parts =
+          GraphPartsUsingColumn(transaction, dependent, elements, table, name);
+        if (parts.empty()) {
+          continue;
+        }
+        auto graph = absl::c_find_if(graphs, [&](const GraphParts& known) {
+          return known.graph == &dependent;
+        });
+        if (graph == graphs.end()) {
+          graphs.push_back({&dependent, {}});
+          graph = graphs.end() - 1;
+        }
+        const bool shown = Shown(transaction, dependent);
+        for (const auto& part : parts) {
+          AddGraphPart(graph->parts, part, equals);
+          if (shown) {
+            lines.push_back(absl::StrCat(
+              GraphPartDescription(context, dependent, elements, part, equals),
+              " depends on ", column_description));
+          }
+        }
+        if (!shown) {
+          hidden.insert(dependent.oid);
+        }
         continue;
       }
       ColumnRewriter reads{transaction, dependent, table, name, name};
@@ -1871,13 +2515,11 @@ void DropColumnReaders(duckdb::CatalogTransaction transaction,
         hidden.insert(dependent.oid);
         continue;
       }
-      lines.push_back(absl::StrCat(
-        pg::DescribeObject(context, dependent), " depends on ",
-        pg::DescribeObject(context, table,
-                           static_cast<int32_t>(column.index + 1))));
+      lines.push_back(absl::StrCat(pg::DescribeObject(context, dependent),
+                                   " depends on ", column_description));
     }
   }
-  if (readers.empty()) {
+  if (readers.empty() && graphs.empty()) {
     return;
   }
   const auto subject = pg::DescribeObject(
@@ -1906,11 +2548,55 @@ void DropColumnReaders(duckdb::CatalogTransaction transaction,
     DropDependents(transaction, *reader, true);
     reader->ParentSchema(transaction).Cast<Schema>().Drop(transaction, *reader);
   }
+  for (const auto& [graph, parts] : graphs) {
+    if (!hidden.contains(graph->oid)) {
+      const auto& elements =
+        graph->Cast<duckdb::PropertyGraphCatalogEntry>().Elements();
+      for (const auto& part : parts) {
+        ConnectionContext::Get(context).AddNotice(SQL_ERROR_DATA(
+          ERR_CODE(ERRCODE_SUCCESSFUL_COMPLETION),
+          ERR_MSG(
+            "drop cascades to ",
+            GraphPartDescription(context, *graph, elements, part, equals))));
+      }
+    }
+    RemoveGraphParts(transaction, *graph, parts);
+  }
   if (!hidden.empty()) {
     ConnectionContext::Get(context).AddNotice(SQL_ERROR_DATA(
       ERR_CODE(ERRCODE_SUCCESSFUL_COMPLETION),
       ERR_MSG("drop cascades to ", OtherObjects(hidden.size()))));
   }
+}
+
+void DropGraphReaders(duckdb::CatalogTransaction transaction,
+                      duckdb::CatalogEntry& graph,
+                      const duckdb::AlterPropertyGraphInfo& info) {
+  DropBrokenGraphReaders(
+    transaction, graph,
+    info.definition->Cast<duckdb::CreatePropertyGraphInfo>().elements,
+    info.cascade);
+}
+
+std::string GraphPartUsingColumn(duckdb::CatalogTransaction transaction,
+                                 duckdb::TableCatalogEntry& table,
+                                 const duckdb::Identifier& column) {
+  for (const auto& edge : DirectDependents(transaction, table)) {
+    auto& graph = *edge.dependent;
+    if (graph.type != duckdb::CatalogType::PROPERTY_GRAPH_ENTRY) {
+      continue;
+    }
+    const auto& elements =
+      graph.Cast<duckdb::PropertyGraphCatalogEntry>().Elements();
+    const auto parts =
+      GraphPartsUsingColumn(transaction, graph, elements, table, column);
+    if (!parts.empty()) {
+      return GraphPartDescription(
+        transaction.GetContext(), graph, elements, parts.front(),
+        duckdb::IdentifierEquality{table.ParentCatalog().IsCaseSensitive()});
+    }
+  }
+  return {};
 }
 
 void FollowColumnOids(duckdb::CatalogTransaction transaction,

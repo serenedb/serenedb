@@ -1,0 +1,147 @@
+statement ok
+CREATE TABLE city(id BIGINT PRIMARY KEY, name VARCHAR);
+
+
+statement ok
+INSERT INTO city VALUES (10, 'Amsterdam'), (20, 'Utrecht'), (30, 'Delft');
+
+
+statement ok
+CREATE TABLE road(src BIGINT REFERENCES city(id), dst BIGINT REFERENCES city(id), km BIGINT);
+
+
+statement ok
+INSERT INTO road VALUES (10, 20, 45), (20, 30, 60);
+
+
+statement ok
+CREATE PROPERTY GRAPH g1
+VERTEX TABLES (city LABEL City PROPERTIES (id, name AS cityname))
+EDGE TABLES (road KEY ("src") SOURCE KEY (src) REFERENCES city (id) DESTINATION KEY (dst) REFERENCES city (id)
+              LABEL Road PROPERTIES (km AS distance));
+
+
+query
+SELECT * FROM GRAPH_TABLE (g1 MATCH (c:City) WHERE c.id = 10 COLUMNS (c.cityname));
+----
+cityname
+Amsterdam
+
+
+query
+SELECT cityname FROM GRAPH_TABLE (g1 MATCH (c:City) WHERE c.id = 10 COLUMNS (c.cityname));
+----
+cityname
+Amsterdam
+
+
+query
+SELECT town FROM GRAPH_TABLE (g1 MATCH (c:City) WHERE c.id = 10 COLUMNS (c.cityname AS town));
+----
+town
+Amsterdam
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (g1 MATCH (c:City) COLUMNS (c.name));
+----
+db error: ERROR: property "name" does not exist
+
+
+query rowsort
+SELECT * FROM GRAPH_TABLE (g1 MATCH (c:City WHERE c.cityname <> 'Delft') WHERE c.cityname LIKE '%e%' COLUMNS (c.id, upper(c.cityname) AS up));
+----
+id	up
+10	AMSTERDAM
+20	UTRECHT
+
+
+query rowsort
+SELECT * FROM GRAPH_TABLE (g1 MATCH (a:City)-[r:Road WHERE r.distance > 50]->(b:City) COLUMNS (a.cityname, r.distance, b.id));
+----
+cityname	distance	id
+Utrecht	60	30
+
+
+query
+SELECT * FROM GRAPH_TABLE (g1 MATCH (a:City)-[r:Road]->(b:City) WHERE a.cityname = 'Amsterdam' COLUMNS (r.distance, b.cityname));
+----
+distance	cityname
+45	Utrecht
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (g1 MATCH (a:City)-[r:Road]->(b:City) COLUMNS (r.km));
+----
+db error: ERROR: property "km" does not exist
+
+
+statement error
+SELECT column_name FROM (DESCRIBE SELECT * FROM GRAPH_TABLE (g1 MATCH (a:City)-[r:Road]->(b:City)));
+----
+db error: ERROR: syntax error at or near ")"
+
+
+statement error
+SELECT column_name FROM (DESCRIBE SELECT * FROM GRAPH_TABLE (g1 MATCH (a:City)-[r:Road]->(b:City) COLUMNS (*)));
+----
+db error: ERROR: "*" is not supported here
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (g1 MATCH (c:City) WHERE c.id = 30 COLUMNS (c.*));
+----
+db error: ERROR: "*" is not supported here
+
+
+statement error
+SELECT cityname, id FROM GRAPH_TABLE (g1 MATCH (c:City) WHERE c.id = 30);
+----
+db error: ERROR: syntax error at or near ")"
+
+
+statement ok
+CREATE PROPERTY GRAPH g2 VERTEX TABLES (city LABEL City PROPERTIES (id AS name, name AS id));
+
+
+query
+SELECT * FROM GRAPH_TABLE (g2 MATCH (c:City) WHERE c.name = 20 COLUMNS (c.id, c.name));
+----
+id	name
+Utrecht	20
+
+
+statement error
+SELECT id, name FROM GRAPH_TABLE (g2 MATCH (c:City) WHERE c.id = 'Delft');
+----
+db error: ERROR: syntax error at or near ")"
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (g1 MATCH p = ANY SHORTEST (a:City WHERE a.cityname = 'Amsterdam')-[r:Road]->+(b:City WHERE b.cityname = 'Delft') COLUMNS (path_length(p) AS len, b.cityname));
+----
+db error: ERROR: syntax error at or near "p"
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (g1 MATCH (c:City) WHERE cityname = 'Utrecht' COLUMNS (cityname));
+----
+db error: ERROR: complex graph table column must specify an explicit column name
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (g1 MATCH (a:City)-[r:Road]->(b:City) WHERE distance > 50 COLUMNS (distance, b.cityname));
+----
+db error: ERROR: complex graph table column must specify an explicit column name
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (g1 MATCH (a:City)-[r:Road]->(b:City) COLUMNS (cityname));
+----
+db error: ERROR: complex graph table column must specify an explicit column name
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (g1 MATCH (c:City) COLUMNS (name));
+----
+db error: ERROR: complex graph table column must specify an explicit column name

@@ -1,0 +1,335 @@
+statement ok
+CREATE SCHEMA gcat;
+
+
+statement ok
+SET search_path = gcat, public;
+
+
+statement ok
+CREATE TABLE v1 (a int PRIMARY KEY, b text);
+
+
+statement ok
+CREATE TABLE e (k1 bigint PRIMARY KEY, k2 text, c text);
+
+
+statement ok
+CREATE TABLE v2 (m text, n text);
+
+
+statement ok
+CREATE PROPERTY GRAPH gt
+    VERTEX TABLES (v1 KEY (a), v2 KEY (m))
+    EDGE TABLES (
+        e KEY (k1, k2)
+            SOURCE KEY (k1) REFERENCES v1 (a)
+            DESTINATION KEY (k2) REFERENCES v2 (m)
+    );
+
+
+statement ok
+CREATE PROPERTY GRAPH g4
+    VERTEX TABLES (
+        v1 KEY (a) NO PROPERTIES,
+        v2 KEY (m) DEFAULT LABEL PROPERTIES (m || n AS mn, upper(n) AS un) LABEL other PROPERTIES (m || n AS mn)
+    );
+
+
+query
+SELECT relname, relkind, relnatts, relam, reltype FROM pg_class WHERE relnamespace = 'gcat'::regnamespace AND relkind = 'g' ORDER BY relname;
+----
+relname	relkind	relnatts	relam	reltype
+g4	g	0	0	0
+gt	g	0	0	0
+
+
+query
+SELECT 'gt'::regclass::oid = (SELECT oid FROM pg_class WHERE relname = 'gt' AND relnamespace = 'gcat'::regnamespace) AS same;
+----
+same
+t
+
+
+query
+SELECT pg_get_propgraphdef('gt'::regclass);
+----
+pg_get_propgraphdef
+CREATE PROPERTY GRAPH gcat.gt\n    VERTEX TABLES (\n        v1 KEY (a) PROPERTIES (a, b),\n        v2 KEY (m) PROPERTIES (m, n)\n    )\n    EDGE TABLES (\n        e KEY (k1, k2) SOURCE KEY (k1) REFERENCES v1 (a) DESTINATION KEY (k2) REFERENCES v2 (m) PROPERTIES (c, k1, k2)\n    )
+
+
+query
+SELECT pg_get_propgraphdef('g4'::regclass);
+----
+pg_get_propgraphdef
+CREATE PROPERTY GRAPH gcat.g4\n    VERTEX TABLES (\n        v1 KEY (a) NO PROPERTIES,\n        v2 KEY (m) LABEL other PROPERTIES ((m || n) AS mn) DEFAULT LABEL PROPERTIES ((m || n) AS mn, upper(n) AS un)\n    )
+
+
+statement error
+SELECT pg_get_propgraphdef('v1'::regclass);
+----
+db error: ERROR: "v1" is not a property graph
+
+
+query
+SELECT e.pgealias, e.pgekind, c.relname, e.pgekey, src.pgealias AS src, e.pgesrckey, e.pgesrcref, dst.pgealias AS dst, e.pgedestkey, e.pgedestref
+FROM pg_propgraph_element e
+JOIN pg_class c ON c.oid = e.pgerelid
+LEFT JOIN pg_propgraph_element src ON src.oid = e.pgesrcvertexid
+LEFT JOIN pg_propgraph_element dst ON dst.oid = e.pgedestvertexid
+WHERE e.pgepgid = 'gt'::regclass
+ORDER BY e.pgealias;
+----
+pgealias	pgekind	relname	pgekey	src	pgesrckey	pgesrcref	dst	pgedestkey	pgedestref
+e	e	e	{1,2}	v1	{1}	{1}	v2	{2}	{1}
+v1	v	v1	{1}	NULL	NULL	NULL	NULL	NULL	NULL
+v2	v	v2	{1}	NULL	NULL	NULL	NULL	NULL	NULL
+
+
+query
+SELECT l.pgllabel, e.pgealias
+FROM pg_propgraph_label l
+JOIN pg_propgraph_element_label el ON el.pgellabelid = l.oid
+JOIN pg_propgraph_element e ON e.oid = el.pgelelid
+WHERE l.pglpgid = 'g4'::regclass
+ORDER BY 1, 2;
+----
+pgllabel	pgealias
+other	v2
+v1	v1
+v2	v2
+
+
+query
+SELECT p.pgpname, p.pgptypid::regtype, l.pgllabel, e.pgealias, pg_get_expr(lp.plpexpr, e.pgerelid) AS plpexpr
+FROM pg_propgraph_label_property lp
+JOIN pg_propgraph_property p ON p.oid = lp.plppropid
+JOIN pg_propgraph_element_label el ON el.oid = lp.plpellabelid
+JOIN pg_propgraph_label l ON l.oid = el.pgellabelid
+JOIN pg_propgraph_element e ON e.oid = el.pgelelid
+WHERE p.pgppgid = 'g4'::regclass
+ORDER BY 1, 3, 4;
+----
+pgpname	pgptypid	pgllabel	pgealias	plpexpr
+mn	text	other	v2	(m || n)
+mn	text	v2	v2	(m || n)
+un	text	v2	v2	upper(n)
+
+
+query
+WITH RECURSIVE deps (classid, objid, objsubid, refclassid, refobjid, refobjsubid) AS (
+    SELECT classid, objid, objsubid, refclassid, refobjid, refobjsubid
+    FROM pg_depend
+    WHERE refclassid = 'pg_class'::regclass AND refobjid = 'gcat.gt'::regclass
+    UNION ALL
+    SELECT d.classid, d.objid, d.objsubid, d.refclassid, d.refobjid, d.refobjsubid
+    FROM pg_depend d
+    JOIN deps dp ON d.refclassid = dp.classid AND d.refobjid = dp.objid AND d.refobjsubid = dp.objsubid
+)
+SELECT DISTINCT pg_describe_object(classid, objid, objsubid) AS obj, pg_describe_object(refclassid, refobjid, refobjsubid) AS refobj
+FROM deps
+ORDER BY 1, 2;
+----
+obj	refobj
+edge e of property graph gt	property graph gt
+edge e of property graph gt	vertex v1 of property graph gt
+edge e of property graph gt	vertex v2 of property graph gt
+label e of edge e of property graph gt	edge e of property graph gt
+label e of edge e of property graph gt	label e of property graph gt
+label e of property graph gt	property graph gt
+label v1 of property graph gt	property graph gt
+label v1 of vertex v1 of property graph gt	label v1 of property graph gt
+label v1 of vertex v1 of property graph gt	vertex v1 of property graph gt
+label v2 of property graph gt	property graph gt
+label v2 of vertex v2 of property graph gt	label v2 of property graph gt
+label v2 of vertex v2 of property graph gt	vertex v2 of property graph gt
+property a of label v1 of vertex v1 of property graph gt	label v1 of vertex v1 of property graph gt
+property a of label v1 of vertex v1 of property graph gt	property a of property graph gt
+property a of property graph gt	property graph gt
+property b of label v1 of vertex v1 of property graph gt	label v1 of vertex v1 of property graph gt
+property b of label v1 of vertex v1 of property graph gt	property b of property graph gt
+property b of property graph gt	property graph gt
+property c of label e of edge e of property graph gt	label e of edge e of property graph gt
+property c of label e of edge e of property graph gt	property c of property graph gt
+property c of property graph gt	property graph gt
+property k1 of label e of edge e of property graph gt	label e of edge e of property graph gt
+property k1 of label e of edge e of property graph gt	property k1 of property graph gt
+property k1 of property graph gt	property graph gt
+property k2 of label e of edge e of property graph gt	label e of edge e of property graph gt
+property k2 of label e of edge e of property graph gt	property k2 of property graph gt
+property k2 of property graph gt	property graph gt
+property m of label v2 of vertex v2 of property graph gt	label v2 of vertex v2 of property graph gt
+property m of label v2 of vertex v2 of property graph gt	property m of property graph gt
+property m of property graph gt	property graph gt
+property n of label v2 of vertex v2 of property graph gt	label v2 of vertex v2 of property graph gt
+property n of label v2 of vertex v2 of property graph gt	property n of property graph gt
+property n of property graph gt	property graph gt
+vertex v1 of property graph gt	property graph gt
+vertex v2 of property graph gt	property graph gt
+
+
+query
+SELECT (pg_identify_object(classid, objid, objsubid)).*
+FROM (SELECT DISTINCT classid, objid, objsubid FROM pg_depend WHERE refclassid = 'pg_class'::regclass AND refobjid = 'gcat.gt'::regclass)
+ORDER BY 1, 2, 3, 4;
+----
+type	schema	name	identity
+property graph element	NULL	NULL	e of property graph gcat.gt
+property graph element	NULL	NULL	v1 of property graph gcat.gt
+property graph element	NULL	NULL	v2 of property graph gcat.gt
+property graph label	NULL	NULL	e of property graph gcat.gt
+property graph label	NULL	NULL	v1 of property graph gcat.gt
+property graph label	NULL	NULL	v2 of property graph gcat.gt
+property graph property	NULL	NULL	a of property graph gcat.gt
+property graph property	NULL	NULL	b of property graph gcat.gt
+property graph property	NULL	NULL	c of property graph gcat.gt
+property graph property	NULL	NULL	k1 of property graph gcat.gt
+property graph property	NULL	NULL	k2 of property graph gcat.gt
+property graph property	NULL	NULL	m of property graph gcat.gt
+property graph property	NULL	NULL	n of property graph gcat.gt
+
+
+query
+SELECT pg_describe_object('pg_class'::regclass, 'gt'::regclass, 0);
+----
+pg_describe_object
+property graph gt
+
+
+query
+SELECT * FROM information_schema.property_graphs WHERE property_graph_schema = 'gcat' ORDER BY property_graph_name;
+----
+property_graph_catalog	property_graph_schema	property_graph_name
+<slt:ignore>	gcat	g4
+<slt:ignore>	gcat	gt
+
+
+query
+SELECT * FROM information_schema.pg_element_tables WHERE property_graph_schema = 'gcat' ORDER BY property_graph_name, element_table_alias;
+----
+property_graph_catalog	property_graph_schema	property_graph_name	element_table_alias	element_table_kind	table_catalog	table_schema	table_name	element_table_definition
+<slt:ignore>	gcat	g4	v1	VERTEX	<slt:ignore>	gcat	v1	NULL
+<slt:ignore>	gcat	g4	v2	VERTEX	<slt:ignore>	gcat	v2	NULL
+<slt:ignore>	gcat	gt	e	EDGE	<slt:ignore>	gcat	e	NULL
+<slt:ignore>	gcat	gt	v1	VERTEX	<slt:ignore>	gcat	v1	NULL
+<slt:ignore>	gcat	gt	v2	VERTEX	<slt:ignore>	gcat	v2	NULL
+
+
+query
+SELECT * FROM information_schema.pg_element_table_key_columns WHERE property_graph_schema = 'gcat' ORDER BY property_graph_name, element_table_alias, ordinal_position;
+----
+property_graph_catalog	property_graph_schema	property_graph_name	element_table_alias	column_name	ordinal_position
+<slt:ignore>	gcat	g4	v1	a	1
+<slt:ignore>	gcat	g4	v2	m	1
+<slt:ignore>	gcat	gt	e	k1	1
+<slt:ignore>	gcat	gt	e	k2	2
+<slt:ignore>	gcat	gt	v1	a	1
+<slt:ignore>	gcat	gt	v2	m	1
+
+
+query
+SELECT * FROM information_schema.pg_edge_table_components WHERE property_graph_schema = 'gcat' ORDER BY property_graph_name, edge_table_alias, edge_end DESC, ordinal_position;
+----
+property_graph_catalog	property_graph_schema	property_graph_name	edge_table_alias	vertex_table_alias	edge_end	edge_table_column_name	vertex_table_column_name	ordinal_position
+<slt:ignore>	gcat	gt	e	v1	SOURCE	k1	a	1
+<slt:ignore>	gcat	gt	e	v2	DESTINATION	k2	m	1
+
+
+query
+SELECT * FROM information_schema.pg_element_table_labels WHERE property_graph_schema = 'gcat' ORDER BY property_graph_name, element_table_alias, label_name;
+----
+property_graph_catalog	property_graph_schema	property_graph_name	element_table_alias	label_name
+<slt:ignore>	gcat	g4	v1	v1
+<slt:ignore>	gcat	g4	v2	other
+<slt:ignore>	gcat	g4	v2	v2
+<slt:ignore>	gcat	gt	e	e
+<slt:ignore>	gcat	gt	v1	v1
+<slt:ignore>	gcat	gt	v2	v2
+
+
+query
+SELECT * FROM information_schema.pg_element_table_properties WHERE property_graph_schema = 'gcat' ORDER BY property_graph_name, element_table_alias, property_name;
+----
+property_graph_catalog	property_graph_schema	property_graph_name	element_table_alias	property_name	property_expression
+<slt:ignore>	gcat	g4	v2	mn	(m || n)
+<slt:ignore>	gcat	g4	v2	un	upper(n)
+<slt:ignore>	gcat	gt	e	c	c
+<slt:ignore>	gcat	gt	e	k1	k1
+<slt:ignore>	gcat	gt	e	k2	k2
+<slt:ignore>	gcat	gt	v1	a	a
+<slt:ignore>	gcat	gt	v1	b	b
+<slt:ignore>	gcat	gt	v2	m	m
+<slt:ignore>	gcat	gt	v2	n	n
+
+
+query
+SELECT * FROM information_schema.pg_label_properties WHERE property_graph_schema = 'gcat' ORDER BY property_graph_name, label_name, property_name;
+----
+property_graph_catalog	property_graph_schema	property_graph_name	label_name	property_name
+<slt:ignore>	gcat	g4	other	mn
+<slt:ignore>	gcat	g4	v2	mn
+<slt:ignore>	gcat	g4	v2	un
+<slt:ignore>	gcat	gt	e	c
+<slt:ignore>	gcat	gt	e	k1
+<slt:ignore>	gcat	gt	e	k2
+<slt:ignore>	gcat	gt	v1	a
+<slt:ignore>	gcat	gt	v1	b
+<slt:ignore>	gcat	gt	v2	m
+<slt:ignore>	gcat	gt	v2	n
+
+
+query
+SELECT * FROM information_schema.pg_labels WHERE property_graph_schema = 'gcat' ORDER BY property_graph_name, label_name;
+----
+property_graph_catalog	property_graph_schema	property_graph_name	label_name
+<slt:ignore>	gcat	g4	other
+<slt:ignore>	gcat	g4	v1
+<slt:ignore>	gcat	g4	v2
+<slt:ignore>	gcat	gt	e
+<slt:ignore>	gcat	gt	v1
+<slt:ignore>	gcat	gt	v2
+
+
+query
+SELECT property_graph_name, property_name, data_type FROM information_schema.pg_property_data_types WHERE property_graph_schema = 'gcat' ORDER BY property_graph_name, property_name;
+----
+property_graph_name	property_name	data_type
+g4	mn	text
+g4	un	text
+gt	a	integer
+gt	b	text
+gt	c	text
+gt	k1	bigint
+gt	k2	text
+gt	m	text
+gt	n	text
+
+
+query
+SELECT property_graph_name, privilege_type, is_grantable FROM information_schema.pg_property_graph_privileges WHERE property_graph_schema = 'gcat' ORDER BY 1, 2;
+----
+property_graph_name	privilege_type	is_grantable
+g4	SELECT	YES
+gt	SELECT	YES
+
+
+query
+SELECT obj_description('gt'::regclass, 'pg_class') IS NULL AS no_comment;
+----
+no_comment
+t
+
+
+statement ok
+COMMENT ON PROPERTY GRAPH gt IS 'the gt graph';
+
+
+query
+SELECT obj_description('gt'::regclass, 'pg_class');
+----
+obj_description
+the gt graph
+
+
+statement ok
+DROP SCHEMA gcat CASCADE;

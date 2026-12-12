@@ -1,0 +1,379 @@
+skipif pg-wire-extended
+statement ok
+CREATE TABLE Student(id BIGINT, name VARCHAR);INSERT INTO Student VALUES (0, 'Daniel'), (1, 'Tavneet'), (2, 'Gabor'), (3, 'Peter'), (4, 'David');
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE TABLE Student(id BIGINT, name VARCHAR);
+
+
+onlyif pg-wire-extended
+statement ok
+INSERT INTO Student VALUES (0, 'Daniel'), (1, 'Tavneet'), (2, 'Gabor'), (3, 'Peter'), (4, 'David');
+
+
+skipif pg-wire-extended
+statement ok
+CREATE TABLE know(src BIGINT, dst BIGINT, createDate BIGINT);INSERT INTO know VALUES (0,1, 10), (0,2, 11), (0,3, 12), (3,0, 13), (1,2, 14), (1,3, 15), (2,3, 16), (4,3, 17);
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE TABLE know(src BIGINT, dst BIGINT, createDate BIGINT);
+
+
+onlyif pg-wire-extended
+statement ok
+INSERT INTO know VALUES (0,1, 10), (0,2, 11), (0,3, 12), (3,0, 13), (1,2, 14), (1,3, 15), (2,3, 16), (4,3, 17);
+
+
+skipif pg-wire-extended
+statement ok
+CREATE TABLE School(name VARCHAR, Id BIGINT, Kind VARCHAR);INSERT INTO School VALUES ('VU', 0, 'University'), ('UVA', 1, 'University');
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE TABLE School(name VARCHAR, Id BIGINT, Kind VARCHAR);
+
+
+onlyif pg-wire-extended
+statement ok
+INSERT INTO School VALUES ('VU', 0, 'University'), ('UVA', 1, 'University');
+
+
+skipif pg-wire-extended
+statement ok
+CREATE TABLE StudyAt(personId BIGINT, schoolId BIGINT);INSERT INTO StudyAt VALUES (0, 0), (1, 0), (2, 1), (3, 1), (4, 1);
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE TABLE StudyAt(personId BIGINT, schoolId BIGINT);
+
+
+onlyif pg-wire-extended
+statement ok
+INSERT INTO StudyAt VALUES (0, 0), (1, 0), (2, 1), (3, 1), (4, 1);
+
+
+statement ok
+CREATE PROPERTY GRAPH pg
+VERTEX TABLES (
+    Student KEY ("id") LABEL Person PROPERTIES ( id, name ),
+    School KEY ("name") LABEL SCHOOL
+    )
+EDGE TABLES (
+    know KEY ("src")    SOURCE KEY ( src ) REFERENCES Student ( id )
+            DESTINATION KEY ( dst ) REFERENCES Student ( id )
+            LABEL Knows,
+    studyAt KEY ("personid") SOURCE KEY ( personId ) REFERENCES Student ( id )
+            DESTINATION KEY ( SchoolId ) REFERENCES School ( id )
+            LABEL StudyAt
+    );
+
+
+query
+SELECT study.name, study.school
+FROM GRAPH_TABLE (pg
+    MATCH
+    (a:Person)-[s:StudyAt]->(b:School)
+    WHERE a.name = 'Daniel'
+    COLUMNS (a.name as name, b.name as school)
+    ) study;
+----
+name	school
+Daniel	VU
+
+
+query
+SELECT study.name, study.school, study.know_name
+FROM GRAPH_TABLE (pg
+    MATCH
+    (a2:Person)-[s2:StudyAt]->(b:School)<-[s:StudyAt]-(a:Person)
+    WHERE a.name = 'Daniel' and a.id <> a2.id
+    COLUMNS (a.name as name, b.name as school, a2.name as know_name)
+    ) study;
+----
+name	school	know_name
+Daniel	VU	Tavneet
+
+
+query rowsort
+SELECT study.id
+FROM GRAPH_TABLE (pg
+    MATCH
+    (a:Person)
+    COLUMNS (a.id)
+    ) study;
+----
+id
+0
+1
+2
+3
+4
+
+
+query
+SELECT study.a_id, study.name
+FROM GRAPH_TABLE (pg
+    MATCH
+    (a:Person)
+    WHERE a.id = 0
+    COLUMNS (a.id as a_id, a.name)
+    ) study;
+----
+a_id	name
+0	Daniel
+
+
+query rowsort
+SELECT study.a_name, study.b_name
+FROM GRAPH_TABLE (pg
+    MATCH
+    (a:Person)-[k:Knows]->(b:Person)
+    WHERE a.name = 'Daniel'
+    COLUMNS (a.name as a_name, b.name as b_name)
+    ) study;
+----
+a_name	b_name
+Daniel	Gabor
+Daniel	Peter
+Daniel	Tavneet
+
+
+query
+SELECT study.a_name, study.b_name
+FROM GRAPH_TABLE (pg
+    MATCH
+    (a:Person)-[k:Knows]->(b:Person)
+    WHERE a.name = 'Daniel' and b.name = 'Gabor'
+    COLUMNS (a.name as a_name, b.name as b_name)
+    ) study;
+----
+a_name	b_name
+Daniel	Gabor
+
+
+query rowsort
+SELECT study.a_name, study.b_name
+FROM GRAPH_TABLE (pg
+    MATCH
+    (a:Person)<-[k:Knows]-(b:Person)
+    WHERE a.name = 'Peter'
+    COLUMNS (a.name as a_name, b.name as b_name)
+    ) study;
+----
+a_name	b_name
+Peter	Daniel
+Peter	David
+Peter	Gabor
+Peter	Tavneet
+
+
+query
+SELECT study.a_name, study.b_name
+FROM GRAPH_TABLE (pg
+    MATCH
+    (a:Person)-[k:Knows]-(b:Person)
+    WHERE a.name = 'Peter'
+    COLUMNS (a.name as a_name, b.name as b_name)
+    ) study
+    ORDER BY a_name, b_name;
+----
+a_name	b_name
+Peter	Daniel
+Peter	Daniel
+Peter	David
+Peter	Gabor
+Peter	Tavneet
+
+
+statement error
+SELECT study.a_name, study.b_name
+FROM GRAPH_TABLE (pg
+    MATCH
+    (a:Person)<-[k:Knows]->(b:Person)
+    WHERE a.name = 'Peter'
+    COLUMNS (a.name as a_name, b.name as b_name)
+    ) study;
+----
+db error: ERROR: syntax error at or near "->"
+
+
+query rowsort
+SELECT study.a_name, count(study.b_name)
+FROM GRAPH_TABLE (pg
+    MATCH
+    (a:Person)-[k:Knows]->(b:Person)
+    COLUMNS (a.name as a_name, b.name as b_name)
+    ) study
+    GROUP BY study.a_name
+    ORDER BY count(study.b_name) DESC, study.a_name;
+----
+a_name	count
+Daniel	3
+David	1
+Gabor	1
+Peter	1
+Tavneet	2
+
+
+query
+SELECT study.a_name, study.b_name, study.c_name
+FROM GRAPH_TABLE (pg
+    MATCH
+    (a:Person)-[k:Knows]->(b:Person)-[k2:Knows]->(c:Person)-[k3:Knows]->(a:Person)
+    COLUMNS (a.name as a_name, b.name as b_name, c.name as c_name)
+    ) study
+ORDER BY study.a_name, study.b_name, study.c_name;
+----
+a_name	b_name	c_name
+Daniel	Gabor	Peter
+Daniel	Tavneet	Peter
+Gabor	Peter	Daniel
+Peter	Daniel	Gabor
+Peter	Daniel	Tavneet
+Tavneet	Peter	Daniel
+
+
+statement error
+SELECT study.a_name, study.b_name, study.c_name
+FROM GRAPH_TABLE (pg
+    MATCH
+    (:Person)-[k:Knows]->(b:Person)
+    COLUMNS (a.name as a_name, b.name as b_name)
+    ) study;
+----
+db error: ERROR: Referenced table "a" not found!
+
+
+statement error
+SELECT study.a_name, study.b_name, study.c_name
+FROM GRAPH_TABLE (pg
+    MATCH
+    (a)-[k:Knows]->(b:Person)
+    COLUMNS (a.ncame as a_name, b.name as b_name)
+    ) study;
+----
+db error: ERROR: property "ncame" does not exist
+
+
+statement error
+SELECT study.a_name, study.b_name, study.c_name
+FROM GRAPH_TABLE (pg
+    MATCH
+    ()-[k:Knows]->(b:Person)
+    COLUMNS (a.name as a_name, b.name as b_name)
+    ) study;
+----
+db error: ERROR: Referenced table "a" not found!
+
+
+query rowsort
+SELECT *
+FROM GRAPH_TABLE (pg
+    MATCH
+    (a:Person)-[k:Knows]->(b:Person)
+    COLUMNS (a.name as a_name, b.name as b_name)
+    ) study;
+----
+a_name	b_name
+Daniel	Gabor
+Daniel	Peter
+Daniel	Tavneet
+David	Peter
+Gabor	Peter
+Peter	Daniel
+Tavneet	Gabor
+Tavneet	Peter
+
+
+query rowsort
+SELECT *
+FROM GRAPH_TABLE (pg
+    MATCH
+    (a:PERSON)-[k:knows]->(B:Person)
+    COLUMNS (a.name as a_name, b.name as b_name)
+    ) study;
+----
+a_name	b_name
+Daniel	Gabor
+Daniel	Peter
+Daniel	Tavneet
+David	Peter
+Gabor	Peter
+Peter	Daniel
+Tavneet	Gabor
+Tavneet	Peter
+
+
+statement error
+SELECT *
+FROM GRAPH_TABLE (pg
+    MATCH
+    (a:PERSON)-[k:knows]->(b:person)
+    COLUMNS (avg(a.id))
+    ) study;
+----
+db error: ERROR: complex graph table column must specify an explicit column name
+
+
+statement error
+FROM GRAPH_TABLE (pg
+    MATCH
+    (a:PERSON)-[k:knows]->(b:person)
+    COLUMNS (a.*)
+    ) study
+ORDER BY study.id, study.name;
+----
+db error: ERROR: "*" is not supported here
+
+
+statement error
+SELECT *
+FROM GRAPH_TABLE (pg
+    MATCH
+    (a:PERSON)-[k:knows]->(b:person)
+    COLUMNS (a.*)
+    ) study
+ORDER BY study.id;
+----
+db error: ERROR: "*" is not supported here
+
+
+statement error
+FROM GRAPH_TABLE (pg
+    MATCH
+    (a:PERSON)-[k:knows]->(b:person)
+    COLUMNS (a.*)
+    ) p
+ORDER BY p.id, p.name;
+----
+db error: ERROR: "*" is not supported here
+
+
+statement error
+FROM GRAPH_TABLE (pg
+    MATCH
+    (a:PERSON)-[k:knows]->(b:person)
+    COLUMNS (a, k, b)
+    ) study;
+----
+db error: ERROR: complex graph table column must specify an explicit column name
+
+
+statement error
+FROM GRAPH_TABLE (pg
+    MATCH
+    (a:PERSON)-[k:knows]->(b:person)
+    COLUMNS (doesnotexist, k, b)
+    ) study;
+----
+db error: ERROR: complex graph table column must specify an explicit column name
+
+
+statement ok
+DROP PROPERTY GRAPH pg;

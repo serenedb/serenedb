@@ -1,0 +1,135 @@
+statement ok
+CREATE TABLE Person(id BIGINT PRIMARY KEY, name VARCHAR);
+
+
+statement ok
+INSERT INTO Person VALUES (1, 'Alice'), (2, 'Bob');
+
+
+statement ok
+CREATE TABLE knows(src BIGINT, dst BIGINT);
+
+
+statement ok
+INSERT INTO knows VALUES (1, 2);
+
+
+statement ok
+CREATE PROPERTY GRAPH g
+VERTEX TABLES (Person LABEL Person)
+EDGE TABLES (knows KEY ("src") SOURCE KEY (src) REFERENCES Person (id)
+                   DESTINATION KEY (dst) REFERENCES Person (id)
+                   LABEL knows);
+
+
+statement error
+SELECT DISTINCT verified FROM __duckpgq_internal WHERE property_graph = 'g';
+----
+db error: ERROR: Table with name __duckpgq_internal does not exist!
+Did you mean "pg_publication_rel"?
+
+
+statement error
+UPDATE __duckpgq_internal SET verified = NULL WHERE property_graph = 'g';
+----
+db error: ERROR: Table with name __duckpgq_internal does not exist!
+Did you mean "pg_publication_rel"?
+
+
+query
+FROM GRAPH_TABLE (g MATCH (a:Person)-[k:knows]->(b:Person) COLUMNS (a.id AS a, b.id AS b));
+----
+a	b
+1	2
+
+
+skipif pg-wire-extended
+statement ok
+DROP PROPERTY GRAPH IF EXISTS g; CREATE PROPERTY GRAPH g
+VERTEX TABLES (Person LABEL Person)
+EDGE TABLES (knows KEY ("src") SOURCE KEY (src) REFERENCES Person (id)
+                   DESTINATION KEY (dst) REFERENCES Person (id)
+                   LABEL knows);
+
+
+onlyif pg-wire-extended
+statement ok
+DROP PROPERTY GRAPH IF EXISTS g;
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE PROPERTY GRAPH g
+VERTEX TABLES (Person LABEL Person)
+EDGE TABLES (knows KEY ("src") SOURCE KEY (src) REFERENCES Person (id)
+                   DESTINATION KEY (dst) REFERENCES Person (id)
+                   LABEL knows);
+
+
+statement ok
+BEGIN TRANSACTION;
+
+
+statement ok
+CREATE TABLE Tag(id BIGINT PRIMARY KEY, name VARCHAR);
+
+
+statement ok
+INSERT INTO Tag VALUES (10, 't1');
+
+
+statement ok
+CREATE TABLE hasInterest(personId BIGINT, tagId BIGINT);
+
+
+statement ok
+INSERT INTO hasInterest VALUES (1, 10), (2, 99);
+
+
+statement ok
+CREATE PROPERTY GRAPH g2
+VERTEX TABLES (Person LABEL Person, Tag LABEL Tag)
+EDGE TABLES (hasInterest KEY ("personid") SOURCE KEY (personId) REFERENCES Person (id)
+                         DESTINATION KEY (tagId) REFERENCES Tag (id)
+                         LABEL hasInterest);
+
+
+statement ok
+COMMIT;
+
+
+statement error
+SELECT DISTINCT verified FROM __duckpgq_internal WHERE property_graph = 'g2';
+----
+db error: ERROR: Table with name __duckpgq_internal does not exist!
+Did you mean "pg_publication_rel"?
+
+
+query
+FROM GRAPH_TABLE (g2 MATCH (p:Person)-[hi:hasInterest]->(t:Tag) COLUMNS (p.id AS p, t.id AS t));
+----
+p	t
+1	10
+
+
+skipif pg-wire-extended
+statement ok
+DROP PROPERTY GRAPH IF EXISTS g2; CREATE PROPERTY GRAPH g2
+VERTEX TABLES (Person LABEL Person, Tag LABEL Tag)
+EDGE TABLES (hasInterest KEY ("personid") SOURCE KEY (personId) REFERENCES Person (id)
+                         DESTINATION KEY (tagId) REFERENCES Tag (id)
+                         LABEL hasInterest);
+
+
+onlyif pg-wire-extended
+statement ok
+DROP PROPERTY GRAPH IF EXISTS g2;
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE PROPERTY GRAPH g2
+VERTEX TABLES (Person LABEL Person, Tag LABEL Tag)
+EDGE TABLES (hasInterest KEY ("personid") SOURCE KEY (personId) REFERENCES Person (id)
+                         DESTINATION KEY (tagId) REFERENCES Tag (id)
+                         LABEL hasInterest);

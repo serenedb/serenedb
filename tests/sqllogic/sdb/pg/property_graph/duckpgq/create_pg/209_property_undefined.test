@@ -1,0 +1,62 @@
+connection con1
+statement ok
+create table person (id bigint, firstName varchar, lastName varchar);
+
+
+connection con1
+statement ok
+create table person_knows_person(person1id bigint, person2id bigint);
+
+
+connection con1
+statement ok
+CREATE PROPERTY GRAPH snb
+VERTEX TABLES (
+    Person KEY ("id")
+  )
+EDGE TABLES (
+    Person_knows_person KEY ("person1id")
+        SOURCE KEY ( person1id ) REFERENCES Person ( id )
+        DESTINATION KEY ( person2id ) REFERENCES Person ( id )
+        LABEL Knows
+  );
+
+
+connection con1
+query
+FROM GRAPH_TABLE(snb
+    MATCH (a:Person WHERE a.firstName = 'Jan')-[k:Knows]->(b:Person)
+    COLUMNS (b.firstName)
+);
+----
+firstname
+
+
+connection con2
+query
+FROM GRAPH_TABLE(snb
+    MATCH (a:Person WHERE a.firstName = 'Bob')-[k:Knows]->(b:Person)
+    COLUMNS (b.firstName)
+);
+----
+firstname
+
+
+connection con2
+query
+FROM GRAPH_TABLE(snb
+    MATCH (a:Person WHERE a.firstName = 'Bob')-[k:Knows]->(b:Person)
+    COLUMNS (b.FIRSTNAME)
+);
+----
+firstname
+
+
+connection con2
+statement error
+FROM GRAPH_TABLE(snb
+    MATCH (a:Person WHERE a.firstName = 'Bob')-[k:Knows]->(b:Person)
+    COLUMNS (b.nonregisteredproperty)
+);
+----
+db error: ERROR: property "nonregisteredproperty" does not exist

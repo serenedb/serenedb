@@ -22,7 +22,7 @@ System tables provide a raw view into the state of the database system. In contr
 
 System tables often contain many low-level details. For more accessible and friendly access to the same information, consider using the built-in system views, or the SQL-standard information schema.
 
-Built-in objects carry PostgreSQL's object identifiers: `'pg_class'::regclass` is `1259`, `'int4'::regtype` is `23`, and `pg_type.typinput` names the same `pg_proc` rows as in PostgreSQL. A built-in function PostgreSQL also has, with the same argument types, has PostgreSQL's OID. These OIDs are the same in every SereneDB release. The system views, `information_schema` and its objects are numbered from `12000` in the order PostgreSQL 18.6 creates them (`'pg_roles'::regclass` is `12000`, `'information_schema'::regnamespace` is `12240`), which need not match the OIDs a PostgreSQL server gives them. The other built-in functions and collations get OIDs that are the same in every database of a SereneDB release and can change between releases. Built-in objects only have OIDs below `262144`, and objects you create get OIDs from `262144` up. Queries that look objects up by `oid`, by name, by name within a schema or by the relation they belong to, such as `pg_class WHERE oid = ...`, `pg_class WHERE relname = ... AND relnamespace = ...` or `pg_attribute WHERE attrelid = ...`, read only the matching objects, so their cost does not grow with the number of tables. The same holds when the key comes from a join, as in `pg_attribute JOIN pg_class ON attrelid = pg_class.oid WHERE relname = ...`. Filters on the schema and on the object kind, such as `relnamespace = ...`, `relkind IN ('r', 'v')` or `prokind = 'a'`, combine with each other and with these lookups: `pg_class WHERE relnamespace = ... AND relkind = 'r'` reads only that schema's tables. Rows are produced as the query consumes them, so a `LIMIT` stops the scan early.
+Built-in objects carry PostgreSQL's object identifiers: `'pg_class'::regclass` is `1259`, `'int4'::regtype` is `23`, and `pg_type.typinput` names the same `pg_proc` rows as in PostgreSQL. A built-in function PostgreSQL also has, with the same argument types, has PostgreSQL's OID. These OIDs are the same in every SereneDB release. The system views, `information_schema` and its objects are numbered from `12000` in the order PostgreSQL 18.6 creates them, followed by the `information_schema` views of property graphs (`'pg_roles'::regclass` is `12000`, `'information_schema'::regnamespace` is `12240`), which need not match the OIDs a PostgreSQL server gives them. The other built-in functions and collations get OIDs that are the same in every database of a SereneDB release and can change between releases. Built-in objects only have OIDs below `262144`, and objects you create get OIDs from `262144` up. Queries that look objects up by `oid`, by name, by name within a schema or by the relation they belong to, such as `pg_class WHERE oid = ...`, `pg_class WHERE relname = ... AND relnamespace = ...` or `pg_attribute WHERE attrelid = ...`, read only the matching objects, so their cost does not grow with the number of tables. The same holds when the key comes from a join, as in `pg_attribute JOIN pg_class ON attrelid = pg_class.oid WHERE relname = ...`. Filters on the schema and on the object kind, such as `relnamespace = ...`, `relkind IN ('r', 'v')` or `prokind = 'a'`, combine with each other and with these lookups: `pg_class WHERE relnamespace = ... AND relkind = 'r'` reads only that schema's tables. Rows are produced as the query consumes them, so a `LIMIT` stops the scan early.
 
 | Feature                     | Support State | Details |
 |-----------------------------|---------------|---------|
@@ -64,6 +64,11 @@ Built-in objects carry PostgreSQL's object identifiers: `'pg_class'::regclass` i
 | pg_partitioned_table        | 🟡            | Contains information about partitioned tables. |
 | pg_policy                   | 🟡            | Stores information about row-level security policies. |
 | pg_proc                     | 🟢            | Contains information about functions and procedures. |
+| pg_propgraph_element        | 🟢            | One row per vertex and edge table of a [property graph](../sql/statements/create_property_graph.md): its alias, table, key columns, and for an edge the vertices it connects and the columns that join them. `pgesrceqop` and `pgedesteqop` are NULL. |
+| pg_propgraph_element_label  | 🟢            | One row per label of a property graph element. |
+| pg_propgraph_label          | 🟢            | One row per label of a property graph. |
+| pg_propgraph_label_property | 🟢            | One row per property of a label of an element, with its expression in `plpexpr` as SQL text. |
+| pg_propgraph_property       | 🟢            | One row per property of a property graph, with its data type. |
 | pg_publication              | 🟡            | Contains all publications created in the database. |
 | pg_publication_namespace    | 🟡            | Maps schemas to publications (many-to-many). |
 | pg_publication_rel          | 🟡            | Maps relations (tables) to publications (many-to-many). |
@@ -185,6 +190,16 @@ name:
 | foreign_tables | 🟡 |  |
 | key_column_usage | 🟢 |  |
 | parameters | 🟢 |  |
+| pg_edge_table_components | 🟢 |  |
+| pg_element_table_key_columns | 🟢 |  |
+| pg_element_table_labels | 🟢 |  |
+| pg_element_table_properties | 🟢 |  |
+| pg_element_tables | 🟢 |  |
+| pg_label_properties | 🟢 |  |
+| pg_labels | 🟢 |  |
+| pg_property_data_types | 🟢 |  |
+| pg_property_graph_privileges | 🟢 |  |
+| property_graphs | 🟢 |  |
 | referential_constraints | 🟢 |  |
 | role_column_grants | 🟢 |  |
 | role_routine_grants | 🟢 |  |

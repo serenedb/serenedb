@@ -57,6 +57,7 @@
 "from",
 "full",
 "grant",
+"graph_table",
 "greatest",
 "group",
 "grouping",

@@ -45,6 +45,8 @@ static string RelationKind(CatalogType type) {
 		return "index";
 	case CatalogType::SEQUENCE_ENTRY:
 		return "sequence";
+	case CatalogType::PROPERTY_GRAPH_ENTRY:
+		return "property graph";
 	default:
 		return "table";
 	}
@@ -119,7 +121,8 @@ bool Binder::BindDrop(const DropInfo &info, ObjectReference &object, StatementPr
 	case CatalogType::TABLE_ENTRY:
 	case CatalogType::TYPE_ENTRY:
 	case CatalogType::JOB_ENTRY:
-	case CatalogType::TOKENIZER_ENTRY: {
+	case CatalogType::TOKENIZER_ENTRY:
+	case CatalogType::PROPERTY_GRAPH_ENTRY: {
 		object.name = BindTableName(object.name);
 		auto catalog = Catalog::GetCatalogEntry(context, object.name.Catalog());
 		if (catalog) {

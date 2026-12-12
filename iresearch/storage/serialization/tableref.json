@@ -220,6 +220,38 @@
     ]
   },
   {
+    "class": "GraphTableRef",
+    "base": "TableRef",
+    "enum": "GRAPH_TABLE",
+    "members": [
+      {
+        "id": 200,
+        "name": "graph_name",
+        "type": "QualifiedName"
+      },
+      {
+        "id": 201,
+        "name": "path_patterns",
+        "type": "vector<GraphPathPattern>"
+      },
+      {
+        "id": 202,
+        "name": "where_clause",
+        "type": "ParsedExpression*"
+      },
+      {
+        "id": 203,
+        "name": "columns",
+        "type": "vector<ParsedExpression*>"
+      },
+      {
+        "id": 204,
+        "name": "column_name_alias",
+        "type": "vector<Identifier>"
+      }
+    ]
+  },
+  {
     "class": "TableFunctionRef",
     "base": "TableRef",
     "enum": "TABLE_FUNCTION",

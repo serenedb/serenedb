@@ -1,0 +1,839 @@
+control substitution on
+
+statement ok
+CREATE TABLE dv (id int PRIMARY KEY, name text);
+
+
+statement ok
+CREATE TABLE dv2 (id text PRIMARY KEY, name text);
+
+
+statement ok
+CREATE TABLE dw (id int PRIMARY KEY, p int);
+
+
+statement ok
+CREATE TABLE de (id int PRIMARY KEY, src int, dst int, weight int);
+
+
+statement ok
+INSERT INTO dv VALUES (1, 'a'), (2, 'b');
+
+
+statement ok
+INSERT INTO dv2 VALUES ('x', 'c');
+
+
+statement ok
+INSERT INTO dw VALUES (1, 10);
+
+
+statement ok
+INSERT INTO de VALUES (10, 1, 2, 7);
+
+
+statement ok
+CREATE PROPERTY GRAPH dg
+    VERTEX TABLES (
+        dv LABEL l PROPERTIES (id AS p, name),
+        dw LABEL other PROPERTIES (id, p AS q)
+    )
+    EDGE TABLES (
+        de
+            SOURCE KEY (src) REFERENCES dv (id)
+            DESTINATION KEY (dst) REFERENCES dv (id)
+            PROPERTIES (weight)
+    );
+
+
+statement error
+DROP TABLE dv;
+----
+db error: ERROR: cannot drop table dv because other objects depend on it
+DETAIL: vertex dv of property graph dg depends on table dv
+edge de of property graph dg depends on table dv
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+DROP TABLE dv CASCADE;
+
+
+query
+SELECT * FROM GRAPH_TABLE (dg MATCH (x) COLUMNS (x.id, x.q)) ORDER BY id;
+----
+id	q
+1	10
+
+
+statement ok
+ALTER PROPERTY GRAPH dg ADD VERTEX TABLES (dv2 LABEL l PROPERTIES (id AS p, name));
+
+
+query
+SELECT * FROM GRAPH_TABLE (dg MATCH (x IS l) COLUMNS (x.p, x.name)) ORDER BY p;
+----
+p	name
+x	c
+
+
+statement ok
+CREATE TABLE sv1 (id int PRIMARY KEY, p int);
+
+
+statement ok
+CREATE TABLE sw1 (id int PRIMARY KEY, p int);
+
+
+statement ok
+INSERT INTO sv1 VALUES (1, 100);
+
+
+statement ok
+INSERT INTO sw1 VALUES (2, 200);
+
+
+statement ok
+CREATE PROPERTY GRAPH gs VERTEX TABLES (sv1 LABEL l1 PROPERTIES (id, p), sw1 LABEL l2 PROPERTIES (id, p));
+
+
+statement ok
+CREATE VIEW gv AS SELECT * FROM GRAPH_TABLE (gs MATCH (x IS l1) COLUMNS (x.p));
+
+
+statement error
+ALTER PROPERTY GRAPH gs ALTER VERTEX TABLE sv1 ALTER LABEL l1 DROP PROPERTIES (p);
+----
+db error: ERROR: cannot drop property p of label l1 of vertex sv1 of property graph gs because other objects depend on it
+DETAIL: view gv depends on property p of label l1 of vertex sv1 of property graph gs
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+query
+SELECT * FROM gv;
+----
+p
+100
+
+
+statement ok
+CREATE VIEW gv_any AS SELECT * FROM GRAPH_TABLE (gs MATCH (x) COLUMNS (x.p));
+
+
+statement ok
+ALTER PROPERTY GRAPH gs ALTER VERTEX TABLE sv1 ALTER LABEL l1 DROP PROPERTIES (p) CASCADE;
+
+
+statement error
+SELECT * FROM gv;
+----
+db error: ERROR: Table with name gv does not exist!
+Did you mean "gv_any"?
+
+
+query
+SELECT * FROM gv_any ORDER BY p;
+----
+p
+200
+NULL
+
+
+statement ok
+CREATE TABLE ev (id int PRIMARY KEY, n text);
+
+
+statement ok
+CREATE TABLE ee (id int PRIMARY KEY, s int, d int, n text);
+
+
+statement ok
+CREATE PROPERTY GRAPH shared
+    VERTEX TABLES (ev LABEL tag PROPERTIES (n))
+    EDGE TABLES (ee SOURCE KEY (s) REFERENCES ev (id) DESTINATION KEY (d) REFERENCES ev (id) LABEL tag PROPERTIES (n));
+
+
+statement ok
+ALTER PROPERTY GRAPH shared ALTER VERTEX TABLE ev ADD LABEL keep PROPERTIES (n AS m);
+
+
+statement ok
+CREATE VIEW v_shared AS SELECT * FROM GRAPH_TABLE (shared MATCH (v IS tag) COLUMNS (v.n));
+
+
+statement error
+ALTER PROPERTY GRAPH shared ALTER VERTEX TABLE ev DROP LABEL tag;
+----
+db error: ERROR: cannot drop label tag of vertex ev of property graph shared because other objects depend on it
+DETAIL: view v_shared depends on label tag of vertex ev of property graph shared
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+CREATE FUNCTION shared_f() RETURNS int LANGUAGE SQL AS 'SELECT 1';
+
+
+statement ok
+CREATE TABLE ft (i int PRIMARY KEY);
+
+
+statement ok
+INSERT INTO ft VALUES (5);
+
+
+statement ok
+CREATE PROPERTY GRAPH gf VERTEX TABLES (ft LABEL shared_l PROPERTIES (i, shared_f() AS shared_p));
+
+
+statement error
+DROP FUNCTION shared_f();
+----
+db error: ERROR: cannot drop function shared_f() because other objects depend on it
+DETAIL: property shared_p of label shared_l of vertex ft of property graph gf depends on function shared_f()
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+DROP FUNCTION shared_f() CASCADE;
+
+
+query
+SELECT * FROM GRAPH_TABLE (gf MATCH (x) COLUMNS (x.i));
+----
+i
+5
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (gf MATCH (x) COLUMNS (x.shared_p));
+----
+db error: ERROR: property "shared_p" does not exist
+
+
+statement ok
+CREATE FUNCTION dep_double(x int) RETURNS int LANGUAGE SQL AS 'SELECT x * 2';
+
+
+statement ok
+CREATE TYPE dep_level AS ENUM ('low', 'high');
+
+
+statement ok
+CREATE TABLE fr (id int PRIMARY KEY, v int, l text);
+
+
+statement ok
+INSERT INTO fr VALUES (1, 21, 'high');
+
+
+statement ok
+CREATE PROPERTY GRAPH gfr VERTEX TABLES (fr PROPERTIES (id, dep_double(v) AS doubled, l::dep_level AS level));
+
+
+statement ok
+ALTER FUNCTION dep_double RENAME TO dep_twice;
+
+
+statement ok
+CREATE SCHEMA dep_types;
+
+
+statement ok
+ALTER TYPE dep_level SET SCHEMA dep_types;
+
+
+query
+SELECT * FROM GRAPH_TABLE (gfr MATCH (x) COLUMNS (x.doubled, x.level));
+----
+doubled	level
+42	high
+
+
+statement error
+DROP FUNCTION dep_twice;
+----
+db error: ERROR: cannot drop function dep_twice(integer) because other objects depend on it
+DETAIL: property doubled of label fr of vertex fr of property graph gfr depends on function dep_twice(integer)
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement error
+DROP TYPE dep_types.dep_level;
+----
+db error: ERROR: cannot drop type dep_types.dep_level because other objects depend on it
+DETAIL: property level of label fr of vertex fr of property graph gfr depends on type dep_types.dep_level
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+CREATE TYPE mood AS ENUM ('ok', 'bad');
+
+
+statement ok
+CREATE TABLE moods (id int PRIMARY KEY, m text);
+
+
+statement ok
+INSERT INTO moods VALUES (1, 'ok');
+
+
+statement ok
+CREATE PROPERTY GRAPH gm VERTEX TABLES (moods PROPERTIES (id, m::mood AS mood));
+
+
+statement error
+DROP TYPE mood;
+----
+db error: ERROR: cannot drop type mood because other objects depend on it
+DETAIL: property mood of label moods of vertex moods of property graph gm depends on type mood
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+DROP TYPE mood CASCADE;
+
+
+query
+SELECT * FROM GRAPH_TABLE (gm MATCH (x) COLUMNS (x.id));
+----
+id
+1
+
+
+statement ok
+CREATE TABLE at (id int PRIMARY KEY, payload int, spare int);
+
+
+statement ok
+CREATE PROPERTY GRAPH gat VERTEX TABLES (at PROPERTIES (id, payload AS payload_prop));
+
+
+statement error
+ALTER TABLE at ALTER COLUMN payload TYPE bigint;
+----
+db error: ERROR: cannot alter type of a column used by a property graph
+DETAIL: property payload_prop of label at of vertex at of property graph gat depends on column "payload"
+
+
+statement ok
+ALTER TABLE at ALTER COLUMN spare TYPE bigint;
+
+
+statement ok
+CREATE TABLE kv (k int PRIMARY KEY, a int, b int);
+
+
+statement ok
+CREATE TABLE ke (id int PRIMARY KEY, s int, d int);
+
+
+statement ok
+INSERT INTO kv VALUES (1, 10, 100), (2, 20, 200);
+
+
+statement ok
+INSERT INTO ke VALUES (1, 1, 2);
+
+
+statement ok
+CREATE PROPERTY GRAPH gk
+    VERTEX TABLES (kv KEY (k) PROPERTIES (k, a, b))
+    EDGE TABLES (ke SOURCE KEY (s) REFERENCES kv (k) DESTINATION KEY (d) REFERENCES kv (k));
+
+
+statement ok
+CREATE VIEW kv_a AS SELECT * FROM GRAPH_TABLE (gk MATCH (x) COLUMNS (x.a));
+
+
+statement ok
+CREATE VIEW kv_b AS SELECT * FROM GRAPH_TABLE (gk MATCH (x) COLUMNS (x.b));
+
+
+statement error
+ALTER TABLE kv DROP COLUMN a;
+----
+db error: ERROR: cannot drop column a of table kv because other objects depend on it
+DETAIL: property a of label kv of vertex kv of property graph gk depends on column a of table kv
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+ALTER TABLE kv DROP COLUMN a CASCADE;
+
+
+statement error
+SELECT * FROM kv_a;
+----
+db error: ERROR: Table with name kv_a does not exist!
+Did you mean "kv_b"?
+
+
+query
+SELECT * FROM kv_b ORDER BY b;
+----
+b
+100
+200
+
+
+query
+SELECT * FROM GRAPH_TABLE (gk MATCH (x)-[e]->(y) COLUMNS (x.k AS xk, y.k AS yk));
+----
+xk	yk
+1	2
+
+
+statement error
+ALTER TABLE ke DROP COLUMN s;
+----
+db error: ERROR: cannot drop column s of table ke because other objects depend on it
+DETAIL: edge ke of property graph gk depends on column s of table ke
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+ALTER TABLE ke DROP COLUMN s CASCADE;
+
+
+query
+SELECT * FROM GRAPH_TABLE (gk MATCH (x)-[e]->(y) COLUMNS (x.k AS xk, y.k AS yk));
+----
+xk	yk
+
+
+statement error
+ALTER TABLE kv DROP COLUMN k CASCADE;
+----
+db error: ERROR: Cannot drop column k because there is a PRIMARY KEY constraint that depends on it
+
+
+query
+SELECT count(*) FROM GRAPH_TABLE (gk MATCH (x) COLUMNS (1 AS one));
+----
+count
+2
+
+
+statement ok
+CREATE TABLE kv2 (id int PRIMARY KEY, k2 int);
+
+
+statement ok
+CREATE TABLE ke2 (id int PRIMARY KEY, s int, d int);
+
+
+statement ok
+CREATE PROPERTY GRAPH gk2
+    VERTEX TABLES (kv2 KEY (k2), kv AS kv_again)
+    EDGE TABLES (ke2 SOURCE KEY (s) REFERENCES kv2 (k2) DESTINATION KEY (d) REFERENCES kv_again (k));
+
+
+statement error
+ALTER TABLE kv2 DROP COLUMN k2;
+----
+db error: ERROR: cannot drop column k2 of table kv2 because other objects depend on it
+DETAIL: vertex kv2 of property graph gk2 depends on column k2 of table kv2
+edge ke2 of property graph gk2 depends on column k2 of table kv2
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+ALTER TABLE kv2 DROP COLUMN k2 CASCADE;
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (gk2 MATCH (x IS kv2) COLUMNS (x.id));
+----
+db error: ERROR: label "kv2" does not exist in property graph "gk2"
+
+
+query
+SELECT count(*) FROM GRAPH_TABLE (gk2 MATCH (x IS kv_again) COLUMNS (x.k));
+----
+count
+2
+
+
+query
+SELECT count(*) FROM GRAPH_TABLE (gk2 MATCH ()-[e]->() COLUMNS (1 AS one));
+----
+count
+0
+
+
+statement ok
+CREATE TABLE wr (id int PRIMARY KEY, a int);
+
+
+statement error
+CREATE PROPERTY GRAPH gwr VERTEX TABLES (wr PROPERTIES (wr AS whole));
+----
+db error: ERROR: whole-row reference to table "wr" is not supported in property definition expressions
+
+
+statement ok
+CREATE DATABASE pgdep_other_${__DATABASE__};
+
+
+statement ok
+CREATE TABLE pgdep_other_${__DATABASE__}.public.remote (id int PRIMARY KEY);
+
+
+statement ok
+CREATE PROPERTY GRAPH gremote VERTEX TABLES (pgdep_other_${__DATABASE__}.public.remote);
+
+
+statement error
+DROP DATABASE pgdep_other_${__DATABASE__};
+----
+db error: ERROR: cannot drop database pgdep_other_<slt:ignore> because other objects depend on it
+DETAIL: property graph gremote depends on database pgdep_other_<slt:ignore>
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+CREATE TABLE plain (id int PRIMARY KEY);
+
+
+statement error
+ALTER PROPERTY GRAPH plain ADD VERTEX TABLES (sw1);
+----
+db error: ERROR: Property Graph with name plain does not exist!
+Did you mean "gat"?
+
+
+statement ok
+CREATE SCHEMA dep_s1;
+
+
+statement ok
+CREATE TABLE dep_s1.inner_t (id int PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE outer_t (id int PRIMARY KEY);
+
+
+statement ok
+CREATE PROPERTY GRAPH gschema VERTEX TABLES (dep_s1.inner_t, outer_t);
+
+
+statement ok
+CREATE PROPERTY GRAPH dep_s1.ginner VERTEX TABLES (outer_t);
+
+
+statement ok
+DROP SCHEMA dep_s1 CASCADE;
+
+
+query
+SELECT * FROM GRAPH_TABLE (gschema MATCH (x IS outer_t) COLUMNS (x.id));
+----
+id
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (gschema MATCH (x IS inner_t) COLUMNS (x.id));
+----
+db error: ERROR: label "inner_t" does not exist in property graph "gschema"
+
+
+statement ok
+DROP TABLE outer_t CASCADE;
+
+
+statement ok
+CREATE TABLE pv (id int PRIMARY KEY, val int);
+
+
+statement ok
+INSERT INTO pv VALUES (1, 10);
+
+
+statement ok
+CREATE PROPERTY GRAPH gp VERTEX TABLES (pv);
+
+
+statement ok
+PREPARE dep_stmt AS SELECT * FROM GRAPH_TABLE (gp MATCH (x) COLUMNS (x.val));
+
+
+query
+EXECUTE dep_stmt;
+----
+val
+10
+
+
+statement ok
+ALTER TABLE pv DROP COLUMN val CASCADE;
+
+
+statement error
+EXECUTE dep_stmt;
+----
+db error: ERROR: property "val" does not exist
+
+
+statement ok
+CREATE TABLE race_t (id int PRIMARY KEY);
+
+
+connection c1
+statement ok
+BEGIN;
+
+
+connection c1
+statement ok
+CREATE PROPERTY GRAPH race_g VERTEX TABLES (race_t);
+
+
+connection c2
+statement ok
+DROP TABLE race_t;
+
+
+connection c1
+statement error
+COMMIT;
+----
+db error: ERROR: Failed to commit: Could not commit creation of dependency, subject "race_t" has been deleted
+
+
+statement ok
+CREATE TABLE race2_t (id int PRIMARY KEY);
+
+
+connection c1
+statement ok
+BEGIN;
+
+
+connection c1
+statement ok
+DROP TABLE race2_t;
+
+
+connection c2
+statement ok
+CREATE PROPERTY GRAPH race2_g VERTEX TABLES (race2_t);
+
+
+connection c1
+statement error
+COMMIT;
+----
+db error: ERROR: Failed to commit: Could not commit DROP of "race2_t" because a dependency was created after the transaction started
+
+
+query
+SELECT count(*) FROM GRAPH_TABLE (race2_g MATCH (x) COLUMNS (x.id));
+----
+count
+0
+
+
+query error
+SELECT count(*) FROM GRAPH_TABLE (race_g MATCH (x) COLUMNS (x.id));
+----
+db error: ERROR: Property Graph with name race_g does not exist!
+Did you mean "race2_g"?
+
+
+statement ok
+CREATE TABLE products (product_no integer PRIMARY KEY, name varchar, price numeric);
+
+
+statement ok
+INSERT INTO products VALUES (1, 'product1', 10), (2, 'product2', 20);
+
+
+statement ok
+CREATE PROPERTY GRAPH cascade_g
+    VERTEX TABLES (
+        products LABEL item PROPERTIES (name, price) LABEL thing PROPERTIES (name)
+    );
+
+
+statement ok
+CREATE VIEW cascade_price AS SELECT * FROM GRAPH_TABLE (cascade_g MATCH (p) COLUMNS (p.price));
+
+
+statement ok
+CREATE VIEW cascade_item AS SELECT * FROM GRAPH_TABLE (cascade_g MATCH (p IS item) COLUMNS (p.name));
+
+
+statement ok
+CREATE VIEW cascade_name AS SELECT * FROM GRAPH_TABLE (cascade_g MATCH (p) COLUMNS (p.name));
+
+
+statement error
+ALTER PROPERTY GRAPH cascade_g ALTER VERTEX TABLE products ALTER LABEL item DROP PROPERTIES (price);
+----
+db error: ERROR: cannot drop property price of property graph cascade_g because other objects depend on it
+DETAIL: view cascade_price depends on property price of property graph cascade_g
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+ALTER PROPERTY GRAPH cascade_g ALTER VERTEX TABLE products ALTER LABEL item DROP PROPERTIES (price) CASCADE;
+
+
+statement error
+SELECT * FROM cascade_price;
+----
+db error: ERROR: Table with name cascade_price does not exist!
+Did you mean "cascade_item"?
+
+
+statement error
+ALTER PROPERTY GRAPH cascade_g ALTER VERTEX TABLE products DROP LABEL item;
+----
+db error: ERROR: cannot drop label item of property graph cascade_g because other objects depend on it
+DETAIL: view cascade_item depends on label item of property graph cascade_g
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+ALTER PROPERTY GRAPH cascade_g ALTER VERTEX TABLE products DROP LABEL item CASCADE;
+
+
+statement error
+SELECT * FROM cascade_item;
+----
+db error: ERROR: Table with name cascade_item does not exist!
+Did you mean "cascade_name"?
+
+
+query
+SELECT * FROM cascade_name ORDER BY name;
+----
+name
+product1
+product2
+
+
+statement ok
+DROP PROPERTY GRAPH cascade_g CASCADE;
+
+
+statement ok
+CREATE SCHEMA dep_s2;
+
+
+statement ok
+CREATE TABLE rename_v (id int PRIMARY KEY, name text);
+
+
+statement ok
+CREATE TABLE rename_e (id int PRIMARY KEY, src int, dst int, weight int);
+
+
+statement ok
+INSERT INTO rename_v VALUES (1, 'a'), (2, 'b');
+
+
+statement ok
+INSERT INTO rename_e VALUES (10, 1, 2, 7);
+
+
+statement ok
+CREATE PROPERTY GRAPH rename_g
+    VERTEX TABLES (rename_v PROPERTIES (rename_v.id, public.rename_v.name))
+    EDGE TABLES (
+        rename_e
+            SOURCE KEY (src) REFERENCES rename_v (id)
+            DESTINATION KEY (dst) REFERENCES rename_v (id)
+            PROPERTIES (rename_e.weight * 2 AS w2, src)
+    );
+
+
+statement ok
+CREATE VIEW rename_view AS SELECT * FROM GRAPH_TABLE (rename_g MATCH (a)-[e]->(b) COLUMNS (a.name AS an, e.w2, e.src, b.name AS bn));
+
+
+statement ok
+ALTER TABLE rename_e RENAME COLUMN weight TO wt;
+
+
+statement ok
+ALTER TABLE rename_e RENAME COLUMN src TO source_id;
+
+
+statement ok
+ALTER TABLE rename_v RENAME COLUMN id TO vid;
+
+
+statement ok
+ALTER TABLE rename_v RENAME TO rename_v2;
+
+
+statement ok
+ALTER TABLE rename_e SET SCHEMA dep_s2;
+
+
+query
+SELECT * FROM rename_view;
+----
+an	w2	src	bn
+a	14	1	b
+
+
+statement ok
+ALTER PROPERTY GRAPH rename_g SET SCHEMA dep_s2;
+
+
+statement ok
+ALTER PROPERTY GRAPH dep_s2.rename_g RENAME TO rename_moved;
+
+
+query
+SELECT * FROM rename_view;
+----
+an	w2	src	bn
+a	14	1	b
+
+
+statement error
+ALTER TABLE rename_v2 DROP COLUMN vid;
+----
+db error: ERROR: cannot drop column vid of table rename_v2 because other objects depend on it
+DETAIL: vertex rename_v of property graph rename_moved depends on column vid of table rename_v2
+edge rename_e of property graph rename_moved depends on column vid of table rename_v2
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement error
+ALTER TABLE dep_s2.rename_e DROP COLUMN wt;
+----
+db error: ERROR: cannot drop column wt of table dep_s2.rename_e because other objects depend on it
+DETAIL: property w2 of label rename_e of edge rename_e of property graph rename_moved depends on column wt of table dep_s2.rename_e
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+ALTER TABLE rename_v2 ADD COLUMN extra int;
+
+
+statement ok
+ALTER TABLE rename_v2 DROP COLUMN extra;
+
+
+statement ok
+DROP PROPERTY GRAPH dep_s2.rename_moved CASCADE;
+
+
+statement error
+SELECT * FROM rename_view;
+----
+db error: ERROR: Table with name rename_view does not exist!
+Did you mean "rename_v2"?
+
+
+statement ok
+DROP TABLE dep_s2.rename_e;
+
+
+statement ok
+DROP TABLE rename_v2;

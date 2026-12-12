@@ -1,0 +1,134 @@
+skipif pg-wire-extended
+statement ok
+CREATE TABLE v (x VARCHAR);INSERT INTO v VALUES ('a'), ('b'), ('b');
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE TABLE v (x VARCHAR);
+
+
+onlyif pg-wire-extended
+statement ok
+INSERT INTO v VALUES ('a'), ('b'), ('b');
+
+
+skipif pg-wire-extended
+statement ok
+CREATE TABLE e (x1 VARCHAR, x2 VARCHAR);INSERT INTO e VALUES ('a', 'b');
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE TABLE e (x1 VARCHAR, x2 VARCHAR);
+
+
+onlyif pg-wire-extended
+statement ok
+INSERT INTO e VALUES ('a', 'b');
+
+
+statement ok
+CREATE PROPERTY GRAPH g
+VERTEX TABLES (
+    v KEY ("x")
+)
+EDGE TABLES (
+    e KEY ("x1")
+        SOURCE KEY (x1) REFERENCES v (x)
+        DESTINATION KEY (x2) REFERENCES v (x)
+);
+
+
+statement error
+FROM GRAPH_TABLE(g
+  MATCH p =(v1:v)-[e:e]->(v2:v)
+  COLUMNS (vertices(p), v2.x)
+);
+----
+db error: ERROR: syntax error at or near "p"
+
+
+statement error
+FROM GRAPH_TABLE(g
+  MATCH p = ANY SHORTEST (v1:v)-[e:e]->(v2:v)
+  COLUMNS (path_length(p), vertices(p), v2.x)
+);
+----
+db error: ERROR: syntax error at or near "p"
+
+
+statement error
+FROM GRAPH_TABLE(g
+  MATCH p = ANY SHORTEST (v1:v)-[e:e]-> +(v2:v)
+  COLUMNS (path_length(p), vertices(p), v2.x)
+);
+----
+db error: ERROR: syntax error at or near "p"
+
+
+statement error
+FROM GRAPH_TABLE(g
+  MATCH p = ANY SHORTEST (v1:v)-[e:e]->{1,2}(v2:v)
+  COLUMNS (path_length(p), vertices(p), v2.x)
+);
+----
+db error: ERROR: syntax error at or near "p"
+
+
+skipif pg-wire-extended
+statement ok
+CREATE TABLE v2 (x VARCHAR);INSERT INTO v2 VALUES ('a'), ('b'), ('c'), ('c'), ('b');
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE TABLE v2 (x VARCHAR);
+
+
+onlyif pg-wire-extended
+statement ok
+INSERT INTO v2 VALUES ('a'), ('b'), ('c'), ('c'), ('b');
+
+
+skipif pg-wire-extended
+statement ok
+CREATE TABLE e2 (x1 VARCHAR, x2 VARCHAR);INSERT INTO e2 VALUES ('a', 'b'), ('b', 'c');
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE TABLE e2 (x1 VARCHAR, x2 VARCHAR);
+
+
+onlyif pg-wire-extended
+statement ok
+INSERT INTO e2 VALUES ('a', 'b'), ('b', 'c');
+
+
+statement ok
+CREATE PROPERTY GRAPH g2
+VERTEX TABLES (
+    v2 KEY ("x")
+)
+EDGE TABLES (
+    e2 KEY ("x1")
+        SOURCE KEY (x1) REFERENCES v2 (x)
+        DESTINATION KEY (x2) REFERENCES v2 (x)
+);
+
+
+statement error
+FROM GRAPH_TABLE(g2
+  MATCH p = ANY SHORTEST (v1:v2)-[e:e2]->{1,2}(v2:v2)
+  COLUMNS (path_length(p), vertices(p), v2.x)
+);
+----
+db error: ERROR: syntax error at or near "p"
+
+
+statement error
+from weakly_connected_component(g2, v2, e2);
+----
+db error: ERROR: Table Function with name weakly_connected_component does not exist!
+Did you mean "sdb_connection_count"?

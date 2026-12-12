@@ -379,6 +379,7 @@ void StatisticsPropagator::CreateFilterFromJoinStats(unique_ptr<LogicalOperator>
 		return;
 	}
 
+	const bool push_down = !child->HasVolatileExpressions();
 	auto filter = make_uniq<LogicalFilter>();
 	filter->children.emplace_back(std::move(child));
 	child = std::move(filter);
@@ -387,10 +388,12 @@ void StatisticsPropagator::CreateFilterFromJoinStats(unique_ptr<LogicalOperator>
 		child->expressions.emplace_back(std::move(filter_expr));
 	}
 
-	// not allowed to let filter pushdown change mark joins to semi joins.
-	// semi joins are potentially slower AND the conversion can ruin column binding information
-	FilterPushdown filter_pushdown(optimizer, false);
-	child = filter_pushdown.Rewrite(std::move(child));
+	if (push_down) {
+		// not allowed to let filter pushdown change mark joins to semi joins.
+		// semi joins are potentially slower AND the conversion can ruin column binding information
+		FilterPushdown filter_pushdown(optimizer, false);
+		child = filter_pushdown.Rewrite(std::move(child));
+	}
 	types_resolved = false;
 	PropagateExpression(expr);
 }

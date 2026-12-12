@@ -113,7 +113,7 @@ skipif postgres
 statement error
 SELECT set_config('application_name', 'failed', false), 1 / x FROM set_config_zero;
 ----
-db error: ERROR: Division by zero in expression (1 // x). Use TRY(...) to return NULL for this expression, or SET error_on_division_by_zero=false to return NULL for all divisions by zero.
+db error: ERROR: Division by zero in expression (1 // x). Use TRY(...) to return NULL for this expression.
 
 
 query

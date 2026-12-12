@@ -80,7 +80,6 @@ BoundStatement Binder::Bind(ExecuteStatement &stmt) {
 	auto &mapped_named_values = stmt.named_values;
 	// bind any supplied parameters
 	auto constant_binder = Binder::CreateBinder(context);
-	constant_binder->SetCanContainNulls(true);
 	for (auto &pair : mapped_named_values) {
 		bool is_literal = pair.second->GetExpressionType() == ExpressionType::VALUE_CONSTANT;
 

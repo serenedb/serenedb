@@ -134,19 +134,17 @@ explain analyze SELECT a as outer_a, (SELECT MAX(b) FROM right_table where right
 ----
 analyzed_plan	<REGEX>:.*RIGHT_ANTI.*
 
-statement ok
-SET scalar_subquery_error_on_multiple_rows=false
-
-query
+query error
 explain analyze SELECT a as outer_a, (SELECT right_table.b FROM right_table where right_table.a != outer_a) right_table_b FROM left_table ANTI JOIN right_table ON (left_table.a = right_table.a) Order by outer_a, right_table_b;
 ----
-analyzed_plan	<REGEX>:.*RIGHT_ANTI.*
+db error: ERROR: More than one row returned by a subquery used as an expression - scalar subqueries can only return a single row.
+
 
 statement ok
 INSERT INTO right_table VALUES (1, 20);
 
 # correlated subqueries
-query
+query error
 explain analyze SELECT a as outer_a, (SELECT b FROM right_table where right_table.a != outer_a) right_table_b FROM left_table ANTI JOIN right_table ON (left_table.a = right_table.a) Order by outer_a, right_table_b;
 ----
-analyzed_plan	<REGEX>:.*RIGHT_ANTI.*
+db error: ERROR: More than one row returned by a subquery used as an expression - scalar subqueries can only return a single row.

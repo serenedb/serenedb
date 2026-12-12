@@ -91,6 +91,7 @@ statement ok
 SET ieee_floating_point_ops=true;
 
 # disabling error_on_division_by_zero restores the old behavior of returning NULL
+onlyif duckdb
 statement ok
 SET error_on_division_by_zero=false;
 
@@ -124,6 +125,7 @@ NULL
 
 endloop
 
+onlyif duckdb
 statement ok
 SET error_on_division_by_zero=true;
 

@@ -122,7 +122,7 @@ QueryResult::QueryResult(StatementType statement_type, StatementProperties prope
 
 QueryResult::QueryResult(ErrorData error)
     : BaseQueryResult(std::move(error)),
-      client_properties("UTC", ArrowOffsetSize::REGULAR, false, false, false, ArrowFormatVersion::V1_0, nullptr),
+      client_properties("UTC", ArrowOffsetSize::REGULAR, false, false, ArrowFormatVersion::V1_0, nullptr),
       format(ChunkFormat::InMemory()) {
 	InitializeChunkFormatState();
 }

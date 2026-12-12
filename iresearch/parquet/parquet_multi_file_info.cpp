@@ -341,7 +341,7 @@ void LookupRowGroup(ClientContext &context, ParquetReader &reader, ParquetReadGl
 			}
 		}
 	}
-	output.SetCardinality(w);
+	output.SetCardinalityUnsafe(w);
 }
 
 } // namespace
@@ -392,13 +392,12 @@ void ParquetLookupRows(ClientContext &context, ParquetReader &reader, ParquetRea
 	for (idx_t t = 0; t < workers; t++) {
 		w = cursor.workers[t]->AppendFound(output, cursor.output_to_scan_col.data(), survivors.data(), w);
 	}
-	output.SetCardinality(w);
+	output.SetCardinalityUnsafe(w);
 }
 
 void ParquetScanFunction::AddNamedParameters(TableFunction &table_function) {
 	auto add_options = [](TypedKwargs &options) {
 		options.Add("binary_as_string", LogicalType::BOOLEAN)
-		    .Add("debug_use_openssl", LogicalType::BOOLEAN)
 		    .Add("compression", LogicalType::VARCHAR)
 		    .Add("explicit_cardinality", LogicalType::UBIGINT)
 		    .Add("encryption_config", LogicalTypeId::ANY)
@@ -474,9 +473,6 @@ bool ParquetMultiFileInfo::ParseOption(ClientContext &context, const Identifier 
 	if (key == "binary_as_string") {
 		options.binary_as_string = BooleanValue::Get(val);
 		return true;
-	}
-	if (key == "debug_use_openssl") {
-		return true; // deprecated
 	}
 	if (key == "can_have_nan") {
 		options.can_have_nan = BooleanValue::Get(val);

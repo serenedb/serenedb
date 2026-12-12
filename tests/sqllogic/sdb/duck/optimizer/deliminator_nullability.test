@@ -45,11 +45,6 @@ CREATE TABLE lateral_nested(a STRUCT(x INTEGER, y INTEGER), k INTEGER);
 statement ok
 INSERT INTO lateral_nested VALUES ({'x': 1, 'y': 2}, 1), ({'x': NULL, 'y': 1}, 2), (NULL, 3), ({'x': 5, 'y': 5}, 4);
 
-foreach cte_mode true false
-
-statement ok
-SET delim_join_as_cte=${cte_mode};
-
 # A NOT NULL column on the nullable side of a LEFT join can still be NULL in the join output.
 query
 SELECT ids.id, nn.wh,
@@ -271,5 +266,3 @@ SELECT k, b FROM lateral_nested, LATERAL (SELECT lateral_nested.a) t2(b) WHERE b
 1	(1,2)
 2	(,1)
 4	(5,5)
-
-endloop

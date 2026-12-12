@@ -263,8 +263,6 @@ static unique_ptr<Expression> PlanUncorrelatedSubquery(Binder &binder, BoundSubq
 		}
 		auto table_idx = bindings[0].table_index;
 
-		bool error_on_multiple_rows = Settings::Get<ScalarSubqueryErrorOnMultipleRowsSetting>(binder.context);
-
 		// we push an aggregate that returns the FIRST element
 		vector<unique_ptr<Expression>> expressions;
 		auto bound =
@@ -278,51 +276,46 @@ static unique_ptr<Expression> PlanUncorrelatedSubquery(Binder &binder, BoundSubq
 		                                                       AggregateType::NON_DISTINCT);
 
 		expressions.push_back(std::move(first_agg));
-		if (error_on_multiple_rows) {
-			vector<unique_ptr<Expression>> count_children;
-			auto count_agg = function_binder.BindAggregateFunction(
-			    GetBuiltinAggregateFunction(binder.context, CountStarFun::Name, {}), std::move(count_children), nullptr,
-			    AggregateType::NON_DISTINCT);
-			expressions.push_back(std::move(count_agg));
-		}
+		vector<unique_ptr<Expression>> count_children;
+		auto count_agg = function_binder.BindAggregateFunction(
+		    GetBuiltinAggregateFunction(binder.context, CountStarFun::Name, {}), std::move(count_children), nullptr,
+		    AggregateType::NON_DISTINCT);
+		expressions.push_back(std::move(count_agg));
 		auto aggr_index = binder.GenerateTableIndex();
 
 		auto aggr = make_uniq<LogicalAggregate>(binder.GenerateTableIndex(), aggr_index, std::move(expressions));
 		aggr->AddChild(std::move(plan));
 		plan = std::move(aggr);
 
-		if (error_on_multiple_rows) {
-			// CASE WHEN count > 1 THEN error('Scalar subquery can only return a single row') ELSE first_agg END
-			auto proj_index = binder.GenerateTableIndex();
+		// CASE WHEN count > 1 THEN error('Scalar subquery can only return a single row') ELSE first_agg END
+		auto proj_index = binder.GenerateTableIndex();
 
-			auto first_ref = make_uniq<BoundColumnRefExpression>(plan->expressions[0]->GetReturnType(),
-			                                                     ColumnBinding(aggr_index, ProjectionIndex(0)));
-			auto count_ref = make_uniq<BoundColumnRefExpression>(plan->expressions[1]->GetReturnType(),
-			                                                     ColumnBinding(aggr_index, ProjectionIndex(1)));
+		auto first_ref = make_uniq<BoundColumnRefExpression>(plan->expressions[0]->GetReturnType(),
+		                                                     ColumnBinding(aggr_index, ProjectionIndex(0)));
+		auto count_ref = make_uniq<BoundColumnRefExpression>(plan->expressions[1]->GetReturnType(),
+		                                                     ColumnBinding(aggr_index, ProjectionIndex(1)));
 
-			auto constant_one = make_uniq<BoundConstantExpression>(Value::BIGINT(1));
-			auto count_check = BoundComparisonExpression::Create(ExpressionType::COMPARE_GREATERTHAN,
-			                                                     std::move(count_ref), std::move(constant_one));
+		auto constant_one = make_uniq<BoundConstantExpression>(Value::BIGINT(1));
+		auto count_check = BoundComparisonExpression::Create(ExpressionType::COMPARE_GREATERTHAN, std::move(count_ref),
+		                                                     std::move(constant_one));
 
-			vector<unique_ptr<Expression>> error_children;
-			error_children.push_back(make_uniq<BoundConstantExpression>(
-			    Value("More than one row returned by a subquery used as an expression - scalar subqueries can only "
-			          "return a single row.\n\nUse \"SET scalar_subquery_error_on_multiple_rows=false\" to revert to "
-			          "previous behavior of returning a random row.")));
-			auto error_expr = BindBuiltinScalarFunction(binder.context, ErrorFun::Name, std::move(error_children));
-			error_expr->SetReturnType(first_ref->GetReturnType());
-			auto case_expr =
-			    make_uniq<BoundCaseExpression>(std::move(count_check), std::move(error_expr), std::move(first_ref));
+		vector<unique_ptr<Expression>> error_children;
+		error_children.push_back(make_uniq<BoundConstantExpression>(
+		    Value("More than one row returned by a subquery used as an expression - scalar subqueries can only "
+		          "return a single row.")));
+		auto error_expr = BindBuiltinScalarFunction(binder.context, ErrorFun::Name, std::move(error_children));
+		error_expr->SetReturnType(first_ref->GetReturnType());
+		auto case_expr =
+		    make_uniq<BoundCaseExpression>(std::move(count_check), std::move(error_expr), std::move(first_ref));
 
-			vector<unique_ptr<Expression>> proj_expressions;
-			proj_expressions.push_back(std::move(case_expr));
+		vector<unique_ptr<Expression>> proj_expressions;
+		proj_expressions.push_back(std::move(case_expr));
 
-			auto proj = make_uniq<LogicalProjection>(proj_index, std::move(proj_expressions));
-			proj->AddChild(std::move(plan));
-			plan = std::move(proj);
+		auto proj = make_uniq<LogicalProjection>(proj_index, std::move(proj_expressions));
+		proj->AddChild(std::move(plan));
+		plan = std::move(proj);
 
-			aggr_index = proj_index;
-		}
+		aggr_index = proj_index;
 
 		// in the uncorrelated case, we add the value to the main query through a cross product
 		// FIXME: should use something else besides cross product as we always add only one scalar constant and cross

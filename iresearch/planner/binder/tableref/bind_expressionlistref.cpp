@@ -37,7 +37,6 @@ BoundStatement Binder::Bind(ExpressionListRef &expr) {
 	result.names = expr.expected_names;
 
 	vector<vector<unique_ptr<Expression>>> values;
-	auto prev_can_contain_nulls = CanContainNulls();
 	// bind value list
 	InsertBinder binder(*this, context);
 	binder.target_type = LogicalType(LogicalTypeId::INVALID);
@@ -50,7 +49,6 @@ BoundStatement Binder::Bind(ExpressionListRef &expr) {
 			}
 		}
 
-		SetCanContainNulls(true);
 		vector<unique_ptr<Expression>> list;
 		for (idx_t val_idx = 0; val_idx < expression_list.size(); val_idx++) {
 			if (!result.types.empty()) {
@@ -63,7 +61,6 @@ BoundStatement Binder::Bind(ExpressionListRef &expr) {
 			list.push_back(std::move(bound_expr));
 		}
 		values.push_back(std::move(list));
-		this->SetCanContainNulls(prev_can_contain_nulls);
 	}
 	bool infer_types = result.types.empty();
 	if (!infer_types) {

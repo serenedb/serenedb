@@ -535,7 +535,6 @@ void Binder::BindView(ClientContext &context, const RoleAccess &lookups, const S
 			dependencies->AddDependency(entry);
 		});
 	}
-	view_binder->SetCanContainNulls(true);
 
 	if (resolved) {
 		if (view_binder->OwnsSearchPath({}, catalog, optional_idx())) {

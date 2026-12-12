@@ -89,7 +89,7 @@ bool IsSafeMinMaxCast(const LogicalType &source, const LogicalType &target) {
 		return false;
 	}
 	LogicalType max_type;
-	return LogicalType::DefaultTryGetMaxLogicalTypeUnchecked(source, target, max_type) && max_type == target;
+	return LogicalType::DefaultTryGetMaxLogicalType(source, target, max_type) && max_type == target;
 }
 
 bool TryGetMinMaxColumnInfo(const Expression &expr, MinMaxColumnInfo &info) {

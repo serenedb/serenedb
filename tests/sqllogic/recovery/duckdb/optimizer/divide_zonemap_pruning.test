@@ -71,24 +71,6 @@ SELECT count(*) FROM divide_pruning WHERE i // 0 = 5;
 <REGEX>:.*Division by zero.*
 
 
-# Without error_on_division_by_zero the middle row group is scanned and yields NULLs.
-statement ok
-SET error_on_division_by_zero=false;
-
-query
-SELECT count(*) FROM divide_pruning WHERE 6144 // (i - 3000) = 123456;
-----
-0
-
-# A constant zero divisor yields NULL for every row: no row matches.
-query
-SELECT count(*) FROM divide_pruning WHERE i // 0 = 5;
-----
-0
-
-statement ok
-SET error_on_division_by_zero=true;
-
 # The first row group contains the minimum integer: statistics derivation must
 # not evaluate INT32_MIN // -1, and pruning must not swallow the overflow error
 # raised when the row group is scanned.

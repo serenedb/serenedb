@@ -185,9 +185,6 @@ GROUP BY o.k
 
 # A correlated aggregate can reuse an equivalent materialized payload when the producer only adds a unique relation.
 statement ok
-SET delim_join_as_cte = true
-
-statement ok
 CREATE TABLE payload_part(k INTEGER, size INTEGER, kind VARCHAR, label VARCHAR)
 
 statement ok
@@ -379,9 +376,6 @@ EXPLAIN WITH outer_rows AS MATERIALIZED (
 SELECT o.k, o.cost FROM outer_rows o JOIN minimum_cost m ON o.k = m.k AND o.cost = m.cost
 ----
 logical_opt	<REGEX>:(?s).*payload_fact.*payload_fact.*
-
-statement ok
-RESET delim_join_as_cte
 
 # A changed inner row domain cannot consume the materialized payload.
 query

@@ -13,9 +13,6 @@ statement ok
 PRAGMA profiling_output = '${__TEST_DIR__}/profiling_output.json';
 
 statement ok
-SET profiling_mode='standard';
-
-statement ok
 SET tracked_metrics = ['optimizer.total_time'];
 
 statement ok
@@ -100,13 +97,9 @@ FROM metrics_output;
 t
 
 # All phase timings must be collected when all metrics are tracked.
-# 'detailed' is a deprecated alias of 'standard'.
 
 statement ok
 RESET tracked_metrics;
-
-statement ok
-SET profiling_mode = 'detailed';
 
 statement ok
 PRAGMA enable_profiling = 'json';
@@ -127,9 +120,6 @@ SELECT unnest(current_setting('tracked_metrics')::VARCHAR[]);
 
 statement ok
 RESET tracked_metrics;
-
-statement ok
-SET profiling_mode = 'standard';
 
 statement ok
 PRAGMA enable_profiling = 'json';

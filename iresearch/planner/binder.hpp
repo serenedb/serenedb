@@ -571,8 +571,6 @@ public:
 	//! Returns a ColumnRefExpression after it was resolved (i.e. past the STAR expression/USING clauses)
 	static optional_ptr<ParsedExpression> GetResolvedColumnExpression(ParsedExpression &root_expr);
 
-	void SetCanContainNulls(bool can_contain_nulls);
-	bool CanContainNulls() const;
 	void SetAlwaysRequireRebind();
 	void AdoptStatementProperties(Binder &other);
 	void SetInsideSubquery();
@@ -605,8 +603,6 @@ private:
 	vector<reference<ExpressionBinder>> active_binders;
 	//! Whether or not outside dependent joins have been planned and flattened
 	bool is_outside_flattened = true;
-	//! LEGACY: Whether or not the binder can contain NULLs as the root of expressions
-	bool legacy_can_contain_nulls = false;
 	//! Whether this binder is inside a subquery boundary
 	bool inside_subquery = false;
 	//! Whether procedure calls are allowed (set by CALL statement binding)
@@ -855,10 +851,7 @@ private:
 	BoundStatement BindDescribeTable(ShowRef &ref);
 	//! Describes a ShowRef target: its query if it has one, otherwise the named table
 	BoundStatement BindDescribe(ShowRef &ref);
-	//! Binds the Postgres-style "SHOW name" (settings-first, with a deprecated table/query describe fallback)
 	BoundStatement BindShow(ShowRef &ref);
-	//! Binds "SHOW name" to the value of the setting "name", returns false if no such setting exists
-	bool TryBindShowSetting(ShowRef &ref, BoundStatement &result);
 	BoundStatement BindShowSetting(const Identifier &setting_name);
 	BoundStatement BindSummarize(ShowRef &ref);
 

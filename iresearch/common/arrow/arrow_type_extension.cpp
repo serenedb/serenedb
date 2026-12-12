@@ -277,15 +277,10 @@ struct ArrowJson {
 		root_holder.metadata_info.emplace_back(schema_metadata.SerializeMetadata());
 		schema.metadata = root_holder.metadata_info.back().get();
 		const auto options = context.GetClientProperties();
-		// view layout only when string_view + >= 1.4; declare it to match.
-		if (options.produce_arrow_string_view && options.arrow_output_version >= ArrowFormatVersion::V1_4) {
-			schema.format = "vu";
+		if (options.arrow_offset_size == ArrowOffsetSize::LARGE) {
+			schema.format = "U";
 		} else {
-			if (options.arrow_offset_size == ArrowOffsetSize::LARGE) {
-				schema.format = "U";
-			} else {
-				schema.format = "u";
-			}
+			schema.format = "u";
 		}
 	}
 };

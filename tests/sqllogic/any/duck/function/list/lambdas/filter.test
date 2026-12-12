@@ -5,6 +5,7 @@ show-column-names false
 
 # NOTE: some of these tests are directly taken from the Presto Array Function examples
 
+onlyif duckdb
 statement ok
 SET lambda_syntax='DISABLE_SINGLE_ARROW'
 

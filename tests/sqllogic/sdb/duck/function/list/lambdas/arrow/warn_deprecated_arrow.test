@@ -3,23 +3,17 @@ control comparemode duckdb
 
 # description: Test warnings are outputted correctly
 
-# Enable single arrow, should not log.
-statement ok
-SET lambda_syntax='ENABLE_SINGLE_ARROW'
-
-query
+statement error
 SELECT list_reduce([1, 2, 3], (x, y) -> x + y);
 ----
-6
+db error: ERROR: Deprecated lambda arrow (->) detected. Please transition to the new lambda syntax, i.e., lambda x, i: x + i.
+
 
 query
 SELECT log_level, message[0:37] FROM sdb_logs
 ----
 
 # Normal lambda, should not log
-statement ok
-RESET lambda_syntax;
-
 query
 SELECT list_reduce([1, 2, 3], lambda x, y: x + y);
 ----

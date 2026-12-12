@@ -80,34 +80,3 @@ endloop
 
 statement ok
 SET ieee_floating_point_ops=true;
-
-# disabling error_on_division_by_zero restores the old behavior of returning NULL
-statement ok
-SET error_on_division_by_zero=false;
-
-foreach type TINYINT SMALLINT INTEGER BIGINT HUGEINT UTINYINT USMALLINT UINTEGER UBIGINT UHUGEINT DECIMAL(4,1) DECIMAL(9,2) DECIMAL(18,3) DECIMAL(38,4)
-
-query
-SELECT 7::${type} // 0::${type}, 7::${type} % 0::${type}
-----
-NULL	NULL
-
-query
-SELECT 7::${type} % i::${type} FROM numbers ORDER BY i NULLS LAST
-----
-NULL
-1
-0
-NULL
-
-endloop
-
-query
-SELECT divide(7, 0), mod(7, 0)
-----
-NULL	NULL
-
-query
-SELECT INTERVAL '1 day' / 0
-----
-NULL

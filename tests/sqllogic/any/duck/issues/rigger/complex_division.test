@@ -5,6 +5,7 @@ show-column-names false
 statement ok
 SET ieee_floating_point_ops=false;
 
+onlyif duckdb
 statement ok
 SET error_on_division_by_zero=false;
 
@@ -41,6 +42,7 @@ SELECT c0, c1 FROM t0;
 0.5	NULL
 0.5	NULL
 
+onlyif duckdb
 query rowsort
 SELECT c0, c1, ((t0.c0)::varchar!~(((t0.c0)/(t0.c1)))::varchar) FROM t0;
 ----
@@ -49,3 +51,9 @@ SELECT c0, c1, ((t0.c0)::varchar!~(((t0.c0)/(t0.c1)))::varchar) FROM t0;
 0.5	NULL	NULL
 0.5	NULL	NULL
 0.5	NULL	NULL
+
+skipif duckdb
+query error
+SELECT c0, c1, ((t0.c0)::varchar!~(((t0.c0)/(t0.c1)))::varchar) FROM t0;
+----
+db error: ERROR: Division by zero in expression (c0 // CAST(c1 AS DOUBLE)). Use TRY(...) to return NULL for this expression.

@@ -1,6 +1,6 @@
 ---
 title: DESCRIBE
-description: "Show the columns and types of a table, view or query with DESCRIBE. SHOW TABLE returns the same result for a table."
+description: "Show the columns and types of a table, view or query with DESCRIBE."
 split: headings
 ---
 
@@ -16,9 +16,9 @@ To describe a query, prepend `DESCRIBE` to a query.
 
 <SqlLogicTest id="sql/statements/describe/example_002" />
 
-## Alias
+A name after [`SHOW`](show.md) is read as a setting, not as a table.
 
-`SHOW TABLE <name>` returns the same as `DESCRIBE TABLE <name>`. A name after `SHOW` without the `TABLE` keyword is read as a setting instead: see [`SHOW`](show.md).
+<a id="alias"></a>
 
 ## See Also
 

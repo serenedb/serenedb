@@ -13,7 +13,7 @@ SET GLOBAL integer_division = false;
 
 
 statement ok
-SET GLOBAL preserve_identifier_case = true;
+SET GLOBAL preserve_identifier_case = 'preserve_case';
 
 
 statement ok

@@ -148,12 +148,20 @@ SELECT a as outer_a, (SELECT MAX(b) FROM right_table where right_table.a != oute
 43	42
 2000	42
 
+onlyif duckdb
 statement ok
 SET scalar_subquery_error_on_multiple_rows=false
 
 # this is probably not deterministic
+onlyif duckdb
 query
 SELECT a as outer_a, (SELECT b FROM right_table where right_table.a != outer_a) right_table_b FROM left_table ANTI JOIN right_table ON (left_table.a = right_table.a) Order by outer_a, right_table_b;
 ----
 43	20
 2000	20
+
+skipif duckdb
+query error
+SELECT a as outer_a, (SELECT b FROM right_table where right_table.a != outer_a) right_table_b FROM left_table ANTI JOIN right_table ON (left_table.a = right_table.a) Order by outer_a, right_table_b;
+----
+db error: ERROR: More than one row returned by a subquery used as an expression - scalar subqueries can only return a single row.

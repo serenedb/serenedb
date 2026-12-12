@@ -124,7 +124,6 @@ struct FieldIdMapper : public ColumnMapper {
 			                            column.name, column.GetIdentifierFieldId());
 		}
 		auto binder = Binder::CreateBinder(context);
-		binder->SetCanContainNulls(true);
 		ConstantBinder constant_binder(*binder, context, "default value");
 		auto expr = default_val->Copy();
 		LogicalType target_type = column.type;

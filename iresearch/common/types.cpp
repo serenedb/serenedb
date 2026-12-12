@@ -24,7 +24,6 @@
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/keyword_helper.hpp"
 #include "iresearch/parser/parser.hpp"
-#include "iresearch/main/settings.hpp"
 #include "iresearch/parser/expression/type_expression.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
@@ -1155,21 +1154,12 @@ static bool TryGetMaxLogicalTypeInternal(LogicalTypeResolver &logical_type_resol
 
 bool LogicalType::TryGetMaxLogicalType(ClientContext &context, const LogicalType &left, const LogicalType &right,
                                        LogicalType &result) {
-	if (Settings::Get<OldImplicitCastingSetting>(context)) {
-		result = LogicalType::ForceMaxLogicalType(context, left, right);
-		return true;
-	}
-	return TryGetMaxLogicalTypeUnchecked(context, left, right, result);
-}
-
-bool LogicalType::TryGetMaxLogicalTypeUnchecked(ClientContext &context, const LogicalType &left,
-                                                const LogicalType &right, LogicalType &result) {
 	TryGetLogicalTypeResolver logical_type_resolver(&context);
 	return TryGetMaxLogicalTypeInternal(logical_type_resolver, left, right, result);
 }
 
-bool LogicalType::DefaultTryGetMaxLogicalTypeUnchecked(const LogicalType &left, const LogicalType &right,
-                                                       LogicalType &result) {
+bool LogicalType::DefaultTryGetMaxLogicalType(const LogicalType &left, const LogicalType &right,
+                                              LogicalType &result) {
 	TryGetLogicalTypeResolver logical_type_resolver(nullptr);
 	return TryGetMaxLogicalTypeInternal(logical_type_resolver, left, right, result);
 }

@@ -356,10 +356,6 @@ mark	join_count	cumulative_joins
 
 
 statement ok
-SET delim_join_as_cte = false
-
-
-statement ok
 CREATE TABLE window_lead_delim (i INTEGER)
 
 
@@ -376,27 +372,6 @@ i	nxt
 
 
 query
-EXPLAIN (FORMAT compact) SELECT i, lead(i) OVER () AS nxt FROM window_lead_delim
-WHERE i < (SELECT max(window_lead_delim.i + j) FROM range(5) r(j))
-----
-QUERY PLAN
-WINDOW (est=2) Projections: lead(i, 1, NULL::INTEGER) OVER ()
-  PROJECTION (est=2) Projections: #1
-    FILTER (est=2) Expression: (CAST(i AS BIGINT) < SUBQUERY)
-      RIGHT_DELIM_JOIN (est=2) Join Type: RIGHT; Conditions: i IS NOT DISTINCT FROM i; Delim Index: 1
-        IRESEARCH_SCAN (est=1) Table: window_lead_delim; Projections: i
-        HASH_JOIN (est=2) Join Type: RIGHT; Conditions: i IS NOT DISTINCT FROM i
-          PROJECTION (est=2) Projections: max((CAST(i AS BIGINT) + j)), i
-            HASH_GROUP_BY (est=2) Groups: #0; Aggregates: max(#1)
-              PROJECTION (est=5) Projections: i, (CAST(i AS BIGINT) + j)
-                CROSS_PRODUCT
-                  RANGE (est=5) Function: RANGE
-                  DELIM_SCAN (est=1) Delim Index: 1
-          DUMMY_SCAN
-        HASH_GROUP_BY (est=1) Groups: #0
-
-
-query
 WITH RECURSIVE t(i, nxt) AS (
   SELECT 1, NULL::INTEGER
   UNION ALL
@@ -408,7 +383,3 @@ i	nxt
 1	NULL
 2	NULL
 3	NULL
-
-
-statement ok
-RESET delim_join_as_cte

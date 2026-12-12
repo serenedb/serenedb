@@ -196,6 +196,8 @@ class ColFilterChain {
   void Clear() noexcept {
     _cols.clear();
     _rows.clear();
+    _rg_begin = 1;
+    _rg_end = 0;
   }
   // The column whose blocks bound a window; null when only row-gather
   // columns are bound, which hold no rows past their last value.
@@ -257,6 +259,8 @@ class ColFilterChain {
   // Returns the survivor count.
   duckdb::idx_t FilterDocs(irs::doc_id_t* docs, irs::score_t* scores,
                            duckdb::idx_t n);
+
+  duckdb::idx_t CountRun(uint64_t row, duckdb::idx_t n);
 
   detail::PointRead PointReads() const noexcept { return _point_reads; }
 
@@ -328,6 +332,7 @@ class ColFilterChain {
     std::vector<ColFilterLeaf> leaves;
   };
 
+  uint64_t RowGroupEndOf(uint64_t row) noexcept;
   duckdb::idx_t EvaluateRow(Row& row, duckdb::idx_t count, const auto& doc_of);
   duckdb::idx_t FilterRows(uint64_t anchor, duckdb::idx_t span,
                            duckdb::SelectionVector& sel,
@@ -339,6 +344,8 @@ class ColFilterChain {
   std::vector<Row> _rows;
   duckdb::ExpressionFilterExecutor* _dense = nullptr;
   detail::PointRead _point_reads = detail::PointRead::None;
+  uint64_t _rg_begin = 1;
+  uint64_t _rg_end = 0;
   duckdb::SelectionVector _row_sel{STANDARD_VECTOR_SIZE};
   // FilterDocs' block-run selection. FilterSelection repoints `_sel` to a
   // buffer sized to the entering survivor count, so every block rebinds it to

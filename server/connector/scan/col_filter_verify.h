@@ -66,6 +66,8 @@ class ColFilterVerify : public irs::detail::TableFilter {
   uint64_t CountAndClear(irs::doc_id_t base, uint64_t* mask,
                          uint32_t words) final;
 
+  uint32_t CountRun(irs::doc_id_t first, uint32_t n) final;
+
   void Rewind() final {
     if (_ctx) {
       _chain.Rewind(*_ctx);

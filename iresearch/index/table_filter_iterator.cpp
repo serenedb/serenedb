@@ -161,6 +161,8 @@ void ColFilterChain::Bind(const irs::SegmentView& segment,
   _col_reader = &segment.Base().Reader();
   _cols.clear();
   _rows.clear();
+  _rg_begin = 1;
+  _rg_end = 0;
   _cols.reserve(specs.size());
   for (const auto& spec : specs) {
     if (spec.is_score) {
@@ -473,6 +475,7 @@ IRS_FORCE_INLINE duckdb::idx_t ColFilterChain::EvaluateRow(Row& row,
 duckdb::idx_t ColFilterChain::FilterRows(uint64_t anchor, duckdb::idx_t span,
                                          duckdb::SelectionVector& sel,
                                          duckdb::idx_t survivors) {
+  SDB_ASSERT(survivors < span || ListsWindowRows(sel, survivors, span));
   for (auto& row : _rows) {
     if (survivors == 0) {
       break;
@@ -525,24 +528,45 @@ bool ColFilterChain::AdmitRows(uint64_t row) {
   return true;
 }
 
+uint64_t ColFilterChain::RowGroupEndOf(uint64_t row) noexcept {
+  if (row < _rg_begin || row >= _rg_end) {
+    const auto* const window_col = WindowColumn();
+    _rg_end = window_col != nullptr ? window_col->RowGroupEnd(row)
+                                    : std::numeric_limits<uint64_t>::max();
+    _rg_begin = row;
+  }
+  return _rg_end;
+}
+
+duckdb::idx_t ColFilterChain::CountRun(uint64_t row, duckdb::idx_t n) {
+  if (Empty()) {
+    return n;
+  }
+  duckdb::idx_t total = 0;
+  for (const auto end = row + n; row < end;) {
+    const auto span = static_cast<duckdb::idx_t>(
+      std::min({RowGroupEndOf(row), row + STANDARD_VECTOR_SIZE, end}) - row);
+    _sel.Initialize(_sel_data);
+    total += FilterWindow(row, span, _sel, span, nullptr);
+    row += span;
+  }
+  return total;
+}
+
 duckdb::idx_t ColFilterChain::FilterDocs(irs::doc_id_t* docs,
                                          irs::score_t* scores,
                                          duckdb::idx_t n) {
   if (Empty() || n == 0) {
     return n;
   }
-  const auto* const window_col = WindowColumn();
   duckdb::idx_t w = 0;
   duckdb::idx_t i = 0;
   while (i < n) {
     // Group the ascending docs that fall in one columnstore block: zonemap
     // and the codec filter both work per block.
     const uint64_t anchor = docs[i] - irs::doc_limits::min();
-    const uint64_t rg_end = window_col != nullptr
-                              ? window_col->RowGroupEnd(anchor)
-                              : std::numeric_limits<uint64_t>::max();
     const auto limit =
-      std::min<uint64_t>(rg_end, anchor + STANDARD_VECTOR_SIZE);
+      std::min<uint64_t>(RowGroupEndOf(anchor), anchor + STANDARD_VECTOR_SIZE);
     const auto j = static_cast<duckdb::idx_t>(GallopIndex(i, n, [&](size_t k) {
       return docs[k] - irs::doc_limits::min() < limit;
     }));
@@ -634,7 +658,6 @@ duckdb::idx_t ColFilterChain::WalkMask(
   duckdb::idx_t words, utils::Need<Keep, uint64_t*> out) {
   SDB_ASSERT(!Empty());
   duckdb::idx_t total = 0;
-  const auto* const window_col = WindowColumn();
   duckdb::idx_t w = 0;
   uint64_t word = 0;
   // A word is cleared as it is loaded: what a run has consumed is never read
@@ -684,10 +707,10 @@ duckdb::idx_t ColFilterChain::WalkMask(
       }
       continue;
     }
-    const uint64_t limit =
-      window_col != nullptr
-        ? window_col->RowGroupEnd(anchor) + irs::doc_limits::min() - base
-        : std::numeric_limits<uint64_t>::max();
+    const auto rg_end = RowGroupEndOf(anchor);
+    const uint64_t limit = rg_end != std::numeric_limits<uint64_t>::max()
+                             ? rg_end + irs::doc_limits::min() - base
+                             : rg_end;
     _sel.Initialize(_sel_data);
     duckdb::idx_t run = 0;
     uint64_t last = off;
@@ -765,6 +788,8 @@ duckdb::idx_t ColFilterChain::FilterMask(irs::doc_id_t base, const uint64_t* in,
 }
 
 void ColFilterChain::Rewind(irs::ReadContext& ctx) {
+  _rg_begin = 1;
+  _rg_end = 0;
   for (auto& f : _cols) {
     f.scan = f.reader->InitScan(ctx);
     f.scan.st.dynamic_filter = f.is_dynamic;

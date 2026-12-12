@@ -38,6 +38,8 @@ class Walk : public Root {
  public:
   static constexpr bool kTable = !std::is_same_v<Table, utils::Empty>;
   static constexpr uint32_t kRun = 2048;
+  static constexpr bool kRuns =
+    requires(Node& node, doc_id_t& doc) { node.Take(doc, doc, kRun); };
 
   template<typename... Args>
   Walk(Table table, Args&&... args)
@@ -55,8 +57,13 @@ class Walk : public Root {
           doc = lead::SeekBelow(_node, live, max);
           continue;
         }
-        const auto n = lead::Gather(_node, doc, max, _docs.data(), kRun);
-        total += _table.Run(_docs.data(), nullptr, n);
+        if constexpr (kRuns) {
+          const auto first = doc;
+          total += _table.CountRun(first, _node.Take(doc, max, kRun));
+        } else {
+          const auto n = lead::Gather(_node, doc, max, _docs.data(), kRun);
+          total += _table.Run(_docs.data(), nullptr, n);
+        }
       }
       return total;
     }
@@ -64,7 +71,8 @@ class Walk : public Root {
 
  private:
   Node _node;
-  [[no_unique_address]] utils::Need<kTable, std::array<doc_id_t, kRun>> _docs;
+  [[no_unique_address]] utils::Need<kTable && !kRuns,
+                                    std::array<doc_id_t, kRun>> _docs;
   [[no_unique_address]] detail::Narrowing<Table> _table;
 };
 

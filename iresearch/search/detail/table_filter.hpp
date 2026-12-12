@@ -55,6 +55,8 @@ struct TableFilter {
   virtual uint32_t Narrow(doc_id_t base, const uint64_t* in, uint64_t* out,
                           score_t* scores, uint32_t words) = 0;
 
+  virtual uint32_t CountRun(doc_id_t first, uint32_t n) = 0;
+
   virtual void Rewind() {}
 
   virtual PointRead PointReads() const noexcept { return PointRead::None; }
@@ -116,6 +118,14 @@ class Narrowing {
                                 uint32_t n) const {
     if constexpr (kTable) {
       return _table->Narrow(docs, scores, n);
+    } else {
+      return n;
+    }
+  }
+
+  IRS_FORCE_INLINE uint32_t CountRun(doc_id_t first, uint32_t n) const {
+    if constexpr (kTable) {
+      return _table->CountRun(first, n);
     } else {
       return n;
     }

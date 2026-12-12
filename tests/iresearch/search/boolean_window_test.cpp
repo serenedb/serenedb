@@ -143,6 +143,14 @@ class EveryThirdOut final : public irs::detail::TableFilter {
     return count;
   }
 
+  uint32_t CountRun(doc_id_t first, uint32_t n) final {
+    uint32_t kept = 0;
+    for (uint32_t i = 0; i != n; ++i) {
+      kept += Visible(first + i);
+    }
+    return kept;
+  }
+
   uint32_t Narrow(doc_id_t* docs, irs::score_t* scores, uint32_t n) final {
     uint32_t kept = 0;
     for (uint32_t i = 0; i != n; ++i) {

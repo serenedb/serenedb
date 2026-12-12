@@ -9,7 +9,7 @@
     {"cat":"function","q":"yearweek","expect":["/docs/reference/sql/functions/date-and-time"]},
     {"cat":"function","q":"signbit","expect":["/docs/reference/sql/functions/numeric"]},
     {"cat":"function","q":"get_bit","expect":["/docs/sql/functions/bitstring","/docs/reference/postgresql-compatibility/sql"]},
-    {"cat":"tokenizer","q":"union","expect":["/docs/reference/sql/statements/create-text-search-dictionary/union","/docs/sql/data_types","/docs/reference/sql/types/union","/docs/benchmarks/search-benchmark-game","/docs/reference/postgresql-compatibility/sql","/docs/sql/functions/nested","/docs/reference/sql/select/set-operations","/docs/reference/sql/statements/create-text-search-dictionary"]},
+    {"cat":"tokenizer","q":"union","expect":["/docs/reference/sql/statements/create-text-search-dictionary/union","/docs/sql/data_types","/docs/reference/sql/types/union","/docs/resources/benchmarks","/docs/reference/postgresql-compatibility/sql","/docs/sql/functions/nested","/docs/reference/sql/select/set-operations","/docs/reference/sql/statements/create-text-search-dictionary"]},
     {"cat":"function","q":"ST_ZMax","expect":["/docs/reference/sql/functions/geometry"]},
     {"cat":"setting","q":"merge_http_secret_into_s3_request","expect":["/docs/reference/settings"]},
     {"cat":"function","q":"gcd","expect":["/docs/reference/sql/functions/numeric","/docs/reference/postgresql-compatibility/sql"]},

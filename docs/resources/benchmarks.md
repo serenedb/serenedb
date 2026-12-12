@@ -1,10 +1,19 @@
 ---
-title: Search Benchmark Game
-description: "Compare SereneDB with Lucene and Tantivy on the Search Benchmark Game over English Wikipedia. See the query types, collection modes and how to run it."
-split: page
+redirect_from:
+    - /docs/benchmarks
+    - /docs/benchmarks/search-benchmark-game
+title: Benchmarks
+description: SereneDB benchmark results, from the Search Benchmark Game against Lucene and Tantivy to SearchBench's 92 search and analytics queries over 100M and 1B OpenTelemetry logs.
+sidebar_position: 1
+split: headings
 ---
 
-# Search Benchmark Game
+# Benchmarks
+
+- [Search Benchmark Game](#search-benchmark-game) — SereneDB IResearch vs Lucene vs Tantivy on the industry-standard search retrieval benchmark. SereneDB IResearch wins across every query type and collection mode.
+- [SearchBench](https://serenedb.com/searchbench/) — full SereneDB benchmark: 92 search and analytics queries over 100M and 1B OpenTelemetry logs against Elasticsearch, OpenSearch, ArangoDB and the Postgres family. Benchmark source at [github.com/serenedb/searchbench](https://github.com/serenedb/searchbench).
+
+## Search Benchmark Game
 
 The [Search Benchmark Game](https://github.com/quickwit-oss/search-benchmark-game) is a standardized benchmark originally developed by the Tantivy team and maintained by Quickwit. It uses the English Wikipedia corpus with queries derived from the AOL query dataset, and has become the industry yardstick for real-world search performance — adopted by both Tantivy and Lucene.
 
@@ -12,7 +21,7 @@ The [Search Benchmark Game](https://github.com/quickwit-oss/search-benchmark-gam
 
 [View interactive results →](https://serenedb.com/search-benchmark-game)
 
-## Engines compared
+### Engines compared
 
 | Engine | Language | Version |
 |---|---|---|
@@ -20,7 +29,7 @@ The [Search Benchmark Game](https://github.com/quickwit-oss/search-benchmark-gam
 | Lucene | Java | 10.3.0 |
 | Tantivy | Rust | 0.25 |
 
-## Query types
+### Query types
 
 | Type | Description |
 |---|---|
@@ -32,7 +41,7 @@ The [Search Benchmark Game](https://github.com/quickwit-oss/search-benchmark-gam
 | **Negation** | Required term with exclusions (`+python -snake -monty`). Tests exclusion efficiency. |
 | **Two-phase** | Phrase + required term (`+"the who" +uk`). Tests two-phase evaluation. |
 
-## Collection modes
+### Collection modes
 
 | Mode | Description |
 |---|---|
@@ -40,7 +49,7 @@ The [Search Benchmark Game](https://github.com/quickwit-oss/search-benchmark-gam
 | **TOP 100** | 100 highest-scoring documents by BM25. Tests dynamic pruning (WAND/MaxScore). |
 | **TOP 100 COUNT** | Top 100 + exact count. Disables pruning — measures raw scoring throughput. |
 
-## Methodology
+### Methodology
 
 - **Corpus**: English Wikipedia (~5 GB), fits entirely in RAM
 - **Warmup**: 60 seconds before timing (ensures warm cache, JIT compilation)
@@ -48,7 +57,7 @@ The [Search Benchmark Game](https://github.com/quickwit-oss/search-benchmark-gam
 - **Mode**: Single-threaded, in-process (no network)
 - **Reproducible**: `git clone && make bench`
 
-## Why IResearch is fast
+### Why IResearch is fast
 
 Key architectural decisions behind the results:
 
@@ -61,7 +70,7 @@ For technical deep-dives, see the blog series:
 - [Search optimization 1: Collecting top-K candidates](https://serenedb.com/blog/search-optimization-1)
 - [Search optimization 2: Block scoring](https://serenedb.com/blog/search-optimization-2)
 
-## Running the benchmark yourself
+### Running the benchmark yourself
 
 ```bash
 git clone https://github.com/serenedb/search-benchmark-game

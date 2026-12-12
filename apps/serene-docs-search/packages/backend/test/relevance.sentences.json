@@ -1,8 +1,8 @@
 {
   "comment": "One prose sentence (8-40 words, a single paragraph's text: no heading, code or result rows) per docs page, pasted verbatim. expect = every page whose text contains it. Built 2026-10-02 against the serenedb main docs.",
   "cases": [
-    {"cat":"sentence","q":"Search Benchmark Game — SereneDB IResearch vs Lucene vs Tantivy on the industry-standard search retrieval benchmark.","expect":["/docs/benchmarks"]},
-    {"cat":"sentence","q":"IResearch wins across every query type and collection mode.","expect":["/docs/benchmarks/search-benchmark-game","/docs/benchmarks"]},
+    {"cat":"sentence","q":"Search Benchmark Game — SereneDB IResearch vs Lucene vs Tantivy on the industry-standard search retrieval benchmark.","expect":["/docs/resources/benchmarks"]},
+    {"cat":"sentence","q":"IResearch wins across every query type and collection mode.","expect":["/docs/resources/benchmarks","/docs/resources/benchmarks"]},
     {"cat":"sentence","q":"It connects to SereneDB using the PostgreSQL driver.","expect":["/docs/integrations/sql-clients/datagrip","/docs/integrations/sql-clients/dbeaver"]},
     {"cat":"sentence","q":"DBeaver Community is a free universal database tool.","expect":["/docs/integrations/sql-clients/dbeaver"]},
     {"cat":"sentence","q":"Documents without a value sort last in both directions.","expect":["/docs/integrations/elasticsearch-api"]},

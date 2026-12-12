@@ -8,6 +8,7 @@
 #include "iresearch/common/types/cast_helpers.hpp"
 #include "iresearch/common/operator/add.hpp"
 #include "iresearch/common/operator/multiply.hpp"
+#include "iresearch/common/operator/numeric_cast.hpp"
 #include "iresearch/common/operator/subtract.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/likely.hpp"
@@ -35,9 +36,9 @@ bool IntervalTryAddition(std::string_view input, T &target, int64_t value, int64
                          double fraction = 0) {
 	int64_t addition;
 	T addition_base;
-	if (value != 0 && (!TryMultiplyOperator::Operation<int64_t, int64_t, int64_t>(value, multiplier, addition) ||
-	                   !TryCast::Operation<int64_t, T>(addition, addition_base) ||
-	                   !TryAddOperator::Operation<T, T, T>(target, addition_base, target))) {
+	if (__builtin_mul_overflow(value, multiplier, &addition) ||
+	    !NumericTryCast::Operation<int64_t, T>(addition, addition_base) ||
+	    __builtin_add_overflow(target, addition_base, &target)) {
 		AssignFieldOverflowErrorOrThrow(input, error_message);
 		return false;
 	}
@@ -50,7 +51,7 @@ bool IntervalTryAddition(std::string_view input, T &target, int64_t value, int64
 		} else {
 			addition = static_cast<int64_t>(round(scaled));
 		}
-		if (!TryAddOperator::Operation<T, T, T>(target, UnsafeNumericCast<T>(addition), target)) {
+		if (__builtin_add_overflow(target, UnsafeNumericCast<T>(addition), &target)) {
 			AssignFieldOverflowErrorOrThrow(input, error_message);
 			return false;
 		}

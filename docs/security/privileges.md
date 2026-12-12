@@ -119,7 +119,7 @@ Ownership can be transferred with `ALTER ... OWNER TO`. The new owner immediatel
 
 The new owner takes the previous owner's place in the object's access-control list and in those of its columns. Grants the previous owner made stay in place, recorded as granted by the new owner, and the new owner may revoke them.
 
-The owner of a schema may also drop any table, view, sequence, index, function, procedure or type in it, whoever owns the object. Changing the object with `ALTER` or `COMMENT ON` still needs its owner.
+The owner of a schema may also drop any object in it, such as a table, a function, a job or a text search dictionary, whoever owns the object. Changing the object with `ALTER` or `COMMENT ON` still needs its owner.
 
 `OWNER TO` works on tables, views, sequences, schemas, types, functions and procedures (`ALTER FUNCTION`, `ALTER PROCEDURE` or `ALTER ROUTINE`), databases, text search dictionaries, subscriptions, jobs and foreign servers. A role that is not a superuser must own the object and be able to `SET ROLE` to the new owner. The new owner of an object in a schema needs `CREATE` on that schema, and changing the owner of a schema or a subscription needs `CREATE` on the database. Changing the owner of a database needs the `CREATEDB` attribute. [`REASSIGN OWNED BY`](roles.md#dropping-roles) transfers every object a role owns at once.
 
@@ -177,7 +177,7 @@ A function reads with the [secrets](../configuration/secrets_manager.md#who-uses
 
 These require a superuser, whatever privileges a role holds:
 
-- `ATTACH` (except the form `CREATE DATABASE` runs), `DETACH`, `CONNECT`, `COPY FROM DATABASE`, `DROP SECRET`, the external resource statements, and the pragma `add_parquet_key`. `CHECKPOINT`, `FORCE CHECKPOINT` and the functions `checkpoint` and `force_checkpoint` also run for members of `pg_checkpoint`.
+- `ATTACH` (except the form `CREATE DATABASE` runs), `DETACH`, `CONNECT`, `COPY FROM DATABASE`, `EXPORT DATABASE`, `CREATE SECRET`, `DROP SECRET`, the external resource statements, and the pragma `add_parquet_key`. `CHECKPOINT`, `FORCE CHECKPOINT` and the functions `checkpoint` and `force_checkpoint` also run for members of `pg_checkpoint`.
 - The functions `enable_logging`, `disable_logging`, `truncate_sdb_logs`, `sdb_logs`, `sdb_log_contexts`, `sdb_secrets`, `which_secret`, `sdb_databases`, `sdb_temporary_files`, `sdb_external_file_cache`, `pragma_storage_info`, `pragma_database_size`, `json_serialize_plan`, `dbgen`, `dsdgen`, `iceberg_to_ducklake`, `iceberg_load_table_response`, the external resource functions, and the database connector functions that take a connection or run SQL on another server (`postgres_query`, `postgres_execute`, `postgres_scan`, `postgres_attach`, `clickhouse_query`, `clickhouse_execute`, `clickhouse_scan` and their relatives), together with the `sdb_*` names of these functions. The check is made against the role running the query, also when the function is called inside a view.
 - The functions that list catalog objects, such as `sdb_tables()`, `sdb_columns()` and `sdb_schemas()`, and the statements that read them: `SHOW TABLES`, `SHOW SCHEMAS` and `SHOW DATABASES`. Other roles find the objects they may see in `pg_catalog` and [`information_schema`](../reference/system-catalogs/information-schema.md).
 - Using an AI secret other than the server-wide default named by `sdb_ai_text_default_secret`, `sdb_ai_embedding_default_secret` or `sdb_ai_system_one_default_secret`.

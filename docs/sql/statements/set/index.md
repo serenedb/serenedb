@@ -108,7 +108,7 @@ A name of two or more simple identifiers separated by dots, such as `app.tenant`
 - Before a session first sets a custom parameter, `current_setting('app.region')` and `SHOW app.region` fail with `unrecognized configuration parameter "app.region"`, and `current_setting('app.region', true)` returns `NULL`.
 - Once set, the parameter keeps existing for the rest of the session. `RESET`, `RESET ALL`, `DISCARD ALL` and `SET ... TO DEFAULT` set it to an empty string. A rolled back `SET` and the end of a `SET LOCAL` restore its previous value, an empty string if it had none.
 - `SET GLOBAL` refuses custom parameters, and `pg_settings` does not list them.
-- `ALTER ROLE` and `ALTER DATABASE ... SET` store a custom parameter for the sessions that log in as the role or to the database. Storing one requires a superuser or `GRANT SET ON PARAMETER name`; anyone else gets `permission denied to set parameter "name"`.
+- `ALTER ROLE` and `ALTER DATABASE ... SET` store a custom parameter for the sessions that log in as the role or to the database. Only a superuser can store one; any other role gets `permission denied to set parameter "name"`.
 - A name with a dot whose parts are not simple identifiers, such as `app..tenant`, fails with `invalid configuration parameter name`.
 - `SET` takes a single value for a custom parameter; more fail with `SET name takes only one argument`.
 

@@ -34,8 +34,7 @@ CREATE TEXT SEARCH DICTIONARY ngram_norm AS
 
 statement ok
 CREATE TEXT SEARCH DICTIONARY nested_pipe AS
-    normalize_tokens('en_US.UTF-8', case := 'lower')
-    | split_text_csv('|')
+    (normalize_tokens('en_US.UTF-8', case := 'lower') | split_text_csv('|'))
     | normalize_tokens('en_US.UTF-8', case := 'upper')
     | remove_stopwords(['A']);
 
@@ -60,7 +59,7 @@ ts_lexize
 # DOCS_TEST_BODY
 
 statement ok
--- step 1 splits on commas, step 2 lowercases and stems each piece
+-- step 1 splits on commas, step 2 splits each piece into lower-case words, step 3 stems them
 CREATE TEXT SEARCH DICTIONARY pipe_delim_stem AS
     split_text_csv(',')
     | split_text(case := 'lower') | stem_words('en_US.UTF-8');
@@ -90,7 +89,7 @@ ts_lexize
 
 statement ok
 CREATE TEXT SEARCH DICTIONARY pipe_expr_long AS
-    normalize_tokens(case := 'lower') | split_text_csv('|') | normalize_tokens(case := 'upper') | remove_stopwords(['A']);
+    (normalize_tokens(case := 'lower') | split_text_csv('|')) | upper() | remove_stopwords(['A']);
 
 query
 SELECT ts_lexize('pipe_expr_long', 'a|B|c');

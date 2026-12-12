@@ -169,7 +169,7 @@ public:
 	                               optional_ptr<ColumnAliasBinder> alias_binder = nullptr);
 	static void QualifyColumnNames(HavingBinder &having_binder, unique_ptr<ParsedExpression> &expr);
 
-	static void VerifyLambdaSyntax(ClientContext &context, LambdaSyntaxType syntax_type);
+	static void VerifyLambdaSyntax(LambdaSyntaxType syntax_type);
 	//! Whether the expression is a lambda, or a list literal holding one at any depth
 	static bool HoldsLambda(const ParsedExpression &expr);
 
@@ -237,11 +237,6 @@ public:
 	//! the first error encountered is recorded in the accumulator.
 	[[nodiscard]] unique_ptr<Expression> BindChild(unique_ptr<ParsedExpression> &expr, idx_t depth, ErrorData &error);
 	static void ExtractCorrelatedExpressions(Binder &binder, Expression &expr);
-
-	static bool ContainsNullType(const LogicalType &type);
-	static LogicalType ExchangeNullType(const LogicalType &type);
-	static bool ContainsType(const LogicalType &type, LogicalTypeId target);
-	static LogicalType ExchangeType(const LogicalType &type, LogicalTypeId target, LogicalType new_type);
 
 	//! Bind the given expression. Unlike Bind(), this does *not* mute the given ParsedExpression.
 	//! Exposed to be used from sub-binders that aren't subclasses of ExpressionBinder.

@@ -80,7 +80,7 @@ query
 SELECT id, body,
        round((emb <=> [0.5, 0.85, 0.0]::FLOAT[3])::numeric, 3) AS distance
 FROM tickets_idx
-ORDER BY distance, id
+ORDER BY emb <=> [0.5, 0.85, 0.0]::FLOAT[3]
 LIMIT 3;
 ----
 id	body	distance
@@ -96,7 +96,7 @@ query
 SELECT id, body
 FROM tickets_idx
 WHERE body @@ 'search'
-ORDER BY emb <=> [0.5, 0.85, 0.0]::FLOAT[3], id
+ORDER BY emb <=> [0.5, 0.85, 0.0]::FLOAT[3]
 LIMIT 3;
 ----
 id	body

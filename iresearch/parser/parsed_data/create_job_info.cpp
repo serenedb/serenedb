@@ -84,7 +84,7 @@ string CreateJobInfo::ToString() const {
 		result += " SUSPENDED";
 	}
 	auto body_sql = BodyToString(body);
-	return result + " AS " + (IsScript(body) ? KeywordHelper::WriteQuoted(body_sql) : body_sql) + ";";
+	return result + " AS " + (IsScript(body) ? SQLString::ToString(body_sql) : body_sql) + ";";
 }
 
 } // namespace duckdb

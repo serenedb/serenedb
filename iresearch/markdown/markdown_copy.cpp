@@ -303,17 +303,17 @@ void MarkdownCopyFunction::RenderChunk(const WriteMarkdownBindData &bind_data, W
 			const auto source = lstate.cell_sources[col_idx];
 			auto &vector = input.data[col_idx];
 			if (source == ValueTextSource::VALUE) {
-				vector.ToUnifiedFormat(count, data);
+				vector.ToUnifiedFormat(data);
 				lstate.cell_columns[col_idx] =
 				    lstate.cell_values[col_idx].Bind<TextForm::DuckDB>(vector.GetType(), data, framing);
 				continue;
 			}
 			if (source == ValueTextSource::STRING) {
-				vector.ToUnifiedFormat(count, data);
+				vector.ToUnifiedFormat(data);
 			} else {
 				texts.emplace_back(LogicalType::VARCHAR);
 				VectorOperations::DefaultCast(vector, texts.back(), count);
-				texts.back().ToUnifiedFormat(count, data);
+				texts.back().ToUnifiedFormat(data);
 			}
 			auto &cell = lstate.cell_texts[col_idx];
 			cell.data = &data;

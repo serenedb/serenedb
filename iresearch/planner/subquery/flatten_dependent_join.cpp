@@ -11,7 +11,6 @@
 #include "iresearch/function/aggregate/distributive_function_utils.hpp"
 #include "iresearch/function/function_binder.hpp"
 #include "iresearch/function/window/rows_functions.hpp"
-#include "iresearch/main/settings.hpp"
 #include "iresearch/optimizer/column_binding_replacer.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
@@ -283,9 +282,7 @@ unique_ptr<LogicalOperator> FlattenDependentJoins::DecorrelateIndependent(Binder
 	CorrelatedColumns correlated;
 	FlattenDependentJoins flatten(binder, correlated);
 	flatten.DecorrelateSubtree(plan, true, {});
-	if (Settings::Get<DelimJoinAsCteSetting>(binder.context)) {
-		DelimJoinCTERewriter::Rewrite(binder, plan);
-	}
+	DelimJoinCTERewriter::Rewrite(binder, plan);
 	// ANY joins must retain their general shape until enclosing decorrelation and binding rewrites are complete.
 	FinalizeAnyJoins(plan);
 	return plan;

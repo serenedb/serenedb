@@ -968,7 +968,7 @@ idx_t CsvScan::Lookup(std::span<const int64_t> offsets, std::span<idx_t> result_
 			result_rows[found] = lookup_rows[SourceRow(kept_sliced ? keep.get_index(found) : found)];
 		}
 	}
-	output.SetCardinality(found);
+	output.SetCardinalityUnsafe(found);
 	lookup_offsets = {};
 	lookup_runs.clear();
 	bytes.reset();
@@ -1807,7 +1807,7 @@ void CsvScan::ApplyCopyDefaults(DataChunk &output, idx_t only) {
 		if (column.output_column < output.ColumnCount()) {
 			auto &target = output.data[column.output_column];
 			DataChunk input;
-			input.SetCardinality(rows.size());
+			input.SetCardinalityUnsafe(rows.size());
 			Vector values(target.GetType(), rows.size());
 			copy_defaults[i]->ExecuteExpression(input, values);
 			for (idx_t j = 0; j < rows.size(); j++) {

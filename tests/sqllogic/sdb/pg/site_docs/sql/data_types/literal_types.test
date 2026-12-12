@@ -1,192 +1,465 @@
-# DOCS_TEST: example_001
+# DOCS_TEST: overview
 
 # DOCS_TEST_BODY
 
 query
-SELECT 1.5;
+SELECT
+    42 AS quantity,
+    19.99 AS price,
+    'desk lamp' AS product,
+    TRUE AS in_stock,
+    DATE '2024-03-15' AS added,
+    NULL AS note;
 ----
-?column?
-1.5
+quantity	price	product	in_stock	added	note
+42	19.99	desk lamp	t	2024-03-15	NULL
+
+# DOCS_TEST_END
 
 query
-SELECT .50;
+SELECT
+    typeof([1, 2]) AS list,
+    typeof({'width': 30}) AS struct,
+    typeof(MAP {'width': 30}) AS map;
 ----
-?column?
-0.50
+list	struct	map
+INTEGER[]	STRUCT(width INTEGER)	MAP(VARCHAR, INTEGER)
+
+# DOCS_TEST: products
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE products (
+    name VARCHAR,
+    stock SMALLINT,
+    price DECIMAL(6, 2),
+    added DATE
+);
+
+statement ok
+INSERT INTO products VALUES
+    ('desk', 3, 249.00, '2024-03-15'),
+    ('lamp', 12, 19.99, '2024-04-02');
 
 query
-SELECT 2.;
+SELECT
+    typeof(stock + 1) AS small_number,
+    typeof(stock + 100000) AS large_number
+FROM products
+WHERE name = 'lamp';
 ----
-?column?
-2
+small_number	large_number
+SMALLINT	INTEGER
+
+# DOCS_TEST_END
+
+query
+SELECT
+    typeof(2147483647) AS a,
+    typeof(2147483648) AS b,
+    typeof(9223372036854775807) AS c,
+    typeof(9223372036854775808) AS d;
+----
+a	b	c	d
+INTEGER	BIGINT	BIGINT	HUGEINT
+
+query
+SELECT
+    typeof(170141183460469231731687303715884105727) AS a,
+    typeof(170141183460469231731687303715884105728) AS b,
+    typeof(340282366920938463463374607431768211455) AS c,
+    typeof(340282366920938463463374607431768211456) AS d;
+----
+a	b	c	d
+HUGEINT	UHUGEINT	UHUGEINT	BIGNUM
+
+statement error
+SELECT 340282366920938463463374607431768211456;
+----
+db error: ERROR: Type 'BIGNUM' is not supported
 
 
-# DOCS_TEST: example_002
+query
+SELECT 340282366920938463463374607431768211456::TEXT AS bignum;
+----
+bignum
+340282366920938463463374607431768211456
+
+query
+SELECT
+    typeof(1::TINYINT + 42) AS fits,
+    typeof(1::TINYINT + 1000) AS too_large;
+----
+fits	too_large
+TINYINT	INTEGER
+
+# DOCS_TEST: small_type_overflow
+
+# DOCS_TEST_BODY
+
+statement error
+SELECT 32767::SMALLINT + 1;
+----
+db error: ERROR: Overflow in addition of INT16 (32767 + 1)!
+
+
+query
+SELECT 32767::INTEGER + 1 AS total;
+----
+total
+32768
+
+# DOCS_TEST: other_bases
 
 # DOCS_TEST_BODY
 
 query
-SELECT 1e2;
+SELECT
+    0xFF AS hexadecimal,
+    0o17 AS octal,
+    0b101 AS binary;
 ----
-?column?
-100
+hexadecimal	octal	binary
+255	15	5
+
+# DOCS_TEST_END
 
 query
-SELECT 6.02214e23;
+SELECT
+    0XFF AS hexadecimal,
+    0O17 AS octal,
+    0B101 AS binary,
+    typeof(0x7FFF_FFFF) AS fits_integer,
+    typeof(0x8000_0000) AS next_value,
+    016 AS leading_zero;
 ----
-?column?
-<slt:ignore>
+hexadecimal	octal	binary	fits_integer	next_value	leading_zero
+255	15	5	INTEGER	BIGINT	16
 
-query
-SELECT 1e-10;
+# DOCS_TEST: other_bases_error
+
+# DOCS_TEST_BODY
+
+statement error
+SELECT 0x1G;
 ----
-?column?
-<slt:ignore>
+db error: ERROR: trailing junk after numeric literal at or near "0x1G"
 
-# DOCS_TEST: example_003
+
+# DOCS_TEST_END
+
+statement error
+SELECT 0o8;
+----
+db error: ERROR: trailing junk after numeric literal at or near "0o8"
+
+
+statement error
+SELECT 0x1_;
+----
+db error: ERROR: trailing junk after numeric literal at or near "0x1_"
+
+
+# DOCS_TEST: other_bases_text
 
 # DOCS_TEST_BODY
 
 query
-SELECT 100_000_000;
+SELECT
+    '0xFF'::INTEGER AS hexadecimal,
+    '0b101'::INTEGER AS binary;
 ----
-?column?
-100000000
+hexadecimal	binary
+255	5
 
-query
-SELECT '0xFF_FF'::INTEGER;
-----
-int4
-65535
-
-query
-SELECT 1_2.1_2E0_1;
-----
-?column?
-121.2
-
-query
-SELECT '0b0_1_0_1'::INTEGER;
-----
-int4
-5
-
-# DOCS_TEST: example_004
+# DOCS_TEST: decimals
 
 # DOCS_TEST_BODY
 
 query
-SELECT 'Hello'
-    ' '
-    'World' AS greeting;
+SELECT
+    19.99 AS price,
+    typeof(19.99) AS type,
+    .5 AS half,
+    2. AS two;
 ----
-greeting
-Hello World
+price	type	half	two
+19.99	DECIMAL(4,2)	0.5	2
 
-
-# DOCS_TEST: example_005
+# DOCS_TEST: exponents
 
 # DOCS_TEST_BODY
 
 query
-SELECT 'Hello'
-    || ' '
-    || 'World' AS greeting;
+SELECT
+    1.5e3 AS thousands,
+    25E-2 AS quarter,
+    typeof(25E-2) AS type;
 ----
-greeting
-Hello World
+thousands	quarter	type
+1500	0.25	DOUBLE
 
-# DOCS_TEST: example_006
-
-# DOCS_TEST_BODY
-
-query error
-SELECT 'Hello' ' ' 'World' AS greeting;
-----
-db error: ERROR: syntax error at or near "' '"
-
-
-# DOCS_TEST: example_007
+# DOCS_TEST: exact_decimals
 
 # DOCS_TEST_BODY
 
 query
-SELECT d > '1992-01-01' AS result
-FROM (VALUES (DATE '1992-01-01')) t(d);
+SELECT
+    0.1 + 0.2 = 0.3 AS decimals,
+    0.1e0 + 0.2e0 = 0.3e0 AS doubles;
 ----
-result
-f
+decimals	doubles
+t	f
 
-# DOCS_TEST: example_008
+# DOCS_TEST_END
+
+query
+SELECT
+    typeof(12345678901234567890123456789012345678.) AS digits_38,
+    typeof(123456789012345678901234567890123456789.) AS digits_39;
+----
+digits_38	digits_39
+DECIMAL(38,0)	DOUBLE
+
+# DOCS_TEST: underscores
 
 # DOCS_TEST_BODY
 
-query error
-SELECT d > '1992-01-01'::VARCHAR
-FROM (VALUES (DATE '1992-01-01')) t(d);
+query
+SELECT
+    1_000_000 AS million,
+    1_234.50 AS price,
+    0xFF_FF AS hexadecimal;
+----
+million	price	hexadecimal
+1000000	1234.50	65535
+
+# DOCS_TEST_END
+
+query
+SELECT
+    0x_FF AS hexadecimal,
+    0o_17 AS octal,
+    0b_101 AS binary,
+    1_2.1_2E0_1 AS exponent,
+    '1_000'::INTEGER AS from_text;
+----
+hexadecimal	octal	binary	exponent	from_text
+255	15	5	121.2	1000
+
+# DOCS_TEST: quotes
+
+# DOCS_TEST_BODY
+
+query
+SELECT 'It''s in stock' AS message;
+----
+message
+It's in stock
+
+# DOCS_TEST_END
+
+query
+SELECT
+    length('') AS empty_length,
+    '' IS NULL AS empty_is_null,
+    length('a\tb') AS backslash_length;
+----
+empty_length	empty_is_null	backslash_length
+0	f	4
+
+# DOCS_TEST: double_quotes
+
+# DOCS_TEST_BODY
+
+statement error
+SELECT price
+FROM products
+WHERE name = "lamp";
+----
+db error: ERROR: Referenced column "lamp" not found in FROM clause!
+Candidate bindings: "name"
+
+
+# DOCS_TEST: adjacent
+
+# DOCS_TEST_BODY
+
+query
+SELECT 'Ships within two days, '
+    'free of charge' AS note;
+----
+note
+Ships within two days, free of charge
+
+# DOCS_TEST: adjacent_error
+
+# DOCS_TEST_BODY
+
+statement error
+SELECT 'free ' 'shipping';
+----
+db error: ERROR: syntax error at or near "'shipping'"
+
+
+# DOCS_TEST: concatenation
+
+# DOCS_TEST_BODY
+
+query
+SELECT 'free ' || 'shipping' AS note;
+----
+note
+free shipping
+
+# DOCS_TEST: escapes
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    E'first line\nsecond line' AS two_lines,
+    E'caf\u00e9' AS accent;
+----
+two_lines	accent
+first line\nsecond line	café
+
+# DOCS_TEST_END
+
+query
+SELECT
+    E'\b\f\n\r\t' = chr(8) || chr(12) || chr(10) || chr(13) || chr(9) AS controls,
+    E'\x41\x42' AS hexadecimal,
+    E'\101' AS octal,
+    E'it\'s' AS quote,
+    length(E'\\') AS backslash,
+    E'\q' AS other,
+    E'\U0001F600' = E'\uD83D\uDE00' AS pair;
+----
+controls	hexadecimal	octal	quote	backslash	other	pair
+t	AB	A	it's	1	q	t
+
+statement error
+SELECT E'\u00e';
+----
+db error: ERROR: invalid Unicode escape
+
+
+statement error
+SELECT E'\uD83D';
+----
+db error: ERROR: invalid Unicode surrogate pair
+
+
+statement error
+SELECT E'\U00000000';
+----
+db error: ERROR: invalid Unicode escape value
+
+
+statement error
+SELECT E'\U00110000';
+----
+db error: ERROR: invalid Unicode escape value
+
+
+statement error
+SELECT E'\000';
+----
+db error: ERROR: Null character not permitted in escape string literal
+
+
+statement error
+SELECT E'\xff';
+----
+db error: ERROR: Invalid UTF-8 in escape string literal at byte offset 0: byte mismatch
+
+
+# DOCS_TEST: dollar_quotes
+
+# DOCS_TEST_BODY
+
+query
+SELECT $$It's only $9.95,
+"while stocks last"$$ AS note;
+----
+note
+It's only $9.95,\n"while stocks last"
+
+# DOCS_TEST: dollar_tag
+
+# DOCS_TEST_BODY
+
+query
+SELECT $note$Put $$ around the text.$note$ AS note;
+----
+note
+Put $$ around the text.
+
+# DOCS_TEST_END
+
+statement error
+SELECT $$free $$
+    $$shipping$$;
+----
+db error: ERROR: syntax error at or near "$$shipping$$"
+
+
+query
+SELECT $$free $$ || $$shipping$$ AS note;
+----
+note
+free shipping
+
+# DOCS_TEST: string_takes_type
+
+# DOCS_TEST_BODY
+
+query
+SELECT name
+FROM products
+WHERE added > '2024-03-20';
+----
+name
+lamp
+
+# DOCS_TEST: text_comparison_error
+
+# DOCS_TEST_BODY
+
+statement error
+SELECT name
+FROM products
+WHERE added > '2024-03-20'::TEXT;
 ----
 db error: ERROR: Cannot compare values of type DATE and type VARCHAR - an explicit cast is required
 
 
-# DOCS_TEST: example_009
+# DOCS_TEST: column_scale
 
 # DOCS_TEST_BODY
-
-query
-SELECT e'Hello\nworld' AS msg;
-----
-msg
-Hello\nworld
-
-# DOCS_TEST: example_010
-
-# DOCS_TEST_BODY
-
-query
-SELECT $$Hello
-world$$ AS msg;
-----
-msg
-Hello\nworld
-
-# DOCS_TEST: example_011
-
-# DOCS_TEST_BODY
-
-query
-SELECT $$The price is $9.95$$ AS msg;
-----
-msg
-The price is $9.95
-
-# DOCS_TEST: example_012
-
-# DOCS_TEST_BODY
-
-query
-SELECT $tag$ this string can contain newlines,
-'single quotes',
-"double quotes",
-and $$dollar quotes$$ $tag$ AS msg;
-----
-msg
- this string can contain newlines,\n'single quotes',\n"double quotes",\nand $$dollar quotes$$
-
-# DOCS_TEST: example_013
-
-# DOCS_TEST_BODY
-
-statement ok
-CREATE TABLE prices (price NUMERIC(5, 2));
-
-statement ok
-INSERT INTO prices VALUES (100.00);
 
 query
 SELECT
-    price = '100.001' AS column_type,
-    price = '100.001'::NUMERIC AS exact
-FROM prices;
+    price = '19.994' AS column_type,
+    price = '19.994'::NUMERIC AS exact
+FROM products
+WHERE name = 'lamp';
 ----
 column_type	exact
 t	f
+
+# DOCS_TEST: typed_constants
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    DATE '2024-03-15' AS day,
+    TIME '14:30' AS starts_at,
+    INTERVAL '90 minutes' AS duration,
+    DECIMAL(6, 2) '5' AS price;
+----
+day	starts_at	duration	price
+2024-03-15	14:30:00	01:30:00	5.00

@@ -1246,8 +1246,7 @@ namespace {
 
 [[noreturn]] void ThrowDivisionByZero(ExpressionState &state) {
 	auto message = StringUtil::Format("Division by zero in expression %s. Use TRY(...) to return NULL for this "
-	                                  "expression, or SET error_on_division_by_zero=false to return NULL for all "
-	                                  "divisions by zero.",
+	                                  "expression.",
 	                                  state.expr.ToString());
 	if (state.HasContext() && Catalog::DefaultCompatibility(state.GetContext()) == SqlCompatibility::POSTGRES) {
 		throw Exception(ExceptionType::DIVIDE_BY_ZERO, message);
@@ -1255,7 +1254,6 @@ namespace {
 	throw InvalidInputException(message);
 }
 
-template <bool NULL_ON_ZERO>
 struct BinaryNumericDivideWrapper {
 	template <class FUNC, class OP, class LEFT_TYPE, class RIGHT_TYPE, class RESULT_TYPE>
 	static inline RESULT_TYPE Operation(FUNC fun, LEFT_TYPE left, RIGHT_TYPE right, ValidityMask &mask, idx_t idx) {
@@ -1266,47 +1264,37 @@ struct BinaryNumericDivideWrapper {
 				throw OutOfRangeException("Overflow in division of %d / %d", left, right);
 			}
 		} else if (right == 0) {
-			if (!NULL_ON_ZERO) {
-				ThrowDivisionByZero(fun.get());
-			}
-			mask.SetInvalid(idx);
-			return left;
+			ThrowDivisionByZero(fun.get());
 		} else {
 			return OP::template Operation<LEFT_TYPE, RIGHT_TYPE, RESULT_TYPE>(left, right);
 		}
 	}
 
 	static bool AddsNulls() {
-		return NULL_ON_ZERO;
+		return false;
 	}
 };
 
-template <bool NULL_ON_ZERO>
 struct BinaryZeroCheckWrapper {
 	template <class FUNC, class OP, class LEFT_TYPE, class RIGHT_TYPE, class RESULT_TYPE>
 	static inline RESULT_TYPE Operation(FUNC fun, LEFT_TYPE left, RIGHT_TYPE right, ValidityMask &mask, idx_t idx) {
 		if (right == 0) {
-			if (!NULL_ON_ZERO) {
-				if constexpr (std::is_floating_point_v<LEFT_TYPE>) {
-					if (Value::IsNan(left)) {
-						return OP::template Operation<LEFT_TYPE, RIGHT_TYPE, RESULT_TYPE>(left, right);
-					}
+			if constexpr (std::is_floating_point_v<LEFT_TYPE>) {
+				if (Value::IsNan(left)) {
+					return OP::template Operation<LEFT_TYPE, RIGHT_TYPE, RESULT_TYPE>(left, right);
 				}
-				ThrowDivisionByZero(fun.get());
 			}
-			mask.SetInvalid(idx);
-			return left;
+			ThrowDivisionByZero(fun.get());
 		} else {
 			return OP::template Operation<LEFT_TYPE, RIGHT_TYPE, RESULT_TYPE>(left, right);
 		}
 	}
 
 	static bool AddsNulls() {
-		return NULL_ON_ZERO;
+		return false;
 	}
 };
 
-template <bool NULL_ON_ZERO>
 struct BinaryNumericDivideHugeintWrapper {
 	template <class FUNC, class OP, class LEFT_TYPE, class RIGHT_TYPE, class RESULT_TYPE>
 	static inline RESULT_TYPE Operation(FUNC fun, LEFT_TYPE left, RIGHT_TYPE right, ValidityMask &mask, idx_t idx) {
@@ -1317,18 +1305,14 @@ struct BinaryNumericDivideHugeintWrapper {
 				throw OutOfRangeException("Overflow in division of %s / %s", left.ToString(), right.ToString());
 			}
 		} else if (right == 0) {
-			if (!NULL_ON_ZERO) {
-				ThrowDivisionByZero(fun.get());
-			}
-			mask.SetInvalid(idx);
-			return left;
+			ThrowDivisionByZero(fun.get());
 		} else {
 			return OP::template Operation<LEFT_TYPE, RIGHT_TYPE, RESULT_TYPE>(left, right);
 		}
 	}
 
 	static bool AddsNulls() {
-		return NULL_ON_ZERO;
+		return false;
 	}
 };
 
@@ -1338,7 +1322,7 @@ void BinaryScalarFunctionZeroCheck(DataChunk &input, ExpressionState &state, Vec
 	                                                             reference<ExpressionState>(state));
 }
 
-template <class T, class OP, bool NULL_ON_ZERO>
+template <class T, class OP>
 void BinaryFloatingPointZeroCheck(DataChunk &input, ExpressionState &state, Vector &result) {
 	bool zero = false;
 	BinaryExecutor::Execute<T, T, T>(input.data[0], input.data[1], result, input.size(), [&](T left, T right) {
@@ -1346,72 +1330,53 @@ void BinaryFloatingPointZeroCheck(DataChunk &input, ExpressionState &state, Vect
 		return OP::template Operation<T, T, T>(left, right);
 	});
 	if (zero) {
-		BinaryScalarFunctionZeroCheck<T, T, T, OP, BinaryZeroCheckWrapper<NULL_ON_ZERO>>(input, state, result);
+		BinaryScalarFunctionZeroCheck<T, T, T, OP, BinaryZeroCheckWrapper>(input, state, result);
 	}
 }
 
-template <class OP, bool NULL_ON_ZERO>
+template <class OP>
 scalar_function_t GetBinaryFunctionZeroCheck(PhysicalType type) {
 	switch (type) {
 	case PhysicalType::INT8:
-		return BinaryScalarFunctionZeroCheck<int8_t, int8_t, int8_t, OP, BinaryNumericDivideWrapper<NULL_ON_ZERO>>;
+		return BinaryScalarFunctionZeroCheck<int8_t, int8_t, int8_t, OP, BinaryNumericDivideWrapper>;
 	case PhysicalType::INT16:
-		return BinaryScalarFunctionZeroCheck<int16_t, int16_t, int16_t, OP, BinaryNumericDivideWrapper<NULL_ON_ZERO>>;
+		return BinaryScalarFunctionZeroCheck<int16_t, int16_t, int16_t, OP, BinaryNumericDivideWrapper>;
 	case PhysicalType::INT32:
-		return BinaryScalarFunctionZeroCheck<int32_t, int32_t, int32_t, OP, BinaryNumericDivideWrapper<NULL_ON_ZERO>>;
+		return BinaryScalarFunctionZeroCheck<int32_t, int32_t, int32_t, OP, BinaryNumericDivideWrapper>;
 	case PhysicalType::INT64:
-		return BinaryScalarFunctionZeroCheck<int64_t, int64_t, int64_t, OP, BinaryNumericDivideWrapper<NULL_ON_ZERO>>;
+		return BinaryScalarFunctionZeroCheck<int64_t, int64_t, int64_t, OP, BinaryNumericDivideWrapper>;
 	case PhysicalType::UINT8:
-		return BinaryScalarFunctionZeroCheck<uint8_t, uint8_t, uint8_t, OP, BinaryZeroCheckWrapper<NULL_ON_ZERO>>;
+		return BinaryScalarFunctionZeroCheck<uint8_t, uint8_t, uint8_t, OP, BinaryZeroCheckWrapper>;
 	case PhysicalType::UINT16:
-		return BinaryScalarFunctionZeroCheck<uint16_t, uint16_t, uint16_t, OP, BinaryZeroCheckWrapper<NULL_ON_ZERO>>;
+		return BinaryScalarFunctionZeroCheck<uint16_t, uint16_t, uint16_t, OP, BinaryZeroCheckWrapper>;
 	case PhysicalType::UINT32:
-		return BinaryScalarFunctionZeroCheck<uint32_t, uint32_t, uint32_t, OP, BinaryZeroCheckWrapper<NULL_ON_ZERO>>;
+		return BinaryScalarFunctionZeroCheck<uint32_t, uint32_t, uint32_t, OP, BinaryZeroCheckWrapper>;
 	case PhysicalType::UINT64:
-		return BinaryScalarFunctionZeroCheck<uint64_t, uint64_t, uint64_t, OP, BinaryZeroCheckWrapper<NULL_ON_ZERO>>;
+		return BinaryScalarFunctionZeroCheck<uint64_t, uint64_t, uint64_t, OP, BinaryZeroCheckWrapper>;
 	case PhysicalType::INT128:
-		return BinaryScalarFunctionZeroCheck<hugeint_t, hugeint_t, hugeint_t, OP,
-		                                     BinaryNumericDivideHugeintWrapper<NULL_ON_ZERO>>;
+		return BinaryScalarFunctionZeroCheck<hugeint_t, hugeint_t, hugeint_t, OP, BinaryNumericDivideHugeintWrapper>;
 	case PhysicalType::UINT128:
-		return BinaryScalarFunctionZeroCheck<uhugeint_t, uhugeint_t, uhugeint_t, OP,
-		                                     BinaryZeroCheckWrapper<NULL_ON_ZERO>>;
+		return BinaryScalarFunctionZeroCheck<uhugeint_t, uhugeint_t, uhugeint_t, OP, BinaryZeroCheckWrapper>;
 	case PhysicalType::FLOAT:
-		return BinaryFloatingPointZeroCheck<float, OP, NULL_ON_ZERO>;
+		return BinaryFloatingPointZeroCheck<float, OP>;
 	case PhysicalType::DOUBLE:
-		return BinaryFloatingPointZeroCheck<double, OP, NULL_ON_ZERO>;
+		return BinaryFloatingPointZeroCheck<double, OP>;
 	default:
 		throw NotImplementedException("Unimplemented type for GetBinaryFunctionZeroCheck");
 	}
 }
 
 template <class OP>
-scalar_function_t GetBinaryFunctionZeroCheck(PhysicalType type, bool null_on_zero) {
-	if (null_on_zero) {
-		return GetBinaryFunctionZeroCheck<OP, true>(type);
-	}
-	return GetBinaryFunctionZeroCheck<OP, false>(type);
-}
-
-template <class OP>
 unique_ptr<FunctionData> BindDivisionByZero(BindScalarFunctionInput &input) {
-	auto &context = input.GetClientContext();
 	auto &bound_function = input.GetBoundFunction();
-	auto null_on_zero = !Settings::Get<ErrorOnDivisionByZeroSetting>(context);
-	bound_function.SetFunctionCallback(
-	    GetBinaryFunctionZeroCheck<OP>(bound_function.GetReturnType().InternalType(), null_on_zero));
+	bound_function.SetFunctionCallback(GetBinaryFunctionZeroCheck<OP>(bound_function.GetReturnType().InternalType()));
 	return nullptr;
 }
 
 unique_ptr<FunctionData> BindIntervalDivide(BindScalarFunctionInput &input) {
-	auto &context = input.GetClientContext();
 	auto &bound_function = input.GetBoundFunction();
-	if (!Settings::Get<ErrorOnDivisionByZeroSetting>(context)) {
-		bound_function.SetFunctionCallback(BinaryScalarFunctionZeroCheck<interval_t, double, interval_t, DivideOperator,
-		                                                                 BinaryZeroCheckWrapper<true>>);
-	} else {
-		bound_function.SetFunctionCallback(BinaryScalarFunctionZeroCheck<interval_t, double, interval_t, DivideOperator,
-		                                                                 BinaryZeroCheckWrapper<false>>);
-	}
+	bound_function.SetFunctionCallback(
+	    BinaryScalarFunctionZeroCheck<interval_t, double, interval_t, DivideOperator, BinaryZeroCheckWrapper>);
 	return nullptr;
 }
 
@@ -1423,9 +1388,7 @@ unique_ptr<FunctionData> BindBinaryFloatingPoint(BindScalarFunctionInput &input)
 	if (Settings::Get<IeeeFloatingPointOpsSetting>(context)) {
 		bound_function.SetFunctionCallback(GetScalarBinaryFunction<OP>(bound_function.GetReturnType().InternalType()));
 	} else {
-		auto null_on_zero = !Settings::Get<ErrorOnDivisionByZeroSetting>(context);
-		bound_function.SetFunctionCallback(
-		    GetBinaryFunctionZeroCheck<OP>(bound_function.GetReturnType().InternalType(), null_on_zero));
+		bound_function.SetFunctionCallback(GetBinaryFunctionZeroCheck<OP>(bound_function.GetReturnType().InternalType()));
 	}
 	return nullptr;
 }
@@ -1533,8 +1496,7 @@ static unique_ptr<FunctionData> BindDecimalModulo(BindScalarFunctionInput &input
 		bound_function.SetReturnType(LogicalType::DOUBLE);
 	}
 	auto &result_type = bound_function.GetReturnType();
-	auto null_on_zero = !Settings::Get<ErrorOnDivisionByZeroSetting>(input.GetClientContext());
-	bound_function.SetFunctionCallback(GetBinaryFunctionZeroCheck<OP>(result_type.InternalType(), null_on_zero));
+	bound_function.SetFunctionCallback(GetBinaryFunctionZeroCheck<OP>(result_type.InternalType()));
 	return std::move(bind_data);
 }
 

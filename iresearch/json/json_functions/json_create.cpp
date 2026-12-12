@@ -542,7 +542,7 @@ static TextColumn BindJSONText(JSONValueText &text, const LogicalType &type, con
 
 static JSONTexts EncodeValueTexts(JSONEncodeContext &ctx, Vector &value_v, idx_t count, ArenaAllocator &text_arena) {
 	UnifiedVectorFormat value_data;
-	value_v.ToUnifiedFormat(count, value_data);
+	value_v.ToUnifiedFormat(value_data);
 	JSONValueText value_text;
 	ValueTextFraming framing;
 	framing.null_text = JSONStringWriter::NULL_TEXT;
@@ -772,25 +772,25 @@ struct JSONMemberColumns {
 		for (idx_t m = 0; m < members.size(); m++) {
 			const auto &member = members[m];
 			if (member.scalar) {
-				member.scalar->ToUnifiedFormat(count, data[m]);
+				member.scalar->ToUnifiedFormat(data[m]);
 				columns[m] = BindJSONText(values[m], member.scalar->GetType(), data[m], framing, ctx.arena);
 			} else if (member.scalar_list) {
 				auto &list = *member.scalar_list.get_mutable();
-				list.ToUnifiedFormat(count, data[m]);
+				list.ToUnifiedFormat(data[m]);
 				auto &child = ListVector::GetChildMutable(list);
-				child.ToUnifiedFormat(ListVector::GetListSize(list), child_data[m]);
+				child.ToUnifiedFormat(child_data[m]);
 				const auto child_column = BindJSONText(values[m], child.GetType(), child_data[m], framing, ctx.arena);
 				columns[m] = lists[m].Bind(data[m], child_column, {"[", "]", ",", JSONStringWriter::NULL_TEXT});
 			} else if (member.nested) {
-				member.nested->ToUnifiedFormat(count, data[m]);
+				member.nested->ToUnifiedFormat(data[m]);
 				nested[m] = make_uniq<JSONMemberColumns>(ctx, member.members, count);
 				columns[m] = structs[m].Bind(nested[m]->columns, StructShape(data[m]));
 			} else if (member.nested_list) {
 				auto &list = *member.nested_list.get_mutable();
-				list.ToUnifiedFormat(count, data[m]);
+				list.ToUnifiedFormat(data[m]);
 				auto &child = ListVector::GetChildMutable(list);
 				const auto child_count = ListVector::GetListSize(list);
-				child.ToUnifiedFormat(child_count, child_data[m]);
+				child.ToUnifiedFormat(child_data[m]);
 				nested[m] = make_uniq<JSONMemberColumns>(ctx, member.members, child_count);
 				const auto child_column = structs[m].Bind(nested[m]->columns, StructShape(child_data[m]));
 				columns[m] = lists[m].Bind(data[m], child_column, {"[", "]", ",", JSONStringWriter::NULL_TEXT});

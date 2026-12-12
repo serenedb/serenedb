@@ -94,7 +94,7 @@ SinkResultType ClickHouseInsert::Sink(ExecutionContext &context, DataChunk &chun
 		for (idx_t c = 0; c < chunk.ColumnCount(); c++) {
 			VectorOperations::Cast(context.client, chunk.data[c], cast_chunk.data[c], chunk.size());
 		}
-		cast_chunk.SetCardinality(chunk.size());
+		cast_chunk.SetCardinalityUnsafe(chunk.size());
 		write_chunk = &cast_chunk;
 	}
 
@@ -129,7 +129,7 @@ SourceResultType ClickHouseInsert::GetDataInternal(ExecutionContext &context, Da
                                                    OperatorSourceInput &input) const {
 	auto &insert_gstate = sink_state->Cast<ClickHouseInsertGlobalState>();
 	chunk.SetChildCardinality(1);
-	chunk.SetValue(0, 0, Value::BIGINT(insert_gstate.insert_count));
+	chunk.data[0].SetValue(0, Value::BIGINT(insert_gstate.insert_count));
 	return SourceResultType::FINISHED;
 }
 

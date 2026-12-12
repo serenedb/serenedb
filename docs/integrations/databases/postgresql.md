@@ -65,6 +65,8 @@ A subscription connects with other defaults. Without `user`, it connects with th
 
 `ATTACH`, `postgres_scan` and `CREATE SUBSCRIPTION` also take a URI, such as `postgresql://postgres@localhost:5432/shop`. [The PostgreSQL documentation](https://www.postgresql.org/docs/current/libpq-connect.html#LIBPQ-CONNSTRING) describes both forms and every key.
 
+A [`postgres` secret](../../configuration/secrets_manager.md#postgres-secrets) holds these options, so that `ATTACH` and `CREATE SERVER` need no password. An `ATTACH` that a secret or a connection option such as `CONNECT_TIMEOUT` applies to needs the `key=value` form: a URI then fails with `missing "=" after "postgresql://..." in connection info string`.
+
 ## Write to PostgreSQL tables {#write-to-the-attached-database}
 
 `INSERT`, `UPDATE` and `DELETE` change the tables of an attached database on the PostgreSQL server:
@@ -174,3 +176,4 @@ While a subscription is disabled or can't connect, PostgreSQL keeps the WAL that
 - [ATTACH and DETACH](../../sql/statements/attach/index.md)
 - [CREATE SERVER](../../sql/statements/create_server/index.md)
 - [CREATE SUBSCRIPTION](../../sql/statements/create_subscription/index.md)
+- [Move PostgreSQL full-text search to SereneDB](../../get-started/migration/postgresql-full-text-search.md)

@@ -939,8 +939,8 @@ constexpr std::pair<std::string_view, VariableDescription>
         "query. Higher values improve recall at the cost of latency. A value "
         "is used as written. -1 (the default) lets the engine choose per "
         "segment: 1.3 * log10(max(LIMIT, 10)) * sqrt(lists), where lists is "
-        "the segment's rows over the index's posting size, which keeps recall "
-        "near 0.95 at any LIMIT and segment size.",
+        "the segment's rows over the index's posting size, so the lists "
+        "scanned grow with the LIMIT and the segment size.",
         [] { return duckdb::Value::INTEGER(-1); },
         PositiveOrMinusOne<"sdb_ivf_search_nprobe">,
       },

@@ -53,15 +53,15 @@ Temporary tables are session scoped, meaning that only the specific connection t
 
 They can be created using the `CREATE TEMP TABLE` or the `CREATE TEMPORARY TABLE` statement (see diagram below) and are part of the `pg_temp` schema. While discouraged, their names can overlap with the names of the regular database tables. In these cases, temporary tables take priority in name resolution and full qualification is required to refer to a regular table, e.g., `public.t1`.
 
-Temporary tables reside in memory rather than on disk, and their rows stay in memory even when memory becomes constrained.
+Temporary tables reside in memory. Rows written when `memory_limit` leaves no room for them go to the directory that `temp_directory` names.
 
-A temporary table can have [inverted indexes](../create_index/inverted.md). They are kept in memory with the table, are visible only to the session, and are dropped with the table. What a temporary table writes out of its newest rows is packed so that queries read it as fast as a table on a local disk; [`VACUUM (PACK_TABLE)`](../vacuum/index.md#packing-in-memory-tables--pack_table) packs what was written when memory was short. The text search dictionaries of its indexes come from the session's database, and dropping a dictionary that such an index uses makes queries on the index fail. Neither a temporary table nor its indexes can be placed in a [tablespace](../create_tablespace/index.md).
+A temporary table can have [inverted indexes](../create_index/inverted.md). They are kept in memory with the table, are visible only to the session, and are dropped with the table. What a temporary table writes out of its newest rows is packed so that queries read it as fast as a table on a local disk; [`VACUUM (PACK_TABLE)`](../vacuum/index.md#packing-in-memory-tables--pack_table) packs what was written when memory was short. The text search dictionaries of its indexes come from the session's database, and dropping a dictionary that such an index uses makes queries on the index and changes to the table's rows fail until the index is dropped. Neither a temporary table nor its indexes can be placed in a [tablespace](../create_tablespace/index.md).
 
 Create a temporary table from a CSV file (automatically detecting column names and types):
 
 <SqlLogicTest id="sql/statements/create_table/index/example_009" />
 
-The `temp_directory` [setting](../../../reference/settings.md) names the directory where queries spill intermediate results that do not fit in memory; it does not apply to temporary tables:
+The `temp_directory` [setting](../../../reference/settings.md) names the directory for rows of temporary tables and intermediate results of queries that do not fit in memory. By default it is `temp` in the server directory. To use another directory, set it:
 
 <SqlLogicTest id="sql/statements/create_table/index/example_010" />
 
@@ -189,10 +189,9 @@ The `[type] [GENERATED ALWAYS] AS (expr) [VIRTUAL|STORED]` syntax will create a 
 
 SereneDB can infer the type of the generated column based on the expression's return type. This allows you to leave out the type when declaring a generated column. It is possible to explicitly set a type, but insertions into the referenced columns might fail if the type cannot be cast to the type of the generated column.
 
-Generated columns come in two varieties: `VIRTUAL` and `STORED`.
-The data of virtual generated columns is not stored on disk, instead it is computed from the expression every time the column is referenced (through a select statement).
+Generated columns come in two varieties: `VIRTUAL` and `STORED`. The data of virtual generated columns is not stored on disk, instead it is computed from the expression every time the column is referenced (through a select statement).
 
-The data of stored generated columns is stored on disk and is computed every time the data of their dependencies change (through an `INSERT` / `UPDATE` / `DROP` statement).
+The data of stored generated columns is stored on disk and is computed every time the data of their dependencies change (through `INSERT`, `UPDATE`, `MERGE` or `COPY`).
 
 Both `VIRTUAL` and `STORED` are accepted; `VIRTUAL` is the default when the last field is left blank.
 

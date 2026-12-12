@@ -3,182 +3,198 @@ blurb: Timestamps represent points in time.
 redirect_from:
     - /docs/preview/sql/data_types/timestamp
     - /docs/stable/sql/data_types/timestamp
-title: "Timestamp Types: TIMESTAMP, TIMESTAMPTZ and time zones"
+title: "TIMESTAMP and TIMESTAMPTZ: time zones and casts"
 sidebar_label: Timestamp Types
-description: "Store date and time values in TIMESTAMP or TIMESTAMPTZ, from second to nanosecond precision. Convert strings with time zone names and set the session TimeZone."
+description: "TIMESTAMP holds a local date and time, TIMESTAMPTZ a moment shown in the session time zone. Cast between them, set TimeZone and pick a precision."
 split: headings
 ---
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
-import DocCallout from "@site/src/components/DocCallout";
-import useBaseUrl from "@docusaurus/useBaseUrl";
 
-Timestamps represent points in time. As such, they combine [`DATE`](../../sql/data_types/date.md) and [`TIME`](../../sql/data_types/time.md) information.
-They can be created using the type name followed by a string formatted according to the ISO 8601 format, `YYYY-MM-DD hh:mm:ss[.zzzzzzzzz][+-TT[:tt]]`, which is also the format we use in this documentation. Decimal places beyond the supported precision are ignored.
+`TIMESTAMP` holds a [date](./date.md) and a [time of day](./time.md) without a time zone. `TIMESTAMPTZ`, short for `TIMESTAMP WITH TIME ZONE`, holds a moment, and every session sees that moment in its own time zone:
 
-## Timestamp Types
+<SqlLogicTest id="sql/data_types/timestamp/overview" />
 
-| Name           | Aliases                                   | Description                                          |
-| :------------- | :---------------------------------------- | :--------------------------------------------------- |
-| `TIMESTAMP_NS` |                                           | Naive timestamp with nanosecond precision            |
-| `TIMESTAMP`    | `DATETIME`, `TIMESTAMP WITHOUT TIME ZONE` | Naive timestamp with microsecond precision           |
-| `TIMESTAMP_MS` |                                           | Naive timestamp with millisecond precision           |
-| `TIMESTAMP_S`  |                                           | Naive timestamp with second precision                |
-| `TIMESTAMPTZ`  | `TIMESTAMP WITH TIME ZONE`                | Time zone aware timestamp with microsecond precision |
-| `TIMESTAMPTZ_NS` |                                         | Time zone aware timestamp with nanosecond precision  |
+The same order shows `22:30` in Berlin and `16:30` in New York. The pickup time is the same in both sessions.
 
-<DocCallout type="attention">
-The nanosecond types `TIMESTAMP_NS` and `TIMESTAMPTZ_NS` are mapped onto the microsecond PostgreSQL type codes (`timestamp without time zone` and `timestamp with time zone`, respectively) over the binary (extended) wire protocol, so values sent that way are truncated to microsecond precision. The full nanosecond precision is preserved over the text (simple) protocol and on disk.
-</DocCallout>
+- Use `TIMESTAMPTZ` for the time when something happened, such as an order or a log entry. A column with `DEFAULT now()` gets the start time of the transaction that inserts the row.
+- Use `TIMESTAMP` for a local date and time that is the same for every reader, such as a pickup time in a shop.
 
-<SqlLogicTest id="sql/data_types/timestamp/example_001" />
+## Cast TIMESTAMPTZ to TIMESTAMP {#cast-to-timestamp}
 
-<SqlLogicTest id="sql/data_types/timestamp/example_002" />
+A cast from `TIMESTAMPTZ` to `TIMESTAMP WITHOUT TIME ZONE` gives the date and time of day in the session time zone. `AT TIME ZONE` gives them in the zone that you name:
 
-<SqlLogicTest id="sql/data_types/timestamp/example_003" />
+<SqlLogicTest id="sql/data_types/timestamp/cast_to_timestamp" />
 
-<SqlLogicTest id="sql/data_types/timestamp/example_004" />
+The result of the cast depends on the `TimeZone` setting, so the same query can return other values in another session. With `AT TIME ZONE`, the result is the same in every session.
 
-<SqlLogicTest id="sql/data_types/timestamp/example_005" />
+## Cast TIMESTAMP to TIMESTAMPTZ {#cast-to-timestamptz}
 
-<SqlLogicTest id="sql/data_types/timestamp/example_006" />
+In this direction, the value is read as a local time. The cast reads it in the session time zone, and `AT TIME ZONE` in the zone that you name:
 
-A `TIMESTAMPTZ_NS` retains nanosecond precision when rendered as text:
+<SqlLogicTest id="sql/data_types/timestamp/cast_to_timestamptz" />
 
-<SqlLogicTest id="sql/data_types/timestamp/example_009" />
+This is how local times from a file or a device become moments. If the times are text, you can add the zone before the cast: `('2024-07-16 09:00:00' || ' America/New_York')::TIMESTAMPTZ`.
 
-SereneDB distinguishes timestamps `WITHOUT TIME ZONE` and `WITH TIME ZONE` (with `TIMESTAMP WITH TIME ZONE` at microsecond precision and `TIMESTAMPTZ_NS` at nanosecond precision).
+Two more operations convert between the two types, and both use the session time zone:
 
-Despite the name, a `TIMESTAMP WITH TIME ZONE` does not store time zone information. Instead, it only stores the `INT64` number of non-leap microseconds since the Unix epoch `1970-01-01 00:00:00+00`, and thus unambiguously identifies a point in absolute time, or [_instant_](../../sql/data_types/timestamp.md#instants). The reason for the labels _time zone aware_ and `WITH TIME ZONE` is that timestamp arithmetic, [_binning_](../../sql/data_types/timestamp.md#temporal-binning), and string formatting for this type are performed in a [configured time zone](../../sql/data_types/timestamp.md#time-zone-support), which defaults to the system time zone and is just `UTC+00:00` in the examples above.
+- an `INSERT` or `UPDATE` that writes one type into a column of the other
+- a comparison between a `TIMESTAMP` and a `TIMESTAMPTZ`
 
-The corresponding `TIMESTAMP WITHOUT TIME ZONE` stores the same `INT64`, but arithmetic, binning and string formatting follow the straightforward rules of Coordinated Universal Time (UTC) without offsets or time zones. Accordingly, `TIMESTAMP`s could be interpreted as UTC timestamps, but more commonly they are used to represent _local_ observations of time recorded in an unspecified time zone, and operations on these types can be interpreted as simply manipulating tuple fields following nominal temporal logic.
-It is a common data cleaning problem to disambiguate such observations, which may also be stored in raw strings without time zone specification or UTC offsets, into unambiguous `TIMESTAMP WITH TIME ZONE` instants. One possible solution to this is to append UTC offsets to strings, followed by an explicit cast to `TIMESTAMP WITH TIME ZONE`. Alternatively, a `TIMESTAMP WITHOUT TIME ZONE` may be created first and then be combined with a time zone specification to obtain a time zone aware `TIMESTAMP WITH TIME ZONE`.
+[AT TIME ZONE](../../reference/sql/functions/date-and-time.md#at-time-zone) also has a function form, `timezone`. On the days when the clocks change, some local times don't exist and others occur twice. [Daylight saving time](../../reference/sql/functions/date-and-time.md#daylight-saving-time) describes how they are read.
 
-## Conversion between Strings and Naïve / Time Zone-Aware Timestamps
+## Timestamp types and their precision {#timestamp-types}
 
-The conversion between strings _without_ UTC offsets or IANA time zone names and `WITHOUT TIME ZONE` types is unambiguous and straightforward. The conversion between strings _with_ UTC offsets or time zone names and `WITH TIME ZONE` types is also unambiguous. A time zone name is an IANA name, such as `Europe/Berlin`, or one of the abbreviations [`pg_timezone_abbrevs`](../../compatibility/system-table-compatibility.md) lists, such as `PDT`, `CEST` or `BST`, in any case. The session's `TimeZone` does not change what an abbreviation means: with `TimeZone` set to `Asia/Kolkata`, `IST` is still `+02:00`. An abbreviation stands for one UTC offset all year: `PDT` is `-07:00`, and `PST` is `-08:00` in July too. A few, such as `MSK`, stand for their time zone (`Europe/Moscow`) instead and take its offset at that moment, summer time included: `2005-07-01 10:30 MSK` is `+04:00`, as Moscow kept summer time until 2011. `AT TIME ZONE` and `timezone` take the same names; `SET TimeZone` takes IANA names and refuses the abbreviations.
+| Type | Other names | Time zone | Precision |
+| --- | --- | --- | --- |
+| `TIMESTAMP` | `TIMESTAMP WITHOUT TIME ZONE`, `DATETIME`, `TIMESTAMP(4)` to `TIMESTAMP(6)` | No | Microseconds |
+| `TIMESTAMPTZ` | `TIMESTAMP WITH TIME ZONE` | Yes | Microseconds |
+| `TIMESTAMP_S` | `TIMESTAMP(0)` | No | Seconds |
+| `TIMESTAMP_MS` | `TIMESTAMP(1)` to `TIMESTAMP(3)` | No | Milliseconds |
+| `TIMESTAMP_NS` | `TIMESTAMP(7)` to `TIMESTAMP(9)` | No | Nanoseconds |
+| `TIMESTAMPTZ_NS` | | Yes | Nanoseconds |
 
-When strings _without_ UTC offsets or time zone names are converted to a `WITH TIME ZONE` type, the string is interpreted in the configured time zone.
-When strings with UTC offsets or time zone names are passed to a `WITHOUT TIME ZONE` type, the offsets or time zone names are ignored; a name must still be one a `TIMESTAMPTZ` accepts, written after the time with or without a space, and any other word is an error.
+<SqlLogicTest id="sql/data_types/timestamp/precision" />
 
-The time of a timestamp can be followed by `AM` or `PM`, as in `2024-01-02 02:30:00 PM`, and the timestamp by `BC` or `AD`, as in `2024-01-02 10:00:00 BC`, read as for [dates](../../sql/data_types/date.md) and [times](../../sql/data_types/time.md).
+- The nanosecond types hold values from 1677-09-21 to 2262-04-11. The other types go from the year 290309 BC to 294247.
+- Text can have more decimals than the type keeps. `TIMESTAMP_S` and `TIMESTAMP_MS` round them, and the other types cut them off. PostgreSQL always rounds.
+- A cast from a more precise type rounds the value.
+- `TIMESTAMPTZ(p)` ignores the precision `p` and keeps microseconds.
+- `typeof(column)` returns the exact type. `pg_typeof(column)` and `\d` in `psql` show all types without a time zone as `timestamp without time zone`.
 
-Finally, when `WITH TIME ZONE` and `WITHOUT TIME ZONE` types are converted to each other via explicit or implicit casts, the translation uses the configured time zone.
+### Nanoseconds in clients {#nanoseconds}
 
-To use an alternative time zone, the `timezone` function may be used:
+Clients receive the nanosecond types as PostgreSQL's `timestamp` and `timestamptz`, which have microseconds. A binary result is cut to microseconds. A text result has all nine digits, and some drivers fail to read it. A cast to `TEXT` gives every client all digits, and a cast to `TIMESTAMP` gives microseconds:
 
-<SqlLogicTest id="sql/data_types/timestamp/example_007" />
+<SqlLogicTest id="sql/data_types/timestamp/nanoseconds" />
 
-Note that `TIMESTAMP`s are displayed without time zone specification in the results, following ISO 8601 rules for local times, while time-zone aware `TIMESTAMPTZ`s are displayed with the UTC offset of the configured time zone, which is `'Europe/Berlin'` in the example. The UTC offsets of `'America/Denver'` and `'Europe/Berlin'` at all involved instants are `-07:00` and `+01:00`, respectively.
+<a id="conversion-between-strings-and-naïve--time-zone-aware-timestamps"></a>
 
-## Special Values
+## Write timestamps as text {#timestamp-text}
 
-Three special strings can be used to create timestamps:
+Write a timestamp in the form `YYYY-MM-DD hh:mm:ss` of ISO 8601. Decimals and a time zone can follow:
 
-| Input string | Description                                      |
-| :----------- | :----------------------------------------------- |
-| `epoch`      | 1970-01-01 00:00:00[+00] (Unix system time zero) |
-| `infinity`   | Later than all other timestamps                  |
-| `-infinity`  | Earlier than all other timestamps                |
+| Part | Example |
+| --- | --- |
+| Date and time of day | `2024-07-15 14:30:00`, `2024-07-15T14:30` |
+| Date alone, which means midnight | `2024-07-15` |
+| Decimals of a second | `2024-07-15 14:30:00.25` |
+| Offset from UTC | `2024-07-15 14:30:00+02`, `2024-07-15 14:30:00+05:30` |
+| `Z` for UTC | `2024-07-15T14:30:00Z` |
+| Time zone name | `2024-07-15 14:30:00 Europe/Berlin` |
+| Time zone abbreviation | `2024-07-15 14:30:00 CEST` |
+| 12-hour clock | `2024-07-15 02:30:00 PM` |
+| Era | `0044-03-15 12:00:00 BC`, `2024-07-15 12:00:00 AD` |
 
-The values `infinity` and `-infinity` are special cased and are displayed unchanged, whereas the value `epoch` is simply a notational shorthand that is converted to the corresponding timestamp value when read.
+A `TIMESTAMPTZ` applies the offset or the zone. Text without one is read as a local time in the session time zone, which is `Europe/Berlin` here:
 
-<SqlLogicTest id="sql/data_types/timestamp/example_008" />
+<SqlLogicTest id="sql/data_types/timestamp/zones_in_text" />
 
-## Functions
+A `TIMESTAMP` ignores the offset or the zone and keeps the date and time as written. Cast the text to `TIMESTAMPTZ` to apply them:
 
-See [Date and time functions](../../reference/sql/functions/date-and-time.md).
+<SqlLogicTest id="sql/data_types/timestamp/ignored_zones" />
 
-## Time Zones
+The session time zone also applies to a text constant that you compare with a `TIMESTAMPTZ` column. This query returns the orders of July 16 in Berlin:
 
-To understand time zones and the `WITH TIME ZONE` types, it helps to start with two concepts: _instants_ and _temporal binning_.
+<SqlLogicTest id="sql/data_types/timestamp/filter_by_day" />
 
-### Instants
+### Time zone abbreviations {#abbreviations}
 
-An instant is a point in absolute time, usually given as a count of some time increment from a fixed point in time (called the _epoch_). This is similar to how positions on the earth's surface are given using latitude and longitude relative to the equator and the Greenwich Meridian. In SereneDB, the fixed point is the Unix epoch `1970-01-01 00:00:00+00:00`, and the increment is in seconds, milliseconds, microseconds, or nanoseconds, depending on the specific data type.
+Abbreviations such as `CEST` and `PST` are accepted in upper and lower case. The view `pg_timezone_abbrevs` lists them with their offsets.
 
-### Temporal Binning
+- Most abbreviations have the same offset all year. `PST` is `-08:00` in July too, when clocks in California show `PDT`, which is `-07:00`. The name `America/Los_Angeles` follows daylight saving time.
+- A few, such as `MSK`, stand for a time zone and take its offset at that moment. `2005-07-01 10:30 MSK` has the offset `+04:00`, because Moscow had summer time in that year.
+- The session time zone doesn't change their meaning. `IST` is `+02:00`, the time in Israel, also when `TimeZone` is `Asia/Kolkata`.
 
-Binning is a common practice with continuous data: A range of possible values is broken up into contiguous subsets and the binning operation maps actual values to the _bin_ they fall into. _Temporal binning_ is simply applying this practice to instants; for example, by binning instants into years, months and days.
+### Errors in timestamp text {#text-errors}
 
-<img src={useBaseUrl("/images/blog/timezones/tz-instants-light.svg")}
-     alt="Time Zone Instants at the Epoch"
-     width="600"
-     className="lightmode-img"
-     />
-<img src={useBaseUrl("/images/blog/timezones/tz-instants-dark.svg")}
-     alt="Time Zone Instants at the Epoch"
-     width="600"
-     className="darkmode-img"
-     />
+Text in another form is an error. Read it with [`strptime`](../functions/dateformat.md#strptime-examples) and a format:
 
-Temporal binning rules are complex, and generally come in two sets: _time zones_ and _calendars_.
-For most tasks, the calendar will just be the widely used Gregorian calendar,
-but time zones apply locale-specific rules and can vary widely.
-For example, here is what binning for the `'America/Los_Angeles'` time zone looks like near the epoch:
+<SqlLogicTest id="sql/data_types/timestamp/text_error" />
 
-<img src={useBaseUrl("/images/blog/timezones/tz-timezone-light.svg")}
-     alt="Two Time Zones at the Epoch"
-     width="600"
-     className="lightmode-img"
-     />
-<img src={useBaseUrl("/images/blog/timezones/tz-timezone-dark.svg")}
-     alt="Two Time Zones at the Epoch"
-     width="600"
-     className="darkmode-img"
-     />
+| Value | Error |
+| --- | --- |
+| A day that doesn't exist, such as `2024-02-30 14:30:00` | `timestamp field value out of range: "2024-02-30 14:30:00"` |
+| An unknown zone in a cast to `TIMESTAMPTZ` | `Unknown TimeZone 'Berlin'!` |
+| An unknown zone in a cast to `TIMESTAMP` | `invalid timestamp field format: ...` |
+| `now`, `today` and `yesterday` | `invalid timestamp field format: ...` |
+| A number | `Unimplemented type for cast (INTEGER -> TIMESTAMP)` |
 
-The most common temporal binning problem occurs when daylight saving time changes.
-The example below contains a daylight saving time change where the "hour" bin is two hours long.
-To distinguish the two hours, another range of bins containing the offset from UTC is needed:
+PostgreSQL accepts the words `now`, `today` and `yesterday`. Use `now()` and `current_date` here. For a number in Unix time, use [`to_timestamp`](../../reference/sql/functions/date-and-time.md#convert-to-and-from-unix-time).
 
-<img src={useBaseUrl("/images/blog/timezones/tz-daylight-light.svg")}
-     alt="Two Time Zones at a Daylight Savings Time transition"
-     width="600"
-     className="lightmode-img"
-     />
-<img src={useBaseUrl("/images/blog/timezones/tz-daylight-dark.svg")}
-     alt="Two Time Zones at a Daylight Savings Time transition"
-     width="600"
-     className="darkmode-img"
-     />
+`TRY_CAST` returns `NULL` for text that the type can't read.
 
-### Time Zone Support
+## Special values: infinity and epoch {#special-values}
 
-The `TIMESTAMPTZ` type can be binned into calendar and clock bins. SereneDB implements the binning and arithmetic functions with its own time zone and calendar code, which follows the rules of the [International Components for Unicode](https://icu.unicode.org) and carries the [IANA time zone database](https://www.iana.org/time-zones) built in.
+| Text | Value |
+| --- | --- |
+| `infinity` | Later than every other timestamp |
+| `-infinity` | Earlier than every other timestamp |
+| `epoch` | 1970-01-01 00:00:00 UTC, the start of Unix time |
 
-To set the time zone, use the `SET TimeZone` command:
+`infinity` and `-infinity` print as these words. They suit an open end, such as a price that is valid until further notice. `epoch` is another way to write the date and time:
 
-<SqlLogicTest id="sql/data_types/timestamp/example_010" />
+<SqlLogicTest id="sql/data_types/timestamp/special_values" />
 
-Time binning operations for `TIMESTAMPTZ` will then be implemented using the given time zone.
+[Infinite values](../../reference/sql/functions/date-and-time.md#infinite-values) describes what functions return for them.
 
-To list the time zones you can use, query the `pg_timezone_names()` table function, as [Time Zones](./timezones.md) shows.
+<a id="time-zone-support"></a>
+<a id="settings"></a>
 
-## Calendar Support
+## Session time zone {#time-zones}
 
-SereneDB also supports non-Gregorian calendars using the `SET Calendar` command.
+The setting `TimeZone` holds the time zone of the session. It applies when a `TIMESTAMPTZ` is printed, cast or split into days and hours, and when text without an offset is read. Its default is `Etc/UTC`, whatever the time zone of the operating system is. PostgreSQL takes its default from the operating system.
 
-<SqlLogicTest id="sql/data_types/timestamp/example_012" />
+<SqlLogicTest id="sql/data_types/timestamp/set_time_zone" />
 
-Time binning operations for `TIMESTAMPTZ` will then be implemented using the given calendar.
-In this example, the `era` part will now report the Japanese imperial era number.
+`SET TimeZone` takes the name of a time zone, and [Time Zones](./timezones.md) shows how to list the names. An abbreviation such as `CEST` is an error:
 
-A list of available calendars can be pulled from the `icu_calendar_names()` table function:
+<SqlLogicTest id="sql/data_types/timestamp/set_time_zone_error" />
 
-<SqlLogicTest id="sql/data_types/timestamp/example_013" />
+[SET TIME ZONE](../statements/set/index.md#time-zone) also takes a fixed offset. To set the time zone for more than one session:
 
-## Settings
+- `ALTER ROLE app SET TimeZone = 'Europe/Berlin'` sets it for the sessions of a role.
+- `ALTER DATABASE shop SET TimeZone = 'Europe/Berlin'` sets it for the sessions in a database.
+- The environment variable `PGTZ` sets it for the sessions that `psql` opens.
+- `SET GLOBAL TimeZone = 'Europe/Berlin'`, run by a superuser, changes the default for all sessions until the server restarts.
 
-When the server starts, `TimeZone` is the zone the `TZ` environment variable names, otherwise the zone `/etc/localtime` points at, otherwise `UTC`, and `Calendar` is `gregorian`.
-They can be queried from the `sdb_settings()` table function:
+The server comes with the time zone rules of the [IANA database](https://www.iana.org/time-zones), so it needs no time zone files from the operating system.
 
-<SqlLogicTest id="sql/data_types/timestamp/example_014" />
+### What a TIMESTAMPTZ stores {#instants}
 
-<SqlLogicTest id="sql/data_types/timestamp/example_015" />
+A `TIMESTAMPTZ` stores how much time has passed since 1970-01-01 00:00:00 UTC. It doesn't store a time zone. An offset in the text is applied when the value is read, and the offset in the output is that of the session time zone. So two texts with different offsets can give the same value:
 
-| name     | value     | description          | input_type |
-| -------- | --------- | -------------------- | ---------- |
-| Calendar | gregorian | The current calendar | VARCHAR    |
+<SqlLogicTest id="sql/data_types/timestamp/same_moment" />
 
-Tip: If you find that your binning operations are not behaving as you expect, check the `TimeZone` and `Calendar` values and adjust them if needed.
+To show an order in the time zone of the customer, store the name of that zone in a column of its own and use it with `AT TIME ZONE`.
+
+### Days and hours in a time zone {#temporal-binning}
+
+The day, month and hour of a moment depend on the time zone. In Berlin, the two orders are from different days. In New York, both are from July 15:
+
+<SqlLogicTest id="sql/data_types/timestamp/orders_per_day" />
+
+When daylight saving time ends, one hour occurs twice. In Berlin, the clocks went back from 03:00 to 02:00 on October 27, 2024. `EXTRACT` returns `2` for both of these hours, and the offset in the output tells them apart:
+
+<SqlLogicTest id="sql/data_types/timestamp/repeated_hour" />
+
+To count rows by hour, group by `time_bucket(INTERVAL '1 hour', moment)`. It gives each of the two hours a group of its own.
+
+## Calendars {#calendar-support}
+
+The setting `Calendar` selects the calendar that `EXTRACT` and `date_trunc` use for a `TIMESTAMPTZ`. Its default is `gregorian`, and only a superuser can change it. With `japanese`, the era is the number of the imperial era, and the year is the year in that era:
+
+<SqlLogicTest id="sql/data_types/timestamp/calendar" />
+
+The function `icu_calendar_names()` lists the calendars, such as `buddhist`, `hebrew` and `islamic`.
+
+- If the months of a calendar differ from the Gregorian months, a `TIMESTAMPTZ` also prints in that calendar. With `islamic`, July 15, 2024 is `1446-01-10`.
+- In a calendar with 13 months, such as `hebrew`, adding an interval fails with `INTERVALs do not work with 13 month calendars. Try using DATE_DIFF instead.`
+
+If a query returns an unexpected day, hour or year, check the two settings:
+
+<SqlLogicTest id="sql/data_types/timestamp/settings" />
+
+## Functions on timestamps {#functions}
+
+[Date and time functions](../../reference/sql/functions/date-and-time.md) covers the current time, `date_trunc`, `EXTRACT` and the arithmetic with intervals. [Date format functions](../functions/dateformat.md) turn timestamps into text and back.

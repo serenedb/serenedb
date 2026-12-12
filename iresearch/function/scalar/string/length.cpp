@@ -191,8 +191,8 @@ void ListLengthBinaryFunction(DataChunk &args, ExpressionState &, Vector &result
 	auto count = args.size();
 
 	UnifiedVectorFormat input_data, dim_data;
-	input.ToUnifiedFormat(count, input_data);
-	dim_vec.ToUnifiedFormat(count, dim_data);
+	input.ToUnifiedFormat(input_data);
+	dim_vec.ToUnifiedFormat(dim_data);
 
 	auto *result_data = FlatVector::GetDataMutable<int64_t>(result);
 	auto &result_validity = FlatVector::ValidityMutable(result);
@@ -223,13 +223,13 @@ void ListLengthBinaryFunction(DataChunk &args, ExpressionState &, Vector &result
 				break;
 			}
 			// Descend into the first element of this list
-			auto &child = ListVector::GetEntry(*current_vec);
+			auto &child = ListVector::GetChildMutable(*current_vec);
 			if (child.GetType().id() != LogicalTypeId::LIST) {
 				valid = false;
 				break;
 			}
 			UnifiedVectorFormat child_data;
-			child.ToUnifiedFormat(ListVector::GetListSize(*current_vec), child_data);
+			child.ToUnifiedFormat(child_data);
 			auto child_idx = child_data.sel->get_index(entry.offset);
 			if (!child_data.validity.RowIsValid(child_idx)) {
 				valid = false;

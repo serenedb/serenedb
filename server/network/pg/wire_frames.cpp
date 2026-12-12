@@ -45,6 +45,7 @@ namespace sdb::network::pg {
 namespace {
 
 constexpr std::string_view kNull{"\0", 1};
+constexpr std::string_view kEscapedNul{"\\x00"};
 
 // Backend frame layout: [type:1][length:int32][body]. The int32 length counts
 // itself plus the body but never the type tag, so a length backpatch is
@@ -80,14 +81,16 @@ bool HasNul(std::string_view value) {
 }
 
 void WriteEscaped(message::Writer& w, std::string_view value) {
-  auto* out = w.Alloc(value.size() + 3 * absl::c_count(value, '\0'));
-  for (const char c : value) {
-    if (c) {
-      *out++ = c;
-    } else {
-      out = absl::c_copy(std::string_view{"\\x00"}, out);
+  w.Write(kEscapedNul.size() * value.size(), [&](uint8_t* begin) {
+    auto* out = begin;
+    for (auto nul = value.find('\0'); nul != std::string_view::npos;
+         nul = value.find('\0')) {
+      out = absl::c_copy(value.substr(0, nul), out);
+      out = absl::c_copy(kEscapedNul, out);
+      value.remove_prefix(nul + 1);
     }
-  }
+    return static_cast<size_t>(absl::c_copy(value, out) - begin);
+  });
 }
 
 IRS_FORCE_INLINE void WriteCString(message::Writer& w, std::string_view value) {

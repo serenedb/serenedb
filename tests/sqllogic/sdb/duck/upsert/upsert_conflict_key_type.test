@@ -366,7 +366,7 @@ SELECT * FROM t6
 ----
 ok	1
 
-# a composite key of an INTEGER and an ENUM casts the INTEGER part only
+# a composite key of an INTEGER and an ENUM
 statement ok
 CREATE TABLE t6b (a INTEGER, k mood, n INTEGER, PRIMARY KEY (a, k));
 
@@ -393,8 +393,23 @@ INSERT INTO t7 VALUES (NULL) ON CONFLICT DO NOTHING;
 statement ok
 INSERT INTO t7 SELECT NULL ON CONFLICT DO NOTHING;
 
+statement ok
+INSERT INTO t7 SELECT NULL ON CONFLICT (k) DO UPDATE SET k = excluded.k;
+
 query
 SELECT count(*) FROM t7
+----
+3
+
+# an aggregate state, a type whose alias no lookup by name finds
+statement ok
+CREATE TABLE t7b AS SELECT 1 AS k, sum(1) EXPORT_STATE AS s;
+
+statement ok
+ALTER TABLE t7b ADD PRIMARY KEY (k);
+
+query
+INSERT INTO t7b SELECT k, s FROM t7b ON CONFLICT DO UPDATE SET k = 2 WHERE excluded.s IS NOT NULL RETURNING k;
 ----
 2
 

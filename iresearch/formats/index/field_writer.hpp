@@ -187,7 +187,7 @@ class FieldWriter final : public FieldSink {
     std::vector<DictPart::Block> pending;
     uint32_t last_entry = 0;
     DictPart* part = nullptr;
-    OffsetShift shift;
+    PostingsBases shift;
     size_t stream = 0;
     uint64_t copied = 0;
     size_t block = 0;

@@ -253,7 +253,8 @@ void RecordRun::Commit(const PostingMeta& meta, const Stats& staged) {
   _stats = s;
 }
 
-void RecordRun::Rebase(const OffsetShift& shift) noexcept {
+void RecordRun::Rebase(const PostingsBases& shift) noexcept {
+  SDB_ASSERT(!IsSubsetOf(IndexFeatures::Vec, _features));
   auto& s = _stats;
   if (s.multis != 0) {
     s.starts.min += shift.doc;
@@ -262,18 +263,10 @@ void RecordRun::Rebase(const OffsetShift& shift) noexcept {
       start += shift.doc;
     }
   }
-  if (IsSubsetOf(IndexFeatures::Pos, _features)) {
-    if (s.count != 0) {
-      s.pos_start += shift.pos;
-      if (IsSubsetOf(IndexFeatures::Offs, _features)) {
-        s.pay_start += shift.pay;
-      }
-    }
-  } else if (IsSubsetOf(IndexFeatures::Vec, _features) && s.count != 0) {
-    s.vec_starts.min += shift.pay;
-    s.vec_starts.max += shift.pay;
-    for (auto& start : _vec_starts) {
-      start += shift.pay;
+  if (IsSubsetOf(IndexFeatures::Pos, _features) && s.count != 0) {
+    s.pos_start += shift.pos;
+    if (IsSubsetOf(IndexFeatures::Offs, _features)) {
+      s.pay_start += shift.pay;
     }
   }
 }

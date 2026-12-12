@@ -72,8 +72,8 @@ DictPart::DictPart(const FlushState& state, const BasicTermReader& terms,
   _pw.Prepare(state);
   _pw.SetTermPayloadWriter(nullptr);
   _pw.BeginField(_props);
-  _assembler.StartRun(_props.index_features);
-  _assembler.StartField(fsst, width);
+  _assembler.records.Start(_props.index_features);
+  _assembler.encoder.StartField(fsst, width);
   AppendOrdinal(_key_prefix, ordinal, ordinal_bytes);
   _cursor = {.terms = terms.iterator(), .features = _props.index_features};
   SDB_ASSERT(_cursor.terms);
@@ -124,10 +124,10 @@ void DictPart::AddTerm(bytes_view term, const PostingMeta& meta) {
   shifted.pos_start += kPartBase;
   shifted.pay_start += kPartBase;
   const bool owns = !_first || _totals.terms > 1;
-  if (!_assembler.Append(_key_prefix, term, shifted, owns)) {
+  if (!AppendTerm(_assembler, _key_prefix, term, shifted, owns)) {
     Cut();
     [[maybe_unused]] const bool appended =
-      _assembler.Append(_key_prefix, term, shifted, owns);
+      AppendTerm(_assembler, _key_prefix, term, shifted, owns);
     SDB_ASSERT(appended);
   }
 }
@@ -140,11 +140,11 @@ uint64_t DictPart::RetainedBytes() const noexcept {
 }
 
 void DictPart::Cut() {
-  if (_assembler.Empty()) {
+  if (_assembler.encoder.Empty()) {
     return;
   }
-  _assembler.Seal([&](BlockBuilder& block, BlockRecords& records, uint64_t size,
-                      uint64_t records_bytes) {
+  SealBlock(_assembler, [&](BlockBuilder& block, BlockRecords& records,
+                            uint64_t size, uint64_t records_bytes) {
     _blocks.push_back({
       .keys = std::exchange(block, {}),
       .records = std::exchange(records, {}),
@@ -161,8 +161,8 @@ void DictPart::Finish() {
   _totals.total_freq = _cursor.total_freq;
   _totals.docs_sum = _cursor.docs_sum;
   _totals.has_score_bounds = stats.has_score_bounds;
-  _totals.fsst_used = _assembler.FsstUsed();
-  _assembler.EndField();
+  _totals.fsst_used = _assembler.encoder.FsstUsed();
+  _assembler.encoder.EndField();
   _pw.SealGroups();
   _sizes = _pw.Bases();
   _pw.End();

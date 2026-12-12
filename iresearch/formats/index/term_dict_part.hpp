@@ -111,7 +111,6 @@ class DictPart {
   const Totals& Stats() const noexcept { return _totals; }
   bytes_view Min() const noexcept { return _min; }
   const PostingMeta& Single() const noexcept { return _single; }
-  const PostingsWriter& Postings() const noexcept { return _pw; }
   const PostingsInputs& Inputs() const noexcept { return _inputs; }
   const PostingsBases& Sizes() const noexcept { return _sizes; }
   uint64_t RetainedBytes() const noexcept;

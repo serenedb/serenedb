@@ -64,7 +64,7 @@ uint64_t ColumnBytes(uint64_t count, const Shape& shape) noexcept {
   return count * (uint64_t{shape.lcp_width} + shape.len_width);
 }
 
-bool Packed(uint64_t count, const Shape& shape) noexcept {
+bool UsePacked(uint64_t count, const Shape& shape) noexcept {
   return HeaderBytes(count, shape) <= ColumnBytes(count, shape);
 }
 
@@ -435,8 +435,10 @@ void WriteHead(duckdb::WriteStream& out, const BlockBuilder& block, size_t size,
   out.WriteData(block.keys.data() + ordinal.size(), size - ordinal.size());
 }
 
-void Serialize(const BlockBuilder& block, const BlockRecords& records,
-               duckdb::WriteStream& out, bytes_view ordinal) {
+}  // namespace
+
+void SerializeBlock(const BlockBuilder& block, const BlockRecords& records,
+                    duckdb::WriteStream& out, bytes_view ordinal) {
   const auto count = static_cast<uint32_t>(block.ends.size());
   out.Write<byte_type>(static_cast<byte_type>(block.kind));
   out.WriteVarint<uint32_t>(count);
@@ -445,7 +447,7 @@ void Serialize(const BlockBuilder& block, const BlockRecords& records,
     const auto& columns = block.columns;
     SDB_ASSERT(count <= std::numeric_limits<uint16_t>::max());
     const auto shape = ShapeOf(columns);
-    const bool packed = Packed(count, shape);
+    const bool packed = UsePacked(count, shape);
     const uint32_t len_bits = LenBits(columns.misfits);
     const uint32_t skip = block.head_skip;
     const auto restarts = std::span{columns.restarts};
@@ -514,13 +516,6 @@ void Serialize(const BlockBuilder& block, const BlockRecords& records,
   for (uint32_t i = 0; i != kSlack; ++i) {
     out.Write<byte_type>(0);
   }
-}
-
-}  // namespace
-
-void SerializeBlock(const BlockBuilder& block, const BlockRecords& records,
-                    duckdb::WriteStream& out, bytes_view ordinal) {
-  Serialize(block, records, out, ordinal);
 }
 
 void FsstEncoderDelete::operator()(

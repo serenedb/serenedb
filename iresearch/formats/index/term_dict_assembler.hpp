@@ -21,9 +21,7 @@
 #pragma once
 
 #include <cstdint>
-#include <string>
 
-#include "iresearch/formats/basic_term_reader.hpp"
 #include "iresearch/formats/index/term_dict_block_writer.hpp"
 #include "iresearch/formats/index/term_dict_records.hpp"
 #include "iresearch/formats/posting/writer.hpp"
@@ -82,57 +80,31 @@ struct TermCursor {
   uint64_t docs_sum = 0;
 };
 
-class BlockAssembler {
- public:
-  void StartField(const BasicTermReader& reader, uint32_t width) noexcept {
-    _encoder.StartField(reader, width);
-  }
-  void StartField(const DictFsst& fsst, uint32_t width) noexcept {
-    _encoder.StartField(fsst, width);
-  }
-  std::string TakeFsstTable() noexcept { return _encoder.TakeFsstTable(); }
-  bool FsstUsed() const noexcept { return _encoder.FsstUsed(); }
-  void EndField() noexcept { _encoder.EndField(); }
-
-  void StartRun(IndexFeatures features) noexcept { _records.Start(features); }
-  void CloseRun() { _records.Close(); }
-
-  bool Empty() const noexcept { return _encoder.Empty(); }
-  uint32_t Count() const noexcept { return _encoder.Count(); }
-  bytes_view Key(uint32_t entry) const noexcept { return _encoder.Key(entry); }
-  bool Coded() const noexcept { return _encoder.Coded(); }
-  uint64_t RecordBytes() const noexcept { return _records.Bytes(); }
-
-  bool Append(bytes_view prefix, bytes_view term, const PostingMeta& meta,
-              bool owns) {
-    auto& run = _records.Open();
-    const auto staged = run.Stage(meta);
-    const uint64_t records = _records.Bytes() + run.SizeOf(staged);
-    if (!_encoder.Append(prefix, term, records, owns)) {
-      return false;
-    }
-    run.Commit(meta, staged);
-    return true;
-  }
-
-  template<typename Sink>
-  void Seal(Sink&& sink) {
-    _records.Close();
-    const uint64_t records = _records.Bytes();
-    const uint64_t size = _encoder.Seal(records);
-    sink(_encoder.Block(), _records, size, records);
-    _encoder.Reset();
-    _records.Restart();
-  }
-
-  void Clear() noexcept {
-    _encoder.Reset();
-    _records.Clear();
-  }
-
- private:
-  BlockEncoder _encoder;
-  BlockRecords _records;
+struct BlockAssembler {
+  BlockEncoder encoder;
+  BlockRecords records;
 };
+
+inline bool AppendTerm(BlockAssembler& assembler, bytes_view prefix,
+                       bytes_view term, const PostingMeta& meta, bool owns) {
+  auto& run = assembler.records.Open();
+  const auto staged = run.Stage(meta);
+  const uint64_t records = assembler.records.Bytes() + run.SizeOf(staged);
+  if (!assembler.encoder.Append(prefix, term, records, owns)) {
+    return false;
+  }
+  run.Commit(meta, staged);
+  return true;
+}
+
+template<typename Sink>
+void SealBlock(BlockAssembler& assembler, Sink&& sink) {
+  assembler.records.Close();
+  const uint64_t records = assembler.records.Bytes();
+  const uint64_t size = assembler.encoder.Seal(records);
+  sink(assembler.encoder.Block(), assembler.records, size, records);
+  assembler.encoder.Reset();
+  assembler.records.Restart();
+}
 
 }  // namespace irs::term_dict

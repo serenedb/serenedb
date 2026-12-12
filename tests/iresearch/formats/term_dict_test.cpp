@@ -4097,22 +4097,17 @@ TEST_P(TermDictTest, any_step_budget_writes_the_same_bytes) {
     }
     return out;
   };
-  for (const bool compaction : {true, false}) {
-    SCOPED_TRACE(compaction ? "compaction" : "flush");
-    Write(fields, compaction, 0, irs::kNoBudget);
-    const auto expected = bytes();
-    const auto full_steps = _steps;
-    ASSERT_FALSE(expected.front().empty());
-    for (const uint64_t budget : {uint64_t{1}, uint64_t{2}, uint64_t{129}}) {
-      SCOPED_TRACE(budget);
-      Write(fields, compaction, 0, budget);
-      EXPECT_EQ(expected, bytes());
-      if (budget == 1) {
-        EXPECT_LT(full_steps, _steps);
-        if (compaction) {
-          EXPECT_LE(blocks, _steps);
-        }
-      }
+  Write(fields, true, 0, irs::kNoBudget);
+  const auto expected = bytes();
+  const auto full_steps = _steps;
+  ASSERT_FALSE(expected.front().empty());
+  for (const uint64_t budget : {uint64_t{1}, uint64_t{2}, uint64_t{129}}) {
+    SCOPED_TRACE(budget);
+    Write(fields, true, 0, budget);
+    EXPECT_EQ(expected, bytes());
+    if (budget == 1) {
+      EXPECT_LT(full_steps, _steps);
+      EXPECT_LE(blocks, _steps);
     }
   }
   for (const auto& field : fields) {

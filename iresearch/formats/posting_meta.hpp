@@ -29,7 +29,7 @@
 
 namespace irs {
 
-struct PostingBases {
+struct PostingsBases {
   uint64_t doc = 0;
   uint64_t pos = 0;
   uint64_t pay = 0;

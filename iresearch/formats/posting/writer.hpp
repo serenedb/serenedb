@@ -172,12 +172,6 @@ struct DocTee {
 
 inline constexpr uint64_t kNoBudget = std::numeric_limits<uint64_t>::max();
 
-struct PostingsBases {
-  uint64_t doc = 0;
-  uint64_t pos = 0;
-  uint64_t pay = 0;
-};
-
 class PostingsWriter final {
  public:
   static constexpr std::string_view kDocExt = "doc";

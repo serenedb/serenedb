@@ -481,9 +481,9 @@ void FieldWriter::BeginTerms(DictRef dict, const BasicTermReader& reader) {
   const auto props = reader.properties();
   _pw.SetTermPayloadWriter(reader.PayloadWriter());
   _pw.BeginField(props);
-  _assembler.StartRun(props.index_features);
+  _assembler.records.Start(props.index_features);
   _width = reader.key_width <= kMaxStride ? reader.key_width : 0;
-  _assembler.StartField(reader, _width);
+  _assembler.encoder.StartField(reader, _width);
   _index.Reset(GatesTerms(_dict.member, _width));
   if (IsSubsetOf(IndexFeatures::Ranges, props.index_features) && _width != 0) {
     SDB_ASSERT(!IsSubsetOf(IndexFeatures::Pos, props.index_features));
@@ -522,31 +522,26 @@ bool FieldWriter::StepTerms(uint64_t& budget) {
   constexpr size_t kTermBatch = 128;
   bytes_view term_batch[kTermBatch];
   PostingRows posting_batch[kTermBatch];
-  while (budget != 0) {
-    const size_t n = cursor.terms->NextTermsWithPostings(
-      term_batch, posting_batch, cursor.features);
-    if (n == 0) {
-      EndTerms();
-      return true;
-    }
+  while (const size_t n = cursor.terms->NextTermsWithPostings(
+           term_batch, posting_batch, cursor.features)) {
     for (size_t i = 0; i != n; ++i) {
       PostingMeta meta;
       _pw.WritePostings(posting_batch[i], meta, cursor.tee);
-      budget -= std::min<uint64_t>(budget, uint64_t{meta.docs_count} + 1);
       cursor.Consume(term_batch[i], meta, add);
     }
   }
-  return false;
+  EndTerms();
+  return true;
 }
 
 void FieldWriter::EndTerms() {
   EndField(_job.reader->id(), _job.props, _job.cursor.total_freq,
            _job.cursor.docs_sum);
   _job = {};
-  if (_assembler.Coded()) {
+  if (_assembler.encoder.Coded()) {
     Cut();
   }
-  _assembler.CloseRun();
+  _assembler.records.Close();
   if (_ranges.Active() && _ranges.Height() != 0) {
     auto& head = _heads.back();
     SDB_ASSERT(head.term_count > 1 && head.levels.empty());
@@ -577,7 +572,7 @@ void FieldWriter::BeginLevel() {
   _terms = 0;
   _first_block = kNoBlock;
   _index.Reset(GatesTerms(_dict.member, _width));
-  _assembler.StartRun(_heads.back().features);
+  _assembler.records.Start(_heads.back().features);
 }
 
 bool FieldWriter::StepLevels(uint64_t& budget) {
@@ -601,7 +596,7 @@ bool FieldWriter::StepLevels(uint64_t& budget) {
     dict.width = head.width;
     dict.min = _min;
     EndKeyed(dict);
-    _assembler.CloseRun();
+    _assembler.records.Close();
     if (++_levels.level == _ranges.Height()) {
       _levels = {};
       ResetField();
@@ -641,41 +636,41 @@ void FieldWriter::Commit(bytes_view term, const PostingMeta& meta) {
   }
   if (_first_block == kNoBlock) {
     _first_block = _blocks;
-    _first_entry = _assembler.Count() - 1;
-    _first_record = static_cast<uint32_t>(_assembler.RecordBytes());
+    _first_entry = _assembler.encoder.Count() - 1;
+    _first_record = static_cast<uint32_t>(_assembler.records.Bytes());
   }
 }
 
 bool FieldWriter::Append(bytes_view term, const PostingMeta& meta) {
-  return _assembler.Append(_key_prefix, term, meta, OwnsBlock());
+  return AppendTerm(_assembler, _key_prefix, term, meta, OwnsBlock());
 }
 
 void FieldWriter::FeedIndex() {
   const auto prefix = _key_prefix.size();
   const auto first = _first_block == _blocks ? _first_entry : 0;
-  _index.Add(_assembler.Count() - first, [&](uint32_t i) {
-    return _assembler.Key(first + i).substr(prefix);
+  _index.Add(_assembler.encoder.Count() - first, [&](uint32_t i) {
+    return _assembler.encoder.Key(first + i).substr(prefix);
   });
 }
 
 void FieldWriter::Cut() {
-  if (_assembler.Empty()) {
+  if (_assembler.encoder.Empty()) {
     return;
   }
-  const auto first = _assembler.Key(0);
+  const auto first = _assembler.encoder.Key(0);
   if (_blocks != 0) {
     _separators.arena.append(
       first.substr(0, CommonPrefixLength(bytes_view{_last}, first) + 1));
     _separators.offsets.push_back(
       static_cast<uint32_t>(_separators.arena.size()));
   }
-  _last.assign(_assembler.Key(_assembler.Count() - 1));
-  _assembler.Seal(
-    [&](BlockBuilder& block, BlockRecords& records, uint64_t size, uint64_t) {
-      WriteBlock(size, [&](duckdb::WriteStream& out) {
-        SerializeBlock(block, records, out, {});
-      });
+  _last.assign(_assembler.encoder.Key(_assembler.encoder.Count() - 1));
+  SealBlock(_assembler, [&](BlockBuilder& block, BlockRecords& records,
+                            uint64_t size, uint64_t) {
+    WriteBlock(size, [&](duckdb::WriteStream& out) {
+      SerializeBlock(block, records, out, {});
     });
+  });
 }
 
 void FieldWriter::WriteBlock(
@@ -735,13 +730,13 @@ void FieldWriter::EndField(field_id id, const FieldProperties& props,
     head.record.size = record.Size();
     return;
   }
-  head.fsst_table = _assembler.TakeFsstTable();
+  head.fsst_table = _assembler.encoder.TakeFsstTable();
   EndKeyed(head);
 }
 
 void FieldWriter::EndKeyed(FieldHead& head) {
-  const uint32_t last = _assembler.Count() - 1;
-  head.max = _assembler.Key(last).substr(_key_prefix.size());
+  const uint32_t last = _assembler.encoder.Count() - 1;
+  head.max = _assembler.encoder.Key(last).substr(_key_prefix.size());
   head.first_block = _first_block;
   head.first_entry = _first_entry;
   head.first_record = _first_record;
@@ -758,7 +753,7 @@ void FieldWriter::ResetField() noexcept {
   _min.clear();
   _terms = 0;
   _first_block = kNoBlock;
-  _assembler.EndField();
+  _assembler.encoder.EndField();
 }
 
 void FieldWriter::Reset() noexcept {
@@ -773,7 +768,8 @@ void FieldWriter::Reset() noexcept {
   _split = {};
   _indexes = {};
   ResetField();
-  _assembler.Clear();
+  _assembler.encoder.Reset();
+  _assembler.records.Clear();
   _spans.clear();
   _heads.clear();
   _last.clear();

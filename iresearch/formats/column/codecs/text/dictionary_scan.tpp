@@ -365,26 +365,47 @@ class FilterVerdicts {
       }
       return kept;
     }
-    idx_t i = 0;
-    U32x8 first{};
-    for (; i + 8 <= count; i += 8, first += 8) {
-      uint8_t accepts = 0;
+    const auto accepts_of = [&](idx_t at) {
       if constexpr (std::is_invocable_v<Accepted, U32x8>) {
         U32x8 eight;
-        std::memcpy(&eight, code_of + i, sizeof(eight));
-        accepts = std::bit_cast<uint8_t>(
+        std::memcpy(&eight, code_of + at, sizeof(eight));
+        return std::bit_cast<uint8_t>(
           __builtin_convertvector(accepted(eight), Bools8));
       } else {
+        uint8_t accepts = 0;
         for (uint32_t lane = 0; lane < 8; ++lane) {
-          accepts |= static_cast<uint8_t>(accepted(code_of[i + lane]) << lane);
+          accepts |= static_cast<uint8_t>(accepted(code_of[at + lane]) << lane);
         }
+        return accepts;
       }
+    };
+    const auto keep_eight = [&](idx_t at, uint8_t accepts) {
       U8x8 lanes;
       std::memcpy(&lanes, duckdb::SET_BIT_POSITIONS[accepts].data(),
                   sizeof(lanes));
-      const U32x8 kept_eight = first + __builtin_convertvector(lanes, U32x8);
+      const U32x8 kept_eight = (U32x8{} + static_cast<uint32_t>(at)) +
+                               __builtin_convertvector(lanes, U32x8);
       std::memcpy(kept_rows + kept, &kept_eight, sizeof(kept_eight));
       kept += std::popcount(accepts);
+    };
+    idx_t i = 0;
+    for (; i + 32 <= count; i += 32) {
+      const uint32_t accepts =
+        uint32_t{accepts_of(i)} | uint32_t{accepts_of(i + 8)} << 8 |
+        uint32_t{accepts_of(i + 16)} << 16 | uint32_t{accepts_of(i + 24)} << 24;
+      if (std::popcount(accepts) <= 8) {
+        for (auto bits = accepts; bits != 0; bits &= bits - 1) {
+          kept_rows[kept++] =
+            static_cast<duckdb::sel_t>(i + std::countr_zero(bits));
+        }
+      } else {
+        for (idx_t k = 0; k < 32; k += 8) {
+          keep_eight(i + k, static_cast<uint8_t>(accepts >> k));
+        }
+      }
+    }
+    for (; i + 8 <= count; i += 8) {
+      keep_eight(i, accepts_of(i));
     }
     for (; i < count; ++i) {
       kept_rows[kept] = static_cast<duckdb::sel_t>(i);

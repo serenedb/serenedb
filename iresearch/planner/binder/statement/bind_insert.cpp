@@ -537,11 +537,11 @@ static bool ReadsOnly(const ParsedExpression &expr, TableCatalogEntry &table, co
 static unique_ptr<ParsedExpression> ProposedValue(const ColumnDefinition &column, bool key) {
 	unique_ptr<ParsedExpression> value = make_uniq<ColumnRefExpression>(column.Name(), "excluded");
 	auto &type = column.Type();
-	if (!TypeExpression::CanRepresent(type) || type.HasAlias() || type.id() == LogicalTypeId::ENUM) {
+	if (!TypeExpression::CanRepresent(type)) {
 		return value;
 	}
-	value = make_uniq<CastExpression>(type, std::move(value));
-	if (type.id() != LogicalTypeId::VARCHAR) {
+	value = make_uniq<CastExpression>(TypeExpression::Bound(type), std::move(value));
+	if (type.id() != LogicalTypeId::VARCHAR || type.HasAlias()) {
 		return value;
 	}
 	auto collation = StringType::GetCollation(type);

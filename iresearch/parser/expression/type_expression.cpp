@@ -358,6 +358,12 @@ unique_ptr<TypeExpression> TypeExpression::FromLogicalType(const LogicalType &ty
 	return make_uniq<TypeExpression>(Identifier(name), std::move(children));
 }
 
+unique_ptr<TypeExpression> TypeExpression::Bound(const LogicalType &type) {
+	auto result = FromLogicalType(type);
+	result->bound_type = type;
+	return result;
+}
+
 void TypeExpression::Verify() const {
 	D_ASSERT(!qualified_name.Name().empty());
 }

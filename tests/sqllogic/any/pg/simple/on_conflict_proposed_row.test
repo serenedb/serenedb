@@ -46,6 +46,52 @@ k	v	d	t
 
 
 statement ok
+CREATE TABLE ocp_money (k MONEY PRIMARY KEY, m MONEY);
+
+
+statement ok
+INSERT INTO ocp_money VALUES (1.24, 0);
+
+
+query
+INSERT INTO ocp_money SELECT 1.239, 1.239 ON CONFLICT (k) DO UPDATE SET m = excluded.m * 10 RETURNING *;
+----
+k	m
+$1.24	$12.40
+
+
+statement ok
+DROP TABLE ocp_money;
+
+
+statement ok
+CREATE TYPE ocp_mood AS ENUM ('sad', 'ok');
+
+
+statement ok
+CREATE TABLE ocp_enum (k INT PRIMARY KEY, e ocp_mood);
+
+
+statement ok
+INSERT INTO ocp_enum VALUES (1, 'sad');
+
+
+query
+INSERT INTO ocp_enum SELECT 1, 'ok' ON CONFLICT (k) DO UPDATE SET e = excluded.e WHERE excluded.e > 'sad' RETURNING *;
+----
+k	e
+1	ok
+
+
+statement ok
+DROP TABLE ocp_enum;
+
+
+statement ok
+DROP TYPE ocp_mood;
+
+
+statement ok
 CREATE TABLE excluded (k INT PRIMARY KEY, v INT);
 
 

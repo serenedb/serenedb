@@ -29,6 +29,7 @@ public:
 	//! parameterised built-in is written out with its parameters, and a type that carries an alias (a
 	//! user-defined type) is named by that alias. Throws for types that have no SQL spelling.
 	DUCKDB_API static unique_ptr<TypeExpression> FromLogicalType(const LogicalType &type);
+	DUCKDB_API static unique_ptr<TypeExpression> Bound(const LogicalType &type);
 	//! Whether the type ID has a SQL spelling
 	DUCKDB_API static bool IsSQLType(LogicalTypeId id);
 	//! Whether the complete type can be written as a SQL type expression

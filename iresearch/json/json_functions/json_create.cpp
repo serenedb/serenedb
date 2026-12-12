@@ -1049,7 +1049,6 @@ static JSONTexts EncodeValues(JSONEncodeContext &ctx, Vector &value_v, idx_t cou
 		return EncodeTimestampsTZ(ctx, value_v, count, text_arena);
 	case LogicalTypeId::BIT:
 	case LogicalTypeId::BLOB:
-	case LogicalTypeId::LEGACY_AGGREGATE_STATE:
 	case LogicalTypeId::ENUM:
 		return EncodeCastStrings(ctx, value_v, count, text_arena);
 	case LogicalTypeId::GEOMETRY:

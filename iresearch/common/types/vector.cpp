@@ -331,10 +331,7 @@ Value Vector::GetValue(const Vector &v_p, idx_t index_p) {
 	if (v_p.GetType().HasAlias() || v_p.GetType().HasExtensionInfo()) {
 		value = value.WithType(v_p.GetType());
 	}
-	if (v_p.GetType().id() != LogicalTypeId::LEGACY_AGGREGATE_STATE &&
-	    value.type().id() != LogicalTypeId::LEGACY_AGGREGATE_STATE) {
-		D_ASSERT(v_p.GetType() == value.type());
-	}
+	D_ASSERT(v_p.GetType() == value.type());
 	return value;
 }
 
@@ -529,21 +526,6 @@ void WriteFixedSize(Serializer &serializer, PhysicalType physical, std::span<con
 }
 
 void WriteStrings(Serializer &serializer, std::span<const SerializedPart> parts, idx_t count) {
-	if (!serializer.ShouldSerialize(StorageVersion::V2_0_0)) {
-		size_t at = 0;
-		idx_t row = 0;
-		serializer.WriteList(102, "data", count, [&](Serializer::List &list, idx_t) {
-			while (row == parts[at].count) {
-				++at;
-				row = 0;
-			}
-			const auto &part = parts[at];
-			const auto idx = part.format.sel->get_index(row++);
-			const auto strings = UnifiedVectorFormat::GetData<string_t>(part.format);
-			list.WriteElement(part.format.validity.RowIsValid(idx) ? strings[idx] : NullValue<string_t>());
-		});
-		return;
-	}
 	const auto for_each = [&](auto &&visit) {
 		for (const auto &part : parts) {
 			const auto strings = UnifiedVectorFormat::GetData<string_t>(part.format);
@@ -629,10 +611,6 @@ void Vector::Serialize(Serializer &serializer, bool compressed_serialization) {
 	auto count = size();
 	UnifiedVectorFormat vdata;
 
-	// serialize compressed vectors to save space, but skip this if serializing into older versions
-	if (!serializer.ShouldSerialize(StorageVersion::V1_3_0)) {
-		compressed_serialization = false;
-	}
 	if (compressed_serialization && GetVectorType() == VectorType::CONSTANT_VECTOR && count >= 1) {
 		serializer.WriteProperty(90, "vector_type", VectorType::CONSTANT_VECTOR);
 		// Resize to 1 so that size() == count == 1 during the recursive call, then restore
@@ -651,7 +629,7 @@ void Vector::Serialize(Serializer &serializer, bool compressed_serialization) {
 		return;
 	}
 
-	if (logical_type.id() == LogicalTypeId::GEOMETRY && serializer.ShouldSerialize(Geometry::VERSION_ADDED)) {
+	if (logical_type.id() == LogicalTypeId::GEOMETRY) {
 		serializer.WriteProperty<GeometryStorageType>(99, "geometry_format", GeometryStorageType::WKB);
 	}
 
@@ -670,27 +648,12 @@ void Vector::Serialize(Serializer &serializer, bool compressed_serialization) {
 	if (logical_type.id() == LogicalTypeId::GEOMETRY) {
 		auto geoms = UnifiedVectorFormat::GetData<string_t>(vdata);
 
-		// Are we targeting an older serialization version?
-		if (!serializer.ShouldSerialize(StorageVersion::V1_5_0)) {
-			// Serialize data as old-style SPATIAL format
-			string blob;
-			serializer.WriteList(102, "data", count, [&](Serializer::List &list, idx_t i) {
-				auto idx = vdata.sel->get_index(i);
-				if (!vdata.validity.RowIsValid(idx)) {
-					list.WriteElement(NullValue<string_t>());
-				} else {
-					Geometry::ToSpatialGeometry(geoms[idx], blob);
-					list.WriteElement(blob);
-				}
-			});
-		} else {
-			// Serialize as WKB format
-			serializer.WriteList(102, "data", count, [&](Serializer::List &list, idx_t i) {
-				auto idx = vdata.sel->get_index(i);
-				auto wkb = !vdata.validity.RowIsValid(idx) ? NullValue<string_t>() : geoms[idx];
-				list.WriteElement(wkb);
-			});
-		}
+		// Serialize as WKB format
+		serializer.WriteList(102, "data", count, [&](Serializer::List &list, idx_t i) {
+			auto idx = vdata.sel->get_index(i);
+			auto wkb = !vdata.validity.RowIsValid(idx) ? NullValue<string_t>() : geoms[idx];
+			list.WriteElement(wkb);
+		});
 	} else {
 		switch (logical_type.InternalType()) {
 		case PhysicalType::STRUCT: {
@@ -772,12 +735,9 @@ void Vector::Deserialize(Deserializer &deserializer, idx_t count) {
 		return;
 	}
 
-	auto geometry_format = GeometryStorageType::WKB;
-	if (logical_type.id() == LogicalTypeId::GEOMETRY) {
-		// Try to read the geometry format, but default to the old SPATIAL format for older versions that did not
-		// serialize this property
-		geometry_format = deserializer.ReadPropertyWithExplicitDefault<GeometryStorageType>(
-		    99, "geometry_format", GeometryStorageType::SPATIAL);
+	if (logical_type.id() == LogicalTypeId::GEOMETRY &&
+	    deserializer.ReadProperty<GeometryStorageType>(99, "geometry_format") != GeometryStorageType::WKB) {
+		throw InternalException("Unsupported geometry format in vector serialization");
 	}
 
 	auto &validity = FlatVector::ValidityMutable(*this);
@@ -796,58 +756,34 @@ void Vector::Deserialize(Deserializer &deserializer, idx_t count) {
 		deserializer.ReadProperty(102, "data", FlatVector::GetDataMutable(*this), column_size);
 	} else if (logical_type.id() == LogicalTypeId::GEOMETRY) {
 		auto blobs = FlatVector::GetDataMutable<string_t>(*this);
-
-		if (geometry_format == GeometryStorageType::WKB) {
-			deserializer.ReadList(102, "data", [&](Deserializer::List &list, idx_t i) {
-				auto geom = list.ReadElement<string>();
-				if (validity.RowIsValid(i)) {
-					blobs[i] = StringVector::AddStringOrBlob(*this, geom);
-				}
-			});
-		} else if (geometry_format == GeometryStorageType::SPATIAL) {
-			// Try to read old SPATIAL format and convert to new GEOMETRY format
-			deserializer.ReadList(102, "data", [&](Deserializer::List &list, idx_t i) {
-				auto blob = list.ReadElement<string>();
-				if (validity.RowIsValid(i)) {
-					Geometry::FromSpatialGeometry(blob, blobs[i], *this);
-				}
-			});
-		} else {
-			throw InternalException("Unsupported geometry format in vector serialization");
-		}
-
+		deserializer.ReadList(102, "data", [&](Deserializer::List &list, idx_t i) {
+			auto geom = list.ReadElement<string>();
+			if (validity.RowIsValid(i)) {
+				blobs[i] = StringVector::AddStringOrBlob(*this, geom);
+			}
+		});
 	} else {
 		switch (logical_type.InternalType()) {
 		case PhysicalType::VARCHAR: {
 			auto strings = FlatVector::GetDataMutable<string_t>(*this);
-			auto byte_data_length =
-			    deserializer.ReadPropertyWithExplicitDefault<optional_idx>(107, "byte_data_length", optional_idx());
-			if (byte_data_length.IsValid()) { // new serialization
-				auto length_data_length = count * sizeof(uint32_t);
-				auto length_data = make_unsafe_uniq_array_uninitialized<data_t>(length_data_length);
-				deserializer.ReadProperty(108, "length_data", length_data.get(), length_data_length);
+			auto byte_data_length = deserializer.ReadProperty<optional_idx>(107, "byte_data_length").GetIndex();
+			auto length_data_length = count * sizeof(uint32_t);
+			auto length_data = make_unsafe_uniq_array_uninitialized<data_t>(length_data_length);
+			deserializer.ReadProperty(108, "length_data", length_data.get(), length_data_length);
 
-				auto byte_data_buffer = make_uniq<StringDeserializeHolder>(byte_data_length.GetIndex());
-				// directly read into a string buffer we can glue to the vector
-				deserializer.ReadProperty(109, "byte_data", byte_data_buffer->data.get(), byte_data_length.GetIndex());
-				auto lengths_read_ptr = reinterpret_cast<uint32_t *>(length_data.get());
-				auto byte_read_ptr = reinterpret_cast<const char *>(byte_data_buffer->data.get());
-				StringVector::AddAuxiliaryData(*this, std::move(byte_data_buffer));
+			auto byte_data_buffer = make_uniq<StringDeserializeHolder>(byte_data_length);
+			// directly read into a string buffer we can glue to the vector
+			deserializer.ReadProperty(109, "byte_data", byte_data_buffer->data.get(), byte_data_length);
+			auto lengths_read_ptr = reinterpret_cast<uint32_t *>(length_data.get());
+			auto byte_read_ptr = reinterpret_cast<const char *>(byte_data_buffer->data.get());
+			StringVector::AddAuxiliaryData(*this, std::move(byte_data_buffer));
 
-				for (idx_t i = 0; i < count; ++i) {
-					if (!validity.RowIsValid(i)) {
-						continue;
-					}
-					strings[i] = string_t(byte_read_ptr, lengths_read_ptr[i]);
-					byte_read_ptr += lengths_read_ptr[i];
+			for (idx_t i = 0; i < count; ++i) {
+				if (!validity.RowIsValid(i)) {
+					continue;
 				}
-			} else { // this is ye olde way of string serialization
-				deserializer.ReadList(102, "data", [&](Deserializer::List &list, idx_t i) {
-					auto str = list.ReadElement<string>();
-					if (validity.RowIsValid(i)) {
-						strings[i] = StringVector::AddStringOrBlob(*this, str);
-					}
-				});
+				strings[i] = string_t(byte_read_ptr, lengths_read_ptr[i]);
+				byte_read_ptr += lengths_read_ptr[i];
 			}
 			break;
 		}

@@ -44,10 +44,6 @@ void ShreddedVectorBuffer::SetVectorType(VectorType new_vector_type) {
 
 bool ShreddedVectorBuffer::TrySerialize(Serializer &serializer, const LogicalType &type,
                                         bool compressed_serialization) const {
-	// older versions cannot read shredded vectors - these are unshredded prior to serialization instead
-	if (!serializer.ShouldSerialize(StorageVersion::V2_0_0)) {
-		return false;
-	}
 	serializer.WriteProperty(90, "vector_type", VectorType::SHREDDED_VECTOR);
 	serializer.WriteProperty(91, "shredded_type", shredded_data->GetType());
 	serializer.WriteObject(92, "shredded_data", [&](Serializer &object) {

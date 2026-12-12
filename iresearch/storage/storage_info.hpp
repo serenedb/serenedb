@@ -65,21 +65,10 @@ struct Storage {
 };
 
 struct StorageVersionInfo {
-	// When the default storage version has to be updated, do it here
-	static constexpr StorageVersion DEFAULT_STORAGE_VERSION_INFO = StorageVersion::V2_0_0;
-
 	const char *version_name;
 	StorageVersion storage_version;
 
 	static string GetStorageVersionString(const StorageVersion &version);
-
-	static constexpr StorageVersion GetStorageVersionDefault() {
-		return DEFAULT_STORAGE_VERSION_INFO;
-	};
-
-	static constexpr idx_t GetStorageVersionDefaultInt() {
-		return static_cast<idx_t>(DEFAULT_STORAGE_VERSION_INFO);
-	};
 
 	static constexpr StorageVersion Invalid() {
 		return StorageVersion::INVALID;
@@ -90,46 +79,13 @@ struct StorageVersionInfo {
 	};
 };
 
-struct SerializationVersionInfo {
-	const char *version_name;
-	SerializationVersionDeprecated storage_version;
-
-	static constexpr uint64_t GetSerializationVersionValue(SerializationVersionDeprecated version) {
-		return static_cast<uint64_t>(version);
-	}
-
-	static constexpr uint64_t Invalid() {
-		return GetSerializationVersionValue(SerializationVersionDeprecated::INVALID);
-	};
-};
-
 static constexpr idx_t STORAGE_VERSION_SHIFT = 32;
 static constexpr idx_t STORAGE_VERSION_SEQUENCE_MASK = (1ULL << STORAGE_VERSION_SHIFT) - 1;
-constexpr idx_t DuckDBVersionNumber(StorageVersion version) {
-	return static_cast<idx_t>(version) >> STORAGE_VERSION_SHIFT;
-}
 constexpr idx_t SereneDBVersionNumber(StorageVersion version) {
 	return static_cast<idx_t>(version) & STORAGE_VERSION_SEQUENCE_MASK;
 }
-constexpr bool IsSereneDBStorageVersion(StorageVersion version) {
-	return SereneDBVersionNumber(version) != 0;
-}
-constexpr StorageVersion NextDuckDBStorageVersion(StorageVersion version) {
-	return static_cast<StorageVersion>((DuckDBVersionNumber(version) + 1) << STORAGE_VERSION_SHIFT);
-}
-
-constexpr idx_t StorageVersionToDisk(StorageVersion version) {
-	return IsSereneDBStorageVersion(version) ? static_cast<idx_t>(version) : DuckDBVersionNumber(version);
-}
-constexpr StorageVersion StorageVersionFromDisk(idx_t on_disk) {
-	return static_cast<StorageVersion>(on_disk <= STORAGE_VERSION_SEQUENCE_MASK ? on_disk << STORAGE_VERSION_SHIFT
-	                                                                            : on_disk);
-}
 bool IsReadableStorageVersion(StorageVersion version);
 
-//! The lower and upper bounds of the database storage format
-inline constexpr auto DUCKDB_VERSION_LOWER = StorageVersion::V0_9_0;
-inline constexpr auto DUCKDB_VERSION_UPPER = StorageVersion::DUCKDB_LATEST;
 StorageVersion GetStorageVersion(const char *version_string);
 vector<string> GetStorageCandidates();
 

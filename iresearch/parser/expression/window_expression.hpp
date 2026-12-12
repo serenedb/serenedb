@@ -364,10 +364,6 @@ public:
 		return result;
 	}
 
-	bool IsLegacyFunctionCall() const {
-		return is_legacy_function_call;
-	}
-
 private:
 	//! Qualified name of the aggregate function (catalog.schema.name)
 	QualifiedName qualified_name;
@@ -399,15 +395,8 @@ private:
 	//! FIRST_VALUE(a ORDER BY x) OVER (PARTITION BY p ORDER BY s)
 	vector<OrderByNode> arg_orders;
 
-	//! Whether this function is a legacy function call, which means it was parsed from a function call that does not
-	//! use the new function argument syntax. This is used to determine how to handle named arguments during binding.
-	bool is_legacy_function_call = false;
-
 private:
 	WindowExpression();
-
-	unique_ptr<ParsedExpression> SerializedOffset(Serializer &serializer) const;
-	unique_ptr<ParsedExpression> SerializedDefault(Serializer &serializer) const;
 };
 
 } // namespace duckdb

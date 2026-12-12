@@ -14,8 +14,6 @@ onlyif duckdb
 statement ok
 SET index_scan_percentage=1
 
-foreach storage_version latest v0.10.3
-
 foreach sleep_time 0 50 100
 
 statement ok
@@ -76,7 +74,5 @@ INSERT INTO concurrent_checkpoint_wal.integers VALUES ((random() * 50_000)::UBIG
 
 statement ok
 DROP DATABASE concurrent_checkpoint_wal;
-
-endloop
 
 endloop

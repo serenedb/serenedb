@@ -980,13 +980,6 @@ Value Value::BLOB(const string &data) {
 	return result;
 }
 
-Value Value::LEGACY_AGGREGATE_STATE(const LogicalType &type, const_data_ptr_t data, idx_t len) { // NOLINT
-	Value result(type);
-	result.is_null = false;
-	result.value_info_ = make_shared_ptr<StringValueInfo>(string(const_char_ptr_cast(data), len));
-	return result;
-}
-
 Value Value::BIT(const_data_ptr_t data, idx_t len) {
 	Value result(LogicalType::BIT);
 	result.is_null = false;
@@ -2163,9 +2156,8 @@ void Value::SerializeChildren(Serializer &serializer, const vector<Value> &child
 }
 
 void Value::SerializeInternal(Serializer &serializer, bool serialize_type) const {
-	if (serialize_type || !serializer.ShouldSerialize(StorageVersion::V1_2_0)) {
+	if (serialize_type) {
 		// only the root value needs to serialize its type
-		// for forwards compatibility reasons, we also serialize the type always when targeting versions < v1.2.0
 		serializer.WriteProperty(100, "type", type_);
 	}
 	serializer.WriteProperty(101, "is_null", is_null);
@@ -2230,18 +2222,9 @@ void Value::SerializeInternal(Serializer &serializer, bool serialize_type) const
 			auto blob_str = Blob::ToString(StringValue::Get(*this));
 			serializer.WriteProperty(102, "value", blob_str);
 		} else if (type_.id() == LogicalTypeId::GEOMETRY) {
-			if (!serializer.ShouldSerialize(StorageVersion::V1_5_0)) {
-				// Write as old-style SPATIAL format
-				string blob;
-				Geometry::ToSpatialGeometry(StringValue::Get(*this), blob);
-				auto text = Blob::ToString(blob);
-				serializer.WriteProperty(102, "value", text);
-			} else {
-				// Otherwise, write as WKB with an explicit format property so that we recognize during deserialization.
-				auto text = Blob::ToString(StringValue::Get(*this));
-				serializer.WriteProperty(102, "value", text);
-				serializer.WriteProperty(103, "geometry_format", GeometryStorageType::WKB);
-			}
+			auto text = Blob::ToString(StringValue::Get(*this));
+			serializer.WriteProperty(102, "value", text);
+			serializer.WriteProperty(103, "geometry_format", GeometryStorageType::WKB);
 		} else {
 			serializer.WriteProperty(102, "value", StringValue::Get(*this));
 		}
@@ -2337,19 +2320,11 @@ Value Value::Deserialize(Deserializer &deserializer) {
 			new_value.value_info_ = make_shared_ptr<StringValueInfo>(Blob::ToBlob(str));
 		} else if (type.id() == LogicalTypeId::GEOMETRY) {
 			auto text = deserializer.ReadProperty<string>(102, "value");
-			auto type = deserializer.ReadPropertyWithExplicitDefault<GeometryStorageType>(103, "geometry_format",
-			                                                                              GeometryStorageType::SPATIAL);
-
-			auto blob = Blob::ToBlob(text);
-			if (type == GeometryStorageType::WKB) {
-				new_value.value_info_ = make_shared_ptr<StringValueInfo>(std::move(blob));
-			} else if (type == GeometryStorageType::SPATIAL) {
-				string geom;
-				Geometry::FromSpatialGeometry(blob, geom);
-				new_value.value_info_ = make_shared_ptr<StringValueInfo>(std::move(geom));
-			} else {
+			auto type = deserializer.ReadProperty<GeometryStorageType>(103, "geometry_format");
+			if (type != GeometryStorageType::WKB) {
 				throw InternalException("Unknown geometry format in value deserialization");
 			}
+			new_value.value_info_ = make_shared_ptr<StringValueInfo>(Blob::ToBlob(text));
 		} else {
 			auto str = deserializer.ReadProperty<string>(102, "value");
 			new_value.value_info_ = make_shared_ptr<StringValueInfo>(std::move(str));

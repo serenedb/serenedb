@@ -33,7 +33,6 @@
         "type": "uint32_t",
         "property": "query_location.length",
         "default": "0",
-        "version": "v2.0.0",
         "equals_skip": true,
         "hash_skip": true
       }
@@ -78,8 +77,6 @@
         "serialize_property": "qualified_name",
         "deserialize_property": "qualified_name",
         "type": "QualifiedName",
-        "version": "v2.0.0",
-        "serialize_condition": "qualified_name.Path().size() > 3",
         "deserialize_default": "QualifiedName()",
         "deserialize_skip_assign": true
       }
@@ -126,8 +123,7 @@
       {
         "id": 204,
         "name": "ref_type",
-        "type": "JoinRefType",
-        "serialize_property": "SerializedRefType(serializer)"
+        "type": "JoinRefType"
       },
       {
         "id": 205,
@@ -148,35 +144,30 @@
         "id": 208,
         "name": "is_implicit",
         "type": "bool",
-        "default": "true",
-        "version": "v1.4.0"
+        "default": "true"
       },
       {
         "id": 209,
         "name": "ranking_expression",
-        "type": "ParsedExpression*",
-        "version": "v2.0.0"
+        "type": "ParsedExpression*"
       },
       {
         "id": 210,
         "name": "nearest_count",
         "type": "idx_t",
-        "default": "1",
-        "version": "v2.0.0"
+        "default": "1"
       },
       {
         "id": 211,
         "name": "nearest_order_type",
         "type": "OrderType",
-        "default": "OrderType::ASCENDING",
-        "version": "v2.0.0"
+        "default": "OrderType::ASCENDING"
       },
       {
         "id": 212,
         "name": "nearest_approx",
         "type": "bool",
-        "default": "false",
-        "version": "v2.0.0"
+        "default": "false"
       }
     ]
   },
@@ -373,8 +364,6 @@
         "serialize_property": "qualified_name",
         "deserialize_property": "qualified_name",
         "type": "QualifiedName",
-        "version": "v2.0.0",
-        "serialize_condition": "qualified_name.Path().size() > 3",
         "deserialize_default": "QualifiedName()",
         "deserialize_skip_assign": true
       }

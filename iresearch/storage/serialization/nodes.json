@@ -12,18 +12,9 @@
         "type": "vector<Identifier>"
       },
       {
-        "id": 101,
-        "name": "query",
-        "type": "SelectStatement*",
-        "version": "v2.0.0",
-        "status": "read_only",
-        "serialize_property": "GetQueryForSerialization(serializer)"
-      },
-      {
         "id": 102,
         "name": "materialized",
-        "type": "CTEMaterialize",
-        "serialize_property": "GetMaterializedForSerialization(serializer)"
+        "type": "CTEMaterialize"
       },
       {
         "id": 103,
@@ -38,13 +29,8 @@
       {
         "id": 105,
         "name": "query_node",
-        "type": "QueryNode*",
-        "version": "v2.0.0"
+        "type": "QueryNode*"
       }
-    ],
-    "constructor": [
-      "query",
-      "query_node"
     ]
   },
   {
@@ -512,8 +498,7 @@
       {
         "id": 102,
         "name": "entries",
-        "type": "vector<PivotColumnEntry>",
-        "serialize_property": "GetEntriesForSerialization(serializer)"
+        "type": "vector<PivotColumnEntry>"
       },
       {
         "id": 103,

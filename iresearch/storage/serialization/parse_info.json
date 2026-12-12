@@ -66,8 +66,6 @@
         "serialize_property": "qualified_name",
         "deserialize_property": "qualified_name",
         "type": "QualifiedName",
-        "version": "v2.0.0",
-        "serialize_condition": "qualified_name.Path().size() > 3",
         "deserialize_default": "QualifiedName()",
         "deserialize_skip_assign": true
       },
@@ -1431,8 +1429,6 @@
         "serialize_property": "qualified_name",
         "deserialize_property": "qualified_name",
         "type": "QualifiedName",
-        "version": "v2.0.0",
-        "serialize_condition": "qualified_name.Path().size() > 3",
         "deserialize_default": "QualifiedName()",
         "deserialize_skip_assign": true
       }
@@ -1576,8 +1572,6 @@
         "serialize_property": "qualified_name",
         "deserialize_property": "qualified_name",
         "type": "QualifiedName",
-        "version": "v2.0.0",
-        "serialize_condition": "qualified_name.Path().size() > 3",
         "deserialize_default": "QualifiedName()",
         "deserialize_skip_assign": true
       },
@@ -1812,8 +1806,7 @@
       {
         "id": 400,
         "name": "table_options",
-        "type": "identifier_set_t",
-        "required_until": "v2.0.0"
+        "type": "identifier_set_t"
       },
       {
         "id": 16785,

@@ -74,7 +74,7 @@ bool StarExpression::IsColumnsUnpacked(const ParsedExpression &a) {
 unique_ptr<ParsedExpression>
 StarExpression::DeserializeStarExpression(Identifier &&relation_name, const identifier_set_t &exclude_list,
                                           identifier_map_t<unique_ptr<ParsedExpression>> &&replace_list, bool columns,
-                                          unique_ptr<ParsedExpression> expr, bool unpacked,
+                                          unique_ptr<ParsedExpression> expr,
                                           const qualified_column_set_t &qualified_exclude_list,
                                           qualified_column_map_t<Identifier> &&rename_list) {
 	auto result = duckdb::unique_ptr<StarExpression>(new StarExpression(exclude_list, qualified_exclude_list));
@@ -83,13 +83,6 @@ StarExpression::DeserializeStarExpression(Identifier &&relation_name, const iden
 	result->columns = columns;
 	result->expr = std::move(expr);
 	result->rename_list = std::move(rename_list);
-	if (unpacked) {
-		//! This was previously a member of StarExpression, but not anymore
-		//! We wrap it into an OPERATOR_UNPACK instead
-		vector<unique_ptr<ParsedExpression>> unpack_children;
-		unpack_children.push_back(std::move(result));
-		return make_uniq<OperatorExpression>(ExpressionType::OPERATOR_UNPACK, std::move(unpack_children));
-	}
 	return std::move(result);
 }
 

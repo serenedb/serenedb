@@ -24,6 +24,7 @@
 
 #include <iresearch/storage/storage_info.hpp>
 #include <string>
+#include <utility>
 
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -31,9 +32,9 @@ namespace irs {
 namespace {
 
 std::string VersionName(duckdb::StorageVersion version) {
-  return duckdb::IsSereneDBStorageVersion(version)
-           ? absl::StrCat("sdb_v", duckdb::SereneDBVersionNumber(version))
-           : absl::StrCat(duckdb::StorageVersionToDisk(version));
+  return version < duckdb::StorageVersion::SDB_V1
+           ? absl::StrCat(std::to_underlying(version))
+           : absl::StrCat("sdb_v", duckdb::SereneDBVersionNumber(version));
 }
 
 }  // namespace

@@ -226,16 +226,6 @@ public:
 		return true;
 	}
 
-	//! The single legacy schema name written for storage versions older than v2.0.0 (which only support top-level
-	//! schemas). For a schema entry this is its own name (matching the historical encoding); for any other entry it is
-	//! the name of the immediate containing schema.
-	Identifier LegacySchema() const {
-		if (type == CatalogType::SCHEMA_ENTRY) {
-			return name;
-		}
-		return schema_path.empty() ? Identifier() : schema_path.back();
-	}
-
 public:
 	void Serialize(Serializer &serializer) const;
 	static CatalogEntryInfo Deserialize(Deserializer &deserializer);

@@ -189,7 +189,6 @@ std::optional<ViewBody> GetViewBody(const duckdb::CreateViewInfo& view) {
       case duckdb::ResultModifierType::ORDER_MODIFIER:
         break;
       case duckdb::ResultModifierType::LIMIT_MODIFIER:
-      case duckdb::ResultModifierType::LEGACY_LIMIT_PERCENT_MODIFIER:
         has_limit = true;
         break;
       case duckdb::ResultModifierType::DISTINCT_MODIFIER:

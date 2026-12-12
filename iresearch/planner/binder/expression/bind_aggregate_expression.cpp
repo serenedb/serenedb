@@ -267,16 +267,10 @@ BindResult BaseSelectBinder::BindAggregate(FunctionExpression &aggr, AggregateFu
 	for (idx_t arg_idx = 0; arg_idx < aggr.GetArgumentsMutable().size(); arg_idx++) {
 		auto &arg = aggr.GetArgumentsMutable()[arg_idx];
 		auto bound_arg = std::move(bound_arguments[arg_idx]);
-		// legacy function calls cannot have named arguments, so we ignore the names of the arguments during binding
-		// and pass them all positionally, aliasing them by their name (see BindFunction for the rationale)
 		if (!arg.GetName().empty()) {
 			bound_arg->SetAlias(arg.GetName());
 		}
-		if (aggr.IsLegacyFunctionCall()) {
-			arguments.emplace_back(string(), std::move(bound_arg));
-		} else {
-			arguments.emplace_back(arg.GetName(), std::move(bound_arg));
-		}
+		arguments.emplace_back(arg.GetName(), std::move(bound_arg));
 	}
 
 	// Bind any sort columns, unless the aggregate is order-insensitive

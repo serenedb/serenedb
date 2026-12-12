@@ -51,7 +51,6 @@ class QueryNode;
 class SelectNode;
 class SetOperationNode;
 class RecursiveCTENode;
-class CTENode;
 class UpdateQueryNode;
 class DeleteQueryNode;
 class InsertQueryNode;

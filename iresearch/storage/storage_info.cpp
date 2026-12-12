@@ -10,31 +10,10 @@ constexpr idx_t Storage::MAX_BLOCK_ALLOC_SIZE;
 constexpr idx_t Storage::MIN_BLOCK_ALLOC_SIZE;
 constexpr idx_t Storage::DEFAULT_BLOCK_HEADER_SIZE;
 
-inline constexpr idx_t DUCKDB_VERSION_NUMBER_DEFAULT =
-    DuckDBVersionNumber(StorageVersionInfo::GetStorageVersionDefault());
-inline constexpr idx_t DUCKDB_VERSION_NUMBER_LOWER = DuckDBVersionNumber(DUCKDB_VERSION_LOWER);
-inline constexpr idx_t DUCKDB_VERSION_NUMBER_UPPER = DuckDBVersionNumber(DUCKDB_VERSION_UPPER);
-inline constexpr idx_t SERENEDB_VERSION_NUMBER_LOWER = SereneDBVersionNumber(SDB_VERSION_LOWER);
-inline constexpr idx_t SERENEDB_VERSION_NUMBER_UPPER = SereneDBVersionNumber(SDB_VERSION_UPPER);
-
-static_assert(DUCKDB_VERSION_NUMBER_LOWER <= DUCKDB_VERSION_NUMBER_DEFAULT);
-static_assert(DUCKDB_VERSION_NUMBER_DEFAULT <= DUCKDB_VERSION_NUMBER_UPPER);
-static_assert(IsSereneDBStorageVersion(SDB_VERSION_LOWER));
-static_assert(SERENEDB_VERSION_NUMBER_LOWER <= SERENEDB_VERSION_NUMBER_UPPER);
+static_assert(SDB_VERSION_LOWER <= SDB_VERSION_UPPER);
 
 bool IsReadableStorageVersion(const StorageVersion version) {
-	const auto duckdb_version = DuckDBVersionNumber(version);
-	if (duckdb_version < DUCKDB_VERSION_NUMBER_LOWER || DUCKDB_VERSION_NUMBER_UPPER < duckdb_version) {
-		return false;
-	}
-	const auto serenedb_version = SereneDBVersionNumber(version);
-	if (serenedb_version == 0) {
-		return true;
-	}
-	if (serenedb_version < SERENEDB_VERSION_NUMBER_LOWER || SERENEDB_VERSION_NUMBER_UPPER < serenedb_version) {
-		return false;
-	}
-	return true;
+	return SDB_VERSION_LOWER <= version && version <= SDB_VERSION_UPPER;
 }
 
 StorageVersion GetStorageVersionValue(const char *version_string) {

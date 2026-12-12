@@ -82,9 +82,6 @@ public:
 	static bool ResultNeedsCast(const LogicalType &result, const LogicalType &declared);
 	LogicalType ResultType() const;
 
-	vector<unique_ptr<ParsedExpression>> GetPositionalParametersForSerialization(Serializer &serializer) const;
-	void FinalizeDeserialization();
-
 	static MacroBindResult BindMacroFunction(
 	    Binder &binder, const MacroCatalogEntry &macro, FunctionExpression &function_expr,
 	    vector<unique_ptr<ParsedExpression>> &positional_arguments,

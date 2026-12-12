@@ -459,8 +459,8 @@ TEST(SearchLogEntry, ASegmentIsReadAcrossBuilds) {
 
 TEST(SearchLogEntry, ASegmentOfADuckDBStorageVersionIsRefused) {
   const tests::FakeBuild build{2, 1, 2};
-  const auto refusal = Refusal(Record(Added(duckdb::StorageVersion::V1_4_0)),
-                               tests::SdbVersion(2));
+  const auto refusal =
+    Refusal(Record(Added(duckdb::StorageVersion{67})), tests::SdbVersion(2));
   EXPECT_NE(refusal.find("segment 0000000000000007 has storage version 67, "
                          "and this build reads storage versions sdb_v1 "
                          "through sdb_v2"),

@@ -20,6 +20,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
+#include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
 #include <algorithm>
@@ -568,9 +569,9 @@ TEST_F(ColNumericCodecTest, EveryNamedCodecStoresWhatItCanAndReadsBack) {
            {duckdb::LogicalType::BIGINT, duckdb::LogicalType::INTEGER,
             duckdb::LogicalType::DOUBLE}) {
         for (const auto& shape : Shapes()) {
-          SCOPED_TRACE(duckdb::CompressionTypeToString(codec) + " " +
-                       shape.name + " " + duckdb::LogicalType{type}.ToString() +
-                       " " + std::to_string(static_cast<int>(tier)));
+          SCOPED_TRACE(absl::StrCat(
+            duckdb::CompressionTypeToString(codec), " ", shape.name, " ",
+            duckdb::LogicalType{type}.ToString(), " ", static_cast<int>(tier)));
           tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
           Write(dir, type, {.tier = tier}, kRows, 4096, shape.gen, codec);
           Verify(dir, type, kRows, shape.gen);
@@ -638,8 +639,8 @@ TEST_F(ColNumericCodecTest, EveryNamedCodecStoresEveryOtherTypeAndReadsBack) {
       const bool applies =
         irs::codecs::GetCodec(codec, type.InternalType()) != nullptr;
       for (const auto& [name, gen] : shapes) {
-        SCOPED_TRACE(duckdb::CompressionTypeToString(codec) + " " +
-                     std::string{name} + " " + type.ToString());
+        SCOPED_TRACE(absl::StrCat(duckdb::CompressionTypeToString(codec), " ",
+                                  name, " ", type.ToString()));
         tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
         Write(dir, type, {.tier = irs::WriteTier::Flush}, kRows, 4096, *gen,
               codec);
@@ -676,8 +677,8 @@ TEST_F(ColNumericCodecTest, AlpGathersSelectRowsInsideTheirVectors) {
     for (const auto& type :
          {duckdb::LogicalType::DOUBLE, duckdb::LogicalType::FLOAT}) {
       for (const auto& gen : {decimals, with_exceptions}) {
-        SCOPED_TRACE(duckdb::CompressionTypeToString(codec) + " " +
-                     duckdb::LogicalType{type}.ToString());
+        SCOPED_TRACE(absl::StrCat(duckdb::CompressionTypeToString(codec), " ",
+                                  duckdb::LogicalType{type}.ToString()));
         tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
         Write(dir, type, {}, kRows, kRows, gen, codec);
         Verify(dir, type, kRows, gen);
@@ -720,8 +721,8 @@ TEST_F(ColNumericCodecTest,
   for (const auto codec : {COMPRESSION_ALP, COMPRESSION_ALPRD}) {
     for (const auto& type :
          {duckdb::LogicalType::DOUBLE, duckdb::LogicalType::FLOAT}) {
-      SCOPED_TRACE(duckdb::CompressionTypeToString(codec) + " " +
-                   duckdb::LogicalType{type}.ToString());
+      SCOPED_TRACE(absl::StrCat(duckdb::CompressionTypeToString(codec), " ",
+                                duckdb::LogicalType{type}.ToString()));
       tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
       Write(dir, type, {}, kRows, kRows, decimals, codec);
       irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);
@@ -6008,8 +6009,8 @@ TEST_F(ColNumericCodecTest, RunFiltersOverShortVectorTailsMatchTheValues) {
   };
   for (const auto codec : {COMPRESSION_RLE, COMPRESSION_COL_RLE_ZSTD}) {
     for (const uint32_t tail : {uint32_t{3}, uint32_t{20}}) {
-      SCOPED_TRACE(duckdb::CompressionTypeToString(codec) + " " +
-                   std::to_string(tail));
+      SCOPED_TRACE(
+        absl::StrCat(duckdb::CompressionTypeToString(codec), " ", tail));
       const uint32_t rg_size = STANDARD_VECTOR_SIZE + tail;
       const uint64_t rows = 3 * uint64_t{rg_size};
       tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};

@@ -16,6 +16,8 @@
 #include "iresearch/common/type_visitor.hpp"
 #include "iresearch/planner/logical_plan_verification_result.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 struct SQLExportHelpers {
 	template <class ARGUMENT>
@@ -107,7 +109,7 @@ struct SQLExportHelpers {
 		TypeVisitor::Contains(type, [&](const LogicalType &child) {
 			if (child.id() == LogicalTypeId::VARCHAR) {
 				const auto collation = StringType::GetCollation(child);
-				result += std::to_string(collation.size()) + ":" + collation + ";";
+				absl::StrAppend(&result, collation.size(), ":", collation, ";");
 			}
 			return false;
 		});

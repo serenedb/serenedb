@@ -58,7 +58,7 @@ StorageVersion GetStorageVersion(const char *version_string) {
 	return StorageVersion::INVALID;
 }
 
-string StorageVersionInfo::GetStorageVersionString(const StorageVersion &version) {
+std::string_view StorageVersionInfo::GetStorageVersionString(const StorageVersion &version) {
 	for (idx_t i = 0; storage_version_info[i].version_name; i++) {
 		if (storage_version_info[i].storage_version == version) {
 			return storage_version_info[i].version_name;
@@ -67,8 +67,8 @@ string StorageVersionInfo::GetStorageVersionString(const StorageVersion &version
 	throw InvalidInputException("Invalid storage version %llu", version);
 }
 
-vector<string> GetStorageCandidates() {
-	vector<string> candidates;
+vector<std::string_view> GetStorageCandidates() {
+	vector<std::string_view> candidates;
 	for (idx_t i = 0; storage_version_info[i].version_name; i++) {
 		candidates.push_back(storage_version_info[i].version_name);
 	}

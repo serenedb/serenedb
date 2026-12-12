@@ -23,6 +23,9 @@
 #include "iresearch/common/types/geometry.hpp"
 #include "iresearch/main/config.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/strip.h>
+#include <magic_enum/magic_enum.hpp>
 #include <span>
 
 namespace duckdb {
@@ -343,21 +346,8 @@ Value Vector::GetValue(idx_t index) const {
 }
 
 // LCOV_EXCL_START
-string VectorTypeToString(VectorType type) {
-	switch (type) {
-	case VectorType::FLAT_VECTOR:
-		return "FLAT";
-	case VectorType::SEQUENCE_VECTOR:
-		return "SEQUENCE";
-	case VectorType::DICTIONARY_VECTOR:
-		return "DICTIONARY";
-	case VectorType::CONSTANT_VECTOR:
-		return "CONSTANT";
-	case VectorType::SHREDDED_VECTOR:
-		return "SHREDDED";
-	default:
-		return "UNKNOWN";
-	}
+std::string_view VectorTypeToString(VectorType type) {
+	return absl::StripSuffix(magic_enum::enum_name(type), "_VECTOR");
 }
 
 idx_t Vector::GetDataSize() const {
@@ -377,11 +367,8 @@ idx_t Vector::GetAllocationSize() const {
 
 string Vector::ToString() const {
 	auto count = size();
-	string retval =
-	    VectorTypeToString(GetVectorType()) + " " + GetType().ToString() + ": " + to_string(count) + " = [ ";
-	retval += Buffer().ToString(GetType(), count);
-	retval += "]";
-	return retval;
+	return absl::StrCat(VectorTypeToString(GetVectorType()), " ", GetType().ToString(), ": ", count, " = [ ",
+	                    Buffer().ToString(GetType(), count), "]");
 }
 
 // LCOV_EXCL_STOP

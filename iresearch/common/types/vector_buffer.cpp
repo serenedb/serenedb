@@ -16,6 +16,9 @@
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/storage/buffer/buffer_handle.hpp"
 
+#include <absl/strings/str_join.h>
+#include <ranges>
+
 namespace duckdb {
 
 buffer_ptr<VectorBuffer> VectorBuffer::CreateStandardVector(PhysicalType type, capacity_t capacity) {
@@ -126,14 +129,8 @@ string VectorBuffer::ToString(const LogicalType &type, idx_t count) const {
 	if (vector_type == VectorType::CONSTANT_VECTOR) {
 		return GetValue(type, 0).ToString();
 	}
-	string retval;
-	for (idx_t i = 0; i < count; i++) {
-		retval += GetValue(type, i).ToString();
-		if (i < count - 1) {
-			retval += ", ";
-		}
-	}
-	return retval;
+	return absl::StrJoin(std::views::iota(idx_t {0}, count), ", ",
+	                     [&](string *out, idx_t i) { out->append(GetValue(type, i).ToString()); });
 }
 
 string VectorBuffer::ToString(const LogicalType &type) const {

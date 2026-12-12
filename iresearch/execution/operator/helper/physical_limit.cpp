@@ -9,6 +9,9 @@
 #include "iresearch/main/config.hpp"
 #include "iresearch/common/exception/binder_exception.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_format.h>
+
 namespace duckdb {
 
 constexpr const idx_t PhysicalLimit::MAX_LIMIT_VALUE;
@@ -264,14 +267,14 @@ Value PhysicalLimit::GetDelimiter(ExecutionContext &context, DataChunk &input, c
 InsertionOrderPreservingMap<string> PhysicalLimit::ParamsToString() const {
 	InsertionOrderPreservingMap<string> result;
 	if (limit_val.Type() == LimitNodeType::CONSTANT_VALUE) {
-		result["Limit"] = to_string(limit_val.GetConstantValue());
+		result["Limit"] = absl::StrCat(limit_val.GetConstantValue());
 	} else if (limit_val.Type() == LimitNodeType::CONSTANT_PERCENTAGE) {
-		result["Limit"] = to_string(limit_val.GetConstantPercentage()) + "%";
+		result["Limit"] = absl::StrFormat("%f%%", limit_val.GetConstantPercentage());
 	}
 	if (offset_val.Type() == LimitNodeType::CONSTANT_VALUE) {
 		auto offset = offset_val.GetConstantValue();
 		if (offset > 0) {
-			result["Offset"] = to_string(offset);
+			result["Offset"] = absl::StrCat(offset);
 		}
 	}
 	SetEstimatedCardinality(result, estimated_cardinality);

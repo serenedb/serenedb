@@ -11,6 +11,8 @@
 #include "iresearch/common/enums/role_capability.hpp"
 #include "iresearch/common/file_system.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 class MultiFileList;
 
@@ -238,7 +240,7 @@ public:
 	}
 
 	std::string GetName() const override {
-		return "OpenerFileSystem - " + GetFileSystem().GetName();
+		return absl::StrCat("OpenerFileSystem - ", GetFileSystem().GetName());
 	}
 
 	void RegisterSubSystem(unique_ptr<FileSystem> sub_fs) override {

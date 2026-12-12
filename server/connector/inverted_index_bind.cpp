@@ -643,8 +643,8 @@ void ApplyIncludedOpclass(
     return;
   }
   uint32_t level = 0;
-  auto declared =
-    duckdb::CompressionTypeToString(duckdb::CompressionType::COMPRESSION_AUTO);
+  std::string declared{
+    duckdb::CompressionTypeToString(duckdb::CompressionType::COMPRESSION_AUTO)};
   for (const auto& [key, raw_val] : *opts) {
     if (key == kCompressionField) {
       declared =

@@ -22,6 +22,10 @@
 #include "iresearch/logging/log_manager.hpp"
 #include "iresearch/storage/external_file_cache/external_file_cache.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+#include <absl/strings/str_split.h>
+
 #include <cstdint>
 #include <cstdio>
 
@@ -279,14 +283,7 @@ string FileSystem::GetWorkingDirectory() {
 
 string FileSystem::JoinPath(std::string_view a, std::string_view b) {
 	if (Path::IsSegment(b) && Path::IsNormalized(a)) {
-		string result;
-		result.reserve(a.size() + 1 + b.size());
-		result.append(a);
-		if (a.back() != '/') {
-			result.push_back('/');
-		}
-		result.append(b);
-		return result;
+		return absl::StrCat(a, a.back() != '/' ? "/" : "", b);
 	}
 	// A remote URL may carry a "?query" suffix (object version, requester-pays, an SSE-C key, ...).
 	// Appending a path segment after it would bury the query mid-path and corrupt both the query and
@@ -295,7 +292,9 @@ string FileSystem::JoinPath(std::string_view a, std::string_view b) {
 	if (scheme != std::string_view::npos) {
 		auto query = a.find('?', scheme + 3);
 		if (query != std::string_view::npos) {
-			return Path::FromString(a.substr(0, query)).Join(Path::FromString(b)).ToString() + string(a.substr(query));
+			auto result = Path::FromString(a.substr(0, query)).Join(Path::FromString(b)).ToString();
+			result += a.substr(query);
+			return result;
 		}
 	}
 	return Path::FromString(a).Join(Path::FromString(b)).ToString();
@@ -317,30 +316,44 @@ string FileSystem::ExtractName(const string &path) {
 		return string();
 	}
 	auto normalized_path = ConvertSeparators(path);
-	auto sep = PathSeparator(path);
-	auto splits = StringUtil::Split(normalized_path, sep);
-	D_ASSERT(!splits.empty());
-	return splits.back();
+	std::string_view name;
+	for (std::string_view piece : absl::StrSplit(normalized_path, PathSeparator(path), absl::SkipEmpty())) {
+		name = piece;
+	}
+	if (name.empty()) {
+		return normalized_path;
+	}
+	return string(name);
 }
 
 string FileSystem::ExtractBaseName(const string &path) {
 	if (path.empty()) {
 		return string();
 	}
-	auto vec = StringUtil::Split(ExtractName(path), ".");
-	D_ASSERT(!vec.empty());
-	return vec[0];
+	auto name = ExtractName(path);
+	auto pieces = absl::StrSplit(name, '.', absl::SkipEmpty());
+	auto first = pieces.begin();
+	if (first == pieces.end()) {
+		return name;
+	}
+	return string(*first);
 }
 
 string FileSystem::ExtractExtension(const string &path) {
 	if (path.empty()) {
 		return string();
 	}
-	auto vec = StringUtil::Split(ExtractName(path), ".");
-	if (vec.size() < 2) {
+	auto name = ExtractName(path);
+	std::string_view extension;
+	idx_t piece_count = 0;
+	for (std::string_view piece : absl::StrSplit(name, '.', absl::SkipEmpty())) {
+		extension = piece;
+		piece_count++;
+	}
+	if (piece_count < 2) {
 		return string();
 	}
-	return vec.back();
+	return string(extension);
 }
 
 string FileSystem::GetHomeDirectory(optional_ptr<FileOpener> opener) {
@@ -407,7 +420,7 @@ string FileSystem::ExpandPath(const string &path, optional_ptr<FileOpener> opene
 		return path;
 	}
 	if (path[0] == '~') {
-		return GetHomeDirectory(opener) + path.substr(1);
+		return absl::StrCat(GetHomeDirectory(opener), std::string_view(path).substr(1));
 	}
 	// handle file URIs
 	auto file_offset = GetFileUrlOffset(path);
@@ -901,7 +914,7 @@ unique_ptr<MultiFileList> FileSystem::GlobFileList(const string &pattern, const 
 			if (input.extension.empty()) {
 				throw InternalException("FALLBACK_GLOB requires an extension to be specified");
 			}
-			string new_pattern = JoinPath(JoinPath(pattern, "**"), "*." + input.extension);
+			string new_pattern = JoinPath(JoinPath(pattern, "**"), absl::StrCat("*.", input.extension));
 			result = GlobFileList(new_pattern, FileGlobOptions::ALLOW_EMPTY);
 			if (!result->IsEmpty()) {
 				// we found files by globbing the target as if it was a directory - return them
@@ -1179,37 +1192,28 @@ string FileSystem::CanonicalizePath(const string &path_p, optional_ptr<FileOpene
 		return path_p;
 	}
 	auto path_sep = PathSeparator(path_p);
-	auto elements = StringUtil::Split(path_p, path_sep);
+	vector<std::string_view> elements = absl::StrSplit(path_p, path_sep, absl::SkipEmpty());
+	if (elements.empty()) {
+		elements.push_back(path_p);
+	}
 
-	deque<string> path_stack;
-	string result;
-	for (idx_t i = 0; i < elements.size(); i++) {
-		if (elements[i].empty() || elements[i] == ".") {
+	vector<std::string_view> path_stack;
+	for (auto element : elements) {
+		if (element.empty() || element == ".") {
 			// we ignore empty and `.`
 			continue;
 		}
-		if (elements[i] == "..") {
+		if (element == "..") {
 			// .. pops from stack if possible, if already at root its ignored
 			if (!path_stack.empty()) {
 				path_stack.pop_back();
 			}
 		} else {
-			path_stack.push_back(elements[i]);
+			path_stack.push_back(element);
 		}
 	}
 	// we lost the leading / in the split/loop so lets put it back
-	if (path_p[0] == '/') {
-		result = "/";
-	}
-	while (!path_stack.empty()) {
-		result += path_stack.front();
-		path_stack.pop_front();
-		if (!path_stack.empty()) {
-			result += path_sep;
-		}
-	}
-
-	return result;
+	return absl::StrCat(path_p[0] == '/' ? "/" : "", absl::StrJoin(path_stack, path_sep));
 }
 
 } // namespace duckdb

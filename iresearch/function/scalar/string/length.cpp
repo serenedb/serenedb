@@ -10,6 +10,9 @@
 #include "iresearch/function/scalar/string_functions.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression/bound_parameter_expression.hpp"
+
+#include <absl/strings/str_cat.h>
+
 #include "utf8proc.hpp"
 
 namespace duckdb {
@@ -273,8 +276,8 @@ void ArrayLengthBinaryFunction(DataChunk &args, ExpressionState &state, Vector &
 
 	UnaryExecutor::Execute<int64_t, int64_t>(dimension, result, [&](int64_t dimension) {
 		if (dimension < 1 || dimension > max_dimension) {
-			throw OutOfRangeException(StringUtil::Format(
-			    "array_length dimension '%lld' out of range (min: '1', max: '%lld')", dimension, max_dimension));
+			throw OutOfRangeException(absl::StrCat("array_length dimension '", dimension,
+			                                       "' out of range (min: '1', max: '", max_dimension, "')"));
 		}
 		return dimensions[UnsafeNumericCast<idx_t>(dimension - 1)];
 	});

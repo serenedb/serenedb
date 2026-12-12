@@ -13,6 +13,8 @@
 #include "fast_float/fast_float.h"
 #include "fmt/compile.h"
 
+#include <absl/strings/str_cat.h>
+
 //----------------------------------------------------------------------------------------------------------------------
 // Internals
 //----------------------------------------------------------------------------------------------------------------------
@@ -201,7 +203,7 @@ public:
 	}
 
 	string GetErrorMessage() const {
-		return StringUtil::Format("Failed to parse geometry: %s at offset %lu", error_message, error_offset);
+		return absl::StrCat("Failed to parse geometry: ", error_message, " at offset ", error_offset);
 	}
 
 	InvalidInputException MakeError() const {

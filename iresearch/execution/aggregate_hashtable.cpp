@@ -17,7 +17,12 @@
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/common/atomic.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
+#include <absl/strings/str_cat.h>
+
+#include <span>
+
 namespace duckdb {
 
 using ValidityBytes = TupleDataLayout::ValidityBytes;
@@ -173,7 +178,7 @@ void GroupedAggregateHashTable::Abandon() {
 	adopted_rows = false;
 
 	// Resetting the id ensures the dict state is reset properly when needed
-	state.dict_state.dictionary_id = string();
+	state.dict_state.dictionary_id.clear();
 }
 
 void GroupedAggregateHashTable::Repartition() {
@@ -691,8 +696,7 @@ optional_idx GroupedAggregateHashTable::TryAddDictionaryCombinationGroups(DataCh
 		}
 		strides[col_idx] = dict_size;
 		dict_size *= opt_dict_size.GetIndex();
-		combined_id += id;
-		combined_id += '\x1f';
+		absl::StrAppend(&combined_id, id, "\x1f");
 	}
 	strides[column_count] = dict_size;
 	auto &combined_entries = dict_state.combined_entries;
@@ -1393,7 +1397,7 @@ idx_t GroupedAggregateHashTable::LookupGroups(DataChunk &groups, AggregateHTLook
 	if (iteration_count == capacity && remaining_count > 0) {
 		throw InternalException("Maximum outer iteration count reached in GroupedAggregateHashTable lookup");
 	}
-	std::sort(found_groups_out.data(), found_groups_out.data() + found_count);
+	absl::c_sort(std::span {found_groups_out.data(), found_count});
 	return found_count;
 }
 
@@ -1741,7 +1745,7 @@ void GroupedAggregateHashTable::ResetForNewIteration(idx_t radix_bits_p) {
 	skip_lookups = false;
 	enable_hll = false;
 	hll = HyperLogLog();
-	state.dict_state.dictionary_id = string();
+	state.dict_state.dictionary_id.clear();
 
 	// Compute effective capacity based on the previous iteration's actual group count.
 	// This avoids clearing a large pointer table (O(max_capacity)) when prior iterations

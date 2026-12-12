@@ -152,8 +152,8 @@ InsertionOrderPreservingMap<string> PhysicalTableInOutFunction::ParamsToString()
 	if (function.to_string) {
 		TableFunctionToStringInput input(function, bind_data.get());
 		auto to_string_result = function.to_string(input);
-		for (const auto &it : to_string_result) {
-			result[it.first] = it.second;
+		for (auto &it : to_string_result) {
+			result[it.first] = std::move(it.second);
 		}
 	} else {
 		result["Name"] = function.GetName().GetIdentifierName();

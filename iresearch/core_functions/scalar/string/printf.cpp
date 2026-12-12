@@ -163,12 +163,12 @@ static void PrintfFunction(DataChunk &args, ExpressionState &state, Vector &resu
 		}
 
 		const auto &format_string = entry.GetValue();
-		const std::string_view format_view(format_string.GetData(), format_string.GetSize());
+		const auto format_view = format_string.AsView();
 		FORMAT_FUN::OP(formatted, format_view, row_args);
 		if (!Utf8Proc::IsValid(formatted.c_str(), formatted.size())) {
 			throw InvalidInputException("Invalid UTF8 produced by format string \"%s\" - note that %%c writes a "
 			                            "single byte, use chr(...) to write a Unicode code point",
-			                            string(format_view));
+			                            format_view);
 		}
 		result_data.WriteValue(string_t::Safe(formatted));
 	}

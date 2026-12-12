@@ -23,7 +23,10 @@
 #include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 
-#include <algorithm>
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_replace.h>
+
 #include <bit>
 #include <cmath>
 
@@ -271,10 +274,10 @@ void FinishWalk(JsonPathPredicate &predicate, const LogicalType &leaf_type) {
 		const auto less = [](const auto &left, const auto &right) {
 			return LessThan::Operation(left, right);
 		};
-		std::sort(predicate.integers.begin(), predicate.integers.end(), less);
-		std::sort(predicate.reals.begin(), predicate.reals.end(), less);
-		std::sort(predicate.booleans.begin(), predicate.booleans.end());
-		std::sort(predicate.texts.begin(), predicate.texts.end(), [](const string &left, const string &right) {
+		absl::c_sort(predicate.integers, less);
+		absl::c_sort(predicate.reals, less);
+		absl::c_sort(predicate.booleans);
+		absl::c_sort(predicate.texts, [](const string &left, const string &right) {
 			return LessThan::Operation(string_t(left.data(), UnsafeNumericCast<uint32_t>(left.size())),
 			                           string_t(right.data(), UnsafeNumericCast<uint32_t>(right.size())));
 		});
@@ -665,7 +668,7 @@ bool JsonScanGlobal::Claim(idx_t &unit, idx_t &begin) {
 }
 
 static void ThrowJsonError(const string &message, idx_t line) {
-	throw InvalidInputException(StringUtil::Replace(message, "{line}", to_string(line)));
+	throw InvalidInputException(absl::StrReplaceAll(message, {{"{line}", absl::StrCat(line)}}));
 }
 
 void JsonScanGlobal::Finish(idx_t unit, idx_t records) {
@@ -1150,17 +1153,16 @@ bool JsonScan::IgnoreParseError(idx_t record, const JSONParseError &error) {
 }
 
 void JsonScan::ParseError(idx_t record, const JSONParseError &error, const string &extra) {
-	auto message =
-	    StringUtil::Format("Malformed JSON in file \"%s\", at byte %llu in %s {line}: %s. %s", global.source->Path(),
-	                       error.position + 1, UnitName(global.format), error.message, extra);
-	global.AddError(unit, record, std::move(message));
+	global.AddError(unit, record,
+	                absl::StrCat("Malformed JSON in file \"", global.source->Path(), "\", at byte ", error.position + 1,
+	                             " in ", UnitName(global.format), " {line}: ", error.message, ". ", extra));
 	stopped = true;
 }
 
 void JsonScan::TransformError(idx_t record, const string &message) {
-	auto full = StringUtil::Format("JSON transform error in file \"%s\", in %s {line}: %s", global.source->Path(),
-	                               UnitName(global.format), message);
-	global.AddError(unit, record, std::move(full));
+	global.AddError(unit, record,
+	                absl::StrCat("JSON transform error in file \"", global.source->Path(), "\", in ",
+	                             UnitName(global.format), " {line}: ", message));
 	stopped = true;
 }
 
@@ -1304,22 +1306,19 @@ bool JsonScan::WalkRejects(idx_t column, simdjson::ondemand::document &document)
 			if (null) {
 				return true;
 			}
-			bool kept;
-			switch (predicate.leaf) {
-			case LogicalTypeId::VARCHAR:
-				kept =
-				    CompareLeaf(string_t(text_leaf.data(), UnsafeNumericCast<uint32_t>(text_leaf.size())), predicate);
-				break;
-			case LogicalTypeId::BOOLEAN:
-				kept = CompareLeaf(bool_leaf, predicate);
-				break;
-			case LogicalTypeId::BIGINT:
-				kept = CompareLeaf(integer_leaf, predicate);
-				break;
-			default:
-				kept = CompareLeaf(double_leaf, predicate);
-				break;
-			}
+			const auto kept = [&]() -> bool {
+				switch (predicate.leaf) {
+				case LogicalTypeId::VARCHAR:
+					return CompareLeaf(string_t(text_leaf.data(), UnsafeNumericCast<uint32_t>(text_leaf.size())),
+					                   predicate);
+				case LogicalTypeId::BOOLEAN:
+					return CompareLeaf(bool_leaf, predicate);
+				case LogicalTypeId::BIGINT:
+					return CompareLeaf(integer_leaf, predicate);
+				default:
+					return CompareLeaf(double_leaf, predicate);
+				}
+			}();
 			if (!kept) {
 				return true;
 			}
@@ -1375,8 +1374,8 @@ JsonRecordResult JsonScan::NonObjectRecord(const char *json, idx_t len, idx_t re
 	if (!node || node->type == JSONValueType::JSON_NULL) {
 		return JsonRecordResult::DECODED;
 	}
-	decoder.Fail(StringUtil::Format("Expected OBJECT, but got %s: %s", JSONCommon::ValTypeToString(*node),
-	                                JSONCommon::ValToString(*node, 50)));
+	decoder.Fail(absl::StrCat("Expected OBJECT, but got ", JSONCommon::ValTypeToString(*node), ": ",
+	                          JSONCommon::ValToString(*node, 50)));
 	return DecodeStatus(decoder.Failure());
 }
 
@@ -1676,7 +1675,7 @@ JsonRecordResult JsonScan::FailedRecord(idx_t record, idx_t row, JsonDirectPass 
 		}
 		if (result == JsonRecordResult::SYNTAX) {
 			throw InternalException("JSON that parses does not decode: %s",
-			                        string(data + starts[record], lengths[record]));
+			                        std::string_view(data + starts[record], lengths[record]));
 		}
 	}
 	if (result == JsonRecordResult::CONVERSION) {
@@ -2007,7 +2006,7 @@ idx_t JsonScan::Lookup(std::span<const int64_t> offsets, std::span<idx_t> surviv
 			if (result == JsonRecordResult::SYNTAX) {
 				result = Rewrite(start, len, found, JsonDirectPass::ALL, vectors, error, parsed);
 				if (parsed && result == JsonRecordResult::SYNTAX) {
-					throw InternalException("JSON that parses does not decode: %s", string(start, len));
+					throw InternalException("JSON that parses does not decode: %s", std::string_view(start, len));
 				}
 			}
 		} else {

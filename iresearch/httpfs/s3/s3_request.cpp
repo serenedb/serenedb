@@ -19,7 +19,9 @@
 #include "iresearch/main/database_file_opener.hpp"
 #include "iresearch/main/secret/secret_manager.hpp"
 
-#include <algorithm>
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 
 namespace duckdb {
 
@@ -63,13 +65,8 @@ S3RequestQuery::S3RequestQuery(vector<pair<string, string>> parameters_p) : para
 		encoded_parameters.emplace_back(S3Url::Encode(parameter.first, S3URLEncodeMode::QUERY_COMPONENT),
 		                                S3Url::Encode(parameter.second, S3URLEncodeMode::QUERY_COMPONENT));
 	}
-	std::sort(encoded_parameters.begin(), encoded_parameters.end());
-	for (const auto &parameter : encoded_parameters) {
-		if (!wire_query.empty()) {
-			wire_query += '&';
-		}
-		wire_query += parameter.first + "=" + parameter.second;
-	}
+	absl::c_sort(encoded_parameters);
+	wire_query = absl::StrJoin(encoded_parameters, "&", absl::PairFormatter("="));
 	canonical_query = wire_query;
 }
 
@@ -194,8 +191,9 @@ public:
 		auto signed_headers = BuildSignedHeaders(canonical_headers);
 		auto canonical_request = BuildCanonicalRequest(canonical_headers, signed_headers);
 		auto signature = CreateSignature(canonical_request);
-		headers["Authorization"] = "AWS4-HMAC-SHA256 Credential=" + auth_params.GetCredentials().access_key_id + "/" +
-		                           CredentialScope() + ", SignedHeaders=" + signed_headers + ", Signature=" + signature;
+		headers["Authorization"] =
+		    absl::StrCat("AWS4-HMAC-SHA256 Credential=", auth_params.GetCredentials().access_key_id, "/",
+		                 CredentialScope(), ", SignedHeaders=", signed_headers, ", Signature=", signature);
 	}
 
 private:
@@ -239,13 +237,13 @@ private:
 		}
 	}
 
-	static bool ShouldSignHeader(const string &name) {
+	static bool ShouldSignHeader(std::string_view name) {
 		return StringUtil::CIEquals(name, "host") || StringUtil::CIEquals(name, "content-md5") ||
 		       StringUtil::CIEquals(name, "content-type") || StringUtil::CIStartsWith(name, "x-amz-") ||
 		       StringUtil::CIStartsWith(name, "x-goog-");
 	}
 
-	static string NormalizeHeaderValue(const string &value) {
+	static string NormalizeHeaderValue(std::string_view value) {
 		string result;
 		bool whitespace = false;
 		for (const auto character : value) {
@@ -268,34 +266,28 @@ private:
 			if (!ShouldSignHeader(header.first)) {
 				continue;
 			}
-			auto value = header.second;
-			if (!HTTPFSOwnedS3Headers::Contains(header.first, auth_params.GetProvider().GetType())) {
-				value = NormalizeHeaderValue(value);
-			}
+			auto value = HTTPFSOwnedS3Headers::Contains(header.first, auth_params.GetProvider().GetType())
+			                 ? header.second
+			                 : NormalizeHeaderValue(header.second);
 			result.push_back({StringUtil::Lower(header.first), std::move(value)});
 		}
-		std::sort(result.begin(), result.end(),
-		          [](const CanonicalHeader &left, const CanonicalHeader &right) { return left.name < right.name; });
+		absl::c_sort(result,
+		             [](const CanonicalHeader &left, const CanonicalHeader &right) { return left.name < right.name; });
 		return result;
 	}
 
 	static string BuildSignedHeaders(const vector<CanonicalHeader> &canonical_headers) {
-		string result;
-		for (const auto &header : canonical_headers) {
-			if (!result.empty()) {
-				result += ';';
-			}
-			result += header.name;
-		}
-		return result;
+		return absl::StrJoin(canonical_headers, ";",
+		                     [](string *out, const CanonicalHeader &header) { out->append(header.name); });
 	}
 
 	string BuildCanonicalRequest(const vector<CanonicalHeader> &canonical_headers, const string &signed_headers) const {
-		auto result = method + "\n" + encoded_url + "\n" + query;
-		for (const auto &header : canonical_headers) {
-			result += "\n" + header.name + ":" + header.value;
-		}
-		return result + "\n\n" + signed_headers + "\n" + payload_hash;
+		return absl::StrCat(method, "\n", encoded_url, "\n", query,
+		                    absl::StrJoin(canonical_headers, "",
+		                                  [](string *out, const CanonicalHeader &header) {
+			                                  absl::StrAppend(out, "\n", header.name, ":", header.value);
+		                                  }),
+		                    "\n\n", signed_headers, "\n", payload_hash);
 	}
 
 	string CreateSignature(const string &canonical_request) const {
@@ -312,7 +304,7 @@ private:
 	}
 
 	string CredentialScope() const {
-		return date_now + "/" + auth_params.GetCredentials().region + "/" + service + "/aws4_request";
+		return absl::StrCat(date_now, "/", auth_params.GetCredentials().region, "/", service, "/aws4_request");
 	}
 
 private:
@@ -340,11 +332,9 @@ static HTTPHeaders CreateConfiguredS3Headers(const HTTPConfiguredHeaders &config
 	for (const auto &header : configured_headers.extra_headers) {
 		sorted_headers.emplace_back(header.first, header.second);
 	}
-	std::sort(sorted_headers.begin(), sorted_headers.end(), [](const auto &left, const auto &right) {
-		auto left_name = StringUtil::Lower(left.first);
-		auto right_name = StringUtil::Lower(right.first);
-		if (left_name != right_name) {
-			return left_name < right_name;
+	absl::c_sort(sorted_headers, [](const auto &left, const auto &right) {
+		if (!StringUtil::CIEquals(left.first, right.first)) {
+			return StringUtil::CILessThan(left.first, right.first);
 		}
 		return left.first < right.first;
 	});
@@ -410,7 +400,7 @@ HTTPHeaders S3RequestUtil::CreateHeaders(EncryptionUtil &encryption_util, const 
 		return headers;
 	}
 	case S3AuthType::BEARER: {
-		headers["Authorization"] = "Bearer " + credentials.oauth2_bearer_token;
+		headers["Authorization"] = absl::StrCat("Bearer ", credentials.oauth2_bearer_token);
 		headers["Host"] = host;
 		if (!content_type.empty()) {
 			headers["Content-Type"] = content_type;
@@ -1067,27 +1057,26 @@ S3RequestResult S3FileSystem::DeleteRequest(HTTPRequestSession &session, S3Reque
 string S3RequestUtil::ParseError(const string &error) {
 	S3XMLError parsed_error;
 	if (!S3XMLResponseParser::TryParseError(error, parsed_error) || parsed_error.code.empty()) {
-		return string();
+		return {};
 	}
-	string result = "\n\n" + parsed_error.code;
-	if (!parsed_error.message.empty()) {
-		result += ": " + parsed_error.message;
-	}
-	if (parsed_error.code == "InvalidAccessKeyId" && !parsed_error.access_key_id.empty()) {
-		result += "\nInvalid Access Key: \"" + parsed_error.access_key_id + "\"";
-	}
-	return result;
+	const bool invalid_key = parsed_error.code == "InvalidAccessKeyId" && !parsed_error.access_key_id.empty();
+	return absl::StrCat("\n\n", parsed_error.code, parsed_error.message.empty() ? "" : ": ", parsed_error.message,
+	                    invalid_key ? "\nInvalid Access Key: \"" : "",
+	                    invalid_key ? std::string_view {parsed_error.access_key_id} : std::string_view {},
+	                    invalid_key ? "\"" : "");
 }
 
 HTTPException S3RequestUtil::GetError(const S3AuthParams &s3_auth_params, const HTTPResponse &response,
-                                      RequestType request_type, const string &operation, const string &display_url) {
-	string extra_text = S3RequestUtil::ParseError(response.body);
-	if (response.status == HTTPStatusCode::BadRequest_400) {
-		extra_text += s3_auth_params.GetProvider().GetBadRequestError(s3_auth_params);
-	}
-	if (response.status == HTTPStatusCode::Unauthorized_401 || response.status == HTTPStatusCode::Forbidden_403) {
-		extra_text += s3_auth_params.GetProvider().GetAuthError(s3_auth_params);
-	}
+                                      RequestType request_type, std::string_view operation,
+                                      std::string_view display_url) {
+	const auto &provider = s3_auth_params.GetProvider();
+	const bool bad_request = response.status == HTTPStatusCode::BadRequest_400;
+	const bool auth_failed =
+	    response.status == HTTPStatusCode::Unauthorized_401 || response.status == HTTPStatusCode::Forbidden_403;
+	const auto extra_text =
+	    absl::StrCat(S3RequestUtil::ParseError(response.body),
+	                 bad_request ? provider.GetBadRequestError(s3_auth_params) : "",
+	                 auth_failed ? provider.GetAuthError(s3_auth_params) : "");
 	return HTTPFSUtil::GetHTTPStatusError(response, request_type, operation, display_url, extra_text);
 }
 

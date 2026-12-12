@@ -11,6 +11,8 @@
 #include "iresearch/common/types/variant_visitor.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include "simdutf.h"
 
 namespace duckdb {
@@ -24,8 +26,8 @@ void WriteOrderedMembers(vector<MEMBER> &members, KEY &&key, EMIT &&emit) {
 	const auto by_key = [&](const MEMBER &lhs, const MEMBER &rhs) {
 		return key(lhs) < key(rhs);
 	};
-	if (!std::is_sorted(members.begin(), members.end(), by_key)) {
-		std::stable_sort(members.begin(), members.end(), by_key);
+	if (!absl::c_is_sorted(members, by_key)) {
+		absl::c_stable_sort(members, by_key);
 	}
 	for (idx_t i = 0; i < members.size();) {
 		auto last = i;

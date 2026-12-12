@@ -1,6 +1,6 @@
 ---
 redirect_from:
-    - /docs/cookbook/performance/file_formats
+- /docs/cookbook/performance/file_formats
 - /docs/guides/performance/file-formats
 - /docs/guides/performance/file_formats
 - /docs/preview/guides/performance/file_formats

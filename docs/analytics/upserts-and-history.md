@@ -1,6 +1,6 @@
 ---
 redirect_from:
-    - /docs/cookbook/sql_features/merge
+- /docs/cookbook/sql_features/merge
 - /docs/guides/sql_features/merge
 - /docs/preview/guides/sql_features/merge
 - /docs/stable/guides/sql_features/merge

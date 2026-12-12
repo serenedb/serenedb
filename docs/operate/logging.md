@@ -1,6 +1,6 @@
 ---
 redirect_from:
-    - /docs/configuration/logging
+- /docs/configuration/logging
 - /docs/preview/operations_manual/logging/overview
 - /docs/stable/operations_manual/logging/overview
 - /docs/contribution/logging/overview

@@ -1,6 +1,6 @@
 ---
 redirect_from:
-    - /docs/cookbook/meta/environment
+- /docs/cookbook/meta/environment
 - /docs/guides/meta/duckdb_environment
 - /docs/preview/guides/meta/duckdb_environment
 - /docs/stable/guides/meta/duckdb_environment

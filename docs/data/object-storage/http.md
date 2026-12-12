@@ -1,6 +1,6 @@
 ---
 redirect_from:
-    - /docs/cookbook/network_cloud_storage/http_import
+- /docs/cookbook/network_cloud_storage/http_import
 - /docs/guides/import/http_import
 - /docs/guides/network_cloud_storage/http_import
 - /docs/preview/guides/network_cloud_storage/http_import

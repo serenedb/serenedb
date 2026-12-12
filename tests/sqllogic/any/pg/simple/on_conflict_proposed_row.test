@@ -114,6 +114,10 @@ statement error (?i)ambiguous
 INSERT INTO excluded VALUES (1, 2) ON CONFLICT (k) DO UPDATE SET v = excluded.v;
 
 
+statement error (?i)ambiguous|inference specification
+INSERT INTO excluded VALUES (1, 2) ON CONFLICT DO UPDATE SET v = 3;
+
+
 statement ok
 DROP TABLE excluded;
 

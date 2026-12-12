@@ -193,7 +193,8 @@ static optional<AggregateJoinCandidate> GetCandidate(LogicalAggregate &aggregate
 	}
 	for (idx_t owner_child = 0; owner_child < 2; owner_child++) {
 		const auto probe_child = 1 - owner_child;
-		if (!GetDirectReferenceIndex(*outer_aggregate.GetChildren()[0], *join.children[probe_child]).IsValid()) {
+		if (!GetDirectReferenceIndex(*outer_aggregate.GetChildren()[0], *join.children[probe_child]).IsValid() ||
+		    join.children[probe_child]->HasVolatileExpressions()) {
 			continue;
 		}
 		const auto owner_key = owner_child == 0 ? left_key.GetIndex() : right_key.GetIndex();

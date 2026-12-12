@@ -83,11 +83,11 @@ string PostgresUtils::TypeToString(const LogicalType &input) {
 	// survives a CREATE TABLE round trip; otherwise fall through.
 	if (input.id() == LogicalTypeId::GEOMETRY && GeoType::HasCRS(input)) {
 		auto &crs = GeoType::GetCRS(input);
-		auto &id = crs.GetIdentifier();
+		const std::string_view id = crs.GetIdentifier();
 		auto colon = id.find(':');
 		if (colon != string::npos) {
 			int32_t srid;
-			const auto srid_text = std::string_view(id).substr(colon + 1);
+			const auto srid_text = id.substr(colon + 1);
 			const auto parsed = fast_float::from_chars(srid_text.data(), srid_text.data() + srid_text.size(), srid);
 			if (parsed.ec == std::errc() && srid > 0) {
 				return absl::StrCat("geometry(Geometry, ", srid, ")");

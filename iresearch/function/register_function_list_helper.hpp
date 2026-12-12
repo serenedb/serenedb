@@ -48,10 +48,9 @@ static vector<string> GetExamplesForFunctionAlias(const Identifier &function_nam
 	}
 	// fallback 1: create fitting examples by replacing canonical name by function_name
 	if (filtered_examples.empty() && !alias_of.empty() && !alias_of_is_operator && !is_operator) {
-		for (string &example : all_examples) {
+		for (const std::string_view example : all_examples) {
 			if (example.compare(0, alias_of_str.size(), alias_of_str) == 0) {
-				filtered_examples.emplace_back(
-				    absl::StrCat(function_name_str, std::string_view(example).substr(alias_of_str.size())));
+				filtered_examples.emplace_back(absl::StrCat(function_name_str, example.substr(alias_of_str.size())));
 			}
 		}
 	}

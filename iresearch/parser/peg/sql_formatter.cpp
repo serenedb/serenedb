@@ -73,7 +73,7 @@ private:
 	// Phase 5: expand CREATE TABLE column list to one column per line
 	static void ForEachTopLevelPart(std::string_view s, auto &&on_part);
 	static vector<std::string_view> SplitTopLevelCommas(std::string_view s ABSL_ATTRIBUTE_LIFETIME_BOUND);
-	static idx_t FindMatchingClose(const string &s, idx_t open_pos);
+	static idx_t FindMatchingClose(std::string_view s, idx_t open_pos);
 	static idx_t MatchCreateTablePrefix(std::string_view trimmed);
 	string ExpandTableDefinition(const string &formatted) const;
 
@@ -85,7 +85,7 @@ private:
 	string ExpandCaseExpressions(const string &formatted) const;
 
 	// Phase 7: expand long parenthesized comma-lists to one value per line
-	static idx_t FindLongestParenList(const string &line, idx_t from_pos);
+	static idx_t FindLongestParenList(std::string_view line, idx_t from_pos);
 	string ExpandLongParenLists(const string &formatted) const;
 };
 
@@ -1055,7 +1055,7 @@ vector<std::string_view> SQLFormatter::SplitTopLevelCommas(std::string_view s) {
 
 //! Find the closing ')' that matches the '(' at open_pos in s.
 //! Returns string::npos if not found.
-idx_t SQLFormatter::FindMatchingClose(const string &s, idx_t open_pos) {
+idx_t SQLFormatter::FindMatchingClose(std::string_view s, idx_t open_pos) {
 	int32_t depth = 0;
 	bool in_str = false;
 	char str_char = '\0';
@@ -1480,7 +1480,7 @@ string SQLFormatter::ExpandCaseExpressions(const string &formatted) const {
 //! Find the '(' whose comma-separated content spans the most characters on
 //! this line.  Only considers top-level parens (not nested).  Returns the
 //! position of '(' or string::npos.
-idx_t SQLFormatter::FindLongestParenList(const string &line, idx_t from_pos) {
+idx_t SQLFormatter::FindLongestParenList(std::string_view line, idx_t from_pos) {
 	idx_t best_pos = string::npos;
 	idx_t best_len = 0;
 	bool in_str = false;
@@ -1506,7 +1506,7 @@ idx_t SQLFormatter::FindLongestParenList(const string &line, idx_t from_pos) {
 				if (span > best_len) {
 					// Only consider if it actually has commas (multiple items).
 					idx_t parts = 0;
-					ForEachTopLevelPart(std::string_view(line).substr(k + 1, close - k - 1),
+					ForEachTopLevelPart(line.substr(k + 1, close - k - 1),
 					                    [&parts](std::string_view) { parts++; });
 					if (parts > 1) {
 						best_len = span;

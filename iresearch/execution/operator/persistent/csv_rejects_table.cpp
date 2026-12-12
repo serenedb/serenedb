@@ -47,10 +47,10 @@ shared_ptr<CSVRejectsTable> CSVRejectsTable::GetOrCreate(ClientContext &context,
 	if ((rejects_scan_exist || rejects_error_exist) && !cache.Get<CSVRejectsTable>(key)) {
 		throw BinderException(absl::StrCat(
 		    rejects_scan_exist ? "Reject Scan Table name \"" : "",
-		    rejects_scan_exist ? std::string_view(rejects_scan) : "",
+		    rejects_scan_exist ? rejects_scan : std::string_view {},
 		    rejects_scan_exist ? "\" is already in use. " : "",
 		    rejects_error_exist ? "Reject Error Table name \"" : "",
-		    rejects_error_exist ? std::string_view(rejects_error) : "",
+		    rejects_error_exist ? rejects_error : std::string_view {},
 		    rejects_error_exist ? "\" is already in use. " : "",
 		    "Either drop the used name(s), or give other name options in the CSV Reader function.\n"));
 	}

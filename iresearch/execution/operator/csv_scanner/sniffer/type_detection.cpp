@@ -77,9 +77,9 @@ static bool StartsWithNumericDate(string &separator, const string_t &value) {
 	return true;
 }
 
-string GenerateDateFormat(const string &separator, const char *format_template) {
+string GenerateDateFormat(const string &separator, std::string_view format_template) {
 	// All our date formats must have at least one -
-	D_ASSERT(std::string_view(format_template).find('-') != std::string_view::npos);
+	D_ASSERT(format_template.find('-') != std::string_view::npos);
 	return absl::StrReplaceAll(format_template, {{"-", separator}});
 }
 

@@ -577,14 +577,14 @@ public:
 	void RenderRow(PrintStream &out, ResultMetadata &result, RowData &row) override {
 		buffer.clear();
 		if (need_separator) {
-			absl::StrAppend(&buffer, row_sep, expanded ? std::string_view(row_sep) : std::string_view());
+			absl::StrAppend(&buffer, row_sep, expanded ? row_sep : std::string_view {});
 		}
 		for (idx_t c = 0; c < row.data.size(); c++) {
 			if (expanded) {
-				absl::StrAppend(&buffer, c > 0 ? std::string_view(row_sep) : std::string_view(), result.column_names[c],
+				absl::StrAppend(&buffer, c > 0 ? row_sep : std::string_view {}, result.column_names[c],
 				                col_sep, row.data[c].AsView());
 			} else {
-				absl::StrAppend(&buffer, c > 0 ? std::string_view(col_sep) : std::string_view(), row.data[c].AsView());
+				absl::StrAppend(&buffer, c > 0 ? col_sep : std::string_view {}, row.data[c].AsView());
 			}
 		}
 		need_separator = true;

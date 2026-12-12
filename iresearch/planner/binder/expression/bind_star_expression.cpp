@@ -145,7 +145,7 @@ void Binder::ReplaceStarExpression(unique_ptr<ParsedExpression> &expr, unique_pt
 	    *expr, [&](unique_ptr<ParsedExpression> &child_expr) { ReplaceStarExpression(child_expr, replacement); });
 }
 
-string Binder::ReplaceColumnsAlias(const string &alias, const string &column_name,
+string Binder::ReplaceColumnsAlias(std::string_view alias, const string &column_name,
                                    optional_ptr<duckdb_re2::RE2> regex) {
 	string result;
 	result.reserve(alias.size());
@@ -173,7 +173,7 @@ string Binder::ReplaceColumnsAlias(const string &alias, const string &column_nam
 				    "Only the backslash escape code \\0 can be used when no regex is supplied to COLUMNS(*)");
 			} else {
 				string extracted;
-				RE2::Extract(column_name, *regex, std::string_view(alias).substr(c - 1, 2), &extracted);
+				RE2::Extract(column_name, *regex, alias.substr(c - 1, 2), &extracted);
 				result += extracted;
 			}
 		} else {

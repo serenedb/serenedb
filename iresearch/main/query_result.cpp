@@ -162,7 +162,7 @@ unique_ptr<ClientContextLock> QueryResult::LockContext() {
 		const bool has_error = HasError();
 		throw InvalidInputException(absl::StrCat("Attempting to execute an unsuccessful or closed query result",
 		                                         has_error ? "\nError: " : "",
-		                                         has_error ? std::string_view(GetError()) : std::string_view()));
+		                                         has_error ? GetError() : std::string_view {}));
 	}
 	return context->LockContext();
 }
@@ -179,7 +179,7 @@ void QueryResult::CheckExecutableInternal(ClientContextLock &lock) {
 		const bool has_error = HasError();
 		throw InvalidInputException(absl::StrCat("Attempting to execute an unsuccessful or closed query result",
 		                                         has_error ? "\nError: " : "",
-		                                         has_error ? std::string_view(GetError()) : std::string_view()));
+		                                         has_error ? GetError() : std::string_view {}));
 	}
 }
 

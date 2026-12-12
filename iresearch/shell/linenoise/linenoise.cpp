@@ -184,7 +184,7 @@ bool Linenoise::CompleteLine(KeyPress &next_key) {
 			// if there are ties we don't auto-complete immediately
 			// instead we display the list of suggestions
 			// but first, complete up to the longest common prefix (like shell behavior)
-			auto &first = completions[0].completion;
+			const std::string_view first = completions[0].completion;
 			idx_t common_len = first.size();
 			for (idx_t i = 1; i < completions.size(); i++) {
 				auto &other = completions[i].completion;
@@ -199,8 +199,7 @@ bool Linenoise::CompleteLine(KeyPress &next_key) {
 			}
 			if (common_len > (idx_t)len) {
 				// there is a common prefix longer than the current input - apply it
-				const auto nwritten =
-				    CopyCompletionToBuffer(buf, buflen, std::string_view(first).substr(0, common_len));
+				const auto nwritten = CopyCompletionToBuffer(buf, buflen, first.substr(0, common_len));
 				pos = nwritten;
 				len = nwritten;
 			}

@@ -787,7 +787,7 @@ string MdBlockFunctions::RenderBlockElementToMarkdown(JSONTreeParser &parser, st
 			}
 			int item_num = start;
 			const auto list = absl::StrJoin(items, "", [&](string *out, const string &item) {
-				absl::StrAppend(out, ordered ? absl::StrCat(item_num++) : std::string_view("-"),
+				absl::StrAppend(out, ordered ? absl::StrCat(item_num++) : "-",
 				                ordered ? ". " : " ", item, "\n");
 			});
 			result = absl::StrCat(list, "\n");
@@ -1127,7 +1127,7 @@ static string IndentContinuation(std::string_view text, std::string_view marker)
 		if (!line.empty() && line.back() == '\r') {
 			line.remove_suffix(1);
 		}
-		const std::string_view line_prefix = first ? marker : line.empty() ? std::string_view() : std::string_view(pad);
+		const std::string_view line_prefix = first ? marker : line.empty() ? std::string_view {} : pad;
 		first = false;
 		absl::StrAppend(&out, line_prefix, line, "\n");
 	}
@@ -1553,7 +1553,7 @@ static idx_t RenderMetaValue(JSONTreeParser &parser, MdBlockSpan children, idx_t
 	const string indentation(indent, ' ');
 	const std::string_view sequence_marker = in_sequence ? "- " : "";
 	const string label = key.empty() ? "" : absl::StrCat(YamlKey(key), ":");
-	const std::string_view head = label.empty() ? std::string_view("-") : std::string_view(label);
+	const std::string_view head = label.empty() ? std::string_view {"-"} : label;
 
 	if (element_type == Vocab::VALUE_LIST || element_type == Vocab::VALUE_MAP) {
 		absl::StrAppend(&out, indentation, sequence_marker, head, "\n");

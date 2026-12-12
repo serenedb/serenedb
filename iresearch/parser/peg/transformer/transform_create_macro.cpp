@@ -215,14 +215,14 @@ static void ApplyFunctionDecorators(PEGTransformer &transformer, RepeatParseResu
 			bool reset_all_config = false;
 			PEGTransformerFactory::CollectConfigClause(transformer, decorator_choice, set_config, reset_config,
 			                                           reset_all_config);
-			for (auto &entry : set_config) {
+			for (const std::string_view entry : set_config) {
 				const auto key = Settings::ConfigKey(entry);
 				if (!StringUtil::CIEquals(key, "search_path")) {
 					throw NotImplementedException({{"detail", "A function can set only search_path."}},
 					                              "SET of parameter \"%s\" on a function is not supported",
 					                              StringUtil::Lower(key));
 				}
-				macro_function.config = {absl::StrCat("search_path", std::string_view(entry).substr(key.size()))};
+				macro_function.config = {absl::StrCat("search_path", entry.substr(key.size()))};
 				info.has_config = true;
 			}
 			if (reset_all_config || absl::c_any_of(reset_config, [](const string &key) {

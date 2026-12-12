@@ -9,7 +9,7 @@
 
 namespace duckdb {
 
-IcebergMetricsConfig ParseMetricsMode(const string &raw) {
+IcebergMetricsConfig ParseMetricsMode(std::string_view raw) {
 	if (absl::EqualsIgnoreCase(raw, "none")) {
 		return {IcebergMetricsMode::NONE, 0};
 	}
@@ -20,7 +20,7 @@ IcebergMetricsConfig ParseMetricsMode(const string &raw) {
 		return {IcebergMetricsMode::FULL, DConstants::INVALID_INDEX};
 	}
 	if (absl::StartsWithIgnoreCase(raw, "truncate(") && raw.ends_with(')')) {
-		const auto inner = std::string_view {raw}.substr(9, raw.size() - 10);
+		const auto inner = raw.substr(9, raw.size() - 10);
 		uint64_t length = 0;
 		if (fast_float::from_chars_advanced(inner.data(), inner.data() + inner.size(), length,
 		                                    fast_float::parse_options {fast_float::chars_format::allow_leading_plus |

@@ -21,7 +21,7 @@ struct IcebergMetricsConfig {
 };
 
 // Parse a metrics mode value: none, counts, truncate(<n>), or full.
-IcebergMetricsConfig ParseMetricsMode(const string &raw);
+IcebergMetricsConfig ParseMetricsMode(std::string_view raw);
 // Table-level default from write.metadata.metrics.default (truncate(16) when unset).
 IcebergMetricsConfig GetDefaultMetricsConfig(const IcebergTableMetadata &table_metadata);
 // Per-column config: write.metadata.metrics.column.<name> override, else default_config.

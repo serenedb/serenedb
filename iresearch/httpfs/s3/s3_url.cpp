@@ -129,13 +129,13 @@ void S3Url::ReadQueryParams(std::string_view url_query_param, S3AuthConfig &conf
 	}
 }
 
-void S3Url::ApplyAuthQueryParameters(const string &url, S3AuthConfig &config) {
+void S3Url::ApplyAuthQueryParameters(std::string_view url, S3AuthConfig &config) {
 	if (config.compatibility_mode) {
 		return;
 	}
 	auto question_pos = url.find_first_of('?');
 	if (question_pos != string::npos) {
-		ReadQueryParams(std::string_view {url}.substr(question_pos + 1), config);
+		ReadQueryParams(url.substr(question_pos + 1), config);
 	}
 }
 
@@ -187,13 +187,13 @@ ParsedS3Url S3Url::Parse(const string &url, const S3AuthParams &params) {
 	// Derived host and path based on the normalized endpoint
 	auto &url_params = params.GetURLParams();
 	host = url_params.endpoint.GetAuthority();
-	auto &base_path = url_params.endpoint.GetBasePath();
+	const std::string_view base_path = url_params.endpoint.GetBasePath();
 	for (idx_t i = 0; i < base_path.size(); i++) {
 		if (base_path[i] == '%' && i + 2 < base_path.size()) {
 			encoded_path.append(base_path, i, 3);
 			i += 2;
 		} else {
-			encoded_path += Encode(std::string_view {base_path}.substr(i, 1), S3URLEncodeMode::PATH);
+			encoded_path += Encode(base_path.substr(i, 1), S3URLEncodeMode::PATH);
 		}
 	}
 

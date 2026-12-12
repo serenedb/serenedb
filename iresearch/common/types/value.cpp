@@ -39,6 +39,7 @@
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
+#include <absl/strings/string_view.h>
 
 #include <cmath>
 #include <ranges>
@@ -160,7 +161,7 @@ Value::Value(double val) : type_(LogicalType::DOUBLE), is_null(false) {
 Value::Value(const Identifier &val) : Value(val.GetIdentifierName()) {
 }
 
-Value::Value(const char *val) : Value(val ? std::string_view(val) : std::string_view()) {
+Value::Value(const char *val) : Value(absl::NullSafeStringView(val)) {
 }
 
 Value::Value(std::nullptr_t val) : Value(LogicalType::VARCHAR) {

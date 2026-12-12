@@ -246,7 +246,7 @@ bool ClickHouseBindData::ColumnPushdownUnsafe(idx_t col) const {
 	if (col < stringified.size() && stringified[col]) {
 		return true;
 	}
-	const auto ch_type = col < clickhouse_types.size() ? std::string_view(clickhouse_types[col]) : std::string_view();
+	const auto ch_type = col < clickhouse_types.size() ? clickhouse_types[col] : std::string_view {};
 	return ClickHouseComparisonUnsafe(types[col], ch_type);
 }
 

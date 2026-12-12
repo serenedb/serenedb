@@ -51,7 +51,7 @@ enum class S3URLEncodeMode : uint8_t { PATH, QUERY_COMPONENT };
 struct S3Url {
 	static string Decode(std::string_view input);
 	static string Encode(std::string_view input, S3URLEncodeMode mode);
-	static void ApplyAuthQueryParameters(const string &url, S3AuthConfig &config);
+	static void ApplyAuthQueryParameters(std::string_view url, S3AuthConfig &config);
 	static ParsedS3Url Parse(const string &url, const S3AuthParams &params);
 	static string GetDisplayUrl(const string &url, const S3AuthParams &params);
 

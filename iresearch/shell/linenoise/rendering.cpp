@@ -195,7 +195,7 @@ void Linenoise::RefreshSearch() {
 			search_prompt = absl::StrCat(
 			    std::string_view(search_buf, search_len),
 			    std::string(search_render_pos < max_render_size ? max_render_size - search_render_pos : 0, ' '),
-			    render_matches ? std::string_view(matches_text) : std::string_view(), "> ");
+			    render_matches ? matches_text : std::string_view {}, "> ");
 		}
 	}
 	auto old_highlighting = duckdb_shell::ShellHighlight::IsEnabled();

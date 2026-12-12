@@ -33,6 +33,8 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include <ranges>
+
 namespace duckdb {
 
 constexpr const char *TableCatalogEntry::Name;
@@ -112,10 +114,10 @@ unique_ptr<CreateInfo> TableCatalogEntry::GetInfo() const {
 	// carry the full (possibly nested) schema path: [catalog, schema_path..., name]
 	result->SetQualifiedName(GetQualifiedName(name));
 	result->columns = GetColumns().Copy();
-	result->constraints.reserve(constraints.size());
+	result->constraints = constraints |
+	                      std::views::transform([](const unique_ptr<Constraint> &c) { return c->Copy(); }) |
+	                      std::ranges::to<vector<unique_ptr<Constraint>>>();
 	result->dependencies = dependencies;
-	absl::c_for_each(constraints,
-	                 [&result](const unique_ptr<Constraint> &c) { result->constraints.emplace_back(c->Copy()); });
 	result->temporary = temporary;
 	result->internal = internal;
 	result->comment = comment;

@@ -951,12 +951,12 @@ public:
 		if (!headers.HasHeader("Content-Range")) {
 			return {};
 		}
-		const auto &content_range = headers.GetHeaderValue("Content-Range");
+		const std::string_view content_range = headers.GetHeaderValue("Content-Range");
 		auto range_find = content_range.find('/');
 		if (range_find == string::npos || content_range.size() < range_find + 1) {
 			return {};
 		}
-		const auto range_length = std::string_view {content_range}.substr(range_find + 1);
+		const auto range_length = content_range.substr(range_find + 1);
 		if (range_length == "*") {
 			return {};
 		}

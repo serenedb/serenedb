@@ -128,7 +128,7 @@ void CompactTreeRenderer::RenderRecursive(RenderTree &tree, BaseTreeRenderer &ss
 			absl::StrAppend(&stats, stats.empty() ? "" : ", ", "est=", value);
 		} else if (key == RenderTreeNode::TIMING) {
 			absl::StrAppend(&stats, stats.empty() ? "" : ", ", "time=",
-			                deterministic ? std::string_view("0.000000s") : std::string_view(value));
+			                deterministic ? std::string_view {"0.000000s"} : value);
 		} else {
 			absl::StrAppend(&properties, properties.empty() ? "" : "; ", display_key, ": ", CompactValue(value));
 		}

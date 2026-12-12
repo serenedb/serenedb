@@ -628,7 +628,7 @@ bool ShellState::SetPrintOption(const string &name, const char *value, bool sile
 			null_value_set = true;
 		}
 		return info(absl::StrCat("Null display is \"",
-		                         mode == RenderMode::PSQL ? std::string_view(PsqlNullValue()) : std::string_view(nullValue),
+		                         mode == RenderMode::PSQL ? std::string_view {PsqlNullValue()} : nullValue,
 		                         "\"."));
 	}
 	if (option == "fieldsep" || option == "fieldsep_zero") {
@@ -720,14 +720,14 @@ void ShellState::PrintPrintOptions() {
 	add("border", absl::StrCat(psql_border));
 	add("csv_fieldsep", QuoteSetting(std::string_view(&psql_csv_separator, 1)));
 	add("expanded", ExpandedName(*this));
-	add("fieldsep", QuoteSetting(fieldsep_zero ? std::string_view() : std::string_view(colSeparator)));
+	add("fieldsep", QuoteSetting(fieldsep_zero ? std::string_view {} : colSeparator));
 	add("fieldsep_zero", on_off(fieldsep_zero));
 	add("footer", on_off(psql_footer));
 	add("format", PrintFormatName(*this));
 	add("null",
-	    QuoteSetting(mode == RenderMode::PSQL ? std::string_view(PsqlNullValue()) : std::string_view(nullValue)));
+	    QuoteSetting(mode == RenderMode::PSQL ? std::string_view {PsqlNullValue()} : nullValue));
 	add("pager", pager);
-	add("recordsep", QuoteSetting(recordsep_zero ? std::string_view() : std::string_view(rowSeparator)));
+	add("recordsep", QuoteSetting(recordsep_zero ? std::string_view {} : rowSeparator));
 	add("recordsep_zero", on_off(recordsep_zero));
 	add("tuples_only", on_off(!showHeader));
 	PrintInfo(settings);

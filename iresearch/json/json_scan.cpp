@@ -254,8 +254,8 @@ bool JSONScan::ParseOption(ClientContext &context, const Identifier &key, const 
 		// records is tri-state: 'auto', 'true' or 'false'. Accept a boolean for the latter two, since
 		// records = false reads more naturally than records = 'false'.
 		const std::string_view arg = value.type().id() == LogicalTypeId::BOOLEAN
-		                                 ? std::string_view(BooleanValue::Get(value) ? "true" : "false")
-		                                 : std::string_view(StringValue::Get(value));
+		                                 ? std::string_view {BooleanValue::Get(value) ? "true" : "false"}
+		                                 : StringValue::Get(value);
 		if (arg == "auto") {
 			options.record_type = JSONRecordType::AUTO_DETECT;
 		} else if (arg == "true") {

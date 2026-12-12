@@ -114,7 +114,7 @@ void CSVErrorHandler::ThrowError(const CSVError &csv_error) {
 	const auto error = absl::StrCat(
 	    print_line ? "CSV Error on Line: " : "",
 	    print_line ? absl::StrCat(error_to_throw_row) : std::string_view(), print_line ? "\n" : "",
-	    has_row ? "Original Line: " : "", has_row ? std::string_view(error_to_throw.csv_row) : std::string_view(),
+	    has_row ? "Original Line: " : "", has_row ? error_to_throw.csv_row : std::string_view {},
 	    has_row ? "\n" : "",
 	    error_to_throw.full_error_message.empty() ? error_to_throw.error_message : error_to_throw.full_error_message);
 	switch (csv_error.type) {
@@ -458,7 +458,7 @@ CSVError CSVError::HeaderSniffingError(const CSVReaderOptions &options, const ve
 	        column_count, ". Actual number of columns ", best_header_row.size(), "\nDetected row as Header:\n",
 	        absl::StrJoin(best_header_row, absl::StrCat(delimiter, " "),
 	                      [](string *out, const HeaderValue &value) {
-		                      out->append(value.is_null ? std::string_view("NULL") : std::string_view(value.value));
+		                      out->append(value.is_null ? std::string_view {"NULL"} : value.value);
 	                      }),
 	        "\nPossible fixes:\n",
 	        options.dialect_options.state_machine_options.strict_mode.GetValue() ? kDisableStrictModeFix : "",
@@ -497,7 +497,7 @@ CSVError CSVError::SniffingError(const CSVReaderOptions &options, const string &
 	    columns_set ? ". Verify the columns parameter is correctly set.\n" : "",
 	    "* Make sure you are using the correct file encoding. If not, set it (e.g., encoding = 'utf-16').\n",
 	    delimiter_set ? "* Delimiter is set to '" : "* Set delimiter (e.g., delim=',')\n",
-	    delimiter_set ? std::string_view(state_machine_options.delimiter.GetValue()) : "",
+	    delimiter_set ? state_machine_options.delimiter.GetValue() : std::string_view {},
 	    delimiter_set ? "'. Consider unsetting it.\n" : "",
 	    quote_set ? "* Quote is set to '" : "* Set quote (e.g., quote='\"')\n",
 	    quote_set ? std::string_view(&state_machine_options.quote.GetValue(), 1) : "",

@@ -2276,7 +2276,7 @@ MetadataResult ShellState::DisplayTables(const vector<string> &args) {
 	}
 	// FIXME: copy pasted from below
 	// Parse the filter pattern to check for schema qualification
-	const std::string_view filter_pattern = args.size() > 1 ? std::string_view(args[1]) : std::string_view();
+	const std::string_view filter_pattern = args.size() > 1 ? args[1] : std::string_view {};
 	string schema_filter;
 	string table_filter = absl::StrCat("%", filter_pattern, "%");
 

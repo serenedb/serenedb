@@ -620,12 +620,8 @@ vector<string> StringUtil::TopNLevenshtein(const vector<string> &strings, std::s
                                            idx_t threshold) {
 	vector<pair<string, idx_t>> scores;
 	scores.reserve(strings.size());
-	for (auto &str : strings) {
-		if (target.size() < str.size()) {
-			scores.emplace_back(str, SimilarityScore(std::string_view(str).substr(0, target.size()), target));
-		} else {
-			scores.emplace_back(str, SimilarityScore(str, target));
-		}
+	for (const std::string_view str : strings) {
+		scores.emplace_back(str, SimilarityScore(str.substr(0, target.size()), target));
 	}
 	return TopNStrings(scores, n, threshold);
 }

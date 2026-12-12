@@ -34,7 +34,7 @@ string ShowRef::ToString() const {
 	                    has_catalog && !GetSchemaName().empty() ? "." : "",
 	                    show_from ? SQLIdentifier::ToString(GetSchemaName()) : string(), query ? "(" : "",
 	                    query ? query->ToString() : string(), query ? ")" : "",
-	                    special_name ? std::string_view(GetTableName().GetIdentifierName()) : std::string_view(),
+	                    special_name ? GetTableName().GetIdentifierName() : std::string_view {},
 	                    named ? qualified_name.ToString() : string());
 }
 

@@ -340,7 +340,7 @@ Locale Locale::FromName(std::string_view id) {
 	const std::string_view variant_separator = parsed.variant.empty()  ? ""
 	                                           : parsed.region.empty() ? "__"
 	                                                                   : "_";
-	const std::string_view charset = parsed.has_charset ? std::string_view(parsed.charset) : std::string_view();
+	const std::string_view charset = parsed.has_charset ? parsed.charset : std::string_view {};
 	result.name = absl::StrCat(parsed.language, script_separator, parsed.script, region_separator, parsed.region,
 	                           variant_separator, parsed.variant, parsed.has_charset ? "." : "", charset,
 	                           parsed.keywords);

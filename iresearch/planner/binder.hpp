@@ -580,7 +580,7 @@ public:
 
 	StatementProperties &GetStatementProperties();
 	static void ReplaceStarExpression(unique_ptr<ParsedExpression> &expr, unique_ptr<ParsedExpression> &replacement);
-	static string ReplaceColumnsAlias(const string &alias, const string &column_name,
+	static string ReplaceColumnsAlias(std::string_view alias, const string &column_name,
 	                                  optional_ptr<duckdb_re2::RE2> regex);
 
 	unique_ptr<LogicalOperator> UnionOperators(vector<unique_ptr<LogicalOperator>> nodes, idx_t column_count = 1,

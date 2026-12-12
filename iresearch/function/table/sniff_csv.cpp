@@ -266,7 +266,7 @@ static void CSVSniffFunction(ClientContext &context, TableFunctionInput &data_p,
 	    print_quote ? separator : "", print_escape ? "escape='" : "",
 	    print_escape ? FormatOptions(state_machine_options.escape.GetValue()) : string(), print_escape ? "'" : "",
 	    print_escape ? separator : "", print_new_line ? "new_line='" : "",
-	    print_new_line ? std::string_view(new_line_identifier) : std::string_view(), print_new_line ? "'" : "",
+	    print_new_line ? new_line_identifier : std::string_view {}, print_new_line ? "'" : "",
 	    print_new_line ? separator : "", print_skip ? "skip=" : "",
 	    print_skip ? absl::StrCat(sniffer_options.dialect_options.skip_rows.GetValue()) : std::string_view(),
 	    print_skip ? separator : "", print_comment ? "comment='" : "",
@@ -277,10 +277,10 @@ static void CSVSniffFunction(ClientContext &context, TableFunctionInput &data_p,
 	    print_date_format ? "dateformat='"
 	    : print_iso_date  ? "dateformat='%Y-%m-%d'"
 	                      : "",
-	    print_date_format ? std::string_view(date_format.format_specifier) : std::string_view(),
+	    print_date_format ? date_format.format_specifier : std::string_view {},
 	    print_date_format ? "'" : "", print_timestamp_format ? separator : "",
 	    print_timestamp_format ? "timestampformat='" : "",
-	    print_timestamp_format ? std::string_view(timestamp_format.format_specifier) : std::string_view(),
+	    print_timestamp_format ? timestamp_format.format_specifier : std::string_view {},
 	    print_timestamp_format ? "'" : "", print_user_arguments ? separator : "",
 	    print_user_arguments ? data.options.GetUserDefinedParameters() : string(), ");")));
 	global_state.done = true;

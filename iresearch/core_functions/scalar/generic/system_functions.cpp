@@ -176,8 +176,7 @@ void TransactionIdCurrent(DataChunk &input, ExpressionState &state, Vector &resu
 // version
 void VersionFunction(DataChunk &input, ExpressionState &state, Vector &result) {
 	auto &product_version = DBConfig::GetConfig(state.GetContext()).options.product_version;
-	auto val = Value(product_version.empty() ? std::string_view(DuckDB::LibraryVersion())
-	                                         : std::string_view(product_version));
+	auto val = Value(product_version.empty() ? DuckDB::LibraryVersion() : product_version);
 	result.Reference(val, count_t(input.size()));
 }
 

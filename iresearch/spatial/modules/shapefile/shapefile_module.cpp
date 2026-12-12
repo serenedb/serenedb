@@ -317,8 +317,8 @@ struct ST_ReadSHP {
 		AttributeEncoding attribute_encoding;
 		vector<LogicalType> attribute_types;
 
-		explicit ShapefileBindData(string file_name_p)
-		    : file_name(std::move(file_name_p)), shape_count(0),
+		explicit ShapefileBindData(std::string_view file_name_p)
+		    : file_name(file_name_p), shape_count(0),
 		      shape_type(0), min_bound {0, 0, 0, 0}, max_bound {0, 0, 0, 0},
 		      attribute_encoding(AttributeEncoding::LATIN1) {
 		}
@@ -327,12 +327,12 @@ struct ST_ReadSHP {
 	static unique_ptr<FunctionData> Bind(ClientContext &context, TableFunctionBindInput &input,
 	                                     vector<LogicalType> &return_types, vector<Identifier> &names) {
 
-		const auto &file_name = StringValue::Get(input.inputs[0]);
+		const std::string_view file_name = StringValue::Get(input.inputs[0]);
 		auto result = make_uniq<ShapefileBindData>(file_name);
 
 		auto &fs = FileSystem::GetFileSystem(context);
 		ShapefileIO io(fs);
-		auto shp_handle = OpenSHPFile(io, file_name);
+		auto shp_handle = OpenSHPFile(io, result->file_name);
 
 		// Get info about the geometry
 		SHPGetInfo(shp_handle.get(), &result->shape_count, &result->shape_type, result->min_bound, result->max_bound);
@@ -350,7 +350,7 @@ struct ST_ReadSHP {
 			throw InvalidInputException("Invalid shape type %d", result->shape_type);
 		}
 
-		const auto base_name = std::string_view(file_name).substr(0, file_name.find_last_of('.'));
+		const auto base_name = file_name.substr(0, file_name.find_last_of('.'));
 
 		// A standards compliant shapefile should use ISO-8859-1 encoding for attributes, but it can be overridden
 		// by a .cpg file. So check if there is a .cpg file, if so use that to determine the encoding

@@ -68,3 +68,18 @@ SELECT id, d FROM ivpgb_idx WHERE body @@ ts_phrase('pudge') ORDER BY id;
 
 statement error invalid field size
 SELECT id, d FROM ivpgb_v ORDER BY id;
+
+statement ok
+COPY (SELECT * FROM ivpgb_src WHERE id <= 2 ORDER BY id) TO '${__TEST_DIR__}/ivpgb.bin' (FORMAT binary);
+
+query
+SELECT id, body, d FROM ivpgb_idx WHERE body @@ ts_phrase('pudge') ORDER BY id;
+----
+id	body	d
+1	pudge goes mid with a long enough body	12.5
+
+query
+SELECT id, body, d FROM ivpgb_v WHERE body LIKE '%pudge%' ORDER BY id;
+----
+id	body	d
+1	pudge goes mid with a long enough body	12.5

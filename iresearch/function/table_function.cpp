@@ -99,6 +99,7 @@ BoundTableFunction::BoundTableFunction(shared_ptr<const TableFunction> function_
 	get_metrics = function.get_metrics;
 	pushdown_complex_filter = function.pushdown_complex_filter;
 	pushdown_expression = function.pushdown_expression;
+	pushdown_remaining_filters = function.pushdown_remaining_filters;
 	to_string = function.to_string;
 	to_string_value = function.to_string_value;
 	to_sql = function.to_sql;
@@ -212,6 +213,7 @@ bool BaseTableFunction::operator==(const BaseTableFunction &rhs) const {
 	       in_out_function == rhs.in_out_function && in_out_function_final == rhs.in_out_function_final &&
 	       statistics == rhs.statistics && dependency == rhs.dependency && cardinality == rhs.cardinality &&
 	       pushdown_complex_filter == rhs.pushdown_complex_filter && pushdown_expression == rhs.pushdown_expression &&
+	       pushdown_remaining_filters == rhs.pushdown_remaining_filters &&
 	       to_string == rhs.to_string && to_sql == rhs.to_sql && table_scan_progress == rhs.table_scan_progress &&
 	       get_partition_data == rhs.get_partition_data && get_bind_info == rhs.get_bind_info &&
 	       projection_expression_pushdown == rhs.projection_expression_pushdown &&

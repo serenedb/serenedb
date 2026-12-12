@@ -1,0 +1,45 @@
+# A view created with both DEFER_BINDING and security_invoker keeps both
+# options in its SQL until it binds. Only an attached DuckDB database defers
+# binding, a PostgreSQL one refuses the option, and a DuckDB file keeps
+# security_invoker only with SereneDB's storage version.
+
+control substitution on
+
+statement ok
+ATTACH '${__TEST_DIR__}/dvsi_${__DATABASE__}.db' AS dvsi_${__DATABASE__} (STORAGE_VERSION 'sdb_v1');
+
+
+statement error unrecognized parameter "defer_binding"
+CREATE VIEW dvsi_refused WITH (DEFER_BINDING, security_invoker) AS SELECT 1 AS i;
+
+
+statement ok
+CREATE VIEW dvsi_${__DATABASE__}.dvsi_v WITH (DEFER_BINDING, security_invoker)
+AS SELECT i FROM dvsi_${__DATABASE__}.dvsi_t;
+
+
+query
+SELECT sql LIKE '%dvsi_v WITH (DEFER_BINDING, security_invoker = true) AS SELECT i FROM %dvsi_t;' AS deferred
+FROM duckdb_views() WHERE database_name = 'dvsi_${__DATABASE__}' AND view_name = 'dvsi_v';
+----
+deferred
+true
+
+
+statement ok
+CREATE TABLE dvsi_${__DATABASE__}.dvsi_t (i INTEGER);
+
+
+statement ok
+INSERT INTO dvsi_${__DATABASE__}.dvsi_t VALUES (42);
+
+
+query
+SELECT i FROM dvsi_${__DATABASE__}.dvsi_v;
+----
+i
+42
+
+
+statement ok
+DETACH dvsi_${__DATABASE__};

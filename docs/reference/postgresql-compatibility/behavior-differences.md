@@ -153,6 +153,19 @@ JSON arrays start at 0:
 
 The number in `INTn` and `UINTn` counts bytes in `INT1`, `INT2` and `INT4`, and bits in `INT16`, `INT32` and `INT64`. The same holds for the `UINT` names. 8 fits both readings: `UINT8` reads it as bits, and `INT8` as bytes.
 
+### Literals, timestamps and arrays
+
+These differ from PostgreSQL, and a query ported from it may need a change:
+
+- **Integer literals:** a literal takes the smallest integer type that holds it, so `1` is a `SMALLINT` and a sum of such literals can overflow. PostgreSQL types `1` as `integer`. See [Integer literals](../sql/types/index.md#integer-literals).
+- **Exponents:** a number with an exponent, such as `1.5e3`, is a `DOUBLE`. PostgreSQL reads it as an exact `numeric`. See [Decimal numbers and exponents](../sql/types/index.md#other-numeric-literals).
+- **Text compared with `NUMERIC(p, s)`:** the string is rounded to the scale of the column before the comparison. Cast it to `NUMERIC` to compare all of its digits, which is what PostgreSQL compares.
+- **Extra decimals in timestamp text:** `TIMESTAMP_S` and `TIMESTAMP_MS` round them, and the other timestamp types cut them off. PostgreSQL always rounds. See [Timestamp types and their precision](../sql/types/date-and-time.md#timestamp-types).
+- **`now`, `today` and `yesterday`:** these words fail as timestamp text, with `invalid timestamp field format`. PostgreSQL accepts them. Use `now()` and `current_date`. See [Errors in timestamp text](../sql/types/date-and-time.md#text-errors).
+- **Session time zone:** `TimeZone` defaults to `Etc/UTC`, whatever the time zone of the operating system. PostgreSQL takes its default from the operating system. See [Session time zone](../sql/types/date-and-time.md#time-zones).
+- **Array dimensions:** `INTEGER[3]` is a fixed-length `ARRAY`, where PostgreSQL ignores the number. `INTEGER[]` holds plain lists and a list of lists needs `INTEGER[][]`, where in PostgreSQL both types hold arrays with any number of dimensions. Inner lists can have different lengths, which PostgreSQL doesn't allow.
+- **Negative subscripts:** `tags[-1]` is the last element of a list. In PostgreSQL it is `NULL` for an array that starts at 1. See [Dimensions and bounds](../sql/types/arrays-and-lists.md#postgresql-arrays).
+
 ## Expressions
 
 ### Results that may surprise you

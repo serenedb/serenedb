@@ -23,7 +23,7 @@ optional_ptr<const LogicalType> IcebergPartitionConstants::GetType(int32_t field
 			return;
 		}
 		LogicalType widest_type;
-		if (LogicalType::DefaultTryGetMaxLogicalTypeUnchecked(*source_type, historical_type, widest_type) &&
+		if (LogicalType::DefaultTryGetMaxLogicalType(*source_type, historical_type, widest_type) &&
 		    widest_type == historical_type) {
 			source_type = historical_type;
 		}

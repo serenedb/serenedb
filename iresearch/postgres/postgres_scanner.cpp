@@ -613,7 +613,7 @@ static OperatorResultType PostgresLookupRows(ClientContext &context, const Postg
 		}
 		dst++;
 	}
-	output.SetCardinality(dst);
+	output.SetCardinalityUnsafe(dst);
 	if (state.row < total) {
 		return OperatorResultType::HAVE_MORE_OUTPUT;
 	}

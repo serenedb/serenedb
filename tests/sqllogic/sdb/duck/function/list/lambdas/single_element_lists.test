@@ -3,9 +3,6 @@ control comparemode duckdb
 
 # description: Lambdas over one-element lists and lambdas that capture dictionary vectors
 
-statement ok
-SET lambda_syntax='DISABLE_SINGLE_ARROW'
-
 # reading index 1 of a lambda over a one-element list binds the lambda parameter to that element
 statement ok
 SET explain_output_format = 'CLI'

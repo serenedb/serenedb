@@ -66,6 +66,8 @@ std::string Shown(std::string_view rest) {
            : absl::StrFormat("0x%02x", static_cast<uint8_t>(c));
 }
 
+}  // namespace
+
 std::string_view BearerToken(std::string_view header) {
   if (header.empty()) {
     return {};
@@ -94,6 +96,8 @@ std::string_view BearerToken(std::string_view header) {
   }
   return token;
 }
+
+namespace {
 
 struct KeyFree {
   void operator()(EVP_PKEY* key) const noexcept { EVP_PKEY_free(key); }
@@ -591,8 +595,7 @@ std::string OauthErrorChallenge(const hba::OauthOptions& options) {
 }
 
 std::string ValidateBearer(const hba::OauthOptions& options,
-                           std::string_view auth) {
-  const auto token = BearerToken(auth);
+                           std::string_view token) {
   if (token.empty()) {
     return {};
   }

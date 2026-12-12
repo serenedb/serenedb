@@ -63,21 +63,8 @@ string KeywordHelper::WriteQuotedAndEscaped(std::string_view text, char quote) {
 	return result;
 }
 
-string KeywordHelper::WriteQuoted(std::string_view text, char quote) {
-	// 1. Escapes all occurrences of 'quote' by doubling them (escape in SQL)
-	// 2. Adds quotes around the string
-	return WriteQuotedAndEscaped(text, quote);
-}
-
-string KeywordHelper::WriteOptionallyQuoted(std::string_view text, char quote, bool allow_caps) {
-	if (!RequiresQuotesForPrinting(text, allow_caps)) {
-		return string(text);
-	}
-	return WriteQuotedAndEscaped(text, quote);
-}
-
-string SQLIdentifier::ToString(std::string_view identifier) {
-	if (!RequiresQuotesForPrinting(identifier, true)) {
+string SQLIdentifier::ToString(std::string_view identifier, bool allow_caps) {
+	if (!RequiresQuotesForPrinting(identifier, allow_caps)) {
 		return string(identifier);
 	}
 	return SQLQuotedIdentifier::ToString(identifier);

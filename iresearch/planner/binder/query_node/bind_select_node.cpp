@@ -651,9 +651,6 @@ BoundStatement Binder::BindSelectNode(SelectNode &statement, BoundStatement from
 	if (!group_expressions.empty()) {
 		// the statement has a GROUP BY clause, bind it
 		GroupBinder group_binder(*this, context, result, bind_state);
-		// Allow NULL constants in GROUP BY to maintain their SQLNULL type
-		auto prev_can_contain_nulls = CanContainNulls();
-		SetCanContainNulls(true);
 		for (idx_t i = 0; i < group_expressions.size(); i++) {
 			// bind the groups
 			LogicalType group_type;
@@ -690,7 +687,6 @@ BoundStatement Binder::BindSelectNode(SelectNode &statement, BoundStatement from
 			}
 			result.groups.group_expressions.push_back(std::move(bound_expr));
 		}
-		SetCanContainNulls(prev_can_contain_nulls);
 	}
 	result.groups.grouping_sets = std::move(statement.groups.grouping_sets);
 

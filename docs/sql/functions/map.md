@@ -23,6 +23,7 @@ import SqlLogicTest from "@site/src/components/SqlLogicTest";
 | [`map_from_entries(STRUCT(k, v)[])`](#map_from_entriesstructk-v)          | Returns a map created from the entries of the array.                                                                                                                                                                         |
 | [`map_keys(map)`](#map_keysmap)                                           | Return a list of all keys in the map.                                                                                                                                                                                        |
 | [`map_values(map)`](#map_valuesmap)                                       | Return a list of all values in the map.                                                                                                                                                                                      |
+| [`map(keys, values)`](#mapkeys-values)                                    | Returns a map created from a list of `keys` and a list of `values` of the same length.                                                                                                                                       |
 | [`map()`](#map)                                                           | Returns an empty map.                                                                                                                                                                                                        |
 | [`map[entry]`](#mapentry)                                                 | Returns the value for a given `key` or `NULL` if the `key` is not contained in the map. The type of the key provided in the second parameter must match the type of the map's keys; else, an error is thrown.                |
 
@@ -97,6 +98,10 @@ Return a list of all keys in the map.
 Return a list of all values in the map.
 
 <SqlLogicTest id="sql/functions/map/map_values" />
+
+#### `map(keys, values)`
+
+Returns a map created from a list of `keys` and a list of `values` of the same length: `map([100, 5], [42, 43])` is the same map as `MAP {100: 42, 5: 43}`. The keys must be unique, and none of them can be `NULL`.
 
 #### `map()`
 

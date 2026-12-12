@@ -321,9 +321,9 @@ static bool EncodeVectorArrayElems(vector<char> &buf, Oid elem_oid, Vector &vec,
 		UnifiedVectorFormat fmt;
 		UnifiedVectorFormat block_fmt;
 		UnifiedVectorFormat offset_fmt;
-		vec.ToUnifiedFormat(count, fmt);
-		children[0].ToUnifiedFormat(count, block_fmt);
-		children[1].ToUnifiedFormat(count, offset_fmt);
+		vec.ToUnifiedFormat(fmt);
+		children[0].ToUnifiedFormat(block_fmt);
+		children[1].ToUnifiedFormat(offset_fmt);
 		const auto block_physical = children[0].GetType().InternalType();
 		const auto offset_physical = children[1].GetType().InternalType();
 		for (idx_t i = 0; i < count; i++) {
@@ -346,7 +346,7 @@ static bool EncodeVectorArrayElems(vector<char> &buf, Oid elem_oid, Vector &vec,
 		return true;
 	}
 	UnifiedVectorFormat fmt;
-	vec.ToUnifiedFormat(count, fmt);
+	vec.ToUnifiedFormat(fmt);
 	for (idx_t i = 0; i < count; i++) {
 		const auto idx = fmt.sel->get_index(i);
 		if (!fmt.validity.RowIsValid(idx)) {
@@ -435,7 +435,7 @@ static PostgresParamSlot CreateVectorTextArrayParam(Vector &vec, idx_t count, ve
 	Vector text_vec(LogicalType::VARCHAR, count);
 	VectorOperations::DefaultCast(vec, text_vec, count);
 	UnifiedVectorFormat fmt;
-	text_vec.ToUnifiedFormat(count, fmt);
+	text_vec.ToUnifiedFormat(fmt);
 	const auto strings = UnifiedVectorFormat::GetData<string_t>(fmt);
 	string text = "{";
 	for (idx_t i = 0; i < count; i++) {

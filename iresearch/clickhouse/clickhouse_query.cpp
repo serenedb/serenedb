@@ -182,7 +182,7 @@ static unique_ptr<GlobalTableFunctionState> ClickHouseExecuteInit(ClientContext 
 static void ClickHouseExecuteFunc(ClientContext &context, TableFunctionInput &data, DataChunk &output) {
 	auto &gstate = data.global_state->Cast<ClickHouseExecuteGlobalState>();
 	if (gstate.done) {
-		output.SetCardinality(0);
+		output.SetCardinalityUnsafe(0);
 		return;
 	}
 	auto &bind_data = data.bind_data->Cast<ClickHouseExecuteBindData>();
@@ -192,8 +192,8 @@ static void ClickHouseExecuteFunc(ClientContext &context, TableFunctionInput &da
 	} catch (const clickhouse::Error &e) {
 		ClickHouseConnection::ThrowError("executing statement", bind_data.sql, e);
 	}
-	output.SetValue(0, 0, Value::BOOLEAN(true));
-	output.SetCardinality(1);
+	output.data[0].SetValue(0, Value::BOOLEAN(true));
+	output.SetCardinalityUnsafe(1);
 	gstate.done = true;
 }
 
@@ -236,12 +236,12 @@ void ClickHouseClearCacheFunction::ClearCacheOnSetting(ClientContext &context, S
 static void ClickHouseClearCacheFunc(ClientContext &context, TableFunctionInput &data_p, DataChunk &output) {
 	auto &data = data_p.bind_data->CastNoConst<ClickHouseClearCacheData>();
 	if (data.finished) {
-		output.SetCardinality(0);
+		output.SetCardinalityUnsafe(0);
 		return;
 	}
 	ClickHouseClearCacheFunction::ClearClickHouseCaches(context);
-	output.SetValue(0, 0, Value::BOOLEAN(true));
-	output.SetCardinality(1);
+	output.data[0].SetValue(0, Value::BOOLEAN(true));
+	output.SetCardinalityUnsafe(1);
 	data.finished = true;
 }
 

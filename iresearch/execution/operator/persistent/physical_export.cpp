@@ -152,7 +152,7 @@ static string SequenceSetval(const CreateSequenceInfo &info, const QualifiedName
 	} else {
 		value = data.increment > 0 ? data.max_value : data.min_value;
 	}
-	return absl::StrCat("SELECT setval(", KeywordHelper::WriteQuoted(name.ToString()), ", ", value, ", ",
+	return absl::StrCat("SELECT setval(", SQLString::ToString(name.ToString()), ", ", value, ", ",
 	                    is_called ? "true" : "false", ");\n");
 }
 
@@ -333,7 +333,7 @@ static void WriteCopyStatement(FileSystem &fs, string &out, CopyInfo &info, Expo
 		if (column.Generated()) {
 			has_generated = true;
 		} else {
-			columns.push_back(KeywordHelper::WriteOptionallyQuoted(column.Name().GetIdentifierName()));
+			columns.push_back(SQLIdentifier::ToString(column.Name()));
 		}
 	}
 	if (has_generated) {

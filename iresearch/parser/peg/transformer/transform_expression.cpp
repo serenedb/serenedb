@@ -1064,13 +1064,6 @@ bool TryNegateLikeFunction(Identifier &function_name) {
 	return false;
 }
 
-static std::string_view RegexMatchOperatorFunctionName(PEGTransformer &transformer) {
-	if (transformer.options.regex_match_operator_semantics == RegexMatchOperatorSemantics::FULL) {
-		return "regexp_full_match";
-	}
-	return "regexp_matches";
-}
-
 static bool IsRegexMatchFunctionName(std::string_view name) {
 	absl::ConsumePrefix(&name, "!");
 	return name == "regexp_matches" || name == "regexp_full_match";
@@ -1097,28 +1090,28 @@ static bool TryRemoveRegexCaseInsensitiveSuffix(string &function_name) {
 	return true;
 }
 
-static bool TryGetRegexMatchOperator(std::string_view op_string, PEGTransformer &transformer, string &function_name,
-                                     bool &negated, bool &case_insensitive) {
+static bool TryGetRegexMatchOperator(std::string_view op_string, string &function_name, bool &negated,
+                                     bool &case_insensitive) {
 	if (op_string == "~") {
-		function_name = RegexMatchOperatorFunctionName(transformer);
+		function_name = "regexp_matches";
 		negated = false;
 		case_insensitive = false;
 		return true;
 	}
 	if (op_string == "!~") {
-		function_name = RegexMatchOperatorFunctionName(transformer);
+		function_name = "regexp_matches";
 		negated = true;
 		case_insensitive = false;
 		return true;
 	}
 	if (op_string == "~*") {
-		function_name = RegexMatchOperatorFunctionName(transformer);
+		function_name = "regexp_matches";
 		negated = false;
 		case_insensitive = true;
 		return true;
 	}
 	if (op_string == "!~*") {
-		function_name = RegexMatchOperatorFunctionName(transformer);
+		function_name = "regexp_matches";
 		negated = true;
 		case_insensitive = true;
 		return true;
@@ -1442,11 +1435,11 @@ string PEGTransformerFactory::TransformSimilarToToken(PEGTransformer &transforme
 }
 
 string PEGTransformerFactory::TransformRegexMatchToken(PEGTransformer &transformer) {
-	return string(RegexMatchOperatorFunctionName(transformer));
+	return "regexp_matches";
 }
 
 string PEGTransformerFactory::TransformRegexInsensitiveMatchToken(PEGTransformer &transformer) {
-	return absl::StrCat(RegexMatchOperatorFunctionName(transformer), "__case_insensitive");
+	return "regexp_matches__case_insensitive";
 }
 
 string PEGTransformerFactory::TransformNotILikeOp(PEGTransformer &transformer) {
@@ -1458,11 +1451,11 @@ string PEGTransformerFactory::TransformNotLikeOp(PEGTransformer &transformer) {
 }
 
 string PEGTransformerFactory::TransformNotRegexInsensitiveMatchOp(PEGTransformer &transformer) {
-	return absl::StrCat("!", RegexMatchOperatorFunctionName(transformer), "__case_insensitive");
+	return "!regexp_matches__case_insensitive";
 }
 
 string PEGTransformerFactory::TransformNotSimilarToOp(PEGTransformer &transformer) {
-	return absl::StrCat("!", RegexMatchOperatorFunctionName(transformer));
+	return "!regexp_matches";
 }
 
 static unique_ptr<ParsedExpression> TransformOperatorFunction(const string &operator_name,
@@ -1511,8 +1504,7 @@ static unique_ptr<ParsedExpression> TransformBinaryOperator(PEGTransformer &tran
 	string regex_function_name;
 	bool regex_negated;
 	bool regex_case_insensitive;
-	if (!op.empty() &&
-	    TryGetRegexMatchOperator(op, transformer, regex_function_name, regex_negated, regex_case_insensitive)) {
+	if (!op.empty() && TryGetRegexMatchOperator(op, regex_function_name, regex_negated, regex_case_insensitive)) {
 		if (regex_case_insensitive) {
 			children.push_back(ConstantExpression::String("i"));
 		}
@@ -1633,8 +1625,7 @@ PEGTransformerFactory::TransformInfixOtherOperatorExpression(PEGTransformer &tra
 				string regex_function_name;
 				bool regex_negated;
 				bool regex_case_insensitive;
-				if (TryGetRegexMatchOperator(op_string, transformer, regex_function_name, regex_negated,
-				                             regex_case_insensitive)) {
+				if (TryGetRegexMatchOperator(op_string, regex_function_name, regex_negated, regex_case_insensitive)) {
 					expr = TransformRegexAnyAllList(std::move(expr), std::move(right_expr), regex_function_name,
 					                                regex_negated, regex_case_insensitive, is_any);
 					transformer.AddDepth(6);
@@ -2037,13 +2028,14 @@ unique_ptr<ParsedExpression> PEGTransformerFactory::TransformAnonymousParameter(
 	return std::move(expr);
 }
 
-static int64_t TransformParameterNumber(const ParsedExpression &number_literal, const char *sigil) {
-	auto &text = number_literal.Cast<ConstantExpression>().GetLiteral().text;
+static int64_t TransformParameterNumber(ParseResult &parse_result, const char *sigil) {
+	const auto text = parse_result.Cast<ListParseResult>().Child<NumberParseResult>(1).number;
 	int64_t param_number = 0;
 	bool overflow = false;
 	for (const char c : text) {
 		if (!StringUtil::CharacterIsDigit(c)) {
-			throw ParserException(number_literal, "trailing junk after parameter at or near \"%s%s\"", sigil, text);
+			throw ParserException(parse_result.GetLocation(), "trailing junk after parameter at or near \"%s%s\"",
+			                      sigil, text);
 		}
 		overflow |= __builtin_mul_overflow(param_number, 10, &param_number) ||
 		            __builtin_add_overflow(param_number, c - '0', &param_number);
@@ -2054,11 +2046,10 @@ static int64_t TransformParameterNumber(const ParsedExpression &number_literal, 
 	return param_number;
 }
 
-unique_ptr<ParsedExpression>
-PEGTransformerFactory::TransformQuestionMarkNumberedParameter(PEGTransformer &transformer,
-                                                              unique_ptr<ParsedExpression> number_literal) {
+unique_ptr<ParsedExpression> PEGTransformerFactory::TransformQuestionMarkNumberedParameter(PEGTransformer &transformer,
+                                                                                           ParseResult &parse_result) {
 	// QuestionMarkNumberedParameter <- '?' NumberLiteral
-	const auto param_number = TransformParameterNumber(*number_literal, "?");
+	const auto param_number = TransformParameterNumber(parse_result, "?");
 
 	auto expr = make_uniq<ParameterExpression>();
 	Identifier identifier(absl::StrCat(param_number));
@@ -2076,11 +2067,10 @@ PEGTransformerFactory::TransformQuestionMarkNumberedParameter(PEGTransformer &tr
 	return std::move(expr);
 }
 
-unique_ptr<ParsedExpression>
-PEGTransformerFactory::TransformNumberedParameter(PEGTransformer &transformer,
-                                                  unique_ptr<ParsedExpression> number_literal) {
+unique_ptr<ParsedExpression> PEGTransformerFactory::TransformNumberedParameter(PEGTransformer &transformer,
+                                                                               ParseResult &parse_result) {
 	// NumberedParameter <- '$' NumberLiteral
-	const auto param_number = TransformParameterNumber(*number_literal, "$");
+	const auto param_number = TransformParameterNumber(parse_result, "$");
 
 	auto expr = make_uniq<ParameterExpression>();
 	Identifier identifier(absl::StrCat(param_number));

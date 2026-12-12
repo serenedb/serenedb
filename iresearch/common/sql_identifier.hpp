@@ -19,7 +19,7 @@ class Identifier;
 class SQLIdentifier {
 public:
 	//! Emits an optionally quoted identifier including required escapes (i.e. ident -> ident, table -> "table")
-	static string ToString(std::string_view identifier);
+	static string ToString(std::string_view identifier, bool allow_caps = true);
 	static string ToString(const Identifier &identifier);
 };
 

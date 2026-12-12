@@ -94,7 +94,6 @@ void Binder::BindTableInTableOutFunction(vector<unique_ptr<ParsedExpression>> &e
 	auto select_node = make_uniq<SelectNode>();
 	select_node->select_list = std::move(expressions);
 	select_node->from_table = make_uniq<EmptyTableRef>();
-	binder->SetCanContainNulls(true);
 	subquery = binder->BindNode(*select_node);
 	MoveCorrelatedExpressions(*binder);
 }
@@ -144,7 +143,6 @@ bool Binder::BindTableFunctionParameters(TableFunctionCatalogEntry &table_functi
 				return false;
 			}
 			auto binder = Binder::CreateBinder(this->context, this);
-			binder->SetCanContainNulls(true);
 			auto &se = child->Cast<SubqueryExpression>();
 			subquery = binder->BindNode(*se.Subquery()->node);
 			MoveCorrelatedExpressions(*binder);
@@ -540,7 +538,6 @@ BoundStatement Binder::Bind(TableFunctionRef &ref) {
 		}
 
 		auto binder_child = Binder::CreateBinder(context, this);
-		binder_child->SetCanContainNulls(true);
 		binder_child->alias = ref.alias.empty() ? "unnamed_query" : ref.alias;
 		binder_child->allow_procedure_call = scope.lifted && allow_procedure_call;
 		binder_child->cte_barrier = scope.role || scope.search_path;

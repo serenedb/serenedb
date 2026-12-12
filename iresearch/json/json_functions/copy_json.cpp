@@ -304,7 +304,7 @@ public:
 	}
 
 	void Encode(DataChunk &chunk, message::Buffer &out) final {
-		chunk.data[0].Flatten(chunk.size());
+		chunk.data[0].Flatten();
 		write(context, formats, json, chunk.data[0], chunk.size(), separator, out);
 	}
 

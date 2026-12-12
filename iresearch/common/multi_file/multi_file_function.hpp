@@ -1584,7 +1584,7 @@ public:
 				                lstate.groups[group], result);
 			});
 		}
-		output.SetCardinality(result.found);
+		output.SetCardinalityUnsafe(result.found);
 		return OperatorResultType::NEED_MORE_INPUT;
 	}
 

@@ -3,6 +3,7 @@ show-column-names false
 
 # description: Test different examples that can be found when searching for python list comprehension examples
 
+onlyif duckdb
 statement ok
 SET lambda_syntax='DISABLE_SINGLE_ARROW'
 

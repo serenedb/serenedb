@@ -26,10 +26,15 @@ CreateViewInfo::CreateViewInfo(SchemaCatalogEntry &schema, const Identifier &vie
 string CreateViewInfo::ToString() const {
 	auto columns = absl::StrJoin(aliases, ", ", SQLIdentifierFormatter());
 	const bool has_aliases = !aliases.empty();
+	const auto with_options = [&] -> std::string_view {
+		if (binding_mode == CreateViewBindingMode::SKIP_BINDING) {
+			return security_invoker ? " WITH (DEFER_BINDING, security_invoker = true)" : " WITH (DEFER_BINDING)";
+		}
+		return security_invoker ? " WITH (security_invoker = true)" : "";
+	}();
 	auto result = GetCreatePrefix(security_type == ViewSecurityType::SECURE_VIEW ? "SECURE VIEW" : "VIEW");
 	absl::StrAppend(&result, QualifiedNameToString(), has_aliases ? " (" : "", columns, has_aliases ? ")" : "",
-	                binding_mode == CreateViewBindingMode::SKIP_BINDING ? " WITH (DEFER_BINDING)" : "", " AS ",
-	                query->ToString(), ";");
+	                with_options, " AS ", query->ToString(), ";");
 	return result;
 }
 

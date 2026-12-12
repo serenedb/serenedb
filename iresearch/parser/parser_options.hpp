@@ -10,7 +10,6 @@
 
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/enums/identifier_case_mode.hpp"
-#include "iresearch/common/enums/regex_match_operator_semantics.hpp"
 #include "iresearch/common/optional_ptr.hpp"
 
 namespace duckdb {
@@ -30,7 +29,6 @@ public:
 public:
 	IdentifierCaseMode identifier_case_mode = IdentifierCaseMode::PRESERVE_CASE;
 	bool integer_division = false;
-	RegexMatchOperatorSemantics regex_match_operator_semantics = RegexMatchOperatorSemantics::PARTIAL;
 	optional_ptr<const CompiledGrammar> grammar;
 };
 

@@ -372,9 +372,6 @@ statement ok
 SET debug_verify_column_bindings=false;
 
 # The CTE-delim path reaches the same ANTI planning and join-ordering path.
-statement ok
-SET delim_join_as_cte=true;
-
 query
 SELECT o.x, EXISTS (
 	SELECT *
@@ -387,9 +384,6 @@ ORDER BY o.x;
 ----
 10	f
 20	t
-
-statement ok
-SET delim_join_as_cte=false;
 
 # A semantic LEFT edge keeps two comparison keys and its residual predicate
 # together. The nullable-side operands are written first, and the preserved

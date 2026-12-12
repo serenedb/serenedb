@@ -10,8 +10,7 @@ import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
 <!-- markdownlint-disable MD001 -->
 
-This section describes functions and operators for examining and manipulating [`BITSTRING`](../../sql/data_types/bitstring.md) values.
-Bitstrings must be of equal length when performing the bitwise operands AND, OR and XOR. When bit shifting, the original length of the string is preserved.
+This section describes functions and operators for examining and manipulating [`BITSTRING`](../../reference/sql/types/binary.md) values. Bitstrings must be of equal length when performing the bitwise operands AND, OR and XOR. When bit shifting, the original length of the string is preserved.
 
 ## Bitstring Operators
 

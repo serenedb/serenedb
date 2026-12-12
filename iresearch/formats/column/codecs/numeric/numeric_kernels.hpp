@@ -466,6 +466,67 @@ inline RunEnds PrefixRunEnds(const uint8_t* in, size_t n, uint8_t width,
              IRS_FORCE_INLINE { return PrefixRunEndsAs<S>(in, n, out); });
 }
 
+struct CountedRows {
+  uint64_t total = 0;
+  uint64_t kept = 0;
+  uint32_t shortest = std::numeric_limits<uint32_t>::max();
+  uint32_t longest = 0;
+};
+
+template<typename S>
+void CountRunRowsAs(const uint8_t* in, size_t n, const uint64_t* mask,
+                    CountedRows& rows) noexcept {
+  using Lengths = Lanes<uint32_t>;
+  constexpr auto kN = kLaneCount<uint32_t>;
+  static_assert(64 % kN == 0);
+  Lengths lane{};
+  for (size_t l = 0; l < kN; ++l) {
+    lane[l] = uint32_t{1} << l;
+  }
+  Lengths total{};
+  Lengths kept{};
+  Lengths low = ~Lengths{};
+  Lengths high{};
+  size_t i = 0;
+  for (; i + kN <= n; i += kN) {
+    const auto length = WidenLanes<uint32_t, S>(in + i * sizeof(S));
+    const auto bits = static_cast<uint32_t>(mask[i / 64] >> (i % 64));
+    const auto keep = ((Lengths{} + bits) & lane) != 0;
+    low = __builtin_elementwise_min(low, length);
+    high = __builtin_elementwise_max(high, length);
+    total += length;
+    kept += length & std::bit_cast<Lengths>(keep);
+  }
+  uint64_t sum = __builtin_reduce_add(total);
+  uint64_t passed = __builtin_reduce_add(kept);
+  auto shortest = std::min(rows.shortest, __builtin_reduce_min(low));
+  auto longest = std::max(rows.longest, __builtin_reduce_max(high));
+  if (uint64_t{longest} * n > std::numeric_limits<uint32_t>::max()) {
+    sum = 0;
+    passed = 0;
+    i = 0;
+  }
+  for (; i < n; ++i) {
+    const auto length =
+      static_cast<uint32_t>(duckdb::Load<S>(in + i * sizeof(S)));
+    shortest = std::min(shortest, length);
+    longest = std::max(longest, length);
+    sum += length;
+    passed += (mask[i / 64] >> (i % 64)) & 1 ? length : 0;
+  }
+  rows.total += sum;
+  rows.kept += passed;
+  rows.shortest = shortest;
+  rows.longest = longest;
+}
+
+inline void CountRunRows(const uint8_t* in, size_t n, uint8_t width,
+                         const uint64_t* mask, CountedRows& rows) noexcept {
+  Resolve<StoredAxis<sizeof(uint32_t)>>(
+    width, [&]<typename S>()
+             IRS_FORCE_INLINE { CountRunRowsAs<S>(in, n, mask, rows); });
+}
+
 template<typename U>
 using WideWord = std::conditional_t<(sizeof(U) < 4), uint32_t, U>;
 

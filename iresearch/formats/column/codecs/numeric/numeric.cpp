@@ -1220,37 +1220,76 @@ void Filter(const ColumnSegment& segment, ColumnScanState& state,
   FilterRows(sel, result, filter_state, vector_count, sel_count);
 }
 
+inline void FilterBits(duckdb::Vector& values, idx_t count, uint64_t* mask,
+                       duckdb::TableFilterState& filter_state) {
+  const auto words = (count + 63) / 64;
+  auto* executor =
+    filter_state.Cast<duckdb::ExpressionFilterState>().fast_executor.get();
+  if (executor != nullptr && executor->FiltersMasks()) {
+    std::fill_n(mask, words, ~uint64_t{0});
+    executor->FilterMask(values, count, mask);
+  } else {
+    duckdb::SelectionVector kept;
+    idx_t approved = count;
+    FilterSelection(kept, values, filter_state, count, approved);
+    std::fill_n(mask, words, approved == count ? ~uint64_t{0} : 0);
+    for (idx_t i = 0; approved != count && i < approved; ++i) {
+      const auto row = kept.get_index(i);
+      mask[row / 64] |= uint64_t{1} << (row % 64);
+    }
+  }
+  if (count % 64 != 0) {
+    mask[words - 1] &= (uint64_t{1} << (count % 64)) - 1;
+  }
+}
+
 template<typename R>
-idx_t CountRuns(ScanState<R>& scan, uint64_t start, idx_t count,
+void RunBits(ScanState<R>& scan, uint32_t first, uint32_t n,
+             const duckdb::LogicalType& type, uint64_t* mask,
+             duckdb::TableFilterState& filter_state) {
+  auto& window = scan.Window(type);
+  scan.frames.RunValues(first, n, window.values);
+  const auto padded = (n + 63) / 64 * 64;
+  std::fill(window.values + n, window.values + padded, window.values[0]);
+  FilterBits(window.vector, padded, mask, filter_state);
+  if (n % 64 != 0) {
+    mask[n / 64] &= (uint64_t{1} << (n % 64)) - 1;
+  }
+}
+
+template<typename R>
+idx_t CountFrame(ScanState<R>& scan, uint32_t f,
+                 const duckdb::LogicalType& type,
+                 duckdb::TableFilterState& filter_state) {
+  auto& frames = scan.frames;
+  const auto runs = frames.LoadLengths(f);
+  uint64_t mask[STANDARD_VECTOR_SIZE / 64];
+  CountedRows rows;
+  for (uint32_t first = 0; first < runs; first += STANDARD_VECTOR_SIZE) {
+    const auto n = std::min<uint32_t>(runs - first, STANDARD_VECTOR_SIZE);
+    RunBits(scan, first, n, type, mask, filter_state);
+    frames.CountRows(first, n, mask, rows);
+  }
+  frames.CheckRows(rows);
+  return static_cast<idx_t>(rows.kept);
+}
+
+template<typename R>
+idx_t CountPart(ScanState<R>& scan, uint64_t start, idx_t count,
                 const duckdb::LogicalType& type,
                 duckdb::TableFilterState& filter_state) {
   auto& frames = scan.frames;
   frames.Seek(start);
-  auto& batch = scan.Batch(type);
-  idx_t total = 0;
-  for (auto run = frames.FirstRun(start);;) {
-    const auto runs =
-      frames.ReadRunsFrom(run, start, count, std::span{batch.values});
-    duckdb::SelectionVector accepted;
-    idx_t accepted_count = runs.count;
-    FilterSelection(accepted, batch.vector, filter_state, runs.count,
-                    accepted_count);
-    if (accepted_count == runs.count) {
-      total += frames.RunRows(runs.first + runs.count - 1, start, count).end -
-               frames.RunRows(runs.first, start, count).begin;
-    } else {
-      for (idx_t i = 0; i < accepted_count; ++i) {
-        const auto rows = frames.RunRows(
-          runs.first + static_cast<uint32_t>(accepted.get_index(i)), start,
-          count);
-        total += rows.end - rows.begin;
-      }
-    }
-    run += runs.count;
-    if (frames.RunRows(run - 1, start, count).end == count) {
-      return total;
-    }
+  const auto runs = frames.RunsOf(start, count);
+  uint64_t mask[STANDARD_VECTOR_SIZE / 64];
+  idx_t kept = 0;
+  for (uint32_t done = 0; done < runs.count; done += STANDARD_VECTOR_SIZE) {
+    const auto n = std::min<uint32_t>(runs.count - done, STANDARD_VECTOR_SIZE);
+    RunBits(scan, runs.first + done, n, type, mask, filter_state);
+    kept += static_cast<idx_t>(
+      frames.KeptRows(runs.first + done, n, mask, start, count));
   }
+  return kept;
 }
 
 template<typename R>
@@ -1274,18 +1313,22 @@ idx_t Count(const ColumnSegment& segment, ColumnScanState& state,
   idx_t total = 0;
   for (uint64_t start = state.GetPositionInSegment(); start < end;) {
     const auto f = scan.frames.FrameOf(start);
-    const auto stop = std::min<uint64_t>(end, scan.frames.EndRow(f));
-    const auto rows = static_cast<idx_t>(stop - start);
+    const auto first = scan.frames.FirstRow(f);
+    const auto last = scan.frames.EndRow(f);
+    const auto stop = std::min<uint64_t>(end, last);
     const auto verdict =
       checker != nullptr
         ? VerdictOf(scan, scan.frame_verdict, type, scan.frames.FrameMin(f),
                     scan.frames.FrameMax(f), *checker)
         : duckdb::FilterPropagateResult::NO_PRUNING_POSSIBLE;
     if (verdict == duckdb::FilterPropagateResult::FILTER_ALWAYS_TRUE) {
-      total += rows;
+      total += static_cast<idx_t>(stop - start);
     } else if (verdict != duckdb::FilterPropagateResult::FILTER_ALWAYS_FALSE &&
                verdict != duckdb::FilterPropagateResult::FILTER_FALSE_OR_NULL) {
-      total += CountRuns(scan, start, rows, type, filter_state);
+      total += start == first && stop == last
+                 ? CountFrame(scan, f, type, filter_state)
+                 : CountPart(scan, start, static_cast<idx_t>(stop - start),
+                             type, filter_state);
     }
     start = stop;
   }
@@ -1301,11 +1344,6 @@ idx_t CountValues(const ColumnSegment& segment, ColumnScanState& state,
     scan.value_verdict = {};
   }
   auto& window = scan.Window(segment.stats.GetType());
-  auto* masks =
-    filter_state.Cast<duckdb::ExpressionFilterState>().fast_executor.get();
-  if (masks != nullptr && !masks->FiltersMasks()) {
-    masks = nullptr;
-  }
   const uint64_t end = state.GetPositionInSegment() + row_count;
   idx_t total = 0;
   for (uint64_t start = state.GetPositionInSegment(); start < end;) {
@@ -1317,22 +1355,10 @@ idx_t CountValues(const ColumnSegment& segment, ColumnScanState& state,
     } else if (verdict != duckdb::FilterPropagateResult::FILTER_ALWAYS_FALSE &&
                verdict != duckdb::FilterPropagateResult::FILTER_FALSE_OR_NULL) {
       scan.frames.Read(start, n, window.values);
-      if (masks != nullptr) {
-        uint64_t mask[STANDARD_VECTOR_SIZE / 64];
-        const auto words = (n + 63) / 64;
-        std::fill_n(mask, words, ~uint64_t{0});
-        masks->FilterMask(window.vector, n, mask);
-        if (n % 64 != 0) {
-          mask[words - 1] &= (uint64_t{1} << (n % 64)) - 1;
-        }
-        for (idx_t w = 0; w < words; ++w) {
-          total += static_cast<idx_t>(std::popcount(mask[w]));
-        }
-      } else {
-        duckdb::SelectionVector sel;
-        idx_t approved = n;
-        FilterSelection(sel, window.vector, filter_state, n, approved);
-        total += approved;
+      uint64_t mask[STANDARD_VECTOR_SIZE / 64];
+      FilterBits(window.vector, n, mask, filter_state);
+      for (idx_t w = 0; w < (n + 63) / 64; ++w) {
+        total += static_cast<idx_t>(std::popcount(mask[w]));
       }
     }
     start += n;
@@ -1344,9 +1370,7 @@ template<typename R>
 constexpr auto CountFunction()
   -> idx_t (*)(const ColumnSegment&, ColumnScanState&, idx_t,
                duckdb::TableFilterState&) {
-  if constexpr (requires(R& r, std::span<typename R::Value> v) {
-                  r.ReadRunsFrom(0, 0, 0, v);
-                }) {
+  if constexpr (requires(R& r) { r.LoadLengths(0); }) {
     return Count<R>;
   } else {
     return CountValues<R>;

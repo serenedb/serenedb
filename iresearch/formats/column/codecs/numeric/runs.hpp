@@ -328,6 +328,7 @@ class RunsReader final : public FrameReader<T> {
   static constexpr uint32_t kExpandedRunRows =
     sizeof(T) < sizeof(uint32_t) ? 8 * sizeof(T) : 64;
   static constexpr size_t kNearRuns = 32;
+  static constexpr uint32_t kLinearRuns = 16;
 
  public:
   RunsReader(duckdb::const_data_ptr_t base, const FrameHeader& frames,
@@ -350,17 +351,54 @@ class RunsReader final : public FrameReader<T> {
     }
     this->_scan = row == this->_next;
     const auto f = this->FrameOf(row);
-    const auto m = this->Meta(f);
     const auto end = this->EndRow(f);
-    const auto rows = static_cast<uint32_t>(end - m.frame.first_entry);
-    if (this->Packed()) {
-      LoadPacked(m, rows);
-    } else {
-      Load(m, rows, f);
-    }
+    const auto lengths = Decode(f);
+    EndRuns(lengths.data, lengths.width, lengths.rows);
     this->_view_held.reset();
-    this->Window(nullptr, m.frame.first_entry, end);
+    this->Window(nullptr, end - lengths.rows, end);
     this->_next = end;
+  }
+
+  uint32_t LoadLengths(uint32_t f) {
+    this->_scan = this->FirstRow(f) == this->_next;
+    _lengths = Decode(f);
+    this->_view_held.reset();
+    this->Window(nullptr, 0, 0);
+    this->_next = this->EndRow(f);
+    return _lengths.runs;
+  }
+
+  void RunValues(uint32_t first, uint32_t count, T* out) const noexcept {
+    std::memcpy(out, _values.data() + first, size_t{count} * sizeof(T));
+    this->Rescale(out, count);
+  }
+
+  void CountRows(uint32_t first, uint32_t count, const uint64_t* mask,
+                 CountedRows& rows) const noexcept {
+    CountRunRows(_lengths.data + size_t{first} * _lengths.width, count,
+                 _lengths.width, mask, rows);
+  }
+
+  uint64_t KeptRows(uint32_t first, uint32_t count, const uint64_t* mask,
+                    uint64_t row, uint64_t rows) const noexcept {
+    const auto pos = static_cast<uint32_t>(row - this->_begin);
+    const auto end = pos + static_cast<uint32_t>(rows);
+    uint64_t kept = 0;
+    for (uint32_t w = 0; w < (count + 63) / 64; ++w) {
+      for (auto bits = mask[w]; bits != 0; bits &= bits - 1) {
+        const auto run =
+          first + w * 64 + static_cast<uint32_t>(std::countr_zero(bits));
+        const auto begin = run == 0 ? 0 : _ends[run - 1];
+        kept += std::min(_ends[run], end) - std::max(begin, pos);
+      }
+    }
+    return kept;
+  }
+
+  void CheckRows(const CountedRows& rows) const {
+    if (rows.shortest == 0 || rows.total != _lengths.rows) [[unlikely]] {
+      ThrowCorrupted("numeric", "runs are inconsistent");
+    }
   }
 
   T At(uint64_t row) noexcept {
@@ -445,26 +483,16 @@ class RunsReader final : public FrameReader<T> {
             std::min(_ends[run], pos + static_cast<uint32_t>(count)) - pos};
   }
 
-  uint32_t FirstRun(uint64_t row) noexcept {
-    _hint = RunOf(static_cast<uint32_t>(row - this->_begin));
-    return _hint;
-  }
-
-  Runs ReadRunsFrom(uint32_t first, uint64_t row, uint64_t count,
-                    std::span<T> values) noexcept {
-    const auto end = static_cast<uint32_t>(row - this->_begin + count);
-    const auto limit = std::min<size_t>(values.size(), _ends.size() - first);
-    uint32_t read = 0;
-    while (read < limit) {
-      values[read] = this->Scaled(_values[first + read]);
-      if (_ends[first + read++] >= end) {
-        break;
-      }
-    }
-    return {first, read};
+  Runs RunsOf(uint64_t row, uint64_t count) noexcept {
+    const auto pos = static_cast<uint32_t>(row - this->_begin);
+    const auto first = RunOf(pos);
+    const auto last = LastRunOf(first, pos + static_cast<uint32_t>(count));
+    _hint = last;
+    return {first, last - first + 1};
   }
 
   using FrameReader<T>::EndRow;
+  using FrameReader<T>::FirstRow;
 
  private:
   template<uint32_t kSize>
@@ -522,7 +550,22 @@ class RunsReader final : public FrameReader<T> {
     _hint = std::min(next, static_cast<uint32_t>(_ends.size()) - 1);
   }
 
-  void Load(const NumericFrameMeta& m, uint32_t rows, uint32_t frame) {
+  struct Lengths {
+    const uint8_t* data = nullptr;
+    uint8_t width = 0;
+    uint32_t runs = 0;
+    uint32_t rows = 0;
+  };
+
+  Lengths Decode(uint32_t f) {
+    const auto m = this->Meta(f);
+    const auto rows =
+      static_cast<uint32_t>(this->EndRow(f) - m.frame.first_entry);
+    return this->Packed() ? DecodePacked(m, rows) : DecodeBytes(m, rows, f);
+  }
+
+  Lengths DecodeBytes(const NumericFrameMeta& m, uint32_t rows,
+                      uint32_t frame) {
     const auto* src = this->Inflated(m, nullptr, frame, this->_held);
     const uint32_t item = this->_f.stored + _own.run_width;
     if (!(m.frame.raw_len % item == 0 && m.frame.raw_len != 0)) [[unlikely]] {
@@ -535,10 +578,10 @@ class RunsReader final : public FrameReader<T> {
              _values.data());
     std::fill_n(_values.data() + runs, kRunPad, U{});
     _length_bound = (uint64_t{1} << (8 * _own.run_width)) - 1;
-    EndRuns(src + size_t{runs} * this->_f.stored, _own.run_width, rows);
+    return {src + size_t{runs} * this->_f.stored, _own.run_width, runs, rows};
   }
 
-  void LoadPacked(const NumericFrameMeta& m, uint32_t rows) {
+  Lengths DecodePacked(const NumericFrameMeta& m, uint32_t rows) {
     if (!(m.base != 0 && m.base <= rows && m.base <= kRleBitpackingFrameRuns))
       [[unlikely]] {
       ThrowCorrupted("numeric", "runs are inconsistent");
@@ -559,8 +602,8 @@ class RunsReader final : public FrameReader<T> {
     _values.resize(size_t{runs} + kRunPad);
     std::fill_n(_values.data() + runs, kRunPad, U{});
     _ends.resize(runs);
-    EndRuns(reinterpret_cast<const uint8_t*>(_ends.data()), sizeof(uint32_t),
-            rows);
+    return {reinterpret_cast<const uint8_t*>(_ends.data()), sizeof(uint32_t),
+            runs, rows};
   }
 
   static uint64_t LengthBound(const uint8_t* lengths, size_t blocks) noexcept {
@@ -600,6 +643,24 @@ class RunsReader final : public FrameReader<T> {
     return FindRun(pos);
   }
 
+  uint32_t LastRunOf(uint32_t first, uint32_t end) const noexcept {
+    const auto* ends = _ends.data();
+    const auto last = static_cast<uint32_t>(_ends.size()) - 1;
+    if (end == ends[last]) {
+      return last;
+    }
+    auto run = first;
+    for (const auto near = std::min(last, first + kLinearRuns);
+         run < near && ends[run] < end;) {
+      ++run;
+    }
+    if (ends[run] >= end) {
+      return run;
+    }
+    return static_cast<uint32_t>(
+      PartitionIndex(run + 1, last, [&](size_t r) { return ends[r] < end; }));
+  }
+
   IRS_NO_INLINE uint32_t FindRun(uint32_t pos) const noexcept {
     const auto* ends = _ends.data();
     const auto before = [&](size_t r) { return ends[r] <= pos; };
@@ -620,6 +681,7 @@ class RunsReader final : public FrameReader<T> {
   RunsHeader _own;
   ScratchVector<U> _values;
   ScratchVector<uint32_t> _ends;
+  Lengths _lengths;
   uint64_t _length_bound = 0;
   uint32_t _hint = 0;
   bool _long_runs = false;

@@ -10,6 +10,7 @@
 
 #include "iresearch/common/read_within_page.hpp"
 #include "iresearch/common/typedefs.hpp"
+#include "iresearch/utils/simd.hpp"
 
 #include <bit>
 #include <cstring>
@@ -111,11 +112,6 @@ struct CsvVector {
 	__m256i high;
 };
 
-inline uint64_t CsvPrefixXor(uint64_t bits) {
-	return static_cast<uint64_t>(
-	    _mm_cvtsi128_si64(_mm_clmulepi64_si128(_mm_set_epi64x(0, static_cast<int64_t>(bits)), _mm_set1_epi8(-1), 0)));
-}
-
 #elif defined(__aarch64__)
 
 struct CsvVector {
@@ -202,10 +198,6 @@ struct CsvVector {
 	uint8x16_t parts[4];
 };
 
-inline uint64_t CsvPrefixXor(uint64_t bits) {
-	return vgetq_lane_u64(vreinterpretq_u64_p128(vmull_p64(bits, ~uint64_t(0))), 0);
-}
-
 #else
 
 struct CsvVector {
@@ -282,16 +274,6 @@ struct CsvVector {
 
 	char bytes[CSV_BLOCK_BYTES];
 };
-
-inline uint64_t CsvPrefixXor(uint64_t bits) {
-	bits ^= bits << 1;
-	bits ^= bits << 2;
-	bits ^= bits << 4;
-	bits ^= bits << 8;
-	bits ^= bits << 16;
-	bits ^= bits << 32;
-	return bits;
-}
 
 #endif
 

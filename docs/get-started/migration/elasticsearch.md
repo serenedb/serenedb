@@ -102,7 +102,7 @@ The detailed mapping from each Elasticsearch query to the specific SereneDB func
 | [`boosting`](https://www.elastic.co/guide/en/elasticsearch/reference/current/query-dsl-boosting-query.html) / boost | ✅ | [`^` operator](../../reference/sql/functions/search/full-text.md#a--factor-boost) ([Relevance Tuning](../../search/recipes/ranking/relevance-tuning.md)) |
 | [`function_score`](https://www.elastic.co/guide/en/elasticsearch/reference/current/query-dsl-function-score-query.html) | ✅ | compose the scorer in SQL arithmetic, e.g. [`BM25(...) * 2`](../../reference/sql/functions/search/scoring.md#bm25) |
 | Top-K acceleration | ✅ | [`optimize_top_k`](../../search/relevance.md#top-k-queries-and-wand-pruning) (WAND) |
-| [Reciprocal Rank Fusion](https://www.elastic.co/guide/en/elasticsearch/reference/current/rrf.html) | ✅ | [Hybrid Search](../../sql/indexes/inverted/hybrid-search.md) + [RRF](../../search/recipes/ranking/reciprocal-rank-fusion.md) |
+| [Reciprocal Rank Fusion](https://www.elastic.co/guide/en/elasticsearch/reference/current/rrf.html) | ✅ | [Hybrid Search](../../search/hybrid-search.md) + [RRF](../../search/recipes/ranking/reciprocal-rank-fusion.md) |
 
 ## Highlighting
 
@@ -195,5 +195,5 @@ Aggregates run **over the inverted index itself** — `GROUP BY` and aggregate f
 ## See also
 
 - [Inverted Index](../../search/index.md) · [Text Analysis](../../search/text-analysis.md) · [Full-Text Search](../../search/full-text-search.md) · [Ranking](../../search/relevance.md)
-- [Vector Search](../../search/vector-search.md) · [Hybrid Search](../../sql/indexes/inverted/hybrid-search.md) · [Geospatial Search](../../sql/indexes/inverted/geospatial-search.md)
+- [Vector Search](../../search/vector-search.md) · [Hybrid Search](../../search/hybrid-search.md) · [Geospatial Search](../../sql/indexes/inverted/geospatial-search.md)
 - [Search cookbook](../../search/recipes/index.md)

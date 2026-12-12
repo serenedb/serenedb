@@ -18,7 +18,7 @@ split: page
 | Embedding column | `FLOAT[N]` array column | [Array](../../sql/data_types/array.md) |
 | Distance metrics | `<->`, `<=>`, `<#>`, `<+>` and their named functions | [Vector functions](../../reference/sql/functions/vector.md) |
 | ANN index | `CREATE INDEX ... USING inverted (embedding ivf (metric = '...'))` | [Vector search](../../search/vector-search.md) |
-| Hybrid retrieval | One inverted index over the content **and** embedding columns, scored with `BM25()` | [Hybrid search](../../sql/indexes/inverted/hybrid-search.md) |
+| Hybrid retrieval | One inverted index over the content **and** embedding columns, scored with `BM25()` | [Hybrid search](../../search/hybrid-search.md) |
 | Metadata | A `JSON` column, plus optional typed columns | [Indexes and Tuning](./indexes.md#metadata-index) |
 | Metadata filters | Index-covered predicates, including `@@` full-text matches | [Metadata Filtering](./filtering.md) |
 | Write visibility | A committed row is searchable at once | [Visibility](../../search/visibility-and-maintenance.md#visibility) |

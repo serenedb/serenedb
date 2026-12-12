@@ -218,7 +218,7 @@ They score an answer from the question and the retrieved contexts, so export tho
 
 - [BM25 vs TF-IDF](../../bm25-vs-tf-idf.md): the scoring functions behind the BM25 run.
 - [Reciprocal Rank Fusion](./reciprocal-rank-fusion.md): `k`, window size and the normalized-score alternative.
-- [Semantic and Hybrid Search](../../../cookbook/search/hybrid-search.md): vector and hybrid retrieval step by step.
+- [Semantic and Hybrid Search](../../hybrid-search.md): vector and hybrid retrieval step by step.
 - [Vector Search](../../vector-search.md): `hnsw` and `ivf` indexes, quantization and re-scoring.
 - [Maintenance & Introspection](../../visibility-and-maintenance.md#session-settings): the session settings that tune vector recall.
 - [Window Functions](../../../reference/sql/functions/window.md): `ROW_NUMBER()` and the other ranking functions used here.

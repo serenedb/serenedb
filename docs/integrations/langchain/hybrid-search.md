@@ -10,7 +10,7 @@ split: headings
 
 # Hybrid Search with LangChain
 
-Hybrid retrieval combines a **lexical** ranking (full-text `@@` matching on the content column, scored with `BM25`) and a [**dense**](./vector-store.md#dense) ranking (vector ANN distance) into a single relevance order. Because one SereneDB [inverted index](../../search/index.md) can cover both a text column and a vector column, the integration does this in **one** query rather than two round trips — see [Hybrid Search](../../sql/indexes/inverted/hybrid-search.md) for the SQL-level picture and [Reciprocal Rank Fusion](../../search/recipes/ranking/reciprocal-rank-fusion.md) for the fusion maths.
+Hybrid retrieval combines a **lexical** ranking (full-text `@@` matching on the content column, scored with `BM25`) and a [**dense**](./vector-store.md#dense) ranking (vector ANN distance) into a single relevance order. Because one SereneDB [inverted index](../../search/index.md) can cover both a text column and a vector column, the integration does this in **one** query rather than two round trips — see [Hybrid Search](../../search/hybrid-search.md) for the SQL-level picture and [Reciprocal Rank Fusion](../../search/recipes/ranking/reciprocal-rank-fusion.md) for the fusion maths.
 
 Two separate concerns are configured with two separate classes, so it is clear which belongs where:
 
@@ -221,5 +221,5 @@ Separately, [`max_marginal_relevance_search()`](./vector-store.md#max_marginal_r
 
 - [Vector Store](./vector-store.md) — the search methods themselves
 - [Indexes and Tuning](./indexes.md#apply_hybrid_search_index) — building the combined index
-- [Hybrid Search](../../sql/indexes/inverted/hybrid-search.md) · [Ranking](../../search/relevance.md) · [Full-Text Search](../../search/full-text-search.md)
+- [Hybrid Search](../../search/hybrid-search.md) · [Ranking](../../search/relevance.md) · [Full-Text Search](../../search/full-text-search.md)
 - [FAQ](./faq.md)

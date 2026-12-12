@@ -382,11 +382,11 @@ ORDER BY embedding <=> ai_embed('tropical fruit', 'all-minilm', 'local_ai')::FLO
 LIMIT 3;
 ```
 
-Because `name` is also full-text indexed in the same index, you can pair a lexical filter with semantic ranking; see [Hybrid Search](../../../sql/indexes/inverted/hybrid-search.md).
+Because `name` is also full-text indexed in the same index, you can pair a lexical filter with semantic ranking; see [Hybrid Search](../../../search/hybrid-search.md).
 
 ## See also
 
 - [Vector Search](../../../search/vector-search.md): IVF indexing and the `<->` operator
-- [Hybrid Search](../../../sql/indexes/inverted/hybrid-search.md): combine full-text filters with vector ranking
+- [Hybrid Search](../../../search/hybrid-search.md): combine full-text filters with vector ranking
 - [CREATE SECRET](../statements/create-secret.md): configure the provider
 - [Secrets Manager](../../../configuration/secrets_manager.md): secret types and scopes

@@ -20,19 +20,30 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <vector>
 
+#include "iresearch/formats/basic_term_reader.hpp"
 #include "iresearch/formats/term_reader.hpp"
+#include "iresearch/index/column_info.hpp"
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/index/iterators.hpp"
 #include "iresearch/index/merge/doc_map.hpp"
 #include "iresearch/index/merge/merge_progress.hpp"
+#include "iresearch/index/merge/term_split.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/string.hpp"
 
 namespace irs {
+
+inline bool IsIndexField(const IndexFieldOptions* field_options, field_id id) {
+  return !field_options || field_options->GetFieldKind(id) == FieldKind::Index;
+}
 
 template<typename Postings>
 class CompoundTermIterator : public TermOnlyIterator {
@@ -50,14 +61,18 @@ class CompoundTermIterator : public TermOnlyIterator {
   void Reset(const FieldMeta& meta) noexcept {
     _current_term = {};
     _meta = &meta;
-    _doc_itr.Clear();
-    _term_iterator_mask.clear();
-    _term_iterators.clear();
-    _heads.clear();
+    Release();
     _begin = {};
     _end = {};
     _ranged = false;
     _started = false;
+  }
+
+  void Release() noexcept {
+    _doc_itr.Clear();
+    _term_iterator_mask.clear();
+    _term_iterators.clear();
+    _heads.clear();
   }
 
   void Add(const TermReader& reader, const DocRemap& remap);
@@ -114,6 +129,74 @@ class CompoundTermIterator : public TermOnlyIterator {
   bool _started = false;
   mutable Postings _doc_itr;
   ProgressTracker _progress;
+};
+
+template<typename Postings>
+class CompoundFieldIterator final : public BasicTermReader {
+ public:
+  static constexpr size_t kProgressStepFields = size_t{1};
+
+  CompoundFieldIterator(const MergeDocMap& inputs,
+                        const MergeProgress& progress,
+                        const IndexFieldOptions* field_options)
+    : _term_itr(progress),
+      _progress(progress, kProgressStepFields),
+      _field_options{field_options} {
+    _field_iterators.reserve(inputs.size());
+    _field_iterator_mask.reserve(inputs.size());
+    for (const auto& input : inputs) {
+      _field_iterators.emplace_back(input.reader->FieldIds(), size_t{0},
+                                    size_t{0}, input.reader, &input.remap);
+    }
+  }
+
+  bool Next();
+
+  const FieldMeta& Meta() const noexcept { return _synthesized_meta; }
+
+  DictKey Key() const noexcept {
+    return {.id = _synthesized_meta.id,
+            .member = _synthesized_meta.dict.member};
+  }
+
+  field_id id() const noexcept final { return Meta().id; }
+  FieldProperties properties() const noexcept final { return _props; }
+  void SampleTerms(
+    uint64_t bytes,
+    absl::FunctionRef<void(std::span<const bytes_view>)> visit) const final;
+  TermOnlyIterator::ptr iterator() const final;
+
+  bool Aborted() const {
+    return !static_cast<bool>(_progress) || _term_itr.Aborted();
+  }
+
+  void SetProperties(FieldProperties props) noexcept { _props = props; }
+
+  void ReleaseTerms() noexcept { _term_itr.Release(); }
+
+ private:
+  struct FieldIteratorImpl {
+    std::span<const field_id> ids;
+    size_t pos;
+    size_t at;
+    const SegmentView* reader;
+    const DocRemap* remap;
+  };
+
+  struct TermIteratorImpl {
+    size_t itr_id;
+    const TermReader* reader;
+  };
+
+  const TermReader* Current(FieldIteratorImpl& it) const;
+
+  FieldProperties _props;
+  FieldMeta _synthesized_meta;
+  std::vector<TermIteratorImpl> _field_iterator_mask;
+  std::vector<FieldIteratorImpl> _field_iterators;
+  mutable CompoundTermIterator<Postings> _term_itr;
+  ProgressTracker _progress;
+  const IndexFieldOptions* _field_options;
 };
 
 }  // namespace irs

@@ -276,23 +276,34 @@ duckdb::unique_ptr<duckdb::QueryResult> SubmitMerge(
     parameters);
 }
 
-bool CollectMerge(duckdb::QueryResult* result, const StatementRun& run) {
-  if (!result) {
-    return false;
-  }
-  result->Complete();
-  if (result->HasError()) {
-    result->ThrowError();
-  }
-  return !run.failed;
-}
-
 }  // namespace
 
 StatementRun::StatementRun(duckdb::ClientContext& context, MergePlan& plan)
   : plan{plan},
     threads{MergeThreads(context, plan)},
     stages{plan, threads, Shuffled()} {}
+
+MergeStatement::MergeStatement(duckdb::ClientContext& context, MergePlan& plan)
+  : _run{context, plan}, _result{SubmitMerge(context, _run)} {}
+
+void MergeStatement::OnFinished(std::function<void()> callback) {
+  if (!_result) {
+    callback();
+    return;
+  }
+  _result->OnFinished(std::move(callback));
+}
+
+bool MergeStatement::Finish() {
+  if (!_result) {
+    return false;
+  }
+  _result->Complete();
+  if (_result->HasError()) {
+    _result->ThrowError();
+  }
+  return !_run.failed;
+}
 
 RunningMerge::RunningMerge(duckdb::ClientContext& context,
                            std::shared_ptr<const SegmentDirectory> directory,
@@ -304,27 +315,22 @@ RunningMerge::RunningMerge(duckdb::ClientContext& context,
     _tracker{_directory->Fs(), _directory->Root(), FileName(id), 0,
              _directory->Released()},
     _plan{_directory, _tracker, doc_map, options, progress, presorted},
-    _run{context, _plan},
-    _result{SubmitMerge(context, _run)} {}
+    _statement{std::in_place, context, _plan} {}
 
 RunningMerge::~RunningMerge() {
   _plan.Abort();
-  _result.reset();
+  _statement.reset();
   if (!_merged) {
     _tracker.Remove();
   }
 }
 
 void RunningMerge::OnFinished(std::function<void()> callback) {
-  if (!_result) {
-    callback();
-    return;
-  }
-  _result->OnFinished(std::move(callback));
+  _statement->OnFinished(std::move(callback));
 }
 
 WrittenSegment RunningMerge::Finish() {
-  if (!CollectMerge(_result.get(), _run)) {
+  if (!_statement->Finish()) {
     return {};
   }
   WrittenSegment written{
@@ -333,12 +339,6 @@ WrittenSegment RunningMerge::Finish() {
   };
   _merged = true;
   return written;
-}
-
-bool ExecuteMerge(duckdb::ClientContext& context, MergePlan& plan) {
-  StatementRun run{context, plan};
-  const auto result = SubmitMerge(context, run);
-  return CollectMerge(result.get(), run);
 }
 
 WrittenSegment MergeSegments(duckdb::ClientContext& context,

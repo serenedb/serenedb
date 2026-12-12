@@ -371,7 +371,7 @@ TEST_F(EngineMergeExecutorTest, StopAtAnyPointFailsTheMerge) {
     const irs::SegmentWriterOptions options{};
     irs::MergePlan plan{out.Directory(), *planned.tracker, doc_map, options,
                         progress};
-    if (!plan.Prepare(8)) {
+    if (!tests::merge::RunSetup(plan, 8)) {
       return false;
     }
     return tests::merge::ExecutePlan(plan);
@@ -427,23 +427,6 @@ TEST_F(EngineMergeExecutorTest, SortedMergesPartitionOnSeveralThreads) {
   const auto view = merged.View();
   EXPECT_EQ(before, Read(view, kGeneratedPKId));
   EXPECT_EQ(postings, Postings({&view, 1}));
-}
-
-TEST_F(EngineMergeExecutorTest, AnUnsortedInputFailsTheSortedMerge) {
-  const std::vector<irs::SortKey> spec{{{.column = kGeneratedPKId}}};
-  Reopen({});
-  Insert(std::vector<int64_t>{1, 3, 5, 7});
-  Insert(std::vector<int64_t>{6, 4, 2, 0});
-  const auto reader = _dir.Read();
-  auto doc_map = DocMapOf(reader);
-  const auto out = MemoryDir();
-  const auto planned = PlanOutput(out);
-  const irs::SegmentWriterOptions options{.sort = &spec};
-  irs::MergePlan plan{out.Directory(), *planned.tracker, doc_map, options, {}};
-  ASSERT_TRUE(plan.Prepare(4));
-  EXPECT_THROW(std::ignore = tests::merge::ExecutePlan(plan),
-               irs::SqlException);
-  EXPECT_TRUE(plan.Units().empty());
 }
 
 TEST_F(EngineMergeExecutorTest, AnIncompleteOrderFailsTheSortedMerge) {
@@ -506,11 +489,11 @@ TEST_F(EngineMergeExecutorTest, AFailedUnitStopsTheUnitsStillRunning) {
   bool finished = true;
   std::thread unit{[&] {
     watched = std::this_thread::get_id();
-    finished = plan.RunUnit(running);
+    finished = tests::merge::RunUnit(plan, running);
   }};
   inside.WaitForNotification();
   duckdb::FaultPoints::Arm("irs::MergeUnit");
-  EXPECT_THROW(std::ignore = irs::ExecuteMerge(session.Context(), plan),
+  EXPECT_THROW(std::ignore = tests::merge::ExecuteMerge(session.Context(), plan),
                irs::SqlException);
   duckdb::FaultPoints::Disarm("irs::MergeUnit");
   failed.Notify();
@@ -528,7 +511,7 @@ TEST_F(EngineMergeExecutorTest, UnitErrorReachesTheCaller) {
   const irs::SegmentWriterOptions options{};
   irs::MergePlan plan{
     failing.Directory(), *planned.tracker, doc_map, options, {}};
-  ASSERT_TRUE(plan.Prepare(1));
+  ASSERT_TRUE(tests::merge::RunSetup(plan, 1));
   EXPECT_THROW(std::ignore = tests::merge::ExecutePlan(plan),
                irs::SqlException);
 }

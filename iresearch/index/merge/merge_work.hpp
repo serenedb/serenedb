@@ -37,8 +37,6 @@ using UnitFits = absl::FunctionRef<bool(size_t unit)>;
 
 using MergeFits = absl::FunctionRef<bool(uint64_t memory)>;
 
-inline bool AnyUnitFits(size_t) noexcept { return true; }
-
 inline bool AlwaysFits(uint64_t) noexcept { return true; }
 
 class MergeWork {
@@ -46,7 +44,7 @@ class MergeWork {
   MergeWork(std::span<const MergeUnit> units, bool ivf, size_t threads,
             bool shuffled = false);
 
-  std::optional<size_t> Pick(UnitFits fits = AnyUnitFits) const;
+  std::optional<size_t> Pick(UnitFits fits) const;
   void Start(size_t unit);
   void Finish(size_t unit);
 
@@ -112,7 +110,7 @@ class PrepWork {
  public:
   explicit PrepWork(std::span<const PrepUnit> units, bool shuffled = false);
 
-  std::optional<size_t> Pick(UnitFits fits = AnyUnitFits) const;
+  std::optional<size_t> Pick(UnitFits fits) const;
   void Start(size_t unit);
   void Finish(size_t unit);
 

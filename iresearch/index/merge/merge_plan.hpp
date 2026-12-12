@@ -140,6 +140,16 @@ struct MergedField {
 
 using MergedFieldMap = containers::NodeHashMap<field_id, MergedField>;
 
+void ComputeFieldMeta(MergedFieldMap& field_meta_map,
+                      IndexFeatures& index_features, const SegmentView& reader,
+                      const IndexFieldOptions* field_options);
+
+uint64_t KeyedDicts(const MergedFieldMap& field_meta_map) noexcept;
+
+std::unique_ptr<MergeItem> RemapDocs(MergeInput& input);
+
+std::vector<MergeSource> MergeSources(const MergeDocMap& inputs);
+
 struct MergeKeptRange {
   uint64_t first = 0;
   uint64_t begin = 0;
@@ -156,8 +166,6 @@ class MergePlan {
   MergePlan(const MergePlan&) = delete;
   MergePlan& operator=(const MergePlan&) = delete;
 
-  bool Prepare(size_t threads);
-
   std::unique_ptr<MergeUnitItem> StartSetupUnit(size_t threads);
 
   MergeStage Stage() const noexcept { return _stage; }
@@ -173,8 +181,6 @@ class MergePlan {
   bool Ivf() const noexcept { return _ivf; }
 
   std::unique_ptr<MergeUnitItem> StartUnit(size_t unit);
-
-  bool RunUnit(size_t unit);
 
   void Abort() noexcept { _aborted.store(true, std::memory_order_relaxed); }
 

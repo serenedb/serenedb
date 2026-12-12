@@ -315,7 +315,7 @@ TEST_F(MergePlanTest, NormAndColumnUnitsMergeInAnyOrder) {
     std::mt19937_64 rng{seed};
     std::shuffle(order.begin(), order.begin() + (footer - units.begin()), rng);
     for (const auto unit : order) {
-      ASSERT_TRUE(plan.RunUnit(unit)) << "unit " << unit;
+      ASSERT_TRUE(RunUnit(plan, unit)) << "unit " << unit;
     }
     EXPECT_EQ("", MergedDifference(out, plan));
   }
@@ -340,7 +340,7 @@ TEST_F(MergePlanTest, ColumnsKeepThePlanOrderWhateverOrderTheyMergeIn) {
   std::iota(order.begin(), order.end(), 0);
   std::reverse(order.begin(), order.begin() + (footer - units.begin()));
   for (const auto unit : order) {
-    ASSERT_TRUE(plan.RunUnit(unit)) << "unit " << unit;
+    ASSERT_TRUE(RunUnit(plan, unit)) << "unit " << unit;
   }
   const auto merged = Merged(out, plan);
   ASSERT_NE(nullptr, merged);
@@ -382,7 +382,7 @@ TEST_F(MergePlanTest, BigColumnsSplitIntoRowRanges) {
   }
   irs::MergeWork work{units, plan.Ivf(), 64};
   std::vector<bool> started(units.size(), false);
-  while (const auto unit = work.Pick()) {
+  while (const auto unit = work.Pick(AnyUnitFits)) {
     work.Start(*unit);
     started[*unit] = true;
   }
@@ -1433,7 +1433,7 @@ TEST_F(ColumnCopyTest, ABlockCopyStopsWithTheMerge) {
     UnitsOf(PrepareInputs(out, kRowGroup, 1), MergeUnitKind::ColumnCopy, kReal);
   ASSERT_FALSE(copies.empty());
   stopping = true;
-  EXPECT_FALSE(_plan->RunUnit(copies.front()));
+  EXPECT_FALSE(RunUnit(*_plan, copies.front()));
   EXPECT_LT(1, calls);
 }
 
@@ -1448,7 +1448,7 @@ TEST_F(ColumnCopyTest, AnAbortedPlanStopsItsUnits) {
   ASSERT_FALSE(units.empty());
   _plan->Abort();
   for (size_t unit = 0; unit != units.size(); ++unit) {
-    EXPECT_FALSE(_plan->RunUnit(unit)) << unit;
+    EXPECT_FALSE(RunUnit(*_plan, unit)) << unit;
   }
 }
 

@@ -1250,7 +1250,7 @@ uint64_t RunWithin(irs::MergePlan& plan, uint64_t reservation, size_t threads) {
   while (!work.Done()) {
     while (running.size() < threads) {
       const auto unit = work.Pick(
-        [&](size_t unit) { return memory.Fits(plan.UnitMemory(unit)); });
+        [&](size_t unit) { return Fits(memory, plan.UnitMemory(unit)); });
       if (!unit) {
         break;
       }

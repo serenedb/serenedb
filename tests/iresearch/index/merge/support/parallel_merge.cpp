@@ -58,6 +58,12 @@ ShuffledUnits::~ShuffledUnits() {
   }
 }
 
+bool AnyUnitFits(size_t) noexcept { return true; }
+
+bool Fits(const irs::MergeMemory& memory, uint64_t bytes) noexcept {
+  return memory.Units() == 0 || memory.Within(bytes);
+}
+
 bool RunSteps(irs::MergeItem& item, const irs::MergeProgress& progress) {
   do {
     if (!progress()) {
@@ -67,9 +73,28 @@ bool RunSteps(irs::MergeItem& item, const irs::MergeProgress& progress) {
   return true;
 }
 
+bool RunSetup(irs::MergePlan& plan, size_t threads) {
+  const auto setup = plan.StartSetupUnit(threads);
+  while (setup->Step()) {
+  }
+  return !setup->Failed();
+}
+
+bool RunUnit(irs::MergePlan& plan, size_t unit) {
+  const auto item = plan.StartUnit(unit);
+  while (item->Step()) {
+  }
+  return !item->Failed();
+}
+
+bool ExecuteMerge(duckdb::ClientContext& context, irs::MergePlan& plan) {
+  irs::MergeStatement statement{context, plan};
+  return statement.Finish();
+}
+
 bool RunPrep(irs::MergePlan& plan) {
   irs::PrepWork work{plan.PrepUnits()};
-  while (const auto unit = work.Pick()) {
+  while (const auto unit = work.Pick(AnyUnitFits)) {
     work.Start(*unit);
     const auto item = plan.StartPrepUnit(*unit);
     while (item->Step()) {
@@ -83,12 +108,12 @@ bool RunPrep(irs::MergePlan& plan) {
 }
 
 bool PreparePlan(irs::MergePlan& plan, size_t threads) {
-  return plan.Prepare(threads) && RunPrep(plan);
+  return RunSetup(plan, threads) && RunPrep(plan);
 }
 
 bool ExecutePlan(irs::MergePlan& plan) {
   const MergeSession session{plan.Threads()};
-  return irs::ExecuteMerge(session.Context(), plan);
+  return ExecuteMerge(session.Context(), plan);
 }
 
 bool OrderKeys(irs::KeyOrder& order, size_t partitions,

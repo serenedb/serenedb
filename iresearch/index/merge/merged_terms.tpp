@@ -87,9 +87,7 @@ bool CompoundTermIterator<Postings>::next() {
   _progress();
 
   if (Aborted()) {
-    _term_iterators.clear();
-    _term_iterator_mask.clear();
-    _heads.clear();
+    Release();
     return false;
   }
 
@@ -104,6 +102,7 @@ bool CompoundTermIterator<Postings>::next() {
   _term_iterator_mask.clear();
   _current_term = {};
   if (_heads.empty()) {
+    Release();
     return false;
   }
   _current_term = _heads.front().term;
@@ -121,6 +120,87 @@ TermPostings::ptr CompoundTermIterator<Postings>::postings(
   IndexFeatures /*features*/) const {
   _doc_itr.Reset(_term_iterators, _term_iterator_mask, _meta->index_features);
   return memory::to_managed<TermPostings>(_doc_itr);
+}
+
+template<typename Postings>
+const TermReader* CompoundFieldIterator<Postings>::Current(
+  FieldIteratorImpl& it) const {
+  for (; it.pos < it.ids.size(); ++it.pos, it.at = 0) {
+    const auto id = it.ids[it.pos];
+    if (!IsIndexField(_field_options, id)) {
+      continue;
+    }
+    if (const auto fields = it.reader->Fields(id); it.at < fields.size()) {
+      return fields[it.at];
+    }
+  }
+  return nullptr;
+}
+
+template<typename Postings>
+bool CompoundFieldIterator<Postings>::Next() {
+  if (Aborted() || !_progress()) {
+    _field_iterator_mask.clear();
+    _field_iterators.clear();
+    return false;
+  }
+
+  for (auto& entry : _field_iterator_mask) {
+    ++_field_iterators[entry.itr_id].at;
+  }
+
+  _field_iterator_mask.clear();
+
+  for (size_t i = 0, count = _field_iterators.size(); i != count; ++i) {
+    auto& field_itr = _field_iterators[i];
+    const auto* field_terms = Current(field_itr);
+    if (!field_terms) {
+      continue;
+    }
+    const auto& meta = field_terms->meta();
+    const DictKey key{.id = field_itr.ids[field_itr.pos],
+                      .member = meta.dict.member};
+    if (_field_iterator_mask.empty() || key < Key()) {
+      _field_iterator_mask.clear();
+      _synthesized_meta.id = key.id;
+      _synthesized_meta.dict = meta.dict;
+      _synthesized_meta.index_features = meta.index_features;
+      key_width = field_terms->key_width;
+    } else if (key == Key()) {
+      SDB_ASSERT(meta.dict.layout == _synthesized_meta.dict.layout);
+      _synthesized_meta.index_features &= meta.index_features;
+      if (key_width != field_terms->key_width) {
+        key_width = 0;
+      }
+    } else {
+      continue;
+    }
+    _field_iterator_mask.emplace_back(i, field_terms);
+  }
+
+  return !_field_iterator_mask.empty();
+}
+
+template<typename Postings>
+void CompoundFieldIterator<Postings>::SampleTerms(
+  uint64_t bytes,
+  absl::FunctionRef<void(std::span<const bytes_view>)> visit) const {
+  if (_field_iterator_mask.empty()) {
+    return;
+  }
+  const uint64_t share = bytes / _field_iterator_mask.size();
+  for (const auto& segment : _field_iterator_mask) {
+    segment.reader->SampleTerms(share, visit);
+  }
+}
+
+template<typename Postings>
+TermOnlyIterator::ptr CompoundFieldIterator<Postings>::iterator() const {
+  _term_itr.Reset(Meta());
+  for (const auto& segment : _field_iterator_mask) {
+    _term_itr.Add(*segment.reader, *_field_iterators[segment.itr_id].remap);
+  }
+  return memory::to_managed<TermOnlyIterator>(_term_itr);
 }
 
 }  // namespace irs

@@ -128,7 +128,7 @@ std::vector<size_t> Drive(irs::MergeWork& work,
   for (bool finished = true; finished;) {
     finished = false;
     std::vector<size_t> ready;
-    while (const auto unit = work.Pick()) {
+    while (const auto unit = work.Pick(AnyUnitFits)) {
       work.Start(*unit);
       ready.push_back(*unit);
     }
@@ -391,10 +391,10 @@ TEST_P(TermSplitOracleTest, SplitDictionariesMatchTheOracle) {
                         order != irs::MergedDocOrder::Permuted, &bm25);
   const MergeSession session{threads};
   ASSERT_TRUE(
-    plan.Prepare(duckdb::TaskScheduler::QueryThreads(session.Context())));
+    RunSetup(plan, duckdb::TaskScheduler::QueryThreads(session.Context())));
   ASSERT_EQ(irs::MergeStage::Prep, plan.Stage());
   const ShuffledUnits shuffle{shuffled};
-  ASSERT_TRUE(irs::ExecuteMerge(session.Context(), plan));
+  ASSERT_TRUE(ExecuteMerge(session.Context(), plan));
   const auto parts = TermParts(plan);
   if (threads == 1) {
     EXPECT_TRUE(parts.empty());
@@ -684,13 +684,13 @@ TEST_F(TermSplitTest, AppendsFollowThePartOrderWhicheverPartEndsFirst) {
   }
   ASSERT_LT(2, parts.size());
   for (size_t unit = 0; unit != parts.front(); ++unit) {
-    ASSERT_TRUE(plan.RunUnit(unit)) << unit;
+    ASSERT_TRUE(RunUnit(plan, unit)) << unit;
   }
   for (auto it = parts.rbegin(); it != parts.rend(); ++it) {
-    ASSERT_TRUE(plan.RunUnit(*it)) << *it;
+    ASSERT_TRUE(RunUnit(plan, *it)) << *it;
   }
   for (size_t unit = parts.back() + 1; unit != units.size(); ++unit) {
-    ASSERT_TRUE(plan.RunUnit(unit)) << unit;
+    ASSERT_TRUE(RunUnit(plan, unit)) << unit;
   }
   EXPECT_EQ("", MergedDifference(out, ExpectedMerge(inputs)));
 }
@@ -847,7 +847,7 @@ TEST_F(TermSplitTest, AnInterruptedStatementLeavesNoPartFiles) {
   StepRecorder recorder;
   auto& plan = MakePlan(traced, inputs, nullptr, recorder.Progress());
   ASSERT_TRUE(
-    plan.Prepare(duckdb::TaskScheduler::QueryThreads(session.Context())));
+    RunSetup(plan, duckdb::TaskScheduler::QueryThreads(session.Context())));
   ASSERT_EQ(4, plan.Threads());
   ASSERT_TRUE(recorder.Drive(plan));
   const auto running_steps = recorder.LargestSteps(plan.Threads());
@@ -881,7 +881,7 @@ TEST_F(TermSplitTest, AnInterruptStopsTheStatementAtTheEndOfItsStep) {
     const MergeSession session{1};
     auto& plan = MakePlan(traced, inputs, nullptr, recorder.Progress());
     ASSERT_TRUE(
-      plan.Prepare(duckdb::TaskScheduler::QueryThreads(session.Context())));
+      RunSetup(plan, duckdb::TaskScheduler::QueryThreads(session.Context())));
     ASSERT_EQ(1, plan.Threads());
     ASSERT_TRUE(recorder.Drive(plan));
   }
@@ -920,7 +920,7 @@ TEST_F(TermSplitTest, ParkedTasksWakeWhenTheUnitRunningAloneFails) {
   StepRecorder recorder;
   auto& plan = MakePlan(traced, inputs, nullptr, recorder.Progress());
   ASSERT_TRUE(
-    plan.Prepare(duckdb::TaskScheduler::QueryThreads(session.Context())));
+    RunSetup(plan, duckdb::TaskScheduler::QueryThreads(session.Context())));
   ASSERT_LT(1, plan.Threads());
   ASSERT_TRUE(recorder.Drive(plan));
   const auto alone = recorder.CallsOf([&](irs::StageUnit unit) {
@@ -972,9 +972,9 @@ TEST_F(TermSplitTest, AnAbortedPlanRemovesItsUnappendedParts) {
     });
     ASSERT_NE(units.end(), part);
     for (size_t unit = 0; units[unit].kind != MergeUnitKind::TermPart; ++unit) {
-      ASSERT_TRUE(plan.RunUnit(unit)) << unit;
+      ASSERT_TRUE(RunUnit(plan, unit)) << unit;
     }
-    ASSERT_TRUE(plan.RunUnit(part - units.begin()));
+    ASSERT_TRUE(RunUnit(plan, part - units.begin()));
     EXPECT_NE(std::vector<std::string>{}, MergePartFiles());
     plan.Abort();
     _plan.reset();

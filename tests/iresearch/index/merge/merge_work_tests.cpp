@@ -30,16 +30,19 @@
 #include <tuple>
 #include <vector>
 
+#include "index/merge/support/parallel_merge.hpp"
 #include "tests_shared.hpp"
 
 namespace {
 
 using irs::MergeUnit;
 using irs::MergeUnitKind;
+using tests::merge::AnyUnitFits;
+using tests::merge::Fits;
 
 std::vector<size_t> StartAll(irs::MergeWork& work) {
   std::vector<size_t> started;
-  while (const auto unit = work.Pick()) {
+  while (const auto unit = work.Pick(AnyUnitFits)) {
     work.Start(*unit);
     started.push_back(*unit);
   }
@@ -108,15 +111,15 @@ TEST(MergeWorkTest, OneCopyRunsFromTheStartBesideTheEncoding) {
               StartAll(work));
   }
   irs::MergeWork work{units.Get(), false, 2};
-  EXPECT_EQ(large_copy, work.Pick());
+  EXPECT_EQ(large_copy, work.Pick(AnyUnitFits));
   work.Start(large_copy);
-  EXPECT_EQ(large, work.Pick());
+  EXPECT_EQ(large, work.Pick(AnyUnitFits));
   work.Start(large);
   work.Finish(large_copy);
-  EXPECT_EQ(small_copy, work.Pick());
+  EXPECT_EQ(small_copy, work.Pick(AnyUnitFits));
   work.Start(small_copy);
   work.Finish(large);
-  EXPECT_EQ(middle, work.Pick());
+  EXPECT_EQ(middle, work.Pick(AnyUnitFits));
 }
 
 TEST(MergeWorkTest, TheLongestTailStartsFirst) {
@@ -201,7 +204,7 @@ TEST(MergeWorkTest, TheIndexWaitsForEveryOtherUnit) {
   EXPECT_EQ(std::vector<size_t>{index}, StartAll(work));
   work.Finish(index);
   EXPECT_TRUE(work.Done());
-  EXPECT_FALSE(work.Pick());
+  EXPECT_FALSE(work.Pick(AnyUnitFits));
 }
 
 TEST(MergeWorkTest, AUnitThatDoesNotFitGivesWayToTheNextRankedOne) {
@@ -229,16 +232,16 @@ TEST(MergeWorkTest, AUnitThatDoesNotFitGivesWayToTheNextRankedOne) {
   EXPECT_EQ(commit, work.Pick(under(40)));
   work.Start(commit);
   EXPECT_FALSE(work.Pick(under(40)));
-  EXPECT_EQ(large, work.Pick());
+  EXPECT_EQ(large, work.Pick(AnyUnitFits));
   work.Start(large);
   work.Finish(commit);
   EXPECT_EQ(part1, work.Pick(under(40)));
   work.Start(part1);
   EXPECT_FALSE(work.Pick(under(40)));
-  EXPECT_EQ(part0, work.Pick());
+  EXPECT_EQ(part0, work.Pick(AnyUnitFits));
   work.Start(part0);
   for (const auto unit : {small, middle, large}) {
-    EXPECT_FALSE(work.Pick());
+    EXPECT_FALSE(work.Pick(AnyUnitFits));
     work.Finish(unit);
   }
   EXPECT_EQ(footer, work.Pick(under(0)));
@@ -259,7 +262,7 @@ TEST(MergeWorkTest, NormsWaitForTheirTurnWhenTheHeadDoesNotFit) {
   EXPECT_EQ(footer, work.Pick(under));
   work.Start(footer);
   EXPECT_FALSE(work.Pick(under));
-  EXPECT_EQ(norm0, work.Pick());
+  EXPECT_EQ(norm0, work.Pick(AnyUnitFits));
 }
 
 class Rules {
@@ -387,7 +390,7 @@ TEST_P(MergeWorkRulesTest, EveryReadyUnitStartsAndNoOtherDoes) {
     size_t finished = 0;
     while (!work.Done()) {
       while (running.size() < threads) {
-        const auto unit = work.Pick();
+        const auto unit = work.Pick(AnyUnitFits);
         if (!unit) {
           break;
         }
@@ -427,7 +430,7 @@ TEST_P(MergeWorkRulesTest, EveryReadyUnitThatFitsStartsAndNoOtherDoes) {
     irs::MergeMemory budget;
     budget.SetReservation(rng() % 150);
     const auto fits = [&](size_t unit) {
-      return budget.Fits(units[unit].memory);
+      return Fits(budget, units[unit].memory);
     };
     std::vector<size_t> running;
     size_t finished = 0;
@@ -471,7 +474,7 @@ INSTANTIATE_TEST_SUITE_P(MergeWorkRulesTest, MergeWorkRulesTest,
 
 std::vector<size_t> StartAll(irs::PrepWork& work) {
   std::vector<size_t> started;
-  while (const auto unit = work.Pick()) {
+  while (const auto unit = work.Pick(AnyUnitFits)) {
     work.Start(*unit);
     started.push_back(*unit);
   }
@@ -504,7 +507,7 @@ TEST(PrepWorkTest, PhasesRunInOrderAndTheLongestGroupGoesFirst) {
   EXPECT_FALSE(work.Done());
   work.Finish(4);
   EXPECT_TRUE(work.Done());
-  EXPECT_FALSE(work.Pick());
+  EXPECT_FALSE(work.Pick(AnyUnitFits));
 }
 
 TEST(PrepWorkTest, AUnitThatDoesNotFitGivesWayWithinItsPhase) {
@@ -519,11 +522,11 @@ TEST(PrepWorkTest, AUnitThatDoesNotFitGivesWayWithinItsPhase) {
   EXPECT_EQ(1, work.Pick(under));
   work.Start(1);
   EXPECT_FALSE(work.Pick(under));
-  EXPECT_EQ(0, work.Pick());
+  EXPECT_EQ(0, work.Pick(AnyUnitFits));
   work.Start(0);
-  EXPECT_FALSE(work.Pick());
+  EXPECT_FALSE(work.Pick(AnyUnitFits));
   work.Finish(1);
-  EXPECT_FALSE(work.Pick());
+  EXPECT_FALSE(work.Pick(AnyUnitFits));
   work.Finish(0);
   EXPECT_EQ(2, work.Pick(under));
 }
@@ -577,7 +580,7 @@ TEST_P(PrepWorkRulesTest, EveryReadyUnitThatFitsStartsAndNoOtherDoes) {
     budget.SetReservation(budgeted ? rng() % 150
                                    : std::numeric_limits<uint64_t>::max());
     const auto fits = [&](size_t unit) {
-      return budget.Fits(units[unit].memory);
+      return Fits(budget, units[unit].memory);
     };
     std::vector<size_t> active;
     size_t finished = 0;
@@ -623,20 +626,18 @@ INSTANTIATE_TEST_SUITE_P(PrepWorkRulesTest, PrepWorkRulesTest,
                                             ::testing::Values(1, 3, 8),
                                             ::testing::Bool()));
 
-TEST(MergeMemoryTest, AnythingFitsWhileNothingIsOpen) {
+TEST(MergeMemoryTest, AUnitFitsBesideWhatIsHeldAndOpen) {
   irs::MergeMemory memory;
   memory.SetReservation(100);
-  memory.Hold(1000);
-  EXPECT_TRUE(memory.Fits(1000));
-  memory.Release(1000);
   memory.Hold(10);
   memory.Open(70);
-  EXPECT_TRUE(memory.Fits(20));
-  EXPECT_FALSE(memory.Fits(21));
+  EXPECT_TRUE(memory.Within(20));
+  EXPECT_FALSE(memory.Within(21));
   memory.Hold(21);
-  EXPECT_FALSE(memory.Fits(0));
+  EXPECT_FALSE(memory.Within(0));
   memory.Close(70);
-  EXPECT_TRUE(memory.Fits(1000));
+  EXPECT_TRUE(memory.Within(69));
+  EXPECT_FALSE(memory.Within(70));
 }
 
 TEST(MergeMemoryTest, DemandFillsTheFreeThreadsWithTheNextUnit) {

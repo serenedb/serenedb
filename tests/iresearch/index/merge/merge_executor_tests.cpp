@@ -121,7 +121,7 @@ class MergeExecutorTest : public ::testing::Test {
     size_t threads = 1, const irs::MergeProgress& progress = {},
     bool planned = true) {
     auto plan = MakeUnprepared(out, field_options, progress);
-    EXPECT_TRUE(planned ? PreparePlan(*plan, threads) : plan->Prepare(threads));
+    EXPECT_TRUE(planned ? PreparePlan(*plan, threads) : RunSetup(*plan, threads));
     EXPECT_EQ(planned ? irs::MergeStage::Work : irs::MergeStage::Prep,
               plan->Stage());
     return plan;
@@ -170,7 +170,7 @@ size_t Find(const irs::MergePlan& plan, MergeUnitKind kind,
 
 std::vector<size_t> StartReady(irs::MergeWork& work) {
   std::vector<size_t> started;
-  while (const auto unit = work.Pick()) {
+  while (const auto unit = work.Pick(AnyUnitFits)) {
     work.Start(*unit);
     started.push_back(*unit);
   }
@@ -324,7 +324,7 @@ TEST_F(MergeExecutorTest, FailedUnitStopsTheOthers) {
   EXPECT_THROW(std::ignore = ExecutePlan(*plan), irs::SqlException);
   duckdb::FaultPoints::Disarm("irs::MergeUnit");
   for (size_t unit = 0; unit != plan->Units().size(); ++unit) {
-    EXPECT_FALSE(plan->RunUnit(unit)) << unit;
+    EXPECT_FALSE(RunUnit(*plan, unit)) << unit;
   }
   EXPECT_EQ(prepared, calls.load());
 }
@@ -392,7 +392,7 @@ TEST_F(MergeExecutorTest, SetupRunsInTheStatementOneInputPerStep) {
   });
   merging = plan.get();
   const MergeSession session{4};
-  ASSERT_TRUE(irs::ExecuteMerge(session.Context(), *plan));
+  ASSERT_TRUE(ExecuteMerge(session.Context(), *plan));
   EXPECT_EQ(_inputs.size(), setup_steps.load());
   EXPECT_EQ(duckdb::TaskScheduler::QueryThreads(session.Context()),
             plan->Threads());
@@ -408,7 +408,7 @@ TEST_F(MergeExecutorTest, ASetupStoppedBetweenInputsPlansNothing) {
     const auto plan = MakeUnprepared(
       out, _plain, [&] { return calls.fetch_add(1) + 1 < stop_at; });
     const MergeSession session{1};
-    EXPECT_FALSE(irs::ExecuteMerge(session.Context(), *plan));
+    EXPECT_FALSE(ExecuteMerge(session.Context(), *plan));
     EXPECT_EQ(stop_at, calls.load());
     EXPECT_EQ(irs::MergeStage::Setup, plan->Stage());
   }
@@ -461,7 +461,7 @@ TEST_F(MergeExecutorTest, SerialShuffledMergesMatchTheInputs) {
     const auto plan = MakePlan(out, _plain, seed, {}, false);
     const MergeSession serial{1};
     const ShuffledUnits shuffle;
-    ASSERT_TRUE(irs::ExecuteMerge(serial.Context(), *plan));
+    ASSERT_TRUE(ExecuteMerge(serial.Context(), *plan));
     EXPECT_EQ("", MergedDifference(out, *plan));
   }
 }

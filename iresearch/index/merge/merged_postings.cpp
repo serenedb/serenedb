@@ -25,8 +25,21 @@
 #include <algorithm>
 #include <limits>
 #include <utility>
+#include <vector>
 
 namespace irs {
+namespace {
+
+template<typename T>
+void Fit(std::vector<T>& values, uint64_t size) {
+  values.clear();
+  if (values.capacity() < size) {
+    values = std::vector<T>{};
+    values.reserve(size);
+  }
+}
+
+}  // namespace
 
 uint32_t CompoundPostings::NextDocs(doc_id_t* docs, uint32_t* freqs) {
   for (; _current_itr < _iterators.size(); ++_current_itr) {
@@ -201,6 +214,7 @@ void SortedPostings::NextPositions(uint32_t* pos, uint32_t* offs_start,
 
 void ReorderedPostings::ReadPositions(TermPostings& it, uint64_t n) {
   auto at = _pos.size();
+  SDB_ASSERT(at + n <= _pos.capacity());
   _pos.resize(at + n);
   if (_has_offs) {
     _offs_start.resize(at + n);
@@ -229,11 +243,11 @@ uint64_t ReorderedPostings::BufferBytes(uint64_t docs, uint64_t positions,
   return docs * sizeof(Entry) + positions * position;
 }
 
-void ReorderedPostings::Load() {
-  _entries.clear();
-  _pos.clear();
-  _offs_start.clear();
-  _offs_len.clear();
+void ReorderedPostings::Load(uint64_t term_docs, uint64_t term_freq) {
+  Fit(_entries, term_docs);
+  Fit(_pos, _has_pos ? term_freq : 0);
+  Fit(_offs_start, _has_offs ? term_freq : 0);
+  Fit(_offs_len, _has_offs ? term_freq : 0);
   _next = 0;
   _walk = 0;
   _walk_at = 0;
@@ -257,6 +271,7 @@ void ReorderedPostings::Load() {
         if (skip != 0) {
           it->SkipPositions(std::exchange(skip, 0));
         }
+        SDB_ASSERT(_entries.size() < _entries.capacity());
         _entries.push_back({.doc = remap->Remap(docs[i]),
                             .freq = freq,
                             .first = _pos.size() + take});

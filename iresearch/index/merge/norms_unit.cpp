@@ -498,4 +498,18 @@ std::unique_ptr<MergeItem> MergeNormColumn(NormColumnWriter& writer,
   return std::make_unique<ConcatNormItem>(writer, id, sources);
 }
 
+uint64_t NormMergeBytes(MergedDocOrder order, uint64_t docs,
+                        size_t inputs) noexcept {
+  constexpr uint64_t kStepBytes = kMergeStepRows * sizeof(uint32_t);
+  switch (order) {
+    case MergedDocOrder::Concatenated:
+      return kStepBytes;
+    case MergedDocOrder::Interleaved:
+      return kStepBytes + inputs * kOrderedNormChunk * sizeof(uint32_t);
+    case MergedDocOrder::Permuted:
+      return 2 * kStepBytes + docs * sizeof(uint32_t);
+  }
+  SDB_UNREACHABLE();
+}
+
 }  // namespace irs

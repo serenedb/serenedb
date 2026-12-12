@@ -21,7 +21,9 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
+#include <iresearch/common/serializer/write_stream.hpp>
 #include <iresearch/formats/column/norm_column_reader.hpp>
+#include <iresearch/formats/column/norm_writer.hpp>
 #include <iresearch/formats/column/norms_writer.hpp>
 #include <iresearch/formats/column/segment_norms.hpp>
 #include <iresearch/index/file_names.hpp>
@@ -45,6 +47,7 @@
 #include "index/merge/support/parallel_merge.hpp"
 #include "index/merge/support/segment_gen.hpp"
 #include "insert_field.hpp"
+#include "index/merge/support/live_bytes.hpp"
 #include "tests_shared.hpp"
 
 namespace {
@@ -52,6 +55,15 @@ namespace {
 using namespace tests::merge;
 
 irs::ColumnOptions PlainColumns(irs::field_id) { return {}; }
+
+#ifdef SERENEDB_HAVE_JEMALLOC
+class CountingOutput final : public duckdb::WriteStream {
+ protected:
+  void Overflow(duckdb::const_data_ptr_t, duckdb::idx_t size) final {
+    write_offset += size;
+  }
+};
+#endif
 
 struct InputShape {
   double delete_ratio;
@@ -150,7 +162,7 @@ class MergedNormsTest : public ::testing::TestWithParam<bool> {
     const auto id = irs::NextSegmentId(_out.SegmentIds());
     auto& tracker = _out.Tracker(irs::FileName(id));
     irs::MergePlan plan{_out.Directory(), tracker, _doc_map, options, {}};
-    ASSERT_TRUE(plan.Prepare(1));
+    ASSERT_TRUE(RunSetup(plan, 1));
     ASSERT_TRUE(ExecutePlan(plan));
     _merged = Own(
       {.segment = irs::OpenWritten(_out.Directory(), tracker, id, plan.Docs(),
@@ -342,6 +354,92 @@ TEST(NormItemsTest, EveryStepWritesAtMostAChunk) {
       ASSERT_EQ(live[(*c.ranks)[row]], actual[row]) << "row " << row;
     }
   }
+}
+
+TEST(NormItemsTest, EveryOrderStaysWithinItsCharge) {
+#ifndef SERENEDB_HAVE_JEMALLOC
+  GTEST_SKIP() << "needs jemalloc's per-thread counters";
+#else
+  constexpr size_t kInputs = 32;
+  constexpr size_t kDocs = 4096;
+  constexpr int64_t kSlack = 64 << 10;
+  auto dir = MemoryDir();
+  auto writer =
+    OpenWriter(dir, WriterOptions(DEFAULT_ROW_GROUP_SIZE, PlainColumns));
+  std::vector<std::string> varied(kDocs, "alpha");
+  for (size_t i = 0; i != kDocs; ++i) {
+    for (size_t w = 0; w != i % 7; ++w) {
+      varied[i] += " beta";
+    }
+  }
+  for (size_t i = 0; i != kInputs; ++i) {
+    WriteNormedDocs(*writer, varied);
+  }
+  const auto reader = writer->GetSnapshot();
+  const auto inputs = Segments(reader);
+  ASSERT_EQ(kInputs, inputs.size());
+  std::vector<irs::MergeSource> sources;
+  for (const auto* input : inputs) {
+    sources.push_back(irs::MergeSource{.reader = input,
+                                       .col_reader = &input->Base().Reader(),
+                                       .alive_count = input->LiveDocs()});
+  }
+  constexpr uint64_t kRows = kInputs * kDocs;
+  std::vector<uint8_t> interleaved(kRows);
+  for (uint64_t row = 0; row != kRows; ++row) {
+    interleaved[row] = static_cast<uint8_t>(row % kInputs);
+  }
+  std::shuffle(interleaved.begin(), interleaved.end(), std::mt19937{5});
+  irs::MergeOrder interleaved_order{kInputs, kRows,
+                                    irs::IResourceManager::gNoop};
+  for (uint64_t row = 0; row != kRows; ++row) {
+    interleaved_order.Set(row, interleaved[row]);
+  }
+  while (interleaved_order.FinishStep()) {
+  }
+  std::vector<uint32_t> ranks(kRows);
+  std::iota(ranks.begin(), ranks.end(), uint32_t{0});
+  std::shuffle(ranks.begin(), ranks.end(), std::mt19937{9});
+  irs::MergeOrder permuted_order{kInputs, kRows, irs::IResourceManager::gNoop};
+  for (uint64_t row = 0; row != kRows; ++row) {
+    permuted_order.Set(row, static_cast<uint8_t>(ranks[row] / kDocs));
+  }
+  irs::ManagedVector<uint32_t> permutation{{irs::IResourceManager::gNoop}};
+  permutation.assign(ranks.begin(), ranks.end());
+  permuted_order.SetPermutation(std::move(permutation));
+  while (permuted_order.FinishStep()) {
+  }
+  const auto column_id = NormColumnOf(*inputs.front());
+  const struct {
+    std::string_view name;
+    const irs::MergeOrder* order;
+    irs::MergedDocOrder docs_order;
+  } cases[] = {
+    {"concatenated", nullptr, irs::MergedDocOrder::Concatenated},
+    {"interleaved", &interleaved_order, irs::MergedDocOrder::Interleaved},
+    {"permuted", &permuted_order, irs::MergedDocOrder::Permuted},
+  };
+  for (const auto& c : cases) {
+    SCOPED_TRACE(c.name);
+    CountingOutput out;
+    irs::NormColumnWriter norms{
+      column_id, 0, [&]() -> duckdb::WriteStream& { return out; }};
+    const auto before = LiveBytes();
+    int64_t peak = 0;
+    {
+      const auto item =
+        irs::MergeNormColumn(norms, kNormField, sources, c.order);
+      for (bool more = true; more;) {
+        more = item->Step();
+        peak = std::max(peak, LiveBytes() - before);
+      }
+    }
+    EXPECT_EQ(kRows, norms.RowCount());
+    EXPECT_LE(peak, static_cast<int64_t>(irs::NormMergeBytes(
+                      c.docs_order, kRows, kInputs)) +
+                      kSlack);
+  }
+#endif
 }
 
 TEST_P(MergedNormsTest, LiveStatsMatchTheMergedColumn) {

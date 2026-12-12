@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <iresearch/formats/posting_meta.hpp>
 #include <iresearch/index/index_features.hpp>
 #include <iresearch/index/merge/doc_map.hpp>
 #include <iresearch/index/merge/merge_progress.hpp>
@@ -33,6 +34,7 @@
 #include <span>
 #include <vector>
 
+#include "index/merge/support/live_bytes.hpp"
 #include "tests_shared.hpp"
 
 namespace {
@@ -48,8 +50,9 @@ uint32_t OffsLen(uint32_t pos) { return pos % 7 + 1; }
 
 class FakePostings : public irs::TermPostings {
  public:
-  FakePostings(std::span<const Doc> docs, uint32_t block)
-    : _docs{docs}, _block{block} {}
+  FakePostings(std::span<const Doc> docs, std::span<const uint32_t> stream,
+               uint32_t block)
+    : _docs{docs}, _stream{stream}, _block{block} {}
 
   uint32_t NextDocs(irs::doc_id_t* docs, uint32_t* freqs) final {
     const auto n = std::min<size_t>(_docs.size() - _next, _block);
@@ -57,7 +60,7 @@ class FakePostings : public irs::TermPostings {
       const auto& doc = _docs[_next + i];
       docs[i] = doc.doc;
       freqs[i] = static_cast<uint32_t>(doc.pos.size());
-      _stream.insert(_stream.end(), doc.pos.begin(), doc.pos.end());
+      _announced += doc.pos.size();
     }
     _next += n;
     return static_cast<uint32_t>(n);
@@ -65,7 +68,7 @@ class FakePostings : public irs::TermPostings {
 
   void NextPositions(uint32_t* pos, uint32_t* offs_start, uint32_t* offs_len,
                      uint32_t n) final {
-    EXPECT_LE(_read + n, _stream.size());
+    EXPECT_LE(_read + n, _announced);
     for (uint32_t i = 0; i != n; ++i) {
       const auto p = _stream[_read + i];
       pos[i] = p;
@@ -78,15 +81,16 @@ class FakePostings : public irs::TermPostings {
   }
 
   void SkipPositions(uint64_t n) final {
-    EXPECT_LE(_read + n, _stream.size());
+    EXPECT_LE(_read + n, _announced);
     _read += n;
   }
 
  private:
   std::span<const Doc> _docs;
+  std::span<const uint32_t> _stream;
   uint32_t _block;
   size_t _next = 0;
-  std::vector<uint32_t> _stream;
+  size_t _announced = 0;
   size_t _read = 0;
 };
 
@@ -94,12 +98,25 @@ struct FakeTerms {
   irs::TermPostings::ptr ReusePostings(irs::IndexFeatures,
                                        irs::TermPostings::ptr) const {
     return irs::memory::make_managed<irs::TermPostings, FakePostings>(
-      std::span<const Doc>{docs}, block);
+      std::span<const Doc>{docs}, std::span<const uint32_t>{stream}, block);
   }
 
+  const irs::PostingMeta& cookie() const { return meta; }
+
   std::vector<Doc> docs;
+  std::vector<uint32_t> stream;
+  irs::PostingMeta meta;
   uint32_t block = 3;
 };
+
+void Seal(FakeTerms& terms) {
+  terms.stream.clear();
+  for (const auto& doc : terms.docs) {
+    terms.stream.insert(terms.stream.end(), doc.pos.begin(), doc.pos.end());
+  }
+  terms.meta.docs_count = static_cast<uint32_t>(terms.docs.size());
+  terms.meta.freq = static_cast<uint32_t>(terms.stream.size());
+}
 
 struct FakeInput {
   const FakeTerms* it;
@@ -180,6 +197,7 @@ class ReorderedPostingsTest : public ::testing::Test {
           remap.id_map[doc] = targets[next++];
         }
       }
+      Seal(terms);
     }
     for (size_t i = 0; i != _terms.size(); ++i) {
       _inputs.push_back({.it = &_terms[i], .remap = &_remaps[i]});
@@ -276,6 +294,7 @@ TEST_F(ReorderedPostingsTest, AStoppedMergeYieldsNoDocs) {
     remap.id_map[doc] = kDocs + irs::doc_limits::min() - doc;
   }
   big.block = irs::doc_limits::kBlockSize;
+  Seal(big);
   std::vector<FakeInput> inputs;
   inputs.push_back({.it = &big, .remap = &remap});
   const std::vector<size_t> group{0};
@@ -287,6 +306,36 @@ TEST_F(ReorderedPostingsTest, AStoppedMergeYieldsNoDocs) {
   irs::doc_id_t docs[irs::doc_limits::kBlockSize];
   uint32_t freqs[irs::doc_limits::kBlockSize];
   EXPECT_EQ(0, postings.NextDocs(docs, freqs));
+}
+
+TEST_F(ReorderedPostingsTest, ATermBuffersItsPostingsOnceUntilCleared) {
+#ifndef SERENEDB_HAVE_JEMALLOC
+  GTEST_SKIP() << "needs jemalloc's per-thread counters";
+#else
+  constexpr irs::doc_id_t kDocs = 8193;
+  FakeTerms big;
+  irs::DocRemap remap{irs::IResourceManager::gNoop};
+  remap.id_map.resize(kDocs + irs::doc_limits::min());
+  for (irs::doc_id_t doc = irs::doc_limits::min(); doc <= kDocs; ++doc) {
+    big.docs.push_back(Doc{.doc = doc, .pos = {doc}});
+    remap.id_map[doc] = kDocs + irs::doc_limits::min() - doc;
+  }
+  big.block = irs::doc_limits::kBlockSize;
+  Seal(big);
+  std::vector<FakeInput> inputs;
+  inputs.push_back({.it = &big, .remap = &remap});
+  const std::vector<size_t> group{0};
+  const auto features = irs::IndexFeatures::Freq | irs::IndexFeatures::Pos |
+                        irs::IndexFeatures::Offs;
+  const auto exact =
+    static_cast<int64_t>(irs::ReorderedPostings::BufferBytes(kDocs, kDocs, features));
+  irs::ReorderedPostings postings{_progress};
+  const auto before = tests::merge::LiveBytes();
+  postings.Reset(inputs, group, features);
+  EXPECT_LT(tests::merge::LiveBytes() - before, exact * 3 / 2);
+  postings.Clear();
+  EXPECT_LT(tests::merge::LiveBytes() - before, 1024);
+#endif
 }
 
 }  // namespace

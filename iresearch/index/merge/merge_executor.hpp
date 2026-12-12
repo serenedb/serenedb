@@ -27,6 +27,7 @@
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/query_result.hpp>
 #include <memory>
+#include <optional>
 
 #include "iresearch/index/merge/doc_map.hpp"
 #include "iresearch/index/merge/merge_plan.hpp"
@@ -46,6 +47,21 @@ struct StatementRun {
   size_t threads;
   MergeStages stages;
   bool failed = false;
+};
+
+class MergeStatement {
+ public:
+  MergeStatement(duckdb::ClientContext& context, MergePlan& plan);
+  MergeStatement(const MergeStatement&) = delete;
+  MergeStatement& operator=(const MergeStatement&) = delete;
+
+  void OnFinished(std::function<void()> callback);
+
+  [[nodiscard]] bool Finish();
+
+ private:
+  StatementRun _run;
+  duckdb::unique_ptr<duckdb::QueryResult> _result;
 };
 
 class RunningMerge {
@@ -69,13 +85,9 @@ class RunningMerge {
   uint64_t _id;
   FileTracker _tracker;
   MergePlan _plan;
-  StatementRun _run;
-  duckdb::unique_ptr<duckdb::QueryResult> _result;
+  std::optional<MergeStatement> _statement;
   bool _merged = false;
 };
-
-[[nodiscard]] bool ExecuteMerge(duckdb::ClientContext& context,
-                                MergePlan& plan);
 
 [[nodiscard]] WrittenSegment MergeSegments(
   duckdb::ClientContext& context,

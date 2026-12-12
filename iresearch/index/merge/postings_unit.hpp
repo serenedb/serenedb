@@ -32,6 +32,7 @@
 #include "iresearch/index/merge/doc_map.hpp"
 #include "iresearch/index/merge/merge_item.hpp"
 #include "iresearch/index/merge/merge_progress.hpp"
+#include "iresearch/index/merge/merged_terms.hpp"
 #include "iresearch/index/merge/term_split.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
@@ -39,10 +40,6 @@
 namespace irs {
 
 using MergedNormIdMap = containers::FlatHashMap<field_id, field_id>;
-
-inline bool IsIndexField(const IndexFieldOptions* field_options, field_id id) {
-  return !field_options || field_options->GetFieldKind(id) == FieldKind::Index;
-}
 
 FieldProperties MergedFieldProperties(field_id id, IndexFeatures features,
                                       const MergedNormIdMap& merged_norm_ids);

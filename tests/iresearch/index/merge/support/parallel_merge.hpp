@@ -21,8 +21,10 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <iresearch/index/merge/key_merge.hpp>
 #include <iresearch/index/merge/merge_item.hpp>
+#include <iresearch/index/merge/merge_memory.hpp>
 #include <iresearch/index/merge/merge_plan.hpp>
 #include <iresearch/index/merge/merge_progress.hpp>
 #include <iresearch/main/connection.hpp>
@@ -53,7 +55,18 @@ class ShuffledUnits {
   bool _armed;
 };
 
+bool AnyUnitFits(size_t unit) noexcept;
+
+bool Fits(const irs::MergeMemory& memory, uint64_t bytes) noexcept;
+
 bool RunSteps(irs::MergeItem& item, const irs::MergeProgress& progress);
+
+bool RunSetup(irs::MergePlan& plan, size_t threads);
+
+bool RunUnit(irs::MergePlan& plan, size_t unit);
+
+[[nodiscard]] bool ExecuteMerge(duckdb::ClientContext& context,
+                                irs::MergePlan& plan);
 
 bool RunPrep(irs::MergePlan& plan);
 

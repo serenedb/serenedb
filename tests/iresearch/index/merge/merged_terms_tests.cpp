@@ -21,6 +21,10 @@
 #include <absl/strings/str_cat.h>
 
 #include <iresearch/index/column_info.hpp>
+#include <iresearch/index/merge/doc_map.hpp>
+#include <iresearch/index/merge/merge_progress.hpp>
+#include <iresearch/index/merge/merged_postings.hpp>
+#include <iresearch/index/merge/merged_terms.tpp>
 #include <memory>
 #include <span>
 #include <string>
@@ -28,6 +32,7 @@
 
 #include "formats/column/test_cs_helpers.hpp"
 #include "index/doc_generator.hpp"
+#include "index/merge/support/live_bytes.hpp"
 #include "index/merge/support/segment_dump.hpp"
 #include "index/merge/support/segment_gen.hpp"
 #include "insert_field.hpp"
@@ -108,5 +113,62 @@ TEST_P(TermMergeTest, LongRunsAndSharedTermsMatchTheOracle) {
 }
 
 INSTANTIATE_TEST_SUITE_P(inputs, TermMergeTest, ::testing::Values(2, 3, 12));
+
+TEST_F(TermMergeTest, AFinishedIterationHoldsNoTermBuffers) {
+#ifndef SERENEDB_HAVE_JEMALLOC
+  GTEST_SKIP() << "needs jemalloc's per-thread counters";
+#else
+  constexpr size_t kDocs = 20000;
+  for (size_t s = 0; s != 2; ++s) {
+    std::vector<std::string> ids;
+    std::vector<std::string> tags;
+    for (size_t n = 0; n != kDocs; ++n) {
+      ids.emplace_back(Key(absl::StrCat("s", s, "-"), n));
+      tags.emplace_back(Key("tag", n));
+    }
+    AddSegment(ids, tags);
+  }
+  const auto inputs = Snapshot();
+  ASSERT_EQ(2, inputs.size());
+  std::vector<irs::DocRemap> remaps;
+  remaps.reserve(inputs.size());
+  auto target = static_cast<irs::doc_id_t>(2 * kDocs + irs::doc_limits::min());
+  for (const auto* input : inputs) {
+    auto& remap = remaps.emplace_back(irs::IResourceManager::gNoop);
+    remap.id_map.resize(input->Docs() + irs::doc_limits::min(),
+                        irs::doc_limits::eof());
+    for (irs::doc_id_t doc = irs::doc_limits::min(); doc <= input->Docs();
+         ++doc) {
+      remap.id_map[doc] = --target;
+    }
+  }
+  const auto& meta = inputs.front()->Field(kTextField)->meta();
+  const auto widest = static_cast<int64_t>(irs::ReorderedPostings::BufferBytes(
+    2 * kDocs, 2 * kDocs, meta.index_features));
+  const irs::MergeProgress progress;
+  const auto iterate = [&](irs::CompoundTermIterator<irs::ReorderedPostings>& terms) {
+    irs::doc_id_t docs[irs::doc_limits::kBlockSize];
+    uint32_t freqs[irs::doc_limits::kBlockSize];
+    terms.Reset(meta);
+    for (size_t i = 0; i != inputs.size(); ++i) {
+      terms.Add(*inputs[i]->Field(kTextField), remaps[i]);
+    }
+    size_t count = 0;
+    while (terms.next()) {
+      const auto postings = terms.postings(meta.index_features);
+      while (postings->NextDocs(docs, freqs) != 0) {
+      }
+      ++count;
+    }
+    return count;
+  };
+  irs::CompoundTermIterator<irs::ReorderedPostings> warm{progress};
+  ASSERT_LT(0, iterate(warm));
+  irs::CompoundTermIterator<irs::ReorderedPostings> terms{progress};
+  const auto before = tests::merge::LiveBytes();
+  ASSERT_LT(0, iterate(terms));
+  EXPECT_LT(tests::merge::LiveBytes() - before, widest / 4);
+#endif
+}
 
 }  // namespace

@@ -198,15 +198,22 @@ class ReorderedPostings : public TermPostings {
     _has_freq = IsSubsetOf(IndexFeatures::Freq, features);
     _has_pos = IsSubsetOf(IndexFeatures::Pos, features);
     _has_offs = _has_pos && IsSubsetOf(IndexFeatures::Offs, features);
-    Load();
+    uint64_t term_docs = 0;
+    uint64_t term_freq = 0;
+    for (const auto i : group) {
+      const auto& meta = inputs[i].it->cookie();
+      term_docs += meta.docs_count;
+      term_freq += meta.freq;
+    }
+    Load(term_docs, term_freq);
   }
 
   void Clear() noexcept {
     _iterators.clear();
-    _entries.clear();
-    _pos.clear();
-    _offs_start.clear();
-    _offs_len.clear();
+    _entries = std::vector<Entry>{};
+    _pos = std::vector<uint32_t>{};
+    _offs_start = std::vector<uint32_t>{};
+    _offs_len = std::vector<uint32_t>{};
   }
 
   bool Aborted() const noexcept { return !static_cast<bool>(_progress); }
@@ -223,7 +230,7 @@ class ReorderedPostings : public TermPostings {
     uint64_t first;
   };
 
-  void Load();
+  void Load(uint64_t term_docs, uint64_t term_freq);
   void ReadPositions(TermPostings& it, uint64_t n);
 
   std::vector<MergedPostingsInput> _iterators;

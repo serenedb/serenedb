@@ -44,11 +44,6 @@ struct DocOrder {
     return old2doc[row];
   }
 
-  size_t OldRow(doc_id_t doc) const noexcept {
-    SDB_ASSERT(!Empty());
-    return new2old[doc - doc_limits::min()];
-  }
-
   void MaskRows(DocumentMaskBuilder& mask, size_t from, size_t to) const;
 };
 

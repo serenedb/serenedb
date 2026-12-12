@@ -151,56 +151,6 @@ auto& Member(auto& field, DictMember member) noexcept {
   return field.members[static_cast<size_t>(member)];
 }
 
-void ComputeFieldMeta(MergedFieldMap& field_meta_map,
-                      IndexFeatures& index_features, const SegmentView& reader,
-                      const IndexFieldOptions* field_options) {
-  for (auto id : reader.FieldIds()) {
-    if (!IsIndexField(field_options, id)) {
-      continue;
-    }
-    const auto fields = reader.Fields(id);
-    if (fields.empty()) {
-      continue;
-    }
-    const auto layout = fields.front()->meta().dict.layout;
-    auto& field = field_meta_map.try_emplace(id, MergedField{.layout = layout})
-                    .first->second;
-    if (field.layout != layout) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDEX_CORRUPTED),
-                      ERR_MSG("merge: field ", id,
-                              " has different dictionary layouts in its "
-                              "segments"));
-    }
-    for (const auto* term_reader : fields) {
-      auto& merged = Member(field, term_reader->meta().dict.member);
-      const auto features = term_reader->meta().index_features;
-      index_features |= features;
-      if (!merged.present) {
-        merged = {
-          .features = features,
-          .single = term_reader->min(),
-          .present = true,
-          .keyed = term_reader->size() != 1,
-        };
-        continue;
-      }
-      merged.features &= features;
-      merged.keyed = merged.keyed || term_reader->size() != 1 ||
-                     merged.single != term_reader->min();
-    }
-  }
-}
-
-uint64_t KeyedDicts(const MergedFieldMap& field_meta_map) noexcept {
-  uint64_t count = 0;
-  for (const auto& [id, field] : field_meta_map) {
-    for (const auto& member : field.members) {
-      count += member.keyed ? term_dict::KeyedDictsOf(member.features) : 0;
-    }
-  }
-  return count;
-}
-
 class RemapItem final : public MergeItem {
  public:
   explicit RemapItem(MergeInput& input) noexcept
@@ -298,6 +248,74 @@ std::vector<uint64_t> PlanRowGroups(
 }
 
 }  // namespace
+
+void ComputeFieldMeta(MergedFieldMap& field_meta_map,
+                      IndexFeatures& index_features, const SegmentView& reader,
+                      const IndexFieldOptions* field_options) {
+  for (auto id : reader.FieldIds()) {
+    if (!IsIndexField(field_options, id)) {
+      continue;
+    }
+    const auto fields = reader.Fields(id);
+    if (fields.empty()) {
+      continue;
+    }
+    const auto layout = fields.front()->meta().dict.layout;
+    auto& field = field_meta_map.try_emplace(id, MergedField{.layout = layout})
+                    .first->second;
+    if (field.layout != layout) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDEX_CORRUPTED),
+                      ERR_MSG("merge: field ", id,
+                              " has different dictionary layouts in its "
+                              "segments"));
+    }
+    for (const auto* term_reader : fields) {
+      auto& merged = Member(field, term_reader->meta().dict.member);
+      const auto features = term_reader->meta().index_features;
+      index_features |= features;
+      if (!merged.present) {
+        merged = {
+          .features = features,
+          .single = term_reader->min(),
+          .present = true,
+          .keyed = term_reader->size() != 1,
+        };
+        continue;
+      }
+      merged.features &= features;
+      merged.keyed = merged.keyed || term_reader->size() != 1 ||
+                     merged.single != term_reader->min();
+    }
+  }
+}
+
+uint64_t KeyedDicts(const MergedFieldMap& field_meta_map) noexcept {
+  uint64_t count = 0;
+  for (const auto& [id, field] : field_meta_map) {
+    for (const auto& member : field.members) {
+      count += member.keyed ? term_dict::KeyedDictsOf(member.features) : 0;
+    }
+  }
+  return count;
+}
+
+std::unique_ptr<MergeItem> RemapDocs(MergeInput& input) {
+  return std::make_unique<RemapItem>(input);
+}
+
+std::vector<MergeSource> MergeSources(const MergeDocMap& inputs) {
+  std::vector<MergeSource> sources;
+  sources.reserve(inputs.size());
+  for (const auto& input : inputs) {
+    sources.push_back(MergeSource{
+      .reader = input.reader,
+      .col_reader = &input.reader->Base().Reader(),
+      .alive_count = static_cast<uint64_t>(input.reader->LiveDocs()),
+      .remap = &input.remap,
+    });
+  }
+  return sources;
+}
 
 MergePlan::MergePlan(std::shared_ptr<const SegmentDirectory> directory,
                      FileTracker& tracker, MergeDocMap& doc_map,
@@ -585,9 +603,8 @@ void MergePlan::PlanTermSplits() {
 
 void MergePlan::PlanUnits(std::span<const field_id> norm_fields) {
   const auto permuted = DocsOrder() == MergedDocOrder::Permuted;
-  const uint64_t norm_memory =
-    (permuted ? uint64_t{_docs} : 0) * sizeof(uint32_t) +
-    2 * kMergeStepRows * sizeof(uint32_t);
+  const auto norm_memory =
+    NormMergeBytes(DocsOrder(), _docs, _doc_map.size());
   for (const auto id : norm_fields) {
     AddUnit({
       .kind = MergeUnitKind::Norms,
@@ -747,13 +764,6 @@ bool MergePlan::WriteIndex() {
   return _progress() && _docs != 0;
 }
 
-bool MergePlan::Prepare(size_t threads) {
-  const auto setup = StartSetupUnit(threads);
-  while (setup->Step()) {
-  }
-  return !setup->Failed();
-}
-
 std::unique_ptr<MergeUnitItem> MergePlan::StartSetupUnit(size_t threads) {
   SDB_ASSERT(_stage == MergeStage::Setup);
   _threads = std::max<size_t>(threads, 1);
@@ -796,15 +806,7 @@ std::unique_ptr<MergeUnitItem> MergePlan::StartSetupUnit(size_t threads) {
 
 void MergePlan::FinishSetup(uint64_t live_docs) {
   _docs = static_cast<doc_id_t>(live_docs);
-  _sources.reserve(_doc_map.size());
-  for (const auto& input : _doc_map) {
-    _sources.push_back(MergeSource{
-      .reader = input.reader,
-      .col_reader = &input.reader->Base().Reader(),
-      .alive_count = static_cast<uint64_t>(input.reader->LiveDocs()),
-      .remap = &input.remap,
-    });
-  }
+  _sources = MergeSources(_doc_map);
   PlanPrep(live_docs);
   _stage = MergeStage::Prep;
 }
@@ -1114,13 +1116,6 @@ std::unique_ptr<MergeUnitItem> MergePlan::StartUnit(size_t unit) {
       return make(MergeStep::Commit, nullptr, [this] { return WriteIndex(); });
   }
   SDB_UNREACHABLE();
-}
-
-bool MergePlan::RunUnit(size_t unit) {
-  const auto item = StartUnit(unit);
-  while (item->Step()) {
-  }
-  return !item->Failed();
 }
 
 }  // namespace irs

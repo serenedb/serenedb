@@ -221,8 +221,8 @@ query
 SELECT page FROM sdb_docs.objects WHERE name = 'concat' ORDER BY 1;
 ----
 page
-sql/functions/list.md
-sql/functions/text.md
+reference/sql/functions/lists-and-arrays.md
+reference/sql/functions/text.md
 
 connection docs database=postgres
 query

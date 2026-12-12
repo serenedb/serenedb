@@ -1186,16 +1186,16 @@ def test_docs_all_renders_every_match() -> None:
 
 
 def test_docs_all_numbers_its_listings_as_one_list() -> None:
-    heading = "Documentation under 'reference/sql/functions/search':"
-    listing = _docs_session(".docs --all search")
+    heading = "Documentation under 'search/recipes/analytics':"
+    listing = _docs_session(".docs --all Analytics")
     assert listing.returncode == 0, listing.stderr
     first = re.search(r"^(\d+)\. ", listing.stdout[listing.stdout.index(heading):],
                       re.MULTILINE)
     assert first and int(first[1]) > 1
-    r = _docs_session(".docs --all search", f".docs {first[1]}")
+    r = _docs_session(".docs --all Analytics", f".docs {first[1]}")
     assert r.returncode == 0, r.stderr
     under = r.stdout.index(heading)
-    assert "path: reference/sql/functions/search/" in r.stdout[under:].split(f"\n{first[1]}. ")[1]
+    assert "path: search/recipes/analytics/" in r.stdout[under:].split(f"\n{first[1]}. ")[1]
 
 
 def test_docs_a_directory_name_lists_its_pages() -> None:
@@ -1473,7 +1473,7 @@ def test_docs_backspace_widens_a_narrowed_menu(docs_terminal) -> None:
 def test_docs_arrows_move_through_the_menu_grid(narrow_docs_terminal) -> None:
     out = narrow_docs_terminal.send(".docs\r", until="8. search (")
     assert "1. analytics (" in out
-    for key, buffer in [("\x1b[B", ".docs 3"), ("\x1b[C", ".docs 4"),
+    for key, buffer in [("\x1b[B", ".docs 4"), ("\x1b[C", ".docs 5"),
                         ("\x1b[A", ".docs 2"), ("\x1b[D", ".docs 1")]:
         narrow_docs_terminal.send(key, until=buffer)
     narrow_docs_terminal.send("\r", until="Documentation under 'analytics':")
@@ -1491,10 +1491,10 @@ def test_docs_contents_fit_a_narrow_terminal(narrow_docs_terminal) -> None:
 
 def test_docs_hyperlinks_do_not_widen_a_page(narrow_docs_terminal) -> None:
     out = narrow_docs_terminal.send(
-        ".docs reference/cli/serenedb-psql.md#serenedb_psql#Dot_and_backslash_commands\r",
-        until=".docs reference/cli/serenedb-shell.md#serenedb_shell#Dot_commands")
-    assert ("\x1b]8;;https://serenedb.com/docs/reference/cli/serenedb-shell"
-            "#dot-commands\x1b\\") in narrow_docs_terminal.raw
+        ".docs reference/cli/serenedb-psql.md#serenedb_psql#Output_format_options\r",
+        until=".docs reference/cli/serenedb-psql.md#serenedb_psql#Output_formats")
+    assert ("\x1b]8;;https://serenedb.com/docs/reference/cli/serenedb-psql"
+            "#output-formats\x1b\\") in narrow_docs_terminal.raw
     assert "PAGER_USED" not in out
 
 

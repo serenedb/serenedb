@@ -50,14 +50,14 @@ The trailing `WITH (...)` clause sets index-level options.
 
 | Option | Default | Description |
 | :--- | :--- | :--- |
-| `reindex_interval` | `0` | Interval in milliseconds of the background [refresh](../../indexes/inverted/views.md#automatic-refresh); `0` disables it |
+| `reindex_interval` | `0` | Interval in milliseconds of the background [refresh](../../../search/views.md#automatic-refresh); `0` disables it |
 | `compaction_interval` | `1000` | Background compaction interval in milliseconds; `0` disables it |
 | `compaction_max_segments` | `10` | Segments merged by one background compaction |
 | `compaction_max_segments_bytes` | `5368709120` (5 GB) | Size budget of one background compaction |
 | `compaction_floor_segment_bytes` | `2097152` (2 MB) | Segments smaller than this count as equal-sized when choosing what to merge |
 | `segment_memory_max` | `268435456` (256 MB) | Bytes a build or refresh fills before it starts a new segment |
 | `segment_docs_max` | `0` | Rows a build or refresh writes to one segment before it starts a new one; `0` leaves it to `segment_memory_max` |
-| `key_columns` | — | Row key of an attached PostgreSQL or ClickHouse table; see [Row identity](../../indexes/inverted/views.md#row-identity) |
+| `key_columns` | — | Row key of an attached PostgreSQL or ClickHouse table; see [Row identity](../../../search/views.md#row-identity) |
 | `row_group_size` | `122880` | Row-group size for stored (`INCLUDE`d) columns and for norm columns; there is no separate norm setting. Must be a multiple of the vector size (2048). A scan claims one row group per worker, so a smaller value spreads one segment over more threads at the cost of more per-unit setup |
 | `optimize_top_k` | — | Scorer expression enabling top-K (WAND) pruning, e.g. `'bm25(1.2, 0.75)'` |
 
@@ -82,7 +82,7 @@ A constant predicate, one that reads no column and calls no function whose resul
 
 ## Indexing tables and views
 
-An inverted index can be built over a base table, a [temporary table](../../../reference/sql/statements/create-table.md#temporary-tables), whose index is kept in memory, or a view (including a view over `read_parquet`/`read_csv` on local disk or S3); a temporary view takes no inverted index. The index derives each row's identity automatically from the view's source; there is no `pk` option, and only attached external databases accept an explicit key through `key_columns` (see [Row identity](../../indexes/inverted/views.md#row-identity)). The postings are a snapshot of the source, refreshed by `REINDEX INDEX` or the `reindex_interval` option (see [Refreshing the index](../../indexes/inverted/views.md#refreshing-the-index)). See also [Indexing a table vs. a view](../../../search/index.md#indexing-a-table-or-a-view).
+An inverted index can be built over a base table, a [temporary table](../../../reference/sql/statements/create-table.md#temporary-tables), whose index is kept in memory, or a view (including a view over `read_parquet`/`read_csv` on local disk or S3); a temporary view takes no inverted index. The index derives each row's identity automatically from the view's source; there is no `pk` option, and only attached external databases accept an explicit key through `key_columns` (see [Row identity](../../../search/views.md#row-identity)). The postings are a snapshot of the source, refreshed by `REINDEX INDEX` or the `reindex_interval` option (see [Refreshing the index](../../../search/views.md#refreshing-the-index)). See also [Indexing a table vs. a view](../../../search/index.md#indexing-a-table-or-a-view).
 
 ## Several indexes on a table column
 

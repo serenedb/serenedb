@@ -10,7 +10,7 @@ split: headings
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 import DocCallout from "@site/src/components/DocCallout";
 
-A search reads the snapshot of its transaction like any other read, full-text matches with `@@`, scores and vector search included: it finds the rows committed before that snapshot was taken and the transaction's own writes. An inverted index over a view makes its rows searchable when `CREATE INDEX` or a [`REINDEX`](../sql/indexes/inverted/views.md#refreshing-the-index) pass finishes. Segments are *compacted* in the background to keep queries fast. This page covers that lifecycle and how to inspect an index.
+A search reads the snapshot of its transaction like any other read, full-text matches with `@@`, scores and vector search included: it finds the rows committed before that snapshot was taken and the transaction's own writes. An inverted index over a view makes its rows searchable when `CREATE INDEX` or a [`REINDEX`](./views.md#refreshing-the-index) pass finishes. Segments are *compacted* in the background to keep queries fast. This page covers that lifecycle and how to inspect an index.
 
 ```mermaid
 flowchart LR
@@ -28,7 +28,7 @@ A committed row is found by every snapshot taken after its commit, through the t
 
 `compaction_interval` controls the background compaction of a table (set at `CREATE TABLE ... WITH`) and of an inverted index on a view (set at `CREATE INDEX ... WITH`); `0` disables it. See [Background compaction](#background-compaction).
 
-View-backed indexes have a second interval, `reindex_interval`, which re-scans the view's *source* for new, changed and removed data -- see [Refreshing the index](../sql/indexes/inverted/views.md#refreshing-the-index).
+View-backed indexes have a second interval, `reindex_interval`, which re-scans the view's *source* for new, changed and removed data -- see [Refreshing the index](./views.md#refreshing-the-index).
 
 An inverted index on a table has no storage or background tasks of its own: the table's options run compaction for every index on it. Set them on the table, in `CREATE TABLE ... WITH` or with [`ALTER TABLE ... SET`](../reference/sql/statements/alter-table.md#set--reset-table-options), whether or not it has indexes. `CREATE INDEX ... WITH` and `ALTER INDEX ... SET` reject them for an index on a table. They also reject the options that only `CREATE TABLE ... WITH` sets on a table: `row_group_size`, `block_size`, [`segment_memory_max`](#write-memory) and `optimize_top_k`. `segment_docs_max` doesn't apply to such an index and is rejected too.
 
@@ -77,7 +77,7 @@ The [relevance scores](./relevance.md) and planner statistics of a table and its
 
 ## Refreshing view-backed indexes
 
-A [view- or external-data-backed index](../sql/indexes/inverted/views.md) holds a snapshot of its source and does not track later changes on its own. `REINDEX INDEX <name>` refreshes it in one pass, incrementally for Iceberg tables and file globs, and the `reindex_interval` index option repeats that pass in the background. See [Refreshing the index](../sql/indexes/inverted/views.md#refreshing-the-index).
+A [view- or external-data-backed index](./views.md) holds a snapshot of its source and does not track later changes on its own. `REINDEX INDEX <name>` refreshes it in one pass, incrementally for Iceberg tables and file globs, and the `reindex_interval` index option repeats that pass in the background. See [Refreshing the index](./views.md#refreshing-the-index).
 
 ## Schema changes on an indexed table
 

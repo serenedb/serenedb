@@ -9,7 +9,7 @@ split: headings
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 import DocCallout from "@site/src/components/DocCallout";
 
-**Search your data lake in place — no ETL.** An [inverted index](../../../search/index.md) can be built directly over **external files** — Parquet, CSV, JSON and Iceberg, on local disk or S3 — so you get full-text, [vector](../../../search/vector-search.md) and [geospatial](../../../search/geospatial-search.md) search over data that **never gets copied into the database**. You point a [view](./views.md) at a reader function and index the view; the rows stay in the files, and only the search postings are built.
+**Search your data lake in place — no ETL.** An [inverted index](../../../search/index.md) can be built directly over **external files** — Parquet, CSV, JSON and Iceberg, on local disk or S3 — so you get full-text, [vector](../../../search/vector-search.md) and [geospatial](../../../search/geospatial-search.md) search over data that **never gets copied into the database**. You point a [view](../../../search/views.md) at a reader function and index the view; the rows stay in the files, and only the search postings are built.
 
 ```mermaid
 flowchart LR
@@ -37,13 +37,13 @@ The same applies to data that lives in another **database** rather than in files
 | JSON / NDJSON | `read_json` / `read_ndjson` (`*_auto`) | Byte-offset PK |
 | Arrow IPC | `read_arrow` | File or stream format; single file or glob; `file_row_number` PK |
 | Avro | `read_avro` | Single file or glob; block-position PK |
-| Iceberg | Catalog table via [`CREATE SERVER`](../../../reference/sql/statements/create-server.md) (recommended) / `iceberg_scan(...)` | Snapshot at build time; name catalog tables in full — see [Referencing the source](./views.md#referencing-the-source) |
+| Iceberg | Catalog table via [`CREATE SERVER`](../../../reference/sql/statements/create-server.md) (recommended) / `iceberg_scan(...)` | Snapshot at build time; name catalog tables in full — see [Referencing the source](../../../search/views.md#referencing-the-source) |
 | Attached PostgreSQL | `ATTACH` / [`CREATE SERVER`](../../../reference/sql/statements/create-server.md) | Keyed on the remote `ctid`; see [External databases](#external-databases) |
 | Attached ClickHouse | `ATTACH` / [`CREATE SERVER`](../../../reference/sql/statements/create-server.md) | Keyed on the engine's primary key; see [External databases](#external-databases) |
 | Text / blobs | `read_text` / `read_blob` | One document per file (or per glob entry) |
 | Markdown | `read_markdown` / `read_markdown_sections` / `read_markdown_blocks` | A document, section or block per row; `file_row_number` PK |
 
-Local paths and `s3://` URLs (via httpfs) both work, as do **globs** (`'…/*.parquet'`) spanning thousands of files across a partitioned dataset. Pass a single path or glob: a list of files makes the view [generic](./views.md#keeping-a-view-on-the-fast-path).
+Local paths and `s3://` URLs (via httpfs) both work, as do **globs** (`'…/*.parquet'`) spanning thousands of files across a partitioned dataset. Pass a single path or glob: a list of files makes the view [generic](../../../search/views.md#keeping-a-view-on-the-fast-path).
 
 ## How it works
 
@@ -61,7 +61,7 @@ Then query the index by name, exactly like any other inverted index:
 
 <SqlLogicTest id="cookbook/search/indexing-external-data/example_005" />
 
-Only the columns the index needs are read from the files at build time — projection and predicate pruning are pushed into the reader, so indexing a wide Parquet dataset touches just the indexed columns. See the [Indexing External Data](../../../cookbook/search/indexing-external-data.md) cookbook recipe for an end-to-end walkthrough, and [Indexing Views](./views.md) for the underlying fast-path, row-identity and materialization rules.
+Only the columns the index needs are read from the files at build time — projection and predicate pruning are pushed into the reader, so indexing a wide Parquet dataset touches just the indexed columns. See the [Indexing External Data](../../../cookbook/search/indexing-external-data.md) cookbook recipe for an end-to-end walkthrough, and [Indexing Views](../../../search/views.md) for the underlying fast-path, row-identity and materialization rules.
 
 ## External databases
 
@@ -89,7 +89,7 @@ Matched rows are re-read from the remote **by value**: the index yields the key 
 
 <DocCallout type="attention">
 
-A ClickHouse table with **no primary-key metadata** is not a fast-path source: there is no key to re-fetch by. The index still builds and `COUNT(*)`, `@@` filters and [BM25](../../../search/relevance.md) scores still come off it, but selecting a column the index doesn't store, an indexed text, numeric or temporal column too, raises the [materialization error](./views.md#generic-views). The index stores only `INCLUDE`d columns, `included()` expressions, vector columns, and geo columns indexed with `encode_geopoint` or with the default `source` coding of `encode_geojson`. The same applies to a view over a connector *query function* (`clickhouse_query(…)`, `postgres_query(…)`) — a query result carries no table metadata. Use [`INCLUDE`](./views.md#include-columns) columns in that case.
+A ClickHouse table with **no primary-key metadata** is not a fast-path source: there is no key to re-fetch by. The index still builds and `COUNT(*)`, `@@` filters and [BM25](../../../search/relevance.md) scores still come off it, but selecting a column the index doesn't store, an indexed text, numeric or temporal column too, raises the [materialization error](../../../search/views.md#generic-views). The index stores only `INCLUDE`d columns, `included()` expressions, vector columns, and geo columns indexed with `encode_geopoint` or with the default `source` coding of `encode_geojson`. The same applies to a view over a connector *query function* (`clickhouse_query(…)`, `postgres_query(…)`) — a query result carries no table metadata. Use [`INCLUDE`](../../../search/views.md#include-columns) columns in that case.
 
 </DocCallout>
 
@@ -119,11 +119,11 @@ Naming a column that does not exist on the source table does not fail the `CREAT
 
 </DocCallout>
 
-`key_columns` only affects attached PostgreSQL and ClickHouse tables. It is accepted on other source kinds but has no effect there, since their row identity is always derived automatically (see [Row identity](./views.md#row-identity)).
+`key_columns` only affects attached PostgreSQL and ClickHouse tables. It is accepted on other source kinds but has no effect there, since their row identity is always derived automatically (see [Row identity](../../../search/views.md#row-identity)).
 
 ## Reader parameters
 
-Reader options are preserved: the same parameters used to build the index are replayed when columns are [materialized](./views.md#materializing-real-columns). CSV options (`delim`, `header`, `quote`, `nullstr`, `skip`, `compression`, `columns`, `types`, `dateformat`, …), JSON options (`format`, `records`, `columns`, `maximum_object_size`, …) and Parquet options (`binary_as_string`, `hive_partitioning`, `file_row_number`, …) all round-trip.
+Reader options are preserved: the same parameters used to build the index are replayed when columns are [materialized](../../../search/views.md#materializing-real-columns). CSV options (`delim`, `header`, `quote`, `nullstr`, `skip`, `compression`, `columns`, `types`, `dateformat`, …), JSON options (`format`, `records`, `columns`, `maximum_object_size`, …) and Parquet options (`binary_as_string`, `hive_partitioning`, `file_row_number`, …) all round-trip.
 
 <DocCallout type="attention">
 
@@ -133,7 +133,7 @@ Compressed files are re-read like plain ones, for every reader. Unknown reader a
 
 ## Freshness
 
-An external-data index holds a snapshot of the postings; it does not follow changes to the files on its own. `REINDEX INDEX <name>` brings it up to date in one pass, indexing only the files that appeared, changed or disappeared behind a glob and only the snapshot difference of an Iceberg table. The `reindex_interval` index option runs the same pass on a timer. See [Refreshing the index](./views.md#refreshing-the-index) for what each source supports.
+An external-data index holds a snapshot of the postings; it does not follow changes to the files on its own. `REINDEX INDEX <name>` brings it up to date in one pass, indexing only the files that appeared, changed or disappeared behind a glob and only the snapshot difference of an Iceberg table. The `reindex_interval` index option runs the same pass on a timer. See [Refreshing the index](../../../search/views.md#refreshing-the-index) for what each source supports.
 
 Materialized column *values* are read live from the current files, so counts and scores reflect the build-time snapshot while a materialized column reflects the file as it is now (a row removed from the source materializes as `NULL`).
 
@@ -141,7 +141,7 @@ The same split applies to an [external database](#external-databases), with one 
 
 ## See also
 
-- [Indexing Views](./views.md) — row identity, fast paths, materialization
+- [Indexing Views](../../../search/views.md) — row identity, fast paths, materialization
 - [`CREATE SERVER`](../../../reference/sql/statements/create-server.md) — persistent foreign servers over PostgreSQL and ClickHouse
 - [Inverted Index](../../../search/index.md) · [Full-Text Search](../../../search/full-text-search.md) · [Vector Search](../../../search/vector-search.md) · [Geospatial Search](../../../search/geospatial-search.md)
 - [Indexing External Data recipe](../../../cookbook/search/indexing-external-data.md)

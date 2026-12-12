@@ -28,7 +28,7 @@ What lives where:
 
 ## How REINDEX refreshes
 
-`REINDEX INDEX <name>` runs one pass: it compares the current source state against what the index holds, applies the difference, and publishes atomically — readers see the previous complete state or the new one, never a partial index. Iceberg tables and file globs refresh **incrementally** (only the difference is indexed); other sources rebuild in full — the [per-source table in the reference](../../../sql/indexes/inverted/views.md#refreshing-the-index) has the details.
+`REINDEX INDEX <name>` runs one pass: it compares the current source state against what the index holds, applies the difference, and publishes atomically — readers see the previous complete state or the new one, never a partial index. Iceberg tables and file globs refresh **incrementally** (only the difference is indexed); other sources rebuild in full — the [per-source table in the reference](../../views.md#refreshing-the-index) has the details.
 
 The rest of this page builds both delta roads from zero — first the Iceberg pipeline, then the same lifecycle over a plain directory of files.
 
@@ -52,7 +52,7 @@ Skip this if the table already exists — the point of the pattern is that any e
 
 ## Index it
 
-Expose the table through a view (casting the embedding list to a fixed-size vector) that names it by its full path, `chunks_catalog.docs.chunks`, so searches never have to look it up in the catalog ([why](../../../sql/indexes/inverted/views.md#referencing-the-source)). Then index the view: filter columns as plain terms, the text column through an analyzer for BM25, the vector column with IVF for similarity search. See [Indexes over views](../../../sql/indexes/inverted/views.md) for everything the index can do:
+Expose the table through a view (casting the embedding list to a fixed-size vector) that names it by its full path, `chunks_catalog.docs.chunks`, so searches never have to look it up in the catalog ([why](../../views.md#referencing-the-source)). Then index the view: filter columns as plain terms, the text column through an analyzer for BM25, the vector column with IVF for similarity search. See [Indexes over views](../../views.md) for everything the index can do:
 
 <SqlLogicTest id="cookbook/search/insert_to_searchable_iceberg/example_index" />
 
@@ -74,7 +74,7 @@ Each commit adds Parquet files to the table; the next pass indexes **only those*
 
 <SqlLogicTest id="cookbook/search/insert_to_searchable_iceberg/example_add_check" />
 
-To run the pass on a schedule instead of by hand, set the [`reindex_interval`](../../../sql/indexes/inverted/views.md#automatic-refresh) index option — the loop survives server restarts.
+To run the pass on a schedule instead of by hand, set the [`reindex_interval`](../../views.md#automatic-refresh) index option — the loop survives server restarts.
 
 ## Query
 

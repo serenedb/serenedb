@@ -1,15 +1,18 @@
 ---
+redirect_from:
+    - /docs/sql/indexes/inverted/views
+    - /docs/cookbook/search/indexing-views
 title: Inverted Index over Views
-sidebar_label: Indexing Views
-description: "Build an inverted index over a view of files or attached tables. Learn how rows are identified, which columns are read live, and how REINDEX refreshes it."
-sidebar_position: 10
+sidebar_label: Index a view
+description: "Build an inverted index over a view of a table, a join or files, and search, rank and facet it. Learn how rows are identified, which columns are read live, and how REINDEX refreshes it."
+sidebar_position: 14
 split: headings
 ---
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 import DocCallout from "@site/src/components/DocCallout";
 
-An [inverted index](../../../search/index.md) can be built over a **view**, not just a base table. This is how SereneDB searches data it does not own a primary copy of — most importantly [external files](./external-data.md) (Parquet, CSV, JSON on disk or S3) exposed through a view.
+An [inverted index](./index.md) can be built over a **view**, not just a base table. The index is a named relation: you point it at the view and query the index relation, and every search feature works the same as on a table. That is the hook for searching anything a view can express: a projection of a table, a join, a union or a pile of Parquet and CSV files. It is also how SereneDB searches data it does not own a primary copy of — most importantly [external files](../sql/indexes/inverted/external-data.md) (Parquet, CSV, JSON on disk or S3) exposed through a view.
 
 A view has no primary key of its own, so two things have to be resolved: a **row identity** (so each indexed document can be located again) and, when a query needs a column the index does not hold, a way to **fetch that column on demand**. SereneDB handles both through a *fast-path source*.
 
@@ -30,9 +33,44 @@ A view-backed index stores a **frozen snapshot of the postings** taken at `CREAT
 
 </DocCallout>
 
+## Search a view of a table
+
+The next sections search a view over a table of documents.
+
+<details>
+<summary>Schema and sample data</summary>
+
+<SqlLogicTest id="search/views-examples/setup" />
+
+</details>
+
+### Index a view and search it
+
+Build the index on the view with `CREATE INDEX ... ON v_docs USING inverted(...)`, then query the index relation `v_docs_idx`. Full-text `@@` and [BM25](./bm25-vs-tf-idf.md) ranking work exactly as they do on a table-backed index. The view here reads a table, so the index [`INCLUDE`s](#include-columns) the columns the queries return; over [files](../sql/indexes/inverted/external-data.md) the columns it does not store are read live from the source instead.
+
+<SqlLogicTest id="search/views-examples/example_001" />
+
+### Facet through it
+
+`GROUP BY` and the [`ts_dict_*`](../reference/sql/functions/search/term-dictionary.md) aggregates read that same index, so faceting a search over a view is no different from faceting one over a table.
+
+<SqlLogicTest id="search/views-examples/example_002" />
+
+### A reusable saved search
+
+Wrap a search in a view and it becomes a named query you point applications at. Callers add their own predicates on top and they fuse into the same index scan, so `recent_hits` filtered by category stays a single indexed lookup, not a scan over the results. Re-point it with `CREATE OR REPLACE VIEW` when you want the name to follow a new search, which is how you stand in for an index alias ([Migrating from Elasticsearch](../get-started/migration/elasticsearch.md) maps index aliases to views).
+
+<SqlLogicTest id="search/views-examples/example_003" />
+
+### No materialized views
+
+SereneDB has no `MATERIALIZED VIEW`. You do not need one here: an index on a view that `INCLUDE`s the columns you return already holds a searchable snapshot of the view that only moves when you run `REINDEX INDEX` or set `reindex_interval`, which covers the usual reason to reach for a materialized view in the first place.
+
+## Index a view of files
+
 All examples below use this setup — a Parquet file and a view over it:
 
-<SqlLogicTest id="sql/indexes/inverted/views/setup" />
+<SqlLogicTest id="search/views/setup" />
 
 ## Row identity
 
@@ -50,11 +88,11 @@ How the index derives a stable per-row identity depends on the view body:
 | Attached **ClickHouse** table | The engine's primary-key columns | `WITH (key_columns = '…')` |
 | Generic body (a SereneDB table, inline `VALUES`, `UNION ALL`, joins) | None; see [Generic views](#generic-views) | — |
 
-Row identity is always derived automatically — there is no `pk` index option. The only sources that accept an explicit key are [attached external databases](./external-data.md#external-databases), via `key_columns`.
+Row identity is always derived automatically — there is no `pk` index option. The only sources that accept an explicit key are [attached external databases](../sql/indexes/inverted/external-data.md#external-databases), via `key_columns`.
 
 ## Fast-path sources
 
-A **fast-path source** is a view body SereneDB recognizes well enough to both derive the row identity and re-read columns by it later. The recognized sources are: `read_parquet` / `read_arrow` / `read_csv` / `read_json` / `read_avro` / [`read_binary`](../../../data/formats/postgres-binary.md) (and their `*_auto` / `parquet_scan` / `read_ndjson` variants), `read_json_objects` / `read_json_objects_auto` / `read_ndjson_objects`, `read_text`, `read_blob`, `read_markdown` / `read_markdown_sections` / `read_markdown_blocks`, Iceberg tables and [attached PostgreSQL and ClickHouse tables](./external-data.md#external-databases).
+A **fast-path source** is a view body SereneDB recognizes well enough to both derive the row identity and re-read columns by it later. The recognized sources are: `read_parquet` / `read_arrow` / `read_csv` / `read_json` / `read_avro` / [`read_binary`](../data/formats/postgres-binary.md) (and their `*_auto` / `parquet_scan` / `read_ndjson` variants), `read_json_objects` / `read_json_objects_auto` / `read_ndjson_objects`, `read_text`, `read_blob`, `read_markdown` / `read_markdown_sections` / `read_markdown_blocks`, Iceberg tables and [attached PostgreSQL and ClickHouse tables](../sql/indexes/inverted/external-data.md#external-databases).
 
 The view body may shape the source and still qualify as fast-path:
 
@@ -91,7 +129,7 @@ Names in a view body are resolved each time the view is used — first in the vi
 
 </DocCallout>
 
-- **Iceberg** — attach the REST catalog with [`CREATE SERVER … FOREIGN DATA WRAPPER iceberg_fdw`](../../../reference/sql/statements/create-server.md) and use the full path:
+- **Iceberg** — attach the REST catalog with [`CREATE SERVER … FOREIGN DATA WRAPPER iceberg_fdw`](../reference/sql/statements/create-server.md) and use the full path:
 
   ```sql
   CREATE SERVER lake FOREIGN DATA WRAPPER iceberg_fdw OPTIONS (
@@ -105,31 +143,31 @@ Names in a view body are resolved each time the view is used — first in the vi
 
   Prefer the catalog to `iceberg_scan('⟨path⟩')`. A metadata-file path pins the view to that one snapshot, so a refresh never sees newer commits; a table-directory path needs a `version-hint.text` file, which catalog-managed tables usually do not have. The catalog always knows the current snapshot, and every refresh loads it.
 - **Parquet, CSV, JSON, Avro and text files** — give one path, and use a glob for a dataset that grows: a refresh then re-reads only the files that appeared, changed or disappeared.
-- **Attached PostgreSQL and ClickHouse** — matches are re-fetched by key; see [the default key](./external-data.md#the-default-key) and when to [override it](./external-data.md#overriding-the-key-with-key_columns).
+- **Attached PostgreSQL and ClickHouse** — matches are re-fetched by key; see [the default key](../sql/indexes/inverted/external-data.md#the-default-key) and when to [override it](../sql/indexes/inverted/external-data.md#overriding-the-key-with-key_columns).
 
 ## What runs without materialization
 
 These queries are answered **entirely from the index**, never touching the source — so they work on every view shape, including generic views:
 
 - `COUNT(*)` / `COUNT(1)`, with or without a `@@` filter;
-- full-text [`@@` filters](../../../search/full-text-search.md) and secondary scalar filters (`=`, `<`, `BETWEEN`, `IN`) that get pushed into the index scan;
-- relevance scores — [`BM25`](../../../search/relevance.md), `TFIDF` — and the index `tableoid`;
-- [`ts_offsets`](../../../search/full-text-search.md#highlighting);
+- full-text [`@@` filters](./full-text-search.md) and secondary scalar filters (`=`, `<`, `BETWEEN`, `IN`) that get pushed into the index scan;
+- relevance scores — [`BM25`](./relevance.md), `TFIDF` — and the index `tableoid`;
+- [`ts_offsets`](./full-text-search.md#highlighting);
 - projections of the columns the index stores — [`INCLUDE`d](#include-columns), vector and source-coded geo columns — and aggregates over them; an indexed text, numeric or temporal column is returned from the index only when it is `INCLUDE`d as well, as `id` is in the setup above.
 
-<SqlLogicTest id="sql/indexes/inverted/views/count_no_materialization" />
+<SqlLogicTest id="search/views/count_no_materialization" />
 
-<SqlLogicTest id="sql/indexes/inverted/views/score_no_materialization" />
+<SqlLogicTest id="search/views/score_no_materialization" />
 
 ## Materializing real columns
 
 Selecting a real source column that the index doesn't [store](#what-runs-without-materialization), an indexed text, numeric or temporal column too, **materializes** it: the index hands back the row identities for the matches, and SereneDB re-reads those columns from the source through the fast-path lookup. The column values are **not stored in the index** — they are fetched live at query time:
 
-<SqlLogicTest id="sql/indexes/inverted/views/materialize" />
+<SqlLogicTest id="search/views/materialize" />
 
-Because the read is live, if the underlying source changed after the index was built, materialized values reflect the *current* source: rows deleted from the source are left out of the result, and edited content shows its new value (or raises an error if a file became unreadable). A value of a `read_binary` file that cannot be decoded names its row by its byte offset ([Reading](../../../data/formats/postgres-binary.md#reading)). Counts and scores, by contrast, still reflect the frozen build-time snapshot.
+Because the read is live, if the underlying source changed after the index was built, materialized values reflect the *current* source: rows deleted from the source are left out of the result, and edited content shows its new value (or raises an error if a file became unreadable). A value of a `read_binary` file that cannot be decoded names its row by its byte offset ([Reading](../data/formats/postgres-binary.md#reading)). Counts and scores, by contrast, still reflect the frozen build-time snapshot.
 
-With `ORDER BY … LIMIT k`, `USING SAMPLE k ROWS`, or a `LIMIT k` that follows a search condition, a `WHERE` filter or an `OFFSET`, the index picks the `k` rows before their real columns are read, and only those rows are read from the source, for `k` up to [`late_materialization_lookup_max_rows`](../../../reference/settings.md#query-execution-and-the-optimizer) (2048 by default). The plan reads the source with a `LOOKUP_JOIN` whose right side is an `INDEX_SOURCE`, keyed by the row identity the index stores; its `Key` names that identity as the source does (`rowid`, `file_row_number`, `file_index, file_row_number`, `file_offset`, `ctid`, or the key columns), or, when the query returns only columns the source provides and orders and filters by indexed columns, with the same `LOOKUP_JOIN` that reads the index ([Inspecting the query plan](../../../search/full-text-search.md#inspecting-the-query-plan)). A query can then return fewer than `k` rows when some of the picked rows were deleted from the source after the index was built; [refreshing the index](#refreshing-the-index) brings it back in line with the source.
+With `ORDER BY … LIMIT k`, `USING SAMPLE k ROWS`, or a `LIMIT k` that follows a search condition, a `WHERE` filter or an `OFFSET`, the index picks the `k` rows before their real columns are read, and only those rows are read from the source, for `k` up to [`late_materialization_lookup_max_rows`](../reference/settings.md#query-execution-and-the-optimizer) (2048 by default). The plan reads the source with a `LOOKUP_JOIN` whose right side is an `INDEX_SOURCE`, keyed by the row identity the index stores; its `Key` names that identity as the source does (`rowid`, `file_row_number`, `file_index, file_row_number`, `file_offset`, `ctid`, or the key columns), or, when the query returns only columns the source provides and orders and filters by indexed columns, with the same `LOOKUP_JOIN` that reads the index ([Inspecting the query plan](./full-text-search.md#inspecting-the-query-plan)). A query can then return fewer than `k` rows when some of the picked rows were deleted from the source after the index was built; [refreshing the index](#refreshing-the-index) brings it back in line with the source.
 
 Columns a file reader adds on its own materialize too, with the values the view gives them: a hive partition column (`hive_partitioning`) comes from the path of the row's file, `filename` is that path, and `file_row_number` is the position the reader reports for the row. Filters on these columns work like filters on any other materialized column.
 
@@ -137,11 +175,11 @@ Columns a file reader adds on its own materialize too, with the values the view 
 
 A generic view (no fast-path source) still indexes and answers the non-materializing queries, with no extra options:
 
-<SqlLogicTest id="sql/indexes/inverted/views/generic_pk" />
+<SqlLogicTest id="search/views/generic_pk" />
 
 Its index keeps no row identity, so only the columns it stores can be read back: `INCLUDE`d, vector and source-coded geo columns. Selecting any other column, even an indexed text, numeric or temporal one, raises an error:
 
-<SqlLogicTest id="sql/indexes/inverted/views/generic_error" />
+<SqlLogicTest id="search/views/generic_error" />
 
 ## `INCLUDE` columns
 
@@ -157,13 +195,13 @@ A pass reads the source in a transaction of its own, not the caller's. Inside an
 
 Only one pass runs per index at a time. A `REINDEX` that finds another pass running — manual or [automatic](#automatic-refresh) — waits for it to finish and then runs its own pass against the source as it is at that moment. While it waits, `pg_stat_progress_create_index` shows it with `command = 'REINDEX'` and phase `waiting for running reindex`; it can be cancelled during the wait. If the source changes while a pass is running, the pass is repeated automatically.
 
-<SqlLogicTest id="sql/indexes/inverted/views/reindex_setup" />
+<SqlLogicTest id="search/views/reindex_setup" />
 
 Add a file behind the view's glob and refresh:
 
-<SqlLogicTest id="sql/indexes/inverted/views/reindex_manual" />
+<SqlLogicTest id="search/views/reindex_manual" />
 
-This is the building block of a full pipeline: rows land in a table any engine writes to, one `REINDEX` between load and query makes them searchable. The [Search over Iceberg cookbook](../../../search/recipes/indexing/iceberg.md) builds it from zero — catalog, index, freshness barrier, hybrid queries.
+This is the building block of a full pipeline: rows land in a table any engine writes to, one `REINDEX` between load and query makes them searchable. The [Search over Iceberg cookbook](./recipes/indexing/iceberg.md) builds it from zero — catalog, index, freshness barrier, hybrid queries.
 
 What a pass detects — and how much work it does — depends on the source:
 
@@ -180,15 +218,15 @@ Two caveats:
 
 ### Automatic refresh
 
-The `reindex_interval` index option (milliseconds, `0` = off) runs the same pass periodically. It is shorthand for a [job](../../../reference/sql/statements/create-job.md): a non-zero value creates a job named after the index with an `AFTER <interval>` schedule, so a pass starts that long after the previous one finished. Without the option, `CREATE INDEX` takes the session's [`reindex_interval`](../../../reference/settings.md#search-and-indexing) setting, `0` by default. Retune it live with `ALTER INDEX ... SET`, where `0` drops the job. `ALTER INDEX ... RESET (reindex_interval)` applies the session setting again, so it drops the job only while that setting is `0`:
+The `reindex_interval` index option (milliseconds, `0` = off) runs the same pass periodically. It is shorthand for a [job](../reference/sql/statements/create-job.md): a non-zero value creates a job named after the index with an `AFTER <interval>` schedule, so a pass starts that long after the previous one finished. Without the option, `CREATE INDEX` takes the session's [`reindex_interval`](../reference/settings.md#search-and-indexing) setting, `0` by default. Retune it live with `ALTER INDEX ... SET`, where `0` drops the job. `ALTER INDEX ... RESET (reindex_interval)` applies the session setting again, so it drops the job only while that setting is `0`:
 
-<SqlLogicTest id="sql/indexes/inverted/views/reindex_interval" />
+<SqlLogicTest id="search/views/reindex_interval" />
 
 The job appears in `sdb_jobs()` with its run counters and last error, and the usual job statements apply to it: `ALTER JOB ... SUSPEND` pauses the refresh, and `EXECUTE JOB` runs one pass right away. The interval lives only in the job, so the index's `reloptions` do not list it. The job is owned by the index, the way a sequence is owned by a column: it is dropped together with the index, and `DROP JOB` drops it alone, which turns the refresh off and keeps the index, as `ALTER INDEX ... SET (reindex_interval = 0)` does. It targets the index by its internal id, so renaming the index keeps it working, but the job keeps its name: after `ALTER INDEX ... RENAME`, `sdb_jobs()`, `ALTER JOB` and `EXECUTE JOB` know it by the old one. Creating the job, at `CREATE INDEX` or at the `ALTER INDEX ... SET` that turns the refresh on, fails if a job with the same name already exists in the schema.
 
-<SqlLogicTest id="sql/indexes/inverted/views/reindex_interval_job" />
+<SqlLogicTest id="search/views/reindex_interval_job" />
 
-The job is persisted with the index, so the refresh survives server restarts. A failed pass (source unreachable, empty glob) leaves the index serving its last published state and is recorded as the job's last error; the next pass retries. The pass runs in its own session and reads **global** settings — apply options the source needs with `SET GLOBAL`; a manual `REINDEX` uses the calling session's settings. It runs as the job's [owner](../../../reference/sql/statements/create-job.md#security), which is the owner of the indexed view at the time the job is created: a later `ALTER VIEW ... OWNER TO` does not change it, and that role cannot be dropped while the job exists.
+The job is persisted with the index, so the refresh survives server restarts. A failed pass (source unreachable, empty glob) leaves the index serving its last published state and is recorded as the job's last error; the next pass retries. The pass runs in its own session and reads **global** settings — apply options the source needs with `SET GLOBAL`; a manual `REINDEX` uses the calling session's settings. It runs as the job's [owner](../reference/sql/statements/create-job.md#security), which is the owner of the indexed view at the time the job is created: a later `ALTER VIEW ... OWNER TO` does not change it, and that role cannot be dropped while the job exists.
 
 ## Snapshot and isolation
 
@@ -196,6 +234,6 @@ Between refreshes a view-backed index is a **static snapshot**: its postings are
 
 ## See also
 
-- [Indexing External Data](./external-data.md) — Parquet/CSV/JSON on disk or S3, and attached PostgreSQL/ClickHouse
-- [Inverted Index](../../../search/index.md) — creating an index · [Full-Text Search](../../../search/full-text-search.md)
-- [CREATE INDEX … USING inverted](../../statements/create_index/inverted.md)
+- [Indexing External Data](../sql/indexes/inverted/external-data.md) — Parquet/CSV/JSON on disk or S3, and attached PostgreSQL/ClickHouse; the real payoff of an index over a view
+- [Inverted Index](./index.md) — creating an index · [Full-Text Search](./full-text-search.md)
+- [CREATE INDEX … USING inverted](../sql/statements/create_index/inverted.md)

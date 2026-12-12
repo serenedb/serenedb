@@ -4,7 +4,7 @@ redirect_from:
     - /docs/cookbook/search/hybrid-search
 title: Hybrid Search
 description: "Combine BM25 full-text ranking with vector similarity in one query. Filter with @@ and order by vector distance, or merge rankings with Reciprocal Rank Fusion."
-sidebar_position: 10
+sidebar_position: 9
 split: headings
 ---
 

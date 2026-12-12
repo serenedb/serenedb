@@ -71,7 +71,7 @@ What is rejected, with a hint:
 
 - A condition on a column's value that the index can't answer and that uses `IN`, `OR` or a subquery.
 - A condition on a column's value that calls `random()`, `nextval()` or another volatile function.
-- On an index over a [view](../../../../sql/indexes/inverted/views.md), a condition on a column that isn't [`INCLUDE`d](../../../../search/what-to-index.md#indexed-vs-included-columns).
+- On an index over a [view](../../../../search/views.md), a condition on a column that isn't [`INCLUDE`d](../../../../search/what-to-index.md#indexed-vs-included-columns).
 - `@@` or one of its [shorthands](./full-text.md#convenience-predicates) inside another expression, such as `CASE WHEN body @@ 'err' THEN 1 ELSE 0 END = 1`.
 - With aggregates over several columns, a condition that filters the returned terms, except on a keyword column.
 

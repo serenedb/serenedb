@@ -164,7 +164,7 @@ reindexing in place is not available yet. Drop and recreate the index instead
 (drop_vector_index + apply_vector_index).
 ```
 
-SereneDB's [`REINDEX`](../../sql/indexes/inverted/views.md#refreshing-the-index) applies to view-backed indexes, where it runs a refresh pass against the view's source. A vector store lives in a base table, so there is nothing for it to act on here. The method exists, and raises rather than silently doing something else, so that the intent is unambiguous.
+SereneDB's [`REINDEX`](../../search/views.md#refreshing-the-index) applies to view-backed indexes, where it runs a refresh pass against the view's source. A vector store lives in a base table, so there is nothing for it to act on here. The method exists, and raises rather than silently doing something else, so that the intent is unambiguous.
 
 To rebuild the index, drop it and apply it again:
 

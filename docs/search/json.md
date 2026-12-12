@@ -4,7 +4,7 @@ redirect_from:
     - /docs/cookbook/search/json-search
 title: Search JSON
 description: "Make JSON searchable: cast it to VARIANT and index typed sub-fields, nested fields and arrays, then run full-text, exact-match and range queries on them. Index raw JSON text with ->> when the column must stay JSON."
-sidebar_position: 12
+sidebar_position: 11
 split: headings
 ---
 

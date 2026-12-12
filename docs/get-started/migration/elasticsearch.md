@@ -186,7 +186,7 @@ Aggregates run **over the inverted index itself** — `GROUP BY` and aggregate f
 | Elasticsearch | SereneDB | Notes |
 |---|:---:|---|
 | [Create / delete index](https://www.elastic.co/guide/en/elasticsearch/reference/current/indices-create-index.html) | ✅ | [`CREATE INDEX … USING inverted`](../../sql/statements/create_index/inverted.md) / [`DROP INDEX`](../../reference/sql/statements/drop.md) |
-| [Reindex](https://www.elastic.co/guide/en/elasticsearch/reference/current/docs-reindex.html) | ✅ | [`REINDEX INDEX`](../../sql/indexes/inverted/views.md#refreshing-the-index) for indexes over views, files and lakes; an index on a table follows its writes |
+| [Reindex](https://www.elastic.co/guide/en/elasticsearch/reference/current/docs-reindex.html) | ✅ | [`REINDEX INDEX`](../../search/views.md#refreshing-the-index) for indexes over views, files and lakes; an index on a table follows its writes |
 | [Refresh](https://www.elastic.co/guide/en/elasticsearch/reference/current/indices-refresh.html) | ✅ | Not needed: a search through an index on a table finds every row committed before its snapshot was taken ([Maintenance](../../search/visibility-and-maintenance.md#visibility)) |
 | [Force merge](https://www.elastic.co/guide/en/elasticsearch/reference/current/indices-forcemerge.html) | ✅ | [`VACUUM (COMPACT_TABLE)`](../../reference/sql/statements/vacuum.md) |
 | [Aliases](https://www.elastic.co/guide/en/elasticsearch/reference/current/aliases.html) | ✅ | Use a [view](../../reference/sql/statements/create-view.md) |

@@ -75,23 +75,6 @@ DatePartSpecifier GetDateTypePartSpecifier(const string &specifier, const Logica
 	throw NotImplementedException("\"%s\" units \"%s\" not recognized", type_name, specifier);
 }
 
-std::string_view DatePartUnaryFunctionName(DatePartSpecifier part) {
-	switch (part) {
-	case DatePartSpecifier::DOW:
-		return DayOfWeekFun::Name;
-	case DatePartSpecifier::DOY:
-		return DayOfYearFun::Name;
-	case DatePartSpecifier::JULIAN_DAY:
-		return JulianDayFun::Name;
-	case DatePartSpecifier::MILLISECONDS:
-		return MillisecondsFun::Name;
-	case DatePartSpecifier::MICROSECONDS:
-		return MicrosecondsFun::Name;
-	default:
-		return magic_enum::enum_name(part);
-	}
-}
-
 template <int64_t MIN, int64_t MAX, class T>
 unique_ptr<BaseStatistics> PropagateSimpleDatePartStatistics(vector<BaseStatistics> &child_stats) {
 	// we can only propagate simple date part statistics if the child has stats
@@ -2210,7 +2193,7 @@ unique_ptr<FunctionData> DatePartBind(BindScalarFunctionInput &input) {
 	bound_function.GetArguments().erase(bound_function.GetArguments().begin());
 	const auto type = (arguments[0]->GetReturnType().id());
 	const auto part_code = GetDateTypePartSpecifier(part_name, type);
-	bound_function.SetName(Identifier(StringUtil::Lower(DatePartUnaryFunctionName(part_code))));
+	bound_function.SetName(Identifier(DatePartUnaryFunctionName(part_code)));
 
 	if (IsBigintDatepart(part_code)) {
 		bound_function.SetReturnType(LogicalType::BIGINT);

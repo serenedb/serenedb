@@ -18,23 +18,6 @@
 
 namespace duckdb {
 
-static string DatePartUnaryFunctionName(DatePartSpecifier part) {
-	switch (part) {
-	case DatePartSpecifier::DOW:
-		return "dayofweek";
-	case DatePartSpecifier::DOY:
-		return "dayofyear";
-	case DatePartSpecifier::JULIAN_DAY:
-		return "julian";
-	case DatePartSpecifier::MILLISECONDS:
-		return "millisecond";
-	case DatePartSpecifier::MICROSECONDS:
-		return "microsecond";
-	default:
-		return StringUtil::Lower(magic_enum::enum_name(part));
-	}
-}
-
 struct ICUDatePart : public ICUDateFunc {
 	typedef int64_t (*part_bigint_t)(Calendar *calendar, const uint64_t micros);
 	typedef double (*part_double_t)(Calendar *calendar, const uint64_t micros);

@@ -9,9 +9,6 @@ namespace duckdb {
 
 // LCOV_EXCL_START
 std::string_view StatementTypeToString(StatementType type) {
-	if (type == StatementType::ENUM_SIZE) {
-		return "INVALID";
-	}
 	return absl::StripSuffix(magic_enum::enum_name(type), "_STATEMENT");
 }
 

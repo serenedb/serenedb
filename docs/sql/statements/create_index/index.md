@@ -56,7 +56,7 @@ Create an index on an expression — e.g., the sum of columns `j` and `k` from t
 
 ## Inverted Indexes
 
-An index on a table is an [inverted index](../../../search/index.md), with or without `USING inverted`, and serves full-text, [vector](../../../search/vector-search.md) and [geospatial](../../indexes/inverted/geospatial-search.md) search as well as equality and range lookups. Its grammar adds column dictionaries, feature flags, `INCLUDE` columns and index options. See [CREATE INDEX … USING inverted](./inverted.md) for the full syntax reference.
+An index on a table is an [inverted index](../../../search/index.md), with or without `USING inverted`, and serves full-text, [vector](../../../search/vector-search.md) and [geospatial](../../../search/geospatial-search.md) search as well as equality and range lookups. Its grammar adds column dictionaries, feature flags, `INCLUDE` columns and index options. See [CREATE INDEX … USING inverted](./inverted.md) for the full syntax reference.
 
 ## `DROP INDEX`
 

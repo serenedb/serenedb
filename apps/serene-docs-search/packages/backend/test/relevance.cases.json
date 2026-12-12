@@ -15,7 +15,7 @@
     { "cat": "exact-title", "q": "vacuum", "expect": ["/docs/reference/sql/statements/vacuum"] },
     { "cat": "exact-title", "q": "prepared statements", "expect": ["/docs/reference/sql/prepared-statements"] },
     { "cat": "exact-title", "q": "transactions", "expect": ["/docs/reference/sql/statements/transactions"] },
-    { "cat": "exact-title", "q": "geospatial search", "expect": ["/docs/sql/indexes/inverted/geospatial-search", "/docs/cookbook/search/geospatial-search"] },
+    { "cat": "exact-title", "q": "geospatial search", "expect": ["/docs/search/geospatial-search", "/docs/search/geospatial-search"] },
     { "cat": "exact-title", "q": "fuzzy search", "expect": ["/docs/search/recipes/matching/fuzzy-search"] },
 
     { "cat": "as-you-type", "q": "hybrid sea", "expect": ["/docs/search/hybrid-search", "/docs/search/hybrid-search"] },
@@ -28,7 +28,7 @@
     { "cat": "typos", "q": "hibrid search", "expect": ["/docs/search/hybrid-search", "/docs/search/hybrid-search"] },
     { "cat": "typos", "q": "instalation", "expect": ["/docs/get-started/install"] },
     { "cat": "typos", "q": "trasactions", "expect": ["/docs/reference/sql/statements/transactions"] },
-    { "cat": "typos", "q": "geospatal search", "expect": ["/docs/sql/indexes/inverted/geospatial-search", "/docs/cookbook/search/geospatial-search"] },
+    { "cat": "typos", "q": "geospatal search", "expect": ["/docs/search/geospatial-search", "/docs/search/geospatial-search"] },
 
     { "cat": "sql-keywords", "q": "on conflict", "expect": ["/docs/reference/sql/statements/insert"] },
     { "cat": "sql-keywords", "q": "not null", "expect": [{ "title": "not null" }] },

@@ -21,7 +21,7 @@ Existing Elasticsearch clients can also talk to SereneDB directly: the [Elastics
 | Query language | Query DSL (JSON) | SQL — `@@`, `ORDER BY`, `GROUP BY` |
 | Data model | Documents in indices | Rows in tables, with an inverted index beside the columnar data |
 | Schema & types | Dynamic field mappings, JSON types | Typed SQL columns; per-column [operator classes](../../search/index.md#operator-classes-and-fields) pick how each is indexed |
-| Search types | Separate field types — `text`, `dense_vector`, `geo_*` | One inverted index spans full-text, [vector](../../search/vector-search.md) and [geospatial](../../sql/indexes/inverted/geospatial-search.md) |
+| Search types | Separate field types — `text`, `dense_vector`, `geo_*` | One inverted index spans full-text, [vector](../../search/vector-search.md) and [geospatial](../../search/geospatial-search.md) |
 | Analyzer config | Analyzers, tokenizers, token filters | [Text search dictionaries](../../search/text-analysis.md) — templates + `pipeline` |
 | Relevance | BM25 by default | BM25 by default, plus other [scorers](../../search/relevance.md) |
 | Aggregations + hits | One request, two result trees | One SQL query — filter + `GROUP BY` / window |
@@ -128,7 +128,7 @@ Elasticsearch suggesters read a field's terms to complete and correct what a use
 | Elasticsearch | SereneDB | Notes |
 |---|:---:|---|
 | [Dense vector / kNN](https://www.elastic.co/guide/en/elasticsearch/reference/current/knn-search.html) | ✅ | [Vector Search](../../search/vector-search.md): [HNSW](../../search/vector-search.md#hnsw) (`hnsw (...)`) or IVF (`ivf (...)`) indexes |
-| [Geo queries](https://www.elastic.co/guide/en/elasticsearch/reference/current/geo-queries.html) | ✅ | [Geospatial Search](../../sql/indexes/inverted/geospatial-search.md) (`ST_*`) |
+| [Geo queries](https://www.elastic.co/guide/en/elasticsearch/reference/current/geo-queries.html) | ✅ | [Geospatial Search](../../search/geospatial-search.md) (`ST_*`) |
 
 ## Aggregations
 
@@ -195,5 +195,5 @@ Aggregates run **over the inverted index itself** — `GROUP BY` and aggregate f
 ## See also
 
 - [Inverted Index](../../search/index.md) · [Text Analysis](../../search/text-analysis.md) · [Full-Text Search](../../search/full-text-search.md) · [Ranking](../../search/relevance.md)
-- [Vector Search](../../search/vector-search.md) · [Hybrid Search](../../search/hybrid-search.md) · [Geospatial Search](../../sql/indexes/inverted/geospatial-search.md)
+- [Vector Search](../../search/vector-search.md) · [Hybrid Search](../../search/hybrid-search.md) · [Geospatial Search](../../search/geospatial-search.md)
 - [Search cookbook](../../search/recipes/index.md)

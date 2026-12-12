@@ -10,7 +10,7 @@ split: headings
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 import DocCallout from "@site/src/components/DocCallout";
 
-An **inverted index** maps each token back to the rows that contain it. Instead of scanning every row, the engine looks up the query's tokens and jumps straight to the matching rows — which is what makes full-text search fast. Beyond text, the same index also powers [vector / approximate-nearest-neighbor search](./vector-search.md) and [geospatial search](../sql/indexes/inverted/geospatial-search.md).
+An **inverted index** maps each token back to the rows that contain it. Instead of scanning every row, the engine looks up the query's tokens and jumps straight to the matching rows — which is what makes full-text search fast. Beyond text, the same index also powers [vector / approximate-nearest-neighbor search](./vector-search.md) and [geospatial search](./geospatial-search.md).
 
 ```mermaid
 flowchart LR
@@ -37,7 +37,7 @@ One inverted index can serve several kinds of search, each documented on its own
 | Match natural-language text, rank by relevance | Full-text search (`@@`, BM25) | [Full-Text Search](./full-text-search.md) · [Ranking](./relevance.md) |
 | Find nearest vectors / semantic similarity | Vector / ANN search (IVF, HNSW) | [Vector Search](./vector-search.md) |
 | Combine a lexical signal with a vector signal | Hybrid search | [Hybrid Search](./hybrid-search.md) |
-| Query points, shapes and distances | Geospatial search (`ST_*`) | [Geospatial Search](../sql/indexes/inverted/geospatial-search.md) |
+| Query points, shapes and distances | Geospatial search (`ST_*`) | [Geospatial Search](./geospatial-search.md) |
 | Match exact values, ids, tags, enums | Verbatim columns + range predicates | [Full-Text Search](./full-text-search.md#range-queries) |
 
 ## Creating an inverted index
@@ -64,7 +64,7 @@ Each indexed column carries its **own operator class** — the `column [dictiona
 - a column with **no dictionary** is indexed verbatim — one token per value — giving exact, case-sensitive matching, ideal for ids, tags and enum-like categories;
 - a numeric, `UUID` or temporal column is indexed for [exact and range queries](./full-text-search.md#range-queries);
 - an `INET` or `CIDR` column, indexed with no dictionary, serves equality, range and network-containment predicates (see [`INET` indexing](../reference/sql/types/inet.md#indexing));
-- a `FLOAT[N]` column with `ivf (...)` or `hnsw (...)` is indexed for [vector search](./vector-search.md), and a `JSON`/`GEOMETRY` column with a geo dictionary for [geospatial search](../sql/indexes/inverted/geospatial-search.md).
+- a `FLOAT[N]` column with `ivf (...)` or `hnsw (...)` is indexed for [vector search](./vector-search.md), and a `JSON`/`GEOMETRY` column with a geo dictionary for [geospatial search](./geospatial-search.md).
 
 The example below puts an analyzed column (`name`) and a verbatim column (`category`) in one index:
 
@@ -137,13 +137,13 @@ An inverted index on a table is **transactional**: it changes in the same transa
 ## Limitations
 
 - Indexed expressions cannot contain aggregates, window functions, subqueries, volatile functions (e.g. `random()`) or functions that read the clock, the session or the catalog (e.g. `now()`, `current_user`).
-- Columns of type `BIGNUM`, `INTERVAL`, `BIT`, `ENUM`, `MAP`, `UNION`, `VARIANT` or `STRUCT` (`ROW(...)`) cannot be searchable keys, and neither can arrays of these types, arrays of arrays or `GEOMETRY` arrays. A `GEOMETRY` column is a key only with a [geo dictionary](../sql/indexes/inverted/geospatial-search.md). `INCLUDE` stores values of every one of these types. With `USING inverted` such a column fails the statement; a `CREATE INDEX` on a table without `USING inverted` stores it in the index instead, and `CREATE UNIQUE INDEX` still enforces its uniqueness.
+- Columns of type `BIGNUM`, `INTERVAL`, `BIT`, `ENUM`, `MAP`, `UNION`, `VARIANT` or `STRUCT` (`ROW(...)`) cannot be searchable keys, and neither can arrays of these types, arrays of arrays or `GEOMETRY` arrays. A `GEOMETRY` column is a key only with a [geo dictionary](./geospatial-search.md). `INCLUDE` stores values of every one of these types. With `USING inverted` such a column fails the statement; a `CREATE INDEX` on a table without `USING inverted` stores it in the index instead, and `CREATE UNIQUE INDEX` still enforces its uniqueness.
 - A column or expression takes at most one dictionary as a searchable key: listing it again without a dictionary or with `included()` is allowed, while listing it with a second dictionary, or with a dictionary next to its bare form, fails.
 
 ## See also
 
 - [Text Analysis](./text-analysis.md) · [What to Index](./what-to-index.md)
-- [Full-Text Search](./full-text-search.md) · [Ranking](./relevance.md) · [Vector Search](./vector-search.md) · [Hybrid Search](./hybrid-search.md) · [Geospatial Search](../sql/indexes/inverted/geospatial-search.md)
+- [Full-Text Search](./full-text-search.md) · [Ranking](./relevance.md) · [Vector Search](./vector-search.md) · [Hybrid Search](./hybrid-search.md) · [Geospatial Search](./geospatial-search.md)
 - [Indexing Views](../sql/indexes/inverted/views.md) · [Indexing External Data](../sql/indexes/inverted/external-data.md) · [Maintenance & Introspection](./visibility-and-maintenance.md)
 - [`CREATE INDEX … USING inverted`](../sql/statements/create_index/inverted.md) — full syntax reference
 - [Migrating from Elasticsearch](../get-started/migration/elasticsearch.md) · [Search cookbook](./recipes/index.md)

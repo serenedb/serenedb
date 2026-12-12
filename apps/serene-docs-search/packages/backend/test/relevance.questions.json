@@ -23,7 +23,7 @@
     {"cat": "why/what question", "q": "why does json array indexing start at 0 and not 1?", "expect": ["/docs/data/formats/json", "/docs/compatibility/sql_quirks"]},
     {"cat": "how-to question", "q": "how do I make title matches count more than body matches?", "expect": ["/docs/search/recipes/ranking/relevance-tuning", "/docs/search/relevance", "/docs/reference/sql/functions/search/full-text", "/docs/reference/sql/functions/search/scoring"]},
     {"cat": "how-to question", "q": "how can I show users which words matched in each result?", "expect": ["/docs/search/highlighting", "/docs/reference/sql/functions/search/highlighting", "/docs/search/full-text-search"]},
-    {"cat": "how-to question", "q": "is there a way to find restaurants within 2 km of a point?", "expect": ["/docs/cookbook/search/geospatial-search", "/docs/reference/sql/functions/search/geo", "/docs/sql/indexes/inverted/geospatial-search"]},
+    {"cat": "how-to question", "q": "is there a way to find restaurants within 2 km of a point?", "expect": ["/docs/search/geospatial-search", "/docs/reference/sql/functions/search/geo", "/docs/search/geospatial-search"]},
     {"cat": "how-to question", "q": "how do I full text search a field inside a json column?", "expect": ["/docs/cookbook/search/json-search", "/docs/sql/indexes/inverted/json"]},
     {"cat": "how-to question", "q": "can I search csv files in an s3 bucket without loading them into a table?", "expect": ["/docs/cookbook/search/indexing-external-data", "/docs/sql/indexes/inverted/external-data"]},
     {"cat": "how-to question", "q": "how do I get only the highest scoring hit per category?", "expect": ["/docs/search/recipes/results/grouping"]},
@@ -112,7 +112,7 @@
     {"cat": "task phrase", "q": "store money amounts exactly without floating point errors", "expect": ["/docs/reference/sql/types/numeric"]},
     {"cat": "task phrase", "q": "subtotals and grand total in one group by", "expect": ["/docs/reference/sql/select/grouping-sets"]},
     {"cat": "task phrase", "q": "match each trade to the latest price before it", "expect": ["/docs/reference/sql/select/joins", "/docs/cookbook/sql_features/asof_join"]},
-    {"cat": "task phrase", "q": "find locations inside a polygon using the search index", "expect": ["/docs/sql/indexes/inverted/geospatial-search", "/docs/reference/sql/functions/search/geo"]},
+    {"cat": "task phrase", "q": "find locations inside a polygon using the search index", "expect": ["/docs/search/geospatial-search", "/docs/reference/sql/functions/search/geo"]},
     {"cat": "symptom or error", "q": "just inserted rows are not showing up in search results", "expect": ["/docs/search/visibility-and-maintenance", "/docs/search", "/docs/reference/sql/statements/vacuum", "/docs/integrations/langchain/faq"]},
     {"cat": "symptom or error", "q": "nearest neighbor query on embeddings is slow, doing a full scan", "expect": ["/docs/search/vector-search", "/docs/search"]},
     {"cat": "symptom or error", "q": "updating primary key column fails with duplicate key error even though values stay unique", "expect": ["/docs/reference/sql/constraints"]},
@@ -142,7 +142,7 @@
     {"cat": "why/what question", "q": "do indexes help speed up joins and group by queries", "expect": ["/docs/cookbook/performance/indexing", "/docs/cookbook/performance/schema"]},
     {"cat": "how-to question", "q": "how do I call openai or a local ollama model from a sql query?", "expect": ["/docs/reference/sql/functions/ai"]},
     {"cat": "how-to question", "q": "how do I use <mark> tags and return several snippets per result?", "expect": ["/docs/reference/sql/functions/search/highlighting", "/docs/search/highlighting"]},
-    {"cat": "how-to question", "q": "how can I find all shops between 500 m and 2 km from me?", "expect": ["/docs/reference/sql/functions/search/geo", "/docs/cookbook/search/geospatial-search", "/docs/sql/indexes/inverted/geospatial-search"]},
+    {"cat": "how-to question", "q": "how can I find all shops between 500 m and 2 km from me?", "expect": ["/docs/reference/sql/functions/search/geo", "/docs/search/geospatial-search", "/docs/search/geospatial-search"]},
     {"cat": "how-to question", "q": "is there a way to read the serenedb docs from psql offline?", "expect": ["/docs/reference/sql/functions/docs", "/docs/reference/cli/serenedb-psql"]},
     {"cat": "how-to question", "q": "how do I turn a string like '15/03/2024' into a proper date?", "expect": ["/docs/reference/sql/functions/date-formatting", "/docs/reference/sql/functions/date-and-time"]},
     {"cat": "how-to question", "q": "how can I fill gaps in a time series by interpolating values?", "expect": ["/docs/reference/sql/functions/window"]},
@@ -159,6 +159,6 @@
     {"cat": "symptom or error", "q": "geometry column comes back as a long hex string instead of POINT", "expect": ["/docs/reference/sql/functions/geometry"]},
     {"cat": "why/what question", "q": "why does 5 / 2 return 2 instead of 2.5?", "expect": ["/docs/reference/sql/functions/numeric", "/docs/reference/settings", "/docs/reference/postgresql-compatibility/sql"]},
     {"cat": "comparison", "q": "bm25 vs tf-idf vs language model scoring, which should I use?", "expect": ["/docs/reference/sql/functions/search/scoring", "/docs/search/bm25-vs-tf-idf", "/docs/search/relevance"]},
-    {"cat": "comparison", "q": "encode_geopoint vs encode_geojson for separate latitude and longitude columns", "expect": ["/docs/reference/sql/functions/search/tokenizers/encode-geopoint", "/docs/reference/sql/functions/search/tokenizers/encode-geojson", "/docs/sql/indexes/inverted/geospatial-search"]}
+    {"cat": "comparison", "q": "encode_geopoint vs encode_geojson for separate latitude and longitude columns", "expect": ["/docs/reference/sql/functions/search/tokenizers/encode-geopoint", "/docs/reference/sql/functions/search/tokenizers/encode-geojson", "/docs/search/geospatial-search"]}
   ]
 }

@@ -265,7 +265,7 @@ b
 
 # such a key is compared as its unique constraint compares it, without the default collation
 statement ok
-SET default_collation = 'nocase';
+SET SESSION default_collation = 'nocase';
 
 statement ok
 CREATE TABLE t8f (k VARCHAR PRIMARY KEY, n INTEGER);
@@ -295,7 +295,7 @@ a	1
 b	2
 
 statement ok
-RESET default_collation;
+RESET SESSION default_collation;
 
 statement ok
 PREPARE upsert_t8f AS INSERT INTO t8f SELECT $1::VARCHAR, 3 ON CONFLICT DO UPDATE SET n = t8f.n + 1 RETURNING k, n;

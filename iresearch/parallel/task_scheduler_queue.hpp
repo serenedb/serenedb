@@ -18,9 +18,22 @@
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/parallel/task_scheduler_token.hpp"
 
+#include <yaclib/exe/job.hpp>
+
 namespace duckdb {
 
 class Task;
+
+struct ScheduledTask {
+	ScheduledTask() = default;
+	ScheduledTask(shared_ptr<Task> task_p) noexcept : task(std::move(task_p)) {
+	}
+	explicit ScheduledTask(yaclib::Job &job_p) noexcept : job(&job_p) {
+	}
+
+	shared_ptr<Task> task;
+	yaclib::Job *job = nullptr;
+};
 
 class TaskSchedulerQueue {
 public:
@@ -32,8 +45,9 @@ public:
 
 public:
 	bool Enqueue(ProducerToken &token, shared_ptr<Task> *tasks, idx_t count, bool keep_claim);
+	bool Enqueue(ProducerToken &token, yaclib::Job &job);
 	void Publish(SchedulerAccount &account);
-	bool Dequeue(SchedulerAccount &account, shared_ptr<Task> &task);
+	bool Dequeue(SchedulerAccount &account, ScheduledTask &scheduled);
 	bool DequeueFromProducer(ProducerToken &token, shared_ptr<Task> &task);
 	void Charge(SchedulerAccount &account, int64_t used_nanos);
 	bool HasListed() const;
@@ -111,6 +125,7 @@ private:
 		idx_t FirstOccupied(idx_t from, idx_t to) const;
 	};
 
+	bool Added(SchedulerAccount &account, idx_t count, bool keep_claim);
 	optional_ptr<SchedulerAccount> First() DUCKDB_REQUIRES(lock);
 	void Push(SchedulerAccount &account) DUCKDB_REQUIRES(lock);
 	void Remove(SchedulerAccount &account) DUCKDB_REQUIRES(lock);

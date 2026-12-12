@@ -39,6 +39,7 @@ private:
 	unique_ptr<SchedulerAccountTasks> tasks;
 	atomic<int64_t> queued_tasks {0};
 	atomic<int64_t> queued_blocking {0};
+	atomic<uint64_t> jobs {0};
 	atomic<idx_t> bound {0};
 	atomic<bool> listed {false};
 	atomic<bool> claimed {false};

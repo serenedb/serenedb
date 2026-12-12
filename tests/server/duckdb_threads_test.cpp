@@ -49,6 +49,7 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include <yaclib/exe/job.hpp>
 
 #include "app/embedded.h"
 
@@ -467,6 +468,83 @@ TEST(DuckDBScheduler, WorkerThreadsAreNamedForWhetherTheyWait) {
 #else
   GTEST_SKIP() << "Requires Linux thread names";
 #endif
+}
+
+class FunctionJob final : public yaclib::Job {
+ public:
+  explicit FunctionJob(std::function<void()> fn) : _fn{std::move(fn)} {}
+
+  void Call() noexcept final { _fn(); }
+
+ private:
+  std::function<void()> _fn;
+};
+
+TEST(DuckDBScheduler, JobsRunAsWaitingTasksAndDrainWaitsForJobsTheySchedule) {
+  auto db = SchedulerDB(2);
+  auto& scheduler = duckdb::TaskScheduler::GetScheduler(*db->instance);
+  auto account = scheduler.CreateAccount(duckdb::SchedulerClass::BACKGROUND);
+  auto producer = scheduler.CreateProducer(account);
+  std::atomic<bool> release{false};
+  std::atomic<int> ran{0};
+  std::string name;
+  FunctionJob inner{[&] { ++ran; }};
+  FunctionJob outer{[&] {
+#ifdef __linux__
+    char text[16] = {};
+    pthread_getname_np(pthread_self(), text, sizeof(text));
+    name = text;
+#endif
+    while (!release) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    scheduler.ScheduleJob(*producer, inner);
+    ++ran;
+  }};
+  scheduler.ScheduleJob(*producer, outer);
+  std::atomic<bool> drained{false};
+  std::thread drainer{[&] {
+    scheduler.DrainJobs(*account);
+    drained = true;
+  }};
+  std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  EXPECT_FALSE(drained);
+  release = true;
+  drainer.join();
+  EXPECT_EQ(ran.load(), 2);
+#ifdef __linux__
+  EXPECT_EQ(name, kBlockingThreadName);
+#endif
+}
+
+TEST(DuckDBScheduler, ConcurrentDrainsAllReturnAfterTheLastJob) {
+  auto db = SchedulerDB(2);
+  auto& scheduler = duckdb::TaskScheduler::GetScheduler(*db->instance);
+  auto account = scheduler.CreateAccount(duckdb::SchedulerClass::BACKGROUND);
+  auto producer = scheduler.CreateProducer(account);
+  std::atomic<bool> release{false};
+  FunctionJob job{[&] {
+    while (!release) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+  }};
+  scheduler.ScheduleJob(*producer, job);
+  std::atomic<int> drained{0};
+  std::array<std::thread, 3> drainers;
+  for (auto& drainer : drainers) {
+    drainer = std::thread{[&] {
+      scheduler.DrainJobs(*account);
+      ++drained;
+    }};
+  }
+  std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  EXPECT_EQ(drained.load(), 0);
+  release = true;
+  for (auto& drainer : drainers) {
+    drainer.join();
+  }
+  EXPECT_EQ(drained.load(), 3);
+  scheduler.DrainJobs(*account);
 }
 
 TEST(DuckDBScheduler, QueryAloneIsNotInterrupted) {

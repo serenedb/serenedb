@@ -32,6 +32,9 @@ namespace duckdb {
 
 static constexpr int64_t MIN_SLICE_NANOS = TaskSchedulerQueue::TURN_NANOS;
 static constexpr int64_t INITIAL_FLUSH_WAIT = 500000;
+static constexpr uint64_t JOB = 1;
+static constexpr uint64_t DRAINER = uint64_t(1) << 32;
+static constexpr uint64_t JOBS = DRAINER - 1;
 
 struct SchedulerWorker {
 	SchedulerWorker(TaskScheduler &scheduler_p, bool spare_p) : scheduler(scheduler_p), spare(spare_p) {
@@ -265,14 +268,48 @@ void TaskScheduler::Enqueue(ProducerToken &producer, shared_ptr<Task> *tasks, id
 		producer.epoch++;
 		producer.producer_cv.SignalAll();
 	}
+	Announce(*account, count, activated, keep_claim);
+}
+
+void TaskScheduler::ScheduleJob(ProducerToken &producer, yaclib::Job &job) {
+	const auto account = producer.account;
+	account->jobs.fetch_add(JOB, std::memory_order_relaxed);
+	bool activated;
+	{
+		const annotated_lock_guard<annotated_mutex> producer_guard(producer.producer_lock);
+		activated = queue.Enqueue(producer, job);
+		producer.epoch++;
+		producer.producer_cv.SignalAll();
+	}
+	Announce(*account, 1, activated, false);
+}
+
+void TaskScheduler::Announce(SchedulerAccount &account, idx_t count, bool activated, bool keep_claim) {
 	if (activated) {
-		queue.Publish(*account);
+		queue.Publish(account);
 	}
 	SDB_IF_FAILURE("scheduler_enqueue_finds_no_free_slot") {
 		return;
 	}
-	if (!keep_claim && account->scheduler_class != SchedulerClass::DRIVER) {
-		Wake(count, account.get());
+	if (!keep_claim && account.scheduler_class != SchedulerClass::DRIVER) {
+		Wake(count, &account);
+	}
+}
+
+void TaskScheduler::DrainJobs(SchedulerAccount &account) {
+	const BlockingScope blocking;
+	auto jobs = account.jobs.fetch_add(DRAINER, std::memory_order_acq_rel) + DRAINER;
+	while ((jobs & JOBS) != 0) {
+		account.jobs.wait(jobs, std::memory_order_acquire);
+		jobs = account.jobs.load(std::memory_order_acquire);
+	}
+	account.jobs.fetch_sub(DRAINER, std::memory_order_relaxed);
+}
+
+void TaskScheduler::FinishJob(SchedulerAccount &account) {
+	const auto jobs = account.jobs.fetch_sub(JOB, std::memory_order_acq_rel);
+	if ((jobs & JOBS) == JOB && jobs >= DRAINER) {
+		account.jobs.notify_all();
 	}
 }
 
@@ -513,7 +550,7 @@ void TaskScheduler::Arrive(SchedulerWorker &worker) {
 	}
 }
 
-bool TaskScheduler::TakeTask(SchedulerWorker &worker, shared_ptr<Task> &task) {
+bool TaskScheduler::TakeTask(SchedulerWorker &worker, ScheduledTask &scheduled) {
 	if (worker.spare && RetireSpare(worker, false)) {
 		Arrive(worker);
 		Unbind(worker);
@@ -540,7 +577,7 @@ bool TaskScheduler::TakeTask(SchedulerWorker &worker, shared_ptr<Task> &task) {
 			Unbind(worker);
 			return false;
 		}
-		if (worker.account && queue.Dequeue(*worker.account, task)) {
+		if (worker.account && queue.Dequeue(*worker.account, scheduled)) {
 			const auto busy = running.fetch_add(1, std::memory_order_relaxed) + 1;
 			Arrive(worker);
 			worker.holds_slot = true;
@@ -590,18 +627,26 @@ void TaskScheduler::RunStarted(SchedulerWorker &worker, shared_ptr<Task> &task) 
 	Unblock();
 }
 
-void TaskScheduler::RunTask(SchedulerWorker &worker, shared_ptr<Task> &task) {
+void TaskScheduler::RunTask(SchedulerWorker &worker, ScheduledTask &scheduled) {
 	worker.in_task = true;
 	worker.must_yield = false;
 	worker.blocked_ticks = 0;
+	auto &task = scheduled.task;
+	auto *const job = std::exchange(scheduled.job, nullptr);
 	TaskExecutionResult result;
-	const bool blocking = task->blocking;
+	const bool blocking = job || task->blocking;
 	if (blocking) {
 		ReleaseClaims(worker);
 		queue.Detach(*worker.account);
 		ReleaseSlot(worker);
 		EnterBlocking(worker);
-		result = task->Execute(TaskExecutionMode::PROCESS_PARTIAL);
+		if (job) {
+			job->Call();
+			FinishJob(*worker.account);
+			result = TaskExecutionResult::TASK_FINISHED;
+		} else {
+			result = task->Execute(TaskExecutionMode::PROCESS_PARTIAL);
+		}
 		LeaveBlocking(worker);
 		queue.Attach(*worker.account);
 		worker.released_slot = false;
@@ -846,6 +891,7 @@ void TaskScheduler::WorkerLoop(atomic<bool> *marker, bool spare) {
 	SetThreadName(WORKER_THREAD_NAME);
 	SchedulerWorker worker(*this, spare);
 	shared_ptr<Task> task;
+	ScheduledTask scheduled;
 	if (!Register(worker)) {
 		if (spare) {
 			spares.fetch_sub(1, std::memory_order_relaxed);
@@ -862,8 +908,8 @@ void TaskScheduler::WorkerLoop(atomic<bool> *marker, bool spare) {
 			RunStarted(worker, task);
 			continue;
 		}
-		if (TakeTask(worker, task)) {
-			RunTask(worker, task);
+		if (TakeTask(worker, scheduled)) {
+			RunTask(worker, scheduled);
 			continue;
 		}
 		if (!*marker || !Park(worker)) {

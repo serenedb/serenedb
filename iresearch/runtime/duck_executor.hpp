@@ -20,8 +20,6 @@
 
 #pragma once
 
-#include <atomic>
-#include <cstdint>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <yaclib/exe/executor.hpp>
 #include <yaclib/exe/job.hpp>
@@ -47,17 +45,9 @@ class DuckExecutor final : public yaclib::IExecutor {
   }
 
  private:
-  class JobTask;
-
-  static constexpr uint32_t kDraining = 1;
-  static constexpr uint32_t kJob = 2;
-
-  void Finish() noexcept;
-
   duckdb::TaskScheduler& _scheduler;
   duckdb::shared_ptr<duckdb::SchedulerAccount> _account;
   duckdb::unique_ptr<duckdb::ProducerToken> _producer;
-  std::atomic<uint32_t> _state{0};
 };
 
 }  // namespace irs

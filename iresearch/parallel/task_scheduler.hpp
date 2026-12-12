@@ -92,6 +92,8 @@ public:
 	void ScheduleTasks(ProducerToken &producer, std::span<shared_ptr<Task>> tasks);
 	void ScheduleConcurrentTask(ProducerToken &producer, shared_ptr<Task> task);
 	void ScheduleConcurrentTasks(ProducerToken &producer, std::span<shared_ptr<Task>> tasks);
+	void ScheduleJob(ProducerToken &producer, yaclib::Job &job);
+	void DrainJobs(SchedulerAccount &account);
 	//! Runs [task], which waits rather than computes, at once on a parked thread or a new spare, outside the CPU
 	//! slots: a caller waiting for it then waits for no worker. False when no thread is parked and no spare may start
 	bool StartBlockingTask(shared_ptr<Task> task);
@@ -132,8 +134,10 @@ private:
 
 	void Enqueue(ProducerToken &producer, shared_ptr<Task> *tasks, idx_t count, TaskSchedulerType pool_type,
 	             bool keep_in_task);
+	void Announce(SchedulerAccount &account, idx_t count, bool activated, bool keep_claim);
+	static void FinishJob(SchedulerAccount &account);
 	void WorkerLoop(atomic<bool> *marker, bool spare);
-	bool TakeTask(SchedulerWorker &worker, shared_ptr<Task> &task);
+	bool TakeTask(SchedulerWorker &worker, ScheduledTask &scheduled);
 	bool TakeStarted(shared_ptr<Task> &task);
 	void RunStarted(SchedulerWorker &worker, shared_ptr<Task> &task);
 	void Arrive(SchedulerWorker &worker);
@@ -142,7 +146,7 @@ private:
 	void Unbind(SchedulerWorker &worker);
 	void ReleaseClaims(SchedulerWorker &worker, bool wake = true);
 	bool Park(SchedulerWorker &worker);
-	void RunTask(SchedulerWorker &worker, shared_ptr<Task> &task);
+	void RunTask(SchedulerWorker &worker, ScheduledTask &scheduled);
 	bool CheckLeave(SchedulerWorker &worker, int64_t slice);
 	void ReleaseSlot(SchedulerWorker &worker, bool wake = true);
 	void ReacquireSlot(SchedulerWorker &worker);

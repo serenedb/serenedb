@@ -61,7 +61,9 @@ struct ColumnAcl {
 	Identifier column;
 	vector<AclItem> acl;
 
-	bool operator==(const ColumnAcl &rhs) const = default;
+	bool operator==(const ColumnAcl &rhs) const {
+		return column == rhs.column && acl.size() == rhs.acl.size() && (acl.empty() || acl == rhs.acl);
+	}
 
 	void Serialize(Serializer &serializer) const;
 	static ColumnAcl Deserialize(Deserializer &deserializer);
@@ -72,7 +74,10 @@ struct Permissions {
 	vector<AclItem> acl;
 	bool acl_emptied = false;
 
-	bool operator==(const Permissions &rhs) const = default;
+	bool operator==(const Permissions &rhs) const {
+		return owner == rhs.owner && acl_emptied == rhs.acl_emptied && acl.size() == rhs.acl.size() &&
+		       (acl.empty() || acl == rhs.acl);
+	}
 	bool UsesDefaultAcl() const {
 		return acl.empty() && !acl_emptied;
 	}
@@ -90,7 +95,10 @@ struct CreatePermissions : Permissions {
 	vector<DefaultAcl> defaults;
 
 	using Permissions::operator=;
-	bool operator==(const CreatePermissions &rhs) const = default;
+	bool operator==(const CreatePermissions &rhs) const {
+		return Permissions::operator==(rhs) && defaults.size() == rhs.defaults.size() &&
+		       (defaults.empty() || defaults == rhs.defaults);
+	}
 
 	void Serialize(Serializer &serializer) const;
 	static CreatePermissions Deserialize(Deserializer &deserializer);

@@ -18,7 +18,9 @@ struct IcebergDeleteFile {
 	bool operator==(const IcebergDeleteFile &other) const {
 		return file_path == other.file_path && file_format == other.file_format && content == other.content &&
 		       file_size_in_bytes == other.file_size_in_bytes && record_count == other.record_count &&
-		       equality_ids == other.equality_ids && referenced_data_file == other.referenced_data_file &&
+		       equality_ids.size() == other.equality_ids.size() &&
+		       (equality_ids.empty() || equality_ids == other.equality_ids) &&
+		       referenced_data_file == other.referenced_data_file &&
 		       content_offset == other.content_offset && content_size_in_bytes == other.content_size_in_bytes;
 	}
 

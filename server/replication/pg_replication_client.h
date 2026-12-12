@@ -233,7 +233,13 @@ class PgReplicationClient final : public SyncSession {
         cols{shape.cols},
         full{shape.full} {}
 
-    bool operator==(const StmtKeyView&) const = default;
+    bool operator==(const StmtKeyView& other) const {
+      return op == other.op && relid == other.relid && full == other.full &&
+             keys.size() == other.keys.size() &&
+             cols.size() == other.cols.size() &&
+             (keys.empty() || keys == other.keys) &&
+             (cols.empty() || cols == other.cols);
+    }
 
     template<typename H>
     friend H AbslHashValue(H h, const StmtKeyView& k) {

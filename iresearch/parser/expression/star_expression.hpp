@@ -73,11 +73,6 @@ public:
 
 	unique_ptr<ParsedExpression> Copy() const override;
 
-	static unique_ptr<ParsedExpression>
-	DeserializeStarExpression(Identifier &&relation_name, const identifier_set_t &exclude_list,
-	                          identifier_map_t<unique_ptr<ParsedExpression>> &&replace_list, bool columns,
-	                          unique_ptr<ParsedExpression> expr, const qualified_column_set_t &qualified_exclude_list,
-	                          qualified_column_map_t<Identifier> &&rename_list);
 	void Serialize(Serializer &serializer) const override;
 	static unique_ptr<ParsedExpression> Deserialize(Deserializer &deserializer);
 
@@ -94,12 +89,5 @@ private:
 	unique_ptr<ParsedExpression> expr;
 	//! Whether or not this is a COLUMNS expression
 	bool columns = false;
-
-public:
-	// these methods exist for backwards compatibility of (de)serialization
-	StarExpression(const identifier_set_t &exclude_list, qualified_column_set_t qualified_set);
-
-	identifier_set_t SerializedExcludeList() const;
-	qualified_column_set_t SerializedQualifiedExcludeList() const;
 };
 } // namespace duckdb

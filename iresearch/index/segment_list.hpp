@@ -27,7 +27,6 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <utility>
 #include <vector>
 
 #include "iresearch/index/file_names.hpp"
@@ -54,9 +53,9 @@ void CheckSegmentFileSize(uint64_t size, std::string_view source);
 void WriteSegmentEntry(auto& out, const SegmentEntry& segment) {
   const auto& files = segment.files;
   SDB_ASSERT((files.kinds & kSegFile) != 0);
-  out.WritePropertyWithDefault(kEntryVersion, "version",
-                               std::to_underlying(segment.version),
-                               std::to_underlying(BuildVersions().written));
+  out.WritePropertyWithDefault(
+    kEntryVersion, "version", duckdb::StorageVersionToDisk(segment.version),
+    duckdb::StorageVersionToDisk(BuildVersions().written));
   out.WriteProperty(kEntryId, "id", files.id);
   out.WriteProperty(kEntryRows, "rows", segment.rows);
   out.WriteProperty(kEntryKinds, "kinds", uint64_t{files.kinds});
@@ -80,8 +79,8 @@ SegmentEntry ReadSegmentEntry(auto& in, duckdb::StorageVersion version,
   SegmentEntry segment;
   auto& files = segment.files;
   segment.version =
-    static_cast<duckdb::StorageVersion>(in.ReadPropertyWithExplicitDefault(
-      kEntryVersion, "version", std::to_underlying(version)));
+    duckdb::StorageVersionFromDisk(in.ReadPropertyWithExplicitDefault(
+      kEntryVersion, "version", duckdb::StorageVersionToDisk(version)));
   in.ReadProperty(kEntryId, "id", files.id);
   in.ReadProperty(kEntryRows, "rows", segment.rows);
   uint64_t kinds = 0;

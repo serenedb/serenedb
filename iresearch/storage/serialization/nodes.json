@@ -796,12 +796,6 @@
         "type": "vector<AclItem>"
       },
       {
-        "id": 102,
-        "name": "defaults",
-        "type": "vector<DefaultAcl>",
-        "status": "deleted"
-      },
-      {
         "id": 103,
         "name": "acl_emptied",
         "type": "bool",
@@ -1290,12 +1284,6 @@
         "property": "options.null_padding"
       },
       {
-        "id": 114,
-        "name": "buffer_size",
-        "type": "idx_t",
-        "status": "deleted"
-      },
-      {
         "id": 115,
         "name": "file_options",
         "type": "MultiFileOptions"
@@ -1318,18 +1306,6 @@
         "name": "rejects_limit",
         "type": "idx_t",
         "property": "options.rejects_limit"
-      },
-      {
-        "id": 119,
-        "name": "rejects_recovery_columns",
-        "type": "vector<string>",
-        "status": "deleted"
-      },
-      {
-        "id": 120,
-        "name": "rejects_recovery_column_ids",
-        "type": "vector<idx_t>",
-        "status": "deleted"
       },
       {
         "id": 121,

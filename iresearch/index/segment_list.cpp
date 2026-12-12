@@ -71,7 +71,7 @@ std::string WriteSegmentList(std::span<const Segment* const> segments) {
   duckdb::JSONBuilder builder{arena};
   duckdb::JsonSerializer out{builder, false, false, true};
   out.WriteProperty(kListVersion, "version",
-                    std::to_underlying(BuildVersions().written));
+                    duckdb::StorageVersionToDisk(BuildVersions().written));
   out.WriteList(kListSegments, "segments", segments.size(),
                 [&](auto& list, duckdb::idx_t i) {
                   list.WriteObject([&](auto& entry) {
@@ -92,7 +92,7 @@ std::vector<std::shared_ptr<const Segment>> OpenSegmentList(
   duckdb::JsonDeserializer in{&root};
   uint64_t version = 0;
   in.ReadProperty(kListVersion, "version", version);
-  const auto list_version = static_cast<duckdb::StorageVersion>(version);
+  const auto list_version = duckdb::StorageVersionFromDisk(version);
   CheckStorageVersion([] { return std::string{kSegmentList}; }, list_version);
   std::vector<std::shared_ptr<const Segment>> segments;
   in.ReadList(kListSegments, "segments", [&](auto& list, duckdb::idx_t) {

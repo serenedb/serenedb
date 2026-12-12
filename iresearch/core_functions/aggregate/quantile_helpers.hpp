@@ -9,7 +9,6 @@
 #pragma once
 
 #include "iresearch/common/common.hpp"
-#include "iresearch/common/enums/quantile_enum.hpp"
 #include "iresearch/core_functions/aggregate/holistic_functions.hpp"
 
 namespace duckdb {

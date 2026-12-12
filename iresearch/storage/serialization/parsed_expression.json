@@ -428,13 +428,6 @@
         "type": "Identifier"
       },
       {
-        "id": 201,
-        "name": "exclude_list",
-        "type": "identifier_set_t",
-        "serialize_property": "SerializedExcludeList()",
-        "hash_skip": true
-      },
-      {
         "id": 202,
         "name": "replace_list",
         "type": "identifier_map_t<ParsedExpression*>",
@@ -455,21 +448,19 @@
         "nullable": true
       },
       {
-        "id": 206,
-        "name": "qualified_exclude_list",
-        "type": "qualified_column_set_t",
-        "default": "qualified_column_set_t()",
-        "serialize_property": "SerializedQualifiedExcludeList()",
-        "equals_skip": true
-      },
-      {
         "id": 207,
         "name": "rename_list",
         "type": "qualified_column_map_t<Identifier>",
         "default": "qualified_column_map_t<Identifier>()"
+      },
+      {
+        "id": 208,
+        "name": "exclude_list",
+        "type": "qualified_column_set_t",
+        "default": "qualified_column_set_t()",
+        "hash_skip": true
       }
-    ],
-    "constructor_method": "StarExpression::DeserializeStarExpression"
+    ]
   },
   {
     "class": "SubqueryExpression",

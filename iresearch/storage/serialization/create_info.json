@@ -388,16 +388,9 @@
         "type": "Identifier"
       },
       {
-        "id": 201,
-        "name": "function",
-        "serialize_property": "macros[0]",
-        "type": "MacroFunction*"
-      },
-      {
-        "id": 202,
-        "name": "extra_functions",
-        "type": "vector<MacroFunction*>",
-        "serialize_property": "GetAllButFirstFunction()"
+        "id": 203,
+        "name": "macros",
+        "type": "vector<MacroFunction*>"
       },
       {
         "id": 16584,
@@ -407,9 +400,7 @@
       }
     ],
     "constructor": [
-      "$CatalogType",
-      "function",
-      "extra_functions"
+      "$CatalogType"
     ],
     "methods": {
       "SetName": [

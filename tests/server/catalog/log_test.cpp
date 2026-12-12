@@ -30,6 +30,7 @@
 #include <iresearch/common/exception.hpp>
 #include <iresearch/common/file_system.hpp>
 #include <iresearch/common/local_file_system.hpp>
+#include <iresearch/storage/storage_info.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iterator>
 #include <memory>
@@ -136,7 +137,7 @@ class LogTest : public ::testing::Test {
     uint64_t version = 0;
     const auto bytes = ReadBytes(number, 0, sizeof(version));
     std::memcpy(&version, bytes.data(), sizeof(version));
-    return static_cast<duckdb::StorageVersion>(version);
+    return duckdb::StorageVersionFromDisk(version);
   }
 
   std::string Refusal() {

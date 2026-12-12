@@ -601,18 +601,6 @@
         "type": "CatalogType"
       },
       {
-        "id": 316,
-        "name": "for_role",
-        "type": "string",
-        "status": "deleted"
-      },
-      {
-        "id": 317,
-        "name": "default_schema",
-        "type": "string",
-        "status": "deleted"
-      },
-      {
         "id": 318,
         "name": "target_role",
         "type": "idx_t"

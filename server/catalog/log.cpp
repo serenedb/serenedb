@@ -35,6 +35,7 @@
 #include <iresearch/common/path.hpp>
 #include <iresearch/common/query_context.hpp>
 #include <iresearch/index/storage_versions.hpp>
+#include <iresearch/storage/storage_info.hpp>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/log.hpp>
@@ -45,7 +46,6 @@
 #include <optional>
 #include <string_view>
 #include <system_error>
-#include <utility>
 #include <vector>
 
 namespace sdb::catalog {
@@ -171,14 +171,14 @@ std::optional<duckdb::StorageVersion> WalVersion(
   if (disk == 0) {
     return std::nullopt;
   }
-  const auto version = static_cast<duckdb::StorageVersion>(disk);
+  const auto version = duckdb::StorageVersionFromDisk(disk);
   irs::CheckStorageVersion(
     [&] { return absl::StrCat("WAL file '", path, "'"); }, version);
   return version;
 }
 
 void WriteWalHeader(duckdb::FileHandle& file) {
-  auto version = std::to_underlying(irs::BuildVersions().written);
+  auto version = duckdb::StorageVersionToDisk(irs::BuildVersions().written);
   file.Write(duckdb::QueryContext{}, &version, sizeof(version), 0);
 }
 
@@ -207,7 +207,7 @@ SnapshotHeader CheckHeader(const std::string& path,
   if (record.size() >= sizeof(uint64_t)) {
     irs::CheckStorageVersion(
       [&] { return absl::StrCat("snapshot '", path, "'"); },
-      static_cast<duckdb::StorageVersion>(Load<uint64_t>(record, 0)));
+      duckdb::StorageVersionFromDisk(Load<uint64_t>(record, 0)));
   }
   if (record.size() != sizeof(SnapshotHeader)) {
     ThrowDamagedSnapshot(path);
@@ -505,7 +505,7 @@ Scanned ScanLog(duckdb::FileSystem& fs, const std::string& dir,
   auto past = ReadSnapshot(fs, snapshot_path);
   for (const auto record : past.records) {
     snapshot_record(record,
-                    static_cast<duckdb::StorageVersion>(past.header.version));
+                    duckdb::StorageVersionFromDisk(past.header.version));
   }
   auto scanned = ScanWal(fs, dir, past.header, past.exists, log_record);
   scanned.snapshot_bytes = past.bytes.size();
@@ -568,7 +568,7 @@ void Log::Read(duckdb::FileSystem& fs, const std::string& dir,
   if (dir.empty()) {
     const auto past = ReadSnapshot(fs, snapshot);
     for (const auto record : past.records) {
-      apply(record, static_cast<duckdb::StorageVersion>(past.header.version));
+      apply(record, duckdb::StorageVersionFromDisk(past.header.version));
     }
     return;
   }
@@ -1011,7 +1011,7 @@ void Log::WriteSnapshot(Lsn covered, uint64_t oids,
                         Compact compact, bool clean) {
   absl::MutexLock files{&_files_mutex};
   SnapshotHeader header{
-    .version = std::to_underlying(irs::BuildVersions().written),
+    .version = duckdb::StorageVersionToDisk(irs::BuildVersions().written),
     .covered = covered,
     .clean = clean ? uint64_t{1} : uint64_t{0},
     .oids = oids,

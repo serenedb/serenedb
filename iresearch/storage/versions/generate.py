@@ -16,10 +16,6 @@ def to_enum_name(version_name):
     return version_name.upper().replace('.', '_')
 
 
-STORAGE_VERSION_SHIFT = 32
-SERENEDB_VERSION_BASE = 69
-
-
 def is_serenedb_version(version_name):
     return version_name.startswith('sdb_')
 
@@ -32,7 +28,7 @@ def generate_storage_enum(storage_versions):
         if not is_serenedb_version(version_name):
             sys.exit(f"{version_name} in version_map.json is not a serenedb version")
         serenedb_latest = to_enum_name(version_name)
-        result.append(f"    {serenedb_latest} = ({SERENEDB_VERSION_BASE}ULL << {STORAGE_VERSION_SHIFT}) + {number},")
+        result.append(f"    {serenedb_latest} = {number},")
     result.append(f"    SDB_LATEST = {serenedb_latest},")
     result.append("    INVALID = 0")
     result.append("};")

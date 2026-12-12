@@ -7,7 +7,7 @@ namespace duckdb {
 
 // clang-format off
 enum class StorageVersion : uint64_t {
-    SDB_V1 = (69ULL << 32) + 1,
+    SDB_V1 = 1,
     SDB_LATEST = SDB_V1,
     INVALID = 0
 };

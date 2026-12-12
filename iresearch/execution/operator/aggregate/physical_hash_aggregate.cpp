@@ -317,8 +317,8 @@ public:
 
 void PhysicalHashAggregate::SetMultiScan(GlobalSinkState &state) {
 	auto &gstate = state.Cast<HashAggregateGlobalSinkState>();
-	for (idx_t i = 0; i < gstate.grouping_states.size(); i++) {
-		gstate.op.groupings[i].table_data->SetMultiScan(*gstate.grouping_states[i].table_state);
+	for (auto &grouping_state : gstate.grouping_states) {
+		RadixPartitionedHashTable::SetMultiScan(*grouping_state.table_state);
 	}
 }
 

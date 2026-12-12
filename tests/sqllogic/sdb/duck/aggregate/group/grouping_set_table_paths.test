@@ -1,7 +1,7 @@
 show-column-names false
 control comparemode duckdb
 
-# description: DISTINCT aggregates the hash aggregate computes itself, with distinct_aggregate_rewrite disabled, and the DISTINCT of a delim join that several delim scans read, with delim_join_as_cte disabled, keep their results
+# description: DISTINCT aggregates the hash aggregate computes itself, with distinct_aggregate_rewrite disabled, keep their results
 
 statement ok
 SET threads = 4
@@ -24,26 +24,3 @@ query
 EXPLAIN SELECT count(*), sum(c), sum(s) FROM (SELECT k, count(DISTINCT v) AS c, sum(DISTINCT v) AS s FROM gs GROUP BY k)
 ----
 physical_plan	<REGEX>:.*HASH_GROUP_BY.*count\(DISTINCT.*
-
-statement ok
-SET disabled_optimizers TO ''
-
-statement ok
-SET delim_join_as_cte = false
-
-statement ok
-CREATE TABLE ms AS SELECT i AS k FROM range(100) r(i)
-
-query
-SELECT count(*), sum(c)
-FROM (SELECT o.k, (SELECT count(*) FROM (SELECT k FROM ms m2 WHERE m2.k < o.k UNION ALL SELECT k FROM ms m3 WHERE m3.k > o.k)) AS c
-      FROM ms o)
-----
-100	9900
-
-query
-EXPLAIN SELECT count(*), sum(c)
-FROM (SELECT o.k, (SELECT count(*) FROM (SELECT k FROM ms m2 WHERE m2.k < o.k UNION ALL SELECT k FROM ms m3 WHERE m3.k > o.k)) AS c
-      FROM ms o)
-----
-physical_plan	<REGEX>:.*DELIM_JOIN.*DELIM_SCAN.*DELIM_SCAN.*

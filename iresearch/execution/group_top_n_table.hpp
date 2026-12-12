@@ -37,7 +37,6 @@ public:
 	          const unsafe_vector<idx_t> &filter) const final;
 	void Combine(ExecutionContext &context, GlobalSinkState &gstate, LocalSinkState &lstate) const final;
 	void Finalize(ClientContext &context, GlobalSinkState &gstate) const final;
-	void SetMultiScan(GlobalSinkState &sink) const final;
 
 public:
 	unique_ptr<GlobalSourceState> GetGlobalSourceState(ClientContext &context) const final;

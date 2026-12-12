@@ -1314,7 +1314,7 @@ idx_t RadixPartitionedHashTable::MaxThreads(GlobalSinkState &sink_p) const {
 	return MinValue<idx_t>(partitions_fit, max_threads);
 }
 
-void RadixPartitionedHashTable::SetMultiScan(GlobalSinkState &sink_p) const {
+void RadixPartitionedHashTable::SetMultiScan(GlobalSinkState &sink_p) {
 	auto &sink = sink_p.Cast<RadixHTGlobalSinkState>();
 	sink.scan_pin_properties = TupleDataPinProperties::UNPIN_AFTER_DONE;
 }

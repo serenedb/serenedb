@@ -485,9 +485,6 @@ void GroupTopNTable::Finalize(ClientContext &, GlobalSinkState &gstate_p) const 
 	gstate.temporary_memory_state->SetZero();
 }
 
-void GroupTopNTable::SetMultiScan(GlobalSinkState &) const {
-}
-
 unique_ptr<GlobalSourceState> GroupTopNTable::GetGlobalSourceState(ClientContext &) const {
 	return make_uniq<GroupTopNGlobalSourceState>(*this);
 }

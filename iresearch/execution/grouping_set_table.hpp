@@ -57,7 +57,6 @@ public:
 	                  DataChunk &aggregate_input_chunk, const unsafe_vector<idx_t> &filter) const = 0;
 	virtual void Combine(ExecutionContext &context, GlobalSinkState &gstate, LocalSinkState &lstate) const = 0;
 	virtual void Finalize(ClientContext &context, GlobalSinkState &gstate) const = 0;
-	virtual void SetMultiScan(GlobalSinkState &sink) const = 0;
 
 public:
 	//! Source interface

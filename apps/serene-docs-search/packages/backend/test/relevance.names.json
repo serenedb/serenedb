@@ -175,7 +175,7 @@
     {"cat":"function","q":"ST_ShortestLine","expect":["/docs/reference/sql/functions/geometry"]},
     {"cat":"function","q":"string_agg","expect":["/docs/reference/sql/functions/aggregates","/docs/reference/postgresql-compatibility/sql"]},
     {"cat":"setting","q":"http_proxy_username","expect":["/docs/reference/settings"]},
-    {"cat":"type","q":"ARRAY","expect":["/docs/sql/data_types","/docs/sql/data_types/array","/docs/reference/postgresql-compatibility/sql","/docs/sql/functions/nested","/docs/sql/indexes/inverted/json","/docs/reference/sql/statements/copy"]},
+    {"cat":"type","q":"ARRAY","expect":["/docs/sql/data_types","/docs/sql/data_types/array","/docs/reference/postgresql-compatibility/sql","/docs/sql/functions/nested","/docs/search/json","/docs/reference/sql/statements/copy"]},
     {"cat":"function","q":"ago","expect":["/docs/reference/sql/functions/date-and-time"]},
     {"cat":"function","q":"ifnull","expect":["/docs/sql/functions/utility"]},
     {"cat":"function","q":"approx_top_k","expect":["/docs/reference/sql/functions/aggregates"]},

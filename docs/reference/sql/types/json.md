@@ -32,7 +32,7 @@ PostgreSQL has a separate `jsonb` type that stores the document in parsed form. 
 | `=`, `GROUP BY` and `DISTINCT` | [compare the text](#compare-json-values) | compare the documents |
 | `NaN`, `Infinity` and trailing commas | [accepted](#valid-json) | rejected |
 | Comparison of a `->` result | needs parentheses, as in `(doc -> 'a') = '1'` | works as `doc -> 'a' = '1'` |
-| Index on the fields | [inverted index](../../../sql/indexes/inverted/json.md) | `gin` index |
+| Index on the fields | [inverted index](../../../search/json.md) | `gin` index |
 
 ## Replace jsonb operators and functions {#jsonb-functions}
 
@@ -142,6 +142,6 @@ An object casts to a `STRUCT` when both have the same keys. An extra key or a mi
 ## See also
 
 - [JSON Functions](../../../data_import_and_export/json/json_functions.md): read fields, loop over arrays and aggregate rows.
-- [Indexing JSON](../../../sql/indexes/inverted/json.md): search the fields of a JSON column.
+- [Indexing JSON](../../../search/json.md): search the fields of a JSON column.
 - [`VARIANT` type](./variant.md): documents whose values keep their SQL types.
 - [JSON files](../../../data/formats/json.md): read, load and write JSON files.

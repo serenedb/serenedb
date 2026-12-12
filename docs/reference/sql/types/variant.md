@@ -11,7 +11,7 @@ import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
 The `VARIANT` type stores typed, binary data where each row is self-contained with its own type information. This differs from the [JSON type](./json.md), which is physically stored as text. The same documents take less space as `VARIANT`: a million small objects took 31 MB as `VARIANT` and 52 MB as `JSON`.
 
-A field of the rows that an [inverted index](../../../sql/indexes/inverted/json.md) finds reads faster from `VARIANT`. In a scan of the whole table, a field reads faster from `JSON`, and whole documents returned as text come back many times faster from `JSON`.
+A field of the rows that an [inverted index](../../../search/json.md) finds reads faster from `VARIANT`. In a scan of the whole table, a field reads faster from `JSON`, and whole documents returned as text come back many times faster from `JSON`.
 
 Parquet files can hold [`VARIANT` columns](https://github.com/apache/parquet-format/blob/master/VariantEncoding.md), a type the format added in 2025, and SereneDB [reads and writes them](#parquet-support).
 

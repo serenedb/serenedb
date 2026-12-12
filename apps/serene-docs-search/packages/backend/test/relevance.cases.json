@@ -63,7 +63,7 @@
 
     { "cat": "natural", "q": "run with docker", "expect": ["/docs/get-started/install/docker"] },
     { "cat": "natural", "q": "docker install", "expect": ["/docs/get-started/install/docker", "/docs/get-started/install"] },
-    { "cat": "natural", "q": "json search", "expect": ["/docs/cookbook/search/json-search", "/docs/sql/indexes/inverted/json"] },
+    { "cat": "natural", "q": "json search", "expect": ["/docs/search/json", "/docs/search/json"] },
     { "cat": "natural", "q": "highlight matches", "expect": ["/docs/search/highlighting", "/docs/reference/sql/functions/search/highlighting"] },
     { "cat": "natural", "q": "synonyms", "expect": ["/docs/search/recipes/matching/synonyms", "/docs/reference/sql/functions/search/tokenizers/expand-solr-synonyms"] },
     { "cat": "natural", "q": "stemming", "expect": ["/docs/search/recipes/matching/stemming-and-stopwords", "/docs/reference/sql/functions/search/tokenizers/stem-words"] },

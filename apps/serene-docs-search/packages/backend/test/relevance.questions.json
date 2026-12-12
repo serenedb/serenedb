@@ -24,7 +24,7 @@
     {"cat": "how-to question", "q": "how do I make title matches count more than body matches?", "expect": ["/docs/search/recipes/ranking/relevance-tuning", "/docs/search/relevance", "/docs/reference/sql/functions/search/full-text", "/docs/reference/sql/functions/search/scoring"]},
     {"cat": "how-to question", "q": "how can I show users which words matched in each result?", "expect": ["/docs/search/highlighting", "/docs/reference/sql/functions/search/highlighting", "/docs/search/full-text-search"]},
     {"cat": "how-to question", "q": "is there a way to find restaurants within 2 km of a point?", "expect": ["/docs/search/geospatial-search", "/docs/reference/sql/functions/search/geo", "/docs/search/geospatial-search"]},
-    {"cat": "how-to question", "q": "how do I full text search a field inside a json column?", "expect": ["/docs/cookbook/search/json-search", "/docs/sql/indexes/inverted/json"]},
+    {"cat": "how-to question", "q": "how do I full text search a field inside a json column?", "expect": ["/docs/search/json", "/docs/search/json"]},
     {"cat": "how-to question", "q": "can I search csv files in an s3 bucket without loading them into a table?", "expect": ["/docs/cookbook/search/indexing-external-data", "/docs/sql/indexes/inverted/external-data"]},
     {"cat": "how-to question", "q": "how do I get only the highest scoring hit per category?", "expect": ["/docs/search/recipes/results/grouping"]},
     {"cat": "how-to question", "q": "can I mix vector similarity and keyword matching in the same query?", "expect": ["/docs/search/hybrid-search", "/docs/search/hybrid-search"]},

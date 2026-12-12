@@ -214,7 +214,6 @@ class MergePlan {
   enum class PrepKind : uint8_t {
     Order,
     Remap,
-    Norms,
     Terms,
   };
 
@@ -301,7 +300,6 @@ class MergePlan {
   std::vector<PrepUnit> _prep_units;
   std::vector<size_t> _remapped;
   std::vector<field_id> _norm_fields;
-  std::vector<LiveNormStats> _norm_stats;
   std::vector<std::unique_ptr<SplitDict>> _candidates;
   MergeStage _stage = MergeStage::Setup;
   std::vector<MergeUnit> _units;

@@ -602,7 +602,8 @@ KeyOrder::ItemMemory KeyOrder::Memory(size_t phase, size_t index) const {
     case Mode::Runs: {
       const auto permutation = _rows * sizeof(uint32_t);
       return {
-        .open = RunsSortBytes(_rows, _key_width, _key_bytes) + 2 * permutation,
+        .open = duckdb::RowSort::Bytes(_key_width, _rows, _key_bytes) +
+                2 * permutation,
         .held = permutation,
       };
     }
@@ -702,13 +703,6 @@ uint64_t InputTermBuffer(const SegmentView& input) {
   return widest;
 }
 
-uint64_t RunsSortBytes(uint64_t rows, uint64_t key_width,
-                       uint64_t key_bytes) noexcept {
-  const auto variable = key_width == duckdb::DConstants::INVALID_INDEX;
-  return rows * duckdb::RowSort::KeySize(key_width) +
-         (variable ? 2 * key_bytes : 0);
-}
-
 void AddSortFootprint(SortFootprint& total,
                       const SortFootprint& input) noexcept {
   total.rows += input.rows;
@@ -727,7 +721,7 @@ uint64_t PermutedMergeBytes(const SortFootprint& total) noexcept {
     return 0;
   }
   const auto order =
-    RunsSortBytes(total.rows, total.key_width, total.key_bytes) +
+    duckdb::RowSort::Bytes(total.key_width, total.rows, total.key_bytes) +
     total.rows * kOrderRowBytes;
   const auto kept = total.rows * kKeptRowBytes +
                     std::max(total.widest_column, total.widest_term);

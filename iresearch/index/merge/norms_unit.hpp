@@ -41,15 +41,7 @@ const TermReader* MemberTerms(const SegmentView& reader, field_id id,
 const NormColumnReader* SourceNormColumn(const MergeSource& source,
                                          field_id id);
 
-struct LiveNormStats {
-  bool present = false;
-  uint64_t sum = 0;
-  uint64_t non_zero = 0;
-};
-
-std::unique_ptr<MergeItem> CountLiveNorms(field_id id,
-                                          std::span<const MergeSource> sources,
-                                          LiveNormStats& stats);
+bool HasNormColumn(std::span<const MergeSource> sources, field_id id);
 
 std::unique_ptr<MergeItem> MergeNormColumn(NormColumnWriter& writer,
                                            field_id id,

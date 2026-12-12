@@ -564,8 +564,9 @@ TEST_P(SortedIndexTestCase, a_sorted_writer_counts_its_sort_within_the_limit) {
   constexpr irs::doc_id_t kDocs = 20000;
   const std::vector<irs::SortKey> spec{{{.column = kTypedColumn}}};
   const auto key_bytes =
-    duckdb::RowSort::KeySize(duckdb::TupleDataLayout::GetSortKeyWidth(
-      duckdb::LogicalType::BIGINT)) +
+    duckdb::RowSort::Bytes(duckdb::TupleDataLayout::GetSortKeyWidth(
+                             duckdb::LogicalType::BIGINT),
+                           1, 0) +
     sizeof(uint32_t);
   for (const bool sorted : {false, true}) {
     SCOPED_TRACE(sorted);
@@ -593,6 +594,45 @@ TEST_P(SortedIndexTestCase, a_sorted_writer_counts_its_sort_within_the_limit) {
       EXPECT_LE(segment->Docs() * key_bytes, kLimit);
       ExpectSorted(*segment, spec);
     }
+  }
+}
+
+TEST_P(SortedIndexTestCase, a_sorted_writer_counts_the_arena_of_wide_keys) {
+  constexpr size_t kLimit = size_t{256} << 10;
+  constexpr irs::doc_id_t kDocs = 20000;
+  constexpr irs::field_id kKeys = 3;
+  std::vector<irs::SortKey> spec;
+  for (irs::field_id k = 0; k != kKeys; ++k) {
+    spec.push_back({.column = kTypedColumn + k});
+  }
+  const auto width = kKeys * duckdb::TupleDataLayout::GetSortKeyWidth(
+                               duckdb::LogicalType::BIGINT);
+  const auto row_bytes =
+    kKeys * sizeof(int64_t) +
+    sizeof(duckdb::SortKey<duckdb::SortKeyType::PAYLOAD_VARIABLE_32>) +
+    width + sizeof(uint32_t);
+  auto options = WriterOptions(DEFAULT_ROW_GROUP_SIZE, SketchedColumns, spec);
+  options.limits.memory = kLimit;
+  const auto dir = MemoryDir();
+  const auto writer = OpenWriter(dir, std::move(options));
+  auto trx = writer->Session();
+  for (irs::doc_id_t i = 0; i != kDocs; ++i) {
+    auto doc = trx.Insert();
+    for (irs::field_id k = 0; k != kKeys; ++k) {
+      WriteValue(
+        doc, kTypedColumn + k, duckdb::LogicalType::BIGINT,
+        duckdb::Value::BIGINT((int64_t{i} * static_cast<int64_t>(7919 + k)) %
+                              kDocs));
+    }
+  }
+  writer->Commit(trx);
+  const auto reader = writer->GetSnapshot();
+  const auto segments = Segments(reader);
+  EXPECT_EQ(kDocs, reader.Docs());
+  EXPECT_LT(1, segments.size());
+  for (const auto* segment : segments) {
+    EXPECT_LE(segment->Docs() * row_bytes, kLimit + row_bytes);
+    ExpectSorted(*segment, spec);
   }
 }
 

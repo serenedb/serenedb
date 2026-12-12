@@ -22,6 +22,7 @@
 
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/shared_ptr.hpp"
+#include "iresearch/common/sorting/loser_tree.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/common/types/string_type.hpp"
@@ -118,15 +119,12 @@ private:
 	void Load(PresortedCursor &cursor);
 	void Advance(PresortedCursor &cursor, idx_t end);
 	bool HeadBefore(idx_t a, idx_t b) const;
-	idx_t Build(idx_t node);
-	void Replay();
 	idx_t RunnerUp() const;
 	idx_t RunEnd(PresortedCursor &cursor, idx_t rival);
 
 	vector<PresortedCursor> cursors;
 	PresortedKeyEncoder encoder;
-	vector<idx_t> losers;
-	idx_t winner = 0;
+	LoserTree tree;
 	idx_t last = 0;
 	bool started = false;
 	bool done;

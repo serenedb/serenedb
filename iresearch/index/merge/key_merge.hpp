@@ -143,9 +143,6 @@ SortFootprint InputSortFootprint(const SegmentView& input,
 
 uint64_t InputTermBuffer(const SegmentView& input);
 
-uint64_t RunsSortBytes(uint64_t rows, uint64_t key_width,
-                       uint64_t key_bytes) noexcept;
-
 void AddSortFootprint(SortFootprint& total,
                       const SortFootprint& input) noexcept;
 

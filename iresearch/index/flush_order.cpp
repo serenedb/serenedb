@@ -101,8 +101,8 @@ uint64_t FlushOrderBytes(std::span<const SortKey> spec,
   if (!keyed) {
     return 0;
   }
-  return rows * (duckdb::RowSort::KeySize(width) + sizeof(uint32_t)) +
-         (width == kVariable ? 2 * key_bytes : 0);
+  return rows * sizeof(uint32_t) +
+         duckdb::RowSort::Bytes(width, rows, key_bytes);
 }
 
 void DocOrder::MaskRows(DocumentMaskBuilder& mask, size_t from,

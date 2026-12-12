@@ -23,7 +23,6 @@
 
 #include "merge_writer.hpp"
 
-#include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
 
 #include <memory>
@@ -89,9 +88,7 @@ MergedNormIdMap MergeNorms(SegmentNormsWriter& norms,
       field.members[static_cast<size_t>(DictMember::Strings)];
     if (!strings.present ||
         !IsSubsetOf(IndexFeatures::Norm, strings.features) ||
-        absl::c_none_of(sources, [&](const MergeSource& source) {
-          return SourceNormColumn(source, id);
-        })) {
+        !HasNormColumn(sources, id)) {
       continue;
     }
     const auto out_id = field_options->GetNormColumnId(id);

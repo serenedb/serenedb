@@ -20,8 +20,9 @@
 
 #include "iresearch/index/merge/norms_unit.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
-#include <array>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -32,7 +33,6 @@
 #include "iresearch/formats/column/norm_writer.hpp"
 #include "iresearch/formats/column/segment_norms.hpp"
 #include "iresearch/index/docs_mask/docs_mask.hpp"
-#include "iresearch/index/document_mask.hpp"
 #include "iresearch/index/merge/merge_order.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/type_limits.hpp"
@@ -397,92 +397,10 @@ const NormColumnReader* SourceNormColumn(const MergeSource& source,
   return source.reader->Base().Reader().Norms().Column(terms->meta().norm);
 }
 
-class LiveNormStatsItem final : public MergeItem {
- public:
-  LiveNormStatsItem(field_id id, std::span<const MergeSource> sources,
-                    LiveNormStats& stats) noexcept
-    : _id{id}, _sources{sources}, _stats{stats} {}
-
-  bool Step() final {
-    for (auto budget = kMergeStepRows; budget != 0;) {
-      if (_doc == _end && !NextRun()) {
-        return false;
-      }
-      const auto n = std::min<uint64_t>(
-        {_end - _doc, _column->Locate(_doc).end_doc - _doc, budget});
-      if (_values.size() < n) {
-        _values.resize(n);
-      }
-      _column->Decode(_doc, n, _values.data());
-      for (const auto value : std::span{_values}.first(n)) {
-        _stats.sum -= value;
-        _stats.non_zero -= value != 0;
-      }
-      _doc += static_cast<doc_id_t>(n);
-      budget -= n;
-    }
-    return true;
-  }
-
- private:
-  bool NextRun() {
-    for (;;) {
-      if (_run != _read) {
-        const auto& run = _runs[_run++];
-        _doc = static_cast<doc_id_t>(run.min);
-        _end = static_cast<doc_id_t>(run.max + 1);
-        return true;
-      }
-      if (_cursor) {
-        _run = 0;
-        _read = _cursor->ReadRuns(_runs);
-        if (_read != 0) {
-          continue;
-        }
-        _cursor.reset();
-      }
-      if (!NextSource()) {
-        return false;
-      }
-    }
-  }
-
-  bool NextSource() {
-    while (_source != _sources.size()) {
-      const auto& src = _sources[_source++];
-      _column = SourceNormColumn(src, _id);
-      if (!_column) {
-        continue;
-      }
-      _stats.present = true;
-      _stats.sum += _column->Sum();
-      _stats.non_zero += _column->NonZeroCount();
-      if (const auto* removed = src.reader->Deleted()) {
-        _cursor.emplace(*removed);
-        return true;
-      }
-    }
-    return false;
-  }
-
-  field_id _id;
-  std::span<const MergeSource> _sources;
-  LiveNormStats& _stats;
-  size_t _source = 0;
-  const NormColumnReader* _column = nullptr;
-  std::optional<DocumentMask::Cursor> _cursor;
-  std::array<MaskRun, 64> _runs;
-  size_t _run = 0;
-  size_t _read = 0;
-  doc_id_t _doc = 0;
-  doc_id_t _end = 0;
-  std::vector<uint32_t> _values;
-};
-
-std::unique_ptr<MergeItem> CountLiveNorms(field_id id,
-                                          std::span<const MergeSource> sources,
-                                          LiveNormStats& stats) {
-  return std::make_unique<LiveNormStatsItem>(id, sources, stats);
+bool HasNormColumn(std::span<const MergeSource> sources, field_id id) {
+  return absl::c_any_of(sources, [&](const MergeSource& source) {
+    return SourceNormColumn(source, id);
+  });
 }
 
 std::unique_ptr<MergeItem> MergeNormColumn(NormColumnWriter& writer,

@@ -874,16 +874,7 @@ void MergePlan::PlanPrep(uint64_t live_docs) {
       }
     }
   }
-  if (!_norm_fields.empty()) {
-    absl::c_sort(_norm_fields);
-    _norm_stats.resize(_norm_fields.size());
-    uint64_t deleted = 0;
-    for (const auto& source : _sources) {
-      deleted += source.reader->Docs() - source.alive_count;
-    }
-    AddPrepUnits(AddPrepGroup({.kind = PrepKind::Norms}), 0,
-                 static_cast<uint32_t>(_norm_fields.size()), deleted + 1);
-  }
+  absl::c_sort(_norm_fields);
   PlanTermSplits();
   for (uint32_t split = 0; split != _candidates.size(); ++split) {
     const auto group = AddPrepGroup({.kind = PrepKind::Terms, .split = split});
@@ -904,7 +895,6 @@ std::unique_ptr<MergeUnitItem> MergePlan::StartPrepUnit(size_t unit) {
                                            _progress, std::move(steps),
                                            std::move(finish));
   };
-  const auto done = [] { return true; };
   if (work.group == kPlanGroup) {
     return make(nullptr, [this] { return Plan(); });
   }
@@ -924,10 +914,6 @@ std::unique_ptr<MergeUnitItem> MergePlan::StartPrepUnit(size_t unit) {
       return make(std::make_unique<RemapItem>(input),
                   hold(IdMapBytes(*input.reader)));
     }
-    case PrepKind::Norms:
-      return make(CountLiveNorms(_norm_fields[work.index], _sources,
-                                 _norm_stats[work.index]),
-                  done);
     case PrepKind::Terms:
       break;
   }
@@ -977,11 +963,10 @@ bool MergePlan::Plan() {
   _norms_writer.emplace(_tracker);
   _idx.emplace(_tracker);
   std::vector<field_id> merged_norms;
-  for (size_t i = 0; i != _norm_fields.size(); ++i) {
-    if (!_norm_stats[i].present) {
+  for (const auto id : _norm_fields) {
+    if (!HasNormColumn(_sources, id)) {
       continue;
     }
-    const auto id = _norm_fields[i];
     const auto out = _field_options->GetNormColumnId(id);
     SDB_ENSURE(field_limits::valid(out),
                "MergePlan: GetNormColumnId did not mint a valid id for field ",

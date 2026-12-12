@@ -21,6 +21,7 @@
 #pragma once
 
 #include "iresearch/common/allocator.hpp"
+#include "iresearch/common/sorting/loser_tree.hpp"
 #include "iresearch/common/sorting/sort_key.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
@@ -36,7 +37,7 @@ class RowSort {
 public:
 	RowSort(const vector<LogicalType> &types, vector<OrderModifiers> modifiers, idx_t capacity);
 
-	static idx_t KeySize(idx_t key_width);
+	static idx_t Bytes(idx_t key_width, idx_t rows, idx_t key_bytes);
 
 	void Append(DataChunk &keys);
 
@@ -56,8 +57,7 @@ private:
 	ArenaAllocator heap;
 	vector<idx_t> run_ends;
 	vector<idx_t> run_next;
-	vector<idx_t> losers;
-	idx_t winner = 0;
+	LoserTree tree;
 };
 
 } // namespace duckdb

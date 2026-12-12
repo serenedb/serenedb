@@ -75,8 +75,8 @@ void RowSortConstruct(const Vector &key, idx_t rows, idx_t first, data_ptr_t key
 }
 
 template <SortKeyType SORT_KEY_TYPE>
-idx_t RowMergeRuns(const_data_ptr_t data, const vector<idx_t> &ends, vector<idx_t> &next, vector<idx_t> &losers,
-                   idx_t &winner, std::span<sel_t> order) {
+idx_t RowMergeRuns(const_data_ptr_t data, const vector<idx_t> &ends, vector<idx_t> &next, LoserTree &tree,
+                   std::span<sel_t> order) {
 	using SORT_KEY = SortKey<SORT_KEY_TYPE>;
 	const auto keys = reinterpret_cast<const SORT_KEY *>(data);
 	const auto runs = ends.size();
@@ -100,40 +100,27 @@ idx_t RowMergeRuns(const_data_ptr_t data, const vector<idx_t> &ends, vector<idx_
 		for (idx_t run = 1; run < runs; run++) {
 			next[run] = ends[run - 1];
 		}
-		losers.resize(runs);
-		const auto build = [&](this const auto &self, idx_t node) -> idx_t {
-			if (node >= runs) {
-				return node - runs;
-			}
-			const auto left = self(2 * node);
-			const auto right = self(2 * node + 1);
-			if (before(right, left)) {
-				losers[node] = left;
-				return right;
-			}
-			losers[node] = right;
-			return left;
-		};
-		winner = build(1);
+		BuildLoserTree(tree, runs, before);
 	}
 	idx_t written = 0;
-	while (written < order.size() && next[winner] != ends[winner]) {
-		order[written++] = UnsafeNumericCast<sel_t>(keys[next[winner]++].payload.u.pad);
-		auto current = winner;
-		for (auto node = (runs + current) / 2; node != 0; node /= 2) {
-			if (before(losers[node], current)) {
-				std::swap(losers[node], current);
-			}
-		}
-		winner = current;
+	while (written < order.size() && next[tree.winner] != ends[tree.winner]) {
+		order[written++] = UnsafeNumericCast<sel_t>(keys[next[tree.winner]++].payload.u.pad);
+		ReplayLoserTree(tree, before);
 	}
 	return written;
 }
 
 } // namespace
 
-idx_t RowSort::KeySize(idx_t key_width) {
-	return RowSortKeySize(RowSortKeyType(key_width));
+idx_t RowSort::Bytes(idx_t key_width, idx_t rows, idx_t key_bytes) {
+	const auto sort_key_type = RowSortKeyType(key_width);
+	auto bytes = rows * RowSortKeySize(sort_key_type);
+	if (key_width == DConstants::INVALID_INDEX) {
+		bytes += 2 * key_bytes;
+	} else if (!SortKeyUtils::IsConstantSize(sort_key_type)) {
+		bytes += rows * key_width;
+	}
+	return bytes;
 }
 
 RowSort::RowSort(const vector<LogicalType> &types, vector<OrderModifiers> modifiers_p, idx_t capacity_p)
@@ -158,9 +145,12 @@ void RowSort::Append(DataChunk &chunk) {
 void RowSort::Sort(std::span<sel_t> order) {
 	D_ASSERT(order.size() == count && run_ends.empty());
 	SortRun();
-	const auto written = MergeRuns(order);
-	D_ASSERT(written == count);
-	(void)written;
+	RowSortDispatch(sort_key_type, [&]<SortKeyType TYPE>() {
+		const auto sorted = reinterpret_cast<const SortKey<TYPE> *>(keys.get());
+		for (idx_t i = 0; i < count; i++) {
+			order[i] = UnsafeNumericCast<sel_t>(sorted[i].payload.u.pad);
+		}
+	});
 }
 
 void RowSort::SortRun() {
@@ -179,7 +169,7 @@ void RowSort::SortRun() {
 idx_t RowSort::MergeRuns(std::span<sel_t> order) {
 	D_ASSERT(run_ends.empty() ? count == 0 : run_ends.back() == count);
 	return RowSortDispatch(sort_key_type, [&]<SortKeyType TYPE>() {
-		return RowMergeRuns<TYPE>(keys.get(), run_ends, run_next, losers, winner, order);
+		return RowMergeRuns<TYPE>(keys.get(), run_ends, run_next, tree, order);
 	});
 }
 

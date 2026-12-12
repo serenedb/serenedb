@@ -78,32 +78,35 @@ string PresortedKeyEncoder::Encode(PresortedMergeReader &reader, idx_t row) {
 
 PresortedMergeState::PresortedMergeState(vector<PresortedCursor> cursors_p, const vector<LogicalType> &types,
                                          const vector<OrderModifiers> &modifiers)
-    : cursors(std::move(cursors_p)), encoder(types, modifiers), losers(cursors.size()), done(cursors.empty()) {
+    : cursors(std::move(cursors_p)), encoder(types, modifiers), done(cursors.empty()) {
 }
 
 void PresortedMergeState::Merge(vector<PresortedRun> &runs, idx_t max_runs) {
 	if (done) {
 		return;
 	}
+	const auto before = [this](idx_t a, idx_t b) {
+		return HeadBefore(a, b);
+	};
 	if (!started) {
 		started = true;
 		for (auto &cursor : cursors) {
 			Load(cursor);
 		}
-		winner = Build(1);
+		BuildLoserTree(tree, cursors.size(), before);
 		last = cursors.size();
 	}
-	while (!cursors[winner].done && runs.size() < max_runs) {
-		const auto current = winner;
+	while (!cursors[tree.winner].done && runs.size() < max_runs) {
+		const auto current = tree.winner;
 		auto &cursor = cursors[current];
 		const auto begin = cursor.HeadRow();
 		const auto end = current == last ? RunEnd(cursor, RunnerUp()) : begin + 1;
 		Append(runs, cursor.input, begin, end - begin);
 		Advance(cursor, end);
-		Replay();
+		ReplayLoserTree(tree, before);
 		last = current;
 	}
-	done = cursors[winner].done;
+	done = cursors[tree.winner].done;
 }
 
 void PresortedMergeState::Load(PresortedCursor &cursor) {
@@ -140,35 +143,11 @@ bool PresortedMergeState::HeadBefore(idx_t a, idx_t b) const {
 	return cmp < 0 || (cmp == 0 && ca.input < cb.input);
 }
 
-idx_t PresortedMergeState::Build(idx_t node) {
-	if (node >= cursors.size()) {
-		return node - cursors.size();
-	}
-	const auto left = Build(2 * node);
-	const auto right = Build(2 * node + 1);
-	if (HeadBefore(right, left)) {
-		losers[node] = left;
-		return right;
-	}
-	losers[node] = right;
-	return left;
-}
-
-void PresortedMergeState::Replay() {
-	auto current = winner;
-	for (auto node = (cursors.size() + current) / 2; node != 0; node /= 2) {
-		if (HeadBefore(losers[node], current)) {
-			std::swap(losers[node], current);
-		}
-	}
-	winner = current;
-}
-
 idx_t PresortedMergeState::RunnerUp() const {
 	auto best = cursors.size();
-	for (auto node = (cursors.size() + winner) / 2; node != 0; node /= 2) {
-		if (best == cursors.size() || HeadBefore(losers[node], best)) {
-			best = losers[node];
+	for (auto node = (cursors.size() + tree.winner) / 2; node != 0; node /= 2) {
+		if (best == cursors.size() || HeadBefore(tree.losers[node], best)) {
+			best = tree.losers[node];
 		}
 	}
 	return best;

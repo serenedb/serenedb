@@ -17,6 +17,7 @@ namespace duckdb {
 
 namespace {
 constexpr idx_t MAX_EXACT_FRACTION_DIGITS = 15;
+constexpr idx_t MICROSECOND_DIGITS = 6;
 
 void AssignFieldOverflowErrorOrThrow(std::string_view input, string *error_message) {
 	HandleCastError::AssignError(StringUtil::Format("interval field value out of range: \"%s\"", string(input)),
@@ -409,74 +410,110 @@ posix_interval:
 				num = num * 10 + digit;
 				pos++;
 			}
-			double fraction = 0;
+			int64_t digits = 0;
+			idx_t digit_count = 0;
 			if (pos < len && str[pos] == '.') {
 				const idx_t digits_start = ++pos;
-				int64_t digits = 0;
 				for (; pos < len && StringUtil::CharacterIsDigit(str[pos]); ++pos) {
 					if (pos - digits_start < MAX_EXACT_FRACTION_DIGITS) {
 						digits = digits * 10 + (str[pos] - '0');
 					}
 				}
-				const idx_t digit_count = pos - digits_start;
-				if (digit_count <= MAX_EXACT_FRACTION_DIGITS) {
-					fraction = static_cast<double>(digits) / NumericHelper::DOUBLE_POWERS_OF_TEN[digit_count];
-				} else {
-					string_t frac_string(str + digits_start - 1, UnsafeNumericCast<uint32_t>(digit_count + 1));
-					fraction = Cast::Operation<string_t, double>(frac_string);
-				}
+				digit_count = pos - digits_start;
 			}
 			if (neg) {
 				num = -num;
-				fraction = -fraction;
+				digits = -digits;
 			}
 			if (pos >= len) {
 				return false;
 			}
-			const char designator = StringUtil::CharacterToUpper(str[pos]);
-			const std::string_view designator_str(str + pos, 1);
-			pos++;
+			DatePartSpecifier part;
 			bool added;
-			switch (designator) {
+			switch (str[pos++]) {
 			case 'Y':
+			case 'y':
+				part = DatePartSpecifier::YEAR;
 				added = !in_time_section &&
-				        IntervalTryAddition<int32_t>(input, result.months, num, Interval::MONTHS_PER_YEAR,
-				                                     error_message, fraction);
+				        IntervalTryAddition<int32_t>(input, result.months, num, Interval::MONTHS_PER_YEAR, error_message);
 				break;
 			case 'M':
+			case 'm':
 				if (in_time_section) {
+					part = DatePartSpecifier::MINUTE;
 					added = IntervalTryAddition<int64_t>(input, result.micros, num, Interval::MICROS_PER_MINUTE,
-					                                     error_message, fraction);
+					                                     error_message);
 				} else {
-					added = IntervalTryAddition<int32_t>(input, result.months, num, 1, error_message) &&
-					        (fraction == 0 || AddIntervalPart(input, result, DatePartSpecifier::MONTH, designator_str,
-					                                          0, fraction, error_message));
+					part = DatePartSpecifier::MONTH;
+					added = IntervalTryAddition<int32_t>(input, result.months, num, 1, error_message);
 				}
 				break;
 			case 'W':
+			case 'w':
+				part = DatePartSpecifier::WEEK;
 				added = !in_time_section &&
-				        IntervalTryAddition<int32_t>(input, result.days, num, Interval::DAYS_PER_WEEK, error_message) &&
-				        (fraction == 0 || AddIntervalPart(input, result, DatePartSpecifier::WEEK, designator_str, 0,
-				                                          fraction, error_message));
+				        IntervalTryAddition<int32_t>(input, result.days, num, Interval::DAYS_PER_WEEK, error_message);
 				break;
 			case 'D':
-				added =
-				    !in_time_section && IntervalTryAddition<int32_t>(input, result.days, num, 1, error_message) &&
-				    (fraction == 0 || IntervalTryAddition<int64_t>(input, result.micros, 0, Interval::MICROS_PER_DAY,
-				                                                   error_message, fraction));
+			case 'd':
+				part = DatePartSpecifier::DAY;
+				added = !in_time_section && IntervalTryAddition<int32_t>(input, result.days, num, 1, error_message);
 				break;
 			case 'H':
-				added =
-				    in_time_section && IntervalTryAddition<int64_t>(input, result.micros, num,
-				                                                    Interval::MICROS_PER_HOUR, error_message, fraction);
+			case 'h':
+				part = DatePartSpecifier::HOUR;
+				added = in_time_section &&
+				        IntervalTryAddition<int64_t>(input, result.micros, num, Interval::MICROS_PER_HOUR, error_message);
 				break;
 			case 'S':
-				added =
-				    in_time_section && IntervalTryAddition<int64_t>(input, result.micros, num, Interval::MICROS_PER_SEC,
-				                                                    error_message, fraction);
+			case 's':
+				part = DatePartSpecifier::SECOND;
+				added = in_time_section &&
+				        IntervalTryAddition<int64_t>(input, result.micros, num, Interval::MICROS_PER_SEC, error_message);
 				break;
 			default:
 				return false;
+			}
+			if (added && digit_count != 0) {
+				int64_t seconds_per_unit = 0;
+				switch (part) {
+				case DatePartSpecifier::DAY:
+					seconds_per_unit = Interval::SECS_PER_DAY;
+					break;
+				case DatePartSpecifier::HOUR:
+					seconds_per_unit = Interval::SECS_PER_HOUR;
+					break;
+				case DatePartSpecifier::MINUTE:
+					seconds_per_unit = Interval::SECS_PER_MINUTE;
+					break;
+				case DatePartSpecifier::SECOND:
+					seconds_per_unit = 1;
+					break;
+				default:
+					break;
+				}
+				if (seconds_per_unit != 0 && digit_count <= MICROSECOND_DIGITS) {
+					added = IntervalTryAddition<int64_t>(
+					    input, result.micros, digits * NumericHelper::POWERS_OF_TEN[MICROSECOND_DIGITS - digit_count],
+					    seconds_per_unit, error_message);
+				} else {
+					double fraction;
+					if (digit_count <= MAX_EXACT_FRACTION_DIGITS) {
+						fraction = static_cast<double>(digits) / NumericHelper::DOUBLE_POWERS_OF_TEN[digit_count];
+					} else {
+						string_t frac_string(str + pos - digit_count - 2, UnsafeNumericCast<uint32_t>(digit_count + 1));
+						fraction = Cast::Operation<string_t, double>(frac_string);
+						if (neg) {
+							fraction = -fraction;
+						}
+					}
+					added = seconds_per_unit != 0
+					            ? IntervalTryAddition<int64_t>(input, result.micros, 0,
+					                                           seconds_per_unit * Interval::MICROS_PER_SEC, error_message,
+					                                           fraction)
+					            : AddIntervalPart(input, result, part, std::string_view(str + pos - 1, 1), 0, fraction,
+					                              error_message);
+				}
 			}
 			if (!added) {
 				return false;

@@ -665,7 +665,8 @@ TEST(DuckDBScheduler, ListedAccountWithoutWorkerArrivesWithItsNextTask) {
   ASSERT_TRUE(queue.Enqueue(producer, &task, 1, false));
   queue.Publish(*account);
   EXPECT_FALSE(queue.HasArrivals());
-  ASSERT_TRUE(queue.Dequeue(*account, task));
+  duckdb::ScheduledTask scheduled;
+  ASSERT_TRUE(queue.Dequeue(*account, scheduled));
   queue.Detach(*account);
   task = duckdb::make_shared_ptr<FunctionTask>([] {});
   EXPECT_FALSE(queue.Enqueue(producer, &task, 1, false));

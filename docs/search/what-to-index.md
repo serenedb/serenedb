@@ -19,13 +19,13 @@ A column can play one of two roles:
 - **Indexed** (`USING inverted (col ...)`) -- searchable with `@@`. The column's tokens go into the inverted structure.
 - **`INCLUDE`d** (`INCLUDE (col)`) -- *stored but not searchable*. The raw value is kept in the index's columnstore so a query against the index can return it without a second lookup against the base table.
 
-An index on a table returns every column of its table without `INCLUDE`, since the table keeps all of them; what follows about storing columns matters for an index over a [view](../sql/indexes/inverted/views.md).
+An index on a table returns every column of its table without `INCLUDE`, since the table keeps all of them; what follows about storing columns matters for an index over a [view](./views.md).
 
 Use `INCLUDE` for columns you frequently *return or filter on* but never *full-text search* -- ids, URLs, prices, timestamps, JSON payloads. An indexed numeric or temporal column serves range filters from the index; to return it or sort by it from the index as well, `INCLUDE` it too.
 
 <DocCallout type="tip">
 
-Returning an `INCLUDE`d column is cheap at query time (it comes straight from the index) but not free overall: the value is **duplicated** into the index's columnstore, so it costs extra disk space and slightly more write/build work. Returning a column the index doesn't store avoids that copy but forces a materialization step against the base table or source -- see [Indexing Views](../sql/indexes/inverted/views.md#materializing-real-columns). Besides `INCLUDE`d columns and `included()` expressions, the index stores only vector columns and geo columns indexed with `encode_geopoint` or with the default `source` coding of `encode_geojson`, so an indexed text, numeric or temporal column is materialized too. The trade-off is **disk for query speed**: `INCLUDE` the columns you routinely return, and leave rarely-projected ones to materialize.
+Returning an `INCLUDE`d column is cheap at query time (it comes straight from the index) but not free overall: the value is **duplicated** into the index's columnstore, so it costs extra disk space and slightly more write/build work. Returning a column the index doesn't store avoids that copy but forces a materialization step against the base table or source -- see [Indexing Views](./views.md#materializing-real-columns). Besides `INCLUDE`d columns and `included()` expressions, the index stores only vector columns and geo columns indexed with `encode_geopoint` or with the default `source` coding of `encode_geojson`, so an indexed text, numeric or temporal column is materialized too. The trade-off is **disk for query speed**: `INCLUDE` the columns you routinely return, and leave rarely-projected ones to materialize.
 
 </DocCallout>
 
@@ -99,4 +99,4 @@ Some column types cannot be searchable keys, and a column or expression takes at
 - [Inverted Index](./index.md) · [Text Analysis](./text-analysis.md)
 - [`CREATE INDEX ... USING inverted`](../sql/statements/create_index/inverted.md) -- full syntax
 - [`VARIANT` type](../reference/sql/types/variant.md) · [JSON type](../reference/sql/types/json.md)
-- [Indexing Views](../sql/indexes/inverted/views.md) -- indexing expressions over external/view data
+- [Indexing Views](./views.md) -- indexing expressions over external/view data

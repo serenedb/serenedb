@@ -107,7 +107,7 @@ A view can read a glob of Parquet files, on local disk or in S3, and the index c
 
 <SqlLogicTest id="search/recipes/indexing/vectors-in-parquet/glob_view" />
 
-The index holds a snapshot of the files. When files are added, changed or removed behind the glob, refresh it in one pass; behind a glob, `REINDEX INDEX` re-reads only the files that changed ([Refreshing the index](../../../sql/indexes/inverted/views.md#refreshing-the-index)):
+The index holds a snapshot of the files. When files are added, changed or removed behind the glob, refresh it in one pass; behind a glob, `REINDEX INDEX` re-reads only the files that changed ([Refreshing the index](../../views.md#refreshing-the-index)):
 
 <SqlLogicTest id="search/recipes/indexing/vectors-in-parquet/reindex" />
 

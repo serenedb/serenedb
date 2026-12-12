@@ -154,7 +154,7 @@ A view gives the dataset a name. Each query on the view looks for the files agai
 
 <SqlLogicTest id="data_import_and_export/partitioning/hive_partitioning/view" />
 
-To search the text in the files, create an [inverted index on the view](../../sql/indexes/inverted/views.md).
+To search the text in the files, create an [inverted index on the view](../../search/views.md).
 
 ## See also
 

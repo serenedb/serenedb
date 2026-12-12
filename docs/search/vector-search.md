@@ -56,7 +56,7 @@ The named distance functions [`l2_distance`](../reference/sql/functions/vector.m
 
 <DocCallout type="tip">
 
-The same query against the indexed table also uses the vector index and returns approximate neighbors: `EXPLAIN` shows the same `Score` and `Top: k` rows on the table's scan. A query against an indexed [view](../sql/indexes/inverted/views.md) computes the distance of every row, so select from the view's index by name. With [`sdb_ann_force_exact`](./visibility-and-maintenance.md#session-settings) on, the index and the table return the exact neighbors.
+The same query against the indexed table also uses the vector index and returns approximate neighbors: `EXPLAIN` shows the same `Score` and `Top: k` rows on the table's scan. A query against an indexed [view](./views.md) computes the distance of every row, so select from the view's index by name. With [`sdb_ann_force_exact`](./visibility-and-maintenance.md#session-settings) on, the index and the table return the exact neighbors.
 
 </DocCallout>
 

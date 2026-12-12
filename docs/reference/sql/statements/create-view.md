@@ -148,7 +148,7 @@ List the columns in the view's query if the applications that read it expect a f
 ## Differences from PostgreSQL
 
 - Views are read-only. `INSERT`, `UPDATE` and `DELETE` work on tables, and `WITH CHECK OPTION` is a syntax error.
-- There are no materialized views. To store the result of a query, use [`CREATE TABLE ... AS`](./create-table.md#create-table--as-select-ctas) and refresh the table with a [job](./create-job.md). To search the rows of a view, [index the view](../../../cookbook/search/indexing-views.md).
+- There are no materialized views. To store the result of a query, use [`CREATE TABLE ... AS`](./create-table.md#create-table--as-select-ctas) and refresh the table with a [job](./create-job.md). To search the rows of a view, [index the view](../../../search/views.md).
 - In PostgreSQL, a view with `SELECT *` keeps the columns the table had when the view was created.
 - `CREATE SECURE VIEW` takes the place of the `security_barrier` option.
 

@@ -67,7 +67,7 @@ The virtual column `file_row_number` identifies each record in its file. It is a
 
 <SqlLogicTest id="data/formats/avro/file_row_number" />
 
-An [inverted index over a view](../../sql/indexes/inverted/views.md) of `read_avro` (`CREATE INDEX ... ON <view> USING inverted(...)`) keys its rows by `file_row_number`, and through it reads the columns it does not store back from the file. Reading `file_row_number` fails for a record in a block that starts 512 GiB or more into its file, or after the first 16,777,216 records of its block.
+An [inverted index over a view](../../search/views.md) of `read_avro` (`CREATE INDEX ... ON <view> USING inverted(...)`) keys its rows by `file_row_number`, and through it reads the columns it does not store back from the file. Reading `file_row_number` fails for a record in a block that starts 512 GiB or more into its file, or after the first 16,777,216 records of its block.
 
 ## Loading Avro Files into Tables
 

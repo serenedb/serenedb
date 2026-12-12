@@ -130,4 +130,4 @@ Jobs exist only in SereneDB databases, like text search dictionaries: a job in a
 
 ## Jobs created by the server
 
-The `reindex_interval` option of an inverted index over a view is implemented as a job named after the index; see [Automatic refresh](../../../sql/indexes/inverted/views.md#automatic-refresh).
+The `reindex_interval` option of an inverted index over a view is implemented as a job named after the index; see [Automatic refresh](../../../search/views.md#automatic-refresh).

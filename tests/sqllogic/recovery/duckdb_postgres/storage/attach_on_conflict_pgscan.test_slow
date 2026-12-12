@@ -191,3 +191,30 @@ select * from tbl;
 3	30	10
 4	2	3
 5	1	0
+
+# A key without a collation is compared as the remote constraint compares it, whatever default_collation is
+statement ok
+CREATE OR REPLACE TABLE tbl_text (k VARCHAR PRIMARY KEY, n INT);
+
+statement ok
+INSERT INTO tbl_text VALUES ('a', 1);
+
+statement ok
+SET SESSION default_collation = 'nocase';
+
+statement ok
+INSERT INTO tbl_text SELECT 'A', 2 ON CONFLICT (k) DO UPDATE SET n = excluded.n;
+
+statement ok
+INSERT INTO tbl_text SELECT 'b', 3 UNION ALL SELECT 'B', 4 ON CONFLICT (k) DO NOTHING;
+
+statement ok
+RESET SESSION default_collation;
+
+query
+SELECT k, n FROM tbl_text ORDER BY n;
+----
+a	1
+A	2
+b	3
+B	4

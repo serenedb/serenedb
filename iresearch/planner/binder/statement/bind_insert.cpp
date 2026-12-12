@@ -573,7 +573,7 @@ unique_ptr<MergeIntoStatement> Binder::GenerateMergeInto(InsertQueryNode &node, 
 		auto key = ProposedValue(column);
 		if (column.Type().id() == LogicalTypeId::VARCHAR && !column.Type().HasAlias()) {
 			auto collation = StringType::GetCollation(column.Type());
-			key = make_uniq<CollateExpression>(per_row && collation.empty() ? "binary" : collation, std::move(key));
+			key = make_uniq<CollateExpression>(collation.empty() ? "binary" : collation, std::move(key));
 		}
 		return key;
 	};

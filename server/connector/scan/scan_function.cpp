@@ -122,8 +122,7 @@ void ClassifySegments(ScanGlobalState& g) {
   irs::ColFilterStateCache init_states;
   irs::ColFilterClassification cls;
   for (uint32_t si = 0; si < g.total_segments; ++si) {
-    ClassifySegmentColFilters(g.reader[si], g, g.col_filters, init_states, cls,
-                              false);
+    ClassifySegmentColFilters(g.reader[si], g, g.col_filters, init_states, cls);
     SDB_IF_FAILURE("classify_segments_keep_dead") { cls.segment_dead = false; }
     if (!cls.segment_dead) {
       g.segment_order.push_back(si);

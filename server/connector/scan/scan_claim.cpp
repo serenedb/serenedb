@@ -548,7 +548,7 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
       !(constant_count && !segment.skips && sub.LiveDocs() == sub.Docs());
     SDB_ASSERT(split || !segment.skips || !bind.partitions_to_scan);
     if (split && !ordered && !g.col_filters.empty() && threads > 1) {
-      ClassifySegmentColFilters(sub, g, g.col_filters, states, cls, false);
+      ClassifySegmentColFilters(sub, g, g.col_filters, states, cls);
       if (cls.segment_dead) {
         continue;
       }

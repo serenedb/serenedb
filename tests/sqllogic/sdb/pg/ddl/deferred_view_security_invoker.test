@@ -1,61 +1,44 @@
 # A view created with both DEFER_BINDING and security_invoker keeps both
-# options in its SQL until it binds, and runs with the caller's privileges
-# once its table exists.
+# options in its SQL until it binds. Only an attached DuckDB database defers
+# binding; a PostgreSQL one refuses the option.
+
+control substitution on
 
 statement ok
-CREATE VIEW dvsi_v WITH (DEFER_BINDING, security_invoker) AS SELECT i FROM dvsi_t;
+ATTACH ':memory:' AS dvsi_${__DATABASE__};
+
+
+statement error unrecognized parameter "defer_binding"
+CREATE VIEW dvsi_refused WITH (DEFER_BINDING, security_invoker) AS SELECT 1 AS i;
+
+
+statement ok
+CREATE VIEW dvsi_${__DATABASE__}.dvsi_v WITH (DEFER_BINDING, security_invoker)
+AS SELECT i FROM dvsi_${__DATABASE__}.dvsi_t;
 
 
 query
-SELECT sql LIKE '%dvsi_v WITH (DEFER_BINDING, security_invoker = true) AS SELECT i FROM dvsi_t;'
-FROM duckdb_views() WHERE view_name = 'dvsi_v';
+SELECT sql LIKE '%dvsi_v WITH (DEFER_BINDING, security_invoker = true) AS SELECT i FROM %dvsi_t;' AS deferred
+FROM duckdb_views() WHERE database_name = 'dvsi_${__DATABASE__}' AND view_name = 'dvsi_v';
 ----
-?column?
+deferred
 true
 
 
 statement ok
-CREATE TABLE dvsi_t (i INTEGER);
+CREATE TABLE dvsi_${__DATABASE__}.dvsi_t (i INTEGER);
 
 
 statement ok
-INSERT INTO dvsi_t VALUES (42);
+INSERT INTO dvsi_${__DATABASE__}.dvsi_t VALUES (42);
 
 
 query
-SELECT i FROM dvsi_v;
+SELECT i FROM dvsi_${__DATABASE__}.dvsi_v;
 ----
 i
 42
 
 
 statement ok
-CREATE ROLE dvsi_reader;
-
-
-statement ok
-GRANT SELECT ON dvsi_v TO dvsi_reader;
-
-
-statement ok
-SET ROLE dvsi_reader;
-
-
-statement error permission denied for table dvsi_t
-SELECT i FROM dvsi_v;
-
-
-statement ok
-RESET ROLE;
-
-
-statement ok
-DROP VIEW dvsi_v;
-
-
-statement ok
-DROP TABLE dvsi_t;
-
-
-statement ok
-DROP ROLE dvsi_reader;
+DETACH dvsi_${__DATABASE__};

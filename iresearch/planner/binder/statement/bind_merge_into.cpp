@@ -150,7 +150,8 @@ Binder::BindMergeAction(LogicalMergeInto &merge_into, TableCatalogEntry &table, 
 		// explicit expressions - plan them
 		for (idx_t i = 0; i < action.expressions.size(); i++) {
 			auto &column = table.GetColumns().GetColumn(named_column_map[i]);
-			if (column.Generated() && action.expressions[i]->GetExpressionType() != ExpressionType::VALUE_DEFAULT) {
+			if (!inserts_checked && column.Generated() &&
+			    action.expressions[i]->GetExpressionType() != ExpressionType::VALUE_DEFAULT) {
 				if (listed) {
 					throw BinderException("Cannot insert a non-DEFAULT value into generated column \"%s\"",
 					                      column.Name().GetIdentifierName());

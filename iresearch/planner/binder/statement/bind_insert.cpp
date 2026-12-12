@@ -3,7 +3,6 @@
 #include "iresearch/parser/expression/comparison_expression.hpp"
 #include "iresearch/parser/expression/conjunction_expression.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
-#include "iresearch/parser/expression/default_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/statement/insert_statement.hpp"
 #include "iresearch/parser/query_node/insert_query_node.hpp"
@@ -680,15 +679,6 @@ unique_ptr<MergeIntoStatement> Binder::GenerateMergeInto(InsertQueryNode &node, 
 	insert_action->action_type = MergeActionType::MERGE_INSERT;
 	insert_action->column_order = node.column_order;
 	insert_action->on_conflict_update = per_row;
-	if (node.column_order == InsertColumnOrder::INSERT_BY_POSITION) {
-		for (auto &column : columns.Physical()) {
-			if (column.Generated()) {
-				insert_action->expressions.push_back(make_uniq<DefaultExpression>());
-			} else {
-				insert_action->expressions.push_back(make_uniq<ColumnRefExpression>(column.Name(), "excluded"));
-			}
-		}
-	}
 
 	merge_into->node->actions[MergeActionCondition::WHEN_NOT_MATCHED_BY_TARGET].push_back(std::move(insert_action));
 

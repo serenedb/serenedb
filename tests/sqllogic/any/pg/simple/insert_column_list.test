@@ -6,6 +6,10 @@ statement ok
 CREATE TABLE icl_s (i INT UNIQUE, j INT, s INT GENERATED ALWAYS AS (j * 2) STORED);
 
 
+statement ok
+CREATE TABLE icl_c ("K" INT PRIMARY KEY, "A" INT, "a" INT);
+
+
 statement error (column "zz" of relation "icl_v" does not exist|Table "icl_v" does not have a column with name "zz")
 INSERT INTO icl_v (zz) SELECT 1;
 
@@ -198,5 +202,21 @@ i	j	s
 NULL	NULL	NULL
 
 
+statement count 1
+INSERT INTO icl_c VALUES (1, 10, 20) ON CONFLICT ("K") DO UPDATE SET "A" = excluded."A";
+
+
+statement count 1
+INSERT INTO icl_c SELECT 2, 30, 40 ON CONFLICT ("K") DO UPDATE SET "A" = excluded."A";
+
+
+query
+SELECT "K", "A", "a" FROM icl_c ORDER BY "K";
+----
+K	A	a
+1	10	20
+2	30	40
+
+
 statement ok
-DROP TABLE icl_v, icl_s;
+DROP TABLE icl_v, icl_s, icl_c;

@@ -172,7 +172,7 @@ def test_search_docs(conn):
     )
     assert not is_error
     assert text.startswith("[1] ")
-    assert "path: sql/indexes/inverted/" in text
+    assert "path: search/" in text
     assert text.count("\npath: ") == 3
     assert " - " in text.split("\n")[0]
 
@@ -369,7 +369,7 @@ def test_describe_object_unknown_lists_the_pages_mentioning_it(conn):
     text, is_error = call_tool(conn, "describe_object", {"name": "to_tsvector"})
     assert is_error
     assert "The documentation mentions it here" in text
-    assert "\n  compatibility/" in text
+    assert "\n  reference/postgresql-compatibility/" in text
 
 
 def test_describe_object_reports_what_only_the_server_knows(conn):

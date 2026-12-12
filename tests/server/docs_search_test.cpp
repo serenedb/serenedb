@@ -110,12 +110,12 @@ TEST_F(DocsIndex, ListPrefixPagesOnlySkipsSections) {
 }
 
 TEST_F(DocsIndex, ListPrefixIsSortedAndScoped) {
-  const auto hits = ListPrefix(Db(), "sql/indexes/", /*pages_only=*/false);
+  const auto hits = ListPrefix(Db(), "search/", /*pages_only=*/false);
   ASSERT_FALSE(hits.empty());
   EXPECT_TRUE(absl::c_is_sorted(
     hits, [](const Entry& l, const Entry& r) { return l.path < r.path; }));
   for (const auto& doc : hits) {
-    EXPECT_TRUE(doc.path.starts_with("sql/indexes/"));
+    EXPECT_TRUE(doc.path.starts_with("search/"));
   }
 }
 
@@ -181,7 +181,7 @@ TEST_F(DocsIndex, SearchReadsQuestionsAndPastedText) {
   const auto question =
     Search(Db(), "how do I create an inverted index?", 3, {}, error);
   EXPECT_TRUE(absl::c_any_of(question, [](const Entry& entry) {
-    return entry.path.starts_with("sql/indexes/inverted/");
+    return entry.path.starts_with("search/");
   }));
   EXPECT_TRUE(error.empty()) << error;
 }

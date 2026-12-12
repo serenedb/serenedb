@@ -1,6 +1,7 @@
 ---
 redirect_from:
     - /docs/compatibility/system-table-compatibility
+title: pg_catalog
 description: "See which PostgreSQL system tables and views SereneDB supports in pg_catalog and information_schema, and which ones are empty stubs."
 split: headings
 sidebar_position: 1

@@ -68,7 +68,7 @@ struct StorageVersionInfo {
 	const char *version_name;
 	StorageVersion storage_version;
 
-	static string GetStorageVersionString(const StorageVersion &version);
+	static std::string_view GetStorageVersionString(const StorageVersion &version);
 
 	static constexpr StorageVersion Invalid() {
 		return StorageVersion::INVALID;
@@ -88,7 +88,7 @@ constexpr StorageVersion StorageVersionFromDisk(idx_t on_disk) {
 bool IsReadableStorageVersion(StorageVersion version);
 
 StorageVersion GetStorageVersion(const char *version_string);
-vector<string> GetStorageCandidates();
+vector<std::string_view> GetStorageCandidates();
 
 //! The MainHeader is the first header of a DuckDB database file.
 class MainHeader {

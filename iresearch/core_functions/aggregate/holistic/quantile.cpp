@@ -16,6 +16,8 @@
 #include "iresearch/planner/expression.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <cmath>
 
 namespace duckdb {
@@ -96,7 +98,7 @@ QuantileBindData::QuantileBindData(const vector<Value> &quantiles_p) {
 	desc = (neg > 0);
 
 	IndirectLess<Value> lt(normalised.data());
-	std::sort(order.begin(), order.end(), lt);
+	absl::c_sort(order, lt);
 
 	for (const auto &q : normalised) {
 		quantiles.emplace_back(q);

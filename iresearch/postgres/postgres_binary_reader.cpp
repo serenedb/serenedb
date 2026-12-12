@@ -60,7 +60,7 @@ bool PostgresBinaryReader::FetchNextBuffer() {
 				break;
 			}
 			if (PQresultStatus(final_result) != PGRES_COMMAND_OK) {
-				throw IOException("Failed to fetch header for COPY: %s", string(PQresultErrorMessage(final_result)));
+				throw IOException("Failed to fetch header for COPY: %s", PQresultErrorMessage(final_result));
 			}
 		}
 		return false;
@@ -74,7 +74,7 @@ bool PostgresBinaryReader::FetchNextBuffer() {
 	// len -2 is error
 	// we expect at least 2 bytes in each message for the tuple count
 	if (!new_buffer || len < sizeof(int16_t)) {
-		throw IOException("Unable to read binary COPY data from Postgres: %s", string(PQerrorMessage(con.GetConn())));
+		throw IOException("Unable to read binary COPY data from Postgres: %s", PQerrorMessage(con.GetConn()));
 	}
 	parser.SetBuffer(buffer, len);
 	return true;

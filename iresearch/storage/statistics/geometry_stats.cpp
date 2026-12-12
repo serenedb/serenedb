@@ -5,6 +5,8 @@
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 vector<string> GeometryTypeSet::ToString(bool snake_case) const {
@@ -12,48 +14,39 @@ vector<string> GeometryTypeSet::ToString(bool snake_case) const {
 	for (auto d = 0; d < VERT_TYPES; d++) {
 		for (auto i = 0; i < PART_TYPES; i++) {
 			if (sets[d] & (1 << i)) {
-				string str;
-				switch (i) {
-				case 1:
-					str = snake_case ? "point" : "Point";
-					break;
-				case 2:
-					str = snake_case ? "linestring" : "LineString";
-					break;
-				case 3:
-					str = snake_case ? "polygon" : "Polygon";
-					break;
-				case 4:
-					str = snake_case ? "multipoint" : "MultiPoint";
-					break;
-				case 5:
-					str = snake_case ? "multilinestring" : "MultiLineString";
-					break;
-				case 6:
-					str = snake_case ? "multipolygon" : "MultiPolygon";
-					break;
-				case 7:
-					str = snake_case ? "geometrycollection" : "GeometryCollection";
-					break;
-				default:
-					str = snake_case ? "unknown" : "Unknown";
-					break;
-				}
-				switch (d) {
-				case 1:
-					str += snake_case ? "_z" : " Z";
-					break;
-				case 2:
-					str += snake_case ? "_m" : " M";
-					break;
-				case 3:
-					str += snake_case ? "_zm" : " ZM";
-					break;
-				default:
-					break;
-				}
-
-				result.push_back(str);
+				const auto part_name = [&]() -> std::string_view {
+					switch (i) {
+					case 1:
+						return snake_case ? "point" : "Point";
+					case 2:
+						return snake_case ? "linestring" : "LineString";
+					case 3:
+						return snake_case ? "polygon" : "Polygon";
+					case 4:
+						return snake_case ? "multipoint" : "MultiPoint";
+					case 5:
+						return snake_case ? "multilinestring" : "MultiLineString";
+					case 6:
+						return snake_case ? "multipolygon" : "MultiPolygon";
+					case 7:
+						return snake_case ? "geometrycollection" : "GeometryCollection";
+					default:
+						return snake_case ? "unknown" : "Unknown";
+					}
+				}();
+				const auto vertex_suffix = [&]() -> std::string_view {
+					switch (d) {
+					case 1:
+						return snake_case ? "_z" : " Z";
+					case 2:
+						return snake_case ? "_m" : " M";
+					case 3:
+						return snake_case ? "_zm" : " ZM";
+					default:
+						return {};
+					}
+				}();
+				result.push_back(absl::StrCat(part_name, vertex_suffix));
 			}
 		}
 	}

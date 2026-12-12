@@ -112,7 +112,7 @@ duckdb::DataChunk& Rendered(duckdb::ClientContext& context,
       lstate.text.data[column].Reference(chunk.data[column]);
     }
   }
-  lstate.text.SetCardinality(chunk.size());
+  lstate.text.SetCardinalityUnsafe(chunk.size());
   return lstate.text;
 }
 

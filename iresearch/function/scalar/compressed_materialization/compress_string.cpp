@@ -4,13 +4,17 @@
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 namespace {
 
 string StringCompressFunctionName(const LogicalType &result_type) {
-	return StringUtil::Format("__internal_compress_string_%s",
-	                          StringUtil::Lower(magic_enum::enum_name(result_type.id())));
+	auto name = absl::StrCat("__internal_compress_string_", magic_enum::enum_name(result_type.id()));
+	absl::AsciiStrToLower(&name);
+	return name;
 }
 
 template <idx_t LENGTH>

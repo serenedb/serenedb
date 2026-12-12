@@ -11,6 +11,8 @@
 #include "iresearch/function/variant/variant_normalize.hpp"
 #include "iresearch/common/serializer/varint.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
+
+#include <absl/algorithm/container.h>
 #ifdef D_ASSERT_IS_ENABLED
 #include "iresearch/common/value_operations/value_operations.hpp"
 #endif
@@ -453,7 +455,7 @@ bool VariantShreddingStats::GetShreddedTypeInternal(const VariantColumnStatsData
 		if (child_types.empty()) {
 			return false;
 		}
-		std::sort(child_types.begin(), child_types.end(), [](const auto &a, const auto &b) {
+		absl::c_sort(child_types, [](const auto &a, const auto &b) {
 			return a.first.GetIdentifierName() < b.first.GetIdentifierName();
 		});
 		// always set objects as not being fully consistent
@@ -558,7 +560,7 @@ static vector<uint32_t> UnshreddedObjectChildren(UnifiedVariantVectorData &varia
 	for (uint32_t i = 0; i < nested_data.child_count; i++) {
 		auto keys_index = variant.GetKeysIndex(row, nested_data.children_idx + i);
 		auto &key = variant.GetKey(row, keys_index);
-		if (shredded_fields.count(key.GetString())) {
+		if (shredded_fields.count(key.AsView())) {
 			continue;
 		}
 		unshredded_children.emplace_back(i);

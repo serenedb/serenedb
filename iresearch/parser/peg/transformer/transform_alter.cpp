@@ -1,3 +1,5 @@
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/parser/constraints/unique_constraint.hpp"
 #include "iresearch/parser/peg/ast/add_column_entry.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
@@ -63,8 +65,8 @@ unique_ptr<SQLStatement> PEGTransformerFactory::TransformAlterStatement(PEGTrans
 			throw ParserException("multiple default values specified for column \"%s\" of table \"%s\"",
 			                      column_entry.GetName().GetIdentifierName(), table.Name().GetIdentifierName());
 		}
-		auto sequence_name = table.WithName(
-		    Identifier(table.Name().GetIdentifierName() + "_" + column_entry.GetName().GetIdentifierName() + "_seq"));
+		auto sequence_name = table.WithName(Identifier(
+		    absl::StrCat(table.Name().GetIdentifierName(), "_", column_entry.GetName().GetIdentifierName(), "_seq")));
 		auto sequence = make_uniq<CreateSequenceInfo>();
 		sequence->SetQualifiedName(sequence_name);
 		sequence->max_value = Value::MaximumValue(column_entry.Type()).GetValue<int64_t>();
@@ -457,7 +459,8 @@ void PEGTransformerFactory::AddUpdateToMultiStatement(const unique_ptr<MultiStat
 	set_info->expressions.push_back(original_expression->Copy());
 	node.set_info = std::move(set_info);
 
-	update_statement->query = update_statement->ToString() + ";";
+	update_statement->query = update_statement->ToString();
+	update_statement->query += ";";
 	multi_statement->statements.push_back(std::move(update_statement));
 }
 

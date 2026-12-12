@@ -19,13 +19,15 @@
 #include "iresearch/planner/operator/logical_window.hpp"
 #include "iresearch/planner/subquery/recursive_dependent_join_planner.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
-static vector<Identifier> GenerateInternalColumnNames(idx_t column_count, const string &prefix) {
+static vector<Identifier> GenerateInternalColumnNames(idx_t column_count, std::string_view prefix) {
 	vector<Identifier> result;
 	result.reserve(column_count);
 	for (idx_t i = 0; i < column_count; i++) {
-		result.push_back(Identifier(prefix + to_string(i)));
+		result.emplace_back(absl::StrCat(prefix, i));
 	}
 	return result;
 }
@@ -281,10 +283,10 @@ PairDependentJoinPlan PairDependentFullOuterJoinBuilder::Build() {
 
 	unique_ptr<LogicalOperator> plan = std::move(output);
 	plan =
-	    make_uniq<LogicalMaterializedCTE>(Identifier("__duckdb_pair_right_" + to_string(right_side.cte_index.index)),
+	    make_uniq<LogicalMaterializedCTE>(Identifier(absl::StrCat("__duckdb_pair_right_", right_side.cte_index.index)),
 	                                      right_side.cte_index, right_side.types.size(), std::move(right_side.source),
 	                                      std::move(plan), CTEMaterialize::CTE_MATERIALIZE_DEFAULT);
-	plan = make_uniq<LogicalMaterializedCTE>(Identifier("__duckdb_pair_left_" + to_string(left_side.cte_index.index)),
+	plan = make_uniq<LogicalMaterializedCTE>(Identifier(absl::StrCat("__duckdb_pair_left_", left_side.cte_index.index)),
 	                                         left_side.cte_index, left_side.types.size(), std::move(left_side.source),
 	                                         std::move(plan), CTEMaterialize::CTE_MATERIALIZE_DEFAULT);
 	result.plan = std::move(plan);

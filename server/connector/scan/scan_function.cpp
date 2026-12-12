@@ -215,12 +215,12 @@ std::vector<float> EvaluateQueryVector(duckdb::ClientContext& context,
                                          &error)) {
     bad(absl::StrCat("is not a ", target.ToString(), ": ", error).c_str());
   }
-  casted.Flatten(1);
+  casted.Flatten();
   if (!duckdb::FlatVector::Validity(casted).RowIsValid(0)) {
     bad("is NULL");
   }
-  auto& child = duckdb::ArrayVector::GetEntry(casted);
-  child.Flatten(vs.dims);
+  auto& child = duckdb::ArrayVector::GetChild(casted);
+  child.Flatten();
   if (!duckdb::FlatVector::Validity(child).CheckAllValid(vs.dims)) {
     bad("holds NULL");
   }

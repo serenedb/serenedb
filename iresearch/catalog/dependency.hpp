@@ -15,6 +15,9 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/hash.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 class CatalogEntry;
 
@@ -84,11 +87,7 @@ public:
 
 public:
 	string ToString() const override {
-		string result;
-		if (IsOwnership()) {
-			result += "OWNS";
-		}
-		return result;
+		return IsOwnership() ? "OWNS" : "";
 	}
 };
 
@@ -143,21 +142,8 @@ public:
 
 public:
 	string ToString() const override {
-		string result;
-		if (IsBlocking()) {
-			result += "REGULAR";
-		} else {
-			result += "AUTOMATIC";
-		}
-		result += " | ";
-		if (IsOwnedBy()) {
-			result += "OWNED BY";
-		}
-		result += " | ";
-		if (IsAlterBlocking()) {
-			result += "ALTER BLOCKING";
-		}
-		return result;
+		return absl::StrCat(IsBlocking() ? "REGULAR" : "AUTOMATIC", " | ", IsOwnedBy() ? "OWNED BY" : "", " | ",
+		                    IsAlterBlocking() ? "ALTER BLOCKING" : "");
 	}
 
 public:
@@ -203,7 +189,7 @@ public:
 
 public:
 	static bool SamePath(const vector<Identifier> &a, const vector<Identifier> &b) {
-		return std::equal(a.begin(), a.end(), b.begin(), b.end(), IdentifierEquality(true));
+		return absl::c_equal(a, b, IdentifierEquality(true));
 	}
 
 	bool operator==(const CatalogEntryInfo &other) const {

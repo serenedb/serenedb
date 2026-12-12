@@ -31,6 +31,10 @@
 #include "iresearch/main/database.hpp"
 #include "iresearch/common/enums/order_type.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/container/btree_set.h>
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 namespace {
@@ -337,11 +341,12 @@ TopNWindowElimination::CreateAggregateExpression(vector<unique_ptr<Expression>> 
 	}
 
 	D_ASSERT(params.order_type == OrderType::ASCENDING || params.order_type == OrderType::DESCENDING);
-	string fun_name = requires_arg || change_to_arg ? "arg_" : "";
-	fun_name += params.order_type == OrderType::ASCENDING ? "min" : "max";
-	fun_name += params.can_be_null && (requires_arg || change_to_arg) ? "_nulls_last" : "";
+	const bool uses_arg = requires_arg || change_to_arg;
+	const Identifier fun_name(absl::StrCat(uses_arg ? "arg_" : "",
+	                                       params.order_type == OrderType::ASCENDING ? "min" : "max",
+	                                       params.can_be_null && uses_arg ? "_nulls_last" : ""));
 
-	auto fun = GetBuiltinAggregateFunction(context, Identifier(fun_name), ExtractReturnTypes(aggregate_params));
+	auto fun = GetBuiltinAggregateFunction(context, fun_name, ExtractReturnTypes(aggregate_params));
 	return function_binder.BindAggregateFunction(std::move(fun), std::move(aggregate_params));
 }
 
@@ -492,7 +497,7 @@ TopNWindowElimination::CreateProjectionOperator(unique_ptr<LogicalOperator> op,
 	vector<unique_ptr<Expression>> proj_exprs;
 	// Only project necessary group columns, but in the same order as they appear in the aggregate operator.
 	// For that, we need the group_idxs ordered by value.
-	std::set<idx_t> ordered_group_projection_idxs;
+	absl::btree_set<idx_t> ordered_group_projection_idxs;
 	for (const auto &group_idx : group_idxs) {
 		ordered_group_projection_idxs.insert(group_idx.second);
 	}
@@ -705,8 +710,7 @@ vector<unique_ptr<Expression>> TopNWindowElimination::GenerateAggregatePayload(c
 		} else {
 			// The child operator could have multiple or no table indexes. Therefore, we must find the right type first
 			const auto child_column_idx =
-			    static_cast<idx_t>(std::find(window_child_bindings.begin(), window_child_bindings.end(), binding) -
-			                       window_child_bindings.begin());
+			    static_cast<idx_t>(absl::c_find(window_child_bindings, binding) - window_child_bindings.begin());
 			aggregate_args.push_back(make_uniq<BoundColumnRefExpression>(
 			    Identifier(column_id), window_child_types[child_column_idx], binding));
 		}
@@ -799,7 +803,7 @@ TopNWindowElimination::UpdateTopmostBindings(TableIndex window_idx, unique_ptr<L
 	const auto compact_group_columns = group_table_idx == aggregate_table_idx;
 	map<idx_t, idx_t> compact_group_projection_idxs;
 	if (compact_group_columns) {
-		set<idx_t> ordered_group_projection_idxs;
+		absl::btree_set<idx_t> ordered_group_projection_idxs;
 		for (const auto &group_idx : group_idxs) {
 			ordered_group_projection_idxs.insert(group_idx.second);
 		}
@@ -1177,11 +1181,10 @@ TopNWindowElimination::TryPrepareLateMaterialization(const LogicalWindow &window
 				auto &filter = op.Cast<LogicalFilter>();
 				const auto child_bindings = op.children[0]->GetColumnBindings();
 				for (const auto &rowid_binding : rhs_rowid_bindings) {
-					auto entry = std::find(child_bindings.begin(), child_bindings.end(), rowid_binding);
+					auto entry = absl::c_find(child_bindings, rowid_binding);
 					D_ASSERT(entry != child_bindings.end());
 					const ProjectionIndex projection_idx(NumericCast<idx_t>(entry - child_bindings.begin()));
-					if (std::find(filter.projection_map.begin(), filter.projection_map.end(), projection_idx) ==
-					    filter.projection_map.end()) {
+					if (!absl::c_linear_search(filter.projection_map, projection_idx)) {
 						filter.projection_map.push_back(projection_idx);
 					}
 				}
@@ -1199,11 +1202,10 @@ TopNWindowElimination::TryPrepareLateMaterialization(const LogicalWindow &window
 				if (!projection_map.empty()) {
 					const auto child_bindings = op_child.GetColumnBindings();
 					for (const auto &rowid_binding : rhs_rowid_bindings) {
-						auto entry = std::find(child_bindings.begin(), child_bindings.end(), rowid_binding);
+						auto entry = absl::c_find(child_bindings, rowid_binding);
 						D_ASSERT(entry != child_bindings.end());
 						const ProjectionIndex projection_idx(NumericCast<idx_t>(entry - child_bindings.begin()));
-						if (std::find(projection_map.begin(), projection_map.end(), projection_idx) ==
-						    projection_map.end()) {
+						if (!absl::c_linear_search(projection_map, projection_idx)) {
 							projection_map.push_back(projection_idx);
 						}
 					}

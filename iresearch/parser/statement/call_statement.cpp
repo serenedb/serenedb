@@ -1,5 +1,7 @@
 #include "iresearch/parser/statement/call_statement.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 CallStatement::CallStatement() : SQLStatement(StatementType::CALL_STATEMENT) {
@@ -13,11 +15,7 @@ unique_ptr<SQLStatement> CallStatement::Copy() const {
 }
 
 string CallStatement::ToString() const {
-	string result = "";
-	result += "CALL";
-	result += " " + function->ToString();
-	result += ";";
-	return result;
+	return absl::StrCat("CALL ", function->ToString(), ";");
 }
 
 } // namespace duckdb

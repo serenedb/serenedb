@@ -2,6 +2,8 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 unique_ptr<CreateStatement> PEGTransformerFactory::TransformCreateSequenceStmt(
@@ -219,7 +221,7 @@ PEGTransformerFactory::TransformSeqSetMinMax(PEGTransformer &transformer, const 
 pair<string, unique_ptr<SequenceOption>> PEGTransformerFactory::TransformSeqNoMinMax(PEGTransformer &transformer,
                                                                                      const string &seq_min_or_max) {
 	auto seq_info = seq_min_or_max == "minvalue" ? SequenceInfo::SEQ_MIN : SequenceInfo::SEQ_MAX;
-	return make_pair("no" + seq_min_or_max, make_uniq<ValueSequenceOption>(seq_info, true));
+	return make_pair(absl::StrCat("no", seq_min_or_max), make_uniq<ValueSequenceOption>(seq_info, true));
 }
 
 pair<string, unique_ptr<SequenceOption>>

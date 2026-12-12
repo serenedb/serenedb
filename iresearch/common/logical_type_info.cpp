@@ -7,6 +7,8 @@
 #include "iresearch/common/string_map_set.hpp"
 #include "iresearch/parser/parsed_expression.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 //===--------------------------------------------------------------------===//
@@ -231,7 +233,7 @@ PhysicalType EnumTypeInfo::DictType(idx_t size) {
 	} else if (size <= NumericLimits<uint32_t>::Maximum()) {
 		return PhysicalType::UINT32;
 	} else {
-		throw InternalException("Enum size must be lower than " + std::to_string(NumericLimits<uint32_t>::Maximum()));
+		throw InternalException(absl::StrCat("Enum size must be lower than ", NumericLimits<uint32_t>::Maximum()));
 	}
 }
 

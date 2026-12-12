@@ -6,6 +6,8 @@
 #include <vector>
 #include <sstream>
 
+#include <absl/strings/str_join.h>
+
 #include "iresearch/common/vector/list_vector.hpp"
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/parquet/parquet_metadata.hpp"
@@ -29,7 +31,6 @@
 #include "iresearch/common/pair.hpp"
 #include "iresearch/common/shared_ptr_ipp.hpp"
 #include "iresearch/common/string.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
@@ -182,16 +183,16 @@ struct ParquetMetadataLocalState : public LocalTableFunctionState {
 
 template <class T>
 static string ConvertParquetElementToString(T &&entry) {
-	duckdb::stringstream ss;
+	std::ostringstream ss;
 	ss << entry;
-	return ss.str();
+	return std::move(ss).str();
 }
 
 template <class T>
 static string PrintParquetElementToString(T &&entry) {
-	duckdb::stringstream ss;
+	std::ostringstream ss;
 	ThriftPrint(ss, entry);
-	return ss.str();
+	return std::move(ss).str();
 }
 
 template <class T>
@@ -409,8 +410,8 @@ static Value ConvertParquetEncodingStats(const duckdb_parquet::ColumnMetaData &c
 	stats.reserve(col_meta.encoding_stats.size());
 	for (auto &entry : col_meta.encoding_stats) {
 		stats.push_back(Value::STRUCT({
-		    {"page_type", Value(ConvertParquetElementToString(entry.page_type))},
-		    {"encoding", Value(ConvertParquetElementToString(entry.encoding))},
+		    {"page_type", Value(duckdb_parquet::to_string(entry.page_type))},
+		    {"encoding", Value(duckdb_parquet::to_string(entry.encoding))},
 		    {"count", Value::INTEGER(entry.count)},
 		}));
 	}
@@ -493,9 +494,9 @@ void ParquetRowGroupMetadataProcessor::ReadRow(vector<reference<Vector>> &output
 	// num_values
 	output[7].get().Append(Value::BIGINT(col_meta.num_values));
 	// path_in_schema
-	output[8].get().Append(JoinArenaStrings(col_meta.path_in_schema, ", "));
+	output[8].get().Append(absl::StrJoin(col_meta.path_in_schema, ", "));
 	// type
-	output[9].get().Append(ConvertParquetElementToString(col_meta.type));
+	output[9].get().Append(duckdb_parquet::to_string(col_meta.type));
 	// stats_min
 	output[10].get().Append(ConvertParquetStats(column_type, column_schema, stats.__isset.min, stats.min));
 	// stats_max
@@ -509,14 +510,11 @@ void ParquetRowGroupMetadataProcessor::ReadRow(vector<reference<Vector>> &output
 	// stats_max_value
 	output[15].get().Append(ConvertParquetStats(column_type, column_schema, stats.__isset.max_value, stats.max_value));
 	// compression
-	output[16].get().Append(ConvertParquetElementToString(col_meta.codec));
+	output[16].get().Append(duckdb_parquet::to_string(col_meta.codec));
 	// encodings
-	vector<string> encoding_string;
-	encoding_string.reserve(col_meta.encodings.size());
-	for (auto &encoding : col_meta.encodings) {
-		encoding_string.push_back(ConvertParquetElementToString(encoding));
-	}
-	output[17].get().Append(Value(StringUtil::Join(encoding_string, ", ")));
+	output[17].get().Append(Value(absl::StrJoin(col_meta.encodings, ", ", [](string *out, const auto &encoding) {
+		out->append(duckdb_parquet::to_string(encoding));
+	})));
 	// index_page_offset
 	output[18].get().Append(ParquetElementBigint(col_meta.index_page_offset, col_meta.__isset.index_page_offset));
 	// dictionary_page_offset

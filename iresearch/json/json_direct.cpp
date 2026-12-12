@@ -8,7 +8,6 @@
 #include "iresearch/common/number_text.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/operator/decimal_cast_operators.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/common/text_parse.hpp"
 #include "iresearch/common/types/geometry.hpp"
 #include "iresearch/common/vector/array_vector.hpp"
@@ -21,6 +20,8 @@
 #include "iresearch/common/vector/union_vector.hpp"
 #include "iresearch/formats/json_ranges.hpp"
 #include "iresearch/formats/value_parsers.hpp"
+
+#include <absl/strings/str_cat.h>
 
 #include <cmath>
 
@@ -90,20 +91,20 @@ idx_t WrapScalarInto(vector<char> &buffer, const char *json, idx_t len) {
 
 string JsonStringText(const string_t &text) {
 	JSONStringWriter writer(JSONCommon::WRITE_FLAG);
-	writer.String(std::string_view(text.GetData(), text.GetSize()));
+	writer.String(text.AsView());
 	return JSONCommon::Truncate(writer.View(), 50);
 }
 
 } // namespace
 
-string JsonObjectErrorMessage(JsonObjectError error, const string &object, std::string_view key) {
+string JsonObjectErrorMessage(JsonObjectError error, std::string_view object, std::string_view key) {
 	switch (error) {
 	case JsonObjectError::UNKNOWN:
-		return StringUtil::Format("Object %s has unknown key \"%s\"", object, string(key));
+		return absl::StrCat("Object ", object, " has unknown key \"", key, "\"");
 	case JsonObjectError::DUPLICATE:
-		return StringUtil::Format("Object %s has duplicate key \"%s\"", object, string(key));
+		return absl::StrCat("Object ", object, " has duplicate key \"", key, "\"");
 	default:
-		return StringUtil::Format("Object %s does not have key \"%s\"", object, string(key));
+		return absl::StrCat("Object ", object, " does not have key \"", key, "\"");
 	}
 }
 
@@ -486,10 +487,10 @@ string JsonDirectDecoder::ErrorValue(ondemand::value &value) {
 bool JsonDirectDecoder::FailExpected(const char *expected, ondemand::value &value) {
 	auto node = ErrorNode(value);
 	if (!node) {
-		return Fail(StringUtil::Format("Expected %s, but got %s", expected, ErrorValue(value)));
+		return Fail(absl::StrCat("Expected ", expected, ", but got ", ErrorValue(value)));
 	}
-	return Fail(StringUtil::Format("Expected %s, but got %s: %s", expected, JSONCommon::ValTypeToString(*node),
-	                               JSONCommon::ValToString(*node, 50)));
+	return Fail(absl::StrCat("Expected ", expected, ", but got ", JSONCommon::ValTypeToString(*node), ": ",
+	                         JSONCommon::ValToString(*node, 50)));
 }
 
 bool JsonDirectDecoder::Special(ondemand::value &value) {
@@ -782,8 +783,8 @@ bool JsonDirectDecoder::Map(idx_t id, ondemand::value &value, idx_t row) {
 				return false;
 			}
 			if (status == JsonDecodeStatus::CONVERSION) {
-				throw ConversionException(StringUtil::Format(
-				    "%s. Cannot default to NULL, because map keys cannot be NULL", options.error_message));
+				throw ConversionException(
+				    absl::StrCat(options.error_message, ". Cannot default to NULL, because map keys cannot be NULL"));
 			}
 		}
 		auto child = std::move(field).value();
@@ -877,8 +878,8 @@ bool JsonDirectDecoder::Array(idx_t id, ondemand::value &value, idx_t row) {
 	if (elements != node.size) {
 		state.validity->SetInvalid(row);
 		if (options.strict_cast) {
-			return Fail(StringUtil::Format("Expected array of size %u, but got '%s' with size %u", node.size,
-			                               ErrorValue(value), elements));
+			return Fail(absl::StrCat("Expected array of size ", node.size, ", but got '", ErrorValue(value),
+			                         "' with size ", elements));
 		}
 		return true;
 	}
@@ -907,8 +908,8 @@ bool JsonDirectDecoder::Union(idx_t id, ondemand::value &value, idx_t row) {
 			return !ValidateJSONValue(value);
 		}
 		auto error_node = ErrorNode(value);
-		return Fail(StringUtil::Format("Expected an object representing a union, got %s",
-		                               error_node ? JSONTypeDescription(*error_node) : "unknown"));
+		return Fail(absl::StrCat("Expected an object representing a union, got ",
+		                         error_node ? JSONTypeDescription(*error_node) : "unknown"));
 	}
 	ondemand::object object;
 	if (value.get_object().get(object)) {
@@ -946,7 +947,7 @@ bool JsonDirectDecoder::Union(idx_t id, ondemand::value &value, idx_t row) {
 			if (!options.strict_cast) {
 				return true;
 			}
-			return Fail(StringUtil::Format("Found object containing unknown key, instead of union: %s", string(key)));
+			return Fail(absl::StrCat("Found object containing unknown key, instead of union: ", key));
 		}
 		reinterpret_cast<union_tag_t *>(state.data)[row] = NumericCast<union_tag_t>(tag);
 		state.validity->SetValid(row);
@@ -1168,72 +1169,52 @@ bool JsonDirectDecoder::StringValue(JsonDirectKind kind, data_ptr_t data, Validi
 bool JsonDirectDecoder::CastScalar(const LogicalType &column_type, data_ptr_t data, idx_t row,
                                    const JsonScalar &scalar) {
 	const bool strict = options.strict_cast;
-	bool cast;
 	switch (column_type.id()) {
 	case LogicalTypeId::BOOLEAN:
-		cast = JsonScalarNumber<bool>(scalar, strict, reinterpret_cast<bool *>(data)[row]);
-		break;
+		return JsonScalarNumber<bool>(scalar, strict, reinterpret_cast<bool *>(data)[row]);
 	case LogicalTypeId::TINYINT:
-		cast = JsonScalarNumber<int8_t>(scalar, strict, reinterpret_cast<int8_t *>(data)[row]);
-		break;
+		return JsonScalarNumber<int8_t>(scalar, strict, reinterpret_cast<int8_t *>(data)[row]);
 	case LogicalTypeId::SMALLINT:
-		cast = JsonScalarNumber<int16_t>(scalar, strict, reinterpret_cast<int16_t *>(data)[row]);
-		break;
+		return JsonScalarNumber<int16_t>(scalar, strict, reinterpret_cast<int16_t *>(data)[row]);
 	case LogicalTypeId::INTEGER:
-		cast = JsonScalarNumber<int32_t>(scalar, strict, reinterpret_cast<int32_t *>(data)[row]);
-		break;
+		return JsonScalarNumber<int32_t>(scalar, strict, reinterpret_cast<int32_t *>(data)[row]);
 	case LogicalTypeId::BIGINT:
-		cast = JsonScalarNumber<int64_t>(scalar, strict, reinterpret_cast<int64_t *>(data)[row]);
-		break;
+		return JsonScalarNumber<int64_t>(scalar, strict, reinterpret_cast<int64_t *>(data)[row]);
 	case LogicalTypeId::UTINYINT:
-		cast = JsonScalarNumber<uint8_t>(scalar, strict, reinterpret_cast<uint8_t *>(data)[row]);
-		break;
+		return JsonScalarNumber<uint8_t>(scalar, strict, reinterpret_cast<uint8_t *>(data)[row]);
 	case LogicalTypeId::USMALLINT:
-		cast = JsonScalarNumber<uint16_t>(scalar, strict, reinterpret_cast<uint16_t *>(data)[row]);
-		break;
+		return JsonScalarNumber<uint16_t>(scalar, strict, reinterpret_cast<uint16_t *>(data)[row]);
 	case LogicalTypeId::UINTEGER:
-		cast = JsonScalarNumber<uint32_t>(scalar, strict, reinterpret_cast<uint32_t *>(data)[row]);
-		break;
+		return JsonScalarNumber<uint32_t>(scalar, strict, reinterpret_cast<uint32_t *>(data)[row]);
 	case LogicalTypeId::UBIGINT:
-		cast = JsonScalarNumber<uint64_t>(scalar, strict, reinterpret_cast<uint64_t *>(data)[row]);
-		break;
+		return JsonScalarNumber<uint64_t>(scalar, strict, reinterpret_cast<uint64_t *>(data)[row]);
 	case LogicalTypeId::HUGEINT:
-		cast = JsonScalarNumber<hugeint_t>(scalar, strict, reinterpret_cast<hugeint_t *>(data)[row]);
-		break;
+		return JsonScalarNumber<hugeint_t>(scalar, strict, reinterpret_cast<hugeint_t *>(data)[row]);
 	case LogicalTypeId::UHUGEINT:
-		cast = JsonScalarNumber<uhugeint_t>(scalar, strict, reinterpret_cast<uhugeint_t *>(data)[row]);
-		break;
+		return JsonScalarNumber<uhugeint_t>(scalar, strict, reinterpret_cast<uhugeint_t *>(data)[row]);
 	case LogicalTypeId::FLOAT:
-		cast = JsonScalarNumber<float>(scalar, strict, reinterpret_cast<float *>(data)[row]);
-		break;
+		return JsonScalarNumber<float>(scalar, strict, reinterpret_cast<float *>(data)[row]);
 	case LogicalTypeId::DOUBLE:
-		cast = JsonScalarNumber<double>(scalar, strict, reinterpret_cast<double *>(data)[row]);
-		break;
+		return JsonScalarNumber<double>(scalar, strict, reinterpret_cast<double *>(data)[row]);
 	case LogicalTypeId::DECIMAL: {
 		const auto width = DecimalType::GetWidth(column_type);
 		const auto scale = DecimalType::GetScale(column_type);
 		auto &parameters = options.parameters;
 		switch (column_type.InternalType()) {
 		case PhysicalType::INT16:
-			cast = JsonScalarDecimal<int16_t>(scalar, parameters, width, scale, reinterpret_cast<int16_t *>(data)[row]);
-			break;
+			return JsonScalarDecimal<int16_t>(scalar, parameters, width, scale, reinterpret_cast<int16_t *>(data)[row]);
 		case PhysicalType::INT32:
-			cast = JsonScalarDecimal<int32_t>(scalar, parameters, width, scale, reinterpret_cast<int32_t *>(data)[row]);
-			break;
+			return JsonScalarDecimal<int32_t>(scalar, parameters, width, scale, reinterpret_cast<int32_t *>(data)[row]);
 		case PhysicalType::INT64:
-			cast = JsonScalarDecimal<int64_t>(scalar, parameters, width, scale, reinterpret_cast<int64_t *>(data)[row]);
-			break;
+			return JsonScalarDecimal<int64_t>(scalar, parameters, width, scale, reinterpret_cast<int64_t *>(data)[row]);
 		default:
-			cast = JsonScalarDecimal<hugeint_t>(scalar, parameters, width, scale,
+			return JsonScalarDecimal<hugeint_t>(scalar, parameters, width, scale,
 			                                    reinterpret_cast<hugeint_t *>(data)[row]);
-			break;
 		}
-		break;
 	}
 	default:
 		throw InternalException("JSON value decoder reached a type it does not decode: %s", column_type.ToString());
 	}
-	return cast;
 }
 
 JsonDecodeStatus JsonDirectDecoder::IterateWrapped(idx_t id, ondemand::parser &document_parser,
@@ -1455,8 +1436,8 @@ bool JsonDirectDecoder::Finish(idx_t id, idx_t count) {
 	case JsonDirectKind::MAP:
 		ListVector::SetListSize(*state.target, state.list_size);
 		if (node.key != DConstants::INVALID_INDEX && !Finish(node.key, state.list_size)) {
-			throw ConversionException(StringUtil::Format("%s. Cannot default to NULL, because map keys cannot be NULL",
-			                                             options.error_message));
+			throw ConversionException(
+			    absl::StrCat(options.error_message, ". Cannot default to NULL, because map keys cannot be NULL"));
 		}
 		if (Finish(node.child, state.list_size)) {
 			return true;

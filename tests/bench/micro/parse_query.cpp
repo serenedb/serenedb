@@ -111,9 +111,7 @@ constexpr const char* kRows =
 // Parse only: PEG parse + AST build (Connection::ExtractStatements).
 void Parse(benchmark::State& state, std::string sql) {
   duckdb::Connection con{Db()};
-  // SereneDB lowercases unquoted identifiers by default
-  // (preserve_identifier_case=false, like PG).
-  con.Query("SET preserve_identifier_case = false;");
+  con.Query("SET preserve_identifier_case = 'lowercase';");
   for (auto _ : state) {
     auto stmts = con.ExtractStatements(sql);
     benchmark::DoNotOptimize(stmts.data());
@@ -124,9 +122,7 @@ void Parse(benchmark::State& state, std::string sql) {
 // cost the simple/extended path pays before execution.
 void Prepare(benchmark::State& state, std::string sql) {
   duckdb::Connection con{Db()};
-  // SereneDB lowercases unquoted identifiers by default
-  // (preserve_identifier_case=false, like PG).
-  con.Query("SET preserve_identifier_case = false;");
+  con.Query("SET preserve_identifier_case = 'lowercase';");
   for (auto _ : state) {
     auto prepared = con.Prepare(sql);
     benchmark::DoNotOptimize(prepared.get());

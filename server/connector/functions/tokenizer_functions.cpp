@@ -805,10 +805,9 @@ void QualifyTypes(duckdb::ClientContext& context,
 }
 
 duckdb::unique_ptr<duckdb::ParsedExpression> CompileLambda(
-  duckdb::ClientContext& context, const duckdb::LambdaExpression& lambda,
-  std::string_view subject, std::string_view hint) {
-  duckdb::ExpressionBinder::VerifyLambdaSyntax(context,
-                                               lambda.GetLambdaSyntaxType());
+  const duckdb::LambdaExpression& lambda, std::string_view subject,
+  std::string_view hint) {
+  duckdb::ExpressionBinder::VerifyLambdaSyntax(lambda.GetLambdaSyntaxType());
   std::string error;
   const auto params = lambda.ExtractColumnRefExpressions(error);
   if (!error.empty() || params.size() != 1) {
@@ -840,7 +839,7 @@ TokenizerValue LambdaStage(duckdb::ClientContext& context,
   QualifyTypes(context, binder, *qualified);
   const auto& lambda = qualified->Cast<duckdb::LambdaExpression>();
   const auto body = CompileLambda(
-    context, lambda, kSubject,
+    lambda, kSubject,
     "the parameter is the value being analyzed, as in ... | (lambda x: "
     "upper(x))");
   const bool identity = IsColumn(*body, irs::analysis::kInputColumn);
@@ -1035,7 +1034,7 @@ duckdb::unique_ptr<duckdb::FunctionData> BindFilterConstructor(
                *parsed);
   const auto& lambda = parsed->Cast<duckdb::LambdaExpression>();
   const auto predicate =
-    CompileLambda(context, lambda, absl::StrCat(name, "(): the lambda"),
+    CompileLambda(lambda, absl::StrCat(name, "(): the lambda"),
                   "the parameter is the token being tested, as in "
                   "filter_tokens(lambda x: length(x) > 2)")
       ->ToString();

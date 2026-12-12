@@ -12,9 +12,12 @@
 #include "iresearch/common/types/decimal.hpp"
 #include "iresearch/common/types/value.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 #include <absl/strings/str_replace.h>
 
 #include <bit>
+#include <string_view>
 
 namespace duckdb {
 
@@ -22,7 +25,7 @@ Literal::Literal(LiteralKind kind_p, string text_p) : kind(kind_p), text(std::mo
 }
 
 Literal Literal::Null() {
-	return Literal(LiteralKind::NULL_LITERAL, string());
+	return Literal(LiteralKind::NULL_LITERAL, {});
 }
 
 Literal Literal::Boolean(bool value) {
@@ -30,7 +33,7 @@ Literal Literal::Boolean(bool value) {
 }
 
 Literal Literal::Integer(int64_t value) {
-	return Literal(LiteralKind::INTEGER, std::to_string(value));
+	return Literal(LiteralKind::INTEGER, absl::StrCat(value));
 }
 
 static uint32_t PrefixedIntegerDigitBits(std::string_view text) {
@@ -193,7 +196,8 @@ static string PrefixedIntegerToBignum(const char *begin, const char *end, uint32
 			return Value::UHUGEINT(uhugeint_t(high, low));
 		}
 	}
-	const auto rest_digits = static_cast<idx_t>(end - pos) - static_cast<idx_t>(std::count(pos, end, '_'));
+	const std::string_view rest(pos, end);
+	const auto rest_digits = rest.size() - static_cast<idx_t>(absl::c_count(rest, '_'));
 	const idx_t bit_count = 128 - static_cast<idx_t>(std::countl_zero(high)) + rest_digits * digit_bits;
 	return Value::BIGNUM(PrefixedIntegerToBignum(begin, end, digit_bits, bit_count, negative));
 }
@@ -337,7 +341,7 @@ Literal Literal::Negate() const {
 	if (!text.empty() && text[0] == '-') {
 		return Literal(kind, text.substr(1));
 	}
-	return Literal(kind, "-" + text);
+	return Literal(kind, absl::StrCat("-", text));
 }
 
 static Value NumberToValue(std::string_view val) {
@@ -426,9 +430,9 @@ string Literal::ToString() const {
 	case LiteralKind::STRING:
 		return SQLString::ToString(text);
 	case LiteralKind::HEX:
-		return "X'" + text + "'";
+		return absl::StrCat("X'", text, "'");
 	case LiteralKind::BIT:
-		return "B'" + text + "'";
+		return absl::StrCat("B'", text, "'");
 	case LiteralKind::POINTER:
 		return text;
 	default:

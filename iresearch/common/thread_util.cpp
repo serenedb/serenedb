@@ -1,6 +1,5 @@
 #include "iresearch/common/thread.hpp"
 #include "iresearch/common/chrono.hpp"
-#include "iresearch/original/std/sstream.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/time_point.hpp"

@@ -651,9 +651,6 @@ BoundStatement Binder::BindSelectNode(SelectNode &statement, BoundStatement from
 	if (!group_expressions.empty()) {
 		// the statement has a GROUP BY clause, bind it
 		GroupBinder group_binder(*this, context, result, bind_state);
-		// Allow NULL constants in GROUP BY to maintain their SQLNULL type
-		auto prev_can_contain_nulls = CanContainNulls();
-		SetCanContainNulls(true);
 		for (idx_t i = 0; i < group_expressions.size(); i++) {
 			// bind the groups
 			LogicalType group_type;
@@ -690,7 +687,6 @@ BoundStatement Binder::BindSelectNode(SelectNode &statement, BoundStatement from
 			}
 			result.groups.group_expressions.push_back(std::move(bound_expr));
 		}
-		SetCanContainNulls(prev_can_contain_nulls);
 	}
 	result.groups.grouping_sets = std::move(statement.groups.grouping_sets);
 
@@ -836,17 +832,20 @@ BoundStatement Binder::BindSelectNode(SelectNode &statement, BoundStatement from
 				bound_columns.push_back(bound_qualify_col);
 			}
 			if (!bound_columns.empty()) {
-				string error;
-				error = "column %s must appear in the GROUP BY clause or must be part of an aggregate function.";
 				if (statement.aggregate_handling == AggregateHandling::FORCE_AGGREGATES) {
-					error += "\nGROUP BY ALL will only group entries in the SELECT list. Add it to the SELECT list or "
-					         "GROUP BY this entry explicitly.";
-					throw BinderException(bound_columns[0].query_location, error, bound_columns[0].name);
+					throw BinderException(
+					    bound_columns[0].query_location,
+					    "column %s must appear in the GROUP BY clause or must be part of an aggregate function.\n"
+					    "GROUP BY ALL will only group entries in the SELECT list. Add it to the SELECT list or "
+					    "GROUP BY this entry explicitly.",
+					    bound_columns[0].name);
 				} else {
-					error += "\nEither add it to the GROUP BY list, or use ANY_VALUE(%s) if the exact value of %s "
-					         "is not important.";
-					throw BinderException(bound_columns[0].query_location, error, bound_columns[0].name,
-					                      bound_columns[0].name, bound_columns[0].name);
+					throw BinderException(
+					    bound_columns[0].query_location,
+					    "column %s must appear in the GROUP BY clause or must be part of an aggregate function.\n"
+					    "Either add it to the GROUP BY list, or use ANY_VALUE(%s) if the exact value of %s is not "
+					    "important.",
+					    bound_columns[0].name, bound_columns[0].name, bound_columns[0].name);
 				}
 			}
 		}

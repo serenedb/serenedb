@@ -928,11 +928,11 @@ The rule works both ways: a table created with a quoted name is not found under 
 
 Case insensitivity therefore only works if you never quote identifiers with different cases. Column names follow the same rule; aliases inside one query, such as the output columns of a subquery, match regardless of case.
 
-`serenedb shell` follows the same rules. With the [`preserve_identifier_case` option](../reference/settings.md) set to `true`, unquoted names keep the case they are written in and match only in that case, so the scripts above complete successfully:
+`serenedb shell` follows the same rules. With the [`preserve_identifier_case` option](../reference/settings.md) set to `'preserve_case'`, unquoted names keep the case they are written in and match only in that case, so the scripts above complete successfully:
 
 <SqlLogicTest id="sql/dialect/postgresql_compatibility/preserved_case_tables/example_007" />
 
-A server runs with `preserve_identifier_case = false`, which stores unquoted names in lowercase:
+A server runs with `preserve_identifier_case = 'lowercase'`, which stores unquoted names in lowercase:
 
 <SqlLogicTest id="sql/dialect/postgresql_compatibility/example_008" />
 

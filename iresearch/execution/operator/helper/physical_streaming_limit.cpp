@@ -1,4 +1,5 @@
 #include "iresearch/execution/operator/helper/physical_streaming_limit.hpp"
+#include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/execution/operator/helper/physical_limit.hpp"
 
 namespace duckdb {
@@ -36,13 +37,19 @@ public:
 
 class StreamingLimitGlobalState : public GlobalOperatorState {
 public:
-	explicit StreamingLimitGlobalState(const PhysicalStreamingLimit &op) : current_offset(0) {
+	explicit StreamingLimitGlobalState(ClientContext &context, const PhysicalStreamingLimit &op) : current_offset(0) {
 		PhysicalLimit::SetInitialLimits(op.limit_val, op.offset_val, limit, offset);
+		if (!offset.IsValid() && op.offset_val.GetValueExpression().IsScalar()) {
+			auto val = ExpressionExecutor::EvaluateScalar(context, op.offset_val.GetValueExpression(), true);
+			offset = PhysicalLimit::GetLimitValue(val, 0);
+		}
+		if (!limit.IsValid() && op.limit_val.GetValueExpression().IsScalar()) {
+			auto val = ExpressionExecutor::EvaluateScalar(context, op.limit_val.GetValueExpression(), true);
+			limit = PhysicalLimit::GetLimitValue(val, PhysicalLimit::MAX_LIMIT_VALUE);
+		}
 	}
 
 	std::atomic<idx_t> current_offset;
-	//! Expression-valued limit and offset, evaluated once so that every thread uses the same values
-	mutex lock;
 	optional_idx limit;
 	optional_idx offset;
 };
@@ -52,7 +59,7 @@ unique_ptr<OperatorState> PhysicalStreamingLimit::GetOperatorState(ExecutionCont
 }
 
 unique_ptr<GlobalOperatorState> PhysicalStreamingLimit::GetGlobalOperatorState(ClientContext &context) const {
-	return make_uniq<StreamingLimitGlobalState>(*this);
+	return make_uniq<StreamingLimitGlobalState>(context, *this);
 }
 
 OperatorResultType PhysicalStreamingLimit::Execute(ExecutionContext &context, DataChunk &input, DataChunk &chunk,
@@ -62,8 +69,6 @@ OperatorResultType PhysicalStreamingLimit::Execute(ExecutionContext &context, Da
 	auto &limit = state.limit;
 	auto &offset = state.offset;
 	if (!limit.IsValid() || !offset.IsValid()) {
-		lock_guard<mutex> guard(gstate.lock);
-		PhysicalLimit::ResolveLimits(context, input, gstate.limit, gstate.offset, limit_val, offset_val);
 		limit = gstate.limit;
 		offset = gstate.offset;
 	}

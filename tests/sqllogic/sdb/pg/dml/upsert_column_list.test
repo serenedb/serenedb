@@ -47,6 +47,24 @@ Did you mean: "g", "i", "j"
 
 
 statement error
+INSERT INTO ubn_p BY NAME SELECT 1 AS i, 2 AS i;
+----
+db error: ERROR: Duplicate column name "i" in INSERT
+
+
+statement error
+INSERT INTO ubn_g BY NAME SELECT 1 AS i, 2 AS i ON CONFLICT (i) DO UPDATE SET j = 0;
+----
+db error: ERROR: Duplicate column name "i" in INSERT
+
+
+statement error
+INSERT OR REPLACE INTO ubn_g BY NAME SELECT 1 AS i, 2 AS i;
+----
+db error: ERROR: Duplicate column name "i" in INSERT
+
+
+statement error
 INSERT OR REPLACE INTO ubn_p (zz) SELECT 1;
 ----
 db error: ERROR: Table "ubn_p" does not have a column with name "zz"

@@ -38,6 +38,10 @@ statement error (column "zz" of relation "icl_v" does not exist|Table "icl_v" do
 INSERT INTO icl_v (zz) SELECT 1 ON CONFLICT (i) DO NOTHING;
 
 
+statement error (column "zz" of relation "icl_v" does not exist|Table "icl_v" does not have a column with name "zz")
+INSERT INTO icl_v (zz) SELECT 1 ON CONFLICT (j) DO NOTHING;
+
+
 statement error (column "i" specified more than once|Duplicate column name "i" in INSERT)
 INSERT INTO icl_v (i, i) VALUES (1, 2) ON CONFLICT (i) DO NOTHING;
 
@@ -64,6 +68,10 @@ INSERT INTO icl_s SELECT 1, 2, 3 ON CONFLICT (i) DO NOTHING;
 
 statement error (column "zz" of relation "icl_v" does not exist|Table "icl_v" does not have a column with name "zz")
 INSERT INTO icl_v (zz) SELECT 1 ON CONFLICT (i) DO UPDATE SET j = 0;
+
+
+statement error (column "zz" of relation "icl_v" does not exist|Table "icl_v" does not have a column with name "zz")
+INSERT INTO icl_v (zz) SELECT 1 ON CONFLICT (j) DO UPDATE SET j = 0;
 
 
 statement error (column "i" specified more than once|Duplicate column name "i" in INSERT)

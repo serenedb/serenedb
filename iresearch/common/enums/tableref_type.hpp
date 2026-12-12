@@ -30,7 +30,8 @@ enum class TableReferenceType : uint8_t {
 	SHOW_REF = 10,        // SHOW statement
 	COLUMN_DATA = 11,     // column data collection
 	BOUND_TABLE_REF = 13, // Bound table ref
-	MATCH_RECOGNIZE = 14  // MATCH_RECOGNIZE
+	MATCH_RECOGNIZE = 14, // MATCH_RECOGNIZE
+	GRAPH_TABLE = 15
 };
 
 } // namespace duckdb

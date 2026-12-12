@@ -53,6 +53,11 @@ target_sources(
         catalog/tables/pg_catalog/pg_namespace.cpp
         catalog/tables/pg_catalog/pg_opclass.cpp
         catalog/tables/pg_catalog/pg_proc.cpp
+        catalog/tables/pg_catalog/pg_propgraph_element.cpp
+        catalog/tables/pg_catalog/pg_propgraph_element_label.cpp
+        catalog/tables/pg_catalog/pg_propgraph_label.cpp
+        catalog/tables/pg_catalog/pg_propgraph_label_property.cpp
+        catalog/tables/pg_catalog/pg_propgraph_property.cpp
         catalog/tables/pg_catalog/pg_range.cpp
         catalog/tables/pg_catalog/pg_replication_origin.cpp
         catalog/tables/pg_catalog/pg_rewrite.cpp
@@ -73,6 +78,7 @@ target_sources(
         catalog/utils/acl.cpp
         catalog/utils/columns.cpp
         catalog/utils/lookup.cpp
+        catalog/utils/property_graph.cpp
         catalog/utils/session.cpp
         catalog/views/information_schema/foreign_server_options.cpp
         catalog/views/information_schema/triggers.cpp

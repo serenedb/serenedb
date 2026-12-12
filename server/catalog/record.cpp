@@ -38,6 +38,7 @@
 #include <iresearch/main/secret/secret_manager.hpp>
 #include <iresearch/parser/constraints/not_null_constraint.hpp>
 #include <iresearch/parser/parsed_data/alter_job_info.hpp>
+#include <iresearch/parser/parsed_data/alter_property_graph_info.hpp>
 #include <iresearch/parser/parsed_data/alter_sequence_info.hpp>
 #include <iresearch/parser/parsed_data/alter_table_info.hpp>
 #include <iresearch/parser/parsed_data/comment_on_column_info.hpp>
@@ -613,6 +614,11 @@ duckdb::vector<std::string> Supersedes(const duckdb::AlterInfo& info,
   switch (info.type) {
     case duckdb::AlterType::REPLACE_DEFINITION:
       keys.emplace_back(kDefinition);
+      break;
+    case duckdb::AlterType::ALTER_PROPERTY_GRAPH:
+      if (info.Cast<duckdb::AlterPropertyGraphInfo>().definition) {
+        keys.emplace_back(kDefinition);
+      }
       break;
     case duckdb::AlterType::SET_COMMENT:
       if (const auto overload =

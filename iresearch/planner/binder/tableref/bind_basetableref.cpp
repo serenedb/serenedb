@@ -20,6 +20,8 @@
 #include "iresearch/planner/operator/logical_dummy_scan.hpp"
 #include "iresearch/planner/operator/logical_secure_view.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 static bool IsFilePath(const string &name) {
@@ -230,6 +232,11 @@ BoundStatement Binder::Bind(BaseTableRef &ref, TableRefUse use, AclMode target) 
 			                      "Circular reference to CTE %s, use WITH RECURSIVE to "
 			                      "use recursive CTEs.",
 			                      ref.Table());
+		}
+		if (entry_retriever.GetEntry(AclMode::NoRights, EntryLookupInfo(CatalogType::PROPERTY_GRAPH_ENTRY, bound_name),
+		                             OnEntryNotFound::RETURN_NULL)) {
+			throw CatalogException(Exception::InitializeExtraInfo("WRONG_OBJECT_TYPE", optional_idx()),
+			                       absl::StrCat("cannot open relation \"", bound_name.Name().GetIdentifierName(), "\""));
 		}
 		// could not find an alternative: bind again to get the error
 		// note: this will always throw when using DuckDB as a catalog, but a second look-up might succeed

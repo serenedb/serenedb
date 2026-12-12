@@ -1,0 +1,113 @@
+---
+title: CREATE PROPERTY GRAPH
+description: "Define a property graph over tables and views with CREATE PROPERTY GRAPH, change its elements, labels and properties with ALTER PROPERTY GRAPH, and remove it with DROP PROPERTY GRAPH."
+split: headings
+---
+
+import SqlLogicTest from "@site/src/components/SqlLogicTest";
+
+A property graph shows tables and views you already have as a graph: every row of a vertex table is a vertex, every row of an edge table is an edge that joins two vertices. The graph keeps no rows of its own, so it always reflects the current contents of its tables. Query it with [`GRAPH_TABLE`](../query_syntax/graph_table.md).
+
+## Examples
+
+Define a graph of people who follow each other. The edge table says which of its columns point at the source vertex and which at the destination vertex:
+
+<SqlLogicTest id="sql/statements/create_property_graph/example_001" />
+
+Give the elements labels and properties. A property is a column or an expression over the columns of its element table. When an edge table has exactly one foreign key to each of its vertex tables, `SOURCE` and `DESTINATION` only need the vertex table:
+
+<SqlLogicTest id="sql/statements/create_property_graph/example_002" />
+
+Add a label to an element, drop a property from a label, and add and drop an edge table:
+
+<SqlLogicTest id="sql/statements/create_property_graph/example_003" />
+
+Rename a graph and drop it:
+
+<SqlLogicTest id="sql/statements/create_property_graph/example_005" />
+
+## Syntax
+
+```sql
+CREATE [ TEMPORARY ] PROPERTY GRAPH graph_name
+    [ { VERTEX | NODE } TABLES ( vertex_table [, ...] ) ]
+    [ { EDGE | RELATIONSHIP } TABLES ( edge_table [, ...] ) ]
+```
+
+```sql
+vertex_table:
+    table_name [ AS alias ] [ KEY ( column [, ...] ) ] [ labels ]
+
+edge_table:
+    table_name [ AS alias ] [ KEY ( column [, ...] ) ]
+        SOURCE { vertex_alias | KEY ( column [, ...] ) REFERENCES vertex_alias ( column [, ...] ) }
+        DESTINATION { vertex_alias | KEY ( column [, ...] ) REFERENCES vertex_alias ( column [, ...] ) }
+        [ labels ]
+
+labels:
+    properties
+  | { LABEL label_name | DEFAULT LABEL } [ properties ] [ ... ]
+
+properties:
+    PROPERTIES ( expression [ AS property_name ] [, ...] )
+  | PROPERTIES ALL COLUMNS
+  | NO PROPERTIES
+```
+
+Each element is a table or view of the database the graph is in, named by its alias. The alias is the table name unless `AS` gives one, and no two elements of a graph share an alias, so the same table can appear twice under different aliases.
+
+Each element needs a key that identifies its rows: the columns after `KEY`, or else the table's primary key. An edge connects to a source and a destination vertex. `SOURCE KEY (fk) REFERENCES v (pk)` matches the edge's `fk` columns to the vertex's `pk` columns, column by column, and the column types must be comparable. A bare vertex alias uses the foreign key between the two tables.
+
+An element without `LABEL` clauses has one label, named after its alias, carrying all its columns as properties. `DEFAULT LABEL` names that label explicitly, so it can be combined with others. `PROPERTIES ALL COLUMNS` makes every column of the table, as it is when the label is defined, a property of the same name. A property without `AS` must be a plain column, and takes the column's name.
+
+The labels and properties of a graph follow these rules, checked on every `CREATE` and `ALTER`:
+
+- A label on several elements has the same property names on each of them.
+- A property name has one data type in the whole graph.
+- Within one element, a property name has the same expression under every label.
+- A property expression reads only the columns of its own element table. It can't contain subqueries, aggregate, window or set-returning functions, or a reference to the whole row.
+
+A graph whose element tables include a temporary table is temporary itself, and `CREATE PROPERTY GRAPH` says so with a notice. `COMMENT ON PROPERTY GRAPH` sets a comment on a graph.
+
+## ALTER PROPERTY GRAPH
+
+```sql
+ALTER PROPERTY GRAPH graph_name ADD { VERTEX | NODE } TABLES ( vertex_table [, ...] ) [ ADD { EDGE | RELATIONSHIP } TABLES ( edge_table [, ...] ) ]
+ALTER PROPERTY GRAPH graph_name ADD { EDGE | RELATIONSHIP } TABLES ( edge_table [, ...] )
+ALTER PROPERTY GRAPH graph_name DROP { VERTEX | NODE | EDGE | RELATIONSHIP } TABLES ( alias [, ...] ) [ CASCADE | RESTRICT ]
+ALTER PROPERTY GRAPH graph_name ALTER { VERTEX | NODE | EDGE | RELATIONSHIP } TABLE alias ADD LABEL label_name properties [ ADD LABEL ... ]
+ALTER PROPERTY GRAPH graph_name ALTER { VERTEX | NODE | EDGE | RELATIONSHIP } TABLE alias DROP LABEL label_name [ CASCADE | RESTRICT ]
+ALTER PROPERTY GRAPH graph_name ALTER { VERTEX | NODE | EDGE | RELATIONSHIP } TABLE alias ALTER LABEL label_name ADD PROPERTIES ( expression [ AS property_name ] [, ...] )
+ALTER PROPERTY GRAPH graph_name ALTER { VERTEX | NODE | EDGE | RELATIONSHIP } TABLE alias ALTER LABEL label_name DROP PROPERTIES ( property_name [, ...] ) [ CASCADE | RESTRICT ]
+ALTER PROPERTY GRAPH graph_name RENAME TO new_name
+ALTER PROPERTY GRAPH graph_name SET SCHEMA schema_name
+ALTER PROPERTY GRAPH graph_name OWNER TO role
+```
+
+Dropping a vertex table that edges connect to fails, unless `CASCADE` drops those edge tables too. An element keeps at least one label.
+
+## DROP PROPERTY GRAPH
+
+```sql
+DROP PROPERTY GRAPH [ IF EXISTS ] graph_name [, ...] [ CASCADE | RESTRICT ]
+```
+
+`CASCADE` also drops the views that query the graph.
+
+## Privileges
+
+Creating a graph, or adding an element table to one, requires owning the element table. A property whose name is new to the graph requires `USAGE` on its data type. Altering or dropping a graph requires owning it.
+
+The owner can query the graph, and `GRANT SELECT ON PROPERTY GRAPH graph_name TO role` lets another role query it. `SELECT` is the only privilege a graph has: `GRANT UPDATE ON PROPERTY GRAPH` is an error, and so is `GRANT ... ON TABLE` naming a graph. [`GRAPH_TABLE`](../query_syntax/graph_table.md#privileges) lists what a query needs.
+
+## Dependencies
+
+A graph depends on its element tables, on the columns it uses as keys and in properties, and on the functions and types its property expressions call. Dropping any of them fails while the graph uses it. With `CASCADE`, the drop removes only what uses it: the elements of a dropped table, the edges that end at them, or the properties that call a dropped function. The rest of the graph stays.
+
+Renaming an element table, one of its columns, a function a property calls, or the graph itself carries the new name into the graph and into the views that query it, and so does moving any of them, or a type a property uses, to another schema. A column the graph uses can't change its type.
+
+Views that query a graph depend on the labels and properties they use. An `ALTER PROPERTY GRAPH` that would leave one of them referring to a label or property its elements no longer have fails, and with `CASCADE` it drops them:
+
+<SqlLogicTest id="sql/statements/create_property_graph/example_004" />
+
+`EXPORT DATABASE` and `COPY FROM DATABASE` include property graphs, after the tables and views they are built on.

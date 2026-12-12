@@ -140,6 +140,27 @@ void ParsedExpressionIterator::EnumerateTableRefChildren(
 		}
 		break;
 	}
+	case TableReferenceType::GRAPH_TABLE: {
+		auto &graph_ref = ref.Cast<GraphTableRef>();
+		std::function<void(vector<GraphElementPattern> &)> enumerate_path = [&](vector<GraphElementPattern> &path) {
+			for (auto &element : path) {
+				if (element.where_clause) {
+					expr_callback(element.where_clause);
+				}
+				enumerate_path(element.path);
+			}
+		};
+		for (auto &path : graph_ref.path_patterns) {
+			enumerate_path(path.elements);
+		}
+		if (graph_ref.where_clause) {
+			expr_callback(graph_ref.where_clause);
+		}
+		for (auto &column : graph_ref.columns) {
+			expr_callback(column);
+		}
+		break;
+	}
 	case TableReferenceType::BASE_TABLE:
 	case TableReferenceType::EMPTY_FROM:
 	case TableReferenceType::SHOW_REF:

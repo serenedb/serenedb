@@ -1850,6 +1850,72 @@
     ]
   },
   {
+    "class": "AlterPropertyGraphInfo",
+    "base": "AlterInfo",
+    "enum": "ALTER_PROPERTY_GRAPH",
+    "includes": [
+      "iresearch/parser/parsed_data/alter_property_graph_info.hpp"
+    ],
+    "members": [
+      {
+        "id": 300,
+        "name": "action",
+        "type": "AlterPropertyGraphAction"
+      },
+      {
+        "id": 301,
+        "name": "element_kind",
+        "type": "PropertyGraphElementKind"
+      },
+      {
+        "id": 302,
+        "name": "element",
+        "type": "Identifier"
+      },
+      {
+        "id": 303,
+        "name": "label",
+        "type": "Identifier"
+      },
+      {
+        "id": 304,
+        "name": "elements",
+        "type": "vector<PropertyGraphElement>"
+      },
+      {
+        "id": 305,
+        "name": "labels",
+        "type": "vector<PropertyGraphLabel>"
+      },
+      {
+        "id": 306,
+        "name": "properties",
+        "type": "vector<PropertyGraphProperty>"
+      },
+      {
+        "id": 307,
+        "name": "names",
+        "type": "vector<Identifier>"
+      },
+      {
+        "id": 308,
+        "name": "cascade",
+        "type": "bool"
+      },
+      {
+        "id": 309,
+        "name": "new_name",
+        "type": "Identifier",
+        "default": "Identifier()"
+      },
+      {
+        "id": 310,
+        "name": "definition",
+        "type": "CreateInfo*"
+      }
+    ]
+  },
+  {
     "class": "AlterTablespaceInfo",
     "base": "AlterInfo",
     "enum": "ALTER_TABLESPACE",

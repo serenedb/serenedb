@@ -30,6 +30,7 @@
 #include <iresearch/catalog/catalog_entry/index_catalog_entry.hpp>
 #include <iresearch/catalog/catalog_entry/macro_catalog_entry.hpp>
 #include <iresearch/catalog/catalog_entry/pragma_function_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/property_graph_catalog_entry.hpp>
 #include <iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp>
 #include <iresearch/catalog/catalog_entry/sequence_catalog_entry.hpp>
 #include <iresearch/catalog/catalog_entry/struct_field_remap.hpp>
@@ -89,6 +90,7 @@ bool IsRelation(duckdb::CatalogType type) {
     case duckdb::CatalogType::INDEX_ENTRY:
     case duckdb::CatalogType::SEQUENCE_ENTRY:
     case duckdb::CatalogType::TYPE_ENTRY:
+    case duckdb::CatalogType::PROPERTY_GRAPH_ENTRY:
       return true;
     default:
       return false;
@@ -353,7 +355,8 @@ SchemaSets::SchemaSets(bool case_sensitive, OidIndex& oids)
     types{case_sensitive, oids, 0, true},
     tokenizers{case_sensitive, oids, 0, true},
     jobs{case_sensitive, oids, 0, true},
-    schemas{case_sensitive, oids, 0, true} {}
+    schemas{case_sensitive, oids, 0, true},
+    property_graphs{case_sensitive, oids, 0, true} {}
 
 Schema::Schema(duckdb::Catalog& catalog, duckdb::CreateSchemaInfo& info,
                duckdb::optional_ptr<duckdb::SchemaCatalogEntry> parent,
@@ -422,6 +425,8 @@ EntrySet& Schema::Set(duckdb::CatalogType type) {
       return sets.jobs;
     case duckdb::CatalogType::SCHEMA_ENTRY:
       return sets.schemas;
+    case duckdb::CatalogType::PROPERTY_GRAPH_ENTRY:
+      return sets.property_graphs;
     default:
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INTERNAL_ERROR),
@@ -436,7 +441,8 @@ std::vector<EntrySet*> Schema::SiblingSets(duckdb::CatalogType type) {
     return {&_sets->tables};
   }
   std::vector<EntrySet*> sets;
-  for (auto* set : {&_sets->tables, &_sets->indexes, &_sets->sequences}) {
+  for (auto* set : {&_sets->tables, &_sets->indexes, &_sets->sequences,
+                    &_sets->property_graphs}) {
     if (set != &Set(type)) {
       sets.push_back(set);
     }
@@ -864,6 +870,15 @@ duckdb::optional_ptr<duckdb::CatalogEntry> Schema::CreateTokenizer(
              info.on_conflict);
 }
 
+duckdb::optional_ptr<duckdb::CatalogEntry> Schema::CreatePropertyGraph(
+  duckdb::CatalogTransaction transaction,
+  duckdb::CreatePropertyGraphInfo& info) {
+  return Add(
+    transaction,
+    duckdb::make_uniq<duckdb::PropertyGraphCatalogEntry>(catalog, *this, info),
+    info.on_conflict);
+}
+
 duckdb::optional_ptr<duckdb::CatalogEntry> Schema::CreateJob(
   duckdb::CatalogTransaction transaction, duckdb::CreateJobInfo& info) {
   if (info.on_conflict == duckdb::OnCreateConflict::IGNORE_ON_CONFLICT &&
@@ -1088,6 +1103,11 @@ void Schema::Alter(duckdb::CatalogTransaction transaction,
       }
     }
   }
+  if (!replay && info.type == duckdb::AlterType::ALTER_PROPERTY_GRAPH &&
+      info.Cast<duckdb::AlterPropertyGraphInfo>().definition) {
+    DropGraphReaders(transaction, *entry,
+                     info.Cast<duckdb::AlterPropertyGraphInfo>());
+  }
   if (!replay && info.type == duckdb::AlterType::ALTER_TABLE &&
       info.Cast<duckdb::AlterTableInfo>().alter_table_type ==
         duckdb::AlterTableType::RENAME_COLUMN) {
@@ -1298,14 +1318,14 @@ void Schema::CreateDefaults(duckdb::CatalogTransaction transaction) {
   }
 }
 
-std::array<EntrySet*, 13> Schema::MemberSets() const {
+std::array<EntrySet*, 14> Schema::MemberSets() const {
   auto& sets = *_sets;
   return {
     &sets.tables,         &sets.indexes,          &sets.table_functions,
     &sets.copy_functions, &sets.pragma_functions, &sets.functions,
     &sets.sequences,      &sets.collations,       &sets.coordinate_systems,
     &sets.types,          &sets.tokenizers,       &sets.jobs,
-    &sets.schemas,
+    &sets.schemas,        &sets.property_graphs,
   };
 }
 

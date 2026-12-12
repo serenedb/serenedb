@@ -48,6 +48,7 @@ add_library_unity(
   transform_pivot.cpp
   transform_pragma.cpp
   transform_prepare.cpp
+  transform_property_graph.cpp
   transform_select.cpp
   transform_set.cpp
   transform_tablespace.cpp

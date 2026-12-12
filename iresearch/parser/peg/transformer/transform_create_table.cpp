@@ -29,6 +29,9 @@ PEGTransformerFactory::TransformCreateStatement(PEGTransformer &transformer, con
 	auto result = std::move(create_statement_variation);
 	auto &conflict_policy = result->info->on_conflict;
 	if (or_replace) {
+		if (result->info->type == CatalogType::PROPERTY_GRAPH_ENTRY) {
+			throw ParserException("syntax error at or near \"PROPERTY\"");
+		}
 		if (conflict_policy == OnCreateConflict::IGNORE_ON_CONFLICT) {
 			throw ParserException("Cannot specify both OR REPLACE and IF NOT EXISTS within single create statement");
 		}

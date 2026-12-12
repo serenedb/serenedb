@@ -2,6 +2,7 @@
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/parser/statement/copy_database_statement.hpp"
 #include "iresearch/catalog/catalog_entry/list.hpp"
+#include "iresearch/parser/parsed_data/create_property_graph_info.hpp"
 #include "iresearch/parser/parsed_data/create_schema_info.hpp"
 #include "iresearch/parser/parsed_data/create_sequence_info.hpp"
 #include "iresearch/parser/parsed_data/create_table_info.hpp"
@@ -52,6 +53,10 @@ unique_ptr<LogicalOperator> Binder::BindCopyDatabaseSchema(Catalog &from_databas
 			}
 			RerootTableExpressions(context, create_info->Cast<CreateTableInfo>(), from_database.GetName(),
 			                       target_database_name);
+		} else if (create_info->type == CatalogType::PROPERTY_GRAPH_ENTRY) {
+			for (auto &element : create_info->Cast<CreatePropertyGraphInfo>().elements) {
+				element.table = element.table.WithCatalog(target_database_name);
+			}
 		}
 		// re-root the entry (keeping its possibly nested schema path) in the target database
 		create_info->SetQualifiedName(create_info->GetQualifiedName().WithCatalog(target_database_name));

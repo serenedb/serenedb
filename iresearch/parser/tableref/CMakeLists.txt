@@ -7,6 +7,7 @@ add_library_unity(
   emptytableref.cpp
   expressionlistref.cpp
   column_data_ref.cpp
+  graph_table_ref.cpp
   joinref.cpp
   match_recognize_ref.cpp
   pivotref.cpp

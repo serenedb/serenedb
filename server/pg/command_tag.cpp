@@ -94,6 +94,9 @@ ObjectTags TagsOf(duckdb::CatalogType type, bool procedure) {
       return {"CREATE JOB", "DROP JOB", "ALTER JOB"};
     case SUBSCRIPTION_ENTRY:
       return {"CREATE SUBSCRIPTION", "DROP SUBSCRIPTION", "ALTER SUBSCRIPTION"};
+    case PROPERTY_GRAPH_ENTRY:
+      return {"CREATE PROPERTY GRAPH", "DROP PROPERTY GRAPH",
+              "ALTER PROPERTY GRAPH"};
     default:
       return {"CREATE", "DROP", "ALTER"};
   }
@@ -160,6 +163,8 @@ std::string_view AlterTag(const duckdb::AlterInfo& info) {
       return TagsOf(info.GetCatalogType(), false).alter;
     case ALTER_SUBSCRIPTION:
       return "ALTER SUBSCRIPTION";
+    case ALTER_PROPERTY_GRAPH:
+      return "ALTER PROPERTY GRAPH";
     case ALTER_OWNED:
       return info.Cast<duckdb::AlterOwnedInfo>().new_owner.empty()
                ? "DROP OWNED"

@@ -9,7 +9,7 @@ import RailroadSource from './diagram.js';
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-The `GRANT` statement has two forms. The first grants privileges on an object (a table, sequence, function, database, schema, type, foreign server, or foreign-data wrapper) to a role. The second grants membership in a role to another role, so the member inherits the role's privileges.
+The `GRANT` statement has two forms. The first grants privileges on an object (a table, sequence, property graph, function, database, schema, type, foreign server, or foreign-data wrapper) to a role. The second grants membership in a role to another role, so the member inherits the role's privileges.
 
 ## Examples
 
@@ -71,6 +71,7 @@ Granting to a role that does not exist is an error:
 |---|---|
 | `TABLE` (default) | `SELECT`, `INSERT`, `UPDATE`, `DELETE`, `TRUNCATE`, `REFERENCES`, `TRIGGER`, `MAINTAIN` |
 | `SEQUENCE` | `USAGE`, `SELECT`, `UPDATE` |
+| `PROPERTY GRAPH` | `SELECT` |
 | `FUNCTION` | `EXECUTE` |
 | `DATABASE` | `CREATE`, `CONNECT`, `TEMPORARY` |
 | `SCHEMA` | `CREATE`, `USAGE` |

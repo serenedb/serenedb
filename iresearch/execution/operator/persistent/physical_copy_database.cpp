@@ -7,6 +7,7 @@
 #include "iresearch/planner/parsed_data/bound_create_table_info.hpp"
 #include "iresearch/parser/parsed_data/create_schema_info.hpp"
 #include "iresearch/parser/parsed_data/create_macro_info.hpp"
+#include "iresearch/parser/parsed_data/create_property_graph_info.hpp"
 #include "iresearch/parser/parsed_data/create_table_info.hpp"
 #include "iresearch/parser/parsed_data/create_tokenizer_info.hpp"
 #include "iresearch/parser/parsed_data/create_type_info.hpp"
@@ -51,6 +52,9 @@ SourceResultType PhysicalCopyDatabase::GetDataInternal(ExecutionContext &context
 			break;
 		case CatalogType::TOKENIZER_ENTRY:
 			catalog.CreateTokenizer(context.client, create_info->Cast<CreateTokenizerInfo>());
+			break;
+		case CatalogType::PROPERTY_GRAPH_ENTRY:
+			catalog.CreatePropertyGraph(context.client, create_info->Cast<CreatePropertyGraphInfo>());
 			break;
 		case CatalogType::TABLE_ENTRY: {
 			auto binder = Binder::CreateBinder(context.client);

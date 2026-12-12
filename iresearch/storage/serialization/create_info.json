@@ -976,6 +976,42 @@
     }
   },
   {
+    "class": "CreatePropertyGraphInfo",
+    "base": "CreateInfo",
+    "enum": "PROPERTY_GRAPH_ENTRY",
+    "includes": [
+      "iresearch/parser/parsed_data/create_property_graph_info.hpp"
+    ],
+    "members": [
+      {
+        "id": 200,
+        "name": "name",
+        "serialize_property": "qualified_name.Name()",
+        "type": "Identifier"
+      },
+      {
+        "id": 201,
+        "name": "elements",
+        "type": "vector<PropertyGraphElement>"
+      },
+      {
+        "id": 202,
+        "name": "labels",
+        "type": "vector<PropertyGraphName>"
+      },
+      {
+        "id": 203,
+        "name": "properties",
+        "type": "vector<PropertyGraphName>"
+      }
+    ],
+    "methods": {
+      "SetName": [
+        "name"
+      ]
+    }
+  },
+  {
     "class": "SubscriptionRelation",
     "includes": [
       "iresearch/parser/parsed_data/create_subscription_info.hpp"

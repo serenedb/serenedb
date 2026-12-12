@@ -3,6 +3,8 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/function/function.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 BinderException::BinderException(const string &msg) : Exception(ExceptionType::BINDER, msg) {
@@ -13,19 +15,19 @@ BinderException::BinderException(const unordered_map<string, string> &extra_info
 }
 
 BinderException BinderException::ColumnNotFound(const Identifier &name, const vector<Identifier> &similar_bindings,
-                                                QueryErrorContext context) {
+                                                bool from_clause, QueryErrorContext context) {
 	auto extra_info = Exception::InitializeExtraInfo("COLUMN_NOT_FOUND", context.query_location);
 	string candidate_str = StringUtil::CandidatesMessage(IdentifiersToStrings(similar_bindings), "Candidate bindings");
 	extra_info["name"] = name.GetIdentifierName();
 	if (!similar_bindings.empty()) {
 		extra_info["candidates"] = StringUtil::Join(similar_bindings, ",");
-		return BinderException(extra_info, StringUtil::Format("Referenced column \"%s\" not found in FROM clause!%s",
-		                                                      name.GetIdentifierName(), candidate_str));
-	} else {
-		return BinderException(
-		    extra_info, StringUtil::Format("Referenced column \"%s\" was not found because the FROM clause is missing",
-		                                   name.GetIdentifierName()));
 	}
+	if (from_clause) {
+		return BinderException(extra_info, absl::StrCat("Referenced column \"", name.GetIdentifierName(),
+		                                                "\" not found in FROM clause!", candidate_str));
+	}
+	return BinderException(extra_info, absl::StrCat("Referenced column \"", name.GetIdentifierName(),
+	                                                "\" was not found because the FROM clause is missing"));
 }
 
 BinderException BinderException::NoMatchingFunction(const Identifier &catalog_name, const Identifier &schema_name,

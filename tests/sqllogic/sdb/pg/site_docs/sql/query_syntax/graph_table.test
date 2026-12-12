@@ -1,0 +1,138 @@
+# DOCS_TEST: example_001
+
+statement ok
+CREATE TABLE people (id INTEGER PRIMARY KEY, name TEXT, city TEXT);
+
+statement ok
+CREATE TABLE follows (
+    follower INTEGER REFERENCES people (id),
+    followee INTEGER REFERENCES people (id),
+    since DATE,
+    PRIMARY KEY (follower, followee)
+);
+
+statement ok
+INSERT INTO people VALUES (1, 'Ann', 'Berlin'), (2, 'Bob', 'Paris'), (3, 'Cid', 'Berlin'), (4, 'Dee', 'Rome');
+
+statement ok
+INSERT INTO follows VALUES
+    (1, 2, DATE '2024-01-10'),
+    (2, 1, DATE '2024-02-01'),
+    (2, 3, DATE '2024-03-15'),
+    (3, 4, DATE '2024-04-20'),
+    (4, 1, DATE '2024-05-05');
+
+statement ok
+CREATE PROPERTY GRAPH social
+    VERTEX TABLES (people)
+    EDGE TABLES (
+        follows
+            SOURCE KEY (follower) REFERENCES people (id)
+            DESTINATION KEY (followee) REFERENCES people (id)
+    );
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM GRAPH_TABLE (social
+    MATCH (a IS people WHERE a.name = 'Ann')-[f IS follows]->(b IS people)
+    COLUMNS (b.name AS followee, f.since)
+)
+ORDER BY followee;
+----
+followee	since
+Bob	2024-01-10
+
+# DOCS_TEST: example_002
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM GRAPH_TABLE (social
+    MATCH (a)-[]->(b)-[]->(c)
+    WHERE a.name = 'Ann' AND c.id <> a.id
+    COLUMNS (b.name AS via, c.name AS reached)
+)
+ORDER BY via, reached;
+----
+via	reached
+Bob	Cid
+
+# DOCS_TEST: example_003
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM GRAPH_TABLE (social
+    MATCH (a)-[]->(b)-[]->(a)
+    WHERE a.id < b.id
+    COLUMNS (a.name AS first, b.name AS second)
+)
+ORDER BY first, second;
+----
+first	second
+Ann	Bob
+
+# DOCS_TEST: example_004
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM GRAPH_TABLE (social
+    MATCH (a WHERE a.name = 'Bob')-[f]-(b)
+    COLUMNS (b.name AS neighbor, f.since)
+)
+ORDER BY neighbor;
+----
+neighbor	since
+Ann	2024-01-10
+Ann	2024-02-01
+Cid	2024-03-15
+
+# DOCS_TEST: example_005
+
+statement ok
+CREATE TABLE watchlist (name TEXT);
+
+statement ok
+INSERT INTO watchlist VALUES ('Bob'), ('Dee');
+
+# DOCS_TEST_BODY
+
+query
+SELECT w.name, g.follower
+FROM watchlist w,
+     GRAPH_TABLE (social
+         MATCH (a)-[]->(b WHERE b.name = w.name)
+         COLUMNS (a.name AS follower)
+     ) g
+ORDER BY w.name, g.follower;
+----
+name	follower
+Bob	Ann
+Dee	Cid
+
+# DOCS_TEST: example_006
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE VIEW berlin_follows AS
+SELECT *
+FROM GRAPH_TABLE (social
+    MATCH (a WHERE a.city = 'Berlin')-[f]->(b)
+    COLUMNS (a.name AS follower, b.name AS followee, f.since)
+);
+
+query
+SELECT *
+FROM berlin_follows
+ORDER BY follower, followee;
+----
+follower	followee	since
+Ann	Bob	2024-01-10
+Cid	Dee	2024-04-20

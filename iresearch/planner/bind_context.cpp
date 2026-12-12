@@ -79,6 +79,9 @@ vector<Identifier> BindContext::GetSimilarBindings(const Identifier &column_name
 	vector<pair<string, double>> scores;
 	for (auto &binding_ptr : bindings_list) {
 		auto &binding = *binding_ptr;
+		if (binding.IsHidden()) {
+			continue;
+		}
 		for (auto &name : binding.GetColumnNames()) {
 			double distance = StringUtil::SimilarityRating(name.GetIdentifierName(), column_name.GetIdentifierName());
 			// check if we need to qualify the column
@@ -288,7 +291,9 @@ vector<reference<Binding>> BindContext::GetBindings(const BindingAlias &alias, E
 		// alias not found in this BindContext
 		vector<string> candidates;
 		for (auto &binding : bindings_list) {
-			candidates.push_back(GetCandidateAlias(alias, binding->GetBindingAlias()));
+			if (!binding->IsHidden()) {
+				candidates.push_back(GetCandidateAlias(alias, binding->GetBindingAlias()));
+			}
 		}
 		auto main_alias = GetCandidateAlias(alias, alias);
 		string candidate_str =

@@ -1912,6 +1912,7 @@
 {11, "pg_get_object_address", 'f', "25 1009 1009", 3954},
 {11, "pg_get_partition_constraintdef", 'f', "26", 3408},
 {11, "pg_get_partkeydef", 'f', "26", 3352},
+{11, "pg_get_propgraphdef", 'f', "26", 6469},
 {11, "pg_get_publication_tables", 'f', "1009", 6119},
 {11, "pg_get_replica_identity_index", 'f', "2205", 6120},
 {11, "pg_get_replication_slots", 'f', "", 3781},

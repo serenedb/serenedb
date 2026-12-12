@@ -125,7 +125,7 @@ FROM pg_class c JOIN pg_type t ON t.oid = c.reltype
 WHERE c.oid >= 12000 AND c.oid < 16384;
 ----
 relations	row_type_elsewhere	array_type_elsewhere	first	last
-149	0	0	12000	12455
+159	0	0	12000	12485
 
 
 query
@@ -136,8 +136,8 @@ WHERE r.ev_class IN ('pg_roles'::regclass, 'information_schema.columns'::regclas
 ORDER BY r.oid;
 ----
 view	rule
-pg_roles	12458
-information_schema."columns"	12551
+pg_roles	12488
+information_schema."columns"	12581
 pg_stat_progress_create_table_as	16790
 
 
@@ -146,15 +146,15 @@ SELECT count(*) AS rules, count(DISTINCT oid) AS distinct_rules, min(oid) AS fir
 FROM pg_rewrite WHERE oid >= 12000 AND oid < 16384;
 ----
 rules	distinct_rules	first	last
-145	145	12458	12602
+155	155	12488	12642
 
 
 query
-SELECT (SELECT ev_class::regclass::text FROM pg_rewrite WHERE oid = 12458) AS sql_view,
-       (SELECT ev_class::regclass::text FROM pg_rewrite WHERE oid = 12551) AS native_view,
+SELECT (SELECT ev_class::regclass::text FROM pg_rewrite WHERE oid = 12488) AS sql_view,
+       (SELECT ev_class::regclass::text FROM pg_rewrite WHERE oid = 12581) AS native_view,
        (SELECT ev_class::regclass::text FROM pg_rewrite WHERE oid = 16790) AS sdb_view,
-       pg_describe_object('pg_rewrite'::regclass, 12551, 0) AS native_rule,
-       pg_get_ruledef(12458) LIKE 'CREATE RULE "_RETURN" AS%ON SELECT TO pg_catalog.pg_roles DO INSTEAD%' AS ruledef;
+       pg_describe_object('pg_rewrite'::regclass, 12581, 0) AS native_rule,
+       pg_get_ruledef(12488) LIKE 'CREATE RULE "_RETURN" AS%ON SELECT TO pg_catalog.pg_roles DO INSTEAD%' AS ruledef;
 ----
 sql_view	native_view	sdb_view	native_rule	ruledef
 pg_roles	information_schema."columns"	pg_stat_progress_create_table_as	rule _RETURN on view information_schema."columns"	t

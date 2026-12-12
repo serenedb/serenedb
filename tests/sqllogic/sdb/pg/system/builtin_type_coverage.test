@@ -86,7 +86,7 @@ FROM pg_type
 WHERE oid < 16384 AND typtype = 'c'
 ----
 row_types
-213
+228
 
 
 query

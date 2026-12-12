@@ -70,6 +70,12 @@ public:
 	//! Marks this binding as the NULL-producing side of an outer join
 	void SetNullExtended();
 	bool IsNullExtended() const;
+	void SetHidden() {
+		hidden = true;
+	}
+	bool IsHidden() const {
+		return hidden;
+	}
 
 	static BindingAlias GetAlias(const Identifier &explicit_alias, optional_ptr<StandardEntry> entry);
 
@@ -111,6 +117,7 @@ protected:
 	identifier_map_t<column_t> name_map;
 	//! Whether rows of this binding can be NULL-extended by an outer join
 	bool null_extended = false;
+	bool hidden = false;
 
 public:
 	RelationChecks checks;

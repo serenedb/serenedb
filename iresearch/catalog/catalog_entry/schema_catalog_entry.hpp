@@ -14,6 +14,7 @@
 #include "iresearch/catalog/schema_info.hpp"
 #include "iresearch/catalog/similar_catalog_entry.hpp"
 #include "iresearch/common/mutex.hpp"
+#include "iresearch/parser/parsed_data/create_property_graph_info.hpp"
 #include "iresearch/transaction/transaction.hpp"
 
 namespace duckdb {
@@ -111,6 +112,10 @@ public:
 	}
 	virtual optional_ptr<CatalogEntry> CreateTokenizer(CatalogTransaction transaction, CreateTokenizerInfo &info) {
 		throw NotImplementedException("Text search dictionaries are not supported in schema %s", name);
+	}
+	virtual optional_ptr<CatalogEntry> CreatePropertyGraph(CatalogTransaction transaction,
+	                                                       CreatePropertyGraphInfo &info) {
+		throw NotImplementedException("Property graphs are not supported in schema %s", name);
 	}
 	//! Create a table function within the given schema
 	virtual optional_ptr<CatalogEntry> CreateTableFunction(CatalogTransaction transaction,

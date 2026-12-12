@@ -30,6 +30,7 @@
 #include <iresearch/catalog/dependency.hpp>
 #include <iresearch/parser/constraints/list.hpp>
 #include <iresearch/parser/expression/columnref_expression.hpp>
+#include <iresearch/parser/expression/function_expression.hpp>
 #include <iresearch/parser/expression/star_expression.hpp>
 #include <iresearch/parser/expression/subquery_expression.hpp>
 #include <iresearch/parser/parsed_expression_iterator.hpp>
@@ -43,6 +44,7 @@
 #include "pg/catalog/tables/tables.h"
 #include "pg/catalog/utils/columns.h"
 #include "pg/catalog/utils/lookup.h"
+#include "pg/catalog/utils/property_graph.h"
 #include "pg/types/mapping.h"
 
 namespace sdb::pg {
@@ -322,7 +324,115 @@ class PgDepend final : public SystemTableScan<kPgDependSql> {
     }
   }
 
+  void Row(duckdb::PropertyGraphCatalogEntry& graph) {
+    Namespace(graph);
+    if (!Allows<"deptype">('n') && !Allows<"deptype">('a')) {
+      return;
+    }
+    std::vector<duckdb::CatalogEntry*> functions;
+    ScanSubjects(graph, [&](duckdb::CatalogEntry& object,
+                            const duckdb::DependencyDependentFlags&) {
+      if (object.type == duckdb::CatalogType::MACRO_ENTRY ||
+          object.type == duckdb::CatalogType::TABLE_MACRO_ENTRY) {
+        functions.push_back(&object);
+      }
+    });
+    for (const auto& label : graph.Labels()) {
+      Depend(kPgPropgraphLabelTable, label.oid, 0, kPgClassTable, graph.oid, 0,
+             'a');
+    }
+    for (const auto& property : graph.Properties()) {
+      Depend(kPgPropgraphPropertyTable, property.oid, 0, kPgClassTable,
+             graph.oid, 0, 'a');
+    }
+    for (const auto& element : graph.Elements()) {
+      GraphElement(graph, element, functions);
+    }
+  }
+
  private:
+  duckdb::optional_ptr<duckdb::CatalogEntry> ShownElementTable(
+    const duckdb::PropertyGraphElement& element) {
+    auto table = ElementTable(Context(), element);
+    return table && Shows(*table) ? table : nullptr;
+  }
+
+  void GraphColumns(duckdb::idx_t classid, duckdb::idx_t objid,
+                    duckdb::CatalogEntry& table,
+                    std::span<const int16_t> attnums) {
+    for (const auto attnum : attnums) {
+      Depend(classid, objid, 0, kPgClassTable, table.oid, attnum, 'n');
+    }
+  }
+
+  void GraphEndpoint(const duckdb::PropertyGraphCatalogEntry& graph,
+                     const duckdb::PropertyGraphElement& edge,
+                     duckdb::optional_ptr<duckdb::CatalogEntry> table,
+                     const duckdb::PropertyGraphEndpoint& endpoint) {
+    const auto* vertex = FindGraphElement(graph, endpoint.vertex);
+    if (!vertex) {
+      return;
+    }
+    Depend(kPgPropgraphElementTable, edge.oid, 0, kPgPropgraphElementTable,
+           vertex->oid, 0, 'n');
+    if (table) {
+      GraphColumns(kPgPropgraphElementTable, edge.oid, *table,
+                   ElementAttnums(Context(), *table, endpoint.key));
+    }
+    if (auto vertex_table = ShownElementTable(*vertex)) {
+      GraphColumns(
+        kPgPropgraphElementTable, edge.oid, *vertex_table,
+        ElementAttnums(Context(), *vertex_table, endpoint.references));
+    }
+  }
+
+  void GraphElement(const duckdb::PropertyGraphCatalogEntry& graph,
+                    const duckdb::PropertyGraphElement& element,
+                    std::span<duckdb::CatalogEntry* const> functions) {
+    Depend(kPgPropgraphElementTable, element.oid, 0, kPgClassTable, graph.oid,
+           0, 'a');
+    auto table = ShownElementTable(element);
+    if (table) {
+      Depend(kPgPropgraphElementTable, element.oid, 0, kPgClassTable,
+             table->oid, 0, 'n');
+      GraphColumns(kPgPropgraphElementTable, element.oid, *table,
+                   ElementAttnums(Context(), *table, element.key));
+    }
+    if (element.kind == duckdb::PropertyGraphElementKind::EDGE) {
+      GraphEndpoint(graph, element, table, element.source);
+      GraphEndpoint(graph, element, table, element.destination);
+    }
+    for (const auto& label : element.labels) {
+      Depend(kPgPropgraphElementLabelTable, label.oid, 0,
+             kPgPropgraphLabelTable, GraphNameOid(graph.Labels(), label.name),
+             0, 'a');
+      Depend(kPgPropgraphElementLabelTable, label.oid, 0,
+             kPgPropgraphElementTable, element.oid, 0, 'a');
+      for (const auto& property : label.properties) {
+        Depend(kPgPropgraphLabelPropertyTable, property.oid, 0,
+               kPgPropgraphPropertyTable,
+               GraphNameOid(graph.Properties(), property.name), 0, 'a');
+        Depend(kPgPropgraphLabelPropertyTable, property.oid, 0,
+               kPgPropgraphElementLabelTable, label.oid, 0, 'a');
+        if (table) {
+          GraphColumns(
+            kPgPropgraphLabelPropertyTable, property.oid, *table,
+            ExpressionColumns(Context(), *table, *property.expression));
+        }
+        duckdb::ParsedExpressionIterator::VisitExpression<
+          duckdb::FunctionExpression>(
+          *property.expression, [&](const duckdb::FunctionExpression& call) {
+            for (auto* function : functions) {
+              if (function->name == call.FunctionName()) {
+                Reference(kPgPropgraphLabelPropertyTable, property.oid,
+                          *function, 'n');
+              }
+            }
+          });
+      }
+    }
+  }
+
   void Depend(duckdb::idx_t classid, duckdb::idx_t objid, int32_t objsubid,
               duckdb::idx_t refclassid, duckdb::idx_t refobjid,
               int32_t refobjsubid, char deptype) {

@@ -1,0 +1,380 @@
+control substitution on
+
+statement ok
+DROP ROLE IF EXISTS gpriv_reader_${__DATABASE__};
+
+
+statement ok
+DROP ROLE IF EXISTS gpriv_maker_${__DATABASE__};
+
+
+statement ok
+CREATE ROLE gpriv_reader_${__DATABASE__};
+
+
+statement ok
+CREATE ROLE gpriv_maker_${__DATABASE__};
+
+
+statement ok
+CREATE SCHEMA gpriv_data;
+
+
+statement ok
+CREATE TABLE gpriv_data.people (id int PRIMARY KEY, name text, salary int);
+
+
+statement ok
+CREATE TABLE gpriv_data.knows (src int, dst int, since int, PRIMARY KEY (src, dst));
+
+
+statement ok
+INSERT INTO gpriv_data.people VALUES (1, 'ann', 100), (2, 'bob', 200), (3, 'cid', 300);
+
+
+statement ok
+INSERT INTO gpriv_data.knows VALUES (1, 2, 2020), (2, 3, 2021);
+
+
+statement ok
+CREATE PROPERTY GRAPH gpriv_g
+    VERTEX TABLES (gpriv_data.people)
+    EDGE TABLES (
+        gpriv_data.knows
+            SOURCE KEY (src) REFERENCES people (id)
+            DESTINATION KEY (dst) REFERENCES people (id)
+    );
+
+
+statement ok
+SET ROLE gpriv_reader_${__DATABASE__};
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (gpriv_g MATCH (p IS people) COLUMNS (p.name));
+----
+db error: ERROR: permission denied for property graph gpriv_g
+
+
+statement ok
+RESET ROLE;
+
+
+statement ok
+GRANT SELECT ON PROPERTY GRAPH gpriv_g TO gpriv_reader_${__DATABASE__};
+
+
+statement ok
+SET ROLE gpriv_reader_${__DATABASE__};
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (gpriv_g MATCH (p IS people) COLUMNS (p.name));
+----
+db error: ERROR: permission denied for table people
+
+
+statement ok
+RESET ROLE;
+
+
+statement ok
+GRANT SELECT (name) ON gpriv_data.people TO gpriv_reader_${__DATABASE__};
+
+
+statement ok
+SET ROLE gpriv_reader_${__DATABASE__};
+
+
+query
+SELECT * FROM GRAPH_TABLE (gpriv_g MATCH (p IS people) COLUMNS (p.name)) ORDER BY name;
+----
+name
+ann
+bob
+cid
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (gpriv_g MATCH (p IS people) COLUMNS (p.salary));
+----
+db error: ERROR: permission denied for table people
+
+
+query
+SELECT count(*) AS n FROM GRAPH_TABLE (gpriv_g MATCH (p IS people) COLUMNS (1 AS one));
+----
+n
+3
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (gpriv_g MATCH (a IS people)-[IS knows]->(b IS people) COLUMNS (a.name AS a, b.name AS b));
+----
+db error: ERROR: permission denied for table people
+
+
+statement ok
+RESET ROLE;
+
+
+statement ok
+GRANT SELECT (id) ON gpriv_data.people TO gpriv_reader_${__DATABASE__};
+
+
+statement ok
+GRANT SELECT (src, dst) ON gpriv_data.knows TO gpriv_reader_${__DATABASE__};
+
+
+statement ok
+SET ROLE gpriv_reader_${__DATABASE__};
+
+
+query
+SELECT * FROM GRAPH_TABLE (gpriv_g MATCH (a IS people)-[IS knows]->(b IS people) COLUMNS (a.name AS a, b.name AS b)) ORDER BY a;
+----
+a	b
+ann	bob
+bob	cid
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (gpriv_g MATCH (a IS people)-[k IS knows]->(b IS people) COLUMNS (k.since));
+----
+db error: ERROR: permission denied for table knows
+
+
+statement ok
+RESET ROLE;
+
+
+statement ok
+CREATE VIEW gpriv_names AS SELECT * FROM GRAPH_TABLE (gpriv_g MATCH (p IS people) COLUMNS (p.name));
+
+
+statement ok
+CREATE VIEW gpriv_salaries AS SELECT * FROM GRAPH_TABLE (gpriv_g MATCH (p IS people) COLUMNS (p.name, p.salary));
+
+
+statement ok
+CREATE VIEW gpriv_invoker WITH (security_invoker = true) AS SELECT * FROM GRAPH_TABLE (gpriv_g MATCH (p IS people) COLUMNS (p.name));
+
+
+statement ok
+GRANT SELECT ON gpriv_names, gpriv_salaries, gpriv_invoker TO gpriv_reader_${__DATABASE__};
+
+
+statement ok
+REVOKE SELECT ON PROPERTY GRAPH gpriv_g FROM gpriv_reader_${__DATABASE__};
+
+
+statement ok
+SET ROLE gpriv_reader_${__DATABASE__};
+
+
+query
+SELECT name FROM gpriv_names ORDER BY name;
+----
+name
+ann
+bob
+cid
+
+
+statement error
+SELECT * FROM gpriv_salaries;
+----
+db error: ERROR: permission denied for table people
+
+
+statement error
+SELECT * FROM gpriv_invoker;
+----
+db error: ERROR: permission denied for property graph gpriv_g
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (gpriv_g MATCH (p IS people) COLUMNS (p.name));
+----
+db error: ERROR: permission denied for property graph gpriv_g
+
+
+statement error
+DROP PROPERTY GRAPH gpriv_g;
+----
+db error: ERROR: must be owner of property graph gpriv_g
+
+
+statement error
+ALTER PROPERTY GRAPH gpriv_g RENAME TO gpriv_h;
+----
+db error: ERROR: must be owner of property graph gpriv_g
+
+
+statement ok
+RESET ROLE;
+
+
+statement error
+GRANT UPDATE ON PROPERTY GRAPH gpriv_g TO gpriv_reader_${__DATABASE__};
+----
+db error: ERROR: invalid privilege type UPDATE for property graph
+
+
+statement error
+GRANT SELECT ON TABLE gpriv_g TO gpriv_reader_${__DATABASE__};
+----
+db error: ERROR: "gpriv_g" is a property graph
+HINT: Use GRANT ... ON PROPERTY GRAPH instead.
+
+
+statement error
+REVOKE SELECT ON gpriv_g FROM gpriv_reader_${__DATABASE__};
+----
+db error: ERROR: "gpriv_g" is a property graph
+HINT: Use GRANT ... ON PROPERTY GRAPH instead.
+
+
+statement error
+GRANT SELECT ON PROPERTY GRAPH gpriv_data.people TO gpriv_reader_${__DATABASE__};
+----
+db error: ERROR: "people" is not a property graph
+
+
+statement ok
+GRANT ALL PRIVILEGES ON PROPERTY GRAPH gpriv_g TO gpriv_reader_${__DATABASE__};
+
+
+statement ok
+SET ROLE gpriv_reader_${__DATABASE__};
+
+
+query
+SELECT name FROM gpriv_invoker ORDER BY name;
+----
+name
+ann
+bob
+cid
+
+
+statement ok
+RESET ROLE;
+
+
+statement ok
+CREATE TYPE gpriv_mood AS ENUM ('sad', 'happy');
+
+
+statement ok
+CREATE SCHEMA gpriv_m AUTHORIZATION gpriv_maker_${__DATABASE__};
+
+
+statement ok
+GRANT USAGE ON SCHEMA gpriv_data TO gpriv_maker_${__DATABASE__};
+
+
+statement ok
+GRANT SELECT ON gpriv_data.people TO gpriv_maker_${__DATABASE__};
+
+
+statement ok
+SET ROLE gpriv_maker_${__DATABASE__};
+
+
+statement ok
+CREATE TABLE gpriv_m.feelings (id int PRIMARY KEY, mood gpriv_mood);
+
+
+statement ok
+CREATE TABLE gpriv_m.more (id int PRIMARY KEY, mood gpriv_mood);
+
+
+statement error
+CREATE PROPERTY GRAPH gpriv_m.theirs VERTEX TABLES (gpriv_data.people);
+----
+db error: ERROR: must be owner of table people
+
+
+statement ok
+RESET ROLE;
+
+
+statement ok
+REVOKE USAGE ON TYPE gpriv_mood FROM PUBLIC;
+
+
+statement ok
+SET ROLE gpriv_maker_${__DATABASE__};
+
+
+statement error
+CREATE PROPERTY GRAPH gpriv_m.moods VERTEX TABLES (gpriv_m.feelings);
+----
+db error: ERROR: permission denied for type gpriv_mood
+
+
+statement ok
+RESET ROLE;
+
+
+statement ok
+GRANT USAGE ON TYPE gpriv_mood TO gpriv_maker_${__DATABASE__};
+
+
+statement ok
+SET ROLE gpriv_maker_${__DATABASE__};
+
+
+statement ok
+CREATE PROPERTY GRAPH gpriv_m.moods VERTEX TABLES (gpriv_m.feelings);
+
+
+statement ok
+RESET ROLE;
+
+
+statement ok
+REVOKE USAGE ON TYPE gpriv_mood FROM gpriv_maker_${__DATABASE__};
+
+
+statement ok
+SET ROLE gpriv_maker_${__DATABASE__};
+
+
+statement ok
+ALTER PROPERTY GRAPH gpriv_m.moods ADD VERTEX TABLES (gpriv_m.more);
+
+
+statement error
+ALTER PROPERTY GRAPH gpriv_m.moods ALTER VERTEX TABLE more ADD LABEL extra PROPERTIES (mood AS other_mood);
+----
+db error: ERROR: permission denied for type gpriv_mood
+
+
+statement ok
+RESET ROLE;
+
+
+statement ok
+DROP SCHEMA gpriv_m CASCADE;
+
+
+statement ok
+DROP VIEW gpriv_names, gpriv_salaries, gpriv_invoker;
+
+
+statement ok
+DROP PROPERTY GRAPH gpriv_g;
+
+
+statement ok
+DROP SCHEMA gpriv_data CASCADE;
+
+
+statement ok
+DROP TYPE gpriv_mood;
+
+
+statement ok
+DROP ROLE gpriv_reader_${__DATABASE__}, gpriv_maker_${__DATABASE__};

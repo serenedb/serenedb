@@ -45,6 +45,8 @@
 #include <iresearch/parser/keyword_helper.hpp>
 #include <iresearch/parser/query_node/select_node.hpp>
 #include <iresearch/parser/query_node/set_operation_node.hpp>
+#include <iresearch/utils/pg/errcodes.hpp>
+#include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/static_strings.hpp>
 #include <optional>
 #include <span>
@@ -61,6 +63,7 @@
 #include "pg/catalog/functions/pg_catalog/regproc.h"
 #include "pg/catalog/utils/columns.h"
 #include "pg/catalog/utils/lookup.h"
+#include "pg/catalog/utils/property_graph.h"
 #include "pg/sql_utils.h"
 #include "pg/types/logical.h"
 #include "pg/types/mapping.h"
@@ -210,6 +213,30 @@ Definition ViewDefinition(const Session& session, int64_t oid) {
     return std::nullopt;
   }
   return absl::StrCat(ViewQuery(session, *view), ";");
+}
+
+Definition PropertyGraphDefinition(const Session& session, int64_t oid) {
+  const auto relation = RelationByOid(session, static_cast<uint64_t>(oid));
+  if (!relation) {
+    return std::nullopt;
+  }
+  if (!relation->entry ||
+      relation->entry->type != duckdb::CatalogType::PROPERTY_GRAPH_ENTRY) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+                    ERR_MSG("\"", NameOf(*session.transaction, *relation).name,
+                            "\" is not a property graph"));
+  }
+  const auto& graph =
+    relation->entry->Cast<duckdb::PropertyGraphCatalogEntry>();
+  auto result =
+    absl::StrCat("CREATE PROPERTY GRAPH ", RelationName(session, graph, true));
+  duckdb::AppendPropertyGraphElements(
+    result, graph.Elements(), [&](const duckdb::PropertyGraphElement& element) {
+      const auto table = ElementTable(*session.context, element);
+      return table ? RelationName(session, *table, false)
+                   : element.table.ToString();
+    });
+  return result;
 }
 
 Definition RuleDefinition(const Session& session, int64_t rule_oid,
@@ -790,6 +817,10 @@ void RegisterRuleutilsFunctions(duckdb::ExtensionLoader& loader) {
          return ViewDefinition(session, view);
        })},
      viewdef_by_name, viewdef_by_name_pretty});
+  RegisterScalar(loader, pg_catalog, "pg_get_propgraphdef", stability,
+                 InitSession,
+                 {duckdb::ScalarFunction{
+                   {oid}, text, OidFunction(PropertyGraphDefinition)}});
   RegisterScalar(
     loader, pg_catalog, "pg_get_ruledef", stability, InitSession,
     {duckdb::ScalarFunction{

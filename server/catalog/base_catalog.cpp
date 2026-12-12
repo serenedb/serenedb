@@ -69,6 +69,8 @@ int EntryErrcode(duckdb::CatalogType type, bool exists) {
     case INDEX_ENTRY:
     case SEQUENCE_ENTRY:
       return exists ? ERRCODE_DUPLICATE_TABLE : ERRCODE_UNDEFINED_TABLE;
+    case PROPERTY_GRAPH_ENTRY:
+      return exists ? ERRCODE_DUPLICATE_TABLE : ERRCODE_UNDEFINED_OBJECT;
     case SCHEMA_ENTRY:
       return exists ? ERRCODE_DUPLICATE_SCHEMA : ERRCODE_UNDEFINED_SCHEMA;
     case DATABASE_ENTRY:
@@ -101,9 +103,12 @@ std::shared_ptr<DependentIndex> SharedDependents(duckdb::AttachedDatabase& db) {
 
 void ThrowEntryExists(duckdb::CatalogType type,
                       const duckdb::Identifier& name) {
-  THROW_SQL_ERROR(ERR_CODE(EntryErrcode(type, true)),
-                  ERR_MSG(duckdb::CatalogTypeToNoun(type), " \"",
-                          name.GetIdentifierName(), "\" already exists"));
+  THROW_SQL_ERROR(
+    ERR_CODE(EntryErrcode(type, true)),
+    ERR_MSG(type == duckdb::CatalogType::PROPERTY_GRAPH_ENTRY
+              ? std::string{"relation"}
+              : duckdb::CatalogTypeToNoun(type),
+            " \"", name.GetIdentifierName(), "\" already exists"));
 }
 
 void ThrowMissingEntry(duckdb::CatalogType type,
@@ -593,6 +598,10 @@ void BaseCatalog::ReplayCreate(duckdb::ClientContext& context,
       return;
     case duckdb::CatalogType::JOB_ENTRY:
       CreateJob(context, info->Cast<duckdb::CreateJobInfo>());
+      return;
+    case duckdb::CatalogType::PROPERTY_GRAPH_ENTRY:
+      CreatePropertyGraph(context,
+                          info->Cast<duckdb::CreatePropertyGraphInfo>());
       return;
     default:
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),

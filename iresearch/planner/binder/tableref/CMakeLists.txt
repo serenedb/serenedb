@@ -6,6 +6,7 @@ add_library_unity(
   bind_emptytableref.cpp
   bind_expressionlistref.cpp
   bind_column_data_ref.cpp
+  bind_graph_table_ref.cpp
   bind_joinref.cpp
   bind_match_recognize_ref.cpp
   bind_pivot.cpp

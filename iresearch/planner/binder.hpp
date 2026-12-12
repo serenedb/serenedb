@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "iresearch/catalog/catalog_entry/property_graph_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/role_entry.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/catalog/permissions.hpp"
@@ -22,11 +23,13 @@
 #include "iresearch/common/unordered_map.hpp"
 #include "iresearch/common/unordered_set.hpp"
 #include "iresearch/parser/column_definition.hpp"
+#include "iresearch/parser/parsed_data/alter_property_graph_info.hpp"
 #include "iresearch/parser/parsed_data/alter_table_info.hpp"
 #include "iresearch/parser/parsed_data/create_role_info.hpp"
 #include "iresearch/parser/parsed_data/create_table_info.hpp"
 #include "iresearch/parser/parsed_data/drop_info.hpp"
 #include "iresearch/parser/role_spec.hpp"
+#include "iresearch/parser/tableref/graph_table_ref.hpp"
 #include "iresearch/parser/tableref/match_recognize_ref.hpp"
 #include "iresearch/parser/qualified_name.hpp"
 #include "iresearch/parser/qualified_name_set.hpp"
@@ -398,6 +401,11 @@ public:
 
 	void SetCatalogLookupCallback(catalog_entry_callback_t callback);
 	void BindCreateViewInfo(CreateViewInfo &base);
+	void BindPropertyGraphDefinition(CreatePropertyGraphInfo &info, idx_t resolved,
+	                                 optional_ptr<const PropertyGraphCatalogEntry> previous);
+	void BindAlterPropertyGraph(AlterPropertyGraphInfo &info, PropertyGraphCatalogEntry &entry);
+	void RequirePropertyGraphCatalog(CreatePropertyGraphInfo &info, Catalog &catalog);
+	void RebindPropertyGraph(CreatePropertyGraphInfo &info, PropertyGraphCatalogEntry &entry);
 	static void BindView(ClientContext &context, const RoleAccess &lookups, const SelectStatement &stmt,
 	                     const Identifier &catalog_name, const Identifier &schema_name,
 	                     optional_ptr<LogicalDependencyList> dependencies, optional_ptr<vector<NameBinding>> resolved,
@@ -759,6 +767,7 @@ private:
 	BoundStatement Bind(BoundRefWrapper &ref);
 	BoundStatement Bind(JoinRef &ref);
 	BoundStatement Bind(MatchRecognizeRef &ref);
+	BoundStatement Bind(GraphTableRef &ref);
 	//! Rewrites a NEAREST BY join into a lateral join over a top-k subquery and binds the result
 	BoundStatement BindNearestJoin(JoinRef &ref);
 	BoundStatement Bind(SubqueryRef &ref);

@@ -2048,5 +2048,218 @@
       }
     ],
     "pointer_type": "none"
+  },
+  {
+    "class": "GraphElementPattern",
+    "includes": [
+      "iresearch/parser/tableref/graph_table_ref.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "kind",
+        "type": "GraphElementPatternKind"
+      },
+      {
+        "id": 101,
+        "name": "variable",
+        "type": "Identifier"
+      },
+      {
+        "id": 102,
+        "name": "labels",
+        "type": "vector<Identifier>"
+      },
+      {
+        "id": 103,
+        "name": "where_clause",
+        "type": "ParsedExpression*"
+      },
+      {
+        "id": 104,
+        "name": "min_count",
+        "type": "optional_idx"
+      },
+      {
+        "id": 105,
+        "name": "max_count",
+        "type": "optional_idx"
+      },
+      {
+        "id": 106,
+        "name": "path",
+        "type": "vector<GraphElementPattern>"
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "GraphPathPattern",
+    "includes": [
+      "iresearch/parser/tableref/graph_table_ref.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "elements",
+        "type": "vector<GraphElementPattern>"
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "PropertyGraphProperty",
+    "includes": [
+      "iresearch/parser/parsed_data/create_property_graph_info.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "name",
+        "type": "Identifier"
+      },
+      {
+        "id": 101,
+        "name": "expression",
+        "type": "ParsedExpression*"
+      },
+      {
+        "id": 102,
+        "name": "type",
+        "type": "LogicalType"
+      },
+      {
+        "id": 103,
+        "name": "oid",
+        "type": "idx_t",
+        "default": 0
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "PropertyGraphLabel",
+    "includes": [
+      "iresearch/parser/parsed_data/create_property_graph_info.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "name",
+        "type": "Identifier"
+      },
+      {
+        "id": 101,
+        "name": "all_columns",
+        "type": "bool",
+        "default": "true"
+      },
+      {
+        "id": 102,
+        "name": "properties",
+        "type": "vector<PropertyGraphProperty>"
+      },
+      {
+        "id": 103,
+        "name": "oid",
+        "type": "idx_t",
+        "default": 0
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "PropertyGraphEndpoint",
+    "includes": [
+      "iresearch/parser/parsed_data/create_property_graph_info.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "vertex",
+        "type": "Identifier"
+      },
+      {
+        "id": 101,
+        "name": "key",
+        "type": "vector<Identifier>"
+      },
+      {
+        "id": 102,
+        "name": "references",
+        "type": "vector<Identifier>"
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "PropertyGraphElement",
+    "includes": [
+      "iresearch/parser/parsed_data/create_property_graph_info.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "kind",
+        "type": "PropertyGraphElementKind"
+      },
+      {
+        "id": 101,
+        "name": "table",
+        "type": "QualifiedName"
+      },
+      {
+        "id": 102,
+        "name": "alias",
+        "type": "Identifier"
+      },
+      {
+        "id": 103,
+        "name": "key",
+        "type": "vector<Identifier>"
+      },
+      {
+        "id": 104,
+        "name": "source",
+        "type": "PropertyGraphEndpoint"
+      },
+      {
+        "id": 105,
+        "name": "destination",
+        "type": "PropertyGraphEndpoint"
+      },
+      {
+        "id": 106,
+        "name": "labels",
+        "type": "vector<PropertyGraphLabel>"
+      },
+      {
+        "id": 107,
+        "name": "oid",
+        "type": "idx_t",
+        "default": 0
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "PropertyGraphName",
+    "includes": [
+      "iresearch/parser/parsed_data/create_property_graph_info.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "name",
+        "type": "Identifier"
+      },
+      {
+        "id": 101,
+        "name": "oid",
+        "type": "idx_t",
+        "default": 0
+      }
+    ],
+    "pointer_type": "none"
   }
 ]

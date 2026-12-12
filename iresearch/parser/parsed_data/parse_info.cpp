@@ -52,6 +52,8 @@ string ParseInfo::TypeToString(CatalogType type) {
 		return "SUBSCRIPTION";
 	case CatalogType::FOREIGN_DATA_WRAPPER_ENTRY:
 		return "FOREIGN DATA WRAPPER";
+	case CatalogType::PROPERTY_GRAPH_ENTRY:
+		return "PROPERTY GRAPH";
 	default:
 		throw InternalException("ParseInfo::TypeToString for CatalogType with type: %s not implemented",
 		                        magic_enum::enum_name(type));

@@ -239,8 +239,7 @@ The resulting table has the following columns:
 | `root`    | `TEXT` (Virtual)   | The `path` parameter                        |
 | `rowid`   | `BIGINT` (Virtual) | The row identifier                          |
 
-These functions are analogous to [SQLite's functions with the same name](https://www.sqlite.org/json1.html#jeach).
-Note that, because the `json_each` and `json_tree` functions refer to previous subqueries in the same FROM clause, they are [_lateral joins_](../../sql/query_syntax/from_and_join/index.md#lateral-joins).
+These functions are analogous to [SQLite's functions with the same name](https://www.sqlite.org/json1.html#jeach). Note that, because the `json_each` and `json_tree` functions refer to previous subqueries in the same FROM clause, they are [_lateral joins_](../../reference/sql/select/joins.md#lateral-joins).
 
 Examples:
 

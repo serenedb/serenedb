@@ -21,7 +21,7 @@ import SqlLogicTest from "@site/src/components/SqlLogicTest";
 | [`list1 <=> list2`](#list_cosine_distancelist1-list2)                                         | Alias for `list_cosine_distance`.                                                                                                                                                                                                                                                                                                          |
 | [`list1 <@ list2`](#list_has_alllist1-list2)                                                  | Alias for `list_has_all`.                                                                                                                                                                                                                                                                                                                  |
 | [`list1 @> list2`](#list_has_alllist1-list2)                                                  | Alias for `list_has_all`.                                                                                                                                                                                                                                                                                                                  |
-| <a href="#arg1--arg2"><code>arg1 &#124;&#124; arg2</code></a>                                 | Concatenates two strings, lists, or blobs. A `NULL` string or blob makes the result `NULL`; a `NULL` list counts as an empty one, so a list result is `NULL` only when every input is `NULL`. See also [`concat(arg1, arg2, ...)`](../../sql/functions/text.md#concatvalue-) and [`list_concat(list1, list2, ...)`](../../sql/functions/list.md#list_concatlist_1--list_n).                                                                               |
+| <a href="#arg1--arg2"><code>arg1 &#124;&#124; arg2</code></a>                                 | Concatenates two strings, lists, or blobs. A `NULL` string or blob makes the result `NULL`; a `NULL` list counts as an empty one, so a list result is `NULL` only when every input is `NULL`. See also [`concat(arg1, arg2, ...)`](../../reference/sql/functions/text.md#concatvalue-) and [`list_concat(list1, list2, ...)`](../../sql/functions/list.md#list_concatlist_1--list_n).                                                                               |
 | [`aggregate(list, function_name, ...)`](#list_aggregatelist-function_name-)                   | Alias for `list_aggregate`.                                                                                                                                                                                                                                                                                                                |
 | [`apply(list, lambda(x))`](#list_transformlist-lambdax)                                       | Alias for `list_transform`.                                                                                                                                                                                                                                                                                                                |
 | [`array_aggr(list, function_name, ...)`](#list_aggregatelist-function_name-)                  | Alias for `list_aggregate`.                                                                                                                                                                                                                                                                                                                |
@@ -73,77 +73,77 @@ import SqlLogicTest from "@site/src/components/SqlLogicTest";
 | [`length(list)`](#lengthlist)                                                                 | Returns the length of the `list`.                                                                                                                                                                                                                                                                                                          |
 | [`list_aggr(list, function_name, ...)`](#list_aggregatelist-function_name-)                   | Alias for `list_aggregate`.                                                                                                                                                                                                                                                                                                                |
 | [`list_aggregate(list, function_name, ...)`](#list_aggregatelist-function_name-)              | Executes the aggregate function `function_name` on the elements of `list`. See the [List Aggregates](#list-aggregates) section for more details.                                                                                                                                                                                           |
-| [`list_any_value(list)`](#list_any_valuelist)                                                 | Applies aggregate function [`any_value`](../../sql/functions/aggregates/index.md#general-aggregate-functions) to the `list`.                                                                                                                                                                                                               |
+| [`list_any_value(list)`](#list_any_valuelist)                                                 | Applies aggregate function [`any_value`](../../reference/sql/functions/aggregates.md#general-aggregate-functions) to the `list`.                                                                                                                                                                                                               |
 | [`list_append(list, element)`](#list_appendlist-element)                                      | Appends `element` to `list`.                                                                                                                                                                                                                                                                                                               |
 | [`list_apply(list, lambda(x))`](#list_transformlist-lambdax)                                  | Alias for `list_transform`.                                                                                                                                                                                                                                                                                                                |
-| [`list_approx_count_distinct(list)`](#list_approx_count_distinctlist)                         | Applies aggregate function [`approx_count_distinct`](../../sql/functions/aggregates/index.md#general-aggregate-functions) to the `list`.                                                                                                                                                                                                   |
-| [`list_avg(list)`](#list_avglist)                                                             | Applies aggregate function [`avg`](../../sql/functions/aggregates/index.md#general-aggregate-functions) to the `list`.                                                                                                                                                                                                                     |
-| [`list_bit_and(list)`](#list_bit_andlist)                                                     | Applies aggregate function [`bit_and`](../../sql/functions/aggregates/index.md#general-aggregate-functions) to the `list`.                                                                                                                                                                                                                 |
-| [`list_bit_or(list)`](#list_bit_orlist)                                                       | Applies aggregate function [`bit_or`](../../sql/functions/aggregates/index.md#general-aggregate-functions) to the `list`.                                                                                                                                                                                                                  |
-| [`list_bit_xor(list)`](#list_bit_xorlist)                                                     | Applies aggregate function [`bit_xor`](../../sql/functions/aggregates/index.md#general-aggregate-functions) to the `list`.                                                                                                                                                                                                                 |
-| [`list_bool_and(list)`](#list_bool_andlist)                                                   | Applies aggregate function [`bool_and`](../../sql/functions/aggregates/index.md#general-aggregate-functions) to the `list`.                                                                                                                                                                                                                |
-| [`list_bool_or(list)`](#list_bool_orlist)                                                     | Applies aggregate function [`bool_or`](../../sql/functions/aggregates/index.md#general-aggregate-functions) to the `list`.                                                                                                                                                                                                                 |
+| [`list_approx_count_distinct(list)`](#list_approx_count_distinctlist)                         | Applies aggregate function [`approx_count_distinct`](../../reference/sql/functions/aggregates.md#general-aggregate-functions) to the `list`.                                                                                                                                                                                                   |
+| [`list_avg(list)`](#list_avglist)                                                             | Applies aggregate function [`avg`](../../reference/sql/functions/aggregates.md#general-aggregate-functions) to the `list`.                                                                                                                                                                                                                     |
+| [`list_bit_and(list)`](#list_bit_andlist)                                                     | Applies aggregate function [`bit_and`](../../reference/sql/functions/aggregates.md#general-aggregate-functions) to the `list`.                                                                                                                                                                                                                 |
+| [`list_bit_or(list)`](#list_bit_orlist)                                                       | Applies aggregate function [`bit_or`](../../reference/sql/functions/aggregates.md#general-aggregate-functions) to the `list`.                                                                                                                                                                                                                  |
+| [`list_bit_xor(list)`](#list_bit_xorlist)                                                     | Applies aggregate function [`bit_xor`](../../reference/sql/functions/aggregates.md#general-aggregate-functions) to the `list`.                                                                                                                                                                                                                 |
+| [`list_bool_and(list)`](#list_bool_andlist)                                                   | Applies aggregate function [`bool_and`](../../reference/sql/functions/aggregates.md#general-aggregate-functions) to the `list`.                                                                                                                                                                                                                |
+| [`list_bool_or(list)`](#list_bool_orlist)                                                     | Applies aggregate function [`bool_or`](../../reference/sql/functions/aggregates.md#general-aggregate-functions) to the `list`.                                                                                                                                                                                                                 |
 | [`list_cat(list_1, ..., list_n)`](#list_concatlist_1--list_n)                                 | Alias for `list_concat`.                                                                                                                                                                                                                                                                                                                   |
 | [`list_concat(list_1, ..., list_n)`](#list_concatlist_1--list_n)                              | Concatenates lists. `NULL` inputs are skipped. See also <a href="#arg1--arg2">operator <code>&#124;&#124;</code></a>.                                                                                                                                                                                                                      |
 | [`list_contains(list, element)`](#list_containslist-element)                                  | Returns true if the list contains the element.                                                                                                                                                                                                                                                                                             |
 | [`list_cosine_distance(list1, list2)`](#list_cosine_distancelist1-list2)                      | Computes the cosine distance between two same-sized lists.                                                                                                                                                                                                                                                                                 |
 | [`list_cosine_similarity(list1, list2)`](#list_cosine_similaritylist1-list2)                  | Computes the cosine similarity between two same-sized lists.                                                                                                                                                                                                                                                                               |
-| [`list_count(list)`](#list_countlist)                                                         | Applies aggregate function [`count`](../../sql/functions/aggregates/index.md#general-aggregate-functions) to the `list`.                                                                                                                                                                                                                   |
+| [`list_count(list)`](#list_countlist)                                                         | Applies aggregate function [`count`](../../reference/sql/functions/aggregates.md#general-aggregate-functions) to the `list`.                                                                                                                                                                                                                   |
 | [`list_distance(list1, list2)`](#list_distancelist1-list2)                                    | Calculates the Euclidean distance between two points with coordinates given in two inputs lists of equal length.                                                                                                                                                                                                                           |
 | [`list_distinct(list)`](#list_distinctlist)                                                   | Removes all duplicates and `NULL` values from a list. Does not preserve the original order.                                                                                                                                                                                                                                                |
 | [`list_dot_product(list1, list2)`](#list_inner_productlist1-list2)                            | Alias for `list_inner_product`.                                                                                                                                                                                                                                                                                                            |
 | [`list_element(list, index)`](#list_extractlist-index)                                        | Alias for `list_extract`.                                                                                                                                                                                                                                                                                                                  |
-| [`list_entropy(list)`](#list_entropylist)                                                     | Applies aggregate function [`entropy`](../../sql/functions/aggregates/index.md#general-aggregate-functions) to the `list`.                                                                                                                                                                                                                 |
+| [`list_entropy(list)`](#list_entropylist)                                                     | Applies aggregate function [`entropy`](../../reference/sql/functions/aggregates.md#general-aggregate-functions) to the `list`.                                                                                                                                                                                                                 |
 | [`list_extract(list, index)`](#list_extractlist-index)                                        | Extract the `index`th (1-based) value from the list.                                                                                                                                                                                                                                                                                       |
 | [`list_filter(list, lambda(x))`](#list_filterlist-lambdax)                                    | Constructs a list from those elements of the input `list` for which the `lambda` function returns `true`. SereneDB must be able to cast the `lambda` function's return type to `BOOL`. The return type of `list_filter` is the same as the input list's. See [`list_filter` examples](../../sql/functions/lambda.md#list_filter-examples). |
-| [`list_first(list)`](#list_firstlist)                                                         | Applies aggregate function [`first`](../../sql/functions/aggregates/index.md#general-aggregate-functions) to the `list`.                                                                                                                                                                                                                   |
+| [`list_first(list)`](#list_firstlist)                                                         | Applies aggregate function [`first`](../../reference/sql/functions/aggregates.md#general-aggregate-functions) to the `list`.                                                                                                                                                                                                                   |
 | [`list_grade_up(list[, col1][, col2])`](#list_grade_uplist-col1-col2)                         | Works like [`list_sort`](#list_sortlist-col1-col2), but the results are the indexes that correspond to the position in the original list instead of the actual values.                                                                                                                                                                     |
 | [`list_has(list, element)`](#list_containslist-element)                                       | Alias for `list_contains`.                                                                                                                                                                                                                                                                                                                 |
 | [`list_has_all(list1, list2)`](#list_has_alllist1-list2)                                      | Returns true if all elements of list2 are in list1. NULLs are ignored.                                                                                                                                                                                                                                                                     |
 | [`list_has_any(list1, list2)`](#list_has_anylist1-list2)                                      | Returns true if the lists have any element in common. NULLs are ignored.                                                                                                                                                                                                                                                                   |
-| [`list_histogram(list)`](#list_histogramlist)                                                 | Applies aggregate function [`histogram`](../../sql/functions/aggregates/index.md#general-aggregate-functions) to the `list`.                                                                                                                                                                                                               |
+| [`list_histogram(list)`](#list_histogramlist)                                                 | Applies aggregate function [`histogram`](../../reference/sql/functions/aggregates.md#general-aggregate-functions) to the `list`.                                                                                                                                                                                                               |
 | [`list_indexof(list, element)`](#list_positionlist-element)                                   | Alias for `list_position`.                                                                                                                                                                                                                                                                                                                 |
 | [`list_inner_product(list1, list2)`](#list_inner_productlist1-list2)                          | Computes the inner product between two same-sized lists.                                                                                                                                                                                                                                                                                   |
 | [`list_intersect(list1, list2)`](#list_intersectlist1-list2)                                  | Returns a list of all the elements that exist in both `list1` and `list2`, without duplicates.                                                                                                                                                                                                                                             |
-| [`list_kurtosis(list)`](#list_kurtosislist)                                                   | Applies aggregate function [`kurtosis`](../../sql/functions/aggregates/index.md#general-aggregate-functions) to the `list`.                                                                                                                                                                                                                |
-| [`list_kurtosis_pop(list)`](#list_kurtosis_poplist)                                           | Applies aggregate function [`kurtosis_pop`](../../sql/functions/aggregates/index.md#general-aggregate-functions) to the `list`.                                                                                                                                                                                                            |
-| [`list_last(list)`](#list_lastlist)                                                           | Applies aggregate function [`last`](../../sql/functions/aggregates/index.md#general-aggregate-functions) to the `list`.                                                                                                                                                                                                                    |
-| [`list_mad(list)`](#list_madlist)                                                             | Applies aggregate function [`mad`](../../sql/functions/aggregates/index.md#general-aggregate-functions) to the `list`.                                                                                                                                                                                                                     |
-| [`list_max(list)`](#list_maxlist)                                                             | Applies aggregate function [`max`](../../sql/functions/aggregates/index.md#general-aggregate-functions) to the `list`.                                                                                                                                                                                                                     |
-| [`list_median(list)`](#list_medianlist)                                                       | Applies aggregate function [`median`](../../sql/functions/aggregates/index.md#general-aggregate-functions) to the `list`.                                                                                                                                                                                                                  |
-| [`list_min(list)`](#list_minlist)                                                             | Applies aggregate function [`min`](../../sql/functions/aggregates/index.md#general-aggregate-functions) to the `list`.                                                                                                                                                                                                                     |
-| [`list_mode(list)`](#list_modelist)                                                           | Applies aggregate function [`mode`](../../sql/functions/aggregates/index.md#general-aggregate-functions) to the `list`.                                                                                                                                                                                                                    |
+| [`list_kurtosis(list)`](#list_kurtosislist)                                                   | Applies aggregate function [`kurtosis`](../../reference/sql/functions/aggregates.md#general-aggregate-functions) to the `list`.                                                                                                                                                                                                                |
+| [`list_kurtosis_pop(list)`](#list_kurtosis_poplist)                                           | Applies aggregate function [`kurtosis_pop`](../../reference/sql/functions/aggregates.md#general-aggregate-functions) to the `list`.                                                                                                                                                                                                            |
+| [`list_last(list)`](#list_lastlist)                                                           | Applies aggregate function [`last`](../../reference/sql/functions/aggregates.md#general-aggregate-functions) to the `list`.                                                                                                                                                                                                                    |
+| [`list_mad(list)`](#list_madlist)                                                             | Applies aggregate function [`mad`](../../reference/sql/functions/aggregates.md#general-aggregate-functions) to the `list`.                                                                                                                                                                                                                     |
+| [`list_max(list)`](#list_maxlist)                                                             | Applies aggregate function [`max`](../../reference/sql/functions/aggregates.md#general-aggregate-functions) to the `list`.                                                                                                                                                                                                                     |
+| [`list_median(list)`](#list_medianlist)                                                       | Applies aggregate function [`median`](../../reference/sql/functions/aggregates.md#general-aggregate-functions) to the `list`.                                                                                                                                                                                                                  |
+| [`list_min(list)`](#list_minlist)                                                             | Applies aggregate function [`min`](../../reference/sql/functions/aggregates.md#general-aggregate-functions) to the `list`.                                                                                                                                                                                                                     |
+| [`list_mode(list)`](#list_modelist)                                                           | Applies aggregate function [`mode`](../../reference/sql/functions/aggregates.md#general-aggregate-functions) to the `list`.                                                                                                                                                                                                                    |
 | [`list_negative_dot_product(list1, list2)`](#list_negative_inner_productlist1-list2)          | Alias for `list_negative_inner_product`.                                                                                                                                                                                                                                                                                                   |
 | [`list_negative_inner_product(list1, list2)`](#list_negative_inner_productlist1-list2)        | Computes the negative inner product between two same-sized lists.                                                                                                                                                                                                                                                                          |
 | [`list_pack(arg, ...)`](#list_valuearg-)                                                      | Alias for `list_value`.                                                                                                                                                                                                                                                                                                                    |
 | [`list_position(list, element)`](#list_positionlist-element)                                  | Returns the index of the `element` if the `list` contains the `element`. If the `element` is not found, it returns `NULL`.                                                                                                                                                                                                                 |
 | [`list_prepend(element, list)`](#list_prependelement-list)                                    | Prepends `element` to `list`.                                                                                                                                                                                                                                                                                                              |
-| [`list_product(list)`](#list_productlist)                                                     | Applies aggregate function [`product`](../../sql/functions/aggregates/index.md#general-aggregate-functions) to the `list`.                                                                                                                                                                                                                 |
+| [`list_product(list)`](#list_productlist)                                                     | Applies aggregate function [`product`](../../reference/sql/functions/aggregates.md#general-aggregate-functions) to the `list`.                                                                                                                                                                                                                 |
 | [`list_reduce(list, lambda(x,y)[, initial_value])`](#list_reducelist-lambdaxy-initial_value)  | Reduces all elements of the input `list` into a single scalar value by executing the `lambda` function on a running result and the next list element. The `lambda` function has an optional `initial_value` argument. See [`list_reduce` examples](../../sql/functions/lambda.md#list_reduce-examples).                                    |
 | [`list_resize(list, size[[, value]])`](#list_resizelist-size-value)                           | Resizes the `list` to contain `size` elements. Initializes new elements with `value` or `NULL` if `value` is not set.                                                                                                                                                                                                                      |
 | [`list_reverse(list)`](#list_reverselist)                                                     | Reverses the `list`.                                                                                                                                                                                                                                                                                                                       |
 | [`list_reverse_sort(list[, col1])`](#list_reverse_sortlist-col1)                              | Sorts the elements of the list in reverse order. See the [Sorting Lists](#sorting-lists) section for more details about sorting order and `NULL` values.                                                                                                                                                                                   |
 | [`list_select(value_list, index_list)`](#list_selectvalue_list-index_list)                    | Returns a list based on the elements selected by the `index_list`.                                                                                                                                                                                                                                                                         |
-| [`list_sem(list)`](#list_semlist)                                                             | Applies aggregate function [`sem`](../../sql/functions/aggregates/index.md#general-aggregate-functions) to the `list`.                                                                                                                                                                                                                     |
-| [`list_skewness(list)`](#list_skewnesslist)                                                   | Applies aggregate function [`skewness`](../../sql/functions/aggregates/index.md#general-aggregate-functions) to the `list`.                                                                                                                                                                                                                |
+| [`list_sem(list)`](#list_semlist)                                                             | Applies aggregate function [`sem`](../../reference/sql/functions/aggregates.md#general-aggregate-functions) to the `list`.                                                                                                                                                                                                                     |
+| [`list_skewness(list)`](#list_skewnesslist)                                                   | Applies aggregate function [`skewness`](../../reference/sql/functions/aggregates.md#general-aggregate-functions) to the `list`.                                                                                                                                                                                                                |
 | [`list_slice(list, begin, end)`](#list_slicelist-begin-end)                                   | Extracts a sublist or substring using [slice conventions](../../sql/functions/list.md#slicing). Negative values are accepted.                                                                                                                                                                                                              |
 | [`list_slice(list, begin, end, step)`](#list_slicelist-begin-end-step)                        | list_slice with added step feature.                                                                                                                                                                                                                                                                                                        |
 | [`list_sort(list[, col1][, col2])`](#list_sortlist-col1-col2)                                 | Sorts the elements of the list. See the [Sorting Lists](#sorting-lists) section for more details about sorting order and `NULL` values.                                                                                                                                                                                                    |
-| [`list_stddev_pop(list)`](#list_stddev_poplist)                                               | Applies aggregate function [`stddev_pop`](../../sql/functions/aggregates/index.md#general-aggregate-functions) to the `list`.                                                                                                                                                                                                              |
-| [`list_stddev_samp(list)`](#list_stddev_samplist)                                             | Applies aggregate function [`stddev_samp`](../../sql/functions/aggregates/index.md#general-aggregate-functions) to the `list`.                                                                                                                                                                                                             |
-| [`list_string_agg(list)`](#list_string_agglist)                                               | Applies aggregate function [`string_agg`](../../sql/functions/aggregates/index.md#general-aggregate-functions) to the `list`.                                                                                                                                                                                                              |
-| [`list_sum(list)`](#list_sumlist)                                                             | Applies aggregate function [`sum`](../../sql/functions/aggregates/index.md#general-aggregate-functions) to the `list`.                                                                                                                                                                                                                     |
+| [`list_stddev_pop(list)`](#list_stddev_poplist)                                               | Applies aggregate function [`stddev_pop`](../../reference/sql/functions/aggregates.md#general-aggregate-functions) to the `list`.                                                                                                                                                                                                              |
+| [`list_stddev_samp(list)`](#list_stddev_samplist)                                             | Applies aggregate function [`stddev_samp`](../../reference/sql/functions/aggregates.md#general-aggregate-functions) to the `list`.                                                                                                                                                                                                             |
+| [`list_string_agg(list)`](#list_string_agglist)                                               | Applies aggregate function [`string_agg`](../../reference/sql/functions/aggregates.md#general-aggregate-functions) to the `list`.                                                                                                                                                                                                              |
+| [`list_sum(list)`](#list_sumlist)                                                             | Applies aggregate function [`sum`](../../reference/sql/functions/aggregates.md#general-aggregate-functions) to the `list`.                                                                                                                                                                                                                     |
 | [`list_transform(list, lambda(x))`](#list_transformlist-lambdax)                              | Returns a list that is the result of applying the `lambda` function to each element of the input `list`. The return type is defined by the return type of the `lambda` function. See [`list_transform` examples](../../sql/functions/lambda.md#list_transform-examples).                                                                   |
 | [`list_unique(list)`](#list_uniquelist)                                                       | Counts the unique elements of a `list`.                                                                                                                                                                                                                                                                                                    |
 | [`list_value(arg, ...)`](#list_valuearg-)                                                     | Creates a LIST containing the argument values.                                                                                                                                                                                                                                                                                             |
-| [`list_var_pop(list)`](#list_var_poplist)                                                     | Applies aggregate function [`var_pop`](../../sql/functions/aggregates/index.md#general-aggregate-functions) to the `list`.                                                                                                                                                                                                                 |
-| [`list_var_samp(list)`](#list_var_samplist)                                                   | Applies aggregate function [`var_samp`](../../sql/functions/aggregates/index.md#general-aggregate-functions) to the `list`.                                                                                                                                                                                                                |
+| [`list_var_pop(list)`](#list_var_poplist)                                                     | Applies aggregate function [`var_pop`](../../reference/sql/functions/aggregates.md#general-aggregate-functions) to the `list`.                                                                                                                                                                                                                 |
+| [`list_var_samp(list)`](#list_var_samplist)                                                   | Applies aggregate function [`var_samp`](../../reference/sql/functions/aggregates.md#general-aggregate-functions) to the `list`.                                                                                                                                                                                                                |
 | [`list_where(value_list, mask_list)`](#list_wherevalue_list-mask_list)                        | Returns a list with the `BOOLEAN`s in `mask_list` applied as a mask to the `value_list`.                                                                                                                                                                                                                                                   |
 | [`list_zip(list_1, ..., list_n[, truncate])`](#list_ziplist_1--list_n-truncate)               | Zips n `LIST`s to a new `LIST` whose length will be that of the longest list. Its elements are structs of n elements from each list `list_1`, …, `list_n`, missing elements are replaced with `NULL`. If `truncate` is set, all lists are truncated to the smallest list length.                                                           |
 | [`range(start[, stop][, step])`](#rangestart-stop-step)                                       | Creates a list of values between `start` and `stop` - the stop parameter is exclusive.                                                                                                                                                                                                                                                     |
 | [`reduce(list, lambda(x,y)[, initial_value])`](#list_reducelist-lambdaxy-initial_value)       | Alias for `list_reduce`.                                                                                                                                                                                                                                                                                                                   |
 | [`repeat(list, count)`](#repeatlist-count)                                                    | Repeats the `list` `count` number of times.                                                                                                                                                                                                                                                                                                |
-| [`unnest(list)`](#unnestlist)                                                                 | Unnests a list by one level. Note that this is a special function that alters the cardinality of the result. See the [unnest page](../../sql/query_syntax/unnest.md) for more details.                                                                                                                                                     |
+| [`unnest(list)`](#unnestlist)                                                                 | Unnests a list by one level. Note that this is a special function that alters the cardinality of the result. See the [unnest page](../../reference/sql/select/unnest.md) for more details.                                                                                                                                                     |
 | [`unpivot_list(arg, ...)`](#unpivot_listarg-)                                                 | Identical to list_value, but generated as part of unpivot for better error messages.                                                                                                                                                                                                                                                       |
 
 <!-- markdownlint-enable MD056 -->
@@ -162,7 +162,7 @@ Extracts a sublist using [slice conventions](../../sql/functions/list.md#slicing
 
 #### `arg1 || arg2`
 
-Concatenates two strings, lists, or blobs. A `NULL` string or blob makes the result `NULL`; a `NULL` list counts as an empty one, so a list result is `NULL` only when every input is `NULL`. See also [`concat(arg1, arg2, ...)`](../../sql/functions/text.md#concatvalue-) and [`list_concat(list1, list2, ...)`](../../sql/functions/list.md#list_concatlist_1--list_n).
+Concatenates two strings, lists, or blobs. A `NULL` string or blob makes the result `NULL`; a `NULL` list counts as an empty one, so a list result is `NULL` only when every input is `NULL`. See also [`concat(arg1, arg2, ...)`](../../reference/sql/functions/text.md#concatvalue-) and [`list_concat(list1, list2, ...)`](../../sql/functions/list.md#list_concatlist_1--list_n).
 
 <SqlLogicTest id="sql/functions/list/string_concat_op_1" />
 
@@ -254,7 +254,7 @@ Executes the aggregate function `function_name` on the elements of `list`. See t
 
 #### `list_any_value(list)`
 
-Applies aggregate function [`any_value`](../../sql/functions/aggregates/index.md#general-aggregate-functions) to the `list`.
+Applies aggregate function [`any_value`](../../reference/sql/functions/aggregates.md#general-aggregate-functions) to the `list`.
 
 <SqlLogicTest id="sql/functions/list/list_any_value" />
 
@@ -266,43 +266,43 @@ Appends `element` to `list`. Aliases: `array_append`, `array_push_back`.
 
 #### `list_approx_count_distinct(list)`
 
-Applies aggregate function [`approx_count_distinct`](../../sql/functions/aggregates/index.md#general-aggregate-functions) to the `list`.
+Applies aggregate function [`approx_count_distinct`](../../reference/sql/functions/aggregates.md#general-aggregate-functions) to the `list`.
 
 <SqlLogicTest id="sql/functions/list/list_approx_count_distinct" />
 
 #### `list_avg(list)`
 
-Applies aggregate function [`avg`](../../sql/functions/aggregates/index.md#general-aggregate-functions) to the `list`.
+Applies aggregate function [`avg`](../../reference/sql/functions/aggregates.md#general-aggregate-functions) to the `list`.
 
 <SqlLogicTest id="sql/functions/list/list_avg" />
 
 #### `list_bit_and(list)`
 
-Applies aggregate function [`bit_and`](../../sql/functions/aggregates/index.md#general-aggregate-functions) to the `list`.
+Applies aggregate function [`bit_and`](../../reference/sql/functions/aggregates.md#general-aggregate-functions) to the `list`.
 
 <SqlLogicTest id="sql/functions/list/list_bit_and" />
 
 #### `list_bit_or(list)`
 
-Applies aggregate function [`bit_or`](../../sql/functions/aggregates/index.md#general-aggregate-functions) to the `list`.
+Applies aggregate function [`bit_or`](../../reference/sql/functions/aggregates.md#general-aggregate-functions) to the `list`.
 
 <SqlLogicTest id="sql/functions/list/list_bit_or" />
 
 #### `list_bit_xor(list)`
 
-Applies aggregate function [`bit_xor`](../../sql/functions/aggregates/index.md#general-aggregate-functions) to the `list`.
+Applies aggregate function [`bit_xor`](../../reference/sql/functions/aggregates.md#general-aggregate-functions) to the `list`.
 
 <SqlLogicTest id="sql/functions/list/list_bit_xor" />
 
 #### `list_bool_and(list)`
 
-Applies aggregate function [`bool_and`](../../sql/functions/aggregates/index.md#general-aggregate-functions) to the `list`.
+Applies aggregate function [`bool_and`](../../reference/sql/functions/aggregates.md#general-aggregate-functions) to the `list`.
 
 <SqlLogicTest id="sql/functions/list/list_bool_and" />
 
 #### `list_bool_or(list)`
 
-Applies aggregate function [`bool_or`](../../sql/functions/aggregates/index.md#general-aggregate-functions) to the `list`.
+Applies aggregate function [`bool_or`](../../reference/sql/functions/aggregates.md#general-aggregate-functions) to the `list`.
 
 <SqlLogicTest id="sql/functions/list/list_bool_or" />
 
@@ -332,7 +332,7 @@ Computes the cosine similarity between two same-sized lists.
 
 #### `list_count(list)`
 
-Applies aggregate function [`count`](../../sql/functions/aggregates/index.md#general-aggregate-functions) to the `list`.
+Applies aggregate function [`count`](../../reference/sql/functions/aggregates.md#general-aggregate-functions) to the `list`.
 
 <SqlLogicTest id="sql/functions/list/list_count" />
 
@@ -350,7 +350,7 @@ Removes all duplicates and `NULL` values from a list. Does not preserve the orig
 
 #### `list_entropy(list)`
 
-Applies aggregate function [`entropy`](../../sql/functions/aggregates/index.md#general-aggregate-functions) to the `list`.
+Applies aggregate function [`entropy`](../../reference/sql/functions/aggregates.md#general-aggregate-functions) to the `list`.
 
 <SqlLogicTest id="sql/functions/list/list_entropy" />
 
@@ -368,7 +368,7 @@ Constructs a list from those elements of the input `list` for which the `lambda`
 
 #### `list_first(list)`
 
-Applies aggregate function [`first`](../../sql/functions/aggregates/index.md#general-aggregate-functions) to the `list`.
+Applies aggregate function [`first`](../../reference/sql/functions/aggregates.md#general-aggregate-functions) to the `list`.
 
 <SqlLogicTest id="sql/functions/list/list_first" />
 
@@ -392,7 +392,7 @@ Returns true if the lists have any element in common. NULLs are ignored. Aliases
 
 #### `list_histogram(list)`
 
-Applies aggregate function [`histogram`](../../sql/functions/aggregates/index.md#general-aggregate-functions) to the `list`.
+Applies aggregate function [`histogram`](../../reference/sql/functions/aggregates.md#general-aggregate-functions) to the `list`.
 
 <SqlLogicTest id="sql/functions/list/list_histogram" />
 
@@ -410,49 +410,49 @@ Returns a list of all the elements that exist in both `list1` and `list2`, witho
 
 #### `list_kurtosis(list)`
 
-Applies aggregate function [`kurtosis`](../../sql/functions/aggregates/index.md#general-aggregate-functions) to the `list`.
+Applies aggregate function [`kurtosis`](../../reference/sql/functions/aggregates.md#general-aggregate-functions) to the `list`.
 
 <SqlLogicTest id="sql/functions/list/list_kurtosis" />
 
 #### `list_kurtosis_pop(list)`
 
-Applies aggregate function [`kurtosis_pop`](../../sql/functions/aggregates/index.md#general-aggregate-functions) to the `list`.
+Applies aggregate function [`kurtosis_pop`](../../reference/sql/functions/aggregates.md#general-aggregate-functions) to the `list`.
 
 <SqlLogicTest id="sql/functions/list/list_kurtosis_pop" />
 
 #### `list_last(list)`
 
-Applies aggregate function [`last`](../../sql/functions/aggregates/index.md#general-aggregate-functions) to the `list`.
+Applies aggregate function [`last`](../../reference/sql/functions/aggregates.md#general-aggregate-functions) to the `list`.
 
 <SqlLogicTest id="sql/functions/list/list_last" />
 
 #### `list_mad(list)`
 
-Applies aggregate function [`mad`](../../sql/functions/aggregates/index.md#general-aggregate-functions) to the `list`.
+Applies aggregate function [`mad`](../../reference/sql/functions/aggregates.md#general-aggregate-functions) to the `list`.
 
 <SqlLogicTest id="sql/functions/list/list_mad" />
 
 #### `list_max(list)`
 
-Applies aggregate function [`max`](../../sql/functions/aggregates/index.md#general-aggregate-functions) to the `list`.
+Applies aggregate function [`max`](../../reference/sql/functions/aggregates.md#general-aggregate-functions) to the `list`.
 
 <SqlLogicTest id="sql/functions/list/list_max" />
 
 #### `list_median(list)`
 
-Applies aggregate function [`median`](../../sql/functions/aggregates/index.md#general-aggregate-functions) to the `list`.
+Applies aggregate function [`median`](../../reference/sql/functions/aggregates.md#general-aggregate-functions) to the `list`.
 
 <SqlLogicTest id="sql/functions/list/list_median" />
 
 #### `list_min(list)`
 
-Applies aggregate function [`min`](../../sql/functions/aggregates/index.md#general-aggregate-functions) to the `list`.
+Applies aggregate function [`min`](../../reference/sql/functions/aggregates.md#general-aggregate-functions) to the `list`.
 
 <SqlLogicTest id="sql/functions/list/list_min" />
 
 #### `list_mode(list)`
 
-Applies aggregate function [`mode`](../../sql/functions/aggregates/index.md#general-aggregate-functions) to the `list`.
+Applies aggregate function [`mode`](../../reference/sql/functions/aggregates.md#general-aggregate-functions) to the `list`.
 
 <SqlLogicTest id="sql/functions/list/list_mode" />
 
@@ -476,7 +476,7 @@ Prepends `element` to `list`. Alias: `array_prepend`.
 
 #### `list_product(list)`
 
-Applies aggregate function [`product`](../../sql/functions/aggregates/index.md#general-aggregate-functions) to the `list`.
+Applies aggregate function [`product`](../../reference/sql/functions/aggregates.md#general-aggregate-functions) to the `list`.
 
 <SqlLogicTest id="sql/functions/list/list_product" />
 
@@ -512,13 +512,13 @@ Returns a list based on the elements selected by the `index_list`. Alias: `array
 
 #### `list_sem(list)`
 
-Applies aggregate function [`sem`](../../sql/functions/aggregates/index.md#general-aggregate-functions) to the `list`.
+Applies aggregate function [`sem`](../../reference/sql/functions/aggregates.md#general-aggregate-functions) to the `list`.
 
 <SqlLogicTest id="sql/functions/list/list_sem" />
 
 #### `list_skewness(list)`
 
-Applies aggregate function [`skewness`](../../sql/functions/aggregates/index.md#general-aggregate-functions) to the `list`.
+Applies aggregate function [`skewness`](../../reference/sql/functions/aggregates.md#general-aggregate-functions) to the `list`.
 
 <SqlLogicTest id="sql/functions/list/list_skewness" />
 
@@ -542,25 +542,25 @@ Sorts the elements of the list. See the [Sorting Lists](#sorting-lists) section 
 
 #### `list_stddev_pop(list)`
 
-Applies aggregate function [`stddev_pop`](../../sql/functions/aggregates/index.md#general-aggregate-functions) to the `list`.
+Applies aggregate function [`stddev_pop`](../../reference/sql/functions/aggregates.md#general-aggregate-functions) to the `list`.
 
 <SqlLogicTest id="sql/functions/list/list_stddev_pop" />
 
 #### `list_stddev_samp(list)`
 
-Applies aggregate function [`stddev_samp`](../../sql/functions/aggregates/index.md#general-aggregate-functions) to the `list`.
+Applies aggregate function [`stddev_samp`](../../reference/sql/functions/aggregates.md#general-aggregate-functions) to the `list`.
 
 <SqlLogicTest id="sql/functions/list/list_stddev_samp" />
 
 #### `list_string_agg(list)`
 
-Applies aggregate function [`string_agg`](../../sql/functions/aggregates/index.md#general-aggregate-functions) to the `list`.
+Applies aggregate function [`string_agg`](../../reference/sql/functions/aggregates.md#general-aggregate-functions) to the `list`.
 
 <SqlLogicTest id="sql/functions/list/list_string_agg" />
 
 #### `list_sum(list)`
 
-Applies aggregate function [`sum`](../../sql/functions/aggregates/index.md#general-aggregate-functions) to the `list`.
+Applies aggregate function [`sum`](../../reference/sql/functions/aggregates.md#general-aggregate-functions) to the `list`.
 
 <SqlLogicTest id="sql/functions/list/list_sum" />
 
@@ -584,13 +584,13 @@ Creates a LIST containing the argument values. Alias: `list_pack`.
 
 #### `list_var_pop(list)`
 
-Applies aggregate function [`var_pop`](../../sql/functions/aggregates/index.md#general-aggregate-functions) to the `list`.
+Applies aggregate function [`var_pop`](../../reference/sql/functions/aggregates.md#general-aggregate-functions) to the `list`.
 
 <SqlLogicTest id="sql/functions/list/list_var_pop" />
 
 #### `list_var_samp(list)`
 
-Applies aggregate function [`var_samp`](../../sql/functions/aggregates/index.md#general-aggregate-functions) to the `list`.
+Applies aggregate function [`var_samp`](../../reference/sql/functions/aggregates.md#general-aggregate-functions) to the `list`.
 
 <SqlLogicTest id="sql/functions/list/list_var_samp" />
 
@@ -624,7 +624,7 @@ Repeats the `list` `count` number of times.
 
 #### `unnest(list)`
 
-Unnests a list by one level. Note that this is a special function that alters the cardinality of the result. See the [unnest page](../../sql/query_syntax/unnest.md) for more details.
+Unnests a list by one level. Note that this is a special function that alters the cardinality of the result. See the [unnest page](../../reference/sql/select/unnest.md) for more details.
 
 <SqlLogicTest id="sql/functions/list/unnest" />
 
@@ -909,5 +909,5 @@ For details, see the [lambda functions page](../../sql/functions/lambda.md).
 
 ## Related Functions
 
--   The [aggregate functions](../../sql/functions/aggregates/index.md) `list` and `histogram` produce lists and lists of structs.
--   The [`unnest` function](../../sql/query_syntax/unnest.md) is used to unnest a list by one level.
+-   The [aggregate functions](../../reference/sql/functions/aggregates.md) `list` and `histogram` produce lists and lists of structs.
+-   The [`unnest` function](../../reference/sql/select/unnest.md) is used to unnest a list by one level.

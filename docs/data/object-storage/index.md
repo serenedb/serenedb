@@ -42,7 +42,7 @@ The examples on this page use a bucket with two files of orders, `orders/2025-01
 
 <a id="google-cloud-storage-gcs-and-cloudflare-r2"></a>
 
-[Google Cloud Storage](../../cookbook/network_cloud_storage/gcs_import.md), [Azure Blob Storage](../../configuration/azure_credentials.md) and [files over HTTP](../../cookbook/network_cloud_storage/http_import.md) have pages of their own.
+[Google Cloud Storage](../../cookbook/network_cloud_storage/gcs_import.md), [Azure Blob Storage](./azure.md) and [files over HTTP](./http.md) have pages of their own.
 
 <a id="querying"></a>
 

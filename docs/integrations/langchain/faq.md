@@ -240,4 +240,4 @@ Build a fresh `IVFIndex` per store rather than sharing one instance.
 
 - [Overview](./index.md) · [Engine and Tables](./engine.md) · [Vector Store](./vector-store.md)
 - [Metadata Filtering](./filtering.md) · [Hybrid Search](./hybrid-search.md) · [Indexes and Tuning](./indexes.md) · [Async API](./async.md)
-- [Maintenance & Introspection](../../sql/indexes/inverted/maintenance.md)
+- [Maintenance & Introspection](../../search/visibility-and-maintenance.md)

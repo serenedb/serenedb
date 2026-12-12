@@ -9,7 +9,7 @@ import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
 # Searching JSON
 
-Semi-structured documents are first-class in SereneDB. You index each JSON field you want to search by listing its extraction expression in the [inverted index](../../sql/indexes/inverted/index.md) and casting it to a concrete type. The cast decides the behavior: a text cast is analyzed for full-text, a number cast gets range matching, a plain string is an exact keyword and an array casts to match any element. Your query repeats the same extraction expression to hit that indexed path. See [JSON indexing](../../sql/indexes/inverted/json.md) for the full extraction reference.
+Semi-structured documents are first-class in SereneDB. You index each JSON field you want to search by listing its extraction expression in the [inverted index](../../search/index.md) and casting it to a concrete type. The cast decides the behavior: a text cast is analyzed for full-text, a number cast gets range matching, a plain string is an exact keyword and an array casts to match any element. Your query repeats the same extraction expression to hit that indexed path. See [JSON indexing](../../sql/indexes/inverted/json.md) for the full extraction reference.
 
 Every row below is one product stored whole in a `doc` VARIANT column. The index reaches into that JSON and lifts out the name, brand, tags and price as four paths you can search on their own.
 
@@ -57,5 +57,5 @@ Each indexed path is independent, so you `AND` them together in one `WHERE` clau
 ## See also
 
 - [JSON indexing](../../sql/indexes/inverted/json.md): the full reference for extraction expressions and casts
-- [Faceted Search](./faceted-search.md): count and drill down over the values you extracted
-- [Exact Value Matching](./exact-value-matching.md): keyword matching in more depth
+- [Faceted Search](../../search/facets.md): count and drill down over the values you extracted
+- [Exact Value Matching](../../search/recipes/matching/exact-values.md): keyword matching in more depth

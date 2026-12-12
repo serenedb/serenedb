@@ -9,7 +9,7 @@ split: headings
 
 # Indexes and Tuning
 
-SereneDB serves approximate nearest neighbor search from an [inverted index](../../sql/indexes/inverted/index.md) with an `ivf` operator class on the `FLOAT[N]` embedding column:
+SereneDB serves approximate nearest neighbor search from an [inverted index](../../search/index.md) with an `ivf` operator class on the `FLOAT[N]` embedding column:
 
 ```sql
 CREATE INDEX idx ON tbl USING inverted (embedding ivf (metric = 'cosine', quant = 'sq8'));
@@ -85,7 +85,7 @@ Option combinations are validated by the database at `CREATE INDEX` time, not in
 
 `get_index_metric()` returns the metric string the current `distance_strategy` implies.
 
-See [Quantization](../../sql/indexes/inverted/vector-search.md#quantization) for the recall/memory trade-offs, and note that quantized indexes benefit from [`rerank_factor`](#ivfqueryoptions).
+See [Quantization](../../search/vector-search.md#quantization) for the recall/memory trade-offs, and note that quantized indexes benefit from [`rerank_factor`](#ivfqueryoptions).
 
 ## Building and dropping the index {#index-lifecycle}
 
@@ -177,7 +177,7 @@ See [`drop_vector_index()`](#drop_vector_index) and [`apply_vector_index()`](#ap
 
 ### Index statistics {#statistics}
 
-Relevance scoring and query planning use statistics that SereneDB keeps current as rows are written and compacted, so they need no recomputing after a shift in data distribution, and the integration has nothing to wrap. See [Manual maintenance with `VACUUM`](../../sql/indexes/inverted/maintenance.md#manual-maintenance-with-vacuum) for the operations a table does accept.
+Relevance scoring and query planning use statistics that SereneDB keeps current as rows are written and compacted, so they need no recomputing after a shift in data distribution, and the integration has nothing to wrap. See [Manual maintenance with `VACUUM`](../../search/visibility-and-maintenance.md#manual-maintenance-with-vacuum) for the operations a table does accept.
 
 ### `is_valid_index()` {#is_valid_index}
 
@@ -215,7 +215,7 @@ IVFQueryOptions(nprobe=10, rescore_width=3).to_parameter()  # ["sdb_ivf_search_n
 
 `to_string()` is **deprecated** -- it joins the same values with `"; "` and emits a `DeprecationWarning`. Use `to_parameter()`.
 
-See [Session settings](../../sql/indexes/inverted/maintenance.md#session-settings) for the full list of `sdb_` settings, including ones this class does not cover.
+See [Session settings](../../search/visibility-and-maintenance.md#session-settings) for the full list of `sdb_` settings, including ones this class does not cover.
 
 ## Metadata index configuration {#metadata-index}
 
@@ -299,5 +299,5 @@ The following are importable from `langchain_serenedb.indexes` but are not expor
 ## See also
 
 - [Vector Store](./vector-store.md) · [Metadata Filtering](./filtering.md) · [Hybrid Search](./hybrid-search.md)
-- [Vector Search](../../sql/indexes/inverted/vector-search.md) · [Maintenance & Introspection](../../sql/indexes/inverted/maintenance.md)
+- [Vector Search](../../search/vector-search.md) · [Maintenance & Introspection](../../search/visibility-and-maintenance.md)
 - [FAQ](./faq.md)

@@ -9,7 +9,7 @@ import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
 # Semantic and Hybrid Search
 
-Keyword search matches the words a shopper typed. Vector search matches what they meant. SereneDB stores both a text field and its embedding in one [inverted index](../../sql/indexes/inverted/index.md), so you can rank by meaning, filter by keyword and fuse the two without leaving the query. This recipe walks from a plain nearest-neighbor search up to a hybrid that catches results keyword search alone would miss.
+Keyword search matches the words a shopper typed. Vector search matches what they meant. SereneDB stores both a text field and its embedding in one [inverted index](../../search/index.md), so you can rank by meaning, filter by keyword and fuse the two without leaving the query. This recipe walks from a plain nearest-neighbor search up to a hybrid that catches results keyword search alone would miss.
 
 Five products sit in an `items` table, each with a `name` and a three-dimensional `emb` vector. In production you fill `emb` by running the text through an embedding model and storing the vector it returns, usually hundreds of dimensions wide. The three numbers here are written by hand so the distances stay easy to read: the first axis is roughly "made for running". `emb` is indexed with `ivf` on the `l2` metric, so `<->` gives Euclidean distance and smaller means closer.
 
@@ -40,7 +40,7 @@ The simplest hybrid uses the keyword match as a hard filter and the vector as th
 
 ## Fuse both with reciprocal rank fusion
 
-When neither signal should be a gate, run both and blend the rankings with [reciprocal rank fusion](./reciprocal-rank-fusion.md). The one thing that changes when a branch ranks by vector distance is the sort direction: BM25 scores are better when *higher* (`ORDER BY s DESC`), but distance is better when *smaller*, so the vector branch ranks ascending (`ORDER BY dist`). Flip either one and the fusion rewards the worst matches of that branch.
+When neither signal should be a gate, run both and blend the rankings with [reciprocal rank fusion](../../search/recipes/ranking/reciprocal-rank-fusion.md). The one thing that changes when a branch ranks by vector distance is the sort direction: BM25 scores are better when *higher* (`ORDER BY s DESC`), but distance is better when *smaller*, so the vector branch ranks ascending (`ORDER BY dist`). Flip either one and the fusion rewards the worst matches of that branch.
 
 Fused, "marathon racer" finally surfaces: the keyword branch never sees it, but the vector branch ranks it high enough to make the cut.
 
@@ -48,7 +48,7 @@ Fused, "marathon racer" finally surfaces: the keyword branch never sees it, but 
 
 ## See also
 
-- [Vector Search guide](../../sql/indexes/inverted/vector-search.md): building `ivf` indexes, choosing a metric and tuning recall
+- [Vector Search guide](../../search/vector-search.md): building `ivf` indexes, choosing a metric and tuning recall
 - [Hybrid Search guide](../../sql/indexes/inverted/hybrid-search.md): the filtered-ANN and fusion strategies in depth
-- [Reciprocal Rank Fusion](./reciprocal-rank-fusion.md): the fusion pattern on its own, for blending any two ranked queries
-- [Vector functions reference](../../sql/functions/vector.md): `l2_distance`, `cosine_distance` and the distance operators
+- [Reciprocal Rank Fusion](../../search/recipes/ranking/reciprocal-rank-fusion.md): the fusion pattern on its own, for blending any two ranked queries
+- [Vector functions reference](../../reference/sql/functions/vector.md): `l2_distance`, `cosine_distance` and the distance operators

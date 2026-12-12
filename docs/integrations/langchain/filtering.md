@@ -169,7 +169,7 @@ store's metadata index (or drop the operator).
 Unlike the plain operators, these have no exact-scan fallback.
 
 :::caution
-Passing the index check is necessary but not sufficient. Whether an operator actually matches depends on the column's [text search dictionary](../../sql/indexes/inverted/text-analysis.md). A column indexed *verbatim* (no dictionary) is a single whole-value token, so `$startswith` and `$regex` match against the entire value, while `$phrase` and `$ngram` need an analyzed column — and `$ngram` specifically needs an n-gram dictionary of a single gram size. Attach one with [`MetadataColumnIndex(name, dictionary=...)`](./indexes.md#metadatacolumnindex), remembering that doing so defeats plain-equality pushdown on that column.
+Passing the index check is necessary but not sufficient. Whether an operator actually matches depends on the column's [text search dictionary](../../search/text-analysis.md). A column indexed *verbatim* (no dictionary) is a single whole-value token, so `$startswith` and `$regex` match against the entire value, while `$phrase` and `$ngram` need an analyzed column — and `$ngram` specifically needs an n-gram dictionary of a single gram size. Attach one with [`MetadataColumnIndex(name, dictionary=...)`](./indexes.md#metadatacolumnindex), remembering that doing so defeats plain-equality pushdown on that column.
 :::
 
 The document text itself is not a metadata field, so full-text search over page content goes through [hybrid search](./hybrid-search.md), not this filter.
@@ -180,7 +180,7 @@ The document text itself is not a metadata field, so full-text search over page 
 filter={"category": {"$startswith": "sci"}}
 ```
 
-Prefix match against indexed terms, via [`ts_starts_with`](../../sql/functions/search/full-text.md#ts_starts_with). Against a verbatim `category` column holding `sci-fi`, `science`, `drama`, this matches `sci-fi` and `science`.
+Prefix match against indexed terms, via [`ts_starts_with`](../../reference/sql/functions/search/full-text.md#ts_starts_with). Against a verbatim `category` column holding `sci-fi`, `science`, `drama`, this matches `sci-fi` and `science`.
 
 ### `$regex` {#regex}
 
@@ -188,7 +188,7 @@ Prefix match against indexed terms, via [`ts_starts_with`](../../sql/functions/s
 filter={"category": {"$regex": "dram."}}
 ```
 
-Regular-expression match against indexed terms, via [`ts_regexp`](../../sql/functions/search/full-text.md#ts_regexp).
+Regular-expression match against indexed terms, via [`ts_regexp`](../../reference/sql/functions/search/full-text.md#ts_regexp).
 
 ### `$fuzzy` {#fuzzy}
 
@@ -196,11 +196,11 @@ Regular-expression match against indexed terms, via [`ts_regexp`](../../sql/func
 filter={"category": {"$fuzzy": "scifi"}}
 ```
 
-Typo-tolerant match with an automatically chosen edit distance, via [`ts_levenshtein`](../../sql/functions/search/full-text.md#ts_levenshtein). Matches `sci-fi` for the query `scifi`. The number of dictionary terms a fuzzy predicate expands to is capped by the `sdb_levenshtein_max_terms` [session setting](../../sql/indexes/inverted/maintenance.md#session-settings).
+Typo-tolerant match with an automatically chosen edit distance, via [`ts_levenshtein`](../../reference/sql/functions/search/full-text.md#ts_levenshtein). Matches `sci-fi` for the query `scifi`. The number of dictionary terms a fuzzy predicate expands to is capped by the `sdb_levenshtein_max_terms` [session setting](../../search/visibility-and-maintenance.md#session-settings).
 
 ### `$match` {#match}
 
-Match any of several tokens, or at least N of them, via [`ts_any`](../../sql/functions/search/full-text.md#ts_any).
+Match any of several tokens, or at least N of them, via [`ts_any`](../../reference/sql/functions/search/full-text.md#ts_any).
 
 | Value form | Compiles to |
 | :--- | :--- |
@@ -216,14 +216,14 @@ The token list must be non-empty, and `min_match` must be a real `int` — it is
 
 ### `$ngram` {#ngram}
 
-N-gram similarity match, via [`ts_ngram`](../../sql/functions/search/full-text.md#ts_ngram).
+N-gram similarity match, via [`ts_ngram`](../../reference/sql/functions/search/full-text.md#ts_ngram).
 
 | Value form | Compiles to |
 | :--- | :--- |
 | `"hello"` | `ts_ngram('hello')` |
 | `{"text": "hello", "threshold": 0.3}` | `ts_ngram('hello', 0.3)` |
 
-`threshold` is the minimum similarity, a number in `[0, 1]`. The column must be indexed with a [`generate_ngrams`](../../sql/functions/search/tokenizers/generate_ngrams.md) dictionary of **one gram size** — `min_gram` equal to `max_gram` — carrying `frequency` and `position`. The client cannot enforce that, so create the dictionary yourself:
+`threshold` is the minimum similarity, a number in `[0, 1]`. The column must be indexed with a [`generate_ngrams`](../../reference/sql/functions/search/tokenizers/generate-ngrams.md) dictionary of **one gram size** — `min_gram` equal to `max_gram` — carrying `frequency` and `position`. The client cannot enforce that, so create the dictionary yourself:
 
 ```sql
 CREATE TEXT SEARCH DICTIONARY "public"."ngram_dict" AS
@@ -243,7 +243,7 @@ metadata_index = MetadataIndexConfig(
 
 ### `$phrase` {#phrase}
 
-Ordered-adjacent phrase match with optional gaps and a proximity budget, via [`ts_phrase`](../../sql/functions/search/full-text.md#ts_phrase).
+Ordered-adjacent phrase match with optional gaps and a proximity budget, via [`ts_phrase`](../../reference/sql/functions/search/full-text.md#ts_phrase).
 
 | Value form | Compiles to | Meaning |
 | :--- | :--- | :--- |
@@ -258,7 +258,7 @@ filter={"title": {"$phrase": "quick fox"}}
 filter={"title": {"$phrase": {"text": "quick fox", "slop": 1}}}   # admits "quick brown fox"
 ```
 
-A list form alternates text segments with gaps, so it must have **odd** length and both start and end with a segment. An integer gap is an exact token distance; a `[min, max]` pair is an interval. See [Phrase and proximity search](../../cookbook/search/phrase-and-proximity-search.md) for what `slop` does.
+A list form alternates text segments with gaps, so it must have **odd** length and both start and end with a segment. An integer gap is an exact token distance; a `[min, max]` pair is an interval. See [Phrase and proximity search](../../search/recipes/matching/phrases-and-proximity.md) for what `slop` does.
 
 Validation rules:
 
@@ -273,7 +273,7 @@ Validation rules:
 | Non-integer or negative `slop` | `$phrase 'slop' must be a non-negative integer.` |
 | `slop` together with an interval gap | `$phrase 'slop' is incompatible with an interval [min, max] gap.` |
 
-Phrase matching needs positional information: the column's dictionary carries `position = true`, or the index keeps the column's text, as every column of a table and every `INCLUDE` column does ([phrases without positions](../../sql/indexes/inverted/full-text-search.md#phrases-without-positions)).
+Phrase matching needs positional information: the column's dictionary carries `position = true`, or the index keeps the column's text, as every column of a table and every `INCLUDE` column does ([phrases without positions](../../search/full-text-search.md#phrases-without-positions)).
 
 ## Making filters index-covered {#pushdown}
 
@@ -364,5 +364,5 @@ The operator sets themselves — `SUPPORTED_OPERATORS`, `COMPARISONS_TO_NATIVE`,
 
 - [Vector Store](./vector-store.md) — the methods that take `filter`
 - [Indexes and Tuning](./indexes.md#metadata-index) — making filters index-covered
-- [Full-Text Search Functions](../../sql/functions/search/full-text.md) · [Text Analysis](../../sql/indexes/inverted/text-analysis.md)
+- [Full-Text Search Functions](../../reference/sql/functions/search/full-text.md) · [Text Analysis](../../search/text-analysis.md)
 - [FAQ](./faq.md)

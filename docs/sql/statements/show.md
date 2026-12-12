@@ -34,7 +34,7 @@ Use `SHOW TABLES FROM <database>` to list the tables of another attached databas
 
 <SqlLogicTest id="sql/statements/show/example_003" />
 
-Each row pairs a database with one of its schemas; the `current` column marks the default schema, set via the [`USE`](use/index.md) statement.
+Each row pairs a database with one of its schemas; the `current` column marks the default schema, set via the [`USE`](../../reference/sql/statements/use.md) statement.
 
 ## Session variables
 
@@ -49,4 +49,4 @@ Each row pairs a database with one of its schemas; the `current` column marks th
 ## See also
 
 - [DESCRIBE](describe.md) — the columns of a table or query; `SHOW TABLE <name>` is the same as `DESCRIBE TABLE <name>`
-- [SET](set/index.md) — change a session variable
+- [SET](../../reference/sql/statements/set.md) — change a session variable

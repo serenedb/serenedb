@@ -13,20 +13,15 @@ import SqlLogicTest from "@site/src/components/SqlLogicTest";
 The `GROUP BY` clause specifies which grouping columns should be used to perform any aggregations in the `SELECT` clause.
 If the `GROUP BY` clause is specified, the query is always an aggregate query, even if no aggregations are present in the `SELECT` clause.
 
-When a `GROUP BY` clause is specified, all tuples that have matching data in the grouping columns (i.e., all tuples that belong to the same group) will be combined.
-The values of the grouping columns themselves are unchanged, and any other columns can be combined using an [aggregate function](../../functions/aggregates/index.md) (such as `count`, `sum`, `avg`, etc).
+When a `GROUP BY` clause is specified, all tuples that have matching data in the grouping columns (i.e., all tuples that belong to the same group) will be combined. The values of the grouping columns themselves are unchanged, and any other columns can be combined using an [aggregate function](../../../reference/sql/functions/aggregates.md) (such as `count`, `sum`, `avg`, etc).
 
 ## `GROUP BY ALL`
 
-Use `GROUP BY ALL` to `GROUP BY` all columns in the `SELECT` statement that are not wrapped in aggregate functions.
-This simplifies the syntax by allowing the columns list to be maintained in a single location, and prevents bugs by keeping the `SELECT` granularity aligned to the `GROUP BY` granularity (e.g., it prevents duplication).
-See examples below and the [SQL Extensions](../../../compatibility/sql_extensions.md) page.
+Use `GROUP BY ALL` to `GROUP BY` all columns in the `SELECT` statement that are not wrapped in aggregate functions. This simplifies the syntax by allowing the columns list to be maintained in a single location, and prevents bugs by keeping the `SELECT` granularity aligned to the `GROUP BY` granularity (e.g., it prevents duplication). See examples below and the [SQL Extensions](../../../reference/postgresql-compatibility/serenedb-extensions.md) page.
 
 ## Multiple Dimensions
 
-Normally, the `GROUP BY` clause groups along a single dimension.
-Using the [`GROUPING SETS`, `CUBE` or `ROLLUP` clauses](../../query_syntax/grouping_sets/index.md) it is possible to group along multiple dimensions.
-See the [`GROUPING SETS`](../../query_syntax/grouping_sets/index.md) page for more information.
+Normally, the `GROUP BY` clause groups along a single dimension. Using the [`GROUPING SETS`, `CUBE` or `ROLLUP` clauses](../../../reference/sql/select/grouping-sets.md) it is possible to group along multiple dimensions. See the [`GROUPING SETS`](../../../reference/sql/select/grouping-sets.md) page for more information.
 
 ## Examples
 

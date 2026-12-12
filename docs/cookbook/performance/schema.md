@@ -63,7 +63,7 @@ Declare a key when:
 - your application relies on the guarantee: no duplicate keys, no rows referencing a missing parent;
 - a statement requires one: `INSERT ... ON CONFLICT` needs a unique key on its conflict target.
 
-To look rows up or search by a column, create an [index](../../sql/indexes/index.md) on it rather than a key.
+To look rows up or search by a column, create an [index](../../search/inverted-index.md) on it rather than a key.
 
 <DocCallout type="bestPractice">
 
@@ -73,7 +73,7 @@ Leave out `PRIMARY KEY`, `UNIQUE` and `FOREIGN KEY` unless your data or your sta
 
 ### Loading Into a Table With Keys
 
-When a table needs keys, load the data first and add the keys afterwards with [`ALTER TABLE`](../../sql/statements/alter_table/index.md): checking them once over the loaded data is cheaper than checking them on every insert.
+When a table needs keys, load the data first and add the keys afterwards with [`ALTER TABLE`](../../reference/sql/statements/alter-table.md): checking them once over the loaded data is cheaper than checking them on every insert.
 
 <DocCallout type="bestPractice">
 

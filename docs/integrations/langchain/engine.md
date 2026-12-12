@@ -50,7 +50,7 @@ engine = SereneDBEngine.from_connection_string(
 )
 ```
 
-The bootstrap superuser `postgres` connects locally without a password; other roles authenticate with their [role password](../../security/client_authentication.md), which belongs in the connection string.
+The bootstrap superuser `postgres` connects locally without a password; other roles authenticate with their [role password](../../operate/security/client-authentication.md), which belongs in the connection string.
 
 ### `from_pool()` {#from_pool}
 
@@ -230,7 +230,7 @@ For a large bulk load, SereneDB trains better IVF clusters if the index is creat
 
 ## Write visibility {#visibility}
 
-A write is visible to every search that starts after its call returns, full-text and vector alike: each write commits, and SereneDB shows a committed row through the table and through its index at once. See [Visibility](../../sql/indexes/inverted/maintenance.md#visibility).
+A write is visible to every search that starts after its call returns, full-text and vector alike: each write commits, and SereneDB shows a committed row through the table and through its index at once. See [Visibility](../../search/visibility-and-maintenance.md#visibility).
 
 ## Dropping and closing {#lifecycle}
 
@@ -254,5 +254,5 @@ Disposes of the connection pool. The shared background loop and its thread are p
 
 - [Vector Store](./vector-store.md) — building a store on top of the table
 - [Indexes and Tuning](./indexes.md) — building the index after the fact
-- [Inverted Index](../../sql/indexes/inverted/index.md) · [Maintenance & Introspection](../../sql/indexes/inverted/maintenance.md)
+- [Inverted Index](../../search/index.md) · [Maintenance & Introspection](../../search/visibility-and-maintenance.md)
 - [FAQ](./faq.md)

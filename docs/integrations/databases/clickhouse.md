@@ -19,7 +19,7 @@ A foreign server stores the connection in the catalog. SereneDB connects to Clic
 
 `CREATE SERVER` fails when SereneDB can't connect to ClickHouse.
 
-Only a superuser can own a `clickhouse_fdw` server. Other roles query through the server once they have `USAGE` on it. A query by a role without `USAGE` fails as if the server's tables didn't exist. See [Privileges](../../sql/statements/create_server/index.md#privileges).
+Only a superuser can own a `clickhouse_fdw` server. Other roles query through the server once they have `USAGE` on it. A query by a role without `USAGE` fails as if the server's tables didn't exist. See [Privileges](../../reference/sql/statements/create-server.md#privileges).
 
 To change the options of a server, drop it with `DROP SERVER` and create it again.
 
@@ -114,7 +114,7 @@ The `ClickHouseQueryLog` log type records each statement that SereneDB sends to 
 
 Each row holds a statement in `query` and a duration in milliseconds in `duration_ms`. The row for the query on `widgets` shows the `WHERE` condition that ClickHouse received. An `INSERT` is logged as `INSERT INTO <table> (<n> rows)`.
 
-Logging settings apply to the whole server. Until `CALL enable_logging(storage = 'stdout')` switches back, the server log holds only this log type, in memory. Only superusers can call `enable_logging` and read the log. See [Logging](../../configuration/logging/index.md).
+Logging settings apply to the whole server. Until `CALL enable_logging(storage = 'stdout')` switches back, the server log holds only this log type, in memory. Only superusers can call `enable_logging` and read the log. See [Logging](../../operate/logging.md).
 
 ## ClickHouse data types
 
@@ -134,7 +134,7 @@ SereneDB reads ClickHouse columns as these types:
 | `Enum8`, `Enum16` | `VARCHAR` with the label of the value |
 | `IPv4`, `IPv6`, `JSON` | `VARCHAR` |
 | `Array(T)` | [`LIST`](../../sql/data_types/list.md) |
-| `Map(K, V)` | [`MAP`](../../sql/data_types/map.md) |
+| `Map(K, V)` | [`MAP`](../../reference/sql/types/map.md) |
 | `Tuple(...)` | [`STRUCT`](../../sql/data_types/struct.md) |
 | `Nullable(T)`, `LowCardinality(T)` | the type that `T` maps to |
 
@@ -191,8 +191,8 @@ SereneDB can't create indexes, sequences, types or functions in ClickHouse. To s
 ## See also
 
 - [Query other databases](./index.md)
-- [`CREATE SERVER`](../../sql/statements/create_server/index.md)
-- [`ATTACH` and `DETACH`](../../sql/statements/attach/index.md)
+- [`CREATE SERVER`](../../reference/sql/statements/create-server.md)
+- [`ATTACH` and `DETACH`](../../reference/sql/statements/attach.md)
 - [Secrets](../../configuration/secrets_manager.md#clickhouse-secrets)
-- [Logging](../../configuration/logging/index.md)
+- [Logging](../../operate/logging.md)
 - [Database connector settings](../../reference/settings.md#database-connectors)

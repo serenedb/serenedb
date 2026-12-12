@@ -9,7 +9,7 @@ import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
 # OpenTelemetry Collector
 
-The [OpenTelemetry Collector](https://opentelemetry.io/docs/collector/) sends logs, traces and metrics to SereneDB with its OTLP/HTTP exporter, `otlp_http`. SereneDB stores them in SQL tables: see [OpenTelemetry](../data_import_and_export/opentelemetry.md) for the tables, their schema and queries over them.
+The [OpenTelemetry Collector](https://opentelemetry.io/docs/collector/) sends logs, traces and metrics to SereneDB with its OTLP/HTTP exporter, `otlp_http`. SereneDB stores them in SQL tables: see [OpenTelemetry](../data/opentelemetry.md) for the tables, their schema and queries over them.
 
 SereneDB receives OTLP over HTTP only, so the collector's gRPC exporter cannot send to it.
 
@@ -25,7 +25,7 @@ serened ./data --listen 'postgres://0.0.0.0:7890,http://0.0.0.0:4318?api=otel'
 
 The listener answers `POST` requests on `/v1/logs`, `/v1/traces` and `/v1/metrics`, the default OTLP/HTTP paths. Port 4318 is the default OTLP/HTTP port, and any free port works. A collector on the same host receives OTLP on port 4318 too, so give one of them another port.
 
-At startup, the listener creates the tables that are missing, in the `public` schema of the `postgres` database. [Receiving OTLP over HTTP](../data_import_and_export/opentelemetry.md#receiving-otlp-over-http) shows how to put them in another database or schema.
+At startup, the listener creates the tables that are missing, in the `public` schema of the `postgres` database. [Receiving OTLP over HTTP](../data/opentelemetry.md#receiving-otlp-over-http) shows how to put them in another database or schema.
 
 ## Create a role for the collector
 
@@ -114,7 +114,7 @@ A table the collector sends nothing to has no rows, and its `newest` is `NULL`. 
 
 Every request needs an `Authorization` header, from the local machine too. A request without one, or with credentials that fail, gets `401`.
 
-The header carries a role and its password: `Basic` followed by the base64 encoding of `<role>:<password>`. The server's [client authentication rules](../security/client_authentication.md) decide the login as they decide a `psql` login, and with the default rules the collector's role logs in with its password.
+The header carries a role and its password: `Basic` followed by the base64 encoding of `<role>:<password>`. The server's [client authentication rules](../operate/security/client-authentication.md) decide the login as they decide a `psql` login, and with the default rules the collector's role logs in with its password.
 
 The `basic_auth` extension sends this header. It is part of the contrib and k8s distributions of the collector. A collector without it, such as the core distribution, sends the header with the exporter's `headers`:
 
@@ -140,7 +140,7 @@ exporters:
 
 ## Batching
 
-SereneDB stores each export in one transaction, and its [batching guidance](../data_import_and_export/opentelemetry.md#batching) recommends few large exports. The `batch` section of the exporter's `sending_queue` merges the incoming data into such exports:
+SereneDB stores each export in one transaction, and its [batching guidance](../data/opentelemetry.md#batching) recommends few large exports. The `batch` section of the exporter's `sending_queue` merges the incoming data into such exports:
 
 - `min_size`: the exporter sends a batch once it holds this many items, 50000 in the example.
 - `flush_timeout`: the exporter sends a smaller batch once this time has passed, 5 seconds in the example.
@@ -168,7 +168,7 @@ The exporter compresses requests with `gzip` by default. SereneDB accepts these 
 - `lz4`
 - `none`, which sends requests uncompressed
 
-SereneDB answers `415` to `zlib` and `x-snappy-framed`, and the collector drops those exports. [HTTP Compression](../configuration/http_compression.md) lists the codings SereneDB decodes.
+SereneDB answers `415` to `zlib` and `x-snappy-framed`, and the collector drops those exports. [HTTP Compression](../reference/http-apis/index.md) lists the codings SereneDB decodes.
 
 ## Errors and retries
 

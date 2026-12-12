@@ -30,7 +30,7 @@ The functions below are difficult to categorize into specific function types and
 | [`current_setting('setting_name')`](#current_settingsetting_name)                                    | Return the current value of the configuration setting.                                                                                                                                                                                                                                                                                                                              |
 | [`currval('sequence_name')`](#currvalsequence_name)                                                  | Return the current value of the sequence. Note that `nextval` must be called at least once prior to calling `currval`.                                                                                                                                                                                                                                                              |
 | [`error(message)`](#errormessage)                                                                    | Throws the given error `message`.                                                                                                                                                                                                                                                                                                                                                   |
-| [`equi_width_bins(min, max, bincount, nice := false)`](#equi_width_binsmin-max-bincount-nice--false) | Returns the upper boundaries of a partition of the interval `[min, max]` into `bin_count` equal-sized subintervals (for use with, e.g., [`histogram`](../../sql/functions/aggregates/index.md#histogramarg-boundaries)). If `nice = true`, then `min`, `max` and `bincount` may be adjusted to produce more aesthetically pleasing results.                                          |
+| [`equi_width_bins(min, max, bincount, nice := false)`](#equi_width_binsmin-max-bincount-nice--false) | Returns the upper boundaries of a partition of the interval `[min, max]` into `bin_count` equal-sized subintervals (for use with, e.g., [`histogram`](../../reference/sql/functions/aggregates.md#histogramarg-boundaries)). If `nice = true`, then `min`, `max` and `bincount` may be adjusted to produce more aesthetically pleasing results.                                          |
 | [`force_checkpoint(database)`](#force_checkpointdatabase)                                            | Synchronize WAL with file for (optional) database interrupting transactions.                                                                                                                                                                                                                                                                                                        |
 | [`gen_random_uuid()`](#gen_random_uuid)                                                              | Return a random UUID similar to this: `eeccb8c5-9943-b2bb-bb5e-222f4e14b687`.                                                                                                                                                                                                                                                                                                       |
 | [`getenv(var)`](#getenvvar)                                                                          | Returns the value of the environment variable `var`. Only available in the command line client (`serenedb shell`).                                                                                                                                                                                                                                  |
@@ -38,7 +38,7 @@ The functions below are difficult to categorize into specific function types and
 | [`icu_sort_key(string, collator)`](#icu_sort_keystring-collator)                                     | Surrogate [sort key](https://unicode-org.github.io/icu/userguide/collation/architecture.html#sort-keys) used to sort special characters according to the specific locale. Collator parameter is optional.                                                                                                                                                                             |
 | [`if(a, b, c)`](#ifa-b-c)                                                                            | Ternary conditional operator.                                                                                                                                                                                                                                                                                                                                                       |
 | [`ifnull(expr, other)`](#ifnullexpr-other)                                                           | A two-argument version of coalesce.                                                                                                                                                                                                                                                                                                                                                 |
-| [`is_histogram_other_bin(arg)`](#is_histogram_other_binarg)                                          | Returns `true` when `arg` is the "catch-all element" of its datatype for the purpose of the [`histogram_exact`](../../sql/functions/aggregates/index.md#histogram_exactarg-elements) function, which is equal to the "right-most boundary" of its datatype for the purpose of the [`histogram`](../../sql/functions/aggregates/index.md#histogramarg-boundaries) function.            |
+| [`is_histogram_other_bin(arg)`](#is_histogram_other_binarg)                                          | Returns `true` when `arg` is the "catch-all element" of its datatype for the purpose of the [`histogram_exact`](../../reference/sql/functions/aggregates.md#histogram_exactarg-elements) function, which is equal to the "right-most boundary" of its datatype for the purpose of the [`histogram`](../../reference/sql/functions/aggregates.md#histogramarg-boundaries) function.            |
 | [`lastval()`](#lastval)                                                                              | Return the value `nextval` most recently returned in the current session, for whichever sequence it advanced.                                                                                                                                                                                                                                                                      |
 | [`md5(string)`](#md5string)                                                                          | Returns the MD5 hash of the `string` as a `VARCHAR`.                                                                                                                                                                                                                                                                                                                                |
 | [`md5_number(string)`](#md5_numberstring)                                                            | Returns the MD5 hash of the `string` as a `UHUGEINT`.                                                                                                                                                                                                                                                                                                                               |
@@ -50,7 +50,7 @@ The functions below are difficult to categorize into specific function types and
 | [`pg_typeof(expression)`](#pg_typeofexpression)                                                      | Returns the lower case name of the data type of the result of the expression. For PostgreSQL compatibility.                                                                                                                                                                                                                                                                         |
 | [`query(`_`query_string`_`)`](#queryquery_string)                                                    | Table function that parses and executes the query defined in _`query_string`_. Only constant strings are allowed. Warning: this function allows invoking arbitrary queries, potentially altering the database state.                                                                                                                                                                |
 | [`query_table(`_`tbl_name`_`)`](#query_tabletbl_name)                                                | Table function that returns the table given in _`tbl_name`_.                                                                                                                                                                                                                                                                                                                        |
-| [`query_table(`_`tbl_names`_`, [`_`by_name`_`])`](#query_tabletbl_names-by_name)                     | Table function that returns the union of tables given in _`tbl_names`_. If the optional _`by_name`_ parameter is set to `true`, it uses [`UNION ALL BY NAME`](../../sql/query_syntax/setops/index.md#union-all-by-name) semantics.                                                                                                                                                  |
+| [`query_table(`_`tbl_names`_`, [`_`by_name`_`])`](#query_tabletbl_names-by_name)                     | Table function that returns the union of tables given in _`tbl_names`_. If the optional _`by_name`_ parameter is set to `true`, it uses [`UNION ALL BY NAME`](../../reference/sql/select/set-operations.md#union-all-by-name) semantics.                                                                                                                                                  |
 | [`read_blob(source)`](#read_blobsource)                                                              | Returns the content from `source` (a filename, a list of filenames, or a glob pattern) as a `BLOB`. See the [`read_blob` guide](../../cookbook/file_formats/read_file.md#read_blob) for more details.                                                                                                                                                                               |
 | [`read_text(source)`](#read_textsource)                                                              | Returns the content from `source` (a filename, a list of filenames, or a glob pattern) as a `VARCHAR`. The file content is first validated to be valid UTF-8. If `read_text` attempts to read a file with invalid UTF-8 an error is thrown suggesting to use `read_blob` instead. See the [`read_text` guide](../../cookbook/file_formats/read_file.md#read_text) for more details. |
 | [`set_config(setting_name, new_value, is_local)`](#set_configsetting_name-new_value-is_local)        | Set the configuration setting and return its new value; with `is_local` `true`, until the end of the transaction. |
@@ -149,7 +149,7 @@ Return the current value of the configuration setting.
 
 <SqlLogicTest id="sql/functions/utility/current_setting" />
 
-The setting can also be a [custom parameter](../statements/set/index.md#custom-parameters) such as `app.tenant`. `current_setting('setting_name', true)` returns `NULL` instead of failing when no such setting exists.
+The setting can also be a [custom parameter](../../reference/sql/statements/set.md#custom-parameters) such as `app.tenant`. `current_setting('setting_name', true)` returns `NULL` instead of failing when no such setting exists.
 
 #### `currval('sequence_name')`
 
@@ -165,7 +165,7 @@ Throws the given error `message`.
 
 #### `equi_width_bins(min, max, bincount, nice := false)`
 
-Returns the upper boundaries of a partition of the interval `[min, max]` into `bin_count` equal-sized subintervals (for use with, e.g., [`histogram`](../../sql/functions/aggregates/index.md#histogramarg-boundaries)). If `nice = true`, then `min`, `max` and `bincount` may be adjusted to produce more aesthetically pleasing results.
+Returns the upper boundaries of a partition of the interval `[min, max]` into `bin_count` equal-sized subintervals (for use with, e.g., [`histogram`](../../reference/sql/functions/aggregates.md#histogramarg-boundaries)). If `nice = true`, then `min`, `max` and `bincount` may be adjusted to produce more aesthetically pleasing results.
 
 <SqlLogicTest id="sql/functions/utility/equi_width_bins" />
 
@@ -183,7 +183,7 @@ Return a random UUID (UUIDv4) similar to this: `eeccb8c5-9943-b2bb-bb5e-222f4e14
 
 #### `getenv(var)`
 
-Returns the value of the environment variable `var`. Only available in the command line client ([`serenedb shell`](../../clients/serened-shell.md)).
+Returns the value of the environment variable `var`. Only available in the command line client ([`serenedb shell`](../../reference/cli/serenedb-shell.md)).
 
 <SqlLogicTest id="sql/functions/utility/getenv" />
 
@@ -219,7 +219,7 @@ A two-argument version of coalesce.
 
 #### `is_histogram_other_bin(arg)`
 
-Returns `true` when `arg` is the "catch-all element" of its datatype for the purpose of the [`histogram_exact`](../../sql/functions/aggregates/index.md#histogram_exactarg-elements) function, which is equal to the "right-most boundary" of its datatype for the purpose of the [`histogram`](../../sql/functions/aggregates/index.md#histogramarg-boundaries) function.
+Returns `true` when `arg` is the "catch-all element" of its datatype for the purpose of the [`histogram_exact`](../../reference/sql/functions/aggregates.md#histogram_exactarg-elements) function, which is equal to the "right-most boundary" of its datatype for the purpose of the [`histogram`](../../reference/sql/functions/aggregates.md#histogramarg-boundaries) function.
 
 <SqlLogicTest id="sql/functions/utility/is_histogram_other_bin" />
 
@@ -291,7 +291,7 @@ Table function that returns the table given in `tbl_name`.
 
 #### `query_table(tbl_names, [by_name])`
 
-Table function that returns the union of tables given in `tbl_names`. If the optional `by_name` parameter is set to `true`, it uses [`UNION ALL BY NAME`](../../sql/query_syntax/setops/index.md#union-all-by-name) semantics.
+Table function that returns the union of tables given in `tbl_names`. If the optional `by_name` parameter is set to `true`, it uses [`UNION ALL BY NAME`](../../reference/sql/select/set-operations.md#union-all-by-name) semantics.
 
 <SqlLogicTest id="sql/functions/utility/query_table_union" />
 
@@ -385,7 +385,7 @@ Return the currently active version of SereneDB.
 
 ## Utility Table Functions
 
-A [table function](../../sql/query_syntax/from_and_join/index.md#table-functions) is used in place of a table in a `FROM` clause.
+A [table function](../../reference/sql/select/joins.md#table-functions) is used in place of a table in a `FROM` clause.
 
 | Name                                                           | Description                                                                                                                                                                                                         |
 | :------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

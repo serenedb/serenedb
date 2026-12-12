@@ -17,7 +17,7 @@ If you find that your workload in SereneDB is slow, we recommend performing the 
 1. Are you using a fast disk? Network-attached disks (such as cloud block storage) cause write-intensive and [larger than memory](./how_to_tune_workloads.md#spilling-to-disk) workloads to slow down. For running such workloads in cloud environments, it is recommended to use instance-attached storage (NVMe SSDs).
 1. Are you using indexes or constraints (primary key, unique, etc.)? If possible, try [disabling them](./schema.md#constraints), which boosts load and update performance.
 1. Are you using the correct types? For example, [use `TIMESTAMP` to encode datetime values](./schema.md#types).
-1. Are you reading from Parquet files? If so, do they have [row group sizes between 100k and 1M](./file_formats.md#the-effect-of-row-group-sizes) and file sizes between 100 MB to 10 GB?
+1. Are you reading from Parquet files? If so, do they have [row group sizes between 100k and 1M](../../analytics/performance/file-formats.md#the-effect-of-row-group-sizes) and file sizes between 100 MB to 10 GB?
 1. Does the query plan look right? Study it with [`EXPLAIN`](./how_to_tune_workloads.md#profiling).
 1. Is the workload running [in parallel](./how_to_tune_workloads.md#parallelism-multi-core-processing)? Use `htop` or the operating system's task manager to observe this.
 1. Is SereneDB using too many threads? Try [limiting the amount of threads](./how_to_tune_workloads.md#parallelism-multi-core-processing).

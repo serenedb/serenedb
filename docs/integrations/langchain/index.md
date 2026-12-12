@@ -9,19 +9,19 @@ split: page
 
 # LangChain
 
-[`langchain-serenedb`](https://github.com/serenedb/langchain-serenedb) is a [LangChain](https://docs.langchain.com/oss/python/langchain/overview) vector store backed by SereneDB. SereneDB speaks the PostgreSQL wire protocol, so the package connects with [psycopg 3](https://www.psycopg.org/psycopg3/) and maps the `VectorStore` contract onto SereneDB's native features: fixed-size `FLOAT[N]` vector columns, the [inverted index](../../sql/indexes/inverted/index.md) with an `ivf` operator class for approximate nearest neighbor search, and BM25 relevance scoring for the lexical half of a hybrid query.
+[`langchain-serenedb`](https://github.com/serenedb/langchain-serenedb) is a [LangChain](https://docs.langchain.com/oss/python/langchain/overview) vector store backed by SereneDB. SereneDB speaks the PostgreSQL wire protocol, so the package connects with [psycopg 3](https://www.psycopg.org/psycopg3/) and maps the `VectorStore` contract onto SereneDB's native features: fixed-size `FLOAT[N]` vector columns, the [inverted index](../../search/index.md) with an `ivf` operator class for approximate nearest neighbor search, and BM25 relevance scoring for the lexical half of a hybrid query.
 
 ## What it maps onto SereneDB {#mapping}
 
 | LangChain concept | SereneDB feature | Reference |
 | :--- | :--- | :--- |
 | Embedding column | `FLOAT[N]` array column | [Array](../../sql/data_types/array.md) |
-| Distance metrics | `<->`, `<=>`, `<#>`, `<+>` and their named functions | [Vector functions](../../sql/functions/vector.md) |
-| ANN index | `CREATE INDEX ... USING inverted (embedding ivf (metric = '...'))` | [Vector search](../../sql/indexes/inverted/vector-search.md) |
+| Distance metrics | `<->`, `<=>`, `<#>`, `<+>` and their named functions | [Vector functions](../../reference/sql/functions/vector.md) |
+| ANN index | `CREATE INDEX ... USING inverted (embedding ivf (metric = '...'))` | [Vector search](../../search/vector-search.md) |
 | Hybrid retrieval | One inverted index over the content **and** embedding columns, scored with `BM25()` | [Hybrid search](../../sql/indexes/inverted/hybrid-search.md) |
 | Metadata | A `JSON` column, plus optional typed columns | [Indexes and Tuning](./indexes.md#metadata-index) |
 | Metadata filters | Index-covered predicates, including `@@` full-text matches | [Metadata Filtering](./filtering.md) |
-| Write visibility | A committed row is searchable at once | [Visibility](../../sql/indexes/inverted/maintenance.md#visibility) |
+| Write visibility | A committed row is searchable at once | [Visibility](../../search/visibility-and-maintenance.md#visibility) |
 
 ## Install {#install}
 
@@ -99,4 +99,4 @@ print(langchain_serenedb.__version__)
 
 The package passes LangChain's standard `VectorStoreIntegrationTests` compliance suite for both the synchronous and the asynchronous store.
 
-For plain SQL access from Python without LangChain, see [Python](../drivers/python.md). For the index that powers all of this, see [Inverted Index](../../sql/indexes/inverted/index.md).
+For plain SQL access from Python without LangChain, see [Python](../drivers/python.md). For the index that powers all of this, see [Inverted Index](../../search/index.md).

@@ -59,16 +59,16 @@ class DocsIndex : public ::testing::Test {
 };
 
 TEST_F(DocsIndex, FindsExactPath) {
-  const auto doc = FindByPath(Db(), "sql/indexes/index.md#Indexes");
+  const auto doc = FindByPath(Db(), "search/inverted-index.md#Indexes");
   ASSERT_TRUE(doc.has_value());
   EXPECT_EQ(doc->title, "Indexes");
   EXPECT_FALSE(doc->content.empty());
 }
 
 TEST_F(DocsIndex, PromotesPageToItsTitleRow) {
-  const auto doc = FindByPath(Db(), "sql/indexes/index.md");
+  const auto doc = FindByPath(Db(), "search/inverted-index.md");
   ASSERT_TRUE(doc.has_value());
-  EXPECT_EQ(doc->path, "sql/indexes/index.md#Indexes");
+  EXPECT_EQ(doc->path, "search/inverted-index.md#Indexes");
 }
 
 TEST_F(DocsIndex, UnknownPathIsEmpty) {
@@ -120,8 +120,8 @@ TEST_F(DocsIndex, ListPrefixIsSortedAndScoped) {
 }
 
 TEST_F(DocsIndex, ChildrenAreImmediateSectionsOnly) {
-  const auto children =
-    Children(Db(), "sql/functions/search/scoring.md#Relevance_Scoring");
+  const auto children = Children(
+    Db(), "reference/sql/functions/search/scoring.md#Relevance_Scoring");
   ASSERT_FALSE(children.empty());
   for (const auto& doc : children) {
     EXPECT_EQ(HeadingDepth(doc.path), 2U);
@@ -175,8 +175,8 @@ TEST_F(DocsIndex, SearchReadsQuestionsAndPastedText) {
     Search(Db(), "Only one scorer function is allowed per inverted index", 5,
            {}, error);
   ASSERT_FALSE(pasted.empty());
-  EXPECT_TRUE(
-    pasted.front().path.starts_with("sql/functions/search/scoring.md"))
+  EXPECT_TRUE(pasted.front().path.starts_with(
+    "reference/sql/functions/search/scoring.md"))
     << pasted.front().path;
   const auto question =
     Search(Db(), "how do I create an inverted index?", 3, {}, error);
@@ -248,22 +248,24 @@ TEST_F(DocsIndex, ResolveLinkFollowsPagesAnchorsAndRelativeLinks) {
   const auto path = [](std::optional<Entry> entry) {
     return entry ? entry->path : std::string{};
   };
-  EXPECT_EQ(path(ResolveLink(Db(), "sql/functions/search/scoring.md")),
-            "sql/functions/search/scoring.md#Relevance_Scoring");
-  const auto fuzzy =
-    path(ResolveLink(Db(), "sql/functions/search/full-text.md#ts_levenshtein"));
-  EXPECT_TRUE(fuzzy.starts_with("sql/functions/search/full-text.md#"));
+  EXPECT_EQ(
+    path(ResolveLink(Db(), "reference/sql/functions/search/scoring.md")),
+    "reference/sql/functions/search/scoring.md#Relevance_Scoring");
+  const auto fuzzy = path(ResolveLink(
+    Db(), "reference/sql/functions/search/full-text.md#ts_levenshtein"));
+  EXPECT_TRUE(
+    fuzzy.starts_with("reference/sql/functions/search/full-text.md#"));
   EXPECT_TRUE(fuzzy.contains("ts_levenshtein(")) << fuzzy;
   const auto settings = path(
-    ResolveLink(Db(), "sql/indexes/inverted/maintenance.md#session-settings"));
+    ResolveLink(Db(), "search/visibility-and-maintenance.md#session-settings"));
   EXPECT_TRUE(settings.ends_with("#Session_settings")) << settings;
   EXPECT_EQ(path(ResolveLink(
               Db(), "../../indexes/inverted/maintenance.md#session-settings",
-              "sql/functions/search/full-text.md#Full")),
+              "reference/sql/functions/search/full-text.md#Full")),
             settings);
   EXPECT_EQ(path(ResolveLink(Db(), "./full-text.md#ts_levenshtein")), fuzzy);
   EXPECT_EQ(path(ResolveLink(Db(), "#session-settings",
-                             "sql/indexes/inverted/maintenance.md")),
+                             "search/visibility-and-maintenance.md")),
             settings);
   EXPECT_FALSE(ResolveLink(Db(), "#session-settings").has_value());
   EXPECT_FALSE(ResolveLink(Db(), "no/such/page.md").has_value());
@@ -279,21 +281,21 @@ TEST_F(DocsIndex, ResolveLinkOpensSiteUrlsAndPathsWithoutExtension) {
   EXPECT_EQ(SiteRoute("https://www.serenedb.com/docs"), "");
   EXPECT_EQ(SiteRoute("https://duckdb.org/docs/sql"),
             "https://duckdb.org/docs/sql");
-  EXPECT_EQ(SiteRoute("sql/indexes/index.md"), "sql/indexes/index.md");
+  EXPECT_EQ(SiteRoute("search/inverted-index.md"), "search/inverted-index.md");
   EXPECT_EQ(path(ResolveLink(Db(), "https://serenedb.com/docs/sql/indexes/")),
-            "sql/indexes/index.md#Indexes");
+            "search/inverted-index.md#Indexes");
   EXPECT_EQ(path(ResolveLink(
               Db(), "https://serenedb.com/docs/sql/indexes#index-types")),
-            "sql/indexes/index.md#Indexes#Index_Types");
+            "search/inverted-index.md#Indexes#Index_Types");
   EXPECT_EQ(path(ResolveLink(
               Db(), "https://serenedb.com/docs/sql/functions/search/scoring")),
-            "sql/functions/search/scoring.md#Relevance_Scoring");
+            "reference/sql/functions/search/scoring.md#Relevance_Scoring");
   EXPECT_EQ(path(ResolveLink(Db(), "https://serenedb.com/docs/sql/data_types")),
             "sql/data_types/index.md#Data_Types");
   EXPECT_EQ(path(ResolveLink(Db(), "sql/functions/search/scoring")),
-            "sql/functions/search/scoring.md#Relevance_Scoring");
+            "reference/sql/functions/search/scoring.md#Relevance_Scoring");
   EXPECT_EQ(path(ResolveLink(Db(), "scoring.md")),
-            "sql/functions/search/scoring.md#Relevance_Scoring");
+            "reference/sql/functions/search/scoring.md#Relevance_Scoring");
   EXPECT_FALSE(
     ResolveLink(Db(), "https://duckdb.org/docs/sql/indexes").has_value());
 }
@@ -567,9 +569,10 @@ TEST(DocsRender, ShallowNestingKeepsItsLayout) {
 TEST(DocsRender, LinkLabelPrecedesItsResolvedTarget) {
   const auto out = connector::RenderMarkdown(
     "see [`serenedb shell`](./serened-shell.md#x) now", 80, false,
-    "clients/serened-psql.md");
-  EXPECT_NE(out.find("see serenedb shell (clients/serened-shell.md) now"),
-            std::string::npos);
+    "reference/cli/serenedb-psql.md");
+  EXPECT_NE(
+    out.find("see serenedb shell (reference/cli/serenedb-shell.md) now"),
+    std::string::npos);
 }
 
 TEST(DocsRender, NumbersLinksAndCollectsTheirTargets) {
@@ -578,14 +581,14 @@ TEST(DocsRender, NumbersLinksAndCollectsTheirTargets) {
   const auto out = connector::RenderMarkdown(
     "see [psql](./serened-psql.md#options), [indexes](../sql/indexes/index.md),"
     " [psql again](./serened-psql.md#options) and [web](https://duckdb.org)",
-    0, false, "clients/serened-shell.md", &links);
+    0, false, "reference/cli/serenedb-shell.md", &links);
   EXPECT_NE(out.find("psql [3]"), std::string::npos) << out;
   EXPECT_NE(out.find("indexes [4]"), std::string::npos) << out;
   EXPECT_NE(out.find("psql again [3]"), std::string::npos) << out;
   EXPECT_NE(out.find("web [5]"), std::string::npos) << out;
   ASSERT_EQ(links.links.size(), 3U);
   EXPECT_EQ(links.links[0].label, "psql");
-  EXPECT_EQ(links.links[0].page, "clients/serened-psql.md");
+  EXPECT_EQ(links.links[0].page, "reference/cli/serenedb-psql.md");
   EXPECT_EQ(links.links[0].anchor, "options");
   EXPECT_EQ(links.links[0].url,
             "https://example.org/docs/clients/serened-psql#options");

@@ -1,0 +1,998 @@
+---
+redirect_from:
+    - /docs/compatibility/core-sql-compatibility
+description: "Check which PostgreSQL statements, operators and functions SereneDB supports, and where its behavior differs from PostgreSQL."
+split: headings
+sidebar_position: 1
+---
+
+# PostgreSQL Compatibility
+
+import SqlLogicTest from "@site/src/components/SqlLogicTest";
+
+SereneDB implements the SQL dialect of PostgreSQL. Not every PostgreSQL statement parses, and not all underlying functionality is implemented. Among the statements that fail to parse are `SAVEPOINT`, `DECLARE ... CURSOR` and `FETCH`, `SELECT ... FOR UPDATE`, `FETCH FIRST ... WITH TIES`, identity columns, `CREATE DOMAIN`, unlogged tables, materialized views, `CREATE EXTENSION`, `CREATE INDEX CONCURRENTLY` and PL/pgSQL function bodies; SQL-language functions work. `LISTEN`, `NOTIFY` and `UNLISTEN` parse and answer that they are not supported. Extensions are built in: there is no `INSTALL` or `LOAD`, and none of them needs loading.
+
+This page gives a non-exhaustive overview of supported core SQL functionality, followed by the [behavioral differences](#behavioral-differences-from-postgresql) where SereneDB intentionally diverges from PostgreSQL.
+
+For PostgreSQL-specific functionality such as system table support, see the [System Table Compatibility](../system-catalogs/pg-catalog.md) page.
+
+## Data Definition
+
+### Table Creation & Deletion
+| Feature                 | Support State | Details                                                      |
+|-------------------------|---------------|--------------------------------------------------------------|
+| CREATE TABLE            | Yes           |   |
+| DROP TABLE              | Yes           |     |
+| Default Values          | Yes           |   |
+| GENERATED               | Yes           |  |
+| Check Constraints       | Yes           |   |
+| Not-Null Constraints    | Yes           |   |
+| Unique Constraints      | Yes           |   |
+| Primary Keys            | Yes           |   |
+| Foreign Keys            | Yes           | Enforced; referential actions such as `ON DELETE CASCADE` are not supported |
+| Named Constraints       | Yes           |  |
+| Exclusion Constraints   | No            | See [issue](https://github.com/serenedb/serenedb/issues/205) |
+| System Columns          | Partial       | Every table has `tableoid`, `ctid`, `xmin`, `xmax`, `cmin` and `cmax`. `ctid` identifies a row and orders rows by their position, but its block and offset don't name storage pages, and the row a `ctid` names can move after an `UPDATE`, a commit, a compaction or an index build (see [Row IDs](../../sql/statements/select/index.md#row-ids)). `xmin`, `xmax`, `cmin` and `cmax` are always `0`. |
+
+### Table Modification (ALTER TABLE)
+| Feature            | Support State | Details                                                      |
+|--------------------|---------------|--------------------------------------------------------------|
+| ADD COLUMN         | Yes           | A serial column can't declare `PRIMARY KEY` or `UNIQUE` on a table that already has rows |
+| DROP COLUMN        | Yes           |  |
+| ADD CHECK          | Yes           |                                                              |
+| ADD CONSTRAINT     | Yes           | `CHECK`, `UNIQUE`, `PRIMARY KEY` and `FOREIGN KEY` constraints |
+| ADD FOREIGN KEY    | Yes           |  |
+| DROP CONSTRAINT    | Yes           |                                                              |
+| ALTER COLUMN       | Yes           | `TYPE`, `SET`/`DROP DEFAULT` and `SET NOT NULL` |
+| SET DEFAULT        | Yes           |                                                              |
+| DROP DEFAULT       | Yes           |                                                              |
+| COLUMN TYPE        | Yes           | Not on a column that has a `CHECK` constraint |
+| RENAME COLUMN      | Yes           |  |
+| RENAME TO          | Yes           |  |
+| SET SCHEMA         | Partial       | Moves a table with its indexes and owned sequences, and with `ALTER VIEW`, `ALTER SEQUENCE`, `ALTER TYPE`, `ALTER FUNCTION` and `ALTER TEXT SEARCH DICTIONARY` a view, sequence, type, function or dictionary; not an entry that another object depends on |
+
+### Privileges
+| Feature               | Support State | Details                                                      |
+|-----------------------|---------------|--------------------------------------------------------------|
+| CREATE ROLE           | Yes           | See [Database Roles](../../operate/security/roles.md) |
+| OWNER TO              | Yes           | Tables, views, sequences, schemas, types, functions and procedures, databases, text search dictionaries, subscriptions, jobs, foreign servers; see [Ownership](../../operate/security/privileges.md#ownership) |
+| ALTER ROLE            | Yes           | Attributes, passwords, `VALID UNTIL`, `RENAME TO` |
+| GRANT                 | Yes           | Privileges and role membership, incl. column grants; see [Privileges](../../operate/security/privileges.md) |
+| REVOKE                | Yes           | Incl. `GRANT OPTION FOR` |
+| SET ROLE              | Yes           | Enforced; membership required for non-superusers |
+| INHERIT               | Yes           | `INHERIT`/`NOINHERIT` attributes enforced |
+| ALTER DEFAULT PRIVILEGES | Yes        | Applied to the objects the role creates afterwards, in the whole database or in one schema |
+| REASSIGN OWNED        | Yes           | Objects in the current database, its subscriptions included, databases and tablespaces; see [Dropping roles](../../operate/security/roles.md#dropping-roles) |
+| DROP OWNED            | Yes           | Objects in the current database; privileges in it and on databases and tablespaces; see [Dropping roles](../../operate/security/roles.md#dropping-roles) |
+| Row Security Policies | No            | `CREATE POLICY`, `ALTER POLICY`, `DROP POLICY` and `ALTER TABLE ... ROW LEVEL SECURITY` fail with `row-level security is not supported` |
+
+### Indexes
+| Feature                 | Support State | Details                                                     |
+|-------------------------|---------------|-------------------------------------------------------------|
+| CREATE INDEX            | Yes           |  |
+| GIN                     | No            |                                                             |
+| BRIN                    | No            |                                                             |
+| Multicolumn Indexes     | Yes           |  |
+| Ordered Indexes         | Yes           |  |
+| Unique Indexes          | Yes           |                                                    |
+| Indexes on Expressions  | Yes           |                                                    |
+| Partial Indexes         | Partial       | [Indexes](../../sql/statements/create_index/inverted.md#partial-indexes) honor `WHERE`; a partial `UNIQUE` index is not supported |
+| INCLUDE                 | Yes           | [Indexes](../../sql/statements/create_index/inverted.md#include-columns) store `INCLUDE` columns, with or without `USING inverted`; a `UNIQUE` index is unique on its key columns alone, as in PostgreSQL |
+
+### Misc
+| Feature                    | Support State | Details                                         |
+|----------------------------|---------------|-------------------------------------------------|
+| CREATE SCHEMA              | Yes           |    |
+| DROP SCHEMA                | Yes           |      |
+| search_path                | Yes           |              |
+| Table Inheritance          | No            |                                                                |
+| Table Partitioning         | No            |                                                                |
+| Foreign Data Wrappers      | Partial       | Built-in wrappers for [`CREATE SERVER`](../sql/statements/create-server.md), with `GRANT USAGE ON FOREIGN DATA WRAPPER`; no `CREATE FOREIGN DATA WRAPPER`, user mappings or foreign tables |
+| Views                      | Yes           |      |
+| Databases                  | Yes           |  |
+| Scheduled Jobs             | Yes           | SereneDB extension, not PostgreSQL syntax: [`CREATE JOB`](../sql/statements/create-job.md) |
+| Functions & Procedures     | Yes           |  |
+| Custom Types               | Yes           |                                                 |
+| Triggers                   | Partial       | The body of `CREATE TRIGGER` is one `INSERT`, `UPDATE`, `DELETE` or `MERGE` statement, which reads the row through `NEW` and `OLD` and the statement's rows through `REFERENCING NEW TABLE` and `OLD TABLE`; `EXECUTE FUNCTION` is not supported. A table has either `FOR EACH ROW` or `FOR EACH STATEMENT` triggers, not both. The body of an `AFTER ... FOR EACH STATEMENT` trigger reads its table as it was before the statement, where PostgreSQL's sees the rows the statement wrote; its transition tables hold them. |
+| Prepared Statements        | Yes           |                                                 |
+| Advisory Locks             | No            |                                                 |
+
+## Data Manipulation
+| Feature      | Support State | Details        |
+|--------------|---------------|----------------|
+| INSERT       | Yes           |    |
+| UPDATE       | Yes           |    |
+| DELETE       | Yes           |    |
+| TRUNCATE     | Yes          |  |
+| RETURNING    | Yes           |  |
+| COPY FROM    | Yes           |      |
+| COPY TO      | Yes           |      |
+| ON CONFLICT  | Partial       |   |
+
+## Queries
+| Feature                    | Support State | Details        |
+|----------------------------|---------------|----------------|
+| Table & View References    | Yes           |                |
+| Inner Joins                | Yes           |  |
+| Outer Joins                | Yes           |  |
+| Semijoins                  | Yes           |  |
+| Antijoins                  | Yes           |                |
+| Table Functions            | Yes           | |
+| Column Definition Lists    | No            |                |
+| Lateral Subqueries         | Yes           |                |
+| User-Specified Aliases     | Yes           |                |
+| GROUP BY                   | Yes           |  |
+| HAVING                     | Yes           |  |
+| GROUPING SETS              | Yes           |                |
+| CUBE                       | Yes           |                |
+| ROLLUP                     | Yes           |                |
+| WINDOW Functions           | Yes           |  |
+| WITH                       | Yes           |  |
+| WITH RECURSIVE             | Yes           |                |
+| UNION                      | Yes           |                |
+| UNION ALL                  | Yes           |                |
+| INTERSECT                  | Yes           |                |
+| INTERSECT ALL              | Yes           |                |
+| EXCEPT                     | Yes           |                |
+| EXCEPT ALL                 | Yes           |                |
+| ORDER BY                   | Yes           |                |
+| LIMIT                      | Yes           |                |
+| OFFSET                     | Yes           |                |
+| Table Generating Function  | Yes           |                |
+
+## Data Types 
+
+### Types
+
+[Data Type Compatibility](./data-types.md) lists every PostgreSQL type and how SereneDB supports it.
+
+### Operators & Functions
+
+#### Logical
+| Feature | Support State | Details |
+|---------|---------------|---------|
+| AND     | Yes           |         |
+| OR      | Yes           |         |
+| NOT     | Yes           |         |
+
+#### Comparison
+| Feature         | Support State | Details |
+|-----------------|---------------|---------|
+| \<               | Yes           |         |
+| >               | Yes           |         |
+| \<=              | Yes           |         |
+| >=              | Yes           |         |
+| =               | Yes           |         |
+| \<>              | Yes           |         |
+| !=              | Yes           |         |
+| BETWEEN         | Yes           |         |
+| NOT BETWEEN     | Yes           |         |
+| IS DISTINCT     | Yes           |         |
+| IS NOT DISTINCT | Yes           |         |
+| IS NULL         | Yes           |         |
+| IS NOT NULL     | Yes           |         |
+| IS TRUE         | Yes           |         |
+| IS NOT TRUE     | Yes           |         |
+| IS FALSE        | Yes           |         |
+| IS NOT FALSE    | Yes           |         |
+| IS UNKNOWN      | Yes           |         |
+| IS NOT UNKNOWN  | Yes           |         |
+
+#### Mathematical
+| Feature          | Support State | Details                                                                 |
+|------------------|---------------|-------------------------------------------------------------------------|
+| +                | Yes           |                                                                         |
+| -                | Yes           |                                                                         |
+| *                | Yes           |                                                                         |
+| /                | Yes           | On `numeric`, returns `double precision`                                |
+| %                | Yes           |                                                                         |
+| ^                | Yes           | On `numeric`, returns `double precision`                                |
+| |/               | Yes            |                                                                         |
+| ||/              | Yes            |                                                                         |
+| @                | Yes           |                                                                         |
+| &                | Yes           |                                                                         |
+| |                | Yes            |                                                                         |
+| #                | Yes           |                                                                         |
+| ~                | Yes           |                                                                         |
+| \<\<             | Yes           |                                                                         |
+| >>               | Yes           |                                                                         |
+| abs              | Yes           |                                                                         |
+| cbrt             | Yes           |                                                                         |
+| ceil             | Yes           |                                                                         |
+| degrees          | Yes           |                                                                         |
+| div              | Yes           |                                                                         |
+| erf              | Yes           |                                                                         |
+| erfc             | Yes           |                                                                         |
+| exp              | Yes           | On `numeric`, returns `double precision`                                |
+| factorial        | Yes           |                                                                         |
+| floor            | Yes           |                                                                         |
+| gcd              | Yes           |                                                                         |
+| lcm              | Yes           |                                                                         |
+| ln               | Yes           | On `numeric`, returns `double precision`                                |
+| log              | Yes           | On `numeric`, returns `double precision`                                |
+| log10            | Yes           | On `numeric`, returns `double precision`                                |
+| min_scale        | Yes           |                                                                         |
+| mod              | Yes           |                                                                         |
+| pi               | Yes           |                                                                         |
+| power            | Yes           | On `numeric`, returns `double precision`                                |
+| radians          | Yes           |                                                                         |
+| round            | Yes           |                                                                         |
+| scale            | Yes           | The scale of the column type: `numeric` without a scale has ten fractional digits |
+| sign             | Yes           | Returns `smallint`                                                      |
+| sqrt             | Yes           | On `numeric`, returns `double precision`                                |
+| trim_scale       | Partial       | Trims a constant; a column's value keeps the scale of its type          |
+| trunc            | Yes           |                                                                         |
+| width_bucket     | Yes           |                                                                         |
+| random           | Yes           |                                                                         |
+| random_normal    | Yes           |                                                                         |
+| setseed          | Yes           |                                                                         |
+| acos             | Yes           |                                                                         |
+| acosd            | Yes           |                                                                         |
+| asin             | Yes           |                                                                         |
+| asind            | Yes           |                                                                         |
+| atan             | Yes           |                                                                         |
+| atand            | Yes           |                                                                         |
+| atan2            | Yes           |                                                                         |
+| atan2d           | Yes           |                                                                         |
+| cos              | Yes           |                                                                         |
+| cosd             | Yes           |                                                                         |
+| cot              | Yes           |                                                                         |
+| cotd             | Yes           |                                                                         |
+| sin              | Yes           |                                                                         |
+| sind             | Yes           |                                                                         |
+| tan              | Yes           |                                                                         |
+| tand             | Yes           |                                                                         |
+| sinh             | Yes           |                                                                         |
+| cosh             | Yes           |                                                                         |
+| tanh             | Yes           |                                                                         |
+| asinh            | Yes           |                                                                         |
+| acosh            | Yes           |                                                                         |
+| atanh            | Yes           |                                                                         |
+
+#### Text
+| Feature             | Support State | Details                                                    |
+|---------------------|---------------|------------------------------------------------------------|
+| \|\|                | Yes           |                                                            |
+| btrim               | Yes           | Without characters to remove, also removes Unicode space separators such as the no-break space; PostgreSQL removes only spaces |
+| bit_length          | Yes           |                                                            |
+| char_length         | Yes           |                                                            |
+| lower               | Yes           |                                                            |
+| lpad                | Yes           |                                                            |
+| ltrim               | Yes           | Same as `btrim`                                            |
+| normalize           | Partial       | Returns the text unchanged: no normalization form is applied |
+| octet_length        | Yes           |                                                            |
+| overlay             | Yes           |                                                            |
+| position            | Yes           |                                                            |
+| rpad                | Yes           |                                                            |
+| rtrim               | Yes           | Same as `btrim`                                            |
+| substring           | Yes           |                                                            |
+| trim                | Yes           | Same as `btrim`                                            |
+| upper               | Yes           |                                                            |
+| ^@                  | Yes           |                                                            |
+| ascii               | Yes           |                                                            |
+| casefold            | Yes           |                                                            |
+| chr                 | Yes           |                                                            |
+| concat              | Yes           |                                                            |
+| concat_ws           | Yes           |                                                            |
+| format              | Yes           |                                                            |
+| initcap             | Yes           |                                                            |
+| left                | Yes           |                                                            |
+| length              | Yes           |                                                            |
+| md5                 | Yes           |                                                            |
+| parse_ident         | Yes           |                                                            |
+| quote_ident         | Yes           |                                                            |
+| quote_literal       | Yes           |                                                            |
+| quote_nullable      | Yes           |                                                            |
+| repeat              | Yes           |                                                            |
+| replace             | Yes           |                                                            |
+| reverse             | Yes           |                                                            |
+| right               | Yes           |                                                            |
+| split_part          | Yes           |                                                            |
+| starts_with         | Yes           |                                                            |
+| string_to_array     | Yes           |                                                            |
+| string_to_table     | Yes           |                                                            |
+| strpos              | Yes           |                                                            |
+| substr              | Yes           |                                                            |
+| to_ascii            | No            |                                                            |
+| to_hex              | Yes           |                                                            |
+| translate           | Yes           |                                                            |
+| unistr              | Yes           |                                                            |
+
+#### Bytea
+| Feature        | Support State | Details                   |
+|----------------|---------------|---------------------------|
+| \|\|           | Yes           |                           |
+| bit_length     | Yes           |                           |
+| btrim          | Yes           |                           |
+| ltrim          | Yes           |                           |
+| octet_length   | Yes           |                           |
+| overlay        | Yes           |                           |
+| position       | Yes           |                           |
+| rtrim          | Yes           |                           |
+| substring      | Yes           |                           |
+| trim           | Yes           |                           |
+| bit_count      | No            |                           |
+| crc32          | Yes           |                           |
+| crc32c         | Yes           |                           |
+| get_bit        | Yes           |                           |
+| get_byte       | Yes           |                           |
+| length         | Yes           |                           |
+| md5            | Yes           |                           |
+| set_bit        | Yes           |                           |
+| set_byte       | Yes           |                           |
+| sha224         | Yes           |                           |
+| sha384         | Yes           |                           |
+| sha512         | Yes           |                           |
+| substr         | Yes           |                           |
+| convert        | No            |                           |
+| convert_from   | Partial       | Converts from `UTF8`, `SQL_ASCII` and `LATIN1`; any other valid encoding raises `default conversion function ... does not exist` |
+| convert_to     | Partial       | Converts to `UTF8`, `SQL_ASCII` and `LATIN1`; any other valid encoding raises `default conversion function ... does not exist` |
+| encode         | Partial       | Format names are case-sensitive: `'Base64'` is refused |
+| decode         | Partial       | No `escape` format, `hex` refuses whitespace between bytes, and format names are case-sensitive |
+
+#### Bit
+| Feature       | Support State | Details |
+|---------------|---------------|---------|
+| \|\|          | Partial       | Returns `text`: `B'10' \|\| B'01'` is the text `1001` |
+| &             | Yes           |         |
+| \|            | Yes           |         |
+| #             | Yes           |         |
+| ~             | Yes           |         |
+| \<\<          | Yes           |         |
+| >>            | Yes           |         |
+| bit_count     | Yes           |         |
+| bit_length    | Yes           |         |
+| length        | Yes           |         |
+| octet_length  | Yes           |         |
+| overlay       | No            |         |
+| position      | No            |         |
+| substring     | No            |         |
+| get_bit       | Yes           |         |
+| set_bit       | Yes           |         |
+
+#### Pattern Matching
+| Feature                   | Support State | Details                                             |
+|---------------------------|---------------|-----------------------------------------------------|
+| LIKE                      | Yes           |                                                     |
+| SIMILAR TO                | Yes           |                                                     |
+| regexp_count              | Yes           |                                                     |
+| regexp_instr              | Yes           |                                                     |
+| regexp_like               | Yes           |                                                     |
+| regexp_match              | Yes           |                                                     |
+| regexp_matches            | Partial       |                                                     |
+| regexp_replace            | Partial       | The `start` and `N` arguments are not supported      |
+| regexp_split_to_array     | Yes           |                                                     |
+| regexp_split_to_table     | Yes           |                                                     |
+| regexp_substr             | Yes           |                                                     |
+
+#### Data Type Formatting
+| Feature       | Support State | Details                |
+|---------------|---------------|------------------------|
+| to_char       | Yes           | `TZ` prints the UTC offset for zones other than UTC and GMT |
+| to_date       | Yes           |                        |
+| to_number     | Yes           | The scale of the result is fixed per query |
+| to_timestamp  | Yes           | `TZ` input recognizes UTC, GMT and numeric offsets |
+
+#### Date/Time
+| Feature                | Support State | Details                  |
+|------------------------|---------------|--------------------------|
+| +                      | Partial       | Adding an interval with a negative part to a `TIMESTAMPTZ` applies the time before the months and days, so near the end of a month the result can differ by a day |
+| -                      | Partial       | Subtracting an interval from a `TIMESTAMPTZ` applies the time before the months and days, so near the end of a month the result can differ by a day |
+| *                      | Yes           |                          |
+| /                      | Yes           |                          |
+| age                    | Yes           |                          |
+| clock_timestamp        | Partial       | Returns the start time of the transaction, as `now()` does |
+| pg_sleep_for           | Partial       | Also `pg_sleep_until`, which counts from the start of the transaction, so later in a transaction it sleeps past the given time |
+| current_date           | Yes           |                          |
+| current_time           | Partial       | A precision is not accepted: `current_time(2)` fails |
+| current_timestamp      | Partial       | A precision is not accepted: `current_timestamp(3)` fails |
+| date_add               | Partial       | possible with +. The form with a time zone, `date_add(timestamptz, interval, text)`, is missing |
+| date_bin               | Partial       | `timestamp` only: no `timestamptz` form |
+| date_part              | Yes           | Returns `bigint` for every part but `epoch` and `julian`, where PostgreSQL returns `double precision`: `second` is whole seconds, so `date_part('second', TIMESTAMP '2020-01-01 12:00:00.5')` is `0`, not `0.5` |
+| date_subtract          | Yes           |                          |
+| date_trunc             | Yes           |                          |
+| extract                | Yes           | `pg_catalog.extract(field, source)` returns `numeric`. An infinite source gives `NULL` where PostgreSQL gives `Infinity`, `julian` of a timestamp has 20 fractional digits, and a field that is not a constant gives six fractional digits |
+| isfinite               | Partial       | No `interval` form       |
+| justify_days           | Yes           |                          |
+| justify_hours          | Yes           |                          |
+| justify_interval       | Yes           |                          |
+| localtime              | Partial       | A precision is not accepted: `localtime(1)` fails |
+| localtimestamp         | Partial       | A precision is not accepted: `localtimestamp(0)` fails |
+| make_date              | Yes           |                          |
+| make_interval          | Yes           |                          |
+| make_time              | Yes           |                          |
+| make_timestamp         | Yes           |                          |
+| make_timestamptz       | Yes           | With time zone name      |
+| now                    | Yes           |                          |
+| statement_timestamp    | Yes           |                          |
+| timeofday              | Partial       | Returns the start time of the transaction in whole seconds, in the session's time zone but labelled `UTC` |
+| timestamp              | Yes           | Also `timestamptz`: the casts as functions, and `timestamp(value, precision)` rounds to the precision |
+| transaction_timestamp  | Yes           |                          |
+| to_timestamp           | Yes               |                          |
+| OVERLAPS               | Yes           |                          |
+| EXTRACT                | Yes           | `EXTRACT(field FROM source)` calls `date_part` and returns its types, where PostgreSQL returns `numeric`, and its column is named `date_part`. `pg_catalog.extract(field, source)` returns PostgreSQL's `numeric`, the fraction of seconds included |
+
+#### Enum
+| Feature      | Support State | Details |
+|--------------|---------------|---------|
+| enum_first   | Yes           |         |
+| enum_last    | Yes           |         |
+| enum_range   | Yes           |         |
+
+#### Geometric
+
+An operator with a string literal on one side, as in `point '(1,2)' <-> '(3,4)'`, is an error when the operator takes several types on that side: cast the literal, as in `point '(1,2)' <-> point '(3,4)'`. For spatial data, SereneDB also has a `GEOMETRY` type and `ST_*` functions: see [Spatial Functions](../sql/functions/geometry.md) and the [GEOMETRY type](../sql/types/geometry.md).
+
+| Feature        | Support State | Details |
+|----------------|---------------|---------|
+| +              | Yes           |         |
+| -              | Yes           |         |
+| *              | Yes           |         |
+| /              | Yes           |         |
+| @-@            | Yes           |         |
+| @@             | Yes           |         |
+| #              | Yes           |         |
+| ##             | Yes           |         |
+| \<->           | Yes           |         |
+| @>             | Yes           |         |
+| \<@            | Yes           |         |
+| &&             | Yes           |         |
+| \<\<           | Yes           |         |
+| >>             | Yes           |         |
+| &\<            | Yes           |         |
+| &>             | Yes           |         |
+| \<\<\|         | Yes           |         |
+| \|>>           | Yes           |         |
+| &\<\|          | Yes           |         |
+| \|&>           | Yes           |         |
+| \<^            | Yes           |         |
+| >^             | Yes           |         |
+| ?#             | Yes           |         |
+| ?-             | Partial       | Between two values only: a leading `?` is a parameter, so `?- x` is written `line_horizontal(x)` or `lseg_horizontal(x)` |
+| ?\|            | Yes           | A `?` parameter followed by `\|` reads as this operator, so a parameter's bitwise or is written `$1 \| x` or `(?) \| x` |
+| ?-\|           | Yes           |         |
+| ?\|\|          | Yes           |         |
+| ~=             | Yes           |         |
+| area           | Yes           |         |
+| center         | Yes           |         |
+| diagonal       | Yes           |         |
+| diameter       | Yes           |         |
+| height         | Yes           |         |
+| isclosed       | Yes           |         |
+| isopen         | Yes           |         |
+| length         | Yes           |         |
+| npoints        | Yes           |         |
+| pclose         | Yes           |         |
+| popen          | Yes           |         |
+| radius         | Yes           |         |
+| slope          | Yes           |         |
+| width          | Yes           |         |
+| box            | Yes           |         |
+| bound_box      | Yes           |         |
+| circle         | Yes           |         |
+| line           | Yes           |         |
+| lseg           | Yes           |         |
+| path           | Yes           |         |
+| point          | Yes           |         |
+| polygon        | Yes           |         |
+
+#### Network
+| Feature            | Support State | Details |
+|--------------------|---------------|---------|
+| \<\<               | Yes           |         |
+| \<\<=              | Yes           |         |
+| >>                 | Yes           |         |
+| \>\>=              | Yes           |         |
+| &&                 | Yes           |         |
+| ~                  | Yes           |         |
+| &                  | Yes           |         |
+| \|                 | Yes           |         |
+| +                  | Yes           |         |
+| -                  | Yes           |         |
+| abbrev             | Yes           |         |
+| broadcast          | Yes           |         |
+| family             | Yes           |         |
+| host               | Yes           |         |
+| hostmask           | Yes           |         |
+| inet_merge         | Yes           |         |
+| inet_same_family   | Yes           |         |
+| masklen            | Yes           |         |
+| netmask            | Yes           |         |
+| network            | Yes           |         |
+| set_masklen        | Yes           |         |
+| text               | No            |         |
+
+#### Text Search
+| Feature                  | Support State | Details |
+|--------------------------|---------------|---------|
+| @@                       | Yes           | [SereneDB full-text search](../../search/recipes/index.md) (inverted index), not PG tsvector/tsquery |
+| \|\|                     | Yes           | [SereneDB full-text search](../../search/recipes/index.md) (inverted index), not PG tsvector/tsquery |
+| &&                       | Yes           | [SereneDB full-text search](../../search/recipes/index.md) (inverted index), not PG tsvector/tsquery |
+| !!                       | Yes           | [SereneDB full-text search](../../search/recipes/index.md) (inverted index), not PG tsvector/tsquery |
+| \<->                     | No            |         |
+| @>                       | No            |         |
+| \<@                      | No            |         |
+| array_to_tsvector        | No            |         |
+| get_current_ts_config    | No            |         |
+| length                   | No            |         |
+| numnode                  | No            |         |
+| plainto_tsquery          | Yes           | [SereneDB full-text search](../../search/recipes/index.md) (inverted index), not PG tsvector/tsquery |
+| phraseto_tsquery         | Yes           | [SereneDB full-text search](../../search/recipes/index.md) (inverted index), not PG tsvector/tsquery |
+| websearch_to_tsquery     | Yes           | [SereneDB full-text search](../../search/recipes/index.md) (inverted index), not PG tsvector/tsquery |
+| querytree                | No            |         |
+| setweight                | No            |         |
+| strip                    | No            |         |
+| to_tsquery               | Yes           | [SereneDB full-text search](../../search/recipes/index.md) (inverted index), not PG tsvector/tsquery |
+| to_tsvector              | No            |         |
+| json(b)_to_tsvector      | No            |         |
+| ts_delete                | No            |         |
+| ts_filter                | No            |         |
+| ts_headline              | No            |         |
+| ts_rank                  | No            |         |
+| ts_rank_cd               | No            |         |
+| ts_rewrite               | No            |         |
+| tsquery_phrase           | Yes           | [SereneDB full-text search](../../search/recipes/index.md) (inverted index), not PG tsvector/tsquery |
+| tsvector_to_array        | No            |         |
+| unnest                   | No            |         |
+| ts_debug                 | No            |         |
+| ts_lexize                | Yes           | SereneDB extension: works with [CREATE TEXT SEARCH DICTIONARY](../sql/statements/create-text-search-dictionary/index.md) |
+| ts_parse                 | No            |         |
+| ts_token_type            | No            |         |
+| ts_stat                  | No            |         |
+
+#### UUID
+| Feature                  | Support State | Details |
+|--------------------------|---------------|---------|
+| get_random_uuid          | Yes           |         |
+| uuid_extract_timestamp   | Yes           |         |
+| uuid_extract_version     | Yes           |         |
+
+#### XML
+| Feature               | Support State | Details |
+|-----------------------|---------------|---------|
+| xmltext               | Yes           |         |
+| xmlcomment            | Yes           |         |
+| xmlconcat             | Yes           |         |
+| xmlelement            | No            |         |
+| xmlforest             | No            |         |
+| xmlpi                 | No            |         |
+| xmlroot               | No            |         |
+| xmlagg                | Yes           |         |
+| `IS DOCUMENT`         | Yes           |         |
+| `IS NOT DOCUMENT`     | Yes           |         |
+| XMLEXISTS             | No            |         |
+| xml_is_well_formed    | Yes           | Also `xml_is_well_formed_document` and `xml_is_well_formed_content` |
+| xpath                 | Yes           |         |
+| xpath_exists          | Yes           |         |
+| XMLTABLE              | No            |         |
+
+#### JSON
+
+Most of the PostgreSQL `json` functions below are supported. SereneDB also provides JSON access through the [`JSON` column type](../sql/types/json.md) and SereneDB-style functions -- `json_extract`, `json_extract_string`, `json_keys`, `json_type`, `json_valid` and more (see [JSON Functions](../../data_import_and_export/json/json_functions.md)). The PostgreSQL accessor operators `->`, `->>`, `#>` and `#>>` are supported.
+
+The `jsonb` type is a `json` value that keeps its text as written (see [`jsonb`](./data-types.md)); the `jsonb_*` functions and the `jsonb`-only operators are unavailable. A query parameter a client sends as `jsonb` is read as `JSON`.
+
+| Feature | Support State | Details |
+|---|---|---|
+| `->` | Yes |  |
+| `->>` | Yes |  |
+| `#>` | Yes |  |
+| `#>>` | Yes |  |
+| `@>` | No | Use `json_contains()` |
+| `<@` | No | Use `json_contains()` |
+| `?` | No | Use `json_exists()` |
+| `?\|` | No | Use `json_exists()` |
+| `?&` | No | Use `json_exists()` |
+| `\|\|` | Yes |  |
+| `-` | No |  |
+| `#-` | No |  |
+| `@?` | No | Use `json_exists()` |
+| `@@` | No | No JSON-path predicate |
+| to_json | Yes |  |
+| to_jsonb | Yes | Returns `json`, as `to_json` does |
+| array_to_json | Yes |  |
+| json_array | Yes |  |
+| row_to_json | Yes |  |
+| json_build_array | Yes | Same as `json_array()` |
+| jsonb_build_array | No |  |
+| json_build_object | Yes | Same as `json_object(key, value)` |
+| jsonb_build_object | No |  |
+| json_object | Partial | Two `text` arguments are one `key, value` pair, as for `json_build_object`: the arrays of `json_object('{a,b}', '{1,2}')` need `::text[]` |
+| jsonb_object | No |  |
+| `IS JSON` | No | Use `json_valid()` |
+| json_array_elements | Yes |  |
+| jsonb_array_elements | No |  |
+| json_array_elements_text | Yes |  |
+| jsonb_array_elements_text | No |  |
+| json_array_length | Yes |  |
+| jsonb_array_length | No | Use `json_array_length` |
+| json_each | Yes |  |
+| jsonb_each | No |  |
+| json_each_text | Yes |  |
+| jsonb_each_text | No |  |
+| json_object_keys | Yes |  |
+| jsonb_object_keys | No |  |
+| json_populate_record | Yes |  |
+| jsonb_populate_record | No |  |
+| json_populate_recordset | Yes |  |
+| jsonb_populate_recordset | No |  |
+| json_to_record | No | Use `json_populate_record` |
+| jsonb_to_record | No |  |
+| json_to_recordset | No | Use `json_populate_recordset` |
+| jsonb_to_recordset | No |  |
+| jsonb_set | No |  |
+| jsonb_set_lax | No |  |
+| jsonb_insert | No |  |
+| json_strip_nulls | Yes |  |
+| jsonb_strip_nulls | No | Use `json_strip_nulls` |
+| json_extract_path | Yes |  |
+| json_extract_path_text | Yes |  |
+| json_path | No | No `jsonpath` type |
+
+#### Sequence Manipulation
+| Feature  | Support State | Details |
+|----------|---------------|---------|
+| nextval  | Yes          |  |
+| setval   | Yes          |  |
+| currval  | Yes          |  |
+| lastval  | Yes           |         |
+
+#### Conditional
+| Feature   | Support State | Details |
+|-----------|---------------|---------|
+| CASE      | Yes           |         |
+| COALESCE  | Yes          |  |
+| NULLIF    | Yes           |         |
+| GREATEST  | Yes           |         |
+| LEAST     | Yes           |         |
+
+#### Array
+| Feature            | Support State | Details                        |
+|-------------------|---------------|--------------------------------|
+| @>               | Yes           |                                |
+| \<@               | Yes           |                                |
+| &&               | Yes           |                                |
+| \|\|               | Yes           | Not for multidimensional       |
+| array_append       | Yes           |                                |
+| array_cat          | Yes           |                                |
+| array_dims         | Yes           | Each dimension is the length of the first element at its level; `NULL` when one of those is `NULL` or empty |
+| array_fill         | Yes           | Lower bounds must be 1; dimensions taken from a column fill one-dimensional arrays unless written as `ARRAY[...]`; up to 6 dimensions |
+| array_lower        | Yes           |                                |
+| array_ndims        | Yes           | `NULL` when the first element at some level is `NULL` or empty |
+| array_position     | Yes           |                                |
+| array_positions    | Yes           |                                |
+| array_prepend      | Yes           |                                |
+| array_remove       | Yes           |                                |
+| array_replace      | Yes           |                                |
+| array_sample       | Yes           | Arrays of up to 4294967296 elements |
+| array_shuffle      | Yes           | Arrays of up to 4294967296 elements |
+| array_to_string    | Yes           |                                |
+| array_upper        | Yes           |                                |
+| array_cardinality  | Yes           | via cardinality()              |
+| trim_array         | Yes           |                                |
+| unnest             | Yes           |                                |
+
+#### Range
+| Feature                  | Support State | Details |
+|--------------------------|---------------|---------|
+| @>                       | Yes           | A string literal on the right is read as an element, not a range or multirange: write `r @> '[2,3)'::int4range` to test a range |
+| \<@                      | Yes           | A string literal on the left is read as an element, not a range or multirange: write `'[2,3)'::int4range <@ r` to test a range |
+| &&                       | Yes           |         |
+| \<\<                     | Yes           |         |
+| >>                       | Yes           |         |
+| &\<                      | Yes           |         |
+| &>                       | Yes           |         |
+| -\|-                     | Yes           |         |
+| +                        | Yes           |         |
+| *                        | Yes           |         |
+| -                        | Yes           |         |
+| lower                    | Yes           |         |
+| upper                    | Yes           |         |
+| isempty                  | Yes           |         |
+| lower_inc                | Yes           |         |
+| upper_inc                | Yes           |         |
+| lower_inf                | Yes           |         |
+| upper_inf                | Yes           |         |
+| range_merge              | Yes           |         |
+| multirange               | Yes           |         |
+| unnest                   | Yes           |         |
+| CREATE TYPE ... AS RANGE | No            |         |
+
+#### Aggregate Functions
+
+##### Generic
+| Feature                   | Support State | Details                       |
+|----------------------------|---------------|-------------------------------|
+| any_value                  | Yes           | [Aggregate functions](../sql/functions/aggregates.md) |
+| array_agg                  | Yes           | [Aggregate functions](../sql/functions/aggregates.md) |
+| avg                        | Yes           | [Aggregate functions](../sql/functions/aggregates.md) |
+| bit_and                    | Yes           | [Aggregate functions](../sql/functions/aggregates.md) |
+| bit_or                     | Yes           | [Aggregate functions](../sql/functions/aggregates.md) |
+| bit_xor                    | Yes           | [Aggregate functions](../sql/functions/aggregates.md) |
+| bool_and                   | Yes           | [Aggregate functions](../sql/functions/aggregates.md) |
+| bool_or                    | Yes           | [Aggregate functions](../sql/functions/aggregates.md) |
+| `count(*)`                 | Yes           | [Aggregate functions](../sql/functions/aggregates.md) |
+| `count("any")`             | Yes           | [Aggregate functions](../sql/functions/aggregates.md) |
+| json(b)_agg                | Partial       | `json_agg` and `json_agg_strict`, not `jsonb_agg`: [JSON aggregate functions](../../data_import_and_export/json/json_functions.md#json-aggregate-functions) |
+| json(b)_objectagg          | No            |                               |
+| json(b)_object_agg         | Partial       | `json_object_agg` and its `_strict`, `_unique` and `_unique_strict` forms, not `jsonb_object_agg`: [JSON aggregate functions](../../data_import_and_export/json/json_functions.md#json-aggregate-functions) |
+| json_arrayagg              | No            |                               |
+| max                        | Yes           | [Aggregate functions](../sql/functions/aggregates.md) |
+| min                        | Yes           | [Aggregate functions](../sql/functions/aggregates.md) |
+| range(_intersect)_agg      | Yes           |                               |
+| string_agg                 | Yes           |                                  |
+| sum                        | Yes           | [Aggregate functions](../sql/functions/aggregates.md) |
+| xmlagg                      | Yes           |                               |
+
+##### Statistical
+| Feature        | Support State | Details                          |
+|----------------|---------------|----------------------------------|
+| corr           | Yes           |                                  |
+| covar_pop      | Yes           |                                  |
+| covar_samp     | Yes           |                                  |
+| regr_avgx      | Yes           |                                  |
+| regr_avgy      | Yes           |                                  |
+| regr_count     | Yes           |                                  |
+| regr_intercept | Yes           |                                  |
+| regr_r2        | Yes           |                                  |
+| regr_slope     | Yes           |                                  |
+| regr_sxx       | Yes           |                                  |
+| regr_sxy       | Yes           |                                  |
+| regr_syy       | Yes           |                                  |
+| stddev         | Yes           | [Aggregate functions](../sql/functions/aggregates.md) |
+| stddev_pop     | Yes           | [Aggregate functions](../sql/functions/aggregates.md) |
+| stddev_samp    | Yes           | [Aggregate functions](../sql/functions/aggregates.md) |
+| variance       | Yes           | [Aggregate functions](../sql/functions/aggregates.md) |
+| var_pop        | Yes           | [Aggregate functions](../sql/functions/aggregates.md) |
+| var_samp       | Yes           | [Aggregate functions](../sql/functions/aggregates.md) |
+
+##### Ordered-Set
+| Feature            | Support State | Details                          |
+|--------------------|---------------|----------------------------------|
+| mode               | Yes           |                                  |
+| percentile_cont    | Yes           | The fraction must be a constant |
+| percentile_disc    | Yes           | The fraction must be a constant |
+
+#### Window
+| Feature        | Support State | Details |
+|----------------|---------------|---------|
+| row_number     | Yes           |         |
+| rank           | Yes           |         |
+| dense_rank     | Yes           |         |
+| percent_rank   | Yes           |         |
+| cume_dist      | Yes           |         |
+| ntile          | Yes           |         |
+| lag            | Yes           |         |
+| lead           | Yes           |         |
+| first_value    | Yes           |         |
+| last_value     | Yes           |         |
+| nth_value      | Yes           |         |
+
+#### Subquery
+| Feature    | Support State | Details |
+|------------|---------------|---------|
+| EXISTS     | Yes           |         |
+| IN         | Yes           |         |
+| NOT IN     | Yes           |         |
+| ANY/SOME   | Yes           |         |
+| ALL        | Yes           |         |
+
+#### Array Comparison
+| Feature     | Support State | Details |
+|-------------|---------------|---------|
+| EXISTS      | Yes           |         |
+| IN          | Yes           |         |
+| NOT IN      | Yes           |         |
+| ANY/SOME    | Yes           |         |
+| ALL         | Yes           |         |
+
+#### Set Returning
+| Feature             | Support State | Details                                                      |
+|---------------------|---------------|--------------------------------------------------------------|
+| generate_series     | Yes           |  |
+| generate_subscript  | Yes           |  |
+
+#### System Information
+| Feature                            | Support State | Details |
+|------------------------------------|---------------|---------|
+| pg_get_constraintdef               | Yes           | `CHECK` expressions are printed in SereneDB's form (for example `!=` and no casts) |
+| pg_get_serial_sequence             | Yes           |  |
+| pg_get_indexdef                    | Yes           | The access method is `inverted`. An inverted index shows its column dictionaries and options, `INCLUDE` columns and settings; ordering (`DESC`, `NULLS FIRST`) is not stored, so it is not shown |
+| pg_get_viewdef                     | Yes           | The view's query in SereneDB's one-line form |
+| pg_get_ruledef                     | Yes           | The `_RETURN` rule of a view, around the same query text |
+| pg_get_triggerdef                  | Yes           | A trigger runs a statement, which takes the place of `EXECUTE FUNCTION` |
+| pg_get_functiondef                 | Yes           | The body is printed in SereneDB's form; a macro is printed as `CREATE MACRO` |
+| pg_get_function_arguments          | Yes           |  |
+| pg_get_function_identity_arguments | Yes           |  |
+| pg_get_function_result             | Yes           |  |
+| pg_get_function_arg_default        | Yes           |  |
+| pg_get_function_sqlbody            | Partial       | Always `NULL`: the body of a SQL function is kept as source text, shown in `prosrc` and by `pg_get_functiondef` |
+| pg_get_partkeydef                  | Yes           | Always `NULL`, as is `pg_get_partition_constraintdef`: there are no partitioned tables |
+| pg_get_statisticsobjdef            | Yes           | Always `NULL`, as are `pg_get_statisticsobjdef_columns` and `pg_get_statisticsobjdef_expressions`: there are no extended statistics |
+| pg_get_serial_sequence             | Yes           | Finds the sequence named by the column's `nextval(...)` default |
+| pg_get_replica_identity_index      | Yes           | The index of the table's primary key; `NULL` for a table without one |
+| format_type                        | Yes           | Prints type modifiers, for example `numeric(10,2)`, `character varying(50)` and `timestamp(3) without time zone` |
+| to_regclass                        | Yes           | Also `to_regtype`, `to_regtypemod`, `to_regproc`, `to_regprocedure`, `to_regnamespace`, `to_regrole`, `to_regcollation`, `to_regoper` and `to_regoperator`; they return `NULL` where the cast would fail |
+| pg_input_is_valid                  | Yes           | Also `pg_input_error_info`. For `bytea`, `cidr`, `pg_lsn` and the `reg*` types it reports PostgreSQL's message, detail, hint and SQLSTATE; for other types the message of the failed cast, with SQLSTATE `22P02` |
+| pg_get_userbyid                    | Yes           |  |
+| getpgusername                      | Yes           |  |
+| pg_basetype                        | Yes           |  |
+| pg_collation_for                   | Yes           | An untyped string literal is `text`, so it has the default collation |
+| system_user                        | Yes           | Also the `SYSTEM_USER` keyword. The [authentication method](../../operate/security/client-authentication.md) and the role, for example `scram-sha-256:alice`; `NULL` for a login a `trust` rule admits |
+| pg_get_keywords                    | Yes           | Lists the keywords of SereneDB's parser, among them `pivot` and `qualify`, which PostgreSQL does not reserve. A word the parser takes both as a column name and as a type or function name, such as `struct`, is listed once, as unreserved. `barelabel` and `baredesc` are `NULL`: the parser does not say which keywords can be a bare column label |
+| pg_table_is_visible                | Yes           | Also `pg_type_is_visible` and `pg_function_is_visible`. Functions are compared by name, not by argument types |
+| obj_description                    | Yes           | Also `col_description`. Built-in types, functions and schemas have no description, so they return `NULL` |
+| shobj_description                  | Partial       | Always `NULL`: comments on databases and roles are not stored |
+| pg_describe_object                 | Partial       | Also `pg_identify_object`. Tables, views, indexes, sequences, composite types and their columns, functions, types, schemas, roles, constraints, column defaults, view rules, triggers, databases, collations, languages, access methods and tablespaces; other object classes return `NULL` |
+| pg_get_acl                         | Yes           |  |
+| pg_relation_is_updatable           | Yes           | Also `pg_column_is_updatable`. Tables are updatable, views are not |
+| pg_sequence_last_value             | Yes           |  |
+| pg_sequence_parameters             | Yes           | Also `pg_get_sequence_data`. `data_type` is always `bigint` |
+| pg_options_to_table                | Yes           |  |
+| pg_encoding_to_char                | Yes           | Also `pg_char_to_encoding` |
+| pg_tablespace_location             | Yes           | The location in normal form; an empty string for `pg_default` and `pg_global`, and `NULL` for an OID that is not a tablespace |
+| pg_tablespace_size                 | Yes           | `pg_default` counts the files of the tables and indexes in the server directory and `pg_global` the catalog that all databases share |
+| pg_tablespace_databases            | Yes           | Lists the databases with files in the tablespace |
+| pg_size_bytes                      | Yes           |  |
+| pg_column_size                     | Partial       | Counts a value as it is held in memory: a value read from a table counts as a computed one, so a short string takes 4 bytes more than its length. A whole row, as in `pg_column_size(t)`, counts as in PostgreSQL |
+| pg_column_compression              | Yes           | Always `NULL`, as is `pg_column_toast_chunk_id`: values are not compressed or stored out of line one by one |
+| pg_my_temp_schema                  | Partial       | Always `0` |
+| acldefault                         | Yes           | Also `aclexplode` |
+| makeaclitem                        | Yes           |  |
+| has_table_privilege                | Yes           | Also `has_column_privilege`, `has_any_column_privilege`, `has_sequence_privilege`, `has_schema_privilege`, `has_database_privilege`, `has_function_privilege`, `has_type_privilege` and `pg_has_role`, with the role and the object given by name or by oid |
+| has_server_privilege               | Yes           | Also `has_foreign_data_wrapper_privilege` (`clickhouse_fdw`, `iceberg_fdw`, `postgres_fdw` and `serenedb_fdw`) and `has_tablespace_privilege` |
+| has_parameter_privilege            | Yes           | `true` for superusers and `false` for other roles: privileges on settings cannot be granted |
+| has_largeobject_privilege          | Yes           | Always `NULL`: there are no large objects |
+| pg_settings_get_flags              | Partial       | An empty array for every setting, `NULL` for an unknown name |
+| unicode_version                    | Yes           | Also `icu_unicode_version` and `unicode_assigned`; both versions are `17.0` |
+| pg_current_logfile                 | Yes           | Always `NULL`: there is no logging collector |
+| pg_jit_available                   | Yes           | Always `false`, as is `pg_numa_available` |
+| pg_collation_actual_version        | Yes           | Also `pg_database_collation_actual_version`; always `NULL`: collations are not versioned |
+| pg_safe_snapshot_blocking_pids     | Yes           | Also `pg_blocking_pids`; always an empty array |
+| pg_available_wal_summaries         | Yes           | Returns no rows |
+| pg_extension_update_paths          | Yes           | Fails for every extension name: no extension is available |
+| pg_wal_lsn_diff                    | Yes           | Also `pg_lsn(numeric)` |
+| pg_restore_relation_stats          | Partial       | Also `pg_restore_attribute_stats`; accept the arguments `pg_dump --statistics` writes and return `false`: imported statistics are not kept |
+| pg_clear_relation_stats            | Yes           | Also `pg_clear_attribute_stats`; there are no imported statistics to clear |
+| pg_stat_get_*                      | Partial       | `pg_stat_get_live_tuples` returns the table's row count and `pg_stat_get_db_numbackends` the database's sessions. `pg_stat_get_db_xact_commit`, `pg_stat_get_db_xact_rollback`, `pg_stat_get_db_sessions` and `pg_stat_get_db_session_time` count from server start. Other counters and durations, function statistics included, are `0`, and timestamps `NULL` |
+
+## Behavioral Differences from PostgreSQL
+
+Even where a feature is supported, SereneDB intentionally diverges from PostgreSQL in a few places. SereneDB's SQL dialect closely follows PostgreSQL conventions; the exceptions are listed below.
+
+### Floating-Point Arithmetic
+
+A division by zero raises a `Division by zero` error with SQLSTATE `22012`, as in PostgreSQL, `'NaN'::float8 / 0` is `NaN`, and operations involving infinity values follow the [IEEE Standard for Floating-Point Arithmetic (IEEE 754)](https://en.wikipedia.org/wiki/IEEE_754) on both engines. `exp` and `power` raise `value out of range: overflow` or `underflow` when a finite argument gives a result beyond the double range or one that rounds to zero, as PostgreSQL does. One case differs: `+`, `-`, `*` and `/` on floats return `Infinity` when the result overflows, where PostgreSQL raises the overflow error. [`SET ieee_floating_point_ops = true`](../settings.md#ieee-floating-point-operation-semantics) makes a division by zero return `Infinity`, `NaN` or `-Infinity` instead. In SereneDB:
+
+<SqlLogicTest id="sql/dialect/postgresql_compatibility/example_001" />
+
+On an attached PostgreSQL:
+
+<SqlLogicTest id="compatibility/postgresql_comparisons_pgscan/example_006" />
+
+Mathematical functions raise PostgreSQL's errors for an argument outside their domain, such as `ln(0)` or `sqrt(-1)`. A result too large for `double precision`, such as `exp(1000)`, is `Infinity`, where PostgreSQL reports an overflow. With `ieee_floating_point_ops` on, an argument outside the domain gives `NaN` or `±Infinity` too:
+
+<SqlLogicTest id="sql/dialect/postgresql_compatibility/example_017" />
+
+### Integer Division Operator (`//`)
+
+Integer division itself behaves exactly like PostgreSQL: when both operands are integers, `/` performs integer division, so both engines return `0` here:
+
+<SqlLogicTest id="sql/dialect/postgresql_compatibility/example_002" />
+
+The divergence is that SereneDB additionally accepts the `//` operator as an explicit integer-division spelling, which PostgreSQL does not provide (on PostgreSQL `//` raises `operator does not exist`):
+
+<SqlLogicTest id="sql/dialect/postgresql_compatibility/example_003" />
+
+This returns `0`.
+
+### `UNION` of Boolean and Integer Values
+
+The following query fails in PostgreSQL but successfully completes in SereneDB:
+
+<SqlLogicTest id="sql/dialect/postgresql_compatibility/example_004" />
+
+On an attached PostgreSQL, the same query raises an error:
+
+<SqlLogicTest id="compatibility/postgresql_comparisons_pgscan/example_003" />
+
+SereneDB instead performs an enforced cast and completes the query, returning the rows shown above.
+
+### Implicit Casting on Equality Checks
+
+SereneDB performs implicit casting on equality checks, e.g., converting strings to numeric and boolean values.
+Therefore, there are several instances where PostgreSQL throws an error while SereneDB successfully computes the result. Each expression below is evaluated on both engines -- the PostgreSQL column runs it on an attached PostgreSQL via `postgres_query`, the SereneDB column evaluates it locally:
+
+<SqlLogicTest id="compatibility/postgresql_comparisons_pgscan/example_001" />
+
+### Case Sensitivity for Quoted Identifiers
+
+PostgreSQL lowercases unquoted identifiers and keeps the case of quoted ones. A SereneDB server does the same, so the following command creates a table named `mytable`, and the query for `"MyTaBLe"` fails because quotes keep the case:
+
+<SqlLogicTest id="sql/dialect/postgresql_compatibility/example_005" />
+
+The rule works both ways: a table created with a quoted name is not found under an unquoted one.
+
+<SqlLogicTest id="sql/dialect/postgresql_compatibility/example_006" />
+
+Case insensitivity therefore only works if you never quote identifiers with different cases. Column names follow the same rule; aliases inside one query, such as the output columns of a subquery, match regardless of case.
+
+`serenedb shell` follows the same rules. With the [`preserve_identifier_case` option](../settings.md) set to `true`, unquoted names keep the case they are written in and match only in that case, so the scripts above complete successfully:
+
+<SqlLogicTest id="sql/dialect/postgresql_compatibility/preserved_case_tables/example_007" />
+
+A server runs with `preserve_identifier_case = false`, which stores unquoted names in lowercase:
+
+<SqlLogicTest id="sql/dialect/postgresql_compatibility/example_008" />
+
+### Using Double Equality Sign for Comparison
+
+SereneDB supports both `=` and `==` for equality comparison, while PostgreSQL only supports `=`.
+
+<SqlLogicTest id="sql/dialect/postgresql_compatibility/example_009" />
+
+SereneDB returns `true`, while on an attached PostgreSQL the same query errors (`==` is not a PostgreSQL operator):
+
+<SqlLogicTest id="compatibility/postgresql_comparisons_pgscan/example_004" />
+
+Note that the use of `==` is not encouraged due to its limited portability.
+
+### Vacuuming Tables
+
+In PostgreSQL, the `VACUUM` statement garbage collects tables and analyzes tables. In SereneDB, `VACUUM` and `ANALYZE` without options do no work on SereneDB tables: their statistics follow their rows, and background compaction drops deleted rows as it merges segments. To reclaim space at once, use [`VACUUM (COMPACT_TABLE)`](../sql/statements/vacuum.md), which rewrites a table's segments without its deleted rows.
+
+### Strings
+
+SereneDB escapes characters such as `'` when it serializes strings inside nested data structures -- for example, casting a list that contains a quote to text:
+
+<SqlLogicTest id="sql/dialect/postgresql_compatibility/example_010" />
+
+PostgreSQL's array-to-text conversion leaves the quote unescaped instead:
+
+<SqlLogicTest id="compatibility/postgresql_comparisons_pgscan/example_002" />
+
+An array or a row cast to text, and the functions that turn their arguments into text (`concat`, `concat_ws`, `format` and `array_to_string`), use SereneDB's text form: brackets and spaces for arrays, `true` and `false` for booleans, and the netmask for `inet` values. PostgreSQL writes `{1,2}`, `(t,1)`, `t` and `10.0.0.1` there. Rows sent to a client are not affected: a client receives PostgreSQL's text form for every type.
+
+<SqlLogicTest id="sql/dialect/postgresql_compatibility/text_forms" />
+
+### Integers Mixed with `real`
+
+An integer combined with a `real` value is computed in `real`, where PostgreSQL computes it in `double precision`, so an integer beyond 2^24 loses precision in such a comparison or sum. Cast one operand to `double precision` to compare or add as PostgreSQL does:
+
+<SqlLogicTest id="sql/dialect/postgresql_compatibility/integer_and_real" />
+
+### Functions
+
+#### `regexp_extract` Function
+
+Unlike PostgreSQL's `regexp_substr` function, SereneDB's `regexp_extract` returns empty strings instead of `NULL`s when there is no match:
+
+<SqlLogicTest id="sql/dialect/postgresql_compatibility/example_014" />
+
+#### `date_part` Function
+
+Most parts extracted by the [`date_part` function](../sql/functions/date-and-time.md#date_part) are returned as integers. Since there are no infinite integer values in SereneDB, `NULL`s are returned for infinite timestamps:
+
+<SqlLogicTest id="sql/dialect/postgresql_compatibility/example_016" />
+
+### Resolution of Type Names in the Schema
+
+For [`CREATE TABLE` statements](../sql/statements/create-table.md), SereneDB attempts to resolve type names in the schema where a table is created. For example:
+
+<SqlLogicTest id="sql/dialect/postgresql_compatibility/example_011" />
+
+On an attached PostgreSQL, the same `CREATE TABLE` errors because PostgreSQL does not resolve the unqualified type name in the table's schema:
+
+<SqlLogicTest id="compatibility/postgresql_comparisons_pgscan/example_005" />
+
+SereneDB runs the statement and creates the table successfully, confirmed by the following query:
+
+<SqlLogicTest id="sql/dialect/postgresql_compatibility/example_012" />
+
+### Exploiting Functional Dependencies for `GROUP BY`
+
+PostgreSQL can exploit functional dependencies, such as `i -> j` in the following query, and runs it. SereneDB instead raises the error shown below:
+
+<SqlLogicTest id="sql/dialect/postgresql_compatibility/functional_dependencies/example_013" />
+
+To work around this, add the other attributes or use the [`GROUP BY ALL` clause](../../sql/query_syntax/groupby/index.md#group-by-all).

@@ -49,7 +49,7 @@ The following operations **do not** guarantee that the row order is preserved:
 -   `JOIN`
 -   `UNION`
 -   `USING SAMPLE`
--   Whole-table aggregation (the input order, that is, the order in which rows are fed into [order-sensitive aggregate functions](../sql/functions/aggregates/index.md#order-by-clause-in-aggregate-functions) is not guaranteed unless explicitly specified in the aggregate function)
+-   Whole-table aggregation (the input order, that is, the order in which rows are fed into [order-sensitive aggregate functions](../reference/sql/functions/aggregates.md#order-by-clause-in-aggregate-functions) is not guaranteed unless explicitly specified in the aggregate function)
 -   `GROUP BY` (neither in- nor output order are guaranteed)
 -   `ORDER BY` (specifically, `ORDER BY` may not use a [stable algorithm](https://en.wikipedia.org/wiki/Stable_algorithm))
 -   Scalar subqueries
@@ -61,7 +61,7 @@ With `preserve_insertion_order` set to `true`, the following components preserve
 -   [CSV reader](../data_import_and_export/csv/overview.md#order-preservation) (`read_csv` function)
 -   [JSON reader](../data/formats/json.md) (`read_json` function)
 -   [Parquet reader](../data/formats/parquet.md) (`read_parquet` function)
--   [Arrow reader](../data_import_and_export/arrow/overview.md) (`read_arrow` function)
+-   [Arrow reader](../data/formats/arrow.md) (`read_arrow` function)
 
 Tables do not honor `preserve_insertion_order`, also when it is `true`: a table returns its rows in the order it stores them, which is not the order they were inserted in once a write such as `INSERT ... SELECT` or `COPY` runs on several threads. Use `ORDER BY` when the order of a table's rows matters.
 

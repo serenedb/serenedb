@@ -7,9 +7,7 @@ split: headings
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-Like all programming languages and libraries, SereneDB has its share of idiosyncrasies and inconsistencies.  
-Some are inevitable because we strive to adhere to the [SQL Standard](https://blog.ansi.org/sql-standard-iso-iec-9075-2023-ansi-x3-135/) and specifically to PostgreSQL's dialect (see the [“PostgreSQL Compatibility”](./core-sql-compatibility.md#behavioral-differences-from-postgresql) page for exceptions).
-The rest come down to different preferences.
+Like all programming languages and libraries, SereneDB has its share of idiosyncrasies and inconsistencies. Some are inevitable because we strive to adhere to the [SQL Standard](https://blog.ansi.org/sql-standard-iso-iec-9075-2023-ansi-x3-135/) and specifically to PostgreSQL's dialect (see the [“PostgreSQL Compatibility”](../reference/postgresql-compatibility/sql.md#behavioral-differences-from-postgresql) page for exceptions). The rest come down to different preferences.
 
 Acknowledging these quirks is the best we can do, which is why we have compiled below a list of examples.
 
@@ -55,7 +53,7 @@ Each expression below is evaluated on both engines — the PostgreSQL column run
 
 A couple of notes:
 
-- `-2^2` returns `4` because unary minus binds tighter than `^` (the same as PostgreSQL); use `-(2^2)` or [`-pow(2, 2)`](../sql/functions/numeric.md#powx-y) to get `-4`.
+- `-2^2` returns `4` because unary minus binds tighter than `^` (the same as PostgreSQL); use `-(2^2)` or [`-pow(2, 2)`](../reference/sql/functions/numeric.md#powx-y) to get `-4`.
 - `1 IN (0, NULL)` is `NULL` (think of the `NULL` as `UNKNOWN`), but SereneDB's list form `1 IN [0, NULL]` returns `false`:
 
 <SqlLogicTest id="compatibility/sql_quirks_comparisons_pgscan/example_002" />

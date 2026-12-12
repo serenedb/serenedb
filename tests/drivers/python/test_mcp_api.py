@@ -189,11 +189,11 @@ def test_search_docs_no_results(conn):
 
 def test_read_doc_title_row_is_whole_page(conn):
     text, is_error = call_tool(
-        conn, "read_doc", {"path": "sql/functions/search/scoring.md#Relevance_Scoring"}
+        conn, "read_doc", {"path": "reference/sql/functions/search/scoring.md#Relevance_Scoring"}
     )
     assert not is_error
     assert text.startswith(
-        "path: sql/functions/search/scoring.md#Relevance_Scoring\n\n# Relevance Scoring\n"
+        "path: reference/sql/functions/search/scoring.md#Relevance_Scoring\n\n# Relevance Scoring\n"
     )
     assert "\n## Scorer Functions\n" in text and "\n## Quick start\n" in text
     assert "import " not in text and "<SqlLogicTest" not in text
@@ -203,11 +203,11 @@ def test_read_doc_heading_row(conn):
     text, is_error = call_tool(
         conn,
         "read_doc",
-        {"path": "sql/functions/search/scoring.md#Relevance_Scoring#Scorer_Functions"},
+        {"path": "reference/sql/functions/search/scoring.md#Relevance_Scoring#Scorer_Functions"},
     )
     assert not is_error
     assert text.startswith(
-        "path: sql/functions/search/scoring.md#Relevance_Scoring#Scorer_Functions\n"
+        "path: reference/sql/functions/search/scoring.md#Relevance_Scoring#Scorer_Functions\n"
         "in: Relevance Scoring\n\n## Scorer Functions\n"
     )
     assert "BM25" in text
@@ -215,27 +215,27 @@ def test_read_doc_heading_row(conn):
 
 
 def test_read_doc_whole_page_doc(conn):
-    text, is_error = call_tool(conn, "read_doc", {"path": "cookbook/search/autocomplete.md"})
+    text, is_error = call_tool(conn, "read_doc", {"path": "search/recipes/results/autocomplete.md"})
     assert not is_error
-    assert text.startswith("path: cookbook/search/autocomplete.md\n\n# Autocomplete\n")
+    assert text.startswith("path: search/recipes/results/autocomplete.md\n\n# Autocomplete\n")
 
 
 def test_read_doc_page_path_opens_its_title_row(conn):
-    text, is_error = call_tool(conn, "read_doc", {"path": "sql/functions/search/scoring.md"})
+    text, is_error = call_tool(conn, "read_doc", {"path": "reference/sql/functions/search/scoring.md"})
     assert not is_error
-    assert text.startswith("path: sql/functions/search/scoring.md#Relevance_Scoring\n")
+    assert text.startswith("path: reference/sql/functions/search/scoring.md#Relevance_Scoring\n")
 
 
 def test_read_doc_follows_anchors_and_relative_links(conn):
-    for path in ("sql/functions/search/full-text.md#ts_levenshtein",
+    for path in ("reference/sql/functions/search/full-text.md#ts_levenshtein",
                  "./full-text.md#ts_levenshtein"):
         text, is_error = call_tool(conn, "read_doc", {"path": path})
         assert not is_error, text
         first = text.split("\n", 1)[0]
-        assert first.startswith("path: sql/functions/search/full-text.md#"), first
+        assert first.startswith("path: reference/sql/functions/search/full-text.md#"), first
         assert "ts_levenshtein(" in first
     text, is_error = call_tool(
-        conn, "read_doc", {"path": "sql/indexes/inverted/maintenance.md#session-settings"})
+        conn, "read_doc", {"path": "search/visibility-and-maintenance.md#session-settings"})
     assert not is_error and text.split("\n", 1)[0].endswith("#Session_settings")
 
 
@@ -244,7 +244,7 @@ def test_read_doc_opens_site_urls_and_paths_without_extension(conn):
                  "sql/indexes#index-types"):
         text, is_error = call_tool(conn, "read_doc", {"path": path})
         assert not is_error, text
-        assert text.startswith("path: sql/indexes/index.md#Indexes#Index_Types\n"), text
+        assert text.startswith("path: search/inverted-index.md#Indexes#Index_Types\n"), text
     text, is_error = call_tool(
         conn, "read_doc", {"path": "https://duckdb.org/docs/sql/indexes"})
     assert is_error
@@ -261,9 +261,9 @@ def test_read_doc_opens_a_moved_page_by_its_old_path(conn):
 
 def test_read_doc_rewrites_links_to_paths_it_accepts(conn):
     text, is_error = call_tool(
-        conn, "read_doc", {"path": "sql/functions/search/full-text.md#ts_levenshtein"})
+        conn, "read_doc", {"path": "reference/sql/functions/search/full-text.md#ts_levenshtein"})
     assert not is_error
-    assert "](sql/indexes/inverted/maintenance.md#session-settings)" in text
+    assert "](search/visibility-and-maintenance.md#session-settings)" in text
     assert "](../" not in text and "](./" not in text
 
 
@@ -281,10 +281,10 @@ def test_read_doc_unknown_path(conn):
 
 def test_read_doc_unknown_heading_falls_back_to_its_section(conn):
     text, is_error = call_tool(
-        conn, "read_doc", {"path": "sql/functions/search/scoring.md#Relevance_Scoring#Nope"}
+        conn, "read_doc", {"path": "reference/sql/functions/search/scoring.md#Relevance_Scoring#Nope"}
     )
     assert not is_error
-    assert text.startswith("path: sql/functions/search/scoring.md#Relevance_Scoring\n")
+    assert text.startswith("path: reference/sql/functions/search/scoring.md#Relevance_Scoring\n")
 
 
 def test_list_docs(conn):
@@ -292,7 +292,7 @@ def test_list_docs(conn):
     assert not is_error
     lines = text.split("\n")
     assert all(line.startswith("sql/functions/search/") for line in lines)
-    assert "sql/functions/search/scoring.md#Relevance_Scoring - Relevance Scoring" in lines
+    assert "reference/sql/functions/search/scoring.md#Relevance_Scoring - Relevance Scoring" in lines
     assert not any("#Relevance_Scoring#" in line for line in lines)
     everything, _ = call_tool(conn, "list_docs", {})
     assert len(everything.split("\n")) > len(lines)
@@ -300,12 +300,12 @@ def test_list_docs(conn):
 
 def test_list_docs_sections(conn):
     text, is_error = call_tool(
-        conn, "list_docs", {"prefix": "sql/functions/search/scoring.md"}
+        conn, "list_docs", {"prefix": "reference/sql/functions/search/scoring.md"}
     )
     assert not is_error
     lines = text.split("\n")
-    assert lines[0] == "sql/functions/search/scoring.md#Relevance_Scoring - Relevance Scoring"
-    assert "sql/functions/search/scoring.md#Relevance_Scoring#Scorer_Functions - Scorer Functions (Relevance Scoring)" in lines
+    assert lines[0] == "reference/sql/functions/search/scoring.md#Relevance_Scoring - Relevance Scoring"
+    assert "reference/sql/functions/search/scoring.md#Relevance_Scoring#Scorer_Functions - Scorer Functions (Relevance Scoring)" in lines
     assert len(lines) > 5
 
 
@@ -341,7 +341,7 @@ def test_describe_object(conn):
     assert not is_error
     assert text.startswith("ts_phrase(")
     assert "(function)" in text.split("\n")[0]
-    assert "path: sql/functions/search/full-text.md#" in text
+    assert "path: reference/sql/functions/search/full-text.md#" in text
 
 
 def test_describe_object_reports_every_kind(conn):
@@ -449,7 +449,7 @@ def test_tools_report_a_session_that_cannot_open(conn):
         try:
             for name, arguments in (
                 ("check_sql", {"sql": "SELECT 1"}),
-                ("read_doc", {"path": "cookbook/search/autocomplete.md"}),
+                ("read_doc", {"path": "search/recipes/results/autocomplete.md"}),
             ):
                 response, body = post(
                     conn,

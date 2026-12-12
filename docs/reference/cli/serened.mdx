@@ -1,0 +1,15 @@
+---
+redirect_from:
+    - /docs/configuration/cli
+title: Command Line Interface
+description: "Command line reference for serenedb and serened: start the server, run the shell and psql clients, and look up every server flag with --help."
+sidebar_position: 1
+split: page
+---
+
+import CliHelpReference from "@site/src/components/CliHelpReference";
+
+The `serenedb` executable runs SereneDB's commands: `serenedb server` starts the SereneDB pg-wire server, and [`serenedb shell`](./serenedb-shell.md) and [`serenedb psql`](./serenedb-psql.md) are the command-line clients, which run without starting the server. `serened`, installed next to it, is `serenedb server`.
+
+Use `serenedb --help` to list the commands, and `serened --help` to print the server's command line reference below.
+<CliHelpReference />

@@ -151,7 +151,7 @@ Only a superuser can change the server-wide value. Other users get an error:
 
 <SqlLogicTest id="reference/sql/expressions/collations/default_session" />
 
-[SET and RESET](../../../sql/statements/set/index.md) describes the scopes of a setting.
+[SET and RESET](../statements/set.md) describes the scopes of a setting.
 
 ## Where collations apply
 

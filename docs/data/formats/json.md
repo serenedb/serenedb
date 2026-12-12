@@ -90,7 +90,7 @@ SereneDB finds the types from the first 20,480 records, across at most 32 files.
 
 A key matches a column name in any case, and an exact match wins. A record without the key gets `NULL`. The names in `columns` follow the rules for identifiers: `{userId: 'BIGINT'}` reads the key `userId` into a column named `userid`, and `{"userId": 'BIGINT'}` keeps the case.
 
-Dates and timestamps in another format need `dateformat` and `timestampformat`, written with the [format specifiers](../../sql/functions/dateformat.md) of `strptime`:
+Dates and timestamps in another format need `dateformat` and `timestampformat`, written with the [format specifiers](../../reference/sql/functions/date-formatting.md) of `strptime`:
 
 <SqlLogicTest id="data/formats/json/date_formats" />
 
@@ -299,16 +299,16 @@ A name that ends in `.json.gz` or `.json.zst` writes a compressed file, and `COM
 
 ### Write options
 
-`COPY ... TO` takes these options for JSON files, beside the [options of every format](../../sql/statements/copy/index.md#copy--to-options) such as `PARTITION_BY`:
+`COPY ... TO` takes these options for JSON files, beside the [options of every format](../../reference/sql/statements/copy.md#copy--to-options) such as `PARTITION_BY`:
 
 | Option | Default | Description |
 | :-- | :-- | :-- |
 | `ARRAY` | `false` | Writes one JSON array of the rows. Without it, each row is a line of its own. `ARRAY` alone means `ARRAY true`. |
 | `COMPRESSION` | from the name | `gzip`, `zstd` or `none`. A name ending in `.gz` or `.zst` selects `gzip` or `zstd`. |
 | `COMPRESSION_LEVEL` | `6` for `gzip`, `3` for `zstd` | The level of the codec: 0 to 9 for `gzip`, -131072 to 22 for `zstd`. |
-| `DATEFORMAT` | `YYYY-MM-DD` | The [format](../../sql/functions/dateformat.md) of dates. |
-| `TIMESTAMPFORMAT` | `YYYY-MM-DD HH:MM:SS` | The [format](../../sql/functions/dateformat.md) of timestamps. |
-| `ENCODING` | `UTF8` | The character encoding of the file; see [Encoding](../../sql/statements/copy/index.md#encoding). |
+| `DATEFORMAT` | `YYYY-MM-DD` | The [format](../../reference/sql/functions/date-formatting.md) of dates. |
+| `TIMESTAMPFORMAT` | `YYYY-MM-DD HH:MM:SS` | The [format](../../reference/sql/functions/date-formatting.md) of timestamps. |
+| `ENCODING` | `UTF8` | The character encoding of the file; see [Encoding](../../reference/sql/statements/copy.md#encoding). |
 
 An option that does not apply to JSON, such as `HEADER`, fails with `Unknown option for COPY ... TO ... (FORMAT JSON)`.
 
@@ -318,7 +318,7 @@ An option that does not apply to JSON, such as `HEADER`, fails with `Unknown opt
 
 <SqlLogicTest id="data/formats/json/export_database" />
 
-See [`EXPORT DATABASE` and `IMPORT DATABASE`](../../sql/statements/export_and_import_database/index.md).
+See [`EXPORT DATABASE` and `IMPORT DATABASE`](../../reference/sql/statements/export-import-database.md).
 
 ## GeoJSON
 
@@ -371,7 +371,7 @@ Comparisons and sorting of `json` values use their text. Values that differ in s
 
 <SqlLogicTest id="data/formats/json/json_equality" />
 
-[JSON Functions](../../data_import_and_export/json/json_functions.md) lists the operators and functions that extract, build and transform JSON, and [JSON Type](../../data_import_and_export/json/json_type.md) describes the `json` type.
+[JSON Functions](../../data_import_and_export/json/json_functions.md) lists the operators and functions that extract, build and transform JSON, and [JSON Type](../../reference/sql/types/json.md) describes the `json` type.
 
 <a id="parameters"></a>
 <a id="parameters-1"></a>
@@ -396,7 +396,7 @@ Comparisons and sorting of `json` values use their text. Values that differ in s
 | `ignore_errors` | `BOOLEAN` | `false` | Turns values that do not convert, and lines that do not parse in newline-delimited files, into `NULL`. |
 | `strict` | `BOOLEAN` | `false` | Refuses `NaN`, `Infinity` and trailing commas. |
 | `utf8_validation` | `VARCHAR` | `strict` | What text that is not valid UTF-8 does: `strict` fails the query, `replace` turns each invalid byte sequence into `?`, and `ignore` drops it. |
-| `rendering` | `VARCHAR` | `duckdb` | How values convert to the column types. With `postgres`, they are read with PostgreSQL's input functions, so `"on"` reads as `true` in a `BOOLEAN` column and `1.5` fails in an `INTEGER` one; see [Rendering](../../sql/statements/copy/index.md#rendering). |
+| `rendering` | `VARCHAR` | `duckdb` | How values convert to the column types. With `postgres`, they are read with PostgreSQL's input functions, so `"on"` reads as `true` in a `BOOLEAN` column and `1.5` fails in an `INTEGER` one; see [Rendering](../../reference/sql/statements/copy.md#rendering). |
 | `filename` | `BOOLEAN` | `false` | Adds the `filename` column, the path of the file each row came from, to `SELECT *`. A query can name the column without it. |
 | `hive_partitioning` | `BOOLEAN` | detected | Turns `key=value` folder names in the paths into columns. |
 | `hive_types` | `STRUCT` | none | The types of the partition columns, such as `{'year': 'SMALLINT'}`. |
@@ -414,8 +414,8 @@ Comparisons and sorting of `json` values use their text. Values that differ in s
 | `array` | `BOOLEAN` | none | `true` is `format = 'array'`, `false` is `format = 'newline_delimited'`. |
 | `sample_size` | `BIGINT` | `20480` | The number of records to find the types from. `-1` reads all of them. |
 | `maximum_sample_files` | `BIGINT` | `32` | The number of files to find the types from. `-1` reads all of them. |
-| `dateformat` | `VARCHAR` | ISO 8601 | The [format](../../sql/functions/dateformat.md) of dates in the file. `date_format` is another name. |
-| `timestampformat` | `VARCHAR` | ISO 8601 | The [format](../../sql/functions/dateformat.md) of timestamps in the file. `timestamp_format` is another name. |
+| `dateformat` | `VARCHAR` | ISO 8601 | The [format](../../reference/sql/functions/date-formatting.md) of dates in the file. `date_format` is another name. |
+| `timestampformat` | `VARCHAR` | ISO 8601 | The [format](../../reference/sql/functions/date-formatting.md) of timestamps in the file. `timestamp_format` is another name. |
 | `convert_strings_to_integers` | `BOOLEAN` | `false` | Gives `BIGINT` to keys whose values are all strings of digits, such as `"123"`. Strings with a leading zero, such as `"007"`, stay text. |
 | `maximum_depth` | `BIGINT` | `-1` | How deep into nested objects the detection goes. Deeper values become `JSON`. `-1` has no limit. |
 | `field_appearance_threshold` | `DOUBLE` | `0.1` | Between 0 and 1. An object whose keys appear, on average, in a smaller share of the records becomes a `MAP` column. |
@@ -425,7 +425,7 @@ Comparisons and sorting of `json` values use their text. Values that differ in s
 ## See also
 
 - [JSON Functions](../../data_import_and_export/json/json_functions.md)
-- [JSON Type](../../data_import_and_export/json/json_type.md)
-- [`COPY`](../../sql/statements/copy/index.md)
+- [JSON Type](../../reference/sql/types/json.md)
+- [`COPY`](../../reference/sql/statements/copy.md)
 - [Multiple Files](../../data_import_and_export/multiple_files/overview.md)
 - [Parquet](parquet.md)

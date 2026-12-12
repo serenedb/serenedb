@@ -45,7 +45,7 @@ An `ESCAPE` clause names a different escape character, which can be any single c
 
 <SqlLogicTest id="sql/functions/pattern_matching/index/example_015" />
 
-Additionally, the function `like_escape` has the same functionality as a `LIKE` expression with an `ESCAPE` clause, but using function syntax. See the [Text Functions page](../../../sql/functions/text.md) for details.
+Additionally, the function `like_escape` has the same functionality as a `LIKE` expression with an `ESCAPE` clause, but using function syntax. See the [Text Functions page](../../../reference/sql/functions/text.md) for details.
 
 On [`BYTEA`](../../../reference/sql/types/binary.md) values, `LIKE` and `NOT LIKE` compare bytes, as in PostgreSQL: the pattern is read as a `BYTEA` literal, `_` matches exactly one byte and `%` any run of bytes, so a character that takes two bytes in UTF-8 needs two underscores:
 
@@ -166,7 +166,7 @@ SereneDB supports some PostgreSQL-style operators for regular expression matchin
 
 | PostgreSQL-style | Equivalent expression                                                                     |
 | :--------------- | :---------------------------------------------------------------------------------------- |
-| `~`              | [`regexp_full_match`](../../../sql/functions/text.md#regexp_full_matchstring-regex-col2)       |
-| `!~`             | `NOT` [`regexp_full_match`](../../../sql/functions/text.md#regexp_full_matchstring-regex-col2) |
+| `~`              | [`regexp_full_match`](../../../reference/sql/functions/text.md#regexp_full_matchstring-regex-col2)       |
+| `!~`             | `NOT` [`regexp_full_match`](../../../reference/sql/functions/text.md#regexp_full_matchstring-regex-col2) |
 | `~*`             | (not supported)                                                                           |
 | `!~*`            | (not supported)                                                                           |

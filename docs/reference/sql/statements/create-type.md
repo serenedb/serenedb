@@ -1,0 +1,63 @@
+---
+redirect_from:
+    - /docs/sql/statements/create_type
+title: CREATE TYPE
+description: "Define custom ENUM, STRUCT or UNION types with CREATE TYPE. Create type aliases, or move a type to another schema with ALTER TYPE."
+split: headings
+sidebar_position: 22
+---
+
+import RailroadDiagram from '@site/src/components/RailroadDiagram';
+import RailroadSource from './create-type.diagram.js';
+
+import SqlLogicTest from "@site/src/components/SqlLogicTest";
+
+The `CREATE TYPE` statement defines a new type in the catalog.
+
+## Examples
+
+Create a simple `ENUM` type:
+
+<SqlLogicTest id="reference/sql/statements/create-type/example_001" />
+
+Create a simple `STRUCT` type:
+
+<SqlLogicTest id="reference/sql/statements/create-type/example_002" />
+
+Create a simple `UNION` type:
+
+<SqlLogicTest id="reference/sql/statements/create-type/example_003" />
+
+Create a [`TUPLE`](../../../sql/data_types/tuple.md) type, whose fields have no names:
+
+<SqlLogicTest id="reference/sql/statements/create-type/example_005" />
+
+Create a type alias:
+
+<SqlLogicTest id="reference/sql/statements/create-type/example_004" />
+
+Create a temporary type, visible only to this session:
+
+<SqlLogicTest id="reference/sql/statements/create-type/example_007" />
+
+Move a type to another schema:
+
+<SqlLogicTest id="reference/sql/statements/create-type/example_006" />
+
+`ALTER TYPE ... SET SCHEMA` needs the `CREATE` privilege on the target schema, which must not already hold a type, table or view of that name. Moving a type into the schema it is already in changes nothing. A type that a column or another object uses can't be moved.
+
+## Syntax
+
+<RailroadDiagram source={RailroadSource} production="rrdiagram" />
+
+The `CREATE TYPE` clause defines a new data type available to this SereneDB instance. These new types can then be inspected in the [`sdb_types` table](../../system-catalogs/sdb-functions.md#sdb_types).
+
+`CREATE TEMPORARY TYPE` (or `CREATE TEMP TYPE`) creates the type in the session's temporary database, `temp`, as `CREATE TEMPORARY TABLE` creates a table there: only the session sees it, a schema name cannot be given, and it is dropped when the session ends.
+
+Every table and view also has a row type with its own name, as in PostgreSQL, so a type cannot take the name of a table or view in the same schema, and a table or view cannot take the name of a type there; renaming into such a name fails the same way. Indexes and sequences have no row type, so their names never clash with a type's.
+
+## Limitations
+
+-   Extending types to support custom operators (such as the PostgreSQL `&&` operator) is not possible via plain SQL.
+
+-   The `CREATE TYPE` clause does not support the `OR REPLACE` modifier.

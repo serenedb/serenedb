@@ -25,7 +25,6 @@ public:
 
 class SQLQuotedIdentifier {
 public:
-	//! Emits an optionally quoted identifier including required escapes (i.e. ident -> ident, table -> "table")
 	static string ToString(std::string_view identifier);
 	static string ToString(const Identifier &identifier);
 };

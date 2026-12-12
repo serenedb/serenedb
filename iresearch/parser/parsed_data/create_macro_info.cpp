@@ -8,15 +8,6 @@ namespace duckdb {
 CreateMacroInfo::CreateMacroInfo(CatalogType type) : CreateFunctionInfo(type, Identifier::InvalidSchema()) {
 }
 
-CreateMacroInfo::CreateMacroInfo(CatalogType type, unique_ptr<MacroFunction> function,
-                                 vector<unique_ptr<MacroFunction>> extra_functions)
-    : CreateFunctionInfo(type, Identifier::InvalidSchema()) {
-	macros.push_back(std::move(function));
-	for (auto &macro : extra_functions) {
-		macros.push_back(std::move(macro));
-	}
-}
-
 string CreateMacroInfo::ToString() const {
 	auto prefix = GetCreatePrefix("MACRO");
 	prefix += QualifiedNameToString() + " ";
@@ -43,14 +34,6 @@ unique_ptr<CreateInfo> CreateMacroInfo::Copy() const {
 
 unique_ptr<AlterInfo> CreateMacroInfo::GetAlterInfo() const {
 	return make_uniq_base<AlterInfo, ReplaceDefinitionInfo>(Copy());
-}
-
-vector<unique_ptr<MacroFunction>> CreateMacroInfo::GetAllButFirstFunction() const {
-	vector<unique_ptr<MacroFunction>> result;
-	for (idx_t i = 1; i < macros.size(); i++) {
-		result.push_back(macros[i]->Copy());
-	}
-	return result;
 }
 
 } // namespace duckdb

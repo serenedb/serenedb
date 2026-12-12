@@ -8,7 +8,7 @@ StorageCompatibility StorageCompatibility::FromIndex(StorageVersion storage_vers
 	StorageCompatibility result;
 
 	result.storage_version = storage_version_p;
-	result.duckdb_version = StorageVersionInfo::GetStorageVersionString(storage_version_p);
+	result.version_name = StorageVersionInfo::GetStorageVersionString(storage_version_p);
 	result.manually_set = false;
 	return result;
 }
@@ -24,7 +24,7 @@ StorageCompatibility StorageCompatibility::FromString(const string &input) {
 		throw InvalidInputException("The version string '%s' is not a known storage version, valid options are: %s",
 		                            input, StringUtil::Join(candidates, ", "));
 	}
-	if (IsSereneDBStorageVersion(storage_version) && !IsReadableStorageVersion(storage_version)) {
+	if (!IsReadableStorageVersion(storage_version)) {
 		throw InvalidInputException(
 		    "The storage version '%s' can no longer be read by this version of SereneDB, which reads serenedb "
 		    "versions %s through %s",
@@ -32,37 +32,10 @@ StorageCompatibility StorageCompatibility::FromString(const string &input) {
 		    StorageVersionInfo::GetStorageVersionString(SDB_VERSION_UPPER));
 	}
 	StorageCompatibility result;
-	result.duckdb_version = input;
+	result.version_name = input;
 	result.storage_version = storage_version;
 	result.manually_set = true;
 	return result;
-}
-
-const StorageCompatibility &StorageCompatibility::DuckDBDefault() {
-#ifdef DUCKDB_ALTERNATIVE_VERIFY
-	return DuckDBLatest();
-#else
-#ifdef DUCKDB_LATEST_STORAGE
-	return DuckDBLatest();
-#else
-	static const StorageCompatibility default_compatibility = [] {
-		auto res = FromIndex(StorageVersionInfo::GetStorageVersionDefault());
-		res.duckdb_version = "latest";
-		res.manually_set = false;
-		return res;
-	}();
-	return default_compatibility;
-#endif
-#endif
-}
-
-const StorageCompatibility &StorageCompatibility::DuckDBLatest() {
-	static const StorageCompatibility latest_compatibility = [] {
-		auto res = FromString("latest");
-		res.manually_set = false;
-		return res;
-	}();
-	return latest_compatibility;
 }
 
 const StorageCompatibility &StorageCompatibility::SereneDBLatest() {
@@ -75,9 +48,6 @@ const StorageCompatibility &StorageCompatibility::SereneDBLatest() {
 }
 
 bool StorageCompatibility::Compare(StorageVersion property_version) const {
-	if (IsSereneDBStorageVersion(property_version) && !IsSereneDBStorageVersion(storage_version)) {
-		return false;
-	}
 	return property_version <= storage_version;
 }
 

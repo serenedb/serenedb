@@ -32,10 +32,9 @@ generated per-arch config headers: `jemalloc-cmake`, `libxml2-cmake`,
 3 directories in-tree rather than submodules -- historical, to be fixed:
 `fastText`, `llhttp`, `magic_enum`.
 
-15 libraries in-tree as DuckDB and its extensions bundled them: `concurrentqueue`,
-`fastpforlib`, `fsst`, `hyperloglog`, `jaro_winkler`, `mbedtls`, `parquet`,
-`pcg`, `pdqsort`, `shapelib`, `ska_sort`, `skiplist`, `tdigest`, `utf8proc`,
-`vergesort`.
+14 libraries in-tree as DuckDB and its extensions bundled them: `concurrentqueue`,
+`fastpforlib`, `fsst`, `jaro_winkler`, `mbedtls`, `parquet`, `pcg`, `pdqsort`,
+`shapelib`, `ska_sort`, `skiplist`, `tdigest`, `utf8proc`, `vergesort`.
 
 Anything non-obvious about a specific library is commented where it happens in
 `CMakeLists.txt` -- the OpenSSL pre-seeding and its drift guard, the header-only

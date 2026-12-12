@@ -65,21 +65,10 @@ struct Storage {
 };
 
 struct StorageVersionInfo {
-	// When the default storage version has to be updated, do it here
-	static constexpr StorageVersion DEFAULT_STORAGE_VERSION_INFO = StorageVersion::V2_0_0;
-
 	const char *version_name;
 	StorageVersion storage_version;
 
 	static string GetStorageVersionString(const StorageVersion &version);
-
-	static constexpr StorageVersion GetStorageVersionDefault() {
-		return DEFAULT_STORAGE_VERSION_INFO;
-	};
-
-	static constexpr idx_t GetStorageVersionDefaultInt() {
-		return static_cast<idx_t>(DEFAULT_STORAGE_VERSION_INFO);
-	};
 
 	static constexpr StorageVersion Invalid() {
 		return StorageVersion::INVALID;
@@ -90,46 +79,14 @@ struct StorageVersionInfo {
 	};
 };
 
-struct SerializationVersionInfo {
-	const char *version_name;
-	SerializationVersionDeprecated storage_version;
-
-	static constexpr uint64_t GetSerializationVersionValue(SerializationVersionDeprecated version) {
-		return static_cast<uint64_t>(version);
-	}
-
-	static constexpr uint64_t Invalid() {
-		return GetSerializationVersionValue(SerializationVersionDeprecated::INVALID);
-	};
-};
-
-static constexpr idx_t STORAGE_VERSION_SHIFT = 32;
-static constexpr idx_t STORAGE_VERSION_SEQUENCE_MASK = (1ULL << STORAGE_VERSION_SHIFT) - 1;
-constexpr idx_t DuckDBVersionNumber(StorageVersion version) {
-	return static_cast<idx_t>(version) >> STORAGE_VERSION_SHIFT;
-}
-constexpr idx_t SereneDBVersionNumber(StorageVersion version) {
-	return static_cast<idx_t>(version) & STORAGE_VERSION_SEQUENCE_MASK;
-}
-constexpr bool IsSereneDBStorageVersion(StorageVersion version) {
-	return SereneDBVersionNumber(version) != 0;
-}
-constexpr StorageVersion NextDuckDBStorageVersion(StorageVersion version) {
-	return static_cast<StorageVersion>((DuckDBVersionNumber(version) + 1) << STORAGE_VERSION_SHIFT);
-}
-
 constexpr idx_t StorageVersionToDisk(StorageVersion version) {
-	return IsSereneDBStorageVersion(version) ? static_cast<idx_t>(version) : DuckDBVersionNumber(version);
+	return static_cast<idx_t>(version);
 }
 constexpr StorageVersion StorageVersionFromDisk(idx_t on_disk) {
-	return static_cast<StorageVersion>(on_disk <= STORAGE_VERSION_SEQUENCE_MASK ? on_disk << STORAGE_VERSION_SHIFT
-	                                                                            : on_disk);
+	return static_cast<StorageVersion>(on_disk);
 }
 bool IsReadableStorageVersion(StorageVersion version);
 
-//! The lower and upper bounds of the database storage format
-inline constexpr auto DUCKDB_VERSION_LOWER = StorageVersion::V0_9_0;
-inline constexpr auto DUCKDB_VERSION_UPPER = StorageVersion::DUCKDB_LATEST;
 StorageVersion GetStorageVersion(const char *version_string);
 vector<string> GetStorageCandidates();
 
@@ -148,28 +105,6 @@ public:
 	static constexpr uint64_t AES_NONCE_LEN_DEPRECATED = 16;
 	static constexpr uint64_t AES_IV_LEN = 16;
 	static constexpr uint64_t AES_TAG_LEN = 16;
-};
-
-//! The DatabaseHeader contains information about the current state of the database. Every storage file has two
-//! DatabaseHeaders. On startup, the DatabaseHeader with the highest iteration count is used as the active header. When
-//! a checkpoint is performed, the active DatabaseHeader is switched by increasing the iteration count of the
-//! DatabaseHeader.
-struct DatabaseHeader {
-	//! The iteration count, increases by 1 every time the storage is checkpointed.
-	uint64_t iteration = 0;
-	//! A pointer to the initial meta block
-	idx_t meta_block = 0;
-	//! A pointer to the block containing the free list
-	idx_t free_list = 0;
-	//! The number of blocks that is in the file as of this database header. If the file is larger than BLOCK_SIZE *
-	//! block_count any blocks appearing AFTER block_count are implicitly part of the free_list.
-	uint64_t block_count = 0;
-	//! The allocation size of blocks in this database file. Defaults to default_block_alloc_size (DBConfig).
-	idx_t block_alloc_size = 0;
-	//! The vector size of the database file
-	idx_t vector_size = 0;
-	//! The storage compatibility version
-	StorageVersion storage_compatibility = StorageVersion::INVALID;
 };
 
 //! Detect mismatching constant values when compiling

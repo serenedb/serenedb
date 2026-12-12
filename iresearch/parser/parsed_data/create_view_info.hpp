@@ -68,11 +68,6 @@ public:
 	DUCKDB_API static unique_ptr<CreateInfo> Deserialize(Deserializer &deserializer);
 
 	string ToString() const override;
-
-private:
-	CreateViewInfo(vector<Identifier> names, vector<Value> comments, identifier_map_t<Value> column_comments);
-
-	vector<Value> GetColumnCommentsList() const;
 };
 
 } // namespace duckdb

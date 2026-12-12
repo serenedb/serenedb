@@ -9,9 +9,6 @@
 namespace duckdb {
 
 void BinarySerializer::OnPropertyBegin(const field_id_t field_id, const char *tag) {
-	if (field_id >= SERENEDB_FIELD_ID_BASE) {
-		RequireSereneDBStorageVersion(tag);
-	}
 	// Just write the field id straight up
 	Write<field_id_t>(field_id);
 #ifdef DEBUG

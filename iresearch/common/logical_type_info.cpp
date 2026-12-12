@@ -5,8 +5,7 @@
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
 #include "iresearch/common/string_map_set.hpp"
-#include "iresearch/parser/expression/constant_expression.hpp"
-#include "iresearch/parser/expression/type_expression.hpp"
+#include "iresearch/parser/parsed_expression.hpp"
 
 namespace duckdb {
 
@@ -211,81 +210,14 @@ unique_ptr<LogicalTypeInfo> StructTypeInfo::Copy() const {
 //===--------------------------------------------------------------------===//
 void UnboundTypeInfo::Serialize(Serializer &serializer) const {
 	LogicalTypeInfo::Serialize(serializer);
-
-	if (serializer.ShouldSerialize(StorageVersion::V1_5_0)) {
-		serializer.WritePropertyWithDefault<unique_ptr<ParsedExpression>>(204, "expr", expr);
-		return;
-	}
-
-	// Try to write this as an old "USER" type, if possible
-	if (expr->GetExpressionType() != ExpressionType::TYPE) {
-		throw SerializationException(
-		    "Cannot serialize non-type type expression when targeting database storage version '%s'",
-		    serializer.GetOptions().storage_compatibility.duckdb_version);
-	}
-
-	auto &type_expr = expr->Cast<TypeExpression>();
-	serializer.WritePropertyWithDefault<string>(200, "name", type_expr.GetTypeName().GetIdentifierName());
-	serializer.WritePropertyWithDefault<string>(201, "catalog", type_expr.GetCatalog().GetIdentifierName());
-	serializer.WritePropertyWithDefault<string>(202, "schema", type_expr.GetSchema().GetIdentifierName());
-
-	// Try to write the user type mods too
-	vector<Value> user_type_mods;
-	for (auto &param : type_expr.GetChildren()) {
-		if (param->GetExpressionType() != ExpressionType::VALUE_CONSTANT) {
-			throw SerializationException(
-			    "Cannot serialize non-constant type parameter when targeting serialization version %s",
-			    serializer.GetOptions().storage_compatibility.duckdb_version);
-		}
-
-		auto &const_expr = param->Cast<ConstantExpression>();
-		user_type_mods.push_back(const_expr.GetLiteral().ToValue());
-	}
-
-	serializer.WritePropertyWithDefault<vector<Value>>(203, "user_type_modifiers", user_type_mods);
+	serializer.WritePropertyWithDefault<unique_ptr<ParsedExpression>>(204, "expr", expr);
 }
 
 unique_ptr<LogicalTypeInfo> UnboundTypeInfo::Deserialize(Deserializer &deserializer) {
 	auto result = duckdb::unique_ptr<UnboundTypeInfo>(new UnboundTypeInfo());
 
 	deserializer.ReadPropertyWithDefault<unique_ptr<ParsedExpression>>(204, "expr", result->expr);
-
-	if (!result->expr) {
-		// This is a legacy "USER" type
-		string name;
-		deserializer.ReadPropertyWithDefault<string>(200, "name", name);
-		string catalog;
-		deserializer.ReadPropertyWithDefault<string>(201, "catalog", catalog);
-		string schema;
-		deserializer.ReadPropertyWithDefault<string>(202, "schema", schema);
-
-		vector<unique_ptr<ParsedExpression>> user_type_mods;
-		auto mods = deserializer.ReadPropertyWithDefault<vector<Value>>(203, "user_type_modifiers");
-		for (auto &mod : mods) {
-			user_type_mods.push_back(ConstantExpression::FromValue(mod));
-		}
-
-		result->expr = make_uniq<TypeExpression>(
-		    QualifiedName(Identifier(catalog), Identifier(schema), Identifier(name)), std::move(user_type_mods));
-	}
-
 	return std::move(result);
-}
-
-//===--------------------------------------------------------------------===//
-// Legacy Aggregate State Type Info
-//===--------------------------------------------------------------------===//
-LegacyAggregateStateTypeInfo::LegacyAggregateStateTypeInfo()
-    : LogicalTypeInfo(LogicalTypeInfoType::LEGACY_AGGREGATE_STATE_TYPE_INFO) {
-	throw InternalException("LegacyAggregateStateTypeInfo should no longer be getting constructed");
-}
-
-bool LegacyAggregateStateTypeInfo::EqualsInternal(const LogicalTypeInfo *other_p) const {
-	throw InternalException("LegacyAggregateStateTypeInfo should no longer be getting constructed");
-}
-
-unique_ptr<LogicalTypeInfo> LegacyAggregateStateTypeInfo::LegacyDeserialize() {
-	return make_uniq<LogicalTypeInfo>(LogicalTypeInfoType::GENERIC_TYPE_INFO);
 }
 
 //===--------------------------------------------------------------------===//

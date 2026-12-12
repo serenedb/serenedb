@@ -58,12 +58,6 @@
         "type": "string"
       },
       {
-        "id": 102,
-        "name": "modifiers",
-        "type": "vector<Value>",
-        "status": "deleted"
-      },
-      {
         "id": 103,
         "name": "extension_info",
         "type": "unique_ptr<ExtensionTypeInfo>"
@@ -122,32 +116,6 @@
         "type": "child_list_t<LogicalType>"
       }
     ]
-  },
-  {
-    "class": "LegacyAggregateStateTypeInfo",
-    "base": "LogicalTypeInfo",
-    "enum": "LEGACY_AGGREGATE_STATE_TYPE_INFO",
-    "members": [
-      {
-        "id": 200,
-        "name": "function_name",
-        "type": "string",
-        "status": "deleted"
-      },
-      {
-        "id": 201,
-        "name": "return_type",
-        "type": "LogicalType",
-        "status": "deleted"
-      },
-      {
-        "id": 202,
-        "name": "bound_argument_types",
-        "type": "vector<LogicalType>",
-        "status": "deleted"
-      }
-    ],
-    "constructor_method": "LegacyAggregateStateTypeInfo::LegacyDeserialize"
   },
   {
     "class": "ArrayTypeInfo",

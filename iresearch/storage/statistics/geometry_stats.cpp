@@ -75,14 +75,6 @@ BaseStatistics GeometryStats::CreateEmpty(LogicalType type) {
 }
 
 void GeometryStats::Serialize(const BaseStatistics &stats, Serializer &serializer) {
-	// Should we serialize as old extension geometry type for backwards compatibility?
-	// (in that case, write unknown string stats)
-	if (!serializer.ShouldSerialize(StorageVersion::V1_5_0)) {
-		auto string_stats = StringStats::CreateUnknown(LogicalType::VARCHAR);
-		StringStats::Serialize(string_stats, serializer);
-		return;
-	}
-
 	const auto &data = GetDataUnsafe(stats);
 
 	// Write extent
@@ -111,18 +103,6 @@ void GeometryStats::Serialize(const BaseStatistics &stats, Serializer &serialize
 
 void GeometryStats::Deserialize(Deserializer &deserializer, BaseStatistics &base) {
 	auto &data = GetDataUnsafe(base);
-
-	// Read old garbage string stats if present, but ignore it since it is not relevant to geometry stats
-	if (deserializer.CanDeserializeProperty(200, "min")) {
-		auto string_stats = StringStats::CreateEmpty(LogicalType::VARCHAR);
-		StringStats::Deserialize(deserializer, string_stats);
-
-		// We don't know how to interpret the old string stats, so we just set the geometry stats to unknown
-		data.extent = GeometryExtent::Unknown();
-		data.types = GeometryTypeSet::Unknown();
-		data.flags = GeometryStatsFlags::Unknown();
-		return;
-	}
 
 	// Read extent
 	deserializer.ReadObject(300, "extent", [&](Deserializer &extent) {

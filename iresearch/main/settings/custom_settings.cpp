@@ -1497,7 +1497,7 @@ void StorageCompatibilityVersionSetting::ResetGlobal(DatabaseInstance *db, DBCon
 Value StorageCompatibilityVersionSetting::GetSetting(const ClientContext &context) {
 	auto &config = DBConfig::GetConfig(context);
 
-	auto &version_name = config.options.storage_compatibility.duckdb_version;
+	auto &version_name = config.options.storage_compatibility.version_name;
 	return Value(version_name);
 }
 

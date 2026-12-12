@@ -1270,7 +1270,6 @@ static idx_t GetLogicalTypeScore(const LogicalType &type) {
 	case LogicalTypeId::VALIDITY:
 	case LogicalTypeId::UNBOUND:
 	case LogicalTypeId::TYPE:
-	case LogicalTypeId::LEGACY_AGGREGATE_STATE:
 		break;
 	}
 	return 1000;
@@ -1382,45 +1381,7 @@ bool ApproxEqual(double ldecimal, double rdecimal) {
 }
 
 void LogicalType::Serialize(Serializer &serializer) const {
-	// Serialize geometry as old extension geometry type if required
-	if (id() == LogicalTypeId::GEOMETRY && !serializer.ShouldSerialize(StorageVersion::V1_5_0)) {
-		// This will drop the CRS information, but that's better than throwing an error.
-		auto legacy_geom = Geometry::GetSpatialGeometryType();
-		legacy_geom.Serialize(serializer);
-		return;
-	}
-
-	// This is a UNBOUND type and we are writing to older storage.
-	// 1. try to default-bind into a concrete logical type, and serialize that
-	// 2. if that fails, serialize normally, in which case the UNBOUND_TYPE_INFO will try to
-	//    write itself as an old-style USER type.
-	if (id() == LogicalTypeId::UNBOUND && !serializer.ShouldSerialize(StorageVersion::V1_5_0)) {
-		try {
-			auto bound_type = UnboundType::TryDefaultBind(*this);
-			if (bound_type.id() != LogicalTypeId::INVALID && bound_type.id() != LogicalTypeId::UNBOUND) {
-				bound_type.Serialize(serializer);
-				return;
-			}
-		} catch (const InternalException &) {
-			throw;
-		} catch (const OutOfMemoryException &) {
-			// binding allocates, and a failure to allocate is not a failure to bind: falling back here reports it
-			// as "Cannot serialize non-constant type parameter", which says nothing about what went wrong
-			throw;
-		} catch (const InterruptException &) {
-			throw;
-		} catch (...) {
-			// Ignore errors, just try to write as a USER type instead
-		}
-	}
-	// TUPLE is a recent type. We store its own id when targeting a recent storage version (V2_0_0+), but for older
-	// formats we write it as an unnamed STRUCT for backwards compatibility (older engines read it as an unnamed
-	// struct - its children carry empty names - and we convert unnamed structs back to TUPLE on deserialize).
-	auto serialized_id = id();
-	if (id() == LogicalTypeId::TUPLE && !serializer.ShouldSerialize(StorageVersion::V2_0_0)) {
-		serialized_id = LogicalTypeId::STRUCT;
-	}
-	serializer.WriteProperty<LogicalTypeId>(100, "id", serialized_id);
+	serializer.WriteProperty<LogicalTypeId>(100, "id", id());
 	// types without parameters are written without type info
 	optional_ptr<const LogicalTypeInfo> type_info;
 	if (type_info_.get().type != LogicalTypeInfoType::INVALID_TYPE_INFO) {
@@ -1432,17 +1393,6 @@ void LogicalType::Serialize(Serializer &serializer) const {
 LogicalType LogicalType::Deserialize(Deserializer &deserializer) {
 	auto id = deserializer.ReadProperty<LogicalTypeId>(100, "id");
 	auto type_info = deserializer.ReadPropertyWithDefault<unique_ptr<LogicalTypeInfo>>(101, "type_info");
-	if (id == LogicalTypeId::LEGACY_AGGREGATE_STATE) {
-		// convert legacy aggregate state to blob on deserialize
-		return LogicalType::BLOB;
-	}
-
-	// Convert unnamed (non-empty) STRUCTs back to TUPLE
-	if (id == LogicalTypeId::STRUCT && type_info && type_info->type == LogicalTypeInfoType::STRUCT_TYPE_INFO &&
-	    StructType::AllUnnamed(type_info->Cast<StructTypeInfo>().child_types)) {
-		id = LogicalTypeId::TUPLE;
-	}
-
 	auto info_type = type_info ? type_info->type : LogicalTypeInfoType::INVALID_TYPE_INFO;
 	if (info_type == LogicalTypeInfoType::DECIMAL_TYPE_INFO) {
 		auto &decimal_info = type_info->Cast<DecimalTypeInfo>();
@@ -1456,10 +1406,6 @@ LogicalType LogicalType::Deserialize(Deserializer &deserializer) {
 	    !result.HasParameters()) {
 		throw SerializationException("Failed to deserialize type %s: type info %s does not match the type",
 		                             magic_enum::enum_name(id), magic_enum::enum_name(info_type));
-	}
-	if (Geometry::IsSpatialGeometryType(result)) {
-		// This is a legacy geometry type, deserialize as geometry
-		return LogicalType::GEOMETRY();
 	}
 	return result;
 }

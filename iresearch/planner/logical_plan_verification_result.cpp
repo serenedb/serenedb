@@ -372,7 +372,6 @@ static bool IsStableFactType(const LogicalType &type) {
 	switch (type.id()) {
 	case LogicalTypeId::TYPE:
 	case LogicalTypeId::POINTER:
-	case LogicalTypeId::LEGACY_AGGREGATE_STATE:
 	case LogicalTypeId::LAMBDA:
 		return false;
 	default:

@@ -104,7 +104,6 @@ SereneDB and the libraries below are built into serened. `SELECT * FROM sdb_lice
 * [fmt](https://fmt.dev): `third_party/fmt/LICENSE`
 * [FSST](https://github.com/cwida/fsst): `third_party/fsst/LICENSE`
 * [GeographicLib](https://geographiclib.sourceforge.io): `third_party/geographiclib-c/LICENSE.txt`
-* [HyperLogLog](https://github.com/duckdb/duckdb/tree/main/third_party/hyperloglog): `third_party/hyperloglog/LICENSE`
 * [Jaro-Winkler](https://github.com/maxbachmann/jarowinkler-cpp): `third_party/jaro_winkler/LICENSE`
 * [libxml2](https://gitlab.gnome.org/GNOME/libxml2): `third_party/libxml2/Copyright`
 * [llhttp](https://github.com/nodejs/llhttp): `third_party/llhttp/LICENSE`

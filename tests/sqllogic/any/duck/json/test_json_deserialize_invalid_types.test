@@ -3,36 +3,92 @@ show-column-names false
 # description: Test deserializing corrupted logical types from serialized SQL
 
 # ENUM with fewer values than values_count
+onlyif duckdb
 statement error Corrupted enum: expected 3 values, but found 1
 SELECT json_deserialize_sql($json$
 {"error":false,"statements":[{"node":{"type":"SELECT_NODE","modifiers":[],"cte_map":{"map":[]},"select_list":[{"class":"CONSTANT","type":"VALUE_CONSTANT","alias":"","query_location":7,"value":{"type":{"id":"ENUM","type_info":{"type":"ENUM_TYPE_INFO","alias":"","values_count":3,"values":["a"]}},"is_null":false,"value":0}}],"from_table":{"type":"EMPTY","alias":"","sample":null,"query_location":18446744073709551615},"where_clause":null,"group_expressions":[],"group_sets":[],"aggregate_handling":"STANDARD_HANDLING","having":null,"sample":null,"qualify":null},"named_param_map":[]}]}
 $json$);
 
+
+skipif duckdb
+statement error
+SELECT json_deserialize_sql($json$
+{"error":false,"statements":[{"node":{"type":"SELECT_NODE","modifiers":[],"cte_map":{"map":[]},"select_list":[{"class":"CAST","type":"OPERATOR_CAST","alias":"","query_location":7,"child":{"class":"CONSTANT","type":"VALUE_CONSTANT","alias":"","query_location":12,"literal":{"kind":"INTEGER","text":"0"}},"try_cast":false,"type_expr":{"class":"TYPE","type":"TYPE","alias":"","query_location":19,"catalog":"","schema":"","type_name":"ENUM","children":[],"qualified_name":{"path":["ENUM"]},"bound_type":{"id":"ENUM","type_info":{"type":"ENUM_TYPE_INFO","alias":"","values_count":3,"values":["a"]}}}}],"from_table":{"type":"EMPTY","alias":"","sample":null,"query_location":18446744073709551615},"where_clause":null,"group_expressions":[],"group_sets":[],"aggregate_handling":"STANDARD_HANDLING","having":null,"sample":null,"qualify":null},"named_param_map":[]}]}
+$json$);
+----
+db error: ERROR: Corrupted enum: expected 3 values, but found 1
+
+
 # STRUCT carrying DECIMAL type info
+onlyif duckdb
 statement error type info DECIMAL_TYPE_INFO does not match the type
 SELECT json_deserialize_sql($json$
 {"error":false,"statements":[{"node":{"type":"SELECT_NODE","modifiers":[],"cte_map":{"map":[]},"select_list":[{"class":"CONSTANT","type":"VALUE_CONSTANT","alias":"","query_location":7,"value":{"type":{"id":"STRUCT","type_info":{"type":"DECIMAL_TYPE_INFO","alias":"","width":4,"scale":1}},"is_null":false,"value":{"children":[]}}}],"from_table":{"type":"EMPTY","alias":"","sample":null,"query_location":18446744073709551615},"where_clause":null,"group_expressions":[],"group_sets":[],"aggregate_handling":"STANDARD_HANDLING","having":null,"sample":null,"qualify":null},"named_param_map":[]}]}
 $json$);
 
+
+skipif duckdb
+statement error
+SELECT json_deserialize_sql($json$
+{"error":false,"statements":[{"node":{"type":"SELECT_NODE","modifiers":[],"cte_map":{"map":[]},"select_list":[{"class":"CAST","type":"OPERATOR_CAST","alias":"","query_location":7,"child":{"class":"CONSTANT","type":"VALUE_CONSTANT","alias":"","query_location":12,"literal":{"kind":"INTEGER","text":"0"}},"try_cast":false,"type_expr":{"class":"TYPE","type":"TYPE","alias":"","query_location":19,"catalog":"","schema":"","type_name":"STRUCT","children":[],"qualified_name":{"path":["STRUCT"]},"bound_type":{"id":"STRUCT","type_info":{"type":"DECIMAL_TYPE_INFO","alias":"","width":4,"scale":1}}}}],"from_table":{"type":"EMPTY","alias":"","sample":null,"query_location":18446744073709551615},"where_clause":null,"group_expressions":[],"group_sets":[],"aggregate_handling":"STANDARD_HANDLING","having":null,"sample":null,"qualify":null},"named_param_map":[]}]}
+$json$);
+----
+db error: ERROR: Failed to deserialize type STRUCT: type info DECIMAL_TYPE_INFO does not match the type
+
+
 # DECIMAL carrying STRUCT type info
+onlyif duckdb
 statement error type info STRUCT_TYPE_INFO does not match the type
 SELECT json_deserialize_sql($json$
 {"error":false,"statements":[{"node":{"type":"SELECT_NODE","modifiers":[],"cte_map":{"map":[]},"select_list":[{"class":"CONSTANT","type":"VALUE_CONSTANT","alias":"","query_location":7,"value":{"type":{"id":"DECIMAL","type_info":{"type":"STRUCT_TYPE_INFO","alias":"","child_types":[]}},"is_null":false,"value":10}}],"from_table":{"type":"EMPTY","alias":"","sample":null,"query_location":18446744073709551615},"where_clause":null,"group_expressions":[],"group_sets":[],"aggregate_handling":"STANDARD_HANDLING","having":null,"sample":null,"qualify":null},"named_param_map":[]}]}
 $json$);
 
+
+skipif duckdb
+statement error
+SELECT json_deserialize_sql($json$
+{"error":false,"statements":[{"node":{"type":"SELECT_NODE","modifiers":[],"cte_map":{"map":[]},"select_list":[{"class":"CAST","type":"OPERATOR_CAST","alias":"","query_location":7,"child":{"class":"CONSTANT","type":"VALUE_CONSTANT","alias":"","query_location":12,"literal":{"kind":"INTEGER","text":"10"}},"try_cast":false,"type_expr":{"class":"TYPE","type":"TYPE","alias":"","query_location":19,"catalog":"","schema":"","type_name":"DECIMAL","children":[],"qualified_name":{"path":["DECIMAL"]},"bound_type":{"id":"DECIMAL","type_info":{"type":"STRUCT_TYPE_INFO","alias":"","child_types":[]}}}}],"from_table":{"type":"EMPTY","alias":"","sample":null,"query_location":18446744073709551615},"where_clause":null,"group_expressions":[],"group_sets":[],"aggregate_handling":"STANDARD_HANDLING","having":null,"sample":null,"qualify":null},"named_param_map":[]}]}
+$json$);
+----
+db error: ERROR: Failed to deserialize type DECIMAL: type info STRUCT_TYPE_INFO does not match the type
+
+
 # ENUM carrying DECIMAL type info
+onlyif duckdb
 statement error type info DECIMAL_TYPE_INFO does not match the type
 SELECT json_deserialize_sql($json$
 {"error":false,"statements":[{"node":{"type":"SELECT_NODE","modifiers":[],"cte_map":{"map":[]},"select_list":[{"class":"CONSTANT","type":"VALUE_CONSTANT","alias":"","query_location":7,"value":{"type":{"id":"ENUM","type_info":{"type":"DECIMAL_TYPE_INFO","alias":"","width":4,"scale":1}},"is_null":false,"value":0}}],"from_table":{"type":"EMPTY","alias":"","sample":null,"query_location":18446744073709551615},"where_clause":null,"group_expressions":[],"group_sets":[],"aggregate_handling":"STANDARD_HANDLING","having":null,"sample":null,"qualify":null},"named_param_map":[]}]}
 $json$);
 
+
+skipif duckdb
+statement error
+SELECT json_deserialize_sql($json$
+{"error":false,"statements":[{"node":{"type":"SELECT_NODE","modifiers":[],"cte_map":{"map":[]},"select_list":[{"class":"CAST","type":"OPERATOR_CAST","alias":"","query_location":7,"child":{"class":"CONSTANT","type":"VALUE_CONSTANT","alias":"","query_location":12,"literal":{"kind":"INTEGER","text":"0"}},"try_cast":false,"type_expr":{"class":"TYPE","type":"TYPE","alias":"","query_location":19,"catalog":"","schema":"","type_name":"ENUM","children":[],"qualified_name":{"path":["ENUM"]},"bound_type":{"id":"ENUM","type_info":{"type":"DECIMAL_TYPE_INFO","alias":"","width":4,"scale":1}}}}],"from_table":{"type":"EMPTY","alias":"","sample":null,"query_location":18446744073709551615},"where_clause":null,"group_expressions":[],"group_sets":[],"aggregate_handling":"STANDARD_HANDLING","having":null,"sample":null,"qualify":null},"named_param_map":[]}]}
+$json$);
+----
+db error: ERROR: Failed to deserialize type ENUM: type info DECIMAL_TYPE_INFO does not match the type
+
+
 # INTEGER carrying STRUCT type info
+onlyif duckdb
 statement error type info STRUCT_TYPE_INFO does not match the type
 SELECT json_deserialize_sql($json$
 {"error":false,"statements":[{"node":{"type":"SELECT_NODE","modifiers":[],"cte_map":{"map":[]},"select_list":[{"class":"CONSTANT","type":"VALUE_CONSTANT","alias":"","query_location":7,"value":{"type":{"id":"INTEGER","type_info":{"type":"STRUCT_TYPE_INFO","alias":"","child_types":[]}},"is_null":false,"value":10}}],"from_table":{"type":"EMPTY","alias":"","sample":null,"query_location":18446744073709551615},"where_clause":null,"group_expressions":[],"group_sets":[],"aggregate_handling":"STANDARD_HANDLING","having":null,"sample":null,"qualify":null},"named_param_map":[]}]}
 $json$);
 
+
+skipif duckdb
+statement error
+SELECT json_deserialize_sql($json$
+{"error":false,"statements":[{"node":{"type":"SELECT_NODE","modifiers":[],"cte_map":{"map":[]},"select_list":[{"class":"CAST","type":"OPERATOR_CAST","alias":"","query_location":7,"child":{"class":"CONSTANT","type":"VALUE_CONSTANT","alias":"","query_location":12,"literal":{"kind":"INTEGER","text":"10"}},"try_cast":false,"type_expr":{"class":"TYPE","type":"TYPE","alias":"","query_location":19,"catalog":"","schema":"","type_name":"INTEGER","children":[],"qualified_name":{"path":["INTEGER"]},"bound_type":{"id":"INTEGER","type_info":{"type":"STRUCT_TYPE_INFO","alias":"","child_types":[]}}}}],"from_table":{"type":"EMPTY","alias":"","sample":null,"query_location":18446744073709551615},"where_clause":null,"group_expressions":[],"group_sets":[],"aggregate_handling":"STANDARD_HANDLING","having":null,"sample":null,"qualify":null},"named_param_map":[]}]}
+$json$);
+----
+db error: ERROR: Failed to deserialize type INTEGER: type info STRUCT_TYPE_INFO does not match the type
+
+
 # DECIMAL scale exceeding the width
+onlyif duckdb
 statement error
 SELECT json_deserialize_sql($json$
 {"error":false,"statements":[{"node":{"type":"SELECT_NODE","modifiers":[],"cte_map":{"map":[]},"select_list":[{"class":"CONSTANT","type":"VALUE_CONSTANT","alias":"","query_location":7,"value":{"type":{"id":"DECIMAL","type_info":{"type":"DECIMAL_TYPE_INFO","alias":"","width":1,"scale":255}},"is_null":false,"value":10}}],"from_table":{"type":"EMPTY","alias":"","sample":null,"query_location":18446744073709551615},"where_clause":null,"group_expressions":[],"group_sets":[],"aggregate_handling":"STANDARD_HANDLING","having":null,"sample":null,"qualify":null},"named_param_map":[]}]}
@@ -41,7 +97,17 @@ $json$);
 <slt:ignore>invalid DECIMAL(1, 255)<slt:ignore>
 
 
+skipif duckdb
+statement error
+SELECT json_deserialize_sql($json$
+{"error":false,"statements":[{"node":{"type":"SELECT_NODE","modifiers":[],"cte_map":{"map":[]},"select_list":[{"class":"CAST","type":"OPERATOR_CAST","alias":"","query_location":7,"child":{"class":"CONSTANT","type":"VALUE_CONSTANT","alias":"","query_location":12,"literal":{"kind":"INTEGER","text":"10"}},"try_cast":false,"type_expr":{"class":"TYPE","type":"TYPE","alias":"","query_location":19,"catalog":"","schema":"","type_name":"DECIMAL","children":[],"qualified_name":{"path":["DECIMAL"]},"bound_type":{"id":"DECIMAL","type_info":{"type":"DECIMAL_TYPE_INFO","alias":"","width":1,"scale":255}}}}],"from_table":{"type":"EMPTY","alias":"","sample":null,"query_location":18446744073709551615},"where_clause":null,"group_expressions":[],"group_sets":[],"aggregate_handling":"STANDARD_HANDLING","having":null,"sample":null,"qualify":null},"named_param_map":[]}]}
+$json$);
+----
+db error: ERROR: Failed to deserialize type: invalid DECIMAL(1, 255)
+
+
 # DECIMAL width exceeding the maximum
+onlyif duckdb
 statement error
 SELECT json_deserialize_sql($json$
 {"error":false,"statements":[{"node":{"type":"SELECT_NODE","modifiers":[],"cte_map":{"map":[]},"select_list":[{"class":"CONSTANT","type":"VALUE_CONSTANT","alias":"","query_location":7,"value":{"type":{"id":"DECIMAL","type_info":{"type":"DECIMAL_TYPE_INFO","alias":"","width":60,"scale":0}},"is_null":false,"value":10}}],"from_table":{"type":"EMPTY","alias":"","sample":null,"query_location":18446744073709551615},"where_clause":null,"group_expressions":[],"group_sets":[],"aggregate_handling":"STANDARD_HANDLING","having":null,"sample":null,"qualify":null},"named_param_map":[]}]}
@@ -50,13 +116,34 @@ $json$);
 <slt:ignore>invalid DECIMAL(60, 0)<slt:ignore>
 
 
+skipif duckdb
+statement error
+SELECT json_deserialize_sql($json$
+{"error":false,"statements":[{"node":{"type":"SELECT_NODE","modifiers":[],"cte_map":{"map":[]},"select_list":[{"class":"CAST","type":"OPERATOR_CAST","alias":"","query_location":7,"child":{"class":"CONSTANT","type":"VALUE_CONSTANT","alias":"","query_location":12,"literal":{"kind":"INTEGER","text":"10"}},"try_cast":false,"type_expr":{"class":"TYPE","type":"TYPE","alias":"","query_location":19,"catalog":"","schema":"","type_name":"DECIMAL","children":[],"qualified_name":{"path":["DECIMAL"]},"bound_type":{"id":"DECIMAL","type_info":{"type":"DECIMAL_TYPE_INFO","alias":"","width":60,"scale":0}}}}],"from_table":{"type":"EMPTY","alias":"","sample":null,"query_location":18446744073709551615},"where_clause":null,"group_expressions":[],"group_sets":[],"aggregate_handling":"STANDARD_HANDLING","having":null,"sample":null,"qualify":null},"named_param_map":[]}]}
+$json$);
+----
+db error: ERROR: Failed to deserialize type: invalid DECIMAL(60, 0)
+
+
 # LIST value without a child type
+onlyif duckdb
 statement error type LIST is missing its type info
 SELECT json_deserialize_sql($json$
 {"error":false,"statements":[{"node":{"type":"SELECT_NODE","modifiers":[],"cte_map":{"map":[]},"select_list":[{"class":"CONSTANT","type":"VALUE_CONSTANT","alias":"","query_location":7,"value":{"type":{"id":"LIST","type_info":null},"is_null":false,"value":{"children":[]}}}],"from_table":{"type":"EMPTY","alias":"","sample":null,"query_location":18446744073709551615},"where_clause":null,"group_expressions":[],"group_sets":[],"aggregate_handling":"STANDARD_HANDLING","having":null,"sample":null,"qualify":null},"named_param_map":[]}]}
 $json$);
 
+
+skipif duckdb
+statement error
+SELECT json_deserialize_sql($json$
+{"error":false,"statements":[{"node":{"type":"SELECT_NODE","modifiers":[],"cte_map":{"map":[]},"select_list":[{"class":"CONSTANT","type":"VALUE_CONSTANT","alias":"","query_location":7,"literal":{"kind":"INTEGER","text":"1"}}],"from_table":{"type":"EMPTY","alias":"","sample":null,"query_location":18446744073709551615},"where_clause":null,"group_expressions":[],"group_sets":[],"aggregate_handling":"STANDARD_HANDLING","having":null,"sample":{"sample_size":{"type":{"id":"LIST","type_info":null},"is_null":false,"value":{"children":[]}},"is_percentage":false,"method":"Reservoir","seed":-1,"repeatable":false,"sample_rate":-1.0},"qualify":null},"named_param_map":[]}]}
+$json$);
+----
+db error: ERROR: Failed to deserialize value: type LIST is missing its type info
+
+
 # Valid DECIMAL
+onlyif duckdb
 query
 SELECT * FROM json_execute_serialized_sql($json$
 {"error":false,"statements":[{"node":{"type":"SELECT_NODE","modifiers":[],"cte_map":{"map":[]},"select_list":[{"class":"CONSTANT","type":"VALUE_CONSTANT","alias":"","query_location":7,"value":{"type":{"id":"DECIMAL","type_info":{"type":"DECIMAL_TYPE_INFO","alias":"","width":4,"scale":1}},"is_null":false,"value":15}}],"from_table":{"type":"EMPTY","alias":"","sample":null,"query_location":18446744073709551615},"where_clause":null,"group_expressions":[],"group_sets":[],"aggregate_handling":"STANDARD_HANDLING","having":null,"sample":null,"qualify":null},"named_param_map":[]}]}
@@ -64,10 +151,29 @@ $json$);
 ----
 1.5
 
+
+skipif duckdb
+query
+SELECT * FROM json_execute_serialized_sql($json$
+{"error":false,"statements":[{"node":{"type":"SELECT_NODE","modifiers":[],"cte_map":{"map":[]},"select_list":[{"class":"CAST","type":"OPERATOR_CAST","alias":"","query_location":7,"child":{"class":"CONSTANT","type":"VALUE_CONSTANT","alias":"","query_location":12,"literal":{"kind":"NUMERIC","text":"1.5"}},"try_cast":false,"type_expr":{"class":"TYPE","type":"TYPE","alias":"","query_location":19,"catalog":"","schema":"","type_name":"DECIMAL","children":[{"class":"CONSTANT","type":"VALUE_CONSTANT","alias":"","query_location":27,"literal":{"kind":"INTEGER","text":"4"}},{"class":"CONSTANT","type":"VALUE_CONSTANT","alias":"","query_location":29,"literal":{"kind":"INTEGER","text":"1"}}],"qualified_name":{"path":["DECIMAL"]},"bound_type":{"id":"DECIMAL","type_info":{"type":"DECIMAL_TYPE_INFO","alias":"","width":4,"scale":1}}}}],"from_table":{"type":"EMPTY","alias":"","sample":null,"query_location":18446744073709551615},"where_clause":null,"group_expressions":[],"group_sets":[],"aggregate_handling":"STANDARD_HANDLING","having":null,"sample":null,"qualify":null},"named_param_map":[]}]}
+$json$);
+----
+1.5
+
 # Aliased type (JSON)
+onlyif duckdb
 query
 SELECT * FROM json_execute_serialized_sql($json$
 {"error":false,"statements":[{"node":{"type":"SELECT_NODE","modifiers":[],"cte_map":{"map":[]},"select_list":[{"class":"CONSTANT","type":"VALUE_CONSTANT","alias":"","query_location":7,"value":{"type":{"id":"VARCHAR","type_info":{"type":"GENERIC_TYPE_INFO","alias":"JSON"}},"is_null":false,"value":"[42]"}}],"from_table":{"type":"EMPTY","alias":"","sample":null,"query_location":18446744073709551615},"where_clause":null,"group_expressions":[],"group_sets":[],"aggregate_handling":"STANDARD_HANDLING","having":null,"sample":null,"qualify":null},"named_param_map":[]}]}
+$json$);
+----
+[42]
+
+
+skipif duckdb
+query
+SELECT * FROM json_execute_serialized_sql($json$
+{"error":false,"statements":[{"node":{"type":"SELECT_NODE","modifiers":[],"cte_map":{"map":[]},"select_list":[{"class":"CAST","type":"OPERATOR_CAST","alias":"","query_location":7,"child":{"class":"CONSTANT","type":"VALUE_CONSTANT","alias":"","query_location":12,"literal":{"kind":"STRING","text":"[42]"}},"try_cast":false,"type_expr":{"class":"TYPE","type":"TYPE","alias":"","query_location":19,"catalog":"","schema":"","type_name":"JSON","children":[],"qualified_name":{"path":["JSON"]},"bound_type":{"id":"VARCHAR","type_info":{"type":"GENERIC_TYPE_INFO","alias":"JSON"}}}}],"from_table":{"type":"EMPTY","alias":"","sample":null,"query_location":18446744073709551615},"where_clause":null,"group_expressions":[],"group_sets":[],"aggregate_handling":"STANDARD_HANDLING","having":null,"sample":null,"qualify":null},"named_param_map":[]}]}
 $json$);
 ----
 [42]

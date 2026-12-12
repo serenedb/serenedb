@@ -437,48 +437,6 @@ void MacroFunction::CopyProperties(MacroFunction &other) const {
 	other.comment = comment;
 }
 
-vector<unique_ptr<ParsedExpression>>
-MacroFunction::GetPositionalParametersForSerialization(Serializer &serializer) const {
-	vector<unique_ptr<ParsedExpression>> result;
-	if (serializer.ShouldSerialize(StorageVersion::V1_4_0)) {
-		// We serialize all positional parameters as-is
-		for (auto &param : parameters) {
-			result.push_back(param->Copy());
-		}
-		return result;
-	}
-	// Serializing targeting an older version - delete all named parameters from the list of positional parameters
-	for (auto &param : parameters) {
-		auto &colref = param->Cast<ColumnRefExpression>();
-		if (default_parameters.find(colref.GetName()) != default_parameters.end()) {
-			// This is a default parameter - do not serialize
-			continue;
-		}
-		result.push_back(param->Copy());
-	}
-	return result;
-}
-
-void MacroFunction::FinalizeDeserialization() {
-	// In older versions of DuckDB, parameters with defaults were not stored in "parameters", this adds them
-	for (auto &kv : default_parameters) {
-		bool found = false;
-		for (const auto &parameter : parameters) {
-			if (kv.first == parameter->Cast<ColumnRefExpression>().GetColumnName()) {
-				found = true;
-				break;
-			}
-		}
-		if (!found) {
-			parameters.push_back(make_uniq<ColumnRefExpression>(kv.first));
-		}
-	}
-	// In older versions of DuckDB macros were always untyped
-	if (parameters.size() != types.size()) {
-		types.resize(parameters.size(), LogicalType::UNKNOWN);
-	}
-}
-
 string MacroFunction::ToSQL() const {
 	vector<string> param_strings;
 	for (idx_t param_idx = 0; param_idx < parameters.size(); param_idx++) {

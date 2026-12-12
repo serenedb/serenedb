@@ -83,43 +83,4 @@ unique_ptr<CreateViewInfo> CreateViewInfo::FromSelect(Parser &parser, unique_ptr
 	return info;
 }
 
-vector<Value> CreateViewInfo::GetColumnCommentsList() const {
-	if (column_comments_map.empty()) {
-		return vector<Value>();
-	}
-	if (names.empty()) {
-		throw InternalException(
-		    "Attempting to serialize column comments using the legacy format, but view is not bound");
-	}
-	vector<Value> result;
-	result.resize(names.size());
-	for (auto &entry : column_comments_map) {
-		auto it = std::find_if(names.begin(), names.end(), [&](const Identifier &n) { return entry.first == n; });
-		if (it == names.end()) {
-			throw InternalException("While serializing comments for view %s - did not find column %s in list of names",
-			                        GetViewName(), entry.first);
-		}
-		result[NumericCast<idx_t>(it - names.begin())] = entry.second;
-	}
-	return result;
-}
-
-CreateViewInfo::CreateViewInfo(vector<Identifier> names_p, vector<Value> comments,
-                               identifier_map_t<Value> column_comments_p)
-    : CreateInfo(CatalogType::VIEW_ENTRY, Identifier::InvalidSchema()), names(std::move(names_p)),
-      column_comments_map(std::move(column_comments_p)) {
-	if (comments.empty()) {
-		return;
-	}
-	if (!column_comments_map.empty()) {
-		throw SerializationException("Either column_comments or column_comments_map should be provided, not both");
-	}
-	for (idx_t i = 0; i < comments.size(); i++) {
-		if (comments[i].IsNull()) {
-			continue;
-		}
-		column_comments_map[names[i]] = std::move(comments[i]);
-	}
-}
-
 } // namespace duckdb

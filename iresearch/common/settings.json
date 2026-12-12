@@ -1305,7 +1305,7 @@
     },
     {
         "name": "storage_compatibility_version",
-        "description": "Sets the DuckDB version for which data is serialized to the DuckDB file during checkpointing. Can differ from the version of the running database.",
+        "description": "The storage version whose format json_serialize_sql writes, such as sdb_v1; sdb_latest writes every field.",
         "type": "VARCHAR",
         "scope": "global",
         "custom_implementation": true

@@ -30,8 +30,7 @@
 namespace tests {
 
 inline duckdb::StorageVersion SdbVersion(uint64_t n) {
-  return static_cast<duckdb::StorageVersion>(
-    static_cast<uint64_t>(duckdb::StorageVersion::SDB_V1) + n - 1);
+  return static_cast<duckdb::StorageVersion>(n);
 }
 
 class FakeBuild final {

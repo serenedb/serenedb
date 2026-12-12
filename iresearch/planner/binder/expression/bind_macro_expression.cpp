@@ -1380,8 +1380,7 @@ void ExpressionBinder::AddSqlFunctionParameters(unique_ptr<ParsedExpression> &ex
                                                 vector<unique_ptr<ParsedExpression>> arguments, bool sql_function) {
 	auto has_limit = [](const QueryNode &query) {
 		return absl::c_any_of(query.modifiers, [](const unique_ptr<ResultModifier> &modifier) {
-			return modifier->type == ResultModifierType::LIMIT_MODIFIER ||
-			       modifier->type == ResultModifierType::LEGACY_LIMIT_PERCENT_MODIFIER;
+			return modifier->type == ResultModifierType::LIMIT_MODIFIER;
 		});
 	};
 	auto add_limit = [](QueryNode &query) {

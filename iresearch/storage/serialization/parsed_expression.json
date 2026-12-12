@@ -45,7 +45,6 @@
         "type": "uint32_t",
         "property": "query_location.length",
         "default": "0",
-        "version": "v2.0.0",
         "equals_skip": true,
         "hash_skip": true
       },
@@ -252,23 +251,11 @@
     "enum": "CONSTANT",
     "members": [
       {
-        "id": 200,
-        "name": "value",
-        "type": "Value",
-        "status": "read_only",
-        "version": "v2.0.0",
-        "serialize_property": "GetValueForSerialization()",
-        "deserialize_default": "Value()"
-      },
-      {
         "id": 201,
         "name": "literal",
-        "type": "Literal",
-        "version": "v2.0.0",
-        "deserialize_default": "Literal()"
+        "type": "Literal"
       }
-    ],
-    "constructor_method": "ConstantExpression::DeserializeConstant"
+    ]
   },
   {
     "class": "DefaultExpression",
@@ -285,13 +272,6 @@
         "id": 200,
         "name": "qualified_name",
         "type": "QualifiedName"
-      },
-      {
-        "id": 202,
-        "name": "children",
-        "type": "vector<unique_ptr<ParsedExpression>>",
-        "version": "2.0.0",
-        "status": "deleted"
       },
       {
         "id": 203,
@@ -383,7 +363,6 @@
         "name": "syntax_type",
         "type": "LambdaSyntaxType",
         "default": "LambdaSyntaxType::SINGLE_ARROW_STORAGE",
-        "version": "v1.3.0",
         "equals_skip": true,
         "accessor_mut": "GetLambdaSyntaxTypeMutable()",
         "accessor": "GetLambdaSyntaxType()"
@@ -449,14 +428,6 @@
         "type": "Identifier"
       },
       {
-        "id": 201,
-        "name": "exclude_list",
-        "type": "identifier_set_t",
-        "serialize_property": "SerializedExcludeList()",
-        "required_until": "v2.0.0",
-        "hash_skip": true
-      },
-      {
         "id": 202,
         "name": "replace_list",
         "type": "identifier_map_t<ParsedExpression*>",
@@ -477,28 +448,19 @@
         "nullable": true
       },
       {
-        "id": 205,
-        "name": "unpacked",
-        "type": "bool",
-        "default": "false",
-        "status": "read_only"
-      },
-      {
-        "id": 206,
-        "name": "qualified_exclude_list",
-        "type": "qualified_column_set_t",
-        "default": "qualified_column_set_t()",
-        "serialize_property": "SerializedQualifiedExcludeList()",
-        "equals_skip": true
-      },
-      {
         "id": 207,
         "name": "rename_list",
         "type": "qualified_column_map_t<Identifier>",
         "default": "qualified_column_map_t<Identifier>()"
+      },
+      {
+        "id": 208,
+        "name": "exclude_list",
+        "type": "qualified_column_set_t",
+        "default": "qualified_column_set_t()",
+        "hash_skip": true
       }
-    ],
-    "constructor_method": "StarExpression::DeserializeStarExpression"
+    ]
   },
   {
     "class": "SubqueryExpression",
@@ -547,13 +509,6 @@
         "type": "QualifiedName"
       },
       {
-        "id": 203,
-        "name": "children",
-        "type": "vector<unique_ptr<ParsedExpression>>",
-        "version": "2.0.0",
-        "status": "deleted"
-      },
-      {
         "id": 204,
         "name": "partitions",
         "type": "vector<ParsedExpression*>",
@@ -594,20 +549,6 @@
         "nullable": true
       },
       {
-        "id": 210,
-        "name": "offset_expr",
-        "type": "ParsedExpression*",
-        "serialize_property": "SerializedOffset(serializer)",
-        "equals_skip": true
-      },
-      {
-        "id": 211,
-        "name": "default_expr",
-        "type": "ParsedExpression*",
-        "serialize_property": "SerializedDefault(serializer)",
-        "equals_skip": true
-      },
-      {
         "id": 212,
         "name": "ignore_nulls",
         "type": "bool"
@@ -641,8 +582,7 @@
       {
         "id": 217,
         "name": "has_ignore_nulls",
-        "type": "bool",
-        "version": "v2.0.0"
+        "type": "bool"
       },
       {
         "id": 218,
@@ -695,8 +635,6 @@
         "serialize_property": "qualified_name",
         "deserialize_property": "qualified_name",
         "type": "QualifiedName",
-        "version": "v2.0.0",
-        "serialize_condition": "qualified_name.Path().size() > 3",
         "deserialize_default": "QualifiedName()",
         "deserialize_skip_assign": true
       },
@@ -704,7 +642,6 @@
         "id": 205,
         "name": "bound_type",
         "type": "LogicalType",
-        "version": "v2.0.0",
         "default": "LogicalType::INVALID",
         "hash_skip": true
       }

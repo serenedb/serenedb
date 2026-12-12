@@ -167,33 +167,14 @@ void FunctionExpression::Serialize(Serializer &serializer) const {
 	                                          : qualified_name;
 	serializer.WritePropertyWithDefault<Identifier>(200, "function_name", written.Name());
 	serializer.WritePropertyWithDefault<Identifier>(201, "schema", written.Schema());
-
-	if (!serializer.ShouldSerialize(StorageVersion::V2_0_0)) {
-		// Legacy serialization.
-		vector<unique_ptr<ParsedExpression>> children;
-		for (auto &arg : arguments) {
-			auto copy = arg.GetExpression().Copy();
-			copy->SetAlias(arg.GetName());
-			children.push_back(std::move(copy));
-		}
-		serializer.WritePropertyWithDefault<vector<unique_ptr<ParsedExpression>>>(202, "children", children);
-	}
-
 	serializer.WritePropertyWithDefault<unique_ptr<ParsedExpression>>(203, "filter", filter);
 	serializer.WritePropertyWithDefault<unique_ptr<OrderModifier>>(204, "order_bys", order_bys);
 	serializer.WritePropertyWithDefault<bool>(205, "distinct", distinct);
 	serializer.WritePropertyWithDefault<bool>(206, "is_operator", is_operator);
 	serializer.WritePropertyWithDefault<bool>(207, "export_state", export_state);
 	serializer.WritePropertyWithDefault<Identifier>(208, "catalog", written.Catalog());
-
-	if (serializer.ShouldSerialize(StorageVersion::V2_0_0)) {
-		serializer.WritePropertyWithDefault<vector<FunctionArgument>>(209, "arguments", arguments);
-	}
-
-	if (serializer.ShouldSerialize(StorageVersion::V2_0_0) || written.Path().size() > 3) {
-		// the catalog/schema properties above cannot represent a nested schema path
-		serializer.WriteProperty<QualifiedName>(210, "qualified_name", written);
-	}
+	serializer.WritePropertyWithDefault<vector<FunctionArgument>>(209, "arguments", arguments);
+	serializer.WriteProperty<QualifiedName>(210, "qualified_name", written);
 	if (serenedb) {
 		serializer.WritePropertyWithDefault<bool>(16584, "from_operator", from_operator);
 		serializer.WritePropertyWithDefault<bool>(16585, "builtin", builtin);
@@ -204,21 +185,6 @@ unique_ptr<ParsedExpression> FunctionExpression::Deserialize(Deserializer &deser
 	auto result = duckdb::unique_ptr<FunctionExpression>(new FunctionExpression());
 	auto function_name = deserializer.ReadPropertyWithDefault<Identifier>(200, "function_name");
 	auto schema = deserializer.ReadPropertyWithDefault<Identifier>(201, "schema");
-
-	// Legacy children deserialization
-	vector<unique_ptr<ParsedExpression>> children;
-	deserializer.ReadPropertyWithDefault<vector<unique_ptr<ParsedExpression>>>(202, "children", children);
-	if (!children.empty()) {
-		result->arguments.reserve(children.size());
-		for (auto &child : children) {
-			auto alias = child->GetAlias();
-			result->arguments.emplace_back(alias, std::move(child));
-		}
-
-		// Mark this function expression as a legacy function call, so that the binder can handle it accordingly.
-		result->is_legacy_function_call = true;
-	}
-
 	deserializer.ReadPropertyWithDefault<unique_ptr<ParsedExpression>>(203, "filter", result->filter);
 	auto order_bys = deserializer.ReadPropertyWithDefault<unique_ptr<ResultModifier>>(204, "order_bys");
 	result->order_bys = unique_ptr_cast<ResultModifier, OrderModifier>(std::move(order_bys));
@@ -227,11 +193,7 @@ unique_ptr<ParsedExpression> FunctionExpression::Deserialize(Deserializer &deser
 	deserializer.ReadPropertyWithDefault<bool>(207, "export_state", result->export_state);
 	auto catalog = deserializer.ReadPropertyWithDefault<Identifier>(208, "catalog");
 	result->SetQualifiedName(std::move(catalog), std::move(schema), std::move(function_name));
-
-	// New children deserialization
-	if (children.empty()) {
-		deserializer.ReadPropertyWithDefault<vector<FunctionArgument>>(209, "arguments", result->arguments);
-	}
+	deserializer.ReadPropertyWithDefault<vector<FunctionArgument>>(209, "arguments", result->arguments);
 
 	auto qualified_name =
 	    deserializer.ReadPropertyWithExplicitDefault<QualifiedName>(210, "qualified_name", QualifiedName());

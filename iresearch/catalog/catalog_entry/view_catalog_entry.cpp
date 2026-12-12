@@ -23,10 +23,6 @@ void ViewCatalogEntry::Initialize(CreateViewInfo &info) {
 		view_columns = make_shared_ptr<ViewColumnInfo>();
 		view_columns->types = info.types;
 		view_columns->names = info.names;
-		if (view_columns->names.empty()) {
-			// DuckDB v0.9.2 and below store their names in the "aliases" field
-			view_columns->names = info.aliases;
-		}
 		QueryResult::DeduplicateColumns(view_columns->names);
 		if (view_columns->types.size() != view_columns->names.size()) {
 			throw InvalidInputException(

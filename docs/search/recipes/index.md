@@ -31,7 +31,7 @@ Examples demonstrating SereneDB's full-text search capabilities using inverted i
 | [Recency and Decay](./ranking/recency-and-decay.md) | Blend relevance with freshness decay and popularity saturation |
 | [Pinned Results](./ranking/pinned-results.md) | Promote chosen results to the top of an organic ranking |
 | [Reciprocal Rank Fusion](./ranking/reciprocal-rank-fusion.md) | Combine results from multiple ranked queries into one |
-| [Semantic and Hybrid Search](../../cookbook/search/hybrid-search.md) | Rank by vector meaning and fuse it with keyword search |
+| [Semantic and Hybrid Search](../hybrid-search.md) | Rank by vector meaning and fuse it with keyword search |
 | [Chunks and Embeddings](./indexing/chunks-and-embeddings.md) | Split long documents into passages and embed each one |
 | [Reranking](./ranking/reranking.md) | Sort the top results again with an LLM or a cross-encoder |
 | [Vector Search over Parquet](./indexing/vectors-in-parquet.md) | Nearest-neighbor and hybrid search over embeddings in Parquet files |

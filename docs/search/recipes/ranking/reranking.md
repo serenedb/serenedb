@@ -45,7 +45,7 @@ The `LIMIT` of the subquery sets how many rows the model rates. Without the subq
 
 ## Rerank a hybrid search
 
-A [hybrid search](../../../cookbook/search/hybrid-search.md) also finds articles that use other words than the question. Here [Reciprocal Rank Fusion](./reciprocal-rank-fusion.md) puts "Restore a deleted account" first, because it's second in both the keyword and the vector ranking:
+A [hybrid search](../../hybrid-search.md) also finds articles that use other words than the question. Here [Reciprocal Rank Fusion](./reciprocal-rank-fusion.md) puts "Restore a deleted account" first, because it's second in both the keyword and the vector ranking:
 
 <SqlLogicTest id="search/recipes/ranking/reranking_ollama/hybrid" />
 
@@ -162,5 +162,5 @@ A failed request is retried three times by default, which takes about 3.5 second
 
 - [AI Functions](../../../reference/sql/functions/ai.md): providers, parameters and quotas for `ai_rerank`
 - [RAG Evaluation](./rag-evaluation.md): measure whether a reranker improves your results
-- [Semantic and Hybrid Search](../../../cookbook/search/hybrid-search.md): ways to find the candidates
+- [Semantic and Hybrid Search](../../hybrid-search.md): ways to find the candidates
 - [Reciprocal Rank Fusion](./reciprocal-rank-fusion.md): merge rankings without a model

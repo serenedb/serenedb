@@ -11,7 +11,7 @@ import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
 # Finding Similar Documents
 
-Point at one row and get back the rows most like it. That is more-like-this: the related-articles rail under a support page, the "you might also want" list, the pass that flags an article someone published twice. It runs on embeddings, so two documents count as similar when their vectors sit close together even when they share no words. This is a different job from typing a query into a search box and ranking by it. For that reach for the [Semantic and Hybrid Search](../../../cookbook/search/hybrid-search.md) recipe. Here the probe is always an existing row.
+Point at one row and get back the rows most like it. That is more-like-this: the related-articles rail under a support page, the "you might also want" list, the pass that flags an article someone published twice. It runs on embeddings, so two documents count as similar when their vectors sit close together even when they share no words. This is a different job from typing a query into a search box and ranking by it. For that reach for the [Semantic and Hybrid Search](../../hybrid-search.md) recipe. Here the probe is always an existing row.
 
 Eight help-center articles carry a `title` and a three-dimensional `emb`. The three numbers are written by hand so the distances read cleanly: the axes stand in for account, billing and connectivity topics. `emb` is indexed with `ivf` on the `l2` metric, so `<->` gives Euclidean distance and smaller means closer. Two pairs of articles hold the same content under a reworded title, which is exactly what the near-duplicate pass exists to catch.
 
@@ -57,7 +57,7 @@ The `min_match` argument of `ts_any` is how many components must match, so it is
 
 ## See also
 
-- [Semantic and Hybrid Search](../../../cookbook/search/hybrid-search.md): ranking by a search-box query vector and fusing it with keyword matches
+- [Semantic and Hybrid Search](../../hybrid-search.md): ranking by a search-box query vector and fusing it with keyword matches
 - [Vector Search guide](../../vector-search.md): building `ivf` indexes, choosing a metric and tuning recall
 - [Vector functions reference](../../../reference/sql/functions/vector.md): `l2_distance`, `cosine_distance` and the distance operators
 - [`minhash` function](../../../reference/sql/functions/search/tokenizers/minhash.md): the signature arguments and how overlap estimates Jaccard similarity

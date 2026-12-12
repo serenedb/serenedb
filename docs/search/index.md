@@ -36,7 +36,7 @@ One inverted index can serve several kinds of search, each documented on its own
 |---|---|---|
 | Match natural-language text, rank by relevance | Full-text search (`@@`, BM25) | [Full-Text Search](./full-text-search.md) · [Ranking](./relevance.md) |
 | Find nearest vectors / semantic similarity | Vector / ANN search (IVF, HNSW) | [Vector Search](./vector-search.md) |
-| Combine a lexical signal with a vector signal | Hybrid search | [Hybrid Search](../sql/indexes/inverted/hybrid-search.md) |
+| Combine a lexical signal with a vector signal | Hybrid search | [Hybrid Search](./hybrid-search.md) |
 | Query points, shapes and distances | Geospatial search (`ST_*`) | [Geospatial Search](../sql/indexes/inverted/geospatial-search.md) |
 | Match exact values, ids, tags, enums | Verbatim columns + range predicates | [Full-Text Search](./full-text-search.md#range-queries) |
 
@@ -143,7 +143,7 @@ An inverted index on a table is **transactional**: it changes in the same transa
 ## See also
 
 - [Text Analysis](./text-analysis.md) · [What to Index](./what-to-index.md)
-- [Full-Text Search](./full-text-search.md) · [Ranking](./relevance.md) · [Vector Search](./vector-search.md) · [Hybrid Search](../sql/indexes/inverted/hybrid-search.md) · [Geospatial Search](../sql/indexes/inverted/geospatial-search.md)
+- [Full-Text Search](./full-text-search.md) · [Ranking](./relevance.md) · [Vector Search](./vector-search.md) · [Hybrid Search](./hybrid-search.md) · [Geospatial Search](../sql/indexes/inverted/geospatial-search.md)
 - [Indexing Views](../sql/indexes/inverted/views.md) · [Indexing External Data](../sql/indexes/inverted/external-data.md) · [Maintenance & Introspection](./visibility-and-maintenance.md)
 - [`CREATE INDEX … USING inverted`](../sql/statements/create_index/inverted.md) — full syntax reference
 - [Migrating from Elasticsearch](../get-started/migration/elasticsearch.md) · [Search cookbook](./recipes/index.md)

@@ -234,5 +234,5 @@ Matching is a yes/no filter. To score and order matches by relevance — `BM25` 
 - [Inverted Index](./index.md) — creating the index
 - [Full-Text Search Functions](../reference/sql/functions/search/full-text.md) — complete function reference
 - [`tsquery` data type](../reference/sql/types/tsquery.md)
-- [Vector Search](./vector-search.md) · [Hybrid Search](../sql/indexes/inverted/hybrid-search.md) · [Geospatial Search](../sql/indexes/inverted/geospatial-search.md)
+- [Vector Search](./vector-search.md) · [Hybrid Search](./hybrid-search.md) · [Geospatial Search](../sql/indexes/inverted/geospatial-search.md)
 - [Search cookbook](./recipes/index.md)

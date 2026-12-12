@@ -46,4 +46,4 @@ Multiply the score by a stored `popularity` column and the ranking shifts toward
 
 - [BM25 vs TF-IDF](../../bm25-vs-tf-idf.md): scoring functions and their `k1` and `b` parameters
 - [Scoring reference](../../../reference/sql/functions/search/scoring.md): the `BM25` and `TFIDF` signatures
-- [Semantic and Hybrid Search](../../../cookbook/search/hybrid-search.md): blending keyword and vector rankings
+- [Semantic and Hybrid Search](../../hybrid-search.md): blending keyword and vector rankings

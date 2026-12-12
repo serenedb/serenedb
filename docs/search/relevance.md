@@ -101,7 +101,7 @@ ORDER BY BM25(movies_idx.tableoid) DESC, id;
 
 ## Combining ranked queries
 
-To blend a lexical (BM25) ranking with a [vector](./vector-search.md) ranking — or any two ranked result sets — use **Reciprocal Rank Fusion**, which combines *ranks* rather than incomparable scores. See [Hybrid Search](../sql/indexes/inverted/hybrid-search.md#score-fusion) and the [Reciprocal Rank Fusion](./recipes/ranking/reciprocal-rank-fusion.md) recipe.
+To blend a lexical (BM25) ranking with a [vector](./vector-search.md) ranking — or any two ranked result sets — use **Reciprocal Rank Fusion**, which combines *ranks* rather than incomparable scores. See [Hybrid Search](./hybrid-search.md#score-fusion) and the [Reciprocal Rank Fusion](./recipes/ranking/reciprocal-rank-fusion.md) recipe.
 
 ## See also
 

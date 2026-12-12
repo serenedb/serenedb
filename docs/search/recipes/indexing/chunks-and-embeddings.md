@@ -123,7 +123,7 @@ Embed the question with the same model and sort the chunks by distance:
 
 <SqlLogicTest id="search/recipes/indexing/chunks-and-embeddings_ollama/search" />
 
-A [keyword search](../../bm25-vs-tf-idf.md) for the same question puts the paragraph about old beans first, because it contains the word *taste*. [Semantic and Hybrid Search](../../../cookbook/search/hybrid-search.md) shows how to combine both rankings.
+A [keyword search](../../bm25-vs-tf-idf.md) for the same question puts the paragraph about old beans first, because it contains the word *taste*. [Semantic and Hybrid Search](../../hybrid-search.md) shows how to combine both rankings.
 
 ## Search sentences and return their paragraph {#sentences}
 
@@ -178,6 +178,6 @@ Replace the rows in `sentences` in the same way. If you switch to another embedd
 
 - [RAG Evaluation](../ranking/rag-evaluation.md): measure keyword, vector and hybrid searches
 - [Reranking](../ranking/reranking.md): sort the chunks that a search found with a second model
-- [Semantic and Hybrid Search](../../../cookbook/search/hybrid-search.md): combine keywords and vectors
+- [Semantic and Hybrid Search](../../hybrid-search.md): combine keywords and vectors
 - [Vector Search](../../vector-search.md): index types, filters and quantization
 - [AI Functions](../../../reference/sql/functions/ai.md): providers, retries and limits for `ai_embed`

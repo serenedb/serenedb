@@ -99,7 +99,7 @@ BM25 alone returns only the tickets that contain the words:
 
 <SqlLogicTest id="search/recipes/indexing/vectors-in-parquet/rrf" />
 
-Ticket 4 now appears in the results: the vector branch brings it in, although it contains none of the query words. [Hybrid Search](../../../cookbook/search/hybrid-search.md) shows more ways to weigh the two signals.
+Ticket 4 now appears in the results: the vector branch brings it in, although it contains none of the query words. [Hybrid Search](../../hybrid-search.md) shows more ways to weigh the two signals.
 
 ## Folders of files and S3
 
@@ -137,7 +137,7 @@ The rows stay in the Parquet files, and SereneDB reads them through the view. Th
 
 - [Read and Write Parquet Files with SQL](../../../data/formats/parquet.md)
 - [Indexing External Data](../../../cookbook/search/indexing-external-data.md)
-- [Hybrid Search](../../../cookbook/search/hybrid-search.md)
+- [Hybrid Search](../../hybrid-search.md)
 - [Reciprocal Rank Fusion](../ranking/reciprocal-rank-fusion.md)
 - [Vector Search reference](../../vector-search.md)
 - [External data reference](../../../sql/indexes/inverted/external-data.md)

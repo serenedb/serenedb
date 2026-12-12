@@ -118,7 +118,7 @@ Yes. TF-IDF weights remain a standard way to turn text into features for classif
 
 ### BM25 and reciprocal rank fusion
 
-BM25 ranks rows for one text query. Reciprocal rank fusion (RRF) merges several rankings into one, such as a BM25 ranking and a vector search ranking. Each row gets `1 / (k + rank)` from each ranking it appears in, and the sum sets the final order. [Reciprocal Rank Fusion](./recipes/ranking/reciprocal-rank-fusion.md) has the SQL, and [Hybrid Search](../sql/indexes/inverted/hybrid-search.md) has other ways to combine text and vector search.
+BM25 ranks rows for one text query. Reciprocal rank fusion (RRF) merges several rankings into one, such as a BM25 ranking and a vector search ranking. Each row gets `1 / (k + rank)` from each ranking it appears in, and the sum sets the final order. [Reciprocal Rank Fusion](./recipes/ranking/reciprocal-rank-fusion.md) has the SQL, and [Hybrid Search](./hybrid-search.md) has other ways to combine text and vector search.
 
 ## BM25 scoring
 
@@ -203,5 +203,5 @@ The `FREQUENCY` flag stores term frequency data in the index, which BM25 and TF-
 - [Relevance Scoring](../reference/sql/functions/search/scoring.md) — `BM25` and `TFIDF` signatures and the other scorers
 - [Phrase and Proximity Search](./recipes/matching/phrases-and-proximity.md) — finding phrase matches to rank
 - [Reciprocal Rank Fusion](./recipes/ranking/reciprocal-rank-fusion.md) — merge a BM25 ranking with other rankings
-- [Hybrid Search](../sql/indexes/inverted/hybrid-search.md) — combine text and vector search
+- [Hybrid Search](./hybrid-search.md) — combine text and vector search
 - [CREATE TEXT SEARCH DICTIONARY](../reference/sql/statements/create-text-search-dictionary/index.md) — frequency and position flags

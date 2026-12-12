@@ -118,6 +118,8 @@ TEST(LiteralTest, IntegerStoredWithItsSpellingBindsLikeItsDecimal) {
   int64_t position = 0;
   EXPECT_TRUE(Literal(LiteralKind::INTEGER, "1_0").TryGetInt64(position));
   EXPECT_EQ(position, 10);
+  EXPECT_TRUE(Literal(LiteralKind::INTEGER, "-0x1_0").TryGetInt64(position));
+  EXPECT_EQ(position, -16);
   EXPECT_FALSE(Literal(LiteralKind::INTEGER, "9_223_372_036_854_775_808")
                  .TryGetInt64(position));
 }

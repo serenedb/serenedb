@@ -128,8 +128,7 @@ micros
 123456
 
 # ---------------------------------------------------------------------------
-# make_time: rounds sub-us on BOTH DBs -> AGREE.
-# make_timestamp: PG rounds, SereneDB truncates -> DIVERGES (see below).
+# make_time and make_timestamp: round sub-us on BOTH DBs -> AGREE.
 # ---------------------------------------------------------------------------
 query
 SELECT make_time(11, 30, 0.123456) AS mt;
@@ -151,22 +150,12 @@ SELECT make_timestamp(1992, 9, 20, 11, 30, 0.123456) AS mts;
 mts
 1992-09-20 11:30:00.123456
 
-# DIVERGENCE: make_timestamp with a sub-microsecond seconds argument.
-# PostgreSQL ROUNDS (.123456789 -> .123457); SereneDB TRUNCATES (-> .123456).
-# Note the asymmetry with make_time above, which rounds on both.
-onlyif postgres
+# make_timestamp rounds the sub-microsecond digit, as make_time above does.
 query
 SELECT make_timestamp(1992, 9, 20, 11, 30, 0.123456789) AS mts_sub;
 ----
 mts_sub
 1992-09-20 11:30:00.123457
-
-onlyif serenedb
-query
-SELECT make_timestamp(1992, 9, 20, 11, 30, 0.123456789) AS mts_sub;
-----
-mts_sub
-1992-09-20 11:30:00.123456
 
 # ---------------------------------------------------------------------------
 # INTERVAL fractional seconds: AGREE, including the sub-us ROUND on both DBs.

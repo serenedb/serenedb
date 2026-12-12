@@ -91,7 +91,7 @@ unique_ptr<Expression> DistributivityRule::Apply(LogicalOperator &op, vector<ref
 	}
 	if (largest != candidate_set.size()) {
 		if (smallest == candidate_set.size()) {
-			if (initial_or.IsScored()) {
+			if (initial_or.IsScored() || initial_or.IsVolatile()) {
 				return nullptr;
 			}
 		} else {

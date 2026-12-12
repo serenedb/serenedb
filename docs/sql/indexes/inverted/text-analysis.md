@@ -45,9 +45,9 @@ Symmetry is the default, not a hard rule. To analyze a query string with a *diff
 
 ## Tokenizing templates
 
-The tokenizing template decides how text is split. The most common is `split_text`, which splits on word boundaries (shown above). Others target specific needs:
+The tokenizing template decides how text is split. The most common is [`split_text`](../../functions/search/tokenizers/split_text.md), which splits on word boundaries (shown above). Others target specific needs:
 
-A **verbatim** column — the `keyword` template, or simply a column with *no* dictionary — emits the whole value as a single token, giving exact, case-sensitive matching for ids, codes and categories:
+A **verbatim** column — the `keyword` template, or simply a column with *no* dictionary — emits the whole value as a single token, giving exact, case-sensitive matching for ids, codes and categories. The [Exact Value Matching recipe](../../../cookbook/search/exact-value-matching.md) queries such columns with single values, alternatives and negation:
 
 <SqlLogicTest id="sql/indexes/inverted/text-analysis/example_002" />
 
@@ -55,7 +55,7 @@ The `generate_ngrams` template emits overlapping character n-grams, which power 
 
 <SqlLogicTest id="sql/indexes/inverted/text-analysis/example_003" />
 
-Further tokenizing templates — `generate_sparse_ngrams`, `split_text_csv` / `split_by_delimiters`, `split_text_icu`, `split_by_non_alpha`, `split_by_pattern`, `expand_path`, `generate_wildcard_ngrams`, `generate_shingles`, `sql` — are listed in the [`CREATE TEXT SEARCH DICTIONARY` reference](../../statements/create_text_search_dictionary/index.md). For HTML input, put [`strip_html`](../../functions/search/tokenizers/strip_html.md) in front of the tokenizer, as in `strip_html() | split_text(case := 'lower')`: it drops the markup and keeps offsets pointing into the original value.
+Further tokenizing templates — `generate_sparse_ngrams`, `split_text_csv` / `split_by_delimiters`, `split_text_icu`, `split_by_non_alpha`, [`split_by_pattern`](../../functions/search/tokenizers/split_by_pattern.md) for regular-expression splitting and extraction, `expand_path`, `generate_wildcard_ngrams`, `generate_shingles`, `sql` — are listed in the [`CREATE TEXT SEARCH DICTIONARY` reference](../../statements/create_text_search_dictionary/index.md). For HTML input, put [`strip_html`](../../functions/search/tokenizers/strip_html.md) in front of the tokenizer, as in `strip_html() | split_text(case := 'lower')`: it drops the markup and keeps offsets pointing into the original value.
 
 ## Normalization
 
@@ -75,7 +75,7 @@ Normalization rewrites tokens so that equivalent forms collapse together. Each n
 
 <SqlLogicTest id="sql/indexes/inverted/text-analysis/example_006" />
 
-Case folding (`split_text(case := 'lower')`) is applied in every example above. [`collate_tokens`](../../functions/search/tokenizers/collate_tokens.md) is the other normalizing stage, producing sort keys for a locale.
+Case folding (`split_text(case := 'lower')`) is applied in every example above. The [Case-Sensitivity and Diacritics recipe](../../../cookbook/search/case-sensitivity-and-diacritics.md) shows case- and accent-sensitive and insensitive search side by side, and the dictionaries behind each. [`collate_tokens`](../../functions/search/tokenizers/collate_tokens.md) is the other normalizing stage, producing sort keys for a locale.
 
 **Locale-aware analysis.** The [`collate_tokens`](../../functions/search/tokenizers/collate_tokens.md) and [`normalize_tokens`](../../functions/search/tokenizers/normalize_tokens.md) templates take a `locale`, so sorting and equality follow a language's rules rather than raw byte order — German `de`, for example, sorts `ä` next to `a`. A `collate_tokens` dictionary turns each value into one locale-ordered key, which is ideal for [range queries](./full-text-search.md#range-queries) and exact ordering on a column. The collations of `collate_tokens` are those of the SQL [`COLLATE` clause](../../../reference/sql/expressions/collations.md).
 

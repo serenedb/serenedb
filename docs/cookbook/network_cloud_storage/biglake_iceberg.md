@@ -61,6 +61,8 @@ Writes go through the catalog's atomic commit protocol, so they are safe alongsi
 
 <SqlLogicTest id="cookbook/network_cloud_storage/biglake_iceberg/example_write" />
 
+To search such a table with full-text and vector queries, keep an inverted index over it and refresh it with `REINDEX`: see [Search over Iceberg](../search/iceberg-insert-to-searchable.md).
+
 ## Troubleshooting
 
 | Symptom | Cause and fix |

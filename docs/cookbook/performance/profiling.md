@@ -23,6 +23,8 @@ Profiling is essential to help understand why certain queries exhibit specific p
 SereneDB contains several built-in features to enable query profiling, which this page covers.
 For a high-level example of using `EXPLAIN`, see the [“Inspect Query Plans” page](../meta/explain.md).
 
+When a whole workload is slow rather than one query, start with the [“My Workload Is Slow” checklist](./my_workload_is_slow.md), which covers memory, disks and threads as well as query plans.
+
 [Search Queries](#search-queries) lists what to look for in the profile of a slow full-text or vector search.
 
 ## Statements

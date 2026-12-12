@@ -1,0 +1,111 @@
+statement ok
+CREATE TABLE cr (
+  id BIGINT,
+  adv SMALLINT USING COMPRESSION rle,
+  step INTEGER USING COMPRESSION rle,
+  mix BIGINT USING COMPRESSION rle,
+  nn SMALLINT USING COMPRESSION rle,
+  p INTEGER USING COMPRESSION uncompressed,
+  t TEXT)
+WITH (compaction_interval = 0);
+
+
+statement ok
+CREATE VIEW cro AS SELECT
+  i AS id,
+  (CASE WHEN i % 1000 < 7 THEN i % 1000 + 1 ELSE 0 END)::SMALLINT AS adv,
+  (i // 2)::INTEGER AS step,
+  ((i // 3) * 1000003) % 1000 AS mix,
+  (CASE WHEN i % 997 = 0 THEN NULL ELSE i // 100 END)::SMALLINT AS nn,
+  (i % 100)::INTEGER AS p,
+  (i % 50)::TEXT AS t
+FROM range(300000) t(i);
+
+
+statement ok
+INSERT INTO cr SELECT * FROM cro;
+
+
+statement ok
+SET threads = 1
+
+
+query
+SELECT
+  (SELECT count(*) FROM cr WHERE adv <> 0) = (SELECT count(*) FROM cro WHERE adv <> 0) AS hot_rare,
+  (SELECT count(*) FROM cr WHERE step < 100000) = 200000 AS hot_sorted;
+----
+hot_rare	hot_sorted
+t	t
+
+
+statement ok
+VACUUM (FLUSH_TABLE) cr;
+
+
+query
+SELECT column_name, string_agg(DISTINCT compression, ',' ORDER BY compression) AS compression
+FROM pragma_storage_info('cr')
+WHERE column_name IN ('adv', 'step', 'mix', 'nn', 'p') AND segment_type <> 'VALIDITY'
+GROUP BY column_name ORDER BY column_name;
+----
+column_name	compression
+adv	RLE
+mix	RLE
+nn	RLE
+p	Uncompressed
+step	RLE
+
+
+query
+SELECT
+  (SELECT count(*) FROM cr WHERE adv <> 0) = (SELECT count(*) FROM cro WHERE adv <> 0) AS rare,
+  (SELECT count(*) FROM cr WHERE adv = 3) = (SELECT count(*) FROM cro WHERE adv = 3) AS rare_eq,
+  (SELECT count(*) FROM cr WHERE adv IN (2, 5, 9)) = (SELECT count(*) FROM cro WHERE adv IN (2, 5, 9)) AS rare_in,
+  (SELECT count(*) FROM cr WHERE adv >= 0) = 300000 AS every_row,
+  (SELECT count(*) FROM cr WHERE adv > 100) = 0 AS no_row;
+----
+rare	rare_eq	rare_in	every_row	no_row
+t	t	t	t	t
+
+
+query
+SELECT
+  (SELECT count(*) FROM cr WHERE step < 100000) = 200000 AS sorted_lt,
+  (SELECT count(*) FROM cr WHERE step BETWEEN 51200 AND 51205) = 12 AS sorted_between,
+  (SELECT count(*) FROM cr WHERE step >= 149999) = 2 AS sorted_tail,
+  (SELECT count(*) FROM cr WHERE mix < 500) = (SELECT count(*) FROM cro WHERE mix < 500) AS mixed,
+  (SELECT count(*) FROM cr WHERE mix <> 7) = (SELECT count(*) FROM cro WHERE mix <> 7) AS mixed_ne;
+----
+sorted_lt	sorted_between	sorted_tail	mixed	mixed_ne
+t	t	t	t	t
+
+
+query
+SELECT
+  (SELECT count(*) FROM cr WHERE nn < 1000) = (SELECT count(*) FROM cro WHERE nn < 1000) AS nulls,
+  (SELECT count(*) FROM cr WHERE p = 42) = 3000 AS plain,
+  (SELECT count(*) FROM cr WHERE t::INTEGER > 25) = (SELECT count(*) FROM cro WHERE t::INTEGER > 25) AS can_throw,
+  (SELECT count(*) FROM cr WHERE adv <> 0 AND p < 50) = (SELECT count(*) FROM cro WHERE adv <> 0 AND p < 50) AS two_filters;
+----
+nulls	plain	can_throw	two_filters
+t	t	t	t
+
+
+statement ok
+UPDATE cr SET adv = 9 WHERE id % 10007 = 5;
+
+
+statement ok
+DELETE FROM cr WHERE id % 97 = 1;
+
+
+query
+SELECT
+  (SELECT count(*) FROM cr WHERE adv <> 0) =
+    (SELECT count(*) FROM cro WHERE (adv <> 0 OR id % 10007 = 5) AND id % 97 <> 1) AS changed_rare,
+  (SELECT count(*) FROM cr WHERE step < 100000) =
+    (SELECT count(*) FROM cro WHERE step < 100000 AND id % 97 <> 1) AS changed_sorted;
+----
+changed_rare	changed_sorted
+t	t

@@ -204,14 +204,16 @@ idx_t SortKeyBoundaryFilter::Admit(DataChunk &keys, SelectionVector &sel) {
 	bool any_before = false;
 	bool any_after = false;
 	bool any_tie = false;
+	const auto note = [&](int8_t order) {
+		any_before |= order == before_order;
+		any_after |= order == after_order;
+		any_tie |= order == 0;
+	};
 	const auto orders = DictionaryOrders(input, count);
 	if (orders) {
 		const auto &rows = DictionaryVector::SelVector(input);
 		for (idx_t i = 0; i < count; i++) {
-			const auto order = orders[rows.get_index(i)];
-			any_before |= order == before_order;
-			any_after |= order == after_order;
-			any_tie |= order == 0;
+			note(orders[rows.get_index(i)]);
 		}
 	} else {
 		comparison.ResetFromCache(comparison_cache);
@@ -222,9 +224,7 @@ idx_t SortKeyBoundaryFilter::Admit(DataChunk &keys, SelectionVector &sel) {
 		}
 		const auto compared = FlatVector::GetData<int8_t>(comparison);
 		for (idx_t i = 0; i < count; i++) {
-			any_before |= compared[i] == before_order;
-			any_after |= compared[i] == after_order;
-			any_tie |= compared[i] == 0;
+			note(compared[i]);
 		}
 	}
 	if (!any_after && (!any_tie || modifiers.size() == 1)) {

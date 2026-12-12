@@ -1,0 +1,61 @@
+# A view created with both DEFER_BINDING and security_invoker keeps both
+# options in its SQL until it binds, and runs with the caller's privileges
+# once its table exists.
+
+statement ok
+CREATE VIEW dvsi_v WITH (DEFER_BINDING, security_invoker) AS SELECT i FROM dvsi_t;
+
+
+query
+SELECT sql LIKE '%dvsi_v WITH (DEFER_BINDING, security_invoker = true) AS SELECT i FROM dvsi_t;'
+FROM duckdb_views() WHERE view_name = 'dvsi_v';
+----
+?column?
+true
+
+
+statement ok
+CREATE TABLE dvsi_t (i INTEGER);
+
+
+statement ok
+INSERT INTO dvsi_t VALUES (42);
+
+
+query
+SELECT i FROM dvsi_v;
+----
+i
+42
+
+
+statement ok
+CREATE ROLE dvsi_reader;
+
+
+statement ok
+GRANT SELECT ON dvsi_v TO dvsi_reader;
+
+
+statement ok
+SET ROLE dvsi_reader;
+
+
+statement error permission denied for table dvsi_t
+SELECT i FROM dvsi_v;
+
+
+statement ok
+RESET ROLE;
+
+
+statement ok
+DROP VIEW dvsi_v;
+
+
+statement ok
+DROP TABLE dvsi_t;
+
+
+statement ok
+DROP ROLE dvsi_reader;

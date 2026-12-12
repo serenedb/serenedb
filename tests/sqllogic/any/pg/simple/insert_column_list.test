@@ -1,0 +1,194 @@
+statement ok
+CREATE TABLE icl_v (i INT UNIQUE, j INT, g INT GENERATED ALWAYS AS (j * 2) VIRTUAL);
+
+
+statement ok
+CREATE TABLE icl_s (i INT UNIQUE, j INT, s INT GENERATED ALWAYS AS (j * 2) STORED);
+
+
+statement error (column "zz" of relation "icl_v" does not exist|Table "icl_v" does not have a column with name "zz")
+INSERT INTO icl_v (zz) SELECT 1;
+
+
+statement error (column "i" specified more than once|Duplicate column name "i" in INSERT)
+INSERT INTO icl_v (i, i) SELECT 1, 2;
+
+
+statement error (INSERT has more expressions than target columns|expected 1 columns but 2 values were supplied)
+INSERT INTO icl_v (i) SELECT 7, 8;
+
+
+statement error (INSERT has more target columns than expressions|expected 2 columns but 1 values were supplied)
+INSERT INTO icl_v (i, j) VALUES (7);
+
+
+statement error (cannot insert a non-DEFAULT value into column "g"|Cannot insert into a generated column "g")
+INSERT INTO icl_v (g) SELECT 4;
+
+
+statement error (cannot insert a non-DEFAULT value into column "g"|Cannot insert a non-DEFAULT value into generated column "g")
+INSERT INTO icl_v (i, g) VALUES (1, 4);
+
+
+statement error (cannot insert a non-DEFAULT value into column "s"|Cannot insert into a generated column "s")
+INSERT INTO icl_s SELECT 1, 2, 3;
+
+
+statement error (column "zz" of relation "icl_v" does not exist|Table "icl_v" does not have a column with name "zz")
+INSERT INTO icl_v (zz) SELECT 1 ON CONFLICT (i) DO NOTHING;
+
+
+statement error (column "i" specified more than once|Duplicate column name "i" in INSERT)
+INSERT INTO icl_v (i, i) VALUES (1, 2) ON CONFLICT (i) DO NOTHING;
+
+
+statement error (INSERT has more expressions than target columns|expected 1 columns but 2 values were supplied)
+INSERT INTO icl_v (i) SELECT 7, 8 ON CONFLICT (i) DO NOTHING;
+
+
+statement error (INSERT has more target columns than expressions|expected 2 columns but 1 values were supplied)
+INSERT INTO icl_v (i, j) VALUES (7) ON CONFLICT (i) DO NOTHING;
+
+
+statement error (cannot insert a non-DEFAULT value into column "g"|Cannot insert into a generated column "g")
+INSERT INTO icl_v (g) SELECT 4 ON CONFLICT (i) DO NOTHING;
+
+
+statement error (cannot insert a non-DEFAULT value into column "g"|Cannot insert a non-DEFAULT value into generated column "g")
+INSERT INTO icl_v (i, g) VALUES (1, 4) ON CONFLICT DO NOTHING;
+
+
+statement error (cannot insert a non-DEFAULT value into column "s"|Cannot insert into a generated column "s")
+INSERT INTO icl_s SELECT 1, 2, 3 ON CONFLICT (i) DO NOTHING;
+
+
+statement error (column "zz" of relation "icl_v" does not exist|Table "icl_v" does not have a column with name "zz")
+INSERT INTO icl_v (zz) SELECT 1 ON CONFLICT (i) DO UPDATE SET j = 0;
+
+
+statement error (column "i" specified more than once|Duplicate column name "i" in INSERT)
+INSERT INTO icl_v (i, i) SELECT 1, 2 ON CONFLICT (i) DO UPDATE SET j = 0;
+
+
+statement error (column "i" specified more than once|Duplicate column name "i" in INSERT)
+INSERT INTO icl_v (i, i) VALUES (1, 2) ON CONFLICT (i) DO UPDATE SET j = 0;
+
+
+statement error (INSERT has more expressions than target columns|expected 1 columns but 2 values were supplied)
+INSERT INTO icl_v (i) SELECT 7, 8 ON CONFLICT (i) DO UPDATE SET j = 0;
+
+
+statement error (INSERT has more expressions than target columns|expected 1 columns but 2 values were supplied)
+INSERT INTO icl_v (i) VALUES (7, 8) ON CONFLICT (i) DO UPDATE SET j = 0;
+
+
+statement error (INSERT has more target columns than expressions|expected 2 columns but 1 values were supplied)
+INSERT INTO icl_v (i, j) SELECT 7 ON CONFLICT (i) DO UPDATE SET j = 0;
+
+
+statement error (INSERT has more target columns than expressions|expected 2 columns but 1 values were supplied)
+INSERT INTO icl_v (i, j) VALUES (7) ON CONFLICT (i) DO UPDATE SET j = 0;
+
+
+statement error (cannot insert a non-DEFAULT value into column "g"|table "icl_v" has 2 columns but 3 values were supplied)
+INSERT INTO icl_v SELECT 7, 8, 9 ON CONFLICT (i) DO UPDATE SET j = 0;
+
+
+statement error (cannot insert a non-DEFAULT value into column "g"|Cannot insert into a generated column "g")
+INSERT INTO icl_v (g) SELECT 4 ON CONFLICT (i) DO UPDATE SET j = 0;
+
+
+statement error (cannot insert a non-DEFAULT value into column "g"|Cannot insert a non-DEFAULT value into generated column "g")
+INSERT INTO icl_v (i, g) VALUES (1, 4) ON CONFLICT (i) DO UPDATE SET j = 0;
+
+
+statement error (cannot insert a non-DEFAULT value into column "s"|Cannot insert into a generated column "s")
+INSERT INTO icl_s SELECT 1, 2, 3 ON CONFLICT (i) DO UPDATE SET j = 0;
+
+
+statement error (cannot insert a non-DEFAULT value into column "s"|Cannot insert a non-DEFAULT value into generated column "s")
+INSERT INTO icl_s VALUES (1, 2, 3) ON CONFLICT (i) DO UPDATE SET j = 0;
+
+
+statement error (column "zz" of relation "icl_v" does not exist|Table "icl_v" does not have a column with name "zz")
+MERGE INTO icl_v t USING (SELECT 1 AS i) s ON t.i = s.i WHEN NOT MATCHED THEN INSERT (zz) VALUES (s.i);
+
+
+statement error (column "i" specified more than once|Duplicate column name "i" in INSERT)
+MERGE INTO icl_v t USING (SELECT 1 AS i) s ON t.i = s.i WHEN NOT MATCHED THEN INSERT (i, i) VALUES (s.i, s.i);
+
+
+statement error (INSERT has more expressions than target columns|expected 1 columns but 2 values were supplied)
+MERGE INTO icl_v t USING (SELECT 1 AS i) s ON t.i = s.i WHEN NOT MATCHED THEN INSERT (i) VALUES (s.i, 2);
+
+
+statement error (INSERT has more target columns than expressions|expected 2 columns but 1 values were supplied)
+MERGE INTO icl_v t USING (SELECT 1 AS i) s ON t.i = s.i WHEN NOT MATCHED THEN INSERT (i, j) VALUES (s.i);
+
+
+statement error (cannot insert a non-DEFAULT value into column "g"|Cannot insert a non-DEFAULT value into generated column "g")
+MERGE INTO icl_v t USING (SELECT 1 AS i, 4 AS g) s ON t.i = s.i WHEN NOT MATCHED THEN INSERT (i, g) VALUES (s.i, s.g);
+
+
+statement error (cannot insert a non-DEFAULT value into column "s"|Cannot insert a non-DEFAULT value into generated column "s")
+MERGE INTO icl_s t USING (SELECT 1 AS i) s ON t.i = s.i WHEN NOT MATCHED THEN INSERT VALUES (s.i, 2, 3);
+
+
+query
+SELECT (SELECT count(*) FROM icl_v) AS v, (SELECT count(*) FROM icl_s) AS s;
+----
+v	s
+0	0
+
+
+statement count 1
+INSERT INTO icl_v (i, g) VALUES (1, DEFAULT) ON CONFLICT (i) DO UPDATE SET j = 0;
+
+
+statement count 1
+INSERT INTO icl_v (j, i) SELECT 3, 1 ON CONFLICT (i) DO UPDATE SET j = excluded.j;
+
+
+statement count 1
+MERGE INTO icl_v t USING (SELECT 2 AS i) s ON t.i = s.i WHEN NOT MATCHED THEN INSERT (i, g) VALUES (s.i, DEFAULT);
+
+
+query
+SELECT i, j, g FROM icl_v ORDER BY i;
+----
+i	j	g
+1	3	6
+2	NULL	NULL
+
+
+statement count 1
+INSERT INTO icl_s VALUES (1, 2, DEFAULT) ON CONFLICT (i) DO UPDATE SET j = excluded.j;
+
+
+statement count 1
+INSERT INTO icl_s (i, j) SELECT 1, 5 ON CONFLICT (i) DO UPDATE SET j = excluded.j;
+
+
+statement count 1
+WITH src AS (SELECT 1 AS a, 6 AS b) INSERT INTO icl_s (i, j) SELECT a, b FROM src ON CONFLICT (i) DO UPDATE SET j = excluded.j + 1;
+
+
+statement count 1
+INSERT INTO icl_s DEFAULT VALUES ON CONFLICT (i) DO UPDATE SET j = 0;
+
+
+statement count 1
+MERGE INTO icl_s t USING (SELECT 2 AS i) s ON t.i = s.i WHEN NOT MATCHED THEN INSERT VALUES (s.i, 4, DEFAULT);
+
+
+query
+SELECT i, j, s FROM icl_s ORDER BY i;
+----
+i	j	s
+1	7	14
+2	4	8
+NULL	NULL	NULL
+
+
+statement ok
+DROP TABLE icl_v, icl_s;

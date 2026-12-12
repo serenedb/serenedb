@@ -70,9 +70,6 @@
 #include "iresearch/common/helper.hpp"
 #include "iresearch/storage/storage_info.hpp"
 
-#include <atomic>
-#include <thread>
-
 using duckdb::idx_t;
 using duckdb::InternalException;
 using duckdb::MinValue;
@@ -252,14 +249,8 @@ static_assert(TEXT_POOL_SIZE == ((long)TEXT_POOL_CHUNK_COUNT << TEXT_POOL_CHUNK_
 static_assert((idx_t(1) << TEXT_POOL_CHUNK_SHIFT) == DEFAULT_BLOCK_ALLOC_SIZE,
               "a text pool chunk is sized like a memory block");
 
-enum class TextPoolChunkState : uint8_t { EMPTY = 0, GENERATING = 1, READY = 2 };
-
-static char *text_pool = nullptr;
-static std::atomic<TextPoolChunkState> text_pool_chunk_state[TEXT_POOL_CHUNK_COUNT];
-static long txtBufferSize = 0;
-
 // generate the bytes [chunk_start, chunk_end) in place
-static void gen_text_pool_chunk(idx_t chunk) {
+static void gen_text_pool_chunk(char *text_pool, idx_t chunk) {
 	auto &start_checkpoint = TEXT_POOL_CHECKPOINTS[chunk];
 	auto &end_checkpoint = TEXT_POOL_CHECKPOINTS[chunk + 1];
 	const idx_t chunk_start = chunk << TEXT_POOL_CHUNK_SHIFT;
@@ -296,32 +287,13 @@ static void gen_text_pool_chunk(idx_t chunk) {
 	}
 }
 
-static void ensure_text_pool_chunk(idx_t chunk) {
-	auto &state = text_pool_chunk_state[chunk];
-	auto current = state.load(std::memory_order_acquire);
-	if (current == TextPoolChunkState::READY) {
-		return;
-	}
-	if (current == TextPoolChunkState::EMPTY &&
-	    state.compare_exchange_strong(current, TextPoolChunkState::GENERATING, std::memory_order_acq_rel)) {
-		try {
-			gen_text_pool_chunk(chunk);
-		} catch (...) {
-			state.store(TextPoolChunkState::EMPTY, std::memory_order_release);
-			throw;
-		}
-		state.store(TextPoolChunkState::READY, std::memory_order_release);
-		return;
-	}
-	// another thread is generating this chunk
-	while (state.load(std::memory_order_acquire) != TextPoolChunkState::READY) {
-		std::this_thread::yield();
-	}
+static void ensure_text_pool_chunk(DBGenTextPool &pool, idx_t chunk) {
+	pool.chunk_once[chunk].Call([&] { gen_text_pool_chunk(pool.text.get(), chunk); });
 }
 
 /*
  * init_text_pool() --
- *    reserve the text pool; chunks are generated lazily by dbg_text_source().
+ *    index the words text pool chunks are generated from; dbg_text_source() generates the chunks lazily.
  */
 void init_text_pool(long bSize, DBGenContext *ctx) {
 	if (bSize != TEXT_POOL_SIZE) {
@@ -336,40 +308,24 @@ void init_text_pool(long bSize, DBGenContext *ctx) {
 	gen_index(auxillaries_index, &auxillaries);
 	gen_index(verbs_index, &verbs);
 	gen_index(prepositions_index, &prepositions);
-
-	D_ASSERT(!text_pool);
-	text_pool = (char *)malloc(TEXT_POOL_SIZE);
-	if (!text_pool) {
-		throw std::bad_alloc();
-	}
-	for (auto &state : text_pool_chunk_state) {
-		state.store(TextPoolChunkState::EMPTY, std::memory_order_relaxed);
-	}
-	txtBufferSize = bSize;
-}
-
-void free_text_pool() {
-	free(text_pool);
-	text_pool = nullptr;
-	txtBufferSize = 0;
 }
 
 /*
  * dbg_text_source() --
- *		select a random slice of the text pool; the result stays valid until free_text_pool()
+ *		select a random slice of the text pool; the result stays valid while the pool lives
  */
-int dbg_text_source(int min, int max, seed_t *seed, const char **source) {
+int dbg_text_source(int min, int max, seed_t *seed, const char **source, DBGenTextPool &pool) {
 	DSS_HUGE hgLength = 0, hgOffset;
-	RANDOM(hgOffset, 0, txtBufferSize - max, seed);
+	RANDOM(hgOffset, 0, TEXT_POOL_SIZE - max, seed);
 	RANDOM(hgLength, min, max, seed);
 	D_ASSERT(hgLength > 0 && hgLength < (1 << TEXT_POOL_CHUNK_SHIFT));
 	auto first_chunk = idx_t(hgOffset) >> TEXT_POOL_CHUNK_SHIFT;
 	auto last_chunk = idx_t(hgOffset + hgLength - 1) >> TEXT_POOL_CHUNK_SHIFT;
-	ensure_text_pool_chunk(first_chunk);
+	ensure_text_pool_chunk(pool, first_chunk);
 	if (last_chunk != first_chunk) {
-		ensure_text_pool_chunk(last_chunk);
+		ensure_text_pool_chunk(pool, last_chunk);
 	}
-	*source = text_pool + hgOffset;
+	*source = pool.text.get() + hgOffset;
 #ifndef _MSC_VER
 	// the bytes are copied out later, when the chunk is appended; warm the cache lines now
 	for (auto line = *source; line < *source + hgLength; line += 64) {

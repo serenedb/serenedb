@@ -2,6 +2,8 @@
 #include "iresearch/tpch/dbgen/dbgen_gunk.hpp"
 #include "iresearch/tpch/dbgen/tpch_constants.hpp"
 #include "iresearch/common/exception.hpp"
+#include "iresearch/common/fault_points.hpp"
+#include "iresearch/common/mutex.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/date.hpp"
 #include "iresearch/parser/column_definition.hpp"
@@ -213,10 +215,11 @@ static void AppendRandomAlphaNumeric(tpch_append_information &info, int average_
 	result.Finalize();
 }
 
-static void AppendText(tpch_append_information &info, int average_length, seed_t *seed) {
+static void AppendText(tpch_append_information &info, int average_length, seed_t *seed, DBGenTextPool &text_pool) {
 	const char *source;
-	auto length = dbg_text_source(int(average_length * V_STR_LOW), int(average_length * V_STR_HGH), seed, &source);
-	// Text pool memory is stable until cleanup_dists(), after all pending chunks have been appended.
+	auto length =
+	    dbg_text_source(int(average_length * V_STR_LOW), int(average_length * V_STR_HGH), seed, &source, text_pool);
+	// Text pool memory is stable until the generator releases its text pool, after all pending chunks have been appended.
 	append_string_reference(info, source, NumericCast<idx_t>(length));
 }
 
@@ -282,7 +285,7 @@ static void AppendPartName(tpch_append_information &info, DBGenContext *ctx) {
 static void AppendSupplierComment(tpch_append_information &info, DBGenContext *ctx) {
 	const char *source;
 	auto length = dbg_text_source(int(S_CMNT_LEN * V_STR_LOW), int(S_CMNT_LEN * V_STR_HGH), &ctx->Seed[S_CMNT_SD],
-	                              &source);
+	                              &source, *ctx->text_pool);
 	// Supplier comments can be patched with BBB text, so they need writable vector-owned storage.
 	auto &result = append_empty_string(info, NumericCast<idx_t>(length));
 	auto target = result.GetDataWriteable();
@@ -342,7 +345,7 @@ static void GenerateOrderLine(DSS_HUGE index, tpch_append_information *info, DBG
 	const char *order_comment;
 	auto order_comment_length =
 	    dbg_text_source(int(O_CMNT_LEN * V_STR_LOW), int(O_CMNT_LEN * V_STR_HGH), &ctx->Seed[O_CMNT_SD],
-	                    &order_comment);
+	                    &order_comment, *ctx->text_pool);
 
 	DSS_HUGE line_count;
 	RANDOM(line_count, O_LCNT_MIN, O_LCNT_MAX, &ctx->Seed[O_LCNT_SD]);
@@ -359,7 +362,7 @@ static void GenerateOrderLine(DSS_HUGE index, tpch_append_information *info, DBG
 		const char *line_comment;
 		auto line_comment_length =
 		    dbg_text_source(int(L_CMNT_LEN * V_STR_LOW), int(L_CMNT_LEN * V_STR_HGH), &ctx->Seed[L_CMNT_SD],
-		                    &line_comment);
+		                    &line_comment, *ctx->text_pool);
 		if (ctx->scale_factor >= 30000) {
 			dss_random64(&part_key, L_PKEY_MIN, L_PKEY_MAX, &ctx->Seed[L_PKEY_SD]);
 		} else {
@@ -463,7 +466,7 @@ static void GenerateCustomer(DSS_HUGE index, tpch_append_information *info, DBGe
 	RANDOM(acctbal, C_ABAL_MIN, C_ABAL_MAX, &ctx->Seed[C_ABAL_SD]);
 	append_decimal(append_info, acctbal);
 	AppendDistribution(append_info, &c_mseg_set, &ctx->Seed[C_MSEG_SD]);
-	AppendText(append_info, C_CMNT_LEN, &ctx->Seed[C_CMNT_SD]);
+	AppendText(append_info, C_CMNT_LEN, &ctx->Seed[C_CMNT_SD], *ctx->text_pool);
 	append_end_row(append_info);
 }
 
@@ -484,7 +487,7 @@ static void GeneratePartAndPartsupp(DSS_HUGE index, tpch_append_information *inf
 	append_int32(part_info, NumericCast<int32_t>(size));
 	AppendDistribution(part_info, &p_cntr_set, &ctx->Seed[P_CNTR_SD]);
 	append_decimal(part_info, RetailPrice(index));
-	AppendText(part_info, P_CMNT_LEN, &ctx->Seed[P_CMNT_SD]);
+	AppendText(part_info, P_CMNT_LEN, &ctx->Seed[P_CMNT_SD], *ctx->text_pool);
 	append_end_row(part_info);
 
 	auto &partsupp_info = info[PSUPP];
@@ -498,7 +501,7 @@ static void GeneratePartAndPartsupp(DSS_HUGE index, tpch_append_information *inf
 		DSS_HUGE supply_cost;
 		RANDOM(supply_cost, PS_SCST_MIN, PS_SCST_MAX, &ctx->Seed[PS_SCST_SD]);
 		append_decimal(partsupp_info, supply_cost);
-		AppendText(partsupp_info, PS_CMNT_LEN, &ctx->Seed[PS_CMNT_SD]);
+		AppendText(partsupp_info, PS_CMNT_LEN, &ctx->Seed[PS_CMNT_SD], *ctx->text_pool);
 		append_end_row(partsupp_info);
 	}
 }
@@ -509,7 +512,7 @@ static void GenerateNation(DSS_HUGE index, tpch_append_information *info, DBGenC
 	append_int32(append_info, NumericCast<int32_t>(index - 1));
 	append_string_reference(append_info, nations.list[index - 1].text, NumericCast<idx_t>(nations.list[index - 1].length));
 	append_int32(append_info, NumericCast<int32_t>(nations.list[index - 1].weight));
-	AppendText(append_info, N_CMNT_LEN, &ctx->Seed[N_CMNT_SD]);
+	AppendText(append_info, N_CMNT_LEN, &ctx->Seed[N_CMNT_SD], *ctx->text_pool);
 	append_end_row(append_info);
 }
 
@@ -518,7 +521,7 @@ static void GenerateRegion(DSS_HUGE index, tpch_append_information *info, DBGenC
 	append_begin_row(append_info);
 	append_int32(append_info, NumericCast<int32_t>(index - 1));
 	append_string_reference(append_info, regions.list[index - 1].text, NumericCast<idx_t>(regions.list[index - 1].length));
-	AppendText(append_info, R_CMNT_LEN, &ctx->Seed[R_CMNT_SD]);
+	AppendText(append_info, R_CMNT_LEN, &ctx->Seed[R_CMNT_SD], *ctx->text_pool);
 	append_end_row(append_info);
 }
 
@@ -924,9 +927,6 @@ public:
 	}
 
 	void AppendTableData(int table_index, int children, int current_step) {
-		if (!(table & (1 << table_index))) {
-			return;
-		}
 		auto rowcnt = GetDBGenTableRowCount(dbgen_ctx, table_index);
 		context.InterruptCheck();
 		if (children > 1 && current_step != -1) {
@@ -1003,6 +1003,18 @@ private:
 DBGenGenerator::~DBGenGenerator() {
 }
 
+static shared_ptr<DBGenTextPool> AcquireTextPool() {
+	static mutex lock;
+	static weak_ptr<DBGenTextPool> shared_pool;
+	lock_guard<mutex> guard(lock);
+	auto pool = shared_pool.lock();
+	if (!pool) {
+		pool = make_shared_ptr<DBGenTextPool>();
+		shared_pool = pool;
+	}
+	return pool;
+}
+
 class TPCHDBGenGenerator : public DBGenGenerator {
 public:
 	TPCHDBGenGenerator(ClientContext &context, double flt_scale, const Identifier &catalog_name,
@@ -1034,7 +1046,9 @@ public:
 		parameters = make_uniq<TPCHDBgenParameters>(context, catalog, schema, suffix);
 
 		load_dists(TEXT_POOL_SIZE, &base_context);
-		distributions_loaded = true;
+		text_pool = AcquireTextPool();
+		base_context.text_pool = text_pool.get();
+		SDB_PARK_ONCE_ON_FAILURE("dbgen_after_load");
 		/* have to do this after init */
 		base_context.tdefs[NATION].base = nations.count;
 		base_context.tdefs[REGION].base = regions.count;
@@ -1055,12 +1069,6 @@ public:
 		sequential_end_step = ExplicitPartialGeneration() ? current_step + 1 : sequential_children;
 		sequential_step = sequential_start_step;
 		total_work = GetDBGenTotalWork(base_context, sequential_children, sequential_start_step, sequential_end_step);
-	}
-
-	~TPCHDBGenGenerator() override {
-		if (distributions_loaded) {
-			cleanup_dists();
-		}
 	}
 
 	bool GenerateNext() override {
@@ -1103,20 +1111,6 @@ private:
 	enum class DBGenMode : uint8_t { SEQUENTIAL, PARALLEL };
 
 	void InitializeBaseContext() {
-		// all tables
-		table = (1 << CUST) | (1 << SUPP) | (1 << NATION) | (1 << REGION) | (1 << PART_PSUPP) | (1 << ORDER_LINE);
-		force = 0;
-		insert_segments = 0;
-		delete_segments = 0;
-		insert_orders_segment = 0;
-		insert_lineitem_segment = 0;
-		delete_segment = 0;
-		verbose = 0;
-		set_seeds = 0;
-		updates = 0;
-
-		d_path = NULL;
-
 		auto tdefs = base_context.tdefs;
 		tdefs[PART].base = 200000;
 		tdefs[PSUPP].base = 200000;
@@ -1170,9 +1164,6 @@ private:
 		total_work = 0;
 		parallel_work_items.clear();
 		for (auto table_index : DBGEN_TABLES) {
-			if (!(table & (1 << table_index))) {
-				continue;
-			}
 			auto children = UseStatsCompatibleChildCount(table_index)
 			                    ? NumericCast<int>(GetDefaultChildCount())
 			                    : NumericCast<int>(
@@ -1326,10 +1317,7 @@ private:
 		if (parameters) {
 			parameters->Finish();
 		}
-		if (distributions_loaded) {
-			cleanup_dists();
-			distributions_loaded = false;
-		}
+		text_pool.reset();
 		generated_work.store(total_work);
 		flushed_work.store(total_work);
 		finished.store(true);
@@ -1342,7 +1330,7 @@ private:
 	int current_step;
 	DBGenContext base_context;
 	unique_ptr<TPCHDBgenParameters> parameters;
-	bool distributions_loaded = false;
+	shared_ptr<DBGenTextPool> text_pool;
 	atomic<bool> finished {false};
 	DBGenMode mode = DBGenMode::SEQUENTIAL;
 	atomic<idx_t> generated_work {0};

@@ -31,7 +31,10 @@
 
 #include "iresearch/tpch/dbgen/config.h"
 #include "iresearch/tpch/dbgen/shared.h"
+#include "iresearch/tpch/dbgen/text_pool_checkpoints.h"
+#include "iresearch/utils/blocking_once.hpp"
 
+#include <memory>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -175,11 +178,15 @@ void dump_seeds_ds(int t, seed_t *seeds);
 #define TEXT_POOL_SIZE  (300 * 1024 * 1024) /* size of the pseudo-text pool */
 #define RNG_PER_SENT    27  /* max number of RNG calls per sentence */
 
+struct DBGenTextPool {
+	std::unique_ptr<char[]> text = std::make_unique_for_overwrite<char[]>(TEXT_POOL_SIZE);
+	irs::BlockingOnce chunk_once[TEXT_POOL_CHUNK_COUNT];
+};
+
 void init_text_pool PROTO((long bSize, DBGenContext *ctx));
-void free_text_pool PROTO(());
 
 void dbg_text PROTO((char *t, int min, int max, seed_t *seed));
-int dbg_text_source PROTO((int min, int max, seed_t *seed, const char **source));
+int dbg_text_source PROTO((int min, int max, seed_t *seed, const char **source, DBGenTextPool &pool));
 
 #ifdef DECLARER
 #define EXTERN
@@ -216,18 +223,7 @@ EXTERN distribution grammar;
 EXTERN int refresh;
 EXTERN int resume;
 EXTERN long verbose;
-EXTERN long force;
-EXTERN long updates;
-EXTERN long table;
 EXTERN int set_seeds;
-EXTERN char *d_path;
-
-/* added for segmented updates */
-EXTERN int insert_segments;
-EXTERN int delete_segments;
-EXTERN int insert_orders_segment;
-EXTERN int insert_lineitem_segment;
-EXTERN int delete_segment;
 
 /*****************************************************************
  ** table level defines use the following naming convention: t_ccc_xxx
@@ -559,6 +555,7 @@ struct DBGenContext {
 
 	long scale_factor = 1;
 	long *permute = NULL;
+	DBGenTextPool *text_pool = NULL;
 };
 
 #endif /* DSS_H */

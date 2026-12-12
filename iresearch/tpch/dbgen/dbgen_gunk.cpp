@@ -13,7 +13,7 @@
 #include "iresearch/tpch/dbgen/dss.h"
 #include "iresearch/tpch/dbgen/dsstypes.h"
 
-void load_dists(long textBufferSize, DBGenContext *ctx) {
+static bool read_dists(long textBufferSize, DBGenContext *ctx) {
 	read_dist(tpch_env_config(DIST_TAG, DIST_DFLT), "p_cntr", &p_cntr_set);
 	read_dist(tpch_env_config(DIST_TAG, DIST_DFLT), "colors", &colors);
 	read_dist(tpch_env_config(DIST_TAG, DIST_DFLT), "p_types", &p_types_set);
@@ -39,47 +39,11 @@ void load_dists(long textBufferSize, DBGenContext *ctx) {
 	read_dist(tpch_env_config(DIST_TAG, DIST_DFLT), "np", &np);
 	read_dist(tpch_env_config(DIST_TAG, DIST_DFLT), "vp", &vp);
 
-	/* populate the text buffer used to generate random text */
+	/* index the words the text pool is generated from */
 	init_text_pool(textBufferSize, ctx);
+	return true;
 }
 
-static void cleanup_dist(distribution *target) {
-	if (!target) {
-		return;
-	}
-	if (target->list) {
-		for (int i = 0; i < target->count; i++) {
-			if (target->list[i].text) {
-				free(target->list[i].text);
-			}
-		}
-		free(target->list);
-	}
-}
-
-void cleanup_dists(void) {
-	cleanup_dist(&p_cntr_set);
-	cleanup_dist(&colors);
-	cleanup_dist(&p_types_set);
-	cleanup_dist(&nations);
-	cleanup_dist(&regions);
-	cleanup_dist(&o_priority_set);
-	cleanup_dist(&l_instruct_set);
-	cleanup_dist(&l_smode_set);
-	cleanup_dist(&l_category_set);
-	cleanup_dist(&l_rflag_set);
-	cleanup_dist(&c_mseg_set);
-	cleanup_dist(&nouns);
-	cleanup_dist(&verbs);
-	cleanup_dist(&adjectives);
-	cleanup_dist(&adverbs);
-	cleanup_dist(&auxillaries);
-	cleanup_dist(&terminators);
-	cleanup_dist(&articles);
-	cleanup_dist(&prepositions);
-	cleanup_dist(&grammar);
-	cleanup_dist(&np);
-	cleanup_dist(&vp);
-
-	free_text_pool();
+void load_dists(long textBufferSize, DBGenContext *ctx) {
+	[[maybe_unused]] static const bool loaded = read_dists(textBufferSize, ctx);
 }

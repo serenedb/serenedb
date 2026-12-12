@@ -342,6 +342,24 @@ IRS_FORCE_INLINE inline Lanes<uint64_t> PrefixSums(Lanes<uint64_t> x) noexcept {
   return x + __builtin_shufflevector(zero, x, 0, 0, 5, 5);
 }
 
+template<typename U>
+void RunningSums(U* values, size_t n, U acc) noexcept {
+  size_t i = 0;
+  if constexpr (sizeof(U) >= sizeof(uint32_t)) {
+    Lanes<U> carry = Lanes<U>{} + acc;
+    for (; i + kLaneCount<U> <= n; i += kLaneCount<U>) {
+      const auto x = PrefixSums(simd::Load<Lanes<U>>(values + i));
+      simd::Store(values + i, x + carry);
+      carry += x[kLaneCount<U> - 1];
+    }
+    acc = carry[0];
+  }
+  for (; i < n; ++i) {
+    acc = static_cast<U>(acc + values[i]);
+    values[i] = acc;
+  }
+}
+
 template<typename S, typename U>
 size_t WidenPrefixSumLanes(const uint8_t* in, size_t n, U& acc, U offset,
                            U* out) noexcept {

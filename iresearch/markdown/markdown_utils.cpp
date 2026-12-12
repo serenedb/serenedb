@@ -1349,23 +1349,18 @@ char *WriteTableCell(char *out, std::string_view value, const ByteSet &specials)
 }
 
 void AppendTableRow(std::string &out, const std::vector<std::string> &cells, const ByteSet &specials) {
-	idx_t row_size = 2;
+	out += '|';
 	for (const auto &cell : cells) {
-		row_size += TableCellSize(cell, specials) + 3;
+		out += ' ';
+		const auto at = out.size();
+		const auto size = at + TableCellSize(cell, specials);
+		out.resize_and_overwrite(size, [&](char *data, size_t) {
+			WriteTableCell(data + at, cell, specials);
+			return size;
+		});
+		out += " |";
 	}
-	const auto at = out.size();
-	out.resize_and_overwrite(at + row_size, [&](char *data, size_t size) {
-		auto *cursor = data + at;
-		*cursor++ = '|';
-		for (const auto &cell : cells) {
-			*cursor++ = ' ';
-			cursor = WriteTableCell(cursor, cell, specials);
-			*cursor++ = ' ';
-			*cursor++ = '|';
-		}
-		*cursor = '\n';
-		return size;
-	});
+	out += '\n';
 }
 
 void AppendTableSeparator(std::string &out, idx_t columns, const std::vector<std::string> &alignments) {

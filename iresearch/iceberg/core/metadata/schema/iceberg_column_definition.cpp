@@ -9,6 +9,7 @@
 #include "iresearch/iceberg/common/iceberg_default.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 #include <absl/strings/str_split.h>
 #include <fast_float/fast_float.h>
 
@@ -19,19 +20,12 @@ namespace duckdb {
 // https://iceberg.apache.org/spec/#schemas
 
 //! Hexadecimal values are given without the proper escape sequences, so we add them, for simplicity of conversion
-static string AddEscapesToBlob(const string &hexadecimal_string) {
-	D_ASSERT(hexadecimal_string.size() % 2 == 0);
-	const idx_t byte_count = hexadecimal_string.size() / 2;
+static string AddEscapesToBlob(std::string_view hexadecimal_string) {
 	string result;
-	result.resize_and_overwrite(byte_count * 4, [&](char *buffer, size_t) {
-		for (idx_t i = 0; i < byte_count; i++) {
-			buffer[i * 4] = '\\';
-			buffer[i * 4 + 1] = 'x';
-			buffer[i * 4 + 2] = hexadecimal_string[i * 2];
-			buffer[i * 4 + 3] = hexadecimal_string[i * 2 + 1];
-		}
-		return byte_count * 4;
-	});
+	D_ASSERT(hexadecimal_string.size() % 2 == 0);
+	for (idx_t i = 0; i < hexadecimal_string.size() / 2; i++) {
+		absl::StrAppend(&result, "\\x", hexadecimal_string.substr(i * 2, 2));
+	}
 	return result;
 }
 

@@ -2,8 +2,8 @@
 
 #include <absl/strings/str_cat.h>
 
-#include <algorithm>
 #include <string.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <stdexcept>
 #include <string>
@@ -323,27 +323,13 @@ INET_IPAddress cidr_from_string(const char *data, size_t size) {
 	return ipaddress_from_string(expanded.data(), expanded.size());
 }
 
-static void append_piece(char *buffer, size_t buffer_size, size_t &pos, std::string_view piece) {
-	if (pos < buffer_size) {
-		const size_t count = std::min(piece.size(), buffer_size - pos - 1);
-		memcpy(buffer + pos, piece.data(), count);
-		buffer[pos + count] = '\0';
-	}
-	pos += piece.size();
-}
-
-template <typename... Pieces>
-static void append_pieces(char *buffer, size_t buffer_size, size_t &pos, const Pieces &...pieces) {
-	(append_piece(buffer, buffer_size, pos, absl::StrCat(pieces)), ...);
-}
-
 static size_t ipadress_to_string_ipv4(const INET_IPAddress *ip, char *buffer, size_t buffer_size) {
 	size_t pos = 0;
-	append_pieces(buffer, buffer_size, pos, (uint32_t)((ip->address.lower >> 24) & 0xff), ".",
-	              (uint32_t)((ip->address.lower >> 16) & 0xff), ".", (uint32_t)((ip->address.lower >> 8) & 0xff), ".",
-	              (uint32_t)(ip->address.lower & 0xff));
+	pos += snprintf(buffer + pos, buffer_size - pos, "%u.%u.%u.%u", (uint32_t)((ip->address.lower >> 24) & 0xff),
+	                (uint32_t)((ip->address.lower >> 16) & 0xff), (uint32_t)((ip->address.lower >> 8) & 0xff),
+	                (uint32_t)(ip->address.lower & 0xff));
 	if (ip->mask != IPV4_DEFAULT_MASK) {
-		append_pieces(buffer, buffer_size, pos, "/", ip->mask);
+		pos += snprintf(buffer + pos, buffer_size - pos, "/%u", ip->mask);
 	}
 	return pos;
 }
@@ -400,20 +386,20 @@ static size_t ipaddress_to_string_ipv6(const INET_IPAddress *ip, char *buffer, s
 
 	for (size_t i = 0; i < INET_IPV6_NUM_QUIBBLE; ++i) {
 		if (i > 0) {
-			append_piece(buffer, buffer_size, pos, ":");
+			pos += snprintf(buffer + pos, buffer_size - pos, ":");
 		}
 
 		if (i < zero_end && i >= zero_start) {
 			// Handle the special case of the run being at the beginning
 			if (i == 0) {
-				append_piece(buffer, buffer_size, pos, ":");
+				pos += snprintf(buffer + pos, buffer_size - pos, ":");
 			}
 			// Adjust the index to skip past the zero quibbles
 			i = zero_end - 1;
 
 			// Handle the special case of the run being at the end
 			if (i == INET_IPV6_NUM_QUIBBLE - 1) {
-				append_piece(buffer, buffer_size, pos, ":");
+				pos += snprintf(buffer + pos, buffer_size - pos, ":");
 			}
 		} else if (
 		    // Deprecated IPv4 form with all leading zeros (except handle special
@@ -426,16 +412,16 @@ static size_t ipaddress_to_string_ipv6(const INET_IPAddress *ip, char *buffer, s
 			// Pass along the lower 2 quibbles, and use the IPv4 default mask to
 			// suppress IPv4 formatting from trying to print a mask value
 			uint32_t ipv4_addr = (uint32_t)(ip->address.lower & 0xffffffff);
-			append_pieces(buffer, buffer_size, pos, (ipv4_addr >> 24) & 0xff, ".", (ipv4_addr >> 16) & 0xff, ".",
-			              (ipv4_addr >> 8) & 0xff, ".", ipv4_addr & 0xff);
+			pos += snprintf(buffer + pos, buffer_size - pos, "%u.%u.%u.%u", (ipv4_addr >> 24) & 0xff,
+			                (ipv4_addr >> 16) & 0xff, (ipv4_addr >> 8) & 0xff, ipv4_addr & 0xff);
 			break;
 		} else {
-			append_pieces(buffer, buffer_size, pos, absl::Hex(quibbles[i]));
+			pos += snprintf(buffer + pos, buffer_size - pos, "%x", quibbles[i]);
 		}
 	}
 
 	if (ip->mask != IPV6_DEFAULT_MASK) {
-		append_pieces(buffer, buffer_size, pos, "/", ip->mask);
+		pos += snprintf(buffer + pos, buffer_size - pos, "/%u", ip->mask);
 	}
 
 	return pos;
@@ -457,7 +443,7 @@ size_t cidr_to_string(const INET_IPAddress *ip, char *buffer, size_t buffer_size
 	size_t pos = ipaddress_to_string(ip, buffer, buffer_size);
 	const size_t full_mask = ip->type == INET_IP_ADDRESS_V4 ? IPV4_DEFAULT_MASK : IPV6_DEFAULT_MASK;
 	if (pos != 0 && ip->mask == full_mask) {
-		append_pieces(buffer, buffer_size, pos, "/", ip->mask);
+		pos += snprintf(buffer + pos, buffer_size - pos, "/%u", ip->mask);
 	}
 	return pos;
 }

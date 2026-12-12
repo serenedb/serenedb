@@ -1,6 +1,5 @@
 #include "iresearch/database_connector/query/query_writer.hpp"
 
-#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
 #include <cstdint>
@@ -56,19 +55,13 @@ std::string QueryWriter::WriteQuotedAndEscaped(const QueryWriter::Config &config
 }
 
 std::string QueryWriter::EncodeBlob(const QueryWriter::Config &config, std::string_view val) {
-	const auto &prefix = config.blob_literal_prefix;
-	const auto &suffix = config.blob_literal_suffix;
-	std::string result;
-	result.resize_and_overwrite(prefix.size() + val.size() * 2 + suffix.size(), [&](char *out, size_t size) {
-		out = absl::c_copy(prefix, out);
-		for (const auto c : val) {
-			const auto byte_val = static_cast<uint8_t>(c);
-			*out++ = duckdb::Blob::HEX_TABLE[byte_val >> 4];
-			*out++ = duckdb::Blob::HEX_TABLE[byte_val & 0x0F];
-		}
-		absl::c_copy(suffix, out);
-		return size;
-	});
+	std::string result = config.blob_literal_prefix;
+	for (size_t i = 0; i < val.size(); i++) {
+		uint8_t byte_val = static_cast<uint8_t>(val[i]);
+		result += duckdb::Blob::HEX_TABLE[(byte_val >> 4) & 0xf];
+		result += duckdb::Blob::HEX_TABLE[byte_val & 0xf];
+	}
+	result += config.blob_literal_suffix;
 	return result;
 }
 

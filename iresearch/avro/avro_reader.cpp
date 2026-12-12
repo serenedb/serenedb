@@ -324,7 +324,7 @@ void DecodeArray(const AvroNode &node, const char *&pos, const char *end, Vector
 
 void CheckMapKeys(const Vector &target, idx_t row) {
 	auto &validity = FlatVector::Validity(MapVector::GetKeys(target));
-	if (validity.AllValid()) {
+	if (validity.CannotHaveNull()) {
 		return;
 	}
 	const auto entry = FlatVector::GetData<list_entry_t>(target)[row];

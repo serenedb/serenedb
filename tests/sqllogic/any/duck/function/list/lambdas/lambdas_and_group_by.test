@@ -3,6 +3,7 @@ show-column-names false
 
 # description: Test lambdas with aggregations
 
+onlyif duckdb
 statement ok
 SET lambda_syntax='DISABLE_SINGLE_ARROW'
 

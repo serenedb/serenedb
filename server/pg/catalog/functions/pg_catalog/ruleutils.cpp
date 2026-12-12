@@ -120,7 +120,7 @@ std::string OptionValue(std::string_view value) {
   if (!RequiresQuotes(value)) {
     return std::string{value};
   }
-  return duckdb::KeywordHelper::WriteQuoted(value, '\'');
+  return duckdb::SQLString::ToString(value);
 }
 
 std::string Options(

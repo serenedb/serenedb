@@ -59,16 +59,6 @@ statement error More than one row returned by a subquery used as an expression
 SELECT * FROM UNNEST((SELECT ARRAY[1,2,3] UNION ALL SELECT ARRAY[1,2,3]));
 
 statement ok
-SET scalar_subquery_error_on_multiple_rows=false
-
-query rowsort
-SELECT * FROM UNNEST((SELECT ARRAY[1,2,3] UNION ALL SELECT ARRAY[1,2,3]));
-----
-1
-2
-3
-
-statement ok
 CREATE TABLE lists AS SELECT [1,2,3] l UNION ALL SELECT [4,5] UNION ALL SELECT [] UNION ALL SELECT [NULL] UNION ALL SELECT [7, 8];
 
 query

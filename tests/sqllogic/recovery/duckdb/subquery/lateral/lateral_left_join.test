@@ -59,10 +59,6 @@ NULL	NULL
 2	NULL
 3	NULL
 
-# Prepared arbitrary conditions must be resolved against both sides of a delim join.
-statement ok
-SET delim_join_as_cte=false;
-
 statement ok
 PREPARE lateral_condition AS
 SELECT *
@@ -95,9 +91,6 @@ ORDER BY i;
 0	4
 1	4
 2	4
-
-statement ok
-SET delim_join_as_cte=true;
 
 # full-outer join not supported
 statement error LATERAL

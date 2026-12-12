@@ -555,10 +555,10 @@ duckdb::SourceResultType SereneDBPhysicalCreateIndex::GetDataInternal(
   duckdb::ExecutionContext& context, duckdb::DataChunk& chunk,
   duckdb::OperatorSourceInput& input) const {
   auto& gstate = sink_state->Cast<CreateIndexGlobalState>();
-  chunk.SetCardinality(1);
+  chunk.SetCardinalityUnsafe(1);
   const auto count = static_cast<int64_t>(
     gstate.backfill_count_atomic.load(std::memory_order_relaxed));
-  chunk.SetValue(0, 0, duckdb::Value::BIGINT(count));
+  chunk.data[0].SetValue(0, duckdb::Value::BIGINT(count));
   return duckdb::SourceResultType::FINISHED;
 }
 

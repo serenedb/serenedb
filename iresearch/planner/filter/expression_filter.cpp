@@ -509,7 +509,7 @@ static bool TryGetVariantComparisonStatsType(const LogicalType &typed_type, cons
 	if (!typed_type.IsIntegral() || !constant_type.IsIntegral()) {
 		return false;
 	}
-	if (!LogicalType::DefaultTryGetMaxLogicalTypeUnchecked(typed_type, constant_type, comparison_type)) {
+	if (!LogicalType::DefaultTryGetMaxLogicalType(typed_type, constant_type, comparison_type)) {
 		return false;
 	}
 	return comparison_type.IsIntegral();

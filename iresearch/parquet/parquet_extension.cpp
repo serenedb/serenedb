@@ -160,7 +160,6 @@ static void ParquetListCopyOptions(ClientContext &context, CopyOptionsInput &inp
 	copy_options["string_dictionary_page_size_limit"] = CopyOption(LogicalType::UBIGINT, CopyOptionMode::WRITE_ONLY);
 	copy_options["data_page_size_limit"] = CopyOption(LogicalType::UBIGINT, CopyOptionMode::WRITE_ONLY);
 	copy_options["bloom_filter_false_positive_ratio"] = CopyOption(LogicalType::DOUBLE, CopyOptionMode::WRITE_ONLY);
-	copy_options["debug_use_openssl"] = CopyOption(LogicalType::BOOLEAN, CopyOptionMode::READ_WRITE);
 	copy_options["write_bloom_filter"] = CopyOption(LogicalType::BOOLEAN, CopyOptionMode::WRITE_ONLY);
 	copy_options["compression_level"] = CopyOption(LogicalType::BIGINT, CopyOptionMode::WRITE_ONLY);
 	copy_options["parquet_version"] = CopyOption(LogicalType::VARCHAR, CopyOptionMode::WRITE_ONLY);
@@ -174,10 +173,8 @@ static void ParquetListCopyOptions(ClientContext &context, CopyOptionsInput &inp
 
 	// Deprecated
 	copy_options["row_group_size"] = CopyOption(LogicalType::UBIGINT, CopyOptionMode::WRITE_ONLY);
-	copy_options["chunk_size"] = CopyOption(LogicalType::UBIGINT, CopyOptionMode::WRITE_ONLY);
 	copy_options["row_group_size_bytes"] = CopyOption(LogicalType::ANY, CopyOptionMode::WRITE_ONLY);
 	copy_options["row_groups_per_file"] = CopyOption(LogicalType::UBIGINT, CopyOptionMode::WRITE_ONLY);
-	copy_options["dictionary_compression_ratio_threshold"] = CopyOption(LogicalType::ANY, CopyOptionMode::WRITE_ONLY);
 }
 
 static unique_ptr<FunctionData> ParquetWriteBind(ClientContext &context, CopyFunctionBindInput &input,
@@ -258,9 +255,8 @@ static unique_ptr<FunctionData> ParquetWriteBind(ClientContext &context, CopyFun
 			bind_data->kv_metadata = CopyOptionKeyValues(option_values[0], "kv_metadata argument", false);
 		} else if (option_name == "encryption_config") {
 			bind_data->encryption_config = ParquetEncryptionConfig::Create(context, option_values[0]);
-		} else if (option_name == "dictionary_compression_ratio_threshold" || option_name == "debug_use_openssl" ||
-		           option_name == "row_group_size" || option_name == "chunk_size" ||
-		           option_name == "row_group_size_bytes" || option_name == "row_groups_per_file") {
+		} else if (option_name == "row_group_size" || option_name == "row_group_size_bytes" ||
+		           option_name == "row_groups_per_file") {
 			// deprecated, ignore setting
 		} else if (option_name == "dictionary_size_limit") {
 			auto val = option_values[0].GetValue<int64_t>();

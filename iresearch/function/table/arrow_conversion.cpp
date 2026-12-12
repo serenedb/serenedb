@@ -908,7 +908,7 @@ TGT DecimalValue(SRC value) {
 template <class TGT, class SRC, class ROWS>
 void ConvertDecimalValues(SRC src_ptr, Vector &vector, ValidityMask &val_mask, idx_t size, const ROWS &rows) {
 	auto tgt_ptr = FlatVector::GetDataMutable<TGT>(vector);
-	if (val_mask.AllValid()) {
+	if (val_mask.CannotHaveNull()) {
 		for (idx_t row = 0; row < size; row++) {
 			tgt_ptr[row] = DecimalValue<TGT>(src_ptr[rows[row]]);
 		}
@@ -1751,7 +1751,7 @@ static bool GatherDictionaryRows(Vector &vector, ArrowArray &array, idx_t chunk_
 	                             array_state.utf8_validation)) {
 		return false;
 	}
-	if (!index_validity.AllValid()) {
+	if (!index_validity.CannotHaveNull()) {
 		auto &mask = FlatVector::ValidityMutable(vector);
 		for (idx_t i = 0; i < count; i++) {
 			if (!index_validity.RowIsValid(i)) {

@@ -12,7 +12,7 @@ Only a superuser may run `SHOW TABLES`, `SHOW SCHEMAS` and `SHOW DATABASES`. Oth
 
 ## `SHOW`
 
-`SHOW TABLE <name>` returns the columns of a table and their types, as [`DESCRIBE TABLE <name>`](describe.md) does, with a warning that recommends `DESCRIBE`. Without the `TABLE` keyword, a name after `SHOW` is read as a setting, even if a table of that name exists: a server sets [`show_behavior`](../../reference/settings.md) to `SETTING`, so `SHOW <name>` shows the setting `<name>` (see [Session variables](#session-variables)).
+A name after `SHOW` is read as a setting, even if a table of that name exists: `SHOW <name>` shows the setting `<name>` (see [Session variables](#session-variables)). To see the columns of a table, use [`DESCRIBE TABLE <name>`](describe.md).
 
 ## `SHOW TABLES`
 
@@ -48,5 +48,5 @@ Each row pairs a database with one of its schemas; the `current` column marks th
 
 ## See also
 
-- [DESCRIBE](describe.md) — the columns of a table or query; `SHOW TABLE <name>` is the same as `DESCRIBE TABLE <name>`
+- [DESCRIBE](describe.md) — the columns of a table or query
 - [SET](set/index.md) — change a session variable

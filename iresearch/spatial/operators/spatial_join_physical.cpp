@@ -697,7 +697,7 @@ SinkResultType PhysicalSpatialJoin::Sink(ExecutionContext &context, DataChunk &c
 
 	if (build_side_payload_types.empty()) {
 		// There are only keys. Make the payload chunk empty
-		lstate.build_side_payload_chunk.SetCardinality(chunk.size());
+		lstate.build_side_payload_chunk.SetCardinalityUnsafe(chunk.size());
 	} else {
 		lstate.build_side_payload_chunk.ReferenceColumns(chunk, build_side_payload_columns);
 	}
@@ -717,7 +717,7 @@ SinkResultType PhysicalSpatialJoin::Sink(ExecutionContext &context, DataChunk &c
 	}
 
 	// Set the cardinality to match the input
-	lstate.build_side_row_chunk.SetCardinality(chunk.size());
+	lstate.build_side_row_chunk.SetCardinalityUnsafe(chunk.size());
 
 	// Sink the build side chunk
 	lstate.collection->Append(lstate.append_state, lstate.build_side_row_chunk);
@@ -781,8 +781,8 @@ SinkFinalizeType PhysicalSpatialJoin::Finalize(Pipeline &pipeline, Event &event,
 
 		geom_chunk.Reset();
 		bbox_chunk.Reset();
-		geom_chunk.SetCardinality(row_count);
-		bbox_chunk.SetCardinality(row_count);
+		geom_chunk.SetCardinalityUnsafe(row_count);
+		bbox_chunk.SetCardinalityUnsafe(row_count);
 
 		// We only need to fetch the build-side key column to build the rtree.
 		// The key column is always the first column in the layout.
@@ -1193,7 +1193,7 @@ OperatorResultType PhysicalSpatialJoin::ExecuteInternal(ExecutionContext &contex
 			lstate.match_pred_arg_chunk.data[0].Slice(lstate.probe_side_key_chunk.data[0], lstate.probe_side_source_sel,
 			                                          output_index);
 			lstate.match_pred_arg_chunk.data[1].Reference(lstate.build_side_key_chunk.data[0]);
-			lstate.match_pred_arg_chunk.SetCardinality(output_index);
+			lstate.match_pred_arg_chunk.SetCardinalityUnsafe(output_index);
 
 			const auto filtered =
 			    lstate.join_match_executor.SelectExpression(lstate.match_pred_arg_chunk, lstate.match_sel);
@@ -1400,7 +1400,7 @@ SourceResultType PhysicalSpatialJoin::GetDataInternal(ExecutionContext &context,
 		}
 	}
 
-	chunk.SetCardinality(result_count);
+	chunk.SetCardinalityUnsafe(result_count);
 	return SourceResultType::HAVE_MORE_OUTPUT;
 }
 

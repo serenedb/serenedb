@@ -365,7 +365,7 @@ void MakeTimestampFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
   const duckdb::sel_t* rows[6];
   bool nulls = false;
   for (int i = 0; i < 6; ++i) {
-    args.data[i].ToUnifiedFormat(count, vdata[i]);
+    args.data[i].ToUnifiedFormat(vdata[i]);
     rows[i] = vdata[i].sel->data();
     nulls |= vdata[i].validity.CanHaveNull();
   }
@@ -463,7 +463,7 @@ void DateBinFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                      duckdb::Vector& result) {
   duckdb::TernaryExecutor::Execute<duckdb::interval_t, duckdb::timestamp_t,
                                    duckdb::timestamp_t, duckdb::timestamp_t>(
-    args.data[0], args.data[1], args.data[2], result, args.size(),
+    args.data[0], args.data[1], args.data[2], result,
     [](duckdb::interval_t stride, duckdb::timestamp_t source,
        duckdb::timestamp_t origin) -> duckdb::timestamp_t {
       if (!source.IsFinite()) {
@@ -773,7 +773,7 @@ void DateSubtractInZoneFunction(duckdb::DataChunk& args,
   }
   duckdb::TernaryExecutor::Execute<duckdb::timestamp_tz_t, duckdb::interval_t,
                                    duckdb::string_t, duckdb::timestamp_tz_t>(
-    args.data[0], args.data[1], zone, result, args.size(),
+    args.data[0], args.data[1], zone, result,
     [&](duckdb::timestamp_tz_t instant, duckdb::interval_t span,
         duckdb::string_t name) {
       zones.SetTimeZone(calendar.GetCalendar(), name);
@@ -789,7 +789,7 @@ void DateTruncInZoneFunction(duckdb::DataChunk& args,
   auto calendar = SessionCalendar(state);
   duckdb::TernaryExecutor::Execute<duckdb::string_t, duckdb::timestamp_tz_t,
                                    duckdb::string_t, duckdb::timestamp_tz_t>(
-    args.data[0], args.data[1], args.data[2], result, args.size(),
+    args.data[0], args.data[1], args.data[2], result,
     [&](duckdb::string_t part, duckdb::timestamp_tz_t instant,
         duckdb::string_t name) {
       if (!instant.IsFinite()) {

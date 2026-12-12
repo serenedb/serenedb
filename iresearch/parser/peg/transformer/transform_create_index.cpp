@@ -146,10 +146,10 @@ PEGTransformerFactory::TransformIndexOpclass(PEGTransformer &transformer, const 
                                              const optional<string> &dot_col_label,
                                              optional<case_insensitive_map_t<Value>> index_opclass_options) {
 	IndexOpclassDefinition result;
-	result.name = KeywordHelper::WriteOptionallyQuoted(identifier.GetIdentifierName(), '"', false);
+	result.name = SQLIdentifier::ToString(identifier.GetIdentifierName(), false);
 	if (dot_col_label) {
 		result.name += ".";
-		result.name += KeywordHelper::WriteOptionallyQuoted(*dot_col_label, '"', false);
+		result.name += SQLIdentifier::ToString(*dot_col_label, false);
 	}
 	result.options = std::move(index_opclass_options);
 	return result;

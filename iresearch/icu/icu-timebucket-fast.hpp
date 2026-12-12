@@ -181,7 +181,7 @@ struct ICUTimeBucketFast {
 
 	static bool TryLocalRange(Vector &ts_arg, idx_t count, int64_t &min, int64_t &max) {
 		UnifiedVectorFormat format;
-		ts_arg.ToUnifiedFormat(count, format);
+		ts_arg.ToUnifiedFormat(format);
 		const auto data = UnifiedVectorFormat::GetData<timestamp_tz_t>(format);
 		bool any = false;
 		for (idx_t i = 0; i < count; i++) {

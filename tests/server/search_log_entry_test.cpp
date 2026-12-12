@@ -102,7 +102,7 @@ LoggedRows Rows(size_t run, size_t count, std::mt19937_64& random) {
     chunk.Initialize(duckdb::Allocator::DefaultAllocator(),
                      {duckdb::LogicalType::BIGINT, PayloadType(run)}, size);
     Fill(chunk.data[0], chunk.data[1], run, size, random);
-    chunk.SetCardinality(size);
+    chunk.SetCardinalityUnsafe(size);
   }
   LoggedRows rows{.first = 7, .columns = {1, 2}, .chunks = chunks->size()};
   rows.scan = [chunks](sdb::search::ChunkVisit visit) {

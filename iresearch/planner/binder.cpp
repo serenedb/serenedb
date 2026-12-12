@@ -14,7 +14,6 @@
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/main/database.hpp"
-#include "iresearch/main/settings.hpp"
 #include "iresearch/optimizer/optimizer.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/expression/subquery_expression.hpp"
@@ -426,18 +425,6 @@ void Binder::SetBindingMode(BindingMode mode) {
 
 BindingMode Binder::GetBindingMode() {
 	return global_binder_state->mode;
-}
-
-void Binder::SetCanContainNulls(bool can_contain_nulls_p) {
-	legacy_can_contain_nulls = can_contain_nulls_p;
-}
-
-bool Binder::CanContainNulls() const {
-	if (!Settings::Get<LegacyDisableNullTypeSetting>(context)) {
-		// if this legacy setting is not enabled nulls are not special - they can just occur anywhere
-		return true;
-	}
-	return legacy_can_contain_nulls;
 }
 
 void Binder::SetAlwaysRequireRebind() {

@@ -222,8 +222,6 @@ With `ieee_floating_point_ops` on, floating-point math follows IEEE 754. A divis
 
 <SqlLogicTest id="reference/settings/ieee_floating_point_ops" />
 
-With the deprecated `error_on_division_by_zero` off, a division by zero returns `NULL`.
-
 <a id="collations"></a>
 <a id="default-ordering-for-nulls"></a>
 <a id="ordering-by-non-integer-literals"></a>
@@ -594,7 +592,6 @@ Planning, join methods and the order of query results.
 | `approximate_join_order_threshold` | Joins of at least this many tables get an approximate join order. Smaller joins get the best order the optimizer finds. | `UBIGINT` | `SESSION` | `user` | `12` |
 | `asof_loop_join_threshold` | An `ASOF` join whose left side has at most this many rows runs as a nested loop join. | `UBIGINT` | `SESSION` | `user` | `64` |
 | `default_null_order` | Where `NULL` values sort when `ORDER BY` has no `NULLS FIRST` or `NULLS LAST`: `nulls_first` or `nulls_last`. With `nulls_first_on_asc_last_on_desc` or `nulls_last_on_asc_first_on_desc`, it depends on the direction. `postgres`, `mysql` and `sqlite` sort them as those databases do. | `VARCHAR` | `GLOBAL` | `user` | `NULLS_LAST` |
-| `delim_join_as_cte` | Deprecated. Changes how some correlated subqueries are planned. | `BOOLEAN` | `SESSION` | `user` | `on` |
 | `disabled_optimizers` | Optimizer rules to skip, separated by commas, such as `'filter_pushdown,statistics_propagation'`. For debugging; [`sdb_optimizers()`](../sql/functions/metadata.md#sdb_optimizers) lists the rules. | `VARCHAR` | `SESSION` | `user` |  |
 | `dynamic_or_filter_threshold` | The most `OR` filters a hash join generates while the query runs. | `UBIGINT` | `SESSION` | `user` | `50` |
 | `enable_optimizer` | Whether queries are optimized. Turn it off only to debug a plan. | `BOOLEAN` | `GLOBAL` | `user` | `on` |
@@ -615,7 +612,6 @@ Planning, join methods and the order of query results.
 | `prefer_range_joins` | Uses range joins for join conditions that mix equality and range comparisons. | `BOOLEAN` | `SESSION` | `user` | `off` |
 | `preserve_insertion_order` | Whether the results of queries without `ORDER BY` keep the order of their input. Off, rows may come back in any order. A table returns its rows in the order it stores them either way; see [Order preservation](../compatibility/order_preservation.md#insertion-order). | `BOOLEAN` | `GLOBAL` | `user` | `off` |
 | `read_ahead_depth` | How many scan jobs are prepared ahead of decoding. `-1` picks the number within a memory budget, and `0` turns read-ahead off. | `BIGINT` | `GLOBAL` | `superuser` | `-1` |
-| `scalar_subquery_error_on_multiple_rows` | Deprecated. When on, a scalar subquery that returns more than one row fails. Off, it returns one of the rows. | `BOOLEAN` | `SESSION` | `user` | `on` |
 | `sdb_job_max_depth` | The most job runs one chain of `EXECUTE JOB` calls may hold, where a job's body runs another job. A run that would go deeper fails. | `UINTEGER` | `GLOBAL` | `superuser` | `16` |
 | `standard_vector_size` | The number of rows the engine processes as one vector, fixed when the server is built. | `UBIGINT` | read-only | `superuser` | `2048` |
 
@@ -645,7 +641,6 @@ Session state, and the settings PostgreSQL clients read or set when they connect
 | `default_transaction_isolation` | The isolation level of the transactions the session starts: `repeatable read` or `read committed`. | `VARCHAR` | `SESSION` | `user` | `repeatable read` |
 | `default_transaction_read_only` | When on, a transaction the session opens with `BEGIN` is read-only, as with `BEGIN READ ONLY`. | `BOOLEAN` | `SESSION` | `user` | `off` |
 | `dialect_compatibility_mode` | Accepts SQL of another dialect: `spark` or `none`. | `VARCHAR` | `SESSION` | `user` | `NONE` |
-| `error_on_division_by_zero` | Deprecated. When on, a division by zero fails. Off, it returns `NULL`. | `BOOLEAN` | `SESSION` | `user` | `on` |
 | `errors_as_json` | Makes `serenedb shell` print errors as JSON. Clients over the PostgreSQL protocol get the usual error messages either way. | `BOOLEAN` | `SESSION` | `user` | `off` |
 | `extra_float_digits` | How floating-point values print: `1`, and higher values, print the shortest form that reads back exactly; `0` and lower round them. | `INTEGER` | `SESSION` | `user` | `1` |
 | `idle_in_transaction_session_timeout` | Accepted for PostgreSQL compatibility. A value other than `0` gives a warning that it is not enforced. | `VARCHAR` | `SESSION` | `user` | `0` |
@@ -660,7 +655,6 @@ Session state, and the settings PostgreSQL clients read or set when they connect
 | `max_identifier_length` | Kept for PostgreSQL clients that read it. SereneDB keeps longer names in full. | `INTEGER` | read-only | `internal` | `63` |
 | `max_index_keys` | Kept for PostgreSQL clients, which read it as the size of index and constraint key arrays such as `pg_index.indkey` and `pg_constraint.conkey`. | `INTEGER` | read-only | `internal` | `32` |
 | `max_parallel_workers_per_gather` | Accepted for PostgreSQL compatibility. It has no effect. | `INTEGER` | `SESSION` | `user` | `2` |
-| `regex_match_operator_semantics` | Deprecated. Whether the regular expression match operators match a part of the string (`partial`) or all of it (`full`). | `VARCHAR` | `SESSION` | `user` | `partial` |
 | `role` | The current role, as `SET ROLE` sets it. `none` means the user of the session. | `VARCHAR` | `SESSION` | `user` | `none` |
 | `row_security` | Accepted for PostgreSQL compatibility. It has no effect. | `BOOLEAN` | `SESSION` | `user` | `on` |
 | `sdb_rendering` | How values in text-format results are written. `postgres` writes them as PostgreSQL does, such as `{1,2}` and `t`. `duckdb` writes them as a cast to `VARCHAR` does, such as `[1, 2]` and `true`. Binary-format results do not change, and `COPY` takes its own `RENDERING` option. | `VARCHAR` | `SESSION` | `user` | `postgres` |
@@ -670,11 +664,9 @@ Session state, and the settings PostgreSQL clients read or set when they connect
 | `server_version_num` | The PostgreSQL version the server reports, as a number. | `INTEGER` | read-only | `internal` | `180006` |
 | `session_authorization` | The user of the session, as `SET SESSION AUTHORIZATION` sets it. | `VARCHAR` | `SESSION` | `user` | the user who connected |
 | `session_replication_role` | Which triggers fire. `origin` and `local` fire the triggers enabled with `ENABLE TRIGGER`. `replica` fires only those enabled with `ENABLE REPLICA TRIGGER` and skips foreign key checks. Triggers enabled with `ENABLE ALWAYS` fire in every role, and the apply worker of a subscription runs as `replica`. | `VARCHAR` | `SESSION` | `superuser` | `origin` |
-| `show_behavior` | How `SHOW name` reads a bare name. `setting` always shows a setting, and `table` always describes a table. `auto` describes a table if one exists and shows a setting otherwise; it is deprecated. | `VARCHAR` | `SESSION` | `user` | `SETTING` |
 | `standard_conforming_strings` | Accepted for PostgreSQL compatibility. Backslashes in `'...'` strings are ordinary characters, and `off` gives a warning that it is not enforced. | `BOOLEAN` | `SESSION` | `user` | `on` |
 | `statement_timeout` | Cancels a statement that runs longer than this, with SQLSTATE `57014`. A number without a unit is milliseconds; units are `us`, `ms`, `s`, `min`, `h` and `d`. `0` turns the timeout off. It also sets `max_execution_time` at the same scope. | `VARCHAR` | `SESSION` | `user` | `0` |
 | `synchronize_seqscans` | Accepted for PostgreSQL compatibility. It has no effect. | `BOOLEAN` | `SESSION` | `user` | `on` |
-| `table_function_identifier_conversion` | Deprecated. Whether a bare name in the arguments of a table function is read as a string. | `VARCHAR` | `SESSION` | `user` | `DISABLE_IMPLICIT_STRING` |
 | `TimeZone` | The time zone used to show and read timestamps with time zone. | `VARCHAR` | `SESSION` | `user` | `Etc/UTC` |
 | `transaction_isolation` | The isolation level of the current transaction. | `VARCHAR` | `SESSION` | `user` | `repeatable read` |
 | `transaction_timeout` | Accepted for PostgreSQL compatibility. A value other than `0` gives a warning that it is not enforced. | `VARCHAR` | `SESSION` | `user` | `0` |
@@ -729,7 +721,6 @@ What the server records about its queries and about itself. [Logging](../configu
 | `logging_storage` | Where the logger writes messages: `stdout`, `memory` or `file`. | `VARCHAR` | `GLOBAL` | `superuser` | `stdout` |
 | `profile_output` | Alias of `profiling_output`. | `VARCHAR` | `SESSION` | `superuser` |  |
 | `profiling_coverage` | Which statements are profiled: `SELECT` for `SELECT` statements only, `ALL` for every statement. | `VARCHAR` | `SESSION` | `user` | `SELECT` |
-| `profiling_mode` | Deprecated: use `enable_profiling` and `profiling_coverage`. `standard`, `detailed` or `all` turns profiling on. | `VARCHAR` | `SESSION` | `user` | `NULL` |
 | `profiling_output` | A file on the server the profile is written to; each query overwrites it. Empty writes the profile to the standard error of the `serened` process, and the client receives nothing. The name ends in `.txt` or in the extension of the format. A file the server creates for it gets the mode `0666` less the umask of `serened`, such as `0644`, so other users of the machine may read it. | `VARCHAR` | `SESSION` | `superuser` |  |
 | `profiling_renderer_settings` | Options for the renderer of the profile, as a map such as `{'max_extra_lines': 100}`. Options the renderer does not know are ignored. | `MAP(VARCHAR, VARCHAR)` | `SESSION` | `user` | `{}` |
 | `progress_bar_time` | How long a query runs, in milliseconds, before its progress bar is printed. | `BIGINT` | `SESSION` | `user` | `2000` |
@@ -870,7 +861,6 @@ Defaults for reading and writing files, such as CSV, Parquet and Iceberg files.
 | `json_strict_paths` | Whether the JSON functions that take a path, such as `->`, `->>` and `json_extract`, check the whole document. Off, they read only the keys on the way and return the value the path leads to as written, so an error elsewhere in the document goes unnoticed. | `BOOLEAN` | `SESSION` | `superuser` | `off` |
 | `parquet_metadata_cache` | Caches the metadata of Parquet files, which helps when the same files are read many times. | `BOOLEAN` | `SESSION` | `superuser` | `off` |
 | `parquet_prefetch_column_gap` | The gap in bytes below which neighboring Parquet reads are merged into one. With the default, `NULL`, the server adapts it. | `UBIGINT` | `SESSION` | `superuser` | `NULL` |
-| `produce_arrow_string_view` | Deprecated. Exports strings to Arrow as `Utf8View`. | `BOOLEAN` | `GLOBAL` | `user` | `off` |
 | `unsafe_enable_version_guessing` | Finds the latest metadata version of an Iceberg table that has no version hint by listing its files. This can read a version that was never committed. | `BOOLEAN` | `SESSION` | `superuser` | `off` |
 
 ### Debugging and unsafe options
@@ -892,8 +882,6 @@ For tests and diagnosis only. Several of them can corrupt data.
 | `force_variant_shredding` | For testing: shreds `VARIANT` columns as the type it names, such as `INTEGER`. The default, `INVALID`, forces nothing, and `RESET` returns to it. The same as `debug_force_variant_shredding`. | `VARCHAR` | `GLOBAL` | `superuser` | `INVALID` |
 | `iceberg_test_force_token_expiry` | For testing: makes the OAuth2 tokens of Iceberg catalogs expire, to exercise their automatic refresh. | `BOOLEAN` | `SESSION` | `superuser` | `off` |
 | `iceberg_unsafe_skip_puffin_verification` | Skips the structure check of Puffin deletion vector files, to read the invalid files some other Iceberg writers produce. | `BOOLEAN` | `GLOBAL` | `superuser` | `off` |
-| `legacy_disable_null_type` | Deprecated. Gives untyped `NULL` values a concrete type while a query is planned. | `BOOLEAN` | `SESSION` | `user` | `off` |
-| `old_implicit_casting` | Deprecated. Allows implicit casts to and from `VARCHAR`. | `BOOLEAN` | `GLOBAL` | `user` | `off` |
 | `unsafe_disable_etag_checks` | Turns off the check that the ETag of a remote file stays the same while it is read. | `BOOLEAN` | `SESSION` | `superuser` | `off` |
 
 ### Other
@@ -918,7 +906,6 @@ Settings that fit none of the groups above.
 | `enable_global_s3_configuration` | Reads AWS credentials from the environment variables of the server. | `BOOLEAN` | `SESSION` | `superuser` | `on` |
 | `enable_http_metadata_cache` | Caches the metadata of HTTP files, such as their size, for the whole server. | `BOOLEAN` | `GLOBAL` | `superuser` | `off` |
 | `enabled_log_types` | Log types the logger records when `logging_mode` is `ENABLE_SELECTED`. | `VARCHAR` | `GLOBAL` | `superuser` |  |
-| `experimental_metadata_reuse` | Deprecated. Has no effect: setting it only returns a warning. | `BOOLEAN` | `GLOBAL` | `superuser` | `on` |
 | `external_threads` | The number of threads outside the server's own pool that run its tasks: always `0`. | `UBIGINT` | read-only | `internal` | `0` |
 | `geometry_always_xy` | Reads coordinates as x and y whatever axis order the coordinate reference system defines, such as latitude first. | `BOOLEAN` | `SESSION` | `superuser` | `NULL` |
 | `httpfs_connection_caching` | Reuses HTTP connections between requests. | `BOOLEAN` | `GLOBAL` | `superuser` | `on` |
@@ -926,7 +913,6 @@ Settings that fit none of the groups above.
 | `ignore_unknown_crs` | Ignores unknown coordinate reference systems when geometry types are created or geospatial data is imported. | `BOOLEAN` | `SESSION` | `user` | `off` |
 | `integer_division` | Whether `/` between two integers divides as integers. On, `5 / 2` is `2`. | `BOOLEAN` | `SESSION` | `user` | `on` |
 | `integer_overflow` | What integer `+`, `-`, `*` and unary minus do when the result does not fit its type. `ERROR` raises an error, and `WRAP` keeps the low bits of the result. | `VARCHAR` | `SESSION` | `user` | `ERROR` |
-| `lambda_syntax` | Deprecated. Whether a lambda function may be written with the single arrow `->`. | `VARCHAR` | `SESSION` | `user` | `DEFAULT` |
 | `merge_http_secret_into_s3_request` | Adds the parameters of an `http` secret to S3 requests. | `BOOLEAN` | `SESSION` | `superuser` | `on` |
 | `perfect_ht_threshold` | The key width in bits, from 0 to 32, up to which a `GROUP BY` may use a perfect hash table. | `UBIGINT` | `SESSION` | `user` | `12` |
 | `pin_threads` | Whether threads are pinned to CPU cores on Linux: `on`, `off`, or `auto` to pin them on machines with more than 64 cores. | `VARCHAR` | `GLOBAL` | `superuser` | `auto` |

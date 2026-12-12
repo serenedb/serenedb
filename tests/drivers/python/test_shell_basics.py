@@ -1004,22 +1004,10 @@ def test_profiling_optimizer(shell):
     result.check_stderr('Total Time')
     result.check_stdout('42')
 
-def test_profiling_optimizer_detailed(shell):
-    test = (
-        ShellTest(shell)
-        .statement("PRAGMA enable_profiling;")
-        .statement("PRAGMA profiling_mode=detailed;")
-        .statement("SELECT 42;")
-    )
-    result = test.run()
-    result.check_stderr('Total Time')
-    result.check_stdout('42')
-
 def test_profiling_optimizer_json(shell):
     test = (
         ShellTest(shell)
         .statement("PRAGMA enable_profiling=json;")
-        .statement("PRAGMA profiling_mode=detailed;")
         .statement("SELECT 42;")
     )
     result = test.run()

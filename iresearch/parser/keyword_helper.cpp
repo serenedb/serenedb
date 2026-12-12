@@ -49,30 +49,17 @@ string KeywordHelper::WriteQuotedAndEscaped(std::string_view text, char quote) {
 	return result;
 }
 
-string KeywordHelper::WriteQuoted(std::string_view text, char quote) {
-	// 1. Escapes all occurrences of 'quote' by doubling them (escape in SQL)
-	// 2. Adds quotes around the string
-	return WriteQuotedAndEscaped(text, quote);
-}
-
 static bool RequiresQuotesForPrinting(const string &text, bool allow_caps) {
 	// After a qualification dot, an underscore followed by a digit can begin a decimal literal.
 	const bool ambiguous_after_dot = text.size() > 1 && text[0] == '_' && StringUtil::CharacterIsDigit(text[1]);
 	return text.empty() || ambiguous_after_dot || KeywordHelper::RequiresQuotes(text, allow_caps);
 }
 
-string KeywordHelper::WriteOptionallyQuoted(const string &text, char quote, bool allow_caps) {
-	if (!RequiresQuotesForPrinting(text, allow_caps)) {
-		return text;
-	}
-	return WriteQuotedAndEscaped(text, quote);
-}
-
 SQLIdentifier::SQLIdentifier(const Identifier &id) : raw_string(id.GetIdentifierName()) {
 }
 
-string SQLIdentifier::ToString(const string &identifier) {
-	if (!RequiresQuotesForPrinting(identifier, true)) {
+string SQLIdentifier::ToString(const string &identifier, bool allow_caps) {
+	if (!RequiresQuotesForPrinting(identifier, allow_caps)) {
 		return identifier;
 	}
 	return SQLQuotedIdentifier::ToString(identifier);

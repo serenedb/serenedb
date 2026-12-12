@@ -78,7 +78,7 @@ struct ArrowVarcharData {
 		}
 		auto offsets = offset_data + append_data.row_count + 1;
 		auto total = UnsafeNumericCast<idx_t>(offset_data[append_data.row_count]);
-		const bool all_valid = format.validity.AllValid();
+		const bool all_valid = format.validity.CannotHaveNull();
 		for (idx_t i = 0; i < size; i++) {
 			auto source_idx = format.sel->get_index(from + i);
 			if (!all_valid && !format.validity.RowIsValid(source_idx)) {

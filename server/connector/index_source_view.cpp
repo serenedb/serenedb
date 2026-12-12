@@ -110,7 +110,7 @@ void ViewIndexSourceBase::AliasOutput(duckdb::DataChunk& output) {
     }
     _tf_target.data[c].Reference(output.data[_real_proj_slots[c]]);
   }
-  _tf_target.SetCardinality(0);
+  _tf_target.SetCardinalityUnsafe(0);
 }
 
 void ViewIndexSourceBase::RunCastPass(duckdb::DataChunk& output,

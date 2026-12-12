@@ -80,9 +80,9 @@ void RegisterFloat(duckdb::CastFunctionSet& casts) {
   const duckdb::LogicalType real{duckdb::LogicalType::FLOAT};
   const duckdb::LogicalType precise{duckdb::LogicalType::DOUBLE};
   casts.RegisterCastFunction(real, text, BindFloatToText<float>,
-                             casts.ImplicitCastCost(nullptr, real, text));
+                             casts.ImplicitCastCost(real, text));
   casts.RegisterCastFunction(precise, text, BindFloatToText<double>,
-                             casts.ImplicitCastCost(nullptr, precise, text));
+                             casts.ImplicitCastCost(precise, text));
 }
 
 }  // namespace sdb::pg

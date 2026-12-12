@@ -169,7 +169,7 @@ RESET integer_overflow;
 statement error
 SELECT 1 // 0 AS quotient;
 ----
-db error: ERROR: Division by zero in expression (1 // 0). Use TRY(...) to return NULL for this expression, or SET error_on_division_by_zero=false to return NULL for all divisions by zero.
+db error: ERROR: Division by zero in expression (1 // 0). Use TRY(...) to return NULL for this expression.
 
 
 query
@@ -182,18 +182,6 @@ NULL	NULL
 
 statement error Division by zero
 SELECT 5 % 0 AS remainder;
-
-statement ok
-SET error_on_division_by_zero = false;
-
-query
-SELECT 1 // 0 AS quotient, 5 % 0 AS remainder;
-----
-quotient	remainder
-NULL	NULL
-
-statement ok
-RESET error_on_division_by_zero;
 
 # DOCS_TEST: even
 # DOCS_TEST_BODY

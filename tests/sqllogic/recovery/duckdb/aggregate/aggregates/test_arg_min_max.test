@@ -172,11 +172,6 @@ INSERT INTO employees VALUES
   (2010, 20, 15000),
   (2020, 20, 8000);
 
-foreach casting true false
-
-statement ok
-SET old_implicit_casting=${casting};
-
 query
 SELECT MAX_BY(employee_id, salary) as employee_with_biggest_salary
 FROM employees;
@@ -188,8 +183,6 @@ SELECT MIN_BY(employee_id, salary) as employee_with_least_salary
 FROM employees;
 ----
 1030.000
-
-endloop
 
 query
 SELECT max_by(c0, c1) FROM (values (1, null)) t(c0,c1);

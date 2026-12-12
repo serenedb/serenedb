@@ -346,9 +346,9 @@ public:
 			while (offset < keys.size()) {
 				const idx_t count = MinValue<idx_t>(keys.size() - offset, STANDARD_VECTOR_SIZE);
 				input.Reset();
-				input.SetCardinality(count);
+				input.SetCardinalityUnsafe(count);
 				for (idx_t i = 0; i < count; i++) {
-					input.SetValue(0, i, domain.ToValue(keys[offset + i]));
+					input.data[0].SetValue(i, domain.ToValue(keys[offset + i]));
 				}
 				result.ResetFromCache(result_cache);
 				executor->ExecuteExpression(input, result);

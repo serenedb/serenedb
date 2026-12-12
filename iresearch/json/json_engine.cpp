@@ -2074,7 +2074,7 @@ idx_t JsonScan::Lookup(std::span<const int64_t> offsets, std::span<idx_t> surviv
 			found = approved;
 		}
 	}
-	output.SetCardinality(found);
+	output.SetCardinalityUnsafe(found);
 	return found;
 }
 

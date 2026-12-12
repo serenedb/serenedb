@@ -20,7 +20,7 @@ public:
 		Vector slice(text, offset, offset + count);
 		Vector result(out.GetType(), count);
 		const bool cast = VectorOperations::TryCast(context, slice, result, count, &message, false, true);
-		result.Flatten(count);
+		result.Flatten();
 		if (out.GetType().InternalType() == PhysicalType::VARCHAR) {
 			const auto values = FlatVector::GetData<string_t>(result);
 			const auto &validity = FlatVector::Validity(result);

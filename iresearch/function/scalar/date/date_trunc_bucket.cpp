@@ -189,7 +189,6 @@ void Execute(DataChunk &args, ExpressionState &state, Vector &result) {
 		return;
 	}
 	TernaryExecutor::Execute<INPUT, int64_t, int64_t, RESULT>(args.data[0], args.data[1], args.data[2], result,
-	                                                          args.size(),
 	                                                          [](INPUT input, int64_t row_width, int64_t row_anchor) {
 		                                                          ValidateWidth(row_width);
 		                                                          return FUN(input, row_width, row_anchor);

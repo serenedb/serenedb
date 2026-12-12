@@ -807,7 +807,7 @@ template <class T>
 idx_t MarkRepeats(const UnifiedVectorFormat &format, idx_t count, bool *repeats, bool first) {
 	auto data = UnifiedVectorFormat::GetData<T>(format);
 	idx_t repeat_count = 0;
-	if (first && !format.sel->IsSet() && format.validity.AllValid()) {
+	if (first && !format.sel->IsSet() && format.validity.CannotHaveNull()) {
 		for (idx_t row = 1; row < count; row++) {
 			const bool repeat = Equals::Operation(data[row], data[row - 1]);
 			repeats[row] = repeat;
@@ -818,7 +818,7 @@ idx_t MarkRepeats(const UnifiedVectorFormat &format, idx_t count, bool *repeats,
 	if (first) {
 		std::fill_n(repeats, count, true);
 	}
-	if (!format.sel->IsSet() && format.validity.AllValid()) {
+	if (!format.sel->IsSet() && format.validity.CannotHaveNull()) {
 		for (idx_t row = 1; row < count; row++) {
 			repeats[row] &= Equals::Operation(data[row], data[row - 1]);
 		}

@@ -12,7 +12,6 @@
 #include "iresearch/execution/mark_join_row_comparison.hpp"
 #include "iresearch/execution/operator/join/physical_hash_join.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/settings.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/common/atomic.hpp"
@@ -94,10 +93,6 @@ JoinHashTable::JoinHashTable(ClientContext &context_p, const PhysicalOperator &o
 	}
 	// at least one equality is necessary
 	D_ASSERT(!equality_types.empty());
-
-	if (join_type == JoinType::SINGLE) {
-		single_join_error_on_multiple_rows = Settings::Get<ScalarSubqueryErrorOnMultipleRowsSetting>(context);
-	}
 
 	if (non_equality_predicates.empty() && !residual_predicate &&
 	    (join_type == JoinType::SEMI || join_type == JoinType::ANTI || join_type == JoinType::MARK)) {
@@ -2227,7 +2222,7 @@ void ScanStructure::NextSingleJoin(DataChunk &keys, DataChunk &probe_data, DataC
 	// like the SEMI, ANTI and MARK join types, the SINGLE join only ever does one pass over the HT per input chunk
 	finished = true;
 
-	if (ht.single_join_error_on_multiple_rows && result_count > 0) {
+	if (result_count > 0) {
 		// we need to throw an error if there are multiple rows per key
 		// advance pointers for those rows
 		AdvancePointers(result_sel, result_count);
@@ -2238,8 +2233,7 @@ void ScanStructure::NextSingleJoin(DataChunk &keys, DataChunk &probe_data, DataC
 			// we found at least one duplicate row - throw
 			throw InvalidInputException(
 			    "More than one row returned by a subquery used as an expression - scalar subqueries can only "
-			    "return a single row.\n\nUse \"SET scalar_subquery_error_on_multiple_rows=false\" to revert to "
-			    "previous behavior of returning a random row.");
+			    "return a single row.");
 		}
 
 		this->count = 0;

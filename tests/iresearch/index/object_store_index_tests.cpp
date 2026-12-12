@@ -444,7 +444,7 @@ TEST(ObjectStoreIndexTest, collected_column_blocks_serve_gathers) {
     duckdb::Vector out{type, STANDARD_VECTOR_SIZE};
     irs::column_internal::GatherRows(column, state, Rows{rows}, out, 0);
     if (id == kPlain) {
-      out.Flatten(rows.size());
+      out.Flatten();
       const auto* data = duckdb::FlatVector::GetData<int64_t>(out);
       const auto& validity = duckdb::FlatVector::Validity(out);
       for (size_t i = 0; i != rows.size(); ++i) {
@@ -508,7 +508,7 @@ TEST(ObjectStoreIndexTest, a_column_scan_fetches_ahead_in_one_request) {
   for (uint64_t pos = 0; pos != kRows; pos += STANDARD_VECTOR_SIZE) {
     duckdb::Vector out{duckdb::LogicalType::BIGINT, STANDARD_VECTOR_SIZE};
     column->Scan(state, out, STANDARD_VECTOR_SIZE);
-    out.Flatten(STANDARD_VECTOR_SIZE);
+    out.Flatten();
     const auto* data = duckdb::FlatVector::GetData<int64_t>(out);
     for (duckdb::idx_t k = 0; k != STANDARD_VECTOR_SIZE; ++k) {
       ASSERT_EQ(Mixed(pos + k), data[k]) << pos + k;
@@ -587,7 +587,7 @@ TEST(ObjectStoreIndexTest, gathers_read_column_blocks_across_cache_blocks) {
     auto state = column->InitScan(ctx);
     duckdb::Vector out{duckdb::LogicalType::BIGINT, STANDARD_VECTOR_SIZE};
     irs::column_internal::GatherRows(*column, state, Rows{rows}, out, 0);
-    out.Flatten(rows.size());
+    out.Flatten();
     const auto* data = duckdb::FlatVector::GetData<int64_t>(out);
     for (size_t i = 0; i != rows.size(); ++i) {
       EXPECT_EQ(Mixed(rows[i]), data[i]) << rows[i];

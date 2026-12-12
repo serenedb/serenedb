@@ -643,7 +643,7 @@ void SearchSinkInsertBaseImpl::WriteJsonBatch(const duckdb::Vector& vec,
   _json_num_docs.clear();
 
   auto& fmt = _vec_fmt.unified;
-  vec.ToUnifiedFormat(count, fmt);
+  vec.ToUnifiedFormat(fmt);
   const auto* data =
     duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(fmt);
 
@@ -746,7 +746,7 @@ void SearchSinkInsertBaseImpl::WriteJsonListBatch(duckdb::idx_t count,
 void SearchSinkInsertBaseImpl::RejectJsonComposites(const duckdb::Vector& vec,
                                                     duckdb::idx_t count) {
   duckdb::UnifiedVectorFormat fmt;
-  vec.ToUnifiedFormat(count, fmt);
+  vec.ToUnifiedFormat(fmt);
   const auto* data =
     duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(fmt);
   irs::analysis::ForEachValidRow(
@@ -813,9 +813,9 @@ void SearchSinkInsertBaseImpl::SwitchFieldImpl(irs::field_id field_id,
     kind == duckdb::LogicalTypeId::LIST || kind == duckdb::LogicalTypeId::ARRAY;
   if (is_list_or_array) {
     _vec_fmt.children.clear();
-    duckdb::Vector::RecursiveToUnifiedFormat(vec, count, _vec_fmt);
+    duckdb::Vector::RecursiveToUnifiedFormat(vec, _vec_fmt);
   } else if (kind != duckdb::LogicalTypeId::SQLNULL) {
-    vec.ToUnifiedFormat(count, _vec_fmt.unified);
+    vec.ToUnifiedFormat(_vec_fmt.unified);
   }
 
   if (is_list_or_array) {

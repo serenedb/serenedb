@@ -408,7 +408,7 @@ void ScanReplSource(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
                     duckdb::DataChunk& output) {
   auto& g = input.global_state->Cast<ReplSourceGlobalState>();
   if (g.finished || g.batch == nullptr || g.batch->stream == nullptr) {
-    output.SetCardinality(0);
+    output.SetCardinalityUnsafe(0);
     return;
   }
   const auto& bind = input.bind_data->Cast<ReplSourceBindData>();

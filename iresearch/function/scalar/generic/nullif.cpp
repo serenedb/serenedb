@@ -115,7 +115,7 @@ void NullIfFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 		ConstantVector::SetNull(result, count_t(count));
 		return;
 	}
-	value.Flatten(count);
+	value.Flatten();
 	result.Slice(value, 0, count);
 	OwnValidity(result, count);
 	const auto physical_type = value.GetType().InternalType();

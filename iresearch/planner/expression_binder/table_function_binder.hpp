@@ -38,11 +38,7 @@ private:
 	string clause;
 	//! Whether sql_value_functions (GetSQLValueFunctionName) are considered when binding column refs
 	bool accept_sql_value_functions = true;
-	//! Whether unbound identifiers are documented string values for this clause (e.g. COPY/ATTACH options,
-	//! where PARTITION_BY (col) is canonical syntax) - these skip the deprecated-conversion warning/error
 	bool identifiers_are_strings = false;
-	//! Same, scoped to struct literals in arguments: hive_types={'release': DATE} and
-	//! columns={id: UBIGINT} use bare identifiers as documented type-name values
 	bool inside_struct_literal = false;
 };
 

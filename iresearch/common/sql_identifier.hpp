@@ -28,7 +28,7 @@ public:
 	explicit SQLIdentifier(const Identifier &id);
 
 	//! Emits an optionally quoted identifier including required escapes (i.e. ident -> ident, table -> "table")
-	static string ToString(const string &identifier);
+	static string ToString(const string &identifier, bool allow_caps = true);
 	static string ToString(const Identifier &identifier);
 
 public:

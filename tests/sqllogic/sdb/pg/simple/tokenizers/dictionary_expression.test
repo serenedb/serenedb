@@ -449,23 +449,6 @@ statement error
 CREATE TEXT SEARCH DICTIONARY expr_lambda_arrow AS split_text_csv(',') | (x -> upper(x));
 ----
 db error: ERROR: Deprecated lambda arrow (->) detected. Please transition to the new lambda syntax, i.e., lambda x, i: x + i.
-Use SET lambda_syntax='ENABLE_SINGLE_ARROW' to revert to the deprecated behavior.
-
-
-statement ok
-SET lambda_syntax = 'ENABLE_SINGLE_ARROW';
-
-statement ok
-CREATE TEXT SEARCH DICTIONARY expr_lambda_arrow AS split_text_csv(',') | (x -> upper(x));
-
-statement ok
-RESET lambda_syntax;
-
-query
-SELECT ts_lexize('expr_lambda_arrow', 'red,green');
-----
-ts_lexize
-{RED,GREEN}
 
 
 statement ok

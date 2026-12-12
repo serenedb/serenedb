@@ -112,7 +112,7 @@ public:
 	}
 
 	void FinishEvent() override {
-		sink.fetched.SetCardinality(sink.found);
+		sink.fetched.SetCardinalityUnsafe(sink.found);
 	}
 
 private:
@@ -140,7 +140,7 @@ SinkFinalizeType PhysicalLookupJoin::Finalize(Pipeline &pipeline, Event &event, 
 		}
 		offset += chunk->size();
 	}
-	sink.ids.SetCardinality(sink.count);
+	sink.ids.SetCardinalityUnsafe(sink.count);
 	Vector keys(LogicalType::BLOB, sink.count);
 	CreateSortKeyHelpers::CreateSortKey(sink.ids, modifiers, keys);
 	auto key_data = FlatVector::GetData<string_t>(keys);
@@ -236,7 +236,7 @@ SourceResultType PhysicalLookupJoin::GetDataInternal(ExecutionContext &context, 
 				chunk.data[c].Slice(sink.fetched.data[column - ids.ColumnCount()], state.fetched_sel, found);
 			}
 		}
-		chunk.SetCardinality(found);
+		chunk.SetCardinalityUnsafe(found);
 		return state.chunk_index < sink.input.size() ? SourceResultType::HAVE_MORE_OUTPUT : SourceResultType::FINISHED;
 	}
 	return SourceResultType::FINISHED;

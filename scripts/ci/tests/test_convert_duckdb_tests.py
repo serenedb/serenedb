@@ -324,7 +324,12 @@ def test_a_test_outside_test_sql_is_imported_under_its_directory(conv, tmp_path)
 
 @pytest.mark.parametrize("rel, rule", [("extension/load_extension.test", "drop"), ("sqlite/select1.test_slow", "drop"),
                                        ("sqlite/tags/tags-1.test", "drop"), ("parquet/time_millis.test", "duck"),
-                                       ("geoparquet/roundtrip.test", "duck"), ("issues/general/x.test", "pg duck")])
+                                       ("geoparquet/roundtrip.test", "duck"), ("issues/general/x.test", "pg duck"),
+                                       ("function/list/lambdas/arrow/filter_deprecated.test", "drop"),
+                                       ("function/list/lambdas/arrow/test_deprecated_lambda.test", "pg duck"),
+                                       ("settings/deprecated_settings.test", "drop"),
+                                       ("copy/parquet/parquet_debug_use_openssl.test", "drop"),
+                                       ("settings/integer_division_setting.test", "duck")])
 def test_duckdbs_tests_outside_test_sql_run_where_their_area_says(conv, rel, rule):
     assert conv.area_rule(rel)[1] == rule
 

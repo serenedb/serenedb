@@ -173,7 +173,7 @@ TEST(string_token_stream_tests, native_column_fill) {
     validity.SetInvalid(i);
   }
   duckdb::UnifiedVectorFormat fmt;
-  vec.ToUnifiedFormat(5, fmt);
+  vec.ToUnifiedFormat(fmt);
 
   size_t flushes = 0;
   const auto check = [&](irs::TokenBatch& batch, irs::DocRuns runs) {
@@ -212,7 +212,7 @@ TEST(string_token_stream_tests, native_column_fill_dictionary) {
   sel.set_index(3, 0);
   vec.Slice(sel, 4);
   duckdb::UnifiedVectorFormat fmt;
-  vec.ToUnifiedFormat(4, fmt);
+  vec.ToUnifiedFormat(fmt);
 
   const std::string_view expected[] = {"aa", "bb", "bb", "aa"};
   size_t flushes = 0;

@@ -206,7 +206,7 @@ class ColCodecPathsTest : public TestBase {
           std::min<duckdb::idx_t>(c.rows - pos, STANDARD_VECTOR_SIZE);
         auto& out = kept.emplace_back(c.type, STANDARD_VECTOR_SIZE);
         col.Scan(state, out, take);
-        out.Flatten(take);
+        out.Flatten();
       }
       for (size_t v = 0; v < kept.size(); ++v) {
         const uint64_t pos = v * STANDARD_VECTOR_SIZE;

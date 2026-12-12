@@ -36,8 +36,8 @@
    especially those whose name start with YY_ or yy_.  They are
    private implementation details that can be changed or removed.  */
 
-#ifndef YY_YY_IRESEARCH_PARSER_LUCENE_PARSER_HPP_INCLUDED
-# define YY_YY_IRESEARCH_PARSER_LUCENE_PARSER_HPP_INCLUDED
+#ifndef YY_YY_LUCENE_PARSER_HPP_INCLUDED
+# define YY_YY_LUCENE_PARSER_HPP_INCLUDED
 /* Debug traces.  */
 #ifndef YYDEBUG
 # define YYDEBUG 0
@@ -46,7 +46,7 @@
 extern int yydebug;
 #endif
 /* "%code requires" blocks.  */
-#line 23 "iresearch/parser/lucene_parser.y"
+#line 23 "lucene_parser.y"
 
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/search/filters/boolean_filter.hpp"
@@ -88,7 +88,7 @@ struct StringSpan {
     operator std::string_view() const { return {data, len}; }
 };
 
-#line 91 "iresearch/parser/lucene_parser.hpp"
+#line 91 "lucene_parser.hpp"
 
 /* Token kinds.  */
 #ifndef YYTOKENTYPE
@@ -148,21 +148,21 @@ struct StringSpan {
 #if ! defined YYSTYPE && ! defined YYSTYPE_IS_DECLARED
 union YYSTYPE
 {
-#line 79 "iresearch/parser/lucene_parser.y"
+#line 79 "lucene_parser.y"
 
     StringSpan sv;
     // A number is a count where one is asked for and a term everywhere else,
     // so it carries both what it means and what it said.
-    struct { int value; StringSpan text; } num;
+    struct { int value; bool fits; StringSpan text; } num;
     struct { bool has_value; float value; } fuzzy;
     // A float is a threshold where one is asked for and a term everywhere
     // else, the same way a number is.
-    struct { float value; StringSpan text; } flt;
+    struct { float value; bool fits; StringSpan text; } flt;
     float fnum;
-    struct { int min; int max; } gap;
+    struct { uint32_t min; uint32_t max; } gap;
     irs::Filter* filter;
 
-#line 165 "iresearch/parser/lucene_parser.hpp"
+#line 165 "lucene_parser.hpp"
 
 };
 typedef union YYSTYPE YYSTYPE;
@@ -176,4 +176,4 @@ typedef union YYSTYPE YYSTYPE;
 int yyparse (irs::ParserContext& ctx, yyscan_t yyscanner);
 
 
-#endif /* !YY_YY_IRESEARCH_PARSER_LUCENE_PARSER_HPP_INCLUDED  */
+#endif /* !YY_YY_LUCENE_PARSER_HPP_INCLUDED  */

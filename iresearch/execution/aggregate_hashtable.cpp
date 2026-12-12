@@ -8,6 +8,7 @@
 #include "iresearch/common/bit_utils.hpp"
 #include "iresearch/common/operator/comparison_operators.hpp"
 #include "iresearch/common/exception.hpp"
+#include "iresearch/common/likely.hpp"
 #include "iresearch/common/radix_partitioning.hpp"
 #include "iresearch/common/row_operations/row_operations.hpp"
 #include "iresearch/common/types/null_value.hpp"
@@ -82,6 +83,15 @@ GroupedAggregateHashTable::GroupedAggregateHashTable(ClientContext &context_p, A
 	layout_ptr = std::move(layout);
 
 	hash_offset = layout_ptr->GetOffsets()[layout_ptr->ColumnCount() - 1];
+	const auto group_count = layout_ptr->ColumnCount() - 1;
+	const auto key_end = hash_offset + sizeof(hash_t);
+	if (layout_ptr->AllConstant() && !layout_ptr->HasDestructor() &&
+	    PackedKeys::Supported(*layout_ptr, group_count, 0, key_end)) {
+		packed_keys = make_uniq<PackedKeys>(*layout_ptr, group_count, 0, key_end, hash_offset, false);
+		key_images = make_unsafe_uniq_array_uninitialized<data_t>(packed_keys->ImagesSize(STANDARD_VECTOR_SIZE));
+		const auto &aggregates = layout_ptr->GetAggregates();
+		counts_in_probe = aggregates.size() == 1 && aggregates[0].IsPlainCountStar();
+	}
 
 	// Partitioned data and pointer table
 	InitializePartitionedData();
@@ -275,6 +285,14 @@ idx_t GroupedAggregateHashTable::Capacity() const {
 
 idx_t GroupedAggregateHashTable::ResizeThreshold() const {
 	return ResizeThreshold(Capacity());
+}
+
+void GroupedAggregateHashTable::ReserveFor(const idx_t added) {
+	if (Count() + added > capacity || Count() + added > ResizeThreshold()) {
+		Verify();
+		Resize(MaxValue(capacity * 2, MinimumCapacityForCount(Count() + added)));
+	}
+	D_ASSERT(capacity - Count() >= added);
 }
 
 idx_t GroupedAggregateHashTable::ResizeThreshold(const idx_t capacity) {
@@ -871,33 +889,45 @@ idx_t GroupedAggregateHashTable::AddChunk(DataChunk &groups, DataChunk &payload,
 	if (result.IsValid()) {
 		return result.GetIndex();
 	}
+	if (groups.size() == 0) {
+		return 0;
+	}
+	const auto every_aggregate = filter.size() == layout_ptr->GetAggregates().size();
+	const auto hash_groups = packed_keys && !skip_lookups;
 	const auto runs = SelectRunStarts(groups, state.run_bits, state.run_starts);
-	if (runs == groups.size()) {
-		groups.Hash(state.hashes);
-		return AddChunk(groups, state.hashes, payload, filter);
+	const auto in_runs = runs != groups.size();
+	if (in_runs) {
+		if (state.run_groups.ColumnCount() == 0) {
+			state.run_groups.InitializeEmpty(groups.GetTypes());
+		}
+		state.run_groups.Slice(groups, state.run_starts, runs);
 	}
-	if (state.run_groups.ColumnCount() == 0) {
-		state.run_groups.InitializeEmpty(groups.GetTypes());
+	auto &keys = in_runs ? state.run_groups : groups;
+	if (!hash_groups) {
+		keys.Hash(state.hashes);
 	}
-	state.run_groups.Slice(groups, state.run_starts, runs);
-	state.run_groups.Hash(state.hashes);
-	const auto new_group_count = FindOrCreateGroups(state.run_groups, state.hashes, state.addresses, state.new_groups);
+	const auto counts = counts_in_probe && !skip_lookups && every_aggregate;
+	const auto new_group_count =
+	    FindOrCreateGroupsInternal(keys, state.hashes, state.addresses, state.new_groups, counts,
+	                               counts && in_runs ? state.run_starts.data() : nullptr, nullptr, hash_groups);
 	auto &aggregates = layout_ptr->GetAggregates();
-	if (aggregates.empty()) {
+	if (counts || aggregates.empty()) {
 		return new_group_count;
 	}
-	if (clustered_state.all_clustered) {
-		ClusteredAggr clustered;
-		clustered_state.BuildRuns(clustered, state.run_starts.data(), runs,
-		                          FlatVector::GetData<data_ptr_t>(state.addresses), layout_ptr->GetAggrOffset());
-		RowOperations::UpdateStatesClustered(state.row_state, aggregates, &filter_set, &filter, state.addresses,
-		                                     payload, clustered, true);
-		Verify();
-		return new_group_count;
+	if (in_runs) {
+		if (clustered_state.all_clustered) {
+			ClusteredAggr clustered;
+			clustered_state.BuildRuns(clustered, state.run_starts.data(), runs,
+			                          FlatVector::GetData<data_ptr_t>(state.addresses), layout_ptr->GetAggrOffset());
+			RowOperations::UpdateStatesClustered(state.row_state, aggregates, &filter_set, &filter, state.addresses,
+			                                     payload, clustered, true);
+			Verify();
+			return new_group_count;
+		}
+		SelectRowRuns(state.run_starts.data(), runs, state.row_runs);
+		ExpandRuns<data_ptr_t>(state.addresses, state.row_runs, groups.size());
+		ExpandRuns<uint64_t>(state.ht_offsets, state.row_runs, groups.size());
 	}
-	SelectRowRuns(state.run_starts.data(), runs, state.row_runs);
-	ExpandRuns<data_ptr_t>(state.addresses, state.row_runs, groups.size());
-	ExpandRuns<uint64_t>(state.ht_offsets, state.row_runs, groups.size());
 	VectorOperations::AddInPlace(state.addresses, NumericCast<int64_t>(layout_ptr->GetAggrOffset()));
 	UpdateAggregates(payload, filter, groups.size());
 	return new_group_count;
@@ -1062,10 +1092,130 @@ static void GroupedAggregateHashTableInnerLoop(ht_entry_t *const entries, const 
 	}
 }
 
+template <idx_t WORDS, bool COUNTS, bool RUNS>
+struct AggregateKeyProbe {
+	const_data_ptr_t image;
+	idx_t stride;
+	idx_t tail;
+	uint64_t first_word_mask;
+	idx_t hash_at;
+	idx_t count_at;
+	idx_t partition_bits;
+	PartitionedTupleData::RowTaker &taker;
+	const sel_t *starts;
+	data_ptr_t *addresses;
+	uint64_t *offsets;
+	sel_t *new_groups;
+	idx_t new_count;
+
+	hash_t Hash(idx_t) const {
+		return Load<hash_t>(image + hash_at);
+	}
+	bool Matches(idx_t, const ht_entry_t &entry, const hash_t salt) const {
+		return entry.GetSalt() == salt && PackedKeys::Equal<WORDS>(entry.GetPointer(), image, tail, first_word_mask);
+	}
+	int64_t RunLength(const idx_t i) const {
+		if constexpr (RUNS) {
+			return int64_t(starts[i + 1] - starts[i]);
+		}
+		return 1;
+	}
+	void Empty(const idx_t i, ht_entry_t &entry, const idx_t offset, const hash_t hash, const hash_t salt) {
+		const auto row = taker.Take(RadixPartitioning::ApplyMask(hash, partition_bits));
+		PackedKeys::Copy<WORDS + 1>(row, image, hash_at);
+		entry = ht_entry_t(salt, row);
+		new_groups[new_count++] = UnsafeNumericCast<sel_t>(i);
+		if (COUNTS) {
+			Store<int64_t>(RunLength(i), row + count_at);
+		} else {
+			addresses[i] = row;
+			offsets[i] = offset;
+		}
+	}
+	void Found(const idx_t i, const data_ptr_t row, const idx_t offset) {
+		if (COUNTS) {
+			Store<int64_t>(Load<int64_t>(row + count_at) + RunLength(i), row + count_at);
+		} else {
+			addresses[i] = row;
+			offsets[i] = offset;
+		}
+	}
+	static idx_t Next(idx_t offset, const hash_t salt, const uint64_t mask) {
+		SaltIncrementAndWrap(offset, salt, mask);
+		return offset;
+	}
+	void Advance() {
+		image += stride;
+	}
+};
+
+template <idx_t WORDS>
+struct AdoptRowProbe {
+	const data_ptr_t *rows;
+	idx_t tail;
+	uint64_t first_word_mask;
+	idx_t hash_at;
+	data_ptr_t *addresses;
+	idx_t new_count;
+
+	hash_t Hash(const idx_t i) const {
+		return Load<hash_t>(rows[i] + hash_at);
+	}
+	bool Matches(const idx_t i, const ht_entry_t &entry, const hash_t salt) const {
+		return entry.GetSalt() == salt && PackedKeys::Equal<WORDS>(entry.GetPointer(), rows[i], tail, first_word_mask);
+	}
+	void Empty(const idx_t i, ht_entry_t &entry, idx_t, hash_t, const hash_t salt) {
+		entry = ht_entry_t(salt, rows[i]);
+		addresses[i] = rows[i];
+		new_count++;
+	}
+	void Found(const idx_t i, const data_ptr_t row, idx_t) {
+		addresses[i] = row;
+	}
+	static idx_t Next(idx_t offset, const hash_t salt, const uint64_t mask) {
+		SaltIncrementAndWrap(offset, salt, mask);
+		return offset;
+	}
+	static void Advance() {
+	}
+};
+
+template <bool COUNTS>
+idx_t GroupedAggregateHashTable::ProbeKeys(const_data_ptr_t images, const idx_t count, const sel_t starts[],
+                                           data_ptr_t addresses[], SelectionVector &new_groups) {
+	return irs::Resolve<PackedKeys::WordsAxis>(packed_keys->Words(), [&]<idx_t WORDS> IRS_FORCE_INLINE {
+		const auto probe = [&]<bool RUNS> IRS_FORCE_INLINE {
+			PartitionedTupleData::RowTaker taker(*partitioned_data, partitioned_append);
+			AggregateKeyProbe<WORDS, COUNTS, RUNS> ops {images,
+			                                            packed_keys->Stride(),
+			                                            packed_keys->Tail(),
+			                                            packed_keys->FirstWordMask(),
+			                                            hash_offset,
+			                                            layout_ptr->GetAggrOffset(),
+			                                            partitioned_data->GetRadixBits(),
+			                                            taker,
+			                                            starts,
+			                                            addresses,
+			                                            FlatVector::GetDataMutable<uint64_t>(state.ht_offsets),
+			                                            new_groups.data(),
+			                                            0};
+			return ProbeEntries(entries, bitmask, count, ops).new_count;
+		};
+		if constexpr (COUNTS) {
+			return irs::Resolve(starts != nullptr, probe);
+		} else {
+			return probe.template operator()<false>();
+		}
+	});
+}
+
 idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(DataChunk &groups, Vector &group_hashes_v,
                                                             Vector &addresses_v, SelectionVector &new_groups_out,
-                                                            const data_ptr_t *adopt_rows) {
+                                                            const bool counts, const sel_t starts[],
+                                                            const data_ptr_t *adopt_rows, const bool hash_groups) {
 	D_ASSERT(state.initialized && state.owner.get() == this);
+	D_ASSERT(!counts || counts_in_probe);
+	D_ASSERT(!hash_groups || (packed_keys && !adopt_rows && !skip_lookups));
 	D_ASSERT(groups.ColumnCount() + 1 == layout_ptr->ColumnCount());
 	D_ASSERT(group_hashes_v.GetType() == LogicalType::HASH);
 	state.created_from = &groups;
@@ -1075,16 +1225,8 @@ idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(DataChunk &groups, V
 	D_ASSERT(addresses_v.GetType() == LogicalType::POINTER);
 	D_ASSERT(state.hash_salts.GetType() == LogicalType::HASH);
 
-	// Need to fit the entire vector, and resize at threshold
 	const auto chunk_size = groups.size();
-	if (Count() + chunk_size > capacity || Count() + chunk_size > ResizeThreshold()) {
-		Verify();
-		Resize(MaxValue(capacity * 2, MinimumCapacityForCount(Count() + chunk_size)));
-	}
-	D_ASSERT(capacity - Count() >= chunk_size); // we need to be able to fit at least one vector of data
-
-	// we start out with all entries [0, 1, 2, ..., chunk_size]
-	const SelectionVector *sel_vector = FlatVector::IncrementalSelectionVector();
+	ReserveFor(chunk_size);
 
 	// Make a chunk that references the groups and the hashes and convert to unified format
 	if (state.group_chunk.ColumnCount() == 0) {
@@ -1094,13 +1236,15 @@ idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(DataChunk &groups, V
 	for (idx_t grp_idx = 0; grp_idx < groups.ColumnCount(); grp_idx++) {
 		state.group_chunk.data[grp_idx].Reference(groups.data[grp_idx]);
 	}
+	if (hash_groups) {
+		group_hashes_v.SetVectorType(VectorType::FLAT_VECTOR);
+		FlatVector::SetSize(group_hashes_v, count_t(chunk_size));
+	}
 	state.group_chunk.data[groups.ColumnCount()].Reference(group_hashes_v);
 
 	// convert all vectors to unified format
 	auto &chunk_state = partitioned_append.chunk_state;
 	TupleDataCollection::ToUnifiedFormat(chunk_state, state.group_chunk);
-
-	const auto hashes = group_hashes_v.Values<hash_t>();
 
 	addresses_v.Flatten();
 	const auto addresses = FlatVector::GetDataMutable<data_ptr_t>(addresses_v);
@@ -1120,6 +1264,52 @@ idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(DataChunk &groups, V
 		FlatVector::SetSize(addresses_v, chunk_size);
 		return chunk_size;
 	}
+
+	idx_t new_group_count;
+	if (packed_keys && !adopt_rows) {
+		const auto hashes = hash_groups ? FlatVector::GetDataMutable<hash_t>(group_hashes_v) : nullptr;
+		const auto images = packed_keys->Pack(chunk_state.vector_data, nullptr, chunk_size, key_images.get(), nullptr,
+		                                      hashes, hash_groups);
+#ifdef DEBUG
+		if (hash_groups) {
+			Vector expected(LogicalType::HASH);
+			groups.Hash(expected);
+			const auto expected_hashes = expected.Values<hash_t>();
+			for (idx_t i = 0; i < chunk_size; i++) {
+				D_ASSERT(expected_hashes[i].GetValue() == hashes[i]);
+			}
+		}
+#endif
+		new_group_count = irs::Resolve(counts, [&]<bool COUNTS> IRS_FORCE_INLINE {
+			return ProbeKeys<COUNTS>(images, chunk_size, starts, addresses, new_groups_out);
+		});
+		if (!counts) {
+			RowOperations::InitializeStates(*layout_ptr, addresses_v, new_groups_out, new_group_count);
+		}
+	} else {
+		new_group_count = ProbeVectors(group_hashes_v, addresses_v, new_groups_out, chunk_size, adopt_rows);
+	}
+
+	FlatVector::SetSize(addresses_v, chunk_size);
+	if (enable_hll && new_group_count != 0) {
+		if (2 * new_group_count > chunk_size) {
+			hll.Update(group_hashes_v);
+		} else {
+			hll.Update(group_hashes_v, new_groups_out, new_group_count);
+		}
+	}
+	count += new_group_count;
+	return new_group_count;
+}
+
+idx_t GroupedAggregateHashTable::ProbeVectors(Vector &group_hashes_v, Vector &addresses_v,
+                                              SelectionVector &new_groups_out, const idx_t chunk_size,
+                                              const data_ptr_t *adopt_rows) {
+	const auto hashes = group_hashes_v.Values<hash_t>();
+	const auto addresses = FlatVector::GetDataMutable<data_ptr_t>(addresses_v);
+
+	// we start out with all entries [0, 1, 2, ..., chunk_size]
+	const SelectionVector *sel_vector = FlatVector::IncrementalSelectionVector();
 
 	// Compute the entry in the table based on the hash using a modulo,
 	// and precompute the hash salts for faster comparison below
@@ -1215,16 +1405,6 @@ idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(DataChunk &groups, V
 	if (iteration_count == capacity) {
 		throw InternalException("Maximum outer iteration count reached in GroupedAggregateHashTable");
 	}
-
-	FlatVector::SetSize(addresses_v, chunk_size);
-	if (enable_hll && new_group_count != 0) {
-		if (2 * new_group_count > chunk_size) {
-			hll.Update(group_hashes_v);
-		} else {
-			hll.Update(group_hashes_v, new_groups_out, new_group_count);
-		}
-	}
-	count += new_group_count;
 	return new_group_count;
 }
 
@@ -1232,7 +1412,7 @@ idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(DataChunk &groups, V
 // have already seen a value for a group
 idx_t GroupedAggregateHashTable::FindOrCreateGroups(DataChunk &groups, Vector &group_hashes, Vector &addresses_out,
                                                     SelectionVector &new_groups_out) {
-	return FindOrCreateGroupsInternal(groups, group_hashes, addresses_out, new_groups_out);
+	return FindOrCreateGroupsInternal(groups, group_hashes, addresses_out, new_groups_out, false, nullptr);
 }
 
 void GroupedAggregateHashTable::FindOrCreateGroups(DataChunk &groups, Vector &addresses) {
@@ -1472,44 +1652,23 @@ idx_t GroupedAggregateHashTable::CombineInPlace(TupleDataCollection &data, Valid
 	}
 	adopted_rows = true;
 
-	const auto &layout = data.GetLayout();
-	const auto hash_col_idx = layout.ColumnCount() - 1;
-	vector<column_t> group_column_ids;
-	for (idx_t col_idx = 0; col_idx < hash_col_idx; col_idx++) {
-		group_column_ids.push_back(col_idx);
-	}
-
-	TupleDataScanState scan_state;
-	data.InitializeScan(scan_state, group_column_ids, TupleDataPinProperties::KEEP_EVERYTHING_PINNED);
-	DataChunk groups;
-	data.InitializeScanChunk(scan_state, groups);
-	Vector hashes(LogicalType::HASH);
 	Vector addresses(LogicalType::POINTER);
 	Vector sources(LogicalType::POINTER);
 	Vector targets(LogicalType::POINTER);
-	SelectionVector new_groups_sel(STANDARD_VECTOR_SIZE);
 	idx_t row_offset = alive_offset;
-	while (data.Scan(scan_state, groups)) {
-		context.InterruptCheck();
-		const auto chunk_count = groups.size();
-		auto &row_locations_v = scan_state.chunk_state.row_locations;
-		data.Gather(row_locations_v, *FlatVector::IncrementalSelectionVector(), chunk_count, hash_col_idx, hashes,
-		            *FlatVector::IncrementalSelectionVector(), nullptr);
-		FlatVector::SetSize(hashes, chunk_count);
-		const auto row_locations = FlatVector::GetData<data_ptr_t>(row_locations_v);
-		FindOrCreateGroupsInternal(groups, hashes, addresses, new_groups_sel, row_locations);
-
+	const auto combine_chunk = [&](const data_ptr_t *row_locations, const idx_t chunk_count) {
 		const auto group_rows = FlatVector::GetData<data_ptr_t>(addresses);
 		const auto source_data = FlatVector::GetDataMutable<data_ptr_t>(sources);
 		const auto target_data = FlatVector::GetDataMutable<data_ptr_t>(targets);
 		const auto alive_data = alive.GetData();
+		const auto first_row = row_offset;
 		idx_t duplicate_count = 0;
 		for (idx_t i = 0; i < chunk_count; i++) {
 			const auto duplicate = group_rows[i] != row_locations[i];
 			source_data[duplicate_count] = row_locations[i];
 			target_data[duplicate_count] = group_rows[i];
 			duplicate_count += duplicate;
-			const auto row = row_offset + i;
+			const auto row = first_row + i;
 			alive_data[row / ValidityMask::BITS_PER_VALUE] &=
 			    ~(validity_t(duplicate) << (row % ValidityMask::BITS_PER_VALUE));
 		}
@@ -1519,7 +1678,7 @@ idx_t GroupedAggregateHashTable::CombineInPlace(TupleDataCollection &data, Valid
 			absl::Cleanup revive = [&] {
 				for (idx_t i = 0; i < chunk_count; i++) {
 					if (group_rows[i] != row_locations[i]) {
-						alive.SetValidUnsafe(row_offset + i);
+						alive.SetValidUnsafe(first_row + i);
 					}
 				}
 			};
@@ -1533,6 +1692,48 @@ idx_t GroupedAggregateHashTable::CombineInPlace(TupleDataCollection &data, Valid
 		if (combined_chunks) {
 			combined_chunks->fetch_add(1, std::memory_order_relaxed);
 		}
+	};
+
+	if (packed_keys) {
+		TupleDataChunkIterator iterator(data, TupleDataPinProperties::KEEP_EVERYTHING_PINNED, false);
+		do {
+			context.InterruptCheck();
+			const auto chunk_count = iterator.GetCurrentChunkCount();
+			const auto row_locations = iterator.GetRowLocations();
+			ReserveFor(chunk_count);
+			const auto group_rows = FlatVector::GetDataMutable<data_ptr_t>(addresses);
+			count += irs::Resolve<PackedKeys::WordsAxis>(packed_keys->Words(), [&]<idx_t WORDS> IRS_FORCE_INLINE {
+				AdoptRowProbe<WORDS> probe {
+				    row_locations, packed_keys->Tail(), packed_keys->FirstWordMask(), hash_offset, group_rows, 0};
+				return ProbeEntries(entries, bitmask, chunk_count, probe).new_count;
+			});
+			combine_chunk(row_locations, chunk_count);
+		} while (iterator.Next());
+		data.Unpin();
+		return Count();
+	}
+
+	const auto hash_col_idx = data.GetLayout().ColumnCount() - 1;
+	vector<column_t> group_column_ids;
+	for (idx_t col_idx = 0; col_idx < hash_col_idx; col_idx++) {
+		group_column_ids.push_back(col_idx);
+	}
+	TupleDataScanState scan_state;
+	data.InitializeScan(scan_state, group_column_ids, TupleDataPinProperties::KEEP_EVERYTHING_PINNED);
+	DataChunk groups;
+	data.InitializeScanChunk(scan_state, groups);
+	Vector hashes(LogicalType::HASH);
+	SelectionVector new_groups_sel(STANDARD_VECTOR_SIZE);
+	while (data.Scan(scan_state, groups)) {
+		context.InterruptCheck();
+		const auto chunk_count = groups.size();
+		auto &row_locations_v = scan_state.chunk_state.row_locations;
+		data.Gather(row_locations_v, *FlatVector::IncrementalSelectionVector(), chunk_count, hash_col_idx, hashes,
+		            *FlatVector::IncrementalSelectionVector(), nullptr);
+		FlatVector::SetSize(hashes, chunk_count);
+		const auto row_locations = FlatVector::GetData<data_ptr_t>(row_locations_v);
+		FindOrCreateGroupsInternal(groups, hashes, addresses, new_groups_sel, false, nullptr, row_locations);
+		combine_chunk(row_locations, chunk_count);
 	}
 	data.Unpin();
 	return Count();

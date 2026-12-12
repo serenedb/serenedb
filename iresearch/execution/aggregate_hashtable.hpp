@@ -9,6 +9,7 @@
 #pragma once
 
 #include "iresearch/common/row_operations/row_matcher.hpp"
+#include "iresearch/common/types/row/packed_keys.hpp"
 #include "iresearch/common/types/row/partitioned_tuple_data.hpp"
 #include "iresearch/execution/base_aggregate_hashtable.hpp"
 #include "iresearch/execution/ht_entry.hpp"
@@ -155,6 +156,7 @@ public:
 
 	//! Resize the HT to the specified size. Must be larger than the current size.
 	void Resize(idx_t size);
+	void ReserveFor(idx_t added);
 	//! Resets the pointer table of the HT to all 0's
 	void ClearPointerTable();
 	//! Set the radix bits for this HT
@@ -246,6 +248,9 @@ private:
 	bool adopted_rows;
 	//! Whether to enable HLL counting the hashes
 	bool enable_hll;
+	bool counts_in_probe = false;
+	unique_ptr<PackedKeys> packed_keys;
+	unsafe_unique_array<data_t> key_images;
 	//! The associated HLL
 	HyperLogLog hll;
 
@@ -301,7 +306,13 @@ private:
 
 	//! Does the actual group matching / creation
 	idx_t FindOrCreateGroupsInternal(DataChunk &groups, Vector &group_hashes, Vector &addresses,
-	                                 SelectionVector &new_groups, const data_ptr_t *adopt_rows = nullptr);
+	                                 SelectionVector &new_groups, bool counts, const sel_t starts[],
+	                                 const data_ptr_t *adopt_rows = nullptr, bool hash_groups = false);
+	idx_t ProbeVectors(Vector &group_hashes, Vector &addresses, SelectionVector &new_groups, idx_t count,
+	                   const data_ptr_t *adopt_rows);
+	template <bool COUNTS>
+	idx_t ProbeKeys(const_data_ptr_t images, idx_t count, const sel_t starts[], data_ptr_t addresses[],
+	                SelectionVector &new_groups);
 	void InitializeLookupState(AggregateHTLookupState &lookup_state) const;
 
 	//! Verify the pointer table of the HT

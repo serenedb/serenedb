@@ -1,0 +1,31 @@
+show-column-names false
+
+control substitution on
+
+# description: an external hash join on integer keys probes with the hashes it partitioned the probe side by, which it computed column by column
+
+statement ok
+SET debug_force_external = true
+
+statement ok
+CREATE TABLE ext_build AS SELECT id, id // 10 AS k1, (id % 10)::TINYINT AS k2, id * 3 AS payload FROM range(4000000) t(id)
+
+statement ok
+CREATE TABLE ext_probe AS SELECT id, id // 10 AS k1, (id % 10)::TINYINT AS k2 FROM range(6000000) t(id)
+
+foreach threads 1 8
+
+statement ok
+SET threads = ${threads}
+
+query
+SELECT count(*), count(*) FILTER (WHERE p.id <> r.id), sum(r.payload - 3 * p.id) FROM ext_probe p JOIN ext_build r ON p.k1 = r.k1 AND p.k2 = r.k2
+----
+4000000	0	0
+
+query
+SELECT count(*), count(r.id) FROM ext_probe p LEFT JOIN ext_build r ON p.k1 = r.k1 AND p.k2 = r.k2
+----
+6000000	4000000
+
+endloop

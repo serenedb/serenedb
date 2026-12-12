@@ -1,0 +1,67 @@
+show-column-names false
+
+control substitution on
+
+# description: groups whose integer, boolean and NULL keys compare as row bytes are found in one pass by the sink, with count(*) alone, with other aggregates, under ORDER BY count LIMIT and under HAVING
+
+statement ok
+CREATE TABLE t AS
+SELECT CASE WHEN i % 10 = 0 THEN i % 97 ELSE i % 200003 END::INTEGER AS a,
+       CASE WHEN i % 200003 % 5 = 0 THEN NULL ELSE (i % 200003 % 11)::TINYINT END AS b,
+       i % 200003 % 3 = 0 AS c,
+       (i % 4)::SMALLINT AS d,
+       i AS v
+FROM range(2400000) r(i)
+
+foreach threads 1 2 8
+
+statement ok
+SET threads = ${threads}
+
+query
+SELECT count(*) FROM (
+	(SELECT a, b, c, d, count(*) AS n FROM t GROUP BY a, b, c, d
+	 EXCEPT
+	 SELECT DISTINCT a, b, c, d, count(*) OVER (PARTITION BY a, b, c, d) FROM t)
+	UNION ALL
+	(SELECT DISTINCT a, b, c, d, count(*) OVER (PARTITION BY a, b, c, d) FROM t
+	 EXCEPT
+	 SELECT a, b, c, d, count(*) AS n FROM t GROUP BY a, b, c, d)
+)
+----
+0
+
+query
+SELECT count(*) FROM (
+	(SELECT a, b, count(*) AS n, sum(v) AS s, min(d) AS lo FROM t GROUP BY a, b
+	 EXCEPT
+	 SELECT DISTINCT a, b, count(*) OVER w, sum(v) OVER w, min(d) OVER w FROM t WINDOW w AS (PARTITION BY a, b))
+	UNION ALL
+	(SELECT DISTINCT a, b, count(*) OVER w, sum(v) OVER w, min(d) OVER w FROM t WINDOW w AS (PARTITION BY a, b)
+	 EXCEPT
+	 SELECT a, b, count(*) AS n, sum(v) AS s, min(d) AS lo FROM t GROUP BY a, b)
+)
+----
+0
+
+query
+SELECT count(*) FROM (
+	(SELECT * FROM (SELECT a, b, c, count(*) AS n FROM t GROUP BY a, b, c ORDER BY n DESC, a, b NULLS FIRST, c LIMIT 25)
+	 EXCEPT
+	 SELECT * FROM (SELECT DISTINCT a, b, c, count(*) OVER (PARTITION BY a, b, c) AS n FROM t
+	                ORDER BY n DESC, a, b NULLS FIRST, c LIMIT 25))
+	UNION ALL
+	(SELECT * FROM (SELECT DISTINCT a, b, c, count(*) OVER (PARTITION BY a, b, c) AS n FROM t
+	                ORDER BY n DESC, a, b NULLS FIRST, c LIMIT 25)
+	 EXCEPT
+	 SELECT * FROM (SELECT a, b, c, count(*) AS n FROM t GROUP BY a, b, c ORDER BY n DESC, a, b NULLS FIRST, c LIMIT 25))
+)
+----
+0
+
+query
+SELECT count(*) FROM (SELECT a, count(*) AS n FROM t GROUP BY a HAVING count(*) > 20)
+----
+97
+
+endloop

@@ -46,6 +46,7 @@ public:
 	bool IsDistinct() const {
 		return aggr_type == AggregateType::DISTINCT;
 	}
+	bool IsPlainCountStar() const;
 	static vector<AggregateObject> CreateAggregateObjects(const vector<BoundAggregateExpression *> &bindings);
 };
 

@@ -4,6 +4,7 @@
 #include "iresearch/common/vector/dictionary_vector.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/radix_partitioning.hpp"
+#include "iresearch/common/types/row/key_type_axis.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/execution/ht_entry.hpp"
@@ -137,6 +138,15 @@ void JoinHashTable::FinishInitWithLayout(shared_ptr<TupleDataLayout> published_l
 	row_matcher_build.Initialize(true, *layout_ptr, equality_predicates);
 
 	const auto &offsets = layout_ptr->GetOffsets();
+	const auto key_count = equality_predicates.size();
+	if (PackedKeys::Supported(*layout_ptr, key_count, offsets[0], offsets[key_count])) {
+		bool null_keys_match = false;
+		for (idx_t col = 0; col < key_count; col++) {
+			null_keys_match |= null_values_are_equal[col];
+		}
+		packed_keys = make_uniq<PackedKeys>(*layout_ptr, key_count, offsets[0], offsets[key_count], optional_idx(),
+		                                    null_keys_match);
+	}
 	tuple_size = offsets[condition_types.size() + build_types.size()];
 	pointer_offset = offsets.back();
 	entry_size = layout_ptr->GetRowWidth();
@@ -319,6 +329,19 @@ static idx_t ProbeForPointers(JoinHashTable::ProbeState &state, JoinHashTable &h
 	}
 }
 
+static void DensifyHashes(Vector &hashes_v, optional_ptr<const SelectionVector> row_sel, const idx_t count,
+                          const bool has_row_sel, Vector &hashes_dense_v) {
+	if (has_row_sel) {
+		auto hashes_unified = hashes_v.Values<hash_t>();
+		auto hashes_dense = FlatVector::Writer<idx_t>(hashes_dense_v, count);
+		for (idx_t i = 0; i < count; i++) {
+			hashes_dense.WriteValue(hashes_unified[row_sel->get_index(i)].GetValue());
+		}
+	} else {
+		VectorOperations::Copy(hashes_v, hashes_dense_v, count, 0, 0);
+	}
+}
+
 //! Gets a pointer to the entry in the HT for each of the hashes_v using linear probing. Will update the key_match_sel
 //! vector and the count argument to the number and position of the matches
 template <bool USE_SALTS>
@@ -326,18 +349,7 @@ static void GetRowPointersInternal(DataChunk &keys, TupleDataChunkState &key_sta
                                    Vector &hashes_v, optional_ptr<const SelectionVector> row_sel, idx_t &count,
                                    JoinHashTable &ht, unsafe_optional_ptr<ht_entry_t> entries,
                                    Vector &pointers_result_v, SelectionVector &match_sel, bool has_row_sel) {
-	// densify hashes: If there is no sel, flatten the hashes, else densify via UnifiedVectorFormat
-	if (has_row_sel) {
-		auto hashes_unified = hashes_v.Values<hash_t>();
-		auto hashes_dense = FlatVector::Writer<idx_t>(state.hashes_dense_v, count);
-
-		for (idx_t i = 0; i < count; i++) {
-			const auto row_index = row_sel->get_index(i);
-			hashes_dense.WriteValue(hashes_unified[row_index].GetValue());
-		}
-	} else {
-		VectorOperations::Copy(hashes_v, state.hashes_dense_v, count, 0, 0);
-	}
+	DensifyHashes(hashes_v, row_sel, count, has_row_sel, state.hashes_dense_v);
 
 	// the number of keys that match for all iterations of the following loop
 	idx_t match_count = 0;
@@ -397,9 +409,227 @@ inline bool JoinHashTable::UseSalt() const {
 	return this->capacity > USE_SALT_THRESHOLD;
 }
 
+inline bool JoinHashTable::UsePackedKeys() const {
+	return packed_keys && UseSalt() && !(join_type == JoinType::MARK && !mark_join_info.correlated_types.empty());
+}
+
+static constexpr idx_t PACK_KEYS_MATCH_DIVISOR = 8;
+
+using KeyBytesAxis = KeyTypeAxis<PhysicalType::UINT8, PhysicalType::UINT16, PhysicalType::UINT32, PhysicalType::UINT64,
+                                 PhysicalType::UINT128>;
+
+static constexpr PhysicalType KeyBytesType(const PhysicalType type) {
+	switch (type) {
+	case PhysicalType::BOOL:
+	case PhysicalType::INT8:
+	case PhysicalType::UINT8:
+		return PhysicalType::UINT8;
+	case PhysicalType::INT16:
+	case PhysicalType::UINT16:
+		return PhysicalType::UINT16;
+	case PhysicalType::INT32:
+	case PhysicalType::UINT32:
+		return PhysicalType::UINT32;
+	case PhysicalType::INT64:
+	case PhysicalType::UINT64:
+		return PhysicalType::UINT64;
+	case PhysicalType::INT128:
+	case PhysicalType::UINT128:
+		return PhysicalType::UINT128;
+	default:
+		return PhysicalType::INVALID;
+	}
+}
+
+template <class T>
+struct OneJoinKey {
+	const T *values;
+	idx_t offset;
+
+	bool Equal(const_data_ptr_t row, idx_t, const idx_t row_index, const uint64_t valid) const {
+		return (valid & 1) == 0 || Load<T>(row + offset) == values[row_index];
+	}
+};
+
+template <idx_t WORDS>
+struct JoinKeyImages {
+	const_data_ptr_t images;
+	idx_t stride;
+	idx_t tail;
+	uint64_t first_word_mask;
+	idx_t key_begin;
+
+	bool Equal(const_data_ptr_t row, const idx_t i, idx_t, uint64_t) const {
+		return PackedKeys::Equal<WORDS>(row + key_begin, images + i * stride, tail, first_word_mask);
+	}
+};
+
+struct JoinKeyColumn {
+	const_data_ptr_t values;
+	const sel_t *index;
+	idx_t offset;
+	PhysicalType bytes_type;
+};
+
+template <class T>
+static inline bool JoinKeyEquals(const_data_ptr_t row, const JoinKeyColumn &column, const idx_t row_index) {
+	const auto index = column.index ? column.index[row_index] : row_index;
+	return Load<T>(row + column.offset) == Load<T>(column.values + index * sizeof(T));
+}
+
+struct JoinKeyColumns {
+	const JoinKeyColumn *columns;
+	idx_t count;
+
+	bool Equal(const_data_ptr_t row, idx_t, const idx_t row_index, const uint64_t valid) const {
+		for (idx_t col = 0; col < count; col++) {
+			const auto &column = columns[col];
+			if (((valid >> col) & 1) != 0 &&
+			    !irs::Resolve<KeyBytesAxis>(column.bytes_type, [&]<class T> IRS_FORCE_INLINE {
+				    return JoinKeyEquals<T>(row, column, row_index);
+			    })) {
+				return false;
+			}
+		}
+		return true;
+	}
+};
+
+template <class KEYS, bool VALIDITY, bool ROWS>
+struct JoinKeyProbe {
+	const hash_t *hashes;
+	KEYS keys;
+	const uint64_t *validity;
+	uint64_t validity_mask;
+	const sel_t *rows;
+	data_ptr_t *pointers;
+	sel_t *match;
+	idx_t match_count;
+
+	hash_t Hash(const idx_t i) const {
+		return hashes[i];
+	}
+	bool Matches(const idx_t i, const ht_entry_t &entry, const hash_t salt) const {
+		if (entry.GetSalt() != salt) {
+			return false;
+		}
+		const auto row = entry.GetPointer();
+		const idx_t row_index = ROWS ? rows[i] : i;
+		if constexpr (VALIDITY) {
+			const auto valid = validity[i];
+			return ((Load<uint64_t>(row) ^ valid) & validity_mask) == 0 && keys.Equal(row, i, row_index, valid);
+		} else {
+			return keys.Equal(row, i, row_index, ~uint64_t(0));
+		}
+	}
+	static void Empty(idx_t, ht_entry_t &, idx_t, hash_t, hash_t) {
+	}
+	void Found(const idx_t i, const data_ptr_t row, idx_t) {
+		const auto row_index = ROWS ? rows[i] : UnsafeNumericCast<sel_t>(i);
+		pointers[row_index] = row;
+		match[match_count++] = row_index;
+	}
+	static idx_t Next(idx_t offset, hash_t, const uint64_t mask) {
+		IncrementAndWrap(offset, mask);
+		return offset;
+	}
+	static void Advance() {
+	}
+};
+
+static void KeyValidityWords(const vector<TupleDataVectorFormat> &formats, const idx_t key_count, const sel_t *rows,
+                             const idx_t count, uint64_t validity[]) {
+	std::fill_n(validity, count, ~uint64_t(0));
+	for (idx_t col = 0; col < key_count; col++) {
+		const auto &format = formats[col].unified;
+		if (format.validity.AllValid()) {
+			continue;
+		}
+		const auto invalid = ~(uint64_t(1) << col);
+		for (idx_t i = 0; i < count; i++) {
+			if (!format.validity.RowIsValidUnsafe(format.sel->get_index(rows ? rows[i] : i))) {
+				validity[i] &= invalid;
+			}
+		}
+	}
+}
+
+void JoinHashTable::GetPackedKeyRowPointers(TupleDataChunkState &key_state, ProbeState &state, Vector &hashes_v,
+                                            optional_ptr<const SelectionVector> sel, idx_t &count,
+                                            Vector &pointers_result_v, SelectionVector &match_sel, const bool has_sel) {
+	const auto &keys = *packed_keys;
+	const auto rows = has_sel ? sel->data() : nullptr;
+	DensifyHashes(hashes_v, sel, count, has_sel, state.hashes_dense_v);
+	const auto hashes = FlatVector::GetData<hash_t>(state.hashes_dense_v);
+	uint64_t *validity = nullptr;
+	if (keys.ValidityWords()) {
+		if (!state.key_validity) {
+			state.key_validity = make_unsafe_uniq_array_uninitialized<uint64_t>(STANDARD_VECTOR_SIZE);
+		}
+		validity = state.key_validity.get();
+	}
+
+	const auto entries = GetEntries().get();
+	const auto pointers = FlatVector::GetDataMutable<data_ptr_t>(pointers_result_v);
+	const auto match = match_sel.data();
+	const auto probe = [&](const auto key_compare) {
+		return irs::Resolve(validity != nullptr, [&]<bool VALIDITY> IRS_FORCE_INLINE {
+			return irs::Resolve(rows != nullptr, [&]<bool ROWS> IRS_FORCE_INLINE {
+				JoinKeyProbe<std::decay_t<decltype(key_compare)>, VALIDITY, ROWS> key_probe {
+				    hashes, key_compare, validity, keys.ValidityMask(), rows, pointers, match, 0};
+				return ProbeEntries(entries, bitmask, count, key_probe).match_count;
+			});
+		});
+	};
+
+	const auto key_count = equality_predicates.size();
+	const auto &first = key_state.vector_data[0].unified;
+	if (key_count == 1 && !first.sel->IsSet()) {
+		if (validity) {
+			KeyValidityWords(key_state.vector_data, key_count, rows, count, validity);
+		}
+		const auto offset = layout_ptr->GetOffsets()[0];
+		const auto bytes_type = KeyBytesType(layout_ptr->GetTypes()[0].InternalType());
+		count = irs::Resolve<KeyBytesAxis>(bytes_type, [&]<class T> IRS_FORCE_INLINE {
+			return probe(OneJoinKey<T> {reinterpret_cast<const T *>(first.data), offset});
+		});
+		return;
+	}
+
+	const auto probed = count;
+	if (state.pack_keys) {
+		if (!state.key_images) {
+			state.key_images = make_unsafe_uniq_array_uninitialized<data_t>(keys.ImagesSize(STANDARD_VECTOR_SIZE));
+		}
+		const auto images =
+		    keys.Pack(key_state.vector_data, rows, count, state.key_images.get(), validity, nullptr, false);
+		count = irs::Resolve<PackedKeys::WordsAxis>(keys.Words(), [&]<idx_t WORDS> IRS_FORCE_INLINE {
+			return probe(JoinKeyImages<WORDS> {images, keys.Stride(), keys.Tail(), keys.FirstWordMask(), keys.Begin()});
+		});
+	} else {
+		if (validity) {
+			KeyValidityWords(key_state.vector_data, key_count, rows, count, validity);
+		}
+		const auto &types = layout_ptr->GetTypes();
+		const auto &offsets = layout_ptr->GetOffsets();
+		JoinKeyColumn columns[PackedKeys::MAXIMUM_KEYS];
+		for (idx_t col = 0; col < key_count; col++) {
+			const auto &format = key_state.vector_data[col].unified;
+			columns[col] = {format.data, format.sel->IsSet() ? format.sel->data() : nullptr, offsets[col],
+			                KeyBytesType(types[col].InternalType())};
+		}
+		count = probe(JoinKeyColumns {columns, key_count});
+	}
+	state.pack_keys = count * PACK_KEYS_MATCH_DIVISOR >= probed;
+}
+
 void JoinHashTable::GetRowPointers(DataChunk &keys, TupleDataChunkState &key_state, ProbeState &state, Vector &hashes_v,
                                    optional_ptr<const SelectionVector> sel, idx_t &count, Vector &pointers_result_v,
                                    SelectionVector &match_sel, const bool has_sel) {
+	if (UsePackedKeys()) {
+		GetPackedKeyRowPointers(key_state, state, hashes_v, sel, count, pointers_result_v, match_sel, has_sel);
+		return;
+	}
 	auto entries = GetEntries();
 	if (UseSalt()) {
 		GetRowPointersInternal<true>(keys, key_state, state, hashes_v, sel, count, *this, entries, pointers_result_v,
@@ -823,6 +1053,48 @@ static inline void PerformKeyComparison(JoinHashTable::InsertState &state, JoinH
 	D_ASSERT(key_match_count + key_no_match_count == count);
 }
 
+template <idx_t WORDS, bool VALIDITY>
+static void MatchPackedKeyRows(const data_ptr_t *const lhs_rows, const sel_t *const compare_sel,
+                               const data_ptr_t *const rhs_rows, const idx_t count, const idx_t key_begin,
+                               const idx_t tail, const uint64_t first_word_mask, const uint64_t validity_mask,
+                               sel_t *const match, sel_t *const no_match, idx_t &match_count, idx_t &no_match_count) {
+	idx_t matches = 0;
+	idx_t misses = 0;
+	for (idx_t i = 0; i < count; i++) {
+		const auto lhs = lhs_rows[compare_sel[i]];
+		const auto rhs = rhs_rows[i];
+		const auto equal = PackedKeys::Equal<WORDS>(lhs + key_begin, rhs + key_begin, tail, first_word_mask) &&
+		                   (!VALIDITY || ((Load<uint64_t>(lhs) ^ Load<uint64_t>(rhs)) & validity_mask) == 0);
+		match[matches] = UnsafeNumericCast<sel_t>(i);
+		no_match[misses] = UnsafeNumericCast<sel_t>(i);
+		matches += equal;
+		misses += !equal;
+	}
+	match_count = matches;
+	no_match_count = misses;
+}
+
+static void PerformPackedKeyComparison(JoinHashTable::InsertState &state, const JoinHashTable &ht,
+                                       const data_ptr_t lhs_rows[], const idx_t count, idx_t &key_match_count,
+                                       idx_t &key_no_match_count) {
+	const auto &keys = *ht.packed_keys;
+	const auto rhs_rows = FlatVector::GetData<data_ptr_t>(state.rhs_row_locations);
+	const auto compare_sel = state.keys_to_compare_sel.data();
+	const auto match = state.key_match_sel.data();
+	const auto no_match = state.keys_no_match_sel.data();
+	const auto key_begin = keys.Begin();
+	const auto tail = keys.Tail();
+	const auto first_word_mask = keys.FirstWordMask();
+	const auto validity_mask = keys.ValidityMask();
+	irs::Resolve<PackedKeys::WordsAxis>(keys.Words(), [&]<idx_t WORDS> IRS_FORCE_INLINE {
+		irs::Resolve(keys.ValidityWords(), [&]<bool VALIDITY> IRS_FORCE_INLINE {
+			MatchPackedKeyRows<WORDS, VALIDITY>(lhs_rows, compare_sel, rhs_rows, count, key_begin, tail,
+			                                    first_word_mask, validity_mask, match, no_match, key_match_count,
+			                                    key_no_match_count);
+		});
+	});
+}
+
 template <bool PARALLEL>
 static inline void InsertMatchesAndIncrementMisses(unsafe_optional_ptr<atomic<ht_entry_t>> entries,
                                                    JoinHashTable::InsertState &state, JoinHashTable &ht,
@@ -978,8 +1250,13 @@ static void InsertHashesLoop(unsafe_optional_ptr<atomic<ht_entry_t>> entries, Ve
 		idx_t key_no_match_count = 0;
 		if (salt_match_count != 0) {
 			idx_t key_match_count = 0;
-			PerformKeyComparison(state, ht, data_collection, row_locations, salt_match_count, key_match_count,
-			                     key_no_match_count);
+			if (ht.UsePackedKeys()) {
+				PerformPackedKeyComparison(state, ht, lhs_row_locations, salt_match_count, key_match_count,
+				                           key_no_match_count);
+			} else {
+				PerformKeyComparison(state, ht, data_collection, row_locations, salt_match_count, key_match_count,
+				                     key_no_match_count);
+			}
 			InsertMatchesAndIncrementMisses<PARALLEL>(entries, state, ht, lhs_row_locations, ht_offsets, hash_salts,
 			                                          capacity_mask, key_match_count, key_no_match_count);
 		}

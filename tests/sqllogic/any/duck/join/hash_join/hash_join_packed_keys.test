@@ -1,0 +1,310 @@
+show-column-names false
+
+control substitution on
+
+# description: hash joins on integer and boolean keys compare a row's keys a word at a time: keys of 3 to 64 bytes and wider, NULL keys next to the values stored for NULL, = and IS NOT DISTINCT FROM, duplicate keys, string payloads, every join type, small and large tables, one and eight threads
+
+statement ok
+CREATE TABLE build AS
+SELECT i AS id,
+       (i % 100 - 50)::TINYINT AS t,
+       (i // 100 % 300)::SMALLINT AS s,
+       CASE WHEN i % 13 = 0 THEN NULL ELSE (i // 2)::INTEGER END AS n,
+       CASE WHEN i IN (5, 7) THEN -9223372036854775808 ELSE (i // 2) * 3 END::BIGINT AS b,
+       (i % 101)::HUGEINT * 18446744073709551616 + i // 2 AS h,
+       i % 2 = 0 AS flag,
+       'payload ' || i AS v
+FROM range(30000) r(i)
+
+statement ok
+CREATE TABLE probe AS
+SELECT i AS id,
+       (i % 100 - 50)::TINYINT AS t,
+       (i // 100 % 300)::SMALLINT AS s,
+       CASE WHEN i % 17 = 0 THEN NULL ELSE (i // 2)::INTEGER END AS n,
+       CASE WHEN i IN (3, 11) THEN -9223372036854775808 ELSE (i // 2) * 3 END::BIGINT AS b,
+       (i % 101)::HUGEINT * 18446744073709551616 + i // 2 AS h,
+       i % 2 = 0 AS flag
+FROM range(40000) r(i)
+
+statement ok
+CREATE TABLE small_build AS SELECT * FROM build WHERE id < 300
+
+statement ok
+CREATE VIEW wide_build AS SELECT *, h + 1 AS h2, h * 2 AS h3, h - 7 AS h4 FROM build
+
+statement ok
+CREATE VIEW wide_probe AS SELECT *, h + 1 AS h2, h * 2 AS h3, h - 7 AS h4 FROM probe
+
+foreach threads 1 8
+
+statement ok
+SET threads = ${threads}
+
+# 3-byte keys: TINYINT and SMALLINT
+query
+SELECT count(*) FROM (
+	(SELECT p.id, r.id FROM probe p JOIN build r USING (t, s)
+	 EXCEPT ALL
+	 SELECT p.id, r.id FROM probe p JOIN build r ON p.t::VARCHAR || '|' || p.s::VARCHAR = r.t::VARCHAR || '|' || r.s::VARCHAR)
+	UNION ALL
+	(SELECT p.id, r.id FROM probe p JOIN build r ON p.t::VARCHAR || '|' || p.s::VARCHAR = r.t::VARCHAR || '|' || r.s::VARCHAR
+	 EXCEPT ALL
+	 SELECT p.id, r.id FROM probe p JOIN build r USING (t, s))
+)
+----
+0
+
+query
+SELECT count(*) FROM probe p JOIN build r USING (t, s)
+----
+40000
+
+# a 4-byte key with NULLs and duplicates
+query
+SELECT count(*) FROM (
+	(SELECT p.id, r.id FROM probe p JOIN build r USING (n)
+	 EXCEPT ALL
+	 SELECT p.id, r.id FROM probe p JOIN build r ON p.n::VARCHAR = r.n::VARCHAR)
+	UNION ALL
+	(SELECT p.id, r.id FROM probe p JOIN build r ON p.n::VARCHAR = r.n::VARCHAR
+	 EXCEPT ALL
+	 SELECT p.id, r.id FROM probe p JOIN build r USING (n))
+)
+----
+0
+
+# an 8-byte key holding the value stored for a NULL BIGINT
+query
+SELECT count(*) FROM (
+	(SELECT p.id, r.id FROM probe p JOIN build r ON p.b = r.b
+	 EXCEPT ALL
+	 SELECT p.id, r.id FROM probe p JOIN build r ON p.b::VARCHAR = r.b::VARCHAR)
+	UNION ALL
+	(SELECT p.id, r.id FROM probe p JOIN build r ON p.b::VARCHAR = r.b::VARCHAR
+	 EXCEPT ALL
+	 SELECT p.id, r.id FROM probe p JOIN build r ON p.b = r.b)
+)
+----
+0
+
+query
+SELECT count(*) FROM probe p JOIN build r ON p.b = r.b WHERE p.b = -9223372036854775808
+----
+4
+
+# 12-byte keys: the last word overlaps the first
+query
+SELECT count(*) FROM (
+	(SELECT p.id, r.id FROM probe p JOIN build r ON p.n = r.n AND p.b = r.b
+	 EXCEPT ALL
+	 SELECT p.id, r.id FROM probe p JOIN build r ON p.n::VARCHAR || '|' || p.b::VARCHAR = r.n::VARCHAR || '|' || r.b::VARCHAR)
+	UNION ALL
+	(SELECT p.id, r.id FROM probe p JOIN build r ON p.n::VARCHAR || '|' || p.b::VARCHAR = r.n::VARCHAR || '|' || r.b::VARCHAR
+	 EXCEPT ALL
+	 SELECT p.id, r.id FROM probe p JOIN build r ON p.n = r.n AND p.b = r.b)
+)
+----
+0
+
+# 17-byte keys: HUGEINT and TINYINT
+query
+SELECT count(*) FROM (
+	(SELECT p.id, r.id FROM probe p JOIN build r USING (h, t)
+	 EXCEPT ALL
+	 SELECT p.id, r.id FROM probe p JOIN build r ON p.h::VARCHAR || '|' || p.t::VARCHAR = r.h::VARCHAR || '|' || r.t::VARCHAR)
+	UNION ALL
+	(SELECT p.id, r.id FROM probe p JOIN build r ON p.h::VARCHAR || '|' || p.t::VARCHAR = r.h::VARCHAR || '|' || r.t::VARCHAR
+	 EXCEPT ALL
+	 SELECT p.id, r.id FROM probe p JOIN build r USING (h, t))
+)
+----
+0
+
+# 32-byte keys of every width, a boolean among them
+query
+SELECT count(*) FROM (
+	(SELECT p.id, r.id FROM probe p JOIN build r
+	 ON p.t = r.t AND p.s = r.s AND p.n = r.n AND p.b = r.b AND p.h = r.h AND p.flag = r.flag
+	 EXCEPT ALL
+	 SELECT p.id, r.id FROM probe p JOIN build r
+	 ON concat(p.t, '|', p.s, '|', p.n, '|', p.b, '|', p.h, '|', p.flag) = concat(r.t, '|', r.s, '|', r.n, '|', r.b, '|', r.h, '|', r.flag)
+	 AND p.n IS NOT NULL AND r.n IS NOT NULL)
+	UNION ALL
+	(SELECT p.id, r.id FROM probe p JOIN build r
+	 ON concat(p.t, '|', p.s, '|', p.n, '|', p.b, '|', p.h, '|', p.flag) = concat(r.t, '|', r.s, '|', r.n, '|', r.b, '|', r.h, '|', r.flag)
+	 AND p.n IS NOT NULL AND r.n IS NOT NULL
+	 EXCEPT ALL
+	 SELECT p.id, r.id FROM probe p JOIN build r
+	 ON p.t = r.t AND p.s = r.s AND p.n = r.n AND p.b = r.b AND p.h = r.h AND p.flag = r.flag)
+)
+----
+0
+
+# 64-byte keys: eight words
+query
+SELECT count(*) FROM (
+	(SELECT p.id, r.id FROM wide_probe p JOIN wide_build r USING (h, h2, h3, h4)
+	 EXCEPT ALL
+	 SELECT p.id, r.id FROM probe p JOIN build r USING (h))
+	UNION ALL
+	(SELECT p.id, r.id FROM probe p JOIN build r USING (h)
+	 EXCEPT ALL
+	 SELECT p.id, r.id FROM wide_probe p JOIN wide_build r USING (h, h2, h3, h4))
+)
+----
+0
+
+# 65-byte keys are wider than eight words and compare column by column
+query
+SELECT count(*) FROM (
+	(SELECT p.id, r.id FROM wide_probe p JOIN wide_build r USING (h, h2, h3, h4, t)
+	 EXCEPT ALL
+	 SELECT p.id, r.id FROM probe p JOIN build r USING (h, t))
+	UNION ALL
+	(SELECT p.id, r.id FROM probe p JOIN build r USING (h, t)
+	 EXCEPT ALL
+	 SELECT p.id, r.id FROM wide_probe p JOIN wide_build r USING (h, h2, h3, h4, t))
+)
+----
+0
+
+# a small build side
+query
+SELECT count(*) FROM (
+	(SELECT p.id, r.id FROM probe p JOIN small_build r ON p.n = r.n AND p.b = r.b
+	 EXCEPT ALL
+	 SELECT p.id, r.id FROM probe p JOIN small_build r ON p.n::VARCHAR || '|' || p.b::VARCHAR = r.n::VARCHAR || '|' || r.b::VARCHAR)
+	UNION ALL
+	(SELECT p.id, r.id FROM probe p JOIN small_build r ON p.n::VARCHAR || '|' || p.b::VARCHAR = r.n::VARCHAR || '|' || r.b::VARCHAR
+	 EXCEPT ALL
+	 SELECT p.id, r.id FROM probe p JOIN small_build r ON p.n = r.n AND p.b = r.b)
+)
+----
+0
+
+# every join type on the 12-byte keys
+query
+SELECT count(*) FROM probe p JOIN build r ON p.n = r.n AND p.b = r.b
+----
+52117
+
+query
+SELECT count(*), count(r.id), count(p.id) FROM probe p LEFT JOIN build r ON p.n = r.n AND p.b = r.b
+----
+63884	52117	63884
+
+query
+SELECT count(*), count(r.id), count(p.id) FROM probe p RIGHT JOIN build r ON p.n = r.n AND p.b = r.b
+----
+54427	54427	52117
+
+query
+SELECT count(*), count(r.id), count(p.id) FROM probe p FULL OUTER JOIN build r ON p.n = r.n AND p.b = r.b
+----
+66194	54427	63884
+
+query
+SELECT count(*) FROM probe p WHERE EXISTS (SELECT 1 FROM build r WHERE r.n = p.n AND r.b = p.b)
+----
+28233
+
+query
+SELECT count(*) FROM probe p WHERE NOT EXISTS (SELECT 1 FROM build r WHERE r.n = p.n AND r.b = p.b)
+----
+11767
+
+query
+SELECT count(*) FILTER (WHERE e) FROM (SELECT EXISTS (SELECT 1 FROM build r WHERE r.n = p.n AND r.b = p.b) AS e FROM probe p)
+----
+28233
+
+query
+SELECT count(*) FILTER (WHERE m), count(*) FILTER (WHERE m IS NULL) FROM (SELECT p.n IN (SELECT n FROM build) AS m FROM probe p)
+----
+28235	11765
+
+endloop
+
+# NULL keys next to the values stored for NULL (the minimum of each type)
+statement ok
+CREATE TABLE nl AS SELECT * FROM (VALUES (NULL::INTEGER, 1::TINYINT), (-2147483648, 1), (5, NULL), (5, -128), (NULL, NULL)) t(a, b)
+
+statement ok
+CREATE TABLE nr AS SELECT * FROM (VALUES (NULL::INTEGER, 1::TINYINT), (-2147483648, 1), (5, NULL), (5, -128), (NULL, NULL), (7, 7)) t(a, b)
+
+query
+SELECT l.a, l.b FROM nl l JOIN nr r ON l.a = r.a AND l.b = r.b ORDER BY ALL
+----
+-2147483648	1
+5	-128
+
+query
+SELECT l.a, l.b FROM nl l JOIN nr r ON l.a IS NOT DISTINCT FROM r.a AND l.b IS NOT DISTINCT FROM r.b ORDER BY ALL
+----
+-2147483648	1
+5	-128
+5	NULL
+NULL	1
+NULL	NULL
+
+query
+SELECT l.a, l.b FROM nl l JOIN nr r ON l.a = r.a AND l.b IS NOT DISTINCT FROM r.b ORDER BY ALL
+----
+-2147483648	1
+5	-128
+5	NULL
+
+query
+SELECT count(*), count(l.a), count(r.a) FROM nl l FULL OUTER JOIN nr r ON l.a = r.a AND l.b = r.b
+----
+9	3	4
+
+query
+SELECT * FROM nl INTERSECT SELECT * FROM nr ORDER BY ALL
+----
+-2147483648	1
+5	-128
+5	NULL
+NULL	1
+NULL	NULL
+
+query
+SELECT * FROM nr EXCEPT SELECT * FROM nl ORDER BY ALL
+----
+7	7
+
+# the same on large tables with NOT DISTINCT FROM keys
+query
+SELECT count(*) FROM (
+	(SELECT p.id, r.id FROM probe p JOIN build r ON p.n IS NOT DISTINCT FROM r.n AND p.t IS NOT DISTINCT FROM r.t
+	 EXCEPT ALL
+	 SELECT p.id, r.id FROM probe p JOIN build r
+	 ON coalesce(p.n::VARCHAR, 'N') || '|' || coalesce(p.t::VARCHAR, 'N') = coalesce(r.n::VARCHAR, 'N') || '|' || coalesce(r.t::VARCHAR, 'N'))
+	UNION ALL
+	(SELECT p.id, r.id FROM probe p JOIN build r
+	 ON coalesce(p.n::VARCHAR, 'N') || '|' || coalesce(p.t::VARCHAR, 'N') = coalesce(r.n::VARCHAR, 'N') || '|' || coalesce(r.t::VARCHAR, 'N')
+	 EXCEPT ALL
+	 SELECT p.id, r.id FROM probe p JOIN build r ON p.n IS NOT DISTINCT FROM r.n AND p.t IS NOT DISTINCT FROM r.t)
+)
+----
+0
+
+query
+SELECT count(*) FROM (SELECT n, t FROM probe INTERSECT ALL SELECT n, t FROM build)
+----
+28367
+
+# an equality and a range condition: the range one is checked along the key chain
+query
+SELECT count(*) FROM (
+	(SELECT p.id, r.id FROM probe p JOIN build r ON p.n = r.n AND p.b = r.b AND p.id < r.id
+	 EXCEPT ALL
+	 SELECT p.id, r.id FROM probe p JOIN build r ON p.n::VARCHAR || '|' || p.b::VARCHAR = r.n::VARCHAR || '|' || r.b::VARCHAR AND p.id < r.id)
+	UNION ALL
+	(SELECT p.id, r.id FROM probe p JOIN build r ON p.n::VARCHAR || '|' || p.b::VARCHAR = r.n::VARCHAR || '|' || r.b::VARCHAR AND p.id < r.id
+	 EXCEPT ALL
+	 SELECT p.id, r.id FROM probe p JOIN build r ON p.n = r.n AND p.b = r.b AND p.id < r.id)
+)
+----
+0

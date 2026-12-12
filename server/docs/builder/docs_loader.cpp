@@ -158,10 +158,7 @@ named AS (
                         @striplinks@) AS summary,
          coalesce(nullif(regexp_extract(name, '^([A-Za-z_][A-Za-z0-9_]*)\(', 1), ''),
                   name) AS bare
-  FROM (SELECT *,
-               CASE WHEN headers[1] = 'Index'
-                    THEN regexp_extract(cells[1], '\]\(\.?/?([^)]*?)(?:/index)?\.mdx?\)', 1)
-                    ELSE regexp_replace(cells[1], @striplinks@) END AS name
+  FROM (SELECT *, regexp_replace(cells[1], @striplinks@) AS name
         FROM table_rows)
 ),
 fn_rows AS (

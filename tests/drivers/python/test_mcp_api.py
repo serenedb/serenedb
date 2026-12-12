@@ -215,9 +215,9 @@ def test_read_doc_heading_row(conn):
 
 
 def test_read_doc_whole_page_doc(conn):
-    text, is_error = call_tool(conn, "read_doc", {"path": "cookbook/search/autocomplete.md"})
+    text, is_error = call_tool(conn, "read_doc", {"path": "search/recipes/results/autocomplete.md"})
     assert not is_error
-    assert text.startswith("path: cookbook/search/autocomplete.md\n\n# Autocomplete\n")
+    assert text.startswith("path: search/recipes/results/autocomplete.md\n\n# Autocomplete\n")
 
 
 def test_read_doc_page_path_opens_its_title_row(conn):
@@ -449,7 +449,7 @@ def test_tools_report_a_session_that_cannot_open(conn):
         try:
             for name, arguments in (
                 ("check_sql", {"sql": "SELECT 1"}),
-                ("read_doc", {"path": "cookbook/search/autocomplete.md"}),
+                ("read_doc", {"path": "search/recipes/results/autocomplete.md"}),
             ):
                 response, body = post(
                     conn,

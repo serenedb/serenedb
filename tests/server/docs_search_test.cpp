@@ -292,7 +292,7 @@ TEST_F(DocsIndex, ResolveLinkOpensSiteUrlsAndPathsWithoutExtension) {
               Db(), "https://serenedb.com/docs/sql/functions/search/scoring")),
             "reference/sql/functions/search/scoring.md#Relevance_Scoring");
   EXPECT_EQ(path(ResolveLink(Db(), "https://serenedb.com/docs/sql/data_types")),
-            "sql/data_types/index.md#Data_Types");
+            "reference/sql/types/index.md#Data_types");
   EXPECT_EQ(path(ResolveLink(Db(), "sql/functions/search/scoring")),
             "reference/sql/functions/search/scoring.md#Relevance_Scoring");
   EXPECT_EQ(path(ResolveLink(Db(), "scoring.md")),
@@ -427,7 +427,7 @@ TEST_F(DocsIndex, ObjectsComeBackWhole) {
   EXPECT_EQ(types[0].signature, "BIGINT");
   EXPECT_FALSE(types[0].summary.empty());
   EXPECT_TRUE(types[0].aliases.contains("INT8"));
-  EXPECT_EQ(types[0].page, "sql/data_types/index.md");
+  EXPECT_EQ(types[0].page, "reference/sql/types/index.md");
   EXPECT_TRUE(types[0].path.starts_with(types[0].page));
   EXPECT_TRUE(types[0].category.empty());
 

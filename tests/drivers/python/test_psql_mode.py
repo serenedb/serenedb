@@ -1128,7 +1128,7 @@ def test_docs_index_lists_sections() -> None:
     r = _docs_shell("")
     assert r.returncode == 0, r.stderr
     assert "SereneDB documentation" in r.stdout
-    assert "sql (" in r.stdout
+    assert "search (" in r.stdout
     assert "like .docs how do I highlight matches, to search every page" in r.stdout
 
 
@@ -1186,7 +1186,7 @@ def test_docs_all_renders_every_match() -> None:
 
 
 def test_docs_all_numbers_its_listings_as_one_list() -> None:
-    heading = "Documentation under 'sql/functions/search':"
+    heading = "Documentation under 'reference/sql/functions/search':"
     listing = _docs_session(".docs --all search")
     assert listing.returncode == 0, listing.stderr
     first = re.search(r"^(\d+)\. ", listing.stdout[listing.stdout.index(heading):],
@@ -1195,14 +1195,14 @@ def test_docs_all_numbers_its_listings_as_one_list() -> None:
     r = _docs_session(".docs --all search", f".docs {first[1]}")
     assert r.returncode == 0, r.stderr
     under = r.stdout.index(heading)
-    assert "path: sql/functions/search/" in r.stdout[under:].split(f"\n{first[1]}. ")[1]
+    assert "path: reference/sql/functions/search/" in r.stdout[under:].split(f"\n{first[1]}. ")[1]
 
 
 def test_docs_a_directory_name_lists_its_pages() -> None:
-    r = _docs_shell("data_types")
+    r = _docs_shell("types")
     assert r.returncode == 0, r.stderr
-    assert "Documentation under 'sql/data_types'" in r.stdout
-    assert ".docs sql/data_types/date.md" in r.stdout
+    assert "Documentation under 'reference/sql/types'" in r.stdout
+    assert ".docs reference/sql/types/date-and-time.md" in r.stdout
 
 
 def test_docs_a_page_name_offers_every_page_of_that_name() -> None:
@@ -1257,24 +1257,24 @@ def test_docs_an_external_link_prints_its_url() -> None:
 
 
 def test_docs_a_section_lists_its_subsections() -> None:
-    r = _docs_shell("sql")
+    r = _docs_shell("reference")
     assert r.returncode == 0, r.stderr
-    assert ".docs sql/functions" in [line.strip()
+    assert ".docs reference/sql" in [line.strip()
                                      for line in r.stdout.splitlines()]
     assert ".docs reference/sql/functions/text.md" not in r.stdout
 
 
 def test_docs_a_one_page_subsection_is_listed_as_its_page() -> None:
-    r = _docs_shell("query_syntax")
+    r = _docs_shell("reference")
     assert r.returncode == 0, r.stderr
-    assert re.search(r"\d+\. Set Operations", r.stdout), r.stdout
-    assert not re.search(r"\d+\. setops/", r.stdout), r.stdout
+    assert re.search(r"\d+\. HTTP Compression", r.stdout), r.stdout
+    assert not re.search(r"\d+\. http-apis/", r.stdout), r.stdout
 
 
 def test_docs_a_one_page_section_opens_its_page() -> None:
-    r = _docs_shell("setops")
+    r = _docs_shell("http-apis")
     assert r.returncode == 0, r.stderr
-    assert re.search(r"^path:\s+sql/query_syntax/setops/index\.md#", r.stdout,
+    assert re.search(r"^path:\s+reference/http-apis/index\.md", r.stdout,
                      re.MULTILINE), r.stdout
 
 
@@ -1471,21 +1471,21 @@ def test_docs_backspace_widens_a_narrowed_menu(docs_terminal) -> None:
 
 
 def test_docs_arrows_move_through_the_menu_grid(narrow_docs_terminal) -> None:
-    out = narrow_docs_terminal.send(".docs\r", until="15. sql (")
-    assert "1. benchmarks (" in out
+    out = narrow_docs_terminal.send(".docs\r", until="8. search (")
+    assert "1. analytics (" in out
     for key, buffer in [("\x1b[B", ".docs 3"), ("\x1b[C", ".docs 4"),
                         ("\x1b[A", ".docs 2"), ("\x1b[D", ".docs 1")]:
         narrow_docs_terminal.send(key, until=buffer)
-    narrow_docs_terminal.send("\r", until="Documentation under 'benchmarks':")
+    narrow_docs_terminal.send("\r", until="Documentation under 'analytics':")
 
 
 def test_docs_contents_fit_a_narrow_terminal(narrow_docs_terminal) -> None:
-    out = narrow_docs_terminal.send(".docs\r", until="15. sql (")
+    out = narrow_docs_terminal.send(".docs\r", until="8. search (")
     assert "PAGER_USED" not in out
     lines = out.splitlines()
     start = lines.index("SereneDB documentation")
     end = next(i for i, line in enumerate(lines)
-               if line.startswith("1. benchmarks ("))
+               if line.startswith("1. analytics ("))
     assert max(len(line) for line in lines[start:end]) <= 80, lines[start:end]
 
 
@@ -1493,7 +1493,7 @@ def test_docs_hyperlinks_do_not_widen_a_page(narrow_docs_terminal) -> None:
     out = narrow_docs_terminal.send(
         ".docs reference/cli/serenedb-psql.md#serenedb_psql#Dot_and_backslash_commands\r",
         until=".docs reference/cli/serenedb-shell.md#serenedb_shell#Dot_commands")
-    assert ("\x1b]8;;https://serenedb.com/docs/clients/serened-shell"
+    assert ("\x1b]8;;https://serenedb.com/docs/reference/cli/serenedb-shell"
             "#dot-commands\x1b\\") in narrow_docs_terminal.raw
     assert "PAGER_USED" not in out
 
@@ -1504,14 +1504,14 @@ def test_docs_hyperlinks_keep_the_sites_heading_id(docs_terminal) -> None:
         "#TSQUERY_Constructors#ts_all(list)\r",
         until=".docs reference/sql/functions/search/full-text.md"
               "#Full-Text_Search_Functions#TSQUERY_Operators#a_&&_b")
-    assert ("\x1b]8;;https://serenedb.com/docs/sql/functions/search/full-text"
+    assert ("\x1b]8;;https://serenedb.com/docs/reference/sql/functions/search/full-text"
             "#a--b-and\x1b\\") in docs_terminal.raw
 
 
 def test_docs_tab_after_docs_lists_the_sections(docs_terminal) -> None:
-    out = docs_terminal.send(".docs \t", until="compatibility")
-    assert "cookbook" in out
-    assert "sql" in out
+    out = docs_terminal.send(".docs \t", until="resources")
+    assert "get-started" in out
+    assert "search" in out
 
 
 def test_docs_tab_after_kind_lists_every_kind(docs_terminal) -> None:
@@ -1527,7 +1527,7 @@ def test_docs_tab_completes_names_flags_and_paths(docs_terminal) -> None:
                              (".docs --kind setting thre",
                               ".docs --kind setting threads"),
                              (".docs --kind ty", ".docs --kind type "),
-                             (".docs sql/functions/dat",
+                             (".docs reference/sql/functions/date-f",
                               "reference/sql/functions/date-formatting.md")]:
         docs_terminal.send(f"\x15{typed}", until=typed)
         docs_terminal.send("\t", until=completed)
@@ -1664,12 +1664,12 @@ def test_docs_browses_a_section() -> None:
 
 
 def test_docs_list_flag_emits_paths() -> None:
-    r = _docs_shell("--list sql/functions/search/")
+    r = _docs_shell("--list reference/sql/functions/search/")
     assert r.returncode == 0, r.stderr
     lines = [line for line in r.stdout.splitlines() if line.strip()]
     assert lines
     for line in lines:
-        assert line.startswith("sql/functions/search/")
+        assert line.startswith("reference/sql/functions/search/")
 
 
 def test_docs_search_flag_returns_pasteable_paths() -> None:

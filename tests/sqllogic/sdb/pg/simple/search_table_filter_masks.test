@@ -1,0 +1,190 @@
+statement ok
+CREATE TABLE fm (
+  id BIGINT,
+  i8 TINYINT USING COMPRESSION uncompressed,
+  i16 SMALLINT USING COMPRESSION uncompressed,
+  i32 INTEGER USING COMPRESSION uncompressed,
+  u8 UTINYINT USING COMPRESSION uncompressed,
+  u16 USMALLINT USING COMPRESSION uncompressed,
+  u32 UINTEGER USING COMPRESSION uncompressed,
+  r BIGINT USING COMPRESSION rle,
+  ri INTEGER USING COMPRESSION rle,
+  s3 TEXT USING COMPRESSION dict_fsst,
+  s100 TEXT USING COMPRESSION dict_fsst,
+  z TEXT USING COMPRESSION dict_fsst)
+WITH (compaction_interval = 0, row_group_size = 2048);
+
+
+statement ok
+CREATE VIEW fmo AS SELECT
+  i AS id,
+  CASE WHEN i % 13 = 0 THEN NULL ELSE (i % 200 - 100)::TINYINT END AS i8,
+  ((i * 37) % 60000 - 30000)::SMALLINT AS i16,
+  ((i * 7919) % 2000000 - 1000000)::INTEGER AS i32,
+  ((i * 7) % 256)::UTINYINT AS u8,
+  ((i * 37) % 65536)::USMALLINT AS u16,
+  ((i * 2654435761) % 4294967296)::UINTEGER AS u32,
+  i // 3 AS r,
+  (i // 5)::INTEGER AS ri,
+  'v-' || (i % 3) AS s3,
+  'w-' || (i % 100) AS s100,
+  lpad((i % 500)::TEXT, 4, '0') AS z
+FROM range(20500) t(i);
+
+
+statement ok
+INSERT INTO fm SELECT * FROM fmo;
+
+
+statement ok
+SET threads = 1
+
+
+statement ok
+VACUUM (FLUSH_TABLE) fm;
+
+
+query
+SELECT column_name, string_agg(DISTINCT compression, ',' ORDER BY compression) AS compression
+FROM pragma_storage_info('fm')
+WHERE column_name IN ('u8', 'r', 'ri', 's3', 'z') AND segment_type <> 'VALIDITY'
+GROUP BY column_name ORDER BY column_name;
+----
+column_name	compression
+r	RLE
+ri	RLE
+s3	DICT_FSST
+u8	Uncompressed
+z	DICT_FSST
+
+
+query
+SELECT
+  (SELECT {'c': count(*), 's': sum(id)} FROM fm WHERE u8 < 130) =
+    (SELECT {'c': count(*), 's': sum(id)} FROM fmo WHERE u8 < 130) AS u8_lt,
+  (SELECT {'c': count(*), 's': sum(id)} FROM fm WHERE u8 <= 127) =
+    (SELECT {'c': count(*), 's': sum(id)} FROM fmo WHERE u8 <= 127) AS u8_le,
+  (SELECT {'c': count(*), 's': sum(id)} FROM fm WHERE u8 > 128) =
+    (SELECT {'c': count(*), 's': sum(id)} FROM fmo WHERE u8 > 128) AS u8_gt,
+  (SELECT {'c': count(*), 's': sum(id)} FROM fm WHERE u8 >= 250) =
+    (SELECT {'c': count(*), 's': sum(id)} FROM fmo WHERE u8 >= 250) AS u8_ge,
+  (SELECT {'c': count(*), 's': sum(id)} FROM fm WHERE u8 = 200) =
+    (SELECT {'c': count(*), 's': sum(id)} FROM fmo WHERE u8 = 200) AS u8_eq,
+  (SELECT {'c': count(*), 's': sum(id)} FROM fm WHERE u8 <> 200) =
+    (SELECT {'c': count(*), 's': sum(id)} FROM fmo WHERE u8 <> 200) AS u8_ne,
+  (SELECT {'c': count(*), 's': sum(id)} FROM fm WHERE u16 > 32768) =
+    (SELECT {'c': count(*), 's': sum(id)} FROM fmo WHERE u16 > 32768) AS u16_gt,
+  (SELECT {'c': count(*), 's': sum(id)} FROM fm WHERE u32 <= 2147483647) =
+    (SELECT {'c': count(*), 's': sum(id)} FROM fmo WHERE u32 <= 2147483647) AS u32_le;
+----
+u8_lt	u8_le	u8_gt	u8_ge	u8_eq	u8_ne	u16_gt	u32_le
+t	t	t	t	t	t	t	t
+
+
+query
+SELECT
+  (SELECT {'c': count(*), 's': sum(id)} FROM fm WHERE i8 IN (-100, 0, 42)) =
+    (SELECT {'c': count(*), 's': sum(id)} FROM fmo WHERE i8 IN (-100, 0, 42)) AS i8_in,
+  (SELECT {'c': count(*), 's': sum(id)} FROM fm WHERE i16 IN (-30000, -29963, 7000, 12345)) =
+    (SELECT {'c': count(*), 's': sum(id)} FROM fmo WHERE i16 IN (-30000, -29963, 7000, 12345)) AS i16_in,
+  (SELECT {'c': count(*), 's': sum(id)} FROM fm WHERE i32 IN (-1000000, -992081, 7919)) =
+    (SELECT {'c': count(*), 's': sum(id)} FROM fmo WHERE i32 IN (-1000000, -992081, 7919)) AS i32_in,
+  (SELECT {'c': count(*), 's': sum(id)} FROM fm WHERE u8 IN (0, 129, 255)) =
+    (SELECT {'c': count(*), 's': sum(id)} FROM fmo WHERE u8 IN (0, 129, 255)) AS u8_in,
+  (SELECT {'c': count(*), 's': sum(id)} FROM fm WHERE u16 IN (37, 40000, 65535)) =
+    (SELECT {'c': count(*), 's': sum(id)} FROM fmo WHERE u16 IN (37, 40000, 65535)) AS u16_in,
+  (SELECT {'c': count(*), 's': sum(id)} FROM fm WHERE u32 IN (0, 2654435761, 1013904226)) =
+    (SELECT {'c': count(*), 's': sum(id)} FROM fmo WHERE u32 IN (0, 2654435761, 1013904226)) AS u32_in;
+----
+i8_in	i16_in	i32_in	u8_in	u16_in	u32_in
+t	t	t	t	t	t
+
+
+query
+SELECT
+  (SELECT count(*) FROM fm WHERE i16 < -20000) = (SELECT count(*) FROM fmo WHERE i16 < -20000) AS count_i16,
+  (SELECT count(*) FROM fm WHERE u8 IN (0, 129, 255)) = (SELECT count(*) FROM fmo WHERE u8 IN (0, 129, 255)) AS count_in,
+  (SELECT count(*) FROM fm WHERE i8 >= 0) = (SELECT count(*) FROM fmo WHERE i8 >= 0) AS count_nulls,
+  (SELECT count(*) FROM fm WHERE id >= 15000) = 5500 AS count_dead_blocks,
+  (SELECT count(*) FROM fm WHERE r < 3000) = 9000 AS count_runs,
+  (SELECT count(*) FROM fm WHERE i16 + i32 > 0) = (SELECT count(*) FROM fmo WHERE i16 + i32 > 0) AS count_rows,
+  (SELECT {'c': count(*), 's': sum(id)} FROM fm WHERE i16 + i32 > 0) =
+    (SELECT {'c': count(*), 's': sum(id)} FROM fmo WHERE i16 + i32 > 0) AS scan_rows,
+  (SELECT count(*) FROM fm WHERE s100 = 'w-5') = 205 AS count_dict;
+----
+count_i16	count_in	count_nulls	count_dead_blocks	count_runs	count_rows	scan_rows	count_dict
+t	t	t	t	t	t	t	t
+
+
+query
+SELECT
+  (SELECT {'c': count(*), 's': sum(r), 'm': max(r)} FROM fm WHERE r % 7 = 0) =
+    (SELECT {'c': count(*), 's': sum(r), 'm': max(r)} FROM fmo WHERE r % 7 = 0) AS runs_long,
+  (SELECT {'c': count(*), 's': sum(ri), 'm': min(ri)} FROM fm WHERE ri >= 2000) =
+    (SELECT {'c': count(*), 's': sum(ri), 'm': min(ri)} FROM fmo WHERE ri >= 2000) AS runs_int,
+  (SELECT {'s': sum(r), 'i': sum(ri)} FROM fm) = (SELECT {'s': sum(r), 'i': sum(ri)} FROM fmo) AS runs_all;
+----
+runs_long	runs_int	runs_all
+t	t	t
+
+
+query
+SELECT
+  (SELECT {'c': count(*), 's': sum(id)} FROM fm WHERE s3 = 'v-1') =
+    (SELECT {'c': count(*), 's': sum(id)} FROM fmo WHERE s3 = 'v-1') AS dict_third,
+  (SELECT {'c': count(*), 's': sum(id)} FROM fm WHERE s100 = 'w-5') =
+    (SELECT {'c': count(*), 's': sum(id)} FROM fmo WHERE s100 = 'w-5') AS dict_rare,
+  (SELECT {'c': count(*), 's': sum(id)} FROM fm WHERE s100 <> 'w-5') =
+    (SELECT {'c': count(*), 's': sum(id)} FROM fmo WHERE s100 <> 'w-5') AS dict_most,
+  (SELECT {'c': count(*), 's': sum(id)} FROM fm WHERE z BETWEEN '0100' AND '0199') =
+    (SELECT {'c': count(*), 's': sum(id)} FROM fmo WHERE z BETWEEN '0100' AND '0199') AS dict_range,
+  (SELECT {'c': count(*), 's': sum(id)} FROM fm WHERE z BETWEEN '0100' AND '0102') =
+    (SELECT {'c': count(*), 's': sum(id)} FROM fmo WHERE z BETWEEN '0100' AND '0102') AS dict_narrow_range;
+----
+dict_third	dict_rare	dict_most	dict_range	dict_narrow_range
+t	t	t	t	t
+
+
+statement ok
+DELETE FROM fm WHERE id % 97 = 0;
+
+
+query
+SELECT
+  (SELECT count(*) FROM fm WHERE i16 < -20000) =
+    (SELECT count(*) FROM fmo WHERE i16 < -20000 AND id % 97 <> 0) AS count_deleted,
+  (SELECT count(*) FROM fm WHERE s3 = 'v-1') =
+    (SELECT count(*) FROM fmo WHERE s3 = 'v-1' AND id % 97 <> 0) AS count_deleted_dict,
+  (SELECT {'c': count(*), 's': sum(id)} FROM fm WHERE u16 >= 65000) =
+    (SELECT {'c': count(*), 's': sum(id)} FROM fmo WHERE u16 >= 65000 AND id % 97 <> 0) AS deleted_rows;
+----
+count_deleted	count_deleted_dict	deleted_rows
+t	t	t
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY fm_words AS
+    split_text() | normalize_tokens('en_US.UTF-8', accent := false)
+    WITH (frequency, position, norm)
+
+
+statement ok
+CREATE TABLE fmd (id INTEGER PRIMARY KEY, body VARCHAR, val INTEGER)
+
+
+statement ok
+CREATE INDEX fmd_idx ON fmd USING inverted(body fm_words) INCLUDE (id, val)
+
+
+statement ok
+INSERT INTO fmd SELECT i, 'w' || (i % 7) || ' pad', (i * 37) % 1000 FROM range(20500) t(i)
+
+
+query
+SELECT
+  (SELECT count(*) FROM fmd_idx WHERE val >= 990) = (SELECT count(*) FROM fmd WHERE val >= 990) AS count_index,
+  (SELECT count(*) FROM fmd_idx WHERE body @@ ts_phrase('w3') AND val >= 900) =
+    (SELECT count(*) FROM fmd WHERE id % 7 = 3 AND val >= 900) AS count_index_term;
+----
+count_index	count_index_term
+t	t

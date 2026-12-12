@@ -76,7 +76,7 @@ A view reads the files each time a query uses it, so files added to the bucket l
 
 <SqlLogicTest id="data/object-storage/index_s3/view" />
 
-To search the files with an index, without loading them into a table, see [Indexing external data](../../sql/indexes/inverted/external-data.md).
+To search the files with an index, without loading them into a table, see [Indexing external data](../../search/files-and-data-lakes.md).
 
 ## Write files
 

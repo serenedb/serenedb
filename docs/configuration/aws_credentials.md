@@ -16,10 +16,10 @@ SereneDB can read and write AWS resources — files in S3, and Iceberg tables in
 | Production                                                          | [Access keys](#access-keys) of a dedicated least-privilege IAM identity |
 | A server running on AWS: EC2, EKS, ECS                              | [The server's own credentials](#the-servers-own-credentials) |
 | Temporary credentials from STS / an assumed role                   | [Session tokens](#session-tokens)                           |
-| S3-compatible stores (MinIO, Cloudflare R2, Tigris, ...)           | [Custom endpoints](#s3-compatible-stores), or the dedicated [`r2` secret type](../cookbook/network_cloud_storage/cloudflare_r2_import.md) |
+| S3-compatible stores (MinIO, Cloudflare R2, Tigris, ...)           | [Custom endpoints](#s3-compatible-stores), or the dedicated [`r2` secret type](../data/object-storage/index.md#cloudflare-r2) |
 
 <DocCallout type="attention">
-    <code>PROVIDER credential_chain</code> is not available for <code>s3</code> secrets: creating such a secret fails with <em>Secret provider "credential_chain" for type "s3" does not exist in SereneDB</em>. Configure explicit keys as shown below, or rely on <a href="#the-servers-own-credentials">the server's own credentials</a>.
+    <code>PROVIDER credential_chain</code> is not available for <code>s3</code> secrets: creating such a secret fails with <em>Secret provider "credential_chain" not found for type "s3"</em>. Configure explicit keys as shown below, or rely on <a href="#the-servers-own-credentials">the server's own credentials</a>.
 </DocCallout>
 
 ## The server's own credentials
@@ -32,6 +32,8 @@ Wherever neither a secret nor the `s3_access_key_id` and `s3_secret_access_key` 
 4. The EC2 instance metadata service at `AWS_EC2_METADATA_SERVICE_ENDPOINT`, `http://169.254.169.254` by default, unless `AWS_EC2_METADATA_DISABLED` is `true`. Until it gives credentials, requests go unsigned, and the server asks it again 10 seconds after it last failed to answer, then twice as long after each failure, up to five minutes.
 
 Credentials that expire are fetched again five minutes before they do, so a server keeps working on them for as long as it runs, background work included. A fetch that fails is tried again 10 seconds after it ends; until then, requests use the credentials the server has while they last, and fail with the error of the fetch after that. Setting `s3_access_key_id` or `s3_secret_access_key`, even to an empty string, or turning `enable_global_s3_configuration` off, stops the server from using them. The keys are not settings, so `current_setting('s3_access_key_id')` does not show them.
+
+Every role that may read or write server files reads and writes `s3://` paths with these credentials: superusers and the members of `pg_read_server_files` and `pg_write_server_files`. `SET GLOBAL enable_global_s3_configuration = off` stops this in every session until a [restart](../reference/settings.md#change-a-setting).
 
 The environment also gives the defaults of the region (`AWS_REGION` or `AWS_DEFAULT_REGION`) and, for S3-compatible stores, of the endpoint (`SDB_S3_ENDPOINT`), of TLS (`SDB_S3_USE_SSL`) and of the URL style (`SDB_S3_URL_STYLE`). A [server directory on an object store](../releases/storage-compatibility.md#server-directory) is read with these credentials, since the server needs them before it reads its secrets.
 
@@ -77,7 +79,7 @@ The same `S3` secret type speaks to any S3-compatible service — point it at th
 
 <SqlLogicTest id="configuration/aws_credentials/example_compatible" />
 
-Cookbooks with service-specific settings: [Cloudflare R2](../cookbook/network_cloud_storage/cloudflare_r2_import.md), [Tigris](../cookbook/network_cloud_storage/tigris_import.md), [Fastly](../cookbook/network_cloud_storage/fastly_object_storage_import.md).
+Service-specific settings: [Cloudflare R2](../data/object-storage/index.md#cloudflare-r2), [Tigris](../data/object-storage/index.md#tigris), [Fastly](../data/object-storage/index.md#fastly-object-storage).
 
 ## Scoping secrets to paths
 
@@ -110,4 +112,4 @@ CREATE SECRET (TYPE s3, KEY_ID :'key_id', SECRET :'secret', REGION 'us-east-1');
 
 ## Putting a credential to work
 
-To attach an S3 Tables or Glue Iceberg catalog with the secret, see [Iceberg catalog authentication](./iceberg_authentication.md#aws-sigv4-s3-tables-and-glue). To read and write plain files, see [S3 Import](../cookbook/network_cloud_storage/s3_import.md), [S3 Export](../cookbook/network_cloud_storage/s3_export.md), and [S3 Iceberg Import](../cookbook/network_cloud_storage/s3_iceberg_import.md).
+To attach an S3 Tables or Glue Iceberg catalog with the secret, see [Iceberg catalog authentication](./iceberg_authentication.md#aws-sigv4-s3-tables-and-glue). To read and write plain files, see [S3 and S3-compatible storage](../data/object-storage/index.md). For Iceberg tables, see [S3 Iceberg Import](../cookbook/network_cloud_storage/s3_iceberg_import.md).

@@ -32,10 +32,11 @@ A lambda parameter may appear any number of times. Nothing else is in scope, so 
 - `"$1" is not available in an SQL stage` — any placeholder, positional or named; `column "input" is not available in an SQL stage` — a reference to `input`. The value is the implicit first argument of a call or the parameter of a lambda.
 - `a lambda stage "<lambda>" does not use its parameter` — the body does not read the value; `keyword()` keeps the value as it is.
 - `sql: subqueries are not allowed` — a `SELECT` inside the expression.
-- `unknown stage "<name>"` — a call at a stage position whose name is neither a template nor a function of any catalog. The hint suggests the nearest template name when there is one, and points a call on a stored dictionary's name at the bare-name form.
+- `unknown stage "<name>"` — a call at a stage position whose name is neither a template nor a function of any catalog. The hint suggests the nearest template name when there is one.
+- `text search dictionary "<name>" takes no arguments` — a call on a stored dictionary's name. Write the name without parentheses.
 - `sql: function "<name>": only built-in functions are allowed` — the function is qualified with a database or with a schema other than `pg_catalog`, or its name is not a built-in scalar function, macro or aggregate. An unqualified name is resolved among the built-in functions only, which is why a user-defined function is rejected whether it is qualified or not.
 - `sql: text-search function "<name>" is not allowed in a sql tokenizer expression (it would recurse into the tokenizer)` — any function whose name starts with `ts_`, anywhere in the expression, since calling one would re-enter the tokenizer.
-- `sql: volatile expressions are not allowed` — `random()::VARCHAR` and the like. The same value has to produce the same tokens every time.
+- `sql: functions in the expression must be immutable` — `random()`, `now()` and the like. The same value has to produce the same tokens every time.
 - `sql: <message>` — any other expression SQL refuses here: an unknown column, a call whose argument types no overload of the function accepts, an aggregate, a window function. The expression follows the rules of a `CHECK` constraint, so some of these messages mention check constraints.
 
 The template supports the `FREQUENCY`, `POSITION` and `NORM` [feature flags](./index.md#feature-flags). `OFFSET` is rejected with `Unsupported index features are specified: offset`, because an expression result carries no offsets back into the source value; a [`pipeline`](./pipeline/index.md) that contains a `sql` step loses offsets for the same reason.
@@ -58,8 +59,6 @@ Positions are dense: with `POSITION` enabled the tokens of a value are numbered 
 | `ab` | `(lambda x: x::BLOB)` | one `BLOB` token holding the two bytes of `ab` |
 | `abc` | `(lambda x: [length(x), length(x) * 2])` | `3`, `6` |
 | `from 10.0.0.1 to 2001:DB8:0:0::1` | `(lambda x: TRY_CAST(string_split(x, ' ') AS INET[]))` | `10.0.0.1/32`, `2001:db8::1/128` |
-
-The expressions above are written as they read; inside the statement each single quote is doubled.
 
 A `NULL` result rejects the value, which then contributes no tokens at all; `ts_lexize` and the tokenizer functions return `NULL` for a rejected value, while a value that is accepted but produces no tokens returns an empty array. A `NULL` element inside a list is dropped on its own and the surrounding elements are still emitted. An empty list accepts the value and produces no tokens. `NULL` rows never reach the expression. Watch for `NULL` constants in null-propagating functions: `(lambda x: replace(x, NULL, 'x'))` is `NULL` for every value, so every value is rejected.
 
@@ -95,13 +94,13 @@ A `sql` first step splits and lowercases, then a [`remove_stopwords`](../../func
 
 <SqlLogicTest id="sql/statements/create_text_search_dictionary/sql/example_003" />
 
-### Expression form
+<a id="expression-form"></a>
 
-The same two dictionaries written as expressions, with the SQL inline:
+### Calls in place of a lambda
+
+`lower` and `string_split` take the value as their first argument, so the same pipeline needs no lambda. Each call is a step of its own:
 
 <SqlLogicTest id="sql/statements/create_text_search_dictionary/sql/example_004" />
-
-<SqlLogicTest id="sql/statements/create_text_search_dictionary/sql/example_005" />
 
 ### Values of other types
 

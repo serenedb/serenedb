@@ -59,6 +59,8 @@ This will produce `NULL` values whenever the first evaluation of the `CASE WHEN`
 
 <SqlLogicTest id="sql/query_syntax/filter/index/example_007" />
 
+[Count and sum rows by condition](../../expressions/case/index.md#count-and-sum-rows-by-condition) shows the same with `CASE`.
+
 ## Aggregate Function Syntax (Including `FILTER` Clause)
 
 <RailroadDiagram source={RailroadSource} production="rrdiagram" />

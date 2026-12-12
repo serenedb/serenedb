@@ -1,301 +1,280 @@
-# DOCS_TEST: example_001
+control substitution on
+
+# DOCS_TEST: history
 
 # DOCS_TEST_BODY
 
 statement ok
-CREATE TABLE IF NOT EXISTS incoming_employees (
-    employee_id     INTEGER,
-    employee_name   VARCHAR,
-    department       VARCHAR,
-    office    VARCHAR,
-    begin_date  DATE,
-    end_date    DATE,
-    is_current  BOOLEAN
+CREATE TABLE employee_history (
+    employee_id INTEGER,
+    name TEXT,
+    department TEXT,
+    office TEXT,
+    valid_from DATE,
+    valid_to DATE,
+    is_current BOOLEAN GENERATED ALWAYS AS (valid_to IS NULL),
+    PRIMARY KEY (employee_id, valid_from)
 );
 
 statement ok
-INSERT INTO incoming_employees VALUES
-    (101, 'Alice',   'Sales',       'Office B',      DATE '2025-11-25', NULL, true),
-    (102, 'Bob',    'Engineering',         'Office A',      DATE '2025-11-25', NULL, true),
-    (104, 'Dave',     'Support',       'Office C',      DATE '2025-11-25', NULL, true),
-    (105, 'Erin',    'Marketing', 'Remote',   DATE '2025-11-25', NULL, true);
+INSERT INTO employee_history (employee_id, name, department, office, valid_from) VALUES
+    (101, 'Alice', 'Sales', 'Office A', DATE '2026-03-01'),
+    (102, 'Bob', 'Engineering', 'Office A', DATE '2026-03-01'),
+    (103, 'Carol', 'Finance', 'Office B', DATE '2026-03-01'),
+    (105, 'Erin', 'Marketing', NULL, DATE '2026-03-01');
 
-
-# DOCS_TEST: example_002
+# DOCS_TEST: today
 
 # DOCS_TEST_BODY
 
 statement ok
-CREATE TABLE IF NOT EXISTS master_employees (
-    record_id   INTEGER PRIMARY KEY,
-    employee_id     INTEGER NOT NULL,
-    employee_name   VARCHAR,
-    department       VARCHAR,
-    office    VARCHAR,
-    begin_date  DATE NOT NULL,
-    end_date    DATE,
-    is_current  BOOLEAN NOT NULL DEFAULT true
+CREATE TABLE employees_today (
+    employee_id INTEGER PRIMARY KEY,
+    name TEXT,
+    department TEXT,
+    office TEXT
 );
 
 statement ok
-CREATE SEQUENCE IF NOT EXISTS employee_record_seq START 1;
+INSERT INTO employees_today VALUES
+    (101, 'Alice', 'Sales', 'Office B'),
+    (102, 'Bob', 'Engineering', 'Office A'),
+    (104, 'Dave', 'Support', 'Office C'),
+    (105, 'Erin', 'Marketing', 'Remote');
 
-statement ok
-INSERT INTO master_employees VALUES
-    (nextval('employee_record_seq'), 101, 'Alice', 'Sales',       'Office A', DATE '2025-11-24', NULL, true),
-    (nextval('employee_record_seq'), 102, 'Bob',  'Engineering',         'Office A', DATE '2025-11-24', NULL, true),
-    (nextval('employee_record_seq'), 103, 'Carol', 'Finance',         'Office B', DATE '2025-11-24', NULL, true),
-    (nextval('employee_record_seq'), 105, 'Erin',  'Marketing', 'Office A', DATE '2025-11-24', NULL, true);
-
-
-# DOCS_TEST: example_003
+# DOCS_TEST: close_versions
 
 # DOCS_TEST_BODY
 
 statement ok
-MERGE INTO master_employees AS target
-USING incoming_employees AS source
-ON target.employee_id = source.employee_id AND target.is_current = true
-WHEN MATCHED AND (
-       target.employee_name <> source.employee_name OR
-       target.department     <> source.department     OR
-       target.office  <> source.office
-) THEN UPDATE SET
-    end_date    = DATE '2025-11-24',
-    is_current  = false
-WHEN NOT MATCHED BY SOURCE AND target.is_current = true THEN UPDATE SET
-    end_date    = DATE '2025-11-24',
-    is_current  = false
-WHEN NOT MATCHED BY TARGET THEN INSERT (
-    record_id, employee_id, employee_name, department, office,
-    begin_date, end_date, is_current
-) VALUES (
-    nextval('employee_record_seq'),
-    source.employee_id, source.employee_name, source.department, source.office,
-    source.begin_date, source.end_date, source.is_current
-)
-RETURNING merge_action, *;
+BEGIN;
 
-
-# DOCS_TEST: example_004
-
-# DOCS_TEST_BODY
-
-statement ok
-INSERT INTO master_employees (
-    record_id, employee_id, employee_name, department, office,
-    begin_date, end_date, is_current
-)
-SELECT
-    nextval('employee_record_seq'),
-    source.employee_id,
-    source.employee_name,
-    source.department,
-    source.office,
-    DATE '2025-11-25' AS begin_date,
-    NULL AS end_date,
-    true AS is_current
-FROM incoming_employees AS source
-INNER JOIN master_employees AS target
-    ON source.employee_id = target.employee_id
-WHERE target.is_current = false
-  AND target.end_date = DATE '2025-11-24';
-
-
-# DOCS_TEST: example_005
-
-# DOCS_TEST_BODY
-
-query
-SELECT
-    record_id,
-    employee_id,
-    employee_name,
-    department,
-    office,
-    CAST(begin_date AS VARCHAR) AS begin_date,
-    COALESCE(CAST(end_date AS VARCHAR), 'NULL') AS end_date,
-    CAST(is_current AS VARCHAR) AS is_current
-FROM master_employees
-ORDER BY employee_id, begin_date DESC;
+query rowsort
+MERGE INTO employee_history AS history
+USING employees_today AS today
+ON history.employee_id = today.employee_id AND history.is_current
+WHEN MATCHED AND (history.name, history.department, history.office)
+    IS DISTINCT FROM (today.name, today.department, today.office)
+    THEN UPDATE SET valid_to = DATE '2026-04-01'
+WHEN NOT MATCHED BY SOURCE AND history.is_current
+    THEN UPDATE SET valid_to = DATE '2026-04-01'
+RETURNING merge_action, employee_id, name, office, valid_to;
 ----
-record_id	employee_id	employee_name	department	office	begin_date	end_date	is_current
-10	101	Alice	Sales	Office B	2025-11-25	NULL	true
-1	101	Alice	Sales	Office A	2025-11-24	2025-11-24	false
-2	102	Bob	Engineering	Office A	2025-11-24	NULL	true
-3	103	Carol	Finance	Office B	2025-11-24	2025-11-24	false
-9	104	Dave	Support	Office C	2025-11-25	NULL	true
-11	105	Erin	Marketing	Remote	2025-11-25	NULL	true
-4	105	Erin	Marketing	Office A	2025-11-24	2025-11-24	false
+merge_action	employee_id	name	office	valid_to
+UPDATE	101	Alice	Office A	2026-04-01
+UPDATE	103	Carol	Office B	2026-04-01
+UPDATE	105	Erin	NULL	2026-04-01
+
+# DOCS_TEST: add_versions
+
+# DOCS_TEST_BODY
+
+query rowsort
+INSERT INTO employee_history (employee_id, name, department, office, valid_from)
+SELECT employee_id, name, department, office, DATE '2026-04-01'
+FROM employees_today AS today
+WHERE NOT EXISTS (
+    SELECT 1
+    FROM employee_history AS history
+    WHERE history.employee_id = today.employee_id
+      AND history.is_current
+)
+RETURNING employee_id, name, office, valid_from;
+----
+employee_id	name	office	valid_from
+101	Alice	Office B	2026-04-01
+104	Dave	Office C	2026-04-01
+105	Erin	Remote	2026-04-01
+
+statement ok
+COMMIT;
+
+# DOCS_TEST: whole_history
+
+# DOCS_TEST_BODY
 
 query
-SELECT
-    record_id,
-    employee_id,
-    employee_name,
-    department,
-    office,
-    CAST(begin_date AS VARCHAR) AS begin_date,
-    COALESCE(CAST(end_date AS VARCHAR), 'NULL') AS end_date,
-    CAST(is_current AS VARCHAR) AS is_current
-FROM master_employees
-WHERE is_current = true
+SELECT employee_id, name, department, office, valid_from, valid_to, is_current
+FROM employee_history
+ORDER BY employee_id, valid_from;
+----
+employee_id	name	department	office	valid_from	valid_to	is_current
+101	Alice	Sales	Office A	2026-03-01	2026-04-01	f
+101	Alice	Sales	Office B	2026-04-01	NULL	t
+102	Bob	Engineering	Office A	2026-03-01	NULL	t
+103	Carol	Finance	Office B	2026-03-01	2026-04-01	f
+104	Dave	Support	Office C	2026-04-01	NULL	t
+105	Erin	Marketing	NULL	2026-03-01	2026-04-01	f
+105	Erin	Marketing	Remote	2026-04-01	NULL	t
+
+# DOCS_TEST: current
+
+# DOCS_TEST_BODY
+
+query
+SELECT employee_id, name, department, office
+FROM employee_history
+WHERE is_current
 ORDER BY employee_id;
 ----
-record_id	employee_id	employee_name	department	office	begin_date	end_date	is_current
-10	101	Alice	Sales	Office B	2025-11-25	NULL	true
-2	102	Bob	Engineering	Office A	2025-11-24	NULL	true
-9	104	Dave	Support	Office C	2025-11-25	NULL	true
-11	105	Erin	Marketing	Remote	2025-11-25	NULL	true
+employee_id	name	department	office
+101	Alice	Sales	Office B
+102	Bob	Engineering	Office A
+104	Dave	Support	Office C
+105	Erin	Marketing	Remote
 
-query
-SELECT
-    record_id,
-    employee_id,
-    employee_name,
-    department,
-    office,
-    CAST(begin_date AS VARCHAR) AS begin_date,
-    COALESCE(CAST(end_date AS VARCHAR), 'NULL') AS end_date,
-    CAST(is_current AS VARCHAR) AS is_current
-FROM master_employees
-WHERE is_current = false
-ORDER BY employee_id, begin_date DESC;
-----
-record_id	employee_id	employee_name	department	office	begin_date	end_date	is_current
-1	101	Alice	Sales	Office A	2025-11-24	2025-11-24	false
-3	103	Carol	Finance	Office B	2025-11-24	2025-11-24	false
-4	105	Erin	Marketing	Office A	2025-11-24	2025-11-24	false
-
-# DOCS_TEST: example_006
-
-statement ok
-DROP TABLE IF EXISTS master_employees;
-
-statement ok
-CREATE TABLE master_employees (
-    record_id   INTEGER PRIMARY KEY,
-    employee_id     INTEGER NOT NULL,
-    employee_name   VARCHAR,
-    department       VARCHAR,
-    office    VARCHAR,
-    begin_date  DATE NOT NULL,
-    end_date    DATE,
-    is_current  BOOLEAN NOT NULL DEFAULT true
-);
-
-statement ok
-INSERT INTO master_employees VALUES
-    (1, 101, 'Alice', 'Sales', 'Office A', DATE '2025-11-24', DATE '2025-11-25', false),
-    (10, 101, 'Alice', 'Sales', 'Office B', DATE '2025-11-26', NULL, true);
-
-# DOCS_TEST_RAW
-#| SELECT * FROM master_employees WHERE employee_name = 'Alice' AND is_current = false;
+# DOCS_TEST: one_employee
 
 # DOCS_TEST_BODY
 
 query
-SELECT
-    record_id,
-    employee_id,
-    employee_name,
-    department,
-    office,
-    CAST(begin_date AS VARCHAR) AS begin_date,
-    COALESCE(CAST(end_date AS VARCHAR), 'NULL') AS end_date,
-    CAST(is_current AS VARCHAR) AS is_current
-FROM master_employees
-WHERE employee_name = 'Alice'
-  AND is_current = false;
+SELECT office, valid_from, valid_to
+FROM employee_history
+WHERE name = 'Alice'
+ORDER BY valid_from;
 ----
-record_id	employee_id	employee_name	department	office	begin_date	end_date	is_current
-1	101	Alice	Sales	Office A	2025-11-24	2025-11-25	false
+office	valid_from	valid_to
+Office A	2026-03-01	2026-04-01
+Office B	2026-04-01	NULL
 
-# DOCS_TEST: example_007
-
-statement ok
-DROP TABLE IF EXISTS master_employees;
-
-statement ok
-CREATE TABLE master_employees (
-    record_id   INTEGER PRIMARY KEY,
-    employee_id     INTEGER NOT NULL,
-    employee_name   VARCHAR,
-    department       VARCHAR,
-    office    VARCHAR,
-    begin_date  DATE NOT NULL,
-    end_date    DATE,
-    is_current  BOOLEAN NOT NULL DEFAULT true
-);
-
-statement ok
-INSERT INTO master_employees VALUES
-    (1, 101, 'Alice', 'Sales', 'Office A', DATE '2025-11-24', DATE '2025-11-25', false),
-    (10, 101, 'Alice', 'Sales', 'Office B', DATE '2025-11-26', NULL, true);
-
-# DOCS_TEST_RAW
-#| SELECT * FROM master_employees WHERE employee_name = 'Alice' AND is_current = true;
+# DOCS_TEST: on_a_day
 
 # DOCS_TEST_BODY
 
 query
-SELECT
-    record_id,
-    employee_id,
-    employee_name,
-    department,
-    office,
-    CAST(begin_date AS VARCHAR) AS begin_date,
-    COALESCE(CAST(end_date AS VARCHAR), 'NULL') AS end_date,
-    CAST(is_current AS VARCHAR) AS is_current
-FROM master_employees
-WHERE employee_name = 'Alice'
-  AND is_current = true;
+SELECT employee_id, name, office
+FROM employee_history
+WHERE valid_from <= DATE '2026-03-15'
+  AND (valid_to > DATE '2026-03-15' OR valid_to IS NULL)
+ORDER BY employee_id;
 ----
-record_id	employee_id	employee_name	department	office	begin_date	end_date	is_current
-10	101	Alice	Sales	Office B	2025-11-26	NULL	true
+employee_id	name	office
+101	Alice	Office A
+102	Bob	Office A
+103	Carol	Office B
+105	Erin	NULL
 
-# DOCS_TEST: example_008
-
-statement ok
-DROP TABLE IF EXISTS master_employees;
-
-statement ok
-CREATE TABLE master_employees (
-    record_id   INTEGER PRIMARY KEY,
-    employee_id     INTEGER NOT NULL,
-    employee_name   VARCHAR,
-    department       VARCHAR,
-    office    VARCHAR,
-    begin_date  DATE NOT NULL,
-    end_date    DATE,
-    is_current  BOOLEAN NOT NULL DEFAULT true
-);
-
-statement ok
-INSERT INTO master_employees VALUES
-    (1, 101, 'Alice', 'Sales', 'Office A', DATE '2025-11-24', DATE '2025-11-25', false),
-    (10, 101, 'Alice', 'Sales', 'Office B', DATE '2025-11-26', NULL, true);
-
-# DOCS_TEST_RAW
-#| SELECT * FROM master_employees WHERE employee_name = 'Alice';
-
-# DOCS_TEST_BODY
+# DOCS_TEST: second_run_changes_nothing
 
 query
-SELECT
-    record_id,
-    employee_id,
-    employee_name,
-    department,
-    office,
-    CAST(begin_date AS VARCHAR) AS begin_date,
-    COALESCE(CAST(end_date AS VARCHAR), 'NULL') AS end_date,
-    CAST(is_current AS VARCHAR) AS is_current
-FROM master_employees
-WHERE employee_name = 'Alice'
-ORDER BY record_id;
+MERGE INTO employee_history AS history
+USING employees_today AS today
+ON history.employee_id = today.employee_id AND history.is_current
+WHEN MATCHED AND (history.name, history.department, history.office)
+    IS DISTINCT FROM (today.name, today.department, today.office)
+    THEN UPDATE SET valid_to = DATE '2026-04-01'
+WHEN NOT MATCHED BY SOURCE AND history.is_current
+    THEN UPDATE SET valid_to = DATE '2026-04-01'
+RETURNING merge_action, employee_id, name, office, valid_to;
 ----
-record_id	employee_id	employee_name	department	office	begin_date	end_date	is_current
-1	101	Alice	Sales	Office A	2025-11-24	2025-11-25	false
-10	101	Alice	Sales	Office B	2025-11-26	NULL	true
+merge_action	employee_id	name	office	valid_to
+
+query
+INSERT INTO employee_history (employee_id, name, department, office, valid_from)
+SELECT employee_id, name, department, office, DATE '2026-04-01'
+FROM employees_today AS today
+WHERE NOT EXISTS (
+    SELECT 1
+    FROM employee_history AS history
+    WHERE history.employee_id = today.employee_id
+      AND history.is_current
+)
+RETURNING employee_id, name, office, valid_from;
+----
+employee_id	name	office	valid_from
+
+# DOCS_TEST: file_as_source
+
+statement ok
+COPY employees_today TO '${__TEST_DIR__}/employees.csv' (HEADER);
+
+query
+MERGE INTO employee_history AS history
+USING '${__TEST_DIR__}/employees.csv' AS today
+ON history.employee_id = today.employee_id AND history.is_current
+WHEN MATCHED AND history.office IS DISTINCT FROM today.office
+    THEN UPDATE SET valid_to = DATE '2026-05-01'
+RETURNING merge_action, employee_id;
+----
+merge_action	employee_id
+
+# DOCS_TEST: duplicate_source_rows
+
+statement error
+MERGE INTO employee_history AS history
+USING (VALUES (101, 'Office C'), (101, 'Office D')) AS today(employee_id, office)
+ON history.employee_id = today.employee_id AND history.is_current
+WHEN MATCHED THEN UPDATE SET office = today.office;
+----
+db error: ERROR: MERGE INTO command cannot affect the same target row more than once. A target row matched more than one source row; ensure the source rows are deduplicated or the ON condition is unique.
+
+
+query
+SELECT DISTINCT ON (employee_id) employee_id, office
+FROM (VALUES (101, 'Office C', 1), (101, 'Office D', 2)) AS changes(employee_id, office, seq)
+ORDER BY employee_id, seq DESC;
+----
+employee_id	office
+101	Office D
+
+# DOCS_TEST: variations
+
+statement ok
+CREATE TABLE stock (item TEXT, quantity INTEGER);
+
+statement ok
+INSERT INTO stock VALUES ('lamp', 4), ('chair', 2);
+
+statement ok
+CREATE TABLE delivery (item TEXT, quantity INTEGER);
+
+statement ok
+INSERT INTO delivery VALUES ('lamp', 10), ('desk', 1);
+
+statement ok
+BEGIN;
+
+query rowsort
+MERGE INTO stock
+USING delivery
+ON stock.item = delivery.item
+WHEN MATCHED THEN UPDATE
+WHEN NOT MATCHED THEN INSERT
+RETURNING merge_action, *;
+----
+merge_action	item	quantity
+INSERT	desk	1
+UPDATE	lamp	10
+
+statement ok
+ROLLBACK;
+
+statement ok
+BEGIN;
+
+query rowsort
+MERGE INTO stock
+USING delivery
+ON stock.item = delivery.item
+WHEN MATCHED THEN UPDATE
+WHEN NOT MATCHED THEN INSERT
+WHEN NOT MATCHED BY SOURCE THEN DELETE
+RETURNING merge_action, *;
+----
+merge_action	item	quantity
+DELETE	chair	2
+INSERT	desk	1
+UPDATE	lamp	10
+
+statement ok
+ROLLBACK;
+
+query rowsort
+MERGE INTO stock
+USING delivery
+ON stock.item = delivery.item
+WHEN NOT MATCHED THEN INSERT
+RETURNING merge_action, *;
+----
+merge_action	item	quantity
+INSERT	desk	1

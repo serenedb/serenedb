@@ -9,9 +9,7 @@ import RailroadSource from './diagram.js';
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-The `DELETE` statement removes rows from the table identified by the table-name.
-If the `WHERE` clause is not present, all records in the table are deleted.
-If a `WHERE` clause is supplied, then only those rows for which the `WHERE` clause results in true are deleted. Rows for which the expression is false or `NULL` are retained.
+The `DELETE` statement removes rows from the table identified by the table-name. If the `WHERE` clause is not present, all records in the table are deleted. If a `WHERE` clause is supplied, then only those rows for which the `WHERE` clause results in true are deleted. Rows for which the expression is false or `NULL` are retained.
 
 ## Examples
 
@@ -63,4 +61,4 @@ PostgreSQL makes `TRUNCATE` wait for the transactions that are writing to the ta
 
 ## Limitations on Reclaiming Memory and Disk Space
 
-Running `DELETE` does not reclaim space at once: a deleted row stays in its segment until compaction rewrites that segment. [Background compaction](../../indexes/inverted/maintenance.md#background-compaction) drops deleted rows as it merges segments, and [`VACUUM (COMPACT_TABLE)`](../../statements/vacuum/index.md) rewrites a table's segments without them at once. In an attached DuckDB database file, space is reclaimed by a `CHECKPOINT`.
+Running `DELETE` does not reclaim space at once: a deleted row stays in its segment until compaction rewrites that segment. [Background compaction](../../indexes/inverted/maintenance.md#background-compaction) drops deleted rows as it merges segments, and [`VACUUM (COMPACT_TABLE)`](../../statements/vacuum/index.md) rewrites a table's segments without them at once.

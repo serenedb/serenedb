@@ -77,8 +77,7 @@ Use the `FROM`-first syntax with `WHERE` clause and aggregation:
 
 ### Table Functions
 
-Some functions in SereneDB return entire tables rather than individual values. These functions are accordingly called _table functions_ and can be used with a `FROM` clause like regular table references.
-Examples include [`read_csv`](../../../data_import_and_export/csv/overview.md#csv-functions), [`read_parquet`](../../../data_import_and_export/parquet/overview.md#read_parquet-function), [`range`](../../functions/list.md#rangestart-stop-step), [`generate_series`](../../functions/list.md#generate_seriesstart-stop-step), [`repeat`](../../functions/utility.md#repeat_rowvarargs-num_rows), [`unnest`](../../query_syntax/unnest.md), and [`glob`](../../functions/utility.md#globsearch_path) (note that some of the examples here can be used as both scalar and table functions).
+Some functions in SereneDB return entire tables rather than individual values. These functions are accordingly called _table functions_ and can be used with a `FROM` clause like regular table references. Examples include [`read_csv`](../../../data_import_and_export/csv/overview.md#csv-functions), [`read_parquet`](../../../data/formats/parquet.md#read_parquet-function), [`range`](../../functions/list.md#rangestart-stop-step), [`generate_series`](../../functions/list.md#generate_seriesstart-stop-step), [`repeat`](../../functions/utility.md#repeat_rowvarargs-num_rows), [`unnest`](../../query_syntax/unnest.md), and [`glob`](../../functions/utility.md#globsearch_path) (note that some of the examples here can be used as both scalar and table functions).
 
 For example,
 
@@ -95,7 +94,7 @@ All table functions support a `WITH ORDINALITY` suffix, which extends the return
 Note that the same result could be achieved using the [`row_number` window function](../../functions/window_functions/index.md#row_numberorder-by-ordering).
 In the presence of [joins](#joins), however, `WITH ORDINALITY` allows enumerating one side of the join instead of the final result set, without having to resort to sub-queries.
 
-The `generate_series` table function returns `integer` values for `integer` arguments and `bigint` values for `bigint` arguments, and `range` returns `bigint` values. `range` and `generate_series` produce their rows on all threads. `range_st` takes the same arguments as the `range` table function and produces the rows on one thread, for a query whose result depends on which thread produced a row, such as one that fills a table from a seeded `random()`:
+With two or three `integer` arguments, the `generate_series` table function returns `integer` values. With one argument or with `bigint` arguments it returns `bigint` values, as `range` does. `range` and `generate_series` produce their rows in parallel, so a query that fills a table from a seeded `random()` can get different values on each run. With `range_st`, which produces its rows one after another, it gets the same values every time. `range_st` takes the same arguments as the `range` table function:
 
 <SqlLogicTest id="sql/query_syntax/from_and_join/index/range_st" />
 
@@ -186,11 +185,7 @@ We can also express this query using the vanilla `JOIN` clause with the `USING` 
 
 ### Semi and Anti Joins
 
-Semi joins return rows from the left table that have at least one match in the right table.
-Anti joins return rows from the left table that have _no_ matches in the right table.
-When using a semi or anti join the result will never have more rows than the left hand side table.
-Semi joins provide the same logic as the [`IN` operator](../../expressions/in/index.md) statement.
-Anti joins provide the same logic as the `NOT IN` operator, except anti joins ignore `NULL` values from the right table.
+Semi joins return rows from the left table that have at least one match in the right table. Anti joins return rows from the left table that have _no_ matches in the right table. When using a semi or anti join the result will never have more rows than the left hand side table. Semi joins provide the same logic as the [`IN` operator](../../../reference/sql/expressions/operators.md#in). Anti joins provide the same logic as the `NOT IN` operator, except anti joins ignore `NULL` values from the right table.
 
 #### Semi Join Example
 
@@ -245,6 +240,8 @@ It is possible to refer to multiple attributes from the `LATERAL` subquery. Usin
 SereneDB detects when `LATERAL` joins should be used, making the use of the `LATERAL` keyword optional.
 </DocCallout>
 
+To join a table with the elements of its array column, see [LATERAL unnest](../unnest.md#lateral-unnest-join-a-table-with-its-arrays).
+
 ### Positional Joins
 
 When working with data frames or other embedded tables of the same size,
@@ -257,9 +254,7 @@ for (i = 0; i < n; i++) {
 }
 ```
 
-It is difficult to express this in standard SQL because
-relational tables are not ordered, but imported tables such as data frames
-or disk files (like [CSVs](../../../data_import_and_export/csv/overview.md) or [Parquet files](../../../data_import_and_export/parquet/overview.md)) do have a natural ordering.
+It is difficult to express this in standard SQL because relational tables are not ordered, but imported tables such as data frames or disk files (like [CSVs](../../../data_import_and_export/csv/overview.md) or [Parquet files](../../../data/formats/parquet.md)) do have a natural ordering.
 
 Connecting them using this ordering is called a _positional join:_
 

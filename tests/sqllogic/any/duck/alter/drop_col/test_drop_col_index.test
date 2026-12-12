@@ -1,0 +1,21 @@
+mode skip https://github.com/serenedb/serenedb/issues/3060
+show-column-names false
+
+# description: Test ALTER TABLE DROP COLUMN: DROP COLUMN with index built on subsequent column
+
+statement ok
+CREATE TABLE test(i INTEGER, j INTEGER)
+
+statement ok
+INSERT INTO test VALUES (1, 1), (2, 2)
+
+statement ok
+CREATE INDEX i_index ON test(j)
+
+# cannot drop indexed column
+statement error Cannot drop this column: an index depends on it
+ALTER TABLE test DROP COLUMN j
+
+# we also cannot drop the column i (for now) because an index depends on a subsequent column
+statement error Cannot drop this column: an index depends on a column
+ALTER TABLE test DROP COLUMN i

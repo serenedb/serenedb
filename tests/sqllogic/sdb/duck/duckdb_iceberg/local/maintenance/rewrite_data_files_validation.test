@@ -1,0 +1,79 @@
+show-column-names false
+control comparemode duckdb
+
+# description: bind-time validation for iceberg_rewrite_data_files parameters
+
+statement error
+SELECT * FROM iceberg_rewrite_data_files('bad');
+----
+<slt:ignore>table identifier must be 'catalog.schema.table'<slt:ignore>
+
+
+statement error
+SELECT * FROM iceberg_rewrite_data_files('a.b');
+----
+<slt:ignore>table identifier must be 'catalog.schema.table'<slt:ignore>
+
+
+statement error
+SELECT * FROM iceberg_rewrite_data_files('a.b.c.d');
+----
+<slt:ignore>table identifier must be 'catalog.schema.table'<slt:ignore>
+
+
+statement error has an empty component
+SELECT * FROM iceberg_rewrite_data_files('.b.c');
+
+statement error has an empty component
+SELECT * FROM iceberg_rewrite_data_files('a..c');
+
+statement error 'target_file_size_bytes' must be >= 100 bytes
+SELECT * FROM iceberg_rewrite_data_files('a.b.c', target_file_size_bytes => 0);
+
+statement error 'target_file_size_bytes' must be >= 100 bytes
+SELECT * FROM iceberg_rewrite_data_files('a.b.c', target_file_size_bytes => -1);
+
+statement error 'target_file_size_bytes' must be >= 100 bytes
+SELECT * FROM iceberg_rewrite_data_files('a.b.c', target_file_size_bytes => 99);
+
+statement error 'target_file_size_bytes' must be >= 100 bytes
+SELECT * FROM iceberg_rewrite_data_files('a.b.c', target_file_size_bytes => '99B');
+
+statement error invalid 'target_file_size_bytes'
+SELECT * FROM iceberg_rewrite_data_files('a.b.c', target_file_size_bytes => 'not-bytes');
+
+statement error 'min_input_files' must be >= 1
+SELECT * FROM iceberg_rewrite_data_files('a.b.c', min_input_files => 0);
+
+statement error 'max_files_to_rewrite' must be >= 1
+SELECT * FROM iceberg_rewrite_data_files('a.b.c', max_files_to_rewrite => 0);
+
+statement error 'max_files_to_rewrite' cannot be NULL
+SELECT * FROM iceberg_rewrite_data_files('cat.sch.tbl', max_files_to_rewrite => NULL);
+
+statement error 'min_file_size_bytes' must be >= 100 bytes
+SELECT * FROM iceberg_rewrite_data_files('a.b.c', min_file_size_bytes => 99);
+
+statement error 'max_file_size_bytes' must be >= 100 bytes
+SELECT * FROM iceberg_rewrite_data_files('a.b.c', max_file_size_bytes => '50B');
+
+statement error
+SELECT * FROM iceberg_rewrite_data_files(
+    'a.b.c',
+    min_file_size_bytes => 1000,
+    max_file_size_bytes => 500
+);
+----
+<slt:ignore>'min_file_size_bytes' (1000) must be <= 'max_file_size_bytes' (500)<slt:ignore>
+
+
+statement error Catalog "cat" does not exist
+SELECT * FROM iceberg_rewrite_data_files(
+    'cat.sch.tbl',
+    target_file_size_bytes => '256MiB',
+    min_input_files => 3,
+    rewrite_all => false
+);
+
+statement error Catalog "cat" does not exist
+SELECT * FROM iceberg_rewrite_data_files('cat.sch.tbl');

@@ -8,7 +8,7 @@ split: page
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 import DocCallout from "@site/src/components/DocCallout";
 
-With the `preserve_insertion_order` [configuration option](../configuration/overview.md) set to `true`, SereneDB preserves the order of rows for many operations, similarly to data frame libraries such as Pandas. The option is `false` by default, which lets parallel operations return rows in any order unless the query has an `ORDER BY`.
+With the `preserve_insertion_order` [configuration option](../reference/settings.md) set to `true`, SereneDB preserves the order of rows for many operations, similarly to data frame libraries such as Pandas. The option is `false` by default, which lets parallel operations return rows in any order unless the query has an `ORDER BY`.
 
 ## Example
 
@@ -59,14 +59,12 @@ The following operations **do not** guarantee that the row order is preserved:
 With `preserve_insertion_order` set to `true`, the following components preserve insertion order:
 
 -   [CSV reader](../data_import_and_export/csv/overview.md#order-preservation) (`read_csv` function)
--   [JSON reader](../data_import_and_export/json/overview.md) (`read_json` function)
--   [Parquet reader](../data_import_and_export/parquet/overview.md) (`read_parquet` function)
+-   [JSON reader](../data/formats/json.md) (`read_json` function)
+-   [Parquet reader](../data/formats/parquet.md) (`read_parquet` function)
 -   [Arrow reader](../data_import_and_export/arrow/overview.md) (`read_arrow` function)
 
-Tables do not honor `preserve_insertion_order`, also when it is `true`: a table returns its rows in the order it stores them, which is not the order they were inserted in once a write such as `INSERT ... SELECT` or `COPY` runs on several threads. The tables of an [attached](../sql/statements/attach/index.md) DuckDB database file are the exception: with the setting `true`, `INSERT ... SELECT`, `CREATE TABLE ... AS` and `COPY ... FROM` store the rows there in the order they were read. Use `ORDER BY` when the order of a table's rows matters.
+Tables do not honor `preserve_insertion_order`, also when it is `true`: a table returns its rows in the order it stores them, which is not the order they were inserted in once a write such as `INSERT ... SELECT` or `COPY` runs on several threads. Use `ORDER BY` when the order of a table's rows matters.
 
-Preservation of insertion order is controlled by the `preserve_insertion_order` [configuration option](../configuration/overview.md).
-This setting is `false` by default.
-To change this setting, use:
+Preservation of insertion order is controlled by the `preserve_insertion_order` [setting](../reference/settings.md#query-execution-and-the-optimizer), which is `false` by default. To change it, use:
 
 <SqlLogicTest id="sql/dialect/order_preservation/example_003" />

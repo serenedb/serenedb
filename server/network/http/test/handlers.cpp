@@ -27,8 +27,8 @@
 #include <algorithm>
 #include <charconv>
 #include <cstddef>
-#include <duckdb/main/connection.hpp>
-#include <duckdb/main/query_result.hpp>
+#include <iresearch/main/connection.hpp>
+#include <iresearch/main/query_result.hpp>
 #include <iresearch/utils/system_compiler.hpp>
 #include <memory>
 #include <string>
@@ -210,6 +210,8 @@ std::unique_ptr<HttpHandler> Make(Endpoint endpoint) {
       return std::make_unique<StatusHandler>();
     case Endpoint::SessionUser:
       return std::make_unique<ScalarQueryHandler>("SELECT current_user");
+    case Endpoint::SystemUser:
+      return std::make_unique<ScalarQueryHandler>("SELECT system_user");
     case Endpoint::IsSuperuser:
       return std::make_unique<ScalarQueryHandler>(
         "SELECT current_setting('is_superuser')");

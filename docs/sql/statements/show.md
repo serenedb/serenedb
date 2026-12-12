@@ -8,9 +8,11 @@ import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
 The `SHOW` statement inspects the database — it lists tables, databases and schemas, shows the schema of a relation and displays the values of session variables.
 
+Only a superuser may run `SHOW TABLES`, `SHOW SCHEMAS` and `SHOW DATABASES`. Other roles find the tables and schemas they may see in `pg_catalog` and [`information_schema`](../../reference/system-catalogs/information-schema.md).
+
 ## `SHOW`
 
-`SHOW TABLE <name>` returns the columns of a table and their types, the same as [`DESCRIBE TABLE <name>`](describe.md). Without the `TABLE` keyword, a name after `SHOW` is read as a setting, even if a table of that name exists: a server sets [`show_behavior`](../../configuration/overview.md) to `SETTING`, so `SHOW <name>` shows the setting `<name>` (see [Session variables](#session-variables)).
+`SHOW TABLE <name>` returns the columns of a table and their types, as [`DESCRIBE TABLE <name>`](describe.md) does, with a warning that recommends `DESCRIBE`. Without the `TABLE` keyword, a name after `SHOW` is read as a setting, even if a table of that name exists: a server sets [`show_behavior`](../../reference/settings.md) to `SETTING`, so `SHOW <name>` shows the setting `<name>` (see [Session variables](#session-variables)).
 
 ## `SHOW TABLES`
 
@@ -22,13 +24,13 @@ Use `SHOW TABLES FROM <database>` to list the tables of another attached databas
 
 ## `SHOW DATABASES`
 
-`SHOW DATABASES` lists every attached database. This includes SereneDB's internal catalogs — the transactional store (`__sdb_store`) and the default in-memory database (`memory`) — alongside your own databases:
+`SHOW DATABASES` lists every attached database:
 
 <SqlLogicTest id="sql/statements/show/example_001" />
 
 ## `SHOW SCHEMAS`
 
-`SHOW SCHEMAS` lists the schemas of every attached database, internal catalogs included:
+`SHOW SCHEMAS` lists the schemas of every attached database:
 
 <SqlLogicTest id="sql/statements/show/example_003" />
 

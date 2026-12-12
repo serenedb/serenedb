@@ -59,9 +59,7 @@ Drop text search dictionary `dict`:
 
 ## Dependencies of Dropped Objects
 
-SereneDB performs limited dependency tracking for some object types.
-By default or if the `RESTRICT` clause is provided, the entry will not be dropped if there are any other objects that depend on it.
-If the `CASCADE` clause is provided then all the objects that are dependent on the object will be dropped as well.
+SereneDB tracks which objects depend on others. By default or if the `RESTRICT` clause is provided, the entry will not be dropped if there are any other objects that depend on it. If the `CASCADE` clause is provided then all the objects that are dependent on the object will be dropped as well.
 
 <SqlLogicTest id="sql/statements/drop/index/example_010" />
 
@@ -73,20 +71,26 @@ A `DROP` statement may name several objects of one kind, separated by commas. Th
 
 <SqlLogicTest id="sql/statements/drop/index/example_016" />
 
-The following dependencies are tracked and thus will raise an error if the user tries to drop the depending object without the `CASCADE` modifier.
+The following dependencies are tracked and thus will raise an error if the user tries to drop the object in the first column without the `CASCADE` modifier:
 
-| Depending object type | Dependent object type |
-| --------------------- | --------------------- |
-| `SCHEMA`              | `FUNCTION`            |
-| `SCHEMA`              | `MACRO TABLE`         |
-| `SCHEMA`              | `MACRO`               |
-| `SCHEMA`              | `SCHEMA`              |
-| `SCHEMA`              | `SEQUENCE`            |
-| `SCHEMA`              | `TABLE`               |
-| `SCHEMA`              | `TYPE`                |
-| `SCHEMA`              | `VIEW`                |
-| `TABLE`               | `VIEW`                |
-| `TEXT SEARCH DICTIONARY` | `INDEX`            |
+| Dropped object | What depends on it | What `CASCADE` drops with it |
+| --- | --- | --- |
+| `SCHEMA` | Every object in the schema, nested schemas included | The objects |
+| Any other object | A view, function or macro that uses it | The view, function or macro |
+| `TABLE` | A foreign key that references it | The foreign key |
+| `TABLE` | A trigger on another table that uses it | The trigger |
+| `SEQUENCE` | A column default that uses it | The default |
+| `TYPE` | A table column of the type | The column |
+| `TYPE` | Another type that contains it | The other type |
+| `FUNCTION`, `MACRO`, `TEXT SEARCH DICTIONARY` | A column default or `CHECK` constraint that uses it | The default or the constraint |
+| `FUNCTION`, `MACRO`, `TEXT SEARCH DICTIONARY` | A generated column that uses it | The column |
+| `FUNCTION`, `MACRO`, `TEXT SEARCH DICTIONARY` | An index that uses it | The index |
+
+These uses are not tracked. The object is dropped, and what uses it fails afterwards:
+
+- A view or function that reads through a [foreign server](../create_server/index.md).
+- A [job](../create_job/index.md) that names the object in its body.
+- An index on a [temporary table](../create_table/index.md#temporary-tables) that uses the text search dictionary.
 
 ### Dependencies on Views
 
@@ -111,5 +115,3 @@ The same holds between concurrent transactions: when one transaction drops an ob
 `DROP TABLE`, `DROP INDEX` and `DROP DATABASE` remove the files of the dropped objects once the dropping transaction commits and no running query reads them; while a [backup](../../../operations/backup.md) runs, the files it uses stay until `pg_backup_stop`. `PRAGMA database_size` reports, for each database, the size of its tables and indexes in `database_size`:
 
 <SqlLogicTest id="sql/statements/drop/index/example_013" />
-
-In an attached DuckDB database file, `DROP TABLE` marks the table's blocks as free without shrinking the file, and `PRAGMA database_size` counts them in `free_blocks`. To reclaim that space, use the `CHECKPOINT` statement or create a fresh copy with the [`COPY FROM DATABASE` statement](../copy/index.md#copy-from-database--to).

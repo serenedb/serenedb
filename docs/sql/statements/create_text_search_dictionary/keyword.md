@@ -10,7 +10,7 @@ import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
 The `keyword` template emits the entire input as a single verbatim token — it performs no splitting, normalization or stemming. It is the right choice for values that must match exactly and as a whole: tags, status codes, enum values, identifiers and other atomic strings.
 
-Because the token is the raw input, a query matches only when it is byte-for-byte identical, including case and spacing. For an exact-match column that should still be case- or accent-insensitive, use [`normalize_tokens`](../../functions/search/tokenizers/normalize_tokens.md), which normalizes the single token; for per-word search, use [`split_text`](../../functions/search/tokenizers/split_text.md).
+Because the token is the raw input, a query matches only when it is byte-for-byte identical, including case and spacing. For an exact-match column that should still be case- or accent-insensitive, use [`normalize_tokens`](../../functions/search/tokenizers/normalize_tokens.md), which normalizes the single token; for per-word search, use [`split_text`](../../functions/search/tokenizers/split_text.md). The [Exact Value Matching recipe](../../../cookbook/search/exact-value-matching.md) shows the queries such a column answers.
 
 ## Options
 

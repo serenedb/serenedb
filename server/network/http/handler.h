@@ -20,9 +20,9 @@
 
 #pragma once
 
-#include <duckdb/common/shared_ptr.hpp>
-#include <duckdb/common/unique_ptr.hpp>
-#include <duckdb/main/query_result.hpp>
+#include <iresearch/common/shared_ptr.hpp>
+#include <iresearch/common/unique_ptr.hpp>
+#include <iresearch/main/query_result.hpp>
 #include <magic_enum/magic_enum.hpp>
 #include <string>
 #include <string_view>
@@ -101,8 +101,6 @@ class RequestContext {
   // prepares into it once and re-executes it on later requests.
   virtual PreparedCache& PreparedSlot(PreparedSlotId slot) = 0;
   virtual std::string_view Schema() const = 0;
-  // Authenticated user; empty = trust/anonymous.
-  virtual std::string_view User() const = 0;
 };
 
 // Runs on the session's duckdb task (NOT an io thread): handlers may drive

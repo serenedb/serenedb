@@ -1,0 +1,78 @@
+show-column-names false
+
+statement ok
+create table tbl (
+	a integer DEFAULT 5,
+	b integer unique,
+	c integer DEFAULT 10
+);
+
+statement ok
+insert into tbl(b) VALUES (3), (5), (6);
+
+statement ok
+insert into tbl(b) VALUES (7), (3), (4) ON CONFLICT do update set c = 5, a = 10;
+
+query rowsort
+select * from tbl;
+----
+10	3	5
+5	4	10
+5	5	10
+5	6	10
+5	7	10
+
+statement ok
+create table t (i int primary key, j int);
+
+statement count 1
+insert into t values (1, 1) on conflict do nothing;
+
+# 0 updates/insertions were performed
+statement count 0
+insert into t values (1, 1) on conflict do nothing
+
+# 0 insertions, but one tuple is updated
+statement count 1
+insert into t values (1, 1) on conflict (i) do update set j = excluded.i;
+
+statement ok
+create table t_case (i int not null primary key);
+
+statement count 1
+insert into t_case (I) select 1 on conflict do nothing;
+
+query
+select * from t_case;
+----
+1
+
+statement count 0
+insert into t_case (I) select 1 on conflict do nothing;
+
+# nullable column, mismatched case: value must survive, not become NULL
+statement ok
+create table t_case_nullable (i int, j int unique);
+
+statement ok
+insert into t_case_nullable (I, J) select 7, 9 on conflict do nothing;
+
+query
+select i, j from t_case_nullable;
+----
+7	9
+
+# mismatched case on both insert columns and explicit ON CONFLICT target
+statement ok
+create table t_case_upd (i int primary key, j int);
+
+statement ok
+insert into t_case_upd (I, J) select 1, 10 on conflict do nothing;
+
+statement count 1
+insert into t_case_upd (I, J) select 1, 20 on conflict (I) do update set j = excluded.j;
+
+query
+select i, j from t_case_upd;
+----
+1	20

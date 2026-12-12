@@ -6,9 +6,11 @@ split: headings
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-The `VARIANT` type stores typed, binary data where each row is self-contained with its own type information. This differs from the [JSON type](../../data_import_and_export/json/json_type.md), which is physically stored as text. Because type metadata is embedded per-value, `VARIANT` provides better compression and query performance than JSON for semi-structured data.
+The `VARIANT` type stores typed, binary data where each row is self-contained with its own type information. This differs from the [JSON type](../../data_import_and_export/json/json_type.md), which is physically stored as text. The same documents take less space as `VARIANT`: a million small objects took 31 MB as `VARIANT` and 52 MB as `JSON`.
 
-The `VARIANT` type is inspired by [Snowflake's semi-structured `VARIANT` data type](https://docs.snowflake.com/en/sql-reference/data-types-semistructured). It is available [in Parquet since 2025](https://github.com/apache/parquet-format/blob/master/VariantEncoding.md) and also supported by SereneDB's [Parquet reader](#parquet-support).
+A field of the rows that an [inverted index](../indexes/inverted/json.md) finds reads faster from `VARIANT`. In a scan of the whole table, a field reads faster from `JSON`, and whole documents returned as text come back many times faster from `JSON`.
+
+Parquet files can hold [`VARIANT` columns](https://github.com/apache/parquet-format/blob/master/VariantEncoding.md), a type the format added in 2025, and SereneDB [reads and writes them](#parquet-support).
 
 ## Examples
 
@@ -34,7 +36,7 @@ Fields can be extracted from nested `VARIANT` values using dot notation or the `
 
 ## Parquet Support
 
-SereneDB supports reading and writing `VARIANT` types from [Parquet files](../../data_import_and_export/parquet/overview.md), including _shredding,_ a technique that stores nested data as flat values for more efficient access.
+SereneDB supports reading and writing `VARIANT` types from [Parquet files](../../data/formats/parquet.md), including _shredding,_ a technique that stores nested data as flat values for more efficient access.
 
 ### Writing VARIANT to Parquet
 

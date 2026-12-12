@@ -1,0 +1,16 @@
+# description: test postgres hstore scalar functions
+
+onlyif duckdb
+statement ok
+LOAD postgres_scanner;
+
+# --- postgres_hstore_get: error cases ---
+
+statement error
+SELECT postgres_hstore_get(' =>null', 'x');
+
+statement error
+SELECT postgres_hstore_get('a=b', 'x');
+
+statement error
+SELECT postgres_hstore_get('aa=>"', 'x');

@@ -25,21 +25,21 @@
 #include <absl/strings/str_cat.h>
 
 #include <cmath>
-#include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/common/multi_file/multi_file_reader.hpp>
-#include <duckdb/common/time_point.hpp>
-#include <duckdb/common/vector/array_vector.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/execution/expression_executor.hpp>
-#include <duckdb/execution/operator/helper/physical_limit.hpp>
-#include <duckdb/main/extension/extension_loader.hpp>
-#include <duckdb/main/profiler/profiling_node.hpp>
-#include <duckdb/main/query_profiler.hpp>
-#include <duckdb/parallel/task_scheduler.hpp>
-#include <duckdb/planner/bound_result_modifier.hpp>
-#include <duckdb/planner/expression/bound_constant_expression.hpp>
+#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/multi_file/multi_file_reader.hpp>
+#include <iresearch/common/time_point.hpp>
+#include <iresearch/common/vector/array_vector.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/execution/expression_executor.hpp>
+#include <iresearch/execution/operator/helper/physical_limit.hpp>
 #include <iresearch/index/segment_view.hpp>
+#include <iresearch/main/extension/extension_loader.hpp>
+#include <iresearch/main/profiler/profiling_node.hpp>
+#include <iresearch/main/query_profiler.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/planner/bound_result_modifier.hpp>
+#include <iresearch/planner/expression/bound_constant_expression.hpp>
 #include <iresearch/search/filters/nested_filter.hpp>
 #include <iresearch/search/scorers/vector_similarity_scorer.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -122,8 +122,7 @@ void ClassifySegments(ScanGlobalState& g) {
   irs::ColFilterStateCache init_states;
   irs::ColFilterClassification cls;
   for (uint32_t si = 0; si < g.total_segments; ++si) {
-    ClassifySegmentColFilters(g.reader[si], g, g.col_filters, init_states, cls,
-                              false);
+    ClassifySegmentColFilters(g.reader[si], g, g.col_filters, init_states, cls);
     SDB_IF_FAILURE("classify_segments_keep_dead") { cls.segment_dead = false; }
     if (!cls.segment_dead) {
       g.segment_order.push_back(si);

@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include <duckdb/parser/parsed_data/create_subscription_info.hpp>
+#include <iresearch/parser/parsed_data/create_subscription_info.hpp>
 #include <memory>
 #include <span>
 #include <vector>

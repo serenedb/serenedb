@@ -1,56 +1,156 @@
 ---
-title: CREATE VIEW
-description: "Save a query as a view with CREATE VIEW or CREATE OR REPLACE VIEW, rename its columns, and share only some rows with CREATE SECURE VIEW."
+title: "CREATE VIEW: save a query as a view"
+sidebar_label: CREATE VIEW
+description: "CREATE VIEW saves a query under a name that other queries read like a table. Examples cover CREATE OR REPLACE VIEW, column names, grants and secure views."
 split: headings
 ---
 
-import RailroadDiagram from '@site/src/components/RailroadDiagram';
-import RailroadSource from './diagram.js';
-
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-The `CREATE VIEW` statement defines a new view in the catalog.
+A view is a saved query that other queries read like a table. `CREATE VIEW` gives the query a name. The examples on this page use a table of orders:
 
-## Examples
+<SqlLogicTest id="sql/statements/create_view/index/orders" />
 
-Create a simple view:
+This view shows the open ones:
 
-<SqlLogicTest id="sql/statements/create_view/index/example_001" />
+<SqlLogicTest id="sql/statements/create_view/index/create" />
 
-Create a view or replace it if a view with that name already exists:
-
-<SqlLogicTest id="sql/statements/create_view/index/example_002" />
-
-Create a view and replace the column names:
-
-<SqlLogicTest id="sql/statements/create_view/index/example_003" />
-
-The SQL query behind an existing view can be read from the PostgreSQL-compatible [`pg_views`](https://www.postgresql.org/docs/current/view-pg-views.html) catalog:
-
-<SqlLogicTest id="sql/statements/create_view/index/example_004" />
+A view stores no rows. Its query runs each time another query reads the view, so the view always shows the current data of its tables.
 
 ## Syntax
 
-<RailroadDiagram source={RailroadSource} production="rrdiagram" />
+```sql
+CREATE [ OR REPLACE ] [ TEMPORARY | TEMP ] [ SECURE ] [ RECURSIVE ]
+    VIEW [ IF NOT EXISTS ] name [ ( column_name [, ...] ) ]
+    [ WITH ( security_invoker = { true | false } ) ]
+    AS query
+```
 
-`CREATE VIEW` defines a view of a query. The view is not physically materialized. Instead, the query is run every time the view is referenced in a query.
+| Part | Meaning |
+| --- | --- |
+| `OR REPLACE` | [Changes the query](#replace-a-view) of a view that exists. It can't be combined with `IF NOT EXISTS`. |
+| `TEMPORARY`, `TEMP` | Creates a [temporary view](#temporary-views) for this session. |
+| `SECURE` | Creates a [secure view](#secure-views), which hides the rows it leaves out from the queries that read it. |
+| `RECURSIVE` | Lets the query [read the view itself](#recursive-views). |
+| `IF NOT EXISTS` | Leaves a view of that name as it is and reports success. |
+| `name` | The name of the view. `schema.name` creates it in that schema. A name without a schema creates it in the current schema. No other table, view, sequence or index of the schema can have the same name. |
+| `column_name` | The [names of the view's columns](#name-the-columns), from left to right. |
+| `security_invoker` | With `true`, the view reads its tables with the [privileges of the role that queries it](#give-access-through-a-view). The default is `false`. |
+| `query` | A `SELECT` or `VALUES` statement, which can start with `WITH`. |
 
-`CREATE OR REPLACE VIEW` is similar, but if a view of the same name already exists, it is replaced.
+## Required privileges
 
-If a schema name is given then the view is created in the specified schema. Otherwise, it is created in the current schema. Temporary views exist in a special schema, so a schema name cannot be given when creating a temporary view. The name of the view must be distinct from the name of any other view, table, sequence or index in the same schema.
+`CREATE VIEW` needs the `CREATE` privilege on the schema, and a temporary view needs `TEMPORARY` on the database. The owner of the view needs `SELECT` on the tables the view reads. `CREATE OR REPLACE VIEW` works only for the view's owner.
 
-A view's query keeps the tables, views and functions its names referred to when the view was created: the `search_path` and temporary objects of a session that queries the view do not change what it reads or calls. Only a temporary view resolves names among the temporary objects of its session.
+<a id="examples"></a>
+
+## Name the columns
+
+The columns of a view have the names of the query's columns. To choose other names, list them after the name of the view:
+
+<SqlLogicTest id="sql/statements/create_view/index/columns" />
+
+With fewer names than columns, the remaining columns keep the names from the query.
+
+## Replace a view
+
+`CREATE OR REPLACE VIEW` gives an existing view another query, or creates the view if it doesn't exist. The view keeps its owner and its grants:
+
+<SqlLogicTest id="sql/statements/create_view/index/replace" />
+
+The new query must return the existing columns first, with the same names and types. It can add columns at the end. Anything else is an error:
+
+<SqlLogicTest id="sql/statements/create_view/index/replace_error" />
+
+To change the existing columns, drop the view and create it again.
+
+## Give access through a view
+
+A view can give a role some rows or columns of a table. Grant `SELECT` on the view and nothing on the table:
+
+<SqlLogicTest id="sql/statements/create_view/index/grant" />
+
+The role can query `open_orders`, because a view reads its tables with the privileges of its owner. To use the privileges of the role that runs the query, set `security_invoker`:
+
+<SqlLogicTest id="sql/statements/create_view/index/security_invoker" />
+
+A role that queries `shipped_orders` needs `SELECT` on `orders` as well. The functions a view calls always run with the privileges of the role that runs the query.
+
+A view reads its tables with its owner's [privileges](../../../security/privileges.md). `WITH (security_invoker = true)` makes it read them with the privileges of the role that queries it. The option takes `true`, `false`, `on`, `off`, `yes`, `no`, `1` or `0`, and `WITH (security_invoker)` alone means `true`; any other value is an error.
 
 ## Secure views
 
-A view can give a role some of a table's rows: grant `SELECT` on the view and not on the table. `CREATE SECURE VIEW` makes sure that a query on such a view reveals nothing about the rows the view leaves out:
+A plain view can tell a role something about the rows it leaves out. `stats()` on a column, for example, returns the smallest and the largest value of the whole table. `CREATE SECURE VIEW` prevents this:
 
-- A condition or function in the query that can fail, such as a cast, runs only on the rows the view returns. Its error can't show a hidden value.
+- A condition or function that can fail, such as a cast, runs only on the rows the view returns, so its error can't show a hidden value.
 - `stats()` on a column of the view shows no values from the hidden rows.
 - `EXPLAIN` shows the view as one step, with the conditions the query applies to it. The view's own query stays hidden.
 
-Here the cast would fail on the hidden row, and the query returns the matching row of the view:
+In this example, `payments` has a row outside the view whose `amount` isn't a number. The cast would fail on that row, and the query returns the matching row of the view:
 
-<SqlLogicTest id="sql/statements/create_view/index/example_005" />
+<SqlLogicTest id="sql/statements/create_view/index/secure" />
 
 A query on a secure view can be slower than the same query on a plain view, because conditions that can fail wait until the view has filtered its rows.
+
+## Temporary views
+
+A temporary view belongs to the session that creates it and disappears when the session ends. Only a temporary view can read temporary tables.
+
+<SqlLogicTest id="sql/statements/create_view/index/temporary" />
+
+The name of a temporary view takes no schema. While it exists, it hides a table or view of the same name from the session's queries. Put the schema in front to reach the other one, as in `public.large_orders`.
+
+## Recursive views
+
+The query of a recursive view can read the view itself. It starts with the first rows and adds the rows it finds from them, which suits trees such as an organization chart. A recursive view needs the list of its columns:
+
+<SqlLogicTest id="sql/statements/create_view/index/recursive" />
+
+It is a short form of a view over [`WITH RECURSIVE`](../../query_syntax/with/index.md#recursive-ctes).
+
+## Show the query of a view
+
+The [`pg_views`](https://www.postgresql.org/docs/current/view-pg-views.html) system view lists the views with their queries:
+
+<SqlLogicTest id="sql/statements/create_view/index/definition" />
+
+In `psql`, `\d+ customer_totals` shows the columns and the query. The `sql` column of `sdb_views()` has the `CREATE VIEW` statement, including `SECURE`.
+
+## Change the tables behind a view
+
+A view keeps reading the tables, views and functions its names referred to when it was created. The `search_path` and the temporary tables of the session that queries it change nothing.
+
+Renaming a table or a column doesn't break the view, and the view's own columns keep their names:
+
+<SqlLogicTest id="sql/statements/create_view/index/rename_column" />
+
+A column or table that a view uses can't be dropped:
+
+<SqlLogicTest id="sql/statements/create_view/index/drop_column" />
+
+With `CASCADE`, the views that use it are dropped too.
+
+A view with `SELECT *` also returns the columns the table gets later:
+
+<SqlLogicTest id="sql/statements/create_view/index/star" />
+
+List the columns in the view's query if the applications that read it expect a fixed set.
+
+## Rename or drop a view
+
+[`ALTER VIEW`](../alter_view.md) renames a view or moves it to another schema, and [`DROP VIEW`](../drop/index.md) removes it:
+
+<SqlLogicTest id="sql/statements/create_view/index/change_and_drop" />
+
+## Differences from PostgreSQL
+
+- Views are read-only. `INSERT`, `UPDATE` and `DELETE` work on tables, and `WITH CHECK OPTION` is a syntax error.
+- There are no materialized views. To store the result of a query, use [`CREATE TABLE ... AS`](../create_table/index.md#create-table--as-select-ctas) and refresh the table with a [job](../create_job/index.md). To search the rows of a view, [index the view](../../../cookbook/search/indexing-views.md).
+- In PostgreSQL, a view with `SELECT *` keeps the columns the table had when the view was created.
+- `CREATE SECURE VIEW` takes the place of the `security_barrier` option.
+
+## See also
+
+- [`CREATE TABLE`](../create_table/index.md)
+- [`GRANT`](../grant/index.md)
+- [Privileges](../../../security/privileges.md)

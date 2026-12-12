@@ -21,6 +21,8 @@ To read Iceberg data from S3, set up the credentials and S3 region. You may eith
 
 ## Loading Iceberg Tables from S3
 
+To search an Iceberg table rather than load it, see [Search over Iceberg](../search/iceberg-insert-to-searchable.md).
+
 Once the S3 credentials are configured, Iceberg tables can be read from S3 using the following command:
 
 <SqlLogicTest id="cookbook/network_cloud_storage/s3_import_iceberg/example_005" />

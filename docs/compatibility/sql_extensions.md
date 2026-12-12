@@ -48,7 +48,7 @@ On top of standard PostgreSQL syntax, SereneDB offers several SQL extensions and
     -   [`FILTER` clause](../sql/query_syntax/filter/index.md)
     -   [`GROUPING SETS`, `GROUP BY CUBE`, `GROUP BY ROLLUP` clauses](../sql/query_syntax/grouping_sets/index.md)
 -   [`count()` shorthand](../sql/functions/aggregates/index.md) for `count(*)`
--   [`IN` operator for lists and maps](../sql/expressions/in/index.md)
+-   [`IN` operator for lists and maps](../reference/sql/expressions/operators.md#in-with-a-list-value)
 -   [Specifying column names for common table expressions (`WITH`)](../sql/query_syntax/with/index.md#basic-cte-examples)
 -   [Specifying column names in the `JOIN` clause](../sql/query_syntax/from_and_join/index.md#shorthands-in-the-join-clause)
 -   [Using `VALUES` in the `JOIN` clause](../sql/query_syntax/from_and_join/index.md#shorthands-in-the-join-clause)
@@ -57,7 +57,7 @@ On top of standard PostgreSQL syntax, SereneDB offers several SQL extensions and
 
 ## Literals and Identifiers
 
--   [Case-insensitivity while maintaining case of entities in the catalog](./keywords_and_identifiers.md#case-sensitivity-of-identifiers)
+-   [Output columns of subqueries, CTEs and views that match in any case](../reference/sql/identifiers-and-keywords.md#case-sensitivity-of-identifiers)
 -   [Underscores as digit separators in numeric literals](../sql/data_types/literal_types.md#underscores-in-numeric-literals)
 
 ## Data Types
@@ -68,7 +68,7 @@ On top of standard PostgreSQL syntax, SereneDB offers several SQL extensions and
 ## Data Import
 
 -   [Auto-detecting the headers and schema of CSV files](../data_import_and_export/csv/auto_detection.md)
--   Directly querying [CSV files](../data_import_and_export/csv/overview.md) and [Parquet files](../data_import_and_export/parquet/overview.md)
+-   Directly querying [CSV files](../data_import_and_export/csv/overview.md) and [Parquet files](../data/formats/parquet.md)
 -   [Filename expansion (globbing)](../sql/functions/pattern_matching/index.md#globbing), e.g.: `FROM 'my-data/part-*.parquet'`
 
 ## Functions and Expressions

@@ -21,18 +21,18 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
-#include <duckdb/parallel/task_scheduler.hpp>
-#include <duckdb/planner/filter/expression_filter.hpp>
-#include <duckdb/planner/table_filter_state.hpp>
-#include <duckdb/storage/table/row_group_reorderer.hpp>
 #include <functional>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/index/document_mask.hpp>
 #include <iresearch/index/segment_reader.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/index/table_filter_iterator.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/planner/filter/expression_filter.hpp>
+#include <iresearch/planner/table_filter_state.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
 #include <iresearch/search/filters/term_filter.hpp>
+#include <iresearch/storage/table/row_group_reorderer.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <numeric>
@@ -548,7 +548,7 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
       !(constant_count && !segment.skips && sub.LiveDocs() == sub.Docs());
     SDB_ASSERT(split || !segment.skips || !bind.partitions_to_scan);
     if (split && !ordered && !g.col_filters.empty() && threads > 1) {
-      ClassifySegmentColFilters(sub, g, g.col_filters, states, cls, false);
+      ClassifySegmentColFilters(sub, g, g.col_filters, states, cls);
       if (cls.segment_dead) {
         continue;
       }

@@ -1,0 +1,23 @@
+show-column-names false
+
+control substitution on
+
+# description: Error: Not implemented Error: Expr of type 347 not implemented
+
+query rowsort
+select struct_extract("inner", 'f64_field') from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/struct.parquet');
+----
+1.23
+NULL
+
+query rowsort
+select ("inner")."f64_field" from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/struct.parquet');
+----
+1.23
+NULL
+
+query rowsort
+select "inner"['f64_field'] from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/struct.parquet');
+----
+1.23
+NULL

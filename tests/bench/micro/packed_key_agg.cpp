@@ -22,13 +22,15 @@
 
 #include <cstdint>
 #include <cstring>
-#include <duckdb.hpp>
-#include <duckdb/common/types/hash.hpp>
-#include <duckdb/execution/aggregate_hashtable.hpp>
-#include <duckdb/main/client_context.hpp>
+#include <iresearch/common/types/hash.hpp>
+#include <iresearch/duckdb.hpp>
+#include <iresearch/execution/aggregate_hashtable.hpp>
+#include <iresearch/main/client_context.hpp>
 #include <memory>
 #include <string>
 #include <vector>
+
+#include "test_resources.hpp"
 
 namespace {
 
@@ -72,7 +74,7 @@ constinit std::unique_ptr<duckdb::DuckDB> gDb;
 
 duckdb::DuckDB& Db() {
   if (!gDb) {
-    gDb = std::make_unique<duckdb::DuckDB>(nullptr);
+    gDb = std::make_unique<duckdb::DuckDB>(tests::NewInstance());
   }
   return *gDb;
 }
@@ -312,6 +314,7 @@ int Main(int argc, char** argv) {
   if (benchmark::ReportUnrecognizedArguments(argc, argv)) {
     return 1;
   }
+  sdb::bench::InitEngine();
   for (const Dataset& data : Datasets()) {
     benchmark::RegisterBenchmark(
       data.name + "/duckdb",
@@ -337,6 +340,7 @@ int Main(int argc, char** argv) {
   benchmark::RunSpecifiedBenchmarks();
   benchmark::Shutdown();
   gDb.reset();
+  sdb::bench::StopEngine();
   return 0;
 }
 

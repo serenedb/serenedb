@@ -28,12 +28,12 @@
 #include <array>
 #include <cstdint>
 #include <cstring>
-#include <duckdb/common/logical_type_info.hpp>
-#include <duckdb/common/types/bit.hpp>
-#include <duckdb/common/types/time.hpp>
-#include <duckdb/common/types/timestamp.hpp>
-#include <duckdb/formats/byte_escaper.hpp>
-#include <duckdb/inet/inet_ipaddress.hpp>
+#include <iresearch/common/logical_type_info.hpp>
+#include <iresearch/common/types/bit.hpp>
+#include <iresearch/common/types/time.hpp>
+#include <iresearch/common/types/timestamp.hpp>
+#include <iresearch/formats/byte_escaper.hpp>
+#include <iresearch/inet/inet_ipaddress.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/dispatch.hpp>
 #include <iresearch/utils/log.hpp>
@@ -408,13 +408,34 @@ T InfinityToWire(T value, Finite finite) {
   return finite(value);
 }
 
+template<typename T>
+[[gnu::cold]] T OutOfRangeToWire(T value, std::string_view type) {
+  return InfinityToWire(value, [&](T) -> T {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                    ERR_MSG(type, " out of range"));
+  });
+}
+
+template<typename T, int64_t kGap, int64_t kScale>
+T ShiftToWire(T value, std::string_view type) {
+  constexpr int64_t kLow = kScale == 1
+                             ? std::numeric_limits<T>::min() + 1 + kGap
+                             : std::numeric_limits<T>::min() / kScale + kGap;
+  constexpr int64_t kHigh = kScale == 1
+                              ? std::numeric_limits<T>::max() - 1
+                              : std::numeric_limits<T>::max() / kScale + kGap;
+  if (kLow <= value && value <= kHigh) [[likely]] {
+    return static_cast<T>((value - kGap) * kScale);
+  }
+  return OutOfRangeToWire(value, type);
+}
+
 int64_t TimestampSecondsToWire(int64_t value) {
-  return InfinityToWire(value,
-                        [](int64_t v) { return (v - kGapSec) * 1'000'000; });
+  return ShiftToWire<int64_t, kGapSec, 1'000'000>(value, "timestamp");
 }
 
 int64_t TimestampMillisToWire(int64_t value) {
-  return InfinityToWire(value, [](int64_t v) { return (v - kGapMs) * 1000; });
+  return ShiftToWire<int64_t, kGapMs, 1000>(value, "timestamp");
 }
 
 int64_t TimestampNanosToWire(int64_t value) {
@@ -422,12 +443,11 @@ int64_t TimestampNanosToWire(int64_t value) {
 }
 
 int64_t TimestampMicrosToWire(int64_t value) {
-  return InfinityToWire(value, [](int64_t v) { return v - kGapUs; });
+  return ShiftToWire<int64_t, kGapUs, 1>(value, "timestamp");
 }
 
 int32_t DateDaysToWire(int32_t days) {
-  return InfinityToWire(
-    days, [](int32_t v) { return static_cast<int32_t>(v - kGapDays); });
+  return ShiftToWire<int32_t, kGapDays, 1>(days, "date");
 }
 
 template<typename T, int64_t (*kToWire)(int64_t)>

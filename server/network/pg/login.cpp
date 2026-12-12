@@ -23,15 +23,23 @@
 #include <absl/strings/str_split.h>
 #include <fast_float/fast_float.h>
 
-#include <duckdb/catalog/catalog_entry/role_entry.hpp>
-#include <duckdb/common/query_context.hpp>
-#include <duckdb/common/types/timestamp.hpp>
-#include <duckdb/main/config.hpp>
-#include <duckdb/main/database.hpp>
+#include <iresearch/catalog/catalog_entry/role_entry.hpp>
+#include <iresearch/common/query_context.hpp>
+#include <iresearch/common/types/timestamp.hpp>
+#include <iresearch/main/config.hpp>
+#include <iresearch/main/database.hpp>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
 #include <span>
+#if defined(__APPLE__)
+#include <pwd.h>
+#include <unistd.h>
+
+#include <array>
+#else
+#include <sys/socket.h>
+#endif
 
 #include "catalog/cluster.h"
 #include "network/credentials.h"
@@ -54,7 +62,34 @@ bool IsRoleMember(std::string_view member, std::string_view group) {
   return access && access->BelongsTo(group_oid);
 }
 
+std::optional<uint32_t> PeerUid(int fd) {
+#if defined(__APPLE__)
+  uid_t uid = 0;
+  gid_t gid = 0;
+  if (getpeereid(fd, &uid, &gid) != 0) {
+    return std::nullopt;
+  }
+  return uid;
+#else
+  ucred credentials{};
+  socklen_t length = sizeof(credentials);
+  if (getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &credentials, &length) != 0) {
+    return std::nullopt;
+  }
+  return credentials.uid;
+#endif
+}
+
 std::string LocalUserName(uint32_t uid) {
+#if defined(__APPLE__)
+  std::array<char, 4096> buffer{};
+  passwd entry{};
+  passwd* found = nullptr;
+  if (getpwuid_r(uid, &entry, buffer.data(), buffer.size(), &found) == 0 &&
+      found) {
+    return found->pw_name;
+  }
+#else
   const auto passwd = irs::ReadWhole<std::string>(
     duckdb::QueryContext{},
     irs::DuckDBEngine::Instance().instance().GetInternalFileSystem(),
@@ -76,6 +111,7 @@ std::string LocalUserName(uint32_t uid) {
       return std::string{name};
     }
   }
+#endif
   SDB_INFO(GENERAL, "local user with ID ", uid, " does not exist");
   return {};
 }
@@ -149,6 +185,7 @@ RoleLogin ReadRoleLogin(std::string_view user) {
   RoleLogin login;
   catalog::ReadEntry<duckdb::RoleEntry>(
     user, [&](const duckdb::RoleEntry& role) {
+      login.oid = role.oid;
       login.can_login = role.CanLogin();
       login.password_expired =
         role.HasValidUntil() &&

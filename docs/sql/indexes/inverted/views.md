@@ -9,7 +9,7 @@ split: headings
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 import DocCallout from "@site/src/components/DocCallout";
 
-An [inverted index](./index.md) can be built over a **view**, not just a base table. This is how SereneDB searches data it does not own a primary copy of — most importantly [external files](./external-data.md) (Parquet, CSV, JSON on disk or S3) exposed through a view.
+An [inverted index](./index.md) can be built over a **view**, not just a base table. This is how SereneDB searches data it does not own a primary copy of — most importantly [external files](./external-data.md) (Parquet, CSV, JSON on disk or S3) exposed through a view. The [Indexing Views recipe](../../../cookbook/search/indexing-views.md) indexes a view, facets over it and saves a search as a view, step by step.
 
 A view has no primary key of its own, so two things have to be resolved: a **row identity** (so each indexed document can be located again) and, when a query needs a column the index does not hold, a way to **fetch that column on demand**. SereneDB handles both through a *fast-path source*.
 
@@ -45,7 +45,7 @@ How the index derives a stable per-row identity depends on the view body:
 | `read_avro` single file | The reader's `file_row_number`, which identifies the record in its file | — |
 | `read_binary` single file | The reader's `file_row_number`, the byte offset where the row starts | — |
 | Reader over a **glob** (`'…/*.parquet'`) | `(file_index, position)` pair | — |
-| Attached DuckDB / Iceberg table | The source row id / `(file_index, row)` | — |
+| Iceberg table | `(file_index, row)` pair | — |
 | Attached **PostgreSQL** table | The remote `ctid` | `WITH (key_columns = '…')` |
 | Attached **ClickHouse** table | The engine's primary-key columns | `WITH (key_columns = '…')` |
 | Generic body (a SereneDB table, inline `VALUES`, `UNION ALL`, joins) | None; see [Generic views](#generic-views) | — |
@@ -54,7 +54,7 @@ Row identity is always derived automatically — there is no `pk` index option. 
 
 ## Fast-path sources
 
-A **fast-path source** is a view body SereneDB recognizes well enough to both derive the row identity and re-read columns by it later. The recognized sources are: `read_parquet` / `read_arrow` / `read_csv` / `read_json` / `read_avro` / [`read_binary`](../../../data_import_and_export/postgres_binary.md) (and their `*_auto` / `parquet_scan` / `read_ndjson` variants), `read_json_objects` / `read_json_objects_auto` / `read_ndjson_objects`, `read_text`, `read_blob`, `read_markdown` / `read_markdown_sections` / `read_markdown_blocks`, [`read_duckdb`](../../../cookbook/file_formats/read_duckdb.md), Iceberg tables, attached DuckDB tables and [attached PostgreSQL and ClickHouse tables](./external-data.md#external-databases).
+A **fast-path source** is a view body SereneDB recognizes well enough to both derive the row identity and re-read columns by it later. The recognized sources are: `read_parquet` / `read_arrow` / `read_csv` / `read_json` / `read_avro` / [`read_binary`](../../../data_import_and_export/postgres_binary.md) (and their `*_auto` / `parquet_scan` / `read_ndjson` variants), `read_json_objects` / `read_json_objects_auto` / `read_ndjson_objects`, `read_text`, `read_blob`, `read_markdown` / `read_markdown_sections` / `read_markdown_blocks`, Iceberg tables and [attached PostgreSQL and ClickHouse tables](./external-data.md#external-databases).
 
 The view body may shape the source and still qualify as fast-path:
 
@@ -105,7 +105,6 @@ Names in a view body are resolved each time the view is used — first in the vi
 
   Prefer the catalog to `iceberg_scan('⟨path⟩')`. A metadata-file path pins the view to that one snapshot, so a refresh never sees newer commits; a table-directory path needs a `version-hint.text` file, which catalog-managed tables usually do not have. The catalog always knows the current snapshot, and every refresh loads it.
 - **Parquet, CSV, JSON, Avro and text files** — give one path, and use a glob for a dataset that grows: a refresh then re-reads only the files that appeared, changed or disappeared.
-- **Attached DuckDB** — attach a database *file*: a table in an in-memory attached database is not a fast-path source.
 - **Attached PostgreSQL and ClickHouse** — matches are re-fetched by key; see [the default key](./external-data.md#the-default-key) and when to [override it](./external-data.md#overriding-the-key-with-key_columns).
 
 ## What runs without materialization
@@ -128,9 +127,9 @@ Selecting a real source column that the index doesn't [store](#what-runs-without
 
 <SqlLogicTest id="sql/indexes/inverted/views/materialize" />
 
-Because the read is live, if the underlying source changed after the index was built, materialized values reflect the *current* source: rows deleted from the source are left out of the result, and edited content shows its new value (or raises an error if a file became unreadable). Counts and scores, by contrast, still reflect the frozen build-time snapshot.
+Because the read is live, if the underlying source changed after the index was built, materialized values reflect the *current* source: rows deleted from the source are left out of the result, and edited content shows its new value (or raises an error if a file became unreadable). A value of a `read_binary` file that cannot be decoded names its row by its byte offset ([Reading](../../../data_import_and_export/postgres_binary.md#reading)). Counts and scores, by contrast, still reflect the frozen build-time snapshot.
 
-With `ORDER BY … LIMIT k`, `USING SAMPLE k ROWS`, or a `LIMIT k` that follows a search condition, a `WHERE` filter or an `OFFSET`, the index picks the `k` rows before their real columns are read, and only those rows are read from the source, for `k` up to [`late_materialization_lookup_max_rows`](../../../configuration/overview.md#query-execution-and-the-optimizer) (2048 by default). The plan reads the source with a `LOOKUP_JOIN` whose right side is an `INDEX_SOURCE`, keyed by the row identity the index stores; its `Key` names that identity as the source does (`rowid`, `file_row_number`, `file_index, file_row_number`, `file_offset`, `ctid`, or the key columns), or, when the query returns only columns the source provides and orders and filters by indexed columns, with the same `LOOKUP_JOIN` that reads the index ([Inspecting the query plan](./full-text-search.md#inspecting-the-query-plan)). A query can then return fewer than `k` rows when some of the picked rows were deleted from the source after the index was built; [refreshing the index](#refreshing-the-index) brings it back in line with the source.
+With `ORDER BY … LIMIT k`, `USING SAMPLE k ROWS`, or a `LIMIT k` that follows a search condition, a `WHERE` filter or an `OFFSET`, the index picks the `k` rows before their real columns are read, and only those rows are read from the source, for `k` up to [`late_materialization_lookup_max_rows`](../../../reference/settings.md#query-execution-and-the-optimizer) (2048 by default). The plan reads the source with a `LOOKUP_JOIN` whose right side is an `INDEX_SOURCE`, keyed by the row identity the index stores; its `Key` names that identity as the source does (`rowid`, `file_row_number`, `file_index, file_row_number`, `file_offset`, `ctid`, or the key columns), or, when the query returns only columns the source provides and orders and filters by indexed columns, with the same `LOOKUP_JOIN` that reads the index ([Inspecting the query plan](./full-text-search.md#inspecting-the-query-plan)). A query can then return fewer than `k` rows when some of the picked rows were deleted from the source after the index was built; [refreshing the index](#refreshing-the-index) brings it back in line with the source.
 
 Columns a file reader adds on its own materialize too, with the values the view gives them: a hive partition column (`hive_partitioning`) comes from the path of the row's file, `filename` is that path, and `file_row_number` is the position the reader reports for the row. Filters on these columns work like filters on any other materialized column.
 
@@ -181,7 +180,7 @@ Two caveats:
 
 ### Automatic refresh
 
-The `reindex_interval` index option (milliseconds, `0` = off) runs the same pass periodically. It is shorthand for a [job](../../statements/create_job/index.md): a non-zero value creates a job named after the index with an `AFTER <interval>` schedule, so a pass starts that long after the previous one finished. Without the option, `CREATE INDEX` takes the session's [`reindex_interval`](../../../configuration/overview.md#search-and-indexing) setting, `0` by default. Retune it live with `ALTER INDEX ... SET`, where `0` drops the job. `ALTER INDEX ... RESET (reindex_interval)` applies the session setting again, so it drops the job only while that setting is `0`:
+The `reindex_interval` index option (milliseconds, `0` = off) runs the same pass periodically. It is shorthand for a [job](../../statements/create_job/index.md): a non-zero value creates a job named after the index with an `AFTER <interval>` schedule, so a pass starts that long after the previous one finished. Without the option, `CREATE INDEX` takes the session's [`reindex_interval`](../../../reference/settings.md#search-and-indexing) setting, `0` by default. Retune it live with `ALTER INDEX ... SET`, where `0` drops the job. `ALTER INDEX ... RESET (reindex_interval)` applies the session setting again, so it drops the job only while that setting is `0`:
 
 <SqlLogicTest id="sql/indexes/inverted/views/reindex_interval" />
 

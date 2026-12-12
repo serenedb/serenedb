@@ -37,7 +37,7 @@
 #include <re2/re2.h>
 
 #include <cstring>
-#include <duckdb/common/string_util.hpp>
+#include <iresearch/common/string_util.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/static_strings.hpp>
@@ -892,18 +892,6 @@ bool RoleMatches(const AuthToken& token, std::string_view role,
     return re2::RE2::PartialMatch(role, *token.regex);
   }
   return token.value == role;
-}
-
-void ResolveHost(const Ruleset& ruleset, const ip::address& client,
-                 HostLookup& host) {
-  for (const auto& rule : ruleset.rules) {
-    if (rule.address.kind == AddrMatcher::Kind::Hostname) {
-      HostName(host, client);
-    } else if (rule.address.kind == AddrMatcher::Kind::SameHost ||
-               rule.address.kind == AddrMatcher::Kind::SameNet) {
-      Interfaces(host);
-    }
-  }
 }
 
 Decision Decide(std::span<const Rule> rules, const ClientInfo& client,

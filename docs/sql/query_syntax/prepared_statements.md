@@ -13,11 +13,9 @@ This can improve readability and is useful for preventing [SQL injections](https
 
 ## Syntax
 
-There are three syntaxes for denoting parameters in prepared statements:
-auto-incremented (`?`),
-positional (`$1`),
-and named (`$param`).
-Note that not all clients support all of these syntaxes, e.g., the [JDBC client](../../clients/java.md) only supports auto-incremented parameters in prepared statements.
+There are three syntaxes for denoting parameters in prepared statements: auto-incremented (`?`), positional (`$1`), and named (`$param`).
+
+Not all clients support all of these syntaxes: the [JDBC client](../../integrations/drivers/java.md) only supports auto-incremented parameters in prepared statements.
 
 ### Example Dataset
 
@@ -83,7 +81,7 @@ A client can also declare parameter types when it prepares a statement over the 
 
 An execution of a prepared statement skips parsing, and it runs the plan the statement already has unless something below makes it plan the statement again first. [`pg_prepared_statements`](#listing-prepared-statements) counts which executions did.
 
-- **Changed data.** A statement that reads tables and [inverted indexes](../indexes/inverted/index.md) is planned again by its first execution after a table or index it reads has changed, and that execution's plan is kept in turn. Every committed write to a table is such a change, and in a transaction that has written to a table the statement reads, every execution plans it again. A statement that reads each of its tables only through an equality on a primary key, a unique key or a foreign key, such as `SELECT v FROM t WHERE id = $1` or `UPDATE t SET v = v + 1 WHERE id = $1`, keeps its plan across writes, and so does a statement that reads no table. A statement that reads a table of an attached DuckDB database file is planned on every execution.
+- **Changed data.** A statement that reads tables and [inverted indexes](../indexes/inverted/index.md) is planned again by its first execution after a table or index it reads has changed, and that execution's plan is kept in turn. Every committed write to a table is such a change, and in a transaction that has written to a table the statement reads, every execution plans it again. A statement that reads each of its tables only through an equality on a primary key, a unique key or a foreign key, such as `SELECT v FROM t WHERE id = $1` or `UPDATE t SET v = v + 1 WHERE id = $1`, keeps its plan across writes, and so does a statement that reads no table.
 - **Changed storage layout.** A statement that sorts by a column and skips a constant `OFFSET`, whose plan leaves out the row groups the offset covers, is planned again by its first execution after the table's segments are flushed or compacted, by `VACUUM (FLUSH_TABLE)`, `VACUUM (COMPACT_TABLE)` or in the background, even when no row changed, and that execution's plan is kept in turn. Other statements keep their plans across flushes and compactions.
 - **Schema and session changes.** A statement that reads tables is planned again by its first execution after a schema change committed anywhere on the server, such as a `CREATE TABLE` in another database, and every statement by its first execution after the session changes `search_path`, `integer_overflow`, `TimeZone`, `Calendar`, `default_collation`, `default_null_order` or `default_order`; that execution's plan is kept in turn. A statement prepared through the extended query protocol is planned again after a schema change by the Bind or Describe before its next execution.
 - **Values.** The values the index takes over are read at execution, so one plan serves them all: the query vector, a full-text query, the conditions the index answers, `LIMIT` and `OFFSET`. A parameter in a condition the index cannot answer, one that is itself an operand of `AND` or `OR`, and any parameter of a statement that calls `ts_dict_agg` or `ts_offsets` is planned with its value, on every execution.
@@ -105,7 +103,12 @@ A prepared statement belongs to the session that prepared it and lives until it 
 
 Names follow the rules for identifiers: an unquoted name is folded to lower case and a quoted name keeps its case, so `foo`, `FOO` and `"foo"` name one statement and `"Foo"` another.
 
-Statements a client prepares through the extended query protocol share these names, exactly as the client sends them: `EXECUTE` runs them, `DEALLOCATE` drops them, and `PREPARE` cannot reuse their names. `EXECUTE` fails with SQLSTATE `0A000` for such a statement when it is a `COPY ... FROM STDIN`, a `COPY ... TO STDOUT`, an empty query, or an `ALTER TABLE ... ADD COLUMN` whose default is volatile.
+Statements a client prepares through the extended query protocol share these names, exactly as the client sends them: `EXECUTE` runs them, `DEALLOCATE` drops them, and `PREPARE` cannot reuse their names. `EXECUTE` fails with SQLSTATE `0A000` for such a statement when it is one of these:
+
+- `COPY ... FROM STDIN` or `COPY ... TO STDOUT`
+- an empty query
+- a `TRUNCATE` of several tables
+- an `ALTER TABLE ... ADD COLUMN` with `NOT NULL`, `UNIQUE` or `PRIMARY KEY`, with a serial type, or with a default that isn't a constant, such as `now()` or `1 + 1`
 
 ## Listing Prepared Statements
 
@@ -113,7 +116,7 @@ The `pg_catalog.pg_prepared_statements` view lists the prepared statements of th
 
 <SqlLogicTest id="sql/query_syntax/prepared_statements/example_013" />
 
-`generic_plans` counts the executions that ran the plan the statement already had, and `custom_plans` the executions that planned the statement first, for any of the reasons under [Plans](#plans). Each execution counts once: an `EXECUTE`, an `EXPLAIN EXECUTE`, and an execution of a statement prepared through the extended query protocol, where a Bind or Describe that plans the statement again makes its next execution count in `custom_plans`. Such a statement that is a `COPY ... FROM STDIN`, a `COPY ... TO STDOUT` or an `ALTER TABLE ... ADD COLUMN` with a volatile default is planned on every execution, and the empty query never is. Below, the lookup by primary key keeps its plan across the `INSERT`, and the sum is planned again once:
+`generic_plans` counts the executions that ran the plan the statement already had, and `custom_plans` the executions that planned the statement first, for any of the reasons under [Plans](#plans). Each execution counts once: an `EXECUTE`, an `EXPLAIN EXECUTE`, and an execution of a statement prepared through the extended query protocol, where a Bind or Describe that plans the statement again makes its next execution count in `custom_plans`. The statements `EXECUTE` refuses, listed under [Lifetime](#lifetime), are planned on every execution, except the empty query, which never is. Below, the lookup by primary key keeps its plan across the `INSERT`, and the sum is planned again once:
 
 <SqlLogicTest id="sql/query_syntax/prepared_statements/plan_counts" />
 

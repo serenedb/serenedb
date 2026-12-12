@@ -1,21 +1,19 @@
-add_executable(
+add_library(
     serenedb-tests
-    # Custom main (NOT gtest_main): brings up DuckDBEngine before any
-    # SDB_* macro fires -- see tests_main.cpp comment.
+    OBJECT
     tests_main.cpp
     assertions_tests.cpp
     backup/backup_label_test.cpp
     backup/pg_control_test.cpp
     backup/restore_test.cpp
     client_context_await_test.cpp
+    database_detach_test.cpp
     database_directory_test.cpp
     drain_gate_test.cpp
     docs_search_test.cpp
     fd_table_test.cpp
-    duckdb_detach_test.cpp
     duckdb_roundtrip_test.cpp
     duckdb_threads_test.cpp
-    duckdb_wal_block_reuse_test.cpp
     frame_stream_test.cpp
     json_serde_test.cpp
     json_serde_types_test.cpp
@@ -47,7 +45,6 @@ add_executable(
     number_of_cores_test.cpp
     pointer_union_test.cpp
     query_prepared_cache_test.cpp
-    registry_test.cpp
     runtime_test.cpp
     scorer_bounds_test.cpp
     search_compaction_claims_test.cpp
@@ -58,7 +55,6 @@ add_executable(
     serializer_binary_test.cpp
     serializer_test.cpp
     stack_trace_test.cpp
-    storage_version_test.cpp
     striped_counters_test.cpp
     catalog/log_test.cpp
     catalog/pins_test.cpp
@@ -70,7 +66,6 @@ add_executable(
     pg_datetime_text_test.cpp
     connector/duckdb_search_filter_builder_test.cpp
     connector/duckdb_search_sink_writer_test.cpp
-    connector/index_lifecycle_test.cpp
     connector/inet_terms_test.cpp
     connector/pg_filter_pushdown_test.cpp
     connector/pg_progress_registry_test.cpp
@@ -91,22 +86,16 @@ add_executable(
 
 target_link_libraries(
     serenedb-tests
-    PRIVATE
+    PUBLIC
         sereneserver
         serene_listeners
         gtest
         serene_docs_corpus
         iresearch-test-object-store
         iresearch-test-writer
-)
-sdb_link_duckdb_extensions(serenedb-tests)
-target_include_directories(
-    serenedb-tests
-    PRIVATE ${CMAKE_SOURCE_DIR}/third_party/database-connector/src/include
+        serenedb-gtest-command
 )
 
 if(SDB_EMBEDDED_DOCS)
-    target_link_libraries(serenedb-tests PRIVATE serene_docs_index)
-    add_dependencies(serenedb-tests serenedb)
-    sdb_embed_docs_index(serenedb-tests serenedb)
+    target_link_libraries(serenedb-tests PUBLIC serene_docs_index)
 endif()

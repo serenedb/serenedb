@@ -21,9 +21,9 @@
 #pragma once
 
 #include <atomic>
-#include <duckdb/execution/physical_operator.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/parallel/interrupt.hpp>
+#include <iresearch/execution/physical_operator.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/parallel/interrupt.hpp>
 #include <mutex>
 #include <optional>
 #include <vector>
@@ -88,8 +88,10 @@ class WireSinkContext {
   // but before any task can emit DataRows (the session no longer has a
   // pre-bound PreparedStatement to describe from).
   bool announce_rowdesc = false;
+  bool discard_rows = false;
   // Set by the hook when it takes this context; the session gates the wire
-  // drain on it (a non-QUERY_RESULT statement leaves the context unused).
+  // drain on it (a non-QUERY_RESULT statement and discard_rows leave the
+  // context unused).
   bool engaged = false;
   std::vector<sdb::pg::VarFormat> formats;
   sdb::pg::SerializationContext proto;
@@ -129,6 +131,7 @@ class WireSinkContext {
   void Reset() {
     context.reset();
     announce_rowdesc = false;
+    discard_rows = false;
     engaged = false;
     proto = sdb::pg::SerializationContext{};
     row_encoding = RowEncoding::DataRow;

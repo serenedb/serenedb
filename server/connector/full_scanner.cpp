@@ -23,12 +23,12 @@
 #include <absl/algorithm/container.h>
 
 #include <cstring>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/common/vector/list_vector.hpp>
-#include <duckdb/planner/filter/expression_filter.hpp>
-#include <duckdb/planner/filter/table_filter_functions.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/list_vector.hpp>
 #include <iresearch/index/docs_mask/docs_mask.hpp>
+#include <iresearch/planner/filter/expression_filter.hpp>
+#include <iresearch/planner/filter/table_filter_functions.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/type_limits.hpp>
@@ -136,17 +136,13 @@ duckdb::idx_t FullScanner::Filter(uint64_t start_row, duckdb::idx_t count,
   _sel.Initialize(_sel_data);
   if (live != nullptr) {
     std::memcpy(_sel.data(), live->data(), survivors * sizeof(duckdb::sel_t));
-  } else {
-    for (duckdb::idx_t i = 0; i < count; ++i) {
-      _sel.set_index(i, i);
-    }
   }
   survivors = _filters.FilterWindow(start_row, count, _sel, survivors, &output);
   if (survivors == 0) {
     return 0;
   }
   _filters.FinishOutputs(start_row, count, _sel, survivors, output);
-  _selection = &_sel;
+  _selection = survivors == count ? nullptr : &_sel;
   return survivors;
 }
 

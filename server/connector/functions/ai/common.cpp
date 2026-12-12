@@ -28,17 +28,16 @@
 
 #include <algorithm>
 #include <chrono>
-#include <duckdb/catalog/catalog_transaction.hpp>
-#include <duckdb/common/types/value.hpp>
-#include <duckdb/execution/expression_executor_state.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/main/database.hpp>
-#include <duckdb/main/extension_helper.hpp>
-#include <duckdb/main/secret/secret.hpp>
-#include <duckdb/main/secret/secret_manager.hpp>
-#include <duckdb/parallel/task.hpp>
-#include <duckdb/parallel/task_scheduler.hpp>
-#include <duckdb/planner/expression/bound_function_expression.hpp>
+#include <iresearch/catalog/catalog_transaction.hpp>
+#include <iresearch/common/types/value.hpp>
+#include <iresearch/execution/expression_executor_state.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/database.hpp>
+#include <iresearch/main/secret/secret.hpp>
+#include <iresearch/main/secret/secret_manager.hpp>
+#include <iresearch/parallel/task.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -660,7 +659,6 @@ std::optional<std::string> FoldString(const duckdb::BindFunctionInput& input,
 
 void LoadEndpoint(duckdb::ClientContext& context, const EndpointRef& ref) {
   ResolveEndpoint(context, ref);
-  duckdb::ExtensionHelper::TryAutoLoadExtension(*context.db, "httpfs");
 }
 
 std::string ToJson(std::string_view text) {

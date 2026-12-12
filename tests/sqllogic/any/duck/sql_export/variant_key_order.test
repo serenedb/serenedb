@@ -1,0 +1,9 @@
+show-column-names false
+
+# description: SQL export preserves observable VARIANT object-key order
+
+# Reconstruct nested VARIANT payloads without changing observable object-key order.
+query
+SELECT variant_extract_string(v, '') FROM (VALUES ({'a': [{'b': 1::SMALLINT, 'c': 2::TINYINT, 'a': 3}], 'b': 4, 'c': 5}::VARIANT)) t(v);
+----
+{"a":[{"a":3,"b":1,"c":2}],"b":4,"c":5}

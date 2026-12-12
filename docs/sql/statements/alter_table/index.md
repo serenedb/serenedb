@@ -77,7 +77,7 @@ Add a primary key to a column of a table:
 
 <SqlLogicTest id="sql/statements/alter_table/index/example_014" />
 
-The `RENAME TO` clause renames an entire table, changing its name in the schema. Indexes follow the rename, except in an [attached DuckDB file](../attach/duckdb.md), where a table that has an index can't be renamed. Views, functions, foreign keys and trigger bodies that refer to the table follow the new name, qualified with the table's schema where the new name alone would find another relation first, and the table's own triggers keep firing on it.
+The `RENAME TO` clause renames an entire table, changing its name in the schema. Indexes follow the rename. Views, functions, foreign keys and trigger bodies that refer to the table follow the new name, qualified with the table's schema where the new name alone would find another relation first, and the table's own triggers keep firing on it.
 
 <DocCallout type="tip">
     `ALTER TABLE` changes the schema of an existing table.
@@ -101,7 +101,7 @@ To rename a column of a table, use the `RENAME` or `RENAME COLUMN` clauses:
 
 <SqlLogicTest id="sql/statements/alter_table/rename_column_short/example_016" />
 
-The `RENAME [COLUMN]` clause renames a single column within a table. Constraints and indexes that use the column are updated automatically; in an [attached DuckDB file](../attach/duckdb.md), a table that has an index can't rename its columns. Views, table functions and triggers that read the column follow the new name, and so does a trigger's `UPDATE OF` list. A rename that a dependent can't follow unambiguously, such as one of a column that a `NATURAL` or `USING` join merges, fails with `cannot rename column ⟨name⟩ of table ⟨table⟩ because other objects depend on it` and names the dependent.
+The `RENAME [COLUMN]` clause renames a single column within a table. Constraints and indexes that use the column are updated automatically. Views, table functions and triggers that read the column follow the new name, and so does a trigger's `UPDATE OF` list. A rename that a dependent can't follow unambiguously, such as one of a column that a `NATURAL` or `USING` join merges, fails with `cannot rename column ⟨name⟩ of table ⟨table⟩ because other objects depend on it` and names the dependent.
 
 ## `ADD COLUMN`
 
@@ -139,7 +139,7 @@ Or:
 
 <SqlLogicTest id="sql/statements/alter_table/index/example_021" />
 
-The `DROP [COLUMN]` clause can be used to remove a column from a table. As in PostgreSQL, every index created with `CREATE INDEX` that uses the column (as a key, in an indexed expression or in its `WHERE` predicate) is dropped along with it, and so are the `CHECK` and `FOREIGN KEY` constraints of the table that use it (see [Schema changes on an indexed table](../../indexes/inverted/maintenance.md#schema-changes-on-an-indexed-table)). A column of a `PRIMARY KEY` or `UNIQUE` constraint cannot be removed: the statement fails with `Cannot drop column ⟨name⟩ because there is a PRIMARY KEY constraint that depends on it`, or `UNIQUE` for a unique constraint; drop the constraint first with [`DROP CONSTRAINT`](#drop-constraint). In an [attached DuckDB file](../attach/duckdb.md), a column also cannot be removed while an index uses a column that comes after it. A column that a view, a table function or a trigger reads, a trigger's `UPDATE OF` list included, can't be dropped: the statement fails with `cannot drop column ⟨name⟩ of table ⟨table⟩ because other objects depend on it` and lists them, and `DROP COLUMN ... CASCADE` drops those dependents too.
+The `DROP [COLUMN]` clause can be used to remove a column from a table. As in PostgreSQL, every index created with `CREATE INDEX` that uses the column (as a key, in an indexed expression or in its `WHERE` predicate) is dropped along with it, and so are the `CHECK` and `FOREIGN KEY` constraints of the table that use it (see [Schema changes on an indexed table](../../indexes/inverted/maintenance.md#schema-changes-on-an-indexed-table)). A column of a `PRIMARY KEY` or `UNIQUE` constraint cannot be removed: the statement fails with `Cannot drop column ⟨name⟩ because there is a PRIMARY KEY constraint that depends on it`, or `UNIQUE` for a unique constraint; drop the constraint first with [`DROP CONSTRAINT`](#drop-constraint). A column that a view, a table function or a trigger reads, a trigger's `UPDATE OF` list included, can't be dropped: the statement fails with `cannot drop column ⟨name⟩ of table ⟨table⟩ because other objects depend on it` and lists them, and `DROP COLUMN ... CASCADE` drops those dependents too. The sequences the column [owns](../create_sequence/index.md#parameters), such as the one of a `SERIAL` column, are dropped along with it. When the default of another column calls `nextval` on one of them, the statement fails with the same error, and `CASCADE` drops that default too.
 
 ## `[SET [DATA]] TYPE`
 
@@ -148,9 +148,7 @@ Change the type of the column `i` to the type `VARCHAR` using a standard cast:
 <SqlLogicTest id="sql/statements/alter_table/index/example_022" />
 
 <DocCallout type="pin">
-Instead of `ALTER ⟨column_name⟩ TYPE ⟨type⟩`, you can also use the equivalent
-`ALTER ⟨column_name⟩ SET TYPE ⟨type⟩` and the
-`ALTER ⟨column_name⟩ SET DATA TYPE ⟨type⟩` clauses.
+Instead of `ALTER ⟨column_name⟩ TYPE ⟨type⟩`, you can also use the equivalent `ALTER ⟨column_name⟩ SET TYPE ⟨type⟩` and the `ALTER ⟨column_name⟩ SET DATA TYPE ⟨type⟩` clauses.
 </DocCallout>
 
 Change the type of the column `i` to the type `VARCHAR`, using the specified expression to convert the data for each row:
@@ -165,16 +163,13 @@ There are two options to change the sub-schema of a [`STRUCT`](../../data_types/
 
 #### `ALTER TABLE` with `struct_insert`
 
-You can add fields to a `STRUCT` column with `ALTER TABLE`: give the new struct type in the `TYPE` clause and use `struct_insert` in the `USING` clause to transform the existing values.
-For example:
+You can add fields to a `STRUCT` column with `ALTER TABLE`: give the new struct type in the `TYPE` clause and use `struct_insert` in the `USING` clause to transform the existing values. For example:
 
 <SqlLogicTest id="sql/statements/alter_table/struct_insert/example_024" />
 
 #### `ALTER TABLE` with `ADD COLUMN` / `DROP COLUMN` / `RENAME COLUMN`
 
-SereneDB `ALTER TABLE` supports the
-[`ADD COLUMN`, `DROP COLUMN` and `RENAME COLUMN` clauses](../../data_types/struct.md#updating-the-schema)
-to update the sub-schema of a `STRUCT`.
+SereneDB `ALTER TABLE` supports the [`ADD COLUMN`, `DROP COLUMN` and `RENAME COLUMN` clauses](../../data_types/struct.md#updating-the-schema) to update the sub-schema of a `STRUCT`.
 
 ## `SET` / `DROP DEFAULT`
 
@@ -238,11 +233,11 @@ The rows already in the table are checked against the new constraint: a duplicat
 
 <SqlLogicTest id="sql/statements/alter_table/index/example_039" />
 
-The change applies to the segments written after it and is undone if its transaction rolls back; an older segment keeps its codec until a compaction includes it, which rewrites the column with the named codec and level. A codec that an inverted index names for the column through `INCLUDE` keeps precedence while that index exists. In a database file with a DuckDB storage version it fails at commit, since such a file holds only what DuckDB reads (see [DuckDB files](../attach/duckdb.md)).
+The change applies to the segments written after it and is undone if its transaction rolls back; an older segment keeps its codec until a compaction includes it, which rewrites the column with the named codec and level. A codec that an inverted index names for the column through `INCLUDE` keeps precedence while that index exists.
 
 ## `ENABLE` / `DISABLE TRIGGER`
 
-`DISABLE TRIGGER name` stops a trigger of the table from firing, and `ENABLE TRIGGER name` lets it fire again. With `ALL` or `USER` instead of a name the change applies to every trigger of the table. Like in PostgreSQL, a trigger can also be enabled for a [replication role](../../../configuration/overview.md): `ENABLE REPLICA TRIGGER` makes it fire only in sessions where `session_replication_role` is `replica`, such as the apply worker of a [subscription](../create_subscription/index.md), and `ENABLE ALWAYS TRIGGER` makes it fire in every session. A plain `ENABLE TRIGGER` trigger fires when the role is `origin` (the default) or `local`. `pg_trigger.tgenabled` shows the state as `O`, `D`, `R` or `A`. The change is transactional.
+`DISABLE TRIGGER name` stops a trigger of the table from firing, and `ENABLE TRIGGER name` lets it fire again. With `ALL` or `USER` instead of a name the change applies to every trigger of the table. Like in PostgreSQL, a trigger can also be enabled for a [replication role](../../../reference/settings.md): `ENABLE REPLICA TRIGGER` makes it fire only in sessions where `session_replication_role` is `replica`, such as the apply worker of a [subscription](../create_subscription/index.md), and `ENABLE ALWAYS TRIGGER` makes it fire in every session. A plain `ENABLE TRIGGER` trigger fires when the role is `origin` (the default) or `local`. `pg_trigger.tgenabled` shows the state as `O`, `D`, `R` or `A`. The change is transactional.
 
 <SqlLogicTest id="sql/statements/alter_table/index/example_037" />
 

@@ -26,8 +26,8 @@
 #include <absl/base/internal/endian.h>
 #include <simdutf.h>
 
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
 #include <utf8proc_wrapper.hpp>
 
 #include "iresearch/analysis/token_attributes.hpp"
@@ -281,6 +281,15 @@ bool MatchStoredTerms(const re2::RE2& matcher, bytes_view terms) {
     begin += size + 1;
   }
   return false;
+}
+
+std::unique_ptr<const re2::RE2> OwnedFullMatcher(const re2::RE2& shared) {
+  if (shared.FullMatchWithoutEngine()) {
+    return nullptr;
+  }
+  auto options = shared.options();
+  options.set_thread_safe(false);
+  return std::make_unique<const re2::RE2>(shared.pattern(), options);
 }
 
 PrepareCollector::ptr ByWildcardNGram::MakeCollectorImpl(const Scorer* scorer,

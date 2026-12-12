@@ -23,17 +23,19 @@
 #include <absl/flags/declare.h>
 #include <absl/flags/flag.h>
 #include <absl/strings/ascii.h>
+#include <absl/strings/str_join.h>
 #include <absl/strings/str_split.h>
 
 #include <algorithm>
-#include <duckdb/catalog/catalog_entry/role_entry.hpp>
-#include <duckdb/catalog/catalog_transaction.hpp>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/main/config.hpp>
-#include <duckdb/parallel/task_scheduler.hpp>
+#include <iresearch/catalog/catalog_entry/role_entry.hpp>
+#include <iresearch/catalog/catalog_transaction.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/main/config.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
+#include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <memory>
 #include <utility>
@@ -101,7 +103,7 @@ class CatalogCredentialProvider final : public network::CredentialProvider {
     if (auto verifier = network::ParseScramVerifier(stored)) {
       credential.scram = std::move(*verifier);
     } else if (network::IsMd5Verifier(stored)) {
-      credential.md5.emplace(stored);
+      credential.md5 = std::move(stored);
     } else {
       return std::nullopt;
     }
@@ -166,8 +168,9 @@ void Server::SetupAuth() {
   _credentials = std::make_unique<CatalogCredentialProvider>();
   SDB_DEBUG(GENERAL, "network auth using per-role catalog passwords");
 
-  for (const auto& error : network::pg::ReloadAuthConfig()) {
-    SDB_ERROR(GENERAL, error, " -- keeping default");
+  if (const auto errors = network::pg::ReloadAuthConfig(); !errors.empty()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONFIG_FILE_ERROR),
+                    ERR_MSG(absl::StrJoin(errors, "; ")));
   }
 }
 

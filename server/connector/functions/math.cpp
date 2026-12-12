@@ -28,34 +28,34 @@
 #include <boost/multiprecision/cpp_int.hpp>
 #include <cmath>
 #include <cstdint>
-#include <duckdb/catalog/catalog_entry/scalar_function_catalog_entry.hpp>
-#include <duckdb/common/enums/date_part_specifier.hpp>
-#include <duckdb/common/operator/add.hpp>
-#include <duckdb/common/operator/comparison_operators.hpp>
-#include <duckdb/common/operator/multiply.hpp>
-#include <duckdb/common/operator/subtract.hpp>
-#include <duckdb/common/random_engine.hpp>
-#include <duckdb/common/types/date.hpp>
-#include <duckdb/common/types/decimal.hpp>
-#include <duckdb/common/types/hugeint.hpp>
-#include <duckdb/common/types/interval.hpp>
-#include <duckdb/common/types/timestamp.hpp>
-#include <duckdb/common/vector/vector_iterator.hpp>
-#include <duckdb/common/vector/vector_writer.hpp>
-#include <duckdb/common/vector_operations/generic_executor.hpp>
-#include <duckdb/common/vector_operations/ternary_executor.hpp>
-#include <duckdb/execution/expression_executor.hpp>
-#include <duckdb/execution/expression_executor_state.hpp>
-#include <duckdb/function/create_sort_key.hpp>
-#include <duckdb/function/function_binder.hpp>
-#include <duckdb/function/scalar/date_bucket_rewrite.hpp>
-#include <duckdb/function/scalar_function.hpp>
-#include <duckdb/main/extension/extension_loader.hpp>
-#include <duckdb/optimizer/expression_rewriter.hpp>
-#include <duckdb/planner/expression/bound_constant_expression.hpp>
-#include <duckdb/planner/expression/bound_function_expression.hpp>
-#include <duckdb/planner/expression_binder.hpp>
-#include <icu-datefunc.hpp>
+#include <iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp>
+#include <iresearch/common/enums/date_part_specifier.hpp>
+#include <iresearch/common/operator/add.hpp>
+#include <iresearch/common/operator/comparison_operators.hpp>
+#include <iresearch/common/operator/multiply.hpp>
+#include <iresearch/common/operator/subtract.hpp>
+#include <iresearch/common/random_engine.hpp>
+#include <iresearch/common/types/date.hpp>
+#include <iresearch/common/types/decimal.hpp>
+#include <iresearch/common/types/hugeint.hpp>
+#include <iresearch/common/types/interval.hpp>
+#include <iresearch/common/types/timestamp.hpp>
+#include <iresearch/common/vector/vector_iterator.hpp>
+#include <iresearch/common/vector/vector_writer.hpp>
+#include <iresearch/common/vector_operations/generic_executor.hpp>
+#include <iresearch/common/vector_operations/ternary_executor.hpp>
+#include <iresearch/execution/expression_executor.hpp>
+#include <iresearch/execution/expression_executor_state.hpp>
+#include <iresearch/function/create_sort_key.hpp>
+#include <iresearch/function/function_binder.hpp>
+#include <iresearch/function/scalar/date_bucket_rewrite.hpp>
+#include <iresearch/function/scalar_function.hpp>
+#include <iresearch/icu/icu-datefunc.hpp>
+#include <iresearch/main/extension/extension_loader.hpp>
+#include <iresearch/optimizer/expression_rewriter.hpp>
+#include <iresearch/planner/expression/bound_constant_expression.hpp>
+#include <iresearch/planner/expression/bound_function_expression.hpp>
+#include <iresearch/planner/expression_binder.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <limits>
@@ -355,43 +355,47 @@ void CotDFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
 // PG-compatible, ported from Velox PgMakeTimestamp
 void MakeTimestampFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                            duckdb::Vector& result) {
-  auto count = args.size();
+  const auto count = args.size();
   result.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
   auto result_data =
     duckdb::FlatVector::GetDataMutable<duckdb::timestamp_t>(result);
   auto& validity = duckdb::FlatVector::ValidityMutable(result);
 
   duckdb::UnifiedVectorFormat vdata[6];
+  const duckdb::sel_t* rows[6];
+  bool nulls = false;
   for (int i = 0; i < 6; ++i) {
     args.data[i].ToUnifiedFormat(count, vdata[i]);
+    rows[i] = vdata[i].sel->data();
+    nulls |= vdata[i].validity.CanHaveNull();
   }
+  const int32_t* fields[5];
+  for (int i = 0; i < 5; ++i) {
+    fields[i] = duckdb::UnifiedVectorFormat::GetData<int32_t>(vdata[i]);
+  }
+  const auto* seconds = duckdb::UnifiedVectorFormat::GetData<double>(vdata[5]);
 
   for (duckdb::idx_t row = 0; row < count; ++row) {
-    bool any_null = false;
+    duckdb::idx_t idx[6];
     for (int i = 0; i < 6; ++i) {
-      auto idx = vdata[i].sel->get_index(row);
-      if (!vdata[i].validity.RowIsValid(idx)) {
-        any_null = true;
-        break;
+      idx[i] = rows[i] ? rows[i][row] : row;
+    }
+    if (nulls) {
+      bool valid = true;
+      for (int i = 0; i < 6; ++i) {
+        valid &= vdata[i].validity.RowIsValid(idx[i]);
+      }
+      if (!valid) {
+        validity.SetInvalid(row);
+        continue;
       }
     }
-    if (any_null) {
-      validity.SetInvalid(row);
-      continue;
-    }
-
-    auto year = duckdb::UnifiedVectorFormat::GetData<int32_t>(
-      vdata[0])[vdata[0].sel->get_index(row)];
-    auto month = duckdb::UnifiedVectorFormat::GetData<int32_t>(
-      vdata[1])[vdata[1].sel->get_index(row)];
-    auto day = duckdb::UnifiedVectorFormat::GetData<int32_t>(
-      vdata[2])[vdata[2].sel->get_index(row)];
-    auto hour = duckdb::UnifiedVectorFormat::GetData<int32_t>(
-      vdata[3])[vdata[3].sel->get_index(row)];
-    auto min = duckdb::UnifiedVectorFormat::GetData<int32_t>(
-      vdata[4])[vdata[4].sel->get_index(row)];
-    auto sec = duckdb::UnifiedVectorFormat::GetData<double>(
-      vdata[5])[vdata[5].sel->get_index(row)];
+    const auto year = fields[0][idx[0]];
+    const auto month = fields[1][idx[1]];
+    const auto day = fields[2][idx[2]];
+    const auto hour = fields[3][idx[3]];
+    const auto min = fields[4][idx[4]];
+    const auto sec = seconds[idx[5]];
 
     duckdb::date_t date;
     if (!duckdb::Date::TryFromDate(year, month, day, date)) {
@@ -400,19 +404,28 @@ void MakeTimestampFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
         ERR_MSG(absl::StrFormat("date field value out of range: %d-%02d-%02d",
                                 year, month, day)));
     }
-    if (hour < 0 || hour > 23 || min < 0 || min > 59 || sec < 0.0 ||
-        sec > 60.0) {
+    const auto sec_micros = std::rint(sec * 1'000'000.0);
+    if (hour < 0 || hour > 24 || min < 0 || min > 59 ||
+        !(sec_micros >= 0.0 && sec_micros <= 60'000'000.0)) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_FIELD_OVERFLOW),
                       ERR_MSG("date/time field value out of range"));
     }
-    int32_t whole_sec = static_cast<int32_t>(sec);
-    double frac = sec - whole_sec;
-    int64_t micros = duckdb::Date::EpochMicroseconds(date) +
-                     static_cast<int64_t>(hour) * 3600'000'000LL +
-                     static_cast<int64_t>(min) * 60'000'000LL +
-                     static_cast<int64_t>(whole_sec) * 1'000'000LL +
-                     static_cast<int64_t>(frac * 1'000'000);
-    result_data[row] = micros;
+    const duckdb::dtime_t time{(static_cast<int64_t>(hour) * 60 + min) *
+                                 60'000'000LL +
+                               static_cast<int64_t>(sec_micros)};
+    if (time.value > duckdb::Interval::MICROS_PER_DAY) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_FIELD_OVERFLOW),
+                      ERR_MSG("date/time field value out of range"));
+    }
+    auto& timestamp = result_data[row];
+    if (__builtin_mul_overflow(static_cast<int64_t>(date.days),
+                               duckdb::Interval::MICROS_PER_DAY,
+                               &timestamp.value) ||
+        __builtin_add_overflow(timestamp.value, time.value, &timestamp.value) ||
+        !timestamp.IsFinite()) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("timestamp out of range"));
+    }
   }
 }
 

@@ -4,7 +4,7 @@
 #| SELECT version() AS version;
 #| ----
 #| version
-#| PostgreSQL 18.3 (SereneDB 26.06.0)
+#| PostgreSQL 18.6 (SereneDB 26.12.0)
 
 # DOCS_TEST_BODY
 
@@ -81,7 +81,7 @@ WHERE name IN ('DuckDB', 'Zstandard')
 ORDER BY name;
 ----
 name	license	license_file
-DuckDB	MIT	third_party/duckdb/LICENSE
+DuckDB	MIT	iresearch/LICENSE.duckdb
 Zstandard	BSD-3-Clause OR GPL-2.0-only	third_party/zstd/LICENSE
 
 # DOCS_TEST: example_007

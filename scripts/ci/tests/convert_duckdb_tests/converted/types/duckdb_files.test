@@ -1,7 +1,19 @@
-# description: Only the sections that use a DuckDB database file go
+# description: A database file of the test becomes ours, the sections that read DuckDB's files go
 
 statement ok
 CREATE TABLE a(i INTEGER)
+
+# a DuckDB database file
+statement ok
+CREATE DATABASE other;
+
+statement ok
+CREATE TABLE other.t(i INTEGER)
+
+query
+SELECT count(*) FROM other.t
+----
+0
 
 # a PostgreSQL database keeps its section
 statement ok

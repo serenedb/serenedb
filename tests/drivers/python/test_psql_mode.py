@@ -597,7 +597,7 @@ def test_psql_help_has_all_sections() -> None:
                    "Connection options:"]:
         assert header in r.stdout, f"missing section: {header}"
     # database options listed under their own section now (no tail)
-    assert "storage-version" in r.stdout
+    assert "--safe" in r.stdout
     # footer
     assert "Report bugs at" in r.stdout
     assert "serenedb.com" in r.stdout or "github.com/serenedb" in r.stdout
@@ -1170,7 +1170,7 @@ def test_docs_several_matches_print_a_numbered_menu() -> None:
 def test_docs_number_opens_an_item_of_the_last_list() -> None:
     r = _docs_session(".docs date_trunc", ".docs 2")
     assert r.returncode == 0, r.stderr
-    assert "path: sql/functions/" in r.stdout
+    assert "path: reference/sql/functions/" in r.stdout
 
 
 def test_docs_number_walks_into_a_page_section() -> None:
@@ -1182,7 +1182,7 @@ def test_docs_number_walks_into_a_page_section() -> None:
 def test_docs_all_renders_every_match() -> None:
     r = _docs_shell("--all date_trunc")
     assert r.returncode == 0, r.stderr
-    assert r.stdout.count("path: sql/functions/") >= 2
+    assert r.stdout.count("path: reference/sql/functions/") >= 2
 
 
 def test_docs_all_numbers_its_listings_as_one_list() -> None:
@@ -1199,10 +1199,10 @@ def test_docs_all_numbers_its_listings_as_one_list() -> None:
 
 
 def test_docs_a_directory_name_lists_its_pages() -> None:
-    r = _docs_shell("functions")
+    r = _docs_shell("data_types")
     assert r.returncode == 0, r.stderr
-    assert "Documentation under 'sql/functions'" in r.stdout
-    assert ".docs sql/functions/date.md" in r.stdout
+    assert "Documentation under 'sql/data_types'" in r.stdout
+    assert ".docs sql/data_types/date.md" in r.stdout
 
 
 def test_docs_a_page_name_offers_every_page_of_that_name() -> None:
@@ -1261,7 +1261,7 @@ def test_docs_a_section_lists_its_subsections() -> None:
     assert r.returncode == 0, r.stderr
     assert ".docs sql/functions" in [line.strip()
                                      for line in r.stdout.splitlines()]
-    assert ".docs sql/functions/date.md" not in r.stdout
+    assert ".docs sql/functions/text.md" not in r.stdout
 
 
 def test_docs_a_one_page_subsection_is_listed_as_its_page() -> None:
@@ -1369,21 +1369,21 @@ def narrow_docs_terminal(tmp_path: Path):
 
 def test_docs_opens_a_list_in_the_completion_menu(docs_terminal) -> None:
     out = docs_terminal.send(".docs date_trunc\r",
-                             until="3. date_trunc(part, timestamptz)")
-    assert "'date_trunc' matches 3 entries:" in out
-    assert "1. date_trunc(part, date) (function)" in out
+                             until="2. date_trunc(part, value)")
+    assert "'date_trunc' matches 2 entries:" in out
+    assert "1. date_trunc(part, timestamptz, timezone) (function)" in out
     assert "Open one with .docs <number>." not in out
     assert ".docs 1" in out
     docs_terminal.send("\x1b[B", until=".docs 2")
-    docs_terminal.send("\r", until="path: sql/functions/timestamp.md")
+    docs_terminal.send("\r", until="#date_trunc(part,_value)")
 
 
 def test_docs_esc_closes_the_menu(docs_terminal) -> None:
     docs_terminal.send(".docs date_trunc\r",
-                       until="3. date_trunc(part, timestamptz)")
+                       until="2. date_trunc(part, value)")
     docs_terminal.send("\x1b", until=".docs")
     out = docs_terminal.send("\r", until="SereneDB documentation")
-    assert "path: sql/functions/date.md" not in out
+    assert "path: reference/sql/functions/date-and-time.md" not in out
 
 
 def _select_first_table(terminal: _Terminal) -> None:
@@ -1395,7 +1395,7 @@ def _select_first_table(terminal: _Terminal) -> None:
 
 
 def _two_tables(terminal: _Terminal) -> None:
-    terminal.send("ATTACH ':memory:' AS nd;\r", until="AS nd;")
+    terminal.send("CREATE DATABASE nd;\r", until="DATABASE nd;")
     terminal.send("USE nd;\r", until="USE nd;")
     terminal.send("CREATE TABLE narrow_alpha (alpha_col INTEGER);\r",
                   until="narrow_alpha (alpha_col INTEGER);")
@@ -1455,23 +1455,23 @@ def test_docs_a_long_menu_scrolls_to_the_selection(docs_terminal) -> None:
 
 def test_docs_typing_a_number_narrows_the_menu(docs_terminal) -> None:
     docs_terminal.send(".docs date_trunc\r",
-                       until="3. date_trunc(part, timestamptz)")
-    out = docs_terminal.send("2", until="2. date_trunc(part, timestamp)")
-    assert "1. date_trunc(part, date)" not in out
-    assert "3. date_trunc(part, timestamptz)" not in out
-    docs_terminal.send("\r", until="path: sql/functions/timestamp.md")
+                       until="2. date_trunc(part, value)")
+    out = docs_terminal.send("2", until="2. date_trunc(part, value)")
+    assert "1. date_trunc(part, timestamptz, timezone)" not in out
+    docs_terminal.send("\r", until="#date_trunc(part,_value)")
 
 
 def test_docs_backspace_widens_a_narrowed_menu(docs_terminal) -> None:
     docs_terminal.send(".docs date_trunc\r",
-                       until="3. date_trunc(part, timestamptz)")
-    docs_terminal.send("2", until="2. date_trunc(part, timestamp)")
-    out = docs_terminal.send("\x7f", until="3. date_trunc(part, timestamptz)")
-    assert "1. date_trunc(part, date)" in out
+                       until="2. date_trunc(part, value)")
+    docs_terminal.send("2", until="2. date_trunc(part, value)")
+    out = docs_terminal.send("\x7f",
+                             until="1. date_trunc(part, timestamptz, timezone)")
+    assert "1. date_trunc(part, timestamptz, timezone)" in out
 
 
 def test_docs_arrows_move_through_the_menu_grid(narrow_docs_terminal) -> None:
-    out = narrow_docs_terminal.send(".docs\r", until="12. sql (")
+    out = narrow_docs_terminal.send(".docs\r", until="15. sql (")
     assert "1. benchmarks (" in out
     for key, buffer in [("\x1b[B", ".docs 3"), ("\x1b[C", ".docs 4"),
                         ("\x1b[A", ".docs 2"), ("\x1b[D", ".docs 1")]:
@@ -1480,7 +1480,7 @@ def test_docs_arrows_move_through_the_menu_grid(narrow_docs_terminal) -> None:
 
 
 def test_docs_contents_fit_a_narrow_terminal(narrow_docs_terminal) -> None:
-    out = narrow_docs_terminal.send(".docs\r", until="12. sql (")
+    out = narrow_docs_terminal.send(".docs\r", until="15. sql (")
     assert "PAGER_USED" not in out
     lines = out.splitlines()
     start = lines.index("SereneDB documentation")
@@ -1528,7 +1528,7 @@ def test_docs_tab_completes_names_flags_and_paths(docs_terminal) -> None:
                               ".docs --kind setting threads"),
                              (".docs --kind ty", ".docs --kind type "),
                              (".docs sql/functions/dat",
-                              "sql/functions/datepart.md")]:
+                              "sql/functions/dateformat.md")]:
         docs_terminal.send(f"\x15{typed}", until=typed)
         docs_terminal.send("\t", until=completed)
 

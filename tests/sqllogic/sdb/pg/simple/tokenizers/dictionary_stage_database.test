@@ -38,18 +38,10 @@ statement ok
 USE ${__DATABASE__};
 
 
-statement ok
-ATTACH ':memory:' AS dsd_duck_${__DATABASE__};
-
-
 statement error
-CREATE TABLE dsd_duck_${__DATABASE__}.main.dsd_checked (tag VARCHAR CHECK (len(ts_lexize(split_text() | 'dsd_upper', tag)) = 1));
+CREATE TABLE dsd_other_${__DATABASE__}.public.dsd_checked (tag VARCHAR CHECK (len(ts_lexize(split_text() | 'dsd_upper', tag)) = 1));
 ----
-db error: ERROR: cross-database references are not implemented: "<slt:ignore>.public.dsd_upper"
-
-
-statement ok
-DETACH dsd_duck_${__DATABASE__};
+db error: ERROR: text search dictionary "dsd_upper" does not exist
 
 
 statement ok

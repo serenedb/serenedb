@@ -30,7 +30,7 @@ sudo systemctl enable --now serenedb
 
 SereneDB now starts on boot and runs as the dedicated `serenedb` user.
 
-Your server is running. Continue with the [Quick Start](../quick-start.md) to connect and run your first query.
+Your server is running. Continue with the [Quick Start](../get-started/quick-start.md) to connect and run your first query.
 
 ## Connect from another machine
 

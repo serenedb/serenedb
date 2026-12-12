@@ -1,0 +1,128 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test running postgres_query with parameters
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+# COPY does not support parameters: ERROR:  there is no parameter $1
+statement ok
+SET pg_use_text_protocol=true
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s1 (TYPE POSTGRES)
+
+query
+FROM postgres_query('s1', 'SELECT $1::INTEGER, $2::TEXT', params=row(42, 'foo'))
+----
+42	foo
+
+statement ok
+PREPARE p1 AS SELECT * FROM postgres_query('s1', 'SELECT $1::INTEGER, $2::TEXT', params=row(?::INTEGER, ?::VARCHAR))
+
+query
+EXECUTE p1(42, 'foo')
+----
+42	foo
+
+query
+EXECUTE p1(43, 'bar')
+----
+43	bar
+
+statement ok
+DEALLOCATE p1
+
+query
+FROM postgres_query('s1', 'SELECT $1::TEXT', params=row(NULL))
+----
+NULL
+
+query
+FROM postgres_query('s1', 'SELECT $1::TEXT', params=row('foo'))
+----
+foo
+
+query
+FROM postgres_query('s1', 'SELECT $1::BOOLEAN', params=row('t'))
+----
+t
+
+query
+FROM postgres_query('s1', 'SELECT $1::BOOLEAN', params=row('f'))
+----
+f
+
+query
+FROM postgres_query('s1', 'SELECT $1::SMALLINT', params=row(-127::TINYINT))
+----
+-127
+
+query
+FROM postgres_query('s1', 'SELECT $1::SMALLINT', params=row(255::UTINYINT))
+----
+255
+
+query
+FROM postgres_query('s1', 'SELECT $1::SMALLINT', params=row(-32767::SMALLINT))
+----
+-32767
+
+# Parameters are encoded as the type the server reports for the placeholder, not
+# as the client-side type, so an in-range USMALLINT binds to an int2 placeholder
+# instead of failing with "incorrect binary data format in bind parameter 1".
+query
+FROM postgres_query('s1', 'SELECT $1::SMALLINT', params=row(32767::USMALLINT))
+----
+32767
+
+# Out of range for the server's type is still refused, and loudly.
+statement error out of range for the destination type INT16
+FROM postgres_query('s1', 'SELECT $1::SMALLINT', params=row(65535::USMALLINT))
+
+query
+FROM postgres_query('s1', 'SELECT $1::INTEGER', params=row(65535::USMALLINT))
+----
+65535
+
+query
+FROM postgres_query('s1', 'SELECT $1::INTEGER', params=row(-2147483647::INTEGER))
+----
+-2147483647
+
+query
+FROM postgres_query('s1', 'SELECT $1::INTEGER', params=row(2147483647::UINTEGER))
+----
+2147483647
+
+statement error out of range for the destination type INT32
+FROM postgres_query('s1', 'SELECT $1::INTEGER', params=row(4294967295::UINTEGER))
+
+query
+FROM postgres_query('s1', 'SELECT $1::BIGINT', params=row(2147483647::UINTEGER))
+----
+2147483647
+
+query
+FROM postgres_query('s1', 'SELECT $1::BIGINT', params=row(-9223372036854775807::BIGINT))
+----
+-9223372036854775807
+
+query
+FROM postgres_query('s1', 'SELECT $1::REAL', params=row(42.123::FLOAT))
+----
+42.123
+
+query
+FROM postgres_query('s1', 'SELECT $1::DOUBLE PRECISION', params=row(42.123::DOUBLE))
+----
+42.123

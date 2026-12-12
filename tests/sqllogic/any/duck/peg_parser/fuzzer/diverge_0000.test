@@ -1,0 +1,6 @@
+show-column-names false
+
+# description: PEG should reject (currently accepts): Parser Error: syntax error at or near "EXISTS"
+
+statement ok
+DETACH IF EXISTS my_table;

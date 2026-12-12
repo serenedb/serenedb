@@ -1,0 +1,9 @@
+show-column-names false
+
+# description: Issue 17310 - Casting issue from float64 to decimal
+
+# should not error
+query
+select try_cast('nan'::double as decimal(18,2));
+----
+NULL

@@ -1,0 +1,21 @@
+# description: Issue #4978 (issue 48): Another Binder Issue
+
+mode skip flaky
+statement error Correlated columns not supported in LIMIT/OFFSET
+SELECT avg(0) c0, (SELECT 0 OFFSET c0);
+
+statement error Correlated columns not supported in LIMIT/OFFSET
+SELECT avg(0) c0, (SELECT 0 OFFSET c0 + 1);
+
+query
+SELECT 1 c0, (SELECT 0 OFFSET c0 - 1);
+----
+1	0
+
+statement error Cannot copy BoundSubqueryExpression
+SELECT (SELECT avg(0)) c0, (SELECT 0 OFFSET c0 + 1);
+
+query
+select avg(0) AS c0, (SELECT c0);
+----
+0.0	0.0

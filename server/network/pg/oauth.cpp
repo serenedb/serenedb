@@ -38,8 +38,8 @@
 #include <simdjson.h>
 
 #include <chrono>
-#include <duckdb/main/database.hpp>
-#include <duckdb/main/http/http_util.hpp>
+#include <iresearch/main/database.hpp>
+#include <iresearch/main/http/http_util.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
@@ -65,6 +65,8 @@ std::string Shown(std::string_view rest) {
            ? std::string(1, c)
            : absl::StrFormat("0x%02x", static_cast<uint8_t>(c));
 }
+
+}  // namespace
 
 std::string_view BearerToken(std::string_view header) {
   if (header.empty()) {
@@ -94,6 +96,8 @@ std::string_view BearerToken(std::string_view header) {
   }
   return token;
 }
+
+namespace {
 
 struct KeyFree {
   void operator()(EVP_PKEY* key) const noexcept { EVP_PKEY_free(key); }
@@ -591,8 +595,7 @@ std::string OauthErrorChallenge(const hba::OauthOptions& options) {
 }
 
 std::string ValidateBearer(const hba::OauthOptions& options,
-                           std::string_view auth) {
-  const auto token = BearerToken(auth);
+                           std::string_view token) {
   if (token.empty()) {
     return {};
   }

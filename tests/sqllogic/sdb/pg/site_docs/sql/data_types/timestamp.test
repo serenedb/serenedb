@@ -1,197 +1,589 @@
-# DOCS_TEST: example_001
-
-# DOCS_TEST_BODY
-
-skipif pg-wire-extended
-query
-SELECT TIMESTAMP_NS '1992-09-20 11:30:00.123456789';
-----
-timestamp_ns
-1992-09-20 11:30:00.123456789
-
-# DOCS_TEST: example_002
-
-# DOCS_TEST_BODY
-
-query
-SELECT TIMESTAMP '1992-09-20 11:30:00.123456789';
-----
-timestamp
-1992-09-20 11:30:00.123456
-
-# DOCS_TEST: example_003
-
-# DOCS_TEST_BODY
-
-skipif pg-wire-extended
-query
-SELECT TIMESTAMP_MS '1992-09-20 11:30:00.123456789';
-----
-timestamp_ms
-1992-09-20 11:30:00.123
-
-
-onlyif pg-wire-extended
-query
-SELECT TIMESTAMP_MS '1992-09-20 11:30:00.123456789';
-----
-timestamp_ms
-1992-09-20 11:30:00.123
-
-# DOCS_TEST: example_004
-
-# DOCS_TEST_BODY
-
-query
-SELECT TIMESTAMP_S '1992-09-20 11:30:00.123456789';
-----
-timestamp_s
-1992-09-20 11:30:00
-
-# DOCS_TEST: example_005
-
-# DOCS_TEST_BODY
-
-query
-SELECT TIMESTAMPTZ '1992-09-20 11:30:00.123456789';
-----
-timestamptz
-1992-09-20 11:30:00.123456+00
-
-# DOCS_TEST: example_006
-
-# DOCS_TEST_BODY
-
-query
-SELECT TIMESTAMPTZ '1992-09-20 12:30:00.123456789+01:00';
-----
-timestamptz
-1992-09-20 11:30:00.123456+00
-
-# DOCS_TEST: example_007
-
-# DOCS_TEST_BODY
-
-query
-SELECT
-    timezone('America/Denver', TIMESTAMP '2001-02-16 20:38:40') AS aware1,
-    timezone('America/Denver', TIMESTAMPTZ '2001-02-16 04:38:40') AS naive1,
-    timezone('UTC', TIMESTAMP '2001-02-16 20:38:40+00:00') AS aware2,
-    timezone('UTC', TIMESTAMPTZ '2001-02-16 04:38:40 Europe/Berlin') AS naive2;
-----
-aware1	naive1	aware2	naive2
-2001-02-17 03:38:40+00	2001-02-15 21:38:40	2001-02-16 20:38:40+00	2001-02-16 03:38:40
-
-# DOCS_TEST: example_008
-
-# DOCS_TEST_BODY
-
-query
-SELECT '-infinity'::TIMESTAMP, 'epoch'::TIMESTAMP, 'infinity'::TIMESTAMP;
-----
-timestamp	timestamp	timestamp
--infinity	1970-01-01 00:00:00	infinity
-
-# DOCS_TEST: example_009
-
-# DOCS_TEST_BODY
-
-skipif pg-wire-extended
-query
-SELECT TIMESTAMPTZ_NS '1992-09-20 11:30:00.123456789';
-----
-timestamptz_ns
-1992-09-20 11:30:00.123456789+00
-
-# DOCS_TEST: example_010
+# DOCS_TEST: overview
 
 # DOCS_TEST_BODY
 
 statement ok
-SET TimeZone = 'America/Los_Angeles';
+CREATE TABLE orders (
+    id INTEGER,
+    ordered_at TIMESTAMPTZ,
+    pickup_at TIMESTAMP
+);
 
-# DOCS_TEST: example_011
+statement ok
+INSERT INTO orders VALUES
+    (1, '2024-07-15 20:30:00+00', '2024-07-16 09:00:00'),
+    (2, '2024-07-15 22:45:00+00', '2024-07-16 18:00:00');
 
-# DOCS_TEST_RAW
-#| SELECT
-#|     name,
-#|     abbrev,
-#|     utc_offset
-#| FROM pg_timezone_names()
-#| ORDER BY
-#|     name;
+statement ok
+SET TimeZone = 'Europe/Berlin';
+
+query
+SELECT *
+FROM orders
+ORDER BY id;
+----
+id	ordered_at	pickup_at
+1	2024-07-15 22:30:00+02	2024-07-16 09:00:00
+2	2024-07-16 00:45:00+02	2024-07-16 18:00:00
+
+statement ok
+SET TimeZone = 'America/New_York';
+
+query
+SELECT *
+FROM orders
+ORDER BY id;
+----
+id	ordered_at	pickup_at
+1	2024-07-15 16:30:00-04	2024-07-16 09:00:00
+2	2024-07-15 18:45:00-04	2024-07-16 18:00:00
+
+# DOCS_TEST_END
+
+statement ok
+CREATE TABLE log_entries (message TEXT, created_at TIMESTAMPTZ DEFAULT now());
+
+statement ok
+INSERT INTO log_entries (message) VALUES ('started');
+
+query
+SELECT created_at <= now() AS stored
+FROM log_entries;
+----
+stored
+t
+
+# DOCS_TEST: cast_to_timestamp
+
+# DOCS_TEST_BODY
+
+statement ok
+SET TimeZone = 'Europe/Berlin';
+
+query
+SELECT
+    ordered_at,
+    ordered_at::TIMESTAMP AS session_time,
+    ordered_at AT TIME ZONE 'America/New_York' AS new_york_time
+FROM orders
+ORDER BY id;
+----
+ordered_at	session_time	new_york_time
+2024-07-15 22:30:00+02	2024-07-15 22:30:00	2024-07-15 16:30:00
+2024-07-16 00:45:00+02	2024-07-16 00:45:00	2024-07-15 18:45:00
+
+# DOCS_TEST_END
+
+query
+SELECT
+    CAST(ordered_at AS TIMESTAMP WITHOUT TIME ZONE) AS cast_form,
+    timezone('America/New_York', ordered_at) AS function_form
+FROM orders
+WHERE id = 1;
+----
+cast_form	function_form
+2024-07-15 22:30:00	2024-07-15 16:30:00
+
+# DOCS_TEST: cast_to_timestamptz
 
 # DOCS_TEST_BODY
 
 query
 SELECT
-    name,
-    abbrev,
-    utc_offset
-FROM (
-    VALUES
-        ('America/Los_Angeles', 'PST', INTERVAL '-8 hours'),
-        ('Europe/Berlin', 'CET', INTERVAL '1 hour'),
-        ('UTC', 'UTC', INTERVAL '0 hours')
-) AS pg_timezone_names(name, abbrev, utc_offset)
-ORDER BY
-    name;
+    pickup_at,
+    pickup_at::TIMESTAMPTZ AS session_zone,
+    pickup_at AT TIME ZONE 'America/New_York' AS new_york_zone
+FROM orders
+ORDER BY id;
 ----
-name	abbrev	utc_offset
-America/Los_Angeles	PST	-08:00:00
-Europe/Berlin	CET	01:00:00
-UTC	UTC	00:00:00
+pickup_at	session_zone	new_york_zone
+2024-07-16 09:00:00	2024-07-16 09:00:00+02	2024-07-16 15:00:00+02
+2024-07-16 18:00:00	2024-07-16 18:00:00+02	2024-07-17 00:00:00+02
 
-# DOCS_TEST: example_012
+# DOCS_TEST_END
+
+query
+SELECT ('2024-07-16 09:00:00' || ' America/New_York')::TIMESTAMPTZ AS with_zone;
+----
+with_zone
+2024-07-16 15:00:00+02
+
+statement ok
+CREATE TABLE pickups AS SELECT id, pickup_at FROM orders;
+
+statement ok
+UPDATE pickups
+SET pickup_at = (SELECT ordered_at FROM orders WHERE id = 1)
+WHERE id = 1;
+
+query
+SELECT pickup_at
+FROM pickups
+WHERE id = 1;
+----
+pickup_at
+2024-07-15 22:30:00
+
+query
+SELECT TIMESTAMP '2024-07-15 22:30:00' = ordered_at AS same
+FROM orders
+WHERE id = 1;
+----
+same
+t
+
+# DOCS_TEST: precision
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    TIMESTAMP_S '2024-07-15 14:30:00.123456789' AS seconds,
+    TIMESTAMP_MS '2024-07-15 14:30:00.123456789' AS milliseconds,
+    TIMESTAMP '2024-07-15 14:30:00.123456789' AS microseconds;
+----
+seconds	milliseconds	microseconds
+2024-07-15 14:30:00	2024-07-15 14:30:00.123	2024-07-15 14:30:00.123456
+
+# DOCS_TEST_END
+
+query
+SELECT
+    TIMESTAMP_S '2024-07-15 14:30:00.5' AS s,
+    TIMESTAMP_MS '2024-07-15 14:30:00.1239' AS ms,
+    TIMESTAMP '2024-07-15 14:30:00.9999999' AS us,
+    TIMESTAMP_NS '2024-07-15 14:30:00.9999999999'::TEXT AS ns,
+    TIMESTAMPTZ '2024-07-15 14:30:00.9999999' AS tz;
+----
+s	ms	us	ns	tz
+2024-07-15 14:30:01	2024-07-15 14:30:00.124	2024-07-15 14:30:00.999999	2024-07-15 14:30:00.999999999	2024-07-15 14:30:00.999999+02
+
+query
+SELECT
+    TIMESTAMP_NS '2024-07-15 14:30:00.9999999'::TIMESTAMP AS ns_to_us,
+    TIMESTAMP '2024-07-15 14:30:00.9999'::TIMESTAMP_MS AS us_to_ms,
+    TIMESTAMP_MS '2024-07-15 14:30:00.5'::TIMESTAMP_S AS ms_to_s;
+----
+ns_to_us	us_to_ms	ms_to_s
+2024-07-15 14:30:01	2024-07-15 14:30:01	2024-07-15 14:30:01
+
+statement ok
+CREATE TABLE readings (
+    p0 TIMESTAMP(0), p3 TIMESTAMP(3), p6 TIMESTAMP(6), p9 TIMESTAMP(9),
+    p1 TIMESTAMP(1), p4 TIMESTAMP(4), p7 TIMESTAMP(7), tz3 TIMESTAMPTZ(3), dt DATETIME
+);
+
+query
+SELECT column_name, data_type
+FROM sdb_columns()
+WHERE database_name = current_database() AND table_name = 'readings'
+ORDER BY column_index;
+----
+column_name	data_type
+p0	TIMESTAMP_S
+p3	TIMESTAMP_MS
+p6	TIMESTAMP
+p9	TIMESTAMP_NS
+p1	TIMESTAMP_MS
+p4	TIMESTAMP
+p7	TIMESTAMP_NS
+tz3	TIMESTAMP WITH TIME ZONE
+dt	TIMESTAMP
+
+query
+SELECT typeof(TIMESTAMP_S '2024-07-15') AS exact, pg_typeof(TIMESTAMP_S '2024-07-15') AS pg_type;
+----
+exact	pg_type
+TIMESTAMP_S	timestamp without time zone
+
+query
+SELECT
+    TIMESTAMP '294247-01-10 04:00:54' AS latest,
+    TIMESTAMP_NS '2262-04-11 23:47:16'::TEXT AS latest_ns,
+    TIMESTAMP_NS '1677-09-22 00:00:00'::TEXT AS earliest_ns;
+----
+latest	latest_ns	earliest_ns
+294247-01-10 04:00:54	2262-04-11 23:47:16	1677-09-22 00:00:00
+
+statement error
+SELECT TIMESTAMP '294248-01-01 00:00:00';
+----
+db error: ERROR: timestamp field value out of range: "294248-01-01 00:00:00"
+
+
+statement error
+SELECT TIMESTAMP_NS '2263-01-01 00:00:00';
+----
+db error: ERROR: Could not convert string '2263-01-01 00:00:00' to INT64
+
+
+# DOCS_TEST: nanoseconds
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    sent_at::TEXT AS all_digits,
+    sent_at::TIMESTAMP AS microseconds
+FROM (
+    VALUES (TIMESTAMP_NS '2024-07-15 14:30:00.123456789')
+) AS messages(sent_at);
+----
+all_digits	microseconds
+2024-07-15 14:30:00.123456789	2024-07-15 14:30:00.123457
+
+# DOCS_TEST_END
+
+query
+SELECT TIMESTAMPTZ_NS '2024-07-15 14:30:00.123456789+00'::TEXT AS all_digits;
+----
+all_digits
+2024-07-15 16:30:00.123456789+02
+
+# DOCS_TEST: zones_in_text
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    TIMESTAMPTZ '2024-07-15 14:30:00' AS no_zone,
+    TIMESTAMPTZ '2024-07-15 14:30:00-04' AS utc_offset,
+    TIMESTAMPTZ '2024-07-15 14:30:00 Asia/Tokyo' AS zone_name;
+----
+no_zone	utc_offset	zone_name
+2024-07-15 14:30:00+02	2024-07-15 20:30:00+02	2024-07-15 07:30:00+02
+
+# DOCS_TEST: ignored_zones
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    TIMESTAMP '2024-07-15 14:30:00-04' AS utc_offset,
+    TIMESTAMP '2024-07-15 14:30:00 Asia/Tokyo' AS zone_name;
+----
+utc_offset	zone_name
+2024-07-15 14:30:00	2024-07-15 14:30:00
+
+# DOCS_TEST_END
+
+query
+SELECT
+    TIMESTAMP '2024-07-15T14:30' AS t_form,
+    TIMESTAMP '2024-07-15' AS midnight,
+    TIMESTAMP '2024-07-15 14:30:00.25' AS decimals,
+    TIMESTAMP '2024-07-15 02:30:00 PM' AS pm,
+    TIMESTAMP '2024-07-15 12:30:00 AM' AS am;
+----
+t_form	midnight	decimals	pm	am
+2024-07-15 14:30:00	2024-07-15 00:00:00	2024-07-15 14:30:00.25	2024-07-15 14:30:00	2024-07-15 00:30:00
+
+query
+SELECT
+    TIMESTAMPTZ '2024-07-15 14:30:00Z' AS z,
+    TIMESTAMPTZ '2024-07-15 14:30:00+05:30' AS half_hour,
+    TIMESTAMPTZ '2024-07-15 14:30:00 CEST' AS abbreviation,
+    TIMESTAMPTZ '2024-07-15 14:30:00UTC' AS no_space,
+    TIMESTAMPTZ '2024-07-15 14:30:00 cest' AS lower_case;
+----
+z	half_hour	abbreviation	no_space	lower_case
+2024-07-15 16:30:00+02	2024-07-15 11:00:00+02	2024-07-15 14:30:00+02	2024-07-15 16:30:00+02	2024-07-15 14:30:00+02
+
+query
+SELECT
+    TIMESTAMP '0044-03-15 12:00:00 BC' < TIMESTAMP '0001-01-01 00:00:00 AD' AS bc,
+    TIMESTAMP '2024-07-15 12:00:00 AD' AS ad;
+----
+bc	ad
+t	2024-07-15 12:00:00
+
+query
+SELECT
+    TIMESTAMPTZ '2024-07-15 14:30:00 PST' AT TIME ZONE 'UTC' AS pst,
+    TIMESTAMPTZ '2024-07-15 14:30:00 PDT' AT TIME ZONE 'UTC' AS pdt,
+    TIMESTAMPTZ '2005-07-01 10:30:00 MSK' AT TIME ZONE 'UTC' AS msk_2005,
+    TIMESTAMPTZ '2024-07-01 10:30:00 MSK' AT TIME ZONE 'UTC' AS msk_2024;
+----
+pst	pdt	msk_2005	msk_2024
+2024-07-15 22:30:00	2024-07-15 21:30:00	2005-07-01 06:30:00	2024-07-01 07:30:00
+
+statement ok
+SET TimeZone = 'Asia/Kolkata';
+
+query
+SELECT TIMESTAMPTZ '2024-07-15 10:30:00 IST' AT TIME ZONE 'UTC' AS ist;
+----
+ist
+2024-07-15 08:30:00
+
+statement ok
+SET TimeZone = 'Europe/Berlin';
+
+# DOCS_TEST: filter_by_day
+
+# DOCS_TEST_BODY
+
+query
+SELECT id, ordered_at
+FROM orders
+WHERE ordered_at >= '2024-07-16'
+    AND ordered_at < '2024-07-17';
+----
+id	ordered_at
+2	2024-07-16 00:45:00+02
+
+# DOCS_TEST: text_error
+
+# DOCS_TEST_BODY
+
+statement error
+SELECT TIMESTAMP '15.07.2024 14:30';
+----
+db error: ERROR: invalid timestamp field format: "15.07.2024 14:30", expected format is (YYYY-MM-DD HH:MM[:SS[.US]][±HH[:MM[:SS]]| ZONE])
+
+
+query
+SELECT strptime('15.07.2024 14:30', '%d.%m.%Y %H:%M') AS ordered_at;
+----
+ordered_at
+2024-07-15 14:30:00
+
+# DOCS_TEST_END
+
+statement error
+SELECT TIMESTAMP '2024-02-30 14:30:00';
+----
+db error: ERROR: timestamp field value out of range: "2024-02-30 14:30:00"
+
+
+statement error
+SELECT TIMESTAMP 'today';
+----
+db error: ERROR: invalid timestamp field format: "today", expected format is (YYYY-MM-DD HH:MM[:SS[.US]][±HH[:MM[:SS]]| ZONE])
+
+
+statement error
+SELECT TIMESTAMP '2024-07-15 14:30:00 Berlin';
+----
+db error: ERROR: invalid timestamp field format: "2024-07-15 14:30:00 Berlin", expected format is (YYYY-MM-DD HH:MM[:SS[.US]][±HH[:MM[:SS]]| ZONE])
+
+
+statement error
+SELECT 1721053800::TIMESTAMP;
+----
+db error: ERROR: Unimplemented type for cast (INTEGER -> TIMESTAMP)
+
+
+query
+SELECT to_timestamp(1721053800) AS unix_time, TRY_CAST('15.07.2024 14:30' AS TIMESTAMP) AS not_read;
+----
+unix_time	not_read
+2024-07-15 16:30:00+02	NULL
+
+# DOCS_TEST: special_values
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    'epoch'::TIMESTAMP AS epoch,
+    'infinity'::TIMESTAMP AS infinity,
+    '-infinity'::TIMESTAMP AS minus_infinity;
+----
+epoch	infinity	minus_infinity
+1970-01-01 00:00:00	infinity	-infinity
+
+# DOCS_TEST_END
+
+query
+SELECT
+    'infinity'::TIMESTAMPTZ > '9999-12-31' AS later,
+    '-infinity'::TIMESTAMPTZ < '0001-01-01' AS earlier,
+    'epoch'::TIMESTAMPTZ AS epoch;
+----
+later	earlier	epoch
+t	t	1970-01-01 01:00:00+01
+
+# DOCS_TEST: set_time_zone
+
+# DOCS_TEST_BODY
+
+statement ok
+SET TimeZone = 'Asia/Tokyo';
+
+query
+SHOW TimeZone;
+----
+TimeZone
+Asia/Tokyo
+
+statement ok
+RESET TimeZone;
+
+query
+SHOW TimeZone;
+----
+TimeZone
+Etc/UTC
+
+# DOCS_TEST: set_time_zone_error
+
+# DOCS_TEST_BODY
+
+statement error
+SET TimeZone = 'CEST';
+----
+db error: ERROR: invalid value for parameter "TimeZone": "CEST"
+
+
+# DOCS_TEST: same_moment
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    TIMESTAMPTZ '2024-07-15 22:30:00+02' AS berlin,
+    TIMESTAMPTZ '2024-07-15 16:30:00-04' AS new_york,
+    TIMESTAMPTZ '2024-07-15 22:30:00+02'
+        = TIMESTAMPTZ '2024-07-15 16:30:00-04' AS equal;
+----
+berlin	new_york	equal
+2024-07-15 20:30:00+00	2024-07-15 20:30:00+00	t
+
+# DOCS_TEST: orders_per_day
+
+# DOCS_TEST_BODY
+
+statement ok
+SET TimeZone = 'Europe/Berlin';
+
+query
+SELECT
+    ordered_at::DATE AS day,
+    count(*) AS orders
+FROM orders
+GROUP BY day
+ORDER BY day;
+----
+day	orders
+2024-07-15	1
+2024-07-16	1
+
+query
+SELECT
+    (ordered_at AT TIME ZONE 'America/New_York')::DATE AS day,
+    count(*) AS orders
+FROM orders
+GROUP BY day
+ORDER BY day;
+----
+day	orders
+2024-07-15	2
+
+# DOCS_TEST: repeated_hour
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    moment AT TIME ZONE 'UTC' AS utc,
+    moment AS berlin,
+    EXTRACT(HOUR FROM moment) AS hour
+FROM generate_series(
+    TIMESTAMPTZ '2024-10-26 23:30:00+00',
+    TIMESTAMPTZ '2024-10-27 02:30:00+00',
+    INTERVAL '1 hour'
+) AS hours(moment)
+ORDER BY moment;
+----
+utc	berlin	hour
+2024-10-26 23:30:00	2024-10-27 01:30:00+02	1
+2024-10-27 00:30:00	2024-10-27 02:30:00+02	2
+2024-10-27 01:30:00	2024-10-27 02:30:00+01	2
+2024-10-27 02:30:00	2024-10-27 03:30:00+01	3
+
+# DOCS_TEST_END
+
+query
+SELECT time_bucket(INTERVAL '1 hour', moment) AS bucket, count(*) AS moments
+FROM generate_series(
+    TIMESTAMPTZ '2024-10-26 23:30:00+00',
+    TIMESTAMPTZ '2024-10-27 02:30:00+00',
+    INTERVAL '1 hour'
+) AS hours(moment)
+GROUP BY bucket
+ORDER BY bucket;
+----
+bucket	moments
+2024-10-27 01:00:00+02	1
+2024-10-27 02:00:00+02	1
+2024-10-27 02:00:00+01	1
+2024-10-27 03:00:00+01	1
+
+statement ok
+RESET TimeZone;
+
+# DOCS_TEST: calendar
 
 # DOCS_TEST_BODY
 
 statement ok
 SET Calendar = 'japanese';
 
-# DOCS_TEST: example_013
+query
+SELECT
+    ordered_at,
+    EXTRACT(ERA FROM ordered_at) AS era,
+    EXTRACT(YEAR FROM ordered_at) AS year
+FROM orders
+WHERE id = 1;
+----
+ordered_at	era	year
+2024-07-15 20:30:00+00	236	6
+
+statement ok
+RESET Calendar;
+
+# DOCS_TEST_END
+
+statement ok
+SET Calendar = 'islamic';
+
+query
+SELECT TIMESTAMPTZ '2024-07-15 12:00:00+00' AS islamic_date;
+----
+islamic_date
+1446-01-10 12:00:00+00
+
+statement ok
+SET Calendar = 'hebrew';
+
+statement error
+SELECT ordered_at + INTERVAL '1 day' FROM orders;
+----
+db error: ERROR: INTERVALs do not work with 13 month calendars. Try using DATE_DIFF instead.
+
+
+statement ok
+RESET Calendar;
+
+query
+SELECT count(*) AS calendars, count(*) FILTER (WHERE name IN ('buddhist', 'hebrew', 'islamic', 'japanese')) AS named
+FROM icu_calendar_names();
+----
+calendars	named
+18	4
+
+# DOCS_TEST: settings
 
 # DOCS_TEST_BODY
 
 query
-SELECT name
-FROM icu_calendar_names()
-ORDER BY 1;
+SELECT name, value
+FROM sdb_settings()
+WHERE name IN ('Calendar', 'TimeZone')
+ORDER BY name;
 ----
-name
-buddhist
-chinese
-coptic
-dangi
-ethiopic
-ethiopic-amete-alem
-gregorian
-hebrew
-indian
-islamic
-islamic-civil
-islamic-rgsa
-islamic-tbla
-islamic-umalqura
-iso8601
-japanese
-persian
-roc
-
-# DOCS_TEST: example_014
-
-# DOCS_TEST_BODY
-
-statement ok
-SELECT *
-FROM sdb_settings()
-WHERE name = 'TimeZone';
-
-# DOCS_TEST: example_015
-
-# DOCS_TEST_BODY
-
-statement ok
-SELECT *
-FROM sdb_settings()
-WHERE name = 'Calendar';
+name	value
+Calendar	gregorian
+TimeZone	Etc/UTC

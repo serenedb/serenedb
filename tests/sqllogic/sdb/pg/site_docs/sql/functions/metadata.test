@@ -19,10 +19,16 @@ statement ok
 CREATE INDEX IF NOT EXISTS demo_idx ON metadata_demo(id);
 
 statement ok
+CREATE OR REPLACE TABLE metadata_log(id INTEGER);
+
+statement ok
+CREATE OR REPLACE TRIGGER demo_trigger AFTER INSERT ON metadata_demo FOR EACH ROW INSERT INTO metadata_log VALUES (NEW.id);
+
+statement ok
 DROP SECRET IF EXISTS demo_secret;
 
 statement ok
-CREATE SECRET demo_secret (TYPE s3, KEY_ID 'k', SECRET 's');
+CREATE SECRET demo_secret (TYPE s3, KEY_ID 'k', SECRET 's', SCOPE 's3://sdb-docs-metadata-demo');
 
 statement ok
 CREATE OR REPLACE JOB demo_job AFTER 1 HOUR AS SELECT count(*) FROM metadata_demo;
@@ -112,14 +118,6 @@ ORDER BY database_name;
 ----
 database_name	internal
 temp	t
-
-# DOCS_TEST: example_009
-
-# DOCS_TEST_BODY
-
-statement ok
-SELECT *
-FROM sdb_dependencies();
 
 # DOCS_TEST: example_011
 
@@ -366,3 +364,54 @@ statement ok
 SELECT tid, thread_name, len(frames) AS depth
 FROM sdb_stack_trace()
 ORDER BY depth DESC;
+
+# DOCS_TEST: example_033
+
+# DOCS_TEST_BODY
+
+query
+SELECT metric_name, metric_type, unit
+FROM sdb_available_metrics()
+WHERE metric_name IN ('query.cpu_time', 'query.total_rows_scanned')
+ORDER BY metric_name;
+----
+metric_name	metric_type	unit
+query.cpu_time	double	seconds
+query.total_rows_scanned	uint64	rows
+
+# DOCS_TEST: example_034
+
+# DOCS_TEST_BODY
+
+statement ok
+SELECT *
+FROM sdb_external_file_cache();
+
+# DOCS_TEST: example_035
+
+# DOCS_TEST_BODY
+
+query
+SELECT name, parameter_type
+FROM sdb_secret_type_parameters()
+WHERE type = 'huggingface';
+----
+name	parameter_type
+token	VARCHAR
+
+# DOCS_TEST: example_036
+
+# DOCS_TEST_BODY
+
+query
+SELECT trigger_name, table_name, action_timing, event_manipulation
+FROM sdb_triggers()
+WHERE database_name = current_database() AND trigger_name = 'demo_trigger';
+----
+trigger_name	table_name	action_timing	event_manipulation
+demo_trigger	metadata_demo	AFTER	INSERT
+
+# DOCS_TEST_END
+
+statement ok
+DROP SECRET demo_secret;

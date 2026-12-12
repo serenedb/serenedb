@@ -9,7 +9,7 @@ split: headings
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 import DocCallout from "@site/src/components/DocCallout";
 
-**Search your data lake in place — no ETL.** An [inverted index](./index.md) can be built directly over **external files** — Parquet, CSV, JSON and Iceberg, on local disk or S3 — so you get full-text, [vector](./vector-search.md) and [geospatial](./geospatial-search.md) search over data that **never gets copied into the database**. You point a [view](./views.md) at a reader function and index the view; the rows stay in the files, and only the search postings are built.
+**Search your data lake in place — no ETL.** An [inverted index](./index.md) can be built directly over **external files** — Parquet, CSV, JSON and Iceberg, on local disk or S3 — so you get full-text, [vector](./vector-search.md) and [geospatial](./geospatial-search.md) search over data that **never gets copied into the database**. You point a [view](./views.md) at a reader function and index the view (the [Indexing Views recipe](../../../cookbook/search/indexing-views.md) walks through it on a table first); the rows stay in the files, and only the search postings are built.
 
 ```mermaid
 flowchart LR
@@ -24,7 +24,7 @@ flowchart LR
     idx --> q["full-text · vector · geo search"]
 ```
 
-This is **zero-ETL search**: no pipeline to move data into a search engine, no second copy to keep in sync, no separate cluster. The files remain the source of truth; the index is a searchable view over them. It is ideal for log and event lakes, document and embedding archives, and any large Parquet/Iceberg dataset you want to search without an ingest step.
+This is **zero-ETL search**: no pipeline to move data into a search engine, no second copy to keep in sync, no separate cluster. The files remain the source of truth; the index is a searchable view over them. It is ideal for log and event lakes, document and embedding archives, and any large Parquet/Iceberg dataset you want to search without an ingest step. The [Indexing External Data recipe](../../../cookbook/search/indexing-external-data.md) builds such an index over Parquet files, and [Search over Iceberg](../../../cookbook/search/iceberg-insert-to-searchable.md) keeps one fresh over an Iceberg table that other engines write to.
 
 The same applies to data that lives in another **database** rather than in files: a table in an attached PostgreSQL or ClickHouse instance can be indexed the same way — see [External databases](#external-databases).
 
@@ -38,7 +38,6 @@ The same applies to data that lives in another **database** rather than in files
 | Arrow IPC | `read_arrow` | File or stream format; single file or glob; `file_row_number` PK |
 | Avro | `read_avro` | Single file or glob; block-position PK |
 | Iceberg | Catalog table via [`CREATE SERVER`](../../statements/create_server/index.md) (recommended) / `iceberg_scan(...)` | Snapshot at build time; name catalog tables in full — see [Referencing the source](./views.md#referencing-the-source) |
-| Attached DuckDB | `ATTACH … ; SELECT … FROM db.schema.t` | Read through the live attachment |
 | Attached PostgreSQL | `ATTACH` / [`CREATE SERVER`](../../statements/create_server/index.md) | Keyed on the remote `ctid`; see [External databases](#external-databases) |
 | Attached ClickHouse | `ATTACH` / [`CREATE SERVER`](../../statements/create_server/index.md) | Keyed on the engine's primary key; see [External databases](#external-databases) |
 | Text / blobs | `read_text` / `read_blob` | One document per file (or per glob entry) |
@@ -66,7 +65,7 @@ Only the columns the index needs are read from the files at build time — proje
 
 ## External databases
 
-The source does not have to be a file. An inverted index can be built over a table in an **attached PostgreSQL or ClickHouse database** — reached with [`ATTACH`](../../statements/attach/index.md) for the current session, or with a persistent [`CREATE SERVER`](../../statements/create_server/index.md). Point a view at the remote table and index the view: the postings are built and stored in SereneDB, while the rows stay in the remote engine.
+The source does not have to be a file. An inverted index can be built over a table in an **attached PostgreSQL or ClickHouse database** — reached with [`ATTACH`](../../statements/attach/index.md) until `DETACH` or a restart of the server, or with a persistent [`CREATE SERVER`](../../statements/create_server/index.md). Point a view at the remote table and index the view: the postings are built and stored in SereneDB, while the rows stay in the remote engine.
 
 ```sql
 CREATE SERVER analytics FOREIGN DATA WRAPPER clickhouse_fdw
@@ -143,6 +142,6 @@ The same split applies to an [external database](#external-databases), with one 
 ## See also
 
 - [Indexing Views](./views.md) — row identity, fast paths, materialization
-- [`CREATE SERVER`](../../statements/create_server/index.md) — persistent foreign servers over PostgreSQL and ClickHouse
+- [`CREATE SERVER`](../../statements/create_server/index.md) — persistent foreign servers over PostgreSQL, ClickHouse, Iceberg REST catalogs and other SereneDB databases
 - [Inverted Index](./index.md) · [Full-Text Search](./full-text-search.md) · [Vector Search](./vector-search.md) · [Geospatial Search](./geospatial-search.md)
 - [Indexing External Data recipe](../../../cookbook/search/indexing-external-data.md)

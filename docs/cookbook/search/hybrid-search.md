@@ -51,4 +51,5 @@ Fused, "marathon racer" finally surfaces: the keyword branch never sees it, but 
 - [Vector Search guide](../../sql/indexes/inverted/vector-search.md): building `ivf` indexes, choosing a metric and tuning recall
 - [Hybrid Search guide](../../sql/indexes/inverted/hybrid-search.md): the filtered-ANN and fusion strategies in depth
 - [Reciprocal Rank Fusion](./reciprocal-rank-fusion.md): the fusion pattern on its own, for blending any two ranked queries
+- [Reranking](./reranking.md): sort the fused results again with an LLM or a cross-encoder
 - [Vector functions reference](../../sql/functions/vector.md): `l2_distance`, `cosine_distance` and the distance operators

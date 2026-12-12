@@ -36,7 +36,7 @@ Built-in objects carry PostgreSQL's object identifiers: `'pg_class'::regclass` i
 | pg_auth_members             | 🟢            | Tracks role memberships. |
 | pg_cast                     | 🟡            | Contains information about type casts. |
 | pg_class                    | 🟢            | Stores information about tables, indexes, sequences and other relations. |
-| pg_collation                | 🟢            | Lists PostgreSQL's `default`, `C` and `POSIX` and every [SereneDB collation](../sql/expressions/collations/index.md): `nocase`, `noaccent` and `nfc` (provider `b`) and the ICU locale collations (provider `i`). SereneDB collations are not deterministic: equal-comparing strings may differ in bytes. |
+| pg_collation                | 🟢            | Lists PostgreSQL's `default`, `C` and `POSIX` and every [SereneDB collation](../reference/sql/expressions/collations.md): `nocase`, `noaccent` and `nfc` (provider `b`) and the ICU locale collations (provider `i`). SereneDB collations are not deterministic: equal-comparing strings may differ in bytes. |
 | pg_constraint               | 🟢            | Stores information about table constraints. |
 | pg_conversion               | 🟡            | Contains information about encoding conversions. |
 | pg_database                 | 🟢            | Stores information about databases. |
@@ -47,7 +47,7 @@ Built-in objects carry PostgreSQL's object identifiers: `'pg_class'::regclass` i
 | pg_enum                     | 🟢            | Contains information about enum types. |
 | pg_event_trigger            | 🟡            | Stores information about event triggers. |
 | pg_extension                | 🟡            | Contains information about installed extensions. |
-| pg_foreign_data_wrapper     | 🟢            | Lists the foreign-data wrappers [`CREATE SERVER`](../sql/statements/create_server/index.md) accepts: `clickhouse_fdw`, `duckdb_fdw`, `iceberg_fdw`, `postgres_fdw` and `serenedb_fdw`. `fdwacl` holds the `GRANT USAGE ON FOREIGN DATA WRAPPER` grants made in the current database, and is NULL for a wrapper that has none. |
+| pg_foreign_data_wrapper     | 🟢            | Lists the foreign-data wrappers [`CREATE SERVER`](../sql/statements/create_server/index.md) accepts: `clickhouse_fdw`, `iceberg_fdw`, `postgres_fdw` and `serenedb_fdw`. `fdwacl` holds the `GRANT USAGE ON FOREIGN DATA WRAPPER` grants made in the current database, and is NULL for a wrapper that has none. |
 | pg_foreign_server           | 🟢            | Contains information about foreign servers created with [`CREATE SERVER`](../sql/statements/create_server/index.md). **Superuser-only** -- its `srvoptions` carry credentials and are shown unredacted. `srvfdw` names the server's wrapper in `pg_foreign_data_wrapper`. |
 | pg_foreign_table            | 🟡            | Stores information about foreign tables. |
 | pg_index                    | 🟢            | Contains information about indexes. |
@@ -78,7 +78,7 @@ Built-in objects carry PostgreSQL's object identifiers: `'pg_class'::regclass` i
 | pg_statistic                | 🟡            | Stores planner statistics. |
 | pg_statistic_ext            | 🟡            | Stores extended statistics definitions. |
 | pg_statistic_ext_data       | 🟡            | Contains data for extended statistics. |
-| pg_subscription             | 🟢            | Stores logical replication subscriptions; see [CREATE SUBSCRIPTION](../sql/statements/create_subscription/index.md). It lists the subscriptions of the current database, where PostgreSQL lists those of every database, and so do `pg_stat_subscription` and `pg_stat_subscription_stats`. |
+| pg_subscription             | 🟢            | Stores logical replication subscriptions; see [CREATE SUBSCRIPTION](../sql/statements/create_subscription/index.md). It lists the subscriptions of the current database, where PostgreSQL lists those of every database, and so do `pg_stat_subscription` and `pg_stat_subscription_stats`. As in PostgreSQL, only superusers can read `subconninfo`, so `SELECT *` fails for every other role with `permission denied for table pg_subscription`. |
 | pg_subscription_rel         | 🟢            | Tracks per-relation subscription state: `i` before the initial copy, `r` once replicated, with the copy's LSN. |
 | pg_tablespace               | 🟢            | Stores information about tablespaces. |
 | pg_transform                | 🟡            | Stores transforms between data types and languages. |
@@ -118,7 +118,7 @@ System views provide convenient access to system information. System tables ofte
 | pg_rules | 🟡 | Shows information about rules. |
 | pg_seclabels | 🟡 | Displays security labels. |
 | pg_sequences | 🟢 | Lists sequences. |
-| pg_settings | 🟢 | Lists SereneDB's settings and the [PostgreSQL settings it accepts](../configuration/overview.md), each with SereneDB's own value, with PostgreSQL's columns. A lookup by `name` reads only that setting. |
+| pg_settings | 🟢 | Lists SereneDB's settings and the [PostgreSQL settings it accepts](../reference/settings.md), each with SereneDB's own value, with PostgreSQL's columns. A lookup by `name` reads only that setting. |
 | pg_shadow | 🟢 | Displays database users. |
 | pg_shmem_allocations | 🟡 | Shows shared memory allocations. |
 | pg_stat_activity | 🟡 | Shows one row per session. `state` (`active`, `idle`, `idle in transaction` or `idle in transaction (aborted)`), `backend_start`, `xact_start`, `query_start` (the last statement's start while idle), `state_change`, `query`, `application_name`, `client_addr` and `client_port` (`-1` on a unix socket) follow PostgreSQL; `client_hostname` is set when a host name rule of the [HBA ruleset](../security/client_authentication.md#the-hba-ruleset) looked the client up. The wait events, `backend_xid`, `backend_xmin`, `leader_pid` and `query_id` are `NULL`, and `backend_type` is `client backend`. Another role's sessions show only their `pid`, database, user and `application_name`, with `query` `<insufficient privilege>`, unless you are a superuser, a member of that role or a role with the privileges of `pg_read_all_stats`. A superuser's sessions show their details only to superusers. A session in a database you have no `CONNECT` on shows only its `pid` and user, with `query` `<insufficient privilege>`, unless you are a superuser. |

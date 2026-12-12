@@ -36,6 +36,8 @@ A not-null constraint specifies that the column cannot contain any `NULL` values
 
 <SqlLogicTest id="sql/constraints/index/example_002" />
 
+[NULL values](../data_types/nulls.md#constraints) shows how `UNIQUE` and `CHECK` treat `NULL`.
+
 ## Primary Key and Unique Constraint
 
 Primary key or unique constraints define a column, or set of columns, that are a unique identifier for a row in the table. The constraint enforces that the specified columns are _unique_ within a table, i.e., that at most one row contains the given values for the set of columns.

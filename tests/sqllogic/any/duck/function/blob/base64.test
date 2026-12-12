@@ -1,0 +1,146 @@
+show-column-names false
+
+# description: Test blob base64 functions
+
+# test base64 encoding
+query
+SELECT base64(encode(''))
+----
+(empty)
+
+query
+SELECT base64(encode('a'))
+----
+YQ==
+
+query
+SELECT base64(encode('ab'))
+----
+YWI=
+
+query
+SELECT base64(encode('abc'))
+----
+YWJj
+
+query
+SELECT base64(encode('üäabcdef'))
+----
+w7zDpGFiY2RlZg==
+
+query
+SELECT base64(encode('iJWERiuhjruhwuiehr8493231'))
+----
+aUpXRVJpdWhqcnVod3VpZWhyODQ5MzIzMQ==
+
+query
+SELECT base64(encode('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890'))
+----
+YWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXpBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWjEyMzQ1Njc4OTA=
+
+query
+SELECT to_base64(encode('base64 encoded string'));
+----
+YmFzZTY0IGVuY29kZWQgc3RyaW5n
+
+# test base64 decoding round-trip
+query
+SELECT from_base64(base64(encode('')))
+----
+\\x
+
+query
+SELECT from_base64(base64(encode('a')))
+----
+\\x61
+
+query
+SELECT from_base64(base64(encode('ab')))
+----
+\\x6162
+
+query
+SELECT from_base64(base64(encode('abc')))
+----
+\\x616263
+
+query
+SELECT from_base64(base64(encode('iJWERiuhjruhwuiehr8493231')))
+----
+\\x694a5745526975686a72756877756965687238343933323331
+
+query
+SELECT from_base64(base64(encode('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890')))
+----
+\\x6162636465666768696a6b6c6d6e6f707172737475767778797a4142434445464748494a4b4c4d4e4f505152535455565758595a31323334353637383930
+
+query
+select from_base64('AAAA');
+----
+\\x000000
+
+# malformed base64
+# must be multiple of 4
+statement error
+SELECT from_base64('ab');
+----
+<REGEX>:.*Could not decode string.*
+
+
+# unknown bytes
+statement error
+SELECT from_base64('üab');
+----
+<REGEX>:.*Could not decode string.*
+
+
+# padding is only accepted at the tail -- a '=' anywhere else is invalid
+statement error
+SELECT from_base64('AB=D');
+----
+<REGEX>:.*Could not decode string.*
+
+
+statement error
+SELECT from_base64('=AAA');
+----
+<REGEX>:.*Could not decode string.*
+
+
+# a partial, unpadded final chunk is rejected (strict last-chunk handling)
+statement error
+SELECT from_base64('YWI');
+----
+<REGEX>:.*Could not decode string.*
+
+
+# round-trip a larger blob through the encoder + decoder
+query
+SELECT from_base64(to_base64('The quick brown fox jumps over the lazy dog, then does it again.'::BLOB)) = 'The quick brown fox jumps over the lazy dog, then does it again.'::BLOB;
+----
+t
+
+query
+SELECT from_base64('AP==');
+----
+\\x00
+
+query
+SELECT from_base64('APA=');
+----
+\\x00f0
+
+query
+SELECT from_base64('APB=');
+----
+\\x00f0
+
+query
+SELECT octet_length(from_base64(repeat('A', 64) || 'AP==')), from_base64(repeat('A', 64) || 'AP==') = from_base64(repeat('A', 64) || 'AA==');
+----
+49	t
+
+statement error
+SELECT from_base64('AP');
+----
+<REGEX>:.*Could not decode string.*

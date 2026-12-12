@@ -323,10 +323,10 @@ Shape Make(std::vector<LogicalType> types, uint64_t seed) {
       kRows);
     for (size_t column = 0; column < shape.types.size(); ++column) {
       for (idx_t row = 0; row < kRows; ++row) {
-        chunk.SetValue(column, row, Generate(shape.types[column], rng));
+        chunk.data[column].SetValue(row, Generate(shape.types[column], rng));
       }
     }
-    chunk.SetCardinality(kRows);
+    chunk.SetCardinalityUnsafe(kRows);
   }
   return shape;
 }
@@ -520,7 +520,7 @@ std::string FieldOf(const LogicalType& type, const Value& value,
   duckdb::DataChunk chunk;
   chunk.InitializeEmpty(duckdb::vector<LogicalType>{type});
   chunk.data[0].Reference(vector);
-  chunk.SetCardinality(1);
+  chunk.SetCardinalityUnsafe(1);
   const std::vector<LogicalType> types{type};
   const std::vector<VarFormat> formats{format};
   sdb::pg::ChunkSerializer serializer{types, formats, ctx};

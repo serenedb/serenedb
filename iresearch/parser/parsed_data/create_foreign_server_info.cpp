@@ -19,7 +19,7 @@ unique_ptr<CreateInfo> CreateForeignServerInfo::Copy() const {
 }
 
 string CreateForeignServerInfo::ToString() const {
-	return "CREATE SERVER " + KeywordHelper::WriteOptionallyQuoted(GetQualifiedName().Name().GetIdentifierName()) + ";";
+	return "CREATE SERVER " + SQLIdentifier::ToString(GetQualifiedName().Name()) + ";";
 }
 
 } // namespace duckdb

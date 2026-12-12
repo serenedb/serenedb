@@ -1071,7 +1071,7 @@ static void AppendScalarColumn(const clickhouse::ColumnRef &col, Vector &vec, id
 }
 
 static void AppendColumnFromVector(const clickhouse::ColumnRef &col, Vector &vec, idx_t count) {
-	vec.Flatten(count);
+	vec.Flatten();
 	col->Reserve(count);
 	if (col->Type()->GetCode() == clickhouse::Type::Nullable) {
 		auto nullable = col->As<clickhouse::ColumnNullable>();
@@ -1083,7 +1083,7 @@ static void AppendColumnFromVector(const clickhouse::ColumnRef &col, Vector &vec
 		return;
 	}
 	auto &validity = FlatVector::Validity(vec);
-	if (!validity.AllValid()) {
+	if (!validity.CannotHaveNull()) {
 		throw InvalidInputException("Cannot insert NULL into non-Nullable ClickHouse column of type %s",
 		                            col->Type()->GetName());
 	}

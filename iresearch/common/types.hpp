@@ -461,12 +461,8 @@ struct LogicalType {
 	                                             const LogicalType &right);
 	DUCKDB_API static bool TryGetMaxLogicalType(ClientContext &context, const LogicalType &left,
 	                                            const LogicalType &right, LogicalType &result);
-	DUCKDB_API static bool TryGetMaxLogicalTypeUnchecked(ClientContext &context, const LogicalType &left,
-	                                                     const LogicalType &right, LogicalType &result);
-	//! Variant of TryGetMaxLogicalTypeUnchecked for call-sites that have no ClientContext available; uses only the
-	//! built-in CastRules (no extension-registered casts).
-	DUCKDB_API static bool DefaultTryGetMaxLogicalTypeUnchecked(const LogicalType &left, const LogicalType &right,
-	                                                            LogicalType &result);
+	DUCKDB_API static bool DefaultTryGetMaxLogicalType(const LogicalType &left, const LogicalType &right,
+	                                                   LogicalType &result);
 	//! Forcibly returns a maximum logical type - similar to MaxLogicalType but never throws. As a fallback either left
 	//! or right are returned.
 	DUCKDB_API static LogicalType ForceMaxLogicalType(ClientContext &context, const LogicalType &left,

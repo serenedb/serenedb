@@ -308,7 +308,6 @@ BoundStatement Binder::Bind(BaseTableRef &ref, TableRefUse use, AclMode target) 
 		// defined for this binder so there are no collisions between the CTEs defined
 		// for the view and for the current query
 		auto view_binder = Binder::CreateBinder(context, this, BinderType::VIEW_BINDER);
-		view_binder->SetCanContainNulls(true);
 		const bool system = ActsAs().IsSystem();
 		if (!system && owner != 0 && use == TableRefUse::UTILITY_TARGET) {
 			view_binder->BindAsFunctionBody(duckdb::Role(context, owner, view_catalog_entry));

@@ -64,9 +64,6 @@ private:
 
 struct ArrayVector {
 	//! Gets a reference to the underlying child-vector of an array
-	[[deprecated("Use ArrayVector::GetChild or ArrayVector::GetChildMutable instead")]] DUCKDB_API static Vector &
-	GetEntry(Vector &vector);
-	//! Gets a reference to the underlying child-vector of an array
 	DUCKDB_API static const Vector &GetChild(const Vector &vector);
 	//! Gets a mutable reference to the underlying child-vector of an array
 	DUCKDB_API static Vector &GetChildMutable(Vector &vector);

@@ -217,6 +217,14 @@ class RowRuns final : public irs::detail::TableFilter {
     return kept;
   }
 
+  uint32_t CountRun(irs::doc_id_t first, uint32_t n) final {
+    uint32_t kept = 0;
+    for (uint32_t i = 0; i != n; ++i) {
+      kept += See(first + i);
+    }
+    return kept;
+  }
+
   uint32_t Narrow(irs::doc_id_t* docs, irs::score_t* scores, uint32_t n) final {
     if (_bound != nullptr) {
       n = static_cast<uint32_t>(irs::ColFilterChain::FilterDocsScores(

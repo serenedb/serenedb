@@ -92,6 +92,12 @@ uint64_t ColFilterVerify::CountAndClear(irs::doc_id_t base, uint64_t* mask,
   return static_cast<uint64_t>(_chain.CountMask(base, mask, words));
 }
 
+uint32_t ColFilterVerify::CountRun(irs::doc_id_t first, uint32_t n) {
+  SDB_ASSERT(_score_filter == nullptr);
+  return static_cast<uint32_t>(
+    _chain.CountRun(first - irs::doc_limits::min(), n));
+}
+
 double ColFilterVerify::Share() const {
   double share = 1.0;
   for (const auto& spec : _active) {

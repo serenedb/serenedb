@@ -258,6 +258,12 @@ class ProfiledChecks final : public detail::TableFilter {
     return kept;
   }
 
+  uint32_t CountRun(doc_id_t first, uint32_t n) final {
+    const auto kept = _batches.Time([&] { return _inner.CountRun(first, n); });
+    Add(n, kept);
+    return kept;
+  }
+
   void Rewind() final { _inner.Rewind(); }
 
   detail::PointRead PointReads() const noexcept final {

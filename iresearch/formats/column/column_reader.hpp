@@ -285,6 +285,19 @@ class ColumnReader {
     const duckdb::TableFilter& filter, duckdb::TableFilterState& filter_state,
     NullCheckKind null_check, duckdb::Vector& result) const;
 
+  virtual duckdb::idx_t CountFilter(ScanState& s, uint64_t anchor,
+                                    uint64_t count,
+                                    duckdb::SelectionVector& sel,
+                                    const duckdb::TableFilter& filter,
+                                    duckdb::TableFilterState& filter_state,
+                                    duckdb::Vector& scratch) const;
+
+  duckdb::idx_t CountWindows(ScanState& s, uint64_t anchor, uint64_t count,
+                             duckdb::SelectionVector& sel,
+                             const duckdb::TableFilter& filter,
+                             duckdb::TableFilterState& filter_state,
+                             duckdb::Vector& scratch) const;
+
   class PointReader;
 
   virtual bool FetchPoint(PointReader& reader, uint64_t row,

@@ -165,6 +165,13 @@ class NullColumnReader final : public ColumnReader {
                              duckdb::TableFilterState& filter_state,
                              NullCheckKind null_check,
                              duckdb::Vector& scratch) const final;
+  duckdb::idx_t CountFilter(ScanState& s, uint64_t anchor, uint64_t count,
+                            duckdb::SelectionVector& sel,
+                            const duckdb::TableFilter& filter,
+                            duckdb::TableFilterState& filter_state,
+                            duckdb::Vector& scratch) const final {
+    return CountWindows(s, anchor, count, sel, filter, filter_state, scratch);
+  }
   bool FetchPoint(PointReader& reader, uint64_t row, duckdb::Vector& out,
                   duckdb::idx_t out_offset) const final;
   bool ValidPoint(PointReader&, uint64_t, duckdb::Vector&) const final {
@@ -223,6 +230,13 @@ class PatchedColumnReader final : public ColumnReader {
                              duckdb::TableFilterState& filter_state,
                              NullCheckKind null_check,
                              duckdb::Vector& scratch) const final;
+  duckdb::idx_t CountFilter(ScanState& s, uint64_t anchor, uint64_t count,
+                            duckdb::SelectionVector& sel,
+                            const duckdb::TableFilter& filter,
+                            duckdb::TableFilterState& filter_state,
+                            duckdb::Vector& scratch) const final {
+    return CountWindows(s, anchor, count, sel, filter, filter_state, scratch);
+  }
   bool FetchPoint(PointReader& reader, uint64_t row, duckdb::Vector& out,
                   duckdb::idx_t out_offset) const final;
   bool ValidPoint(PointReader& reader, uint64_t row,

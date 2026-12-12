@@ -827,12 +827,8 @@ class FrameReader {
         }
       }
       if (stepped) {
-        V value = base;
-        block[0] = value;
-        for (size_t i = 1; i < count; ++i) {
-          value = static_cast<V>(value + block[i]);
-          block[i] = value;
-        }
+        block[0] = base;
+        RunningSums(block + 1, count - 1, base);
       }
       off += stored;
     }

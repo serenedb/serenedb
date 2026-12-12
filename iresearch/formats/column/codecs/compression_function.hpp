@@ -279,6 +279,9 @@ struct DecompressionFunction {
                  duckdb::SelectionVector& sel, duckdb::idx_t& sel_count,
                  const duckdb::TableFilter& filter,
                  duckdb::TableFilterState& filter_state) = nullptr;
+  duckdb::idx_t (*count)(const ColumnSegment& segment, ColumnScanState& state,
+                         duckdb::idx_t row_count,
+                         duckdb::TableFilterState& filter_state) = nullptr;
   void (*fetch_rows)(const ColumnSegment& segment, ColumnFetchState& state,
                      const duckdb::idx_t* rows, duckdb::idx_t count,
                      duckdb::Vector& result,

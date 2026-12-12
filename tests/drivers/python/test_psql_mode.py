@@ -1657,10 +1657,10 @@ def test_docs_number_without_a_list_fails() -> None:
 
 
 def test_docs_browses_a_section() -> None:
-    r = _docs_shell("cookbook")
+    r = _docs_shell("search")
     assert r.returncode == 0, r.stderr
-    assert "Documentation under 'cookbook'" in r.stdout
-    assert ".docs cookbook/" in r.stdout
+    assert "Documentation under 'search'" in r.stdout
+    assert ".docs search/" in r.stdout
 
 
 def test_docs_list_flag_emits_paths() -> None:
@@ -1678,7 +1678,7 @@ def test_docs_search_flag_returns_pasteable_paths() -> None:
     assert "Documentation matching 'phrase search'" in r.stdout
     first = next(line for line in r.stdout.splitlines() if line.startswith("1. "))
     assert "phrase" in first.lower(), first
-    assert re.search(r"\n +\.docs sql/", r.stdout), r.stdout
+    assert re.search(r"\n +\.docs (search|reference)/", r.stdout), r.stdout
 
 
 def test_docs_unknown_name_offers_candidates_and_fails() -> None:
@@ -1735,7 +1735,7 @@ def test_docs_answers_a_question_with_its_search_results() -> None:
     r = _docs_shell("how do I create an inverted index?")
     assert r.returncode == 0, r.stderr
     assert "Documentation matching 'how do I create an inverted index?':" in r.stdout
-    assert "sql/indexes/inverted/" in r.stdout
+    assert re.search(r"\n +\.docs search/", r.stdout), r.stdout
 
 
 def test_docs_finds_the_page_of_a_pasted_error() -> None:

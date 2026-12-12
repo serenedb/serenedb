@@ -40,6 +40,7 @@ void ParseInterval(benchmark::State& state, std::string_view input) {
 
 BENCHMARK_CAPTURE(ParseInterval, iso_whole, "P1Y2M3DT4H5M6S");
 BENCHMARK_CAPTURE(ParseInterval, iso_whole_short, "P1Y2DT3H");
+BENCHMARK_CAPTURE(ParseInterval, iso_date, "P1Y2M3D");
 BENCHMARK_CAPTURE(ParseInterval, iso_second_fraction, "PT3.123456S");
 BENCHMARK_CAPTURE(ParseInterval, iso_hms_second_fraction, "PT1H2M3.123456S");
 BENCHMARK_CAPTURE(ParseInterval, iso_time_fractions, "PT1.5H2.25M3.125S");

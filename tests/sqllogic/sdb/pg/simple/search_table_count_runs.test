@@ -109,3 +109,36 @@ SELECT
 ----
 changed_rare	changed_sorted
 t	t
+
+
+statement ok
+CREATE TABLE cn (id BIGINT, late INTEGER USING COMPRESSION rle) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO cn SELECT i, CASE WHEN i < 3000 THEN NULL ELSE (i // 1000) % 7 END FROM range(250000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) cn;
+
+
+query
+SELECT column_name, string_agg(DISTINCT compression, ',' ORDER BY compression) AS compression
+FROM pragma_storage_info('cn')
+WHERE column_name = 'late' AND segment_type <> 'VALIDITY'
+GROUP BY column_name;
+----
+column_name	compression
+late	RLE
+
+
+query
+SELECT
+  (SELECT count(*) FROM cn WHERE late = 4) =
+    (SELECT count(*) FROM range(250000) t(i) WHERE i >= 3000 AND (i // 1000) % 7 = 4) AS late_run,
+  (SELECT count(*) FROM cn WHERE late <> 4) =
+    (SELECT count(*) FROM range(250000) t(i) WHERE i >= 3000 AND (i // 1000) % 7 <> 4) AS late_rest;
+----
+late_run	late_rest
+t	t

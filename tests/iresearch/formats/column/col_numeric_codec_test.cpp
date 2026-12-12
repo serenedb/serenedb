@@ -1590,6 +1590,74 @@ TEST_F(ColNumericCodecTest, RunsOfEveryLength) {
   }
 }
 
+TEST_F(ColNumericCodecTest, RunCountsOfAnyRangeMatchTheValues) {
+  constexpr uint64_t kRows = 70000;
+  constexpr int64_t kKey = 3;
+  std::vector<int64_t> values;
+  values.reserve(kRows);
+  for (uint64_t run = 0; values.size() < kRows; ++run) {
+    const auto length = 1 + Mix(run) % 40;
+    const auto v = static_cast<int64_t>(Mix(run + kRows) % 6);
+    for (uint64_t i = 0; i < length && values.size() < kRows; ++i) {
+      values.push_back(v);
+    }
+  }
+  const Gen gen = [&](uint64_t g) -> std::optional<int64_t> {
+    return values[g];
+  };
+  using Cmp = duckdb::ExpressionType;
+  const auto holds = [](Cmp cmp, int64_t v) {
+    switch (cmp) {
+      case Cmp::COMPARE_EQUAL:
+        return v == kKey;
+      case Cmp::COMPARE_NOTEQUAL:
+        return v != kKey;
+      default:
+        return v < kKey;
+    }
+  };
+  const auto type = duckdb::LogicalType::INTEGER;
+  const std::pair<uint64_t, uint64_t> ranges[] = {
+    {0, kRows}, {1, kRows - 1}, {777, 20000},
+    {12345, 1}, {12345, 3000},  {40001, kRows - 40006}};
+  for (const auto codec : {COMPRESSION_RLE, COMPRESSION_COL_RLE_LZ4}) {
+    SCOPED_TRACE(magic_enum::enum_name(codec));
+    tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+    Write(dir, type, {}, kRows, kRows, gen, codec);
+    duckdb::Connection con{_db};
+    irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);
+    const auto* col = r.Column(kField);
+    ASSERT_NE(col, nullptr);
+    for (const auto& block : col->DataBlocks()) {
+      ASSERT_EQ(block.codec->type, codec);
+    }
+    for (const auto cmp :
+         {Cmp::COMPARE_EQUAL, Cmp::COMPARE_NOTEQUAL, Cmp::COMPARE_LESSTHAN}) {
+      const duckdb::ExpressionFilter filter{
+        duckdb::BoundComparisonExpression::Create(
+          cmp, duckdb::make_uniq<duckdb::BoundReferenceExpression>(type, 0),
+          duckdb::make_uniq<duckdb::BoundConstantExpression>(
+            duckdb::Value::INTEGER(kKey)))};
+      auto filter_state =
+        duckdb::TableFilterState::Initialize(*con.context, filter);
+      for (const auto& [anchor, count] : ranges) {
+        auto state = col->InitScan(r.Ctx());
+        duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
+        duckdb::Vector scratch{type, STANDARD_VECTOR_SIZE};
+        uint64_t expected = 0;
+        for (uint64_t g = anchor; g < anchor + count; ++g) {
+          expected += holds(cmp, values[g]) ? 1 : 0;
+        }
+        EXPECT_EQ(col->CountFilter(state, anchor, count, sel, filter,
+                                   *filter_state, scratch),
+                  expected)
+          << "rows " << anchor << ".." << anchor + count << " cmp "
+          << magic_enum::enum_name(cmp);
+      }
+    }
+  }
+}
+
 TEST_F(ColNumericCodecTest, CompactsClusteredTimestamps) {
   constexpr uint64_t kRows = 60000;
   const Gen clustered = [](uint64_t g) {

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3050
 show-column-names false
 
 # This tests the desired behavior when UPSERT is used on a conflict that only exists within the transaction local storage.
@@ -68,6 +67,7 @@ statement ok
 INSERT INTO tbl VALUES
 	(5, 0)
 
+onlyif duckdb
 statement ok
 insert into tbl VALUES
 	(5, 0),
@@ -75,8 +75,25 @@ insert into tbl VALUES
 ON CONFLICT (a) DO UPDATE SET
 	b = excluded.b;
 
+# PostgreSQL refuses to update a row twice in one statement and aborts the transaction
+skipif duckdb
+statement error
+insert into tbl VALUES
+	(5, 0),
+	(5, 1)
+ON CONFLICT (a) DO UPDATE SET
+	b = excluded.b;
+----
+db error: ERROR: ON CONFLICT DO UPDATE command cannot affect row a second time
+HINT: Ensure that no rows proposed for insertion within the same command have duplicate constrained values.
+
+
 statement ok
 COMMIT;
+
+skipif duckdb
+statement ok
+INSERT INTO tbl VALUES (5, 1);
 
 # DO UPDATE 'affected_tuples' return value
 

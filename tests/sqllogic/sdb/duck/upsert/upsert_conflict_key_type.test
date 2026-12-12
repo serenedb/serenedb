@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3050
 show-column-names false
 control comparemode duckdb
 
@@ -164,17 +163,31 @@ CREATE TABLE t8 (k VARCHAR COLLATE NOCASE PRIMARY KEY, n INTEGER);
 statement ok
 INSERT INTO t8 VALUES ('A', 0);
 
-statement ok
+statement error
 INSERT INTO t8 SELECT 'a', 1 UNION ALL SELECT 'A', 1 ON CONFLICT DO UPDATE SET n = excluded.n;
+----
+db error: ERROR: ON CONFLICT DO UPDATE command cannot affect row a second time
+HINT: Ensure that no rows proposed for insertion within the same command have duplicate constrained values.
+
 
 statement ok
-INSERT INTO t8 SELECT 'b'::BLOB, 2 UNION ALL SELECT 'B'::BLOB, 2 ON CONFLICT DO NOTHING;
+INSERT INTO t8 SELECT 'a', 1 ON CONFLICT DO UPDATE SET n = excluded.n;
+
+statement ok
+INSERT INTO t8 SELECT '"b"'::JSON, 2 UNION ALL SELECT '"B"'::JSON, 2 ON CONFLICT DO NOTHING;
 
 statement ok
 INSERT OR IGNORE INTO t8 SELECT 'c', 3 UNION ALL SELECT 'C', 3;
 
-statement ok
+statement error
 INSERT OR REPLACE INTO t8 SELECT 'd', 4 UNION ALL SELECT 'D', 4;
+----
+db error: ERROR: ON CONFLICT DO UPDATE command cannot affect row a second time
+HINT: Ensure that no rows proposed for insertion within the same command have duplicate constrained values.
+
+
+statement ok
+INSERT OR REPLACE INTO t8 SELECT 'd', 4;
 
 statement ok
 INSERT INTO t8 SELECT 'Q', 5 ON CONFLICT DO NOTHING;
@@ -183,7 +196,7 @@ query
 SELECT lower(k), n FROM t8 ORDER BY n
 ----
 a	1
-b	2
+"b"	2
 c	3
 d	4
 q	5
@@ -206,6 +219,18 @@ query
 SELECT count(*) FROM t8
 ----
 5
+
+# a JSON key, a string type with an alias
+statement ok
+CREATE TABLE t8j (k JSON PRIMARY KEY, n INTEGER);
+
+statement ok
+INSERT INTO t8j VALUES ('{"a": 1}', 0);
+
+query
+INSERT INTO t8j SELECT '{"a": 1}', 1 ON CONFLICT DO UPDATE SET n = excluded.n RETURNING k, n;
+----
+{"a": 1}	1
 
 statement ok
 CREATE TABLE t8b (k VARCHAR COLLATE NOACCENT UNIQUE);
@@ -250,9 +275,26 @@ B
 a
 b
 
-# such a key is compared with the default collation
+# excluded holds the proposed row with the collations of the columns
 statement ok
-SET default_collation = 'nocase';
+CREATE TABLE t8g (k INTEGER PRIMARY KEY, c VARCHAR COLLATE NOCASE, d VARCHAR);
+
+statement ok
+INSERT INTO t8g VALUES (1, 'x', 'x');
+
+query
+INSERT INTO t8g SELECT 1, 'X', 'Y' ON CONFLICT DO UPDATE SET d = 'nocase' WHERE excluded.c = 'x' RETURNING k, c, d;
+----
+1	x	nocase
+
+query
+INSERT INTO t8g SELECT 1, 'X', 'X' COLLATE NOCASE ON CONFLICT DO UPDATE SET d = CASE WHEN excluded.d = 'x' THEN 'nocase' ELSE 'binary' END RETURNING k, c, d;
+----
+1	x	binary
+
+# such a key is compared as its unique constraint compares it, without the default collation
+statement ok
+SET SESSION default_collation = 'nocase';
 
 statement ok
 CREATE TABLE t8f (k VARCHAR PRIMARY KEY, n INTEGER);
@@ -264,18 +306,25 @@ statement ok
 INSERT INTO t8f SELECT 'A' COLLATE "binary", 1 UNION ALL SELECT 'a' COLLATE "binary", 1 ON CONFLICT DO NOTHING;
 
 query
-INSERT INTO t8f SELECT 'b' COLLATE "binary", 2 ON CONFLICT DO UPDATE SET n = excluded.n RETURNING k, n;
+INSERT INTO t8f SELECT 'b', 2 ON CONFLICT DO UPDATE SET n = excluded.n RETURNING k, n;
 ----
-B	2
+b	2
 
 query
-SELECT lower(k), n FROM t8f ORDER BY n
+INSERT INTO t8f SELECT 'B', 3 ON CONFLICT DO UPDATE SET n = excluded.n RETURNING k, n;
 ----
+B	3
+
+query
+SELECT k, n FROM t8f ORDER BY k::BLOB
+----
+A	1
+B	3
 a	1
 b	2
 
 statement ok
-RESET default_collation;
+RESET SESSION default_collation;
 
 statement ok
 PREPARE upsert_t8f AS INSERT INTO t8f SELECT $1::VARCHAR, 3 ON CONFLICT DO UPDATE SET n = t8f.n + 1 RETURNING k, n;
@@ -329,7 +378,7 @@ SELECT * FROM t6
 ----
 ok	1
 
-# a composite key of an INTEGER and an ENUM casts the INTEGER part only
+# a composite key of an INTEGER and an ENUM
 statement ok
 CREATE TABLE t6b (a INTEGER, k mood, n INTEGER, PRIMARY KEY (a, k));
 
@@ -356,8 +405,23 @@ INSERT INTO t7 VALUES (NULL) ON CONFLICT DO NOTHING;
 statement ok
 INSERT INTO t7 SELECT NULL ON CONFLICT DO NOTHING;
 
+statement ok
+INSERT INTO t7 SELECT NULL ON CONFLICT (k) DO UPDATE SET k = excluded.k;
+
 query
 SELECT count(*) FROM t7
+----
+3
+
+# an aggregate state, a type whose alias no lookup by name finds
+statement ok
+CREATE TABLE t7b AS SELECT 1 AS k, sum(1) EXPORT_STATE AS s;
+
+statement ok
+ALTER TABLE t7b ADD PRIMARY KEY (k);
+
+query
+INSERT INTO t7b SELECT k, s FROM t7b ON CONFLICT DO UPDATE SET k = 2 WHERE excluded.s IS NOT NULL RETURNING k;
 ----
 2
 

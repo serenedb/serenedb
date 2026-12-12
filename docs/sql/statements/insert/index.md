@@ -103,6 +103,8 @@ Only conflicts on a unique key are handled: a `PRIMARY KEY` or `UNIQUE` constrai
 
 The rows a statement proposes are decided one at a time: a row conflicts with the existing rows and with the rows the statement inserted before it. When the statement's own rows repeat a key, `DO NOTHING` inserts one of them and skips the others, and which one is not defined: a large statement decides its rows in parallel, so an `ORDER BY` in its query does not choose the first. A key that holds a `NULL` never conflicts.
 
+A key is compared as the constraint compares it: after its value is cast to the column's type, and with the column's collation, so `1.4` proposed for an `INTEGER` key conflicts with `1`, and `'a'` with `'A'` on a `VARCHAR COLLATE NOCASE` key. A key column without a collation compares its values as they are, whatever `default_collation` is set to.
+
 A conflict is found against the rows of the statement's snapshot. When another transaction commits the same key after that snapshot was taken, the statement fails with `could not serialize access due to concurrent update`, at the statement or at its `COMMIT`, and a retry takes the conflict path; see [Isolation Level](../transactions.md#isolation-level).
 
 ### `DO NOTHING` Clause
@@ -137,6 +139,8 @@ With `DO UPDATE`, `RETURNING` returns the updated rows and the inserted rows in 
 Because we need a way to refer to both the **to-be-inserted** tuple and the **existing** tuple, we introduce the special `EXCLUDED` qualifier.
 When the `EXCLUDED` qualifier is provided, the reference refers to the **to-be-inserted** tuple, otherwise, it refers to the **existing** tuple.
 This special qualifier can be used within the `WHERE` clauses and `SET` expressions of the `ON CONFLICT` clause.
+
+`EXCLUDED` has the types and the collations of the table's columns: a proposed value is cast to its column's type before the `SET` and `WHERE` expressions read it, so `EXCLUDED.v * 2` is `4` when `1.6` is proposed for an `INTEGER` column `v`, and `EXCLUDED.c = 'x'` is true when `'X'` is proposed for a `VARCHAR COLLATE NOCASE` column `c`.
 
 <SqlLogicTest id="sql/statements/insert/do_update_clause/example_016" />
 

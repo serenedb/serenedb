@@ -106,3 +106,31 @@ SELECT k, a FROM ukt_n WHERE k = 'a';
 ----
 k	a
 A	1
+
+
+statement ok
+INSERT INTO ukt_n VALUES ('b', 2);
+
+
+statement count 0
+INSERT INTO ukt_n SELECT 'B', 3 ON CONFLICT DO NOTHING;
+
+
+statement count 0
+INSERT INTO ukt_n SELECT 'B', 4 ON CONFLICT (k) DO NOTHING;
+
+
+statement count 0
+INSERT OR IGNORE INTO ukt_n SELECT 'B', 5;
+
+
+statement count 1
+INSERT OR REPLACE INTO ukt_n SELECT 'B', 6;
+
+
+query
+SELECT k, a FROM ukt_n ORDER BY k;
+----
+k	a
+A	1
+b	6

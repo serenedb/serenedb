@@ -108,6 +108,16 @@ h	s	half	one_and_half	word_half
 00:00:00.00036	00:00:00.123457	00:00:00	00:00:00.000001	00:00:00
 
 
+query
+SELECT interval 'PT0.0000005000000000001S' AS past_fifteen_digits, interval 'PT-0.0000005000000000001S' AS negative,
+       pg_input_is_valid('PT2562047788.0200000H', 'interval') AS hour_fraction_digits,
+       pg_input_is_valid('P2147483647M0.1Y', 'interval') AS year_fraction,
+       pg_input_is_valid('PT1.5D', 'interval') AS day_after_t;
+----
+past_fifteen_digits	negative	hour_fraction_digits	year_fraction	day_after_t
+00:00:00.000001	-00:00:00.000001	f	f	f
+
+
 statement error (invalid input syntax for type interval|Could not convert string 'PT1D' to INTERVAL)
 SELECT interval 'PT1D';
 

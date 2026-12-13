@@ -197,6 +197,17 @@ class HttpSession final
 
   // --- RequestContext -------------------------------------------------------
   duckdb::Connection& Connection() final {
+    if (_conn && !_conn_checked) {
+      absl::Cleanup release = [this] { ReleaseConnection(); };
+      RequireLogin();
+      if (!_run_as.empty()) {
+        auto& context = *_conn->context;
+        context.security.Refresh(context);
+        context.RunFunctionInTransaction([&] { RunAs(); });
+      }
+      std::move(release).Cancel();
+      _conn_checked = true;
+    }
     if (!_conn) {
       if (!_login) {
         THROW_SQL_ERROR(
@@ -204,19 +215,9 @@ class HttpSession final
           ERR_MSG("a request to an endpoint without logins runs no SQL"));
       }
       const auto dbname = DatabaseName();
-      const std::string_view user = _identity.user.empty()
-                                      ? irs::StaticStrings::kDefaultUser
-                                      : _identity.user;
+      const std::string_view user = LoginUser();
       SDB_PARK_ONCE_ON_FAILURE("pause_http_connection");
-      auto login = sdb::pg::RequireLoginRole(user, dbname);
-      if (!login.role) {
-        THROW_SQL_ERROR_FROM_DATA(std::move(login.error));
-      }
-      if (_identity.role && login.role != _identity.role) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
-          ERR_MSG("role with OID ", _identity.role, " does not exist"));
-      }
+      const auto login = RequireLogin();
       const auto& role = login.role;
       const auto database_id = login.database;
 
@@ -251,6 +252,7 @@ class HttpSession final
         }
       });
       _conn_run_as = _run_as;
+      _conn_checked = true;
       std::move(release).Cancel();
     }
     return *_conn;
@@ -420,6 +422,24 @@ class HttpSession final
     _conn.reset();
   }
 
+  std::string_view LoginUser() const {
+    return _identity.user.empty() ? irs::StaticStrings::kDefaultUser
+                                  : std::string_view{_identity.user};
+  }
+
+  sdb::pg::LoginCheck RequireLogin() {
+    auto login = sdb::pg::RequireLoginRole(LoginUser(), DatabaseName());
+    if (!login.role) {
+      THROW_SQL_ERROR_FROM_DATA(std::move(login.error));
+    }
+    if (_identity.role && login.role != _identity.role) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
+        ERR_MSG("role with OID ", _identity.role, " does not exist"));
+    }
+    return login;
+  }
+
   void RunAs() {
     try {
       _connection_ctx->SetSettingChecked("role", _run_as);
@@ -550,6 +570,7 @@ class HttpSession final
   http::AuthContext _identity;
   std::string _run_as;
   std::string _conn_run_as;
+  bool _conn_checked = false;
   Sha256Digest _authorization_digest{};
   uint64_t _login_catalog_version = 0;
   uint64_t _login_auth_version = 0;
@@ -894,7 +915,9 @@ yaclib::Future<> HttpSession<Kind>::SessionMain() {
               DatabaseName(), _host, *this);
             refused = login.status;
             if (refused == http::HttpStatus::None) {
-              if (_conn) {
+              if (_conn && login.context == _identity) {
+                _conn_checked = false;
+              } else if (_conn) {
                 ReleaseConnection();
               }
               _authorization_digest = digest;

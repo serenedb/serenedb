@@ -429,6 +429,16 @@ void ResetRoleCallback(duckdb::ClientContext& ctx, duckdb::SetScope) {
   conn.SetEffectiveRole(conn.GetSessionRoleId());
 }
 
+void SetJwtClaims(duckdb::ClientContext& ctx, duckdb::SetScope,
+                  duckdb::Value& value) {
+  const auto claims = ConnectionContext::Get(ctx).LoginClaims();
+  if (!claims.empty() && value.ToString() != claims) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_CANT_CHANGE_RUNTIME_PARAM),
+      ERR_MSG("parameter \"request.jwt.claims\" cannot be changed"));
+  }
+}
+
 void SetRoleCallback(duckdb::ClientContext& ctx, duckdb::SetScope scope,
                      duckdb::Value& value) {
   const auto name = value.ToString();
@@ -1818,11 +1828,12 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       "request.jwt.claims",
       {
-        kInternalSetting,
+        kUserSetting,
         LogicalTypeId::VARCHAR,
-        "Shows the claims of the token the session logged in with, as JSON.",
+        "The claims of the token the session logged in with, as JSON, "
+        "which such a session cannot change. Other sessions may set it.",
         [] { return duckdb::Value{""}; },
-        nullptr,
+        SetJwtClaims,
       },
     },
     {

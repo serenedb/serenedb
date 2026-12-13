@@ -23,7 +23,6 @@
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
 #include <absl/functional/function_ref.h>
-#include <absl/hash/hash.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/escaping.h>
 #include <absl/strings/match.h>
@@ -39,7 +38,6 @@
 #include <openssl/param_build.h>
 #include <openssl/rsa.h>
 #include <simdjson.h>
-#include <sys/stat.h>
 
 #include <chrono>
 #include <iresearch/main/database.hpp>
@@ -347,15 +345,6 @@ struct Providers {
   irs::containers::NodeHashMap<std::string, ProviderEntry> by_source
     ABSL_GUARDED_BY(mutex);
 };
-
-uint64_t FileVersion(const std::string& path) {
-  struct stat info;
-  if (::stat(path.c_str(), &info) != 0) {
-    return 0;
-  }
-  return absl::HashOf(info.st_dev, info.st_ino, info.st_size,
-                      info.st_mtim.tv_sec, info.st_mtim.tv_nsec);
-}
 
 std::shared_ptr<const Provider> GetProvider(
   std::string_view source, uint64_t version, bool refresh,
@@ -828,7 +817,7 @@ VerifiedToken ValidateJwt(const hba::JwtOptions& options,
   const bool file = options.jwks_url.empty();
   const auto source =
     absl::StrCat("jwks ", file ? options.jwks_path : options.jwks_url);
-  const uint64_t version = file ? FileVersion(options.jwks_path) : 0;
+  const uint64_t version = file ? AuthConfigVersion() : 0;
   return Verify({
                   .what = "JWT",
                   .keys =

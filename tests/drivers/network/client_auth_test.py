@@ -786,6 +786,17 @@ def run(binary):
         check("jwt, request.jwt.claims cannot be set",
               psql(f"{local} user=alice", "SET request.jwt.claims = '{}'",
                    jwt).returncode != 0, True)
+        check("jwt, request.jwt.claims cannot be set for a transaction",
+              psql(f"{local} user=alice",
+                   "SELECT set_config('request.jwt.claims', '{}', true)",
+                   jwt).returncode != 0, True)
+        check("jwt, RESET keeps the token's claims",
+              login(f"{local} user=alice", jwt,
+                    "RESET ALL; SELECT current_setting('request.jwt.claims')"
+                    "::json->>'sub'").splitlines()[-1], "alice@example.com")
+        check("password, request.jwt.claims can be set, as PostgREST does",
+              su("SELECT set_config('request.jwt.claims', "
+                 "'{\"sub\": \"web\"}', true)::json->>'sub'"), "web")
         check("jwt over tcp needs tls",
               psql(f"{tcp} user=alice sslmode=disable", "SELECT 1",
                    jwt).returncode != 0, True)
@@ -864,6 +875,7 @@ def run(binary):
         with open(keys, "w") as out:
             json.dump({"keys": [{"kty": "oct", "kid": "hs",
                                  "k": b64url(rotated)}]}, out)
+        su("SELECT pg_reload_conf()")
         check("jwt, a secret replaced in the key file",
               login(f"{local} user=alice",
                     hs256_token(jwt_claims, rotated, "hs")),

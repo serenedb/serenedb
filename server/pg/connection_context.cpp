@@ -215,6 +215,7 @@ ConnectionContext::ConnectionContext(duckdb::DatabaseInstance& db,
   : duckdb::ClientContext{db.shared_from_this(), identity.temporary},
     _user{identity.user},
     _system_user{identity.system_user},
+    _login_claims{identity.claims},
     _database_id{identity.database_id},
     _backend_pid{identity.backend_pid},
     _cancel_registry{identity.cancel_registry},
@@ -228,8 +229,9 @@ ConnectionContext::ConnectionContext(duckdb::DatabaseInstance& db,
   security.session_role = identity.role;
   security.SetCurrentRole(*this, identity.role);
   PublishSuperuser();
-  if (!identity.claims.empty()) {
-    SetSetting("request.jwt.claims", std::string{identity.claims});
+  if (!_login_claims.empty()) {
+    SetSetting("request.jwt.claims", _login_claims);
+    KeepSettingAsDefault("request.jwt.claims");
   }
   _progress->pid = _backend_pid;
   _progress->datid = static_cast<int64_t>(_database_id);

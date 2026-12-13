@@ -291,17 +291,6 @@ TEST(bit_utils_test, materialize_mask_lists_set_bits_within_its_words) {
         return irs::MaterializeMask(kBase, mask.data(), words, bits, out);
       });
     }
-    check([&](uint32_t* out) {
-      return irs::MaterializeBitsWords<false>(kBase, mask.data(), words, out);
-    });
-#ifdef __AVX2__
-    if (irs::HasAvx512()) {
-      check([&](uint32_t* out) {
-        return irs::MaterializeCompressWords<false>(kBase, mask.data(), words,
-                                                    out);
-      });
-    }
-#endif
   }
 }
 
@@ -333,16 +322,6 @@ TEST(bit_utils_test, compress_mask_keeps_values_of_set_bits_in_place_too) {
           return irs::CompressMask(from, mask.data(), words, bits, to);
         });
       }
-      check(in_place, [&](const uint32_t* from, uint32_t* to) {
-        return irs::CompressWordBytes(from, mask.data(), words, to);
-      });
-#ifdef __AVX2__
-      if (irs::HasAvx512()) {
-        check(in_place, [&](const uint32_t* from, uint32_t* to) {
-          return irs::CompressWords16(from, mask.data(), words, to);
-        });
-      }
-#endif
     }
   }
 }

@@ -404,22 +404,17 @@ IRS_FORCE_INLINE uint32_t* MaterializeBitsWords(
 }
 
 template<bool Clear = false>
-IRS_FORCE_INLINE uint32_t* MaterializeDense(
+IRS_FORCE_INLINE uint32_t* MaterializeRange(
   uint32_t offset, RangeWord<Clear>* IRS_RESTRICT words, size_t count,
   uint32_t* IRS_RESTRICT out) noexcept {
 #ifdef __AVX2__
   if (HasAvx512()) {
-    return MaterializeCompressWords<Clear>(offset, words, count, out);
-  }
+    out = MaterializeCompressWords<Clear>(offset, words, count, out);
+  } else
 #endif
-  return MaterializeBitsWords<Clear>(offset, words, count, out);
-}
-
-template<bool Clear = false>
-IRS_FORCE_INLINE uint32_t* MaterializeRange(
-  uint32_t offset, RangeWord<Clear>* IRS_RESTRICT words, size_t count,
-  uint32_t* IRS_RESTRICT out) noexcept {
-  out = MaterializeDense<Clear>(offset, words, count, out);
+  {
+    out = MaterializeBitsWords<Clear>(offset, words, count, out);
+  }
   simd::Store(out, simd::U32x8{} + offset);
   return out;
 }
@@ -444,36 +439,12 @@ inline uint32_t* CompressWordBytes(const uint32_t* values,
   return out;
 }
 
-#ifdef __AVX2__
-inline IRS_TARGET_AVX512 uint32_t* CompressWords16(
-  const uint32_t* values, const uint64_t* IRS_RESTRICT words, size_t count,
-  uint32_t* out) noexcept {
-  const __m512i zero = OpaqueZero();
-  for (size_t w = 0; w != count; ++w) {
-    const auto word = words[w];
-    if (word == 0) {
-      continue;
-    }
-    for (uint32_t q = 0; q != 4; ++q) {
-      const auto mask = static_cast<__mmask16>(word >> (16 * q));
-      _mm512_storeu_si512(
-        out,
-        _mm512_mask_compress_epi32(
-          zero, mask,
-          _mm512_loadu_si512(values + BitsRequired<uint64_t>(w) + 16 * q)));
-      out += std::popcount(mask);
-    }
-  }
-  return out;
-}
-#endif
-
 inline uint32_t* MaterializeMask(uint32_t base,
                                  const uint64_t* IRS_RESTRICT words,
                                  size_t count, size_t bits,
                                  uint32_t* IRS_RESTRICT out) noexcept {
   if (bits > kSparseMaskBits * count) {
-    return MaterializeDense(base, words, count, out);
+    return MaterializeBitsWords<false>(base, words, count, out);
   }
   constexpr size_t kChunk = BitsRequired<uint64_t>();
   for (size_t chunk = 0; chunk < count; chunk += kChunk) {
@@ -502,11 +473,6 @@ inline uint32_t* CompressMask(const uint32_t* values,
     }
     return out;
   }
-#ifdef __AVX2__
-  if (HasAvx512()) {
-    return CompressWords16(values, words, count, out);
-  }
-#endif
   return CompressWordBytes(values, words, count, out);
 }
 

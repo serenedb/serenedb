@@ -24,6 +24,8 @@ Utf8Validation ParseUtf8Validation(const string &value) {
 	                      value);
 }
 
+constexpr idx_t UTF8_BLOCK_SCAN_BYTES = 8 * CSV_BLOCK_BYTES;
+
 bool Utf8TextValid(const char *data, idx_t size) {
 	idx_t non_ascii = size;
 	for (idx_t at = 0; at < size; at += CSV_BLOCK_BYTES) {
@@ -41,31 +43,20 @@ bool Utf8TextValid(const char *data, idx_t size) {
 }
 
 bool Utf8TextCopy(const char *data, idx_t size, char *out) {
-	bool has_nul = false;
-	bool non_ascii = false;
-	idx_t at = 0;
-	if (size >= CSV_BLOCK_BYTES) {
-		CsvVector nul;
-		CsvVector bytes;
-		do {
-			const CsvVector block(data + at);
-			memcpy(out + at, data + at, CSV_BLOCK_BYTES);
-			nul.MergeEqual(block, '\0');
-			bytes.Merge(block);
-			at += CSV_BLOCK_BYTES;
-		} while (size - at >= CSV_BLOCK_BYTES);
-		has_nul = nul.Any();
-		non_ascii = bytes.HasNonAscii();
+	memcpy(out, data, size);
+	if (size <= CSV_BLOCK_BYTES) {
+		const uint64_t valid = BlockMask(size);
+		const auto block = LoadBlock(data, size);
+		return !(block.Equal('\0') & valid) && (!(block.NonAscii() & valid) || simdutf::validate_utf8(data, size));
 	}
-	if (at != size) {
-		const idx_t rest = size - at;
-		const uint64_t valid = BlockMask(rest);
-		const auto block = LoadBlock(data + at, rest);
-		memcpy(out + at, data + at, rest);
-		has_nul = has_nul || (block.Equal('\0') & valid) != 0;
-		non_ascii = non_ascii || (block.NonAscii() & valid) != 0;
+	if (size <= UTF8_BLOCK_SCAN_BYTES) {
+		return Utf8TextValid(data, size);
 	}
-	return !has_nul && (!non_ascii || simdutf::validate_utf8(out, size));
+	if (memchr(data, '\0', size)) {
+		return false;
+	}
+	const auto ascii = simdutf::validate_ascii_with_errors(data, size);
+	return ascii.error == simdutf::SUCCESS || simdutf::validate_utf8(data + ascii.count, size - ascii.count);
 }
 
 const ByteSet &NonAsciiBytes() {

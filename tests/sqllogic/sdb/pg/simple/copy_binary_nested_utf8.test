@@ -352,6 +352,80 @@ statement count 1
 COPY cbn_long FROM '${__TEST_DIR__}/cbn_long_utf8.bin' (FORMAT binary);
 
 
+statement ok
+COPY (SELECT '\x5047434f50590aff0d0a00'::BYTEA || '\x0000000000000000'::BYTEA
+  || '\x0001'::BYTEA || '\x00000258'::BYTEA
+  || repeat('a', 600)::BYTEA || '\xffff'::BYTEA)
+TO '${__TEST_DIR__}/cbn_long_ascii_600.bin' (FORMAT blob);
+
+
+statement ok
+COPY (SELECT '\x5047434f50590aff0d0a00'::BYTEA || '\x0000000000000000'::BYTEA
+  || '\x0001'::BYTEA || '\x00000258'::BYTEA
+  || repeat('a', 300)::BYTEA || '\xc3a9'::BYTEA || repeat('a', 298)::BYTEA || '\xffff'::BYTEA)
+TO '${__TEST_DIR__}/cbn_long_utf8_600.bin' (FORMAT blob);
+
+
+statement ok
+COPY (SELECT '\x5047434f50590aff0d0a00'::BYTEA || '\x0000000000000000'::BYTEA
+  || '\x0001'::BYTEA || '\x00000258'::BYTEA
+  || repeat('a', 300)::BYTEA || '\x00'::BYTEA || repeat('a', 299)::BYTEA || '\xffff'::BYTEA)
+TO '${__TEST_DIR__}/cbn_long_nul_600.bin' (FORMAT blob);
+
+
+statement ok
+COPY (SELECT '\x5047434f50590aff0d0a00'::BYTEA || '\x0000000000000000'::BYTEA
+  || '\x0001'::BYTEA || '\x00000258'::BYTEA
+  || repeat('a', 300)::BYTEA || '\xff'::BYTEA || repeat('a', 299)::BYTEA || '\xffff'::BYTEA)
+TO '${__TEST_DIR__}/cbn_long_ff_600.bin' (FORMAT blob);
+
+
+statement ok
+COPY (SELECT '\x5047434f50590aff0d0a00'::BYTEA || '\x0000000000000000'::BYTEA
+  || '\x0001'::BYTEA || '\x00000258'::BYTEA
+  || repeat('a', 100)::BYTEA || '\xc3a9'::BYTEA || repeat('a', 200)::BYTEA || '\xff'::BYTEA || repeat('a', 297)::BYTEA || '\xffff'::BYTEA)
+TO '${__TEST_DIR__}/cbn_long_ff_after_utf8_600.bin' (FORMAT blob);
+
+
+statement ok
+COPY (SELECT '\x5047434f50590aff0d0a00'::BYTEA || '\x0000000000000000'::BYTEA
+  || '\x0001'::BYTEA || '\x00000258'::BYTEA
+  || repeat('a', 599)::BYTEA || '\xc3'::BYTEA || '\xffff'::BYTEA)
+TO '${__TEST_DIR__}/cbn_long_cut_600.bin' (FORMAT blob);
+
+
+statement error
+COPY cbn_long FROM '${__TEST_DIR__}/cbn_long_nul_600.bin' (FORMAT binary);
+----
+db error: ERROR: invalid byte sequence for encoding "UTF8": 0x00
+
+
+statement error
+COPY cbn_long FROM '${__TEST_DIR__}/cbn_long_ff_600.bin' (FORMAT binary);
+----
+db error: ERROR: invalid byte sequence for encoding "UTF8": 0xff
+
+
+statement error
+COPY cbn_long FROM '${__TEST_DIR__}/cbn_long_ff_after_utf8_600.bin' (FORMAT binary);
+----
+db error: ERROR: invalid byte sequence for encoding "UTF8": 0xff
+
+
+statement error
+COPY cbn_long FROM '${__TEST_DIR__}/cbn_long_cut_600.bin' (FORMAT binary);
+----
+db error: ERROR: invalid byte sequence for encoding "UTF8": 0xc3
+
+
+statement count 1
+COPY cbn_long FROM '${__TEST_DIR__}/cbn_long_ascii_600.bin' (FORMAT binary);
+
+
+statement count 1
+COPY cbn_long FROM '${__TEST_DIR__}/cbn_long_utf8_600.bin' (FORMAT binary);
+
+
 query
 SELECT octet_length(t) AS bytes, length(t) AS chars, t = repeat('a', octet_length(t)) AS ascii FROM cbn_long ORDER BY 1, 2;
 ----
@@ -359,6 +433,8 @@ bytes	chars	ascii
 64	64	t
 100	99	f
 100	100	t
+600	599	f
+600	600	t
 
 
 query

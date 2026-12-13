@@ -2,7 +2,6 @@
 #include "iresearch/common/assert.hpp"
 
 #include <absl/strings/str_cat.h>
-#include <absl/strings/str_format.h>
 
 #include <charconv>
 
@@ -73,7 +72,9 @@ static string FormatTrimmed(double d, int32_t precision) {
 	if (d == 0) {
 		d = 0;
 	}
-	auto str = absl::StrFormat("%.*f", precision, d);
+	char buf[512];
+	const auto res = std::to_chars(buf, buf + sizeof(buf), d, std::chars_format::fixed, precision);
+	string str(buf, res.ptr - buf);
 	const auto dot = str.find('.');
 	if (dot == string::npos) {
 		return str;

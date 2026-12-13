@@ -48,6 +48,7 @@ struct DecimalScaleInput {
 	VectorTryCastData vector_cast_data;
 	LIMIT_TYPE limit;
 	FACTOR_TYPE factor;
+	FACTOR_TYPE half_factor;
 	uint8_t source_width;
 	uint8_t source_scale;
 };
@@ -109,59 +110,25 @@ static bool TemplatedDecimalScaleUp(Vector &source, Vector &result, idx_t count,
 }
 
 struct DecimalScaleDownOperator {
+	template <class INPUT_TYPE>
+	static INPUT_TYPE RoundingNumerator(INPUT_TYPE input, DecimalScaleInput<INPUT_TYPE> &data) {
+		return input < 0 ? input - data.half_factor : input + data.half_factor;
+	}
+
 	template <class INPUT_TYPE, class RESULT_TYPE>
 	static RESULT_TYPE Operation(INPUT_TYPE input, ValidityMask &mask, idx_t idx, DecimalScaleInput<INPUT_TYPE> &data) {
-		//	We need to round here, not truncate.
-		//	Scale first so we don't overflow when rounding.
-		const auto scaling = data.factor / 2;
-		input /= scaling;
-		if (input < 0) {
-			input -= 1;
-		} else {
-			input += 1;
-		}
-		return Cast::Operation<INPUT_TYPE, RESULT_TYPE>(input / 2);
+		return Cast::Operation<INPUT_TYPE, RESULT_TYPE>(RoundingNumerator(input, data) / data.factor);
 	}
 };
-
-// This function detects if we can scale a decimal down to another.
-template <class INPUT_TYPE>
-static bool CanScaleDownDecimal(INPUT_TYPE input, DecimalScaleInput<INPUT_TYPE> &data) {
-	int64_t divisor = UnsafeNumericCast<int64_t>(data.factor);
-	auto value = input % divisor;
-	auto rounded_input = input;
-	if (rounded_input < 0) {
-		rounded_input *= -1;
-		value *= -1;
-	}
-	if (value >= divisor / 2) {
-		rounded_input += divisor;
-	}
-	return rounded_input < data.limit && rounded_input > -data.limit;
-}
-
-template <>
-bool CanScaleDownDecimal<hugeint_t>(hugeint_t input, DecimalScaleInput<hugeint_t> &data) {
-	auto divisor = UnsafeNumericCast<hugeint_t>(data.factor);
-	hugeint_t value = input % divisor;
-	hugeint_t rounded_input = input;
-	if (rounded_input < 0) {
-		rounded_input *= -1;
-		value *= -1;
-	}
-	if (value >= divisor / 2) {
-		rounded_input += divisor;
-	}
-	return rounded_input < data.limit && rounded_input > -data.limit;
-}
 
 struct DecimalScaleDownCheckOperator {
 	template <class INPUT_TYPE, class RESULT_TYPE>
 	static RESULT_TYPE Operation(INPUT_TYPE input, ValidityMask &mask, idx_t idx, DecimalScaleInput<INPUT_TYPE> &data) {
-		if (!CanScaleDownDecimal(input, data)) {
+		const auto numerator = DecimalScaleDownOperator::RoundingNumerator(input, data);
+		if (numerator >= data.limit || numerator <= -data.limit) {
 			return DecimalScaleOutOfRange<RESULT_TYPE>(input, mask, idx, data);
 		}
-		return DecimalScaleDownOperator::Operation<INPUT_TYPE, RESULT_TYPE>(input, mask, idx, data);
+		return Cast::Operation<INPUT_TYPE, RESULT_TYPE>(numerator / data.factor);
 	}
 };
 
@@ -175,8 +142,10 @@ static bool TemplatedDecimalScaleDown(Vector &source, Vector &result, idx_t coun
 	idx_t scale_difference = source_scale - result_scale;
 	idx_t target_width = result_width + scale_difference;
 	auto divide_factor = UnsafeNumericCast<SOURCE>(POWERS_SOURCE::POWERS_OF_TEN[scale_difference]);
+	auto half_factor = UnsafeNumericCast<SOURCE>(divide_factor / 2);
 	if (source_width < target_width) {
 		DecimalScaleInput<SOURCE> input(result, divide_factor, parameters);
+		input.half_factor = half_factor;
 		// type will always fit: no need to check limit
 		UnaryExecutor::GenericExecute<SOURCE, DEST, DecimalScaleDownOperator>(source, result, count, input);
 		return true;
@@ -184,6 +153,7 @@ static bool TemplatedDecimalScaleDown(Vector &source, Vector &result, idx_t coun
 		// type might not fit: check limit
 		auto limit = UnsafeNumericCast<SOURCE>(POWERS_SOURCE::POWERS_OF_TEN[target_width]);
 		DecimalScaleInput<SOURCE> input(result, limit, divide_factor, parameters, source_width, source_scale);
+		input.half_factor = half_factor;
 		UnaryExecutor::GenericExecute<SOURCE, DEST, DecimalScaleDownCheckOperator>(source, result, count, input,
 		                                                                           parameters.error_message);
 		return input.vector_cast_data.all_converted;

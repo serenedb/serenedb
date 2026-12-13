@@ -29,10 +29,16 @@ namespace avx512 {
 struct Avx512RunSimd {
 	using Vector = avx512::BlockVector<simdjson::icelake::simd::simd8, simdjson::icelake::simd::simd8x64>;
 
-	template <int FIRST, bool MARKED = false>
-	[[gnu::always_inline]] static uint32_t *WriteBitIndexes(uint32_t *out, uint32_t base, uint64_t bits,
-	                                                        uint64_t marked = 0) {
-		return simdjson::icelake::write_bit_indexes<FIRST, MARKED>(out, base, bits, marked);
+	template <int FIRST>
+	[[gnu::always_inline]] static uint32_t *WriteBitIndexes(uint32_t *out, uint32_t base, uint64_t bits) {
+		return simdjson::icelake::write_bit_indexes<FIRST>(out, base, bits);
+	}
+
+	[[gnu::always_inline]] static uint32_t *WriteFieldEnds(uint32_t *out, uint32_t base, uint64_t bits,
+	                                                       uint64_t quotes, uint64_t &pending) {
+		const uint64_t flagged = quotes | pending ? FlagFields(quotes, bits, pending) : 0;
+		return flagged ? simdjson::icelake::write_bit_indexes<8>(out, base, bits, flagged)
+		               : simdjson::icelake::write_bit_indexes<8>(out, base, bits);
 	}
 
 	static uint64_t PrefixXor(uint64_t bits) {

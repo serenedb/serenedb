@@ -250,15 +250,12 @@ template <class SIMD, bool EXTRACT, bool STRICT_ROWS, bool QUOTES>
 		if constexpr (EXTRACT) {
 			const auto offset = static_cast<uint32_t>(batch_pos + consumed * ROW_RUN_BLOCK - a.anchor);
 			rows_out = SIMD::template WriteBitIndexes<4>(rows_out, offset, masks.row_starts);
-			uint64_t flagged = 0;
 			if constexpr (QUOTES) {
 				const uint64_t raw_quote = quoted ? block_masks[2][consumed] : 0;
-				if (raw_quote | pending_flag) {
-					flagged = FlagFields(raw_quote, masks.boundaries, pending_flag);
-				}
+				ends_out = SIMD::WriteFieldEnds(ends_out, offset, masks.boundaries, raw_quote, pending_flag);
+			} else {
+				ends_out = SIMD::template WriteBitIndexes<8>(ends_out, offset, masks.boundaries);
 			}
-			ends_out = flagged ? SIMD::template WriteBitIndexes<8, true>(ends_out, offset, masks.boundaries, flagged)
-			                   : SIMD::template WriteBitIndexes<8>(ends_out, offset, masks.boundaries);
 			open_rows += std::popcount(masks.row_starts);
 			open_rows -= std::popcount(masks.row_ends);
 		}

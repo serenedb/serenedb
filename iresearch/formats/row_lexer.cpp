@@ -65,18 +65,14 @@ struct QuotedBlockMasks {
 
 struct GenericRunSimd {
 	template <int FIRST>
-	[[gnu::noinline]] static uint32_t *WriteMarked(uint32_t *out, uint32_t base, uint64_t bits, uint64_t marked) {
-		return simdjson::builtin::write_bit_indexes<FIRST, true>(out, base, bits, marked);
+	[[gnu::always_inline]] static uint32_t *WriteBitIndexes(uint32_t *out, uint32_t base, uint64_t bits) {
+		return simdjson::builtin::write_bit_indexes<FIRST>(out, base, bits);
 	}
 
-	template <int FIRST, bool MARKED = false>
-	[[gnu::always_inline]] static uint32_t *WriteBitIndexes(uint32_t *out, uint32_t base, uint64_t bits,
-	                                                        uint64_t marked = 0) {
-		if constexpr (MARKED) {
-			return WriteMarked<FIRST>(out, base, bits, marked);
-		} else {
-			return simdjson::builtin::write_bit_indexes<FIRST>(out, base, bits);
-		}
+	[[gnu::always_inline]] static uint32_t *WriteFieldEnds(uint32_t *out, uint32_t base, uint64_t bits,
+	                                                       uint64_t quotes, uint64_t &pending) {
+		const uint64_t flagged = quotes | pending ? FlagFields(quotes, bits, pending) : 0;
+		return simdjson::builtin::write_bit_indexes<8>(out, base, bits, flagged);
 	}
 
 	using Vector = CsvVector;
@@ -182,16 +178,8 @@ void RunBlocks(bool quotes, bool escape, bool backslash, const RowRunArgs &args,
 }
 
 [[gnu::noinline]] void FlagQuotedEnds(uint64_t quotes, uint64_t boundaries, uint64_t &pending, uint32_t *ends) {
-	const uint64_t flagged = FlagFields(quotes, boundaries, pending);
-	if (flagged == boundaries) {
-		for (int i = 0, count = std::popcount(boundaries); i < count; i++) {
-			ends[i] |= ROW_FIELD_FLAG;
-		}
-		return;
-	}
-	for (uint64_t rest = flagged; rest; rest &= rest - 1) {
-		ends[std::popcount(boundaries & (Lowest(rest) - 1))] |= ROW_FIELD_FLAG;
-	}
+	static_assert(ROW_FIELD_FLAG == uint32_t(1) << 31);
+	simdjson::builtin::mark_bit_indexes(ends, boundaries, FlagFields(quotes, boundaries, pending));
 }
 
 bool EmitShape(void *shapes, const RowCount &row) {
@@ -1530,7 +1518,7 @@ bool RowLexer::FeedBlocks(RowCursor &cursor, const char *data, idx_t base, idx_t
 				bits = (boundaries & ~stripped) | (moved >> 1);
 				flags = (flagged & ~stripped) | ((flagged & moved) >> 1);
 			}
-			ends_out = flags ? simdjson::builtin::write_bit_indexes<0, true>(ends_out, offset, bits, flags)
+			ends_out = flags ? simdjson::builtin::write_bit_indexes<0>(ends_out, offset, bits, flags)
 			                 : simdjson::builtin::write_bit_indexes<0>(ends_out, offset, bits);
 			if (irregular) {
 				const idx_t first_end = static_cast<idx_t>(block_ends - fields->ends);

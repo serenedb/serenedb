@@ -130,6 +130,35 @@ def test_checkpoint_export_and_import_command_tags(tmp_path):
         c.close()
 
 
+def test_vacuum_and_reindex_command_tags(tmp_path):
+    name = f"cmdtag_mnt_{os.getpid()}"
+    c = psycopg.connect(**conn_kwargs(), autocommit=True)
+    try:
+        with c.cursor() as cur:
+            cur.execute(f"CREATE TABLE {name}_t (id INT)")
+            cur.execute(f"COPY (SELECT 1 AS id, 'one' AS body) TO '{tmp_path}/{name}.parquet'")
+            cur.execute(
+                f"CREATE VIEW {name}_v AS SELECT id, any_value(body) AS body "
+                f"FROM read_parquet('{tmp_path}/{name}.parquet') GROUP BY id OFFSET 0")
+            cur.execute(
+                f"CREATE INDEX {name}_idx ON {name}_v USING inverted (id, body) "
+                "WITH (reindex_interval = 0, compaction_interval = 0)")
+            for prepare in (False, True):
+                for statement, tag in (
+                    (f"VACUUM (FLUSH_TABLE) {name}_t", "VACUUM"),
+                    (f"VACUUM (COMPACT_TABLE) {name}_t", "VACUUM"),
+                    (f"REINDEX INDEX {name}_idx", "REINDEX"),
+                ):
+                    cur.execute(statement, prepare=prepare)
+                    assert (cur.statusmessage, cur.description) == (tag, None), (prepare, statement)
+    finally:
+        with c.cursor() as cur:
+            cur.execute(f"DROP INDEX IF EXISTS {name}_idx")
+            cur.execute(f"DROP VIEW IF EXISTS {name}_v")
+            cur.execute(f"DROP TABLE IF EXISTS {name}_t")
+        c.close()
+
+
 def test_create_table_as_pivot_command_tag():
     prefix = f"cmdtag_pivot_{os.getpid()}"
     c = psycopg.connect(**conn_kwargs(), autocommit=True)

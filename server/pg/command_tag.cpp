@@ -41,7 +41,6 @@
 #include <iresearch/parser/statement/drop_statement.hpp>
 #include <iresearch/parser/statement/execute_statement.hpp>
 #include <iresearch/parser/statement/multi_statement.hpp>
-#include <iresearch/parser/statement/pragma_statement.hpp>
 #include <iresearch/parser/statement/set_statement.hpp>
 #include <iresearch/parser/statement/transaction_statement.hpp>
 #include <iresearch/parser/statement/vacuum_statement.hpp>
@@ -272,13 +271,11 @@ CommandTag BuildCommandTag(const duckdb::SQLStatement& statement,
                     : "CALL");
     }
     case StatementType::PRAGMA_STATEMENT:
-      if (statement.Cast<duckdb::PragmaStatement>().info->name ==
-          "import_database") {
-        return make("IMPORT DATABASE");
-      }
       return make("PRAGMA");
     case StatementType::EXPORT_STATEMENT:
       return make("EXPORT DATABASE");
+    case StatementType::IMPORT_STATEMENT:
+      return make("IMPORT DATABASE");
     case StatementType::CREATE_STATEMENT:
     case StatementType::CREATE_FUNC_STATEMENT: {
       const auto& info = *statement.Cast<duckdb::CreateStatement>().info;

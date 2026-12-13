@@ -102,7 +102,7 @@ statement ok
 REINDEX INDEX ${__DATABASE__}.reindex_idx;
 
 query
-SELECT * FROM sdb_reindex('reindex_idx', 'public');
+SELECT * FROM sdb_reindex('public', 'reindex_idx');
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 up_to_date	0	0	0	0

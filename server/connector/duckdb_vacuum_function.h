@@ -29,9 +29,7 @@ class DatabaseInstance;
 
 namespace sdb::connector {
 
-// Register sdb_vacuum() table function with DuckDB. The VACUUM grammar
-// lowers VACUUM (COMPACT_*|FLUSH_*) <object>
-// into `PRAGMA sdb_vacuum(option, name, [schema], [catalog])`.
+// Register sdb_vacuum() table function with DuckDB.
 void RegisterVacuumFunction(duckdb::DatabaseInstance& db);
 
 }  // namespace sdb::connector

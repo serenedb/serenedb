@@ -1,18 +1,7 @@
-#include "iresearch/common/assert.hpp"
-#include "iresearch/catalog/catalog_search_path.hpp"
-#include "iresearch/common/constants.hpp"
-#include "iresearch/common/file_system.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/function/pragma/pragma_functions.hpp"
-#include "iresearch/main/client_data.hpp"
 #include "iresearch/main/config.hpp"
-#include "iresearch/main/database_manager.hpp"
-#include "iresearch/parser/parser.hpp"
-#include "iresearch/parser/qualified_name.hpp"
-#include "iresearch/parser/statement/copy_statement.hpp"
-#include "iresearch/parser/statement/export_statement.hpp"
 #include "iresearch/parser/keyword_helper.hpp"
-#include "iresearch/common/enums/on_entry_not_found.hpp"
 
 namespace duckdb {
 
@@ -136,50 +125,6 @@ static string PragmaPlatform(ClientContext &context, const FunctionParameters &p
 	return "SELECT * FROM pragma_platform();";
 }
 
-static string PragmaImportDatabase(ClientContext &context, const FunctionParameters &parameters) {
-	auto &fs = FileSystem::GetFileSystem(context);
-
-	string final_query;
-	// read the "schema.sql" and "load.sql" files
-	vector<string> files = {"schema.sql", "load.sql"};
-	for (auto &file : files) {
-		auto file_path = fs.JoinPath(parameters.values[0].ToString(), file);
-		auto handle = fs.OpenFile(file_path, FileFlags::FILE_FLAGS_READ);
-		auto fsize = fs.GetFileSize(*handle);
-		auto buffer = make_unsafe_uniq_array<char>(UnsafeNumericCast<size_t>(fsize));
-		fs.Read(*handle, buffer.get(), fsize);
-		auto query = string(buffer.get(), UnsafeNumericCast<uint32_t>(fsize));
-		// Replace the placeholder with the path provided to IMPORT
-		if (file == "load.sql") {
-			auto parser = Parser::GetBuiltinParser();
-			parser.ParseQuery(query);
-			auto copy_statements = std::move(parser.statements);
-			query.clear();
-			for (auto &statement_p : copy_statements) {
-				D_ASSERT(statement_p->type == StatementType::COPY_STATEMENT);
-				auto &statement = statement_p->Cast<CopyStatement>();
-				auto &info = *statement.info;
-				auto file_name = fs.ExtractName(info.file_path);
-				info.file_path = fs.JoinPath(parameters.values[0].ToString(), file_name);
-				query += statement.ToString() + ";";
-			}
-		}
-		final_query += query;
-	}
-	return final_query;
-}
-
-static string PragmaCopyDatabase(ClientContext &context, const FunctionParameters &parameters) {
-	string copy_stmt = "COPY FROM DATABASE ";
-	copy_stmt += SQLIdentifier(parameters.values[0].ToString());
-	copy_stmt += " TO ";
-	copy_stmt += SQLIdentifier(parameters.values[1].ToString());
-	string final_query;
-	final_query += copy_stmt + " (SCHEMA);\n";
-	final_query += copy_stmt + " (DATA);";
-	return final_query;
-}
-
 static string PragmaDatabaseSize(ClientContext &context, const FunctionParameters &parameters) {
 	return "SELECT * FROM pragma_database_size();";
 }
@@ -202,12 +147,6 @@ void PragmaQueries::RegisterFunction(BuiltinFunctions &set) {
 	set.AddFunction(PragmaFunction::PragmaStatement("platform", PragmaPlatform));
 	set.AddFunction(PragmaFunction::PragmaStatement("database_size", PragmaDatabaseSize));
 	set.AddFunction(PragmaFunction::PragmaStatement("functions", PragmaFunctionsQuery));
-	set.AddFunction(PragmaFunction::PragmaCall("import_database", PragmaImportDatabase,
-	                                           FunctionSignature().AddPositionalOnly("path", LogicalType::VARCHAR)));
-	set.AddFunction(PragmaFunction::PragmaCall("copy_database", PragmaCopyDatabase,
-	                                           FunctionSignature()
-	                                               .AddPositionalOnly("from_database", LogicalType::VARCHAR)
-	                                               .AddPositionalOnly("to_database", LogicalType::VARCHAR)));
 	set.AddFunction(PragmaFunction::PragmaStatement("user_agent", PragmaUserAgent));
 }
 

@@ -17,11 +17,13 @@ add_library_unity(
   execute_statement.cpp
   explain_statement.cpp
   export_statement.cpp
+  import_statement.cpp
   insert_statement.cpp
   merge_into_statement.cpp
   multi_statement.cpp
   pragma_statement.cpp
   prepare_statement.cpp
+  reindex_statement.cpp
   select_statement.cpp
   set_statement.cpp
   transaction_statement.cpp

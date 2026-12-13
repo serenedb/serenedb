@@ -1012,7 +1012,7 @@
       },
       {
         "id": 16484,
-        "name": "serenedb_pragma_option",
+        "name": "serenedb_option",
         "type": "string"
       }
     ],

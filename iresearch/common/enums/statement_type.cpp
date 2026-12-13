@@ -67,6 +67,10 @@ std::string_view StatementTypeToString(StatementType type) {
 		return "EXTERNAL_RESOURCE";
 	case StatementType::PASSTHROUGH_STATEMENT:
 		return "PASSTHROUGH";
+	case StatementType::REINDEX_STATEMENT:
+		return "REINDEX";
+	case StatementType::IMPORT_STATEMENT:
+		return "IMPORT";
 	case StatementType::INVALID_STATEMENT:
 	case StatementType::ENUM_SIZE:
 		break;

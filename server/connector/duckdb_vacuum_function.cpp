@@ -28,7 +28,6 @@
 #include <iresearch/catalog/catalog_entry_retriever.hpp>
 #include <iresearch/catalog/entry_lookup_info.hpp>
 #include <iresearch/common/fault_points.hpp>
-#include <iresearch/function/pragma_function.hpp>
 #include <iresearch/main/attached_database.hpp>
 #include <iresearch/main/connection.hpp>
 #include <iresearch/main/database.hpp>
@@ -532,30 +531,6 @@ void VacuumExecute(duckdb::ClientContext& context,
   output.SetCardinalityUnsafe(0);
 }
 
-// PRAGMA sdb_vacuum('option', 'name', 'schema', 'catalog')
-// Called when DuckDB transforms VACUUM (COMPACT_*|...) into this
-// PRAGMA. The parameter positions mirror the BaseTableRef qualification
-// produced by the parser.
-void VacuumPragma(duckdb::ClientContext& context,
-                  const duckdb::FunctionParameters& params) {
-  auto& args = params.values;
-  VacuumBindData bind_data;
-  bind_data.option = args[0].GetValue<std::string>();
-  if (args.size() >= 2) {
-    bind_data.name = args[1].GetValue<std::string>();
-  }
-  if (args.size() >= 3) {
-    bind_data.schema = args[2].GetValue<std::string>();
-  }
-  if (args.size() >= 4) {
-    bind_data.catalog = args[3].GetValue<std::string>();
-  }
-
-  duckdb::DataChunk dummy;
-  duckdb::TableFunctionInput input{&bind_data, nullptr, nullptr};
-  VacuumExecute(context, input, dummy);
-}
-
 }  // namespace
 
 void RegisterVacuumFunction(duckdb::DatabaseInstance& db) {
@@ -566,11 +541,6 @@ void RegisterVacuumFunction(duckdb::DatabaseInstance& db) {
   duckdb::TableFunction func("sdb_vacuum", std::move(signature), VacuumExecute,
                              VacuumBind);
   loader.RegisterFunction(func);
-
-  auto pragma = duckdb::PragmaFunction::PragmaCall(
-    "sdb_vacuum", VacuumPragma, {duckdb::LogicalType::VARCHAR},
-    duckdb::LogicalType::VARCHAR);
-  loader.RegisterFunction(pragma);
 }
 
 }  // namespace sdb::connector

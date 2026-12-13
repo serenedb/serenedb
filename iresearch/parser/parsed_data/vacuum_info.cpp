@@ -19,6 +19,9 @@ unique_ptr<VacuumInfo> VacuumInfo::Copy() {
 string VacuumInfo::ToString() const {
 	string result = "";
 	result += "VACUUM";
+	if (!options.serenedb_option.empty()) {
+		result += " (" + StringUtil::Upper(options.serenedb_option) + ")";
+	}
 	if (options.analyze) {
 		result += " ANALYZE";
 	}

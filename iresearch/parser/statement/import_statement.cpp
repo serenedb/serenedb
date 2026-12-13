@@ -1,0 +1,21 @@
+#include "iresearch/parser/statement/import_statement.hpp"
+#include "iresearch/parser/keyword_helper.hpp"
+
+namespace duckdb {
+
+ImportStatement::ImportStatement(string directory_p)
+    : SQLStatement(StatementType::IMPORT_STATEMENT), directory(std::move(directory_p)) {
+}
+
+ImportStatement::ImportStatement(const ImportStatement &other) : SQLStatement(other), directory(other.directory) {
+}
+
+unique_ptr<SQLStatement> ImportStatement::Copy() const {
+	return unique_ptr<ImportStatement>(new ImportStatement(*this));
+}
+
+string ImportStatement::ToString() const {
+	return "IMPORT DATABASE " + KeywordHelper::WriteQuotedAndEscaped(directory, '\'') + ";";
+}
+
+} // namespace duckdb

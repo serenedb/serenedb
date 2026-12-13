@@ -1,8 +1,5 @@
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 #include "iresearch/parser/statement/vacuum_statement.hpp"
-#include "iresearch/parser/statement/pragma_statement.hpp"
-#include "iresearch/parser/expression/constant_expression.hpp"
-#include "iresearch/parser/tableref/basetableref.hpp"
 
 namespace duckdb {
 
@@ -12,20 +9,6 @@ unique_ptr<SQLStatement> PEGTransformerFactory::TransformVacuumStatement(PEGTran
 	VacuumOptions options;
 	if (vacuum_options) {
 		options = *vacuum_options;
-	}
-	if (!options.serenedb_pragma_option.empty()) {
-		auto pragma = make_uniq<PragmaStatement>();
-		pragma->info->name = "sdb_vacuum";
-		pragma->info->parameters.push_back(ConstantExpression::String(options.serenedb_pragma_option));
-		if (analyze_target && analyze_target->ref) {
-			auto &base_ref = analyze_target->ref->Cast<BaseTableRef>();
-			auto &qualified_name = base_ref.GetQualifiedName();
-			pragma->info->parameters.push_back(ConstantExpression::String(qualified_name.Name().GetIdentifierName()));
-			pragma->info->parameters.push_back(ConstantExpression::String(qualified_name.Schema().GetIdentifierName()));
-			pragma->info->parameters.push_back(
-			    ConstantExpression::String(qualified_name.Catalog().GetIdentifierName()));
-		}
-		return std::move(pragma);
 	}
 	auto result = make_uniq<VacuumStatement>(options);
 	if (analyze_target && analyze_target->ref) {
@@ -93,15 +76,15 @@ VacuumOptions PEGTransformerFactory::TransformVacuumParensOptions(PEGTransformer
 		if (!matched) {
 			throw ParserException("unrecognized VACUUM option \"%s\"", option);
 		}
-		if (!options.serenedb_pragma_option.empty()) {
+		if (!options.serenedb_option.empty()) {
 			throw ParserException("VACUUM accepts at most one SereneDB option (got both '%s' and '%s')",
-			                      options.serenedb_pragma_option, matched);
+			                      options.serenedb_option, matched);
 		}
-		options.serenedb_pragma_option = matched;
+		options.serenedb_option = matched;
 	}
-	if (!options.serenedb_pragma_option.empty() && any_standard_option) {
+	if (!options.serenedb_option.empty() && any_standard_option) {
 		throw ParserException("VACUUM SereneDB option '%s' cannot be combined with standard VACUUM options",
-		                      options.serenedb_pragma_option);
+		                      options.serenedb_option);
 	}
 	return options;
 }

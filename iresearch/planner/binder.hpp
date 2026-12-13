@@ -659,6 +659,8 @@ private:
 	BoundStatement Bind(PragmaStatement &stmt);
 	BoundStatement Bind(ExplainStatement &stmt);
 	BoundStatement Bind(VacuumStatement &stmt);
+	BoundStatement Bind(ReindexStatement &stmt);
+	BoundStatement BindMaintenanceCall(const char *function_name, vector<unique_ptr<ParsedExpression>> arguments);
 	BoundStatement Bind(CallStatement &stmt);
 	BoundStatement Bind(ExportStatement &stmt);
 	BoundStatement Bind(SetStatement &stmt);

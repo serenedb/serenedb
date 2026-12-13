@@ -1,4 +1,6 @@
 #include "iresearch/parser/expression/columnref_expression.hpp"
+#include "iresearch/parser/expression/constant_expression.hpp"
+#include "iresearch/parser/statement/reindex_statement.hpp"
 #include "iresearch/parser/statement/vacuum_statement.hpp"
 #include "iresearch/parser/tableref/basetableref.hpp"
 #include "iresearch/planner/binder.hpp"
@@ -80,6 +82,19 @@ void Binder::BindVacuumTable(LogicalVacuum &vacuum) {
 }
 
 BoundStatement Binder::Bind(VacuumStatement &stmt) {
+	auto &info = *stmt.info;
+	if (!info.options.serenedb_option.empty()) {
+		vector<unique_ptr<ParsedExpression>> arguments;
+		arguments.push_back(ConstantExpression::String(info.options.serenedb_option));
+		if (info.ref) {
+			auto &name = info.ref->Cast<BaseTableRef>().GetQualifiedName();
+			arguments.push_back(ConstantExpression::String(name.Name().GetIdentifierName()));
+			arguments.push_back(ConstantExpression::String(name.Schema().GetIdentifierName()));
+			arguments.push_back(ConstantExpression::String(name.Catalog().GetIdentifierName()));
+		}
+		return BindMaintenanceCall("sdb_vacuum", std::move(arguments));
+	}
+
 	BoundStatement result;
 
 	auto vacuum = make_uniq<LogicalVacuum>(std::move(stmt.info));
@@ -92,6 +107,14 @@ BoundStatement Binder::Bind(VacuumStatement &stmt) {
 	auto &properties = GetStatementProperties();
 	properties.return_type = StatementReturnType::NOTHING;
 	return result;
+}
+
+BoundStatement Binder::Bind(ReindexStatement &stmt) {
+	vector<unique_ptr<ParsedExpression>> path;
+	for (auto &part : stmt.index.Path()) {
+		path.push_back(ConstantExpression::String(part.GetIdentifierName()));
+	}
+	return BindMaintenanceCall("sdb_reindex", std::move(path));
 }
 
 } // namespace duckdb

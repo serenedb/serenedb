@@ -2,6 +2,7 @@
 #include "iresearch/parser/tableref/table_function_ref.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/parser/query_node/select_node.hpp"
+#include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/expression/star_expression.hpp"
 
 namespace duckdb {
@@ -19,6 +20,17 @@ BoundStatement Binder::Bind(CallStatement &stmt) {
 	allow_procedure_call = true;
 	auto result = Bind(select_statement);
 	GetStatementProperties().result_eagerness = ResultEagerness::FORCED;
+	return result;
+}
+
+BoundStatement Binder::BindMaintenanceCall(const char *function_name,
+                                           vector<unique_ptr<ParsedExpression>> arguments) {
+	auto function = make_uniq<FunctionExpression>(function_name, std::move(arguments));
+	function->BuiltinMutable() = true;
+	CallStatement call;
+	call.function = std::move(function);
+	auto result = Bind(call);
+	GetStatementProperties().return_type = StatementReturnType::NOTHING;
 	return result;
 }
 

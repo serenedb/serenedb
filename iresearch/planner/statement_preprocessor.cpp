@@ -15,7 +15,9 @@
 #include "iresearch/parser/query_node/update_query_node.hpp"
 #include "iresearch/parser/statement/alter_statement.hpp"
 #include "iresearch/parser/statement/copy_database_statement.hpp"
+#include "iresearch/parser/statement/copy_statement.hpp"
 #include "iresearch/parser/statement/create_statement.hpp"
+#include "iresearch/parser/statement/import_statement.hpp"
 #include "iresearch/parser/statement/delete_statement.hpp"
 #include "iresearch/execution/operator/persistent/physical_export.hpp"
 #include "iresearch/parser/statement/update_statement.hpp"
@@ -335,6 +337,29 @@ void StatementPreprocessor::ExpandCopyDatabase(vector<unique_ptr<SQLStatement>> 
 	statements = std::move(expanded);
 }
 
+vector<unique_ptr<SQLStatement>> StatementPreprocessor::ExpandImport(const ImportStatement &import) const {
+	auto &fs = FileSystem::GetFileSystem(context);
+	vector<unique_ptr<SQLStatement>> result;
+	for (const auto *file : {"schema.sql", "load.sql"}) {
+		auto handle = fs.OpenFile(fs.JoinPath(import.directory, file), FileFlags::FILE_FLAGS_READ);
+		const auto size = fs.GetFileSize(*handle);
+		string text(NumericCast<size_t>(size), '\0');
+		fs.Read(*handle, text.data(), size);
+		auto parser = RenderedSQLParser(context);
+		parser.ParseQuery(text);
+		const bool loads = std::string_view(file) == "load.sql";
+		for (auto &statement : parser.statements) {
+			if (loads && statement->type == StatementType::COPY_STATEMENT) {
+				auto &info = *statement->Cast<CopyStatement>().info;
+				info.file_path = fs.JoinPath(import.directory, fs.ExtractName(info.file_path));
+				statement->query = statement->ToString();
+			}
+			result.push_back(std::move(statement));
+		}
+	}
+	return result;
+}
+
 vector<unique_ptr<SQLStatement>> StatementPreprocessor::TryReparsePragma(unique_ptr<SQLStatement> statement) const {
 	// Try reparsing
 	const auto info = statement->Cast<PragmaStatement>().info->Copy();
@@ -360,7 +385,7 @@ void StatementPreprocessor::Preprocess(ClientContextLock &lock, vector<unique_pt
 	bool needs_preprocessing = false;
 	for (auto &stmt : statements) {
 		if (stmt->type == StatementType::PRAGMA_STATEMENT || stmt->type == StatementType::MULTI_STATEMENT ||
-		    stmt->type == StatementType::COPY_DATABASE_STATEMENT) {
+		    stmt->type == StatementType::COPY_DATABASE_STATEMENT || stmt->type == StatementType::IMPORT_STATEMENT) {
 			needs_preprocessing = true;
 			break;
 		}
@@ -388,7 +413,6 @@ void StatementPreprocessor::PreprocessInternal(ClientContextLock &lock, vector<u
 		switch (statements[i]->type) {
 		case StatementType::PRAGMA_STATEMENT: {
 			auto reparsed_statements = TryReparsePragma(std::move(statements[i]));
-			ExpandCopyDatabase(reparsed_statements);
 			const auto handling = GetTransactionHandling(reparsed_statements, full_transaction_state);
 			AddStatements(reparsed_statements, handling, new_statements);
 			break;
@@ -401,10 +425,17 @@ void StatementPreprocessor::PreprocessInternal(ClientContextLock &lock, vector<u
 			AddStatements(expanded, handling, new_statements);
 			break;
 		}
+		case StatementType::IMPORT_STATEMENT: {
+			auto expanded = ExpandImport(statements[i]->Cast<ImportStatement>());
+			const auto handling = GetTransactionHandling(expanded, full_transaction_state, !wrap_multi);
+			AddStatements(expanded, handling, new_statements);
+			break;
+		}
 		case StatementType::MULTI_STATEMENT: {
 			auto &multi_statement = statements[i]->Cast<MultiStatement>();
 			ExpandTruncate(multi_statement);
 			ResolveAddColumn(multi_statement);
+			ExpandCopyDatabase(multi_statement.statements);
 			UnpackMultiStatement(multi_statement, full_transaction_state, new_statements, wrap_multi);
 			break;
 		}

@@ -52,11 +52,8 @@ int64_t SubtractOperator::Operation(timestamp_t left, timestamp_t right);
 struct TrySubtractOperator {
 	template <class TA, class TB, class TR>
 	static inline bool Operation(TA left, TB right, TR &result) {
-		if constexpr (SAME_INTEGER_TYPE<TA, TB, TR>) {
-			return !__builtin_sub_overflow(left, right, &result);
-		} else {
-			throw InternalException("Unimplemented type for TrySubtractOperator");
-		}
+		static_assert(SAME_INTEGER_TYPE<TA, TB, TR>, "Unimplemented type for TrySubtractOperator");
+		return !__builtin_sub_overflow(left, right, &result);
 	}
 };
 
@@ -77,10 +74,15 @@ struct SubtractOperatorOverflowCheck {
 	static inline TR Operation(TA left, TB right) {
 		TR result;
 		if (!TrySubtractOperator::Operation(left, right, result)) {
-			throw OutOfRangeException("Overflow in subtraction of %s (%s - %s)!", magic_enum::enum_name(GetTypeId<TA>()),
-			                          NumericHelper::ToString(left), NumericHelper::ToString(right));
+			ThrowOverflow(left, right);
 		}
 		return result;
+	}
+
+	template <class TA, class TB>
+	[[noreturn, gnu::noinline]] static void ThrowOverflow(TA left, TB right) {
+		throw OutOfRangeException("Overflow in subtraction of %s (%s - %s)!", magic_enum::enum_name(GetTypeId<TA>()),
+		                          NumericHelper::ToString(left), NumericHelper::ToString(right));
 	}
 };
 

@@ -43,11 +43,8 @@ interval_t MultiplyOperator::Operation(double left, interval_t right);
 struct TryMultiplyOperator {
 	template <class TA, class TB, class TR>
 	static inline bool Operation(TA left, TB right, TR &result) {
-		if constexpr (SAME_INTEGER_TYPE<TA, TB, TR>) {
-			return !__builtin_mul_overflow(left, right, &result);
-		} else {
-			throw InternalException("Unimplemented type for TryMultiplyOperator");
-		}
+		static_assert(SAME_INTEGER_TYPE<TA, TB, TR>, "Unimplemented type for TryMultiplyOperator");
+		return !__builtin_mul_overflow(left, right, &result);
 	}
 };
 
@@ -69,10 +66,15 @@ struct MultiplyOperatorOverflowCheck {
 	static inline TR Operation(TA left, TB right) {
 		TR result;
 		if (!TryMultiplyOperator::Operation(left, right, result)) {
-			throw OutOfRangeException("Overflow in multiplication of %s (%s * %s)!", magic_enum::enum_name(GetTypeId<TA>()),
-			                          NumericHelper::ToString(left), NumericHelper::ToString(right));
+			ThrowOverflow(left, right);
 		}
 		return result;
+	}
+
+	template <class TA, class TB>
+	[[noreturn, gnu::noinline]] static void ThrowOverflow(TA left, TB right) {
+		throw OutOfRangeException("Overflow in multiplication of %s (%s * %s)!", magic_enum::enum_name(GetTypeId<TA>()),
+		                          NumericHelper::ToString(left), NumericHelper::ToString(right));
 	}
 };
 

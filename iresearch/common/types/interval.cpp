@@ -652,20 +652,8 @@ interval_t Interval::FromMicro(int64_t delta_us) {
 	return result;
 }
 
-interval_t Interval::Invert(interval_t interval) {
-	if (interval.days == NumericLimits<int32_t>::Minimum()) {
-		throw OutOfRangeException("Interval days value out of range");
-	}
-	if (interval.micros == NumericLimits<int64_t>::Minimum()) {
-		throw OutOfRangeException("Interval micros value out of range");
-	}
-	if (interval.months == NumericLimits<int32_t>::Minimum()) {
-		throw OutOfRangeException("Interval months value out of range");
-	}
-	interval.days = -interval.days;
-	interval.micros = -interval.micros;
-	interval.months = -interval.months;
-	return interval;
+void Interval::ThrowInvertRange(const char *field) {
+	throw OutOfRangeException("Interval %s value out of range", field);
 }
 
 date_t Interval::Add(date_t left, interval_t right) {

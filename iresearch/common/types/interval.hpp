@@ -175,7 +175,19 @@ public:
 	static interval_t GetDifference(timestamp_t timestamp_1, timestamp_t timestamp_2);
 
 	//! Returns the inverted interval
-	static interval_t Invert(interval_t interval);
+	static interval_t Invert(interval_t interval) {
+		if (__builtin_sub_overflow(0, interval.days, &interval.days)) {
+			ThrowInvertRange("days");
+		}
+		if (__builtin_sub_overflow(0, interval.micros, &interval.micros)) {
+			ThrowInvertRange("micros");
+		}
+		if (__builtin_sub_overflow(0, interval.months, &interval.months)) {
+			ThrowInvertRange("months");
+		}
+		return interval;
+	}
+	[[noreturn]] DUCKDB_API static void ThrowInvertRange(const char *field);
 
 	//! Add an interval to a date
 	static date_t Add(date_t left, interval_t right);

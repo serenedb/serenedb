@@ -52,6 +52,18 @@ struct DecimalScaleInput {
 	uint8_t source_scale;
 };
 
+template <class RESULT_TYPE, class INPUT_TYPE, class DATA>
+[[gnu::noinline]] static RESULT_TYPE DecimalScaleOutOfRange(INPUT_TYPE input, ValidityMask &mask, idx_t idx,
+                                                            DATA &data) {
+	auto error = HandleVectorCastError::NeedsMessage(data.vector_cast_data)
+	                 ? absl::StrCat("Casting value \"", Decimal::ToString(input, data.source_width, data.source_scale),
+	                                "\" to type ", data.result.GetType().ToString(),
+	                                " failed: value is out of range!")
+	                 : string();
+	return HandleVectorCastError::Operation<RESULT_TYPE>(std::move(error), mask, idx, data.vector_cast_data,
+	                                                     HandleCastError::NUMERIC_VALUE_OUT_OF_RANGE);
+}
+
 struct DecimalScaleUpOperator {
 	template <class INPUT_TYPE, class RESULT_TYPE>
 	static RESULT_TYPE Operation(INPUT_TYPE input, ValidityMask &mask, idx_t idx,
@@ -65,14 +77,7 @@ struct DecimalScaleUpCheckOperator {
 	static RESULT_TYPE Operation(INPUT_TYPE input, ValidityMask &mask, idx_t idx,
 	                             DecimalScaleInput<INPUT_TYPE, RESULT_TYPE> &data) {
 		if (input >= data.limit || input <= -data.limit) {
-			auto error = HandleVectorCastError::NeedsMessage(data.vector_cast_data)
-			                 ? absl::StrCat("Casting value \"",
-			                                Decimal::ToString(input, data.source_width, data.source_scale),
-			                                "\" to type ", data.result.GetType().ToString(),
-			                                " failed: value is out of range!")
-			                 : string();
-			return HandleVectorCastError::Operation<RESULT_TYPE>(std::move(error), mask, idx, data.vector_cast_data,
-			                                                     HandleCastError::NUMERIC_VALUE_OUT_OF_RANGE);
+			return DecimalScaleOutOfRange<RESULT_TYPE>(input, mask, idx, data);
 		}
 		return Cast::Operation<INPUT_TYPE, RESULT_TYPE>(input) * data.factor;
 	}
@@ -154,14 +159,7 @@ struct DecimalScaleDownCheckOperator {
 	template <class INPUT_TYPE, class RESULT_TYPE>
 	static RESULT_TYPE Operation(INPUT_TYPE input, ValidityMask &mask, idx_t idx, DecimalScaleInput<INPUT_TYPE> &data) {
 		if (!CanScaleDownDecimal(input, data)) {
-			auto error = HandleVectorCastError::NeedsMessage(data.vector_cast_data)
-			                 ? absl::StrCat("Casting value \"",
-			                                Decimal::ToString(input, data.source_width, data.source_scale),
-			                                "\" to type ", data.result.GetType().ToString(),
-			                                " failed: value is out of range!")
-			                 : string();
-			return HandleVectorCastError::Operation<RESULT_TYPE>(std::move(error), mask, idx, data.vector_cast_data,
-			                                                     HandleCastError::NUMERIC_VALUE_OUT_OF_RANGE);
+			return DecimalScaleOutOfRange<RESULT_TYPE>(input, mask, idx, data);
 		}
 		return DecimalScaleDownOperator::Operation<INPUT_TYPE, RESULT_TYPE>(input, mask, idx, data);
 	}

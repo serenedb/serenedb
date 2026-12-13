@@ -57,11 +57,8 @@ timestamp_t AddOperator::Operation(interval_t left, timestamp_t right);
 struct TryAddOperator {
 	template <class TA, class TB, class TR>
 	static inline bool Operation(TA left, TB right, TR &result) {
-		if constexpr (SAME_INTEGER_TYPE<TA, TB, TR>) {
-			return !__builtin_add_overflow(left, right, &result);
-		} else {
-			throw InternalException("Unimplemented type for TryAddOperator");
-		}
+		static_assert(SAME_INTEGER_TYPE<TA, TB, TR>, "Unimplemented type for TryAddOperator");
+		return !__builtin_add_overflow(left, right, &result);
 	}
 };
 
@@ -91,10 +88,15 @@ struct AddOperatorOverflowCheck {
 	static inline TR Operation(TA left, TB right) {
 		TR result;
 		if (!TryAddOperator::Operation(left, right, result)) {
-			throw OutOfRangeException("Overflow in addition of %s (%s + %s)!", magic_enum::enum_name(GetTypeId<TA>()),
-			                          NumericHelper::ToString(left), NumericHelper::ToString(right));
+			ThrowOverflow(left, right);
 		}
 		return result;
+	}
+
+	template <class TA, class TB>
+	[[noreturn, gnu::noinline]] static void ThrowOverflow(TA left, TB right) {
+		throw OutOfRangeException("Overflow in addition of %s (%s + %s)!", magic_enum::enum_name(GetTypeId<TA>()),
+		                          NumericHelper::ToString(left), NumericHelper::ToString(right));
 	}
 };
 

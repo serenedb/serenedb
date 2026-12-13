@@ -184,11 +184,10 @@ void WriteWalHeader(duckdb::FileHandle& file) {
 
 duckdb::unique_ptr<duckdb::FileHandle> CreateChunkFile(
   duckdb::FileSystem& fs, const std::string& path) {
-  fs.TryRemoveFile(path);
-  auto file = fs.OpenFile(path, duckdb::FileFlags::FILE_FLAGS_READ |
-                                  duckdb::FileFlags::FILE_FLAGS_WRITE |
-                                  duckdb::FileFlags::FILE_FLAGS_FILE_CREATE |
-                                  duckdb::FileFlags::FILE_FLAGS_PRIVATE);
+  auto file =
+    fs.OpenFile(path, duckdb::FileFlags::FILE_FLAGS_READ |
+                        duckdb::FileFlags::FILE_FLAGS_WRITE |
+                        duckdb::FileFlags::FILE_FLAGS_FILE_CREATE_NEW);
   WriteWalHeader(*file);
   return file;
 }

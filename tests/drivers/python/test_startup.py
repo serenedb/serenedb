@@ -134,14 +134,16 @@ def test_directories_the_server_is_given_keep_their_permissions(
         assert _mode(path) == 0o755, path
 
 
-def test_the_snapshot_and_the_wal_files_are_private(tmp_path: Path) -> None:
+def test_the_snapshot_is_private_and_the_wal_files_follow_the_umask(
+        tmp_path: Path) -> None:
     datadir = tmp_path / "data"
     _run_until_ready(datadir, umask=0o022)
     chunks = [path for path in (datadir / "wal").iterdir()
               if len(path.name) == 16]
     assert chunks
-    for path in (datadir / "snapshot", *chunks):
-        assert _mode(path) == 0o600, path
+    assert _mode(datadir / "snapshot") == 0o600
+    for path in chunks:
+        assert _mode(path) == 0o644, path
 
 
 def test_trace_logging_shuts_down_cleanly(tmp_path: Path) -> None:

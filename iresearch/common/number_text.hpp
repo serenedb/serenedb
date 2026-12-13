@@ -191,24 +191,17 @@ inline uint32_t TopLength(uint32_t top) {
 }
 
 inline char *WriteBelow1e4(uint32_t n, char *out) {
-	if (n < 100) {
-		if (n < 10) {
-			*out = static_cast<char>('0' + n);
-			return out + 1;
-		}
-		const uint32_t t = (n * 103) >> 10;
-		const auto two = static_cast<uint16_t>(0x3030 + t + ((n - 10 * t) << 8));
-		memcpy(out, &two, 2);
-		return out + 2;
+	if (n >= 1000) {
+		const uint32_t high = (n * 5243) >> 19;
+		memcpy(out, fmt::detail::digits2(high), 2);
+		memcpy(out + 2, fmt::detail::digits2(n - 100 * high), 2);
+		return out + 4;
 	}
-	uint32_t b = Bcd4(n) + 0x30303030u;
-	if (n < 1000) {
-		b >>= 8;
-		memcpy(out, &b, 4);
-		return out + 3;
-	}
-	memcpy(out, &b, 4);
-	return out + 4;
+	uint32_t text = Bcd4(n) + 0x30303030u;
+	const uint32_t length = TopLength(n) + (n == 0);
+	text >>= 8 * (4 - length);
+	memcpy(out, &text, 4);
+	return out + length;
 }
 
 struct Grid {

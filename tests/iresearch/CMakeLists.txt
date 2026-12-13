@@ -90,6 +90,7 @@ add_library(
     analysis/wordnet_synonyms_tokenizer_tests.cpp
     duckdb/catalog_less_instance_tests.cpp
     duckdb/immutable_strings_tests.cpp
+    duckdb/number_text_tests.cpp
     duckdb/row_lexer_tests.cpp
     duckdb/tuple_data_collection_tests.cpp
     duckdb/validity_mask_tests.cpp

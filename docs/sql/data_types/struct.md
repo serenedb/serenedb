@@ -87,7 +87,7 @@ The same can be achieved with the star notation (`*`), which additionally allows
 <SqlLogicTest id="sql/data_types/struct/example_014" />
 
 <DocCallout type="attention">
-The star notation is currently limited to top-level struct columns and non-aggregate expressions.
+The star notation works only on top-level struct columns and in non-aggregate expressions.
 </DocCallout>
 
 ## Dot Notation Order of Operations
@@ -155,9 +155,7 @@ With two or more values, `row` can be left out. The following query returns the 
 
 ## Comparison and Ordering
 
-The `STRUCT` type can be compared using all the [comparison operators](../../sql/expressions/comparison_operators/index.md).
-These comparisons can be used in [logical expressions](../../sql/expressions/logical_operators/index.md)
-such as `WHERE` and `HAVING` clauses and return [`BOOLEAN` values](../../sql/data_types/boolean.md).
+The `STRUCT` type can be compared using all the [comparison operators](../../reference/sql/expressions/operators.md#comparison-operators). These comparisons can be used in [logical expressions](../../reference/sql/expressions/operators.md#and-or-and-not) such as `WHERE` and `HAVING` clauses and return [`BOOLEAN` values](../../reference/sql/types/boolean.md).
 
 Comparisons are done in lexicographical order, with individual entries being compared as usual except that `NULL` values are treated as larger than all other values.
 
@@ -166,7 +164,7 @@ Specifically:
 -   If all values of `s1` and `s2` compare equal, then `s1` and `s2` compare equal.
 -   else, if `s1.value[i] < s2.value[i] OR s2.value[i] is NULL` for the first index `i` where `s1.value[i] != s2.value[i]`, then `s1` is less than `s2`, and vice versa.
 
-Structs of different types are implicitly cast to a struct type with the union of the involved keys, following the rules for [combination casting](../../sql/data_types/typecasting.md#structs).
+Structs of different types are implicitly cast to a struct type with the union of the involved keys, following the rules for [combination casting](../../reference/sql/expressions/casting.md#structs).
 
 The following queries return `true`:
 

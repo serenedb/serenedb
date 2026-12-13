@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import base64
+import hashlib
+import hmac
 import os
 import platform
 import shutil
@@ -556,7 +558,8 @@ def test_cleartext_password_on_a_unix_socket(tmp_path: Path,
         server.stop()
 
 
-def _scram_attempt(port: int, user: str) -> tuple[str, str]:
+def _scram_attempt(port: int, user: str,
+                   password: str | None = None) -> tuple[str, str]:
     sock = socket.create_connection(("127.0.0.1", port))
 
     def recv_exact(n: int) -> bytes:
@@ -587,11 +590,24 @@ def _scram_attempt(port: int, user: str) -> tuple[str, str]:
         t, body = read_msg()
         assert (t, struct.unpack("!I", body[:4])[0]) == (b"R", 11), (user, t,
                                                                      body)
-        fields = dict(part.split("=", 1)
-                      for part in body[4:].decode().split(","))
-        proof = base64.b64encode(bytes(32)).decode()
-        send(b"p", f"c=biws,r={fields['r']},p={proof}".encode())
+        server_first = body[4:].decode()
+        fields = dict(part.split("=", 1) for part in server_first.split(","))
+        without_proof = f"c=biws,r={fields['r']}"
+        proof = bytes(32)
+        if password is not None:
+            salted = hashlib.pbkdf2_hmac("sha256", password.encode(),
+                                         base64.b64decode(fields["s"]),
+                                         int(fields["i"]))
+            client_key = hmac.new(salted, b"Client Key", "sha256").digest()
+            message = f"n=,r=probenonce,{server_first},{without_proof}"
+            signature = hmac.new(hashlib.sha256(client_key).digest(),
+                                 message.encode(), "sha256").digest()
+            proof = bytes(a ^ b for a, b in zip(client_key, signature))
+        send(b"p", f"{without_proof},p={base64.b64encode(proof).decode()}"
+             .encode())
         t, body = read_msg()
+        if t == b"R":
+            return fields["s"], f"R{struct.unpack('!I', body[:4])[0]}"
         assert t == b"E", (user, t, body)
         codes = {chr(f[0]): f[1:].decode() for f in body.split(b"\0") if f}
         return fields["s"], codes["C"]
@@ -629,6 +645,45 @@ def test_scram_hides_which_roles_exist(tmp_path: Path) -> None:
             assert _scram_attempt(restarted.port, user) == attempts[user]
     finally:
         restarted.stop()
+
+
+def test_an_expired_password_fails_before_the_server_proves_it(
+        tmp_path: Path) -> None:
+    server = _Server(tmp_path / "data")
+    try:
+        assert server.wait_ready(), server.output()
+        with psycopg.connect(host="127.0.0.1", port=server.port,
+                             user="postgres", dbname="postgres",
+                             autocommit=True) as admin:
+            admin.execute("CREATE ROLE probe_valid LOGIN "
+                          "PASSWORD 'probe_secret'")
+            admin.execute("CREATE ROLE probe_expired LOGIN "
+                          "PASSWORD 'probe_secret' VALID UNTIL '2000-01-01'")
+        assert _scram_attempt(server.port, "probe_valid",
+                              "probe_secret")[1] == "R12"
+        right = _scram_attempt(server.port, "probe_expired", "probe_secret")
+        assert right[1] == "28P01", right
+        assert _scram_attempt(server.port, "probe_expired", "wrong") == right
+    finally:
+        server.stop()
+
+
+def test_a_broken_pg_hba_conf_stops_the_server(tmp_path: Path) -> None:
+    datadir = tmp_path / "data"
+    server = _Server(datadir)
+    try:
+        assert server.wait_ready(), server.output()
+    finally:
+        server.stop()
+    (datadir / "pg_hba.conf").write_text(
+        "host all all 0.0.0.0/0 no-such-method\n")
+    broken = _Server(datadir)
+    try:
+        assert broken.proc.wait(timeout=60) != 0, broken.output()
+        assert "invalid authentication method" in broken.output(), (
+            broken.output())
+    finally:
+        broken.stop()
 
 
 def test_startup_parameters_on_a_unix_socket(tmp_path: Path,
@@ -706,13 +761,17 @@ def _qemu_x86_64() -> str | None:
 
 @pytest.mark.skipif(_qemu_x86_64() is None,
                     reason="needs qemu-x86_64 on an x86-64 host")
-def test_cpu_without_the_build_baseline(tmp_path: Path) -> None:
+@pytest.mark.parametrize(("cpu", "missing"), [
+    ("Haswell-noTSX,-f16c", "F16C"),
+    ("Nehalem", "PCLMULQDQ AES XSAVE AVX AVX2 BMI1 BMI2 F16C FMA LZCNT MOVBE"),
+])
+def test_cpu_without_the_build_baseline(tmp_path: Path, cpu: str,
+                                        missing: str) -> None:
     datadir = tmp_path / "data"
     result = subprocess.run(
-        [_qemu_x86_64(), "-cpu", "Haswell-noTSX,-f16c", SERENED_BIN,
-         str(datadir)],
+        [_qemu_x86_64(), "-cpu", cpu, SERENED_BIN, str(datadir)],
         capture_output=True, text=True, timeout=60)
     assert result.returncode == 1, result
-    assert result.stderr == "serened cannot run on this CPU: it lacks F16C\n", (
-        result.stderr)
+    assert result.stderr == (
+        f"serened cannot run on this CPU: it lacks {missing}\n"), result.stderr
     assert not datadir.exists()

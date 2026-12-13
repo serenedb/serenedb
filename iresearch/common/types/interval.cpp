@@ -14,6 +14,8 @@
 #include "iresearch/common/likely.hpp"
 #include "iresearch/common/limits.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 namespace {
@@ -21,7 +23,7 @@ constexpr idx_t MAX_EXACT_FRACTION_DIGITS = 15;
 constexpr idx_t MICROSECOND_DIGITS = 6;
 
 void AssignFieldOverflowErrorOrThrow(std::string_view input, string *error_message) {
-	HandleCastError::AssignError(StringUtil::Format("interval field value out of range: \"%s\"", string(input)),
+	HandleCastError::AssignError(absl::StrCat("interval field value out of range: \"", input, "\""),
 	                             error_message, nullptr, QueryLocation(), "INTERVAL_FIELD_OVERFLOW");
 }
 } // namespace
@@ -167,8 +169,7 @@ static bool AddIntervalPart(std::string_view input, interval_t &result, DatePart
 		break;
 	default:
 		HandleCastError::AssignError(
-		    StringUtil::Format("extract specifier \"%s\" not supported for interval", string(specifier_str)),
-		    error_message);
+		    absl::StrCat("extract specifier \"", specifier_str, "\" not supported for interval"), error_message);
 		return false;
 	}
 	return true;
@@ -183,7 +184,7 @@ bool Interval::FromCString(const char *str, idx_t len, interval_t &result, strin
 	int64_t number;
 	double fraction;
 	DatePartSpecifier specifier;
-	string specifier_str;
+	std::string_view specifier_str;
 
 	result.days = 0;
 	result.micros = 0;
@@ -304,7 +305,7 @@ interval_parse_identifier:
 			break;
 		}
 	}
-	specifier_str = string(str + start_pos, pos - start_pos);
+	specifier_str = std::string_view(str + start_pos, pos - start_pos);
 
 	// Special case SS[.FFFFFF] - implied SECONDS/MICROSECONDS
 	if (specifier_str.empty() && !found_any) {
@@ -326,7 +327,7 @@ interval_parse_identifier:
 	}
 
 	if (!TryGetDatePartSpecifier(specifier_str, specifier)) {
-		HandleCastError::AssignError(StringUtil::Format("extract specifier \"%s\" not recognized", specifier_str),
+		HandleCastError::AssignError(absl::StrCat("extract specifier \"", specifier_str, "\" not recognized"),
 		                             error_message);
 		return false;
 	}

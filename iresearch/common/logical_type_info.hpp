@@ -86,21 +86,6 @@ private:
 	StructTypeInfo();
 };
 
-struct LegacyAggregateStateTypeInfo : public LogicalTypeInfo {
-public:
-	void Serialize(Serializer &serializer) const override;
-	// Legacy deserialize method kept only for compatibility with old database files
-	static unique_ptr<LogicalTypeInfo> Deserialize(Deserializer &source);
-
-	static unique_ptr<LogicalTypeInfo> LegacyDeserialize();
-
-protected:
-	bool EqualsInternal(const LogicalTypeInfo *other_p) const override;
-
-private:
-	LegacyAggregateStateTypeInfo();
-};
-
 // If this type is primarily stored in the catalog or not. Enums from Pandas/Factors are not in the catalog.
 enum EnumDictType : uint8_t { INVALID = 0, VECTOR_DICT = 1 };
 

@@ -573,10 +573,8 @@ std::optional<std::string> RenderJoinedArgs(
       out += ", ";
     }
     if (i >= first_named) {
-      absl::StrAppend(&out,
-                      duckdb::KeywordHelper::WriteOptionallyQuoted(
-                        names[i - first_named].GetIdentifierName()),
-                      " := ");
+      absl::StrAppend(
+        &out, duckdb::SQLIdentifier::ToString(names[i - first_named]), " := ");
     }
     out += *rendered;
   }

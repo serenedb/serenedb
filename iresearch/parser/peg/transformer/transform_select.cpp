@@ -113,6 +113,11 @@ PEGTransformerFactory::FinalizeSelectStatementInternalTrampoline(PEGTransformer 
 	}
 	auto select_statement = process.TakeResult<unique_ptr<SelectStatement>>(1);
 	if (!cte_map.map.empty()) {
+		if (!select_statement->node->cte_map.map.empty()) {
+			auto &list_pr = process.parse_result.Cast<ListParseResult>();
+			throw ParserException(list_pr.Child<OptionalParseResult>(0).GetResult().GetLocation(),
+			                      "multiple WITH clauses not allowed");
+		}
 		select_statement->node->cte_map = std::move(cte_map);
 	}
 	if (process.child_results[2]) {
@@ -127,11 +132,11 @@ PEGTransformerFactory::FinalizeSelectStatementInternalTrampoline(PEGTransformer 
 			auto &show_ref = select_node.from_table->Cast<ShowRef>();
 			if (!select_statement->node->cte_map.map.empty()) {
 				throw ParserException("%s with CTE not allowed - wrap the statement in a subquery instead",
-				                      EnumUtil::ToString(show_ref.show_type));
+				                      magic_enum::enum_name(show_ref.show_type));
 			}
 			if (!select_statement->node->modifiers.empty()) {
 				throw ParserException("%s with ORDER BY not allowed - wrap the statement in a subquery instead",
-				                      EnumUtil::ToString(show_ref.show_type));
+				                      magic_enum::enum_name(show_ref.show_type));
 			}
 		}
 	}
@@ -221,7 +226,7 @@ unique_ptr<SetOperationNode> PEGTransformerFactory::TransformSetopClause(PEGTran
 		if (result->setop_type == SetOperationType::UNION) {
 			result->setop_type = SetOperationType::UNION_BY_NAME;
 		} else {
-			throw ParserException("Invalid combination of %s and BY NAME", EnumUtil::ToString(result->setop_type));
+			throw ParserException("Invalid combination of %s and BY NAME", magic_enum::enum_name(result->setop_type));
 		}
 	}
 	return result;
@@ -435,7 +440,7 @@ arena_ptr<TransformResultValue> PEGTransformerFactory::FinalizeTableRefTrampolin
 			inner_table_ref = std::move(transform_join_or_pivot);
 		} else {
 			throw NotImplementedException("Unsupported TableRef type encountered: %s",
-			                              EnumUtil::ToString(transform_join_or_pivot->type));
+			                              magic_enum::enum_name(transform_join_or_pivot->type));
 		}
 	}
 	return transformer.MakeResult<unique_ptr<TableRef>>(std::move(inner_table_ref));
@@ -608,7 +613,7 @@ static unique_ptr<TableRef> BuildNearestJoin(const optional<JoinType> &join_type
 	result->type = join_type.value_or(JoinType::INNER);
 	if (result->type != JoinType::INNER && result->type != JoinType::LEFT) {
 		throw ParserException("NEAREST BY only supports INNER and LEFT OUTER joins, not %s",
-		                      EnumUtil::ToString(result->type));
+		                      magic_enum::enum_name(result->type));
 	}
 	if (number_literal) {
 		auto &literal = (*number_literal)->Cast<ConstantExpression>().GetLiteral();
@@ -713,12 +718,12 @@ unique_ptr<TableRef> PEGTransformerFactory::TransformJoinByClause(PEGTransformer
                                                                   JoinQualifier join_qualifier) {
 	auto result = make_uniq<JoinRef>();
 	// resolve the join type name against the JoinType enum (case-insensitive); accept an optional `_join` suffix,
-	// so e.g. `mark` and `mark_join` are equivalent. EnumUtil::FromString throws on an unknown name.
+	// so e.g. `mark` and `mark_join` are equivalent.
 	auto type_name = col_label;
 	if (StringUtil::CIEndsWith(type_name, "_join")) {
 		type_name = type_name.substr(0, type_name.size() - 5);
 	}
-	result->type = EnumUtil::FromString<JoinType>(type_name);
+	result->type = EnumFromString<JoinType>(type_name);
 	if (result->type == JoinType::INVALID) {
 		throw ParserException("\"%s\" is not a valid join type for JOIN BY", col_label);
 	}
@@ -1708,13 +1713,13 @@ PEGTransformerFactory::TransformWindowClause(PEGTransformer &transformer,
 }
 
 SampleMethod PEGTransformerFactory::TransformSampleFunction(PEGTransformer &transformer, const Identifier &col_id) {
-	return EnumUtil::FromString<SampleMethod>(col_id.GetIdentifierName());
+	return EnumFromString<SampleMethod>(col_id.GetIdentifierName());
 }
 
 pair<SampleMethod, optional_idx>
 PEGTransformerFactory::TransformSampleProperties(PEGTransformer &transformer, const Identifier &col_id,
                                                  const optional<optional_idx> &sample_seed) {
-	return make_pair(EnumUtil::FromString<SampleMethod>(col_id.GetIdentifierName()),
+	return make_pair(EnumFromString<SampleMethod>(col_id.GetIdentifierName()),
 	                 sample_seed ? *sample_seed : optional_idx());
 }
 

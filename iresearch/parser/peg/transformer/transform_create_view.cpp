@@ -1,4 +1,5 @@
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
+#include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/parsed_data/create_view_info.hpp"
 #include "iresearch/parser/query_node/recursive_cte_node.hpp"
@@ -110,11 +111,20 @@ PEGTransformerFactory::TransformCreateViewStmt(PEGTransformer &transformer, cons
 	if (with_list) {
 		for (auto &option_entry : *with_list) {
 			if (StringUtil::CIEquals(option_entry.first, "security_invoker")) {
-				if (option_entry.second->GetExpressionClass() != ExpressionClass::CONSTANT) {
-					throw InvalidInputException("security_invoker option must be a constant value");
+				auto &argument = *option_entry.second;
+				string value;
+				if (argument.GetExpressionClass() == ExpressionClass::CONSTANT) {
+					auto &literal = argument.Cast<ConstantExpression>().GetLiteral();
+					int64_t number;
+					value = literal.IsNull() ? "true" : literal.TryGetInt64(number) ? to_string(number) : literal.text;
+				} else if (argument.GetExpressionClass() == ExpressionClass::COLUMN_REF &&
+				           !argument.Cast<ColumnRefExpression>().IsQualified()) {
+					value = argument.Cast<ColumnRefExpression>().GetColumnName().GetIdentifierName();
 				}
-				auto value = StringUtil::Lower(option_entry.second->Cast<ConstantExpression>().GetLiteral().text);
-				info->security_invoker = value == "true" || value == "t" || value == "on" || value == "1";
+				if (!TryCastStringBool(value.data(), value.size(), info->security_invoker, false)) {
+					throw InvalidInputException("invalid value for boolean option \"security_invoker\": %s",
+					                            value.empty() ? argument.ToString() : value);
+				}
 				continue;
 			}
 			if (!StringUtil::CIEquals(option_entry.first, "defer_binding")) {

@@ -43,12 +43,7 @@ public:
 	static unique_ptr<QueryNode> Deserialize(Deserializer &source);
 
 public:
-	// these methods exist for forwards/backwards compatibility of (de)serialization
-	SetOperationNode(SetOperationType setop_type, unique_ptr<QueryNode> left, unique_ptr<QueryNode> right,
-	                 vector<unique_ptr<QueryNode>> children, bool setop_all);
-
-	unique_ptr<QueryNode> SerializeChildNode(Serializer &serializer, idx_t index) const;
-	bool SerializeChildList(Serializer &serializer) const;
+	SetOperationNode(SetOperationType setop_type, vector<unique_ptr<QueryNode>> children, bool setop_all);
 };
 
 } // namespace duckdb

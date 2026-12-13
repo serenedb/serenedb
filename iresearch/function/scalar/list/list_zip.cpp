@@ -11,6 +11,8 @@
 #include "iresearch/planner/expression/bound_parameter_expression.hpp"
 #include "iresearch/common/to_string.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 static void ListZipFunction(DataChunk &args, ExpressionState &state, Vector &result) {
@@ -143,11 +145,13 @@ static unique_ptr<FunctionData> ListZipBind(BindScalarFunctionInput &input) {
 	// The last argument could be a flag to be set if we want a minimal list or a maximal list
 	idx_t size = arguments.size();
 	if (size == 0) {
-		throw BinderException("Provide at least one argument to " + bound_function.GetName());
+		throw BinderException(
+		    absl::StrCat("Provide at least one argument to ", bound_function.GetName().GetIdentifierName()));
 	}
 	if (arguments[size - 1]->GetReturnType().id() == LogicalTypeId::BOOLEAN) {
 		if (--size == 0) {
-			throw BinderException("Provide at least one list argument to " + bound_function.GetName());
+			throw BinderException(
+			    absl::StrCat("Provide at least one list argument to ", bound_function.GetName().GetIdentifierName()));
 		}
 	}
 

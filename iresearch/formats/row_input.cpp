@@ -1,6 +1,6 @@
 #include "iresearch/formats/row_input.hpp"
 
-#include <algorithm>
+#include <absl/algorithm/container.h>
 
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/execution/operator/csv_scanner/csv_buffer.hpp"
@@ -245,8 +245,8 @@ idx_t PiecedRowSource::Read(char *out, idx_t count, idx_t offset) const {
 }
 
 idx_t PiecedRowSource::PieceIndex(idx_t offset) const {
-	auto piece = std::upper_bound(pieces.begin(), pieces.end(), offset,
-	                              [](idx_t value, const PieceSpan &span) { return value < span.output_offset; });
+	auto piece = absl::c_upper_bound(pieces, offset,
+	                                 [](idx_t value, const PieceSpan &span) { return value < span.output_offset; });
 	D_ASSERT(piece != pieces.begin());
 	return NumericCast<idx_t>(piece - pieces.begin()) - 1;
 }

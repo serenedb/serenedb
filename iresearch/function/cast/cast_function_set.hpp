@@ -41,7 +41,6 @@ struct BindCastFunction {
 class CastFunctionSet {
 public:
 	CastFunctionSet();
-	explicit CastFunctionSet(DBConfig &config);
 
 public:
 	DUCKDB_API static CastFunctionSet &Get(ClientContext &context);
@@ -54,8 +53,7 @@ public:
 	                                         GetCastFunctionInput &input);
 	//! Returns the implicit cast cost of casting from source -> target
 	//! -1 means an implicit cast is not possible
-	DUCKDB_API int64_t ImplicitCastCost(optional_ptr<ClientContext> context, const LogicalType &source,
-	                                    const LogicalType &target);
+	DUCKDB_API int64_t ImplicitCastCost(const LogicalType &source, const LogicalType &target);
 	DUCKDB_API static int64_t ImplicitCastCost(ClientContext &context, const LogicalType &source,
 	                                           const LogicalType &target);
 	DUCKDB_API static int64_t ImplicitCastCost(DatabaseInstance &db, const LogicalType &source,
@@ -82,7 +80,6 @@ public:
 	                     LogicalType &result, bool &success);
 
 private:
-	optional_ptr<DBConfig> config;
 	//! Built-in fallback used after all registered cast providers have declined the cast
 	BindCastFunction default_bind_function;
 	//! Registered cast providers, searched newest-first before the built-in fallback

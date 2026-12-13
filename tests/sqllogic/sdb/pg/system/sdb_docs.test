@@ -220,7 +220,7 @@ connection docs database=postgres
 query
 SELECT (length(r) - length(replace(r, 'Metadata Filtering', ''))) / length('Metadata Filtering'),
        starts_with((SELECT sdb_md_to_ansi(markdown, 0, false, path) FROM sdb_docs.docs WHERE path = 'configuration/limits.md'), '# Limits')
-FROM (SELECT sdb_md_to_ansi(markdown, 0, false, path) AS r FROM sdb_docs.docs WHERE path = 'clients/langchain-serenedb/filtering.md#Metadata_Filtering');
+FROM (SELECT sdb_md_to_ansi(markdown, 0, false, path) AS r FROM sdb_docs.docs WHERE path = 'integrations/langchain/filtering.md#Metadata_Filtering');
 ----
 ?column?	starts_with
 1	t

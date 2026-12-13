@@ -1774,6 +1774,111 @@ TEST_F(LuceneParserTest, StandaloneFloat) {
   AssertTerm(Optional().terms[0], kFieldId, "1.5");
 }
 
+TEST_F(LuceneParserTest, ToIsAWordOutsideARange) {
+  ASSERT_TRUE(irs::ParseQuery(ctx, "TO"));
+  ASSERT_EQ(1, Optional().size());
+  ASSERT_EQ(1, Optional().terms.size());
+  AssertTerm(Optional().terms[0], kFieldId, "to");
+}
+
+TEST_F(LuceneParserTest, ToBesideAWord) {
+  ASSERT_TRUE(irs::ParseQuery(ctx, "+alpha +TO"));
+  ASSERT_EQ(2, Required().size());
+  ASSERT_EQ(2, Required().terms.size());
+  AssertTerm(Required().terms[0], kFieldId, "alpha");
+  AssertTerm(Required().terms[1], kFieldId, "to");
+}
+
+TEST_F(LuceneParserTest, FuzzyNumber) {
+  ASSERT_TRUE(irs::ParseQuery(ctx, "12345~1"));
+  ASSERT_EQ(1, Optional().size());
+  ASSERT_EQ(1, Optional().filters.size());
+  AssertFuzzy(*Optional().filters[0], kFieldId, "12345", 1);
+}
+
+TEST_F(LuceneParserTest, FuzzyFloat) {
+  ASSERT_TRUE(irs::ParseQuery(ctx, "1.5~1"));
+  ASSERT_EQ(1, Optional().size());
+  ASSERT_EQ(1, Optional().filters.size());
+  AssertFuzzy(*Optional().filters[0], kFieldId, "1.5", 1);
+}
+
+TEST_F(LuceneParserTest, ComparisonWithANumber) {
+  ASSERT_TRUE(irs::ParseQuery(ctx, "title<20000"));
+  ASSERT_EQ(1, Optional().size());
+  ASSERT_EQ(1, Optional().filters.size());
+  AssertRange(*Optional().filters[0], kFieldId, "", irs::BoundType::Unbounded,
+              "20000", irs::BoundType::Exclusive);
+}
+
+TEST_F(LuceneParserTest, ComparisonWithAFloat) {
+  ASSERT_TRUE(irs::ParseQuery(ctx, "title>=1.5"));
+  ASSERT_EQ(1, Optional().size());
+  ASSERT_EQ(1, Optional().filters.size());
+  AssertRange(*Optional().filters[0], kFieldId, "1.5",
+              irs::BoundType::Inclusive, "", irs::BoundType::Unbounded);
+}
+
+TEST_F(LuceneParserTest, FnOrOverNumbers) {
+  ASSERT_TRUE(irs::ParseQuery(ctx, "fn:or(12345 94105)"));
+  ASSERT_EQ(1, Optional().size());
+  ASSERT_EQ(1, Optional().filters.size());
+  const auto& any = SubOptional(*Optional().filters[0]);
+  ASSERT_EQ(2, any.size());
+  ASSERT_EQ(2, any.terms.size());
+  AssertTerm(any.terms[0], kFieldId, "12345");
+  AssertTerm(any.terms[1], kFieldId, "94105");
+}
+
+TEST_F(LuceneParserTest, FnAtLeastCountsBeforeItsNumbers) {
+  ASSERT_TRUE(irs::ParseQuery(ctx, "fn:atLeast(2 2019 2020 2021)"));
+  ASSERT_EQ(1, Optional().size());
+  ASSERT_EQ(1, Optional().filters.size());
+  const auto& any = AsBoolean(*Optional().filters[0]);
+  EXPECT_EQ(3, any.Size(irs::Occur::Should));
+  EXPECT_EQ(2, any.MinShouldMatch());
+}
+
+TEST_F(LuceneParserTest, FnPhraseOverANumber) {
+  ASSERT_TRUE(irs::ParseQuery(ctx, "fn:phrase(world war 2)"));
+  ASSERT_EQ(1, Optional().size());
+  ASSERT_EQ(1, Optional().filters.size());
+  const auto& phrase =
+    irs::utils::downCast<irs::ByPhrase>(*Optional().filters[0]);
+  EXPECT_EQ(3, phrase.options().size());
+}
+
+TEST_F(LuceneParserTest, FnWildcardOverANumber) {
+  ASSERT_TRUE(irs::ParseQuery(ctx, "fn:wildcard(2020)"));
+  ASSERT_EQ(1, Optional().size());
+  ASSERT_EQ(1, Optional().filters.size());
+  AssertWildcard(*Optional().filters[0], kFieldId, "2020");
+}
+
+TEST_F(LuceneParserTest, FnFuzzyTermOverANumber) {
+  ASSERT_TRUE(irs::ParseQuery(ctx, "fn:fuzzyTerm(12345)"));
+  ASSERT_EQ(1, Optional().size());
+  ASSERT_EQ(1, Optional().filters.size());
+  AssertFuzzy(*Optional().filters[0], kFieldId, "12345", 2);
+}
+
+TEST_F(LuceneParserTest, FnFuzzyTermOverANumberWithDistance) {
+  ASSERT_TRUE(irs::ParseQuery(ctx, "fn:fuzzyTerm(12345 1)"));
+  ASSERT_EQ(1, Optional().size());
+  ASSERT_EQ(1, Optional().filters.size());
+  AssertFuzzy(*Optional().filters[0], kFieldId, "12345", 1);
+}
+
+TEST_F(LuceneParserTest, NGramOverANumber) {
+  ASSERT_TRUE(irs::ParseQuery(ctx, "fn:ngram(0.5 covid 19)"));
+  ASSERT_EQ(1, Optional().size());
+  ASSERT_EQ(1, Optional().filters.size());
+  const auto& ngram =
+    irs::utils::downCast<irs::ByNGramSimilarity>(*Optional().filters[0]);
+  EXPECT_FLOAT_EQ(0.5f, ngram.options().threshold);
+  EXPECT_EQ(2, ngram.options().ngrams.size());
+}
+
 TEST_F(LuceneParserTest, ParseError_EmptyQuery) {
   ASSERT_FALSE(irs::ParseQuery(ctx, ""));
 }

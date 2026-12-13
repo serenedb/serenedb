@@ -78,6 +78,6 @@ The global `disabled_compression_methods` setting removes the compressions it li
 
 ## Inspecting storage
 
-[`pragma_storage_info`](../../../configuration/pragmas.md#storage-information) lists every segment of a table or index with its codec (`compression`), its row range (`start`, `count`) and its position (`block_offset`); with `include_segment_info = true` it adds `segment_info`, which starts with the segment's size (`byte_size: N`) and goes on with details of the codec. The rows a table still holds in memory appear as `Uncompressed` segments without a size, and a column's NULL flags as rows with `segment_type = 'VALIDITY'`.
+[`pragma_storage_info`](../../../reference/settings.md#storage-information) lists every segment of a table or index with its codec (`compression`), its row range (`start`, `count`) and its position (`block_offset`); with `include_segment_info = true` it adds `segment_info`, which starts with the segment's size (`byte_size: N`) and goes on with details of the codec. The rows a table still holds in memory appear as `Uncompressed` segments without a size, and a column's NULL flags as rows with `segment_type = 'VALIDITY'`.
 
 <SqlLogicTest id="sql/indexes/inverted/columnstore/example_004" />

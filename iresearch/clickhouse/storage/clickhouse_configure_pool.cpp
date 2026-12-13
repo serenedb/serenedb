@@ -29,7 +29,7 @@ struct ConfigurePoolBindData : public TableFunctionData {
 	std::pair<uint64_t, bool> idle_timeout_millis;
 	std::pair<bool, bool> enable_reaper_thread;
 
-	static Value Lookup(const named_argument_map_t &map, const string &key) {
+	static Value Lookup(const named_argument_map_t &map, std::string_view key) {
 		auto it = map.find(Identifier(key));
 		if (it == map.end()) {
 			return Value();
@@ -37,7 +37,7 @@ struct ConfigurePoolBindData : public TableFunctionData {
 		return it->second;
 	}
 
-	static std::pair<string, bool> LookupString(const named_argument_map_t &map, const string &key) {
+	static std::pair<string, bool> LookupString(const named_argument_map_t &map, std::string_view key) {
 		Value val = Lookup(map, key);
 		if (val.IsNull()) {
 			return std::make_pair("", true);
@@ -46,7 +46,7 @@ struct ConfigurePoolBindData : public TableFunctionData {
 		return std::make_pair(std::move(str), false);
 	}
 
-	static std::pair<uint64_t, bool> LookupUBigInt(const named_argument_map_t &map, const string &key) {
+	static std::pair<uint64_t, bool> LookupUBigInt(const named_argument_map_t &map, std::string_view key) {
 		Value val = Lookup(map, key);
 		if (val.IsNull()) {
 			return std::make_pair(0, true);
@@ -54,7 +54,7 @@ struct ConfigurePoolBindData : public TableFunctionData {
 		return std::make_pair(UBigIntValue::Get(val), false);
 	}
 
-	static std::pair<bool, bool> LookupBool(const named_argument_map_t &map, const string &key) {
+	static std::pair<bool, bool> LookupBool(const named_argument_map_t &map, std::string_view key) {
 		Value val = Lookup(map, key);
 		if (val.IsNull()) {
 			return std::make_pair(false, true);
@@ -63,7 +63,7 @@ struct ConfigurePoolBindData : public TableFunctionData {
 	}
 
 	static std::pair<dbconnector::pool::AcquireMode, bool> LookupAcquireMode(const named_argument_map_t &map,
-	                                                                         const string &key) {
+	                                                                         std::string_view key) {
 		std::pair<string, bool> st_pair = LookupString(map, key);
 		if (st_pair.second) {
 			return std::make_pair(dbconnector::pool::AcquireMode::FORCE, true);
@@ -96,7 +96,7 @@ struct LocalState : public LocalTableFunctionState {
 
 } // namespace
 
-static void AddColumn(vector<LogicalType> &return_types, vector<Identifier> &names, const string &col_name,
+static void AddColumn(vector<LogicalType> &return_types, vector<Identifier> &names, std::string_view col_name,
                       LogicalType col_type) {
 	names.emplace_back(col_name);
 	return_types.emplace_back(col_type);

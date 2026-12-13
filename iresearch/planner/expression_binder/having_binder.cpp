@@ -3,9 +3,11 @@
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/window_expression.hpp"
 #include "iresearch/planner/binder.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/planner/query_node/bound_select_node.hpp"
 #include "iresearch/planner/column_qualifier.hpp"
+#include "iresearch/common/sql_identifier.hpp"
+
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
@@ -58,8 +60,8 @@ BindResult HavingBinder::BindColumnRef(unique_ptr<ParsedExpression> &expr_ptr, i
 		// the name is not a group of this query, but it may belong to an enclosing one
 		ErrorData local_error(
 		    ExceptionType::BINDER,
-		    StringUtil::Format("column %s must appear in the GROUP BY clause or be used in an aggregate function",
-		                       column_name));
+		    absl::StrCat("column ", SQLQuotedIdentifier::ToString(column_name),
+		                 " must appear in the GROUP BY clause or be used in an aggregate function"));
 		return BindInEnclosingScope(expr_ptr->Cast<ColumnRefExpression>(), depth, expr_ptr, std::move(local_error));
 	}
 

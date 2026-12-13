@@ -5,6 +5,7 @@ show-column-names false
 
 # these tests check the different cases of the expression iterator
 
+onlyif duckdb
 statement ok
 SET lambda_syntax='DISABLE_SINGLE_ARROW'
 

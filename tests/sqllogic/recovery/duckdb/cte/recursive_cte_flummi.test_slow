@@ -9,7 +9,7 @@ statement ok
 SET threads=4;
 
 statement ok
-SET max_execution_time=30000;
+SET max_execution_time = 30000 * ${SDB_SLOWDOWN};
 
 # Counter
 statement ok

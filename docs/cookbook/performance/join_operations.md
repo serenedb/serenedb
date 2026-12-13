@@ -17,7 +17,7 @@ SereneDB has a cost-based query optimizer, which uses statistics in the base tab
 
 ### Turn off the Join Order Optimizer
 
-To turn off the join order optimizer, set the following [`PRAGMA`s](../../configuration/pragmas.md):
+To turn off the join order optimizer, set the following [`PRAGMA`s](../../reference/settings.md#selectively-disabling-optimizers):
 
 <SqlLogicTest id="cookbook/performance/join_operations/example_001" />
 

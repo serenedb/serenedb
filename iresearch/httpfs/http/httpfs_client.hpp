@@ -5,6 +5,9 @@
 #include "iresearch/logging/log_type.hpp"
 #include "iresearch/httpfs/http/httpfs_transport.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 class HTTPFSInfoLogType : public LogType {
@@ -13,11 +16,11 @@ public:
 	}
 
 public:
-	static string ConstructLogMessage(const string &type, const string &host, const string &payload = "") {
+	static string ConstructLogMessage(std::string_view type, std::string_view host, std::string_view payload = "") {
 		if (payload.empty()) {
-			return "{\"type\":\"" + type + "\",\"host\":\"" + host + "\"}";
+			return absl::StrCat("{\"type\":\"", type, "\",\"host\":\"", host, "\"}");
 		}
-		return "{\"type\":\"" + type + "\",\"host\":\"" + host + "\",\"payload\":\"" + payload + "\"}";
+		return absl::StrCat("{\"type\":\"", type, "\",\"host\":\"", host, "\",\"payload\":\"", payload, "\"}");
 	}
 
 public:
@@ -34,13 +37,8 @@ class HTTPRequestSession;
 struct HTTPFSParams;
 
 struct HTTPFSHeaderValue {
-	static bool IsEmpty(const string &value) {
-		for (const auto character : value) {
-			if (character != ' ' && character != '\t') {
-				return false;
-			}
-		}
-		return true;
+	static bool IsEmpty(std::string_view value) {
+		return absl::c_all_of(value, [](char character) { return character == ' ' || character == '\t'; });
 	}
 };
 
@@ -102,8 +100,8 @@ public:
 	static HTTPUtil &GetHTTPUtil(optional_ptr<FileOpener> opener);
 	static const char *GetRequestMethod(RequestType request_type);
 	static HTTPException GetHTTPStatusError(const HTTPResponse &response, RequestType request_type,
-	                                        const string &operation, const string &display_url,
-	                                        const string &details = "");
+	                                        std::string_view operation, std::string_view display_url,
+	                                        std::string_view details = {});
 
 	string GetName() const override;
 

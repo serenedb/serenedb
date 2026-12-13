@@ -1,190 +1,328 @@
 ---
-title: "Date Format Functions: strftime, strptime and to_char"
+title: "SQL timestamp and date formats: to_char, to_date, strftime"
 sidebar_label: Date Format Functions
-description: "Convert dates and timestamps to strings and parse strings back with strftime, strptime and to_char. Lists every format specifier and template pattern."
+description: "Format a timestamp or date as text with to_char or strftime, and read text in any format with to_date, to_timestamp or strptime. Lists all patterns."
 split: headings
 ---
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-The `strftime` and `strptime` functions can be used to convert between [`DATE`](../../sql/data_types/date.md) / [`TIMESTAMP`](../../sql/data_types/timestamp.md) values and strings. This is often required when parsing CSV files, displaying output to the user or transferring information between programs. Because there are many possible date representations, these functions accept a [format string](#format-specifiers) that describes how the date or timestamp should be structured.
+To format a timestamp or a date as text in SQL, use `to_char`. To read text in a given format, use `to_timestamp` or `to_date`:
 
-## `strftime` Examples
+<SqlLogicTest id="sql/functions/dateformat/overview" />
 
-The [`strftime(timestamp, format)`](../../sql/functions/timestamp.md#strftimetimestamp-format) converts timestamps or dates to strings according to the specified pattern.
+The second argument is a template, as in PostgreSQL: `DD` stands for the day, `MM` for the month and `YYYY` for the year. [Template patterns](#template-patterns) lists them all.
 
-<SqlLogicTest id="sql/functions/dateformat/example_001" />
+`strftime` and `strptime` do the same with codes that start with `%`, as in C and Python. [Format specifiers](#format-specifiers) lists these codes:
 
-<SqlLogicTest id="sql/functions/dateformat/example_002" />
+<SqlLogicTest id="sql/functions/dateformat/percent_overview" />
 
-## `strptime` Examples
+## Common timestamp formats
 
-The [`strptime(text, format)` function](../../sql/functions/timestamp.md#strptimetext-format) converts strings to timestamps according to the specified pattern.
+| Result | Template for `to_char` | Format for `strftime` |
+| --- | --- | --- |
+| `2024-03-05 14:07:09` | `'YYYY-MM-DD HH24:MI:SS'` | `'%Y-%m-%d %H:%M:%S'` |
+| `2024-03-05T14:07:09.123` | `'YYYY-MM-DD"T"HH24:MI:SS.MS'` | `'%Y-%m-%dT%H:%M:%S.%g'` |
+| `20240305` | `'YYYYMMDD'` | `'%Y%m%d'` |
+| `2024-03` | `'YYYY-MM'` | `'%Y-%m'` |
+| `03/05/2024` | `'MM/DD/YYYY'` | `'%m/%d/%Y'` |
+| `05.03.2024 14:07` | `'DD.MM.YYYY HH24:MI'` | `'%d.%m.%Y %H:%M'` |
+| `5 Mar 2024` | `'FMDD Mon YYYY'` | `'%-d %b %Y'` |
+| `Tuesday, March 5, 2024` | `'FMDay, FMMonth FMDD, YYYY'` | `'%A, %B %-d, %Y'` |
+| `02:07 PM` | `'HH12:MI AM'` | `'%I:%M %p'` |
 
-<SqlLogicTest id="sql/functions/dateformat/example_003" />
+## Functions that format and read dates
 
-<SqlLogicTest id="sql/functions/dateformat/example_004" />
+| Function | Converts | Format |
+| --- | --- | --- |
+| [`to_char`](#postgresql-formatting-functions) | A date, a timestamp, a time or an interval to text | `'YYYY-MM-DD'` |
+| [`to_date`](#to_datetext-format) | Text to a `DATE` | `'YYYY-MM-DD'` |
+| [`to_timestamp`](#to_timestamptext-format) | Text to a `TIMESTAMPTZ` | `'YYYY-MM-DD'` |
+| [`strftime`](#strftime-examples) | A date or a timestamp to text | `'%Y-%m-%d'` |
+| [`strptime`](#strptime-examples) | Text to a `TIMESTAMP` | `'%Y-%m-%d'` |
+| [`try_strptime`](#get-null-for-text-that-doesnt-match) | Text to a `TIMESTAMP`, or to `NULL` when it doesn't match | `'%Y-%m-%d'` |
 
-The `strptime` function throws an error on failure:
+PostgreSQL has `to_char`, `to_date` and `to_timestamp` too. It has no `strftime` or `strptime`.
 
-<SqlLogicTest id="sql/functions/dateformat/example_005" />
+## Default date and timestamp format
 
-To return `NULL` on failure, use the [`try_strptime` function](../../sql/functions/timestamp.md#try_strptimetext-format):
+Without a format, dates and timestamps are written in ISO format, with the year first:
 
-<SqlLogicTest id="sql/functions/dateformat/example_008" />
+<SqlLogicTest id="sql/functions/dateformat/default_format" />
 
-## CSV Parsing
+The `DateStyle` [setting](../../reference/settings.md#session-and-postgresql-compatibility) doesn't change this format.
 
-The date formats can also be specified during CSV parsing, either in the [`COPY` statement](../../sql/statements/copy/index.md) or in the `read_csv` function. This can be done by either specifying a `DATEFORMAT` or a `TIMESTAMPFORMAT` (or both). `DATEFORMAT` will be used for converting dates, and `TIMESTAMPFORMAT` will be used for converting timestamps. Below are some examples for how to use this.
+Text in ISO format needs no function. A [cast](../../reference/sql/expressions/casting.md) such as `'2024-03-05 14:07:09'::TIMESTAMP` reads it. For text in any other format, a cast is an error:
 
-In a `COPY` statement:
+<SqlLogicTest id="sql/functions/dateformat/cast_error" />
 
-<SqlLogicTest id="sql/functions/dateformat/example_006" />
+`to_date('05/03/2024', 'DD/MM/YYYY')` reads this text as March 5, 2024.
 
-In a `read_csv` function:
+## Format a timestamp or date with to_char {#postgresql-formatting-functions}
 
-<SqlLogicTest id="sql/functions/dateformat/example_007" />
+Some examples below use this table:
 
-## Format Specifiers
+<SqlLogicTest id="sql/functions/dateformat/orders" />
 
-Below is a full list of all available format specifiers.
+`to_char(value, template)` writes a part of the value in place of each pattern in the template. All other characters are copied:
 
-| Specifier | Description                                                                                                                                                                                               | Example                                      |
-| :-------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------- |
-| `%a`      | Abbreviated weekday name.                                                                                                                                                                                 | Sun, Mon, ...                                |
-| `%A`      | Full weekday name.                                                                                                                                                                                        | Sunday, Monday, ...                          |
-| `%b`      | Abbreviated month name.                                                                                                                                                                                   | Jan, Feb, ..., Dec                           |
-| `%B`      | Full month name.                                                                                                                                                                                          | January, February, ...                       |
-| `%c`      | ISO date and time representation                                                                                                                                                                          | 1992-03-02 10:30:20                          |
-| `%d`      | Day of the month as a zero-padded decimal.                                                                                                                                                                | 01, 02, ..., 31                              |
-| `%-d`     | Day of the month as a decimal number.                                                                                                                                                                     | 1, 2, ..., 30                                |
-| `%f`      | Microsecond as a decimal number, zero-padded on the left.                                                                                                                                                 | 000000 - 999999                              |
-| `%g`      | Millisecond as a decimal number, zero-padded on the left.                                                                                                                                                 | 000 - 999                                    |
-| `%G`      | ISO 8601 year with century representing the year that contains the greater part of the ISO week (see `%V`).                                                                                               | 0001, 0002, ..., 2013, 2014, ..., 9998, 9999 |
-| `%H`      | Hour (24-hour clock) as a zero-padded decimal number.                                                                                                                                                     | 00, 01, ..., 23                              |
-| `%-H`     | Hour (24-hour clock) as a decimal number.                                                                                                                                                                 | 0, 1, ..., 23                                |
-| `%I`      | Hour (12-hour clock) as a zero-padded decimal number.                                                                                                                                                     | 01, 02, ..., 12                              |
-| `%-I`     | Hour (12-hour clock) as a decimal number.                                                                                                                                                                 | 1, 2, ... 12                                 |
-| `%j`      | Day of the year as a zero-padded decimal number.                                                                                                                                                          | 001, 002, ..., 366                           |
-| `%-j`     | Day of the year as a decimal number.                                                                                                                                                                      | 1, 2, ..., 366                               |
-| `%m`      | Month as a zero-padded decimal number.                                                                                                                                                                    | 01, 02, ..., 12                              |
-| `%-m`     | Month as a decimal number.                                                                                                                                                                                | 1, 2, ..., 12                                |
-| `%M`      | Minute as a zero-padded decimal number.                                                                                                                                                                   | 00, 01, ..., 59                              |
-| `%-M`     | Minute as a decimal number.                                                                                                                                                                               | 0, 1, ..., 59                                |
-| `%n`      | Nanosecond as a decimal number, zero-padded on the left.                                                                                                                                                  | 000000000 - 999999999                        |
-| `%p`      | Locale's AM or PM.                                                                                                                                                                                        | AM, PM                                       |
-| `%S`      | Second as a zero-padded decimal number.                                                                                                                                                                   | 00, 01, ..., 59                              |
-| `%-S`     | Second as a decimal number.                                                                                                                                                                               | 0, 1, ..., 59                                |
-| `%u`      | ISO 8601 weekday as a decimal number where 1 is Monday.                                                                                                                                                   | 1, 2, ..., 7                                 |
-| `%U`      | Week number of the year. Week 01 starts on the first Sunday of the year, so there can be week 00. Note that this is not compliant with the week date standard in ISO 8601.                                | 00, 01, ..., 53                              |
-| `%V`      | ISO 8601 week as a decimal number with Monday as the first day of the week. Week 01 is the week containing Jan 4. Note that `%V` is incompatible with year directive `%Y`. Use the ISO year `%G` instead. | 01, ..., 53                                  |
-| `%w`      | Weekday as a decimal number.                                                                                                                                                                              | 0, 1, ..., 6                                 |
-| `%W`      | Week number of the year. Week 01 starts on the first Monday of the year, so there can be week 00. Note that this is not compliant with the week date standard in ISO 8601.                                | 00, 01, ..., 53                              |
-| `%x`      | ISO date representation                                                                                                                                                                                   | 1992-03-02                                   |
-| `%X`      | ISO time representation                                                                                                                                                                                   | 10:30:20                                     |
-| `%y`      | Year without century as a zero-padded decimal number. Numbers 00 to 68 are turned into 2000 to 2068. Numbers 69 to 99 are turned into 1969 to 1999.                                                       | 00, 01, ..., 99                              |
-| `%-y`     | Year without century as a decimal number. Numbers 0 to 68 are turned into 2000 to 2068. Numbers 69 to 99 are turned into 1969 to 1999.                                                                    | 0, 1, ..., 99                                |
-| `%Y`      | Year with century as a decimal number.                                                                                                                                                                    | 2013, 2019 etc.                              |
-| `%z`      | [Time offset from UTC](https://en.wikipedia.org/wiki/ISO_8601#Time_offsets_from_UTC) in the form ±HH:MM, ±HHMM, or ±HH.                                                                                   | -0700                                        |
-| `%Z`      | Time zone name.                                                                                                                                                                                           | Europe/Amsterdam                             |
-| `%%`      | A literal `%` character.                                                                                                                                                                                  | %                                            |
+<SqlLogicTest id="sql/functions/dateformat/to_char_orders" />
 
-## PostgreSQL Formatting Functions
+The result is text. It can also group rows, here by month:
 
-`to_char`, `to_date` and `to_timestamp` take a PostgreSQL template instead of a `%` format specifier, and follow PostgreSQL's rules for padding, fill mode and parsing. The [template patterns](#template-patterns) below describe what each part of the template does; anything in the template that is not a pattern is copied to the output as is. To format numbers, use [`to_char(x, format)`](../../sql/functions/numeric.md#to_charx-format) and [`to_number(text, format)`](../../sql/functions/numeric.md#to_numbertext-format).
+<SqlLogicTest id="sql/functions/dateformat/by_month" />
 
-| Name                                                          | Description                                                                         |
-| :------------------------------------------------------------ | :---------------------------------------------------------------------------------- |
-| [`to_char(timestamp, format)`](#to_chartimestamp-format)      | Formats a timestamp, or a date, as text according to the template `format`.         |
-| [`to_char(timestamptz, format)`](#to_chartimestamptz-format)  | Formats a timestamp with time zone in the session time zone.                        |
-| [`to_char(interval, format)`](#to_charinterval-format)        | Formats an interval as text according to the template `format`.                     |
-| [`to_date(text, format)`](#to_datetext-format)                | Parses `text` into a date according to the template `format`.                       |
-| [`to_timestamp(text, format)`](#to_timestamptext-format)      | Parses `text` into a timestamp with time zone according to the template `format`.  |
+For numbers, see [`to_char(x, format)`](../../sql/functions/numeric.md#to_charx-format) and [`to_number(text, format)`](../../sql/functions/numeric.md#to_numbertext-format).
 
-#### `to_char(timestamp, format)`
+### to_char(timestamp, format)
 
-Formats a timestamp as text according to the template `format`. A date is formatted as a timestamp at midnight. An empty template returns `NULL`.
+Formats a `TIMESTAMP` or a `DATE`. A `DATE` has the time `00:00:00`. The result is `NULL` for an empty template, for a `NULL` argument and for `infinity`.
 
-<SqlLogicTest id="sql/functions/dateformat/to_char_timestamp" />
+The value needs a type. `to_char('2024-03-05', 'YYYY')` fails with `Could not choose a best candidate function`, and `to_char(DATE '2024-03-05', 'YYYY')` works.
 
-#### `to_char(timestamptz, format)`
+### to_char(timestamptz, format)
 
-Formats a timestamp with time zone in the session time zone. `TZ` and `tz` print `UTC` or `GMT` when the session time zone is one of those, and the offset of the zone otherwise (for example `+0530`), where PostgreSQL prints the abbreviation of the zone, such as `CET` or `EST`. `OF`, `TZH` and `TZM` print the offset as PostgreSQL does.
+Formats a `TIMESTAMPTZ` in the [session time zone](../../reference/sql/functions/date-and-time.md#set-the-session-time-zone). To format it in another zone, convert it with [`AT TIME ZONE`](../../reference/sql/functions/date-and-time.md#at-time-zone) first:
 
 <SqlLogicTest id="sql/functions/dateformat/to_char_timestamptz" />
 
-#### `to_char(interval, format)`
+### to_char(interval, format)
 
-Formats an interval. `HH24` counts all the hours of the interval, and `YYYY`, `MM` and `DD` print its years, months and days. Patterns that need a calendar date, such as `Day`, `Month`, `D` or `TZ`, are rejected. A `TIME` value is formatted as the interval since midnight, as PostgreSQL does.
+Formats an `INTERVAL`. `HH24` writes all the hours, which can be more than 24. `YYYY`, `MM` and `DD` write the years, months and days of the interval. A `TIME` is formatted as the time since midnight:
 
 <SqlLogicTest id="sql/functions/dateformat/to_char_interval" />
 
-#### `to_date(text, format)`
+An interval has no calendar date, so patterns such as `Day`, `Month` and `TZ` are an error:
 
-Parses `text` into a date. Spaces in the template match any amount of white space, and separators match any separator, unless the template uses `FX`. Fields that are out of range raise an error.
+<SqlLogicTest id="sql/functions/dateformat/to_char_interval_error" />
+
+## Read text as a date or timestamp with to_date and to_timestamp
+
+These functions read text that a cast can't read, such as `05/03/2024`. The template tells them what each part of the text means.
+
+### to_date(text, format)
+
+Reads a date from text and returns a `DATE`:
 
 <SqlLogicTest id="sql/functions/dateformat/to_date" />
 
+A value out of range is an error. Here the template reads `13` as the month:
+
 <SqlLogicTest id="sql/functions/dateformat/to_date_out_of_range" />
 
-#### `to_timestamp(text, format)`
+Text that doesn't fit the template is an error too:
 
-Parses `text` into a timestamp with time zone. The text is read in the session time zone unless the template has a `TZ`, `TZH`, `TZM` or `OF` field. `TZ` recognizes the abbreviations `UTC`, `GMT`, `UT`, `UCT`, `Z` and `ZULU` and reads a numeric offset like `OF`; other abbreviations raise an error. To convert seconds since the epoch, use [`to_timestamp(double)`](../../sql/functions/timestamptz.md#to_timestampdouble).
+<SqlLogicTest id="sql/functions/dateformat/to_date_mismatch" />
+
+To get `NULL` in place of an error, use [`try_strptime`](#get-null-for-text-that-doesnt-match).
+
+### to_timestamp(text, format)
+
+Reads a timestamp from text and returns a `TIMESTAMPTZ`. Text without a time zone is read in the [session time zone](../../reference/sql/functions/date-and-time.md#set-the-session-time-zone). Cast the result to `TIMESTAMP` if you don't need a zone:
 
 <SqlLogicTest id="sql/functions/dateformat/to_timestamp" />
 
-### Template Patterns
+`HH` and `HH12` read the hours of a 12-hour clock. For hours from 00 to 23, use `HH24`:
 
-Most patterns are also recognized in lowercase, such as `yyyy`, `dd` or `q`, so letters meant as text belong in double quotes.
+<SqlLogicTest id="sql/functions/dateformat/to_timestamp_hour_error" />
 
-| Pattern                      | Description                                                                         |
-| :--------------------------- | :---------------------------------------------------------------------------------- |
-| `HH`, `HH12`                 | Hour of day (01-12).                                                                |
-| `HH24`                       | Hour of day (00-23).                                                                |
-| `MI`                         | Minute (00-59).                                                                     |
-| `SS`                         | Second (00-59).                                                                     |
-| `MS`                         | Millisecond (000-999).                                                              |
-| `US`                         | Microsecond (000000-999999).                                                        |
-| `FF1` ... `FF6`              | Tenth of a second up to microsecond, with 1 to 6 digits.                            |
-| `SSSS`, `SSSSS`              | Seconds past midnight (0-86399).                                                    |
-| `AM`, `am`, `PM`, `pm`       | Meridiem indicator without periods.                                                 |
-| `A.M.`, `a.m.`, `P.M.`, `p.m.` | Meridiem indicator with periods.                                                  |
-| `Y,YYY`                      | Year (4 or more digits) with a comma.                                               |
-| `YYYY`                       | Year (4 or more digits).                                                            |
-| `YYY`, `YY`, `Y`             | Last 3, 2 or 1 digits of the year.                                                  |
-| `IYYY`, `IYY`, `IY`, `I`     | ISO 8601 week-numbering year, or its last 3, 2 or 1 digits.                         |
-| `BC`, `bc`, `AD`, `ad`       | Era indicator without periods.                                                      |
-| `B.C.`, `b.c.`, `A.D.`, `a.d.` | Era indicator with periods.                                                       |
-| `MONTH`, `Month`, `month`    | Full month name in upper, capitalized or lower case, padded to 9 characters.        |
-| `MON`, `Mon`, `mon`          | Abbreviated month name in upper, capitalized or lower case.                         |
-| `MM`                         | Month number (01-12).                                                               |
-| `DAY`, `Day`, `day`          | Full day name in upper, capitalized or lower case, padded to 9 characters.          |
-| `DY`, `Dy`, `dy`             | Abbreviated day name in upper, capitalized or lower case.                           |
-| `DDD`                        | Day of the year (001-366).                                                          |
-| `IDDD`                       | Day of the ISO 8601 week-numbering year (001-371).                                  |
-| `DD`                         | Day of the month (01-31).                                                           |
-| `D`                          | Day of the week, Sunday (1) to Saturday (7).                                        |
-| `ID`                         | ISO 8601 day of the week, Monday (1) to Sunday (7).                                 |
-| `W`                          | Week of the month (1-5); the first week starts on the first day of the month.       |
-| `WW`                         | Week of the year (1-53); the first week starts on the first day of the year.        |
-| `IW`                         | Week of the ISO 8601 week-numbering year (01-53).                                   |
-| `CC`                         | Century; the 21st century starts on 2001-01-01.                                     |
-| `J`                          | Julian Day, the number of days since November 24, 4714 BC at local midnight.        |
-| `Q`                          | Quarter; ignored by `to_date` and `to_timestamp`.                                   |
-| `RM`, `rm`                   | Month in upper or lower case Roman numerals, padded to 4 characters.                |
-| `TZ`, `tz`                   | Time zone abbreviation in upper or lower case.                                      |
-| `TZH`                        | Time zone hours.                                                                    |
-| `TZM`                        | Time zone minutes.                                                                  |
-| `OF`                         | Time zone offset from UTC, as `+HH` or `+HH:MM`.                                    |
+To convert a Unix time such as `1709647629`, use [`to_timestamp(seconds)`](../../reference/sql/functions/date-and-time.md#to_timestampdouble).
 
-### Template Pattern Modifiers
+### Rules for reading text with a template
 
-| Modifier    | Description                                                                         | Example     |
-| :---------- | :---------------------------------------------------------------------------------- | :---------- |
-| `FM` prefix | Fill mode: no padding blanks and no leading zeros.                                  | `FMMonth`   |
-| `TH` suffix | Upper case ordinal number suffix.                                                   | `DDTH`      |
-| `th` suffix | Lower case ordinal number suffix.                                                   | `DDth`      |
-| `FX` prefix | Fixed format: `to_date` and `to_timestamp` match the template character by character. | `FX Month DD` |
-| `TM` prefix | Translation mode: day and month names in the server locale (English), without padding. | `TMMonth` |
+- Letter case doesn't matter: `march` fits `Month`.
+- Extra spaces are skipped. A separator in the template, such as `/`, fits any other separator.
+- With `FX` at the start of the template, each separator in the template stands for exactly one character of the text.
+- Text after the end of the template is ignored.
+- A month or a day that is missing becomes `01`, and a missing time `00:00:00`. Without a year, the result is in the year 1 BC.
+- `YY` takes the year closest to 2020: `70` is 1970, and `69` is 2069.
+- The names of weekdays and the quarter `Q` are read and ignored.
+- ISO week patterns, such as `IYYY` and `IW`, can't be combined with a month or a day of the month.
+- An empty string gives a date in the year 1 BC. Use `nullif(text, '')` to get `NULL`.
 
-Text in double quotes is copied as is, and a backslash before a double quote prints the double quote.
+<SqlLogicTest id="sql/functions/dateformat/reading_rules" />
+
+## Template patterns
+
+`to_char`, `to_date` and `to_timestamp` use the same patterns. The examples are for `2024-03-05 14:07:09.123456`, a Tuesday. All patterns also work in lower case, such as `yyyy`. For names, the letter case of the pattern decides the letter case of the result.
+
+| Date pattern | Meaning | Example |
+| --- | --- | --- |
+| `YYYY` | Year, with four or more digits | `2024` |
+| `Y,YYY` | Year with a comma | `2,024` |
+| `YYY`, `YY`, `Y` | Last three, two or one digits of the year | `024`, `24`, `4` |
+| `BC`, `AD`, `bc`, `ad` | Era | `AD`, `ad` |
+| `B.C.`, `A.D.`, `b.c.`, `a.d.` | Era with periods | `A.D.`, `a.d.` |
+| `CC` | Century. The 21st century starts in 2001. | `21` |
+| `Q` | Quarter, 1 to 4 | `1` |
+| `MM` | Month, 01 to 12 | `03` |
+| `MONTH`, `Month`, `month` | Month name, followed by spaces up to 9 characters | `MARCH`, `March`, `march` |
+| `MON`, `Mon`, `mon` | Month name with 3 letters | `MAR`, `Mar`, `mar` |
+| `RM`, `rm` | Month in Roman numerals, followed by spaces up to 4 characters | `III`, `iii` |
+| `DD` | Day of the month, 01 to 31 | `05` |
+| `DDD` | Day of the year, 001 to 366 | `065` |
+| `DAY`, `Day`, `day` | Weekday name, followed by spaces up to 9 characters | `TUESDAY`, `Tuesday`, `tuesday` |
+| `DY`, `Dy`, `dy` | Weekday name with 3 letters | `TUE`, `Tue`, `tue` |
+| `D` | Weekday from 1 for Sunday to 7 for Saturday | `3` |
+| `W` | Week of the month, 1 to 5. Week 1 has the days 1 to 7. | `1` |
+| `WW` | Week of the year, 01 to 53. Week 1 starts on January 1. | `10` |
+| `IYYY`, `IYY`, `IY`, `I` | Year of the ISO week, or its last three, two or one digits | `2024`, `024`, `24`, `4` |
+| `IW` | ISO week, 01 to 53 | `10` |
+| `ID` | ISO weekday from 1 for Monday to 7 for Sunday | `2` |
+| `IDDD` | Day of the ISO year, 001 to 371 | `065` |
+| `J` | Days since November 24, 4714 BC (Julian day) | `2460375` |
+
+| Time pattern | Meaning | Example |
+| --- | --- | --- |
+| `HH24` | Hour, 00 to 23 | `14` |
+| `HH12`, `HH` | Hour, 01 to 12 | `02` |
+| `AM`, `PM`, `am`, `pm` | Half of the day | `PM`, `pm` |
+| `A.M.`, `P.M.`, `a.m.`, `p.m.` | Half of the day, with periods | `P.M.`, `p.m.` |
+| `MI` | Minute, 00 to 59 | `07` |
+| `SS` | Second, 00 to 59 | `09` |
+| `MS` | Millisecond, 000 to 999 | `123` |
+| `US` | Microsecond, 000000 to 999999 | `123456` |
+| `FF1` to `FF6` | Fraction of the second with 1 to 6 digits | `1` to `123456` |
+| `SSSS`, `SSSSS` | Seconds since midnight, 0 to 86399 | `50829` |
+
+### Time zone patterns
+
+These patterns write the offset of the session time zone from UTC. For a `TIMESTAMP`, which has no zone, `TZ` writes nothing and the others write a zero offset. `to_timestamp` reads them:
+
+| Pattern | Written by `to_char` | Read by `to_timestamp` |
+| --- | --- | --- |
+| `OF` | `+00` or `+05:30` | `+05` or `+05:30` |
+| `TZH` | Hours with a sign, such as `+05` | The same |
+| `TZM` | Minutes, such as `30` | The same |
+| `TZ`, `tz` | `UTC` or `GMT` when the session time zone is one of these, and an offset such as `+0530` in other zones | `UTC`, `GMT`, `UT`, `UCT`, `Z`, `ZULU`, or an offset such as `+05:30` |
+
+In PostgreSQL, `TZ` writes the abbreviation of the zone, such as `IST` or `CET`, and reads such abbreviations too. In SereneDB, `to_timestamp` rejects them with the error `invalid value "PST" for "TZ"`. [`strptime`](#strptime-examples) with `%Z` reads them.
+
+### Text in a template
+
+Characters such as `-` and `:` are copied. Put letters in double quotes, because many of them are patterns. Without quotes, `DDTH` means the day with the ending `TH`:
+
+<SqlLogicTest id="sql/functions/dateformat/literal_text" />
+
+For a double quote in the result, write `\"`.
+
+### Padding and ordinal numbers {#template-pattern-modifiers}
+
+Names and numbers have a fixed width by default. `FM` before a pattern removes the spaces and leading zeros, and `th` after it adds an ending such as `st` or `th`:
+
+<SqlLogicTest id="sql/functions/dateformat/modifiers" />
+
+| Modifier | Effect | Example |
+| --- | --- | --- |
+| `FM` before a pattern | No padding spaces and no leading zeros | `FMMonth` writes `March` |
+| `TH` after a pattern | Ordinal ending in upper case | `DDTH` writes `05TH` |
+| `th` after a pattern | Ordinal ending in lower case | `DDth` writes `05th` |
+| `TM` before a name pattern | No padding spaces. The names stay in English. | `TMMonth` writes `March` |
+| `FX` at the start of a template | Each separator stands for exactly one character when text is read | `FXDD Month YYYY` |
+
+## Format and read dates with strftime and strptime
+
+These functions use [format specifiers](#format-specifiers). [Format and parse](../../reference/sql/functions/date-and-time.md#format-and-parse) describes their arguments.
+
+### Format a timestamp with strftime {#strftime-examples}
+
+[`strftime`](../../reference/sql/functions/date-and-time.md#strftimetimestamp-format) writes a date or a timestamp as text:
+
+<SqlLogicTest id="sql/functions/dateformat/strftime" />
+
+The format must be a constant that isn't empty. For a `TIME` or an `INTERVAL`, use [`to_char`](#to_charinterval-format).
+
+### Read a timestamp with strptime {#strptime-examples}
+
+[`strptime`](../../reference/sql/functions/date-and-time.md#strptimetext-format) returns a `TIMESTAMP`. With `%z` or `%Z` in the format, it returns a `TIMESTAMPTZ`:
+
+<SqlLogicTest id="sql/functions/dateformat/strptime" />
+
+Text that doesn't match is an error that shows where the problem is:
+
+<SqlLogicTest id="sql/functions/dateformat/strptime_error" />
+
+`strptime` reads text by these rules:
+
+- The whole text must match. A space in the format matches one or more spaces, and spaces at the start and the end are skipped.
+- Numbers can be with or without leading zeros: `%d` reads `05` and `5`.
+- Names can be in any letter case. A weekday isn't compared with the date.
+- A month or a day that is missing becomes `01`, and a missing time `00:00:00`. Without a year, the result is in 1900.
+
+### Get NULL for text that doesn't match
+
+[`try_strptime`](../../reference/sql/functions/date-and-time.md#try_strptimetext-format) returns `NULL` for text that doesn't match. Both `strptime` and `try_strptime` also take a list of formats and use the first one that matches:
+
+<SqlLogicTest id="sql/functions/dateformat/try_strptime" />
+
+### Format specifiers
+
+The examples are for `2024-03-05 14:07:09.123456`, a Tuesday. A `-` after the `%` writes a number without leading zeros.
+
+| Specifier | Meaning | Example |
+| --- | --- | --- |
+| `%Y` | Year | `2024` |
+| `%y`, `%-y` | Year without the century. When text is read, `00` to `68` are 2000 to 2068, and `69` to `99` are 1969 to 1999. | `24` |
+| `%m`, `%-m` | Month, 01 to 12 | `03`, `3` |
+| `%B` | Month name | `March` |
+| `%b`, `%h` | Short month name | `Mar` |
+| `%d`, `%-d` | Day of the month, 01 to 31 | `05`, `5` |
+| `%j`, `%-j` | Day of the year, 001 to 366 | `065`, `65` |
+| `%A` | Weekday name | `Tuesday` |
+| `%a` | Short weekday name | `Tue` |
+| `%u` | ISO weekday from 1 for Monday to 7 for Sunday | `2` |
+| `%w` | Weekday from 0 for Sunday to 6 for Saturday | `2` |
+| `%H`, `%-H` | Hour, 00 to 23 | `14` |
+| `%I`, `%-I` | Hour, 01 to 12 | `02`, `2` |
+| `%p` | `AM` or `PM` | `PM` |
+| `%M`, `%-M` | Minute, 00 to 59 | `07`, `7` |
+| `%S`, `%-S` | Second, 00 to 59 | `09`, `9` |
+| `%g` | Millisecond, with 3 digits | `123` |
+| `%f` | Microsecond, with 6 digits | `123456` |
+| `%n` | Nanosecond, with 9 digits | `123456000` |
+| `%z` | Offset from UTC: `+05`, `+0530` or `+05:30` | `+00` |
+| `%Z` | Time zone name, empty for a `TIMESTAMP`. When text is read, also an abbreviation such as `PST`. | `Europe/Berlin` |
+| `%G` | Year of the ISO week `%V` | `2024` |
+| `%V` | ISO week, 01 to 53, starting on Monday. Week 01 contains January 4. | `10` |
+| `%U` | Week, 00 to 53. Week 01 starts on the first Sunday of the year. | `09` |
+| `%W` | Week, 00 to 53. Week 01 starts on the first Monday of the year. | `10` |
+| `%x` | Date, same as `%Y-%m-%d` | `2024-03-05` |
+| `%X`, `%T` | Time, same as `%H:%M:%S` | `14:07:09` |
+| `%c` | Date and time, same as `%x %X` | `2024-03-05 14:07:09` |
+| `%%` | A percent sign | `%` |
+
+Any other specifier is an error, such as `Unrecognized format for strftime/strptime: %k`.
+
+## ISO week numbers
+
+The days around New Year can belong to a week of the other year. Write the ISO week `%V` with the ISO year `%G`, and `IW` with `IYYY`. With the calendar year, December 30, 2024 ends up in the first week of 2024:
+
+<SqlLogicTest id="sql/functions/dateformat/week_numbers" />
+
+`%U` and `%W` count the weeks of the calendar year. The days before week 01 are in week 00.
+
+## Common mistakes in date formats
+
+Templates and `%` specifiers belong to different functions. The wrong kind isn't an error, and neither is `MM` for minutes:
+
+<SqlLogicTest id="sql/functions/dateformat/mixed_up_formats" />
+
+- `to_char` copies the `%` and reads single letters such as `Y` and `d` as patterns.
+- `strftime` copies a template as it is.
+- `MM` is the month in a template. Minutes are `MI`.
+
+<a id="csv-parsing"></a>
+
+## Date formats in CSV and JSON files
+
+`read_csv` has two options for dates in another format, `dateformat` and `timestampformat`. Both take `%` specifiers. This file has timestamps with the day first:
+
+<SqlLogicTest id="sql/functions/dateformat/csv_write" />
+
+<SqlLogicTest id="sql/functions/dateformat/csv_read" />
+
+`COPY ... FROM` loads such a file into a table:
+
+<SqlLogicTest id="sql/functions/dateformat/csv_load" />
+
+Without these options, the CSV reader [detects common formats](../../data_import_and_export/csv/auto_detection.md#dates-and-timestamps). [`COPY`](../../sql/statements/copy/index.md) lists the options for writing files. [JSON files](../../data/formats/json.md#set-the-columns-yourself) take the same two options.

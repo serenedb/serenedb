@@ -1,6 +1,6 @@
 #include "iresearch/json/json_structure.hpp"
 
-#include "iresearch/common/enum_util.hpp"
+#include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/logical_type_info.hpp"
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/formats/value_parsers.hpp"
@@ -464,17 +464,16 @@ bool JSONStructureNode::EliminateCandidateFormats(const idx_t vec_count, Vector 
 			continue;
 		}
 
-		bool success;
-		switch (type) {
-		case LogicalTypeId::DATE:
-			success = TryParse<TryParseDate, date_t>(string_vector, format, vec_count);
-			break;
-		case LogicalTypeId::TIMESTAMP:
-			success = TryParse<TryParseTimeStamp, timestamp_t>(string_vector, format, vec_count);
-			break;
-		default:
-			throw InternalException("No date/timestamp formats for %s", EnumUtil::ToString(type));
-		}
+		const auto success = [&]() -> bool {
+			switch (type) {
+			case LogicalTypeId::DATE:
+				return TryParse<TryParseDate, date_t>(string_vector, format, vec_count);
+			case LogicalTypeId::TIMESTAMP:
+				return TryParse<TryParseTimeStamp, timestamp_t>(string_vector, format, vec_count);
+			default:
+				throw InternalException("No date/timestamp formats for %s", magic_enum::enum_name(type));
+			}
+		}();
 
 		if (success) {
 			return true;
@@ -626,7 +625,7 @@ static void WriteStructure(const JSONStructureNode &node, JSONStringWriter &writ
 		writer.EndObject();
 		return;
 	default:
-		writer.String(EnumUtil::ToChars(desc.type));
+		writer.String(magic_enum::enum_name(desc.type));
 		return;
 	}
 }
@@ -856,8 +855,6 @@ static LogicalType StructureToTypeObject(ClientContext &context, const JSONStruc
 
 	if (desc.children.empty()) {
 		if (map_inference_threshold != DConstants::INVALID_INDEX) {
-			// Empty struct - use MAP(VARCHAR, JSON) as a generic container;
-			// JSON() is safe for all output formats and is not affected by ExchangeNullType
 			return LogicalType::MAP(LogicalType::VARCHAR, LogicalType::JSON());
 		} else {
 			return LogicalType::JSON();

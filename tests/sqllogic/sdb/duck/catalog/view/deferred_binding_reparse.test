@@ -1,0 +1,39 @@
+mode skip https://github.com/serenedb/serenedb/issues/3064
+show-column-names false
+control comparemode duckdb
+
+# description: A deferred view keeps its options when its statement is written back to SQL
+
+
+statement ok
+CREATE VIEW v1 WITH (DEFER_BINDING) AS SELECT * FROM tbl;
+
+
+statement ok
+CREATE VIEW v2 WITH (DEFER_BINDING, security_invoker) AS SELECT * FROM tbl;
+
+
+statement ok
+CREATE TABLE tbl(i INTEGER)
+
+
+statement ok
+INSERT INTO tbl VALUES (42);
+
+
+query
+FROM v1
+----
+42
+
+
+query
+FROM v2
+----
+42
+
+
+query
+SELECT sql LIKE '%v2 WITH (security_invoker = true) AS SELECT * FROM tbl;' FROM duckdb_views() WHERE view_name = 'v2'
+----
+true

@@ -83,6 +83,8 @@ For example:
 
 It's important to note that when using `INSERT INTO ... BY NAME`, the column names specified in the `SELECT` statement must match the column names in the table. If a column name is misspelled or does not exist in the table, an error will occur. Columns that are missing from the `SELECT` statement will be filled with the default value.
 
+`BY NAME` takes neither a column list, `VALUES` nor `DEFAULT VALUES`: each of these is an error.
+
 ## `ON CONFLICT` Clause
 
 An `ON CONFLICT` clause can be used to perform a certain action on conflicts that arise from `UNIQUE` or `PRIMARY KEY` constraints.

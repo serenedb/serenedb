@@ -26,7 +26,7 @@ Most examples on this page use a `sentences` table whose `b` column is indexed w
 
 ## Term and phrase search {#phrase-search}
 
-[`ts_phrase`](../../functions/search/full-text.md#ts_phrase) matches a run of tokens in order. It is fastest with `position` enabled on the column ([feature flags](./text-analysis.md#token-positions-and-feature-flags)); a column without it still answers phrases when the index keeps its text, see [Phrases without positions](#phrases-without-positions):
+[`ts_phrase`](../../functions/search/full-text.md#ts_phrase) matches a run of tokens in order. It is fastest with `position` enabled on the column ([feature flags](./text-analysis.md#token-positions-and-feature-flags)); a column without it still answers phrases when the index keeps its text, see [Phrases without positions](#phrases-without-positions). The [Phrase and Proximity Search recipe](../../../cookbook/search/phrase-and-proximity-search.md) works through phrase, slop and proximity queries on sample data:
 
 <SqlLogicTest id="sql/indexes/inverted/full-text-search/example_002" />
 
@@ -175,7 +175,7 @@ See the [Range Queries](../../../cookbook/search/range-queries.md) recipe for le
 
 ## PostgreSQL-compatible query parsers
 
-For compatibility with PostgreSQL full-text search, SereneDB accepts the familiar parser functions. They produce a `TSQUERY` from a single string. Note these are SereneDB inverted-index queries, not PG `tsvector`/`tsquery`.
+For compatibility with PostgreSQL full-text search, SereneDB accepts the familiar parser functions. They produce a `TSQUERY` from a single string. Note these are SereneDB inverted-index queries, not PG `tsvector`/`tsquery`. [Move PostgreSQL full-text search to SereneDB](../../../get-started/migration/postgresql-full-text-search.md) shows how to replace a `tsvector` column and its queries.
 
 - [`plainto_tsquery`](../../functions/search/full-text.md#postgresql-compatible-parsers) — tokenize and `AND` the terms:
 
@@ -213,7 +213,7 @@ A full-text search is part of the SQL query plan: `@@` appears in it as an **`IR
 
 <SqlLogicTest id="sql/indexes/inverted/full-text-search/inspect_plan" />
 
-When the query keeps only some of the matches — `ORDER BY … LIMIT k`, a plain `LIMIT`, or `USING SAMPLE k ROWS`, with `k` up to [`late_materialization_lookup_max_rows`](../../../configuration/overview.md#query-execution-and-the-optimizer) (2048 by default) — the columns it only returns are read for the rows it keeps, not for every match. The scan produces just what the sort and the filters need, plus an `iresearch_pk` that identifies each row in the index, and a `LOOKUP_JOIN` above the `TOP_N` or `LIMIT` reads the other columns of the kept rows by it (`Key: iresearch_pk`):
+When the query keeps only some of the matches — `ORDER BY … LIMIT k`, a plain `LIMIT`, or `USING SAMPLE k ROWS`, with `k` up to [`late_materialization_lookup_max_rows`](../../../reference/settings.md#query-execution-and-the-optimizer) (2048 by default) — the columns it only returns are read for the rows it keeps, not for every match. The scan produces just what the sort and the filters need, plus an `iresearch_pk` that identifies each row in the index, and a `LOOKUP_JOIN` above the `TOP_N` or `LIMIT` reads the other columns of the kept rows by it (`Key: iresearch_pk`):
 
 <SqlLogicTest id="sql/indexes/inverted/full-text-search/inspect_plan_lookup_join" />
 
@@ -221,7 +221,7 @@ Columns the index stores (`INCLUDE`d columns) are read from the index, by a `LOO
 
 A predicate the index cannot serve shows up as a `Column Filter` instead, checked row by row after the scan. A condition the index can only narrow down — a [phrase without `position`](#phrases-without-positions), a [geo predicate](./geospatial-search.md#how-rows-are-checked) or a [`ts_like`](../../functions/search/tokenizers/generate_wildcard_ngrams.md) pattern the grams can't decide alone — keeps its lookup in the `Index Filter` and lists the exact check under `Table Filter`, where it runs with the query's other filters.
 
-A search composes with the rest of SQL: a `JOIN`, a `GROUP BY`, or an `ORDER BY <scorer>` over the same query is planned and run as one statement. See [Profiling](../../../cookbook/performance/profiling.md) for reading plans, and [Ranking](./ranking.md#top-k-queries-and-wand-pruning) for the WAND-optimized `Top: k, optimized` plan.
+A search composes with the rest of SQL: a `JOIN`, a `GROUP BY`, or an `ORDER BY <scorer>` over the same query is planned and run as one statement. See [Profiling](../../../cookbook/performance/profiling.md#search-queries) for reading the profile of a search, and [Ranking](./ranking.md#top-k-queries-and-wand-pruning) for the WAND-optimized `Top: k, optimized` plan.
 
 ## Relevance ranking {#relevance-ranking}
 

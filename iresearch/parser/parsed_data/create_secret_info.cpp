@@ -1,4 +1,6 @@
 #include "iresearch/parser/parsed_data/create_secret_info.hpp"
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 #include "iresearch/parser/parsed_expression.hpp"
 #include "iresearch/parser/parsed_data/create_info.hpp"
 
@@ -36,43 +38,19 @@ unique_ptr<CreateInfo> CreateSecretInfo::Copy() const {
 }
 
 string CreateSecretInfo::ToString() const {
-	string result;
-	string create_type;
-	if (persist_type == SecretPersistType::PERSISTENT) {
-		create_type = "PERSISTENT SECRET";
-	} else {
-		create_type = "SECRET";
-	}
-	result = GetCreatePrefix(create_type);
-	if (!GetSecretName().empty()) {
-		result += " " + SQLIdentifier(GetSecretName());
-	}
-	if (!storage_type.empty()) {
-		result += " IN" + SQLIdentifier(storage_type);
-	}
-	string option_list;
-	if (provider) {
-		option_list += "PROVIDER " + provider->ToString();
-	}
-	if (type) {
-		if (!option_list.empty()) {
-			option_list += ", ";
-		}
-		option_list += "TYPE " + type->ToString();
-	}
-	if (scope) {
-		if (!option_list.empty()) {
-			option_list += ", ";
-		}
-		option_list += "SCOPE " + scope->ToString();
-	}
-	for (auto &opt : options) {
-		if (!option_list.empty()) {
-			option_list += ", ";
-		}
-		option_list += opt.first + " " + opt.second->ToString();
-	}
-	result += "(" + option_list + ")";
+	auto options_sql = absl::StrJoin(options, ", ", [](string *out, const auto &opt) {
+		absl::StrAppend(out, opt.first, " ", opt.second->ToString());
+	});
+	auto &name = GetSecretName();
+	auto result = GetCreatePrefix(persist_type == SecretPersistType::PERSISTENT ? "PERSISTENT SECRET" : "SECRET");
+	absl::StrAppend(&result, name.empty() ? "" : " ", name.empty() ? string() : SQLIdentifier::ToString(name),
+	                storage_type.empty() ? "" : " IN",
+	                storage_type.empty() ? string() : SQLIdentifier::ToString(storage_type), "(",
+	                provider ? "PROVIDER " : "", provider ? provider->ToString() : string(),
+	                type && provider ? ", " : "", type ? "TYPE " : "", type ? type->ToString() : string(),
+	                scope && (provider || type) ? ", " : "", scope ? "SCOPE " : "",
+	                scope ? scope->ToString() : string(), !options.empty() && (provider || type || scope) ? ", " : "",
+	                options_sql, ")");
 	return result;
 }
 

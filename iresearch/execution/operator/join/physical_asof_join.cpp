@@ -13,6 +13,8 @@
 #include "iresearch/parallel/event.hpp"
 #include "iresearch/parallel/meta_pipeline.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 PhysicalAsOfJoin::PhysicalAsOfJoin(PhysicalPlan &physical_plan, LogicalComparisonJoin &op, PhysicalOperator &left,
@@ -389,7 +391,7 @@ AsOfPayloadScanner::AsOfPayloadScanner(const SortedRun &sorted_run, const SortSt
 		DUCKDB_FOR_EACH_SORT_KEY_TYPE(DUCKDB_SORT_KEY_CASE)
 #undef DUCKDB_SORT_KEY_CASE
 	default:
-		throw NotImplementedException("AsOfPayloadScanner for %s", EnumUtil::ToString(sort_key_type));
+		throw NotImplementedException("AsOfPayloadScanner for %s", magic_enum::enum_name(sort_key_type));
 	}
 }
 
@@ -780,7 +782,7 @@ void AsOfGlobalSourceState::CreateTaskList(ClientContext &client) {
 		}
 		partition_blocks.emplace_back(asof_hash_group->MaximumChunks(), group_idx);
 	}
-	std::sort(partition_blocks.begin(), partition_blocks.end(), std::greater<PartitionBlock>());
+	absl::c_sort(partition_blocks, std::greater<PartitionBlock>());
 	const auto &max_block = partition_blocks.front();
 
 	//	Schedule the largest group on as many threads as possible
@@ -1473,8 +1475,7 @@ void AsOfGlobalSourceState::FinishTask(TaskPtr task) {
 
 	if (finished_hash_group->FinishTask(*task)) {
 		//	Remove it from the active groups
-		auto &v = active_groups;
-		v.erase(std::remove(v.begin(), v.end(), group_idx), v.end());
+		std::erase(active_groups, group_idx);
 	}
 }
 

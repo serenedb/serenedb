@@ -21,6 +21,8 @@
 #include "iresearch/storage/statistics/geometry_stats.hpp"
 #include "iresearch/storage/statistics/variant_stats.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 //===--------------------------------------------------------------------===//
@@ -638,10 +640,10 @@ bool CompressedMaterialization::CompressColumn(LogicalProjection &projection, id
 void CompressedMaterialization::InlinePassThroughChildren(LogicalProjection &projection) {
 	while (projection.children[0]->type == LogicalOperatorType::LOGICAL_PROJECTION) {
 		auto &child = projection.children[0]->expressions;
-		if (!std::all_of(child.begin(), child.end(),
-		                 [](const unique_ptr<Expression> &expression) {
-			                 return expression->GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF;
-		                 }) ||
+		if (!absl::c_all_of(child,
+		                    [](const unique_ptr<Expression> &expression) {
+			                    return expression->GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF;
+		                    }) ||
 		    !LogicalProjection::TryInlineChild(projection)) {
 			return;
 		}
@@ -734,7 +736,7 @@ void CompressedMaterialization::CreateDecompressProjection(unique_ptr<LogicalOpe
 	}
 	if (casts_only && LogicalProjection::TryInline(parent, decompress_exprs, [&](const BoundColumnRefExpression &ref) {
 		    return optional_idx(
-		        NumericCast<idx_t>(std::find(bindings.begin(), bindings.end(), ref.Binding()) - bindings.begin()));
+		        NumericCast<idx_t>(absl::c_find(bindings, ref.Binding()) - bindings.begin()));
 	    })) {
 		return;
 	}

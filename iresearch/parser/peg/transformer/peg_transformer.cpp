@@ -1,5 +1,7 @@
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 
+#include <fast_float/fast_float.h>
+
 #include "iresearch/common/exception/parser_exception.hpp"
 #include "iresearch/common/limits.hpp"
 #include "iresearch/parser/expression_depth_check.hpp"
@@ -116,8 +118,11 @@ unique_ptr<ParsedExpression> StringLiteralParseResult::ToExpression() {
 					       result[oct_end] <= '7') {
 						oct_end++;
 					}
-					string oct_str(result.substr(oct_start, oct_end - oct_start));
-					escaped_result += static_cast<char>(strtoul(oct_str.c_str(), nullptr, 8));
+					uint32_t code_unit = 0;
+					[[maybe_unused]] const auto parsed =
+					    fast_float::from_chars(result.data() + oct_start, result.data() + oct_end, code_unit, 8);
+					D_ASSERT(parsed.ec == std::errc() && parsed.ptr == result.data() + oct_end);
+					escaped_result += static_cast<char>(code_unit);
 					i = oct_end - 1;
 					break;
 				}
@@ -129,8 +134,11 @@ unique_ptr<ParsedExpression> StringLiteralParseResult::ToExpression() {
 						hex_end++;
 					}
 					if (hex_end > hex_start) {
-						string hex_str(result.substr(hex_start, hex_end - hex_start));
-						escaped_result += static_cast<char>(strtoul(hex_str.c_str(), nullptr, 16));
+						uint32_t code_unit = 0;
+						[[maybe_unused]] const auto parsed =
+						    fast_float::from_chars(result.data() + hex_start, result.data() + hex_end, code_unit, 16);
+						D_ASSERT(parsed.ec == std::errc() && parsed.ptr == result.data() + hex_end);
+						escaped_result += static_cast<char>(code_unit);
 						i = hex_end - 1;
 					} else {
 						escaped_result += 'x';
@@ -175,7 +183,7 @@ unique_ptr<ParsedExpression> StringLiteralParseResult::ToExpression() {
 			    reason == UnicodeInvalidReason::BYTE_MISMATCH ? "byte mismatch" : "invalid unicode codepoint";
 			throw ParserException("Invalid UTF-8 in escape string literal at byte offset %d: %s", pos, reason_str);
 		}
-		return ConstantExpression::String(escaped_result);
+		return ConstantExpression::String(std::move(escaped_result));
 	}
 	return ConstantExpression::String(string(result));
 }

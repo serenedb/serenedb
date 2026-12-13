@@ -18,6 +18,8 @@
 #include "iresearch/main/result_format.hpp"
 #include "iresearch/main/result_unit.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 //! One instance per producer, merged into one global instance under the sink's lock
@@ -144,8 +146,7 @@ public:
 	void Finalize() override {
 		// The global instance never receives an append; only a local ever builds a format local state
 		D_ASSERT(!local_state);
-		std::stable_sort(entries.begin(), entries.end(),
-		                 [](const Entry &lhs, const Entry &rhs) { return lhs.batch < rhs.batch; });
+		absl::c_stable_sort(entries, [](const Entry &lhs, const Entry &rhs) { return lhs.batch < rhs.batch; });
 		for (auto &entry : entries) {
 			payloads.push_back(std::move(entry.payload));
 		}

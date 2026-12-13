@@ -264,8 +264,8 @@ unique_ptr<Expression> ListRewriteRule::Rewrite(unique_ptr<Expression> &expr, ve
 	auto &order_bys = aggr.GetOrderBysMutable();
 	auto &order_by = order_bys->orders[0];
 
-	auto sense = make_uniq<BoundConstantExpression>(EnumUtil::ToChars(order_by.type));
-	auto nulls = make_uniq<BoundConstantExpression>(EnumUtil::ToChars(order_by.null_order));
+	auto sense = make_uniq<BoundConstantExpression>(magic_enum::enum_name(order_by.type));
+	auto nulls = make_uniq<BoundConstantExpression>(magic_enum::enum_name(order_by.null_order));
 
 	additional_expressions.emplace_back(std::move(sense));
 	additional_expressions.emplace_back(std::move(nulls));

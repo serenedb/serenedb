@@ -14,7 +14,6 @@
 #include "iresearch/planner/expression_binder/insert_binder.hpp"
 #include "iresearch/planner/operator/logical_insert.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/planner/operator/logical_dummy_scan.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
@@ -35,8 +34,10 @@
 #include "iresearch/parser/tableref/emptytableref.hpp"
 #include "iresearch/parser/tableref/subqueryref.hpp"
 #include "iresearch/parser/expression/lambda_expression.hpp"
+#include "iresearch/common/sql_identifier.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 
 #include <ranges>
 
@@ -45,11 +46,10 @@ namespace duckdb {
 void Binder::CheckInsertColumnCountMismatch(idx_t expected_columns, idx_t result_columns, bool columns_provided,
                                             const Identifier &tname) {
 	if (result_columns != expected_columns) {
-		string msg = StringUtil::Format(!columns_provided ? "table %s has %lld columns but %lld values were supplied"
-		                                                  : "Column name/value mismatch for insert on %s: "
-		                                                    "expected %lld columns but %lld values were supplied",
-		                                tname, expected_columns, result_columns);
-		throw BinderException(msg);
+		throw BinderException(absl::StrCat(
+		    !columns_provided ? "table " : "Column name/value mismatch for insert on ",
+		    SQLQuotedIdentifier::ToString(tname), !columns_provided ? " has " : ": expected ", expected_columns,
+		    " columns but ", result_columns, " values were supplied"));
 	}
 }
 
@@ -759,12 +759,7 @@ BoundStatement Binder::BindNode(InsertQueryNode &node) {
 	const auto target = NewRelationChecks();
 
 	auto values_list = node.GetValuesList();
-	BoundStatement root_select;
-	shared_ptr<Binder> select_by_name;
-	const auto bind_by_name = [&]() {
-		if (select_by_name || node.column_order != InsertColumnOrder::INSERT_BY_NAME) {
-			return;
-		}
+	if (node.column_order == InsertColumnOrder::INSERT_BY_NAME) {
 		if (values_list) {
 			throw BinderException("INSERT BY NAME can only be used when inserting from a SELECT statement");
 		}
@@ -773,6 +768,13 @@ BoundStatement Binder::BindNode(InsertQueryNode &node) {
 		}
 		if (!node.columns.empty()) {
 			throw BinderException("INSERT BY NAME cannot be combined with an explicit column list");
+		}
+	}
+	BoundStatement root_select;
+	shared_ptr<Binder> select_by_name;
+	const auto bind_by_name = [&]() {
+		if (select_by_name || node.column_order != InsertColumnOrder::INSERT_BY_NAME) {
+			return;
 		}
 		D_ASSERT(node.select_statement);
 		select_by_name = Binder::CreateBinder(context, this);

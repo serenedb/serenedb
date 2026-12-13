@@ -1,0 +1,364 @@
+control substitution on
+
+statement ok
+CREATE OR REPLACE SECRET os_minio_${__DATABASE__} (
+    TYPE s3,
+    KEY_ID '${MINIO_ACCESS_KEY}',
+    SECRET '${MINIO_SECRET_KEY}',
+    ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',
+    URL_STYLE 'path',
+    USE_SSL false,
+    SCOPE 's3://${MINIO_BUCKET}/${__DATABASE__}_os/'
+);
+
+statement ok
+COPY (
+    SELECT order_id, city, amount::DECIMAL(10, 2) AS amount
+    FROM (VALUES (1, 'Berlin', 120.00), (2, 'Paris', 80.50), (3, 'Berlin', 42.00)) AS t(order_id, city, amount)
+) TO 's3://${MINIO_BUCKET}/${__DATABASE__}_os/orders/2025-01.parquet' (FORMAT parquet);
+
+statement ok
+COPY (
+    SELECT order_id, city, amount::DECIMAL(10, 2) AS amount
+    FROM (VALUES (4, 'Madrid', 99.90), (5, 'Paris', 15.00)) AS t(order_id, city, amount)
+) TO 's3://${MINIO_BUCKET}/${__DATABASE__}_os/orders/2025-02.parquet' (FORMAT parquet);
+
+statement ok
+COPY (
+    SELECT order_id, city, amount::DECIMAL(10, 2) AS amount
+    FROM (VALUES (6, 'Madrid', 60.00)) AS t(order_id, city, amount)
+) TO 's3://${MINIO_BUCKET}/${__DATABASE__}_os/incoming/2025-03.parquet' (FORMAT parquet);
+
+statement ok
+COPY (
+    SELECT city, country
+    FROM (VALUES ('Berlin', 'Germany'), ('Madrid', 'Spain'), ('Paris', 'France')) AS t(city, country)
+) TO 's3://${MINIO_BUCKET}/${__DATABASE__}_os/cities.csv' (FORMAT csv, HEADER true);
+
+# DOCS_TEST: first_query
+
+# DOCS_TEST_RAW
+#| CREATE SECRET aws (
+#|     TYPE s3,
+#|     KEY_ID '⟨access key ID⟩',
+#|     SECRET '⟨secret access key⟩',
+#|     REGION '⟨us-east-1⟩'
+#| );
+#|
+#| SELECT city, count(*) AS orders, sum(amount) AS revenue
+#| FROM read_parquet('s3://⟨my-bucket⟩/orders/*.parquet')
+#| GROUP BY city
+#| ORDER BY revenue DESC;
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE OR REPLACE SECRET os_minio_${__DATABASE__} (
+    TYPE s3,
+    KEY_ID '${MINIO_ACCESS_KEY}',
+    SECRET '${MINIO_SECRET_KEY}',
+    ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',
+    URL_STYLE 'path',
+    USE_SSL false,
+    SCOPE 's3://${MINIO_BUCKET}/${__DATABASE__}_os/'
+);
+
+query
+SELECT city, count(*) AS orders, sum(amount) AS revenue
+FROM read_parquet('s3://${MINIO_BUCKET}/${__DATABASE__}_os/orders/*.parquet')
+GROUP BY city
+ORDER BY revenue DESC;
+----
+city	orders	revenue
+Berlin	2	162.00
+Madrid	1	99.90
+Paris	2	95.50
+
+# DOCS_TEST: join_csv
+
+# DOCS_TEST_RAW
+#| SELECT c.country, sum(o.amount) AS revenue
+#| FROM read_parquet('s3://⟨my-bucket⟩/orders/*.parquet') AS o
+#| JOIN read_csv('s3://⟨my-bucket⟩/cities.csv') AS c USING (city)
+#| GROUP BY c.country
+#| ORDER BY revenue DESC;
+
+# DOCS_TEST_BODY
+
+query
+SELECT c.country, sum(o.amount) AS revenue
+FROM read_parquet('s3://${MINIO_BUCKET}/${__DATABASE__}_os/orders/*.parquet') AS o
+JOIN read_csv('s3://${MINIO_BUCKET}/${__DATABASE__}_os/cities.csv') AS c USING (city)
+GROUP BY c.country
+ORDER BY revenue DESC;
+----
+country	revenue
+Germany	162.00
+Spain	99.90
+France	95.50
+
+# DOCS_TEST: path_in_from
+
+# DOCS_TEST_RAW
+#| SELECT city, country
+#| FROM 's3://⟨my-bucket⟩/cities.csv'
+#| ORDER BY city;
+
+# DOCS_TEST_BODY
+
+query
+SELECT city, country
+FROM 's3://${MINIO_BUCKET}/${__DATABASE__}_os/cities.csv'
+ORDER BY city;
+----
+city	country
+Berlin	Germany
+Madrid	Spain
+Paris	France
+
+# DOCS_TEST: glob
+
+# DOCS_TEST_RAW
+#| SELECT file
+#| FROM glob('s3://⟨my-bucket⟩/orders/*.parquet')
+#| ORDER BY file;
+#| ----
+#| file
+#| s3://⟨my-bucket⟩/orders/2025-01.parquet
+#| s3://⟨my-bucket⟩/orders/2025-02.parquet
+
+# DOCS_TEST_BODY
+
+query
+SELECT file
+FROM glob('s3://${MINIO_BUCKET}/${__DATABASE__}_os/orders/*.parquet')
+ORDER BY file;
+----
+file
+s3://<slt:ignore>_os/orders/2025-01.parquet
+s3://<slt:ignore>_os/orders/2025-02.parquet
+
+# DOCS_TEST: load
+
+# DOCS_TEST_RAW
+#| CREATE TABLE orders AS
+#| SELECT *
+#| FROM read_parquet('s3://⟨my-bucket⟩/orders/*.parquet');
+#|
+#| COPY orders FROM 's3://⟨my-bucket⟩/incoming/2025-03.parquet';
+#|
+#| SELECT count(*) AS orders
+#| FROM orders;
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE orders AS
+SELECT *
+FROM read_parquet('s3://${MINIO_BUCKET}/${__DATABASE__}_os/orders/*.parquet');
+
+statement count 1
+COPY orders FROM 's3://${MINIO_BUCKET}/${__DATABASE__}_os/incoming/2025-03.parquet';
+
+query
+SELECT count(*) AS orders
+FROM orders;
+----
+orders
+6
+
+# DOCS_TEST: copy_to
+
+# DOCS_TEST_RAW
+#| COPY (
+#|     SELECT city, sum(amount) AS revenue
+#|     FROM orders
+#|     GROUP BY city
+#| ) TO 's3://⟨my-bucket⟩/reports/revenue.parquet' (FORMAT parquet);
+#|
+#| SELECT city, revenue
+#| FROM 's3://⟨my-bucket⟩/reports/revenue.parquet'
+#| ORDER BY city;
+
+# DOCS_TEST_BODY
+
+statement count 3
+COPY (
+    SELECT city, sum(amount) AS revenue
+    FROM orders
+    GROUP BY city
+) TO 's3://${MINIO_BUCKET}/${__DATABASE__}_os/reports/revenue.parquet' (FORMAT parquet);
+
+query
+SELECT city, revenue
+FROM 's3://${MINIO_BUCKET}/${__DATABASE__}_os/reports/revenue.parquet'
+ORDER BY city;
+----
+city	revenue
+Berlin	162.00
+Madrid	159.90
+Paris	95.50
+
+# DOCS_TEST: r2_read
+
+statement ok
+CREATE OR REPLACE SECRET os_r2_minio_${__DATABASE__} (
+    TYPE r2,
+    KEY_ID '${MINIO_ACCESS_KEY}',
+    SECRET '${MINIO_SECRET_KEY}',
+    ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',
+    URL_STYLE 'path',
+    USE_SSL false,
+    SCOPE 'r2://${MINIO_BUCKET}/${__DATABASE__}_os/'
+);
+
+# DOCS_TEST_RAW
+#| SELECT count(*) AS orders
+#| FROM read_parquet('r2://⟨my-bucket⟩/orders/*.parquet');
+
+# DOCS_TEST_BODY
+
+query
+SELECT count(*) AS orders
+FROM read_parquet('r2://${MINIO_BUCKET}/${__DATABASE__}_os/orders/*.parquet');
+----
+orders
+5
+
+# DOCS_TEST: minio_secret
+
+# DOCS_TEST_RAW
+#| CREATE SECRET minio (
+#|     TYPE s3,
+#|     KEY_ID '⟨access key⟩',
+#|     SECRET '⟨secret key⟩',
+#|     ENDPOINT '⟨minio.example.com:9000⟩',
+#|     URL_STYLE 'path',
+#|     USE_SSL false
+#| );
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE OR REPLACE SECRET os_minio_${__DATABASE__} (
+    TYPE s3,
+    KEY_ID '${MINIO_ACCESS_KEY}',
+    SECRET '${MINIO_SECRET_KEY}',
+    ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',
+    URL_STYLE 'path',
+    USE_SSL false,
+    SCOPE 's3://${MINIO_BUCKET}/${__DATABASE__}_os/'
+);
+
+# DOCS_TEST: view
+
+# DOCS_TEST_RAW
+#| CREATE VIEW orders_live AS
+#| SELECT *
+#| FROM read_parquet('s3://⟨my-bucket⟩/orders/*.parquet');
+#|
+#| SELECT city, count(*) AS orders
+#| FROM orders_live
+#| GROUP BY city
+#| ORDER BY city;
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE VIEW orders_live AS
+SELECT *
+FROM read_parquet('s3://${MINIO_BUCKET}/${__DATABASE__}_os/orders/*.parquet');
+
+query
+SELECT city, count(*) AS orders
+FROM orders_live
+GROUP BY city
+ORDER BY city;
+----
+city	orders
+Berlin	2
+Madrid	1
+Paris	2
+
+# DOCS_TEST: view_grant
+
+statement ok
+DROP ROLE IF EXISTS os_s3_analyst;
+
+statement ok
+CREATE ROLE os_s3_analyst LOGIN PASSWORD 'os-s3-analyst-password';
+
+# DOCS_TEST_RAW
+#| CREATE VIEW orders_by_city AS
+#| SELECT city, count(*) AS orders
+#| FROM read_parquet('s3://⟨my-bucket⟩/orders/*.parquet')
+#| GROUP BY city;
+#|
+#| GRANT SELECT ON orders_by_city TO analyst;
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE VIEW orders_by_city AS
+SELECT city, count(*) AS orders
+FROM read_parquet('s3://${MINIO_BUCKET}/${__DATABASE__}_os/orders/*.parquet')
+GROUP BY city;
+
+statement ok
+GRANT SELECT ON orders_by_city TO os_s3_analyst;
+
+# DOCS_TEST: view_grant_read
+
+connection os_s3_analyst user=os_s3_analyst password=os-s3-analyst-password
+query
+SELECT city, orders
+FROM orders_by_city
+ORDER BY city;
+----
+city	orders
+Berlin	2
+Madrid	1
+Paris	2
+
+# DOCS_TEST_END
+
+connection os_s3_analyst user=os_s3_analyst password=os-s3-analyst-password
+statement error
+SELECT count(*)
+FROM read_parquet('s3://${MINIO_BUCKET}/${__DATABASE__}_os/orders/*.parquet');
+----
+db error: ERROR: permission denied to access "s3://<slt:ignore>_os/orders/*.parquet"
+DETAIL: Only roles with privileges of the "pg_read_server_files" role may read server files and URLs.
+
+
+statement ok
+COPY (
+    SELECT order_id, city, amount::DECIMAL(10, 2) AS amount
+    FROM (VALUES (7, 'Paris', 30.00)) AS t(order_id, city, amount)
+) TO 's3://${MINIO_BUCKET}/${__DATABASE__}_os/orders/2025-04.parquet' (FORMAT parquet);
+
+query
+SELECT city, count(*) AS orders
+FROM orders_live
+GROUP BY city
+ORDER BY city;
+----
+city	orders
+Berlin	2
+Madrid	1
+Paris	3
+
+statement ok
+DROP VIEW orders_live;
+
+statement ok
+DROP VIEW orders_by_city;
+
+statement ok
+DROP ROLE os_s3_analyst;
+
+statement ok
+DROP SECRET os_r2_minio_${__DATABASE__};
+
+statement ok
+DROP SECRET os_minio_${__DATABASE__};

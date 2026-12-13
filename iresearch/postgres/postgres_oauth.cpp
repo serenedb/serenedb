@@ -101,8 +101,7 @@ void PostgresInitOAuthHook() {
 OAuthTokenHolder SetThreadLocalOAuthTokenFromSessionOption(ClientContext &ctx) {
 	Value val;
 	if (ctx.TryGetCurrentSetting("pg_oauth_token", val) && !val.IsNull()) {
-		std::string token = StringValue::Get(val);
-		oauth_token = std::string(token.data(), token.length());
+		oauth_token = StringValue::Get(val);
 	}
 	return OAuthTokenHolder();
 }

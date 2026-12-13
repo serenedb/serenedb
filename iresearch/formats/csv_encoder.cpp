@@ -72,7 +72,7 @@ CsvEncodeScratch::~CsvEncodeScratch() = default;
 namespace {
 
 TextColumn BindCsvColumn(CsvColumnState &state, Vector &vector, idx_t count) {
-	vector.ToUnifiedFormat(count, state.data);
+	vector.ToUnifiedFormat(state.data);
 	const auto &type = vector.GetType();
 	if (type.id() == LogicalTypeId::VARCHAR) {
 		TextQuotedFraming framing;

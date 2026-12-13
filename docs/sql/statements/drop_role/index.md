@@ -39,7 +39,7 @@ Without it, it is:
 
 ## Notes
 
-- Dropping roles requires the `CREATEROLE` attribute (or superuser); dropping a superuser role requires superuser.
+- Dropping a role requires the `CREATEROLE` attribute and the `ADMIN` option on that role, which the role that created it has. A superuser needs neither. Only a superuser can drop a superuser, and the current user cannot be dropped.
 - If the role owns objects or is referenced by grants in any database, `DROP ROLE` fails with `role "..." cannot be dropped because some objects depend on it` and lists the objects that depend on the role. `DROP ROLE` has no `CASCADE`.
 - The roles of one `DROP ROLE` are dropped together. Memberships in a listed role, and the memberships a listed role holds, are removed first, so a membership that one listed role granted to another does not stop the drop, whatever order the roles are listed in.
 - The same holds between concurrent transactions: a `DROP ROLE` and a transaction that grants to the role or makes it an owner cannot both commit. Whichever commits second fails at `COMMIT` and changes nothing.

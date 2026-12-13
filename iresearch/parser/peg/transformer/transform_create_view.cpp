@@ -115,8 +115,7 @@ PEGTransformerFactory::TransformCreateViewStmt(PEGTransformer &transformer, cons
 				string value;
 				if (argument.GetExpressionClass() == ExpressionClass::CONSTANT) {
 					auto &literal = argument.Cast<ConstantExpression>().GetLiteral();
-					int64_t number;
-					value = literal.IsNull() ? "true" : literal.TryGetInt64(number) ? to_string(number) : literal.text;
+					value = literal.IsNull() ? "true" : literal.holds_magnitude ? literal.ToString() : literal.text;
 				} else if (argument.GetExpressionClass() == ExpressionClass::COLUMN_REF &&
 				           !argument.Cast<ColumnRefExpression>().IsQualified()) {
 					value = argument.Cast<ColumnRefExpression>().GetColumnName().GetIdentifierName();

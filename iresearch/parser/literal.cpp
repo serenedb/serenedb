@@ -23,6 +23,8 @@
 
 namespace duckdb {
 
+static_assert(sizeof(Literal) == 32);
+
 Literal::Literal(LiteralKind kind_p, string text_p) : kind(kind_p), text(std::move(text_p)) {
 }
 
@@ -343,7 +345,7 @@ bool Literal::TryGetInt64(int64_t &result) const {
 	if (kind != LiteralKind::INTEGER) {
 		return false;
 	}
-	if (text.empty()) {
+	if (holds_magnitude) {
 		return TryMagnitudeToInt64(negative, magnitude, result);
 	}
 	return SpelledIntegerToInt64(text, result);
@@ -351,7 +353,7 @@ bool Literal::TryGetInt64(int64_t &result) const {
 
 Literal Literal::Negate() const {
 	D_ASSERT(IsNumeric());
-	if (kind == LiteralKind::INTEGER && text.empty()) {
+	if (holds_magnitude) {
 		return Integer(!negative, magnitude);
 	}
 	if (!text.empty() && text[0] == '-') {
@@ -411,7 +413,7 @@ Value Literal::ToValue() const {
 	case LiteralKind::BOOLEAN:
 		return Value::BOOLEAN(text == "true");
 	case LiteralKind::INTEGER:
-		if (text.empty()) {
+		if (holds_magnitude) {
 			return MagnitudeToValue(negative, magnitude);
 		}
 		return IntegerToValue(text);
@@ -444,7 +446,7 @@ string Literal::ToString() const {
 	case LiteralKind::BOOLEAN:
 		return text;
 	case LiteralKind::INTEGER:
-		if (text.empty()) {
+		if (holds_magnitude) {
 			return IntegerText(negative, magnitude);
 		}
 		return text;
@@ -465,14 +467,17 @@ string Literal::ToString() const {
 
 hash_t Literal::Hash() const {
 	auto hash = duckdb::Hash<uint8_t>(static_cast<uint8_t>(kind));
-	if (text.empty()) {
+	if (holds_magnitude) {
 		return CombineHash(hash, duckdb::Hash<uint64_t>(negative ? 0 - magnitude : magnitude));
 	}
 	return CombineHash(hash, duckdb::Hash(text.c_str(), text.size()));
 }
 
 bool Literal::operator==(const Literal &other) const {
-	return kind == other.kind && negative == other.negative && magnitude == other.magnitude && text == other.text;
+	if (kind != other.kind || holds_magnitude != other.holds_magnitude) {
+		return false;
+	}
+	return holds_magnitude ? negative == other.negative && magnitude == other.magnitude : text == other.text;
 }
 
 bool Literal::operator!=(const Literal &other) const {
@@ -481,7 +486,7 @@ bool Literal::operator!=(const Literal &other) const {
 
 void Literal::Serialize(Serializer &serializer) const {
 	serializer.WriteProperty<LiteralKind>(100, "kind", kind);
-	if (kind == LiteralKind::INTEGER && text.empty()) {
+	if (holds_magnitude) {
 		serializer.WritePropertyWithDefault<string>(101, "text", IntegerText(negative, magnitude));
 	} else {
 		serializer.WritePropertyWithDefault<string>(101, "text", text);

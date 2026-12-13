@@ -143,21 +143,23 @@ static bool TemplatedDecimalScaleDown(Vector &source, Vector &result, idx_t coun
 	idx_t target_width = result_width + scale_difference;
 	auto divide_factor = UnsafeNumericCast<SOURCE>(POWERS_SOURCE::POWERS_OF_TEN[scale_difference]);
 	auto half_factor = UnsafeNumericCast<SOURCE>(divide_factor / 2);
-	if (source_width < target_width) {
-		DecimalScaleInput<SOURCE> input(result, divide_factor, parameters);
-		input.half_factor = half_factor;
-		// type will always fit: no need to check limit
-		UnaryExecutor::GenericExecute<SOURCE, DEST, DecimalScaleDownOperator>(source, result, count, input);
-		return true;
-	} else {
-		// type might not fit: check limit
-		auto limit = UnsafeNumericCast<SOURCE>(POWERS_SOURCE::POWERS_OF_TEN[target_width]);
-		DecimalScaleInput<SOURCE> input(result, limit, divide_factor, parameters, source_width, source_scale);
-		input.half_factor = half_factor;
-		UnaryExecutor::GenericExecute<SOURCE, DEST, DecimalScaleDownCheckOperator>(source, result, count, input,
-		                                                                           parameters.error_message);
-		return input.vector_cast_data.all_converted;
+	if constexpr (sizeof(DEST) <= sizeof(SOURCE)) {
+		if (source_width >= target_width) {
+			// type might not fit: check limit
+			auto limit = UnsafeNumericCast<SOURCE>(POWERS_SOURCE::POWERS_OF_TEN[target_width]);
+			DecimalScaleInput<SOURCE> input(result, limit, divide_factor, parameters, source_width, source_scale);
+			input.half_factor = half_factor;
+			UnaryExecutor::GenericExecute<SOURCE, DEST, DecimalScaleDownCheckOperator>(source, result, count, input,
+			                                                                           parameters.error_message);
+			return input.vector_cast_data.all_converted;
+		}
 	}
+	D_ASSERT(source_width < target_width);
+	DecimalScaleInput<SOURCE> input(result, divide_factor, parameters);
+	input.half_factor = half_factor;
+	// type will always fit: no need to check limit
+	UnaryExecutor::GenericExecute<SOURCE, DEST, DecimalScaleDownOperator>(source, result, count, input);
+	return true;
 }
 
 template <class SOURCE, class POWERS_SOURCE>

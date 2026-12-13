@@ -1,0 +1,152 @@
+statement ok
+CREATE TABLE node(id INT, name VARCHAR);
+
+
+statement ok
+CREATE TABLE knows(src INT, dst INT);
+
+
+statement ok
+INSERT INTO node VALUES (1, 'a'), (2, 'b'), (3, 'c');
+
+
+statement ok
+INSERT INTO knows VALUES (1, 2), (2, 3), (1, 3);
+
+
+statement ok
+CREATE PROPERTY GRAPH g
+VERTEX TABLES (node KEY ("id") LABEL person)
+EDGE TABLES (knows KEY ("src") SOURCE KEY (src) REFERENCES node (id)
+                   DESTINATION KEY (dst) REFERENCES node (id));
+
+
+statement ok
+PREPARE q AS
+FROM GRAPH_TABLE (g
+    MATCH (a:person WHERE a.id = $1)-[k:knows]->(b:person)
+    COLUMNS (a.id, b.id AS bid));
+
+
+query rowsort
+EXECUTE q(1);
+----
+id	bid
+1	2
+1	3
+
+
+query rowsort
+EXECUTE q(2);
+----
+id	bid
+2	3
+
+
+query
+EXECUTE q(3);
+----
+id	bid
+
+
+statement ok
+PREPARE q2 AS
+FROM GRAPH_TABLE (g
+    MATCH (a:person WHERE a.id = ?)-[k:knows]->(b:person)
+    COLUMNS (a.id, b.id AS bid))
+WHERE bid > ?;
+
+
+query
+EXECUTE q2(1, 2);
+----
+id	bid
+1	3
+
+
+statement ok
+PREPARE q3 AS
+FROM GRAPH_TABLE (g
+    MATCH (a:person WHERE a.name = $src)-[k:knows]->(b:person WHERE b.name = $dst)
+    COLUMNS (a.name, b.name AS bname));
+
+
+query
+EXECUTE q3(src := 'a', dst := 'c');
+----
+name	bname
+a	c
+
+
+statement ok
+PREPARE q4 AS
+FROM GRAPH_TABLE (g
+    MATCH (a:person)-[k:knows]->(b:person)
+    COLUMNS (a.id + $1 AS x));
+
+
+query rowsort
+EXECUTE q4(10);
+----
+x
+11
+11
+12
+
+
+statement error
+PREPARE q5 AS
+FROM GRAPH_TABLE (g
+    MATCH p = ANY SHORTEST (a:person WHERE a.id = $1)-[k:knows]->*(b:person WHERE b.id = $2)
+    COLUMNS (a.id, b.id AS bid, path_length(p) AS len));
+----
+db error: ERROR: syntax error at or near "p"
+
+
+statement error
+EXECUTE q5(1, 3);
+----
+db error: ERROR: prepared statement "q5" does not exist
+
+
+statement error
+EXECUTE q5(2, 3);
+----
+db error: ERROR: prepared statement "q5" does not exist
+
+
+statement error
+EXECUTE q5(3, 1);
+----
+db error: ERROR: prepared statement "q5" does not exist
+
+
+statement error
+PREPARE q6 AS
+FROM GRAPH_TABLE (g
+    MATCH p = ANY SHORTEST (a:person WHERE a.id = $1)-[k:knows]->{2,3}(b:person)
+    COLUMNS (a.id, b.id AS bid, path_length(p) AS len));
+----
+db error: ERROR: syntax error at or near "p"
+
+
+statement error
+EXECUTE q6(1);
+----
+db error: ERROR: prepared statement "q6" does not exist
+
+
+statement ok
+INSERT INTO knows VALUES (3, 1);
+
+
+statement error
+EXECUTE q5(3, 1);
+----
+db error: ERROR: prepared statement "q5" does not exist
+
+
+statement error
+PREPARE q7 AS FROM GRAPH_TABLE (nope MATCH (a:person) COLUMNS (a.id));
+----
+db error: ERROR: Property Graph with name nope does not exist!

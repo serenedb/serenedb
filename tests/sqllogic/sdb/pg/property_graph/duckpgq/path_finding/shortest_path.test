@@ -1,0 +1,152 @@
+skipif pg-wire-extended
+statement ok
+CREATE TABLE Student(id BIGINT, name VARCHAR); INSERT INTO Student VALUES (0, 'Daniel'), (1, 'Tavneet'), (2, 'Gabor'), (3, 'Peter'), (4, 'David');
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE TABLE Student(id BIGINT, name VARCHAR);
+
+
+onlyif pg-wire-extended
+statement ok
+INSERT INTO Student VALUES (0, 'Daniel'), (1, 'Tavneet'), (2, 'Gabor'), (3, 'Peter'), (4, 'David');
+
+
+skipif pg-wire-extended
+statement ok
+CREATE TABLE know(src BIGINT, dst BIGINT, createDate BIGINT); INSERT INTO know VALUES (0,1, 10), (0,2, 11), (0,3, 12), (3,0, 13), (1,2, 14), (1,3, 15), (2,3, 16), (4,3, 17);
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE TABLE know(src BIGINT, dst BIGINT, createDate BIGINT);
+
+
+onlyif pg-wire-extended
+statement ok
+INSERT INTO know VALUES (0,1, 10), (0,2, 11), (0,3, 12), (3,0, 13), (1,2, 14), (1,3, 15), (2,3, 16), (4,3, 17);
+
+
+skipif pg-wire-extended
+statement ok
+CREATE TABLE School(name VARCHAR, Id BIGINT, Kind VARCHAR); INSERT INTO School VALUES ('VU', 0, 'University'), ('UVA', 1, 'University');
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE TABLE School(name VARCHAR, Id BIGINT, Kind VARCHAR);
+
+
+onlyif pg-wire-extended
+statement ok
+INSERT INTO School VALUES ('VU', 0, 'University'), ('UVA', 1, 'University');
+
+
+skipif pg-wire-extended
+statement ok
+CREATE TABLE StudyAt(personId BIGINT, schoolId BIGINT); INSERT INTO StudyAt VALUES (0, 0), (1, 0), (2, 1), (3, 1), (4, 1);
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE TABLE StudyAt(personId BIGINT, schoolId BIGINT);
+
+
+onlyif pg-wire-extended
+statement ok
+INSERT INTO StudyAt VALUES (0, 0), (1, 0), (2, 1), (3, 1), (4, 1);
+
+
+statement ok
+CREATE PROPERTY GRAPH pg
+VERTEX TABLES (
+    Student KEY ("id") LABEL Person PROPERTIES ( id, name ),
+    School KEY ("name") LABEL SCHOOL
+    )
+EDGE TABLES (
+    know KEY ("src")    SOURCE KEY ( src ) REFERENCES Student ( id )
+            DESTINATION KEY ( dst ) REFERENCES Student ( id )
+            LABEL Knows,
+    studyAt KEY ("personid") SOURCE KEY ( personId ) REFERENCES Student ( id )
+            DESTINATION KEY ( SchoolId ) REFERENCES School ( id )
+            LABEL StudyAt
+    );
+
+
+statement error
+FROM GRAPH_TABLE (pg
+    MATCH
+    ANY SHORTEST (a:Person)-[s:StudyAt]->(b:School)
+    WHERE a.name = 'Daniel'
+    COLUMNS (a.name as name, b.name as school)
+    ) study;
+----
+db error: ERROR: syntax error at or near "ANY"
+
+
+statement error
+FROM GRAPH_TABLE (pg
+    MATCH
+    p = ANY SHORTEST (a:Person WHERE a.name = 'Daniel')-[k:knows]->{1,3}(b:Person)
+    COLUMNS (element_id(p), a.name as name, b.name as b_name)
+    ) study
+    ORDER BY name, b_name;
+----
+db error: ERROR: syntax error at or near "p"
+
+
+statement error
+FROM GRAPH_TABLE (pg
+    MATCH
+    p = ANY SHORTEST (a:Person)-[k:knows]->{1,3}(b:Person)
+    COLUMNS (path_length(p), element_id(p), a.name as name, b.name as b_name)
+    ) study
+    order by study.name, study.b_name;
+----
+db error: ERROR: syntax error at or near "p"
+
+
+statement error
+FROM GRAPH_TABLE (pg
+    MATCH
+    p = ANY SHORTEST (a:Person)-[k:knows]->{1,3}(b:Person)
+    WHERE a.name = 'Daniel'
+    COLUMNS (p, a.name as name, b.name as b_name)
+    ) study;
+----
+db error: ERROR: syntax error at or near "p"
+
+
+statement error
+WITH cte1 AS (
+    SELECT  CREATE_CSR_EDGE(
+            0,
+            (SELECT count(a.id) FROM Student a),
+            CAST (
+                (SELECT sum(CREATE_CSR_VERTEX(
+                            0,
+                            (SELECT count(a.id) FROM Student a),
+                            sub.dense_id,
+                            sub.cnt)
+                            )
+                FROM (
+                    SELECT a.rowid as dense_id, count(k.src) as cnt
+                    FROM Student a
+                    LEFT JOIN Know k ON k.src = a.id
+                    GROUP BY a.rowid) sub
+                )
+            AS BIGINT),
+            (select count(*) from know k JOIN student a on a.id = k.src JOIN student c on c.id = k.dst),
+            a.rowid,
+            c.rowid,
+            k.rowid) as temp
+    FROM Know k
+    JOIN student a on a.id = k.src
+    JOIN student c on c.id = k.dst
+) SELECT shortestpath(0, (select count(*) from student), a.rowid, b.rowid) as path, a.name as a_name, b.name as b_name
+        FROM student a, student b, (select count(cte1.temp) * 0 as temp from cte1) __x
+        WHERE a.name = 'Daniel' and __x.temp * 0 + iterativelength(0, (select count(*) from student), a.rowid, b.rowid) between 1 and 3
+----
+db error: ERROR: Scalar Function with name create_csr_edge does not exist!
+Did you mean "create_sort_key"?

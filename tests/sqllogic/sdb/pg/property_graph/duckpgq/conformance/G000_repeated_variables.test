@@ -1,0 +1,105 @@
+skipif pg-wire-extended
+statement ok
+CREATE TABLE Person(id INT, name VARCHAR); INSERT INTO Person VALUES (1, 'A'), (2, 'B'), (3, 'C');
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE TABLE Person(id INT, name VARCHAR);
+
+
+onlyif pg-wire-extended
+statement ok
+INSERT INTO Person VALUES (1, 'A'), (2, 'B'), (3, 'C');
+
+
+skipif pg-wire-extended
+statement ok
+CREATE TABLE School(id INT, name VARCHAR); INSERT INTO School VALUES (10, 'VU'), (11, 'UvA');
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE TABLE School(id INT, name VARCHAR);
+
+
+onlyif pg-wire-extended
+statement ok
+INSERT INTO School VALUES (10, 'VU'), (11, 'UvA');
+
+
+skipif pg-wire-extended
+statement ok
+CREATE TABLE knows(src INT, dst INT); INSERT INTO knows VALUES (1, 2), (2, 3);
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE TABLE knows(src INT, dst INT);
+
+
+onlyif pg-wire-extended
+statement ok
+INSERT INTO knows VALUES (1, 2), (2, 3);
+
+
+skipif pg-wire-extended
+statement ok
+CREATE TABLE studyAt(pid INT, sid INT); INSERT INTO studyAt VALUES (1, 10), (2, 10), (3, 11);
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE TABLE studyAt(pid INT, sid INT);
+
+
+onlyif pg-wire-extended
+statement ok
+INSERT INTO studyAt VALUES (1, 10), (2, 10), (3, 11);
+
+
+statement ok
+CREATE PROPERTY GRAPH pg
+VERTEX TABLES (Person KEY ("id") LABEL Person, School KEY ("id") LABEL School)
+EDGE TABLES (
+    knows KEY ("src") SOURCE KEY (src) REFERENCES Person (id) DESTINATION KEY (dst) REFERENCES Person (id) LABEL Knows,
+    studyAt KEY ("pid") SOURCE KEY (pid) REFERENCES Person (id) DESTINATION KEY (sid) REFERENCES School (id) LABEL StudyAt
+);
+
+
+statement error
+FROM GRAPH_TABLE (pg MATCH (a:Person)-[k:Knows]->(b:Person), (b:Person)-[s:StudyAt]->(sc:School) COLUMNS (a.name, b.name, sc.name)) ORDER BY 1;
+----
+db error: ERROR: multiple path patterns in one GRAPH_TABLE clause not supported
+
+
+statement error
+FROM GRAPH_TABLE (pg MATCH (a:Person)-[k:Knows]->(b:Person), (b)-[s:StudyAt]->(sc:School) COLUMNS (a.name, b.name, sc.name)) ORDER BY 1;
+----
+db error: ERROR: multiple path patterns in one GRAPH_TABLE clause not supported
+
+
+statement error
+FROM GRAPH_TABLE (pg MATCH (a)-[k:Knows]->(b), (b:Person)-[s:StudyAt]->(sc:School), (a:Person) COLUMNS (a.name, b.name, sc.name)) ORDER BY 1;
+----
+db error: ERROR: multiple path patterns in one GRAPH_TABLE clause not supported
+
+
+query
+FROM GRAPH_TABLE (pg MATCH (a:Person)-[k:Knows]->(b:Person)<-[k2:Knows]-(a) COLUMNS (a.name, b.name)) ORDER BY 1;
+----
+name	name
+A	B
+B	C
+
+
+statement error
+FROM GRAPH_TABLE (pg MATCH (a:Person)-[k:Knows]->(b:Person), (b)-[]->(sc:School) COLUMNS (b.name, sc.name)) ORDER BY 1;
+----
+db error: ERROR: multiple path patterns in one GRAPH_TABLE clause not supported
+
+
+statement error
+FROM GRAPH_TABLE (pg MATCH (a:Person)-[k:Knows]->(b:Person), (a:School) COLUMNS (a.name));
+----
+db error: ERROR: multiple path patterns in one GRAPH_TABLE clause not supported

@@ -1,0 +1,155 @@
+statement ok
+CREATE TABLE Person(id BIGINT PRIMARY KEY, name VARCHAR);
+
+
+statement ok
+INSERT INTO Person VALUES (1, 'Alice'), (2, 'Bob');
+
+
+statement ok
+CREATE TABLE knows(src BIGINT, dst BIGINT);
+
+
+statement ok
+INSERT INTO knows VALUES (1, 2), (2, 99);
+
+
+statement ok
+CREATE PROPERTY GRAPH g
+VERTEX TABLES (Person LABEL Person)
+EDGE TABLES (knows KEY ("src") SOURCE KEY (src) REFERENCES Person (id)
+                   DESTINATION KEY (dst) REFERENCES Person (id)
+                   LABEL knows);
+
+
+query
+FROM GRAPH_TABLE (g MATCH (a:Person)-[k:knows]->(b:Person) COLUMNS (a.id));
+----
+id
+1
+
+
+statement ok
+UPDATE knows SET dst = 1 WHERE dst = 99;
+
+
+statement ok
+INSERT INTO knows VALUES (99, 1);
+
+
+statement error
+CREATE PROPERTY GRAPH g
+VERTEX TABLES (Person LABEL Person)
+EDGE TABLES (knows KEY ("src") SOURCE KEY (src) REFERENCES Person (id)
+                   DESTINATION KEY (dst) REFERENCES Person (id)
+                   LABEL knows);
+----
+db error: ERROR: relation "g" already exists
+
+
+statement ok
+DELETE FROM knows WHERE src = 99;
+
+
+statement ok
+INSERT INTO knows VALUES (1, NULL), (NULL, 2);
+
+
+statement error
+CREATE PROPERTY GRAPH g
+VERTEX TABLES (Person LABEL Person)
+EDGE TABLES (knows KEY ("src") SOURCE KEY (src) REFERENCES Person (id)
+                   DESTINATION KEY (dst) REFERENCES Person (id)
+                   LABEL knows);
+----
+db error: ERROR: relation "g" already exists
+
+
+query
+FROM GRAPH_TABLE (g MATCH (a:Person)-[k:knows]->(b:Person) COLUMNS (a.id AS a, b.id AS b)) ORDER BY ALL;
+----
+a	b
+1	2
+2	1
+
+
+statement ok
+CREATE TABLE Flight(carrier VARCHAR, number INTEGER, PRIMARY KEY (carrier, number));
+
+
+statement ok
+INSERT INTO Flight VALUES ('KL', 1), ('LH', 1);
+
+
+statement ok
+CREATE TABLE books(personId BIGINT, carrier VARCHAR, number INTEGER);
+
+
+statement ok
+INSERT INTO books VALUES (1, 'KL', 1), (2, 'KL', 2);
+
+
+statement ok
+CREATE PROPERTY GRAPH flights
+VERTEX TABLES (Person LABEL Person, Flight LABEL Flight)
+EDGE TABLES (books KEY ("personid") SOURCE KEY (personId) REFERENCES Person (id)
+                   DESTINATION KEY (carrier, number) REFERENCES Flight (carrier, number)
+                   LABEL books);
+
+
+statement ok
+DELETE FROM books WHERE number = 2;
+
+
+statement error
+CREATE PROPERTY GRAPH flights
+VERTEX TABLES (Person LABEL Person, Flight LABEL Flight)
+EDGE TABLES (books KEY ("personid") SOURCE KEY (personId) REFERENCES Person (id)
+                   DESTINATION KEY (carrier, number) REFERENCES Flight (carrier, number)
+                   LABEL books);
+----
+db error: ERROR: relation "flights" already exists
+
+
+statement ok
+INSERT INTO books VALUES (1, 'XX', 9);
+
+
+statement error
+CREATE PROPERTY GRAPH IF NOT EXISTS flights
+VERTEX TABLES (Person LABEL Person, Flight LABEL Flight)
+EDGE TABLES (books KEY ("personid") SOURCE KEY (personId) REFERENCES Person (id)
+                   DESTINATION KEY (carrier, number) REFERENCES Flight (carrier, number)
+                   LABEL books);
+----
+db error: ERROR: syntax error at or near "NOT"
+
+
+skipif pg-wire-extended
+statement ok
+DROP PROPERTY GRAPH IF EXISTS flights; CREATE PROPERTY GRAPH flights
+VERTEX TABLES (Person LABEL Person, Flight LABEL Flight)
+EDGE TABLES (books KEY ("personid") SOURCE KEY (personId) REFERENCES Person (id)
+                   DESTINATION KEY (carrier, number) REFERENCES Flight (carrier, number)
+                   LABEL books);
+
+
+onlyif pg-wire-extended
+statement ok
+DROP PROPERTY GRAPH IF EXISTS flights;
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE PROPERTY GRAPH flights
+VERTEX TABLES (Person LABEL Person, Flight LABEL Flight)
+EDGE TABLES (books KEY ("personid") SOURCE KEY (personId) REFERENCES Person (id)
+                   DESTINATION KEY (carrier, number) REFERENCES Flight (carrier, number)
+                   LABEL books);
+
+
+query
+SELECT count(*) FROM GRAPH_TABLE (flights MATCH (p:Person)-[b:books]->(f:Flight) COLUMNS (p.id));
+----
+count
+1

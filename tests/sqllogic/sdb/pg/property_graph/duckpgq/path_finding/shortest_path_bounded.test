@@ -1,0 +1,292 @@
+skipif pg-wire-extended
+statement ok
+CREATE TABLE Student(id BIGINT, name VARCHAR); INSERT INTO Student VALUES (0, 'Daniel'), (1, 'Tavneet'), (2, 'Gabor'), (3, 'Peter'), (4, 'David');
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE TABLE Student(id BIGINT, name VARCHAR);
+
+
+onlyif pg-wire-extended
+statement ok
+INSERT INTO Student VALUES (0, 'Daniel'), (1, 'Tavneet'), (2, 'Gabor'), (3, 'Peter'), (4, 'David');
+
+
+skipif pg-wire-extended
+statement ok
+CREATE TABLE know(src BIGINT, dst BIGINT, createDate BIGINT); INSERT INTO know VALUES (0,1, 10), (0,2, 11), (0,3, 12), (3,0, 13), (1,2, 14), (1,3, 15), (2,3, 16), (4,3, 17);
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE TABLE know(src BIGINT, dst BIGINT, createDate BIGINT);
+
+
+onlyif pg-wire-extended
+statement ok
+INSERT INTO know VALUES (0,1, 10), (0,2, 11), (0,3, 12), (3,0, 13), (1,2, 14), (1,3, 15), (2,3, 16), (4,3, 17);
+
+
+statement ok
+CREATE PROPERTY GRAPH pg
+VERTEX TABLES (
+    Student KEY ("id") LABEL Person PROPERTIES ( id, name )
+    )
+EDGE TABLES (
+    know KEY ("src")    SOURCE KEY ( src ) REFERENCES Student ( id )
+            DESTINATION KEY ( dst ) REFERENCES Student ( id )
+            LABEL Knows
+    );
+
+
+statement error
+FROM GRAPH_TABLE (pg
+    MATCH
+    p = ANY SHORTEST (a:Person WHERE a.name = 'Daniel')-[k:knows]->{1,3}(b:Person)
+    COLUMNS (path_length(p), element_id(p), a.name AS name, b.name AS b_name)
+    ) study
+    ORDER BY name, b_name;
+----
+db error: ERROR: syntax error at or near "p"
+
+
+statement error
+FROM GRAPH_TABLE (pg
+    MATCH
+    p = ANY SHORTEST (a:Person WHERE a.name = 'Daniel')-[k:knows]->{2,3}(b:Person)
+    COLUMNS (path_length(p), element_id(p), a.name AS name, b.name AS b_name)
+    ) study
+    ORDER BY name, b_name;
+----
+db error: ERROR: syntax error at or near "p"
+
+
+statement error
+FROM GRAPH_TABLE (pg
+    MATCH
+    (a:Person WHERE a.name = 'Daniel')-[k:knows]->{2,3}(b:Person)
+    COLUMNS (b.name AS b_name)
+    ) study
+    ORDER BY b_name;
+----
+db error: ERROR: element pattern quantifier is not supported
+
+
+statement error
+FROM GRAPH_TABLE (pg
+    MATCH
+    p = ANY SHORTEST (a:Person WHERE a.name = 'Daniel')-[k:knows]->{3,3}(b:Person)
+    COLUMNS (path_length(p), element_id(p), a.name AS name, b.name AS b_name)
+    ) study
+    ORDER BY name, b_name;
+----
+db error: ERROR: syntax error at or near "p"
+
+
+statement error
+FROM GRAPH_TABLE (pg
+    MATCH
+    p = ANY SHORTEST (a:Person WHERE a.name = 'David')-[k:knows]->+(b:Person)
+    COLUMNS (path_length(p), element_id(p), a.name AS name, b.name AS b_name)
+    ) study
+    ORDER BY name, b_name;
+----
+db error: ERROR: syntax error at or near "p"
+
+
+statement error
+FROM GRAPH_TABLE (pg
+    MATCH
+    p = ANY SHORTEST (a:Person WHERE a.name = 'David')-[k:knows]->{2,2}(b:Person)
+    COLUMNS (path_length(p), element_id(p), a.name AS name, b.name AS b_name)
+    ) study
+    ORDER BY name, b_name;
+----
+db error: ERROR: syntax error at or near "p"
+
+
+statement error
+WITH cte1 AS (
+    SELECT CREATE_CSR_EDGE(
+            0,
+            (SELECT count(a.id) FROM Student a),
+            CAST (
+                (SELECT sum(CREATE_CSR_VERTEX(
+                            0,
+                            (SELECT count(a.id) FROM Student a),
+                            sub.dense_id,
+                            sub.cnt)
+                            )
+                FROM (
+                    SELECT a.rowid as dense_id, count(k.src) as cnt
+                    FROM Student a
+                    LEFT JOIN know k ON k.src = a.id
+                    GROUP BY a.rowid) sub
+                )
+            AS BIGINT),
+            (select count() FROM know k JOIN student a on a.id = k.src JOIN student c on c.id = k.dst),
+            a.rowid,
+            c.rowid,
+            k.rowid) as temp
+    FROM know k
+    JOIN student a on a.id = k.src
+    JOIN student c on c.id = k.dst
+)
+SELECT shortestpathbounded(0, (select count(*) from student), a.rowid, b.rowid, 1 + __x.temp, 2) AS path
+FROM student a, student b, (select count(cte1.temp) * 0 as temp from cte1) __x
+WHERE a.id = 4 AND b.id IN (0, 4)
+ORDER BY b.id;
+----
+db error: ERROR: Scalar Function with name create_csr_edge does not exist!
+Did you mean "create_sort_key"?
+
+
+statement error
+WITH cte1 AS (
+    SELECT CREATE_CSR_EDGE(
+            0,
+            (SELECT count(a.id) FROM Student a),
+            CAST (
+                (SELECT sum(CREATE_CSR_VERTEX(
+                            0,
+                            (SELECT count(a.id) FROM Student a),
+                            sub.dense_id,
+                            sub.cnt)
+                            )
+                FROM (
+                    SELECT a.rowid as dense_id, count(k.src) as cnt
+                    FROM Student a
+                    LEFT JOIN know k ON k.src = a.id
+                    GROUP BY a.rowid) sub
+                )
+            AS BIGINT),
+            (select count() FROM know k JOIN student a on a.id = k.src JOIN student c on c.id = k.dst),
+            a.rowid,
+            c.rowid,
+            k.rowid) as temp
+    FROM know k
+    JOIN student a on a.id = k.src
+    JOIN student c on c.id = k.dst
+)
+SELECT x.i,
+    shortestpathbounded(0, (select count(*) from student), x.s, x.d, x.lo + __x.temp, x.up),
+    iterativelengthbounded(0, (select count(*) from student), x.s, x.d, x.lo + __x.temp, x.up),
+    iterativelengthbounded(0, (select count(*) from student), x.s, x.d, x.lo + __x.temp, x.up) IS NULL
+FROM (VALUES (1, NULL, 0, 1, 2), (2, 4, NULL, 1, 2), (3, 4, 0, NULL, 2), (4, 4, 0, 1, NULL), (5, -1, 0, 1, 2),
+             (6, 4, 5, 1, 2), (7, 4, 0, 3, 2), (8, 4, 0, 1, 2)) x(i, s, d, lo, up),
+     (select count(cte1.temp) * 0 as temp from cte1) __x
+ORDER BY x.i;
+----
+db error: ERROR: Scalar Function with name create_csr_edge does not exist!
+Did you mean "create_sort_key"?
+
+
+statement ok
+INSERT INTO Student VALUES (5, 'Eve');
+
+
+statement error
+FROM GRAPH_TABLE (pg
+    MATCH
+    p = ANY SHORTEST (a:Person WHERE a.name = 'Eve')-[k:knows]->{1,3}(b:Person)
+    COLUMNS (a.name AS name, b.name AS b_name)
+    ) study;
+----
+db error: ERROR: syntax error at or near "p"
+
+
+statement error
+FROM GRAPH_TABLE (pg
+    MATCH
+    (a:Person WHERE a.name = 'Eve')-[k:knows]->{2,3}(b:Person)
+    COLUMNS (b.name AS b_name)
+    ) study;
+----
+db error: ERROR: element pattern quantifier is not supported
+
+
+statement ok
+CREATE TABLE ring_v AS SELECT range AS id FROM range(100);
+
+
+statement ok
+CREATE TABLE ring_e AS SELECT range AS src, (range + 1) % 100 AS dst FROM range(100) UNION ALL SELECT range, (range + 2) % 100 FROM range(100);
+
+
+statement ok
+CREATE PROPERTY GRAPH ring VERTEX TABLES (ring_v KEY ("id") LABEL RV)
+    EDGE TABLES (ring_e KEY ("src") SOURCE KEY (src) REFERENCES ring_v (id) DESTINATION KEY (dst) REFERENCES ring_v (id) LABEL RE);
+
+
+statement error
+SELECT count(*), sum(l), count(*) FILTER (WHERE l != greatest(2, ceil(((b - a + 100) % 100) / 2)))
+FROM GRAPH_TABLE (ring
+    MATCH p = ANY SHORTEST (x:RV)-[k:RE]->{2,5}(y:RV)
+    COLUMNS (x.id AS a, y.id AS b, path_length(p) AS l));
+----
+db error: ERROR: syntax error at or near "p"
+
+
+statement error
+SELECT count(*), count(*) FILTER (WHERE (b - a + 100) % 100 NOT BETWEEN 2 AND 10)
+FROM GRAPH_TABLE (ring
+    MATCH (x:RV)-[k:RE]->{2,5}(y:RV)
+    COLUMNS (x.id AS a, y.id AS b));
+----
+db error: ERROR: element pattern quantifier is not supported
+
+
+statement ok
+CREATE TABLE n(id BIGINT);
+
+
+statement ok
+INSERT INTO n VALUES (0), (1), (2), (3);
+
+
+statement ok
+CREATE TABLE m(src BIGINT, dst BIGINT);
+
+
+statement ok
+INSERT INTO m VALUES (0, 1), (0, 1), (1, 1), (1, 2), (2, 3);
+
+
+statement ok
+CREATE PROPERTY GRAPH g2 VERTEX TABLES (n KEY ("id") LABEL N)
+    EDGE TABLES (m KEY ("src") SOURCE KEY (src) REFERENCES n (id) DESTINATION KEY (dst) REFERENCES n (id) LABEL M);
+
+
+statement error
+FROM GRAPH_TABLE (g2
+    MATCH p = ANY SHORTEST (a:N WHERE a.id = 0)-[k:M]->{3,}(b:N)
+    COLUMNS (b.id AS b, path_length(p) AS l, element_id(p) AS path))
+ORDER BY b;
+----
+db error: ERROR: syntax error at or near "p"
+
+
+statement error
+FROM GRAPH_TABLE (g2
+    MATCH ANY SHORTEST (a:N)-[k:M]->{2,}(b:N)
+    COLUMNS (a.id AS a, b.id AS b));
+----
+db error: ERROR: syntax error at or near "ANY"
+
+
+statement error
+FROM GRAPH_TABLE (g2
+    MATCH p = ANY SHORTEST (a:N WHERE a.id = 3)-[k:M]-{2,3}(b:N)
+    COLUMNS (b.id AS b, path_length(p) AS l, a.id AS a))
+ORDER BY b;
+----
+db error: ERROR: syntax error at or near "p"
+
+
+statement error
+FROM GRAPH_TABLE (g2
+    MATCH (a:N)-[k:M]-{2,2}(b:N)
+    COLUMNS (a.id AS a, b.id AS b));
+----
+db error: ERROR: element pattern quantifier is not supported

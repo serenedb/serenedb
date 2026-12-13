@@ -2100,9 +2100,7 @@ BindInfo PgWireSession<Kind>::ParseBindVars(std::string_view cursor,
     bool decoded = false;
     std::exception_ptr error;
     dctx.failure = {};
-    if ((format == sdb::pg::VarFormat::Text ||
-         (sdb::pg::ReceivesText(type) && !IsDeclaredNumeric(stmt, i))) &&
-        !duckdb::CopyValidText(field)) {
+    if (format == sdb::pg::VarFormat::Text && !duckdb::CopyValidText(field)) {
       error = sdb::pg::InvalidUtf8Error(field);
     } else {
       decoded = sdb::pg::TryDecodeInput(

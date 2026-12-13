@@ -185,8 +185,8 @@ struct BoolBin {
 template<typename Bin>
 struct ValidTextBin {
   template<typename Sink>
-  static bool Decode(DeserializeContext& context, std::string_view data,
-                     Sink& sink) {
+  IRS_FORCE_INLINE static bool Decode(DeserializeContext& context,
+                                      std::string_view data, Sink& sink) {
     if (!duckdb::CopyValidText(data)) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
                       ERR_MSG(duckdb::CopyInvalidUtf8(data)));
@@ -194,10 +194,6 @@ struct ValidTextBin {
     return Bin::Decode(context, data, sink);
   }
 };
-
-template<typename Bin, typename Sink>
-using TextBin =
-  std::conditional_t<std::is_same_v<Sink, VectorSink>, ValidTextBin<Bin>, Bin>;
 
 struct VarcharBin {
   template<typename Sink>
@@ -2471,13 +2467,12 @@ DeserializationFunction<Sink> GetDeserialization(
         return SelectDecoder<CharBin, CharText, Sink>(binary);
       }
       if (IsXml(type)) {
-        return SelectDecoder<TextBin<XmlIn, Sink>, XmlIn, Sink>(binary);
+        return SelectDecoder<ValidTextBin<XmlIn>, XmlIn, Sink>(binary);
       }
       if (type.IsJSONType()) {
-        return SelectDecoder<TextBin<JsonBin, Sink>, JsonText, Sink>(binary);
+        return SelectDecoder<ValidTextBin<JsonBin>, JsonText, Sink>(binary);
       }
-      return SelectDecoder<TextBin<VarcharBin, Sink>, VarcharText, Sink>(
-        binary);
+      return SelectDecoder<ValidTextBin<VarcharBin>, VarcharText, Sink>(binary);
     case BLOB:
       return SelectDecoder<BlobBin, BlobText, Sink>(binary);
     case DATE:
@@ -2759,10 +2754,6 @@ duckdb::LogicalType ShapeType(const NumericShape& shape,
 }
 
 }  // namespace
-
-bool ReceivesText(const duckdb::LogicalType& type) {
-  return type.id() == duckdb::LogicalTypeId::VARCHAR && !IsChar(type);
-}
 
 bool DeclaredNumericType(std::string_view data, VarFormat format, bool array,
                          duckdb::LogicalType& type) {

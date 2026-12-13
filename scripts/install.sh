@@ -241,7 +241,6 @@ print_next_steps() {
 	echo "========================================"
 	echo
 	echo "Start the server:"
-	echo "  mkdir -p serenedb-data && chmod 700 serenedb-data"
 	echo "  ${BIN}"
 	echo
 	echo "Connect to it (in another terminal):"

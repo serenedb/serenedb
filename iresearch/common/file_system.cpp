@@ -619,8 +619,10 @@ bool FileSystem::CreateDirectoryExtended(const string &directory, const CreateDi
 
 		bool target_created = false;
 		for (auto riter = directories.rbegin(); riter != directories.rend(); ++riter) {
-			auto created = CreateDirectoryExtended(*riter, {CreateDirectoryMode::SINGLE, options.sync}, opener);
-			if (*riter == directories.front()) {
+			const bool target = *riter == directories.front();
+			auto created = CreateDirectoryExtended(
+			    *riter, {CreateDirectoryMode::SINGLE, options.sync, target && options.owner_only}, opener);
+			if (target) {
 				target_created = created;
 			}
 		}

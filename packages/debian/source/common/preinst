@@ -9,7 +9,5 @@ getent passwd serenedb >/dev/null || useradd -r -g serenedb -d /var/lib/serenedb
 for dir in /var/lib/serenedb /var/log/serenedb; do
 	if [ ! -e "$dir" ]; then
 		install -o serenedb -g serenedb -m 700 -d "$dir"
-	elif [ "$(stat -c %a "$dir")" = 755 ]; then
-		chmod 700 "$dir"
 	fi
 done

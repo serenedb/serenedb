@@ -182,7 +182,8 @@ void Storage::Lock(const catalog::ServerDirectory& layout) {
     bool created = false;
     try {
       created = fs.CreateDirectoryExtended(
-        path, {.mode = duckdb::CreateDirectoryMode::RECURSIVE});
+        path,
+        {.mode = duckdb::CreateDirectoryMode::RECURSIVE, .owner_only = true});
     } catch (const std::exception& e) {
       SDB_FATAL(GENERAL, "Unable to create directory '", path,
                 "': ", duckdb::ErrorData{e}.RawMessage());

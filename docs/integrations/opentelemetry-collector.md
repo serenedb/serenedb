@@ -18,7 +18,6 @@ SereneDB receives OTLP over HTTP only, so the collector's gRPC exporter cannot s
 Start SereneDB with an HTTP listener that serves the `otel` API:
 
 ```bash
-mkdir -p data && chmod 700 data
 serened ./data --listen 'postgres://0.0.0.0:7890,http://0.0.0.0:4318?api=otel'
 ```
 

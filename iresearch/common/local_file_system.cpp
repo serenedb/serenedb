@@ -784,7 +784,7 @@ bool LocalFileSystem::CreateDirectoryExtended(const string &directory, const Cre
 	}
 	ApplyLocalFileSystemDelay(opener);
 	auto normalized_dir = ExpandPath(directory, opener);
-	if (mkdir(normalized_dir.c_str(), 0755) == 0) {
+	if (mkdir(normalized_dir.c_str(), options.owner_only ? 0700 : 0755) == 0) {
 		if (options.sync) {
 			SyncDirectory(Path::FromString(normalized_dir).Parent().ToString(), opener);
 		}

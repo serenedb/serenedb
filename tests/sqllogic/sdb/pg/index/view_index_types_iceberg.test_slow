@@ -112,7 +112,7 @@ REINDEX INDEX vty_idx;
 
 
 query
-SELECT action FROM sdb_last_reindex WHERE index_id = 'vty_idx'::regclass;
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vty_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action
 delta

@@ -172,6 +172,7 @@ sdb_logs
 sdb_memory
 sdb_optimizers
 sdb_prepared_statements
+sdb_reindex_runs
 sdb_schemas
 sdb_secret_type_parameters
 sdb_secret_types

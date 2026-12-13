@@ -73,6 +73,39 @@ note
 
 
 connection c_evcr_att user=evcr_att password=evcr_pw
+statement ok
+CREATE TABLE evcr_att.ledger (mine INT);
+
+
+connection c_evcr_att user=evcr_att password=evcr_pw
+statement ok
+SET search_path = evcr_att;
+
+
+connection c_evcr_att user=evcr_att password=evcr_pw
+statement ok
+CREATE TEMP VIEW evcr_tv AS SELECT * FROM ledger;
+
+
+connection c_evcr_att user=evcr_att password=evcr_pw
+statement ok
+SET search_path = evcr_secret;
+
+
+connection c_evcr_att user=evcr_att password=evcr_pw
+query
+SELECT count(*) AS leaked FROM information_schema.columns WHERE table_name = 'evcr_tv' AND column_name IN ('acct', 'balance', 'pin');
+----
+leaked
+0
+
+
+connection c_evcr_att user=evcr_att password=evcr_pw
+statement ok
+DROP VIEW evcr_tv;
+
+
+connection c_evcr_att user=evcr_att password=evcr_pw
 statement error
 CREATE VIEW evcr_att.deferred WITH (defer_binding = true) AS SELECT * FROM evcr_secret.ledger;
 ----

@@ -61,7 +61,7 @@ REINDEX INDEX virr_idx;
 
 connection after_crash
 query
-SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_last_reindex WHERE index_id = 'virr_idx'::regclass;
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'virr_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 up_to_date	0	0	0	0
@@ -77,7 +77,7 @@ REINDEX INDEX virr_idx;
 
 connection after_crash
 query
-SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_last_reindex WHERE index_id = 'virr_idx'::regclass;
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'virr_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	1	0	0	0

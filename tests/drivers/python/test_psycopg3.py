@@ -604,6 +604,7 @@ def test_job_error_sqlstates():
     try:
         with c.cursor() as cur:
             cases = [
+                (f'EXECUTE JOB "{job}_missing"', "42P01"),
                 (f'CREATE JOB "{job}" EVERY 1 HOUR OFFSET 2 HOURS AS SELECT 1', "22023"),
             ]
             for sql, code in cases:
@@ -1329,7 +1330,8 @@ def test_reindex_forwards_the_notices_of_its_scan(tmp_path):
             cur.execute(f'REINDEX INDEX "{name}_idx"')
             cur.execute(
                 "SELECT action, files_added, files_changed, files_removed, files_rescanned "
-                f"FROM sdb_last_reindex WHERE index_id = '{name}_idx'::regclass")
+                "FROM sdb_reindex_runs() WHERE database_name = current_database() "
+                f"AND index_name = '{name}_idx' ORDER BY finish_time DESC LIMIT 1")
             assert cur.fetchall() == [("rebuild", 0, 0, 0, 0)]
         assert len(notices) == 1, notices
         assert "row order is not guaranteed" in notices[0], notices

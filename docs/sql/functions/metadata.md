@@ -70,6 +70,7 @@ The following metadata functions are available:
 | [`sdb_optimizers()`](#sdb_optimizers) | Available optimization rules |
 | [`sdb_prepared_statements()`](#sdb_prepared_statements) | Prepared statements in the current connection |
 | [`sdb_profiling_settings()`](#sdb_profiling_settings) | Current profiling-related settings |
+| [`sdb_reindex_runs()`](#sdb_reindex_runs) | Most recent passes over indexes on views |
 | [`sdb_schemas()`](#sdb_schemas) | Schemas |
 | [`sdb_secret_type_parameters()`](#sdb_secret_type_parameters) | Parameters of each secret type |
 | [`sdb_secret_types()`](#sdb_secret_types) | Supported secret types |
@@ -397,6 +398,24 @@ The `sdb_profiling_settings()` macro returns the current profiling-related setti
 | `name`        | The name of the profiling setting. | `VARCHAR` |
 | `value`       | The current value of the setting.  | `VARCHAR` |
 | `description` | A description of the setting.      | `VARCHAR` |
+
+## `sdb_reindex_runs`
+
+The `sdb_reindex_runs()` function returns the most recent passes over [indexes on views](../indexes/inverted/views.md), in the order they finished: up to [`sdb_reindex_history_size`](../../reference/settings.md#logging-metrics-and-profiling) passes for all indexes together, 1024 by default. The passes are kept in memory, so a restart empties the list.
+
+| Column            | Description                                                                          | Type          |
+| :---------------- | :----------------------------------------------------------------------------------- | :------------ |
+| `database_name`   | The name of the database that contains the index.                                    | `VARCHAR`     |
+| `schema_name`     | The SQL name of the schema that contains the index.                                  | `VARCHAR`     |
+| `index_name`      | The SQL name of the index.                                                           | `VARCHAR`     |
+| `trigger`         | `manual` for `REINDEX`, `job` for a pass the index's reindex job runs.               | `VARCHAR`     |
+| `start_time`      | When the pass started.                                                               | `TIMESTAMPTZ` |
+| `finish_time`     | When the pass finished.                                                              | `TIMESTAMPTZ` |
+| `action`          | `rebuild`, `delta` or `up_to_date`.                                                  | `VARCHAR`     |
+| `files_added`     | The source files the pass found added.                                               | `BIGINT`      |
+| `files_changed`   | The source files the pass found changed.                                             | `BIGINT`      |
+| `files_removed`   | The source files the pass found removed.                                             | `BIGINT`      |
+| `files_rescanned` | The changed files the pass read again.                                               | `BIGINT`      |
 
 ## `sdb_schemas`
 

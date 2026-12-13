@@ -42,7 +42,6 @@ constexpr SystemTable* kSystemTables[] = {
   &gPgType,
   &gSdbContributors,
   &gSdbFlags,
-  &gSdbLastReindex,
   &gSdbLicenses,
   &gSdbMetrics,
   &gSdbProgress,

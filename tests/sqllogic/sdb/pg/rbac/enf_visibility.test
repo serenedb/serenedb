@@ -114,6 +114,13 @@ db error: ERROR: Table with name evis_vault does not exist!<slt:ignore>
 
 
 connection c_ved user=evis_vedernikoff password=evis_pw
+query
+SELECT column_name FROM information_schema.columns WHERE table_name = 'evis_vault';
+----
+column_name
+
+
+connection c_ved user=evis_vedernikoff password=evis_pw
 statement error
 SHOW sdb_fault;
 ----

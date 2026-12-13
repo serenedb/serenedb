@@ -103,6 +103,12 @@ count
 1
 
 
+statement error
+CREATE VIEW jr_kostya_run WITH (security_invoker=true) AS SELECT * FROM execute_job('jr_kostya_job');
+----
+db error: ERROR: Table Function with name execute_job does not exist!<slt:ignore>
+
+
 statement ok
 RESET ROLE;
 

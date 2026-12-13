@@ -132,16 +132,6 @@ auto StoreLayout::ClaimReindex(duckdb::ClientContext& context) -> ReindexClaim {
   return ReindexClaim{&Self()};
 }
 
-void StoreLayout::RecordReindexPass(ReindexPass pass) {
-  absl::MutexLock lock{&_reindex_pass_mutex};
-  _reindex_pass = std::move(pass);
-}
-
-auto StoreLayout::LastReindexPass() const -> std::optional<ReindexPass> {
-  absl::ReaderMutexLock lock{&_reindex_pass_mutex};
-  return _reindex_pass;
-}
-
 void StoreLayout::ReindexReleaser::operator()(Store* store) const noexcept {
   SDB_ASSERT(store);
   if (static_cast<StoreLayout*>(store)->_reindex_state.fetch_and(

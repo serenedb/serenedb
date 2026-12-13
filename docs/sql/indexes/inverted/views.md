@@ -178,7 +178,7 @@ Two caveats:
 - If an Iceberg table's indexed snapshot has left the table's history (rollback, snapshot expiration), the pass falls back to a full rebuild — no sequence comparison can see deletes that were undone.
 - An index that cannot re-derive row identity takes the rebuild road regardless of source: one built `WITH (store_pk = 'none')`, or over a view whose body caps rows with `LIMIT`.
 
-The system table `sdb_last_reindex` shows what the last pass of each index on a view did, manual or automatic. `action` is `rebuild`, `delta` or `up_to_date`; `files_added`, `files_changed` and `files_removed` count the source files the pass found added, changed and removed, and `files_rescanned` how many of the changed files it read again. An index that has had no pass since the server started has no row. A second `REINDEX` right after the first finds nothing to do:
+`sdb_reindex_runs()` returns the most recent passes over indexes on views, in the order they finished: up to [`sdb_reindex_history_size`](../../../reference/settings.md#logging-metrics-and-profiling) of them for all indexes together, 1024 by default. `trigger` is `manual` for `REINDEX` and `job` for a pass the index's reindex job runs. `action` is `rebuild`, `delta` or `up_to_date`; `files_added`, `files_changed` and `files_removed` count the source files the pass found added, changed and removed, and `files_rescanned` how many of the changed files it read again. The passes are kept in memory, so a restart empties the list. A second `REINDEX` right after the first finds nothing to do:
 
 <SqlLogicTest id="sql/indexes/inverted/views/reindex_up_to_date" />
 

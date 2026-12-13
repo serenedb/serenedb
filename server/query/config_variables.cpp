@@ -71,6 +71,7 @@
 #include "query/config.h"
 #include "query/config_variable_names.h"
 #include "search/engine.h"
+#include "utils/run_history.h"
 
 namespace sdb {
 namespace {
@@ -1211,9 +1212,21 @@ constexpr std::pair<std::string_view, VariableDescription>
         "Number of recent job runs, across all jobs, that sdb_job_runs() "
         "returns; the oldest run is dropped first. 0 keeps none. Default "
         "1024. Server-global.",
-        [] {
-          return duckdb::Value::UBIGINT(JobScheduler::kDefaultHistorySize);
-        },
+        [] { return duckdb::Value::UBIGINT(utils::kDefaultRunHistorySize); },
+        nullptr,
+        nullptr,
+        duckdb::SetScope::GLOBAL,
+      },
+    },
+    {
+      "sdb_reindex_history_size",
+      {
+        kSuperuserSetting,
+        LogicalTypeId::UBIGINT,
+        "Number of recent REINDEX passes, across all indexes, that "
+        "sdb_reindex_runs() returns; the oldest pass is dropped first. 0 keeps "
+        "none. Default 1024. Server-global.",
+        [] { return duckdb::Value::UBIGINT(utils::kDefaultRunHistorySize); },
         nullptr,
         nullptr,
         duckdb::SetScope::GLOBAL,

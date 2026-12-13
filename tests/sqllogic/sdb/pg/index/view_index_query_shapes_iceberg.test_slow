@@ -134,7 +134,7 @@ REINDEX INDEX vqs_idx;
 
 
 query
-SELECT action, files_added, files_changed FROM sdb_last_reindex WHERE index_id = 'vqs_idx'::regclass;
+SELECT action, files_added, files_changed FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vqs_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed
 delta	1	1

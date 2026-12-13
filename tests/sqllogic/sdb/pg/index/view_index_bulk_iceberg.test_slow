@@ -93,7 +93,7 @@ REINDEX INDEX vbk_idx;
 
 
 query
-SELECT action, files_added, files_changed FROM sdb_last_reindex WHERE index_id = 'vbk_idx'::regclass;
+SELECT action, files_added, files_changed FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vbk_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed
 delta	0	1
@@ -139,7 +139,7 @@ REINDEX INDEX vbk_idx;
 
 
 query
-SELECT action FROM sdb_last_reindex WHERE index_id = 'vbk_idx'::regclass;
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vbk_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action
 delta
@@ -183,7 +183,7 @@ REINDEX INDEX vbk_idx;
 
 
 query
-SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_last_reindex WHERE index_id = 'vbk_idx'::regclass;
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vbk_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 up_to_date	0	0	0	0

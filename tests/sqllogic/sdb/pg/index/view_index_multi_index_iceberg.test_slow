@@ -78,7 +78,7 @@ REINDEX INDEX vmi_idx_body;
 
 
 query
-SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_last_reindex WHERE index_id = 'vmi_idx_body'::regclass;
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vmi_idx_body' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	1	0	0	0
@@ -93,7 +93,7 @@ REINDEX INDEX vmi_idx_title;
 
 
 query
-SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_last_reindex WHERE index_id = 'vmi_idx_title'::regclass;
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vmi_idx_title' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	1	0	0	0
@@ -109,7 +109,7 @@ REINDEX INDEX vmi_idx_u;
 
 
 query
-SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_last_reindex WHERE index_id = 'vmi_idx_u'::regclass;
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vmi_idx_u' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 up_to_date	0	0	0	0
@@ -133,7 +133,7 @@ REINDEX INDEX vmi_idx_body;
 
 
 query
-SELECT action, files_changed FROM sdb_last_reindex WHERE index_id = 'vmi_idx_body'::regclass;
+SELECT action, files_changed FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vmi_idx_body' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_changed
 delta	1
@@ -161,7 +161,7 @@ REINDEX INDEX vmi_idx_title;
 
 
 query
-SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_last_reindex WHERE index_id = 'vmi_idx_title'::regclass;
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vmi_idx_title' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 up_to_date	0	0	0	0
@@ -174,7 +174,7 @@ REINDEX INDEX vmi_idx_u;
 
 
 query
-SELECT action, files_changed FROM sdb_last_reindex WHERE index_id = 'vmi_idx_u'::regclass;
+SELECT action, files_changed FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vmi_idx_u' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_changed
 delta	1
@@ -190,7 +190,7 @@ REINDEX INDEX vmi_idx_body;
 
 
 query
-SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_last_reindex WHERE index_id = 'vmi_idx_body'::regclass;
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vmi_idx_body' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 up_to_date	0	0	0	0

@@ -40,7 +40,7 @@ REINDEX INDEX vrm_call_idx;
 
 
 query
-SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_last_reindex WHERE index_id = 'vrm_call_idx'::regclass;
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vrm_call_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	1	0	0	0
@@ -89,7 +89,7 @@ REINDEX INDEX vrm_call_idx;
 
 
 query
-SELECT action, files_added, files_changed FROM sdb_last_reindex WHERE index_id = 'vrm_call_idx'::regclass;
+SELECT action, files_added, files_changed FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vrm_call_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed
 delta	0	1
@@ -129,7 +129,7 @@ REINDEX INDEX vrm_call_idx;
 
 
 query
-SELECT action FROM sdb_last_reindex WHERE index_id = 'vrm_call_idx'::regclass;
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vrm_call_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action
 delta
@@ -174,7 +174,7 @@ REINDEX INDEX vrm_call_idx;
 
 
 query
-SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_last_reindex WHERE index_id = 'vrm_call_idx'::regclass;
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vrm_call_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 up_to_date	0	0	0	0
@@ -184,7 +184,7 @@ REINDEX INDEX vrm_kw_idx;
 
 
 query
-SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_last_reindex WHERE index_id = 'vrm_kw_idx'::regclass;
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vrm_kw_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 up_to_date	0	0	0	0
@@ -194,7 +194,7 @@ REINDEX INDEX vrm_loop_idx;
 
 
 query ok retry 200 backoff 500ms
-SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_last_reindex WHERE index_id = 'vrm_loop_idx'::regclass;
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vrm_loop_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 up_to_date	0	0	0	0

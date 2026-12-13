@@ -61,7 +61,6 @@ inline constexpr duckdb::idx_t kSdbLicensesTable = kMinSystem + 404;
 inline constexpr duckdb::idx_t kSdbContributorsTable = kMinSystem + 405;
 inline constexpr duckdb::idx_t kPgStatProgressCreateTableAsRule =
   kMinSystem + 406;
-inline constexpr duckdb::idx_t kSdbLastReindexTable = kMinSystem + 407;
 
 struct SystemObject {
   duckdb::idx_t oid;

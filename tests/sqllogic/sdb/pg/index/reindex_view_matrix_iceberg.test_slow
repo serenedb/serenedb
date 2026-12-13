@@ -72,7 +72,7 @@ REINDEX INDEX mx2_idx;
 
 
 query
-SELECT action FROM sdb_last_reindex WHERE index_id = 'mx2_idx'::regclass;
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'mx2_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action
 up_to_date
@@ -91,7 +91,7 @@ REINDEX INDEX mx2_idx;
 
 
 query
-SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_last_reindex WHERE index_id = 'mx2_idx'::regclass;
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'mx2_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	2	1	0	0
@@ -125,7 +125,7 @@ REINDEX INDEX mx2_idx;
 
 
 query
-SELECT action FROM sdb_last_reindex WHERE index_id = 'mx2_idx'::regclass;
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'mx2_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action
 up_to_date
@@ -141,7 +141,7 @@ REINDEX INDEX mx2_idx;
 
 
 query
-SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_last_reindex WHERE index_id = 'mx2_idx'::regclass;
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'mx2_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	0	1	0	0
@@ -166,7 +166,7 @@ REINDEX INDEX mx2_idx;
 
 
 query
-SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_last_reindex WHERE index_id = 'mx2_idx'::regclass;
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'mx2_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	0	2	0	0
@@ -185,7 +185,7 @@ REINDEX INDEX mx2_idx;
 
 
 query
-SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_last_reindex WHERE index_id = 'mx2_idx'::regclass;
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'mx2_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	1	0	0	0
@@ -201,7 +201,7 @@ REINDEX INDEX mx2_idx;
 
 
 query
-SELECT action FROM sdb_last_reindex WHERE index_id = 'mx2_idx'::regclass;
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'mx2_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action
 up_to_date
@@ -220,7 +220,7 @@ REINDEX INDEX mx2_idx;
 
 
 query
-SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_last_reindex WHERE index_id = 'mx2_idx'::regclass;
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'mx2_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	2	1	0	0
@@ -254,7 +254,7 @@ REINDEX INDEX mx2_idx;
 
 
 query
-SELECT action FROM sdb_last_reindex WHERE index_id = 'mx2_idx'::regclass;
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'mx2_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action
 up_to_date
@@ -290,7 +290,7 @@ REINDEX INDEX mx2b_idx;
 
 
 query
-SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_last_reindex WHERE index_id = 'mx2b_idx'::regclass;
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'mx2b_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	0	2	0	0
@@ -318,7 +318,7 @@ REINDEX INDEX mx2b_idx;
 
 
 query
-SELECT action FROM sdb_last_reindex WHERE index_id = 'mx2b_idx'::regclass;
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'mx2b_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action
 up_to_date
@@ -354,7 +354,7 @@ REINDEX INDEX mxp_idx;
 
 
 query
-SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_last_reindex WHERE index_id = 'mxp_idx'::regclass;
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'mxp_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	0	1	0	0
@@ -379,7 +379,7 @@ REINDEX INDEX mxp_idx;
 
 
 query
-SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_last_reindex WHERE index_id = 'mxp_idx'::regclass;
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'mxp_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	1	0	0	0
@@ -395,7 +395,7 @@ REINDEX INDEX mxp_idx;
 
 
 query
-SELECT action FROM sdb_last_reindex WHERE index_id = 'mxp_idx'::regclass;
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'mxp_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action
 up_to_date
@@ -434,7 +434,7 @@ REINDEX INDEX mx3_idx;
 
 
 query
-SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_last_reindex WHERE index_id = 'mx3_idx'::regclass;
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'mx3_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	2	1	0	0
@@ -468,7 +468,7 @@ REINDEX INDEX mx3_idx;
 
 
 query
-SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_last_reindex WHERE index_id = 'mx3_idx'::regclass;
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'mx3_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	2	1	0	0
@@ -496,7 +496,7 @@ REINDEX INDEX mx3_idx;
 
 
 query
-SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_last_reindex WHERE index_id = 'mx3_idx'::regclass;
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'mx3_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	0	2	0	0
@@ -512,7 +512,7 @@ REINDEX INDEX mx3_idx;
 
 
 query
-SELECT action FROM sdb_last_reindex WHERE index_id = 'mx3_idx'::regclass;
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'mx3_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action
 up_to_date
@@ -546,7 +546,7 @@ REINDEX INDEX mx2c_idx;
 
 
 query
-SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_last_reindex WHERE index_id = 'mx2c_idx'::regclass;
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'mx2c_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	1	0	0	0
@@ -568,7 +568,7 @@ REINDEX INDEX mx2c_idx;
 
 
 query
-SELECT action FROM sdb_last_reindex WHERE index_id = 'mx2c_idx'::regclass;
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'mx2c_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action
 up_to_date

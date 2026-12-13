@@ -159,7 +159,7 @@ REINDEX INDEX vfv_idx;
 
 
 query
-SELECT action FROM sdb_last_reindex WHERE index_id = 'vfv_idx'::regclass
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vfv_idx' ORDER BY finish_time DESC LIMIT 1
 ----
 action
 delta

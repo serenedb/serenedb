@@ -7,6 +7,14 @@ DROP JOB IF EXISTS jss_drop_if;
 
 
 statement ok
+DROP JOB IF EXISTS jss_blocked;
+
+
+statement ok
+DROP JOB IF EXISTS jss_cascade;
+
+
+statement ok
 DROP JOB IF EXISTS jss_rollback;
 
 
@@ -142,6 +150,40 @@ SELECT step FROM jss_log WHERE step IN (3, 4) ORDER BY step;
 ----
 step
 3
+
+
+statement ok
+CREATE JOB jss_blocked AFTER 1 HOUR AS $$INSERT INTO jss_log VALUES (5, 'before'); DROP JOB jss_blocked_missing; INSERT INTO jss_log VALUES (6, 'after');$$;
+
+
+statement error
+EXECUTE JOB jss_blocked;
+----
+db error: ERROR: Job with name jss_blocked_missing does not exist!<slt:ignore>
+
+
+query
+SELECT (SELECT string_agg(step::TEXT, ',' ORDER BY step) FROM jss_log WHERE step IN (5, 6)) AS steps,
+       (SELECT count(*) FROM sdb_jobs() WHERE database_name = current_database() AND job_name = 'jss_blocked') AS jobs;
+----
+steps	jobs
+5	1
+
+
+statement ok
+CREATE JOB jss_cascade AFTER 1 HOUR AS $$INSERT INTO jss_log VALUES (7, 'before'); DROP JOB jss_cascade CASCADE; INSERT INTO jss_log VALUES (8, 'after');$$;
+
+
+statement ok
+EXECUTE JOB jss_cascade;
+
+
+query
+SELECT (SELECT string_agg(step::TEXT, ',' ORDER BY step) FROM jss_log WHERE step IN (7, 8)) AS steps,
+       (SELECT count(*) FROM sdb_jobs() WHERE database_name = current_database() AND job_name = 'jss_cascade') AS jobs;
+----
+steps	jobs
+7	0
 
 
 statement ok
@@ -476,6 +518,10 @@ SELECT step, note FROM jss_log WHERE step = 40;
 ----
 step	note
 40	child
+
+
+statement ok
+DROP JOB jss_blocked;
 
 
 statement ok

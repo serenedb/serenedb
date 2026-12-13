@@ -1,0 +1,60 @@
+show-column-names false
+
+# description: Use the internal sqlite_master view from different tables
+
+connection con1
+statement ok
+BEGIN TRANSACTION
+
+connection con2
+statement ok
+BEGIN TRANSACTION
+
+onlyif duckdb
+connection con1
+statement ok
+SELECT * FROM sqlite_master;
+
+skipif duckdb
+connection con1
+statement ok
+SELECT * FROM sdb_tables;
+
+onlyif duckdb
+connection con2
+statement ok
+SELECT * FROM sqlite_master;
+
+skipif duckdb
+connection con2
+statement ok
+SELECT * FROM sdb_tables;
+
+connection con1
+statement ok
+ROLLBACK
+
+connection con2
+statement ok
+ROLLBACK
+
+onlyif duckdb
+statement ok
+SELECT * FROM sqlite_master;
+
+skipif duckdb
+statement ok
+SELECT * FROM sdb_tables;
+
+onlyif duckdb
+statement error
+DROP VIEW sqlite_master
+----
+<REGEX>:.*Cannot drop internal catalog entry.*
+
+
+skipif duckdb
+statement error
+DROP VIEW sdb_tables
+----
+db error: ERROR: Cannot drop internal catalog entry "sdb_tables"!

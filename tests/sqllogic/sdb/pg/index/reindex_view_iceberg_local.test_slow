@@ -51,7 +51,7 @@ REINDEX INDEX reil_plain_idx;
 
 
 query
-SELECT action FROM sdb_last_reindex WHERE index_id = 'reil_plain_idx'::regclass;
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reil_plain_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action
 up_to_date
@@ -67,7 +67,7 @@ REINDEX INDEX reil_part_idx;
 
 
 query
-SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_last_reindex WHERE index_id = 'reil_part_idx'::regclass;
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reil_part_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	0	2	0	0
@@ -94,7 +94,7 @@ REINDEX INDEX reil_plain_idx;
 
 
 query
-SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_last_reindex WHERE index_id = 'reil_plain_idx'::regclass;
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reil_plain_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	0	2	0	0
@@ -120,7 +120,7 @@ REINDEX INDEX reil_plain_idx;
 
 
 query
-SELECT action FROM sdb_last_reindex WHERE index_id = 'reil_plain_idx'::regclass;
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reil_plain_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action
 up_to_date
@@ -130,7 +130,7 @@ REINDEX INDEX reil_part_idx;
 
 
 query
-SELECT action FROM sdb_last_reindex WHERE index_id = 'reil_part_idx'::regclass;
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reil_part_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action
 up_to_date
@@ -163,7 +163,7 @@ REINDEX INDEX reil_plain_idx;
 
 
 query
-SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_last_reindex WHERE index_id = 'reil_plain_idx'::regclass;
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reil_plain_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	1	2	0	0
@@ -192,7 +192,7 @@ REINDEX INDEX reil_plain_idx;
 
 
 query
-SELECT action FROM sdb_last_reindex WHERE index_id = 'reil_plain_idx'::regclass;
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reil_plain_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action
 up_to_date
@@ -206,7 +206,7 @@ REINDEX INDEX reil_plain_inc_idx;
 
 
 query
-SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_last_reindex WHERE index_id = 'reil_plain_inc_idx'::regclass;
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reil_plain_inc_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	1	2	0	0
@@ -224,7 +224,7 @@ REINDEX INDEX reil_plain_inc_idx;
 
 
 query
-SELECT action FROM sdb_last_reindex WHERE index_id = 'reil_plain_inc_idx'::regclass;
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reil_plain_inc_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action
 up_to_date
@@ -241,7 +241,7 @@ REINDEX INDEX reil_plain_np_idx;
 
 
 query
-SELECT action FROM sdb_last_reindex WHERE index_id = 'reil_plain_np_idx'::regclass;
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reil_plain_np_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action
 up_to_date
@@ -258,7 +258,7 @@ REINDEX INDEX reil_plain_idx;
 
 
 query
-SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_last_reindex WHERE index_id = 'reil_plain_idx'::regclass;
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reil_plain_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	0	3	0	0
@@ -275,7 +275,7 @@ REINDEX INDEX reil_plain_idx;
 
 
 query
-SELECT action FROM sdb_last_reindex WHERE index_id = 'reil_plain_idx'::regclass;
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reil_plain_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action
 up_to_date
@@ -288,7 +288,7 @@ REINDEX INDEX reil_plain_inc_idx;
 
 
 query
-SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_last_reindex WHERE index_id = 'reil_plain_inc_idx'::regclass;
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reil_plain_inc_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	0	3	0	0
@@ -305,7 +305,7 @@ REINDEX INDEX reil_plain_inc_idx;
 
 
 query
-SELECT action FROM sdb_last_reindex WHERE index_id = 'reil_plain_inc_idx'::regclass;
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reil_plain_inc_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action
 up_to_date
@@ -318,7 +318,7 @@ REINDEX INDEX reil_plain_np_idx;
 
 
 query
-SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_last_reindex WHERE index_id = 'reil_plain_np_idx'::regclass;
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reil_plain_np_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 rebuild	0	3	0	3
@@ -336,7 +336,7 @@ REINDEX INDEX reil_plain_np_idx;
 
 
 query
-SELECT action FROM sdb_last_reindex WHERE index_id = 'reil_plain_np_idx'::regclass;
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reil_plain_np_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action
 up_to_date
@@ -354,7 +354,7 @@ REINDEX INDEX reil_plain_idx;
 
 
 query
-SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_last_reindex WHERE index_id = 'reil_plain_idx'::regclass;
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reil_plain_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	0	3	0	0
@@ -370,7 +370,7 @@ REINDEX INDEX reil_plain_idx;
 
 
 query
-SELECT action FROM sdb_last_reindex WHERE index_id = 'reil_plain_idx'::regclass;
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reil_plain_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action
 up_to_date
@@ -383,7 +383,7 @@ REINDEX INDEX reil_plain_inc_idx;
 
 
 query
-SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_last_reindex WHERE index_id = 'reil_plain_inc_idx'::regclass;
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reil_plain_inc_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	0	3	0	0
@@ -404,7 +404,7 @@ REINDEX INDEX reil_plain_idx;
 
 
 query
-SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_last_reindex WHERE index_id = 'reil_plain_idx'::regclass;
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reil_plain_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	1	3	0	0
@@ -426,7 +426,7 @@ REINDEX INDEX reil_plain_idx;
 
 
 query
-SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_last_reindex WHERE index_id = 'reil_plain_idx'::regclass;
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reil_plain_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	0	4	0	0
@@ -443,7 +443,7 @@ REINDEX INDEX reil_plain_idx;
 
 
 query
-SELECT action FROM sdb_last_reindex WHERE index_id = 'reil_plain_idx'::regclass;
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reil_plain_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action
 up_to_date
@@ -460,7 +460,7 @@ REINDEX INDEX reil_plain_idx;
 
 
 query
-SELECT action FROM sdb_last_reindex WHERE index_id = 'reil_plain_idx'::regclass;
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reil_plain_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action
 up_to_date
@@ -478,7 +478,7 @@ REINDEX INDEX reil_plain_idx;
 
 
 query
-SELECT action FROM sdb_last_reindex WHERE index_id = 'reil_plain_idx'::regclass;
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reil_plain_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action
 up_to_date
@@ -496,7 +496,7 @@ REINDEX INDEX reil_part_idx;
 
 
 query
-SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_last_reindex WHERE index_id = 'reil_part_idx'::regclass;
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reil_part_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	0	4	0	0
@@ -513,7 +513,7 @@ REINDEX INDEX reil_part_idx;
 
 
 query
-SELECT action FROM sdb_last_reindex WHERE index_id = 'reil_part_idx'::regclass;
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reil_part_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action
 up_to_date
@@ -529,7 +529,7 @@ REINDEX INDEX reil_part_idx;
 
 
 query
-SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_last_reindex WHERE index_id = 'reil_part_idx'::regclass;
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reil_part_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	0	2	0	0
@@ -545,7 +545,7 @@ REINDEX INDEX reil_part_idx;
 
 
 query
-SELECT action FROM sdb_last_reindex WHERE index_id = 'reil_part_idx'::regclass;
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reil_part_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action
 up_to_date
@@ -573,7 +573,7 @@ REINDEX INDEX reil_part_idx;
 
 
 query
-SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_last_reindex WHERE index_id = 'reil_part_idx'::regclass;
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reil_part_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	0	2	0	0
@@ -589,7 +589,7 @@ REINDEX INDEX reil_part_idx;
 
 
 query
-SELECT action FROM sdb_last_reindex WHERE index_id = 'reil_part_idx'::regclass;
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reil_part_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action
 up_to_date
@@ -603,7 +603,7 @@ REINDEX INDEX reil_part_proj_idx;
 
 
 query
-SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_last_reindex WHERE index_id = 'reil_part_proj_idx'::regclass;
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reil_part_proj_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	0	2	0	2
@@ -619,7 +619,7 @@ REINDEX INDEX reil_part_proj_idx;
 
 
 query
-SELECT action FROM sdb_last_reindex WHERE index_id = 'reil_part_proj_idx'::regclass;
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reil_part_proj_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action
 up_to_date

@@ -65,7 +65,6 @@ target_sources(
         catalog/tables/pg_catalog/pg_trigger.cpp
         catalog/tables/pg_catalog/pg_ts_dict.cpp
         catalog/tables/pg_catalog/pg_type.cpp
-        catalog/tables/sdb/sdb_last_reindex.cpp
         catalog/tables/sdb/sdb_metrics.cpp
         catalog/tables/sdb/sdb_progress.cpp
         catalog/tables/sdb/sdb_flags.cpp

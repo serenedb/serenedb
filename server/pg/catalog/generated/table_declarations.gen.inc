@@ -41,7 +41,6 @@ extern SystemTable gPgTsDict;
 extern SystemTable gPgType;
 extern SystemTable gSdbContributors;
 extern SystemTable gSdbFlags;
-extern SystemTable gSdbLastReindex;
 extern SystemTable gSdbLicenses;
 extern SystemTable gSdbMetrics;
 extern SystemTable gSdbProgress;

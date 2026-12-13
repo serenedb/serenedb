@@ -307,7 +307,8 @@ class Workload:
                 except psycopg.errors.ObjectInUse:
                     time.sleep(0.5)
                     continue
-                action = one(cur, f"SELECT action FROM sdb_last_reindex WHERE index_id = {lit(self.index)}::regclass")
+                action = one(cur, "SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() "
+                                  f"AND index_name = {lit(self.index)} ORDER BY finish_time DESC LIMIT 1")
                 if action == "up_to_date":
                     return
                 time.sleep(0.5)

@@ -143,7 +143,6 @@ public:
 public:
 	DUCKDB_API static const char *SourceID();
 	DUCKDB_API static const char *LibraryVersion();
-	DUCKDB_API static const char *ReleaseCodename();
 	DUCKDB_API static idx_t StandardVectorSize();
 	DUCKDB_API static string Platform();
 };

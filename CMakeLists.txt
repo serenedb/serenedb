@@ -711,6 +711,18 @@ if(SDB_COVERAGE)
     add_compile_definitions(SDB_COVERAGE)
 endif()
 
+find_package(Git QUIET)
+add_custom_target(
+    serene_build_commit
+    COMMAND
+        ${CMAKE_COMMAND} -DGIT_EXECUTABLE=${GIT_EXECUTABLE}
+        -DSOURCE_DIR=${serenedb_SOURCE_DIR}
+        -DOUTPUT=${CMAKE_BINARY_DIR}/build_commit.h -P
+        ${serenedb_SOURCE_DIR}/cmake/BuildCommit.cmake
+    BYPRODUCTS ${CMAKE_BINARY_DIR}/build_commit.h
+    VERBATIM
+)
+
 add_subdirectory(iresearch)
 if(NOT IRESEARCH_BENCH)
     add_subdirectory(server)

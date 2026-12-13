@@ -687,10 +687,8 @@ OrderByNullType DBConfig::ResolveNullOrder(ClientContext &context, OrderType ord
 }
 
 string DBConfig::UserAgent() const {
-	const std::string_view version =
-	    options.product_version.empty() ? std::string_view(DuckDB::LibraryVersion()) : options.product_version;
 	const auto duckdb_api = Settings::Get<DuckDBAPISetting>(*this);
-	return absl::StrCat(StringUtil::Lower(options.product_name), "/", version, "(", DuckDB::Platform(), ")",
+	return absl::StrCat("serenedb/", DuckDB::LibraryVersion(), "(", DuckDB::Platform(), ")",
 	                    duckdb_api.empty() ? "" : " ", duckdb_api, options.custom_user_agent.empty() ? "" : " ",
 	                    options.custom_user_agent);
 }

@@ -71,8 +71,6 @@
 #include "query/config_variable_names.h"
 #include "replication/functions.h"
 #include "replication/repl_source.h"
-#include "server/utils/build.h"
-#include "server/utils/build_info.h"
 #include "server/utils/number_of_cores.h"
 #include "storage/storage.h"
 
@@ -97,9 +95,6 @@ void ConfigureEngineDBConfig(duckdb::DBConfig& config,
                              const catalog::ServerDirectory& layout) {
   duckdb::FunctionExpression::SetBuiltinPrefix({});
   config.options.system_object_prefix = "sdb_";
-  config.options.product_name = "SereneDB";
-  config.options.product_version = SERENEDB_VERSION;
-  config.options.product_source_id = build::Commit();
   config.hidden_settings.emplace(std::string_view{"duckdb_api"});
   for (const std::string_view name : {
          "azure_credential_chain",

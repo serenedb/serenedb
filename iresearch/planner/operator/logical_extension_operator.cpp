@@ -4,6 +4,8 @@
 #include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/planner/operator_extension.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 void LogicalExtensionOperator::ResolveColumnBindings(ColumnBindingResolver &res, vector<ColumnBinding> &bindings) {
@@ -33,7 +35,7 @@ unique_ptr<LogicalOperator> LogicalExtensionOperator::Deserialize(Deserializer &
 			return extension->Deserialize(deserializer);
 		}
 	}
-	throw SerializationException("No deserialization method exists for extension: " + extension_name);
+	throw SerializationException(absl::StrCat("No deserialization method exists for extension: ", extension_name));
 }
 
 string LogicalExtensionOperator::GetExtensionName() const {

@@ -20,6 +20,9 @@
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 static unique_ptr<Expression> BindColumn(Binder &binder, ClientContext &context, const BindingAlias &alias,
@@ -54,19 +57,14 @@ bool Binder::TryFindBinding(const Identifier &using_column, const string &join_s
 	// find the join binding
 	for (auto &binding : bindings) {
 		if (result.IsSet()) {
-			string error = "Column name \"";
-			error += using_column;
-			error += "\" is ambiguous: it exists more than once on ";
-			error += join_side;
-			error += " side of join.\nCandidates:";
-			for (auto &binding_ref : bindings) {
-				auto &other_binding = binding_ref.get();
-				error += "\n\t";
-				error += other_binding.GetAlias();
-				error += ".";
-				error += bind_context.GetActualColumnName(other_binding, using_column);
-			}
-			throw BinderException(error);
+			throw BinderException(absl::StrCat(
+			    "Column name \"", using_column.GetIdentifierName(), "\" is ambiguous: it exists more than once on ",
+			    join_side, " side of join.\nCandidates:",
+			    absl::StrJoin(bindings, "", [&](string *out, const auto &binding_ref) {
+				    auto &other_binding = binding_ref.get();
+				    absl::StrAppend(out, "\n\t", other_binding.GetAlias().GetIdentifierName(), ".",
+				                    bind_context.GetActualColumnName(other_binding, using_column));
+			    })));
 		} else {
 			result = binding.get().GetBindingAlias();
 		}
@@ -404,9 +402,9 @@ BoundStatement Binder::Bind(JoinRef &ref) {
 		bind_context.RemoveContext(right_bindings);
 		if (result->type == JoinType::MARK) {
 			auto mark_join_idx = GenerateTableIndex();
-			string mark_join_alias = "__internal_mark_join_ref" + to_string(mark_join_idx.index);
-			bind_context.AddGenericBinding(mark_join_idx, Identifier(mark_join_alias), {"__mark_join_marker"},
-			                               {LogicalType::BOOLEAN});
+			bind_context.AddGenericBinding(mark_join_idx,
+			                               Identifier(absl::StrCat("__internal_mark_join_ref", mark_join_idx.index)),
+			                               {"__mark_join_marker"}, {LogicalType::BOOLEAN});
 			result->mark_index = mark_join_idx;
 		}
 	}

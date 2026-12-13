@@ -10,12 +10,13 @@
 
 #include "iresearch/common/assert.hpp"
 
+#include <absl/base/thread_annotations.h>
+#include <absl/synchronization/mutex.h>
 #include <atomic>
 #include <cstdint>
 #include <cstring>
 #include <functional>
 #include <limits>
-#include <mutex>
 #include <new>
 #include <span>
 #include <string>
@@ -286,9 +287,9 @@ public:
 	void Resize(size_t limit);
 
 private:
-	std::mutex _lock;
-	std::vector<Chunk *> _chunks;
-	size_t _limit;
+	absl::Mutex _lock;
+	std::vector<Chunk *> _chunks ABSL_GUARDED_BY(_lock);
+	size_t _limit ABSL_GUARDED_BY(_lock);
 };
 
 class Buffer {

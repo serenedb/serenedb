@@ -46,7 +46,7 @@ Cursor and other clients that support MCP over Streamable HTTP take the same URL
 | `read_section` | `url` from `search_docs` | The page that holds the section, with its subsections and examples |
 | `docs_health` | | The state of the search backend and the size of its index |
 
-The published docs describe the latest release. For the docs of the version you run, use the MCP endpoint of your own server.
+The published docs can be ahead of the version you run. For the docs of your version, use the MCP endpoint of your own server.
 
 ## MCP endpoint of a SereneDB server
 

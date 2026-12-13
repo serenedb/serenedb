@@ -1,137 +1,546 @@
-control substitution on
-
-# DOCS_TEST: example_001
+# DOCS_TEST: find_null
 
 # DOCS_TEST_BODY
 
 statement ok
-CREATE TABLE integers (i INTEGER);
+CREATE TABLE customers (
+    id INTEGER PRIMARY KEY,
+    name VARCHAR NOT NULL,
+    phone VARCHAR,
+    discount INTEGER
+);
 
 statement ok
-INSERT INTO integers VALUES (NULL);
+INSERT INTO customers VALUES
+    (1, 'Ada', '555-0143', 10),
+    (2, 'Grace', NULL, 5),
+    (3, 'Alan', NULL, NULL);
 
-# DOCS_TEST: example_002
+query
+SELECT name
+FROM customers
+WHERE phone IS NULL
+ORDER BY name;
+----
+name
+Alan
+Grace
+
+query
+SELECT name
+FROM customers
+WHERE phone IS NOT NULL;
+----
+name
+Ada
+
+# DOCS_TEST_END
+
+query
+SELECT name FROM customers WHERE phone = NULL;
+----
+name
+
+query
+SELECT name FROM customers WHERE phone <> NULL;
+----
+name
+
+query
+SELECT name FROM customers WHERE phone ISNULL ORDER BY name;
+----
+name
+Alan
+Grace
+
+query
+SELECT name FROM customers WHERE phone NOTNULL;
+----
+name
+Ada
+
+# DOCS_TEST: insert_null
+
+# DOCS_TEST_BODY
+
+statement ok
+INSERT INTO customers (id, name)
+VALUES (4, 'Edsger');
+
+query
+SELECT *
+FROM customers
+WHERE id = 4;
+----
+id	name	phone	discount
+4	Edsger	NULL	NULL
+
+# DOCS_TEST: not_null_error
+
+# DOCS_TEST_BODY
+
+statement error
+INSERT INTO customers
+VALUES (5, NULL, '555-0199', 5);
+----
+db error: ERROR: NOT NULL constraint failed: customers."name"
+
+
+# DOCS_TEST_END
+
+statement error
+INSERT INTO customers
+VALUES (NULL, 'Barbara', NULL, NULL);
+----
+db error: ERROR: NOT NULL constraint failed: customers.id
+
+
+# DOCS_TEST: compare_with_null
 
 # DOCS_TEST_BODY
 
 query
-SELECT NULL = NULL;
+SELECT
+    NULL = NULL AS equal,
+    NULL <> 5 AS not_equal,
+    NULL IS NULL AS is_null;
 ----
-?column?
-NULL
+equal	not_equal	is_null
+NULL	NULL	t
 
-# DOCS_TEST: example_003
+# DOCS_TEST: distinct_from
 
 # DOCS_TEST_BODY
 
 query
-SELECT NULL IS NOT DISTINCT FROM NULL;
+SELECT name, discount
+FROM customers
+WHERE discount <> 10
+ORDER BY name;
 ----
-?column?
+name	discount
+Grace	5
+
+query
+SELECT name, discount
+FROM customers
+WHERE discount IS DISTINCT FROM 10
+ORDER BY name;
+----
+name	discount
+Alan	NULL
+Edsger	NULL
+Grace	5
+
+# DOCS_TEST_END
+
+query
+SELECT count(*) AS n
+FROM customers a JOIN customers b ON a.discount = b.discount;
+----
+n
+2
+
+query
+SELECT count(*) AS n
+FROM customers a JOIN customers b ON a.discount IS NOT DISTINCT FROM b.discount;
+----
+n
+6
+
+query
+SELECT NULL IS NOT DISTINCT FROM NULL AS same;
+----
+same
 t
 
-# DOCS_TEST: example_004
+query
+SELECT CASE discount WHEN NULL THEN 'none' ELSE 'other' END AS band
+FROM customers
+ORDER BY id;
+----
+band
+other
+other
+other
+other
+
+query
+SELECT ROW(NULL, NULL) IS NULL AS row_null, [NULL] IS NULL AS list_null, '' IS NULL AS empty_text, 'null'::JSON IS NULL AS json_null;
+----
+row_null	list_null	empty_text	json_null
+f	f	f	f
+
+query
+SELECT
+    NULL AND FALSE AS and_false, NULL AND TRUE AS and_true,
+    NULL OR TRUE AS or_true, NULL OR FALSE AS or_false, NOT NULL AS not_null;
+----
+and_false	and_true	or_true	or_false	not_null
+f	NULL	t	NULL	NULL
+
+# DOCS_TEST: not_in
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE orders (id INTEGER, customer_id INTEGER);
+
+statement ok
+INSERT INTO orders VALUES (100, 1), (101, NULL);
+
+query
+SELECT name
+FROM customers
+WHERE id NOT IN (SELECT customer_id FROM orders);
+----
+name
+
+query
+SELECT name
+FROM customers
+WHERE NOT EXISTS (
+    SELECT 1
+    FROM orders
+    WHERE orders.customer_id = customers.id
+)
+ORDER BY name;
+----
+name
+Alan
+Edsger
+Grace
+
+# DOCS_TEST_END
+
+query
+SELECT name
+FROM customers
+WHERE id NOT IN (SELECT customer_id FROM orders WHERE customer_id IS NOT NULL)
+ORDER BY name;
+----
+name
+Alan
+Edsger
+Grace
+
+query
+SELECT name FROM customers WHERE discount IN (10, NULL);
+----
+name
+Ada
+
+# DOCS_TEST: coalesce
 
 # DOCS_TEST_BODY
 
 query
-SELECT NULL IS NULL;
+SELECT
+    name,
+    coalesce(phone, 'no phone') AS phone,
+    coalesce(discount, 0) AS discount
+FROM customers
+ORDER BY name;
 ----
-?column?
-t
+name	phone	discount
+Ada	555-0143	10
+Alan	no phone	0
+Edsger	no phone	0
+Grace	no phone	5
 
-# DOCS_TEST: example_005
+# DOCS_TEST_END
+
+query
+SELECT coalesce(NULL, NULL, 1) AS a, coalesce(10, 20) AS b, coalesce(NULL, NULL) AS c, ifnull(NULL, 'x') AS d, ifnull('y', 'x') AS e;
+----
+a	b	c	d	e
+1	10	NULL	x	y
+
+# DOCS_TEST: coalesce_types
+
+# DOCS_TEST_BODY
+
+statement error
+SELECT name, coalesce(discount, 'none') AS discount
+FROM customers;
+----
+db error: ERROR: Could not convert string 'none' to INT32
+
+
+query
+SELECT name, coalesce(discount::TEXT, 'none') AS discount
+FROM customers
+ORDER BY name;
+----
+name	discount
+Ada	10
+Alan	none
+Edsger	none
+Grace	5
+
+# DOCS_TEST: nullif
 
 # DOCS_TEST_BODY
 
 query
-SELECT cos(NULL);
+SELECT
+    nullif('555-0143', '') AS phone,
+    nullif('', '') AS empty_phone;
 ----
-cos
+phone	empty_phone
+555-0143	NULL
+
+# DOCS_TEST: functions
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    name,
+    discount * 2 AS doubled,
+    length(phone) AS length,
+    '+1-' || phone AS operator,
+    concat('+1-', phone) AS concat
+FROM customers
+ORDER BY name;
+----
+name	doubled	length	operator	concat
+Ada	20	8	+1-555-0143	+1-555-0143
+Alan	NULL	NULL	NULL	+1-
+Edsger	NULL	NULL	NULL	+1-
+Grace	10	NULL	NULL	+1-
+
+# DOCS_TEST_END
+
+query
+SELECT cos(NULL) AS a, greatest(1, NULL, 3) AS b, least(1, NULL, 3) AS c, concat_ws('-', 'a', NULL, 'b') AS d, num_nulls(NULL, 5) AS e, greatest(NULL, NULL) AS f;
+----
+a	b	c	d	e	f
+NULL	3	1	a-b	1	NULL
+
+# DOCS_TEST: aggregates
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    count(*) AS customers,
+    count(discount) AS discounts,
+    sum(discount) AS total,
+    avg(discount) AS average,
+    min(discount) AS lowest,
+    max(discount) AS highest
+FROM customers;
+----
+customers	discounts	total	average	lowest	highest
+4	2	15	7.5	5	10
+
+# DOCS_TEST: aggregate_without_values
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    count(discount) AS discounts,
+    sum(discount) AS total,
+    coalesce(sum(discount), 0) AS total_or_zero
+FROM customers
+WHERE discount IS NULL;
+----
+discounts	total	total_or_zero
+0	NULL	0
+
+# DOCS_TEST: aggregates_with_null
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    array_agg(discount ORDER BY id) AS all_values,
+    array_agg(discount ORDER BY id)
+        FILTER (WHERE discount IS NOT NULL) AS without_null,
+    first(discount ORDER BY id DESC) AS first_row,
+    any_value(discount ORDER BY id DESC) AS first_value
+FROM customers;
+----
+all_values	without_null	first_row	first_value
+{10,5,NULL,NULL}	{10,5}	NULL	5
+
+# DOCS_TEST_END
+
+query
+SELECT last(discount ORDER BY id) AS last_row, list(discount ORDER BY id) AS listed, arbitrary(discount ORDER BY id DESC) AS first_row, json_agg(discount ORDER BY id) AS json
+FROM customers;
+----
+last_row	listed	first_row	json
+NULL	{10,5,NULL,NULL}	NULL	[10, 5, null, null]
+
+# DOCS_TEST: sort_order
+
+# DOCS_TEST_BODY
+
+query
+SELECT name, discount
+FROM customers
+ORDER BY discount DESC, name;
+----
+name	discount
+Ada	10
+Grace	5
+Alan	NULL
+Edsger	NULL
+
+query
+SELECT name, discount
+FROM customers
+ORDER BY discount DESC NULLS FIRST, name;
+----
+name	discount
+Alan	NULL
+Edsger	NULL
+Ada	10
+Grace	5
+
+# DOCS_TEST_END
+
+query
+SELECT name, discount
+FROM customers
+ORDER BY discount, name;
+----
+name	discount
+Grace	5
+Ada	10
+Alan	NULL
+Edsger	NULL
+
+# DOCS_TEST: group_by
+
+# DOCS_TEST_BODY
+
+query
+SELECT discount, count(*) AS customers
+FROM customers
+GROUP BY discount
+ORDER BY discount;
+----
+discount	customers
+5	1
+10	1
+NULL	2
+
+# DOCS_TEST_END
+
+query
+SELECT DISTINCT discount
+FROM customers
+ORDER BY discount;
+----
+discount
+5
+10
 NULL
 
-# DOCS_TEST: example_006
-
-# DOCS_TEST_BODY
+query
+SELECT count(DISTINCT discount) AS n
+FROM customers;
+----
+n
+2
 
 query
-SELECT coalesce(NULL, NULL, 1);
+SELECT NULL::INTEGER AS x UNION SELECT NULL::INTEGER;
 ----
-coalesce
-1
-
-# DOCS_TEST: example_007
-
-# DOCS_TEST_BODY
-
-query
-SELECT coalesce(10, 20);
-----
-coalesce
-10
-
-# DOCS_TEST: example_008
-
-# DOCS_TEST_BODY
-
-query
-SELECT coalesce(NULL, NULL);
-----
-coalesce
+x
 NULL
 
-# DOCS_TEST: example_009
-
-# DOCS_TEST_BODY
-
-query
-SELECT ifnull(NULL, 'default_string');
-----
-coalesce
-default_string
-
-# DOCS_TEST: example_010
-
-# DOCS_TEST_BODY
-
-query
-SELECT ifnull(1, 'default_string');
-----
-coalesce
-1
-
-# DOCS_TEST: example_011
-
-statement ok
-USE $__DATABASE__;
-
-statement ok
-DROP TABLE IF EXISTS integers;
+# DOCS_TEST: constraints
 
 # DOCS_TEST_BODY
 
 statement ok
-CREATE TABLE integers (i INTEGER);
+CREATE TABLE coupons (
+    code VARCHAR UNIQUE,
+    percent INTEGER CHECK (percent > 0)
+);
 
 statement ok
-INSERT INTO integers VALUES (1), (10), (NULL);
+INSERT INTO coupons VALUES (NULL, 5), (NULL, NULL);
 
-# DOCS_TEST: example_012
+query
+SELECT count(*) AS coupons
+FROM coupons;
+----
+coupons
+2
+
+# DOCS_TEST_END
+
+statement error
+CREATE TABLE vouchers (code VARCHAR, UNIQUE NULLS NOT DISTINCT (code));
+----
+db error: ERROR: syntax error at or near "NULLS"
+
+
+# DOCS_TEST: set_not_null
 
 # DOCS_TEST_BODY
 
-query
-SELECT min(i) FROM integers;
+statement error
+ALTER TABLE customers
+ALTER COLUMN phone SET NOT NULL;
 ----
-min
-1
+db error: ERROR: column "phone" of relation "customers" contains null values
 
-# DOCS_TEST: example_013
+
+statement ok
+UPDATE customers
+SET phone = 'unknown'
+WHERE phone IS NULL;
+
+statement ok
+ALTER TABLE customers
+ALTER COLUMN phone SET NOT NULL;
+
+# DOCS_TEST_END
+
+statement error
+INSERT INTO customers (id, name)
+VALUES (5, 'Barbara');
+----
+db error: ERROR: NOT NULL constraint failed: customers.phone
+
+
+# DOCS_TEST: typed_null
 
 # DOCS_TEST_BODY
 
+statement ok
+CREATE TABLE shipments AS
+SELECT 1 AS order_id, NULL::DATE AS shipped_on;
+
+statement ok
+INSERT INTO shipments VALUES (2, '2024-03-15');
+
 query
-SELECT max(i) FROM integers;
+SELECT *
+FROM shipments
+ORDER BY order_id;
 ----
-max
-10
+order_id	shipped_on
+1	NULL
+2	2024-03-15
+
+# DOCS_TEST_END
+
+statement ok
+CREATE TABLE parcels AS
+SELECT 1 AS order_id, NULL AS shipped_on;
+
+statement ok
+INSERT INTO parcels VALUES (2, NULL);
+
+statement error
+INSERT INTO parcels VALUES (3, '2024-03-15');
+----
+db error: ERROR: Unimplemented type for cast (VARCHAR -> "NULL")

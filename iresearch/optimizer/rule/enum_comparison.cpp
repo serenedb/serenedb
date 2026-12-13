@@ -39,8 +39,7 @@ static bool AreMatchesPossible(const LogicalType &left, const LogicalType &right
 	auto string_vec_ptr = FlatVector::GetData<string_t>(string_vec);
 	auto size = EnumType::GetSize(*small_enum);
 	for (idx_t i = 0; i < size; i++) {
-		auto key = string_vec_ptr[i].GetString();
-		if (EnumType::GetPos(*big_enum, key) != -1) {
+		if (EnumType::GetPos(*big_enum, string_vec_ptr[i]) != -1) {
 			return true;
 		}
 	}

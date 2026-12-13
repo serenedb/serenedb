@@ -4,6 +4,7 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/common/enums/optimizer_type.hpp"
 #include "iresearch/common/string_util.hpp"
+#include <absl/strings/str_cat.h>
 #include <magic_enum/magic_enum.hpp>
 
 namespace duckdb {
@@ -59,9 +60,9 @@ vector<MetricInfo> MetricsManager::GetAllMetrics() const {
 		auto opt_type = static_cast<OptimizerType>(opt);
 		string opt_name = StringUtil::Lower(magic_enum::enum_name(opt_type));
 		MetricInfo info;
-		info.name = "optimizer." + opt_name;
+		info.name = absl::StrCat("optimizer.", opt_name);
 		info.metric_type = "double";
-		info.description = "Time spent in the " + opt_name + " optimizer";
+		info.description = absl::StrCat("Time spent in the ", opt_name, " optimizer");
 		info.unit = "seconds";
 		result.push_back(std::move(info));
 	}

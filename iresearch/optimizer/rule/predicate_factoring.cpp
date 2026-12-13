@@ -162,7 +162,7 @@ unique_ptr<Expression> PredicateFactoringRule::Apply(LogicalOperator &op, vector
 	for (auto &entry : binding_map) {
 		sorted_bindings.push_back(entry.first);
 	}
-	std::sort(sorted_bindings.begin(), sorted_bindings.end(), [](const ColumnBinding &lhs, const ColumnBinding &rhs) {
+	absl::c_sort(sorted_bindings, [](const ColumnBinding &lhs, const ColumnBinding &rhs) {
 		return lhs.table_index != rhs.table_index ? lhs.table_index < rhs.table_index
 		                                          : lhs.column_index < rhs.column_index;
 	});

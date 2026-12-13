@@ -26,7 +26,9 @@
 #include "iresearch/planner/expression_binder/select_binder.hpp"
 #include "iresearch/main/settings.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
+#include <absl/strings/str_cat.h>
 
 #include <functional>
 
@@ -225,7 +227,7 @@ bool IsLambdaArgument(const FunctionArgument &argument) {
 bool TakesLambdaSource(ClientContext &context, const FunctionExpression &function,
                        const ScalarFunctionCatalogEntry &func) {
 	auto &args = function.GetArguments();
-	if (std::none_of(args.begin(), args.end(), IsLambdaArgument)) {
+	if (absl::c_none_of(args, IsLambdaArgument)) {
 		return false;
 	}
 	vector<LogicalType> positional;
@@ -265,14 +267,12 @@ bool TakesLambdaSource(ClientContext &context, const FunctionExpression &functio
 
 constexpr const char *DEPRECATED_LAMBDA_ARROW =
     "Deprecated lambda arrow (->) detected. Please transition to the new lambda syntax, "
-    "i.e., lambda x, i: x + i.\n"
-    "Use SET lambda_syntax='ENABLE_SINGLE_ARROW' to revert to the deprecated behavior.";
+    "i.e., lambda x, i: x + i.";
 
 } // namespace
 
-void ExpressionBinder::VerifyLambdaSyntax(ClientContext &context, LambdaSyntaxType syntax_type) {
-	if (syntax_type == LambdaSyntaxType::SINGLE_ARROW &&
-	    Settings::Get<LambdaSyntaxSetting>(context) != LambdaSyntax::ENABLE_SINGLE_ARROW) {
+void ExpressionBinder::VerifyLambdaSyntax(LambdaSyntaxType syntax_type) {
+	if (syntax_type == LambdaSyntaxType::SINGLE_ARROW) {
 		throw BinderException(DEPRECATED_LAMBDA_ARROW);
 	}
 }
@@ -296,7 +296,7 @@ unique_ptr<Expression> ExpressionBinder::BindLambdaSource(unique_ptr<ParsedExpre
                                                           ErrorData &error) {
 	if (expr->GetExpressionClass() == ExpressionClass::LAMBDA) {
 		auto &lambda = expr->Cast<LambdaExpression>();
-		VerifyLambdaSyntax(context, lambda.GetLambdaSyntaxType());
+		VerifyLambdaSyntax(lambda.GetLambdaSyntaxType());
 		return make_uniq<BoundConstantExpression>(
 		    Value(lambda.ToString()).WithType(FunctionSignature::LambdaSourceType()));
 	}
@@ -332,29 +332,23 @@ BindResult ExpressionBinder::TryBindLambdaOrJson(FunctionExpression &function, i
 
 	if (error.HasError()) {
 		if (error.Type() == ExceptionType::PARAMETER_NOT_RESOLVED) {
-			VerifyLambdaSyntax(context, syntax_type);
+			VerifyLambdaSyntax(syntax_type);
 		}
 		error.Throw();
 	}
 
 	if (!lambda_bind_result.HasError()) {
-		VerifyLambdaSyntax(context, syntax_type);
+		VerifyLambdaSyntax(syntax_type);
 		return lambda_bind_result;
 	}
 
-	// The lambda reading failed - the JSON reading binds the same nodes from scratch. Any child the
-	// lambda attempt already bound is therefore bound twice, which repeats that bind's side effects
-	// (correlated-column registration, subquery planning). Only the deprecated arrow syntax is
-	// ambiguous enough to reach here, so this goes away with it rather than being worked around.
 	auto json_bind_result = BindFunction(function, func.Cast<ScalarFunctionCatalogEntry>(), depth);
 	if (!json_bind_result.HasError()) {
 		return json_bind_result;
 	}
 
-	return BindResult("failed to bind function, either: " + lambda_bind_result.error.RawMessage() +
-	                  "\n"
-	                  " or: " +
-	                  json_bind_result.error.RawMessage());
+	return BindResult(absl::StrCat("failed to bind function, either: ", lambda_bind_result.error.RawMessage(),
+	                               "\n or: ", json_bind_result.error.RawMessage()));
 }
 
 CatalogEntryLookup ExpressionBinder::BindFunction(FunctionExpression &function) {
@@ -684,8 +678,8 @@ BindResult ExpressionBinder::BindLambdaFunction(FunctionExpression &function, Sc
 		}
 
 		if (args[i].GetExpression().GetExpressionClass() == ExpressionClass::LAMBDA) {
-			return BindResult("No function matches the given name and argument types: '" + function.ToString() +
-			                  "'. You might need to add explicit type casts.");
+			return BindResult(absl::StrCat("No function matches the given name and argument types: '",
+			                               function.ToString(), "'. You might need to add explicit type casts."));
 		}
 
 		bound_children[i] = BindChild(function.GetArgumentsMutable()[i].GetExpressionMutable(), depth, error);

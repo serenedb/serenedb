@@ -8,6 +8,8 @@
 #include "iresearch/logging/log_storage.hpp"
 #include "iresearch/parser/tableref/subqueryref.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 struct DuckDBLogData : public GlobalTableFunctionState {
@@ -107,11 +109,11 @@ unique_ptr<TableRef> DuckDBLogBindReplace(ClientContext &context, TableFunctionB
 	// LOG_CONTEXTS
 	auto &config = DBConfig::GetConfig(context);
 	auto sub_query_string =
-	    StringUtil::Format("SELECT l.context_id, scope, connection_id, transaction_id, query_id, thread_id, "
-	                       "timestamp, type, log_level, message"
-	                       " FROM (SELECT row_number() OVER () AS rowid, * FROM %s()) as l JOIN "
-	                       "%s() as c ON l.context_id=c.context_id order by timestamp, l.rowid;",
-	                       config.SystemObjectName("logs"), config.SystemObjectName("log_contexts"));
+	    absl::StrCat("SELECT l.context_id, scope, connection_id, transaction_id, query_id, thread_id, "
+	                 "timestamp, type, log_level, message"
+	                 " FROM (SELECT row_number() OVER () AS rowid, * FROM ",
+	                 config.SystemObjectName("logs"), "()) as l JOIN ", config.SystemObjectName("log_contexts"),
+	                 "() as c ON l.context_id=c.context_id order by timestamp, l.rowid;");
 	Parser parser(context);
 	parser.ParseQuery(sub_query_string);
 	auto select_stmt = unique_ptr_cast<SQLStatement, SelectStatement>(std::move(parser.statements[0]));

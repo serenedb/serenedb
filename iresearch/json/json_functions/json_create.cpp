@@ -27,6 +27,10 @@
 #include "iresearch/formats/value_text.hpp"
 #include "iresearch/json/json_geojson.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+#include <ranges>
+
 namespace duckdb {
 
 static constexpr const char *JSON_COPY_TO_JSON_INTERNAL_NAME = "__internal_json_copy_to_json";
@@ -310,9 +314,11 @@ static unique_ptr<FunctionData> RowToJSONBind(BindScalarFunctionInput &input) {
 		throw ParameterNotResolvedException();
 	}
 	if (arg_id == LogicalTypeId::TUPLE) {
+		auto &children = StructType::GetChildTypes(arguments[0]->GetReturnType());
 		child_list_t<LogicalType> fields;
-		for (auto &child : StructType::GetChildTypes(arguments[0]->GetReturnType())) {
-			fields.emplace_back(Identifier("f" + to_string(fields.size() + 1)), child.second);
+		fields.reserve(children.size());
+		for (auto &child : children) {
+			fields.emplace_back(Identifier(absl::StrCat("f", fields.size() + 1)), child.second);
 		}
 		arguments[0] = BoundCastExpression::AddCastToType(input.GetClientContext(), std::move(arguments[0]),
 		                                                  LogicalType::STRUCT(std::move(fields)));
@@ -542,7 +548,7 @@ static TextColumn BindJSONText(JSONValueText &text, const LogicalType &type, con
 
 static JSONTexts EncodeValueTexts(JSONEncodeContext &ctx, Vector &value_v, idx_t count, ArenaAllocator &text_arena) {
 	UnifiedVectorFormat value_data;
-	value_v.ToUnifiedFormat(count, value_data);
+	value_v.ToUnifiedFormat(value_data);
 	JSONValueText value_text;
 	ValueTextFraming framing;
 	framing.null_text = JSONStringWriter::NULL_TEXT;
@@ -772,25 +778,25 @@ struct JSONMemberColumns {
 		for (idx_t m = 0; m < members.size(); m++) {
 			const auto &member = members[m];
 			if (member.scalar) {
-				member.scalar->ToUnifiedFormat(count, data[m]);
+				member.scalar->ToUnifiedFormat(data[m]);
 				columns[m] = BindJSONText(values[m], member.scalar->GetType(), data[m], framing, ctx.arena);
 			} else if (member.scalar_list) {
 				auto &list = *member.scalar_list.get_mutable();
-				list.ToUnifiedFormat(count, data[m]);
+				list.ToUnifiedFormat(data[m]);
 				auto &child = ListVector::GetChildMutable(list);
-				child.ToUnifiedFormat(ListVector::GetListSize(list), child_data[m]);
+				child.ToUnifiedFormat(child_data[m]);
 				const auto child_column = BindJSONText(values[m], child.GetType(), child_data[m], framing, ctx.arena);
 				columns[m] = lists[m].Bind(data[m], child_column, {"[", "]", ",", JSONStringWriter::NULL_TEXT});
 			} else if (member.nested) {
-				member.nested->ToUnifiedFormat(count, data[m]);
+				member.nested->ToUnifiedFormat(data[m]);
 				nested[m] = make_uniq<JSONMemberColumns>(ctx, member.members, count);
 				columns[m] = structs[m].Bind(nested[m]->columns, StructShape(data[m]));
 			} else if (member.nested_list) {
 				auto &list = *member.nested_list.get_mutable();
-				list.ToUnifiedFormat(count, data[m]);
+				list.ToUnifiedFormat(data[m]);
 				auto &child = ListVector::GetChildMutable(list);
 				const auto child_count = ListVector::GetListSize(list);
-				child.ToUnifiedFormat(child_count, child_data[m]);
+				child.ToUnifiedFormat(child_data[m]);
 				nested[m] = make_uniq<JSONMemberColumns>(ctx, member.members, child_count);
 				const auto child_column = structs[m].Bind(nested[m]->columns, StructShape(child_data[m]));
 				columns[m] = lists[m].Bind(data[m], child_column, {"[", "]", ",", JSONStringWriter::NULL_TEXT});
@@ -1368,14 +1374,10 @@ static optional_idx FindGeoJSONColumn(const child_list_t<LogicalType> &child_typ
 	if (found.IsValid()) {
 		return found;
 	}
-	vector<string> available;
-	available.reserve(child_types.size());
-	for (const auto &child_type : child_types) {
-		available.push_back(child_type.first.GetIdentifierName());
-	}
 	throw BinderException("COPY ... TO ... (FORMAT GEOJSON) option %s refers to column \"%s\", which is not being "
 	                      "written. Available columns: %s",
-	                      option_name, name, StringUtil::Join(available, ", "));
+	                      option_name, name,
+	                      absl::StrJoin(std::views::keys(child_types), ", ", IdentifierNameFormatter()));
 }
 
 unique_ptr<FunctionData> JSONFunctions::BindGeoJSONCopy(ClientContext &context, const LogicalType &payload_type,
@@ -1494,7 +1496,7 @@ void JSONFunctions::WriteJSONCopyRows(ClientContext &context, const FunctionData
 	vector<JSONMember> members;
 	EncodeStructMembers(ctx, payload, count, members);
 	JSONMemberColumns member_columns(ctx, members, count);
-	const string before = string(separator) + "{";
+	const auto before = absl::StrCat(separator, "{");
 	TextRowShape shape;
 	shape.before = before;
 	shape.after = "}";
@@ -1638,32 +1640,28 @@ static BoundCastInfo AnyToJSONCastBind(BindCastInput &input, const LogicalType &
 void JSONFunctions::RegisterJSONCreateCastFunctions(ExtensionLoader &loader) {
 	// Anything can be cast to JSON
 	for (const auto &type : LogicalType::AllTypes()) {
-		LogicalType source_type;
-		switch (type.id()) {
-		case LogicalTypeId::STRUCT:
-			source_type = LogicalType::STRUCT({{"any", LogicalType::ANY}});
-			break;
-		case LogicalTypeId::TUPLE:
-			source_type = LogicalType::TUPLE({LogicalType::ANY});
-			break;
-		case LogicalTypeId::LIST:
-			source_type = LogicalType::LIST(LogicalType::ANY);
-			break;
-		case LogicalTypeId::MAP:
-			source_type = LogicalType::MAP(LogicalType::ANY, LogicalType::ANY);
-			break;
-		case LogicalTypeId::UNION:
-			source_type = LogicalType::UNION({{"any", LogicalType::ANY}});
-			break;
-		case LogicalTypeId::ARRAY:
-			source_type = LogicalType::ARRAY(LogicalType::ANY, optional_idx());
-			break;
-		case LogicalTypeId::VARCHAR:
+		if (type.id() == LogicalTypeId::VARCHAR) {
 			// We skip this one here as it's handled in json_functions.cpp
 			continue;
-		default:
-			source_type = type;
 		}
+		const auto source_type = [&]() -> LogicalType {
+			switch (type.id()) {
+			case LogicalTypeId::STRUCT:
+				return LogicalType::STRUCT({{"any", LogicalType::ANY}});
+			case LogicalTypeId::TUPLE:
+				return LogicalType::TUPLE({LogicalType::ANY});
+			case LogicalTypeId::LIST:
+				return LogicalType::LIST(LogicalType::ANY);
+			case LogicalTypeId::MAP:
+				return LogicalType::MAP(LogicalType::ANY, LogicalType::ANY);
+			case LogicalTypeId::UNION:
+				return LogicalType::UNION({{"any", LogicalType::ANY}});
+			case LogicalTypeId::ARRAY:
+				return LogicalType::ARRAY(LogicalType::ANY, optional_idx());
+			default:
+				return type;
+			}
+		}();
 		// We prefer going to JSON over going to VARCHAR if a function can do either
 		const auto source_to_json_cost = MaxValue<int64_t>(
 		    CastFunctionSet::ImplicitCastCost(loader.GetDatabaseInstance(), source_type, LogicalType::VARCHAR) - 1, 0);

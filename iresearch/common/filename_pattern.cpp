@@ -1,6 +1,9 @@
 #include "iresearch/common/filename_pattern.hpp"
 #include "iresearch/common/string_util.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 FileNameSegment::FileNameSegment(string data) : type(FileNameSegmentType::LITERAL), data(std::move(data)) {
@@ -92,26 +95,25 @@ void FilenamePattern::SetFilenamePattern(const string &pattern) {
 
 string FilenamePattern::CreateFilename(FileSystem &fs, const string &path, const string &extension,
                                        idx_t offset) const {
-	string result;
-	for (auto &segment : segments) {
+	const auto name = absl::StrJoin(segments, "", [&](string *out, const FileNameSegment &segment) {
 		switch (segment.type) {
 		case FileNameSegmentType::LITERAL:
-			result += segment.data;
+			out->append(segment.data);
 			break;
 		case FileNameSegmentType::UUID_V4:
-			result += UUID::ToString(UUID::GenerateRandomUUID());
+			out->append(UUID::ToString(UUID::GenerateRandomUUID()));
 			break;
 		case FileNameSegmentType::UUID_V7:
-			result += UUID::ToString(UUIDv7::GenerateRandomUUID());
+			out->append(UUID::ToString(UUIDv7::GenerateRandomUUID()));
 			break;
 		case FileNameSegmentType::OFFSET:
-			result += std::to_string(offset);
+			absl::StrAppend(out, offset);
 			break;
 		default:
 			throw InternalException("Unsupported type for Filename Pattern");
 		}
-	}
-	return fs.JoinPath(path, result + "." + extension);
+	});
+	return fs.JoinPath(path, absl::StrCat(name, ".", extension));
 }
 
 bool FilenamePattern::HasUUID() const {

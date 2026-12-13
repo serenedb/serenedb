@@ -14,6 +14,7 @@
 #include <clickhouse/types/types.h>
 
 #include <string>
+#include <string_view>
 
 namespace duckdb {
 LogicalType ClickHouseTypeStringToLogicalType(const string &type_str);
@@ -24,11 +25,11 @@ void ClickHouseColumnToVector(const clickhouse::Column &col, Vector &out, idx_t 
 //! Quote a ClickHouse identifier with backticks, backslash-escaping any embedded backtick or
 //! backslash (the shared renderer's BACKSLASH style). Behaviour is identical to raw `name`
 //! wrapping for normal names. Used wherever a column/table/PK name is interpolated into SQL.
-string ClickHouseQuoteIdentifier(const string &name);
+string ClickHouseQuoteIdentifier(std::string_view name);
 
 //! A fully-quoted ClickHouse string literal: single quotes, backslash-escaped
 //! (delegates to the shared dbconnector QueryWriter). For value literals.
-string ClickHouseStringLiteral(const string &value);
+string ClickHouseStringLiteral(std::string_view value);
 
 //! Render a scalar DuckDB Value as an EXACT ClickHouse SQL literal: NULL -> NULL;
 //! HUGEINT/UHUGEINT/DECIMAL via to*() casts (ClickHouse parses their bare literals as
@@ -54,6 +55,6 @@ clickhouse::ColumnRef ClickHouseColumnFromVector(const string &ch_type, Vector &
 //! ±infinity abort), TIMESTAMP*/TIME* (server-timezone literal parsing), UUID (internal
 //! vs canonical order), and -- via `ch_type` -- Enum (ordinal vs label, unknown-label
 //! abort) and IPv4/IPv6 (address vs text). `ch_type` is the server-declared type string.
-bool ClickHouseComparisonUnsafe(const LogicalType &duckdb_type, const string &ch_type);
+bool ClickHouseComparisonUnsafe(const LogicalType &duckdb_type, std::string_view ch_type);
 
 } // namespace duckdb

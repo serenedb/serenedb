@@ -1,5 +1,7 @@
 #include "iresearch/main/connection.hpp"
 
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/function/table/read_csv.hpp"
 #include "iresearch/main/appender.hpp"
@@ -71,7 +73,7 @@ static identifier_map_t<BoundParameterData> ConvertParamListToMap(vector<Value> 
 	identifier_map_t<BoundParameterData> named_values;
 	for (idx_t i = 0; i < param_list.size(); i++) {
 		auto &val = param_list[i];
-		named_values[Identifier(std::to_string(i + 1))] = BoundParameterData(val);
+		named_values[Identifier(absl::StrCat(i + 1))] = BoundParameterData(val);
 	}
 	return named_values;
 }

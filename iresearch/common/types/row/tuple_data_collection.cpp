@@ -13,7 +13,8 @@
 #include "iresearch/main/database.hpp"
 #include "iresearch/parallel/parallel_destroy_task.hpp"
 
-#include <algorithm>
+#include <absl/algorithm/container.h>
+
 #include "iresearch/storage/buffer_manager.hpp"
 
 namespace duckdb {
@@ -208,7 +209,7 @@ void TupleDataCollection::RemoveFirstChunks(idx_t chunk_count) {
 void VerifyAppendColumns(const TupleDataLayout &layout, const vector<column_t> &column_ids) {
 #ifdef D_ASSERT_IS_ENABLED
 	for (idx_t col_idx = 0; col_idx < layout.ColumnCount(); col_idx++) {
-		if (std::find(column_ids.begin(), column_ids.end(), col_idx) != column_ids.end()) {
+		if (absl::c_linear_search(column_ids, col_idx)) {
 			continue;
 		}
 		// This column will not be appended in the first go - verify that it is fixed-size - we cannot resize heap after

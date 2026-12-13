@@ -11,7 +11,7 @@ SereneDB stores OpenTelemetry logs, traces and metrics in a fixed set of tables 
 The schema ships in the repository as [`resources/otel/otel_schema.sql`](https://github.com/serenedb/serenedb/blob/main/resources/otel/otel_schema.sql). Apply it with `psql`, or let the `otel` listener create it at startup.
 
 ```bash
-psql -h 127.0.0.1 -p 5432 -U postgres -d postgres -f resources/otel/otel_schema.sql
+psql -h 127.0.0.1 -p 7890 -U postgres -d postgres -f resources/otel/otel_schema.sql
 ```
 
 ## Receiving OTLP over HTTP
@@ -75,7 +75,7 @@ The listener serves several exports at once, each on a connection of its own. Wh
 
 Errors of the export itself use `google.rpc.Status`, encoded the same way as the request: `400` for an undecodable payload.
 
-Authentication is the HTTP layer's usual Basic auth against the catalog roles, decided by the [client authentication rules](../security/client_authentication.md) as a `psql` login is.
+Every request logs in as a role, and the [client authentication rules](../security/client_authentication.md) decide as they do for a `psql` login. The `Authorization` header takes `Basic`, `Bearer` or `ApiKey`, each followed by the base64 encoding of `role:password`.
 
 ### Mapping
 

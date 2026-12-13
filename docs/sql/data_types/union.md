@@ -1,78 +1,159 @@
 ---
-title: Union Type
+title: "UNION data type: one column, several value types"
 sidebar_label: Union
-description: "The UNION type holds one of several tagged members in each value. Create values with union_value, read members with union_extract, and cast between unions."
+description: "The UNION data type holds values of different types in one column. Create, read, compare and cast them. To combine the rows of queries, see the UNION operator."
 split: headings
 ---
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-A `UNION` _type_ (not to be confused with the SQL [`UNION` operator](../../sql/query_syntax/setops/index.md#union-all-by-name)) is a nested type capable of holding one of multiple “alternative” values, much like the `union` in C. The main difference is that these `UNION` types are _tagged unions_ and thus always carry a discriminator “tag” which signals which alternative it is currently holding, even if the inner value itself is null. `UNION` types are thus more similar to C++17's `std::variant`, Rust's `Enum` or the “sum type” present in most functional languages.
+The `UNION` data type lets one column hold values of different types, such as a percentage in one row and an amount of money in the next. This page describes the data type. To combine the rows of two queries with `SELECT ... UNION SELECT ...`, see the [`UNION` operator](../query_syntax/setops/index.md#union).
 
-`UNION` types must always have at least one member, and while they can contain multiple members of the same type, the tag names must be unique. `UNION` types can have at most 256 members.
+A `UNION` type has members, each with a name and a type. A value holds one of the members and keeps the name of that member, called the tag:
 
-Under the hood, `UNION` types are implemented on top of `STRUCT` types, and simply keep the “tag” as the first entry.
+<SqlLogicTest id="sql/data_types/union/discounts" />
 
-`UNION` values can be created with the [`union_value(tag := expr)`](../../sql/functions/union.md) function or by [casting from a member type](#casting-to-unions).
+The type of a value decides its member. `15` is an integer and becomes a `percent_off`, and `5.00` is a `DECIMAL` and becomes an `amount_off`. [`union_value`](../functions/union.md) names the member, which makes `20` an `amount_off`.
 
-## Example
+## Create a UNION column {#example}
 
-Create a table with a `UNION` column:
+List the members in parentheses after `UNION`, each with a name and a type. To use the type for several columns, give it a name with [`CREATE TYPE`](../statements/create_type/index.md):
 
-<SqlLogicTest id="sql/data_types/union/example_001" />
+<SqlLogicTest id="sql/data_types/union/named_type" />
 
-Any type can be implicitly cast to a `UNION` containing the type. Any `UNION` can also be implicitly cast to another `UNION` if the source `UNION` members are a subset of the target's (if the cast is unambiguous).
+These rules apply to the members:
 
-Selecting a `UNION` column directly (without a cast) is not currently supported and raises an error of the form `Type 'UNION(...)' is not supported`. To render the value as text, cast it explicitly with `CAST(u AS VARCHAR)`, which uses the member types' `VARCHAR` cast functions; to read a specific member, use `union_extract` or dot syntax (see below):
+- A type has at least 1 and at most 255 members.
+- Each name is unique. Letter case doesn't matter, so `email` and `Email` are the same name.
+- A member can have any type, including a list, a struct or another `UNION`.
+- Several members can have the [same type](#same-type).
 
-<SqlLogicTest id="sql/data_types/union/example_002" />
+Use a [`STRUCT`](./struct.md) for values that have several fields at once, and a [`VARIANT`](./variant.md) for a column whose types you don't know in advance.
 
-Select all the `str` members:
+## Read a member of a UNION value {#read-a-member}
 
-<SqlLogicTest id="sql/data_types/union/example_003" />
+Write the name of the member after a dot, or pass it to `union_extract`. The result has the type of the member, and it is `NULL` when the value holds another member:
 
-Alternatively, you can use 'dot syntax' similarly to [`STRUCT`s](../../sql/data_types/struct.md).
+<SqlLogicTest id="sql/data_types/union/read_members" />
 
-<SqlLogicTest id="sql/data_types/union/example_004" />
+A name that isn't a member of the type is an error:
 
-Select the currently active tag from the `UNION` as an `ENUM`.
+<SqlLogicTest id="sql/data_types/union/unknown_member" />
 
-<SqlLogicTest id="sql/data_types/union/example_005" />
+## Find the member a UNION value holds {#tag}
 
-## Union Casts
+`union_tag` returns the tag as an [`ENUM`](./enum.md) value. Use it to treat each member in its own way. This query applies every discount to an order of 80:
 
-Compared to other nested types, `UNION`s allow a set of implicit casts to facilitate unintrusive and natural usage when working with their members as “subtypes”.
-However, these casts have been designed with two principles in mind, to avoid ambiguity and to avoid casts that could lead to loss of information. This prevents `UNION`s from being completely “transparent”, while still allowing `UNION` types to have a “supertype” relationship with their members.
+<SqlLogicTest id="sql/data_types/union/price_by_tag" />
 
-Thus `UNION` types can't be implicitly cast to any of their member types in general, since the information in the other members not matching the target type would be “lost”. If you want to coerce a `UNION` into one of its members, you should use the `union_extract` function explicitly instead.
+Tags sort in the order of the members in the type, so `percent_off` comes before `amount_off`:
 
-The only exception to this is when casting a `UNION` to `VARCHAR`, in which case the members will all use their corresponding `VARCHAR` casts. Since everything can be cast to `VARCHAR`, this is “safe” in a sense.
+<SqlLogicTest id="sql/data_types/union/count_by_tag" />
 
-### Casting to Unions
+## Casts to and from UNION {#union-casts}
 
-A type can always be implicitly cast to a `UNION` if it can be implicitly cast to one of the `UNION` member types.
+A value casts to a `UNION` type on its own when one of the members can take it. A `UNION` value casts to other `UNION` types, to text and to JSON. It has no cast to the type of a member.
 
--   If there are multiple candidates, the built in implicit casting priority rules determine the target type. For example, a `FLOAT` → `UNION(i INTEGER, v VARCHAR)` cast will always cast the `FLOAT` to the `INTEGER` member before `VARCHAR`.
--   If the cast still is ambiguous, i.e., there are multiple candidates with the same implicit casting priority, an error is raised. This usually happens when the `UNION` contains multiple members of the same type, e.g., a `FLOAT` → `UNION(i INTEGER, num INTEGER)` is always ambiguous.
+### Cast a value to a UNION {#casting-to-unions}
 
-So how do we disambiguate if we want to create a `UNION` with multiple members of the same type? By using the `union_value` function, which takes a keyword argument specifying the tag. For example, `union_value(num := 2::INTEGER)` will create a `UNION` with a single member of type `INTEGER` with the tag `num`. This can then be used to disambiguate in an explicit (or implicit, read on below!) `UNION` to `UNION` cast, like `CAST(union_value(b := 2) AS UNION(a INTEGER, b INTEGER))`.
+A value casts to a `UNION` type when its own type has an [implicit cast](../../reference/sql/expressions/casting.md#implicit-casting) to the type of a member. If several members qualify, the one with the closest type takes the value. A member with the value's own type always comes first. Here the integer `7` becomes a `BIGINT`, although a `DOUBLE` could hold it too:
 
-### Casting between Unions
+<SqlLogicTest id="sql/data_types/union/pick_member" />
 
-`UNION` types can be cast between each other if the source type is a “subset” of the target type. In other words, all the tags in the source `UNION` must be present in the target `UNION`, and all the types of the matching tags must be implicitly castable between source and target. In essence, this means that `UNION` types are covariant with respect to their members.
+The cast fails when no member qualifies. For example, text has no implicit cast to a number:
 
-| Ok  | Source                 | Target                 | Comments                               |
-| --- | ---------------------- | ---------------------- | -------------------------------------- |
-| ✅  | `UNION(a A, b B)`      | `UNION(a A, b B, c C)` |                                        |
-| ✅  | `UNION(a A, b B)`      | `UNION(a A, b C)`      | if `B` can be implicitly cast to `C`   |
-| ❌  | `UNION(a A, b B, c C)` | `UNION(a A, b B)`      |                                        |
-| ❌  | `UNION(a A, b B)`      | `UNION(a A, b C)`      | if `B` can't be implicitly cast to `C` |
-| ❌  | `UNION(A, B, D)`       | `UNION(A, B, C)`       |                                        |
+<SqlLogicTest id="sql/data_types/union/no_member" />
 
-## Comparison and Sorting
+Name the member with `union_value` in that case. The value is then converted to the type of the member, as an explicit cast does:
 
-Since `UNION` types are implemented on top of `STRUCT` types internally, they can be used with all the comparison operators as well as in both `WHERE` and `HAVING` clauses with the [same semantics as `STRUCT`s](../../sql/data_types/struct.md#comparison-and-ordering). The “tag” is always stored as the first struct entry, which ensures that the `UNION` types are compared and ordered by “tag” first.
+<SqlLogicTest id="sql/data_types/union/name_the_member" />
 
-## Functions
+### Members of the same type {#same-type}
 
-See [Union Functions](../../sql/functions/union.md).
+When two members have the same type, the value alone doesn't say which one it belongs to, and the cast fails:
+
+<SqlLogicTest id="sql/data_types/union/same_type" />
+
+`union_value` names the member:
+
+<SqlLogicTest id="sql/data_types/union/same_type_named" />
+
+### Cast a UNION to another UNION {#casting-between-unions}
+
+A `UNION` value casts to another `UNION` type that has all of its members. Members are matched by name, and their order doesn't matter. The value keeps its tag and is cast to the type that the member has in the target:
+
+<SqlLogicTest id="sql/data_types/union/union_to_union" />
+
+The cast fails when the target lacks one of the members, even if no value holds that member:
+
+<SqlLogicTest id="sql/data_types/union/union_to_union_error" />
+
+| From | To | Result |
+| --- | --- | --- |
+| `UNION(a INTEGER, b TEXT)` | `UNION(a INTEGER, b TEXT, c DATE)` | Works |
+| `UNION(a INTEGER, b TEXT)` | `UNION(b TEXT, a INTEGER)` | Works |
+| `UNION(a INTEGER, b TEXT)` | `UNION(a BIGINT, b TEXT)` | Works |
+| `UNION(a INTEGER, b TEXT)` | `UNION(a SMALLINT, b TEXT)` | Fails for a number that `SMALLINT` can't hold |
+| `UNION(a INTEGER, b TEXT)` | `UNION(a DATE, b TEXT)` | Fails for every number, because `INTEGER` doesn't cast to `DATE` |
+| `UNION(a INTEGER, b TEXT, c DATE)` | `UNION(a INTEGER, b TEXT)` | Fails, because the target has no `c` |
+| `UNION(a INTEGER, b TEXT, d DATE)` | `UNION(a INTEGER, b TEXT, c DATE)` | Fails, because the target has no `d` |
+
+### Cast a UNION to text or JSON {#to-text-and-json}
+
+Cast to text, a `UNION` value becomes the text of its member, without the tag. `to_json` and a cast to `JSON` give an object with the tag as its key:
+
+<SqlLogicTest id="sql/data_types/union/to_text_and_json" />
+
+An object of this form casts back to the `UNION` type and keeps its tag:
+
+<SqlLogicTest id="sql/data_types/union/from_json" />
+
+There is no cast from a `UNION` to the type of one of its members, because a value can hold any of them:
+
+<SqlLogicTest id="sql/data_types/union/to_member_type" />
+
+[Read the member](#read-a-member) with a dot or `union_extract` to get its value.
+
+## Compare and sort UNION values {#comparison-and-sorting}
+
+`UNION` values are compared by tag first and then by the value of the member. Tags follow the order of the members in the type, so every `percent_off` sorts before every `amount_off`:
+
+<SqlLogicTest id="sql/data_types/union/order" />
+
+All comparison operators work this way, in `WHERE`, `HAVING` and other clauses. The constant `12` is cast to the `UNION` type and becomes a `percent_off`, so this condition also finds every `amount_off`:
+
+<SqlLogicTest id="sql/data_types/union/compare_value" />
+
+To compare the values of one member, read the member in the condition:
+
+<SqlLogicTest id="sql/data_types/union/compare_member" />
+
+Two values with different tags are never equal. `value = 20` finds a `percent_off` of 20, and `value = 20.00` finds an `amount_off` of 20.
+
+## NULL in a UNION column {#null}
+
+A `UNION` column can hold `NULL`, which has no tag. A member can also hold `NULL`. Such a value has a tag, and `IS NULL` is `false` for it:
+
+<SqlLogicTest id="sql/data_types/union/null" />
+
+These rules apply to a member that is `NULL`:
+
+- A comparison with a value of the same tag is `NULL`.
+- An ascending sort puts it after the other values of its tag. A `NULL` without a tag comes last.
+- A cast to text gives the word `NULL`.
+
+## Add a member to a UNION column {#add-a-member}
+
+Change the column to a type that also has the additional member. The stored values keep their tags:
+
+<SqlLogicTest id="sql/data_types/union/add_member" />
+
+A change to a type without one of the existing members fails. To remove a member, convert the values in the `USING` clause of [`ALTER COLUMN ... TYPE`](../statements/alter_table/index.md#set-data-type), where `union_extract` reads a member.
+
+## UNION values in PostgreSQL clients {#clients}
+
+PostgreSQL has no `UNION` data type. A client such as psql receives a `UNION` value as text, in the form that a cast to `TEXT` gives. Select `union_tag` too when the client needs the tag.
+
+## UNION functions {#functions}
+
+[Union functions](../functions/union.md) describes `union_value`, `union_extract` and `union_tag`.

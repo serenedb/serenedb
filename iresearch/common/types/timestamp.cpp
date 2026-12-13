@@ -14,6 +14,9 @@
 #include "iresearch/common/operator/subtract.hpp"
 #include "iresearch/common/exception/conversion_exception.hpp"
 #include "iresearch/common/windows.hpp"
+
+#include <absl/strings/str_cat.h>
+
 #include <ctime>
 
 namespace duckdb {
@@ -229,32 +232,31 @@ TimestampCastResult Timestamp::TryConvertTimestamp(const char *str, idx_t len, t
 	return success;
 }
 
-string Timestamp::FormatError(const string &str) {
-	return StringUtil::Format("invalid timestamp field format: \"%s\", "
-	                          "expected format is (YYYY-MM-DD HH:MM[:SS[.US]][±HH[:MM[:SS]]| ZONE])",
-	                          str);
+string Timestamp::FormatError(std::string_view str) {
+	return absl::StrCat("invalid timestamp field format: \"", str,
+	                    "\", expected format is (YYYY-MM-DD HH:MM[:SS[.US]][±HH[:MM[:SS]]| ZONE])");
 }
 
-string Timestamp::UnsupportedTimezoneError(const string &str) {
-	return StringUtil::Format("timestamp field value \"%s\" has a timestamp that is not UTC.\nUse the TIMESTAMPTZ type "
-	                          "with the ICU extension loaded to handle non-UTC timestamps.",
-	                          str);
+string Timestamp::UnsupportedTimezoneError(std::string_view str) {
+	return absl::StrCat("timestamp field value \"", str,
+	                    "\" has a timestamp that is not UTC.\nUse the TIMESTAMPTZ type with the ICU extension loaded "
+	                    "to handle non-UTC timestamps.");
 }
 
-string Timestamp::RangeError(const string &str) {
-	return StringUtil::Format("timestamp field value out of range: \"%s\"", str);
+string Timestamp::RangeError(std::string_view str) {
+	return absl::StrCat("timestamp field value out of range: \"", str, "\"");
 }
 
 string Timestamp::FormatError(string_t str) {
-	return Timestamp::FormatError(str.GetString());
+	return Timestamp::FormatError(str.AsView());
 }
 
 string Timestamp::UnsupportedTimezoneError(string_t str) {
-	return Timestamp::UnsupportedTimezoneError(str.GetString());
+	return Timestamp::UnsupportedTimezoneError(str.AsView());
 }
 
 string Timestamp::RangeError(string_t str) {
-	return Timestamp::RangeError(str.GetString());
+	return Timestamp::RangeError(str.AsView());
 }
 
 timestamp_t Timestamp::FromCString(const char *str, idx_t len, bool use_offset, optional_ptr<int32_t> nanos) {
@@ -264,11 +266,11 @@ timestamp_t Timestamp::FromCString(const char *str, idx_t len, bool use_offset, 
 	case TimestampCastResult::STRICT_UTC:
 		break;
 	case TimestampCastResult::ERROR_NON_UTC_TIMEZONE:
-		throw ConversionException(UnsupportedTimezoneError(string(str, len)));
+		throw ConversionException(UnsupportedTimezoneError(std::string_view(str, len)));
 	case TimestampCastResult::ERROR_INCORRECT_FORMAT:
-		throw ConversionException(FormatError(string(str, len)));
+		throw ConversionException(FormatError(std::string_view(str, len)));
 	case TimestampCastResult::ERROR_RANGE:
-		throw ConversionException(RangeError(string(str, len)));
+		throw ConversionException(RangeError(std::string_view(str, len)));
 	}
 	return result;
 }

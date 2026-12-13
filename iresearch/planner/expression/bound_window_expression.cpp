@@ -26,10 +26,8 @@ bool BoundWindowExpression::IsNodeVolatile() const {
 }
 
 string BoundWindowExpression::ToString() const {
-	string function_name =
-	    aggregate.get() ? aggregate->GetName().GetIdentifierName() : window->GetName().GetIdentifierName();
-	return WindowExpression::ToString<BoundWindowExpression, Expression, BoundOrderByNode>(*this, string(),
-	                                                                                       function_name);
+	const auto &function_name = aggregate ? aggregate->GetName() : window->GetName();
+	return WindowExpression::ToString<BoundWindowExpression>(*this, {}, function_name.GetIdentifierName());
 }
 
 bool BoundWindowExpression::Equals(const BaseExpression &other_p) const {

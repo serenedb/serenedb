@@ -1,6 +1,8 @@
 #include "iresearch/planner/column_binding.hpp"
 #include "iresearch/planner/expression.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 ColumnBinding::ColumnBinding() {
@@ -9,7 +11,7 @@ ColumnBinding::ColumnBinding(TableIndex table, ProjectionIndex column) : table_i
 }
 
 string ColumnBinding::ToString() const {
-	return "#[" + to_string(table_index.index) + "." + to_string(column_index) + "]";
+	return absl::StrCat("#[", table_index.index, ".", column_index.GetIndex(), "]");
 }
 
 bool ColumnBinding::operator==(const ColumnBinding &rhs) const {

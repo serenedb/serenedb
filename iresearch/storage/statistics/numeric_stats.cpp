@@ -12,6 +12,8 @@
 #include "iresearch/function/cast/default_casts.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <limits>
 
 namespace duckdb {
@@ -199,6 +201,7 @@ bool NumericStats::ConstantsCoverRange(const BaseStatistics &stats, array_ptr<co
 		return false;
 	}
 	vector<hugeint_t> values;
+	values.reserve(constants.size());
 	for (auto &constant_value : constants) {
 		if (constant_value.type() != type) {
 			return false;
@@ -208,7 +211,7 @@ bool NumericStats::ConstantsCoverRange(const BaseStatistics &stats, array_ptr<co
 			values.push_back(constant);
 		}
 	}
-	std::sort(values.begin(), values.end());
+	absl::c_sort(values);
 	if (values.empty() || values.front() != min_value || values.back() != max_value) {
 		return false;
 	}

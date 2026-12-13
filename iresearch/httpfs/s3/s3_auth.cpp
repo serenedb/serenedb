@@ -7,6 +7,8 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/blob.hpp"
 
+#include <absl/strings/str_cat.h>
+
 #include <cstdlib>
 
 namespace duckdb {
@@ -41,9 +43,9 @@ bool S3SSECustomerKey::operator==(const S3SSECustomerKey &other) const {
 void AWSEnvironmentCredentialsProvider::SetExtensionOptionValue(const Identifier &key, const char *env_var_name) {
 	const auto env_value = std::getenv(env_var_name);
 	if (env_value) {
-		if (StringUtil::Lower(env_value) == "false") {
+		if (StringUtil::CIEquals(env_value, "false")) {
 			this->config.SetOption(key, Value(false));
-		} else if (StringUtil::Lower(env_value) == "true") {
+		} else if (StringUtil::CIEquals(env_value, "true")) {
 			this->config.SetOption(key, Value(true));
 		} else {
 			this->config.SetOption(key, Value(env_value));
@@ -237,7 +239,7 @@ S3AuthParams S3AuthResolver::Resolve(S3AuthConfig config, const string &file_pat
 			}
 		}
 		if (config.endpoint_mode == S3EndpointMode::AUTOMATIC && !credentials.region.empty()) {
-			endpoint.SetHost(StringUtil::Format("s3.%s.amazonaws.com", credentials.region));
+			endpoint.SetHost(absl::StrCat("s3.", credentials.region, ".amazonaws.com"));
 		}
 	}
 
@@ -283,7 +285,7 @@ S3AuthParams S3AuthParams::WithRegion(string region) const {
 	auto result = *this;
 	result.credentials.region = std::move(region);
 	if (result.provider.GetType() == S3ProviderType::S3 && result.url.endpoint_mode == S3EndpointMode::AUTOMATIC) {
-		result.url.endpoint.SetHost(StringUtil::Format("s3.%s.amazonaws.com", result.credentials.region));
+		result.url.endpoint.SetHost(absl::StrCat("s3.", result.credentials.region, ".amazonaws.com"));
 	}
 	result.provider = S3Provider::Resolve(result.provider.GetRoute(), result.url.endpoint);
 	return result;

@@ -1,4 +1,5 @@
-#include <algorithm>
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/function/table/arrow.hpp"
@@ -22,7 +23,7 @@ void DeduplicateChildNames(ArrowSchema &schema) {
 	vector<string> names;
 	for (int64_t i = 0; i < schema.n_children; i++) {
 		const auto name = schema.children[i]->name;
-		names.push_back(name && name[0] ? name : "v" + to_string(i));
+		names.push_back(name && name[0] ? name : absl::StrCat("v", i));
 	}
 	QueryResult::DeduplicateColumns(names);
 	for (int64_t i = 0; i < schema.n_children; i++) {
@@ -618,8 +619,7 @@ void ArrowFile::Lookup(ClientContext &context, ArrowFileLocalState &lstate, opti
 		while (end < rows.size() && static_cast<idx_t>(rows[end]) < starts.back() &&
 		       (lstate.lookup_blocks.empty() || group_bytes < min_group_bytes)) {
 			const auto row = static_cast<idx_t>(rows[end]);
-			const auto batch =
-			    static_cast<idx_t>(std::upper_bound(starts.begin(), starts.end(), row) - starts.begin() - 1);
+			const auto batch = static_cast<idx_t>(absl::c_upper_bound(starts, row) - starts.begin() - 1);
 			lstate.lookup_blocks.push_back(blocks[batch]);
 			group_bytes += static_cast<idx_t>(blocks[batch].body_length);
 			while (end < rows.size() && static_cast<idx_t>(rows[end]) < starts[batch + 1]) {
@@ -631,7 +631,7 @@ void ArrowFile::Lookup(ClientContext &context, ArrowFileLocalState &lstate, opti
 		                               lstate.lookup_blocks.data() + lstate.lookup_blocks.size());
 		for (idx_t b = 0; b < lstate.lookup_blocks.size(); b++) {
 			const auto row = static_cast<idx_t>(rows[i]);
-			const auto batch_start = *(std::upper_bound(starts.begin(), starts.end(), row) - 1);
+			const auto batch_start = *(absl::c_upper_bound(starts, row) - 1);
 			auto batch = make_shared_ptr<ArrowArrayWrapper>();
 			if (!lstate.block_reader->GetNextBatch(&batch->arrow_array)) {
 				throw IOException("Arrow IPC file \"%s\" ended before a record batch its footer names", GetFileName());

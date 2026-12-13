@@ -258,8 +258,8 @@ duckdb::SourceResultType SereneDBSearchInsert::GetDataInternal(
                              : duckdb::SourceResultType::HAVE_MORE_OUTPUT;
   }
 
-  chunk.SetCardinality(1);
-  chunk.SetValue(0, 0, duckdb::Value::BIGINT(gstate.insert_count));
+  chunk.SetCardinalityUnsafe(1);
+  chunk.data[0].SetValue(0, duckdb::Value::BIGINT(gstate.insert_count));
   return duckdb::SourceResultType::FINISHED;
 }
 

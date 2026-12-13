@@ -4,8 +4,6 @@
 #include <string>
 #include <vector>
 #include <memory>
-#include <unordered_map>
-#include <unordered_set>
 #include <utility>
 
 #include "iresearch/parser/expression/constant_expression.hpp"
@@ -85,6 +83,9 @@
 #include "iresearch/common/types/variant/parquet_variant_iterator.hpp"
 #include "iresearch/main/builtin_extensions.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 class ClientContext;
 class DataChunk;
@@ -160,7 +161,6 @@ static void ParquetListCopyOptions(ClientContext &context, CopyOptionsInput &inp
 	copy_options["string_dictionary_page_size_limit"] = CopyOption(LogicalType::UBIGINT, CopyOptionMode::WRITE_ONLY);
 	copy_options["data_page_size_limit"] = CopyOption(LogicalType::UBIGINT, CopyOptionMode::WRITE_ONLY);
 	copy_options["bloom_filter_false_positive_ratio"] = CopyOption(LogicalType::DOUBLE, CopyOptionMode::WRITE_ONLY);
-	copy_options["debug_use_openssl"] = CopyOption(LogicalType::BOOLEAN, CopyOptionMode::READ_WRITE);
 	copy_options["write_bloom_filter"] = CopyOption(LogicalType::BOOLEAN, CopyOptionMode::WRITE_ONLY);
 	copy_options["compression_level"] = CopyOption(LogicalType::BIGINT, CopyOptionMode::WRITE_ONLY);
 	copy_options["parquet_version"] = CopyOption(LogicalType::VARCHAR, CopyOptionMode::WRITE_ONLY);
@@ -174,10 +174,8 @@ static void ParquetListCopyOptions(ClientContext &context, CopyOptionsInput &inp
 
 	// Deprecated
 	copy_options["row_group_size"] = CopyOption(LogicalType::UBIGINT, CopyOptionMode::WRITE_ONLY);
-	copy_options["chunk_size"] = CopyOption(LogicalType::UBIGINT, CopyOptionMode::WRITE_ONLY);
 	copy_options["row_group_size_bytes"] = CopyOption(LogicalType::ANY, CopyOptionMode::WRITE_ONLY);
 	copy_options["row_groups_per_file"] = CopyOption(LogicalType::UBIGINT, CopyOptionMode::WRITE_ONLY);
-	copy_options["dictionary_compression_ratio_threshold"] = CopyOption(LogicalType::ANY, CopyOptionMode::WRITE_ONLY);
 }
 
 static unique_ptr<FunctionData> ParquetWriteBind(ClientContext &context, CopyFunctionBindInput &input,
@@ -207,7 +205,7 @@ static unique_ptr<FunctionData> ParquetWriteBind(ClientContext &context, CopyFun
 			bind_data->field_ids = FieldID::Parse(option_values[0], names, sql_types);
 		} else if (option_name == "shredding") {
 			if (option_values[0].type().id() == LogicalTypeId::VARCHAR &&
-			    StringUtil::Lower(StringValue::Get(option_values[0])) == "auto") {
+			    StringUtil::CIEquals(StringValue::Get(option_values[0]), "auto")) {
 				throw NotImplementedException("The 'auto' option is not yet implemented for 'shredding'");
 			} else {
 				identifier_set_t variant_names;
@@ -230,24 +228,18 @@ static unique_ptr<FunctionData> ParquetWriteBind(ClientContext &context, CopyFun
 					    StringUtil::Lower(StructType::GetChildName(struct_type, i).GetIdentifierName());
 					auto it = variant_names.find(col_name);
 					if (it == variant_names.end()) {
-						string names;
-						for (const auto &entry : variant_names) {
-							if (!names.empty()) {
-								names += ", ";
-							}
-							names += entry;
-						}
-						if (names.empty()) {
+						const auto first_named = absl::c_find_if(
+						    variant_names, [](const Identifier &name) { return !name.GetIdentifierName().empty(); });
+						if (first_named == variant_names.end()) {
 							throw BinderException("VARIANT by name \"%s\" specified in SHREDDING not found. There are "
 							                      "no VARIANT columns present.",
 							                      col_name);
-						} else {
-							throw BinderException(
-							    "VARIANT by name \"%s\" specified in SHREDDING not found. Consider using "
-							    "WRITE_PARTITION_COLUMNS if this "
-							    "column is a partition column. Available names of VARIANT columns: [%s]",
-							    col_name, names);
 						}
+						throw BinderException(
+						    "VARIANT by name \"%s\" specified in SHREDDING not found. Consider using "
+						    "WRITE_PARTITION_COLUMNS if this "
+						    "column is a partition column. Available names of VARIANT columns: [%s]",
+						    col_name, absl::StrJoin(first_named, variant_names.end(), ", ", IdentifierNameFormatter()));
 					}
 					const auto &child_value = struct_children[i];
 					bind_data->shredding_types.AddChild(Identifier(col_name),
@@ -258,9 +250,8 @@ static unique_ptr<FunctionData> ParquetWriteBind(ClientContext &context, CopyFun
 			bind_data->kv_metadata = CopyOptionKeyValues(option_values[0], "kv_metadata argument", false);
 		} else if (option_name == "encryption_config") {
 			bind_data->encryption_config = ParquetEncryptionConfig::Create(context, option_values[0]);
-		} else if (option_name == "dictionary_compression_ratio_threshold" || option_name == "debug_use_openssl" ||
-		           option_name == "row_group_size" || option_name == "chunk_size" ||
-		           option_name == "row_group_size_bytes" || option_name == "row_groups_per_file") {
+		} else if (option_name == "row_group_size" || option_name == "row_group_size_bytes" ||
+		           option_name == "row_groups_per_file") {
 			// deprecated, ignore setting
 		} else if (option_name == "dictionary_size_limit") {
 			auto val = option_values[0].GetValue<int64_t>();

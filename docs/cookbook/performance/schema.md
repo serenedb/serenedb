@@ -5,7 +5,7 @@ redirect_from:
 - /docs/stable/guides/performance/schema
 title: "Schema: column types and key constraints"
 sidebar_label: Schema
-description: "Pick column types such as TIMESTAMP and BIGINT for SereneDB tables, decide when to declare keys, and add keys after a bulk load."
+description: "Pick column types such as TIMESTAMP and BIGINT for SereneDB tables, decide when to declare keys, and when to add them in a bulk load."
 split: page
 ---
 
@@ -73,10 +73,15 @@ Leave out `PRIMARY KEY`, `UNIQUE` and `FOREIGN KEY` unless your data or your sta
 
 ### Loading Into a Table With Keys
 
-When a table needs keys, load the data first and add the keys afterwards with [`ALTER TABLE`](../../sql/statements/alter_table/index.md): checking them once over the loaded data is cheaper than checking them on every insert.
+When a table needs keys, the faster order depends on how the rows arrive:
+
+- **One large statement**, such as a `COPY` of a whole file or an `INSERT ... SELECT`: create the keys before the load. Adding a key to loaded rows takes several times as long as checking it during the load: 20,000,000 rows loaded in about 2 seconds into a table with a primary key, a unique key and an index, and in 10 to 13 seconds when they were added afterwards.
+- **Many small transactions**: load first and add the keys afterwards with [`ALTER TABLE`](../../sql/statements/alter_table/index.md): checking them once over the loaded data is cheaper than checking them on every insert. 300 transactions of 1,000 rows loaded 1.4 times faster this way.
 
 <DocCallout type="bestPractice">
 
-For the best bulk load performance, define the keys after the bulk loading step.
+Create the keys before a bulk load made of one large statement, and add them after a load made of many small transactions.
 
 </DocCallout>
+
+For the order of an index and a load, see [Performance](../../sql/indexes/inverted/maintenance.md#performance).

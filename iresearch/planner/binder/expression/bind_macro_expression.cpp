@@ -45,6 +45,8 @@
 #include "iresearch/planner/operator/logical_secure_view.hpp"
 #include "iresearch/parser/expression/lambda_expression.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 namespace {
@@ -584,7 +586,7 @@ void ExpressionBinder::ShareAliasReferences(unique_ptr<ParsedExpression> &expr, 
 	vector<string> parameter_names;
 	vector<unique_ptr<ParsedExpression>> references;
 	for (idx_t i = 0; i < shared.size(); i++) {
-		parameter_names.push_back("0_alias_" + to_string(binder.global_binder_state->shared_macro_arguments++));
+		parameter_names.push_back(absl::StrCat("0_alias_", binder.global_binder_state->shared_macro_arguments++));
 		references.push_back(make_uniq<ColumnRefExpression>(Identifier(parameter_names.back())));
 	}
 	DummyBinding binding(vector<LogicalType>(shared.size(), LogicalType::UNKNOWN), shared, string());
@@ -1123,7 +1125,7 @@ vector<bool> ExpressionBinder::BindSubqueryBodyArguments(const MacroBodyUse &use
 			}
 		}
 		values[i] = !aggregated && bound->IsVolatile() && parameter->second.references > 1;
-		Identifier name("0_macro_bound_" + to_string(bound_arguments.size()));
+		Identifier name(absl::StrCat("0_macro_bound_", bound_arguments.size()));
 		bound_arguments.emplace(name, BoundMacroArgument {std::move(bound), *this});
 		argument = ColumnRefExpression::MacroArgument(std::move(name));
 	}
@@ -1173,7 +1175,7 @@ void ExpressionBinder::LiftCallerExpressions(unique_ptr<ParsedExpression> &expr,
 		error.Throw();
 	}
 	auto &bound_arguments = binder.global_binder_state->bound_macro_arguments;
-	Identifier name("0_macro_bound_" + to_string(bound_arguments.size()));
+	Identifier name(absl::StrCat("0_macro_bound_", bound_arguments.size()));
 	bound_arguments.emplace(name, BoundMacroArgument {std::move(bound), *this});
 	expr = ColumnRefExpression::MacroArgument(std::move(name));
 }
@@ -1204,7 +1206,7 @@ void ExpressionBinder::BindInCaller(unique_ptr<ParsedExpression> &expr, idx_t de
 		error.Throw();
 	}
 	auto &bound_arguments = binder.global_binder_state->bound_macro_arguments;
-	Identifier name("0_macro_bound_" + to_string(bound_arguments.size()));
+	Identifier name(absl::StrCat("0_macro_bound_", bound_arguments.size()));
 	bound_arguments.emplace(name, BoundMacroArgument {std::move(bound), *this});
 	expr = ColumnRefExpression::MacroArgument(std::move(name));
 }
@@ -1263,7 +1265,7 @@ unique_ptr<TableRef> ExpressionBinder::LiftArguments(const Identifier &alias, co
 	vector<Identifier> value_names;
 	vector<unique_ptr<ParsedExpression>> values;
 	for (idx_t i = 0; i < arguments.size(); i++) {
-		value_names.emplace_back("0_" + names[i].GetIdentifierName());
+		value_names.emplace_back(absl::StrCat("0_", names[i].GetIdentifierName()));
 		auto value = std::move(arguments[i]);
 		for (idx_t parameter = 0; parameter < overload.types.size(); parameter++) {
 			if (overload.parameters[parameter]->Cast<ColumnRefExpression>().GetColumnName() == names[i] &&
@@ -1293,7 +1295,8 @@ unique_ptr<TableRef> ExpressionBinder::BindTableMacroArguments(QueryNode &body, 
 	ParsedExpressionIterator::EnumerateQueryNodeChildren(body, [&](unique_ptr<ParsedExpression> &child) {
 		AnalyzeMacroBody(*child, true, false, false, lambda_params, binding, use);
 	});
-	const Identifier alias(DummyBinding::VALUES_NAME + to_string(binder.global_binder_state->shared_macro_arguments++));
+	const Identifier alias(
+	    absl::StrCat(DummyBinding::VALUES_NAME, binder.global_binder_state->shared_macro_arguments++));
 	vector<Identifier> value_names;
 	vector<unique_ptr<ParsedExpression>> values;
 	for (idx_t i = 0; i < arguments.size(); i++) {
@@ -1314,7 +1317,7 @@ unique_ptr<TableRef> ExpressionBinder::BindTableMacroArguments(QueryNode &body, 
 			argument = ConstantExpression::FromValue(value);
 			continue;
 		}
-		value_names.emplace_back("0_" + names[i].GetIdentifierName());
+		value_names.emplace_back(absl::StrCat("0_", names[i].GetIdentifierName()));
 		values.push_back(std::move(argument));
 		argument = ColumnRefExpression::MacroArgument(value_names.back(), alias);
 	}
@@ -1339,7 +1342,8 @@ unique_ptr<Expression> ExpressionBinder::BindMacroArgument(const BoundMacroArgum
 void ExpressionBinder::ExpandSubqueryArguments(DummyBinding &binding, vector<unique_ptr<ParsedExpression>> &arguments,
                                                const vector<bool> &bound_once, unique_ptr<ParsedExpression> &expr,
                                                bool sql_function, optional_ptr<const ExpressionBinder> caller) {
-	const Identifier alias(DummyBinding::VALUES_NAME + to_string(binder.global_binder_state->shared_macro_arguments++));
+	const Identifier alias(
+	    absl::StrCat(DummyBinding::VALUES_NAME, binder.global_binder_state->shared_macro_arguments++));
 	auto &names = binding.GetColumnNames();
 	vector<Identifier> value_names;
 	vector<unique_ptr<ParsedExpression>> values;
@@ -1347,7 +1351,7 @@ void ExpressionBinder::ExpandSubqueryArguments(DummyBinding &binding, vector<uni
 		if (!bound_once[i]) {
 			continue;
 		}
-		value_names.emplace_back("0_" + names[i].GetIdentifierName());
+		value_names.emplace_back(absl::StrCat("0_", names[i].GetIdentifierName()));
 		values.push_back(std::move(arguments[i]));
 		arguments[i] = ColumnRefExpression::MacroArgument(value_names.back(), alias);
 	}
@@ -1685,8 +1689,8 @@ ScalarMacroFunction &ExpressionBinder::UnfoldMacroExpression(FunctionExpression 
 	    (role || own_search_path || macro_def.query_body || use->subquery || ContainsSubquery(*expr))) {
 		auto values = BindSubqueryBodyArguments(*use, *new_macro_binding, positional_arguments, scans, prebound, depth);
 		if ((role || own_search_path) && !BindAnywhere(positional_arguments)) {
-			const Identifier alias(DummyBinding::VALUES_NAME +
-			                       to_string(binder.global_binder_state->shared_macro_arguments++));
+			const Identifier alias(
+			    absl::StrCat(DummyBinding::VALUES_NAME, binder.global_binder_state->shared_macro_arguments++));
 			expr = CallOverArgumentValues(alias, macro_func, macro_def,
 			                              positional_arguments.size() - named_arguments.size(), *new_macro_binding,
 			                              positional_arguments);
@@ -1745,7 +1749,7 @@ ScalarMacroFunction &ExpressionBinder::UnfoldMacroExpression(FunctionExpression 
 				if (prebound_argument && (!use->select_item || inline_body) && parameter->second.shareable &&
 				    uncaptured && scan.lambda_body) {
 					auto &reused = binder.global_binder_state->bound_macro_arguments;
-					Identifier name("0_macro_bound_" + to_string(reused.size()));
+					Identifier name(absl::StrCat("0_macro_bound_", reused.size()));
 					reused.emplace(name, BoundMacroArgument {std::move(bound), *this});
 					argument = ColumnRefExpression::MacroArgument(std::move(name));
 				}
@@ -1787,7 +1791,7 @@ ScalarMacroFunction &ExpressionBinder::UnfoldMacroExpression(FunctionExpression 
 		}
 		const auto lambda_depth = lambda_bindings ? lambda_bindings->size() : 0;
 		for (auto i : shared_positions) {
-			auto name = "0_macro_argument_" + to_string(lambda_depth) + "_" + to_string(shared_names.size());
+			auto name = absl::StrCat("0_macro_argument_", lambda_depth, "_", shared_names.size());
 			positional_arguments[i] = make_uniq<ColumnRefExpression>(Identifier(name));
 			shared_names.push_back(std::move(name));
 		}

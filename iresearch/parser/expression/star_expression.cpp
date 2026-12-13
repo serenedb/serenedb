@@ -1,5 +1,8 @@
 #include "iresearch/parser/expression/star_expression.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 #include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/parser/expression/operator_expression.hpp"
 
@@ -14,38 +17,24 @@ StarExpression::StarExpression(Identifier relation_name_p)
 }
 
 string StarExpression::ToString() const {
-	string result;
 	if (expr) {
-		result += columns ? "COLUMNS(" + expr->ToString() + ")" : "(" + expr->ToString() + ").*";
-		return result;
+		return columns ? absl::StrCat("COLUMNS(", expr->ToString(), ")") : absl::StrCat("(", expr->ToString(), ").*");
 	}
-	if (columns) {
-		result += "COLUMNS(";
-	}
-	result += relation_name.empty() ? "*" : SQLIdentifier(relation_name) + ".*";
-	if (!exclude_list.empty()) {
-		result += " EXCLUDE (";
-		result += StringUtil::Join(exclude_list, ", ", [](const auto &entry) { return entry.ToString(); });
-		result += ")";
-	}
-	if (!replace_list.empty()) {
-		result += " REPLACE (";
-		result += StringUtil::Join(replace_list, ", ", [](const auto &entry) {
-			return entry.second->ToString() + " AS " + SQLIdentifier(entry.first);
-		});
-		result += ")";
-	}
-	if (!rename_list.empty()) {
-		result += " RENAME (";
-		result += StringUtil::Join(rename_list, ", ", [](const auto &entry) {
-			return entry.first.ToString() + " AS " + SQLIdentifier(entry.second);
-		});
-		result += ")";
-	}
-	if (columns) {
-		result += ")";
-	}
-	return result;
+	const bool has_relation = !relation_name.empty();
+	const bool has_exclude = !exclude_list.empty();
+	const bool has_replace = !replace_list.empty();
+	const bool has_rename = !rename_list.empty();
+	const auto replaces = absl::StrJoin(replace_list, ", ", [](std::string *out, const auto &entry) {
+		absl::StrAppend(out, entry.second->ToString(), " AS ", SQLIdentifier::ToString(entry.first));
+	});
+	const auto renames = absl::StrJoin(rename_list, ", ", [](std::string *out, const auto &entry) {
+		absl::StrAppend(out, entry.first.ToString(), " AS ", SQLIdentifier::ToString(entry.second));
+	});
+	return absl::StrCat(columns ? "COLUMNS(" : "", has_relation ? SQLIdentifier::ToString(relation_name) : "",
+	                    has_relation ? ".*" : "*", has_exclude ? " EXCLUDE (" : "",
+	                    absl::StrJoin(exclude_list, ", ", ToStringFormatter()), has_exclude ? ")" : "",
+	                    has_replace ? " REPLACE (" : "", replaces, has_replace ? ")" : "",
+	                    has_rename ? " RENAME (" : "", renames, has_rename ? ")" : "", columns ? ")" : "");
 }
 
 bool StarExpression::IsStar(const ParsedExpression &a) {

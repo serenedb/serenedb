@@ -121,7 +121,7 @@ static void CreateMetadata(UnifiedVariantVectorData &variant, Vector &metadata, 
 		auto decoded_metadata = VariantMetadata(metadata_blob);
 		D_ASSERT(decoded_metadata.strings.size() == dictionary_count);
 		for (idx_t i = 0; i < dictionary_count; i++) {
-			D_ASSERT(decoded_metadata.strings[i] == variant.GetKey(row, i).GetString());
+			D_ASSERT(decoded_metadata.strings[i] == variant.GetKey(row, i).AsView());
 		}
 #endif
 	}
@@ -224,7 +224,7 @@ vector<idx_t> GetChildIndices(const UnifiedVariantVectorData &variant, idx_t row
 		auto keys_index = variant.GetKeysIndex(row, i + nested_data.children_idx);
 		auto &key = variant.GetKey(row, keys_index);
 
-		if (shredded_fields.count(key.GetString())) {
+		if (shredded_fields.count(key.AsView())) {
 			//! This field is shredded on, omit it from the value
 			continue;
 		}

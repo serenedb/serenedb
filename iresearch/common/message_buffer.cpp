@@ -244,7 +244,7 @@ ChunkPool::~ChunkPool() {
 }
 
 Chunk *ChunkPool::Take(size_t capacity) {
-	std::lock_guard<std::mutex> lock(_lock);
+	absl::MutexLock lock {_lock};
 	if (_chunks.empty() || _chunks.back()->Capacity() < capacity) {
 		return nullptr;
 	}
@@ -255,7 +255,7 @@ Chunk *ChunkPool::Take(size_t capacity) {
 }
 
 void ChunkPool::Resize(size_t limit) {
-	std::lock_guard<std::mutex> lock(_lock);
+	absl::MutexLock lock {_lock};
 	_limit = limit;
 	while (_chunks.size() > _limit) {
 		Chunk::Destroy(_chunks.back());
@@ -264,7 +264,7 @@ void ChunkPool::Resize(size_t limit) {
 }
 
 void ChunkPool::Give(Chain chain) {
-	std::lock_guard<std::mutex> lock(_lock);
+	absl::MutexLock lock {_lock};
 	while (chain.head) {
 		auto *chunk = std::exchange(chain.head, chain.head->DetachNext());
 		if (_chunks.size() < _limit) {

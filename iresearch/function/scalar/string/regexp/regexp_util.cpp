@@ -4,6 +4,8 @@
 #include "re2/stringpiece.h"
 #include "utf8proc_wrapper.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 namespace regexp_util {
@@ -138,7 +140,7 @@ void VerifyUTF8Result(const char *data, idx_t size) {
 
 void ThrowPatternError(const duckdb_re2::RE2 &pattern) {
 	throw InvalidInputException(Exception::InitializeExtraInfo("INVALID_REGULAR_EXPRESSION", optional_idx()),
-	                            "invalid regular expression: " + pattern.error());
+	                            absl::StrCat("invalid regular expression: ", pattern.error()));
 }
 
 } // namespace regexp_util

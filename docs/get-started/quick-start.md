@@ -166,6 +166,8 @@ psql -h localhost -p 7890 -U postgres -f demo.sql
 
 ## Next steps
 
+New to SQL? The [SQL tutorial](../sql/introduction.md) covers tables, queries and joins.
+
 Start with the concepts, then read about the search type you need:
 
 - [Inverted Index](../sql/indexes/inverted/index.md) — how it works, the query model, mixing field types in one index

@@ -775,8 +775,7 @@ void DeclareProjected(const ScanGlobalState& g, ScanLocalState& l,
 void ClassifySegmentColFilters(
   const irs::SegmentView& seg, ScanGlobalState& g,
   std::span<const ScanGlobalState::ColFilter> filters,
-  irs::ColFilterStateCache& states, irs::ColFilterClassification& out,
-  bool prepare_leaves);
+  irs::ColFilterStateCache& states, irs::ColFilterClassification& out);
 
 bool UsesColumnForms(const ScanGlobalState& g, const irs::SegmentView& seg);
 

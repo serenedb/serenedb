@@ -112,7 +112,7 @@ duckdb::DataChunk& Rendered(duckdb::ClientContext& context,
       lstate.text.data[column].Reference(chunk.data[column]);
     }
   }
-  lstate.text.SetCardinality(chunk.size());
+  lstate.text.SetCardinalityUnsafe(chunk.size());
   return lstate.text;
 }
 
@@ -330,8 +330,9 @@ bool PlanRunsParallel(duckdb::ClientContext& context,
 duckdb::unique_ptr<duckdb::PhysicalOperator> MakeWireCollector(
   duckdb::ClientContext& context, duckdb::PreparedStatementData& data) {
   auto ctx = ConnectionContext::Get(context).wire_sink;
-  if (!ctx || data.properties.return_type !=
-                duckdb::StatementReturnType::QUERY_RESULT) {
+  if (!ctx || ctx->discard_rows ||
+      data.properties.return_type !=
+        duckdb::StatementReturnType::QUERY_RESULT) {
     return duckdb::PhysicalResultCollector::GetResultCollector(context, data);
   }
   ctx->context = context.shared_from_this();

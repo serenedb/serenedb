@@ -167,7 +167,7 @@ A number with a decimal point is a [`DECIMAL`](./numeric.md#fixed-point-decimals
 
 <SqlLogicTest id="reference/sql/types/index/decimals" />
 
-An `e` or `E` and an integer after a number multiply it by a power of ten. `1.5e3` is 1.5 times 1000, and `25E-2` is 25 divided by 100. Such a number is a [`DOUBLE`](./numeric.md#floating-point-types):
+An `e` or `E` and an integer after a number multiply it by a power of ten, in [E notation](https://en.wikipedia.org/wiki/Scientific_notation#E_notation). `1.5e3` is 1.5 times 1000, and `25E-2` is 25 divided by 100. Such a number is a [`DOUBLE`](./numeric.md#floating-point-types):
 
 <SqlLogicTest id="reference/sql/types/index/exponents" />
 

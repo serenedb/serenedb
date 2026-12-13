@@ -20,7 +20,7 @@ PostgreSQL support is built into SereneDB. Queries read the tables on the Postgr
 
 <SqlLogicTest id="integrations/databases/postgresql_pgscan/attach" />
 
-Another SereneDB server attaches the same way, since SereneDB speaks the PostgreSQL protocol.
+Any PostgreSQL-compatible database attaches the same way, not only PostgreSQL itself. That includes another SereneDB server, since SereneDB speaks the PostgreSQL protocol.
 
 Without `TYPE postgres`, `ATTACH` reads the connection string as a file name and fails with `DuckDB database files are not supported`. A connection string that starts with `postgres:`, such as `'postgres:host=localhost dbname=shop'`, needs no `TYPE`.
 

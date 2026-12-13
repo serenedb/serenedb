@@ -928,3 +928,14 @@ Africa/Abidjan	Iceland
 America/Los_Angeles	PST
 Europe/Berlin	CET
 UTC	UTC
+
+# DOCS_TEST: calendar_names
+
+# DOCS_TEST_BODY
+
+query
+SELECT string_agg(name, ', ' ORDER BY name) AS calendars
+FROM icu_calendar_names();
+----
+calendars
+buddhist, chinese, coptic, dangi, ethiopic, ethiopic-amete-alem, gregorian, hebrew, indian, islamic, islamic-civil, islamic-rgsa, islamic-tbla, islamic-umalqura, iso8601, japanese, persian, roc

@@ -95,7 +95,7 @@ Formats an `INTERVAL`. `HH24` writes all the hours, which can be more than 24. `
 
 <SqlLogicTest id="reference/sql/functions/date-formatting/to_char_interval" />
 
-An interval has no calendar date, so patterns such as `Day`, `Month` and `TZ` are an error:
+An interval has no calendar date, so patterns that need one, such as `Day`, `Month`, `D` and `TZ`, are an error:
 
 <SqlLogicTest id="reference/sql/functions/date-formatting/to_char_interval_error" />
 
@@ -173,7 +173,7 @@ To convert a Unix time such as `1709647629`, use [`to_timestamp(seconds)`](./dat
 | `IW` | ISO week, 01 to 53 | `10` |
 | `ID` | ISO weekday from 1 for Monday to 7 for Sunday | `2` |
 | `IDDD` | Day of the ISO year, 001 to 371 | `065` |
-| `J` | Days since November 24, 4714 BC (Julian day) | `2460375` |
+| `J` | Days since November 24, 4714 BC (Julian day), counted from local midnight | `2460375` |
 
 | Time pattern | Meaning | Example |
 | --- | --- | --- |
@@ -283,7 +283,7 @@ The examples are for `2024-03-05 14:07:09.123456`, a Tuesday. A `-` after the `%
 | `%g` | Millisecond, with 3 digits | `123` |
 | `%f` | Microsecond, with 6 digits | `123456` |
 | `%n` | Nanosecond, with 9 digits | `123456000` |
-| `%z` | Offset from UTC: `+05`, `+0530` or `+05:30` | `+00` |
+| `%z` | [Offset from UTC](https://en.wikipedia.org/wiki/ISO_8601#Time_offsets_from_UTC): `+05`, `+0530` or `+05:30` | `+00` |
 | `%Z` | Time zone name, empty for a `TIMESTAMP`. When text is read, also an abbreviation such as `PST`. | `Europe/Berlin` |
 | `%G` | Year of the ISO week `%V` | `2024` |
 | `%V` | ISO week, 01 to 53, starting on Monday. Week 01 contains January 4. | `10` |

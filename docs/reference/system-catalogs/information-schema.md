@@ -12,7 +12,7 @@ split: headings
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-`information_schema` is a schema of read-only views that describe the objects of the current database, such as its tables, columns and constraints. The views follow the SQL standard, with the same columns as in PostgreSQL, so tools and drivers that read them work with SereneDB.
+`information_schema` is a schema of read-only views that describe the objects of the current database, such as its tables, columns and constraints. The views follow the SQL standard, with the same columns as in [PostgreSQL's `information_schema`](https://www.postgresql.org/docs/18/information-schema.html), so tools and drivers that read them work with SereneDB.
 
 Create a table and list its columns in order:
 
@@ -117,7 +117,7 @@ One row for each column of a table or view, numbered from 1 by `ordinal_position
 - An array column shows `ARRAY`, and its `udt_name` is the name of the array type, such as `_text` for `TEXT[]`. [`element_types`](#element_types) gives the type of the elements.
 - A column of an enum, or of a struct type created with `CREATE TYPE`, shows `USER-DEFINED`, with the type's name in `udt_name`. A column declared as `STRUCT(...)` shows `record`.
 - `numeric_precision` counts bits for integer and floating-point types, where `numeric_precision_radix` is 2. For `NUMERIC` it counts decimal digits, the radix is 10, and `numeric_scale` gives the digits after the decimal point.
-- `datetime_precision` gives the digits of fractional seconds: 6 for timestamps, times and intervals, and 0 for dates.
+- `datetime_precision` gives the digits of fractional seconds: 6 for timestamps, times and intervals, and 0 for dates. It is `NULL` for the other types.
 - `collation_name` names the collation of a column declared with `COLLATE`, such as `nocase`. A column with a combined collation such as `NOCASE.NOACCENT` shows none.
 - `column_default` holds the default expression as text.
 - `is_generated` is `ALWAYS` for a generated column, whose expression is in `generation_expression`, and `NEVER` for the others.

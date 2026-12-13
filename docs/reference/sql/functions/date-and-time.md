@@ -941,7 +941,7 @@ Set `TimeZone` to a time zone name, and `RESET TimeZone` to go back to the defau
 
 ### AT TIME ZONE
 
-`AT TIME ZONE` converts between a moment and the wall-clock time in a time zone:
+`AT TIME ZONE` converts between a moment and the wall-clock time in a time zone. It takes the same zone names as `timezone`: IANA names such as `'Europe/Berlin'` and abbreviations such as `'PDT'`, in any letter case:
 
 - `timestamp AT TIME ZONE zone` reads the `TIMESTAMP` as the wall-clock time in `zone` and returns that moment as a `TIMESTAMPTZ`.
 - `timestamptz AT TIME ZONE zone` returns the wall-clock time in `zone` at that moment, as a `TIMESTAMP`.
@@ -1084,4 +1084,4 @@ Waits for the length of the interval.
 
 ### pg_sleep_until(timestamptz)
 
-Waits until the given moment.
+Waits until the given moment. Inside a transaction it counts from the start of the transaction, so a call that comes later in the transaction sleeps past that moment.

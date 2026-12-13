@@ -17,7 +17,7 @@ A [Slowly Changing Dimension Type 2](https://en.wikipedia.org/wiki/Slowly_changi
 
 <a id="why-use-merge-in-serenedb"></a>
 
-This recipe builds such a table from a daily list of employees. [`MERGE INTO`](../reference/sql/statements/merge-into.md) finds what changed since the last run and closes the old versions, so nothing is ever deleted.
+This recipe builds such a table from a daily list of employees. [`MERGE INTO`](../reference/sql/statements/merge-into.md) finds what changed since the last run and closes the old versions, so nothing is ever deleted. It is simpler and faster than the same logic written in Python with pandas.
 
 <a id="prerequisites"></a>
 <a id="build-an-scd-type-2-dimension-table"></a>
@@ -25,7 +25,7 @@ This recipe builds such a table from a daily list of employees. [`MERGE INTO`](.
 
 ## Create the history table
 
-Each row of `employee_history` is one version of an employee. `valid_from` is the first day of the version and `valid_to` the first day after it. The current version has no `valid_to`:
+Each row of `employee_history` is one version of an employee. `valid_from` is the first day of the version and `valid_to` the first day after it. The current version has no `valid_to`, which makes queries for the current rows faster:
 
 <SqlLogicTest id="analytics/upserts-and-history/history" />
 

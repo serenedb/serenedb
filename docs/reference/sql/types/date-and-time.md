@@ -229,7 +229,7 @@ The table function `pg_timezone_names()` lists the time zone names that `SET Tim
 
 ### What a TIMESTAMPTZ stores {#instants}
 
-A `TIMESTAMPTZ` stores how much time has passed since 1970-01-01 00:00:00 UTC. It doesn't store a time zone. An offset in the text is applied when the value is read, and the offset in the output is that of the session time zone. So two texts with different offsets can give the same value:
+A `TIMESTAMPTZ` stores how much time has passed since 1970-01-01 00:00:00 UTC, in microseconds without leap seconds. It doesn't store a time zone. An offset in the text is applied when the value is read, and the offset in the output is that of the session time zone. So two texts with different offsets can give the same value:
 
 <SqlLogicTest id="reference/sql/types/date-and-time/same_moment" />
 
@@ -253,7 +253,9 @@ The setting `Calendar` selects the calendar that `EXTRACT` and `date_trunc` use 
 
 <SqlLogicTest id="reference/sql/types/date-and-time/calendar" />
 
-The function `icu_calendar_names()` lists the calendars, such as `buddhist`, `hebrew` and `islamic`.
+The function `icu_calendar_names()` lists the calendars, such as `buddhist`, `hebrew` and `islamic`:
+
+<SqlLogicTest id="reference/sql/types/date-and-time/calendar_names" />
 
 - If the months of a calendar differ from the Gregorian months, a `TIMESTAMPTZ` also prints in that calendar. With `islamic`, July 15, 2024 is `1446-01-10`.
 - In a calendar with 13 months, such as `hebrew`, adding an interval fails with `INTERVALs do not work with 13 month calendars. Try using DATE_DIFF instead.`

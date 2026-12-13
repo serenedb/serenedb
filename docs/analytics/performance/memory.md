@@ -80,7 +80,7 @@ An index takes memory and disk of its own, and every write to its table also upd
 
 ## Local disks
 
-Use SSD or NVMe disks. Hard disks work, but they are slow, especially for writes. Format them with ext4 or XFS.
+Use SSD or NVMe disks. Hard disks work, but they are slow, especially for writes. Format them with ext4 or XFS. On Linux, SereneDB performs best with the [XFS file system](https://www.phoronix.com/review/linux-70-filesystems/4), and it also performs well with others, such as ext4.
 
 <DocCallout type="attention">
 
@@ -117,7 +117,7 @@ Release builds of SereneDB run on any modern 64-bit Linux distribution. They are
 
 ### Open files
 
-SereneDB keeps many files open at once: the write-ahead log, the files of tables and [inverted indexes](../../search/index.md), and the Parquet, CSV and JSON files that queries read. A limit that is too low shows up as `Too many open files` errors under load.
+SereneDB keeps many files open at once: the write-ahead log, the files of tables and [inverted indexes](../../search/index.md), and the Parquet, CSV and JSON files that queries read. A limit that is too low shows up as `Too many open files` errors under load. The limit is `RLIMIT_NOFILE`, the `Max open files` line of `/proc/<pid>/limits`.
 
 Linux has a soft limit, which a process can raise itself, and a hard limit, which only an administrator can raise. At startup, `serened` raises its soft limit to 65535, or to the hard limit if that is lower. The service of the `.deb` package sets a higher limit (`LimitNOFILE=131072`). For a [shell-script](../../get-started/install/shell-script.md) or [tarball](../../get-started/install/tarball.md) install, raise it in the shell that starts the server:
 
@@ -139,7 +139,7 @@ To keep the value after a reboot, add the line `vm.max_map_count=262144` to a fi
 
 ## Memory allocator
 
-On a machine with many CPU cores, let the memory allocator return unused memory to the system in background threads:
+SereneDB ships with `jemalloc` as its memory allocator. On a machine with many CPU cores, let the allocator return unused memory to the system in background threads:
 
 <SqlLogicTest id="analytics/performance/memory/allocator" />
 

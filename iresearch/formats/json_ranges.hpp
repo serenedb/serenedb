@@ -68,12 +68,12 @@ void ScanJsonBlocks(const char *data, idx_t size, uint64_t &escape_carry, uint64
 		if (available < CSV_BLOCK_BYTES) {
 			scanner.escape_scanner.next_is_escaped = (strings.escaped() >> available) & 1;
 		}
-		escape_carry = scanner.escape_scanner.next_is_escaped;
-		in_string = scanner.prev_in_string;
 		if (!visit(JsonBlock {offset, vector, valid, strings.quote(), strings.in_string()})) {
-			return;
+			break;
 		}
 	}
+	escape_carry = scanner.escape_scanner.next_is_escaped;
+	in_string = scanner.prev_in_string;
 }
 
 inline idx_t JsonContainerEnd(const char *data, idx_t size) {

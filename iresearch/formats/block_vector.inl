@@ -3,16 +3,10 @@ struct BlockVector {
 	using Bytes = SIMD8<uint8_t>;
 	static constexpr int CHUNKS = static_cast<int>(64 / sizeof(Bytes));
 
-	BlockVector() {
-		for (auto &chunk : chunks) {
-			chunk = Bytes::zero();
-		}
+	BlockVector() : chunks {} {
 	}
 
-	explicit BlockVector(const char *block) {
-		for (int i = 0; i < CHUNKS; i++) {
-			chunks[i] = Bytes::load(reinterpret_cast<const uint8_t *>(block) + i * sizeof(Bytes));
-		}
+	explicit BlockVector(const char *block) : BlockVector(block, std::make_integer_sequence<int, CHUNKS>()) {
 	}
 
 	void Merge(const BlockVector &other) {
@@ -77,6 +71,11 @@ struct BlockVector {
 	Bytes chunks[CHUNKS];
 
 private:
+	template <int... I>
+	BlockVector(const char *block, std::integer_sequence<int, I...>)
+	    : chunks {Bytes(Bytes::load(reinterpret_cast<const uint8_t *>(block) + I * sizeof(Bytes)))...} {
+	}
+
 	Bytes Reduce() const {
 		Bytes all = chunks[0];
 		for (int i = 1; i < CHUNKS; i++) {
@@ -92,7 +91,12 @@ private:
 
 	template <class F, int... I>
 	uint64_t Bits(F &&bits, std::integer_sequence<int, I...>) const {
-		return SIMD8X64<bool>(bits(chunks[I])...).to_bitmask();
+		if constexpr (CHUNKS == 2) {
+			return static_cast<uint32_t>(bits(chunks[0]).to_bitmask()) |
+			       (static_cast<uint64_t>(static_cast<uint32_t>(bits(chunks[1]).to_bitmask())) << 32);
+		} else {
+			return SIMD8X64<bool>(bits(chunks[I])...).to_bitmask();
+		}
 	}
 
 	template <class F>

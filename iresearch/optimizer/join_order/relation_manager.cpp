@@ -15,6 +15,8 @@
 #include "iresearch/planner/operator/list.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 SingleJoinRelation::SingleJoinRelation(LogicalOperator &op, optional_ptr<LogicalOperator> parent, RelationStats stats)
@@ -168,7 +170,9 @@ static bool OperatorNeedsRelation(LogicalOperatorType op_type) {
 static bool OperatorIsNonReorderable(const LogicalOperator &op) {
 	switch (op.type) {
 	case LogicalOperatorType::LOGICAL_FILTER:
-		return op.HasOwnVolatileExpressions();
+		return absl::c_any_of(op.expressions, [](const unique_ptr<Expression> &expr) {
+			return expr->IsVolatile() || expr->IsScalar();
+		});
 	case LogicalOperatorType::LOGICAL_UNION:
 	case LogicalOperatorType::LOGICAL_EXCEPT:
 	case LogicalOperatorType::LOGICAL_INTERSECT:

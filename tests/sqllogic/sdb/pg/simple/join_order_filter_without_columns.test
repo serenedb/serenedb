@@ -1,0 +1,79 @@
+statement ok
+CREATE TABLE jofc_a (c0 INTEGER);
+
+
+statement ok
+INSERT INTO jofc_a VALUES (1);
+
+
+statement ok
+CREATE TABLE jofc_b (c0 INTEGER);
+
+
+statement ok
+INSERT INTO jofc_b VALUES (1);
+
+
+statement ok
+SET disabled_optimizers = 'filter_pushdown';
+
+
+query
+SELECT count(*) AS n FROM (SELECT (SELECT 1) AS a0, (SELECT 2) AS a1 FROM jofc_a WHERE NULL) q;
+----
+n
+0
+
+
+query
+SELECT count(*) AS n FROM (SELECT (SELECT 1) AS a0, (SELECT 2) AS a1 FROM jofc_a JOIN jofc_b ON jofc_a.c0 = jofc_b.c0 WHERE NULL) q;
+----
+n
+0
+
+
+query
+SELECT count(*) AS n FROM (SELECT (SELECT 1) AS a0, (SELECT 2) AS a1 FROM jofc_a LEFT JOIN jofc_b ON jofc_a.c0 = jofc_b.c0 WHERE NULL) q;
+----
+n
+0
+
+
+query
+SELECT count(*) AS n FROM (SELECT (SELECT 1) AS a0, (SELECT 2) AS a1 FROM jofc_a WHERE c0 IN (SELECT c0 FROM jofc_b) AND NULL) q;
+----
+n
+0
+
+
+query
+SELECT count(*) AS n FROM (SELECT (SELECT 1) AS a0, (SELECT 2) AS a1 FROM jofc_a WHERE random() > 2) q;
+----
+n
+0
+
+
+query
+SELECT count(*) AS n FROM (SELECT (SELECT 1) AS a0, (SELECT 2) AS a1 FROM jofc_a WHERE random() < 2) q;
+----
+n
+1
+
+
+statement ok
+RESET disabled_optimizers;
+
+
+query
+SELECT count(*) AS n FROM (SELECT (SELECT 1) AS a0, (SELECT 2) AS a1 FROM jofc_a WHERE NULL) q;
+----
+n
+0
+
+
+statement ok
+DROP TABLE jofc_a;
+
+
+statement ok
+DROP TABLE jofc_b;

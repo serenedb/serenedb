@@ -34,7 +34,7 @@ unique_ptr<BaseStatistics> StatisticsPropagator::PropagateBetween(BoundFunctionE
 		// both filters are always true: replace the between expression with a constant true
 		expr_ptr = make_uniq<BoundConstantExpression>(Value::BOOLEAN(true));
 	} else if (lower_prune == FilterPropagateResult::FILTER_ALWAYS_FALSE ||
-	           upper_prune == FilterPropagateResult::FILTER_ALWAYS_FALSE) {
+	           (upper_prune == FilterPropagateResult::FILTER_ALWAYS_FALSE && !lower_bound->IsVolatile())) {
 		// either one of the filters is always false: replace the between expression with a constant false
 		expr_ptr = make_uniq<BoundConstantExpression>(Value::BOOLEAN(false));
 	} else if (lower_prune == FilterPropagateResult::FILTER_FALSE_OR_NULL ||

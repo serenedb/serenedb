@@ -48,7 +48,7 @@ struct DecimalScaleInput {
 	VectorTryCastData vector_cast_data;
 	LIMIT_TYPE limit;
 	FACTOR_TYPE factor;
-	FACTOR_TYPE half_factor;
+	FACTOR_TYPE half_factor = 0;
 	uint8_t source_width;
 	uint8_t source_scale;
 };

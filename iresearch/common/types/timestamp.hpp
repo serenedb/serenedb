@@ -115,7 +115,7 @@ public:
 
 	//! Convert the epoch (in sec) to a timestamp
 	static timestamp_t FromEpochSecondsPossiblyInfinite(int64_t s) {
-		int64_t result;
+		int64_t result = 0;
 		if (!TryFromEpochUnits(s, Interval::MICROS_PER_SEC, result)) {
 			ThrowEpochRange("S");
 		}
@@ -127,7 +127,7 @@ public:
 	}
 	//! Convert the epoch (in ms) to a timestamp
 	static timestamp_t FromEpochMsPossiblyInfinite(int64_t ms) {
-		int64_t result;
+		int64_t result = 0;
 		if (!TryFromEpochUnits(ms, Interval::MICROS_PER_MSEC, result)) {
 			ThrowEpochRange("MS");
 		}

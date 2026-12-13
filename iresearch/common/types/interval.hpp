@@ -155,11 +155,9 @@ public:
 
 	//! Convert milliseconds to a normalised interval
 	static interval_t FromMicro(int64_t micros) {
-		interval_t result;
-		result.months = 0;
-		result.days = UnsafeNumericCast<int32_t>(micros / MICROS_PER_DAY);
-		result.micros = micros % MICROS_PER_DAY;
-		return result;
+		return {.months = 0,
+		        .days = UnsafeNumericCast<int32_t>(micros / MICROS_PER_DAY),
+		        .micros = micros % MICROS_PER_DAY};
 	}
 
 	//! Get Interval in milliseconds
@@ -182,7 +180,7 @@ public:
 		if (!timestamp_1.IsFinite() || !timestamp_2.IsFinite()) {
 			ThrowInfiniteDifference();
 		}
-		int64_t delta_us;
+		int64_t delta_us = 0;
 		if (__builtin_sub_overflow(timestamp_1.value, timestamp_2.value, &delta_us)) {
 			ThrowDifferenceRange();
 		}
@@ -193,7 +191,7 @@ public:
 
 	//! Returns the inverted interval
 	static interval_t Invert(interval_t interval) {
-		interval_t result;
+		interval_t result {};
 		bool overflow = __builtin_sub_overflow(0, interval.days, &result.days);
 		overflow |= __builtin_sub_overflow(0, interval.micros, &result.micros);
 		overflow |= __builtin_sub_overflow(0, interval.months, &result.months);
@@ -211,8 +209,8 @@ public:
 		if (!left.IsFinite()) {
 			return left;
 		}
-		int64_t delta;
-		int64_t value;
+		int64_t delta = 0;
+		int64_t value = 0;
 		if (right.months == 0 && !__builtin_mul_overflow(int64_t(right.days), MICROS_PER_DAY, &delta) &&
 		    !__builtin_add_overflow(delta, right.micros, &delta) &&
 		    !__builtin_add_overflow(left.value, delta, &value) && value > -(int64_t(1) << 62) &&

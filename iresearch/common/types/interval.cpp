@@ -639,13 +639,13 @@ void Interval::ThrowMonthDayMillisRange() {
 }
 
 void Interval::ThrowInvertRange(interval_t interval) {
-	const char *field = "months";
 	if (interval.days == NumericLimits<int32_t>::Minimum()) {
-		field = "days";
-	} else if (interval.micros == NumericLimits<int64_t>::Minimum()) {
-		field = "micros";
+		throw OutOfRangeException("Interval days value out of range");
 	}
-	throw OutOfRangeException("Interval %s value out of range", field);
+	if (interval.micros == NumericLimits<int64_t>::Minimum()) {
+		throw OutOfRangeException("Interval micros value out of range");
+	}
+	throw OutOfRangeException("Interval months value out of range");
 }
 
 date_t Interval::Add(date_t left, interval_t right) {

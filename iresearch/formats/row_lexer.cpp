@@ -64,9 +64,19 @@ struct QuotedBlockMasks {
 }
 
 struct GenericRunSimd {
+	template <int FIRST>
+	[[gnu::noinline]] static uint32_t *WriteMarked(uint32_t *out, uint32_t base, uint64_t bits, uint64_t marked) {
+		return simdjson::builtin::write_bit_indexes<FIRST, true>(out, base, bits, marked);
+	}
+
 	template <int FIRST, bool MARKED = false>
-	static uint32_t *WriteBitIndexes(uint32_t *out, uint32_t base, uint64_t bits, uint64_t marked = 0) {
-		return simdjson::builtin::write_bit_indexes<FIRST, MARKED>(out, base, bits, marked);
+	[[gnu::always_inline]] static uint32_t *WriteBitIndexes(uint32_t *out, uint32_t base, uint64_t bits,
+	                                                        uint64_t marked = 0) {
+		if constexpr (MARKED) {
+			return WriteMarked<FIRST>(out, base, bits, marked);
+		} else {
+			return simdjson::builtin::write_bit_indexes<FIRST>(out, base, bits);
+		}
 	}
 
 	using Vector = CsvVector;
@@ -168,8 +178,17 @@ void RunBlocks(bool quotes, bool escape, const RowRunArgs &args, RowRunState &st
 	}
 }
 
-[[gnu::noinline]] uint32_t *WriteMarkedEnds(uint32_t *out, uint32_t base, uint64_t boundaries, uint64_t flagged) {
-	return simdjson::builtin::write_bit_indexes<8, true>(out, base, boundaries, flagged);
+[[gnu::noinline]] void FlagQuotedEnds(uint64_t quotes, uint64_t boundaries, uint64_t &pending, uint32_t *ends) {
+	const uint64_t flagged = FlagFields(quotes, boundaries, pending);
+	if (flagged == boundaries) {
+		for (int i = 0, count = std::popcount(boundaries); i < count; i++) {
+			ends[i] |= ROW_FIELD_FLAG;
+		}
+		return;
+	}
+	for (uint64_t rest = flagged; rest; rest &= rest - 1) {
+		ends[std::popcount(boundaries & (Lowest(rest) - 1))] |= ROW_FIELD_FLAG;
+	}
 }
 
 bool EmitShape(void *shapes, const RowCount &row) {
@@ -753,9 +772,11 @@ bool RowLexer::LeanBlocks(RowCursor &cursor, const char *data, idx_t base, idx_t
 		if (EXTRACT) {
 			const uint32_t offset = static_cast<uint32_t>(pos - anchor);
 			rows_out = simdjson::builtin::write_bit_indexes<4>(rows_out, offset, row_starts);
-			const uint64_t flagged = raw_quote | pending_flag ? FlagFields(raw_quote, boundaries, pending_flag) : 0;
-			ends_out = flagged ? WriteMarkedEnds(ends_out, offset, boundaries, flagged)
-			                   : simdjson::builtin::write_bit_indexes<8>(ends_out, offset, boundaries);
+			uint32_t *const block_ends = ends_out;
+			ends_out = simdjson::builtin::write_bit_indexes<8>(ends_out, offset, boundaries);
+			if (raw_quote | pending_flag) {
+				FlagQuotedEnds(raw_quote, boundaries, pending_flag, block_ends);
+			}
 			open_rows += std::popcount(row_starts);
 			open_rows -= std::popcount(row_ends);
 		}

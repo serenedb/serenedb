@@ -45,7 +45,8 @@ struct Avx512RunSimd {
 	};
 
 	template <int FIRST, bool MARKED = false>
-	static uint32_t *WriteBitIndexes(uint32_t *out, uint32_t base, uint64_t bits, uint64_t marked = 0) {
+	[[gnu::always_inline]] static uint32_t *WriteBitIndexes(uint32_t *out, uint32_t base, uint64_t bits,
+	                                                        uint64_t marked = 0) {
 		return simdjson::icelake::write_bit_indexes<FIRST, MARKED>(out, base, bits, marked);
 	}
 

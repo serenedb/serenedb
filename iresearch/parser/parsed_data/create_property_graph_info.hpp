@@ -48,6 +48,7 @@ struct PropertyGraphEndpoint {
 	Identifier vertex;
 	std::vector<Identifier> key;
 	std::vector<Identifier> references;
+	bool same_types = false;
 
 	void Serialize(Serializer &serializer) const;
 	static PropertyGraphEndpoint Deserialize(Deserializer &deserializer);

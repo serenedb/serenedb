@@ -145,12 +145,18 @@ static bool IsPushdownJoinType(JoinType join_type) {
 	return join_type == JoinType::INNER || join_type == JoinType::LEFT || join_type == JoinType::RIGHT;
 }
 
-static bool GetPushdownOperators(LogicalOperator &op, LogicalAggregate *&aggr, LogicalComparisonJoin *&join) {
+static bool GetPushdownOperators(LogicalOperator &op, LogicalAggregate *&aggr, LogicalComparisonJoin *&join,
+                                 bool grouped = true) {
 	if (op.type != LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY || op.children.size() != 1) {
 		return false;
 	}
 	aggr = &op.Cast<LogicalAggregate>();
-	if (!aggr->grouping_functions.empty() || aggr->groups.empty() || aggr->expressions.empty()) {
+	if (!aggr->grouping_functions.empty() || (grouped && aggr->groups.empty()) || aggr->expressions.empty()) {
+		return false;
+	}
+	if (aggr->groups.empty() && !absl::c_all_of(aggr->expressions, [](const std::unique_ptr<Expression> &expr) {
+		    return expr->Cast<BoundAggregateExpression>().GetChildren().empty();
+	    })) {
 		return false;
 	}
 	auto &child = *op.children[0];
@@ -212,7 +218,15 @@ static idx_t CollectLowerSideGroups(TableIndex group_index, const std::vector<Co
 	return join_key_count;
 }
 
-static bool FindAggregateSide(const LogicalAggregate &aggr, PartialAggregatePushdownInfo &info) {
+static optional_idx FindCountSide(const LogicalAggregate &aggr, const LogicalComparisonJoin &join) {
+	if (!aggr.groups.empty()) {
+		return optional_idx();
+	}
+	return join.children[0]->estimated_cardinality >= join.children[1]->estimated_cardinality ? 0 : 1;
+}
+
+static bool FindAggregateSide(const LogicalAggregate &aggr, const LogicalComparisonJoin &join,
+                              PartialAggregatePushdownInfo &info) {
 	optional_idx aggregate_side;
 	for (auto &expr : aggr.expressions) {
 		if (expr->GetExpressionClass() != ExpressionClass::BOUND_AGGREGATE) {
@@ -234,6 +248,9 @@ static bool FindAggregateSide(const LogicalAggregate &aggr, PartialAggregatePush
 		} else if (aggregate_side.GetIndex() != side) {
 			return false;
 		}
+	}
+	if (!aggregate_side.IsValid()) {
+		aggregate_side = FindCountSide(aggr, join);
 	}
 	if (!aggregate_side.IsValid()) {
 		return false;
@@ -321,7 +338,7 @@ static bool HasDimensionGroup(const LogicalAggregate &aggr, const PartialAggrega
 			dimension_group_count++;
 		}
 	}
-	return dimension_group_count > 0;
+	return dimension_group_count > 0 || aggr.groups.empty();
 }
 
 static bool JoinPreservesAggregateSide(const LogicalComparisonJoin &join, const PartialAggregatePushdownInfo &info) {
@@ -340,7 +357,7 @@ static bool JoinPreservesAggregateSide(const LogicalComparisonJoin &join, const 
 static bool AnalyzePushdown(LogicalAggregate &aggr, LogicalComparisonJoin &join, PartialAggregatePushdownInfo &info) {
 	LogicalJoin::GetTableReferences(*join.children[0], info.side_bindings[0]);
 	LogicalJoin::GetTableReferences(*join.children[1], info.side_bindings[1]);
-	if (!FindAggregateSide(aggr, info)) {
+	if (!FindAggregateSide(aggr, join, info)) {
 		return false;
 	}
 	if (!JoinPreservesAggregateSide(join, info)) {
@@ -380,7 +397,7 @@ static void BuildLowerGroupMap(LogicalAggregate &aggr, LogicalComparisonJoin &jo
 }
 
 static bool PassesLowerGroupHeuristic(const LogicalAggregate &aggr, const PartialAggregatePushdownInfo &info) {
-	return info.lower_groups.size() < aggr.groups.size() &&
+	return (aggr.groups.empty() || info.lower_groups.size() < aggr.groups.size()) &&
 	       info.lower_groups.size() <= info.join_key_count + PartialAggregatePushdownHeuristics::MAX_EXTRA_LOWER_GROUPS;
 }
 
@@ -582,7 +599,7 @@ struct DoubleEagerHeuristics {
 	static constexpr idx_t MIN_LARGE_COLLAPSE = 8;
 };
 
-static bool DEEstimateCollapse(const LogicalComparisonJoin &join, idx_t &effective_ndv) {
+static bool DEEstimateSideCollapse(const LogicalComparisonJoin &join, idx_t &effective_ndv, bool (&collapses)[2]) {
 	if (!join.has_estimated_cardinality || !join.children[0]->has_estimated_cardinality ||
 	    !join.children[1]->has_estimated_cardinality) {
 		return false;
@@ -596,7 +613,14 @@ static bool DEEstimateCollapse(const LogicalComparisonJoin &join, idx_t &effecti
 	const auto min_collapse = effective_ndv <= DoubleEagerHeuristics::MAX_SMALL_GROUP_COUNT
 	                              ? DoubleEagerHeuristics::MIN_SMALL_COLLAPSE
 	                              : DoubleEagerHeuristics::MIN_LARGE_COLLAPSE;
-	return c0 >= static_cast<double>(min_collapse) * ndv && c1 >= static_cast<double>(min_collapse) * ndv;
+	collapses[0] = c0 >= static_cast<double>(min_collapse) * ndv;
+	collapses[1] = c1 >= static_cast<double>(min_collapse) * ndv;
+	return true;
+}
+
+static bool DEEstimateCollapse(const LogicalComparisonJoin &join, idx_t &effective_ndv) {
+	bool collapses[2];
+	return DEEstimateSideCollapse(join, effective_ndv, collapses) && collapses[0] && collapses[1];
 }
 
 static bool DECanRepeatAggregateState(const BoundAggregateExpression &aggr) {
@@ -809,7 +833,7 @@ static std::unique_ptr<LogicalAggregate> DECreateUpperAggregate(Optimizer &optim
 bool PartialAggregatePushdown::TryDoubleEagerPushdown(std::unique_ptr<LogicalOperator> &op) {
 	LogicalAggregate *aggr_ptr;
 	LogicalComparisonJoin *join_ptr;
-	if (!GetPushdownOperators(*op, aggr_ptr, join_ptr)) {
+	if (!GetPushdownOperators(*op, aggr_ptr, join_ptr, false)) {
 		return false;
 	}
 	auto &aggr = *aggr_ptr;
@@ -1122,13 +1146,20 @@ std::unique_ptr<Expression> PartialAggregatePushdown::VisitReplace(BoundColumnRe
 bool PartialAggregatePushdown::TryPushdownAggregate(std::unique_ptr<LogicalOperator> &op) {
 	LogicalAggregate *aggr;
 	LogicalComparisonJoin *join;
-	if (!GetPushdownOperators(*op, aggr, join)) {
+	if (!GetPushdownOperators(*op, aggr, join, false)) {
 		return false;
 	}
 
 	PartialAggregatePushdownInfo info;
 	if (!AnalyzePushdown(*aggr, *join, info)) {
 		return false;
+	}
+	if (aggr->groups.empty()) {
+		idx_t effective_ndv;
+		bool collapses[2];
+		if (!DEEstimateSideCollapse(*join, effective_ndv, collapses) || !collapses[info.aggregate_side]) {
+			return false;
+		}
 	}
 	info.lower_group_index = optimizer.binder.GenerateTableIndex();
 	info.lower_aggregate_index = optimizer.binder.GenerateTableIndex();

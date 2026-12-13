@@ -2149,6 +2149,12 @@
         "id": 102,
         "name": "references",
         "type": "std::vector<Identifier>"
+      },
+      {
+        "id": 103,
+        "name": "same_types",
+        "type": "bool",
+        "default": "false"
       }
     ],
     "pointer_type": "none"

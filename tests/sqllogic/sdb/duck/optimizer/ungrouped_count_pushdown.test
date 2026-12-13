@@ -1,0 +1,123 @@
+show-column-names false
+control comparemode duckdb
+
+statement ok
+CREATE TABLE uc_e AS SELECT (range % 1000)::INTEGER AS src, ((range * 7) % 1000)::INTEGER AS dst FROM range(100000);
+
+statement ok
+CREATE TABLE uc_v AS SELECT range::INTEGER AS id, (range % 50)::INTEGER AS age, 'v' || range AS name FROM range(1000);
+
+statement ok
+SET explain_output_format = 'CLI';
+
+query
+SELECT count(*) FROM uc_e AS a JOIN uc_e AS b ON a.dst = b.src;
+----
+10000000
+
+query
+EXPLAIN SELECT count(*) FROM uc_e AS a JOIN uc_e AS b ON a.dst = b.src;
+----
+physical_plan	<REGEX>:.*combine_aggr.*HASH_JOIN.*GROUP_BY.*GROUP_BY.*
+
+query
+SELECT count(*) FROM uc_e AS a JOIN uc_e AS b ON a.dst = b.src + 5000;
+----
+0
+
+query
+SELECT count(*) FROM uc_e AS a JOIN uc_v AS v ON a.dst = v.id WHERE v.age < 40;
+----
+80000
+
+query
+SELECT count(*) FROM uc_e AS a JOIN uc_v AS v ON a.dst = v.id;
+----
+100000
+
+query
+EXPLAIN SELECT count(*) FROM uc_e AS a JOIN uc_v AS v ON a.dst = v.id;
+----
+physical_plan	<REGEX>:.*combine_aggr.*HASH_JOIN.*GROUP_BY.*
+
+query
+SELECT count(*) FROM uc_e AS a JOIN uc_v AS v ON a.dst = v.id WHERE v.age > 100;
+----
+0
+
+statement ok
+CREATE TABLE uc_u1 AS SELECT 'k' || range AS i FROM range(10000);
+
+statement ok
+CREATE TABLE uc_u2 AS SELECT 'k' || range AS j FROM range(9000, 50000);
+
+query
+SELECT count(*) FROM uc_u1, uc_u2 WHERE i = j;
+----
+1000
+
+query
+EXPLAIN SELECT count(*) FROM uc_u1, uc_u2 WHERE i = j;
+----
+physical_plan	<!REGEX>:.*GROUP_BY.*
+
+query
+SELECT v.id, v.name, count(*) AS n FROM uc_e AS a JOIN uc_v AS v ON a.dst = v.id GROUP BY v.id, v.name ORDER BY n DESC, v.id LIMIT 2;
+----
+0	v0	100
+1	v1	100
+
+statement ok
+CREATE TABLE uc_f AS SELECT (range % 1000)::INTEGER AS k, (range % 3)::INTEGER AS a, (range % 5)::INTEGER AS b, range::BIGINT AS m FROM range(100000);
+
+query
+SELECT count(*), sum(s) FROM (SELECT v.age, v.name, f.a, sum(f.m) AS s FROM uc_f AS f JOIN uc_v AS v ON f.k = v.id GROUP BY v.age, v.name, f.a);
+----
+3000	4999950000
+
+query
+EXPLAIN SELECT v.age, v.name, f.a, sum(f.m) AS s FROM uc_f AS f JOIN uc_v AS v ON f.k = v.id GROUP BY v.age, v.name, f.a;
+----
+physical_plan	<REGEX>:.*GROUP_BY.*HASH_JOIN.*GROUP_BY.*
+
+query
+SELECT count(*), sum(s) FROM (SELECT v.age, v.name, f.a, f.b, sum(f.m) AS s FROM uc_f AS f JOIN uc_v AS v ON f.k = v.id GROUP BY v.age, v.name, f.a, f.b);
+----
+3000	4999950000
+
+query
+EXPLAIN SELECT v.age, v.name, f.a, f.b, sum(f.m) AS s FROM uc_f AS f JOIN uc_v AS v ON f.k = v.id GROUP BY v.age, v.name, f.a, f.b;
+----
+physical_plan	<!REGEX>:.*GROUP_BY.*GROUP_BY.*
+
+statement ok
+SET disabled_optimizers = 'join_order';
+
+query
+SELECT count(*) FROM uc_e AS a JOIN uc_e AS b ON a.dst = b.src;
+----
+10000000
+
+query
+EXPLAIN SELECT count(*) FROM uc_e AS a JOIN uc_e AS b ON a.dst = b.src;
+----
+physical_plan	<!REGEX>:.*GROUP_BY.*
+
+statement ok
+RESET disabled_optimizers;
+
+statement ok
+SET disabled_optimizers = 'partial_aggregate_pushdown';
+
+query
+SELECT count(*) FROM uc_e AS a JOIN uc_e AS b ON a.dst = b.src;
+----
+10000000
+
+query
+SELECT count(*) FROM uc_e AS a JOIN uc_v AS v ON a.dst = v.id WHERE v.age < 40;
+----
+80000
+
+statement ok
+RESET disabled_optimizers;

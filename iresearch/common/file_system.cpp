@@ -617,16 +617,14 @@ bool FileSystem::CreateDirectoryExtended(const string &directory, const CreateDi
 			directories.push_back(parsed.ToString());
 		}
 
-		bool target_created = false;
-		for (auto riter = directories.rbegin(); riter != directories.rend(); ++riter) {
-			const bool target = *riter == directories.front();
-			auto created = CreateDirectoryExtended(
-			    *riter, {CreateDirectoryMode::SINGLE, options.sync, target && options.owner_only}, opener);
-			if (target) {
-				target_created = created;
-			}
+		if (directories.empty()) {
+			return false;
 		}
-		return target_created;
+		for (idx_t parent = directories.size() - 1; parent > 0; parent--) {
+			CreateDirectoryExtended(directories[parent], {CreateDirectoryMode::SINGLE, options.sync}, opener);
+		}
+		return CreateDirectoryExtended(directories.front(),
+		                               {CreateDirectoryMode::SINGLE, options.sync, options.owner_only}, opener);
 	}
 	default:
 		throw InternalException("Unknown CreateDirectoryMode");

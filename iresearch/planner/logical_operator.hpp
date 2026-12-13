@@ -75,6 +75,7 @@ public:
 	bool HasOwnSideEffects() const;
 	//! Returns true if this operator or any of its descendants contains a volatile expression
 	bool HasVolatileExpressions() const;
+	bool HasOwnVolatileExpressions() const;
 
 	virtual string GetName() const;
 	virtual InsertionOrderPreservingMap<string> ParamsToString() const;

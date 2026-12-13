@@ -51,9 +51,8 @@ void IResearchPushdownComplexFilter(
   duckdb::FunctionData* bind_data,
   duckdb::vector<duckdb::unique_ptr<duckdb::Expression>>& filters);
 
-void IResearchPushdownRemainingFilters(
-  duckdb::LogicalGet& get,
-  duckdb::vector<duckdb::unique_ptr<duckdb::Expression>>& filters);
+bool IResearchPushdownRemainingFilter(
+  duckdb::LogicalGet& get, duckdb::unique_ptr<duckdb::Expression>& filter);
 
 void RegisterIResearchPlanOptimizer(duckdb::DatabaseInstance& db);
 

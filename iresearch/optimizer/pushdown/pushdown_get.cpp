@@ -108,31 +108,18 @@ unique_ptr<LogicalOperator> FilterPushdown::PushdownGet(unique_ptr<LogicalOperat
 		}
 		barrier_filters.clear();
 	};
-	auto take_filters = [&]() {
-		vector<unique_ptr<Expression>> expressions;
-		expressions.reserve(filters.size());
-		for (auto &filter : filters) {
-			expressions.push_back(std::move(filter->filter));
-		}
-		filters.clear();
-		return expressions;
-	};
-	auto keep_filters = [&](vector<unique_ptr<Expression>> expressions) {
-		for (auto &expr : expressions) {
-			auto f = make_uniq<Filter>();
-			f->filter = std::move(expr);
-			f->ExtractBindings();
-			filters.push_back(std::move(f));
-		}
-	};
 	auto push_remaining_filters = [&]() {
 		restore_barrier_filters();
-		if (!get.function.pushdown_remaining_filters || filters.empty()) {
+		if (!get.function.pushdown_remaining_filter) {
 			return;
 		}
-		auto expressions = take_filters();
-		get.function.pushdown_remaining_filters(get, expressions);
-		keep_filters(std::move(expressions));
+		idx_t kept = 0;
+		for (auto &filter : filters) {
+			if (!get.function.pushdown_remaining_filter(get, filter->filter)) {
+				filters[kept++] = std::move(filter);
+			}
+		}
+		filters.resize(kept);
 	};
 
 	bool has_parameters = false;
@@ -152,7 +139,12 @@ unique_ptr<LogicalOperator> FilterPushdown::PushdownGet(unique_ptr<LogicalOperat
 	const bool assigns_ordinality = get.ordinality_idx.IsValid();
 	if (get.function.pushdown_complex_filter && !assigns_ordinality) {
 		// for the remaining filters, check if we can push any of them into the scan as well
-		auto expressions = take_filters();
+		vector<unique_ptr<Expression>> expressions;
+		expressions.reserve(filters.size());
+		for (auto &filter : filters) {
+			expressions.push_back(std::move(filter->filter));
+		}
+		filters.clear();
 
 		get.function.pushdown_complex_filter(optimizer.context, get, get.bind_data.get(), expressions);
 
@@ -164,7 +156,12 @@ unique_ptr<LogicalOperator> FilterPushdown::PushdownGet(unique_ptr<LogicalOperat
 			return PushFinalFilters(std::move(op));
 		}
 		// re-generate the filters
-		keep_filters(std::move(expressions));
+		for (auto &expr : expressions) {
+			auto f = make_uniq<Filter>();
+			f->filter = std::move(expr);
+			f->ExtractBindings();
+			filters.push_back(std::move(f));
+		}
 	} else {
 		require_rebind();
 	}

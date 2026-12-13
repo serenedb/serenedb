@@ -2412,35 +2412,29 @@ void ClaimTsDictFilter(
   });
 }
 
-void IResearchPushdownRemainingFilters(
-  duckdb::LogicalGet& get,
-  duckdb::vector<duckdb::unique_ptr<duckdb::Expression>>& filters) {
+bool IResearchPushdownRemainingFilter(
+  duckdb::LogicalGet& get, duckdb::unique_ptr<duckdb::Expression>& filter) {
   if (!get.bind_data->Cast<connector::ScanBindData>().ts_dict.Active()) {
-    return;
+    return false;
   }
   const PlannedScan scan{get};
-  size_t out = 0;
-  for (auto& expr : filters) {
-    std::optional<duckdb::ColumnBinding> binding;
-    bool one_column = true;
-    duckdb::ExpressionIterator::VisitExpression<
-      duckdb::BoundColumnRefExpression>(
-      *expr, [&](const duckdb::BoundColumnRefExpression& ref) {
-        if (binding && *binding != ref.Binding()) {
-          one_column = false;
-        }
-        binding = ref.Binding();
-      });
-    if (!one_column ||
-        !IsReadableColumn(ColumnFilterTarget(*expr, scan), scan)) {
-      filters[out++] = std::move(expr);
-      continue;
-    }
-    get.table_filters.PushFilter(binding->column_index,
-                                 duckdb::make_uniq<duckdb::ExpressionFilter>(
-                                   ColumnFormOf(std::move(expr))));
+  const duckdb::BoundColumnRefExpression* column = nullptr;
+  bool one_column = true;
+  duckdb::ExpressionIterator::VisitExpression<duckdb::BoundColumnRefExpression>(
+    *filter, [&](const duckdb::BoundColumnRefExpression& ref) {
+      one_column =
+        one_column && (!column || column->Binding() == ref.Binding());
+      column = &ref;
+    });
+  if (!one_column ||
+      !IsReadableColumn(ColumnFilterTarget(*filter, scan), scan)) {
+    return false;
   }
-  filters.erase(filters.begin() + out, filters.end());
+  const auto column_index = column->Binding().column_index;
+  get.table_filters.PushFilter(column_index,
+                               duckdb::make_uniq<duckdb::ExpressionFilter>(
+                                 ColumnFormOf(std::move(filter))));
+  return true;
 }
 
 }  // namespace sdb::optimizer

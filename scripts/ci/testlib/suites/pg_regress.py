@@ -91,7 +91,7 @@ def _postgres_run(ctx, args, test):
         pg = services.ServiceSet(log_dir=r.dir / "services", prefix="pgregress")
         try:
             image = f"serenedb/serenedb-test-postgres:{services.fixture_image_tag('postgres')}"
-            name = pg.run("postgres", image, "-c", "fsync=off", ports=(5432,), extra=[
+            name = pg.run("postgres", image, *services.POSTGRES_SETTINGS, ports=(5432,), extra=[
                 "--user", f"{uid}:{gid}", "-v", f"{passwd}:/etc/passwd:ro",
                 "-v", f"{r.tmp}:{r.tmp}",
                 "-e", "POSTGRES_HOST_AUTH_METHOD=trust",

@@ -316,7 +316,7 @@ def test_the_reference_server_runs_as_the_runner_as_pg_regress_runs_postgresql(m
     assert extra[extra.index("--user") + 1] == ids
     assert f"{r.tmp / 'passwd'}:/etc/passwd:ro" in extra
     assert f":{ids}:" in (r.tmp / "passwd").read_text()
-    assert seen["args"] == ("-c", "fsync=off")
+    assert seen["args"] == ("-c", "synchronous_commit=off", "-c", "backend_flush_after=256kB")
     assert "POSTGRES_INITDB_ARGS=--no-locale --encoding=UTF8 --no-sync" in extra
     assert seen["stopped"]
     [argv] = calls

@@ -59,7 +59,7 @@ A [generated column](../reference/sql/statements/create-table.md) is indexed lik
 
 ## Indexing JSON
 
-Semi-structured JSON is indexed by its sub-fields. Prefer the shredded [`VARIANT`](../reference/sql/types/variant.md) type -- it is the fastest way to store, search and return JSON -- and index typed sub-field extractions such as `(doc['title']::VARCHAR)`.
+Semi-structured JSON is indexed by its sub-fields. Prefer the shredded [`VARIANT`](../reference/sql/types/variant.md) type when queries read fields of the documents: it takes less space than `JSON`, and the fields read faster from it. Whole documents return faster from `JSON`, as [Search JSON](./json.md) shows. Index typed sub-field extractions such as `(doc['title']::VARCHAR)`.
 
 The dedicated **[Indexing JSON](./json.md)** page covers the full treatment:
 

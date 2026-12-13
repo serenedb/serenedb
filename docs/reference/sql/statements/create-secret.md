@@ -18,7 +18,7 @@ The `CREATE SECRET` statement creates a new secret in the [Secrets Manager](../.
 <RailroadDiagram source={RailroadSource} production="rrdiagram1" />
 
 <DocCallout type="attention">
-psql keeps `CREATE SECRET` statements, with their credentials, in its history file as plain text.
+psql keeps `CREATE SECRET` statements, with their credentials, in its history file as plain text. So does an interactive [`serenedb shell`](../../cli/serenedb-shell.md), in `~/.sdb_history` or the file that `SDB_HISTORY` names.
 </DocCallout>
 
 ## Syntax for `DROP SECRET`

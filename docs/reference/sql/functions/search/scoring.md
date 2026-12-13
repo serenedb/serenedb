@@ -12,7 +12,7 @@ import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
 ## Scorer Functions {#scorer-functions}
 
-Scorer functions compute a relevance score for each row matched by a full-text search predicate, measuring how well the row matches the `@@` query in the same index scan. Each takes the index `tableoid` as its first argument and returns a `FLOAT`.
+Scorer functions compute a relevance score for each row matched by a full-text search predicate, measuring how well the row matches the `@@` query in the same index scan. Each takes a `tableoid` as its first argument, of the index or of its table, whichever the query reads, and returns a `FLOAT`.
 
 The score is an ordinary value — use it wherever you need one: project it in the `SELECT` list, rank with it in `ORDER BY <scorer> DESC`, filter on it in a `WHERE` comparison or fold it into a larger expression (for example, blending `BM25` with business signals). Ranking with `ORDER BY` is the most common use, but it is not required.
 

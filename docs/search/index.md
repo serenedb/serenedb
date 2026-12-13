@@ -88,7 +88,7 @@ Because operator classes are per-column, a single index can mix full-text, verba
 
 ## Querying an inverted index
 
-An inverted index behaves as a **queryable relation**: full-text, verbatim, range and geospatial predicates are issued by selecting **from the index by name**, with the [`@@` match operator](./full-text-search.md) on the indexed column.
+An inverted index behaves as a **queryable relation**: full-text, verbatim, range and geospatial predicates are issued by selecting **from the index by name**, or from its table, with the [`@@` match operator](./full-text-search.md) on the indexed column.
 
 ```mermaid
 flowchart LR

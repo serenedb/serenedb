@@ -1832,7 +1832,7 @@ constexpr std::pair<std::string_view, VariableDescription>
         LogicalTypeId::VARCHAR,
         "The claims of the token the session logged in with, as JSON, "
         "which such a session cannot change. Other sessions may set it.",
-        [] { return duckdb::Value{""}; },
+        [] { return duckdb::Value{duckdb::LogicalType::VARCHAR}; },
         SetJwtClaims,
       },
     },

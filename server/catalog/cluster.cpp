@@ -420,7 +420,10 @@ EntrySet* ClusterCatalog::FindSet(duckdb::CatalogType type) {
   }
 }
 
-void ClusterCatalog::OnCommit() { PublishSecurity(); }
+void ClusterCatalog::OnCommit() {
+  Transactions::Get().ClusterChanged();
+  PublishSecurity();
+}
 
 void ClusterCatalog::PublishSecurity() {
   auto& db = GetDatabase();

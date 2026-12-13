@@ -154,7 +154,7 @@ An option a method does not take is refused with PostgreSQL's message, such as `
   hostssl all all 0.0.0.0/0 jwt map=okta jwt_jwks_url=https://example.okta.com/oauth2/v1/keys jwt_issuers=https://example.okta.com jwt_audiences=api://serenedb jwt_matching_claim_key=email
   ```
 
-A login with a token, through `oauth` or `jwt`, also shows the token's claims to SQL as JSON in the setting `request.jwt.claims`, the name PostgREST and Supabase use, as in `current_setting('request.jwt.claims')::json->>'email'`; that session cannot change them. After any other login the setting starts empty and may be set, as PostgREST sets it with `set_config` for each request.
+A login with a token, through `oauth` or `jwt`, also shows the token's claims to SQL as JSON in the setting `request.jwt.claims`, the name PostgREST and Supabase use, as in `current_setting('request.jwt.claims')::json->>'email'`; that session cannot change them. After any other login the setting is `NULL` until set, as an unset custom parameter is in PostgreSQL, and may be set, as PostgREST sets it with `set_config` for each request.
 
 ### User name maps
 
@@ -189,7 +189,7 @@ serened ./data --listen 'postgres://0.0.0.0:7890,http://0.0.0.0:9200?api=es&anon
 
 A refused request gets `401` with `WWW-Authenticate: Basic realm="serenedb"`. Where an `oauth` rule applies to the request's address and database, a `Bearer` challenge follows with the rule's scope and `resource_metadata`, the address of the request's `/.well-known/oauth-protected-resource` document (RFC 9728), which names the issuer and the scopes: MCP clients find where to get a token this way. A `jwt` rule adds a plain `Bearer` challenge.
 
-Every request carries its credentials, so every request is a login of its own. A connection keeps a checked `Authorization` header and accepts it again without the full check until the catalog changes (any DDL does), the rules or the user name maps change, the role's password passes its `VALID UNTIL`, or the token expires. A keep-alive client therefore asks an LDAP or RADIUS server once until one of these happens, not on every request, and a changed password, rule, map, role or role membership takes effect on its next request. The header carries the password in cleartext, so expose an HTTP listener only over `https://` or a trusted network.
+Every request carries its credentials, so every request is a login of its own. A connection keeps a checked `Authorization` header and accepts it again without the full check until a role, a role membership or a database changes, the rules or the user name maps change, the role's password passes its `VALID UNTIL`, or the token expires; other DDL, such as creating a table, keeps it. A keep-alive client therefore asks an LDAP or RADIUS server once until one of these happens, not on every request, and a changed password, rule, map, role or role membership takes effect on its next request. The header carries the password in cleartext, so expose an HTTP listener only over `https://` or a trusted network.
 
 <DocCallout type="attention" title="The superuser cannot be locked out">
 

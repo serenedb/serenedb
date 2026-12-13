@@ -56,7 +56,7 @@ inline std::string_view FindParam(std::span<const HttpParam> params,
       return param.value;
     }
   }
-  return {};
+  return "";
 }
 
 struct HttpRequest {

@@ -107,15 +107,17 @@ yaclib::Task<AuthResult> Authenticate(
   std::string_view secret;
   const auto token = BareBearerToken(authorization);
   if (!token.empty() || authorization.empty()) {
-    const auto ruleset = pg::hba::GetHbaRuleset();
-    const auto pick = [&] {
-      return token.empty()
-               ? pg::CertRole(*ruleset, peer, database, host)
-               : pg::TokenRole(*ruleset, peer, database, host, token);
-    };
-    derived_role = ruleset->resolves_host && !peer.is_local
-                     ? co_await session.Offload(pick)
-                     : pick();
+    if (!token.empty() || peer.ssl) {
+      const auto ruleset = pg::hba::GetHbaRuleset();
+      const auto pick = [&] {
+        return token.empty()
+                 ? pg::CertRole(*ruleset, peer, database, host)
+                 : pg::TokenRole(*ruleset, peer, database, host, token);
+      };
+      derived_role = ruleset->resolves_host && !peer.is_local
+                       ? co_await session.Offload(pick)
+                       : pick();
+    }
     user = derived_role.empty() && token.empty()
              ? anonymous_role
              : std::string_view{derived_role};

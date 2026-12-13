@@ -24,7 +24,7 @@
 #include <pwd.h>
 #include <unistd.h>
 
-#include <array>
+#include <cerrno>
 #include <iresearch/catalog/catalog_entry/role_entry.hpp>
 #include <iresearch/common/types/timestamp.hpp>
 #include <iresearch/main/config.hpp>
@@ -76,12 +76,20 @@ std::optional<uint32_t> PeerUid(int fd) {
 }
 
 std::string LocalUserName(uint32_t uid) {
-  std::array<char, 4096> buffer{};
   passwd entry{};
   passwd* found = nullptr;
-  if (getpwuid_r(uid, &entry, buffer.data(), buffer.size(), &found) == 0 &&
-      found) {
-    return found->pw_name;
+  std::string buffer;
+  for (size_t size = 1024; size <= size_t{1} << 20; size *= 2) {
+    buffer.resize_and_overwrite(size, [](char*, size_t n) { return n; });
+    const int error =
+      getpwuid_r(uid, &entry, buffer.data(), buffer.size(), &found);
+    if (error == ERANGE) {
+      continue;
+    }
+    if (error == 0 && found) {
+      return found->pw_name;
+    }
+    break;
   }
   SDB_INFO(GENERAL, "local user with ID ", uid, " does not exist");
   return {};

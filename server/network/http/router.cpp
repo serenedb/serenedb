@@ -102,7 +102,7 @@ RouteTarget HttpRouter::Match(HttpRequest& request,
       scratch.query.push_back(
         {.name = Decode(pair.substr(0, eq), true, scratch.decoded),
          .value = eq == std::string_view::npos
-                    ? std::string_view{}
+                    ? std::string_view{""}
                     : Decode(pair.substr(eq + 1), true, scratch.decoded)});
     }
   }

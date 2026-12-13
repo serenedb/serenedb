@@ -304,6 +304,7 @@ class Directory:
         self.passwords = {"cn=admin,dc=example,dc=com": "admin_pw",
                           "uid=alice,ou=people,dc=example,dc=com": "alice_pw"}
         self.started_tls = 0
+        self.binds = 0
         self.inject = b""
         self.unauthenticated = False
         threading.Thread(target=self.serve, daemon=True).start()
@@ -325,6 +326,7 @@ class Directory:
                 message_id = items[0][1][-1]
                 op, body = items[1]
                 if op == 0x60:
+                    self.binds += 1
                     _, name, auth = [v for _, v in ber_items(body)]
                     ok = self.passwords.get(name.decode()) == auth.decode() or (
                         auth == b"" and (name == b"" or self.unauthenticated))
@@ -597,6 +599,25 @@ def run(binary):
             srv.http_ports[2],
             "Basic " + base64.b64encode(b"alice:alice_pw").decode()),
             (200, {"name": "ldap", "type": "ldap"}, "realm"))
+        keep_alive = http.client.HTTPConnection("127.0.0.1", srv.http_port,
+                                                timeout=30)
+        try:
+            http_login(srv.http_port, "alice", "alice_pw", keep_alive)
+            binds = directory.binds
+            su("CREATE TABLE kept_alive_ldap (x int)")
+            check("http ldap, a table created meanwhile keeps the login",
+                  (http_login(srv.http_port, "alice", "alice_pw",
+                              keep_alive)[0], directory.binds - binds),
+                  (200, 0))
+            su("ALTER ROLE alice CONNECTION LIMIT 100")
+            check("http ldap, a role change checks the login again",
+                  (http_login(srv.http_port, "alice", "alice_pw",
+                              keep_alive)[0], directory.binds > binds),
+                  (200, True))
+        finally:
+            keep_alive.close()
+            su("DROP TABLE IF EXISTS kept_alive_ldap")
+            su("ALTER ROLE alice CONNECTION LIMIT -1")
         directory.unauthenticated = True
         check("http ldap, empty password to a server that takes "
               "unauthenticated binds",
@@ -794,6 +815,9 @@ def run(binary):
               login(f"{local} user=alice", jwt,
                     "RESET ALL; SELECT current_setting('request.jwt.claims')"
                     "::json->>'sub'").splitlines()[-1], "alice@example.com")
+        check("password, request.jwt.claims is NULL until set",
+              su("SELECT current_setting('request.jwt.claims', true) "
+                 "IS NULL"), "t")
         check("password, request.jwt.claims can be set, as PostgREST does",
               su("SELECT set_config('request.jwt.claims', "
                  "'{\"sub\": \"web\"}', true)::json->>'sub'"), "web")

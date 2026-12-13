@@ -194,6 +194,14 @@ class Transactions final {
     return _catalog_version.load(std::memory_order_acquire);
   }
 
+  uint64_t ClusterVersion() const noexcept {
+    return _cluster_version.load(std::memory_order_acquire);
+  }
+
+  void ClusterChanged() noexcept {
+    _cluster_version.fetch_add(1, std::memory_order_release);
+  }
+
   duckdb::idx_t CatalogEpoch(duckdb::transaction_t snapshot) const noexcept {
     const auto version = CatalogVersion();
     return version <= snapshot ? version : snapshot;
@@ -350,6 +358,7 @@ class Transactions final {
   std::atomic<duckdb::transaction_t> _next_id{duckdb::TRANSACTION_ID_START};
   std::atomic<duckdb::idx_t> _catalog_version{
     duckdb::SYSTEM_TRANSACTION_TIMESTAMP};
+  std::atomic<uint64_t> _cluster_version{0};
   std::unique_ptr<Log> _log;
   bool _replaying = false;
   std::atomic<uint64_t> _max_log_bytes{kDefaultMaxLogBytes};

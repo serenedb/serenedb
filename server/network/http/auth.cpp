@@ -111,7 +111,7 @@ Refusal Refuse(const pg::hba::Rule* token_rule, const HttpRequest& request,
   absl::StrAppend(&refusal.headers,
                   "WWW-Authenticate: Bearer realm=\"serenedb\", scope=\"",
                   oauth.scope, "\", resource_metadata=\"", origin, kMetadata,
-                  path == "/" ? std::string_view{} : path, "\"\r\n");
+                  path == "/" ? std::string_view{""} : path, "\"\r\n");
   return refusal;
 }
 

@@ -25,11 +25,11 @@
 #include <iresearch/catalog/catalog_entry_retriever.hpp>
 #include <iresearch/catalog/entry_lookup_info.hpp>
 #include <iresearch/common/numeric_utils.hpp>
+#include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/table_function.hpp>
 #include <iresearch/main/attached_database.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/database_manager.hpp>
-#include <iresearch/main/extension/extension_loader.hpp>
 #include <iresearch/main/settings.hpp>
 #include <iresearch/parser/qualified_name.hpp>
 #include <iresearch/planner/binder.hpp>
@@ -295,15 +295,15 @@ void ExecuteJobExecute(duckdb::ClientContext& context,
 }  // namespace
 
 void RegisterJobFunctions(duckdb::DatabaseInstance& db) {
-  duckdb::ExtensionLoader loader{db, "serenedb"};
-  loader.RegisterFunction(
+  duckdb::BuiltinFunctions loader{db};
+  loader.AddFunction(
     duckdb::TableFunction{"sdb_jobs", {}, JobsExecute, JobsBind, JobsInit});
-  loader.RegisterFunction(duckdb::TableFunction{
+  loader.AddFunction(duckdb::TableFunction{
     "sdb_job_runs", {}, JobRunsExecute, JobRunsBind, JobRunsInit});
-  loader.RegisterFunction(duckdb::TableFunction{"execute_job",
-                                                {duckdb::LogicalType::VARCHAR},
-                                                ExecuteJobExecute,
-                                                ExecuteJobBind});
+  loader.AddFunction(duckdb::TableFunction{"execute_job",
+                                           {duckdb::LogicalType::VARCHAR},
+                                           ExecuteJobExecute,
+                                           ExecuteJobBind});
 }
 
 }  // namespace sdb::connector

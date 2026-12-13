@@ -26,7 +26,7 @@ using Vocab = MdBlockVocabulary;
 // Registration
 //===--------------------------------------------------------------------===//
 
-void MarkdownCopyFunction::Register(ExtensionLoader &loader) {
+void MarkdownCopyFunction::Register(BuiltinFunctions &loader) {
 	CopyFunction func("markdown");
 	func.extension = "md";
 
@@ -35,9 +35,9 @@ void MarkdownCopyFunction::Register(ExtensionLoader &loader) {
 	SetCopyRowsCallbacks(func);
 	func.execution_mode = ExecutionMode;
 
-	loader.RegisterFunction(func);
+	loader.AddFunction(func);
 	func.SetName("md");
-	loader.RegisterFunction(func);
+	loader.AddFunction(func);
 }
 
 //===--------------------------------------------------------------------===//

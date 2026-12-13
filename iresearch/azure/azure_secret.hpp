@@ -17,7 +17,7 @@ class CreateSecretFunction;
 struct CreateAzureSecretFunctions {
 public:
 	//! Register all CreateSecretFunctions
-	static void Register(ExtensionLoader &instance);
+	static void Register(BuiltinFunctions &instance);
 };
 
 } // namespace duckdb

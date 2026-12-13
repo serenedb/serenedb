@@ -7,9 +7,9 @@
 #include "iresearch/catalog/default/default_functions.hpp"
 #include "iresearch/function/copy_function.hpp"
 #include "iresearch/main/database.hpp"
-#include "iresearch/main/extension/extension_loader.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
-#include "iresearch/main/builtin_extensions.hpp"
+#include "iresearch/main/builtins.hpp"
 
 namespace duckdb {
 
@@ -32,7 +32,7 @@ static const DefaultMacro JSON_MACROS[] = {
      "(x TIMESTAMPTZ_NS, format) AS strftime(x, format);"},
     {nullptr, nullptr, nullptr}};
 
-void RegisterJsonExtension(ExtensionLoader &loader) {
+void RegisterJson(BuiltinFunctions &loader) {
 	// JSON settings
 	auto &config = DBConfig::GetConfig(loader.GetDatabaseInstance());
 	config.AddExtensionOption(
@@ -48,7 +48,7 @@ void RegisterJsonExtension(ExtensionLoader &loader) {
 
 	// JSON type
 	auto json_type = LogicalType::JSON();
-	loader.RegisterType(LogicalType::JSON_TYPE_NAME, std::move(json_type));
+	loader.AddType(LogicalType::JSON_TYPE_NAME, std::move(json_type));
 
 	// JSON casts
 	JSONFunctions::RegisterSimpleCastFunctions(loader);
@@ -57,17 +57,17 @@ void RegisterJsonExtension(ExtensionLoader &loader) {
 
 	// JSON scalar functions
 	for (auto &fun : JSONFunctions::GetScalarFunctions()) {
-		loader.RegisterFunction(fun);
+		loader.AddFunction(fun);
 	}
 
 	// JSON table functions
 	for (auto &fun : JSONFunctions::GetTableFunctions()) {
-		loader.RegisterFunction(fun);
+		loader.AddFunction(fun);
 	}
 
 	// JSON pragma functions
 	for (auto &fun : JSONFunctions::GetPragmaFunctions()) {
-		loader.RegisterFunction(fun);
+		loader.AddFunction(fun);
 	}
 
 	// JSON replacement scan
@@ -76,24 +76,24 @@ void RegisterJsonExtension(ExtensionLoader &loader) {
 
 	// JSON copy function
 	auto copy_fun = JSONFunctions::GetJSONCopyFunction();
-	loader.RegisterFunction(copy_fun);
+	loader.AddFunction(copy_fun);
 	copy_fun.extension = "ndjson";
 	copy_fun.SetName("ndjson");
-	loader.RegisterFunction(copy_fun);
+	loader.AddFunction(copy_fun);
 	copy_fun.extension = "jsonl";
 	copy_fun.SetName("jsonl");
-	loader.RegisterFunction(copy_fun);
+	loader.AddFunction(copy_fun);
 
 	// GeoJSON copy function
 	auto geojson_copy_fun = JSONFunctions::GetGeoJSONCopyFunction();
-	loader.RegisterFunction(geojson_copy_fun);
+	loader.AddFunction(geojson_copy_fun);
 	geojson_copy_fun.extension = "geojsonl";
 	geojson_copy_fun.SetName("geojsonl");
-	loader.RegisterFunction(geojson_copy_fun);
+	loader.AddFunction(geojson_copy_fun);
 
 	for (idx_t index = 0; JSON_MACROS[index].name != nullptr; index++) {
 		auto info = DefaultFunctionGenerator::CreateInternalMacroInfo(JSON_MACROS[index]);
-		loader.RegisterFunction(*info);
+		loader.AddFunction(*info);
 	}
 }
 

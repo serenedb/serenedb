@@ -2,7 +2,7 @@
 
 #include <absl/strings/str_replace.h>
 
-#include "iresearch/main/extension/extension_loader.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/common/vector_operations/unary_executor.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/main/settings.hpp"
@@ -122,14 +122,14 @@ static void ShellHistoryFunction(ClientContext &context, TableFunctionInput &dat
 	data.offset += chunk_count;
 }
 
-void RegisterShellExtension(DatabaseInstance &db) {
-	ExtensionLoader loader(db, "shell");
+void RegisterShell(DatabaseInstance &db) {
+	BuiltinFunctions loader(db);
 	ScalarFunction getenv_fun("getenv", {}, LogicalType::VARCHAR, GetEnvFunction, GetEnvBind);
 	getenv_fun.GetSignature().AddParameter("name", LogicalType::VARCHAR);
-	loader.RegisterFunction(getenv_fun);
+	loader.AddFunction(getenv_fun);
 
 	TableFunction shell_history("shell_history", {}, ShellHistoryFunction, ShellHistoryBind, ShellHistoryInit);
-	loader.RegisterFunction(shell_history);
+	loader.AddFunction(shell_history);
 
 	auto &config = duckdb::DBConfig::GetConfig(loader.GetDatabaseInstance());
 	config.SetOptionByName("duckdb_api", DUCKDB_API_CLI);

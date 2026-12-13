@@ -91,9 +91,6 @@ static unique_ptr<FunctionData> DuckDBFunctionsBind(ClientContext &context, Tabl
 	names.emplace_back("internal");
 	return_types.emplace_back(LogicalType::BOOLEAN);
 
-	names.emplace_back("extension_name");
-	return_types.emplace_back(LogicalType::VARCHAR);
-
 	names.emplace_back("function_oid");
 	return_types.emplace_back(LogicalType::BIGINT);
 
@@ -767,9 +764,6 @@ bool ExtractFunctionData(ClientContext &context, SchemaCatalogEntry &schema, Cat
 
 	// internal, LogicalType::BOOLEAN
 	output.data[col++].Append(Value::BOOLEAN(function.internal));
-
-	// extension_name, LogicalType::VARCHAR - display empty as NULL
-	output.data[col++].Append(function.extension_name.empty() ? Value() : Value(function.extension_name));
 
 	// function_oid, LogicalType::BIGINT
 	output.data[col++].Append(Value::BIGINT(NumericCast<int64_t>(function.oid)));

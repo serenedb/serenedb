@@ -25,8 +25,8 @@
 #include <bit>
 #include <cstdint>
 #include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/scalar_function.hpp>
-#include <iresearch/main/extension/extension_loader.hpp>
 #include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -138,14 +138,14 @@ void HashCity64Function(duckdb::DataChunk& args, duckdb::ExpressionState&,
 }  // namespace
 
 void RegisterHashFunctions(duckdb::DatabaseInstance& db) {
-  duckdb::ExtensionLoader loader{db, "serenedb"};
+  duckdb::BuiltinFunctions loader{db};
   duckdb::ScalarFunction func{"hash_city64",
                               {duckdb::LogicalType::ANY},
                               duckdb::LogicalType::UBIGINT,
                               HashCity64Function,
                               HashCity64Bind};
   func.GetSignature().AddArgs("values", duckdb::LogicalType::ANY);
-  loader.RegisterFunction(func);
+  loader.AddFunction(func);
 }
 
 }  // namespace sdb::connector

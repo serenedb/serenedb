@@ -23,11 +23,11 @@
 #include "iresearch/spatial/operators/spatial_join_optimizer.hpp"
 #include "iresearch/spatial/spatial_types.hpp"
 #include "iresearch/spatial/spatial_settings.hpp"
-#include "iresearch/main/builtin_extensions.hpp"
+#include "iresearch/main/builtins.hpp"
 
 namespace duckdb {
 
-void RegisterSpatialExtension(ExtensionLoader &loader) {
+void RegisterSpatial(BuiltinFunctions &loader) {
 
 	// Register the types
 	GeoTypes::Register(loader);

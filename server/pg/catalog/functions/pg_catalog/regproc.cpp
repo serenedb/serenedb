@@ -1972,7 +1972,7 @@ void ToRegtypmodFunction(duckdb::DataChunk& args,
     });
 }
 
-void RegisterToRegFunction(duckdb::ExtensionLoader& loader,
+void RegisterToRegFunction(duckdb::BuiltinFunctions& loader,
                            std::string_view name, duckdb::LogicalType type,
                            duckdb::scalar_function_t function) {
   duckdb::ScalarFunction scalar{
@@ -1986,7 +1986,7 @@ void RegisterToRegFunction(duckdb::ExtensionLoader& loader,
 
 }  // namespace
 
-void RegisterRegprocFunctions(duckdb::ExtensionLoader& loader) {
+void RegisterRegprocFunctions(duckdb::BuiltinFunctions& loader) {
   RegisterToRegFunction(loader, "to_regproc", REGPROC(),
                         ToRegFunction<RegKind::Proc>);
   RegisterToRegFunction(loader, "to_regprocedure", REGPROCEDURE(),

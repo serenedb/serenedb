@@ -5,7 +5,7 @@
 
 #include "iresearch/common/vector_operations/binary_executor.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/main/extension/extension_loader.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/transaction/meta_transaction.hpp"
 
 namespace duckdb {
@@ -176,13 +176,13 @@ struct ICUDateTrunc : public ICUDateFunc {
 		return fun;
 	}
 
-	static void AddBinaryTimestampFunction(const Identifier &name, ExtensionLoader &loader) {
+	static void AddBinaryTimestampFunction(const Identifier &name, BuiltinFunctions &loader) {
 		ScalarFunctionSet set {name};
 		set.AddFunction(GetDateTruncFunction<timestamp_tz_t>(LogicalType::TIMESTAMP_TZ));
 		// throws for unrecognized part specifiers and for dates that overflow the timestamp range
 		set.SetFallible();
 		set.SetArgProperties(1, ArgProperties().NonDecreasing());
-		loader.RegisterFunction(set);
+		loader.AddFunction(set);
 	}
 };
 
@@ -236,7 +236,7 @@ timestamp_tz_t ICUDateFunc::CurrentMidnight(Calendar *calendar, ExpressionState 
 	return GetTime(calendar);
 }
 
-void RegisterICUDateTruncFunctions(ExtensionLoader &loader) {
+void RegisterICUDateTruncFunctions(BuiltinFunctions &loader) {
 	ICUDateTrunc::AddBinaryTimestampFunction("date_trunc", loader);
 	ICUDateTrunc::AddBinaryTimestampFunction("datetrunc", loader);
 	RegisterICUBucketFunctions(loader);

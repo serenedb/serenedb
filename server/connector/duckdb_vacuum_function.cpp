@@ -559,18 +559,18 @@ void VacuumPragma(duckdb::ClientContext& context,
 }  // namespace
 
 void RegisterVacuumFunction(duckdb::DatabaseInstance& db) {
-  duckdb::ExtensionLoader loader(db, "serenedb");
+  duckdb::BuiltinFunctions loader(db);
 
   duckdb::FunctionSignature signature;
   signature.AddArgs("args", duckdb::LogicalType::VARCHAR);
   duckdb::TableFunction func("sdb_vacuum", std::move(signature), VacuumExecute,
                              VacuumBind);
-  loader.RegisterFunction(func);
+  loader.AddFunction(func);
 
   auto pragma = duckdb::PragmaFunction::PragmaCall(
     "sdb_vacuum", VacuumPragma, {duckdb::LogicalType::VARCHAR},
     duckdb::LogicalType::VARCHAR);
-  loader.RegisterFunction(pragma);
+  loader.AddFunction(pragma);
 }
 
 }  // namespace sdb::connector

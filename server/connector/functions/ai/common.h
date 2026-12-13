@@ -49,7 +49,7 @@ namespace duckdb {
 class ClientContext;
 class DataChunk;
 class Expression;
-class ExtensionLoader;
+class BuiltinFunctions;
 
 }  // namespace duckdb
 namespace sdb::connector::ai {
@@ -350,12 +350,12 @@ duckdb::ScalarFunction MakeAIFunction(std::string_view name,
 void AddOption(duckdb::FunctionSignature& signature, std::string_view name,
                const duckdb::LogicalType& type);
 
-void RegisterEmbeddingFunctions(duckdb::ExtensionLoader& loader);
+void RegisterEmbeddingFunctions(duckdb::BuiltinFunctions& loader);
 
-void RegisterTextFunctions(duckdb::ExtensionLoader& loader);
+void RegisterTextFunctions(duckdb::BuiltinFunctions& loader);
 
-void RegisterSystemOneFunction(duckdb::ExtensionLoader& loader);
+void RegisterSystemOneFunction(duckdb::BuiltinFunctions& loader);
 
-void RegisterAggregateFunctions(duckdb::ExtensionLoader& loader);
+void RegisterAggregateFunctions(duckdb::BuiltinFunctions& loader);
 
 }  // namespace sdb::connector::ai

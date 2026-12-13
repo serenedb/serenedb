@@ -25,7 +25,6 @@
 #include <iresearch/catalog/catalog_entry/view_catalog_entry.hpp>
 #include <iresearch/catalog/default/default_generator.hpp>
 #include <iresearch/catalog/default/default_schemas.hpp>
-#include <iresearch/main/extension_callback_manager.hpp>
 #include <iresearch/parser/constraints/not_null_constraint.hpp>
 #include <iresearch/parser/parsed_data/create_macro_info.hpp>
 #include <iresearch/parser/parsed_data/create_schema_info.hpp>
@@ -258,17 +257,16 @@ void MountSystemSchemas(SereneDBCatalog& catalog) {
   if (catalog.GetAttached().IsTemporary()) {
     return;
   }
-  for (const auto& name :
-       duckdb::ExtensionCallbackManager::Get(catalog.GetDatabase())
-         .GetExtensionSchemas()) {
-    auto& source = builtin(name);
+  const duckdb::Identifier docs{std::string{irs::StaticStrings::kDocsSchema}};
+  if (auto source = builtins.GetCommitted(docs)) {
     duckdb::CreateSchemaInfo info;
-    info.SetQualifiedName(
-      duckdb::QualifiedName({duckdb::Identifier{name}}, duckdb::Identifier()));
+    info.SetQualifiedName(duckdb::QualifiedName({docs}, duckdb::Identifier()));
     info.internal = true;
-    info.oid = source.oid;
+    info.oid = source->oid;
     info.permissions = pg::SchemaPermissions();
-    catalog.CreateSchema(data, info)->Cast<Schema>().Inherit(source, false);
+    catalog.CreateSchema(data, info)
+      ->Cast<Schema>()
+      .Inherit(source->Cast<Schema>(), false);
   }
 }
 

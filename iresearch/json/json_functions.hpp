@@ -10,7 +10,7 @@
 
 #include "iresearch/common/message_buffer.hpp"
 #include "iresearch/formats/value_text.hpp"
-#include "iresearch/main/extension/extension_loader.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/function/replacement_scan.hpp"
 #include "iresearch/main/setting_info.hpp"
 #include "iresearch/storage/arena_allocator.hpp"
@@ -122,9 +122,9 @@ public:
 	//! Validation callback for the json_geometry_format setting, so an invalid value is rejected by SET rather
 	//! than by every subsequent conversion
 	static void ValidateGeometryFormat(ClientContext &context, SetScope scope, Value &parameter);
-	static void RegisterSimpleCastFunctions(ExtensionLoader &loader);
-	static void RegisterJSONCreateCastFunctions(ExtensionLoader &loader);
-	static void RegisterJSONTransformCastFunctions(ExtensionLoader &loader);
+	static void RegisterSimpleCastFunctions(BuiltinFunctions &loader);
+	static void RegisterJSONCreateCastFunctions(BuiltinFunctions &loader);
+	static void RegisterJSONTransformCastFunctions(BuiltinFunctions &loader);
 
 private:
 	// Scalar functions

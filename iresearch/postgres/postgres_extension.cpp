@@ -11,7 +11,7 @@
 
 #include "iresearch/catalog/catalog.hpp"
 #include "iresearch/parser/parsed_data/create_table_function_info.hpp"
-#include "iresearch/main/extension/extension_loader.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/common/helper.hpp"
 #include "iresearch/main/database_manager.hpp"
 #include "iresearch/main/attached_database.hpp"
@@ -26,7 +26,7 @@
 #include "iresearch/postgres/postgres_logging.hpp"
 #include "iresearch/postgres/postgres_hstore.hpp"
 #include "iresearch/postgres/postgres_oauth.hpp"
-#include "iresearch/main/builtin_extensions.hpp"
+#include "iresearch/main/builtins.hpp"
 
 using namespace duckdb;
 
@@ -126,49 +126,49 @@ static std::string WithPoolNote(std::string_view description, std::string_view o
 	                    option, ")\"");
 }
 
-void duckdb::RegisterPostgresScannerExtension(ExtensionLoader &loader) {
+void duckdb::RegisterPostgresScanner(BuiltinFunctions &loader) {
 	// Register the OAuth bearer token hook before any connections are made
 	PostgresInitOAuthHook();
 
 	PostgresScanFunction postgres_fun;
-	loader.RegisterFunction(postgres_fun);
+	loader.AddFunction(postgres_fun);
 
 	PostgresScanFunctionFilterPushdown postgres_fun_filter_pushdown;
-	loader.RegisterFunction(postgres_fun_filter_pushdown);
+	loader.AddFunction(postgres_fun_filter_pushdown);
 
 	PostgresAttachFunction attach_func;
-	loader.RegisterFunction(attach_func);
+	loader.AddFunction(attach_func);
 
 	PostgresClearCacheFunction clear_cache_func;
-	loader.RegisterFunction(clear_cache_func);
+	loader.AddFunction(clear_cache_func);
 
 	PostgresQueryFunction query_func;
-	loader.RegisterFunction(query_func);
+	loader.AddFunction(query_func);
 
 	PostgresLookupFunction lookup_func;
-	loader.RegisterFunction(lookup_func);
+	loader.AddFunction(lookup_func);
 
 	PostgresExecuteFunction execute_func;
-	loader.RegisterFunction(execute_func);
+	loader.AddFunction(execute_func);
 
 	PostgresBinaryCopyFunction binary_copy;
-	loader.RegisterFunction(binary_copy);
+	loader.AddFunction(binary_copy);
 
 	PostgresReadBinaryFunction read_binary_func;
-	loader.RegisterFunction(read_binary_func);
+	loader.AddFunction(read_binary_func);
 
 	PostgresConfigurePoolFunction configure_pool_function;
-	loader.RegisterFunction(configure_pool_function);
+	loader.AddFunction(configure_pool_function);
 
 	RegisterHstoreFunctions(loader);
 
 	// Register the new type
-	loader.RegisterSecretType(PostgresSecrets::CreateType());
-	loader.RegisterSecretType(PostgresSecrets::CreateRdsType());
+	loader.AddSecretType(PostgresSecrets::CreateType());
+	loader.AddSecretType(PostgresSecrets::CreateRdsType());
 
 	CreateSecretFunction postgres_secret_function = {"postgres", "config", PostgresSecrets::CreateFunction};
 	PostgresSecrets::SetSecretParameters(postgres_secret_function);
-	loader.RegisterFunction(postgres_secret_function);
+	loader.AddFunction(postgres_secret_function);
 
 	dbconnector::pool::ConnectionPoolConfig default_pool_config;
 	auto &config = DBConfig::GetConfig(loader.GetDatabaseInstance());

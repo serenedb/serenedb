@@ -1238,7 +1238,7 @@ duckdb::unique_ptr<duckdb::FunctionLocalState> InitPrivilegeCheck(
 }
 
 void RegisterPrivilegeFunctions(
-  duckdb::ExtensionLoader& loader, const PrivilegeKind& kind,
+  duckdb::BuiltinFunctions& loader, const PrivilegeKind& kind,
   std::span<const duckdb::vector<duckdb::LogicalType>> shapes) {
   const auto info = duckdb::make_shared_ptr<PrivilegeKindInfo>(kind);
   const std::array<duckdb::vector<duckdb::LogicalType>, 3> roles{
@@ -1266,7 +1266,7 @@ void RegisterPrivilegeFunctions(
 
 }  // namespace
 
-void RegisterAclFunctions(duckdb::ExtensionLoader& loader) {
+void RegisterAclFunctions(duckdb::BuiltinFunctions& loader) {
   const std::string_view pg_catalog = irs::StaticStrings::kPgCatalogSchema;
   RegisterScalar(loader, pg_catalog, "acldefault",
                  duckdb::FunctionStability::CONSISTENT_WITHIN_QUERY, nullptr,

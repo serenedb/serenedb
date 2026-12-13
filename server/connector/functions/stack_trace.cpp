@@ -24,9 +24,9 @@
 #include <chrono>
 #include <cstdint>
 #include <iresearch/common/vector/vector_writer.hpp>
+#include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/table_function.hpp>
 #include <iresearch/main/client_context.hpp>
-#include <iresearch/main/extension/extension_loader.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <span>
 #include <string_view>
@@ -105,11 +105,11 @@ void StackTraceExecute(duckdb::ClientContext& context,
 }  // namespace
 
 void RegisterStackTraceFunction(duckdb::DatabaseInstance& db) {
-  duckdb::ExtensionLoader loader{db, "serenedb"};
+  duckdb::BuiltinFunctions loader{db};
   duckdb::TableFunction function{
     kSdbStackTrace, {}, StackTraceExecute, StackTraceBind, StackTraceInit};
   function.required_capability = duckdb::RoleCapability::Superuser;
-  loader.RegisterFunction(std::move(function));
+  loader.AddFunction(std::move(function));
 }
 
 }  // namespace sdb::connector

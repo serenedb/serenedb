@@ -1,7 +1,7 @@
 #include "iresearch/function/table_function.hpp"
 #include "iresearch/main/client_data.hpp"
 #include "iresearch/main/database_manager.hpp"
-#include "iresearch/main/extension/extension_loader.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/parser/parser.hpp"
 #include "iresearch/catalog/catalog_search_path.hpp"
 #include "iresearch/planner/binder.hpp"
@@ -9,7 +9,7 @@
 #include "iresearch/tpcds/dsdgen/dsdgen.hpp"
 #include "iresearch/duckdb.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/builtin_extensions.hpp"
+#include "iresearch/main/builtins.hpp"
 
 #include <atomic>
 #include <mutex>
@@ -295,7 +295,7 @@ static string PragmaTpcdsQuery(ClientContext &context, const FunctionParameters 
 	return tpcds::DSDGenWrapper::GetQuery(index, sf_entry->second.GetValue<double>());
 }
 
-void RegisterTpcdsExtension(ExtensionLoader &loader) {
+void RegisterTpcds(BuiltinFunctions &loader) {
 	TableFunction dsdgen_func("dsdgen", {}, DsdgenFunction, DsdgenBind, DsdgenInit);
 	dsdgen_func.GetSignature().WithTypedKwargs("options", [](TypedKwargs &options) {
 		options.Add("sf", LogicalType::DOUBLE)
@@ -310,14 +310,14 @@ void RegisterTpcdsExtension(ExtensionLoader &loader) {
 	dsdgen_func.cardinality = DsdgenCardinality;
 	dsdgen_func.required_capability = RoleCapability::Superuser;
 
-	loader.RegisterFunction(dsdgen_func);
+	loader.AddFunction(dsdgen_func);
 
 	// create the TPCDS pragma that allows us to run the query
 	auto tpcds_func = PragmaFunction::PragmaCall(
 	    "tpcds", PragmaTpcdsQuery, FunctionSignature().AddPositionalOnly("query_nr", LogicalType::BIGINT));
 	tpcds_func.GetSignature().WithTypedKwargs("options",
 	                                          [](TypedKwargs &options) { options.Add("sf", LogicalType::DOUBLE); });
-	loader.RegisterFunction(tpcds_func);
+	loader.AddFunction(tpcds_func);
 
 	// create the TPCDS_QUERIES function that returns the queries, optionally parameterized for a scale factor
 	TableFunctionSet tpcds_queries_set("tpcds_queries");
@@ -327,13 +327,13 @@ void RegisterTpcdsExtension(ExtensionLoader &loader) {
 		    "options", [](TypedKwargs &options) { options.Add("sf", LogicalType::DOUBLE); });
 		tpcds_queries_set.AddFunction(tpcds_query_func);
 	}
-	loader.RegisterFunction(tpcds_queries_set);
+	loader.AddFunction(tpcds_queries_set);
 
 	// create the TPCDS_ANSWERS that returns the query result
 	TableFunction tpcds_query_answer_func("tpcds_answers", {}, TPCDSQueryAnswerFunction, TPCDSQueryAnswerBind,
 	                                      TPCDSInit);
 
-	loader.RegisterFunction(tpcds_query_answer_func);
+	loader.AddFunction(tpcds_query_answer_func);
 }
 
 } // namespace duckdb

@@ -549,7 +549,7 @@ void SizeBytesFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
 
 }  // namespace
 
-void RegisterDbsizeFunctions(duckdb::ExtensionLoader& loader) {
+void RegisterDbsizeFunctions(duckdb::BuiltinFunctions& loader) {
   const auto regclass = REGCLASS();
   const auto text = duckdb::LogicalType::VARCHAR;
   const auto int8 = duckdb::LogicalType::BIGINT;

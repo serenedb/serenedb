@@ -925,7 +925,7 @@ struct ST_ReadSHP {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionSignature signature;
 		signature.AddParameter("file_name", LogicalType::VARCHAR).WithTypedKwargs("options", [&](TypedKwargs &options) {
 			options.Add("encoding", LogicalType::VARCHAR);
@@ -936,7 +936,7 @@ struct ST_ReadSHP {
 		read_func.cardinality = GetCardinality;
 		read_func.projection_pushdown = true;
 		read_func.parallelism = TableFunctionParallelism::SEQUENTIAL;
-		loader.RegisterFunction(read_func);
+		loader.AddFunction(read_func);
 
 		InsertionOrderPreservingMap<string> tags;
 		tags.insert("ext", "spatial");
@@ -1107,12 +1107,12 @@ struct Shapefile_Meta {
 		return result;
 	}
 
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		TableFunction meta_func("shapefile_meta", FunctionSignature().AddPositionalOnly("path", LogicalType::VARCHAR),
 		                        Execute, Bind, InitGlobal);
 		meta_func.table_scan_progress = GetProgress;
 		meta_func.cardinality = GetCardinality;
-		loader.RegisterFunction(MultiFileReader::CreateFunctionSet(meta_func));
+		loader.AddFunction(MultiFileReader::CreateFunctionSet(meta_func));
 	}
 };
 
@@ -1122,7 +1122,7 @@ struct Shapefile_Meta {
 // Module Registration
 //######################################################################################################################
 
-void RegisterShapefileModule(ExtensionLoader &loader) {
+void RegisterShapefileModule(BuiltinFunctions &loader) {
 	ST_ReadSHP::Register(loader);
 	Shapefile_Meta::Register(loader);
 }

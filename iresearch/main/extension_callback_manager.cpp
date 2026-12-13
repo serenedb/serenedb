@@ -59,14 +59,6 @@ const ExtensionCallbackRegistry &ExtensionCallbackManager::Current() const {
 ExtensionCallbackManager::~ExtensionCallbackManager() {
 }
 
-void ExtensionCallbackManager::AddExtensionSchema(const Identifier &schema) {
-	extension_schemas.push_back(schema.GetIdentifierName());
-}
-
-vector<string> ExtensionCallbackManager::GetExtensionSchemas() const {
-	return extension_schemas;
-}
-
 void ExtensionCallbackManager::Register(PlannerExtension extension) {
 	lock_guard<mutex> guard(registry_lock);
 	auto &new_registry = NextVersion();

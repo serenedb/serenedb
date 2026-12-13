@@ -4,12 +4,12 @@
 
 namespace duckdb {
 
-class ExtensionLoader;
+class BuiltinFunctions;
 
-void RegisterSpatialScalarFunctions(ExtensionLoader &loader);
-void RegisterSpatialAggregateFunctions(ExtensionLoader &loader);
-void RegisterSpatialCastFunctions(ExtensionLoader &loader);
-void RegisterSpatialTableFunctions(ExtensionLoader &loader);
+void RegisterSpatialScalarFunctions(BuiltinFunctions &loader);
+void RegisterSpatialAggregateFunctions(BuiltinFunctions &loader);
+void RegisterSpatialCastFunctions(BuiltinFunctions &loader);
+void RegisterSpatialTableFunctions(BuiltinFunctions &loader);
 
 // TODO: Move these
 class Vector;

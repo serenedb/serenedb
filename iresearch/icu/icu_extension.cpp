@@ -6,7 +6,7 @@
 #include "iresearch/function/scalar_function.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/main/connection.hpp"
-#include "iresearch/main/extension/extension_loader.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/parser/parsed_data/create_collation_info.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/icu/icu-current.hpp"
@@ -27,7 +27,7 @@
 #include "iresearch/icu/collation/collation_collator.hpp"
 #include "iresearch/icu/datetime/calendar.hpp"
 #include "iresearch/icu/datetime/timezone.hpp"
-#include "iresearch/main/builtin_extensions.hpp"
+#include "iresearch/main/builtins.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
@@ -468,12 +468,12 @@ static bool IsTimeZoneName(std::string_view name) {
 	return true;
 }
 
-void RegisterIcuExtension(ExtensionLoader &loader) {
+void RegisterIcu(BuiltinFunctions &loader) {
 	// iterate over all the collations
 	for (auto &collation : collation::Collator::GetCollations()) {
 		CreateCollationInfo info(Identifier(collation), GetCollateFunction(collation, ""), false, false);
-		loader.RegisterCollation(info);
-		loader.RegisterFunction(GetICUCollateFunction(collation, ""));
+		loader.AddCollation(info);
+		loader.AddFunction(GetICUCollateFunction(collation, ""));
 	}
 
 	/**
@@ -487,13 +487,13 @@ void RegisterIcuExtension(ExtensionLoader &loader) {
 	 *
 	 */
 	CreateCollationInfo info("icu_noaccent", GetCollateFunction("noaccent", "und-u-ks-level1-kc-true"), false, false);
-	loader.RegisterCollation(info);
-	loader.RegisterFunction(GetICUCollateFunction("noaccent", "und-u-ks-level1-kc-true"));
+	loader.AddCollation(info);
+	loader.AddFunction(GetICUCollateFunction("noaccent", "und-u-ks-level1-kc-true"));
 
 	ScalarFunction sort_key("icu_sort_key", {}, LogicalType::VARCHAR, ICUCollateFunction<true>, ICUSortKeyBind);
 	sort_key.GetSignature().AddParameter("str", LogicalType::VARCHAR).AddParameter("collator", LogicalType::VARCHAR);
 	sort_key.SetInitStateCallback(CollatorLocalState::Init);
-	loader.RegisterFunction(sort_key);
+	loader.AddFunction(sort_key);
 
 	// Time Zones
 	auto &config = DBConfig::GetConfig(loader.GetDatabaseInstance());
@@ -523,7 +523,7 @@ void RegisterIcuExtension(ExtensionLoader &loader) {
 	                          SetICUCalendar, nullptr, SetScope::SESSION, false, true);
 
 	TableFunction cal_names("icu_calendar_names", {}, ICUCalendarFunction, ICUCalendarBind, ICUCalendarInit);
-	loader.RegisterFunction(cal_names);
+	loader.AddFunction(cal_names);
 }
 
 } // namespace duckdb

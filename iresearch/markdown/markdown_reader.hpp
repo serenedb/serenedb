@@ -72,7 +72,7 @@ public:
 	 *
 	 * @param loader The extension loader to register the functions with
 	 */
-	static void RegisterFunction(ExtensionLoader &loader);
+	static void RegisterFunction(BuiltinFunctions &loader);
 
 	/**
 	 * @brief Replace a markdown file string with 'read_markdown'

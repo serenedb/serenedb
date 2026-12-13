@@ -8,7 +8,7 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/function/scalar_function.hpp"
 #include "iresearch/function/cast/default_casts.hpp"
-#include "iresearch/main/extension/extension_loader.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/catalog/catalog_entry/macro_catalog_entry.hpp"
 #include "iresearch/catalog/default/default_functions.hpp"
 #include "iresearch/storage/storage_extension.hpp"
@@ -30,7 +30,7 @@
 #include "iresearch/iceberg/function/copy/iceberg_copy_function.hpp"
 #include "iresearch/planner/planner_extension.hpp"
 #include "iresearch/iceberg/planning/iceberg_planner.hpp"
-#include "iresearch/main/builtin_extensions.hpp"
+#include "iresearch/main/builtins.hpp"
 
 namespace duckdb {
 
@@ -83,7 +83,7 @@ public:
 	}
 };
 
-void RegisterIcebergExtension(ExtensionLoader &loader) {
+void RegisterIceberg(BuiltinFunctions &loader) {
 	auto &instance = loader.GetDatabaseInstance();
 	auto &config = DBConfig::GetConfig(instance);
 
@@ -145,32 +145,32 @@ void RegisterIcebergExtension(ExtensionLoader &loader) {
 
 	// Iceberg Table Functions
 	for (auto &fun : IcebergFunctions::GetTableFunctions(loader)) {
-		loader.RegisterFunction(std::move(fun));
+		loader.AddFunction(std::move(fun));
 	}
 
 	// Iceberg Scalar Functions
 	for (auto &fun : IcebergFunctions::GetScalarFunctions()) {
-		loader.RegisterFunction(fun);
+		loader.AddFunction(fun);
 	}
 
 	// Iceberg COPY Function
-	loader.RegisterFunction(IcebergCopyFunction::Create());
+	loader.AddFunction(IcebergCopyFunction::Create());
 
 	SecretType secret_type;
 	secret_type.name = "iceberg";
 	secret_type.deserializer = KeyValueSecret::Deserialize<KeyValueSecret>;
 	secret_type.default_provider = "config";
 
-	loader.RegisterSecretType(secret_type);
+	loader.AddSecretType(secret_type);
 	CreateSecretFunction secret_function = {"iceberg", "config", OAuth2Authorization::CreateCatalogSecretFunction};
 	OAuth2Authorization::SetCatalogSecretParameters(secret_function);
-	loader.RegisterFunction(secret_function);
+	loader.AddFunction(secret_function);
 	IcebergTableSecretProvider::Register(loader);
 
 	CreateSecretFunction google_secret_function = {"iceberg", "google",
 	                                               GoogleAuthorization::CreateCatalogSecretFunction};
 	GoogleAuthorization::SetCatalogSecretParameters(google_secret_function);
-	loader.RegisterFunction(google_secret_function);
+	loader.AddFunction(google_secret_function);
 
 	auto &log_manager = instance.GetLogManager();
 	log_manager.RegisterLogType(make_uniq<IcebergLogType>());

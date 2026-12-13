@@ -35,9 +35,6 @@ public:
 	ExtensionCallbackManager();
 	~ExtensionCallbackManager();
 
-	void AddExtensionSchema(const Identifier &schema);
-	vector<string> GetExtensionSchemas() const;
-
 	static ExtensionCallbackManager &Get(ClientContext &context);
 	static ExtensionCallbackManager &Get(DatabaseInstance &db);
 	static const ExtensionCallbackManager &Get(const ClientContext &context);
@@ -64,7 +61,6 @@ private:
 	mutex registry_lock;
 	atomic<ExtensionCallbackRegistry *> callback_registry;
 	vector<unique_ptr<ExtensionCallbackRegistry>> registry_versions;
-	vector<string> extension_schemas;
 };
 
 template <class T>

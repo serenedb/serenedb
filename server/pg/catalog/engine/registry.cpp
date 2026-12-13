@@ -282,7 +282,7 @@ void InitSystemFunctions(duckdb::DatabaseInstance& db, duckdb::Parser& parser) {
       add(stub);
     }
   }
-  duckdb::ExtensionLoader loader{db, "serenedb"};
+  duckdb::BuiltinFunctions loader{db};
   for (const auto stubs :
        kScalarStubs |
          std::views::chunk_by([](const auto& lhs, const auto& rhs) {

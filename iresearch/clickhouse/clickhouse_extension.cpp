@@ -1,7 +1,7 @@
 #include "iresearch/duckdb.hpp"
 
 #include "iresearch/logging/log_manager.hpp"
-#include "iresearch/main/extension/extension_loader.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/client_context_state.hpp"
 #include "iresearch/planner/extension_callback.hpp"
@@ -13,7 +13,7 @@
 #include "iresearch/clickhouse/clickhouse_storage.hpp"
 #include "iresearch/clickhouse/storage/clickhouse_connection_pool.hpp"
 #include "iresearch/clickhouse/storage/clickhouse_optimizer.hpp"
-#include "iresearch/main/builtin_extensions.hpp"
+#include "iresearch/main/builtins.hpp"
 
 using namespace duckdb;
 
@@ -51,33 +51,33 @@ static void SetClickHouseConnectionCache(ClientContext &context, SetScope scope,
 	ClickHouseConnection::SetConnectionCache(BooleanValue::Get(parameter));
 }
 
-void duckdb::RegisterClickhouseScannerExtension(ExtensionLoader &loader) {
+void duckdb::RegisterClickhouseScanner(BuiltinFunctions &loader) {
 	ClickHouseScanFunction clickhouse_fun;
-	loader.RegisterFunction(clickhouse_fun);
+	loader.AddFunction(clickhouse_fun);
 
 	ClickHouseScanFunctionFilterPushdown clickhouse_fun_filter_pushdown;
-	loader.RegisterFunction(clickhouse_fun_filter_pushdown);
+	loader.AddFunction(clickhouse_fun_filter_pushdown);
 
 	ClickHouseQueryFunction query_func;
-	loader.RegisterFunction(query_func);
+	loader.AddFunction(query_func);
 
 	ClickHouseLookupFunction lookup_func;
-	loader.RegisterFunction(lookup_func);
+	loader.AddFunction(lookup_func);
 
 	ClickHouseExecuteFunction execute_func;
-	loader.RegisterFunction(execute_func);
+	loader.AddFunction(execute_func);
 
 	ClickHouseClearCacheFunction clear_cache_func;
-	loader.RegisterFunction(clear_cache_func);
+	loader.AddFunction(clear_cache_func);
 
 	ClickHouseConfigurePoolFunction configure_pool_func;
-	loader.RegisterFunction(configure_pool_func);
+	loader.AddFunction(configure_pool_func);
 
-	loader.RegisterSecretType(ClickHouseSecrets::CreateType());
+	loader.AddSecretType(ClickHouseSecrets::CreateType());
 
 	CreateSecretFunction secret_fn = {"clickhouse", "config", ClickHouseSecrets::CreateFunction};
 	ClickHouseSecrets::SetSecretParameters(secret_fn);
-	loader.RegisterFunction(secret_fn);
+	loader.AddFunction(secret_fn);
 
 	auto &config = DBConfig::GetConfig(loader.GetDatabaseInstance());
 	StorageExtension::Register(config, "clickhouse", make_shared_ptr<ClickHouseStorageExtension>());

@@ -1,7 +1,7 @@
 #include "iresearch/spatial/spatial_settings.hpp"
 
 #include "iresearch/main/database.hpp"
-#include "iresearch/main/extension/extension_loader.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/main/client_context.hpp"
 
 namespace duckdb {
@@ -27,7 +27,7 @@ bool SpatialSettings::AlwaysXY(ClientContext &context, bool &is_set) {
 	return false;
 }
 
-void SpatialSettings::Register(ExtensionLoader &loader) {
+void SpatialSettings::Register(BuiltinFunctions &loader) {
 
 	auto &db = loader.GetDatabaseInstance();
 

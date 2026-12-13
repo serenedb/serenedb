@@ -1674,7 +1674,7 @@ void AbbreviationsScan(duckdb::ClientContext&,
 
 }  // namespace
 
-void RegisterMiscFunctions(duckdb::ExtensionLoader& loader) {
+void RegisterMiscFunctions(duckdb::BuiltinFunctions& loader) {
   using enum duckdb::FunctionStability;
   const auto oid = OID();
   const auto regclass = REGCLASS();

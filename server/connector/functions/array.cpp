@@ -37,9 +37,9 @@
 #include <iresearch/common/vector/vector_iterator.hpp>
 #include <iresearch/common/vector_operations/unary_executor.hpp>
 #include <iresearch/formats/text_rows.hpp>
+#include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/function_binder.hpp>
 #include <iresearch/function/scalar_function.hpp>
-#include <iresearch/main/extension/extension_loader.hpp>
 #include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/utils/dispatch.hpp>
@@ -898,7 +898,7 @@ duckdb::unique_ptr<duckdb::FunctionData> ArrayToStringBind(
 }  // namespace
 
 void RegisterPgArrayFunctions(duckdb::DatabaseInstance& db) {
-  duckdb::ExtensionLoader loader{db, "serenedb"};
+  duckdb::BuiltinFunctions loader{db};
 
   auto list_any = duckdb::LogicalType::LIST(duckdb::LogicalType::ANY);
 
@@ -911,7 +911,7 @@ void RegisterPgArrayFunctions(duckdb::DatabaseInstance& db) {
     ArrayNdimsFunction,
     ArrayDepthBind,
   };
-  loader.RegisterFunction(array_ndims);
+  loader.AddFunction(array_ndims);
 
   duckdb::ScalarFunction array_dims{
     "array_dims",
@@ -922,7 +922,7 @@ void RegisterPgArrayFunctions(duckdb::DatabaseInstance& db) {
     ArrayDimsFunction,
     ArrayDepthBind,
   };
-  loader.RegisterFunction(array_dims);
+  loader.AddFunction(array_dims);
 
   {
     const auto int_list =
@@ -939,7 +939,7 @@ void RegisterPgArrayFunctions(duckdb::DatabaseInstance& db) {
       set.AddFunction(std::move(function));
     }
     set.SetFallible();
-    loader.RegisterFunction(set);
+    loader.AddFunction(set);
   }
 
   {
@@ -955,7 +955,7 @@ void RegisterPgArrayFunctions(duckdb::DatabaseInstance& db) {
       function.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);
       set.AddFunction(std::move(function));
     }
-    loader.RegisterFunction(set);
+    loader.AddFunction(set);
   }
 
   for (auto function : {
@@ -976,7 +976,7 @@ void RegisterPgArrayFunctions(duckdb::DatabaseInstance& db) {
        }) {
     function.SetVolatile();
     function.SetFallible();
-    loader.RegisterFunction(std::move(function));
+    loader.AddFunction(std::move(function));
   }
 }
 

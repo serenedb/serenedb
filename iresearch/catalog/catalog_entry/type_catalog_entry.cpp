@@ -31,7 +31,6 @@ TypeCatalogEntry::TypeCatalogEntry(Catalog &catalog, SchemaCatalogEntry &schema,
 	});
 	this->temporary = info.temporary;
 	this->internal = info.internal;
-	this->extension_name = info.extension_name;
 	this->dependencies = info.dependencies;
 	this->comment = info.comment;
 	this->tags = info.tags;
@@ -60,7 +59,6 @@ unique_ptr<CreateInfo> TypeCatalogEntry::GetInfo() const {
 	auto result = make_uniq<CreateTypeInfo>();
 	result->SetQualifiedName(GetQualifiedName(name));
 	result->type = user_type;
-	result->extension_name = extension_name;
 	result->dependencies = dependencies;
 	result->comment = comment;
 	result->tags = tags;

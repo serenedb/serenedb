@@ -2,7 +2,7 @@
 
 #include "iresearch/common/type_visitor.hpp"
 #include "iresearch/common/types/geometry_crs.hpp"
-#include "iresearch/main/extension/extension_loader.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 
 namespace duckdb {
 
@@ -145,34 +145,34 @@ unique_ptr<FunctionData> GeoTypes::PropagateCRS(BindAggregateFunctionInput &inpu
 	return PropagateTypesInternal(context, bound_function, arguments);
 }
 
-void GeoTypes::Register(ExtensionLoader &loader) {
+void GeoTypes::Register(BuiltinFunctions &loader) {
 
 	// POINT_2D
-	loader.RegisterType("POINT_2D", GeoTypes::POINT_2D());
+	loader.AddType("POINT_2D", GeoTypes::POINT_2D());
 
 	// POINT_3D
-	loader.RegisterType("POINT_3D", GeoTypes::POINT_3D());
+	loader.AddType("POINT_3D", GeoTypes::POINT_3D());
 
 	// POINT_4D
-	loader.RegisterType("POINT_4D", GeoTypes::POINT_4D());
+	loader.AddType("POINT_4D", GeoTypes::POINT_4D());
 
 	// LineString2D
-	loader.RegisterType("LINESTRING_2D", GeoTypes::LINESTRING_2D());
+	loader.AddType("LINESTRING_2D", GeoTypes::LINESTRING_2D());
 
 	// LineString3D
-	loader.RegisterType("LINESTRING_3D", GeoTypes::LINESTRING_3D());
+	loader.AddType("LINESTRING_3D", GeoTypes::LINESTRING_3D());
 
 	// Polygon2D
-	loader.RegisterType("POLYGON_2D", GeoTypes::POLYGON_2D());
+	loader.AddType("POLYGON_2D", GeoTypes::POLYGON_2D());
 
 	// Polygon3D
-	loader.RegisterType("POLYGON_3D", GeoTypes::POLYGON_3D());
+	loader.AddType("POLYGON_3D", GeoTypes::POLYGON_3D());
 
 	// Box2D
-	loader.RegisterType("BOX_2D", GeoTypes::BOX_2D());
+	loader.AddType("BOX_2D", GeoTypes::BOX_2D());
 
 	// Box2DF
-	loader.RegisterType("BOX_2DF", GeoTypes::BOX_2DF());
+	loader.AddType("BOX_2DF", GeoTypes::BOX_2DF());
 }
 
 } // namespace duckdb

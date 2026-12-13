@@ -1381,7 +1381,7 @@ void ShellState::OpenDB() {
 			// no terminal to draw a progress bar on - print periodic progress lines to stderr instead
 			client_config.display_create_func = CreateAgentProgressBar;
 		}
-		duckdb::RegisterShellExtension(*db->instance);
+		duckdb::RegisterShell(*db->instance);
 		if (safe_mode) {
 			ExecuteQuery("SET enable_external_access=false");
 			ExecuteQuery("SET lock_configuration=true");

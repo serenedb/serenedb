@@ -11,6 +11,6 @@ const vector<string> markdown_extensions = {"md", "markdown"};
 CopyFunction GetMarkdownCopyFunction();
 
 // Register Markdown copy functions
-void RegisterMarkdownCopyFunctions(ExtensionLoader &loader);
+void RegisterMarkdownCopyFunctions(BuiltinFunctions &loader);
 
 } // namespace duckdb

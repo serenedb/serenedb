@@ -2,7 +2,7 @@
 #include "iresearch/icu/icu-datefunc.hpp"
 #include "iresearch/icu/icu-scalar-fast.hpp"
 
-#include "iresearch/main/extension/extension_loader.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/common/enums/date_part_specifier.hpp"
 #include "iresearch/common/operator/subtract.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
@@ -166,14 +166,14 @@ struct ICUCalendarSub : public ICUDateFunc {
 		return fun;
 	}
 
-	static void AddFunctions(const Identifier &name, ExtensionLoader &loader) {
+	static void AddFunctions(const Identifier &name, BuiltinFunctions &loader) {
 		ScalarFunctionSet set {name};
 		set.AddFunction(GetFunction<timestamp_tz_t>(LogicalType::TIMESTAMP_TZ));
 		// throws for unrecognized part specifiers and for dates that overflow the timestamp range
 		set.SetFallible();
 		set.SetArgProperties(1, ArgProperties().NonIncreasing());
 		set.SetArgProperties(2, ArgProperties().NonDecreasing());
-		loader.RegisterFunction(set);
+		loader.AddFunction(set);
 	}
 };
 
@@ -351,7 +351,7 @@ struct ICUCalendarDiff : public ICUDateFunc {
 		return fun;
 	}
 
-	static void AddFunctions(const Identifier &name, ExtensionLoader &loader) {
+	static void AddFunctions(const Identifier &name, BuiltinFunctions &loader) {
 		ScalarFunctionSet set {name};
 		set.AddFunction(GetFunction<timestamp_tz_t>(LogicalType::TIMESTAMP_TZ));
 		set.AddFunction(GetFunction<timestamp_tz_ns_t>(LogicalType::TIMESTAMP_TZ_NS));
@@ -359,11 +359,11 @@ struct ICUCalendarDiff : public ICUDateFunc {
 		set.SetFallible();
 		set.SetArgProperties(1, ArgProperties().NonIncreasing());
 		set.SetArgProperties(2, ArgProperties().NonDecreasing());
-		loader.RegisterFunction(set);
+		loader.AddFunction(set);
 	}
 };
 
-void RegisterICUDateSubFunctions(ExtensionLoader &loader) {
+void RegisterICUDateSubFunctions(BuiltinFunctions &loader) {
 	ICUCalendarSub::AddFunctions("date_sub", loader);
 	ICUCalendarSub::AddFunctions("datesub", loader);
 

@@ -30,7 +30,7 @@ public:
 	unique_ptr<CatalogEntry> AlterEntry(CatalogTransaction transaction, AlterInfo &info) override;
 
 private:
-	friend class ExtensionLoader;
+	friend class BuiltinFunctions;
 	shared_ptr<const ScalarFunction> FinalizeFunction(ScalarFunction function) const;
 };
 } // namespace duckdb

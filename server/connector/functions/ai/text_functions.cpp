@@ -30,9 +30,9 @@
 #include <iresearch/catalog/role_graph.hpp>
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/common/types/vector.hpp>
+#include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/function_set.hpp>
 #include <iresearch/function/scalar_function.hpp>
-#include <iresearch/main/extension/extension_loader.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -729,14 +729,14 @@ duckdb::ScalarFunction MakeTextFunction(const TextSpec& spec,
 
 }  // namespace
 
-void RegisterTextFunctions(duckdb::ExtensionLoader& loader) {
+void RegisterTextFunctions(duckdb::BuiltinFunctions& loader) {
   for (const auto& spec : kSpecs) {
     duckdb::ScalarFunctionSet set{duckdb::Identifier{spec.name}};
     set.AddFunction(MakeTextFunction(spec, SecondType(spec.second_type)));
     if (spec.second_type == Second::Categories) {
       set.AddFunction(MakeTextFunction(spec, DescribedCategories()));
     }
-    loader.RegisterFunction(set);
+    loader.AddFunction(set);
   }
 }
 

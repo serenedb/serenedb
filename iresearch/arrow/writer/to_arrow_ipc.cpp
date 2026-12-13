@@ -10,7 +10,7 @@
 #include "iresearch/function/function.hpp"
 #include "iresearch/function/table_function.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/extension/extension_loader.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 
 namespace duckdb {
 
@@ -176,9 +176,9 @@ TableFunction ToArrowIPCFunction::GetFunction() {
 	return fun;
 }
 
-void ToArrowIPCFunction::RegisterToIPCFunction(ExtensionLoader &loader) {
+void ToArrowIPCFunction::RegisterToIPCFunction(BuiltinFunctions &loader) {
 	const auto function = GetFunction();
-	loader.RegisterFunction(function);
+	loader.AddFunction(function);
 }
 } // namespace ext_arrow
 } // namespace duckdb

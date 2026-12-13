@@ -4,7 +4,7 @@
 #include "iresearch/spatial/spatial_types.hpp"
 
 #include "iresearch/main/database.hpp"
-#include "iresearch/main/extension/extension_loader.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/operator/logical_any_join.hpp"
 #include "iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp"
@@ -420,7 +420,7 @@ static void TryInsertSpatialJoin(OptimizerExtensionInput &input, unique_ptr<Logi
 	}
 }
 
-void SpatialJoinOptimizer::Register(ExtensionLoader &loader) {
+void SpatialJoinOptimizer::Register(BuiltinFunctions &loader) {
 
 	OptimizerExtension optimizer;
 	optimizer.optimize_function = TryInsertSpatialJoin;

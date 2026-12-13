@@ -1690,7 +1690,7 @@ void MdBlockFunctions::RenderMdBlockLists(const Vector &lists_vector, Vector &re
 // md_block_to_md - Single md_block to Markdown
 //===--------------------------------------------------------------------===//
 
-void MdBlockFunctions::RegisterMdBlockToMdFunction(ExtensionLoader &loader) {
+void MdBlockFunctions::RegisterMdBlockToMdFunction(BuiltinFunctions &loader) {
 	auto md_block_type = MarkdownTypes::MdBlockType();
 	auto markdown_type = MarkdownTypes::MarkdownType();
 
@@ -1730,7 +1730,7 @@ void MdBlockFunctions::RegisterMdBlockToMdFunction(ExtensionLoader &loader) {
 		                 "'level': 0, 'encoding': 'text', 'attributes': map(), 'element_order': 0})"};
 		desc.categories = {"markdown"};
 		info.descriptions.push_back(desc);
-		loader.RegisterFunction(std::move(info));
+		loader.AddFunction(std::move(info));
 	}
 }
 
@@ -1738,7 +1738,7 @@ void MdBlockFunctions::RegisterMdBlockToMdFunction(ExtensionLoader &loader) {
 // md_blocks_to_md - List of md_blocks to Markdown
 //===--------------------------------------------------------------------===//
 
-void MdBlockFunctions::RegisterMdBlocksToMdFunction(ExtensionLoader &loader) {
+void MdBlockFunctions::RegisterMdBlocksToMdFunction(BuiltinFunctions &loader) {
 	auto md_block_type = MarkdownTypes::MdBlockType();
 	auto md_block_list_type = LogicalType::LIST(md_block_type);
 	auto markdown_type = MarkdownTypes::MarkdownType();
@@ -1759,7 +1759,7 @@ void MdBlockFunctions::RegisterMdBlocksToMdFunction(ExtensionLoader &loader) {
 		desc.examples = {"md_blocks_to_md([])"};
 		desc.categories = {"markdown"};
 		info.descriptions.push_back(desc);
-		loader.RegisterFunction(std::move(info));
+		loader.AddFunction(std::move(info));
 	}
 }
 
@@ -1767,7 +1767,7 @@ void MdBlockFunctions::RegisterMdBlocksToMdFunction(ExtensionLoader &loader) {
 // md_blocks_to_sections - Convert md_blocks to sections format
 //===--------------------------------------------------------------------===//
 
-void MdBlockFunctions::RegisterMdBlocksToSectionsFunction(ExtensionLoader &loader) {
+void MdBlockFunctions::RegisterMdBlocksToSectionsFunction(BuiltinFunctions &loader) {
 	auto md_block_type = MarkdownTypes::MdBlockType();
 	auto md_block_list_type = LogicalType::LIST(md_block_type);
 	auto markdown_type = MarkdownTypes::MarkdownType();
@@ -1909,7 +1909,7 @@ void MdBlockFunctions::RegisterMdBlocksToSectionsFunction(ExtensionLoader &loade
 		desc.examples = {"md_blocks_to_sections([])"};
 		desc.categories = {"markdown"};
 		info.descriptions.push_back(desc);
-		loader.RegisterFunction(std::move(info));
+		loader.AddFunction(std::move(info));
 	}
 }
 
@@ -1920,7 +1920,7 @@ void MdBlockFunctions::RegisterMdBlocksToSectionsFunction(ExtensionLoader &loade
 // parse_markdown_to_md_blocks(md VARCHAR) -> LIST(md_block)
 // Scalar counterpart of read_markdown_blocks that emits the canonical structured
 // representation: rich text as kind='inline' children, not markdown-in-content.
-static void RegisterParseMarkdownToMdBlocks(ExtensionLoader &loader) {
+static void RegisterParseMarkdownToMdBlocks(BuiltinFunctions &loader) {
 	auto md_block_type = MarkdownTypes::MdBlockType();
 	auto md_block_list_type = LogicalType::LIST(md_block_type);
 
@@ -1957,11 +1957,11 @@ static void RegisterParseMarkdownToMdBlocks(ExtensionLoader &loader) {
 		desc.examples = {"parse_markdown_to_md_blocks('# Hello')"};
 		desc.categories = {"markdown"};
 		info.descriptions.push_back(desc);
-		loader.RegisterFunction(std::move(info));
+		loader.AddFunction(std::move(info));
 	}
 }
 
-void MdBlockFunctions::Register(ExtensionLoader &loader) {
+void MdBlockFunctions::Register(BuiltinFunctions &loader) {
 	RegisterMdBlockToMdFunction(loader);
 	RegisterMdBlocksToMdFunction(loader);
 	RegisterMdBlocksToSectionsFunction(loader);

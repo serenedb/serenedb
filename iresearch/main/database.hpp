@@ -94,7 +94,7 @@ private:
 	//! Launches the scheduler threads; last, since storage init races on the catalog otherwise.
 	void StartScheduler();
 	void CheckUnrecognizedOptions();
-	void RegisterBuiltinExtensions();
+	void RegisterBuiltins();
 
 	void Configure(DBConfig &config, const char *path);
 

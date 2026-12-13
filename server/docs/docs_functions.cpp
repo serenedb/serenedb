@@ -27,15 +27,18 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <iresearch/catalog/catalog.hpp>
 #include <iresearch/common/types/value.hpp>
+#include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/function_set.hpp>
 #include <iresearch/function/replacement_scan.hpp>
 #include <iresearch/function/table_function.hpp>
 #include <iresearch/main/config.hpp>
 #include <iresearch/main/database.hpp>
-#include <iresearch/main/extension/extension_loader.hpp>
 #include <iresearch/markdown/markdown_utils.hpp>
 #include <iresearch/parser/expression/function_expression.hpp>
+#include <iresearch/parser/parsed_data/create_schema_info.hpp>
+#include <iresearch/parser/parsed_data/create_table_function_info.hpp>
 #include <iresearch/parser/tableref/table_function_ref.hpp>
 #include <iresearch/planner/expression/bound_columnref_expression.hpp>
 #include <iresearch/planner/expression/bound_comparison_expression.hpp>
@@ -555,9 +558,16 @@ duckdb::unique_ptr<duckdb::TableRef> ReplaceDocsTable(
 }  // namespace
 
 void RegisterDocsFunctions(duckdb::DatabaseInstance& db) {
-  duckdb::ExtensionLoader loader{db, "serenedb"};
-  loader.UseDedicatedSchemaForExtension(
-    duckdb::Identifier{std::string_view{irs::StaticStrings::kDocsSchema}});
+  const duckdb::Identifier schema{
+    std::string_view{irs::StaticStrings::kDocsSchema}};
+  duckdb::CreateSchemaInfo schema_info;
+  schema_info.SetQualifiedName(
+    duckdb::QualifiedName(schema_info.GetQualifiedName().Catalog(), schema,
+                          schema_info.GetQualifiedName().Name()));
+  schema_info.internal = true;
+  auto data = duckdb::CatalogTransaction::GetSystemTransaction(db);
+  duckdb::Catalog::GetSystemCatalog(db).CreateSchema(data, schema_info);
+  duckdb::BuiltinFunctions loader{db};
   for (const auto& table : kTables) {
     duckdb::TableFunctionSet set{duckdb::Identifier{table.name}};
     for (auto arity = std::min<size_t>(table.arguments.size(), 1);
@@ -575,7 +585,12 @@ void RegisterDocsFunctions(duckdb::DatabaseInstance& db) {
       function.function_info = duckdb::make_shared_ptr<TableInfo>(table);
       set.AddFunction(std::move(function));
     }
-    loader.RegisterFunction(std::move(set));
+    duckdb::CreateTableFunctionInfo info{std::move(set)};
+    info.SetQualifiedName(
+      duckdb::QualifiedName(info.GetQualifiedName().Catalog(), schema,
+                            info.GetQualifiedName().Name()));
+    info.on_conflict = duckdb::OnCreateConflict::ALTER_ON_CONFLICT;
+    loader.AddFunction(std::move(info));
   }
   duckdb::DBConfig::GetConfig(db).replacement_scans.emplace_back(
     ReplaceDocsTable);

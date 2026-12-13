@@ -2,10 +2,10 @@
 
 namespace duckdb {
 
-class ExtensionLoader;
+class BuiltinFunctions;
 
 struct SpatialJoinOptimizer {
-	static void Register(ExtensionLoader &loader);
+	static void Register(BuiltinFunctions &loader);
 };
 
 } // namespace duckdb

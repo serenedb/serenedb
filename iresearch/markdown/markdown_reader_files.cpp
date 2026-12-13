@@ -304,7 +304,7 @@ unique_ptr<TableRef> MarkdownReader::ReadMarkdownReplacement(ClientContext &cont
 // Copy Support
 //===--------------------------------------------------------------------===//
 
-void RegisterMarkdownCopyFunctions(ExtensionLoader &loader) {
+void RegisterMarkdownCopyFunctions(BuiltinFunctions &loader) {
 	MarkdownCopyFunction::Register(loader);
 }
 

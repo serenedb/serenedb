@@ -8,12 +8,12 @@ class S3AuthParams;
 class CreateSecretFunction;
 class BaseSecret;
 struct SecretEntry;
-class ExtensionLoader;
+class BuiltinFunctions;
 
 struct CreateS3SecretFunctions {
 public:
 	//! Register all CreateSecretFunctions
-	static void Register(ExtensionLoader &loader);
+	static void Register(BuiltinFunctions &loader);
 
 	//! Secret refreshing mechanisms
 	static CreateSecretInput GenerateRefreshSecretInfo(const SecretEntry &secret_entry, Value &refresh_info);
@@ -31,13 +31,13 @@ protected:
 	//! Helper function to set named params of secret function
 	static void SetBaseNamedParams(CreateSecretFunction &function, string &type);
 	//! Helper function to create secret types s3/r2/gcs
-	static void RegisterCreateSecretFunction(ExtensionLoader &loader, string type);
+	static void RegisterCreateSecretFunction(BuiltinFunctions &loader, string type);
 };
 
 struct CreateBearerTokenFunctions {
 public:
 	//! Register all CreateSecretFunctions
-	static void Register(ExtensionLoader &loader);
+	static void Register(BuiltinFunctions &loader);
 
 protected:
 	//! Internal function to create bearer token

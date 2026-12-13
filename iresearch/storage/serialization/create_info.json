@@ -59,7 +59,8 @@
       {
         "id": 110,
         "name": "extension_name",
-        "type": "Identifier"
+        "type": "Identifier",
+        "status": "deleted"
       },
       {
         "id": 111,

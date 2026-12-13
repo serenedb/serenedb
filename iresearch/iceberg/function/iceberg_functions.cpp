@@ -5,10 +5,10 @@
 #include "iresearch/function/cast/default_casts.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
 
-class ExtensionLoader;
+class BuiltinFunctions;
 
 namespace duckdb {
-vector<TableFunctionSet> IcebergFunctions::GetTableFunctions(ExtensionLoader &loader) {
+vector<TableFunctionSet> IcebergFunctions::GetTableFunctions(BuiltinFunctions &loader) {
 	vector<TableFunctionSet> functions;
 
 	functions.push_back(GetIcebergSnapshotsFunction());

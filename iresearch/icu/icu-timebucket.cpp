@@ -5,7 +5,7 @@
 #include "iresearch/common/types/interval.hpp"
 #include "iresearch/common/types/timestamp.hpp"
 #include "iresearch/common/types/value.hpp"
-#include "iresearch/main/extension/extension_loader.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/common/vector_operations/binary_executor.hpp"
 #include "iresearch/common/vector_operations/ternary_executor.hpp"
 #include "iresearch/common/vector_operations/variadic_executor.hpp"
@@ -645,7 +645,7 @@ struct ICUTimeBucket : public ICUDateFunc {
 		    });
 	}
 
-	static void AddTimeBucketFunction(ExtensionLoader &loader) {
+	static void AddTimeBucketFunction(BuiltinFunctions &loader) {
 		ScalarFunctionSet set("time_bucket");
 		ScalarFunction base_fun({}, LogicalType::TIMESTAMP_TZ, ICUTimeBucketFunction, Bind);
 		base_fun.GetSignature()
@@ -683,11 +683,11 @@ struct ICUTimeBucket : public ICUDateFunc {
 			func.SetArgProperties(1, ArgProperties().NonDecreasing());
 			func.SetBucketRewriteCallback(ICUTimeBucketBucketRewrite);
 		});
-		loader.RegisterFunction(set);
+		loader.AddFunction(set);
 	}
 };
 
-void RegisterICUTimeBucketFunctions(ExtensionLoader &loader) {
+void RegisterICUTimeBucketFunctions(BuiltinFunctions &loader) {
 	ICUTimeBucket::AddTimeBucketFunction(loader);
 }
 

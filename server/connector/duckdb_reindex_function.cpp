@@ -40,6 +40,7 @@
 #include <iresearch/common/multi_file/multi_file_states.hpp>
 #include <iresearch/common/string_util.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/function_binder.hpp>
 #include <iresearch/function/pragma_function.hpp>
 #include <iresearch/main/attached_database.hpp>
@@ -47,7 +48,6 @@
 #include <iresearch/main/connection.hpp>
 #include <iresearch/main/database.hpp>
 #include <iresearch/main/database_manager.hpp>
-#include <iresearch/main/extension/extension_loader.hpp>
 #include <iresearch/parser/expression/columnref_expression.hpp>
 #include <iresearch/parser/expression/comparison_expression.hpp>
 #include <iresearch/parser/expression/conjunction_expression.hpp>
@@ -1203,20 +1203,20 @@ void AddDeltaFileBase(duckdb::Binder& binder, duckdb::LogicalProjection& proj,
 }
 
 void RegisterReindexFunction(duckdb::DatabaseInstance& db) {
-  duckdb::ExtensionLoader loader(db, "serenedb");
+  duckdb::BuiltinFunctions loader(db);
 
   duckdb::FunctionSignature signature;
   signature.AddArgs("args", duckdb::LogicalType::VARCHAR);
   duckdb::TableFunction func("sdb_reindex", std::move(signature),
                              ReindexExecute, ReindexBind, ReindexInitGlobal);
-  loader.RegisterFunction(func);
+  loader.AddFunction(func);
 
   auto pragma = duckdb::PragmaFunction::PragmaCall(
     "sdb_reindex", ReindexPragma, {duckdb::LogicalType::VARCHAR},
     duckdb::LogicalType::VARCHAR);
-  loader.RegisterFunction(pragma);
+  loader.AddFunction(pragma);
 
-  loader.RegisterFunction(duckdb::PragmaFunction::PragmaCall(
+  loader.AddFunction(duckdb::PragmaFunction::PragmaCall(
     duckdb::Identifier{kReindexByIdPragma}, ReindexByIdPragma,
     {duckdb::LogicalType::BIGINT}));
 }

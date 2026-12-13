@@ -30,11 +30,11 @@
 #include <iresearch/common/types/vector.hpp>
 #include <iresearch/formats/copy_from.hpp>
 #include <iresearch/formats/copy_options.hpp>
+#include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/copy_function.hpp>
 #include <iresearch/function/table_function.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/database.hpp>
-#include <iresearch/main/extension/extension_loader.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <memory>
@@ -261,7 +261,7 @@ duckdb::unique_ptr<duckdb::FunctionData> BindFrom(
 }  // namespace
 
 void RegisterPgBinaryCopyFunction(duckdb::DatabaseInstance& db) {
-  duckdb::ExtensionLoader loader(db, "serenedb");
+  duckdb::BuiltinFunctions loader(db);
   duckdb::CopyFunction func("binary");
   func.extension = "binary";
   func.copy_to_bind = BindCopyTo;
@@ -272,11 +272,11 @@ void RegisterPgBinaryCopyFunction(duckdb::DatabaseInstance& db) {
   auto read = ReadPgBinaryFunction();
   func.copy_from_bind = BindFrom;
   func.copy_from_function = *read.functions[0];
-  loader.RegisterFunction(std::move(func));
-  loader.RegisterFunction(std::move(read));
+  loader.AddFunction(std::move(func));
+  loader.AddFunction(std::move(read));
   duckdb::TableFunctionSet single{"read_single_binary_file"};
   single.AddFunction(ReadPgBinarySingleFunction());
-  loader.RegisterFunction(std::move(single));
+  loader.AddFunction(std::move(single));
 }
 
 }  // namespace sdb::connector

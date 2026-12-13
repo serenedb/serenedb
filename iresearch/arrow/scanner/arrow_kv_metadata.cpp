@@ -125,9 +125,9 @@ void Function(ClientContext &context, TableFunctionInput &input, DataChunk &outp
 
 } // namespace
 
-void RegisterArrowKvMetadata(ExtensionLoader &loader) {
+void RegisterArrowKvMetadata(BuiltinFunctions &loader) {
 	TableFunction function("arrow_kv_metadata", {LogicalType::VARCHAR}, Function, Bind, InitGlobal, InitLocal);
-	loader.RegisterFunction(MultiFileReader::CreateFunctionSet(function));
+	loader.AddFunction(MultiFileReader::CreateFunctionSet(function));
 }
 
 } // namespace ext_arrow

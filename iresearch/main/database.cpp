@@ -266,7 +266,7 @@ void DatabaseInstance::InitializeInstance(const char *database_path, DBConfig *u
 	// initialize the system catalog
 	db_manager->InitializeSystemCatalog();
 	if (config.create_internal_catalog) {
-		RegisterBuiltinExtensions();
+		RegisterBuiltins();
 	}
 
 	// resolve the type of the database we are opening

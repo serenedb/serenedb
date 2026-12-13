@@ -23,6 +23,7 @@
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
 #include <absl/functional/function_ref.h>
+#include <absl/hash/hash.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/escaping.h>
 #include <absl/strings/match.h>
@@ -38,6 +39,7 @@
 #include <openssl/param_build.h>
 #include <openssl/rsa.h>
 #include <simdjson.h>
+#include <sys/stat.h>
 
 #include <chrono>
 #include <iresearch/main/database.hpp>
@@ -314,7 +316,7 @@ std::shared_ptr<const Provider> LoadProvider(const hba::OauthOptions& options) {
 }
 
 std::shared_ptr<const Provider> LoadJwtKeys(const hba::JwtOptions& options) {
-  const bool file = !options.jwks_path.empty();
+  const bool file = options.jwks_url.empty();
   std::string jwks;
   if (!file) {
     jwks = Fetch(options.jwks_url);
@@ -336,6 +338,7 @@ std::shared_ptr<const Provider> LoadJwtKeys(const hba::JwtOptions& options) {
 struct ProviderEntry {
   std::shared_ptr<const Provider> provider;
   std::optional<std::chrono::steady_clock::time_point> loaded;
+  uint64_t version = 0;
   bool idle = true;
 };
 
@@ -345,8 +348,17 @@ struct Providers {
     ABSL_GUARDED_BY(mutex);
 };
 
+uint64_t FileVersion(const std::string& path) {
+  struct stat info;
+  if (::stat(path.c_str(), &info) != 0) {
+    return 0;
+  }
+  return absl::HashOf(info.st_dev, info.st_ino, info.st_size,
+                      info.st_mtim.tv_sec, info.st_mtim.tv_nsec);
+}
+
 std::shared_ptr<const Provider> GetProvider(
-  std::string_view source, bool refresh,
+  std::string_view source, uint64_t version, bool refresh,
   absl::FunctionRef<std::shared_ptr<const Provider>()> load) {
   static Providers gProviders;
   ProviderEntry* entry = nullptr;
@@ -354,15 +366,18 @@ std::shared_ptr<const Provider> GetProvider(
   {
     absl::MutexLock lock{&gProviders.mutex};
     entry = &gProviders.by_source[source];
-    cached = entry->provider;
+    const auto current = [&] {
+      return entry->version == version ? entry->provider : nullptr;
+    };
+    cached = current();
     if (cached && (!refresh || !entry->idle)) {
       return cached;
     }
     gProviders.mutex.Await(absl::Condition(&entry->idle));
-    cached = entry->provider;
+    cached = current();
     const auto now = std::chrono::steady_clock::now();
-    if ((cached && !refresh) ||
-        (entry->loaded && now - *entry->loaded < kKeyRefreshInterval)) {
+    if ((cached && !refresh) || (entry->version == version && entry->loaded &&
+                                 now - *entry->loaded < kKeyRefreshInterval)) {
       return cached;
     }
     entry->idle = false;
@@ -374,6 +389,7 @@ std::shared_ptr<const Provider> GetProvider(
     entry->idle = true;
     if (loaded) {
       entry->provider = loaded;
+      entry->version = version;
     }
   };
   loaded = load();
@@ -489,6 +505,25 @@ bool HasAudience(simdjson::dom::element claims, std::string_view audience) {
     }
   }
   return false;
+}
+
+std::vector<std::string> Identities(simdjson::dom::element claims,
+                                    std::string_view name) {
+  std::vector<std::string> identities;
+  std::string_view value;
+  simdjson::dom::array list;
+  if (!claims[name].get(value)) {
+    if (!value.empty()) {
+      identities.emplace_back(value);
+    }
+  } else if (!claims[name].get(list)) {
+    for (const auto item : list) {
+      if (!item.get(value) && !value.empty()) {
+        identities.emplace_back(value);
+      }
+    }
+  }
+  return identities;
 }
 
 bool HasScopes(simdjson::dom::element claims, std::string_view required) {
@@ -725,7 +760,6 @@ VerifiedToken Verify(const TokenRules& rules, std::string_view token) {
   }
   simdjson::dom::element claims;
   std::string_view issuer;
-  std::string_view identity;
   double expires = 0;
   double not_before = 0;
   const double now = std::chrono::duration<double>(
@@ -749,13 +783,14 @@ VerifiedToken Verify(const TokenRules& rules, std::string_view token) {
   if (!HasScopes(claims, rules.scope)) {
     return reject("the token lacks a required scope");
   }
-  if (claims[rules.identity].get(identity) || identity.empty()) {
+  auto identities = Identities(claims, rules.identity);
+  if (identities.empty()) {
     return reject(absl::StrCat("the token has no \"", rules.identity,
                                "\" claim with a name"));
   }
   const double expires_us = expires * 1'000'000;
   return {
-    .identity = std::string{identity},
+    .identities = std::move(identities),
     .expires = expires_us < 0x1p63 ? static_cast<int64_t>(expires_us)
                                    : std::numeric_limits<int64_t>::max(),
     .claims = std::move(payload),
@@ -770,7 +805,7 @@ VerifiedToken ValidateBearer(const hba::OauthOptions& options,
                   .what = "OAuth bearer token",
                   .keys =
                     [&](bool refresh) {
-                      return GetProvider(options.issuer, refresh,
+                      return GetProvider(options.issuer, 0, refresh,
                                          [&] { return LoadProvider(options); });
                     },
                   .issuer =
@@ -790,13 +825,15 @@ VerifiedToken ValidateBearer(const hba::OauthOptions& options,
 
 VerifiedToken ValidateJwt(const hba::JwtOptions& options,
                           std::string_view token) {
-  const auto source = absl::StrCat(
-    "jwks ", options.jwks_path.empty() ? options.jwks_url : options.jwks_path);
+  const bool file = options.jwks_url.empty();
+  const auto source =
+    absl::StrCat("jwks ", file ? options.jwks_path : options.jwks_url);
+  const uint64_t version = file ? FileVersion(options.jwks_path) : 0;
   return Verify({
                   .what = "JWT",
                   .keys =
                     [&](bool refresh) {
-                      return GetProvider(source, refresh,
+                      return GetProvider(source, version, refresh,
                                          [&] { return LoadJwtKeys(options); });
                     },
                   .issuer =
@@ -815,19 +852,19 @@ VerifiedToken ValidateJwt(const hba::JwtOptions& options,
                 token);
 }
 
-std::string UnverifiedClaim(std::string_view token, std::string_view claim) {
+std::vector<std::string> UnverifiedIdentities(std::string_view token,
+                                              std::string_view claim) {
   std::string_view input;
   std::string header;
   std::string payload;
   std::string signature;
   simdjson::dom::parser parser;
   simdjson::dom::element claims;
-  std::string_view value;
   if (!SplitToken(token, input, header, payload, signature) ||
-      parser.parse(payload).get(claims) || claims[claim].get(value)) {
+      parser.parse(payload).get(claims)) {
     return {};
   }
-  return std::string{value};
+  return Identities(claims, claim);
 }
 
 }  // namespace sdb::network::pg

@@ -200,10 +200,14 @@ std::string TokenRole(const hba::Ruleset& ruleset, const LoginPeer& peer,
   if (!rule) {
     return {};
   }
-  const auto identity = UnverifiedClaim(token, rule->method == hba::Method::Jwt
-                                                 ? rule->jwt.matching_claim_key
-                                                 : std::string_view{"sub"});
-  return identity.empty() ? std::string{} : hba::MapRole(rule->map, identity);
+  for (const auto& identity : UnverifiedIdentities(
+         token, rule->method == hba::Method::Jwt ? rule->jwt.matching_claim_key
+                                                 : std::string_view{"sub"})) {
+    if (auto role = hba::MapRole(rule->map, identity); !role.empty()) {
+      return role;
+    }
+  }
+  return {};
 }
 
 RoleLogin ReadRoleLogin(std::string_view user) {

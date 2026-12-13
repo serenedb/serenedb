@@ -76,6 +76,12 @@ std::string WriteAuthConfig(std::string_view what, const std::string& path,
 std::string ReadAuthConfig(std::string_view what, const std::string& path,
                            std::string& text);
 
+inline constinit std::atomic<uint64_t> gAuthConfigVersion{0};
+
+inline uint64_t AuthConfigVersion() noexcept {
+  return gAuthConfigVersion.load(std::memory_order_acquire);
+}
+
 template<typename T>
 class AuthConfig {
  public:
@@ -93,10 +99,6 @@ class AuthConfig {
   std::shared_ptr<const T> Get() const {
     absl::ReaderMutexLock lock{&_live_mutex};
     return _live;
-  }
-
-  uint64_t Version() const noexcept {
-    return _version.load(std::memory_order_acquire);
   }
 
   std::string Set(std::string_view text) {
@@ -136,15 +138,13 @@ class AuthConfig {
     auto live = std::make_shared<const T>(std::move(value));
     absl::MutexLock lock{&_live_mutex};
     _live.swap(live);
-    _version.store(_version.load(std::memory_order_relaxed) + 1,
-                   std::memory_order_release);
+    gAuthConfigVersion.fetch_add(1, std::memory_order_release);
   }
 
   std::string_view _what;
   Parser _parse;
   mutable absl::Mutex _live_mutex;
   std::shared_ptr<const T> _live ABSL_GUARDED_BY(_live_mutex);
-  std::atomic<uint64_t> _version{0};
   absl::Mutex _mutex;
   std::string _path ABSL_GUARDED_BY(_mutex);
 };

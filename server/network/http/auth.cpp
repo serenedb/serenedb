@@ -24,6 +24,7 @@
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_split.h>
+#include <absl/strings/strip.h>
 
 #include <utility>
 #include <yaclib/coro/coro.hpp>
@@ -87,10 +88,13 @@ Refusal Refuse(const pg::hba::Rule* token_rule, const HttpRequest& request,
   const auto path = request.target.substr(0, request.target.find('?'));
   const auto origin = absl::StrCat(https ? "https://" : "http://",
                                    request.Header(HttpHeader::Host));
-  if (request.method == HttpMethod::Get && path.starts_with(kMetadata)) {
+  if (std::string_view resource = path;
+      request.method == HttpMethod::Get &&
+      absl::ConsumePrefix(&resource, kMetadata) &&
+      (resource.empty() || resource.front() == '/')) {
     utils::JsonBuilder json;
     json.AppendRaw(R"({"resource":)");
-    json.AppendQuoted(absl::StrCat(origin, path.substr(kMetadata.size())));
+    json.AppendQuoted(absl::StrCat(origin, resource));
     json.AppendRaw(R"(,"authorization_servers":[)");
     json.AppendQuoted(oauth.issuer);
     json.AppendRaw(R"(],"scopes_supported":[)");

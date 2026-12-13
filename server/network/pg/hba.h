@@ -205,8 +205,6 @@ Ruleset Parse(std::string_view text, std::string_view file, std::string& error);
 
 std::shared_ptr<const Ruleset> GetHbaRuleset();
 
-uint64_t HbaRulesetVersion() noexcept;
-
 std::string SetHbaFromTextString(std::string_view text);
 
 std::string LoadHbaFile(std::string& text);

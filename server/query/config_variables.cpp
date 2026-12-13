@@ -839,7 +839,7 @@ constexpr std::pair<std::string_view, VariableDescription>
         LogicalTypeId::VARCHAR,
         "User name maps (pg_ident.conf syntax) as a single string: one "
         "\"map system-user role\" line per mapping, used by the map= option "
-        "of ident, peer, cert and oauth rules in hba; applied to "
+        "of ident, peer, cert, oauth and jwt rules in hba; applied to "
         "connections opened after the SET. Empty means no maps. "
         "Server-global.",
         [] { return duckdb::Value{""}; },

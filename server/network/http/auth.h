@@ -39,8 +39,6 @@ struct AuthContext {
   std::string system_user;
   uint64_t role = 0;
   std::string claims;
-
-  bool operator==(const AuthContext&) const = default;
 };
 
 struct AuthResult {

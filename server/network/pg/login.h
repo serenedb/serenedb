@@ -146,6 +146,15 @@ yaclib::Task<LoginResult> Login(const LoginPeer& peer, std::string_view user,
   };
   std::string authn_id;
   VerifiedToken verified;
+  const auto mapped_any = [&] {
+    for (const auto& identity : verified.identities) {
+      if (hba::CheckUserMap(rule.map, user, identity, IsRoleMember)) {
+        authn_id = identity;
+        return LoginStatus::kOk;
+      }
+    }
+    return LoginStatus::kFailed;
+  };
   auto status = LoginStatus::kOk;
   switch (method) {
     case Method::Trust:
@@ -204,8 +213,7 @@ yaclib::Task<LoginResult> Login(const LoginPeer& peer, std::string_view user,
       }
       verified = co_await services.Offload(
         [&] { return ValidateBearer(rule.oauth, token); });
-      authn_id = verified.identity;
-      status = mapped(authn_id);
+      status = mapped_any();
       if (status == LoginStatus::kFailed) {
         status = co_await secrets.RefuseToken(rule.oauth);
       }
@@ -220,9 +228,8 @@ yaclib::Task<LoginResult> Login(const LoginPeer& peer, std::string_view user,
       if (!token.empty()) {
         verified = co_await services.Offload(
           [&] { return ValidateJwt(rule.jwt, token); });
-        authn_id = verified.identity;
       }
-      status = mapped(authn_id);
+      status = mapped_any();
       break;
     }
     case Method::ImplicitReject:
@@ -239,7 +246,7 @@ yaclib::Task<LoginResult> Login(const LoginPeer& peer, std::string_view user,
   if (status != LoginStatus::kOk) {
     co_return LoginResult{.status = status, .method = method};
   }
-  const bool token = !verified.identity.empty();
+  const bool token = !verified.identities.empty();
   co_return LoginResult{
     .status = LoginStatus::kOk,
     .method = method,

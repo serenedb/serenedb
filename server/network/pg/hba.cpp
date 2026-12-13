@@ -487,10 +487,10 @@ bool CheckRequiredOptions(Rule& rule, std::string& error) {
   }
   if (rule.method == Method::Jwt) {
     const auto& jwt = rule.jwt;
-    if (jwt.jwks_path.empty() == jwt.jwks_url.empty()) {
+    if (jwt.jwks_path.empty() && jwt.jwks_url.empty()) {
       error =
-        "authentication method \"jwt\" requires exactly one of the arguments "
-        "\"jwt_jwks_path\" and \"jwt_jwks_url\" to be set";
+        "authentication method \"jwt\" requires argument \"jwt_jwks_url\" or "
+        "\"jwt_jwks_path\" to be set";
       return false;
     }
     return require(!jwt.issuers.empty(), "jwt_issuers") &&
@@ -999,8 +999,6 @@ Ruleset Parse(std::string_view text, std::string_view file,
 }
 
 std::shared_ptr<const Ruleset> GetHbaRuleset() { return HbaConfig().Get(); }
-
-uint64_t HbaRulesetVersion() noexcept { return HbaConfig().Version(); }
 
 void SetHbaConfig(std::string path) { HbaConfig().SetPath(std::move(path)); }
 

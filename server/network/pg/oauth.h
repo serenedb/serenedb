@@ -23,13 +23,14 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "network/pg/hba.h"
 
 namespace sdb::network::pg {
 
 struct VerifiedToken {
-  std::string identity;
+  std::vector<std::string> identities;
   int64_t expires = 0;
   std::string claims;
 };
@@ -46,6 +47,7 @@ VerifiedToken ValidateBearer(const hba::OauthOptions& options,
 VerifiedToken ValidateJwt(const hba::JwtOptions& options,
                           std::string_view token);
 
-std::string UnverifiedClaim(std::string_view token, std::string_view claim);
+std::vector<std::string> UnverifiedIdentities(std::string_view token,
+                                              std::string_view claim);
 
 }  // namespace sdb::network::pg

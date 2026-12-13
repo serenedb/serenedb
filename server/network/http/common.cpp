@@ -20,6 +20,8 @@
 
 #include "network/http/common.h"
 
+#include <cstring>
+
 namespace sdb::network::http {
 
 std::string SqlLiteral(std::string_view text) {
@@ -51,9 +53,11 @@ std::string SqlIdentifier(std::string_view name) {
 }
 
 std::string FlattenBody(const message::SequenceView& body, size_t padding) {
+  const size_t length = body.Size();
   std::string out;
-  out.resize_and_overwrite(body.Size() + padding, [&](char* data, size_t size) {
+  out.resize_and_overwrite(length + padding, [&](char* data, size_t size) {
     body.CopyTo(reinterpret_cast<uint8_t*>(data));
+    std::memset(data + length, 0, padding);
     return size;
   });
   return out;

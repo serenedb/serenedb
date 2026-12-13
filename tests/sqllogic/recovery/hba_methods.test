@@ -43,7 +43,7 @@ db error: ERROR: invalid hba ruleset: line 1: invalid authentication method "gss
 statement error
 SET hba = 'host all all 0.0.0.0/0 md5 map=office';
 ----
-db error: ERROR: invalid hba ruleset: line 1: authentication option "map" is only valid for authentication methods ident, peer, gssapi, sspi, cert, and oauth
+db error: ERROR: invalid hba ruleset: line 1: authentication option "map" is only valid for authentication methods ident, peer, gssapi, sspi, cert, oauth, and jwt
 
 
 statement error

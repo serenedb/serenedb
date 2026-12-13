@@ -3357,8 +3357,18 @@ idx_t JSONStringWriter::CheckedStringLength(std::string_view value, JSONWriteFla
 
 static char *WriteEscapedContent(char *out, std::string_view value) {
 	return WriteEscaped(out, value, JSON_QUOTED_BYTES, [](char *cursor, char byte) {
-		simdjson::internal::escape_json_char(byte, cursor);
-		return cursor;
+		if (byte == '"' || byte == '\\') {
+			cursor[0] = '\\';
+			cursor[1] = byte;
+			return cursor + 2;
+		}
+		const char *escape = simdjson::internal::escape_tables<>::control[static_cast<uint8_t>(byte)];
+		if (escape[1] == 'u') {
+			memcpy(cursor, escape, 6);
+			return cursor + 6;
+		}
+		memcpy(cursor, escape, 2);
+		return cursor + 2;
 	});
 }
 

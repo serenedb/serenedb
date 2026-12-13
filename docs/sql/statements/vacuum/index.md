@@ -40,7 +40,7 @@ Targeting a specific table, optionally with a column list, is also accepted and 
 
 SereneDB extends `VACUUM` with options that maintain tables and their [inverted indexes](../create_index/index.md). A statement takes **at most one** of these options, and an extension option cannot be combined with standard options such as `ANALYZE`. The options fall into three families.
 
-Once one of these statements returns, every statement that starts afterwards, in any session, sees the storage it left: the segments a flush wrote, the merged segments of a compaction and the `rowid` values that come with them.
+Once one of these statements returns, every statement whose snapshot is taken afterwards, in any session, sees the storage it left: the segments a flush wrote, the merged segments of a compaction and the `rowid` values that come with them.
 
 ### Flushing — `FLUSH_*`
 

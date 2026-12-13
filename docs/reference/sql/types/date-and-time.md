@@ -334,7 +334,7 @@ The difference of two `TIMESTAMP`s, or of two `TIMESTAMPTZ`s, is an `INTERVAL` w
 <SqlLogicTest id="reference/sql/types/date-and-time/interval_example_007" />
 
 <DocCallout type="attention">
-A part of a difference, taken with `datepart`, is not the same as what `datediff` gives for that unit. `datediff` counts how many times the unit's boundary is crossed between the two values, so the two can differ for every unit. For `TIMESTAMP '2024-05-01 20:00'` and `TIMESTAMP '2024-05-03 08:00'`, the hour part of the difference is 12, and `datediff('hour', ...)` is 36. The day part counts whole 24-hour spans, and `datediff('day', ...)` counts how many times the day changes:
+A part of a difference, taken with `datepart`, is not the same as what `datediff` gives for that unit. `datediff` counts how many times the unit's boundary is crossed between the two values, and for `week` the whole weeks of seven days between them, so the two can differ for every unit. For `TIMESTAMP '2024-05-01 20:00'` and `TIMESTAMP '2024-05-03 08:00'`, the hour part of the difference is 12, and `datediff('hour', ...)` is 36. The day part counts whole 24-hour spans, and `datediff('day', ...)` counts how many times the day changes:
 
 <SqlLogicTest id="reference/sql/types/date-and-time/interval_example_008" />
 </DocCallout>

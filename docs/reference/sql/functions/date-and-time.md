@@ -497,6 +497,8 @@ Returns the millennium: 3 for the years 2001 to 3000.
 
 Returns 1 for dates AD and 0 for dates BC.
 
+<SqlLogicTest id="reference/sql/functions/date-and-time/era_bc" />
+
 <a id="juliantimestamp"></a>
 
 #### julian(value) {#juliandate}
@@ -629,7 +631,7 @@ A `DATE` truncates to a `TIMESTAMP`: cast the result to get a `DATE` back. An `I
 
 #### date_trunc(part, value) {#date_truncpart-timestamp}
 
-Returns the value rounded down to the start of the part. The part is one of the parts from `decade` to `microsecond` in [Part names](#part-names), or `isoyear`. Weeks and ISO years start on a Monday. The value is a date, a timestamp or an interval, and a `TIMESTAMPTZ` is rounded in the session time zone. Also called `datetrunc`.
+Returns the value rounded down to the start of the part. The part is one of the parts from `millennium` to `microsecond` in [Part names](#part-names), or `isoyear`. Weeks and ISO years start on a Monday. A century starts with a year that ends in 00 and a millennium with one that ends in 000, such as 2000-01-01, while the `century` and `millennium` parts count from 2001. The value is a date, a timestamp or an interval, and a `TIMESTAMPTZ` is rounded in the session time zone. Also called `datetrunc`.
 
 #### date_trunc(part, timestamptz, timezone)
 
@@ -765,6 +767,8 @@ Add an interval to move a date or a timestamp, and subtract two values to get th
 
 `+` also takes its two values in the other order, as in `INTERVAL '1 day' + DATE '2024-02-29'`.
 
+With a `TIMESTAMPTZ`, an interval is added the way the [`add` function of ICU's calendar](https://unicode-org.github.io/icu-docs/apidoc/released/icu4c/classicu_1_1Calendar.html#aa6e19a88ca2225eddcbbe82313c9c095) adds it: each part of the interval moves its own calendar field, in the session time zone.
+
 Adding months or years keeps the day of the month. When the target month is shorter, the result is its last day:
 
 <SqlLogicTest id="reference/sql/functions/date-and-time/month_end" />
@@ -811,7 +815,7 @@ Returns how many boundaries of the part lie between `startdate` and `enddate`, a
 
 <SqlLogicTest id="reference/sql/functions/date-and-time/date_diff" />
 
-The part is one of the parts from `decade` to `microsecond` in [Part names](#part-names). The two values are dates, timestamps or times of day, and for times of day the part is one of `hour` to `microsecond`. `TIMESTAMPTZ` values are compared in the session time zone.
+The part is one of the parts from `millennium` to `microsecond` in [Part names](#part-names), or `isoyear`. A century starts with a year that ends in 00 and a millennium with one that ends in 000, as in `date_trunc`. The two values are dates, timestamps or times of day, and for times of day the part is one of `hour` to `microsecond`. `TIMESTAMPTZ` values are compared in the session time zone.
 
 Between two times of day:
 
@@ -831,7 +835,7 @@ Same as `date_diff`.
 
 ### date_sub(part, startdate, enddate)
 
-Returns how many whole parts fit between `startdate` and `enddate`, as a `BIGINT`: from December 31 to January 1 is zero years. A month counts once `enddate` reaches the day of the month of `startdate`, or the last day of its month. It takes the same parts and values as `date_diff`. Also called `datesub`.
+Returns how many whole parts fit between `startdate` and `enddate`, as a `BIGINT`: from December 31 to January 1 is zero years. The result is negative when `enddate` is the earlier one. A month counts once `enddate` reaches the day of the month of `startdate`, or the last day of its month. It takes the same parts and values as `date_diff`. Also called `datesub`.
 
 <SqlLogicTest id="reference/sql/functions/date-and-time/date_sub" />
 

@@ -9,6 +9,9 @@ unique_ptr<LogicalOperator> FilterPullup::PullupFilter(unique_ptr<LogicalOperato
 	D_ASSERT(op->type == LogicalOperatorType::LOGICAL_FILTER);
 
 	auto &filter = op->Cast<LogicalFilter>();
+	if (filter.HasOwnVolatileExpressions()) {
+		return FinishPullup(std::move(op));
+	}
 	if (can_pullup && !filter.HasProjectionMap()) {
 		unique_ptr<LogicalOperator> child = std::move(op->children[0]);
 		child = Rewrite(std::move(child));

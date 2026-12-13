@@ -165,7 +165,6 @@ class NullColumnReader final : public ColumnReader {
                              duckdb::TableFilterState& filter_state,
                              NullCheckKind null_check,
                              duckdb::Vector& scratch) const final;
-  bool CountsByCodec() const noexcept final { return false; }
   bool FetchPoint(PointReader& reader, uint64_t row, duckdb::Vector& out,
                   duckdb::idx_t out_offset) const final;
   bool ValidPoint(PointReader&, uint64_t, duckdb::Vector&) const final {
@@ -224,7 +223,11 @@ class PatchedColumnReader final : public ColumnReader {
                              duckdb::TableFilterState& filter_state,
                              NullCheckKind null_check,
                              duckdb::Vector& scratch) const final;
-  bool CountsByCodec() const noexcept final { return false; }
+  duckdb::idx_t CountFilter(ScanState& s, uint64_t anchor, uint64_t count,
+                            duckdb::SelectionVector& sel,
+                            const duckdb::TableFilter& filter,
+                            duckdb::TableFilterState& filter_state,
+                            duckdb::Vector& scratch) const final;
   bool FetchPoint(PointReader& reader, uint64_t row, duckdb::Vector& out,
                   duckdb::idx_t out_offset) const final;
   bool ValidPoint(PointReader& reader, uint64_t row,
@@ -238,6 +241,9 @@ class PatchedColumnReader final : public ColumnReader {
   void ApplySelected(uint64_t anchor, const duckdb::SelectionVector& sel,
                      duckdb::idx_t hits, duckdb::Vector& out,
                      duckdb::idx_t at) const;
+  duckdb::Vector& PatchedValues(ScanState& s, uint64_t anchor,
+                                duckdb::idx_t span,
+                                duckdb::Vector& scratch) const;
 
   std::vector<ColumnBlockMeta> _blocks;
   std::unique_ptr<const ColumnReader> _owned;

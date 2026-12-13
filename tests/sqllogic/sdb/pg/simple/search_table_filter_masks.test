@@ -184,7 +184,11 @@ query
 SELECT
   (SELECT count(*) FROM fmd_idx WHERE val >= 990) = (SELECT count(*) FROM fmd WHERE val >= 990) AS count_index,
   (SELECT count(*) FROM fmd_idx WHERE body @@ ts_phrase('w3') AND val >= 900) =
-    (SELECT count(*) FROM fmd WHERE id % 7 = 3 AND val >= 900) AS count_index_term;
+    (SELECT count(*) FROM fmd WHERE id % 7 = 3 AND val >= 900) AS count_index_term,
+  (SELECT count(*) FROM fmd_idx WHERE body @@ ts_phrase('pad') AND val >= 900) =
+    (SELECT count(*) FROM fmd WHERE val >= 900) AS count_every_term,
+  (SELECT count(*) FROM fmd_idx WHERE body @@ ts_any(['w0', 'w1', 'w2', 'w3', 'w4', 'w5', 'w6']) AND val >= 900) =
+    (SELECT count(*) FROM fmd WHERE val >= 900) AS count_every_window;
 ----
-count_index	count_index_term
-t	t
+count_index	count_index_term	count_every_term	count_every_window
+t	t	t	t

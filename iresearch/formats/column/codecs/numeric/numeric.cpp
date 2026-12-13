@@ -60,7 +60,6 @@
 #include "iresearch/formats/column/codecs/numeric_axis.hpp"
 #include "iresearch/formats/column/filter_selection.hpp"
 #include "iresearch/formats/column/read_context.hpp"
-#include "iresearch/utils/bit_utils.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/enum_name.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
@@ -1226,27 +1225,6 @@ void Filter(const ColumnSegment& segment, ColumnScanState& state,
   FilterRows(sel, result, filter_state, vector_count, sel_count);
 }
 
-void FilterBits(duckdb::Vector& values, idx_t count, uint64_t* mask,
-                duckdb::TableFilterState& filter_state) {
-  const auto words = (count + 63) / 64;
-  auto* executor =
-    filter_state.Cast<duckdb::ExpressionFilterState>().fast_executor.get();
-  if (executor && executor->FiltersMasks()) {
-    std::fill_n(mask, words, ~uint64_t{0});
-    executor->FilterMask(values, count, mask);
-  } else {
-    duckdb::SelectionVector kept;
-    idx_t approved = count;
-    FilterSelection(kept, values, filter_state, count, approved);
-    std::fill_n(mask, words, approved == count ? ~uint64_t{0} : 0);
-    for (idx_t i = 0; approved != count && i < approved; ++i) {
-      const auto row = kept.get_index(i);
-      SetBit(mask[row / 64], row % 64);
-    }
-  }
-  mask[words - 1] &= TailMask(count);
-}
-
 template<typename R>
 idx_t CountFrame(ScanState<R>& scan, uint32_t f,
                  const duckdb::LogicalType& type,
@@ -1282,13 +1260,11 @@ idx_t CountRange(ScanState<R>& scan, uint64_t start, uint64_t end,
     }
   }
   auto& window = scan.Window(type);
-  uint64_t mask[STANDARD_VECTOR_SIZE / 64];
   idx_t kept = 0;
   for (; start < end; start += STANDARD_VECTOR_SIZE) {
     const auto n = std::min<uint64_t>(end - start, STANDARD_VECTOR_SIZE);
     scan.frames.Read(start, n, window.values);
-    FilterBits(window.vector, n, mask, filter_state);
-    kept += CountBits(mask, (n + 63) / 64);
+    kept += CountPassing(window.vector, n, filter_state);
   }
   return kept;
 }

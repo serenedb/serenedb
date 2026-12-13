@@ -86,10 +86,12 @@ SELECT
   (SELECT count(*) FROM cr WHERE nn < 1000) = (SELECT count(*) FROM cro WHERE nn < 1000) AS nulls,
   (SELECT count(*) FROM cr WHERE p = 42) = 3000 AS plain,
   (SELECT count(*) FROM cr WHERE t::INTEGER > 25) = (SELECT count(*) FROM cro WHERE t::INTEGER > 25) AS can_throw,
-  (SELECT count(*) FROM cr WHERE adv <> 0 AND p < 50) = (SELECT count(*) FROM cro WHERE adv <> 0 AND p < 50) AS two_filters;
+  (SELECT count(*) FROM cr WHERE adv <> 0 AND p < 50) = (SELECT count(*) FROM cro WHERE adv <> 0 AND p < 50) AS two_filters,
+  (SELECT count(*) FROM cr WHERE t = '7') = 6000 AS text_eq,
+  (SELECT count(*) FROM cr WHERE t LIKE '1%') = (SELECT count(*) FROM cro WHERE t LIKE '1%') AS text_like;
 ----
-nulls	plain	can_throw	two_filters
-t	t	t	t
+nulls	plain	can_throw	two_filters	text_eq	text_like
+t	t	t	t	t	t
 
 
 statement ok
@@ -142,3 +144,28 @@ SELECT
 ----
 late_run	late_rest
 t	t
+
+
+statement ok
+UPDATE cn SET late = 4 WHERE id % 5003 = 11;
+
+
+statement ok
+ALTER TABLE cn ADD COLUMN extra INTEGER;
+
+
+statement ok
+UPDATE cn SET extra = id % 7 WHERE id % 1000 = 3;
+
+
+query
+SELECT
+  (SELECT count(*) FROM cn WHERE late = 4) =
+    (SELECT count(*) FROM range(250000) t(i) WHERE i % 5003 = 11 OR (i >= 3000 AND (i // 1000) % 7 = 4)) AS patched_run,
+  (SELECT count(*) FROM cn WHERE late <> 4) =
+    (SELECT count(*) FROM range(250000) t(i) WHERE i % 5003 <> 11 AND i >= 3000 AND (i // 1000) % 7 <> 4) AS patched_rest,
+  (SELECT count(*) FROM cn WHERE extra = 2) =
+    (SELECT count(*) FROM range(250000) t(i) WHERE i % 1000 = 3 AND i % 7 = 2) AS added_patched;
+----
+patched_run	patched_rest	added_patched
+t	t	t

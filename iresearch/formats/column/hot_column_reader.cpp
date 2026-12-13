@@ -37,6 +37,7 @@
 #include <utility>
 
 #include "iresearch/formats/column/codecs/registry.hpp"
+#include "iresearch/formats/column/filter_selection.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
@@ -522,14 +523,11 @@ duckdb::idx_t HotColumnReader::ScanCount(ScanState& s, duckdb::Vector& result,
   return count;
 }
 
-duckdb::idx_t HotColumnReader::GatherFilter(
-  ScanState& s, uint64_t anchor, duckdb::idx_t span,
-  duckdb::SelectionVector& sel, duckdb::idx_t sel_count,
-  const duckdb::TableFilter&, duckdb::TableFilterState& filter_state,
-  NullCheckKind, duckdb::Vector& scratch) const {
-  SDB_ASSERT(anchor >= s.st.offset_in_column,
-             "GatherFilter requires ascending rows");
-  SDB_ASSERT(span <= STANDARD_VECTOR_SIZE, "GatherFilter decodes one vector");
+duckdb::Vector& HotColumnReader::WindowValues(ScanState& s, uint64_t anchor,
+                                              duckdb::idx_t span,
+                                              duckdb::Vector& scratch) const {
+  SDB_ASSERT(anchor >= s.st.offset_in_column);
+  SDB_ASSERT(span <= STANDARD_VECTOR_SIZE);
   s.st.offset_in_column = anchor + span;
   if (anchor < _row_count) {
     const auto chunk = ChunkOf(anchor);
@@ -539,13 +537,36 @@ duckdb::idx_t HotColumnReader::GatherFilter(
         source.GetVectorType() == duckdb::VectorType::FLAT_VECTOR &&
         source.GetType() == scratch.GetType()) {
       scratch.Reference(duckdb::Vector{source, in_chunk, in_chunk + span});
-      return codecs::FilterRows(sel, scratch, filter_state, span, sel_count);
+      return scratch;
     }
   }
   scratch.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
   duckdb::FlatVector::ValidityMutable(scratch).SetAllValid(span);
   CopyRows(anchor, span, scratch, 0, false);
-  return codecs::FilterRows(sel, scratch, filter_state, span, sel_count);
+  return scratch;
+}
+
+duckdb::idx_t HotColumnReader::GatherFilter(
+  ScanState& s, uint64_t anchor, duckdb::idx_t span,
+  duckdb::SelectionVector& sel, duckdb::idx_t sel_count,
+  const duckdb::TableFilter&, duckdb::TableFilterState& filter_state,
+  NullCheckKind, duckdb::Vector& scratch) const {
+  return codecs::FilterRows(sel, WindowValues(s, anchor, span, scratch),
+                            filter_state, span, sel_count);
+}
+
+duckdb::idx_t HotColumnReader::CountFilter(
+  ScanState& s, uint64_t anchor, uint64_t count, duckdb::SelectionVector&,
+  const duckdb::TableFilter&, duckdb::TableFilterState& filter_state,
+  duckdb::Vector& scratch) const {
+  duckdb::idx_t total = 0;
+  for (const uint64_t end = anchor + count; anchor < end;) {
+    const auto span = std::min<uint64_t>(end - anchor, STANDARD_VECTOR_SIZE);
+    total +=
+      CountPassing(WindowValues(s, anchor, span, scratch), span, filter_state);
+    anchor += span;
+  }
+  return total;
 }
 
 }  // namespace irs

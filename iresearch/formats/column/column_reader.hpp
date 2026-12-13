@@ -285,13 +285,12 @@ class ColumnReader {
     const duckdb::TableFilter& filter, duckdb::TableFilterState& filter_state,
     NullCheckKind null_check, duckdb::Vector& result) const;
 
-  duckdb::idx_t CountFilter(ScanState& s, uint64_t anchor, uint64_t count,
-                            duckdb::SelectionVector& sel,
-                            const duckdb::TableFilter& filter,
-                            duckdb::TableFilterState& filter_state,
-                            duckdb::Vector& scratch) const;
-
-  virtual bool CountsByCodec() const noexcept { return true; }
+  virtual duckdb::idx_t CountFilter(ScanState& s, uint64_t anchor,
+                                    uint64_t count,
+                                    duckdb::SelectionVector& sel,
+                                    const duckdb::TableFilter& filter,
+                                    duckdb::TableFilterState& filter_state,
+                                    duckdb::Vector& scratch) const;
 
   class PointReader;
 
@@ -470,11 +469,9 @@ class ColumnReader {
                  duckdb::idx_t at) const;
   bool ValiditySpanAllValid(ScanState& s, uint64_t anchor,
                             duckdb::idx_t span) const;
-  duckdb::idx_t CountWindows(ScanState& s, uint64_t anchor, uint64_t count,
-                             duckdb::SelectionVector& sel,
-                             const duckdb::TableFilter& filter,
-                             duckdb::TableFilterState& filter_state,
-                             duckdb::Vector& scratch) const;
+  bool CodecFilters(ScanState& s, uint64_t anchor, duckdb::idx_t span,
+                    const duckdb::TableFilterState& filter_state,
+                    NullCheckKind null_check) const;
   bool FiltersByBlock(const ScanState& s, uint64_t anchor, duckdb::idx_t span,
                       NullCheckKind null_check) const noexcept;
   duckdb::idx_t FilterBlock(ScanState& s, uint64_t anchor, duckdb::idx_t span,

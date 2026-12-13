@@ -21,14 +21,32 @@
 #include "iresearch/formats/column/filter_selection.hpp"
 
 #include <algorithm>
+#include <cstdint>
 #include <iresearch/common/exception.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/execution/expression_executor.hpp>
+
+#include "iresearch/utils/bit_utils.hpp"
 
 namespace irs {
 namespace {
 
 using duckdb::idx_t;
+
+bool PassMask(duckdb::Vector& values, idx_t count, uint64_t* mask,
+              duckdb::TableFilterState& filter_state) {
+  auto* executor =
+    filter_state.Cast<duckdb::ExpressionFilterState>().fast_executor.get();
+  if (!executor || !executor->FiltersMasks() ||
+      values.GetVectorType() != duckdb::VectorType::FLAT_VECTOR) {
+    return false;
+  }
+  const auto words = (count + 63) / 64;
+  std::fill_n(mask, words, ~uint64_t{0});
+  executor->FilterMask(values, count, mask);
+  mask[words - 1] &= TailMask(count);
+  return true;
+}
 
 duckdb::buffer_ptr<duckdb::SelectionData> Scratch(
   duckdb::buffer_ptr<duckdb::SelectionData>& scratch, idx_t count) {
@@ -117,6 +135,36 @@ idx_t FilterSelection(duckdb::SelectionVector& sel, duckdb::Vector& vector,
   }
   return ExecuteExpressionFilterSelection(sel, vector, state, scan_count,
                                           approved_tuple_count);
+}
+
+void FilterBits(duckdb::Vector& values, idx_t count, uint64_t* mask,
+                duckdb::TableFilterState& filter_state) {
+  if (PassMask(values, count, mask, filter_state)) {
+    return;
+  }
+  duckdb::SelectionVector kept;
+  idx_t approved = count;
+  FilterSelection(kept, values, filter_state, count, approved);
+  const auto words = (count + 63) / 64;
+  std::fill_n(mask, words, approved == count ? ~uint64_t{0} : 0);
+  for (idx_t i = 0; approved != count && i < approved; ++i) {
+    const auto row = kept.get_index(i);
+    SetBit(mask[row / 64], row % 64);
+  }
+  mask[words - 1] &= TailMask(count);
+}
+
+idx_t CountPassing(duckdb::Vector& values, idx_t count,
+                   duckdb::TableFilterState& filter_state) {
+  SDB_ASSERT(count <= STANDARD_VECTOR_SIZE);
+  uint64_t mask[STANDARD_VECTOR_SIZE / 64];
+  if (PassMask(values, count, mask, filter_state)) {
+    return CountBits(mask, (count + 63) / 64);
+  }
+  duckdb::SelectionVector kept;
+  idx_t approved = count;
+  FilterSelection(kept, values, filter_state, count, approved);
+  return approved;
 }
 
 bool ListsWindowRows(const duckdb::SelectionVector& sel, idx_t count,

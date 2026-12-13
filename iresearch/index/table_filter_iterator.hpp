@@ -317,11 +317,9 @@ class ColFilterChain {
     std::conditional_t<Keep, const uint64_t*, uint64_t*> mask,
     duckdb::idx_t words, utils::Need<Keep, uint64_t*> out);
 
-  template<bool Keep>
-  duckdb::idx_t DenseMask(
-    irs::doc_id_t base,
-    std::conditional_t<Keep, const uint64_t*, uint64_t*> mask,
-    duckdb::idx_t words, utils::Need<Keep, uint64_t*> out);
+  duckdb::idx_t DenseMask(irs::doc_id_t base, const uint64_t* in, uint64_t* out,
+                          duckdb::idx_t words);
+  duckdb::idx_t CountRows(uint64_t row, uint64_t end);
 
   struct Row {
     duckdb::TableFilterState* state = nullptr;
@@ -342,8 +340,7 @@ class ColFilterChain {
 
   std::vector<Col> _cols;
   std::vector<Row> _rows;
-  duckdb::ExpressionFilterExecutor* _dense = nullptr;
-  bool _counts_column = false;
+  bool _dense = false;
   detail::PointRead _point_reads = detail::PointRead::None;
   uint64_t _rg_begin = 0;
   uint64_t _rg_end = 0;

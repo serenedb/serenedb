@@ -27,6 +27,7 @@
 #include <iresearch/main/config.hpp>
 
 #include "iresearch/formats/column/codecs/registry.hpp"
+#include "iresearch/formats/column/filter_selection.hpp"
 #include "iresearch/formats/column/hot_column_reader.hpp"
 #include "iresearch/utils/assert.hpp"
 
@@ -804,8 +805,33 @@ duckdb::idx_t PatchedColumnReader::GatherFilter(
     return _patch_base->GatherFilter(s, anchor, span, sel, sel_count, filter,
                                      filter_state, null_check, scratch);
   }
+  return codecs::FilterRows(sel, PatchedValues(s, anchor, span, scratch),
+                            filter_state, span, sel_count);
+}
+
+duckdb::idx_t PatchedColumnReader::CountFilter(
+  ScanState& s, uint64_t anchor, uint64_t count, duckdb::SelectionVector& sel,
+  const duckdb::TableFilter& filter, duckdb::TableFilterState& filter_state,
+  duckdb::Vector& scratch) const {
+  duckdb::idx_t total = 0;
+  for (const uint64_t end = anchor + count; anchor < end;) {
+    const auto span = std::min<uint64_t>(end - anchor, STANDARD_VECTOR_SIZE);
+    total +=
+      _patch->Overlaps(anchor, anchor + span)
+        ? CountPassing(PatchedValues(s, anchor, span, scratch), span,
+                       filter_state)
+        : _patch_base->GatherFilter(s, anchor, span, sel, span, filter,
+                                    filter_state, NullCheckKind::None, scratch);
+    anchor += span;
+  }
+  return total;
+}
+
+duckdb::Vector& PatchedColumnReader::PatchedValues(
+  ScanState& s, uint64_t anchor, duckdb::idx_t span,
+  duckdb::Vector& scratch) const {
   const auto cur = _patch_base->GatherCursor(s);
-  SDB_ASSERT(anchor >= cur, "GatherFilter requires ascending rows");
+  SDB_ASSERT(anchor >= cur);
   _patch_base->Skip(s, anchor - cur);
   scratch.Reference(duckdb::Vector{Type(), span});
   _patch_base->ScanCount(s, scratch, span, 0);
@@ -813,7 +839,7 @@ duckdb::idx_t PatchedColumnReader::GatherFilter(
     duckdb::FlatVector::SetSize(scratch, span);
   }
   ApplyRange(*_patch, anchor, span, scratch, 0);
-  return codecs::FilterRows(sel, scratch, filter_state, span, sel_count);
+  return scratch;
 }
 
 bool PatchedColumnReader::FetchPoint(PointReader& reader, uint64_t row,

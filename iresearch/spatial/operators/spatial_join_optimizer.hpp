@@ -1,11 +1,11 @@
 #pragma once
 
+#include "iresearch/optimizer/optimizer_pass.hpp"
+
 namespace duckdb {
 
-class BuiltinFunctions;
-
 struct SpatialJoinOptimizer {
-	static void Register(BuiltinFunctions &loader);
+	static void Optimize(OptimizerPassInput &input, unique_ptr<LogicalOperator> &plan);
 };
 
 } // namespace duckdb

@@ -28,7 +28,7 @@
 #include "iresearch/iceberg/iceberg_options.hpp"
 #include "iresearch/iceberg/common/iceberg_default.hpp"
 #include "iresearch/iceberg/function/copy/iceberg_copy_function.hpp"
-#include "iresearch/planner/planner_extension.hpp"
+#include "iresearch/planner/planner_pass.hpp"
 #include "iresearch/iceberg/planning/iceberg_planner.hpp"
 #include "iresearch/main/builtins.hpp"
 #include "iresearch/main/settings.hpp"
@@ -89,6 +89,11 @@ public:
 	}
 };
 
+StorageExtension &IcebergStorage() {
+	static IRCStorageExtension storage;
+	return storage;
+}
+
 void RegisterIceberg(BuiltinFunctions &loader) {
 	auto &instance = loader.GetDatabaseInstance();
 	auto &config = DBConfig::GetConfig(instance);
@@ -134,8 +139,6 @@ void RegisterIceberg(BuiltinFunctions &loader) {
 
 	auto &log_manager = instance.GetLogManager();
 	log_manager.RegisterLogType(make_uniq<IcebergLogType>());
-	StorageExtension::Register(config, "iceberg", make_shared_ptr<IRCStorageExtension>());
-	PlannerExtension::Register(config, IcebergPlanner::Create());
 }
 
 } // namespace duckdb

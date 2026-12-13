@@ -31,7 +31,7 @@
 #include <iresearch/main/database.hpp>
 #include <iresearch/parser/parsed_expression.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>
-#include <iresearch/planner/planner_extension.hpp>
+#include <iresearch/planner/planner_pass.hpp>
 #include <span>
 #include <string>
 #include <string_view>
@@ -138,7 +138,7 @@ void RegisterInformationSchemaFunctions(duckdb::BuiltinFunctions& loader);
 void RegisterFunctions(duckdb::DatabaseInstance& db);
 
 duckdb::GetSQLValueFunctionReturnType SystemUserValueFunction(
-  duckdb::PlannerExtensionInput& input, const std::string& column_name,
+  duckdb::PlannerPassInput& input, const std::string& column_name,
   duckdb::unique_ptr<duckdb::ParsedExpression>& result);
 
 }  // namespace sdb::pg

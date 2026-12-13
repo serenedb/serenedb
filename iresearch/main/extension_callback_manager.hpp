@@ -20,11 +20,6 @@ namespace duckdb {
 class ClientContext;
 class DatabaseInstance;
 class ExtensionCallback;
-class OperatorExtension;
-class OptimizerExtension;
-class PlannerExtension;
-class ProfilerExtension;
-class StorageExtension;
 struct ExtensionCallbackRegistry;
 
 template <class T>
@@ -39,19 +34,9 @@ public:
 	static ExtensionCallbackManager &Get(DatabaseInstance &db);
 	static const ExtensionCallbackManager &Get(const ClientContext &context);
 
-	void Register(PlannerExtension extension);
-	void Register(OptimizerExtension extension);
-	void Register(shared_ptr<OperatorExtension> extension);
-	void Register(const string &name, shared_ptr<StorageExtension> extension);
 	void Register(shared_ptr<ExtensionCallback> extension);
-	void Register(const string &name, shared_ptr<ProfilerExtension> extension);
 
-	ExtensionCallbackIteratorHelper<shared_ptr<OperatorExtension>> OperatorExtensions() const;
-	ExtensionCallbackIteratorHelper<OptimizerExtension> OptimizerExtensions() const;
-	ExtensionCallbackIteratorHelper<PlannerExtension> PlannerExtensions() const;
 	ExtensionCallbackIteratorHelper<shared_ptr<ExtensionCallback>> ExtensionCallbacks() const;
-	optional_ptr<StorageExtension> FindStorageExtension(const string &name) const;
-	optional_ptr<ProfilerExtension> FindProfilerExtension(const string &name) const;
 
 private:
 	ExtensionCallbackRegistry &NextVersion();

@@ -8,7 +8,7 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/operator/logical_any_join.hpp"
 #include "iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp"
-#include "iresearch/optimizer/optimizer_extension.hpp"
+#include "iresearch/optimizer/optimizer_pass.hpp"
 #include "iresearch/optimizer/join_filter_pushdown_optimizer.hpp"
 #include "iresearch/execution/operator/join/join_filter_pushdown.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
@@ -205,7 +205,7 @@ static void SetupFilterPushdown(LogicalSpatialJoin &join) {
 	}
 }
 
-static bool TrySwapComparisonJoin(OptimizerExtensionInput &input, unique_ptr<LogicalOperator> &plan) {
+static bool TrySwapComparisonJoin(OptimizerPassInput &input, unique_ptr<LogicalOperator> &plan) {
 	auto &op = *plan;
 
 	if (op.type != LogicalOperatorType::LOGICAL_FILTER) {
@@ -286,7 +286,7 @@ static bool TrySwapComparisonJoin(OptimizerExtensionInput &input, unique_ptr<Log
 	return true;
 }
 
-static void TrySwapAnyJoin(OptimizerExtensionInput &input, unique_ptr<LogicalOperator> &plan) {
+static void TrySwapAnyJoin(OptimizerPassInput &input, unique_ptr<LogicalOperator> &plan) {
 	auto &op = *plan;
 
 	// We only care about ANY_JOIN operators
@@ -402,7 +402,7 @@ static void TrySwapAnyJoin(OptimizerExtensionInput &input, unique_ptr<LogicalOpe
 	plan = std::move(spatial_join);
 }
 
-static void InsertSpatialJoin(OptimizerExtensionInput &input, unique_ptr<LogicalOperator> &plan) {
+static void InsertSpatialJoin(OptimizerPassInput &input, unique_ptr<LogicalOperator> &plan) {
 	if (TrySwapComparisonJoin(input, plan)) {
 		return;
 	}
@@ -410,23 +410,11 @@ static void InsertSpatialJoin(OptimizerExtensionInput &input, unique_ptr<Logical
 	TrySwapAnyJoin(input, plan);
 }
 
-static void TryInsertSpatialJoin(OptimizerExtensionInput &input, unique_ptr<LogicalOperator> &plan) {
-
+void SpatialJoinOptimizer::Optimize(OptimizerPassInput &input, unique_ptr<LogicalOperator> &plan) {
 	InsertSpatialJoin(input, plan);
-
-	// Recursively call this function on all children
 	for (auto &child : plan->children) {
-		TryInsertSpatialJoin(input, child);
+		Optimize(input, child);
 	}
-}
-
-void SpatialJoinOptimizer::Register(BuiltinFunctions &loader) {
-
-	OptimizerExtension optimizer;
-	optimizer.optimize_function = TryInsertSpatialJoin;
-
-	auto &db = loader.GetDatabaseInstance();
-	OptimizerExtension::Register(db.config, optimizer);
 }
 
 } // namespace duckdb

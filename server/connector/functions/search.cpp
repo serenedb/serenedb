@@ -39,7 +39,7 @@
 #include <iresearch/function/scalar_function.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/settings.hpp>
-#include <iresearch/optimizer/optimizer_extension.hpp>
+#include <iresearch/optimizer/optimizer_pass.hpp>
 #include <iresearch/planner/binder.hpp>
 #include <iresearch/planner/expression/bound_constant_expression.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>

@@ -61,7 +61,7 @@
 #include <iresearch/planner/binder.hpp>
 #include <iresearch/planner/expression/bound_constant_expression.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>
-#include <iresearch/planner/planner_extension.hpp>
+#include <iresearch/planner/planner_pass.hpp>
 #include <iresearch/transaction/meta_transaction.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/log.hpp>
@@ -2012,7 +2012,7 @@ void RegisterMiscFunctions(duckdb::BuiltinFunctions& loader) {
 }
 
 duckdb::GetSQLValueFunctionReturnType SystemUserValueFunction(
-  duckdb::PlannerExtensionInput&, const std::string& column_name,
+  duckdb::PlannerPassInput&, const std::string& column_name,
   duckdb::unique_ptr<duckdb::ParsedExpression>& result) {
   if (duckdb::StringUtil::CIEquals(column_name, "system_user")) {
     result = duckdb::FunctionExpression::Builtin(

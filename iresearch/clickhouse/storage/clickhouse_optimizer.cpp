@@ -19,7 +19,7 @@ namespace duckdb {
 //    a single transaction connection, so multi-scan plans must materialize or
 //    leave the main thread. ClickHouse scans each lease their own pooled
 //    connection, so no such coordination is needed.
-void ClickHouseOptimizer::Optimize(OptimizerExtensionInput &input, unique_ptr<LogicalOperator> &plan) {
+void ClickHouseOptimizer::Optimize(OptimizerPassInput &input, unique_ptr<LogicalOperator> &plan) {
 	// Both the catalog scan (clickhouse_scan_pushdown) and the ad-hoc
 	// clickhouse_scan share the bind data, so run the rule for each name.
 	for (const char *scan_name : {"clickhouse_scan_pushdown", "clickhouse_scan"}) {

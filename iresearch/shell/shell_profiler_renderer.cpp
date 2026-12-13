@@ -1,5 +1,6 @@
 #include "iresearch/shell/shell_highlight.hpp"
 
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/shell/shell_state.hpp"
@@ -8,7 +9,7 @@
 #include "iresearch/common/tree_renderer/text_tree_renderer.hpp"
 #include "iresearch/main/client_config.hpp"
 #include "iresearch/main/config.hpp"
-#include "iresearch/main/profiler_extension.hpp"
+#include "iresearch/main/builtins.hpp"
 #include "iresearch/main/query_profiler.hpp"
 #include "iresearch/common/tree_renderer/html_tree_renderer.hpp"
 #include "iresearch/main/connection.hpp"
@@ -342,33 +343,25 @@ bool OpenProfileInBrowser(ShellState &state) {
 	return true;
 }
 
-void RegisterProfilerHighlighting(duckdb::DBConfig &config) {
-	// PRAGMA enable_profiling output (printed directly to stderr)
-	auto profiler_extension = duckdb::make_shared_ptr<duckdb::ProfilerExtension>();
-	profiler_extension->create_renderer =
-	    [](duckdb::ClientContext &context) -> duckdb::unique_ptr<duckdb::TreeRenderer> {
-		auto renderer = duckdb::make_uniq<CLITreeRenderer>();
-		renderer->Configure(duckdb::ClientConfig::GetConfig(context).profiling_renderer_settings);
-		return std::move(renderer);
-	};
-	duckdb::ProfilerExtension::Register(config, "query_tree", std::move(profiler_extension));
-
-	// EXPLAIN / EXPLAIN ANALYZE output (highlighted string, see ShellState::SetupPrettyExplain)
-	auto explain_extension = duckdb::make_shared_ptr<duckdb::ProfilerExtension>();
-	explain_extension->create_renderer =
-	    [](duckdb::ClientContext &context) -> duckdb::unique_ptr<duckdb::TreeRenderer> {
-		auto renderer = duckdb::make_uniq<ShellExplainPrinter>();
-		renderer->Configure(duckdb::ClientConfig::GetConfig(context).profiling_renderer_settings);
-		return std::move(renderer);
-	};
-	duckdb::ProfilerExtension::Register(config, "shell_explain_printer", std::move(explain_extension));
-
-	// EXPLAIN [ANALYZE] (FORMAT WEB): render to HTML, open it in a browser, and report the path
-	auto web_extension = duckdb::make_shared_ptr<duckdb::ProfilerExtension>();
-	web_extension->create_renderer = [](duckdb::ClientContext &context) -> duckdb::unique_ptr<duckdb::TreeRenderer> {
-		return duckdb::make_uniq<WebTreeRenderer>();
-	};
-	duckdb::ProfilerExtension::Register(config, "web", std::move(web_extension));
-}
-
 } // namespace duckdb_shell
+
+duckdb::unique_ptr<duckdb::TreeRenderer> duckdb::CreateShellRenderer(duckdb::ClientContext &context,
+                                                                   const std::string &name) {
+	if (!duckdb_shell::ShellState::GetReference()) {
+		return nullptr;
+	}
+	if (absl::EqualsIgnoreCase(name, "query_tree")) {
+		auto renderer = duckdb::make_uniq<duckdb_shell::CLITreeRenderer>();
+		renderer->Configure(duckdb::ClientConfig::GetConfig(context).profiling_renderer_settings);
+		return std::move(renderer);
+	}
+	if (absl::EqualsIgnoreCase(name, "shell_explain_printer")) {
+		auto renderer = duckdb::make_uniq<duckdb_shell::ShellExplainPrinter>();
+		renderer->Configure(duckdb::ClientConfig::GetConfig(context).profiling_renderer_settings);
+		return std::move(renderer);
+	}
+	if (absl::EqualsIgnoreCase(name, "web")) {
+		return duckdb::make_uniq<duckdb_shell::WebTreeRenderer>();
+	}
+	return nullptr;
+}

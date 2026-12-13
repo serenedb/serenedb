@@ -183,11 +183,6 @@ void duckdb::RegisterPostgresScanner(BuiltinFunctions &loader) {
 	loader.AddFunction(postgres_secret_function);
 
 	auto &config = DBConfig::GetConfig(loader.GetDatabaseInstance());
-	StorageExtension::Register(config, "postgres_scanner", make_shared_ptr<PostgresStorageExtension>());
-
-	OptimizerExtension postgres_optimizer;
-	postgres_optimizer.optimize_function = PostgresOptimizer::Optimize;
-	OptimizerExtension::Register(config, std::move(postgres_optimizer));
 
 	ExtensionCallback::Register(config, make_shared_ptr<PostgresExtensionCallback>());
 	for (auto &connection : ConnectionManager::Get(loader.GetDatabaseInstance()).GetConnectionList()) {
@@ -197,4 +192,9 @@ void duckdb::RegisterPostgresScanner(BuiltinFunctions &loader) {
 	auto &instance = loader.GetDatabaseInstance();
 	auto &log_manager = instance.GetLogManager();
 	log_manager.RegisterLogType(make_uniq<PostgresQueryLogType>());
+}
+
+StorageExtension &duckdb::PostgresStorage() {
+	static PostgresStorageExtension storage;
+	return storage;
 }

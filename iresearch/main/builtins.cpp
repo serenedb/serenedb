@@ -1,14 +1,25 @@
 #include "iresearch/main/builtins.hpp"
 
 #include "iresearch/main/database.hpp"
+#include "iresearch/common/exception.hpp"
 #include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/function/replacement_scan.hpp"
+#include "iresearch/optimizer/optimizer_pass.hpp"
 #include "iresearch/parser/tableref.hpp"
+#include "iresearch/planner/planner_pass.hpp"
+#include "iresearch/storage/storage_extension.hpp"
+#include "iresearch/common/tree_renderer.hpp"
 
 #ifndef IRESEARCH_BENCH
 #include "iresearch/avro/read_avro.hpp"
+#include "iresearch/clickhouse/storage/clickhouse_optimizer.hpp"
+#include "iresearch/iceberg/planning/iceberg_planner.hpp"
 #include "iresearch/json/json_functions.hpp"
 #include "iresearch/markdown/markdown_reader.hpp"
+#include "iresearch/optimizer/cte_filter_pusher.hpp"
+#include "iresearch/postgres/storage/postgres_optimizer.hpp"
+#include "iresearch/spatial/operators/spatial_operator_extension.hpp"
+#include "iresearch/spatial/operators/spatial_join_optimizer.hpp"
 #endif
 
 namespace duckdb {
@@ -64,6 +75,91 @@ unique_ptr<TableRef> ReplaceTableRef(ClientContext &context, ReplacementScanInpu
 		}
 	}
 	return nullptr;
+}
+
+void RunBuiltinPreOptimizers(OptimizerPassInput &input, unique_ptr<LogicalOperator> &plan) {
+#ifndef IRESEARCH_BENCH
+	CTEFilterPusher::ClearDependencies(*plan);
+	FoldSearchConstants(input, plan);
+#endif
+}
+
+void RunBuiltinPassesBeforeFilterPushdown(OptimizerPassInput &input, unique_ptr<LogicalOperator> &plan) {
+#ifndef IRESEARCH_BENCH
+	RewriteSearchCalls(input, plan);
+#endif
+}
+
+void RunBuiltinPassesAfterFilterPushdown(OptimizerPassInput &input, unique_ptr<LogicalOperator> &plan) {
+#ifndef IRESEARCH_BENCH
+	FinishSearchScans(input, plan);
+#endif
+}
+
+void RunBuiltinPostOptimizers(OptimizerPassInput &input, unique_ptr<LogicalOperator> &plan) {
+#ifndef IRESEARCH_BENCH
+	PostgresOptimizer::Optimize(input, plan);
+	SpatialJoinOptimizer::Optimize(input, plan);
+	ClickHouseOptimizer::Optimize(input, plan);
+#endif
+}
+
+void RunBuiltinPostBind(PlannerPassInput &input, BoundStatement &statement) {
+#ifndef IRESEARCH_BENCH
+	IcebergPlanner::PostBind(input, statement);
+	WrapVariantResults(input, statement);
+	ShellPostBind(input, statement);
+#endif
+}
+
+GetSQLValueFunctionReturnType BindBuiltinSQLValue(PlannerPassInput &input, const std::string &column_name,
+                                                  unique_ptr<ParsedExpression> &result) {
+#ifndef IRESEARCH_BENCH
+	return BindSystemUser(input, column_name, result);
+#else
+	return GetSQLValueFunctionReturnType::CONTINUE_BINDING;
+#endif
+}
+
+unique_ptr<LogicalOperator> DeserializeBuiltinOperator(const std::string &name, Deserializer &deserializer) {
+#ifndef IRESEARCH_BENCH
+	if (name == "duckdb_spatial") {
+		return DeserializeSpatialOperator(deserializer);
+	}
+#endif
+	throw SerializationException("No deserialization method exists for operator %s", name);
+}
+
+string StorageExtension::ApplyAlias(const string &type) {
+	auto name = StringUtil::Lower(type);
+	return name == "postgres" ? "postgres_scanner" : name;
+}
+
+optional_ptr<StorageExtension> StorageExtension::Find(const string &type) {
+	auto name = ApplyAlias(type);
+#ifndef IRESEARCH_BENCH
+	if (name == "serenedb") {
+		return &SereneDBStorage();
+	}
+	if (name == "postgres_scanner") {
+		return &PostgresStorage();
+	}
+	if (name == "iceberg") {
+		return &IcebergStorage();
+	}
+	if (name == "clickhouse") {
+		return &ClickHouseStorage();
+	}
+#endif
+	return nullptr;
+}
+
+unique_ptr<TreeRenderer> CreateBuiltinRenderer(ClientContext &context, const std::string &name) {
+#ifndef IRESEARCH_BENCH
+	return CreateShellRenderer(context, name);
+#else
+	return nullptr;
+#endif
 }
 
 } // namespace duckdb

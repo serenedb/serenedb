@@ -35,8 +35,9 @@
 #include <iresearch/function/combine_types_rule.hpp>
 #include <iresearch/function/function_set.hpp>
 #include <iresearch/function/scalar_function.hpp>
+#include <iresearch/main/builtins.hpp>
 #include <iresearch/main/client_context.hpp>
-#include <iresearch/optimizer/optimizer_extension.hpp>
+#include <iresearch/optimizer/optimizer_pass.hpp>
 #include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/planner/expression/bound_conjunction_expression.hpp>
 #include <iresearch/planner/expression/bound_constant_expression.hpp>
@@ -582,7 +583,7 @@ class ScoredPredicateGuard final : public duckdb::LogicalOperatorVisitor {
   optimizer::SearchClaims _claims;
 };
 
-void PrepareSearchRewrites(duckdb::OptimizerExtensionInput& input,
+void PrepareSearchRewrites(duckdb::OptimizerPassInput& input,
                            duckdb::unique_ptr<duckdb::LogicalOperator>& plan) {
   if (plan) {
     TSQueryFoldVisitor fold{input.context};
@@ -1391,13 +1392,6 @@ void RegisterPredicateFunctions(duckdb::BuiltinFunctions& loader) {
   }
 }
 
-void RegisterTSQueryConstantFolding(duckdb::BuiltinFunctions& loader) {
-  duckdb::OptimizerExtension fold;
-  fold.pre_optimize_function = PrepareSearchRewrites;
-  duckdb::OptimizerExtension::Register(loader.GetDatabaseInstance().config,
-                                       std::move(fold));
-}
-
 // All scorers share `name(BIGINT tableoid [, params...]) -> FLOAT`; the
 // iresearch_plan rule claims each call at compile time and threads the
 // scorer into bind_data -- the stub fires only if a call escapes the rule.
@@ -1450,7 +1444,12 @@ void RegisterTSQueryFunctions(duckdb::BuiltinFunctions& loader) {
   RegisterTSQueryParserFunctions(loader);
   RegisterTSQueryOperators(loader);
   RegisterPredicateFunctions(loader);
-  RegisterTSQueryConstantFolding(loader);
 }
 
 }  // namespace sdb::connector
+
+void duckdb::FoldSearchConstants(
+  duckdb::OptimizerPassInput& input,
+  duckdb::unique_ptr<duckdb::LogicalOperator>& plan) {
+  sdb::connector::PrepareSearchRewrites(input, plan);
+}

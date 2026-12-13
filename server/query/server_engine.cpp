@@ -117,7 +117,6 @@ void ConfigureEngineDBConfig(duckdb::DBConfig& config,
   config.create_secret_storage = catalog::CreateSecretStorage;
   config.copy_to_written_type = sdb::pg::ColumnarWrittenType;
   config.create_postgres_decoder = sdb::formats::MakePostgresDecoder;
-  connector::RegisterSereneDBStorage(config);
   connector::RegisterConfigVariables(config);
   config.AddExtensionOption(
     duckdb::Identifier{"data_directory"}, "Shows the server directory.",
@@ -225,8 +224,6 @@ void RegisterServerExtensions(duckdb::DatabaseInstance& db) {
   connector::RegisterIResearchScanFunction(db);
 
   pg::RegisterSystemTableScanFunction(db);
-
-  connector::RegisterSereneDBOptimizers(db);
 
   for (const auto name : irs::Registry<SqlFunctions>::Names()) {
     irs::Registry<SqlFunctions>::Find(name)->register_functions(db);

@@ -47,8 +47,7 @@ public:
 	}
 
 	static string ApplyAlias(const string &type);
-	static optional_ptr<StorageExtension> Find(const DBConfig &config, const string &type);
-	static void Register(DBConfig &config, const string &extension_name, shared_ptr<StorageExtension> extension);
+	static optional_ptr<StorageExtension> Find(const string &type);
 };
 
 } // namespace duckdb

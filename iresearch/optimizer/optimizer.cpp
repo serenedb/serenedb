@@ -36,6 +36,8 @@
 #include "iresearch/optimizer/rule/in_clause_simplification.hpp"
 #include "iresearch/optimizer/rule/join_dependent_filter.hpp"
 #include "iresearch/optimizer/rule/list.hpp"
+#include "iresearch/main/builtins.hpp"
+#include "iresearch/optimizer/optimizer_pass.hpp"
 #include "iresearch/optimizer/sampling_pushdown.hpp"
 #include "iresearch/optimizer/scalar_fn_pushdown.hpp"
 #include "iresearch/optimizer/statistics_propagator.hpp"
@@ -50,7 +52,7 @@
 #include "iresearch/optimizer/partitioned_execution.hpp"
 #include "iresearch/optimizer/window_self_join.hpp"
 #include "iresearch/optimizer/row_number_rewriter.hpp"
-#include "iresearch/optimizer/optimizer_extension.hpp"
+#include "iresearch/optimizer/optimizer_pass.hpp"
 #include "iresearch/optimizer/outer_join_simplification.hpp"
 #include "iresearch/optimizer/partial_aggregate_pushdown.hpp"
 #include "iresearch/optimizer/projection_pullup.hpp"
@@ -78,8 +80,7 @@ namespace duckdb {
 
 Optimizer::Optimizer(Binder &binder, ClientContext &context)
     : context(context), binder(binder), rewriter(context),
-      enable_optimizer(Settings::Get<EnableOptimizerSetting>(context)),
-      optimizer_extensions(OptimizerExtension::Iterate(context)) {
+      enable_optimizer(Settings::Get<EnableOptimizerSetting>(context)) {
 	AddExpressionRules(rewriter);
 }
 
@@ -196,29 +197,7 @@ void Optimizer::RunOptimizer(OptimizerType type, const std::function<void()> &ca
 			absl::AsciiStrToLower(&timer_name);
 			optimizer_timer = profiler.StartTimerInternal(std::move(timer_name));
 		}
-		// Fire anchored Before-rules registered for this built-in pass.
-		for (auto &ext : optimizer_extensions) {
-			if (!ext.rule || ext.anchor != type || ext.where != OptimizerHookPosition::Before) {
-				continue;
-			}
-			OptimizerExtensionInput input {GetContext(), *this, ext.optimizer_info.get()};
-			ext.rule(input, plan);
-			if (plan) {
-				Verify(*plan);
-			}
-		}
 		callback();
-		// Fire anchored After-rules registered for this built-in pass.
-		for (auto &ext : optimizer_extensions) {
-			if (!ext.rule || ext.anchor != type || ext.where != OptimizerHookPosition::After) {
-				continue;
-			}
-			OptimizerExtensionInput input {GetContext(), *this, ext.optimizer_info.get()};
-			ext.rule(input, plan);
-			if (plan) {
-				Verify(*plan);
-			}
-		}
 	}
 	if (plan) {
 		Verify(*plan);
@@ -422,10 +401,13 @@ void Optimizer::RunBuiltInOptimizers() {
 
 	// perform filter pushdown
 	RunOptimizer(OptimizerType::FILTER_PUSHDOWN, [&]() {
+		OptimizerPassInput input {GetContext(), *this};
+		RunBuiltinPassesBeforeFilterPushdown(input, plan);
 		FilterPushdown filter_pushdown(*this, true, FilterPushdown::ProjectionMode::REWRITE_COMPUTED_EXPRESSIONS);
 		unordered_set<TableIndex> top_bindings;
 		filter_pushdown.CheckMarkToSemi(*plan, top_bindings);
 		plan = filter_pushdown.Rewrite(std::move(plan));
+		RunBuiltinPassesAfterFilterPushdown(input, plan);
 	});
 
 	if (!CTEContainsDML(*plan)) {
@@ -720,32 +702,17 @@ unique_ptr<LogicalOperator> Optimizer::Optimize(unique_ptr<LogicalOperator> plan
 
 	this->plan = std::move(plan_p);
 
-	for (auto &pre_optimizer_extension : optimizer_extensions) {
-		if (pre_optimizer_extension.anchor != OptimizerType::INVALID) {
-			continue; // anchored: fires inside RunOptimizer instead
-		}
-		RunOptimizer(OptimizerType::EXTENSION, [&]() {
-			OptimizerExtensionInput input {GetContext(), *this, pre_optimizer_extension.optimizer_info.get()};
-			if (pre_optimizer_extension.pre_optimize_function) {
-				CTEFilterPusher::ClearDependencies(*plan);
-				pre_optimizer_extension.pre_optimize_function(input, plan);
-			}
-		});
-	}
+	RunOptimizer(OptimizerType::EXTENSION, [&]() {
+		OptimizerPassInput input {GetContext(), *this};
+		RunBuiltinPreOptimizers(input, plan);
+	});
 
 	RunBuiltInOptimizers();
 
-	for (auto &optimizer_extension : optimizer_extensions) {
-		if (optimizer_extension.anchor != OptimizerType::INVALID) {
-			continue; // anchored: fires inside RunOptimizer instead
-		}
-		RunOptimizer(OptimizerType::EXTENSION, [&]() {
-			OptimizerExtensionInput input {GetContext(), *this, optimizer_extension.optimizer_info.get()};
-			if (optimizer_extension.optimize_function) {
-				optimizer_extension.optimize_function(input, plan);
-			}
-		});
-	}
+	RunOptimizer(OptimizerType::EXTENSION, [&]() {
+		OptimizerPassInput input {GetContext(), *this};
+		RunBuiltinPostOptimizers(input, plan);
+	});
 
 	if (binder.GetStatementProperties().always_require_rebind) {
 		VisitPreparedStatements(*plan, [](const LogicalOperator &, PreparedStatementData &prepared) {

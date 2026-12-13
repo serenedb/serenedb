@@ -9,7 +9,8 @@
 #pragma once
 
 #include "iresearch/planner/logical_operator.hpp"
-#include "iresearch/planner/operator_extension.hpp"
+#include "iresearch/execution/physical_plan_generator.hpp"
+#include "iresearch/planner/binder.hpp"
 
 namespace duckdb {
 

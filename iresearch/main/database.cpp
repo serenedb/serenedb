@@ -190,7 +190,7 @@ shared_ptr<AttachedDatabase> DatabaseInstance::CreateAttachedDatabase(ClientCont
 	}
 	if (!options.db_type.empty()) {
 		// Find the storage extension for this database file.
-		auto storage_extension = StorageExtension::Find(config, options.db_type);
+		auto storage_extension = StorageExtension::Find(options.db_type);
 		if (!storage_extension) {
 			throw BinderException("Unrecognized storage type \"%s\"", options.db_type);
 		}
@@ -274,7 +274,7 @@ void DatabaseInstance::InitializeInstance(const char *database_path, DBConfig *u
 	DBPathAndType::ResolveDatabaseType(fs, config.options.database_path, config.options.database_type);
 
 	if (!config.options.database_type.empty() && !StringUtil::CIEquals(config.options.database_type, "duckdb") &&
-	    !StorageExtension::Find(config, config.options.database_type)) {
+	    !StorageExtension::Find(config.options.database_type)) {
 		throw BinderException("Unrecognized storage type \"%s\"", config.options.database_type);
 	}
 

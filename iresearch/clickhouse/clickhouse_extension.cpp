@@ -109,15 +109,14 @@ void duckdb::RegisterClickhouseScanner(BuiltinFunctions &loader) {
 	loader.AddFunction(secret_fn);
 
 	auto &config = DBConfig::GetConfig(loader.GetDatabaseInstance());
-	StorageExtension::Register(config, "clickhouse", make_shared_ptr<ClickHouseStorageExtension>());
 
 	loader.GetDatabaseInstance().GetLogManager().RegisterLogType(make_uniq<ClickHouseQueryLogType>());
 
-	// Shared dbconnector ORDER BY / LIMIT / TOP_N pushdown (with CH safety vetoes).
-	OptimizerExtension clickhouse_optimizer;
-	clickhouse_optimizer.optimize_function = ClickHouseOptimizer::Optimize;
-	OptimizerExtension::Register(config, std::move(clickhouse_optimizer));
-
 	// Rebind-on-stale-schema recovery (registers ClickHouseExtensionState per connection).
 	ExtensionCallback::Register(config, make_shared_ptr<ClickHouseExtensionCallback>());
+}
+
+StorageExtension &duckdb::ClickHouseStorage() {
+	static ClickHouseStorageExtension storage;
+	return storage;
 }

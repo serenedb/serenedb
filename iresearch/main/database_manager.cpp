@@ -408,7 +408,7 @@ void DatabaseManager::GetDatabaseType(ClientContext &context, AttachInfo &info, 
 		return;
 	}
 
-	if (!StorageExtension::Find(config, options.db_type)) {
+	if (!StorageExtension::Find(options.db_type)) {
 		throw BinderException("Unrecognized storage type \"%s\"", options.db_type);
 	}
 }

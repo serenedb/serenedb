@@ -1131,7 +1131,7 @@ void ShellState::SetupPrettyExplain(duckdb::SQLStatement &statement) {
 		// only pretty-print to an interactive console - redirected output keeps the plain plan as a result value
 		return;
 	}
-	// render the plan as a highlighted string (see RegisterProfilerHighlighting)
+	// render the plan as a highlighted string
 	explain.format = duckdb::ProfilerPrintFormat("shell_explain_printer");
 }
 

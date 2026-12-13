@@ -2,12 +2,23 @@
 
 #include "iresearch/common/unique_ptr.hpp"
 
+#include <string>
+
 namespace duckdb {
 
 class BuiltinFunctions;
 class ClientContext;
+class Deserializer;
+class StorageExtension;
+class TreeRenderer;
+class LogicalOperator;
+class ParsedExpression;
 class TableRef;
+struct BoundStatement;
+struct OptimizerPassInput;
+struct PlannerPassInput;
 struct ReplacementScanInput;
+enum class GetSQLValueFunctionReturnType;
 
 void RegisterArrow(BuiltinFunctions &loader);
 void RegisterAutocomplete(BuiltinFunctions &loader);
@@ -37,5 +48,33 @@ unique_ptr<TableRef> ReadOsmReplacement(ClientContext &context, ReplacementScanI
 unique_ptr<TableRef> ShellScanLastResult(ClientContext &context, ReplacementScanInput &input);
 unique_ptr<TableRef> ScanSearchIndex(ClientContext &context, ReplacementScanInput &input);
 unique_ptr<TableRef> ScanDocsTable(ClientContext &context, ReplacementScanInput &input);
+
+void RunBuiltinPreOptimizers(OptimizerPassInput &input, unique_ptr<LogicalOperator> &plan);
+void RunBuiltinPassesBeforeFilterPushdown(OptimizerPassInput &input, unique_ptr<LogicalOperator> &plan);
+void RunBuiltinPassesAfterFilterPushdown(OptimizerPassInput &input, unique_ptr<LogicalOperator> &plan);
+void RunBuiltinPostOptimizers(OptimizerPassInput &input, unique_ptr<LogicalOperator> &plan);
+
+void FoldSearchConstants(OptimizerPassInput &input, unique_ptr<LogicalOperator> &plan);
+void RewriteSearchCalls(OptimizerPassInput &input, unique_ptr<LogicalOperator> &plan);
+void FinishSearchScans(OptimizerPassInput &input, unique_ptr<LogicalOperator> &plan);
+
+void RunBuiltinPostBind(PlannerPassInput &input, BoundStatement &statement);
+GetSQLValueFunctionReturnType BindBuiltinSQLValue(PlannerPassInput &input, const std::string &column_name,
+                                                  unique_ptr<ParsedExpression> &result);
+
+void ShellPostBind(PlannerPassInput &input, BoundStatement &statement);
+void WrapVariantResults(PlannerPassInput &input, BoundStatement &statement);
+GetSQLValueFunctionReturnType BindSystemUser(PlannerPassInput &input, const std::string &column_name,
+                                             unique_ptr<ParsedExpression> &result);
+
+unique_ptr<LogicalOperator> DeserializeBuiltinOperator(const std::string &name, Deserializer &deserializer);
+
+StorageExtension &PostgresStorage();
+StorageExtension &IcebergStorage();
+StorageExtension &ClickHouseStorage();
+StorageExtension &SereneDBStorage();
+
+unique_ptr<TreeRenderer> CreateBuiltinRenderer(ClientContext &context, const std::string &name);
+unique_ptr<TreeRenderer> CreateShellRenderer(ClientContext &context, const std::string &name);
 
 } // namespace duckdb

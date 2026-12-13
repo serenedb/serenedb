@@ -36,7 +36,6 @@ void RegisterSpatial(BuiltinFunctions &loader) {
 	RegisterSpatialScalarFunctions(loader);
 	RegisterSpatialAggregateFunctions(loader);
 	RegisterSpatialTableFunctions(loader);
-	SpatialJoinOptimizer::Register(loader);
 
 #if SPATIAL_USE_GEOS
 	RegisterGEOSModule(loader);
@@ -57,7 +56,6 @@ void RegisterSpatial(BuiltinFunctions &loader) {
 	RTreeModule::RegisterIndexPlanScan(loader);
 #endif
 
-	RegisterSpatialOperatorExtension(loader.GetDatabaseInstance());
 }
 
 } // namespace duckdb

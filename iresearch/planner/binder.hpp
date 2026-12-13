@@ -71,7 +71,6 @@ class MacroCatalogEntry;
 class MacroFunction;
 class ScalarMacroCatalogEntry;
 class UpdateSetInfo;
-class LogicalLimit;
 class LogicalProjection;
 class LogicalGet;
 class LogicalUpdate;
@@ -747,7 +746,7 @@ private:
 	unique_ptr<LogicalOperator> CreatePlan(BoundSelectNode &statement);
 	unique_ptr<LogicalOperator> PlanLateralAliases(BoundSelectNode &statement, unique_ptr<LogicalOperator> root);
 	bool PlanSortInput(BoundSelectNode &statement, LogicalProjection &projection, unique_ptr<LogicalOperator> &root,
-	                   unique_ptr<LogicalLimit> &offset);
+	                   unique_ptr<LogicalOperator> &offset);
 	unique_ptr<LogicalOperator> CreatePlan(BoundSetOperationNode &node);
 	unique_ptr<LogicalOperator> CreatePlan(BoundQueryNode &node);
 

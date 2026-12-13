@@ -889,3 +889,190 @@ SELECT currval('vsl_s') AS calls;
 ----
 calls
 100
+
+
+statement ok
+SELECT setval('vsl_s', 1, false);
+
+
+query
+SELECT a, nextval('vsl_s') AS n FROM vsl_t ORDER BY a LIMIT 3 OFFSET 0;
+----
+a	n
+1	1
+2	2
+3	3
+
+
+query
+SELECT currval('vsl_s') AS calls;
+----
+calls
+3
+
+
+onlyif serenedb
+query
+EXPLAIN (FORMAT compact) SELECT a, nextval('vsl_s') AS n FROM vsl_t ORDER BY a LIMIT 3 OFFSET 0;
+----
+QUERY PLAN
+PROJECTION (est=3) Projections: a, n
+  TOP_N (est=3) Top: 3; Order By: a ASC
+    IRESEARCH_SCAN (est=100) Table: vsl_t; Projections: a; Column Filter: optional: Dynamic Filter (a < ?)
+
+
+statement ok
+SELECT setval('vsl_s', 1, false);
+
+
+query
+SELECT a, nextval('vsl_s') AS n FROM vsl_t ORDER BY a LIMIT (SELECT 3) OFFSET 2;
+----
+a	n
+3	3
+4	4
+5	5
+
+
+onlyif postgres
+query
+SELECT currval('vsl_s') AS calls;
+----
+calls
+5
+
+
+skipif postgres
+query
+SELECT currval('vsl_s') AS calls;
+----
+calls
+100
+
+
+statement ok
+SELECT setval('vsl_s', 1, false);
+
+
+query
+SELECT a, nextval('vsl_s') AS n FROM vsl_t ORDER BY a LIMIT 3 OFFSET 1000;
+----
+a	n
+
+
+query
+SELECT nextval('vsl_s') - 1 AS calls;
+----
+calls
+100
+
+
+statement ok
+SELECT setval('vsl_s', 1, false);
+
+
+query
+SELECT a, nextval('vsl_s') AS n FROM vsl_t ORDER BY a LIMIT 0 OFFSET 2;
+----
+a	n
+
+
+query
+SELECT nextval('vsl_s') - 1 AS calls;
+----
+calls
+0
+
+
+statement ok
+SELECT setval('vsl_s', 1, false);
+
+
+query
+SELECT a, nextval('vsl_s') AS n FROM vsl_t ORDER BY a LIMIT ALL OFFSET 97;
+----
+a	n
+98	98
+99	99
+100	100
+
+
+query
+SELECT currval('vsl_s') AS calls;
+----
+calls
+100
+
+
+statement ok
+SELECT setval('vsl_s', 1, false);
+
+
+statement ok
+CREATE TABLE vsl_none AS SELECT a, nextval('vsl_s') AS n FROM vsl_t ORDER BY a LIMIT 5 OFFSET 2 WITH NO DATA;
+
+
+query
+SELECT count(*) AS c FROM vsl_none;
+----
+c
+0
+
+
+query
+SELECT nextval('vsl_s') - 1 AS calls;
+----
+calls
+0
+
+
+statement ok
+SELECT setval('vsl_s', 1, false);
+
+
+onlyif postgres
+statement error
+(SELECT a, nextval('vsl_s') AS n FROM vsl_t ORDER BY a LIMIT 5 OFFSET 2) ORDER BY a DESC;
+----
+db error: ERROR: multiple ORDER BY clauses not allowed
+
+
+skipif postgres
+query
+(SELECT a, nextval('vsl_s') AS n FROM vsl_t ORDER BY a LIMIT 5 OFFSET 2) ORDER BY a DESC;
+----
+a	n
+7	1
+6	2
+5	3
+4	4
+3	5
+
+
+skipif postgres
+query
+SELECT currval('vsl_s') AS calls;
+----
+calls
+5
+
+
+statement ok
+SELECT setval('vsl_s', 1, false);
+
+
+query
+(SELECT a, nextval('vsl_s') AS n FROM vsl_t ORDER BY a LIMIT 3 OFFSET 2) UNION ALL (SELECT 0, 0) ORDER BY 1;
+----
+a	n
+0	0
+3	3
+4	4
+5	5
+
+
+query
+SELECT currval('vsl_s') AS calls;
+----
+calls
+5

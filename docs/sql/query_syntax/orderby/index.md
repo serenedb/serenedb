@@ -82,7 +82,7 @@ A select-list expression that calls a volatile function, such as `nextval` or `r
 
 <SqlLogicTest id="sql/query_syntax/orderby/index/example_010" />
 
-When the `OFFSET` is not a constant, the expression runs for every row of the query. An expression that another select-list entry reads through its alias runs before the sort, for every row.
+With an `OFFSET`, when it or the `LIMIT` is not a constant, the expression runs for every row of the query. An expression that another select-list entry reads through its alias runs before the sort, for every row.
 
 ## Syntax
 

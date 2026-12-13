@@ -227,58 +227,55 @@ unique_ptr<LogicalOperator> Binder::PlanLateralAliases(BoundSelectNode &statemen
 }
 
 bool Binder::PlanSortInput(BoundSelectNode &statement, LogicalProjection &projection,
-                           unique_ptr<LogicalOperator> &root, unique_ptr<LogicalLimit> &offset) {
+                           unique_ptr<LogicalOperator> &root, unique_ptr<LogicalOperator> &offset) {
 	auto &select_list = projection.expressions;
+	const auto splits = [](const unique_ptr<BoundResultModifier> &modifier) {
+		return modifier->type != ResultModifierType::DISTINCT_MODIFIER;
+	};
 	const auto is_volatile = [](const unique_ptr<Expression> &expr) {
 		return expr->IsVolatile();
 	};
-	if (absl::c_none_of(select_list, is_volatile)) {
+	if (absl::c_none_of(statement.modifiers, splits) || absl::c_none_of(select_list, is_volatile)) {
 		return false;
 	}
+	const auto skips = [](const BoundLimitNode &skipped) {
+		return skipped.Type() != LimitNodeType::UNSET &&
+		       (skipped.Type() != LimitNodeType::CONSTANT_VALUE || skipped.GetConstantValue() != 0);
+	};
 	vector<reference<unique_ptr<Expression>>> keys;
-	vector<reference<unique_ptr<Expression>>> bounds;
-	optional_idx limit_index;
-	bool sorted = false;
-	for (idx_t i = 0; i < statement.modifiers.size(); i++) {
-		auto &modifier = *statement.modifiers[i];
-		if (modifier.type == ResultModifierType::ORDER_MODIFIER) {
-			sorted = true;
-			for (auto &order : modifier.Cast<BoundOrderModifier>().orders) {
+	optional_ptr<BoundLimitModifier> skipping;
+	for (auto &modifier : statement.modifiers) {
+		if (modifier->type == ResultModifierType::ORDER_MODIFIER) {
+			for (auto &order : modifier->Cast<BoundOrderModifier>().orders) {
 				keys.push_back(order.expression);
 			}
-		} else if (modifier.type == ResultModifierType::DISTINCT_MODIFIER) {
-			for (auto &target : modifier.Cast<BoundDistinctModifier>().target_distincts) {
+		} else if (modifier->type == ResultModifierType::DISTINCT_MODIFIER) {
+			for (auto &target : modifier->Cast<BoundDistinctModifier>().target_distincts) {
 				keys.push_back(target);
 			}
-		} else if (modifier.type == ResultModifierType::LIMIT_MODIFIER) {
-			limit_index = i;
-			auto &limit = modifier.Cast<BoundLimitModifier>();
+		} else {
+			D_ASSERT(modifier->type == ResultModifierType::LIMIT_MODIFIER);
+			auto &limit = modifier->Cast<BoundLimitModifier>();
+			if (&modifier == &statement.modifiers.back() && skips(limit.offset_val)) {
+				skipping = limit;
+				break;
+			}
 			for (auto bound : {&limit.limit_val, &limit.offset_val}) {
 				if (bound->GetExpression()) {
-					bounds.push_back(bound->GetExpression());
+					keys.push_back(bound->GetExpression());
 				}
 			}
 		}
-	}
-	if (!sorted && !limit_index.IsValid()) {
-		return false;
 	}
 	vector<bool> postpone(select_list.size());
 	for (idx_t i = 0; i < select_list.size(); i++) {
 		postpone[i] = select_list[i]->IsVolatile();
 	}
-	const auto keep = [&](const Expression &expr) {
-		for (auto &reference : CollectReferences(expr)) {
-			if (reference.binding.table_index == statement.projection_index) {
-				postpone[reference.binding.column_index.GetIndex()] = false;
-			}
-		}
-	};
 	for (auto &key : keys) {
-		keep(*key.get());
-	}
-	for (auto &bound : bounds) {
-		keep(*bound.get());
+		for (auto &reference : CollectReferences(*key.get())) {
+			D_ASSERT(reference.binding.table_index == statement.projection_index);
+			postpone[reference.binding.column_index.GetIndex()] = false;
+		}
 	}
 	if (!absl::c_linear_search(postpone, true)) {
 		return false;
@@ -318,35 +315,20 @@ bool Binder::PlanSortInput(BoundSelectNode &statement, LogicalProjection &projec
 	for (auto &key : keys) {
 		RebindColumns(key.get(), columns);
 	}
-	const auto skips = [](const BoundLimitNode &skipped) {
-		return skipped.Type() != LimitNodeType::UNSET &&
-		       (skipped.Type() != LimitNodeType::CONSTANT_VALUE || skipped.GetConstantValue() != 0);
-	};
-	if (limit_index.IsValid() &&
-	    skips(statement.modifiers[limit_index.GetIndex()]->Cast<BoundLimitModifier>().offset_val)) {
-		auto &limit = statement.modifiers[limit_index.GetIndex()]->Cast<BoundLimitModifier>();
-		BoundLimitNode rows;
-		if (limit.limit_val.Type() == LimitNodeType::CONSTANT_VALUE &&
-		    limit.offset_val.Type() == LimitNodeType::CONSTANT_VALUE) {
-			const auto most = NumericCast<idx_t>(NumericLimits<int64_t>::Maximum());
-			idx_t count;
-			if (__builtin_add_overflow(limit.limit_val.GetConstantValue(), limit.offset_val.GetConstantValue(),
-			                           &count) ||
-			    count > most) {
-				count = most;
-			}
-			rows = BoundLimitNode::ConstantValue(NumericCast<int64_t>(count));
-		}
+	if (skipping) {
+		auto &limit = *skipping;
+		const bool counted = limit.limit_val.Type() == LimitNodeType::CONSTANT_VALUE &&
+		                     limit.offset_val.Type() == LimitNodeType::CONSTANT_VALUE;
+		const auto rows =
+		    counted ? MinValue(limit.limit_val.GetConstantValue() + limit.offset_val.GetConstantValue(),
+		                       NumericCast<idx_t>(NumericLimits<int64_t>::Maximum()))
+		            : 0;
 		offset = make_uniq<LogicalLimit>(std::move(limit.limit_val), std::move(limit.offset_val));
-		if (rows.Type() == LimitNodeType::UNSET) {
-			statement.modifiers.erase_at(limit_index.GetIndex());
-		} else {
-			limit.limit_val = std::move(rows);
+		if (counted) {
+			limit.limit_val = BoundLimitNode::ConstantValue(NumericCast<int64_t>(rows));
 			limit.offset_val = BoundLimitNode();
-		}
-	} else {
-		for (auto &bound : bounds) {
-			RebindColumns(bound.get(), columns);
+		} else {
+			statement.modifiers.pop_back();
 		}
 	}
 	if (!expressions.empty()) {
@@ -455,7 +437,7 @@ unique_ptr<LogicalOperator> Binder::CreatePlan(BoundSelectNode &statement) {
 	auto &projection = *proj;
 
 	// finish the plan by handling the elements of the QueryNode
-	unique_ptr<LogicalLimit> offset;
+	unique_ptr<LogicalOperator> offset;
 	if (PlanSortInput(statement, projection, root, offset)) {
 		proj->AddChild(VisitQueryNode(statement, std::move(root)));
 		root = std::move(proj);

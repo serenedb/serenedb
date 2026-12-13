@@ -20,7 +20,6 @@
 namespace duckdb {
 
 class TableRef;
-struct ReplacementScanData;
 
 /**
  * @brief Markdown Reader class for handling Markdown files in DuckDB
@@ -84,8 +83,7 @@ public:
 	 * @param input Input expression for replacement
 	 * @param data Additional data for the replacement scan
 	 */
-	static unique_ptr<TableRef> ReadMarkdownReplacement(ClientContext &context, ReplacementScanInput &input,
-	                                                    optional_ptr<ReplacementScanData> data);
+	static unique_ptr<TableRef> ReadMarkdownReplacement(ClientContext &context, ReplacementScanInput &input);
 
 	/**
 	 * @brief Get file paths from various input types (single file, list, glob, directory)

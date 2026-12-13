@@ -29,8 +29,7 @@ struct ReadArrowStream : ArrowTableFunction {
 		                                                     ReadArrowMultiFileSettings());
 	}
 
-	static unique_ptr<TableRef> ScanReplacement(ClientContext &context, ReplacementScanInput &input,
-	                                            optional_ptr<ReplacementScanData> data) {
+	static unique_ptr<TableRef> ScanReplacement(ClientContext &context, ReplacementScanInput &input) {
 		auto table_name = ReplacementScan::GetFullPath(input);
 		if (!ReplacementScan::CanReplace(table_name, {"arrows", "arrow"})) {
 			return nullptr;
@@ -63,9 +62,12 @@ void RegisterReadArrowStream(BuiltinFunctions &loader) {
 	TableFunctionSet single_file_set("read_single_arrow_file");
 	single_file_set.AddFunction(ReadArrowSingleFileFunction());
 	loader.AddFunction(std::move(single_file_set));
-	auto &config = DBConfig::GetConfig(loader.GetDatabaseInstance());
-	config.replacement_scans.emplace_back(ReadArrowStream::ScanReplacement);
 }
 
 } // namespace ext_arrow
+
+unique_ptr<TableRef> ReadArrowReplacement(ClientContext &context, ReplacementScanInput &input) {
+	return ext_arrow::ReadArrowStream::ScanReplacement(context, input);
+}
+
 } // namespace duckdb

@@ -45,10 +45,9 @@ static unique_ptr<FunctionData> GetEnvBind(BindScalarFunctionInput &input) {
 	return nullptr;
 }
 
-unique_ptr<TableRef> ShellScanLastResult(ClientContext &context, ReplacementScanInput &input,
-                                         optional_ptr<ReplacementScanData> data) {
+unique_ptr<TableRef> ShellScanLastResult(ClientContext &context, ReplacementScanInput &input) {
 	auto &table_name = input.table_name;
-	if (table_name != "_") {
+	if (table_name != "_" || !duckdb_shell::ShellState::GetReference()) {
 		return nullptr;
 	}
 	auto &state = duckdb_shell::ShellState::Get();
@@ -133,7 +132,6 @@ void RegisterShell(DatabaseInstance &db) {
 
 	auto &config = duckdb::DBConfig::GetConfig(loader.GetDatabaseInstance());
 	config.SetOptionByName("duckdb_api", DUCKDB_API_CLI);
-	config.replacement_scans.push_back(duckdb::ReplacementScan(duckdb::ShellScanLastResult));
 
 	PlannerExtension planner_ext;
 	planner_ext.post_bind_function = duckdb::ShellPostBind;

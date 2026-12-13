@@ -33,6 +33,7 @@
 #include <iresearch/function/function_set.hpp>
 #include <iresearch/function/replacement_scan.hpp>
 #include <iresearch/function/table_function.hpp>
+#include <iresearch/main/builtins.hpp>
 #include <iresearch/main/config.hpp>
 #include <iresearch/main/database.hpp>
 #include <iresearch/markdown/markdown_utils.hpp>
@@ -533,8 +534,7 @@ void Pushdown(duckdb::ClientContext&, duckdb::LogicalGet& get,
 }
 
 duckdb::unique_ptr<duckdb::TableRef> ReplaceDocsTable(
-  duckdb::ClientContext&, duckdb::ReplacementScanInput& input,
-  duckdb::optional_ptr<duckdb::ReplacementScanData>) {
+  duckdb::ClientContext&, duckdb::ReplacementScanInput& input) {
   if (!absl::EqualsIgnoreCase(input.schema_name,
                               irs::StaticStrings::kDocsSchema)) {
     return nullptr;
@@ -592,8 +592,11 @@ void RegisterDocsFunctions(duckdb::DatabaseInstance& db) {
     info.on_conflict = duckdb::OnCreateConflict::ALTER_ON_CONFLICT;
     loader.AddFunction(std::move(info));
   }
-  duckdb::DBConfig::GetConfig(db).replacement_scans.emplace_back(
-    ReplaceDocsTable);
 }
 
 }  // namespace sdb::docs
+
+duckdb::unique_ptr<duckdb::TableRef> duckdb::ScanDocsTable(
+  duckdb::ClientContext& context, duckdb::ReplacementScanInput& input) {
+  return sdb::docs::ReplaceDocsTable(context, input);
+}

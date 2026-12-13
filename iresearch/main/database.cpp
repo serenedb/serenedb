@@ -700,7 +700,6 @@ void DatabaseInstance::Configure(DBConfig &new_config, const char *database_path
 		    *config.allocator, default_block_size, DBConfig::GetSystemAvailableMemory(*config.file_system) * 8 / 10,
 		    config.options.block_allocator_size);
 	}
-	config.replacement_scans = std::move(new_config.replacement_scans);
 	config.hidden_settings = std::move(new_config.hidden_settings);
 	config.credential_settings = std::move(new_config.credential_settings);
 	if (new_config.callback_manager) {

@@ -907,8 +907,7 @@ struct ST_ReadSHP {
 		return result;
 	}
 
-	static unique_ptr<TableRef> GetReplacementScan(ClientContext &context, ReplacementScanInput &input,
-	                                               optional_ptr<ReplacementScanData> data) {
+	static unique_ptr<TableRef> GetReplacementScan(ClientContext &context, ReplacementScanInput &input) {
 		auto &table_name = input.table_name;
 		// Check if the table name ends with .shp
 		if (!StringUtil::EndsWith(StringUtil::Lower(table_name), ".shp")) {
@@ -941,10 +940,6 @@ struct ST_ReadSHP {
 		InsertionOrderPreservingMap<string> tags;
 		tags.insert("ext", "spatial");
 		FunctionBuilder::AddTableFunctionDocs(loader, "ST_ReadSHP", "Read a Shapefile into a table", "", tags);
-
-		// Replacement scan
-		auto &config = DBConfig::GetConfig(loader.GetDatabaseInstance());
-		config.replacement_scans.emplace_back(GetReplacementScan);
 	}
 };
 
@@ -1117,6 +1112,10 @@ struct Shapefile_Meta {
 };
 
 } // namespace
+
+unique_ptr<TableRef> ReadShapefileReplacement(ClientContext &context, ReplacementScanInput &input) {
+	return ST_ReadSHP::GetReplacementScan(context, input);
+}
 
 //######################################################################################################################
 // Module Registration

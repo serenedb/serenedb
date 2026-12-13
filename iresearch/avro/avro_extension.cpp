@@ -16,7 +16,6 @@ void RegisterAvro(BuiltinFunctions &loader) {
 	loader.AddFunction(std::move(single_file_set));
 	loader.AddFunction(AvroMetadata::GetFunction());
 	loader.AddFunction(AvroCopyFunction::Create());
-	DBConfig::GetConfig(loader.GetDatabaseInstance()).replacement_scans.emplace_back(ReadAvro::Replacement);
 }
 
 } // namespace duckdb

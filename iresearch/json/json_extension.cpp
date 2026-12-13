@@ -57,10 +57,6 @@ void RegisterJson(BuiltinFunctions &loader) {
 		loader.AddFunction(fun);
 	}
 
-	// JSON replacement scan
-	DBConfig::GetConfig(loader.GetDatabaseInstance())
-	    .replacement_scans.emplace_back(JSONFunctions::ReadJSONReplacement);
-
 	// JSON copy function
 	auto copy_fun = JSONFunctions::GetJSONCopyFunction();
 	loader.AddFunction(copy_fun);

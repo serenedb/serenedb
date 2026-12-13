@@ -33,10 +33,6 @@ void RegisterMarkdown(BuiltinFunctions &loader) {
 
 	// Register Markdown copy functions
 	RegisterMarkdownCopyFunctions(loader);
-
-	// Make bare `FROM 'file.md'` work, by registering the replacement scan.
-	auto &config = DBConfig::GetConfig(loader.GetDatabaseInstance());
-	config.replacement_scans.emplace_back(MarkdownReader::ReadMarkdownReplacement);
 }
 
 } // namespace duckdb

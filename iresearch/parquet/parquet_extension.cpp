@@ -585,8 +585,7 @@ static optional_idx ParquetWriteDesiredBatchSize(ClientContext &context, Functio
 //===--------------------------------------------------------------------===//
 // Scan Replacement
 //===--------------------------------------------------------------------===//
-static unique_ptr<TableRef> ParquetScanReplacement(ClientContext &context, ReplacementScanInput &input,
-                                                   optional_ptr<ReplacementScanData> data) {
+unique_ptr<TableRef> ParquetScanReplacement(ClientContext &context, ReplacementScanInput &input) {
 	auto table_name = ReplacementScan::GetFullPath(input);
 	if (!ReplacementScan::CanReplace(table_name, {"parquet"})) {
 		return nullptr;
@@ -827,9 +826,6 @@ void RegisterParquet(BuiltinFunctions &loader) {
 	                                                      .AddPositionalOnly("key", LogicalType::VARCHAR));
 	parquet_key_fun.required_capability = RoleCapability::Superuser;
 	loader.AddFunction(parquet_key_fun);
-
-	auto &config = DBConfig::GetConfig(db_instance);
-	config.replacement_scans.emplace_back(ParquetScanReplacement);
 }
 
 } // namespace duckdb

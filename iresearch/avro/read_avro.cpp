@@ -215,8 +215,7 @@ TableFunctionMultiFileSettings ReadAvro::GetMultiFileSettings() {
 	return settings;
 }
 
-unique_ptr<TableRef> ReadAvro::Replacement(ClientContext &context, ReplacementScanInput &input,
-                                           optional_ptr<ReplacementScanData> data) {
+unique_ptr<TableRef> ReadAvro::Replacement(ClientContext &context, ReplacementScanInput &input) {
 	auto table_name = ReplacementScan::GetFullPath(input);
 	if (!ReplacementScan::CanReplace(table_name, {"avro"})) {
 		return nullptr;

@@ -57,7 +57,6 @@
 #include "connector/functions/search.h"
 #include "connector/functions/stack_trace.h"
 #include "connector/functions/string.h"
-#include "connector/iresearch_replacement_scan.h"
 #include "connector/scan/scan_function.h"
 #include "docs/docs_functions.h"
 #include "formats/pg_value_decoder.h"
@@ -125,7 +124,6 @@ void ConfigureEngineDBConfig(duckdb::DBConfig& config,
     duckdb::LogicalType::VARCHAR, duckdb::Value{layout.directory}, nullptr,
     nullptr, duckdb::SetScope::AUTOMATIC, true, false, true,
     duckdb::SettingAccess{duckdb::SettingContext::INTERNAL, true});
-  connector::RegisterIResearchReplacementScan(config);
 }
 
 }  // namespace

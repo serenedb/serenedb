@@ -840,8 +840,7 @@ OperatorPartitionData GetPartitionData(ClientContext &context, TableFunctionGetP
 	return OperatorPartitionData(state.block->block_idx);
 }
 
-unique_ptr<TableRef> ReadOsmPBFReplacementScan(ClientContext &context, ReplacementScanInput &input,
-                                               optional_ptr<ReplacementScanData> data) {
+unique_ptr<TableRef> ReadOsmPBFReplacementScan(ClientContext &context, ReplacementScanInput &input) {
 	auto &table_name = input.table_name;
 	// Check if the table name ends with .osm.pbf
 	if (!StringUtil::EndsWith(StringUtil::Lower(table_name), ".osm.pbf")) {
@@ -892,6 +891,10 @@ constexpr const char *DOC_EXAMPLE = R"(
 
 } // namespace
 
+unique_ptr<TableRef> ReadOsmReplacement(ClientContext &context, ReplacementScanInput &input) {
+	return ReadOsmPBFReplacementScan(context, input);
+}
+
 //------------------------------------------------------------------------------
 //  Register
 //------------------------------------------------------------------------------
@@ -907,10 +910,6 @@ void RegisterOSMModule(BuiltinFunctions &loader) {
 	InsertionOrderPreservingMap<string> tags;
 	tags.insert("ext", "spatial");
 	FunctionBuilder::AddTableFunctionDocs(loader, "ST_ReadOSM", DOC_DESCRIPTION, DOC_EXAMPLE, tags);
-
-	// Replacement scan
-	auto &config = DBConfig::GetConfig(loader.GetDatabaseInstance());
-	config.replacement_scans.emplace_back(ReadOsmPBFReplacementScan);
 }
 
 } // namespace duckdb

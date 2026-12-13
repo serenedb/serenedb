@@ -22,7 +22,6 @@ namespace duckdb {
 class TableRef;
 class Expression;
 class ClientContext;
-struct ReplacementScanData;
 class CastFunctionSet;
 struct CastParameters;
 struct CastLocalStateParameters;
@@ -101,8 +100,7 @@ public:
 	static vector<ScalarFunctionSet> GetScalarFunctions();
 	static vector<PragmaFunctionSet> GetPragmaFunctions();
 	static vector<TableFunctionSet> GetTableFunctions();
-	static unique_ptr<TableRef> ReadJSONReplacement(ClientContext &context, ReplacementScanInput &input,
-	                                                optional_ptr<ReplacementScanData> data);
+	static unique_ptr<TableRef> ReadJSONReplacement(ClientContext &context, ReplacementScanInput &input);
 	static TableFunction GetJSONTableFunction(Identifier name, shared_ptr<JSONScanInfo> function_info);
 	static CopyFunction GetJSONCopyFunction();
 	static ScalarFunction GetJSONCopyToJSONFunction();

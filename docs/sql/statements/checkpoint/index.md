@@ -27,15 +27,13 @@ Checkpoint the server's databases:
 
 <RailroadDiagram source={RailroadSource} production="rrdiagram1" />
 
-The server writes a new snapshot on its own once the WAL written since the last one reaches [`max_wal_size`](../../../configuration/overview.md); see [Durability](../../indexes/inverted/maintenance.md#durability). This statement is for manual checkpoint actions.
+The server writes a new snapshot on its own once the WAL written since the last one reaches [`max_wal_size`](../../../reference/settings.md); see [Durability](../../indexes/inverted/maintenance.md#durability). This statement is for manual checkpoint actions.
 
 ## Behavior
 
 The server's databases share one write-ahead log, so a checkpoint of any of them covers all of them. It runs while other transactions write, and `FORCE CHECKPOINT` behaves the same there.
 
 Checkpoints run during a [backup](../../../operations/backup.md) too. A `pg_backup_start` issued while a checkpoint is running waits for it to finish, and a checkpoint issued while `pg_backup_start` records its position waits for that.
-
-Also see the related [`PRAGMA` option](../../../configuration/pragmas.md#force-checkpoint) for further behavior modification.
 
 ### Reclaiming Space
 

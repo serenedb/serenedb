@@ -251,7 +251,7 @@ struct ICUFromNaiveTimestamp : public ICUDateFunc {
 		case LogicalTypeId::TIMESTAMP_TZ_NS:
 			return BoundCastInfo(CastFromNaive<SRC, timestamp_tz_ns_t>, std::move(cast_data));
 		default:
-			throw InternalException("Type %s not handled in BindCastFromNaiveType", LogicalTypeIdToString(target.id()));
+			throw InternalException("Type %s not handled in BindCastFromNaiveType", magic_enum::enum_name(target.id()));
 		}
 	}
 
@@ -276,7 +276,7 @@ struct ICUFromNaiveTimestamp : public ICUDateFunc {
 		case LogicalTypeId::DATE:
 			return BindCastFromNaiveType<date_t>(input, target);
 		default:
-			throw InternalException("Type %s not handled in BindCastFromNaive", LogicalTypeIdToString(source.id()));
+			throw InternalException("Type %s not handled in BindCastFromNaive", magic_enum::enum_name(source.id()));
 		}
 	}
 	static void AddCast(CastFunctionSet &casts, const LogicalType &source, const LogicalType &target) {
@@ -439,12 +439,12 @@ struct ICUToNaiveTimestamp : public ICUDateFunc {
 
 	static BoundCastInfo BindCastToNaive(BindCastInput &input, const LogicalType &source, const LogicalType &target) {
 		if (!input.context) {
-			throw InternalException("Missing context for TIMESTAMPTZ to %s cast.", LogicalTypeIdToString(target.id()));
+			throw InternalException("Missing context for TIMESTAMPTZ to %s cast.", magic_enum::enum_name(target.id()));
 		}
 		if (Settings::Get<DisableTimestamptzCastsSetting>(*input.context)) {
 			throw BinderException("Casting from TIMESTAMP WITH TIME ZONE to %s without an explicit time zone "
 			                      "has been disabled  - use \"AT TIME ZONE ...\"",
-			                      LogicalTypeIdToString(target.id()));
+			                      magic_enum::enum_name(target.id()));
 		}
 
 		auto cast_data = make_uniq<CastData>(make_uniq<BindData>(*input.context));
@@ -465,7 +465,7 @@ struct ICUToNaiveTimestamp : public ICUDateFunc {
 			case LogicalType::TIMESTAMP_NS:
 				return NaiveCast<timestamp_tz_t, timestamp_ns_t>(std::move(cast_data));
 			default:
-				throw InternalException("Type %s not handled in BindCastToNaive", LogicalTypeIdToString(target.id()));
+				throw InternalException("Type %s not handled in BindCastToNaive", magic_enum::enum_name(target.id()));
 			}
 		case LogicalTypeId::TIMESTAMP_TZ_NS:
 			switch (target.id()) {
@@ -482,10 +482,10 @@ struct ICUToNaiveTimestamp : public ICUDateFunc {
 			case LogicalType::TIMESTAMP_NS:
 				return NaiveCast<timestamp_tz_ns_t, timestamp_ns_t>(std::move(cast_data));
 			default:
-				throw InternalException("Type %s not handled in BindCastToNaive", LogicalTypeIdToString(target.id()));
+				throw InternalException("Type %s not handled in BindCastToNaive", magic_enum::enum_name(target.id()));
 			}
 		default:
-			throw InternalException("Type %s not handled in BindCastToNaive", LogicalTypeIdToString(source.id()));
+			throw InternalException("Type %s not handled in BindCastToNaive", magic_enum::enum_name(source.id()));
 		}
 	}
 

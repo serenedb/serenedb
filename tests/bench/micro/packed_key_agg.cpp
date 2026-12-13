@@ -314,6 +314,7 @@ int Main(int argc, char** argv) {
   if (benchmark::ReportUnrecognizedArguments(argc, argv)) {
     return 1;
   }
+  sdb::bench::InitEngine();
   for (const Dataset& data : Datasets()) {
     benchmark::RegisterBenchmark(
       data.name + "/duckdb",
@@ -339,6 +340,7 @@ int Main(int argc, char** argv) {
   benchmark::RunSpecifiedBenchmarks();
   benchmark::Shutdown();
   gDb.reset();
+  sdb::bench::StopEngine();
   return 0;
 }
 

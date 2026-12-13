@@ -5,6 +5,8 @@
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/operator/list.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 void LogicalOperatorVisitor::VisitOperator(unique_ptr<LogicalOperator> &op) {
@@ -32,7 +34,7 @@ void LogicalOperatorVisitor::VisitOperatorWithProjectionMapChildren(LogicalOpera
 	for (idx_t child_index = 0; child_index < op.children.size(); child_index++) {
 		auto projection_map = GetProjectionMap(op, child_index);
 		if (!projection_map) {
-			throw NotImplementedException("VisitOperatorWithProjectionMapChildren for %s", EnumUtil::ToString(op.type));
+			throw NotImplementedException("VisitOperatorWithProjectionMapChildren for %s", magic_enum::enum_name(op.type));
 		}
 		VisitChildOfOperatorWithProjectionMap(op.children[child_index], *projection_map);
 	}
@@ -70,7 +72,7 @@ void LogicalOperatorVisitor::RemapProjectionMap(vector<ProjectionIndex> &project
 	new_projection_map.reserve(projection_map.size());
 	for (auto projection_index : projection_map) {
 		auto &desired_binding = child_bindings_before[projection_index.GetIndex()];
-		auto entry = std::find(child_bindings_after.begin(), child_bindings_after.end(), desired_binding);
+		auto entry = absl::c_find(child_bindings_after, desired_binding);
 		if (entry == child_bindings_after.end()) {
 			projection_map.clear();
 			return;

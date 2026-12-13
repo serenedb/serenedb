@@ -20,6 +20,8 @@
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/table_binding.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 //===--------------------------------------------------------------------===//
@@ -349,7 +351,7 @@ static bool FindUniversalReference(const ParsedExpression &expr, const case_inse
 		if (entry == universal.end()) {
 			return false;
 		}
-		spelled = "\"" + entry->second + "\"";
+		spelled = absl::StrCat("\"", entry->second, "\"");
 		return true;
 	}
 	if (expr.GetExpressionType() == ExpressionType::FUNCTION) {
@@ -486,7 +488,7 @@ string MatchRecognizeNavigationVariable(unique_ptr<ParsedExpression> &inner, con
 //===--------------------------------------------------------------------===//
 // DEFINE
 //===--------------------------------------------------------------------===//
-unique_ptr<Expression> MatchRecognizeConditionInputs::Project(unique_ptr<Expression> value, const string &base) {
+unique_ptr<Expression> MatchRecognizeConditionInputs::Project(unique_ptr<Expression> value, std::string_view base) {
 	return ProjectAs(std::move(value), generated.Reserve(base));
 }
 

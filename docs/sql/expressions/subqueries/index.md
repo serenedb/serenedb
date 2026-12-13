@@ -17,7 +17,7 @@ Subqueries are parenthesized query expressions that appear as part of a larger, 
 
 <RailroadDiagram source={RailroadSource} production="rrdiagram1" />
 
-Scalar subqueries are subqueries that return a single value. They can be used anywhere where an expression can be used. If a scalar subquery returns more than a single value, an error is raised (unless `scalar_subquery_error_on_multiple_rows` is set to `false`, in which case a row is selected randomly).
+Scalar subqueries are subqueries that return a single value. They can be used anywhere where an expression can be used. If a scalar subquery returns more than a single value, an error is raised.
 
 Consider the following table:
 
@@ -47,8 +47,7 @@ Subqueries that return multiple values can be wrapped with `ARRAY` to collect al
 
 ## Subquery Comparisons: `ALL`, `ANY` and `SOME`
 
-In the section on [scalar subqueries](#scalar-subquery), a scalar expression was compared directly to a subquery using the equality [comparison operator](../../../sql/expressions/comparison_operators/index.md#comparison-operators) (`=`).
-Such direct comparisons only make sense with scalar subqueries.
+In the section on [scalar subqueries](#scalar-subquery), a scalar expression was compared directly to a subquery using the equality [comparison operator](../../../reference/sql/expressions/operators.md#comparison-operators) (`=`). Such direct comparisons only make sense with scalar subqueries.
 
 Scalar expressions can still be compared to single-column subqueries returning multiple rows by specifying a quantifier. Available quantifiers are `ALL`, `ANY` and `SOME`. The quantifiers `ANY` and `SOME` are equivalent.
 

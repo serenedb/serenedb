@@ -15,7 +15,9 @@
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/atomic.hpp"
 
+#include <absl/base/attributes.h>
 #include <limits>
+#include <magic_enum/magic_enum.hpp>
 
 namespace duckdb {
 
@@ -252,7 +254,6 @@ enum class LogicalTypeId : uint8_t {
 	MAP = 102,
 	TABLE = 103,
 	ENUM = 104,
-	LEGACY_AGGREGATE_STATE = 105,
 	LAMBDA = 106,
 	UNION = 107,
 	ARRAY = 108,
@@ -272,7 +273,6 @@ enum class LogicalTypeInfoType : uint8_t {
 	STRUCT_TYPE_INFO = 5,
 	ENUM_TYPE_INFO = 6,
 	UNBOUND_TYPE_INFO = 7,
-	LEGACY_AGGREGATE_STATE_TYPE_INFO = 8,
 	ARRAY_TYPE_INFO = 9,
 	ANY_TYPE_INFO = 10,
 	INTEGER_LITERAL_TYPE_INFO = 11,
@@ -460,12 +460,8 @@ struct LogicalType {
 	                                             const LogicalType &right);
 	DUCKDB_API static bool TryGetMaxLogicalType(ClientContext &context, const LogicalType &left,
 	                                            const LogicalType &right, LogicalType &result);
-	DUCKDB_API static bool TryGetMaxLogicalTypeUnchecked(ClientContext &context, const LogicalType &left,
-	                                                     const LogicalType &right, LogicalType &result);
-	//! Variant of TryGetMaxLogicalTypeUnchecked for call-sites that have no ClientContext available; uses only the
-	//! built-in CastRules (no extension-registered casts).
-	DUCKDB_API static bool DefaultTryGetMaxLogicalTypeUnchecked(const LogicalType &left, const LogicalType &right,
-	                                                            LogicalType &result);
+	DUCKDB_API static bool DefaultTryGetMaxLogicalType(const LogicalType &left, const LogicalType &right,
+	                                                   LogicalType &result);
 	//! Forcibly returns a maximum logical type - similar to MaxLogicalType but never throws. As a fallback either left
 	//! or right are returned.
 	DUCKDB_API static LogicalType ForceMaxLogicalType(ClientContext &context, const LogicalType &left,
@@ -568,7 +564,7 @@ public:
 	DUCKDB_API static LogicalType ARRAY(const LogicalType &child, optional_idx index); // NOLINT
 	DUCKDB_API static LogicalType ENUM(const Vector &ordered_data, idx_t size);        // NOLINT
 	DUCKDB_API static LogicalType GEOMETRY();                                          // NOLINT
-	DUCKDB_API static LogicalType GEOMETRY(const string &crs);
+	DUCKDB_API static LogicalType GEOMETRY(std::string_view crs);
 	DUCKDB_API static LogicalType GEOMETRY(const CoordinateReferenceSystem &crs);
 	// ANY but with special rules (default is LogicalType::ANY, 5)
 	DUCKDB_API static LogicalType ANY_PARAMS(LogicalType target, idx_t cast_score = 5); // NOLINT
@@ -604,7 +600,7 @@ struct DecimalType {
 };
 
 struct StringType {
-	DUCKDB_API static string GetCollation(const LogicalType &type);
+	DUCKDB_API static std::string_view GetCollation(const LogicalType &type ABSL_ATTRIBUTE_LIFETIME_BOUND);
 };
 
 struct ListType {
@@ -698,17 +694,12 @@ struct GeoType {
 	DUCKDB_API static const CoordinateReferenceSystem &GetCRS(const LogicalType &type);
 };
 
-// **DEPRECATED**: Use EnumUtil directly instead.
-DUCKDB_API string LogicalTypeIdToString(LogicalTypeId type);
-
 DUCKDB_API LogicalTypeId TransformStringToLogicalTypeId(std::string_view str);
 
-DUCKDB_API LogicalType TransformStringToLogicalType(const string &str, ClientContext &context);
+DUCKDB_API LogicalType TransformStringToLogicalType(std::string_view str, ClientContext &context);
 
 //! The PhysicalType used by the row identifiers column
 extern const PhysicalType ROW_TYPE;
-
-DUCKDB_API string TypeIdToString(PhysicalType type);
 DUCKDB_API idx_t GetTypeIdSize(PhysicalType type);
 DUCKDB_API bool TypeIsConstantSize(PhysicalType type);
 DUCKDB_API bool TypeIsIntegral(PhysicalType type);
@@ -719,3 +710,25 @@ bool ApproxEqual(float l, float r);
 bool ApproxEqual(double l, double r);
 
 } // namespace duckdb
+
+namespace magic_enum {
+
+template <>
+constexpr customize::customize_t customize::enum_name<duckdb::LogicalTypeId>(duckdb::LogicalTypeId value) noexcept {
+	switch (value) {
+	case duckdb::LogicalTypeId::SQLNULL:
+		return "NULL";
+	case duckdb::LogicalTypeId::TIMESTAMP_SEC:
+		return "TIMESTAMP_S";
+	case duckdb::LogicalTypeId::TIMESTAMP_TZ:
+		return "TIMESTAMP WITH TIME ZONE";
+	case duckdb::LogicalTypeId::TIMESTAMP_TZ_NS:
+		return "TIMESTAMPTZ_NS";
+	case duckdb::LogicalTypeId::TIME_TZ:
+		return "TIME WITH TIME ZONE";
+	default:
+		return default_tag;
+	}
+}
+
+} // namespace magic_enum

@@ -20,7 +20,9 @@
 #include "iresearch/function/create_sort_key.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 
-#include <algorithm>
+#include <absl/algorithm/container.h>
+
+#include <span>
 
 namespace duckdb {
 
@@ -197,7 +199,7 @@ static void CreateListSortKeys(ListSortLocalState &lstate, const ListSortBindDat
 			key_input.data[0].Reference(Value(info.types[0]), count_t(batch));
 			key_input.data[1].Reference(elements);
 			key_input.data[2].Reference(Value(info.types[2]), count_t(batch));
-			key_input.SetCardinality(batch);
+			key_input.SetCardinalityUnsafe(batch);
 			Vector key_values(info.sort_key->GetReturnType(), batch);
 			lstate.key_executor.ExecuteExpression(key_input, key_values);
 			CreateSortKeyHelpers::CreateSortKey(key_values, batch, modifiers, batch_keys);
@@ -256,9 +258,8 @@ static void ListSortFunction(DataChunk &args, ExpressionState &state, Vector &re
 			continue;
 		}
 		const auto length = entry.GetValue().length;
-		const auto begin = entries.begin() + NumericCast<int64_t>(list_start);
-		std::sort(begin, begin + NumericCast<int64_t>(length),
-		          [&](const ListSortEntry &l, const ListSortEntry &r) { return ListSortLess(l, r, keys); });
+		absl::c_sort(std::span {entries}.subspan(list_start, length),
+		             [&](const ListSortEntry &l, const ListSortEntry &r) { return ListSortLess(l, r, keys); });
 		list_start += length;
 	}
 	auto &order = lstate.order;
@@ -335,7 +336,7 @@ static unique_ptr<FunctionData> ListSortBind(ClientContext &context, BoundScalar
 template <class T>
 static T GetOrder(const Value &order_value) {
 	auto order_name = StringUtil::Upper(order_value.ToString());
-	return EnumUtil::FromString<T>(order_name);
+	return EnumFromString<T>(order_name);
 }
 
 static unique_ptr<FunctionData> ListGradeUpBind(BindScalarFunctionInput &input) {

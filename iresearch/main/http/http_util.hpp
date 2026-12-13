@@ -14,7 +14,9 @@
 #include "iresearch/common/enums/http_status_code.hpp"
 #include "iresearch/common/types/timestamp.hpp"
 #include "iresearch/common/time_point.hpp"
+#include <absl/base/attributes.h>
 #include <functional>
+#include <magic_enum/magic_enum.hpp>
 #include <span>
 
 namespace duckdb {
@@ -133,10 +135,10 @@ public:
 	void Insert(string key, string value);
 	//! Append another field line without combining its value.
 	void Append(string key, string value);
-	bool HasHeader(const string &key) const;
+	bool HasHeader(std::string_view key) const;
 	//! Return the first field value.
-	string GetHeaderValue(const string &key) const;
-	header_values_t GetHeaderValues(const string &key) const;
+	const string &GetHeaderValue(std::string_view key) const ABSL_ATTRIBUTE_LIFETIME_BOUND;
+	std::span<const string> GetHeaderValues(std::string_view key) const ABSL_ATTRIBUTE_LIFETIME_BOUND;
 
 	header_map_t::iterator begin() { // NOLINT: match stl API
 		return headers.begin();
@@ -181,8 +183,8 @@ struct HTTPResponse {
 	bool success = true;
 
 public:
-	bool HasHeader(const string &key) const;
-	string GetHeaderValue(const string &key) const;
+	bool HasHeader(std::string_view key) const;
+	const string &GetHeaderValue(std::string_view key) const ABSL_ATTRIBUTE_LIFETIME_BOUND;
 
 	bool Success() const;
 
@@ -470,3 +472,28 @@ public:
 	                    const std::function<void(void)> &retry_cb);
 };
 } // namespace duckdb
+
+namespace magic_enum {
+
+template <>
+constexpr customize::customize_t customize::enum_name<duckdb::RequestType>(duckdb::RequestType value) noexcept {
+	switch (value) {
+	case duckdb::RequestType::GET_REQUEST:
+		return "GET";
+	case duckdb::RequestType::PUT_REQUEST:
+		return "PUT";
+	case duckdb::RequestType::HEAD_REQUEST:
+		return "HEAD";
+	case duckdb::RequestType::DELETE_REQUEST:
+		return "DELETE";
+	case duckdb::RequestType::POST_REQUEST:
+		return "POST";
+	case duckdb::RequestType::OPTIONS_REQUEST:
+		return "OPTIONS";
+	case duckdb::RequestType::PATCH_REQUEST:
+		return "PATCH";
+	}
+	return default_tag;
+}
+
+} // namespace magic_enum

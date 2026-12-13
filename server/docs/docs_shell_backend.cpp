@@ -645,7 +645,7 @@ class Session {
     }
     const auto term = i < words.size()
                         ? argument.substr(words[i].data() - argument.data())
-                        : std::string_view{};
+                        : std::string_view{""};
     const auto with_flags = [&](const std::vector<std::string>& completions) {
       std::vector<duckdb_shell::DocsCompletion> out;
       out.reserve(completions.size());

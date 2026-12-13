@@ -9,12 +9,13 @@
 #include "iresearch/planner/expression/bound_parameter_expression.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/catalog/catalog_entry/collate_catalog_entry.hpp"
-#include "iresearch/common/string_util.hpp"
 
 #include "iresearch/function/scalar/string_functions.hpp"
 
 #include "iresearch/common/types/decimal.hpp"
 #include "iresearch/planner/collation_binding.hpp"
+
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
@@ -78,20 +79,19 @@ bool BoundComparisonExpression::TryBindComparison(ClientContext &context, const 
                                                   const LogicalType &right_type, LogicalType &result_type,
                                                   ExpressionType comparison_type) {
 	LogicalType res;
-	bool is_equality;
-	switch (comparison_type) {
-	case ExpressionType::COMPARE_EQUAL:
-	case ExpressionType::COMPARE_NOTEQUAL:
-	case ExpressionType::COMPARE_IN:
-	case ExpressionType::COMPARE_NOT_IN:
-	case ExpressionType::COMPARE_DISTINCT_FROM:
-	case ExpressionType::COMPARE_NOT_DISTINCT_FROM:
-		is_equality = true;
-		break;
-	default:
-		is_equality = false;
-		break;
-	}
+	const auto is_equality = [&]() -> bool {
+		switch (comparison_type) {
+		case ExpressionType::COMPARE_EQUAL:
+		case ExpressionType::COMPARE_NOTEQUAL:
+		case ExpressionType::COMPARE_IN:
+		case ExpressionType::COMPARE_NOT_IN:
+		case ExpressionType::COMPARE_DISTINCT_FROM:
+		case ExpressionType::COMPARE_NOT_DISTINCT_FROM:
+			return true;
+		default:
+			return false;
+		}
+	}();
 	if (is_equality) {
 		res = LogicalType::ForceMaxLogicalType(context, left_type, right_type);
 	} else {
@@ -179,10 +179,9 @@ bool ExpressionBinder::PrepareComparison(ExpressionType comparison_type, unique_
 	LogicalType input_type;
 	if (!BoundComparisonExpression::TryBindComparison(context, left_sql_type, right_sql_type, input_type,
 	                                                  comparison_type)) {
-		error =
-		    ErrorData(ExceptionType::BINDER,
-		              StringUtil::Format("Cannot compare values of type %s and type %s - an explicit cast is required",
-		                                 left_sql_type.ToString(), right_sql_type.ToString()));
+		error = ErrorData(ExceptionType::BINDER,
+		                  absl::StrCat("Cannot compare values of type ", left_sql_type.ToString(), " and type ",
+		                               right_sql_type.ToString(), " - an explicit cast is required"));
 		return false;
 	}
 	// add casts (if necessary)

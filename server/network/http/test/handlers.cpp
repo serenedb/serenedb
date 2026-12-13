@@ -210,6 +210,8 @@ std::unique_ptr<HttpHandler> Make(Endpoint endpoint) {
       return std::make_unique<StatusHandler>();
     case Endpoint::SessionUser:
       return std::make_unique<ScalarQueryHandler>("SELECT current_user");
+    case Endpoint::SystemUser:
+      return std::make_unique<ScalarQueryHandler>("SELECT system_user");
     case Endpoint::IsSuperuser:
       return std::make_unique<ScalarQueryHandler>(
         "SELECT current_setting('is_superuser')");

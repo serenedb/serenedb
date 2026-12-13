@@ -6,7 +6,7 @@
 #include "iresearch/execution/operator/join/outer_join_marker.hpp"
 #include "iresearch/execution/operator/join/physical_comparison_join.hpp"
 #include "iresearch/execution/operator/join/physical_cross_product.hpp"
-#include "iresearch/common/enum_util.hpp"
+#include <magic_enum/magic_enum.hpp>
 
 namespace duckdb {
 
@@ -241,7 +241,7 @@ OperatorResultType PhysicalBlockwiseNLJoin::ExecuteInternal(ExecutionContext &co
 
 InsertionOrderPreservingMap<string> PhysicalBlockwiseNLJoin::ParamsToString() const {
 	InsertionOrderPreservingMap<string> result;
-	result["Join Type"] = EnumUtil::ToString(join_type);
+	result["Join Type"] = magic_enum::enum_name(join_type);
 	result["Condition"] = condition->GetName().GetIdentifierName();
 	SetEstimatedCardinality(result, estimated_cardinality);
 	return result;

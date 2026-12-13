@@ -12,6 +12,8 @@ The [inverted index](./index.md) also indexes **vector embeddings** for approxim
 
 IVF groups the vectors of each index segment into clusters, sized by the `sdb_ivf_posting_size` setting (1024 vectors by default, read when the index is created), so the number of clusters follows the segment's row count. A query first identifies the clusters closest to the query vector, then computes distances only within those, so a search touches a small fraction of the vectors instead of scanning them all. That is what makes it *approximate* -- it trades a little recall for a large speed-up, and the number of clusters scanned, set by the [`sdb_ivf_search_nprobe`](./maintenance.md#session-settings) session setting, tunes that trade-off. Optional quantization (`quant`) compresses each stored vector to shrink the index further, at some additional recall cost that can be recovered by reranking.
 
+If you are evaluating SereneDB as a [vector search database](https://serenedb.com/use-cases/vector-search-database), start there; this page is the reference for creating and querying the index. To choose between HNSW and IVF and their options, with measured recall, speed and size, see [Tune Vector Search](./vector-tuning.md).
+
 ## Creating a vector index
 
 A vector column uses the `ivf (...)` or [`hnsw (...)`](#hnsw) operator class, once per index: listing the column a second time with either fails. The column must be a fixed-size `FLOAT` array (`FLOAT[N]`) -- every row shares the same dimension `N`:
@@ -23,7 +25,7 @@ For `ivf`, the `metric` is required. Everything else is optional: no option size
 | Parameter | Description |
 |---|---|
 | `metric` | Distance metric: `l2` (Euclidean), `cosine`, `ip` (inner product) or `l1` (Manhattan) |
-| `quant` | Vector compression: `sq8` (the default for `l2`, `ip` and `cosine`), `sq4`, `usq8`, `usq4`, `fp16`, `bf16`, `pq`, `rabitq`, `tq`, `bq`, `osq` or `none` (the default for `l1`) -- see [Quantization](#quantization) below. `l1` indexes are always unquantized, and `rabitq` needs `l2` or `ip` |
+| `quant` | Vector compression: `sq8` (the default for `l2`, `ip` and `cosine`), `sq4`, `usq8`, `usq4`, `fp16`, `bf16`, `pq`, `rabitq`, `tq`, `bq`, `osq` or `none` (the default for `l1`) -- see [Quantization](#quantization) below. `l1` indexes are always unquantized, and on an `ivf` index `rabitq` needs `l2` or `ip` |
 | `pq_m` | Number of subquantizers for `quant = 'pq'`. Must evenly divide the vector dimension `N`. Defaults to a value close to a 2-dimensional subvector |
 | `rabitq_bits` | Extra magnitude bits per dimension for `quant = 'rabitq'`, `1` to `9`. Default `1` (sign-only). Also spelled `nb_bits` |
 | `nb_bits` | Bits per dimension for `quant = 'tq'`: a whole number from `1` to `5`, or `1.5`. Default `3`. For `quant = 'bq'`: `1`, `1.5` or `2`, default `1`. For `quant = 'osq'`: `1`, `2`, `4`, `7` or `8`, default `1` |
@@ -52,7 +54,7 @@ The named distance functions [`l2_distance`](../../functions/vector.md), `cosine
 
 <DocCallout type="tip">
 
-Select from the index by name. The same query against the base table returns exact distances from a full scan: its plan shows a `TOP_N` over a sequential scan instead of an `IRESEARCH_SCAN`.
+The same query against the indexed table also uses the vector index and returns approximate neighbors: `EXPLAIN` shows the same `Score` and `Top: k` rows on the table's scan. A query against an indexed [view](./views.md) computes the distance of every row, so select from the view's index by name. With [`sdb_ann_force_exact`](./maintenance.md#session-settings) on, the index and the table return the exact neighbors.
 
 </DocCallout>
 
@@ -100,7 +102,7 @@ An `l2`, `ip` or `cosine` index stores its codes quantized with `sq8` unless `qu
 | `usq8` / `usq4` | As `sq8` / `sq4`, but one min/max for the whole vector instead of one per dimension | Cheaper to decode |
 | `fp16` / `bf16` | Every component stored as a 16-bit float: IEEE half precision, or bfloat16 (the float exponent with a shorter mantissa) | Half the size of `none` with scores nearly as exact, so they are not re-scored by default; `bf16` keeps the full float range, `fp16` keeps more precision |
 | `pq` | Product quantization -- the vector is split into `pq_m` subvectors, each quantized against its own codebook: 16 centroids (4 bits) per subvector under `ivf`, 256 centroids (one byte) under `hnsw` | Highest compression; recall is sensitive to `pq_m` (must divide `N`) |
-| `rabitq` | RaBitQ binary quantization, 1 bit per dimension plus `rabitq_bits` - 1 extra magnitude bits | Very compact; `rabitq_bits` (1 to 9) trades size for recall. Needs `l2` or `ip` |
+| `rabitq` | RaBitQ binary quantization, 1 bit per dimension plus `rabitq_bits` - 1 extra magnitude bits | Very compact; `rabitq_bits` (1 to 9) trades size for recall. On an `ivf` index it needs `l2` or `ip` |
 | `tq` | Low-bit quantization with `nb_bits` (1 to 5 or 1.5, default 3) bits per dimension | Size and recall grow with `nb_bits` |
 | `bq` | Binary quantization: 1 bit per dimension, set above a cut point fitted to that dimension's values; with `nb_bits = 2`, a second bit splits each dimension into a low, middle and high range; `1.5` shares the second bit between two neighbouring dimensions | Smallest and cheapest to compare. With `query_bits = 1` the search compares bit counts, which is fastest; `4` or `8` estimate the real distance throughout, as a range query always does |
 | `osq` | `nb_bits` (1, 2, 4, 7 or 8, default 1) bits per dimension relative to the centroid, on a quantization interval fitted to each vector, with a few correction terms stored beside the codes; the query is quantized to `query_bits` | Scores estimate the real distance; per-vector intervals pay off most at 1 to 4 bits. Each vector carries 16 extra bytes |
@@ -117,7 +119,7 @@ A quantized score is an *estimate*. [`sdb_ann_rescore_width`](./maintenance.md#s
 
 - `-1` (the default) uses a width per quantizer, larger where the error estimate is looser: `2` for `sq8` and 1-bit `rabitq`, `3` for `tq` and multi-bit `rabitq`, `4` for `usq8`, `5` for `sq4`, `6` for `usq4`, and `7` for `osq` at 4 or more bits. `pq` uses `2` on an `ivf` index and `3` on an `hnsw` index, `bq` `1` and `3`, and `osq` at 1 or 2 bits `3` and `2`. `fp16` and `bf16` answer from their codes, which are close to exact already.
 - `0` answers from the codes, which is faster and caps recall at whatever the codes can tell apart.
-- A larger value re-scores more candidates and misses fewer: a neighbour sitting exactly at the `k`-th score is missed with the probability that a normal error exceeds that many standard deviations, about 2% at `2` and 0.1% at `3`. Neighbours further above the `k`-th score are missed less often.
+- A larger value re-scores more candidates and misses fewer: a neighbour sitting exactly at the `k`-th score is missed with the probability that a normal error exceeds that many standard deviations, about 2% at `2` and 0.1% at `3`. Neighbours further above the `k`-th score are missed less often. These rates hold where a code's error estimate is close; for `bq` it is loose, and its default width found 0.84 and 0.77 of the 10 nearest rows on the [test data](./vector-tuning.md#rescoring) of an `hnsw` index, 0.98 at a width of `10`.
 - It does not widen the search: [`sdb_hnsw_ef_search`](./maintenance.md#session-settings) and [`sdb_ivf_search_nprobe`](./maintenance.md#session-settings) decide which candidates there are to re-score.
 
 ## HNSW {#hnsw}
@@ -130,7 +132,7 @@ A quantized score is an *estimate*. [`sdb_ann_rescore_width`](./maintenance.md#s
 |---|---|
 | `metric` | Distance metric: `l2`, `cosine`, `ip` or `l1`. Required |
 | `m` | Neighbours kept per node per layer, `2m` on the bottom layer, at least `2`. Default `32`. Higher = better recall and a larger index |
-| `ef_construction` | Beam width while building. Default `200`, must be `>= m`. Higher = a better graph and a slower build; it does not affect query time |
+| `ef_construction` | Beam width while building. Default `200`, must be `>= m`. Higher = a better graph and a slower build. While `sdb_hnsw_ef_search` is at its default `-1`, a query uses the same beam width, so a higher value also makes queries slower and more accurate |
 | `quant` | `none`, `sq8` (the default), `sq4`, `usq8`, `usq4`, `fp16`, `bf16`, `pq`, `rabitq`, `tq`, `bq` or `osq` -- see [Quantization](#quantization). `metric = 'l1'` accepts `none` only |
 | `pq_m` | Number of subquantizers for `quant = 'pq'`, each coded in one byte. Must evenly divide the vector dimension `N`. Defaults to a value close to a 4-dimensional subvector, 2 bits per dimension |
 | `nb_bits` | Bits per dimension for `quant = 'tq'`, `1` to `5` or `1.5`, default `3`; for `quant = 'bq'`, `1`, `1.5` or `2`, default `1`; for `quant = 'osq'`, `1`, `2`, `4`, `7` or `8`, default `1`; extra magnitude bits for `quant = 'rabitq'`, `1` to `9`, default `1` |
@@ -180,10 +182,11 @@ Here `lang` is `INCLUDE`d and `id` is indexed: the part on indexed fields -- a c
 
 ## Column types
 
-A vector column must be a fixed-size `FLOAT[N]` array -- all rows share dimension `N` (an unsized `FLOAT[]` is rejected). Unlike text and `INCLUDE`d columns, a vector column does not take a storage `compression` codec -- use `quant` instead to control its on-disk size.
+A vector column must be a fixed-size `FLOAT[N]` array -- all rows share dimension `N`. An `hnsw` or `ivf` index on an unsized `FLOAT[]` column fails with `Column 'emb' must be FLOAT[N] to use the 'hnsw' opclass, not FLOAT[]`. An index that lists such a column without `hnsw` or `ivf` is created, but a kNN query on it computes the distance of every row. Unlike text and `INCLUDE`d columns, a vector column does not take a storage `compression` codec -- use `quant` instead to control its on-disk size.
 
 ## See also
 
+- [Tune Vector Search](./vector-tuning.md) -- choose HNSW or IVF, raise recall and shrink the index, with measured numbers
 - [Hybrid Search](./hybrid-search.md) -- combine vector ranking with full-text or structured filters
 - [Inverted Index](./index.md) · [Full-Text Search](./full-text-search.md)
 - [Vector Functions](../../functions/vector.md) -- distance functions and the `<->` operator

@@ -12,7 +12,7 @@ SereneDB runs nearest-neighbor and hybrid search over embeddings stored in Parqu
 
 Tested with SereneDB 26.11.2 on 2026-11-20.
 
-The examples read and write files under `/data`, the folder mounted into the server's container in [How to Read a Parquet File with SQL](../file_formats/read-parquet-file.md#start-serenedb-with-your-files-mounted).
+The examples read and write files under `/data`, the folder mounted into the server's container in [Start SereneDB with your files mounted](../../data/formats/parquet.md#start-serenedb-with-your-files-mounted).
 
 ## Expose the embeddings through a view
 
@@ -133,7 +133,7 @@ The rows stay in the Parquet files, and SereneDB reads them through the view. Th
 
 ## Related pages
 
-- [How to Read a Parquet File with SQL](../file_formats/read-parquet-file.md)
+- [Read and Write Parquet Files with SQL](../../data/formats/parquet.md)
 - [Indexing External Data](./indexing-external-data.md)
 - [Hybrid Search](./hybrid-search.md)
 - [Reciprocal Rank Fusion](./reciprocal-rank-fusion.md)

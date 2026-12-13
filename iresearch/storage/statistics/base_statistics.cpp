@@ -372,7 +372,7 @@ unique_ptr<BaseStatistics> BaseStatistics::PushdownExtract(const StorageIndex &i
 	case StatisticsType::VARIANT_STATS:
 		return VariantStats::PushdownExtract(*this, index);
 	default:
-		throw InternalException("PushdownExtract not supported for StatisticsType::%s", EnumUtil::ToString(stats_type));
+		throw InternalException("PushdownExtract not supported for StatisticsType::%s", magic_enum::enum_name(stats_type));
 	}
 }
 

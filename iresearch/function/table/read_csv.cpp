@@ -2,7 +2,6 @@
 #include "iresearch/function/table/read_csv.hpp"
 #include "iresearch/catalog/catalog.hpp"
 
-#include "iresearch/common/enum_util.hpp"
 #include "iresearch/common/multi_file/multi_file_reader.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/serializer/serializer.hpp"

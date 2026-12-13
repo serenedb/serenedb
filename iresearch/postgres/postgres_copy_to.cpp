@@ -1,3 +1,8 @@
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
+#include "iresearch/common/string_util.hpp"
+#include "iresearch/common/types/blob.hpp"
 #include "iresearch/common/vector/list_vector.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/common/vector/map_vector.hpp"
@@ -34,41 +39,32 @@ void PostgresCopyState::Initialize(ClientContext &context) {
 void PostgresConnection::BeginCopyTo(ClientContext &context, PostgresCopyState &state, PostgresCopyFormat format,
                                      const string &schema_name, const string &table_name,
                                      const vector<string> &column_names) {
-	string query = "COPY ";
-	if (!schema_name.empty()) {
-		query += PostgresUtils::WriteIdentifier(schema_name) + ".";
-	}
-	query += PostgresUtils::WriteIdentifier(table_name) + " ";
-	if (!column_names.empty()) {
-		query += "(";
-		for (idx_t c = 0; c < column_names.size(); c++) {
-			if (c > 0) {
-				query += ", ";
-			}
-			query += PostgresUtils::WriteIdentifier(column_names[c]);
-		}
-		query += ") ";
-	}
-	query += "FROM STDIN (FORMAT ";
 	state.Initialize(context);
 	state.format = format;
-	switch (state.format) {
-	case PostgresCopyFormat::BINARY:
-		query += "BINARY";
-		break;
-	case PostgresCopyFormat::TEXT:
-		query += "TEXT, NULL '\b'";
-		break;
-	default:
-		throw InternalException("Unsupported type for postgres copy format");
-	}
-	query += ")";
+	const auto format_options = [&]() -> std::string_view {
+		switch (state.format) {
+		case PostgresCopyFormat::BINARY:
+			return "BINARY)";
+		case PostgresCopyFormat::TEXT:
+			return "TEXT, NULL '\b')";
+		default:
+			throw InternalException("Unsupported type for postgres copy format");
+		}
+	}();
+	const auto query = absl::StrCat(
+	    "COPY ", schema_name.empty() ? string() : PostgresUtils::WriteIdentifier(schema_name),
+	    schema_name.empty() ? "" : ".", PostgresUtils::WriteIdentifier(table_name), " ", column_names.empty() ? "" : "(",
+	    absl::StrJoin(column_names, ", ",
+	                  [](string *out, const string &column_name) {
+		                  absl::StrAppend(out, PostgresUtils::WriteIdentifier(column_name));
+	                  }),
+	    column_names.empty() ? "" : ") ", "FROM STDIN (FORMAT ", format_options);
 
 	PostgresResult pg_res(PQExecute(context, query.c_str()));
 	auto result = pg_res.res;
 	if (!result || PQresultStatus(result) != PGRES_COPY_IN) {
 		auto error = result ? PQresultErrorMessage(result) : PQerrorMessage(GetConn());
-		throw std::runtime_error("Failed to prepare COPY \"" + query + "\": " + string(error));
+		throw std::runtime_error(absl::StrCat("Failed to prepare COPY \"", query, "\": ", error));
 	}
 	if (state.format == PostgresCopyFormat::BINARY) {
 		// binary copy requires a header
@@ -120,21 +116,22 @@ void PostgresConnection::FinishCopyTo(PostgresCopyState &state) {
 	auto result = pg_res.res;
 	if (!result || PQresultStatus(result) != PGRES_COMMAND_OK) {
 		auto error = result ? PQresultErrorMessage(result) : PQerrorMessage(GetConn());
-		throw std::runtime_error("Failed to copy data: " + string(error));
+		throw std::runtime_error(absl::StrCat("Failed to copy data: ", error));
 	}
 }
 
-bool NeedsQuotes(const string &to_quote, idx_t size) {
+bool NeedsQuotes(std::string_view to_quote) {
+	const auto size = to_quote.size();
 	// Check if the string contains list or struct specific characters, or if it's empty or starts/ends with whitespaces
 	if (size <= 0) {
 		// Always quote the empty string
 		return true;
 	}
-	if (isspace(to_quote[0])) {
+	if (StringUtil::CharacterIsSpace(to_quote[0])) {
 		// The string starts with whitespace, we need to preserve it
 		return true;
 	}
-	if (isspace(to_quote[size - 1])) {
+	if (StringUtil::CharacterIsSpace(to_quote[size - 1])) {
 		// The string ends with whitespace, we need to preserve it
 		return true;
 	}
@@ -153,26 +150,26 @@ bool NeedsQuotes(const string &to_quote, idx_t size) {
 	return false;
 }
 
-void EscapeQuotes(const string &to_escape, string &result, idx_t size) {
+void EscapeQuotes(std::string_view to_escape, string &result) {
 	// Escape quotes and backslashes so that the string can be quoted
-	for (idx_t c = 0; c < size; c++) {
-		switch (to_escape[c]) {
+	for (const auto c : to_escape) {
+		switch (c) {
 		case '"':
 		case '\\':
-			result += "\\";
+			result += '\\';
 		}
-		result += to_escape[c];
+		result += c;
 	}
 }
 
-void QuoteAndEscapeIfNeeded(const string &to_quote, string &result, idx_t size) {
+void QuoteAndEscapeIfNeeded(std::string_view to_quote, string &result) {
 	// Quote the string iff it contains list or struct specific characters
-	if (!NeedsQuotes(to_quote, size)) {
+	if (!NeedsQuotes(to_quote)) {
 		result += to_quote;
 		return;
 	}
 	result += '"';
-	EscapeQuotes(to_quote, result, size);
+	EscapeQuotes(to_quote, result);
 	result += '"';
 }
 
@@ -190,13 +187,13 @@ void CastListToPostgresArray(ClientContext &context, Vector &input, Vector &varc
 	auto child_entries = FlatVector::GetDataMutable<string_t>(child_varchar);
 	auto list_entries = FlatVector::GetDataMutable<list_entry_t>(input);
 	auto result_entries = FlatVector::GetDataMutable<string_t>(varchar_vector);
+	string result;
 	for (idx_t r = 0; r < size; r++) {
 		if (FlatVector::IsNull(input, r)) {
 			FlatVector::SetNull(varchar_vector, r, true);
 			continue;
 		}
 		auto list_entry = list_entries[r];
-		string result;
 		result = "{";
 		for (idx_t list_idx = 0; list_idx < list_entry.length; list_idx++) {
 			if (list_idx > 0) {
@@ -208,9 +205,9 @@ void CastListToPostgresArray(ClientContext &context, Vector &input, Vector &varc
 			} else {
 				auto child = child_entries[child_idx];
 				if (skip_quoting) {
-					result += child.GetString();
+					result += child.AsView();
 				} else {
-					QuoteAndEscapeIfNeeded(child.GetString(), result, child.GetSize());
+					QuoteAndEscapeIfNeeded(child.AsView(), result);
 				}
 			}
 		}
@@ -231,12 +228,12 @@ void CastStructToPostgres(ClientContext &context, Vector &input, Vector &varchar
 
 	// construct the struct entries
 	auto result_entries = FlatVector::GetDataMutable<string_t>(varchar_vector);
+	string result;
 	for (idx_t r = 0; r < size; r++) {
 		if (FlatVector::IsNull(input, r)) {
 			FlatVector::SetNull(varchar_vector, r, true);
 			continue;
 		}
-		string result;
 		result = "(";
 		for (idx_t c = 0; c < child_varchar_vectors.size(); c++) {
 			if (c > 0) {
@@ -246,7 +243,7 @@ void CastStructToPostgres(ClientContext &context, Vector &input, Vector &varchar
 				result += ""; // Struct literals encode null by omitting the value
 			} else {
 				auto child = FlatVector::GetDataMutable<string_t>(child_varchar_vectors[c])[r];
-				QuoteAndEscapeIfNeeded(child.GetString(), result, child.GetSize());
+				QuoteAndEscapeIfNeeded(child.AsView(), result);
 			}
 		}
 		result += ")";
@@ -262,15 +259,18 @@ void CastBlobToPostgres(ClientContext &context, Vector &input, Vector &result, i
 			FlatVector::SetNull(result, r, true);
 			continue;
 		}
-		const char *HEX_STRING = "0123456789ABCDEF";
-		string blob_str = "\\x";
 		auto blob_data = const_data_ptr_cast(input_data[r].GetData());
 		auto blob_size = input_data[r].GetSize();
+		auto target = StringVector::EmptyString(result, 2 + blob_size * 2);
+		auto out = target.GetDataWriteable();
+		*out++ = '\\';
+		*out++ = 'x';
 		for (idx_t c = 0; c < blob_size; c++) {
-			blob_str += HEX_STRING[blob_data[c] / 16];
-			blob_str += HEX_STRING[blob_data[c] % 16];
+			*out++ = Blob::HEX_TABLE[blob_data[c] >> 4];
+			*out++ = Blob::HEX_TABLE[blob_data[c] & 0x0F];
 		}
-		result_data[r] = StringVector::AddString(result, blob_str);
+		target.Finalize();
+		result_data[r] = target;
 	}
 }
 

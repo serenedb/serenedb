@@ -2,10 +2,12 @@
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/common/row_operations/row_matcher.hpp"
 
-#include "iresearch/common/enum_util.hpp"
+#include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/smaller_binary.hpp"
 #include "iresearch/common/types/row/tuple_data_collection.hpp"
+
+#include <absl/algorithm/container.h>
 
 namespace duckdb {
 
@@ -253,9 +255,10 @@ void RowMatcher::Initialize(const bool no_match_sel, const TupleDataLayout &layo
 	D_ASSERT(columns.size() == predicates.size());
 
 	// The largest column_id must be smaller than the number of types to not cause an out-of-bounds error
-	D_ASSERT(*max_element(columns.begin(), columns.end()) < layout.GetTypes().size());
+	D_ASSERT(*absl::c_max_element(columns) < layout.GetTypes().size());
 
 	match_functions.reserve(predicates.size());
+	rhs_types.reserve(predicates.size());
 	for (idx_t idx = 0; idx < predicates.size(); idx++) {
 		const column_t col_idx = columns[idx];
 		match_functions.push_back(GetMatchFunction(no_match_sel, layout.GetTypes()[col_idx], predicates[idx]));
@@ -271,7 +274,7 @@ idx_t RowMatcher::Match(DataChunk &lhs, const vector<TupleDataVectorFormat> &lhs
 	D_ASSERT(columns.size() == match_functions.size());
 
 	// The largest column_id must be smaller than the number columns to not cause an out-of-bounds error
-	D_ASSERT(*max_element(columns.begin(), columns.end()) < lhs.ColumnCount());
+	D_ASSERT(*absl::c_max_element(columns) < lhs.ColumnCount());
 
 	for (idx_t fun_idx = 0; fun_idx < match_functions.size(); fun_idx++) {
 		// if we only care about specific columns, we need to use the column_ids to get the correct column index
@@ -333,7 +336,7 @@ MatchFunction RowMatcher::GetMatchFunction(const LogicalType &type, const Expres
 		return GetListMatchFunction<NO_MATCH_SEL>(predicate);
 	default:
 		throw InternalException("Unsupported PhysicalType for RowMatcher::GetMatchFunction: %s",
-		                        EnumUtil::ToString(type.InternalType()));
+		                        magic_enum::enum_name(type.InternalType()));
 	}
 }
 
@@ -367,7 +370,7 @@ MatchFunction RowMatcher::GetMatchFunction(const ExpressionType predicate) {
 		break;
 	default:
 		throw InternalException("Unsupported ExpressionType for RowMatcher::GetMatchFunction: %s",
-		                        EnumUtil::ToString(predicate));
+		                        magic_enum::enum_name(predicate));
 	}
 	return result;
 }
@@ -416,7 +419,7 @@ MatchFunction RowMatcher::GetStructMatchFunction(const LogicalType &type, const 
 		return result;
 	default:
 		throw InternalException("Unsupported ExpressionType for RowMatcher::GetStructMatchFunction: %s",
-		                        EnumUtil::ToString(predicate));
+		                        magic_enum::enum_name(predicate));
 	}
 
 	result.child_functions.reserve(StructType::GetChildCount(type));
@@ -457,7 +460,7 @@ MatchFunction RowMatcher::GetListMatchFunction(const ExpressionType predicate) {
 		break;
 	default:
 		throw InternalException("Unsupported ExpressionType for RowMatcher::GetListMatchFunction: %s",
-		                        EnumUtil::ToString(predicate));
+		                        magic_enum::enum_name(predicate));
 	}
 	return result;
 }

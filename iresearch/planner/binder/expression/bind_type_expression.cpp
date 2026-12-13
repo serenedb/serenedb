@@ -8,6 +8,9 @@
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/planner/expression_binder/constant_binder.hpp"
 #include "iresearch/catalog/catalog_entry/type_catalog_entry.hpp"
+#include "iresearch/common/sql_identifier.hpp"
+
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
@@ -95,7 +98,8 @@ LogicalType ExpressionBinder::BindTypeExpression(TypeExpression &type_expr) {
 			continue;
 		}
 		// Otherwise, try to fold it to a constant value
-		ConstantBinder binder(this->binder, context, StringUtil::Format("Type parameter for type %s", type_name));
+		ConstantBinder binder(this->binder, context,
+		                      absl::StrCat("Type parameter for type ", SQLQuotedIdentifier::ToString(type_name)));
 
 		auto expr = param->Copy();
 		auto bound_expr = binder.Bind(expr);

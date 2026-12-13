@@ -4,6 +4,9 @@
 #include "iresearch/execution/operator/csv_scanner/csv_reader_options.hpp"
 #include "iresearch/parallel/task_executor.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 constexpr idx_t CSVReaderOptions::sniff_size;
@@ -108,49 +111,24 @@ vector<char> DialectCandidates::GetDefaultComment() {
 }
 
 string DialectCandidates::Print() {
-	std::ostringstream search_space;
-
-	search_space << "Delimiter Candidates: ";
-	for (idx_t i = 0; i < delim_candidates.size(); i++) {
-		search_space << "\'" << delim_candidates[i] << "\'";
-		if (i < delim_candidates.size() - 1) {
-			search_space << ", ";
-		}
-	}
-	search_space << "\n";
-	search_space << "Quote/Escape Candidates: ";
-	for (idx_t i = 0; i < quote_escape_candidates.size(); i++) {
-		const auto quote_candidate = quote_escape_candidates[i].quote;
-		const auto escape_candidate = quote_escape_candidates[i].escape;
-		search_space << "[\'";
-		if (quote_candidate == '\0') {
-			search_space << "(no quote)";
-		} else {
-			search_space << quote_candidate;
-		}
-		search_space << "\',\'";
-		if (escape_candidate == '\0') {
-			search_space << "(no escape)";
-		} else {
-			search_space << escape_candidate;
-		}
-		search_space << "\']";
-		if (i < quote_escape_candidates.size() - 1) {
-			search_space << ",";
-		}
-	}
-	search_space << "\n";
-
-	search_space << "Comment Candidates: ";
-	for (idx_t i = 0; i < comment_candidates.size(); i++) {
-		search_space << "\'" << comment_candidates[i] << "\'";
-		if (i < comment_candidates.size() - 1) {
-			search_space << ", ";
-		}
-	}
-	search_space << "\n";
-
-	return search_space.str();
+	return absl::StrCat(
+	    "Delimiter Candidates: ",
+	    absl::StrJoin(delim_candidates, ", ",
+	                  [](string *out, const string &delimiter) { absl::StrAppend(out, "'", delimiter, "'"); }),
+	    "\nQuote/Escape Candidates: ",
+	    absl::StrJoin(quote_escape_candidates, ",",
+	                  [](string *out, const QuoteEscapeCombination &candidate) {
+		                  absl::StrAppend(
+		                      out, "['",
+		                      candidate.quote == '\0' ? "(no quote)" : std::string_view(&candidate.quote, 1), "','",
+		                      candidate.escape == '\0' ? "(no escape)" : std::string_view(&candidate.escape, 1), "']");
+	                  }),
+	    "\nComment Candidates: ",
+	    absl::StrJoin(comment_candidates, ", ",
+	                  [](string *out, const char &comment) {
+		                  absl::StrAppend(out, "'", std::string_view(&comment, 1), "'");
+	                  }),
+	    "\n");
 }
 
 DialectCandidates::DialectCandidates(const CSVStateMachineOptions &options) {

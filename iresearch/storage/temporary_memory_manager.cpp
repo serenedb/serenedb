@@ -8,6 +8,8 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <cmath>
 
 namespace duckdb {
@@ -401,7 +403,7 @@ idx_t TemporaryMemoryManager::ComputeReservation(const TemporaryMemoryState &tem
 		max_res[i] = states[i].get().GetRemainingSize() - 1;
 	}
 	ComputeDerivatives(states, max_res, der, n);
-	std::sort(idxs.begin(), idxs.end(), [&](const idx_t &lhs, const idx_t &rhs) { return der[lhs] < der[rhs]; });
+	absl::c_sort(idxs, [&](const idx_t &lhs, const idx_t &rhs) { return der[lhs] < der[rhs]; });
 
 	// Loop through sorted indices until we encounter the state index
 	remaining_memory = free_memory;

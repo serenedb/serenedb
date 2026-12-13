@@ -2,6 +2,8 @@
 
 #include "iresearch/main/config.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 LogicalRecursiveCTE::LogicalRecursiveCTE() : LogicalCTE(LogicalOperatorType::LOGICAL_RECURSIVE_CTE) {
@@ -18,7 +20,7 @@ LogicalRecursiveCTE::LogicalRecursiveCTE(Identifier ctename_p, TableIndex table_
 InsertionOrderPreservingMap<string> LogicalRecursiveCTE::ParamsToString() const {
 	InsertionOrderPreservingMap<string> result;
 	result["CTE Name"] = ctename.GetIdentifierName();
-	result["Table Index"] = StringUtil::Format("%llu", table_index.index);
+	result["Table Index"] = absl::StrCat(table_index.index);
 	SetParamsEstimatedCardinality(result);
 	return result;
 }
@@ -30,7 +32,7 @@ vector<TableIndex> LogicalRecursiveCTE::GetTableIndex() const {
 string LogicalRecursiveCTE::GetName() const {
 #ifdef DEBUG
 	if (DBConfigOptions::debug_print_bindings) {
-		return LogicalOperator::GetName() + StringUtil::Format(" #%llu", table_index.index);
+		return absl::StrCat(LogicalOperator::GetName(), " #", table_index.index);
 	}
 #endif
 	return LogicalOperator::GetName();

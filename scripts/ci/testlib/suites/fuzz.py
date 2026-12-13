@@ -5,11 +5,9 @@ import signal
 import subprocess
 import time
 
-from serened import pg_startup_reachable
-
 from .. import proc, reports
 from ..scheduler import CRASHED, FAILED, PASSED, STUCK, Fixture, Outcome, Unit
-from ..servers import Server
+from ..servers import Server, psql
 from . import gtest, plan, skipped, sqllogic
 
 CANCEL_FILES = 4
@@ -20,20 +18,8 @@ ACTIVE_QUERIES = ("SELECT count(*) FROM pg_stat_activity "
                   "WHERE state = 'active' AND pid NOT IN (0, pg_backend_pid())")
 
 
-def _psql(server, sql, timeout=60):
-    if not server.alive() or not pg_startup_reachable("127.0.0.1", server.port, timeout=10):
-        return None
-    try:
-        res = subprocess.run(["psql", f"host=127.0.0.1 port={server.port} user=postgres dbname=postgres "
-                              "connect_timeout=10", "-tAc", sql], capture_output=True,
-                             text=True, timeout=timeout, env={**os.environ, "PGPASSWORD": "postgres"})
-    except subprocess.TimeoutExpired:
-        return None
-    return res.stdout.strip() if res.returncode == 0 else None
-
-
 def _responsive(server, timeout=60):
-    return _psql(server, "SELECT 1", timeout) == "1"
+    return psql(server, "SELECT 1", timeout) == "1"
 
 
 def sqlsmith_units(ctx, args, skips):
@@ -165,7 +151,7 @@ def _cancellation_run(ctx, files, engine, seconds):
             drain_end = time.monotonic() + CANCEL_STOP_SECONDS * slowdown
             active = None
             while server.alive() and time.monotonic() < drain_end:
-                active = _psql(server, ACTIVE_QUERIES)
+                active = psql(server, ACTIVE_QUERIES)
                 if active == "0":
                     break
                 time.sleep(1.0)

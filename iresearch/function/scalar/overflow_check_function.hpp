@@ -237,15 +237,16 @@ void OverflowCheckFunction(DataChunk &input, ExpressionState &state, Vector &res
 	bool overflow = false;
 	if constexpr (std::is_same_v<CHECKED_OP, NegateOperator>) {
 		D_ASSERT(input.ColumnCount() == 1);
-		if (!TryNegateFlat<T>(input.data[0], result, input.size(), overflow)) {
-			UnaryExecutor::Execute<T, T>(input.data[0], result, [&overflow](T value) {
-				return NegateWrappingOperator::Operation(value, overflow);
-			});
-		}
+		const auto flat = TryNegateFlat<T>(input.data[0], result, input.size(), overflow);
 		if constexpr (MODE == IntegerOverflowMode::ERROR) {
-			if (overflow) {
+			if (!flat || overflow) {
 				UnaryExecutor::Execute<T, T, NegateOperator>(input.data[0], result);
 			}
+		} else if (!flat) {
+			UnaryExecutor::Execute<T, T>(input.data[0], result, [](T value) {
+				bool ignored = false;
+				return NegateWrappingOperator::Operation(value, ignored);
+			});
 		}
 	} else {
 		D_ASSERT(input.ColumnCount() == 2);

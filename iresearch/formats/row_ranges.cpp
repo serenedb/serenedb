@@ -12,6 +12,7 @@
 #include "utf8proc_wrapper.hpp"
 
 #include <absl/algorithm/container.h>
+#include <simdjson.h>
 
 namespace duckdb {
 
@@ -1724,7 +1725,7 @@ bool RowRangeReader::QuoteParityTerm(const RowBytes &bytes, idx_t from, idx_t li
 		const auto block = LoadBlock(bytes.data + (low - bytes.offset), available);
 		const uint64_t valid = BlockMask(available);
 		const uint64_t quotes = block.Equal(dialect.quote) & valid;
-		const uint64_t parity = CsvPrefixXor(quotes);
+		const uint64_t parity = simdjson::builtin::prefix_xor(quotes);
 		const bool odd = (parity >> 63) & 1;
 		const uint64_t outside = ~(CsvSpread(uint64_t(inside != odd)) ^ parity);
 		const uint64_t before_limit = limit > low ? BlockMask(limit - low) : 0;

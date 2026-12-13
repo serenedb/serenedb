@@ -62,6 +62,7 @@ set(SIMDJSON_ENABLE_THREADS OFF CACHE BOOL "" FORCE)
 set(SIMDJSON_CXX_STANDARD ${CMAKE_CXX_STANDARD} CACHE STRING "" FORCE)
 set(SIMDJSON_DEVELOPMENT_CHECKS ${SDB_DEV} CACHE BOOL "" FORCE)
 sdb_add_module(simdjson)
+target_link_libraries(simdjson PUBLIC FastFloat::fast_float PRIVATE fmt::fmt)
 
 ################################################################################
 ## YACLib
@@ -168,7 +169,7 @@ add_library(ICU::uc ALIAS sdb_icu)
 set(ABSL_PROPAGATE_CXX_STD OFF CACHE BOOL "" FORCE)
 set(ABSL_USE_SYSTEM_INCLUDES ON CACHE BOOL "" FORCE)
 sdb_add_module(abseil-cpp NO_WARNINGS)
-target_link_libraries(absl_strings PUBLIC simdutf)
+target_link_libraries(absl_strings PUBLIC simdutf FastFloat::fast_float)
 
 ################################################################################
 ### geographiclib-c library -- geodesic computations, used by the spatial extension

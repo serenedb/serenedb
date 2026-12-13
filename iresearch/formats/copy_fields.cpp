@@ -7,12 +7,43 @@
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
+#include <simdjson.h>
+
 #include <bit>
 #include <cstring>
 
 namespace duckdb {
 
 namespace {
+
+struct CsvEscapedBlock {
+	idx_t offset;
+	idx_t available;
+	CsvVector vector;
+	uint64_t valid;
+	uint64_t escapes;
+	uint64_t escaped;
+};
+
+template <class VISIT>
+void CsvScanEscapedBlocks(const char *data, idx_t size, char escape, uint64_t &escape_carry, VISIT &&visit) {
+	simdjson::builtin::json_escape_scanner scanner {escape_carry};
+	for (idx_t offset = 0; offset < size; offset += CSV_BLOCK_BYTES) {
+		const idx_t available = size - offset < CSV_BLOCK_BYTES ? size - offset : CSV_BLOCK_BYTES;
+		const uint64_t valid = BlockMask(available);
+		const CsvVector vector = LoadBlock(data + offset, available);
+		const uint64_t escapes = vector.Equal(escape) & valid;
+		const uint64_t escaped = scanner.next(escapes).escaped;
+		if (available < CSV_BLOCK_BYTES) {
+			scanner.next_is_escaped = (escaped >> available) & 1;
+		}
+		escape_carry = scanner.next_is_escaped;
+		if (!visit(CsvEscapedBlock {offset, available, vector, valid, escapes, escaped})) {
+			return;
+		}
+	}
+}
+
 
 constexpr const char *SQLSTATE_BAD_COPY_FILE_FORMAT = "22P04";
 constexpr idx_t PRINTOUT_BYTES = 100;

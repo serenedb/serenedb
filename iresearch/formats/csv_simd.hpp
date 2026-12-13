@@ -111,10 +111,6 @@ struct CsvVector {
 	__m256i high;
 };
 
-inline uint64_t CsvPrefixXor(uint64_t bits) {
-	return static_cast<uint64_t>(
-	    _mm_cvtsi128_si64(_mm_clmulepi64_si128(_mm_set_epi64x(0, static_cast<int64_t>(bits)), _mm_set1_epi8(-1), 0)));
-}
 
 #elif defined(__aarch64__)
 
@@ -202,9 +198,6 @@ struct CsvVector {
 	uint8x16_t parts[4];
 };
 
-inline uint64_t CsvPrefixXor(uint64_t bits) {
-	return vgetq_lane_u64(vreinterpretq_u64_p128(vmull_p64(bits, ~uint64_t(0))), 0);
-}
 
 #else
 
@@ -283,31 +276,8 @@ struct CsvVector {
 	char bytes[CSV_BLOCK_BYTES];
 };
 
-inline uint64_t CsvPrefixXor(uint64_t bits) {
-	bits ^= bits << 1;
-	bits ^= bits << 2;
-	bits ^= bits << 4;
-	bits ^= bits << 8;
-	bits ^= bits << 16;
-	bits ^= bits << 32;
-	return bits;
-}
 
 #endif
-
-inline uint64_t CsvFindEscaped(uint64_t escapes, uint64_t &carry) {
-	if (!escapes) {
-		const uint64_t escaped = carry;
-		carry = 0;
-		return escaped;
-	}
-	constexpr uint64_t ODD_BITS = 0xAAAAAAAAAAAAAAAAULL;
-	const uint64_t potential = escapes & ~carry;
-	const uint64_t codes = (((potential << 1) | ODD_BITS) - potential) ^ ODD_BITS;
-	const uint64_t escaped = codes ^ (escapes | carry);
-	carry = (codes & escapes) >> 63;
-	return escaped;
-}
 
 inline uint64_t BlockMask(idx_t available) {
 	return available >= CSV_BLOCK_BYTES ? ~uint64_t(0) : (uint64_t(1) << available) - 1;
@@ -340,32 +310,6 @@ idx_t FindLast(std::string_view data, BYTES... bytes) {
 		}
 	}
 	return std::string_view::npos;
-}
-
-struct CsvEscapedBlock {
-	idx_t offset;
-	idx_t available;
-	CsvVector vector;
-	uint64_t valid;
-	uint64_t escapes;
-	uint64_t escaped;
-};
-
-template <class VISIT>
-void CsvScanEscapedBlocks(const char *data, idx_t size, char escape, uint64_t &escape_carry, VISIT &&visit) {
-	for (idx_t offset = 0; offset < size; offset += CSV_BLOCK_BYTES) {
-		const idx_t available = size - offset < CSV_BLOCK_BYTES ? size - offset : CSV_BLOCK_BYTES;
-		const uint64_t valid = BlockMask(available);
-		const CsvVector vector = LoadBlock(data + offset, available);
-		const uint64_t escapes = vector.Equal(escape) & valid;
-		const uint64_t escaped = CsvFindEscaped(escapes, escape_carry);
-		if (available < CSV_BLOCK_BYTES) {
-			escape_carry = (escaped >> available) & 1;
-		}
-		if (!visit(CsvEscapedBlock {offset, available, vector, valid, escapes, escaped})) {
-			return;
-		}
-	}
 }
 
 } // namespace duckdb

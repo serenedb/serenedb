@@ -22,7 +22,8 @@
 #include <immintrin.h>
 #define DUCKDB_IFMA_TARGET __attribute__((target("avx512f,avx512vl,avx512bw,avx512dq,avx512ifma")))
 #define DUCKDB_AVX512_FEATURES                                                                                         \
-	"avx512f,avx512bw,avx512dq,avx512vl,avx512vbmi2,avx512vpopcntdq,vpclmulqdq,pclmul,bmi,bmi2,lzcnt,popcnt"
+	"avx512f,avx512cd,avx512bw,avx512dq,avx512vl,avx512vbmi,avx512vbmi2,avx512vpopcntdq,vpclmulqdq,pclmul,bmi,bmi2,lzcnt,"  \
+	"popcnt"
 #define DUCKDB_AVX512_TARGET      __attribute__((target(DUCKDB_AVX512_FEATURES)))
 #define DUCKDB_PRAGMA(...)        _Pragma(#__VA_ARGS__)
 #define DUCKDB_EXPAND_PRAGMA(...) DUCKDB_PRAGMA(__VA_ARGS__)

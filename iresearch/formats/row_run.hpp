@@ -143,26 +143,6 @@ static inline uint64_t BitsBelow(idx_t count) {
 	return count >= 64 ? ~uint64_t(0) : (uint64_t(1) << count) - 1;
 }
 
-template <int FIRST>
-[[gnu::always_inline]] static inline uint32_t *WritePositions(uint64_t bits, uint32_t offset, uint32_t *out) {
-	const int count = std::popcount(bits);
-	for (int i = 0; i < FIRST; i++) {
-		out[i] = offset + static_cast<uint32_t>(std::countr_zero(bits));
-		bits &= bits - 1;
-	}
-	for (int i = FIRST; i < count; i += 4) {
-		out[i] = offset + static_cast<uint32_t>(std::countr_zero(bits));
-		bits &= bits - 1;
-		out[i + 1] = offset + static_cast<uint32_t>(std::countr_zero(bits));
-		bits &= bits - 1;
-		out[i + 2] = offset + static_cast<uint32_t>(std::countr_zero(bits));
-		bits &= bits - 1;
-		out[i + 3] = offset + static_cast<uint32_t>(std::countr_zero(bits));
-		bits &= bits - 1;
-	}
-	return out + count;
-}
-
 struct PlainBlockMasks {
 	uint64_t after_terms;
 	uint64_t row_ends;
@@ -218,27 +198,11 @@ template <bool STRICT_ROWS>
 	return next_phase < columns;
 }
 
-static inline void FlagFields(uint64_t specials, uint64_t boundaries, uint64_t &pending, uint32_t *block_ends) {
-	uint64_t flagged = 0;
-	if (pending && boundaries) {
-		flagged |= Lowest(boundaries);
-	}
-	for (uint64_t rest = specials; rest; rest &= rest - 1) {
-		const uint64_t above = boundaries & AtOrAbove(Lowest(rest));
-		if (!above) {
-			break;
-		}
-		flagged |= Lowest(above);
-	}
-	if (boundaries) {
-		const uint64_t top = Highest(boundaries);
-		pending = (specials & ~(top | (top - 1))) != 0;
-	} else {
-		pending = pending || specials != 0;
-	}
-	for (; flagged; flagged &= flagged - 1) {
-		block_ends[std::popcount(boundaries & (Lowest(flagged) - 1))] |= ROW_FIELD_FLAG;
-	}
+[[gnu::always_inline]] static inline uint64_t FlagFields(uint64_t specials, uint64_t boundaries, uint64_t &pending) {
+	unsigned long long carry;
+	const uint64_t flagged = __builtin_addcll(~boundaries, specials, pending, &carry) & boundaries;
+	pending = carry;
+	return flagged;
 }
 
 struct RowRunSteps {
@@ -253,7 +217,7 @@ struct RowRunSteps {
 	uint32_t *ends_out;
 };
 
-template <bool EXTRACT, bool STRICT_ROWS, bool QUOTES>
+template <class SIMD, bool EXTRACT, bool STRICT_ROWS, bool QUOTES>
 [[gnu::always_inline]] static inline idx_t RowRunConsume(const RowRunArgs &a,
                                                          const uint64_t (*block_masks)[ROW_RUN_BATCH], bool quoted,
                                                          idx_t usable, idx_t batch_pos, RowRunSteps &steps) {
@@ -284,15 +248,16 @@ template <bool EXTRACT, bool STRICT_ROWS, bool QUOTES>
 		phase = next_phase;
 		if constexpr (EXTRACT) {
 			const auto offset = static_cast<uint32_t>(batch_pos + consumed * ROW_RUN_BLOCK - a.anchor);
-			rows_out = WritePositions<4>(masks.row_starts, offset, rows_out);
-			uint32_t *const block_ends = ends_out;
-			ends_out = WritePositions<8>(masks.boundaries, offset, ends_out);
+			rows_out = SIMD::template WriteBitIndexes<4>(rows_out, offset, masks.row_starts);
+			uint64_t flagged = 0;
 			if constexpr (QUOTES) {
 				const uint64_t raw_quote = quoted ? block_masks[2][consumed] : 0;
 				if (raw_quote | pending_flag) {
-					FlagFields(raw_quote, masks.boundaries, pending_flag, block_ends);
+					flagged = FlagFields(raw_quote, masks.boundaries, pending_flag);
 				}
 			}
+			ends_out = flagged ? SIMD::template WriteBitIndexes<8, true>(ends_out, offset, masks.boundaries, flagged)
+			                   : SIMD::template WriteBitIndexes<8>(ends_out, offset, masks.boundaries);
 			open_rows += std::popcount(masks.row_starts);
 			open_rows -= std::popcount(masks.row_ends);
 		}
@@ -435,8 +400,8 @@ static void RowRunBlocks(const RowRunArgs &a, RowRunState &s) {
 		phase = next_phase;
 		if constexpr (EXTRACT) {
 			const auto offset = static_cast<uint32_t>(pos - a.anchor);
-			rows_out = WritePositions<4>(masks.row_starts, offset, rows_out);
-			ends_out = WritePositions<8>(masks.boundaries, offset, ends_out);
+			rows_out = SIMD::template WriteBitIndexes<4>(rows_out, offset, masks.row_starts);
+			ends_out = SIMD::template WriteBitIndexes<8>(ends_out, offset, masks.boundaries);
 			open_rows += std::popcount(masks.row_starts);
 			open_rows -= std::popcount(masks.row_ends);
 		}
@@ -579,7 +544,7 @@ static void RowRunBlocks(const RowRunArgs &a, RowRunState &s) {
 				consumed = usable;
 			} else {
 				consumed =
-				    RowRunConsume<EXTRACT, STRICT_ROWS, QUOTES>(a, block_masks, quoted, usable, batch_pos, steps);
+				    RowRunConsume<SIMD, EXTRACT, STRICT_ROWS, QUOTES>(a, block_masks, quoted, usable, batch_pos, steps);
 			}
 			phase = steps.phase;
 			rows = steps.rows;

@@ -8,6 +8,8 @@
 #if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__)) && !defined(_MSC_VER)
 
 #include <immintrin.h>
+#include <simdjson.h>
+#include <simdjson/icelake.h>
 
 DUCKDB_AVX512_REGION_BEGIN
 
@@ -42,9 +44,13 @@ struct Avx512RunSimd {
 		__m512i bytes;
 	};
 
+	template <int FIRST, bool MARKED = false>
+	static uint32_t *WriteBitIndexes(uint32_t *out, uint32_t base, uint64_t bits, uint64_t marked = 0) {
+		return simdjson::icelake::write_bit_indexes<FIRST, MARKED>(out, base, bits, marked);
+	}
+
 	static uint64_t PrefixXor(uint64_t bits) {
-		return static_cast<uint64_t>(_mm_cvtsi128_si64(
-		    _mm_clmulepi64_si128(_mm_set_epi64x(0, static_cast<int64_t>(bits)), _mm_set1_epi8(-1), 0)));
+		return simdjson::icelake::prefix_xor(bits);
 	}
 
 	static __m512i Top(uint64_t bit) {

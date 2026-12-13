@@ -46,6 +46,7 @@ struct Api {
   void (*start)(const ListenSpec& spec) = nullptr;
   bool own_listener = false;
   bool login = true;
+  bool run_as = false;
 };
 
 }  // namespace sdb::network::http

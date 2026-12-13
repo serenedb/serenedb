@@ -107,6 +107,11 @@ std::shared_ptr<const ListenOptions> Parse(const ListenSpec& spec,
       if (options->schema.empty()) {
         SDB_FATAL(GENERAL, "empty 'schema' in endpoint '", url, "'");
       }
+    } else if (key == "anonymous_role") {
+      options->anonymous_role = PercentDecode(value);
+      if (options->anonymous_role.empty()) {
+        SDB_FATAL(GENERAL, "empty 'anonymous_role' in endpoint '", url, "'");
+      }
     } else if (key == "create_schema") {
       options->create_schema = ParseBoolParam(value, key, url);
     } else if (key == "sslmode") {
@@ -121,10 +126,6 @@ std::shared_ptr<const ListenOptions> Parse(const ListenSpec& spec,
     SDB_FATAL(GENERAL,
               "TLS material is not valid on a plaintext http endpoint '", url,
               "' (use https://)");
-  }
-  if (https && spec.proxy != ProxyMode::Off) {
-    SDB_FATAL(GENERAL, "proxy_protocol is not supported on an https listener '",
-              url, "' (the PROXY header precedes the TLS handshake)");
   }
   if (options->apis.empty()) {
     SDB_FATAL(GENERAL, "http endpoint '", url,
@@ -165,11 +166,14 @@ class HttpListener final : public AcceptorBase {
     _deps.max_body_bytes = http::MaxBodyBytes(options.apis);
     _deps.login = absl::c_all_of(
       options.apis, [](const http::Api* api) { return api->login; });
+    _deps.run_as = absl::c_any_of(
+      options.apis, [](const http::Api* api) { return api->run_as; });
     _deps.cancel = &context.cancel;
     _deps.sessions = &context.sessions;
     _deps.cors_origins = _cors_origins;
     _deps.database = options.database;
     _deps.schema = options.schema;
+    _deps.anonymous_role = options.anonymous_role;
     _deps.proxy = spec.proxy;
     _deps.proxy_from = spec.proxy_from;
     _deps.auth_timeout = AuthTimeout();

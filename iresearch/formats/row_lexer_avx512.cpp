@@ -4,6 +4,8 @@
 
 #include <bit>
 #include <cstring>
+#include <type_traits>
+#include <utility>
 
 #if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__)) && !defined(_MSC_VER)
 
@@ -20,29 +22,12 @@ namespace duckdb {
 
 namespace {
 
+namespace avx512 {
+#include "iresearch/formats/block_vector.inl"
+} // namespace avx512
+
 struct Avx512RunSimd {
-	struct Vector {
-		Vector() : bytes(_mm512_setzero_si512()) {
-		}
-		explicit Vector(const char *block) : bytes(_mm512_loadu_si512(block)) {
-		}
-
-		uint64_t Equal(char byte) const {
-			return _mm512_cmpeq_epi8_mask(bytes, _mm512_set1_epi8(byte));
-		}
-		template <class... BYTES>
-		bool ContainsAny(BYTES... needles) const {
-			return (Equal(needles) | ...) != 0;
-		}
-		void Merge(const Vector &other) {
-			bytes = _mm512_or_si512(bytes, other.bytes);
-		}
-		bool HasNonAscii() const {
-			return _mm512_movepi8_mask(bytes) != 0;
-		}
-
-		__m512i bytes;
-	};
+	using Vector = avx512::BlockVector<simdjson::icelake::simd::simd8, simdjson::icelake::simd::simd8x64>;
 
 	template <int FIRST, bool MARKED = false>
 	[[gnu::always_inline]] static uint32_t *WriteBitIndexes(uint32_t *out, uint32_t base, uint64_t bits,
@@ -145,12 +130,12 @@ struct Avx512RunSimd {
 
 	struct QuoteScan {
 		void Note(const Vector &vector, char quote, uint64_t *masks, idx_t block) {
-			const __mmask64 mask = _mm512_cmpeq_epi8_mask(vector.bytes, _mm512_set1_epi8(quote));
-			_store_mask64(reinterpret_cast<__mmask64 *>(masks + block), mask);
-			found = _kor_mask64(found, mask);
+			const uint64_t mask = vector.Equal(quote);
+			masks[block] = mask;
+			found |= mask;
 		}
 		bool Any() const {
-			return !_kortestz_mask64_u8(found, found);
+			return found != 0;
 		}
 		void Load(const char *batch, idx_t blocks, char quote, uint64_t *masks) {
 		}
@@ -197,7 +182,7 @@ struct Avx512RunSimd {
 			return misplaced ? static_cast<idx_t>(std::countr_zero(misplaced)) : blocks;
 		}
 
-		__mmask64 found = 0;
+		uint64_t found = 0;
 	};
 };
 

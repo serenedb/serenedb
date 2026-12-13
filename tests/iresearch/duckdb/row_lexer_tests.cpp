@@ -23,7 +23,9 @@
 #include <iresearch/formats/csv_grammar.hpp>
 #include <iresearch/formats/csv_simd.hpp>
 #include <iresearch/formats/row_lexer.hpp>
+#include <random>
 #include <string>
+#include <vector>
 
 #include "tests_shared.hpp"
 
@@ -97,6 +99,100 @@ TEST(RowLexerTest, MultiByteDelimiterNeverMatchesPastTheInputsEnd) {
             .rows,
           Count(grammar, input + tail + std::string(kBlock, 'A'), n).rows);
       }
+    }
+  }
+}
+
+uint64_t ScalarEqual(const char* block, char byte) {
+  uint64_t mask = 0;
+  for (int i = 0; i < 64; ++i) {
+    mask |= uint64_t(block[i] == byte) << i;
+  }
+  return mask;
+}
+
+TEST(CsvVectorTest, MatchesScalarBytes) {
+  std::mt19937_64 rng(1);
+  const char specials[] = {',',    '"',    '\n',   '\r', '\\',  ' ',
+                           '\x80', '\xC3', '\xFF', '\0', '\x7F'};
+  uint8_t low[16];
+  uint8_t high[16];
+  for (int iter = 0; iter < 20000; ++iter) {
+    char block[64];
+    for (auto& byte : block) {
+      const uint64_t random = rng();
+      byte = random % 3 ? specials[(random >> 8) % sizeof(specials)]
+                        : static_cast<char>(random >> 16);
+    }
+    for (int i = 0; i < 16; ++i) {
+      low[i] = static_cast<uint8_t>(rng());
+      high[i] = static_cast<uint8_t>(rng());
+    }
+    const char a = specials[iter % sizeof(specials)];
+    const char b = specials[(iter / 5) % sizeof(specials)];
+    uint64_t non_ascii = 0;
+    uint64_t in_table = 0;
+    for (int i = 0; i < 64; ++i) {
+      const auto byte = static_cast<uint8_t>(block[i]);
+      non_ascii |= uint64_t(byte >> 7) << i;
+      in_table |= uint64_t((low[byte & 15] & high[byte >> 4]) != 0) << i;
+    }
+    const duckdb::CsvVector vector(block);
+    ASSERT_EQ(ScalarEqual(block, a), vector.Equal(a));
+    ASSERT_EQ(ScalarEqual(block, a) | ScalarEqual(block, b),
+              vector.EqualAny(a, b));
+    ASSERT_EQ((ScalarEqual(block, a) | ScalarEqual(block, b)) != 0,
+              vector.ContainsAny(a, b));
+    ASSERT_EQ(non_ascii, vector.NonAscii());
+    ASSERT_EQ(non_ascii != 0, vector.HasNonAscii());
+    ASSERT_EQ(in_table, vector.Lookup(low, high));
+    duckdb::CsvVector merged;
+    ASSERT_FALSE(merged.Any());
+    merged.MergeEqual(vector, a);
+    ASSERT_EQ(ScalarEqual(block, a) != 0, merged.Any());
+    ASSERT_EQ(ScalarEqual(block, a), merged.NonAscii());
+    merged.Merge(vector);
+    ASSERT_EQ(ScalarEqual(block, a) | non_ascii, merged.NonAscii());
+  }
+}
+
+TEST(RowLexerTest, FlagsQuotedFieldsAcrossBlocks) {
+  constexpr duckdb::idx_t kColumns = 4;
+  duckdb::CSVReaderOptions options;
+  duckdb::CSVStateMachineOptions machine_options(
+    ",", '"', '"', '\0', duckdb::NewLineIdentifier::SINGLE_N, true);
+  duckdb::CSVStateMachine machine(options, machine_options);
+  const auto grammar = duckdb::CsvGrammar::For(machine);
+  std::mt19937_64 rng(2);
+  for (int density = 0; density < 4; ++density) {
+    std::string input;
+    std::vector<bool> quoted;
+    for (int row = 0; row < 400; ++row) {
+      for (duckdb::idx_t column = 0; column < kColumns; ++column) {
+        const bool quote = rng() % 4 < static_cast<uint64_t>(density);
+        std::string value(rng() % 50, 'v');
+        if (quote && !value.empty() && rng() % 2) {
+          value.insert(rng() % value.size(), "\"\"");
+        }
+        input += quote ? "\"" + value + "\"" : value;
+        input += column + 1 == kColumns ? '\n' : ',';
+        quoted.push_back(quote);
+      }
+    }
+    SCOPED_TRACE(testing::Message() << "density=" << density);
+    const auto size = input.size();
+    input.append(duckdb::CSV_BLOCK_BYTES, '\0');
+    duckdb::RowLexer lexer(duckdb::RowDialect::DuckDB(grammar), kColumns,
+                           duckdb::idx_t{1} << 20, false);
+    duckdb::RowCursor cursor;
+    lexer.Start(cursor, 0, true);
+    duckdb::RowFields fields;
+    fields.Clear();
+    ASSERT_TRUE(lexer.Feed(cursor, input.data(), 0, size, true, &fields));
+    ASSERT_EQ(quoted.size(), fields.end_count);
+    for (duckdb::idx_t i = 0; i < fields.end_count; ++i) {
+      ASSERT_EQ(quoted[i], (fields.ends[i] & duckdb::ROW_FIELD_FLAG) != 0)
+        << "field " << i;
     }
   }
 }

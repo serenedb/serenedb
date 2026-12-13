@@ -62,7 +62,15 @@ set(SIMDJSON_ENABLE_THREADS OFF CACHE BOOL "" FORCE)
 set(SIMDJSON_CXX_STANDARD ${CMAKE_CXX_STANDARD} CACHE STRING "" FORCE)
 set(SIMDJSON_DEVELOPMENT_CHECKS ${SDB_DEV} CACHE BOOL "" FORCE)
 sdb_add_module(simdjson)
-target_link_libraries(simdjson PUBLIC FastFloat::fast_float PRIVATE fmt::fmt)
+target_link_libraries(
+    simdjson
+    PUBLIC FastFloat::fast_float simdutf
+    PRIVATE fmt::fmt
+)
+target_include_directories(
+    simdjson
+    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/simdutf/src
+)
 
 ################################################################################
 ## YACLib

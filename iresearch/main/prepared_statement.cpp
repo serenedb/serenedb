@@ -1,4 +1,5 @@
 #include "iresearch/main/prepared_statement.hpp"
+#include <absl/strings/str_cat.h>
 #include "iresearch/common/exception.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/parser/statement/execute_statement.hpp"
@@ -110,7 +111,7 @@ unique_ptr<QueryResult> PreparedStatement::Execute(identifier_map_t<BoundParamet
 unique_ptr<QueryResult> PreparedStatement::Execute(vector<Value> &values, const QueryParameters &query_parameters) {
 	identifier_map_t<BoundParameterData> named_values;
 	for (idx_t i = 0; i < values.size(); i++) {
-		named_values[Identifier(std::to_string(i + 1))] = BoundParameterData(values[i]);
+		named_values[Identifier(absl::StrCat(i + 1))] = BoundParameterData(values[i]);
 	}
 	return Execute(named_values, query_parameters);
 }
@@ -119,7 +120,7 @@ unique_ptr<QueryResult> PreparedStatement::Submit(vector<Value> &values, const Q
 	identifier_map_t<BoundParameterData> named_values;
 	for (idx_t i = 0; i < values.size(); i++) {
 		auto &val = values[i];
-		named_values[Identifier(std::to_string(i + 1))] = BoundParameterData(val);
+		named_values[Identifier(absl::StrCat(i + 1))] = BoundParameterData(val);
 	}
 	return Submit(named_values, query_parameters);
 }

@@ -2,6 +2,8 @@
 
 #include "iresearch/common/arrow/arrow_schema_util.hpp"
 
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 namespace ext_arrow {
 
@@ -123,11 +125,10 @@ ArrowIpcMessageType IPCStreamReader::ReadNextMessage(vector<ArrowIpcMessageType>
 			return actual_type;
 		}
 	}
-	string expected;
-	for (idx_t i = 0; i < expected_types.size(); i++) {
-		expected += (i ? " or " : "") + string(MessageTypeString(expected_types[i]));
-	}
-	const string actual = actual_type == ArrowIpcMessageType::NONE ? "end of stream" : MessageTypeString(actual_type);
+	const auto expected = absl::StrJoin(expected_types, " or ", [](string *out, ArrowIpcMessageType type) {
+		out->append(MessageTypeString(type));
+	});
+	const char *actual = actual_type == ArrowIpcMessageType::NONE ? "end of stream" : MessageTypeString(actual_type);
 	throw IOException("Expected %s Arrow IPC message but got %s", expected, actual);
 }
 

@@ -9,7 +9,8 @@
 #include "iresearch/parallel/pipeline.hpp"
 #include "iresearch/parallel/thread_context.hpp"
 
-#include <numeric>
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_join.h>
 
 namespace duckdb {
 
@@ -20,7 +21,7 @@ PhysicalLookupJoin::PhysicalLookupJoin(PhysicalPlan &physical_plan, vector<Logic
     : PhysicalOperator(physical_plan, PhysicalOperatorType::LOOKUP_JOIN, std::move(types), estimated_cardinality),
       lookup(std::move(lookup_p)), row_id_columns(std::move(row_id_columns_p)), key_names(std::move(key_names_p)),
       output_columns(this->types.size()) {
-	std::iota(output_columns.begin(), output_columns.end(), 0);
+	absl::c_iota(output_columns, 0);
 	children.push_back(ids);
 	children.push_back(source);
 }
@@ -145,9 +146,8 @@ SinkFinalizeType PhysicalLookupJoin::Finalize(Pipeline &pipeline, Event &event, 
 	CreateSortKeyHelpers::CreateSortKey(sink.ids, modifiers, keys);
 	auto key_data = FlatVector::GetData<string_t>(keys);
 	sink.order.resize(sink.count);
-	std::iota(sink.order.begin(), sink.order.end(), 0);
-	std::sort(sink.order.begin(), sink.order.end(),
-	          [&](sel_t a, sel_t b) { return LessThan::Operation(key_data[a], key_data[b]); });
+	absl::c_iota(sink.order, 0);
+	absl::c_sort(sink.order, [&](sel_t a, sel_t b) { return LessThan::Operation(key_data[a], key_data[b]); });
 
 	sink.batch_count = (sink.count + STANDARD_VECTOR_SIZE - 1) / STANDARD_VECTOR_SIZE;
 	sink.batch_size = (sink.count + sink.batch_count - 1) / sink.batch_count;
@@ -244,7 +244,7 @@ SourceResultType PhysicalLookupJoin::GetDataInternal(ExecutionContext &context, 
 
 InsertionOrderPreservingMap<string> PhysicalLookupJoin::ParamsToString() const {
 	InsertionOrderPreservingMap<string> result;
-	result["Key"] = StringUtil::Join(key_names, ", ");
+	result["Key"] = absl::StrJoin(key_names, ", ");
 	SetEstimatedCardinality(result, estimated_cardinality);
 	return result;
 }

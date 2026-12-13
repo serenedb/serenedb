@@ -22,7 +22,7 @@ struct CreateJobInfo : public CreateInfo {
 	static bool IsScript(const vector<unique_ptr<SQLStatement>> &body);
 	static string BodyToString(const vector<unique_ptr<SQLStatement>> &body);
 	static vector<unique_ptr<SQLStatement>> CopyBody(const vector<unique_ptr<SQLStatement>> &body);
-	void SetBody(const string &sql);
+	void SetBody(std::string_view sql);
 
 	JobSchedule schedule;
 	bool suspended = false;

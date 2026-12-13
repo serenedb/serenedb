@@ -19,6 +19,8 @@
 #include "iresearch/common/types/column/column_data_scan_states.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 PhysicalIEJoin::PhysicalIEJoin(PhysicalPlan &physical_plan, LogicalComparisonJoin &op, PhysicalOperator &left,
@@ -1318,7 +1320,7 @@ bool IEJoinGlobalSourceState::TryPrepareNextStage() {
 
 idx_t IEJoinGlobalSourceState::MaxThreads() {
 	// We can't leverage any more threads than tasks.
-	return *std::max_element(stage_tasks.begin(), stage_tasks.end());
+	return *absl::c_max_element(stage_tasks);
 }
 
 void IEJoinGlobalSourceState::FinishTask(TaskPtr task) {

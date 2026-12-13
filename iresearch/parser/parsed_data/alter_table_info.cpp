@@ -1,7 +1,11 @@
 #include "iresearch/parser/parsed_data/alter_table_info.hpp"
+#include <absl/container/inlined_vector.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+#include <absl/strings/str_split.h>
+#include <absl/strings/strip.h>
 
 #include "iresearch/common/sql_identifier.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/common/logical_type_info.hpp"
 #include "iresearch/function/macro_function.hpp"
@@ -10,9 +14,22 @@
 
 namespace duckdb {
 
-static string DottedNameToSQL(const string &name) {
-	return StringUtil::Join(StringUtil::Split(name, '.'), ".",
-	                        [](const string &part) { return SQLIdentifier::ToString(part); });
+static string IdentifierPathToSQL(const vector<Identifier> &path) {
+	return absl::StrJoin(path, ".", SQLIdentifierFormatter());
+}
+
+static string DottedNameToSQL(std::string_view name) {
+	if (name.empty()) {
+		return {};
+	}
+	return absl::StrJoin(absl::StrSplit(absl::StripSuffix(name, "."), '.'), ".", SQLIdentifierFormatter());
+}
+
+static std::string_view TargetKeywordToSQL(CatalogType type, bool include_functions, bool include_procedures) {
+	if (type == CatalogType::MACRO_ENTRY) {
+		return ParseInfo::RoutineKeyword(include_functions, include_procedures);
+	}
+	return ParseInfo::TypeToString(type);
 }
 
 static string PrivilegesToSQL(AclMode privileges, const vector<ColumnPrivilege> &columns) {
@@ -28,10 +45,10 @@ static string PrivilegesToSQL(AclMode privileges, const vector<ColumnPrivilege> 
 			}
 		}
 		if (!names.empty()) {
-			items.push_back(string(named.keyword) + " (" + StringUtil::Join(names, ", ") + ")");
+			items.push_back(absl::StrCat(named.keyword, " (", absl::StrJoin(names, ", "), ")"));
 		}
 	}
-	return StringUtil::Join(items, ", ");
+	return absl::StrJoin(items, ", ");
 }
 
 static string ConfigClauseToSQL(const vector<string> &set_config, const vector<string> &reset_config,
@@ -40,12 +57,12 @@ static string ConfigClauseToSQL(const vector<string> &set_config, const vector<s
 		return " RESET ALL";
 	}
 	if (!reset_config.empty()) {
-		return " RESET " + Settings::ConfigNameToSQL(reset_config[0]);
+		return absl::StrCat(" RESET ", Settings::ConfigNameToSQL(reset_config[0]));
 	}
 	if (set_config.empty()) {
-		return string();
+		return {};
 	}
-	return " SET " + Settings::ConfigToSQL(set_config[0]);
+	return absl::StrCat(" SET ", Settings::ConfigToSQL(set_config[0]));
 }
 
 //===--------------------------------------------------------------------===//
@@ -72,31 +89,20 @@ unique_ptr<AlterInfo> ChangeOwnershipInfo::Copy() const {
 }
 
 string ChangeOwnershipInfo::ToString() const {
-	string result = "";
-
-	result += "ALTER ";
-	result += TypeToString(entry_catalog_type);
-	result += " ";
-	if (if_not_found == OnEntryNotFound::RETURN_NULL) {
-		result += "IF EXISTS ";
-	}
-	result += GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA);
-	result += " OWNED BY ";
-	if (!owner_path.empty()) {
-		for (idx_t i = 0; i < owner_path.size(); i++) {
-			if (i) {
-				result += ".";
-			}
-			result += SQLIdentifier(owner_path[i].GetIdentifierName());
+	const auto owner = [&]() -> string {
+		if (!owner_path.empty()) {
+			return IdentifierPathToSQL(owner_path);
 		}
-	} else if (owner_name.empty()) {
-		result += "NONE";
-	} else {
-		result += QualifiedName(GetQualifiedName().Catalog(), owner_schema, owner_name)
-		              .ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA);
-	}
-	result += ";";
-	return result;
+		if (owner_name.empty()) {
+			return "NONE";
+		}
+		return QualifiedName(GetQualifiedName().Catalog(), owner_schema, owner_name)
+		    .ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA);
+	}();
+	return absl::StrCat("ALTER ", TypeToString(entry_catalog_type), " ",
+	                    if_not_found == OnEntryNotFound::RETURN_NULL ? "IF EXISTS " : "",
+	                    GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA), " OWNED BY ",
+	                    owner, ";");
 }
 
 //===--------------------------------------------------------------------===//
@@ -123,22 +129,11 @@ unique_ptr<AlterInfo> SetCommentInfo::Copy() const {
 }
 
 string SetCommentInfo::ToString() const {
-	string result = "";
-
-	result += "COMMENT ON ";
-	result += entry_catalog_type == CatalogType::MACRO_ENTRY
-	              ? ParseInfo::RoutineKeyword(include_functions, include_procedures)
-	              : ParseInfo::TypeToString(entry_catalog_type);
-	result += " ";
-	result += GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA);
-	if (has_func_args) {
-		result += "(" + MacroFunction::ParameterTypesToString(func_parameters) + ")";
-	}
-	result += " IS ";
-	result += comment_value.ToSQLString();
-
-	result += ";";
-	return result;
+	const auto args = has_func_args ? MacroFunction::ParameterTypesToString(func_parameters) : string();
+	return absl::StrCat("COMMENT ON ", TargetKeywordToSQL(entry_catalog_type, include_functions, include_procedures),
+	                    " ", GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA),
+	                    has_func_args ? "(" : "", args, has_func_args ? ")" : "", " IS ", comment_value.ToSQLString(),
+	                    ";");
 }
 
 SetCommentInfo::SetCommentInfo() : AlterInfo(AlterType::SET_COMMENT) {
@@ -163,22 +158,12 @@ unique_ptr<AlterInfo> SetSchemaInfo::Copy() const {
 }
 
 string SetSchemaInfo::ToString() const {
-	string result = "ALTER ";
-	result += entry_catalog_type == CatalogType::MACRO_ENTRY
-	              ? ParseInfo::RoutineKeyword(include_functions, include_procedures)
-	              : ParseInfo::TypeToString(entry_catalog_type);
-	result += " ";
-	if (if_not_found == OnEntryNotFound::RETURN_NULL) {
-		result += "IF EXISTS ";
-	}
-	result += GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA);
-	if (has_func_args) {
-		result += "(" + MacroFunction::ParameterTypesToString(func_parameters) + ")";
-	}
-	result += " SET SCHEMA ";
-	result += SQLIdentifier(new_schema);
-	result += ";";
-	return result;
+	const auto args = has_func_args ? MacroFunction::ParameterTypesToString(func_parameters) : string();
+	return absl::StrCat("ALTER ", TargetKeywordToSQL(entry_catalog_type, include_functions, include_procedures), " ",
+	                    if_not_found == OnEntryNotFound::RETURN_NULL ? "IF EXISTS " : "",
+	                    GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA),
+	                    has_func_args ? "(" : "", args, has_func_args ? ")" : "", " SET SCHEMA ",
+	                    SQLIdentifier::ToString(new_schema), ";");
 }
 
 SetSchemaInfo::SetSchemaInfo() : AlterInfo(AlterType::SET_SCHEMA) {
@@ -231,29 +216,15 @@ unique_ptr<AlterInfo> AlterPermissionsInfo::Copy() const {
 	return std::move(result);
 }
 
-static string TargetKeywordToSQL(const AlterPermissionsInfo &info) {
-	if (info.entry_catalog_type == CatalogType::MACRO_ENTRY) {
-		return ParseInfo::RoutineKeyword(info.include_functions, info.include_procedures);
-	}
-	return ParseInfo::TypeToString(info.entry_catalog_type);
-}
-
-static string GrantTargetToSQL(const AlterPermissionsInfo &info) {
+static std::string_view GrantTargetToSQL(const AlterPermissionsInfo &info) {
 	switch (info.entry_catalog_type) {
 	case CatalogType::VIEW_ENTRY:
 		return "TABLE";
 	case CatalogType::FOREIGN_SERVER_ENTRY:
 		return "FOREIGN SERVER";
 	default:
-		return TargetKeywordToSQL(info);
+		return TargetKeywordToSQL(info.entry_catalog_type, info.include_functions, info.include_procedures);
 	}
-}
-
-static string GrantObjectsToSQL(CatalogType type, bool include_functions, bool include_procedures) {
-	if (type == CatalogType::MACRO_ENTRY) {
-		return ParseInfo::RoutineKeyword(include_functions, include_procedures) + "S";
-	}
-	return ParseInfo::TypeToString(type) + "S";
 }
 
 static string PermissionsTargetToSQL(const AlterPermissionsInfo &info, const QualifiedName &name,
@@ -263,68 +234,58 @@ static string PermissionsTargetToSQL(const AlterPermissionsInfo &info, const Qua
 	}
 	auto target = name.ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA);
 	if (has_func_args) {
-		target += "(" + MacroFunction::ParameterTypesToString(func_parameters) + ")";
+		absl::StrAppend(&target, "(", MacroFunction::ParameterTypesToString(func_parameters), ")");
 	}
 	return target;
 }
 
-template <class T>
-static vector<T> ListedOr(const vector<T> &listed, const T &single) {
-	if (listed.empty() && !single.empty()) {
-		return {single};
-	}
-	return listed;
-}
-
 string AlterPermissionsInfo::ToString() const {
-	vector<string> objects_sql;
-	for (auto &object : objects) {
-		objects_sql.push_back(PermissionsTargetToSQL(*this, object.name, object.func_parameters, object.has_func_args));
-	}
-	if (objects.empty()) {
-		objects_sql.push_back(PermissionsTargetToSQL(*this, GetQualifiedName(), func_parameters, has_func_args));
-	}
-	auto targets = StringUtil::Join(objects_sql, ", ");
+	const auto targets =
+	    objects.empty() ? PermissionsTargetToSQL(*this, GetQualifiedName(), func_parameters, has_func_args)
+	                    : absl::StrJoin(objects, ", ", [this](string *out, const ObjectReference &object) {
+		                      absl::StrAppend(out, PermissionsTargetToSQL(*this, object.name, object.func_parameters,
+		                                                                  object.has_func_args));
+	                      });
 	if (!new_owner.empty()) {
-		return "ALTER " + TargetKeywordToSQL(*this) +
-		       (if_not_found == OnEntryNotFound::RETURN_NULL ? " IF EXISTS " : " ") + targets + " OWNER TO " +
-		       new_owner.ToString() + ";";
+		return absl::StrCat("ALTER ", TargetKeywordToSQL(entry_catalog_type, include_functions, include_procedures),
+		                    if_not_found == OnEntryNotFound::RETURN_NULL ? " IF EXISTS " : " ", targets, " OWNER TO ",
+		                    new_owner.ToString(), ";");
 	}
-	string result;
-	if (default_objtype != CatalogType::INVALID) {
-		result = "ALTER DEFAULT PRIVILEGES ";
-		if (!for_roles.empty()) {
-			result += "FOR ROLE " + RoleSpec::ToString(for_roles) + " ";
-		}
-		if (!default_schemas.empty()) {
-			result += "IN SCHEMA " + StringUtil::Join(default_schemas, ", ", DottedNameToSQL) + " ";
-		}
+	const bool default_privileges = default_objtype != CatalogType::INVALID;
+	const bool for_role = default_privileges && !for_roles.empty();
+	const bool in_schema = default_privileges && !default_schemas.empty();
+	const auto roles = for_role ? RoleSpec::ToString(for_roles) : string();
+	string schemas;
+	if (in_schema) {
+		schemas = absl::StrJoin(default_schemas, ", ", [](string *out, const string &schema) {
+			absl::StrAppend(out, DottedNameToSQL(schema));
+		});
 	}
-	result += revoke ? "REVOKE " : "GRANT ";
-	if (revoke && option_only) {
-		result += "GRANT OPTION FOR ";
-	}
-	result += PrivilegesToSQL(privileges, column_privileges) + " ON ";
-	if (default_objtype != CatalogType::INVALID) {
-		result += GrantObjectsToSQL(default_objtype, true, false);
+	std::string_view all;
+	std::string_view object_keyword;
+	std::string_view object_suffix;
+	std::string_view object_targets;
+	if (default_privileges) {
+		object_keyword = TargetKeywordToSQL(default_objtype, true, false);
+		object_suffix = "S";
 	} else if (all_in_schema) {
-		result += "ALL " + GrantObjectsToSQL(entry_catalog_type, include_functions, include_procedures) +
-		          " IN SCHEMA " + targets;
+		all = "ALL ";
+		object_keyword = TargetKeywordToSQL(entry_catalog_type, include_functions, include_procedures);
+		object_suffix = "S IN SCHEMA ";
+		object_targets = targets;
 	} else {
-		result += GrantTargetToSQL(*this) + " " + targets;
+		object_keyword = GrantTargetToSQL(*this);
+		object_suffix = " ";
+		object_targets = targets;
 	}
-	result += revoke ? " FROM " : " TO ";
-	result += RoleSpec::ToString(ListedOr(grantees, grantee));
-	if (!revoke && with_grant_option) {
-		result += " WITH GRANT OPTION";
-	}
-	if (!granted_by.empty()) {
-		result += " GRANTED BY " + granted_by.ToString();
-	}
-	if (revoke && cascade) {
-		result += " CASCADE";
-	}
-	return result + ";";
+	return absl::StrCat(
+	    default_privileges ? "ALTER DEFAULT PRIVILEGES " : "", for_role ? "FOR ROLE " : "", roles, for_role ? " " : "",
+	    in_schema ? "IN SCHEMA " : "", schemas, in_schema ? " " : "", revoke ? "REVOKE " : "GRANT ",
+	    revoke && option_only ? "GRANT OPTION FOR " : "", PrivilegesToSQL(privileges, column_privileges), " ON ", all,
+	    object_keyword, object_suffix, object_targets, revoke ? " FROM " : " TO ",
+	    grantees.empty() && !grantee.empty() ? grantee.ToString() : RoleSpec::ToString(grantees),
+	    !revoke && with_grant_option ? " WITH GRANT OPTION" : "", granted_by.empty() ? "" : " GRANTED BY ",
+	    granted_by.empty() ? string() : granted_by.ToString(), revoke && cascade ? " CASCADE" : "", ";");
 }
 
 ReplaceDefinitionInfo::ReplaceDefinitionInfo(unique_ptr<CreateInfo> definition_p)
@@ -414,60 +375,51 @@ static string MembershipToSQL(const AlterRoleInfo &info) {
 	auto roles = info.granted_roles.empty() ? info.grant_role.ToString() : RoleSpec::ToString(info.granted_roles);
 	auto members = info.members.empty() ? info.Target().ToString() : RoleSpec::ToString(info.members);
 	if (info.alter_group) {
-		return "ALTER GROUP " + roles + (info.revoke ? " DROP USER " : " ADD USER ") + members + ";";
+		return absl::StrCat("ALTER GROUP ", roles, info.revoke ? " DROP USER " : " ADD USER ", members, ";");
 	}
-	string result = info.revoke ? "REVOKE " : "GRANT ";
+	std::string_view option_for;
 	if (info.revoke && info.option_only) {
-		result += info.admin_option == 0 ? "ADMIN" : info.inherit_option == 0 ? "INHERIT" : "SET";
-		result += " OPTION FOR ";
+		option_for = info.admin_option == 0     ? "ADMIN OPTION FOR "
+		             : info.inherit_option == 0 ? "INHERIT OPTION FOR "
+		                                        : "SET OPTION FOR ";
 	}
-	result += roles + (info.revoke ? " FROM " : " TO ") + members;
+	absl::InlinedVector<std::string_view, 3> options;
 	if (!info.revoke) {
-		vector<string> options;
-		auto option = [&](const char *name, int8_t value) {
+		auto option = [&](int8_t value, std::string_view if_true, std::string_view if_false) {
 			if (value >= 0) {
-				options.push_back(string(name) + (value ? " TRUE" : " FALSE"));
+				options.push_back(value ? if_true : if_false);
 			}
 		};
-		option("ADMIN", info.admin_option);
-		option("INHERIT", info.inherit_option);
-		option("SET", info.set_option);
-		if (!options.empty()) {
-			result += " WITH " + StringUtil::Join(options, ", ");
-		}
+		option(info.admin_option, "ADMIN TRUE", "ADMIN FALSE");
+		option(info.inherit_option, "INHERIT TRUE", "INHERIT FALSE");
+		option(info.set_option, "SET TRUE", "SET FALSE");
 	}
-	if (!info.granted_by.empty()) {
-		result += " GRANTED BY " + info.granted_by.ToString();
-	}
-	if (info.revoke && info.cascade) {
-		result += " CASCADE";
-	}
-	return result + ";";
+	return absl::StrCat(info.revoke ? "REVOKE " : "GRANT ", option_for, roles, info.revoke ? " FROM " : " TO ", members,
+	                    options.empty() ? "" : " WITH ", absl::StrJoin(options, ", "),
+	                    info.granted_by.empty() ? "" : " GRANTED BY ",
+	                    info.granted_by.empty() ? string() : info.granted_by.ToString(),
+	                    info.revoke && info.cascade ? " CASCADE" : "", ";");
 }
 
 string AlterRoleInfo::ToString() const {
 	if (!grant_role.empty() || !granted_roles.empty()) {
 		return MembershipToSQL(*this);
 	}
-	string result = "ALTER ROLE " + Target().ToString();
+	const auto target = Target().ToString();
 	if (!new_name.empty()) {
-		return result + " RENAME TO " + SQLIdentifier::ToString(new_name) + ";";
+		return absl::StrCat("ALTER ROLE ", target, " RENAME TO ", SQLIdentifier::ToString(new_name), ";");
 	}
-	auto config = ConfigClauseToSQL(set_config, reset_config, reset_all_config);
+	const auto config = ConfigClauseToSQL(set_config, reset_config, reset_all_config);
 	if (!config.empty()) {
-		return result + config + ";";
+		return absl::StrCat("ALTER ROLE ", target, config, ";");
 	}
-	result += " WITH" + RoleOptionsToSQL(set_options, clear_options);
-	if (set_conn_limit) {
-		result += " CONNECTION LIMIT " + std::to_string(conn_limit);
-	}
-	if (set_valid_until) {
-		result += " VALID UNTIL " + SQLString::ToString(Value::TIMESTAMPTZ(timestamp_tz_t(valid_until)).ToString());
-	}
-	if (set_password) {
-		result += null_password ? " PASSWORD NULL" : " PASSWORD " + SQLString::ToString(password);
-	}
-	return result + ";";
+	return absl::StrCat(
+	    "ALTER ROLE ", target, " WITH", RoleOptionsToSQL(set_options, clear_options),
+	    set_conn_limit ? " CONNECTION LIMIT " : "", set_conn_limit ? absl::StrCat(conn_limit) : string(),
+	    set_valid_until ? " VALID UNTIL " : "",
+	    set_valid_until ? SQLString::ToString(Value::TIMESTAMPTZ(timestamp_tz_t(valid_until)).ToString()) : string(),
+	    !set_password ? "" : null_password ? " PASSWORD NULL" : " PASSWORD ",
+	    set_password && !null_password ? SQLString::ToString(password) : string(), ";");
 }
 
 AlterDatabaseSettingsInfo::AlterDatabaseSettingsInfo(Identifier database)
@@ -500,25 +452,23 @@ unique_ptr<AlterInfo> AlterDatabaseSettingsInfo::Copy() const {
 }
 
 string AlterDatabaseSettingsInfo::ToString() const {
-	auto database = SQLIdentifier::ToString(GetQualifiedName().Name());
-	auto config = ConfigClauseToSQL(set_config, reset_config, reset_all_config);
+	const auto database = SQLIdentifier::ToString(GetQualifiedName().Name());
+	const auto config = ConfigClauseToSQL(set_config, reset_config, reset_all_config);
 	if (all_roles) {
-		return "ALTER ROLE ALL IN DATABASE " + database + config + ";";
+		return absl::StrCat("ALTER ROLE ALL IN DATABASE ", database, config, ";");
 	}
 	if (!role.empty()) {
-		return "ALTER ROLE " + role.ToString() + " IN DATABASE " + database + config + ";";
+		return absl::StrCat("ALTER ROLE ", role.ToString(), " IN DATABASE ", database, config, ";");
 	}
 	if (!config.empty()) {
-		return "ALTER DATABASE " + database + config + ";";
+		return absl::StrCat("ALTER DATABASE ", database, config, ";");
 	}
-	string options;
-	if (set_allow_connections) {
-		options += allow_connections ? " ALLOW_CONNECTIONS TRUE" : " ALLOW_CONNECTIONS FALSE";
-	}
-	if (set_connection_limit) {
-		options += " CONNECTION LIMIT " + std::to_string(connection_limit);
-	}
-	return "ALTER DATABASE " + database + options + ";";
+	return absl::StrCat("ALTER DATABASE ", database,
+	                    !set_allow_connections ? ""
+	                    : allow_connections    ? " ALLOW_CONNECTIONS TRUE"
+	                                           : " ALLOW_CONNECTIONS FALSE",
+	                    set_connection_limit ? " CONNECTION LIMIT " : "",
+	                    set_connection_limit ? absl::StrCat(connection_limit) : string(), ";");
 }
 
 AlterOwnedInfo::AlterOwnedInfo() : AlterInfo(AlterType::ALTER_OWNED) {
@@ -543,9 +493,9 @@ unique_ptr<AlterInfo> AlterOwnedInfo::Copy() const {
 
 string AlterOwnedInfo::ToString() const {
 	if (new_owner.empty()) {
-		return "DROP OWNED BY " + RoleSpec::ToString(roles) + (cascade ? " CASCADE;" : ";");
+		return absl::StrCat("DROP OWNED BY ", RoleSpec::ToString(roles), cascade ? " CASCADE;" : ";");
 	}
-	return "REASSIGN OWNED BY " + RoleSpec::ToString(roles) + " TO " + new_owner.ToString() + ";";
+	return absl::StrCat("REASSIGN OWNED BY ", RoleSpec::ToString(roles), " TO ", new_owner.ToString(), ";");
 }
 
 //===--------------------------------------------------------------------===//
@@ -582,18 +532,9 @@ unique_ptr<AlterInfo> RenameColumnInfo::Copy() const {
 }
 
 string RenameColumnInfo::ToString() const {
-	string result = "";
-	result += "ALTER TABLE ";
-	if (if_not_found == OnEntryNotFound::RETURN_NULL) {
-		result += "IF EXISTS ";
-	}
-	result += GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA);
-	result += " RENAME COLUMN ";
-	result += SQLIdentifier(old_name);
-	result += " TO ";
-	result += SQLIdentifier(new_name);
-	result += ";";
-	return result;
+	return absl::StrCat("ALTER TABLE ", if_not_found == OnEntryNotFound::RETURN_NULL ? "IF EXISTS " : "",
+	                    GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA), " RENAME COLUMN ",
+	                    SQLIdentifier::ToString(old_name), " TO ", SQLIdentifier::ToString(new_name), ";");
 }
 
 //===--------------------------------------------------------------------===//
@@ -615,23 +556,9 @@ unique_ptr<AlterInfo> RenameFieldInfo::Copy() const {
 }
 
 string RenameFieldInfo::ToString() const {
-	string result = "";
-	result += "ALTER TABLE ";
-	if (if_not_found == OnEntryNotFound::RETURN_NULL) {
-		result += "IF EXISTS ";
-	}
-	result += GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA);
-	result += " RENAME COLUMN ";
-	for (idx_t i = 0; i < column_path.size(); i++) {
-		if (i > 0) {
-			result += ".";
-		}
-		result += SQLIdentifier(column_path[i]);
-	}
-	result += " TO ";
-	result += SQLIdentifier(new_name);
-	result += ";";
-	return result;
+	return absl::StrCat("ALTER TABLE ", if_not_found == OnEntryNotFound::RETURN_NULL ? "IF EXISTS " : "",
+	                    GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA), " RENAME COLUMN ",
+	                    IdentifierPathToSQL(column_path), " TO ", SQLIdentifier::ToString(new_name), ";");
 }
 
 //===--------------------------------------------------------------------===//
@@ -652,16 +579,9 @@ unique_ptr<AlterInfo> RenameTableInfo::Copy() const {
 }
 
 string RenameTableInfo::ToString() const {
-	string result = "";
-	result += "ALTER TABLE ";
-	if (if_not_found == OnEntryNotFound::RETURN_NULL) {
-		result += "IF EXISTS ";
-	}
-	result += GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA);
-	result += " RENAME TO ";
-	result += SQLIdentifier(new_table_name);
-	result += ";";
-	return result;
+	return absl::StrCat("ALTER TABLE ", if_not_found == OnEntryNotFound::RETURN_NULL ? "IF EXISTS " : "",
+	                    GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA), " RENAME TO ",
+	                    SQLIdentifier::ToString(new_table_name), ";");
 }
 
 //===--------------------------------------------------------------------===//
@@ -686,35 +606,20 @@ unique_ptr<AlterInfo> AddColumnInfo::Copy() const {
 }
 
 string AddColumnInfo::ToString() const {
-	string result = "";
-	result += "ALTER TABLE ";
-	if (if_not_found == OnEntryNotFound::RETURN_NULL) {
-		result += "IF EXISTS ";
-	}
-	result += GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA);
-	result += " ADD COLUMN";
-	if (if_column_not_exists) {
-		result += " IF NOT EXISTS";
-	}
-	result += " " + SQLIdentifier(this->new_column.GetName());
-	result += " " + this->new_column.GetType().ToString();
-	if (add_column_constraints.add_not_null) {
-		result += " NOT NULL";
-	}
-	if (add_column_constraints.add_primary_key) {
-		result += " PRIMARY KEY";
-	} else if (add_column_constraints.add_unique) {
-		result += " UNIQUE";
-	}
-	if (this->new_column.HasDefaultValue()) {
-		result += " DEFAULT ";
-		result += this->new_column.DefaultValue().ToString();
-	}
-	if (this->new_column.CompressionType() != CompressionType::COMPRESSION_AUTO) {
-		result += " USING COMPRESSION " + CompressionTypeToString(this->new_column.CompressionType());
-	}
-	result += ";";
-	return result;
+	const bool has_default = new_column.HasDefaultValue();
+	const auto compression = new_column.CompressionType();
+	const bool has_compression = compression != CompressionType::COMPRESSION_AUTO;
+	return absl::StrCat(
+	    "ALTER TABLE ", if_not_found == OnEntryNotFound::RETURN_NULL ? "IF EXISTS " : "",
+	    GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA), " ADD COLUMN",
+	    if_column_not_exists ? " IF NOT EXISTS" : "", " ", SQLIdentifier::ToString(new_column.Name()), " ",
+	    new_column.Type().ToString(), add_column_constraints.add_not_null ? " NOT NULL" : "",
+	    add_column_constraints.add_primary_key ? " PRIMARY KEY"
+	    : add_column_constraints.add_unique    ? " UNIQUE"
+	                                           : "",
+	    has_default ? " DEFAULT " : "", has_default ? new_column.DefaultValue().ToString() : string(),
+	    has_compression ? " USING COMPRESSION " : "",
+	    has_compression ? CompressionTypeToString(compression) : "", ";");
 }
 
 //===--------------------------------------------------------------------===//
@@ -739,22 +644,12 @@ unique_ptr<AlterInfo> AddFieldInfo::Copy() const {
 }
 
 string AddFieldInfo::ToString() const {
-	string result = "ALTER TABLE ";
-	if (if_not_found == OnEntryNotFound::RETURN_NULL) {
-		result += "IF EXISTS ";
-	}
-	result += GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA);
-	result += " ADD COLUMN ";
-	if (if_field_not_exists) {
-		result += "IF NOT EXISTS ";
-	}
-	for (auto &path : column_path) {
-		result += SQLIdentifier(path);
-		result += ".";
-	}
-	result += new_field.ToSQLString();
-	result += ";";
-	return result;
+	auto parents = absl::StrJoin(column_path, "", [](string *out, const Identifier &part) {
+		absl::StrAppend(out, SQLIdentifier::ToString(part), ".");
+	});
+	return absl::StrCat("ALTER TABLE ", if_not_found == OnEntryNotFound::RETURN_NULL ? "IF EXISTS " : "",
+	                    GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA), " ADD COLUMN ",
+	                    if_field_not_exists ? "IF NOT EXISTS " : "", parents, new_field.ToSQLString(), ";");
 }
 
 //===--------------------------------------------------------------------===//
@@ -777,22 +672,10 @@ unique_ptr<AlterInfo> RemoveColumnInfo::Copy() const {
 }
 
 string RemoveColumnInfo::ToString() const {
-	string result = "";
-	result += "ALTER TABLE ";
-	if (if_not_found == OnEntryNotFound::RETURN_NULL) {
-		result += "IF EXISTS ";
-	}
-	result += GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA);
-	result += " DROP COLUMN ";
-	if (if_column_exists) {
-		result += "IF EXISTS ";
-	}
-	result += SQLIdentifier(removed_column);
-	if (cascade) {
-		result += " CASCADE";
-	}
-	result += ";";
-	return result;
+	return absl::StrCat("ALTER TABLE ", if_not_found == OnEntryNotFound::RETURN_NULL ? "IF EXISTS " : "",
+	                    GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA), " DROP COLUMN ",
+	                    if_column_exists ? "IF EXISTS " : "", SQLIdentifier::ToString(removed_column),
+	                    cascade ? " CASCADE" : "", ";");
 }
 
 //===--------------------------------------------------------------------===//
@@ -814,27 +697,10 @@ unique_ptr<AlterInfo> RemoveFieldInfo::Copy() const {
 }
 
 string RemoveFieldInfo::ToString() const {
-	string result = "";
-	result += "ALTER TABLE ";
-	if (if_not_found == OnEntryNotFound::RETURN_NULL) {
-		result += "IF EXISTS ";
-	}
-	result += GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA);
-	result += " DROP COLUMN ";
-	if (if_column_exists) {
-		result += "IF EXISTS ";
-	}
-	for (idx_t i = 0; i < column_path.size(); i++) {
-		if (i > 0) {
-			result += ".";
-		}
-		result += SQLIdentifier(column_path[i]);
-	}
-	if (cascade) {
-		result += " CASCADE";
-	}
-	result += ";";
-	return result;
+	return absl::StrCat("ALTER TABLE ", if_not_found == OnEntryNotFound::RETURN_NULL ? "IF EXISTS " : "",
+	                    GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA), " DROP COLUMN ",
+	                    if_column_exists ? "IF EXISTS " : "", IdentifierPathToSQL(column_path),
+	                    cascade ? " CASCADE" : "", ";");
 }
 
 //===--------------------------------------------------------------------===//
@@ -858,36 +724,16 @@ unique_ptr<AlterInfo> ChangeColumnTypeInfo::Copy() const {
 }
 
 string ChangeColumnTypeInfo::ToString() const {
-	string result = "";
-	result += "ALTER TABLE ";
-	if (if_not_found == OnEntryNotFound::RETURN_NULL) {
-		result += "IF EXISTS ";
-	}
-	result += GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA);
-	result += " ALTER COLUMN ";
-	for (idx_t i = 0; i < column_path.size(); i++) {
-		if (i > 0) {
-			result += ".";
-		}
-		result += SQLIdentifier(column_path[i]);
-	}
-	result += " TYPE ";
-	if (target_type.IsValid()) {
-		result += target_type.ToString();
-	}
+	std::string_view collation;
 	auto &type_info = target_type.GetTypeInfo();
 	if (type_info.type == LogicalTypeInfoType::STRING_TYPE_INFO) {
-		auto &string_info = type_info.Cast<StringTypeInfo>();
-		if (!string_info.collation.empty()) {
-			result += " COLLATE " + string_info.collation;
-		}
+		collation = type_info.Cast<StringTypeInfo>().collation;
 	}
-	if (expression) {
-		result += " USING ";
-		result += expression->ToString();
-	}
-	result += ";";
-	return result;
+	return absl::StrCat("ALTER TABLE ", if_not_found == OnEntryNotFound::RETURN_NULL ? "IF EXISTS " : "",
+	                    GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA), " ALTER COLUMN ",
+	                    IdentifierPathToSQL(column_path), " TYPE ",
+	                    target_type.IsValid() ? target_type.ToString() : string(), collation.empty() ? "" : " COLLATE ",
+	                    collation, expression ? " USING " : "", expression ? expression->ToString() : string(), ";");
 }
 
 //===--------------------------------------------------------------------===//
@@ -910,27 +756,10 @@ unique_ptr<AlterInfo> SetDefaultInfo::Copy() const {
 }
 
 string SetDefaultInfo::ToString() const {
-	string result = "";
-	result += "ALTER TABLE ";
-	if (if_not_found == OnEntryNotFound::RETURN_NULL) {
-		result += "IF EXISTS ";
-	}
-	result += GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA);
-	result += " ALTER COLUMN ";
-	for (idx_t i = 0; i < column_path.size(); i++) {
-		if (i > 0) {
-			result += ".";
-		}
-		result += SQLIdentifier(column_path[i]);
-	}
-	if (expression) {
-		result += " SET DEFAULT ";
-		result += expression->ToString();
-	} else {
-		result += " DROP DEFAULT";
-	}
-	result += ";";
-	return result;
+	return absl::StrCat("ALTER TABLE ", if_not_found == OnEntryNotFound::RETURN_NULL ? "IF EXISTS " : "",
+	                    GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA), " ALTER COLUMN ",
+	                    IdentifierPathToSQL(column_path), expression ? " SET DEFAULT " : " DROP DEFAULT",
+	                    expression ? expression->ToString() : string(), ";");
 }
 
 //===--------------------------------------------------------------------===//
@@ -956,25 +785,14 @@ unique_ptr<AlterInfo> SetColumnCompressionInfo::Copy() const {
 }
 
 string SetColumnCompressionInfo::ToString() const {
-	string result = "";
-	result += "ALTER TABLE ";
-	if (if_not_found == OnEntryNotFound::RETURN_NULL) {
-		result += "IF EXISTS ";
-	}
-	result += GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA);
-	result += " ALTER COLUMN ";
-	result += SQLIdentifier(column_name);
-	result += " SET COMPRESSION ";
-	if (compression_type == CompressionType::COMPRESSION_AUTO) {
-		result += "DEFAULT";
-	} else {
-		result += CompressionTypeToString(compression_type);
-		if (compression_level != 0) {
-			result += "(compression_level = " + to_string(compression_level) + ")";
-		}
-	}
-	result += ";";
-	return result;
+	const bool auto_compression = compression_type == CompressionType::COMPRESSION_AUTO;
+	const bool has_level = !auto_compression && compression_level != 0;
+	return absl::StrCat("ALTER TABLE ", if_not_found == OnEntryNotFound::RETURN_NULL ? "IF EXISTS " : "",
+	                    GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA), " ALTER COLUMN ",
+	                    SQLIdentifier::ToString(column_name), " SET COMPRESSION ",
+	                    auto_compression ? "DEFAULT" : CompressionTypeToString(compression_type),
+	                    has_level ? "(compression_level = " : "",
+	                    has_level ? absl::StrCat(compression_level) : string(), has_level ? ")" : "", ";");
 }
 
 //===--------------------------------------------------------------------===//
@@ -994,22 +812,9 @@ unique_ptr<AlterInfo> SetNotNullInfo::Copy() const {
 }
 
 string SetNotNullInfo::ToString() const {
-	string result = "";
-	result += "ALTER TABLE ";
-	if (if_not_found == OnEntryNotFound::RETURN_NULL) {
-		result += "IF EXISTS ";
-	}
-	result += GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA);
-	result += " ALTER COLUMN ";
-	for (idx_t i = 0; i < column_path.size(); i++) {
-		if (i > 0) {
-			result += ".";
-		}
-		result += SQLIdentifier(column_path[i]);
-	}
-	result += " SET NOT NULL";
-	result += ";";
-	return result;
+	return absl::StrCat("ALTER TABLE ", if_not_found == OnEntryNotFound::RETURN_NULL ? "IF EXISTS " : "",
+	                    GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA), " ALTER COLUMN ",
+	                    IdentifierPathToSQL(column_path), " SET NOT NULL;");
 }
 
 //===--------------------------------------------------------------------===//
@@ -1029,22 +834,9 @@ unique_ptr<AlterInfo> DropNotNullInfo::Copy() const {
 }
 
 string DropNotNullInfo::ToString() const {
-	string result = "";
-	result += "ALTER TABLE ";
-	if (if_not_found == OnEntryNotFound::RETURN_NULL) {
-		result += "IF EXISTS ";
-	}
-	result += GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA);
-	result += " ALTER COLUMN ";
-	for (idx_t i = 0; i < column_path.size(); i++) {
-		if (i > 0) {
-			result += ".";
-		}
-		result += SQLIdentifier(column_path[i]);
-	}
-	result += " DROP NOT NULL";
-	result += ";";
-	return result;
+	return absl::StrCat("ALTER TABLE ", if_not_found == OnEntryNotFound::RETURN_NULL ? "IF EXISTS " : "",
+	                    GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA), " ALTER COLUMN ",
+	                    IdentifierPathToSQL(column_path), " DROP NOT NULL;");
 }
 
 //===--------------------------------------------------------------------===//
@@ -1104,16 +896,9 @@ unique_ptr<AlterInfo> RenameViewInfo::Copy() const {
 }
 
 string RenameViewInfo::ToString() const {
-	string result = "";
-	result += "ALTER VIEW ";
-	if (if_not_found == OnEntryNotFound::RETURN_NULL) {
-		result += "IF EXISTS ";
-	}
-	result += GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA);
-	result += " RENAME TO ";
-	result += SQLIdentifier(new_view_name);
-	result += ";";
-	return result;
+	return absl::StrCat("ALTER VIEW ", if_not_found == OnEntryNotFound::RETURN_NULL ? "IF EXISTS " : "",
+	                    GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA), " RENAME TO ",
+	                    SQLIdentifier::ToString(new_view_name), ";");
 }
 
 //===--------------------------------------------------------------------===//
@@ -1148,23 +933,12 @@ unique_ptr<AlterInfo> SetIndexOptionsInfo::Copy() const {
 }
 
 string SetIndexOptionsInfo::ToString() const {
-	string result = "";
-	result += "ALTER INDEX ";
-	if (if_not_found == OnEntryNotFound::RETURN_NULL) {
-		result += "IF EXISTS ";
-	}
-	result += GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA);
-	result += " SET (";
-	idx_t i = 0;
-	for (auto &option : options) {
-		if (i > 0) {
-			result += ", ";
-		}
-		result += SQLString(option.first) + "=" + option.second.ToSQLString();
-		i++;
-	}
-	result += ");";
-	return result;
+	auto list = absl::StrJoin(options, ", ", [](string *out, const auto &option) {
+		absl::StrAppend(out, SQLString::ToString(option.first), "=", option.second.ToSQLString());
+	});
+	return absl::StrCat("ALTER INDEX ", if_not_found == OnEntryNotFound::RETURN_NULL ? "IF EXISTS " : "",
+	                    GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA), " SET (", list,
+	                    ");");
 }
 
 //===--------------------------------------------------------------------===//
@@ -1179,33 +953,16 @@ ResetIndexOptionsInfo::~ResetIndexOptionsInfo() {
 }
 
 unique_ptr<AlterInfo> ResetIndexOptionsInfo::Copy() const {
-	identifier_set_t options_copy;
-	for (auto &option : options) {
-		options_copy.emplace(option);
-	}
-	auto result = make_uniq<ResetIndexOptionsInfo>(GetAlterEntryData(), options_copy);
+	auto result = make_uniq<ResetIndexOptionsInfo>(GetAlterEntryData(), options);
 	result->values = values;
 	return std::move(result);
 }
 
 string ResetIndexOptionsInfo::ToString() const {
-	string result = "";
-	result += "ALTER INDEX ";
-	if (if_not_found == OnEntryNotFound::RETURN_NULL) {
-		result += "IF EXISTS ";
-	}
-	result += GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA);
-	result += " RESET (";
-	idx_t i = 0;
-	for (auto &option : options) {
-		if (i > 0) {
-			result += ", ";
-		}
-		result += SQLString(option.GetIdentifierName());
-		i++;
-	}
-	result += ");";
-	return result;
+	auto list = absl::StrJoin(options, ", ", SQLStringFormatter());
+	return absl::StrCat("ALTER INDEX ", if_not_found == OnEntryNotFound::RETURN_NULL ? "IF EXISTS " : "",
+	                    GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA), " RESET (", list,
+	                    ");");
 }
 
 //===--------------------------------------------------------------------===//
@@ -1226,12 +983,8 @@ unique_ptr<AlterInfo> AddConstraintInfo::Copy() const {
 }
 
 string AddConstraintInfo::ToString() const {
-	string result = "ALTER TABLE ";
-	result += GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA);
-	result += " ADD ";
-	result += constraint->ToString();
-	result += ";";
-	return result;
+	return absl::StrCat("ALTER TABLE ", GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA),
+	                    " ADD ", constraint->ToString(), ";");
 }
 
 //===--------------------------------------------------------------------===//
@@ -1255,18 +1008,9 @@ unique_ptr<AlterInfo> DropConstraintInfo::Copy() const {
 }
 
 string DropConstraintInfo::ToString() const {
-	string result = "ALTER TABLE ";
-	result += GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA);
-	result += " DROP CONSTRAINT ";
-	if (if_constraint_not_found) {
-		result += "IF EXISTS ";
-	}
-	result += SQLIdentifier(constraint_name);
-	if (cascade) {
-		result += " CASCADE";
-	}
-	result += ";";
-	return result;
+	return absl::StrCat("ALTER TABLE ", GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA),
+	                    " DROP CONSTRAINT ", if_constraint_not_found ? "IF EXISTS " : "",
+	                    SQLIdentifier::ToString(constraint_name), cascade ? " CASCADE" : "", ";");
 }
 
 //===--------------------------------------------------------------------===//
@@ -1288,14 +1032,9 @@ unique_ptr<AlterInfo> RenameConstraintInfo::Copy() const {
 }
 
 string RenameConstraintInfo::ToString() const {
-	string result = "ALTER TABLE ";
-	result += GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA);
-	result += " RENAME CONSTRAINT ";
-	result += SQLIdentifier(old_name);
-	result += " TO ";
-	result += SQLIdentifier(new_name);
-	result += ";";
-	return result;
+	return absl::StrCat("ALTER TABLE ", GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA),
+	                    " RENAME CONSTRAINT ", SQLIdentifier::ToString(old_name), " TO ",
+	                    SQLIdentifier::ToString(new_name), ";");
 }
 
 //===--------------------------------------------------------------------===//
@@ -1319,29 +1058,22 @@ unique_ptr<AlterInfo> SetTriggerFiringInfo::Copy() const {
 }
 
 string SetTriggerFiringInfo::ToString() const {
-	string result = "ALTER TABLE ";
-	result += GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA);
-	switch (firing) {
-	case TriggerFiring::ORIGIN:
-		result += " ENABLE TRIGGER ";
-		break;
-	case TriggerFiring::REPLICA:
-		result += " ENABLE REPLICA TRIGGER ";
-		break;
-	case TriggerFiring::ALWAYS:
-		result += " ENABLE ALWAYS TRIGGER ";
-		break;
-	case TriggerFiring::DISABLED:
-		result += " DISABLE TRIGGER ";
-		break;
-	}
-	if (trigger_name.empty()) {
-		result += "ALL";
-	} else {
-		result += SQLIdentifier(trigger_name);
-	}
-	result += ";";
-	return result;
+	const auto action = [&]() -> std::string_view {
+		switch (firing) {
+		case TriggerFiring::ORIGIN:
+			return " ENABLE TRIGGER ";
+		case TriggerFiring::REPLICA:
+			return " ENABLE REPLICA TRIGGER ";
+		case TriggerFiring::ALWAYS:
+			return " ENABLE ALWAYS TRIGGER ";
+		case TriggerFiring::DISABLED:
+			return " DISABLE TRIGGER ";
+		}
+		return {};
+	}();
+	return absl::StrCat("ALTER TABLE ", GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA),
+	                    action, trigger_name.empty() ? "ALL" : "",
+	                    trigger_name.empty() ? string() : SQLIdentifier::ToString(trigger_name), ";");
 }
 
 //===--------------------------------------------------------------------===//
@@ -1367,21 +1099,10 @@ unique_ptr<AlterInfo> SetPartitionedByInfo::Copy() const {
 }
 
 string SetPartitionedByInfo::ToString() const {
-	string result = "ALTER TABLE ";
-	result += GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA);
-	if (partition_keys.empty()) {
-		result += " RESET PARTITIONED BY";
-	} else {
-		result += " SET PARTITIONED BY (";
-		for (idx_t i = 0; i < partition_keys.size(); i++) {
-			if (i > 0) {
-				result += ", ";
-			}
-			result += partition_keys[i]->ToString();
-		}
-		result += ")";
-	}
-	return result;
+	const bool reset = partition_keys.empty();
+	auto keys = absl::StrJoin(partition_keys, ", ", ToStringFormatter());
+	return absl::StrCat("ALTER TABLE ", GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA),
+	                    reset ? " RESET PARTITIONED BY" : " SET PARTITIONED BY (", keys, reset ? "" : ")");
 }
 
 //===--------------------------------------------------------------------===//
@@ -1406,21 +1127,10 @@ unique_ptr<AlterInfo> SetSortedByInfo::Copy() const {
 }
 
 string SetSortedByInfo::ToString() const {
-	string result = "ALTER TABLE ";
-	result += GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA);
-	if (orders.empty()) {
-		result += " RESET SORTED BY";
-	} else {
-		result += " SET SORTED BY (";
-		for (idx_t i = 0; i < orders.size(); i++) {
-			if (i > 0) {
-				result += ", ";
-			}
-			result += orders[i].ToString();
-		}
-		result += ")";
-	}
-	return result;
+	const bool reset = orders.empty();
+	auto keys = absl::StrJoin(orders, ", ", ToStringFormatter());
+	return absl::StrCat("ALTER TABLE ", GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA),
+	                    reset ? " RESET SORTED BY" : " SET SORTED BY (", keys, reset ? "" : ")");
 }
 
 //===--------------------------------------------------------------------===//
@@ -1446,19 +1156,11 @@ unique_ptr<AlterInfo> SetTableOptionsInfo::Copy() const {
 }
 
 string SetTableOptionsInfo::ToString() const {
-	string result = "ALTER TABLE ";
-	result += GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA);
-	result += " SET (";
-	idx_t i = 0;
-	for (auto &entry : table_options) {
-		if (i > 0) {
-			result += ", ";
-		}
-		result += SQLString(entry.first) + "=" + entry.second->ToString();
-		i++;
-	}
-	result += ")";
-	return result;
+	auto list = absl::StrJoin(table_options, ", ", [](string *out, const auto &entry) {
+		absl::StrAppend(out, SQLString::ToString(entry.first), "=", entry.second->ToString());
+	});
+	return absl::StrCat("ALTER TABLE ", GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA),
+	                    " SET (", list, ")");
 }
 
 //===--------------------------------------------------------------------===//
@@ -1475,29 +1177,15 @@ ResetTableOptionsInfo::~ResetTableOptionsInfo() {
 }
 
 unique_ptr<AlterInfo> ResetTableOptionsInfo::Copy() const {
-	identifier_set_t table_options_copy;
-	for (auto &option : table_options) {
-		table_options_copy.emplace(option);
-	}
-	auto result = make_uniq<ResetTableOptionsInfo>(GetAlterEntryData(), table_options_copy);
+	auto result = make_uniq<ResetTableOptionsInfo>(GetAlterEntryData(), table_options);
 	result->values = values;
 	return std::move(result);
 }
 
 string ResetTableOptionsInfo::ToString() const {
-	string result = "ALTER TABLE ";
-	result += GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA);
-	result += " RESET (";
-	idx_t i = 0;
-	for (auto &entry : table_options) {
-		if (i > 0) {
-			result += ", ";
-		}
-		result += SQLString(entry.GetIdentifierName());
-		i++;
-	}
-	result += ")";
-	return result;
+	auto list = absl::StrJoin(table_options, ", ", SQLStringFormatter());
+	return absl::StrCat("ALTER TABLE ", GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA),
+	                    " RESET (", list, ")");
 }
 
 } // namespace duckdb

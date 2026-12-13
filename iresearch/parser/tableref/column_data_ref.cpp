@@ -9,8 +9,7 @@ ColumnDataRef::ColumnDataRef(optionally_owned_ptr<ColumnDataCollection> collecti
 }
 
 string ColumnDataRef::ToString() const {
-	auto result = collection->ToString();
-	return BaseToString(result, expected_names);
+	return BaseToString(collection->ToString(), expected_names);
 }
 
 bool ColumnDataRef::Equals(const TableRef &other_p) const {

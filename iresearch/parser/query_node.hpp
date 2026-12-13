@@ -71,6 +71,7 @@ public:
 	virtual unique_ptr<QueryNode> Copy() const = 0;
 
 	string ResultModifiersToString() const;
+	static string SelectListToString(const vector<unique_ptr<ParsedExpression>> &select_list);
 
 	virtual void Serialize(Serializer &serializer) const;
 	static unique_ptr<QueryNode> Deserialize(Deserializer &deserializer);

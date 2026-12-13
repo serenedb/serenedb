@@ -1,5 +1,6 @@
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/planner/operator/logical_distinct.hpp"
+
+#include <absl/strings/str_join.h>
 
 namespace duckdb {
 
@@ -11,9 +12,7 @@ LogicalDistinct::LogicalDistinct(vector<unique_ptr<Expression>> targets, Distinc
 InsertionOrderPreservingMap<string> LogicalDistinct::ParamsToString() const {
 	auto result = LogicalOperator::ParamsToString();
 	if (!distinct_targets.empty()) {
-		result["Distinct Targets"] =
-		    StringUtil::Join(distinct_targets, distinct_targets.size(), "\n",
-		                     [](const unique_ptr<Expression> &child) { return child->GetName(); });
+		result["Distinct Targets"] = absl::StrJoin(distinct_targets, "\n", ExpressionNameFormatter());
 	}
 	SetParamsEstimatedCardinality(result);
 	return result;

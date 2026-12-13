@@ -12,6 +12,8 @@
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/tableref/table_function_ref.hpp"
 
+#include <absl/strings/str_cat.h>
+
 #include "utf8proc_wrapper.hpp"
 
 #include "shapefil.h"
@@ -315,8 +317,8 @@ struct ST_ReadSHP {
 		AttributeEncoding attribute_encoding;
 		vector<LogicalType> attribute_types;
 
-		explicit ShapefileBindData(string file_name_p)
-		    : file_name(std::move(file_name_p)), shape_count(0),
+		explicit ShapefileBindData(std::string_view file_name_p)
+		    : file_name(file_name_p), shape_count(0),
 		      shape_type(0), min_bound {0, 0, 0, 0}, max_bound {0, 0, 0, 0},
 		      attribute_encoding(AttributeEncoding::LATIN1) {
 		}
@@ -325,12 +327,12 @@ struct ST_ReadSHP {
 	static unique_ptr<FunctionData> Bind(ClientContext &context, TableFunctionBindInput &input,
 	                                     vector<LogicalType> &return_types, vector<Identifier> &names) {
 
-		auto file_name = StringValue::Get(input.inputs[0]);
+		const std::string_view file_name = StringValue::Get(input.inputs[0]);
 		auto result = make_uniq<ShapefileBindData>(file_name);
 
 		auto &fs = FileSystem::GetFileSystem(context);
 		ShapefileIO io(fs);
-		auto shp_handle = OpenSHPFile(io, file_name);
+		auto shp_handle = OpenSHPFile(io, result->file_name);
 
 		// Get info about the geometry
 		SHPGetInfo(shp_handle.get(), &result->shape_count, &result->shape_type, result->min_bound, result->max_bound);
@@ -348,11 +350,11 @@ struct ST_ReadSHP {
 			throw InvalidInputException("Invalid shape type %d", result->shape_type);
 		}
 
-		auto base_name = file_name.substr(0, file_name.find_last_of('.'));
+		const auto base_name = file_name.substr(0, file_name.find_last_of('.'));
 
 		// A standards compliant shapefile should use ISO-8859-1 encoding for attributes, but it can be overridden
 		// by a .cpg file. So check if there is a .cpg file, if so use that to determine the encoding
-		auto cpg_file = base_name + ".cpg";
+		auto cpg_file = absl::StrCat(base_name, ".cpg");
 		if (fs.FileExists(cpg_file)) {
 			auto cpg_handle = fs.OpenFile(cpg_file, FileFlags::FILE_FLAGS_READ);
 			auto cpg_type = StringUtil::Lower(cpg_handle->ReadLine());
@@ -389,7 +391,7 @@ struct ST_ReadSHP {
 
 		// Get info about the attributes
 		// Remove file extension and replace with .dbf
-		auto dbf_handle = OpenDBFFile(io, base_name + ".dbf");
+		auto dbf_handle = OpenDBFFile(io, absl::StrCat(base_name, ".dbf"));
 
 		// TODO: Try to get the encoding from the dbf if there is no .cpg file
 		// auto code_page = DBFGetCodePage(dbf_handle.get());
@@ -405,32 +407,28 @@ struct ST_ReadSHP {
 		for (int i = 0; i < field_count; i++) {
 			auto field_type = DBFGetFieldInfo(dbf_handle.get(), i, field_name, &field_width, &field_precision);
 
-			LogicalType type;
-			switch (field_type) {
-			case FTString:
-				type = result->attribute_encoding == AttributeEncoding::BLOB ? LogicalType::BLOB : LogicalType::VARCHAR;
-				break;
-			case FTInteger:
-				type = LogicalType::INTEGER;
-				break;
-			case FTDouble:
-				if (field_precision == 0 && field_width < 19) {
-					type = LogicalType::BIGINT;
-				} else {
-					type = LogicalType::DOUBLE;
+			const auto type = [&]() -> LogicalType {
+				switch (field_type) {
+				case FTString:
+					return result->attribute_encoding == AttributeEncoding::BLOB ? LogicalType::BLOB
+					                                                              : LogicalType::VARCHAR;
+				case FTInteger:
+					return LogicalType::INTEGER;
+				case FTDouble:
+					if (field_precision == 0 && field_width < 19) {
+						return LogicalType::BIGINT;
+					}
+					return LogicalType::DOUBLE;
+				case FTDate:
+					// Dates are stored as 8-char strings
+					// YYYYMMDD
+					return LogicalType::DATE;
+				case FTLogical:
+					return LogicalType::BOOLEAN;
+				default:
+					throw InvalidInputException("DBF field type %d not supported", field_type);
 				}
-				break;
-			case FTDate:
-				// Dates are stored as 8-char strings
-				// YYYYMMDD
-				type = LogicalType::DATE;
-				break;
-			case FTLogical:
-				type = LogicalType::BOOLEAN;
-				break;
-			default:
-				throw InvalidInputException("DBF field type %d not supported", field_type);
-			}
+			}();
 			names.emplace_back(field_name);
 			return_types.push_back(type);
 			result->attribute_types.push_back(type);
@@ -445,7 +443,7 @@ struct ST_ReadSHP {
 			idx_t count = 1;
 			for (size_t j = i + 1; j < names.size(); j++) {
 				if (names[i] == names[j]) {
-					names[j] = Identifier(names[j].GetIdentifierName() + "_" + std::to_string(count++));
+					names[j] = Identifier(absl::StrCat(names[j].GetIdentifierName(), "_", count++));
 				}
 			}
 		}
@@ -471,8 +469,7 @@ struct ST_ReadSHP {
 
 			// Remove file extension and replace with .dbf
 			auto dot_idx = file_name.find_last_of('.');
-			auto base_name = file_name.substr(0, dot_idx);
-			dbf_handle = OpenDBFFile(io, base_name + ".dbf");
+			dbf_handle = OpenDBFFile(io, absl::StrCat(std::string_view(file_name).substr(0, dot_idx), ".dbf"));
 		}
 	};
 
@@ -672,7 +669,7 @@ struct ST_ReadSHP {
 			const auto shape_idx = record_start++;
 			auto shape = SHPObjectPtr(SHPReadObject(shp_handle, shape_idx));
 			if (!shape) {
-				ThrowShapefileError(shp_handle->sHooks, StringUtil::Format("Failed to read shape %d", shape_idx));
+				ThrowShapefileError(shp_handle->sHooks, absl::StrCat("Failed to read shape ", shape_idx));
 			}
 			if (shape->nSHPType == SHPT_NULL) {
 				FlatVector::SetNull(result, result_idx, true);

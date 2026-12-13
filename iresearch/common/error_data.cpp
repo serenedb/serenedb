@@ -10,7 +10,22 @@
 #include "iresearch/parser/query_error_context.hpp"
 #include "iresearch/parser/tableref.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <fast_float/fast_float.h>
+
 namespace duckdb {
+namespace {
+
+bool ParseLocationNumber(std::string_view text, idx_t &result) {
+	idx_t parsed = 0;
+	if (fast_float::from_chars(text.data(), text.data() + text.size(), parsed).ec != std::errc {}) {
+		return false;
+	}
+	result = parsed;
+	return true;
+}
+
+} // namespace
 
 ErrorData::ErrorData() : initialized(false), type(ExceptionType::INVALID) {
 }
@@ -27,8 +42,7 @@ ErrorData::ErrorData(ExceptionType type, std::string message)
 	final_message = ConstructFinalMessage();
 }
 
-ErrorData::ErrorData(std::string_view message)
-    : initialized(true), type(ExceptionType::INVALID), raw_message(string()), final_message(string()) {
+ErrorData::ErrorData(std::string_view message) : initialized(true), type(ExceptionType::INVALID) {
 	// parse the constructed JSON
 	if (message.empty() || message[0] != '{') {
 		// Not a JSON-formatted message.
@@ -58,28 +72,23 @@ ErrorData::ErrorData(std::string_view message)
 }
 
 string ErrorData::SanitizeErrorMessage(string error) {
-	return StringUtil::Replace(std::move(error), string("\0", 1), "\\0");
+	return StringUtil::Replace(std::move(error), std::string_view("\0", 1), "\\0");
 }
 
 string ErrorData::ConstructFinalMessage() const {
-	std::string error;
-	if (type != ExceptionType::UNKNOWN_TYPE) {
-		error = Exception::ExceptionTypeToString(type) + " ";
-	}
-	error += "Error: " + raw_message;
-	if (type == ExceptionType::INTERNAL) {
-		error += "\nThis error signals an assertion failure within SereneDB. This usually occurs due to "
-		         "unexpected conditions or errors in the program's logic.\nPlease open an issue at "
-		         "https://github.com/serenedb/serenedb/issues";
-
-		// Ensure that we print the stack trace for internal and fatal exceptions.
-		auto entry = extra_info.find("stack_trace_pointers");
-		if (entry != extra_info.end()) {
-			auto stack_trace = StackTrace::ResolveStacktraceSymbols(entry->second);
-			error += "\n\nStack Trace:\n" + stack_trace;
-		}
-	}
-	return error;
+	const bool typed = type != ExceptionType::UNKNOWN_TYPE;
+	const bool internal = type == ExceptionType::INTERNAL;
+	// Ensure that we print the stack trace for internal and fatal exceptions.
+	const auto entry = internal ? extra_info.find("stack_trace_pointers") : extra_info.end();
+	const bool has_stack_trace = entry != extra_info.end();
+	return absl::StrCat(typed ? Exception::ExceptionTypeToString(type) : std::string_view(), typed ? " " : "",
+	                    "Error: ", raw_message,
+	                    internal ? "\nThis error signals an assertion failure within SereneDB. This usually occurs due "
+	                               "to unexpected conditions or errors in the program's logic.\nPlease open an issue "
+	                               "at https://github.com/serenedb/serenedb/issues"
+	                             : "",
+	                    has_stack_trace ? "\n\nStack Trace:\n" : "",
+	                    has_stack_trace ? StackTrace::ResolveStacktraceSymbols(entry->second) : string());
 }
 
 void ErrorData::Throw(std::string_view prepended_message) const {
@@ -93,7 +102,7 @@ void ErrorData::Throw(std::string_view prepended_message) const {
 			throw;
 		}
 	}
-	throw Exception(extra_info, type, prepended_message + raw_message);
+	throw Exception(extra_info, type, absl::StrCat(prepended_message, raw_message));
 }
 
 const ExceptionType &ErrorData::Type() const {
@@ -113,7 +122,7 @@ void ErrorData::Merge(const ErrorData &other) {
 		// inherit severe types
 		type = other.type;
 	}
-	final_message += "\n\n" + other.Message();
+	absl::StrAppend(&final_message, "\n\n", other.Message());
 }
 
 void ErrorData::ConvertErrorToJSON() {
@@ -145,22 +154,25 @@ void ErrorData::AddErrorLocation(std::string_view query) {
 				auto comma = location_entry->second.find(',');
 				if (comma != string::npos) {
 					// value is formatted as "[start,length]"
-					auto length_str = location_entry->second.substr(comma + 1);
+					auto length_str = std::string_view(location_entry->second).substr(comma + 1);
 					if (!length_str.empty() && length_str.back() == ']') {
-						length_str.pop_back();
+						length_str.remove_suffix(1);
 					}
-					error_length = std::stoull(length_str);
+					ParseLocationNumber(length_str, error_length);
 				}
 				extra_info.erase(location_entry);
 			}
-			raw_message = QueryErrorContext::Format(query, raw_message, std::stoull(entry->second), error_length);
+			idx_t position = 0;
+			if (ParseLocationNumber(entry->second, position)) {
+				raw_message = QueryErrorContext::Format(query, raw_message, position, error_length);
+			}
 			extra_info.erase(entry);
 		}
 	}
 	{
 		auto entry = extra_info.find("stack_trace");
 		if (entry != extra_info.end() && !entry->second.empty()) {
-			raw_message += "\n\nStack Trace:\n" + entry->second;
+			absl::StrAppend(&raw_message, "\n\nStack Trace:\n", entry->second);
 			entry->second = "";
 		}
 	}

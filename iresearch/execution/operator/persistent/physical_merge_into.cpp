@@ -13,9 +13,11 @@
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/common/types/vector.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
-static string MergeActionName(MergeActionType action_type) {
+static std::string_view MergeActionName(MergeActionType action_type) {
 	switch (action_type) {
 	case MergeActionType::MERGE_UPDATE:
 		return "UPDATE";
@@ -132,7 +134,8 @@ void PhysicalMergeActionSource::SourceFinished(ClientContext &context, GlobalSou
 
 InsertionOrderPreservingMap<string> PhysicalMergeActionSource::ParamsToString() const {
 	InsertionOrderPreservingMap<string> result;
-	result["Action"] = MergeQueryNode::ActionConditionToString(condition) + " THEN " + MergeActionName(action_type);
+	result["Action"] =
+	    absl::StrCat(MergeQueryNode::ActionConditionToString(condition), " THEN ", MergeActionName(action_type));
 	SetEstimatedCardinality(result, estimated_cardinality);
 	return result;
 }
@@ -450,16 +453,15 @@ public:
 			if (!action->op) {
 				if (action->action_type == MergeActionType::MERGE_ERROR) {
 					// abort - generate an error message
-					string merge_condition;
-					merge_condition += MergeQueryNode::ActionConditionToString(range.condition);
-					if (action->condition) {
-						merge_condition += " AND " + action->condition->ToString();
-					}
-					if (action_state.expression_executor) {
-						// if there are any user-provided error messages: add the first error message encountered
-						merge_condition += ": " + input_chunk->data[0].GetValue(0).ToString();
-					}
-					throw ConstraintException("Merge error condition %s", merge_condition);
+					// if there are any user-provided error messages: add the first error message encountered
+					throw ConstraintException(
+					    "Merge error condition %s",
+					    absl::StrCat(MergeQueryNode::ActionConditionToString(range.condition),
+					                 action->condition ? " AND " : "",
+					                 action->condition ? action->condition->ToString() : string(),
+					                 action_state.expression_executor ? ": " : "",
+					                 action_state.expression_executor ? input_chunk->data[0].GetValue(0).ToString()
+					                                                  : string()));
 				}
 				D_ASSERT(action->action_type == MergeActionType::MERGE_DO_NOTHING);
 				input_chunk = nullptr;

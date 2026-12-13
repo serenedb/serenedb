@@ -10,6 +10,8 @@
 #include "iresearch/common/operator/multiply.hpp"
 #include "iresearch/common/exception/conversion_exception.hpp"
 
+#include <absl/strings/str_cat.h>
+
 #include <cctype>
 #include <cstring>
 
@@ -326,21 +328,20 @@ dtime_t Time::NormalizeTimeTZ(dtime_tz_t timetz) {
 	return Interval::Add(timetz.time(), {0, 0, -timetz.offset() * Interval::MICROS_PER_SEC}, date);
 }
 
-string Time::ConversionError(const string &str) {
-	return StringUtil::Format("time field value out of range: \"%s\", "
-	                          "expected format is ([YYYY-MM-DD ]HH:MM:SS[.MS])",
-	                          str);
+string Time::ConversionError(std::string_view str) {
+	return absl::StrCat("time field value out of range: \"", str,
+	                    "\", expected format is ([YYYY-MM-DD ]HH:MM:SS[.MS])");
 }
 
 string Time::ConversionError(string_t str) {
-	return Time::ConversionError(str.GetString());
+	return Time::ConversionError(str.AsView());
 }
 
 dtime_t Time::FromCString(const char *buf, idx_t len, bool strict, optional_ptr<int32_t> nanos) {
 	dtime_t result;
 	idx_t pos;
 	if (!Time::TryConvertTime(buf, len, pos, result, strict, nanos)) {
-		throw ConversionException(ConversionError(string(buf, len)));
+		throw ConversionException(ConversionError(std::string_view(buf, len)));
 	}
 	return result;
 }

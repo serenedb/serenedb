@@ -3,6 +3,8 @@
 #include "iresearch/common/types/hash.hpp"
 #include "iresearch/main/config.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 BoundColumnRefExpression::BoundColumnRefExpression(Identifier alias_p, LogicalType type, ColumnBinding binding,
@@ -40,7 +42,7 @@ bool BoundColumnRefExpression::Equals(const BaseExpression &other_p) const {
 Identifier BoundColumnRefExpression::GetName() const {
 #ifdef DEBUG
 	if (DBConfigOptions::debug_print_bindings) {
-		return Identifier(StringUtil::Format("%s (%s)", binding.ToString(), return_type.ToString()));
+		return Identifier(absl::StrCat(binding.ToString(), " (", return_type.ToString(), ")"));
 	}
 #endif
 	return Expression::GetName();

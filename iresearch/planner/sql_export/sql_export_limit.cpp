@@ -16,6 +16,8 @@
 #include "iresearch/planner/operator/logical_limit.hpp"
 #include "iresearch/planner/operator/logical_expression_get.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 namespace {
@@ -73,7 +75,7 @@ bool LimitSQLExporter::ProducesOneRow(const LogicalOperator &op, const vector<Ta
 	}
 	if (op.type == LogicalOperatorType::LOGICAL_CTE_REF) {
 		auto index = op.Cast<LogicalCTERef>().cte_index;
-		return std::find(single_row_ctes.begin(), single_row_ctes.end(), index) != single_row_ctes.end();
+		return absl::c_linear_search(single_row_ctes, index);
 	}
 	return false;
 }
@@ -87,7 +89,7 @@ LimitSQLExporter::LimitExpressionResult LimitSQLExporter::ResolveLimitColumn(con
                                                                              LogicalOperator &input,
                                                                              const LogicalPlanVerificationPath &path) {
 	auto bindings = input.GetColumnBindings();
-	auto found = std::find(bindings.begin(), bindings.end(), binding);
+	auto found = absl::c_find(bindings, binding);
 	if (found == bindings.end()) {
 		return LimitBindingFailure(path);
 	}
@@ -106,7 +108,7 @@ LimitSQLExporter::LimitExpressionResult LimitSQLExporter::ResolveLimitColumn(con
 	for (idx_t child_index = 0; child_index < input.children.size(); child_index++) {
 		auto &child = *input.children[child_index];
 		auto child_bindings = child.GetColumnBindings();
-		auto child_column = std::find(child_bindings.begin(), child_bindings.end(), binding);
+		auto child_column = absl::c_find(child_bindings, binding);
 		if (child_column == child_bindings.end()) {
 			continue;
 		}
@@ -165,7 +167,7 @@ LimitSQLExporter::ExportLimitExpression(const Expression &expression, LogicalOpe
 			return {};
 		}
 		auto bindings = input.GetColumnBindings();
-		auto found = std::find(bindings.begin(), bindings.end(), binding);
+		auto found = absl::c_find(bindings, binding);
 		D_ASSERT(found != bindings.end());
 		vector<Identifier> names {context.NextRelationAlias(), LogicalPlanSQLExportHelpers::FieldIdentifier(0)};
 		replacements.emplace_back(names, std::move(resolved.GetValue()));

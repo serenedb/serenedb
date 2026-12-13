@@ -226,24 +226,23 @@ struct QuantileInterpolator {
 template <>
 struct QuantileInterpolator<true> {
 	static inline idx_t Index(const QuantileValue &q, const idx_t n) {
-		idx_t floored;
-		switch (q.val.type().id()) {
-		case LogicalTypeId::DECIMAL: {
-			//	Integer arithmetic for accuracy
-			const auto integral = q.integral;
-			const auto scaling = q.scaling;
-			const auto scaled_q =
-			    DecimalMultiplyOverflowCheck::Operation<hugeint_t, hugeint_t, hugeint_t>(Hugeint::Convert(n), integral);
-			const auto scaled_n =
-			    DecimalMultiplyOverflowCheck::Operation<hugeint_t, hugeint_t, hugeint_t>(Hugeint::Convert(n), scaling);
-			floored = Cast::Operation<hugeint_t, idx_t>((scaled_n - scaled_q) / scaling);
-			break;
-		}
-		default:
-			const auto scaled_q = double(n) * q.dbl;
-			floored = LossyNumericCast<idx_t>(floor(double(n) - scaled_q));
-			break;
-		}
+		const auto floored = [&]() -> idx_t {
+			switch (q.val.type().id()) {
+			case LogicalTypeId::DECIMAL: {
+				//	Integer arithmetic for accuracy
+				const auto integral = q.integral;
+				const auto scaling = q.scaling;
+				const auto scaled_q = DecimalMultiplyOverflowCheck::Operation<hugeint_t, hugeint_t, hugeint_t>(
+				    Hugeint::Convert(n), integral);
+				const auto scaled_n = DecimalMultiplyOverflowCheck::Operation<hugeint_t, hugeint_t, hugeint_t>(
+				    Hugeint::Convert(n), scaling);
+				return Cast::Operation<hugeint_t, idx_t>((scaled_n - scaled_q) / scaling);
+			}
+			default:
+				const auto scaled_q = double(n) * q.dbl;
+				return LossyNumericCast<idx_t>(floor(double(n) - scaled_q));
+			}
+		}();
 
 		return MaxValue<idx_t>(1, n - floored) - 1;
 	}

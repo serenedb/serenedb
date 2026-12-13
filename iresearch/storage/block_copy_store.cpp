@@ -8,7 +8,8 @@
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/storage/temporary_file_manager.hpp"
 
-#include <algorithm>
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
@@ -69,7 +70,7 @@ void BlockCopyStore::Load(idx_t limit) {
 		}
 		found.push_back(copy);
 	});
-	std::sort(found.begin(), found.end(), [](const Found &a, const Found &b) { return a.modified < b.modified; });
+	absl::c_sort(found, [](const Found &a, const Found &b) { return a.modified < b.modified; });
 	idx_t total = 0;
 	for (auto &copy : found) {
 		total += copy.size;
@@ -196,7 +197,7 @@ bool BlockCopyStore::TryWrite(QueryContext context, const BlockCopyName &name, F
 		entries.emplace(name, Entry {size, 1, write, unheld.end()});
 	}
 	const auto path = PathOf(name);
-	const auto staging = fs.JoinPath(temp_directory, staging_prefix + "copy-" + to_string(write));
+	const auto staging = fs.JoinPath(temp_directory, absl::StrCat(staging_prefix, "copy-", write));
 	const auto finish = [&](bool written) {
 		lock_guard<mutex> guard(lock);
 		const auto entry = entries.find(name);

@@ -110,3 +110,68 @@ SELECT d::NUMERIC(33,5) FROM numeric_scale_down_edge WHERE id = 2;
 
 statement error (numeric field overflow|Casting value "-?99\.95" to type DECIMAL\(3,1\) failed: value is out of range!)
 SELECT a::NUMERIC(3,1) FROM numeric_scale_down_edge ORDER BY id;
+
+
+statement ok
+CREATE TABLE numeric_scale_down_narrow (id INTEGER, c NUMERIC(18,6), d NUMERIC(38,10));
+
+statement ok
+INSERT INTO numeric_scale_down_narrow VALUES
+  (1, 123456.789500, 123456.7895000000),
+  (2, -123456.789500, -123456.7895000000),
+  (3, 999999.999499, 999999999999999.9994999999),
+  (4, NULL, NULL),
+  (5, 0.000500, -0.0005000000);
+
+query
+SELECT id, c::NUMERIC(9,3) AS c9, d::NUMERIC(18,3) AS d18 FROM numeric_scale_down_narrow ORDER BY id;
+----
+id	c9	d18
+1	123456.790	123456.790
+2	-123456.790	-123456.790
+3	999999.999	999999999999999.999
+4	NULL	NULL
+5	0.001	-0.001
+
+query
+SELECT id, d::NUMERIC(9,3) AS d9, d::NUMERIC(4,1) AS d4, c::NUMERIC(4,1) AS c4
+FROM numeric_scale_down_narrow WHERE id > 3 ORDER BY id;
+----
+id	d9	d4	c4
+4	NULL	NULL	NULL
+5	-0.001	0.0	0.0
+
+query
+SELECT id, d::NUMERIC(9,3) AS d9 FROM numeric_scale_down_narrow WHERE id < 3 ORDER BY id;
+----
+id	d9
+1	123456.790
+2	-123456.790
+
+statement ok
+INSERT INTO numeric_scale_down_narrow VALUES
+  (6, 999999.999500, 999999999999999.9995000000),
+  (7, -999999.999500, -999999999999999.9995000000);
+
+statement error (numeric field overflow|Casting value "999999\.999500" to type DECIMAL\(9,3\) failed: value is out of range!)
+SELECT c::NUMERIC(9,3) FROM numeric_scale_down_narrow WHERE id = 6;
+
+
+statement error (numeric field overflow|Casting value "-999999\.999500" to type DECIMAL\(9,3\) failed: value is out of range!)
+SELECT c::NUMERIC(9,3) FROM numeric_scale_down_narrow WHERE id = 7;
+
+
+statement error (numeric field overflow|Casting value "999999999999999\.9995000000" to type DECIMAL\(18,3\) failed: value is out of range!)
+SELECT d::NUMERIC(18,3) FROM numeric_scale_down_narrow WHERE id = 6;
+
+
+statement error (numeric field overflow|Casting value "-999999999999999\.9995000000" to type DECIMAL\(18,3\) failed: value is out of range!)
+SELECT d::NUMERIC(18,3) FROM numeric_scale_down_narrow WHERE id = 7;
+
+
+statement error (numeric field overflow|Casting value "999999999999999\.9994999999" to type DECIMAL\(9,3\) failed: value is out of range!)
+SELECT d::NUMERIC(9,3) FROM numeric_scale_down_narrow WHERE id = 3;
+
+
+statement error (numeric field overflow|Casting value "-999999999999999\.9995000000" to type DECIMAL\(9,3\) failed: value is out of range!)
+SELECT d::NUMERIC(9,3) FROM numeric_scale_down_narrow WHERE id = 7;

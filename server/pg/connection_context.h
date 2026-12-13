@@ -105,6 +105,7 @@ using SideChannel =
 struct SessionIdentity {
   std::string_view user;
   std::string_view system_user;
+  std::string_view claims;
   duckdb::idx_t role = 0;
   std::string_view database;
   duckdb::idx_t database_id = 0;
@@ -138,6 +139,7 @@ class ConnectionContext final : public duckdb::ClientContext {
 
   duckdb::idx_t GetRoleId() const { return security.current_role_id; }
   duckdb::idx_t GetLoginRoleId() const { return _login_role_id; }
+  std::string_view LoginClaims() const { return _login_claims; }
   duckdb::idx_t GetSessionRoleId() const { return security.session_role; }
 
   std::string EffectiveUserName();
@@ -303,6 +305,7 @@ class ConnectionContext final : public duckdb::ClientContext {
 
   const std::string _user;
   const std::string _system_user;
+  const std::string _login_claims;
   const duckdb::idx_t _database_id;
   const int32_t _backend_pid;
   network::CancelRegistry* const _cancel_registry;

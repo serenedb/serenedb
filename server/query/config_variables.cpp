@@ -430,6 +430,16 @@ void ResetRoleCallback(duckdb::ClientContext& ctx, duckdb::SetScope) {
   conn.SetEffectiveRole(conn.GetSessionRoleId());
 }
 
+void SetJwtClaims(duckdb::ClientContext& ctx, duckdb::SetScope,
+                  duckdb::Value& value) {
+  const auto claims = ConnectionContext::Get(ctx).LoginClaims();
+  if (!claims.empty() && value.ToString() != claims) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_CANT_CHANGE_RUNTIME_PARAM),
+      ERR_MSG("parameter \"request.jwt.claims\" cannot be changed"));
+  }
+}
+
 void SetRoleCallback(duckdb::ClientContext& ctx, duckdb::SetScope scope,
                      duckdb::Value& value) {
   const auto name = value.ToString();
@@ -840,7 +850,7 @@ constexpr std::pair<std::string_view, VariableDescription>
         LogicalTypeId::VARCHAR,
         "User name maps (pg_ident.conf syntax) as a single string: one "
         "\"map system-user role\" line per mapping, used by the map= option "
-        "of ident, peer, cert and oauth rules in hba; applied to "
+        "of ident, peer, cert, oauth and jwt rules in hba; applied to "
         "connections opened after the SET. Empty means no maps. "
         "Server-global.",
         [] { return duckdb::Value{""}; },
@@ -1826,6 +1836,17 @@ constexpr std::pair<std::string_view, VariableDescription>
         .default_value = [] { return duckdb::Value{"none"}; },
         .set_callback = SetRoleCallback,
         .reset_callback = ResetRoleCallback,
+      },
+    },
+    {
+      "request.jwt.claims",
+      {
+        kUserSetting,
+        LogicalTypeId::VARCHAR,
+        "The claims of the token the session logged in with, as JSON, "
+        "which such a session cannot change. Other sessions may set it.",
+        [] { return duckdb::Value{duckdb::LogicalType::VARCHAR}; },
+        SetJwtClaims,
       },
     },
     {

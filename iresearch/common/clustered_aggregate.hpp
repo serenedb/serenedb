@@ -137,6 +137,8 @@ struct ClusteredAggrState {
 
 	void Initialize();
 	bool TryBuild(ClusteredAggr &clustered, const uint64_t *group_ids, idx_t count);
+	void BuildRuns(ClusteredAggr &clustered, const sel_t starts[], idx_t runs, const data_ptr_t groups[],
+	               idx_t state_offset);
 	optional_ptr<const DictProps> GetDictProps(const Vector &input) const;
 };
 

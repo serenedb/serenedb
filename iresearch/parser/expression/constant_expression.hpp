@@ -33,7 +33,7 @@ public:
 	DUCKDB_API static unique_ptr<ConstantExpression> Null();
 	DUCKDB_API static unique_ptr<ConstantExpression> Boolean(bool value);
 	DUCKDB_API static unique_ptr<ConstantExpression> Integer(int64_t value);
-	DUCKDB_API static unique_ptr<ConstantExpression> Number(string text);
+	DUCKDB_API static unique_ptr<ConstantExpression> Number(std::string_view text);
 	DUCKDB_API static unique_ptr<ConstantExpression> String(string text);
 	DUCKDB_API static unique_ptr<ConstantExpression> Hex(string text);
 	DUCKDB_API static unique_ptr<ConstantExpression> Bit(string text);
@@ -58,11 +58,6 @@ public:
 
 private:
 	ConstantExpression();
-
-	//! The value written when serializing for storage versions that predate literals
-	Value GetValueForSerialization() const;
-	//! Rebuilds the expression from either the literal or, for older storage versions, the value
-	static unique_ptr<ParsedExpression> DeserializeConstant(const Value &value, Literal literal);
 
 	//! The literal as written in the query
 	Literal literal;

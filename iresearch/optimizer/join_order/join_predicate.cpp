@@ -3,6 +3,8 @@
 #include "iresearch/common/assert.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 ExpressionType JoinOrderUtil::GetJoinPredicateComparisonType(const FilterInfo &filter) {
@@ -212,7 +214,7 @@ void JoinPredicateModel::AddEqualityClass(JoinEqualityClass equality_class) {
 }
 
 bool JoinPredicateModel::ContainsClassIndex(const vector<idx_t> &class_indices, idx_t equality_class_index) {
-	return std::find(class_indices.begin(), class_indices.end(), equality_class_index) != class_indices.end();
+	return absl::c_linear_search(class_indices, equality_class_index);
 }
 
 void JoinPredicateModel::AddDirectEqualityPairClass(JoinRelationSet &pair, idx_t equality_class_index,

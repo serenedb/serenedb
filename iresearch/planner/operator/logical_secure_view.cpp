@@ -3,8 +3,9 @@
 #include "iresearch/planner/tableref/bound_at_clause.hpp"
 
 #include "iresearch/common/render_tree.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
+
+#include <absl/strings/str_join.h>
 
 namespace duckdb {
 
@@ -91,7 +92,7 @@ InsertionOrderPreservingMap<string> LogicalSecureView::ParamsToString() const {
 	InsertionOrderPreservingMap<string> result;
 	result["View"] = view_name;
 	if (!pushed_filters.empty()) {
-		result["Filters"] = StringUtil::Join(pushed_filters, "\n");
+		result["Filters"] = absl::StrJoin(pushed_filters, "\n");
 	}
 	if (propagate_statistics) {
 		SetParamsEstimatedCardinality(result);

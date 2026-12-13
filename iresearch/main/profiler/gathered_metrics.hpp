@@ -21,7 +21,7 @@
 namespace duckdb {
 
 struct QueryProfileResult;
-enum class ProfilingParameterNames : uint8_t { FORMAT, COVERAGE, SAVE_LOCATION, MODE, METRICS };
+enum class ProfilingParameterNames : uint8_t { FORMAT, COVERAGE, SAVE_LOCATION, METRICS };
 
 class GatheredMetrics {
 public:

@@ -12,7 +12,7 @@ Semi-structured JSON documents are indexed and searched the same way as relation
 
 <DocCallout type="tip">
 
-**Use the shredded [`VARIANT`](../../data_types/variant.md) type — it is the fastest way to store, search and return JSON.** Raw `JSON` is stored as text and re-parsed on every access; `VARIANT` is **shredded** at write time into a columnar, per-field, self-describing layout, so sub-field extraction reads a single column instead of parsing a string. Reach for raw-`JSON`-text indexing only when you cannot change the column type.
+**Store documents as [`VARIANT`](../../data_types/variant.md) when queries read their fields.** `VARIANT` takes less space than `JSON`, and a field of the rows that an index finds reads more than twice as fast from it. A query that returns whole documents as text is faster on `JSON`: with 100,000 rows found through an index, it took 17 times as long on `VARIANT`. To keep a `JSON` column, index it [as `VARIANT`](#indexing-a-json-column-as-variant) or [as text](#indexing-raw-json-text).
 
 </DocCallout>
 
@@ -56,6 +56,8 @@ The **cast type** of the extraction decides how the sub-field behaves in the ind
 
 A sub-field that is absent from a row yields `NULL` and is simply not indexed for that row — documents need not share a uniform shape.
 
+The index answers `@@` conditions on these expressions. A comparison such as `=`, `>=` or `BETWEEN` on the same expression returns the same rows, but it checks every row of the index. To find the whole value of a sub-field without a dictionary, write `(doc['sku']::VARCHAR) @@ 'A-100'`, and for a range use [range matching](./full-text-search.md#range-queries), as in `(doc['priority']::INTEGER) @@ ts_ge(3)`.
+
 ## Nested fields
 
 Reach into a nested object by chaining subscripts — `doc['attrs']['brand']` — and cast the leaf to its type. Any depth works, and the nested extraction is indexed exactly like a top-level one. Here `attrs.brand` is indexed and searched as analyzed text:
@@ -82,7 +84,7 @@ To keep a `VARIANT` only for *retrieval*, `INCLUDE` the column so it is returned
 
 ## Indexing raw JSON text
 
-When the column must stay `JSON`, index a [JSON extraction expression](../../../data_import_and_export/json/overview.md) such as `doc ->> 'host'`, and repeat the same extraction in the query. This works, but every match re-parses the JSON text and pays the [whitespace/round-trip pitfalls](../../../data_import_and_export/json/caveats.md) that `VARIANT` avoids. Without a dictionary, as below, the extracted value is indexed verbatim and matches only as a whole; give the expression a dictionary to search the words in it:
+When the column must stay `JSON`, index a [JSON extraction expression](../../../data_import_and_export/json/json_functions.md#json-extraction-functions) such as `doc ->> 'host'`, and repeat the same extraction in the query. This works, but every match re-parses the JSON text and pays the [whitespace/round-trip pitfalls](../../../data_import_and_export/json/json_type.md) that `VARIANT` avoids. Without a dictionary, as below, the extracted value is indexed verbatim and matches only as a whole; give the expression a dictionary to search the words in it:
 
 <SqlLogicTest id="sql/indexes/inverted/json/example_004" />
 
@@ -104,4 +106,4 @@ This is the best of both worlds when you cannot change the schema: the stored by
 
 - [What to Index](./modeling.md) — columns, expressions, arrays and sizing
 - [Text Analysis](./text-analysis.md) — dictionaries and tokenizers
-- [Full-Text Search](./full-text-search.md) · [`VARIANT` type](../../data_types/variant.md) · [JSON overview](../../../data_import_and_export/json/overview.md)
+- [Full-Text Search](./full-text-search.md) · [`VARIANT` type](../../data_types/variant.md) · [JSON type](../../../data_import_and_export/json/json_type.md)

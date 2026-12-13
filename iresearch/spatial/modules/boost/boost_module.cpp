@@ -191,7 +191,7 @@ void ExecuteBuffer(DataChunk &args, ExpressionState &state, Vector &result) {
 
 void ExecuteBufferSegments(DataChunk &args, ExpressionState &state, Vector &result) {
 	TernaryExecutor::Execute<string_t, double, int32_t, string_t>(
-	    args.data[0], args.data[1], args.data[2], result, args.size(),
+	    args.data[0], args.data[1], args.data[2], result,
 	    [&](const string_t &blob, const double distance, const int32_t segments) {
 		    return Serialize(result, Buffer(Deserialize(blob), distance, segments));
 	    });

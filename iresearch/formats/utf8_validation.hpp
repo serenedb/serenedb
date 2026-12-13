@@ -13,6 +13,7 @@
 #include "iresearch/formats/byte_escaper.hpp"
 #include "utf8proc_wrapper.hpp"
 
+#include <magic_enum/magic_enum.hpp>
 #include <string_view>
 #include <utility>
 
@@ -52,3 +53,21 @@ inline Utf8Checked ValidateOrRepairUtf8(Utf8Validation mode, Vector *result, con
 }
 
 } // namespace duckdb
+
+namespace magic_enum {
+
+template <>
+constexpr customize::customize_t
+customize::enum_name<duckdb::Utf8Validation>(duckdb::Utf8Validation value) noexcept {
+	switch (value) {
+	case duckdb::Utf8Validation::STRICT_UTF8:
+		return "STRICT";
+	case duckdb::Utf8Validation::REPLACE_UTF8:
+		return "REPLACE";
+	case duckdb::Utf8Validation::IGNORE_UTF8:
+		return "IGNORE";
+	}
+	return default_tag;
+}
+
+} // namespace magic_enum

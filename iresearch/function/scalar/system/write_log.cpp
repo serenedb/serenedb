@@ -6,6 +6,9 @@
 #include "iresearch/logging/log_manager.hpp"
 #include "utf8proc.hpp"
 #include "iresearch/main/client_context.hpp"
+#include "iresearch/common/sql_identifier.hpp"
+
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
@@ -86,7 +89,7 @@ unique_ptr<FunctionData> WriteLogBind(BindScalarFunctionInput &input) {
 			if (arg->GetReturnType().id() != LogicalTypeId::VARCHAR) {
 				throw BinderException("write_log: 'level' argument must be a string");
 			}
-			result->level = EnumUtil::FromString<LogLevel>(StringValue::Get(input.GetConstant(i)));
+			result->level = EnumFromString<LogLevel>(StringValue::Get(input.GetConstant(i)));
 		} else if (names[i] == "log_type") {
 			if (arg->GetReturnType().id() != LogicalTypeId::VARCHAR) {
 				throw BinderException("write_log: 'log_type' argument must be a string");
@@ -97,7 +100,8 @@ unique_ptr<FunctionData> WriteLogBind(BindScalarFunctionInput &input) {
 			result->output_col = i;
 			bound_function.SetReturnType(result->return_type);
 		} else {
-			throw BinderException(StringUtil::Format("write_log: Unknown argument '%s'", names[i]));
+			throw BinderException(
+			    absl::StrCat("write_log: Unknown argument '", SQLQuotedIdentifier::ToString(names[i]), "'"));
 		}
 	}
 

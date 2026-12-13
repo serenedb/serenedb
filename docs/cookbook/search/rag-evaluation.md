@@ -103,7 +103,7 @@ Averages hide which queries a change helps and which it hurts. Put the per-query
 
 Each retriever wins where the others lose: BM25 on the error code, the vector run on the paraphrase. Hybrid wins both, and loses a little on `reset password`, where the BM25 branch lifts "Password rules" (a keyword match that does not answer the query) to rank 2.
 
-Every variant you want to compare is one more run under its own `system` name: BM25 with other `k1` and `b` values, another scorer from [Scoring](../../sql/functions/search/scoring.md) such as `lm_dirichlet` or `dfi`, a different RRF `k` or window, or a reranker. Prepare it, execute it for every query, and the view scores it with the others:
+Every variant you want to compare is one more run under its own `system` name: BM25 with other `k1` and `b` values, another scorer from [Scoring](../../sql/functions/search/scoring.md) such as `lm_dirichlet` or `dfi`, a different RRF `k` or window, or a [reranker](./reranking.md). Prepare it, execute it for every query, and the view scores it with the others. `ai_rerank` reads the query text from a [session setting](./reranking.md#pass-the-search-text-from-an-application), so set it before `PREPARE` and before each `EXECUTE`. This run uses another scorer:
 
 <SqlLogicTest id="cookbook/search/rag-evaluation/scorer_variant" />
 
@@ -184,6 +184,8 @@ Your numbers depend on your vectors, so measure on a sample of your own embeddin
 - `sdb_ivf_search_nprobe`: the IVF clusters scanned per query;
 - `sdb_ann_rescore_width`: how many candidates of a quantized index are re-scored at full precision (see [Re-scoring](../../sql/indexes/inverted/vector-search.md#rescoring));
 - the index's `quant` option: build a second index with another quantizer (see [Quantization](../../sql/indexes/inverted/vector-search.md#quantization)) and run the same comparison.
+
+[Tune Vector Search](../../sql/indexes/inverted/vector-tuning.md) shows what each of them gave on two sets of embeddings, with the time per query and the index size.
 
 Index recall and relevance are different numbers. An index with recall@10 of 1.000 returns exactly the nearest vectors, and those can still be the wrong chunks if the embedding model places them close to the query. Track both: index recall against exact search, and recall@k and nDCG against your labels.
 

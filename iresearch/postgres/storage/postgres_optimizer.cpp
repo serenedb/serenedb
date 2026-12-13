@@ -1,6 +1,6 @@
 #include "iresearch/postgres/storage/postgres_optimizer.hpp"
 
-#include <map>
+#include <string_view>
 
 #include "iresearch/planner/logical_operator.hpp"
 
@@ -15,11 +15,12 @@
 #include "iresearch/postgres/storage/postgres_schema_entry.hpp"
 #include "iresearch/postgres/storage/postgres_transaction.hpp"
 #include "iresearch/postgres/storage/postgres_catalog.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
 struct PostgresOperators {
-	std::map<string, vector<reference<LogicalGet>>> scans;
+	irs::containers::FlatHashMap<std::string_view, vector<reference<LogicalGet>>> scans;
 };
 
 static void GatherPostgresScans(LogicalOperator &op, PostgresOperators &result) {

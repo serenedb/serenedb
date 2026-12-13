@@ -382,7 +382,7 @@ void SortKeySetPayload(const data_ptr_t row_locations[], const idx_t offset, con
 #undef DUCKDB_SORT_KEY_CASE
 	default:
 		throw NotImplementedException("SortKeySetPayload for %s",
-		                              EnumUtil::ToString(sort_key_payload_state.sort_key_type));
+		                              magic_enum::enum_name(sort_key_payload_state.sort_key_type));
 	}
 }
 
@@ -468,7 +468,6 @@ static inline void VerifyStrings(const TupleDataLayout &layout, const LogicalTyp
                                  const idx_t col_offset, const idx_t offset, const idx_t count) {
 #ifdef D_ASSERT_IS_ENABLED
 	if (type_id != LogicalTypeId::VARCHAR) {
-		// Make sure we don't verify BLOB / LEGACY_AGGREGATE_STATE
 		return;
 	}
 	idx_t entry_idx;
@@ -542,7 +541,7 @@ void TupleDataAllocator::RecomputeHeapPointers(Vector &old_heap_ptrs, const Sele
 			break;
 		default:
 			throw NotImplementedException("SortKeyRecomputeHeapPointers for %s",
-			                              EnumUtil::ToString(layout.GetSortKeyType()));
+			                              magic_enum::enum_name(layout.GetSortKeyType()));
 		}
 		return;
 	}

@@ -21,6 +21,9 @@
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/main/settings.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 static unique_ptr<Expression> BindStructExtract(ClientContext &context, vector<unique_ptr<Expression>> arguments,
@@ -42,11 +45,11 @@ static unique_ptr<Expression> CreateBoundStructExtract(ClientContext &context, u
 	auto result = BindStructExtract(context, std::move(arguments), child_type);
 
 	if (keep_parent_names) {
-		auto alias = StringUtil::Join(key_path, ".");
+		auto alias = absl::StrJoin(key_path, ".");
 		if (!alias.empty() && alias[0] == '.') {
-			alias = alias.substr(1);
+			alias.erase(0, 1);
 		}
-		result->SetAlias(Identifier(alias));
+		result->SetAlias(Identifier(std::move(alias)));
 	} else {
 		result->SetAlias(Identifier(key_path[0]));
 	}
@@ -60,7 +63,7 @@ static unique_ptr<Expression> CreateBoundStructExtractIndex(ClientContext &conte
 	arguments.push_back(make_uniq<BoundConstantExpression>(Value::BIGINT(int64_t(key))));
 	auto result = BindStructExtract(context, std::move(arguments), child_type);
 
-	result->SetAlias(Identifier("element" + to_string(key)));
+	result->SetAlias(Identifier(absl::StrCat("element", key)));
 	return result;
 }
 
@@ -287,7 +290,7 @@ BindResult UnnestBinder::Bind(FunctionExpression &function, idx_t depth, bool ro
 			ProjectionIndex unnest_column_index;
 			AddUnnestExpression(binder, unnests, outer_unnest_level, std::move(unnest_result), unnest_table_index,
 			                    unnest_column_index);
-			Identifier col_name("unnest" + to_string(i + 1));
+			Identifier col_name(absl::StrCat("unnest", i + 1));
 			result_exprs.push_back(make_uniq<BoundColumnRefExpression>(
 			    std::move(col_name), return_type, ColumnBinding(unnest_table_index, unnest_column_index), depth));
 		}

@@ -11,10 +11,13 @@
 #include "iresearch/common/types/vector_buffer.hpp"
 
 #include "iresearch/common/assert.hpp"
-#include "iresearch/common/enum_util.hpp"
+#include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/storage/buffer/buffer_handle.hpp"
+
+#include <absl/strings/str_join.h>
+#include <ranges>
 
 namespace duckdb {
 
@@ -126,14 +129,8 @@ string VectorBuffer::ToString(const LogicalType &type, idx_t count) const {
 	if (vector_type == VectorType::CONSTANT_VECTOR) {
 		return GetValue(type, 0).ToString();
 	}
-	string retval;
-	for (idx_t i = 0; i < count; i++) {
-		retval += GetValue(type, i).ToString();
-		if (i < count - 1) {
-			retval += ", ";
-		}
-	}
-	return retval;
+	return absl::StrJoin(std::views::iota(idx_t {0}, count), ", ",
+	                     [&](string *out, idx_t i) { out->append(GetValue(type, i).ToString()); });
 }
 
 string VectorBuffer::ToString(const LogicalType &type) const {
@@ -161,7 +158,7 @@ buffer_ptr<VectorBuffer> VectorBuffer::Deserialize(Deserializer &deserializer, V
 	case VectorType::SHREDDED_VECTOR:
 		return ShreddedVectorBuffer::Deserialize(deserializer, type, count);
 	default:
-		throw SerializationException("Unsupported vector type %s for deserialization", EnumUtil::ToString(vector_type));
+		throw SerializationException("Unsupported vector type %s for deserialization", magic_enum::enum_name(vector_type));
 	}
 }
 

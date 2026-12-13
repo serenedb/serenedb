@@ -25,7 +25,7 @@ GrammarLiteralTable::GrammarLiteralTable(const ParsedGrammar &grammar,
 		auto &expression = pending.back().get();
 		pending.pop_back();
 		if (expression.type == PEGExpression::Type::LITERAL) {
-			Register(expression.text.GetString());
+			Register(expression.text.AsView());
 		}
 		for (auto &child : expression.children) {
 			pending.push_back(child);
@@ -36,7 +36,7 @@ GrammarLiteralTable::GrammarLiteralTable(const ParsedGrammar &grammar,
 	}
 }
 
-void GrammarLiteralTable::Register(const string &text, keyword_categories_t categories) {
+void GrammarLiteralTable::Register(std::string_view text, keyword_categories_t categories) {
 	auto entry = literals.find(text);
 	if (entry == literals.end()) {
 		if (literals.size() >= LiteralInfo::MAX_LITERAL_ID) {

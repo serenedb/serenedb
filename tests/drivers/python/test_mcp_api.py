@@ -19,12 +19,7 @@ HOST = os.environ.get("SDB_DRV_HOST", "localhost")
 PORT = int(os.environ.get("SDB_DRV_HTTP_PORT", "9200"))
 USER = os.environ.get("SDB_DRV_USER", "postgres")
 PASSWORD = os.environ.get("SDB_DRV_PASSWORD", "")
-TOKEN = os.environ.get("SDB_DRV_HTTP_TOKEN", "")
-AUTH = (
-    f"Bearer {TOKEN}"
-    if TOKEN
-    else "Basic " + base64.b64encode(f"{USER}:{PASSWORD}".encode()).decode()
-)
+AUTH = "Basic " + base64.b64encode(f"{USER}:{PASSWORD}".encode()).decode()
 
 
 def _reachable() -> bool:
@@ -255,6 +250,15 @@ def test_read_doc_opens_site_urls_and_paths_without_extension(conn):
     assert is_error
 
 
+def test_read_doc_opens_a_moved_page_by_its_old_path(conn):
+    for path in ("https://serenedb.com/docs/clients/langchain-serenedb/filtering#filter-structure",
+                 "clients/langchain-serenedb/filtering.md#filter-structure"):
+        text, is_error = call_tool(conn, "read_doc", {"path": path})
+        assert not is_error, text
+        assert text.startswith(
+            "path: integrations/langchain/filtering.md#Metadata_Filtering#Filter_structure\n"), text
+
+
 def test_read_doc_rewrites_links_to_paths_it_accepts(conn):
     text, is_error = call_tool(
         conn, "read_doc", {"path": "sql/functions/search/full-text.md#ts_levenshtein"})
@@ -264,10 +268,10 @@ def test_read_doc_rewrites_links_to_paths_it_accepts(conn):
 
 
 def test_read_doc_cuts_a_long_page_and_lists_its_sections(conn):
-    text, is_error = call_tool(conn, "read_doc", {"path": "configuration/overview.md"})
+    text, is_error = call_tool(conn, "read_doc", {"path": "reference/settings.md"})
     assert not is_error
     assert "(Cut at " in text
-    assert "\nconfiguration/overview.md#Configuration:_server_settings_and_how_to_change_them#" in text
+    assert "\nreference/settings.md#Settings:_SET,_SHOW_and_every_SereneDB_setting#" in text
 
 
 def test_read_doc_unknown_path(conn):
@@ -369,10 +373,10 @@ def test_describe_object_unknown_lists_the_pages_mentioning_it(conn):
 
 
 def test_describe_object_reports_what_only_the_server_knows(conn):
-    text, is_error = call_tool(conn, "describe_object", {"name": "pg_backend_pid"})
+    text, is_error = call_tool(conn, "describe_object", {"name": "pg_postmaster_start_time"})
     assert not is_error
     assert "The server has it, undocumented:" in text
-    assert "pg_backend_pid() -> INTEGER (scalar)" in text
+    assert "pg_postmaster_start_time() -> TIMESTAMP WITH TIME ZONE (scalar)" in text
     text, is_error = call_tool(conn, "describe_object", {"name": "date_trunc()"})
     assert not is_error and text.startswith("date_trunc(")
 
@@ -387,7 +391,7 @@ def test_describe_object_reads_macros_the_docs_miss(conn):
 def test_describe_object_prints_the_summary_of_a_table_row(conn):
     text, is_error = call_tool(conn, "describe_object", {"name": "max_memory"})
     assert not is_error
-    assert text.startswith("max_memory (setting)\npath: configuration/overview.md#")
+    assert text.startswith("max_memory (setting)\npath: reference/settings.md#")
     assert "The maximum memory of the system" in text
     assert "configuration options that can be used" not in text
 

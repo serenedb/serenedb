@@ -331,9 +331,9 @@ void WriteBlock(::irs::SegmentSession& trx, irs::analysis::Tokenizer& tokenizer,
                            static_cast<uint32_t>(values[i].size())};
   }
   duckdb::UnifiedVectorFormat key_fmt;
-  key_vec.ToUnifiedFormat(n, key_fmt);
+  key_vec.ToUnifiedFormat(key_fmt);
   duckdb::UnifiedVectorFormat text_fmt;
-  text_vec.ToUnifiedFormat(n, text_fmt);
+  text_vec.ToUnifiedFormat(text_fmt);
 
   auto doc = trx.Insert(n);
   if (!doc) {
@@ -377,7 +377,7 @@ void WriteMultiValueDocs(::irs::SegmentSession& trx,
     key_slots[0] =
       duckdb::string_t{keys[d].data(), static_cast<uint32_t>(keys[d].size())};
     duckdb::UnifiedVectorFormat key_fmt;
-    key_vec.ToUnifiedFormat(1, key_fmt);
+    key_vec.ToUnifiedFormat(key_fmt);
 
     auto doc = trx.Insert(1);
     if (!doc) {
@@ -638,7 +638,7 @@ bool FillDocument(const SegmentWriter::Batch& doc,
   key_slots[0] =
     duckdb::string_t{key.data(), static_cast<uint32_t>(key.size())};
   duckdb::UnifiedVectorFormat key_fmt;
-  key_vec.ToUnifiedFormat(1, key_fmt);
+  key_vec.ToUnifiedFormat(key_fmt);
 
   duckdb::Vector text_vec{duckdb::LogicalType::VARCHAR};
   auto* text_slots =
@@ -648,7 +648,7 @@ bool FillDocument(const SegmentWriter::Batch& doc,
       ? duckdb::string_t{}
       : duckdb::string_t{value.data(), static_cast<uint32_t>(value.size())};
   duckdb::UnifiedVectorFormat text_fmt;
-  text_vec.ToUnifiedFormat(1, text_fmt);
+  text_vec.ToUnifiedFormat(text_fmt);
 
   if (!doc.WithField(kKey, StringLayout::kStrings, IndexFeatures::Freq,
                      [&](FieldInverter& fld) {

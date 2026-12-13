@@ -134,6 +134,7 @@ add_library(
     index/piece_tests.cpp
     index/segment_writer_tests.cpp
     index/sorted_index_tests.cpp
+    parser/literal_tests.cpp
     parser/lucene_parser_test.cpp
     search/all_filter_tests.cpp
     search/bitset_docs_test.cpp

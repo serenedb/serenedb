@@ -108,6 +108,6 @@ and
 
 ## Functions
 
-See the [Date Part Functions page](../../sql/functions/datepart.md) for a list of available date parts for use with an `INTERVAL`.
+See [Part names](../../reference/sql/functions/date-and-time.md#part-names) for a list of available date parts for use with an `INTERVAL`.
 
-See the [Interval Operators page](../../sql/functions/interval.md) for functions that operate on intervals.
+See [Build and normalize intervals](../../reference/sql/functions/date-and-time.md#build-and-normalize-intervals) for functions that operate on intervals.

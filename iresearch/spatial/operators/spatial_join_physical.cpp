@@ -26,6 +26,10 @@
 
 #include "iresearch/spatial/util/math.hpp"
 
+#include <absl/algorithm/container.h>
+
+#include <span>
+
 namespace duckdb {
 
 //======================================================================================================================
@@ -186,21 +190,18 @@ public:
 		const auto num_vertical_slices = static_cast<uint32_t>(std::ceil(std::sqrt(num_leaf_nodes)));
 		const auto slice_size = (item_count + num_vertical_slices - 1) / num_vertical_slices;
 
-		vector<uint32_t> indexes;
-		for (uint32_t i = 0; i < item_count; i++) {
-			indexes.push_back(i);
-		}
+		vector<uint32_t> indexes(item_count);
+		absl::c_iota(indexes, 0U);
 
 		// Sort by x-axis into vertical slices
-		std::sort(indexes.begin(), indexes.end(),
-		          [&](uint32_t a, uint32_t b) { return box_array[a].Center().x < box_array[b].Center().x; });
+		absl::c_sort(indexes, [&](uint32_t a, uint32_t b) { return box_array[a].Center().x < box_array[b].Center().x; });
 
 		// Then sort each vertical slice by y-axis
 		for (uint32_t slice_idx = 0; slice_idx < num_vertical_slices; slice_idx++) {
 			const auto slice_beg = slice_idx * slice_size;
 			const auto slice_end = MinValue<uint32_t>(slice_beg + slice_size, item_count);
-			std::sort(indexes.begin() + slice_beg, indexes.begin() + slice_end,
-			          [&](uint32_t a, uint32_t b) { return box_array[a].Center().y < box_array[b].Center().y; });
+			absl::c_sort(std::span {indexes}.subspan(slice_beg, slice_end - slice_beg),
+			             [&](uint32_t a, uint32_t b) { return box_array[a].Center().y < box_array[b].Center().y; });
 		}
 
 		// Reorder the box_array and idx_array based on the sorted indexes
@@ -297,7 +298,7 @@ public:
 	}
 
 	size_t UpperBound(size_t node_idx) const {
-		const auto it = std::upper_bound(layer_bounds.begin(), layer_bounds.end(), node_idx);
+		const auto it = absl::c_upper_bound(layer_bounds, node_idx);
 		if (it == layer_bounds.end()) {
 			return layer_bounds.back();
 		}
@@ -573,7 +574,7 @@ PhysicalSpatialJoin::PhysicalSpatialJoin(PhysicalPlan &physical_plan, LogicalOpe
 InsertionOrderPreservingMap<string> PhysicalSpatialJoin::ParamsToString() const {
 	// TODO: Add condition to the result (GetName is wrong)
 	auto result = PhysicalOperator::ParamsToString();
-	result["Join Type"] = EnumUtil::ToString(join_type);
+	result["Join Type"] = magic_enum::enum_name(join_type);
 	result["Conditions"] = condition->GetName().GetIdentifierName();
 	SetEstimatedCardinality(result, estimated_cardinality);
 	return result;
@@ -697,7 +698,7 @@ SinkResultType PhysicalSpatialJoin::Sink(ExecutionContext &context, DataChunk &c
 
 	if (build_side_payload_types.empty()) {
 		// There are only keys. Make the payload chunk empty
-		lstate.build_side_payload_chunk.SetCardinality(chunk.size());
+		lstate.build_side_payload_chunk.SetCardinalityUnsafe(chunk.size());
 	} else {
 		lstate.build_side_payload_chunk.ReferenceColumns(chunk, build_side_payload_columns);
 	}
@@ -717,7 +718,7 @@ SinkResultType PhysicalSpatialJoin::Sink(ExecutionContext &context, DataChunk &c
 	}
 
 	// Set the cardinality to match the input
-	lstate.build_side_row_chunk.SetCardinality(chunk.size());
+	lstate.build_side_row_chunk.SetCardinalityUnsafe(chunk.size());
 
 	// Sink the build side chunk
 	lstate.collection->Append(lstate.append_state, lstate.build_side_row_chunk);
@@ -781,8 +782,8 @@ SinkFinalizeType PhysicalSpatialJoin::Finalize(Pipeline &pipeline, Event &event,
 
 		geom_chunk.Reset();
 		bbox_chunk.Reset();
-		geom_chunk.SetCardinality(row_count);
-		bbox_chunk.SetCardinality(row_count);
+		geom_chunk.SetCardinalityUnsafe(row_count);
+		bbox_chunk.SetCardinalityUnsafe(row_count);
 
 		// We only need to fetch the build-side key column to build the rtree.
 		// The key column is always the first column in the layout.
@@ -1193,7 +1194,7 @@ OperatorResultType PhysicalSpatialJoin::ExecuteInternal(ExecutionContext &contex
 			lstate.match_pred_arg_chunk.data[0].Slice(lstate.probe_side_key_chunk.data[0], lstate.probe_side_source_sel,
 			                                          output_index);
 			lstate.match_pred_arg_chunk.data[1].Reference(lstate.build_side_key_chunk.data[0]);
-			lstate.match_pred_arg_chunk.SetCardinality(output_index);
+			lstate.match_pred_arg_chunk.SetCardinalityUnsafe(output_index);
 
 			const auto filtered =
 			    lstate.join_match_executor.SelectExpression(lstate.match_pred_arg_chunk, lstate.match_sel);
@@ -1400,7 +1401,7 @@ SourceResultType PhysicalSpatialJoin::GetDataInternal(ExecutionContext &context,
 		}
 	}
 
-	chunk.SetCardinality(result_count);
+	chunk.SetCardinalityUnsafe(result_count);
 	return SourceResultType::HAVE_MORE_OUTPUT;
 }
 

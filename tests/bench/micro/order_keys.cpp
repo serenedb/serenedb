@@ -65,7 +65,7 @@ void Build(Dataset& data, const duckdb::vector<duckdb::LogicalType>& types,
     const size_t count = std::min<size_t>(STANDARD_VECTOR_SIZE, kRows - row);
     chunk.Reset();
     fill(rng, chunk, count);
-    chunk.SetCardinality(count);
+    chunk.SetCardinalityUnsafe(count);
     duckdb::CreateSortKeyHelpers::CreateSortKey(chunk, modifiers, keys);
     const auto* blobs = duckdb::FlatVector::GetData<duckdb::string_t>(keys);
     for (size_t i = 0; i < count; i++) {

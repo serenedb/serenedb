@@ -109,7 +109,6 @@ BindResult ExpressionBinder::BindExpression(SubqueryExpression &expr, idx_t dept
 	}
 	// bind the subquery in its own binder
 	auto subquery_binder = Binder::CreateBinder(context, binder);
-	subquery_binder->SetCanContainNulls(true);
 	subquery_binder->SetInsideSubquery();
 
 	subquery_binder->BeginSubqueryBind(binder, *this);

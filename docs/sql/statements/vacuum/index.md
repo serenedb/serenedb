@@ -20,7 +20,7 @@ The bare form:
 
 <SqlLogicTest id="sql/statements/vacuum/index/example_001" />
 
-`ANALYZE` is accepted as well:
+[`ANALYZE`](../analyze.md) is accepted as well:
 
 <SqlLogicTest id="sql/statements/vacuum/index/example_002" />
 

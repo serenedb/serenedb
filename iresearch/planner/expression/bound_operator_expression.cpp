@@ -9,7 +9,7 @@ BoundOperatorExpression::BoundOperatorExpression(ExpressionType type, LogicalTyp
 }
 
 string BoundOperatorExpression::ToString() const {
-	return OperatorExpression::ToString<BoundOperatorExpression, Expression>(*this);
+	return OperatorExpression::ToString<BoundOperatorExpression>(*this);
 }
 
 bool BoundOperatorExpression::Equals(const BaseExpression &other_p) const {

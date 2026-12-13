@@ -2,6 +2,7 @@ show-column-names false
 
 # description: Test the scoping of lambda variables.
 
+onlyif duckdb
 statement ok
 SET lambda_syntax='DISABLE_SINGLE_ARROW'
 

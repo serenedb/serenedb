@@ -11,6 +11,7 @@
 #include "iresearch/execution/base_aggregate_hashtable.hpp"
 #include "iresearch/storage/arena_allocator.hpp"
 #include "iresearch/common/clustered_aggregate.hpp"
+#include "iresearch/common/vector/flat_vector.hpp"
 
 namespace duckdb {
 
@@ -72,7 +73,14 @@ protected:
 private:
 	//! Try adding a chunk using the clustered aggregation path. Returns false if not applicable.
 	bool AddChunkClustered(uintptr_t *address_data, DataChunk &payload);
-	data_ptr_t SetGroup(idx_t group, idx_t &new_count);
+	data_ptr_t SetGroup(idx_t group, idx_t &new_count) {
+		const auto state = data + group * tuple_size;
+		if (!group_is_set[group]) {
+			group_is_set[group] = true;
+			FlatVector::GetDataMutable<data_ptr_t>(new_state_addresses)[new_count++] = state;
+		}
+		return state;
+	}
 	void InitializeNewStates(idx_t new_count);
 	//! Destroy the perfect aggregate HT (called automatically by the destructor)
 	void Destroy();

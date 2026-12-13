@@ -5,6 +5,8 @@
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/common/algorithm.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 //! Shared information about a collection of distinct aggregates
@@ -149,8 +151,7 @@ idx_t DistinctAggregateCollectionInfo::CreateTableIndexMap() {
 		D_ASSERT(agg_idx < aggregates.size());
 		auto &aggregate = aggregates[agg_idx]->Cast<BoundAggregateExpression>();
 
-		auto matching_inputs =
-		    std::find_if(table_inputs.begin(), table_inputs.end(), FindMatchingAggregate(std::ref(aggregate)));
+		auto matching_inputs = absl::c_find_if(table_inputs, FindMatchingAggregate(std::ref(aggregate)));
 		if (matching_inputs != table_inputs.end()) {
 			//! Assign the existing table to the aggregate
 			auto found_idx = NumericCast<idx_t>(std::distance(table_inputs.begin(), matching_inputs));

@@ -27,7 +27,7 @@
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 
-#include <algorithm>
+#include <absl/algorithm/container.h>
 
 namespace duckdb {
 
@@ -186,7 +186,7 @@ void CopyImmutable(const Vector &source_p, Vector &target, const SelectionVector
 } // namespace
 
 bool ImmutableStrings::Certified(const AuxiliaryDataSet &set) {
-	return std::any_of(set.data.begin(), set.data.end(), [](const unique_ptr<AuxiliaryDataHolder> &holder) {
+	return absl::c_any_of(set.data, [](const unique_ptr<AuxiliaryDataHolder> &holder) {
 		return holder->CertifiesImmutablePayloads();
 	});
 }

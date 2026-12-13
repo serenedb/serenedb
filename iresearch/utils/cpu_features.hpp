@@ -87,6 +87,38 @@ inline bool HasSve2() noexcept { return GetCpuFeatures().sve2; }
 
 inline uint32_t SveBytes() noexcept { return GetCpuFeatures().sve_bytes; }
 
-void CheckCpuFeatures(std::string_view program);
+#if defined(__x86_64__)
+enum class CpuidRegister : uint8_t {
+  kEax,
+  kEbx,
+  kEcx,
+  kEdx,
+};
+
+enum class CpuState : uint8_t {
+  kNone,
+  kAvx,
+  kAvx512,
+};
+
+struct RequiredCpuFeature {
+  const char* name = nullptr;
+  uint32_t leaf = 0;
+  CpuidRegister reg = CpuidRegister::kEax;
+  uint32_t mask = 0;
+  CpuState state = CpuState::kNone;
+};
+#elif defined(__aarch64__) && defined(__linux__)
+struct RequiredCpuFeature {
+  const char* name = nullptr;
+  uint64_t mask = 0;
+};
+#else
+struct RequiredCpuFeature {
+  const char* name = nullptr;
+};
+#endif
+
+extern const RequiredCpuFeature kRequiredCpuFeatures[];
 
 }  // namespace irs

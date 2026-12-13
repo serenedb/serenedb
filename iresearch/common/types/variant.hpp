@@ -12,7 +12,6 @@
 #include "iresearch/common/string.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/string_type.hpp"
-#include "iresearch/storage/storage_info.hpp"
 
 namespace duckdb {
 class Vector;
@@ -22,11 +21,6 @@ struct RecursiveUnifiedVectorFormat;
 struct UnifiedVectorFormat;
 
 enum class VariantChildLookupMode : uint8_t { INVALID, BY_KEY, BY_INDEX };
-
-struct Variant {
-public:
-	static constexpr StorageVersion VERSION_ADDED = StorageVersion::V1_5_0; // Added to core in DuckDB v1.5.0
-};
 
 struct VariantPathComponent {
 public:

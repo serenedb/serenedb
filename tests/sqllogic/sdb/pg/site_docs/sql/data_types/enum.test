@@ -256,8 +256,7 @@ statement ok
 INSERT INTO tasks VALUES ('a', 'low'), ('b', 'medium'), ('c', 'high');
 
 query
--- WARNING!
--- Equivalent to `WHERE priority_level::VARCHAR >= 'medium'`
+-- 'medium' becomes a priority, so the enum's order decides
 SELECT * FROM tasks
 WHERE priority_level >= 'medium';
 ----

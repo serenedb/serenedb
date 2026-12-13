@@ -1,6 +1,6 @@
 #include "iresearch/main/retained_result_collection.hpp"
 
-#include "iresearch/common/enum_util.hpp"
+#include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/types/batched_data_collection.hpp"
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/main/client_context.hpp"
@@ -38,7 +38,7 @@ ChunkRetainedCollection::ChunkRetainedCollection(ClientContext &context, const v
 		}
 		break;
 	default:
-		throw NotImplementedException("ChunkRetainedCollection for %s", EnumUtil::ToString(memory_type));
+		throw NotImplementedException("ChunkRetainedCollection for %s", magic_enum::enum_name(memory_type));
 	}
 }
 

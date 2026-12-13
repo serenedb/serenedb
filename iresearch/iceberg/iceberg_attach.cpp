@@ -6,7 +6,12 @@
 #include "iresearch/iceberg/catalog/rest/storage/authorization/sigv4.hpp"
 #include "iresearch/iceberg/catalog/rest/storage/authorization/none.hpp"
 #include "iresearch/logging/logger.hpp"
-#include "regex"
+#include "re2/re2.h"
+
+#include <absl/base/attributes.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+#include <absl/strings/str_split.h>
 
 namespace duckdb {
 
@@ -18,27 +23,25 @@ static IcebergEndpointType EndpointTypeFromString(const string &input) {
 	static const case_insensitive_map_t<IcebergEndpointType> mapping {{"glue", IcebergEndpointType::AWS_GLUE},
 	                                                                  {"s3_tables", IcebergEndpointType::AWS_S3TABLES}};
 
-	for (auto &entry : mapping) {
-		if (entry.first == input) {
-			return entry.second;
-		}
+	if (const auto it = mapping.find(input); it != mapping.end()) {
+		return it->second;
 	}
-	set<string> options;
+	set<std::string_view> options;
 	for (auto &entry : mapping) {
 		options.insert(entry.first);
 	}
 	throw InvalidConfigurationException("Unrecognized 'endpoint_type' (%s), accepted options are: %s", input,
-	                                    StringUtil::Join(options, ", "));
+	                                    absl::StrJoin(options, ", "));
 }
 
-static void S3OrGlueAttachInternal(IcebergAttachOptions &input, const string &service, const string &region) {
+static void S3OrGlueAttachInternal(IcebergAttachOptions &input, std::string_view service, std::string_view region) {
 	if (input.authorization_type != IcebergAuthorizationType::INVALID) {
 		throw InvalidConfigurationException("'endpoint_type' can not be combined with 'authorization_type'");
 	}
 
 	input.authorization_type = IcebergAuthorizationType::SIGV4;
 	if (input.catalog_uri.empty()) {
-		input.catalog_uri = StringUtil::Format("%s.%s.amazonaws.com/iceberg", service, region);
+		input.catalog_uri = absl::StrCat(service, ".", region, ".amazonaws.com/iceberg");
 	} else {
 		input.options.emplace("sigv4_service", Value(service));
 		input.options.emplace("sigv4_region", Value(region));
@@ -49,55 +52,46 @@ namespace {
 
 struct ParsedARN {
 public:
-	ParsedARN(const string &arn) {
+	ParsedARN(std::string_view arn ABSL_ATTRIBUTE_LIFETIME_BOUND) {
 		idx_t section = 0;
-		idx_t start = 0;
-		//! NOTE: we can't use StringUtil::Split because it doesn't keep empty items
-		for (idx_t i = 0; i < arn.size() && section < 5; i++) {
-			if (arn[i] == ':') {
-				sections[section++] = arn.substr(start, i - start);
-				start = i + 1;
-			}
+		for (const auto part : absl::StrSplit(arn, absl::MaxSplits(':', 5))) {
+			sections[section++] = part;
 		}
-		if (section < 5 || sections[0] != "arn") {
+		if (section < sections.size() || sections[0] != "arn") {
 			throw InvalidInputException("Expected an AWS ARN of the form "
 			                            "'arn:<partition>:<service>:<region>:<account-id>[:<resource>]', got '%s'",
 			                            arn);
 		}
-		sections[5] = arn.substr(start);
-		auto &partition = Partition();
-		if (partition.empty()) {
-			throw InvalidInputException("Invalid PARTITION Section of ARN: '%s'", partition);
+		if (Partition().empty()) {
+			throw InvalidInputException("Invalid PARTITION Section of ARN: '%s'", Partition());
 		}
-		auto &service = Service();
-		if (service.empty()) {
-			throw InvalidInputException("Invalid SERVICE Section of ARN: '%s'", service);
+		if (Service().empty()) {
+			throw InvalidInputException("Invalid SERVICE Section of ARN: '%s'", Service());
 		}
-		auto &resource = Resource();
-		if (resource.empty()) {
-			throw InvalidInputException("Invalid RESOURCE Section of ARN: '%s'", resource);
+		if (Resource().empty()) {
+			throw InvalidInputException("Invalid RESOURCE Section of ARN: '%s'", Resource());
 		}
 	}
 
 public:
-	const string &Partition() {
+	std::string_view Partition() const ABSL_ATTRIBUTE_LIFETIME_BOUND {
 		return sections[1];
 	}
-	const string &Service() {
+	std::string_view Service() const ABSL_ATTRIBUTE_LIFETIME_BOUND {
 		return sections[2];
 	}
-	const string &Region() {
+	std::string_view Region() const ABSL_ATTRIBUTE_LIFETIME_BOUND {
 		return sections[3];
 	}
-	const string &AccountID() {
+	std::string_view AccountID() const ABSL_ATTRIBUTE_LIFETIME_BOUND {
 		return sections[4];
 	}
-	const string &Resource() {
+	std::string_view Resource() const ABSL_ATTRIBUTE_LIFETIME_BOUND {
 		return sections[5];
 	}
 
 private:
-	array<string, 6> sections;
+	array<std::string_view, 6> sections;
 };
 
 } // namespace
@@ -106,7 +100,7 @@ static void S3TablesAttach(IcebergAttachOptions &input) {
 	ParsedARN arn(input.warehouse);
 
 	// Populate sigv4_region so it can be used as a fallback region when creating storage secrets
-	auto &region = arn.Region();
+	const auto region = arn.Region();
 	if (region.empty()) {
 		throw InvalidInputException("Can't ATTACH to S3Tables with an ARN(%s) that has an empty REGION section",
 		                            input.warehouse);
@@ -118,18 +112,16 @@ static void S3TablesAttach(IcebergAttachOptions &input) {
 static bool SanityCheckGlueWarehouse(const string &warehouse) {
 	// See: https://docs.aws.amazon.com/glue/latest/dg/connect-glu-iceberg-rest.html#prefix-catalog-path-parameters
 
-	const std::regex patterns[] = {
-	    std::regex("^:$"),                  // Default catalog ":" in current account
-	    std::regex("^\\d{12}$"),            // Default catalog in a specific account
-	    std::regex("^\\d{12}:[^:/]+$"),     // Specific catalog in a specific account
-	    std::regex("^[^:]+/[^:]+$"),        // Nested catalog in the current account
-	    std::regex("^\\d{12}:[^/]+/[^:]+$") // Nested catalog in a specific account
-	};
-
-	for (const auto &pattern : patterns) {
-		if (std::regex_match(warehouse, pattern)) {
-			return true;
-		}
+	duckdb_re2::RE2::Options options;
+	options.set_thread_safe(false);
+	const duckdb_re2::RE2 pattern(":"                    // Default catalog ":" in current account
+	                              "|\\d{12}"             // Default catalog in a specific account
+	                              "|\\d{12}:[^:/]+"      // Specific catalog in a specific account
+	                              "|[^:]+/[^:]+"         // Nested catalog in the current account
+	                              "|\\d{12}:[^/]+/[^:]+", // Nested catalog in a specific account
+	                              options);
+	if (duckdb_re2::RE2::FullMatch(warehouse, pattern)) {
+		return true;
 	}
 
 	throw InvalidConfigurationException(
@@ -355,12 +347,11 @@ unique_ptr<Catalog> IcebergAttach::Attach(optional_ptr<StorageExtensionInfo> sto
 
 	//! We throw if there are any additional options not handled by previous steps
 	if (!attach_options.options.empty()) {
-		set<string> unrecognized_options;
+		set<std::string_view> unrecognized_options;
 		for (auto &entry : attach_options.options) {
 			unrecognized_options.insert(entry.first);
 		}
-		throw InvalidConfigurationException("Unhandled options found: %s",
-		                                    StringUtil::Join(unrecognized_options, ", "));
+		throw InvalidConfigurationException("Unhandled options found: %s", absl::StrJoin(unrecognized_options, ", "));
 	}
 
 	// The URI can be supplied by an ICEBERG secret during authorization setup.

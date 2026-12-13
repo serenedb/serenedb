@@ -1,6 +1,8 @@
 #include "iresearch/planner/expression_binder/projection_binder.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 ProjectionBinder::ProjectionBinder(Binder &binder, ClientContext &context, TableIndex proj_index_p,
@@ -35,9 +37,9 @@ BindResult ProjectionBinder::BindExpression(unique_ptr<ParsedExpression> &expr_p
 	auto &expr = *expr_ptr;
 	switch (expr.GetExpressionClass()) {
 	case ExpressionClass::DEFAULT:
-		return BindUnsupportedExpression(expr, depth, clause + " cannot contain DEFAULT clause");
+		return BindUnsupportedExpression(expr, depth, absl::StrCat(clause, " cannot contain DEFAULT clause"));
 	case ExpressionClass::WINDOW:
-		return BindUnsupportedExpression(expr, depth, clause + " cannot contain window functions!");
+		return BindUnsupportedExpression(expr, depth, absl::StrCat(clause, " cannot contain window functions!"));
 	case ExpressionClass::COLUMN_REF:
 	case ExpressionClass::SUBQUERY:
 		return BindColumnRef(expr_ptr, depth, root_expression);
@@ -47,7 +49,7 @@ BindResult ProjectionBinder::BindExpression(unique_ptr<ParsedExpression> &expr_p
 }
 
 string ProjectionBinder::UnsupportedAggregateMessage() {
-	return clause + " cannot contain aggregate functions";
+	return absl::StrCat(clause, " cannot contain aggregate functions");
 }
 
 } // namespace duckdb

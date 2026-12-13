@@ -13,6 +13,10 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+#include <ranges>
+
 namespace duckdb {
 
 //! Bind data of read_single_csv_file - the regular CSV read data plus the single file that is read
@@ -409,14 +413,13 @@ static void FillScanErrorTable(InternalAppender &appender, idx_t scan_idx, idx_t
 	appender.Append(Value::BOOLEAN(dialect.header.GetValue()));
 	auto &types = file.GetTypes();
 	auto &names = file.GetNames();
-	string columns = "{";
-	for (idx_t i = 0; i < types.size(); i++) {
-		columns += "'" + names[i] + "': '" + types[i].ToString() + "'";
-		if (i + 1 != types.size()) {
-			columns += ",";
-		}
-	}
-	columns += "}";
+	const auto columns = absl::StrCat("{",
+	                                  absl::StrJoin(std::views::iota(size_t {0}, types.size()), ",",
+	                                                [&](string *out, size_t i) {
+		                                                absl::StrAppend(out, "'", names[i], "': '",
+		                                                                types[i].ToString(), "'");
+	                                                }),
+	                                  "}");
 	appender.Append(string_t(columns));
 	for (auto type : {LogicalTypeId::DATE, LogicalTypeId::TIMESTAMP}) {
 		auto format = dialect.date_format[type].GetValue();
@@ -473,8 +476,8 @@ static void NoticeSkippedRows(ClientContext &context, const CSVReaderOptions &op
 		}
 	}
 	if (!rows.empty() && verbosity != CopyLogVerbosity::SILENT) {
-		notices->Notice(std::to_string(rows.size()) + (rows.size() == 1 ? " row was" : " rows were") +
-		                " skipped due to data type incompatibility");
+		notices->Notice(absl::StrCat(rows.size(), rows.size() == 1 ? " row was" : " rows were",
+		                             " skipped due to data type incompatibility"));
 	}
 }
 

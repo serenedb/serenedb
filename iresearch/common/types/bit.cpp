@@ -6,6 +6,9 @@
 #include "iresearch/common/types/bit.hpp"
 #include "iresearch/common/types/string_type.hpp"
 #include "iresearch/common/string_util.hpp"
+
+#include <absl/strings/str_cat.h>
+
 #include <cstdint>
 
 namespace duckdb {
@@ -40,7 +43,8 @@ void ToBitThrow(string_t str, bitstring_t &output_str) {
 }
 
 void AssignInvalidCharacterError(char c, string *error_message) {
-	auto error = StringUtil::Format("Invalid character encountered in string -> bit conversion: '%s'", string(1, c));
+	auto error =
+	    absl::StrCat("Invalid character encountered in string -> bit conversion: '", std::string_view(&c, 1), "'");
 	HandleCastError::AssignError(error, error_message);
 }
 

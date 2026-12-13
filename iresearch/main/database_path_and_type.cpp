@@ -37,7 +37,7 @@ void DBPathAndType::ExtractExtensionPrefix(string &path, string &db_type) {
 void DBPathAndType::CheckMagicBytes(QueryContext context, FileSystem &fs, string &path, string &db_type) {
 	// if there isn't - check the magic bytes of the file (if any)
 	auto file_type = MagicBytes::CheckMagicBytes(context, fs, path);
-	db_type = string();
+	db_type.clear();
 	if (file_type == DataFileType::SQLITE_FILE) {
 		db_type = "sqlite";
 	}

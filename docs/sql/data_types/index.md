@@ -21,7 +21,7 @@ The table below shows all the built-in general-purpose data types. The alternati
 | `BOOLEAN`                  | `BOOL`, `LOGICAL`                  | Logical Boolean (`true` / `false`)                                                                         |
 | `CIDR`                     |                                    | IPv4 or IPv6 network address, see [Inet](./inet.md#cidr)                                                   |
 | `DATE`                     |                                    | Calendar date (year, month, day)                                                                           |
-| `DECIMAL(prec, scale)`     | `NUMERIC(prec, scale)`, `DEC(prec, scale)` | Fixed-precision number with the given width (precision) and scale, defaults to `prec = 18` and `scale = 3` |
+| `DECIMAL(prec, scale)`     | `NUMERIC(prec, scale)`, `DEC(prec, scale)` | Fixed-precision number with the given width (precision) and scale, defaults to `prec = 38` and `scale = 10` |
 | `DOUBLE`                   | `FLOAT8`                           | Double precision floating-point number (8 bytes)                                                           |
 | `ENUM` |  | Dictionary-encoded set of named values, declared with [`CREATE TYPE`](../statements/create_type/index.md) |
 | `FLOAT`                    | `FLOAT4`, `REAL`                   | Single precision floating-point number (4 bytes)                                                           |
@@ -30,7 +30,7 @@ The table below shows all the built-in general-purpose data types. The alternati
 | `INET` |  | IPv4 or IPv6 host address with an optional netmask, see [Inet](./inet.md) |
 | `INTEGER`                  | `INT4`, `INT`, `SIGNED`, `INT32` | Signed four-byte integer                                                                                   |
 | `INTERVAL`                 |                                    | Date / time delta                                                                                          |
-| `JSON`                     |                                    | [JSON object](../../data_import_and_export/json/overview.md)                                               |
+| `JSON`                     |                                    | [JSON object](../../data/formats/json.md)                                               |
 | `SMALLINT`                 | `INT2`, `SHORT`, `INT16` | Signed two-byte integer                                                                                    |
 | `TIME`                     |                                    | Time of day (no time zone)                                                                                 |
 | `TIME WITH TIME ZONE` | `TIMETZ` | Time of day with a UTC offset |
@@ -51,11 +51,11 @@ The table below shows all the built-in general-purpose data types. The alternati
 | `UUID`                     | `GUID` | [UUID data type](../../sql/data_types/numeric.md#universally-unique-identifiers-uuids)                     |
 | `VARCHAR`                  | `CHAR`, `BPCHAR`, `TEXT`, `STRING`, `NVARCHAR` | Variable-length character string                                                                           |
 
-Implicit and explicit typecasting is possible between numerous types, see the [Typecasting](../../sql/data_types/typecasting.md) page for details.
+Implicit and explicit typecasting is possible between numerous types, see the [Casting](../../reference/sql/expressions/casting.md) page for details.
 
 ## Nested / Composite Types
 
-SereneDB supports six nested data types: `ARRAY`, `LIST`, `MAP`, `STRUCT`, `TUPLE` and `UNION`. Each supports different use cases and has a different structure.
+SereneDB supports seven nested data types. Each supports different use cases and has a different structure.
 
 | Name                                         | Description                                                                                                                                                                                     | Rules when used in a column                                                                                    | Build from values         | Define in DDL/CREATE               |
 | :------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------- | :------------------------ | :--------------------------------- |
@@ -69,8 +69,7 @@ SereneDB supports six nested data types: `ARRAY`, `LIST`, `MAP`, `STRUCT`, `TUPL
 
 ### Rules for Case Sensitivity
 
-The keys of `MAP`s are case-sensitive, while keys of `UNION`s and `STRUCT`s are case-insensitive.
-For examples, see the [Rules for Case Sensitivity section](../../compatibility/keywords_and_identifiers.md#case-sensitivity-of-keys-in-nested-data-structures).
+The keys of `MAP`s are case-sensitive, while keys of `UNION`s and `STRUCT`s are case-insensitive. For examples, see [Keys in nested values](../../reference/sql/identifiers-and-keywords.md#case-sensitivity-of-keys-in-nested-data-structures).
 
 ## Nesting
 

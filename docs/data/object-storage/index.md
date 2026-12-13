@@ -185,17 +185,17 @@ An `ENDPOINT` that starts with `http://` or `https://` decides TLS by itself, so
 
 ## Tigris
 
-[Tigris](https://www.tigrisdata.com/) has an [S3-compatible API](https://www.tigrisdata.com/docs/api/s3/). It serves all its regions from one endpoint, `t3.storage.dev`, and routes the requests itself. Create an [access key](https://www.tigrisdata.com/docs/iam/manage-access-key/) in the Tigris dashboard. Requests are signed with the secret's `REGION`, but Tigris does not route by it, so set it to `auto`:
+[Tigris](https://www.tigrisdata.com/) has an [S3-compatible API](https://www.tigrisdata.com/docs/api/s3/). It serves all its regions from one endpoint, `t3.storage.dev`, and routes each request to the Tigris region nearest the caller. Create an [access key](https://www.tigrisdata.com/docs/iam/manage-access-key/) in the Tigris dashboard. Requests are signed with the secret's `REGION`, but Tigris does not route by it, so set it to `auto`:
 
 <SqlLogicTest id="data/object-storage/index/tigris_secret" />
 
 The secret needs no `URL_STYLE`: Tigris takes the bucket name in the host name, which is the default.
 
-Apps on [Fly.io](https://fly.io/) can also use `fly.storage.tigris.dev`, the endpoint that `fly storage create` sets up. It reaches the same buckets.
+Apps on [Fly.io](https://fly.io/) can also use `fly.storage.tigris.dev`, the endpoint that `fly storage create` sets up. It reaches the same buckets. When SereneDB runs on a Fly.io Machine, its requests to that endpoint stay on Fly's internal network and are served from the Machine's region when possible.
 
 ## Fastly Object Storage
 
-[Fastly Object Storage](https://docs.fastly.com/products/object-storage) has an S3-compatible API with an endpoint per region, `⟨region⟩.object.fastlystorage.app`, such as `eu-central-1.object.fastlystorage.app`. [Create an access key](https://www.fastly.com/documentation/guides/platform/object-storage/working-with-object-storage/#creating-an-access-key) in the Fastly control panel. Set `REGION` to the region of the endpoint, and `URL_STYLE` to `path`, since Fastly takes the bucket name in the path:
+[Fastly Object Storage](https://docs.fastly.com/products/object-storage) has an S3-compatible API with an endpoint per region, `⟨region⟩.object.fastlystorage.app`, such as `eu-central.object.fastlystorage.app`. [Create an access key](https://www.fastly.com/documentation/guides/platform/object-storage/working-with-object-storage/#creating-an-access-key) in the Fastly control panel. Set `REGION` to the region of the endpoint, and `URL_STYLE` to `path`, since Fastly takes the bucket name in the path:
 
 <SqlLogicTest id="data/object-storage/index/fastly_secret" />
 

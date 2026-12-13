@@ -376,7 +376,7 @@ Without `ENCODING`, `COPY ... FROM` reads UTF-8 and fails at a byte sequence tha
 
 <SqlLogicTest id="reference/sql/statements/copy/rendering" />
 
-`read_csv` and `read_json` take a `rendering` parameter too, `duckdb` by default; with `rendering = 'postgres'` they read values with PostgreSQL's input functions. The `sdb_rendering` [setting](../../settings.md) picks the text form of query results.
+`read_csv` and `read_json` take a `rendering` parameter too, `duckdb` by default; with `rendering = 'postgres'` they read values with PostgreSQL's input functions, except that `read_json` still reads lists, structs and maps from JSON arrays and objects. The `sdb_rendering` [setting](../../settings.md) picks the text form of query results.
 
 ## `COPY FROM DATABASE ... TO`
 

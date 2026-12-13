@@ -132,7 +132,7 @@ On an empty group, `sum`, `list` and `string_agg` return `NULL`, where `0`, `[]`
 
 ## 0 vs. 1-based indexing
 
-Positions start at 1 almost everywhere, as standard SQL asks: in indexing and slicing of strings and lists, and in window functions such as `row_number`, `rank` and `dense_rank`. [JSON functions count from 0](../../data/formats/json.md#indexing), as in PostgreSQL.
+Positions start at 1 almost everywhere, as standard SQL asks: in indexing and slicing of strings and lists, and in window functions such as `row_number`, `rank` and `dense_rank`. [JSON functions count from 0](../../data/formats/json.md#indexing), as in PostgreSQL, whose docs describe [0-based indexing for the JSON data type](https://www.postgresql.org/docs/17/functions-json.html#FUNCTIONS-JSON-PROCESSING).
 
 Strings, lists and similar types start at 1:
 

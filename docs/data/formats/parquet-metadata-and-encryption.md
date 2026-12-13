@@ -187,7 +187,7 @@ The other limits:
 
 ### Read Parquet files encrypted by PyArrow {#interoperability}
 
-SereneDB reads files that PyArrow encrypts with one key for the footer and all columns. The function for that, `create_encryption_properties`, needs PyArrow 25 or later:
+SereneDB reads files that the Arrow C++ library, used for example through PyArrow, encrypts with one key for the footer and all columns. The function for that, `create_encryption_properties`, needs PyArrow 25 or later:
 
 ```python
 import pyarrow as pa

@@ -22,6 +22,7 @@ split: headings
 ---
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
+import useBaseUrl from "@docusaurus/useBaseUrl";
 
 <a id="about-json"></a>
 
@@ -105,6 +106,8 @@ Dates and timestamps in another format need `dateformat` and `timestampformat`, 
 | `newline_delimited` (or `nd`) | one JSON value per line, as [NDJSON](https://github.com/ndjson/ndjson-spec) defines |
 | `array` | one JSON array, whose elements are the records |
 | `unstructured` | JSON values one after another, each of which may span several lines |
+
+To try the layouts, download <a href={useBaseUrl("/files/docs/records.json")} download>`records.json`</a> (newline-delimited), <a href={useBaseUrl("/files/docs/records-in-array.json")} download>`records-in-array.json`</a> (an array) and <a href={useBaseUrl("/files/docs/unstructured.json")} download>`unstructured.json`</a> (unstructured). <a href={useBaseUrl("/files/docs/arrays.json")} download>`arrays.json`</a> holds JSON arrays that are not objects, and <a href={useBaseUrl("/files/docs/todos.json")} download>`todos.json`</a> a larger array of to-do items.
 
 <a id="format-array"></a>
 
@@ -257,7 +260,7 @@ cat events.json | serenedb shell -c "SELECT * FROM read_json('/dev/stdin')"
 
 ## Write JSON files
 
-`COPY ... TO` a name that ends in `.json` writes one JSON object per row, one per line, with the column names as keys:
+`COPY ... TO` a name that ends in `.json` writes one JSON object per row, one per line, with the column names as keys. That layout is [newline-delimited JSON](https://en.wikipedia.org/wiki/JSON_streaming#NDJSON):
 
 <SqlLogicTest id="data/formats/json/copy_to" />
 
@@ -361,7 +364,7 @@ A table column of type `json` holds the same values. Square brackets take a key 
 
 <a id="jsonpath-and-json-pointer-syntax"></a>
 
-A path after `->` matches no key and returns `NULL`. `json_value` finds a value by a JSONPath, such as `$.species[0]`, or by a [JSON Pointer](https://datatracker.ietf.org/doc/html/rfc6901), such as `/species/0`. A JSONPath counts from the end with `#-1`. On text, `json_extract` and `json_extract_string` take a JSONPath with the wildcard `*` and return a list:
+A path after `->` matches no key and returns `NULL`. `json_value` finds a value by a [JSONPath](https://goessner.net/articles/JsonPath/), such as `$.species[0]`, or by a [JSON Pointer](https://datatracker.ietf.org/doc/html/rfc6901), such as `/species/0`. A JSONPath counts from the end with `#-1`. On text, `json_extract` and `json_extract_string` take a JSONPath with the wildcard `*` and return a list:
 
 <SqlLogicTest id="data/formats/json/json_path" />
 
@@ -398,7 +401,7 @@ Comparisons and sorting of `json` values use their text. Values that differ in s
 | `ignore_errors` | `BOOLEAN` | `false` | Turns values that do not convert, and lines that do not parse in newline-delimited files, into `NULL`. |
 | `strict` | `BOOLEAN` | `false` | Refuses `NaN`, `Infinity` and trailing commas. |
 | `utf8_validation` | `VARCHAR` | `strict` | What text that is not valid UTF-8 does: `strict` fails the query, `replace` turns each invalid byte sequence into `?`, and `ignore` drops it. |
-| `rendering` | `VARCHAR` | `duckdb` | How values convert to the column types. With `postgres`, they are read with PostgreSQL's input functions, so `"on"` reads as `true` in a `BOOLEAN` column and `1.5` fails in an `INTEGER` one; see [Rendering](../../reference/sql/statements/copy.md#rendering). |
+| `rendering` | `VARCHAR` | `duckdb` | How values convert to the column types. With `postgres`, a value for a column that is not text, a list, a struct or a map is read with the PostgreSQL input function of the column's type, so `"on"` reads as `true` in a `BOOLEAN` column and `1.5` fails in an `INTEGER` one. Lists, structs and maps still need JSON arrays and objects; see [Rendering](../../reference/sql/statements/copy.md#rendering). |
 | `filename` | `BOOLEAN` | `false` | Adds the `filename` column, the path of the file each row came from, to `SELECT *`. A query can name the column without it. |
 | `hive_partitioning` | `BOOLEAN` | detected | Turns `key=value` folder names in the paths into columns. |
 | `hive_types` | `STRUCT` | none | The types of the partition columns, such as `{'year': 'SMALLINT'}`. |
@@ -420,7 +423,7 @@ Comparisons and sorting of `json` values use their text. Values that differ in s
 | `timestampformat` | `VARCHAR` | ISO 8601 | The [format](../../reference/sql/functions/date-formatting.md) of timestamps in the file. `timestamp_format` is another name. |
 | `convert_strings_to_integers` | `BOOLEAN` | `false` | Gives `BIGINT` to keys whose values are all strings of digits, such as `"123"`. Strings with a leading zero, such as `"007"`, stay text. |
 | `maximum_depth` | `BIGINT` | `-1` | How deep into nested objects the detection goes. Deeper values become `JSON`. `-1` has no limit. |
-| `field_appearance_threshold` | `DOUBLE` | `0.1` | Between 0 and 1. An object whose keys appear, on average, in a smaller share of the records becomes a `MAP` column. |
+| `field_appearance_threshold` | `DOUBLE` | `0.1` | Between 0 and 1. An object whose keys appear, on average, in a smaller share of the records becomes a `MAP` column. The map's value type merges the types of the values: integers give `BIGINT`, integers mixed with fractional numbers `DOUBLE`, and values of different kinds `JSON`. |
 | `map_inference_threshold` | `BIGINT` | `200` | An object with more keys than this, of similar types, becomes a `MAP` column. `-1` keeps such objects as composite types. |
 | `geojson` | `BOOLEAN` | from the name | Reads the file as GeoJSON; see [GeoJSON](#geojson). |
 

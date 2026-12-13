@@ -20,6 +20,8 @@
 #include "iresearch/parser/parser.hpp"
 #include "iresearch/main/client_context.hpp"
 
+#include <bit>
+
 namespace duckdb {
 
 namespace {
@@ -110,8 +112,15 @@ struct SortKeyVectorData {
 		return null_type == OrderByNullType::NULLS_LAST ? NULL_FIRST_BYTE : NULL_LAST_BYTE;
 	}
 
-	SortKeyVectorData(const Vector &input, idx_t size, OrderModifiers modifiers)
-	    : vec(input), null_byte(NullByte(modifiers.null_type)), valid_byte(ValidByte(modifiers.null_type)) {
+	static bool IsCompact(const LogicalType &type, bool nested) {
+		const auto physical_type = type.InternalType();
+		return nested && (physical_type == PhysicalType::INT128 || physical_type == PhysicalType::UINT128) &&
+		       type.id() != LogicalTypeId::UUID;
+	}
+
+	SortKeyVectorData(const Vector &input, idx_t size, OrderModifiers modifiers, bool nested = false)
+	    : vec(input), null_byte(NullByte(modifiers.null_type)), valid_byte(ValidByte(modifiers.null_type)),
+	      compact(IsCompact(input.GetType(), nested)) {
 		if (size != 0) {
 			input.ToUnifiedFormat(format);
 		} else {
@@ -129,20 +138,20 @@ struct SortKeyVectorData {
 		case PhysicalType::STRUCT: {
 			auto &children = StructVector::GetEntries(input);
 			for (auto &child : children) {
-				child_data.push_back(make_uniq<SortKeyVectorData>(child, size, child_modifiers));
+				child_data.push_back(make_uniq<SortKeyVectorData>(child, size, child_modifiers, true));
 			}
 			break;
 		}
 		case PhysicalType::ARRAY: {
 			const auto &child_entry = ArrayVector::GetChild(input);
 			auto array_size = ArrayType::GetSize(input.GetType());
-			child_data.push_back(make_uniq<SortKeyVectorData>(child_entry, size * array_size, child_modifiers));
+			child_data.push_back(make_uniq<SortKeyVectorData>(child_entry, size * array_size, child_modifiers, true));
 			break;
 		}
 		case PhysicalType::LIST: {
 			const auto &child_entry = ListVector::GetChild(input);
 			auto child_size = size == 0 ? 0 : ListVector::GetListSize(input);
-			child_data.push_back(make_uniq<SortKeyVectorData>(child_entry, child_size, child_modifiers));
+			child_data.push_back(make_uniq<SortKeyVectorData>(child_entry, child_size, child_modifiers, true));
 			break;
 		}
 		default:
@@ -166,6 +175,7 @@ struct SortKeyVectorData {
 	vector<unique_ptr<SortKeyVectorData>> child_data;
 	data_t null_byte;
 	data_t valid_byte;
+	bool compact;
 };
 
 //! Word at a time primitives specific to encoding string and blob payloads, on top of SwarWord
@@ -230,6 +240,65 @@ struct SortKeyConstantOperator {
 			result_value = Radix::DecodeData<T>(input);
 		}
 		return sizeof(T);
+	}
+};
+
+template <class T>
+struct SortKeyCompactOperator {
+	using TYPE = T;
+	static constexpr bool SIGNED = std::is_same_v<T, hugeint_t>;
+	static constexpr data_t ZERO = SIGNED ? 0x80 : 0x00;
+
+	static uint64_t Sign(TYPE input) {
+		if constexpr (SIGNED) {
+			return static_cast<uint64_t>(input.upper >> 63);
+		} else {
+			return 0;
+		}
+	}
+
+	static idx_t SignificantBytes(TYPE input, uint64_t sign) {
+		const auto upper = static_cast<uint64_t>(input.upper) ^ sign;
+		const auto lower = input.lower ^ sign;
+		if (upper) {
+			return sizeof(T) - (std::countl_zero(upper) >> 3);
+		}
+		return lower ? sizeof(uint64_t) - (std::countl_zero(lower) >> 3) : 0;
+	}
+
+	static idx_t GetEncodeLength(TYPE input) {
+		return 1 + SignificantBytes(input, Sign(input));
+	}
+
+	template <bool FLIP_BYTES>
+	static idx_t Encode(data_ptr_t result, TYPE input) {
+		const auto sign = Sign(input);
+		const auto length = SignificantBytes(input, sign);
+		data_t bytes[sizeof(T)];
+		Store<uint64_t>(BSwapIfLE(SortKeyWord::FlipWord<FLIP_BYTES>(static_cast<uint64_t>(input.upper))), bytes);
+		Store<uint64_t>(BSwapIfLE(SortKeyWord::FlipWord<FLIP_BYTES>(input.lower)), bytes + sizeof(uint64_t));
+		result[0] = SortKeyWord::FlipByte<FLIP_BYTES>(static_cast<data_t>((ZERO + length) ^ sign));
+		memcpy(result + 1, bytes + sizeof(T) - length, length);
+		return 1 + length;
+	}
+
+	template <bool FLIP_BYTES>
+	static idx_t Decode(const_data_ptr_t input, idx_t input_size, Vector &result, TYPE &result_value) {
+		const auto head = SortKeyWord::FlipByte<FLIP_BYTES>(input[0]);
+		data_t sign = 0x00;
+		if constexpr (SIGNED) {
+			sign = head < ZERO ? 0xFF : 0x00;
+		}
+		const idx_t length = static_cast<data_t>(head ^ sign) - ZERO;
+		D_ASSERT(length <= sizeof(T) && length < input_size);
+		data_t bytes[sizeof(T)];
+		memset(bytes, sign, sizeof(T));
+		for (idx_t b = 0; b < length; b++) {
+			bytes[sizeof(T) - length + b] = SortKeyWord::FlipByte<FLIP_BYTES>(input[1 + b]);
+		}
+		result_value.upper = static_cast<decltype(result_value.upper)>(BSwapIfLE(Load<uint64_t>(bytes)));
+		result_value.lower = BSwapIfLE(Load<uint64_t>(bytes + sizeof(uint64_t)));
+		return 1 + length;
 	}
 };
 
@@ -558,10 +627,15 @@ void GetSortKeyLengthRecursive(SortKeyVectorData &vector_data, SortKeyChunk chun
 		TemplatedGetSortKeyLength<SortKeyConstantOperator<interval_t>>(vector_data, chunk, result);
 		break;
 	case PhysicalType::UINT128:
-		TemplatedGetSortKeyLength<SortKeyConstantOperator<uhugeint_t>>(vector_data, chunk, result);
+		D_ASSERT(vector_data.compact);
+		TemplatedGetSortKeyLength<SortKeyCompactOperator<uhugeint_t>>(vector_data, chunk, result);
 		break;
 	case PhysicalType::INT128:
-		TemplatedGetSortKeyLength<SortKeyConstantOperator<hugeint_t>>(vector_data, chunk, result);
+		if (vector_data.compact) {
+			TemplatedGetSortKeyLength<SortKeyCompactOperator<hugeint_t>>(vector_data, chunk, result);
+		} else {
+			TemplatedGetSortKeyLength<SortKeyConstantOperator<hugeint_t>>(vector_data, chunk, result);
+		}
 		break;
 	case PhysicalType::VARCHAR:
 		if (vector_data.vec.GetType().id() == LogicalTypeId::VARCHAR) {
@@ -774,10 +848,18 @@ void ConstructSortKeyRecursive(SortKeyVectorData &vector_data, SortKeyChunk chun
 		TemplatedConstructSortKey<SortKeyConstantOperator<interval_t>>(vector_data, chunk, info);
 		break;
 	case PhysicalType::UINT128:
-		TemplatedConstructSortKey<SortKeyConstantOperator<uhugeint_t>>(vector_data, chunk, info);
+		if (vector_data.compact) {
+			TemplatedConstructSortKey<SortKeyCompactOperator<uhugeint_t>>(vector_data, chunk, info);
+		} else {
+			TemplatedConstructSortKey<SortKeyConstantOperator<uhugeint_t>>(vector_data, chunk, info);
+		}
 		break;
 	case PhysicalType::INT128:
-		TemplatedConstructSortKey<SortKeyConstantOperator<hugeint_t>>(vector_data, chunk, info);
+		if (vector_data.compact) {
+			TemplatedConstructSortKey<SortKeyCompactOperator<hugeint_t>>(vector_data, chunk, info);
+		} else {
+			TemplatedConstructSortKey<SortKeyConstantOperator<hugeint_t>>(vector_data, chunk, info);
+		}
 		break;
 	case PhysicalType::VARCHAR:
 		if (vector_data.vec.GetType().id() == LogicalTypeId::VARCHAR) {
@@ -1074,10 +1156,11 @@ static void CreateSortKeyFunction(DataChunk &args, ExpressionState &state, Vecto
 namespace {
 
 struct DecodeSortKeyVectorData {
-	DecodeSortKeyVectorData(const LogicalType &type, OrderModifiers modifiers)
+	DecodeSortKeyVectorData(const LogicalType &type, OrderModifiers modifiers, bool nested = false)
 	    : null_byte(SortKeyVectorData::NullByte(modifiers.null_type)),
 	      valid_byte(SortKeyVectorData::ValidByte(modifiers.null_type)),
-	      flip_bytes(modifiers.order_type == OrderType::DESCENDING) {
+	      flip_bytes(modifiers.order_type == OrderType::DESCENDING),
+	      compact(SortKeyVectorData::IsCompact(type, nested)) {
 		// NULLS FIRST/NULLS LAST passed in by the user are only respected at the top level
 		// within nested types NULLS LAST/NULLS FIRST is dependent on ASC/DESC order instead
 		// don't blame me this is what Postgres does
@@ -1088,18 +1171,18 @@ struct DecodeSortKeyVectorData {
 		case PhysicalType::STRUCT: {
 			auto &children = StructType::GetChildTypes(type);
 			for (auto &child_type : children) {
-				child_data.emplace_back(child_type.second, child_modifiers);
+				child_data.emplace_back(child_type.second, child_modifiers, true);
 			}
 			break;
 		}
 		case PhysicalType::ARRAY: {
 			auto &child_type = ArrayType::GetChildType(type);
-			child_data.emplace_back(child_type, child_modifiers);
+			child_data.emplace_back(child_type, child_modifiers, true);
 			break;
 		}
 		case PhysicalType::LIST: {
 			auto &child_type = ListType::GetChildType(type);
-			child_data.emplace_back(child_type, child_modifiers);
+			child_data.emplace_back(child_type, child_modifiers, true);
 			break;
 		}
 		default:
@@ -1111,6 +1194,7 @@ struct DecodeSortKeyVectorData {
 	data_t valid_byte;
 	vector<DecodeSortKeyVectorData> child_data;
 	bool flip_bytes;
+	bool compact;
 };
 
 struct DecodeSortKeyData {
@@ -1360,12 +1444,22 @@ void DecodeSortKeyRecursive(DecodeSortKeyData decode_data[], DecodeSortKeyVector
 		                                                            count);
 		break;
 	case PhysicalType::UINT128:
-		TemplatedDecodeSortKey<SortKeyConstantOperator<uhugeint_t>>(decode_data, vector_data, result, result_offset,
-		                                                            count);
+		if (vector_data.compact) {
+			TemplatedDecodeSortKey<SortKeyCompactOperator<uhugeint_t>>(decode_data, vector_data, result, result_offset,
+			                                                           count);
+		} else {
+			TemplatedDecodeSortKey<SortKeyConstantOperator<uhugeint_t>>(decode_data, vector_data, result, result_offset,
+			                                                            count);
+		}
 		break;
 	case PhysicalType::INT128:
-		TemplatedDecodeSortKey<SortKeyConstantOperator<hugeint_t>>(decode_data, vector_data, result, result_offset,
-		                                                           count);
+		if (vector_data.compact) {
+			TemplatedDecodeSortKey<SortKeyCompactOperator<hugeint_t>>(decode_data, vector_data, result, result_offset,
+			                                                          count);
+		} else {
+			TemplatedDecodeSortKey<SortKeyConstantOperator<hugeint_t>>(decode_data, vector_data, result, result_offset,
+			                                                           count);
+		}
 		break;
 	case PhysicalType::VARCHAR:
 		if (result.GetType().id() == LogicalTypeId::VARCHAR) {

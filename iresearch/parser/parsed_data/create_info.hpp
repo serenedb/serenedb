@@ -72,10 +72,6 @@ public:
 	void SetName(Identifier name) {
 		qualified_name = qualified_name.WithName(std::move(name));
 	}
-	//! Set the catalog/schema qualification, keeping the name
-	void SetQualification(Identifier catalog, Identifier schema) {
-		qualified_name = QualifiedName(std::move(catalog), std::move(schema), qualified_name.Name());
-	}
 	//! Set the schema, keeping the catalog and name
 	void SetSchema(Identifier schema) {
 		qualified_name = QualifiedName(qualified_name.Catalog(), std::move(schema), qualified_name.Name());

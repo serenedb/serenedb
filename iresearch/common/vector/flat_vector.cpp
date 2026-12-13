@@ -453,10 +453,6 @@ Value StandardVectorBuffer::GetValue(const LogicalType &type, idx_t index) const
 		}
 		return Value::GEOMETRY(const_data_ptr_cast(str.GetData()), str.GetSize());
 	}
-	case LogicalTypeId::LEGACY_AGGREGATE_STATE: {
-		auto str = reinterpret_cast<const string_t *>(data_ptr)[index];
-		return Value::LEGACY_AGGREGATE_STATE(type, const_data_ptr_cast(str.GetData()), str.GetSize());
-	}
 	case LogicalTypeId::BIT: {
 		auto str = reinterpret_cast<const string_t *>(data_ptr)[index];
 		return Value::BIT(const_data_ptr_cast(str.GetData()), str.GetSize());

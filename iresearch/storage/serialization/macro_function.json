@@ -14,8 +14,7 @@
       {
         "id": 101,
         "name": "parameters",
-        "type": "vector<ParsedExpression*>",
-        "serialize_property": "GetPositionalParametersForSerialization(serializer)"
+        "type": "vector<ParsedExpression*>"
       },
       {
         "id": 102,
@@ -26,8 +25,7 @@
         "id": 103,
         "name": "types",
         "type": "vector<LogicalType>",
-        "default": "vector<LogicalType>()",
-        "version": "v1.4.0"
+        "default": "vector<LogicalType>()"
       },
       {
         "id": 16484,
@@ -109,9 +107,6 @@
         "default": "Value()",
         "version": "sdb_v1"
       }
-    ],
-    "finalize_deserialization": [
-      "result->FinalizeDeserialization();"
     ],
     "constructor": ["parameters", "default_parameters"]
   },

@@ -16,7 +16,6 @@
 #include "iresearch/catalog/catalog_search_path.hpp"
 #include "iresearch/planner/tableref/bound_at_clause.hpp"
 #include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/parser/query_node/cte_node.hpp"
 #include "iresearch/planner/operator/logical_dummy_scan.hpp"
 #include "iresearch/planner/operator/logical_secure_view.hpp"
 

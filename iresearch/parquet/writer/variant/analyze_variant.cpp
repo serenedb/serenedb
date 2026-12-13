@@ -1,6 +1,5 @@
 #include <stdint.h>
 #include <string>
-#include <unordered_map>
 #include <utility>
 
 #include "iresearch/parquet/writer/variant_column_writer.hpp"
@@ -53,7 +52,7 @@ static void AnalyzeSchemaInternal(VariantAnalyzeData &state, UnifiedVariantVecto
 			auto child_key_index = variant.GetKeysIndex(row, i + nested_data.children_idx);
 
 			auto &key = variant.GetKey(row, child_key_index);
-			auto &child_state = object_data.fields[key.GetString()];
+			auto &child_state = object_data.fields[key.AsView()];
 			AnalyzeSchemaInternal(child_state, variant, row, child_values_index);
 		}
 	} else if (type_id == VariantLogicalType::ARRAY) {

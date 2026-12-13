@@ -101,7 +101,7 @@ public:
 	idx_t GetBulkDeleteMaxBatchSize() const;
 	bool SupportsSSECustomerKey() const;
 	bool SupportsFullObjectChecksum() const;
-	string GetBadRequestError(const S3AuthParams &auth_params, const string &correct_region = "") const;
+	string GetBadRequestError(const S3AuthParams &auth_params, std::string_view correct_region = {}) const;
 	string GetAuthError(const S3AuthParams &auth_params) const;
 
 	//! Object version selection and response metadata

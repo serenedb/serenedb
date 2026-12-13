@@ -1,6 +1,9 @@
 #include "iresearch/clickhouse/clickhouse_secrets.hpp"
 
-#include <algorithm>
+#include <absl/algorithm/container.h>
+#include <absl/base/attributes.h>
+#include <absl/strings/str_cat.h>
+
 #include <vector>
 #include "iresearch/common/unordered_map.hpp"
 
@@ -29,7 +32,7 @@ static const vector<string> other_option_names = {
 };
 // clang-format on
 
-static const string &ResolveAlias(const string &input_name) {
+static std::string_view ResolveAlias(std::string_view input_name ABSL_ATTRIBUTE_LIFETIME_BOUND) {
 	auto it = connection_option_aliases.find(input_name);
 	if (it == connection_option_aliases.end()) {
 		return input_name;
@@ -50,13 +53,12 @@ unique_ptr<BaseSecret> ClickHouseSecrets::CreateFunction(ClientContext &context,
 	auto result = make_uniq<KeyValueSecret>(prefix_paths, "clickhouse", "config", input.name);
 	for (const auto &named_param : input.options) {
 		auto input_name = StringUtil::Lower(named_param.first);
-		auto name = ResolveAlias(input_name);
-		if (std::find(connection_option_names.begin(), connection_option_names.end(), name) ==
-		        connection_option_names.end() &&
-		    std::find(other_option_names.begin(), other_option_names.end(), name) == other_option_names.end()) {
-			throw InternalException("Unknown named parameter for a ClickHouse secret: '" + named_param.first + "'");
+		const auto name = ResolveAlias(input_name);
+		if (!absl::c_linear_search(connection_option_names, name) && !absl::c_linear_search(other_option_names, name)) {
+			throw InternalException(
+			    absl::StrCat("Unknown named parameter for a ClickHouse secret: '", named_param.first, "'"));
 		}
-		result->secret_map[Identifier(string(name))] = named_param.second.ToString();
+		result->secret_map[Identifier(name)] = named_param.second.ToString();
 	}
 	result->redact_keys = {"password", "uri"};
 	return std::move(result);

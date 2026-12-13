@@ -252,7 +252,7 @@ constexpr Refused kRefused[] = {
   {"http://127.0.0.1:1?api=es&cert=/c.pem",
    "TLS material is not valid on a plaintext http endpoint"},
   {"https://127.0.0.1:1?api=es&proxy_protocol=require",
-   "proxy_protocol is not supported on an https listener"},
+   "proxy_protocol in endpoint '[^']*' needs proxy_from"},
   {"postgres://127.0.0.1:1?proxy_protocol=require",
    "proxy_protocol in endpoint '[^']*' needs proxy_from"},
   {"http://127.0.0.1:1?api=es&proxy_protocol=optional",
@@ -459,6 +459,17 @@ TEST(ListenSpec, UnixProxyNeedsNoProxyFrom) {
   ASSERT_EQ(specs.size(), 1u);
   EXPECT_EQ(specs[0].proxy, ProxyMode::Require);
   EXPECT_TRUE(specs[0].proxy_from.empty());
+}
+
+TEST(ListenSpec, HttpsTakesProxyProtocol) {
+  const auto specs =
+    Parse({"https://127.0.0.1:2?api=es&proxy_protocol=optional"
+           "&proxy_from=10.1.0.0/16"});
+  ASSERT_EQ(specs.size(), 1u);
+  EXPECT_TRUE(HttpOptions(specs[0]).https);
+  EXPECT_EQ(specs[0].proxy, ProxyMode::Optional);
+  EXPECT_TRUE(network::pg::hba::Contains(
+    specs[0].proxy_from, asio_ns::ip::make_address("10.1.200.3")));
 }
 
 }  // namespace

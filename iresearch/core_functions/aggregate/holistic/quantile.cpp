@@ -1,7 +1,6 @@
 #include "iresearch/core_functions/aggregate/holistic_functions.hpp"
 #include "iresearch/core_functions/aggregate/quantile_histogram.hpp"
 #include "iresearch/core_functions/aggregate/quantile_state.hpp"
-#include "iresearch/common/enums/quantile_enum.hpp"
 #include "iresearch/common/operator/abs.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
@@ -16,6 +15,8 @@
 #include "iresearch/function/create_sort_key.hpp"
 #include "iresearch/planner/expression.hpp"
 #include "iresearch/planner/expression_binder.hpp"
+
+#include <absl/algorithm/container.h>
 
 #include <cmath>
 
@@ -97,7 +98,7 @@ QuantileBindData::QuantileBindData(const vector<Value> &quantiles_p) {
 	desc = (neg > 0);
 
 	IndirectLess<Value> lt(normalised.data());
-	std::sort(order.begin(), order.end(), lt);
+	absl::c_sort(order, lt);
 
 	for (const auto &q : normalised) {
 		quantiles.emplace_back(q);
@@ -138,14 +139,6 @@ unique_ptr<FunctionData> QuantileBindData::Deserialize(Deserializer &deserialize
 	deserializer.ReadProperty(100, "quantiles", raw);
 	deserializer.ReadProperty(101, "order", result->order);
 	deserializer.ReadProperty(102, "desc", result->desc);
-	QuantileSerializationType deserialization_type;
-	deserializer.ReadPropertyWithExplicitDefault(103, "quantile_type", deserialization_type,
-	                                             QuantileSerializationType::NON_DECIMAL);
-
-	if (deserialization_type != QuantileSerializationType::NON_DECIMAL) {
-		deserializer.ReadDeletedProperty<LogicalType>(104, "logical_type");
-	}
-
 	for (const auto &r : raw) {
 		result->quantiles.emplace_back(r);
 	}

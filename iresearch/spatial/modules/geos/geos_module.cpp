@@ -14,6 +14,8 @@
 #include "iresearch/spatial/geometry/geometry_serialization.hpp"
 #include "iresearch/spatial/geometry/sgl.hpp"
 
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 //------------------------------------------------------------------------------
@@ -525,14 +527,13 @@ struct ST_Buffer {
 	                                const string_t &arg) {
 		D_ASSERT(keys.size() == values.size());
 		for (idx_t i = 0; i < keys.size(); i++) {
-			if (StringUtil::CIEquals(keys[i], arg.GetString())) {
+			if (StringUtil::CIEquals(keys[i], arg.AsView())) {
 				return values[i];
 			}
 		}
 
-		auto candidates = StringUtil::Join(keys, ", ");
-		throw InvalidInputException("Unknown %s: '%s', accepted inputs: %s", name, arg.GetString().c_str(),
-		                            candidates.c_str());
+		throw InvalidInputException("Unknown %s: '%s', accepted inputs: %s", name, arg.AsView(),
+		                            absl::StrJoin(keys, ", "));
 	}
 
 	static void ExecuteWithStyle(DataChunk &args, ExpressionState &state, Vector &result) {

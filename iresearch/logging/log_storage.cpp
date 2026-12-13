@@ -17,6 +17,8 @@
 #include "iresearch/execution/operator/csv_scanner/sniffer/csv_sniffer.hpp"
 #include "iresearch/common/printer.hpp"
 
+#include <absl/strings/str_cat.h>
+
 #include <complex>
 
 namespace duckdb {
@@ -488,8 +490,8 @@ void FileLogStorage::UpdateConfigInternal(DatabaseInstance &db, case_insensitive
 unique_ptr<TableRef> FileLogStorage::BindReplaceInternal(ClientContext &context, TableFunctionBindInput &input,
                                                          const string &path, const string &select_clause,
                                                          const string &csv_columns) {
-	string sub_query_string =
-	    StringUtil::Format("%s FROM read_csv_auto(%s, columns={%s})", select_clause, SQLString(path), csv_columns);
+	const auto sub_query_string = absl::StrCat(select_clause, " FROM read_csv_auto(", SQLString::ToString(path),
+	                                           ", columns={", csv_columns, "})");
 
 	Parser parser(context);
 	parser.ParseQuery(sub_query_string);

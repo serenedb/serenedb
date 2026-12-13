@@ -59,7 +59,7 @@ static void CollectReferencedCTEs(const LogicalOperator &op, unordered_set<Table
 
 unique_ptr<LogicalOperator> CTEFilterPusher::Optimize(unique_ptr<LogicalOperator> op) {
 	FindCandidates(*op);
-	if (cte_info_map.empty()) {
+	if (ctes.empty()) {
 		return op;
 	}
 	// Scalar producer pushdown must preserve markers referenced by CTE consumers.
@@ -68,8 +68,8 @@ unique_ptr<LogicalOperator> CTEFilterPusher::Optimize(unique_ptr<LogicalOperator
 	pushdown.CheckMarkToSemi(*op, referenced_bindings);
 
 	vector<reference<MaterializedCTEInfo>> candidates;
-	for (auto &entry : cte_info_map) {
-		auto &info = *entry.second;
+	for (auto &cte : ctes) {
+		auto &info = *cte;
 		if (info.Filters().empty() || (!info.AllReferencesAreFiltered() && !info.has_filter_dependency)) {
 			continue;
 		}
@@ -112,7 +112,7 @@ unique_ptr<LogicalOperator> CTEFilterPusher::Optimize(unique_ptr<LogicalOperator
 
 void CTEFilterPusher::RefreshDefinition(MaterializedCTEInfo &info, const unordered_set<TableIndex> &referenced_ctes) {
 	for (auto &cte_index : referenced_ctes) {
-		auto entry = cte_info_map.find(to_string(cte_index.index));
+		auto entry = cte_info_map.find(cte_index);
 		if (entry == cte_info_map.end()) {
 			continue;
 		}
@@ -157,10 +157,11 @@ void CTEFilterPusher::FindCandidates(LogicalOperator &op) {
 	auto op_position = refreshing ? position : position++;
 	if (op.type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE && !refreshing) {
 		// We encountered a new CTE, add it to the map
-		auto key = to_string(op.Cast<LogicalMaterializedCTE>().table_index.index);
 		auto value = make_uniq<MaterializedCTEInfo>(op);
 		auto &info = *value;
-		cte_info_map.insert(key, std::move(value));
+		if (cte_info_map.try_emplace(op.Cast<LogicalMaterializedCTE>().table_index, &info).second) {
+			ctes.push_back(std::move(value));
+		}
 		info.definition_begin = position;
 		FindCandidates(*op.children[0]);
 		info.definition_end = position;
@@ -171,7 +172,7 @@ void CTEFilterPusher::FindCandidates(LogicalOperator &op) {
 	    op.children[0]->type == LogicalOperatorType::LOGICAL_CTE_REF) {
 		// We encountered a filtered CTE ref, update the according CTE info
 		auto &cte_ref = op.children[0]->Cast<LogicalCTERef>();
-		auto it = cte_info_map.find(to_string(cte_ref.cte_index.index));
+		auto it = cte_info_map.find(cte_ref.cte_index);
 		if (it != cte_info_map.end()) {
 			it->second->references.emplace(op_position, CTEReference {op, cte_ref});
 		}
@@ -180,7 +181,7 @@ void CTEFilterPusher::FindCandidates(LogicalOperator &op) {
 	if (op.type == LogicalOperatorType::LOGICAL_CTE_REF) {
 		// We encountered a CTE ref without a filter on top, so we can't do the optimization
 		auto &cte_ref = op.Cast<LogicalCTERef>();
-		auto it = cte_info_map.find(to_string(cte_ref.cte_index.index));
+		auto it = cte_info_map.find(cte_ref.cte_index);
 		if (it != cte_info_map.end()) {
 			it->second->references.emplace(op_position, CTEReference {nullptr, cte_ref});
 		}

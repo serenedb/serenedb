@@ -13,7 +13,8 @@
 #include "iresearch/planner/column_binding_map.hpp"
 
 #include <absl/algorithm/container.h>
-#include <algorithm>
+#include <absl/strings/str_cat.h>
+#include <span>
 
 namespace duckdb {
 
@@ -313,10 +314,10 @@ private:
 				for (const auto &vc : get.virtual_columns) {
 					mut_column_ids.push_back(ColumnIndex(vc.first));
 				}
-				std::sort(mut_column_ids.begin() + virtual_start, mut_column_ids.end(),
-				          [](const ColumnIndex &lhs, const ColumnIndex &rhs) {
-					          return lhs.GetPrimaryIndex() < rhs.GetPrimaryIndex();
-				          });
+				absl::c_sort(std::span {mut_column_ids}.subspan(virtual_start),
+				             [](const ColumnIndex &lhs, const ColumnIndex &rhs) {
+					             return lhs.GetPrimaryIndex() < rhs.GetPrimaryIndex();
+				             });
 
 				// Also temporarily don't project any columns out
 				projection_ids = std::move(get.projection_ids);
@@ -934,7 +935,7 @@ public:
 			}
 
 			const auto cte_index = optimizer.binder.GenerateTableIndex();
-			const auto cte_name = StringUtil::Format("__common_subplan_%llu", index++);
+			const auto cte_name = absl::StrCat("__common_subplan_", index++);
 			if (!min_cte_idx.IsValid()) {
 				min_cte_idx = cte_index;
 			}
@@ -996,7 +997,7 @@ public:
 			// Get names
 			vector<Identifier> col_names;
 			for (idx_t i = 0; i < types.size(); i++) {
-				col_names.emplace_back(StringUtil::Format("%s_col_%llu", cte_name, i + 1));
+				col_names.emplace_back(absl::StrCat(cte_name, "_col_", i + 1));
 			}
 			vector<vector<idx_t>> cte_column_indexes(subplan_info.subplans.size());
 			vector<bool> needs_projection(subplan_info.subplans.size(), false);
@@ -1189,8 +1190,8 @@ private:
 		for (auto &table_index : table_indices) {
 			sources.push_back(to_canonical_table_index.at(table_index));
 		}
-		std::sort(sources.begin(), sources.end());
-		return std::adjacent_find(sources.begin(), sources.end()) != sources.end();
+		absl::c_sort(sources);
+		return absl::c_adjacent_find(sources) != sources.end();
 	}
 
 	void IdentifyOccurrences(SubplanInfo &subplan_info) {
@@ -1229,7 +1230,7 @@ private:
 			    GetCanonicalBindings(GetExpandedColumnBindings(*subplan.op.get()), subplan.occurrences.get());
 			bool contains_required_bindings = true;
 			for (auto &cb : required_bindings) {
-				if (std::find(expanded_bindings.begin(), expanded_bindings.end(), cb) == expanded_bindings.end()) {
+				if (!absl::c_linear_search(expanded_bindings, cb)) {
 					contains_required_bindings = false;
 					break;
 				}
@@ -1322,7 +1323,7 @@ private:
 		for (auto &entry : subplans) {
 			subplan_infos.push_back(entry);
 		}
-		std::sort(subplan_infos.begin(), subplan_infos.end(),
+		absl::c_sort(subplan_infos,
 		          [](reference<subplan_map_t::value_type> lhs, reference<subplan_map_t::value_type> rhs) {
 			          auto lhs_count = lhs.get().first.get().OperatorCount();
 			          auto rhs_count = rhs.get().first.get().OperatorCount();

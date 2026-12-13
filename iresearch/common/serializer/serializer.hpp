@@ -33,23 +33,6 @@
 #include "iresearch/common/storage_compatibility.hpp"
 
 namespace duckdb {
-enum class AlterType : uint8_t;
-enum class AlterTableType : uint8_t;
-enum class AlterSchemaType : uint8_t;
-enum class AlterSequenceType : uint8_t;
-enum class AlterScalarFunctionType : uint8_t;
-
-inline constexpr field_id_t SERENEDB_FIELD_ID_BASE = 16384;
-inline constexpr uint8_t SERENEDB_ENUM_VALUE_BASE = 200;
-
-template <class T>
-constexpr bool IsSereneDBEnumValue(T value) {
-	constexpr bool extended = std::is_same_v<T, AlterTableType> || std::is_same_v<T, AlterType> ||
-	                          std::is_same_v<T, AlterSchemaType> || std::is_same_v<T, AlterSequenceType> ||
-	                          std::is_same_v<T, AlterScalarFunctionType> || std::is_same_v<T, CatalogType> ||
-	                          std::is_same_v<T, TableColumnType>;
-	return extended && static_cast<uint8_t>(value) >= SERENEDB_ENUM_VALUE_BASE;
-}
 
 class SerializationOptions {
 public:
@@ -73,14 +56,6 @@ public:
 
 	bool ShouldSerialize(StorageVersion version_added) const {
 		return ShouldSerializeInternal(version_added);
-	}
-
-	void RequireSereneDBStorageVersion(std::string_view what) const {
-		auto &compatibility = options.storage_compatibility;
-		if (!IsSereneDBStorageVersion(compatibility.GetStorageVersionCompatibility())) {
-			throw NotImplementedException("Cannot write %s to a database file with DuckDB storage version %s", what,
-			                              compatibility.duckdb_version);
-		}
 	}
 
 	class List {
@@ -283,9 +258,6 @@ public:
 protected:
 	template <typename T>
 	typename std::enable_if<std::is_enum<T>::value, void>::type WriteValue(this auto &self, const T value) {
-		if (IsSereneDBEnumValue(value)) {
-			self.RequireSereneDBStorageVersion(magic_enum::enum_name(value));
-		}
 		if (self.options.serialize_enum_as_string) {
 			const auto name = magic_enum::enum_name(value);
 			if (name.empty()) {

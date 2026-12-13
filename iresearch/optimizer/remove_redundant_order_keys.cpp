@@ -14,6 +14,8 @@
 #include "iresearch/planner/operator/logical_order.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 namespace {
@@ -74,8 +76,8 @@ void ApplyFunctionalDependencies::VisitLogicalGet(LogicalGet &get) {
 			continue;
 		}
 		auto &names = unique.GetColumnNames();
-		if (!unique.HasIndex() && !std::all_of(names.begin(), names.end(),
-		                                       [&](const Identifier &name) { return columns.ColumnExists(name); })) {
+		if (!unique.HasIndex() &&
+		    !absl::c_all_of(names, [&](const Identifier &name) { return columns.ColumnExists(name); })) {
 			continue;
 		}
 		column_binding_set_t key;

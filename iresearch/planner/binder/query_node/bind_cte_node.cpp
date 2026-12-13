@@ -1,4 +1,3 @@
-#include "iresearch/parser/query_node/cte_node.hpp"
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/parser/query_node/update_query_node.hpp"
 #include "iresearch/parser/query_node/delete_query_node.hpp"

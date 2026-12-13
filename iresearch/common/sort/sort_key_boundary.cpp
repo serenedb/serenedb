@@ -6,6 +6,9 @@
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 
+#include <absl/algorithm/container.h>
+#include <span>
+
 namespace duckdb {
 
 SortKeyBoundary::SortKeyBoundary(const LogicalType &first_type, OrderModifiers first_modifiers_p,
@@ -77,7 +80,8 @@ void SortKeyBoundary::Contribute(idx_t producer, vector<Quantile> quantiles, idx
 		auto need = limit;
 		while (last - first > 1) {
 			const auto mid = first + (last - first) / 2;
-			std::nth_element(first, mid, last, by_key);
+			const std::span<Point> range(first, last);
+			absl::c_nth_element(range, range.begin() + (mid - first), by_key);
 			idx_t left = 0;
 			for (auto it = first; it != mid; ++it) {
 				left += it->rows;

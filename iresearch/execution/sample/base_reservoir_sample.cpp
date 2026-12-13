@@ -1,4 +1,5 @@
 #include "iresearch/execution/reservoir_sample.hpp"
+#include <absl/algorithm/container.h>
 #include <limits>
 #include <math.h>
 
@@ -128,7 +129,7 @@ void BaseReservoirSampling::FillWeights(SelectionVector &sel, idx_t &sel_size) {
 	}
 	D_ASSERT(reservoir_weights.empty());
 	auto weights = GenerateTopKFromUniform(random, num_entries_seen_total, sel_size);
-	std::shuffle(weights.begin(), weights.end(), random);
+	absl::c_shuffle(weights, random);
 	for (idx_t i = 0; i < sel_size; i++) {
 		// clamp to smallest positive normal to avoid degenerate 0-weight entries
 		// (floating-point underflow in GenerateTopKFromUniform for large k)

@@ -1,4 +1,7 @@
 #include "iresearch/shell/linenoise/terminal.hpp"
+
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/shell/linenoise/history.hpp"
 #include "iresearch/shell/linenoise/linenoise.hpp"
 #if defined(_WIN32) || defined(WIN32)
@@ -158,7 +161,7 @@ void Terminal::EnableMouseTracking() {
 		return;
 	}
 	// Enable XTerm mouse tracking (normal tracking)
-	printf("\x1b[?1000h");
+	fputs("\x1b[?1000h", stdout);
 	fflush(stdout);
 	mouse_tracking = true;
 #endif
@@ -168,7 +171,7 @@ void Terminal::DisableMouseTracking() {
 	if (!mouse_tracking) {
 		return;
 	}
-	printf("\x1b[?1000l");
+	fputs("\x1b[?1000l", stdout);
 	fflush(stdout);
 	mouse_tracking = false;
 #endif
@@ -237,7 +240,7 @@ int Terminal::EditRaw(char *buf, size_t buflen, const char *prompt) {
 	count = l.Edit();
 	Terminal::BufferAvailableInput();
 	Terminal::DisableRawMode();
-	printf("\n");
+	fputs("\n", stdout);
 	return count;
 }
 
@@ -357,9 +360,8 @@ TerminalSize Terminal::TryMeasureTerminalSize() {
 	}
 
 	/* Restore position. */
-	char seq[32];
-	snprintf(seq, 32, "\x1b[%d;%df", start.ws_row, start.ws_col);
-	if (write(ofd, seq, strlen(seq)) == -1) {
+	const auto seq = absl::StrCat("\x1b[", start.ws_row, ";", start.ws_col, "f");
+	if (write(ofd, seq.data(), seq.size()) == -1) {
 		/* Can't recover... */
 	}
 	return result;
@@ -487,12 +489,11 @@ bool Terminal::TryGetBackgroundColor(TerminalColor &color) {
 			// wait up until 5s
 			if (!HasMoreData(ifd, 5000000)) {
 				// we didn't get data for 5s...
-				fprintf(stderr, "Timeout trying to read terminal background color (> 5s elapsed).\n");
-				fprintf(
-				    stderr,
-				    "Disable terminal background color detection by using duckdb -dark-mode or duckdb -light-mode.\n");
-				fprintf(stderr, "This likely means duckdb does not correctly support your CLI.\n");
-				fprintf(stderr, "Please file an issue.\n");
+				fputs("Timeout trying to read terminal background color (> 5s elapsed).\n"
+				      "Disable terminal background color detection by using duckdb -dark-mode or duckdb -light-mode.\n"
+				      "This likely means duckdb does not correctly support your CLI.\n"
+				      "Please file an issue.\n",
+				      stderr);
 				break;
 			}
 			if (read(ifd, read_buf, 1) != 1) {
@@ -582,7 +583,7 @@ void Terminal::ClearScreen() {
 /* Beep, used for completion when there is nothing to complete or when all
  * the choices were already shown. */
 void Terminal::Beep() {
-	fprintf(stderr, "\x7");
+	fputs("\x7", stderr);
 	fflush(stderr);
 }
 

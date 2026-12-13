@@ -1,20 +1,19 @@
 #include "iresearch/parser/parsed_data/alter_info.hpp"
 #include "iresearch/catalog/dependency_list.hpp"
 
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/parser/parsed_data/alter_table_info.hpp"
 #include "iresearch/parser/constraints/unique_constraint.hpp"
 #include "iresearch/common/sql_identifier.hpp"
 
 namespace duckdb {
 
-string RenameEntryToString(CatalogType entry_type, const string &target, OnEntryNotFound if_not_found,
+string RenameEntryToString(CatalogType entry_type, std::string_view target, OnEntryNotFound if_not_found,
                            const Identifier &new_name) {
-	string result = "ALTER " + ParseInfo::TypeToString(entry_type) + " ";
-	if (if_not_found == OnEntryNotFound::RETURN_NULL) {
-		result += "IF EXISTS ";
-	}
-	result += target + " RENAME TO " + SQLIdentifier(new_name) + ";";
-	return result;
+	return absl::StrCat("ALTER ", ParseInfo::TypeToString(entry_type), " ",
+	                    if_not_found == OnEntryNotFound::RETURN_NULL ? "IF EXISTS " : "", target, " RENAME TO ",
+	                    SQLIdentifier::ToString(new_name), ";");
 }
 
 AlterInfo::AlterInfo(AlterType type, QualifiedName name_p, OnEntryNotFound if_not_found)

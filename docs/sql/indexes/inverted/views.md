@@ -178,6 +178,10 @@ Two caveats:
 - If an Iceberg table's indexed snapshot has left the table's history (rollback, snapshot expiration), the pass falls back to a full rebuild — no sequence comparison can see deletes that were undone.
 - An index that cannot re-derive row identity takes the rebuild road regardless of source: one built `WITH (store_pk = 'none')`, or over a view whose body caps rows with `LIMIT`.
 
+The system table `sdb_last_reindex` shows what the last pass of each index on a view did, manual or automatic. `action` is `rebuild`, `delta` or `up_to_date`; `files_added`, `files_changed` and `files_removed` count the source files the pass found added, changed and removed, and `files_rescanned` how many of the changed files it read again. An index that has had no pass since the server started has no row. A second `REINDEX` right after the first finds nothing to do:
+
+<SqlLogicTest id="sql/indexes/inverted/views/reindex_up_to_date" />
+
 ### Automatic refresh
 
 The `reindex_interval` index option (milliseconds, `0` = off) runs the same pass periodically. It is shorthand for a [job](../../statements/create_job/index.md): a non-zero value creates a job named after the index with an `AFTER <interval>` schedule, so a pass starts that long after the previous one finished. Without the option, `CREATE INDEX` takes the session's [`reindex_interval`](../../../reference/settings.md#search-and-indexing) setting, `0` by default. Retune it live with `ALTER INDEX ... SET`, where `0` drops the job. `ALTER INDEX ... RESET (reindex_interval)` applies the session setting again, so it drops the job only while that setting is `0`:

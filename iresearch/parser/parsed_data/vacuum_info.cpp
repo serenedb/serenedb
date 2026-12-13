@@ -1,7 +1,14 @@
 #include "iresearch/parser/parsed_data/vacuum_info.hpp"
+
+#include <absl/strings/str_cat.h>
+#include <magic_enum/magic_enum.hpp>
 #include "iresearch/parser/keyword_helper.hpp"
 
 namespace duckdb {
+
+string VacuumMaintenanceOption(VacuumMaintenance maintenance, VacuumScope scope) {
+	return StringUtil::Lower(absl::StrCat(magic_enum::enum_name(maintenance), "_", magic_enum::enum_name(scope)));
+}
 
 VacuumInfo::VacuumInfo(VacuumOptions options) : ParseInfo(TYPE), options(options), has_table(false) {
 }
@@ -19,8 +26,8 @@ unique_ptr<VacuumInfo> VacuumInfo::Copy() {
 string VacuumInfo::ToString() const {
 	string result = "";
 	result += "VACUUM";
-	if (!options.serenedb_option.empty()) {
-		result += " (" + StringUtil::Upper(options.serenedb_option) + ")";
+	if (options.maintenance != VacuumMaintenance::NONE) {
+		result += " (" + StringUtil::Upper(VacuumMaintenanceOption(options.maintenance, options.scope)) + ")";
 	}
 	if (options.analyze) {
 		result += " ANALYZE";

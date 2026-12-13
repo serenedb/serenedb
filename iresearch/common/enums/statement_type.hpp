@@ -60,6 +60,9 @@ enum class StatementType : uint8_t {
 	PASSTHROUGH_STATEMENT,
 	REINDEX_STATEMENT,
 	IMPORT_STATEMENT,
+	DISCARD_STATEMENT,
+	CHECKPOINT_STATEMENT,
+	EXECUTE_JOB_STATEMENT,
 	ENUM_SIZE // This has to stay the last entry of the type!
 };
 

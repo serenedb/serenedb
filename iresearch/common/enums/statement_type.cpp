@@ -71,6 +71,12 @@ std::string_view StatementTypeToString(StatementType type) {
 		return "REINDEX";
 	case StatementType::IMPORT_STATEMENT:
 		return "IMPORT";
+	case StatementType::DISCARD_STATEMENT:
+		return "DISCARD";
+	case StatementType::CHECKPOINT_STATEMENT:
+		return "CHECKPOINT";
+	case StatementType::EXECUTE_JOB_STATEMENT:
+		return "EXECUTE_JOB";
 	case StatementType::INVALID_STATEMENT:
 	case StatementType::ENUM_SIZE:
 		break;

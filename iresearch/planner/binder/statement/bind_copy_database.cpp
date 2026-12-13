@@ -141,6 +141,10 @@ unique_ptr<LogicalOperator> Binder::BindCopyDatabaseData(Catalog &source_catalog
 
 BoundStatement Binder::Bind(CopyDatabaseStatement &stmt) {
 	Check<StatementRule::CopyDatabase>(CheckAs()).Require();
+	if (stmt.copy_type == CopyDatabaseType::COPY_SCHEMA_AND_DATA) {
+		throw BinderException(
+		    "COPY FROM DATABASE without (SCHEMA) or (DATA) runs as two statements and cannot be explained");
+	}
 	BoundStatement result;
 
 	unique_ptr<LogicalOperator> plan;

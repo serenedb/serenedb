@@ -1,6 +1,4 @@
 #include "iresearch/parser/parsed_data/drop_info.hpp"
-#include <absl/strings/str_cat.h>
-#include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/function/macro_function.hpp"
 #include "iresearch/parser/parsed_data/extra_drop_info.hpp"
@@ -34,9 +32,7 @@ static string ObjectToSQL(const QualifiedName &name, const vector<LogicalType> &
 string DropInfo::ToString() const {
 	string result = "";
 	if (type == CatalogType::PREPARED_STATEMENT) {
-		if (extra_drop_info) {
-			absl::StrAppend(&result, "DISCARD ", magic_enum::enum_name(extra_drop_info->Cast<ExtraDropDiscardInfo>().target));
-		} else if (GetQualifiedName().Name().empty()) {
+		if (GetQualifiedName().Name().empty()) {
 			result += "DEALLOCATE ALL";
 		} else {
 			result += "DEALLOCATE PREPARE ";

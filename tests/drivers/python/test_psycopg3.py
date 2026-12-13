@@ -604,7 +604,6 @@ def test_job_error_sqlstates():
     try:
         with c.cursor() as cur:
             cases = [
-                ("SELECT * FROM execute_job(NULL)", "22004"),
                 (f'CREATE JOB "{job}" EVERY 1 HOUR OFFSET 2 HOURS AS SELECT 1', "22023"),
             ]
             for sql, code in cases:
@@ -612,6 +611,36 @@ def test_job_error_sqlstates():
                     cur.execute(sql)
                 assert ei.value.sqlstate == code, f"{sql}: {ei.value.sqlstate}"
     finally:
+        c.close()
+
+
+def test_execute_job_prepared_rebinds():
+    prefix = f"jep_{os.getpid()}"
+    c = psycopg.connect(**conn_kwargs(), autocommit=True)
+    try:
+        with c.cursor() as cur:
+            cur.execute(f"CREATE TABLE {prefix}_log (v INTEGER)")
+            cur.execute(f"CREATE JOB {prefix}_self AFTER 1 HOUR AS DROP JOB {prefix}_self")
+            cur.execute(f"EXECUTE JOB {prefix}_self", prepare=True)
+            with pytest.raises(psycopg.Error, match="does not exist"):
+                cur.execute(f"EXECUTE JOB {prefix}_self", prepare=True)
+            cur.execute(
+                f"CREATE JOB {prefix}_replace AFTER 1 HOUR AS CREATE OR REPLACE JOB {prefix}_replace "
+                f"AFTER 1 HOUR AS INSERT INTO {prefix}_log VALUES (1)")
+            cur.execute(f"EXECUTE JOB {prefix}_replace", prepare=True)
+            cur.execute(f"EXECUTE JOB {prefix}_replace", prepare=True)
+            cur.execute(f"CREATE JOB {prefix}_client AFTER 1 HOUR AS INSERT INTO {prefix}_log VALUES (2)")
+            cur.execute(f"EXECUTE JOB {prefix}_client", prepare=True)
+            cur.execute(f"DROP JOB {prefix}_client")
+            cur.execute(f"CREATE JOB {prefix}_client AFTER 1 HOUR AS INSERT INTO {prefix}_log VALUES (3)")
+            cur.execute(f"EXECUTE JOB {prefix}_client", prepare=True)
+            cur.execute(f"SELECT v FROM {prefix}_log ORDER BY v")
+            assert cur.fetchall() == [(1,), (2,), (3,)]
+    finally:
+        with c.cursor() as cur:
+            cur.execute(f"DROP JOB IF EXISTS {prefix}_replace")
+            cur.execute(f"DROP JOB IF EXISTS {prefix}_client")
+            cur.execute(f"DROP TABLE IF EXISTS {prefix}_log")
         c.close()
 
 
@@ -1297,7 +1326,10 @@ def test_reindex_forwards_the_notices_of_its_scan(tmp_path):
                 "COPY (SELECT i AS id, 'row ' || i AS body "
                 f"FROM range(3, 5) t(i)) TO '{tmp_path}/{name}_2.parquet'")
             notices.clear()
-            cur.execute(f"SELECT * FROM sdb_reindex('{name}_idx')")
+            cur.execute(f'REINDEX INDEX "{name}_idx"')
+            cur.execute(
+                "SELECT action, files_added, files_changed, files_removed, files_rescanned "
+                f"FROM sdb_last_reindex WHERE index_id = '{name}_idx'::regclass")
             assert cur.fetchall() == [("rebuild", 0, 0, 0, 0)]
         assert len(notices) == 1, notices
         assert "row order is not guaranteed" in notices[0], notices

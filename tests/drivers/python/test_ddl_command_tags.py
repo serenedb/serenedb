@@ -120,11 +120,8 @@ def test_checkpoint_export_and_import_command_tags(tmp_path):
                         assert dcur.statusmessage == tag, (prepare, statement, dcur.statusmessage)
                     dcur.execute("SELECT x FROM cmdtag_v")
                     assert dcur.fetchone() == (1,)
-                    dcur.execute("CREATE MACRO checkpoint() AS TABLE SELECT 42 AS x")
-                    dcur.execute("CALL checkpoint()", prepare=prepare)
-                    assert (dcur.statusmessage, dcur.fetchone()) == ("CALL", None), prepare
                     dcur.execute("CHECKPOINT", prepare=prepare)
-                    assert dcur.statusmessage == "CHECKPOINT", prepare
+                    assert (dcur.statusmessage, dcur.description) == ("CHECKPOINT", None), prepare
                 cur.execute(f"DROP DATABASE {database}")
     finally:
         c.close()

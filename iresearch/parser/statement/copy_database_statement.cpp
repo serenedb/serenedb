@@ -24,18 +24,16 @@ string CopyDatabaseStatement::ToString() const {
 	result += SQLIdentifier(from_database);
 	result += " TO ";
 	result += SQLIdentifier(to_database);
-	result += " (";
 	switch (copy_type) {
 	case CopyDatabaseType::COPY_DATA:
-		result += "DATA";
+		result += " (DATA)";
 		break;
 	case CopyDatabaseType::COPY_SCHEMA:
-		result += "SCHEMA";
+		result += " (SCHEMA)";
 		break;
-	default:
-		throw InternalException("Unsupported CopyDatabaseType");
+	case CopyDatabaseType::COPY_SCHEMA_AND_DATA:
+		break;
 	}
-	result += ")";
 	return result;
 }
 

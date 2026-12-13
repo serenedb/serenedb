@@ -33,6 +33,7 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -153,6 +154,16 @@ class StoreLayout {
   [[nodiscard]] ReindexClaim TryClaimReindex() noexcept;
   [[nodiscard]] ReindexClaim ClaimReindex(duckdb::ClientContext& context);
 
+  struct ReindexPass {
+    std::string action;
+    int64_t files_added = 0;
+    int64_t files_changed = 0;
+    int64_t files_removed = 0;
+    int64_t files_rescanned = 0;
+  };
+  void RecordReindexPass(ReindexPass pass);
+  std::optional<ReindexPass> LastReindexPass() const;
+
  protected:
   StoreLayout(duckdb::idx_t id, std::optional<irs::ScorerOptions> top_k);
   StoreLayout(duckdb::idx_t id, std::optional<irs::ScorerOptions> top_k,
@@ -233,6 +244,8 @@ class StoreLayout {
   std::atomic<uint64_t> _schema_epoch{0};
   std::atomic<uint64_t> _version{0};
   std::atomic<uint32_t> _reindex_state{0};
+  mutable absl::Mutex _reindex_pass_mutex;
+  std::optional<ReindexPass> _reindex_pass ABSL_GUARDED_BY(_reindex_pass_mutex);
 };
 
 }  // namespace sdb::search

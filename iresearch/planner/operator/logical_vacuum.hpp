@@ -31,11 +31,15 @@ public:
 
 public:
 	unique_ptr<VacuumInfo> info;
+	BoundVacuumMaintenance maintenance;
 
 public:
 	void Serialize(Serializer &serializer) const override;
 	static unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
 	idx_t EstimateCardinality(ClientContext &context) override;
+	bool SupportSerialization() const override {
+		return maintenance.maintenance == VacuumMaintenance::NONE;
+	}
 
 protected:
 	void ResolveTypes() override {

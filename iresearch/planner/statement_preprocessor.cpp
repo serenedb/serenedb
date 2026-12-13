@@ -419,7 +419,16 @@ void StatementPreprocessor::PreprocessInternal(ClientContextLock &lock, vector<u
 		}
 		case StatementType::COPY_DATABASE_STATEMENT: {
 			vector<unique_ptr<SQLStatement>> expanded;
-			expanded.push_back(std::move(statements[i]));
+			auto &copy = statements[i]->Cast<CopyDatabaseStatement>();
+			if (copy.copy_type == CopyDatabaseType::COPY_SCHEMA_AND_DATA) {
+				for (auto copy_type : {CopyDatabaseType::COPY_SCHEMA, CopyDatabaseType::COPY_DATA}) {
+					auto part = make_uniq<CopyDatabaseStatement>(copy.from_database, copy.to_database, copy_type);
+					part->query = part->ToString();
+					expanded.push_back(std::move(part));
+				}
+			} else {
+				expanded.push_back(std::move(statements[i]));
+			}
 			ExpandCopyDatabase(expanded);
 			const auto handling = GetTransactionHandling(expanded, full_transaction_state, !wrap_multi);
 			AddStatements(expanded, handling, new_statements);
@@ -427,7 +436,7 @@ void StatementPreprocessor::PreprocessInternal(ClientContextLock &lock, vector<u
 		}
 		case StatementType::IMPORT_STATEMENT: {
 			auto expanded = ExpandImport(statements[i]->Cast<ImportStatement>());
-			const auto handling = GetTransactionHandling(expanded, full_transaction_state, !wrap_multi);
+			const auto handling = GetTransactionHandling(expanded, full_transaction_state);
 			AddStatements(expanded, handling, new_statements);
 			break;
 		}
@@ -435,7 +444,6 @@ void StatementPreprocessor::PreprocessInternal(ClientContextLock &lock, vector<u
 			auto &multi_statement = statements[i]->Cast<MultiStatement>();
 			ExpandTruncate(multi_statement);
 			ResolveAddColumn(multi_statement);
-			ExpandCopyDatabase(multi_statement.statements);
 			UnpackMultiStatement(multi_statement, full_transaction_state, new_statements, wrap_multi);
 			break;
 		}

@@ -17,7 +17,6 @@ The functions below are difficult to categorize into specific function types and
 | :--------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [`alias(column)`](#aliascolumn)                                                                      | Return the name of the column.                                                                                                                                                                                                                                                                                                                                                      |
 | [`can_cast_implicitly(source_value, target_value)`](#can_cast_implicitlysource_value-target_value)   | Whether or not we can implicitly cast from the types of the source value to the target value.                                                                                                                                                                                                                                                                                       |
-| [`checkpoint(database)`](#checkpointdatabase)                                                        | Write a snapshot of every database of the server while other transactions run. The `database` argument is optional.                                                                                                                                                                                                                                                                 |
 | [`coalesce(expr, ...)`](#coalesceexpr-)                                                              | Return the first expression that evaluates to a non-`NULL` value. Accepts 1 or more parameters. Each expression can be a column, literal value, function result, or many others.                                                                                                                                                                                                    |
 | [`constant_or_null(arg1, arg2)`](#constant_or_nullarg1-arg2)                                         | If `arg2` is `NULL`, return `NULL`. Otherwise, return `arg1`.                                                                                                                                                                                                                                                                                                                       |
 | [`count_if(x)`](#count_ifx)                                                                          | Aggregate function; counts the rows for which the `BOOLEAN` argument `x` is `true`.                                                                                                                                                                                                                                                                                                  |
@@ -31,7 +30,6 @@ The functions below are difficult to categorize into specific function types and
 | [`currval('sequence_name')`](#currvalsequence_name)                                                  | Return the current value of the sequence. Note that `nextval` must be called at least once prior to calling `currval`.                                                                                                                                                                                                                                                              |
 | [`error(message)`](#errormessage)                                                                    | Throws the given error `message`.                                                                                                                                                                                                                                                                                                                                                   |
 | [`equi_width_bins(min, max, bincount, nice := false)`](#equi_width_binsmin-max-bincount-nice--false) | Returns the upper boundaries of a partition of the interval `[min, max]` into `bin_count` equal-sized subintervals (for use with, e.g., [`histogram`](../../sql/functions/aggregates/index.md#histogramarg-boundaries)). If `nice = true`, then `min`, `max` and `bincount` may be adjusted to produce more aesthetically pleasing results.                                          |
-| [`force_checkpoint(database)`](#force_checkpointdatabase)                                            | Does the same as `checkpoint(database)`.                                                                                                                                                                                                                                                                                                                                            |
 | [`format_type(type_oid, typemod)`](#format_typetype_oid-typemod)                                     | Returns the SQL name of the type with the given oid and type modifier, such as `numeric(10,2)`.                                                                                                                                                                                                                                                                                     |
 | [`gen_random_uuid()`](#gen_random_uuid)                                                              | Return a random UUID similar to this: `eeccb8c5-9943-b2bb-bb5e-222f4e14b687`.                                                                                                                                                                                                                                                                                                       |
 | [`getenv(var)`](#getenvvar)                                                                          | Returns the value of the environment variable `var`. Only available in the command line client (`serenedb shell`).                                                                                                                                                                                                                                  |
@@ -90,12 +88,6 @@ Return the name of the column.
 Whether or not we can implicitly cast from the types of the source value to the target value.
 
 <SqlLogicTest id="sql/functions/utility/can_cast_implicitly" />
-
-#### `checkpoint(database)`
-
-Write a snapshot of the catalog and of every table, then remove the write-ahead log (WAL) files it covers, so that a restart replays less. Other transactions keep running meanwhile. The `database` argument is optional, and the snapshot always covers every database of the server. The function requires a superuser or a member of `pg_checkpoint`. See [Durability](../indexes/inverted/maintenance.md#durability).
-
-<SqlLogicTest id="sql/functions/utility/checkpoint" />
 
 #### `coalesce(expr, ...)`
 
@@ -178,12 +170,6 @@ Throws the given error `message`.
 Returns the upper boundaries of a partition of the interval `[min, max]` into `bin_count` equal-sized subintervals (for use with, e.g., [`histogram`](../../sql/functions/aggregates/index.md#histogramarg-boundaries)). If `nice = true`, then `min`, `max` and `bincount` may be adjusted to produce more aesthetically pleasing results.
 
 <SqlLogicTest id="sql/functions/utility/equi_width_bins" />
-
-#### `force_checkpoint(database)`
-
-Does the same as [`checkpoint(database)`](#checkpointdatabase), and so does the `FORCE CHECKPOINT` statement:
-
-<SqlLogicTest id="sql/functions/utility/force_checkpoint" />
 
 #### `format_type(type_oid, typemod)`
 

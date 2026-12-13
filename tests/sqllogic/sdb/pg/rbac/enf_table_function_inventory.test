@@ -11,7 +11,6 @@ arrow_scan
 arrow_scan_dumb
 avro_metadata
 check_peg_parser
-checkpoint
 clickhouse_clear_cache
 clickhouse_configure_pool
 clickhouse_execute
@@ -37,8 +36,6 @@ es_doc
 es_drop_index
 es_mapping
 es_refresh
-execute_job
-force_checkpoint
 generate_series
 glob
 iceberg_column_stats
@@ -175,7 +172,6 @@ sdb_logs
 sdb_memory
 sdb_optimizers
 sdb_prepared_statements
-sdb_reindex
 sdb_schemas
 sdb_secret_type_parameters
 sdb_secret_types
@@ -187,7 +183,6 @@ sdb_tables
 sdb_temporary_files
 sdb_triggers
 sdb_types
-sdb_vacuum
 sdb_variables
 sdb_views
 search

@@ -27,9 +27,12 @@
 namespace duckdb {
 
 class Binder;
+class Catalog;
+class ClientContext;
 class DatabaseInstance;
 class LogicalGet;
 class LogicalProjection;
+struct QualifiedName;
 
 }  // namespace duckdb
 namespace sdb::connector {
@@ -37,6 +40,9 @@ namespace sdb::connector {
 struct SereneDBCreateIndexInfo;
 
 inline constexpr std::string_view kReindexByIdPragma = "sdb_reindex_by_id";
+
+void Reindex(duckdb::ClientContext& context, duckdb::Catalog& database,
+             const duckdb::QualifiedName& index);
 
 void RegisterReindexFunction(duckdb::DatabaseInstance& db);
 

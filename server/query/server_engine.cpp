@@ -39,7 +39,6 @@
 #include "connector/duckdb_physical_create_index.h"
 #include "connector/duckdb_reindex_function.h"
 #include "connector/duckdb_storage_extension.h"
-#include "connector/duckdb_vacuum_function.h"
 #include "connector/functions/ai/ai.h"
 #include "connector/functions/array.h"
 #include "connector/functions/backup.h"
@@ -216,8 +215,6 @@ void RegisterServerExtensions(duckdb::DatabaseInstance& db) {
   connector::RegisterJobFunctions(db);
 
   connector::RegisterStackTraceFunction(db);
-
-  connector::RegisterVacuumFunction(db);
 
   connector::RegisterReindexFunction(db);
 

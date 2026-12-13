@@ -24,12 +24,14 @@
 
 namespace duckdb {
 
-class DatabaseInstance;
-}
+class Catalog;
+class ClientContext;
+struct BoundVacuumMaintenance;
 
+}  // namespace duckdb
 namespace sdb::connector {
 
-// Register sdb_vacuum() table function with DuckDB.
-void RegisterVacuumFunction(duckdb::DatabaseInstance& db);
+void Vacuum(duckdb::ClientContext& context, duckdb::Catalog& database,
+            const duckdb::BoundVacuumMaintenance& maintenance);
 
 }  // namespace sdb::connector

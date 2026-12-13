@@ -38,7 +38,7 @@ query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT job_name, replace(body, '${__TEST_DIR__}', 'DIR') AS body FROM sdb_jobs() WHERE starts_with(job_name, 'jsbr_') ORDER BY job_name;
 ----
 job_name	body
-jsbr_copy	COPY FROM DATABASE jsbr_a TO jsbr_b (SCHEMA);COPY FROM DATABASE jsbr_a TO jsbr_b (DATA);
+jsbr_copy	COPY FROM DATABASE jsbr_a TO jsbr_b
 jsbr_import	IMPORT DATABASE 'DIR/jsbr_dump';
 jsbr_reindex	REINDEX INDEX CONCURRENTLY jsbr_s.jsbr_idx;
 jsbr_vacuum	VACUUM (COMPACT_TABLE) jsbr_t;

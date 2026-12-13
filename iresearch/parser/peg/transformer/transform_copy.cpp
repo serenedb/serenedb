@@ -4,7 +4,6 @@
 #include "iresearch/parser/parser.hpp"
 #include "iresearch/parser/statement/copy_database_statement.hpp"
 #include "iresearch/parser/statement/copy_statement.hpp"
-#include "iresearch/parser/statement/multi_statement.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 
 namespace duckdb {
@@ -102,13 +101,7 @@ PEGTransformerFactory::TransformCopyFromDatabaseWithFlag(PEGTransformer &transfo
 unique_ptr<SQLStatement> PEGTransformerFactory::TransformCopyFromDatabaseWithoutFlag(PEGTransformer &transformer,
                                                                                      const Identifier &col_id,
                                                                                      const Identifier &col_id_1) {
-	auto result = make_uniq<MultiStatement>();
-	for (auto copy_type : {CopyDatabaseType::COPY_SCHEMA, CopyDatabaseType::COPY_DATA}) {
-		auto copy = make_uniq<CopyDatabaseStatement>(col_id, col_id_1, copy_type);
-		copy->query = copy->ToString();
-		result->statements.push_back(std::move(copy));
-	}
-	return std::move(result);
+	return make_uniq<CopyDatabaseStatement>(col_id, col_id_1, CopyDatabaseType::COPY_SCHEMA_AND_DATA);
 }
 
 CopyDatabaseType PEGTransformerFactory::TransformCopyDatabaseFlag(PEGTransformer &transformer,

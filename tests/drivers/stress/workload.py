@@ -303,10 +303,11 @@ class Workload:
             action = None
             for _ in range(60):
                 try:
-                    action = one(cur, f"SELECT action FROM sdb_reindex({lit(self.index)})")
+                    cur.execute(f"REINDEX INDEX {self.index}")
                 except psycopg.errors.ObjectInUse:
                     time.sleep(0.5)
                     continue
+                action = one(cur, f"SELECT action FROM sdb_last_reindex WHERE index_id = {lit(self.index)}::regclass")
                 if action == "up_to_date":
                     return
                 time.sleep(0.5)

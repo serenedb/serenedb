@@ -39,11 +39,10 @@
 #include <iresearch/main/config.hpp>
 #include <iresearch/main/database_manager.hpp>
 #include <iresearch/main/settings.hpp>
-#include <iresearch/parser/parsed_data/extra_drop_info.hpp>
-#include <iresearch/parser/statement/drop_statement.hpp>
+#include <iresearch/parser/statement/discard_statement.hpp>
 #include <iresearch/planner/operator/logical_attach.hpp>
 #include <iresearch/planner/operator/logical_create.hpp>
-#include <iresearch/planner/operator/logical_drop.hpp>
+#include <iresearch/planner/operator/logical_discard.hpp>
 #include <iresearch/planner/operator/logical_execute.hpp>
 #include <iresearch/transaction/meta_transaction.hpp>
 #include <iresearch/utils/assert.hpp>
@@ -725,12 +724,6 @@ void ConnectionContext::OnTransactionRollback(duckdb::MetaTransaction&) {
 void ConnectionContext::OnBoundPlan(duckdb::Binder& binder,
                                     duckdb::LogicalOperator& plan) {
   connector::FilterPartialIndexScans(*this, plan);
-  const auto discard_all = [](const duckdb::DropInfo& info) {
-    return info.type == duckdb::CatalogType::PREPARED_STATEMENT &&
-           info.extra_drop_info &&
-           info.extra_drop_info->Cast<duckdb::ExtraDropDiscardInfo>().target ==
-             duckdb::DiscardTarget::ALL;
-  };
   auto* root = &plan;
   if ((plan.type == duckdb::LogicalOperatorType::LOGICAL_PREPARE ||
        plan.type == duckdb::LogicalOperatorType::LOGICAL_EXECUTE) &&
@@ -747,16 +740,19 @@ void ConnectionContext::OnBoundPlan(duckdb::Binder& binder,
         *this,
         root->Cast<duckdb::LogicalCreate>().info->GetQualifiedName().Name());
       break;
-    case duckdb::LogicalOperatorType::LOGICAL_DROP:
-      if (discard_all(*root->Cast<duckdb::LogicalDrop>().info)) {
+    case duckdb::LogicalOperatorType::LOGICAL_DISCARD:
+      if (root->Cast<duckdb::LogicalDiscard>().target ==
+          duckdb::DiscardTarget::ALL) {
         PreventInTransactionBlock("DISCARD ALL");
       }
       break;
     case duckdb::LogicalOperatorType::LOGICAL_EXECUTE: {
       const auto& unbound =
         root->Cast<duckdb::LogicalExecute>().prepared->unbound_statement;
-      if (unbound && unbound->type == duckdb::StatementType::DROP_STATEMENT &&
-          discard_all(*unbound->Cast<duckdb::DropStatement>().info)) {
+      if (unbound &&
+          unbound->type == duckdb::StatementType::DISCARD_STATEMENT &&
+          unbound->Cast<duckdb::DiscardStatement>().target ==
+            duckdb::DiscardTarget::ALL) {
         PreventInTransactionBlock("DISCARD ALL");
       }
       break;

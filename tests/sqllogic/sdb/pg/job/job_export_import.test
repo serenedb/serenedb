@@ -49,14 +49,6 @@ statement ok
 CREATE JOB jei.jei_inner.jei_nested AFTER 30 MINUTES RANDOMIZE FOR 5 MINUTES AS SELECT 3;
 
 
-statement ok
-CREATE VIEW jei_v AS SELECT * FROM execute_job('jei_paused');
-
-
-statement ok
-CREATE MACRO jei_m() AS TABLE SELECT * FROM execute_job('jei.jei_spread');
-
-
 query
 SELECT schema_name, job_name, schedule, suspended, body FROM sdb_jobs() WHERE database_name = current_database() ORDER BY job_name;
 ----
@@ -114,22 +106,6 @@ jei	jei_spread	EVERY INTERVAL '1 day' OFFSET INTERVAL '02:00:00' RANDOMIZE FOR I
 
 statement ok
 DROP JOB jei.jei_inner.jei_nested;
-
-
-statement error
-DROP JOB jei_paused;
-----
-db error: ERROR: cannot drop job jei_paused because other objects depend on it
-DETAIL: view jei_v depends on job jei_paused
-HINT: Use DROP ... CASCADE to drop the dependent objects too.
-
-
-statement error
-DROP JOB jei.jei_spread;
-----
-db error: ERROR: cannot drop job jei_spread because other objects depend on it
-DETAIL: function jei_m() depends on job jei_spread
-HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 statement ok

@@ -50,8 +50,13 @@ count
 3
 
 connection after_crash
+statement ok
+REINDEX INDEX vilm_idx;
+
+
+connection after_crash
 query
-SELECT * FROM sdb_reindex('vilm_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_last_reindex WHERE index_id = 'vilm_idx'::regclass;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 rebuild	0	0	0	0
@@ -65,8 +70,13 @@ id
 3
 
 connection after_crash
+statement ok
+REINDEX INDEX vilm_idx;
+
+
+connection after_crash
 query
-SELECT * FROM sdb_reindex('vilm_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_last_reindex WHERE index_id = 'vilm_idx'::regclass;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 up_to_date	0	0	0	0

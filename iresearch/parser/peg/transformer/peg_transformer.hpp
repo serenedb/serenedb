@@ -52,6 +52,7 @@
 #include "iresearch/parser/parsed_data/transaction_info.hpp"
 #include "iresearch/parser/parsed_data/vacuum_info.hpp"
 #include "iresearch/parser/statement/copy_database_statement.hpp"
+#include "iresearch/parser/statement/discard_statement.hpp"
 #include "iresearch/parser/statement/set_statement.hpp"
 #include "iresearch/parser/statement/create_statement.hpp"
 #include "iresearch/parser/statement/transaction_statement.hpp"

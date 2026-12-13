@@ -118,6 +118,8 @@ AREAS = [
                   "table_function/sqlite_master*.test", "function/generic/test_connection_count.test",
                   "function/generic/test_approx_database_count.test", "attach/attach_table_info.test",
                   "issues/rigger/test_491.test")),
+    ("fuzzer/duckfuzz/null_checkpoint.test", "drop",
+     "DuckDB's checkpoint() function; serened has the CHECKPOINT statement, which takes no NULL"),
     ("window/test_window_filtered_count.test_slow", "sdb",
      "the fork's running count of a filtered frame: DuckDB 2.0.1 counts row by row, past the file's max_execution_time"),
     ("storage/*", "pg duck", "our tables' storage: what a restart replays from our log, what a checkpoint writes"),

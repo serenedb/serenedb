@@ -66,14 +66,6 @@ statement ok
 ALTER JOB exrj_case_idx RENAME TO "EXRJ_CASE_IDX";
 
 
-statement ok
-CREATE MACRO exrj_refresh() AS TABLE SELECT * FROM execute_job('exrj_idx');
-
-
-statement ok
-CREATE VIEW exrj_paused_run AS SELECT * FROM execute_job('exrj_paused_idx');
-
-
 query
 SELECT job_name, schedule, suspended FROM sdb_jobs() WHERE database_name = current_database() ORDER BY job_name;
 ----
@@ -131,15 +123,6 @@ ALTER JOB public.exrj_paused_idx SUSPEND;
 ALTER JOB public.exrj_renamed_idx RENAME TO exrj_old_idx;
 
 
-query
-SELECT position('CREATE INDEX exrj_idx ' IN content) < position('exrj_refresh' IN content) AS macro_after_index,
-       position('CREATE INDEX exrj_paused_idx ' IN content) < position('exrj_paused_run' IN content) AS view_after_index
-FROM read_text('${__TEST_DIR__}/exrj_export/schema.sql');
-----
-macro_after_index	view_after_index
-t	t
-
-
 statement ok
 CREATE DATABASE exrj_${__DATABASE__};
 
@@ -177,14 +160,6 @@ SELECT body FROM exrj_idx WHERE id = 2;
 ----
 body
 arelav is skuf
-
-
-query
-SELECT (SELECT count(*) FROM sdb_functions() WHERE database_name = current_database() AND function_name = 'exrj_refresh') AS macros,
-       (SELECT count(*) FROM sdb_views() WHERE database_name = current_database() AND view_name = 'exrj_paused_run') AS views;
-----
-macros	views
-1	1
 
 
 statement ok

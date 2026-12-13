@@ -1,0 +1,8 @@
+VACUUM (FLUSH_TABLE) vertex;
+VACUUM (FLUSH_TABLE) kron;
+VACUUM (FLUSH_TABLE) urand;
+VACUUM (FLUSH_TABLE) params;
+SET sdb_compact_target_segments = 8;
+VACUUM (COMPACT_TABLE) vertex;
+VACUUM (COMPACT_TABLE) kron;
+VACUUM (COMPACT_TABLE) urand;

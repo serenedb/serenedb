@@ -1187,7 +1187,6 @@ FlattenDependentJoins::UnnestingState FlattenDependentJoins::PushDownLimit(uniqu
 		ColumnBindingRewrite::ApplyToOperatorBindings(*order_by, result.replacement_graph);
 	}
 	auto child = std::move(plan->children[0]);
-	auto child_column_count = child->GetColumnBindings().size();
 
 	auto window_index = binder.GenerateTableIndex();
 	vector<unique_ptr<Expression>> partitions;
@@ -1197,9 +1196,47 @@ FlattenDependentJoins::UnnestingState FlattenDependentJoins::PushDownLimit(uniqu
 		partitions.push_back(
 		    make_uniq<BoundColumnRefExpression>(col.name, col.type, result.bindings[GetDelimKeyIndex(i)]));
 	}
+	auto orders = order_by ? std::move(order_by->orders) : vector<BoundOrderByNode>();
 
-	auto window = CreateRowNumberWindow(binder, std::move(child), window_index, std::move(partitions),
-	                                    order_by ? std::move(order_by->orders) : vector<BoundOrderByNode>());
+	unique_ptr<LogicalOperator> volatile_projection;
+	const auto is_volatile = [](const unique_ptr<Expression> &expr) {
+		return expr->IsVolatile();
+	};
+	if (child->type == LogicalOperatorType::LOGICAL_PROJECTION && absl::c_any_of(child->expressions, is_volatile)) {
+		auto &projection = child->Cast<LogicalProjection>();
+		bool reads_volatile = false;
+		const auto inline_projection = [&](unique_ptr<Expression> &expr) {
+			ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
+			    expr, [&](BoundColumnRefExpression &column, unique_ptr<Expression> &column_expr) {
+				    if (column.Binding().table_index != projection.table_index) {
+					    return;
+				    }
+				    auto &source = projection.expressions[column.Binding().column_index.GetIndex()];
+				    reads_volatile = reads_volatile || source->IsVolatile();
+				    column_expr = source->Copy();
+			    });
+		};
+		vector<unique_ptr<Expression>> inlined_partitions;
+		for (auto &partition : partitions) {
+			inlined_partitions.push_back(partition->Copy());
+			inline_projection(inlined_partitions.back());
+		}
+		vector<BoundOrderByNode> inlined_orders;
+		for (auto &order : orders) {
+			inlined_orders.push_back(order.Copy());
+			inline_projection(inlined_orders.back().expression);
+		}
+		if (!reads_volatile) {
+			partitions = std::move(inlined_partitions);
+			orders = std::move(inlined_orders);
+			volatile_projection = std::move(child);
+			child = std::move(volatile_projection->children[0]);
+		}
+	}
+	auto child_column_count = child->GetColumnBindings().size();
+
+	auto window =
+	    CreateRowNumberWindow(binder, std::move(child), window_index, std::move(partitions), std::move(orders));
 
 	auto filter = make_uniq<LogicalFilter>();
 	auto row_num_ref = make_uniq<BoundColumnRefExpression>("limit_rownum", LogicalType::BIGINT,
@@ -1235,7 +1272,12 @@ FlattenDependentJoins::UnnestingState FlattenDependentJoins::PushDownLimit(uniqu
 		filter->projection_map.emplace_back(i);
 	}
 
-	plan = std::move(filter);
+	if (volatile_projection) {
+		volatile_projection->children[0] = std::move(filter);
+		plan = std::move(volatile_projection);
+	} else {
+		plan = std::move(filter);
+	}
 	return result;
 }
 

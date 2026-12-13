@@ -11,7 +11,7 @@ split: headings
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 import DocCallout from "@site/src/components/DocCallout";
 
-SereneDB keeps data in tables and answers questions about it in SQL. Its SQL is PostgreSQL's, with additions for search and analytics. This tutorial starts from an empty database and covers the statements you will use most. The examples are about a small bookshop and build on each other, so run them in order.
+SereneDB is an open-source database for real-time search analytics, under the Apache License 2.0. It keeps data in tables and answers questions about it in SQL. Its SQL is PostgreSQL's, with additions for search and analytics. For a longer introduction to SQL itself, see the [PostgreSQL tutorial](https://www.postgresql.org/docs/current/tutorial-sql-intro.html). This tutorial starts from an empty database and covers the statements you will use most. The examples are about a small bookshop and build on each other, so run them in order.
 
 If you know SQL from PostgreSQL, read [what SereneDB adds](#what-serenedb-adds) at the end and the [compatibility page](../postgresql-compatibility/sql.md), which lists the differences.
 
@@ -183,7 +183,7 @@ Compute the highest price in a subquery instead. It runs on its own, and the out
 
 <SqlLogicTest id="reference/sql/index/where_and_having" />
 
-Put a condition that needs no aggregate function in `WHERE`. The query is faster, because the rows it removes are never grouped. [Pattern matching](./functions/pattern-matching.md) explains `LIKE` and its relatives.
+Put a condition that needs no aggregate function in `WHERE`, so the rows it removes are never grouped. A `HAVING` condition on a grouping column runs the same way: SereneDB applies it to the rows before it groups them, and `EXPLAIN` shows the same plan for both forms. [Pattern matching](./functions/pattern-matching.md) explains `LIKE` and its relatives.
 
 <a id="updates"></a>
 

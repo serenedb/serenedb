@@ -24,8 +24,8 @@ SereneDB also casts values on its own where an expression needs another type, as
 
 A cast has one of these forms:
 
-- `CAST(value AS type)`
-- `value::type`
+- `CAST(value AS type)`, the form of standard SQL
+- `value::type`, a shorter form, as in PostgreSQL
 - `TRY_CAST(value AS type)`, which returns `NULL` where the other forms fail
 - `type 'text'`, a type name before a string constant, which converts the constant
 
@@ -53,7 +53,7 @@ In a list, each element that fails becomes `NULL`, and the other elements conver
 
 <SqlLogicTest id="reference/sql/expressions/casting/try_cast_list" />
 
-`TRY_CAST` also returns `NULL` when the two types have no cast between them.
+`TRY_CAST` also returns `NULL` when the two types have no cast between them. A cast between two structs with no field in common fails even with `TRY_CAST`: see [Structs](#structs).
 
 `TRY_CAST` covers only the conversion. An error in the expression it converts still fails the query. [`TRY`](./conditional.md) returns `NULL` for an error anywhere in its expression:
 

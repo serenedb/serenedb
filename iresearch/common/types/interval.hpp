@@ -209,7 +209,21 @@ public:
 	//! Add an interval to a date
 	static date_t Add(date_t left, interval_t right);
 	//! Add an interval to a timestamp
-	static timestamp_t Add(timestamp_t left, interval_t right);
+	static timestamp_t Add(timestamp_t left, interval_t right) {
+		if (!left.IsFinite()) {
+			return left;
+		}
+		int64_t delta;
+		int64_t value;
+		if (right.months == 0 && !__builtin_mul_overflow(int64_t(right.days), MICROS_PER_DAY, &delta) &&
+		    !__builtin_add_overflow(delta, right.micros, &delta) &&
+		    !__builtin_add_overflow(left.value, delta, &value) && value > -(int64_t(1) << 62) &&
+		    value < (int64_t(1) << 62)) {
+			return timestamp_t(value);
+		}
+		return AddCalendar(left, right);
+	}
+	DUCKDB_API static timestamp_t AddCalendar(timestamp_t left, interval_t right);
 	//! Add an interval to a time. In case the time overflows or underflows, modify the date by the overflow.
 	//! For example if we go from 23:00 to 02:00, we add a day to the date
 	static dtime_t Add(dtime_t left, interval_t right, date_t &date);

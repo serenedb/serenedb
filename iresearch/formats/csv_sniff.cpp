@@ -1,5 +1,7 @@
 #include "iresearch/formats/csv_sniff.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
 #include <bit>
 
@@ -105,7 +107,7 @@ idx_t CsvSniffSource::Locate(idx_t offset) const {
 			return DConstants::INVALID_INDEX;
 		}
 	}
-	return NumericCast<idx_t>(std::upper_bound(starts.begin(), starts.end(), offset) - starts.begin()) - 1;
+	return NumericCast<idx_t>(absl::c_upper_bound(starts, offset) - starts.begin()) - 1;
 }
 
 idx_t CsvSniffSource::View(idx_t offset, idx_t want, vector<RowView> &views) const {

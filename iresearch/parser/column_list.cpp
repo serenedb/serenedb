@@ -1,6 +1,8 @@
 #include "iresearch/parser/column_list.hpp"
+
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/common/string.hpp"
-#include "iresearch/common/to_string.hpp"
 #include "iresearch/common/exception/catalog_exception.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
@@ -54,7 +56,7 @@ void ColumnList::AddToNameMap(ColumnDefinition &col) {
 		idx_t index = 1;
 		string base_name = col.Name().GetIdentifierName();
 		while (name_map.find(col.Name()) != name_map.end()) {
-			col.SetName(Identifier(base_name + "_" + to_string(index++)));
+			col.SetName(Identifier(absl::StrCat(base_name, "_", index++)));
 		}
 	} else {
 		if (name_map.find(col.Name()) != name_map.end()) {
@@ -156,7 +158,7 @@ unique_ptr<ParsedExpression> ColumnList::SharedGeneratedExpression(const ColumnD
 		if (uses[referenced.Logical().index] < 2) {
 			continue;
 		}
-		Identifier parameter(SHARED_GENERATED_PREFIX + referenced.Name().GetIdentifierName());
+		Identifier parameter(absl::StrCat(SHARED_GENERATED_PREFIX, referenced.Name().GetIdentifierName()));
 		parameters.push_back(parameter.GetIdentifierName());
 		renamed.emplace(referenced.Name(), std::move(parameter));
 		arguments.push_back(make_uniq<ColumnRefExpression>(referenced.Name()));

@@ -6,6 +6,9 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/database.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 CastFunctionSet &TypeManager::GetCastFunctions() {
@@ -16,13 +19,13 @@ const CastFunctionSet &TypeManager::GetCastFunctions() const {
 	return *cast_functions;
 }
 
-static LogicalType TransformStringToUnboundType(const string &str, ClientContext &context) {
-	if (StringUtil::Lower(str) == "null") {
+static LogicalType TransformStringToUnboundType(std::string_view str, ClientContext &context) {
+	if (StringUtil::CIEquals(str, "null")) {
 		return LogicalType::SQLNULL;
 	}
 	ColumnList column_list;
 	try {
-		column_list = Parser(context).ParseColumnList("dummy " + str);
+		column_list = Parser(context).ParseColumnList(absl::StrCat("dummy ", str));
 	} catch (const std::runtime_error &e) {
 		const vector<string> suggested_types {"BIGINT",
 		                                      "INT8",
@@ -71,19 +74,17 @@ static LogicalType TransformStringToUnboundType(const string &str, ClientContext
 		                                      "STRING",
 		                                      "MAP(INTEGER, VARCHAR)",
 		                                      "UNION(num INTEGER, text VARCHAR)"};
-		std::ostringstream error;
-		error << "Value \"" << str << "\" can not be converted to a valid type." << '\n';
-		error << "Possible examples as suggestions: " << '\n';
-		auto suggestions = StringUtil::TopNJaroWinkler(suggested_types, str);
-		for (auto &suggestion : suggestions) {
-			error << "* " << suggestion << '\n';
-		}
-		throw InvalidInputException(error.str());
+		const auto suggestions = absl::StrJoin(StringUtil::TopNJaroWinkler(suggested_types, str), "",
+		                                       [](string *out, const string &suggestion) {
+			                                       absl::StrAppend(out, "* ", suggestion, "\n");
+		                                       });
+		throw InvalidInputException(absl::StrCat(
+		    "Value \"", str, "\" can not be converted to a valid type.\nPossible examples as suggestions: \n", suggestions));
 	}
 	return column_list.GetColumn(LogicalIndex(0)).Type();
 }
 
-LogicalType TypeManager::ParseLogicalType(const string &type_str, ClientContext &context) const {
+LogicalType TypeManager::ParseLogicalType(std::string_view type_str, ClientContext &context) const {
 	auto type = TransformStringToUnboundType(type_str, context);
 	if (type.IsUnbound()) {
 		if (!context.transaction.HasActiveTransaction()) {

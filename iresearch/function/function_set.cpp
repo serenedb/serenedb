@@ -1,6 +1,8 @@
 #include "iresearch/function/function_set.hpp"
 #include "iresearch/function/function_binder.hpp"
 
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 ScalarFunctionSet::ScalarFunctionSet() : FunctionSet("") {
@@ -19,8 +21,8 @@ shared_ptr<const ScalarFunction> ScalarFunctionSet::GetFunctionByArguments(Clien
 	FunctionBinder binder(context);
 	auto index = binder.BindFunction(name, *this, arguments, error);
 	if (!index.IsValid()) {
-		throw BinderException("Failed to find function %s(%s)\n%s", name, StringUtil::ToString(arguments, ","),
-		                      error.RawMessage());
+		throw BinderException("Failed to find function %s(%s)\n%s", name,
+		                      absl::StrJoin(arguments, ",", ToStringFormatter()), error.RawMessage());
 	}
 	return GetFunctionByOffset(index.GetIndex());
 }
@@ -37,8 +39,8 @@ shared_ptr<const AggregateFunction> AggregateFunctionSet::GetFunctionByArguments
 	FunctionBinder binder(context);
 	auto index = binder.BindFunction(name, *this, arguments, error);
 	if (!index.IsValid()) {
-		throw BinderException("Failed to find function %s(%s)\n%s", name, StringUtil::ToString(arguments, ","),
-		                      error.RawMessage());
+		throw BinderException("Failed to find function %s(%s)\n%s", name,
+		                      absl::StrJoin(arguments, ",", ToStringFormatter()), error.RawMessage());
 	}
 	return GetFunctionByOffset(index.GetIndex());
 }
@@ -52,8 +54,8 @@ shared_ptr<const WindowFunction> WindowFunctionSet::GetFunctionByArguments(Clien
 	FunctionBinder binder(context);
 	auto index = binder.BindFunction(name, *this, arguments, error);
 	if (!index.IsValid()) {
-		throw BinderException("Failed to find function %s(%s)\n%s", name, StringUtil::ToString(arguments, ","),
-		                      error.RawMessage());
+		throw BinderException("Failed to find function %s(%s)\n%s", name,
+		                      absl::StrJoin(arguments, ",", ToStringFormatter()), error.RawMessage());
 	}
 	return GetFunctionByOffset(index.GetIndex());
 }
@@ -71,8 +73,8 @@ shared_ptr<const TableFunction> TableFunctionSet::GetFunctionByArguments(ClientC
 	FunctionBinder binder(context);
 	auto index = binder.BindFunction(name, *this, arguments, error);
 	if (!index.IsValid()) {
-		throw BinderException("Failed to find function %s(%s)\n%s", name, StringUtil::ToString(arguments, ","),
-		                      error.RawMessage());
+		throw BinderException("Failed to find function %s(%s)\n%s", name,
+		                      absl::StrJoin(arguments, ",", ToStringFormatter()), error.RawMessage());
 	}
 	return GetFunctionByOffset(index.GetIndex());
 }

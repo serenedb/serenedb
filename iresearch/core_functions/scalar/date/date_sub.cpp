@@ -351,7 +351,7 @@ struct DateSubTernaryOperator {
 	template <typename TS, typename TA, typename TB, typename TR>
 	static inline optional<TR> Operation(TS part, TA startdate, TB enddate) {
 		if (Value::IsFinite(startdate) && Value::IsFinite(enddate)) {
-			return SubtractDateParts<TA, TB, TR>(GetDatePartSpecifier(part.GetString()), startdate, enddate);
+			return SubtractDateParts<TA, TB, TR>(GetDatePartSpecifier(part.AsView()), startdate, enddate);
 		} else {
 			return nullopt;
 		}

@@ -12,18 +12,9 @@
         "type": "vector<Identifier>"
       },
       {
-        "id": 101,
-        "name": "query",
-        "type": "SelectStatement*",
-        "version": "v2.0.0",
-        "status": "read_only",
-        "serialize_property": "GetQueryForSerialization(serializer)"
-      },
-      {
         "id": 102,
         "name": "materialized",
-        "type": "CTEMaterialize",
-        "serialize_property": "GetMaterializedForSerialization(serializer)"
+        "type": "CTEMaterialize"
       },
       {
         "id": 103,
@@ -38,13 +29,8 @@
       {
         "id": 105,
         "name": "query_node",
-        "type": "QueryNode*",
-        "version": "v2.0.0"
+        "type": "QueryNode*"
       }
-    ],
-    "constructor": [
-      "query",
-      "query_node"
     ]
   },
   {
@@ -512,8 +498,7 @@
       {
         "id": 102,
         "name": "entries",
-        "type": "vector<PivotColumnEntry>",
-        "serialize_property": "GetEntriesForSerialization(serializer)"
+        "type": "vector<PivotColumnEntry>"
       },
       {
         "id": 103,
@@ -809,12 +794,6 @@
         "id": 101,
         "name": "acl",
         "type": "vector<AclItem>"
-      },
-      {
-        "id": 102,
-        "name": "defaults",
-        "type": "vector<DefaultAcl>",
-        "status": "deleted"
       },
       {
         "id": 103,
@@ -1305,12 +1284,6 @@
         "property": "options.null_padding"
       },
       {
-        "id": 114,
-        "name": "buffer_size",
-        "type": "idx_t",
-        "status": "deleted"
-      },
-      {
         "id": 115,
         "name": "file_options",
         "type": "MultiFileOptions"
@@ -1333,18 +1306,6 @@
         "name": "rejects_limit",
         "type": "idx_t",
         "property": "options.rejects_limit"
-      },
-      {
-        "id": 119,
-        "name": "rejects_recovery_columns",
-        "type": "vector<string>",
-        "status": "deleted"
-      },
-      {
-        "id": 120,
-        "name": "rejects_recovery_column_ids",
-        "type": "vector<idx_t>",
-        "status": "deleted"
       },
       {
         "id": 121,

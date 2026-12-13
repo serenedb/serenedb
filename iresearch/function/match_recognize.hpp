@@ -12,6 +12,8 @@
 #include "iresearch/parser/tableref/match_recognize_ref.hpp"
 #include "iresearch/planner/expression.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 //! Prefix that keeps a pattern symbol's plan column apart from an input column of the same name
@@ -28,8 +30,8 @@ constexpr const char *MATCH_RECOGNIZE_FINAL_MARKER = "__mr_final";
 constexpr const char *MATCH_RECOGNIZE_CLASSIFIER_FIELD = "__mr_classifier";
 
 //! The plan column a pattern variable is qualified with
-inline string MatchRecognizeDefineColumn(const string &symbol) {
-	return MATCH_RECOGNIZE_DEFINE_PREFIX + symbol;
+inline string MatchRecognizeDefineColumn(std::string_view symbol) {
+	return absl::StrCat(MATCH_RECOGNIZE_DEFINE_PREFIX, symbol);
 }
 
 //! The user facing pattern variable for a prefixed plan column

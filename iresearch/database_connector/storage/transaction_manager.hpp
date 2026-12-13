@@ -1,6 +1,7 @@
 #pragma once
 
-#include <mutex>
+#include <absl/cleanup/cleanup.h>
+#include <absl/synchronization/mutex.h>
 
 #include "iresearch/common/reference_map.hpp"
 #include "iresearch/main/attached_database.hpp"
@@ -21,7 +22,7 @@ public:
 		auto transaction = duckdb::make_uniq<TransactionT>(catalog, *this, context);
 		transaction->Start();
 		auto &result = *transaction;
-		std::lock_guard<std::mutex> guard(transaction_lock);
+		const absl::MutexLock guard(transaction_lock);
 		transactions[result] = std::move(transaction);
 		return result;
 	}
@@ -41,14 +42,10 @@ public:
 	}
 
 	void RollbackTransaction(duckdb::Transaction &transaction) override {
-		auto &db_transaction = transaction.Cast<TransactionT>();
-		try {
-			db_transaction.Rollback();
-		} catch (...) {
+		absl::Cleanup destroy = [&] {
 			DestroyTransaction(transaction);
-			throw;
-		}
-		DestroyTransaction(transaction);
+		};
+		transaction.Cast<TransactionT>().Rollback();
 	}
 
 	void Checkpoint(duckdb::ClientContext &context, bool force = false) override {
@@ -59,13 +56,14 @@ public:
 
 protected:
 	void DestroyTransaction(duckdb::Transaction &transaction) {
-		std::lock_guard<std::mutex> guard(transaction_lock);
+		const absl::MutexLock guard(transaction_lock);
 		transactions.erase(transaction);
 	}
 
 	CatalogT &catalog;
-	std::mutex transaction_lock;
-	duckdb::reference_map_t<duckdb::Transaction, duckdb::unique_ptr<TransactionT>> transactions;
+	absl::Mutex transaction_lock;
+	duckdb::reference_map_t<duckdb::Transaction, duckdb::unique_ptr<TransactionT>>
+	    transactions ABSL_GUARDED_BY(transaction_lock);
 };
 
 } // namespace storage

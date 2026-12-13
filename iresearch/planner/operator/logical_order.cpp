@@ -1,5 +1,7 @@
 #include "iresearch/planner/operator/logical_order.hpp"
 
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 LogicalOrder::LogicalOrder(vector<BoundOrderByNode> orders)
@@ -22,14 +24,9 @@ void LogicalOrder::DeriveColumnBindings(vector<ColumnBinding> &bindings) {
 
 InsertionOrderPreservingMap<string> LogicalOrder::ParamsToString() const {
 	InsertionOrderPreservingMap<string> result;
-	string orders_info;
-	for (idx_t i = 0; i < orders.size(); i++) {
-		if (i > 0) {
-			orders_info += "\n";
-		}
-		orders_info += orders[i].expression->GetName();
-	}
-	result["__order_by__"] = orders_info;
+	result["__order_by__"] = absl::StrJoin(orders, "\n", [](string *out, const BoundOrderByNode &order) {
+		out->append(order.expression->GetName().GetIdentifierName());
+	});
 	SetParamsEstimatedCardinality(result);
 	return result;
 }

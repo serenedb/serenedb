@@ -11,7 +11,7 @@
 #include "iresearch/function/scalar_function.hpp"
 #include "iresearch/common/vector.hpp"
 
-#include <algorithm>
+#include <absl/algorithm/container.h>
 
 namespace duckdb {
 
@@ -70,7 +70,7 @@ public:
 	DUCKDB_API static string ParseFormatSpecifier(const string &format_string, StrTimeFormat &format);
 
 	inline bool HasFormatSpecifier(StrTimeSpecifier s) const {
-		return std::find(specifiers.begin(), specifiers.end(), s) != specifiers.end();
+		return absl::c_linear_search(specifiers, s);
 	}
 	//! If the string format is empty
 	DUCKDB_API bool Empty() const;
@@ -184,7 +184,7 @@ public:
 	static StrpTimeFormat Deserialize(Deserializer &deserializer);
 
 protected:
-	static string FormatStrpTimeError(const string &input, optional_idx position);
+	static string FormatStrpTimeError(std::string_view input, optional_idx position);
 	DUCKDB_API void AddFormatSpecifier(string preceding_literal, StrTimeSpecifier specifier) override;
 	int NumericSpecifierWidth(StrTimeSpecifier specifier);
 	int32_t TryParseCollection(const char *data, idx_t &pos, idx_t size, const string_t collection[],

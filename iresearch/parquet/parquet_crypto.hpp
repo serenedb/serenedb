@@ -10,7 +10,6 @@
 
 #include <stdint.h>
 #include <string>
-#include <unordered_map>
 
 #include "parquet_types.h"
 #include "iresearch/common/allocator.hpp"

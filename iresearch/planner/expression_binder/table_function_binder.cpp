@@ -5,6 +5,9 @@
 #include "iresearch/planner/table_binding.hpp"
 #include "iresearch/planner/binder.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 TableFunctionBinder::TableFunctionBinder(Binder &binder, ClientContext &context, string table_function_name_p,
@@ -39,9 +42,9 @@ BindResult TableFunctionBinder::BindColumnReference(unique_ptr<ParsedExpression>
 
 	auto query_location = col_ref.GetQueryLocation();
 	auto column_names = col_ref.ColumnNames();
-	auto result_name = StringUtil::Join(column_names, ".");
+	auto result_name = absl::StrJoin(column_names, ".", IdentifierNameFormatter());
 	ErrorData not_a_parameter(ExceptionType::BINDER,
-	                          StringUtil::Format("Referenced column \"%s\" not found in FROM clause!", result_name));
+	                          absl::StrCat("Referenced column \"", result_name, "\" not found in FROM clause!"));
 	if (!table_function_name.empty()) {
 		if (!BindInEnclosingScope(col_ref, depth, expr_ptr, not_a_parameter).HasError()) {
 			// it is a lateral join parameter - this is not supported in this type of table function
@@ -71,7 +74,7 @@ BindResult TableFunctionBinder::BindColumnReference(unique_ptr<ParsedExpression>
 	}
 
 	if (identifiers_are_strings || inside_struct_literal) {
-		return BindResult(make_uniq<BoundConstantExpression>(Value(result_name)));
+		return BindResult(make_uniq<BoundConstantExpression>(Value(std::move(result_name))));
 	}
 	throw BinderException(query_location, "Referenced column \"%s\" not found in FROM clause!", result_name);
 }
@@ -85,11 +88,11 @@ BindResult TableFunctionBinder::BindExpression(unique_ptr<ParsedExpression> &exp
 	case ExpressionClass::COLUMN_REF:
 		return BindColumnReference(expr_ptr, depth, root_expression);
 	case ExpressionClass::SUBQUERY:
-		throw BinderException(clause + " cannot contain subqueries");
+		throw BinderException(absl::StrCat(clause, " cannot contain subqueries"));
 	case ExpressionClass::DEFAULT:
-		return BindResult(clause + " cannot contain DEFAULT clause");
+		return BindResult(absl::StrCat(clause, " cannot contain DEFAULT clause"));
 	case ExpressionClass::WINDOW:
-		return BindResult(clause + " cannot contain window functions!");
+		return BindResult(absl::StrCat(clause, " cannot contain window functions!"));
 	case ExpressionClass::FUNCTION: {
 		auto &function = expr.Cast<FunctionExpression>();
 		if (function.FunctionName() == "struct_pack") {
@@ -109,7 +112,7 @@ BindResult TableFunctionBinder::BindExpression(unique_ptr<ParsedExpression> &exp
 }
 
 string TableFunctionBinder::UnsupportedAggregateMessage() {
-	return clause + " cannot contain aggregates!";
+	return absl::StrCat(clause, " cannot contain aggregates!");
 }
 
 } // namespace duckdb

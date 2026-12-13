@@ -1,54 +1,41 @@
 #include "iresearch/parser/tableref/showref.hpp"
 #include "iresearch/parser/keyword_helper.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 ShowRef::ShowRef() : TableRef(TableReferenceType::SHOW_REF), show_type(ShowType::DESCRIBE) {
 }
 
 string ShowRef::ToString() const {
-	string result;
 	if (show_type == ShowType::SHOW) {
-		result += "SHOW ";
 		if (!GetTableName().empty()) {
 			// "SHOW name" / "SHOW schema.table" keeps a describe fallback query, but its canonical form is the name
-			result += qualified_name.ToString();
-		} else if (query) {
+			return absl::StrCat("SHOW ", qualified_name.ToString());
+		}
+		if (query) {
 			// "SHOW (SELECT ...)"
-			result += "(" + query->ToString() + ")";
+			return absl::StrCat("SHOW (", query->ToString(), ")");
 		}
-		return result;
+		return "SHOW ";
 	}
-	if (show_type == ShowType::SUMMARY) {
-		result += "SUMMARIZE ";
-	} else if (show_type == ShowType::SHOW_FROM) {
-		result += "SHOW TABLES FROM ";
-		string name = "";
-		if (!GetCatalogName().empty()) {
-			name += SQLIdentifier(GetCatalogName());
-			if (!GetSchemaName().empty()) {
-				name += ".";
-			}
-		}
-		name += SQLIdentifier(GetSchemaName());
-		result += name;
-	} else {
-		result += "DESCRIBE ";
-	}
-	if (query) {
-		result += "(";
-		result += query->ToString();
-		result += ")";
-	} else if (show_type == ShowType::SHOW_SPECIAL) {
-		// The special-form names are stored pre-quoted (e.g. "\"databases\"") so the binder can recognize them;
-		// emit them as-is so re-parsing yields the special form again
-		if (GetTableName() != "__show_tables_expanded") {
-			result += GetTableName().GetIdentifierName();
-		}
-	} else if (!GetTableName().empty()) {
-		result += qualified_name.ToString();
-	}
-	return result;
+	const bool show_from = show_type == ShowType::SHOW_FROM;
+	const bool has_catalog = show_from && !GetCatalogName().empty();
+	// The special-form names are stored pre-quoted (e.g. "\"databases\"") so the binder can recognize them;
+	// emit them as-is so re-parsing yields the special form again
+	const bool special = !query && show_type == ShowType::SHOW_SPECIAL;
+	const bool special_name = special && GetTableName() != "__show_tables_expanded";
+	const bool named = !query && !special && !GetTableName().empty();
+	return absl::StrCat(show_type == ShowType::SUMMARY ? "SUMMARIZE "
+	                    : show_from                    ? "SHOW TABLES FROM "
+	                                                   : "DESCRIBE ",
+	                    has_catalog ? SQLIdentifier::ToString(GetCatalogName()) : string(),
+	                    has_catalog && !GetSchemaName().empty() ? "." : "",
+	                    show_from ? SQLIdentifier::ToString(GetSchemaName()) : string(), query ? "(" : "",
+	                    query ? query->ToString() : string(), query ? ")" : "",
+	                    special_name ? GetTableName().GetIdentifierName() : std::string_view {},
+	                    named ? qualified_name.ToString() : string());
 }
 
 bool ShowRef::Equals(const TableRef &other_p) const {

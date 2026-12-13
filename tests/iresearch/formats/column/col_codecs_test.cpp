@@ -112,7 +112,7 @@ struct Rows2 {
   uint64_t operator[](size_t i) const noexcept { return p[i]; }
 };
 
-std::string Written(duckdb::CompressionType codec) {
+std::string_view Written(duckdb::CompressionType codec) {
   return duckdb::CompressionTypeToString(codec);
 }
 
@@ -907,9 +907,9 @@ TEST_F(ColCodecsTest, EveryCodecEveryShapeEveryLevel) {
           if (target != 0 && level != 0) {
             continue;
           }
-          SCOPED_TRACE(duckdb::CompressionTypeToString(arm.codec) + " level " +
-                       std::to_string(level) + " on " + name + " target " +
-                       std::to_string(target));
+          SCOPED_TRACE(absl::StrCat(duckdb::CompressionTypeToString(arm.codec),
+                                    " level ", level, " on ", name, " target ",
+                                    target));
           irs::ColCodecParams params{.compression_level = level};
           if (target != 0) {
             params.segment_target = target;

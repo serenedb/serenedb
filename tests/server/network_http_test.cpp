@@ -219,6 +219,36 @@ TEST(NetworkHttp, BodyEcho) {
   EXPECT_NE(chunked.find("\r\n\r\nhello world"), std::string::npos);
 }
 
+TEST(NetworkHttp, PipelinedBehindBodiesAndExpectations) {
+  network::HttpRouter router;
+  RegisterFixtures(router);
+  router.Add(network::HttpMethod::Post, "/echo",
+             std::make_unique<EchoHandler>());
+  HttpServerHarness harness{router};
+
+  const std::string responses = Roundtrip(
+    harness.server,
+    "POST /echo HTTP/1.1\r\nHost: t\r\nContent-Length: 3\r\n\r\nabc"
+    "POST /echo HTTP/1.1\r\nHost: t\r\nTransfer-Encoding: chunked\r\n\r\n"
+    "2\r\nde\r\n0\r\n\r\n"
+    "GET /ping HTTP/1.1\r\nHost: t\r\n\r\n"
+    "POST /echo HTTP/1.1\r\nHost: t\r\nContent-Length: 2\r\n"
+    "Expect: 100-continue\r\n\r\nfg"
+    "POST /echo HTTP/1.1\r\nHost: t\r\nContent-Length: 2\r\n"
+    "Expect: something\r\n\r\nhi"
+    "GET /ping HTTP/1.1\r\nHost: t\r\n\r\n");
+  size_t pos = 0;
+  for (const std::string_view expected :
+       {"HTTP/1.1 200", "\r\n\r\nabc", "HTTP/1.1 200", "\r\n\r\nde",
+        "HTTP/1.1 200", R"("status":"ok")", "HTTP/1.1 100 Continue",
+        "HTTP/1.1 200", "\r\n\r\nfg", "HTTP/1.1 417"}) {
+    pos = responses.find(expected, pos);
+    ASSERT_NE(pos, std::string::npos) << expected << " in " << responses;
+    pos += expected.size();
+  }
+  EXPECT_EQ(responses.find("HTTP/1.1", pos), std::string::npos) << responses;
+}
+
 TEST(NetworkHttp, ResponsesWithoutExtraHeaders) {
   network::HttpRouter router;
   RegisterFixtures(router);

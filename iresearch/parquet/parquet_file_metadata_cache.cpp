@@ -1,7 +1,6 @@
 #include "iresearch/parquet/parquet_file_metadata_cache.hpp"
 
 #include <memory>
-#include <unordered_map>
 #include <utility>
 
 #include "iresearch/common/enums/cache_validation_mode.hpp"

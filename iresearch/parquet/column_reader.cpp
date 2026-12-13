@@ -5,7 +5,6 @@
 
 #include <algorithm>
 #include <memory>
-#include <sstream>
 #include <stdexcept>
 #include <utility>
 
@@ -571,21 +570,16 @@ void ColumnReader::DecompressInternal(CompressionCodec::type codec, const_data_p
 	if (codec == CompressionCodec::UNCOMPRESSED) {
 		throw InternalException("Parquet data unexpectedly uncompressed");
 	}
-	auto codec_name = [codec]() {
-		duckdb::stringstream name;
-		name << codec;
-		return name.str();
-	};
 	BlockCodec block_codec;
 	if (!TryGetParquetBlockCodec(codec, block_codec)) { // LCOV_EXCL_START
 		throw InvalidInputException("Failed to read file \"%s\": Unsupported compression codec \"%s\". Supported "
 		                            "options are uncompressed, brotli, gzip, lz4_raw, snappy or zstd",
-		                            Reader().GetFileName(), codec_name());
+		                            Reader().GetFileName(), duckdb_parquet::to_string(codec));
 	} // LCOV_EXCL_STOP
 	string error;
 	if (!decompressor.TryDecompress(block_codec, src, src_size, dst, dst_size, error)) {
 		throw InvalidInputException("Failed to read file \"%s\": %s decompression failure: %s", Reader().GetFileName(),
-		                            codec_name(), error);
+		                            duckdb_parquet::to_string(codec), error);
 	}
 }
 

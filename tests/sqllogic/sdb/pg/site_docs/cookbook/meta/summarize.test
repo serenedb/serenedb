@@ -136,3 +136,15 @@ WHERE null_percentage > 0;
 ----
 column_name	null_percentage
 number	33.33
+
+# DOCS_TEST: example_008
+
+# DOCS_TEST_BODY
+
+query
+SELECT count(*) - count(name) AS name_nulls,
+       count(*) - count(number) AS number_nulls
+FROM tbl;
+----
+name_nulls	number_nulls
+0	1

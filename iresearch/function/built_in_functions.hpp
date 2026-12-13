@@ -22,8 +22,6 @@ public:
 	//! Initialize a catalog with all built-in functions
 	void Initialize();
 
-	Identifier SystemObjectName(std::string_view name) const;
-
 public:
 	void AddFunction(PragmaFunction function);
 	void AddFunction(const string &name, PragmaFunctionSet functions);

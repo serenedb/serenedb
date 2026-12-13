@@ -94,8 +94,6 @@ namespace {
 
 void ConfigureEngineDBConfig(duckdb::DBConfig& config,
                              const catalog::ServerDirectory& layout) {
-  duckdb::FunctionExpression::SetBuiltinPrefix({});
-  config.options.system_object_prefix = "sdb_";
   config.options.product_name = "SereneDB";
   config.options.product_version = SERENEDB_VERSION;
   config.options.product_source_id = build::Commit();

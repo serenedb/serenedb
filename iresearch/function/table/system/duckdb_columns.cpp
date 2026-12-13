@@ -449,7 +449,7 @@ static double DuckDBColumnsProgress(ClientContext &context, const FunctionData *
 }
 
 void DuckDBColumnsFun::RegisterFunction(BuiltinFunctions &set) {
-	TableFunction columns(set.SystemObjectName("columns"), {}, DuckDBColumnsFunction, DuckDBColumnsBind,
+	TableFunction columns(Identifier("sdb_columns"), {}, DuckDBColumnsFunction, DuckDBColumnsBind,
 	                      DuckDBColumnsInit);
 	columns.table_scan_progress = DuckDBColumnsProgress;
 	columns.pushdown_complex_filter = DuckDBSystemIncludeHiddenBindData::PushdownDatabaseFilters;

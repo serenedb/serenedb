@@ -1,7 +1,6 @@
 #include "iresearch/function/table/system_functions.hpp"
 
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/config.hpp"
 #include "iresearch/parser/parser.hpp"
 #include "iresearch/parser/parser_options.hpp"
 #include "iresearch/logging/log_manager.hpp"
@@ -105,13 +104,10 @@ unique_ptr<TableRef> DuckDBLogBindReplace(ClientContext &context, TableFunctionB
 
 	// We cannot scan ALL_LOGS but denormalized_table was requested: we need to inject the join between LOG_ENTRIES and
 	// LOG_CONTEXTS
-	auto &config = DBConfig::GetConfig(context);
-	auto sub_query_string =
-	    StringUtil::Format("SELECT l.context_id, scope, connection_id, transaction_id, query_id, thread_id, "
-	                       "timestamp, type, log_level, message"
-	                       " FROM (SELECT row_number() OVER () AS rowid, * FROM %s()) as l JOIN "
-	                       "%s() as c ON l.context_id=c.context_id order by timestamp, l.rowid;",
-	                       config.SystemObjectName("logs"), config.SystemObjectName("log_contexts"));
+	string sub_query_string = "SELECT l.context_id, scope, connection_id, transaction_id, query_id, thread_id, "
+	                          "timestamp, type, log_level, message"
+	                          " FROM (SELECT row_number() OVER () AS rowid, * FROM sdb_logs()) as l JOIN "
+	                          "sdb_log_contexts() as c ON l.context_id=c.context_id order by timestamp, l.rowid;";
 	Parser parser(context);
 	parser.ParseQuery(sub_query_string);
 	auto select_stmt = unique_ptr_cast<SQLStatement, SelectStatement>(std::move(parser.statements[0]));
@@ -120,7 +116,7 @@ unique_ptr<TableRef> DuckDBLogBindReplace(ClientContext &context, TableFunctionB
 }
 
 void DuckDBLogFun::RegisterFunction(BuiltinFunctions &set) {
-	TableFunction logs_fun(set.SystemObjectName("logs"), {}, DuckDBLogFunction, DuckDBLogBind, DuckDBLogInit);
+	TableFunction logs_fun(Identifier("sdb_logs"), {}, DuckDBLogFunction, DuckDBLogBind, DuckDBLogInit);
 	logs_fun.bind_replace = DuckDBLogBindReplace;
 	logs_fun.table_scan_progress = DuckDBLogProgress;
 	logs_fun.GetSignature().WithTypedKwargs(

@@ -73,15 +73,6 @@ unique_ptr<FunctionExpression> FunctionExpression::Builtin(const Identifier &fun
 	return result;
 }
 
-static string &BuiltinPrefix() {
-	static string prefix = "\"system\".main.";
-	return prefix;
-}
-
-void FunctionExpression::SetBuiltinPrefix(string prefix) {
-	BuiltinPrefix() = std::move(prefix);
-}
-
 string FunctionExpression::ToString() const {
 	if (is_operator) {
 		// built-in operator
@@ -99,7 +90,7 @@ string FunctionExpression::ToString() const {
 		}
 	}
 	// standard function call - render the full qualification, the schema path can be nested (e.g. s1.s2.s3.my_macro)
-	string result = builtin ? BuiltinPrefix() : qualified_name.QualificationToString();
+	string result = builtin ? string() : qualified_name.QualificationToString();
 	result += SQLIdentifier(qualified_name.Name());
 	result += "(";
 	if (distinct) {

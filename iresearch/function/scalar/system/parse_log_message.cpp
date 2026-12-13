@@ -81,10 +81,9 @@ void ParseLogMessageFunction(DataChunk &args, ExpressionState &state, Vector &re
 } // namespace
 
 void ParseLogMessageFun::RegisterFunction(BuiltinFunctions &set) {
-	auto name = "parse_" + set.SystemObjectName("log_message").GetIdentifierName();
 	auto fun = ScalarFunction({}, LogicalType::ANY, ParseLogMessageFunction, ParseLogMessageBind, nullptr, nullptr,
 	                          LogicalType(LogicalTypeId::INVALID));
-	fun.name = Identifier(name);
+	fun.name = Identifier("parse_sdb_log_message");
 	fun.GetSignature().AddParameter("type", LogicalType::VARCHAR).AddParameter("message", LogicalType::VARCHAR);
 	fun.SetErrorMode(FunctionErrors::CAN_THROW_RUNTIME_ERROR);
 
@@ -92,7 +91,7 @@ void ParseLogMessageFun::RegisterFunction(BuiltinFunctions &set) {
 	description.parameter_names = {"type", "message"};
 	description.parameter_types = {LogicalType::ANY, LogicalType::ANY};
 	description.description = "Parse the message into the expected logical type";
-	description.examples = {name + "('FileSystem', log_message)"};
+	description.examples = {"parse_sdb_log_message('FileSystem', log_message)"};
 	CreateScalarFunctionInfo info(std::move(fun));
 	info.descriptions.push_back(std::move(description));
 	set.AddFunction(std::move(info));

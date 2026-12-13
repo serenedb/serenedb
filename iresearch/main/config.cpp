@@ -412,10 +412,6 @@ bool DBConfig::IsInMemoryDatabase(const char *database_path) {
 	return false;
 }
 
-string DBConfig::SystemObjectName(std::string_view name) const {
-	return absl::StrCat(options.system_object_prefix, name);
-}
-
 CastFunctionSet &DBConfig::GetCastFunctions() {
 	return type_manager->GetCastFunctions();
 }

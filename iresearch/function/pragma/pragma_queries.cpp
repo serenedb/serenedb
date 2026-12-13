@@ -1,12 +1,10 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/function/pragma/pragma_functions.hpp"
-#include "iresearch/main/config.hpp"
 #include "iresearch/parser/keyword_helper.hpp"
 
 namespace duckdb {
 
 string PragmaShowTables(ClientContext &context, const string &database, const string &schema, optional_idx schema_oid) {
-	auto &config = DBConfig::GetConfig(context);
 	string where_clause = "";
 	vector<string> where_conditions;
 	if (schema_oid.IsValid()) {
@@ -30,12 +28,12 @@ string PragmaShowTables(ClientContext &context, const string &database, const st
 	with "tables" as
 	(
 		SELECT table_name as "name"
-		FROM )EOF" + config.SystemObjectName("tables") + R"EOF(
+		FROM sdb_tables
 		)EOF" + where_clause + R"EOF(
 	), "views" as
 	(
 		SELECT view_name as "name"
-		FROM )EOF" + config.SystemObjectName("views") + R"EOF(
+		FROM sdb_views
 		)EOF" + where_clause + R"EOF(
 	), db_objects as
 	(
@@ -56,8 +54,7 @@ static string PragmaShowTables(ClientContext &context, const FunctionParameters 
 }
 
 string PragmaShowTablesExpanded(ClientContext &context) {
-	auto &config = DBConfig::GetConfig(context);
-	return StringUtil::Format(R"(
+	return R"(
 	SELECT
 		t.database_name AS database,
 		t.schema_name AS schema,
@@ -65,8 +62,8 @@ string PragmaShowTablesExpanded(ClientContext &context) {
 		LIST(c.column_name order by c.column_index) AS column_names,
 		LIST(c.data_type order by c.column_index) AS column_types,
 		FIRST(t.temporary) AS temporary,
-	FROM %s t
-	JOIN %s c
+	FROM sdb_tables t
+	JOIN sdb_columns c
 	USING (table_oid)
 	GROUP BY database, schema, name
 
@@ -79,15 +76,13 @@ string PragmaShowTablesExpanded(ClientContext &context) {
 		LIST(c.column_name order by c.column_index) AS column_names,
 		LIST(c.data_type order by c.column_index) AS column_types,
 		FIRST(v.temporary) AS temporary,
-	FROM %s v
-	JOIN %s c
+	FROM sdb_views v
+	JOIN sdb_columns c
 	ON (v.view_oid=c.table_oid)
 	GROUP BY database, schema, name
 
 	ORDER BY database, schema, name
-	)",
-	                          config.SystemObjectName("tables"), config.SystemObjectName("columns"),
-	                          config.SystemObjectName("views"), config.SystemObjectName("columns"));
+	)";
 }
 
 static string PragmaShowTablesExpanded(ClientContext &context, const FunctionParameters &parameters) {
@@ -95,8 +90,7 @@ static string PragmaShowTablesExpanded(ClientContext &context, const FunctionPar
 }
 
 string PragmaShowDatabases(ClientContext &context) {
-	return StringUtil::Format("SELECT database_name FROM %s() WHERE NOT internal ORDER BY database_name;",
-	                          DBConfig::GetConfig(context).SystemObjectName("databases"));
+	return "SELECT database_name FROM sdb_databases() WHERE NOT internal ORDER BY database_name;";
 }
 
 static string PragmaShowDatabases(ClientContext &context, const FunctionParameters &parameters) {
@@ -104,17 +98,15 @@ static string PragmaShowDatabases(ClientContext &context, const FunctionParamete
 }
 
 string PragmaShowVariables(ClientContext &context) {
-	return StringUtil::Format("SELECT * FROM %s() ORDER BY name",
-	                          DBConfig::GetConfig(context).SystemObjectName("variables"));
+	return "SELECT * FROM sdb_variables() ORDER BY name";
 }
 
 static string PragmaFunctionsQuery(ClientContext &context, const FunctionParameters &parameters) {
-	return StringUtil::Format("SELECT function_name AS name, upper(function_type) AS type, parameter_types AS "
-	                          "parameters, varargs, return_type, has_side_effects AS side_effects"
-	                          " FROM %s()"
-	                          " WHERE function_type IN ('scalar', 'aggregate')"
-	                          " ORDER BY 1;",
-	                          DBConfig::GetConfig(context).SystemObjectName("functions"));
+	return "SELECT function_name AS name, upper(function_type) AS type, parameter_types AS "
+	       "parameters, varargs, return_type, has_side_effects AS side_effects"
+	       " FROM sdb_functions()"
+	       " WHERE function_type IN ('scalar', 'aggregate')"
+	       " ORDER BY 1;";
 }
 
 static string PragmaVersion(ClientContext &context, const FunctionParameters &parameters) {

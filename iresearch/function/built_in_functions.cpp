@@ -9,7 +9,6 @@
 #include "iresearch/parser/parsed_data/create_scalar_function_info.hpp"
 #include "iresearch/parser/parsed_data/create_table_function_info.hpp"
 #include "iresearch/parser/parsed_data/create_window_function_info.hpp"
-#include "iresearch/main/config.hpp"
 #include "iresearch/function/function_binder.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 
@@ -20,10 +19,6 @@ BuiltinFunctions::BuiltinFunctions(CatalogTransaction transaction, Catalog &cata
 }
 
 BuiltinFunctions::~BuiltinFunctions() {
-}
-
-Identifier BuiltinFunctions::SystemObjectName(std::string_view name) const {
-	return Identifier(DBConfig::GetConfig(catalog.GetDatabase()).SystemObjectName(name));
 }
 
 static void AsBuiltin(Catalog &catalog, CreateInfo &info) {

@@ -696,13 +696,10 @@ void RegisterAutocompleteExtension(ExtensionLoader &loader) {
 	loader.RegisterFunction(tokenize_fun);
 
 	const auto map_config_type = LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR);
-	auto &config = DBConfig::GetConfig(loader.GetDatabaseInstance());
-	ScalarFunctionSet format_sql_set(Identifier(config.SystemObjectName("format_sql")));
-	// duckdb_format_sql(sql)
+	ScalarFunctionSet format_sql_set(Identifier("sdb_format_sql"));
 	ScalarFunction format_sql_unary({}, LogicalType::VARCHAR, FormatSQLExecute, FormatSQLBind);
 	format_sql_unary.GetSignature().AddParameter("sql", LogicalType::VARCHAR);
 	format_sql_set.AddFunction(format_sql_unary);
-	// duckdb_format_sql(sql, config => MAP {'indent_size':'4', 'inline_threshold':'60'})
 	ScalarFunction format_sql_binary({}, LogicalType::VARCHAR, FormatSQLExecute, FormatSQLBind);
 	format_sql_binary.GetSignature().AddParameter("sql", LogicalType::VARCHAR).AddParameter("config", map_config_type);
 	format_sql_set.AddFunction(format_sql_binary);

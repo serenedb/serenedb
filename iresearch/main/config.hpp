@@ -115,7 +115,6 @@ struct DBConfigOptions {
 	//! Initialize the database with the standard set of DuckDB functions
 	//! You should probably not touch this unless you know what you are doing
 	bool initialize_default_database = true;
-	string system_object_prefix = "duckdb_";
 	string product_name = "DuckDB";
 	string product_version;
 	string product_source_id;
@@ -213,7 +212,6 @@ public:
 	DUCKDB_API static idx_t GetAliasCount();
 	DUCKDB_API static vector<Identifier> GetOptionNames();
 	DUCKDB_API static bool IsInMemoryDatabase(const char *database_path);
-	DUCKDB_API string SystemObjectName(std::string_view name) const;
 
 	DUCKDB_API void AddExtensionOption(const Identifier &name, string description, LogicalType parameter,
 	                                   const Value &default_value = Value(), set_option_callback_t function = nullptr,

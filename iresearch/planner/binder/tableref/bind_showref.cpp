@@ -233,17 +233,15 @@ BoundStatement Binder::BindDescribeTable(ShowRef &ref) {
 	if (lname == "\"databases\"") {
 		sql = PragmaShowDatabases(context);
 	} else if (lname == "\"schemas\"") {
-		auto &config = DBConfig::GetConfig(context);
-		sql = StringUtil::Format("SELECT "
-		                         " schema.database_name, "
-		                         " schema.schema_name, "
-		                         " coalesce((select current_schema() = schema.schema_name) "
-		                         "  and (select current_database() = schema.database_name), false) \"current\" "
-		                         "FROM %s() schema "
-		                         "JOIN %s dbs USING (database_oid) "
-		                         "WHERE dbs.internal = false "
-		                         "ORDER BY all;",
-		                         config.SystemObjectName("schemas"), config.SystemObjectName("databases"));
+		sql = "SELECT "
+		      " schema.database_name, "
+		      " schema.schema_name, "
+		      " coalesce((select current_schema() = schema.schema_name) "
+		      "  and (select current_database() = schema.database_name), false) \"current\" "
+		      "FROM sdb_schemas() schema "
+		      "JOIN sdb_databases dbs USING (database_oid) "
+		      "WHERE dbs.internal = false "
+		      "ORDER BY all;";
 	} else if (lname == "\"tables\"") {
 		sql = PragmaShowTables(context);
 	} else if (ref.show_type == ShowType::SHOW_FROM) {

@@ -221,31 +221,17 @@ static const DefaultMacro internal_macros[] = {
     {DEFAULT_SCHEMA, "md5_number_upper", "(param) AS ((md5_number(param)::bit::varchar)[65:])::bit::uint64"},
     {DEFAULT_SCHEMA, "md5_number_lower", "(param) AS ((md5_number(param)::bit::varchar)[:64])::bit::uint64"},
 
+    {"pg_catalog", "pg_get_viewdef", "(oid) AS (select sql from sdb_views() v where v.view_oid=oid)"},
+    {"pg_catalog", "pg_get_constraintdef",
+     "(constraint_oid) AS (select constraint_text from sdb_constraints() d_constraint where "
+     "d_constraint.table_oid=constraint_oid//1000000 and d_constraint.constraint_index=constraint_oid%1000000), "
+     "(constraint_oid, pretty_bool) AS pg_get_constraintdef(constraint_oid)"},
+    {"pg_catalog", "format_type",
+     "(type_oid, typemod) AS (select format_pg_type(logical_type, type_name) from sdb_types() t where "
+     "t.type_oid=format_type.type_oid) || case when typemod>0 then concat('(', typemod//1000, ',', typemod%1000, "
+     "')') else '' end"},
+
     {nullptr, nullptr, nullptr}};
-
-struct DefaultSystemMacro {
-	DefaultMacro macro;
-	const char *references[2];
-};
-
-static const DefaultSystemMacro system_macros[] = {
-    {{"pg_catalog", "pg_get_viewdef", "(oid) AS (select sql from %s() v where v.view_oid=oid)"}, {"views"}},
-    {{"pg_catalog", "pg_get_constraintdef",
-      "(constraint_oid) AS (select constraint_text from %s() d_constraint where "
-      "d_constraint.table_oid=constraint_oid//1000000 and d_constraint.constraint_index=constraint_oid%%1000000), "
-      "(constraint_oid, pretty_bool) AS pg_get_constraintdef(constraint_oid)"},
-     {"constraints"}},
-    {{"pg_catalog", "format_type",
-      "(type_oid, typemod) AS (select format_pg_type(logical_type, type_name) from %s() t where "
-      "t.type_oid=format_type.type_oid) || case when typemod>0 then concat('(', typemod//1000, ',', typemod%%1000, "
-      "')') else '' end"},
-     {"types"}},
-    {{nullptr, nullptr, nullptr}, {}}};
-
-struct DefaultMacroEntry {
-	const DefaultMacro *macro;
-	const char *const *references;
-};
 
 static void MarkBuiltinCalls(ParsedExpression &expr) {
 	if (expr.GetExpressionClass() == ExpressionClass::FUNCTION) {
@@ -296,16 +282,12 @@ unique_ptr<CreateFunctionInfo> DefaultFunctionGenerator::GetDefaultFunction(cons
                                                                            const Identifier &input_name) const {
 	// (schema, name) -> macro, built once over the static macro literals: no per-call linear scan.
 	using key_t = std::pair<std::string_view, std::string_view>;
-	static const absl::flat_hash_map<key_t, DefaultMacroEntry, CaseInsensitivePairHash, CaseInsensitivePairEquality>
+	static const absl::flat_hash_map<key_t, const DefaultMacro *, CaseInsensitivePairHash, CaseInsensitivePairEquality>
 	    macro_index = [] {
-		    absl::flat_hash_map<key_t, DefaultMacroEntry, CaseInsensitivePairHash, CaseInsensitivePairEquality> m;
+		    absl::flat_hash_map<key_t, const DefaultMacro *, CaseInsensitivePairHash, CaseInsensitivePairEquality> m;
 		    for (idx_t index = 0; internal_macros[index].name != nullptr; index++) {
 			    auto &macro = internal_macros[index];
-			    m.emplace(key_t(macro.schema, macro.name), DefaultMacroEntry {&macro, nullptr});
-		    }
-		    for (idx_t index = 0; system_macros[index].macro.name != nullptr; index++) {
-			    auto &macro = system_macros[index].macro;
-			    m.emplace(key_t(macro.schema, macro.name), DefaultMacroEntry {&macro, system_macros[index].references});
+			    m.emplace(key_t(macro.schema, macro.name), &macro);
 		    }
 		    return m;
 	    }();
@@ -313,14 +295,7 @@ unique_ptr<CreateFunctionInfo> DefaultFunctionGenerator::GetDefaultFunction(cons
 	if (it == macro_index.end()) {
 		return nullptr;
 	}
-	auto &entry = it->second;
-	if (!entry.references) {
-		return CreateInternalMacroInfo(*entry.macro);
-	}
-	auto definition = SystemObjectSQL(entry.macro->macro_definition, entry.references);
-	auto macro = *entry.macro;
-	macro.macro_definition = definition.c_str();
-	return CreateInternalMacroInfo(macro);
+	return CreateInternalMacroInfo(*it->second);
 }
 
 DefaultFunctionGenerator::DefaultFunctionGenerator(Catalog &catalog, SchemaCatalogEntry &schema)
@@ -351,9 +326,6 @@ vector<Identifier> DefaultFunctionGenerator::GetDefaultEntries() {
 	};
 	for (idx_t index = 0; internal_macros[index].name != nullptr; index++) {
 		add_entry(internal_macros[index]);
-	}
-	for (idx_t index = 0; system_macros[index].macro.name != nullptr; index++) {
-		add_entry(system_macros[index].macro);
 	}
 	return result;
 }

@@ -69,7 +69,7 @@ static unique_ptr<TableRef> DuckDBLogContextsBindReplace(ClientContext &context,
 }
 
 void DuckDBLogContextFun::RegisterFunction(BuiltinFunctions &set) {
-	auto fun = TableFunction(set.SystemObjectName("log_contexts"), {}, DuckDBLogContextFunction, DuckDBLogContextBind,
+	auto fun = TableFunction(Identifier("sdb_log_contexts"), {}, DuckDBLogContextFunction, DuckDBLogContextBind,
 	                         DuckDBLogContextInit);
 	fun.bind_replace = DuckDBLogContextsBindReplace;
 	fun.required_capability = RoleCapability::Superuser;

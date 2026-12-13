@@ -2247,9 +2247,7 @@ bool ShellState::DisplaySchemas(const vector<string> &args) {
 	// by default the stored SQL is pretty-printed through the SQL formatter function
 	// (unless --no-indent/--no-format was passed)
 	if (bFormat) {
-		sSelect += StringUtil::Format("SELECT %s(sql) FROM %s WHERE ",
-		                              duckdb::DBConfig::GetConfig(*conn->context).SystemObjectName("format_sql"),
-		                              SchemaObjectsSQL());
+		sSelect += StringUtil::Format("SELECT sdb_format_sql(sql) FROM %s WHERE ", SchemaObjectsSQL());
 	} else {
 		sSelect += StringUtil::Format("SELECT sql FROM %s WHERE ", SchemaObjectsSQL());
 	}
@@ -2335,23 +2333,21 @@ MetadataResult ShellState::DisplayTables(const vector<string> &args) {
 		schema_filter_str = StringUtil::Format(" AND columns.schema_name ILIKE %s", SQLString(schema_filter));
 	}
 	auto &con = *conn;
-	auto &config = duckdb::DBConfig::GetConfig(*con.context);
 	auto query = StringUtil::Format(R"(
 SELECT columns.database_name, columns.schema_name, columns.table_name, list(
 	struct_pack(column_name, data_type, is_primary_key := c.column_index IS NOT NULL) order by column_index),
 	t.estimated_size AS estimated_size, t.table_oid AS table_oid
-FROM %s() columns
-LEFT JOIN %s() t USING (table_oid)
+FROM sdb_columns() columns
+LEFT JOIN sdb_tables() t USING (table_oid)
 LEFT JOIN (
 	SELECT table_oid, UNNEST(constraint_column_indexes)+1 column_index
-	FROM %s()
+	FROM sdb_constraints()
 	WHERE constraint_type='PRIMARY KEY') c
 USING (table_oid, column_index)
 WHERE NOT columns.internal%s%s
 GROUP BY ALL;
 )",
-	                                config.SystemObjectName("columns"), config.SystemObjectName("tables"),
-	                                config.SystemObjectName("constraints"), schema_filter_str, name_filter);
+	                                schema_filter_str, name_filter);
 
 	auto query_result = con.Query(query);
 	if (query_result->HasError()) {
@@ -2430,14 +2426,12 @@ MetadataResult ShellState::DisplayManual(const vector<string> &args) {
 	// each part is used directly as a case-insensitive LIKE pattern: a plain word matches exactly,
 	// while wildcards ("%abs") are honored. A pattern may resolve to several distinct functions - each
 	// is rendered as its own manual entry
-	auto functions = duckdb::DBConfig::GetConfig(*con.context).SystemObjectName("functions");
-	auto prepared = con.Prepare(StringUtil::Format(R"(
+	auto prepared = con.Prepare(R"(
 SELECT function_name, function_type, return_type, parameters, parameter_types, varargs, description, examples,
        database_name, schema_name
-FROM %s()
+FROM sdb_functions()
 WHERE database_name ILIKE ? AND schema_name ILIKE ? AND function_name ILIKE ?
-ORDER BY function_name, function_type, database_name, schema_name, length(parameter_types), parameter_types)",
-	                                               functions));
+ORDER BY function_name, function_type, database_name, schema_name, length(parameter_types), parameter_types)");
 	if (prepared->HasError()) {
 		PrintDatabaseError(prepared->GetError());
 		return MetadataResult::FAIL;
@@ -2468,17 +2462,16 @@ ORDER BY function_name, function_type, database_name, schema_name, length(parame
 		PrintF(PrintOutput::STDERR, "No function matches '%s'\n", args[1]);
 		// suggest similarly-named functions within the same qualifiers (typo tolerance) via
 		// Jaro-Winkler similarity
-		auto suggest_prepared = con.Prepare(StringUtil::Format(R"(
+		auto suggest_prepared = con.Prepare(R"(
 SELECT name FROM (
   SELECT min(function_name) AS name, max(jaro_winkler_similarity(lower(function_name), lower(?))) AS score
-  FROM %s()
+  FROM sdb_functions()
   WHERE database_name ILIKE ? AND schema_name ILIKE ?
   GROUP BY lower(function_name)
 )
 WHERE score >= 0.7
 ORDER BY score DESC, name
-LIMIT 5)",
-		                                                       functions));
+LIMIT 5)");
 		if (!suggest_prepared->HasError()) {
 			auto suggest_result =
 			    suggest_prepared->Execute(name_pattern.c_str(), database_pattern.c_str(), schema_pattern.c_str());
@@ -2582,12 +2575,11 @@ MetadataResult ShellState::DisplayEntries(const vector<string> &args, char type)
 			schema_filter_str = "\n  WHERE schema_name LIKE ?1";
 			name_filter = "WHERE ao.name LIKE ?2";
 		}
-		auto &config = duckdb::DBConfig::GetConfig(*conn->context);
 		s = StringUtil::Format(R"(
 WITH all_objects AS (
-  SELECT schema_name, table_name as name FROM %s%s
+  SELECT schema_name, table_name as name FROM sdb_tables%s
   UNION ALL
-  SELECT schema_name, view_name as name FROM %s%s
+  SELECT schema_name, view_name as name FROM sdb_views%s
 ),
 name_counts AS (
   SELECT name, COUNT(*) as count FROM all_objects
@@ -2605,8 +2597,7 @@ disambiguated AS (
 )
 SELECT DISTINCT display_name FROM disambiguated ORDER BY display_name
 )",
-		                       config.SystemObjectName("tables"), schema_filter_str, config.SystemObjectName("views"),
-		                       schema_filter_str, name_filter);
+		                       schema_filter_str, schema_filter_str, name_filter);
 	} else {
 		s = StringUtil::Format("SELECT name FROM %s WHERE type='index' AND tbl_name LIKE ?1", SchemaObjectsSQL());
 	}
@@ -2688,21 +2679,18 @@ SuccessState ShellState::ChangeDirectory(const string &path) {
 }
 
 string ShellState::SchemaObjectsSQL() const {
-	auto &config = duckdb::DBConfig::GetConfig(*conn->context);
-	return StringUtil::Format(
-	    "(SELECT 'table' AS type, schema_name AS sname, table_name AS name, table_name AS tbl_name, sql FROM %s "
-	    "UNION ALL SELECT 'view', schema_name, view_name, view_name, sql FROM %s "
-	    "UNION ALL SELECT 'index', schema_name, index_name, table_name, sql FROM %s) schema_objects",
-	    config.SystemObjectName("tables"), config.SystemObjectName("views"), config.SystemObjectName("indexes"));
+	return "(SELECT 'table' AS type, schema_name AS sname, table_name AS name, table_name AS tbl_name, sql "
+	       "FROM sdb_tables "
+	       "UNION ALL SELECT 'view', schema_name, view_name, view_name, sql FROM sdb_views "
+	       "UNION ALL SELECT 'index', schema_name, index_name, table_name, sql FROM sdb_indexes) schema_objects";
 }
 
 SuccessState ShellState::ShowDatabases() {
 	OpenDB();
 
 	auto &con = *conn;
-	auto query_result = con.Query(StringUtil::Format(
-	    "SELECT database_name, path FROM %s() WHERE NOT internal ORDER BY database_oid",
-	    duckdb::DBConfig::GetConfig(*conn->context).SystemObjectName("databases")));
+	auto query_result =
+	    con.Query("SELECT database_name, path FROM sdb_databases() WHERE NOT internal ORDER BY database_oid");
 	if (query_result->HasError()) {
 		PrintDatabaseError(query_result->GetError());
 		return SuccessState::FAILURE;
@@ -3518,9 +3506,7 @@ MetadataResult ShellState::FormatSQL(string &sql) {
 		return MetadataResult::SUCCESS;
 	}
 	// Format through the SQL formatter function using a prepared statement.
-	auto result = conn->Query(
-	    StringUtil::Format("SELECT %s($1)", duckdb::DBConfig::GetConfig(*conn->context).SystemObjectName("format_sql")),
-	    duckdb::Value(sql));
+	auto result = conn->Query("SELECT sdb_format_sql($1)", duckdb::Value(sql));
 	if (result->HasError()) {
 		PrintF(PrintOutput::STDERR, "%s: %s\n", program_name, result->GetError().c_str());
 		return MetadataResult::FAIL;
@@ -3631,8 +3617,7 @@ static char *linenoise_format(const char *zLine) {
 		return nullptr;
 	}
 	try {
-		auto prepared = state.conn->Prepare(StringUtil::Format(
-		    "SELECT %s($1)", duckdb::DBConfig::GetConfig(*state.conn->context).SystemObjectName("format_sql")));
+		auto prepared = state.conn->Prepare("SELECT sdb_format_sql($1)");
 		if (prepared->HasError()) {
 			return nullptr;
 		}
@@ -3899,8 +3884,7 @@ void ShellState::PrintAgentHelp(PrintOutput output, bool startup) {
 	       rows, bytes, cell, (size_t)ESTIMATE_MIN_ROWS);
 	PrintF(output,
 	       "tips: SET max_execution_time=<ms> bounds a query; DESCRIBE <query> gives the result columns "
-	       "without running it; SUMMARIZE <table>; .tables; %s() has descriptions and examples\n",
-	       duckdb::DBConfig::GetConfig(*conn->context).SystemObjectName("functions"));
+	       "without running it; SUMMARIZE <table>; .tables; sdb_functions() has descriptions and examples\n");
 	PrintF(output,
 	       "switches: -agent / -no-agent force the mode, and so does %s=1 / 0 in the environment "
 	       "(the flags win); an output mode flag (-csv, -json, ...) leaves it off; .startup_text none in "

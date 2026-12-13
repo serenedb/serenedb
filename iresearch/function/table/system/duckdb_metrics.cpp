@@ -59,7 +59,7 @@ void DuckDBMetricsFunction(ClientContext &context, TableFunctionInput &data_p, D
 }
 
 void DuckDBMetricsFun::RegisterFunction(BuiltinFunctions &set) {
-	set.AddFunction(TableFunction(set.SystemObjectName("available_metrics"), {}, DuckDBMetricsFunction,
+	set.AddFunction(TableFunction(Identifier("sdb_available_metrics"), {}, DuckDBMetricsFunction,
 	                              DuckDBMetricsBind, DuckDBMetricsInit));
 }
 

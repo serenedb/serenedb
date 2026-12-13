@@ -245,8 +245,7 @@ protected:
 		auto &context = *state.conn->context;
 		try {
 			duckdb::Connection con(*context.db);
-			auto prepared = con.Prepare(duckdb::StringUtil::Format(
-			    "SELECT %s($1)", duckdb::DBConfig::GetConfig(context).SystemObjectName("format_sql")));
+			auto prepared = con.Prepare("SELECT sdb_format_sql($1)");
 			if (!prepared || prepared->HasError()) {
 				return sql;
 			}

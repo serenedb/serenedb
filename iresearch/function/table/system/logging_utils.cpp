@@ -179,8 +179,8 @@ void EnableLoggingFun::RegisterFunction(BuiltinFunctions &set) {
 	disable_fun.required_capability = RoleCapability::Superuser;
 	set.AddFunction(disable_fun);
 
-	auto truncate_fun = TableFunction(Identifier("truncate_" + set.SystemObjectName("logs").GetIdentifierName()), {},
-	                                  TruncateLogs, BindTruncateLogs, nullptr, nullptr);
+	auto truncate_fun =
+	    TableFunction(Identifier("truncate_sdb_logs"), {}, TruncateLogs, BindTruncateLogs, nullptr, nullptr);
 	truncate_fun.required_capability = RoleCapability::Superuser;
 	set.AddFunction(truncate_fun);
 }

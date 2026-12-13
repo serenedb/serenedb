@@ -6,83 +6,59 @@
 #include "iresearch/catalog/catalog_entry/view_catalog_entry.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/case_insensitive_map.hpp"
-#include "iresearch/common/mutex.hpp"
-#include "iresearch/common/unordered_map.hpp"
-#include "iresearch/main/config.hpp"
-
-#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
 struct DefaultView {
 	const char *schema;
 	const char *name;
-	bool system_object;
 	const char *sql;
-	const char *references[8];
 };
 
 static const DefaultView internal_views[] = {
-    {DEFAULT_SCHEMA, "constraints", true, "SELECT * FROM %s()", {"constraints"}},
-    {DEFAULT_SCHEMA, "columns", true, "SELECT * FROM %s() WHERE NOT internal", {"columns"}},
-    {DEFAULT_SCHEMA, "databases", true, "SELECT * FROM %s() WHERE NOT internal", {"databases"}},
-    {DEFAULT_SCHEMA, "indexes", true, "SELECT * FROM %s()", {"indexes"}},
-    {DEFAULT_SCHEMA, "schemas", true, "SELECT * FROM %s() WHERE NOT internal", {"schemas"}},
-    {DEFAULT_SCHEMA, "tables", true, "SELECT * FROM %s() WHERE NOT internal", {"tables"}},
-    {DEFAULT_SCHEMA, "types", true, "SELECT * FROM %s()", {"types"}},
-    {DEFAULT_SCHEMA, "views", true, "SELECT * FROM %s() WHERE NOT internal", {"views"}},
-    {DEFAULT_SCHEMA, "logs", true, "SELECT * FROM %s(denormalized_table=true)", {"logs"}},
-    {nullptr, nullptr, false, nullptr, {}}};
-
-struct DefaultViewNames {
-	using ViewKey = std::pair<std::string_view, std::string_view>;
-
-	vector<string> names;
-	absl::flat_hash_map<ViewKey, idx_t, CaseInsensitivePairHash, CaseInsensitivePairEquality> views;
-};
+    {DEFAULT_SCHEMA, "sdb_constraints", "SELECT * FROM sdb_constraints()"},
+    {DEFAULT_SCHEMA, "sdb_columns", "SELECT * FROM sdb_columns() WHERE NOT internal"},
+    {DEFAULT_SCHEMA, "sdb_databases", "SELECT * FROM sdb_databases() WHERE NOT internal"},
+    {DEFAULT_SCHEMA, "sdb_indexes", "SELECT * FROM sdb_indexes()"},
+    {DEFAULT_SCHEMA, "sdb_schemas", "SELECT * FROM sdb_schemas() WHERE NOT internal"},
+    {DEFAULT_SCHEMA, "sdb_tables", "SELECT * FROM sdb_tables() WHERE NOT internal"},
+    {DEFAULT_SCHEMA, "sdb_types", "SELECT * FROM sdb_types()"},
+    {DEFAULT_SCHEMA, "sdb_views", "SELECT * FROM sdb_views() WHERE NOT internal"},
+    {DEFAULT_SCHEMA, "sdb_logs", "SELECT * FROM sdb_logs(denormalized_table=true)"},
+    {nullptr, nullptr, nullptr}};
 
 namespace {
 
-struct DefaultViewNameTables {
-	mutex lock;
-	unordered_map<string, unique_ptr<DefaultViewNames>> by_prefix;
-};
+using ViewKey = std::pair<std::string_view, std::string_view>;
 
-const DefaultViewNames &ViewNamesFor(const string &prefix) {
-	static auto &tables = *new DefaultViewNameTables();
-	lock_guard<mutex> guard(tables.lock);
-	auto &table = tables.by_prefix[prefix];
-	if (!table) {
-		table = make_uniq<DefaultViewNames>();
+const absl::flat_hash_map<ViewKey, idx_t, CaseInsensitivePairHash, CaseInsensitivePairEquality> &InternalViewIndex() {
+	static const auto views = [] {
+		absl::flat_hash_map<ViewKey, idx_t, CaseInsensitivePairHash, CaseInsensitivePairEquality> result;
 		for (idx_t index = 0; internal_views[index].name != nullptr; index++) {
-			auto &view = internal_views[index];
-			table->names.push_back(view.system_object ? absl::StrCat(prefix, view.name) : string(view.name));
+			result.emplace(ViewKey(internal_views[index].schema, internal_views[index].name), index);
 		}
-		for (idx_t index = 0; index < table->names.size(); index++) {
-			table->views.emplace(DefaultViewNames::ViewKey(internal_views[index].schema, table->names[index]), index);
-		}
-	}
-	return *table;
+		return result;
+	}();
+	return views;
 }
 
 } // namespace
 
 DefaultViewGenerator::DefaultViewGenerator(Catalog &catalog, SchemaCatalogEntry &schema)
-    : DefaultGenerator(catalog), schema(schema),
-      view_names(ViewNamesFor(DBConfig::GetConfig(catalog.GetDatabase()).options.system_object_prefix)) {
+    : DefaultGenerator(catalog), schema(schema) {
 }
 
 unique_ptr<CreateViewInfo> DefaultViewGenerator::GetDefaultView(const Identifier &input_schema,
                                                                 const Identifier &input_name) const {
-	auto &views = view_names.views;
-	auto it = views.find(DefaultViewNames::ViewKey(input_schema.GetIdentifierName(), input_name.GetIdentifierName()));
+	auto &views = InternalViewIndex();
+	auto it = views.find(ViewKey(input_schema.GetIdentifierName(), input_name.GetIdentifierName()));
 	if (it == views.end()) {
 		return nullptr;
 	}
 	auto &view = internal_views[it->second];
 	auto result = make_uniq<CreateViewInfo>();
 	result->SetQualifiedName(QualifiedName({input_schema}, input_name));
-	result->sql = SystemObjectSQL(view.sql, view.references);
+	result->sql = view.sql;
 	result->temporary = true;
 	result->internal = true;
 	auto parser = Parser::GetBuiltinParser();
@@ -110,9 +86,9 @@ unique_ptr<CatalogEntry> DefaultViewGenerator::CreateDefaultEntry(ClientContext 
 
 vector<Identifier> DefaultViewGenerator::GetDefaultEntries() {
 	vector<Identifier> result;
-	for (idx_t index = 0; index < view_names.names.size(); index++) {
+	for (idx_t index = 0; internal_views[index].name != nullptr; index++) {
 		if (ServesViewsOf(internal_views[index].schema)) {
-			result.emplace_back(view_names.names[index]);
+			result.emplace_back(internal_views[index].name);
 		}
 	}
 	return result;

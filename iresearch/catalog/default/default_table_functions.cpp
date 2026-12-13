@@ -6,12 +6,6 @@
 #include "iresearch/parser/parsed_data/create_macro_info.hpp"
 #include "iresearch/function/table_macro_function.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/config.hpp"
-#include "iresearch/main/database.hpp"
-#include "iresearch/common/mutex.hpp"
-#include "iresearch/common/unordered_map.hpp"
-
-#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
@@ -74,23 +68,14 @@ SELECT
    bar(count, 0, max(count) over ()) AS bar
 FROM histogram_values(source, col_name, bin_count := bin_count, technique := technique);
 )"},
-	{nullptr, nullptr, {nullptr}, {{nullptr, nullptr}}, nullptr}
-	};
-
-struct DefaultSystemTableMacro {
-	DefaultTableMacro macro;
-	const char *references[3];
-};
-
-static const DefaultSystemTableMacro system_table_macros[] = {
-	{{DEFAULT_SCHEMA, "logs_parsed", {"log_type"}, {}, R"(
-SELECT * EXCLUDE (message), UNNEST(parse_%s(log_type, message))
-FROM %s(denormalized_table=1)
+	{DEFAULT_SCHEMA, "sdb_logs_parsed", {"log_type", nullptr}, {{nullptr, nullptr}}, R"(
+SELECT * EXCLUDE (message), UNNEST(parse_sdb_log_message(log_type, message))
+FROM sdb_logs(denormalized_table=1)
 WHERE type ILIKE log_type
-)"}, {"log_message", "logs"}},
-	{{DEFAULT_SCHEMA, "profiling_settings", {}, {}, R"(
+)"},
+	{DEFAULT_SCHEMA, "sdb_profiling_settings", {nullptr}, {{nullptr, nullptr}}, R"(
 SELECT * EXCLUDE(input_type, scope, aliases, typed_value)
-  FROM %s(deprecated := false)
+  FROM sdb_settings(deprecated := false)
   WHERE name IN (
       'enable_profiling',
       'profiling_coverage',
@@ -98,36 +83,13 @@ SELECT * EXCLUDE(input_type, scope, aliases, typed_value)
       'profiling_mode',
       'tracked_metrics'
   );
-)"}, {"settings"}},
-	{{nullptr, nullptr, {nullptr}, {{nullptr, nullptr}}, nullptr}, {}}
+)"},
+	{nullptr, nullptr, {nullptr}, {{nullptr, nullptr}}, nullptr}
 	};
 // clang-format on
 
-namespace {
-
-struct SystemTableMacroNames {
-	mutex lock;
-	unordered_map<string, unique_ptr<vector<string>>> by_prefix;
-};
-
-const vector<string> &SystemTableMacroNamesFor(const string &prefix) {
-	static auto &tables = *new SystemTableMacroNames();
-	lock_guard<mutex> guard(tables.lock);
-	auto &names = tables.by_prefix[prefix];
-	if (!names) {
-		names = make_uniq<vector<string>>();
-		for (idx_t index = 0; system_table_macros[index].macro.name != nullptr; index++) {
-			names->push_back(absl::StrCat(prefix, system_table_macros[index].macro.name));
-		}
-	}
-	return *names;
-}
-
-} // namespace
-
 DefaultTableFunctionGenerator::DefaultTableFunctionGenerator(Catalog &catalog, SchemaCatalogEntry &schema)
-    : DefaultGenerator(catalog), schema(schema),
-      system_names(SystemTableMacroNamesFor(DBConfig::GetConfig(catalog.GetDatabase()).options.system_object_prefix)) {
+    : DefaultGenerator(catalog), schema(schema) {
 }
 
 unique_ptr<CreateMacroInfo>
@@ -187,17 +149,6 @@ unique_ptr<CatalogEntry> DefaultTableFunctionGenerator::CreateDefaultEntry(Clien
 	if (macro) {
 		return CreateTableMacroEntry(catalog, schema, *macro);
 	}
-	for (idx_t index = 0; index < system_names.size(); index++) {
-		auto &system_macro = system_table_macros[index];
-		if (entry_name != system_names[index] || !ServesDefaults(schema.name, system_macro.macro.schema)) {
-			continue;
-		}
-		auto sql = SystemObjectSQL(system_macro.macro.macro, system_macro.references);
-		auto definition = system_macro.macro;
-		definition.name = system_names[index].c_str();
-		definition.macro = sql.c_str();
-		return CreateTableMacroEntry(catalog, schema, definition);
-	}
 	return nullptr;
 }
 
@@ -209,11 +160,6 @@ vector<Identifier> DefaultTableFunctionGenerator::GetDefaultEntries() {
 		}
 		if (ServesDefaults(schema.name, internal_table_macros[index].schema)) {
 			result.emplace_back(internal_table_macros[index].name);
-		}
-	}
-	for (idx_t index = 0; index < system_names.size(); index++) {
-		if (ServesDefaults(schema.name, system_table_macros[index].macro.schema)) {
-			result.emplace_back(system_names[index]);
 		}
 	}
 	return result;

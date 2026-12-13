@@ -324,6 +324,28 @@ a	1
 b	2
 
 statement ok
+CREATE TABLE t8json (k JSON PRIMARY KEY, n INTEGER);
+
+statement ok
+INSERT INTO t8json VALUES ('"b"', 0), ('"B"', 1);
+
+query
+INSERT INTO t8json SELECT '"B"', 5 ON CONFLICT DO UPDATE SET n = excluded.n RETURNING k, n;
+----
+"B"	5
+
+statement ok
+INSERT INTO t8json SELECT '"a"', 6 UNION ALL SELECT '"A"', 7 ON CONFLICT DO NOTHING;
+
+query
+SELECT k, n FROM t8json ORDER BY k::VARCHAR::BLOB
+----
+"A"	7
+"B"	5
+"a"	6
+"b"	0
+
+statement ok
 RESET SESSION default_collation;
 
 statement ok

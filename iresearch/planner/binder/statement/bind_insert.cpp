@@ -541,7 +541,7 @@ static unique_ptr<ParsedExpression> ProposedValue(const ColumnDefinition &column
 		return value;
 	}
 	value = make_uniq<CastExpression>(TypeExpression::Bound(type), std::move(value));
-	if (type.id() != LogicalTypeId::VARCHAR || type.HasAlias()) {
+	if (type.id() != LogicalTypeId::VARCHAR || (type.HasAlias() && !key)) {
 		return value;
 	}
 	auto collation = StringType::GetCollation(type);
@@ -597,7 +597,10 @@ unique_ptr<MergeIntoStatement> Binder::GenerateMergeInto(InsertQueryNode &node, 
 				if (!indexed_columns.count(column.Physical().index)) {
 					continue;
 				}
-				auto lhs = make_uniq<ColumnRefExpression>(column.Name(), Identifier(table_name));
+				unique_ptr<ParsedExpression> lhs = make_uniq<ColumnRefExpression>(column.Name(), Identifier(table_name));
+				if (column.Type().id() == LogicalTypeId::VARCHAR && StringType::GetCollation(column.Type()).empty()) {
+					lhs = make_uniq<CollateExpression>("binary", std::move(lhs));
+				}
 				auto rhs = ProposedValue(column, true);
 				auto new_condition =
 				    make_uniq<ComparisonExpression>(ExpressionType::COMPARE_EQUAL, std::move(lhs), std::move(rhs));

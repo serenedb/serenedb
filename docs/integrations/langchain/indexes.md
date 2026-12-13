@@ -9,13 +9,13 @@ split: headings
 
 # Indexes and Tuning
 
-SereneDB serves approximate nearest neighbor search from an [inverted index](../../sql/indexes/inverted/index.md) with an `ivf` or `hnsw` operator class on the `FLOAT[N]` embedding column:
+SereneDB serves approximate nearest neighbor search from an [inverted index](../../search/index.md) with an `ivf` or `hnsw` operator class on the `FLOAT[N]` embedding column:
 
 ```sql
 CREATE INDEX idx ON tbl USING inverted (embedding ivf (metric = 'cosine', quant = 'sq8'));
 ```
 
-[`IVFIndex`](#ivfindex) builds an `ivf` index, which groups the vectors into clusters. [`HNSWIndex`](#hnswindex) builds an `hnsw` index, which links the vectors into a graph. [Vector Search](../../sql/indexes/inverted/vector-search.md) describes both kinds and their options.
+[`IVFIndex`](#ivfindex) builds an `ivf` index, which groups the vectors into clusters. [`HNSWIndex`](#hnswindex) builds an `hnsw` index, which links the vectors into a graph. [Vector Search](../../search/vector-search.md) describes both kinds and their options.
 
 This page covers the classes that describe that index, the store methods that build and drop it, the session settings that tune a query, and the configuration that decides which metadata joins the index so [filters](./filtering.md) are index-covered.
 
@@ -76,10 +76,10 @@ The IVF index configuration. Every field is optional.
 | `index_type` | `str` | `"ivf"` | Identifies the index kind. Leave it alone. |
 | `distance_strategy` | `DistanceStrategy` | `COSINE_DISTANCE` | Determines the emitted `metric`. Overwritten by the store when building. |
 | `partial_indexes` | `Optional[list[str]]` | `None` | Not supported -- a non-empty value raises. |
-| `quant` | `Optional[str]` | `None` | Vector quantization: one of the values listed under [Quantization](../../sql/indexes/inverted/vector-search.md#quantization), or `"none"`. The database default is `"sq8"`, and `"none"` for metric `l1`. Quantized modes require metric `l2`, `ip` or `cosine`, and `"rabitq"` requires `l2` or `ip`. |
+| `quant` | `Optional[str]` | `None` | Vector quantization: one of the values listed under [Quantization](../../search/vector-search.md#quantization), or `"none"`. The database default is `"sq8"`, and `"none"` for metric `l1`. Quantized modes require metric `l2`, `ip` or `cosine`, and `"rabitq"` requires `l2` or `ip`. |
 | `pq_m` | `Optional[int]` | `None` | Number of PQ sub-quantizers; must divide the vector dimension. Valid only with `quant="pq"`. |
 | `rabitq_bits` | `Optional[int]` | `None` | RaBitQ bit count, 1-9. Valid only with `quant="rabitq"`. Deprecated: it emits a `DeprecationWarning` and is sent as `nb_bits`. |
-| `nb_bits` | `Optional[float]` | `None` | Bit count of the `"rabitq"`, `"tq"`, `"bq"` and `"osq"` modes. [Creating a vector index](../../sql/indexes/inverted/vector-search.md#creating-a-vector-index) lists the values each mode takes. |
+| `nb_bits` | `Optional[float]` | `None` | Bit count of the `"rabitq"`, `"tq"`, `"bq"` and `"osq"` modes. [Creating a vector index](../../search/vector-search.md#creating-a-vector-index) lists the values each mode takes. |
 | `query_bits` | `Optional[int]` | `None` | Bits used to encode the query vector. Valid only with `quant="bq"` or `quant="osq"`. |
 | `compression` | `Optional[bool]` | `None` | `False` stores index vectors uncompressed. The database default is `True`. |
 
@@ -95,11 +95,11 @@ IVFIndex(
 # "ivf (metric = 'l2', quant = 'sq8', compression = false)"
 ```
 
-Option combinations are validated by the database at `CREATE INDEX` time, not in Python, so an invalid pairing surfaces as a SereneDB error. `partial_indexes` is the exception -- the integration does not build [partial indexes](../../sql/statements/create_index/inverted.md#partial-indexes), so a non-empty value raises immediately. A `rabitq_bits` that differs from `nb_bits` raises `ValueError` too, because both set the same option.
+Option combinations are validated by the database at `CREATE INDEX` time, not in Python, so an invalid pairing surfaces as a SereneDB error. `partial_indexes` is the exception -- the integration does not build [partial indexes](../../reference/sql/statements/create-index.md#partial-indexes), so a non-empty value raises immediately. A `rabitq_bits` that differs from `nb_bits` raises `ValueError` too, because both set the same option.
 
 `get_index_metric()` returns the metric string the current `distance_strategy` implies.
 
-See [Quantization](../../sql/indexes/inverted/vector-search.md#quantization) for the recall/memory trade-offs, and note that quantized indexes benefit from [`rescore_width`](#ivfqueryoptions).
+See [Quantization](../../search/vector-search.md#quantization) for the recall/memory trade-offs, and note that quantized indexes benefit from [`rescore_width`](#ivfqueryoptions).
 
 ## `HNSWIndex` {#hnswindex}
 
@@ -126,7 +126,7 @@ HNSWIndex(m=16, ef_construction=100).index_options()
 # "hnsw (metric = 'cosine', m = 16, ef_construction = 100)"
 ```
 
-The database validates the option combinations at `CREATE INDEX` time here too. See [HNSW](../../sql/indexes/inverted/vector-search.md#hnsw) for what each option trades.
+The database validates the option combinations at `CREATE INDEX` time here too. See [HNSW](../../search/vector-search.md#hnsw) for what each option trades.
 
 ## Building and dropping the index {#index-lifecycle}
 
@@ -214,7 +214,7 @@ reindexing in place is not available yet. Drop and recreate the index instead
 (drop_vector_index + apply_vector_index).
 ```
 
-SereneDB's [`REINDEX`](../../sql/indexes/inverted/views.md#refreshing-the-index) applies to view-backed indexes, where it runs a refresh pass against the view's source. A vector store lives in a base table, so there is nothing for it to act on here. The method exists, and raises rather than silently doing something else, so that the intent is unambiguous.
+SereneDB's [`REINDEX`](../../search/views.md#refreshing-the-index) applies to view-backed indexes, where it runs a refresh pass against the view's source. A vector store lives in a base table, so there is nothing for it to act on here. The method exists, and raises rather than silently doing something else, so that the intent is unambiguous.
 
 To rebuild the index, drop it and apply it again:
 
@@ -227,7 +227,7 @@ See [`drop_vector_index()`](#drop_vector_index) and [`apply_vector_index()`](#ap
 
 ### Index statistics {#statistics}
 
-Relevance scoring and query planning use statistics that SereneDB keeps current as rows are written and compacted, so they need no recomputing after a shift in data distribution, and the integration has nothing to wrap. See [Manual maintenance with `VACUUM`](../../sql/indexes/inverted/maintenance.md#manual-maintenance-with-vacuum) for the operations a table does accept.
+Relevance scoring and query planning use statistics that SereneDB keeps current as rows are written and compacted, so they need no recomputing after a shift in data distribution, and the integration has nothing to wrap. See [Manual maintenance with `VACUUM`](../../search/visibility-and-maintenance.md#manual-maintenance-with-vacuum) for the operations a table does accept.
 
 ### `is_valid_index()` {#is_valid_index}
 
@@ -265,7 +265,7 @@ IVFQueryOptions(nprobe=10, rescore_width=3).to_parameter()  # ["sdb_ivf_search_n
 
 `to_string()` is **deprecated** -- it joins the same values with `"; "` and emits a `DeprecationWarning`. Use `to_parameter()`.
 
-See [Session settings](../../sql/indexes/inverted/maintenance.md#session-settings) for the full list of `sdb_` settings, including ones this class does not cover.
+See [Session settings](../../search/visibility-and-maintenance.md#session-settings) for the full list of `sdb_` settings, including ones this class does not cover.
 
 ## `HNSWQueryOptions` {#hnswqueryoptions}
 
@@ -275,8 +275,8 @@ Per-query HNSW tuning, passed once as `index_query_options` to the store factory
 | :--- | :--- | :--- | :--- |
 | `ef_search` | `Optional[int]` | `None` | Beam width of the graph search, as `sdb_hnsw_ef_search`. Higher means better recall and slower queries. |
 | `rescore_width` | `Optional[float]` | `None` | For a **quantized** index, as `sdb_ann_rescore_width`, with the same meaning as in [`IVFQueryOptions`](#ivfqueryoptions). |
-| `filter_mode` | `Optional[str]` | `None` | How a search with a [metadata filter](./filtering.md) walks the graph, as `sdb_hnsw_filter_mode`. The modes are listed under [Filtered search](../../sql/indexes/inverted/vector-search.md#filtered-search). |
-| `column_filter` | `Optional[str]` | `None` | How the search tests a filter against the stored values, as `sdb_hnsw_column_filter`. The modes `"auto"`, `"fold"` and `"read"` are described under [Session settings](../../sql/indexes/inverted/maintenance.md#session-settings). |
+| `filter_mode` | `Optional[str]` | `None` | How a search with a [metadata filter](./filtering.md) walks the graph, as `sdb_hnsw_filter_mode`. The modes are listed under [Filtered search](../../search/vector-search.md#filtered-search). |
+| `column_filter` | `Optional[str]` | `None` | How the search tests a filter against the stored values, as `sdb_hnsw_column_filter`. The modes `"auto"`, `"fold"` and `"read"` are described under [Session settings](../../search/visibility-and-maintenance.md#session-settings). |
 
 A field left `None` is omitted, so SereneDB's own default applies: `-1` for the two numbers, which lets the engine choose, and `auto` for the two modes. Leave `filter_mode` and `column_filter` unset unless you are measuring: `auto` picks the mode for each search.
 
@@ -394,5 +394,5 @@ The following are importable from `langchain_serenedb.indexes` but are not expor
 ## See also
 
 - [Vector Store](./vector-store.md) · [Metadata Filtering](./filtering.md) · [Hybrid Search](./hybrid-search.md)
-- [Vector Search](../../sql/indexes/inverted/vector-search.md) · [Maintenance & Introspection](../../sql/indexes/inverted/maintenance.md)
+- [Vector Search](../../search/vector-search.md) · [Maintenance & Introspection](../../search/visibility-and-maintenance.md)
 - [FAQ](./faq.md)

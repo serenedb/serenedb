@@ -41,6 +41,7 @@
 #include <iresearch/common/vector_operations/unary_executor.hpp>
 #include <iresearch/function/macro_function.hpp>
 #include <iresearch/main/database_manager.hpp>
+#include <iresearch/pg/types/logical.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/static_strings.hpp>
@@ -58,7 +59,22 @@
 #include "pg/catalog/functions/pg_catalog/format_type.h"
 #include "pg/catalog/utils/lookup.h"
 #include "pg/sql_utils.h"
-#include "pg/types/logical.h"
+
+using irs::pg::kBit;
+using irs::pg::kBpchar;
+using irs::pg::kInterval;
+using irs::pg::kInvalidOid;
+using irs::pg::kMaxSystem;
+using irs::pg::kNumeric;
+using irs::pg::kSystemNamespaces;
+using irs::pg::kTime;
+using irs::pg::kTimestamp;
+using irs::pg::kTimestamptz;
+using irs::pg::kTimetz;
+using irs::pg::kVarbit;
+using irs::pg::kVarchar;
+using irs::pg::kVarHdrSz;
+using irs::pg::RegKind;
 
 namespace sdb::pg {
 namespace {
@@ -792,7 +808,7 @@ int32_t NumericTypmodIn(std::span<const int32_t> typmods) {
                                     " must be between ", kMinNumericScale,
                                     " and ", kMaxNumericScale));
   }
-  return NumericTypmod(precision, scale);
+  return irs::pg::NumericTypmod(precision, scale);
 }
 
 int32_t TimeTypmod(std::span<const int32_t> typmods, std::string_view name,
@@ -895,9 +911,9 @@ uint64_t FindTypeIn(const Session& session, std::string_view schema,
          {duckdb::CatalogType::TYPE_ENTRY, duckdb::CatalogType::TABLE_ENTRY}) {
       if (auto entry = FindInSchema(session, schema, type, name.substr(strip));
           entry && ArrayTypeName(*session.transaction, *entry) == name) {
-        return TypeArrayOid(type == duckdb::CatalogType::TYPE_ENTRY
-                              ? entry->oid
-                              : RowTypeOid(*entry));
+        return irs::pg::TypeArrayOid(type == duckdb::CatalogType::TYPE_ENTRY
+                                       ? entry->oid
+                                       : RowTypeOid(*entry));
       }
     }
   }
@@ -919,8 +935,9 @@ uint64_t ArrayTypeOf(const Session& session, uint64_t oid) {
     const auto* builtin = FindBuiltinType(static_cast<int32_t>(oid));
     return builtin ? static_cast<uint64_t>(builtin->array) : kInvalidOid;
   }
-  return ArrayElementOid(session, oid) != kInvalidOid ? kInvalidOid
-                                                      : TypeArrayOid(oid);
+  return ArrayElementOid(session, oid) != kInvalidOid
+           ? kInvalidOid
+           : irs::pg::TypeArrayOid(oid);
 }
 
 struct ResolvedType {
@@ -947,7 +964,7 @@ std::optional<ResolvedType> ResolveType(const Session& session,
   uint64_t element = kInvalidOid;
   if (parsed->keyword) {
     const auto* builtin =
-      FindBuiltinType(kPgCatalogSchema, parsed->names.front());
+      FindBuiltinType(irs::pg::kPgCatalogSchema, parsed->names.front());
     SDB_ASSERT(builtin);
     element = static_cast<uint64_t>(builtin->oid);
   } else {
@@ -1009,51 +1026,11 @@ duckdb::optional_ptr<duckdb::CatalogEntry> AttachedRelation(
     ERR_MSG("relation \"", absl::StrJoin(*names, "."), "\" does not exist"));
 }
 
-std::string_view SqlTypeName(int32_t oid) {
-  switch (oid) {
-    case kBit:
-      return "bit";
-    case kBool:
-      return "boolean";
-    case kBpchar:
-      return "character";
-    case kFloat4:
-      return "real";
-    case kFloat8:
-      return "double precision";
-    case kInt2:
-      return "smallint";
-    case kInt4:
-      return "integer";
-    case kInt8:
-      return "bigint";
-    case kNumeric:
-      return "numeric";
-    case kInterval:
-      return "interval";
-    case kTime:
-      return "time without time zone";
-    case kTimetz:
-      return "time with time zone";
-    case kTimestamp:
-      return "timestamp without time zone";
-    case kTimestamptz:
-      return "timestamp with time zone";
-    case kVarbit:
-      return "bit varying";
-    case kVarchar:
-      return "character varying";
-    case kJson:
-      return "json";
-  }
-  return {};
-}
-
 namespace {
 
-OutText BuiltinTypeName(const Session& session, const BuiltinType& builtin,
-                        bool qualify) {
-  if (!qualify && (builtin.nsp == kPgCatalogSchema ||
+OutText BuiltinTypeName(const Session& session,
+                        const irs::pg::BuiltinType& builtin, bool qualify) {
+  if (!qualify && (builtin.nsp == irs::pg::kPgCatalogSchema ||
                    FindVisibleType(session, builtin.name) ==
                      static_cast<uint64_t>(builtin.oid))) {
     return OutName(builtin.name);
@@ -1102,7 +1079,7 @@ OutText FormatType(const Session& session, uint64_t oid, bool qualify) {
           FormatType(session, static_cast<uint64_t>(builtin->elem), qualify)),
         "[]");
     }
-    if (const auto name = SqlTypeName(builtin->oid); !name.empty()) {
+    if (const auto name = irs::pg::SqlTypeName(builtin->oid); !name.empty()) {
       return name;
     }
     return BuiltinTypeName(session, *builtin, qualify);
@@ -1189,7 +1166,7 @@ std::vector<duckdb::idx_t> MacroArgs(const duckdb::MacroFunction& macro) {
   std::vector<duckdb::idx_t> args;
   args.reserve(macro.types.size());
   for (const auto& type : macro.types) {
-    args.emplace_back(CatalogTypeOid(type));
+    args.emplace_back(irs::pg::CatalogTypeOid(type));
   }
   return args;
 }
@@ -1658,8 +1635,9 @@ std::string IntervalTypmodOut(int32_t typmod) {
   return out;
 }
 
-constexpr std::array kTypmodlessTypes{kBool,   kInt2,   kInt4, kInt8,
-                                      kFloat4, kFloat8, kJson};
+constexpr std::array kTypmodlessTypes{
+  irs::pg::kBool,   irs::pg::kInt2,   irs::pg::kInt4, irs::pg::kInt8,
+  irs::pg::kFloat4, irs::pg::kFloat8, irs::pg::kJson};
 
 }  // namespace
 
@@ -1703,7 +1681,7 @@ OutText FormatTypeOut(const Session& session, uint64_t oid,
     return BuiltinTypeName(session, *builtin, false);
   }
   if (typmod && *typmod >= 0) {
-    const auto sql = SqlTypeName(builtin->oid);
+    const auto sql = irs::pg::SqlTypeName(builtin->oid);
     switch (builtin->oid) {
       case kBit:
       case kVarbit:
@@ -1718,8 +1696,8 @@ OutText FormatTypeOut(const Session& session, uint64_t oid,
         if (*typmod < kVarHdrSz) {
           return sql;
         }
-        return absl::StrCat(sql, "(", NumericTypmodPrecision(*typmod), ",",
-                            NumericTypmodScale(*typmod), ")");
+        return absl::StrCat(sql, "(", irs::pg::NumericTypmodPrecision(*typmod),
+                            ",", irs::pg::NumericTypmodScale(*typmod), ")");
       case kTime:
       case kTimetz:
       case kTimestamp:
@@ -1800,43 +1778,6 @@ std::string_view RegOut(const Session& session, RegKind kind, uint64_t oid) {
     return recent.text;
   }
   return CacheRegOut(session, kind, oid, key, recent);
-}
-
-std::optional<RegKind> RegKindOf(const duckdb::LogicalType& type) {
-  if (IsRegtype(type)) {
-    return RegKind::Type;
-  }
-  if (IsRegclass(type)) {
-    return RegKind::Class;
-  }
-  if (IsRegnamespace(type)) {
-    return RegKind::Namespace;
-  }
-  if (IsRegproc(type)) {
-    return RegKind::Proc;
-  }
-  if (IsRegprocedure(type)) {
-    return RegKind::Procedure;
-  }
-  if (IsRegoper(type)) {
-    return RegKind::Oper;
-  }
-  if (IsRegoperator(type)) {
-    return RegKind::Operator;
-  }
-  if (IsRegrole(type)) {
-    return RegKind::Role;
-  }
-  if (IsRegconfig(type)) {
-    return RegKind::Config;
-  }
-  if (IsRegdictionary(type)) {
-    return RegKind::Dictionary;
-  }
-  if (IsRegcollation(type)) {
-    return RegKind::Collation;
-  }
-  return std::nullopt;
 }
 
 std::optional<uint64_t> RegIn(const Session& session, RegKind kind,
@@ -1987,23 +1928,23 @@ void RegisterToRegFunction(duckdb::ExtensionLoader& loader,
 }  // namespace
 
 void RegisterRegprocFunctions(duckdb::ExtensionLoader& loader) {
-  RegisterToRegFunction(loader, "to_regproc", REGPROC(),
+  RegisterToRegFunction(loader, "to_regproc", irs::pg::REGPROC(),
                         ToRegFunction<RegKind::Proc>);
-  RegisterToRegFunction(loader, "to_regprocedure", REGPROCEDURE(),
+  RegisterToRegFunction(loader, "to_regprocedure", irs::pg::REGPROCEDURE(),
                         ToRegFunction<RegKind::Procedure>);
-  RegisterToRegFunction(loader, "to_regoper", REGOPER(),
+  RegisterToRegFunction(loader, "to_regoper", irs::pg::REGOPER(),
                         ToRegFunction<RegKind::Oper>);
-  RegisterToRegFunction(loader, "to_regoperator", REGOPERATOR(),
+  RegisterToRegFunction(loader, "to_regoperator", irs::pg::REGOPERATOR(),
                         ToRegFunction<RegKind::Operator>);
-  RegisterToRegFunction(loader, "to_regclass", REGCLASS(),
+  RegisterToRegFunction(loader, "to_regclass", irs::pg::REGCLASS(),
                         ToRegFunction<RegKind::Class>);
-  RegisterToRegFunction(loader, "to_regtype", REGTYPE(),
+  RegisterToRegFunction(loader, "to_regtype", irs::pg::REGTYPE(),
                         ToRegFunction<RegKind::Type>);
-  RegisterToRegFunction(loader, "to_regcollation", REGCOLLATION(),
+  RegisterToRegFunction(loader, "to_regcollation", irs::pg::REGCOLLATION(),
                         ToRegFunction<RegKind::Collation>);
-  RegisterToRegFunction(loader, "to_regrole", REGROLE(),
+  RegisterToRegFunction(loader, "to_regrole", irs::pg::REGROLE(),
                         ToRegFunction<RegKind::Role>);
-  RegisterToRegFunction(loader, "to_regnamespace", REGNAMESPACE(),
+  RegisterToRegFunction(loader, "to_regnamespace", irs::pg::REGNAMESPACE(),
                         ToRegFunction<RegKind::Namespace>);
   RegisterToRegFunction(loader, "to_regtypemod", duckdb::LogicalType::INTEGER,
                         ToRegtypmodFunction);

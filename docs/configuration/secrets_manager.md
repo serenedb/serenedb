@@ -25,6 +25,7 @@ Secrets belong to the server and work in all of its databases and sessions. Only
 | `s3` | Amazon S3 and services with an S3-compatible API | [Object storage](../data/object-storage/index.md), [AWS credentials](aws_credentials.md) |
 | `r2` | Cloudflare R2 | [Cloudflare R2](../data/object-storage/index.md#cloudflare-r2) |
 | `gcs` | Google Cloud Storage | [Google Cloud credentials](google_cloud_credentials.md) |
+| `gcp` | Google Cloud: OAuth credentials for the Cloud Storage paths that no `gcs` secret with keys or a token matches | [Google Cloud credentials](google_cloud_credentials.md#cloud-storage-files-with-oauth) |
 | `azure` | Azure Blob Storage | [Azure credentials](azure_credentials.md) |
 | `aws` | AWS: serves the `s3://`, `r2://` and `gcs://` paths that no secret of their own type matches, and Iceberg catalogs that take an `s3` secret. Its options are those of `s3`, except `SSE_C_KEY`. | [AWS credentials](aws_credentials.md) |
 | `iceberg` | Iceberg REST catalogs | [Iceberg catalog authentication](iceberg_authentication.md) |
@@ -60,11 +61,14 @@ The next query uses the second key, also when it reads through a view. `CREATE S
 
 | Type | Providers | Values |
 |---|---|---|
+| `s3`, `r2`, `aws` | `credential_chain`, `none` | `credential_chain` finds AWS credentials, see [Credential chain](aws_credentials.md#credential-chain); `none` sends the requests unsigned, see [Unsigned requests](aws_credentials.md#unsigned-requests) |
+| `gcs` | `credential_chain`, `none` | `credential_chain` uses Google's application default credentials; `none` sends the requests unsigned |
+| `gcp` | `credential_chain` (the default), `service_account`, `access_token` | See [Cloud Storage files with OAuth](google_cloud_credentials.md#cloud-storage-files-with-oauth) |
 | `azure` | `service_principal`, `managed_identity`, `credential_chain`, `access_token` | See [Azure credentials](azure_credentials.md#which-credential-should-i-use) |
 | `iceberg` | `google` | See [Google service account key](iceberg_authentication.md#google-service-account-key) |
 | `http` | `env` | The proxy from the server's environment variables `HTTP_PROXY`, `HTTP_PROXY_USERNAME` and `HTTP_PROXY_PASSWORD` |
 
-An `s3` secret has no `credential_chain` provider. [AWS credentials](aws_credentials.md#which-credential-should-i-use) shows the ways to authenticate to S3, including with the credentials of the machine that the server runs on.
+[AWS credentials](aws_credentials.md#which-credential-should-i-use) shows the ways to authenticate to S3, including with the credentials of the machine that the server runs on.
 
 ## Secrets for different paths {#creating-multiple-secrets-for-the-same-service-type}
 
@@ -192,7 +196,7 @@ CREATE SERVER shop_server FOREIGN DATA WRAPPER postgres_fdw
 
 ## ClickHouse secrets {#clickhouse-secrets}
 
-A `clickhouse` secret holds the [connection options](../integrations/databases/clickhouse.md#clickhouse-connection-options) of a ClickHouse server, or a `URI` that gives them all. Besides the options in this example, it takes `PORT`, `DATABASE` and `SECURE`. `COMPRESSION` is `none`, `zstd` or `lz4`:
+A `clickhouse` secret holds the [connection options](../integrations/databases/clickhouse.md#clickhouse-connection-options) of a ClickHouse server, or a `URI` that gives them all. Besides the options in this example, it takes `PORT` (the HTTP port of ClickHouse, `8123` by default and `8443` with `SECURE`), `DATABASE` and `SECURE`. `COMPRESSION` is `none`, `zstd` or `lz4`:
 
 <SqlLogicTest id="configuration/secrets_manager/clickhouse" />
 

@@ -73,9 +73,9 @@ Session MakeSession(
                                      duckdb::SchemaCatalogEntry& schema) {
       const auto& name = identifier.GetIdentifierName();
       if (!added(name)) {
-        session.search_path.emplace_back(
-          name, &schema,
-          static_cast<bool>(FindSystemObject(kSystemNamespaces, name)));
+        session.search_path.emplace_back(name, &schema,
+                                         static_cast<bool>(FindSystemObject(
+                                           irs::pg::kSystemNamespaces, name)));
       }
     });
   }

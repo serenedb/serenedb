@@ -33,7 +33,7 @@ This prints `tenant`, `appId`, and `password` — configure them as a secret:
 
 <SqlLogicTest id="configuration/azure_credentials/example_service_principal" />
 
-**Production-friendly**: a scoped machine identity whose secret can be rotated independently of any person. A `CLIENT_CERTIFICATE_PATH` can be used instead of `CLIENT_SECRET` for certificate-based authentication.
+**Production-friendly**: a scoped machine identity whose secret can be rotated independently of any person. A `CLIENT_CERTIFICATE_PATH` can be used instead of `CLIENT_SECRET` for certificate-based authentication: a PEM file with the certificate and its private key, or an unencrypted PKCS#12 file. `AZURE_AUTHORITY_HOST` names the Microsoft Entra endpoint of a national cloud.
 
 ## Managed identity
 
@@ -41,7 +41,7 @@ When SereneDB runs **on Azure** (a VM or AKS), the machine itself has a [managed
 
 <SqlLogicTest id="configuration/azure_credentials/example_managed_identity" />
 
-**The most production-friendly option on Azure's own compute** — the same pattern as an [attached service account on Google Cloud](./google_cloud_credentials.md#attached-service-account). `CLIENT_ID` (or `OBJECT_ID`/`RESOURCE_ID`) selects a user-assigned identity; omit them for the system-assigned one.
+**The most production-friendly option on Azure's own compute** — the same pattern as an [attached service account on Google Cloud](./google_cloud_credentials.md#attached-service-account). `CLIENT_ID` (or `OBJECT_ID`/`RESOURCE_ID`) selects a user-assigned identity; omit them for the system-assigned one. Tokens come from App Service and Functions (`IDENTITY_ENDPOINT` and `IDENTITY_HEADER`), from Cloud Shell (`MSI_ENDPOINT`), or else from the instance metadata service of the VM (`AZURE_POD_IDENTITY_AUTHORITY_HOST` names another); Azure Arc-enabled servers are not supported.
 
 ## Credential chain
 
@@ -49,7 +49,7 @@ The chain resolves credentials automatically from where you already are — the 
 
 <SqlLogicTest id="configuration/azure_credentials/example_chain" />
 
-Accepted chain links: `cli`, `env`, `managed_identity`, `workload_identity`, `default` (the [Azure SDK default chain](https://learn.microsoft.com/en-us/azure/developer/cpp/sdk/authentication/credential-chains)). **Development-friendly**: `CHAIN 'cli'` after `az login` is the quickest way to query from a laptop as yourself — with the usual personal-credential caveats (it is *your* identity, and it stops working when your session does).
+Accepted chain links: `cli` (`az account get-access-token`), `env` (`AZURE_TENANT_ID` and `AZURE_CLIENT_ID` with `AZURE_CLIENT_SECRET` or `AZURE_CLIENT_CERTIFICATE_PATH`), `managed_identity`, `workload_identity` (`AZURE_TENANT_ID`, `AZURE_CLIENT_ID` and `AZURE_FEDERATED_TOKEN_FILE`, as AKS sets them), and `default`, which tries `env`, `workload_identity`, `managed_identity` and `cli` in that order. The first link that gives a token is used; tokens are renewed five minutes before they expire. **Development-friendly**: `CHAIN 'cli'` after `az login` is the quickest way to query from a laptop as yourself — with the usual personal-credential caveats (it is *your* identity, and it stops working when your session does).
 
 ## Connection string
 

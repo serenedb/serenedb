@@ -23,14 +23,14 @@
 #include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/common/types/vector.hpp>
 #include <iresearch/common/vector/vector_writer.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/pg/serialize.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <string>
 
 #include "app/command.h"
 #include "app/embedded.h"
 #include "docs/docs_shell_backend.h"
 #include "iresearch/shell/duckdb_shell.hpp"
-#include "pg/serialize.h"
 #include "server/utils/message_buffer.h"
 
 namespace sdb::app {
@@ -41,7 +41,7 @@ duckdb_shell::ShellSubcommand gShellSubcommand =
 
 duckdb::shared_ptr<duckdb::DatabaseInstance> OpenShellEngine() {
   StartEmbedded(gShellSubcommand != duckdb_shell::ShellSubcommand::PSQL);
-  return irs::DuckDBEngine::Instance().instance().shared_from_this();
+  return irs::Runtime::Get().Db().shared_from_this();
 }
 
 void CloseShellEngine() { StopEmbedded(); }
@@ -50,13 +50,14 @@ void RenderShellText(duckdb::ClientContext& client, duckdb::DataChunk& input,
                      duckdb::DataChunk& output) {
   constexpr size_t kChunkMin = 4 << 10;
   constexpr size_t kChunkMax = 1 << 20;
-  pg::SerializationContext context;
-  pg::FillContext(client, context);
+  irs::pg::SerializationContext context;
+  irs::pg::FillContext(client, context);
   const auto rows = input.size();
   const auto columns = input.ColumnCount();
   const auto types = input.GetTypes();
-  const std::vector<pg::VarFormat> formats(columns, pg::VarFormat::Text);
-  pg::ChunkSerializer serializer{types, formats, context};
+  const std::vector<irs::pg::VarFormat> formats(columns,
+                                                irs::pg::VarFormat::Text);
+  irs::pg::ChunkSerializer serializer{types, formats, context};
   message::Buffer buffer{kChunkMin, kChunkMax};
   serializer.Write(buffer, context, input, 0, rows, {});
   std::string bytes;

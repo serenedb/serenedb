@@ -43,6 +43,7 @@
 #include <iresearch/function/table_function.hpp>
 #include <iresearch/main/extension/extension_loader.hpp>
 #include <iresearch/parser/parsed_data/create_scalar_function_info.hpp>
+#include <iresearch/pg/types/json.hpp>
 #include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/planner/logical_operator.hpp>
@@ -61,7 +62,6 @@
 #include <vector>
 
 #include "connector/functions/function_alias.h"
-#include "pg/types/json.h"
 
 namespace sdb::connector {
 namespace {
@@ -108,7 +108,7 @@ void ReadJson(duckdb::JSONTreeParser& parser, std::string_view json,
   duckdb::JSONParseError error;
   if (!duckdb::JSONReader::Read(parser, json.data(), json.size(), error,
                                 std::forward<Read>(read))) {
-    pg::ThrowInvalidJson(error.message);
+    irs::pg::ThrowInvalidJson(error.message);
   }
 }
 
@@ -126,7 +126,7 @@ void MatchJson(
   duckdb::JSONParseError error;
   if (!parser.MatchPaths<Output>(json.data(), json.size(), tree, matches,
                                  error)) {
-    pg::ThrowInvalidJson(error.message);
+    irs::pg::ThrowInvalidJson(error.message);
   }
   if (matches.nul) {
     ThrowNulText();
@@ -177,7 +177,7 @@ void JsonInFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
     if (!input.validity.RowIsValid(index)) {
       continue;
     }
-    pg::ValidateJson(parser, values[index].AsView());
+    irs::pg::ValidateJson(parser, values[index].AsView());
   }
   result.Reinterpret(args.data[0]);
 }

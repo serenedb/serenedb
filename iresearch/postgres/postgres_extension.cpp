@@ -6,7 +6,6 @@
 
 #include "iresearch/postgres/postgres_scanner.hpp"
 #include "iresearch/postgres/postgres_storage.hpp"
-#include "iresearch/postgres/postgres_binary_copy.hpp"
 #include "iresearch/postgres/postgres_secrets.hpp"
 
 #include "iresearch/catalog/catalog.hpp"
@@ -127,9 +126,6 @@ static std::string WithPoolNote(std::string_view description, std::string_view o
 }
 
 void duckdb::RegisterPostgresScannerExtension(ExtensionLoader &loader) {
-	// Register the OAuth bearer token hook before any connections are made
-	PostgresInitOAuthHook();
-
 	PostgresScanFunction postgres_fun;
 	loader.RegisterFunction(postgres_fun);
 
@@ -150,12 +146,6 @@ void duckdb::RegisterPostgresScannerExtension(ExtensionLoader &loader) {
 
 	PostgresExecuteFunction execute_func;
 	loader.RegisterFunction(execute_func);
-
-	PostgresBinaryCopyFunction binary_copy;
-	loader.RegisterFunction(binary_copy);
-
-	PostgresReadBinaryFunction read_binary_func;
-	loader.RegisterFunction(read_binary_func);
 
 	PostgresConfigurePoolFunction configure_pool_function;
 	loader.RegisterFunction(configure_pool_function);
@@ -189,13 +179,6 @@ void duckdb::RegisterPostgresScannerExtension(ExtensionLoader &loader) {
 	    "already attached Postgres databases.",
 	    LogicalType::UBIGINT, Value::UBIGINT(default_pool_config.max_connections), SetPostgresConnectionLimit);
 	config.AddExtensionOption(
-	    "pg_array_as_varchar", "Read Postgres arrays as varchar - enables reading mixed dimensional arrays",
-	    LogicalType::BOOLEAN, Value::BOOLEAN(false), PostgresClearCacheFunction::ClearCacheOnSetting);
-	config.AddExtensionOption(
-	    "pg_numeric_as_varchar",
-	    "Read Postgres numerics without precision and scale or precision > 38 as varchar instead of double",
-	    LogicalType::BOOLEAN, Value::BOOLEAN(false), PostgresClearCacheFunction::ClearCacheOnSetting);
-	config.AddExtensionOption(
 	    "pg_numeric_nan_as_null", "Read Postgres numeric NaN value as NULL instead of throwing an error",
 	    LogicalType::BOOLEAN, Value::BOOLEAN(true), PostgresClearCacheFunction::ClearCacheOnSetting);
 	config.AddExtensionOption(
@@ -218,8 +201,9 @@ void duckdb::RegisterPostgresScannerExtension(ExtensionLoader &loader) {
 	                          "Takes priority over the PGOAUTHTOKEN environment variable",
 	                          LogicalType::VARCHAR, Value(), nullptr, SetScope::SESSION);
 	config.AddExtensionOption("pg_use_text_protocol",
-	                          "Whether or not to use TEXT protocol to read data. This is slower, but provides better "
-	                          "compatibility with non-Postgres systems",
+	                          "Whether or not to use the TEXT protocol: reads use plain queries and writes use INSERT "
+	                          "statements instead of COPY. This is slower, but provides better compatibility with "
+	                          "non-Postgres systems",
 	                          LogicalType::BOOLEAN, Value::BOOLEAN(false));
 	config.AddExtensionOption(
 	    "pg_use_information_schema_introspection",

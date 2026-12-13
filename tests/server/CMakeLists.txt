@@ -20,7 +20,6 @@ add_library(
     lifecycle_test.cpp
     meta_transaction_snapshot_test.cpp
     metrics_test.cpp
-    network_duck_executor_test.cpp
     network_duck_pump_test.cpp
     network_gate_test.cpp
     network_h1_codec_test.cpp
@@ -29,12 +28,8 @@ add_library(
     network_http_test.cpp
     network_listen_spec_test.cpp
     network_pg_bind_decoder_test.cpp
-    network_pg_codec_test.cpp
-    network_pg_frame_reader_test.cpp
     network_pg_frames_test.cpp
     network_pg_hba_test.cpp
-    replication_conninfo_test.cpp
-    network_tls_client_test.cpp
     network_pg_implicit_txn_test.cpp
     network_pg_protocol_state_test.cpp
     network_pg_scram_test.cpp
@@ -42,10 +37,8 @@ add_library(
     network_pg_startup_test.cpp
     network_proxy_protocol_test.cpp
     network_router_test.cpp
-    number_of_cores_test.cpp
     pointer_union_test.cpp
     query_prepared_cache_test.cpp
-    runtime_test.cpp
     scorer_bounds_test.cpp
     search_compaction_claims_test.cpp
     search_engine_test.cpp
@@ -77,7 +70,6 @@ add_library(
     connector/row_position_deduplicator_test.cpp
     connector/row_position_test.cpp
     connector/scan_profile_test.cpp
-    connector/scram_client_test.cpp
     connector/search_filter_printer_test.cpp
     connector/subscription_lsn_test.cpp
     connector/ts_query_codec_test.cpp

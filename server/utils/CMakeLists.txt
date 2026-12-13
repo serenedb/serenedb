@@ -77,7 +77,6 @@ add_library(
     lifecycle.cpp
     lockfile.cpp
     metrics.cpp
-    number_of_cores.cpp
     signals.cpp
     stack_trace.cpp
     striped_counters.cpp

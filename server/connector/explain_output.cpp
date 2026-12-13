@@ -34,6 +34,7 @@
 #include <iresearch/common/types/variant/variant_builder.hpp>
 #include <iresearch/common/types/variant_iterator.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/pg/types/float.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -44,7 +45,6 @@
 
 #include "connector/functions/vector.h"
 #include "connector/search_filter_printer.hpp"
-#include "pg/types/float.h"
 #include "utils/json_builder.h"
 
 namespace sdb::connector {
@@ -243,7 +243,7 @@ class Emitter {
       _builder->EmitNull();
       return;
     }
-    char buffer[pg::kNumberStrMaxLen];
+    char buffer[irs::pg::kNumberStrMaxLen];
     const auto* end =
       duckdb::NumberText::WriteFloat<duckdb::NumberText::Postgres>(score,
                                                                    buffer);
@@ -574,7 +574,7 @@ void AppendReal(Builder& out, T value) {
     out.Null();
     return;
   }
-  char buffer[pg::kNumberStrMaxLen];
+  char buffer[irs::pg::kNumberStrMaxLen];
   const auto* end =
     duckdb::NumberText::WriteFloat<duckdb::NumberText::Postgres>(value, buffer);
   out.AppendRaw(std::string_view{buffer, static_cast<size_t>(end - buffer)});

@@ -151,7 +151,7 @@ std::string TermValue(bytes_view term, const LogicalType& type) {
   if (sdb::connector::term_dict::IsNumeric(type.id())) {
     return NumericTermValue(term, type);
   }
-  if (sdb::pg::IsInetOrCidr(type)) {
+  if (irs::pg::IsInetOrCidr(type)) {
     return sdb::connector::inet_terms::Describe(term);
   }
   return TermToString(term);
@@ -174,7 +174,7 @@ std::string DictTermValue(DictRef dict, bytes_view term,
 namespace {
 
 std::string PrefixValue(bytes_view prefix, const LogicalType& type) {
-  return sdb::pg::IsInetOrCidr(type) ? TermValue(prefix, type)
+  return irs::pg::IsInetOrCidr(type) ? TermValue(prefix, type)
                                      : TermToString(prefix);
 }
 

@@ -91,6 +91,9 @@ enum class HTTPStatusCode : uint16_t {
 	NetworkAuthenticationRequired_511 = 511,
 };
 
+HTTPStatusCode ToHTTPStatusCode(int32_t status_code);
+string HTTPStatusMessage(HTTPStatusCode status);
+
 } // namespace duckdb
 
 template <>

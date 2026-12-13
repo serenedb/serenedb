@@ -29,6 +29,7 @@
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/client_context_state.hpp>
 #include <iresearch/main/extension/extension_loader.hpp>
+#include <iresearch/pg/types/logical.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -39,7 +40,6 @@
 #include "backup/backup_label.h"
 #include "backup/backup_session.h"
 #include "pg/connection_context.h"
-#include "pg/types/logical.h"
 
 namespace sdb::connector {
 namespace {
@@ -109,7 +109,7 @@ duckdb::unique_ptr<duckdb::FunctionData> PgBackupStopBind(
   duckdb::vector<duckdb::LogicalType>& return_types,
   duckdb::vector<duckdb::Identifier>& names) {
   names.emplace_back("lsn");
-  return_types.emplace_back(pg::PG_LSN());
+  return_types.emplace_back(irs::pg::PG_LSN());
   names.emplace_back("labelfile");
   return_types.emplace_back(duckdb::LogicalType::VARCHAR);
   names.emplace_back("spcmapfile");
@@ -145,7 +145,7 @@ void RegisterBackupFunctions(duckdb::DatabaseInstance& db) {
   duckdb::ExtensionLoader loader{db, "serenedb"};
   duckdb::ScalarFunction start{duckdb::Identifier{kPgBackupStart},
                                {},
-                               pg::PG_LSN(),
+                               irs::pg::PG_LSN(),
                                PgBackupStartFunction};
   start.GetSignature()
     .AddParameter("label", duckdb::LogicalType::VARCHAR)
@@ -165,7 +165,7 @@ void RegisterBackupFunctions(duckdb::DatabaseInstance& db) {
   stop.required_capability = duckdb::RoleCapability::Superuser;
   loader.RegisterFunction(std::move(stop));
   const auto record =
-    duckdb::LogicalType::STRUCT({{"lsn", pg::PG_LSN()},
+    duckdb::LogicalType::STRUCT({{"lsn", irs::pg::PG_LSN()},
                                  {"labelfile", duckdb::LogicalType::VARCHAR},
                                  {"spcmapfile", duckdb::LogicalType::VARCHAR}});
   duckdb::ScalarFunction stop_record{
@@ -178,7 +178,7 @@ void RegisterBackupFunctions(duckdb::DatabaseInstance& db) {
   loader.RegisterFunction(std::move(stop_record));
   loader.RegisterFunction(
     duckdb::ScalarFunction{duckdb::Identifier{kPgWalfileName},
-                           {pg::PG_LSN()},
+                           {irs::pg::PG_LSN()},
                            duckdb::LogicalType::VARCHAR,
                            PgWalfileNameFunction});
 }

@@ -44,8 +44,8 @@
 #include <iresearch/main/connection.hpp>
 #include <iresearch/main/prepared_statement.hpp>
 #include <iresearch/main/query_result.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/store/storage.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/static_strings.hpp>
 #include <memory>

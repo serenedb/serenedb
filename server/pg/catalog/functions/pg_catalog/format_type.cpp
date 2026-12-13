@@ -24,14 +24,19 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
+#include <iresearch/pg/types/logical.hpp>
+#include <iresearch/pg/types/mapping.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/static_strings.hpp>
 
 #include "pg/catalog/functions/functions.h"
 #include "pg/catalog/functions/pg_catalog/regproc.h"
-#include "pg/types/logical.h"
-#include "pg/types/mapping.h"
+
+using irs::pg::kInt2;
+using irs::pg::kInt4;
+using irs::pg::kInt8;
+using irs::pg::kNumeric;
 
 namespace sdb::pg {
 
@@ -53,17 +58,18 @@ std::optional<int32_t> CharMaxLength(int64_t typid, int32_t typmod) {
   if (typmod == -1) {
     return std::nullopt;
   }
-  if (typid == kBpchar || typid == kVarchar) {
-    return typmod - kVarHdrSz;
+  if (typid == irs::pg::kBpchar || typid == irs::pg::kVarchar) {
+    return typmod - irs::pg::kVarHdrSz;
   }
-  if (typid == kBit || typid == kVarbit) {
+  if (typid == irs::pg::kBit || typid == irs::pg::kVarbit) {
     return typmod;
   }
   return std::nullopt;
 }
 
 std::optional<int32_t> CharOctetLength(int64_t typid, int32_t typmod) {
-  if (typid != kText && typid != kBpchar && typid != kVarchar) {
+  if (typid != irs::pg::kText && typid != irs::pg::kBpchar &&
+      typid != irs::pg::kVarchar) {
     return std::nullopt;
   }
   if (typmod == -1) {
@@ -86,21 +92,21 @@ std::optional<int32_t> NumericPrecision(int64_t typid, int32_t typmod) {
   if (typid == kInt8) {
     return 64;
   }
-  if (typid == kFloat4) {
+  if (typid == irs::pg::kFloat4) {
     return 24;
   }
-  if (typid == kFloat8) {
+  if (typid == irs::pg::kFloat8) {
     return 53;
   }
   if (typid == kNumeric && typmod != -1) {
-    return NumericTypmodPrecision(typmod);
+    return irs::pg::NumericTypmodPrecision(typmod);
   }
   return std::nullopt;
 }
 
 std::optional<int32_t> NumericPrecisionRadix(int64_t typid, int32_t) {
-  if (typid == kInt2 || typid == kInt4 || typid == kInt8 || typid == kFloat4 ||
-      typid == kFloat8) {
+  if (typid == kInt2 || typid == kInt4 || typid == kInt8 ||
+      typid == irs::pg::kFloat4 || typid == irs::pg::kFloat8) {
     return 2;
   }
   if (typid == kNumeric) {
@@ -114,20 +120,20 @@ std::optional<int32_t> NumericScale(int64_t typid, int32_t typmod) {
     return 0;
   }
   if (typid == kNumeric && typmod != -1) {
-    return (typmod - kVarHdrSz) & 0xFFFF;
+    return (typmod - irs::pg::kVarHdrSz) & 0xFFFF;
   }
   return std::nullopt;
 }
 
 std::optional<int32_t> DatetimePrecision(int64_t typid, int32_t typmod) {
-  if (typid == kDate) {
+  if (typid == irs::pg::kDate) {
     return 0;
   }
-  if (typid == kTime || typid == kTimestamp || typid == kTimestamptz ||
-      typid == kTimetz) {
+  if (typid == irs::pg::kTime || typid == irs::pg::kTimestamp ||
+      typid == irs::pg::kTimestamptz || typid == irs::pg::kTimetz) {
     return typmod < 0 ? 6 : typmod;
   }
-  if (typid == kInterval) {
+  if (typid == irs::pg::kInterval) {
     return typmod < 0 ||
                (typmod & kIntervalFullPrecision) == kIntervalFullPrecision
              ? 6
@@ -137,7 +143,7 @@ std::optional<int32_t> DatetimePrecision(int64_t typid, int32_t typmod) {
 }
 
 std::optional<std::string> IntervalType(int64_t typid, int32_t typmod) {
-  if (typid != kInterval || typmod < 0) {
+  if (typid != irs::pg::kInterval || typmod < 0) {
     return std::nullopt;
   }
   const auto* range = FindIntervalRange(typmod);
@@ -182,7 +188,7 @@ void FormatTypeFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
 void RegisterFormatTypeFunctions(duckdb::ExtensionLoader& loader) {
   duckdb::ScalarFunction format_type_fn{
     "format_type",
-    {pg::OID(), duckdb::LogicalType::INTEGER},
+    {irs::pg::OID(), duckdb::LogicalType::INTEGER},
     duckdb::LogicalType::VARCHAR,
     FormatTypeFunction,
   };

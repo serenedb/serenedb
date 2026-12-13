@@ -47,9 +47,10 @@
 #include <iresearch/main/database_manager.hpp>
 #include <iresearch/parser/parsed_data/create_job_info.hpp>
 #include <iresearch/parser/parser.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/settings.hpp>
 #include <utility>
 
 #include "catalog/catalog.h"
@@ -57,7 +58,6 @@
 #include "catalog/entry/job.h"
 #include "pg/connection_context.h"
 #include "query/config.h"
-#include "runtime/runtime.h"
 
 namespace sdb {
 namespace {
@@ -141,15 +141,14 @@ JobDefinition DefinitionOf(catalog::JobCatalogEntry& job) {
 }
 
 size_t HistorySize() {
-  return GetGlobalSetting(duckdb::DBConfig::GetConfig(
-                            irs::DuckDBEngine::Instance().instance()),
+  return GetGlobalSetting(duckdb::DBConfig::GetConfig(irs::Runtime::Get().Db()),
                           "sdb_job_history_size")
     .GetValue<uint64_t>();
 }
 
 void ForAllJobs(
   const std::function<void(catalog::JobCatalogEntry&)>& callback) {
-  auto& db = irs::DuckDBEngine::Instance().instance();
+  auto& db = irs::Runtime::Get().Db();
   for (const auto& database :
        catalog::SereneDBDatabases(duckdb::DatabaseManager::Get(db))) {
     catalog::ForEachJob(database->GetCatalog().Cast<catalog::BaseCatalog>(),
@@ -163,7 +162,7 @@ bool Dropped(JobState& state) {
 }
 
 duckdb::shared_ptr<duckdb::AttachedDatabase> DatabaseOf(duckdb::idx_t oid) {
-  auto& db = irs::DuckDBEngine::Instance().instance();
+  auto& db = irs::Runtime::Get().Db();
   for (auto& database :
        catalog::SereneDBDatabases(duckdb::DatabaseManager::Get(db))) {
     if (database->oid == oid) {
@@ -179,7 +178,7 @@ duckdb::ErrorData RunQuery(JobState& state, const JobDefinition& job,
   const uint32_t depth =
     (caller ? ConnectionContext::Get(*caller).job_depth : 0) + 1;
   const uint32_t max_depth =
-    caller ? GetIntSetting(*caller, "sdb_job_max_depth") : depth;
+    caller ? irs::GetIntSetting(*caller, "sdb_job_max_depth") : depth;
   if (depth > max_depth) {
     return duckdb::ErrorData{
       duckdb::ExceptionType::INVALID_INPUT,
@@ -335,7 +334,7 @@ void VerifySchedule(const duckdb::JobSchedule& schedule) {
   NextRun(schedule, 0, duckdb::Timestamp::GetCurrentTimestamp());
 }
 
-JobScheduler::JobScheduler(Runtime& runtime) : _runtime{runtime} {
+JobScheduler::JobScheduler(irs::Runtime& runtime) : _runtime{runtime} {
   gInstance = this;
   try {
     Start();

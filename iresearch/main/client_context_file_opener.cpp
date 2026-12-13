@@ -5,7 +5,6 @@
 #include "iresearch/common/file_opener.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/logging/log_manager.hpp"
-#include "iresearch/main/http/http_util.hpp"
 
 namespace duckdb {
 
@@ -25,10 +24,6 @@ SettingLookupResult ClientContextFileOpener::TryGetCurrentSetting(const Identifi
 
 optional_ptr<DatabaseInstance> ClientContextFileOpener::TryGetDatabase() {
 	return context.db.get();
-}
-
-HTTPUtil &ClientContextFileOpener::GetHTTPUtil() {
-	return HTTPUtil::Get(*TryGetDatabase());
 }
 
 unique_ptr<CatalogTransaction> FileOpener::TryGetCatalogTransaction(optional_ptr<FileOpener> opener) {

@@ -26,7 +26,7 @@
 #include <iresearch/main/query_parameters.hpp>
 #include <iresearch/main/query_result.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <thread>
 #include <yaclib/async/future.hpp>
 #include <yaclib/coro/coro.hpp>
@@ -88,8 +88,8 @@ yaclib::Future<> StoppableBody(network::CpuResumer& task,
 }  // namespace
 
 TEST(NetworkCpuResumer, WakeBeforeTheCoroutineExistsIsDeliveredByStart) {
-  auto& scheduler = duckdb::TaskScheduler::GetScheduler(
-    irs::DuckDBEngine::Instance().instance());
+  auto& scheduler =
+    duckdb::TaskScheduler::GetScheduler(irs::Runtime::Get().Db());
   auto task = duckdb::make_shared_ptr<network::CpuResumer>(scheduler);
 
   std::atomic<bool> stopping{true};
@@ -104,7 +104,7 @@ TEST(NetworkCpuResumer, WakeBeforeTheCoroutineExistsIsDeliveredByStart) {
 }
 
 TEST(NetworkCpuResumer, DrivesQueryAndParksOffTestThread) {
-  auto connection = irs::DuckDBEngine::Instance().CreateConnection();
+  auto connection = irs::Runtime::Get().CreateConnection();
   auto prepared = connection->Prepare("SELECT 42");
   ASSERT_FALSE(prepared->HasError());
   duckdb::vector<duckdb::Value> params;
@@ -113,8 +113,8 @@ TEST(NetworkCpuResumer, DrivesQueryAndParksOffTestThread) {
   auto pending = prepared->Submit(params, parameters);
   ASSERT_FALSE(pending->HasError());
 
-  auto& scheduler = duckdb::TaskScheduler::GetScheduler(
-    irs::DuckDBEngine::Instance().instance());
+  auto& scheduler =
+    duckdb::TaskScheduler::GetScheduler(irs::Runtime::Get().Db());
   // shared_ptr-managed: CpuResumer enqueues itself via shared_from_this().
   auto task = duckdb::make_shared_ptr<network::CpuResumer>(scheduler);
 

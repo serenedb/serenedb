@@ -32,6 +32,9 @@
 #include <cerrno>
 #include <cstring>
 #include <iresearch/common/fault_points.hpp>
+#include <iresearch/network/asio_awaitable.hpp>
+#include <iresearch/network/asio_ns.hpp>
+#include <iresearch/network/io_thread_pool.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <memory>
@@ -43,11 +46,6 @@
 #include <yaclib/coro/coro.hpp>
 #include <yaclib/coro/future.hpp>
 #include <yaclib/coro/task.hpp>
-
-#include "network/asio_awaitable.h"
-#include "network/io_context.h"
-#include "network/socket.h"
-#include "server/utils/asio_ns.h"
 
 namespace sdb::network {
 
@@ -72,17 +70,16 @@ struct AcceptorOptions {
   std::string unix_group;
 };
 
-template<typename Session>
-class Acceptor final : public AcceptorBase,
-                       public std::enable_shared_from_this<Acceptor<Session>> {
-  static constexpr bool kUnix = Session::kSocketKind == SocketKind::Unix;
+template<typename Session, bool kUnix = false>
+class Acceptor final
+  : public AcceptorBase,
+    public std::enable_shared_from_this<Acceptor<Session, kUnix>> {
   using Protocol = std::conditional_t<kUnix, asio_ns::local::stream_protocol,
                                       asio_ns::ip::tcp>;
   using EndpointType = typename Protocol::endpoint;
-  using SocketType = typename Protocol::socket;
 
  public:
-  Acceptor(IoThreadPool& pool, const EndpointType& bind,
+  Acceptor(irs::network::IoThreadPool& pool, const EndpointType& bind,
            typename Session::Deps& deps, const AcceptorOptions& opts = {})
     : _pool{pool}, _acceptor{pool.Next().Context()}, _deps{deps}, _opts{opts} {
     asio_ns::error_code ec;
@@ -247,13 +244,14 @@ class Acceptor final : public AcceptorBase,
     co_return {};
   }
 
-  [[nodiscard]] auto AcceptInto(SocketType& peer) {
-    return Async<void>([this, &peer](auto&& handler) {
+  template<typename Socket>
+  [[nodiscard]] auto AcceptInto(Socket& peer) {
+    return irs::network::Async<void>([this, &peer](auto&& handler) {
       _acceptor.async_accept(peer, std::forward<decltype(handler)>(handler));
     });
   }
 
-  IoThreadPool& _pool;
+  irs::network::IoThreadPool& _pool;
   typename Protocol::acceptor _acceptor;
   typename Session::Deps& _deps;
   AcceptorOptions _opts;

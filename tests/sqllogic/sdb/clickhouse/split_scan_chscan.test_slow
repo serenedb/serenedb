@@ -1,0 +1,92 @@
+control substitution on
+
+query
+SELECT count(*) AS n FROM clickhouse_execute('host=${CHHOST} port=${CHPORT}', 'CREATE OR REPLACE TABLE default.split_id (id UInt64, s String, ts DateTime(''UTC''), v Nullable(Int64)) ENGINE = MergeTree ORDER BY id AS SELECT number, toString(number % 1000), toDateTime(''2020-01-01 00:00:00'', ''UTC'') + number, if(number % 10 = 0, NULL, toInt64(number)) FROM numbers(2500000)');
+----
+n
+1
+
+query
+SELECT count(*) AS n FROM clickhouse_execute('host=${CHHOST} port=${CHPORT}', 'CREATE OR REPLACE TABLE default.split_s ENGINE = MergeTree ORDER BY (`s q`, id) AS SELECT *, s AS `s q` FROM default.split_id');
+----
+n
+1
+
+query
+SELECT count(*) AS n FROM clickhouse_execute('host=${CHHOST} port=${CHPORT}', 'CREATE OR REPLACE TABLE default.split_ts ENGINE = MergeTree ORDER BY ts AS SELECT * FROM default.split_id');
+----
+n
+1
+
+query
+SELECT count(*) AS n FROM clickhouse_execute('host=${CHHOST} port=${CHPORT}', 'CREATE OR REPLACE TABLE default.split_none ENGINE = MergeTree ORDER BY tuple() AS SELECT * FROM default.split_id');
+----
+n
+1
+
+statement ok
+SET logging_storage = 'memory';
+
+statement ok
+SET logging_level = 'debug';
+
+statement ok
+ATTACH 'host=${CHHOST} port=${CHPORT} database=default' AS chsplit (TYPE clickhouse);
+
+foreach table split_id split_s split_ts split_none
+
+query
+SELECT count(*) AS n, sum(id) AS sid, count(v) AS nv, sum(v) AS sv, min(ts) AS lo, max(ts) AS hi, max(s) AS ms FROM chsplit.default.${table};
+----
+n	sid	nv	sv	lo	hi	ms
+2500000	3124998750000	2250000	2812500000000	2020-01-01 00:00:00	2020-01-29 22:26:39	999
+
+endloop
+
+query
+SELECT id FROM chsplit.default.split_id ORDER BY id LIMIT 3;
+----
+id
+0
+1
+2
+
+statement ok
+SET ch_experimental_filter_pushdown = true;
+
+query
+SELECT count(*) AS n, min(id) AS lo, max(id) AS hi FROM chsplit.default.split_id WHERE id >= 1000000;
+----
+n	lo	hi
+1500000	1000000	2499999
+
+statement ok
+RESET ch_experimental_filter_pushdown;
+
+query
+SELECT count(*) AS n, sum(id) AS sid FROM clickhouse_scan('host=${CHHOST} port=${CHPORT}', 'default', 'split_ts');
+----
+n	sid
+2500000	3124998750000
+
+query
+SELECT count(*) FILTER (WHERE query LIKE '%mergeTreeIndex%') AS splits,
+       count(*) FILTER (WHERE query LIKE '%FROM `default`.`split_%`%>= ''%') AS upper
+FROM sdb_logs_parsed('ClickHouseQueryLog')
+WHERE connection_id = current_connection_id();
+----
+splits	upper
+5	5
+
+statement ok
+DETACH chsplit;
+
+foreach table split_id split_s split_ts split_none
+
+query
+SELECT count(*) AS n FROM clickhouse_execute('host=${CHHOST} port=${CHPORT}', 'DROP TABLE default.${table}');
+----
+n
+1
+
+endloop

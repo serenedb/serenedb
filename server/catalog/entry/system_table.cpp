@@ -231,9 +231,10 @@ void MountSystemSchemas(SereneDBCatalog& catalog) {
       ->Cast<Schema>();
   };
   for (const auto& [name, oid] :
-       {std::pair{irs::StaticStrings::kPgCatalogSchema, pg::kPgCatalogSchema},
+       {std::pair{irs::StaticStrings::kPgCatalogSchema,
+                  irs::pg::kPgCatalogSchema},
         std::pair{irs::StaticStrings::kInformationSchema,
-                  pg::kPgInformationSchema}}) {
+                  irs::pg::kPgInformationSchema}}) {
     duckdb::CreateSchemaInfo info;
     info.SetQualifiedName(duckdb::QualifiedName(
       {duckdb::Identifier{std::string{name}}}, duckdb::Identifier()));

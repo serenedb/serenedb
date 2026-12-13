@@ -1,34 +1,34 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// clickhouse_filter_pushdown.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
-#include "iresearch/duckdb.hpp"
-#include "iresearch/planner/table_filter_set.hpp"
-
+#include <iresearch/clickhouse/clickhouse_types.hpp>
+#include <iresearch/planner/table_filter_set.hpp>
 #include <string>
 
 namespace duckdb {
 
-struct ClickHouseBindData;
+std::string ClickHouseWhere(const vector<column_t>& column_ids,
+                            const TableFilterSet& filters,
+                            const ClickHouseColumns& columns,
+                            vector<idx_t>& inexact);
 
-struct ClickHouseFilterPushdown {
-	//! Render the pushable filters into a remote WHERE clause. Rendering is
-	//! all-or-nothing per filter: a filter either renders equivalent SQL or renders
-	//! nothing. `inexact_filters` receives the projection positions (TableFilterSet
-	//! keys) of every required filter that rendered nothing (unsupported comparison,
-	//! unsafe column type, ...). The optimizer erases fully-pushed filters from the
-	//! plan, so the scan MUST re-apply those entries locally -- an untranslated
-	//! required filter is otherwise applied nowhere and returns wrong results.
-	//! Filters that are optional by design (zonemap/TopN/join advisory prunes) are
-	//! never reported: dropping them only loses pruning, not correctness.
-	static string TransformFilters(const vector<column_t> &column_ids, optional_ptr<TableFilterSet> filters,
-	                               const ClickHouseBindData &bind_data, vector<idx_t> &inexact_filters);
-};
-
-} // namespace duckdb
+}  // namespace duckdb

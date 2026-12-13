@@ -1,44 +1,48 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// storage/clickhouse_transaction.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
-#include "iresearch/transaction/transaction.hpp"
-#include "iresearch/common/mutex.hpp"
-#include "iresearch/clickhouse/clickhouse_connection.hpp"
-#include "iresearch/clickhouse/storage/clickhouse_connection_pool.hpp"
+#include <absl/synchronization/mutex.h>
+
+#include <iresearch/common/reference_map.hpp>
+#include <iresearch/transaction/transaction.hpp>
+#include <iresearch/transaction/transaction_manager.hpp>
+#include <memory>
 
 namespace duckdb {
-class ClickHouseCatalog;
-class ClickHouseSchemaEntry;
-class ClickHouseTableEntry;
 
-class ClickHouseTransaction : public Transaction {
-public:
-	ClickHouseTransaction(ClickHouseCatalog &clickhouse_catalog, TransactionManager &manager, ClientContext &context);
-	~ClickHouseTransaction() override;
+class ClickHouseTransactionManager final : public TransactionManager {
+ public:
+  using TransactionManager::TransactionManager;
 
-	void Start();
-	void Commit();
-	void Rollback();
+  Transaction& StartTransaction(ClientContext& context) final;
+  ErrorData CommitTransaction(ClientContext& context,
+                              Transaction& transaction) final;
+  void RollbackTransaction(Transaction& transaction) final;
+  void Checkpoint(ClientContext&, bool) final {}
 
-	ClickHouseConnection &GetConnection();
-	//! Drop the leased connection (protocol desync: unread stream blocks); the
-	//! next GetConnection leases a fresh one.
-	void InvalidateConnection() {
-		connection.Invalidate();
-	}
-
-	static ClickHouseTransaction &Get(ClientContext &context, Catalog &catalog);
-
-private:
-	ClickHouseCatalog &clickhouse_catalog;
-	ClickHousePoolConnection connection;
+ private:
+  absl::Mutex _mutex;
+  reference_map_t<Transaction, std::unique_ptr<Transaction>> _transactions
+    ABSL_GUARDED_BY(_mutex);
 };
 
-} // namespace duckdb
+}  // namespace duckdb

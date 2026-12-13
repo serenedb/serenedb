@@ -681,6 +681,7 @@ Server-wide settings of [subscriptions](../sql/statements/create_subscription/in
 
 | Name | Description | Type | Scope | Context | Default value |
 | --- | --- | --- | --- | --- | --- |
+| `max_logical_replication_workers` | How many logical replication workers run at the same time. Each subscription's apply worker and each table synchronization worker takes one. A subscription that finds none free logs `out of logical replication worker slots` and waits until one frees; a table synchronization copies with the workers it can get, or in its apply worker. Unlike in PostgreSQL, a change applies without a restart: running workers keep their slots, and the new limit decides which waiting or new worker starts. `0` starts none. | `UINTEGER` | `GLOBAL` | `superuser` | Half of what the server's thread pool can block without starving queries: (1024 − CPU cores − 1) / 2 |
 | `max_sync_workers_per_subscription` | How many tables one subscription copies at the same time during its initial synchronization. Each copy uses its own connection to the publisher. | `UINTEGER` | `GLOBAL` | `superuser` | `2` |
 | `wal_receiver_status_interval` | How often a subscription reports its position to the publisher. A number without a unit is seconds; units are `us`, `ms`, `s`, `min`, `h` and `d`. `0` turns the reports off. | `VARCHAR` | `GLOBAL` | `superuser` | `10s` |
 | `wal_receiver_timeout` | A subscription whose publisher sends nothing for this long drops the connection and connects again. A number without a unit is milliseconds. `0` turns the timeout off. | `VARCHAR` | `GLOBAL` | `superuser` | `1min` |
@@ -733,10 +734,12 @@ What the server records about its queries and about itself. [Logging](../configu
 
 Local paths, remote object stores and the external file cache.
 
+Requests to an object store go through `http_proxy`, `azure_http_proxy` for Azure, or the `http_proxy` of the secret that the path uses. So do the requests that fetch credentials from a public endpoint: AWS STS and SSO, Microsoft Entra ID and Google's OAuth token endpoint. The metadata endpoints of the machine or container that the server runs on are reached directly: the EC2 instance metadata service, ECS and EKS container credentials, Azure managed identity and the GCE metadata server.
+
 | Name | Description | Type | Scope | Context | Default value |
 | --- | --- | --- | --- | --- | --- |
 | `azure_account_name` | The Azure storage account name. When it is set, credentials are detected automatically. | `VARCHAR` | `SESSION` | `superuser` | `NULL` |
-| `azure_context_caching` | Keeps some request context per connection between queries. Turn it off if the cache causes problems. | `BOOLEAN` | `SESSION` | `superuser` | `1` |
+| `azure_context_caching` | Has no effect. | `BOOLEAN` | `SESSION` | `superuser` | `1` |
 | `azure_credential_chain` | Azure credential providers to try in order, separated by `;`, such as `'cli;workload_identity;managed_identity;env'`. | `VARCHAR` | `SESSION` | `superuser` | `NULL` |
 | `azure_endpoint` | The Azure endpoint used with the Azure credential providers. | `VARCHAR` | `SESSION` | `superuser` | `blob.core.windows.net` |
 | `azure_http_proxy` | The proxy for Azure requests, login included. Without a value, the `HTTP_PROXY` environment variable of the server applies, if it is set. | `VARCHAR` | `SESSION` | `superuser` | `NULL` |
@@ -750,7 +753,7 @@ Local paths, remote object stores and the external file cache.
 | `azure_write_staged_blocks_per_commit` | How many blocks a write uploads before it commits the blocks written so far. `0` commits only when the file is closed. Other values make partial writes visible sooner and cost more requests. | `UBIGINT` | `SESSION` | `superuser` | `0` |
 | `ca_cert_file` | The path of a certificate file to trust, for servers with self-signed certificates. | `VARCHAR` | `SESSION` | `superuser` |  |
 | `cache_local_files` | Whether the external file cache also caches local files. It always caches remote files. | `BOOLEAN` | `GLOBAL` | `superuser` | `off` |
-| `enable_server_cert_verification` | Verifies the certificate of the server in HTTPS requests. | `BOOLEAN` | `SESSION` | `superuser` | `off` |
+| `enable_server_cert_verification` | Has no effect; `enable_curl_server_cert_verification` turns certificate verification off. | `BOOLEAN` | `SESSION` | `superuser` | `off` |
 | `external_file_cache_local_max_block_size` | The size in bytes of the pieces a long read of a cached local file is split into. The pieces are fetched in parallel. | `UBIGINT` | `GLOBAL` | `superuser` | `4194304` |
 | `external_file_cache_min_memory` | The memory the external file cache keeps for remote files when queries need memory, such as `1GB`. Below it, queries spill to the temporary directory first. | `VARCHAR` | `GLOBAL` | `superuser` | 5% of `max_memory` |
 | `external_file_cache_remote_max_block_size` | The size in bytes of the pieces a long read of a remote file, such as over HTTP or S3, is split into. The pieces are fetched in parallel. | `UBIGINT` | `GLOBAL` | `superuser` | `4194304` |
@@ -761,10 +764,11 @@ Local paths, remote object stores and the external file cache.
 | `file_search_path` | Directories, separated by commas, searched for files that queries name with a relative path. | `VARCHAR` | `SESSION` | `superuser` |  |
 | `force_download` | Downloads a whole file before reading it. | `BOOLEAN` | `SESSION` | `superuser` | `off` |
 | `gcs_user_project` | The Google Cloud project billed for requester-pays buckets. | `VARCHAR` | `SESSION` | `superuser` | `NULL` |
+| `hf_endpoint` | The Hugging Face Hub that `hf://` paths read from, for a mirror or a private Hub. Empty means the `HF_ENDPOINT` environment variable, else `https://huggingface.co`. | `VARCHAR` | `SESSION` | `superuser` |  |
 | `hf_max_per_page` | For debugging: the most items a list request to Hugging Face returns. `0` sets no limit. | `UBIGINT` | `SESSION` | `superuser` | `0` |
 | `home_directory` | The directory that `~` stands for in file paths. | `VARCHAR` | `SESSION` | `superuser` |  |
-| `http_client_pool_capacity` | How many HTTP clients the server keeps for reuse. Without a value, it is the larger of twice the number of CPU cores, at least 16, and `async_threads`, at most an eighth of the server's limit of open files. | `BIGINT` | `GLOBAL` | `superuser` | automatic |
-| `http_connect_timeout_ms` | How long connecting to an HTTP server, TLS included, may take before the request is retried, in milliseconds. It is never longer than `http_timeout`. | `UBIGINT` | `SESSION` | `superuser` | `2000` |
+| `http_client_pool_capacity` | The most idle HTTP connections the server keeps open for reuse; past it, the connection idle the longest closes. Without a value, it is the larger of twice the number of CPU cores, at least 16 and at most 256, and `async_threads`, at most an eighth of the server's limit of open files. | `BIGINT` | `GLOBAL` | `superuser` | automatic |
+| `http_connect_timeout_ms` | How long connecting to an HTTP server, TLS included, may take before the request is retried, in milliseconds; `0` sets no limit. It is never longer than `http_timeout`. | `UBIGINT` | `SESSION` | `superuser` | `2000` |
 | `http_keep_alive` | Keeps HTTP connections open between requests. Turning it off can help with connection failures. | `BOOLEAN` | `SESSION` | `superuser` | `on` |
 | `http_proxy` | The host of the HTTP proxy. | `VARCHAR` | `GLOBAL` | `superuser` |  |
 | `http_proxy_password` | The password for the HTTP proxy. | `VARCHAR` | `GLOBAL` | `superuser` |  |
@@ -772,10 +776,11 @@ Local paths, remote object stores and the external file cache.
 | `http_retries` | How many times an HTTP request is retried after an I/O error. | `UBIGINT` | `SESSION` | `superuser` | `3` |
 | `http_retry_backoff` | The factor by which the wait before each further HTTP retry grows. | `FLOAT` | `SESSION` | `superuser` | `4` |
 | `http_retry_wait_ms` | The wait before an HTTP retry, in milliseconds. | `UBIGINT` | `SESSION` | `superuser` | `100` |
-| `http_timeout` | The timeout of HTTP reads, writes and connections, in seconds. A ranged read may take this long plus one second for each MiB it asks for. | `UBIGINT` | `SESSION` | `superuser` | `30` |
+| `http_timeout` | The timeout of HTTP reads, writes and connections, in seconds; `0` sets none. A ranged read may take this long plus one second for each MiB it asks for. | `UBIGINT` | `SESSION` | `superuser` | `30` |
 | `httpfs_enable_credential_refresh` | When S3 refuses a request because of its credentials, reload them, refresh the secret where it supports that, and retry the request once. | `BOOLEAN` | `SESSION` | `superuser` | `on` |
 | `s3_access_key_id` | The access key ID for S3. | `VARCHAR` | `SESSION` | `superuser` | `NULL` |
 | `s3_allow_recursive_globbing` | Expands globs on S3 and similar stores with a recursive listing. | `BOOLEAN` | `SESSION` | `superuser` | `on` |
+| `s3_enable_deprecated_url_parameters` | Reads settings from the parameters of S3, GCS and R2 URLs, see [Credentials in URLs](../configuration/aws_credentials.md#credentials-in-urls). `NULL` leaves them off; `false` turns them off for good, and the setting can't change again while the server runs. | `BOOLEAN` | `GLOBAL` | `superuser` | `NULL` |
 | `s3_endpoint` | The S3 endpoint, for S3-compatible stores. | `VARCHAR` | `SESSION` | `superuser` | `NULL` |
 | `s3_kms_key_id` | The AWS KMS key ID for server-side encryption of uploads. | `VARCHAR` | `SESSION` | `superuser` | `NULL` |
 | `s3_list_concurrency` | The most `LIST` requests sent at the same time to expand an S3 glob. The number also stays at most `async_threads` + 1, and it drops when the store throttles requests. | `UBIGINT` | `SESSION` | `superuser` | `256` |
@@ -796,29 +801,19 @@ Local paths, remote object stores and the external file cache.
 
 ### Database connectors
 
-Settings of the [PostgreSQL](../integrations/databases/postgresql.md) and [ClickHouse](../integrations/databases/clickhouse.md) connectors. The `pg_pool_*` and `ch_pool_*` settings apply to databases attached after the change, and `postgres_configure_pool()` and `clickhouse_configure_pool()` change the pool of an attached database.
+Settings of the [PostgreSQL](../integrations/databases/postgresql.md) and [ClickHouse](../integrations/databases/clickhouse.md) connectors. The `pg_pool_*` settings apply to databases attached after the change, and `postgres_configure_pool()` changes the pool of an attached database. ClickHouse requests go over HTTP and follow the HTTP settings, see [ClickHouse connection options](../integrations/databases/clickhouse.md#clickhouse-connection-options).
 
 | Name | Description | Type | Scope | Context | Default value |
 | --- | --- | --- | --- | --- | --- |
 | `ch_binary_as_blob` | Reads ClickHouse `String` and `FixedString` columns as `BLOB`. Off, they are read as `VARCHAR`. | `BOOLEAN` | `SESSION` | `superuser` | `off` |
-| `ch_connection_cache` | Reuses pooled ClickHouse connections across statements; `false` bypasses the pool. A change applies to the queries of every session, and other sessions keep showing their own value. | `BOOLEAN` | `SESSION` | `superuser` | `on` |
 | `ch_experimental_filter_pushdown` | Sends filters to ClickHouse. | `BOOLEAN` | `SESSION` | `superuser` | `on` |
 | `ch_order_pushdown` | Sends `ORDER BY` and `LIMIT` to ClickHouse. | `BOOLEAN` | `SESSION` | `superuser` | `on` |
-| `ch_pool_acquire_mode` | How a query gets a connection from the pool. `force` always connects and ignores the pool limit, `wait` waits until a connection is free, and `try` fails at once when none is free. | `VARCHAR` | `GLOBAL` | `superuser` | `force` |
-| `ch_pool_enable_reaper_thread` | Closes pooled connections in the background once they pass `ch_pool_max_lifetime_millis` or `ch_pool_idle_timeout_millis`. | `BOOLEAN` | `GLOBAL` | `superuser` | `on` |
-| `ch_pool_enable_thread_local_cache` | Keeps a connection per thread. Such a connection serves only its thread and still takes a place in the pool. | `BOOLEAN` | `GLOBAL` | `superuser` | `off` |
-| `ch_pool_idle_timeout_millis` | The longest a connection may stay idle in the pool, in milliseconds. It is checked when a connection is taken and, with the reaper thread on, in the background. | `UBIGINT` | `GLOBAL` | `superuser` | `60000` |
-| `ch_pool_max_connections` | The most connections the pool of each attached ClickHouse database keeps. | `UBIGINT` | `GLOBAL` | `superuser` | 1.5 times the number of CPU cores, from 4 to 32 |
-| `ch_pool_max_lifetime_millis` | The longest a connection is kept open, in milliseconds. It is checked when a connection is taken or returned and, with the reaper thread on, in the background. `0` sets no limit. | `UBIGINT` | `GLOBAL` | `superuser` | `0` |
-| `ch_pool_wait_timeout_millis` | The longest a query waits for a free connection when every pooled connection is taken, in milliseconds. | `UBIGINT` | `GLOBAL` | `superuser` | `30000` |
 | `ch_statement_timeout_millis` | The longest a ClickHouse query may run, in milliseconds. `0` and the default, `NULL`, set no limit. | `UBIGINT` | `SESSION` | `superuser` | `NULL` |
-| `pg_array_as_varchar` | Reads PostgreSQL arrays as `VARCHAR`, which also reads arrays whose elements have different numbers of dimensions. | `BOOLEAN` | `SESSION` | `superuser` | `off` |
 | `pg_connection_cache` | Deprecated: use `pg_pool_max_connections` for databases attached afterwards, where `0` turns pooling off, or `postgres_configure_pool()` for an attached one. `false` sets the pool limit of every attached PostgreSQL database to 0, and `true` sets it back to the default. Other sessions keep showing their own value. | `BOOLEAN` | `SESSION` | `superuser` | `on` |
 | `pg_connection_limit` | Deprecated: use `pg_pool_max_connections` for databases attached afterwards, or `postgres_configure_pool()` for an attached one. Sets the pool limit of every attached PostgreSQL database. | `UBIGINT` | `SESSION` | `superuser` | 1.5 times the number of CPU cores, from 4 to 32 |
 | `pg_experimental_filter_pushdown` | Sends filters to PostgreSQL. | `BOOLEAN` | `SESSION` | `superuser` | `on` |
 | `pg_idle_in_transaction_timeout_millis` | The `idle_in_transaction_session_timeout`, in milliseconds, set on the connections that scan PostgreSQL. | `UINTEGER` | `SESSION` | `superuser` | `NULL` |
 | `pg_null_byte_replacement` | A character that replaces NULL bytes in strings written to PostgreSQL. | `VARCHAR` | `SESSION` | `superuser` | `NULL` |
-| `pg_numeric_as_varchar` | Reads PostgreSQL `numeric` columns without precision and scale, or with a precision above 38, as `VARCHAR`. Off, they are read as `DOUBLE`. | `BOOLEAN` | `SESSION` | `superuser` | `off` |
 | `pg_numeric_nan_as_null` | Reads a PostgreSQL `numeric` NaN as `NULL`. Off, reading it fails. | `BOOLEAN` | `SESSION` | `superuser` | `on` |
 | `pg_oauth_token` | The OAuth bearer token for PostgreSQL `OAUTHBEARER` authentication. It takes priority over the `PGOAUTHTOKEN` environment variable. | `VARCHAR` | `SESSION` | `superuser` | `NULL` |
 | `pg_order_pushdown` | Sends `ORDER BY` and `LIMIT` to PostgreSQL. | `BOOLEAN` | `SESSION` | `superuser` | `on` |
@@ -837,7 +832,7 @@ Settings of the [PostgreSQL](../integrations/databases/postgresql.md) and [Click
 | `pg_use_binary_copy` | Reads PostgreSQL data with `COPY` in binary format. | `BOOLEAN` | `SESSION` | `superuser` | `on` |
 | `pg_use_ctid_scan` | Splits the scan of a PostgreSQL table into parallel parts by `ctid`. | `BOOLEAN` | `SESSION` | `superuser` | `on` |
 | `pg_use_information_schema_introspection` | Reads the schema of an attached database from the standard `information_schema` views. Use it for databases that speak the PostgreSQL protocol without having its catalog, such as Spanner or Redshift. | `BOOLEAN` | `SESSION` | `superuser` | `off` |
-| `pg_use_text_protocol` | Reads PostgreSQL data in text format. It is slower and works with more systems that speak the PostgreSQL protocol. | `BOOLEAN` | `SESSION` | `superuser` | `off` |
+| `pg_use_text_protocol` | Reads PostgreSQL data with plain queries in text format, and writes it with `INSERT` statements instead of `COPY`. It is slower and works with more systems that speak the PostgreSQL protocol. | `BOOLEAN` | `SESSION` | `superuser` | `off` |
 
 ### File formats
 
@@ -901,7 +896,7 @@ Settings that fit none of the groups above.
 | `default_secret_storage` | Where `CREATE PERSISTENT SECRET` stores a secret that names no storage. | `VARCHAR` | `GLOBAL` | `superuser` | `local_file` |
 | `disabled_filesystems` | File systems that queries may not use, such as `LocalFileSystem`. | `VARCHAR` | `GLOBAL` | `superuser` |  |
 | `disabled_log_types` | Log types the logger skips when `logging_mode` is `DISABLE_SELECTED`. | `VARCHAR` | `GLOBAL` | `superuser` |  |
-| `enable_curl_server_cert_verification` | Verifies the certificate of the server in HTTPS requests sent with curl. | `BOOLEAN` | `SESSION` | `superuser` | `on` |
+| `enable_curl_server_cert_verification` | Verifies the certificates of HTTPS servers; a secret's `VERIFY_SSL` overrides it for its paths. | `BOOLEAN` | `SESSION` | `superuser` | `on` |
 | `enable_external_file_cache` | Caches data of external files, such as Parquet files, in memory. | `BOOLEAN` | `GLOBAL` | `superuser` | `on` |
 | `enable_geoparquet_conversion` | Reads and writes geometry columns of Parquet files as GeoParquet. | `BOOLEAN` | `SESSION` | `superuser` | `on` |
 | `enable_global_s3_configuration` | Reads AWS credentials from the environment variables of the server. | `BOOLEAN` | `SESSION` | `superuser` | `on` |
@@ -909,7 +904,7 @@ Settings that fit none of the groups above.
 | `enabled_log_types` | Log types the logger records when `logging_mode` is `ENABLE_SELECTED`. | `VARCHAR` | `GLOBAL` | `superuser` |  |
 | `external_threads` | The number of threads outside the server's own pool that run its tasks: always `0`. | `UBIGINT` | read-only | `internal` | `0` |
 | `geometry_always_xy` | Reads coordinates as x and y whatever axis order the coordinate reference system defines, such as latitude first. | `BOOLEAN` | `SESSION` | `superuser` | `NULL` |
-| `httpfs_connection_caching` | Reuses HTTP connections between requests. | `BOOLEAN` | `GLOBAL` | `superuser` | `on` |
+| `httpfs_connection_caching` | Keeps HTTP connections open between requests to the same server. Off, every request opens its own connection. | `BOOLEAN` | `GLOBAL` | `superuser` | `on` |
 | `ieee_floating_point_ops` | Follows IEEE 754 for floating-point math. Dividing by zero returns `Infinity`, `-Infinity` or `NaN`, and functions such as `ln` and `sqrt` return `NaN` or an infinity for an argument outside their domain. Off, these fail. | `BOOLEAN` | `SESSION` | `user` | `off` |
 | `ignore_unknown_crs` | Ignores unknown coordinate reference systems when geometry types are created or geospatial data is imported. | `BOOLEAN` | `SESSION` | `user` | `off` |
 | `integer_division` | Whether `/` between two integers divides as integers. On, `5 / 2` is `2`. | `BOOLEAN` | `SESSION` | `user` | `on` |

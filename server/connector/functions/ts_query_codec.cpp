@@ -32,6 +32,7 @@
 #include <iresearch/common/exception.hpp>
 #include <iresearch/common/logical_type_info.hpp>
 #include <iresearch/common/number_text.hpp>
+#include <iresearch/common/vector/unified_vector_format.hpp>
 #include <iresearch/execution/expression_executor.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/parser/expression/cast_expression.hpp>
@@ -426,6 +427,37 @@ void WriteTSQueryValueText(const TSQueryRowView& parts,
     return;
   }
   WriteTSQueryPartsSQL(parts, write);
+}
+
+void WriteTSQueryRowText(const duckdb::RecursiveUnifiedVectorFormat& value,
+                         duckdb::idx_t row, TSQueryTextWrite write) {
+  const auto read_string = [&](duckdb::idx_t child) -> std::string_view {
+    const auto& unified = value.children[child].unified;
+    const auto idx = unified.sel->get_index(row);
+    if (!unified.validity.RowIsValid(idx)) {
+      return {};
+    }
+    return duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(unified)[idx]
+      .AsView();
+  };
+  const auto read_flat = [&]<typename T>(duckdb::idx_t child, T fallback) {
+    const auto& unified = value.children[child].unified;
+    const auto idx = unified.sel->get_index(row);
+    if (!unified.validity.RowIsValid(idx)) {
+      return fallback;
+    }
+    return duckdb::UnifiedVectorFormat::GetData<T>(unified)[idx];
+  };
+  TSQueryRowView parts;
+  parts.text = read_string(kTSQueryTextChild);
+  parts.tokenizer = read_string(kTSQueryTokenizerChild);
+  parts.scorer = read_string(kTSQueryScorerChild);
+  parts.boost = read_flat(kTSQueryBoostChild, parts.boost);
+  parts.slop = read_flat(kTSQuerySlopChild, parts.slop);
+  parts.merge = static_cast<TSQueryMerge>(
+    read_flat(kTSQueryMergeChild, static_cast<uint8_t>(parts.merge)));
+  parts.min_match = read_flat(kTSQueryMinMatchChild, parts.min_match);
+  WriteTSQueryValueText(parts, write);
 }
 
 std::string_view RenderTSQueryValueText(const TSQueryRowView& parts,

@@ -27,7 +27,6 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
 #include <fast_float/fast_float.h>
-#include <libpq-fe.h>
 #include <openssl/evp.h>
 #include <re2/re2.h>
 #include <simdutf.h>
@@ -48,6 +47,9 @@
 #include <iresearch/main/extension/extension_loader.hpp>
 #include <iresearch/parser/keyword_helper.hpp>
 #include <iresearch/parser/parsed_data/create_scalar_function_info.hpp>
+#include <iresearch/pg/encoding.hpp>
+#include <iresearch/pg/serialize.hpp>
+#include <iresearch/pg/types/logical.hpp>
 #include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -59,9 +61,7 @@
 
 #include "connector/common.h"
 #include "pg/catalog/oids.h"
-#include "pg/serialize.h"
 #include "pg/sql_utils.h"
-#include "pg/types/logical.h"
 
 namespace sdb::connector {
 namespace {
@@ -238,16 +238,16 @@ void SetBitFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
     });
 }
 
-struct EncodingName {
+struct LastEncoding {
   std::string name;
   int32_t encoding = -1;
 };
 
-int32_t Encoding(EncodingName& last, duckdb::string_t name,
+int32_t Encoding(LastEncoding& last, duckdb::string_t name,
                  std::string_view role) {
   if (last.encoding < 0 || name.AsView() != last.name) {
     last.name = name.AsView();
-    last.encoding = pg_char_to_encoding(last.name.c_str());
+    last.encoding = irs::pg::EncodingId(last.name);
     if (last.encoding < 0) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -260,8 +260,8 @@ int32_t Encoding(EncodingName& last, duckdb::string_t name,
 [[noreturn]] void ThrowNoConversion(int32_t from, int32_t to) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
                   ERR_MSG("default conversion function for encoding \"",
-                          pg_encoding_to_char(from), "\" to \"",
-                          pg_encoding_to_char(to), "\" does not exist"));
+                          irs::pg::EncodingName(from), "\" to \"",
+                          irs::pg::EncodingName(to), "\" does not exist"));
 }
 
 std::string ByteSequence(std::string_view bytes, size_t length) {
@@ -284,14 +284,14 @@ void CheckEncoding(int32_t encoding, std::string_view bytes) {
   if (const auto end = bytes.find('\0'); end != std::string_view::npos) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
                     ERR_MSG("invalid byte sequence for encoding \"",
-                            pg_encoding_to_char(encoding),
+                            irs::pg::EncodingName(encoding),
                             "\": ", ByteSequence(bytes.substr(end), 1)));
   }
 }
 
 void ConvertFromFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                          duckdb::Vector& result) {
-  EncodingName last;
+  LastEncoding last;
   duckdb::BinaryExecutor::Execute<duckdb::string_t, duckdb::string_t,
                                   duckdb::string_t>(
     args.data[0], args.data[1], result, args.size(),
@@ -324,7 +324,7 @@ void ConvertFromFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
 
 void ConvertToFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                        duckdb::Vector& result) {
-  EncodingName last;
+  LastEncoding last;
   duckdb::BinaryExecutor::Execute<duckdb::string_t, duckdb::string_t,
                                   duckdb::string_t>(
     args.data[0], args.data[1], result, args.size(),
@@ -494,9 +494,9 @@ void EncodeFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
       }
       if (format == "escape") {
         // PG escape format -- same as byteaout escape
-        auto required = pg::ByteaOutEscapeLength(input);
+        auto required = irs::pg::ByteaOutEscapeLength(input);
         auto target = duckdb::StringVector::EmptyString(result, required);
-        pg::ByteaOutEscape(target.GetDataWriteable(), input);
+        irs::pg::ByteaOutEscape(target.GetDataWriteable(), input);
         target.Finalize();
         return target;
       }
@@ -1834,7 +1834,7 @@ void RegisterPgStringFunctions(duckdb::DatabaseInstance& db) {
   // pg_client_encoding() -> name
   {
     duckdb::ScalarFunction func{
-      "pg_client_encoding", {}, pg::NAME(), PgClientEncodingFunction};
+      "pg_client_encoding", {}, irs::pg::NAME(), PgClientEncodingFunction};
     func.SetStability(duckdb::FunctionStability::CONSISTENT_WITHIN_QUERY);
     loader.RegisterFunction(func);
   }

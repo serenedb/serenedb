@@ -7,9 +7,9 @@ target_sources(
         conjunction_acceptor.cpp
         cpu_features.cpp
         crash_handler.cpp
-        duckdb_engine.cpp
         huge_page_allocator.cpp
         index_utils.cpp
+        number_of_cores.cpp
         levenshtein_default_pdp.cpp
         levenshtein_utils.cpp
         log.cpp
@@ -50,5 +50,6 @@ target_sources(
         geo/s2/multi_polyline_region.cpp
         geo/shape_container.cpp
         geo/wkb.cpp
+        settings.cpp
         snowball_stemmer.cpp
 )

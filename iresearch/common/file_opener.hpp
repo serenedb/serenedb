@@ -17,7 +17,6 @@ namespace duckdb {
 struct CatalogTransaction;
 class SecretManager;
 class ClientContext;
-class HTTPUtil;
 class Value;
 class Logger;
 
@@ -36,7 +35,6 @@ public:
 	virtual SettingLookupResult TryGetCurrentSetting(const Identifier &key, Value &result) = 0;
 	virtual optional_ptr<ClientContext> TryGetClientContext() = 0;
 	virtual optional_ptr<DatabaseInstance> TryGetDatabase() = 0;
-	virtual HTTPUtil &GetHTTPUtil() = 0;
 
 	DUCKDB_API virtual Logger &GetLogger() const = 0;
 	DUCKDB_API static unique_ptr<CatalogTransaction> TryGetCatalogTransaction(optional_ptr<FileOpener> opener);

@@ -34,6 +34,7 @@
 #include <iresearch/optimizer/column_lifetime_analyzer.hpp>
 #include <iresearch/optimizer/optimizer.hpp>
 #include <iresearch/parser/expression_map.hpp>
+#include <iresearch/pg/types/logical.hpp>
 #include <iresearch/planner/expression/bound_between_expression.hpp>
 #include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/planner/expression/bound_columnref_expression.hpp>
@@ -86,7 +87,6 @@
 #include "connector/search_filter_builder.hpp"
 #include "connector/term_dict.h"
 #include "pg/connection_context.h"
-#include "pg/types/logical.h"
 #include "query/config.h"
 #include "search/scorer_options.h"
 #include "search/store.h"

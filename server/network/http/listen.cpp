@@ -35,7 +35,6 @@
 
 #include "catalog/catalog.h"
 #include "catalog/cluster.h"
-#include "network/connection.h"
 #include "network/http/auth.h"
 #include "network/http/router.h"
 #include "network/http/routes.h"
@@ -177,13 +176,8 @@ class HttpListener final : public AcceptorBase {
     _deps.proxy = spec.proxy;
     _deps.proxy_from = spec.proxy_from;
     _deps.auth_timeout = AuthTimeout();
-    if (_ssl) {
-      _acceptor = std::make_shared<Acceptor<HttpSession<SocketKind::Ssl>>>(
-        context.pool, spec.endpoint, _deps, MakeAcceptorOptions(spec));
-    } else {
-      _acceptor = std::make_shared<Acceptor<HttpSession<SocketKind::Tcp>>>(
-        context.pool, spec.endpoint, _deps, MakeAcceptorOptions(spec));
-    }
+    _acceptor = std::make_shared<Acceptor<HttpSession>>(
+      context.pool, spec.endpoint, _deps, MakeAcceptorOptions(spec));
     LogListening(spec, static_cast<bool>(_ssl));
   }
 
@@ -193,7 +187,7 @@ class HttpListener final : public AcceptorBase {
 
  private:
   HttpRouter _router;
-  std::unique_ptr<asio_ns::ssl::context> _ssl;
+  SslContext _ssl;
   std::string _cors_origins;
   HttpServerContext _deps;
   std::shared_ptr<AcceptorBase> _acceptor;

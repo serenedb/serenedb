@@ -113,7 +113,7 @@ Temporary credentials, for example from AWS STS, come with a session token. Put 
 
 The server does not renew them: when they expire, create the secret again with fresh ones.
 
-`PROVIDER credential_chain` is not available for `s3` secrets:
+A secret with `PROVIDER credential_chain` finds the credentials itself, from the server's environment, an AWS profile, SSO, a `credential_process` or a role to assume, and fetches them again before they expire. [Credential chain](../../configuration/aws_credentials.md#credential-chain) lists its options:
 
 <SqlLogicTest id="data/object-storage/index/credential_chain" />
 

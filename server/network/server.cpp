@@ -32,8 +32,8 @@
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/main/config.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -146,7 +146,7 @@ ServerConfig ReadServerConfig() {
   return config;
 }
 
-Server::Server(network::IoThreadPool& pool, ServerConfig config)
+Server::Server(irs::network::IoThreadPool& pool, ServerConfig config)
   : _pool{pool}, _config{std::move(config)} {
   StartListeners();
 }

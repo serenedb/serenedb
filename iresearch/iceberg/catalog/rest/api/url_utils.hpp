@@ -34,9 +34,10 @@ public:
 	}
 	static IRCPathComponent NamespaceComponent(const vector<string> &items, std::string_view namespace_separator) {
 		return IRCPathComponent(absl::StrJoin(items, namespace_separator),
-		                        absl::StrJoin(items, namespace_separator, [](string *out, const string &item) {
-			                        out->append(StringUtil::URLEncode(item));
-		                        }));
+		                        absl::StrJoin(items, StringUtil::URLEncode(namespace_separator),
+		                                      [](string *out, const string &item) {
+			                                      out->append(StringUtil::URLEncode(item));
+		                                      }));
 	}
 
 public:

@@ -45,6 +45,8 @@
 #include "pg/catalog/engine/system_table.h"
 #include "pg/catalog/utils/columns.h"
 
+using irs::pg::kInvalidOid;
+
 namespace sdb::pg {
 
 bool Shown(const Session& session, duckdb::CatalogEntry& entry) {
@@ -372,10 +374,11 @@ SystemText ArrayTypeNames::Of(const duckdb::CatalogEntry& element) {
 }
 
 std::optional<ObjectName> TypeObject(const Session& session, uint64_t oid) {
-  if (oid < kMaxSystem) {
+  if (oid < irs::pg::kMaxSystem) {
     if (const auto* builtin = FindBuiltinType(oid)) {
-      return ObjectName{FindSystemObject(kSystemNamespaces, builtin->nsp)->name,
-                        builtin->name};
+      return ObjectName{
+        FindSystemObject(irs::pg::kSystemNamespaces, builtin->nsp)->name,
+        builtin->name};
     }
   }
   if (auto entry = EntryByOid(session, oid);
@@ -390,7 +393,7 @@ std::optional<ObjectName> TypeObject(const Session& session, uint64_t oid) {
 
 duckdb::optional_ptr<duckdb::CatalogEntry> ArrayElementEntry(
   const Session& session, uint64_t oid) {
-  const auto element = TypeElementOid(oid);
+  const auto element = irs::pg::TypeElementOid(oid);
   if (const auto entry = EntryByOid(session, element);
       entry && entry->type == duckdb::CatalogType::TYPE_ENTRY) {
     return entry;
@@ -400,7 +403,7 @@ duckdb::optional_ptr<duckdb::CatalogEntry> ArrayElementEntry(
 }
 
 uint64_t ArrayElementOid(const Session& session, uint64_t oid) {
-  const auto element = TypeElementOid(oid);
+  const auto element = irs::pg::TypeElementOid(oid);
   if (const auto entry = InternalEntryByOid(session, element);
       entry && entry->type == duckdb::CatalogType::TYPE_ENTRY) {
     return element;

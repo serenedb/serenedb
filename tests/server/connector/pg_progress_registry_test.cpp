@@ -22,7 +22,7 @@
 
 #include <atomic>
 #include <iresearch/duckdb.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <memory>
 #include <thread>
 
@@ -240,11 +240,10 @@ TEST(ProgressRegistryTest,
      ClosedRegistrationDetachesBeforeTheConnectionIsDestroyed) {
   auto conn = std::make_unique<duckdb::Connection>(
     duckdb::make_shared_ptr<ConnectionContext>(
-      irs::DuckDBEngine::Instance().instance(),
-      SessionIdentity{.user = "postgres",
-                      .database = "postgres",
-                      .backend_pid = 1006,
-                      .client_backend = true}));
+      irs::Runtime::Get().Db(), SessionIdentity{.user = "postgres",
+                                                .database = "postgres",
+                                                .backend_pid = 1006,
+                                                .client_backend = true}));
   auto& state = ConnectionContext::Get(*conn->context);
   ProgressRegistration registration{state.ProgressSource()};
   state.ProgressSource()->BeginQuery("SELECT 1", 8000, false);

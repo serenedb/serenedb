@@ -37,6 +37,7 @@
 #include <iresearch/index/merge_writer.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/detail/bitset_build.hpp>
 #include <iresearch/search/detail/enc_buf.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
@@ -46,7 +47,6 @@
 #include <iresearch/search/queries/posting_heads.hpp>
 #include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <iresearch/storage/external_file_cache/input_file_reader.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/index_utils.hpp>
 #include <string>
 #include <string_view>
@@ -65,9 +65,7 @@
 
 namespace {
 
-duckdb::DatabaseInstance& Db() {
-  return irs::DuckDBEngine::Instance().instance();
-}
+duckdb::DatabaseInstance& Db() { return irs::Runtime::Get().Db(); }
 
 void DropCachedBlocks(duckdb::ExternalFileCache& cache) {
   cache.SetEnabled(false);

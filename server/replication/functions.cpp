@@ -32,6 +32,8 @@
 #include <iresearch/main/database_manager.hpp>
 #include <iresearch/main/extension/extension_loader.hpp>
 #include <iresearch/parser/parsed_data/drop_info.hpp>
+#include <iresearch/pg/types/logical.hpp>
+#include <iresearch/pg/types/pg_lsn.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -43,8 +45,6 @@
 #include "catalog/cluster.h"
 #include "catalog/entry/replication_lsn.h"
 #include "pg/connection_context.h"
-#include "pg/types/logical.h"
-#include "pg/types/pg_lsn.h"
 #include "replication/origin_session.h"
 #include "replication/subscription_engine.h"
 
@@ -193,7 +193,7 @@ void RequireIdle(const Origin& origin) {
 }
 
 uint64_t RequireLsn(std::string_view text) {
-  const auto lsn = pg::ParseLsn(text);
+  const auto lsn = irs::pg::ParseLsn(text);
   if (!lsn) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
@@ -308,7 +308,7 @@ void WriteLsn(duckdb::VectorWriter<duckdb::string_t>& writer, uint64_t lsn) {
     writer.WriteNull();
     return;
   }
-  const auto text = pg::FormatLsn(lsn);
+  const auto text = irs::pg::FormatLsn(lsn);
   writer.WriteValue(duckdb::string_t{text});
 }
 
@@ -507,30 +507,32 @@ void RegisterReplicationFunctions(duckdb::DatabaseInstance& db) {
   duckdb::ExtensionLoader loader(db, "serenedb");
   const auto text = duckdb::LogicalType::VARCHAR;
   const auto boolean = duckdb::LogicalType::BOOLEAN;
-  Register(loader, "pg_stat_reset_subscription_stats", {pg::OID()}, pg::VOID(),
-           ResetSubscriptionStats, true);
-  Register(loader, "pg_replication_origin_create", {text}, pg::OID(),
+  Register(loader, "pg_stat_reset_subscription_stats", {irs::pg::OID()},
+           irs::pg::VOID(), ResetSubscriptionStats, true);
+  Register(loader, "pg_replication_origin_create", {text}, irs::pg::OID(),
            CreateOrigin);
-  Register(loader, "pg_replication_origin_drop", {text}, pg::VOID(),
+  Register(loader, "pg_replication_origin_drop", {text}, irs::pg::VOID(),
            DropOrigin);
-  Register(loader, "pg_replication_origin_oid", {text}, pg::OID(), OriginOid);
+  Register(loader, "pg_replication_origin_oid", {text}, irs::pg::OID(),
+           OriginOid);
   Register(loader, "pg_replication_origin_progress", {text, boolean}, text,
            OriginProgress);
-  Register(loader, "pg_replication_origin_advance", {text, text}, pg::VOID(),
-           AdvanceOrigin);
-  Register(loader, "pg_replication_origin_session_setup", {text}, pg::VOID(),
-           SessionSetup);
+  Register(loader, "pg_replication_origin_advance", {text, text},
+           irs::pg::VOID(), AdvanceOrigin);
+  Register(loader, "pg_replication_origin_session_setup", {text},
+           irs::pg::VOID(), SessionSetup);
   Register(loader, "pg_replication_origin_session_setup",
-           {text, duckdb::LogicalType::INTEGER}, pg::VOID(), SessionSetup);
-  Register(loader, "pg_replication_origin_session_reset", {}, pg::VOID(),
+           {text, duckdb::LogicalType::INTEGER}, irs::pg::VOID(), SessionSetup);
+  Register(loader, "pg_replication_origin_session_reset", {}, irs::pg::VOID(),
            SessionReset);
   Register(loader, "pg_replication_origin_session_is_setup", {}, boolean,
            SessionIsSetup);
   Register(loader, "pg_replication_origin_session_progress", {boolean}, text,
            SessionProgress);
   Register(loader, "pg_replication_origin_xact_setup",
-           {text, duckdb::LogicalType::TIMESTAMP_TZ}, pg::VOID(), XactSetup);
-  Register(loader, "pg_replication_origin_xact_reset", {}, pg::VOID(),
+           {text, duckdb::LogicalType::TIMESTAMP_TZ}, irs::pg::VOID(),
+           XactSetup);
+  Register(loader, "pg_replication_origin_xact_reset", {}, irs::pg::VOID(),
            XactReset);
 }
 

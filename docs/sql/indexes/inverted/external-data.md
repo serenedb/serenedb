@@ -69,7 +69,7 @@ The source does not have to be a file. An inverted index can be built over a tab
 
 ```sql
 CREATE SERVER analytics FOREIGN DATA WRAPPER clickhouse_fdw
-  OPTIONS (host 'clickhouse.internal', port '9000', database 'events');
+  OPTIONS (host 'clickhouse.internal', port '8123', database 'events');
 
 CREATE VIEW pageviews_v AS
   SELECT id, body, views FROM analytics.events.pageviews;

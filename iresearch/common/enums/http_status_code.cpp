@@ -1,15 +1,15 @@
-#include "iresearch/main/http/http_util.hpp"
+#include "iresearch/common/enums/http_status_code.hpp"
 
 namespace duckdb {
 
-HTTPStatusCode HTTPUtil::ToStatusCode(int32_t status_code) {
+HTTPStatusCode ToHTTPStatusCode(int32_t status_code) {
 	if (status_code < 100 || status_code > 599) {
 		return HTTPStatusCode::INVALID;
 	}
 	return static_cast<HTTPStatusCode>(status_code);
 }
 
-string HTTPUtil::GetStatusMessage(HTTPStatusCode status) {
+string HTTPStatusMessage(HTTPStatusCode status) {
 	switch (status) {
 	case HTTPStatusCode::Continue_100:
 		return "Continue";

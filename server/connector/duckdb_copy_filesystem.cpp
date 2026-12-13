@@ -25,14 +25,14 @@
 #include <iresearch/common/file_opener.hpp>
 #include <iresearch/formats/row_stream.hpp>
 #include <iresearch/main/client_context.hpp>
+#include <iresearch/pg/copy_in_batches.hpp>
+#include <iresearch/pg/copy_in_stream.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 
 #include "network/send_gate.h"
 #include "pg/connection_context.h"
-#include "pg/copy_in_batches.h"
-#include "pg/copy_in_stream.h"
 #include "server/utils/message_buffer.h"
 
 namespace sdb::connector {
@@ -54,14 +54,14 @@ ConnectionContext& GetConnection(duckdb::FileOpener* opener,
 
 struct CopyInFileHandle final : public duckdb::FileHandle {
   CopyInFileHandle(duckdb::FileSystem& fs, ConnectionContext& state,
-                   pg::CopyInBatches& batches,
+                   irs::pg::CopyInBatches& batches,
                    duckdb::shared_ptr<duckdb::RowSource> stream)
     : duckdb::FileHandle(
         fs, std::string{kDevStdin},
         duckdb::FileOpenFlags(duckdb::FileOpenFlags::FILE_FLAGS_READ)),
       _owned{!stream},
       _reopened{state.copy_stdin_open_count++ != 0},
-      _stream{_owned ? duckdb::make_shared_ptr<pg::CopyInStream>(
+      _stream{_owned ? duckdb::make_shared_ptr<irs::pg::CopyInStream>(
                          batches, batches.Capacity())
                      : std::move(stream)} {}
 
@@ -130,7 +130,7 @@ duckdb::unique_ptr<duckdb::FileHandle> SereneDBCopyFileSystem::OpenFile(
   duckdb::optional_ptr<duckdb::FileOpener> opener) {
   if (path == kDevStdin) {
     auto& connection = GetConnection(opener.get(), path);
-    auto* batches = connection.GetSideChannel<pg::CopyInBatches>();
+    auto* batches = connection.GetSideChannel<irs::pg::CopyInBatches>();
     if (!batches) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),

@@ -4,7 +4,7 @@
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/optional.hpp"
 #include "iresearch/common/enums/http_status_code.hpp"
-#include "iresearch/common/http_util.hpp"
+#include "iresearch/http/client.hpp"
 #include "iresearch/parser/parsed_data/create_table_info.hpp"
 #include "iresearch/parser/parsed_data/create_secret_info.hpp"
 
@@ -38,7 +38,7 @@ public:
 	APIResult() {};
 
 	T result_;
-	HTTPStatusCode status_;
+	uint16_t status_ = 0;
 	optional<rest_api_objects::IcebergErrorResponse> error_;
 };
 
@@ -129,16 +129,16 @@ public:
 		return success;
 	}
 	bool IsConflict() const {
-		return status == HTTPStatusCode::Conflict_409;
+		return status == 409;
 	}
 	void Throw(const string &url) const;
 
 public:
 	bool success = false;
-	HTTPStatusCode status = HTTPStatusCode::OK_200;
+	uint16_t status = 200;
 	string reason;
 	string body;
-	HTTPHeaders headers;
+	std::vector<std::pair<string, string>> headers;
 	optional<rest_api_objects::IcebergErrorResponse> error_;
 };
 

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "iresearch/main/secret/secret.hpp"
-#include "iresearch/common/http_util.hpp"
+#include "iresearch/http/client.hpp"
 
 #include "iresearch/iceberg/iceberg_attach.hpp"
 #include "iresearch/iceberg/catalog/rest/api/catalog_utils.hpp"
@@ -22,8 +22,8 @@ public:
 	static void ParseExtraHttpHeaders(const Value &headers_value, unordered_map<string, string> &out_headers);
 
 public:
-	virtual unique_ptr<HTTPResponse> Request(RequestType request_type, ClientContext &context,
-	                                         const IRCEndpointBuilder &endpoint_builder, HTTPHeaders &headers,
+	virtual irs::http::Response Request(irs::http::Method method, ClientContext &context,
+	                                         const IRCEndpointBuilder &endpoint_builder, irs::http::HeaderMap &headers,
 	                                         const string &data = "") = 0;
 
 public:

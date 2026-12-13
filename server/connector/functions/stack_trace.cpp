@@ -28,6 +28,7 @@
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/extension/extension_loader.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/utils/settings.hpp>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -67,7 +68,7 @@ duckdb::unique_ptr<duckdb::GlobalTableFunctionState> StackTraceInit(
   {
     duckdb::TaskScheduler::BlockingScope blocking;
     result->stacks =
-      CollectStacks(context, std::chrono::milliseconds{GetIntSetting(
+      CollectStacks(context, std::chrono::milliseconds{irs::GetIntSetting(
                                context, "sdb_stack_trace_timeout")});
   }
   context.InterruptCheck();

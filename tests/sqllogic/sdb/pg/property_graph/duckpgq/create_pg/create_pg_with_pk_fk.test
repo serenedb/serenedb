@@ -1,0 +1,352 @@
+statement ok
+create table v (
+    id BIGINT primary key,
+    name varchar
+);
+
+
+statement ok
+INSERT INTO v VALUES (1, 'a');
+
+
+statement ok
+create table e (
+    id bigint primary key,
+    src BIGINT REFERENCES v(id),
+    dst BIGINT REFERENCES v(id)
+);
+
+
+statement error
+create property graph g
+vertex tables (v)
+edge tables (e source v destination v);
+----
+db error: ERROR: more than one suitable foreign key exists for SOURCE key of edge "e"
+
+
+statement ok
+create table w (
+    id BIGINT primary key,
+    name varchar
+);
+
+
+statement ok
+INSERT INTO w VALUES (2, 'b');
+
+
+statement ok
+create table e2 (
+    id bigint primary key,
+    src BIGINT REFERENCES v(id),
+    dst BIGINT REFERENCES w(id)
+);
+
+
+statement ok
+INSERT INTO e2 VALUES (1, 1, 2);
+
+
+statement error
+create property graph g
+vertex tables (v)
+edge tables (e2 source v destination w);
+----
+db error: ERROR: destination vertex "w" of edge "e2" does not exist
+
+
+statement ok
+create property graph g
+vertex tables (v, w)
+edge tables (e2 source v destination w);
+
+
+query
+FROM GRAPH_TABLE (g MATCH (v:v)-[e2:e2]->(w:w) COLUMNS (v.id, w.id));
+----
+id	id
+1	2
+
+
+statement ok
+CREATE TABLE a (
+    id BIGINT,
+    name VARCHAR
+);
+
+
+statement error
+CREATE TABLE b (
+    name VARCHAR,
+    src BIGINT REFERENCES a(id),
+    dst BIGINT,
+);
+----
+db error: ERROR: Failed to create foreign key: there is no primary key or unique constraint for referenced table "a"
+
+
+statement ok
+CREATE TABLE b (
+    name VARCHAR,
+    src BIGINT,
+    dst BIGINT,
+);
+
+
+statement error
+CREATE PROPERTY GRAPH g2 VERTEX TABLES (a KEY ("id")) EDGE TABLES (b KEY ("name") SOURCE a DESTINATION a);
+----
+db error: ERROR: no SOURCE key specified and no suitable foreign key exists for definition of edge "b"
+
+
+statement ok
+CREATE TABLE a_pk (
+    id BIGINT primary key,
+    name VARCHAR
+);
+
+
+statement ok
+CREATE TABLE b_pk (
+    name VARCHAR,
+    src BIGINT REFERENCES a_pk(id),
+    dst BIGINT,
+);
+
+
+statement ok
+CREATE PROPERTY GRAPH g2 VERTEX TABLES (a_pk) EDGE TABLES (b_pk KEY ("name") SOURCE a_pk DESTINATION a_pk);
+
+
+statement ok
+CREATE TABLE x (
+    id BIGINT PRIMARY KEY,
+    name VARCHAR
+);
+
+
+statement ok
+CREATE TABLE y (
+    id BIGINT PRIMARY KEY,
+    src BIGINT REFERENCES x(id),
+    dst BIGINT REFERENCES x(id)
+);
+
+
+statement error
+CREATE PROPERTY GRAPH g3
+VERTEX TABLES (x)
+EDGE TABLES (y SOURCE x DESTINATION x);
+----
+db error: ERROR: more than one suitable foreign key exists for SOURCE key of edge "y"
+
+
+statement error
+CREATE PROPERTY GRAPH g3
+VERTEX TABLES (x)
+EDGE TABLES (y SOURCE KEY (src) REFERENCES x (id) DESTINATION x);
+----
+db error: ERROR: more than one suitable foreign key exists for DESTINATION key of edge "y"
+
+
+statement ok
+CREATE PROPERTY GRAPH g3_explicit
+VERTEX TABLES (x)
+EDGE TABLES (y SOURCE KEY (src) REFERENCES x (id)
+                             DESTINATION KEY (dst) REFERENCES x (id));
+
+
+query
+FROM GRAPH_TABLE (g3_explicit MATCH (x:x)-[y:y]->(x:x) COLUMNS (x.id));
+----
+id
+
+
+statement ok
+CREATE TABLE m (
+    id BIGINT PRIMARY KEY,
+    name VARCHAR
+);
+
+
+statement ok
+CREATE TABLE n (
+    id BIGINT PRIMARY KEY,
+    src BIGINT,
+    dst BIGINT
+);
+
+
+statement error
+CREATE PROPERTY GRAPH g4
+VERTEX TABLES (m)
+EDGE TABLES (n SOURCE m DESTINATION m);
+----
+db error: ERROR: no SOURCE key specified and no suitable foreign key exists for definition of edge "n"
+
+
+statement error
+CREATE PROPERTY GRAPH g4
+VERTEX TABLES (m)
+EDGE TABLES (n SOURCE KEY (src) REFERENCES m DESTINATION m);
+----
+db error: ERROR: syntax error at or near "DESTINATION"
+
+
+statement ok
+CREATE TABLE p (
+    id BIGINT PRIMARY KEY,
+    name VARCHAR
+);
+
+
+statement ok
+CREATE TABLE q (
+    id BIGINT PRIMARY KEY,
+    src BIGINT,
+    dst BIGINT REFERENCES p(id)
+);
+
+
+statement error
+CREATE PROPERTY GRAPH g5
+VERTEX TABLES (p)
+EDGE TABLES (q DESTINATION p);
+----
+db error: ERROR: syntax error at or near "DESTINATION"
+
+
+statement ok
+CREATE TABLE u (
+    id BIGINT PRIMARY KEY,
+    name VARCHAR
+);
+
+
+statement ok
+CREATE TABLE v2 (
+    id BIGINT PRIMARY KEY,
+    src BIGINT REFERENCES u(id),
+    dst BIGINT
+);
+
+
+statement ok
+CREATE TABLE w2 (
+    id BIGINT PRIMARY KEY,
+    src BIGINT,
+    dst BIGINT REFERENCES u(id)
+);
+
+
+statement error
+CREATE PROPERTY GRAPH g6
+VERTEX TABLES (u)
+EDGE TABLES (v2 SOURCE u, w2 DESTINATION u);
+----
+db error: ERROR: syntax error at or near ","
+
+
+statement ok
+CREATE TABLE vertex_b (
+    id BIGINT PRIMARY KEY,
+    name VARCHAR
+);
+
+
+statement ok
+CREATE PROPERTY GRAPH g11
+VERTEX TABLES (vertex_b);
+
+
+statement ok
+CREATE TABLE node_a (
+    id BIGINT PRIMARY KEY,
+    name VARCHAR
+);
+
+
+statement ok
+CREATE TABLE edge_a (
+    src BIGINT REFERENCES node_a(id),
+    dst BIGINT REFERENCES node_a(id)
+);
+
+
+statement error
+CREATE PROPERTY GRAPH g10
+VERTEX TABLES (node_a)
+EDGE TABLES (edge_a KEY ("src"));
+----
+db error: ERROR: syntax error at or near ")"
+
+
+statement error
+CREATE PROPERTY GRAPH g10
+VERTEX TABLES (node_a)
+EDGE TABLES (edge_a KEY ("src") SOURCE node_a DESTINATION KEY (dst) REFERENCES node_a (id));
+----
+db error: ERROR: more than one suitable foreign key exists for SOURCE key of edge "edge_a"
+
+
+statement ok
+CREATE PROPERTY GRAPH g10
+VERTEX TABLES (node_a)
+EDGE TABLES (edge_a KEY ("src") SOURCE KEY (src) REFERENCES node_a (id) DESTINATION KEY (dst) REFERENCES node_a (id));
+
+
+statement ok
+CREATE OR REPLACE TABLE a (
+    id BIGINT PRIMARY KEY,
+    name VARCHAR
+);
+
+
+statement ok
+CREATE OR REPLACE TABLE b (
+    id BIGINT PRIMARY KEY,
+    description VARCHAR
+);
+
+
+statement ok
+CREATE TABLE edge_ab (
+    id BIGINT PRIMARY KEY,
+    src BIGINT REFERENCES a(id),
+    dst BIGINT REFERENCES b(id)
+);
+
+
+statement ok
+CREATE PROPERTY GRAPH g_relationship
+VERTEX TABLES (a, b)
+EDGE TABLES (edge_ab SOURCE a DESTINATION b);
+
+
+statement error
+SELECT source_table, source_pk, source_fk, destination_table, destination_pk, destination_fk
+FROM __duckpgq_internal
+WHERE property_graph = 'g_relationship' AND table_name = 'edge_ab';
+----
+db error: ERROR: Table with name __duckpgq_internal does not exist!
+Did you mean "pg_publication_rel"?
+
+
+statement ok
+INSERT INTO a VALUES (1, 'Vertex A');
+
+
+statement ok
+INSERT INTO b VALUES (2, 'Vertex B');
+
+
+statement ok
+INSERT INTO edge_ab VALUES (1, 1, 2);
+
+
+query
+FROM GRAPH_TABLE (g_relationship MATCH (a:a)-[edge_ab:edge_ab]->(b:b) COLUMNS (a.id, b.id));
+----
+id	id
+1	2

@@ -1,0 +1,521 @@
+skipif pg-wire-extended
+statement ok
+CREATE TABLE Person(id INT, name VARCHAR); INSERT INTO Person VALUES (1, 'A'), (2, 'B'), (3, 'C');
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE TABLE Person(id INT, name VARCHAR);
+
+
+onlyif pg-wire-extended
+statement ok
+INSERT INTO Person VALUES (1, 'A'), (2, 'B'), (3, 'C');
+
+
+skipif pg-wire-extended
+statement ok
+CREATE TABLE School(id INT, name VARCHAR); INSERT INTO School VALUES (10, 'VU'), (11, 'UvA');
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE TABLE School(id INT, name VARCHAR);
+
+
+onlyif pg-wire-extended
+statement ok
+INSERT INTO School VALUES (10, 'VU'), (11, 'UvA');
+
+
+skipif pg-wire-extended
+statement ok
+CREATE TABLE knows(src INT, dst INT); INSERT INTO knows VALUES (1, 2), (2, 3);
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE TABLE knows(src INT, dst INT);
+
+
+onlyif pg-wire-extended
+statement ok
+INSERT INTO knows VALUES (1, 2), (2, 3);
+
+
+skipif pg-wire-extended
+statement ok
+CREATE TABLE studyAt(pid INT, sid INT); INSERT INTO studyAt VALUES (1, 10), (2, 10), (3, 11);
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE TABLE studyAt(pid INT, sid INT);
+
+
+onlyif pg-wire-extended
+statement ok
+INSERT INTO studyAt VALUES (1, 10), (2, 10), (3, 11);
+
+
+statement ok
+CREATE PROPERTY GRAPH single
+VERTEX TABLES (Person KEY ("id") LABEL Person)
+EDGE TABLES (knows KEY ("src") SOURCE KEY (src) REFERENCES Person (id) DESTINATION KEY (dst) REFERENCES Person (id) LABEL Knows);
+
+
+statement ok
+CREATE PROPERTY GRAPH pg
+VERTEX TABLES (Person KEY ("id") LABEL Person, School KEY ("id") LABEL School)
+EDGE TABLES (
+    knows KEY ("src") SOURCE KEY (src) REFERENCES Person (id) DESTINATION KEY (dst) REFERENCES Person (id) LABEL Knows,
+    studyAt KEY ("pid") SOURCE KEY (pid) REFERENCES Person (id) DESTINATION KEY (sid) REFERENCES School (id) LABEL StudyAt
+);
+
+
+query
+FROM GRAPH_TABLE (single MATCH ()-[k:Knows]->(b:Person) COLUMNS (b.name)) ORDER BY 1;
+----
+name
+B
+C
+
+
+query
+FROM GRAPH_TABLE (pg MATCH (:Person)-[s:StudyAt]->(b:School) COLUMNS (b.name)) ORDER BY 1;
+----
+name
+UvA
+VU
+VU
+
+
+query
+FROM GRAPH_TABLE (single MATCH (a:Person)-[]->(b:Person) COLUMNS (a.name, b.name)) ORDER BY 1;
+----
+name	name
+A	B
+B	C
+
+
+query
+FROM GRAPH_TABLE (pg MATCH (a:Person)-[:Knows]->(b:Person) COLUMNS (a.name, b.name)) ORDER BY 1;
+----
+name	name
+A	B
+B	C
+
+
+statement error
+FROM GRAPH_TABLE (single MATCH (a:Person)-[]->()) ORDER BY 1;
+----
+db error: ERROR: syntax error at or near ")"
+
+
+statement error
+FROM GRAPH_TABLE (single MATCH (a:Person)-[]->() COLUMNS (*)) ORDER BY 1;
+----
+db error: ERROR: "*" is not supported here
+
+
+statement error
+FROM GRAPH_TABLE (single MATCH ()-[]->(b:Person) COLUMNS (*)) ORDER BY 1;
+----
+db error: ERROR: "*" is not supported here
+
+
+statement error
+SELECT count(*) FROM (DESCRIBE FROM GRAPH_TABLE (single MATCH (a:Person)-[]->() COLUMNS (*)));
+----
+db error: ERROR: "*" is not supported here
+
+
+statement error
+SELECT count(*) FROM (DESCRIBE FROM GRAPH_TABLE (single MATCH (a:Person)-[k:Knows]->(b:Person) COLUMNS (*)));
+----
+db error: ERROR: "*" is not supported here
+
+
+statement error
+SELECT count(*) FROM (DESCRIBE FROM GRAPH_TABLE (single MATCH (a:Person)-[k:Knows]->() COLUMNS (*)));
+----
+db error: ERROR: "*" is not supported here
+
+
+statement error
+FROM GRAPH_TABLE (single MATCH ()-[]->() COLUMNS (*));
+----
+db error: ERROR: "*" is not supported here
+
+
+statement error
+FROM GRAPH_TABLE (single MATCH (a:Person)-[]->{1,2}(b:Person) COLUMNS (a.name, b.name)) ORDER BY 1, 2;
+----
+db error: ERROR: element pattern quantifier is not supported
+
+
+statement error
+FROM GRAPH_TABLE (single MATCH p = ANY SHORTEST ()-[]->*(b:Person) WHERE b.name = 'C' COLUMNS (b.name, path_length(p))) ORDER BY 2;
+----
+db error: ERROR: syntax error at or near "p"
+
+
+query
+FROM GRAPH_TABLE (single MATCH ()-[]->()-[]->() COLUMNS (1 AS one));
+----
+one
+1
+
+
+query
+FROM GRAPH_TABLE (pg MATCH (a:Person)-[]->(b:School) COLUMNS (a.name, b.name)) ORDER BY 1;
+----
+name	name
+A	VU
+B	VU
+C	UvA
+
+
+query
+FROM GRAPH_TABLE (pg MATCH (a:School)<-[]-(b:Person) COLUMNS (a.name, b.name)) ORDER BY 1, 2;
+----
+name	name
+UvA	C
+VU	A
+VU	B
+
+
+query
+FROM GRAPH_TABLE (pg MATCH (a:Person)-[]-(b:Person) COLUMNS (a.name, b.name)) ORDER BY 1, 2;
+----
+name	name
+A	B
+B	A
+B	C
+C	B
+
+
+query
+FROM GRAPH_TABLE (pg MATCH ()-[s:StudyAt]->(b:School) COLUMNS (b.name)) ORDER BY 1;
+----
+name
+UvA
+VU
+VU
+
+
+query rowsort
+FROM GRAPH_TABLE (pg MATCH ()-[]->(b:School) COLUMNS (b.name));
+----
+name
+UvA
+VU
+VU
+
+
+query
+FROM GRAPH_TABLE (pg MATCH (a:School)-[]->(b:Person) COLUMNS (a.name, b.name));
+----
+name	name
+
+
+skipif pg-wire-extended
+statement ok
+CREATE TABLE likes(src INT, dst INT); INSERT INTO likes VALUES (3, 1);
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE TABLE likes(src INT, dst INT);
+
+
+onlyif pg-wire-extended
+statement ok
+INSERT INTO likes VALUES (3, 1);
+
+
+statement ok
+CREATE PROPERTY GRAPH two_edges
+VERTEX TABLES (Person KEY ("id") LABEL Person)
+EDGE TABLES (
+    knows KEY ("src") SOURCE KEY (src) REFERENCES Person (id) DESTINATION KEY (dst) REFERENCES Person (id) LABEL Knows,
+    likes KEY ("src") SOURCE KEY (src) REFERENCES Person (id) DESTINATION KEY (dst) REFERENCES Person (id) LABEL Likes
+);
+
+
+query rowsort
+FROM GRAPH_TABLE (two_edges MATCH (a:Person)-[]->(b:Person) COLUMNS (a.name, b.name));
+----
+name	name
+A	B
+B	C
+C	A
+
+
+query
+FROM GRAPH_TABLE (two_edges MATCH (a:Person)-[:Likes]->(b:Person) COLUMNS (a.name, b.name));
+----
+name	name
+C	A
+
+
+query
+FROM GRAPH_TABLE (pg MATCH (person)-[knows]->(b:Person) COLUMNS (person.name, b.name)) ORDER BY 1;
+----
+name	name
+A	B
+B	C
+
+
+statement error
+FROM GRAPH_TABLE (single MATCH (a:Person)-[]->(b:Person) COLUMNS (a.name, e.src));
+----
+db error: ERROR: complex graph table column must specify an explicit column name
+
+
+skipif pg-wire-extended
+statement ok
+CREATE TABLE Company(id INT, name VARCHAR); INSERT INTO Company VALUES (10, 'Acme'), (11, 'Bolt');
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE TABLE Company(id INT, name VARCHAR);
+
+
+onlyif pg-wire-extended
+statement ok
+INSERT INTO Company VALUES (10, 'Acme'), (11, 'Bolt');
+
+
+skipif pg-wire-extended
+statement ok
+CREATE TABLE City(id INT, name VARCHAR); INSERT INTO City VALUES (20, 'Delft'), (21, 'Ede');
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE TABLE City(id INT, name VARCHAR);
+
+
+onlyif pg-wire-extended
+statement ok
+INSERT INTO City VALUES (20, 'Delft'), (21, 'Ede');
+
+
+skipif pg-wire-extended
+statement ok
+CREATE TABLE worksAt(pid INT, cid INT); INSERT INTO worksAt VALUES (1, 10), (2, 11);
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE TABLE worksAt(pid INT, cid INT);
+
+
+onlyif pg-wire-extended
+statement ok
+INSERT INTO worksAt VALUES (1, 10), (2, 11);
+
+
+skipif pg-wire-extended
+statement ok
+CREATE TABLE livesIn(pid INT, cid INT); INSERT INTO livesIn VALUES (1, 20), (3, 21);
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE TABLE livesIn(pid INT, cid INT);
+
+
+onlyif pg-wire-extended
+statement ok
+INSERT INTO livesIn VALUES (1, 20), (3, 21);
+
+
+statement ok
+CREATE PROPERTY GRAPH social
+VERTEX TABLES (Person KEY ("id") LABEL Person, Company KEY ("id") LABEL Company, City KEY ("id") LABEL City)
+EDGE TABLES (
+    knows KEY ("src") SOURCE KEY (src) REFERENCES Person (id) DESTINATION KEY (dst) REFERENCES Person (id) LABEL Knows,
+    worksAt KEY ("pid") SOURCE KEY (pid) REFERENCES Person (id) DESTINATION KEY (cid) REFERENCES Company (id) LABEL WorksAt,
+    livesIn KEY ("pid") SOURCE KEY (pid) REFERENCES Person (id) DESTINATION KEY (cid) REFERENCES City (id) LABEL LivesIn
+);
+
+
+query
+FROM GRAPH_TABLE (social MATCH (a:Person)-[w:WorksAt]->(c) COLUMNS (a.name, c.name)) ORDER BY 1;
+----
+name	name
+A	Acme
+B	Bolt
+
+
+query
+FROM GRAPH_TABLE (social MATCH (c)<-[w:WorksAt]-(a:Person) COLUMNS (c.name, a.name)) ORDER BY 1;
+----
+name	name
+Acme	A
+Bolt	B
+
+
+query
+FROM GRAPH_TABLE (social MATCH (p)-[l:LivesIn]->(c:City) COLUMNS (p.name, c.name)) ORDER BY 1;
+----
+name	name
+A	Delft
+C	Ede
+
+
+query
+FROM GRAPH_TABLE (social MATCH (x)-[k:Knows]->(y)-[w:WorksAt]->(c) COLUMNS (x.name, y.name, c.name));
+----
+name	name	name
+A	B	Bolt
+
+
+statement error
+FROM GRAPH_TABLE (social MATCH (a:Person)-[k:Knows]->{1,2}(b) COLUMNS (a.name, b.name)) ORDER BY 1, 2;
+----
+db error: ERROR: element pattern quantifier is not supported
+
+
+statement error
+FROM GRAPH_TABLE (social MATCH (a:Person)-[w:WorksAt]->?(c) COLUMNS (a.name, c.name)) ORDER BY 1;
+----
+db error: ERROR: syntax error at or near "?"
+
+
+statement error
+FROM GRAPH_TABLE (social MATCH p = ANY SHORTEST (a:Person)-[k:Knows]->*(b) COLUMNS (a.name, b.name, path_length(p)))
+ORDER BY 1, 2;
+----
+db error: ERROR: syntax error at or near "p"
+
+
+statement error
+FROM GRAPH_TABLE (social MATCH (a:Person)-[w:WorksAt]->(c) COLUMNS (a.name, element_id(c))) ORDER BY 1;
+----
+db error: ERROR: complex graph table column must specify an explicit column name
+
+
+statement error
+FROM GRAPH_TABLE (social MATCH (a:Person)-[w:WorksAt]->(c) COLUMNS (*)) ORDER BY ALL;
+----
+db error: ERROR: "*" is not supported here
+
+
+statement error
+FROM GRAPH_TABLE (social MATCH (a)-[w:WorksAt]->(c), (a)-[l:LivesIn]->(d) COLUMNS (a.name, c.name, d.name));
+----
+db error: ERROR: multiple path patterns in one GRAPH_TABLE clause not supported
+
+
+statement error
+SELECT DISTINCT * FROM GRAPH_TABLE (social
+    MATCH (c)-[w:WorksAt]-(x)<-[w2:WorksAt]-(p), (c)-[l:LivesIn]-(y)<-[l2:LivesIn]-(q)
+    COLUMNS (c.name AS c, x.name AS x, y.name AS y));
+----
+db error: ERROR: multiple path patterns in one GRAPH_TABLE clause not supported
+
+
+statement error
+FROM GRAPH_TABLE (social MATCH (a:Person)-[w:WorksAt]->(c), (c)-[l:LivesIn]->(d:City) COLUMNS (c.name));
+----
+db error: ERROR: multiple path patterns in one GRAPH_TABLE clause not supported
+
+
+query
+FROM GRAPH_TABLE (social MATCH (c)-[w:WorksAt]-(a:Person) COLUMNS (c.name, a.name)) ORDER BY 1;
+----
+name	name
+Acme	A
+Bolt	B
+
+
+query rowsort
+FROM GRAPH_TABLE (social MATCH (c)-[w:WorksAt]-(x) COLUMNS (c.name));
+----
+name
+A
+Acme
+B
+Bolt
+
+
+query
+FROM GRAPH_TABLE (social MATCH (a:Person)-[k:Knows]-(b) COLUMNS (a.name, b.name)) ORDER BY 1, 2;
+----
+name	name
+A	B
+B	A
+B	C
+C	B
+
+
+query
+FROM GRAPH_TABLE (social MATCH (a:Person)<-[w:WorksAt]-(c) COLUMNS (c.name));
+----
+name
+
+
+statement error
+FROM GRAPH_TABLE (social MATCH (a:Person)<-[w:WorksAt]->(c) COLUMNS (c.name));
+----
+db error: ERROR: syntax error at or near "->"
+
+
+statement error
+FROM GRAPH_TABLE (social MATCH (a:Person)<-[]->(c:Company) COLUMNS (c.name));
+----
+db error: ERROR: syntax error at or near "->"
+
+
+query rowsort
+FROM GRAPH_TABLE (social MATCH (a:Person)-[e:WorksAt|LivesIn]->(c) COLUMNS (a.name, c.name));
+----
+name	name
+A	Acme
+A	Delft
+B	Bolt
+C	Ede
+
+
+query rowsort
+FROM GRAPH_TABLE (social MATCH (a:Company)<-[e:WorksAt|Knows]-(p) COLUMNS (a.name, p.name));
+----
+name	name
+Acme	A
+Bolt	B
+
+
+query rowsort
+FROM GRAPH_TABLE (social MATCH (a:Person|Company)-[w:WorksAt]->(c) COLUMNS (a.name, c.name));
+----
+name	name
+A	Acme
+B	Bolt
+
+
+query
+FROM GRAPH_TABLE (social MATCH (a:Company|City)-[e:WorksAt|LivesIn]->(c) COLUMNS (c.name));
+----
+name
+
+
+statement error
+FROM GRAPH_TABLE (social MATCH (x)-[]->(y), TRAIL (a:Person)-[k:Knows]->{1,2}(b:Person) COLUMNS (a.name));
+----
+db error: ERROR: syntax error at or near "TRAIL"
+
+
+query rowsort
+FROM GRAPH_TABLE (social MATCH (a:Person)-[]->(c) COLUMNS (c.name));
+----
+name
+Acme
+B
+Bolt
+C
+Delft
+Ede

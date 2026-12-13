@@ -1,0 +1,284 @@
+statement ok
+CREATE TABLE Student(id BIGINT, name VARCHAR);
+
+
+statement ok
+INSERT INTO Student VALUES (0, 'Daniel'), (1, 'Tavneet'), (2, 'Gabor'), (3, 'Peter'), (4, 'David');
+
+
+statement ok
+CREATE TABLE know(src BIGINT, dst BIGINT, createDate BIGINT);
+
+
+statement ok
+INSERT INTO know VALUES (0,1, 10), (0,2, 11), (0,3, 12), (3,0, 13), (1,2, 14), (1,3, 15), (2,3, 16), (4,3, 17);
+
+
+statement ok
+CREATE TABLE School(name VARCHAR, Id BIGINT, Kind VARCHAR);
+
+
+statement ok
+INSERT INTO School VALUES ('VU', 0, 'University'), ('UVA', 1, 'University');
+
+
+statement ok
+CREATE TABLE StudyAt(personId BIGINT, schoolId BIGINT);
+
+
+statement ok
+INSERT INTO StudyAt VALUES (0, 0), (1, 0), (2, 1), (3, 1), (4, 1);
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (pg MATCH (a:Person)-[k:Knows]->(b:Person));
+----
+db error: ERROR: syntax error at or near ")"
+
+
+statement ok
+CREATE PROPERTY GRAPH pg
+VERTEX TABLES (
+    Student KEY ("id") LABEL Person PROPERTIES (id, name),
+    School KEY ("name") LABEL SCHOOL
+)
+EDGE TABLES (
+    know KEY ("src") SOURCE KEY (src) REFERENCES Student (id)
+         DESTINATION KEY (dst) REFERENCES Student (id)
+         LABEL Knows,
+    StudyAt KEY ("personid") SOURCE KEY (personId) REFERENCES Student (id)
+            DESTINATION KEY (schoolId) REFERENCES School (id)
+            LABEL StudyAt
+);
+
+
+query
+SELECT a_name, b_name
+FROM GRAPH_TABLE (pg
+    MATCH (a:Person)-[k:Knows]->(b:Person)
+    WHERE k.createDate > 15
+    COLUMNS (a.name AS a_name, b.name AS b_name)
+)
+ORDER BY ALL;
+----
+a_name	b_name
+David	Peter
+Gabor	Peter
+
+
+statement error
+SELECT count(*) FROM GRAPH_TABLE (pg MATCH (a:Person)<-[k:Knows]-(b:Person));
+----
+db error: ERROR: syntax error at or near ")"
+
+
+statement error
+SELECT count(*) FROM GRAPH_TABLE (pg MATCH (a:Person)-[k:Knows]-(b:Person));
+----
+db error: ERROR: syntax error at or near ")"
+
+
+statement error
+SELECT count(*) FROM GRAPH TABLE (pg MATCH (a:Person)-[k:Knows]- >(b:Person));
+----
+db error: ERROR: syntax error at or near "TABLE"
+
+
+query
+SELECT count(*) FROM GRAPH_TABLE (pg MATCH (a:Person) - [k:Knows] -> (b:Person) COLUMNS (a.name));
+----
+count
+8
+
+
+query
+SELECT b_name FROM GRAPH_TABLE (pg MATCH (a IS Person WHERE a.name = 'David')-[k IS Knows]->(b IS Person) COLUMNS (b.name AS b_name));
+----
+b_name
+Peter
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (pg MATCH (a:Person WHERE a.name = 'David')-[k:Knows]->(b:Person)) AS t(x, y, z, w);
+----
+db error: ERROR: syntax error at or near ")"
+
+
+statement error
+SELECT len, b_name
+FROM GRAPH_TABLE (pg
+    MATCH p = ANY SHORTEST (a:Person WHERE a.name = 'Daniel')-[k:Knows]->{1,3}(b:Person)
+    COLUMNS (path_length(p) AS len, b.name AS b_name)
+)
+ORDER BY ALL;
+----
+db error: ERROR: syntax error at or near "p"
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (pg MATCH p = ANY SHORTEST (a:Person)-[k:Knows]->*(b:Person) COLUMNS (b.name));
+----
+db error: ERROR: syntax error at or near "p"
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (pg MATCH p = ANY SHORTEST (a:Person)-[k:Knows]-> *(b:Person) COLUMNS (b.name));
+----
+db error: ERROR: syntax error at or near "p"
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (pg MATCH p = ANY SHORTEST (a:Person)-[k:Knows]->+(b:Person) COLUMNS (b.name));
+----
+db error: ERROR: syntax error at or near "p"
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (pg MATCH p = ANY SHORTEST (a:Person)-[k:Knows]-*(b:Person) COLUMNS (b.name));
+----
+db error: ERROR: syntax error at or near "p"
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (pg MATCH p = ANY SHORTEST WALK (a:Person)-[k:Knows]->{1,3}(b:Person) COLUMNS (b.name));
+----
+db error: ERROR: syntax error at or near "p"
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (pg MATCH (a:Person)-[k:Knows]->?(b:Person) COLUMNS (b.name));
+----
+db error: ERROR: syntax error at or near "?"
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (pg MATCH (a:Person)-[k:Knows]->{2}(b:Person) COLUMNS (b.name));
+----
+db error: ERROR: element pattern quantifier is not supported
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (pg MATCH (a:Person)-[k:Knows]->{3,1}(b:Person) COLUMNS (b.name));
+----
+db error: ERROR: element pattern quantifier is not supported
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (pg MATCH (a:Person)-[k:Knows]*(b:Person));
+----
+db error: ERROR: syntax error at or near "*"
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (pg MATCH (a:Person)-> *(b:Person));
+----
+db error: ERROR: syntax error at or near "*"
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (pg MATCH ANY SHORTEST (a:Person)-> *(b:Person));
+----
+db error: ERROR: syntax error at or near "ANY"
+
+
+statement error
+SELECT count(*)
+FROM GRAPH_TABLE (pg
+    MATCH (a:Person)-[k:Knows]->(b:Person), (b:Person)-[s:StudyAt]->(c:School)
+    COLUMNS (a.name, c.name)
+);
+----
+db error: ERROR: multiple path patterns in one GRAPH_TABLE clause not supported
+
+
+query
+WITH g AS (
+    SELECT * FROM GRAPH_TABLE (pg MATCH (a:Person)-[k:Knows]->(b:Person) COLUMNS (a.name AS a_name, b.name AS b_name))
+)
+SELECT count(*) FROM g JOIN Student s ON s.name = g.a_name;
+----
+count
+8
+
+
+statement ok
+CREATE VIEW knows_view AS SELECT * FROM GRAPH_TABLE (pg MATCH (a:Person)-[k:Knows]->(b:Person) COLUMNS (a.name AS a_name));
+
+
+query
+SELECT count(*) FROM knows_view;
+----
+count
+8
+
+
+statement ok
+CREATE TABLE knows_copy AS SELECT * FROM GRAPH_TABLE (pg MATCH (a:Person)-[k:Knows]->(b:Person) COLUMNS (a.name AS a_name));
+
+
+statement ok
+INSERT INTO knows_copy SELECT * FROM GRAPH_TABLE (pg MATCH (a:Person)-[k:Knows]->(b:Person) COLUMNS (a.name AS a_name));
+
+
+query
+SELECT count(*) FROM knows_copy;
+----
+count
+16
+
+
+statement error
+EXPLAIN SELECT count(*) FROM GRAPH_TABLE (pg MATCH (a:Person)-[k:Knows]->(b:Person));
+----
+db error: ERROR: syntax error at or near ")"
+
+
+statement error
+PREPARE recent AS SELECT count(*) FROM GRAPH_TABLE (pg MATCH (a:Person)-[k:Knows]->(b:Person) WHERE k.createDate > ?);
+----
+db error: ERROR: syntax error at or near ")"
+
+
+statement error
+EXECUTE recent(15);
+----
+db error: ERROR: prepared statement "recent" does not exist
+
+
+statement error
+EXECUTE recent(10);
+----
+db error: ERROR: prepared statement "recent" does not exist
+
+
+statement error
+SELECT * FROM duckpgq_match();
+----
+db error: ERROR: Table Function with name duckpgq_match does not exist!
+Did you mean "postgres_attach"?
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (missing_graph MATCH (a:Person));
+----
+db error: ERROR: syntax error at or near ")"
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (pg MATCH (a:Nobody));
+----
+db error: ERROR: syntax error at or near ")"
+
+
+connection con1
+statement error
+SELECT * FROM GRAPH_TABLE (pg MATCH (a:Person));
+----
+db error: ERROR: syntax error at or near ")"
+
+
+connection con1
+statement error
+SELECT count(*) FROM GRAPH_TABLE (pg MATCH (a:Person)-[k:Knows]->(b:Person));
+----
+db error: ERROR: syntax error at or near ")"

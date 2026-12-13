@@ -1,0 +1,304 @@
+statement error
+SELECT len(current_setting('active_grammar_extensions'));
+----
+db error: ERROR: unrecognized configuration parameter "active_grammar_extensions"
+
+Did you mean: "scram_iterations"
+
+
+statement error
+CREATE PROPERTY GRAPH inactive VERTEX TABLES (v);
+----
+db error: ERROR: Table with name v does not exist!
+Did you mean "pg_views"?
+
+
+statement ok
+CREATE TABLE words(graph INTEGER, property INTEGER, vertex INTEGER, edge INTEGER, destination INTEGER, properties INTEGER, are INTEGER);
+
+
+statement ok
+INSERT INTO words VALUES (1, 2, 3, 4, 5, 6, 7);
+
+
+query
+SELECT graph + property + vertex + edge + destination + properties + are FROM words;
+----
+?column?
+28
+
+
+query
+SELECT 'CREATE PROPERTY GRAPH; GRAPH_TABLE is just text';
+----
+?column?
+CREATE PROPERTY GRAPH; GRAPH_TABLE is just text
+
+
+statement ok
+CREATE TABLE v(id BIGINT PRIMARY KEY, name VARCHAR, kind INTEGER);
+
+
+statement ok
+CREATE TABLE w(id BIGINT PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE e(src BIGINT REFERENCES v(id), dst BIGINT REFERENCES w(id), weight INTEGER);
+
+
+statement ok
+CREATE PROPERTY GRAPH vertices_only VERTEX TABLES (v);
+
+
+statement error
+SELECT table_name, label, properties FROM __duckpgq_internal WHERE property_graph = 'vertices_only';
+----
+db error: ERROR: Table with name __duckpgq_internal does not exist!
+Did you mean "pg_publication_rel"?
+
+
+statement error
+CREATE PROPERTY GRAPH explicit_graph
+VERTEX TABLES (
+    v AS people LABEL Person PROPERTIES (id AS person_id, name, kind) IN kind (Student, Teacher),
+    w LABEL Place NO PROPERTIES
+)
+EDGE TABLES (
+    e AS links KEY ("src") SOURCE KEY (src) REFERENCES people (id)
+               DESTINATION KEY (dst) REFERENCES w (id)
+               LABEL Visits PROPERTIES (weight AS cost)
+);
+----
+db error: ERROR: syntax error at or near "IN"
+
+
+statement error
+SELECT table_name, label, properties, column_aliases, sub_labels
+FROM __duckpgq_internal WHERE property_graph = 'explicit_graph';
+----
+db error: ERROR: Table with name __duckpgq_internal does not exist!
+Did you mean "pg_publication_rel"?
+
+
+statement error
+SELECT source_table, source_fk, source_pk, destination_fk, destination_pk
+FROM __duckpgq_internal WHERE property_graph = 'explicit_graph' AND NOT is_vertex_table;
+----
+db error: ERROR: Table with name __duckpgq_internal does not exist!
+Did you mean "pg_publication_rel"?
+
+
+statement error
+CREATE PROPERTY GRAPH inferred_graph
+VERTEX TABLES (v, w)
+EDGE TABLES (e KEY ("src") SOURCE v DESTINATION w ALL PROPERTIES);
+----
+db error: ERROR: syntax error at or near "ALL"
+
+
+statement error
+SELECT source_fk, source_pk, destination_fk, destination_pk
+FROM __duckpgq_internal WHERE property_graph = 'inferred_graph' AND NOT is_vertex_table;
+----
+db error: ERROR: Table with name __duckpgq_internal does not exist!
+Did you mean "pg_publication_rel"?
+
+
+statement error
+CREATE PROPERTY GRAPH except_graph VERTEX TABLES (v PROPERTIES ARE ALL COLUMNS EXCEPT (kind) IN kind (Student, Teacher));
+----
+db error: ERROR: syntax error at or near "ARE"
+
+
+statement error
+SELECT label, properties, sub_labels FROM __duckpgq_internal WHERE property_graph = 'except_graph';
+----
+db error: ERROR: Table with name __duckpgq_internal does not exist!
+Did you mean "pg_publication_rel"?
+
+
+statement ok
+CREATE PROPERTY GRAPH all_columns_graph VERTEX TABLES (v PROPERTIES ALL COLUMNS);
+
+
+statement error
+CREATE PROPERTY GRAPH all_properties_graph VERTEX TABLES (v ALL PROPERTIES);
+----
+db error: ERROR: syntax error at or near "ALL"
+
+
+statement error
+SELECT count(*), min(properties::VARCHAR) FROM __duckpgq_internal WHERE property_graph IN ('all_columns_graph', 'all_properties_graph');
+----
+db error: ERROR: Table with name __duckpgq_internal does not exist!
+Did you mean "pg_publication_rel"?
+
+
+statement ok
+CREATE SCHEMA graph_schema;
+
+
+statement ok
+CREATE TABLE graph_schema."Vertex Table"("Vertex ID" BIGINT, "Display Name" VARCHAR);
+
+
+statement ok
+CREATE PROPERTY GRAPH "Quoted Graph" VERTEX TABLES (graph_schema."Vertex Table" KEY ("Vertex ID") LABEL "Vertex Label" PROPERTIES ("Vertex ID", "Display Name"));
+
+
+statement error
+SELECT table_name, label, schema, properties FROM __duckpgq_internal WHERE property_graph = 'Quoted Graph';
+----
+db error: ERROR: Table with name __duckpgq_internal does not exist!
+Did you mean "pg_publication_rel"?
+
+
+statement ok
+CREATE TABLE graph_schema.cv(a BIGINT, b BIGINT, PRIMARY KEY (a, b));
+
+
+statement ok
+CREATE TABLE graph_schema.ce(sa BIGINT, sb BIGINT, da BIGINT, db BIGINT);
+
+
+statement error
+CREATE PROPERTY GRAPH graph_schema.composite_graph
+VERTEX TABLES (graph_schema.cv AS CompositeVertex)
+EDGE TABLES (graph_schema.ce KEY ("sa")
+    SOURCE KEY (sa, sb) REFERENCES cv (a, b)
+    DESTINATION KEY (da, db) REFERENCES CompositeVertex (a, b) NO PROPERTIES);
+----
+db error: ERROR: source vertex "cv" of edge "ce" does not exist
+
+
+statement error
+SELECT source_table, source_schema, source_fk, source_pk, destination_table, destination_schema, destination_pk
+FROM __duckpgq_internal WHERE property_graph = 'composite_graph' AND NOT is_vertex_table;
+----
+db error: ERROR: Table with name __duckpgq_internal does not exist!
+Did you mean "pg_publication_rel"?
+
+
+skipif pg-wire-extended
+statement error
+CREATE TABLE mixed(id BIGINT); /* PROPERTY GRAPH */ CREATE PROPERTY GRAPH mixed_graph VERTEX TABLES (mixed); INSERT INTO mixed VALUES (42);
+----
+db error: ERROR: no key specified and no suitable primary key exists for definition of element "mixed"
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE TABLE mixed(id BIGINT);
+
+
+onlyif pg-wire-extended
+statement error
+/* PROPERTY GRAPH */ CREATE PROPERTY GRAPH mixed_graph VERTEX TABLES (mixed);
+----
+db error: ERROR: no key specified and no suitable primary key exists for definition of element "mixed"
+
+
+onlyif pg-wire-extended
+statement ok
+INSERT INTO mixed VALUES (42);
+
+
+skipif pg-wire-extended
+statement error
+SELECT id FROM mixed;
+----
+db error: ERROR: Table with name mixed does not exist!
+Did you mean "pg_partitioned_table"?
+
+
+onlyif pg-wire-extended
+query
+SELECT id FROM mixed;
+----
+id
+42
+
+
+statement error
+PREPARE create_again AS CREATE PROPERTY GRAPH IF NOT EXISTS vertices_only VERTEX TABLES (v);
+----
+db error: ERROR: syntax error at or near "NOT"
+
+
+statement error
+CREATE PROPERTY GRAPH IF NOT EXISTS vertices_only VERTEX TABLES (v);
+----
+db error: ERROR: syntax error at or near "NOT"
+
+
+statement error
+CREATE PROPERTY GRAPH IF NOT EXISTS vertices_only VERTEX TABLES (v);
+----
+db error: ERROR: syntax error at or near "NOT"
+
+
+skipif pg-wire-extended
+statement ok
+DROP PROPERTY GRAPH IF EXISTS vertices_only; CREATE PROPERTY GRAPH vertices_only VERTEX TABLES (v LABEL Replacement NO PROPERTIES);
+
+
+onlyif pg-wire-extended
+statement ok
+DROP PROPERTY GRAPH IF EXISTS vertices_only;
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE PROPERTY GRAPH vertices_only VERTEX TABLES (v LABEL Replacement NO PROPERTIES);
+
+
+statement error
+SELECT label, properties FROM __duckpgq_internal WHERE property_graph = 'vertices_only';
+----
+db error: ERROR: Table with name __duckpgq_internal does not exist!
+Did you mean "pg_publication_rel"?
+
+
+connection other
+statement error
+SELECT len(current_setting('active_grammar_extensions'));
+----
+db error: ERROR: unrecognized configuration parameter "active_grammar_extensions"
+
+Did you mean: "scram_iterations"
+
+
+connection other
+statement ok
+CREATE PROPERTY GRAPH other_graph VERTEX TABLES (v);
+
+
+connection other
+statement error
+CREATE PROPERTY GRAPH other_graph VERTEX TABLES (v);
+----
+db error: ERROR: relation "other_graph" already exists
+
+
+statement error
+RESET active_grammar_extensions;
+----
+db error: ERROR: unrecognized configuration parameter "active_grammar_extensions"
+
+Did you mean: "scram_iterations"
+
+
+statement ok
+CREATE PROPERTY GRAPH disabled_graph VERTEX TABLES (v);
+
+
+query
+SELECT count(*) FROM v;
+----
+count
+0
+
+
+statement ok
+CREATE PROPERTY GRAPH reenabled_graph VERTEX TABLES (v);

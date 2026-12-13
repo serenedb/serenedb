@@ -1,0 +1,407 @@
+skipif pg-wire-extended
+statement ok
+CREATE TABLE student(id INT); INSERT INTO student(id) VALUES (10), (20), (30), (40);
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE TABLE student(id INT);
+
+
+onlyif pg-wire-extended
+statement ok
+INSERT INTO student(id) VALUES (10), (20), (30), (40);
+
+
+skipif pg-wire-extended
+statement ok
+CREATE TABLE know(src INT, dst INT); INSERT INTO know(src, dst) VALUES (40, 20), (10,30), (10,10), (20,10), (30,10);
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE TABLE know(src INT, dst INT);
+
+
+onlyif pg-wire-extended
+statement ok
+INSERT INTO know(src, dst) VALUES (40, 20), (10,30), (10,10), (20,10), (30,10);
+
+
+skipif pg-wire-extended
+statement ok
+CREATE TABLE school(id INT); INSERT INTO school(id) VALUES (10), (20);
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE TABLE school(id INT);
+
+
+onlyif pg-wire-extended
+statement ok
+INSERT INTO school(id) VALUES (10), (20);
+
+
+skipif pg-wire-extended
+statement ok
+CREATE TABLE studies(student_id INT, school_id INT); INSERT INTO studies VALUES (10, 10), (20, 20);
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE TABLE studies(student_id INT, school_id INT);
+
+
+onlyif pg-wire-extended
+statement ok
+INSERT INTO studies VALUES (10, 10), (20, 20);
+
+
+statement ok
+CREATE PROPERTY GRAPH g
+VERTEX TABLES (student KEY ("id"), school KEY ("id"))
+EDGE TABLES (
+    know KEY ("src") SOURCE KEY (src) REFERENCES student (id) DESTINATION KEY (dst) REFERENCES student (id),
+    studies KEY ("student_id") SOURCE KEY (student_id) REFERENCES student (id) DESTINATION KEY (school_id) REFERENCES school (id)
+    );
+
+
+statement error
+FROM GRAPH_TABLE (g
+    MATCH ANY SHORTEST (a:student)-[k:know]->{0,0}(b:student)
+    WHERE a.id = 10
+    COLUMNS (a.id AS a_id, b.id AS b_id)
+    );
+----
+db error: ERROR: syntax error at or near "ANY"
+
+
+statement error
+FROM GRAPH_TABLE (g
+    MATCH ANY SHORTEST (a:student)-[k:know]->{1,1}(b:student)
+    WHERE a.id = 10
+    COLUMNS (a.id AS a_id, b.id AS b_id)
+    );
+----
+db error: ERROR: syntax error at or near "ANY"
+
+
+statement error
+FROM GRAPH_TABLE (g
+    MATCH (a:student)-[k:know]->{0,0}(b:student)
+    COLUMNS (a.id AS a_id, b.id AS b_id)
+    );
+----
+db error: ERROR: element pattern quantifier is not supported
+
+
+statement error
+FROM GRAPH_TABLE (g
+    MATCH (a:student)<-[k:know]-{0,0}(b:student)
+    COLUMNS (a.id AS a_id, b.id AS b_id)
+    );
+----
+db error: ERROR: element pattern quantifier is not supported
+
+
+statement error
+FROM GRAPH_TABLE (g
+    MATCH (a:student)-[k:know]-{0,0}(b:student WHERE b.id >= 30)
+    COLUMNS (a.id AS a_id, b.id AS b_id)
+    );
+----
+db error: ERROR: element pattern quantifier is not supported
+
+
+statement error
+FROM GRAPH_TABLE (g
+    MATCH (a:student)-[s:studies]->{0,0}(b:school)
+    COLUMNS (a.id AS a_id, b.id AS b_id)
+    );
+----
+db error: ERROR: element pattern quantifier is not supported
+
+
+statement error
+FROM GRAPH_TABLE (g
+    MATCH (a:student WHERE a.id = 10)-[k:know]->{0,0}(b:student)-[k2:know]->(c:student)
+    COLUMNS (a.id AS a_id, b.id AS b_id, c.id AS c_id)
+    );
+----
+db error: ERROR: element pattern quantifier is not supported
+
+
+statement error
+FROM GRAPH_TABLE (g
+    MATCH p = ANY SHORTEST (a:student WHERE a.id = 20)-[k:know]->{0,0}(b:student)
+    COLUMNS (a.id AS a_id, b.id AS b_id, path_length(p) AS len, element_id(p) AS elements, vertices(p) AS v, edges(p) AS e)
+    );
+----
+db error: ERROR: syntax error at or near "p"
+
+
+statement error
+FROM GRAPH_TABLE (g
+    MATCH p = ANY SHORTEST (a:student WHERE a.id = 20)-[k:know]->{0,0}(b:student)
+    COLUMNS (path_length(p), element_id(p))
+    );
+----
+db error: ERROR: syntax error at or near "p"
+
+
+statement error
+FROM GRAPH_TABLE (g
+    MATCH p = ANY SHORTEST (a:student WHERE a.id = 20)-[k:know]->{1,1}(b:student)
+    COLUMNS (path_length(p), element_id(p))
+    );
+----
+db error: ERROR: syntax error at or near "p"
+
+
+statement error
+FROM GRAPH_TABLE (g
+    MATCH (a:student)-[k:know]->{0}(b:student)
+    COLUMNS (a.id AS a_id, b.id AS b_id)
+    );
+----
+db error: ERROR: element pattern quantifier is not supported
+
+
+statement error
+FROM GRAPH_TABLE (g
+    MATCH (a:student)-[k:know]->{,0}(b:student)
+    COLUMNS (a.id AS a_id, b.id AS b_id)
+    );
+----
+db error: ERROR: element pattern quantifier is not supported
+
+
+statement error
+FROM GRAPH_TABLE (g
+    MATCH (a:student)-[k:know WHERE k.src > 25]->{0,0}(b:student)
+    COLUMNS (a.id AS a_id, b.id AS b_id)
+    );
+----
+db error: ERROR: element pattern quantifier is not supported
+
+
+statement error
+FROM GRAPH_TABLE (g
+    MATCH (a:student)-[k:know]->{0,0}(b:student)
+    COLUMNS (*)
+    );
+----
+db error: ERROR: element pattern quantifier is not supported
+
+
+statement error
+SELECT id + id_1 FROM GRAPH_TABLE (g
+    MATCH (a:student WHERE a.id = 40)-[k:know]->{1,3}(b:student)
+    COLUMNS (*)
+    );
+----
+db error: ERROR: element pattern quantifier is not supported
+
+
+statement error
+FROM GRAPH_TABLE (g
+    MATCH p = ANY SHORTEST (a:student WHERE a.id = 40)-[k:know]->(b:student)-[k2:know]->{0,0}(c:student)
+    COLUMNS (a.id AS a_id, b.id AS b_id, c.id AS c_id, path_length(p) AS len, element_id(p) AS elements)
+    );
+----
+db error: ERROR: syntax error at or near "p"
+
+
+statement error
+FROM GRAPH_TABLE (g
+    MATCH p = ANY SHORTEST (a:student WHERE a.id = 40)-[k:know]->{0,0}(b:student)-[k2:know]->(c:student)
+    COLUMNS (a.id AS a_id, b.id AS b_id, c.id AS c_id, path_length(p) AS len, element_id(p) AS elements)
+    );
+----
+db error: ERROR: syntax error at or near "p"
+
+
+statement error
+FROM GRAPH_TABLE (g
+    MATCH p = ANY SHORTEST (a:student WHERE a.id = 40)-[k:know]->{1,3}(b:student WHERE b.id = 30)-[k2:know]->{0,0}(c:student)
+    COLUMNS (a.id AS a_id, b.id AS b_id, c.id AS c_id, path_length(p) AS len, element_id(p) AS elements)
+    );
+----
+db error: ERROR: syntax error at or near "p"
+
+
+statement error
+FROM GRAPH_TABLE (g
+    MATCH p = ANY SHORTEST (a:student WHERE a.id = 40)-[k:know]->{0,0}(b:student)-[k2:know]->{1,3}(c:student WHERE c.id = 30)
+    COLUMNS (a.id AS a_id, b.id AS b_id, c.id AS c_id, path_length(p) AS len, element_id(p) AS elements)
+    );
+----
+db error: ERROR: syntax error at or near "p"
+
+
+statement error
+FROM GRAPH_TABLE (g
+    MATCH (a:student WHERE a.id = 10)-[k:know]->(b:student), (b:student)-[k2:know]->{0,0}(c:student)
+    COLUMNS (a.id AS a_id, b.id AS b_id, c.id AS c_id)
+    );
+----
+db error: ERROR: multiple path patterns in one GRAPH_TABLE clause not supported
+
+
+statement error
+FROM GRAPH_TABLE (g
+    MATCH ANY SHORTEST (a:student)-[s:studies]->{0,0}(b:school)
+    COLUMNS (a.id AS a_id, b.id AS b_id)
+    );
+----
+db error: ERROR: syntax error at or near "ANY"
+
+
+statement error
+FROM GRAPH_TABLE (g
+    MATCH p = ANY SHORTEST (a:student)-[s:studies]->{0,0}(b:school)
+    COLUMNS (a.id AS a_id, b.id AS b_id, path_length(p) AS len)
+    );
+----
+db error: ERROR: syntax error at or near "p"
+
+
+skipif pg-wire-extended
+statement ok
+CREATE TABLE person(id BIGINT PRIMARY KEY, name VARCHAR); INSERT INTO person VALUES (1, 'a'), (2, 'b'), (3, 'c');
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE TABLE person(id BIGINT PRIMARY KEY, name VARCHAR);
+
+
+onlyif pg-wire-extended
+statement ok
+INSERT INTO person VALUES (1, 'a'), (2, 'b'), (3, 'c');
+
+
+skipif pg-wire-extended
+statement ok
+CREATE TABLE knows(src BIGINT REFERENCES person(id), dst BIGINT REFERENCES person(id)); INSERT INTO knows VALUES (1, 2), (2, 3), (3, 1);
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE TABLE knows(src BIGINT REFERENCES person(id), dst BIGINT REFERENCES person(id));
+
+
+onlyif pg-wire-extended
+statement ok
+INSERT INTO knows VALUES (1, 2), (2, 3), (3, 1);
+
+
+statement ok
+CREATE PROPERTY GRAPH pg
+VERTEX TABLES (person)
+EDGE TABLES (knows KEY ("src") SOURCE KEY (src) REFERENCES person (id) DESTINATION KEY (dst) REFERENCES person (id));
+
+
+statement error
+FROM GRAPH_TABLE (pg
+    MATCH (a:person)-[k:knows]->{0,0}(b:person)
+    COLUMNS (a.id AS a_id, b.id AS b_id)
+    );
+----
+db error: ERROR: element pattern quantifier is not supported
+
+
+statement error
+FROM GRAPH_TABLE (pg
+    MATCH (a:person)-[k:knows]->{0,0}(b:person)-[k2:knows]->(c:person)
+    COLUMNS (k2.src, k2.dst)
+    );
+----
+db error: ERROR: element pattern quantifier is not supported
+
+
+statement error
+FROM GRAPH_TABLE (pg
+    MATCH (a:person)-[k2:knows]->(b:person)-[k:knows]->{0,0}(c:person)
+    COLUMNS (k2.src, k2.dst)
+    );
+----
+db error: ERROR: element pattern quantifier is not supported
+
+
+statement error
+FROM GRAPH_TABLE (pg
+    MATCH p = ANY SHORTEST (a:person WHERE a.id = 2)-[k:knows]->{0,0}(b:person)
+    COLUMNS (path_length(p), element_id(p))
+    );
+----
+db error: ERROR: syntax error at or near "p"
+
+
+skipif pg-wire-extended
+statement ok
+CREATE TABLE member(id INT, kind INT); INSERT INTO member VALUES (1, 1), (2, 2), (3, 1);
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE TABLE member(id INT, kind INT);
+
+
+onlyif pg-wire-extended
+statement ok
+INSERT INTO member VALUES (1, 1), (2, 2), (3, 1);
+
+
+skipif pg-wire-extended
+statement ok
+CREATE TABLE friend(src INT, dst INT); INSERT INTO friend VALUES (1, 2), (2, 3);
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE TABLE friend(src INT, dst INT);
+
+
+onlyif pg-wire-extended
+statement ok
+INSERT INTO friend VALUES (1, 2), (2, 3);
+
+
+statement error
+CREATE PROPERTY GRAPH gs
+VERTEX TABLES (member KEY ("id") LABEL person IN kind(student, teacher))
+EDGE TABLES (friend KEY ("src") SOURCE KEY (src) REFERENCES member (id) DESTINATION KEY (dst) REFERENCES member (id) LABEL friend);
+----
+db error: ERROR: syntax error at or near "IN"
+
+
+statement error
+FROM GRAPH_TABLE (gs
+    MATCH (a:student)-[f:friend]->{0,0}(b:teacher)
+    COLUMNS (a.id AS a_id, b.id AS b_id)
+    );
+----
+db error: ERROR: Property Graph with name gs does not exist!
+Did you mean "g"?
+
+
+statement error
+FROM GRAPH_TABLE (gs
+    MATCH (a:student)-[f:friend]->{0,0}(b:person)
+    COLUMNS (a.id AS a_id, b.id AS b_id)
+    );
+----
+db error: ERROR: Property Graph with name gs does not exist!
+Did you mean "g"?
+
+
+statement error
+FROM GRAPH_TABLE (gs
+    MATCH (a:student)-[f:friend]->{0,0}(b:student)
+    COLUMNS (a.id AS a_id, b.id AS b_id)
+    );
+----
+db error: ERROR: Property Graph with name gs does not exist!
+Did you mean "g"?

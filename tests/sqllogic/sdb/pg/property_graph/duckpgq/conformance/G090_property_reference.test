@@ -1,0 +1,154 @@
+skipif pg-wire-extended
+statement ok
+CREATE TABLE Person(id BIGINT, name VARCHAR, secret VARCHAR); INSERT INTO Person VALUES (1, 'Daniel', 'x'), (2, 'Tavneet', 'y');
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE TABLE Person(id BIGINT, name VARCHAR, secret VARCHAR);
+
+
+onlyif pg-wire-extended
+statement ok
+INSERT INTO Person VALUES (1, 'Daniel', 'x'), (2, 'Tavneet', 'y');
+
+
+skipif pg-wire-extended
+statement ok
+CREATE TABLE knows(src BIGINT, dst BIGINT, since INT); INSERT INTO knows VALUES (1, 2, 2020);
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE TABLE knows(src BIGINT, dst BIGINT, since INT);
+
+
+onlyif pg-wire-extended
+statement ok
+INSERT INTO knows VALUES (1, 2, 2020);
+
+
+statement ok
+CREATE PROPERTY GRAPH pg
+VERTEX TABLES (Person KEY ("id") LABEL Person PROPERTIES (id AS person_id, name))
+EDGE TABLES (knows KEY ("src") SOURCE KEY (src) REFERENCES Person (id) DESTINATION KEY (dst) REFERENCES Person (id) LABEL Knows NO PROPERTIES);
+
+
+query
+FROM GRAPH_TABLE (pg MATCH (a:Person)-[k:Knows]->(b:Person) COLUMNS (a.person_id, b.name));
+----
+person_id	name
+1	Tavneet
+
+
+statement error
+FROM GRAPH_TABLE (pg MATCH (a:Person) COLUMNS (a.*)) ORDER BY 1;
+----
+db error: ERROR: "*" is not supported here
+
+
+statement error
+SELECT person_id FROM GRAPH_TABLE (pg MATCH (a:Person) COLUMNS (a.*)) ORDER BY 1;
+----
+db error: ERROR: "*" is not supported here
+
+
+query
+FROM GRAPH_TABLE (pg MATCH (a:Person) WHERE a.person_id = 2 COLUMNS (a.name));
+----
+name
+Tavneet
+
+
+query
+FROM GRAPH_TABLE (pg MATCH (a:Person WHERE a.person_id = 2) COLUMNS (a.name));
+----
+name
+Tavneet
+
+
+query
+FROM GRAPH_TABLE (pg MATCH (a:Person) COLUMNS (upper(a.name) AS n, a.person_id + 1 AS next)) ORDER BY 1;
+----
+n	next
+DANIEL	2
+TAVNEET	3
+
+
+statement error
+FROM GRAPH_TABLE (pg MATCH (a:Person) COLUMNS (name)) ORDER BY 1;
+----
+db error: ERROR: complex graph table column must specify an explicit column name
+
+
+statement error
+FROM GRAPH_TABLE (pg MATCH (a:Person) COLUMNS (a.rowid)) ORDER BY 1;
+----
+db error: ERROR: property "rowid" does not exist
+
+
+statement error
+FROM GRAPH_TABLE (pg MATCH (a:Person) COLUMNS (a.id));
+----
+db error: ERROR: property "id" does not exist
+
+
+statement error
+FROM GRAPH_TABLE (pg MATCH (a:Person) COLUMNS (a.secret));
+----
+db error: ERROR: property "secret" does not exist
+
+
+statement error
+FROM GRAPH_TABLE (pg MATCH (a:Person) COLUMNS (upper(a.secret)));
+----
+db error: ERROR: property "secret" does not exist
+
+
+statement error
+FROM GRAPH_TABLE (pg MATCH (a:Person) COLUMNS (count(*) FILTER (WHERE a.secret = 'x')));
+----
+db error: ERROR: property "secret" does not exist
+
+
+statement error
+FROM GRAPH_TABLE (pg MATCH (a:Person) WHERE a.secret = 'x' COLUMNS (a.name));
+----
+db error: ERROR: property "secret" does not exist
+
+
+statement error
+FROM GRAPH_TABLE (pg MATCH (a:Person WHERE a.secret = 'x') COLUMNS (a.name));
+----
+db error: ERROR: property "secret" does not exist
+
+
+statement error
+FROM GRAPH_TABLE (pg MATCH (a:Person)-[k:Knows]->(b:Person) COLUMNS (k.since));
+----
+db error: ERROR: property "since" does not exist
+
+
+query
+SELECT * FROM (VALUES (2)) t(x), GRAPH_TABLE (pg MATCH (a:Person) WHERE a.person_id = t.x COLUMNS (a.name));
+----
+x	name
+2	Tavneet
+
+
+statement error
+FROM GRAPH_TABLE (pg MATCH (a:Person) COLUMNS (z.name));
+----
+db error: ERROR: complex graph table column must specify an explicit column name
+
+
+statement error
+FROM GRAPH_TABLE (pg MATCH (a:Person) COLUMNS (main.a.name));
+----
+db error: ERROR: complex graph table column must specify an explicit column name
+
+
+statement error
+FROM GRAPH_TABLE (pg MATCH (a:Person) COLUMNS (nothere));
+----
+db error: ERROR: complex graph table column must specify an explicit column name

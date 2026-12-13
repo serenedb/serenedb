@@ -502,9 +502,7 @@ class HttpSession final
 
   bool KnownLogin(const Sha256Digest& digest) const {
     return _identity.role && ConstantTimeEqual(digest, _authorization_digest) &&
-           _login_cluster_version ==
-             catalog::Transactions::Get().ClusterVersion() &&
-           _login_auth_version == pg::AuthConfigVersion() &&
+           _login_auth_epoch == catalog::Transactions::Get().AuthEpoch() &&
            (_login_valid_until == std::numeric_limits<int64_t>::max() ||
             duckdb::Timestamp::GetCurrentTimestamp().value <
               _login_valid_until);
@@ -572,8 +570,7 @@ class HttpSession final
   std::string _conn_run_as;
   bool _conn_checked = false;
   Sha256Digest _authorization_digest{};
-  uint64_t _login_cluster_version = 0;
-  uint64_t _login_auth_version = 0;
+  uint64_t _login_auth_epoch = 0;
   int64_t _login_valid_until = 0;
 };
 
@@ -907,9 +904,7 @@ yaclib::Future<> HttpSession<Kind>::SessionMain() {
           const auto authorization = request.Header(HttpHeader::Authorization);
           const auto digest = Sha256(authorization);
           if (!KnownLogin(digest)) {
-            const auto cluster_version =
-              catalog::Transactions::Get().ClusterVersion();
-            const auto auth_version = pg::AuthConfigVersion();
+            const auto auth_epoch = catalog::Transactions::Get().AuthEpoch();
             auto login = co_await http::Authenticate(
               _credentials, authorization, _anonymous_role, _peer,
               DatabaseName(), _host, *this);
@@ -922,8 +917,7 @@ yaclib::Future<> HttpSession<Kind>::SessionMain() {
               }
               _authorization_digest = digest;
               _identity = std::move(login.context);
-              _login_cluster_version = cluster_version;
-              _login_auth_version = auth_version;
+              _login_auth_epoch = auth_epoch;
               _login_valid_until = login.valid_until;
             }
           }

@@ -803,17 +803,22 @@ Ruleset ParseLive(std::string_view text, std::string_view file,
   return user;
 }
 
-AuthConfig<Ruleset>& HbaConfig() {
-  static AuthConfig<Ruleset> gConfig{"hba", &ParseLive};
-  return gConfig;
+struct HbaState {
+  AuthConfig<Ruleset> config{"hba", &ParseLive};
+  std::atomic<bool> token_rules{false};
+};
+
+HbaState& Hba() {
+  static HbaState gState;
+  return gState;
 }
 
-constinit std::atomic<bool> gTokenRules{false};
+AuthConfig<Ruleset>& HbaConfig() { return Hba().config; }
 
 std::string Published(std::string error) {
   if (error.empty()) {
-    gTokenRules.store(HbaConfig().Get()->token_rules,
-                      std::memory_order_relaxed);
+    Hba().token_rules.store(HbaConfig().Get()->token_rules,
+                            std::memory_order_relaxed);
   }
   return error;
 }
@@ -1016,7 +1021,7 @@ std::shared_ptr<const Ruleset> GetHbaRuleset() { return HbaConfig().Get(); }
 void SetHbaConfig(std::string path) { HbaConfig().SetPath(std::move(path)); }
 
 bool HasTokenRules() noexcept {
-  return gTokenRules.load(std::memory_order_relaxed);
+  return Hba().token_rules.load(std::memory_order_relaxed);
 }
 
 std::string SetHbaFromTextString(std::string_view text) {

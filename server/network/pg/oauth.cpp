@@ -52,6 +52,7 @@
 #include <tuple>
 #include <vector>
 
+#include "catalog/transaction.h"
 #include "network/credentials.h"
 #include "network/pg/auth_file.h"
 #include "server/utils/asio_ns.h"
@@ -817,7 +818,7 @@ VerifiedToken ValidateJwt(const hba::JwtOptions& options,
   const bool file = options.jwks_url.empty();
   const auto source =
     absl::StrCat("jwks ", file ? options.jwks_path : options.jwks_url);
-  const uint64_t version = file ? AuthConfigVersion() : 0;
+  const uint64_t version = file ? catalog::Transactions::Get().AuthEpoch() : 0;
   return Verify({
                   .what = "JWT",
                   .keys =

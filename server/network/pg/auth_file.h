@@ -76,11 +76,7 @@ std::string WriteAuthConfig(std::string_view what, const std::string& path,
 std::string ReadAuthConfig(std::string_view what, const std::string& path,
                            std::string& text);
 
-inline constinit std::atomic<uint64_t> gAuthConfigVersion{0};
-
-inline uint64_t AuthConfigVersion() noexcept {
-  return gAuthConfigVersion.load(std::memory_order_acquire);
-}
+void AuthConfigChanged() noexcept;
 
 template<typename T>
 class AuthConfig {
@@ -138,7 +134,7 @@ class AuthConfig {
     auto live = std::make_shared<const T>(std::move(value));
     absl::MutexLock lock{&_live_mutex};
     _live.swap(live);
-    gAuthConfigVersion.fetch_add(1, std::memory_order_release);
+    AuthConfigChanged();
   }
 
   std::string_view _what;

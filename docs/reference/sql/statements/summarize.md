@@ -34,7 +34,7 @@ import SqlLogicTest from "@site/src/components/SqlLogicTest";
 | `avg`, `std` | Mean and standard deviation; `NULL` for `VARCHAR` columns |
 | `q25`, `q50`, `q75` | Approximate 25th, 50th and 75th percentiles; `NULL` for `VARCHAR` columns |
 | `count` | Number of rows |
-| `null_percentage` | Percentage of `NULL` values in the column |
+| `null_percentage` | Percentage of `NULL` values in the column, rounded to two decimals; under 0.005% shows as `0.00` |
 
 ## Usage
 
@@ -62,16 +62,20 @@ Summarize it. Text columns get `NULL` for `avg`, `std` and the quartiles, and `D
 
 - **Ranges:** `min` and `max` show values outside the range you expect, such as a negative quantity or a date decades off.
 - **Distinct values:** `approx_unique` close to `count` marks a candidate key; a small `approx_unique` marks a column that works as a category, such as `l_returnflag` or `l_shipmode` above.
-- **Gaps:** `null_percentage` is the share of `NULL` values in the column.
+- **Gaps:** `null_percentage` is the share of `NULL` values in the column, rounded to two decimals.
 - **Distribution:** `q25`, `q50` and `q75` show where the values sit between `min` and `max`.
 
 <a id="find-the-columns-with-nulls"></a>
 
 ## Using `SUMMARIZE` in a Subquery
 
-A `SUMMARIZE` in parentheses works as a subquery, so its rows can be filtered, joined or stored. Here it lists only the columns that have `NULL` values:
+A `SUMMARIZE` in parentheses works as a subquery, so its rows can be filtered, joined or stored. Here it lists the columns whose `null_percentage` is above zero:
 
 <SqlLogicTest id="reference/sql/statements/summarize/example_007" />
+
+Because `null_percentage` is rounded to two decimals, a share of `NULL` values under 0.005% shows as `0.00`: in a table of 30,000 rows, a column with one `NULL` is left out by this filter. To get the exact number of `NULL` values in a column, subtract `count(column)` from `count(*)`:
+
+<SqlLogicTest id="reference/sql/statements/summarize/example_008" />
 
 <a id="keep-the-summary"></a>
 

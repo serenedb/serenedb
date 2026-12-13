@@ -46,12 +46,12 @@ bool IntervalTryAddition(std::string_view input, T &target, int64_t value, int64
 	}
 	if (std::fabs(fraction) > 1e-10) {
 		const double scaled = fraction * static_cast<double>(multiplier);
-		if (std::is_same<T, int64_t>::value) {
+		if constexpr (std::is_same_v<T, int64_t>) {
 			addition = static_cast<int64_t>(scaled);
 			const double rest = scaled - static_cast<double>(addition);
 			addition += (rest > 0.5) - (rest < -0.5);
 		} else {
-			addition = static_cast<int64_t>(round(scaled));
+			addition = std::llrint(scaled);
 		}
 		if (__builtin_add_overflow(target, UnsafeNumericCast<T>(addition), &target)) {
 			AssignFieldOverflowErrorOrThrow(input, error_message);

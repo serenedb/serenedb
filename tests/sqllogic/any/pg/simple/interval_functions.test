@@ -157,3 +157,20 @@ SELECT interval 'PT1Y';
 
 statement error (invalid input syntax for type interval|Could not convert string 'PT1W' to INTERVAL)
 SELECT interval 'PT1W';
+
+
+query
+SELECT interval '0.125 years' AS up_to_even, interval '0.375 years' AS down_to_even, interval '0.875 years' AS ten,
+       interval '-0.375 years' AS negative, interval '1.375 years' AS with_year, interval 'P0.375Y' AS iso,
+       interval 'P-0.875Y' AS iso_negative;
+----
+up_to_even	down_to_even	ten	negative	with_year	iso	iso_negative
+2 mons	4 mons	10 mons	-4 mons	1 year 4 mons	4 mons	-10 mons
+
+
+query
+SELECT interval '0.0375 decades' AS decade, interval '0.00375 centuries' AS century,
+       interval '0.000375 millennia' AS millennium, interval '0.04 years' AS below_half, interval '0.05 years' AS above_half;
+----
+decade	century	millennium	below_half	above_half
+4 mons	4 mons	4 mons	00:00:00	1 mon

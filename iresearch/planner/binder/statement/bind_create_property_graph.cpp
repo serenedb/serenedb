@@ -162,10 +162,15 @@ public:
 		} else {
 			InferEndpoint(edge, edge_table, endpoint, type, vertex_table);
 		}
+		endpoint.same_types = true;
 		for (size_t i = 0; i < endpoint.key.size(); ++i) {
 			auto &key_type = edge_table.types[RequireColumn(edge_table, endpoint.key[i])];
 			auto &ref_type = vertex_table.types[RequireColumn(vertex_table, endpoint.references[i])];
-			if (key_type != ref_type && CastFunctionSet::ImplicitCastCost(context, key_type, ref_type) < 0 &&
+			if (key_type == ref_type) {
+				continue;
+			}
+			endpoint.same_types = false;
+			if (CastFunctionSet::ImplicitCastCost(context, key_type, ref_type) < 0 &&
 			    CastFunctionSet::ImplicitCastCost(context, ref_type, key_type) < 0) {
 				THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
 				                ERR_MSG("no equality operator exists for ", type, " key comparison of edge \"",

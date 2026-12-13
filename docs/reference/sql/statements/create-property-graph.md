@@ -58,6 +58,8 @@ Each element is a table or view, named by its alias. It belongs to the database 
 
 Each element needs a key that identifies its rows: the columns after `KEY`, or else the table's primary key. An edge connects to a source and a destination vertex. `SOURCE KEY (fk) REFERENCES v (pk)` matches the edge's `fk` columns to the vertex's `pk` columns, column by column, and the column types must be comparable. A bare vertex alias uses the foreign key between the two tables.
 
+`REFERENCES` is a promise: every edge row's source and destination key matches exactly one row of the vertex table. Nothing checks it, unless a foreign key on the edge table does. A query that reads only the key of a vertex takes it from the edge and skips the vertex table, so an edge whose endpoint has no vertex row is still matched; a query that reads another property or filters the vertex leaves that edge out. An edge with a `NULL` endpoint key never matches.
+
 An element without `LABEL` clauses has one label, named after its alias, carrying all its columns as properties. `DEFAULT LABEL` names that label explicitly, so it can be combined with others. `PROPERTIES ALL COLUMNS` makes every column of the table, as it is when the label is defined, a property of the same name. A property without `AS` must be a plain column, and takes the column's name.
 
 The labels and properties of a graph follow these rules, checked on every `CREATE` and `ALTER`:

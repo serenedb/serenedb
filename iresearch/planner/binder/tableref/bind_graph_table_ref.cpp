@@ -4,6 +4,7 @@
 #include "iresearch/parser/expression/comparison_expression.hpp"
 #include "iresearch/parser/expression/conjunction_expression.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
+#include "iresearch/parser/expression/operator_expression.hpp"
 #include "iresearch/parser/parsed_expression_iterator.hpp"
 #include "iresearch/parser/query_node/select_node.hpp"
 #include "iresearch/parser/query_node/set_operation_node.hpp"
@@ -71,6 +72,11 @@ struct ElementOutput {
 	std::string key;
 	Identifier name;
 	std::unique_ptr<ParsedExpression> expression;
+};
+
+struct KeySource {
+	idx_t edge = 0;
+	optional_ptr<const PropertyGraphEndpoint> endpoint;
 };
 
 struct GraphResolutionFailure final : std::exception {
@@ -464,6 +470,12 @@ private:
 			           absl::StrCat("property \"", Text(name), "\" for element variable \"", Text(variable),
 			                        "\" not found"));
 		}
+		if (property->expression->GetExpressionClass() == ExpressionClass::COLUMN_REF) {
+			auto &column = property->expression->Cast<ColumnRefExpression>();
+			if (!column.IsQualified()) {
+				return KeyReference(position, outputs, column.GetColumnName());
+			}
+		}
 		auto output = Output(outputs[position], absl::StrCat("p:", Text(name)), *property->expression);
 		return std::make_unique<ColumnRefExpression>(output, factor.alias);
 	}
@@ -484,19 +496,78 @@ private:
 
 	std::unique_ptr<ParsedExpression> KeyReference(idx_t position, std::vector<std::vector<ElementOutput>> &outputs,
 	                                          const Identifier &column) {
+		if (auto &source = key_sources[position]; source.endpoint) {
+			auto &references = source.endpoint->references;
+			auto found = absl::c_find(references, column);
+			D_ASSERT(found != references.end());
+			return KeyReference(source.edge, outputs, source.endpoint->key[found - references.begin()]);
+		}
 		auto output = Output(outputs[position], absl::StrCat("k:", Text(column)), ColumnRefExpression(column));
 		return std::make_unique<ColumnRefExpression>(output, factors[position].alias);
 	}
 
 	std::unique_ptr<ParsedExpression> EndpointCondition(idx_t edge, const PropertyGraphEndpoint &endpoint, idx_t vertex,
 	                                               std::vector<std::vector<ElementOutput>> &outputs) {
+		auto &source = key_sources[vertex];
+		const auto promised = source.endpoint == &endpoint && source.edge == edge;
 		std::vector<std::unique_ptr<ParsedExpression>> conditions;
 		for (idx_t i = 0; i < endpoint.key.size(); ++i) {
+			auto key = KeyReference(edge, outputs, endpoint.key[i]);
+			if (promised) {
+				conditions.push_back(std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_IS_NOT_NULL, std::move(key)));
+				continue;
+			}
 			conditions.push_back(std::make_unique<ComparisonExpression>(ExpressionType::COMPARE_EQUAL,
 			                                                     KeyReference(vertex, outputs, endpoint.references[i]),
-			                                                     KeyReference(edge, outputs, endpoint.key[i])));
+			                                                     std::move(key)));
 		}
 		return All(ExpressionType::CONJUNCTION_AND, std::move(conditions));
+	}
+
+	optional_ptr<const PropertyGraphEndpoint> EndpointOf(const std::vector<idx_t> &path, idx_t edge, idx_t vertex) const {
+		auto &factor = factors[edge];
+		auto orientation = Orient(path, edge);
+		if (orientation.forward == orientation.reverse) {
+			return nullptr;
+		}
+		auto &element = elements[path[edge]];
+		const auto at_source = factor.source.GetIndex() == vertex;
+		return at_source == orientation.forward ? &element.source : &element.destination;
+	}
+
+	void ChooseKeySources(const std::vector<idx_t> &path, const std::vector<std::vector<ElementOutput>> &outputs) {
+		for (idx_t vertex = 0; vertex < factors.size(); ++vertex) {
+			if (IsEdge(factors[vertex].kind)) {
+				continue;
+			}
+			KeySource chosen;
+			for (idx_t edge = 0; edge < factors.size(); ++edge) {
+				if (!IsEdge(factors[edge].kind) || (factors[edge].source.GetIndex() != vertex &&
+				                                    factors[edge].destination.GetIndex() != vertex)) {
+					continue;
+				}
+				auto endpoint = EndpointOf(path, edge, vertex);
+				if (!endpoint || !endpoint->same_types) {
+					chosen.endpoint = nullptr;
+					break;
+				}
+				if (!chosen.endpoint) {
+					chosen = {edge, endpoint};
+				}
+			}
+			if (!chosen.endpoint) {
+				continue;
+			}
+			const auto covered = absl::c_all_of(outputs[vertex], [&](const ElementOutput &output) {
+				return output.key.starts_with("k:") &&
+				       absl::c_any_of(chosen.endpoint->references, [&](const Identifier &column) {
+					       return output.key.compare(2, std::string::npos, Text(column)) == 0;
+				       });
+			});
+			if (covered) {
+				key_sources[vertex] = chosen;
+			}
+		}
 	}
 
 	std::unique_ptr<TableRef> ElementRef(idx_t position, const PropertyGraphElement &element,
@@ -532,7 +603,34 @@ private:
 	}
 
 	std::unique_ptr<QueryNode> PathQuery(const std::vector<idx_t> &path) {
+		key_sources.assign(factors.size(), {});
+		std::vector<std::vector<ElementOutput>> needed(factors.size());
+		auto generated_before = generated;
+		BuildPath(path, needed);
+		generated = generated_before;
+		ChooseKeySources(path, needed);
 		std::vector<std::vector<ElementOutput>> outputs(factors.size());
+		auto node = BuildPath(path, outputs);
+		std::unique_ptr<TableRef> from;
+		for (idx_t i = 0; i < factors.size(); ++i) {
+			auto element = ElementRef(i, elements[path[i]], outputs[i]);
+			if (key_sources[i].endpoint) {
+				continue;
+			}
+			if (!from) {
+				from = std::move(element);
+				continue;
+			}
+			auto join = std::make_unique<JoinRef>(JoinRefType::CROSS);
+			join->left = std::move(from);
+			join->right = std::move(element);
+			from = std::move(join);
+		}
+		node->from_table = std::move(from);
+		return std::move(node);
+	}
+
+	std::unique_ptr<SelectNode> BuildPath(const std::vector<idx_t> &path, std::vector<std::vector<ElementOutput>> &outputs) {
 		std::vector<std::unique_ptr<ParsedExpression>> conditions;
 		for (idx_t i = 0; i < factors.size(); ++i) {
 			auto &factor = factors[i];
@@ -583,23 +681,10 @@ private:
 			column->SetAlias(names[i]);
 			node->select_list.push_back(std::move(column));
 		}
-		std::unique_ptr<TableRef> from;
-		for (idx_t i = 0; i < factors.size(); ++i) {
-			auto element = ElementRef(i, elements[path[i]], outputs[i]);
-			if (!from) {
-				from = std::move(element);
-				continue;
-			}
-			auto join = std::make_unique<JoinRef>(JoinRefType::CROSS);
-			join->left = std::move(from);
-			join->right = std::move(element);
-			from = std::move(join);
-		}
-		node->from_table = std::move(from);
 		if (!conditions.empty()) {
 			node->where_clause = All(ExpressionType::CONJUNCTION_AND, std::move(conditions));
 		}
-		return std::move(node);
+		return node;
 	}
 
 	struct Orientation {
@@ -692,6 +777,7 @@ private:
 	std::vector<Identifier> variables;
 	std::vector<Identifier> user_names;
 	std::vector<PathFactor> factors;
+	std::vector<KeySource> key_sources;
 	std::vector<Identifier> names;
 	bool has_subquery = false;
 	idx_t enumerated = 0;

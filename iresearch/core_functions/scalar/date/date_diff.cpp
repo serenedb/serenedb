@@ -352,7 +352,7 @@ struct DateDiffTernaryOperator {
 	template <typename TS, typename TA, typename TB, typename TR>
 	static inline optional<TR> Operation(TS part, TA startdate, TB enddate) {
 		if (startdate.IsFinite() && enddate.IsFinite()) {
-			return DifferenceDates<TA, TB, TR>(GetDatePartSpecifier(part.GetString()), startdate, enddate);
+			return DifferenceDates<TA, TB, TR>(GetDatePartSpecifier(part.AsView()), startdate, enddate);
 		} else {
 			return nullopt;
 		}

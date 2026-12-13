@@ -1,5 +1,8 @@
 #include "iresearch/parser/expression/lambda_expression.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/types/hash.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
@@ -82,24 +85,17 @@ bool LambdaExpression::IsLambdaParameter(const vector<identifier_set_t> &lambda_
 
 string LambdaExpression::ToString() const {
 	if (GetLambdaSyntaxType() != LambdaSyntaxType::LAMBDA_KEYWORD) {
-		return "(" + Left().ToString() + " -> " + Right().ToString() + ")";
+		return absl::StrCat("(", Left().ToString(), " -> ", Right().ToString(), ")");
 	}
 
-	string str = "";
-	auto column_refs = ExtractColumnRefExpressions(str);
-
-	str = "(lambda ";
-	for (idx_t i = 0; i < column_refs.size(); i++) {
-		auto &column_ref = column_refs[i].get();
-		auto &cast_column_ref = column_ref.Cast<ColumnRefExpression>();
-
-		if (i == column_refs.size() - 1) {
-			str += cast_column_ref.ToString();
-			continue;
-		}
-		str += cast_column_ref.ToString() + ", ";
-	}
-	return str + ": " + Right().ToString() + ")";
+	string error_message;
+	const auto column_refs = ExtractColumnRefExpressions(error_message);
+	return absl::StrCat("(lambda ",
+	                    absl::StrJoin(column_refs, ", ",
+	                                  [](std::string *out, const reference<const ParsedExpression> &column_ref) {
+		                                  out->append(column_ref.get().Cast<ColumnRefExpression>().ToString());
+	                                  }),
+	                    ": ", Right().ToString(), ")");
 }
 
 } // namespace duckdb

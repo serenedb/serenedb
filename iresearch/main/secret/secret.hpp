@@ -222,7 +222,7 @@ public:
 		deserializer.ReadProperty(201, "secret_map", secret_map_value);
 
 		for (const auto &entry : ListValue::GetChildren(secret_map_value)) {
-			auto kv_struct = StructValue::GetChildren(entry);
+			auto &kv_struct = StructValue::GetChildren(entry);
 			result->secret_map[Identifier(kv_struct[0].ToString())] = kv_struct[1];
 		}
 

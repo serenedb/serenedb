@@ -33,6 +33,11 @@
 #include "iresearch/iceberg/common/iceberg_utils.hpp"
 #include "iresearch/iceberg/iceberg_options.hpp"
 
+#include "iresearch/common/sql_identifier.hpp"
+
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_split.h>
+
 #include <climits>
 
 namespace duckdb {
@@ -48,30 +53,31 @@ static void ParseGCSConfigOptions(const case_insensitive_map_t<string> &config,
 
 static void ParseAzureConfigOptions(const case_insensitive_map_t<string> &config,
                                     case_insensitive_map_t<Value> &options) {
-	static const string ADLS_SAS_TOKEN_PREFIX = "adls.sas-token.";
+	static constexpr std::string_view ADLS_SAS_TOKEN_PREFIX = "adls.sas-token.";
 
 	for (auto &entry : config) {
 		// SAS token config format is e.g. {adls.sas-token.<account-name>.dfs.core.windows.net, <token>}
 		if (StringUtil::StartsWith(entry.first, ADLS_SAS_TOKEN_PREFIX)) {
-			string host = entry.first.substr(ADLS_SAS_TOKEN_PREFIX.length());
+			const auto host = std::string_view {entry.first}.substr(ADLS_SAS_TOKEN_PREFIX.length());
 			// Extract account name
 			auto dot_pos = StringUtil::Find(host, ".");
-			string account_name = dot_pos.IsValid() ? host.substr(0, dot_pos.GetIndex()) : host;
+			const auto account_name = dot_pos.IsValid() ? host.substr(0, dot_pos.GetIndex()) : host;
 
 			if (!account_name.empty() && !entry.second.empty()) {
 				options["account_name"] = account_name;
-				string connection_string =
-				    StringUtil::Format("AccountName=%s;SharedAccessSignature=%s", account_name, entry.second);
 				// The host is <account-name>.<service>.<endpoint-suffix>, and the suffix is not always
 				// core.windows.net (e.g. OneLake vends adls.sas-token.onelake.dfs.fabric.microsoft.com).
 				// The Azure SDK defaults to core.windows.net unless EndpointSuffix is set explicitly.
+				std::string_view endpoint_suffix;
 				if (dot_pos.IsValid()) {
 					auto suffix_pos = host.find('.', dot_pos.GetIndex() + 1);
-					if (suffix_pos != string::npos && suffix_pos + 1 < host.size()) {
-						connection_string += ";EndpointSuffix=" + host.substr(suffix_pos + 1);
+					if (suffix_pos != std::string_view::npos && suffix_pos + 1 < host.size()) {
+						endpoint_suffix = host.substr(suffix_pos + 1);
 					}
 				}
-				options["connection_string"] = connection_string;
+				options["connection_string"] =
+				    absl::StrCat("AccountName=", account_name, ";SharedAccessSignature=", entry.second,
+				                 endpoint_suffix.empty() ? "" : ";EndpointSuffix=", endpoint_suffix);
 
 				// For now, only process the first {storage account, token} pair we find in the config
 				return;
@@ -101,11 +107,11 @@ static void ParseS3ConfigOptions(const case_insensitive_map_t<string> &config, c
 string RetrieveRegion(DBConfig &db_config) {
 	char *retrieved_region = std::getenv("AWS_REGION");
 	if (retrieved_region) {
-		return string(retrieved_region);
+		return retrieved_region;
 	}
 	retrieved_region = std::getenv("AWS_DEFAULT_REGION");
 	if (retrieved_region) {
-		return string(retrieved_region);
+		return retrieved_region;
 	}
 
 	Value region_value;
@@ -188,8 +194,8 @@ IcebergTable::GetVendedCredentials(ClientContext &context,
                                    const vector<rest_api_objects::StorageCredential> &storage_credentials) const {
 	IRCAPITableCredentials result;
 	auto schema_component = IRCPathComponent::NamespaceComponent(schema.namespace_items, catalog.namespace_separator);
-	auto secret_base_name = StringUtil::Format("__internal_ic_%s__%s__%s", catalog.GetName().GetIdentifierName(),
-	                                           schema_component.encoded, name);
+	auto secret_base_name = absl::StrCat("__internal_ic_", catalog.GetName().GetIdentifierName(), "__",
+	                                     schema_component.encoded, "__", SQLQuotedIdentifier::ToString(name));
 	case_insensitive_map_t<Value> user_defaults;
 	if (catalog.auth_handler->type == IcebergAuthorizationType::SIGV4) {
 		auto &sigv4_auth = catalog.auth_handler->Cast<SIGV4Authorization>();
@@ -246,7 +252,7 @@ IcebergTable::GetVendedCredentials(ClientContext &context,
 		//! A bare scheme name would score below any secret scoped to the full "scheme://" prefix, so
 		//! widen it to that prefix: it stays the least specific credential, as in Java's S3FileIO
 		const string scope_prefix =
-		    StringUtil::Contains(credential.prefix, "://") ? credential.prefix : credential.prefix + "://";
+		    StringUtil::Contains(credential.prefix, "://") ? credential.prefix : absl::StrCat(credential.prefix, "://");
 		if (ignore_credential_prefix) {
 			create_secret_input.scope.push_back(table_location);
 		} else {
@@ -258,7 +264,7 @@ IcebergTable::GetVendedCredentials(ClientContext &context,
 				create_secret_input.scope.push_back(table_location);
 			}
 		}
-		create_secret_input.name = Identifier(StringUtil::Format("%s__%d", secret_base_name, index));
+		create_secret_input.name = Identifier(absl::StrCat(secret_base_name, "__", index));
 
 		create_secret_input.type = Identifier(storage_type);
 		create_secret_input.provider = "config";
@@ -603,18 +609,12 @@ void IcebergTable::LoadCredentials(ClientContext &context, IRCAPITableCredential
 
 	auto &info = *table_credentials.config;
 	D_ASSERT(info.scope.empty());
-	string storage_scope;
 	auto data_path = table_metadata.table_properties.find("write.data.path");
-	if (data_path != table_metadata.table_properties.end()) {
-		storage_scope = data_path->second;
-	} else {
-		storage_scope = table_metadata.GetLocation();
-	}
+	const std::string_view storage_scope = data_path != table_metadata.table_properties.end()
+	                                           ? std::string_view {data_path->second}
+	                                           : std::string_view {table_metadata.GetLocation()};
 	if (!storage_scope.empty()) {
-		if (!StringUtil::EndsWith(storage_scope, "/")) {
-			storage_scope += "/";
-		}
-		info.scope = {storage_scope};
+		info.scope.push_back(absl::StrCat(storage_scope, storage_scope.ends_with('/') ? "" : "/"));
 	} else {
 		string lc_storage_location = StringUtil::Lower(metadata_path);
 		size_t metadata_pos = lc_storage_location.find("metadata");
@@ -633,18 +633,17 @@ void IcebergTable::LoadCredentials(ClientContext &context, IRCAPITableCredential
 
 		//! Override the endpoint if 'glue' is the host of the catalog
 		auto region = kv_secret.TryGetValue("region").ToString();
-		auto endpoint = "s3." + region + ".amazonaws.com";
-		info.options["endpoint"] = endpoint;
+		info.options["endpoint"] = absl::StrCat("s3.", region, ".amazonaws.com");
 	} else if (StringUtil::StartsWith(catalog.base_uri, "s3tables")) {
 		auto &sigv4 = catalog.auth_handler->Cast<SIGV4Authorization>();
 		auto secret_entry = IcebergCatalog::GetStorageSecret(context, sigv4.secret);
 		auto kv_secret = dynamic_cast<const KeyValueSecret &>(*secret_entry->secret);
 
 		//! Override all the options if 's3tables' is the host of the catalog
-		auto substrings = StringUtil::Split(catalog.GetWarehouse(), ":");
+		const vector<std::string_view> substrings = absl::StrSplit(catalog.GetWarehouse(), ':', absl::SkipEmpty());
 		D_ASSERT(substrings.size() == 6);
 		auto region = substrings[3];
-		auto endpoint = "s3." + region + ".amazonaws.com";
+		auto endpoint = absl::StrCat("s3.", region, ".amazonaws.com");
 
 		info.options = {{"key_id", kv_secret.TryGetValue("key_id").ToString()},
 		                {"secret", kv_secret.TryGetValue("secret").ToString()},
@@ -683,7 +682,7 @@ string IcebergTable::GetTableKey(const IcebergCatalog &catalog, const vector<str
 		return table_name;
 	}
 	auto schema_component = IRCPathComponent::NamespaceComponent(namespace_items, catalog.namespace_separator);
-	return schema_component.encoded + "." + table_name;
+	return absl::StrCat(schema_component.encoded, ".", table_name);
 }
 
 string IcebergTable::GetTableKey() const {
@@ -715,9 +714,9 @@ void IcebergTable::RefreshFromCatalog(ClientContext &context) {
 void IcebergTable::ApplyRefreshResult(ClientContext &context, IcebergLoadTableResult get_table_result,
                                       LoadTableCachePublication &publication) {
 	if (get_table_result.error_) {
-		throw HTTPException(
-		    StringUtil::Format("GetTableInformation endpoint returned response code %s with message \"%s\"",
-		                       magic_enum::enum_name(get_table_result.status_), get_table_result.error_->_error.message));
+		throw HTTPException(absl::StrCat("GetTableInformation endpoint returned response code ",
+		                                 magic_enum::enum_name(get_table_result.status_), " with message \"",
+		                                 get_table_result.error_->_error.message, "\""));
 	}
 	auto &load_table_result = *get_table_result.result_;
 	schema_versions.clear();

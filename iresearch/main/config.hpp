@@ -110,8 +110,7 @@ struct DBConfigOptions {
 	bool use_temporary_directory = true;
 	//! Directory to store temporary structures that do not fit in memory
 	string temporary_directory;
-	//! Serialize the metadata on checkpoint with compatibility for a given DuckDB version.
-	StorageCompatibility storage_compatibility = StorageCompatibility::DuckDBDefault();
+	StorageCompatibility storage_compatibility = StorageCompatibility::SereneDBLatest();
 	//! Initialize the database with the standard set of DuckDB functions
 	//! You should probably not touch this unless you know what you are doing
 	bool initialize_default_database = true;
@@ -241,7 +240,7 @@ public:
 	DUCKDB_API void ResetGenericOption(idx_t setting_index);
 	DUCKDB_API optional_idx TryGetSettingIndex(const Identifier &name,
 	                                           optional_ptr<const ConfigurationOption> &option) const;
-	static LogicalType ParseLogicalType(const string &type);
+	static LogicalType ParseLogicalType(std::string_view type);
 
 	DUCKDB_API void CheckLock(const Identifier &name);
 
@@ -278,7 +277,7 @@ public:
 
 	OrderType ResolveOrder(ClientContext &context, OrderType order_type) const;
 	OrderByNullType ResolveNullOrder(ClientContext &context, OrderType order_type, OrderByNullType null_type) const;
-	const string UserAgent() const;
+	string UserAgent() const;
 
 	//! Returns the value of a setting currently. If the setting is not set by the user, returns the default value.
 	SettingLookupResult TryGetCurrentSetting(const Identifier &key, Value &result) const;

@@ -126,16 +126,4 @@ inline std::string_view ArenaString(ArenaAllocator &arena, std::string_view valu
 	return std::string_view(memory, value.size());
 }
 
-//! The strings of a list, joined by a separator
-inline string JoinArenaStrings(const ArenaSpan<std::string_view> &parts, const string &separator) {
-	string result;
-	for (idx_t i = 0; i < parts.size(); i++) {
-		if (i) {
-			result += separator;
-		}
-		result.append(parts[i].data(), parts[i].size());
-	}
-	return result;
-}
-
 } // namespace duckdb

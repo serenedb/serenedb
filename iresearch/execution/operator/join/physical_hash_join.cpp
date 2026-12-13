@@ -41,6 +41,10 @@
 #include "iresearch/storage/temporary_memory_manager.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 PhysicalHashJoin::PhysicalHashJoin(PhysicalPlan &physical_plan, LogicalOperator &op, PhysicalOperator &left,
@@ -145,7 +149,7 @@ void PhysicalHashJoin::InitializeResidualPredicate(const vector<LogicalType> &lh
 	}
 
 	lhs_probe_columns.col_idxs.assign(required_probe_cols.begin(), required_probe_cols.end());
-	std::sort(lhs_probe_columns.col_idxs.begin(), lhs_probe_columns.col_idxs.end());
+	absl::c_sort(lhs_probe_columns.col_idxs);
 
 	for (auto col_idx : lhs_probe_columns.col_idxs) {
 		lhs_probe_columns.col_types.push_back(lhs_input_types[col_idx]);
@@ -396,7 +400,7 @@ public:
 
 	~HashJoinGlobalSinkState() override {
 		DUCKDB_LOG(context, PhysicalOperatorLogType, op, "PhysicalHashJoin", "GetData",
-		           {{"total_probe_matches", to_string(hash_table->total_probe_matches)}});
+		           {{"total_probe_matches", absl::StrCat(hash_table->total_probe_matches.load())}});
 	}
 
 	void ScheduleFinalize(Pipeline &pipeline, Event &event);
@@ -1582,7 +1586,8 @@ static void PublishDeferredRuntimeFilters(ClientContext &context, JoinHashTable 
 		           {{"kind", GetRuntimeFilterTypeName(deferred.type)},
 		            {"storage_type", deferred.column.storage_type.ToString()},
 		            {"reconstruction_mode", GetRuntimeFilterReconstructionModeName(deferred.column.mode)},
-		            {"uses_try_cast", to_string(RuntimeFilterCastUtil::RuntimeFilterUsesTryCast(deferred.column))}});
+		            {"uses_try_cast",
+		             absl::StrCat(RuntimeFilterCastUtil::RuntimeFilterUsesTryCast(deferred.column))}});
 	}
 	gstate.deferred_runtime_filters.clear();
 }
@@ -1895,7 +1900,7 @@ SinkFinalizeType PhysicalHashJoin::Finalize(Pipeline &pipeline, Event &event, Cl
 		}
 	}
 	DUCKDB_LOG(context, PhysicalOperatorLogType, *this, "PhysicalHashJoin", "Finalize",
-	           {{"external", to_string(sink.external)}});
+	           {{"external", absl::StrCat(sink.external)}});
 	if (sink.external) {
 		// External Hash Join
 		// Recursive preserved-build reuse only applies to the in-memory finalized HT. External hash join
@@ -1914,8 +1919,10 @@ SinkFinalizeType PhysicalHashJoin::Finalize(Pipeline &pipeline, Event &event, Cl
 			ht.SetRepartitionRadixBits(sink.temporary_memory_state->GetReservation(), sink.max_partition_size,
 			                           sink.max_partition_count);
 			DUCKDB_LOG(context, PhysicalOperatorLogType, *this, "PhysicalHashJoin", "Repartition",
-			           {{"partitions_before", to_string(RadixPartitioning::NumberOfPartitions(radix_bits_before))},
-			            {"partitions_after", to_string(RadixPartitioning::NumberOfPartitions(ht.GetRadixBits()))}});
+			           {{"partitions_before",
+			             absl::StrCat(RadixPartitioning::NumberOfPartitions(radix_bits_before))},
+			            {"partitions_after",
+			             absl::StrCat(RadixPartitioning::NumberOfPartitions(ht.GetRadixBits()))}});
 			auto new_event = make_shared_ptr<HashJoinRepartitionEvent>(pipeline, *this, sink, sink.local_hash_tables);
 			event.InsertEvent(std::move(new_event));
 		} else {
@@ -2756,25 +2763,14 @@ InsertionOrderPreservingMap<string> PhysicalHashJoin::ParamsToString() const {
 	InsertionOrderPreservingMap<string> result;
 	result["Join Type"] = magic_enum::enum_name(join_type);
 
-	string condition_info;
-	for (idx_t i = 0; i < conditions.size(); i++) {
-		auto &join_condition = conditions[i];
-		if (i > 0) {
-			condition_info += "\n";
-		}
-		condition_info += StringUtil::Format("%s %s %s", join_condition.GetLHS().GetName().GetIdentifierName(),
-		                                     ExpressionTypeToOperator(join_condition.GetComparisonType()),
-		                                     join_condition.GetRHS().GetName().GetIdentifierName());
-	}
-
-	if (predicate) {
-		if (!condition_info.empty()) {
-			condition_info += "\n";
-		}
-		condition_info += predicate->ToString();
-	}
-
-	result["Conditions"] = condition_info;
+	result["Conditions"] = absl::StrCat(
+	    absl::StrJoin(conditions, "\n",
+	                  [](string *out, const JoinCondition &join_condition) {
+		                  absl::StrAppend(out, join_condition.GetLHS().GetName().GetIdentifierName(), " ",
+		                                  ExpressionTypeToOperator(join_condition.GetComparisonType()), " ",
+		                                  join_condition.GetRHS().GetName().GetIdentifierName());
+	                  }),
+	    predicate && !conditions.empty() ? "\n" : "", predicate ? predicate->ToString() : string());
 
 	SetEstimatedCardinality(result, estimated_cardinality);
 	return result;

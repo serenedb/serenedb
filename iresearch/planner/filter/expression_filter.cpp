@@ -32,6 +32,9 @@
 #include "iresearch/storage/statistics/variant_stats.hpp"
 #include "iresearch/function/scalar/struct_utils.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 ExpressionFilter::ExpressionFilter(unique_ptr<Expression> expr_p) : ExpressionFilter(std::move(expr_p), {}) {
@@ -1071,15 +1074,14 @@ string ExpressionFilter::ExpressionToFriendlyString(const Expression &expression
 	if (expression.GetExpressionClass() == ExpressionClass::BOUND_CONJUNCTION) {
 		auto &conj = expression.Cast<BoundConjunctionExpression>();
 		if (ContainsInternalTableFilterFunction(expression)) {
-			string result = "(";
-			for (idx_t i = 0; i < conj.GetChildren().size(); i++) {
-				if (i > 0) {
-					result += conj.GetExpressionType() == ExpressionType::CONJUNCTION_AND ? " AND " : " OR ";
-				}
-				result += ExpressionToFriendlyString(*conj.GetChildren()[i], column_name);
-			}
-			result += ")";
-			return result;
+			return absl::StrCat(
+			    "(",
+			    absl::StrJoin(conj.GetChildren(),
+			                  conj.GetExpressionType() == ExpressionType::CONJUNCTION_AND ? " AND " : " OR ",
+			                  [&](string *out, const unique_ptr<Expression> &child) {
+				                  out->append(ExpressionToFriendlyString(*child, column_name));
+			                  }),
+			    ")");
 		}
 	}
 	// Default: use standard expression ToString with column name substitution

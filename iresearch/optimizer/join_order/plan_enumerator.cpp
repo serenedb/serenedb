@@ -5,6 +5,7 @@
 #include "iresearch/optimizer/join_order/query_graph_manager.hpp"
 #include "iresearch/main/settings.hpp"
 
+#include <absl/algorithm/container.h>
 #include <cmath>
 
 namespace duckdb {
@@ -19,7 +20,7 @@ static vector<unordered_set<RelationIndex>> AddSuperSets(const vector<unordered_
 	vector<unordered_set<RelationIndex>> ret;
 
 	for (const auto &neighbor_set : current) {
-		auto max_val = std::max_element(neighbor_set.begin(), neighbor_set.end());
+		auto max_val = absl::c_max_element(neighbor_set);
 		for (const auto &neighbor : all_neighbors) {
 			if (*max_val >= neighbor) {
 				continue;
@@ -267,7 +268,7 @@ bool PlanEnumerator::EmitCSG(JoinRelationSet &node) {
 	}
 
 	//! Neighbors should be reversed when iterating over them.
-	std::sort(neighbors.begin(), neighbors.end(), std::greater<RelationIndex>());
+	absl::c_sort(neighbors, std::greater<RelationIndex>());
 	for (idx_t i = 0; i < neighbors.size() - 1; i++) {
 		D_ASSERT(neighbors[i] > neighbors[i + 1]);
 	}

@@ -1,40 +1,44 @@
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/function/pragma/pragma_functions.hpp"
 #include "iresearch/parser/keyword_helper.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+#include <absl/strings/substitute.h>
+
 namespace duckdb {
 
-string PragmaShowTables(ClientContext &context, const string &database, const string &schema, optional_idx schema_oid) {
-	string where_clause = "";
+string PragmaShowTables(ClientContext &context, std::string_view database, std::string_view schema,
+                        optional_idx schema_oid) {
 	vector<string> where_conditions;
 	if (schema_oid.IsValid()) {
 		// the schema was resolved to a (possibly nested) schema entry - filter on its oid
-		where_conditions.push_back(StringUtil::Format("schema_oid = %llu", schema_oid.GetIndex()));
+		where_conditions.push_back(absl::StrCat("schema_oid = ", schema_oid.GetIndex()));
 	} else {
 		if (!database.empty()) {
-			where_conditions.push_back(StringUtil::Format("lower(database_name) = lower(%s)", SQLString(database)));
+			where_conditions.push_back(
+			    absl::StrCat("lower(database_name) = lower(", SQLString::ToString(database), ")"));
 		}
 		if (!schema.empty()) {
-			where_conditions.push_back(StringUtil::Format("lower(schema_name) = lower(%s)", SQLString(schema)));
+			where_conditions.push_back(absl::StrCat("lower(schema_name) = lower(", SQLString::ToString(schema), ")"));
 		}
 	}
 	if (where_conditions.empty()) {
 		where_conditions.push_back("in_search_path(database_name, schema_name)");
 	}
-	where_clause = "WHERE " + StringUtil::Join(where_conditions, " AND ");
+	const auto where_clause = absl::StrCat("WHERE ", absl::StrJoin(where_conditions, " AND "));
 
 	// clang-format off
-	string query = R"EOF(
+	return absl::Substitute(R"EOF(
 	with "tables" as
 	(
 		SELECT table_name as "name"
 		FROM sdb_tables
-		)EOF" + where_clause + R"EOF(
+		$0
 	), "views" as
 	(
 		SELECT view_name as "name"
 		FROM sdb_views
-		)EOF" + where_clause + R"EOF(
+		$0
 	), db_objects as
 	(
 		SELECT "name" FROM "tables"
@@ -43,9 +47,8 @@ string PragmaShowTables(ClientContext &context, const string &database, const st
 	)
 	SELECT "name"
 	FROM db_objects
-	ORDER BY "name";)EOF";
-
-	return query;
+	ORDER BY "name";)EOF",
+	                        where_clause);
 	// clang-format on
 }
 
@@ -122,7 +125,8 @@ static string PragmaDatabaseSize(ClientContext &context, const FunctionParameter
 }
 
 static string PragmaStorageInfo(ClientContext &context, const FunctionParameters &parameters) {
-	return StringUtil::Format("SELECT * FROM pragma_storage_info(%s);", SQLString(parameters.values[0].ToString()));
+	return absl::StrCat("SELECT * FROM pragma_storage_info(", SQLString::ToString(parameters.values[0].ToString()),
+	                    ");");
 }
 
 static string PragmaUserAgent(ClientContext &context, const FunctionParameters &parameters) {

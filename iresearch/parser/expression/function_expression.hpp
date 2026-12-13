@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/common/identifier.hpp"
 #include "iresearch/common/vector.hpp"
 #include "iresearch/parser/parsed_expression.hpp"
@@ -62,7 +64,7 @@ public:
 		if (name.empty()) {
 			return expression->ToString();
 		}
-		return StringUtil::Format("%s := %s", SQLIdentifier(name), expression->ToString());
+		return absl::StrCat(SQLIdentifier::ToString(name), " := ", expression->ToString());
 	}
 
 	void Serialize(Serializer &serializer) const;
@@ -182,10 +184,6 @@ public:
 	//! Returns a pointer to the lambda expression, if the function has a lambda expression as a child, else nullptr.
 	optional_ptr<ParsedExpression> IsLambdaFunction();
 
-	bool IsLegacyFunctionCall() const {
-		return is_legacy_function_call;
-	}
-
 	const vector<FunctionArgument> &GetArguments() const {
 		return arguments;
 	}
@@ -212,10 +210,6 @@ private:
 	unique_ptr<OrderModifier> order_bys;
 	//! whether this function should export its state or not
 	bool export_state;
-
-	//! Whether this function is a legacy function call, which means it was parsed from a function call that does not
-	//! use the new function argument syntax. This is used to determine how to handle named arguments during binding.
-	bool is_legacy_function_call = false;
 
 private:
 	FunctionExpression();

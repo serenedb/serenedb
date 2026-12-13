@@ -3,9 +3,11 @@
 #include "iresearch/execution/adaptive_filter.hpp"
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/planner/table_filter.hpp"
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_format.h>
+#include <absl/strings/str_join.h>
 #include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/common/unordered_map.hpp"
 #include "iresearch/common/vector.hpp"
 #include "iresearch/planner/table_filter_set.hpp"
@@ -101,11 +103,12 @@ vector<pair<string, string>> AdaptiveFilter::BuildInitInfo(AdaptiveFilterSource 
 	vector<pair<string, string>> info;
 	info.emplace_back("source", magic_enum::enum_name(source));
 	if (!filter_identities.empty() && filter_identities.size() == permutation.size()) {
-		auto columns_str = "[" +
-		                   StringUtil::Join(permutation, permutation.size(), ", ",
-		                                    [&](idx_t p) { return to_string(filter_identities[p]); }) +
-		                   "]";
-		info.emplace_back("columns", std::move(columns_str));
+		info.emplace_back("columns", absl::StrCat("[",
+		                                          absl::StrJoin(permutation, ", ",
+		                                                        [&](string *out, idx_t p) {
+			                                                        absl::StrAppend(out, filter_identities[p]);
+		                                                        }),
+		                                          "]"));
 	}
 	return info;
 }
@@ -171,9 +174,9 @@ void AdaptiveFilter::AdaptRuntimeStatistics(double duration) {
 				DUCKDB_LOG(
 				    logger, AdaptiveFilterLogType, "REORDER", log_file_path, permutation,
 				    (vector<pair<string, string>> {{"action", action},
-				                                   {"swap_idx", to_string(swap_idx)},
-				                                   {"prev_mean_us", StringUtil::Format("%.3f", prev_mean * 1e6)},
-				                                   {"trial_mean_us", StringUtil::Format("%.3f", trial_mean * 1e6)}}));
+				                                   {"swap_idx", absl::StrCat(swap_idx)},
+				                                   {"prev_mean_us", absl::StrFormat("%.3f", prev_mean * 1e6)},
+				                                   {"trial_mean_us", absl::StrFormat("%.3f", trial_mean * 1e6)}}));
 			}
 			observe = false;
 

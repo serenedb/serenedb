@@ -327,8 +327,7 @@ struct JSONPathValue<JSONPathOutput::LEAF> {
 template <class T>
 struct JSONPathMatches {
 	[[gnu::always_inline]] void Reset(idx_t paths) {
-		found.resize(paths);
-		std::fill(found.begin(), found.end(), 0);
+		found.assign(paths, 0);
 		if constexpr (std::is_same<T, JSONPathLeaf>::value) {
 			values.assign(paths, T());
 		} else if (values.size() < paths) {
@@ -691,7 +690,7 @@ public:
 	bool IsObject() const;
 	bool IsInteger() const;
 
-	string GetString() const;
+	std::string_view GetString() const;
 	bool GetBoolean() const;
 	uint64_t GetUnsignedInteger() const;
 	int64_t GetSignedInteger() const;
@@ -699,7 +698,7 @@ public:
 
 	JSONValue GetMember(std::string_view key) const;
 	void IterateArray(const std::function<void(JSONValue)> &callback) const;
-	void IterateObject(const std::function<void(const string &, JSONValue)> &callback) const;
+	void IterateObject(const std::function<void(std::string_view, JSONValue)> &callback) const;
 
 	string ToString(JSONWriteFlags flags = JSONWriteFlags::NONE) const;
 

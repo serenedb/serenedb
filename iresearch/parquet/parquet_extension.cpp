@@ -4,8 +4,6 @@
 #include <string>
 #include <vector>
 #include <memory>
-#include <unordered_map>
-#include <unordered_set>
 #include <utility>
 
 #include "iresearch/parser/expression/constant_expression.hpp"
@@ -84,6 +82,9 @@
 #include "parquet_types.h"
 #include "iresearch/common/types/variant/parquet_variant_iterator.hpp"
 #include "iresearch/main/builtin_extensions.hpp"
+
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_join.h>
 
 namespace duckdb {
 class ClientContext;
@@ -204,7 +205,7 @@ static unique_ptr<FunctionData> ParquetWriteBind(ClientContext &context, CopyFun
 			bind_data->field_ids = FieldID::Parse(option_values[0], names, sql_types);
 		} else if (option_name == "shredding") {
 			if (option_values[0].type().id() == LogicalTypeId::VARCHAR &&
-			    StringUtil::Lower(StringValue::Get(option_values[0])) == "auto") {
+			    StringUtil::CIEquals(StringValue::Get(option_values[0]), "auto")) {
 				throw NotImplementedException("The 'auto' option is not yet implemented for 'shredding'");
 			} else {
 				identifier_set_t variant_names;
@@ -227,24 +228,18 @@ static unique_ptr<FunctionData> ParquetWriteBind(ClientContext &context, CopyFun
 					    StringUtil::Lower(StructType::GetChildName(struct_type, i).GetIdentifierName());
 					auto it = variant_names.find(col_name);
 					if (it == variant_names.end()) {
-						string names;
-						for (const auto &entry : variant_names) {
-							if (!names.empty()) {
-								names += ", ";
-							}
-							names += entry;
-						}
-						if (names.empty()) {
+						const auto first_named = absl::c_find_if(
+						    variant_names, [](const Identifier &name) { return !name.GetIdentifierName().empty(); });
+						if (first_named == variant_names.end()) {
 							throw BinderException("VARIANT by name \"%s\" specified in SHREDDING not found. There are "
 							                      "no VARIANT columns present.",
 							                      col_name);
-						} else {
-							throw BinderException(
-							    "VARIANT by name \"%s\" specified in SHREDDING not found. Consider using "
-							    "WRITE_PARTITION_COLUMNS if this "
-							    "column is a partition column. Available names of VARIANT columns: [%s]",
-							    col_name, names);
 						}
+						throw BinderException(
+						    "VARIANT by name \"%s\" specified in SHREDDING not found. Consider using "
+						    "WRITE_PARTITION_COLUMNS if this "
+						    "column is a partition column. Available names of VARIANT columns: [%s]",
+						    col_name, absl::StrJoin(first_named, variant_names.end(), ", ", IdentifierNameFormatter()));
 					}
 					const auto &child_value = struct_children[i];
 					bind_data->shredding_types.AddChild(Identifier(col_name),
@@ -510,21 +505,16 @@ static unique_ptr<FunctionData> ParquetCopyDeserialize(Deserializer &deserialize
 	data->sql_types = deserializer.ReadProperty<vector<LogicalType>>(100, "sql_types");
 	data->column_names = deserializer.ReadProperty<vector<string>>(101, "column_names");
 	data->codec = deserializer.ReadProperty<duckdb_parquet::CompressionCodec::type>(102, "codec");
-	deserializer.ReadDeletedProperty<idx_t>(103, "row_group_size");
-	deserializer.ReadDeletedProperty<idx_t>(104, "row_group_size_bytes");
 	data->kv_metadata = deserializer.ReadProperty<vector<pair<string, string>>>(105, "kv_metadata");
 	data->field_ids = deserializer.ReadProperty<ChildFieldIDs>(106, "field_ids");
 	deserializer.ReadPropertyWithExplicitDefault<shared_ptr<ParquetEncryptionConfig>>(
 	    107, "encryption_config", data->encryption_config, std::move(ParquetWriteBindData().encryption_config));
-	deserializer.ReadDeletedProperty<double>(108, "dictionary_compression_ratio_threshold");
 
 	optional_idx compression_level;
 	deserializer.ReadPropertyWithDefault<optional_idx>(109, "compression_level", compression_level);
 	data->compression_level = DeserializeCompressionLevel(compression_level);
 	D_ASSERT(SerializeCompressionLevel(data->compression_level) == compression_level);
 	ParquetWriteBindData default_value;
-	deserializer.ReadDeletedProperty<optional_idx>(110, "row_groups_per_file");
-	deserializer.ReadDeletedProperty<bool>(111, "debug_use_openssl");
 	data->dictionary_size_limit =
 	    deserializer.ReadPropertyWithExplicitDefault<optional_idx>(112, "dictionary_size_limit", optional_idx());
 	data->bloom_filter_false_positive_ratio = deserializer.ReadPropertyWithExplicitDefault<double>(

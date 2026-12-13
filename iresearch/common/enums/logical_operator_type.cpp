@@ -6,7 +6,7 @@ namespace duckdb {
 // Value <--> String Utilities
 //===--------------------------------------------------------------------===//
 // LCOV_EXCL_START
-string LogicalOperatorToString(LogicalOperatorType type) {
+std::string_view LogicalOperatorToString(LogicalOperatorType type) {
 	switch (type) {
 	case LogicalOperatorType::LOGICAL_GET:
 		return "GET";

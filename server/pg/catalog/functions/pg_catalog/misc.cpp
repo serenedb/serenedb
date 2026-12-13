@@ -1401,7 +1401,7 @@ void ColumnSizeFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
 duckdb::LogicalType InputType(duckdb::ClientContext& context,
                               std::string_view name) {
   RegIn(MakeSession(&context), RegKind::Type, name, nullptr);
-  return duckdb::TransformStringToLogicalType(std::string{name}, context);
+  return duckdb::TransformStringToLogicalType(name, context);
 }
 
 class InputCheck final : public duckdb::FunctionLocalState {

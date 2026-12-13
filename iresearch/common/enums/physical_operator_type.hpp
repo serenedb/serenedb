@@ -147,6 +147,6 @@ enum class PhysicalOperatorType : uint8_t {
 	REINDEX,
 };
 
-string PhysicalOperatorToString(PhysicalOperatorType type);
+std::string_view PhysicalOperatorToString(PhysicalOperatorType type);
 
 } // namespace duckdb

@@ -140,8 +140,7 @@ duckdb::unique_ptr<duckdb::FileHandle> SereneDBCopyFileSystem::OpenFile(
     return duckdb::make_uniq<CopyInFileHandle>(
       *this, connection, *batches,
       duckdb::FindRowStream(
-        *duckdb::FileOpener::TryGetClientContext(opener.get()),
-        std::string{path}));
+        *duckdb::FileOpener::TryGetClientContext(opener.get()), path));
   }
   if (path == kDevStdout) {
     auto& connection = GetConnection(opener.get(), path);

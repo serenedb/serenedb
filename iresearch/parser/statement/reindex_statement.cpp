@@ -1,5 +1,6 @@
 #include "iresearch/parser/statement/reindex_statement.hpp"
-#include "iresearch/common/string_util.hpp"
+
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
@@ -16,7 +17,7 @@ unique_ptr<SQLStatement> ReindexStatement::Copy() const {
 }
 
 string ReindexStatement::ToString() const {
-	return StringUtil::Format("REINDEX INDEX %s%s;", concurrently ? "CONCURRENTLY " : "", index.ToString());
+	return absl::StrCat("REINDEX INDEX ", concurrently ? "CONCURRENTLY " : "", index.ToString(), ";");
 }
 
 } // namespace duckdb

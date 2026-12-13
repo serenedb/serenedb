@@ -26,7 +26,9 @@
 #include "iresearch/planner/expression_binder/select_binder.hpp"
 #include "iresearch/main/settings.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
+#include <absl/strings/str_cat.h>
 
 #include <functional>
 
@@ -225,7 +227,7 @@ bool IsLambdaArgument(const FunctionArgument &argument) {
 bool TakesLambdaSource(ClientContext &context, const FunctionExpression &function,
                        const ScalarFunctionCatalogEntry &func) {
 	auto &args = function.GetArguments();
-	if (std::none_of(args.begin(), args.end(), IsLambdaArgument)) {
+	if (absl::c_none_of(args, IsLambdaArgument)) {
 		return false;
 	}
 	vector<LogicalType> positional;
@@ -345,10 +347,8 @@ BindResult ExpressionBinder::TryBindLambdaOrJson(FunctionExpression &function, i
 		return json_bind_result;
 	}
 
-	return BindResult("failed to bind function, either: " + lambda_bind_result.error.RawMessage() +
-	                  "\n"
-	                  " or: " +
-	                  json_bind_result.error.RawMessage());
+	return BindResult(absl::StrCat("failed to bind function, either: ", lambda_bind_result.error.RawMessage(),
+	                               "\n or: ", json_bind_result.error.RawMessage()));
 }
 
 CatalogEntryLookup ExpressionBinder::BindFunction(FunctionExpression &function) {
@@ -618,19 +618,12 @@ BindResult ExpressionBinder::BindFunction(FunctionExpression &function, ScalarFu
 		auto &arg = function.GetArgumentsMutable()[i];
 		auto bound_arg = std::move(bound_children[i]);
 
-		// legacy function calls cannot have named arguments, so we ignore the names of the arguments during binding
-		// and pass them all positionally. We do alias them by their name though, so that alias-capturing functions
-		// (e.g. struct_pack) still work and so that re-serializing to the old format can match arguments by name.
 		// Only override the alias when the argument actually carries a name, otherwise we would clobber the
 		// display alias the binding assigned (e.g. clearing a column reference's name to its raw binding).
 		if (!arg.GetName().empty()) {
 			bound_arg->SetAlias(arg.GetName());
 		}
-		if (function.IsLegacyFunctionCall()) {
-			arguments.emplace_back(string(), std::move(bound_arg));
-		} else {
-			arguments.emplace_back(arg.GetName(), std::move(bound_arg));
-		}
+		arguments.emplace_back(arg.GetName(), std::move(bound_arg));
 	}
 
 	FunctionBinder function_binder(binder);
@@ -678,8 +671,8 @@ BindResult ExpressionBinder::BindLambdaFunction(FunctionExpression &function, Sc
 		}
 
 		if (args[i].GetExpression().GetExpressionClass() == ExpressionClass::LAMBDA) {
-			return BindResult("No function matches the given name and argument types: '" + function.ToString() +
-			                  "'. You might need to add explicit type casts.");
+			return BindResult(absl::StrCat("No function matches the given name and argument types: '",
+			                               function.ToString(), "'. You might need to add explicit type casts."));
 		}
 
 		bound_children[i] = BindChild(function.GetArgumentsMutable()[i].GetExpressionMutable(), depth, error);

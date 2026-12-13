@@ -7,7 +7,7 @@
 #include "iresearch/storage/table/row_group_reorderer.hpp"
 #include "iresearch/iceberg/iceberg_logging.hpp"
 
-#include <algorithm>
+#include <absl/algorithm/container.h>
 
 namespace duckdb {
 
@@ -108,10 +108,9 @@ void IcebergScanOrder::Apply(ClientContext &context, const IcebergTableSchema &s
 		return stat_type == OrderByStatistics::MAX ? entry.lower : entry.upper;
 	};
 
-	std::stable_sort(order_entries.begin(), order_entries.end(),
-	                 [&](const IcebergOrderEntry &left, const IcebergOrderEntry &right) {
-		                 return ascending ? primary(left) < primary(right) : primary(right) < primary(left);
-	                 });
+	absl::c_stable_sort(order_entries, [&](const IcebergOrderEntry &left, const IcebergOrderEntry &right) {
+		return ascending ? primary(left) < primary(right) : primary(right) < primary(left);
+	});
 
 	idx_t keep = order_entries.size();
 	if (can_prune && opts.row_limit.GetIndex() > 0) {

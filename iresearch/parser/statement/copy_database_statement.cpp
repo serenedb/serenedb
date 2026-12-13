@@ -1,6 +1,8 @@
 #include "iresearch/parser/statement/copy_database_statement.hpp"
 #include "iresearch/parser/keyword_helper.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 CopyDatabaseStatement::CopyDatabaseStatement(Identifier from_database_p, Identifier to_database_p,
@@ -19,22 +21,19 @@ unique_ptr<SQLStatement> CopyDatabaseStatement::Copy() const {
 }
 
 string CopyDatabaseStatement::ToString() const {
-	string result;
-	result = "COPY FROM DATABASE ";
-	result += SQLIdentifier(from_database);
-	result += " TO ";
-	result += SQLIdentifier(to_database);
-	switch (copy_type) {
-	case CopyDatabaseType::COPY_DATA:
-		result += " (DATA)";
-		break;
-	case CopyDatabaseType::COPY_SCHEMA:
-		result += " (SCHEMA)";
-		break;
-	case CopyDatabaseType::COPY_SCHEMA_AND_DATA:
-		break;
-	}
-	return result;
+	const auto copy_type_option = [&]() -> std::string_view {
+		switch (copy_type) {
+		case CopyDatabaseType::COPY_DATA:
+			return " (DATA)";
+		case CopyDatabaseType::COPY_SCHEMA:
+			return " (SCHEMA)";
+		case CopyDatabaseType::COPY_SCHEMA_AND_DATA:
+			return "";
+		}
+		throw InternalException("Unsupported CopyDatabaseType");
+	}();
+	return absl::StrCat("COPY FROM DATABASE ", SQLIdentifier::ToString(from_database), " TO ",
+	                    SQLIdentifier::ToString(to_database), copy_type_option);
 }
 
 } // namespace duckdb

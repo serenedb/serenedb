@@ -51,7 +51,8 @@
 #include "iresearch/main/settings.hpp"
 #include "iresearch/logging/logger.hpp"
 #include <absl/algorithm/container.h>
-#include <algorithm>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 
 namespace duckdb {
 
@@ -557,7 +558,7 @@ Catalog::LookupSchemaPath(CatalogTransaction transaction, const EntryLookupInfo 
 		}
 		if (!entry) {
 			if (if_not_found == OnEntryNotFound::THROW_EXCEPTION) {
-				throw CatalogException::MissingEntry(lookup, string());
+				throw CatalogException::MissingEntry(lookup, "");
 			}
 			return nullptr;
 		}
@@ -631,8 +632,8 @@ static idx_t ListingRank(Catalog &catalog) {
 	return catalog.Compatibility() == SqlCompatibility::POSTGRES ? 0 : 1;
 }
 
-static void LogSkippedListing(ClientContext &context, const string &what, const std::exception &ex) {
-	auto message = StringUtil::Format("catalog listing skipped %s: %s", what, ErrorData(ex).Message());
+static void LogSkippedListing(ClientContext &context, std::string_view what, const std::exception &ex) {
+	auto message = absl::StrCat("catalog listing skipped ", what, ": ", ErrorData(ex).Message());
 	if (!context.EmitWarning(message.c_str(), {})) {
 		DUCKDB_LOG_DEBUG(context, message);
 	}
@@ -818,10 +819,10 @@ CatalogException Catalog::CreateMissingEntryException(CatalogEntryRetriever &ret
 	reference_set_t<SchemaCatalogEntry> unseen_schemas;
 	auto &db_manager = DatabaseManager::Get(context);
 	auto databases = db_manager.GetDatabases(context);
-	std::stable_sort(databases.begin(), databases.end(),
-	                 [](const shared_ptr<AttachedDatabase> &left, const shared_ptr<AttachedDatabase> &right) {
-		                 return ListingRank(left->GetCatalog()) < ListingRank(right->GetCatalog());
-	                 });
+	absl::c_stable_sort(databases,
+	                    [](const shared_ptr<AttachedDatabase> &left, const shared_ptr<AttachedDatabase> &right) {
+		                    return ListingRank(left->GetCatalog()) < ListingRank(right->GetCatalog());
+	                    });
 
 	auto default_database = retriever.DefaultCatalog();
 	identifier_set_t search_path_catalogs;
@@ -863,8 +864,8 @@ CatalogException Catalog::CreateMissingEntryException(CatalogEntryRetriever &ret
 		// the closest matching entry requires qualification as it is not in the default search path
 		// check how to minimally qualify this entry
 		for (auto &unseen_entry : unseen_entries) {
-			auto catalog_name = unseen_entry.schema->catalog.GetName();
-			auto schema_name = unseen_entry.schema->name;
+			auto &catalog_name = unseen_entry.schema->catalog.GetName();
+			auto &schema_name = unseen_entry.schema->name;
 			bool qualify_database = true;
 			bool qualify_schema = true;
 			try {
@@ -875,8 +876,7 @@ CatalogException Catalog::CreateMissingEntryException(CatalogEntryRetriever &ret
 				qualify_database = true;
 				qualify_schema = true;
 			}
-			auto qualified_name = unseen_entry.GetQualifiedName(qualify_database, qualify_schema);
-			suggestions.insert(qualified_name);
+			suggestions.insert(unseen_entry.GetQualifiedName(qualify_database, qualify_schema));
 		}
 	} else if (!entries.empty()) {
 		for (auto &entry : entries) {
@@ -886,11 +886,11 @@ CatalogException Catalog::CreateMissingEntryException(CatalogEntryRetriever &ret
 
 	string did_you_mean;
 	if (suggestions.size() > 2) {
-		string last = *suggestions.rbegin();
-		suggestions.erase(last);
-		did_you_mean = StringUtil::Join(suggestions, ", ") + ", or " + last;
+		auto last = std::prev(suggestions.end());
+		did_you_mean = absl::StrJoin(suggestions.begin(), last, ", ");
+		absl::StrAppend(&did_you_mean, ", or ", *last);
 	} else {
-		did_you_mean = StringUtil::Join(suggestions, " or ");
+		did_you_mean = absl::StrJoin(suggestions, " or ");
 	}
 
 	return CatalogException::MissingEntry(lookup_info, did_you_mean);
@@ -1084,13 +1084,14 @@ static void ThrowDefaultTableAmbiguityException(CatalogEntryLookup &base_lookup,
 	auto entry_type = CatalogTypeToString(base_lookup.entry->type);
 	string fully_qualified_name_hint;
 	if (base_lookup.schema) {
-		fully_qualified_name_hint =
-		    StringUtil::Format(": '%s.%s.%s'", SQLIdentifier(base_lookup.schema->catalog.GetName()),
-		                       SQLIdentifier(base_lookup.schema->name), SQLIdentifier(base_lookup.entry->name));
+		fully_qualified_name_hint = absl::StrCat(": '", SQLIdentifier::ToString(base_lookup.schema->catalog.GetName()),
+		                                         ".", SQLIdentifier::ToString(base_lookup.schema->name), ".",
+		                                         SQLIdentifier::ToString(base_lookup.entry->name), "'");
 	}
-	string fully_qualified_catalog_name_hint =
-	    StringUtil::Format(": '%s.%s.%s'", SQLIdentifier(default_table.schema->catalog.GetName()),
-	                       SQLIdentifier(default_table.schema->name), SQLIdentifier(default_table.entry->name));
+	auto fully_qualified_catalog_name_hint =
+	    absl::StrCat(": '", SQLIdentifier::ToString(default_table.schema->catalog.GetName()), ".",
+	                 SQLIdentifier::ToString(default_table.schema->name), ".",
+	                 SQLIdentifier::ToString(default_table.entry->name), "'");
 	throw CatalogException(
 	    "Ambiguity detected for '%s': this could either refer to the '%s' '%s', or the "
 	    "attached catalog '%s' which has a default table. To avoid this error, either detach the catalog and "
@@ -1261,15 +1262,14 @@ CatalogEntryLookup Catalog::TryLookupEntry(CatalogEntryRetriever &retriever, con
 	if (schemas.empty() && !lookups.empty() && report_missing_schema) {
 		// the schema qualification is everything between the catalog and the entry name - for a nested schema this
 		// is more than one component
-		vector<string> schema_components;
+		string schema_name;
 		for (idx_t i = lookup_path.size() > 2 ? 1 : 0; i + 1 < lookup_path.size(); i++) {
 			if (!lookup_path[i].empty()) {
-				schema_components.push_back(lookup_path[i].GetIdentifierName());
+				absl::StrAppend(&schema_name, schema_name.empty() ? "" : ".", lookup_path[i].GetIdentifierName());
 			}
 		}
-		if (!schema_components.empty()) {
-			auto schema_name = StringUtil::Join(schema_components, ".");
-			string relation_name = schema_name + "." + lookup_info.GetEntryName();
+		if (!schema_name.empty()) {
+			auto relation_name = absl::StrCat(schema_name, ".", lookup_info.GetEntryName());
 			auto except =
 			    CatalogException(lookup_info.GetErrorContext(),
 			                     "%s with name \"%s\" does not exist because schema \"%s\" does not exist.",
@@ -1451,7 +1451,7 @@ CatalogEntryLookup Catalog::FindSchema(CatalogEntryRetriever &retriever, const E
 		auto result = catalog->GetSchema(retriever.GetContext(), schema_lookup, on_not_found);
 		if (result && !retriever.Shows(*result)) {
 			if (on_not_found == OnEntryNotFound::THROW_EXCEPTION) {
-				throw CatalogException::MissingEntry(schema_lookup, string());
+				throw CatalogException::MissingEntry(schema_lookup, "");
 			}
 			hidden = true;
 			continue;
@@ -1540,7 +1540,8 @@ Catalog::GetAllSchemas(const CatalogEntryRetriever &retriever, bool include_hidd
 		} catch (const InterruptException &) {
 			throw;
 		} catch (const std::exception &ex) {
-			LogSkippedListing(context, StringUtil::Format("database \"%s\"", database->GetName()), ex);
+			LogSkippedListing(context, absl::StrCat("database \"", SQLQuotedIdentifier::ToString(database->GetName()), "\""),
+			                  ex);
 			continue;
 		}
 		for (auto &schema : new_schemas) {
@@ -1550,23 +1551,22 @@ Catalog::GetAllSchemas(const CatalogEntryRetriever &retriever, bool include_hidd
 		}
 	}
 	SDB_PARK_ONCE_ON_FAILURE("catalog_all_schemas_listed");
-	sort(result.begin(), result.end(),
-	     [&](reference<SchemaCatalogEntry> left_p, reference<SchemaCatalogEntry> right_p) {
-		     auto &left = left_p.get();
-		     auto &right = right_p.get();
-		     auto left_rank = ListingRank(left.catalog);
-		     auto right_rank = ListingRank(right.catalog);
-		     if (left_rank != right_rank) {
-			     return left_rank < right_rank;
-		     }
-		     if (left.catalog.GetName() < right.catalog.GetName()) {
-			     return true;
-		     }
-		     if (left.catalog.GetName() == right.catalog.GetName()) {
-			     return left.name < right.name;
-		     }
-		     return false;
-	     });
+	absl::c_sort(result, [&](reference<SchemaCatalogEntry> left_p, reference<SchemaCatalogEntry> right_p) {
+		auto &left = left_p.get();
+		auto &right = right_p.get();
+		auto left_rank = ListingRank(left.catalog);
+		auto right_rank = ListingRank(right.catalog);
+		if (left_rank != right_rank) {
+			return left_rank < right_rank;
+		}
+		if (left.catalog.GetName() < right.catalog.GetName()) {
+			return true;
+		}
+		if (left.catalog.GetName() == right.catalog.GetName()) {
+			return left.name < right.name;
+		}
+		return false;
+	});
 
 	return result;
 }
@@ -1580,7 +1580,9 @@ void Catalog::ScanListedEntries(const CatalogEntryRetriever &retriever, SchemaCa
 	} catch (const InterruptException &) {
 		throw;
 	} catch (const std::exception &ex) {
-		LogSkippedListing(context, StringUtil::Format("schema \"%s\".\"%s\"", schema.catalog.GetName(), schema.name),
+		LogSkippedListing(context,
+		                  absl::StrCat("schema \"", SQLQuotedIdentifier::ToString(schema.catalog.GetName()), "\".\"",
+		                               SQLQuotedIdentifier::ToString(schema.name), "\""),
 		                  ex);
 		return;
 	}
@@ -1595,8 +1597,9 @@ void Catalog::ScanListedEntries(const CatalogEntryRetriever &retriever, SchemaCa
 			throw;
 		} catch (const std::exception &ex) {
 			LogSkippedListing(context,
-			                  StringUtil::Format("entry \"%s\".\"%s\".\"%s\"", schema.catalog.GetName(), schema.name,
-			                                     entry.get().name),
+			                  absl::StrCat("entry \"", SQLQuotedIdentifier::ToString(schema.catalog.GetName()), "\".\"",
+			                               SQLQuotedIdentifier::ToString(schema.name), "\".\"",
+			                               SQLQuotedIdentifier::ToString(entry.get().name), "\""),
 			                  ex);
 		}
 	}
@@ -1741,30 +1744,27 @@ ErrorData Catalog::SupportsCreateTable(BoundCreateTableInfo &info) {
 	if (!base.partition_keys.empty()) {
 		return ErrorData(
 		    ExceptionType::CATALOG,
-		    StringUtil::Format("PARTITIONED BY is not supported for tables in a %s catalog", GetCatalogType()));
+		    absl::StrCat("PARTITIONED BY is not supported for tables in a ", GetCatalogType(), " catalog"));
 	}
 	if (!base.sort_keys.empty()) {
 		return ErrorData(ExceptionType::CATALOG,
-		                 StringUtil::Format("SORTED BY is not supported for tables in a %s catalog", GetCatalogType()));
+		                 absl::StrCat("SORTED BY is not supported for tables in a ", GetCatalogType(), " catalog"));
 	}
 	if (!base.options.empty()) {
-		return ErrorData(
-		    ExceptionType::CATALOG,
-		    StringUtil::Format("WITH clause is not supported for tables in a %s catalog", GetCatalogType()));
+		return ErrorData(ExceptionType::CATALOG,
+		                 absl::StrCat("WITH clause is not supported for tables in a ", GetCatalogType(), " catalog"));
 	}
 	if (!base.tablespace.empty()) {
-		return ErrorData(
-		    ExceptionType::CATALOG,
-		    StringUtil::Format("TABLESPACE is not supported for tables in a %s catalog", GetCatalogType()));
+		return ErrorData(ExceptionType::CATALOG,
+		                 absl::StrCat("TABLESPACE is not supported for tables in a ", GetCatalogType(), " catalog"));
 	}
 	return ErrorData();
 }
 
 ErrorData Catalog::SupportsCreateSchema(CreateSchemaInfo &info) {
 	if (!info.options.empty()) {
-		return ErrorData(
-		    ExceptionType::CATALOG,
-		    StringUtil::Format("WITH clause is not supported for schemas in a %s catalog", GetCatalogType()));
+		return ErrorData(ExceptionType::CATALOG,
+		                 absl::StrCat("WITH clause is not supported for schemas in a ", GetCatalogType(), " catalog"));
 	}
 	return ErrorData();
 }

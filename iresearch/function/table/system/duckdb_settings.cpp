@@ -3,6 +3,7 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/catalog/permissions.hpp"
+#include <absl/algorithm/container.h>
 #include <magic_enum/magic_enum.hpp>
 
 namespace duckdb {
@@ -159,7 +160,7 @@ unique_ptr<GlobalTableFunctionState> DuckDBSettingsInit(ClientContext &context, 
 
 		result->settings.push_back(std::move(value));
 	}
-	std::sort(result->settings.begin(), result->settings.end());
+	absl::c_sort(result->settings);
 	return std::move(result);
 }
 

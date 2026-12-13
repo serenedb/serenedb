@@ -10,6 +10,9 @@
 #include "iresearch/iceberg/function/scan_planning/iceberg_scan_task_codec.hpp"
 #include "iresearch/iceberg/function/scan_planning/iceberg_row_filter.hpp"
 
+#include <absl/container/btree_map.h>
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 struct IcebergScanPlanBindData : public TableFunctionData {
@@ -152,7 +155,7 @@ static unique_ptr<FunctionData> IcebergScanPlanBind(ClientContext &context, Tabl
 
 	// Include historical identity sources even when they are absent from the
 	// selected output schema.
-	map<uint64_t, LogicalType> sources;
+	absl::btree_map<uint64_t, LogicalType> sources;
 	for (const auto &spec : metadata.partition_specs) {
 		for (const auto &field : spec.second.fields) {
 			auto type = IcebergPartitionConstants::GetType(field.source_id, schema, metadata.GetSchemas());
@@ -163,7 +166,7 @@ static unique_ptr<FunctionData> IcebergScanPlanBind(ClientContext &context, Tabl
 	}
 	child_list_t<LogicalType> constants;
 	for (const auto &source : sources) {
-		constants.emplace_back(std::to_string(source.first), source.second);
+		constants.emplace_back(absl::StrCat(source.first), source.second);
 	}
 	ret->partition_type = LogicalType::STRUCT(std::move(constants));
 

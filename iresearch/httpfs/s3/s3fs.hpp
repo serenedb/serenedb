@@ -14,7 +14,6 @@
 #include "iresearch/httpfs/s3/s3_settings.hpp"
 
 #include <exception>
-#include <unordered_map>
 
 #undef RemoveDirectory
 

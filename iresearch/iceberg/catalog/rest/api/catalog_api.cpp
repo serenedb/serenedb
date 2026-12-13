@@ -17,6 +17,8 @@
 #include "iresearch/iceberg/catalog/rest/api/api_utils.hpp"
 #include "iresearch/iceberg/catalog/rest/storage/iceberg_authorization.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 #include <sys/stat.h>
 
 #include "iresearch/iceberg/rest_catalog/objects/list.hpp"
@@ -309,8 +311,8 @@ IcebergListTablesResult IcebergListTablesRequest::Execute(ClientContext &context
 				// when listing tables, if a user is not allowed to list a schema for one of the error reasons above
 				// we log a warning to notify the user. We do not error, otherwise the user won't be able to see any
 				// results.
-				context.WarnUser(StringUtil::Format("GET %s returned status code %s", url_builder.GetURLEncoded(),
-				                                    magic_enum::enum_name(response->status)));
+				context.WarnUser(absl::StrCat("GET ", url_builder.GetURLEncoded(), " returned status code ",
+				                              magic_enum::enum_name(response->status)));
 				// no listing if the user cannot list tables for a schema.
 				return nullopt;
 			}
@@ -365,8 +367,8 @@ IcebergListSchemasResult IcebergListSchemasRequest::Execute(ClientContext &conte
 				// when listing tables, if a user is not allowed to list a schema for one of the error reasons above
 				// we log a warning to notify the user. We do not error, otherwise the user won't be able to see any
 				// results.
-				context.WarnUser(StringUtil::Format("GET %s returned %s", url_builder.GetURLEncoded(),
-				                                    magic_enum::enum_name(response->status)));
+				context.WarnUser(absl::StrCat("GET ", url_builder.GetURLEncoded(), " returned ",
+				                              magic_enum::enum_name(response->status)));
 				// return empty result if user cannot list schemas.
 				result.complete = false;
 				return result;
@@ -424,11 +426,9 @@ static CommitResult BuildCommitResult(ClientContext &context, const unique_ptr<H
 	auto error_obj = ICUtils::GetErrorMessage(response->body, out_doc);
 	if (error_obj.IsValid()) {
 		result.error_ = rest_api_objects::IcebergErrorResponse::FromJSON(error_obj);
-		if (result.error_->_error.stack) {
-			string stack_trace;
-			for (const auto &str : *result.error_->_error.stack) {
-				stack_trace.append(str + "\n");
-			}
+		if (auto &stack = result.error_->_error.stack) {
+			const auto stack_trace = absl::StrJoin(
+			    *stack, "", [](string *out, const string &line) { absl::StrAppend(out, line, "\n"); });
 			DUCKDB_LOG(context, IcebergLogType, stack_trace);
 		}
 	}
@@ -642,8 +642,8 @@ IcebergListViewsResult IcebergListViewsRequest::Execute(ClientContext &context, 
 			}
 			if (response->status == HTTPStatusCode::Forbidden_403 ||
 			    response->status == HTTPStatusCode::Unauthorized_401) {
-				context.WarnUser(StringUtil::Format("GET %s returned status code %s", url_builder.GetURLEncoded(),
-				                                    magic_enum::enum_name(response->status)));
+				context.WarnUser(absl::StrCat("GET ", url_builder.GetURLEncoded(), " returned status code ",
+				                              magic_enum::enum_name(response->status)));
 				return nullopt;
 			}
 			auto url = url_builder.GetURLEncoded();

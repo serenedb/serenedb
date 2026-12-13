@@ -184,7 +184,7 @@ static BoundStatement CopyToJSONPlanInternal(Binder &binder, CopyStatement &stmt
 			csv_copy_options.insert(kv);
 		} else {
 			throw BinderException("Unknown option for COPY ... TO ... (FORMAT %s): %s.", GetJSONCopyFormatName(format),
-			                      SQLIdentifier(option_name));
+			                      SQLIdentifier::ToString(option_name));
 		}
 	}
 	if (!write_partition_columns && !partition_columns.empty() &&

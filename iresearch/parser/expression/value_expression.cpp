@@ -23,35 +23,35 @@
 namespace duckdb {
 
 unique_ptr<ConstantExpression> ConstantExpression::FromLiteral(Literal literal) {
-	return make_uniq<ConstantExpression>(std::move(literal));
+	return make_uniq<ConstantExpression>(std::in_place, [&] { return std::move(literal); });
 }
 
 unique_ptr<ConstantExpression> ConstantExpression::Null() {
-	return FromLiteral(Literal::Null());
+	return make_uniq<ConstantExpression>(std::in_place, [] { return Literal::Null(); });
 }
 
 unique_ptr<ConstantExpression> ConstantExpression::Boolean(bool value) {
-	return FromLiteral(Literal::Boolean(value));
+	return make_uniq<ConstantExpression>(std::in_place, [&] { return Literal::Boolean(value); });
 }
 
 unique_ptr<ConstantExpression> ConstantExpression::Integer(int64_t value) {
-	return FromLiteral(Literal::Integer(value));
+	return make_uniq<ConstantExpression>(std::in_place, [&] { return Literal::Integer(value); });
 }
 
 unique_ptr<ConstantExpression> ConstantExpression::Number(std::string_view text) {
-	return FromLiteral(Literal::Number(text));
+	return make_uniq<ConstantExpression>(std::in_place, [&] { return Literal::Number(text); });
 }
 
 unique_ptr<ConstantExpression> ConstantExpression::String(string text) {
-	return FromLiteral(Literal::String(std::move(text)));
+	return make_uniq<ConstantExpression>(std::in_place, [&] { return Literal::String(std::move(text)); });
 }
 
 unique_ptr<ConstantExpression> ConstantExpression::Hex(string text) {
-	return FromLiteral(Literal::Hex(std::move(text)));
+	return make_uniq<ConstantExpression>(std::in_place, [&] { return Literal::Hex(std::move(text)); });
 }
 
 unique_ptr<ConstantExpression> ConstantExpression::Bit(string text) {
-	return FromLiteral(Literal::Bit(std::move(text)));
+	return make_uniq<ConstantExpression>(std::in_place, [&] { return Literal::Bit(std::move(text)); });
 }
 
 //! Whether binding the literal yields exactly this value (same type, same contents)

@@ -41,13 +41,7 @@
 #include <iterator>
 #include <utility>
 
-#include "catalog/transaction.h"
-
 namespace sdb::network::pg {
-
-void AuthConfigChanged() noexcept {
-  catalog::Transactions::Get().AdvanceAuthEpoch();
-}
 
 std::string ToUtf8(std::string text) {
   auto valid = simdutf::validate_utf8_with_errors(text);

@@ -31,6 +31,8 @@
 #include <string_view>
 #include <vector>
 
+#include "catalog/transaction.h"
+
 namespace sdb::network::pg {
 
 struct AuthToken {
@@ -75,8 +77,6 @@ std::string WriteAuthConfig(std::string_view what, const std::string& path,
 
 std::string ReadAuthConfig(std::string_view what, const std::string& path,
                            std::string& text);
-
-void AuthConfigChanged() noexcept;
 
 template<typename T>
 class AuthConfig {
@@ -134,7 +134,7 @@ class AuthConfig {
     auto live = std::make_shared<const T>(std::move(value));
     absl::MutexLock lock{&_live_mutex};
     _live.swap(live);
-    AuthConfigChanged();
+    catalog::Transactions::Get().AdvanceAuthEpoch();
   }
 
   std::string_view _what;

@@ -67,11 +67,21 @@ SELECT name AS n, "type" FROM read_json('${TEST_RESOURCES}/duckdb/data/json/geoj
 
 
 # Turning GeoJSON handling off gives the raw document instead
+onlyif duckdb
 query rowsort
 SELECT column_name, column_type
 FROM (DESCRIBE SELECT * FROM read_json('${TEST_RESOURCES}/duckdb/data/json/geojson/features.geojson', geojson=false));
 ----
 features	STRUCT("type" VARCHAR, geometry STRUCT("type" VARCHAR, coordinates JSON[]), properties STRUCT("name" VARCHAR, pop BIGINT, area DOUBLE))[]
+name	VARCHAR
+type	VARCHAR
+
+skipif duckdb
+query rowsort
+SELECT column_name, column_type
+FROM (DESCRIBE SELECT * FROM read_json('${TEST_RESOURCES}/duckdb/data/json/geojson/features.geojson', geojson=false));
+----
+features	STRUCT("type" VARCHAR, geometry STRUCT("type" VARCHAR, coordinates JSON[]), "properties" STRUCT("name" VARCHAR, pop BIGINT, area DOUBLE))[]
 name	VARCHAR
 type	VARCHAR
 

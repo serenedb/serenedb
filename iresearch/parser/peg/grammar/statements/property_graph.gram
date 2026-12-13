@@ -1,0 +1,72 @@
+CreatePropertyGraphStmt <- 'PROPERTY' 'GRAPH' QualifiedName VertexTablesClause? EdgeTablesClause?
+VertexTablesClause <- VertexSynonym 'TABLES' Parens(List(VertexTableDefinition))
+VertexSynonym <- 'NODE' / 'VERTEX'
+EdgeTablesClause <- EdgeSynonym 'TABLES' Parens(List(EdgeTableDefinition))
+EdgeSynonym <- 'EDGE' / 'RELATIONSHIP'
+VertexTableDefinition <- QualifiedName PropertyGraphTableAlias? GraphTableKeyClause? ElementTableLabelAndProperties?
+EdgeTableDefinition <- QualifiedName PropertyGraphTableAlias? GraphTableKeyClause? SourceVertexTable DestinationVertexTable ElementTableLabelAndProperties?
+PropertyGraphTableAlias <- 'AS' ColId
+GraphTableKeyClause <- 'KEY' Parens(List(ColId))
+SourceVertexTable <- 'SOURCE' VertexTableReference
+DestinationVertexTable <- 'DESTINATION' VertexTableReference
+VertexTableReference <- VertexKeyReference / VertexAliasReference
+VertexKeyReference <- GraphTableKeyClause 'REFERENCES' ReferencedVertexKey
+ReferencedVertexKey <- ColId Parens(List(ColId))
+VertexAliasReference <- ColId
+ElementTableLabelAndProperties <- DefaultLabelProperties / LabelAndPropertiesList
+DefaultLabelProperties <- ElementTableProperties
+LabelAndPropertiesList <- LabelAndProperties+
+LabelAndProperties <- ElementTableLabelClause ElementTableProperties?
+ElementTableLabelClause <- NamedLabel / DefaultLabel
+NamedLabel <- 'LABEL' ColId
+DefaultLabel <- 'DEFAULT' 'LABEL'
+ElementTableProperties <- NoProperties / AllColumnsProperties / PropertyList
+NoProperties <- 'NO' 'PROPERTIES'
+AllColumnsProperties <- 'PROPERTIES' 'ALL' 'COLUMNS'
+PropertyList <- 'PROPERTIES' Parens(List(LabeledExpression))
+LabeledExpression <- Expression LabeledExpressionAlias?
+LabeledExpressionAlias <- 'AS' ColLabel
+
+AlterPropertyGraphStmt <- 'PROPERTY' 'GRAPH' QualifiedName AlterPropertyGraphAction
+AlterPropertyGraphAction <- AddElementTables / DropVertexTables / DropEdgeTables / AlterElementTable / RenamePropertyGraph
+RenamePropertyGraph <- 'RENAME' 'TO' ColId
+AddElementTables <- AddVertexTables / AddEdgeTables
+AddVertexTables <- 'ADD' VertexTablesClause AddEdgeTables?
+AddEdgeTables <- 'ADD' EdgeTablesClause
+DropVertexTables <- 'DROP' VertexSynonym 'TABLES' Parens(List(ColId)) DropBehavior?
+DropEdgeTables <- 'DROP' EdgeSynonym 'TABLES' Parens(List(ColId)) DropBehavior?
+AlterElementTable <- 'ALTER' VertexOrEdge 'TABLE' ColId AlterElementTableAction
+VertexOrEdge <- VertexElementKind / EdgeElementKind
+VertexElementKind <- VertexSynonym
+EdgeElementKind <- EdgeSynonym
+AlterElementTableAction <- AddLabels / DropLabel / AlterLabelAddProperties / AlterLabelDropProperties
+AddLabels <- AddLabel+
+AddLabel <- 'ADD' 'LABEL' ColId ElementTableProperties
+DropLabel <- 'DROP' 'LABEL' ColId DropBehavior?
+AlterLabelAddProperties <- 'ALTER' 'LABEL' ColId 'ADD' PropertyList
+AlterLabelDropProperties <- 'ALTER' 'LABEL' ColId 'DROP' 'PROPERTIES' Parens(List(ColId)) DropBehavior?
+
+GraphTableRef <- 'GRAPH_TABLE' '(' QualifiedName 'MATCH' GraphPattern GraphTableColumns ')' TableAlias?
+GraphTableColumns <- 'COLUMNS' Parens(List(LabeledExpression))
+GraphPattern <- List(PathTerm) WhereClause?
+PathTerm <- PathFactor+
+PathFactor <- PathPrimary GraphPatternQuantifier?
+PathPrimary <- VertexPattern / LeftEdgePattern / RightEdgePattern / AnyEdgePattern / LeftEdgeAbbreviation / RightEdgeAbbreviation / AnyEdgeAbbreviation / ParenthesizedPathPattern
+VertexPattern <- '(' ElementPatternFiller ')'
+LeftEdgePattern <- '<' '-' '[' ElementPatternFiller ']' '-'
+RightEdgePattern <- '-' '[' ElementPatternFiller ']' RightArrow
+AnyEdgePattern <- '-' '[' ElementPatternFiller ']' '-'
+LeftEdgeAbbreviation <- '<' '-'
+RightEdgeAbbreviation <- RightArrow
+AnyEdgeAbbreviation <- '-'
+RightArrow <- '->' / ('-' '>')
+ParenthesizedPathPattern <- '(' PathTerm WhereClause? ')'
+ElementPatternFiller <- ColId? IsLabelExpression? WhereClause?
+IsLabelExpression <- LabelIntroducer ColId LabelDisjunct*
+LabelIntroducer <- 'IS' / ':'
+LabelDisjunct <- '|' ColId
+GraphPatternQuantifier <- '{' GraphQuantifierBounds '}'
+GraphQuantifierBounds <- GraphQuantifierRange / GraphQuantifierUpperBound / GraphQuantifierExactBound
+GraphQuantifierRange <- NumberLiteral ',' NumberLiteral
+GraphQuantifierUpperBound <- ',' NumberLiteral
+GraphQuantifierExactBound <- NumberLiteral

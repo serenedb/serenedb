@@ -187,6 +187,7 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlanInternal(LogicalOperator &op)
 	case LogicalOperatorType::LOGICAL_CREATE_TABLESPACE:
 	case LogicalOperatorType::LOGICAL_CREATE_DATABASE:
 	case LogicalOperatorType::LOGICAL_CREATE_SUBSCRIPTION:
+	case LogicalOperatorType::LOGICAL_CREATE_PROPERTY_GRAPH:
 		return CreatePlan(op.Cast<LogicalCreate>());
 	case LogicalOperatorType::LOGICAL_PRAGMA:
 		return CreatePlan(op.Cast<LogicalPragma>());

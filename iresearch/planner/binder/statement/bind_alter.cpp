@@ -217,8 +217,9 @@ BoundStatement Binder::Bind(AlterStatement &stmt) {
 	BoundStatement result;
 	result.names = {"Success"};
 	result.types = {LogicalType::BOOLEAN};
+	auto plan = BindAlter(stmt.info);
 	GetStatementProperties().return_type = StatementReturnType::NOTHING;
-	if (auto plan = BindAlter(stmt.info)) {
+	if (plan) {
 		result.plan = std::move(plan);
 		return result;
 	}
@@ -489,6 +490,11 @@ std::unique_ptr<LogicalOperator> Binder::BindAlter(std::unique_ptr<AlterInfo> &i
 	info->SetQualifiedName(QualifiedName::FromCatalogSchema(
 	    catalog.GetName(), entry->ParentSchemaPath(catalog.GetCatalogTransaction(context)),
 	    info->GetQualifiedName().Name()));
+
+	if (info->type == AlterType::ALTER_PROPERTY_GRAPH) {
+		BindAlterPropertyGraph(info->Cast<AlterPropertyGraphInfo>(), entry->Cast<PropertyGraphCatalogEntry>());
+		return nullptr;
+	}
 
 	if (!info->IsAddUniqueConstraint()) {
 		return nullptr;

@@ -1,0 +1,274 @@
+statement ok
+DROP ROLE IF EXISTS hd_owner;
+
+
+statement ok
+CREATE ROLE hd_owner;
+
+
+statement ok
+CREATE SCHEMA hd_private;
+
+
+statement ok
+GRANT CREATE ON SCHEMA public TO hd_owner;
+
+
+statement ok
+CREATE TABLE hd_v (id int PRIMARY KEY, name text);
+
+
+statement ok
+CREATE TABLE hd_w (id int PRIMARY KEY, note text);
+
+
+statement ok
+ALTER TABLE hd_v OWNER TO hd_owner;
+
+
+statement ok
+ALTER TABLE hd_w OWNER TO hd_owner;
+
+
+statement ok
+SET ROLE hd_owner;
+
+
+statement ok
+CREATE PROPERTY GRAPH hd_g VERTEX TABLES (hd_v LABEL person LABEL extra, hd_w LABEL other);
+
+
+statement ok
+CREATE PROPERTY GRAPH hd_only VERTEX TABLES (hd_w);
+
+
+statement ok
+CREATE VIEW hd_seen AS SELECT * FROM GRAPH_TABLE (hd_g MATCH (a IS person) COLUMNS (a.name));
+
+
+statement ok
+RESET ROLE;
+
+
+statement ok
+CREATE VIEW hd_private.hd_hidden AS SELECT * FROM GRAPH_TABLE (hd_g MATCH (a IS person) COLUMNS (a.id));
+
+
+statement ok
+CREATE VIEW hd_private.hd_hidden_only AS SELECT * FROM GRAPH_TABLE (hd_only MATCH (a) COLUMNS (a.id));
+
+
+statement ok
+CREATE VIEW hd_private.hd_hidden_extra AS SELECT * FROM GRAPH_TABLE (hd_g MATCH (a IS extra) COLUMNS (a.id));
+
+
+statement ok
+CREATE PROPERTY GRAPH hd_private.hd_hidden_graph VERTEX TABLES (public.hd_w);
+
+
+statement ok
+CREATE TABLE hd_private.hd_secret (id int PRIMARY KEY, name text);
+
+
+statement ok
+CREATE TABLE hd_private.hd_secret_link (id int PRIMARY KEY, src int, dst int);
+
+
+statement ok
+CREATE TABLE hd_open (id int PRIMARY KEY, secret int);
+
+
+statement ok
+CREATE PROPERTY GRAPH hd_mixed
+    VERTEX TABLES (hd_private.hd_secret, hd_open)
+    EDGE TABLES (
+        hd_private.hd_secret_link SOURCE KEY (src) REFERENCES hd_open (id) DESTINATION KEY (dst) REFERENCES hd_secret (id),
+        hd_open AS hd_open_link SOURCE KEY (id) REFERENCES hd_open (id) DESTINATION KEY (secret) REFERENCES hd_secret (id)
+    );
+
+
+statement ok
+GRANT SELECT ON PROPERTY GRAPH hd_mixed TO hd_owner;
+
+
+statement ok
+CREATE TABLE hd_oids AS
+SELECT 'table' AS kind, oid FROM pg_class WHERE relname IN ('hd_secret', 'hd_secret_link')
+UNION ALL
+SELECT 'element', oid FROM pg_propgraph_element WHERE pgepgid = 'hd_private.hd_hidden_graph'::regclass;
+
+
+statement ok
+GRANT SELECT ON hd_oids TO hd_owner;
+
+
+query
+SELECT kind, count(*) AS rows FROM pg_depend JOIN hd_oids ON pg_depend.refobjid = hd_oids.oid GROUP BY kind ORDER BY kind;
+----
+kind	rows
+element	1
+table	19
+
+
+query
+SELECT classid::regclass AS dependent, refclassid::regclass AS referenced, deptype, count(*) AS rows
+FROM pg_depend
+WHERE objid IN (SELECT oid FROM pg_propgraph_element WHERE pgepgid = 'hd_mixed'::regclass)
+GROUP BY ALL
+ORDER BY ALL;
+----
+dependent	referenced	deptype	rows
+pg_propgraph_element	pg_class	a	4
+pg_propgraph_element	pg_class	n	16
+pg_propgraph_element	pg_propgraph_element	n	4
+
+
+statement ok
+CREATE SEQUENCE hd_seq;
+
+
+statement ok
+ALTER SEQUENCE hd_seq OWNER TO hd_owner;
+
+
+statement ok
+CREATE PROPERTY GRAPH hd_private.hd_hidden_seq VERTEX TABLES (public.hd_open PROPERTIES (id, nextval(lower('HD_SEQ')) AS n));
+
+
+statement ok
+SET ROLE hd_owner;
+
+
+query
+SELECT kind, count(*) AS rows FROM pg_depend JOIN hd_oids ON pg_depend.refobjid = hd_oids.oid GROUP BY kind ORDER BY kind;
+----
+kind	rows
+
+
+query
+SELECT classid::regclass AS dependent, refclassid::regclass AS referenced, deptype, count(*) AS rows
+FROM pg_depend
+WHERE objid IN (SELECT oid FROM pg_propgraph_element WHERE pgepgid = 'hd_mixed'::regclass)
+GROUP BY ALL
+ORDER BY ALL;
+----
+dependent	referenced	deptype	rows
+pg_propgraph_element	pg_class	a	4
+pg_propgraph_element	pg_propgraph_element	n	4
+
+
+query
+SELECT pg_describe_object('pg_propgraph_element'::regclass, oid, 0) AS hidden_element FROM hd_oids WHERE kind = 'element';
+----
+hidden_element
+NULL
+
+
+statement error
+DROP SEQUENCE hd_seq;
+----
+db error: ERROR: cannot drop sequence hd_seq because other objects depend on it
+DETAIL: 1 other object depends on sequence hd_seq
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+DROP SEQUENCE hd_seq CASCADE;
+
+
+statement error
+ALTER PROPERTY GRAPH hd_g ALTER VERTEX TABLE hd_v DROP LABEL extra;
+----
+db error: ERROR: cannot drop label extra of property graph hd_g because other objects depend on it
+DETAIL: 1 other object depends on label extra of property graph hd_g
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+ALTER PROPERTY GRAPH hd_g ALTER VERTEX TABLE hd_v DROP LABEL extra CASCADE;
+
+
+statement error
+DROP TABLE hd_v;
+----
+db error: ERROR: cannot drop table hd_v because other objects depend on it
+DETAIL: view hd_seen depends on table hd_v
+vertex hd_v of property graph hd_g depends on table hd_v
+1 other object depends on table hd_v
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+DROP TABLE hd_v CASCADE;
+
+
+statement error
+ALTER TABLE hd_w DROP COLUMN note;
+----
+db error: ERROR: cannot drop column note of table hd_w because other objects depend on it
+DETAIL: property note of label other of vertex hd_w of property graph hd_g depends on column note of table hd_w
+property note of label hd_w of vertex hd_w of property graph hd_only depends on column note of table hd_w
+1 other object depends on column note of table hd_w
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+ALTER TABLE hd_w DROP COLUMN note CASCADE;
+
+
+statement error
+DROP TABLE hd_w;
+----
+db error: ERROR: cannot drop table hd_w because other objects depend on it
+DETAIL: vertex hd_w of property graph hd_g depends on table hd_w
+vertex hd_w of property graph hd_only depends on table hd_w
+2 other objects depend on table hd_w
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+DROP TABLE hd_w CASCADE;
+
+
+statement ok
+RESET ROLE;
+
+
+query
+SELECT relname FROM pg_class WHERE relname IN ('hd_g', 'hd_only', 'hd_seen', 'hd_hidden', 'hd_hidden_only', 'hd_hidden_extra') ORDER BY relname;
+----
+relname
+hd_g
+hd_only
+
+
+statement ok
+DROP SCHEMA hd_private CASCADE;
+
+
+statement ok
+DROP PROPERTY GRAPH hd_mixed;
+
+
+statement ok
+DROP TABLE hd_open;
+
+
+statement ok
+DROP TABLE hd_oids;
+
+
+statement ok
+DROP PROPERTY GRAPH hd_g;
+
+
+statement ok
+DROP PROPERTY GRAPH hd_only;
+
+
+statement ok
+REVOKE CREATE ON SCHEMA public FROM hd_owner;
+
+
+statement ok
+DROP ROLE hd_owner;

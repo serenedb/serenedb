@@ -28,6 +28,13 @@ def test_ddl_command_tags():
                 (f"ALTER DATABASE {database} OWNER TO CURRENT_USER", "ALTER DATABASE"),
                 (f"CREATE TABLE {prefix}_t (id INT)", "CREATE TABLE"),
                 (f"CREATE TABLE {prefix}_log (id INT)", "CREATE TABLE"),
+                (f"CREATE PROPERTY GRAPH {prefix}_g VERTEX TABLES ({prefix}_t KEY (id))", "CREATE PROPERTY GRAPH"),
+                (f"ALTER PROPERTY GRAPH {prefix}_g ALTER VERTEX TABLE {prefix}_t "
+                 f"ADD LABEL {prefix}_l PROPERTIES (id AS lid)", "ALTER PROPERTY GRAPH"),
+                (f"ALTER PROPERTY GRAPH {prefix}_g ALTER VERTEX TABLE {prefix}_t "
+                 f"ALTER LABEL {prefix}_l DROP PROPERTIES (lid)", "ALTER PROPERTY GRAPH"),
+                (f"ALTER PROPERTY GRAPH {prefix}_g RENAME TO {prefix}_g2", "ALTER PROPERTY GRAPH"),
+                (f"DROP PROPERTY GRAPH {prefix}_g2", "DROP PROPERTY GRAPH"),
                 (f"CREATE TRIGGER {prefix}_trg AFTER INSERT ON {prefix}_t FOR EACH ROW "
                  f"INSERT INTO {prefix}_log VALUES (NEW.id)", "CREATE TRIGGER"),
                 (f"DROP TRIGGER {prefix}_trg ON {prefix}_t", "DROP TRIGGER"),

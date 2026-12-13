@@ -26,6 +26,7 @@
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/common/reference_map.hpp"
 #include "iresearch/parser/column_definition.hpp"
+#include "iresearch/parser/parsed_data/create_property_graph_info.hpp"
 #include "iresearch/parser/query_error_context.hpp"
 #include "iresearch/parser/qualified_name.hpp"
 #include "iresearch/catalog/entry_lookup_info.hpp"
@@ -221,6 +222,7 @@ public:
 	DUCKDB_API optional_ptr<CatalogEntry> CreateSequence(ClientContext &context, CreateSequenceInfo &info);
 	DUCKDB_API optional_ptr<CatalogEntry> CreateJob(ClientContext &context, CreateJobInfo &info);
 	DUCKDB_API optional_ptr<CatalogEntry> CreateTokenizer(ClientContext &context, CreateTokenizerInfo &info);
+	DUCKDB_API optional_ptr<CatalogEntry> CreatePropertyGraph(ClientContext &context, CreatePropertyGraphInfo &info);
 	DUCKDB_API virtual optional_ptr<CatalogEntry> CreateRole(CatalogTransaction transaction, CreateRoleInfo &info);
 	DUCKDB_API virtual optional_ptr<CatalogEntry> CreateDatabase(CatalogTransaction transaction,
 	                                                             CreateDatabaseInfo &info);

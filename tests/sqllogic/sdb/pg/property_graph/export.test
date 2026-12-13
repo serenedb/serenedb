@@ -1,0 +1,172 @@
+control substitution on
+
+statement ok
+DROP DATABASE IF EXISTS pgx_import_${__DATABASE__};
+
+
+statement ok
+DROP DATABASE IF EXISTS pgx_copy_${__DATABASE__};
+
+
+statement ok
+CREATE TABLE person (id int PRIMARY KEY, name text);
+
+
+statement ok
+CREATE TABLE knows (a int REFERENCES person (id), b int REFERENCES person (id), since int, PRIMARY KEY (a, b));
+
+
+statement ok
+CREATE VIEW adults AS SELECT id, name FROM person WHERE id > 1;
+
+
+statement ok
+CREATE FUNCTION shout(t text) RETURNS text LANGUAGE SQL AS 'SELECT upper(t)';
+
+
+statement ok
+INSERT INTO person VALUES (1, 'ann'), (2, 'bob'), (3, 'cid');
+
+
+statement ok
+INSERT INTO knows VALUES (1, 2, 2020), (2, 3, 2021);
+
+
+statement ok
+CREATE PROPERTY GRAPH social
+    VERTEX TABLES (
+        person LABEL human PROPERTIES (id, shout(name) AS loud),
+        adults KEY (id) LABEL grown PROPERTIES (id, name)
+    )
+    EDGE TABLES (
+        knows
+            SOURCE KEY (a) REFERENCES person (id)
+            DESTINATION KEY (b) REFERENCES person (id)
+            LABEL knows PROPERTIES (since)
+    );
+
+
+statement ok
+COMMENT ON PROPERTY GRAPH social IS 'who knows whom';
+
+
+statement ok
+CREATE VIEW acquaintances AS
+SELECT *
+FROM GRAPH_TABLE (social MATCH (x IS human)-[k IS knows]->(y IS human) COLUMNS (x.loud AS from_name, y.loud AS to_name, k.since));
+
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/pgx_export';
+
+
+query
+SELECT line
+FROM (SELECT unnest(string_split(content, chr(10))) AS line FROM read_text('${__TEST_DIR__}/pgx_export/schema.sql'))
+WHERE line LIKE '%PROPERTY GRAPH%' OR line LIKE '%GRAPH_TABLE%'
+ORDER BY line;
+----
+line
+COMMENT ON PROPERTY GRAPH public.social IS 'who knows whom';
+CREATE PROPERTY GRAPH public.social
+CREATE VIEW public.acquaintances AS SELECT * FROM GRAPH_TABLE (public.social MATCH (x IS human)-[k IS knows]->(y IS human) COLUMNS (x.loud AS from_name, y.loud AS to_name, k.since));
+
+
+query
+SELECT replace(regexp_extract(content, 'CREATE PROPERTY GRAPH[^;]*;'), chr(10), ' ') AS definition
+FROM read_text('${__TEST_DIR__}/pgx_export/schema.sql');
+----
+definition
+CREATE PROPERTY GRAPH public.social     VERTEX TABLES (         public.adults KEY (id) LABEL grown PROPERTIES (id, "name"),         public.person KEY (id) LABEL human PROPERTIES (id, shout("name") AS loud)     )     EDGE TABLES (         public.knows KEY (a, b) SOURCE KEY (a) REFERENCES person (id) DESTINATION KEY (b) REFERENCES person (id) PROPERTIES (since)     );
+
+
+statement ok
+CREATE DATABASE pgx_import_${__DATABASE__};
+
+
+statement ok
+USE pgx_import_${__DATABASE__};
+
+
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/pgx_export';
+
+
+query
+SELECT * FROM acquaintances ORDER BY since;
+----
+from_name	to_name	since
+ANN	BOB	2020
+BOB	CID	2021
+
+
+query
+SELECT * FROM GRAPH_TABLE (social MATCH (g IS grown) COLUMNS (g.name)) ORDER BY name;
+----
+name
+bob
+cid
+
+
+statement error
+DROP TABLE person;
+----
+db error: ERROR: cannot drop table person because other objects depend on it
+DETAIL: constraint knows_a_fkey on table knows depends on table person
+constraint knows_b_fkey on table knows depends on table person
+view adults depends on table person
+view acquaintances depends on table person
+vertex adults of property graph social depends on view adults
+vertex person of property graph social depends on table person
+edge knows of property graph social depends on table person
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+USE ${__DATABASE__};
+
+
+statement ok
+CREATE DATABASE pgx_copy_${__DATABASE__};
+
+
+statement ok
+COPY FROM DATABASE ${__DATABASE__} TO pgx_copy_${__DATABASE__};
+
+
+statement ok
+USE pgx_copy_${__DATABASE__};
+
+
+query
+SELECT * FROM acquaintances ORDER BY since;
+----
+from_name	to_name	since
+ANN	BOB	2020
+BOB	CID	2021
+
+
+statement error
+DROP TABLE person;
+----
+db error: ERROR: cannot drop table person because other objects depend on it
+DETAIL: constraint knows_a_fkey on table knows depends on table person
+constraint knows_b_fkey on table knows depends on table person
+view adults depends on table person
+view acquaintances depends on table person
+vertex adults of property graph social depends on view adults
+vertex person of property graph social depends on table person
+edge knows of property graph social depends on table person
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+USE ${__DATABASE__};
+
+
+statement ok
+DROP DATABASE pgx_import_${__DATABASE__};
+
+
+statement ok
+DROP DATABASE pgx_copy_${__DATABASE__};

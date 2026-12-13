@@ -102,6 +102,7 @@ static bool VisitSeers(const CatalogEntry &entry, absl::FunctionRef<bool(idx_t)>
 	case CatalogType::TYPE_ENTRY:
 	case CatalogType::JOB_ENTRY:
 	case CatalogType::FOREIGN_SERVER_ENTRY:
+	case CatalogType::PROPERTY_GRAPH_ENTRY:
 		return holders(entry.permissions);
 	case CatalogType::SUBSCRIPTION_ENTRY:
 		return visit(entry.permissions.owner);

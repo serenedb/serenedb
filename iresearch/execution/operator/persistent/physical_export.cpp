@@ -51,6 +51,8 @@ static std::string_view CommentTarget(CatalogEntry &entry) {
 		return "MACRO";
 	case CatalogType::TABLE_MACRO_ENTRY:
 		return "MACRO TABLE";
+	case CatalogType::PROPERTY_GRAPH_ENTRY:
+		return "PROPERTY GRAPH";
 	default:
 		return {};
 	}
@@ -443,6 +445,8 @@ void PhysicalExport::ExtractEntries(ClientContext &context, std::vector<std::ref
 				result.jobs.push_back(entry);
 			}
 		});
+		schema.Scan(context, CatalogType::PROPERTY_GRAPH_ENTRY,
+		            [&](CatalogEntry &entry) { result.property_graphs.push_back(entry); });
 	}
 }
 
@@ -477,6 +481,7 @@ catalog_entry_vector_t PhysicalExport::GetNaiveExportOrder(ClientContext &contex
 	size += entries.macros.size();
 	size += entries.tokenizers.size();
 	size += entries.jobs.size();
+	size += entries.property_graphs.size();
 	catalog_entries.reserve(size);
 	AddEntries(catalog_entries, entries.schemas);
 	AddEntries(catalog_entries, entries.sequences);
@@ -484,6 +489,7 @@ catalog_entry_vector_t PhysicalExport::GetNaiveExportOrder(ClientContext &contex
 	AddEntries(catalog_entries, entries.tokenizers);
 	AddEntries(catalog_entries, entries.tables);
 	AddEntries(catalog_entries, entries.macros);
+	AddEntries(catalog_entries, entries.property_graphs);
 	AddEntries(catalog_entries, entries.views);
 	AddEntries(catalog_entries, entries.indexes);
 	AddEntries(catalog_entries, entries.jobs);

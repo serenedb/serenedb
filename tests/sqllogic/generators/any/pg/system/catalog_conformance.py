@@ -197,8 +197,17 @@ t.statement("GRANT SELECT ON customers TO conf_reader")
 t.statement("GRANT SELECT, INSERT ON orders TO conf_reader")
 t.statement("GRANT SELECT ON app.order_totals TO conf_reader")
 
-UNMATCHED = ("('sdb_progress', 'sdb_metrics', 'sdb_flags', 'sdb_contributors', "
-             "'sdb_licenses', 'pg_stat_progress_create_table_as')")
+GRAPH_CATALOGS = ("pg_propgraph_element", "pg_propgraph_element_label", "pg_propgraph_label",
+                  "pg_propgraph_label_property", "pg_propgraph_property")
+GRAPH_VIEWS = ("property_graphs", "pg_edge_table_components", "pg_element_table_key_columns", "pg_element_table_labels",
+               "pg_element_table_properties", "pg_element_tables", "pg_label_properties", "pg_labels",
+               "pg_property_data_types", "pg_property_graph_privileges")
+UNMATCHED = "(" + ", ".join(f"'{name}'" for name in ("sdb_progress", "sdb_metrics", "sdb_flags", "sdb_contributors",
+                                                     "sdb_licenses", "pg_stat_progress_create_table_as",
+                                                     *GRAPH_CATALOGS, *GRAPH_VIEWS)) + ")"
+GRAPH_TYPES = "(" + ", ".join(f"'{prefix}{name}'" for name in (*GRAPH_CATALOGS, *GRAPH_VIEWS) for prefix in ("", "_")) + ")"
+GRAPH_REGTYPES = "(" + ", ".join((*(f"'{name}'" for name in GRAPH_CATALOGS),
+                                  *(f"'information_schema.{name}'" for name in GRAPH_VIEWS))) + ")"
 
 
 def shape(namespace, differing=""):
@@ -422,6 +431,7 @@ ORDER BY oid''', "text_search")
 check(f'''SELECT {TYPE_COLUMNS}
 FROM pg_catalog.pg_type
 WHERE oid >= 10000 AND oid < 16384
+  AND typname::text NOT IN {GRAPH_TYPES}
   AND typname::text @NOT IN ('columns', '_columns')
 ORDER BY typnamespace::regnamespace::text COLLATE "C", typname::text COLLATE "C"''', "quoted_keywords")
 check(f'''SELECT indexrelid::regclass::text AS indexrelid, indrelid::regclass::text AS indrelid, indnatts, indnkeyatts,
@@ -1219,10 +1229,11 @@ SELECT typinput='pg_catalog.array_in'::regproc as is_array, typtype, typname, pg
 check("""SELECT q.oid, q."?column?", q.nspname, q.typname FROM (
 SELECT e.oid, n.nspname = ANY(current_schemas(true)), n.nspname, e.typname FROM pg_catalog.pg_type t JOIN pg_catalog.pg_namespace n ON t.typnamespace = n.oid JOIN pg_catalog.pg_type e ON t.typelem = e.oid WHERE t.oid = 1007
 ) q""")
-check('''SELECT q.oid::regtype::text AS oid, q.typarray::regtype::text AS typarray FROM (
+check(f'''SELECT q.oid::regtype::text AS oid, q.typarray::regtype::text AS typarray FROM (
 select b.oid, b.typarray from pg_catalog.pg_type a left join pg_catalog.pg_type b on b.oid = a.typelem where a.typcategory = 'A' group by b.oid, b.typarray order by b.oid
 ) q
-WHERE q.oid::regtype::text @NOT IN ('geometry', 'information_schema."columns"', 'information_schema.columns', '"union"',
+WHERE q.oid::regtype::text NOT IN {GRAPH_REGTYPES}
+  AND q.oid::regtype::text @NOT IN ('geometry', 'information_schema."columns"', 'information_schema.columns', '"union"',
     'union', 'variant')
 ORDER BY q.oid::regtype::text COLLATE "C"''', "sdb_types", "quoted_keywords")
 ADDRESS_FIELDS = ("SELECT t.typname AS name, t.oid AS oid, t.typarray AS array_oid, t.oid::regtype::text AS regtype, "
@@ -1287,11 +1298,12 @@ SELECT distinct i.relname, d.indisunique, d.indkey, pg_get_indexdef(d.indexrelid
 ) q
 WHERE q.relname @NOT IN ('orders_amount_desc_idx', 'orders_customer_idx')
 ORDER BY q.relname::text COLLATE "C"''', "index_desc", "index_am")
-check('''SELECT q.oid::regtype::text AS oid, q.typname, q.typelem::regtype::text AS typelem, q.typdelim,
+check(f'''SELECT q.oid::regtype::text AS oid, q.typname, q.typelem::regtype::text AS typelem, q.typdelim,
   (q.typinput)::text AS typinput, q.rngsubtype, q.typtype, q.typbasetype FROM (
 SELECT t.oid, t.typname, t.typelem, t.typdelim, t.typinput, r.rngsubtype, t.typtype, t.typbasetype FROM pg_type as t LEFT JOIN pg_range as r ON oid = rngtypid WHERE t.typname IN ('int2', 'int4', 'int8', 'oid', 'float4', 'float8', 'numeric', 'bool', 'timestamp', 'timestamptz') OR t.typtype IN ('r', 'e', 'd') OR t.typinput = 'array_in(cstring,oid,integer)'::regprocedure OR t.typelem != 0
 ) q
-WHERE q.typname @NOT IN ('_columns', '_geometry', '_union', '_variant')
+WHERE q.typname NOT IN {GRAPH_TYPES}
+  AND q.typname @NOT IN ('_columns', '_geometry', '_union', '_variant')
 ORDER BY q.typname::text COLLATE "C"''', "sdb_types", "quoted_keywords")
 check("""SELECT q.attname, q.nspname, q.relname FROM (
 SELECT attr.attname, nsp.nspname, seq.relname FROM pg_class seq, pg_attribute attr, pg_depend dep, pg_constraint cons, pg_namespace nsp WHERE seq.oid = dep.objid AND seq.relkind = 'S' AND attr.attrelid = dep.refobjid AND attr.attnum = dep.refobjsubid AND attr.attrelid = cons.conrelid AND attr.attnum = cons.conkey[1] AND seq.relnamespace = nsp.oid AND cons.contype = 'p' AND dep.classid = 'pg_class'::regclass AND dep.refobjid = '"orders"'::regclass

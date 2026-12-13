@@ -900,6 +900,26 @@ connector::ColumnId ColumnFilterTarget(const duckdb::Expression& expr,
   return walk(expr) ? col : connector::kInvalidColumnId;
 }
 
+const duckdb::BoundColumnRefExpression* OnlyColumn(
+  const duckdb::Expression& expr) {
+  const duckdb::BoundColumnRefExpression* column = nullptr;
+  const auto walk = [&](this auto& self, const duckdb::Expression& e) -> bool {
+    if (e.GetExpressionClass() == duckdb::ExpressionClass::BOUND_COLUMN_REF) {
+      const auto& ref = e.Cast<duckdb::BoundColumnRefExpression>();
+      if (column && column->Binding() != ref.Binding()) {
+        return false;
+      }
+      column = &ref;
+      return true;
+    }
+    bool one = true;
+    duckdb::ExpressionIterator::EnumerateChildren(
+      e, [&](const duckdb::Expression& child) { one = one && self(child); });
+    return one;
+  };
+  return walk(expr) ? column : nullptr;
+}
+
 bool IsIncludedColumn(connector::ColumnId col, const PlannedScan& scan) {
   const auto* info = scan.Bind().relation.inverted_config->FindColumnInfo(col);
   return info && info->IsStored();
@@ -2418,16 +2438,8 @@ bool IResearchPushdownRemainingFilter(
     return false;
   }
   const PlannedScan scan{get};
-  const duckdb::BoundColumnRefExpression* column = nullptr;
-  bool one_column = true;
-  duckdb::ExpressionIterator::VisitExpression<duckdb::BoundColumnRefExpression>(
-    *filter, [&](const duckdb::BoundColumnRefExpression& ref) {
-      one_column =
-        one_column && (!column || column->Binding() == ref.Binding());
-      column = &ref;
-    });
-  if (!one_column ||
-      !IsReadableColumn(ColumnFilterTarget(*filter, scan), scan)) {
+  const auto* column = OnlyColumn(*filter);
+  if (!column || !IsReadableColumn(ColumnFilterTarget(*filter, scan), scan)) {
     return false;
   }
   const auto column_index = column->Binding().column_index;

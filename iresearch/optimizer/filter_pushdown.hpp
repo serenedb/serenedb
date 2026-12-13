@@ -94,8 +94,18 @@ private:
 	unique_ptr<LogicalOperator> PushdownWindow(unique_ptr<LogicalOperator> op);
 	//! Push down a LogicalSecureView op
 	unique_ptr<LogicalOperator> PushdownSecureView(unique_ptr<LogicalOperator> op);
-	//! Remove the filters carrying a barrier from the current filter set and return them
-	vector<unique_ptr<Expression>> ExtractBarrierFilters();
+	vector<unique_ptr<Expression>> ExtractFilters(auto &&predicate) {
+		vector<unique_ptr<Expression>> result;
+		for (idx_t i = 0; i < filters.size(); i++) {
+			if (!predicate(*filters[i])) {
+				continue;
+			}
+			result.push_back(std::move(filters[i]->filter));
+			filters.erase_at(i);
+			i--;
+		}
+		return result;
+	}
 	// Pushdown an inner join
 	unique_ptr<LogicalOperator> PushdownInnerJoin(unique_ptr<LogicalOperator> op,
 	                                              unordered_set<TableIndex> &left_bindings,

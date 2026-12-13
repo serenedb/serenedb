@@ -163,11 +163,12 @@ void CopyBatchBuilder::EndAt(std::string_view bytes, size_t pos,
 
 size_t CopyBatchBuilder::FinishPartial(std::string_view bytes) {
   const auto before = _partial.size();
-  const auto need = before + bytes.size() + message::kChunkPadding;
-  if (need > _partial.capacity()) {
-    _partial.reserve(std::max(need, 2 * _partial.capacity()));
-  }
-  _partial.append(bytes);
+  const auto size = before + bytes.size();
+  _partial.resize_and_overwrite(size + message::kChunkPadding,
+                                [&](char* data, size_t) {
+                                  bytes.copy(data + before, bytes.size());
+                                  return size;
+                                });
   size_t end = 0;
   const auto stop = StepBinaryRow(_partial, end, 0, {});
   if (stop == BinaryStop::Row) {

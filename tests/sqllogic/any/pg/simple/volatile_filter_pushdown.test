@@ -1,0 +1,358 @@
+statement ok
+CREATE SEQUENCE vfp_distinct;
+
+
+query
+SELECT g FROM (SELECT DISTINCT g FROM (VALUES (1), (1), (2), (2), (3)) v (g)) s WHERE nextval('vfp_distinct') > 0 ORDER BY g;
+----
+g
+1
+2
+3
+
+
+query
+SELECT currval('vfp_distinct') AS calls;
+----
+calls
+3
+
+
+query
+SELECT count(*) BETWEEN 400 AND 600 AS about_half FROM (SELECT DISTINCT i % 1000 AS g FROM generate_series(1, 100000) t (i)) s WHERE random() < 0.5;
+----
+about_half
+t
+
+
+skipif postgres
+query
+EXPLAIN (FORMAT compact) SELECT g FROM (SELECT DISTINCT i % 10 AS g FROM generate_series(1, 100) t (i)) s WHERE random() < 0.5;
+----
+QUERY PLAN
+FILTER (est=100) Expression: (random() < 0.5)
+  HASH_GROUP_BY (est=100) Groups: #0
+    PROJECTION (est=100) Projections: g
+      GENERATE_SERIES (est=100) Function: GENERATE_SERIES
+
+
+statement ok
+CREATE SEQUENCE vfp_having;
+
+
+query
+SELECT g FROM (VALUES (1), (1), (1), (2), (2), (2)) v (g) GROUP BY g HAVING g < nextval('vfp_having') + 100 ORDER BY g;
+----
+g
+1
+2
+
+
+query
+SELECT currval('vfp_having') AS calls;
+----
+calls
+2
+
+
+query
+SELECT count(*) BETWEEN 400 AND 600 AS about_half FROM (SELECT g FROM (SELECT i % 1000 AS g FROM generate_series(1, 100000) t (i)) t GROUP BY g HAVING g + random() < g + 0.5) z;
+----
+about_half
+t
+
+
+skipif postgres
+query
+EXPLAIN (FORMAT compact) SELECT g FROM (SELECT i % 10 AS g FROM generate_series(1, 100) t (i)) t GROUP BY g HAVING g + random() < g + 0.5;
+----
+QUERY PLAN
+FILTER (est=12) Expression: ((CAST(g AS DOUBLE) + random()) < CAST((CAST(g AS DECIMAL(12,1)) + 0.5) AS DOUBLE))
+  HASH_GROUP_BY (est=63) Groups: #0
+    PROJECTION (est=100) Projections: g
+      GENERATE_SERIES (est=100) Function: GENERATE_SERIES
+
+
+statement ok
+CREATE SEQUENCE vfp_unnest;
+
+
+query
+SELECT count(*) AS n FROM (SELECT i, unnest(ARRAY[1, 2, 3]) AS u FROM (VALUES (1), (2)) t (i)) s WHERE nextval('vfp_unnest') > 0;
+----
+n
+6
+
+
+query
+SELECT currval('vfp_unnest') AS calls;
+----
+calls
+6
+
+
+query
+SELECT count(DISTINCT i) > 900 AS nearly_all FROM (SELECT i, unnest(ARRAY[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) AS u FROM generate_series(1, 1000) t (i)) s WHERE random() < 0.5;
+----
+nearly_all
+t
+
+
+skipif postgres
+query
+EXPLAIN (FORMAT compact) SELECT i, u FROM (SELECT i, unnest(ARRAY[1, 2]) AS u FROM generate_series(1, 3) t (i)) s WHERE random() < 0.5;
+----
+QUERY PLAN
+FILTER (est=0) Expression: (random() < 0.5)
+  UNNEST
+    GENERATE_SERIES (est=3) Function: GENERATE_SERIES
+
+
+statement ok
+CREATE SEQUENCE vfp_except;
+
+
+query
+SELECT i FROM (SELECT i FROM (VALUES (1), (2), (3), (4)) a (i) EXCEPT SELECT i FROM (VALUES (1), (2)) b (i)) s WHERE nextval('vfp_except') > 0 ORDER BY i;
+----
+i
+3
+4
+
+
+query
+SELECT currval('vfp_except') AS calls;
+----
+calls
+2
+
+
+query
+SELECT count(*) AS n FROM (SELECT i FROM generate_series(1, 100000) t (i) EXCEPT SELECT i FROM generate_series(1, 50000) t (i)) s WHERE random() < 0.5 AND i <= 50000;
+----
+n
+0
+
+
+statement ok
+CREATE SEQUENCE vfp_except_all;
+
+
+query
+SELECT i FROM (SELECT i FROM (VALUES (1), (1), (2), (3)) a (i) EXCEPT ALL SELECT i FROM (VALUES (1), (2)) b (i)) s WHERE nextval('vfp_except_all') > 0 ORDER BY i;
+----
+i
+1
+3
+
+
+query
+SELECT currval('vfp_except_all') AS calls;
+----
+calls
+2
+
+
+query
+SELECT count(*) AS n FROM (SELECT i FROM generate_series(1, 100000) t (i) EXCEPT ALL SELECT i FROM generate_series(1, 50000) t (i)) s WHERE random() < 0.5 AND i <= 50000;
+----
+n
+0
+
+
+skipif postgres
+query
+EXPLAIN (FORMAT compact) SELECT i FROM (SELECT i FROM generate_series(1, 4) a (i) EXCEPT ALL SELECT i FROM generate_series(1, 2) b (i)) s WHERE random() < 0.5 AND i <= 3;
+----
+QUERY PLAN
+FILTER (est=1) Expression: (random() < 0.5)
+  PROJECTION (est=1) Projections: #0
+    HASH_JOIN (est=1) Join Type: ANTI; Conditions: #0 IS NOT DISTINCT FROM #0, #1 IS NOT DISTINCT FROM #1
+      WINDOW (est=1) Projections: row_number() OVER (PARTITION BY #0 ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)
+        FILTER (est=1) Expression: (i <= 3)
+          GENERATE_SERIES (est=4) Function: GENERATE_SERIES
+      WINDOW (est=1) Projections: row_number() OVER (PARTITION BY #0 ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)
+        FILTER (est=1) Expression: (i <= 3)
+          GENERATE_SERIES (est=2) Function: GENERATE_SERIES
+
+
+query
+SELECT count(*) BETWEEN 45000 AND 55000 AS about_half FROM (SELECT i FROM generate_series(1, 100000) t (i) WHERE random() < 0.5 INTERSECT SELECT i FROM generate_series(1, 100000) t (i)) q;
+----
+about_half
+t
+
+
+skipif postgres
+query
+EXPLAIN (FORMAT compact) SELECT i FROM generate_series(1, 4) a (i) WHERE random() < 0.5 INTERSECT SELECT i FROM generate_series(1, 4) b (i);
+----
+QUERY PLAN
+HASH_GROUP_BY (est=1) Groups: #0
+  HASH_GROUP_BY (est=1) Groups: #0
+    HASH_JOIN (est=1) Join Type: SEMI; Conditions: #0 IS NOT DISTINCT FROM #0
+      FILTER (est=1) Expression: (random() < 0.5)
+        GENERATE_SERIES (est=4) Function: GENERATE_SERIES
+      GENERATE_SERIES (est=4) Function: GENERATE_SERIES
+
+
+query
+SELECT count(*) AS partly_joined FROM (SELECT i, count(*) AS c FROM (SELECT i FROM generate_series(1, 1000) t (i) WHERE random() < 0.5) a, generate_series(1, 10) b (j) GROUP BY i) s WHERE c < 10;
+----
+partly_joined
+0
+
+
+query
+SELECT count(DISTINCT i) BETWEEN 400 AND 600 AS about_half FROM (SELECT i FROM generate_series(1, 1000) t (i) WHERE random() < 0.5) a, generate_series(1, 10) b (j);
+----
+about_half
+t
+
+
+skipif postgres
+query
+EXPLAIN (FORMAT compact) SELECT i, j FROM (SELECT i FROM generate_series(1, 4) t (i) WHERE random() < 0.5) a, generate_series(1, 2) b (j);
+----
+QUERY PLAN
+PROJECTION (est=2) Projections: i, j
+  CROSS_PRODUCT
+    GENERATE_SERIES (est=2) Function: GENERATE_SERIES
+    FILTER (est=1) Expression: (random() < 0.5)
+      GENERATE_SERIES (est=4) Function: GENERATE_SERIES
+
+
+query
+SELECT count(*) > 180 AS each_pair FROM (SELECT DISTINCT a.g, b.j FROM (SELECT i % 100 AS g FROM generate_series(1, 1000) t (i)) a JOIN generate_series(0, 99) b (j) ON a.g = b.j AND random() < 0.5) d, generate_series(1, 2) c (k);
+----
+each_pair
+t
+
+
+skipif postgres
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM (SELECT DISTINCT a.g, b.j FROM (SELECT i % 10 AS g FROM generate_series(1, 100) t (i)) a JOIN generate_series(0, 9) b (j) ON a.g = b.j AND random() < 0.5) d, generate_series(1, 2) c (k);
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  CROSS_PRODUCT
+    HASH_GROUP_BY (est=100) Groups: #0, #1
+      PROJECTION (est=100) Projections: g, j
+        PROJECTION (est=100) Projections: #0
+          FILTER (est=100) Expression: (random() < 0.5)
+            HASH_JOIN (est=100) Join Type: INNER; Conditions: g = j
+              PROJECTION (est=100) Projections: g
+                GENERATE_SERIES (est=100) Function: GENERATE_SERIES
+              GENERATE_SERIES (est=10) Function: GENERATE_SERIES
+    GENERATE_SERIES (est=2) Function: GENERATE_SERIES
+
+
+query
+SELECT count(*) > 180 AS each_pair FROM (SELECT DISTINCT a.g, b.j FROM (SELECT i % 100 AS g FROM generate_series(1, 1000) t (i)) a JOIN generate_series(0, 0) b (j) ON random() < 0.5 OR a.g < b.j) d, generate_series(1, 2) c (k);
+----
+each_pair
+t
+
+
+query
+SELECT count(*) > 180 AS each_pair FROM (SELECT DISTINCT a.g, b.j FROM (SELECT i % 100 AS g FROM generate_series(1, 1000) t (i)) a JOIN generate_series(0, 99) b (j) ON CASE WHEN random() < 0.5 THEN a.g ELSE -1 END = b.j) d, generate_series(1, 2) c (k);
+----
+each_pair
+t
+
+
+query
+SELECT count(*) > 180 AS each_pair FROM (SELECT DISTINCT a.j, b.g FROM generate_series(0, 99) a (j) JOIN (SELECT i % 100 AS g FROM generate_series(1, 1000) t (i)) b ON a.j = CASE WHEN random() < 0.5 THEN b.g ELSE -1 END) d, generate_series(1, 2) c (k);
+----
+each_pair
+t
+
+
+statement ok
+CREATE SEQUENCE vfp_union_all;
+
+
+query
+SELECT count(*) AS n FROM (SELECT g FROM (VALUES (1), (1), (2)) a (g) UNION ALL SELECT g FROM (VALUES (2), (3)) b (g)) s WHERE nextval('vfp_union_all') > 0;
+----
+n
+5
+
+
+query
+SELECT currval('vfp_union_all') AS calls;
+----
+calls
+5
+
+
+statement ok
+CREATE SEQUENCE vfp_intersect_all;
+
+
+query
+SELECT count(*) AS n FROM (SELECT g FROM (VALUES (1), (1), (2)) a (g) INTERSECT ALL SELECT g FROM (VALUES (2), (2), (3)) b (g)) s WHERE nextval('vfp_intersect_all') > 0;
+----
+n
+1
+
+
+query
+SELECT currval('vfp_intersect_all') AS calls;
+----
+calls
+6
+
+
+statement ok
+CREATE SEQUENCE vfp_union;
+
+
+query
+SELECT count(*) AS n FROM (SELECT g FROM (VALUES (1), (1), (2)) a (g) UNION SELECT g FROM (VALUES (2), (3)) b (g)) s WHERE nextval('vfp_union') > 0;
+----
+n
+3
+
+
+query
+SELECT currval('vfp_union') AS calls;
+----
+calls
+5
+
+
+statement ok
+CREATE SEQUENCE vfp_intersect;
+
+
+query
+SELECT count(*) AS n FROM (SELECT g FROM (VALUES (1), (1), (2)) a (g) INTERSECT SELECT g FROM (VALUES (2), (3)) b (g)) s WHERE nextval('vfp_intersect') > 0;
+----
+n
+1
+
+
+query
+SELECT currval('vfp_intersect') AS calls;
+----
+calls
+5
+
+
+statement ok
+CREATE SEQUENCE vfp_distinct_union_all;
+
+
+query
+SELECT count(*) AS n FROM (SELECT DISTINCT g FROM (SELECT g FROM (VALUES (1), (1), (2)) a (g) UNION ALL SELECT g FROM (VALUES (2), (3)) b (g)) u) s WHERE nextval('vfp_distinct_union_all') > 0;
+----
+n
+3
+
+
+query
+SELECT currval('vfp_distinct_union_all') AS calls;
+----
+calls
+3

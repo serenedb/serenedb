@@ -626,30 +626,16 @@ interval_t Interval::GetAge(timestamp_t timestamp_1, timestamp_t timestamp_2) {
 	return Interval::GetAge(ts_component1, ts_component2, timestamp_1 < timestamp_2);
 }
 
-interval_t Interval::GetDifference(timestamp_t timestamp_1, timestamp_t timestamp_2) {
-	if (!timestamp_1.IsFinite() || !timestamp_2.IsFinite()) {
-		throw InvalidInputException("Cannot subtract infinite timestamps");
-	}
-	const auto us_1 = Timestamp::GetEpochMicroSeconds(timestamp_1);
-	const auto us_2 = Timestamp::GetEpochMicroSeconds(timestamp_2);
-	int64_t delta_us;
-	if (!TrySubtractOperator::Operation(us_1, us_2, delta_us)) {
-		throw ConversionException("Timestamp difference is out of bounds");
-	}
-	return FromMicro(delta_us);
+void Interval::ThrowInfiniteDifference() {
+	throw InvalidInputException("Cannot subtract infinite timestamps");
+}
+
+void Interval::ThrowDifferenceRange() {
+	throw ConversionException("Timestamp difference is out of bounds");
 }
 
 void Interval::ThrowMonthDayMillisRange() {
 	throw InvalidInputException("a duration is out of range");
-}
-
-interval_t Interval::FromMicro(int64_t delta_us) {
-	interval_t result;
-	result.months = 0;
-	result.days = UnsafeNumericCast<int32_t>(delta_us / Interval::MICROS_PER_DAY);
-	result.micros = delta_us % Interval::MICROS_PER_DAY;
-
-	return result;
 }
 
 void Interval::ThrowInvertRange(const char *field) {

@@ -154,7 +154,13 @@ public:
 	[[noreturn]] DUCKDB_API static void ThrowMonthDayMillisRange();
 
 	//! Convert milliseconds to a normalised interval
-	DUCKDB_API static interval_t FromMicro(int64_t micros);
+	static interval_t FromMicro(int64_t micros) {
+		interval_t result;
+		result.months = 0;
+		result.days = UnsafeNumericCast<int32_t>(micros / MICROS_PER_DAY);
+		result.micros = micros % MICROS_PER_DAY;
+		return result;
+	}
 
 	//! Get Interval in milliseconds
 	static int64_t GetMilli(const interval_t &val);
@@ -172,7 +178,18 @@ public:
 	static interval_t GetAge(TimestampComponents ts1, TimestampComponents ts2, bool is_negative);
 
 	//! Returns the exact difference between two timestamps (days and seconds)
-	static interval_t GetDifference(timestamp_t timestamp_1, timestamp_t timestamp_2);
+	static interval_t GetDifference(timestamp_t timestamp_1, timestamp_t timestamp_2) {
+		if (!timestamp_1.IsFinite() || !timestamp_2.IsFinite()) {
+			ThrowInfiniteDifference();
+		}
+		int64_t delta_us;
+		if (__builtin_sub_overflow(timestamp_1.value, timestamp_2.value, &delta_us)) {
+			ThrowDifferenceRange();
+		}
+		return FromMicro(delta_us);
+	}
+	[[noreturn]] DUCKDB_API static void ThrowInfiniteDifference();
+	[[noreturn]] DUCKDB_API static void ThrowDifferenceRange();
 
 	//! Returns the inverted interval
 	static interval_t Invert(interval_t interval) {

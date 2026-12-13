@@ -189,8 +189,10 @@ TEST_F(IndexInputTest, column_blocks_inside_a_cache_block_are_read_in_place) {
        {Range{8, 1000}, Range{kBlock - 1000, 1000}}) {
     auto inside = ctx.RegisterColBlock(offset, size);
     EXPECT_EQ(0, inside->GetMemory().GetMemoryUsage());
-    const auto pin = buffers.Pin(inside);
+    auto pin = buffers.Pin(inside);
     EXPECT_EQ(file->Pin(offset, size).Ptr(), pin.Ptr()) << offset;
+    EXPECT_EQ(size, pin.GetFileBuffer().Size()) << offset;
+    EXPECT_EQ(size, pin.GetFileBuffer().AllocSize()) << offset;
     for (uint64_t j = 0; j != size; ++j) {
       ASSERT_EQ(ExpectedByte(offset + j), pin.Ptr()[j]) << offset << " " << j;
     }

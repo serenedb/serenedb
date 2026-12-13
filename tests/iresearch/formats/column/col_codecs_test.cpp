@@ -1048,10 +1048,12 @@ TEST_F(ColCodecsTest, MappedFileBlocksArePinnedInPlace) {
           }
           auto handle =
             r.Ctx().RegisterColBlock(block.file_offset, block.byte_size);
-          const auto pin = buffers.Pin(handle);
+          auto pin = buffers.Pin(handle);
           EXPECT_EQ(pin.Ptr(), file->Data() + block.file_offset)
             << "block of " << block.byte_size << " bytes at "
             << block.file_offset << " in a file of " << file->GetSize();
+          EXPECT_EQ(pin.GetFileBuffer().Size(), block.byte_size);
+          EXPECT_EQ(pin.GetFileBuffer().AllocSize(), block.byte_size);
         }
       }
     }

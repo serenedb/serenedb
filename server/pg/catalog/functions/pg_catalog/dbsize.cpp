@@ -372,7 +372,7 @@ struct SizeUnit {
 };
 
 constexpr SizeUnit kSizeUnits[] = {
-  {"bytes", 0, 10 * 1024, false}, {"kB", 10, 20 * 1024 - 1, true},
+  {"bytes", 0, 10 * 1024, false},  {"kB", 10, 20 * 1024 - 1, true},
   {"MB", 20, 20 * 1024 - 1, true}, {"GB", 30, 20 * 1024 - 1, true},
   {"TB", 40, 20 * 1024 - 1, true}, {"PB", 50, 20 * 1024 - 1, true},
 };
@@ -553,7 +553,9 @@ void SizeBytesFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
     [](duckdb::string_t text) { return SizeBytes(text.AsView()); });
 }
 
-absl::int128 Magnitude(absl::int128 value) { return value < 0 ? -value : value; }
+absl::int128 Magnitude(absl::int128 value) {
+  return value < 0 ? -value : value;
+}
 
 std::string SizePretty(absl::int128 size) {
   for (size_t i = 0;; ++i) {
@@ -681,12 +683,14 @@ void RegisterDbsizeFunctions(duckdb::ExtensionLoader& loader) {
   size_bytes.SetFallible();
   RegisterScalar(loader, pg_catalog, "pg_size_bytes",
                  duckdb::FunctionStability::CONSISTENT, nullptr, {size_bytes});
-  RegisterScalar(
-    loader, pg_catalog, "pg_size_pretty", duckdb::FunctionStability::CONSISTENT,
-    nullptr,
-    {duckdb::ScalarFunction{{int8}, text, SizePrettyFunction},
-     duckdb::ScalarFunction{{duckdb::LogicalType{duckdb::LogicalTypeId::DECIMAL}},
-                            text, nullptr, BindDecimalSizePretty}});
+  RegisterScalar(loader, pg_catalog, "pg_size_pretty",
+                 duckdb::FunctionStability::CONSISTENT, nullptr,
+                 {duckdb::ScalarFunction{{int8}, text, SizePrettyFunction},
+                  duckdb::ScalarFunction{
+                    {duckdb::LogicalType{duckdb::LogicalTypeId::DECIMAL}},
+                    text,
+                    nullptr,
+                    BindDecimalSizePretty}});
   duckdb::ScalarFunction tablespace_by_oid{
     {OID()}, int8, TablespaceSizeFunction<int64_t>};
   tablespace_by_oid.SetFallible();

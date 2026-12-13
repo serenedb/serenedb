@@ -5,6 +5,18 @@ k	v
 1	3
 
 
+query
+EXPLAIN (FORMAT compact) WITH RECURSIVE t(k, v) USING KEY (k) AS (SELECT 1, 1 UNION SELECT k, v + 1 FROM t WHERE v < 3) SELECT k, v FROM t;
+----
+QUERY PLAN
+REC_CTE (est=1001) CTE Name: t; Table Index: 1
+  PROJECTION (est=1) Projections: 1, 1
+    DUMMY_SCAN
+  PROJECTION (est=1) Projections: k, (v + 1)
+    FILTER (est=1) Expression: (v < 3)
+      REC_CTE_SCAN (est=1) CTE Index: 1
+
+
 statement error
 WITH RECURSIVE t(k, v) USING KEY (t) AS (SELECT 1, 1 UNION SELECT k, v + 1 FROM t WHERE v < 2) TABLE t;
 ----
@@ -59,3 +71,15 @@ WITH RECURSIVE t(k, v) USING KEY (max(v + 1) AS v, k) AS (SELECT 1, 1 UNION SELE
 ----
 k	v
 1	4
+
+
+query
+EXPLAIN (FORMAT compact) WITH RECURSIVE t(k, v) USING KEY (max(v + 1) AS v, k) AS (SELECT 1, 1 UNION SELECT k, v + 1 FROM t WHERE v < 3) SELECT k, v FROM t;
+----
+QUERY PLAN
+REC_CTE (est=1001) CTE Name: t; Table Index: 1
+  PROJECTION (est=1) Projections: 1, 1
+    DUMMY_SCAN
+  PROJECTION (est=1) Projections: k, (v + 1)
+    FILTER (est=1) Expression: (v < 3)
+      REC_CTE_SCAN (est=1) CTE Index: 1

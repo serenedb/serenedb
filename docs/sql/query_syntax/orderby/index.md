@@ -40,12 +40,6 @@ Use the `default_order` option to change the direction of the default sorting or
 
 <SqlLogicTest id="sql/query_syntax/orderby/index/example_002" />
 
-## Volatile Functions in the Select List
-
-In a query with `ORDER BY`, a select-list expression that calls a volatile function, such as `nextval` or `random()`, and that no `ORDER BY` or `DISTINCT ON` expression uses, runs after the sort and only for the rows the query returns, after `DISTINCT ON`, `LIMIT` and `OFFSET`. With `LIMIT 2`, `nextval` runs twice and numbers the returned rows in their order:
-
-<SqlLogicTest id="sql/query_syntax/orderby/index/example_010" />
-
 ## Collations
 
 Text is sorted using the binary comparison collation by default, which means values are sorted on their binary UTF-8 values. While this works well for ASCII text (e.g., for English language data), the sorting order can be incorrect for other languages. For this purpose, SereneDB provides collations. For more information on collations, see the [Collations page](../../../reference/sql/expressions/collations.md).
@@ -81,6 +75,14 @@ Order from left to right (by planet, then by kind, then by moons) in ascending o
 Order from left to right (by planet, then by kind, then by moons) in descending order:
 
 <SqlLogicTest id="sql/query_syntax/orderby/index/example_009" />
+
+## Volatile Functions in the Select List
+
+A select-list expression that calls a volatile function, such as `nextval` or `random()`, and that no `ORDER BY` or `DISTINCT ON` expression uses, runs after the sort and after `DISTINCT ON`, and only for the rows that `LIMIT` and `OFFSET` read: the rows an `OFFSET` skips and the rows the query returns. With `LIMIT 2`, `nextval` runs twice and numbers the returned rows in their order:
+
+<SqlLogicTest id="sql/query_syntax/orderby/index/example_010" />
+
+When the `OFFSET` is not a constant, the expression runs for every row of the query. An expression that another select-list entry reads through its alias runs before the sort, for every row.
 
 ## Syntax
 

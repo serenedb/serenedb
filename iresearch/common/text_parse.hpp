@@ -34,12 +34,6 @@ inline uint64_t PowerOfTen(idx_t exponent) {
 	return NumberText::POW10[exponent];
 }
 
-inline bool DigitsAreValid(uint64_t chunk) {
-	const uint64_t high = chunk & 0xF0F0F0F0F0F0F0F0ULL;
-	const uint64_t carried = ((chunk + 0x0606060606060606ULL) & 0xF0F0F0F0F0F0F0F0ULL) >> 4;
-	return (high | carried) == 0x3333333333333333ULL;
-}
-
 inline uint64_t EightDigits(uint64_t chunk) {
 	chunk = (chunk & 0x0F0F0F0F0F0F0F0FULL) * 2561 >> 8;
 	chunk = (chunk & 0x00FF00FF00FF00FFULL) * 6553601 >> 16;
@@ -50,7 +44,7 @@ inline uint64_t EightDigits(uint64_t chunk) {
 	if (count < 8) {
 		chunk = (chunk << ((8 - count) * 8)) | (0x3030303030303030ULL >> (count * 8));
 	}
-	if (!DigitsAreValid(chunk)) {
+	if (!fast_float::is_made_of_eight_digits_fast(chunk)) {
 		return false;
 	}
 	out = EightDigits(chunk);
@@ -240,7 +234,7 @@ template <class T>
 	}
 	const uint64_t digits =
 	    (head & 0x00000000FFFFFFFFULL) | ((head >> 8) & 0x0000FFFF00000000ULL) | (tail & 0xFFFF000000000000ULL);
-	if (!DigitsAreValid(digits)) {
+	if (!fast_float::is_made_of_eight_digits_fast(digits)) {
 		return false;
 	}
 	const uint64_t numbers = digits & 0x0F0F0F0F0F0F0F0FULL;
@@ -272,7 +266,7 @@ template <class T>
 		return false;
 	}
 	const uint64_t digits = (clock & ~COLONS) | 0x0000300000300000ULL;
-	if (!DigitsAreValid(digits)) {
+	if (!fast_float::is_made_of_eight_digits_fast(digits)) {
 		return false;
 	}
 	const uint64_t numbers = digits & 0x0F0F0F0F0F0F0F0FULL;

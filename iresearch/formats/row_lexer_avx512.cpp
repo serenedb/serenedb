@@ -188,9 +188,9 @@ struct Avx512RunSimd {
 
 } // namespace
 
-template <bool EXTRACT, bool STRICT_ROWS, bool QUOTES, bool ESCAPE, bool SHAPE>
+template <bool EXTRACT, bool STRICT_ROWS, bool QUOTES, bool ESCAPE, bool SHAPE, bool BACKSLASH>
 void RowRunAvx512(const RowRunArgs &args, RowRunState &state) {
-	RowRunBlocks<Avx512RunSimd, EXTRACT, STRICT_ROWS, QUOTES, ESCAPE, SHAPE>(args, state);
+	RowRunBlocks<Avx512RunSimd, EXTRACT, STRICT_ROWS, QUOTES, ESCAPE, SHAPE, BACKSLASH>(args, state);
 }
 
 template void RowRunAvx512<false, true, true, false, false>(const RowRunArgs &args, RowRunState &state);
@@ -205,6 +205,10 @@ template void RowRunAvx512<true, false, false, false, false>(const RowRunArgs &a
 template void RowRunAvx512<true, false, false, true, false>(const RowRunArgs &args, RowRunState &state);
 template void RowRunAvx512<false, false, true, false, true>(const RowRunArgs &args, RowRunState &state);
 template void RowRunAvx512<false, false, false, false, true>(const RowRunArgs &args, RowRunState &state);
+template void RowRunAvx512<false, true, false, false, false, true>(const RowRunArgs &args, RowRunState &state);
+template void RowRunAvx512<false, false, false, false, false, true>(const RowRunArgs &args, RowRunState &state);
+template void RowRunAvx512<true, true, false, false, false, true>(const RowRunArgs &args, RowRunState &state);
+template void RowRunAvx512<true, false, false, false, false, true>(const RowRunArgs &args, RowRunState &state);
 
 } // namespace duckdb
 

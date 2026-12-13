@@ -156,23 +156,25 @@ struct GenericRunSimd {
 
 std::atomic<bool> portable_runs {false};
 
-template <bool EXTRACT, bool STRICT_ROWS, bool QUOTES, bool ESCAPE, bool SHAPE = false>
+template <bool EXTRACT, bool STRICT_ROWS, bool QUOTES, bool ESCAPE, bool SHAPE = false, bool BACKSLASH = false>
 void RunBlocks(const RowRunArgs &args, RowRunState &state) {
 #ifdef DUCKDB_ROW_RUN_AVX512
 	if (!portable_runs.load(std::memory_order_relaxed) && RowRunAvx512Supported()) {
-		RowRunAvx512<EXTRACT, STRICT_ROWS, QUOTES, ESCAPE, SHAPE>(args, state);
+		RowRunAvx512<EXTRACT, STRICT_ROWS, QUOTES, ESCAPE, SHAPE, BACKSLASH>(args, state);
 		return;
 	}
 #endif
-	RowRunBlocks<GenericRunSimd, EXTRACT, STRICT_ROWS, QUOTES, ESCAPE, SHAPE>(args, state);
+	RowRunBlocks<GenericRunSimd, EXTRACT, STRICT_ROWS, QUOTES, ESCAPE, SHAPE, BACKSLASH>(args, state);
 }
 
 template <bool EXTRACT, bool STRICT_ROWS>
-void RunBlocks(bool quotes, bool escape, const RowRunArgs &args, RowRunState &state) {
+void RunBlocks(bool quotes, bool escape, bool backslash, const RowRunArgs &args, RowRunState &state) {
 	if (quotes) {
 		RunBlocks<EXTRACT, STRICT_ROWS, true, false>(args, state);
 	} else if (!STRICT_ROWS && escape) {
 		RunBlocks<EXTRACT, false, false, true>(args, state);
+	} else if (backslash) {
+		RunBlocks<EXTRACT, STRICT_ROWS, false, false, false, true>(args, state);
 	} else {
 		RunBlocks<EXTRACT, STRICT_ROWS, false, false>(args, state);
 	}
@@ -511,6 +513,7 @@ bool RowLexer::LeanBlocks(RowCursor &cursor, const char *data, idx_t base, idx_t
 	uint64_t start_space = cursor.start_space;
 	uint64_t non_ascii = cursor.non_ascii;
 	uint64_t pending_flag = cursor.pending_flag;
+	uint64_t escape_carry = 0;
 	idx_t phase = cursor.phase;
 	idx_t rows = cursor.rows;
 	idx_t lines = cursor.lines;
@@ -585,6 +588,7 @@ bool RowLexer::LeanBlocks(RowCursor &cursor, const char *data, idx_t base, idx_t
 			run.after_closer = after_closer;
 			run.after_opener = after_opener;
 			run.pending_flag = pending_flag;
+			run.escape_carry = escape_carry;
 			run.start_space = start_space;
 			run.non_ascii = non_ascii;
 			run.rows_out = rows_out;
@@ -606,9 +610,9 @@ bool RowLexer::LeanBlocks(RowCursor &cursor, const char *data, idx_t base, idx_t
 			} else {
 				const bool quotes_inline = d.quote && (d.duckdb || !distinct_escape);
 				if (check_arity && track_fields && args.merge_lines && !distinct_escape) {
-					RunBlocks<EXTRACT, true>(quotes_inline, distinct_escape, args, run);
+					RunBlocks<EXTRACT, true>(quotes_inline, distinct_escape, d.backslash, args, run);
 				} else {
-					RunBlocks<EXTRACT, false>(quotes_inline, distinct_escape, args, run);
+					RunBlocks<EXTRACT, false>(quotes_inline, distinct_escape, d.backslash, args, run);
 				}
 			}
 			pos = run.pos;
@@ -624,6 +628,7 @@ bool RowLexer::LeanBlocks(RowCursor &cursor, const char *data, idx_t base, idx_t
 			after_closer = run.after_closer;
 			after_opener = run.after_opener;
 			pending_flag = run.pending_flag;
+			escape_carry = run.escape_carry;
 			start_space = run.start_space;
 			non_ascii = run.non_ascii;
 			rows_out = run.rows_out;
@@ -807,6 +812,7 @@ bool RowLexer::LeanBlocks(RowCursor &cursor, const char *data, idx_t base, idx_t
 	cursor.start_space = start_space;
 	cursor.non_ascii = non_ascii;
 	cursor.pending_flag = pending_flag;
+	cursor.escape_carry = escape_carry;
 	cursor.phase = phase;
 	cursor.rows = rows;
 	cursor.lines = lines;

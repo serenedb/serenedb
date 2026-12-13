@@ -69,6 +69,7 @@ struct RowRunState {
 	uint64_t after_closer;
 	uint64_t after_opener;
 	uint64_t pending_flag;
+	uint64_t escape_carry;
 	uint64_t start_space;
 	uint64_t non_ascii;
 	uint32_t *rows_out;
@@ -86,7 +87,7 @@ struct RowRunState {
 #if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__)) && !defined(_MSC_VER)
 #define DUCKDB_ROW_RUN_AVX512 1
 bool RowRunAvx512Supported();
-template <bool EXTRACT, bool STRICT_ROWS, bool QUOTES, bool ESCAPE, bool SHAPE>
+template <bool EXTRACT, bool STRICT_ROWS, bool QUOTES, bool ESCAPE, bool SHAPE, bool BACKSLASH = false>
 void RowRunAvx512(const RowRunArgs &args, RowRunState &state);
 #endif
 
@@ -319,7 +320,7 @@ struct RowRunShapes {
 	return consumed;
 }
 
-template <class SIMD, bool EXTRACT, bool STRICT_ROWS, bool QUOTES, bool ESCAPE, bool SHAPE>
+template <class SIMD, bool EXTRACT, bool STRICT_ROWS, bool QUOTES, bool ESCAPE, bool SHAPE, bool BACKSLASH = false>
 static void RowRunBlocks(const RowRunArgs &a, RowRunState &s) {
 	using Vector = typename SIMD::Vector;
 	alignas(64) uint64_t block_masks[3][ROW_RUN_BATCH];
@@ -350,6 +351,8 @@ static void RowRunBlocks(const RowRunArgs &a, RowRunState &s) {
 	uint64_t after_closer = s.after_closer;
 	uint64_t after_opener = s.after_opener;
 	uint64_t pending_flag = s.pending_flag;
+	uint64_t escape_carry = s.escape_carry;
+	bool dense_escapes = false;
 	uint64_t non_ascii = s.non_ascii;
 	uint32_t *rows_out = s.rows_out;
 	uint32_t *ends_out = s.ends_out;
@@ -458,12 +461,16 @@ static void RowRunBlocks(const RowRunArgs &a, RowRunState &s) {
 		typename SIMD::QuoteScan quote_scan;
 		Vector seen;
 		idx_t classified = 0;
-		const auto classify = [&]<bool INLINE_QUOTES> [[gnu::always_inline]] () {
+		const uint64_t batch_escape_carry = escape_carry;
+		uint64_t escape_carries = 0;
+		uint64_t escapes_seen = 0;
+		idx_t escape_blocks = 0;
+		const auto classify = [&]<bool INLINE_QUOTES, bool DENSE_ESCAPES = false> [[gnu::always_inline]] () {
 			for (; classified < blocks; classified++) {
 				const char *const block = batch + classified * ROW_RUN_BLOCK;
 				__builtin_prefetch(block + ROW_RUN_PREFETCH);
 				const Vector vector(block);
-				if (special.template operator()<INLINE_QUOTES>(vector)) {
+				if (BACKSLASH ? vector.ContainsAny('\r') : special.template operator()<INLINE_QUOTES>(vector)) {
 					break;
 				}
 				term_masks[classified] = vector.Equal('\n');
@@ -471,14 +478,33 @@ static void RowRunBlocks(const RowRunArgs &a, RowRunState &s) {
 				if constexpr (INLINE_QUOTES) {
 					quote_scan.Note(vector, a.quote, quote_masks, classified);
 				}
+				if constexpr (BACKSLASH) {
+					const uint64_t backslash = vector.Equal(a.escape);
+					quote_masks[classified] = backslash;
+					if (DENSE_ESCAPES || (backslash | escape_carry)) {
+						simdjson::builtin::json_escape_scanner scanner {escape_carry};
+						const uint64_t escaped = scanner.next_branchless(backslash).escaped;
+						escape_carry = scanner.next_is_escaped;
+						term_masks[classified] &= ~escaped;
+						delim_masks[classified] &= ~escaped;
+						escapes_seen |= backslash;
+						escape_blocks += backslash != 0;
+					}
+					escape_carries |= escape_carry << classified;
+				}
 				seen.Merge(vector);
 			}
 		};
 		const bool inline_quotes = QUOTES && (settled || a.physical_lines);
 		if (inline_quotes) {
 			classify.template operator()<QUOTES>();
+		} else if (BACKSLASH && dense_escapes) {
+			classify.template operator()<false, true>();
 		} else {
 			classify.template operator()<false>();
+		}
+		if constexpr (BACKSLASH) {
+			dense_escapes = escape_blocks * 8 > classified;
 		}
 		running = classified == blocks;
 		idx_t first_high = blocks;
@@ -522,6 +548,20 @@ static void RowRunBlocks(const RowRunArgs &a, RowRunState &s) {
 				}
 			}
 		}
+		if constexpr (BACKSLASH) {
+			const bool carried = (batch_escape_carry | pending_flag) != 0;
+			if (carried || escapes_seen) {
+				if (careful) {
+					usable = 0;
+					while (!carried && usable < classified && !quote_masks[usable]) {
+						usable++;
+					}
+					running = false;
+				} else {
+					quoted = true;
+				}
+			}
+		}
 		idx_t consumed = 0;
 		const idx_t batch_pos = pos;
 		const uint64_t batch_after_term = after_term;
@@ -543,8 +583,8 @@ static void RowRunBlocks(const RowRunArgs &a, RowRunState &s) {
 			           SIMD::template Consume<STRICT_ROWS>(a, block_masks, steps)) {
 				consumed = usable;
 			} else {
-				consumed =
-				    RowRunConsume<SIMD, EXTRACT, STRICT_ROWS, QUOTES>(a, block_masks, quoted, usable, batch_pos, steps);
+				consumed = RowRunConsume<SIMD, EXTRACT, STRICT_ROWS, QUOTES || BACKSLASH>(a, block_masks, quoted, usable,
+				                                                                       batch_pos, steps);
 			}
 			phase = steps.phase;
 			rows = steps.rows;
@@ -601,6 +641,9 @@ static void RowRunBlocks(const RowRunArgs &a, RowRunState &s) {
 					need_first_term = false;
 				}
 			}
+		}
+		if constexpr (BACKSLASH) {
+			escape_carry = consumed ? (escape_carries >> (consumed - 1)) & 1 : batch_escape_carry;
 		}
 		settled = settled || (a.settle_length && a.no_quoted_newline && pos - a.origin > max_line_size);
 		non_ascii |= first_high < consumed;
@@ -682,6 +725,7 @@ static void RowRunBlocks(const RowRunArgs &a, RowRunState &s) {
 	s.after_closer = after_closer;
 	s.after_opener = after_opener;
 	s.pending_flag = pending_flag;
+	s.escape_carry = escape_carry;
 	s.non_ascii = non_ascii;
 	s.rows_out = rows_out;
 	s.ends_out = ends_out;

@@ -14,17 +14,19 @@ DistributivityRule::DistributivityRule(ExpressionRewriter &rewriter) : Rule(rewr
 	root->expr_type = make_uniq<SpecificExpressionTypeMatcher>(ExpressionType::CONJUNCTION_OR);
 }
 
-void DistributivityRule::AddExpressionSet(Expression &expr, hashed_expression_set_t<Expression> &set) {
-	// a volatile conjunct in two branches is two evaluations, so it is never common to the branches
-	if (expr.GetExpressionType() == ExpressionType::CONJUNCTION_AND) {
-		auto &and_expr = expr.Cast<BoundConjunctionExpression>();
-		for (auto &child : and_expr.GetChildrenMutable()) {
-			if (!child->IsVolatile()) {
-				set.insert({*child, child->Hash()});
-			}
+void DistributivityRule::AddExpressionSet(Expression &expr, hashed_expression_set_t<Expression> &set,
+                                          bool merge_volatile) {
+	const auto add = [&](Expression &term) {
+		if (merge_volatile || !term.IsVolatile()) {
+			set.insert({term, term.Hash()});
 		}
-	} else if (!expr.IsVolatile()) {
-		set.insert({expr, expr.Hash()});
+	};
+	if (expr.GetExpressionType() == ExpressionType::CONJUNCTION_AND) {
+		for (auto &child : expr.Cast<BoundConjunctionExpression>().GetChildrenMutable()) {
+			add(*child);
+		}
+	} else {
+		add(expr);
 	}
 }
 
@@ -68,8 +70,11 @@ unique_ptr<Expression> DistributivityRule::Apply(LogicalOperator &op, vector<ref
 	// i.e. (X AND A) OR (X AND B) => X occurs in all branches
 	// first, for the initial child, we create an expression set of which expressions occur
 	// this is our initial candidate set (in the example: [X, A])
+	const bool merge_volatile = is_root && (op.type == LogicalOperatorType::LOGICAL_FILTER ||
+	                                        op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN ||
+	                                        op.type == LogicalOperatorType::LOGICAL_ANY_JOIN);
 	hashed_expression_set_t<Expression> candidate_set;
-	AddExpressionSet(*initial_or.GetChildrenMutable()[0], candidate_set);
+	AddExpressionSet(*initial_or.GetChildrenMutable()[0], candidate_set, merge_volatile);
 	idx_t smallest = candidate_set.size();
 	idx_t largest = candidate_set.size();
 	// now for each of the remaining children, we create a set again and intersect them
@@ -77,7 +82,7 @@ unique_ptr<Expression> DistributivityRule::Apply(LogicalOperator &op, vector<ref
 	// the intersection would leave [X]
 	for (idx_t i = 1; i < initial_or.GetChildrenMutable().size(); i++) {
 		hashed_expression_set_t<Expression> next_set;
-		AddExpressionSet(*initial_or.GetChildrenMutable()[i], next_set);
+		AddExpressionSet(*initial_or.GetChildrenMutable()[i], next_set, merge_volatile);
 		smallest = MinValue<idx_t>(smallest, next_set.size());
 		largest = MaxValue<idx_t>(largest, next_set.size());
 		hashed_expression_set_t<Expression> intersect_result;

@@ -541,7 +541,6 @@ void RemoveUnusedColumns::PruneCTEReferences(LogicalOperator &subtree,
 }
 
 static bool IsDuplicateCondition(const vector<JoinCondition> &conditions, const JoinCondition &cond) {
-	// two equal volatile conditions are two evaluations, so neither is a duplicate of the other
 	if (cond.IsComparison() ? (cond.GetLHS().IsVolatile() || cond.GetRHS().IsVolatile())
 	                        : cond.GetJoinExpression().IsVolatile()) {
 		return false;

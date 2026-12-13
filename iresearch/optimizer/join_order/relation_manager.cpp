@@ -881,7 +881,6 @@ JoinOrderExtraction RelationManager::ExtractEdges(LogicalOperator &op,
 	reference_map_t<LogicalOperator, vector<idx_t>> operator_predicates;
 	reference_map_t<LogicalOperator, vector<JoinCondition>> operator_conditions;
 	expression_set_t filter_set;
-	// two equal volatile filters are two evaluations, so neither is a duplicate of the other
 	auto is_new_filter = [&](const Expression &expr) {
 		return expr.IsVolatile() || filter_set.insert(expr).second;
 	};

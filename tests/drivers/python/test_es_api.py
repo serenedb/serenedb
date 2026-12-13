@@ -1337,3 +1337,49 @@ def test_run_as_runs_the_request_as_another_role():
             pg.execute(f"DROP ROLE {login}")
             pg.execute(f"DROP ROLE {target}")
             pg.execute(f'DROP ROLE "{group}"')
+
+
+def test_run_as_on_a_cached_bulk_statement_after_revoke_is_403(index):
+    import http.client
+
+    target = "drv_es_runas_bulk"
+    login = "drv_es_runas_bulk_login"
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+        pg.execute(f"DROP ROLE IF EXISTS {login}")
+        pg.execute(f"DROP ROLE IF EXISTS {target}")
+        pg.execute(f"CREATE ROLE {target}")
+        pg.execute(f"CREATE ROLE {login} LOGIN PASSWORD 'drv_es_pw' "
+                   f"IN ROLE {target}")
+        pg.execute(f"GRANT USAGE ON SCHEMA es TO {target}")
+        pg.execute(f"GRANT INSERT, SELECT ON es.{index} TO {target}")
+    kept = http.client.HTTPConnection(HOST, PORT, timeout=600)
+    headers = {
+        "Authorization": "Basic " + base64.b64encode(
+            f"{login}:drv_es_pw".encode()).decode(),
+        "es-security-runas-user": target,
+        "Content-Type": "application/x-ndjson",
+    }
+
+    def bulk(doc):
+        kept.request("POST", f"/{index}/_bulk", headers=headers,
+                     body='{"index":{}}\n' + json.dumps(doc) + "\n")
+        response = kept.getresponse()
+        return response.status, json.loads(response.read())
+
+    try:
+        status, body = bulk({"title": "first"})
+        assert status == 200, body
+        status, body = bulk({"title": "cached"})
+        assert status == 200, body
+        with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+            pg.execute(f"REVOKE {target} FROM {login}")
+        status, body = bulk({"title": "revoked"})
+        assert status == 403, body
+        assert body["error"]["type"] == "security_exception", body
+    finally:
+        kept.close()
+        with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+            pg.execute(f"REVOKE ALL ON es.{index} FROM {target}")
+            pg.execute(f"REVOKE USAGE ON SCHEMA es FROM {target}")
+            pg.execute(f"DROP ROLE {login}")
+            pg.execute(f"DROP ROLE {target}")

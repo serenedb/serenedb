@@ -72,6 +72,8 @@ inline bool IsMemberCheck(const AuthToken& token) {
 
 std::string ToUtf8(std::string text);
 
+std::string LocateAuthPath(std::string_view from, std::string_view name);
+
 std::string WriteAuthConfig(std::string_view what, const std::string& path,
                             std::string_view text);
 

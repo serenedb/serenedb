@@ -421,8 +421,8 @@ EntrySet* ClusterCatalog::FindSet(duckdb::CatalogType type) {
 }
 
 void ClusterCatalog::OnCommit() {
-  Transactions::Get().AdvanceAuthEpoch();
   PublishSecurity();
+  Transactions::Get().AdvanceAuthEpoch();
 }
 
 void ClusterCatalog::PublishSecurity() {

@@ -136,7 +136,7 @@ Options follow the method as `name=value` fields:
 | `scope` | `oauth` | The space-separated scopes a token must grant. Required. |
 | `audience` | `oauth` | The audience a token must be issued for: its `aud` claim is or lists this value. Without it, a token the issuer issued for any of its audiences is accepted, so set it when the issuer serves other applications too. |
 | `jwt_jwks_url` | `jwt` | The URL of the key set (JWKS) that signs the tokens, fetched over `https` (plain `http` only from a loopback address). It or `jwt_jwks_path` is required. A rule with both uses the URL and ignores the file. |
-| `jwt_jwks_path` | `jwt` | A file with the key set. Besides public keys it may hold shared secrets (`"kty": "oct"`) for HS256, HS384 and HS512 tokens, which a URL's key set may not. |
+| `jwt_jwks_path` | `jwt` | A file with the key set, relative to the file the rule is in (the server directory for `SET hba`). Besides public keys it may hold shared secrets (`"kty": "oct"`) for HS256, HS384 and HS512 tokens, which a URL's key set may not. |
 | `jwt_issuers` | `jwt` | The issuers whose tokens are accepted, separated by commas and quoted as one value: a token's `iss` must be one of them. Required. |
 | `jwt_audiences` | `jwt` | The audiences tokens must be issued for, separated by commas and quoted as one value: a token's `aud` must be or list one of them. Required. |
 | `jwt_matching_claim_key` | `jwt` | The claim whose value is the identity the map checks; `sub` by default. A claim that is an array of strings, such as `groups`, logs in when the map accepts any of them. |

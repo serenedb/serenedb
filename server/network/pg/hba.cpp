@@ -1007,6 +1007,10 @@ Ruleset Parse(std::string_view text, std::string_view file,
       error = AuthLineError(tokenized, line, message);
       return {};
     }
+    if (!rule.jwt.jwks_path.empty()) {
+      rule.jwt.jwks_path =
+        LocateAuthPath(tokenized.files[line.file], rule.jwt.jwks_path);
+    }
     ruleset.resolves_host |= rule.address.kind != AddrMatcher::Kind::All &&
                              rule.address.kind != AddrMatcher::Kind::Mask;
     ruleset.token_rules |=

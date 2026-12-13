@@ -907,6 +907,14 @@ def run(binary):
         check("jwt, the secret the key file no longer holds", cleartext_login(
             socket_path, "alice", hs256_token(jwt_claims, secret, "hs")
             .encode()), 'JWT authentication failed for user "alice"')
+        shutil.copy(keys, os.path.join(srv.datadir, "relative_jwks.json"))
+        su("SET hba = 'local all all jwt map=mail "
+           f"jwt_jwks_path=relative_jwks.json jwt_issuers={issuer.url} "
+           "jwt_audiences=db-api'")
+        check("jwt, a key file named relative to the rules file",
+              login(f"{local} user=alice",
+                    hs256_token(jwt_claims, rotated, "hs")),
+              "jwt:alice@example.com")
         issuer.jwks["keys"].append({"kty": "oct", "kid": "hs",
                                     "k": b64url(secret)})
         su(f"SET hba = 'local all all {jwt_rule}'")

@@ -720,7 +720,7 @@ void LoadWriteFunctions(ExtensionLoader& loader) {
   copy.copy_to_combine = [](ExecutionContext&, FunctionData&,
                             GlobalFunctionData&, LocalFunctionData&) {};
   copy.copy_to_finalize = WriteFinalize;
-	copy.execution_mode = [](bool, bool, const FunctionData &) {
+  copy.execution_mode = [](bool, bool, const FunctionData&) {
     return CopyFunctionExecutionMode::REGULAR_COPY_TO_FILE;
   };
   loader.RegisterFunction(copy);

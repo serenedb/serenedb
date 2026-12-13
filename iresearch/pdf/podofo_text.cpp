@@ -336,7 +336,7 @@ void GroupWords(const PageText& page, std::vector<int32_t>& line_ids,
     for (const auto& row : rows) {
       bool nonempty = false;
       for (size_t index : row) {
-        if (column_ids[index] != column) {
+        if (static_cast<size_t>(column_ids[index]) != column) {
           continue;
         }
         if (!nonempty) {

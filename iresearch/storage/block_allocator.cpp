@@ -7,6 +7,8 @@
 #include "iresearch/parallel/concurrentqueue.hpp"
 #include "iresearch/common/bit_utils.hpp"
 
+#include <absl/algorithm/container.h>
+
 #if defined(_WIN32)
 #include "iresearch/common/windows.hpp"
 #else
@@ -131,7 +133,7 @@ public:
 		}
 
 		// Upon reaching the threshold, we return a local batch to global
-		std::sort(touched.begin(), touched.end());
+		absl::c_sort(touched);
 		block_allocator->touched->q.enqueue_bulk(touched.end() - BATCH_SIZE, BATCH_SIZE);
 		touched.resize(touched.size() - BATCH_SIZE);
 	}
@@ -181,7 +183,7 @@ private:
 		local.resize(BATCH_SIZE);
 		const auto size = global.q.try_dequeue_bulk(local.begin(), BATCH_SIZE);
 		local.resize(size);
-		std::sort(local.begin(), local.end());
+		absl::c_sort(local);
 		return !local.empty();
 	}
 
@@ -407,7 +409,7 @@ void BlockAllocator::FreeInternal(const idx_t extra_memory) const {
 	to_free_buffer.resize(count);
 
 	// Sort so we can coalesce madvise calls
-	std::sort(to_free_buffer.begin(), to_free_buffer.end());
+	absl::c_sort(to_free_buffer);
 
 	// Coalesce and free
 	uint32_t block_id_start = to_free_buffer[0];

@@ -101,16 +101,12 @@ public:
 
 	DUCKDB_API string ToString() const;
 
-	[[deprecated("Flatten no longer requires a count - use Flatten() instead")]] DUCKDB_API void
-	Flatten(idx_t count) const;
 	//! Flatten the vector, removing any compression and turning it into a FLAT_VECTOR
 	//! While Flatten mutates the buffers / vector type, it does not change the *logical* representation of a vector
 	//! As such, it can be used on constant vectors.
 	DUCKDB_API void Flatten() const;
 	DUCKDB_API void Flatten(const SelectionVector &sel, idx_t count) const;
 
-	[[deprecated("ToUnifiedFormat no longer requires a count - use ToUnifiedFormat(data) instead")]] DUCKDB_API void
-	ToUnifiedFormat(idx_t count, UnifiedVectorFormat &data) const;
 	//! Creates a UnifiedVectorFormat of a vector
 	//! The UnifiedVectorFormat allows efficient reading of vectors regardless of their vector type
 	//! It contains (1) a data pointer, (2) a validity mask, and (3) a selection vector
@@ -119,9 +115,6 @@ public:
 	//! ToUnifiedFormat was originally called Orrify, as a tribute to Orri Erling who came up with it
 	DUCKDB_API void ToUnifiedFormat(UnifiedVectorFormat &data) const;
 
-	[[deprecated("RecursiveToUnifiedFormat no longer requires a count - use RecursiveToUnifiedFormat(input, data) "
-	             "instead")]] static void
-	RecursiveToUnifiedFormat(const Vector &input, idx_t count, RecursiveUnifiedVectorFormat &data);
 	//! Recursively calls UnifiedVectorFormat on a vector and its child vectors (for nested types)
 	static void RecursiveToUnifiedFormat(const Vector &input, RecursiveUnifiedVectorFormat &data);
 
@@ -131,8 +124,6 @@ public:
 	//! Turn the vector into a shredded variant vector
 	DUCKDB_API void Shred(Vector &shredded_data, idx_t capacity);
 
-	[[deprecated("Verify no longer requires a count - use Verify() without count instead")]] DUCKDB_API void
-	Verify(idx_t count) const;
 	//! Verify that the Vector is in a consistent, not corrupt state. DEBUG
 	//! FUNCTION ONLY!
 	DUCKDB_API void Verify() const;

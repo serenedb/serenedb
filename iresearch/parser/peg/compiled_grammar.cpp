@@ -33,12 +33,12 @@ static void CheckReference(const ParsedGrammar &grammar, const ParsedGrammarRule
 		if (expression.type == PEGExpression::Type::REFERENCE && parsed_rule.recipe.parameters.count(expression.text)) {
 			break;
 		}
-		if (StringUtil::CIEquals(expression.text.GetString(), "EndOfInput")) {
+		if (StringUtil::CIEquals(expression.text.AsView(), "EndOfInput")) {
 			break;
 		}
-		if (!grammar.GetRule(expression.text.GetString())) {
+		if (!grammar.GetRule(expression.text.AsView())) {
 			throw InvalidInputException("Grammar rule '%s' references missing rule '%s'", parsed_rule.name,
-			                            expression.text.GetString());
+			                            expression.text.AsView());
 		}
 	} while (false);
 	for (auto &child : expression.children) {

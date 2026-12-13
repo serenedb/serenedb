@@ -21,6 +21,8 @@
 #include "simdutf.h"
 #include "utf8proc_wrapper.hpp"
 
+#include <absl/strings/str_cat.h>
+
 #include <algorithm>
 
 namespace duckdb {
@@ -831,7 +833,7 @@ static void FlattenRunEndsSwitch(Vector &result, ArrowRunEndEncodingState &run_e
 		break;
 	}
 	default:
-		throw NotImplementedException("RunEndEncoded value type '%s' not supported yet", TypeIdToString(physical_type));
+		throw NotImplementedException("RunEndEncoded value type '%s' not supported yet", magic_enum::enum_name(physical_type));
 	}
 }
 
@@ -886,7 +888,7 @@ void ArrowToDuckDBConversion::ColumnArrowToDuckDBRunEndEncoded(Vector &vector, c
 		FlattenRunEndsSwitch<int64_t>(vector, run_end_encoding, compressed_size, scan_offset, size);
 		break;
 	default:
-		throw NotImplementedException("Type '%s' not implemented for RunEndEncoding", TypeIdToString(physical_type));
+		throw NotImplementedException("Type '%s' not implemented for RunEndEncoding", magic_enum::enum_name(physical_type));
 	}
 }
 template <class TGT, class SRC>
@@ -908,7 +910,7 @@ TGT DecimalValue(SRC value) {
 template <class TGT, class SRC, class ROWS>
 void ConvertDecimalValues(SRC src_ptr, Vector &vector, ValidityMask &val_mask, idx_t size, const ROWS &rows) {
 	auto tgt_ptr = FlatVector::GetDataMutable<TGT>(vector);
-	if (val_mask.AllValid()) {
+	if (val_mask.CannotHaveNull()) {
 		for (idx_t row = 0; row < size; row++) {
 			tgt_ptr[row] = DecimalValue<TGT>(src_ptr[rows[row]]);
 		}
@@ -956,7 +958,7 @@ void ConvertDecimal(const SRC *src_ptr, Vector &vector, ArrowArray &array, idx_t
 		break;
 	default:
 		throw NotImplementedException("Unsupported physical type for Decimal: %s",
-		                              TypeIdToString(vector.GetType().InternalType()));
+		                              magic_enum::enum_name(vector.GetType().InternalType()));
 	}
 }
 
@@ -1676,8 +1678,9 @@ static void GatherDictionaryIndices(const_data_ptr_t indices_p, const SelectionV
 			negative = index < 0;
 		}
 		if (negative || static_cast<uint64_t>(index) >= dictionary_length) {
-			throw InvalidInputException("Arrow dictionary index %s is out of range for a dictionary of %llu values",
-			                            std::to_string(index), dictionary_length);
+			throw InvalidInputException(absl::StrCat("Arrow dictionary index ", index,
+			                                         " is out of range for a dictionary of ", dictionary_length,
+			                                         " values"));
 		}
 		positions.set_index(i, static_cast<idx_t>(index));
 	}
@@ -1751,7 +1754,7 @@ static bool GatherDictionaryRows(Vector &vector, ArrowArray &array, idx_t chunk_
 	                             array_state.utf8_validation)) {
 		return false;
 	}
-	if (!index_validity.AllValid()) {
+	if (!index_validity.CannotHaveNull()) {
 		auto &mask = FlatVector::ValidityMutable(vector);
 		for (idx_t i = 0; i < count; i++) {
 			if (!index_validity.RowIsValid(i)) {

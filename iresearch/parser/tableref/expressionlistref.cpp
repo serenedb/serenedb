@@ -1,5 +1,8 @@
 #include "iresearch/parser/tableref/expressionlistref.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 string ExpressionListRef::ToString() const {
@@ -8,23 +11,10 @@ string ExpressionListRef::ToString() const {
 
 string ExpressionListRef::ValuesToString() const {
 	D_ASSERT(!values.empty());
-	string result = "(VALUES ";
-	for (idx_t row_idx = 0; row_idx < values.size(); row_idx++) {
-		if (row_idx > 0) {
-			result += ", ";
-		}
-		auto &row = values[row_idx];
-		result += "(";
-		for (idx_t col_idx = 0; col_idx < row.size(); col_idx++) {
-			if (col_idx > 0) {
-				result += ", ";
-			}
-			result += row[col_idx]->ToString();
-		}
-		result += ")";
-	}
-	result += ")";
-	return result;
+	const auto row_formatter = [](std::string *out, const vector<unique_ptr<ParsedExpression>> &row) {
+		absl::StrAppend(out, "(", absl::StrJoin(row, ", ", ToStringFormatter()), ")");
+	};
+	return absl::StrCat("(VALUES ", absl::StrJoin(values, ", ", row_formatter), ")");
 }
 
 bool ExpressionListRef::Equals(const TableRef &other_p) const {

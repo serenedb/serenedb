@@ -566,11 +566,11 @@ duckdb::unique_ptr<duckdb::ParsedExpression> BuildEqWhere(
       const auto row_idx = chunk.size();
       for (size_t c = 0; c < head.size(); ++c) {
         const auto& value = (*in_rows[begin])[c].value;
-        chunk.SetValue(
-          c, row_idx,
-          value.type() == types[c] ? value : value.DefaultCastAs(types[c]));
+        chunk.data[c].SetValue(row_idx, value.type() == types[c]
+                                          ? value
+                                          : value.DefaultCastAs(types[c]));
       }
-      chunk.SetCardinality(row_idx + 1);
+      chunk.SetCardinalityUnsafe(row_idx + 1);
       if (chunk.size() == STANDARD_VECTOR_SIZE) {
         collection->Append(chunk);
         chunk.Reset();
@@ -1055,12 +1055,12 @@ void ReindexExecute(duckdb::ClientContext& context,
   }
   const auto outcome =
     RunManualReindex(context, bind.name, std::move(schema_path), bind.catalog);
-  output.SetValue(0, 0, duckdb::Value(ActionName(outcome.action)));
-  output.SetValue(1, 0, duckdb::Value::BIGINT(outcome.files_added));
-  output.SetValue(2, 0, duckdb::Value::BIGINT(outcome.files_changed));
-  output.SetValue(3, 0, duckdb::Value::BIGINT(outcome.files_removed));
-  output.SetValue(4, 0, duckdb::Value::BIGINT(outcome.files_rescanned));
-  output.SetCardinality(1);
+  output.data[0].SetValue(0, duckdb::Value(ActionName(outcome.action)));
+  output.data[1].SetValue(0, duckdb::Value::BIGINT(outcome.files_added));
+  output.data[2].SetValue(0, duckdb::Value::BIGINT(outcome.files_changed));
+  output.data[3].SetValue(0, duckdb::Value::BIGINT(outcome.files_removed));
+  output.data[4].SetValue(0, duckdb::Value::BIGINT(outcome.files_rescanned));
+  output.SetCardinalityUnsafe(1);
   gstate.done = true;
 }
 

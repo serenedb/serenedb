@@ -27,6 +27,9 @@
 #include <azure/storage/blobs/blob_batch.hpp>
 #include <azure/storage/blobs/blob_options.hpp>
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_split.h>
+
 #include <cstdlib>
 
 namespace duckdb {
@@ -44,8 +47,9 @@ const string AzureBlobStorageFileSystem::PATH_PREFIX = "azure://";
 const string AzureBlobStorageFileSystem::SHORT_PATH_PREFIX = "az://";
 
 // taken from s3fs.cpp TODO: deduplicate!
-static bool Match(vector<string>::const_iterator key, vector<string>::const_iterator key_end,
-                  vector<string>::const_iterator pattern, vector<string>::const_iterator pattern_end) {
+static bool Match(vector<std::string_view>::const_iterator key, vector<std::string_view>::const_iterator key_end,
+                  vector<std::string_view>::const_iterator pattern,
+                  vector<std::string_view>::const_iterator pattern_end) {
 	while (key != key_end && pattern != pattern_end) {
 		if (*pattern == "**") {
 			if (std::next(pattern) == pattern_end) {
@@ -134,7 +138,7 @@ static void DeleteBlobs(const Azure::Storage::Blobs::BlobContainerClient &contai
 }
 
 static string DirectoryPrefix(const string &directory) {
-	return !directory.empty() && directory.back() == '/' ? directory : directory + '/';
+	return !directory.empty() && directory.back() == '/' ? directory : absl::StrCat(directory, "/");
 }
 
 static constexpr const char *CREATE_ID_METADATA = "duckdb_create_id";
@@ -388,19 +392,18 @@ vector<OpenFileInfo> AzureBlobStorageFileSystem::Glob(const string &path, FileOp
 		return rv;
 	}
 
-	string shared_path = azure_url.path.substr(0, first_wildcard_pos);
 	auto container_client = storage_context->As<AzureBlobContextState>().GetBlobContainerClient(azure_url.container);
 
-	const auto pattern_splits = StringUtil::Split(azure_url.path, "/");
+	const vector<std::string_view> pattern_splits = absl::StrSplit(azure_url.path, '/', absl::SkipEmpty());
 	vector<OpenFileInfo> result;
 
 	Azure::Storage::Blobs::ListBlobsOptions options;
-	options.Prefix = shared_path;
+	options.Prefix = azure_url.path.substr(0, first_wildcard_pos);
 
 	const auto path_result_prefix =
-	    (azure_url.is_fully_qualified ? (azure_url.prefix + azure_url.storage_account_name + '.' + azure_url.endpoint +
-	                                     '/' + azure_url.container)
-	                                  : (azure_url.prefix + azure_url.container));
+	    azure_url.is_fully_qualified ? absl::StrCat(azure_url.prefix, azure_url.storage_account_name, ".",
+	                                                azure_url.endpoint, "/", azure_url.container)
+	                                 : absl::StrCat(azure_url.prefix, azure_url.container);
 	while (true) {
 		// Perform query
 		Azure::Storage::Blobs::ListBlobsPagedResponse res;
@@ -419,12 +422,14 @@ vector<OpenFileInfo> AzureBlobStorageFileSystem::Glob(const string &path, FileOp
 			if (StringUtil::EndsWith(key.Name, "/")) {
 				continue;
 			}
-			vector<string> key_splits = StringUtil::Split(key.Name, "/");
+			vector<std::string_view> key_splits = absl::StrSplit(key.Name, '/', absl::SkipEmpty());
+			if (key_splits.empty()) {
+				key_splits.emplace_back(key.Name);
+			}
 			bool is_match = Match(key_splits.begin(), key_splits.end(), pattern_splits.begin(), pattern_splits.end());
 
 			if (is_match) {
-				auto result_full_url = path_result_prefix + '/' + key.Name;
-				OpenFileInfo info(result_full_url);
+				OpenFileInfo info(absl::StrCat(path_result_prefix, "/", key.Name));
 				info.extended_info = make_shared_ptr<ExtendedOpenFileInfo>();
 				auto &options = info.extended_info->options;
 				options.emplace("file_size", Value::BIGINT(key.BlobSize));
@@ -433,7 +438,7 @@ vector<OpenFileInfo> AzureBlobStorageFileSystem::Glob(const string &path, FileOp
 				if (!etag.empty()) {
 					options.emplace("etag", Value(std::move(etag)));
 				}
-				result.push_back(info);
+				result.push_back(std::move(info));
 			}
 		}
 
@@ -566,7 +571,7 @@ bool AzureBlobStorageFileSystem::CreateDirectoryExtended(const string &directory
 	try {
 		return TryCreateEmptyBlob(container.GetBlockBlobClient(url.path));
 	} catch (const Azure::Storage::StorageException &e) {
-		throw IOException({{"status_code", std::to_string(int(e.StatusCode))}},
+		throw IOException({{"status_code", absl::StrCat(e.StatusCode)}},
 		                  "AzureBlobStorageFileSystem creating directory '%s' failed with %s Reason Phrase: %s",
 		                  directory, e.ErrorCode, e.ReasonPhrase);
 	} catch (const Azure::Core::RequestFailedException &e) {
@@ -601,7 +606,7 @@ FileExistence AzureBlobStorageFileSystem::TryDirectoryExists(const string &dirna
 		return container.ListBlobs(options).Blobs.empty() ? FileExistence::MISSING : FileExistence::EXISTS;
 	} catch (Azure::Storage::StorageException &e) {
 		return ClassifyExistenceFailure(
-		    IOException({{"status_code", std::to_string(int(e.StatusCode))}},
+		    IOException({{"status_code", absl::StrCat(e.StatusCode)}},
 		                "AzureBlobStorageFileSystem Read to %s failed with %s Reason Phrase: %s", prefix, e.ErrorCode,
 		                e.ReasonPhrase),
 		    error);
@@ -658,7 +663,7 @@ void AzureBlobStorageFileSystem::RemoveFiles(const vector<string> &filenames, op
 				key = secret.GetSecret().GetName().GetIdentifierName();
 			}
 		}
-		key += '/' + url.storage_account_name + '.' + url.endpoint + '/' + url.container;
+		absl::StrAppend(&key, "/", url.storage_account_name, ".", url.endpoint, "/", url.container);
 		auto entry = containers.try_emplace(std::move(key), filename, url).first;
 		entry->second.names.push_back(url.path);
 	}
@@ -700,7 +705,7 @@ void AzureBlobStorageFileSystem::ReadRange(AzureFileHandle &handle, idx_t file_o
 		Azure::Storage::Blobs::DownloadBlobOptions options;
 		options.Range = range;
 		if (!afh.etag.empty()) {
-			options.AccessConditions.IfMatch = Azure::ETag("\"" + afh.etag + "\"");
+			options.AccessConditions.IfMatch = Azure::ETag(absl::StrCat("\"", afh.etag, "\""));
 		}
 		afh.Send([&](const Azure::Storage::Blobs::BlockBlobClient &client) {
 			client.Download(options, Azure::Core::Context().WithValue(AzureReadTargetsKey(), &sink));

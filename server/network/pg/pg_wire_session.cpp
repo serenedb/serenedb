@@ -487,6 +487,7 @@ bool PgWireSession<Kind>::SetupConnection() {
     MakeConnection(irs::DuckDBEngine::Instance().instance(),
                    {.user = user,
                     .system_user = _system_user,
+                    .claims = _claims,
                     .role = role,
                     .database = DatabaseName(),
                     .database_id = database_id,
@@ -927,6 +928,7 @@ yaclib::Task<bool> PgWireSession<Kind>::Authenticate() {
   switch (result.status) {
     case LoginStatus::kOk:
       _system_user = std::move(result.system_user);
+      _claims = std::move(result.claims);
       co_return true;
     case LoginStatus::kNoRule:
     case LoginStatus::kRejected:
@@ -986,6 +988,9 @@ bool PgWireSession<Kind>::AuthFailed(hba::Method method) {
       break;
     case hba::Method::Oauth:
       what = "OAuth bearer authentication failed for user \"";
+      break;
+    case hba::Method::Jwt:
+      what = "JWT authentication failed for user \"";
       break;
     case hba::Method::ImplicitReject:
     case hba::Method::Reject:
@@ -1354,6 +1359,7 @@ yaclib::Task<> PgWireSession<Kind>::RunSimpleQuery(std::string_view query) {
                        : step.tag;
     auto wire = MakeWireContext({});
     wire->announce_rowdesc = true;
+    wire->discard_rows = !step.ends_raw;
     ClosingPending pending;
     auto result =
       co_await DriveStatementToResult(std::move(statement), pending, wire);
@@ -1368,7 +1374,7 @@ yaclib::Task<> PgWireSession<Kind>::RunSimpleQuery(std::string_view query) {
       ReleaseDeallocated();
     }
     const auto return_type = result->GetStatementProperties().return_type;
-    if (return_type == duckdb::StatementReturnType::QUERY_RESULT) {
+    if (wire->engaged) {
       WriteCommandComplete(this->_send, tag,
                            wire->rows.load(std::memory_order_relaxed));
       continue;

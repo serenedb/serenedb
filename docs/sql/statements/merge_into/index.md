@@ -51,3 +51,7 @@ There is also the possibility of specifying `WHEN NOT MATCHED BY TARGET`. Howeve
 ## Syntax
 
 <RailroadDiagram source={RailroadSource} production="rrdiagram" />
+
+## See also
+
+- [SCD Type 2 with MERGE](../../../cookbook/sql_features/merge.md): keep the history of changing rows

@@ -1,230 +1,829 @@
-# DOCS_TEST: example_001
+# DOCS_TEST: array_to_rows
 
 # DOCS_TEST_BODY
 
 query
-SELECT unnest([1, 2, 3]);
+SELECT unnest(ARRAY['pen', 'lamp', 'desk']) AS product
+ORDER BY product;
 ----
-unnest
+product
+desk
+lamp
+pen
+
+# DOCS_TEST: orders
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE orders (
+    id INTEGER,
+    customer TEXT,
+    products TEXT[],
+    quantities INTEGER[]
+);
+
+statement ok
+INSERT INTO orders VALUES
+    (1, 'Ada', ARRAY['pen', 'notebook'], ARRAY[5, 1]),
+    (2, 'Ben', ARRAY['lamp', 'pen'], ARRAY[1, 2]),
+    (3, 'Cleo', ARRAY[]::TEXT[], ARRAY[]::INTEGER[]);
+
+# DOCS_TEST: from_table
+
+# DOCS_TEST_BODY
+
+query
+SELECT id, customer, product
+FROM orders, unnest(products) AS product
+ORDER BY id, product;
+----
+id	customer	product
+1	Ada	notebook
+1	Ada	pen
+2	Ben	lamp
+2	Ben	pen
+
+# DOCS_TEST_END
+
+query
+SELECT id, product
+FROM orders, LATERAL unnest(products) AS product
+ORDER BY id, product;
+----
+id	product
+1	notebook
+1	pen
+2	lamp
+2	pen
+
+query
+SELECT v
+FROM unnest(ARRAY[2, 1]::INTEGER[2]) AS v
+ORDER BY v;
+----
+v
 1
 2
-3
 
-# DOCS_TEST: example_002
+query
+SELECT r
+FROM unnest('{[1,3), [5,7)}'::int4multirange) AS r
+ORDER BY r;
+----
+r
+[1,3)
+[5,7)
+
+# DOCS_TEST: select_list
 
 # DOCS_TEST_BODY
 
 query
-SELECT unnest({'a': 42, 'b': 84});
+SELECT
+    id,
+    customer,
+    upper(unnest(products)) AS product
+FROM orders
+ORDER BY id, product;
 ----
-a	b
-42	84
+id	customer	product
+1	Ada	NOTEBOOK
+1	Ada	PEN
+2	Ben	LAMP
+2	Ben	PEN
 
-# DOCS_TEST: example_003
+# DOCS_TEST_END
+
+query
+SELECT unnest(quantities) * 10 AS total, 'x' AS constant
+FROM orders
+ORDER BY total;
+----
+total	constant
+10	x
+10	x
+20	x
+50	x
+
+query
+SELECT DISTINCT unnest(products) AS product
+FROM orders
+ORDER BY product;
+----
+product
+lamp
+notebook
+pen
+
+query
+SELECT unnest(products) AS product, count(*) AS orders
+FROM orders
+GROUP BY product
+ORDER BY product;
+----
+product	orders
+lamp	1
+notebook	1
+pen	2
+
+# DOCS_TEST: not_supported_error
 
 # DOCS_TEST_BODY
 
-query
-SELECT unnest([{'a': 42, 'b': 84}, {'a': 100, 'b': NULL}], recursive := true);
+statement error
+SELECT id
+FROM orders
+WHERE unnest(products) = 'pen';
 ----
-a	b
-42	84
-100	NULL
+db error: ERROR: UNNEST not supported here
 
-# DOCS_TEST: example_004
 
-# DOCS_TEST_BODY
+# DOCS_TEST_END
 
-query
-SELECT unnest([[[1, 2], [3, 4]], [[5, 6], [7, 8, 9], []], [[10, 11]]], max_depth := 2);
+statement error
+SELECT count(unnest(products)) FROM orders;
 ----
-unnest
-{1,2}
-{3,4}
-{5,6}
-{7,8,9}
-{}
-{10,11}
+db error: ERROR: UNNEST not supported here
 
-# DOCS_TEST: example_005
 
-# DOCS_TEST_BODY
+statement error
+INSERT INTO orders (id) VALUES (unnest(ARRAY[4, 5]));
+----
+db error: ERROR: UNNEST not supported here
+
 
 query
-SELECT unnest([1, 2, 3]);
+SELECT id
+FROM orders
+WHERE 'pen' = ANY(products)
+ORDER BY id;
 ----
-unnest
+id
 1
 2
-3
 
-# DOCS_TEST: example_006
-
-# DOCS_TEST_BODY
-
-query
-SELECT unnest([1, 2, 3]), 10;
-----
-unnest	?column?
-1	10
-2	10
-3	10
-
-# DOCS_TEST: example_007
+# DOCS_TEST: filter_and_group
 
 # DOCS_TEST_BODY
 
 query
-SELECT unnest([1, 2, 3]), unnest([10, 11]);
+SELECT
+    product,
+    count(*) AS orders
+FROM orders, unnest(products) AS product
+WHERE product <> 'lamp'
+GROUP BY product
+ORDER BY product;
 ----
-unnest	unnest
-1	10
-2	11
-3	NULL
+product	orders
+notebook	1
+pen	2
 
-# DOCS_TEST: example_008
+# DOCS_TEST: lateral
 
 # DOCS_TEST_BODY
 
 query
-SELECT unnest(l) + 10 FROM (VALUES ([1, 2, 3]), ([4, 5])) tbl(l);
+SELECT customer, product, quantity
+FROM orders
+CROSS JOIN LATERAL unnest(products, quantities) AS p(product, quantity)
+WHERE quantity > 1
+ORDER BY customer, product;
 ----
-?column?
-11
-12
-13
-14
-15
+customer	product	quantity
+Ada	pen	5
+Ben	pen	2
 
-# DOCS_TEST: example_009
+# DOCS_TEST_END
+
+query
+SELECT customer, product, quantity
+FROM orders
+CROSS JOIN unnest(products, quantities) AS p(product, quantity)
+WHERE quantity > 1
+ORDER BY customer, product;
+----
+customer	product	quantity
+Ada	pen	5
+Ben	pen	2
+
+query
+SELECT customer, product, quantity
+FROM orders, unnest(products, quantities) AS p(product, quantity)
+WHERE quantity > 1
+ORDER BY customer, product;
+----
+customer	product	quantity
+Ada	pen	5
+Ben	pen	2
+
+# DOCS_TEST: left_join
 
 # DOCS_TEST_BODY
 
 query
-SELECT unnest([]);
+SELECT id, customer, product
+FROM orders
+LEFT JOIN LATERAL unnest(products) AS p(product) ON true
+ORDER BY id, product;
 ----
-unnest
+id	customer	product
+1	Ada	notebook
+1	Ada	pen
+2	Ben	lamp
+2	Ben	pen
+3	Cleo	NULL
 
-# DOCS_TEST: example_010
+# DOCS_TEST: empty_arrays
 
 # DOCS_TEST_BODY
 
 query
-SELECT unnest(NULL);
+SELECT
+    (SELECT count(*) FROM unnest(ARRAY[]::TEXT[])) AS empty_array,
+    (SELECT count(*) FROM unnest(NULL::TEXT[])) AS null_array,
+    (SELECT count(*) FROM unnest(ARRAY[NULL]::TEXT[])) AS null_element;
 ----
-unnest
+empty_array	null_array	null_element
+0	0	1
 
-# DOCS_TEST: example_011
+# DOCS_TEST_END
+
+query
+SELECT unnest([]) AS v;
+----
+v
+
+query
+SELECT unnest(NULL) AS v;
+----
+v
+
+# DOCS_TEST: with_ordinality
 
 # DOCS_TEST_BODY
 
 query
-SELECT unnest({'a': 42, 'b': 84});
+SELECT id, position, product
+FROM orders
+CROSS JOIN LATERAL unnest(products) WITH ORDINALITY AS p(product, position)
+ORDER BY id, position;
 ----
-a	b
-42	84
+id	position	product
+1	1	pen
+1	2	notebook
+2	1	lamp
+2	2	pen
 
-# DOCS_TEST: example_012
+# DOCS_TEST_END
+
+query
+SELECT *
+FROM unnest(ARRAY['pen', 'lamp']) WITH ORDINALITY
+ORDER BY ordinality;
+----
+unnest	ordinality
+pen	1
+lamp	2
+
+query
+SELECT pg_typeof(ordinality) AS type
+FROM unnest(ARRAY['pen']) WITH ORDINALITY;
+----
+type
+bigint
+
+# DOCS_TEST: generate_subscripts
 
 # DOCS_TEST_BODY
 
 query
-SELECT unnest({'a': 42, 'b': {'x': 84}});
+SELECT
+    id,
+    generate_subscripts(products, 1) AS position,
+    unnest(products) AS product
+FROM orders
+ORDER BY id, position;
 ----
-a	b
-42	(84)
+id	position	product
+1	1	pen
+1	2	notebook
+2	1	lamp
+2	2	pen
 
-# DOCS_TEST: example_013
+# DOCS_TEST_END
+
+query
+SELECT
+    id,
+    row_number() OVER (ORDER BY id) AS number,
+    unnest(products) AS product
+FROM orders
+ORDER BY id, product;
+----
+id	number	product
+1	1	notebook
+1	1	pen
+2	2	lamp
+2	2	pen
+
+# DOCS_TEST: several_arrays
 
 # DOCS_TEST_BODY
 
 query
-SELECT unnest([[1, 2, 3], [4, 5]], recursive := true);
+SELECT id, product, quantity
+FROM orders, unnest(products, quantities) AS p(product, quantity)
+ORDER BY id, product;
 ----
-unnest
-1
-2
-3
-4
-5
+id	product	quantity
+1	notebook	1
+1	pen	5
+2	lamp	1
+2	pen	2
 
-# DOCS_TEST: example_014
+# DOCS_TEST_END
+
+query
+SELECT
+    id,
+    unnest(products) AS product,
+    unnest(quantities) AS quantity
+FROM orders
+ORDER BY id, product;
+----
+id	product	quantity
+1	notebook	1
+1	pen	5
+2	lamp	1
+2	pen	2
+
+query
+SELECT *
+FROM unnest(ARRAY['pen', 'lamp'], ARRAY[5, 1])
+ORDER BY unnest2;
+----
+unnest1	unnest2
+lamp	1
+pen	5
+
+query
+SELECT unnest(ARRAY['pen', 'lamp'], ARRAY[5, 1])
+ORDER BY 2;
+----
+unnest1	unnest2
+lamp	1
+pen	5
+
+# DOCS_TEST: different_lengths
 
 # DOCS_TEST_BODY
 
 query
-SELECT unnest([{'a': 42, 'b': 84}, {'a': 100, 'b': NULL}], recursive := true);
+SELECT product, quantity
+FROM unnest(ARRAY['pen', 'lamp', 'desk'], ARRAY[5, 1]) AS p(product, quantity)
+ORDER BY product;
 ----
-a	b
-42	84
-100	NULL
+product	quantity
+desk	NULL
+lamp	1
+pen	5
 
-# DOCS_TEST: example_015
+# DOCS_TEST_END
+
+query
+SELECT
+    id,
+    unnest(products) AS product,
+    unnest(ARRAY[1, 2, 3]) AS number
+FROM orders
+WHERE id IN (1, 3)
+ORDER BY id, number;
+----
+id	product	number
+1	pen	1
+1	notebook	2
+1	NULL	3
+3	NULL	1
+3	NULL	2
+3	NULL	3
+
+# DOCS_TEST: combinations
 
 # DOCS_TEST_BODY
 
 query
-SELECT unnest({'a': [1, 2, 3], 'b': 88}, recursive := true);
+SELECT size, color
+FROM unnest(ARRAY['S', 'M']) AS size, unnest(ARRAY['red', 'blue']) AS color
+ORDER BY size, color;
 ----
-a	b
-{1,2,3}	88
+size	color
+M	blue
+M	red
+S	blue
+S	red
 
-# DOCS_TEST: example_016
+# DOCS_TEST: insert_rows
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE products (
+    id INTEGER,
+    name TEXT,
+    price NUMERIC(8, 2)
+);
+
+statement ok
+PREPARE add_products AS
+INSERT INTO products
+SELECT *
+FROM unnest($1::INTEGER[], $2::TEXT[], $3::NUMERIC[]);
+
+statement ok
+EXECUTE add_products(ARRAY[1, 2], ARRAY['pen', 'lamp'], ARRAY[1.50, 20.00]);
+
+query
+SELECT *
+FROM products
+ORDER BY id;
+----
+id	name	price
+1	pen	1.50
+2	lamp	20.00
+
+# DOCS_TEST_END
+
+statement ok
+EXECUTE add_products('{3,4,5}', '{desk,mug,"chair, blue"}', '{120,4.5,55}');
+
+query
+SELECT *
+FROM products
+WHERE id > 2
+ORDER BY id;
+----
+id	name	price
+3	desk	120.00
+4	mug	4.50
+5	chair, blue	55.00
+
+statement ok
+DEALLOCATE add_products;
+
+# DOCS_TEST: split_text
 
 # DOCS_TEST_BODY
 
 query
-SELECT unnest([[[1, 2], [3, 4]], [[5, 6], [7, 8, 9], []], [[10, 11]]], max_depth := 2) AS x;
+SELECT id, tag
+FROM (VALUES (1, 'office,blue'), (2, 'home')) AS items(id, tags),
+    unnest(string_to_array(tags, ',')) AS tag
+ORDER BY id, tag;
 ----
-x
-{1,2}
-{3,4}
-{5,6}
-{7,8,9}
-{}
-{10,11}
+id	tag
+1	blue
+1	office
+2	home
 
-# DOCS_TEST: example_017
+# DOCS_TEST: text_error
+
+# DOCS_TEST_BODY
+
+statement error
+SELECT unnest('{pen,lamp}');
+----
+db error: ERROR: UNNEST() can only be applied to lists, structs and NULL, not VARCHAR
+
+
+# DOCS_TEST_END
+
+query
+SELECT unnest('{pen,lamp}'::TEXT[]) AS product
+ORDER BY product;
+----
+product
+lamp
+pen
+
+statement error
+SELECT unnest('["pen", "lamp"]'::JSON);
+----
+db error: ERROR: UNNEST() can only be applied to lists, structs and NULL, not JSON
+
+
+statement error
+SELECT unnest(MAP {'pen': 5, 'lamp': 1});
+----
+db error: ERROR: UNNEST() can only be applied to lists, structs and NULL, not MAP(VARCHAR, INTEGER)
+
+
+query
+SELECT value
+FROM json_array_elements_text('["pen", "lamp"]')
+ORDER BY value;
+----
+value
+lamp
+pen
+
+query
+SELECT unnest(map_entries(MAP {'pen': 5, 'lamp': 1}), recursive := true)
+ORDER BY 1;
+----
+key	value
+lamp	1
+pen	5
+
+# DOCS_TEST: struct
 
 # DOCS_TEST_BODY
 
 query
-SELECT unnest([[[1, 2], [3, 4]], [[5, 6], [7, 8, 9], []], [[10, 11]]], max_depth := 3) AS x;
+SELECT unnest({'product': 'pen', 'size': {'width': 1, 'height': 14}});
 ----
-x
-1
-2
-3
-4
-5
-6
-7
-8
+product	size
+pen	(1,14)
+
+# DOCS_TEST_END
+
+statement error
+SELECT unnest({'width': 1, 'height': 14}) + 1;
+----
+db error: ERROR: UNNEST() on a struct column can only be applied as the root element of a SELECT expression
+
+
+statement error
+SELECT * FROM unnest({'width': 1, 'height': 14});
+----
+db error: ERROR: UNNEST requires list or array arguments
+
+
+# DOCS_TEST: list_of_structs
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE invoices (
+    id INTEGER,
+    lines STRUCT(product TEXT, price NUMERIC(8, 2))[]
+);
+
+statement ok
+INSERT INTO invoices VALUES
+    (1, [{'product': 'pen', 'price': 1.50}, {'product': 'lamp', 'price': 20.00}]),
+    (2, [{'product': 'desk', 'price': 120.00}]);
+
+query
+SELECT id, line.product, line.price
+FROM invoices, unnest(lines) AS line
+ORDER BY id, line.product;
+----
+id	product	price
+1	lamp	20.00
+1	pen	1.50
+2	desk	120.00
+
+# DOCS_TEST: all_fields
+
+# DOCS_TEST_BODY
+
+query
+SELECT id, unnest(lines, recursive := true)
+FROM invoices
+ORDER BY 1, 2;
+----
+id	product	price
+1	lamp	20.00
+1	pen	1.50
+2	desk	120.00
+
+# DOCS_TEST_END
+
+query
+SELECT id, line.*
+FROM invoices, unnest(lines) AS l(line)
+ORDER BY id, line.product;
+----
+id	product	price
+1	lamp	20.00
+1	pen	1.50
+2	desk	120.00
+
+statement error
+SELECT id, unnest(lines, recursive := true)
+FROM invoices
+ORDER BY price;
+----
+db error: ERROR: Referenced column "price" not found in FROM clause!
+Candidate bindings: "lines"
+
+
+statement ok
+CREATE TYPE unnest_docs_line AS (product TEXT, price NUMERIC(8, 2));
+
+query
+SELECT *
+FROM unnest(ARRAY[ROW('pen', 1.50)::unnest_docs_line]) AS line;
+----
+line
+(pen,1.50)
+
+statement ok
+DROP TYPE unnest_docs_line;
+
+# DOCS_TEST: nested_lists
+
+# DOCS_TEST_BODY
+
+query
+SELECT unnest([[12, 10], [9]]) AS one_level
+ORDER BY one_level;
+----
+one_level
+{9}
+{12,10}
+
+# DOCS_TEST: recursive
+
+# DOCS_TEST_BODY
+
+query
+SELECT unnest([[12, 10], [9]], recursive := true) AS all_levels
+ORDER BY all_levels;
+----
+all_levels
 9
 10
-11
+12
 
-# DOCS_TEST: example_018
+# DOCS_TEST_END
+
+query
+SELECT unnest(ARRAY[[1, 2], [3, 4]]) AS inner_array
+ORDER BY inner_array;
+----
+inner_array
+{1,2}
+{3,4}
+
+query
+SELECT unnest([[12, 10], NULL, []], recursive => true) AS all_levels
+ORDER BY all_levels;
+----
+all_levels
+10
+12
+
+# DOCS_TEST: recursive_struct
 
 # DOCS_TEST_BODY
 
 query
-SELECT unnest(l) AS x, generate_subscripts(l, 1) AS index
-FROM (VALUES ([1, 2, 3]), ([4, 5])) tbl(l);
+SELECT unnest(
+    [
+        {'product': 'pen', 'size': {'width': 1, 'height': 14}, 'colors': ['red', 'blue']},
+        {'product': 'lamp', 'size': {'width': 20, 'height': 45}, 'colors': ['white']}
+    ],
+    recursive := true
+)
+ORDER BY 1;
 ----
-x	index
-1	1
-2	2
-3	3
-4	1
-5	2
+product	width	height	colors
+lamp	20	45	{white}
+pen	1	14	{red,blue}
 
-# DOCS_TEST: example_019
+# DOCS_TEST: recursive_in_from
 
 # DOCS_TEST_BODY
 
 query
-SELECT unnest([{'a': 0, 'b': {'bb': {'bbb': 1}}}], recursive := true, keep_parent_names := true);
+SELECT id, amount
+FROM (VALUES (1, [[12, 10], [9]]), (2, [[7]])) AS stores(id, sales),
+    LATERAL (SELECT unnest(sales, recursive := true) AS amount) AS s
+ORDER BY id, amount;
 ----
-a	b.bb.bbb
-0	1
+id	amount
+1	9
+1	10
+1	12
+2	7
+
+# DOCS_TEST_END
+
+statement error
+SELECT *
+FROM unnest([[12, 10], [9]], recursive := true);
+----
+db error: ERROR: Invalid named parameter "recursive" for function unnest
+Function does not accept any named parameters.
+
+
+# DOCS_TEST: max_depth
+
+# DOCS_TEST_BODY
+
+query
+SELECT unnest([[[1, 2], [3]], [[4, 5]]], max_depth := 2) AS two_levels
+ORDER BY two_levels;
+----
+two_levels
+{1,2}
+{3}
+{4,5}
+
+# DOCS_TEST_END
+
+query
+SELECT unnest([[[1, 2], [3]], [[4, 5]]], max_depth := 3) AS three_levels
+ORDER BY three_levels;
+----
+three_levels
+1
+2
+3
+4
+5
+
+query
+SELECT unnest([[[1, 2], [3]], [[4, 5]]], max_depth := 10) AS deeper
+ORDER BY deeper;
+----
+deeper
+1
+2
+3
+4
+5
+
+statement error
+SELECT unnest([1, 2], max_depth := 0);
+----
+db error: ERROR: UNNEST cannot have a max depth of 0
+
+
+statement error
+SELECT unnest([1, 2], max_depth := NULL);
+----
+db error: ERROR: UNNEST parameter "max_depth" cannot be NULL
+
+
+statement error
+SELECT unnest(quantities, max_depth := id) FROM orders;
+----
+db error: ERROR: UNNEST parameter "max_depth" must be a constant
+
+
+# DOCS_TEST: keep_parent_names
+
+# DOCS_TEST_BODY
+
+query
+SELECT unnest(
+    {'product': 'pen', 'size': {'width': 1, 'height': 14}},
+    recursive := true,
+    keep_parent_names := true
+);
+----
+product	size.width	size.height
+pen	1	14
+
+# DOCS_TEST_END
+
+query
+SELECT unnest(
+    [{'product': 'pen', 'size': {'width': 1, 'height': 14}}],
+    max_depth := 2,
+    keep_parent_names := true
+);
+----
+product	size
+pen	(1,14)
+
+query
+SELECT unnest(
+    {'product': {'name': 'pen', 'size': {'width': 1}}},
+    recursive := true,
+    keep_parent_names := true
+);
+----
+product.name	product.size.width
+pen	1
+
+# DOCS_TEST: back_to_array
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    id,
+    array_agg(upper(product) ORDER BY position) AS products
+FROM orders
+CROSS JOIN LATERAL unnest(products) WITH ORDINALITY AS p(product, position)
+GROUP BY id
+ORDER BY id;
+----
+id	products
+1	{PEN,NOTEBOOK}
+2	{LAMP,PEN}

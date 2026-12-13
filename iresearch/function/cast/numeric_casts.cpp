@@ -80,7 +80,7 @@ template <class ARCH, class SRC>
 template <class SRC>
 static bool IntegerToVarchar(Vector &source, Vector &result, idx_t count, CastParameters &) {
 	UnifiedVectorFormat data;
-	source.ToUnifiedFormat(count, data);
+	source.ToUnifiedFormat(data);
 	const auto values = UnifiedVectorFormat::GetData<SRC>(data);
 	const bool constant = source.GetVectorType() == VectorType::CONSTANT_VECTOR;
 	const idx_t rows = constant ? 1 : count;

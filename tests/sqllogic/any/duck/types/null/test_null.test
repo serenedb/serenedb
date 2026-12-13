@@ -41,14 +41,23 @@ SELECT 4 / 0
 <REGEX>:.*Division by zero.*
 
 
+onlyif duckdb
 statement ok
 SET error_on_division_by_zero=false;
 
 # division by zero
+onlyif duckdb
 query
 SELECT 4 / 0
 ----
 NULL
+
+skipif duckdb
+query error
+SELECT 4 / 0
+----
+db error: ERROR: Division by zero in expression (4 // 0). Use TRY(...) to return NULL for this expression.
+
 
 statement ok
 CREATE TABLE test (a INTEGER, b INTEGER);
@@ -73,6 +82,7 @@ SELECT cast(a AS BIGINT) FROM test;
 NULL
 
 # division by constant zero is NULL
+onlyif duckdb
 query rowsort
 SELECT a / 0 FROM test;
 ----
@@ -80,13 +90,28 @@ NULL
 NULL
 NULL
 
+skipif duckdb
+query error
+SELECT a / 0 FROM test;
+----
+db error: ERROR: Division by zero in expression (a // 0). Use TRY(...) to return NULL for this expression.
+
+
 # division by non-constant zero as well
+onlyif duckdb
 query rowsort
 SELECT a / (a - a) FROM test;
 ----
 NULL
 NULL
 NULL
+
+skipif duckdb
+query error
+SELECT a / (a - a) FROM test;
+----
+db error: ERROR: Division by zero in expression (a // (a - a)). Use TRY(...) to return NULL for this expression.
+
 
 # NULL addition results in NULL
 query rowsort

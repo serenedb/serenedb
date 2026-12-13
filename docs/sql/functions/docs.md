@@ -265,7 +265,7 @@ serened ./data --listen 'postgres://127.0.0.1:7890,http://127.0.0.1:8080?api=mcp
 
 `--listen` takes every endpoint in one comma-separated value. A second `--listen` replaces the first, so keep the PostgreSQL endpoint in the same list.
 
-Point your agent at `http://127.0.0.1:8080/mcp`. Auth works like every other HTTP API: Basic auth against the catalog roles, decided by the [client authentication rules](../../security/client_authentication.md). Every request needs the header, from the local machine too, and the endpoint answers 401 without it. With the default rules, only `postgres` logs in without a password, and only from the local machine. To register the endpoint with Claude Code:
+Point your agent at `http://127.0.0.1:8080/mcp`. Every request logs in as a role, and the [client authentication rules](../../security/client_authentication.md) decide as they do for a `psql` login. The `Authorization` header takes `Basic`, `Bearer` or `ApiKey`, each followed by the base64 encoding of `role:password`. Every request needs the header, from the local machine too, and the endpoint answers 401 without it. With the default rules, only `postgres` logs in without a password, and only from the local machine. To register the endpoint with Claude Code:
 
 ```bash
 claude mcp add --transport http serenedb http://127.0.0.1:8080/mcp \

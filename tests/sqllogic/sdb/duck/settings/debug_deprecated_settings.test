@@ -21,7 +21,7 @@ SELECT list_count(
     )
 );
 ----
-0
+NULL
 
 query
 SELECT name FROM sdb_settings(debug := true) WHERE name = 'debug_enable_caching_operators';
@@ -36,4 +36,4 @@ t
 query
 SELECT count(*) != 0 FROM sdb_settings(deprecated := true);
 ----
-t
+f

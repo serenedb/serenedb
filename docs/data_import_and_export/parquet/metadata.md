@@ -37,7 +37,7 @@ The columns returned by `parquet_schema` are:
 
 ## Parquet File Metadata
 
-The `parquet_file_metadata` function can be used to query file-level metadata such as the format version and the encryption algorithm used:
+The `parquet_file_metadata` function can be used to query file-level metadata such as the format version. It takes no `encryption_config`, so a file with an [encrypted footer](encryption.md) fails with `File '...' is encrypted, but 'encryption_config' was not set`, and the `encryption_algorithm` column stays empty for the files it reads:
 
 <SqlLogicTest id="data_import_and_export/parquet/metadata/example_005" />
 
@@ -65,13 +65,15 @@ Each struct array contains the same columns as the corresponding standalone func
 
 ## Bloom Filters
 
-SereneDB supports Bloom filters for pruning the row groups that need to be read to answer highly selective queries.
-Currently, Bloom filters are supported for the following types:
+SereneDB supports Bloom filters for pruning the row groups that need to be read to answer highly selective queries. It writes a Bloom filter for each column chunk that has a dictionary, as set by [`WRITE_BLOOM_FILTER`](../../data/formats/parquet.md#tips-for-writing-parquet-files), and uses Bloom filters for the following types:
 
--   Integer types: `TINYINT`, `UTINYINT`, `SMALLINT`, `USMALLINT`, `INTEGER`, `UINTEGER`, `BIGINT`, `UBIGINT`
+-   Integer types: `TINYINT`, `UTINYINT`, `SMALLINT`, `USMALLINT`, `INTEGER`, `UINTEGER`, `BIGINT`, `UBIGINT`, `HUGEINT`, `UHUGEINT`
 -   Floating point types: `FLOAT`, `DOUBLE`
--   `VARCHAR`
--   `BLOB`
+-   `DECIMAL` with a precision of up to 18
+-   `VARCHAR`, `BLOB` and `UUID`
+-   Date and time types: `DATE`, `TIME`, `TIMETZ`, `TIMESTAMP`, `TIMESTAMPTZ`, `INTERVAL`
+
+`BOOLEAN` columns, `DECIMAL` columns with a precision above 18 and the columns of an [encrypted file](encryption.md) get no Bloom filter.
 
 The `parquet_bloom_probe(filename, column_name, value)` function shows which row groups can be excluded when filtering for a given value of a given column using the Bloom filter.
 For example:

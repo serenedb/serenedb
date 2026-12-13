@@ -6,6 +6,8 @@
 #include "iresearch/function/window/window_shared_expressions.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 //===--------------------------------------------------------------------===//
@@ -197,9 +199,7 @@ void WindowConstantAggregatorLocalState::Sink(ExecutionContext &context, DataChu
 	const auto &aggr = gstate.aggr;
 	const auto chunk_begin = row;
 	const auto chunk_end = chunk_begin + sink_chunk.size();
-	idx_t partition =
-	    idx_t(std::upper_bound(partition_offsets.begin(), partition_offsets.end(), row) - partition_offsets.begin()) -
-	    1;
+	idx_t partition = idx_t(absl::c_upper_bound(partition_offsets, row) - partition_offsets.begin()) - 1;
 
 	auto state_f_data = statef.GetData();
 	auto state_p_data = ConstantVector::GetData<data_ptr_t>(statep);

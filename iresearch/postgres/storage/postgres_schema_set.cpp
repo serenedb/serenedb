@@ -1,4 +1,9 @@
 #include "iresearch/postgres/storage/postgres_schema_set.hpp"
+
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_replace.h>
+
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/catalog/catalog.hpp"
 
@@ -53,7 +58,7 @@ static vector<unique_ptr<PostgresResultSlice>> SliceResultByName(PostgresResult 
 		auto name = schemas.GetString(schema_idx, 0);
 		idx_t start = current_offset;
 		for (; current_offset < to_slice.Count(); current_offset++) {
-			if (to_slice.GetString(current_offset, 0) != name) {
+			if (to_slice.GetStringRef(current_offset, 0).AsView() != name) {
 				break;
 			}
 		}
@@ -63,32 +68,31 @@ static vector<unique_ptr<PostgresResultSlice>> SliceResultByName(PostgresResult 
 }
 
 string PostgresSchemaSet::GetInitializeQuery(const vector<string> &schemas) {
-	string base_query = R"(
+	constexpr std::string_view base_query = R"(
 SELECT oid, nspname
 FROM pg_namespace
 ${CONDITION}
 ORDER BY oid;
 )";
-	string condition;
-	if (schemas.size() > 0) {
-		condition += "WHERE pg_namespace.nspname IN (" + PostgresUtils::WriteLiteralsCommaSeparated(schemas) + ")";
-	}
-	return StringUtil::Replace(base_query, "${CONDITION}", condition);
+	const auto condition =
+	    schemas.empty()
+	        ? string()
+	        : absl::StrCat("WHERE pg_namespace.nspname IN (", PostgresUtils::WriteLiteralsCommaSeparated(schemas), ")");
+	return absl::StrReplaceAll(base_query, {{"${CONDITION}", condition}});
 }
 
 string PostgresSchemaSet::GetInitializeQueryInformationSchema(const vector<string> &schemas) {
-	string base_query = R"(
+	constexpr std::string_view base_query = R"(
 SELECT schema_name
 FROM information_schema.schemata
 WHERE schema_name NOT IN ('information_schema', 'pg_catalog', 'pg_toast')
 ${CONDITION}
 ORDER BY schema_name;
 )";
-	string condition;
-	if (schemas.size() > 0) {
-		condition += "AND schema_name IN (" + PostgresUtils::WriteLiteralsCommaSeparated(schemas) + ")";
-	}
-	return StringUtil::Replace(base_query, "${CONDITION}", condition);
+	const auto condition =
+	    schemas.empty() ? string()
+	                    : absl::StrCat("AND schema_name IN (", PostgresUtils::WriteLiteralsCommaSeparated(schemas), ")");
+	return absl::StrReplaceAll(base_query, {{"${CONDITION}", condition}});
 }
 
 void PostgresSchemaSet::LoadEntriesInformationSchema(ClientContext &context, PostgresTransaction &transaction) {
@@ -97,11 +101,11 @@ void PostgresSchemaSet::LoadEntriesInformationSchema(ClientContext &context, Pos
 	// Reading enums, composite types and indexes differs across DBs that emulate PG
 	// choice to either return those empty or have vendor specific queries for each.
 	// empty for now
-	string enum_types_query = "SELECT NULL, NULL, NULL, NULL LIMIT 0;\n";
-	string composite_types_query = "SELECT NULL, NULL, NULL, NULL, NULL LIMIT 0;\n";
-	string index_query = "SELECT NULL, NULL, NULL LIMIT 0;\n";
+	constexpr std::string_view enum_types_query = "SELECT NULL, NULL, NULL, NULL LIMIT 0;\n";
+	constexpr std::string_view composite_types_query = "SELECT NULL, NULL, NULL, NULL, NULL LIMIT 0;\n";
+	constexpr std::string_view index_query = "SELECT NULL, NULL, NULL LIMIT 0;\n";
 
-	auto full_query = schema_query + tables_query + enum_types_query + composite_types_query + index_query;
+	auto full_query = absl::StrCat(schema_query, tables_query, enum_types_query, composite_types_query, index_query);
 
 	auto results = transaction.ExecuteQueries(context, full_query);
 	auto result = std::move(results[0]);
@@ -136,7 +140,7 @@ void PostgresSchemaSet::LoadEntries(ClientContext &context, PostgresTransaction 
 	string composite_types_query = PostgresTypeSet::GetInitializeCompositesQuery(schemas_to_load);
 	string index_query = PostgresIndexSet::GetInitializeQuery(schemas_to_load);
 
-	auto full_query = schema_query + tables_query + enum_types_query + composite_types_query + index_query;
+	auto full_query = absl::StrCat(schema_query, tables_query, enum_types_query, composite_types_query, index_query);
 
 	auto results = transaction.ExecuteQueries(context, full_query);
 	auto result = std::move(results[0]);
@@ -161,12 +165,9 @@ void PostgresSchemaSet::LoadEntries(ClientContext &context, PostgresTransaction 
 }
 
 optional_ptr<CatalogEntry> PostgresSchemaSet::CreateSchema(PostgresTransaction &transaction, CreateSchemaInfo &info) {
-	string create_sql = "CREATE SCHEMA ";
-	if (info.on_conflict == OnCreateConflict::IGNORE_ON_CONFLICT) {
-		create_sql += " IF NOT EXISTS";
-	}
-	create_sql += PostgresUtils::WriteIdentifier(info.GetQualifiedName().Schema().GetIdentifierName());
-	transaction.Query(create_sql);
+	transaction.Query(absl::StrCat("CREATE SCHEMA ",
+	                               info.on_conflict == OnCreateConflict::IGNORE_ON_CONFLICT ? " IF NOT EXISTS" : "",
+	                               PostgresUtils::WriteIdentifier(info.GetQualifiedName().Schema().GetIdentifierName())));
 	auto info_copy = info.Copy();
 	info.internal = PostgresSchemaEntry::SchemaIsInternal(info_copy->GetQualifiedName().Schema().GetIdentifierName());
 	auto schema_entry = make_shared_ptr<PostgresSchemaEntry>(catalog, info_copy->Cast<CreateSchemaInfo>());
@@ -174,8 +175,7 @@ optional_ptr<CatalogEntry> PostgresSchemaSet::CreateSchema(PostgresTransaction &
 }
 
 optional_ptr<CatalogEntry> PostgresSchemaSet::ReloadEntry(PostgresTransaction &transaction, const string &schema_name) {
-	if (!schemas_to_load.empty() &&
-	    std::find(schemas_to_load.begin(), schemas_to_load.end(), schema_name) == schemas_to_load.end()) {
+	if (!schemas_to_load.empty() && !absl::c_linear_search(schemas_to_load, schema_name)) {
 		return nullptr;
 	}
 	auto information_schema = PostgresUtils::UseInformationSchemaIntrospection(*transaction.GetContext());

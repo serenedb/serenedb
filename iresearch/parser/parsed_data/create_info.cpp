@@ -1,5 +1,7 @@
 #include "iresearch/parser/parsed_data/create_info.hpp"
 
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/parser/parsed_data/create_index_info.hpp"
 #include "iresearch/parser/parsed_data/alter_info.hpp"
 #include "iresearch/parser/parsed_data/create_macro_info.hpp"
@@ -40,20 +42,10 @@ string CreateInfo::QualifiedNameToString() const {
 	return name.ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA);
 }
 
-string CreateInfo::GetCreatePrefix(const string &entry) const {
-	string prefix = "CREATE";
-	if (on_conflict == OnCreateConflict::REPLACE_ON_CONFLICT) {
-		prefix += " OR REPLACE";
-	}
-	if (temporary) {
-		prefix += " TEMP";
-	}
-	prefix += " " + entry + " ";
-
-	if (on_conflict == OnCreateConflict::IGNORE_ON_CONFLICT) {
-		prefix += " IF NOT EXISTS ";
-	}
-	return prefix;
+string CreateInfo::GetCreatePrefix(std::string_view entry) const {
+	return absl::StrCat("CREATE", on_conflict == OnCreateConflict::REPLACE_ON_CONFLICT ? " OR REPLACE" : "",
+	                    temporary ? " TEMP" : "", " ", entry, " ",
+	                    on_conflict == OnCreateConflict::IGNORE_ON_CONFLICT ? " IF NOT EXISTS " : "");
 }
 
 } // namespace duckdb

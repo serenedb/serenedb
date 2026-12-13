@@ -3,118 +3,115 @@ redirect_from:
 - /docs/guides/sql_features/merge
 - /docs/preview/guides/sql_features/merge
 - /docs/stable/guides/sql_features/merge
-title: "Merge Statement for SCD Type 2: upserts and history"
-sidebar_label: Merge Statement for SCD Type 2
-description: "Keep the history of changing rows in a Slowly Changing Dimension Type 2 table with MERGE INTO, and write plain upserts with WHEN MATCHED clauses."
+title: "SCD Type 2 with MERGE: keep the history of changing rows"
+sidebar_label: SCD Type 2 with MERGE
+description: "Keep every version of a row in a Slowly Changing Dimension Type 2 table: close old versions with MERGE, add new ones and query the state on any day."
 split: page
 ---
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
-import DocCallout from "@site/src/components/DocCallout";
 
-This is a practical, step-by-step guide to using SereneDB’s `MERGE` statement to perform upserts and build [Slowly Changing Dimension Type 2 (SCD Type 2) tables](https://en.wikipedia.org/wiki/Slowly_changing_dimension). Type 2 SCDs let you keep full historical versions of records while clearly identifying the current version, perfect for audit trails, data warehousing, and analytical workloads. Type 2 SCDs are practical when you want to know previous values of your primary key data, when it changed and for how long it was in a particular state.
+A [Slowly Changing Dimension Type 2](https://en.wikipedia.org/wiki/Slowly_changing_dimension) table, or SCD Type 2 table for short, keeps every version of a row with the dates it was valid. It answers questions such as "where did Alice work on 15 March?", which makes it useful for audit trails, data warehouses and reports over time.
 
-## Why Use MERGE in SereneDB?
+<a id="why-use-merge-in-serenedb"></a>
 
-- Single SQL statement for `INSERT`, `UPDATE`, and soft `DELETE` (upsert and expire).
-- Much cleaner and faster than equivalent Python/Pandas logic.
-- Full history tracking without hard deletes.
-- Works directly on Parquet, CSV, databases, thanks to SereneDB's connectivity!
+This recipe builds such a table from a daily list of employees. [`MERGE INTO`](../../sql/statements/merge_into/index.md) finds what changed since the last run and closes the old versions, so nothing is ever deleted.
 
-## Prerequisites
+<a id="prerequisites"></a>
+<a id="build-an-scd-type-2-dimension-table"></a>
+<a id="step-2-create-the-master-target-table"></a>
 
-* Basic SQL knowledge
+## Create the history table
 
-## Key Terminology
+Each row of `employee_history` is one version of an employee. `valid_from` is the first day of the version and `valid_to` the first day after it. The current version has no `valid_to`:
 
-| Term                          | Meaning                                                                                   |
-|-------------------------------|-------------------------------------------------------------------------------------------|
-| **Target table**              | The main/master table you are updating (e.g., `master_employees`)                             |
-| **Source table**              | The incoming/new data (e.g., `incoming_employees`)                                            |
-| **MERGE INTO**                | Specifies the target table                                                                |
-| **USING**                     | Specifies the source table/query                                                          |
-| **ON**                        | Join condition (usually primary/business key + current flag)                             |
-| **WHEN MATCHED**              | Row exists in both → typically UPDATE (or DELETE)                                         |
-| **WHEN NOT MATCHED BY TARGET**| New row (insert)                                                                          |
-| **WHEN NOT MATCHED BY SOURCE**| Row disappeared → soft-delete/expire old version                                          |
-| **RETURNING merge_action**    | Optional: shows what happened to each row (INSERT/UPDATE/DELETE)                          |
+<SqlLogicTest id="cookbook/sql_features/merge/history" />
 
-## Build an SCD Type 2 Dimension Table
+`is_current` is a [generated column](../../sql/statements/create_table/index.md#generated-columns), so it always agrees with `valid_to`. The primary key allows one version per employee and day. If other tables refer to a single version, also give the table a surrogate key, such as a column with `DEFAULT nextval('employee_version_seq')`.
 
-We’ll track employees and preserve history whenever their name, department, or office changes.
+<a id="step-1-create-the-incoming-source-table"></a>
 
-### Step 1: Create the Incoming (source) Table
+## Load the new data
 
-This table represents today’s transactional data.
+`employees_today` holds the list as it is on 1 April:
 
-<SqlLogicTest id="cookbook/sql_features/merge/example_001" />
+<SqlLogicTest id="cookbook/sql_features/merge/today" />
 
-### Step 2: Create the Master (target) Table
+Alice and Erin have another office than in the history, Carol is missing and Dave is new.
 
-This table represents the type 2 SCD data (i.e., transaction data with history).
+<a id="step-3-perform-the-merge-statement"></a>
 
-<SqlLogicTest id="cookbook/sql_features/merge/example_002" />
+## Close the old versions
 
-### Step 3: Perform the Merge Statement
+`MERGE INTO` compares the history with today's list and sets `valid_to` for every employee who changed or left. Open a transaction first: other sessions then see the closed versions and the new ones at the same moment.
 
-This statement will perform the merge, it will check for differences between the data of target and source and follow the `WHEN MATCHED` or `WHEN NOT MATCHED` logic specified.
+<SqlLogicTest id="cookbook/sql_features/merge/close_versions" />
 
-<SqlLogicTest id="cookbook/sql_features/merge/example_003" />
+<a id="key-terminology"></a>
 
-### Step 4: Insert New Current Versions for Changed Records
+| Part of the statement | What it does |
+| --- | --- |
+| `MERGE INTO employee_history` | Names the target, the table that changes. |
+| `USING employees_today` | Names the source. It can be a table, a query in parentheses or a file, such as `USING 'employees.csv' AS today`. |
+| `ON` | Pairs each employee of the list with the employee's current version. |
+| `WHEN MATCHED AND ...` | Applies to employees in both tables with a different name, department or office. |
+| `WHEN NOT MATCHED BY SOURCE AND ...` | Applies to employees who are missing from the list. |
+| `RETURNING merge_action, ...` | Returns the changed rows. `merge_action` is `INSERT`, `UPDATE` or `DELETE`. |
 
-This statement inserts the new current records into the master table. While it's possible to achieve the same result using the `MERGE` statement's `RETURNING` clause, this two-step approach is more straightforward and easier to understand.
+`IS DISTINCT FROM` compares `NULL` like any other value. Erin had no office before, and a comparison with `<>` would miss the change.
 
-<SqlLogicTest id="cookbook/sql_features/merge/example_004" />
+<a id="step-4-insert-new-current-versions-for-changed-records"></a>
 
-### Step 5: Query The Results
+## Add the new versions
 
-The following queries can be used to examine the data resulting from the `MERGE` statement.
+Every employee on the list without a current version gets one. These are the employees whose old version was just closed, and the new ones:
 
-<SqlLogicTest id="cookbook/sql_features/merge/example_005" />
+<SqlLogicTest id="cookbook/sql_features/merge/add_versions" />
 
-### Step 6: Examine a Single Employee
+Running both statements again with the same list changes nothing. To run them every night, replace the date with `CURRENT_DATE` and put the whole transaction into a [job](../../sql/statements/create_job/index.md).
 
-To better illustrate the concept, let's examine a single employee, to drive home the value add for type 2 SCDs.
-If we select from the master table after running the merge statement and the post update insert statement, we can see the individual rows for `Alice`.
+<a id="step-5-query-the-results"></a>
 
-To view the original row of data that is historical: 
+## Query the history
 
-<SqlLogicTest id="cookbook/sql_features/merge/example_006" />
+The table holds the old and the new versions side by side:
 
-**Note**: 
+<SqlLogicTest id="cookbook/sql_features/merge/whole_history" />
 
-- The `end date` is NOT NULL, it has the date when this employee's data was updated.
-- The `is_current` is `false` indicating this is a historical record.
-- The field that will change is `office`, it is currently `Office A` and will be updated to `Office B`.
+For the latest state, filter on `is_current`:
 
-To view the current row of data:
+<SqlLogicTest id="cookbook/sql_features/merge/current" />
 
-<SqlLogicTest id="cookbook/sql_features/merge/example_007" />
+<a id="step-6-examine-a-single-employee"></a>
 
-**Note**: 
+All versions of one employee show what changed and for how long each version was valid:
 
-- The `end date` is NULL, the NULL in this context indicates this is the latest record for this `employee_id`.
-- The `is_current` is `true` also indicating this is a current record.
-- The `office` is now `Office B`.
+<SqlLogicTest id="cookbook/sql_features/merge/one_employee" />
 
-To view all of `Alice` data, which will contain both current and non-current rows:
+To see the state on a day, select the versions that were valid on it:
 
-<SqlLogicTest id="cookbook/sql_features/merge/example_008" />
+<SqlLogicTest id="cookbook/sql_features/merge/on_a_day" />
 
-## Common Patterns and Variations
+<a id="common-patterns-and-variations"></a>
 
-| Use Case                          | Clause to Use                                                      |
-|-----------------------------------|--------------------------------------------------------------------|
-| Simple upsert (no history)        | `WHEN MATCHED THEN UPDATE` and `WHEN NOT MATCHED BY TARGET THEN INSERT` |
-| Upsert and delete missing rows      | Add `WHEN NOT MATCHED BY SOURCE THEN DELETE`                       |
-| Only insert new, never update     | Omit `WHEN MATCHED`                                                |
-| Return affected rows              | Add `RETURNING merge_action, *`                                    |
+## Merge without a history
 
-## Best Practices
+Other combinations of the clauses cover tables that keep only the latest state:
 
-- Remember that `TARGET` is the master table and `SOURCE` is the incoming table or query.
-- Keep end_date NULL for current rows (makes queries faster).
-- Wrap `MERGE` and `INSERT` statements in a transaction when needed.
-- Use a primary key or a surrogate key for uniqueness.
-- Test with RETURNING first.
+| Goal | Clauses |
+| --- | --- |
+| Update the rows that exist and insert the others (upsert) | `WHEN MATCHED THEN UPDATE` and `WHEN NOT MATCHED THEN INSERT` |
+| Make the table equal to the source | The same two, and `WHEN NOT MATCHED BY SOURCE THEN DELETE` |
+| Only add new rows | `WHEN NOT MATCHED THEN INSERT` |
+
+<a id="best-practices"></a>
+
+## Check a MERGE before you keep it
+
+- Run the statement between `BEGIN` and `ROLLBACK` with `RETURNING merge_action, *` to see which rows it would change.
+- Each row of the target may match one row of the source at most. Otherwise the statement fails with `MERGE INTO command cannot affect the same target row more than once`. If the source can hold several changes of one row, keep the last one with `SELECT DISTINCT ON`.
+
+## See also
+
+- [`MERGE INTO`](../../sql/statements/merge_into/index.md)
+- [`CREATE JOB`](../../sql/statements/create_job/index.md)

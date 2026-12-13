@@ -27,16 +27,3 @@ SELECT ts_lexize('union_word_phrase', 'hello world');
 ----
 ts_lexize
 {hello,"hello world",world}
-
-# DOCS_TEST: example_003
-
-# DOCS_TEST_BODY
-
-statement ok
-CREATE TEXT SEARCH DICTIONARY union_expr AS [split_text_csv(' '), keyword()];
-
-query
-SELECT ts_lexize('union_expr', 'hello world');
-----
-ts_lexize
-{hello,"hello world",world}

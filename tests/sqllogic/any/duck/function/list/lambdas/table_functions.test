@@ -8,6 +8,7 @@ skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+onlyif duckdb
 statement ok
 SET lambda_syntax='DISABLE_SINGLE_ARROW'
 

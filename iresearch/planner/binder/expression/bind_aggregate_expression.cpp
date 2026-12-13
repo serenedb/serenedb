@@ -16,6 +16,9 @@
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/query_node/bound_select_node.hpp"
 #include "iresearch/main/settings.hpp"
+#include "iresearch/common/sql_identifier.hpp"
+
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
@@ -267,16 +270,10 @@ BindResult BaseSelectBinder::BindAggregate(FunctionExpression &aggr, AggregateFu
 	for (idx_t arg_idx = 0; arg_idx < aggr.GetArgumentsMutable().size(); arg_idx++) {
 		auto &arg = aggr.GetArgumentsMutable()[arg_idx];
 		auto bound_arg = std::move(bound_arguments[arg_idx]);
-		// legacy function calls cannot have named arguments, so we ignore the names of the arguments during binding
-		// and pass them all positionally, aliasing them by their name (see BindFunction for the rationale)
 		if (!arg.GetName().empty()) {
 			bound_arg->SetAlias(arg.GetName());
 		}
-		if (aggr.IsLegacyFunctionCall()) {
-			arguments.emplace_back(string(), std::move(bound_arg));
-		} else {
-			arguments.emplace_back(arg.GetName(), std::move(bound_arg));
-		}
+		arguments.emplace_back(arg.GetName(), std::move(bound_arg));
 	}
 
 	// Bind any sort columns, unless the aggregate is order-insensitive
@@ -325,7 +322,8 @@ BindResult BaseSelectBinder::BindAggregate(FunctionExpression &aggr, AggregateFu
 	// If the function cannot be used as an aggregate, but can be used as a window function, throw a specific error
 	// message
 	if (!aggregate->Function().CanAggregate() && aggregate->Function().CanWindow()) {
-		auto msg = StringUtil::Format("Function %s can only be used as a window function", func.name);
+		auto msg = absl::StrCat("Function ", SQLQuotedIdentifier::ToString(func.name),
+		                        " can only be used as a window function");
 		error = BinderException(msg);
 		error.AddQueryLocation(aggr);
 		error.Throw();

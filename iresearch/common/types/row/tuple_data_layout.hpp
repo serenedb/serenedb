@@ -124,6 +124,11 @@ public:
 	inline const vector<idx_t> &GetAggregateDestructorIndices() const {
 		return aggr_destructor_idxs;
 	}
+	inline void ClearDestructorStates(const data_ptr_t row) const {
+		for (const auto aggr_idx : aggr_destructor_idxs) {
+			memset(row + offsets[ColumnCount() + aggr_idx], 0, aggregates[aggr_idx].payload_size);
+		}
+	}
 	//! Returns whether none of the columns have NULLs
 	inline bool CannotHaveNull() const {
 		return validity_type == TupleDataValidityType::CANNOT_HAVE_NULL_VALUES;

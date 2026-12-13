@@ -2,6 +2,8 @@
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/common/types/blob.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 namespace {
@@ -51,15 +53,14 @@ const JSONNode *JsonDeserializer::GetNextValue() {
 	if (parent_val.val->type == JSONValueType::OBJECT) {
 		val = parent_val.val->Get(current_tag);
 		if (!val) {
-			auto msg = StringUtil::Format("Expected but did not find property '%s' in json object: '%s'", current_tag,
-			                              JSONCommon::ValToString(*parent_val.val));
-			throw ParserException(msg);
+			throw ParserException(absl::StrCat("Expected but did not find property '", current_tag,
+			                                   "' in json object: '", JSONCommon::ValToString(*parent_val.val), "'"));
 		}
 	} else if (parent_val.val->type == JSONValueType::ARRAY) {
 		if (parent_val.remaining_elements == 0) {
-			auto msg = StringUtil::Format("Expected but did not find another value after exhausting json array: '%s'",
-			                              JSONCommon::ValToString(*parent_val.val));
-			throw ParserException(msg);
+			throw ParserException(
+			    absl::StrCat("Expected but did not find another value after exhausting json array: '",
+			                 JSONCommon::ValToString(*parent_val.val), "'"));
 		}
 		val = parent_val.next_element;
 		parent_val.next_element = val->Next();
@@ -75,12 +76,10 @@ void JsonDeserializer::ThrowTypeError(const JSONNode *val, const char *expected)
 	auto actual = JSONTypeDescription(*val);
 	auto &parent = Current();
 	if (parent.val->type == JSONValueType::OBJECT) {
-		auto msg =
-		    StringUtil::Format("property '%s' expected type '%s', but got type: '%s'", current_tag, expected, actual);
-		throw ParserException(msg);
+		throw ParserException(absl::StrCat("property '", current_tag, "' expected type '", expected,
+		                                   "', but got type: '", actual, "'"));
 	} else if (parent.val->type == JSONValueType::ARRAY) {
-		auto msg = StringUtil::Format("Sequence expect child of type '%s', but got type: %s", expected, actual);
-		throw ParserException(msg);
+		throw ParserException(absl::StrCat("Sequence expect child of type '", expected, "', but got type: ", actual));
 	} else {
 		// unreachable?
 		throw InternalException("cannot get nested value from non object or array-type");
@@ -226,7 +225,7 @@ double JsonDeserializer::ReadDouble() {
 		double res;
 		string_t input(val->str, val->size);
 		if (!TryCast::Operation<string_t, double>(input, res)) {
-			throw InvalidInputException("Expected a floating point number, but got the string %s", input.GetString());
+			throw InvalidInputException("Expected a floating point number, but got the string %s", input.AsView());
 		}
 		return res;
 	}

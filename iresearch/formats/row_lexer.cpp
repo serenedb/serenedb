@@ -5,10 +5,13 @@
 #include "iresearch/formats/csv_simd.hpp"
 #include "iresearch/formats/row_run.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
 #include <atomic>
 #include <bit>
 #include <cstring>
+#include <span>
 
 namespace duckdb {
 
@@ -350,9 +353,10 @@ void RowFields::Rebase(uint32_t delta) {
 
 const RowAnomaly *RowFields::Anomaly(idx_t row) const {
 	const idx_t target = row + base;
-	auto entry = std::lower_bound(anomalies.begin() + NumericCast<int64_t>(anomaly_head), anomalies.end(), target,
-	                              [](const RowAnomaly &anomaly, idx_t value) { return anomaly.row < value; });
-	return entry != anomalies.end() && entry->row == target ? &*entry : nullptr;
+	const auto pending = std::span {anomalies}.subspan(anomaly_head);
+	const auto entry = absl::c_lower_bound(pending, target,
+	                                       [](const RowAnomaly &anomaly, idx_t value) { return anomaly.row < value; });
+	return entry != pending.end() && entry->row == target ? &*entry : nullptr;
 }
 
 RowLexer::RowLexer(const RowDialect &dialect_p, idx_t columns_p, idx_t max_line_size_p, bool error_mode,

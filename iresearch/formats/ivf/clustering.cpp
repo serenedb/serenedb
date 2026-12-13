@@ -328,7 +328,7 @@ void AssignNearestGrouped(VectorMetric metric, std::span<const float> centroids,
   SDB_ASSERT(perm.empty() || perm.size() == n);
   SDB_ASSERT(gathered.empty() || gathered.size() == n);
   if (n == 0 || k == 0) {
-    std::fill(ids.begin(), ids.end(), 0);
+    absl::c_fill(ids, 0);
     return;
   }
   std::vector<uint32_t> assign;

@@ -18,7 +18,7 @@ unique_ptr<LogicalOperator> FilterPushdown::PushdownUnnest(unique_ptr<LogicalOpe
 	vector<unique_ptr<Expression>> remain_expressions;
 	for (auto &filter : filters) {
 		auto &f = *filter;
-		auto can_push = true;
+		auto can_push = !f.filter->IsVolatile();
 		for (auto &binding : f.bindings) {
 			if (binding == unnest.unnest_index) {
 				can_push = false;

@@ -73,7 +73,7 @@ unique_ptr<LogicalOperator> FilterPushdown::PushdownAggregate(unique_ptr<Logical
 		}
 		const bool throwing_group =
 		    ReferencesExpression(aggr, *f.filter, [](const Expression &group_expr) { return group_expr.CanThrow(); });
-		if (ReferencesVolatileExpression(aggr, *f.filter) ||
+		if (f.filter->IsVolatile() || ReferencesVolatileExpression(aggr, *f.filter) ||
 		    (throwing_group && projection_mode != ProjectionMode::REWRITE_COMPUTED_EXPRESSIONS)) {
 			// Keep volatile evaluation counts and the rows seen by throwing group expressions unchanged.
 			continue;

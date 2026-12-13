@@ -306,8 +306,9 @@ LockedOwner LockOwner(const std::string& directory) {
 void WriteOwner(LockedOwner& owner, std::string content) {
   const auto file = StorageFileSystem().OpenFile(
     owner.path, duckdb::FileFlags::FILE_FLAGS_WRITE |
-                  duckdb::FileFlags::FILE_FLAGS_FILE_CREATE_NEW);
+                  duckdb::FileFlags::FILE_FLAGS_FILE_CREATE);
   file->Write(duckdb::QueryContext{}, content.data(), content.size(), 0);
+  file->Truncate(static_cast<int64_t>(content.size()));
   file->Sync();
   owner.content = std::move(content);
 }

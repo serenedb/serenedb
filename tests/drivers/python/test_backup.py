@@ -24,6 +24,7 @@ WORKERS = 4
 WARMUP_SECONDS = 2.0
 TAIL_SECONDS = 1.0
 SEARCH_ID_STRIDE = 1_000_000
+PLANNED_CRASH_EXIT = 75
 
 
 def _have_binary() -> bool:
@@ -558,6 +559,99 @@ def test_backup_without_its_snapshot_refuses_to_boot(tmp_path: Path) -> None:
         restored.stop()
 
 
+@pytest.mark.parametrize("backed_up", ["another server", "the same server"])
+def test_a_restore_refuses_the_wal_directory_of_a_server(tmp_path: Path,
+                                                          backed_up: str) -> None:
+    server = Serened(SERENED_BIN, datadir_root=str(tmp_path),
+                     log_path=str(tmp_path / "server.log"))
+    other = None
+    copied = None
+    try:
+        server.start()
+        with _connect(server) as conn:
+            conn.execute("CREATE TABLE kept (x INT)")
+            conn.execute("INSERT INTO kept VALUES (1)")
+        source = server
+        if backed_up == "another server":
+            other = Serened(SERENED_BIN, datadir_root=str(tmp_path),
+                            log_path=str(tmp_path / "other.log"))
+            other.start()
+            source = other
+        copy = tmp_path / "copy"
+        with _connect(source) as backup:
+            backup.execute("SELECT pg_backup_start('wal')")
+            _copy_tree(Path(source.datadir), copy, random.Random(0))
+            (label,) = backup.execute("SELECT labelfile FROM pg_backup_stop()").fetchone()
+        (copy / "backup_label").write_text(label)
+        with _connect(server) as conn:
+            conn.execute("INSERT INTO kept VALUES (2)")
+        server.graceful_stop()
+
+        wal = Path(server.datadir) / "wal"
+        before = {path.name: path.read_bytes() for path in wal.iterdir()}
+        copied = Serened(SERENED_BIN, datadir=str(copy),
+                         extra_args=[f"--wal_directory={wal}"],
+                         log_path=str(tmp_path / "copy.log"))
+        with pytest.raises(RuntimeError, match="holds the WAL of the server"):
+            copied.start()
+        assert {path.name: path.read_bytes() for path in wal.iterdir()} == before
+        assert (copy / "backup_label").is_file()
+
+        server.start()
+        with _connect(server) as conn:
+            assert conn.execute("SELECT count(*) FROM kept").fetchone() == (2,)
+    finally:
+        server.stop()
+        if other is not None:
+            other.stop()
+        if copied is not None:
+            copied.stop()
+
+
+@pytest.mark.faults
+def test_a_restore_into_an_empty_wal_directory_resumes_after_a_crash(
+        tmp_path: Path) -> None:
+    source = Serened(SERENED_BIN, datadir_root=str(tmp_path),
+                     log_path=str(tmp_path / "source.log"))
+    crashed = None
+    restored = None
+    try:
+        source.start()
+        with _connect(source) as conn:
+            conn.execute("CREATE TABLE kept (x INT)")
+            conn.execute("INSERT INTO kept VALUES (1)")
+        copy = tmp_path / "copy"
+        with _connect(source) as backup:
+            backup.execute("SELECT pg_backup_start('resumed')")
+            _copy_tree(Path(source.datadir), copy, random.Random(0))
+            (label,) = backup.execute("SELECT labelfile FROM pg_backup_stop()").fetchone()
+        source.stop()
+
+        (copy / "backup_label").write_text(label)
+        wal = tmp_path / "restored_wal"
+        crashed = Serened(SERENED_BIN, datadir=str(copy),
+                          extra_args=[f"--wal_directory={wal}"],
+                          log_path=str(tmp_path / "crashed.log"),
+                          env={**os.environ,
+                               "SDB_FAULTS": "crash_in_restore_after_log"})
+        with pytest.raises(RuntimeError, match=f"exited {PLANNED_CRASH_EXIT} "):
+            crashed.start()
+        assert (copy / "backup_label").is_file()
+
+        restored = Serened(SERENED_BIN, datadir=str(copy),
+                           extra_args=[f"--wal_directory={wal}"],
+                           log_path=str(tmp_path / "restored.log"))
+        restored.start()
+        with _connect(restored) as conn:
+            assert conn.execute("SELECT count(*) FROM kept").fetchone() == (1,)
+        assert len((wal / "OWNER").read_bytes()) == 32
+    finally:
+        source.stop()
+        for started in (crashed, restored):
+            if started is not None:
+                started.stop()
+
+
 def _failed_checkpoint_state(server: Serened) -> tuple[Counter, Counter, int]:
     with _connect(server, "fc") as conn:
         table = Counter(dict(conn.execute("SELECT b, count(*) FROM t GROUP BY b").fetchall()))
@@ -704,6 +798,106 @@ def test_backup_keeps_a_table_dropped_during_the_backup(tmp_path: Path) -> None:
             assert conn.execute(
                 "SELECT count(*) FROM information_schema.tables "
                 "WHERE table_name = 'reused'").fetchone() == (0,)
+    finally:
+        source.stop()
+        if restored is not None:
+            restored.stop()
+
+
+def test_a_restored_sequence_hands_out_no_value_twice(tmp_path: Path) -> None:
+    source = Serened(SERENED_BIN, datadir_root=str(tmp_path),
+                     log_path=str(tmp_path / "source.log"))
+    restored = None
+    try:
+        source.start()
+        with _connect(source) as conn:
+            conn.execute("CREATE SEQUENCE handed")
+            issued = [conn.execute("SELECT nextval('handed')").fetchone()[0]
+                      for _ in range(2)]
+
+        copy = tmp_path / "copy"
+        with _connect(source) as backup:
+            backup.execute("SELECT pg_backup_start('sequence')")
+            _copy_tree(Path(source.datadir), copy, random.Random(0))
+            (label,) = backup.execute("SELECT labelfile FROM pg_backup_stop()").fetchone()
+        source.stop()
+
+        (copy / "backup_label").write_text(label)
+        restored = Serened(SERENED_BIN, datadir=str(copy),
+                           log_path=str(tmp_path / "restored.log"))
+        restored.start()
+        with _connect(restored) as conn:
+            assert conn.execute("SELECT nextval('handed')").fetchone()[0] > max(issued)
+    finally:
+        source.stop()
+        if restored is not None:
+            restored.stop()
+
+
+STORAGE_COMMIT_FAULT = "pause_storage_commit_before_publish"
+
+
+def _wait_parked(conn: psycopg.Connection, point: str) -> None:
+    deadline = time.monotonic() + 30
+    while True:
+        try:
+            conn.execute(f"SET sdb_faults = '-{point}:parked'")
+            return
+        except psycopg.Error:
+            assert time.monotonic() < deadline, f"nothing parked at {point}"
+            time.sleep(0.05)
+
+
+def _segments(server: Serened) -> tuple[int, int, int]:
+    with _connect(server) as conn:
+        return conn.execute(
+            "SELECT count(DISTINCT rowid >> 32), count(*), sum(x) FROM t").fetchone()
+
+
+@pytest.mark.faults
+def test_backup_waits_for_a_compaction_it_finds_unpublished(tmp_path: Path) -> None:
+    point = STORAGE_COMMIT_FAULT
+    source = Serened(SERENED_BIN, datadir_root=str(tmp_path),
+                     log_path=str(tmp_path / "source.log"))
+    restored = None
+    try:
+        source.start()
+        with _connect(source) as conn:
+            conn.execute("CREATE TABLE t (x BIGINT) WITH (compaction_interval = 0)")
+            for part in range(4):
+                conn.execute(f"INSERT INTO t SELECT i FROM range({part * 250}, "
+                             f"{(part + 1) * 250}) r(i)")
+                conn.execute("VACUUM (FLUSH_TABLE) t")
+        assert _segments(source) == (4, 1000, 499500)
+
+        copy = tmp_path / "copy"
+        with _connect(source) as control, _connect(source) as compactor, \
+                _connect(source) as backup:
+            control.execute(f"SET sdb_faults = '{point}'")
+            compaction = threading.Thread(
+                target=compactor.execute, args=("VACUUM (COMPACT_TABLE) t",))
+            compaction.start()
+            _wait_parked(control, point)
+            start = threading.Thread(
+                target=backup.execute, args=("SELECT pg_backup_start('compaction')",))
+            start.start()
+            start.join(timeout=2)
+            waited = start.is_alive()
+            control.execute(f"SET sdb_faults = '{point}:release'")
+            start.join()
+            compaction.join()
+            assert waited, "pg_backup_start did not wait for the compaction's commit"
+            _copy_tree(Path(source.datadir), copy, random.Random(0))
+            (label,) = backup.execute("SELECT labelfile FROM pg_backup_stop()").fetchone()
+        source.restart()
+        assert _segments(source) == (1, 1000, 499500)
+        source.stop()
+
+        (copy / "backup_label").write_text(label)
+        restored = Serened(SERENED_BIN, datadir=str(copy),
+                           log_path=str(tmp_path / "restored.log"))
+        restored.start()
+        assert _segments(restored) == (1, 1000, 499500)
     finally:
         source.stop()
         if restored is not None:

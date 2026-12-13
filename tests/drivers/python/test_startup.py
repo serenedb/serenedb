@@ -23,6 +23,7 @@ SERENED_BIN = os.environ.get(
     "SDB_DRV_SERENED_BIN",
     str(Path(__file__).resolve().parents[3] / "build" / "bin" / "serened"),
 )
+PLANNED_CRASH_EXIT = 75
 
 pytestmark = pytest.mark.skipif(
     not (Path(SERENED_BIN).is_file() and os.access(SERENED_BIN, os.X_OK)),
@@ -165,6 +166,70 @@ def test_terminate_while_starting(tmp_path: Path) -> None:
     assert server.proc.wait(timeout=60) == 0, server.output()
     assert "SIGTERM received" not in server.output(), server.output()
     assert "SereneDB is shut down" in server.output(), server.output()
+
+
+@pytest.mark.faults
+@pytest.mark.parametrize(("fault", "taken"), [
+    ("crash_before_catalog_commit", True),
+    ("crash_before_log_truncate", False),
+])
+def test_a_first_start_that_crashed_starts_again(tmp_path: Path, fault: str,
+                                                 taken: bool) -> None:
+    datadir = tmp_path / "data"
+    crashed = _Server(datadir, env={"SDB_FAULTS": fault})
+    try:
+        assert crashed.proc.wait(timeout=60) == PLANNED_CRASH_EXIT, (
+            crashed.output())
+    finally:
+        crashed.stop()
+
+    wal = datadir / "wal"
+    wal_id = (wal / "OWNER").read_bytes()[-16:]
+    other = tmp_path / "other"
+    _run_until_ready(other)
+    refused = _Server(other, args=(f"--wal_directory={wal}",))
+    try:
+        assert refused.proc.wait(timeout=60) != 0, refused.output()
+        assert (f"the WAL directory '{wal}' belongs to the server "
+                in refused.output()), refused.output()
+    finally:
+        refused.stop()
+
+    started = _Server(datadir)
+    try:
+        assert started.wait_ready(), started.output()
+        with psycopg.connect(host="127.0.0.1", port=started.port,
+                             user="postgres", dbname="postgres",
+                             autocommit=True) as conn:
+            conn.execute("CREATE TABLE t (a INT)")
+            conn.execute("INSERT INTO t VALUES (1)")
+    finally:
+        started.stop()
+    assert ("whose first start wrote no snapshot"
+            in started.output()) == taken, started.output()
+    assert (wal / "OWNER").read_bytes()[16:] == wal_id
+
+    again = _Server(datadir)
+    try:
+        assert again.wait_ready(), again.output()
+        with psycopg.connect(host="127.0.0.1", port=again.port,
+                             user="postgres", dbname="postgres") as conn:
+            assert conn.execute("SELECT count(*) FROM t").fetchone() == (1,)
+    finally:
+        again.stop()
+
+
+def test_a_damaged_wal_owner_is_refused_untouched(tmp_path: Path) -> None:
+    owner = tmp_path / "data" / "wal" / "OWNER"
+    owner.parent.mkdir(parents=True)
+    owner.write_bytes(bytes(range(48)))
+    server = _Server(tmp_path / "data")
+    try:
+        assert server.proc.wait(timeout=60) != 0, server.output()
+        assert f"'{owner}' is damaged" in server.output(), server.output()
+    finally:
+        server.stop()
+    assert owner.read_bytes() == bytes(range(48))
 
 
 def test_second_instance_on_the_same_datadir(tmp_path: Path) -> None:

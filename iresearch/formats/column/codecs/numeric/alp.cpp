@@ -1126,8 +1126,7 @@ void AlpFilter(const ColumnSegment& segment, ColumnScanState& state,
       offset_in_vector = 0;
     }
   }
-  if (verdict == duckdb::FilterPropagateResult::FILTER_ALWAYS_FALSE ||
-      verdict == duckdb::FilterPropagateResult::FILTER_FALSE_OR_NULL) {
+  if (ZoneDead(verdict)) {
     alp::SkipValues(scan_state, vector_count);
     sel_count = 0;
     return;

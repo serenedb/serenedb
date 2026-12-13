@@ -984,7 +984,8 @@ duckdb::idx_t ColumnReader::CountFilter(ScanState& s, uint64_t anchor,
         (seg.function.validity ==
            codecs::CompressionValidity::NoValidityRequired ||
          ValiditySpanAllValid(s, anchor, rows))) {
-      total += seg.function.count(seg, s.st, rows, filter_state);
+      ResetAllValid(scratch, STANDARD_VECTOR_SIZE);
+      total += seg.function.count(seg, s.st, rows, scratch, filter_state);
       Advance(s, rows);
       SkipValidity(s, rows);
       anchor += rows;

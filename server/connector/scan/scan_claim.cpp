@@ -661,7 +661,7 @@ bool MultiColumnDead(duckdb::ClientContext& context, RowGroupChecks& checks,
         }
       }
     }
-    if (irs::ZoneDead(duckdb::ExpressionFilter::CheckExpressionStatistics(
+    if (duckdb::ZoneDead(duckdb::ExpressionFilter::CheckExpressionStatistics(
           context, *check.filter->expr,
           duckdb::array_ptr<const duckdb::BaseStatistics>(
             check.stats.data(), check.stats.size())))) {
@@ -674,7 +674,7 @@ bool MultiColumnDead(duckdb::ClientContext& context, RowGroupChecks& checks,
 bool RowGroupDead(RowGroupCheck& check, uint64_t begin, uint64_t end) {
   for (auto row = begin; row < end; row = check.window.end) {
     check.window = check.reader->Locate(row, check.window);
-    if (!irs::ZoneDead(check.filter->CheckStatistics(
+    if (!duckdb::ZoneDead(check.filter->CheckStatistics(
           check.reader->DataBlocks()[check.window.block].statistics,
           *check.state))) {
       return false;

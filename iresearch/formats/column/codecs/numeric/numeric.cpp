@@ -799,13 +799,13 @@ inline constexpr uint32_t kEntryBatch = 512;
 
 static_assert(STANDARD_VECTOR_SIZE / kWalkedRunRows <= kEntryBatch);
 
-template<typename T, size_t N = kEntryBatch>
+template<typename T>
 struct EntryBatch {
   explicit EntryBatch(const duckdb::LogicalType& type)
     : vector{type, reinterpret_cast<duckdb::data_ptr_t>(values),
              std::size(values)} {}
 
-  T values[N];
+  T values[kEntryBatch];
   duckdb::Vector vector;
 };
 
@@ -842,23 +842,12 @@ struct ScanState final : SegmentScanState {
     return *batch;
   }
 
-  EntryBatch<typename R::Value, STANDARD_VECTOR_SIZE>& Window(
-    const duckdb::LogicalType& type) {
-    if (!window) [[unlikely]] {
-      window =
-        std::make_unique<EntryBatch<typename R::Value, STANDARD_VECTOR_SIZE>>(
-          type);
-    }
-    return *window;
-  }
-
   duckdb::BufferHandle handle;
   R frames;
   duckdb::unique_ptr<duckdb::BaseStatistics> filter_stats;
   RangeVerdict<typename R::Value> frame_verdict;
   RangeVerdict<typename R::Value> value_verdict;
   std::unique_ptr<EntryBatch<typename R::Value>> batch;
-  std::unique_ptr<EntryBatch<typename R::Value, STANDARD_VECTOR_SIZE>> window;
   [[no_unique_address]] typename R::Matches matches;
 };
 
@@ -1226,20 +1215,19 @@ void Filter(const ColumnSegment& segment, ColumnScanState& state,
 }
 
 template<typename R>
-idx_t CountFrame(ScanState<R>& scan, uint32_t f,
-                 const duckdb::LogicalType& type,
+idx_t CountFrame(ScanState<R>& scan, uint32_t f, duckdb::Vector& values,
                  duckdb::TableFilterState& filter_state) {
   auto& frames = scan.frames;
-  auto& window = scan.Window(type);
+  auto* data = duckdb::FlatVector::GetDataMutable<typename R::Value>(values);
   const auto runs = frames.LoadLengths(f);
   uint64_t mask[STANDARD_VECTOR_SIZE / 64];
   CountedRows rows;
   for (uint32_t first = 0; first < runs; first += STANDARD_VECTOR_SIZE) {
     const auto n = std::min<uint32_t>(runs - first, STANDARD_VECTOR_SIZE);
     const auto padded = (n + 63) / 64 * 64;
-    frames.RunValues(first, n, window.values);
-    std::fill(window.values + n, window.values + padded, window.values[0]);
-    FilterBits(window.vector, padded, mask, filter_state);
+    frames.RunValues(first, n, data);
+    std::fill(data + n, data + padded, data[0]);
+    FilterBits(values, padded, mask, filter_state);
     frames.CountRows(first, n, mask, rows);
   }
   frames.CheckRows(rows);
@@ -1247,37 +1235,35 @@ idx_t CountFrame(ScanState<R>& scan, uint32_t f,
 }
 
 template<typename R>
-constexpr bool kCountsRuns = requires(R& frames) { frames.LoadLengths(0); };
-
-template<typename R>
 idx_t CountRange(ScanState<R>& scan, uint64_t start, uint64_t end,
-                 const duckdb::LogicalType& type,
+                 duckdb::Vector& values,
                  duckdb::TableFilterState& filter_state) {
-  if constexpr (kCountsRuns<R>) {
+  if constexpr (R::kCountsRuns) {
     const auto f = scan.frames.FrameOf(start);
     if (start == scan.frames.FirstRow(f) && end == scan.frames.EndRow(f)) {
-      return CountFrame(scan, f, type, filter_state);
+      return CountFrame(scan, f, values, filter_state);
     }
   }
-  auto& window = scan.Window(type);
+  auto* data = duckdb::FlatVector::GetDataMutable<typename R::Value>(values);
   idx_t kept = 0;
   for (; start < end; start += STANDARD_VECTOR_SIZE) {
     const auto n = std::min<uint64_t>(end - start, STANDARD_VECTOR_SIZE);
-    scan.frames.Read(start, n, window.values);
-    kept += CountPassing(window.vector, n, filter_state);
+    scan.frames.Read(start, n, data);
+    kept += CountPassing(values, n, filter_state);
   }
   return kept;
 }
 
 template<typename R>
 idx_t Count(const ColumnSegment& segment, ColumnScanState& state,
-            idx_t row_count, duckdb::TableFilterState& filter_state) {
+            idx_t row_count, duckdb::Vector& values,
+            duckdb::TableFilterState& filter_state) {
   auto& scan = FilterScan<R>(state);
   const uint64_t end = state.GetPositionInSegment() + row_count;
   idx_t total = 0;
   for (uint64_t start = state.GetPositionInSegment(); start < end;) {
     auto stop = std::min<uint64_t>(end, start + STANDARD_VECTOR_SIZE);
-    if constexpr (kCountsRuns<R>) {
+    if constexpr (R::kCountsRuns) {
       stop = std::min(end, scan.frames.EndRow(scan.frames.FrameOf(start)));
     }
     const auto verdict =
@@ -1285,8 +1271,7 @@ idx_t Count(const ColumnSegment& segment, ColumnScanState& state,
     if (verdict == duckdb::FilterPropagateResult::FILTER_ALWAYS_TRUE) {
       total += stop - start;
     } else if (!ZoneDead(verdict)) {
-      total +=
-        CountRange(scan, start, stop, segment.stats.GetType(), filter_state);
+      total += CountRange(scan, start, stop, values, filter_state);
     }
     start = stop;
   }
@@ -1498,6 +1483,7 @@ class WideReader {
 
   static constexpr bool kHasRuns = R::kHasRuns;
   static constexpr bool kFiltersRuns = R::kHasRuns;
+  static constexpr bool kCountsRuns = false;
   static constexpr bool kFiltersEntries = false;
 
   WideReader(duckdb::const_data_ptr_t base, const ColumnSegment& segment)
@@ -1708,6 +1694,7 @@ class WideDictionaryReader {
 
   static constexpr bool kHasRuns = false;
   static constexpr bool kFiltersRuns = false;
+  static constexpr bool kCountsRuns = false;
   static constexpr bool kFiltersEntries = false;
 
   WideDictionaryReader(duckdb::const_data_ptr_t base,

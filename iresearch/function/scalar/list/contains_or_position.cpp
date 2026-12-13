@@ -61,8 +61,7 @@ static bool ListSearchNeverMatches(optional_ptr<const BaseStatistics> list_stats
 		return false;
 	}
 	auto zonemap = StatisticsPropagator::PropagateComparison(child, *needle_stats, ExpressionType::COMPARE_EQUAL);
-	return zonemap == FilterPropagateResult::FILTER_ALWAYS_FALSE ||
-	       zonemap == FilterPropagateResult::FILTER_FALSE_OR_NULL;
+	return ZoneDead(zonemap);
 }
 
 static FilterPropagateResult ListContainsFilterPrune(const FunctionStatisticsPruneInput &input) {

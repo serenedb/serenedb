@@ -20,7 +20,6 @@
 
 #pragma once
 
-#include <iresearch/common/enums/filter_propagate_result.hpp>
 #include <iresearch/common/types.hpp>
 #include <iresearch/common/types/selection_vector.hpp>
 #include <iresearch/common/types/vector.hpp>
@@ -28,10 +27,7 @@
 
 namespace irs {
 
-inline bool ZoneDead(duckdb::FilterPropagateResult verdict) noexcept {
-  return verdict == duckdb::FilterPropagateResult::FILTER_ALWAYS_FALSE ||
-         verdict == duckdb::FilterPropagateResult::FILTER_FALSE_OR_NULL;
-}
+bool MasksValues(const duckdb::TableFilterState& state) noexcept;
 
 duckdb::idx_t FilterSelection(duckdb::SelectionVector& sel,
                               duckdb::Vector& vector,

@@ -518,6 +518,24 @@ class ColumnReader {
   bool _frame_point_reads = false;
 };
 
+class RowGroupEnds {
+ public:
+  uint64_t Of(const ColumnReader* column, uint64_t row) noexcept {
+    if (row < _begin || row >= _end) {
+      _end = column != nullptr ? column->RowGroupEnd(row)
+                               : std::numeric_limits<uint64_t>::max();
+      _begin = row;
+    }
+    return _end;
+  }
+
+  void Reset() noexcept { _end = 0; }
+
+ private:
+  uint64_t _begin = 0;
+  uint64_t _end = 0;
+};
+
 inline duckdb::Vector& ResetScratch(
   std::unique_ptr<ColumnReader::VectorScratch>& slot, const auto& type,
   duckdb::idx_t capacity = STANDARD_VECTOR_SIZE) {

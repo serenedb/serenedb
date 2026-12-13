@@ -1704,8 +1704,7 @@ bool ParquetReader::DynamicFiltersExclude(ParquetReaderScanState &state) {
 			continue;
 		}
 		auto prune_result = CheckRowGroupStatistics(state, state.GetColumnReader(col_idx), *scan_filter);
-		if (prune_result == FilterPropagateResult::FILTER_ALWAYS_FALSE ||
-		    prune_result == FilterPropagateResult::FILTER_FALSE_OR_NULL) {
+		if (ZoneDead(prune_result)) {
 			return true;
 		}
 	}
@@ -1764,8 +1763,7 @@ void ParquetReader::PrepareRowGroupBuffer(ClientContext &context, ParquetReaderS
 				}
 			}
 
-			if (prune_result == FilterPropagateResult::FILTER_ALWAYS_FALSE ||
-			    prune_result == FilterPropagateResult::FILTER_FALSE_OR_NULL) {
+			if (ZoneDead(prune_result)) {
 				// this effectively will skip this chunk - count the skipped rows towards the progress
 				rows_read += row_group_num_rows - state.offset_in_group;
 				state.offset_in_group = group.num_rows;

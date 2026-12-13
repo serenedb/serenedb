@@ -210,15 +210,14 @@ class RowRuns final : public irs::detail::TableFilter {
            ((doc - irs::doc_limits::min()) / _run + 1) * _run;
   }
 
-  uint64_t CountAndClear(irs::doc_id_t base, uint64_t* mask,
-                         uint32_t words) final {
+  uint64_t Count(irs::doc_id_t base, uint64_t* mask, uint32_t words) final {
     const uint64_t kept = NarrowRows(base, mask, mask, words);
     std::memset(mask, 0, words * sizeof(uint64_t));
     return kept;
   }
 
-  uint32_t CountRun(irs::doc_id_t first, uint32_t n) final {
-    uint32_t kept = 0;
+  uint64_t Count(irs::doc_id_t first, uint32_t n) final {
+    uint64_t kept = 0;
     for (uint32_t i = 0; i != n; ++i) {
       kept += See(first + i);
     }

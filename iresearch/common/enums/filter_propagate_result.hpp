@@ -20,4 +20,9 @@ enum class FilterPropagateResult : uint8_t {
 	FILTER_FALSE_OR_NULL = 4
 };
 
+inline bool ZoneDead(FilterPropagateResult result) noexcept {
+	return result == FilterPropagateResult::FILTER_ALWAYS_FALSE ||
+	       result == FilterPropagateResult::FILTER_FALSE_OR_NULL;
+}
+
 } // namespace duckdb

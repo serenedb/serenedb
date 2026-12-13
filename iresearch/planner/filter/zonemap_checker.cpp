@@ -360,8 +360,7 @@ private:
 template <bool IS_AND>
 static FilterPropagateResult CombineConjunction(FilterPropagateResult result, FilterPropagateResult child_result) {
 	if (IS_AND) {
-		if (child_result == FilterPropagateResult::FILTER_ALWAYS_FALSE ||
-		    child_result == FilterPropagateResult::FILTER_FALSE_OR_NULL) {
+		if (ZoneDead(child_result)) {
 			return child_result;
 		}
 		if (result == FilterPropagateResult::FILTER_ALWAYS_TRUE &&
@@ -385,8 +384,7 @@ static FilterPropagateResult CombineConjunction(FilterPropagateResult result, Fi
 template <bool IS_AND>
 static bool IsTerminal(FilterPropagateResult result) {
 	if (IS_AND) {
-		return result == FilterPropagateResult::FILTER_ALWAYS_FALSE ||
-		       result == FilterPropagateResult::FILTER_FALSE_OR_NULL;
+		return ZoneDead(result);
 	}
 	return result == FilterPropagateResult::NO_PRUNING_POSSIBLE || result == FilterPropagateResult::FILTER_ALWAYS_TRUE;
 }

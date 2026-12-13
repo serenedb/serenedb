@@ -35,15 +35,14 @@ using duckdb::idx_t;
 
 bool PassMask(duckdb::Vector& values, idx_t count, uint64_t* mask,
               duckdb::TableFilterState& filter_state) {
-  auto* executor =
-    filter_state.Cast<duckdb::ExpressionFilterState>().fast_executor.get();
-  if (!executor || !executor->FiltersMasks() ||
+  if (!MasksValues(filter_state) ||
       values.GetVectorType() != duckdb::VectorType::FLAT_VECTOR) {
     return false;
   }
   const auto words = (count + 63) / 64;
   std::fill_n(mask, words, ~uint64_t{0});
-  executor->FilterMask(values, count, mask);
+  filter_state.Cast<duckdb::ExpressionFilterState>().fast_executor->FilterMask(
+    values, count, mask);
   mask[words - 1] &= TailMask(count);
   return true;
 }
@@ -124,6 +123,12 @@ idx_t ExecuteExpressionFilterSelection(duckdb::SelectionVector& sel,
 }
 
 }  // namespace
+
+bool MasksValues(const duckdb::TableFilterState& state) noexcept {
+  const auto& executor =
+    state.Cast<duckdb::ExpressionFilterState>().fast_executor;
+  return executor && executor->FiltersMasks();
+}
 
 idx_t FilterSelection(duckdb::SelectionVector& sel, duckdb::Vector& vector,
                       duckdb::TableFilterState& filter_state, idx_t scan_count,

@@ -60,6 +60,7 @@ class FrameReader {
 
   static constexpr bool kHasRuns = false;
   static constexpr bool kFiltersRuns = false;
+  static constexpr bool kCountsRuns = false;
   static constexpr bool kFiltersEntries = false;
   static constexpr bool kPacks = true;
 

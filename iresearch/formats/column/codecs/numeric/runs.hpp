@@ -425,6 +425,7 @@ class RunsReader final : public FrameReader<T> {
 
   static constexpr bool kHasRuns = true;
   static constexpr bool kFiltersRuns = true;
+  static constexpr bool kCountsRuns = true;
 
   struct Runs {
     uint32_t first = 0;

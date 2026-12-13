@@ -34,7 +34,9 @@ FileBuffer::FileBuffer(BlockAllocator &allocator, FileBufferType type, MemoryMap
 	auto req = CalculateMemory(user_size, block_header_size);
 	internal_size = req.alloc_size;
 	size = internal_size - req.header_size;
-	Read(QueryContext(), handle, location);
+	internal_buffer = handle.GetDataMutable(location, req.header_size + user_size);
+	buffer = internal_buffer + req.header_size;
+	owns_internal_buffer = false;
 }
 
 void FileBuffer::Init() {
@@ -120,19 +122,6 @@ void FileBuffer::Resize(BlockManager &block_manager) {
 void FileBuffer::Read(QueryContext context, FileHandle &handle, uint64_t location) {
 	D_ASSERT(type != FileBufferType::TINY_BUFFER);
 	handle.Read(context, internal_buffer, internal_size, location);
-}
-
-void FileBuffer::Read(QueryContext context, MemoryMappedFile &handle, uint64_t location) {
-	D_ASSERT(type != FileBufferType::TINY_BUFFER);
-	// Zero-copy: adopt a pointer into the mapping.
-	auto src = handle.GetDataMutable(location, internal_size);
-	const idx_t header_size = internal_size - size;
-	if (internal_buffer && owns_internal_buffer) {
-		allocator.FreeData(internal_buffer, internal_size);
-	}
-	internal_buffer = src;
-	buffer = internal_buffer + header_size;
-	owns_internal_buffer = false;
 }
 
 void FileBuffer::Write(QueryContext context, FileHandle &handle, const uint64_t location) {

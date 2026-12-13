@@ -388,6 +388,20 @@ constexpr SystemMacro kMacros[] = {
    "(relid) AS TABLE SELECT CAST(relid AS regclass) AS relid"},
   {"pg_catalog", "pg_indexam_progress_phasename", "(a, b) AS CAST(NULL AS TEXT)"},
   {"pg_catalog", "pg_statistics_obj_is_visible", "(a) AS CAST(NULL AS BOOLEAN)"},
+  {"pg_catalog", "pg_conversion_is_visible",
+   "(a) AS (SELECT true FROM pg_catalog.pg_conversion WHERE oid = a)"},
+  {"pg_catalog", "pg_opclass_is_visible",
+   "(a) AS (SELECT true FROM pg_catalog.pg_opclass WHERE oid = a)"},
+  {"pg_catalog", "pg_operator_is_visible",
+   "(a) AS (SELECT true FROM pg_catalog.pg_operator WHERE oid = a)"},
+  {"pg_catalog", "pg_opfamily_is_visible",
+   "(a) AS (SELECT true FROM pg_catalog.pg_opfamily WHERE oid = a)"},
+  {"pg_catalog", "pg_ts_config_is_visible",
+   "(a) AS (SELECT true FROM pg_catalog.pg_ts_config WHERE oid = a)"},
+  {"pg_catalog", "pg_ts_parser_is_visible",
+   "(a) AS (SELECT true FROM pg_catalog.pg_ts_parser WHERE oid = a)"},
+  {"pg_catalog", "pg_ts_template_is_visible",
+   "(a) AS (SELECT true FROM pg_catalog.pg_ts_template WHERE oid = a)"},
 
   {"pg_catalog", "pg_options_to_table",
    R"((opts) AS TABLE
@@ -413,6 +427,8 @@ constexpr SystemMacro kMacros[] = {
   {"pg_catalog", "getpgusername", "() AS CAST(current_user AS name)"},
   {"pg_catalog", "pg_jit_available", "() AS false"},
   {"pg_catalog", "pg_numa_available", "() AS false"},
+  {"pg_catalog", "pg_sleep",
+   "(seconds) AS sleep_ms(CAST(seconds * 1000 AS BIGINT))"},
   {"pg_catalog", "pg_sleep_for",
    R"((duration INTERVAL) AS
       pg_sleep(extract(epoch FROM clock_timestamp() + duration) -
@@ -433,6 +449,8 @@ constexpr SystemMacro kMacros[] = {
         SELECT NULL::bigint, NULL::pg_lsn, NULL::pg_lsn WHERE false;
       END;)"},
   {"pg_catalog", "pg_my_temp_schema", "() AS 0::oid"},
+  {"pg_catalog", "pg_is_other_temp_schema",
+   "(a) AS CASE WHEN a IS NOT NULL THEN false END"},
   {"pg_catalog", "make_interval",
    R"((years INTEGER := 0, months INTEGER := 0, weeks INTEGER := 0,
        days INTEGER := 0, hours INTEGER := 0, mins INTEGER := 0,

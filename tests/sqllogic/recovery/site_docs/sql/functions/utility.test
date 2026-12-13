@@ -183,6 +183,16 @@ SELECT parse_formatted_bytes('1.5 GiB') AS parse_formatted_bytes;
 parse_formatted_bytes
 1610612736
 
+# DOCS_TEST: pg_size_pretty
+# DOCS_TEST_BODY
+query
+SELECT pg_size_pretty(10239) AS bytes,
+       pg_size_pretty(10240) AS kilobytes,
+       pg_size_pretty(10485248) AS megabytes;
+----
+bytes	kilobytes	megabytes
+10239 bytes	10 kB	10 MB
+
 # DOCS_TEST: pg_typeof
 # DOCS_TEST_BODY
 query

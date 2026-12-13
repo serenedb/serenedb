@@ -32,6 +32,7 @@
 #include <iresearch/common/types/uhugeint.hpp>
 #include <limits>
 #include <random>
+#include <string>
 #include <type_traits>
 #include <vector>
 
@@ -257,6 +258,21 @@ TEST(checked_arithmetic_test, interval_invert_stops_at_the_minimum) {
                duckdb::OutOfRangeException);
   ASSERT_THROW(duckdb::Interval::Invert({0, 0, kMin64}),
                duckdb::OutOfRangeException);
+
+  const auto message = [](duckdb::interval_t interval) -> std::string {
+    try {
+      duckdb::Interval::Invert(interval);
+    } catch (const duckdb::OutOfRangeException& e) {
+      return e.what();
+    }
+    return {};
+  };
+  ASSERT_TRUE(message({kMin32, kMin32, kMin64})
+                .contains("Interval days value out of range"));
+  ASSERT_TRUE(message({kMin32, 0, kMin64})
+                .contains("Interval micros value out of range"));
+  ASSERT_TRUE(
+    message({kMin32, 0, 0}).contains("Interval months value out of range"));
 }
 
 TEST(checked_arithmetic_test, timestamp_difference_stays_in_range) {
@@ -282,4 +298,36 @@ TEST(checked_arithmetic_test, timestamp_difference_stays_in_range) {
   ASSERT_THROW(duckdb::Interval::GetDifference(
                  duckdb::timestamp_t{0}, duckdb::timestamp_t::ninfinity()),
                duckdb::InvalidInputException);
+}
+
+TEST(checked_arithmetic_test, timestamp_plus_interval_at_the_fast_path_bounds) {
+  constexpr int64_t kDay = 86400000000;
+  constexpr auto kMax = std::numeric_limits<int64_t>::max();
+  constexpr auto kFar = (int64_t{1} << 62) + 12345;
+  constexpr int32_t kLastDay = 106751991;
+  const auto add = [](int64_t micros, duckdb::interval_t interval) {
+    return duckdb::Interval::Add(duckdb::timestamp_t{micros}, interval).value;
+  };
+
+  ASSERT_EQ(kDay + 5, add(0, {0, 1, 5}));
+  ASSERT_EQ(-kDay - 5, add(0, {0, -1, -5}));
+  ASSERT_EQ(duckdb::timestamp_t::infinity(),
+            duckdb::Interval::Add(duckdb::timestamp_t::infinity(), {0, 1, 0}));
+  ASSERT_EQ(duckdb::timestamp_t::ninfinity(),
+            duckdb::Interval::Add(duckdb::timestamp_t::ninfinity(), {1, 0, 0}));
+
+  ASSERT_EQ(11016 * kDay + 7, add(10987 * kDay + 7, {1, 0, 0}));
+  ASSERT_EQ(10987 * kDay + 7, add(11016 * kDay + 7, {-1, 2, 0}));
+
+  ASSERT_EQ(kFar + kDay, add(kFar, {0, 1, 0}));
+  ASSERT_EQ(-kFar - kDay, add(-kFar, {0, -1, 0}));
+  ASSERT_EQ((int64_t{1} << 62) + 5,
+            add((int64_t{1} << 62) - kDay + 5, {0, 1, 0}));
+  ASSERT_EQ(-(int64_t{1} << 62), add(-(int64_t{1} << 62) + 7, {0, 0, -7}));
+
+  ASSERT_THROW(add(0, {0, std::numeric_limits<int32_t>::max(), 0}),
+               duckdb::OutOfRangeException);
+  ASSERT_THROW(add(0, {0, kLastDay, kMax}), duckdb::ConversionException);
+  ASSERT_THROW(add(kMax - 1, {0, 1, 0}), duckdb::ConversionException);
+  ASSERT_THROW(add(kMax - 1, {0, 0, 1}), duckdb::ConversionException);
 }

@@ -106,7 +106,7 @@ void yyerror(irs::ParserContext& ctx, yyscan_t yyscanner, const char *s);
 %type <filter> group phrase
 %type <filter> ngram_expr
 %type <fnum> threshold
-%type <sv> range_bound
+%type <sv> range_bound word
 
 %left OR
 %left AND
@@ -174,7 +174,7 @@ modified_term:
     // A distance of two is what a bare `~` means, and a value of one or more
     // is that many edits where a value below one is Lucene's older
     // similarity -- `FuzzyDistance` tells them apart the way Lucene does.
-    | TERM FUZZY                    { $$ = &ctx.AddFuzzy($1, $2.has_value,
+    | word FUZZY                    { $$ = &ctx.AddFuzzy($1, $2.has_value,
                                                          $2.value); }
     | PREFIX FUZZY                  { $$ = &ctx.AddFuzzyPrefix(
                                         $1, $2.has_value, $2.value); }
@@ -185,9 +185,7 @@ modified_term:
     ;
 
 base_term:
-    TERM                            { $$ = &ctx.AddTerm($1); }
-    | NUMBER                        { $$ = &ctx.AddTerm($1.text); }
-    | FLOAT                         { $$ = &ctx.AddTerm($1.text); }
+    word                            { $$ = &ctx.AddTerm($1); }
     | phrase                        { $$ = $1; }
     | REGEX                         { $$ = &ctx.AddRegex($1); }
     | PREFIX                        { $$ = &ctx.AddPrefix($1); }
@@ -197,6 +195,12 @@ base_term:
     | group                         { $$ = $1; }
     | group AT NUMBER               { ctx.SetMinMatch($1, $3.value); $$ = $1; }
     | STAR                          { $$ = &ctx.AddFieldExists(); }
+    ;
+
+word:
+    TERM                            { $$ = $1; }
+    | NUMBER                        { $$ = $1.text; }
+    | FLOAT                         { $$ = $1.text; }
     ;
 
 group:
@@ -222,10 +226,10 @@ phrase_body:
     ;
 
 phrase_part:
-    TERM                            { ctx.AddPhraseTerm($1); }
+    word                            { ctx.AddPhraseTerm($1); }
     | PREFIX                        { ctx.AddPhrasePrefix($1); }
     | WILDCARD                      { ctx.AddPhraseWildcard($1); }
-    | TERM FUZZY                    { ctx.AddPhraseFuzzy(
+    | word FUZZY                    { ctx.AddPhraseFuzzy(
                                         $1, $2.has_value, $2.value); }
     | PREFIX FUZZY                  { ctx.AddPhraseFuzzyPrefix(
                                         $1, $2.has_value, $2.value); }
@@ -241,9 +245,9 @@ ngram_expr:
         phrase_body RPAREN          { $$ = &ctx.EndPhrase(); }
     | FN_WILDCARD LPAREN WILDCARD RPAREN  { $$ = &ctx.AddWildcard($3); }
     | FN_WILDCARD LPAREN PREFIX RPAREN    { $$ = &ctx.AddWildcard($3); }
-    | FN_WILDCARD LPAREN TERM RPAREN      { $$ = &ctx.AddWildcard($3); }
-    | FN_FUZZY LPAREN TERM RPAREN         { $$ = &ctx.AddFuzzy($3, false, 0.F); }
-    | FN_FUZZY LPAREN TERM NUMBER RPAREN  { $$ = &ctx.AddFnFuzzy($3, $4.value); }
+    | FN_WILDCARD LPAREN word RPAREN      { $$ = &ctx.AddWildcard($3); }
+    | FN_FUZZY LPAREN word RPAREN         { $$ = &ctx.AddFuzzy($3, false, 0.F); }
+    | FN_FUZZY LPAREN word NUMBER RPAREN  { $$ = &ctx.AddFnFuzzy($3, $4.value); }
     // Which documents these hold is a question this engine can answer, even
     // though it has no intervals to compose: a set of terms, joined by how
     // many of them a document needs and in what order they must lie.
@@ -277,7 +281,7 @@ fn_terms:
     ;
 
 fn_source:
-    TERM                            { ctx.AddFnTerm($1); }
+    word                            { ctx.AddFnTerm($1); }
     | PREFIX                        { ctx.AddFnOther("a prefix"); }
     | WILDCARD                      { ctx.AddFnOther("a wildcard"); }
     | REGEX                         { ctx.AddFnOther("a regular expression"); }
@@ -288,8 +292,6 @@ fn_source:
 fn_args:
     /* empty */
     | fn_args fn_source
-    | fn_args NUMBER
-    | fn_args FLOAT
     ;
 
 threshold:
@@ -298,8 +300,8 @@ threshold:
     ;
 
 ngram_terms:
-    TERM                            { ctx.AddNGram($1); }
-    | ngram_terms TERM              { ctx.AddNGram($2); }
+    word                            { ctx.AddNGram($1); }
+    | ngram_terms word              { ctx.AddNGram($2); }
     ;
 
 range_expr:
@@ -314,7 +316,7 @@ range_expr:
     ;
 
 range_bound:
-    TERM                            { $$ = $1; }
+    word                            { $$ = $1; }
     | STAR                          { $$ = $1; }
     ;
 

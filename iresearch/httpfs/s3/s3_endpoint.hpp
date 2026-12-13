@@ -27,7 +27,7 @@ public:
 	const string &GetHost() const;
 	const string &GetBasePath() const;
 	string GetAuthority() const;
-	string GetProtocol() const;
+	std::string_view GetProtocol() const;
 	string GetCanonicalValue() const;
 
 private:

@@ -43,6 +43,9 @@
 #include "mbedtls_wrapper.hpp"
 
 #include <absl/cleanup/cleanup.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+#include <ranges>
 
 #ifndef DUCKDB_NO_THREADS
 #include "iresearch/common/thread.hpp"
@@ -58,7 +61,7 @@ DBConfig::DBConfig() {
 	encoding_functions->Initialize(*this);
 	arrow_extensions = make_uniq<ArrowTypeExtensionSet>();
 	arrow_extensions->Initialize(*this);
-	type_manager = make_uniq<TypeManager>(*this);
+	type_manager = make_uniq<TypeManager>();
 	collation_bindings = make_uniq<CollationBinding>();
 	index_types = make_uniq<IndexTypeSet>();
 	error_manager = make_uniq<ErrorManager>();
@@ -204,11 +207,9 @@ void DatabaseInstance::CheckUnrecognizedOptions() {
 	if (config.options.unrecognized_options.empty()) {
 		return;
 	}
-	vector<Identifier> options;
-	for (auto &entry : config.options.unrecognized_options) {
-		options.push_back(entry.first);
-	}
-	throw InvalidInputException("The following options were not recognized: " + StringUtil::Join(options, ", "));
+	throw InvalidInputException(absl::StrCat(
+	    "The following options were not recognized: ",
+	    absl::StrJoin(std::views::keys(config.options.unrecognized_options), ", ", IdentifierNameFormatter())));
 }
 
 void DatabaseInstance::InitializeEmpty(DBConfig *user_config) {

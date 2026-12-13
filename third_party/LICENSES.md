@@ -12,6 +12,7 @@ SereneDB and the libraries below are built into serened. `SELECT * FROM sdb_lice
 * [Apache Parquet](https://parquet.apache.org): `third_party/parquet/LICENSE`
 * [clickhouse-cpp](https://github.com/ClickHouse/clickhouse-cpp): `third_party/clickhouse-cpp/LICENSE`
 * [FastPFor](https://github.com/lemire/FastPFor): `third_party/fastpforlib/LICENSE`
+* [Google Benchmark](https://github.com/google/benchmark): `third_party/benchmark/LICENSE`
 * [IResearch](https://github.com/iresearch-toolkit/iresearch): `iresearch/LICENSE`
 * [OpenSSL](https://www.openssl.org): `third_party/openssl/LICENSE.txt`
 * [S2 Geometry](https://s2geometry.io): `third_party/s2geometry/LICENSE`, `third_party/s2geometry/NOTICE`
@@ -52,6 +53,7 @@ SereneDB and the libraries below are built into serened. `SELECT * FROM sdb_lice
 
 ### BSD-3-Clause
 
+* [GoogleTest](https://github.com/google/googletest): `third_party/googletest/LICENSE`
 * [LAPACK](https://www.netlib.org/lapack): `third_party/OpenBLAS/lapack-netlib/LICENSE`
 * [OpenBLAS](https://www.openblas.net): `third_party/OpenBLAS/LICENSE`
 * [RE2](https://github.com/google/re2): `third_party/re2/LICENSE`
@@ -102,7 +104,6 @@ SereneDB and the libraries below are built into serened. `SELECT * FROM sdb_lice
 * [fmt](https://fmt.dev): `third_party/fmt/LICENSE`
 * [FSST](https://github.com/cwida/fsst): `third_party/fsst/LICENSE`
 * [GeographicLib](https://geographiclib.sourceforge.io): `third_party/geographiclib-c/LICENSE.txt`
-* [HyperLogLog](https://github.com/duckdb/duckdb/tree/main/third_party/hyperloglog): `third_party/hyperloglog/LICENSE`
 * [Jaro-Winkler](https://github.com/maxbachmann/jarowinkler-cpp): `third_party/jaro_winkler/LICENSE`
 * [libxml2](https://gitlab.gnome.org/GNOME/libxml2): `third_party/libxml2/Copyright`
 * [llhttp](https://github.com/nodejs/llhttp): `third_party/llhttp/LICENSE`

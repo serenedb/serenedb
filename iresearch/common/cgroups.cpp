@@ -7,7 +7,9 @@
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/printer.hpp"
 
-#include <cinttypes>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_split.h>
+#include <fast_float/fast_float.h>
 
 namespace duckdb {
 
@@ -22,9 +24,17 @@ static bool Readable(FileSystem &fs, const string &path) {
 	return fs.TryFileExists(path) == FileExistence::EXISTS;
 }
 
+bool ParseInt64(std::string_view &text, int64_t &value) {
+	constexpr fast_float::parse_options kOptions {fast_float::chars_format::skip_white_space |
+	                                              fast_float::chars_format::allow_leading_plus};
+	const auto [end, ec] = fast_float::from_chars_advanced(text.data(), text.data() + text.size(), value, kOptions);
+	text.remove_prefix(static_cast<size_t>(end - text.data()));
+	return ec == std::errc {};
+}
+
 struct CGroupEntry {
 public:
-	CGroupEntry(idx_t hierarchy_id, vector<string> &&controller_list, const string &cgroup_path)
+	CGroupEntry(idx_t hierarchy_id, vector<string> &&controller_list, std::string_view cgroup_path)
 	    : hierarchy_id(hierarchy_id), controller_list(std::move(controller_list)), cgroup_path(cgroup_path) {
 	}
 
@@ -59,42 +69,30 @@ static vector<CGroupEntry> ParseGroupEntries(FileSystem &fs) {
 	do {
 		bytes_read = fs.Read(*handle, buffer, DEFAULT_CGROUP_FILE_BUFFER_SIZE - 1);
 		buffer[bytes_read] = '\0';
-		cgroup_file_content += string(buffer);
+		cgroup_file_content += buffer;
 	} while (bytes_read >= DEFAULT_CGROUP_FILE_BUFFER_SIZE - 1);
 
-	auto lines = StringUtil::Split(cgroup_file_content, "\n");
-	for (auto &line : lines) {
+	for (std::string_view line : absl::StrSplit(cgroup_file_content, '\n', absl::SkipEmpty())) {
 		//! NOTE: this can not use StringUtil::Split, as it counts '::' as a single delimiter
-		vector<string> parts;
-		auto it = line.begin();
-		while (it != line.end()) {
-			//! Don't make more than 3 splits
-			auto next = parts.size() == 2 ? line.end() : std::find_if(it, line.end(), [](char c) { return c == ':'; });
-
-			parts.emplace_back(it, next);
-			if (next == line.end()) {
-				break;
-			}
-			it = std::next(next);
-		}
-
-		if (parts.size() < 3) {
+		vector<std::string_view> parts = absl::StrSplit(line, absl::MaxSplits(':', 2));
+		if (parts.size() < 3 || parts[2].empty()) {
 			//! cgroup entries are in this format:
 			// hierarchy-ID:controller-list:cgroup-path
 			break;
 		}
-		auto hierarchy_id = std::stoi(parts[0]);
+		int64_t hierarchy_id = 0;
+		if (!ParseInt64(parts[0], hierarchy_id)) {
+			break;
+		}
 		auto controller_list = StringUtil::Split(parts[1], ",");
-		auto cgroup_path = parts[2] == "/" ? "" : parts[2];
-		result.emplace_back(hierarchy_id, std::move(controller_list), cgroup_path);
+		result.emplace_back(hierarchy_id, std::move(controller_list),
+		                    parts[2] == "/" ? std::string_view {} : parts[2]);
 	}
 	return result;
 }
 
-static optional_idx GetCPUCountV2(const string &cgroup_path, FileSystem &fs) {
-	static constexpr const char *CPU_MAX = "/sys/fs/cgroup%s/cpu.max";
-
-	auto cpu_max = StringUtil::Format(CPU_MAX, cgroup_path);
+static optional_idx GetCPUCountV2(std::string_view cgroup_path, FileSystem &fs) {
+	auto cpu_max = absl::StrCat("/sys/fs/cgroup", cgroup_path, "/cpu.max");
 
 	//! See https://docs.kernel.org/scheduler/sched-bwc.html
 	//! run-time replenished within a period (in microseconds)
@@ -110,8 +108,8 @@ static optional_idx GetCPUCountV2(const string &cgroup_path, FileSystem &fs) {
 	char byte_buffer[1000];
 	auto handle = fs.OpenFile(cpu_max, FileFlags::FILE_FLAGS_READ);
 	int64_t read_bytes = fs.Read(*handle, (void *)byte_buffer, 999);
-	byte_buffer[read_bytes] = '\0';
-	if (std::sscanf(byte_buffer, "%" SCNd64 " %" SCNd64 "", &quota, &period) != 2) {
+	std::string_view text {byte_buffer, static_cast<size_t>(read_bytes)};
+	if (!ParseInt64(text, quota) || !ParseInt64(text, period)) {
 		return optional_idx();
 	}
 
@@ -121,12 +119,9 @@ static optional_idx GetCPUCountV2(const string &cgroup_path, FileSystem &fs) {
 	return optional_idx();
 }
 
-static optional_idx GetCPUCountV1(const string &cgroup_path, FileSystem &fs) {
-	static constexpr const char *CFS_QUOTA = "/sys/fs/cgroup/cpu%s/cpu.cfs_quota_us";
-	static constexpr const char *CFS_PERIOD = "/sys/fs/cgroup/cpu%s/cpu.cfs_period_us";
-
-	auto cfs_quota = StringUtil::Format(CFS_QUOTA, cgroup_path);
-	auto cfs_period = StringUtil::Format(CFS_PERIOD, cgroup_path);
+static optional_idx GetCPUCountV1(std::string_view cgroup_path, FileSystem &fs) {
+	auto cfs_quota = absl::StrCat("/sys/fs/cgroup/cpu", cgroup_path, "/cpu.cfs_quota_us");
+	auto cfs_period = absl::StrCat("/sys/fs/cgroup/cpu", cgroup_path, "/cpu.cfs_period_us");
 
 	if (!Readable(fs, cfs_quota) || !Readable(fs, cfs_period)) {
 		return optional_idx();
@@ -143,16 +138,16 @@ static optional_idx GetCPUCountV1(const string &cgroup_path, FileSystem &fs) {
 	{
 		auto handle = fs.OpenFile(cfs_quota, FileFlags::FILE_FLAGS_READ);
 		int64_t read_bytes = fs.Read(*handle, (void *)byte_buffer, 999);
-		byte_buffer[read_bytes] = '\0';
-		if (std::sscanf(byte_buffer, "%" SCNd64 "", &quota) != 1) {
+		std::string_view text {byte_buffer, static_cast<size_t>(read_bytes)};
+		if (!ParseInt64(text, quota)) {
 			return optional_idx();
 		}
 	}
 	{
 		auto handle = fs.OpenFile(cfs_period, FileFlags::FILE_FLAGS_READ);
 		int64_t read_bytes = fs.Read(*handle, (void *)byte_buffer, 999);
-		byte_buffer[read_bytes] = '\0';
-		if (std::sscanf(byte_buffer, "%" SCNd64 "", &period) != 1) {
+		std::string_view text {byte_buffer, static_cast<size_t>(read_bytes)};
+		if (!ParseInt64(text, period)) {
 			return optional_idx();
 		}
 	}
@@ -184,9 +179,6 @@ static optional_idx ReadMemoryLimit(FileSystem &fs, const string &file_path) {
 } // namespace
 
 optional_idx CGroups::GetMemoryLimit(FileSystem &fs) {
-	static constexpr const char *MEMORY_LIMIT_IN_BYTES = "/sys/fs/cgroup/memory%s/memory.limit_in_bytes";
-	static constexpr const char *MEMORY_MAX = "/sys/fs/cgroup%s/memory.max";
-
 	optional_idx root_entry;
 	optional_idx memory_entry;
 
@@ -211,28 +203,25 @@ optional_idx CGroups::GetMemoryLimit(FileSystem &fs) {
 	// To properly handle this, we should parse and use the mapping in `/proc/self/mountinfo`
 	if (memory_entry.IsValid()) {
 		auto &entry = cgroup_entries[memory_entry.GetIndex()];
-		auto path = StringUtil::Format(MEMORY_LIMIT_IN_BYTES, entry.cgroup_path);
-		auto memory_limit = ReadMemoryLimit(fs, path.c_str());
+		auto memory_limit =
+		    ReadMemoryLimit(fs, absl::StrCat("/sys/fs/cgroup/memory", entry.cgroup_path, "/memory.limit_in_bytes"));
 		if (memory_limit.IsValid()) {
 			return memory_limit;
 		}
 		//! try falling back to the root directory
-		path = StringUtil::Format(MEMORY_LIMIT_IN_BYTES, "");
-		memory_limit = ReadMemoryLimit(fs, path.c_str());
+		memory_limit = ReadMemoryLimit(fs, "/sys/fs/cgroup/memory/memory.limit_in_bytes");
 		if (memory_limit.IsValid()) {
 			return memory_limit;
 		}
 	}
 	if (root_entry.IsValid()) {
 		auto &entry = cgroup_entries[root_entry.GetIndex()];
-		auto path = StringUtil::Format(MEMORY_MAX, entry.cgroup_path);
-		auto memory_limit = ReadMemoryLimit(fs, path.c_str());
+		auto memory_limit = ReadMemoryLimit(fs, absl::StrCat("/sys/fs/cgroup", entry.cgroup_path, "/memory.max"));
 		if (memory_limit.IsValid()) {
 			return memory_limit;
 		}
 		//! try falling back to the root directory
-		path = StringUtil::Format(MEMORY_MAX, "");
-		memory_limit = ReadMemoryLimit(fs, path.c_str());
+		memory_limit = ReadMemoryLimit(fs, "/sys/fs/cgroup/memory.max");
 		if (memory_limit.IsValid()) {
 			return memory_limit;
 		}

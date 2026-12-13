@@ -74,8 +74,7 @@ All general aggregate functions ignore `NULL`s, except for [`list`](#listarg) ([
 To exclude `NULL`s from `list`, you can use a [`FILTER` clause](../../../sql/query_syntax/filter/index.md).
 To ignore `NULL`s from `first`, you can use the [`any_value` aggregate](#any_valuearg).
 
-All general aggregate functions except [`count`](#countarg) return `NULL` on empty groups.
-In particular, [`list`](#listarg) does _not_ return an empty list, [`sum`](#sumarg) does _not_ return zero, and [`string_agg`](#string_aggarg-sep) does _not_ return an empty string in this case.
+All general aggregate functions except [`count`](#countarg), `approx_count_distinct`, `entropy` and `regr_count` return `NULL` on empty groups. These four return `0`. In particular, [`list`](#listarg) does _not_ return an empty list, [`sum`](#sumarg) does _not_ return zero, and [`string_agg`](#string_aggarg-sep) does _not_ return an empty string in this case.
 
 ## General Aggregate Functions
 
@@ -276,15 +275,9 @@ Returns a `MAP` of key-value pairs representing the requested elements and their
 
 #### `histogram_values(source, col_name, technique, bin_count)`
 
-<div className="docs-table-properties">
+Returns the upper boundaries of the bins and their counts, one row for each bin. `source` is the name of a table, written as a string:
 
-| **Description** | Returns the upper boundaries of the bins and their counts. |
-| :--- | :--- |
-| **Example** | `histogram_values(integers, i, bin_count := 2)` |
-
-</div>
-
-Note: this function is not yet supported in SereneDB.
+<SqlLogicTest id="sql/functions/aggregates/index/histogram_values" />
 
 #### `last(arg)`
 

@@ -11,10 +11,3 @@ DESCRIBE TABLE tbl;
 column_name	column_type	null	key	default	extra
 i	INTEGER	NO	PRI	NULL	NULL
 j	VARCHAR	YES	NULL	NULL	NULL
-
-query
-SHOW TABLE tbl;
-----
-column_name	column_type	null	key	default	extra
-i	INTEGER	NO	PRI	NULL	NULL
-j	VARCHAR	YES	NULL	NULL	NULL

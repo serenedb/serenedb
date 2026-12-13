@@ -24,7 +24,7 @@ OperatorExpression::OperatorExpression(ExpressionType type, vector<unique_ptr<Pa
 }
 
 string OperatorExpression::ToString() const {
-	return ToString<OperatorExpression, ParsedExpression>(*this);
+	return ToString<OperatorExpression>(*this);
 }
 
 unique_ptr<ParsedExpression> OperatorExpression::EmptySliceBound() {

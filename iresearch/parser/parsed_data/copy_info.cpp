@@ -1,5 +1,8 @@
 #include "iresearch/parser/parsed_data/copy_info.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 #include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/parser/query_node.hpp"
 
@@ -62,96 +65,49 @@ string CopyInfo::CopyOptionsToString() const {
 	// We only output the format if there is a format, and it was manually set.
 	const bool output_format = !format.empty() && !is_format_auto_detected;
 	if (!output_format && options.empty() && parsed_options.empty()) {
-		return string();
+		return {};
 	}
-	string result;
-
-	result += " (";
-	vector<string> stringified;
-	if (!format.empty() && !is_format_auto_detected) {
-		stringified.push_back(StringUtil::Format(" FORMAT %s", SQLString(format)));
-	}
-	for (auto &opt : parsed_options) {
-		auto &name = opt.first;
+	auto parsed = absl::StrJoin(parsed_options, ", ", [](string *out, const auto &opt) {
 		auto &expr = opt.second;
-		string option_string = StringUtil::Format("%s", name);
-		if (expr) {
-			option_string += " " + expr->ToString();
-		}
-		stringified.push_back(option_string);
-	}
-	for (auto &opt : options) {
-		auto &name = opt.first;
+		absl::StrAppend(out, SQLQuotedIdentifier::ToString(opt.first), expr ? " " : "",
+		                expr ? expr->ToString() : string());
+	});
+	auto bound = absl::StrJoin(options, ", ", [](string *out, const auto &opt) {
 		auto &values = opt.second;
-
-		auto option = StringUtil::Format("%s ", name);
-		if (values.empty()) {
-			// Options like HEADER don't need an explicit value
-			// just providing the name already sets it to true
-			stringified.push_back(option);
-		} else if (values.size() == 1) {
-			stringified.push_back(option + values[0].ToSQLString());
-		} else {
-			vector<string> sub_values;
-			for (auto &val : values) {
-				sub_values.push_back(val.ToSQLString());
-			}
-			stringified.push_back(option + "( " + StringUtil::Join(sub_values, ", ") + " )");
-		}
-	}
-	result += StringUtil::Join(stringified, ", ");
-	result += " )";
-	return result;
+		const bool list = values.size() > 1;
+		auto sql_values = absl::StrJoin(values, ", ", [](string *out, const Value &value) {
+			absl::StrAppend(out, value.ToSQLString());
+		});
+		absl::StrAppend(out, SQLQuotedIdentifier::ToString(opt.first), " ", list ? "( " : "", sql_values,
+		                list ? " )" : "");
+	});
+	return absl::StrCat(" (", output_format ? " FORMAT " : "", output_format ? SQLString::ToString(format) : string(),
+	                    output_format && !parsed_options.empty() ? ", " : "", parsed,
+	                    (output_format || !parsed_options.empty()) && !options.empty() ? ", " : "", bound, " )");
 }
 
 string CopyInfo::TablePartToString() const {
-	string result;
-
 	D_ASSERT(!GetQualifiedName().Name().empty());
-	result += qualified_name.ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA);
+	auto result = qualified_name.ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA);
 
 	// (c1, c2, ..)
 	if (!select_list.empty()) {
-		vector<string> options;
-		for (auto &option : select_list) {
-			options.push_back(SQLIdentifier::ToString(option));
-		}
-		result += " (";
-		result += StringUtil::Join(options, ", ");
-		result += " )";
+		absl::StrAppend(&result, " (", absl::StrJoin(select_list, ", ", SQLIdentifierFormatter()), " )");
 	}
 	return result;
 }
 
 string CopyInfo::ToString() const {
-	string result = "";
-	result += "COPY ";
-	if (is_from) {
-		D_ASSERT(!select_statement);
-		result += TablePartToString();
-		result += " FROM";
-	} else {
-		if (select_statement) {
-			// COPY (select-node) TO ...
-			result += "(" + select_statement->ToString() + ")";
-		} else {
-			result += TablePartToString();
-		}
-		result += " TO ";
-	}
-	if (file_path_expression && file_path.empty()) {
-		result += "(";
-		result += file_path_expression->ToString();
-		result += ")";
-	} else {
-		result += StringUtil::Format(" %s", SQLString(file_path));
-	}
-	result += CopyOptionsToString();
-	if (where_clause) {
-		result += " WHERE " + where_clause->ToString();
-	}
-	result += ";";
-	return result;
+	D_ASSERT(!is_from || !select_statement);
+	// COPY (select-node) TO ...
+	const bool from_select = !is_from && select_statement;
+	const bool path_expression = file_path_expression && file_path.empty();
+	return absl::StrCat("COPY ", from_select ? "(" : "",
+	                    from_select ? select_statement->ToString() : TablePartToString(), from_select ? ")" : "",
+	                    is_from ? " FROM" : " TO ", path_expression ? "(" : " ",
+	                    path_expression ? file_path_expression->ToString() : SQLString::ToString(file_path),
+	                    path_expression ? ")" : "", CopyOptionsToString(), where_clause ? " WHERE " : "",
+	                    where_clause ? where_clause->ToString() : string(), ";");
 }
 
 } // namespace duckdb

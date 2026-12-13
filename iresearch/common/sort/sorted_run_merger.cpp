@@ -14,6 +14,8 @@
 #include "vergesort.h"
 #include "pdqsort.h"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 //===--------------------------------------------------------------------===//
@@ -327,7 +329,7 @@ SortedRunMergerLocalState::SortedRunMergerLocalState(SortedRunMergerGlobalState 
 			break;
 		default:
 			throw NotImplementedException("SortedRunMergerLocalState::SortedRunMergerLocalState for %s",
-			                              EnumUtil::ToString(iterator_state_type));
+			                              magic_enum::enum_name(iterator_state_type));
 		}
 	}
 }
@@ -487,7 +489,7 @@ void SortedRunMergerLocalState::ComputePartitionBoundariesSwitch(SortedRunMerger
 #undef DUCKDB_SORT_KEY_CASE
 	default:
 		throw NotImplementedException("SortedRunMergerLocalState::ComputePartitionBoundariesSwitch for %s",
-		                              EnumUtil::ToString(sort_key_type));
+		                              magic_enum::enum_name(sort_key_type));
 	}
 }
 
@@ -567,7 +569,7 @@ void SortedRunMergerLocalState::TemplatedComputePartitionBoundaries(SortedRunMer
 
 		// Erase from active if begin is equal to end
 		if (min_run_boundary.begin == min_run_boundary.end) {
-			auto it = std::find(active_run_idxs.begin(), active_run_idxs.end(), min_idx);
+			auto it = absl::c_find(active_run_idxs, min_idx);
 			D_ASSERT(it != active_run_idxs.end());
 			active_run_idxs.erase(it);
 		}
@@ -615,7 +617,7 @@ void SortedRunMergerLocalState::MergePartition(SortedRunMergerGlobalState &gstat
 		break;
 	default:
 		throw NotImplementedException("SortedRunMergerLocalState::MergePartition for %s",
-		                              EnumUtil::ToString(iterator_state_type));
+		                              magic_enum::enum_name(iterator_state_type));
 	}
 }
 
@@ -629,7 +631,7 @@ void SortedRunMergerLocalState::MergePartitionSwitch(SortedRunMergerGlobalState 
 #undef DUCKDB_SORT_KEY_CASE
 	default:
 		throw NotImplementedException("SortedRunMergerLocalState::MergePartitionSwitch for %s",
-		                              EnumUtil::ToString(sort_key_type));
+		                              magic_enum::enum_name(sort_key_type));
 	}
 }
 
@@ -686,7 +688,7 @@ void SortedRunMergerLocalState::ScanPartition(SortedRunMergerGlobalState &gstate
 #undef DUCKDB_SORT_KEY_CASE
 	default:
 		throw NotImplementedException("SortedRunMergerLocalState::ScanPartition for %s",
-		                              EnumUtil::ToString(sort_key_type));
+		                              magic_enum::enum_name(sort_key_type));
 	}
 }
 
@@ -720,7 +722,7 @@ void SortedRunMergerLocalState::MaterializePartition(SortedRunMergerGlobalState 
 #undef DUCKDB_SORT_KEY_CASE
 	default:
 		throw NotImplementedException("SortedRunMergerLocalState::MaterializePartition for %s",
-		                              EnumUtil::ToString(sort_key_type));
+		                              magic_enum::enum_name(sort_key_type));
 	}
 
 	// Add to global state
@@ -765,8 +767,7 @@ unique_ptr<SortedRun> SortedRunMergerLocalState::TemplatedMaterializePartition(S
 				sorted_run->payload_data->FindHeapPointers(payload_data_input, count);
 			}
 			sorted_run->payload_append_state.chunk_state.heap_sizes.Reference(payload_data_input.heap_sizes);
-			sorted_run->payload_data->Build(sorted_run->payload_append_state.pin_state,
-			                                sorted_run->payload_append_state.chunk_state, 0, count);
+			sorted_run->payload_data->TakeRows(sorted_run->payload_append_state, count);
 			sorted_run->payload_data->CopyRows(sorted_run->payload_append_state.chunk_state, payload_data_input,
 			                                   *FlatVector::IncrementalSelectionVector(), count);
 
@@ -779,17 +780,16 @@ unique_ptr<SortedRun> SortedRunMergerLocalState::TemplatedMaterializePartition(S
 		}
 
 		sorted_run->key_append_state.chunk_state.heap_sizes.Reference(key_data_input.heap_sizes);
-		sorted_run->key_data->Build(sorted_run->key_append_state.pin_state, sorted_run->key_append_state.chunk_state, 0,
-		                            count);
+		sorted_run->key_data->TakeRows(sorted_run->key_append_state, count);
 		sorted_run->key_data->CopyRows(sorted_run->key_append_state.chunk_state, key_data_input,
 		                               *FlatVector::IncrementalSelectionVector(), count);
 
 		merged_partition_index += count;
 	}
 
-	sorted_run->key_data->FinalizePinState(sorted_run->key_append_state.pin_state);
+	sorted_run->key_data->FinishAppend(sorted_run->key_append_state);
 	if (sorted_run->payload_data) {
-		sorted_run->payload_data->FinalizePinState(sorted_run->payload_append_state.pin_state);
+		sorted_run->payload_data->FinishAppend(sorted_run->payload_append_state);
 	}
 
 	return sorted_run;

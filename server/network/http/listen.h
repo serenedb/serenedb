@@ -33,6 +33,7 @@ struct HttpListenOptions final : ListenOptions {
   std::vector<const http::Api*> apis;
   std::string database;
   std::string schema;
+  std::string anonymous_role;
   bool create_schema = true;
 };
 

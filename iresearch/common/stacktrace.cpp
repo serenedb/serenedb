@@ -1,6 +1,9 @@
 #include "iresearch/common/stacktrace.hpp"
 #include "iresearch/common/string_util.hpp"
-#include "iresearch/common/to_string.hpp"
+
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+#include <absl/strings/str_split.h>
 
 #if defined(__GLIBC__) || defined(__APPLE__)
 #include <execinfo.h>
@@ -36,10 +39,8 @@ static string UnmangleSymbol(string symbol) {
 	if (status != 0 || !demangle_result) {
 		return symbol;
 	}
-	string result;
-	result += symbol.substr(0, mangle_start);
-	result += demangle_result;
-	result += symbol.substr(mangle_end);
+	std::string_view view = symbol;
+	auto result = absl::StrCat(view.substr(0, mangle_start), demangle_result, view.substr(mangle_end));
 	free(demangle_result);
 	return result;
 }
@@ -77,41 +78,41 @@ static string CleanupStackTrace(string symbol) {
 		return symbol;
 	}
 	idx_t space_count = STACK_TRACE_INDENTATION - start;
-	return symbol.substr(0, start) + string(space_count, ' ') + symbol.substr(frame_end, symbol.size() - frame_end);
+	std::string_view view = symbol;
+	return absl::StrCat(view.substr(0, start), string(space_count, ' '), view.substr(frame_end));
 #else
 	return symbol;
 #endif
 }
 
 string StackTrace::GetStacktracePointers(idx_t max_depth) {
-	string result;
 	auto callstack = unique_ptr<void *[]>(new void *[max_depth]);
-	int frames = backtrace(callstack.get(), NumericCast<int32_t>(max_depth));
+	auto frames = NumericCast<idx_t>(backtrace(callstack.get(), NumericCast<int32_t>(max_depth)));
 	// skip two frames (these are always StackTrace::...)
-	for (idx_t i = 2; i < NumericCast<idx_t>(frames); i++) {
-		if (!result.empty()) {
-			result += ";";
-		}
-		result += to_string(CastPointerToValue(callstack[i]));
+	if (frames <= 2) {
+		return {};
 	}
-	return result;
+	return absl::StrJoin(callstack.get() + 2, callstack.get() + frames, ";", [](string *out, void *pointer) {
+		absl::StrAppend(out, CastPointerToValue(pointer));
+	});
 }
 
-string StackTrace::ResolveStacktraceSymbols(const string &pointers) {
-	auto splits = StringUtil::Split(pointers, ";");
+string StackTrace::ResolveStacktraceSymbols(std::string_view pointers) {
+	vector<std::string_view> splits = absl::StrSplit(pointers, ';', absl::SkipEmpty());
+	if (splits.empty()) {
+		splits.push_back(pointers);
+	}
 	idx_t frame_count = splits.size();
 	auto callstack = unique_ptr<void *[]>(new void *[frame_count]);
 	for (idx_t i = 0; i < frame_count; i++) {
 		callstack[i] = cast_uint64_to_pointer(StringUtil::ToUnsigned(splits[i]));
 	}
-	string result;
 	char **strs = backtrace_symbols(callstack.get(), NumericCast<int>(frame_count));
-	for (idx_t i = 0; i < frame_count; i++) {
-		result += CleanupStackTrace(UnmangleSymbol(strs[i]));
-		result += "\n";
-	}
+	auto result = absl::StrCat("\n", absl::StrJoin(strs, strs + frame_count, "", [](string *out, char *symbol) {
+		                           absl::StrAppend(out, CleanupStackTrace(UnmangleSymbol(symbol)), "\n");
+	                           }));
 	free(reinterpret_cast<void *>(strs));
-	return "\n" + result;
+	return result;
 }
 
 #else
@@ -119,7 +120,7 @@ string StackTrace::GetStacktracePointers(idx_t max_depth) {
 	return string();
 }
 
-string StackTrace::ResolveStacktraceSymbols(const string &pointers) {
+string StackTrace::ResolveStacktraceSymbols(std::string_view pointers) {
 	return string();
 }
 #endif

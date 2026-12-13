@@ -384,9 +384,7 @@ void JsonExtractFunction(duckdb::DataChunk& args,
   duckdb::UnifiedVectorFormat segments;
   if constexpr (Args == PathArgs::List) {
     if (!bind.constant) {
-      duckdb::ListVector::GetEntry(args.data[1])
-        .ToUnifiedFormat(duckdb::ListVector::GetListSize(args.data[1]),
-                         segments);
+      duckdb::ListVector::GetChild(args.data[1]).ToUnifiedFormat(segments);
     }
   }
   const auto* jsons =
@@ -1451,7 +1449,7 @@ duckdb::OperatorResultType JsonPopulateRecordsetFunction(
   const auto* jsons =
     duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(json);
   auto& base = input.data[0];
-  base.Flatten(input.size());
+  base.Flatten();
   state.writer.Reset(output.data);
   duckdb::idx_t count = 0;
   while (count < STANDARD_VECTOR_SIZE) {
@@ -1566,7 +1564,7 @@ void JsonPopulateRecordFunction(duckdb::DataChunk& args,
                          .layout;
   const auto count = args.size();
   auto& base = args.data[0];
-  base.Flatten(count);
+  base.Flatten();
   duckdb::UnifiedVectorFormat json;
   args.data[1].ToUnifiedFormat(json);
   const auto* jsons =

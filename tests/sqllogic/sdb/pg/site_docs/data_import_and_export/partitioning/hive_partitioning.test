@@ -1,229 +1,840 @@
 control substitution on
 
-statement ok
-SET SESSION preserve_insertion_order = true;
-
-# DOCS_TEST: example_001
-
-statement ok
-CREATE TABLE orders AS SELECT * FROM (VALUES
-    (1, 1, 10, 100, 1, 2, 3, 1, 2, 3, 1, 1, 1, 1, 1, 1, 1, 'Intro to Search', 'search analytics body', 'search content', 'alien galaxy film', 'alpha', 'search', 'engineering', 'sci-fi', 'north', 'US', 'Berlin', 'widget', 'Alice', 'open', 'AAPL', 100, 10, 9.5e0, 4200, 120, 2024, 1000, 70000, 1, 500, 1, 42, DATE '2025-01-15', TIMESTAMP '2025-01-15 10:00:00', TIMESTAMP '2025-01-16 10:00:00', DATE '2025-01-15', DATE '2025-01-15', TIMESTAMP '2025-01-15 10:00:00', TIMESTAMP '2025-01-15 10:00:00', 1, 1, 1, 1, 10, 100e0, 5e-2, 1e-2, 'N', 'O', DATE '1998-09-01', DATE '1998-08-15', DATE '1998-09-05', 'DELIVER IN PERSON', 'AIR', 'first lineitem'),
-    (2, 2, 20, 200, 2, 3, 4, 2, 3, 4, 2, 2, 2, 2, 2, 2, 2, 'Scaling Analytics', 'another text body', 'analytics content', 'biggest blockbuster story', 'beta', 'analytics', 'product', 'drama', 'south', 'DE', 'Paris', 'gadget', 'Bob', 'closed', 'MSFT', 200, 20, 19.5e0, 5100, 95, 2025, 2500, 80000, 2, 700, 2, 84, DATE '2025-03-01', TIMESTAMP '2025-03-01 11:00:00', TIMESTAMP '2025-03-02 11:00:00', DATE '2025-03-01', DATE '2025-03-01', TIMESTAMP '2025-03-01 11:00:00', TIMESTAMP '2025-03-01 11:00:00', 2, 2, 2, 2, 20, 200e0, 1e-1, 2e-2, 'R', 'F', DATE '1998-09-02', DATE '1998-08-16', DATE '1998-09-06', 'TAKE BACK RETURN', 'MAIL', 'second lineitem')
-) AS t(id, i, j, k, x, y, z, a, b, c, article_id, comment_id, author_id, customer_id, order_id, product_id, employee_id, title, body, content, description, name, tag, category, genre, region, country, city, product, customer, status, symbol, amount, quantity, price, views, runtime, year, revenue, salary, grade, balance, count, value, published_at, created_at, updated_at, date, sale_date, ts, time, l_orderkey, l_partkey, l_suppkey, l_linenumber, l_quantity, l_extendedprice, l_discount, l_tax, l_returnflag, l_linestatus, l_shipdate, l_commitdate, l_receiptdate, l_shipinstruct, l_shipmode, l_comment);
-
-statement ok
-CREATE TABLE services AS SELECT * FROM (VALUES
-    (1, 1, 10, 100, 1, 2, 3, 1, 2, 3, 1, 1, 1, 1, 1, 1, 1, 'Intro to Search', 'search analytics body', 'search content', 'alien galaxy film', 'alpha', 'search', 'engineering', 'sci-fi', 'north', 'US', 'Berlin', 'widget', 'Alice', 'open', 'AAPL', 100, 10, 9.5e0, 4200, 120, 2024, 1000, 70000, 1, 500, 1, 42, DATE '2025-01-15', TIMESTAMP '2025-01-15 10:00:00', TIMESTAMP '2025-01-16 10:00:00', DATE '2025-01-15', DATE '2025-01-15', TIMESTAMP '2025-01-15 10:00:00', TIMESTAMP '2025-01-15 10:00:00', 1, 1, 1, 1, 10, 100e0, 5e-2, 1e-2, 'N', 'O', DATE '1998-09-01', DATE '1998-08-15', DATE '1998-09-05', 'DELIVER IN PERSON', 'AIR', 'first lineitem'),
-    (2, 2, 20, 200, 2, 3, 4, 2, 3, 4, 2, 2, 2, 2, 2, 2, 2, 'Scaling Analytics', 'another text body', 'analytics content', 'biggest blockbuster story', 'beta', 'analytics', 'product', 'drama', 'south', 'DE', 'Paris', 'gadget', 'Bob', 'closed', 'MSFT', 200, 20, 19.5e0, 5100, 95, 2025, 2500, 80000, 2, 700, 2, 84, DATE '2025-03-01', TIMESTAMP '2025-03-01 11:00:00', TIMESTAMP '2025-03-02 11:00:00', DATE '2025-03-01', DATE '2025-03-01', TIMESTAMP '2025-03-01 11:00:00', TIMESTAMP '2025-03-01 11:00:00', 2, 2, 2, 2, 20, 200e0, 1e-1, 2e-2, 'R', 'F', DATE '1998-09-02', DATE '1998-08-16', DATE '1998-09-06', 'TAKE BACK RETURN', 'MAIL', 'second lineitem')
-) AS t(id, i, j, k, x, y, z, a, b, c, article_id, comment_id, author_id, customer_id, order_id, product_id, employee_id, title, body, content, description, name, tag, category, genre, region, country, city, product, customer, status, symbol, amount, quantity, price, views, runtime, year, revenue, salary, grade, balance, count, value, published_at, created_at, updated_at, date, sale_date, ts, time, l_orderkey, l_partkey, l_suppkey, l_linenumber, l_quantity, l_extendedprice, l_discount, l_tax, l_returnflag, l_linestatus, l_shipdate, l_commitdate, l_receiptdate, l_shipinstruct, l_shipmode, l_comment);
-
-statement ok
-COPY (SELECT * FROM (VALUES
-    (1, 'alpha', 10),
-    (2, 'beta', 20)
-) AS t("id", "name", "value")) TO '${__TEST_DIR__}/data_import_and_export_partitioning_hive_partitioning_example_001_1_parquet_1.parquet' (FORMAT parquet);
-
-statement ok
-COPY (SELECT * FROM (VALUES
-    (1, 'alpha', 10),
-    (2, 'beta', 20)
-) AS t("id", "name", "value")) TO '${__TEST_DIR__}/data_import_and_export_partitioning_hive_partitioning_example_001_1_parquet_2.parquet' (FORMAT parquet);
+# DOCS_TEST: write
 
 # DOCS_TEST_RAW
-#| SELECT *
-#| FROM read_parquet('orders/*/*/*.parquet', hive_partitioning = true);
+#| CREATE TABLE orders (
+#|     id INTEGER,
+#|     customer TEXT,
+#|     amount NUMERIC(8, 2),
+#|     ordered_on DATE
+#| );
+#|
+#| INSERT INTO orders VALUES
+#|     (1, 'Ana', 19.90, '2025-11-03'),
+#|     (2, 'Ben', 45.00, '2025-12-14'),
+#|     (3, 'Ana', 12.50, '2026-01-09'),
+#|     (4, 'Cleo', 80.00, '2026-01-21'),
+#|     (5, 'Ben', 33.30, '2026-02-02');
+#|
+#| COPY (
+#|     SELECT
+#|         *,
+#|         year(ordered_on) AS year,
+#|         month(ordered_on) AS month
+#|     FROM orders
+#| ) TO '/data/orders' (FORMAT parquet, PARTITION_BY (year, month));
 
 # DOCS_TEST_BODY
 
-query
-SELECT *
-FROM read_parquet('${__TEST_DIR__}/data_import_and_export_partitioning_hive_partitioning_example_001_1_parquet_*.parquet', hive_partitioning = true);
-----
-id	name	value
-1	alpha	10
-2	beta	20
-1	alpha	10
-2	beta	20
-
-# DOCS_TEST: example_002
-
-statement ok
-DROP TABLE IF EXISTS orders;
-
 statement ok
 CREATE TABLE orders (
-    order_id INTEGER,
-    customer VARCHAR,
-    amount INTEGER,
-    year INTEGER,
-    month INTEGER
+    id INTEGER,
+    customer TEXT,
+    amount NUMERIC(8, 2),
+    ordered_on DATE
 );
 
 statement ok
 INSERT INTO orders VALUES
-    (1, 'Ada', 100, 2024, 1),
-    (2, 'Bob', 150, 2024, 2),
-    (3, 'Cara', 200, 2025, 1);
+    (1, 'Ana', 19.90, '2025-11-03'),
+    (2, 'Ben', 45.00, '2025-12-14'),
+    (3, 'Ana', 12.50, '2026-01-09'),
+    (4, 'Cleo', 80.00, '2026-01-21'),
+    (5, 'Ben', 33.30, '2026-02-02');
+
+statement ok
+COPY (
+    SELECT
+        *,
+        year(ordered_on) AS year,
+        month(ordered_on) AS month
+    FROM orders
+) TO '${__TEST_DIR__}/orders' (FORMAT parquet, PARTITION_BY (year, month));
+
+# DOCS_TEST_END
+
+query
+SELECT replace(file, '${__TEST_DIR__}', '') AS file
+FROM glob('${__TEST_DIR__}/orders/**')
+ORDER BY file;
+----
+file
+/orders/year=2025/month=11/data_0.parquet
+/orders/year=2025/month=12/data_0.parquet
+/orders/year=2026/month=1/data_0.parquet
+/orders/year=2026/month=2/data_0.parquet
+
+query
+SELECT name
+FROM parquet_schema('${__TEST_DIR__}/orders/year=2026/month=1/data_0.parquet')
+WHERE name IN ('id', 'year', 'month');
+----
+name
+id
+
+# DOCS_TEST: read_glob
 
 # DOCS_TEST_RAW
-#| COPY orders
-#| TO 'orders' (FORMAT parquet, PARTITION_BY (year, month));
+#| SELECT *
+#| FROM read_parquet('/data/orders/*/*/*.parquet')
+#| ORDER BY id;
 
 # DOCS_TEST_BODY
 
-statement ok
-COPY orders
-TO '${__TEST_DIR__}/data_import_and_export_partitioning_hive_partitioning_example_002_orders' (FORMAT parquet, PARTITION_BY (year, month), OVERWRITE_OR_IGNORE);
+query
+SELECT *
+FROM read_parquet('${__TEST_DIR__}/orders/*/*/*.parquet')
+ORDER BY id;
+----
+id	customer	amount	ordered_on	month	year
+1	Ana	19.90	2025-11-03	11	2025
+2	Ben	45.00	2025-12-14	12	2025
+3	Ana	12.50	2026-01-09	1	2026
+4	Cleo	80.00	2026-01-21	1	2026
+5	Ben	33.30	2026-02-02	2	2026
 
-# DOCS_TEST: example_003
-
-statement ok
-DROP TABLE IF EXISTS services;
-
-statement ok
-CREATE TABLE services (
-    service_id INTEGER,
-    service_name VARCHAR,
-    timestamp TIMESTAMP
-);
-
-statement ok
-INSERT INTO services VALUES
-    (1, 'search', TIMESTAMP '2024-01-15 10:00:00'),
-    (2, 'analytics', TIMESTAMP '2024-02-20 12:30:00'),
-    (3, 'storage', TIMESTAMP '2025-01-05 09:15:00');
+# DOCS_TEST: read_folder
 
 # DOCS_TEST_RAW
-#| COPY (SELECT *, year(timestamp) AS year, month(timestamp) AS month FROM services)
-#| TO 'test' (PARTITION_BY (year, month));
+#| SELECT
+#|     year,
+#|     month,
+#|     count(*) AS orders
+#| FROM read_parquet('/data/orders')
+#| GROUP BY year, month
+#| ORDER BY year, month;
 
 # DOCS_TEST_BODY
 
-statement ok
-COPY (SELECT *, year(timestamp) AS year, month(timestamp) AS month FROM services)
-TO '${__TEST_DIR__}/data_import_and_export_partitioning_hive_partitioning_example_003_test' (PARTITION_BY (year, month), OVERWRITE_OR_IGNORE);
+query
+SELECT
+    year,
+    month,
+    count(*) AS orders
+FROM read_parquet('${__TEST_DIR__}/orders')
+GROUP BY year, month
+ORDER BY year, month;
+----
+year	month	orders
+2025	11	1
+2025	12	1
+2026	1	2
+2026	2	1
 
-# DOCS_TEST: example_004
+# DOCS_TEST_END
+
+query
+SELECT count(*) AS orders
+FROM '${__TEST_DIR__}/orders/**/*.parquet'
+WHERE year = 2026;
+----
+orders
+3
 
 statement ok
-COPY (SELECT * FROM (VALUES
-    (1, 'alpha', 10, 2024, 1),
-    (2, 'beta', 20, 2024, 2)
-) AS t("id", "name", "value", "year", "month"))
-TO '${__TEST_DIR__}/data_import_and_export_partitioning_hive_partitioning_example_004_test'
-(FORMAT parquet, PARTITION_BY (year, month), OVERWRITE_OR_IGNORE);
+COPY orders TO '${__TEST_DIR__}/by_customer_csv' (FORMAT csv, HEADER, PARTITION_BY (customer));
+
+query
+SELECT id, customer
+FROM read_csv('${__TEST_DIR__}/by_customer_csv')
+WHERE customer = 'Ana'
+ORDER BY id;
+----
+id	customer
+1	Ana
+3	Ana
+
+statement ok
+COPY orders TO '${__TEST_DIR__}/by_customer_json' (FORMAT json, PARTITION_BY (customer));
+
+query
+SELECT id, customer
+FROM read_json('${__TEST_DIR__}/by_customer_json')
+WHERE customer = 'Ana'
+ORDER BY id;
+----
+id	customer
+1	Ana
+3	Ana
+
+statement ok
+COPY orders TO '${__TEST_DIR__}/by_customer_both' (FORMAT parquet, PARTITION_BY (customer), WRITE_PARTITION_COLUMNS true);
+
+statement ok
+COPY (SELECT * FROM '${__TEST_DIR__}/by_customer_both/customer=Ana/data_0.parquet')
+TO '${__TEST_DIR__}/customer=Dora' (FORMAT parquet, ROW_GROUPS_PER_FILE 1);
+
+query
+SELECT id, customer
+FROM read_parquet('${__TEST_DIR__}/customer=Dora/*.parquet', hive_partitioning = false)
+ORDER BY id;
+----
+id	customer
+1	Ana
+3	Ana
+
+query
+SELECT id, customer
+FROM read_parquet('${__TEST_DIR__}/customer=Dora/*.parquet')
+ORDER BY id;
+----
+id	customer
+1	Dora
+3	Dora
+
+# DOCS_TEST: hive_partitioning_off
 
 # DOCS_TEST_RAW
-#| FROM read_parquet('test/*/*/*.parquet', hive_partitioning = false);
+#| SELECT *
+#| FROM read_parquet('/data/orders', hive_partitioning = false)
+#| ORDER BY id;
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM read_parquet('${__TEST_DIR__}/orders', hive_partitioning = false)
+ORDER BY id;
+----
+id	customer	amount	ordered_on
+1	Ana	19.90	2025-11-03
+2	Ben	45.00	2025-12-14
+3	Ana	12.50	2026-01-09
+4	Cleo	80.00	2026-01-21
+5	Ben	33.30	2026-02-02
+
+# DOCS_TEST: mismatch
+
+statement ok
+COPY (
+    SELECT
+        6 AS id,
+        'Dora' AS customer,
+        27.40::NUMERIC(8, 2) AS amount,
+        DATE '2026-03-05' AS ordered_on
+) TO '${__TEST_DIR__}/new_orders.parquet' (FORMAT parquet);
+
+# DOCS_TEST_RAW
+#| SELECT *
+#| FROM read_parquet(['/data/orders/year=2026/month=2/data_0.parquet', '/data/new_orders.parquet'])
+#| ORDER BY id;
 #|
-#| FROM read_parquet('test/*/*/*.parquet', hive_partitioning = true);
-
-# DOCS_TEST_BODY
-
-query
-FROM read_parquet('${__TEST_DIR__}/data_import_and_export_partitioning_hive_partitioning_example_004_test/*/*/*.parquet', hive_partitioning = false)
-ORDER BY id;
-----
-id	name	value
-1	alpha	10
-2	beta	20
-
-
-query
-FROM read_parquet('${__TEST_DIR__}/data_import_and_export_partitioning_hive_partitioning_example_004_test/*/*/*.parquet', hive_partitioning = true)
-ORDER BY id;
-----
-id	name	value	month	year
-1	alpha	10	1	2024
-2	beta	20	2	2024
-
-# DOCS_TEST: example_005
-
-statement ok
-COPY (SELECT * FROM (VALUES
-    (1, 'alpha', 10),
-    (2, 'beta', 20)
-) AS t("id", "name", "value")) TO '${__TEST_DIR__}/data_import_and_export_partitioning_hive_partitioning_example_005_1_parquet_1.parquet' (FORMAT parquet);
-
-statement ok
-COPY (SELECT * FROM (VALUES
-    (1, 'alpha', 10),
-    (2, 'beta', 20)
-) AS t("id", "name", "value")) TO '${__TEST_DIR__}/data_import_and_export_partitioning_hive_partitioning_example_005_1_parquet_2.parquet' (FORMAT parquet);
-
-# DOCS_TEST_RAW
-#| SELECT *
-#| FROM read_parquet('orders/*/*/*.parquet', hive_partitioning = true);
-
-# DOCS_TEST_BODY
-
-query
-SELECT *
-FROM read_parquet('${__TEST_DIR__}/data_import_and_export_partitioning_hive_partitioning_example_005_1_parquet_*.parquet', hive_partitioning = true);
-----
-id	name	value
-1	alpha	10
-2	beta	20
-1	alpha	10
-2	beta	20
-
-# DOCS_TEST: example_006
-
-statement ok
-COPY (SELECT * FROM (VALUES
-    (1, 'november order', 110, 2022, 11),
-    (2, 'december order', 120, 2022, 12),
-    (3, 'older order', 90, 2021, 11)
-) AS t("id", "name", "value", "year", "month"))
-TO '${__TEST_DIR__}/data_import_and_export_partitioning_hive_partitioning_example_006_orders'
-(FORMAT parquet, PARTITION_BY (year, month), OVERWRITE_OR_IGNORE);
-
-# DOCS_TEST_RAW
-#| SELECT *
-#| FROM read_parquet('orders/*/*/*.parquet', hive_partitioning = true)
-#| WHERE year = 2022
-#|   AND month = 11;
-
-# DOCS_TEST_BODY
-
-query
-SELECT *
-FROM read_parquet('${__TEST_DIR__}/data_import_and_export_partitioning_hive_partitioning_example_006_orders/*/*/*.parquet', hive_partitioning = true)
-WHERE year = 2022
-  AND month = 11;
-----
-id	name	value	month	year
-1	november order	110	11	2022
-
-# DOCS_TEST: example_008
-
-statement ok
-COPY (SELECT * FROM (VALUES
-    (1, 'alpha', 10, DATE '2024-01-01', 5),
-    (2, 'beta', 20, DATE '2024-02-01', 6)
-) AS t("id", "name", "value", "release", "orders"))
-TO '${__TEST_DIR__}/data_import_and_export_partitioning_hive_partitioning_example_008_dir'
-(FORMAT parquet, PARTITION_BY (release, orders), OVERWRITE_OR_IGNORE);
-
-# DOCS_TEST_RAW
 #| SELECT *
 #| FROM read_parquet(
-#|     'dir/**/*.parquet',
-#|     hive_partitioning = true,
-#|     hive_types = {'release': DATE, 'orders': BIGINT}
-#| );
+#|     ['/data/orders/year=2026/month=2/data_0.parquet', '/data/new_orders.parquet'],
+#|     hive_partitioning = true
+#| )
+#| ORDER BY id;
+#| ----
+#| id	customer	amount	ordered_on
+#| 5	Ben	33.30	2026-02-02
+#| 6	Dora	27.40	2026-03-05
+#|
+#| db error: ERROR: Hive partition mismatch between file "/data/orders/year=2026/month=2/data_0.parquet" and "/data/new_orders.parquet": key "month" not found
 
 # DOCS_TEST_BODY
 
 query
 SELECT *
+FROM read_parquet(['${__TEST_DIR__}/orders/year=2026/month=2/data_0.parquet', '${__TEST_DIR__}/new_orders.parquet'])
+ORDER BY id;
+----
+id	customer	amount	ordered_on
+5	Ben	33.30	2026-02-02
+6	Dora	27.40	2026-03-05
+
+query error
+SELECT *
 FROM read_parquet(
-    '${__TEST_DIR__}/data_import_and_export_partitioning_hive_partitioning_example_008_dir/**/*.parquet',
-    hive_partitioning = true,
-    hive_types = {'release': DATE, 'orders': BIGINT}
+    ['${__TEST_DIR__}/orders/year=2026/month=2/data_0.parquet', '${__TEST_DIR__}/new_orders.parquet'],
+    hive_partitioning = true
 )
 ORDER BY id;
 ----
-id	name	value	orders	release
-1	alpha	10	5	2024-01-01
-2	beta	20	6	2024-02-01
+db error: ERROR: Hive partition mismatch between file "<slt:ignore>/orders/year=2026/month=2/data_0.parquet" and "<slt:ignore>/new_orders.parquet": key "month" not found
+
+
+# DOCS_TEST_END
+
+statement ok
+COPY orders TO '${__TEST_DIR__}/env=prod' (FORMAT csv, HEADER, PER_THREAD_OUTPUT true);
+
+statement ok
+COPY orders TO '${__TEST_DIR__}/env=prod/orders' (FORMAT parquet, ROW_GROUPS_PER_FILE 1);
+
+query
+SELECT DISTINCT env
+FROM read_parquet('${__TEST_DIR__}/env=prod/orders/*.parquet');
+----
+env
+prod
+
+statement ok
+COPY orders TO '${__TEST_DIR__}/year=2025.parquet' (FORMAT parquet);
+
+query
+DESCRIBE SELECT * FROM '${__TEST_DIR__}/year=2025.parquet';
+----
+column_name	column_type	null	key	default	extra
+id	INTEGER	YES	NULL	NULL	NULL
+customer	VARCHAR	YES	NULL	NULL	NULL
+amount	DECIMAL(8,2)	YES	NULL	NULL	NULL
+ordered_on	DATE	YES	NULL	NULL	NULL
+
+# DOCS_TEST: filter_keys
+
+# DOCS_TEST_RAW
+#| EXPLAIN
+#| SELECT id, customer
+#| FROM read_parquet('/data/orders')
+#| WHERE year = 2026 AND month = 1;
+
+# DOCS_TEST_BODY
+
+query
+EXPLAIN
+SELECT id, customer
+FROM read_parquet('${__TEST_DIR__}/orders')
+WHERE year = 2026 AND month = 1;
+----
+QUERY PLAN
+╭─ READ_PARQUET ─────────────────────────╮
+│ Function: READ_PARQUET                 │
+│ Projections: id, customer              │
+│ File Filters: (year = 2026)(month = 1) │
+│ Scanning Files: 1/4                    │
+│ ~1 row                                 │
+╰────────────────────────────────────────╯
+
+# DOCS_TEST_END
+
+query
+SELECT id, customer
+FROM read_parquet('${__TEST_DIR__}/orders')
+WHERE year = 2026 AND month = 1
+ORDER BY id;
+----
+id	customer
+3	Ana
+4	Cleo
+
+query
+EXPLAIN (FORMAT compact)
+SELECT id
+FROM read_parquet('${__TEST_DIR__}/orders')
+WHERE year * 100 + month >= 202512;
+----
+QUERY PLAN
+READ_PARQUET (est=1) Function: READ_PARQUET; Projections: id; File Filters: (((year * 100) + month) >= 202512); Scanning Files: 3/4
+
+query
+EXPLAIN (FORMAT compact)
+SELECT id
+FROM read_parquet('${__TEST_DIR__}/orders')
+WHERE year >= 2025 AND month IN (11, 12);
+----
+QUERY PLAN
+READ_PARQUET (est=2) Function: READ_PARQUET; Projections: id; File Filters: (month IN (11, 12)); Scanning Files: 2/4
+
+# DOCS_TEST: filter_file_column
+
+# DOCS_TEST_RAW
+#| EXPLAIN
+#| SELECT id, customer
+#| FROM read_parquet('/data/orders')
+#| WHERE ordered_on >= '2026-01-15' AND year >= 2026;
+
+# DOCS_TEST_BODY
+
+query
+EXPLAIN
+SELECT id, customer
+FROM read_parquet('${__TEST_DIR__}/orders')
+WHERE ordered_on >= '2026-01-15' AND year >= 2026;
+----
+QUERY PLAN
+╭─ READ_PARQUET ───────────────────╮
+│ Function: READ_PARQUET           │
+│ Projections: id, customer        │
+│ Column Filter:                   │
+│ ordered_on >= '2026-01-15'::DATE │
+│ File Filters: year >= 2026       │
+│ Scanning Files: 2/4              │
+│ ~1 row                           │
+╰──────────────────────────────────╯
+
+# DOCS_TEST_END
+
+query
+EXPLAIN
+SELECT id, customer
+FROM read_parquet('${__TEST_DIR__}/orders')
+WHERE ordered_on >= '2026-01-15';
+----
+QUERY PLAN
+╭─ READ_PARQUET ───────────────────╮
+│ Function: READ_PARQUET           │
+│ Projections: id, customer        │
+│ Column Filter:                   │
+│ ordered_on >= '2026-01-15'::DATE │
+│ ~1 row                           │
+╰──────────────────────────────────╯
+
+# DOCS_TEST: types
+
+# DOCS_TEST_RAW
+#| COPY (
+#|     SELECT *
+#|     FROM (VALUES
+#|         (1, 'tea', DATE '2026-03-01', '007'),
+#|         (2, 'mugs', DATE '2026-03-02', '012')
+#|     ) AS t(id, item, day, warehouse)
+#| ) TO '/data/shipments' (FORMAT parquet, PARTITION_BY (day, warehouse));
+#|
+#| SELECT
+#|     id,
+#|     day,
+#|     typeof(day) AS day_type,
+#|     warehouse,
+#|     typeof(warehouse) AS warehouse_type
+#| FROM read_parquet('/data/shipments')
+#| ORDER BY id;
+
+# DOCS_TEST_BODY
+
+statement ok
+COPY (
+    SELECT *
+    FROM (VALUES
+        (1, 'tea', DATE '2026-03-01', '007'),
+        (2, 'mugs', DATE '2026-03-02', '012')
+    ) AS t(id, item, day, warehouse)
+) TO '${__TEST_DIR__}/shipments' (FORMAT parquet, PARTITION_BY (day, warehouse));
+
+query
+SELECT
+    id,
+    day,
+    typeof(day) AS day_type,
+    warehouse,
+    typeof(warehouse) AS warehouse_type
+FROM read_parquet('${__TEST_DIR__}/shipments')
+ORDER BY id;
+----
+id	day	day_type	warehouse	warehouse_type
+1	2026-03-01	DATE	007	VARCHAR
+2	2026-03-02	DATE	012	VARCHAR
+
+# DOCS_TEST_END
+
+query
+SELECT
+    typeof(year) AS year_type,
+    typeof(month) AS month_type
+FROM read_parquet('${__TEST_DIR__}/orders')
+LIMIT 1;
+----
+year_type	month_type
+BIGINT	BIGINT
+
+query
+SELECT id
+FROM read_parquet('${__TEST_DIR__}/shipments')
+WHERE warehouse = 7;
+----
+id
+1
+
+statement error
+SELECT id
+FROM read_parquet('${__TEST_DIR__}/shipments')
+WHERE warehouse > 7;
+----
+db error: ERROR: Cannot compare values of type VARCHAR and type INTEGER_LITERAL - an explicit cast is required
+
+
+statement ok
+COPY (SELECT 1 AS id) TO '${__TEST_DIR__}/at=2026-03-01 10:30:00' (FORMAT parquet, ROW_GROUPS_PER_FILE 1);
+
+query
+SELECT
+    at,
+    typeof(at) AS at_type
+FROM read_parquet('${__TEST_DIR__}/at=*/*.parquet');
+----
+at	at_type
+2026-03-01 10:30:00	TIMESTAMP
+
+statement ok
+COPY (
+    SELECT
+        1 AS id,
+        TIMESTAMP '2026-03-01 10:30:00' AS at,
+        2.5 AS weight,
+        true AS paid
+) TO '${__TEST_DIR__}/visits' (FORMAT parquet, PARTITION_BY (at, weight, paid));
+
+query
+SELECT replace(file, '${__TEST_DIR__}', '') AS file
+FROM glob('${__TEST_DIR__}/visits/**');
+----
+file
+/visits/at=2026-03-01%2010%3A30%3A00/weight=2.5/paid=true/data_0.parquet
+
+query
+SELECT
+    typeof(weight) AS weight_type,
+    typeof(paid) AS paid_type
+FROM read_parquet('${__TEST_DIR__}/visits');
+----
+weight_type	paid_type
+VARCHAR	VARCHAR
+
+query
+SELECT
+    typeof(at) AS at_type,
+    typeof(weight) AS weight_type,
+    typeof(paid) AS paid_type
+FROM read_parquet('${__TEST_DIR__}/visits', hive_types = {'at': 'TIMESTAMP', 'weight': 'DECIMAL(4,1)', 'paid': 'BOOLEAN'});
+----
+at_type	weight_type	paid_type
+TIMESTAMP	DECIMAL(4,1)	BOOLEAN
+
+# DOCS_TEST: hive_types
+
+# DOCS_TEST_RAW
+#| SELECT
+#|     id,
+#|     day,
+#|     typeof(day) AS day_type,
+#|     warehouse,
+#|     typeof(warehouse) AS warehouse_type
+#| FROM read_parquet('/data/shipments', hive_types = {'warehouse': 'INTEGER'})
+#| WHERE warehouse > 7;
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    id,
+    day,
+    typeof(day) AS day_type,
+    warehouse,
+    typeof(warehouse) AS warehouse_type
+FROM read_parquet('${__TEST_DIR__}/shipments', hive_types = {'warehouse': 'INTEGER'})
+WHERE warehouse > 7;
+----
+id	day	day_type	warehouse	warehouse_type
+2	2026-03-02	DATE	12	INTEGER
+
+# DOCS_TEST: hive_types_errors
+
+# DOCS_TEST_RAW
+#| SELECT *
+#| FROM read_parquet('/data/shipments', hive_types = {'region': 'INTEGER'});
+#|
+#| SELECT *
+#| FROM read_parquet('/data/shipments', hive_types = {'warehouse': 'DATE'});
+
+# DOCS_TEST_BODY
+
+statement error
+SELECT *
+FROM read_parquet('${__TEST_DIR__}/shipments', hive_types = {'region': 'INTEGER'});
+----
+db error: ERROR: Unknown hive_type: "region" does not appear to be a partition
+
+
+statement error
+SELECT *
+FROM read_parquet('${__TEST_DIR__}/shipments', hive_types = {'warehouse': 'DATE'});
+----
+db error: ERROR: Unable to cast '007' (from hive partition column 'WAREHOUSE') to: 'DATE'
+
+
+# DOCS_TEST_END
+
+statement error
+SELECT *
+FROM read_parquet('${__TEST_DIR__}/shipments', hive_types = {'warehouse': 'INTEGER'}, hive_partitioning = false);
+----
+db error: ERROR: cannot disable hive_partitioning when hive_types is enabled
+
+
+statement ok
+COPY orders TO '${__TEST_DIR__}/Year=2025' (FORMAT parquet, ROW_GROUPS_PER_FILE 1);
+
+query
+SELECT DISTINCT typeof(year) AS year_type
+FROM read_parquet('${__TEST_DIR__}/Year=2025/*.parquet', hive_types = {'Year': 'INTEGER'})
+WHERE year = 2025;
+----
+year_type
+INTEGER
+
+statement error
+SELECT *
+FROM read_parquet('${__TEST_DIR__}/Year=2025/*.parquet', hive_types = {'year': 'INTEGER'});
+----
+db error: ERROR: Unknown hive_type: "year" does not appear to be a partition
+
+
+# DOCS_TEST: hive_types_autocast
+
+# DOCS_TEST_RAW
+#| SELECT
+#|     id,
+#|     day,
+#|     typeof(day) AS day_type
+#| FROM read_parquet('/data/shipments', hive_types_autocast = false)
+#| ORDER BY id;
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    id,
+    day,
+    typeof(day) AS day_type
+FROM read_parquet('${__TEST_DIR__}/shipments', hive_types_autocast = false)
+ORDER BY id;
+----
+id	day	day_type
+1	2026-03-01	VARCHAR
+2	2026-03-02	VARCHAR
+
+# DOCS_TEST: special_values
+
+# DOCS_TEST_RAW
+#| COPY (
+#|     SELECT *
+#|     FROM (VALUES
+#|         (1, 'Berlin'),
+#|         (2, 'New York'),
+#|         (3, NULL),
+#|         (4, '')
+#|     ) AS t(id, city)
+#| ) TO '/data/customers' (FORMAT parquet, PARTITION_BY (city));
+#|
+#| SELECT file
+#| FROM glob('/data/customers/**')
+#| ORDER BY file;
+#|
+#| SELECT
+#|     id,
+#|     city,
+#|     city = '' AS is_empty
+#| FROM read_parquet('/data/customers')
+#| ORDER BY id;
+#| ----
+#| file
+#| /data/customers/city=/data_0.parquet
+#| /data/customers/city=Berlin/data_0.parquet
+#| /data/customers/city=New%20York/data_0.parquet
+#| /data/customers/city=__HIVE_DEFAULT_PARTITION__/data_0.parquet
+#|
+#| id	city	is_empty
+#| 1	Berlin	f
+#| 2	New York	f
+#| 3	NULL	NULL
+#| 4	(empty)	t
+
+# DOCS_TEST_BODY
+
+statement ok
+COPY (
+    SELECT *
+    FROM (VALUES
+        (1, 'Berlin'),
+        (2, 'New York'),
+        (3, NULL),
+        (4, '')
+    ) AS t(id, city)
+) TO '${__TEST_DIR__}/customers' (FORMAT parquet, PARTITION_BY (city));
+
+query
+SELECT replace(file, '${__TEST_DIR__}', '/data') AS file
+FROM glob('${__TEST_DIR__}/customers/**')
+ORDER BY file;
+----
+file
+/data/customers/city=/data_0.parquet
+/data/customers/city=Berlin/data_0.parquet
+/data/customers/city=New%20York/data_0.parquet
+/data/customers/city=__HIVE_DEFAULT_PARTITION__/data_0.parquet
+
+query
+SELECT
+    id,
+    city,
+    city = '' AS is_empty
+FROM read_parquet('${__TEST_DIR__}/customers')
+ORDER BY id;
+----
+id	city	is_empty
+1	Berlin	f
+2	New York	f
+3	NULL	NULL
+4	(empty)	t
+
+# DOCS_TEST_END
+
+query
+EXPLAIN (FORMAT compact)
+SELECT id
+FROM read_parquet('${__TEST_DIR__}/customers')
+WHERE city IS NULL;
+----
+QUERY PLAN
+READ_PARQUET (est=1) Function: READ_PARQUET; Projections: id; File Filters: (city IS NULL); Scanning Files: 1/4
+
+statement ok
+COPY (SELECT 1 AS id, 'A/B' AS name) TO '${__TEST_DIR__}/slash' (FORMAT parquet, PARTITION_BY (name));
+
+query
+SELECT
+    name,
+    (SELECT replace(file, '${__TEST_DIR__}', '') FROM glob('${__TEST_DIR__}/slash/**')) AS file
+FROM read_parquet('${__TEST_DIR__}/slash');
+----
+name	file
+A/B	/slash/name=A%2FB/data_0.parquet
+
+# DOCS_TEST: write_missing_column
+
+# DOCS_TEST_RAW
+#| COPY orders TO '/data/by_region' (FORMAT parquet, PARTITION_BY (region));
+
+# DOCS_TEST_BODY
+
+statement error
+COPY orders TO '${__TEST_DIR__}/by_region' (FORMAT parquet, PARTITION_BY (region));
+----
+db error: ERROR: "partition_by" expected to find region, but it was not found in the table
+
+
+# DOCS_TEST: load
+
+# DOCS_TEST_RAW
+#| CREATE TABLE order_archive AS
+#| SELECT *
+#| FROM read_parquet('/data/orders')
+#| WHERE year = 2025;
+#|
+#| INSERT INTO order_archive BY NAME
+#| SELECT *
+#| FROM read_parquet('/data/orders')
+#| WHERE year = 2026 AND month = 1;
+#|
+#| SELECT id, customer, year, month
+#| FROM order_archive
+#| ORDER BY id;
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE order_archive AS
+SELECT *
+FROM read_parquet('${__TEST_DIR__}/orders')
+WHERE year = 2025;
+
+statement ok
+INSERT INTO order_archive BY NAME
+SELECT *
+FROM read_parquet('${__TEST_DIR__}/orders')
+WHERE year = 2026 AND month = 1;
+
+query
+SELECT id, customer, year, month
+FROM order_archive
+ORDER BY id;
+----
+id	customer	year	month
+1	Ana	2025	11
+2	Ben	2025	12
+3	Ana	2026	1
+4	Cleo	2026	1
+
+# DOCS_TEST_END
+
+statement ok
+CREATE TABLE orders_copy (
+    id INTEGER,
+    customer TEXT,
+    amount NUMERIC(8, 2),
+    ordered_on DATE
+);
+
+statement ok
+COPY orders_copy FROM '${__TEST_DIR__}/orders/*/*/*.parquet';
+
+query
+SELECT count(*) AS orders
+FROM orders_copy;
+----
+orders
+5
+
+statement error
+COPY order_archive FROM '${__TEST_DIR__}/orders/*/*/*.parquet';
+----
+db error: ERROR: Failed to read file(s) "<slt:ignore>" - column count mismatch: expected 6 columns but found 4
+Table schema: id INTEGER, customer VARCHAR, amount DECIMAL(8,2), ordered_on DATE, month BIGINT, year BIGINT
+File schema: id INTEGER, customer VARCHAR, amount DECIMAL(8,2), ordered_on DATE
+
+Possible solutions:
+* Manually specify which columns to insert using "INSERT INTO tbl SELECT ... FROM read_parquet(...)"
+
+
+# DOCS_TEST: view
+
+# DOCS_TEST_RAW
+#| CREATE VIEW order_files AS
+#| SELECT *
+#| FROM read_parquet('/data/orders');
+#|
+#| COPY (
+#|     SELECT
+#|         6 AS id,
+#|         'Dora' AS customer,
+#|         27.40 AS amount,
+#|         DATE '2026-03-05' AS ordered_on,
+#|         2026 AS year,
+#|         3 AS month
+#| ) TO '/data/orders' (FORMAT parquet, PARTITION_BY (year, month), APPEND);
+#|
+#| SELECT id, customer, year, month
+#| FROM order_files
+#| WHERE year = 2026
+#| ORDER BY id;
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE VIEW order_files AS
+SELECT *
+FROM read_parquet('${__TEST_DIR__}/orders');
+
+statement ok
+COPY (
+    SELECT
+        6 AS id,
+        'Dora' AS customer,
+        27.40 AS amount,
+        DATE '2026-03-05' AS ordered_on,
+        2026 AS year,
+        3 AS month
+) TO '${__TEST_DIR__}/orders' (FORMAT parquet, PARTITION_BY (year, month), APPEND);
+
+query
+SELECT id, customer, year, month
+FROM order_files
+WHERE year = 2026
+ORDER BY id;
+----
+id	customer	year	month
+3	Ana	2026	1
+4	Cleo	2026	1
+5	Ben	2026	2
+6	Dora	2026	3

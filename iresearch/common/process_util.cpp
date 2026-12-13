@@ -2,8 +2,10 @@
 
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/common/query_context.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/common/windows.hpp"
+
+#include <absl/strings/str_cat.h>
+#include <fast_float/fast_float.h>
 
 #ifdef _WIN32
 #include "iresearch/common/windows_util.hpp"
@@ -67,11 +69,9 @@ bool ProcessUtil::ProcessIsRunning(int64_t pid) {
 
 namespace {
 
-string FormatProcessDescription(const string &process_name, const string &process_owner, int64_t pid) {
-	return StringUtil::Format("%s%s",
-	                          !process_name.empty() ? StringUtil::Format("%s (PID %d)", process_name, pid)
-	                                                : StringUtil::Format("PID %d", pid),
-	                          !process_owner.empty() ? StringUtil::Format(" by user %s", process_owner) : "");
+string FormatProcessDescription(std::string_view process_name, std::string_view process_owner, int64_t pid) {
+	return absl::StrCat(process_name, process_name.empty() ? "PID " : " (PID ", pid, process_name.empty() ? "" : ")",
+	                    process_owner.empty() ? "" : " by user ", process_owner);
 }
 
 } // namespace
@@ -108,7 +108,7 @@ string ProcessUtil::GetProcessDescription(FileSystem &fs, int64_t pid) {
 	string process_name, process_owner;
 
 	try {
-		auto cmdline_file = fs.OpenFile(StringUtil::Format("/proc/%d/cmdline", pid), FileFlags::FILE_FLAGS_READ);
+		auto cmdline_file = fs.OpenFile(absl::StrCat("/proc/", pid, "/cmdline"), FileFlags::FILE_FLAGS_READ);
 		auto cmdline = cmdline_file->ReadLine(QueryContext());
 		process_name = basename(const_cast<char *>(cmdline.c_str())); // NOLINT: old C API does not take const
 	} catch (std::exception &) {
@@ -119,7 +119,7 @@ string ProcessUtil::GetProcessDescription(FileSystem &fs, int64_t pid) {
 	{
 		char exe_target[PATH_MAX];
 		memset(exe_target, '\0', PATH_MAX);
-		auto proc_exe_link = StringUtil::Format("/proc/%d/exe", pid);
+		auto proc_exe_link = absl::StrCat("/proc/", pid, "/exe");
 		auto readlink_n = readlink(proc_exe_link.c_str(), exe_target, PATH_MAX);
 		if (readlink_n > 0) {
 			process_name = exe_target;
@@ -128,11 +128,14 @@ string ProcessUtil::GetProcessDescription(FileSystem &fs, int64_t pid) {
 
 	// try to find out who created that process
 	try {
-		auto loginuid_file = fs.OpenFile(StringUtil::Format("/proc/%d/loginuid", pid), FileFlags::FILE_FLAGS_READ);
-		auto uid = std::stoi(loginuid_file->ReadLine(QueryContext()));
-		auto pw = getpwuid(uid);
-		if (pw) {
-			process_owner = pw->pw_name;
+		auto loginuid_file = fs.OpenFile(absl::StrCat("/proc/", pid, "/loginuid"), FileFlags::FILE_FLAGS_READ);
+		auto loginuid = loginuid_file->ReadLine(QueryContext());
+		int32_t uid = 0;
+		if (fast_float::from_chars(loginuid.data(), loginuid.data() + loginuid.size(), uid).ec == std::errc {}) {
+			auto pw = getpwuid(uid);
+			if (pw) {
+				process_owner = pw->pw_name;
+			}
 		}
 	} catch (std::exception &) {
 		// ignore
@@ -156,7 +159,7 @@ string ProcessUtil::GetProcessDescription(FileSystem &fs, int64_t pid) {
 	}
 	CloseHandle(process);
 	// the owner would need the process token, which we do not ask for
-	return FormatProcessDescription(process_name, string(), pid);
+	return FormatProcessDescription(process_name, {}, pid);
 }
 
 #else

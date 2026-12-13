@@ -14,6 +14,12 @@
 #include "iresearch/common/enums/file_compression_type.hpp"
 #include "iresearch/catalog/catalog_entry_retriever.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/strip.h>
+#include <span>
+
 namespace duckdb {
 
 class ClientContext;
@@ -65,32 +71,18 @@ struct ReplacementScan {
 	    : function(function), data(std::move(data_p)) {
 	}
 
-	static bool CanReplace(const string &table_name, const vector<string> &extensions) {
-		auto lower_name = StringUtil::Lower(table_name);
-
-		if (StringUtil::EndsWith(lower_name, CompressionExtensionFromType(FileCompressionType::GZIP))) {
-			lower_name = lower_name.substr(0, lower_name.size() - 3);
-		} else if (StringUtil::EndsWith(lower_name, CompressionExtensionFromType(FileCompressionType::ZSTD))) {
-			lower_name = lower_name.substr(0, lower_name.size() - 4);
+	static bool CanReplace(std::string_view table_name, std::span<const std::string_view> extensions) {
+		const auto lower_table_name = StringUtil::Lower(table_name);
+		std::string_view lower_name = lower_table_name;
+		if (!absl::ConsumeSuffix(&lower_name, CompressionExtensionFromType(FileCompressionType::GZIP))) {
+			absl::ConsumeSuffix(&lower_name, CompressionExtensionFromType(FileCompressionType::ZSTD));
 		}
 
-		for (auto &extension : extensions) {
-			if (StringUtil::EndsWith(lower_name, "." + extension) ||
-			    StringUtil::Contains(lower_name, "." + extension + "?")) {
-				return true;
-			}
-		}
-
-		return false;
-	}
-
-	static string GetFullPath(const string &catalog, const string &schema, const string &table) {
-		string table_name = catalog;
-		if (!schema.empty()) {
-			table_name += (!table_name.empty() ? "." : "") + schema;
-		}
-		table_name += (!table_name.empty() ? "." : "") + table;
-		return table_name;
+		return absl::c_any_of(extensions, [&](std::string_view extension) {
+			const auto query_suffix = absl::StrCat(".", extension, "?");
+			const auto suffix = std::string_view(query_suffix).substr(0, query_suffix.size() - 1);
+			return lower_name.ends_with(suffix) || absl::StrContains(lower_name, query_suffix);
+		});
 	}
 
 	//! Joins every component of the name, which can be qualified deeper than [catalog, schema]
@@ -100,7 +92,7 @@ struct ReplacementScan {
 			if (component.empty()) {
 				continue;
 			}
-			table_name += (!table_name.empty() ? "." : "") + component.GetIdentifierName();
+			absl::StrAppend(&table_name, table_name.empty() ? "" : ".", component.GetIdentifierName());
 		}
 		return table_name;
 	}

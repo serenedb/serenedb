@@ -19,6 +19,8 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/settings.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 namespace {
@@ -52,8 +54,9 @@ vector<LogicalType> MapSortedColumns(const vector<unique_ptr<Expression>> &child
 //! The struct type of a buffered row: the buffered columns named v0, v1, ...
 LogicalType BufferStructType(const vector<LogicalType> &column_types) {
 	child_list_t<LogicalType> children;
+	children.reserve(column_types.size());
 	for (idx_t i = 0; i < column_types.size(); i++) {
-		children.emplace_back("v" + to_string(i), column_types[i]);
+		children.emplace_back(absl::StrCat("v", i), column_types[i]);
 	}
 	return LogicalType::STRUCT(std::move(children));
 }

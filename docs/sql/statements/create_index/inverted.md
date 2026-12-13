@@ -106,7 +106,7 @@ Other transactions write as if a `UNIQUE` index did not exist until it commits: 
 
 `CREATE INDEX` and `CREATE OR REPLACE INDEX` on a table also wait for the compactions already merging the table's segments to finish, and no other compaction of the table starts meanwhile. Until the statement returns, compaction, background or `VACUUM (COMPACT_TABLE)`, leaves the segments it rebuilds alone and merges only the segments written during it.
 
-The build goes through the table's existing segments a group of [`search_backfill_group_bytes`](../../../configuration/overview.md#search-and-indexing) (1 GB by default) at a time, and needs extra disk of at most about twice one group while it runs.
+The build goes through the table's existing segments a group of [`search_backfill_group_bytes`](../../../reference/settings.md#search-and-indexing) (1 GB by default) at a time, and needs extra disk of at most about twice one group while it runs.
 
 The transaction that creates an index of a table can query with it as soon as `CREATE INDEX` returns; other transactions can once it commits. A `REPEATABLE READ` transaction whose snapshot predates writes of other transactions to the table keeps reading the table as of its snapshot, without the new index, until it commits: a query that needs the index, such as `@@` on the table's column, fails as it does on a table without the index, and a query of the index itself (`FROM <index_name>`) fails with `could not serialize access due to concurrent update`.
 

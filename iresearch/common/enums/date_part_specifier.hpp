@@ -61,5 +61,6 @@ inline bool IsBigintDatepart(DatePartSpecifier part_code) {
 
 DUCKDB_API bool TryGetDatePartSpecifier(std::string_view specifier, DatePartSpecifier &result);
 DUCKDB_API DatePartSpecifier GetDatePartSpecifier(std::string_view specifier);
+DUCKDB_API std::string_view DatePartUnaryFunctionName(DatePartSpecifier part);
 
 } // namespace duckdb

@@ -1,4 +1,10 @@
 #include "iresearch/postgres/storage/postgres_catalog.hpp"
+
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+#include <absl/strings/str_split.h>
+#include <absl/synchronization/mutex.h>
+
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/catalog/catalog.hpp"
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
@@ -43,10 +49,14 @@ string PostgresCatalog::GetConnectDisplay() {
 	}
 	// `postgres://<host>[:<port>]` — standard postgres URI shorthand. dbname is already shown
 	// via current_database in the prompt, so it's omitted here.
-	string host, port;
-	for (auto &pair : StringUtil::Split(connection_string, " ")) {
+	const auto connection = [&] {
+		const absl::MutexLock rds_token_lock(rds_token_mutex);
+		return connection_string;
+	}();
+	std::string_view host, port;
+	for (std::string_view pair : absl::StrSplit(connection, ' ', absl::SkipEmpty())) {
 		auto eq = pair.find('=');
-		if (eq == string::npos) {
+		if (eq == std::string_view::npos) {
 			continue;
 		}
 		auto key = pair.substr(0, eq);
@@ -57,14 +67,7 @@ string PostgresCatalog::GetConnectDisplay() {
 			port = val;
 		}
 	}
-	string result = "postgres://";
-	if (!host.empty()) {
-		result += host;
-	}
-	if (!port.empty()) {
-		result += ":" + port;
-	}
-	return result;
+	return absl::StrCat("postgres://", host, port.empty() ? "" : ":", port);
 }
 
 unique_ptr<SecretEntry> GetSecret(ClientContext &context, const string &secret_name) {
@@ -127,7 +130,6 @@ unique_ptr<SecretEntry> PostgresCatalog::GetSecretEntry(ClientContext &ctx, cons
 }
 
 string PostgresCatalog::CreateConnectionString(optional_ptr<SecretEntry> secret_entry, const string &attach_path) {
-	string connection_string = attach_path;
 	if (secret_entry) {
 		// secret found - read data
 		const auto &kv_secret = dynamic_cast<const KeyValueSecret &>(*secret_entry->secret);
@@ -150,13 +152,13 @@ string PostgresCatalog::CreateConnectionString(optional_ptr<SecretEntry> secret_
 			return uri_val.ToString();
 		}
 
-		string new_connection_info;
-		for (const string &opt_name : PostgresSecrets::ConnectionOptionNames()) {
-			new_connection_info += PostgresUtils::ExtractConnectionOption(kv_secret, opt_name);
-		}
-		connection_string = new_connection_info + connection_string;
+		const auto options =
+		    absl::StrJoin(PostgresSecrets::ConnectionOptionNames(), "", [&](string *out, const string &opt_name) {
+			    out->append(PostgresUtils::ExtractConnectionOption(kv_secret, opt_name));
+		    });
+		return absl::StrCat(options, attach_path);
 	}
-	return connection_string;
+	return attach_path;
 }
 
 string PostgresCatalog::GetConnectionString() {
@@ -165,7 +167,7 @@ string PostgresCatalog::GetConnectionString() {
 	}
 
 	// AWS RDS IAM token hadling below
-	std::lock_guard<std::mutex> rds_token_lock(rds_token_mutex);
+	const absl::MutexLock rds_token_lock(rds_token_mutex);
 
 	auto now = std::chrono::steady_clock::now();
 	bool expired = false;
@@ -179,10 +181,10 @@ string PostgresCatalog::GetConnectionString() {
 	if (expired) {
 		this->rds_token = PostgresAws::GenerateRdsAuthToken(GetAttached(), rds_token_config);
 		this->rds_token_last_refreshed = now;
-		this->connection_string = rds_token_config.base_connection_string + credentials +
-		                          "password=" + PostgresUtils::EscapeConnectionString(rds_token) + " " + attach_path;
+		this->connection_string = absl::StrCat(rds_token_config.base_connection_string, credentials, "password=",
+		                                       PostgresUtils::EscapeConnectionString(rds_token), " ", attach_path);
 	}
-	return std::string(connection_string.data(), connection_string.length());
+	return connection_string;
 }
 
 PostgresCatalog::~PostgresCatalog() = default;
@@ -304,7 +306,7 @@ void PostgresCatalog::RegisterSecretStorage() {
 	// At this point we are sure that table exists, lets register a secret storage
 	// that will read/write this table
 	auto &secret_manager = SecretManager::Get(GetAttached().GetDatabase());
-	auto secret_storage_name = "postgres_" + attached_database_name;
+	auto secret_storage_name = absl::StrCat("postgres_", attached_database_name);
 
 	// Register the secret storage, name and tie-break clashes handling needs
 	// to be improved in secret manager.

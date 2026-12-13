@@ -1,6 +1,6 @@
 #include "iresearch/function/cast/variant/variant_json_writer.hpp"
 
-#include "iresearch/common/enum_util.hpp"
+#include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/common/types/bignum.hpp"
@@ -10,6 +10,8 @@
 #include "iresearch/common/types/string_copy.hpp"
 #include "iresearch/common/types/variant_visitor.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
+
+#include <absl/algorithm/container.h>
 
 #include "simdutf.h"
 
@@ -24,8 +26,8 @@ void WriteOrderedMembers(vector<MEMBER> &members, KEY &&key, EMIT &&emit) {
 	const auto by_key = [&](const MEMBER &lhs, const MEMBER &rhs) {
 		return key(lhs) < key(rhs);
 	};
-	if (!std::is_sorted(members.begin(), members.end(), by_key)) {
-		std::stable_sort(members.begin(), members.end(), by_key);
+	if (!absl::c_is_sorted(members, by_key)) {
+		absl::c_stable_sort(members, by_key);
 	}
 	for (idx_t i = 0; i < members.size();) {
 		auto last = i;
@@ -177,7 +179,7 @@ struct JSONConverterBase {
 	}
 
 	static void VisitDefault(VariantLogicalType type_id, const_data_ptr_t, VariantJSONWriter &) {
-		throw InternalException("VariantLogicalType(%s) not handled", EnumUtil::ToString(type_id));
+		throw InternalException("VariantLogicalType(%s) not handled", magic_enum::enum_name(type_id));
 	}
 };
 

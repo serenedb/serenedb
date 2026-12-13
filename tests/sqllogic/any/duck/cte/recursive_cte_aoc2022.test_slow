@@ -9,7 +9,7 @@ statement ok
 SET threads=2;
 
 statement ok
-SET max_execution_time=30000;
+SET max_execution_time = 30000 * ${SDB_SLOWDOWN};
 
 # Day 9: chained rope-following recursion
 statement ok

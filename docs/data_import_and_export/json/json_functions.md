@@ -8,6 +8,8 @@ split: headings
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 import DocCallout from "@site/src/components/DocCallout";
 
+To build JSON from SQL values, see [Create JSON in SQL](creating_json.md).
+
 ## JSON Extraction Functions
 
 SereneDB follows PostgreSQL semantics for extracting values from `JSON`. The `->` and `->>` operators — and their function equivalents `json_extract` and `json_extract_string` — access a member by its **name** or an array element by its **integer index** (they do not interpret `$.` JSONPath or `/` JSON Pointer syntax). To address a value by a JSON Pointer or JSONPath location instead, use `json_value`. The operators require the value to be of the `JSON` logical type.
@@ -25,7 +27,7 @@ For example:
 <SqlLogicTest id="data_import_and_export/json/json_functions/example_001" />
 
 <DocCallout type="attention">
-SereneDB's JSON data type uses [0-based indexing](../../data_import_and_export/json/overview.md#indexing).
+SereneDB's JSON data type uses [0-based indexing](../../data/formats/json.md#indexing).
 </DocCallout>
 
 The examples below use this dataset:
@@ -46,7 +48,7 @@ The operators chain, so a nested array comes back as `JSON`:
 
 <SqlLogicTest id="data_import_and_export/json/json_functions/example_006" />
 
-Index into an array with an integer ([0-based](../../data_import_and_export/json/overview.md#indexing)); negative indices count from the end:
+Index into an array with an integer ([0-based](../../data/formats/json.md#indexing)); negative indices count from the end:
 
 <SqlLogicTest id="data_import_and_export/json/json_functions/example_007" />
 
@@ -107,7 +109,7 @@ The JSONPath syntax separates fields with a `.`, and accesses array elements wit
 
 <SqlLogicTest id="data_import_and_export/json/json_functions/example_018" />
 
-Note that SereneDB's JSON data type uses [0-based indexing](../../data_import_and_export/json/overview.md#indexing).
+Note that SereneDB's JSON data type uses [0-based indexing](../../data/formats/json.md#indexing).
 
 JSONPath is more expressive, and can also access from the back of lists:
 

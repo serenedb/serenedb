@@ -2,7 +2,6 @@
 #include "iresearch/function/table/system_functions.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/common/enum_util.hpp"
 #include "iresearch/main/secret/secret_manager.hpp"
 #include "iresearch/main/secret/secret.hpp"
 

@@ -529,7 +529,7 @@ void VacuumExecute(duckdb::ClientContext& context,
   DispatchStores(context, conn_ctx, verb->action, verb->scope, target,
                  progress);
 
-  output.SetCardinality(0);
+  output.SetCardinalityUnsafe(0);
 }
 
 // PRAGMA sdb_vacuum('option', 'name', 'schema', 'catalog')

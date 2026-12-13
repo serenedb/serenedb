@@ -10,6 +10,8 @@
 #include "iresearch/iceberg/catalog/rest/transaction/iceberg_transaction_metadata.hpp"
 #include "iresearch/iceberg/core/metadata/iceberg_table_metadata.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 void AccountSelectedCandidates(const RewritePlan &plan, RewriteExecutionResult &result) {
@@ -42,7 +44,7 @@ void ValidateRewriteSnapshot(const RewritePlan &plan, const IcebergTable &table_
 	if (!snapshot || !snapshot->snapshot_id || *snapshot->snapshot_id != plan.starting_snapshot_id) {
 		throw CatalogException("iceberg_rewrite_data_files: table snapshot changed between planning (%lld) and %s (%s)",
 		                       plan.starting_snapshot_id, phase,
-		                       snapshot && snapshot->snapshot_id ? std::to_string(*snapshot->snapshot_id) : "none");
+		                       snapshot && snapshot->snapshot_id ? absl::StrCat(*snapshot->snapshot_id) : "none");
 	}
 }
 

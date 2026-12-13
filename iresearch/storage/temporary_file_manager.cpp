@@ -1,8 +1,9 @@
 #include "iresearch/storage/temporary_file_manager.hpp"
 
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/common/exception.hpp"
 
-#include "iresearch/common/enum_util.hpp"
 #include "iresearch/common/unordered_set.hpp"
 #include "iresearch/common/process_util.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
@@ -698,12 +699,12 @@ static string TemporaryFileNamePrefix(DatabaseInstance &db) {
 	return DBConfig::GetConfig(db).SystemObjectName("temp_");
 }
 
-string TemporaryFilePrefix(const string &file_prefix, const TemporaryFileOwner &owner) {
-	return file_prefix + to_string(owner.pid) + "_" + to_string(owner.instance) + "_";
+string TemporaryFilePrefix(std::string_view file_prefix, const TemporaryFileOwner &owner) {
+	return absl::StrCat(file_prefix, owner.pid, "_", owner.instance, "_");
 }
 
-string TemporaryOwnerMarkerName(const string &file_prefix, const TemporaryFileOwner &owner) {
-	return TemporaryFilePrefix(file_prefix, owner) + "owner";
+string TemporaryOwnerMarkerName(std::string_view file_prefix, const TemporaryFileOwner &owner) {
+	return absl::StrCat(file_prefix, owner.pid, "_", owner.instance, "_owner");
 }
 
 //! Only unsigned decimal, so nothing a version naming its files differently wrote can parse
@@ -766,8 +767,8 @@ static bool ClaimDirectorySweep(const string &temp_directory) {
 
 string TemporaryFileManager::CreateTemporaryFileName(const TemporaryFileIdentifier &identifier) const {
 	return FileSystem::GetFileSystem(db).JoinPath(
-	    temp_directory, StringUtil::Format("%sstorage_%s-%llu.tmp", file_prefix, EnumUtil::ToString(identifier.size),
-	                                       identifier.file_index.GetIndex()));
+	    temp_directory, absl::StrCat(file_prefix, "storage_", TemporaryBufferSizeToSize(identifier.size), "-",
+	                                 identifier.file_index.GetIndex(), ".tmp"));
 }
 
 optional_ptr<TemporaryFileHandle> TemporaryFileManager::GetFileHandle(TemporaryFileManagerLock &,

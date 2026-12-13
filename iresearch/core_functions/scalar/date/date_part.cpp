@@ -3,7 +3,7 @@
 #include "iresearch/core_functions/scalar/date_functions.hpp"
 #include "iresearch/function/scalar/date_bucket_rewrite.hpp"
 #include "iresearch/common/case_insensitive_map.hpp"
-#include "iresearch/common/enum_util.hpp"
+#include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/enums/date_part_specifier.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/exception/conversion_exception.hpp"
@@ -71,25 +71,8 @@ DatePartSpecifier GetDateTypePartSpecifier(const string &specifier, const Logica
 		break;
 	}
 
-	const auto type_name = StringUtil::Lower(EnumUtil::ToString(type.id()));
+	const auto type_name = StringUtil::Lower(magic_enum::enum_name(type.id()));
 	throw NotImplementedException("\"%s\" units \"%s\" not recognized", type_name, specifier);
-}
-
-string DatePartUnaryFunctionName(DatePartSpecifier part) {
-	switch (part) {
-	case DatePartSpecifier::DOW:
-		return DayOfWeekFun::Name;
-	case DatePartSpecifier::DOY:
-		return DayOfYearFun::Name;
-	case DatePartSpecifier::JULIAN_DAY:
-		return JulianDayFun::Name;
-	case DatePartSpecifier::MILLISECONDS:
-		return MillisecondsFun::Name;
-	case DatePartSpecifier::MICROSECONDS:
-		return MicrosecondsFun::Name;
-	default:
-		return EnumUtil::ToChars(part);
-	}
 }
 
 template <int64_t MIN, int64_t MAX, class T>
@@ -1340,12 +1323,16 @@ int64_t DatePart::NanosecondsOperator::Operation(dtime_ns_t input) {
 	return input.value % Interval::NANOS_PER_MINUTE;
 }
 
+template <int64_t UNIT>
+static inline int64_t FloorRemainder(int64_t value) {
+	const auto remainder = value % UNIT;
+	return remainder < 0 ? remainder + UNIT : remainder;
+}
+
 template <>
 int64_t DatePart::MicrosecondsOperator::Operation(timestamp_t input) {
 	D_ASSERT(input.IsFinite());
-	auto time = Timestamp::GetTime(input);
-	// remove everything but the second & microsecond part
-	return time.value % Interval::MICROS_PER_MINUTE;
+	return FloorRemainder<Interval::MICROS_PER_MINUTE>(input.value);
 }
 
 template <>
@@ -1425,9 +1412,7 @@ int64_t DatePart::SecondsOperator::Operation(dtime_tz_t input) {
 template <>
 int64_t DatePart::MinutesOperator::Operation(timestamp_t input) {
 	D_ASSERT(input.IsFinite());
-	auto time = Timestamp::GetTime(input);
-	// remove the hour part, and truncate to minutes
-	return (time.value % Interval::MICROS_PER_HOUR) / Interval::MICROS_PER_MINUTE;
+	return FloorRemainder<Interval::MICROS_PER_HOUR>(input.value) / Interval::MICROS_PER_MINUTE;
 }
 
 template <>
@@ -1455,7 +1440,7 @@ int64_t DatePart::MinutesOperator::Operation(dtime_tz_t input) {
 template <>
 int64_t DatePart::HoursOperator::Operation(timestamp_t input) {
 	D_ASSERT(input.IsFinite());
-	return Timestamp::GetTime(input).value / Interval::MICROS_PER_HOUR;
+	return FloorRemainder<Interval::MICROS_PER_DAY>(input.value) / Interval::MICROS_PER_HOUR;
 }
 
 template <>
@@ -2015,7 +2000,7 @@ void DatePartFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 	BinaryExecutor::Execute<string_t, T, double>(
 	    spec_arg, date_arg, result, [&](string_t specifier, T date) -> optional<double> {
 		    if (date.IsFinite()) {
-			    const auto part_code = GetDatePartSpecifier(specifier.GetString());
+			    const auto part_code = GetDatePartSpecifier(specifier.AsView());
 			    if (IsBigintDatepart(part_code)) {
 				    return ExtractElement<T>(part_code, date);
 			    } else {
@@ -2208,7 +2193,7 @@ unique_ptr<FunctionData> DatePartBind(BindScalarFunctionInput &input) {
 	bound_function.GetArguments().erase(bound_function.GetArguments().begin());
 	const auto type = (arguments[0]->GetReturnType().id());
 	const auto part_code = GetDateTypePartSpecifier(part_name, type);
-	bound_function.SetName(Identifier(StringUtil::Lower(DatePartUnaryFunctionName(part_code))));
+	bound_function.SetName(Identifier(DatePartUnaryFunctionName(part_code)));
 
 	if (IsBigintDatepart(part_code)) {
 		bound_function.SetReturnType(LogicalType::BIGINT);

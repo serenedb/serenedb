@@ -2,6 +2,8 @@
 
 #include "iresearch/main/config.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 LogicalPivot::LogicalPivot() : LogicalOperator(LogicalOperatorType::LOGICAL_PIVOT) {
@@ -32,7 +34,7 @@ void LogicalPivot::ResolveTypes() {
 string LogicalPivot::GetName() const {
 #ifdef DEBUG
 	if (DBConfigOptions::debug_print_bindings) {
-		return LogicalOperator::GetName() + StringUtil::Format(" #%llu", pivot_index.index);
+		return absl::StrCat(LogicalOperator::GetName(), " #", pivot_index.index);
 	}
 #endif
 	return LogicalOperator::GetName();

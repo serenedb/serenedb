@@ -83,7 +83,7 @@ BoundStatement Binder::BindNode(RecursiveCTENode &statement) {
 			auto &bound_ref = bound_expr->Cast<BoundColumnRefExpression>();
 
 			auto column_index = bound_ref.Binding().column_index;
-			if (payload_references.find(column_index) != payload_references.end()) {
+			if (payload_references.contains(column_index)) {
 				throw BinderException(expr->GetQueryLocation(),
 				                      "Column '%s' cannot be used as both key and aggregate in USING KEY clause.\n"
 				                      "Try using an alias for the aggregation.",
@@ -289,6 +289,7 @@ BoundStatement Binder::BindNode(RecursiveCTENode &statement) {
 		auto add_branch = [&](unique_ptr<LogicalOperator> node, int32_t branch) {
 			auto bindings = node->GetColumnBindings();
 			vector<unique_ptr<Expression>> expressions;
+			expressions.reserve(bindings.size() + 1);
 			for (idx_t i = 0; i < bindings.size(); i++) {
 				expressions.push_back(make_uniq<BoundColumnRefExpression>(internal_types[i], bindings[i]));
 			}

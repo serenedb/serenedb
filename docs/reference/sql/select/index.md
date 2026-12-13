@@ -224,7 +224,7 @@ Turn a struct into columns:
 
 ### Row IDs
 
-Every table has a `rowid` pseudocolumn, which returns an identifier of each row derived from where the row is stored.
+Every table has a [`rowid` pseudocolumn](https://docs.oracle.com/cd/B19306_01/server.102/b14200/pseudocolumns008.htm), which returns an identifier of each row derived from where the row is stored.
 
 <SqlLogicTest id="reference/sql/select/index/example_010" />
 

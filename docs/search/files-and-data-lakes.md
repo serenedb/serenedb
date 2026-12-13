@@ -48,6 +48,8 @@ The same applies to data that lives in another **database** rather than in files
 
 Local paths and `s3://` URLs (via httpfs) both work, as do **globs** (`'…/*.parquet'`) spanning thousands of files across a partitioned dataset. Pass a single path or glob: a list of files makes the view [generic](./views.md#keeping-a-view-on-the-fast-path).
 
+<a id="expose-the-files-through-a-view"></a>
+
 ## How it works
 
 Define a view over the reader, then create the index on the view. The reader's row identity (`file_row_number`, byte offset or a `(file_index, position)` pair for globs) is detected automatically — no `WITH (pk = ...)` needed:
@@ -58,11 +60,17 @@ Local files work the same way:
 
 <SqlLogicTest id="search/files-and-data-lakes/example_002" />
 
+<a id="create-a-text-search-dictionary"></a>
+
+<a id="build-an-inverted-index"></a>
+
 Attach a [text search dictionary](./text-analysis.md) to the text columns and build the index. Columns without a dictionary are indexed verbatim:
 
 <SqlLogicTest id="search/files-and-data-lakes/example_003" />
 
 <SqlLogicTest id="search/files-and-data-lakes/example_004" />
+
+<a id="query-the-index"></a>
 
 Then query the index by name, exactly like any other inverted index:
 
@@ -137,6 +145,8 @@ Reader options are preserved: the same parameters used to build the index are re
 Compressed files are re-read like plain ones, for every reader. Unknown reader arguments fail when the view is created.
 
 </DocCallout>
+
+<a id="refresh-the-index"></a>
 
 ## Freshness
 

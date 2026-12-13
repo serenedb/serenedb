@@ -46,6 +46,8 @@ Put `SUMMARIZE` in front of a query to get statistics of its result:
 
 <SqlLogicTest id="reference/sql/statements/summarize/example_002" />
 
+<a id="take-a-first-look"></a>
+
 ## Example
 
 Create a small `lineitem` table of order lines, modeled on the TPC-H schema:
@@ -63,15 +65,21 @@ Summarize it. Text columns get `NULL` for `avg`, `std` and the quartiles, and `D
 - **Gaps:** `null_percentage` is the share of `NULL` values in the column.
 - **Distribution:** `q25`, `q50` and `q75` show where the values sit between `min` and `max`.
 
+<a id="find-the-columns-with-nulls"></a>
+
 ## Using `SUMMARIZE` in a Subquery
 
 A `SUMMARIZE` in parentheses works as a subquery, so its rows can be filtered, joined or stored. Here it lists only the columns that have `NULL` values:
 
 <SqlLogicTest id="reference/sql/statements/summarize/example_007" />
 
+<a id="keep-the-summary"></a>
+
 To compare a dataset's statistics over time, save its summary as a table:
 
 <SqlLogicTest id="reference/sql/statements/summarize/example_005" />
+
+<a id="check-a-file-before-loading-it"></a>
 
 ## Summarizing Remote Tables
 

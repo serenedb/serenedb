@@ -178,6 +178,10 @@ set(ABSL_PROPAGATE_CXX_STD OFF CACHE BOOL "" FORCE)
 set(ABSL_USE_SYSTEM_INCLUDES ON CACHE BOOL "" FORCE)
 sdb_add_module(abseil-cpp NO_WARNINGS)
 target_link_libraries(absl_strings PUBLIC simdutf FastFloat::fast_float)
+target_include_directories(
+    absl_str_format_internal
+    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/fmt/include
+)
 
 ################################################################################
 ### geographiclib-c library -- geodesic computations, used by the spatial extension

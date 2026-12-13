@@ -23,7 +23,6 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
-#include <absl/strings/str_format.h>
 #include <fast_float/fast_float.h>
 
 #include <algorithm>
@@ -32,6 +31,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <iresearch/common/number_text.hpp>
 #include <iresearch/common/types/date.hpp>
 #include <iresearch/common/types/decimal.hpp>
 #include <iresearch/common/types/hugeint.hpp>
@@ -2843,13 +2843,24 @@ std::string FormatFloat(double value, int32_t precision, FloatStyle style) {
   }
   constexpr int32_t kMaxPrecision = 350;
   const auto digits = std::min(std::max(precision, 0), kMaxPrecision);
+  const auto start = out.size();
   switch (style) {
     case FloatStyle::kFixed: {
-      absl::StrAppendFormat(&out, "%.*f", digits, value);
+      out.resize_and_overwrite(
+        start + duckdb::NumberText::FixedSize(digits), [&](char* data, size_t) {
+          return duckdb::NumberText::WriteFixed(value, digits, data + start) -
+                 data;
+        });
       break;
     }
     case FloatStyle::kExponent: {
-      absl::StrAppendFormat(&out, "%.*e", digits, value);
+      out.resize_and_overwrite(
+        start + duckdb::NumberText::PrecisionSize(digits),
+        [&](char* data, size_t) {
+          return duckdb::NumberText::WriteScientific(value, digits,
+                                                     data + start) -
+                 data;
+        });
       if (precision > digits) {
         out.insert(out.rfind('e'), precision - digits, '0');
       }

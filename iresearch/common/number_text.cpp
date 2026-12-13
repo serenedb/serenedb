@@ -131,6 +131,18 @@ char *NumberText::WriteFloat<NumberText::Json, double>(double value, char *out) 
 	return WriteFloatOf<Json>(value, out);
 }
 
+char *NumberText::WriteFixed(double value, int precision, char *out) {
+	return fmt::zmij::write_fixed(out, FixedSize(precision), value, precision);
+}
+
+char *NumberText::WriteScientific(double value, int precision, char *out) {
+	return fmt::zmij::write_scientific(out, PrecisionSize(precision), value, precision);
+}
+
+char *NumberText::WriteGeneral(double value, int precision, char *out) {
+	return fmt::zmij::write_general(out, PrecisionSize(precision), value, precision);
+}
+
 #if defined(__x86_64__)
 DUCKDB_IFMA_TARGET char *NumberText::Ifma::WriteUnsignedOutOfLine(uint64_t value, char *out) {
 	return WriteUnsigned(value, out);

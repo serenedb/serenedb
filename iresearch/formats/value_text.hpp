@@ -14,7 +14,6 @@
 #include "iresearch/common/types/zone_lut.hpp"
 #include "iresearch/formats/text_rows.hpp"
 
-#include <charconv>
 #include <cmath>
 #include <limits>
 #include <string_view>
@@ -96,7 +95,7 @@ inline char *WritePostgresFloatDigits(T value, int digits, char *out) {
 	if (std::isnan(value) || std::isinf(value)) {
 		return NumberText::WriteFloat<NumberText::Postgres>(value, out);
 	}
-	return std::to_chars(out, out + NumberText::SLACK, value, std::chars_format::general, digits).ptr;
+	return NumberText::WriteGeneral(static_cast<double>(value), digits, out);
 }
 
 char *WritePostgresDate(date_t date, char *out);

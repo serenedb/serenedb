@@ -1,9 +1,8 @@
 #include "iresearch/spatial/util/math.hpp"
 #include "iresearch/common/assert.hpp"
+#include "iresearch/common/number_text.hpp"
 
 #include <absl/strings/str_cat.h>
-
-#include <charconv>
 
 namespace duckdb {
 
@@ -72,9 +71,8 @@ static string FormatTrimmed(double d, int32_t precision) {
 	if (d == 0) {
 		d = 0;
 	}
-	char buf[512];
-	const auto res = std::to_chars(buf, buf + sizeof(buf), d, std::chars_format::fixed, precision);
-	string str(buf, res.ptr - buf);
+	char buf[NumberText::FixedSize(15)];
+	string str(buf, NumberText::WriteFixed(d, precision, buf) - buf);
 	const auto dot = str.find('.');
 	if (dot == string::npos) {
 		return str;
@@ -103,9 +101,8 @@ static string FormatShortest(double d) {
 	if (d == 0) {
 		d = 0;
 	}
-	char buf[64];
-	const auto res = std::to_chars(buf, buf + sizeof(buf), d);
-	const std::string_view str(buf, res.ptr - buf);
+	char buf[NumberText::SLACK];
+	const std::string_view str(buf, NumberText::WriteFloat<NumberText::DuckDB>(d, buf) - buf);
 	const auto dot = str.find('.');
 	if (dot != std::string_view::npos && str.find('e') == std::string_view::npos && str.size() - dot - 1 > 15) {
 		return FormatTrimmed(d, 15);

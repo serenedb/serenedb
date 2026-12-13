@@ -883,6 +883,16 @@ struct NumberText {
 	template <class FORM, class T>
 	static char *WriteFloat(T value, char *out);
 
+	static constexpr idx_t FixedSize(int precision) {
+		return 330 + static_cast<idx_t>(precision);
+	}
+	static constexpr idx_t PrecisionSize(int precision) {
+		return SLACK + static_cast<idx_t>(precision);
+	}
+	static char *WriteFixed(double value, int precision, char *out);
+	static char *WriteScientific(double value, int precision, char *out);
+	static char *WriteGeneral(double value, int precision, char *out);
+
 private:
 	template <bool NON_NEGATIVE, class ARCH>
 	using Policy = typename std::conditional<NON_NEGATIVE, NonNegative<ARCH>, ARCH>::type;

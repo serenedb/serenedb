@@ -30,7 +30,6 @@ about_25000
 t
 
 
-onlyif postgres
 query
 SELECT count(*) BETWEEN 40000 AND 60000 AS about_50000 FROM generate_series(1, 100000) t(i) WHERE (random() < 0.5 AND i > 0) OR (random() < 0.5 AND i > 0);
 ----
@@ -38,9 +37,8 @@ about_50000
 t
 
 
-skipif postgres
 query
-SELECT count(*) BETWEEN 65000 AND 85000 AS about_75000 FROM generate_series(1, 100000) t(i) WHERE (random() < 0.5 AND i > 0) OR (random() < 0.5 AND i > 0);
+SELECT count(*) FILTER (WHERE o) BETWEEN 65000 AND 85000 AS about_75000 FROM (SELECT (random() < 0.5 AND i > 0) OR (random() < 0.5 AND i > 0) AS o FROM generate_series(1, 100000) t(i)) q;
 ----
 about_75000
 t
@@ -147,6 +145,144 @@ DROP TABLE vrc_a;
 
 statement ok
 DROP TABLE vrc_b;
+
+
+statement ok
+CREATE TABLE vrc_x (x INT);
+
+
+statement ok
+INSERT INTO vrc_x VALUES (1), (2), (3);
+
+
+statement ok
+CREATE SEQUENCE vrc_having;
+
+
+query
+SELECT count(*) AS n FROM (SELECT x FROM vrc_x GROUP BY x HAVING nextval('vrc_having') > 0 AND nextval('vrc_having') > 0) q;
+----
+n
+3
+
+
+query
+SELECT currval('vrc_having') AS calls;
+----
+calls
+6
+
+
+statement ok
+CREATE SEQUENCE vrc_on;
+
+
+query
+SELECT count(*) AS n FROM vrc_x a JOIN vrc_x b ON a.x = b.x AND nextval('vrc_on') > 0 AND nextval('vrc_on') > 0;
+----
+n
+3
+
+
+query
+SELECT currval('vrc_on') AS calls;
+----
+calls
+6
+
+
+statement ok
+CREATE SEQUENCE vrc_on_columns;
+
+
+query
+SELECT count(*) AS n FROM vrc_x a JOIN vrc_x b ON a.x = b.x AND a.x + nextval('vrc_on_columns') * 0 <= b.x AND a.x + nextval('vrc_on_columns') * 0 <= b.x;
+----
+n
+3
+
+
+query
+SELECT currval('vrc_on_columns') AS calls;
+----
+calls
+6
+
+
+statement ok
+CREATE SEQUENCE vrc_exists;
+
+
+query
+SELECT count(*) AS n FROM vrc_x WHERE EXISTS (SELECT 1 FROM vrc_x s WHERE s.x = vrc_x.x AND nextval('vrc_exists') > 0 AND nextval('vrc_exists') > 0);
+----
+n
+3
+
+
+query
+SELECT currval('vrc_exists') AS calls;
+----
+calls
+6
+
+
+statement ok
+CREATE SEQUENCE vrc_or_where;
+
+
+query
+SELECT count(*) AS n FROM vrc_x WHERE (nextval('vrc_or_where') % 2 = 0 AND x > 0) OR (nextval('vrc_or_where') % 2 = 0 AND x > 0);
+----
+n
+1
+
+
+query
+SELECT currval('vrc_or_where') AS calls;
+----
+calls
+3
+
+
+statement ok
+CREATE SEQUENCE vrc_or_select;
+
+
+query
+SELECT count(*) FILTER (WHERE o) AS n FROM (SELECT nextval('vrc_or_select') % 2 = 0 OR nextval('vrc_or_select') % 2 = 0 AS o FROM vrc_x) q;
+----
+n
+3
+
+
+query
+SELECT currval('vrc_or_select') AS calls;
+----
+calls
+6
+
+
+statement ok
+CREATE SEQUENCE vrc_null_safe;
+
+
+query
+SELECT count(*) AS n FROM (VALUES (1, 1), (NULL, NULL), (NULL, NULL)) v(x, y) WHERE x + nextval('vrc_null_safe') * 0 = y OR (x + nextval('vrc_null_safe') * 0 IS NULL AND y IS NULL);
+----
+n
+3
+
+
+query
+SELECT currval('vrc_null_safe') AS calls;
+----
+calls
+5
+
+
+statement ok
+DROP TABLE vrc_x;
 
 
 statement ok

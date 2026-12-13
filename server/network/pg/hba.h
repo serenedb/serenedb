@@ -187,6 +187,7 @@ struct Ruleset {
   std::vector<Rule> rules;
   std::vector<std::string> files;
   bool resolves_host = false;
+  bool token_rules = false;
 };
 
 struct Decision {
@@ -204,6 +205,8 @@ const Rule* FirstRule(std::span<const Rule> rules, const ClientInfo& client,
 Ruleset Parse(std::string_view text, std::string_view file, std::string& error);
 
 std::shared_ptr<const Ruleset> GetHbaRuleset();
+
+bool HasTokenRules() noexcept;
 
 std::string SetHbaFromTextString(std::string_view text);
 

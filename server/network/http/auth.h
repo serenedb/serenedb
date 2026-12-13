@@ -83,13 +83,18 @@ std::string DecodeAuthorization(std::string_view authorization);
 
 std::string_view BareBearerToken(std::string_view authorization);
 
+inline constexpr std::string_view kUnauthorizedBody =
+  R"({"error":"unauthorized"})";
+inline constexpr std::string_view kBasicChallenge =
+  "WWW-Authenticate: Basic realm=\"serenedb\"\r\n";
+
 struct Refusal {
   HttpStatus status = HttpStatus::Unauthorized;
   std::string body;
   std::string headers;
 };
 
-Refusal Refuse(const pg::hba::Rule* token_rule, const HttpRequest& request,
+Refusal Refuse(const pg::hba::Rule& token_rule, const HttpRequest& request,
                bool https);
 
 template<typename Session>

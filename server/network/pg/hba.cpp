@@ -36,6 +36,7 @@
 #include <netdb.h>
 #include <re2/re2.h>
 
+#include <atomic>
 #include <cstring>
 #include <iresearch/common/string_util.hpp>
 #include <iresearch/utils/assert.hpp>
@@ -807,6 +808,16 @@ AuthConfig<Ruleset>& HbaConfig() {
   return gConfig;
 }
 
+constinit std::atomic<bool> gTokenRules{false};
+
+std::string Published(std::string error) {
+  if (error.empty()) {
+    gTokenRules.store(HbaConfig().Get()->token_rules,
+                      std::memory_order_relaxed);
+  }
+  return error;
+}
+
 std::vector<std::string> RenderOptions(const Rule& rule) {
   std::vector<std::string> options;
   if (!rule.map.empty()) {
@@ -993,6 +1004,8 @@ Ruleset Parse(std::string_view text, std::string_view file,
     }
     ruleset.resolves_host |= rule.address.kind != AddrMatcher::Kind::All &&
                              rule.address.kind != AddrMatcher::Kind::Mask;
+    ruleset.token_rules |=
+      rule.method == Method::Oauth || rule.method == Method::Jwt;
   }
   ruleset.files = std::move(tokenized.files);
   return ruleset;
@@ -1002,11 +1015,17 @@ std::shared_ptr<const Ruleset> GetHbaRuleset() { return HbaConfig().Get(); }
 
 void SetHbaConfig(std::string path) { HbaConfig().SetPath(std::move(path)); }
 
-std::string SetHbaFromTextString(std::string_view text) {
-  return HbaConfig().Set(text);
+bool HasTokenRules() noexcept {
+  return gTokenRules.load(std::memory_order_relaxed);
 }
 
-std::string LoadHbaFile(std::string& text) { return HbaConfig().Load(text); }
+std::string SetHbaFromTextString(std::string_view text) {
+  return Published(HbaConfig().Set(text));
+}
+
+std::string LoadHbaFile(std::string& text) {
+  return Published(HbaConfig().Load(text));
+}
 
 std::vector<RenderedRule> RenderHbaRules(const Ruleset& ruleset) {
   std::vector<RenderedRule> rows;

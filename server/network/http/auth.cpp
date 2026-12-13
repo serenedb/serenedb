@@ -68,23 +68,20 @@ std::string_view BareBearerToken(std::string_view authorization) {
   return authorization;
 }
 
-Refusal Refuse(const pg::hba::Rule* token_rule, const HttpRequest& request,
+Refusal Refuse(const pg::hba::Rule& token_rule, const HttpRequest& request,
                bool https) {
   constexpr std::string_view kMetadata =
     "/.well-known/oauth-protected-resource";
   Refusal refusal{
-    .body = R"({"error":"unauthorized"})",
-    .headers = "WWW-Authenticate: Basic realm=\"serenedb\"\r\n",
+    .body = std::string{kUnauthorizedBody},
+    .headers = std::string{kBasicChallenge},
   };
-  if (!token_rule) {
-    return refusal;
-  }
-  if (token_rule->method != pg::hba::Method::Oauth) {
+  if (token_rule.method != pg::hba::Method::Oauth) {
     absl::StrAppend(&refusal.headers,
                     "WWW-Authenticate: Bearer realm=\"serenedb\"\r\n");
     return refusal;
   }
-  const auto& oauth = token_rule->oauth;
+  const auto& oauth = token_rule.oauth;
   const auto path = request.target.substr(0, request.target.find('?'));
   const auto origin = absl::StrCat(https ? "https://" : "http://",
                                    request.Header(HttpHeader::Host));

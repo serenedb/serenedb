@@ -929,17 +929,26 @@ yaclib::Future<> HttpSession<Kind>::SessionMain() {
           }
         }
         if (refused != http::HttpStatus::None) {
-          const auto ruleset = pg::hba::GetHbaRuleset();
-          const auto find = [&] {
-            return pg::TokenRule(*ruleset, _peer, DatabaseName(), _host);
-          };
-          const auto* token_rule = ruleset->resolves_host && !_peer.is_local
-                                     ? co_await this->Offload(find)
-                                     : find();
-          const auto refusal =
-            http::Refuse(token_rule, request, Kind == SocketKind::Ssl);
-          writer.Fixed(refusal.status, http::kJsonContentType, refusal.body,
-                       refusal.headers);
+          std::shared_ptr<const pg::hba::Ruleset> ruleset;
+          const pg::hba::Rule* token_rule = nullptr;
+          if (pg::hba::HasTokenRules()) {
+            ruleset = pg::hba::GetHbaRuleset();
+            const auto find = [&] {
+              return pg::TokenRule(*ruleset, _peer, DatabaseName(), _host);
+            };
+            token_rule = ruleset->resolves_host && !_peer.is_local
+                           ? co_await this->Offload(find)
+                           : find();
+          }
+          if (token_rule) {
+            const auto refusal =
+              http::Refuse(*token_rule, request, Kind == SocketKind::Ssl);
+            writer.Fixed(refusal.status, http::kJsonContentType, refusal.body,
+                         refusal.headers);
+          } else {
+            writer.Fixed(refused, http::kJsonContentType,
+                         http::kUnauthorizedBody, http::kBasicChallenge);
+          }
         } else if (const auto decoding = DecodeRequestBody(request);
                    decoding.status != http::HttpStatus::None) {
           writer.Error(decoding.status, decoding.error);

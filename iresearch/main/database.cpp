@@ -43,6 +43,7 @@
 #include "mbedtls_wrapper.hpp"
 
 #include <absl/cleanup/cleanup.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <ranges>
@@ -273,7 +274,7 @@ void DatabaseInstance::InitializeInstance(const char *database_path, DBConfig *u
 	auto &fs = FileSystem::GetFileSystem(*this);
 	DBPathAndType::ResolveDatabaseType(fs, config.options.database_path, config.options.database_type);
 
-	if (!config.options.database_type.empty() && !StringUtil::CIEquals(config.options.database_type, "duckdb") &&
+	if (!config.options.database_type.empty() && !absl::EqualsIgnoreCase(config.options.database_type, "duckdb") &&
 	    !StorageExtension::Find(config, config.options.database_type)) {
 		throw BinderException("Unrecognized storage type \"%s\"", config.options.database_type);
 	}

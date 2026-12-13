@@ -12,7 +12,9 @@
 #include <openssl/pem.h>
 
 #include <absl/strings/escaping.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_replace.h>
 
 #include <chrono>
 #include <memory>
@@ -120,7 +122,7 @@ rest_api_objects::OAuthTokenResponse ParseTokenResponse(const string &uri, HTTPR
 		throw InvalidConfigurationException("Could not get token from %s: server returned invalid JSON", uri);
 	}
 	auto token_response = rest_api_objects::OAuthTokenResponse::FromJSON(doc->GetRoot());
-	if (!StringUtil::CIEquals(token_response.token_type, "bearer")) {
+	if (!absl::EqualsIgnoreCase(token_response.token_type, "bearer")) {
 		throw NotImplementedException(
 		    "token_type return value '%s' is not supported, only supports 'bearer' currently.",
 		    token_response.token_type);
@@ -166,7 +168,7 @@ MintedToken MintMetadataToken(ClientContext &context, const Config &config) {
 	auto endpoint_builder = IRCEndpointBuilder::FromURL(config.token_uri);
 	if (config.scope != GoogleAuthorization::DEFAULT_SCOPE) {
 		endpoint_builder.SetParam("scopes",
-		                          IRCPathComponent::RegularComponent(StringUtil::Replace(config.scope, " ", ",")));
+		                          IRCPathComponent::RegularComponent(absl::StrReplaceAll(config.scope, {{" ", ","}})));
 	}
 	return FetchToken(context, RequestType::GET_REQUEST, config.token_uri, endpoint_builder, headers, "",
 	                  ". PROVIDER google without 'client_email'+'private_key' only works when running on Google Cloud "
@@ -200,7 +202,7 @@ Config ConfigFromSecret(const KeyValueSecret &secret) {
 	}
 	auto scope = secret.TryGetValue("oauth2_scope");
 	if (!scope.IsNull()) {
-		config.scope = StringUtil::Replace(scope.ToString(), ",", " ");
+		config.scope = absl::StrReplaceAll(scope.ToString(), {{",", " "}});
 	}
 	if (config.client_email.empty() != config.private_key.empty()) {
 		throw InvalidInputException(
@@ -240,11 +242,11 @@ unique_ptr<BaseSecret> GoogleAuthorization::CreateCatalogSecretFunction(ClientCo
 		if (!accepted_parameters.count(param_name)) {
 			throw InvalidInputException("Unknown named parameter passed to CreateGoogleSecretFunction: %s", param_name);
 		}
-		if (StringUtil::CIEquals(param_name, "extra_http_headers")) {
+		if (absl::EqualsIgnoreCase(param_name, "extra_http_headers")) {
 			result->secret_map[Identifier(param_name)] = named_param.second;
-		} else if (StringUtil::CIEquals(param_name, "private_key")) {
+		} else if (absl::EqualsIgnoreCase(param_name, "private_key")) {
 			result->secret_map[Identifier(param_name)] =
-			    StringUtil::Replace(named_param.second.ToString(), "\\n", "\n");
+			    absl::StrReplaceAll(named_param.second.ToString(), {{"\\n", "\n"}});
 		} else {
 			result->secret_map[Identifier(param_name)] = named_param.second.ToString();
 		}

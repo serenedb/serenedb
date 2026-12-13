@@ -33,7 +33,7 @@ static void CheckReference(const ParsedGrammar &grammar, const ParsedGrammarRule
 		if (expression.type == PEGExpression::Type::REFERENCE && parsed_rule.recipe.parameters.count(expression.text)) {
 			break;
 		}
-		if (StringUtil::CIEquals(expression.text.AsView(), "EndOfInput")) {
+		if (absl::EqualsIgnoreCase(expression.text.AsView(), "EndOfInput")) {
 			break;
 		}
 		if (!grammar.GetRule(expression.text.AsView())) {
@@ -49,6 +49,8 @@ static void CheckReference(const ParsedGrammar &grammar, const ParsedGrammarRule
 terminal_rule_overrides_t ParsedGrammar::BuildTerminalRuleOverrides(const PEGKeywordHelper &keyword_helper) const {
 	terminal_rule_overrides_t overrides;
 #include "iresearch/parser/peg/compiled_grammar_overrides.gen.inc"
+
+#include <absl/strings/match.h>
 
 	AddTerminalRuleOverride(overrides, "EndOfInput", make_uniq<EndOfInputMatcher>());
 	for (auto &callback : terminal_rule_override_callbacks) {

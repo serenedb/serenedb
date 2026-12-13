@@ -1,5 +1,6 @@
 #include "iresearch/parser/statement/explain_statement.hpp"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -29,7 +30,7 @@ string ExplainStatement::OptionsToString() const {
 		return "";
 	}
 	return absl::StrCat(analyze ? "(ANALYZE" : "(", analyze && has_format ? ", " : "", has_format ? "FORMAT " : "",
-	                    has_format ? StringUtil::Upper(format.ToString()) : string(), ")");
+	                    has_format ? absl::AsciiStrToUpper(format.ToString()) : string(), ")");
 }
 
 string ExplainStatement::ToString() const {

@@ -13,6 +13,8 @@
 #include "iresearch/catalog/catalog_entry/coordinate_system_catalog_entry.hpp"
 #include "fast_float/fast_float.h"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 #include <limits>
@@ -72,7 +74,7 @@ public:
 	}
 
 	bool Match(const char *keyword) const {
-		return StringUtil::CIEquals(name, keyword);
+		return absl::EqualsIgnoreCase(name, keyword);
 	}
 
 	explicit WKTKeyword(string name, vector<unique_ptr<WKTValue>> children_p)
@@ -159,10 +161,10 @@ private:
 	bool TryMatchText(string &result) {
 		const auto start = pos;
 		// First character must be alphabetic or underscore
-		if (pos < end && (StringUtil::CharacterIsAlpha(*pos) || *pos == '_')) {
+		if (pos < end && (absl::ascii_isalpha(*pos) || *pos == '_')) {
 			pos++;
 			// Subsequent characters can also include digits
-			while (pos < end && (StringUtil::CharacterIsAlphaNumeric(*pos) || *pos == '_')) {
+			while (pos < end && (absl::ascii_isalnum(*pos) || *pos == '_')) {
 				pos++;
 			}
 		}
@@ -289,7 +291,7 @@ private:
 	}
 
 	void SkipWhitespace() {
-		while (pos < end && StringUtil::CharacterIsSpace(*pos)) {
+		while (pos < end && absl::ascii_isspace(*pos)) {
 			pos++;
 		}
 	}
@@ -428,7 +430,7 @@ bool CoordinateReferenceSystem::TryParseWKT2(std::string_view text, CoordinateRe
 
 		// Also trim text
 		// TODO: Normalize WKT Input
-		StringUtil::Trim(result.definition);
+		absl::StripAsciiWhitespace(&result.definition);
 
 		return true;
 	}
@@ -452,7 +454,7 @@ bool CoordinateReferenceSystem::TryParseWKT2(std::string_view text, CoordinateRe
 
 	// Also trim text
 	// TODO: Normalize WKT Input
-	StringUtil::Trim(result.definition);
+	absl::StripAsciiWhitespace(&result.definition);
 
 	return true;
 }
@@ -496,7 +498,7 @@ bool CoordinateReferenceSystem::TryParsePROJJSON(std::string_view text, Coordina
 	auto target_val = root;
 
 	// Special case for BoundCRS, use the name of the transformation instead
-	if (StringUtil::CIEquals(type_str, "BoundCRS")) {
+	if (absl::EqualsIgnoreCase(type_str, "BoundCRS")) {
 		auto trans_val = root.GetMember("transformation");
 		if (!trans_val.IsObject()) {
 			return false;
@@ -547,13 +549,13 @@ bool CoordinateReferenceSystem::TryParseAuthCode(std::string_view text, Coordina
 
 	// Remove whitespace
 	while (beg != end) {
-		if (!StringUtil::CharacterIsSpace(*beg)) {
+		if (!absl::ascii_isspace(*beg)) {
 			break;
 		}
 		beg++;
 	}
 	while (end != beg) {
-		if (!StringUtil::CharacterIsSpace(*(end - 1))) {
+		if (!absl::ascii_isspace(*(end - 1))) {
 			break;
 		}
 		end--;
@@ -563,7 +565,7 @@ bool CoordinateReferenceSystem::TryParseAuthCode(std::string_view text, Coordina
 		if (*colon_pos == ':') {
 			bool auth_valid = true;
 			for (auto ptr = beg; ptr != colon_pos; ptr++) {
-				if (!StringUtil::CharacterIsAlpha(*ptr)) {
+				if (!absl::ascii_isalpha(*ptr)) {
 					auth_valid = false;
 					break;
 				}
@@ -571,7 +573,7 @@ bool CoordinateReferenceSystem::TryParseAuthCode(std::string_view text, Coordina
 
 			bool code_valid = true;
 			for (auto ptr = colon_pos + 1; ptr != end; ptr++) {
-				if (!StringUtil::CharacterIsAlphaNumeric(*ptr)) {
+				if (!absl::ascii_isalnum(*ptr)) {
 					code_valid = false;
 					break;
 				}
@@ -601,7 +603,7 @@ void CoordinateReferenceSystem::ParseDefinition(std::string_view definition, Coo
 	// Check if the text is all whitespace
 	auto all_space = true;
 	for (const auto c : definition) {
-		if (!StringUtil::CharacterIsSpace(c)) {
+		if (!absl::ascii_isspace(c)) {
 			all_space = false;
 			break;
 		}

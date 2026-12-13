@@ -11,6 +11,8 @@
 #include "iresearch/json/json_transform.hpp"
 #include "iresearch/common/multi_file/multi_file_list.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -140,7 +142,7 @@ bool JSONScan::ParseOption(ClientContext &context, const Identifier &key, const 
 		return true;
 	}
 	if (key == "format") {
-		auto arg = StringUtil::Lower(StringValue::Get(value));
+		auto arg = absl::AsciiStrToLower(StringValue::Get(value));
 		static const auto FORMAT_OPTIONS =
 		    case_insensitive_map_t<JSONFormat> {{"auto", JSONFormat::AUTO_DETECT},
 		                                        {"unstructured", JSONFormat::UNSTRUCTURED},
@@ -325,7 +327,7 @@ void JSONScan::BindSchema(ClientContext &context, JSONScanData &json_data, Multi
 	if (!options.geojson.has_value()) {
 		const auto first_file = files.GetFirstFile().path;
 		options.geojson =
-		    StringUtil::CIEndsWith(first_file, ".geojson") || StringUtil::CIEndsWith(first_file, ".geojsonl");
+		    absl::EndsWithIgnoreCase(first_file, ".geojson") || absl::EndsWithIgnoreCase(first_file, ".geojsonl");
 	}
 	// COPY ... FROM hardcodes RECORDS because it takes its columns from the target table. For GeoJSON we still
 	// need to know whether those columns live in a Feature's "properties", so let the structure decide.

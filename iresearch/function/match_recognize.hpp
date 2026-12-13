@@ -12,6 +12,7 @@
 #include "iresearch/parser/tableref/match_recognize_ref.hpp"
 #include "iresearch/planner/expression.hpp"
 
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -37,7 +38,7 @@ inline string MatchRecognizeDefineColumn(std::string_view symbol) {
 //! The user facing pattern variable for a prefixed plan column
 inline string MatchRecognizeSymbolName(const string &column_name) {
 	const auto prefix_size = strlen(MATCH_RECOGNIZE_DEFINE_PREFIX);
-	if (StringUtil::StartsWith(column_name, MATCH_RECOGNIZE_DEFINE_PREFIX)) {
+	if (absl::StartsWith(column_name, MATCH_RECOGNIZE_DEFINE_PREFIX)) {
 		return column_name.substr(prefix_size);
 	}
 	return column_name;

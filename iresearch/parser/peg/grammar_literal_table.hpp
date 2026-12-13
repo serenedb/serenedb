@@ -12,6 +12,8 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/parser/peg/literal_info.hpp"
 
+#include <absl/strings/ascii.h>
+
 namespace duckdb {
 
 class ParsedGrammar;
@@ -29,7 +31,7 @@ public:
 
 	LiteralInfo Lookup(std::string_view text) const {
 		if (text.size() == 1 && static_cast<uint8_t>(text[0]) < SINGLE_BYTE_LITERALS) {
-			return single_byte_literals[static_cast<uint8_t>(StringUtil::CharacterToLower(text[0]))];
+			return single_byte_literals[static_cast<uint8_t>(absl::ascii_tolower(text[0]))];
 		}
 		auto entry = literals.find(text);
 		return entry == literals.end() ? LiteralInfo() : entry->second;

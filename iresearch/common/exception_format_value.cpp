@@ -8,6 +8,8 @@
 #include "iresearch/common/types/string.hpp"
 #include "iresearch/common/identifier.hpp"
 
+#include <absl/strings/match.h>
+
 namespace duckdb {
 
 ExceptionFormatValue::ExceptionFormatValue(double dbl_val)
@@ -105,7 +107,7 @@ string ExceptionFormatValue::Format(std::string_view msg, std::vector<ExceptionF
 		return StringFormat::Printf(msg, format_args);
 	} catch (std::exception &ex) { // LCOV_EXCL_START
 		// work-around for oss-fuzz limiting memory which causes issues here
-		if (StringUtil::Contains(ex.what(), "fuzz mode")) {
+		if (absl::StrContains(ex.what(), "fuzz mode")) {
 			throw InvalidInputException(msg);
 		}
 		throw InternalException(

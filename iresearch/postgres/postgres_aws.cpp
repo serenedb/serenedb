@@ -3,6 +3,7 @@
 #include "iresearch/main/database.hpp"
 
 #include <absl/cleanup/cleanup.h>
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -98,7 +99,7 @@ static std::string ExtractString(const KeyValueSecret &kv, std::string_view name
 		return {};
 	}
 	std::string str = StringValue::Get(val);
-	StringUtil::Trim(str);
+	absl::StripAsciiWhitespace(&str);
 	return str;
 }
 

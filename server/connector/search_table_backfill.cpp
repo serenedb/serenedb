@@ -270,7 +270,7 @@ duckdb::DataChunk& Rewritten(RowSource& source, duckdb::DataChunk& chunk) {
     source.input.data[i].Reference(chunk.data[i]);
   }
   source.input.data[read].Reference(source.visible);
-  source.input.SetCardinality(chunk.size());
+  source.input.SetCardinalityUnsafe(chunk.size());
   source.added.Reset();
   source.executor->Execute(source.input, source.added);
   for (duckdb::idx_t i = 0; i < read; ++i) {
@@ -279,7 +279,7 @@ duckdb::DataChunk& Rewritten(RowSource& source, duckdb::DataChunk& chunk) {
   for (duckdb::idx_t i = 0; i < source.added.ColumnCount(); ++i) {
     source.written.data[read + i].Reference(source.added.data[i]);
   }
-  source.written.SetCardinality(chunk.size());
+  source.written.SetCardinalityUnsafe(chunk.size());
   return source.written;
 }
 

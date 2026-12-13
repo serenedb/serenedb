@@ -1,4 +1,5 @@
 #include "iresearch/parser/parsed_data/comment_on_column_info.hpp"
+#include <absl/strings/str_cat.h>
 #include "iresearch/catalog/catalog.hpp"
 
 namespace duckdb {
@@ -26,16 +27,10 @@ unique_ptr<AlterInfo> SetColumnCommentInfo::Copy() const {
 }
 
 string SetColumnCommentInfo::ToString() const {
-	string result = "";
-
 	D_ASSERT(catalog_entry_type == CatalogType::INVALID);
-	result += "COMMENT ON COLUMN ";
-	result += GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA);
-	result += "." + SQLIdentifier(column_name);
-	result += " IS ";
-	result += comment_value.ToSQLString();
-	result += ";";
-	return result;
+	return absl::StrCat("COMMENT ON COLUMN ",
+	                    GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA), ".",
+	                    SQLIdentifier::ToString(column_name), " IS ", comment_value.ToSQLString(), ";");
 }
 
 // Note: this is a bit of a weird one: the exact type is not yet known: it can be either a view or a column this needs

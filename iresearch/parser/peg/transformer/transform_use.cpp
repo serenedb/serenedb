@@ -1,4 +1,7 @@
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
+
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/parser/sql_statement.hpp"
 
 namespace duckdb {
@@ -10,10 +13,11 @@ unique_ptr<SQLStatement> PEGTransformerFactory::TransformUseStatement(PEGTransfo
 	if (IsInvalidSchema(use_target.Schema())) {
 		value_str = SQLIdentifier::ToString(use_target.Name());
 	} else {
-		value_str = SQLIdentifier(use_target.Schema()) + "." + SQLIdentifier(use_target.Name());
+		value_str = absl::StrCat(SQLIdentifier::ToString(use_target.Schema()), ".",
+		                         SQLIdentifier::ToString(use_target.Name()));
 	}
 
-	auto value_expr = ConstantExpression::String(value_str);
+	auto value_expr = ConstantExpression::String(std::move(value_str));
 	return make_uniq<SetVariableStatement>("schema", std::move(value_expr), SetScope::AUTOMATIC);
 }
 

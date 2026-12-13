@@ -1,5 +1,11 @@
 #include "iresearch/parser/parsed_data/create_tokenizer_info.hpp"
 
+#include <absl/container/inlined_vector.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
+#include <iterator>
+
 namespace duckdb {
 
 CreateTokenizerInfo::CreateTokenizerInfo() : CreateInfo(CatalogType::TOKENIZER_ENTRY) {
@@ -22,22 +28,16 @@ unique_ptr<CreateInfo> CreateTokenizerInfo::Copy() const {
 }
 
 string CreateTokenizerInfo::ToString() const {
-	string result = "CREATE TEXT SEARCH DICTIONARY ";
-	if (on_conflict == OnCreateConflict::IGNORE_ON_CONFLICT) {
-		result += "IF NOT EXISTS ";
-	}
-	result += QualifiedNameToString() + " AS " + definition;
-	string flags;
+	absl::InlinedVector<std::string_view, std::size(TOKENIZER_FEATURES)> flags;
 	for (auto &feature : TOKENIZER_FEATURES) {
 		if (features & feature.bit) {
-			flags += flags.empty() ? "" : ", ";
-			flags += feature.name;
+			flags.push_back(feature.name);
 		}
 	}
-	if (!flags.empty()) {
-		result += " WITH (" + flags + ")";
-	}
-	return result + ";";
+	return absl::StrCat("CREATE TEXT SEARCH DICTIONARY ",
+	                    on_conflict == OnCreateConflict::IGNORE_ON_CONFLICT ? "IF NOT EXISTS " : "",
+	                    QualifiedNameToString(), " AS ", definition, flags.empty() ? "" : " WITH (",
+	                    absl::StrJoin(flags, ", "), flags.empty() ? "" : ")", ";");
 }
 
 } // namespace duckdb

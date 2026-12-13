@@ -10,6 +10,9 @@
 #include "iresearch/main/database.hpp"
 #include "utf8proc_wrapper.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 constexpr LogLevel DefaultLogType::LEVEL;
@@ -38,12 +41,12 @@ FileSystemLogType::FileSystemLogType() : LogType(NAME, LEVEL, GetLogType()) {
 
 // FIXME: Manual JSON strings are not winning any style points
 string FileSystemLogType::ConstructLogMessage(const FileHandle &handle, std::string_view op, int64_t bytes, idx_t pos) {
-	return StringUtil::Format("{\"fs\":\"%s\",\"path\":\"%s\",\"op\":\"%s\",\"bytes\":\"%lld\",\"pos\":\"%llu\"}",
-	                          handle.file_system.GetName(), handle.path, op, bytes, pos);
+	return absl::StrCat("{\"fs\":\"", handle.file_system.GetName(), "\",\"path\":\"", handle.path, "\",\"op\":\"", op,
+	                    "\",\"bytes\":\"", bytes, "\",\"pos\":\"", pos, "\"}");
 }
 string FileSystemLogType::ConstructLogMessage(const FileHandle &handle, std::string_view op) {
-	return StringUtil::Format("{\"fs\":\"%s\",\"path\":\"%s\",\"op\":\"%s\"}", handle.file_system.GetName(),
-	                          handle.path, op);
+	return absl::StrCat("{\"fs\":\"", handle.file_system.GetName(), "\",\"path\":\"", handle.path, "\",\"op\":\"", op,
+	                    "\"}");
 }
 
 LogicalType FileSystemLogType::GetLogType() {
@@ -97,7 +100,7 @@ static Value CreateHTTPHeadersValue(const HTTPHeaders &headers) {
 static Value HTTPStatusToLogValue(HTTPStatusCode status) {
 	const auto name = magic_enum::enum_name(status);
 	if (name.empty()) {
-		return Value(to_string(static_cast<uint16_t>(status)));
+		return Value(absl::StrCat(static_cast<uint16_t>(status)));
 	}
 	return Value(name);
 }
@@ -227,8 +230,7 @@ LogicalType AdaptiveFilterLogType::GetLogType() {
 string AdaptiveFilterLogType::ConstructLogMessage(const char *event, std::string_view file_path,
                                                   const vector<idx_t> &permutation,
                                                   const vector<pair<string, string>> &info) {
-	auto permutation_str =
-	    "[" + StringUtil::Join(permutation, permutation.size(), ", ", [](idx_t v) { return to_string(v); }) + "]";
+	auto permutation_str = absl::StrCat("[", absl::StrJoin(permutation, ", "), "]");
 	child_list_t<Value> child_list = {
 	    {"event", Value(event)},
 	    {"file_path", Value(file_path)},
@@ -326,8 +328,8 @@ LogicalType ProgressVerificationLogType::GetLogType() {
 	return LogicalType::STRUCT(child_list);
 }
 
-string ProgressVerificationLogType::ConstructLogMessage(std::string_view invariant, const string &operator_name,
-                                                        const string &pipeline, const string &detail) {
+string ProgressVerificationLogType::ConstructLogMessage(std::string_view invariant, std::string_view operator_name,
+                                                        std::string_view pipeline, std::string_view detail) {
 	child_list_t<Value> child_list = {
 	    {"invariant", Value(invariant)},
 	    {"operator", Value(operator_name)},
@@ -355,10 +357,10 @@ LogicalType ExternalResourceLogType::GetLogType() {
 	return LogicalType::STRUCT(child_list);
 }
 
-string ExternalResourceLogType::ConstructLogMessage(const string &resource_type, const string &resource_name,
-                                                    const string &operation, const string &error,
+string ExternalResourceLogType::ConstructLogMessage(std::string_view resource_type, std::string_view resource_name,
+                                                    std::string_view operation, std::string_view error,
                                                     const Value &extra_info) {
-	auto nullable = [](const string &s) {
+	auto nullable = [](std::string_view s) {
 		return s.empty() ? Value(LogicalType::VARCHAR) : Value(s);
 	};
 	child_list_t<Value> child_list = {

@@ -36,7 +36,7 @@ The table below shows the available mathematical operators for [numeric types](.
 
 ### Division and Modulo Operators
 
-There are two division operators: `/` and `//`. They are equivalent when at least one of the operands is a `FLOAT` or a `DOUBLE`. When both operands are integers, `//` performs integer division (`5 // 2 = 2`) and `/` follows the [`integer_division`](../../reference/settings.md#other) setting, on by default: a server and `serenedb shell` truncate like PostgreSQL (`5 / 2 = 2`). Write `5 / 2.0` for a fractional result. A division or modulo by zero fails with a `Division by zero` error, SQLSTATE `22012` as in PostgreSQL. With the deprecated setting `error_on_division_by_zero` off, it returns `NULL`. To return `NULL` for one expression, wrap it in `TRY(...)`:
+There are two division operators: `/` and `//`. They are equivalent when at least one of the operands is a `FLOAT` or a `DOUBLE`. When both operands are integers, `//` performs integer division (`5 // 2 = 2`) and `/` follows the [`integer_division`](../../reference/settings.md#other) setting, on by default: a server and `serenedb shell` truncate like PostgreSQL (`5 / 2 = 2`). Write `5 / 2.0` for a fractional result. A division or modulo by zero fails with a `Division by zero` error, SQLSTATE `22012` as in PostgreSQL. To return `NULL` for one expression, wrap it in `TRY(...)`:
 
 <SqlLogicTest id="sql/functions/numeric/division_by_zero" />
 

@@ -325,7 +325,7 @@ void ListAggregatesFunction(DataChunk &args, ExpressionState &state, Vector &res
 		inputs.emplace_back(child_vector, sel_vector, update_count);
 		if (local_state.element_executor) {
 			local_state.elements.data[0].Slice(child_vector, sel_vector, update_count);
-			local_state.elements.SetCardinality(update_count);
+			local_state.elements.SetCardinalityUnsafe(update_count);
 			local_state.element_results.Reset();
 			local_state.element_executor->Execute(local_state.elements, local_state.element_results);
 		}

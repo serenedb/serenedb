@@ -13,6 +13,8 @@
 #include "iresearch/iceberg/core/metadata/manifest/iceberg_manifest_list.hpp"
 #include "iresearch/iceberg/storage/statistics/iceberg_variant_statistics.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 struct IcebergColumnStatsBindData : public TableFunctionData {
@@ -53,8 +55,8 @@ static string GeometryBoundJson(const GeometryExtent &extent, bool lower_corner)
 	auto bbox_y = number(lower_corner ? extent.y_min : extent.y_max);
 	auto bbox_z = extent.HasZ() ? number(lower_corner ? extent.z_min : extent.z_max) : "null";
 	auto bbox_m = extent.HasM() ? number(lower_corner ? extent.m_min : extent.m_max) : "null";
-	return StringUtil::Format("{\"bbox_x\":%s,\"bbox_y\":%s,\"bbox_z\":%s,\"bbox_m\":%s}", bbox_x, bbox_y, bbox_z,
-	                          bbox_m);
+	return absl::StrCat("{\"bbox_x\":", bbox_x, ",\"bbox_y\":", bbox_y, ",\"bbox_z\":", bbox_z, ",\"bbox_m\":", bbox_m,
+	                    "}");
 }
 
 static unique_ptr<FunctionData> IcebergColumnStatsBind(ClientContext &context, TableFunctionBindInput &input,
@@ -144,9 +146,10 @@ static void IcebergColumnStatsFunction(ClientContext &context, TableFunctionInpu
 			auto &manifest_entry = entries[global_state.current_manifest_entry_idx];
 			auto &data_file = manifest_entry.data_file;
 			child_list_t<Value> partition_fields;
+			partition_fields.reserve(data_file.partition_info.size());
 			for (idx_t partition_idx = 0; partition_idx < data_file.partition_info.size(); partition_idx++) {
 				auto &entry = data_file.partition_info[partition_idx];
-				partition_fields.emplace_back(StringUtil::Format("r%d", partition_idx), entry.value);
+				partition_fields.emplace_back(absl::StrCat("r", partition_idx), entry.value);
 			}
 			auto partition_value = Value::STRUCT(std::move(partition_fields));
 

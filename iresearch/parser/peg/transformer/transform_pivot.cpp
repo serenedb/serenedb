@@ -1,3 +1,5 @@
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/parser/peg/ast/unpivot_name_values.hpp"
 #include "iresearch/parser/expression/star_expression.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
@@ -147,7 +149,7 @@ PEGTransformerFactory::FinalizePivotStatementTrampoline(PEGTransformer &transfor
 		if (col.pivot_expressions.size() != 1) {
 			throw InternalException("PIVOT statement with multiple names in pivot entry!?");
 		}
-		auto enum_name = "__pivot_enum_" + UUID::ToString(UUID::GenerateRandomUUID());
+		auto enum_name = absl::StrCat("__pivot_enum_", UUID::ToString(UUID::GenerateRandomUUID()));
 
 		auto new_select = make_uniq<SelectNode>();
 		transformer.ExtractCTEsRecursive(new_select->cte_map);
@@ -277,7 +279,7 @@ PEGTransformerFactory::FinalizeUnpivotStatementTrampoline(PEGTransformer &transf
 		if (col.pivot_expressions.size() != 1) {
 			throw InternalException("PIVOT statement with multiple names in pivot entry!?");
 		}
-		auto enum_name = "__pivot_enum_" + UUID::ToString(UUID::GenerateRandomUUID());
+		auto enum_name = absl::StrCat("__pivot_enum_", UUID::ToString(UUID::GenerateRandomUUID()));
 
 		auto new_select = make_uniq<SelectNode>();
 		transformer.ExtractCTEsRecursive(new_select->cte_map);

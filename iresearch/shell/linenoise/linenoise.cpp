@@ -9,12 +9,14 @@
 #endif
 #include "iresearch/shell/linenoise/linenoise.h"
 #include "iresearch/shell/linenoise/linenoise.hpp"
+
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/shell/linenoise/shortcuts.hpp"
 #include "iresearch/shell/linenoise/history.hpp"
 #include "iresearch/shell/linenoise/highlighting.hpp"
 #include "iresearch/shell/linenoise/terminal.hpp"
 #include "utf8proc_wrapper.hpp"
-#include <unordered_set>
 #include <vector>
 #include <string>
 #include "iresearch/common/string_util.hpp"
@@ -147,6 +149,15 @@ static bool NarrowsCompletion(char c) {
 	       c == '/' || c == '-' || c == '#';
 }
 
+static size_t CopyCompletionToBuffer(char *buf, size_t buflen, std::string_view completion) {
+	if (buflen) {
+		const auto copied = MinValue<size_t>(completion.size(), buflen - 1);
+		memcpy(buf, completion.data(), copied);
+		buf[copied] = '\0';
+	}
+	return completion.size();
+}
+
 /* This is an helper function for linenoiseEdit() and is called when the
  * user types the <tab> key in order to complete the string currently in the
  * input.
@@ -173,7 +184,7 @@ bool Linenoise::CompleteLine(KeyPress &next_key) {
 			// if there are ties we don't auto-complete immediately
 			// instead we display the list of suggestions
 			// but first, complete up to the longest common prefix (like shell behavior)
-			auto &first = completions[0].completion;
+			const std::string_view first = completions[0].completion;
 			idx_t common_len = first.size();
 			for (idx_t i = 1; i < completions.size(); i++) {
 				auto &other = completions[i].completion;
@@ -188,7 +199,7 @@ bool Linenoise::CompleteLine(KeyPress &next_key) {
 			}
 			if (common_len > (idx_t)len) {
 				// there is a common prefix longer than the current input - apply it
-				int nwritten = snprintf(buf, buflen, "%.*s", (int)common_len, first.c_str());
+				const auto nwritten = CopyCompletionToBuffer(buf, buflen, first.substr(0, common_len));
 				pos = nwritten;
 				len = nwritten;
 			}
@@ -352,7 +363,7 @@ bool Linenoise::CompleteLine(KeyPress &next_key) {
 				next_key.action = KEY_NULL;
 			}
 			/* Update buffer and return */
-			int nwritten = snprintf(buf, buflen, "%s", accepted_completion.completion.c_str());
+			const auto nwritten = CopyCompletionToBuffer(buf, buflen, accepted_completion.completion);
 			pos = accepted_completion.cursor_pos;
 			len = nwritten;
 		}
@@ -977,7 +988,7 @@ void Linenoise::EditCapitalizeNextWord(Capitalization capitalization) {
 void Linenoise::StartSearch() {
 	// initiate reverse search
 	search = true;
-	search_buf = std::string(buf, len);
+	search_buf.assign(buf, len);
 	search_matches.clear();
 	search_index = 0;
 	PerformSearch();
@@ -986,7 +997,7 @@ void Linenoise::StartSearch() {
 
 void Linenoise::CancelSearch() {
 	search = false;
-	search_buf = std::string();
+	search_buf.clear();
 	search_matches.clear();
 	search_index = 0;
 	RefreshLine();
@@ -1903,14 +1914,14 @@ void Linenoise::LogMessageRecursive(std::string_view msg, std::vector<ExceptionF
 	if (!lndebug_fp) {
 		string path;
 #if defined(_WIN32) || defined(WIN32)
-		path = GetTemporaryDirectory() + "\\lndebug.txt";
+		path = absl::StrCat(GetTemporaryDirectory(), "\\lndebug.txt");
 #else
 		path = "/tmp/lndebug.txt";
 #endif
 		lndebug_fp = fopen(path.c_str(), "a");
 	}
 	auto log_message = Exception::ConstructMessageRecursive(msg, values);
-	fprintf(lndebug_fp, "%s", log_message.c_str());
+	fwrite(log_message.data(), 1, log_message.size(), lndebug_fp);
 	fflush(lndebug_fp);
 }
 #endif
@@ -1940,11 +1951,10 @@ bool Linenoise::EditFileWithEditor(std::string_view file_name, const char *edito
 	 * severe brain damage in their command shell plus the fact that standard
 	 * program paths include spaces.
 	 */
-	string command;
 #ifndef WIN32
-	command = "exec " + string(editor) + " '" + file_name + "'";
+	const auto command = absl::StrCat("exec ", editor, " '", file_name, "'");
 #else
-	command = "\"" + string(editor) + "\" \"" + file_name + "\"";
+	const auto command = absl::StrCat("\"", editor, "\" \"", file_name, "\"");
 #endif
 	int result = system(command.c_str());
 	if (result == -1) {
@@ -1972,7 +1982,7 @@ string Linenoise::GetTemporaryDirectory() {
 	ret = GetTempPath(MAX_PATH_LENGTH, tmpdir);
 	if (ret == 0 || ret > MAX_PATH_LENGTH) {
 		Log("cannot locate temporary directory: %s", !ret ? strerror(errno) : "");
-		return string();
+		return {};
 	}
 	return tmpdir;
 #endif
@@ -1980,11 +1990,10 @@ string Linenoise::GetTemporaryDirectory() {
 
 bool Linenoise::EditBufferWithEditor(const char *editor) {
 	auto tmpdir = GetTemporaryDirectory();
-	string temporary_file_name;
 #ifndef WIN32
-	temporary_file_name = tmpdir + "/duckdb.edit." + std::to_string(getpid()) + ".sql";
+	const auto temporary_file_name = absl::StrCat(tmpdir, "/duckdb.edit.", getpid(), ".sql");
 #else
-	temporary_file_name = tmpdir + "duckdb.edit." + std::to_string(getpid()) + ".sql";
+	const auto temporary_file_name = absl::StrCat(tmpdir, "duckdb.edit.", getpid(), ".sql");
 #endif
 
 	FILE *f = fopen(temporary_file_name.c_str(), "w+");

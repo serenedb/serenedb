@@ -9,6 +9,9 @@
 #include "iresearch/parser/parsed_data/alter_table_info.hpp"
 #include "iresearch/parser/parsed_data/parse_info.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 TriggerCatalogEntry::TriggerCatalogEntry(Catalog &catalog, SchemaCatalogEntry &schema, CreateTriggerInfo &info)
@@ -80,37 +83,18 @@ unique_ptr<CreateInfo> TriggerCatalogEntry::GetInfo() const {
 }
 
 string TriggerCatalogEntry::ToSQL() const {
-	duckdb::stringstream ss;
-	ss << "CREATE TRIGGER ";
-	ss << SQLIdentifier(name);
-	ss << " ";
-	ss << magic_enum::enum_name(timing);
-	ss << " ";
-	ss << magic_enum::enum_name(event_type);
-	if (event_type == TriggerEventType::UPDATE_EVENT && !columns.empty()) {
-		ss << " OF ";
-		for (idx_t i = 0; i < columns.size(); i++) {
-			if (i > 0) {
-				ss << ", ";
-			}
-			ss << SQLIdentifier(columns[i]);
-		}
-	}
-	ss << " ON ";
-	ss << base_table->GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA);
-	if (!referencing_new_table.empty() || !referencing_old_table.empty()) {
-		ss << " REFERENCING";
-		if (!referencing_new_table.empty()) {
-			ss << " NEW TABLE AS " << SQLIdentifier(referencing_new_table);
-		}
-		if (!referencing_old_table.empty()) {
-			ss << " OLD TABLE AS " << SQLIdentifier(referencing_old_table);
-		}
-	}
-	ss << " FOR EACH " << magic_enum::enum_name(for_each);
-	ss << " " << trigger_action->ToString();
-	ss << ";";
-	return ss.str();
+	const bool has_columns = event_type == TriggerEventType::UPDATE_EVENT && !columns.empty();
+	const bool has_referencing = !referencing_new_table.empty() || !referencing_old_table.empty();
+	return absl::StrCat(
+	    "CREATE TRIGGER ", SQLIdentifier::ToString(name), " ", magic_enum::enum_name(timing), " ",
+	    magic_enum::enum_name(event_type), has_columns ? " OF " : "",
+	    has_columns ? absl::StrJoin(columns, ", ", SQLIdentifierFormatter()) : string(), " ON ",
+	    base_table->GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA),
+	    has_referencing ? " REFERENCING" : "", referencing_new_table.empty() ? "" : " NEW TABLE AS ",
+	    referencing_new_table.empty() ? string() : SQLIdentifier::ToString(referencing_new_table),
+	    referencing_old_table.empty() ? "" : " OLD TABLE AS ",
+	    referencing_old_table.empty() ? string() : SQLIdentifier::ToString(referencing_old_table), " FOR EACH ",
+	    magic_enum::enum_name(for_each), " ", trigger_action->ToString(), ";");
 }
 
 bool TriggerCatalogEntry::Fires(ReplicationRole role) const {

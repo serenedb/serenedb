@@ -1,5 +1,7 @@
 #pragma once
 
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/parser/peg/matcher.hpp"
 
 namespace duckdb {
@@ -42,14 +44,12 @@ public:
 	}
 
 	string ToString() const override {
-		string result = "";
+		string result = "(";
 		for (auto &matcher : matchers) {
-			if (!result.empty()) {
-				result += " ";
-			}
-			result += matcher.get().GetName();
+			absl::StrAppend(&result, result.size() > 1 ? " " : "", matcher.get().GetName());
 		}
-		return "(" + result + ")";
+		result += ")";
+		return result;
 	}
 
 public:

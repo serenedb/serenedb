@@ -968,7 +968,7 @@ void SourceExecute(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
       break;
     }
   }
-  output.SetCardinality(row);
+  output.SetCardinalityUnsafe(row);
 }
 
 void Decode(std::string_view wire, bool protobuf,

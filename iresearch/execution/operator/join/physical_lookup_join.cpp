@@ -9,7 +9,8 @@
 #include "iresearch/parallel/pipeline.hpp"
 #include "iresearch/parallel/thread_context.hpp"
 
-#include <numeric>
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_join.h>
 
 namespace duckdb {
 
@@ -20,7 +21,7 @@ PhysicalLookupJoin::PhysicalLookupJoin(PhysicalPlan &physical_plan, vector<Logic
     : PhysicalOperator(physical_plan, PhysicalOperatorType::LOOKUP_JOIN, std::move(types), estimated_cardinality),
       lookup(std::move(lookup_p)), row_id_columns(std::move(row_id_columns_p)), key_names(std::move(key_names_p)),
       output_columns(this->types.size()) {
-	std::iota(output_columns.begin(), output_columns.end(), 0);
+	absl::c_iota(output_columns, 0);
 	children.push_back(ids);
 	children.push_back(source);
 }
@@ -112,7 +113,7 @@ public:
 	}
 
 	void FinishEvent() override {
-		sink.fetched.SetCardinality(sink.found);
+		sink.fetched.SetCardinalityUnsafe(sink.found);
 	}
 
 private:
@@ -140,7 +141,7 @@ SinkFinalizeType PhysicalLookupJoin::Finalize(Pipeline &pipeline, Event &event, 
 		}
 		offset += chunk->size();
 	}
-	sink.ids.SetCardinality(sink.count);
+	sink.ids.SetCardinalityUnsafe(sink.count);
 	RowSort sort(id_types, std::move(modifiers), sink.count);
 	sort.Append(sink.ids);
 	sink.order.resize(sink.count);
@@ -233,7 +234,7 @@ SourceResultType PhysicalLookupJoin::GetDataInternal(ExecutionContext &context, 
 				chunk.data[c].Slice(sink.fetched.data[column - ids.ColumnCount()], state.fetched_sel, found);
 			}
 		}
-		chunk.SetCardinality(found);
+		chunk.SetCardinalityUnsafe(found);
 		return state.chunk_index < sink.input.size() ? SourceResultType::HAVE_MORE_OUTPUT : SourceResultType::FINISHED;
 	}
 	return SourceResultType::FINISHED;
@@ -241,7 +242,7 @@ SourceResultType PhysicalLookupJoin::GetDataInternal(ExecutionContext &context, 
 
 InsertionOrderPreservingMap<string> PhysicalLookupJoin::ParamsToString() const {
 	InsertionOrderPreservingMap<string> result;
-	result["Key"] = StringUtil::Join(key_names, ", ");
+	result["Key"] = absl::StrJoin(key_names, ", ");
 	SetEstimatedCardinality(result, estimated_cardinality);
 	return result;
 }

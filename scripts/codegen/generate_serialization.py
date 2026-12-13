@@ -45,73 +45,11 @@ version_map_file = file = open(version_map_path)
 version_map = json.load(version_map_file)
 
 
-def verify_serialization_versions(version_map):
-    serialization = version_map["serialization"]["values"]
-    if list(serialization.keys())[-1] != "latest":
-        print(f"The version map ({version_map_path}) for serialization versions must end in 'latest'!")
-        exit(1)
-
-
-verify_serialization_versions(version_map)
-
-
-def is_serenedb_version(version: str) -> bool:
-    if not version.startswith("sdb_"):
-        return False
+def version_string_to_storage_version_enum(version: str) -> str:
     if version not in version_map["storage"]["values"]:
         print(f"Specified version ({version}) could not be found in the storage versions of version_map.json!")
         exit(1)
-    return True
-
-
-def lookup_serialization_version(version: str):
-    if is_serenedb_version(version):
-        return version
-    if version.lower() == "latest":
-        print(
-            f"'latest' is not an allowed 'version' to use in serialization JSON files, please provide a duckdb version"
-        )
-
-    versions = version_map["serialization"]["values"]
-    if version not in versions:
-        from packaging.version import Version
-
-        current_version = Version(version)
-
-        # This version does not exist in the version map
-        # Which is allowed for unreleased versions, they will get mapped to 'latest' instead
-
-        last_registered_version = Version(list(versions.keys())[-2])
-        if current_version < last_registered_version:
-            # The version was lower than the last defined version, which is not allowed
-            print(
-                f"Specified version ({current_version}) could not be found in the version_map.json, and it is lower than the last defined version ({last_registered_version})!"
-            )
-            exit(1)
-        if hasattr(versions, "latest"):
-            # We have already mapped a version to 'latest', check that the versions match
-            latest_version = getattr(versions, "latest")
-            if current_version != latest_version:
-                print(
-                    f"Found more than one version that is not present in the version_map.json!: Current: {current_version}, Latest: {latest_version}"
-                )
-                exit(1)
-        else:
-            setattr(lookup_serialization_version, "latest", current_version)
-        return versions["latest"]
-    return versions[version]
-
-
-def version_string_to_storage_version_enum(version: str) -> str:
-    """Convert a version string like 'v0.10.3' to 'StorageVersion::V0_10_3'."""
-    if is_serenedb_version(version):
-        return f"StorageVersion::{version.upper()}"
-    versions = version_map["serialization"]["values"]
-    if version not in versions:
-        return "StorageVersion::DUCKDB_LATEST"
-    # "v0.10.3" -> "V0_10_3"
-    enum_name = "V" + version[1:].replace(".", "_")
-    return f"StorageVersion::{enum_name}"
+    return f"StorageVersion::{version.upper()}"
 
 
 INCLUDE_FORMAT = '#include "{filename}"\n'
@@ -404,7 +342,7 @@ class MemberVariable:
         self.has_default = False
         self.default = None
         self.status: MemberVariableStatus = MemberVariableStatus.EXISTING
-        self.version: str = "v0.10.2"
+        self.version: Optional[str] = None
         self.required_until = None
         if "property" in entry:
             self.serialize_property = entry["property"]
@@ -425,9 +363,6 @@ class MemberVariable:
         # When set, the property is only serialized for storage versions older than this version (newer versions use
         # a replacement property). Deserialization is unaffected - the property is still read (with a default).
         self.serialize_until = entry.get("serialize_until", None)
-        # An extra C++ boolean expression that, when true, forces the property to be serialized even when the
-        # version gate (above) would skip it. Used e.g. to always serialize a value that an older format cannot
-        # otherwise represent (nested schema paths).
         self.serialize_condition = entry.get("serialize_condition", None)
         if "default" in entry:
             self.has_default = True
@@ -442,10 +377,6 @@ class MemberVariable:
             # default default
             self.has_default = has_default_by_default(self.type)
         if "required_until" in entry:
-            # The field must be written (as a required property) for storage versions older than this version, so
-            # that older DuckDB releases - which read it as a required property - can still open the database. From
-            # this version onwards it is written as an optional property (skipped when default). Reads always tolerate
-            # absence, so a default is required.
             self.required_until = entry["required_until"]
             self.has_default = True
         if "base" in entry:
@@ -628,9 +559,8 @@ class SerializableClass:
 
         assignment = "." if self.pointer_type == "none" else "->"
         default_argument = "" if default_value is None else f", {get_default_argument(default_value)}"
-        storage_version = lookup_serialization_version(entry.version)
-        conditional_serialization = storage_version != 1
-        storage_version_enum = version_string_to_storage_version_enum(entry.version)
+        conditional_serialization = entry.version is not None
+        storage_version_enum = version_string_to_storage_version_enum(entry.version) if conditional_serialization else None
         template = SERIALIZE_ELEMENT_FORMAT
         if entry.status != MemberVariableStatus.EXISTING and not conditional_serialization:
             template = '\t/* [Deleted] ({property_type}) "{property_name}" */\n'

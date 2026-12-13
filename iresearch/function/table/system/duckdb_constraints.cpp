@@ -14,6 +14,8 @@
 #include "iresearch/parser/parsed_expression_iterator.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 struct ConstraintEntry {
@@ -180,32 +182,30 @@ ExtraConstraintInfo GetExtraConstraintInfo(const TableCatalogEntry &table, const
 }
 
 string GetConstraintName(const TableCatalogEntry &table, Constraint &constraint, const ExtraConstraintInfo &info) {
-	string result = table.name + "_";
+	string columns;
 	for (auto &col : info.column_names) {
-		result += StringUtil::Lower(col.GetIdentifierName()) + "_";
+		absl::StrAppend(&columns, StringUtil::Lower(col.GetIdentifierName()), "_");
 	}
 	for (auto &col : info.referenced_columns) {
-		result += StringUtil::Lower(col.GetIdentifierName()) + "_";
+		absl::StrAppend(&columns, StringUtil::Lower(col.GetIdentifierName()), "_");
 	}
-	switch (constraint.type) {
-	case ConstraintType::CHECK:
-		result += "check";
-		break;
-	case ConstraintType::NOT_NULL:
-		result += "not_null";
-		break;
-	case ConstraintType::UNIQUE: {
-		auto &unique = constraint.Cast<UniqueConstraint>();
-		result += unique.IsPrimaryKey() ? "pkey" : "key";
-		break;
-	}
-	case ConstraintType::FOREIGN_KEY:
-		result += "fkey";
-		break;
-	default:
-		throw InternalException("Unsupported type for constraint name");
-	}
-	return result;
+	const auto kind = [&]() -> std::string_view {
+		switch (constraint.type) {
+		case ConstraintType::CHECK:
+			return "check";
+		case ConstraintType::NOT_NULL:
+			return "not_null";
+		case ConstraintType::UNIQUE: {
+			auto &unique = constraint.Cast<UniqueConstraint>();
+			return unique.IsPrimaryKey() ? "pkey" : "key";
+		}
+		case ConstraintType::FOREIGN_KEY:
+			return "fkey";
+		default:
+			throw InternalException("Unsupported type for constraint name");
+		}
+	}();
+	return absl::StrCat(table.name.GetIdentifierName(), "_", columns, kind);
 }
 
 void DuckDBConstraintsFunction(ClientContext &context, TableFunctionInput &data_p, DataChunk &output) {
@@ -297,11 +297,11 @@ void DuckDBConstraintsFunction(ClientContext &context, TableFunctionInput &data_
 			if (data.constraint_names.find(constraint_name) != data.constraint_names.end()) {
 				// duplicate constraint name
 				idx_t index = 2;
-				while (data.constraint_names.find(constraint_name + "_" + to_string(index)) !=
+				while (data.constraint_names.find(absl::StrCat(constraint_name, "_", index)) !=
 				       data.constraint_names.end()) {
 					index++;
 				}
-				constraint_name += "_" + to_string(index);
+				absl::StrAppend(&constraint_name, "_", index);
 			}
 			constraint_index.Append(Value::BIGINT(NumericCast<int64_t>(data.unique_constraint_offset++)));
 			constraint_type_vec.Append(Value(constraint_type));

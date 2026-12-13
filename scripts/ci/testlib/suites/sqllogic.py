@@ -214,7 +214,8 @@ def _runner_failure(log):
 
 def _runner_args(ctx, args, rel, engine, server, env, part=None, label="serenedb"):
     argv = [runner_binary(ctx), rel, "--host", server.host, "--port", str(server.port),
-            "--engine", engine, "--jobs", "1", "--label", label, "--shutdown-timeout", "60"]
+            "--engine", engine, "--jobs", "1", "--label", label, "--shutdown-timeout", "60",
+            "--retry-scale", f"{ctx.config.slowdown:g}"]
     if server.ssl_port:
         argv += ["--ssl-port", str(server.ssl_port)]
     if env.get("PGSOCKETDIR"):
@@ -258,8 +259,8 @@ def changes_the_server(path):
     return SERVER_WIDE.search(path.read_text(errors="replace")) is not None
 
 
-def unit_timeout(args, timeout, path, env=None):
-    return timeout + retry_seconds(path, env or {}) if args.override else timeout
+def unit_timeout(ctx, args, timeout, path, env=None):
+    return timeout + retry_seconds(path, env or {}) * ctx.config.slowdown if args.override else timeout
 
 
 def check_out_corpus(ctx):
@@ -299,7 +300,7 @@ def sqllogic_units(ctx, args, skips):
                 ctx.skips.append((uid, skip))
                 continue
             cost, timeout = plan(ctx, uid, default_seconds(path, rel))
-            timeout = unit_timeout(args, timeout, path)
+            timeout = unit_timeout(ctx, args, timeout, path)
             if CORPUS not in rel:
                 inference = [f for f in fixtures if f in INFERENCE_CPUS]
                 cpus = 1 + sum(INFERENCE_CPUS[f] for f in inference)
@@ -343,7 +344,7 @@ def postgres_units(ctx, args, skips):
                 ctx.skips.append((uid, skip))
                 continue
             cost, timeout = plan(ctx, uid, default_seconds(path, rel))
-            timeout = unit_timeout(args, timeout, path)
+            timeout = unit_timeout(ctx, args, timeout, path)
             units.append(Unit(uid, "postgres", _shared_run(ctx, args, rel, engine, "pgref", "postgres"),
                               cpus=1, mem_gb=0.3, fixtures=("pgref",) + fixtures, cost=cost,
                               timeout=timeout, group=f"postgres:{rel}"))
@@ -371,7 +372,7 @@ def duck_units(ctx, args, skips):
         except ValueError as e:
             raise SystemExit(str(e))
         units.append(Unit(uid, "duck", _duck_run(ctx, args, rel), cpus=1, mem_gb=1.0, cost=cost,
-                          timeout=unit_timeout(args, timeout, path), group=f"duck:{rel}",
+                          timeout=unit_timeout(ctx, args, timeout, path), group=f"duck:{rel}",
                           fixtures=fixtures))
     return units
 
@@ -379,7 +380,7 @@ def duck_units(ctx, args, skips):
 def _duck_run(ctx, args, rel):
     def run(r):
         argv = [runner_binary(ctx), rel, "--engine", DUCK_ENGINE, "--jobs", "1", "--label", "duckdb",
-                "--shutdown-timeout", "60"]
+                "--shutdown-timeout", "60", "--retry-scale", f"{ctx.config.slowdown:g}"]
         if args.override:
             argv += ["--override"]
         out = r.outcome(r.exec(argv, env=THREADS, cwd=sqllogic_dir(ctx)))
@@ -462,7 +463,7 @@ def recovery_units(ctx, args, skips):
             ctx.skips.append((uid, skip))
             continue
         cost, timeout = plan(ctx, uid, 60.0 if rel.endswith(".test_slow") else 10.0)
-        timeout = unit_timeout(args, timeout, path, RECOVERY_RETRY)
+        timeout = unit_timeout(ctx, args, timeout, path, RECOVERY_RETRY)
         units.append(Unit(uid, suite_of(path, "recovery"), _recovery_run(ctx, args, rel), cpus=2, mem_gb=1.5,
                           fixtures=fixtures, cost=cost, timeout=timeout))
     return units

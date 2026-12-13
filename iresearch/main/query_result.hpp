@@ -21,6 +21,8 @@
 #include "iresearch/main/result_unit.hpp"
 #include "iresearch/main/retained_result_collection.hpp"
 
+#include <absl/strings/str_cat.h>
+
 #include <functional>
 #include <type_traits>
 
@@ -132,9 +134,9 @@ public:
 				continue;
 			}
 			idx_t index = 1;
-			string renamed = name + separator + std::to_string(index);
+			auto renamed = absl::StrCat(name, separator, index);
 			while (!taken.insert(renamed).second) {
-				renamed = name + separator + std::to_string(++index);
+				renamed = absl::StrCat(name, separator, ++index);
 			}
 			seen.insert(renamed);
 			rename(i, std::move(renamed));

@@ -72,7 +72,8 @@ struct GenericRunSimd {
 	[[gnu::always_inline]] static uint32_t *WriteFieldEnds(uint32_t *out, uint32_t base, uint64_t bits,
 	                                                       uint64_t quotes, uint64_t &pending) {
 		const uint64_t flagged = quotes | pending ? FlagFields(quotes, bits, pending) : 0;
-		return simdjson::builtin::write_bit_indexes<8>(out, base, bits, flagged);
+		return flagged ? simdjson::builtin::write_bit_indexes<8>(out, base, bits, flagged)
+		               : simdjson::builtin::write_bit_indexes<8>(out, base, bits);
 	}
 
 	using Vector = CsvVector;

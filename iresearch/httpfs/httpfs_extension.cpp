@@ -25,8 +25,6 @@ struct HTTPFSExtensionLoader {
 	}
 
 	static void RegisterSettings(DBConfig &config) {
-		HTTPSettings::Register(config);
-		S3Settings::Register(config);
 		HTTPSettings::Initialize(config);
 		S3Settings::Initialize(config);
 	}

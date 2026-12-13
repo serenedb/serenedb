@@ -1,4 +1,5 @@
 #include "iresearch/iceberg/planning/deletes/iceberg_delete_file_scanner.hpp"
+#include "iresearch/main/settings.hpp"
 
 #include "iresearch/iceberg/catalog/rest/catalog_entry/table/iceberg_table.hpp"
 #include "iresearch/iceberg/common/iceberg_utils.hpp"
@@ -82,14 +83,14 @@ static void ScanPuffinFile(const IcebergDeleteExecutionContext &context, const I
 	context.fs.Read(*file_handle, local_buffer.get(), length, offset);
 
 	Value skip_verification;
-	if (!context.context.TryGetCurrentSetting(SKIP_PUFFIN_VERIFICATION_CONFIG_VARIABLE, skip_verification) ||
+	if (!context.context.TryGetCurrentSetting(IcebergUnsafeSkipPuffinVerificationSetting::Name, skip_verification) ||
 	    !skip_verification.GetValue<bool>()) {
 		auto verification_result = VerifyPuffinDeletionVector(context.fs, *file_handle, offset, length);
 		if (auto error = std::get_if<string>(&verification_result)) {
 			throw InvalidConfigurationException("%s. Older versions of DuckDB wrote deletion vector files as bare "
 			                                    "blobs. To read those files, run \"SET "
 			                                    "%s = true\"",
-			                                    *error, SKIP_PUFFIN_VERIFICATION_CONFIG_VARIABLE);
+			                                    *error, IcebergUnsafeSkipPuffinVerificationSetting::Name);
 		}
 	}
 

@@ -13,6 +13,7 @@
 #include "iresearch/function/cast/default_casts.hpp"
 #include "iresearch/function/function_binder.hpp"
 #include "iresearch/function/scalar/strftime_format.hpp"
+#include "iresearch/main/settings.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
@@ -73,7 +74,7 @@ static JSONGeometryFormat ParseGeometryFormat(const Value &value) {
 	                            StringValue::Get(value));
 }
 
-void JSONFunctions::ValidateGeometryFormat(ClientContext &, SetScope, Value &parameter) {
+void JsonGeometryFormatSetting::OnSet(SettingCallbackInfo &, Value &parameter) {
 	ParseGeometryFormat(parameter);
 }
 

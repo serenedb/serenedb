@@ -11,7 +11,7 @@
 namespace duckdb {
 
 static bool CanResetBelowGlobal(const ConfigurationOption &option) {
-	if (option.default_value) {
+	if (option.IsGeneric()) {
 		return option.scope != SettingScopeTarget::GLOBAL_ONLY;
 	}
 	return option.reset_local != nullptr;
@@ -85,7 +85,7 @@ void PhysicalReset::ResetOption(ClientContext &context, DBConfig &config, const 
 		return;
 	}
 
-	if (option.default_value) {
+	if (option.IsGeneric()) {
 		// RESET on an untouched generic option is a no-op — don't fire
 		// set_callback with default_value (write-rejecting guards would throw).
 		auto &client_config = ClientConfig::GetConfig(context);
@@ -101,8 +101,8 @@ void PhysicalReset::ResetOption(ClientContext &context, DBConfig &config, const 
 		if (option.set_callback) {
 			SettingCallbackInfo info(context, variable_scope);
 			info.is_reset = true;
-			auto parameter_type = DBConfig::ParseLogicalType(option.parameter_type);
-			Value reset_val = Value(option.default_value).CastAs(context, parameter_type);
+			Value reset_val(DBConfig::ParseLogicalType(option.parameter_type));
+			DBConfig::TryGetDefaultValue(&option, reset_val);
 			option.set_callback(info, reset_val);
 		}
 		if (variable_scope == SetScope::SESSION || variable_scope == SetScope::LOCAL) {

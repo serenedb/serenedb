@@ -40,6 +40,18 @@ DebugVerificationMode DBConfigOptions::global_verification_mode = DebugVerificat
 		    _PARAM::Scope, _PARAM::DefaultValue, _PARAM::OnSet, _PARAM::SettingIndex, _PARAM::IsDebug,                 \
 		    _PARAM::IsDeprecated, _PARAM::NoResetAll, _PARAM::Rebind, _PARAM::Access                                   \
 	}
+#define DUCKDB_SETTING_DEFAULT(_PARAM)                                                                                 \
+	{                                                                                                                  \
+		_PARAM::Name, _PARAM::Description, _PARAM::InputType, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,    \
+		    _PARAM::Scope, _PARAM::DefaultValue, nullptr, _PARAM::SettingIndex, _PARAM::IsDebug, _PARAM::IsDeprecated, \
+		    _PARAM::NoResetAll, _PARAM::Rebind, _PARAM::Access, _PARAM::GetDefault                                     \
+	}
+#define DUCKDB_SETTING_CALLBACK_DEFAULT(_PARAM)                                                                        \
+	{                                                                                                                  \
+		_PARAM::Name, _PARAM::Description, _PARAM::InputType, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,    \
+		    _PARAM::Scope, _PARAM::DefaultValue, _PARAM::OnSet, _PARAM::SettingIndex, _PARAM::IsDebug,                 \
+		    _PARAM::IsDeprecated, _PARAM::NoResetAll, _PARAM::Rebind, _PARAM::Access, _PARAM::GetDefault               \
+	}
 #define DUCKDB_GLOBAL(_PARAM)                                                                                          \
 	{                                                                                                                  \
 		_PARAM::Name, _PARAM::Description, _PARAM::InputType, _PARAM::SetGlobal, nullptr, _PARAM::ResetGlobal,         \
@@ -136,13 +148,10 @@ optional_ptr<const ConfigurationAlias> DBConfig::GetAliasByIndex(idx_t target_in
 }
 
 static optional_ptr<const ConfigurationOption> FindOptionByName(const Identifier &name) {
-	// option name -> option, built once. Names must be lowercase (asserted at build);
-	// the lookup lowercases the input first. The array stays for index iteration.
-	static const absl::flat_hash_map<std::string_view, const ConfigurationOption *> option_index = [] {
-		absl::flat_hash_map<std::string_view, const ConfigurationOption *> m;
+	static const absl::flat_hash_map<string, const ConfigurationOption *> option_index = [] {
+		absl::flat_hash_map<string, const ConfigurationOption *> m;
 		for (idx_t index = 0; internal_options[index].name; index++) {
-			D_ASSERT(StringUtil::Lower(internal_options[index].name) == internal_options[index].name);
-			m.emplace(internal_options[index].name, &internal_options[index]);
+			m.emplace(StringUtil::Lower(internal_options[index].name), &internal_options[index]);
 		}
 		return m;
 	}();
@@ -192,7 +201,7 @@ void DBConfig::SetOptionByName(const Identifier &name, const Value &value) {
 
 void DBConfig::SetOption(optional_ptr<DatabaseInstance> db, const ConfigurationOption &option, const Value &value) {
 	Value input = value.DefaultCastAs(ParseLogicalType(option.parameter_type));
-	if (option.default_value) {
+	if (option.IsGeneric()) {
 		// generic option
 		if (option.set_callback) {
 			SettingCallbackInfo info(*this, db);
@@ -210,7 +219,7 @@ void DBConfig::SetOption(optional_ptr<DatabaseInstance> db, const ConfigurationO
 }
 
 void DBConfig::ResetOption(optional_ptr<DatabaseInstance> db, const ConfigurationOption &option) {
-	if (option.default_value) {
+	if (option.IsGeneric()) {
 		// generic option
 		user_settings.ClearSetting(option.setting_idx.GetIndex());
 		return;
@@ -631,6 +640,14 @@ SettingLookupResult DBConfig::TryGetCurrentUserSetting(idx_t setting_index, Valu
 }
 
 SettingLookupResult DBConfig::TryGetDefaultValue(optional_ptr<const ConfigurationOption> option, Value &result) {
+	if (option && option->get_default) {
+		auto value = option->get_default();
+		if (value.IsNull()) {
+			return SettingLookupResult();
+		}
+		result = std::move(value);
+		return SettingLookupResult(SettingScope::GLOBAL);
+	}
 	if (!option || !option->default_value) {
 		return SettingLookupResult();
 	}

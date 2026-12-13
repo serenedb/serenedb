@@ -5,14 +5,10 @@
 
 namespace duckdb {
 
-class BuiltinFunctions;
 class ClientContext;
 
 struct SpatialSettings {
-
 	static bool AlwaysXY(ClientContext &context, bool &is_set);
-
-	static void Register(BuiltinFunctions &loader);
 };
 
 } // namespace duckdb

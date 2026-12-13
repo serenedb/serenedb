@@ -1,4 +1,5 @@
 #include "iresearch/iceberg/core/metadata/iceberg_table_metadata.hpp"
+#include "iresearch/main/settings.hpp"
 
 #include "iresearch/common/exception.hpp"
 
@@ -235,7 +236,7 @@ string IcebergTableMetadata::GetTableVersionFromHint(const string &meta_path, Fi
 
 bool IcebergTableMetadata::UnsafeVersionGuessingEnabled(ClientContext &context) {
 	Value result;
-	(void)context.TryGetCurrentSetting(VERSION_GUESSING_CONFIG_VARIABLE, result);
+	(void)context.TryGetCurrentSetting(UnsafeEnableVersionGuessingSetting::Name, result);
 	return !result.IsNull() && result.GetValue<bool>();
 }
 
@@ -316,7 +317,7 @@ string IcebergTableMetadata::GetMetaDataPath(ClientContext &context, const strin
 		    "Failed to read iceberg table. No version was provided and no version-hint could be found, globbing the "
 		    "filesystem to locate the latest version is disabled by default as this is considered unsafe and could "
 		    "result in reading uncommitted data. To enable this use 'SET %s = true;'",
-		    VERSION_GUESSING_CONFIG_VARIABLE);
+		    UnsafeEnableVersionGuessingSetting::Name);
 	}
 
 	// We are allowed to guess to guess from file paths

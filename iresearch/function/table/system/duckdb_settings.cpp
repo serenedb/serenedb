@@ -112,8 +112,6 @@ unique_ptr<GlobalTableFunctionState> DuckDBSettingsInit(ClientContext &context, 
 			auto lookup_result = context.TryGetCurrentSetting(value.name, value.value);
 			if (lookup_result) {
 				scope = lookup_result.GetScope();
-			} else {
-				value.value = option->default_value;
 			}
 		}
 		value.description = option->description;

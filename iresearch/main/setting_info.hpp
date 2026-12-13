@@ -91,6 +91,7 @@ typedef void (*set_local_function_t)(ClientContext &context, const Value &parame
 typedef void (*reset_global_function_t)(DatabaseInstance *db, DBConfig &config);
 typedef void (*reset_local_function_t)(ClientContext &context);
 typedef Value (*get_setting_function_t)(const ClientContext &context);
+typedef Value (*get_default_function_t)();
 
 struct ConfigurationOption {
 	const char *name;
@@ -111,6 +112,11 @@ struct ConfigurationOption {
 	bool no_reset_all = false;
 	bool rebind = false;
 	SettingAccess access;
+	get_default_function_t get_default = nullptr;
+
+	bool IsGeneric() const {
+		return setting_idx.IsValid();
+	}
 };
 
 struct ConfigurationAlias {

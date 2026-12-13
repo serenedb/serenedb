@@ -5,6 +5,7 @@
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/scalar_function.hpp"
 #include "iresearch/main/config.hpp"
+#include "iresearch/main/settings.hpp"
 #include "iresearch/main/connection.hpp"
 #include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/parser/parsed_data/create_collation_info.hpp"
@@ -393,15 +394,6 @@ unique_ptr<TimeZone> ICUHelpers::GetInputTimeZone(string &tz_str, string *error_
 	return GetTimeZone(tz_str, error_message);
 }
 
-static void SetICUTimeZone(ClientContext &context, SetScope scope, Value &parameter) {
-	if (parameter.IsNull()) {
-		throw InvalidInputException("TimeZone setting cannot be NULL");
-	}
-	auto tz_str = StringValue::Get(parameter);
-	ICUHelpers::GetTimeZone(tz_str);
-	parameter = Value(tz_str);
-}
-
 struct ICUCalendarData : public GlobalTableFunctionState {
 	idx_t offset = 0;
 };
@@ -433,7 +425,7 @@ static void ICUCalendarFunction(ClientContext &context, TableFunctionInput &data
 	}
 }
 
-static void SetICUCalendar(ClientContext &context, SetScope scope, Value &parameter) {
+void CalendarSetting::OnSet(SettingCallbackInfo &info, Value &parameter) {
 	if (parameter.IsNull()) {
 		throw InvalidInputException("Calendar setting cannot be NULL");
 	}
@@ -495,15 +487,6 @@ void RegisterIcu(BuiltinFunctions &loader) {
 	sort_key.SetInitStateCallback(CollatorLocalState::Init);
 	loader.AddFunction(sort_key);
 
-	// Time Zones
-	auto &config = DBConfig::GetConfig(loader.GetDatabaseInstance());
-	auto tz = TimeZone::TryCreateDefault();
-	// If the host time zone is unknown, fall back to UTC
-	string tz_string = tz ? tz->GetId() : "UTC";
-	config.AddExtensionOption("TimeZone", "The current time zone", LogicalType::VARCHAR, Value(tz_string),
-	                          SetICUTimeZone, nullptr, SetScope::SESSION, false, true, false,
-	                          SettingAccess {SettingContext::USER});
-
 	RegisterICUCurrentFunctions(loader);
 	RegisterICUDateAddFunctions(loader);
 	RegisterICUDatePartFunctions(loader);
@@ -517,10 +500,6 @@ void RegisterIcu(BuiltinFunctions &loader) {
 	RegisterICUTimeZoneFunctions(loader);
 	MonotonePredicateRule::zone_transitions = ICUZoneTransitions::Collect;
 	TimeZoneNames::known = IsTimeZoneName;
-
-	// Calendars
-	config.AddExtensionOption("Calendar", "The current calendar", LogicalType::VARCHAR, Value("gregorian"),
-	                          SetICUCalendar, nullptr, SetScope::SESSION, false, true);
 
 	TableFunction cal_names("icu_calendar_names", {}, ICUCalendarFunction, ICUCalendarBind, ICUCalendarInit);
 	loader.AddFunction(cal_names);

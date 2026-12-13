@@ -32,9 +32,6 @@ void RegisterSpatial(BuiltinFunctions &loader) {
 	// Register the types
 	GeoTypes::Register(loader);
 
-	// Register Settings
-	SpatialSettings::Register(loader);
-
 	RegisterSpatialCastFunctions(loader);
 	RegisterSpatialScalarFunctions(loader);
 	RegisterSpatialAggregateFunctions(loader);

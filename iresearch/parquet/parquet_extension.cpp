@@ -830,21 +830,6 @@ void RegisterParquet(BuiltinFunctions &loader) {
 
 	auto &config = DBConfig::GetConfig(db_instance);
 	config.replacement_scans.emplace_back(ParquetScanReplacement);
-	config.AddExtensionOption("binary_as_string", "In Parquet files, interpret binary data as a string.",
-	                          LogicalType::BOOLEAN, Value(false));
-	config.AddExtensionOption("disable_parquet_prefetching", "Disable the prefetching mechanism in Parquet",
-	                          LogicalType::BOOLEAN, Value(false));
-	config.AddExtensionOption(
-	    "parquet_prefetch_column_gap",
-	    "Byte gap under which Parquet prefetch I/O ranges are coalesced (NULL lets the cost model adapt it)",
-	    LogicalType::UBIGINT, Value(LogicalType::UBIGINT));
-	config.AddExtensionOption("parquet_metadata_cache",
-	                          "Cache Parquet metadata - useful when reading the same files multiple times",
-	                          LogicalType::BOOLEAN, Value(false));
-	config.AddExtensionOption(
-	    "enable_geoparquet_conversion",
-	    "Attempt to decode/encode geometry data in/as GeoParquet files if the spatial extension is present.",
-	    LogicalType::BOOLEAN, Value::BOOLEAN(true));
 }
 
 } // namespace duckdb

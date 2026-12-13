@@ -105,7 +105,7 @@ void PhysicalSet::SetVariable(ClientContext &context, const Identifier &name, Se
 	if (check_access) {
 		Settings::CheckChange(checked_as, name, option->access, variable_scope);
 	}
-	if (!option->default_value) {
+	if (!option->IsGeneric()) {
 		if (variable_scope == SetScope::GLOBAL && !option->set_global) {
 			throw CatalogException("option %s cannot be set globally", name);
 		}
@@ -116,9 +116,8 @@ void PhysicalSet::SetVariable(ClientContext &context, const Identifier &name, Se
 	Value input_val = value.CastAs(context, DBConfig::ParseLogicalType(option->parameter_type));
 	context.OnSettingChange(
 	    name.GetIdentifierName(), variable_scope,
-	    option->get_local ? option->get_local(context)
-	                      : SessionValue(context, name, option->default_value ? option->setting_idx : optional_idx()));
-	if (option->default_value) {
+	    option->get_local ? option->get_local(context) : SessionValue(context, name, option->setting_idx));
+	if (option->IsGeneric()) {
 		if (option->set_callback) {
 			SettingCallbackInfo info(context, variable_scope);
 			option->set_callback(info, input_val);

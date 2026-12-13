@@ -1,0 +1,156 @@
+statement ok
+CREATE SEQUENCE vjo_s;
+
+
+query
+SELECT count(*) AS n FROM (VALUES (1), (1), (1)) AS t (x), LATERAL (SELECT t.x + i AS y FROM generate_series(1, 2) AS g (i)) AS l WHERE l.y < nextval('vjo_s') + 100;
+----
+n
+6
+
+
+query
+SELECT currval('vjo_s') AS calls;
+----
+calls
+6
+
+
+skipif postgres
+query
+EXPLAIN (FORMAT compact) SELECT count(*) AS n FROM (VALUES (1), (1), (1)) AS t (x), LATERAL (SELECT t.x + i AS y FROM generate_series(1, 2) AS g (i)) AS l WHERE l.y < nextval('vjo_s') + 100;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  FILTER (est=1) Expression: (CAST(y AS BIGINT) < (nextval('vjo_s') + 100))
+    HASH_JOIN (est=2) Join Type: INNER; Conditions: x IS NOT DISTINCT FROM x
+      COLUMN_DATA_SCAN (est=3)
+      PROJECTION (est=2) Projections: y, x
+        CROSS_PRODUCT
+          GENERATE_SERIES (est=2) Function: GENERATE_SERIES
+          HASH_GROUP_BY (est=1) Groups: #0
+            COLUMN_DATA_SCAN (est=3)
+
+
+query
+SELECT count(*) AS n FROM (VALUES (1), (2), (3)) AS t (x), LATERAL (SELECT t.x + i AS y FROM generate_series(1, 2) AS g (i)) AS l WHERE l.y < nextval('vjo_s') + 100;
+----
+n
+6
+
+
+query
+SELECT currval('vjo_s') AS calls;
+----
+calls
+12
+
+
+query
+SELECT count(*) AS n FROM (VALUES (1), (1), (1)) AS t (x), LATERAL (SELECT t.x + i AS y FROM generate_series(1, 2) AS g (i)) AS l WHERE nextval('vjo_s') % 2 = 0 AND l.y > 0;
+----
+n
+3
+
+
+query
+SELECT currval('vjo_s') AS calls;
+----
+calls
+18
+
+
+statement ok
+CREATE TABLE vjo_t (x int);
+
+
+statement ok
+INSERT INTO vjo_t VALUES (1), (1), (2), (2), (NULL);
+
+
+query
+SELECT count(*) AS n FROM vjo_t AS t, LATERAL (SELECT t.x * 10 + i AS y FROM generate_series(1, 3) AS g (i)) AS l WHERE l.y < nextval('vjo_s') + 100;
+----
+n
+12
+
+
+query
+SELECT currval('vjo_s') AS calls;
+----
+calls
+33
+
+
+statement ok
+CREATE SEQUENCE vjo_leaf;
+
+
+query
+SELECT count(*) AS n FROM (SELECT * FROM generate_series(0, 0) AS t (i) WHERE nextval('vjo_leaf') = 1) AS a JOIN (VALUES (0), (0)) AS b (i) USING (i);
+----
+n
+2
+
+
+query
+SELECT currval('vjo_leaf') AS calls;
+----
+calls
+1
+
+
+statement ok
+CREATE SEQUENCE vjo_right;
+
+
+query
+SELECT count(*) AS n FROM (VALUES (0), (0)) AS a (i) JOIN (SELECT * FROM generate_series(0, 0) AS t (i) WHERE nextval('vjo_right') = 1) AS b USING (i);
+----
+n
+2
+
+
+query
+SELECT currval('vjo_right') AS calls;
+----
+calls
+1
+
+
+statement ok
+CREATE SEQUENCE vjo_between;
+
+
+query
+SELECT count(*) AS n FROM (SELECT l.i FROM generate_series(0, 0) AS l (i) JOIN (VALUES (0), (0)) AS r (i) USING (i) WHERE nextval('vjo_between') = 1) AS a JOIN (VALUES (0), (0), (0)) AS b (i) USING (i);
+----
+n
+1
+
+
+query
+SELECT currval('vjo_between') AS calls;
+----
+calls
+6
+
+
+statement ok
+DROP TABLE vjo_t;
+
+
+statement ok
+DROP SEQUENCE vjo_s;
+
+
+statement ok
+DROP SEQUENCE vjo_leaf;
+
+
+statement ok
+DROP SEQUENCE vjo_right;
+
+
+statement ok
+DROP SEQUENCE vjo_between;

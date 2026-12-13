@@ -1,0 +1,229 @@
+statement ok
+CREATE SEQUENCE vjf_s;
+
+
+statement ok
+CREATE TABLE vjf_probe (x int);
+
+
+statement ok
+INSERT INTO vjf_probe SELECT generate_series(1, 1000);
+
+
+statement ok
+CREATE TABLE vjf_build (y int);
+
+
+statement ok
+INSERT INTO vjf_build SELECT generate_series(1, 1000);
+
+
+query
+SELECT nextval('vjf_s') AS v;
+----
+v
+1
+
+
+query
+SELECT count(*) AS n FROM (SELECT x, nextval('vjf_s') AS s FROM vjf_probe) AS p JOIN (SELECT y FROM vjf_build WHERE y % 1000 = 0) AS b ON p.x = b.y;
+----
+n
+1
+
+
+query
+SELECT currval('vjf_s') AS calls;
+----
+calls
+1001
+
+
+query
+SELECT count(*) AS n FROM (SELECT x FROM vjf_probe WHERE nextval('vjf_s') > 0) AS p JOIN (SELECT y FROM vjf_build WHERE y % 1000 = 0) AS b ON p.x = b.y;
+----
+n
+1
+
+
+query
+SELECT currval('vjf_s') AS calls;
+----
+calls
+2001
+
+
+query
+SELECT count(*) AS n FROM (SELECT x, nextval('vjf_s') AS s FROM vjf_probe) AS p WHERE p.x IN (SELECT y FROM vjf_build WHERE y % 1000 = 0);
+----
+n
+1
+
+
+query
+SELECT currval('vjf_s') AS calls;
+----
+calls
+3001
+
+
+query
+SELECT count(*) AS n FROM (SELECT x, nextval('vjf_s') AS s FROM vjf_probe) AS p RIGHT JOIN (SELECT y FROM vjf_build WHERE y % 1000 = 0) AS b ON p.x = b.y;
+----
+n
+1
+
+
+query
+SELECT currval('vjf_s') AS calls;
+----
+calls
+4001
+
+
+query
+SELECT count(*) AS n FROM vjf_probe JOIN (SELECT y FROM vjf_build WHERE y % 1000 = 0) AS b ON vjf_probe.x = b.y AND vjf_probe.x + nextval('vjf_s') > b.y;
+----
+n
+1
+
+
+query
+SELECT currval('vjf_s') AS calls;
+----
+calls
+4002
+
+
+statement ok
+CREATE TABLE vjf_one (y int);
+
+
+statement ok
+INSERT INTO vjf_one VALUES (1000);
+
+
+query
+SELECT count(*) AS n FROM (SELECT x, nextval('vjf_s') AS s FROM vjf_probe) AS p JOIN vjf_one ON p.x = vjf_one.y;
+----
+n
+1
+
+
+query
+SELECT currval('vjf_s') AS calls;
+----
+calls
+5002
+
+
+skipif postgres
+query
+EXPLAIN (FORMAT compact) SELECT count(*) AS n FROM (SELECT x, nextval('vjf_s') AS s FROM vjf_probe) AS p JOIN vjf_one ON p.x = vjf_one.y;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  PROJECTION (est=1) Projections: __internal_decompress_integral_integer(#0, 1000), #1, __internal_decompress_integral_integer(#2, 1000)
+    HASH_JOIN (est=1) Join Type: INNER; Conditions: x = y
+      PROJECTION (est=1000) Projections: __internal_compress_integral_utinyint(#0, 1000), #1
+        FILTER (est=1000) Expression: (x >= 1000)
+          PROJECTION (est=1000) Projections: x, s
+            IRESEARCH_SCAN (est=1000) Table: vjf_probe; Projections: x
+      PROJECTION (est=1) Projections: __internal_compress_integral_utinyint(#0, 1000)
+        IRESEARCH_SCAN (est=1) Table: vjf_one; Projections: y
+
+
+query
+SELECT count(*) AS n FROM (SELECT x FROM vjf_probe WHERE x > (SELECT min(x) FROM vjf_probe)) AS p JOIN vjf_one ON p.x = vjf_one.y;
+----
+n
+1
+
+
+skipif postgres
+query
+EXPLAIN (FORMAT compact) SELECT count(*) AS n FROM (SELECT x FROM vjf_probe WHERE x > (SELECT min(x) FROM vjf_probe)) AS p JOIN vjf_one ON p.x = vjf_one.y;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  PROJECTION (est=0) Projections: CAST(#0 AS INTEGER), CAST(#1 AS INTEGER), __internal_decompress_integral_integer(#2, 1000)
+    NESTED_LOOP_JOIN (est=0) Join Type: INNER; Conditions: SUBQUERY < x
+      PROJECTION (est=1) Projections: CAST(#0 AS SMALLINT)
+        COLUMN_DATA_SCAN (est=1)
+      PROJECTION (est=1) Projections: CAST(__internal_decompress_integral_integer(#0, 1000) AS SMALLINT), #1
+        HASH_JOIN (est=1) Join Type: INNER; Conditions: x = y
+          PROJECTION (est=1000) Projections: __internal_compress_integral_utinyint(#0, 1000)
+            IRESEARCH_SCAN (est=1000) Table: vjf_probe; Projections: x; Column Filter: (x >= 1000)
+          PROJECTION (est=1) Projections: __internal_compress_integral_utinyint(#0, 1000)
+            IRESEARCH_SCAN (est=1) Table: vjf_one; Projections: y
+
+
+statement ok
+CREATE TABLE vjf_big (x int);
+
+
+statement ok
+INSERT INTO vjf_big SELECT generate_series(1, 10000);
+
+
+query
+SELECT sum(x) AS total FROM (SELECT x FROM (SELECT x, nextval('vjf_s') AS s FROM vjf_big) AS a ORDER BY x LIMIT 10) AS q;
+----
+total
+55
+
+
+query
+SELECT currval('vjf_s') AS calls;
+----
+calls
+15002
+
+
+skipif postgres
+statement ok
+SET profiling_renderer_settings = {'deterministic': true};
+
+
+skipif postgres
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT count(*) AS n FROM (SELECT x, nextval('vjf_s') AS s FROM vjf_probe) AS p JOIN (SELECT y FROM vjf_build WHERE y % 1000 = 0) AS b ON p.x = b.y;
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+      PROJECTION (est=1, rows=1, time=0.000000s) Projections: CAST(#0 AS INTEGER), #1, CAST(#2 AS INTEGER)
+        HASH_JOIN (est=1, rows=1, time=0.000000s) Join Type: INNER; Conditions: x = y
+          PROJECTION (est=1000, rows=1000, time=0.000000s) Projections: CAST(x AS SMALLINT), s
+            TABLE_SCAN (est=1000, rows=1000, time=0.000000s) Table: vjf_probe; Projections: x
+              Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+          PROJECTION (est=1, rows=1, time=0.000000s) Projections: CAST(#0 AS SMALLINT)
+            TABLE_SCAN (est=1, rows=1, time=0.000000s) Table: vjf_build; Projections: y
+              Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+              Column Filter:
+                Column {Field: y; Check: (y % 1000) = 0}
+
+
+skipif postgres
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT count(*) AS n FROM (SELECT x, x + 1 AS s FROM vjf_probe) AS p JOIN (SELECT y FROM vjf_build WHERE y % 1000 = 0) AS b ON p.x = b.y;
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+      PROJECTION (est=1, rows=1, time=0.000000s) Projections: CAST(#0 AS INTEGER), CAST(#1 AS INTEGER)
+        HASH_JOIN (est=1, rows=1, time=0.000000s) Join Type: INNER; Conditions: x = y
+          PROJECTION (est=1000, rows=1, time=0.000000s) Projections: CAST(x AS SMALLINT)
+            TABLE_SCAN (est=1000, rows=1, time=0.000000s) Table: vjf_probe; Projections: x
+              Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+              Column Filter:
+                Column {Field: x; Check: (TRY_CAST(x AS SMALLINT) IS NULL) OR (TRY_CAST(x AS SMALLINT) = 1000)}
+          PROJECTION (est=1, rows=1, time=0.000000s) Projections: CAST(#0 AS SMALLINT)
+            TABLE_SCAN (est=1, rows=1, time=0.000000s) Table: vjf_build; Projections: y
+              Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+              Column Filter:
+                Column {Field: y; Check: (y % 1000) = 0}

@@ -176,6 +176,9 @@ static void PushdownProjectionColumns(LogicalProjection &proj, const vector<Join
 void JoinFilterPushdownOptimizer::GetPushdownFilterTargets(LogicalOperator &op,
                                                            vector<JoinFilterPushdownColumn> columns,
                                                            vector<PushdownFilterTarget> &targets, bool for_scan_order) {
+	if (op.HasOwnVolatileExpressions()) {
+		return;
+	}
 	auto &probe_child = op;
 	switch (probe_child.type) {
 	case LogicalOperatorType::LOGICAL_LIMIT:

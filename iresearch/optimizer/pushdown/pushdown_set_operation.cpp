@@ -27,6 +27,12 @@ static void ReplaceSetOpBindings(vector<ColumnBinding> &bindings, Filter &filter
 unique_ptr<LogicalOperator> FilterPushdown::PushdownSetOperation(unique_ptr<LogicalOperator> op) {
 	D_ASSERT(op->type == LogicalOperatorType::LOGICAL_UNION || op->type == LogicalOperatorType::LOGICAL_EXCEPT ||
 	         op->type == LogicalOperatorType::LOGICAL_INTERSECT);
+	if (op->type == LogicalOperatorType::LOGICAL_EXCEPT) {
+		auto volatile_filters = ExtractFilters([](const Filter &f) { return f.filter->IsVolatile(); });
+		if (!volatile_filters.empty()) {
+			return AddLogicalFilter(PushdownSetOperation(std::move(op)), std::move(volatile_filters));
+		}
+	}
 	auto &setop = op->Cast<LogicalSetOperation>();
 
 	for (auto &child : op->children) {

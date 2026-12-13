@@ -31,6 +31,14 @@ n
 
 
 query
+WITH q AS MATERIALIZED (SELECT b.id * b.id AS square FROM fti_big b JOIN fti_keep k ON b.id = k.id GROUP BY b.id * b.id)
+SELECT count(*) AS n FROM (SELECT square FROM q WHERE square = 9 UNION ALL SELECT square FROM q WHERE square = 16) u;
+----
+n
+1
+
+
+query
 SELECT count(*) AS n FROM (SELECT b.id + 1 AS next_id FROM fti_big b JOIN fti_keep k ON b.id = k.id) q WHERE next_id = 4;
 ----
 n

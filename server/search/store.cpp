@@ -1014,8 +1014,8 @@ absl::Status Store::VacuumCompact(duckdb::ClientContext& context,
   WriteOut();
   const auto merge = MergeWorkersOf(context);
   const auto workers = GetSearchEngine().BackgroundWorkers(merge.threads);
-  const auto inputs_max = _sort.empty() ? std::numeric_limits<size_t>::max()
-                                        : SortedMergeInputsMax();
+  const auto inputs_max =
+    _sort.empty() ? std::numeric_limits<size_t>::max() : SortedMergeInputsMax();
   for (size_t pass = 0; pass < 8; ++pass) {
     std::vector<std::vector<uint64_t>> groups;
     {
@@ -1035,8 +1035,9 @@ absl::Status Store::VacuumCompact(duckdb::ClientContext& context,
           continue;
         }
         for (size_t part = 0; part < parts; ++part) {
-          groups.emplace_back(bucket.begin() + bucket.size() * part / parts,
-                              bucket.begin() + bucket.size() * (part + 1) / parts);
+          groups.emplace_back(
+            bucket.begin() + bucket.size() * part / parts,
+            bucket.begin() + bucket.size() * (part + 1) / parts);
         }
       }
     }

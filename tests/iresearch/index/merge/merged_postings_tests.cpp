@@ -327,8 +327,8 @@ TEST_F(ReorderedPostingsTest, ATermBuffersItsPostingsOnceUntilCleared) {
   const std::vector<size_t> group{0};
   const auto features = irs::IndexFeatures::Freq | irs::IndexFeatures::Pos |
                         irs::IndexFeatures::Offs;
-  const auto exact =
-    static_cast<int64_t>(irs::ReorderedPostings::BufferBytes(kDocs, kDocs, features));
+  const auto exact = static_cast<int64_t>(
+    irs::ReorderedPostings::BufferBytes(kDocs, kDocs, features));
   irs::ReorderedPostings postings{_progress};
   const auto before = tests::merge::LiveBytes();
   postings.Reset(inputs, group, features);

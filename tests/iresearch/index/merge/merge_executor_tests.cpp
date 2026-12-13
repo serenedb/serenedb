@@ -121,7 +121,8 @@ class MergeExecutorTest : public ::testing::Test {
     size_t threads = 1, const irs::MergeProgress& progress = {},
     bool planned = true) {
     auto plan = MakeUnprepared(out, field_options, progress);
-    EXPECT_TRUE(planned ? PreparePlan(*plan, threads) : RunSetup(*plan, threads));
+    EXPECT_TRUE(planned ? PreparePlan(*plan, threads)
+                        : RunSetup(*plan, threads));
     EXPECT_EQ(planned ? irs::MergeStage::Work : irs::MergeStage::Prep,
               plan->Stage());
     return plan;

@@ -166,9 +166,9 @@ void NoteWrite(Target& target, const Store& store, Clock::time_point now) {
 
 void BackOff(Target& target) {
   const auto every = ToDuration(target.compaction_interval);
-  target.backoff = std::min(
-    kMaxCompactionBackoff,
-    target.backoff == Clock::duration{} ? every : target.backoff * 2);
+  target.backoff =
+    std::min(kMaxCompactionBackoff,
+             target.backoff == Clock::duration{} ? every : target.backoff * 2);
   target.compaction_at = Clock::now() + every + target.backoff;
 }
 
@@ -239,8 +239,8 @@ void StartSettle(const std::shared_ptr<Target>& target,
           settled = live->Settle();
         } catch (const std::exception& e) {
           failed = true;
-          SDB_WARN(SEARCH, "error while settling Search index '",
-                   live->GetId(), "': ", duckdb::ErrorData{e}.RawMessage());
+          SDB_WARN(SEARCH, "error while settling Search index '", live->GetId(),
+                   "': ", duckdb::ErrorData{e}.RawMessage());
         }
       }
       Settled(target, settled, failed);

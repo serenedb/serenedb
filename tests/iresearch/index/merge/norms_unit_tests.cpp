@@ -44,10 +44,10 @@
 
 #include "formats/column/test_cs_helpers.hpp"
 #include "index/doc_generator.hpp"
+#include "index/merge/support/live_bytes.hpp"
 #include "index/merge/support/parallel_merge.hpp"
 #include "index/merge/support/segment_gen.hpp"
 #include "insert_field.hpp"
-#include "index/merge/support/live_bytes.hpp"
 #include "tests_shared.hpp"
 
 namespace {
@@ -406,8 +406,8 @@ TEST(NormItemsTest, EveryOrderStaysWithinItsCharge) {
   for (const auto& c : cases) {
     SCOPED_TRACE(c.name);
     CountingOutput out;
-    irs::NormColumnWriter norms{
-      column_id, 0, [&]() -> duckdb::WriteStream& { return out; }};
+    irs::NormColumnWriter norms{column_id, 0,
+                                [&]() -> duckdb::WriteStream& { return out; }};
     const auto before = LiveBytes();
     int64_t peak = 0;
     {
@@ -419,8 +419,8 @@ TEST(NormItemsTest, EveryOrderStaysWithinItsCharge) {
       }
     }
     EXPECT_EQ(kRows, norms.RowCount());
-    EXPECT_LE(peak, static_cast<int64_t>(irs::NormMergeBytes(
-                      c.docs_order, kRows, kInputs)) +
+    EXPECT_LE(peak, static_cast<int64_t>(
+                      irs::NormMergeBytes(c.docs_order, kRows, kInputs)) +
                       kSlack);
   }
 #endif

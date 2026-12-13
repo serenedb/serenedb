@@ -680,8 +680,7 @@ SortFootprint InputSortFootprint(const SegmentView& input,
     if (!column) {
       continue;
     }
-    const auto width =
-      duckdb::TupleDataLayout::GetSortKeyWidth(column->Type());
+    const auto width = duckdb::TupleDataLayout::GetSortKeyWidth(column->Type());
     footprint.key_width = footprint.key_width == kVariable || width == kVariable
                             ? kVariable
                             : footprint.key_width + width;

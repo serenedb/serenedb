@@ -67,8 +67,7 @@ std::vector<SortKey> ResolveSortKeys(
     if (duckdb::ExpressionBinder::PushCollation(context, probe,
                                                 column.Type())) {
       if (column.Type().id() == duckdb::LogicalTypeId::VARCHAR) {
-        std::string collation{
-          duckdb::StringType::GetCollation(column.Type())};
+        std::string collation{duckdb::StringType::GetCollation(column.Type())};
         if (collation.empty()) {
           collation =
             duckdb::Settings::Get<duckdb::DefaultCollationSetting>(context);
@@ -84,9 +83,9 @@ std::vector<SortKey> ResolveSortKeys(
                 "\" of type ", column.Type().ToString()));
     }
     const auto direction = config.ResolveOrder(context, order.type);
-    keys.emplace_back(column.Logical(), direction,
-                      config.ResolveNullOrder(context, direction,
-                                              order.null_order));
+    keys.emplace_back(
+      column.Logical(), direction,
+      config.ResolveNullOrder(context, direction, order.null_order));
   }
   return keys;
 }

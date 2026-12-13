@@ -493,8 +493,9 @@ TEST_F(EngineMergeExecutorTest, AFailedUnitStopsTheUnitsStillRunning) {
   }};
   inside.WaitForNotification();
   duckdb::FaultPoints::Arm("irs::MergeUnit");
-  EXPECT_THROW(std::ignore = tests::merge::ExecuteMerge(session.Context(), plan),
-               irs::SqlException);
+  EXPECT_THROW(
+    std::ignore = tests::merge::ExecuteMerge(session.Context(), plan),
+    irs::SqlException);
   duckdb::FaultPoints::Disarm("irs::MergeUnit");
   failed.Notify();
   unit.join();

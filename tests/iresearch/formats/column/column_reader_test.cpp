@@ -607,8 +607,8 @@ TEST_F(ColumnReaderTest, KeptRowsOfASourceWithDeletesGrowWithItsLiveRows) {
   auto merger = std::make_unique<irs::ColumnMerger>(sources, nullptr, nullptr,
                                                     Db().GetObjectCache());
   merger->Open(kA, out);
-  ASSERT_TRUE(tests::merge::RunSteps(*merger->MergeColumn(kA, out),
-                                     [] { return true; }));
+  ASSERT_TRUE(
+    tests::merge::RunSteps(*merger->MergeColumn(kA, out), [] { return true; }));
   ASSERT_TRUE(out.Commit(kLive));
   dir.Seal("merged", *out.TakeReader());
   const auto held = live_bytes();

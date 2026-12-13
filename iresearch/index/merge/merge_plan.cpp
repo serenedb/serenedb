@@ -603,8 +603,7 @@ void MergePlan::PlanTermSplits() {
 
 void MergePlan::PlanUnits(std::span<const field_id> norm_fields) {
   const auto permuted = DocsOrder() == MergedDocOrder::Permuted;
-  const auto norm_memory =
-    NormMergeBytes(DocsOrder(), _docs, _doc_map.size());
+  const auto norm_memory = NormMergeBytes(DocsOrder(), _docs, _doc_map.size());
   for (const auto id : norm_fields) {
     AddUnit({
       .kind = MergeUnitKind::Norms,

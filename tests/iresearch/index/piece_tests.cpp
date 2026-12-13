@@ -878,12 +878,11 @@ TEST(PieceTest, SampledKeysAreEvenlySpacedTerms) {
                             terms[ranks[i]], end - ranks[i]);
     }
     std::vector<SampledKey> sampled;
-    field.SampleKeys(step, offset,
-                     [&](bytes_view before, bytes_view head, uint64_t weight) {
-                       sampled.emplace_back(std::string{ViewCast<char>(before)},
-                                            std::string{ViewCast<char>(head)},
-                                            weight);
-                     });
+    field.SampleKeys(
+      step, offset, [&](bytes_view before, bytes_view head, uint64_t weight) {
+        sampled.emplace_back(std::string{ViewCast<char>(before)},
+                             std::string{ViewCast<char>(head)}, weight);
+      });
     EXPECT_EQ(expected, sampled);
   }
 }

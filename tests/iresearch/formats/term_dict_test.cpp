@@ -1756,16 +1756,17 @@ TEST_P(TermDictTest, sampled_keys_land_a_step_of_terms_apart) {
     }
     ranks.push_back(entries.size());
     size_t sample = 0;
-    reader->SampleKeys(step, offset, [&](irs::bytes_view before,
-                                         irs::bytes_view key, uint64_t weight) {
-      ASSERT_LT(sample + 1, ranks.size());
-      const auto rank = ranks[sample++];
-      EXPECT_EQ(irs::bytes_view{entries[rank].key}, key);
-      EXPECT_EQ(rank == 0 ? irs::bytes_view{}
-                          : irs::bytes_view{entries[rank - 1].key},
-                before);
-      EXPECT_EQ(ranks[sample] - rank, weight);
-    });
+    reader->SampleKeys(
+      step, offset,
+      [&](irs::bytes_view before, irs::bytes_view key, uint64_t weight) {
+        ASSERT_LT(sample + 1, ranks.size());
+        const auto rank = ranks[sample++];
+        EXPECT_EQ(irs::bytes_view{entries[rank].key}, key);
+        EXPECT_EQ(rank == 0 ? irs::bytes_view{}
+                            : irs::bytes_view{entries[rank - 1].key},
+                  before);
+        EXPECT_EQ(ranks[sample] - rank, weight);
+      });
     EXPECT_EQ(ranks.size() - 1, sample);
   }
 }

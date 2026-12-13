@@ -146,22 +146,23 @@ TEST_F(TermMergeTest, AFinishedIterationHoldsNoTermBuffers) {
   const auto widest = static_cast<int64_t>(irs::ReorderedPostings::BufferBytes(
     2 * kDocs, 2 * kDocs, meta.index_features));
   const irs::MergeProgress progress = [] { return true; };
-  const auto iterate = [&](irs::CompoundTermIterator<irs::ReorderedPostings>& terms) {
-    irs::doc_id_t docs[irs::doc_limits::kBlockSize];
-    uint32_t freqs[irs::doc_limits::kBlockSize];
-    terms.Reset(meta);
-    for (size_t i = 0; i != inputs.size(); ++i) {
-      terms.Add(*inputs[i]->Field(kTextField), remaps[i]);
-    }
-    size_t count = 0;
-    while (terms.next()) {
-      const auto postings = terms.postings(meta.index_features);
-      while (postings->NextDocs(docs, freqs) != 0) {
+  const auto iterate =
+    [&](irs::CompoundTermIterator<irs::ReorderedPostings>& terms) {
+      irs::doc_id_t docs[irs::doc_limits::kBlockSize];
+      uint32_t freqs[irs::doc_limits::kBlockSize];
+      terms.Reset(meta);
+      for (size_t i = 0; i != inputs.size(); ++i) {
+        terms.Add(*inputs[i]->Field(kTextField), remaps[i]);
       }
-      ++count;
-    }
-    return count;
-  };
+      size_t count = 0;
+      while (terms.next()) {
+        const auto postings = terms.postings(meta.index_features);
+        while (postings->NextDocs(docs, freqs) != 0) {
+        }
+        ++count;
+      }
+      return count;
+    };
   irs::CompoundTermIterator<irs::ReorderedPostings> warm{progress};
   ASSERT_LT(0, iterate(warm));
   irs::CompoundTermIterator<irs::ReorderedPostings> terms{progress};

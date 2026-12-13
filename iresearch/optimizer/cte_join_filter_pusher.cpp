@@ -8,6 +8,7 @@
 #include "iresearch/planner/operator/logical_cteref.hpp"
 #include "iresearch/planner/operator/logical_materialized_cte.hpp"
 
+#include <absl/strings/str_cat.h>
 #include <cmath>
 
 namespace duckdb {
@@ -26,7 +27,9 @@ void CTEJoinFilterPusher::FindCandidates(LogicalOperator &op) {
 		auto info = make_uniq<MaterializedCTEInfo>(op);
 		auto &cte_info = *info;
 		cte_info.position = cte_count++;
-		cte_info_map.insert(to_string(cte.table_index.index), std::move(info));
+		if (cte_info_map.try_emplace(cte.table_index, &cte_info).second) {
+			ctes.push_back(std::move(info));
+		}
 		FindCandidates(*op.children[0]);
 		cte_info.body_begin = cte_count;
 		FindCandidates(*op.children[1]);
@@ -35,7 +38,7 @@ void CTEJoinFilterPusher::FindCandidates(LogicalOperator &op) {
 	}
 	if (op.type == LogicalOperatorType::LOGICAL_CTE_REF) {
 		auto &ref = op.Cast<LogicalCTERef>();
-		auto entry = cte_info_map.find(to_string(ref.cte_index.index));
+		auto entry = cte_info_map.find(ref.cte_index);
 		if (entry != cte_info_map.end()) {
 			entry->second->references.push_back(ref);
 		}
@@ -51,12 +54,13 @@ void CTEJoinFilterPusher::Optimize(LogicalOperator &op) {
 	static constexpr double MAX_SOURCE_RATIO = 0.25;
 	static constexpr double MAX_KEY_RATIO = 0.5;
 	unordered_map<TableIndex, TableIndex> join_targets;
+	ctes.clear();
 	cte_info_map.clear();
 	cte_count = 0;
 	FindCandidates(op);
-	for (auto &entry : cte_info_map) {
-		if (HasValidDependency(*entry.second)) {
-			auto &cte = entry.second->materialized_cte.Cast<LogicalMaterializedCTE>();
+	for (auto &info : ctes) {
+		if (HasValidDependency(*info)) {
+			auto &cte = info->materialized_cte.Cast<LogicalMaterializedCTE>();
 			join_targets.emplace(cte.table_index, cte.filter_dependency->row_scan);
 		}
 	}
@@ -68,20 +72,16 @@ void CTEJoinFilterPusher::Optimize(LogicalOperator &op) {
 		return;
 	}
 
-	vector<TableIndex> targets;
-	for (auto &entry : cte_info_map) {
-		targets.push_back(entry.second->materialized_cte.Cast<LogicalMaterializedCTE>().table_index);
-	}
 	unordered_map<TableIndex, RelationStats> restricted_stats;
-	for (auto target : targets) {
-		auto target_entry = cte_info_map.find(to_string(target.index));
-		if (target_entry == cte_info_map.end() || !HasValidDependency(*target_entry->second)) {
+	for (auto &target_info : ctes) {
+		auto &info = *target_info;
+		if (!HasValidDependency(info)) {
 			continue;
 		}
-		auto &info = *target_entry->second;
 		auto &cte = info.materialized_cte.Cast<LogicalMaterializedCTE>();
+		const auto target = cte.table_index;
 		RelationStatsExtractor extractor(optimizer.context, [&](TableIndex index) -> optional_ptr<LogicalOperator> {
-			auto entry = cte_info_map.find(to_string(index.index));
+			auto entry = cte_info_map.find(index);
 			return entry == cte_info_map.end() ? nullptr : entry->second->materialized_cte.children[0].get();
 		});
 		auto target_stats = extractor.Extract(*cte.children[0]);
@@ -95,7 +95,7 @@ void CTEJoinFilterPusher::Optimize(LogicalOperator &op) {
 			if (filter.target != target || filter.target_scan != cte.filter_dependency->row_scan) {
 				continue;
 			}
-			auto source_entry = cte_info_map.find(to_string(filter.source.index));
+			auto source_entry = cte_info_map.find(filter.source);
 			if (source_entry == cte_info_map.end()) {
 				continue;
 			}
@@ -141,12 +141,13 @@ void CTEJoinFilterPusher::Optimize(LogicalOperator &op) {
 		if (!best) {
 			continue;
 		}
-		auto &source_cte = cte_info_map[to_string(best->source.index)]->materialized_cte;
+		auto &source_cte = cte_info_map[best->source]->materialized_cte;
 		source_cte.children[0]->ResolveOperatorTypes();
 		auto &source_types = source_cte.children[0]->types;
 		vector<Identifier> names;
+		names.reserve(source_types.size());
 		for (idx_t i = 0; i < source_types.size(); i++) {
-			names.emplace_back("key_" + to_string(i));
+			names.emplace_back(absl::StrCat("key_", i));
 		}
 		auto source_ref = make_uniq<LogicalCTERef>(optimizer.binder.GenerateTableIndex(), best->source, source_types,
 		                                           std::move(names));
@@ -168,7 +169,7 @@ void CTEJoinFilterPusher::Optimize(LogicalOperator &op) {
 			column.distinct_count.distinct_count = MinValue(column.distinct_count.distinct_count, stats.cardinality);
 		}
 		restricted_stats.emplace(target, std::move(stats));
-		cte_info_map[to_string(best->source.index)]->references.push_back(*source_ref);
+		cte_info_map[best->source]->references.push_back(*source_ref);
 		join->children.push_back(std::move(cte.children[0]));
 		join->children.push_back(std::move(source_ref));
 		cte.children[0] = std::move(join);

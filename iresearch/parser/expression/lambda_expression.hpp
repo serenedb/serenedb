@@ -11,7 +11,6 @@
 #include "iresearch/common/unordered_set.hpp"
 #include "iresearch/common/vector.hpp"
 #include "iresearch/parser/parsed_expression.hpp"
-#include "iresearch/common/enums/lambda_syntax.hpp"
 
 namespace duckdb {
 

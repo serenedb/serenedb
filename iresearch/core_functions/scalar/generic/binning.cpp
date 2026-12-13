@@ -8,6 +8,8 @@
 #include "iresearch/common/vector_operations/generic_executor.hpp"
 #include "iresearch/core_functions/scalar/generic_functions.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 namespace {
@@ -472,7 +474,7 @@ void EquiWidthBinFunction(DataChunk &args, ExpressionState &state, Vector &resul
 			    if (result_bins.values[0].val < max_p.val) {
 				    result_bins.values[0].val = max_p.val;
 			    }
-			    std::reverse(result_bins.values.begin(), result_bins.values.end());
+			    absl::c_reverse(result_bins.values);
 		    }
 		    return result_bins;
 	    });

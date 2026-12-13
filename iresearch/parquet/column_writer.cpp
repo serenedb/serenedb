@@ -3,7 +3,6 @@
 #include <cmath>
 #include <limits>
 #include <type_traits>
-#include <unordered_map>
 #include <utility>
 
 #include "iresearch/parquet/parquet_writer.hpp"
@@ -64,19 +63,19 @@ bool ColumnWriterStatistics::HasStats() {
 }
 
 string ColumnWriterStatistics::GetMin() {
-	return string();
+	return {};
 }
 
 string ColumnWriterStatistics::GetMax() {
-	return string();
+	return {};
 }
 
 string ColumnWriterStatistics::GetMinValue() {
-	return string();
+	return {};
 }
 
 string ColumnWriterStatistics::GetMaxValue() {
-	return string();
+	return {};
 }
 
 bool ColumnWriterStatistics::CanHaveNaN() {

@@ -97,7 +97,7 @@ void HashCity64Function(duckdb::DataChunk& args, duckdb::ExpressionState&,
   std::vector<duckdb::UnifiedVectorFormat> formats(column_count);
   std::vector<duckdb::PhysicalType> types(column_count);
   for (duckdb::idx_t c = 0; c < column_count; ++c) {
-    args.data[c].ToUnifiedFormat(count, formats[c]);
+    args.data[c].ToUnifiedFormat(formats[c]);
     types[c] = args.data[c].GetType().InternalType();
   }
   auto hash_row = [&](duckdb::idx_t row, uint64_t& hash) {

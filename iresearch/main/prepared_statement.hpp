@@ -20,6 +20,10 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/planner/expression/bound_parameter_data.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 class LogicalOperator;
 class ClientContext;
@@ -117,19 +121,16 @@ public:
 	static string ExcessValuesException(const identifier_map_t<idx_t> &parameters,
 	                                    const identifier_map_t<PAYLOAD> &values) {
 		// Too many values
-		set<string> excess_set;
+		vector<std::string_view> excess;
 		for (auto &pair : values) {
 			auto &name = pair.first;
 			if (!parameters.count(name)) {
-				excess_set.insert(name.GetIdentifierName());
+				excess.push_back(name.GetIdentifierName());
 			}
 		}
-		vector<string> excess_values;
-		for (auto &val : excess_set) {
-			excess_values.push_back(val);
-		}
-		return StringUtil::Format("Parameter argument/count mismatch, identifiers of the excess parameters: %s",
-		                          StringUtil::Join(excess_values, ", "));
+		absl::c_sort(excess);
+		return absl::StrCat("Parameter argument/count mismatch, identifiers of the excess parameters: ",
+		                    absl::StrJoin(excess, ", "));
 	}
 
 	static bool AllowsUserVariableFallback(const Identifier &identifier) {
@@ -144,7 +145,7 @@ public:
 	static string MissingValuesException(const identifier_map_t<idx_t> &parameters,
 	                                     const identifier_map_t<PAYLOAD> &values, ClientContext *context = nullptr) {
 		// Missing values
-		vector<pair<idx_t, Identifier>> missing;
+		vector<pair<idx_t, std::string_view>> missing;
 		for (auto &param_pair : parameters) {
 			auto &name = param_pair.first;
 			if (!values.count(name)) {
@@ -153,18 +154,16 @@ public:
 				    ClientConfig::GetConfig(*context).GetUserVariable(name, variable_value)) {
 					continue;
 				}
-				missing.emplace_back(param_pair.second, name);
+				missing.emplace_back(param_pair.second, name.GetIdentifierName());
 			}
 		}
 		// Report missing parameters in the order they were declared, not hash-map iteration order.
-		std::sort(missing.begin(), missing.end(),
-		          [](const pair<idx_t, Identifier> &a, const pair<idx_t, Identifier> &b) { return a.first < b.first; });
-		vector<Identifier> missing_values;
-		for (auto &val : missing) {
-			missing_values.push_back(val.second);
-		}
-		return StringUtil::Format("Values were not provided for the following parameters: %s",
-		                          StringUtil::Join(missing_values, ", "));
+		using MissingValue = pair<idx_t, std::string_view>;
+		absl::c_sort(missing, [](const MissingValue &a, const MissingValue &b) { return a.first < b.first; });
+		return absl::StrCat("Values were not provided for the following parameters: ",
+		                    absl::StrJoin(missing, ", ", [](string *out, const MissingValue &entry) {
+			                    absl::StrAppend(out, entry.second);
+		                    }));
 	}
 
 	template <class PAYLOAD>

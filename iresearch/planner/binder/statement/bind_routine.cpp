@@ -11,6 +11,7 @@
 #include "iresearch/planner/binder.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
@@ -70,8 +71,8 @@ optional_ptr<CatalogEntry> Binder::BindRoutine(const QualifiedName &name, Routin
 	if (shadowed && !routine.has_func_args) {
 		const auto kind = kind_keyword();
 		auto extra_info = Exception::InitializeExtraInfo("AMBIGUOUS_FUNCTION", optional_idx());
-		extra_info["hint"] = StringUtil::Format("Specify the argument list to select the %s unambiguously.", kind);
-		throw CatalogException(extra_info, StringUtil::Format("%s name \"%s\" is not unique", kind, routine_name));
+		extra_info["hint"] = absl::StrCat("Specify the argument list to select the ", kind, " unambiguously.");
+		throw CatalogException(extra_info, absl::StrCat(kind, " name \"", routine_name, "\" is not unique"));
 	}
 	if (shadowed && !TakesParameterTypes(*entry, routine.func_parameters) &&
 	    TakesParameterTypes(*shadowed, routine.func_parameters)) {
@@ -94,8 +95,8 @@ optional_ptr<CatalogEntry> Binder::BindRoutine(const QualifiedName &name, Routin
 		} else if (macro->macros.size() > 1) {
 			const auto kind = kind_keyword();
 			auto extra_info = Exception::InitializeExtraInfo("AMBIGUOUS_FUNCTION", optional_idx());
-			extra_info["hint"] = StringUtil::Format("Specify the argument list to select the %s unambiguously.", kind);
-			throw CatalogException(extra_info, StringUtil::Format("%s name \"%s\" is not unique", kind, routine_name));
+			extra_info["hint"] = absl::StrCat("Specify the argument list to select the ", kind, " unambiguously.");
+			throw CatalogException(extra_info, absl::StrCat(kind, " name \"", routine_name, "\" is not unique"));
 		} else {
 			overload = macro->macros[0].get();
 		}
@@ -112,18 +113,19 @@ optional_ptr<CatalogEntry> Binder::BindRoutine(const QualifiedName &name, Routin
 		extra_info["type"] = CatalogTypeToString(CatalogType::MACRO_ENTRY);
 		throw CatalogException(extra_info,
 		                       routine.has_func_args
-		                           ? StringUtil::Format("%s %s(%s) does not exist", noun, routine_name,
-		                                                MacroFunction::ParameterTypesToString(routine.func_parameters))
-		                           : StringUtil::Format("could not find a %s named \"%s\"", noun, routine_name));
+		                           ? absl::StrCat(noun, " ", routine_name, "(",
+		                                          MacroFunction::ParameterTypesToString(routine.func_parameters),
+		                                          ") does not exist")
+		                           : absl::StrCat("could not find a ", noun, " named \"", routine_name, "\""));
 	}
 	const bool procedure = overload ? overload->is_procedure : macro && macro->is_procedure;
 	const bool kinds_differ = entry->ParentCatalog().Compatibility() == SqlCompatibility::POSTGRES;
 	if (kinds_differ && (procedure ? !routine.include_procedures : !routine.include_functions)) {
 		throw CatalogException(Exception::InitializeExtraInfo("WRONG_OBJECT_TYPE", optional_idx()),
-		                       StringUtil::Format("%s(%s) is not a %s", entry->name.GetIdentifierName(),
-		                                          MacroFunction::ParameterTypesToString(
-		                                              overload ? overload->ParameterTypes() : routine.func_parameters),
-		                                          procedure ? "function" : "procedure"));
+		                       absl::StrCat(entry->name.GetIdentifierName(), "(",
+		                                    MacroFunction::ParameterTypesToString(
+		                                        overload ? overload->ParameterTypes() : routine.func_parameters),
+		                                    ") is not a ", procedure ? "function" : "procedure"));
 	}
 	const StatementNaming naming {!routine.include_procedures  ? "function"
 	                              : !routine.include_functions ? "procedure"

@@ -1,5 +1,7 @@
 #include "iresearch/parser/token_iterator.hpp"
 
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/common/exception.hpp"
 
 namespace duckdb {
@@ -72,8 +74,7 @@ void TokenIterator::SetPreviousTokenType(TokenType type) {
 string TokenIterator::ToString() const {
 	string result;
 	for (idx_t index = 0; index < token_count; index++) {
-		result += tokens[index].text;
-		result += ' ';
+		absl::StrAppend(&result, tokens[index].text, " ");
 	}
 	return result;
 }

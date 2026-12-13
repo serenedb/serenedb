@@ -179,13 +179,13 @@ struct JSONPathStep {
 		return {JSONPathStepType::KEY, false, fold, Escaped(key), key, 0};
 	}
 	static JSONPathStep Index(idx_t index, bool from_end = false) {
-		return {JSONPathStepType::INDEX, from_end, false, false, std::string_view(), index};
+		return {JSONPathStepType::INDEX, from_end, false, false, "", index};
 	}
 	static JSONPathStep Member(std::string_view key, idx_t index, bool from_end = false) {
 		return {JSONPathStepType::MEMBER, from_end, false, Escaped(key), key, index};
 	}
 	static JSONPathStep Wildcard(JSONPathStepType type) {
-		return {type, false, false, false, std::string_view(), 0};
+		return {type, false, false, false, "", 0};
 	}
 
 	bool operator==(const JSONPathStep &other) const {
@@ -327,8 +327,7 @@ struct JSONPathValue<JSONPathOutput::LEAF> {
 template <class T>
 struct JSONPathMatches {
 	[[gnu::always_inline]] void Reset(idx_t paths) {
-		found.resize(paths);
-		std::fill(found.begin(), found.end(), 0);
+		found.assign(paths, 0);
 		if constexpr (std::is_same<T, JSONPathLeaf>::value) {
 			values.assign(paths, T());
 		} else if (values.size() < paths) {
@@ -691,7 +690,7 @@ public:
 	bool IsObject() const;
 	bool IsInteger() const;
 
-	string GetString() const;
+	std::string_view GetString() const;
 	bool GetBoolean() const;
 	uint64_t GetUnsignedInteger() const;
 	int64_t GetSignedInteger() const;
@@ -699,7 +698,7 @@ public:
 
 	JSONValue GetMember(std::string_view key) const;
 	void IterateArray(const std::function<void(JSONValue)> &callback) const;
-	void IterateObject(const std::function<void(const string &, JSONValue)> &callback) const;
+	void IterateObject(const std::function<void(std::string_view, JSONValue)> &callback) const;
 
 	string ToString(JSONWriteFlags flags = JSONWriteFlags::NONE) const;
 

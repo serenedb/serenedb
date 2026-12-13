@@ -8,9 +8,11 @@
 
 #pragma once
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 #include "iresearch/parser/parsed_expression.hpp"
 #include "iresearch/common/vector.hpp"
-#include "iresearch/common/string_util.hpp"
 
 namespace duckdb {
 //! Represents a built-in operator expression
@@ -26,7 +28,7 @@ public:
 	//! The placeholder for an omitted slice bound (arr[:n], arr[n:]): an empty list constructor
 	DUCKDB_API static unique_ptr<ParsedExpression> EmptySliceBound();
 	//! Whether the rendered slice bound is the placeholder (parsed: list_value(), bound and folded: [])
-	static bool IsEmptySliceBound(const string &rendered_bound) {
+	static bool IsEmptySliceBound(std::string_view rendered_bound) {
 		return rendered_bound == "list_value()" || rendered_bound == "[]";
 	}
 
@@ -50,95 +52,65 @@ private:
 	OperatorExpression();
 
 public:
-	template <class T, class BASE>
+	template <typename T>
 	static string ToString(const T &entry) {
 		auto &children = entry.GetChildren();
-		auto op = ExpressionTypeToOperator(entry.GetExpressionType());
+		const auto op = ExpressionTypeToOperator(entry.GetExpressionType());
 		if (!op.empty()) {
 			// use the operator string to represent the operator
 			D_ASSERT(children.size() == 2);
-			return children[0]->ToString() + " " + op + " " + children[1]->ToString();
+			return absl::StrCat(children[0]->ToString(), " ", op, " ", children[1]->ToString());
 		}
 		switch (entry.GetExpressionType()) {
 		case ExpressionType::COMPARE_IN:
-		case ExpressionType::COMPARE_NOT_IN: {
-			string op_type = entry.GetExpressionType() == ExpressionType::COMPARE_IN ? " IN " : " NOT IN ";
-			string in_child = children[0]->ToString();
-			string child_list = "(";
-			for (idx_t i = 1; i < children.size(); i++) {
-				if (i > 1) {
-					child_list += ", ";
-				}
-				child_list += children[i]->ToString();
-			}
-			child_list += ")";
-			return "(" + in_child + op_type + child_list + ")";
-		}
-		case ExpressionType::OPERATOR_UNPACK: {
-			return StringUtil::Format("UNPACK(%s)", children[0]->ToString());
-		}
-		case ExpressionType::OPERATOR_TRY: {
-			return StringUtil::Format("TRY(%s)", children[0]->ToString());
-		}
-		case ExpressionType::OPERATOR_NOT: {
-			string result = "(";
-			result += ExpressionTypeToString(entry.GetExpressionType());
-			result += " ";
-			result += StringUtil::Join(children, children.size(), ", ",
-			                           [](const unique_ptr<BASE> &child) { return child->ToString(); });
-			result += ")";
-			return result;
-		}
+		case ExpressionType::COMPARE_NOT_IN:
+			return absl::StrCat("(", children[0]->ToString(),
+			                    entry.GetExpressionType() == ExpressionType::COMPARE_IN ? " IN (" : " NOT IN (",
+			                    absl::StrJoin(children.begin() + 1, children.end(), ", ", ToStringFormatter()), "))");
+		case ExpressionType::OPERATOR_UNPACK:
+			return absl::StrCat("UNPACK(", children[0]->ToString(), ")");
+		case ExpressionType::OPERATOR_TRY:
+			return absl::StrCat("TRY(", children[0]->ToString(), ")");
+		case ExpressionType::OPERATOR_NOT:
+			return absl::StrCat("(", ExpressionTypeToString(entry.GetExpressionType()), " ",
+			                    absl::StrJoin(children, ", ", ToStringFormatter()), ")");
 		case ExpressionType::GROUPING_FUNCTION:
-		case ExpressionType::OPERATOR_COALESCE: {
-			string result = ExpressionTypeToString(entry.GetExpressionType());
-			result += "(";
-			result += StringUtil::Join(children, children.size(), ", ",
-			                           [](const unique_ptr<BASE> &child) { return child->ToString(); });
-			result += ")";
-			return result;
-		}
+		case ExpressionType::OPERATOR_COALESCE:
+			return absl::StrCat(ExpressionTypeToString(entry.GetExpressionType()), "(",
+			                    absl::StrJoin(children, ", ", ToStringFormatter()), ")");
 		case ExpressionType::OPERATOR_IS_NULL:
-			return "(" + children[0]->ToString() + " IS NULL)";
+			return absl::StrCat("(", children[0]->ToString(), " IS NULL)");
 		case ExpressionType::OPERATOR_IS_NOT_NULL:
-			return "(" + children[0]->ToString() + " IS NOT NULL)";
+			return absl::StrCat("(", children[0]->ToString(), " IS NOT NULL)");
 		case ExpressionType::ARRAY_EXTRACT:
-			return children[0]->ToString() + "[" + children[1]->ToString() + "]";
+			return absl::StrCat(children[0]->ToString(), "[", children[1]->ToString(), "]");
 		case ExpressionType::ARRAY_SLICE: {
-			string begin = children[1]->ToString();
+			const bool has_step = children.size() == 4;
+			const auto begin = children[1]->ToString();
+			std::string_view begin_text = begin;
 			if (IsEmptySliceBound(begin)) {
-				begin = "";
+				begin_text = "";
 			}
-			string end = children[2]->ToString();
+			const auto end = children[2]->ToString();
+			std::string_view end_text = end;
 			if (IsEmptySliceBound(end)) {
-				if (children.size() == 4) {
-					end = "-";
-				} else {
-					end = "";
-				}
+				end_text = has_step ? "-" : "";
 			}
-			if (children.size() == 4) {
-				return children[0]->ToString() + "[" + begin + ":" + end + ":" + children[3]->ToString() + "]";
-			}
-			return children[0]->ToString() + "[" + begin + ":" + end + "]";
+			return absl::StrCat(children[0]->ToString(), "[", begin_text, ":", end_text, has_step ? ":" : "",
+			                    has_step ? children[3]->ToString() : "", "]");
 		}
 		case ExpressionType::STRUCT_EXTRACT: {
 			if (children[1]->GetExpressionType() != ExpressionType::VALUE_CONSTANT) {
-				return string();
+				return {};
 			}
-			auto child_string = children[1]->ToString();
+			const auto child_string = children[1]->ToString();
 			D_ASSERT(child_string.size() >= 3);
 			D_ASSERT(child_string[0] == '\'' && child_string[child_string.size() - 1] == '\'');
-			return StringUtil::Format("(%s).%s", children[0]->ToString(),
-			                          SQLIdentifier(child_string.substr(1, child_string.size() - 2)));
+			const auto field = std::string_view(child_string).substr(1, child_string.size() - 2);
+			return absl::StrCat("(", children[0]->ToString(), ").", SQLIdentifier::ToString(field));
 		}
-		case ExpressionType::ARRAY_CONSTRUCTOR: {
-			string result = "(ARRAY[";
-			result += StringUtil::Join(children, children.size(), ", ",
-			                           [](const unique_ptr<BASE> &child) { return child->ToString(); });
-			result += "])";
-			return result;
-		}
+		case ExpressionType::ARRAY_CONSTRUCTOR:
+			return absl::StrCat("(ARRAY[", absl::StrJoin(children, ", ", ToStringFormatter()), "])");
 		default:
 			throw InternalException("Unrecognized operator type");
 		}

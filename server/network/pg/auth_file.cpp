@@ -63,6 +63,14 @@ std::string ToUtf8(std::string text) {
   return utf8;
 }
 
+std::string LocateAuthPath(std::string_view from, std::string_view name) {
+  const auto path = duckdb::Path::FromString(name);
+  if (path.IsAbsolute() || from.empty()) {
+    return std::string{name};
+  }
+  return duckdb::Path::FromString(from).Parent().Join(path).ToString();
+}
+
 namespace {
 
 constexpr uint32_t kMaxDepth = 10;
@@ -186,12 +194,7 @@ class Tokenizer {
   }
 
   std::string Locate(std::string_view name, const AuthFileLine& line) const {
-    const std::string_view from = _result.files[line.file];
-    const auto path = duckdb::Path::FromString(name);
-    if (path.IsAbsolute() || from.empty()) {
-      return std::string{name};
-    }
-    return duckdb::Path::FromString(from).Parent().Join(path).ToString();
+    return LocateAuthPath(_result.files[line.file], name);
   }
 
   bool TokenizeFile(std::string path, const AuthFileLine& line, uint32_t depth,

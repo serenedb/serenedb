@@ -31,7 +31,6 @@
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/common/vector/string_vector.hpp>
 #include <limits>
-#include <numeric>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -425,7 +424,7 @@ void Codec::Train(std::span<const duckdb::string_t> entries, uint64_t raw) {
 
 void Codec::Finalize() {
   _order.resize(_tokens.size());
-  std::iota(_order.begin(), _order.end(), 0);
+  absl::c_iota(_order, 0);
   absl::c_stable_sort(
     _order, [&](uint32_t a, uint32_t b) { return _tokens[a] < _tokens[b]; });
   std::vector<std::string> sorted;

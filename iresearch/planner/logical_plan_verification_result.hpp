@@ -14,6 +14,10 @@
 #include "iresearch/common/optional.hpp"
 #include "iresearch/common/types/value.hpp"
 
+#include <absl/algorithm/container.h>
+
+#include <algorithm>
+
 namespace duckdb {
 
 enum class LogicalPlanVerificationPathRoot { LOGICAL_PLAN, STANDALONE_EXPRESSION };
@@ -149,8 +153,8 @@ public:
 		for (auto &issue : issues) {
 			issue.Normalize();
 		}
-		std::sort(issues.begin(), issues.end());
-		issues.erase(std::unique(issues.begin(), issues.end()), issues.end());
+		absl::c_sort(issues);
+		issues.erase(std::ranges::unique(issues).begin(), issues.end());
 		return LogicalPlanVerificationResult(optional<T>(), std::move(issues));
 	}
 

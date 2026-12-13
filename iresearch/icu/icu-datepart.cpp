@@ -18,23 +18,6 @@
 
 namespace duckdb {
 
-static string DatePartUnaryFunctionName(DatePartSpecifier part) {
-	switch (part) {
-	case DatePartSpecifier::DOW:
-		return "dayofweek";
-	case DatePartSpecifier::DOY:
-		return "dayofyear";
-	case DatePartSpecifier::JULIAN_DAY:
-		return "julian";
-	case DatePartSpecifier::MILLISECONDS:
-		return "millisecond";
-	case DatePartSpecifier::MICROSECONDS:
-		return "microsecond";
-	default:
-		return StringUtil::Lower(magic_enum::enum_name(part));
-	}
-}
-
 struct ICUDatePart : public ICUDateFunc {
 	typedef int64_t (*part_bigint_t)(Calendar *calendar, const uint64_t micros);
 	typedef double (*part_double_t)(Calendar *calendar, const uint64_t micros);
@@ -344,12 +327,12 @@ struct ICUDatePart : public ICUDateFunc {
 		    part_arg, date_arg, result, [&](string_t specifier, INPUT_TYPE input) -> optional<RESULT_TYPE> {
 			    if (input.IsFinite()) {
 				    const auto micros = SetTime(calendar, input);
-				    const auto part_code = GetDatePartSpecifier(specifier.GetString());
+				    const auto part_code = GetDatePartSpecifier(specifier.AsView());
 				    if (IsBigintDatepart(part_code)) {
-					    auto adapter = PartCodeBigintFactory(GetDatePartSpecifier(specifier.GetString()));
+					    auto adapter = PartCodeBigintFactory(GetDatePartSpecifier(specifier.AsView()));
 					    return adapter(calendar, micros);
 				    } else {
-					    auto adapter = PartCodeDoubleFactory(GetDatePartSpecifier(specifier.GetString()));
+					    auto adapter = PartCodeDoubleFactory(GetDatePartSpecifier(specifier.AsView()));
 					    return adapter(calendar, micros);
 				    }
 			    } else {

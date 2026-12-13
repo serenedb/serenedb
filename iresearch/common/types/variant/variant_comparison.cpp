@@ -4,6 +4,8 @@
 #include "iresearch/common/types/variant_iterator.hpp"
 #include "iresearch/common/types/variant_comparison.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 namespace {
@@ -14,7 +16,7 @@ constexpr int64_t NANOS_PER_DAY = 86400LL * NANOS_PER_SEC;
 
 //! Build a number key from a sign, the decimal digits of the magnitude (no leading zeros, as e.g.
 //! produced by Uhugeint::ToString) and a base-10 scale (value = magnitude / 10^scale)
-VariantNumberKey BuildNumberKey(bool negative, const string &magnitude_digits, int64_t scale) {
+VariantNumberKey BuildNumberKey(bool negative, std::string_view magnitude_digits, int64_t scale) {
 	VariantNumberKey key;
 	// find the first non-zero digit (magnitude strings have no leading zeros, but be defensive)
 	idx_t first = 0;
@@ -59,7 +61,7 @@ uhugeint_t HugeintMagnitude(const hugeint_t value, bool &negative) {
 //! 64 bits, avoiding the slower 128-bit Uhugeint::ToString.
 string MagnitudeToString(uhugeint_t magnitude) {
 	if (magnitude.upper == 0) {
-		return to_string(magnitude.lower);
+		return absl::StrCat(magnitude.lower);
 	}
 	return Uhugeint::ToString(magnitude);
 }
@@ -76,7 +78,7 @@ VariantNumberKey IntegerNumberKey(T value) {
 			magnitude = static_cast<uint64_t>(0) - magnitude; // unsigned negate -> |value| (also handles the minimum)
 		}
 	}
-	return BuildNumberKey(negative, to_string(magnitude), 0);
+	return BuildNumberKey(negative, absl::StrCat(magnitude), 0);
 }
 } // namespace
 
@@ -159,21 +161,18 @@ VariantNumberKey VariantGetNumberKey(VariantLogicalType type_id, const VariantNo
 	switch (type_id) {
 	case VariantLogicalType::DECIMAL: {
 		const auto decimal_data = node.GetDecimal();
-		hugeint_t unscaled;
-		switch (decimal_data.GetPhysicalType()) {
-		case PhysicalType::INT16:
-			unscaled = hugeint_t(Load<int16_t>(decimal_data.value_ptr));
-			break;
-		case PhysicalType::INT32:
-			unscaled = hugeint_t(Load<int32_t>(decimal_data.value_ptr));
-			break;
-		case PhysicalType::INT64:
-			unscaled = hugeint_t(Load<int64_t>(decimal_data.value_ptr));
-			break;
-		default:
-			unscaled = Load<hugeint_t>(decimal_data.value_ptr);
-			break;
-		}
+		const auto unscaled = [&]() -> hugeint_t {
+			switch (decimal_data.GetPhysicalType()) {
+			case PhysicalType::INT16:
+				return hugeint_t(Load<int16_t>(decimal_data.value_ptr));
+			case PhysicalType::INT32:
+				return hugeint_t(Load<int32_t>(decimal_data.value_ptr));
+			case PhysicalType::INT64:
+				return hugeint_t(Load<int64_t>(decimal_data.value_ptr));
+			default:
+				return Load<hugeint_t>(decimal_data.value_ptr);
+			}
+		}();
 		bool negative;
 		const auto magnitude = HugeintMagnitude(unscaled, negative);
 		return BuildNumberKey(negative, MagnitudeToString(magnitude), decimal_data.scale);
@@ -183,7 +182,7 @@ VariantNumberKey VariantGetNumberKey(VariantLogicalType type_id, const VariantNo
 		const auto decimal_string = Bignum::BignumToVarchar(bignum_t(bignum_blob));
 		const bool negative = !decimal_string.empty() && decimal_string[0] == '-';
 		const idx_t offset = negative ? 1 : 0;
-		return BuildNumberKey(negative, decimal_string.substr(offset), 0);
+		return BuildNumberKey(negative, std::string_view(decimal_string).substr(offset), 0);
 	}
 	// integer types - use the native width for the magnitude, only widening to 128-bit when necessary
 	case VariantLogicalType::INT8:

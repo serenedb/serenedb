@@ -15,6 +15,8 @@
 #include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/function/function_binder.hpp"
 
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 class ClientContext;
 
@@ -154,7 +156,7 @@ public:
 		auto func_idx = binder.BindFunction(qualified_name.Name(), functions, positional_types, keyword_types, error);
 		if (!func_idx.IsValid()) {
 			throw SerializationException("Failed to find function %s(%s)\n%s", qualified_name.ToString(),
-			                             StringUtil::ToString(arguments, ","), error.RawMessage());
+			                             absl::StrJoin(arguments, ",", ToStringFormatter()), error.RawMessage());
 		}
 
 		BoundTableFunction function(functions.GetFunctionByOffset(func_idx.GetIndex()));
@@ -280,7 +282,7 @@ public:
 		// Ensure the function overload was found
 		if (!func_idx.IsValid()) {
 			throw SerializationException("Failed to find function %s(%s)\n%s", qualified_name.ToString(),
-			                             StringUtil::ToString(arguments, ","), error.RawMessage());
+			                             absl::StrJoin(arguments, ",", ToStringFormatter()), error.RawMessage());
 		}
 
 		const auto function = functions.GetFunctionByOffset(func_idx.GetIndex());

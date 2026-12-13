@@ -70,6 +70,10 @@
 #include "iresearch/main/database_manager.hpp"
 #include "iresearch/main/settings.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 Optimizer::Optimizer(Binder &binder, ClientContext &context)
@@ -188,7 +192,9 @@ void Optimizer::RunOptimizer(OptimizerType type, const std::function<void()> &ca
 	{
 		MetricsTimer optimizer_timer;
 		if (profiler.IsEnabled()) {
-			optimizer_timer = profiler.StartTimerInternal("optimizer." + StringUtil::Lower(magic_enum::enum_name(type)));
+			auto timer_name = absl::StrCat("optimizer.", magic_enum::enum_name(type));
+			absl::AsciiStrToLower(&timer_name);
+			optimizer_timer = profiler.StartTimerInternal(std::move(timer_name));
 		}
 		// Fire anchored Before-rules registered for this built-in pass.
 		for (auto &ext : optimizer_extensions) {
@@ -289,8 +295,8 @@ static bool ReadsPointsOnly(const LogicalOperator &plan, const vector<StatementP
 	}
 	vector<TableIndex> point_reads;
 	CollectPointReads(plan, point_reads);
-	return std::all_of(reads.begin(), reads.end(), [&](const StatementProperties::DataRead &read) {
-		return std::find(point_reads.begin(), point_reads.end(), read.table_index) != point_reads.end();
+	return absl::c_all_of(reads, [&](const StatementProperties::DataRead &read) {
+		return absl::c_linear_search(point_reads, read.table_index);
 	});
 }
 

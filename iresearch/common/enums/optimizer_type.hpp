@@ -63,8 +63,8 @@ enum class OptimizerType : uint32_t {
 	REDUNDANT_ORDER_KEYS = 46
 };
 
-string OptimizerTypeToString(OptimizerType type);
-OptimizerType OptimizerTypeFromString(const string &str);
+std::string_view OptimizerTypeToString(OptimizerType type);
+OptimizerType OptimizerTypeFromString(std::string_view str);
 vector<string> ListAllOptimizers();
 
 } // namespace duckdb

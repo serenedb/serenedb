@@ -1,7 +1,9 @@
 #include "iresearch/parser/query_error_context.hpp"
+
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/parser/parsed_expression.hpp"
-#include "iresearch/common/to_string.hpp"
 #include "utf8proc_wrapper.hpp"
 
 namespace duckdb {
@@ -142,10 +144,10 @@ string QueryErrorContext::Format(std::string_view query, std::string_view error_
 	}
 	string line_indicator;
 	if (add_line_indicator) {
-		line_indicator = "LINE " + to_string(line_number) + ": ";
+		line_indicator = absl::StrCat("LINE ", line_number, ": ");
 	}
-	string begin_trunc = truncate_beginning ? "..." : "";
-	string end_trunc = truncate_end ? "..." : "";
+	const std::string_view begin_trunc = truncate_beginning ? "..." : "";
+	const std::string_view end_trunc = truncate_end ? "..." : "";
 
 	// get the render width of the error indicator (i.e. how many spaces we need to insert before the ^)
 	idx_t error_render_width = 0;
@@ -170,17 +172,9 @@ string QueryErrorContext::Format(std::string_view query, std::string_view error_
 	}
 
 	// now first print the error message plus the current line (or a subset of the line)
-	string result(error_message);
-	result += "\n\n";
-	result += line_indicator;
-	result += begin_trunc;
-	result += query.substr(start_pos, end_pos - start_pos);
-	result += end_trunc;
 	// print arrows pointing at the error location
-	result += '\n';
-	result.append(error_render_width, ' ');
-	result.append(caret_width, '^');
-	return result;
+	return absl::StrCat(error_message, "\n\n", line_indicator, begin_trunc, query.substr(start_pos, end_pos - start_pos),
+	                    end_trunc, "\n", string(error_render_width, ' '), string(caret_width, '^'));
 }
 
 } // namespace duckdb

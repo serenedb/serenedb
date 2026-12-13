@@ -2,7 +2,6 @@
 
 #include "iresearch/common/pair.hpp"
 #include "iresearch/main/query_profiler.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/execution/operator/aggregate/physical_hash_aggregate.hpp"
 #include "iresearch/execution/operator/join/physical_delim_join.hpp"
 #include "iresearch/execution/operator/scan/physical_positional_scan.hpp"
@@ -13,7 +12,7 @@
 
 #include "iresearch/common/json_document.hpp"
 
-#include <sstream>
+#include <absl/strings/str_split.h>
 
 namespace duckdb {
 
@@ -67,7 +66,7 @@ static void RenderRecursive(JSONStringWriter &writer, RenderTree &tree, idx_t x,
 			RenderExplainNode(writer, value.Structured());
 			continue;
 		}
-		auto splits = StringUtil::Split(value.Scalar(), "\n");
+		vector<std::string_view> splits = absl::StrSplit(value.Scalar(), '\n', absl::SkipEmpty());
 		if (splits.size() > 1) {
 			writer.StartArray();
 			for (auto &split : splits) {

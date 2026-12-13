@@ -10,6 +10,8 @@
 
 #include "iresearch/function/scalar/strftime_format.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 enum class NewLineIdentifier : uint8_t {
@@ -86,7 +88,7 @@ public:
 	}
 
 	//! Returns a formatted string with information regarding how this option was set
-	string FormatSet() const {
+	std::string_view FormatSet() const {
 		if (set_by_user) {
 			return "(Set By User)";
 		}
@@ -123,17 +125,14 @@ private:
 	}
 
 	std::string FormatValueInternal(const idx_t &val) const {
-		return to_string(val);
+		return absl::StrCat(val);
 	}
 
 	std::string FormatValueInternal(const char &val) const {
-		string char_val;
 		if (val == '\0') {
-			char_val = "(empty)";
-			return char_val;
+			return "(empty)";
 		}
-		char_val += val;
-		return char_val;
+		return std::string(1, val);
 	}
 
 	std::string FormatValueInternal(const NewLineIdentifier &val) const {

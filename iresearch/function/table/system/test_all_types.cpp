@@ -4,6 +4,8 @@
 #include "iresearch/common/types/timestamp.hpp"
 #include "iresearch/function/table/system_functions.hpp"
 
+#include <absl/strings/str_cat.h>
+
 #include <cmath>
 #include <limits>
 
@@ -110,7 +112,7 @@ vector<TestType> TestAllTypesFun::GetTestTypes(const bool use_large_enum, const 
 	Vector medium_enum(LogicalType::VARCHAR, 300);
 	auto medium_enum_ptr = FlatVector::Writer<string_t>(medium_enum, 300);
 	for (idx_t i = 0; i < 300; i++) {
-		medium_enum_ptr.WriteValue(string_t(string("enum_") + to_string(i)));
+		medium_enum_ptr.WriteValue(string_t(absl::StrCat("enum_", i)));
 	}
 	result.emplace_back(LogicalType::ENUM(medium_enum, 300), "medium_enum");
 
@@ -119,14 +121,14 @@ vector<TestType> TestAllTypesFun::GetTestTypes(const bool use_large_enum, const 
 		Vector large_enum(LogicalType::VARCHAR, 70000);
 		auto large_enum_ptr = FlatVector::Writer<string_t>(large_enum, 70000);
 		for (idx_t i = 0; i < 70000; i++) {
-			large_enum_ptr.WriteValue(string_t(string("enum_") + to_string(i)));
+			large_enum_ptr.WriteValue(string_t(absl::StrCat("enum_", i)));
 		}
 		result.emplace_back(LogicalType::ENUM(large_enum, 70000), "large_enum");
 	} else {
 		Vector large_enum(LogicalType::VARCHAR, 2);
 		auto large_enum_ptr = FlatVector::Writer<string_t>(large_enum, 2);
-		large_enum_ptr.WriteValue(string_t(string("enum_") + to_string(0)));
-		large_enum_ptr.WriteValue(string_t(string("enum_") + to_string(69999)));
+		large_enum_ptr.WriteValue(string_t("enum_0"));
+		large_enum_ptr.WriteValue(string_t("enum_69999"));
 		result.emplace_back(LogicalType::ENUM(large_enum, 2), "large_enum");
 	}
 

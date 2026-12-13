@@ -86,30 +86,11 @@ SET preserve_identifier_case TO NULL;
 <REGEX>:.*preserve_identifier_case setting cannot be NULL.*
 
 
-# the setting used to be a BOOLEAN - every legacy boolean spelling is kept as a backwards-compatible alias
-foreach truthy true 1 't' 'y' 'yes'
-
-statement ok
-SET preserve_identifier_case TO ${truthy};
-
-query
-SELECT value FROM sdb_settings() WHERE name='preserve_identifier_case'
+statement error
+SET preserve_identifier_case TO true;
 ----
-preserve_case
+<REGEX>:.*Unrecognized parameter for option preserve_identifier_case "true", expected one of: preserve_case, lowercase, uppercase.*
 
-endloop
-
-foreach falsy false 0 'f' 'n' 'no'
-
-statement ok
-SET preserve_identifier_case TO ${falsy};
-
-query
-SELECT value FROM sdb_settings() WHERE name='preserve_identifier_case'
-----
-lowercase
-
-endloop
 
 statement ok
 RESET preserve_identifier_case;

@@ -1,13 +1,13 @@
 #include "iresearch/catalog/catalog_entry/role_entry.hpp"
 
 #include "iresearch/catalog/acl.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/database.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/parser/parsed_data/alter_table_info.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
@@ -47,10 +47,9 @@ static void ApplyMembership(ClientContext &context, const Identifier &member, co
 	};
 	const auto notify = [&](std::string_view subtype, std::string_view verb) {
 		auto roles = context.security.snapshot ? context.security.snapshot : context.db->GetSecurity();
-		context.WarnUser(StringUtil::Format("role \"%s\" %s membership in role \"%s\" by role \"%s\"",
-		                                    member.GetIdentifierName(), string(verb),
-		                                    string(roles->NameOf(alter.grant_role_id)),
-		                                    string(roles->NameOf(alter.grantor_id))),
+		context.WarnUser(absl::StrCat("role \"", member.GetIdentifierName(), "\" ", verb, " membership in role \"",
+		                              roles->NameOf(alter.grant_role_id), "\" by role \"",
+		                              roles->NameOf(alter.grantor_id), "\""),
 		                 subtype);
 	};
 	auto it = absl::c_find_if(next.member_of, granted);

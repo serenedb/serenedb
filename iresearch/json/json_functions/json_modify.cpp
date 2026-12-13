@@ -24,7 +24,7 @@ static vector<JSONPathElement> ParseModifyPath(const char *ptr, idx_t len, bool 
 		// Bare key name
 		JSONPathElement element;
 		element.type = JSONPathElementType::KEY;
-		element.key = string(ptr, len);
+		element.key.assign(ptr, len);
 		elements.push_back(std::move(element));
 	}
 	return elements;

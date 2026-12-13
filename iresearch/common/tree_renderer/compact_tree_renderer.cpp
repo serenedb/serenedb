@@ -7,9 +7,11 @@
 #include "iresearch/parallel/pipeline.hpp"
 #include "iresearch/planner/logical_operator.hpp"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <absl/strings/str_replace.h>
+#include <absl/strings/str_split.h>
 
 namespace duckdb {
 
@@ -28,18 +30,15 @@ void CompactTreeRenderer::Configure(const unordered_map<string, Value> &settings
 
 void CompactTreeRenderer::RenderProfiler(const QueryProfiler &profiler, BaseTreeRenderer &ss) {
 	auto &metrics = profiler.GetQueryMetrics();
-	vector<string> stats;
 	auto total_time = deterministic ? 0.0 : metrics.GetStringMetricInSeconds("query.total_time");
-	stats.push_back(StringUtil::Format("time=%.4fs", total_time));
 	auto bytes_read = deterministic ? 0 : metrics.GetBytesRead();
-	if (bytes_read > 0) {
-		stats.push_back("read=" + StringUtil::BytesToHumanReadableString(bytes_read, 1000));
-	}
 	auto bytes_written = deterministic ? 0 : metrics.GetBytesWritten();
-	if (bytes_written > 0) {
-		stats.push_back("written=" + StringUtil::BytesToHumanReadableString(bytes_written, 1000));
-	}
-	ss << "QUERY (" << StringUtil::Join(stats, ", ") << ")\n";
+	ss << "QUERY ("
+	   << absl::StrCat(StringUtil::Format("time=%.4fs", total_time), bytes_read > 0 ? ", read=" : "",
+	                   bytes_read > 0 ? StringUtil::BytesToHumanReadableString(bytes_read, 1000) : string(),
+	                   bytes_written > 0 ? ", written=" : "",
+	                   bytes_written > 0 ? StringUtil::BytesToHumanReadableString(bytes_written, 1000) : string())
+	   << ")\n";
 	profiler.RenderProfilingNodeTree(*this, ss);
 }
 
@@ -49,16 +48,13 @@ void CompactTreeRenderer::ToStreamInternal(RenderTree &root, BaseTreeRenderer &s
 
 //! Collapse a (possibly multi-line) property value onto one line, quoted when it holds a separator, a brace or a quote
 static string CompactValue(const string &value) {
-	auto lines = StringUtil::Split(value, "\n");
-	vector<string> parts;
-	for (auto &line : lines) {
-		auto trimmed = line;
-		StringUtil::Trim(trimmed);
+	string joined;
+	for (std::string_view line : absl::StrSplit(value, '\n', absl::SkipEmpty())) {
+		auto trimmed = absl::StripAsciiWhitespace(line);
 		if (!trimmed.empty()) {
-			parts.push_back(std::move(trimmed));
+			absl::StrAppend(&joined, joined.empty() ? "" : ", ", trimmed);
 		}
 	}
-	auto joined = StringUtil::Join(parts, ", ");
 	if (joined.find_first_of(";{}\"") == string::npos) {
 		return joined;
 	}
@@ -110,40 +106,40 @@ void CompactTreeRenderer::RenderRecursive(RenderTree &tree, BaseTreeRenderer &ss
 	auto &node = *node_p;
 
 	// the row counts and timing go in parentheses right after the name, the remaining properties follow
-	vector<string> stats;
-	vector<string> properties;
+	string stats;
+	string properties;
 	vector<pair<string, reference<const ExplainValue>>> structured;
 	for (auto &entry : node.extra_text) {
 		auto &key = entry.first;
 		if (entry.second.empty()) {
 			continue;
 		}
-		auto display_key = key;
-		if (StringUtil::StartsWith(display_key, "__")) {
-			display_key = StringUtil::Title(StringUtil::Replace(StringUtil::Replace(display_key, "__", ""), "_", " "));
-		}
+		auto display_key = StringUtil::StartsWith(key, "__")
+		                       ? StringUtil::Title(StringUtil::Replace(StringUtil::Replace(key, "__", ""), "_", " "))
+		                       : key;
 		if (entry.second.IsStructured()) {
 			structured.emplace_back(std::move(display_key), entry.second);
 			continue;
 		}
 		auto value = ValueText(entry.second, deterministic);
 		if (key == RenderTreeNode::CARDINALITY) {
-			stats.push_back("rows=" + value);
+			absl::StrAppend(&stats, stats.empty() ? "" : ", ", "rows=", value);
 		} else if (key == RenderTreeNode::ESTIMATED_CARDINALITY) {
-			stats.push_back("est=" + value);
+			absl::StrAppend(&stats, stats.empty() ? "" : ", ", "est=", value);
 		} else if (key == RenderTreeNode::TIMING) {
-			stats.push_back("time=" + (deterministic ? StringUtil::Format("%.6fs", 0.0) : value));
+			absl::StrAppend(&stats, stats.empty() ? "" : ", ", "time=",
+			                deterministic ? std::string_view {"0.000000s"} : value);
 		} else {
-			properties.push_back(display_key + ": " + CompactValue(value));
+			absl::StrAppend(&properties, properties.empty() ? "" : "; ", display_key, ": ", CompactValue(value));
 		}
 	}
 
 	ss << string(depth * 2, ' ') << node.name;
 	if (!stats.empty()) {
-		ss << " (" << StringUtil::Join(stats, ", ") << ")";
+		ss << " (" << stats << ")";
 	}
 	if (!properties.empty()) {
-		ss << " " << StringUtil::Join(properties, "; ");
+		ss << " " << properties;
 	}
 	ss << '\n';
 	for (auto &entry : structured) {

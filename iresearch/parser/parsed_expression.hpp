@@ -196,6 +196,13 @@ public:
 		is_named_parameter = v;
 	}
 
+	uint32_t MacroPlace() const {
+		return macro_place;
+	}
+	void SetMacroPlace(uint32_t place) {
+		macro_place = place;
+	}
+
 	//! Create a copy of this expression
 	virtual unique_ptr<ParsedExpression> Copy() const = 0;
 
@@ -217,6 +224,7 @@ public:
 protected:
 	hash_t NodeHash() const override;
 
+	uint32_t macro_place = 0;
 	//! Set only by the parser for `name := value` / `name => value` argument
 	//! syntax. Not serialized: the flag is consumed during binding (macro and
 	//! scalar-function argument classification) and irrelevant after.

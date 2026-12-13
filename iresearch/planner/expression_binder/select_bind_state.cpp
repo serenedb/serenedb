@@ -53,4 +53,25 @@ ProjectionIndex SelectBindState::GetFinalIndex(idx_t index) const {
 	return expanded_column_indices[index];
 }
 
+void SelectBindState::AddWindowKeyTarget(const ParsedExpression &expr) {
+	window_key_targets.push_back(expr.Copy());
+}
+
+void SelectBindState::MatchWindowKey(unique_ptr<ParsedExpression> &key) {
+	for (auto &expr : original_expressions) {
+		if (expr && expr->Equals(*key)) {
+			key = expr->Copy();
+			key->ClearAlias();
+			return;
+		}
+	}
+	for (auto &expr : window_key_targets) {
+		if (expr->Equals(*key)) {
+			key = expr->Copy();
+			return;
+		}
+	}
+	AddWindowKeyTarget(*key);
+}
+
 } // namespace duckdb

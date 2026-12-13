@@ -96,6 +96,12 @@ public:
 
 	//! Map from aggregate function to aggregate index (used to eliminate duplicate aggregates)
 	expression_map_t<ProjectionIndex> aggregate_map;
+	struct VolatileAggregate {
+		QueryLocation location;
+		uint32_t macro_place;
+		ProjectionIndex index;
+	};
+	vector<VolatileAggregate> volatile_aggregates;
 
 	//! Window index used by the LogicalWindow (only used if HasWindow is true)
 	TableIndex window_index;

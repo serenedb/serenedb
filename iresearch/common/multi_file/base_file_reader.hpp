@@ -125,6 +125,9 @@ public:
 	virtual AsyncResult Scan(ClientContext &context, GlobalTableFunctionState &global_state,
 	                         LocalTableFunctionState &local_state, DataChunk &chunk,
 	                         optional_ptr<const InterruptState> interrupt_state) = 0;
+	virtual idx_t LookupBatchSize() const {
+		return STANDARD_VECTOR_SIZE;
+	}
 	DUCKDB_API virtual void Lookup(ClientContext &context, GlobalTableFunctionState &global_state,
 	                               LocalTableFunctionState &local_state, std::span<const int64_t> rows,
 	                               std::span<idx_t> survivors, DataChunk &chunk);

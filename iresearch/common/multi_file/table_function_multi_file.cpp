@@ -408,6 +408,10 @@ AsyncResult TableFunctionFileReader::Scan(ClientContext &context, GlobalTableFun
 	return AsyncResult::FromChunk(chunk);
 }
 
+idx_t TableFunctionFileReader::LookupBatchSize() const {
+	return settings.lookup_batch_size ? settings.lookup_batch_size(*bind_data) : STANDARD_VECTOR_SIZE;
+}
+
 void TableFunctionFileReader::Lookup(ClientContext &context, GlobalTableFunctionState &,
                                      LocalTableFunctionState &lstate_p, std::span<const int64_t> rows,
                                      std::span<idx_t> survivors, DataChunk &chunk) {

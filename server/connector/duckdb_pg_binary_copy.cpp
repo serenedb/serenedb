@@ -46,6 +46,7 @@
 #include "connector/copy_from_batches.h"
 #include "connector/copy_to_file.h"
 #include "connector/duckdb_pg_text_copy.h"
+#include "formats/binary_copy_decoder.h"
 #include "pg/connection_context.h"
 #include "pg/copy_binary.h"
 #include "pg/serialize.h"
@@ -239,6 +240,10 @@ duckdb::TableFunctionSet ReadPgBinaryFunction() {
     [](duckdb::optional_ptr<const duckdb::FunctionData> bind_data) {
       return bind_data && bind_data->Cast<ReadPgBinaryBindData>().seekable;
     };
+  settings.lookup_batch_size = [](const duckdb::FunctionData& bind_data) {
+    return duckdb::idx_t{formats::BinaryCopyDecoder::WalkRows(
+      bind_data.Cast<ReadPgBinaryBindData>().types.size())};
+  };
   settings.row_storage = true;
   settings.row_id_names = {"file_index", "file_offset"};
   return duckdb::TableFunctionMultiFileWrapper::CreateFunctionSet(

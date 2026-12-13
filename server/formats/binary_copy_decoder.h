@@ -57,6 +57,8 @@ class BinaryCopyDecoder {
                     duckdb::PushedFilters* filters = nullptr,
                     size_t row_number = kNoColumn);
 
+  static size_t WalkRows(size_t columns) noexcept;
+
   void Start(const pg::CopyBatch& batch,
              std::span<const int64_t> row_starts = {});
   bool Active() const noexcept { return static_cast<bool>(_batch); }

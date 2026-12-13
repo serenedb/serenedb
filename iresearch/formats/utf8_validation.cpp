@@ -6,6 +6,8 @@
 #include "iresearch/common/exception/binder_exception.hpp"
 #include "iresearch/common/vector/string_vector.hpp"
 
+#include <simdutf.h>
+
 namespace duckdb {
 
 Utf8Validation ParseUtf8Validation(const string &value) {
@@ -36,6 +38,34 @@ bool Utf8TextValid(const char *data, idx_t size) {
 		}
 	}
 	return non_ascii == size || Utf8Proc::IsValid(data + non_ascii, size - non_ascii);
+}
+
+bool Utf8TextCopy(const char *data, idx_t size, char *out) {
+	bool has_nul = false;
+	bool non_ascii = false;
+	idx_t at = 0;
+	if (size >= CSV_BLOCK_BYTES) {
+		CsvVector nul;
+		CsvVector bytes;
+		do {
+			const CsvVector block(data + at);
+			memcpy(out + at, data + at, CSV_BLOCK_BYTES);
+			nul.MergeEqual(block, '\0');
+			bytes.Merge(block);
+			at += CSV_BLOCK_BYTES;
+		} while (size - at >= CSV_BLOCK_BYTES);
+		has_nul = nul.Any();
+		non_ascii = bytes.HasNonAscii();
+	}
+	if (at != size) {
+		const idx_t rest = size - at;
+		const uint64_t valid = BlockMask(rest);
+		const auto block = LoadBlock(data + at, rest);
+		memcpy(out + at, data + at, rest);
+		has_nul = has_nul || (block.Equal('\0') & valid) != 0;
+		non_ascii = non_ascii || (block.NonAscii() & valid) != 0;
+	}
+	return !has_nul && (!non_ascii || simdutf::validate_utf8(out, size));
 }
 
 const ByteSet &NonAsciiBytes() {

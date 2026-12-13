@@ -203,6 +203,17 @@ struct VarcharBin {
   }
 };
 
+struct ValidVarcharBin {
+  template<typename Sink>
+  static bool Decode(DeserializeContext&, std::string_view data, Sink& sink) {
+    if (!sink.ValidVarchar(data)) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+                      ERR_MSG(duckdb::CopyInvalidUtf8(data)));
+    }
+    return true;
+  }
+};
+
 constexpr char kJsonbVersion = 1;
 
 struct JsonText {
@@ -2472,7 +2483,7 @@ DeserializationFunction<Sink> GetDeserialization(
       if (type.IsJSONType()) {
         return SelectDecoder<ValidTextBin<JsonBin>, JsonText, Sink>(binary);
       }
-      return SelectDecoder<ValidTextBin<VarcharBin>, VarcharText, Sink>(binary);
+      return SelectDecoder<ValidVarcharBin, VarcharText, Sink>(binary);
     case BLOB:
       return SelectDecoder<BlobBin, BlobText, Sink>(binary);
     case DATE:

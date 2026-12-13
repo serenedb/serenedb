@@ -128,6 +128,15 @@ struct VectorSink {
     slot = duckdb::StringVector::AddStringOrBlob(vec, s.data(), s.size());
   }
 
+  bool ValidVarchar(std::string_view s) {
+    auto& slot = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(vec)[row];
+    slot = duckdb::StringVector::EmptyString(vec, s.size());
+    const bool valid =
+      duckdb::Utf8TextCopy(s.data(), s.size(), slot.GetDataWriteable());
+    slot.Finalize();
+    return valid;
+  }
+
   void Blob(duckdb::string_t v) {
     duckdb::FlatVector::GetDataMutable<duckdb::string_t>(vec)[row] =
       duckdb::StringVector::AddStringOrBlob(vec, v);
@@ -185,6 +194,17 @@ struct ValueSink {
   }
 
   void Varchar(std::string_view s) { out = duckdb::Value(s); }
+
+  bool ValidVarchar(std::string_view s) {
+    std::string text;
+    bool valid = false;
+    text.resize_and_overwrite(s.size(), [&](char* data, size_t size) {
+      valid = duckdb::Utf8TextCopy(s.data(), size, data);
+      return size;
+    });
+    out = duckdb::Value(std::move(text));
+    return valid;
+  }
 
   void Blob(duckdb::string_t v) {
     out = duckdb::Value::BLOB(duckdb::const_data_ptr_cast(v.GetData()),

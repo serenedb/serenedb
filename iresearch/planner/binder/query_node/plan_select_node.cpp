@@ -160,6 +160,56 @@ void RebindColumns(unique_ptr<Expression> &expr, const column_binding_map_t<Colu
 	                                                });
 }
 
+void CollectKeys(BoundResultModifier &modifier, vector<reference<unique_ptr<Expression>>> &keys) {
+	switch (modifier.type) {
+	case ResultModifierType::ORDER_MODIFIER:
+		for (auto &order : modifier.Cast<BoundOrderModifier>().orders) {
+			keys.push_back(order.expression);
+		}
+		break;
+	case ResultModifierType::DISTINCT_MODIFIER:
+		for (auto &target : modifier.Cast<BoundDistinctModifier>().target_distincts) {
+			keys.push_back(target);
+		}
+		break;
+	case ResultModifierType::LIMIT_MODIFIER: {
+		auto &limit = modifier.Cast<BoundLimitModifier>();
+		for (auto bound : {&limit.limit_val, &limit.offset_val}) {
+			if (bound->GetExpression()) {
+				keys.push_back(bound->GetExpression());
+			}
+		}
+		break;
+	}
+	}
+}
+
+bool SkipsRows(const BoundResultModifier &modifier) {
+	if (modifier.type != ResultModifierType::LIMIT_MODIFIER) {
+		return false;
+	}
+	auto &offset = modifier.Cast<BoundLimitModifier>().offset_val;
+	return offset.Type() != LimitNodeType::UNSET &&
+	       (offset.Type() != LimitNodeType::CONSTANT_VALUE || offset.GetConstantValue() != 0);
+}
+
+unique_ptr<LogicalOperator> SplitOffset(vector<unique_ptr<BoundResultModifier>> &modifiers) {
+	auto &limit = modifiers.back()->Cast<BoundLimitModifier>();
+	const bool counted = limit.limit_val.Type() == LimitNodeType::CONSTANT_VALUE &&
+	                     limit.offset_val.Type() == LimitNodeType::CONSTANT_VALUE;
+	const auto rows = counted ? MinValue(limit.limit_val.GetConstantValue() + limit.offset_val.GetConstantValue(),
+	                                     NumericCast<idx_t>(NumericLimits<int64_t>::Maximum()))
+	                          : 0;
+	auto offset = make_uniq<LogicalLimit>(std::move(limit.limit_val), std::move(limit.offset_val));
+	if (counted) {
+		limit.limit_val = BoundLimitNode::ConstantValue(NumericCast<int64_t>(rows));
+		limit.offset_val = BoundLimitNode();
+	} else {
+		modifiers.pop_back();
+	}
+	return offset;
+}
+
 } // namespace
 
 unique_ptr<LogicalOperator> Binder::PlanLateralAliases(BoundSelectNode &statement, unique_ptr<LogicalOperator> root) {
@@ -229,43 +279,20 @@ unique_ptr<LogicalOperator> Binder::PlanLateralAliases(BoundSelectNode &statemen
 bool Binder::PlanSortInput(BoundSelectNode &statement, LogicalProjection &projection,
                            unique_ptr<LogicalOperator> &root, unique_ptr<LogicalOperator> &offset) {
 	auto &select_list = projection.expressions;
+	auto &modifiers = statement.modifiers;
 	const auto splits = [](const unique_ptr<BoundResultModifier> &modifier) {
 		return modifier->type != ResultModifierType::DISTINCT_MODIFIER;
 	};
 	const auto is_volatile = [](const unique_ptr<Expression> &expr) {
 		return expr->IsVolatile();
 	};
-	if (absl::c_none_of(statement.modifiers, splits) || absl::c_none_of(select_list, is_volatile)) {
+	if (absl::c_none_of(modifiers, splits) || absl::c_none_of(select_list, is_volatile)) {
 		return false;
 	}
-	const auto skips = [](const BoundLimitNode &skipped) {
-		return skipped.Type() != LimitNodeType::UNSET &&
-		       (skipped.Type() != LimitNodeType::CONSTANT_VALUE || skipped.GetConstantValue() != 0);
-	};
+	const bool skipping = SkipsRows(*modifiers.back());
 	vector<reference<unique_ptr<Expression>>> keys;
-	optional_ptr<BoundLimitModifier> skipping;
-	for (auto &modifier : statement.modifiers) {
-		if (modifier->type == ResultModifierType::ORDER_MODIFIER) {
-			for (auto &order : modifier->Cast<BoundOrderModifier>().orders) {
-				keys.push_back(order.expression);
-			}
-		} else if (modifier->type == ResultModifierType::DISTINCT_MODIFIER) {
-			for (auto &target : modifier->Cast<BoundDistinctModifier>().target_distincts) {
-				keys.push_back(target);
-			}
-		} else {
-			D_ASSERT(modifier->type == ResultModifierType::LIMIT_MODIFIER);
-			auto &limit = modifier->Cast<BoundLimitModifier>();
-			if (&modifier == &statement.modifiers.back() && skips(limit.offset_val)) {
-				skipping = limit;
-				break;
-			}
-			for (auto bound : {&limit.limit_val, &limit.offset_val}) {
-				if (bound->GetExpression()) {
-					keys.push_back(bound->GetExpression());
-				}
-			}
-		}
+	for (idx_t i = 0; i + skipping < modifiers.size(); i++) {
+		CollectKeys(*modifiers[i], keys);
 	}
 	vector<bool> postpone(select_list.size());
 	for (idx_t i = 0; i < select_list.size(); i++) {
@@ -282,23 +309,21 @@ bool Binder::PlanSortInput(BoundSelectNode &statement, LogicalProjection &projec
 	}
 	const auto index = GenerateTableIndex();
 	vector<unique_ptr<Expression>> expressions;
-	column_binding_map_t<ColumnBinding> columns;
-	column_binding_map_t<ColumnBinding> inputs;
+	column_binding_map_t<ColumnBinding> lowered;
 	for (idx_t i = 0; i < select_list.size(); i++) {
 		if (postpone[i]) {
 			continue;
 		}
-		const ColumnBinding binding(index, ProjectionIndex(expressions.size()));
-		columns.emplace(ColumnBinding(statement.projection_index, ProjectionIndex(i)), binding);
 		auto &expr = select_list[i];
+		const ColumnBinding binding(index, ProjectionIndex(expressions.size()));
+		lowered.emplace(ColumnBinding(statement.projection_index, ProjectionIndex(i)), binding);
 		if (expr->GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF &&
 		    expr->Cast<BoundColumnRefExpression>().Depth() == 0) {
-			inputs.emplace(expr->Cast<BoundColumnRefExpression>().Binding(), binding);
+			lowered.emplace(expr->Cast<BoundColumnRefExpression>().Binding(), binding);
 		}
-		auto type = expr->GetReturnType();
-		auto alias = expr->GetAlias();
+		auto ref = make_uniq<BoundColumnRefExpression>(expr->GetAlias(), expr->GetReturnType(), binding);
 		expressions.push_back(std::move(expr));
-		expr = make_uniq<BoundColumnRefExpression>(std::move(alias), std::move(type), binding);
+		expr = std::move(ref);
 	}
 	for (idx_t i = 0; i < select_list.size(); i++) {
 		if (!postpone[i]) {
@@ -306,30 +331,17 @@ bool Binder::PlanSortInput(BoundSelectNode &statement, LogicalProjection &projec
 		}
 		for (auto &reference : CollectReferences(*select_list[i])) {
 			const ColumnBinding binding(index, ProjectionIndex(expressions.size()));
-			if (inputs.try_emplace(reference.binding, binding).second) {
+			if (lowered.try_emplace(reference.binding, binding).second) {
 				expressions.push_back(make_uniq<BoundColumnRefExpression>(reference.type, reference.binding));
 			}
 		}
-		RebindColumns(select_list[i], inputs);
+		RebindColumns(select_list[i], lowered);
 	}
 	for (auto &key : keys) {
-		RebindColumns(key.get(), columns);
+		RebindColumns(key.get(), lowered);
 	}
 	if (skipping) {
-		auto &limit = *skipping;
-		const bool counted = limit.limit_val.Type() == LimitNodeType::CONSTANT_VALUE &&
-		                     limit.offset_val.Type() == LimitNodeType::CONSTANT_VALUE;
-		const auto rows =
-		    counted ? MinValue(limit.limit_val.GetConstantValue() + limit.offset_val.GetConstantValue(),
-		                       NumericCast<idx_t>(NumericLimits<int64_t>::Maximum()))
-		            : 0;
-		offset = make_uniq<LogicalLimit>(std::move(limit.limit_val), std::move(limit.offset_val));
-		if (counted) {
-			limit.limit_val = BoundLimitNode::ConstantValue(NumericCast<int64_t>(rows));
-			limit.offset_val = BoundLimitNode();
-		} else {
-			statement.modifiers.pop_back();
-		}
+		offset = SplitOffset(modifiers);
 	}
 	if (!expressions.empty()) {
 		auto input = make_uniq<LogicalProjection>(index, std::move(expressions));

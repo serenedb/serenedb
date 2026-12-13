@@ -2952,7 +2952,7 @@ bool JSONReader::Recover(JSONTreeParser &parser, const char *data, idx_t len, bo
                          JSONParseError &error) {
 	parser.state->buffers.ThrowIfFailed(code);
 	if (!first) {
-		throw InternalException("JSON that parses does not read: %s", string(data, len));
+		throw InternalException("JSON that parses does not read: %s", std::string_view(data, len));
 	}
 	return parser.Parse(data, len, error) != nullptr;
 }
@@ -3357,8 +3357,18 @@ idx_t JSONStringWriter::CheckedStringLength(std::string_view value, JSONWriteFla
 
 static char *WriteEscapedContent(char *out, std::string_view value) {
 	return WriteEscaped(out, value, JSON_QUOTED_BYTES, [](char *cursor, char byte) {
-		simdjson::internal::escape_json_char(byte, cursor);
-		return cursor;
+		if (byte == '"' || byte == '\\') {
+			cursor[0] = '\\';
+			cursor[1] = byte;
+			return cursor + 2;
+		}
+		const char *escape = simdjson::internal::escape_tables<>::control[static_cast<uint8_t>(byte)];
+		if (escape[1] == 'u') {
+			memcpy(cursor, escape, 6);
+			return cursor + 6;
+		}
+		memcpy(cursor, escape, 2);
+		return cursor + 2;
 	});
 }
 
@@ -3571,11 +3581,11 @@ bool JSONValue::IsInteger() const {
 	return node && node->IsInteger();
 }
 
-string JSONValue::GetString() const {
+std::string_view JSONValue::GetString() const {
 	if (!node || (node->type != JSONValueType::STRING && node->type != JSONValueType::RAW)) {
-		return string();
+		return {};
 	}
-	return string(node->GetString());
+	return node->GetString();
 }
 
 bool JSONValue::GetBoolean() const {
@@ -3609,13 +3619,13 @@ void JSONValue::IterateArray(const std::function<void(JSONValue)> &callback) con
 	}
 }
 
-void JSONValue::IterateObject(const std::function<void(const string &, JSONValue)> &callback) const {
+void JSONValue::IterateObject(const std::function<void(std::string_view, JSONValue)> &callback) const {
 	if (!IsObject()) {
 		return;
 	}
 	auto member = node->First();
 	for (uint32_t i = 0; i < node->size; i++) {
-		callback(string(member->GetString()), JSONValue(member + 1));
+		callback(member->GetString(), JSONValue(member + 1));
 		member = (member + 1)->Next();
 	}
 }

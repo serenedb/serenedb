@@ -2461,7 +2461,7 @@ void ChunkSerializer::Write(message::Buffer& out, SerializationContext& context,
   auto& decoded = context.decoded;
   decoded.resize(columns);
   for (size_t column = 0; column < columns; ++column) {
-    duckdb::Vector::RecursiveToUnifiedFormat(chunk.data[column], chunk.size(),
+    duckdb::Vector::RecursiveToUnifiedFormat(chunk.data[column],
                                              decoded[column]);
   }
   context.decoded_begin = begin;

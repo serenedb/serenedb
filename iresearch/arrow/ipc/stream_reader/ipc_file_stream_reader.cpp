@@ -1,6 +1,7 @@
 #include "iresearch/arrow/ipc/stream_reader/ipc_file_stream_reader.hpp"
 
-#include <algorithm>
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 
 #include "absl/cleanup/cleanup.h"
 #include "iresearch/common/file_system.hpp"
@@ -30,7 +31,7 @@ constexpr idx_t kFooterReadBytes = 64 * 1024;
 constexpr idx_t kRemoteCoalesceGapBytes = 1024 * 1024;
 
 IOException UnexpectedToken(uint32_t token) {
-	return IOException("Expected continuation token (0xFFFFFFFF) but got " + std::to_string(token));
+	return IOException(absl::StrCat("Expected continuation token (0xFFFFFFFF) but got ", token));
 }
 
 //! Whether bytes end with the magic that closes every file, which a cut file lacks
@@ -404,7 +405,7 @@ bool IPCFileStreamReader::ProjectedRanges(const_data_ptr_t base, idx_t body_size
 		return false;
 	}
 
-	std::sort(ranges.begin(), ranges.end(), [](const BodyRange &a, const BodyRange &b) { return a.begin < b.begin; });
+	absl::c_sort(ranges, [](const BodyRange &a, const BodyRange &b) { return a.begin < b.begin; });
 	const auto gap = CoalesceGap();
 	for (const auto &range : ranges) {
 		if (!merged.empty() && range.begin <= merged.back().end + gap) {

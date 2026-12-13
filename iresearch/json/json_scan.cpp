@@ -11,6 +11,9 @@
 #include "iresearch/json/json_transform.hpp"
 #include "iresearch/common/multi_file/multi_file_list.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 JSONScanData::JSONScanData() {
@@ -146,11 +149,12 @@ bool JSONScan::ParseOption(ClientContext &context, const Identifier &key, const 
 		                                        {"array", JSONFormat::ARRAY}};
 		auto lookup = FORMAT_OPTIONS.find(arg);
 		if (lookup == FORMAT_OPTIONS.end()) {
-			vector<string> valid_options;
-			for (auto &pair : FORMAT_OPTIONS) {
-				valid_options.push_back(StringUtil::Format("'%s'", pair.first));
-			}
-			throw BinderException("format must be one of [%s], not '%s'", StringUtil::Join(valid_options, ", "), arg);
+			throw BinderException("format must be one of [%s], not '%s'",
+			                      absl::StrJoin(FORMAT_OPTIONS, ", ",
+			                                    [](string *out, const auto &pair) {
+				                                    absl::StrAppend(out, "'", pair.first, "'");
+			                                    }),
+			                      arg);
 		}
 		options.format = lookup->second;
 		options.format_specified = true;
@@ -249,8 +253,9 @@ bool JSONScan::ParseOption(ClientContext &context, const Identifier &key, const 
 	if (key == "records") {
 		// records is tri-state: 'auto', 'true' or 'false'. Accept a boolean for the latter two, since
 		// records = false reads more naturally than records = 'false'.
-		auto arg = value.type().id() == LogicalTypeId::BOOLEAN ? string(BooleanValue::Get(value) ? "true" : "false")
-		                                                       : StringValue::Get(value);
+		const std::string_view arg = value.type().id() == LogicalTypeId::BOOLEAN
+		                                 ? std::string_view {BooleanValue::Get(value) ? "true" : "false"}
+		                                 : StringValue::Get(value);
 		if (arg == "auto") {
 			options.record_type = JSONRecordType::AUTO_DETECT;
 		} else if (arg == "true") {

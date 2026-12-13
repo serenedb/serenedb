@@ -1,5 +1,7 @@
 #pragma once
 
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/parser/peg/matcher.hpp"
 #include "iresearch/common/string.hpp"
 
@@ -49,7 +51,7 @@ public:
 	}
 
 	string ToString() const override {
-		return "'" + keyword + "'";
+		return absl::StrCat("'", keyword, "'");
 	}
 
 	//! Custom matchers must not be filtered using ordinary literal semantics by default.

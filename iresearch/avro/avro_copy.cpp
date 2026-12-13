@@ -17,6 +17,7 @@
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/common/types/date.hpp"
 #include "iresearch/common/types/decimal.hpp"
+#include "iresearch/common/types/blob.hpp"
 #include "iresearch/common/types/timestamp.hpp"
 #include "iresearch/common/types/uuid.hpp"
 #include "iresearch/common/vector/list_vector.hpp"
@@ -24,7 +25,8 @@
 #include "iresearch/formats/copy_options.hpp"
 #include "iresearch/formats/copy_rows_writer.hpp"
 
-#include <algorithm>
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
@@ -278,7 +280,7 @@ private:
 	}
 
 	string GenerateSchemaName(const char *base) {
-		auto res = StringUtil::Format("%s%d", base, generated_name_id++);
+		auto res = absl::StrCat(base, generated_name_id++);
 		VerifyAvroName(res);
 		VerifyNamedSchemaUniqueness(res);
 		return res;
@@ -302,7 +304,8 @@ private:
 				result += '_';
 				result += c;
 			} else {
-				result += StringUtil::Format("_x%X", static_cast<unsigned int>(c));
+				const std::string_view hex = Blob::HEX_TABLE;
+				absl::StrAppend(&result, "_x", c >= 16 ? hex.substr(c >> 4, 1) : "", hex.substr(c & 15, 1));
 			}
 		}
 		auto entry = field_names.emplace(result, name);
@@ -330,7 +333,7 @@ private:
 		auto output_name = SanitizeFieldName(name, field_names);
 		auto schema_name = output_name;
 		if (type.id() == LogicalTypeId::STRUCT && HasId(field_id)) {
-			schema_name = StringUtil::Format("r%d", field_id->field_id);
+			schema_name = absl::StrCat("r", field_id->field_id);
 		}
 		auto result = CreateSchemaType(type, field_id, schema_name.c_str());
 		ApplyFieldId(result, field_id);
@@ -363,7 +366,7 @@ private:
 			auto element_field_id = GetChildFieldIdByName(field_id, "list");
 			AvroWriteSchema items;
 			if (list_child.id() == LogicalTypeId::STRUCT && HasId(element_field_id)) {
-				auto preset = StringUtil::Format("r%d", element_field_id->field_id);
+				auto preset = absl::StrCat("r", element_field_id->field_id);
 				items = CreateSchemaType(list_child, element_field_id, preset.c_str());
 			} else {
 				items = CreateSchemaType(list_child, element_field_id);
@@ -377,7 +380,7 @@ private:
 			D_ASSERT(list_child.id() == LogicalTypeId::STRUCT);
 			MapKeyValueIds key_value_ids;
 			if (GetMapKeyValueIds(field_id, key_value_ids)) {
-				auto preset = StringUtil::Format("k%d_v%d", key_value_ids.key_id, key_value_ids.value_id);
+				auto preset = absl::StrCat("k", key_value_ids.key_id, "_v", key_value_ids.value_id);
 				result.children.push_back(CreateSchemaType(list_child, field_id, preset.c_str()));
 			} else {
 				result.children.push_back(CreateSchemaType(list_child, field_id));
@@ -606,7 +609,7 @@ public:
 	}
 
 	bool Rejects(idx_t row) const {
-		return std::binary_search(rejected.begin(), rejected.end(), row);
+		return absl::c_binary_search(rejected, row);
 	}
 
 public:
@@ -907,7 +910,7 @@ private:
 
 	optional_idx RejectedItem(const list_entry_t &list) const {
 		auto &item_rows = items->rejected;
-		auto item = std::lower_bound(item_rows.begin(), item_rows.end(), list.offset);
+		auto item = absl::c_lower_bound(item_rows, list.offset);
 		if (item == item_rows.end() || *item >= list.offset + list.length) {
 			return optional_idx();
 		}

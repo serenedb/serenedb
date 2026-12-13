@@ -1,8 +1,6 @@
 #include "iresearch/function/cast/cast_function_set.hpp"
 #include "iresearch/function/cast/cast_statistics.hpp"
 
-#include "iresearch/main/settings.hpp"
-
 #include "iresearch/common/array.hpp"
 #include "iresearch/common/bitset.hpp"
 #include "iresearch/common/pair.hpp"
@@ -32,10 +30,6 @@ BindCastFunction::BindCastFunction(bind_cast_function_t function_p, unique_ptr<B
 CastFunctionSet::CastFunctionSet()
     : default_bind_function(DefaultCasts::GetDefaultCastFunction), combine_rules(DefaultCombineTypesRules()),
       map_info(nullptr) {
-}
-
-CastFunctionSet::CastFunctionSet(DBConfig &config_p) : CastFunctionSet() {
-	this->config = &config_p;
 }
 
 CastFunctionSet &CastFunctionSet::Get(ClientContext &context) {
@@ -326,8 +320,7 @@ bool CastFunctionSet::CanOverrideDefaultCast(const LogicalType &source, const Lo
 	return probe.registered_cast_found;
 }
 
-int64_t CastFunctionSet::ImplicitCastCost(optional_ptr<ClientContext> context, const LogicalType &source,
-                                          const LogicalType &target) {
+int64_t CastFunctionSet::ImplicitCastCost(const LogicalType &source, const LogicalType &target) {
 	if (registration_probe && registration_probe->HasRegisteredCast(source, target)) {
 		registered_cast_found = true;
 	}
@@ -339,30 +332,16 @@ int64_t CastFunctionSet::ImplicitCastCost(optional_ptr<ClientContext> context, c
 		}
 	}
 	// if not, fallback to the default implicit cast rules
-	auto score = CastRules::ImplicitCast(source, target);
-	if (score < 0 && source.id() != LogicalTypeId::BLOB && target.id() == LogicalTypeId::VARCHAR) {
-		bool old_implicit_casting = false;
-		if (context) {
-			old_implicit_casting = Settings::Get<OldImplicitCastingSetting>(*context);
-		} else if (config) {
-			old_implicit_casting = Settings::Get<OldImplicitCastingSetting>(*config);
-		}
-		if (old_implicit_casting) {
-			// very high cost to avoid choosing this cast if any other option is available
-			// (it should be more costly than casting to TEMPLATE if that is available)
-			score = 10000000000;
-		}
-	}
-	return score;
+	return CastRules::ImplicitCast(source, target);
 }
 
 int64_t CastFunctionSet::ImplicitCastCost(ClientContext &context, const LogicalType &source,
                                           const LogicalType &target) {
-	return CastFunctionSet::Get(context).ImplicitCastCost(&context, source, target);
+	return CastFunctionSet::Get(context).ImplicitCastCost(source, target);
 }
 
 int64_t CastFunctionSet::ImplicitCastCost(DatabaseInstance &db, const LogicalType &source, const LogicalType &target) {
-	return CastFunctionSet::Get(db).ImplicitCastCost(nullptr, source, target);
+	return CastFunctionSet::Get(db).ImplicitCastCost(source, target);
 }
 
 static BoundCastInfo MapCastFunction(BindCastInput &input, const LogicalType &source, const LogicalType &target) {

@@ -1,8 +1,10 @@
 #pragma once
 
-#include <cctype>
-#include <algorithm>
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+
 #include <string>
+#include <string_view>
 
 #include "iresearch/database_connector/pool/pool_exception.hpp"
 #include "iresearch/common/exception.hpp"
@@ -13,15 +15,12 @@ namespace pool {
 enum class AcquireMode { FORCE, WAIT, TRY };
 
 struct AcquireModeHelpers {
-	static AcquireMode FromString(const std::string &mode_str) {
-		std::string ms(mode_str.data(), mode_str.length());
-		std::transform(ms.begin(), ms.end(), ms.begin(),
-		               [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-		if (ms == "force") {
+	static AcquireMode FromString(std::string_view mode_str) {
+		if (absl::EqualsIgnoreCase(mode_str, "force")) {
 			return AcquireMode::FORCE;
-		} else if (ms == "wait") {
+		} else if (absl::EqualsIgnoreCase(mode_str, "wait")) {
 			return AcquireMode::WAIT;
-		} else if (ms == "try") {
+		} else if (absl::EqualsIgnoreCase(mode_str, "try")) {
 			return AcquireMode::TRY;
 		} else {
 			throw duckdb::InvalidInputException("Invalid acquire mode '%s': expected 'force', 'wait' or 'try'",
@@ -29,7 +28,7 @@ struct AcquireModeHelpers {
 		}
 	}
 
-	static std::string ToString(AcquireMode mode) {
+	static std::string_view ToString(AcquireMode mode) {
 		switch (mode) {
 		case AcquireMode::FORCE:
 			return "force";
@@ -38,7 +37,7 @@ struct AcquireModeHelpers {
 		case AcquireMode::TRY:
 			return "try";
 		default:
-			throw PoolException("Invalid unsupported acquire mode: d" + std::to_string(static_cast<int>(mode)));
+			throw PoolException(absl::StrCat("Invalid unsupported acquire mode: ", static_cast<int>(mode)));
 		}
 	}
 };

@@ -101,7 +101,7 @@ Only a superuser may change an option at the `GLOBAL` scope, whether written exp
 
 ## Custom parameters
 
-A name of two or more simple identifiers separated by dots, such as `app.tenant` or `request.jwt.claims`, that no configuration option has is a custom parameter. Applications use custom parameters to pass context, such as the current tenant or request, to the SQL they run. Any role may set one with `SET`, `SET LOCAL` or `set_config()` and read it with `SHOW` or `current_setting()`; the value is text, and every session has its own:
+A name of two or more simple identifiers separated by dots, such as `app.tenant` or `request.path`, that no configuration option has is a custom parameter. Applications use custom parameters to pass context, such as the current tenant or request, to the SQL they run. Any role may set one with `SET`, `SET LOCAL` or `set_config()` and read it with `SHOW` or `current_setting()`; the value is text, and every session has its own:
 
 <SqlLogicTest id="sql/statements/set/index/example_013" />
 

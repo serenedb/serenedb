@@ -10,7 +10,6 @@
 #include "iresearch/catalog/permissions.hpp"
 #include "iresearch/catalog/privileges.hpp"
 #include "iresearch/common/extension_type_info.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/database_manager.hpp"
 #include "iresearch/main/settings.hpp"
@@ -24,6 +23,7 @@
 #include "iresearch/planner/table_binding.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
@@ -180,7 +180,7 @@ void Binder::UseFunctionSearchPath(const vector<string> &config, const Catalog &
 		}
 	}
 	if (!config.empty()) {
-		paths = CatalogSearchEntry::ParseList(string(Settings::ConfigValue(config.front())));
+		paths = CatalogSearchEntry::ParseList(Settings::ConfigValue(config.front()));
 		for (auto &path : paths) {
 			if (path.GetCatalog().empty()) {
 				path.SetCatalog(database);
@@ -348,7 +348,7 @@ void Binder::RefuseSystemTablespace(const CatalogEntry &entry) {
 		throw NotImplementedException(
 		    unordered_map<string, string> {
 		        {"detail", "A system tablespace cannot be renamed, given to another owner or granted on."}},
-		    StringUtil::Format("tablespace \"%s\" is a system tablespace", entry.name.GetIdentifierName()));
+		    absl::StrCat("tablespace \"", entry.name.GetIdentifierName(), "\" is a system tablespace"));
 	}
 }
 

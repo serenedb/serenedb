@@ -15,15 +15,4 @@ string ConstantExpression::ToString() const {
 	return literal.ToString();
 }
 
-Value ConstantExpression::GetValueForSerialization() const {
-	return literal.ToValue();
-}
-
-unique_ptr<ParsedExpression> ConstantExpression::DeserializeConstant(const Value &value, Literal literal) {
-	if (literal.kind != LiteralKind::INVALID) {
-		return make_uniq<ConstantExpression>(std::move(literal));
-	}
-	return FromValue(value);
-}
-
 } // namespace duckdb

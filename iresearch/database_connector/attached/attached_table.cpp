@@ -20,7 +20,7 @@ bool AttachedTable::operator!() const noexcept {
 	return !static_cast<bool>(*this);
 }
 
-AttachedTable AttachedTable::Lookup(duckdb::ClientContext &ctx, const std::string &catalog_type,
+AttachedTable AttachedTable::Lookup(duckdb::ClientContext &ctx, std::string_view catalog_type,
                                     const duckdb::QualifiedName &name) {
 	AttachedCatalog attached_catalog = AttachedCatalog::Lookup(ctx, catalog_type, name.Catalog());
 	if (!attached_catalog) {

@@ -16,6 +16,8 @@
 #include "iresearch/parser/parsed_data/create_pragma_function_info.hpp"
 #include "iresearch/parser/tableref/table_function_ref.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 using JSONPathType = JSONCommon::JSONPathType;
@@ -31,18 +33,19 @@ JSONPathType JSONReadFunctionData::CheckPath(const Value &path_val, string &path
 	JSONPathType path_type = JSONPathType::REGULAR;
 	// Copy over string to the bind data
 	if (len != 0) {
+		const auto text = path_str.AsView();
 		switch (GetJSONPathForm(ptr, len, path_val.type().IsIntegral())) {
 		case JSONPathForm::INDEX:
-			path = "$[" + string(ptr, len) + "]";
+			path = absl::StrCat("$[", text, "]");
 			break;
 		case JSONPathForm::POINTER_KEY:
-			path = "/" + string(ptr, len);
+			path = absl::StrCat("/", text);
 			break;
 		case JSONPathForm::QUOTED_KEY:
-			path = "$.\"" + string(ptr, len) + "\"";
+			path = absl::StrCat("$.\"", text, "\"");
 			break;
 		default:
-			path = string(ptr, len);
+			path = text;
 			break;
 		}
 		len = path.length();
@@ -387,8 +390,8 @@ static optional<list_entry_t> CastArrayLiteralToJSONList(const string_t &input, 
 	idx_t end = current_size;
 	string error_message;
 	if (!VectorStringToList::SplitStringList(input, elements, end, child, parameters)) {
-		error_message = StringUtil::Format("Type VARCHAR with value '%s' can't be cast to the destination type %s",
-		                                   input.GetString(), result.GetType().ToString());
+		error_message = absl::StrCat("Type VARCHAR with value '", input.AsView(),
+		                             "' can't be cast to the destination type ", result.GetType().ToString());
 	}
 	for (idx_t i = current_size; error_message.empty() && i < end; i++) {
 		JSONParseError error;
@@ -429,10 +432,11 @@ static bool CastVarcharToJSONList(Vector &source, Vector &result, idx_t count, C
 					    HandleCastError::AssignError(
 					        JSONCommon::FormatParseError(input.GetData(), input.GetSize(), error), parameters);
 				    } else {
-					    auto truncated_input =
-					        input.GetSize() > 50 ? string(input.GetData(), 47) + "..." : input.GetString();
+					    const bool truncated = input.GetSize() > 50;
 					    HandleCastError::AssignError(
-					        StringUtil::Format("Cannot cast to list of JSON. Input \"%s\"", truncated_input),
+					        absl::StrCat("Cannot cast to list of JSON. Input \"",
+					                     input.AsView().substr(0, truncated ? 47 : input.GetSize()),
+					                     truncated ? "...\"" : "\""),
 					        parameters);
 				    }
 				    success = false;

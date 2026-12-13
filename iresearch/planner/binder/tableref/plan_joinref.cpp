@@ -112,7 +112,7 @@ static bool CanEliminate(ClientContext &context, JoinType type, unique_ptr<Expre
 }
 
 //! Only use conditions that are valid for the join ref type
-static bool IsJoinTypeCondition(const JoinRefType ref_type, const Expression &expr) {
+static bool IsJoinTypeCondition(const JoinType type, const JoinRefType ref_type, const Expression &expr) {
 	switch (ref_type) {
 	case JoinRefType::ASOF:
 		switch (expr.GetExpressionType()) {
@@ -127,7 +127,17 @@ static bool IsJoinTypeCondition(const JoinRefType ref_type, const Expression &ex
 			return false;
 		}
 	default:
-		return !expr.IsVolatile();
+		switch (type) {
+		case JoinType::INNER:
+		case JoinType::LEFT:
+		case JoinType::RIGHT:
+		case JoinType::OUTER:
+		case JoinType::SEMI:
+		case JoinType::ANTI:
+			return !expr.IsVolatile();
+		default:
+			return true;
+		}
 	}
 }
 
@@ -205,7 +215,7 @@ void LogicalComparisonJoin::ExtractJoinConditions(ClientContext &context, JoinTy
 		}
 		if (side == JoinSide::BOTH || type == JoinType::MARK || type == JoinType::RIGHT_SEMI ||
 		    type == JoinType::RIGHT_ANTI) {
-			if (IsComparisonExpression(*expr) && IsJoinTypeCondition(ref_type, *expr) &&
+			if (IsComparisonExpression(*expr) && IsJoinTypeCondition(type, ref_type, *expr) &&
 			    CreateJoinCondition(*expr, left_bindings, right_bindings, conditions)) {
 				continue;
 			}

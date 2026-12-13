@@ -53,13 +53,22 @@ INSERT INTO test VALUES (13, 22)
 statement error More than one row returned by a subquery used as an expression
 SELECT (SELECT a * 42 FROM test)
 
+onlyif duckdb
 statement ok
 SET scalar_subquery_error_on_multiple_rows=false
 
+onlyif duckdb
 query
 SELECT (SELECT a * 42 FROM test)
 ----
 462
+
+skipif duckdb
+query error
+SELECT (SELECT a * 42 FROM test)
+----
+db error: ERROR: More than one row returned by a subquery used as an expression - scalar subqueries can only return a single row.
+
 
 statement ok
 CREATE TABLE t1(a INTEGER, b INTEGER, c INTEGER, d INTEGER, e INTEGER)
@@ -85,12 +94,20 @@ SELECT a, (SELECT CASE WHEN test.a=11 THEN 22 ELSE NULL END) FROM test ORDER BY 
 12	NULL
 13	NULL
 
+onlyif duckdb
 query
 SELECT a, (SELECT CASE WHEN test.a=11 THEN b ELSE NULL END FROM test tsub) FROM test ORDER BY a
 ----
 11	22
 12	NULL
 13	NULL
+
+skipif duckdb
+query error
+SELECT a, (SELECT CASE WHEN test.a=11 THEN b ELSE NULL END FROM test tsub) FROM test ORDER BY a
+----
+db error: ERROR: More than one row returned by a subquery used as an expression - scalar subqueries can only return a single row.
+
 
 query
 SELECT a, (SELECT CASE WHEN test.a=11 THEN b ELSE NULL END FROM test tsub LIMIT 1) FROM test ORDER BY a

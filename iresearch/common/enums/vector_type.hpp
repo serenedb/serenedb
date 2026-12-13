@@ -20,6 +20,6 @@ enum class VectorType : uint8_t {
 	SHREDDED_VECTOR    // Shredded variant vector
 };
 
-string VectorTypeToString(VectorType type);
+std::string_view VectorTypeToString(VectorType type);
 
 } // namespace duckdb

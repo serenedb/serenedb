@@ -136,17 +136,13 @@ duckdb::idx_t FullScanner::Filter(uint64_t start_row, duckdb::idx_t count,
   _sel.Initialize(_sel_data);
   if (live != nullptr) {
     std::memcpy(_sel.data(), live->data(), survivors * sizeof(duckdb::sel_t));
-  } else {
-    for (duckdb::idx_t i = 0; i < count; ++i) {
-      _sel.set_index(i, i);
-    }
   }
   survivors = _filters.FilterWindow(start_row, count, _sel, survivors, &output);
   if (survivors == 0) {
     return 0;
   }
   _filters.FinishOutputs(start_row, count, _sel, survivors, output);
-  _selection = &_sel;
+  _selection = survivors == count ? nullptr : &_sel;
   return survivors;
 }
 

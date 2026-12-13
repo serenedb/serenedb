@@ -21,6 +21,10 @@
 #include "iresearch/common/number_text.hpp"
 #include "fmt/format.h"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_format.h>
+#include <type_traits>
+
 namespace duckdb {
 
 //! NumericHelper is a static class that holds helper functions for integers/doubles
@@ -74,7 +78,11 @@ public:
 
 	template <class T>
 	static std::string ToString(T value) {
-		return std::to_string(value);
+		if constexpr (std::is_floating_point_v<T>) {
+			return absl::StrFormat("%f", value);
+		} else {
+			return absl::StrCat(value);
+		}
 	}
 };
 

@@ -27,8 +27,8 @@ public:
 	optional_ptr<CatalogEntry> CreateType(PostgresTransaction &transaction, CreateTypeInfo &info);
 
 	static string GetInitializeEnumsQuery(PostgresVersion version, const vector<string> &schemas,
-	                                      const string &type_name = string());
-	static string GetInitializeCompositesQuery(const vector<string> &schemas, const string &type_name = string());
+	                                      std::string_view type_name = {});
+	static string GetInitializeCompositesQuery(const vector<string> &schemas, std::string_view type_name = {});
 
 	optional_ptr<CatalogEntry> ReloadEntry(PostgresTransaction &transaction, const string &type_name) override;
 

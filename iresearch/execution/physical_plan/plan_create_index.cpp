@@ -5,6 +5,8 @@
 #include "iresearch/planner/operator/logical_create_index.hpp"
 #include "iresearch/execution/operator/scan/physical_dummy_scan.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalCreateIndex &op) {
@@ -38,7 +40,7 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalCreateIndex &op) {
 	// If we get here and the index type is not valid index type, we throw an exception.
 	const auto index_type = context.db->config.GetIndexTypes().FindByName(op.info->index_type);
 	if (!index_type) {
-		throw BinderException("Unknown index type: " + op.info->index_type);
+		throw BinderException(absl::StrCat("Unknown index type: ", op.info->index_type));
 	}
 
 	// Add a dependency for the entire table on which we create the index.

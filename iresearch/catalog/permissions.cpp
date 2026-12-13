@@ -21,6 +21,9 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+#include <absl/strings/substitute.h>
 
 namespace duckdb {
 
@@ -550,7 +553,7 @@ static constexpr StatementRequirement STATEMENT_RULES[] = {
     {},
     {},
     {},
-    {.message = "permission denied to create tablespace \"%s\"",
+    {.message = "permission denied to create tablespace \"$0\"",
      .named = true,
      .hint = "Must be superuser to create a tablespace."},
     {.option = RoleOption::CreateDb, .message = "permission denied to create database"},
@@ -576,7 +579,7 @@ static constexpr StatementRequirement STATEMENT_RULES[] = {
     {.option = RoleOption::CreateRole,
      .message = "permission denied to drop role",
      .detail = "Only roles with the CREATEROLE attribute and the ADMIN option on the target roles may drop roles."},
-    {.message = "permission denied to set session authorization \"%s\"", .named = true},
+    {.message = "permission denied to set session authorization \"$0\"", .named = true},
 };
 
 static_assert(std::size(STATEMENT_RULES) == static_cast<idx_t>(StatementRule::SetSessionAuthorization) + 1);
@@ -596,7 +599,7 @@ void PrivilegeCheck::Throw(optional_ptr<const StatementNaming> naming) const {
 	if (denial == Denial::Statement) {
 		auto &statement = STATEMENT_RULES[static_cast<idx_t>(rule)];
 		const auto message = statement.named
-		                         ? StringUtil::Format(statement.message, naming->name.back().GetIdentifierName())
+		                         ? absl::Substitute(statement.message, naming->name.back().GetIdentifierName())
 		                         : string(statement.message);
 		if (statement.detail) {
 			throw PermissionException::WithDetail(statement.detail, message);
@@ -608,11 +611,9 @@ void PrivilegeCheck::Throw(optional_ptr<const StatementNaming> naming) const {
 	}
 	const auto named = [&]() {
 		if (!naming) {
-			return StringUtil::Format("%s %s", ObjectNounOf(object->type), object->name.GetIdentifierName());
+			return absl::StrCat(ObjectNounOf(object->type), " ", object->name.GetIdentifierName());
 		}
-		return StringUtil::Format(
-		    "%s %s", naming->noun,
-		    StringUtil::Join(naming->name, ".", [](const Identifier &part) { return part.GetIdentifierName(); }));
+		return absl::StrCat(naming->noun, " ", absl::StrJoin(naming->name, ".", IdentifierNameFormatter()));
 	};
 	switch (denial) {
 	case Denial::Privilege:
@@ -628,10 +629,9 @@ void PrivilegeCheck::Throw(optional_ptr<const StatementNaming> naming) const {
 		throw PermissionException::WithDetail("The current user must have the CREATEROLE attribute.",
 		                                      "permission denied");
 	case Denial::NoAdminOption:
-		throw PermissionException::WithDetail(
-		    StringUtil::Format("The current user must have the ADMIN option on role \"%s\".",
-		                       object->name.GetIdentifierName()),
-		    "permission denied");
+		throw PermissionException::WithDetail(absl::StrCat("The current user must have the ADMIN option on role \"",
+		                                                   object->name.GetIdentifierName(), "\"."),
+		                                      "permission denied");
 	case Denial::NoTemporaryTables:
 		throw PermissionException("permission denied to create temporary tables in database \"%s\"",
 		                          object->name.GetIdentifierName());

@@ -15,6 +15,7 @@
 
 #include <absl/strings/str_cat.h>
 
+#include <cstdio>
 #include <vector>
 #include <stdexcept>
 #include <exception>
@@ -35,7 +36,7 @@ inline void AssertRestrictFunction(const void *left_start, const void *left_end,
 	// assert that the two pointers do not overlap
 #ifdef DEBUG
 	if (!(left_end <= right_start || right_end <= left_start)) {
-		printf("ASSERT RESTRICT FAILED: %s:%d\n", fname, linenr);
+		std::fputs(absl::StrCat("ASSERT RESTRICT FAILED: ", fname, ":", linenr, "\n").c_str(), stdout);
 		D_ASSERT(0);
 	}
 #endif
@@ -103,7 +104,7 @@ public:
 	                     std::string_view message);
 
 public:
-	DUCKDB_API static string ExceptionTypeToString(ExceptionType type);
+	DUCKDB_API static std::string_view ExceptionTypeToString(ExceptionType type);
 	DUCKDB_API static ExceptionType StringToExceptionType(std::string_view type);
 
 	template <typename... ARGS>

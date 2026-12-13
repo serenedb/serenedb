@@ -1,0 +1,153 @@
+# DOCS_TEST: documents
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE documents (
+    id INTEGER PRIMARY KEY,
+    title TEXT,
+    body TEXT
+);
+
+statement ok
+INSERT INTO documents VALUES
+    (1, 'Espresso machine', E'Fill the tank with fresh water before you switch the machine on. The pump needs 30 seconds to build up pressure. The light turns green when the water is hot.\n\nClean the steam wand after every drink. Dried milk blocks the nozzle. Soak a blocked nozzle in hot water for ten minutes.\n\nDescale the machine every three months. The orange light reminds you after 200 cups. Hard water leaves scale sooner.'),
+    (2, 'Coffee grinder', E'Store the beans in the closed hopper for a week at most. Old beans lose their taste.\n\nTurn the ring to the left for a finer grind. Water runs through fine grounds more slowly, so the coffee gets stronger.\n\nBrush the burrs once a week. Oil from the beans makes old grounds stick to them.');
+
+# DOCS_TEST: paragraphs
+
+# DOCS_TEST_BODY
+
+query
+SELECT d.id AS document_id, c.position, c.body
+FROM documents AS d
+CROSS JOIN unnest(split_text(d.body, break := 'paragraph')) WITH ORDINALITY AS c(body, position)
+ORDER BY document_id, position;
+----
+document_id	position	body
+1	1	Fill the tank with fresh water before you switch the machine on. The pump needs 30 seconds to build up pressure. The light turns green when the water is hot.
+1	2	Clean the steam wand after every drink. Dried milk blocks the nozzle. Soak a blocked nozzle in hot water for ten minutes.
+1	3	Descale the machine every three months. The orange light reminds you after 200 cups. Hard water leaves scale sooner.
+2	1	Store the beans in the closed hopper for a week at most. Old beans lose their taste.
+2	2	Turn the ring to the left for a finer grind. Water runs through fine grounds more slowly, so the coffee gets stronger.
+2	3	Brush the burrs once a week. Oil from the beans makes old grounds stick to them.
+
+# DOCS_TEST: sliding_windows
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE FUNCTION sliding_windows(parts TEXT[], size INTEGER, overlap INTEGER)
+RETURNS TEXT[] LANGUAGE SQL AS $$
+    SELECT [
+        array_to_string(parts[i : i + size - 1], ' ')
+        FOR i IN range(1, len(parts) + 1, size - overlap)
+        IF i = 1 OR i + overlap <= len(parts)
+    ]
+$$;
+
+# DOCS_TEST: sentences
+
+# DOCS_TEST_BODY
+
+query
+SELECT c.position, c.body
+FROM documents AS d
+CROSS JOIN unnest(
+    sliding_windows(split_text(d.body, break := 'sentence'), 3, 1)
+) WITH ORDINALITY AS c(body, position)
+WHERE d.id = 1
+ORDER BY position;
+----
+position	body
+1	Fill the tank with fresh water before you switch the machine on. The pump needs 30 seconds to build up pressure. The light turns green when the water is hot.
+2	The light turns green when the water is hot. Clean the steam wand after every drink. Dried milk blocks the nozzle.
+3	Dried milk blocks the nozzle. Soak a blocked nozzle in hot water for ten minutes. Descale the machine every three months.
+4	Descale the machine every three months. The orange light reminds you after 200 cups. Hard water leaves scale sooner.
+
+# Every length from 0 to 8, without an overlap and with one or two shared parts
+query
+SELECT n,
+       sliding_windows(parts, 3, 0) AS none,
+       sliding_windows(parts, 3, 1) AS one,
+       sliding_windows(parts, 4, 2) AS two
+FROM (
+    SELECT n, list_transform(range(1, n + 1), lambda i: i::TEXT) AS parts
+    FROM range(0, 9) AS t(n)
+) AS lists
+ORDER BY n;
+----
+n	none	one	two
+0	{}	{}	{}
+1	{1}	{1}	{1}
+2	{"1 2"}	{"1 2"}	{"1 2"}
+3	{"1 2 3"}	{"1 2 3"}	{"1 2 3"}
+4	{"1 2 3",4}	{"1 2 3","3 4"}	{"1 2 3 4"}
+5	{"1 2 3","4 5"}	{"1 2 3","3 4 5"}	{"1 2 3 4","3 4 5"}
+6	{"1 2 3","4 5 6"}	{"1 2 3","3 4 5","5 6"}	{"1 2 3 4","3 4 5 6"}
+7	{"1 2 3","4 5 6",7}	{"1 2 3","3 4 5","5 6 7"}	{"1 2 3 4","3 4 5 6","5 6 7"}
+8	{"1 2 3","4 5 6","7 8"}	{"1 2 3","3 4 5","5 6 7","7 8"}	{"1 2 3 4","3 4 5 6","5 6 7 8"}
+
+# The other splits of the page's table
+query
+SELECT sliding_windows(string_split('one two three four five six seven', ' '), 4, 1) AS words,
+       sliding_windows(split_text(E'a\nb\nc\n\nd\ne', break := 'line'), 3, 1) AS lines,
+       string_split_regex(E'Intro\n## Setup\nInstall it.\n## Use\nRun it.', '\n## ') AS sections;
+----
+words	lines	sections
+{"one two three four","four five six seven"}	{"a b c","c d e"}	{Intro,"Setup\nInstall it.","Use\nRun it."}
+
+# DOCS_TEST: long_paragraphs
+
+# DOCS_TEST_BODY
+
+query
+SELECT d.id AS document_id, p.position, c.part, c.body
+FROM documents AS d
+CROSS JOIN unnest(split_text(d.body, break := 'paragraph')) WITH ORDINALITY AS p(body, position)
+CROSS JOIN unnest(
+    CASE
+        WHEN len(string_split(p.body, ' ')) > 190
+        THEN sliding_windows(split_text(p.body, break := 'sentence'), 5, 1)
+        ELSE [p.body]
+    END
+) WITH ORDINALITY AS c(body, part)
+ORDER BY document_id, position, part;
+----
+document_id	position	part	body
+1	1	1	Fill the tank with fresh water before you switch the machine on. The pump needs 30 seconds to build up pressure. The light turns green when the water is hot.
+1	2	1	Clean the steam wand after every drink. Dried milk blocks the nozzle. Soak a blocked nozzle in hot water for ten minutes.
+1	3	1	Descale the machine every three months. The orange light reminds you after 200 cups. Hard water leaves scale sooner.
+2	1	1	Store the beans in the closed hopper for a week at most. Old beans lose their taste.
+2	2	1	Turn the ring to the left for a finer grind. Water runs through fine grounds more slowly, so the coffee gets stronger.
+2	3	1	Brush the burrs once a week. Oil from the beans makes old grounds stick to them.
+
+# 39 sentences of 5 words make a paragraph of 195 words, 38 one of 190
+query
+SELECT n, count(*) AS parts, max(len(string_split(c.body, ' '))) AS longest
+FROM (
+    SELECT n, rtrim(repeat('Every sentence has five words. ', n)) AS body
+    FROM (VALUES (38), (39)) AS v(n)
+) AS p
+CROSS JOIN unnest(
+    CASE
+        WHEN len(string_split(p.body, ' ')) > 190
+        THEN sliding_windows(split_text(p.body, break := 'sentence'), 5, 1)
+        ELSE [p.body]
+    END
+) AS c(body)
+GROUP BY n
+ORDER BY n;
+----
+n	parts	longest
+38	1	190
+39	10	25
+
+# An empty document has no chunk
+query
+SELECT count(*) AS chunks
+FROM (VALUES (''), (NULL)) AS d(body)
+CROSS JOIN unnest(sliding_windows(split_text(d.body, break := 'sentence'), 3, 1)) AS c(body);
+----
+chunks
+0

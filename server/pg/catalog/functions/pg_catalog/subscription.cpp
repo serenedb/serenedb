@@ -268,7 +268,7 @@ void OriginStatusScan(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
     WriteLsn(local, 0);
   }
   state.next += count;
-  output.SetCardinality(count);
+  output.SetCardinalityUnsafe(count);
 }
 
 }  // namespace

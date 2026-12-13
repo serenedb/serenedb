@@ -182,12 +182,6 @@ void Binder::BuildUnionByNameInfo(BoundSetOperationNode &result) {
 				}
 			}
 		}
-		// compute the final type for each column
-		if (!CanContainNulls()) {
-			if (ExpressionBinder::ContainsNullType(result_type)) {
-				result_type = ExpressionBinder::ExchangeNullType(result_type);
-			}
-		}
 		result.types.push_back(result_type);
 	}
 
@@ -374,7 +368,6 @@ BoundStatement Binder::BindNode(SetOperationNode &statement) {
 	}
 	for (auto &child : statement.children) {
 		auto child_binder = Binder::CreateBinder(context, this);
-		child_binder->SetCanContainNulls(true);
 		auto child_node = child_binder->BindNode(*child);
 		MoveCorrelatedExpressions(*child_binder);
 		result.bound_children.push_back(std::move(child_node));
@@ -401,11 +394,6 @@ BoundStatement Binder::BindNode(SetOperationNode &statement) {
 			for (idx_t child_idx = 1; child_idx < result.bound_children.size(); ++child_idx) {
 				auto &child_types = result.bound_children[child_idx].types;
 				result_type = LogicalType::ForceMaxLogicalType(context, result_type, child_types[i]);
-			}
-			if (!CanContainNulls()) {
-				if (ExpressionBinder::ContainsNullType(result_type)) {
-					result_type = ExpressionBinder::ExchangeNullType(result_type);
-				}
 			}
 			result.types.push_back(result_type);
 		}

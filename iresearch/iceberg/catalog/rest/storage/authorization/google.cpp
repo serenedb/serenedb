@@ -12,6 +12,7 @@
 #include <openssl/pem.h>
 
 #include <absl/strings/escaping.h>
+#include <absl/strings/str_cat.h>
 
 #include <chrono>
 #include <memory>
@@ -145,12 +146,12 @@ MintedToken FetchToken(ClientContext &context, RequestType request_type, const s
 MintedToken MintServiceAccountToken(ClientContext &context, const Config &config) {
 	auto now =
 	    std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
-	auto signing_input = absl::WebSafeBase64Escape(JwtHeader(config)) + "." +
-	                     absl::WebSafeBase64Escape(JwtClaims(config, static_cast<int64_t>(now)));
-	auto jwt = signing_input + "." + absl::WebSafeBase64Escape(SignRs256(config.private_key, signing_input));
+	auto signing_input = absl::StrCat(absl::WebSafeBase64Escape(JwtHeader(config)), ".",
+	                                  absl::WebSafeBase64Escape(JwtClaims(config, static_cast<int64_t>(now))));
 
 	//! grant_type is pre-encoded and the assertion is base64url, so the body needs no further form-encoding
-	auto post_data = JWT_BEARER_GRANT_BODY + jwt;
+	auto post_data = absl::StrCat(JWT_BEARER_GRANT_BODY, signing_input, ".",
+	                              absl::WebSafeBase64Escape(SignRs256(config.private_key, signing_input)));
 	HTTPHeaders headers(*context.db);
 	headers.Insert("Content-Type", "application/x-www-form-urlencoded");
 
@@ -213,7 +214,7 @@ Config ConfigFromSecret(const KeyValueSecret &secret) {
 			if (host.empty()) {
 				host = METADATA_DEFAULT_HOST;
 			}
-			config.token_uri = StringUtil::Format("http://%s%s", host, METADATA_TOKEN_PATH);
+			config.token_uri = absl::StrCat("http://", host, METADATA_TOKEN_PATH);
 		}
 	} else {
 		config.mode = Mode::SERVICE_ACCOUNT;

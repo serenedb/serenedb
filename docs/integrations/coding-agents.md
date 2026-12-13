@@ -46,7 +46,7 @@ Cursor and other clients that support MCP over Streamable HTTP take the same URL
 | `read_section` | `url` from `search_docs` | The page that holds the section, with its subsections and examples |
 | `docs_health` | | The state of the search backend and the size of its index |
 
-The published docs describe the latest release. For the docs of the version you run, use the MCP endpoint of your own server.
+The published docs can be ahead of the version you run. For the docs of your version, use the MCP endpoint of your own server.
 
 ## MCP endpoint of a SereneDB server
 
@@ -64,7 +64,7 @@ claude mcp add --transport http serenedb http://127.0.0.1:8080/mcp \
   --header "Authorization: Basic $(printf 'postgres:' | base64)"
 ```
 
-Its `check_sql` tool plans a statement with `EXPLAIN` without running it, so the agent sees the error a statement would raise, or whether an index serves it. [Documentation for AI agents over MCP](../sql/functions/docs.md#documentation-for-ai-agents-over-mcp) lists every tool and the endpoint's limits.
+Its `check_sql` tool plans a statement with `EXPLAIN` without running it, so the agent sees the error a statement would raise, or whether an index serves it. [Documentation for AI agents over MCP](../reference/sql/functions/docs.md#documentation-for-ai-agents-over-mcp) lists every tool and the endpoint's limits.
 
 ## SereneDB agent skills
 
@@ -91,4 +91,4 @@ npx skills add serenedb/agent-skills
 serenedb shell -c ".docs <question>"
 ```
 
-[Browsing the documentation](../clients/serened-shell.md#browsing-the-documentation) describes `.docs`, and [sdb_docs](../sql/functions/docs.md) the SQL functions behind it.
+[Browsing the documentation](../reference/cli/serenedb-shell.md#browsing-the-documentation) describes `.docs`, and [sdb_docs](../reference/sql/functions/docs.md) the SQL functions behind it.

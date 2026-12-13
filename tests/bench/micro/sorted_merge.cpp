@@ -433,7 +433,7 @@ class OtelInput final : public duckdb::PresortedMergeInput {
         _input.ts.data() + begin, count,
         duckdb::FlatVector::GetDataMutable<int64_t>(keys.data[column]));
       duckdb::FlatVector::SetSize(keys.data[column], count);
-      keys.SetCardinality(count);
+      keys.SetCardinalityUnsafe(count);
     }
 
    private:

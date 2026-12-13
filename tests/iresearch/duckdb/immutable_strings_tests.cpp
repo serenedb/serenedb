@@ -301,7 +301,7 @@ TEST(immutable_strings_test, flattened_dictionary_keeps_certificate) {
   Mark(certified);
   duckdb::Vector source(certified, sel, kRows);
   const auto expected = Snapshot(source, kRows);
-  source.Flatten(kRows);
+  source.Flatten();
   ASSERT_EQ(source.GetVectorType(), duckdb::VectorType::FLAT_VECTOR);
   duckdb::Vector target(duckdb::LogicalType::VARCHAR, kRows);
   duckdb::ImmutableStrings::Copy(source, target, kRows, 0, 0);
@@ -311,7 +311,7 @@ TEST(immutable_strings_test, flattened_dictionary_keeps_certificate) {
   duckdb::Vector plain(duckdb::LogicalType::VARCHAR, kDict);
   Fill(plain, kDict);
   duckdb::Vector unmarked(plain, sel, kRows);
-  unmarked.Flatten(kRows);
+  unmarked.Flatten();
   duckdb::Vector deep(duckdb::LogicalType::VARCHAR, kRows);
   duckdb::ImmutableStrings::Copy(unmarked, deep, kRows, 0, 0);
   EXPECT_EQ(Snapshot(deep, kRows), Snapshot(unmarked, kRows));

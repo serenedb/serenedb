@@ -69,7 +69,7 @@ class ValuesInput final : public duckdb::PresortedMergeInput {
         }
         duckdb::FlatVector::SetSize(keys.data[c], count);
       }
-      keys.SetCardinality(count);
+      keys.SetCardinalityUnsafe(count);
       _input._rows_read += count;
     }
 
@@ -164,14 +164,14 @@ void RowsInScan(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
       continue;
     }
     for (idx_t k = 0; k != keys; ++k) {
-      output.SetValue(k, count, rows[state.row][k]);
+      output.data[k].SetValue(count, rows[state.row][k]);
     }
-    output.SetValue(keys, count, duckdb::Value::UBIGINT(state.input));
-    output.SetValue(keys + 1, count, duckdb::Value::UBIGINT(state.row));
+    output.data[keys].SetValue(count, duckdb::Value::UBIGINT(state.input));
+    output.data[keys + 1].SetValue(count, duckdb::Value::UBIGINT(state.row));
     ++state.row;
     ++count;
   }
-  output.SetCardinality(count);
+  output.SetCardinalityUnsafe(count);
 }
 
 class PresortedMergeTest : public ::testing::Test {

@@ -373,6 +373,44 @@ statement ok
 RESET SESSION default_collation;
 
 statement ok
+CREATE TABLE srt_text (k TEXT, v INTEGER) SORTED BY (k) WITH (compaction_interval = 0);
+
+statement ok
+SET SESSION default_collation = 'nocase';
+
+statement ok
+ALTER TABLE srt_text ADD COLUMN w INTEGER;
+
+statement ok
+ALTER TABLE srt_text RENAME COLUMN k TO k2;
+
+statement ok
+RESET SESSION default_collation;
+
+query
+SELECT split_part(sql, ' WITH', 1) AS definition FROM sdb_tables() WHERE database_name = current_database() AND table_name = 'srt_text';
+----
+definition
+CREATE TABLE public.srt_text(k2 VARCHAR, v INTEGER, w INTEGER) SORTED BY (k2 ASC NULLS LAST)
+
+statement ok
+INSERT INTO srt_text VALUES ('b', 1, 1), ('B', 2, 2), ('a', 3, 3);
+
+statement ok
+VACUUM (FLUSH_TABLE) srt_text;
+
+query
+SELECT k2 FROM srt_text ORDER BY rowid;
+----
+k2
+B
+a
+b
+
+statement ok
+DROP TABLE srt_text;
+
+statement ok
 CREATE TABLE srt_bytes (k TEXT COLLATE "C") SORTED BY (k) WITH (compaction_interval = 0);
 
 statement ok

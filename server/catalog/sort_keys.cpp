@@ -27,6 +27,7 @@
 #include <iresearch/parser/expression/columnref_expression.hpp>
 #include <iresearch/planner/expression/bound_reference_expression.hpp>
 #include <iresearch/planner/expression_binder.hpp>
+#include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 
@@ -66,7 +67,8 @@ std::vector<SortKey> ResolveSortKeys(
     if (duckdb::ExpressionBinder::PushCollation(context, probe,
                                                 column.Type())) {
       if (column.Type().id() == duckdb::LogicalTypeId::VARCHAR) {
-        auto collation = duckdb::StringType::GetCollation(column.Type());
+        std::string collation{
+          duckdb::StringType::GetCollation(column.Type())};
         if (collation.empty()) {
           collation =
             duckdb::Settings::Get<duckdb::DefaultCollationSetting>(context);
@@ -85,6 +87,22 @@ std::vector<SortKey> ResolveSortKeys(
     keys.emplace_back(column.Logical(), direction,
                       config.ResolveNullOrder(context, direction,
                                               order.null_order));
+  }
+  return keys;
+}
+
+std::vector<SortKey> StoredSortKeys(
+  const duckdb::ColumnList& columns,
+  std::span<const duckdb::OrderByNode> orders) {
+  std::vector<SortKey> keys;
+  keys.reserve(orders.size());
+  for (const auto& order : orders) {
+    SDB_ASSERT(order.type != duckdb::OrderType::ORDER_DEFAULT &&
+               order.null_order != duckdb::OrderByNullType::ORDER_DEFAULT);
+    const auto& name =
+      order.expression->Cast<duckdb::ColumnRefExpression>().GetColumnName();
+    keys.emplace_back(columns.GetColumn(name).Logical(), order.type,
+                      order.null_order);
   }
   return keys;
 }

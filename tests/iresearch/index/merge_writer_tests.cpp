@@ -2274,7 +2274,7 @@ TEST_P(MergeWriterTestCase, MergeTrainsTextDictionaryFromTheWholeColumn) {
       std::min<uint64_t>(col->RowCount() - row, STANDARD_VECTOR_SIZE);
     duckdb::Vector out{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
     col->Scan(state, out, take);
-    out.Flatten(take);
+    out.Flatten();
     const auto* data = duckdb::FlatVector::GetData<duckdb::string_t>(out);
     for (uint64_t k = 0; k < take; ++k) {
       ASSERT_EQ(data[k].GetString(), value(row + k)) << "row " << row + k;

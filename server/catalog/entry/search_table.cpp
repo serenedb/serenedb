@@ -434,8 +434,11 @@ SearchTableEntry::SearchTableEntry(
   }
   BindOptions(*transaction.context, base.options, base.oid == 0);
   _options = ResolveOptions(base.options);
-  _sort_keys = ResolveSortKeys(*transaction.context, _columns, base.sort_keys);
   const bool fresh = !_storage;
+  _sort_keys =
+    fresh && base.oid == 0
+      ? ResolveSortKeys(*transaction.context, _columns, base.sort_keys)
+      : StoredSortKeys(_columns, base.sort_keys);
   if (fresh) {
     auto& serene = catalog.Cast<SereneDBCatalog>();
     _storage = std::make_shared<search::Store>(

@@ -256,7 +256,7 @@ class EngineMergeExecutorTest : public ::testing::Test {
       auto& values = scratch.Reset();
       column->Scan(state, values, take);
       duckdb::UnifiedVectorFormat format;
-      values.ToUnifiedFormat(take, format);
+      values.ToUnifiedFormat(format);
       const auto* data = duckdb::UnifiedVectorFormat::GetData<int64_t>(format);
       for (duckdb::idx_t i = 0; i < take; ++i) {
         out.push_back(data[format.sel->get_index(i)]);

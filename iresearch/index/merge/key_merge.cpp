@@ -118,7 +118,7 @@ class SegmentKeyReader final : public duckdb::PresortedMergeReader {
       }
       out.Reference(padded);
     }
-    keys.SetCardinality(count);
+    keys.SetCardinalityUnsafe(count);
   }
 
  private:

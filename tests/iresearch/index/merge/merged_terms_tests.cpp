@@ -145,7 +145,7 @@ TEST_F(TermMergeTest, AFinishedIterationHoldsNoTermBuffers) {
   const auto& meta = inputs.front()->Field(kTextField)->meta();
   const auto widest = static_cast<int64_t>(irs::ReorderedPostings::BufferBytes(
     2 * kDocs, 2 * kDocs, meta.index_features));
-  const irs::MergeProgress progress;
+  const irs::MergeProgress progress = [] { return true; };
   const auto iterate = [&](irs::CompoundTermIterator<irs::ReorderedPostings>& terms) {
     irs::doc_id_t docs[irs::doc_limits::kBlockSize];
     uint32_t freqs[irs::doc_limits::kBlockSize];

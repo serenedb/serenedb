@@ -2540,7 +2540,7 @@ TEST_F(ColCodecsTest, MergeReadsCacheInTheMergesOwnCache) {
       const auto take = std::min<uint64_t>(kRows - pos, STANDARD_VECTOR_SIZE);
       duckdb::Vector out{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
       col->Scan(state, out, take);
-      out.Flatten(take);
+      out.Flatten();
       for (duckdb::idx_t k = 0; k < take; ++k) {
         ExpectRow(out, k, pos + k, value);
       }
@@ -5911,7 +5911,7 @@ TEST_F(ColCodecsTest, StreamingScanMatchesBlockScan) {
               framed += frame.GetAllocationSize();
             });
             if (!streams) {
-              out.Flatten(take);
+              out.Flatten();
             }
           }
         }
@@ -5919,7 +5919,7 @@ TEST_F(ColCodecsTest, StreamingScanMatchesBlockScan) {
           const uint64_t pos = uint64_t{b} * STANDARD_VECTOR_SIZE;
           const auto take =
             std::min<uint64_t>(data.rows - pos, STANDARD_VECTOR_SIZE);
-          batches[b]->Flatten(take);
+          batches[b]->Flatten();
           for (duckdb::idx_t k = 0; k < take; ++k) {
             ExpectRow(*batches[b], k, pos + k, value);
           }
@@ -5944,7 +5944,7 @@ TEST_F(ColCodecsTest, StreamingScanMatchesBlockScan) {
           duckdb::Vector out{duckdb::LogicalType::VARCHAR,
                              STANDARD_VECTOR_SIZE};
           col->Scan(state, out, take);
-          out.Flatten(take);
+          out.Flatten();
           for (duckdb::idx_t k = 0; k < take; ++k) {
             ExpectRow(out, k, pos + k, value);
           }

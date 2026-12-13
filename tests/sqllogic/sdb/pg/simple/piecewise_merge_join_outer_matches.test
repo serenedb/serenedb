@@ -1,0 +1,29 @@
+show-column-names false
+
+statement ok
+SET threads = 8
+
+statement ok
+CREATE TABLE pwmj_outer_probe AS SELECT x AS id FROM generate_series(0, 99999) AS t(x)
+
+statement ok
+CREATE TABLE pwmj_outer_build AS SELECT x AS id FROM generate_series(300000, 300003) AS t(x) UNION ALL SELECT -1
+
+query II
+SELECT count(*), count(p.id) FROM pwmj_outer_probe p RIGHT JOIN pwmj_outer_build b ON p.id < b.id
+----
+400001	400000
+
+query II
+SELECT b.id, count(p.id) FROM pwmj_outer_probe p RIGHT JOIN pwmj_outer_build b ON p.id < b.id GROUP BY b.id ORDER BY b.id
+----
+-1	0
+300000	100000
+300001	100000
+300002	100000
+300003	100000
+
+query III
+SELECT count(*), count(p.id), count(b.id) FROM pwmj_outer_probe p FULL JOIN pwmj_outer_build b ON p.id < b.id
+----
+400001	400000	400001

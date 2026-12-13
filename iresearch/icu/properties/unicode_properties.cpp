@@ -2,10 +2,16 @@
 
 #include "iresearch/icu/properties/property_data.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/charconv.h>
+#include <absl/strings/strip.h>
+#include <fast_float/fast_float.h>
+
 #include <algorithm>
-#include <cstdlib>
+#include <cstdint>
 #include <cstring>
 #include <string>
+#include <system_error>
 
 namespace duckdb {
 namespace text {
@@ -247,22 +253,36 @@ std::string MungeName(std::string_view name, bool &fits) {
 }
 
 bool ParseNumber(std::string_view text, double &value) {
-	std::string copy(text);
-	char *end;
-	value = std::strtod(copy.c_str(), &end);
-	return *end == '\0';
+	if (text.empty()) {
+		value = 0;
+		return true;
+	}
+	auto number = absl::StripLeadingAsciiWhitespace(text);
+	if (absl::ConsumePrefix(&number, "+") && number.starts_with('-')) {
+		return false;
+	}
+	const char *const end = number.data() + number.size();
+	const auto parsed = absl::from_chars(number.data(), end, value);
+	return (parsed.ec == std::errc {} || parsed.ec == std::errc::result_out_of_range) && parsed.ptr == end;
 }
 
-void ParseVersion(const std::string &text, uint8_t version[4]) {
-	const char *position = text.c_str();
+void ParseVersion(std::string_view text, uint8_t version[4]) {
+	constexpr fast_float::parse_options kStrtoulSyntax {fast_float::chars_format::allow_leading_plus |
+	                                                    fast_float::chars_format::skip_white_space};
+	const char *position = text.data();
+	const char *const end = text.data() + text.size();
 	uint32_t part = 0;
 	for (;;) {
-		char *end;
-		version[part] = static_cast<uint8_t>(std::strtoul(position, &end, 10));
-		if (end == position || ++part == 4 || *end != '.') {
+		uint64_t number = 0;
+		const auto parsed = fast_float::from_chars_advanced(position, end, number, kStrtoulSyntax);
+		if (parsed.ec == std::errc::invalid_argument) {
 			break;
 		}
-		position = end + 1;
+		version[part] = parsed.ec == std::errc::result_out_of_range ? UINT8_MAX : static_cast<uint8_t>(number);
+		if (++part == 4 || parsed.ptr == end || *parsed.ptr != '.') {
+			break;
+		}
+		position = parsed.ptr + 1;
 	}
 	while (part < 4) {
 		version[part++] = 0;

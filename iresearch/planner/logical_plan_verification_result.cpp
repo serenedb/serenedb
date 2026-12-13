@@ -5,6 +5,8 @@
 #include "iresearch/common/serializer/memory_stream.hpp"
 #include "iresearch/common/unordered_set.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 bool LogicalPlanVerificationPathComponent::operator==(const LogicalPlanVerificationPathComponent &other) const {
@@ -372,7 +374,6 @@ static bool IsStableFactType(const LogicalType &type) {
 	switch (type.id()) {
 	case LogicalTypeId::TYPE:
 	case LogicalTypeId::POINTER:
-	case LogicalTypeId::LEGACY_AGGREGATE_STATE:
 	case LogicalTypeId::LAMBDA:
 		return false;
 	default:
@@ -410,7 +411,7 @@ static bool FactEquals(const pair<string, Value> &left, const pair<string, Value
 }
 
 void LogicalPlanVerificationIssue::Normalize() {
-	std::sort(facts.begin(), facts.end(), FactLess);
+	absl::c_sort(facts, FactLess);
 }
 
 bool LogicalPlanVerificationIssue::IsValid() const {

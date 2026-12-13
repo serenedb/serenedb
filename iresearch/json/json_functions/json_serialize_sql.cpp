@@ -8,6 +8,10 @@
 #include "iresearch/json/json_functions.hpp"
 #include "iresearch/json/json_serializer.hpp"
 #include "iresearch/parser/parsed_expression_iterator.hpp"
+#include "iresearch/common/sql_identifier.hpp"
+
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 
 namespace duckdb {
 
@@ -72,7 +76,8 @@ static unique_ptr<FunctionData> JsonSerializeBind(BindScalarFunctionInput &input
 			}
 			skip_if_default = BooleanValue::Get(input.GetConstant(i));
 		} else {
-			throw BinderException(StringUtil::Format("json_serialize_sql: Unknown argument %s", alias));
+			throw BinderException(
+			    absl::StrCat("json_serialize_sql: Unknown argument ", SQLQuotedIdentifier::ToString(alias)));
 		}
 	}
 	return make_uniq<JsonSerializeBindData>(skip_if_null, skip_if_empty, skip_if_default, format);
@@ -91,7 +96,7 @@ static void JsonSerializeFunction(DataChunk &args, ExpressionState &state, Vecto
 		return JSONCommon::WriteTo(result, input.GetSize(), writer, [&]() {
 			try {
 				Parser parser(state.GetContext());
-				parser.ParseQuery(input.GetString());
+				parser.ParseQuery(input.AsView());
 
 				writer.StartObject();
 				writer.Key("error");
@@ -163,8 +168,7 @@ static vector<unique_ptr<SelectStatement>> DeserializeSelectStatement(string_t i
 		auto err_type = root.Get("error_type");
 		auto err_msg = root.Get("error_message");
 		if (err_type && err_msg && err_type->type == JSONValueType::STRING && err_msg->type == JSONValueType::STRING) {
-			throw ParserException("Error parsing json: %s: %s", string(err_type->GetString()),
-			                      string(err_msg->GetString()));
+			throw ParserException("Error parsing json: %s: %s", err_type->GetString(), err_msg->GetString());
 		}
 		throw ParserException(
 		    "Error parsing json, expected error property to contain 'error_type' and 'error_message'");
@@ -208,15 +212,7 @@ static void JsonDeserializeFunction(DataChunk &args, ExpressionState &state, Vec
 	UnaryExecutor::Execute<string_t, string_t>(inputs, result, [&](string_t input) {
 		auto stmts = DeserializeSelectStatement(input, local_state.parser);
 		// Combine all statements into a single semicolon separated string
-		string str;
-		for (idx_t i = 0; i < stmts.size(); i++) {
-			if (i > 0) {
-				str += "; ";
-			}
-			str += stmts[i]->ToString();
-		}
-
-		return heap.AddString(str);
+		return heap.AddString(absl::StrJoin(stmts, "; ", ToStringFormatter()));
 	});
 }
 

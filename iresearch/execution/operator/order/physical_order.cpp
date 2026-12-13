@@ -2,6 +2,9 @@
 
 #include "iresearch/common/sorting/sort.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 PhysicalOrder::PhysicalOrder(PhysicalPlan &physical_plan, ClientContext &context,
@@ -142,15 +145,9 @@ ProgressData PhysicalOrder::GetProgress(ClientContext &context, GlobalSourceStat
 
 InsertionOrderPreservingMap<string> PhysicalOrder::ParamsToString() const {
 	InsertionOrderPreservingMap<string> result;
-	string orders_info;
-	for (idx_t i = 0; i < orders.size(); i++) {
-		if (i > 0) {
-			orders_info += "\n";
-		}
-		orders_info += orders[i].expression->ToString() + " ";
-		orders_info += orders[i].type == OrderType::DESCENDING ? "DESC" : "ASC";
-	}
-	result["__order_by__"] = orders_info;
+	result["__order_by__"] = absl::StrJoin(orders, "\n", [](string *out, const BoundOrderByNode &order) {
+		absl::StrAppend(out, order.expression->ToString(), " ", order.type == OrderType::DESCENDING ? "DESC" : "ASC");
+	});
 	SetEstimatedCardinality(result, estimated_cardinality);
 	return result;
 }

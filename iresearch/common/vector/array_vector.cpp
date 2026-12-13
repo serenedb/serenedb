@@ -238,10 +238,6 @@ Vector &ArrayVector::GetChildMutable(Vector &vector) {
 	return GetEntryInternal<Vector>(vector);
 }
 
-Vector &ArrayVector::GetEntry(Vector &vector) {
-	return GetChildMutable(vector);
-}
-
 idx_t ArrayVector::GetTotalSize(const Vector &vector) {
 	D_ASSERT(vector.GetType().id() == LogicalTypeId::ARRAY);
 	if (vector.GetVectorType() == VectorType::DICTIONARY_VECTOR) {

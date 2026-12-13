@@ -1,8 +1,10 @@
 #include "iresearch/parser/parsed_data/pragma_info.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 
-#include "iresearch/parser/keyword_helper.hpp"
+#include "iresearch/common/sql_identifier.hpp"
 
 namespace duckdb {
 
@@ -19,25 +21,18 @@ unique_ptr<PragmaInfo> PragmaInfo::Copy() const {
 }
 
 string PragmaInfo::ToString() const {
-	string result = "";
-	result += "PRAGMA";
-	// FIXME: Can pragma's live in different catalog/schemas ?
-	result += " " + SQLIdentifier(name);
-	if (!parameters.empty() || !named_parameters.empty()) {
-		vector<string> stringified;
-		for (auto &param : parameters) {
-			stringified.push_back(param->ToString());
-		}
-		vector<string> named;
-		for (auto &entry : named_parameters) {
-			named.push_back(SQLIdentifier::ToString(entry.first) + " = " + entry.second->ToString());
-		}
-		absl::c_sort(named);
-		stringified.insert(stringified.end(), named.begin(), named.end());
-		result += "(" + StringUtil::Join(stringified, ", ") + ")";
+	vector<string> named;
+	named.reserve(named_parameters.size());
+	for (auto &entry : named_parameters) {
+		named.push_back(absl::StrCat(SQLIdentifier::ToString(entry.first), " = ", entry.second->ToString()));
 	}
-	result += ";";
-	return result;
+	absl::c_sort(named);
+	auto positional = absl::StrJoin(parameters, ", ", ToStringFormatter());
+	const bool has_parameters = !parameters.empty() || !named.empty();
+	// FIXME: Can pragma's live in different catalog/schemas ?
+	return absl::StrCat("PRAGMA ", SQLIdentifier::ToString(name), has_parameters ? "(" : "", positional,
+	                    !parameters.empty() && !named.empty() ? ", " : "", absl::StrJoin(named, ", "),
+	                    has_parameters ? ")" : "", ";");
 }
 
 } // namespace duckdb

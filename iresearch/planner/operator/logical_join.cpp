@@ -4,6 +4,8 @@
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/main/config.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 LogicalJoin::LogicalJoin(JoinType join_type, LogicalOperatorType logical_type)
@@ -56,7 +58,7 @@ vector<TableIndex> LogicalJoin::GetTableIndex() const {
 string LogicalJoin::GetName() const {
 #ifdef DEBUG
 	if (DBConfigOptions::debug_print_bindings && join_type == JoinType::MARK) {
-		return LogicalOperator::GetName() + StringUtil::Format(" #%llu", mark_index.index);
+		return absl::StrCat(LogicalOperator::GetName(), " #", mark_index.index);
 	}
 #endif
 	return LogicalOperator::GetName();

@@ -1,6 +1,7 @@
 #include "iresearch/common/stack_depth.hpp"
 
 #include "iresearch/common/exception.hpp"
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/common/query_location.hpp"
 
 #include <algorithm>
@@ -11,6 +12,7 @@ namespace duckdb {
 namespace {
 
 constexpr idx_t SAFETY_MARGIN = 512 * 1024;
+constexpr idx_t SMALL_STACK = 1024 * 1024;
 
 struct ThreadStack {
 	uintptr_t low = 0;
@@ -52,5 +54,23 @@ void StackDepth::Throw() {
 	throw Exception(Exception::InitializeExtraInfo("STATEMENT_TOO_COMPLEX", QueryLocation()),
 	                ExceptionType::OBJECT_SIZE, "stack depth limit exceeded");
 }
+
+#ifdef SDB_FAULT_INJECTION
+bool StackDepth::SmallStack() {
+	SDB_IF_FAILURE("small_stack") {
+		return true;
+	}
+	return false;
+}
+
+uintptr_t StackDepth::SmallStackLimit() {
+	static thread_local uintptr_t small_limit = UNREAD;
+	if (small_limit == UNREAD) {
+		auto stack = CurrentThreadStack();
+		small_limit = stack.size <= SMALL_STACK ? 0 : stack.low + stack.size - SMALL_STACK;
+	}
+	return small_limit;
+}
+#endif
 
 } // namespace duckdb

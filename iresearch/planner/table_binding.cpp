@@ -14,6 +14,9 @@
 #include "iresearch/parser/parsed_expression_iterator.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 
+#include "iresearch/common/sql_identifier.hpp"
+
+#include <absl/strings/str_cat.h>
 #include <algorithm>
 
 namespace duckdb {
@@ -49,7 +52,7 @@ void Binding::Initialize() {
 	display_names = names;
 	for (auto i : repeated) {
 		for (idx_t n = 1;; n++) {
-			Identifier key(display_names[i] + ":" + std::to_string(n));
+			Identifier key(absl::StrCat(display_names[i].GetIdentifierName(), ":", n));
 			if (name_map.emplace(key, i).second) {
 				names[i] = std::move(key);
 				break;
@@ -148,7 +151,8 @@ void Binding::SetBoundColumnAlias(ColumnRefExpression &colref) {
 
 ErrorData Binding::ColumnNotFoundError(const Identifier &column_name) const {
 	return ErrorData(ExceptionType::BINDER,
-	                 StringUtil::Format("Values list %s does not have a column named %s", GetAlias(), column_name));
+	                 absl::StrCat("Values list ", SQLQuotedIdentifier::ToString(GetAlias()),
+	                              " does not have a column named ", SQLQuotedIdentifier::ToString(column_name)));
 }
 
 BindResult Binding::Bind(ColumnRefExpression &colref, idx_t depth) {
@@ -375,13 +379,15 @@ optional_ptr<StandardEntry> TableBinding::GetStandardEntry() {
 ErrorData TableBinding::ColumnNotFoundError(const Identifier &column_name) const {
 	auto candidate_message = StringUtil::CandidatesErrorMessage(IdentifiersToStrings(names),
 	                                                            column_name.GetIdentifierName(), "Candidate bindings");
-	return ErrorData(ExceptionType::BINDER, StringUtil::Format("Table %s does not have a column named %s%s",
-	                                                           alias.GetAlias(), column_name, candidate_message));
+	return ErrorData(ExceptionType::BINDER,
+	                 absl::StrCat("Table ", SQLQuotedIdentifier::ToString(alias.GetAlias()),
+	                              " does not have a column named ", SQLQuotedIdentifier::ToString(column_name),
+	                              candidate_message));
 }
 
 DummyBinding::DummyBinding(vector<LogicalType> types, vector<Identifier> names, string dummy_name)
-    : Binding(BindingType::DUMMY, BindingAlias(Identifier(DummyBinding::DUMMY_NAME + dummy_name)), std::move(types),
-              std::move(names), TableIndex()),
+    : Binding(BindingType::DUMMY, BindingAlias(Identifier(absl::StrCat(DummyBinding::DUMMY_NAME, dummy_name))),
+              std::move(types), std::move(names), TableIndex()),
       dummy_name(std::move(dummy_name)) {
 }
 

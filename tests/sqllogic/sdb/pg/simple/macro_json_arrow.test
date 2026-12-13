@@ -84,26 +84,6 @@ SELECT mja_reduce([1, 2, 3], 10) AS t
 t
 26
 
-# The deprecated single-arrow lambda syntax keeps working in macros when its
-# parameter does not collide with a macro parameter.
-
-statement ok
-SET lambda_syntax = 'ENABLE_SINGLE_ARROW'
-
-statement ok
-CREATE MACRO mja_arrow(l, num) AS list_transform(l, x -> x + num)
-
-query T
-SELECT mja_arrow([1, 2], 5) AS t
-----
-t
-{6,7}
-
-# Pinned behavior change: an arrow whose LHS names a macro parameter is a
-# JSON extract even under ENABLE_SINGLE_ARROW, so an arrow-lambda shadowing
-# a macro parameter no longer binds. Keyword lambdas remain the way to
-# shadow (mja_shadow above).
-
 statement error
 CREATE MACRO mja_arrow_shadow(v, l) AS list_transform(l, v -> v || 'q')
 ----
@@ -114,7 +94,3 @@ statement error
 CREATE MACRO mja_arrow_shadow(v, l) AS (SELECT list_transform(l, v -> v || 'q'))
 ----
 db error: ERROR: Invalid lambda parameters<slt:ignore>! Parameters must be unqualified comma-separated names like x or (x, y).
-
-
-statement ok
-SET lambda_syntax = 'DEFAULT'

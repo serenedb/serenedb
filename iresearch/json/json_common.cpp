@@ -1,6 +1,8 @@
 #include "iresearch/json/json_common.hpp"
 #include "iresearch/common/exception/binder_exception.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 using JSONPathType = JSONCommon::JSONPathType;
@@ -11,14 +13,13 @@ string JSONCommon::ValToString(const JSONNode &val, idx_t max_len) {
 	return Truncate(writer.View(), max_len);
 }
 
-void JSONCommon::ThrowValFormatError(string error_string, const JSONNode &val) {
-	error_string = StringUtil::Format(error_string, JSONCommon::ValToString(val));
-	throw InvalidInputException(error_string);
+void JSONCommon::ThrowValFormatError(std::string_view prefix, const JSONNode &val) {
+	throw InvalidInputException(absl::StrCat(prefix, JSONCommon::ValToString(val)));
 }
 
 string ThrowPathError(const char *ptr, const char *end, const bool binder) {
 	ptr--;
-	auto msg = StringUtil::Format("JSON path error near '%s'", string(ptr, end - ptr));
+	auto msg = absl::StrCat("JSON path error near '", std::string_view(ptr, end - ptr), "'");
 	if (binder) {
 		throw BinderException(msg);
 	} else {
@@ -359,7 +360,7 @@ JSONCommon::JSONPathType JSONCommon::ParsePath(const char *ptr, idx_t len, bool 
 			text[len + 2] = ']';
 			type = ReadPathElements(text, len + 3, binder, path);
 		} else {
-			const auto index = "$[" + string(ptr, len) + "]";
+			const auto index = absl::StrCat("$[", std::string_view(ptr, len), "]");
 			type = ReadPathElements(index.c_str(), index.size(), binder, path);
 		}
 		break;
@@ -373,7 +374,7 @@ JSONCommon::JSONPathType JSONCommon::ParsePath(const char *ptr, idx_t len, bool 
 			element.type = JSONPathElementType::KEY;
 			element.key.assign(ptr, len);
 		} else {
-			const auto quoted = "$.\"" + string(ptr, len) + "\"";
+			const auto quoted = absl::StrCat("$.\"", std::string_view(ptr, len), "\"");
 			type = ReadPathElements(quoted.c_str(), quoted.size(), binder, path);
 		}
 		break;

@@ -14,13 +14,15 @@
 #include "iresearch/function/variant/variant_shredding.hpp"
 #include "iresearch/function/cast/cast_statistics.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 static void AssertVariant(const BaseStatistics &stats) {
 	if (DUCKDB_UNLIKELY(stats.GetStatsType() != StatisticsType::VARIANT_STATS)) {
 		throw InternalException(
 		    "Calling a VariantStats method on BaseStatistics that are not of type VARIANT, but of type %s",
-		    EnumUtil::ToString(stats.GetStatsType()));
+		    magic_enum::enum_name(stats.GetStatsType()));
 	}
 }
 
@@ -124,7 +126,7 @@ static void AssertShreddedStats(const BaseStatistics &stats) {
 		}
 		if (untyped_entry.second.id() != LogicalTypeId::UINTEGER) {
 			throw InternalException("Shredded stats 'untyped_value_index' should be of type UINTEGER, not %s",
-			                        EnumUtil::ToString(untyped_entry.second.id()));
+			                        magic_enum::enum_name(untyped_entry.second.id()));
 		}
 	}
 }
@@ -166,7 +168,7 @@ optional_ptr<const BaseStatistics> VariantShreddedStats::FindChildStats(const Ba
 	}
 	default:
 		throw InternalException("VariantChildLookupMode::%s not implemented for FindShreddedStats",
-		                        EnumUtil::ToString(component.lookup_mode));
+		                        magic_enum::enum_name(component.lookup_mode));
 	}
 }
 
@@ -219,11 +221,10 @@ LogicalType ToStructuredType(const LogicalType &shredding) {
 	if (typed_value.id() == LogicalTypeId::STRUCT) {
 		auto &struct_children = StructType::GetChildTypes(typed_value);
 		child_list_t<LogicalType> structured_children;
+		structured_children.reserve(struct_children.size());
 		vector<idx_t> indices(struct_children.size());
-		for (idx_t i = 0; i < indices.size(); i++) {
-			indices[i] = i;
-		}
-		std::sort(indices.begin(), indices.end(), [&](const idx_t &lhs, const idx_t &rhs) {
+		absl::c_iota(indices, 0);
+		absl::c_sort(indices, [&](const idx_t &lhs, const idx_t &rhs) {
 			auto &a = struct_children[lhs].first;
 			auto &b = struct_children[rhs].first;
 			return a < b;
@@ -232,7 +233,7 @@ LogicalType ToStructuredType(const LogicalType &shredding) {
 			auto &child = struct_children[index];
 			structured_children.emplace_back(child.first, ToStructuredType(child.second));
 		}
-		return LogicalType::STRUCT(structured_children);
+		return LogicalType::STRUCT(std::move(structured_children));
 	} else if (typed_value.id() == LogicalTypeId::LIST) {
 		auto &child_type = ListType::GetChildType(typed_value);
 		return LogicalType::LIST(ToStructuredType(child_type));
@@ -401,14 +402,10 @@ static Value GetShreddedStatsStruct(const BaseStatistics &stats, bool fully_shre
 		child_list_t<Value> result;
 		auto &fields = StructType::GetChildTypes(typed_value.GetType());
 		vector<idx_t> indices(fields.size());
-		for (idx_t i = 0; i < indices.size(); i++) {
-			indices[i] = i;
-		}
-		std::sort(indices.begin(), indices.end(), [&](const idx_t &lhs, const idx_t &rhs) {
-			auto &a = fields[lhs].first;
-			auto &b = fields[rhs].first;
-			return std::lexicographical_compare(a.GetIdentifierName().begin(), a.GetIdentifierName().end(),
-			                                    b.GetIdentifierName().begin(), b.GetIdentifierName().end());
+		absl::c_iota(indices, 0);
+		absl::c_sort(indices, [&](const idx_t &lhs, const idx_t &rhs) {
+			return absl::c_lexicographical_compare(fields[lhs].first.GetIdentifierName(),
+			                                       fields[rhs].first.GetIdentifierName());
 		});
 		for (idx_t i = 0; i < indices.size(); i++) {
 			auto &child_stats = StructStats::GetChildStats(typed_value, indices[i]);
@@ -434,7 +431,7 @@ child_list_t<Value> VariantStats::ToStruct(const BaseStatistics &stats) {
 	child_list_t<Value> result;
 	bool is_shredded = IsShredded(stats);
 	auto &data = GetDataUnsafe(stats);
-	result.emplace_back("shredding_state", Value(EnumUtil::ToString(data.shredding_state)));
+	result.emplace_back("shredding_state", Value(magic_enum::enum_name(data.shredding_state)));
 	if (is_shredded) {
 		auto fully_shredded_stats = GetShreddedStatsStruct(stats.child_stats[1], true);
 		if (!fully_shredded_stats.IsNull()) {

@@ -3,7 +3,7 @@ from system_table_claims import SERVER, claims
 
 
 def main():
-    t = Test("Claims made by docs/compatibility/system-table-compatibility.md about the "
+    t = Test("Claims made by docs/reference/system-catalogs/pg-catalog.md about the "
              "relations a foreign server fills: each one documented as supported returns rows "
              "once a server exists.")
     t.control("substitution on")

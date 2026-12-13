@@ -12,6 +12,9 @@
 #include "iresearch/storage/block_manager.hpp"
 #include "iresearch/storage/database_size.hpp"
 #include "iresearch/storage/storage_info.hpp"
+#include "iresearch/common/sql_identifier.hpp"
+
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
@@ -74,8 +77,8 @@ unique_ptr<GlobalTableFunctionState> PragmaDatabaseSizeInit(ClientContext &conte
 		} catch (const InterruptException &) {
 			throw;
 		} catch (const std::exception &ex) {
-			auto message = StringUtil::Format("catalog listing skipped database \"%s\": %s", db.GetName(),
-			                                  ErrorData(ex).Message());
+			auto message = absl::StrCat("catalog listing skipped database \"",
+			                            SQLQuotedIdentifier::ToString(db.GetName()), "\": ", ErrorData(ex).Message());
 			if (!context.EmitWarning(message.c_str(), {})) {
 				DUCKDB_LOG_DEBUG(context, message);
 			}

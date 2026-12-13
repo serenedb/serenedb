@@ -33,7 +33,7 @@ void string_t::VerifyUTF8() const {
 	D_ASSERT(dataptr);
 
 	if (!Utf8Proc::IsValid(dataptr, GetSize())) {
-		throw InternalException("Invalid UTF8 found in string - %s", string(dataptr, GetSize()));
+		throw InternalException("Invalid UTF8 found in string - %s", AsView());
 	}
 }
 

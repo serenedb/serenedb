@@ -13,7 +13,7 @@
 #include "iresearch/function/variant/variant_shredding.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/assert.hpp"
-#include "iresearch/common/enum_util.hpp"
+#include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/hugeint.hpp"
@@ -121,7 +121,7 @@ static void CreateMetadata(UnifiedVariantVectorData &variant, Vector &metadata, 
 		auto decoded_metadata = VariantMetadata(metadata_blob);
 		D_ASSERT(decoded_metadata.strings.size() == dictionary_count);
 		for (idx_t i = 0; i < dictionary_count; i++) {
-			D_ASSERT(decoded_metadata.strings[i] == variant.GetKey(row, i).GetString());
+			D_ASSERT(decoded_metadata.strings[i] == variant.GetKey(row, i).AsView());
 		}
 #endif
 	}
@@ -224,7 +224,7 @@ vector<idx_t> GetChildIndices(const UnifiedVariantVectorData &variant, idx_t row
 		auto keys_index = variant.GetKeysIndex(row, i + nested_data.children_idx);
 		auto &key = variant.GetKey(row, keys_index);
 
-		if (shredded_fields.count(key.GetString())) {
+		if (shredded_fields.count(key.AsView())) {
 			//! This field is shredded on, omit it from the value
 			continue;
 		}
@@ -397,7 +397,7 @@ static idx_t AnalyzeValueData(const UnifiedVariantVectorData &variant, idx_t row
 	case VariantLogicalType::TIME_NANOS:
 	default:
 		throw InvalidInputException("Can't convert VARIANT of type '%s' to Parquet VARIANT",
-		                            EnumUtil::ToString(type_id));
+		                            magic_enum::enum_name(type_id));
 	}
 
 	return total_size;
@@ -621,7 +621,7 @@ static void WritePrimitiveValueData(const UnifiedVariantVectorData &variant, idx
 	case VariantLogicalType::TIME_NANOS:
 	default:
 		throw InvalidInputException("Can't convert VARIANT of type '%s' to Parquet VARIANT",
-		                            EnumUtil::ToString(type_id));
+		                            magic_enum::enum_name(type_id));
 	}
 }
 

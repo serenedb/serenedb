@@ -1,6 +1,6 @@
 #include "iresearch/parser/query_node/update_query_node.hpp"
-#include "iresearch/parser/keyword_helper.hpp"
-#include "iresearch/common/string_util.hpp"
+
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
@@ -9,32 +9,11 @@ UpdateQueryNode::UpdateQueryNode() : QueryNode(QueryNodeType::UPDATE_QUERY_NODE)
 
 string UpdateQueryNode::ToString() const {
 	D_ASSERT(table && set_info);
-	string result;
-	result = cte_map.ToString();
-	result += "UPDATE ";
-	result += table->ToString();
-	result += " ";
-	result += set_info->ToString();
-	if (from_table) {
-		result += " FROM " + from_table->ToString();
-	}
-	if (set_info->condition) {
-		result += " WHERE " + set_info->condition->ToString();
-	}
-	if (!returning_list.empty()) {
-		result += " RETURNING ";
-		for (idx_t i = 0; i < returning_list.size(); i++) {
-			if (i > 0) {
-				result += ", ";
-			}
-			auto col = returning_list[i]->ToString();
-			if (!returning_list[i]->GetAlias().empty()) {
-				col += StringUtil::Format(" AS %s", SQLIdentifier(returning_list[i]->GetAlias()));
-			}
-			result += col;
-		}
-	}
-	return result;
+	auto &condition = set_info->condition;
+	return absl::StrCat(cte_map.ToString(), "UPDATE ", table->ToString(), " ", set_info->ToString(),
+	                    from_table ? " FROM " : "", from_table ? from_table->ToString() : string(),
+	                    condition ? " WHERE " : "", condition ? condition->ToString() : string(),
+	                    returning_list.empty() ? "" : " RETURNING ", SelectListToString(returning_list));
 }
 
 bool UpdateQueryNode::Equals(const QueryNode *other_p) const {

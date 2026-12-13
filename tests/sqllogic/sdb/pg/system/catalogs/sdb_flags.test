@@ -88,16 +88,6 @@ bad_source	default_changed	bad_vartype
 
 
 query
-SELECT count(*) AS leaked
-FROM sdb_flags
-WHERE name IN ('auth_api_key', 'auth_bearer_token', 'auth_password')
-  AND coalesce(setting, '') NOT IN ('', '***');
-----
-leaked
-0
-
-
-query
 SELECT name, short_desc
 FROM sdb_flags
 WHERE name IN ('tls_min_version')

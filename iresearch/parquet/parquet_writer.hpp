@@ -8,8 +8,10 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
 #include <stdint.h>
 #include <atomic>
+#include <magic_enum/magic_enum.hpp>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -94,12 +96,6 @@ enum class TimeStampIsAdjustedToUTC : uint8_t {
 	//! Always false
 	ALWAYS_FALSE,
 };
-
-template <>
-const char *EnumUtil::ToChars<TimeStampIsAdjustedToUTC>(TimeStampIsAdjustedToUTC value);
-
-template <>
-TimeStampIsAdjustedToUTC EnumUtil::FromString<TimeStampIsAdjustedToUTC>(std::string_view value);
 
 class ParquetWriteTransformData {
 public:
@@ -223,7 +219,7 @@ public:
 	ArenaSpan<T> KeepList(const vector<T> &values) {
 		lock_guard<mutex> guard(arena_lock);
 		auto result = ArenaSpan<T>::Allocate(*arena, values.size());
-		std::copy(values.begin(), values.end(), result.begin());
+		absl::c_copy(values, result.begin());
 		return result;
 	}
 	duckdb_parquet::CompressionCodec::type GetCodec() {
@@ -352,3 +348,20 @@ private:
 };
 
 } // namespace duckdb
+
+namespace magic_enum {
+
+template <>
+constexpr customize::customize_t
+customize::enum_name<duckdb::TimeStampIsAdjustedToUTC>(duckdb::TimeStampIsAdjustedToUTC value) noexcept {
+	switch (value) {
+	case duckdb::TimeStampIsAdjustedToUTC::ALWAYS_TRUE:
+		return "TRUE";
+	case duckdb::TimeStampIsAdjustedToUTC::ALWAYS_FALSE:
+		return "FALSE";
+	default:
+		return default_tag;
+	}
+}
+
+} // namespace magic_enum

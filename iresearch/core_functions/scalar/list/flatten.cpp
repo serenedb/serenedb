@@ -146,9 +146,7 @@ void ListFlattenFunction(DataChunk &args, ExpressionState &, Vector &result) {
 
 			for (idx_t elem_raw_idx = inner_entry.offset; elem_raw_idx < inner_entry.offset + inner_entry.length;
 			     elem_raw_idx++) {
-				const auto elem_idx = items_format.sel->get_index(elem_raw_idx);
-
-				sel.set_index(sel_idx, elem_idx);
+				sel.set_index(sel_idx, elem_raw_idx);
 				sel_idx++;
 			}
 		}

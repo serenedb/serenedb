@@ -34,7 +34,6 @@
 #include <iresearch/catalog/catalog_entry_retriever.hpp>
 #include <iresearch/catalog/dependency_list.hpp>
 #include <iresearch/common/allocator.hpp>
-#include <iresearch/common/enum_util.hpp>
 #include <iresearch/common/enums/compression_type.hpp>
 #include <iresearch/common/exception/binder_exception.hpp>
 #include <iresearch/common/fault_points.hpp>
@@ -74,6 +73,7 @@
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/type_limits.hpp>
+#include <magic_enum/magic_enum.hpp>
 #include <optional>
 #include <string>
 #include <utility>
@@ -333,7 +333,7 @@ void CheckCompressionLevel(std::string_view column_name,
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
                   ERR_MSG("Can't compress column \"", column_name,
                           "\" with type '", column_type.ToString(),
-                          "' (physical: ", duckdb::EnumUtil::ToString(physical),
+                          "' (physical: ", magic_enum::enum_name(physical),
                           ") using compression type '", codec, "'"));
 }
 

@@ -6,6 +6,8 @@
 #include "iresearch/planner/operator/logical_cte.hpp"
 #include "iresearch/planner/operator/logical_dependent_join.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 LateralBinder::LateralBinder(Binder &binder, ClientContext &context) : ExpressionBinder(binder, context) {
@@ -17,7 +19,7 @@ void LateralBinder::ExtractCorrelatedColumns(Expression &expr) {
 		if (bound_colref.Depth() > 0) {
 			// add the correlated column info
 			CorrelatedColumnInfo info(bound_colref);
-			if (std::find(correlated_columns.begin(), correlated_columns.end(), info) == correlated_columns.end()) {
+			if (!absl::c_linear_search(correlated_columns, info)) {
 				correlated_columns.AddColumn(std::move(info)); // TODO is adding to the front OK here?
 			}
 		}
@@ -142,7 +144,7 @@ void LateralBinder::ReduceExpressionDepth(LogicalOperator &op, const CorrelatedC
 }
 
 static void AddCorrelation(CorrelatedColumns &columns, CorrelatedColumnInfo info) {
-	if (std::find(columns.begin(), columns.end(), info) == columns.end()) {
+	if (!absl::c_linear_search(columns, info)) {
 		columns.AddColumn(std::move(info));
 	}
 }

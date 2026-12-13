@@ -35,7 +35,7 @@ public:
 	void QueryEnd(ClientContext &context) override {
 		Reset();
 	}
-	void WriteProfilingInformation(std::ostream &ss) override;
+	void WriteProfilingInformation(std::string *out) override;
 };
 
 } // namespace duckdb

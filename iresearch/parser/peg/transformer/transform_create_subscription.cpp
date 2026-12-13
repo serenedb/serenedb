@@ -33,7 +33,7 @@ static string SubscriptionKeyword(ParseResult &node) {
 	if (unwrapped.type == ParseResultType::LIST) {
 		return SubscriptionKeyword(unwrapped.Cast<ListParseResult>().GetChild(0));
 	}
-	return StringUtil::Lower(string(unwrapped.Cast<KeywordParseResult>().keyword));
+	return StringUtil::Lower(unwrapped.Cast<KeywordParseResult>().keyword);
 }
 
 static Value SubscriptionOptionValue(PEGTransformer &transformer, ParseResult &def_arg) {

@@ -23,6 +23,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <iresearch/utils/registry.hpp>
 #include <memory>
 #include <span>
 #include <string_view>
@@ -35,7 +36,6 @@
 #include "network/listen_spec.h"
 #include "network/tls_context.h"
 #include "server/utils/asio_ns.h"
-#include "server/utils/registry.h"
 
 namespace sdb::network {
 
@@ -76,4 +76,4 @@ std::chrono::milliseconds AuthTimeout();
 }  // namespace sdb::network
 
 #define SDB_LISTEN_PROTOCOL \
-  const ::sdb::Registry<::sdb::network::ListenProtocol>::Register
+  const ::irs::Registry<::sdb::network::ListenProtocol>::Register

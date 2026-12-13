@@ -1,4 +1,4 @@
-#include "iresearch/common/enum_util.hpp"
+#include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/smaller_binary.hpp"
 #include "iresearch/common/sorting/sort_key.hpp"
 #include "iresearch/common/type_visitor.hpp"
@@ -259,7 +259,7 @@ void TupleDataCollection::ComputeHeapSizes(Vector &heap_sizes_v, const Vector &s
 		break;
 	}
 	default:
-		throw NotImplementedException("ComputeHeapSizes for %s", EnumUtil::ToString(source_v.GetType().id()));
+		throw NotImplementedException("ComputeHeapSizes for %s", magic_enum::enum_name(source_v.GetType().id()));
 	}
 }
 
@@ -317,7 +317,7 @@ void TupleDataCollection::WithinCollectionComputeHeapSizes(Vector &heap_sizes_v,
 		                                           list_data);
 		break;
 	default:
-		throw NotImplementedException("WithinListHeapComputeSizes for %s", EnumUtil::ToString(source_v.GetType().id()));
+		throw NotImplementedException("WithinListHeapComputeSizes for %s", magic_enum::enum_name(source_v.GetType().id()));
 	}
 }
 
@@ -1300,7 +1300,7 @@ TupleDataScatterFunction GetSortKeyScatterFunctionInternal(SortKeyType sort_key_
 		DUCKDB_FOR_EACH_SORT_KEY_TYPE(DUCKDB_SORT_KEY_CASE)
 #undef DUCKDB_SORT_KEY_CASE
 	default:
-		throw NotImplementedException("GetSortKeyScatterFunction for %s", EnumUtil::ToString(sort_key_type));
+		throw NotImplementedException("GetSortKeyScatterFunction for %s", magic_enum::enum_name(sort_key_type));
 	}
 	return result;
 }
@@ -1917,7 +1917,7 @@ TupleDataGatherFunction GetSortKeyGatherFunctionInternal(SortKeyType sort_key_ty
 		DUCKDB_FOR_EACH_SORT_KEY_TYPE(DUCKDB_SORT_KEY_CASE)
 #undef DUCKDB_SORT_KEY_CASE
 	default:
-		throw NotImplementedException("GetSortKeyGatherFunction for %s", EnumUtil::ToString(sort_key_type));
+		throw NotImplementedException("GetSortKeyGatherFunction for %s", magic_enum::enum_name(sort_key_type));
 	}
 	return TupleDataGatherFunction(function);
 }

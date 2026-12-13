@@ -1,7 +1,6 @@
-add_executable(
+add_library(
     serenedb-tests
-    # Custom main (NOT gtest_main): brings up DuckDBEngine before any
-    # SDB_* macro fires -- see tests_main.cpp comment.
+    OBJECT
     tests_main.cpp
     assertions_tests.cpp
     backup/backup_label_test.cpp
@@ -46,7 +45,6 @@ add_executable(
     number_of_cores_test.cpp
     pointer_union_test.cpp
     query_prepared_cache_test.cpp
-    registry_test.cpp
     runtime_test.cpp
     scorer_bounds_test.cpp
     search_compaction_claims_test.cpp
@@ -88,17 +86,16 @@ add_executable(
 
 target_link_libraries(
     serenedb-tests
-    PRIVATE
+    PUBLIC
         sereneserver
         serene_listeners
         gtest
         serene_docs_corpus
         iresearch-test-object-store
         iresearch-test-writer
+        serenedb-gtest-command
 )
 
 if(SDB_EMBEDDED_DOCS)
-    target_link_libraries(serenedb-tests PRIVATE serene_docs_index)
-    add_dependencies(serenedb-tests serenedb)
-    sdb_embed_docs_index(serenedb-tests serenedb)
+    target_link_libraries(serenedb-tests PUBLIC serene_docs_index)
 endif()

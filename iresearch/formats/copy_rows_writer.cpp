@@ -82,7 +82,7 @@ struct CopyRowsBatch final : public PreparedBatchData {
 vector<std::span<const data_t>> Spans(const message::Chain &chain, size_t skip) {
 	vector<std::span<const data_t>> spans;
 	for (auto *chunk = chain.head; chunk; chunk = chunk->Next()) {
-		const auto data = chunk->Data(chunk->GetEnd());
+		const auto data = chunk->Data(chunk->GetBegin(), chunk->GetEnd());
 		const auto dropped = MinValue(skip, data.size());
 		skip -= dropped;
 		if (data.size() > dropped) {

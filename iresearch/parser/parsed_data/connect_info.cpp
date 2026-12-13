@@ -1,8 +1,8 @@
 #include "iresearch/parser/parsed_data/connect_info.hpp"
 
-#include "iresearch/common/sql_identifier.hpp"
+#include <absl/strings/str_cat.h>
 
-#include "iresearch/common/string_util.hpp"
+#include "iresearch/common/sql_identifier.hpp"
 
 namespace duckdb {
 
@@ -24,7 +24,8 @@ unique_ptr<ConnectInfo> ConnectInfo::Copy() const {
 string ConnectInfo::ToString() const {
 	if (external_resource) {
 		// Only the borrow form can carry connect options; provisioning gives its one list to the recipe.
-		return "CONNECT TO " + external_resource->ToString() + RenderOptionList(parsed_options, options) + ";";
+		return absl::StrCat("CONNECT TO ", external_resource->ToString(), RenderOptionList(parsed_options, options),
+		                    ";");
 	}
 	if (target_is_local) {
 		return "CONNECT LOCAL;";
@@ -32,15 +33,10 @@ string ConnectInfo::ToString() const {
 	if (name.empty()) {
 		return "CONNECT;";
 	}
-	string result = "CONNECT ";
-	if (name_is_string_literal) {
-		result += SQLString(name.GetIdentifierName());
-	} else {
-		result += SQLIdentifier(name);
-	}
-	result += RenderOptionList(parsed_options, options);
-	result += ";";
-	return result;
+	return absl::StrCat("CONNECT ",
+	                    name_is_string_literal ? SQLString::ToString(name.GetIdentifierName())
+	                                           : SQLIdentifier::ToString(name),
+	                    RenderOptionList(parsed_options, options), ";");
 }
 
 } // namespace duckdb

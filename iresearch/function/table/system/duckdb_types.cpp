@@ -3,7 +3,7 @@
 #include "iresearch/catalog/catalog.hpp"
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/type_catalog_entry.hpp"
-#include "iresearch/common/enum_util.hpp"
+#include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/exception.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/client_data.hpp"
@@ -176,57 +176,52 @@ void DuckDBTypesFunction(ClientContext &context, TableFunctionInput &data_p, Dat
 		type_size.Append(internal_type == PhysicalType::INVALID
 		                     ? Value()
 		                     : Value::BIGINT(NumericCast<int64_t>(GetTypeIdSize(internal_type))));
-		logical_type.Append(Value(EnumUtil::ToString(type.id())));
-		string category;
-		switch (type.id()) {
-		case LogicalTypeId::TINYINT:
-		case LogicalTypeId::SMALLINT:
-		case LogicalTypeId::INTEGER:
-		case LogicalTypeId::BIGINT:
-		case LogicalTypeId::DECIMAL:
-		case LogicalTypeId::FLOAT:
-		case LogicalTypeId::DOUBLE:
-		case LogicalTypeId::UTINYINT:
-		case LogicalTypeId::USMALLINT:
-		case LogicalTypeId::UINTEGER:
-		case LogicalTypeId::UBIGINT:
-		case LogicalTypeId::HUGEINT:
-		case LogicalTypeId::UHUGEINT:
-			category = "NUMERIC";
-			break;
-		case LogicalTypeId::DATE:
-		case LogicalTypeId::TIME:
-		case LogicalTypeId::TIME_NS:
-		case LogicalTypeId::TIMESTAMP_SEC:
-		case LogicalTypeId::TIMESTAMP_MS:
-		case LogicalTypeId::TIMESTAMP:
-		case LogicalTypeId::TIMESTAMP_NS:
-		case LogicalTypeId::INTERVAL:
-		case LogicalTypeId::TIME_TZ:
-		case LogicalTypeId::TIMESTAMP_TZ:
-		case LogicalTypeId::TIMESTAMP_TZ_NS:
-			category = "DATETIME";
-			break;
-		case LogicalTypeId::CHAR:
-		case LogicalTypeId::VARCHAR:
-			category = "STRING";
-			break;
-		case LogicalTypeId::BOOLEAN:
-			category = "BOOLEAN";
-			break;
-		case LogicalTypeId::STRUCT:
-		case LogicalTypeId::LIST:
-		case LogicalTypeId::ARRAY:
-		case LogicalTypeId::MAP:
-		case LogicalTypeId::UNION:
-			category = "COMPOSITE";
-			break;
-		case LogicalTypeId::VARIANT:
-			category = "VARIANT";
-			break;
-		default:
-			break;
-		}
+		logical_type.Append(Value(magic_enum::enum_name(type.id())));
+		const auto category = [&]() -> std::string_view {
+			switch (type.id()) {
+			case LogicalTypeId::TINYINT:
+			case LogicalTypeId::SMALLINT:
+			case LogicalTypeId::INTEGER:
+			case LogicalTypeId::BIGINT:
+			case LogicalTypeId::DECIMAL:
+			case LogicalTypeId::FLOAT:
+			case LogicalTypeId::DOUBLE:
+			case LogicalTypeId::UTINYINT:
+			case LogicalTypeId::USMALLINT:
+			case LogicalTypeId::UINTEGER:
+			case LogicalTypeId::UBIGINT:
+			case LogicalTypeId::HUGEINT:
+			case LogicalTypeId::UHUGEINT:
+				return "NUMERIC";
+			case LogicalTypeId::DATE:
+			case LogicalTypeId::TIME:
+			case LogicalTypeId::TIME_NS:
+			case LogicalTypeId::TIMESTAMP_SEC:
+			case LogicalTypeId::TIMESTAMP_MS:
+			case LogicalTypeId::TIMESTAMP:
+			case LogicalTypeId::TIMESTAMP_NS:
+			case LogicalTypeId::INTERVAL:
+			case LogicalTypeId::TIME_TZ:
+			case LogicalTypeId::TIMESTAMP_TZ:
+			case LogicalTypeId::TIMESTAMP_TZ_NS:
+				return "DATETIME";
+			case LogicalTypeId::CHAR:
+			case LogicalTypeId::VARCHAR:
+				return "STRING";
+			case LogicalTypeId::BOOLEAN:
+				return "BOOLEAN";
+			case LogicalTypeId::STRUCT:
+			case LogicalTypeId::LIST:
+			case LogicalTypeId::ARRAY:
+			case LogicalTypeId::MAP:
+			case LogicalTypeId::UNION:
+				return "COMPOSITE";
+			case LogicalTypeId::VARIANT:
+				return "VARIANT";
+			default:
+				return {};
+			}
+		}();
 		type_category.Append(category.empty() ? Value() : Value(category));
 		comment.Append(Value(type_entry.comment));
 		tags.Append(Value::MAP(type_entry.tags));

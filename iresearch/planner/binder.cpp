@@ -9,12 +9,11 @@
 #include "iresearch/parser/common_table_expression_info.hpp"
 #include "iresearch/parser/expression/star_expression.hpp"
 #include "iresearch/parser/tableref/basetableref.hpp"
-#include "iresearch/common/enum_util.hpp"
+#include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/main/database.hpp"
-#include "iresearch/main/settings.hpp"
 #include "iresearch/optimizer/optimizer.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/expression/subquery_expression.hpp"
@@ -37,7 +36,6 @@
 #include "iresearch/common/types/uuid.hpp"
 
 #include <absl/algorithm/container.h>
-#include <algorithm>
 
 namespace duckdb {
 
@@ -188,7 +186,7 @@ BoundStatement Binder::Bind(TableRef &ref) {
 	case TableReferenceType::CTE:
 	case TableReferenceType::INVALID:
 	default:
-		throw InternalException("Unknown table ref type (%s)", EnumUtil::ToString(ref.type));
+		throw InternalException("Unknown table ref type (%s)", magic_enum::enum_name(ref.type));
 	}
 	if (ref.sample) {
 		result.plan = make_uniq<LogicalSample>(std::move(ref.sample), std::move(result.plan));
@@ -387,7 +385,7 @@ void Binder::MergeCorrelatedColumns(CorrelatedColumns &other) {
 
 void Binder::AddCorrelatedColumn(const CorrelatedColumnInfo &info) {
 	// we only add correlated columns to the list if they are not already there
-	if (std::find(correlated_columns.begin(), correlated_columns.end(), info) == correlated_columns.end()) {
+	if (!absl::c_linear_search(correlated_columns, info)) {
 		correlated_columns.AddColumn(info);
 	}
 }
@@ -426,18 +424,6 @@ void Binder::SetBindingMode(BindingMode mode) {
 
 BindingMode Binder::GetBindingMode() {
 	return global_binder_state->mode;
-}
-
-void Binder::SetCanContainNulls(bool can_contain_nulls_p) {
-	legacy_can_contain_nulls = can_contain_nulls_p;
-}
-
-bool Binder::CanContainNulls() const {
-	if (!Settings::Get<LegacyDisableNullTypeSetting>(context)) {
-		// if this legacy setting is not enabled nulls are not special - they can just occur anywhere
-		return true;
-	}
-	return legacy_can_contain_nulls;
 }
 
 void Binder::SetAlwaysRequireRebind() {

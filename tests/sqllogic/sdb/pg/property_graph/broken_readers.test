@@ -1,0 +1,133 @@
+statement ok
+CREATE TABLE br_v (id int PRIMARY KEY, p int);
+
+
+statement ok
+CREATE TABLE br_w (id int PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE br_e (id int PRIMARY KEY, src int, dst int, p int);
+
+
+statement ok
+INSERT INTO br_v VALUES (1, 10);
+
+
+statement ok
+INSERT INTO br_w VALUES (1);
+
+
+statement ok
+INSERT INTO br_e VALUES (1, 1, 1, 20);
+
+
+statement ok
+CREATE PROPERTY GRAPH br_g
+    VERTEX TABLES (
+        br_v LABEL shared NO PROPERTIES LABEL holder PROPERTIES (id, p),
+        br_w LABEL plain PROPERTIES (id)
+    )
+    EDGE TABLES (
+        br_e SOURCE KEY (src) REFERENCES br_w (id) DESTINATION KEY (dst) REFERENCES br_w (id)
+            LABEL shared NO PROPERTIES LABEL link PROPERTIES (p)
+    );
+
+
+statement ok
+CREATE VIEW br_label AS SELECT * FROM GRAPH_TABLE (br_g MATCH (a IS shared) COLUMNS (1 AS one));
+
+
+statement ok
+CREATE VIEW br_property AS SELECT * FROM GRAPH_TABLE (br_g MATCH (a) COLUMNS (a.p));
+
+
+statement ok
+CREATE MACRO br_m() AS (SELECT count(*) FROM GRAPH_TABLE (br_g MATCH (a IS shared) COLUMNS (1 AS one)));
+
+
+statement ok
+CREATE MACRO br_tm() AS TABLE SELECT * FROM GRAPH_TABLE (br_g MATCH (a) COLUMNS (a.p));
+
+
+query
+SELECT (SELECT count(*) FROM br_label) AS labels, (SELECT count(*) FROM br_property) AS properties, br_m() AS macro, (SELECT count(*) FROM br_tm()) AS table_macro;
+----
+labels	properties	macro	table_macro
+1	2	1	2
+
+
+statement ok
+CREATE VIEW br_edge AS SELECT * FROM GRAPH_TABLE (br_g MATCH (a)-[e IS shared]->(b) COLUMNS (1 AS one));
+
+
+query
+SELECT count(*) AS edges FROM br_edge;
+----
+edges
+1
+
+
+statement error
+ALTER PROPERTY GRAPH br_g ALTER EDGE TABLE br_e DROP LABEL shared;
+----
+db error: ERROR: cannot drop label shared of edge br_e of property graph br_g because other objects depend on it
+DETAIL: view br_edge depends on label shared of edge br_e of property graph br_g
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement error
+ALTER PROPERTY GRAPH br_g ALTER VERTEX TABLE br_v DROP LABEL shared;
+----
+db error: ERROR: cannot drop label shared of vertex br_v of property graph br_g because other objects depend on it
+DETAIL: view br_label depends on label shared of vertex br_v of property graph br_g
+function br_m() depends on label shared of vertex br_v of property graph br_g
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement error
+ALTER PROPERTY GRAPH br_g ALTER VERTEX TABLE br_v DROP LABEL holder;
+----
+db error: ERROR: cannot drop property p of label holder of vertex br_v of property graph br_g because other objects depend on it
+DETAIL: view br_property depends on property p of label holder of vertex br_v of property graph br_g
+function br_tm() depends on property p of label holder of vertex br_v of property graph br_g
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement error
+ALTER PROPERTY GRAPH br_g ALTER VERTEX TABLE br_v ALTER LABEL holder DROP PROPERTIES (p);
+----
+db error: ERROR: cannot drop property p of label holder of vertex br_v of property graph br_g because other objects depend on it
+DETAIL: view br_property depends on property p of label holder of vertex br_v of property graph br_g
+function br_tm() depends on property p of label holder of vertex br_v of property graph br_g
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement error
+ALTER PROPERTY GRAPH br_g DROP VERTEX TABLES (br_v);
+----
+db error: ERROR: cannot drop label shared of vertex br_v of property graph br_g because other objects depend on it
+DETAIL: view br_label depends on label shared of vertex br_v of property graph br_g
+function br_m() depends on label shared of vertex br_v of property graph br_g
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+ALTER PROPERTY GRAPH br_g DROP VERTEX TABLES (br_v) CASCADE;
+
+
+query
+SELECT relname FROM pg_class WHERE relname IN ('br_label', 'br_property') ORDER BY relname;
+----
+relname
+
+
+statement error
+SELECT br_m();
+----
+db error: ERROR: Scalar Function with name br_m does not exist!
+Did you mean "btrim"?
+
+
+statement ok
+DROP PROPERTY GRAPH br_g CASCADE;

@@ -30,18 +30,29 @@ namespace sdb::pg {
 namespace {
 
 constexpr duckdb::CatalogType kTypes[] = {
-  duckdb::CatalogType::SCHEMA_ENTRY,    duckdb::CatalogType::TABLE_ENTRY,
-  duckdb::CatalogType::VIEW_ENTRY,      duckdb::CatalogType::INDEX_ENTRY,
-  duckdb::CatalogType::SEQUENCE_ENTRY,  duckdb::CatalogType::TYPE_ENTRY,
-  duckdb::CatalogType::MACRO_ENTRY,     duckdb::CatalogType::TABLE_MACRO_ENTRY,
+  duckdb::CatalogType::SCHEMA_ENTRY,
+  duckdb::CatalogType::TABLE_ENTRY,
+  duckdb::CatalogType::VIEW_ENTRY,
+  duckdb::CatalogType::INDEX_ENTRY,
+  duckdb::CatalogType::SEQUENCE_ENTRY,
+  duckdb::CatalogType::TYPE_ENTRY,
+  duckdb::CatalogType::MACRO_ENTRY,
+  duckdb::CatalogType::TABLE_MACRO_ENTRY,
   duckdb::CatalogType::TOKENIZER_ENTRY,
+  duckdb::CatalogType::PROPERTY_GRAPH_ENTRY,
+};
+
+constexpr std::array kRelationClassTypes{
+  duckdb::CatalogType::TABLE_ENTRY,
+  duckdb::CatalogType::VIEW_ENTRY,
+  duckdb::CatalogType::INDEX_ENTRY,
+  duckdb::CatalogType::SEQUENCE_ENTRY,
+  duckdb::CatalogType::PROPERTY_GRAPH_ENTRY,
 };
 
 constexpr SystemKindTypes kClasses[] = {
-  {kPgNamespaceTable, kSchemaTypes},
-  {kPgClassTable, std::span{kSchemaObjectTypes}.first<4>()},
-  {kPgTypeTable, kTypeTypes},
-  {kPgProcTable, kFunctionTypes},
+  {kPgNamespaceTable, kSchemaTypes}, {kPgClassTable, kRelationClassTypes},
+  {kPgTypeTable, kTypeTypes},        {kPgProcTable, kFunctionTypes},
   {kPgTsDictTable, kTokenizerTypes},
 };
 
@@ -80,6 +91,10 @@ class PgDescription final : public SystemTableScan<kPgDescriptionSql> {
 
   void Row(const duckdb::SequenceCatalogEntry& sequence) {
     Comment(kPgClassTable, sequence.oid, 0, sequence.comment);
+  }
+
+  void Row(const duckdb::PropertyGraphCatalogEntry& graph) {
+    Comment(kPgClassTable, graph.oid, 0, graph.comment);
   }
 
   void Row(const duckdb::TypeCatalogEntry& type) {

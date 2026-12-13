@@ -29,6 +29,7 @@
 #include <iresearch/catalog/dependency.hpp>
 #include <iresearch/parser/constraints/foreign_key_constraint.hpp>
 #include <iresearch/parser/expression/columnref_expression.hpp>
+#include <iresearch/parser/parsed_data/alter_property_graph_info.hpp>
 #include <iresearch/parser/parsed_data/create_trigger_info.hpp>
 #include <iresearch/parser/parsed_expression.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
@@ -108,6 +109,11 @@ std::string OtherObjects(size_t count);
 
 std::string OthersDependOn(size_t count, std::string_view subject);
 
+bool ReferencesEntry(duckdb::CatalogTransaction transaction,
+                     duckdb::CatalogEntry& graph,
+                     const duckdb::CatalogEntry& subject,
+                     const duckdb::ParsedExpression& expression);
+
 void SetDefaults(duckdb::CatalogTransaction transaction,
                  duckdb::Catalog& catalog,
                  std::vector<PendingDefault>& defaults);
@@ -144,6 +150,14 @@ void DropColumnReaders(duckdb::CatalogTransaction transaction,
                        duckdb::TableCatalogEntry& table,
                        std::span<const duckdb::LogicalIndex> columns,
                        bool cascade);
+
+void DropGraphReaders(duckdb::CatalogTransaction transaction,
+                      duckdb::CatalogEntry& graph,
+                      const duckdb::AlterPropertyGraphInfo& info);
+
+std::string GraphPartUsingColumn(duckdb::CatalogTransaction transaction,
+                                 duckdb::TableCatalogEntry& table,
+                                 const duckdb::Identifier& column);
 
 void FollowSchemaRename(duckdb::CatalogTransaction transaction,
                         duckdb::CatalogEntry& schema,

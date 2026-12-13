@@ -40,6 +40,7 @@ KINDS = (
     ('OBJECT_ROLE', 'CLUSTER', ('ROLE_ENTRY',)),
     ('OBJECT_FDW', 'DATABASE', ('FOREIGN_DATA_WRAPPER_ENTRY',)),
     (None, 'SCHEMA', ('JOB_ENTRY',)),
+    ('OBJECT_PROPGRAPH', 'SCHEMA', ('PROPERTY_GRAPH_ENTRY',)),
     (None, 'NONE', ('INVALID', 'PREPARED_STATEMENT', 'COLLATION_ENTRY',
                     'COORDINATE_SYSTEM_ENTRY', 'TRIGGER_ENTRY',
                     'REPLICATION_ORIGIN_ENTRY',
@@ -179,7 +180,7 @@ def generate(gen):
         '\tstd::string_view noun;',
         '};',
         '',
-        'constexpr ObjectKind MakeObjectKind(CatalogType type) {',
+        'consteval ObjectKind MakeObjectKind(CatalogType type) {',
         '\tswitch (type) {',
     ]
     unnamed = []

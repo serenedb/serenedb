@@ -1,0 +1,47 @@
+statement ok
+CREATE TABLE race_v (id int PRIMARY KEY);
+
+
+statement ok
+CREATE PROPERTY GRAPH race_g VERTEX TABLES (race_v);
+
+
+connection race_one user=postgres
+statement ok
+BEGIN;
+
+
+connection race_one user=postgres
+query
+SELECT count(*) AS graphs FROM pg_class WHERE relname = 'race_g';
+----
+graphs
+1
+
+
+connection race_two user=postgres
+statement ok
+DROP PROPERTY GRAPH race_g;
+
+
+connection race_one user=postgres
+statement error
+DROP PROPERTY GRAPH race_g;
+----
+db error: ERROR: could not serialize access due to concurrent update of "race_g"
+
+
+connection race_one user=postgres
+statement ok
+ROLLBACK;
+
+
+query
+SELECT count(*) AS graphs FROM pg_class WHERE relname = 'race_g';
+----
+graphs
+0
+
+
+statement ok
+DROP TABLE race_v;

@@ -215,6 +215,9 @@ CatalogType GrantObjectType(const std::string &keyword) {
 	if (keyword == "TEXT SEARCH DICTIONARY") {
 		return CatalogType::TOKENIZER_ENTRY;
 	}
+	if (keyword == "PROPERTY GRAPH") {
+		return CatalogType::PROPERTY_GRAPH_ENTRY;
+	}
 	throw ParserException("unrecognized privilege object type %s", keyword);
 }
 

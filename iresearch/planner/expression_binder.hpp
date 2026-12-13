@@ -266,6 +266,8 @@ public:
 	//! variant and rewrites it through UNNEST. UNNEST itself is not a catalog
 	//! function - check IsUnnestFunction first where it can occur.
 	static bool IsSelectListSetReturningFunction(const Identifier &function_name);
+	void FindAggregateExprs(std::unique_ptr<ParsedExpression> &expr, std::vector<std::reference_wrapper<std::unique_ptr<ParsedExpression>>> &exprs);
+	bool HasSetReturningFunction(const ParsedExpression &expr);
 
 private:
 	idx_t binds_since_interrupt_check = 0;
@@ -332,7 +334,6 @@ protected:
 	virtual BindResult BindStar(StarExpression &expr, idx_t depth, bool root_expression);
 	BindResult BindMacro(FunctionExpression &expr, ScalarMacroCatalogEntry &macro, idx_t depth,
 	                             std::unique_ptr<ParsedExpression> &expr_ptr);
-	void FindAggregateExprs(std::unique_ptr<ParsedExpression> &expr, std::vector<std::reference_wrapper<std::unique_ptr<ParsedExpression>>> &exprs);
 	void UnfoldWindowMacroExpression(std::unique_ptr<ParsedExpression> &expr, ScalarMacroFunction &macro_def);
 	ScalarMacroFunction &UnfoldMacroExpression(FunctionExpression &function, ScalarMacroCatalogEntry &macro_func,
 	                                           std::unique_ptr<ParsedExpression> &expr, idx_t depth,
@@ -343,7 +344,6 @@ protected:
 	std::vector<bool> MacroArgumentsBindInPlace(FunctionExpression &function, ScalarMacroCatalogEntry &macro_func,
 	                                       std::vector<std::optional<MacroArgumentScan>> &scans);
 	bool IsSetReturningFunction(const FunctionExpression &function);
-	bool HasSetReturningFunction(const ParsedExpression &expr);
 	bool ReturnsAtMostOneRow(SelectNode &node, bool from_parameters_only);
 	bool MayAggregate(SelectNode &node);
 	std::vector<bool> BindSubqueryBodyArguments(const MacroBodyUse &use, DummyBinding &binding,

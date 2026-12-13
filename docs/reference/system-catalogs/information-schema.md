@@ -60,7 +60,7 @@ A `yes_or_no` column holds text, so compare it with `'YES'` or `'NO'`:
 
 ## All views
 
-`information_schema` holds 65 views and 4 tables:
+`information_schema` holds 75 views and 4 tables:
 
 <SqlLogicTest id="reference/system-catalogs/information-schema/catalog_contents" />
 
@@ -512,6 +512,70 @@ Columns: `authorization_identifier`, `foreign_server_catalog`, `foreign_server_n
 Always empty, as `user_mappings` is.
 
 Columns: `authorization_identifier`, `foreign_server_catalog`, `foreign_server_name`, `option_name`, `option_value`
+
+## Property graphs
+
+These views describe the graphs that [`CREATE PROPERTY GRAPH`](../sql/statements/create-property-graph.md) defines. An element table is a vertex or edge table of a graph, named in it by its alias.
+
+### property_graphs
+
+One row for each property graph.
+
+Columns: `property_graph_catalog`, `property_graph_schema`, `property_graph_name`
+
+### pg_element_tables
+
+One row for each element table of a graph. `element_table_kind` is `VERTEX` or `EDGE`, and `table_catalog`, `table_schema` and `table_name` name the table behind the alias. `element_table_definition` is always NULL.
+
+Columns: `property_graph_catalog`, `property_graph_schema`, `property_graph_name`, `element_table_alias`, `element_table_kind`, `table_catalog`, `table_schema`, `table_name`, `element_table_definition`
+
+### pg_element_table_key_columns
+
+The key columns of each element table, with `ordinal_position` giving a column's place in the key.
+
+Columns: `property_graph_catalog`, `property_graph_schema`, `property_graph_name`, `element_table_alias`, `column_name`, `ordinal_position`
+
+### pg_edge_table_components
+
+How each edge table joins its two vertex tables. `edge_end` is `SOURCE` or `DESTINATION`, and each row pairs a column of the edge table with the vertex table column it references, at `ordinal_position` in the key.
+
+Columns: `property_graph_catalog`, `property_graph_schema`, `property_graph_name`, `edge_table_alias`, `vertex_table_alias`, `edge_end`, `edge_table_column_name`, `vertex_table_column_name`, `ordinal_position`
+
+### pg_element_table_labels
+
+The labels of each element table.
+
+Columns: `property_graph_catalog`, `property_graph_schema`, `property_graph_name`, `element_table_alias`, `label_name`
+
+### pg_element_table_properties
+
+The properties of each element table, with the expression that computes each one from the table's columns: a column name, or an expression such as `(a + b)`.
+
+Columns: `property_graph_catalog`, `property_graph_schema`, `property_graph_name`, `element_table_alias`, `property_name`, `property_expression`
+
+### pg_labels
+
+One row for each label of a graph.
+
+Columns: `property_graph_catalog`, `property_graph_schema`, `property_graph_name`, `label_name`
+
+### pg_label_properties
+
+The properties of each label.
+
+Columns: `property_graph_catalog`, `property_graph_schema`, `property_graph_name`, `label_name`, `property_name`
+
+### pg_property_data_types
+
+The type of each property of a graph, in the type columns that [`columns`](#columns-columns) has.
+
+Columns: `property_graph_catalog`, `property_graph_schema`, `property_graph_name`, `property_name`, `data_type`, `character_maximum_length`, `character_octet_length`, `character_set_catalog`, `character_set_schema`, `character_set_name`, `collation_catalog`, `collation_schema`, `collation_name`, `numeric_precision`, `numeric_precision_radix`, `numeric_scale`, `datetime_precision`, `interval_type`, `interval_precision`, `user_defined_type_catalog`, `user_defined_type_schema`, `user_defined_type_name`, `scope_catalog`, `scope_schema`, `scope_name`, `maximum_cardinality`, `dtd_identifier`
+
+### pg_property_graph_privileges
+
+The `SELECT` privilege on each graph: one row for its owner and one for each role it is granted to, with `grantee` `PUBLIC` for a grant to every role.
+
+Columns: `grantor`, `grantee`, `property_graph_catalog`, `property_graph_schema`, `property_graph_name`, `privilege_type`, `is_grantable`
 
 ## SQL implementation
 

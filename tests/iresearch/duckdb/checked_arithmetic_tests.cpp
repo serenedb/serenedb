@@ -18,12 +18,17 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <iresearch/common/exception.hpp>
+#include <iresearch/common/exception/conversion_exception.hpp>
 #include <iresearch/common/limits.hpp>
 #include <iresearch/common/operator/add.hpp>
 #include <iresearch/common/operator/multiply.hpp>
 #include <iresearch/common/operator/subtract.hpp>
 #include <iresearch/common/types/date.hpp>
+#include <iresearch/common/types/datetime.hpp>
 #include <iresearch/common/types/hugeint.hpp>
+#include <iresearch/common/types/interval.hpp>
+#include <iresearch/common/types/timestamp.hpp>
 #include <iresearch/common/types/uhugeint.hpp>
 #include <limits>
 #include <random>
@@ -166,4 +171,115 @@ TEST(checked_arithmetic_test, date_plus_days_stays_finite) {
   ASSERT_TRUE(duckdb::TryAddOperator::Operation(duckdb::date_t::ninfinity(),
                                                 int32_t{5}, result));
   ASSERT_EQ(duckdb::date_t::ninfinity(), result);
+}
+
+TEST(checked_arithmetic_test, timestamp_from_date_and_time_stays_in_range) {
+  constexpr int32_t kLastDay = 106751991;
+  constexpr int64_t kLastTime = 14454775806;
+  constexpr auto kMax = std::numeric_limits<int64_t>::max();
+  duckdb::timestamp_t result;
+
+  ASSERT_EQ(86400000005, duckdb::Timestamp::FromDatetime(duckdb::date_t{1},
+                                                         duckdb::dtime_t{5})
+                           .value);
+  ASSERT_EQ(-86400000000 + 7, duckdb::Timestamp::FromDatetime(
+                                duckdb::date_t{-1}, duckdb::dtime_t{7})
+                                .value);
+  ASSERT_TRUE(duckdb::Timestamp::TryFromDatetime(
+    duckdb::date_t{kLastDay}, duckdb::dtime_t{kLastTime}, result));
+  ASSERT_EQ(kMax - 1, result.value);
+  ASSERT_FALSE(duckdb::Timestamp::TryFromDatetime(
+    duckdb::date_t{kLastDay}, duckdb::dtime_t{kLastTime + 1}, result));
+  ASSERT_FALSE(duckdb::Timestamp::TryFromDatetime(
+    duckdb::date_t{kLastDay}, duckdb::dtime_t{kLastTime + 2}, result));
+  ASSERT_FALSE(duckdb::Timestamp::TryFromDatetime(duckdb::date_t{kLastDay + 1},
+                                                  duckdb::dtime_t{0}, result));
+  ASSERT_TRUE(duckdb::Timestamp::TryFromDatetime(duckdb::date_t{-kLastDay},
+                                                 duckdb::dtime_t{0}, result));
+  ASSERT_EQ(-9223372022400000000, result.value);
+  ASSERT_FALSE(duckdb::Timestamp::TryFromDatetime(duckdb::date_t{-kLastDay - 1},
+                                                  duckdb::dtime_t{0}, result));
+  ASSERT_THROW(duckdb::Timestamp::FromDatetime(duckdb::date_t{kLastDay + 1},
+                                               duckdb::dtime_t{0}),
+               duckdb::ConversionException);
+}
+
+TEST(checked_arithmetic_test, timestamp_from_epoch_stays_in_range) {
+  constexpr auto kMax = std::numeric_limits<int64_t>::max();
+
+  ASSERT_EQ(1000000,
+            duckdb::Timestamp::FromEpochSecondsPossiblyInfinite(1).value);
+  ASSERT_EQ(-2000000, duckdb::Timestamp::FromEpochSeconds(-2).value);
+  ASSERT_EQ(
+    9223372036854000000,
+    duckdb::Timestamp::FromEpochSecondsPossiblyInfinite(9223372036854).value);
+  ASSERT_THROW(
+    duckdb::Timestamp::FromEpochSecondsPossiblyInfinite(9223372036855),
+    duckdb::ConversionException);
+  ASSERT_THROW(
+    duckdb::Timestamp::FromEpochSecondsPossiblyInfinite(-9223372036855),
+    duckdb::ConversionException);
+  ASSERT_EQ(duckdb::timestamp_t::infinity(),
+            duckdb::Timestamp::FromEpochSecondsPossiblyInfinite(kMax));
+  ASSERT_EQ(duckdb::timestamp_t::ninfinity(),
+            duckdb::Timestamp::FromEpochSecondsPossiblyInfinite(-kMax));
+
+  ASSERT_EQ(1000, duckdb::Timestamp::FromEpochMsPossiblyInfinite(1).value);
+  ASSERT_EQ(-2000, duckdb::Timestamp::FromEpochMs(-2).value);
+  ASSERT_EQ(
+    9223372036854775000,
+    duckdb::Timestamp::FromEpochMsPossiblyInfinite(9223372036854775).value);
+  ASSERT_THROW(duckdb::Timestamp::FromEpochMsPossiblyInfinite(9223372036854776),
+               duckdb::ConversionException);
+  ASSERT_EQ(duckdb::timestamp_t::infinity(),
+            duckdb::Timestamp::FromEpochMsPossiblyInfinite(kMax));
+  ASSERT_EQ(duckdb::timestamp_t::ninfinity(),
+            duckdb::Timestamp::FromEpochMsPossiblyInfinite(-kMax));
+}
+
+TEST(checked_arithmetic_test, interval_invert_stops_at_the_minimum) {
+  constexpr auto kMin32 = std::numeric_limits<int32_t>::min();
+  constexpr auto kMin64 = std::numeric_limits<int64_t>::min();
+
+  const auto inverted = duckdb::Interval::Invert({1, -2, 3});
+  ASSERT_EQ(-1, inverted.months);
+  ASSERT_EQ(2, inverted.days);
+  ASSERT_EQ(-3, inverted.micros);
+  const auto extreme =
+    duckdb::Interval::Invert({kMin32 + 1, kMin32 + 1, kMin64 + 1});
+  ASSERT_EQ(std::numeric_limits<int32_t>::max(), extreme.months);
+  ASSERT_EQ(std::numeric_limits<int32_t>::max(), extreme.days);
+  ASSERT_EQ(std::numeric_limits<int64_t>::max(), extreme.micros);
+
+  ASSERT_THROW(duckdb::Interval::Invert({kMin32, 0, 0}),
+               duckdb::OutOfRangeException);
+  ASSERT_THROW(duckdb::Interval::Invert({0, kMin32, 0}),
+               duckdb::OutOfRangeException);
+  ASSERT_THROW(duckdb::Interval::Invert({0, 0, kMin64}),
+               duckdb::OutOfRangeException);
+}
+
+TEST(checked_arithmetic_test, timestamp_difference_stays_in_range) {
+  constexpr auto kMax = std::numeric_limits<int64_t>::max();
+
+  const auto forward = duckdb::Interval::GetDifference(
+    duckdb::timestamp_t{172800000005}, duckdb::timestamp_t{0});
+  ASSERT_EQ(0, forward.months);
+  ASSERT_EQ(2, forward.days);
+  ASSERT_EQ(5, forward.micros);
+  const auto backward = duckdb::Interval::GetDifference(
+    duckdb::timestamp_t{0}, duckdb::timestamp_t{86400000001});
+  ASSERT_EQ(0, backward.months);
+  ASSERT_EQ(-1, backward.days);
+  ASSERT_EQ(-1, backward.micros);
+
+  ASSERT_THROW(duckdb::Interval::GetDifference(duckdb::timestamp_t{kMax - 1},
+                                               duckdb::timestamp_t{-10}),
+               duckdb::ConversionException);
+  ASSERT_THROW(duckdb::Interval::GetDifference(duckdb::timestamp_t::infinity(),
+                                               duckdb::timestamp_t{0}),
+               duckdb::InvalidInputException);
+  ASSERT_THROW(duckdb::Interval::GetDifference(
+                 duckdb::timestamp_t{0}, duckdb::timestamp_t::ninfinity()),
+               duckdb::InvalidInputException);
 }

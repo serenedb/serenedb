@@ -117,6 +117,47 @@ calls
 5002
 
 
+skipif postgres
+query
+EXPLAIN (FORMAT compact) SELECT count(*) AS n FROM (SELECT x, nextval('vjf_s') AS s FROM vjf_probe) AS p JOIN vjf_one ON p.x = vjf_one.y;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  PROJECTION (est=1) Projections: __internal_decompress_integral_integer(#0, 1000), #1, __internal_decompress_integral_integer(#2, 1000)
+    HASH_JOIN (est=1) Join Type: INNER; Conditions: x = y
+      PROJECTION (est=1000) Projections: __internal_compress_integral_utinyint(#0, 1000), #1
+        FILTER (est=1000) Expression: (x >= 1000)
+          PROJECTION (est=1000) Projections: x, s
+            IRESEARCH_SCAN (est=1000) Table: vjf_probe; Projections: x
+      PROJECTION (est=1) Projections: __internal_compress_integral_utinyint(#0, 1000)
+        IRESEARCH_SCAN (est=1) Table: vjf_one; Projections: y
+
+
+query
+SELECT count(*) AS n FROM (SELECT x FROM vjf_probe WHERE x > (SELECT min(x) FROM vjf_probe)) AS p JOIN vjf_one ON p.x = vjf_one.y;
+----
+n
+1
+
+
+skipif postgres
+query
+EXPLAIN (FORMAT compact) SELECT count(*) AS n FROM (SELECT x FROM vjf_probe WHERE x > (SELECT min(x) FROM vjf_probe)) AS p JOIN vjf_one ON p.x = vjf_one.y;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  PROJECTION (est=0) Projections: CAST(#0 AS INTEGER), CAST(#1 AS INTEGER), __internal_decompress_integral_integer(#2, 1000)
+    NESTED_LOOP_JOIN (est=0) Join Type: INNER; Conditions: SUBQUERY < x
+      PROJECTION (est=1) Projections: CAST(#0 AS SMALLINT)
+        COLUMN_DATA_SCAN (est=1)
+      PROJECTION (est=1) Projections: CAST(__internal_decompress_integral_integer(#0, 1000) AS SMALLINT), #1
+        HASH_JOIN (est=1) Join Type: INNER; Conditions: x = y
+          PROJECTION (est=1000) Projections: __internal_compress_integral_utinyint(#0, 1000)
+            IRESEARCH_SCAN (est=1000) Table: vjf_probe; Projections: x; Column Filter: (x >= 1000)
+          PROJECTION (est=1) Projections: __internal_compress_integral_utinyint(#0, 1000)
+            IRESEARCH_SCAN (est=1) Table: vjf_one; Projections: y
+
+
 statement ok
 CREATE TABLE vjf_big (x int);
 

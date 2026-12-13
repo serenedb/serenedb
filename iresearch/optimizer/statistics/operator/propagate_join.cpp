@@ -1,6 +1,7 @@
 #include "iresearch/common/types/hugeint.hpp"
 #include "iresearch/optimizer/filter_pushdown.hpp"
 #include "iresearch/optimizer/statistics_propagator.hpp"
+#include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/operator/logical_any_join.hpp"
@@ -10,6 +11,9 @@
 #include "iresearch/planner/operator/logical_join.hpp"
 #include "iresearch/planner/operator/logical_limit.hpp"
 #include "iresearch/planner/operator/logical_positional_join.hpp"
+#include "iresearch/planner/operator/logical_projection.hpp"
+
+#include <absl/algorithm/container.h>
 
 namespace duckdb {
 
@@ -348,6 +352,31 @@ unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(LogicalPosi
 	return std::move(node_stats);
 }
 
+static bool PushdownCrossesVolatileExpression(LogicalOperator &root, ColumnBinding binding) {
+	reference<LogicalOperator> op = root;
+	while (true) {
+		if (op.get().HasOwnVolatileExpressions()) {
+			return true;
+		}
+		if (op.get().type == LogicalOperatorType::LOGICAL_PROJECTION) {
+			auto &source = op.get().Cast<LogicalProjection>().GetExpression(binding);
+			if (source.GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
+				return false;
+			}
+			binding = source.Cast<BoundColumnRefExpression>().Binding();
+			op = *op.get().children[0];
+			continue;
+		}
+		auto child = absl::c_find_if(op.get().children, [&](const unique_ptr<LogicalOperator> &input) {
+			return absl::c_linear_search(input->GetColumnBindings(), binding);
+		});
+		if (child == op.get().children.end()) {
+			return false;
+		}
+		op = **child;
+	}
+}
+
 void StatisticsPropagator::CreateFilterFromJoinStats(unique_ptr<LogicalOperator> &child, unique_ptr<Expression> &expr,
                                                      const BaseStatistics &stats_before,
                                                      const BaseStatistics &stats_after) {
@@ -379,7 +408,8 @@ void StatisticsPropagator::CreateFilterFromJoinStats(unique_ptr<LogicalOperator>
 		return;
 	}
 
-	const bool push_down = !child->HasVolatileExpressions();
+	const bool push_down =
+	    !PushdownCrossesVolatileExpression(*child, expr->Cast<BoundColumnRefExpression>().Binding());
 	auto filter = make_uniq<LogicalFilter>();
 	filter->children.emplace_back(std::move(child));
 	child = std::move(filter);

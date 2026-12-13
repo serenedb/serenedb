@@ -197,35 +197,31 @@ TEST(RowLexerTest, FlagsQuotedFieldsAcrossBlocks) {
   }
 }
 
-TEST(RowLexerTest, TextEscapesAcrossBlocks) {
-  constexpr duckdb::idx_t kColumns = 4;
+constexpr duckdb::idx_t kEscapeColumns = 4;
+
+template<typename Field>
+void ExpectEscapedFields(const duckdb::RowDialect& dialect, char delimiter,
+                         Field&& field) {
   std::mt19937_64 rng(3);
-  const std::string pieces[] = {"\\\t",     "\\\n", "\\\\", "\\N", "\\.",
-                                "\\\\\\\t", "abc",  "",     "xyz "};
   for (int density = 0; density < 4; ++density) {
     std::string input;
     std::vector<duckdb::idx_t> ends;
-    std::vector<bool> escaped;
+    std::vector<bool> flagged;
     for (int row = 0; row < 500; ++row) {
-      for (duckdb::idx_t column = 0; column < kColumns; ++column) {
-        bool backslash = false;
-        for (uint64_t n = rng() % 8; n > 0; --n) {
-          const auto& piece = rng() % 4 < static_cast<uint64_t>(density)
-                                ? pieces[rng() % 6]
-                                : pieces[6 + rng() % 3];
-          backslash = backslash || piece.find('\\') != std::string::npos;
-          input += piece;
-        }
+      for (duckdb::idx_t column = 0; column < kEscapeColumns; ++column) {
+        const auto start = input.size();
+        field(rng, density, input);
         ends.push_back(input.size());
-        escaped.push_back(backslash);
-        input += column + 1 == kColumns ? '\n' : '\t';
+        flagged.push_back(input.find_first_of("\"\\", start) !=
+                          std::string::npos);
+        input += column + 1 == kEscapeColumns ? '\n' : delimiter;
       }
     }
     SCOPED_TRACE(testing::Message() << "density=" << density);
     const auto size = input.size();
     input.append(duckdb::CSV_BLOCK_BYTES, '\0');
-    duckdb::RowLexer lexer(duckdb::RowDialect::PostgresText('\t'), kColumns,
-                           duckdb::idx_t{1} << 20, false);
+    duckdb::RowLexer lexer(dialect, kEscapeColumns, duckdb::idx_t{1} << 20,
+                           false);
     duckdb::RowCursor cursor;
     lexer.Start(cursor, 0, true);
     duckdb::RowFields fields;
@@ -235,10 +231,48 @@ TEST(RowLexerTest, TextEscapesAcrossBlocks) {
     for (duckdb::idx_t i = 0; i < fields.end_count; ++i) {
       ASSERT_EQ(ends[i], fields.ends[i] & duckdb::ROW_FIELD_MASK)
         << "field " << i;
-      ASSERT_EQ(escaped[i], (fields.ends[i] & duckdb::ROW_FIELD_FLAG) != 0)
+      ASSERT_EQ(flagged[i], (fields.ends[i] & duckdb::ROW_FIELD_FLAG) != 0)
         << "field " << i;
     }
   }
+}
+
+TEST(RowLexerTest, TextEscapesAcrossBlocks) {
+  const std::string pieces[] = {"\\\t",     "\\\n", "\\\\", "\\N", "\\.",
+                                "\\\\\\\t", "abc",  "",     "xyz "};
+  ExpectEscapedFields(duckdb::RowDialect::PostgresText('\t'), '\t',
+                      [&](std::mt19937_64& rng, int density, std::string& out) {
+                        for (uint64_t n = rng() % 8; n > 0; --n) {
+                          out += rng() % 4 < static_cast<uint64_t>(density)
+                                   ? pieces[rng() % 6]
+                                   : pieces[6 + rng() % 3];
+                        }
+                      });
+}
+
+TEST(RowLexerTest, PostgresCsvEscapesAcrossBlocks) {
+  const std::string quoted[] = {"\\\"", "\\\\", ",",  "\"\"",
+                                "\\a",  "\n",   "q,", "\\\\\\\""};
+  const std::string plain[] = {"abc", "", "xyz ", "\\", "a\\b"};
+  ExpectEscapedFields(duckdb::RowDialect::PostgresCsv(',', '"', '\\'), ',',
+                      [&](std::mt19937_64& rng, int density, std::string& out) {
+                        for (uint64_t n = rng() % 6; n > 0; --n) {
+                          if (rng() % 4 >= static_cast<uint64_t>(density)) {
+                            out += plain[rng() % 3];
+                          } else if (rng() % 8 == 0) {
+                            out += plain[3 + rng() % 2];
+                          } else {
+                            out += '"';
+                            for (uint64_t k = rng() % 6; k > 0; --k) {
+                              const auto& piece = quoted[rng() % 8];
+                              if (piece != "\n" || rng() % 16 == 0) {
+                                out += piece;
+                              }
+                            }
+                            out += '"';
+                          }
+                        }
+                      });
 }
 
 }  // namespace

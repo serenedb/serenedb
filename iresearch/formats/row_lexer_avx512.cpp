@@ -139,6 +139,7 @@ struct Avx512RunSimd {
 		}
 		void Load(const char *batch, idx_t blocks, char quote, uint64_t *masks) {
 		}
+		template <bool FIELD_START>
 		idx_t Fix(uint64_t *terms, uint64_t *delims, uint64_t *quotes, idx_t blocks, uint64_t in_quotes,
 		          uint64_t after_closer, uint64_t after_term, uint64_t after_delimiter, uint64_t &carries) const {
 			static constexpr idx_t GROUPS = ROW_RUN_BATCH / 8;
@@ -178,7 +179,7 @@ struct Avx512RunSimd {
 				previous_bounds = bounds;
 				previous_closers = closers;
 			}
-			const uint64_t misplaced = JoinMasks(wrong_blocks) & BitsBelow(blocks);
+			const uint64_t misplaced = FIELD_START ? JoinMasks(wrong_blocks) & BitsBelow(blocks) : 0;
 			return misplaced ? static_cast<idx_t>(std::countr_zero(misplaced)) : blocks;
 		}
 
@@ -197,12 +198,12 @@ template void RowRunAvx512<false, true, true, false, false>(const RowRunArgs &ar
 template void RowRunAvx512<false, true, false, false, false>(const RowRunArgs &args, RowRunState &state);
 template void RowRunAvx512<false, false, true, false, false>(const RowRunArgs &args, RowRunState &state);
 template void RowRunAvx512<false, false, false, false, false>(const RowRunArgs &args, RowRunState &state);
-template void RowRunAvx512<false, false, false, true, false>(const RowRunArgs &args, RowRunState &state);
+template void RowRunAvx512<false, false, true, true, false>(const RowRunArgs &args, RowRunState &state);
 template void RowRunAvx512<true, true, true, false, false>(const RowRunArgs &args, RowRunState &state);
 template void RowRunAvx512<true, true, false, false, false>(const RowRunArgs &args, RowRunState &state);
 template void RowRunAvx512<true, false, true, false, false>(const RowRunArgs &args, RowRunState &state);
 template void RowRunAvx512<true, false, false, false, false>(const RowRunArgs &args, RowRunState &state);
-template void RowRunAvx512<true, false, false, true, false>(const RowRunArgs &args, RowRunState &state);
+template void RowRunAvx512<true, false, true, true, false>(const RowRunArgs &args, RowRunState &state);
 template void RowRunAvx512<false, false, true, false, true>(const RowRunArgs &args, RowRunState &state);
 template void RowRunAvx512<false, false, false, false, true>(const RowRunArgs &args, RowRunState &state);
 template void RowRunAvx512<false, true, false, false, false, true>(const RowRunArgs &args, RowRunState &state);

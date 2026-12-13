@@ -106,10 +106,11 @@ struct GenericRunSimd {
 				count += mask != 0;
 			}
 		}
+		template <bool FIELD_START>
 		idx_t Fix(uint64_t *terms, uint64_t *delims, uint64_t *quotes, idx_t blocks, uint64_t in_quotes,
 		          uint64_t after_closer, uint64_t after_term, uint64_t after_delimiter, uint64_t &carries) const {
 			uint64_t carry = in_quotes;
-			uint64_t closer = after_closer;
+			uint64_t closer = FIELD_START ? after_closer : 0;
 			carries = 0;
 			idx_t next = 0;
 			for (idx_t k = 0; k <= count; k++) {
@@ -135,14 +136,14 @@ struct GenericRunSimd {
 				const auto masks = QuotedMasks(quotes[block], line_feed, delimiter, carry,
 				                               block ? delims[block - 1] >> (CSV_BLOCK_BYTES - 1) : after_delimiter,
 				                               block ? terms[block - 1] >> (CSV_BLOCK_BYTES - 1) : after_term);
-				if (MisplacedQuotes(masks, line_feed | delimiter, closer)) {
+				if (FIELD_START && MisplacedQuotes(masks, line_feed | delimiter, closer)) {
 					return block;
 				}
 				terms[block] = masks.terms;
 				delims[block] = masks.delims;
 				carries |= carry << block;
 				carry = masks.in >> (CSV_BLOCK_BYTES - 1);
-				closer = masks.closers >> (CSV_BLOCK_BYTES - 1);
+				closer = FIELD_START ? masks.closers >> (CSV_BLOCK_BYTES - 1) : 0;
 				next = block + 1;
 			}
 			return blocks;
@@ -169,10 +170,10 @@ void RunBlocks(const RowRunArgs &args, RowRunState &state) {
 
 template <bool EXTRACT, bool STRICT_ROWS>
 void RunBlocks(bool quotes, bool escape, bool backslash, const RowRunArgs &args, RowRunState &state) {
-	if (quotes) {
+	if (!STRICT_ROWS && quotes && escape) {
+		RunBlocks<EXTRACT, false, true, true>(args, state);
+	} else if (quotes) {
 		RunBlocks<EXTRACT, STRICT_ROWS, true, false>(args, state);
-	} else if (!STRICT_ROWS && escape) {
-		RunBlocks<EXTRACT, false, false, true>(args, state);
 	} else if (backslash) {
 		RunBlocks<EXTRACT, STRICT_ROWS, false, false, false, true>(args, state);
 	} else {
@@ -608,11 +609,11 @@ bool RowLexer::LeanBlocks(RowCursor &cursor, const char *data, idx_t base, idx_t
 					RunBlocks<false, false, false, false, true>(args, run);
 				}
 			} else {
-				const bool quotes_inline = d.quote && (d.duckdb || !distinct_escape);
+				const bool quotes = d.quote != '\0';
 				if (check_arity && track_fields && args.merge_lines && !distinct_escape) {
-					RunBlocks<EXTRACT, true>(quotes_inline, distinct_escape, d.backslash, args, run);
+					RunBlocks<EXTRACT, true>(quotes, distinct_escape, d.backslash, args, run);
 				} else {
-					RunBlocks<EXTRACT, false>(quotes_inline, distinct_escape, d.backslash, args, run);
+					RunBlocks<EXTRACT, false>(quotes, distinct_escape, d.backslash, args, run);
 				}
 			}
 			pos = run.pos;

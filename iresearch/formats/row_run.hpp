@@ -327,6 +327,8 @@ static void RowRunBlocks(const RowRunArgs &a, RowRunState &s) {
 	uint64_t *const term_masks = block_masks[0];
 	uint64_t *const delim_masks = block_masks[1];
 	uint64_t *const quote_masks = block_masks[2];
+	uint64_t escaped_masks[ESCAPE ? ROW_RUN_BATCH : 1];
+	uint64_t escaper_masks[ESCAPE ? ROW_RUN_BATCH : 1];
 	const char *const data = a.data;
 	const idx_t base = a.base;
 	const idx_t end = a.end;
@@ -465,6 +467,7 @@ static void RowRunBlocks(const RowRunArgs &a, RowRunState &s) {
 		uint64_t escape_carries = 0;
 		uint64_t escapes_seen = 0;
 		idx_t escape_blocks = 0;
+		uint64_t escape_block_bits = 0;
 		const auto classify = [&]<bool INLINE_QUOTES, bool DENSE_ESCAPES = false> [[gnu::always_inline]] () {
 			for (; classified < blocks; classified++) {
 				const char *const block = batch + classified * ROW_RUN_BLOCK;
@@ -477,6 +480,18 @@ static void RowRunBlocks(const RowRunArgs &a, RowRunState &s) {
 				delim_masks[classified] = vector.Equal(delimiter);
 				if constexpr (INLINE_QUOTES) {
 					quote_scan.Note(vector, a.quote, quote_masks, classified);
+					if constexpr (ESCAPE) {
+						const uint64_t backslash = vector.Equal(a.escape);
+						if (backslash | escape_carry) {
+							simdjson::builtin::json_escape_scanner scanner {escape_carry};
+							const uint64_t escaped = scanner.next(backslash).escaped;
+							escape_carry = scanner.next_is_escaped;
+							escaped_masks[classified] = escaped;
+							escaper_masks[classified] = backslash & ~escaped;
+							escape_block_bits |= uint64_t(1) << classified;
+						}
+						escape_carries |= escape_carry << classified;
+					}
 				}
 				if constexpr (BACKSLASH) {
 					const uint64_t backslash = vector.Equal(a.escape);
@@ -519,23 +534,54 @@ static void RowRunBlocks(const RowRunArgs &a, RowRunState &s) {
 		uint64_t carries = 0;
 		const uint64_t batch_after_closer = after_closer;
 		if constexpr (QUOTES) {
-			const bool carried = (in_quotes | after_closer | after_opener | pending_flag) != 0;
-			if (inline_quotes && (carried || quote_scan.Any())) {
+			const bool carried =
+			    (in_quotes | after_closer | after_opener | pending_flag | (ESCAPE ? batch_escape_carry : 0)) != 0;
+			if (inline_quotes && (carried || quote_scan.Any() || escape_block_bits)) {
 				quote_scan.Load(batch, classified, a.quote, quote_masks);
 				if (careful) {
 					usable = 0;
-					while (!carried && usable < classified && !quote_masks[usable]) {
+					while (!carried && usable < classified && !quote_masks[usable] &&
+					       !((escape_block_bits >> usable) & 1)) {
 						usable++;
 					}
 					running = false;
 				} else {
 					quoted = true;
+					if constexpr (ESCAPE) {
+						for (uint64_t rest = escape_block_bits; rest; rest &= rest - 1) {
+							const idx_t block = std::countr_zero(rest);
+							quote_masks[block] &= ~escaped_masks[block];
+						}
+					}
 					uint64_t line_feeds[ROW_RUN_BATCH];
 					if (a.physical_lines) {
 						memcpy(line_feeds, term_masks, classified * sizeof(uint64_t));
 					}
-					usable = quote_scan.Fix(term_masks, delim_masks, quote_masks, classified, in_quotes, after_closer,
-					                        after_term, after_delimiter, carries);
+					D_ASSERT(!(STRICT_ROWS || ESCAPE) || a.field_start_quotes == STRICT_ROWS);
+					if constexpr (ESCAPE) {
+						usable = quote_scan.template Fix<false>(term_masks, delim_masks, quote_masks, classified,
+						                                        in_quotes, after_closer, after_term, after_delimiter,
+						                                        carries);
+					} else if (STRICT_ROWS || a.field_start_quotes) {
+						usable = quote_scan.template Fix<true>(term_masks, delim_masks, quote_masks, classified,
+						                                       in_quotes, after_closer, after_term, after_delimiter,
+						                                       carries);
+					} else {
+						usable = quote_scan.template Fix<false>(term_masks, delim_masks, quote_masks, classified,
+						                                        in_quotes, after_closer, after_term, after_delimiter,
+						                                        carries);
+					}
+					if constexpr (ESCAPE) {
+						for (uint64_t rest = escape_block_bits & BitsBelow(usable); rest; rest &= rest - 1) {
+							const idx_t block = std::countr_zero(rest);
+							const uint64_t in =
+							    SIMD::PrefixXor(quote_masks[block]) ^ (uint64_t(0) - ((carries >> block) & 1));
+							if (escaper_masks[block] & ~in) {
+								usable = block;
+								break;
+							}
+						}
+					}
 					if (a.physical_lines) {
 						for (idx_t block = 0; block < usable; block++) {
 							if (term_masks[block] != line_feeds[block]) {
@@ -642,7 +688,7 @@ static void RowRunBlocks(const RowRunArgs &a, RowRunState &s) {
 				}
 			}
 		}
-		if constexpr (BACKSLASH) {
+		if constexpr (BACKSLASH || ESCAPE) {
 			escape_carry = consumed ? (escape_carries >> (consumed - 1)) & 1 : batch_escape_carry;
 		}
 		settled = settled || (a.settle_length && a.no_quoted_newline && pos - a.origin > max_line_size);

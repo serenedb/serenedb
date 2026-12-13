@@ -21,10 +21,10 @@
 #pragma once
 
 #include <array>
-#include <duckdb/common/types/data_chunk.hpp>
-#include <duckdb/common/types/selection_vector.hpp>
-#include <duckdb/planner/table_filter.hpp>
-#include <duckdb/planner/table_filter_state.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/common/types/selection_vector.hpp>
+#include <iresearch/planner/table_filter.hpp>
+#include <iresearch/planner/table_filter_state.hpp>
 #include <memory>
 #include <span>
 #include <vector>
@@ -32,6 +32,7 @@
 #include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/index/column_extract.hpp"
+#include "iresearch/index/segment_reader.hpp"
 #include "iresearch/index/table_filter_iterator.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
@@ -40,7 +41,7 @@ namespace irs {
 class HitBatcher {
  public:
   HitBatcher(std::span<const ColumnstoreProjection> projections,
-             irs::field_id pk_field_id, bool track_scores);
+             irs::field_id pk_field_id, bool track_scores, bool prefetch);
 
   HitBatcher(const HitBatcher&) = delete;
   HitBatcher& operator=(const HitBatcher&) = delete;
@@ -53,10 +54,13 @@ class HitBatcher {
   // (ClassifySegmentColFilters) -- no re-check here, and `states` is the
   // worker's filter-state cache backing them. Both empty/null on the
   // count/top-k paths, where the plan applies the filters instead.
-  void BeginSegment(uint32_t seg_idx, const irs::ColReader* col_reader,
+  void BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
                     duckdb::ClientContext* context,
                     ColFilterStateCache* states = nullptr,
                     std::span<const ColFilterSpec> filters = {});
+
+  void CollectBlocks(const irs::SegmentReader& columns, uint64_t first,
+                     uint64_t last, std::vector<duckdb::FileRange>& out) const;
 
   bool Bound(uint32_t seg_idx) const noexcept {
     return _bound && _seg_idx == seg_idx;
@@ -114,6 +118,7 @@ class HitBatcher {
     uint8_t scratch_idx = 0;
     duckdb::LogicalType out_type;
     std::unique_ptr<irs::ColumnReader::ScanState> state;
+    std::unique_ptr<irs::ColumnReader::PointReader> point;
     std::unique_ptr<ExtractBinding> extract_binding;
     std::array<std::unique_ptr<irs::ColumnReader::VectorScratch>, 2> scratch;
   };
@@ -129,6 +134,7 @@ class HitBatcher {
   }
 
   void CloseGroup();
+  void PrefetchColumns(uint64_t anchor, duckdb::idx_t span);
   void ScatterGroup(uint64_t anchor, duckdb::idx_t span);
   std::pair<uint64_t, duckdb::idx_t> BuildSel(duckdb::idx_t first,
                                               duckdb::idx_t n);
@@ -157,9 +163,12 @@ class HitBatcher {
   std::span<const ColumnstoreProjection> _projections;
   const irs::field_id _pk_field_id;
   const bool _track_scores;
+  const bool _prefetch;
 
   std::unique_ptr<irs::ReadContext> _ctx;
+  const irs::SegmentReader* _col_reader = nullptr;
   std::vector<Column> _columns;
+  std::vector<duckdb::FileRange> _extents;
   std::vector<duckdb::idx_t> _absent;
   uint32_t _seg_idx = 0;
   const irs::ColumnReader* _rg_col = nullptr;
@@ -178,6 +187,8 @@ class HitBatcher {
   uint64_t _group_rg_end = 0;
   uint64_t _rg_cache_begin = 1;
   uint64_t _rg_cache_end = 0;
+  uint64_t _prefetched_begin = 1;
+  uint64_t _prefetched_end = 0;
 
   // Codec scans may zero-copy the output (e.g. FixedSizeScan SetData's the
   // vector straight at the pinned block), so every batch goes through

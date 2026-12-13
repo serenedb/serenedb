@@ -1,0 +1,21 @@
+show-column-names false
+
+# description: ADD COLUMN with no type (PEG) should give clean error; nested ADD FIELD on missing parent should give clean binder error
+
+statement ok
+create table mytbl(i bigint);
+
+statement error Table "mytbl" does not have a column with name "result"
+ALTER TABLE mytbl ADD IF NOT EXISTS result . v bigint;
+
+statement error Table "mytbl" does not have a column with name "result"
+ALTER TABLE mytbl ADD result . v bigint;
+
+statement error Column definition requires a type or generated expression
+ALTER TABLE mytbl ADD result . v;
+
+statement error Column definition requires a type or generated expression
+ALTER TABLE mytbl ADD IF NOT EXISTS result . v;
+
+statement error Table "mytbl" does not have a column with name "result"
+ALTER TABLE mytbl ADD IF NOT EXISTS result . v bigint;

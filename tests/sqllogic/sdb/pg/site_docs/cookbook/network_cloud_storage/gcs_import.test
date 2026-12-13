@@ -14,6 +14,7 @@ control substitution on
 statement ok
 CREATE OR REPLACE SECRET gcs_import_${__DATABASE__} (
     TYPE gcs,
+    SCOPE 'gs://docs-example-gcs-import',
     KEY_ID 'AKIAIOSFODNN7EXAMPLE',
     SECRET 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY'
 );
@@ -39,41 +40,3 @@ FROM read_parquet('${__TEST_DIR__}/cookbook_network_cloud_storage_gcs_import_exa
 id	name	value
 1	alpha	10
 2	beta	20
-
-# DOCS_TEST: example_003
-
-# DOCS_TEST_RAW
-#| ATTACH 'gs://⟨gcs_bucket⟩/⟨file.duckdb⟩' AS ⟨duckdb_database⟩ (READ_ONLY);
-
-# DOCS_TEST_BODY
-
-statement ok
-DETACH IF EXISTS db51;
-
-statement ok
-DETACH IF EXISTS db52;
-
-statement ok
-ATTACH '${__TEST_DIR__}/db51.duckdb' AS db52;
-
-statement ok
-DROP TABLE IF EXISTS db52.items;
-
-statement ok
-CREATE TABLE db52.items AS SELECT 1 AS id, 'alpha' AS name;
-
-statement ok
-DETACH db52;
-
-
-statement ok
-ATTACH '${__TEST_DIR__}/db51.duckdb' AS db51 (READ_ONLY);
-
-statement ok
-DETACH db51;
-
-statement ok
-DETACH IF EXISTS db51;
-
-statement ok
-DETACH IF EXISTS db52;

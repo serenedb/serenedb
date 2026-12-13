@@ -1,5 +1,6 @@
 ---
 title: "union"
+description: "The union template runs several analyzers over the same value and merges their tokens, to index a column both as a keyword and as n-grams."
 split: headings
 ---
 
@@ -39,10 +40,6 @@ Index each value both verbatim and as 2-grams:
 Index text both as individual words and as the whole phrase:
 
 <SqlLogicTest id="sql/statements/create_text_search_dictionary/union/example_002" />
-
-The same dictionary written as a list in the expression form:
-
-<SqlLogicTest id="sql/statements/create_text_search_dictionary/union/example_003" />
 
 ## See also
 

@@ -25,22 +25,22 @@
 #include <absl/strings/str_replace.h>
 
 #include <cstdint>
-#include <duckdb/catalog/catalog.hpp>
-#include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/table_function_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_transaction.hpp>
-#include <duckdb/common/types/value.hpp>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/common/vector.hpp>
-#include <duckdb/common/vector/struct_vector.hpp>
-#include <duckdb/common/vector_operations/vector_operations.hpp>
-#include <duckdb/common/vector_size.hpp>
-#include <duckdb/execution/execution_context.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/main/connection.hpp>
-#include <duckdb/parallel/thread_context.hpp>
-#include <duckdb/parser/keyword_helper.hpp>
-#include <duckdb/parser/tableref/table_function_ref.hpp>
+#include <iresearch/catalog/catalog.hpp>
+#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/table_function_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_transaction.hpp>
+#include <iresearch/common/types/value.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/vector.hpp>
+#include <iresearch/common/vector/struct_vector.hpp>
+#include <iresearch/common/vector_operations/vector_operations.hpp>
+#include <iresearch/common/vector_size.hpp>
+#include <iresearch/execution/execution_context.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/connection.hpp>
+#include <iresearch/parallel/thread_context.hpp>
+#include <iresearch/parser/keyword_helper.hpp>
+#include <iresearch/parser/tableref/table_function_ref.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -54,11 +54,11 @@ namespace sdb::connector {
 namespace {
 
 std::string Quote(const std::string& id) {
-  return duckdb::KeywordHelper::WriteQuoted(id, '"');
+  return duckdb::SQLQuotedIdentifier::ToString(id);
 }
 
 std::string SingleQuote(const std::string& s) {
-  return duckdb::KeywordHelper::WriteQuoted(s, '\'');
+  return duckdb::SQLString::ToString(s);
 }
 
 }  // namespace
@@ -124,15 +124,12 @@ void ExternalLookupIndexSource::PrepareLookup(
   const std::string& inner, duckdb::named_argument_map_t named) {
   const std::string_view func_name =
     _dialect == Dialect::Postgres ? "postgres_lookup" : "clickhouse_lookup";
-  auto& sys = duckdb::Catalog::GetSystemCatalog(context);
-  auto tx = duckdb::CatalogTransaction::GetSystemTransaction(*context.db);
-  auto& schema = sys.GetSchema(tx, DEFAULT_SCHEMA);
-  auto entry = schema.GetEntry(tx, duckdb::CatalogType::TABLE_FUNCTION_ENTRY,
-                               duckdb::Identifier{func_name});
+  auto entry =
+    duckdb::Catalog::GetBuiltinEntry<duckdb::TableFunctionCatalogEntry>(
+      *context.db, duckdb::Identifier{func_name});
   SDB_ASSERT(entry);
-  auto& tf_entry = entry->Cast<duckdb::TableFunctionCatalogEntry>();
   _lookup_func =
-    duckdb::BoundTableFunction{tf_entry.functions.GetFunctionByArguments(
+    duckdb::BoundTableFunction{entry->functions.GetFunctionByArguments(
       context, {duckdb::LogicalType::VARCHAR, duckdb::LogicalType::VARCHAR})};
 
   duckdb::vector<duckdb::Value> inputs;
@@ -293,7 +290,7 @@ void ExternalLookupIndexSource::BorrowKeyColumns(duckdb::Vector& pk,
   for (const auto& source : sources) {
     _key_chunk.data.emplace_back(duckdb::Vector::Ref(source));
   }
-  _key_chunk.SetCardinality(count);
+  _key_chunk.SetChildCardinality(count);
 }
 
 duckdb::idx_t ExternalLookupIndexSource::Materialize(

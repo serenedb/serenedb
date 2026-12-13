@@ -1,5 +1,6 @@
 ---
 title: DROP
+description: "Remove tables, views and other catalog objects with DROP. Use CASCADE to drop dependent objects, and IF EXISTS to skip missing ones."
 split: headings
 ---
 
@@ -58,9 +59,7 @@ Drop text search dictionary `dict`:
 
 ## Dependencies of Dropped Objects
 
-SereneDB performs limited dependency tracking for some object types.
-By default or if the `RESTRICT` clause is provided, the entry will not be dropped if there are any other objects that depend on it.
-If the `CASCADE` clause is provided then all the objects that are dependent on the object will be dropped as well.
+SereneDB tracks which objects depend on others. By default or if the `RESTRICT` clause is provided, the entry will not be dropped if there are any other objects that depend on it. If the `CASCADE` clause is provided then all the objects that are dependent on the object will be dropped as well.
 
 <SqlLogicTest id="sql/statements/drop/index/example_010" />
 
@@ -68,20 +67,30 @@ The `CASCADE` modifier drops both myschema and `myschema.t1`:
 
 <SqlLogicTest id="sql/statements/drop/index/example_011" />
 
-The following dependencies are tracked and thus will raise an error if the user tries to drop the depending object without the `CASCADE` modifier.
+A `DROP` statement may name several objects of one kind, separated by commas. They are dropped together: an object that depends on another object of the list does not stop the drop, whatever order they are listed in. If one of the names does not exist (without `IF EXISTS`), or an object outside the list depends on one of them, the statement fails and drops nothing:
 
-| Depending object type | Dependent object type |
-| --------------------- | --------------------- |
-| `SCHEMA`              | `FUNCTION`            |
-| `SCHEMA`              | `MACRO TABLE`         |
-| `SCHEMA`              | `MACRO`               |
-| `SCHEMA`              | `SCHEMA`              |
-| `SCHEMA`              | `SEQUENCE`            |
-| `SCHEMA`              | `TABLE`               |
-| `SCHEMA`              | `TYPE`                |
-| `SCHEMA`              | `VIEW`                |
-| `TABLE`               | `VIEW`                |
-| `TEXT SEARCH DICTIONARY` | `INDEX`            |
+<SqlLogicTest id="sql/statements/drop/index/example_016" />
+
+The following dependencies are tracked and thus will raise an error if the user tries to drop the object in the first column without the `CASCADE` modifier:
+
+| Dropped object | What depends on it | What `CASCADE` drops with it |
+| --- | --- | --- |
+| `SCHEMA` | Every object in the schema, nested schemas included | The objects |
+| Any other object | A view, function or macro that uses it | The view, function or macro |
+| `TABLE` | A foreign key that references it | The foreign key |
+| `TABLE` | A trigger on another table that uses it | The trigger |
+| `SEQUENCE` | A column default that uses it | The default |
+| `TYPE` | A table column of the type | The column |
+| `TYPE` | Another type that contains it | The other type |
+| `FUNCTION`, `MACRO`, `TEXT SEARCH DICTIONARY` | A column default or `CHECK` constraint that uses it | The default or the constraint |
+| `FUNCTION`, `MACRO`, `TEXT SEARCH DICTIONARY` | A generated column that uses it | The column |
+| `FUNCTION`, `MACRO`, `TEXT SEARCH DICTIONARY` | An index that uses it | The index |
+
+These uses are not tracked. The object is dropped, and what uses it fails afterwards:
+
+- A view or function that reads through a [foreign server](../create_server/index.md).
+- A [job](../create_job/index.md) that names the object in its body.
+- An index on a [temporary table](../create_table/index.md#temporary-tables) that uses the text search dictionary.
 
 ### Dependencies on Views
 
@@ -101,13 +110,8 @@ A view or macro may read objects of another database, and a table may take a col
 
 The same holds between concurrent transactions: when one transaction drops an object and another adds a reference to it from another database, whichever commits second fails at `COMMIT` and changes nothing.
 
-## Limitations on Reclaiming Disk Space
+## Reclaiming Disk Space
 
-Running `DROP TABLE` should free the memory used by the table, but not always disk space.
-Even if disk space does not decrease, the free blocks will be marked as `free`.
-For example, if we have a 2 GB file and we drop a 1 GB table, the file might still be 2 GB, but it should have 1 GB of free blocks in it.
-To check this, use the following `PRAGMA` and check the number of `free_blocks` in the output:
+`DROP TABLE`, `DROP INDEX` and `DROP DATABASE` remove the files of the dropped objects once the dropping transaction commits and no running query reads them; while a [backup](../../../operations/backup.md) runs, the files it uses stay until `pg_backup_stop`. `PRAGMA database_size` reports, for each database, the size of its tables and indexes in `database_size`:
 
 <SqlLogicTest id="sql/statements/drop/index/example_013" />
-
-To reclaim space after dropping a table, use the `CHECKPOINT` statement or compact the database by creating a fresh copy with the [`COPY FROM DATABASE` statement](../copy/index.md#copy-from-database--to).

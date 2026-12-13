@@ -1,0 +1,20 @@
+show-column-names false
+
+# description: Test correlated subqueries in WHERE clause
+
+statement ok
+CREATE TABLE test AS FROM VALUES (1, 22), (1, 21), (2, 22) v(id, b);
+
+# correlated subquery with one correlated expression
+query rowsort
+SELECT * FROM test WHERE b=(SELECT MIN(b) FROM test AS a WHERE a.id=test.id)
+----
+1	21
+2	22
+
+# correlated subquery with two correlated expressions
+query rowsort
+SELECT * FROM test WHERE b=(SELECT MIN(b) FROM test AS a WHERE a.id=test.id AND a.id < test.b)
+----
+1	21
+2	22

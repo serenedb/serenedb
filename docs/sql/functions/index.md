@@ -1,5 +1,7 @@
 ---
-title: Overview
+title: SQL Functions
+sidebar_label: Overview
+description: How to call SQL functions in SereneDB, chain calls with the dot operator, and list every built-in function with sdb_functions().
 redirect_from:
 - /docs/sql/functions/overview
 split: headings
@@ -47,6 +49,8 @@ For example, the following call returns a `Parser Error`:
 <SqlLogicTest id="sql/functions/index/example_006" />
 
 ## Query Functions
+
+Use the [PDF functions](pdf.md#read-page-text) to extract text, positions and ruled tables from PDF documents.
 
 The `sdb_functions()` table function shows the list of functions currently built into the system.
 

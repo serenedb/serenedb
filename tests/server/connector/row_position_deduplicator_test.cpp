@@ -22,7 +22,8 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
-#include <duckdb/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <latch>
 #include <random>
 #include <span>
@@ -31,9 +32,23 @@
 
 #include "connector/row_position.h"
 #include "connector/row_position_deduplicator.h"
+#include "index_dir.hpp"
 
 namespace sdb::connector {
 namespace {
+
+class View final : public ::tests::Reader {
+ public:
+  explicit View(std::span<const irs::doc_id_t> docs) {
+    std::vector<irs::WrittenSegment> segments;
+    segments.reserve(docs.size());
+    for (const auto count : docs) {
+      segments.push_back(
+        ::tests::MakeSegment(segments.size() + 1, count, count, 0));
+    }
+    Add(segments);
+  }
+};
 
 std::vector<int64_t> Kept(RowPositionDeduplicator& seen,
                           std::span<const uint64_t> positions) {
@@ -44,8 +59,8 @@ std::vector<int64_t> Kept(RowPositionDeduplicator& seen,
   for (size_t i = 0; i != positions.size(); ++i) {
     values[i] = static_cast<int64_t>(positions[i]);
   }
-  chunk.SetCardinality(positions.size());
-  const auto kept = seen.KeepFirst(chunk, 0);
+  chunk.SetCardinalityUnsafe(positions.size());
+  const auto kept = seen.Register(chunk, 0);
   EXPECT_EQ(kept, chunk.size());
   std::vector<int64_t> result;
   for (duckdb::idx_t i = 0; i != chunk.size(); ++i) {
@@ -59,8 +74,8 @@ std::vector<int64_t> Ints(std::span<const uint64_t> positions) {
 }
 
 TEST(RowPositionDeduplicatorTest, KeepsTheFirstSightOfEachPosition) {
-  const irs::doc_id_t docs[] = {10, 10};
-  RowPositionDeduplicator seen{docs};
+  const View view{{10, 10}};
+  RowPositionDeduplicator seen{view};
   const uint64_t first[] = {MakeRowPosition(0, 3), MakeRowPosition(1, 3),
                             MakeRowPosition(0, 3), MakeRowPosition(0, 1)};
   const uint64_t first_kept[] = {MakeRowPosition(0, 3), MakeRowPosition(1, 3),
@@ -75,8 +90,8 @@ TEST(RowPositionDeduplicatorTest, KeepsTheFirstSightOfEachPosition) {
 
 TEST(RowPositionDeduplicatorTest, RunsAcrossWordsAndPages) {
   constexpr irs::doc_id_t kDocs = 3 * 65536;
-  const irs::doc_id_t docs[] = {kDocs};
-  RowPositionDeduplicator seen{docs};
+  const View view{{kDocs}};
+  RowPositionDeduplicator seen{view};
   std::vector<uint64_t> run;
   for (irs::doc_id_t doc = 65536 - 100; doc != 65536 + 100; ++doc) {
     run.push_back(MakeRowPosition(0, doc));
@@ -101,7 +116,8 @@ TEST(RowPositionDeduplicatorTest, RunsAcrossWordsAndPages) {
 TEST(RowPositionDeduplicatorTest, ThreadsKeepEachPositionOnce) {
   constexpr irs::doc_id_t kDocs = 200'000;
   const irs::doc_id_t docs[] = {kDocs, kDocs / 2, 7};
-  RowPositionDeduplicator seen{docs};
+  const View view{docs};
+  RowPositionDeduplicator seen{view};
   std::vector<uint64_t> all;
   for (uint32_t segment = 0; segment != std::size(docs); ++segment) {
     for (irs::doc_id_t doc = 1; doc <= docs[segment]; ++doc) {
@@ -143,8 +159,8 @@ TEST(RowPositionDeduplicatorTest, ThreadsKeepEachPositionOnce) {
 TEST(RowPositionDeduplicatorTest, ThreadsRaceToAllocateTheSamePages) {
   constexpr uint32_t kPages = 512;
   constexpr irs::doc_id_t kPageDocs = 1 << 16;
-  const irs::doc_id_t docs[] = {kPages * kPageDocs};
-  RowPositionDeduplicator seen{docs};
+  const View view{{kPages * kPageDocs}};
+  RowPositionDeduplicator seen{view};
   std::vector<uint64_t> positions;
   for (uint32_t page = 0; page != kPages; ++page) {
     positions.push_back(MakeRowPosition(0, page * kPageDocs + 1));
@@ -168,6 +184,40 @@ TEST(RowPositionDeduplicatorTest, ThreadsRaceToAllocateTheSamePages) {
   }
   absl::c_sort(merged);
   EXPECT_EQ(merged, Ints(positions));
+}
+
+TEST(RowPositionDeduplicatorTest, PositionsHoldEachKeptPositionOnce) {
+  const uint32_t segments[] = {0, 1, 5, 9};
+  const irs::doc_id_t docs[] = {1,     2,     63,    64,     65535,
+                                65536, 65537, 70000, 200000, 4000000};
+  const View view{std::vector<irs::doc_id_t>(10, 4000000)};
+  RowPositionDeduplicator seen{view};
+  std::vector<uint64_t> positions;
+  for (const auto segment : segments) {
+    for (const auto doc : docs) {
+      positions.push_back(MakeRowPosition(segment, doc));
+    }
+  }
+  EXPECT_EQ(Kept(seen, positions), Ints(positions));
+  EXPECT_TRUE(Kept(seen, positions).empty());
+  auto removal = std::move(seen).Positions();
+  EXPECT_FALSE(removal.Empty());
+  for (const auto segment : segments) {
+    const auto mask = std::move(removal.Group(segment)).Finish();
+    std::vector<irs::doc_id_t> read(mask.Count());
+    irs::DocumentMask::Cursor cursor{mask};
+    ASSERT_EQ(read.size(), cursor.Read(read));
+    EXPECT_EQ((std::vector<irs::doc_id_t>{std::begin(docs), std::end(docs)}),
+              read)
+      << segment;
+  }
+  EXPECT_TRUE(std::move(removal.Group(2)).Finish().Empty());
+}
+
+TEST(RowPositionDeduplicatorTest, NothingSeenIsNoRemoval) {
+  const View view{{5, 5, 5}};
+  RowPositionDeduplicator seen{view};
+  EXPECT_TRUE(std::move(seen).Positions().Empty());
 }
 
 }  // namespace

@@ -23,7 +23,7 @@
 #include <cstdint>
 #include <utility>
 
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/collect.hpp"
 #include "iresearch/search/detail/plan.hpp"
 #include "iresearch/search/detail/scored_context.hpp"
@@ -118,29 +118,29 @@ struct Family {
   }
 
   static Result MakePosting(const detail::PostingClause& posting,
-                            const SubReader& segment, const DocsContext&,
+                            const SegmentView& segment, const DocsContext&,
                             ScoreMergeType) {
     return detail::LeadOf(posting, nullptr, segment);
   }
 
   static Result MakePosting(const detail::PostingClause& posting,
-                            const SubReader& segment, const ScoredContext& ctx,
-                            ScoreMergeType) {
+                            const SegmentView& segment,
+                            const ScoredContext& ctx, ScoreMergeType) {
     return MakePostingScored(posting, segment,
                              {.segment = &segment, .fetcher = ctx.fetcher});
   }
 
-  static Result MakeAll(const SubReader& segment, const DocsContext&,
+  static Result MakeAll(const SegmentView& segment, const DocsContext&,
                         ScoreMergeType, score_t) {
     return MakeAllDocs(segment);
   }
 
-  static Result MakeAll(const SubReader& segment, const ScoredContext&,
+  static Result MakeAll(const SegmentView& segment, const ScoredContext&,
                         ScoreMergeType, score_t absorbed) {
     return MakeAllScored(segment, absorbed);
   }
 
-  static Result MakeLiveDocs(const SubReader& segment);
+  static Result MakeLiveDocs(const SegmentView& segment);
 
   static detail::TableFilter* BitsetTable(const DocsContext&) noexcept {
     return nullptr;

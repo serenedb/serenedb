@@ -24,16 +24,13 @@
 
 #include <absl/functional/function_ref.h>
 
-#include <atomic>
-#ifdef __AVX2__
-#include <immintrin.h>
-#endif
-
 #include <algorithm>
+#include <atomic>
 #include <bit>
 #include <cstring>
 #include <limits>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include "iresearch/formats/posting_meta.hpp"
@@ -47,6 +44,7 @@
 #include "iresearch/utils/memory.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/simd.hpp"
 #include "iresearch/utils/string.hpp"
 #include "iresearch/utils/system_compiler.hpp"
 #include "iresearch/utils/type_limits.hpp"
@@ -111,6 +109,10 @@ class LoserScoreCollector {
 
   IRS_FORCE_INLINE uint64_t TotalMatches() const noexcept { return _count; }
 
+  IRS_FORCE_INLINE bool Admits(score_t score) const noexcept {
+    return score > ScoreThreshold();
+  }
+
   IRS_FORCE_INLINE void Add(score_t score, doc_id_t doc) noexcept {
     ++_count;
     const auto old_threshold = ScoreThreshold();
@@ -145,14 +147,45 @@ class LoserScoreCollector {
       word &= GetScoreMask(score_base, new_threshold);
       const doc_id_t doc_base = min + i * BitsRequired<uint64_t>();
 
-      while (word != 0) {
-        const doc_id_t bit = std::countr_zero(word);
-        word = PopBit(word);
+      ForEachSetBit(word, [&](uint32_t bit) IRS_FORCE_INLINE {
         TryPush(new_threshold, score_base[bit], doc_base + bit);
-      }
+      });
 
       std::memset(score_base, 0, BitsRequired<uint64_t>() * sizeof(score_t));
     }
+    if (old_threshold < new_threshold) {
+      RaiseScoreThreshold(old_threshold, new_threshold);
+    }
+  }
+
+  template<bool Keep = false>
+  IRS_FORCE_INLINE void ConsumeConstant(
+    score_t score, uint64_t* mask, doc_id_t min, size_t num_blocks,
+    utils::Need<Keep, const uint64_t*> keep) noexcept {
+    const auto take = [&](size_t i) IRS_FORCE_INLINE {
+      const auto word = std::exchange(mask[i], 0);
+      if constexpr (Keep) {
+        return word != 0 ? keep[i] : 0;
+      } else {
+        return word;
+      }
+    };
+    const auto old_threshold = ScoreThreshold();
+    auto new_threshold = old_threshold;
+    size_t i = 0;
+    for (; i != num_blocks && score > new_threshold; ++i) {
+      auto word = take(i);
+      _count += std::popcount(word);
+      const doc_id_t doc_base = min + i * BitsRequired<uint64_t>();
+      ForEachSetBit(word, [&](uint32_t bit) IRS_FORCE_INLINE {
+        TryPush(new_threshold, score, doc_base + bit);
+      });
+    }
+    uint64_t count = 0;
+    for (; i != num_blocks; ++i) {
+      count += std::popcount(take(i));
+    }
+    _count += count;
     if (old_threshold < new_threshold) {
       RaiseScoreThreshold(old_threshold, new_threshold);
     }
@@ -164,17 +197,13 @@ class LoserScoreCollector {
     const auto old_threshold = ScoreThreshold();
     auto new_threshold = old_threshold;
     size_t i = 0;
-#ifdef __AVX2__
     for (; i + 8 <= count; i += 8) {
-      auto pass = static_cast<unsigned>(_mm256_movemask_ps(_mm256_cmp_ps(
-        _mm256_loadu_ps(scores + i), _mm256_set1_ps(new_threshold), kCmpPred)));
-      while (pass != 0) {
-        const int bit = std::countr_zero(pass);
-        pass = PopBit(pass);
+      const uint32_t pass =
+        simd::MoveMask(simd::Load<simd::F32x8>(scores + i) > new_threshold);
+      ForEachSetBit(pass, [&](uint32_t bit) IRS_FORCE_INLINE {
         TryPush(new_threshold, scores[i + bit], docs[i + bit]);
-      }
+      });
     }
-#endif
     for (; i < count; ++i) {
       TryPush(new_threshold, scores[i], docs[i]);
     }
@@ -195,42 +224,24 @@ class LoserScoreCollector {
     }
   }
 
-#ifdef __AVX2__
-  static constexpr int kCmpPred = _CMP_GT_OQ;
-
   IRS_FORCE_INLINE static uint64_t GetScoreMask(
     const score_t* IRS_RESTRICT scores, score_t threshold) noexcept {
-    const auto v = _mm256_set1_ps(threshold);
-    const auto max = _mm256_max_ps(
-      _mm256_max_ps(
-        _mm256_max_ps(_mm256_loadu_ps(scores), _mm256_loadu_ps(scores + 8)),
-        _mm256_max_ps(_mm256_loadu_ps(scores + 16),
-                      _mm256_loadu_ps(scores + 24))),
-      _mm256_max_ps(_mm256_max_ps(_mm256_loadu_ps(scores + 32),
-                                  _mm256_loadu_ps(scores + 40)),
-                    _mm256_max_ps(_mm256_loadu_ps(scores + 48),
-                                  _mm256_loadu_ps(scores + 56))));
-    if (_mm256_movemask_ps(_mm256_cmp_ps(max, v, kCmpPred)) == 0) {
+    const auto at = [&](size_t i) IRS_FORCE_INLINE {
+      return simd::Load<simd::F32x8>(scores + 8 * i);
+    };
+    const auto max = [](simd::F32x8 a, simd::F32x8 b)
+                       IRS_FORCE_INLINE { return a > b ? a : b; };
+    const auto top = max(max(max(at(0), at(1)), max(at(2), at(3))),
+                         max(max(at(4), at(5)), max(at(6), at(7))));
+    if (simd::MoveMask(top > threshold) == 0) {
       return 0;
     }
     uint64_t mask = 0;
-    for (int i = 0; i < 64; i += 8) {
-      const uint64_t bits = _mm256_movemask_ps(
-        _mm256_cmp_ps(_mm256_loadu_ps(scores + i), v, kCmpPred));
-      mask |= bits << i;
+    for (size_t i = 0; i != 8; ++i) {
+      mask |= uint64_t{simd::MoveMask(at(i) > threshold)} << (8 * i);
     }
     return mask;
   }
-#else
-  IRS_FORCE_INLINE static uint64_t GetScoreMask(
-    const score_t* IRS_RESTRICT scores, score_t threshold) noexcept {
-    uint64_t mask = 0;
-    for (int i = 0; i < 64; ++i) {
-      mask |= uint64_t{scores[i] > threshold} << i;
-    }
-    return mask;
-  }
-#endif
 
   static constexpr uint32_t kNone = std::numeric_limits<uint32_t>::max();
   static constexpr uint64_t kKeyMask = 0xFFFFFFFF00000000;

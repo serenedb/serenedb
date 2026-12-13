@@ -20,18 +20,18 @@
 
 #pragma once
 
+#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <memory>
 
 #include "iresearch/formats/posting_meta.hpp"
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/search/detail/resolve.hpp"
-#include "iresearch/store/data_input.hpp"
 #include "iresearch/types.hpp"
 
 namespace irs {
 
 struct TermReader;
-class ColReader;
+class SegmentReader;
 class ColumnReader;
 class QuantizerCodebook;
 
@@ -45,9 +45,9 @@ struct VectorState {
 
   const TermReader* reader = nullptr;
   const ColumnReader* vector_column = nullptr;
-  const ColReader* col_reader = nullptr;
+  const SegmentReader* col_reader = nullptr;
   ManagedVector<PostingMeta> cookies;
-  std::unique_ptr<IndexInput> payload;
+  const duckdb::InputFile* payload = nullptr;
   uint64_t estimation = 0;
 
   VectorQuantization quant = VectorQuantization::None;

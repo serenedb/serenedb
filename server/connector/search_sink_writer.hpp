@@ -20,20 +20,19 @@
 
 #pragma once
 
-#include <absl/container/flat_hash_map.h>
 #include <absl/functional/any_invocable.h>
 
 #include <array>
 #include <cstdint>
-#include <duckdb/common/allocator.hpp>
-#include <duckdb/common/enums/compression_type.hpp>
-#include <duckdb/common/vector/unified_vector_format.hpp>
-#include <duckdb/storage/arena_allocator.hpp>
 #include <iresearch/analysis/token_attributes.hpp>
 #include <iresearch/analysis/token_batch.hpp>
+#include <iresearch/common/allocator.hpp>
+#include <iresearch/common/enums/compression_type.hpp>
+#include <iresearch/common/vector/unified_vector_format.hpp>
 #include <iresearch/formats/column/column_writer.hpp>
 #include <iresearch/index/column_info.hpp>
-#include <iresearch/index/index_writer.hpp>
+#include <iresearch/index/segment_session.hpp>
+#include <iresearch/storage/arena_allocator.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
@@ -44,15 +43,14 @@
 #include <vector>
 
 #include "catalog/entry/inverted_index.h"
+#include "connector/constraint_keys.h"
 #include "connector/duckdb_sink_writer_base.h"
 #include "connector/index_expression.hpp"
 #include "connector/inet_terms.h"
-#include "connector/inverted_store_index.h"
 #include "connector/primary_key.h"
 #include "pg/types/logical.h"
 #include "search/search_analyzer_impl.h"
 #include "search/store.h"
-#include "server/utils/primary_key.h"
 
 namespace duckdb {
 
@@ -71,15 +69,6 @@ inline EntryInfoProvider MakeEntryInfoProvider(
   const catalog::InvertedIndexConfig& config) {
   return
     [&config](irs::field_id field_id) { return config.FindEntry(field_id); };
-}
-
-inline TokenizerProvider BoundTokenizers(
-  catalog::IndexTokenizers::Bound tokenizers) {
-  return [tokenizers = std::move(tokenizers)](irs::field_id id) mutable {
-    const auto it = tokenizers.find(id);
-    return it == tokenizers.end() ? catalog::ColumnTokenizer{}
-                                  : std::move(it->second);
-  };
 }
 
 inline std::vector<ColumnId> IndexedColumnIds(
@@ -110,11 +99,12 @@ inline const catalog::InvertedIndexField* AllStoredEntry() {
 class SearchSinkInsertBaseImpl {
  public:
   SearchSinkInsertBaseImpl(
-    irs::IndexWriter::Transaction& trx, TokenizerProvider&& tokenizer_provider,
+    irs::SegmentSession& trx, TokenizerProvider&& tokenizer_provider,
     EntryInfoProvider&& entry_info_provider,
-    PkColumnKind pk = PkColumnKind::Has,
+    catalog::PkColumnKind pk = catalog::PkColumnKind::Has,
     std::vector<IndexedExpression>&& indexed_exprs = {},
-    const catalog::InvertedIndexConfig* config = nullptr);
+    const catalog::InvertedIndexConfig* config = nullptr,
+    std::vector<ConstraintKeyEncoder>&& constraint_keys = {});
 
   void InitImpl(size_t batch_size, const duckdb::Vector* pk = nullptr);
 
@@ -139,6 +129,10 @@ class SearchSinkInsertBaseImpl {
 
   std::span<const IndexedExpression> IndexedExpressions() const noexcept {
     return _indexed_expressions;
+  }
+
+  auto ConstraintKeys(this auto& self) noexcept {
+    return std::span{self._constraint_keys};
   }
 
   void FinishImpl();
@@ -262,13 +256,13 @@ class SearchSinkInsertBaseImpl {
   Field _field;
   irs::field_id _id = irs::field_limits::invalid();
   irs::DictLayout _layout = irs::DictLayout::String;
-  irs::IndexWriter::Transaction* _trx;
-  std::optional<irs::IndexWriter::Document> _document;
+  irs::SegmentSession* _trx;
+  std::optional<irs::SegmentWriter::Batch> _document;
 
   irs::containers::FlatHashMap<irs::field_id, irs::ColumnWriter*>
     _column_writers;
   irs::ColumnWriter* _pk_column_writer = nullptr;
-  PkColumnKind _pk;
+  catalog::PkColumnKind _pk;
 
   duckdb::ArenaAllocator _json_strings{duckdb::Allocator::DefaultAllocator()};
   irs::JsonLeafReader _json_reader{_json_strings};
@@ -308,6 +302,7 @@ class SearchSinkInsertBaseImpl {
   std::unique_ptr<InetBatch> _inet_batch;
   StoreAppender _store_appender;
   std::vector<IndexedExpression> _indexed_expressions;
+  std::vector<ConstraintKeyEncoder> _constraint_keys;
   irs::containers::FlatHashMap<ColumnId, std::vector<irs::field_id>>
     _terms_by_column;
 
@@ -319,10 +314,10 @@ class DuckDBSearchSinkInsertWriter final : public DuckDBSinkIndexWriter,
                                            public SearchSinkInsertBaseImpl {
  public:
   DuckDBSearchSinkInsertWriter(
-    irs::IndexWriter::Transaction& trx, TokenizerProvider&& tokenizer_provider,
+    irs::SegmentSession& trx, TokenizerProvider&& tokenizer_provider,
     std::span<const ColumnId> indexed_columns,
     EntryInfoProvider&& entry_info_provider = NoEntryInfoProvider(),
-    PkColumnKind pk = PkColumnKind::Has)
+    catalog::PkColumnKind pk = catalog::PkColumnKind::Has)
     : SearchSinkInsertBaseImpl{trx, std::move(tokenizer_provider),
                                std::move(entry_info_provider), pk},
       _indexed{indexed_columns.begin(), indexed_columns.end()} {}
@@ -352,14 +347,22 @@ class DuckDBSearchSinkInsertWriter final : public DuckDBSinkIndexWriter,
   irs::containers::FlatHashSet<ColumnId> _indexed;
 };
 
-std::unique_ptr<SearchSinkInsertBaseImpl> MakeSearchTableInsertSink(
-  irs::IndexWriter::Transaction& trx, const search::Store& shard,
-  duckdb::Catalog& catalog, duckdb::ClientContext& context);
+struct SearchTableInsertSink {
+  std::unique_ptr<SearchSinkInsertBaseImpl> sink;
+  uint64_t version = 0;
+};
+
+SearchTableInsertSink MakeSearchTableInsertSink(irs::SegmentSession& trx,
+                                                const search::Store& shard,
+                                                duckdb::Catalog& catalog,
+                                                duckdb::ClientContext& context);
 
 void WriteChunkToSearchSink(SearchSinkInsertBaseImpl& sink,
                             duckdb::DataChunk& chunk,
                             std::span<const ColumnId> column_ids,
                             duckdb::idx_t table_id,
-                            duckdb::ClientContext& context);
+                            duckdb::ClientContext& context,
+                            std::span<const ColumnId> copied = {},
+                            bool index = true);
 
 }  // namespace sdb::connector

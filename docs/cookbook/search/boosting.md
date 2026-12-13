@@ -1,5 +1,6 @@
 ---
 title: Relevance Tuning
+description: "Tune search relevance in SQL: boost title matches over body matches with the ^ operator and multiply the BM25 score by a popularity column."
 sidebar_position: 12
 split: page
 ---
@@ -41,6 +42,6 @@ Multiply the score by a stored `popularity` column and the ranking shifts toward
 
 ## See also
 
-- [BM25/TFIDF Ranking](./ranking.md): scoring functions and their `k1` and `b` parameters
+- [BM25 vs TF-IDF](./ranking.md): scoring functions and their `k1` and `b` parameters
 - [Scoring reference](../../sql/functions/search/scoring.md): the `BM25` and `TFIDF` signatures
 - [Semantic and Hybrid Search](./hybrid-search.md): blending keyword and vector rankings

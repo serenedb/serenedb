@@ -1,0 +1,244 @@
+//===----------------------------------------------------------------------===//
+//                         DuckDB
+//
+// duckdb/main/query_profiler.hpp
+//
+//
+//===----------------------------------------------------------------------===//
+
+#pragma once
+
+#include "iresearch/common/common.hpp"
+#include "iresearch/common/enums/profiling_coverage.hpp"
+#include "iresearch/common/deque.hpp"
+#include "iresearch/common/enums/metric_type.hpp"
+#include "iresearch/main/profiler/profiler_print_format.hpp"
+#include "iresearch/common/exception.hpp"
+#include "iresearch/common/numeric_utils.hpp"
+#include "iresearch/common/optional_ptr.hpp"
+#include "iresearch/common/pair.hpp"
+#include "iresearch/common/profiler.hpp"
+#include "iresearch/common/reference_map.hpp"
+#include "iresearch/common/string_util.hpp"
+#include "iresearch/common/types/data_chunk.hpp"
+#include "iresearch/common/unordered_map.hpp"
+#include "iresearch/common/winapi.hpp"
+#include "iresearch/execution/expression_executor_state.hpp"
+#include "iresearch/execution/physical_operator.hpp"
+#include "iresearch/main/profiler/profiling_node.hpp"
+#include "iresearch/main/profiler/profiling_utils.hpp"
+
+namespace duckdb {
+
+class BaseTreeRenderer;
+class ClientContext;
+class ExpressionExecutor;
+class ProfilingNode;
+class PhysicalOperator;
+class TreeRenderer;
+class SQLStatement;
+struct MetricsTimer;
+class OperatorProfiler;
+
+//! A JSON-like recursive profiling value.
+//! FIXME: this should at some point be replaced by a "Value" - but that's not easily possible until our VARIANT Value
+//! is extended to be able to easily hold arbitrary values
+enum class QueryProfileResultKind {
+	VALUE,
+	LIST,
+	OBJECT,
+};
+
+struct QueryProfileResult {
+	QueryProfileResultKind kind = QueryProfileResultKind::OBJECT;
+	//! Non-empty for children of an OBJECT node; empty for LIST items and the root
+	string key;
+	//! Valid when kind == VALUE
+	Value value;
+	//! Ordered children; valid when kind == LIST or OBJECT
+	vector<unique_ptr<QueryProfileResult>> children;
+
+	//! Add a named VALUE leaf to this OBJECT node
+	void AddValue(std::string_view k, Value val);
+	//! Add a named OBJECT child to this OBJECT node; returns the new child
+	QueryProfileResult &AddObject(std::string_view k);
+	//! Add a named LIST child to this OBJECT node; returns the new child
+	QueryProfileResult &AddList(std::string_view k);
+	//! Append an anonymous OBJECT item to this LIST node; returns the new item
+	QueryProfileResult &AppendObject();
+	//! Returns true if this node is a nested type (OBJECT or LIST)
+	bool IsNested() const {
+		return kind == QueryProfileResultKind::OBJECT || kind == QueryProfileResultKind::LIST;
+	}
+};
+
+//! QueryProfiler collects the profiling metrics of a query.
+class QueryProfiler {
+public:
+	using TreeMap = reference_map_t<const PhysicalOperator, reference<ProfilingNode>>;
+
+public:
+	DUCKDB_API explicit QueryProfiler(ClientContext &context);
+
+public:
+	DUCKDB_API bool IsEnabled() const;
+	//! Create the TreeRenderer for the given profiler format name (e.g. "json", "query_tree"). Returns nullptr for the
+	//! "no_output" format, and throws if the format name is not recognized.
+	DUCKDB_API unique_ptr<TreeRenderer> CreateProfiler(const string &name) const;
+	//! Returns the renderer to use for the given ProfilerPrintFormat, taking the configured default format into
+	//! account.
+	DUCKDB_API unique_ptr<TreeRenderer>
+	GetRenderer(const ProfilerPrintFormat &format = ProfilerPrintFormat::Default()) const;
+	DUCKDB_API bool PrintOptimizerOutput() const;
+	DUCKDB_API string GetSaveLocation() const;
+
+	DUCKDB_API static QueryProfiler &Get(ClientContext &context);
+
+	DUCKDB_API void Start(std::string_view query);
+	DUCKDB_API void Reset();
+	DUCKDB_API void StartQuery(std::string_view query, bool is_explain_analyze = false,
+	                           bool start_at_optimizer = false);
+	DUCKDB_API void EndQuery();
+	//! Finalize query metrics for output; safe to call multiple times.
+	DUCKDB_API void FinalizeMetrics();
+
+	//! Track bytes read and the time spent reading.
+	DUCKDB_API void TrackBytesRead(idx_t amount, idx_t elapsed_us);
+	//! Track bytes written and the time spent writing.
+	DUCKDB_API void TrackBytesWritten(idx_t amount, idx_t elapsed_us);
+	//! Track bytes spilled to the temporary directory (always tracked, even when profiling disabled).
+	DUCKDB_API void TrackBytesSpilled(idx_t amount);
+	//! Track memory allocated (thread-safe; always tracked).
+	DUCKDB_API void TrackTotalMemoryAllocated(idx_t amount);
+	//! Add parser time measured before the per-statement profiler was started.
+	void AddParserTime(const Profiler &parser_timer);
+
+	//! Returns true if the given metric is currently being tracked.
+	//! Always returns false when profiling is disabled.
+	DUCKDB_API bool MetricIsTracked(std::string_view key) const;
+
+	//! Start a timer for a metric identified by its struct type.
+	template <class METRIC>
+	MetricsTimer StartTimer() {
+		return StartTimerInternal(METRIC::Name);
+	}
+	//! Start a timer for a string-keyed metric (use the template overload when possible).
+	DUCKDB_API MetricsTimer StartTimerInternal(std::string key);
+
+	DUCKDB_API void StartExplainAnalyze();
+
+	//! Adds the timings gathered by an OperatorProfiler to this query profiler
+	DUCKDB_API void Flush(OperatorProfiler &profiler);
+	//! Adds the top level query information to the global profiler.
+	DUCKDB_API void SetBlockedTime(const double &blocked_thread_time);
+	//! Record the peak bytes a streaming result buffered. Called just before the query ends
+	DUCKDB_API void SetStreamingPeakBufferSize(idx_t peak_bytes);
+
+	DUCKDB_API void Initialize(const PhysicalOperator &root);
+
+	//! Render the framed query tree (total time + operator tree) into the given sink. Folding/expansion of the tree is
+	//! controlled by the renderer (configured via the profiling renderer settings), not here.
+	DUCKDB_API void RenderQueryTree(BaseTreeRenderer &ss) const;
+
+	//! Render the profiler output as a string, formatted based on the given ProfilerPrintFormat (or the configured
+	//! default profiler format when ProfilerPrintFormat::Default is passed).
+	DUCKDB_API string ToString(const ProfilerPrintFormat &format = ProfilerPrintFormat::Default()) const;
+	//! Render the profiling node tree using the given renderer into the sink (renders nothing when there is no tree).
+	//! Called by TreeRenderer::RenderProfiler for the formats that render the node tree directly.
+	DUCKDB_API void RenderProfilingNodeTree(TreeRenderer &renderer, BaseTreeRenderer &ss) const;
+
+	// Sanitize a Value::MAP
+	static Value JSONSanitize(const Value &input);
+	static string JSONSanitize(std::string_view text);
+	static string JSONSanitize(const string &text) {
+		return JSONSanitize(std::string_view(text));
+	}
+	static string JSONSanitize(const char *text) {
+		return JSONSanitize(std::string_view(text));
+	}
+	static string DrawPadded(std::string_view str, idx_t width);
+	DUCKDB_API string ToJSON() const;
+	DUCKDB_API void WriteToFile(const char *path, string &info) const;
+	DUCKDB_API idx_t GetBytesRead() const;
+	DUCKDB_API idx_t GetBytesWritten() const;
+
+	//! Returns true if the last query produced a profiling tree (i.e. profiling was enabled and the query succeeded)
+	bool HasRoot() const;
+
+private:
+	unique_ptr<ProfilingNode> CreateTree(const PhysicalOperator &root, const idx_t depth = 0);
+	void Render(const ProfilingNode &node, BaseTreeRenderer &str) const;
+	//! Render the profiler output to a string via the given renderer (nullptr renders nothing), handling the disabled
+	//! case. Used for the programmatic / string paths.
+	string RenderProfilerOutput(optional_ptr<TreeRenderer> renderer) const;
+	//! Print the profiler output directly via the renderer's print sink (nullptr prints nothing), handling the
+	//! disabled case. Only used on the terminal-print paths.
+	void PrintProfilerOutput(optional_ptr<TreeRenderer> renderer) const;
+
+public:
+	//! Provides access to the root of the query tree, but ensures there are no concurrent modifications
+	//! This can be useful when implementing continuous profiling or making customizations
+	DUCKDB_API void GetRootUnderLock(const std::function<void(optional_ptr<ProfilingNode>)> &callback) {
+		lock_guard<mutex> guard(lock);
+		callback(root.get());
+	}
+
+private:
+	ClientContext &context;
+
+	//! Whether or not the query profiler is running
+	bool running;
+	//! The lock used for accessing the global query profiler or flushing information to it from a thread
+	mutable mutex lock;
+
+	//! Whether or not the query requires profiling
+	bool query_requires_profiling;
+
+	//! The root of the query tree
+	unique_ptr<ProfilingNode> root;
+
+	unique_ptr<GatheredMetrics> metrics;
+
+	//! Top level query information.
+	QueryMetrics query_metrics;
+
+	unique_ptr<QueryProfileResult> result_tree;
+
+	//! A map of a Physical Operator pointer to a tree node
+	TreeMap tree_map;
+	//! Whether or not we are running as part of a explain_analyze query
+	bool is_explain_analyze;
+	bool query_running = false;
+	bool profiles_query = false;
+	//! Whether root metrics have been finalized for output
+	bool metrics_finalized;
+
+public:
+	const TreeMap &GetTreeMap() const {
+		return tree_map;
+	}
+	//! Top-level query metrics (total/CPU time, bytes read/written, ...), for renderers that surface a query summary.
+	const QueryMetrics &GetQueryMetrics() const {
+		return query_metrics;
+	}
+	//! The query text with any EXPLAIN [ANALYZE] wrapper stripped. Used by renderers that show the query;
+	//! pretty-printing and highlighting are left to the renderer (e.g. HTMLTreeRenderer) so this stays catalog-free.
+	DUCKDB_API string GetQuerySQL() const;
+	//! Render the current profiling tree in the given format (text/json/html/...) to a string. Unlike ToString this
+	//! only requires a tree to exist (HasRoot()), not that profiling is currently enabled - so it can re-render the
+	//! last profile after the query has finished (e.g. the shell's ".web" command).
+	DUCKDB_API string RenderProfile(const string &format) const;
+
+private:
+	void FinalizeMetricsInternal();
+	//! Write metrics to log without acquiring the lock (must be called with lock held).
+	void ToLogInternal() const;
+
+	unique_ptr<QueryProfileResult> ToResultTree() const;
+
+	//! Check whether or not an operator type requires query profiling. If none of the ops in a query require profiling
+	//! no profiling information is output.
+	bool OperatorRequiresProfiling(const PhysicalOperatorType op_type);
+};
+
+} // namespace duckdb

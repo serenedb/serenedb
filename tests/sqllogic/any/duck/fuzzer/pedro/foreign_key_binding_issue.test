@@ -1,0 +1,24 @@
+show-column-names false
+
+# description: Referencing the same column multiple twice in constraint definition.
+
+statement error
+CREATE TABLE t0 (c0 INT, UNIQUE (c0, c0));
+----
+<REGEX>:.*appears twice in primary key constraint.*
+
+
+statement error
+CREATE TABLE t0 (c0 INT, FOREIGN KEY (c0, c0) REFERENCES t0(c0, c0), UNIQUE (c0, c0));
+----
+<REGEX>:.*duplicate primary key referenced in FOREIGN KEY constraint.*
+
+
+statement error
+CREATE TABLE t0 (c0 INT, c1 INT, FOREIGN KEY (c0, c0) REFERENCES t0(c0, c1), UNIQUE (c0, c1));
+----
+<REGEX>:.*duplicate key specified in FOREIGN KEY constraint.*
+
+
+statement ok
+CREATE TABLE t0 (c0 INT, c1 INT, FOREIGN KEY (c0, c1) REFERENCES t0(c0, c1), UNIQUE (c0, c1));

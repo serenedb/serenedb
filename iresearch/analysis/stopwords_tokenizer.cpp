@@ -22,25 +22,26 @@
 
 #include "iresearch/analysis/text/dict/stopwords_loader.hpp"
 #include "iresearch/analysis/token_batch.hpp"
+#include "iresearch/analysis/typed_tokenizer_impl.hpp"
 
 namespace irs::analysis {
 
 StopwordsTokenizer::StopwordsTokenizer(
   duckdb::shared_ptr<const StopwordSet> stopwords) noexcept
-  : _stopwords{std::move(stopwords)} {
+  : TypedTokenizer{kTraits}, _stopwords{std::move(stopwords)} {
   SDB_ASSERT(_stopwords);
 }
 
-Tokenizer::ptr StopwordsTokenizer::Make(Options opts,
-                                        duckdb::SharedObjectCache& cache) {
-  auto stopwords = duckdb::make_uniq<StopwordSet>(std::move(opts.mask));
+Tokenizer::ptr StopwordsTokenizer::Make(const Options& opts,
+                                        const MakeContext& ctx) {
+  auto stopwords = duckdb::make_uniq<StopwordSet>(opts.mask);
   if (!opts.stopwords_path.empty()) {
-    dict::LoadStopwords(*stopwords, {}, opts.stopwords_path);
+    dict::LoadStopwords(*stopwords, opts.stopwords_path);
   }
   stopwords->ShrinkToFit();
 
   return std::make_unique<StopwordsTokenizer>(
-    StopwordSet::GetOrBuild(cache, std::move(stopwords)));
+    StopwordSet::GetOrBuild(ctx.cache, std::move(stopwords)));
 }
 
 template<TokenLayout Layout, typename Sink>

@@ -1,0 +1,65 @@
+mode skip https://github.com/serenedb/serenedb/issues/3092
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: old storage keeps fully deleted indexed row groups instead of densely rewriting rowids
+
+# Old storage versions cannot persist rowid gaps by serializing next_row_id. If
+# an indexed table cannot rebuild indexes, checkpoint must keep a fully deleted
+# row group instead of dropping it and densely shifting later rowids.
+
+statement ok
+CREATE DATABASE rowid_gap_old_storage_idx WITH (ROW_GROUP_SIZE = 2048);
+
+onlyif duckdb
+statement ok
+SET max_vacuum_tasks = 99;
+
+statement ok
+CREATE TABLE rowid_gap_old_storage_idx.t AS SELECT i FROM range(6144) tbl(i);
+
+statement ok
+CHECKPOINT rowid_gap_old_storage_idx;
+
+statement ok
+CREATE INDEX t_i_idx ON rowid_gap_old_storage_idx.t(i);
+
+statement ok
+DELETE FROM rowid_gap_old_storage_idx.t WHERE i >= 2048 AND i < 4096;
+
+statement ok
+CHECKPOINT rowid_gap_old_storage_idx;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT min(rowid), max(rowid), count(*) FROM rowid_gap_old_storage_idx.t;
+----
+0	6143	4096
+
+query
+SELECT count(*) FROM rowid_gap_old_storage_idx.t WHERE rowid >= 2048 AND rowid < 4096;
+----
+0
+
+query
+SELECT rowid, i FROM rowid_gap_old_storage_idx.t WHERE i = 4096;
+----
+4096	4096
+
+# If checkpoint had densely renumbered the live row group after the deleted middle row group,
+# this row would have moved from rowid 4096 to rowid 2048.
+query
+SELECT CASE rowid WHEN 4096 THEN 'preserved' WHEN 2048 THEN 'dense-renumbered' ELSE CAST(rowid AS VARCHAR) END
+FROM rowid_gap_old_storage_idx.t WHERE i = 4096;
+----
+preserved

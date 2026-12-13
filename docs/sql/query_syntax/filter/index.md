@@ -1,5 +1,6 @@
 ---
 title: FILTER
+description: "Add FILTER (WHERE ...) to an aggregate to count or sum only some rows. Use it to pivot rows into columns and to keep NULLs out of first and list."
 sidebar_position: 14
 split: headings
 ---
@@ -57,6 +58,8 @@ However, the `CASE WHEN` approach will not work as expected when using an aggreg
 This will produce `NULL` values whenever the first evaluation of the `CASE WHEN` clause returns a `NULL`:
 
 <SqlLogicTest id="sql/query_syntax/filter/index/example_007" />
+
+[Count and sum rows by condition](../../expressions/case/index.md#count-and-sum-rows-by-condition) shows the same with `CASE`.
 
 ## Aggregate Function Syntax (Including `FILTER` Clause)
 

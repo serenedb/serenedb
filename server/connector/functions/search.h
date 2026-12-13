@@ -20,11 +20,11 @@
 
 #pragma once
 
-#include <duckdb/common/types.hpp>
-#include <duckdb/function/scalar_function.hpp>
-#include <duckdb/main/database.hpp>
-#include <duckdb/planner/expression/bound_function_expression.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/function/scalar_function.hpp>
+#include <iresearch/main/database.hpp>
+#include <iresearch/planner/expression/bound_function_expression.hpp>
 
 #include "catalog/entry/tokenizer.h"
 
@@ -107,6 +107,9 @@ inline constexpr std::string_view kHasAnyTokens = "has_any_tokens";
 inline constexpr std::string_view kTsHighlight = "ts_highlight";
 inline constexpr std::string_view kOffsets = "ts_offsets";
 
+inline constexpr std::string_view kExplain = "ts_explain";
+inline constexpr std::string_view kExplainJson = "ts_explain_json";
+
 // Term-dictionary access -- optimizer-claimed aggregate stubs.
 inline constexpr std::string_view kTsDictAgg = "ts_dict_agg";
 inline constexpr std::string_view kTsDictRawAgg = "ts_dict_raw_agg";
@@ -139,8 +142,17 @@ duckdb::LogicalType MakeTSQueryType();
 
 bool IsSearchStub(const duckdb::BoundFunctionExpression& call);
 
+duckdb::optional_ptr<catalog::TokenizerCatalogEntry> FindTokenizer(
+  duckdb::ClientContext& context, const duckdb::RoleAccess& role,
+  duckdb::optional_ptr<const duckdb::vector<duckdb::CatalogSearchEntry>>
+    search_path,
+  std::string_view name);
+
 catalog::Tokenizer::TokenizerWrapper AcquireTokenizer(
-  duckdb::ClientContext& context, std::string_view name);
+  duckdb::ClientContext& context, const duckdb::RoleAccess& role,
+  duckdb::optional_ptr<const duckdb::vector<duckdb::CatalogSearchEntry>>
+    search_path,
+  std::string_view name, const duckdb::LogicalType& input);
 
 duckdb::optional_ptr<catalog::TokenizerCatalogEntry> BindDictionary(
   duckdb::BindScalarFunctionInput& input, std::string_view name);

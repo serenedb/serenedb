@@ -22,7 +22,7 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <duckdb/function/cast/cast_function_set.hpp>
+#include <iresearch/function/cast/cast_function_set.hpp>
 #include <iresearch/utils/pg/sql_error.hpp>
 #include <optional>
 #include <string_view>

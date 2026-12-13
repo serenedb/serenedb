@@ -1,0 +1,12 @@
+show-column-names false
+
+# description: Subqueries in the join condition of lateral joins
+
+statement ok
+CREATE TABLE t1 (c1 INT);
+
+statement error Subqueries are not supported in LATERAL join conditions
+FROM t1 INNER JOIN (SELECT t1.c1) ON (SELECT 42);
+
+statement ok
+SELECT  c01 from values('string') as _(c01), LATERAL ( WITH ta02 AS MATERIALIZED ( SELECT 'string' ) ( SELECT 'string' ) INTERSECT ALL ( SELECT 'string' ) );

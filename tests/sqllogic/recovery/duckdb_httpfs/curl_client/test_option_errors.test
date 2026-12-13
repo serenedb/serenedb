@@ -1,0 +1,17 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Curl option failures are reported before sending a request
+
+statement ok
+SET http_retries=0;
+
+statement ok
+SET http_proxy='http://127.0.0.1:1';
+
+# libcurl rejects option strings larger than its 8 MB input limit.
+statement ok
+SET http_proxy_username=repeat('x', 8000001);
+
+statement error Failed to set curl option
+SELECT * FROM read_blob('http://127.0.0.1:1/curl-option-check');

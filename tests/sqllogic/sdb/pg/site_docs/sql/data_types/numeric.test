@@ -19,3 +19,17 @@ SELECT uuid_extract_timestamp(uuidv7()) AS ts;
 ----
 ts
 <slt:ignore>
+
+# DOCS_TEST: integer_text
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    '0o17'::INTEGER AS octal,
+    '-0x10'::INTEGER AS hex,
+    ' 0b_1010 '::INTEGER AS binary,
+    '1_000'::INTEGER AS separated;
+----
+octal	hex	binary	separated
+15	-16	10	1000

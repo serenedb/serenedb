@@ -1,5 +1,6 @@
 ---
 title: WITH
+description: "Write common table expressions with WITH and control their materialization. Walk trees and graphs with WITH RECURSIVE, and update rows with USING KEY."
 sidebar_position: 11
 split: headings
 ---

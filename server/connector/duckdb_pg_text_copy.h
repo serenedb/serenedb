@@ -20,41 +20,58 @@
 
 #pragma once
 
-#include <duckdb/common/identifier.hpp>
-#include <duckdb/common/types/value.hpp>
-#include <duckdb/common/unique_ptr.hpp>
-#include <duckdb/common/vector.hpp>
-#include <duckdb/parser/parsed_expression.hpp>
+#include <iresearch/common/identifier.hpp>
+#include <iresearch/formats/copy_options.hpp>
+#include <iresearch/formats/copy_rows_writer.hpp>
+#include <iresearch/main/database.hpp>
+#include <optional>
+#include <span>
 #include <string>
+#include <vector>
 
-namespace duckdb {
-
-class DatabaseInstance;
-}
+#include "connector/copy_options.h"
+#include "pg/serialize.h"
 
 namespace sdb::connector {
 
-// Registers the "text" CopyFunction, giving COPY ... (FORMAT text) -- and the
-// no-FORMAT default -- the real PostgreSQL COPY text format (tab-separated
-// fields, \N for NULL, backslash-escaped specials, no header). DuckDB ships no
-// such function, so the format string "text" would otherwise fall back to csv.
-void RegisterPgTextCopyFunction(duckdb::DatabaseInstance& db);
+class PgCopyEncoder final : public duckdb::CopyRowsEncoder {
+ public:
+  PgCopyEncoder(sdb::pg::SerializationContext context,
+                std::span<const duckdb::LogicalType> types,
+                std::span<const sdb::pg::VarFormat> formats,
+                sdb::pg::RowShape shape,
+                std::optional<bool> newline_before = std::nullopt)
+    : _ctx{std::move(context)},
+      _serializer{types, formats, _ctx},
+      _shape{shape} {
+    if (newline_before) {
+      (*newline_before ? _shape.before : _shape.after) = _ctx.copy_newline;
+    }
+  }
 
-struct TextCopyOptions {
-  char delim = '\t';
-  std::string null_str = "\\N";
-  bool header = false;
+  void Encode(duckdb::DataChunk& chunk, message::Buffer& out) final {
+    _serializer.Write(out, _ctx, chunk, 0, chunk.size(), _shape);
+  }
+
+ private:
+  sdb::pg::SerializationContext _ctx;
+  sdb::pg::ChunkSerializer _serializer;
+  sdb::pg::RowShape _shape;
 };
 
-TextCopyOptions ResolveTextCopyOptions(
-  const duckdb::identifier_map_t<duckdb::vector<duckdb::Value>>& options);
+void RegisterPgTextCopyFunctions(duckdb::DatabaseInstance& db);
 
-void ResolveTextCopyOptions(
-  const duckdb::identifier_map_t<duckdb::vector<duckdb::Value>>& options,
-  TextCopyOptions& out);
+void SetCopyFormat(sdb::pg::SerializationContext& context,
+                   const duckdb::CopyFormatOptions& options, size_t columns);
 
-TextCopyOptions ResolveTextCopyOptions(
-  const duckdb::identifier_map_t<duckdb::unique_ptr<duckdb::ParsedExpression>>&
-    parsed_options);
+std::vector<sdb::pg::VarFormat> CopyFieldFormats(
+  const duckdb::CopyFormatOptions& options,
+  const duckdb::vector<duckdb::Identifier>& names);
+
+void SerializeCopyHeader(sdb::pg::SerializationContext& context,
+                         const duckdb::CopyFormatOptions& options,
+                         std::span<const duckdb::Identifier> names);
+
+std::vector<std::string> CopyNames(std::span<const duckdb::Identifier> names);
 
 }  // namespace sdb::connector

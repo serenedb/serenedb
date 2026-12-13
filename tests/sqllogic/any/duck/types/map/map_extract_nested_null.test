@@ -1,0 +1,12 @@
+show-column-names false
+
+statement ok
+CREATE TABLE test(id int, attr MAP(VARCHAR, UNION(i INT, s VARCHAR)));
+
+statement ok
+INSERT INTO test VALUES (1, MAP{'key1': 'str'});
+
+query
+SELECT id, attr['key2'] FROM test;
+----
+1	NULL

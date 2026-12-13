@@ -1,0 +1,14 @@
+mode skip https://github.com/serenedb/serenedb/issues/3077
+show-column-names false
+
+# description: A JSON number read into VARCHAR is written as JSON writes numbers
+
+query
+SELECT r.a, r.b, r.c, r.d, r.e, r.f FROM (SELECT from_json('{"a": 1.5e-7, "b": 1e22, "c": 1e2, "d": -0.0, "e": -42, "f": 18446744073709551615}', '{"a": "VARCHAR", "b": "VARCHAR", "c": "VARCHAR", "d": "VARCHAR", "e": "VARCHAR", "f": "VARCHAR"}') AS r)
+----
+1.5e-07	1e+22	100.0	-0.0	-42	18446744073709551615
+
+query
+SELECT list_extract(l, 3), list_extract(l, 4) FROM (SELECT json_transform('[1.5e-7, 1e22, true, false]', '["VARCHAR"]') AS l)
+----
+true	false

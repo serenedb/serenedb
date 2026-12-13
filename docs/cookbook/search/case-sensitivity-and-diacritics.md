@@ -1,5 +1,6 @@
 ---
 title: Case-Sensitivity and Diacritics
+description: "Make full-text search case-insensitive and accent-insensitive, or keep it exact, with the CASE and ACCENT options of a text search dictionary."
 sidebar_position: 3
 split: page
 ---

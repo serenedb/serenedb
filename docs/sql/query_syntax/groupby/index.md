@@ -1,5 +1,6 @@
 ---
 title: GROUP BY
+description: "Group rows and aggregate them with GROUP BY and functions such as count or sum. GROUP BY ALL groups by every SELECT column that is not an aggregate."
 sidebar_position: 4
 split: headings
 ---

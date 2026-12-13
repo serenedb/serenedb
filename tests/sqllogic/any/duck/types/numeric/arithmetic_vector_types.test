@@ -1,0 +1,6 @@
+show-column-names false
+
+# description: Arithmetic on vector types
+
+statement error Overflow
+SELECT a + b FROM test_vector_types(NULL::INT, NULL::INT) t(a, b)

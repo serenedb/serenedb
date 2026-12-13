@@ -76,7 +76,7 @@ rows
 
 
 statement ok
-CREATE MACRO mps_schema(main) AS (SELECT main.upper('x'));
+CREATE MACRO mps_schema(pg_catalog) AS (SELECT pg_catalog.upper('x'));
 
 
 statement ok
@@ -145,6 +145,17 @@ statement error
 CREATE MACRO mps_other(s) AS (SELECT other.s.lower());
 ----
 db error: ERROR: Referenced table "other" not found!<slt:ignore>
+
+
+statement ok
+CREATE MACRO mps_defaulted(a, b := current_date) AS (SELECT a);
+
+
+query
+SELECT mps_defaulted(1) AS value;
+----
+value
+1
 
 
 statement ok

@@ -18,9 +18,11 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <memory>
 #include <optional>
 #include <span>
 #include <string_view>
+#include <vector>
 
 #include "network/pg/hba.h"
 #include "pg/catalog/tables/tables.h"
@@ -30,8 +32,16 @@ namespace {
 
 using HbaRule = network::pg::hba::RenderedRule;
 
+struct HbaRows {
+  std::shared_ptr<const network::pg::hba::Ruleset> ruleset =
+    network::pg::hba::GetHbaRuleset();
+  std::vector<HbaRule> rows = network::pg::hba::RenderHbaRules(*ruleset);
+};
+
 SystemRows<HbaRule> LoadHbaRules(SystemScan&) {
-  return network::pg::hba::RenderHbaRules();
+  auto holder = std::make_shared<const HbaRows>();
+  const std::span<const HbaRule> rows = holder->rows;
+  return {rows, std::move(holder)};
 }
 
 constexpr auto kRule = Shape<kPgHbaFileRulesSql, const HbaRule>(

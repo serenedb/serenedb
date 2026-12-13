@@ -1,0 +1,42 @@
+#include "iresearch/parser/expression/comparison_expression.hpp"
+
+#include "iresearch/parser/expression/cast_expression.hpp"
+#include "iresearch/parser/expression/function_expression.hpp"
+
+namespace duckdb {
+
+bool ComparisonExpression::IsRowConstructor(const ParsedExpression &expression) {
+	reference<const ParsedExpression> current = expression;
+	while (current.get().GetExpressionClass() == ExpressionClass::CAST) {
+		current = current.get().Cast<CastExpression>().Child();
+	}
+	return current.get().GetExpressionClass() == ExpressionClass::FUNCTION &&
+	       current.get().Cast<FunctionExpression>().FunctionName() == "row";
+}
+
+ExpressionType ComparisonExpression::ValueComparison(ExpressionType type, const ParsedExpression &left,
+                                                     const ParsedExpression &right) {
+	if ((type != ExpressionType::COMPARE_EQUAL && type != ExpressionType::COMPARE_NOTEQUAL) ||
+	    !IsRowConstructor(left) || !IsRowConstructor(right)) {
+		return type;
+	}
+	return type == ExpressionType::COMPARE_EQUAL ? ExpressionType::COMPARE_NOT_DISTINCT_FROM
+	                                             : ExpressionType::COMPARE_DISTINCT_FROM;
+}
+
+ComparisonExpression::ComparisonExpression() : ParsedExpression(ExpressionType::INVALID, ExpressionClass::COMPARISON) {
+}
+
+ComparisonExpression::ComparisonExpression(ExpressionType type) : ParsedExpression(type, ExpressionClass::COMPARISON) {
+}
+
+ComparisonExpression::ComparisonExpression(ExpressionType type, unique_ptr<ParsedExpression> left,
+                                           unique_ptr<ParsedExpression> right)
+    : ParsedExpression(type, ExpressionClass::COMPARISON), left(std::move(left)), right(std::move(right)) {
+}
+
+string ComparisonExpression::ToString() const {
+	return ToString<ParsedExpression>(type, Left(), Right());
+}
+
+} // namespace duckdb

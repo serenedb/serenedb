@@ -20,18 +20,28 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
+
 #include <cstdint>
-#include <duckdb/common/types/column/column_data_collection.hpp>
-#include <duckdb/common/vector/vector_iterator.hpp>
+#include <iresearch/common/types/column/column_data_collection.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/common/types/selection_vector.hpp>
+#include <iresearch/common/vector/vector_iterator.hpp>
 #include <iresearch/index/doc_removal.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "connector/column_id.h"
 #include "connector/row_position.h"
+#include "search/store_commit.h"
+#include "search/store_version.h"
 
 namespace duckdb {
 
@@ -56,9 +66,64 @@ inline void AddRowPositions(irs::DocRemovalBuilder& positions,
   }
 }
 
+struct SegmentRows {
+  std::vector<std::pair<uint64_t, duckdb::sel_t>> order;
+  std::vector<uint64_t> rows;
+  duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
+};
+
+void PatchSegmentRows(std::optional<SegmentPatchBuilder>& patches,
+                      const auto& columns,
+                      std::span<const irs::SegmentView> reader,
+                      SegmentRows& scratch, duckdb::DataChunk& chunk) {
+  if (columns.empty()) {
+    return;
+  }
+  auto& order = scratch.order;
+  absl::c_sort(order);
+  if (!patches) {
+    std::vector<SegmentPatchBuilder::Column> fields;
+    fields.reserve(columns.size());
+    for (const auto& column : columns) {
+      fields.push_back({.field = column.field, .type = column.type});
+    }
+    patches.emplace(std::move(fields));
+  }
+  auto& rows = scratch.rows;
+  auto& sel = scratch.sel;
+  for (size_t i = 0; i < order.size();) {
+    const auto index = connector::RowPositionIndex(order[i].first);
+    rows.clear();
+    for (; i < order.size() &&
+           connector::RowPositionIndex(order[i].first) == index;
+         ++i) {
+      sel.set_index(rows.size(), order[i].second);
+      rows.push_back(connector::RowPositionDoc(order[i].first) -
+                     irs::doc_limits::min());
+    }
+    patches->Add(reader[index].Id(), rows, [&](size_t c) {
+      return duckdb::Vector{chunk.data[columns[c].input], sel, rows.size()};
+    });
+  }
+}
+
+inline void AppendRows(std::unique_ptr<duckdb::ColumnDataCollection>& into,
+                       std::unique_ptr<duckdb::ColumnDataCollection> rows) {
+  if (!into) {
+    into = std::move(rows);
+  } else if (rows->Count() < STANDARD_VECTOR_SIZE) {
+    for (auto& chunk : rows->Chunks()) {
+      into->Append(chunk);
+    }
+  } else {
+    into->Combine(*rows);
+  }
+}
+
 // Per-search-table, per-transaction write buffer.
 struct LocalTableChangesEntry {
   std::unique_ptr<duckdb::ColumnDataCollection> collection;
+  uint64_t bytes = 0;
   // The shard's stored columns, in chunk order, and the catalog its sink is
   // built against -- both captured with the first buffered chunk so the rows
   // can be replayed into iresearch later, from a commit that never saw the
@@ -67,48 +132,29 @@ struct LocalTableChangesEntry {
   duckdb::Catalog* catalog = nullptr;
 
   std::vector<std::shared_ptr<const irs::DocRemoval>> removals;
+  std::vector<SegmentPatch> patches;
   bool truncate = false;
-  bool clears_shard = false;
-  // Segments a bulk statement flushed, for the record to reference by name.
-  std::vector<std::string> segments;
 
   void AppendInsertRows(std::unique_ptr<duckdb::ColumnDataCollection> rows,
+                        uint64_t row_bytes,
                         std::span<const connector::ColumnId> cols,
                         duckdb::Catalog& cat) {
-    if (column_ids.empty()) {
+    bytes += row_bytes;
+    if (collection == nullptr) {
       column_ids.assign(cols.begin(), cols.end());
       catalog = &cat;
     }
-    if (collection == nullptr) {
-      collection = std::move(rows);
-    } else {
-      collection->Combine(*rows);
-    }
+    AppendRows(collection, std::move(rows));
   }
 
-  // A truncate removes every row, including the ones this transaction has just
-  // written, so everything buffered before it is dead and is dropped here. The
-  // record writes the truncate before anything else -- which is what stops a
-  // segment ever preceding one, since replay adopts a segment whole and could
-  // not mask the part the truncate should have taken.
-  void AppendTruncate(bool clears) {
-    collection.reset();
+  void AppendTruncate(std::shared_ptr<const irs::DocRemoval> visible) {
+    ClearBufferedRows();
     removals.clear();
-    segments.clear();
+    patches.clear();
+    if (!visible->groups.empty()) {
+      removals.push_back(std::move(visible));
+    }
     truncate = true;
-    clears_shard = clears;
-  }
-
-  void AppendSegments(std::vector<std::string>&& refs) {
-    if (refs.empty()) {
-      return;
-    }
-    if (segments.empty()) {
-      segments = std::move(refs);
-      return;
-    }
-    segments.insert(segments.end(), std::make_move_iterator(refs.begin()),
-                    std::make_move_iterator(refs.end()));
   }
 
   bool HasBufferedRows() const noexcept {
@@ -118,23 +164,18 @@ struct LocalTableChangesEntry {
   // Bytes a flush would reclaim. Deletes are deliberately not counted: a flush
   // frees none of them (the record carries them to commit either way), so
   // counting them would fire the threshold on memory it cannot release.
-  uint64_t BufferedBytes() const noexcept {
-    return collection == nullptr ? 0 : collection->AllocationSize();
-  }
+  uint64_t BufferedBytes() const noexcept { return bytes; }
 
   // Drops the buffered rows once a flush has taken ownership of them. The
   // removals stay: the record has to carry them to commit.
-  void ClearBufferedRows() { collection.reset(); }
-
-  bool ClearsShard() const noexcept {
-    SDB_ASSERT(!clears_shard || removals.empty(),
-               "a clearing TRUNCATE must be the only op in its transaction");
-    return clears_shard;
+  void ClearBufferedRows() {
+    collection.reset();
+    bytes = 0;
   }
 
   bool Empty() const noexcept {
-    return collection == nullptr && removals.empty() && !truncate &&
-           segments.empty();
+    return collection == nullptr && removals.empty() && patches.empty() &&
+           !truncate;
   }
 };
 

@@ -1,5 +1,6 @@
 ---
 title: Search Benchmark Game
+description: "Compare SereneDB with Lucene and Tantivy on the Search Benchmark Game over English Wikipedia. See the query types, collection modes and how to run it."
 split: page
 ---
 

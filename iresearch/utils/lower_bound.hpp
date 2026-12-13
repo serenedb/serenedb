@@ -34,6 +34,7 @@
 #include <type_traits>
 
 #include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/simd.hpp"
 
 namespace irs {
 
@@ -66,14 +67,10 @@ IRS_FORCE_INLINE uint32_t CountLess(const uint32_t* begin,
   }
   return count;
 #else
-  using U32x8 = uint32_t __attribute__((vector_size(32)));
-  using I32x8 = int32_t __attribute__((vector_size(32)));
-  const U32x8 target = U32x8{} + value;
-  I32x8 acc{};
+  const simd::U32x8 target = simd::U32x8{} + value;
+  simd::I32x8 acc{};
   for (size_t j = 0; j != W; j += 8) {
-    U32x8 v;
-    std::memcpy(&v, begin + j, sizeof(v));
-    acc += (I32x8)(v < target);
+    acc += (simd::I32x8)(simd::Load<simd::U32x8>(begin + j) < target);
   }
   int32_t sum = 0;
   for (size_t lane = 0; lane != 8; ++lane) {
@@ -83,22 +80,30 @@ IRS_FORCE_INLINE uint32_t CountLess(const uint32_t* begin,
 #endif
 }
 
+inline constexpr size_t kLowerBoundGroup = 32;
+
+template<size_t N>
+IRS_FORCE_INLINE size_t LowerBoundGroup(const uint32_t* begin,
+                                        uint32_t value) noexcept {
+  static_assert(N > kLowerBoundGroup && N % kLowerBoundGroup == 0);
+  size_t group = 0;
+  for (size_t g = 1; g != N / kLowerBoundGroup; ++g) {
+    group += static_cast<size_t>(begin[g * kLowerBoundGroup - 1] < value);
+  }
+  return group;
+}
+
 template<size_t N, typename It, typename T, typename Cmp = std::less<>>
 IRS_FORCE_INLINE It BranchlessLowerBound(It begin, const T& value,
                                          Cmp&& compare = {}) {
   static_assert(std::has_single_bit(N));
-  constexpr size_t kGroup = 32;
-  if constexpr (N > kGroup && std::is_pointer_v<It> &&
+  if constexpr (N > kLowerBoundGroup && std::is_pointer_v<It> &&
                 std::is_same_v<std::remove_const_t<std::remove_pointer_t<It>>,
                                uint32_t> &&
                 std::is_same_v<T, uint32_t> &&
                 std::is_same_v<std::remove_cvref_t<Cmp>, std::less<>>) {
-    size_t group = 0;
-    for (size_t g = 1; g != N / kGroup; ++g) {
-      group += static_cast<size_t>(begin[g * kGroup - 1] < value);
-    }
-    begin += group * kGroup;
-    return begin + CountLess<kGroup>(begin, value);
+    begin += LowerBoundGroup<N>(begin, value) * kLowerBoundGroup;
+    return begin + CountLess<kLowerBoundGroup>(begin, value);
   } else {
     for (size_t step = N / 2; step != 0; step /= 2) {
       begin =
@@ -106,6 +111,29 @@ IRS_FORCE_INLINE It BranchlessLowerBound(It begin, const T& value,
     }
     return begin + compare(*begin, value);
   }
+}
+
+inline IRS_FORCE_INLINE uint32_t NotBelowLanes(const uint32_t* begin,
+                                               uint32_t key) noexcept {
+  return simd::MoveMask(simd::Load<simd::U32x8>(begin) >= key);
+}
+
+template<typename T>
+IRS_FORCE_INLINE T* ScanNotBelow(T* begin, T* end,
+                                 const std::remove_const_t<T>& value) noexcept {
+  while (begin != end && *begin < value) {
+    ++begin;
+  }
+  return begin;
+}
+
+template<typename T>
+IRS_FORCE_INLINE T* ScanNotBelow(T* begin,
+                                 const std::remove_const_t<T>& value) noexcept {
+  while (*begin < value) {
+    ++begin;
+  }
+  return begin;
 }
 
 template<typename It, typename Pred>
@@ -157,17 +185,14 @@ IRS_FORCE_INLINE It BranchlessPartitionPoint(It begin, size_t len,
 
 template<typename Pred>
 IRS_FORCE_INLINE size_t PartitionIndex(size_t lo, size_t hi, Pred&& pred) {
-  if (lo == hi) {
-    return lo;
-  }
   size_t base = lo;
-  size_t len = hi - lo;
+  size_t len = hi - lo + 1;
   while (len > 1) {
     const size_t half = len / 2;
     base += IRS_UNPREDICTABLE(pred(base + half - 1)) ? half : 0;
     len -= half;
   }
-  return base + (pred(base) ? 1 : 0);
+  return base;
 }
 
 template<typename Pred>
@@ -182,6 +207,27 @@ IRS_FORCE_INLINE size_t GallopIndex(size_t from, size_t hi, Pred&& pred) {
     step *= 2;
   }
   return PartitionIndex(lo, std::min(lo + step - 1, hi), pred);
+}
+
+template<size_t N, typename T>
+IRS_FORCE_INLINE T* LeafLowerBound(
+  T* first, T* last, const std::remove_const_t<T>& value) noexcept {
+  const auto len = static_cast<size_t>(last - first);
+  if (len == N) [[likely]] {
+    return BranchlessLowerBound<N>(first, value);
+  }
+  return first + PartitionIndex(0, len, [&](size_t i) IRS_FORCE_INLINE {
+           return first[i] < value;
+         });
+}
+
+template<size_t N, typename T>
+IRS_FORCE_INLINE T* LeafLowerBound(
+  T* first, T* last, T* from, const std::remove_const_t<T>& value) noexcept {
+  if (static_cast<size_t>(last - first) == N) [[likely]] {
+    return BranchlessLowerBound<N>(first, value);
+  }
+  return ScanNotBelow(from, last, value);
 }
 
 }  // namespace irs

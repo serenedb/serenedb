@@ -1,0 +1,117 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: a catalog attached without DEFAULT_SCHEMA has no default namespace - qualified names still work, and an unqualified one says so
+
+# Do not ignore 'HTTP' error messages!
+statement ok
+CREATE SECRET storage_secret(
+	TYPE S3,
+	KEY_ID '${MINIO_ACCESS_KEY}',
+	SECRET '${MINIO_SECRET_KEY}',
+	ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',
+	URL_STYLE 'path',
+	USE_SSL 0
+);
+
+statement ok
+CREATE SECRET iceberg_secret (
+	TYPE ICEBERG,
+	CLIENT_ID 'admin',
+	CLIENT_SECRET 'password',
+	URI '${ICEBERG_REST_URL}'
+);
+
+statement ok
+ATTACH '' AS my_datalake (
+	TYPE ICEBERG,
+	SECRET iceberg_secret
+);
+
+statement ok
+CREATE SCHEMA IF NOT EXISTS my_datalake.bronze_${__DATABASE__};
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.bronze_${__DATABASE__}.T;
+
+# qualified names are unaffected
+statement ok
+CREATE TABLE my_datalake.bronze_${__DATABASE__}.T AS SELECT 42;
+
+query
+SELECT * FROM my_datalake.bronze_${__DATABASE__}.T;
+----
+42
+
+# creating an unqualified name has no namespace to resolve to. duckdb resolves the target namespace up front,
+# so it reports the missing default schema itself
+statement error
+CREATE TABLE my_datalake.T2 AS SELECT 43;
+----
+<REGEX>:.*has no default schema.*
+
+
+# an unqualified reference is not resolved against this catalog at all - duckdb never probes a catalog that
+# reports no default schema, so the name simply does not resolve
+statement error
+SELECT * FROM my_datalake.T;
+----
+<REGEX>:.*does not exist.*
+
+
+statement error
+INSERT INTO my_datalake.T VALUES (1);
+----
+<REGEX>:.*does not exist.*
+
+
+statement error
+DELETE FROM my_datalake.T;
+----
+<REGEX>:.*does not exist.*
+
+
+statement error
+DROP TABLE my_datalake.T;
+----
+<REGEX>:.*does not exist.*
+
+
+statement error
+DESCRIBE my_datalake.T;
+----
+<REGEX>:.*does not exist.*
+
+
+# attaching the same catalog with a default namespace resolves the very same unqualified name
+statement ok
+ATTACH '' AS with_default (
+	TYPE ICEBERG,
+	SECRET iceberg_secret,
+	DEFAULT_SCHEMA 'bronze_${__DATABASE__}'
+);
+
+query
+SELECT * FROM with_default.T;
+----
+42
+
+statement ok
+DETACH with_default;
+
+statement ok
+DROP TABLE my_datalake.bronze_${__DATABASE__}.T;
+
+statement ok
+DROP SCHEMA my_datalake.bronze_${__DATABASE__};
+
+statement ok
+DETACH my_datalake;
+
+statement ok
+DROP SECRET iceberg_secret;
+
+statement ok
+DROP SECRET storage_secret;

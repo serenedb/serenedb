@@ -1,5 +1,6 @@
 ---
 title: Map
+description: "Store key-value pairs in a MAP column, where each row can have its own keys. Build maps with MAP {...} or map_from_entries and look up values by key."
 split: headings
 ---
 
@@ -61,9 +62,7 @@ The `map_extract` function (and its synonym `element_at`) can be used to retriev
 
 ## Comparison Operators
 
-Nested types can be compared using all the [comparison operators](../../sql/expressions/comparison_operators/index.md).
-These comparisons can be used in [logical expressions](../../sql/expressions/logical_operators/index.md)
-for both `WHERE` and `HAVING` clauses, as well as for creating [Boolean values](../../sql/data_types/boolean.md).
+Nested types can be compared using all the [comparison operators](../../reference/sql/expressions/operators.md#comparison-operators). These comparisons can be used in [logical expressions](../../reference/sql/expressions/operators.md#and-or-and-not) for both `WHERE` and `HAVING` clauses, as well as for creating [Boolean values](../../reference/sql/types/boolean.md).
 
 The ordering is defined positionally in the same way that words can be ordered in a dictionary.
 `NULL` values compare greater than all other values and are considered equal to each other.

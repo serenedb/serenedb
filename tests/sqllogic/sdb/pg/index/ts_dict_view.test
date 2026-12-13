@@ -1,5 +1,7 @@
 hash-threshold 100
 
+control substitution on
+
 # ts_dict_* pushdown over a VIEW-backed inverted index. A view has no catalog
 # table, so no column can be proven NOT NULL: every key is treated as nullable
 # (rides the field's null-marker for the synthesized NULL group), count/min/max
@@ -10,9 +12,6 @@ hash-threshold 100
 
 statement ok
 SET compaction_interval = 0
-
-statement ok
-SET refresh_interval = 0
 
 statement ok
 CREATE TEXT SEARCH DICTIONARY vkw AS keyword() WITH (frequency)
@@ -38,18 +37,18 @@ INSERT INTO vbase VALUES
   (5, 'FENDT', 'open', NULL,             'ok gamma')
 
 statement ok
+COPY vbase TO '${__TEST_DIR__}/vbase.parquet' (FORMAT PARQUET)
+
+statement ok
 CREATE VIEW vlog AS
 SELECT id, brand AS Brand, status AS Status, tags AS Tags, body AS Body
-FROM vbase
+FROM read_parquet('${__TEST_DIR__}/vbase.parquet')
 
 statement ok
 CREATE INDEX vlog_idx ON vlog USING inverted(
     Brand vkw, Status vkw, Tags vkw, Body vtx,
     (split_by_non_alpha(Body, case := 'lower')) vkw)
-    WITH (refresh_interval = 0, compaction_interval = 0)
-
-statement ok
-VACUUM (REFRESH_TABLE) vbase;
+    WITH (compaction_interval = 0)
 
 # --- Facet on a nullable keyword column: converts, with the NULL group
 # --- synthesized from the null-marker.
@@ -63,28 +62,12 @@ CLAAS	1
 NULL	1
 
 query
-EXPLAIN SELECT Brand, count(*) FROM vlog_idx GROUP BY Brand
+EXPLAIN (FORMAT compact) SELECT Brand, count(*) FROM vlog_idx GROUP BY Brand
 ----
 QUERY PLAN
-╭─ PROJECTION ─────────────────────────╮
-│ Projections:                         │
-│ sdb_inverted_index_term$brand,       │
-│ CAST(#1 AS BIGINT)                   │
-│ ~1 row                               │
-╰───────────────────┬──────────────────╯
-╭─ HASH_GROUP_BY ───┴──────────────────╮
-│ Groups: #0                           │
-│ Aggregates: sum(#1)                  │
-│ ~1 row                               │
-╰───────────────────┬──────────────────╯
-╭─ IRESEARCH_SCAN ──┴──────────────────╮
-│ Index: vlog_idx                      │
-│ TsDict: brand                        │
-│ Projections:                         │
-│ sdb_inverted_index_term$brand,       │
-│ sdb_inverted_index_term_count$brand  │
-│ ~2 rows                              │
-╰──────────────────────────────────────╯
+PROJECTION (est=1) Projections: brand, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+    IRESEARCH_SCAN (est=2) Index: vlog_idx; TsDict: brand; Projections: sdb_inverted_index_term$brand, sdb_inverted_index_term_count$brand
 
 query TI
 SELECT brand AS b, count(*) AS n FROM vbase GROUP BY brand ORDER BY n DESC, b
@@ -106,28 +89,12 @@ open	3
 done	2
 
 query
-EXPLAIN SELECT Status, count(*) FROM vlog_idx GROUP BY Status
+EXPLAIN (FORMAT compact) SELECT Status, count(*) FROM vlog_idx GROUP BY Status
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────╮
-│ Projections:                          │
-│ sdb_inverted_index_term$status,       │
-│ CAST(#1 AS BIGINT)                    │
-│ ~1 row                                │
-╰───────────────────┬───────────────────╯
-╭─ HASH_GROUP_BY ───┴───────────────────╮
-│ Groups: #0                            │
-│ Aggregates: sum(#1)                   │
-│ ~1 row                                │
-╰───────────────────┬───────────────────╯
-╭─ IRESEARCH_SCAN ──┴───────────────────╮
-│ Index: vlog_idx                       │
-│ TsDict: status                        │
-│ Projections:                          │
-│ sdb_inverted_index_term$status,       │
-│ sdb_inverted_index_term_count$status  │
-│ ~2 rows                               │
-╰───────────────────────────────────────╯
+PROJECTION (est=1) Projections: status, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+    IRESEARCH_SCAN (est=2) Index: vlog_idx; TsDict: status; Projections: sdb_inverted_index_term$status, sdb_inverted_index_term_count$status
 
 # --- Filtered facet: a tokenized-field @@ WHERE claims into the document
 # --- filter, and the facet counts survive over that restriction.
@@ -141,33 +108,14 @@ FENDT	2
 NULL	1
 
 query
-EXPLAIN SELECT Brand, count(*) FROM vlog_idx WHERE Body @@ 'error' GROUP BY Brand
+EXPLAIN (FORMAT compact) SELECT Brand, count(*) FROM vlog_idx WHERE Body @@ 'error' GROUP BY Brand
 ----
 QUERY PLAN
-╭─ PROJECTION ─────────────────────────╮
-│ Projections:                         │
-│ sdb_inverted_index_term$brand,       │
-│ CAST(#1 AS BIGINT)                   │
-│ ~1 row                               │
-╰───────────────────┬──────────────────╯
-╭─ HASH_GROUP_BY ───┴──────────────────╮
-│ Groups: #0                           │
-│ Aggregates: sum(#1)                  │
-│ ~1 row                               │
-╰───────────────────┬──────────────────╯
-╭─ IRESEARCH_SCAN ──┴──────────────────╮
-│ Index: vlog_idx                      │
-│ Index Filter:                        │
-│ ╭─ Term ──────────────╮              │
-│ │ Field: body(string) │              │
-│ │ Value: error        │              │
-│ ╰─────────────────────╯              │
-│ TsDict: brand                        │
-│ Projections:                         │
-│ sdb_inverted_index_term$brand,       │
-│ sdb_inverted_index_term_count$brand  │
-│ ~2 rows                              │
-╰──────────────────────────────────────╯
+PROJECTION (est=1) Projections: brand, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+    IRESEARCH_SCAN (est=2) Index: vlog_idx; TsDict: brand; Projections: sdb_inverted_index_term$brand, sdb_inverted_index_term_count$brand
+      Index Filter:
+        Term {Field: body(string); Value: error}
 
 # --- Filtered facet with an indexed-expression @@ (multi-term ts_any).
 query TI
@@ -180,38 +128,17 @@ done	1
 open	1
 
 query
-EXPLAIN SELECT Status, count(*) FROM vlog_idx
+EXPLAIN (FORMAT compact) SELECT Status, count(*) FROM vlog_idx
 WHERE split_by_non_alpha(Body, case := 'lower') @@ ts_any(['alpha', 'beta'])
 GROUP BY Status
 ----
 QUERY PLAN
-╭─ PROJECTION ────────────────────────────────────╮
-│ Projections:                                    │
-│ sdb_inverted_index_term$status,                 │
-│ CAST(#1 AS BIGINT)                              │
-│ ~1 row                                          │
-╰────────────────────────┬────────────────────────╯
-╭─ HASH_GROUP_BY ────────┴────────────────────────╮
-│ Groups: #0                                      │
-│ Aggregates: sum(#1)                             │
-│ ~1 row                                          │
-╰────────────────────────┬────────────────────────╯
-╭─ IRESEARCH_SCAN ───────┴────────────────────────╮
-│ Index: vlog_idx                                 │
-│ Index Filter:                                   │
-│ ╭─ Or ────────────────────────────────────────╮ │
-│ ╰──────────────────────┬──────────────────────╯ │
-│ ╭─ Terms ──────────────┴──────────────────────╮ │
-│ │ Field:                                      │ │
-│ │ split_by_non_alpha(body, "case" := 'lower') │ │
-│ │ Values: 'alpha', 'beta'                     │ │
-│ ╰─────────────────────────────────────────────╯ │
-│ TsDict: status                                  │
-│ Projections:                                    │
-│ sdb_inverted_index_term$status,                 │
-│ sdb_inverted_index_term_count$status            │
-│ ~2 rows                                         │
-╰─────────────────────────────────────────────────╯
+PROJECTION (est=1) Projections: status, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+    IRESEARCH_SCAN (est=2) Index: vlog_idx; TsDict: status; Projections: sdb_inverted_index_term$status, sdb_inverted_index_term_count$status
+      Index Filter:
+        Or
+          Terms {Field: "split_by_non_alpha(body, \\"case\\" := 'lower')"; Values: 'alpha', 'beta'}
 
 # --- GROUPING SETS over two view keys: marginal counts for each dimension in
 # --- one query.
@@ -227,39 +154,21 @@ done	2
 open	3
 
 query
-EXPLAIN SELECT Brand, Status, count(*) FROM vlog_idx
+EXPLAIN (FORMAT compact) SELECT Brand, Status, count(*) FROM vlog_idx
 GROUP BY GROUPING SETS ((Brand), (Status))
 ----
 QUERY PLAN
-╭─ CTE ─────────────────────────────────╮
-│ CTE Name: __grouping_sets_input_cte_7 │
-│ Table Index: 7                        │
-│ Execution Mode: PIPELINE_DEPENDENT    │
-│ ~4 rows                               │
-╰───────────────────┬───────────────────╯
-                    ├─────────────────────────────────────╮
-╭─ IRESEARCH_SCAN ──┴───────────────────╮  ╭─ UNION ──────┴──────────────╮
-│ Index: vlog_idx                       │  ╰──────────────┬──────────────╯
-│ Projections: brand, status            │                 ├────────────────────────────────╮
-│ ~5 rows                               │  ╭─ PROJECTION ─┴──────────────╮  ╭─ PROJECTION ─┴──────────────╮
-╰───────────────────────────────────────╯  │ Projections: #0,            │  │ Projections: NULL::VARCHAR, │
-                                           │              NULL::VARCHAR, │  │              #0, #1         │
-                                           │              #1             │  │ ~2 rows                     │
-                                           │ ~2 rows                     │  ╰──────────────┬──────────────╯
-                                           ╰──────────────┬──────────────╯  ╭─ HASH_GROUP_BY ─────────────╮
-                                           ╭─ HASH_GROUP_BY ─────────────╮  │ Groups: #0                  │
-                                           │ Groups: #0                  │  │ Aggregates: count_star()    │
-                                           │ Aggregates: count_star()    │  │ ~2 rows                     │
-                                           │ ~2 rows                     │  ╰──────────────┬──────────────╯
-                                           ╰──────────────┬──────────────╯  ╭─ PROJECTION ─┴──────────────╮
-                                           ╭─ PROJECTION ─┴──────────────╮  │ Projections: status         │
-                                           │ Projections: brand          │  │ ~5 rows                     │
-                                           │ ~5 rows                     │  ╰──────────────┬──────────────╯
-                                           ╰──────────────┬──────────────╯  ╭─ CTE_SCAN ───┴──────────────╮
-                                           ╭─ CTE_SCAN ───┴──────────────╮  │ CTE Index: 7                │
-                                           │ CTE Index: 7                │  │ ~5 rows                     │
-                                           │ ~5 rows                     │  ╰─────────────────────────────╯
-                                           ╰─────────────────────────────╯
+CTE (est=4) CTE Name: __grouping_sets_input_cte_7; Table Index: 7; Execution Mode: PIPELINE_DEPENDENT
+  IRESEARCH_SCAN (est=5) Index: vlog_idx; Lookup: parquet; Projections: brand, status
+  UNION
+    PROJECTION (est=2) Projections: #0, NULL::VARCHAR, #1
+      HASH_GROUP_BY (est=2) Groups: #0; Aggregates: count_star()
+        PROJECTION (est=5) Projections: brand
+          CTE_SCAN (est=5) CTE Index: 7
+    PROJECTION (est=2) Projections: NULL::VARCHAR, #0, #1
+      HASH_GROUP_BY (est=2) Groups: #0; Aggregates: count_star()
+        PROJECTION (est=5) Projections: status
+          CTE_SCAN (est=5) CTE Index: 7
 
 query TI
 SELECT coalesce(brand, status) AS v, count(*) AS n FROM vbase
@@ -280,24 +189,12 @@ b	s
 2	2
 
 query
-EXPLAIN SELECT count(DISTINCT Brand) FROM vlog_idx
+EXPLAIN (FORMAT compact) SELECT count(DISTINCT Brand) FROM vlog_idx
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ──────────╮
-│ Aggregates: count(#0)          │
-│ ~1 row                         │
-╰────────────────┬───────────────╯
-╭─ HASH_GROUP_BY ┴───────────────╮
-│ Groups: #0                     │
-│ ~1 row                         │
-╰────────────────┬───────────────╯
-╭─ IRESEARCH_SCAN ───────────────╮
-│ Index: vlog_idx                │
-│ TsDict: brand                  │
-│ Projections:                   │
-│ sdb_inverted_index_term$brand  │
-│ ~2 rows                        │
-╰────────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0)
+  HASH_GROUP_BY (est=1) Groups: #0
+    IRESEARCH_SCAN (est=2) Index: vlog_idx; TsDict: brand; Projections: sdb_inverted_index_term$brand
 
 query TT
 SELECT min(Brand) AS lo, max(Brand) AS hi FROM vlog_idx
@@ -306,20 +203,11 @@ lo	hi
 CLAAS	FENDT
 
 query
-EXPLAIN SELECT min(Brand), max(Brand) FROM vlog_idx
+EXPLAIN (FORMAT compact) SELECT min(Brand), max(Brand) FROM vlog_idx
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ──────────╮
-│ Aggregates: min(#0), max(#0)   │
-│ ~1 row                         │
-╰────────────────┬───────────────╯
-╭─ IRESEARCH_SCAN ───────────────╮
-│ Index: vlog_idx                │
-│ TsDict: brand                  │
-│ Projections:                   │
-│ sdb_inverted_index_term$brand  │
-│ ~2 rows                        │
-╰────────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: min(#0), max(#0)
+  IRESEARCH_SCAN (est=2) Index: vlog_idx; TsDict: brand; Projections: sdb_inverted_index_term$brand
 
 # --- array_agg keeps a NULL element the term dictionary has none for, and the
 # --- view cannot prove NOT NULL, so it stays a document scan (result correct).
@@ -330,22 +218,12 @@ lst
 {CLAAS,FENDT,NULL}
 
 query
-EXPLAIN SELECT array_agg(DISTINCT Brand) FROM vlog_idx
+EXPLAIN (FORMAT compact) SELECT array_agg(DISTINCT Brand) FROM vlog_idx
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ─────╮
-│ Aggregates: array_agg(#0) │
-│ ~1 row                    │
-╰─────────────┬─────────────╯
-╭─ HASH_GROUP_BY ───────────╮
-│ Groups: #0                │
-│ ~2 rows                   │
-╰─────────────┬─────────────╯
-╭─ IRESEARCH_SCAN ──────────╮
-│ Index: vlog_idx           │
-│ Projections: brand        │
-│ ~5 rows                   │
-╰───────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: array_agg(#0)
+  HASH_GROUP_BY (est=2) Groups: #0
+    IRESEARCH_SCAN (est=5) Index: vlog_idx; Lookup: parquet; Projections: brand
 
 query T
 SELECT array_agg(DISTINCT brand ORDER BY brand) AS lst FROM vbase
@@ -370,31 +248,13 @@ terms
 {CLAAS,FENDT}
 
 query
-EXPLAIN SELECT ts_dict_agg(Brand) FROM vlog_idx
+EXPLAIN (FORMAT compact) SELECT ts_dict_agg(Brand) FROM vlog_idx
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ──────────────────────╮
-│ Aggregates:                                │
-│ list(#0) FILTER (WHERE #1) Filter: #1      │
-│ ~1 row                                     │
-╰──────────────────────┬─────────────────────╯
-╭─ PROJECTION ─────────┴─────────────────────╮
-│ Projections:                               │
-│ sdb_inverted_index_term$brand,             │
-│ sdb_inverted_index_term$brand IS NOT NULL  │
-│ ~1 row                                     │
-╰──────────────────────┬─────────────────────╯
-╭─ HASH_GROUP_BY ──────┴─────────────────────╮
-│ Groups: #0                                 │
-│ ~1 row                                     │
-╰──────────────────────┬─────────────────────╯
-╭─ IRESEARCH_SCAN ─────┴─────────────────────╮
-│ Index: vlog_idx                            │
-│ TsDict: brand                              │
-│ Projections:                               │
-│ sdb_inverted_index_term$brand              │
-│ ~2 rows                                    │
-╰────────────────────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0) FILTER (WHERE #1) Filter: #1
+  PROJECTION (est=1) Projections: sdb_inverted_index_term$brand, (sdb_inverted_index_term$brand IS NOT NULL)
+    HASH_GROUP_BY (est=1) Groups: #0
+      IRESEARCH_SCAN (est=2) Index: vlog_idx; TsDict: brand; Projections: sdb_inverted_index_term$brand
 
 query TI
 SELECT t AS term, c AS docs
@@ -434,29 +294,13 @@ green	1
 red	2
 
 query
-EXPLAIN SELECT unnest(ts_dict_agg(Tags)), unnest(ts_dict_count(Tags))
+EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(Tags)), unnest(ts_dict_count(Tags))
 FROM vlog_idx
 ----
 QUERY PLAN
-╭─ PROJECTION ─────────────────────────────────────────╮
-│ Projections:                                         │
-│ sdb_inverted_index_term$tags,                        │
-│ CAST(sdb_inverted_index_term_count$tags AS INTEGER)  │
-│ ~2 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ HASH_GROUP_BY ───────────┴──────────────────────────╮
-│ Groups: #0                                           │
-│ Aggregates: sum(#1)                                  │
-│ ~2 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ IRESEARCH_SCAN ──────────┴──────────────────────────╮
-│ Index: vlog_idx                                      │
-│ TsDict: tags                                         │
-│ Projections:                                         │
-│ sdb_inverted_index_term$tags,                        │
-│ sdb_inverted_index_term_count$tags                   │
-│ ~4 rows                                              │
-╰──────────────────────────────────────────────────────╯
+PROJECTION (est=2) Projections: UNNEST(ts_dict_agg(tags)), CAST(sdb_inverted_index_term_count$tags AS INTEGER)
+  HASH_GROUP_BY (est=2) Groups: #0; Aggregates: sum(#1)
+    IRESEARCH_SCAN (est=4) Index: vlog_idx; TsDict: tags; Projections: sdb_inverted_index_term$tags, sdb_inverted_index_term_count$tags
 
 # --- Same-field @@ membership WHERE on the facet key.
 query TI
@@ -469,31 +313,12 @@ open	2
 done	1
 
 query
-EXPLAIN SELECT Status, count(*) FROM vlog_idx
+EXPLAIN (FORMAT compact) SELECT Status, count(*) FROM vlog_idx
 WHERE Brand @@ 'FENDT' GROUP BY Status
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────╮
-│ Projections:                          │
-│ sdb_inverted_index_term$status,       │
-│ CAST(#1 AS BIGINT)                    │
-│ ~1 row                                │
-╰───────────────────┬───────────────────╯
-╭─ HASH_GROUP_BY ───┴───────────────────╮
-│ Groups: #0                            │
-│ Aggregates: sum(#1)                   │
-│ ~1 row                                │
-╰───────────────────┬───────────────────╯
-╭─ IRESEARCH_SCAN ──┴───────────────────╮
-│ Index: vlog_idx                       │
-│ Index Filter:                         │
-│ ╭─ Term ───────────────╮              │
-│ │ Field: brand(string) │              │
-│ │ Value: FENDT         │              │
-│ ╰──────────────────────╯              │
-│ TsDict: status                        │
-│ Projections:                          │
-│ sdb_inverted_index_term$status,       │
-│ sdb_inverted_index_term_count$status  │
-│ ~2 rows                               │
-╰───────────────────────────────────────╯
+PROJECTION (est=1) Projections: status, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+    IRESEARCH_SCAN (est=2) Index: vlog_idx; TsDict: status; Projections: sdb_inverted_index_term$status, sdb_inverted_index_term_count$status
+      Index Filter:
+        Term {Field: brand(string); Value: FENDT}

@@ -1,0 +1,107 @@
+//===----------------------------------------------------------------------===//
+//                         DuckDB
+//
+// duckdb/planner/operator/logical_projection.hpp
+//
+//
+//===----------------------------------------------------------------------===//
+
+#pragma once
+
+#include <absl/container/inlined_vector.h>
+#include <span>
+
+#include "iresearch/common/optional_idx.hpp"
+#include "iresearch/common/unordered_set.hpp"
+#include "iresearch/planner/expression/bound_columnref_expression.hpp"
+#include "iresearch/planner/expression_iterator.hpp"
+#include "iresearch/planner/logical_operator.hpp"
+
+namespace duckdb {
+
+//! LogicalProjection represents the projection list in a SELECT clause
+class LogicalProjection : public LogicalOperator {
+public:
+	LogicalPlanSQLExportResult ToSQL(LogicalPlanSQLExportContext &context,
+	                                 const LogicalPlanVerificationPath &path) override;
+
+	static constexpr const LogicalOperatorType TYPE = LogicalOperatorType::LOGICAL_PROJECTION;
+
+public:
+	LogicalProjection(TableIndex table_index, vector<unique_ptr<Expression>> select_list);
+
+	TableIndex table_index;
+
+public:
+	//! Projects every column of the child unchanged
+	static unique_ptr<LogicalProjection> CreateIdentity(TableIndex table_index, unique_ptr<LogicalOperator> child);
+	static unique_ptr<LogicalProjection> CreateResolvedIdentity(TableIndex table_index,
+	                                                            unique_ptr<LogicalOperator> child);
+
+	vector<ColumnBinding> GetColumnBindings() override;
+	void Serialize(Serializer &serializer) const override;
+	static unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
+
+	vector<TableIndex> GetTableIndex() const override;
+	string GetName() const override;
+
+	const Expression &GetExpression(ColumnBinding binding) const;
+	const Expression &GetExpression(ProjectionIndex proj_index) const;
+	bool ReachesExpressionPushdown() const;
+
+	static optional_ptr<LogicalProjection> Writable(optional_ptr<LogicalOperator> op);
+	template <class F>
+	static bool TryInline(optional_ptr<LogicalOperator> op, std::span<unique_ptr<Expression>> inputs, F &&input_of);
+	static bool TryInline(optional_ptr<LogicalOperator> op, std::span<unique_ptr<Expression>> inputs, TableIndex table);
+	static bool TryInlineChild(LogicalOperator &op);
+	static bool TryInlineChild(LogicalOperator &op, const unordered_set<TableIndex> &children);
+
+protected:
+	void ResolveTypes() override;
+	static bool IsComputed(const Expression &expression);
+};
+
+template <class F>
+bool LogicalProjection::TryInline(optional_ptr<LogicalOperator> op, std::span<unique_ptr<Expression>> inputs,
+                                  F &&input_of) {
+	auto projection = Writable(op);
+	if (!projection) {
+		return false;
+	}
+	absl::InlinedVector<idx_t, 16> uses(inputs.size(), 0);
+	bool captures_errors = false;
+	for (auto &expr : projection->expressions) {
+		captures_errors = captures_errors || ExpressionIterator::CapturesErrors(*expr);
+		ExpressionIterator::VisitExpression<BoundColumnRefExpression>(*expr, [&](const BoundColumnRefExpression &ref) {
+			const optional_idx input = input_of(ref);
+			if (input.IsValid()) {
+				D_ASSERT(input.GetIndex() < inputs.size());
+				uses[input.GetIndex()]++;
+			}
+		});
+	}
+	for (idx_t i = 0; i < inputs.size(); i++) {
+		if (inputs[i] && IsComputed(*inputs[i]) &&
+		    (uses[i] > 1 || inputs[i]->IsVolatile() || (captures_errors && inputs[i]->CanThrow()))) {
+			return false;
+		}
+	}
+	for (auto &expr : projection->expressions) {
+		ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
+		    expr, [&](BoundColumnRefExpression &ref, unique_ptr<Expression> &slot) {
+			    const optional_idx input = input_of(ref);
+			    if (!input.IsValid() || !inputs[input.GetIndex()]) {
+				    return;
+			    }
+			    auto &source = inputs[input.GetIndex()];
+			    auto replacement = --uses[input.GetIndex()] == 0 ? std::move(source) : source->Copy();
+			    if (!ref.GetAlias().empty() && !IsComputed(*replacement)) {
+				    replacement->SetAlias(ref.GetAlias());
+			    }
+			    slot = std::move(replacement);
+		    });
+	}
+	return true;
+}
+
+} // namespace duckdb

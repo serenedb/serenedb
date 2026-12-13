@@ -1,0 +1,63 @@
+mode skip https://github.com/serenedb/serenedb/issues/3092
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: WAL replay preserves appends made after checkpointed rowid gaps
+
+statement ok
+CREATE TABLE t AS SELECT i FROM range(368640) tbl(i);
+
+statement ok
+CREATE UNIQUE INDEX idx_i ON t(i);
+
+statement ok
+CHECKPOINT;
+
+statement ok
+DELETE FROM t WHERE i >= 122880 AND i < 245760;
+
+statement ok
+CHECKPOINT;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT min(rowid), max(rowid), count(*) FROM t;
+----
+0	368639	245760
+
+statement ok
+INSERT INTO t VALUES (999999);
+
+query
+SELECT rowid, i FROM t WHERE i = 999999;
+----
+368640	999999
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT rowid, i FROM t WHERE i = 999999;
+----
+368640	999999
+
+query
+SELECT min(rowid), max(rowid), count(*) FROM t;
+----
+0	368640	245761

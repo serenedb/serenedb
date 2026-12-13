@@ -110,10 +110,10 @@ class BooleanWindow
   score_t MaxScore(doc_id_t last) const noexcept
     requires kBounded
   {
-    if (_filled && last < _min + detail::kWindowDocs) {
+    if (_filled && (_spent || last < _min + detail::kWindowDocs)) {
       return _max;
     }
-    return _spent ? score_t{0} : _bound;
+    return _bound;
   }
 
   IRS_FORCE_INLINE void FetchScoreArgs(uint32_t slot)
@@ -131,12 +131,10 @@ class BooleanWindow
       if constexpr (kBounded) {
         score_t top = 0;
         for (uint32_t w = 0; w != detail::kWindowWords; ++w) {
-          auto word = words[w];
           const auto base = w * detail::kWindowBits;
-          while (word != 0) {
-            top = std::max(top, _window[base + std::countr_zero(word)]);
-            word = PopBit(word);
-          }
+          ForEachSetBit(words[w], [&](uint32_t bit) IRS_FORCE_INLINE {
+            top = std::max(top, _window[base + bit]);
+          });
         }
         _max = top;
       }

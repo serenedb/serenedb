@@ -1,0 +1,58 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test optimistic write with updates in transaction-local storage going to the WAL
+
+# load the DB from disk
+statement ok
+CREATE TABLE test (a INTEGER);
+
+statement ok
+BEGIN TRANSACTION
+
+statement ok
+INSERT INTO test SELECT * FROM range(1000000)
+
+statement ok
+UPDATE test SET a=500000 WHERE a=0
+
+statement ok
+COMMIT
+
+query
+SELECT SUM(a) FROM test
+----
+500000000000
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT SUM(a) FROM test
+----
+500000000000
+
+statement ok
+BEGIN TRANSACTION
+
+statement ok
+INSERT INTO test SELECT * FROM range(1000000)
+
+statement ok
+UPDATE test SET a=500000 WHERE a=0
+
+statement ok
+ROLLBACK
+
+query
+SELECT SUM(a) FROM test
+----
+500000000000

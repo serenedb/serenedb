@@ -1,0 +1,55 @@
+mode skip https://github.com/serenedb/serenedb/issues/3066
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Preserve explicit and default constraint check mode across database reopen
+
+statement ok
+CREATE TABLE t(a INTEGER UNIQUE, b INTEGER UNIQUE IMMEDIATE, c INTEGER PRIMARY KEY IMMEDIATE);
+
+query rowsort
+SELECT constraint_text FROM sdb_constraints() WHERE table_name = 't' AND constraint_type <> 'NOT NULL';
+----
+PRIMARY KEY(c) IMMEDIATE
+UNIQUE(a)
+UNIQUE(b) IMMEDIATE
+
+query
+SELECT sql FROM sdb_tables() WHERE table_name = 't';
+----
+CREATE TABLE t(a INTEGER UNIQUE, b INTEGER UNIQUE IMMEDIATE, c INTEGER PRIMARY KEY IMMEDIATE);
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT sql FROM sdb_tables() WHERE table_name = 't';
+----
+CREATE TABLE t(a INTEGER UNIQUE, b INTEGER UNIQUE IMMEDIATE, c INTEGER PRIMARY KEY IMMEDIATE);
+
+query rowsort
+SELECT constraint_text FROM sdb_constraints() WHERE table_name = 't' AND constraint_type <> 'NOT NULL';
+----
+PRIMARY KEY(c) IMMEDIATE
+UNIQUE(a)
+UNIQUE(b) IMMEDIATE
+
+statement ok
+INSERT INTO t VALUES (1, 2, 3);
+
+statement error Duplicate key
+INSERT INTO t VALUES (1, 4, 5);
+
+statement error Duplicate key
+INSERT INTO t VALUES (4, 2, 5);
+
+statement error Duplicate key
+INSERT INTO t VALUES (4, 5, 3);

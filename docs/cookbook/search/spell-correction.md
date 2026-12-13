@@ -1,5 +1,6 @@
 ---
 title: Spell Correction
+description: "Build \"did you mean\" spell correction in SQL: find indexed terms within an edit distance of a typo with ts_levenshtein and pick the closest one."
 sidebar_position: 9
 split: page
 ---

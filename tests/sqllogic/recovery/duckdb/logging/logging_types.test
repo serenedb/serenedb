@@ -1,0 +1,55 @@
+mode skip https://github.com/serenedb/serenedb/issues/3079
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+CALL enable_logging('FileSystem');
+
+statement ok
+copy (select 1 as a) to '${__TEST_DIR__}/par.csv'
+
+statement ok
+FROM '${__TEST_DIR__}/par.csv'
+
+query
+SELECT type, log_level, scope, fs, parse_filename(path), op, bytes, pos
+FROM sdb_logs_parsed('FileSystem')
+WHERE op != 'WRITE'
+ORDER BY timestamp
+----
+FileSystem	TRACE	CONNECTION	LocalFileSystem	par.csv	OPEN	NULL	NULL
+FileSystem	TRACE	CONNECTION	LocalFileSystem	par.csv	CLOSE	NULL	NULL
+FileSystem	TRACE	CONNECTION	LocalFileSystem	par.csv	OPEN	NULL	NULL
+FileSystem	TRACE	CONNECTION	LocalFileSystem	par.csv	READ	4	0
+FileSystem	TRACE	CONNECTION	LocalFileSystem	par.csv	CLOSE	NULL	NULL
+
+query
+SELECT type, log_level, scope, fs, parse_filename(path), op, sum(bytes), min(pos), max(pos + bytes)
+FROM sdb_logs_parsed('FileSystem')
+WHERE op = 'WRITE'
+GROUP BY ALL
+----
+FileSystem	TRACE	CONNECTION	LocalFileSystem	par.csv	WRITE	4	0	4
+
+statement ok
+CALL truncate_sdb_logs()
+
+statement ok
+CALL enable_logging('QueryLog');
+
+statement ok
+SELECT 'hallo' as value;
+
+query
+SELECT type, log_level, scope, message FROM sdb_logs_parsed('QueryLog') ORDER BY timestamp
+----
+QueryLog	DEBUG	CONNECTION	SELECT 'hallo' as value;
+
+statement ok
+SELECT type, log_level, scope, message FROM sdb_logs WHERE type='QueryLog';

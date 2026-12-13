@@ -1,0 +1,19 @@
+show-column-names false
+
+# description: md_extract_sections resolves on VARCHAR / md inputs (Issue: binder ambiguity)
+
+onlyif duckdb
+statement ok
+LOAD markdown
+
+# VARCHAR column input (previously: Could not choose a best candidate function)
+query
+SELECT len(md_extract_sections(body)) FROM (VALUES (E'# A\n## B\nx')) t(body);
+----
+2
+
+# Explicit ::md cast (previously also ambiguous)
+query
+SELECT len(md_extract_sections(E'# A\n## B\nx'::md));
+----
+2

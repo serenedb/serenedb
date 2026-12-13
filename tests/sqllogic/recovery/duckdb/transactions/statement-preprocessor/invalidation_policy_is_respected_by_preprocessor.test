@@ -1,0 +1,32 @@
+mode skip https://github.com/serenedb/serenedb/issues/3095
+show-column-names false
+control comparemode duckdb
+
+statement ok
+SET default_transaction_invalidation_policy='SYNTACTIC_ERRORS_DO_NOT_INVALIDATE';
+
+statement ok
+CREATE DATABASE wal_replay;
+
+statement ok
+USE wal_replay;
+
+statement ok
+CREATE OR REPLACE TABLE t AS SELECT range::INT AS id FROM range(10);
+
+statement ok
+BEGIN;
+
+statement ok
+ALTER TABLE t ADD COLUMN d TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP;
+
+# would invalidate with ALL_ERRORS_INVALIDATE_TRANSACTION but not with STANDARD_POLICY
+statement error Referenced column "nonexistent_column" not found in FROM clause!
+SELECT nonexistent_column FROM t;
+
+# does not result in invalid transaction
+statement ok
+from t;
+
+statement ok
+commit;

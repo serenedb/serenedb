@@ -107,11 +107,18 @@ class Context:
         self.findings = []
         self.skips = []
         self.timeout_floor = 180.0 if config.slowdown <= 2 else 900.0
-        tmp_parent = os.environ.get("SDB_TEST_TMP_ROOT", "/tmp")
-        os.makedirs(tmp_parent, exist_ok=True)
-        self.tmp_root = Path(tempfile.mkdtemp(prefix="sdbt-", dir=tmp_parent))
+        self._tmp_parent = os.environ.get("SDB_TEST_TMP_ROOT", "/tmp")
+        self._tmp_root = None
         self._lock = threading.Lock()
         self._tmp_ids = itertools.count()
+
+    @property
+    def tmp_root(self):
+        with self._lock:
+            if self._tmp_root is None:
+                os.makedirs(self._tmp_parent, exist_ok=True)
+                self._tmp_root = Path(tempfile.mkdtemp(prefix="sdbt-", dir=self._tmp_parent))
+            return self._tmp_root
 
     def unit_tmp(self):
         with self._lock:

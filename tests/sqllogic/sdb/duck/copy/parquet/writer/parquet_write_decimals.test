@@ -1,0 +1,60 @@
+mode skip https://github.com/serenedb/serenedb/issues/3067
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Parquet decimal types round trip
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+CREATE TABLE decimals(
+	dec4 DECIMAL(4,1),
+	dec9 DECIMAL(9,2),
+	dec18 DECIMAL(18,3),
+	dec38 DECIMAL(38,4)
+);
+
+statement ok
+INSERT INTO decimals VALUES (
+	-999.9,
+	-9999999.99,
+	-999999999999999.999,
+	-999999999999999999999999999999999.9999
+), (
+	NULL, NULL, NULL, NULL
+), (
+ 	42, 42, 42, 42
+), (
+ 	-42, -42, -42, -42
+), (
+  	0, 0, 0, 0
+ ), (
+  	999.9,
+  	9999999.99,
+  	999999999999999.999,
+  	999999999999999999999999999999999.9999
+);
+
+statement ok
+COPY decimals TO '${__TEST_DIR__}/decimals.parquet';
+
+# filter pushdown
+statement ok
+DELETE FROM decimals WHERE dec4<-42 OR dec4>42
+
+statement ok
+COPY decimals TO '${__TEST_DIR__}/decimals.parquet';
+
+foreach dec_column dec4 dec9 dec18 dec38
+
+endloop
+
+# check statistics
+query
+SELECT sdec4.min, sdec4.max, sdec9.min, sdec9.max, sdec18.min, sdec18.max, sdec38.min, sdec38.max FROM (SELECT stats(dec4) sdec4, stats(dec9) sdec9, stats(dec18) sdec18, stats(dec38) sdec38 FROM '${__TEST_DIR__}/decimals.parquet' LIMIT 1)
+----
+-42.0	42.0	-42.00	42.00	-42.000	42.000	-42.0000	42.0000

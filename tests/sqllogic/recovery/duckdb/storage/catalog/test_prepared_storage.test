@@ -1,0 +1,126 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: PREPARE and WAL
+
+# load the DB from disk
+# insert values in a database using prepared statements
+statement ok
+CREATE TABLE t (a INTEGER)
+
+statement ok
+PREPARE p1 AS INSERT INTO t VALUES ($1)
+
+statement ok
+EXECUTE p1(42)
+
+statement ok
+EXECUTE p1(43)
+
+statement ok
+DEALLOCATE p1
+
+query rowsort
+SELECT a FROM t
+----
+42
+43
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+# now restart and verify that the data is still there
+query rowsort
+SELECT a FROM t
+----
+42
+43
+
+# unhelpfully use the same statement name again, it should be available, but do nothing with it
+statement ok
+PREPARE p1 AS DELETE FROM t WHERE a=$1
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+# do the same with delete
+statement ok
+PREPARE p1 AS DELETE FROM t WHERE a=$1
+
+statement ok
+EXECUTE p1(43)
+
+query
+SELECT a FROM t
+----
+42
+
+# restart again
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+# data is still gone
+query
+SELECT a FROM t
+----
+42
+
+# now with update
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT a FROM t
+----
+42
+
+statement ok
+PREPARE p1 AS UPDATE t SET a = $1
+
+statement ok
+EXECUTE p1(43)
+
+query
+SELECT a FROM t
+----
+43
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT a FROM t
+----
+43

@@ -1,0 +1,62 @@
+show-column-names false
+
+# description: Test bitpacking with nulls
+
+# simple compression with few values
+statement ok
+CREATE TABLE test (a BOOL);
+
+statement ok
+INSERT INTO test VALUES
+(null), (true), (true), (true),
+(true), (true), (true), (true),
+(null), (null), (null), (null),
+(null), (null), (null), (null),
+(false), (false), (false), (false),
+(false), (false), (false), (false),
+(null), (true), (null), (false),
+(false), (false), (false), (false);
+
+statement ok
+checkpoint;
+
+query rowsort
+FROM test;
+----
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+t
+t
+t
+t
+t
+t
+t
+t
+
+query
+select count(*) from test WHERE a IS NOT NULL;
+----
+21

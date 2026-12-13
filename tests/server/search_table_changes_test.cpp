@@ -21,15 +21,15 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
-#include <duckdb.hpp>
-#include <duckdb/catalog/catalog.hpp>
-#include <duckdb/common/types/column/column_data_collection.hpp>
-#include <duckdb/common/types/data_chunk.hpp>
-#include <duckdb/common/types/selection_vector.hpp>
-#include <duckdb/common/types/value.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/storage/buffer_manager.hpp>
+#include <iresearch/catalog/catalog.hpp>
+#include <iresearch/common/types/column/column_data_collection.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/common/types/selection_vector.hpp>
+#include <iresearch/common/types/value.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/duckdb.hpp>
 #include <iresearch/index/doc_removal.hpp>
+#include <iresearch/storage/buffer_manager.hpp>
 #include <iresearch/utils/type_limits.hpp>
 #include <memory>
 #include <span>
@@ -53,21 +53,23 @@ uint32_t IndexOf(uint64_t id) {
   return sdb::test::IndexOf(OneRowSegments(), id);
 }
 
-class SearchTableChangesRows : public ::testing::Test {
+class SearchTableChangesRows : public sdb::test::OneRowSegmentsTest {
  protected:
-  void AppendRows(LocalTableChangesEntry& changes, duckdb::idx_t count) {
+  uint64_t AppendRows(LocalTableChangesEntry& changes, duckdb::idx_t count) {
     duckdb::DataChunk chunk;
     chunk.Initialize(duckdb::Allocator::DefaultAllocator(), _types, count);
     auto* values = duckdb::FlatVector::GetDataMutable<int64_t>(chunk.data[0]);
     for (duckdb::idx_t i = 0; i < count; ++i) {
       values[i] = _next_row++;
     }
-    chunk.SetCardinality(count);
+    chunk.SetCardinalityUnsafe(count);
     auto rows = std::make_unique<duckdb::ColumnDataCollection>(
       duckdb::BufferManager::GetBufferManager(EngineDb()), _types);
     rows->Append(chunk);
-    changes.AppendInsertRows(std::move(rows), _columns,
+    const auto bytes = chunk.GetDataSize();
+    changes.AppendInsertRows(std::move(rows), bytes, _columns,
                              duckdb::Catalog::GetSystemCatalog(EngineDb()));
+    return bytes;
   }
 
  private:
@@ -131,28 +133,63 @@ TEST_F(SearchTableChangesRows, BufferedRowsJoinOneCollection) {
   EXPECT_EQ((std::vector<sdb::connector::ColumnId>{0}), changes.column_ids);
 }
 
+TEST_F(SearchTableChangesRows, SmallRowsShareAChunkAndCountTheirData) {
+  LocalTableChangesEntry changes;
+  uint64_t bytes = 0;
+  for (int i = 0; i < 3; ++i) {
+    bytes += AppendRows(changes, 1);
+  }
+  EXPECT_EQ(3, changes.collection->Count());
+  EXPECT_EQ(1, changes.collection->ChunkCount());
+  EXPECT_EQ(bytes, changes.BufferedBytes());
+  EXPECT_LT(changes.BufferedBytes(), changes.collection->AllocationSize());
+  changes.ClearBufferedRows();
+  EXPECT_EQ(0, changes.BufferedBytes());
+}
+
+TEST_F(SearchTableChangesRows, FullChunksJoinWithoutCopying) {
+  LocalTableChangesEntry changes;
+  AppendRows(changes, 1);
+  AppendRows(changes, STANDARD_VECTOR_SIZE);
+  std::vector<duckdb::idx_t> sizes;
+  for (auto& chunk : changes.collection->Chunks()) {
+    sizes.push_back(chunk.size());
+  }
+  EXPECT_EQ((std::vector<duckdb::idx_t>{1, STANDARD_VECTOR_SIZE}), sizes);
+}
+
 TEST_F(SearchTableChangesRows, TruncateDropsEverythingBufferedBeforeIt) {
   LocalTableChangesEntry changes;
   const std::vector<uint64_t> positions{11, 12};
   AppendRows(changes, 2);
   changes.removals.push_back(Removal(positions));
-  changes.AppendSegments({"_1"});
-  changes.AppendTruncate(false);
+  changes.AppendTruncate(std::make_shared<const irs::DocRemoval>());
   EXPECT_TRUE(changes.truncate);
-  EXPECT_FALSE(changes.ClearsShard());
   EXPECT_FALSE(changes.HasBufferedRows());
   EXPECT_TRUE(changes.removals.empty());
-  EXPECT_TRUE(changes.segments.empty());
   EXPECT_FALSE(changes.Empty());
 }
 
-TEST(SearchTableChanges, EmptyDeleteLeavesNothingPending) {
+TEST_F(SearchTableChangesRows, TruncateRemovesWhatItsSnapshotSees) {
+  LocalTableChangesEntry changes;
+  const std::vector<uint64_t> positions{11, 12};
+  AppendRows(changes, 2);
+  changes.AppendTruncate(Removal(positions));
+  EXPECT_TRUE(changes.truncate);
+  EXPECT_FALSE(changes.HasBufferedRows());
+  ASSERT_EQ(1, changes.removals.size());
+  EXPECT_EQ(Positions(*changes.removals.front()), positions);
+}
+
+class SearchTableChanges : public sdb::test::OneRowSegmentsTest {};
+
+TEST_F(SearchTableChanges, EmptyDeleteLeavesNothingPending) {
   irs::DocRemovalBuilder positions;
   AppendDeletes(positions, {});
   EXPECT_TRUE(positions.Empty());
 }
 
-TEST(SearchTableChanges, DeleteChunksJoin) {
+TEST_F(SearchTableChanges, DeleteChunksJoin) {
   irs::DocRemovalBuilder positions;
   const std::vector<uint64_t> first{11, 12, 20};
   const std::vector<uint64_t> second{13, 14, 12};
@@ -161,7 +198,7 @@ TEST(SearchTableChanges, DeleteChunksJoin) {
   EXPECT_EQ(Pending(positions), (std::vector<uint64_t>{11, 12, 13, 14, 20}));
 }
 
-TEST(SearchTableChanges, PositionsKeepTheirSegments) {
+TEST_F(SearchTableChanges, PositionsKeepTheirSegments) {
   const auto last = irs::doc_limits::eof() - 1;
   const std::vector<uint64_t> positions{
     MakeRowPosition(3, last - 1), MakeRowPosition(3, last),
@@ -179,7 +216,7 @@ TEST(SearchTableChanges, PositionsKeepTheirSegments) {
                            MakeRowPosition(4, irs::doc_limits::min())}));
 }
 
-TEST(SearchTableChanges, AMillionRowDeleteFreezesToAFewBytes) {
+TEST_F(SearchTableChanges, AMillionRowDeleteFreezesToAFewBytes) {
   irs::DocRemovalBuilder positions;
   std::vector<uint64_t> chunk(STANDARD_VECTOR_SIZE);
   uint64_t next = MakeRowPosition(5, irs::doc_limits::min());
@@ -195,7 +232,7 @@ TEST(SearchTableChanges, AMillionRowDeleteFreezesToAFewBytes) {
   EXPECT_GT(1024, removal->groups[0].docs.FrozenSize());
 }
 
-TEST(SearchTableChanges, DeletesReadConstantVectors) {
+TEST_F(SearchTableChanges, DeletesReadConstantVectors) {
   irs::DocRemovalBuilder positions;
   const auto position = MakeRowPosition(1, 5);
   const duckdb::Vector values{
@@ -204,7 +241,7 @@ TEST(SearchTableChanges, DeletesReadConstantVectors) {
   EXPECT_EQ(Pending(positions), (std::vector<uint64_t>{position}));
 }
 
-TEST(SearchTableChanges, DeletesReadDictionaryVectors) {
+TEST_F(SearchTableChanges, DeletesReadDictionaryVectors) {
   irs::DocRemovalBuilder positions;
   std::vector<uint64_t> places;
   for (uint32_t i = 0; i < 10; ++i) {
@@ -222,7 +259,7 @@ TEST(SearchTableChanges, DeletesReadDictionaryVectors) {
     (std::vector<uint64_t>{MakeRowPosition(2, 4), MakeRowPosition(2, 10)}));
 }
 
-TEST(SearchTableChanges, DeletesReadFilledPositions) {
+TEST_F(SearchTableChanges, DeletesReadFilledPositions) {
   irs::DocRemovalBuilder positions;
   duckdb::Vector values{duckdb::LogicalType::ROW_TYPE};
   FillRowPositions(6, 20, nullptr, 4, values);

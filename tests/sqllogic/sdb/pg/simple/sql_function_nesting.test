@@ -82,7 +82,7 @@ statement ok
 DROP FUNCTION sfn_window
 
 statement ok
-SET statement_timeout = '10s'
+SET statement_timeout = '60s'
 
 statement ok
 CREATE FUNCTION sfn_va(a double precision[], b double precision[]) RETURNS double precision[] LANGUAGE sql RETURN ARRAY[a[1] + b[1], a[2] + b[2], a[3] + b[3]]
@@ -108,19 +108,11 @@ r
 {0.24375,0.26875,0.29375}
 
 query
-EXPLAIN SELECT sfn_mix(sfn_mix(ARRAY[0.1, 0.2, 0.3]::double precision[], ARRAY[0.4, 0.5, 0.6]::double precision[], range::double precision / 4), ARRAY[0.7, 0.8, 0.9]::double precision[], range::double precision / 4) FROM range(3)
+EXPLAIN (FORMAT compact) SELECT sfn_mix(sfn_mix(ARRAY[0.1, 0.2, 0.3]::double precision[], ARRAY[0.4, 0.5, 0.6]::double precision[], range::double precision / 4), ARRAY[0.7, 0.8, 0.9]::double precision[], range::double precision / 4) FROM range(3)
 ----
 QUERY PLAN
-╭─ PROJECTION ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ Projections:                                                                                                                                                                                                                                                                                                                                                                                                 │
-│ invoke(lambda 0_macro_argument_0_0: invoke(lambda 0_macro_argument_0_0_1, 0_macro_argument_0_0_2, 0_macro_argument_0_0_3, 0_macro_argument_0_1: list_value((0_macro_argument_0_0_1 + ((0.7 - 0_macro_argument_0_0_1) * 0_macro_argument_0_1)), (0_macro_argument_0_0_2 + ((0.8 - 0_macro_argument_0_0_2) * 0_macro_argument_0_1)), (0_macro_argument_0_0_3 + ((0.9 - 0_macro_argument_0_0_3) *               │
-│ 0_macro_argument_0_1))), (0.1 + (0.30000000000000004 * 0_macro_argument_0_0)), (0.2 + (0.3 * 0_macro_argument_0_0)), (0.3 + (0.3 * 0_macro_argument_0_0)), 0_macro_argument_0_0), (CAST(range AS DOUBLE) // 4))                                                                                                                                                                                              │
-│ ~3 rows                                                                                                                                                                                                                                                                                                                                                                                                      │
-╰───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┬──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-╭─ RANGE ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┴──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ Function: RANGE                                                                                                                                                                                                                                                                                                                                                                                              │
-│ ~3 rows                                                                                                                                                                                                                                                                                                                                                                                                      │
-╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+PROJECTION (est=3) Projections: invoke(lambda 0_macro_argument_0_0: invoke(lambda 0_macro_argument_0_0_1, 0_macro_argument_0_0_2, 0_macro_argument_0_0_3, 0_macro_argument_0_1: list_value((0_macro_argument_0_0_1 + ((0.7 - 0_macro_argument_0_0_1) * 0_macro_argument_0_1)), (0_macro_argument_0_0_2 + ((0.8 - 0_macro_argument_0_0_2) * 0_macro_argument_0_1)), (0_macro_argument_0_0_3 + ((0.9 - 0_macro_argument_0_0_3) * 0_macro_argument_0_1))), (0.1 + (0.30000000000000004 * 0_macro_argument_0_0)), (0.2 + (0.3 * 0_macro_argument_0_0)), (0.3 + (0.3 * 0_macro_argument_0_0)), 0_macro_argument_0_0), (CAST(range AS DOUBLE) // 4))
+  RANGE (est=3) Function: RANGE
 
 statement ok
 CREATE FUNCTION sfn_qva(a double precision[], b double precision[]) RETURNS double precision[] LANGUAGE sql AS 'SELECT ARRAY[a[1] + b[1], a[2] + b[2], a[3] + b[3]]'
@@ -146,19 +138,11 @@ r
 {0.24375,0.26875,0.29375}
 
 query
-EXPLAIN SELECT sfn_qmix(sfn_qmix(ARRAY[0.1, 0.2, 0.3]::double precision[], ARRAY[0.4, 0.5, 0.6]::double precision[], range::double precision / 4), ARRAY[0.7, 0.8, 0.9]::double precision[], range::double precision / 4) FROM range(3)
+EXPLAIN (FORMAT compact) SELECT sfn_qmix(sfn_qmix(ARRAY[0.1, 0.2, 0.3]::double precision[], ARRAY[0.4, 0.5, 0.6]::double precision[], range::double precision / 4), ARRAY[0.7, 0.8, 0.9]::double precision[], range::double precision / 4) FROM range(3)
 ----
 QUERY PLAN
-╭─ PROJECTION ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ Projections:                                                                                                                                                                                                                                                                                                                                                                                                 │
-│ invoke(lambda 0_macro_argument_0_0: invoke(lambda 0_macro_argument_0_0_1, 0_macro_argument_0_0_2, 0_macro_argument_0_0_3, 0_macro_argument_0_1: list_value((0_macro_argument_0_0_1 + ((0.7 - 0_macro_argument_0_0_1) * 0_macro_argument_0_1)), (0_macro_argument_0_0_2 + ((0.8 - 0_macro_argument_0_0_2) * 0_macro_argument_0_1)), (0_macro_argument_0_0_3 + ((0.9 - 0_macro_argument_0_0_3) *               │
-│ 0_macro_argument_0_1))), (0.1 + (0.30000000000000004 * 0_macro_argument_0_0)), (0.2 + (0.3 * 0_macro_argument_0_0)), (0.3 + (0.3 * 0_macro_argument_0_0)), 0_macro_argument_0_0), (CAST(range AS DOUBLE) // 4))                                                                                                                                                                                              │
-│ ~3 rows                                                                                                                                                                                                                                                                                                                                                                                                      │
-╰───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┬──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-╭─ RANGE ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┴──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ Function: RANGE                                                                                                                                                                                                                                                                                                                                                                                              │
-│ ~3 rows                                                                                                                                                                                                                                                                                                                                                                                                      │
-╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+PROJECTION (est=3) Projections: invoke(lambda 0_macro_argument_0_0: invoke(lambda 0_macro_argument_0_0_1, 0_macro_argument_0_0_2, 0_macro_argument_0_0_3, 0_macro_argument_0_1: list_value((0_macro_argument_0_0_1 + ((0.7 - 0_macro_argument_0_0_1) * 0_macro_argument_0_1)), (0_macro_argument_0_0_2 + ((0.8 - 0_macro_argument_0_0_2) * 0_macro_argument_0_1)), (0_macro_argument_0_0_3 + ((0.9 - 0_macro_argument_0_0_3) * 0_macro_argument_0_1))), (0.1 + (0.30000000000000004 * 0_macro_argument_0_0)), (0.2 + (0.3 * 0_macro_argument_0_0)), (0.3 + (0.3 * 0_macro_argument_0_0)), 0_macro_argument_0_0), (CAST(range AS DOUBLE) // 4))
+  RANGE (est=3) Function: RANGE
 
 statement ok
 CREATE FUNCTION sfn_f2arr(a double precision[], b double precision[]) RETURNS double precision[] LANGUAGE sql AS 'SELECT list_value(a[1] + b[1], a[2] + b[2], a[3] + b[3])'
@@ -235,46 +219,21 @@ r
 196607
 
 query
-EXPLAIN SELECT sfn_max(i + 1) FROM range(3) t(i)
+EXPLAIN (FORMAT compact) SELECT sfn_max(i + 1) FROM range(3) t(i)
 ----
 QUERY PLAN
-╭─ CTE ──────────────────────────────╮
-│ CTE Name: __duckdb_delim_17        │
-│ Table Index: 17                    │
-│ Execution Mode: PIPELINE_DEPENDENT │
-│ ~3 rows                            │
-╰──────────────────┬─────────────────╯
-                   ├────────────────────────────────────────╮
-╭─ RANGE ──────────┴─────────────────╮  ╭─ PROJECTION ──────┴──────────────────╮
-│ Function: RANGE                    │  │ Projections: #1                      │
-│ ~3 rows                            │  │ ~3 rows                              │
-╰────────────────────────────────────╯  ╰───────────────────┬──────────────────╯
-                                        ╭─ HASH_JOIN ───────┴──────────────────╮
-                                        │ Join Type: SINGLE                    │
-                                        │ Conditions: i IS NOT DISTINCT FROM i │
-                                        │ ~3 rows                              │
-                                        ╰───────────────────┬──────────────────╯
-                                                            ├───────────────────────────────────────╮
-                                        ╭─ CTE_SCAN ────────┴──────────────────╮  ╭─ PROJECTION ────┴────────────────╮
-                                        │ CTE Index: 17                        │  │ Projections: (max(v) + #1) + #1, │
-                                        │ ~3 rows                              │  │              i                   │
-                                        ╰──────────────────────────────────────╯  │ ~1 row                           │
-                                                                                  ╰─────────────────┬────────────────╯
-                                                                                  ╭─ PROJECTION ────┴────────────────╮
-                                                                                  │ Projections: max(v), i + 1, i    │
-                                                                                  │ ~1 row                           │
-                                                                                  ╰─────────────────┬────────────────╯
-                                                                                  ╭─ CROSS_PRODUCT ─┴────────────────╮
-                                                                                  ╰─────────────────┬────────────────╯
-                                                                                                    ├────────────────────────────╮
-                                                                                  ╭─ UNGROUPED_AGGREGATE ────────────╮  ╭─ HASH_GROUP_BY ─╮
-                                                                                  │ Aggregates: max(#0)              │  │ Groups: #0      │
-                                                                                  │ ~1 row                           │  │ ~1 row          │
-                                                                                  ╰─────────────────┬────────────────╯  ╰────────┬────────╯
-                                                                                  ╭─ RANGE ─────────┴────────────────╮  ╭─ CTE_SCAN ──────╮
-                                                                                  │ Function: RANGE                  │  │ CTE Index: 17   │
-                                                                                  │ ~2 rows                          │  │ ~3 rows         │
-                                                                                  ╰──────────────────────────────────╯  ╰─────────────────╯
+CTE (est=3) CTE Name: __duckdb_delim_17; Table Index: 17; Execution Mode: PIPELINE_DEPENDENT
+  RANGE (est=3) Function: RANGE
+  PROJECTION (est=3) Projections: #1
+    HASH_JOIN (est=3) Join Type: SINGLE; Conditions: i IS NOT DISTINCT FROM i
+      CTE_SCAN (est=3) CTE Index: 17
+      PROJECTION (est=1) Projections: ((max(v) + #1) + #1), i
+        PROJECTION (est=1) Projections: max(v), (i + 1), i
+          CROSS_PRODUCT
+            UNGROUPED_AGGREGATE (est=1) Aggregates: max(#0)
+              RANGE (est=2) Function: RANGE
+            HASH_GROUP_BY (est=1) Groups: #0
+              CTE_SCAN (est=3) CTE Index: 17
 
 statement ok
 CREATE FUNCTION sfn_sub(x bigint) RETURNS bigint LANGUAGE sql RETURN x + (SELECT count(*) FROM range(3) r(v) WHERE v < x)

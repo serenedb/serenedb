@@ -1,0 +1,104 @@
+mode skip https://github.com/serenedb/serenedb/issues/3007
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: USE_METADATA_LOCATION loads the authoritative metadata file at 'metadata-location'
+
+# Do not ignore 'HTTP' error messages!
+statement ok
+CREATE SECRET (
+    TYPE S3,
+    KEY_ID '${MINIO_ACCESS_KEY}',
+    SECRET '${MINIO_SECRET_KEY}',
+    ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',
+    URL_STYLE 'path',
+    USE_SSL 0
+);
+
+# Default attach: the embedded response metadata is trusted, no metadata file is read
+statement ok
+ATTACH '' AS default_datalake (
+    TYPE ICEBERG,
+    CLIENT_ID 'admin',
+    CLIENT_SECRET 'password',
+    URI '${ICEBERG_REST_URL}'
+);
+
+statement ok
+CALL enable_logging('HTTP');
+
+statement ok
+FROM default_datalake.default.table_unpartitioned;
+
+query
+select count(*) from sdb_logs_parsed('HTTP') where request.type = 'GET' and request.url like '%.metadata.json%';
+----
+0
+
+statement ok
+DETACH default_datalake;
+
+# With USE_METADATA_LOCATION, the metadata file at 'metadata-location' is loaded instead
+statement ok
+ATTACH '' AS my_datalake (
+    TYPE ICEBERG,
+    CLIENT_ID 'admin',
+    CLIENT_SECRET 'password',
+    URI '${ICEBERG_REST_URL}',
+    USE_METADATA_LOCATION true
+);
+
+statement ok
+CALL truncate_sdb_logs();
+
+statement ok
+FROM my_datalake.default_${__DATABASE__}.table_unpartitioned;
+
+# resolving the table read the metadata file
+query
+select count(*) from sdb_logs_parsed('HTTP') where request.type = 'GET' and request.url like '%.metadata.json%';
+----
+1
+
+statement ok
+CALL truncate_sdb_logs();
+
+statement ok
+FROM my_datalake.default_${__DATABASE__}.table_unpartitioned;
+
+# The external file cache avoids another metadata GET on re-scan
+query
+select count(*) from sdb_logs_parsed('HTTP') where request.type = 'GET' and request.url like '%.metadata.json%';
+----
+0
+
+# Recreate the catalog so no catalog-local state can satisfy the metadata read.
+statement ok
+DETACH my_datalake;
+
+statement ok
+ATTACH '' AS my_datalake (
+    TYPE ICEBERG,
+    CLIENT_ID 'admin',
+    CLIENT_SECRET 'password',
+    URI '${ICEBERG_REST_URL}',
+    USE_METADATA_LOCATION true
+);
+
+statement ok
+CALL truncate_sdb_logs();
+
+statement ok
+FROM my_datalake.default_${__DATABASE__}.table_unpartitioned;
+
+# The external file cache also avoids a metadata GET for the new catalog.
+query
+select count(*) from sdb_logs_parsed('HTTP') where request.type = 'GET' and request.url like '%.metadata.json%';
+----
+0
+
+statement ok
+DETACH my_datalake;

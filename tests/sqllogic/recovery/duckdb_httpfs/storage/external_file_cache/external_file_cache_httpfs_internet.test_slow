@@ -1,0 +1,30 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test the external file cache for HTTPFS reads
+
+# first query caches the data
+statement ok
+from 'https://blobs.duckdb.org/data/shakespeare.parquet';
+
+# second query should only have a head request, no gets
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+explain analyze from 'https://blobs.duckdb.org/data/shakespeare.parquet';
+----
+analyzed_plan	<REGEX>:.*GET: 0.*
+
+statement ok
+SET enable_http_metadata_cache = true;
+
+# first query saves the metadata (and data, but that was already there)
+statement ok
+from 'https://blobs.duckdb.org/data/shakespeare.parquet';
+
+# second query should do no HEAD and no GET
+query
+explain analyze from 'https://blobs.duckdb.org/data/shakespeare.parquet';
+----
+analyzed_plan	<REGEX>:.*HEAD: 0.*

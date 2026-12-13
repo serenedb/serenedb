@@ -1,5 +1,6 @@
 ---
 title: MERGE INTO
+description: "Upsert with MERGE INTO: match source rows to a table on any condition, then update, insert or delete them in one statement."
 split: headings
 ---
 
@@ -50,3 +51,7 @@ There is also the possibility of specifying `WHEN NOT MATCHED BY TARGET`. Howeve
 ## Syntax
 
 <RailroadDiagram source={RailroadSource} production="rrdiagram" />
+
+## See also
+
+- [SCD Type 2 with MERGE](../../../cookbook/sql_features/merge.md): keep the history of changing rows

@@ -811,6 +811,26 @@ two one
 
 
 query
+SELECT format('Testing %3$s, %2$s, %s', 'one', 'two', 'three');
+----
+format
+Testing three, two, three
+
+
+query
+SELECT format('%2$s %s %1$s %s', 'one', 'two', 'three');
+----
+format
+two three one two
+
+
+statement error
+SELECT format('%0$s', 'one');
+----
+db error: ERROR: format specifies argument 0, but arguments are numbered from 1
+
+
+query
 SELECT format('%L', NULL::text);
 ----
 format
@@ -901,23 +921,60 @@ format
 100% done
 
 
-# PostgreSQL format() does not support '*' for dynamic width (unlike C printf).
-# '*' is treated as an unknown type specifier and produces an error.
-
-onlyif serenedb
-statement error
+statement error (too few arguments for format\(\)|invalid input syntax for type integer)
 SELECT format('%*s', 'foo');
-----
-db error: ERROR: unrecognized format() type specifier "*"
 
 
-onlyif serenedb
-statement error
-SELECT format('%*s', 5, 'foo');
-
-
-onlyif serenedb
 statement error
 SELECT format('hello %q world', 'x');
 ----
 db error: ERROR: unrecognized format() type specifier "q"
+HINT: For a single "%" use "%%".
+
+
+query
+SELECT E'dat\U00000061' AS data, E'\u00e9' AS e_acute, E'\uD83D\uDE00' AS pair, E'\U0001F600' AS long_form,
+       E'\uD83D\U0000DE00' AS mixed_pair;
+----
+data	e_acute	pair	long_form	mixed_pair
+data	é	😀	😀	😀
+
+
+statement error invalid Unicode escape
+SELECT E'\u00e';
+
+
+statement error invalid Unicode escape
+SELECT E'\u00zz';
+
+
+statement error invalid Unicode surrogate pair
+SELECT E'\uD83D';
+
+
+statement error invalid Unicode surrogate pair
+SELECT E'\uD83Dxyz';
+
+
+statement error invalid Unicode surrogate pair
+SELECT E'\uD83D\x41';
+
+
+statement error invalid Unicode surrogate pair
+SELECT E'\uD83D\u0041';
+
+
+statement error invalid Unicode surrogate pair
+SELECT E'\uD83D\uE000';
+
+
+statement error invalid Unicode surrogate pair
+SELECT E'\uDE00';
+
+
+statement error invalid Unicode escape value
+SELECT E'\U00110000';
+
+
+statement error invalid Unicode escape value
+SELECT E'\u0000';

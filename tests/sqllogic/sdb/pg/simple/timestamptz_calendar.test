@@ -1,0 +1,29 @@
+statement ok
+SET TimeZone = 'America/Los_Angeles';
+
+statement ok
+SET Calendar = 'hebrew';
+
+skipif pg-wire-extended
+query TTT
+SELECT TIMESTAMPTZ '2024-03-15 12:00:00+00' AS v, v::VARCHAR AS c, [v] AS l;
+----
+v	c	l
+5784-07-05 05:00:00-07	5784-07-05 05:00:00-07	{"5784-07-05 05:00:00-07"}
+
+statement ok
+SET Calendar = 'gregorian';
+
+skipif pg-wire-extended
+query TT
+SELECT TIMESTAMPTZ '2024-03-15 12:00:00+00' AS v, v::VARCHAR AS c;
+----
+v	c
+2024-03-15 05:00:00-07	2024-03-15 05:00:00-07
+
+skipif pg-wire-extended
+query T
+SELECT '290309-12-22 (BC) 00:00:00Z'::TIMESTAMPTZ + INTERVAL 1 HOUR;
+----
+?column?
+290309-12-21 (BC) 17:07:02-07:52:58

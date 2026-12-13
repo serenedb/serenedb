@@ -1,0 +1,22 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Prefer recursive-dependent joins on the probe side when recursive hash join build reuse can apply
+
+statement ok
+pragma explain_output='optimized_only'
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+explain with recursive t(x) as (
+	select 1
+	union all
+	select t.x + 1
+	from range(100000) s(v) right join t on s.v = t.x
+	where t.x < 3
+)
+select * from t
+----
+logical_opt	<REGEX>:.*LEFT.*

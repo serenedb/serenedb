@@ -25,15 +25,6 @@ INSERT INTO zip SELECT * FROM zl2;
 statement ok
 CREATE INDEX zip_idx ON zip USING inverted(pk, emb hnsw (metric = 'ip', quant = 'none'));
 
-statement ok
-VACUUM (REFRESH_TABLE) zl2;
-
-statement ok
-VACUUM (REFRESH_TABLE) zl1;
-
-statement ok
-VACUUM (REFRESH_TABLE) zip;
-
 query
 SELECT pk, emb <-> [1, 2, 3, 4]::FLOAT[4] AS d
 FROM zl2_idx ORDER BY emb <-> [1, 2, 3, 4]::FLOAT[4] LIMIT 1;
@@ -89,24 +80,13 @@ pk	d
 4	9
 
 query
-EXPLAIN SELECT pk, emb <+> [1, 2, 3, 4]::FLOAT[4] AS d FROM zl1_idx
+EXPLAIN (FORMAT compact) SELECT pk, emb <+> [1, 2, 3, 4]::FLOAT[4] AS d FROM zl1_idx
 WHERE emb <+> [1, 2, 3, 4]::FLOAT[4] <= 9 ORDER BY emb <+> [1, 2, 3, 4]::FLOAT[4] LIMIT 4;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────╮
-│ Index: zl1_idx                         │
-│ Lookup: table                          │
-│ Index Filter:                          │
-│ ╭─ Vector Range ─╮                     │
-│ │ Field: emb     │                     │
-│ │ Metric: l1     │                     │
-│ │ Radius: <= 9   │                     │
-│ ╰────────────────╯                     │
-│ Top: 4                                 │
-│ Projections: pk,                       │
-│              sdb_inverted_index_score  │
-│ ~4 rows                                │
-╰────────────────────────────────────────╯
+IRESEARCH_SCAN (est=4) Index: zl1_idx; Lookup: search; Top: 4; Projections: pk, sdb_inverted_index_score
+  Index Filter:
+    Vector Range {Field: emb; Metric: l1; Radius: <= 9}
 
 query
 SELECT pk, emb <+> [1, 2, 3, 4]::FLOAT[4] AS d FROM zl1_idx
@@ -117,21 +97,11 @@ pk	d
 2	16
 
 query
-EXPLAIN SELECT pk, emb <+> [1, 2, 3, 4]::FLOAT[4] AS d FROM zl1_idx
+EXPLAIN (FORMAT compact) SELECT pk, emb <+> [1, 2, 3, 4]::FLOAT[4] AS d FROM zl1_idx
 WHERE emb <+> [1, 2, 3, 4]::FLOAT[4] > 9 ORDER BY emb <+> [1, 2, 3, 4]::FLOAT[4] LIMIT 4;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────╮
-│ Index: zl1_idx                         │
-│ Lookup: table                          │
-│ Score: l1_distance(emb, FLOAT[4])      │
-│ Top: 4                                 │
-│ Projections: pk,                       │
-│              sdb_inverted_index_score  │
-│ Column Filter:                         │
-│ sdb_inverted_index_score > 9           │
-│ ~1 row                                 │
-╰────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: zl1_idx; Lookup: search; Score: l1_distance(emb, FLOAT[4]); Top: 4; Projections: pk, sdb_inverted_index_score; Column Filter: (sdb_inverted_index_score > 9)
 
 query
 SELECT pk, l2_sqr_distance(emb, [1, 2, 3, 4]::FLOAT[4]) AS d FROM zl2_idx

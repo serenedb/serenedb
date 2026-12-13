@@ -1,5 +1,6 @@
 ---
 title: Tuple
+description: "The TUPLE type holds a fixed sequence of unnamed values of different types. Build tuples with row(), read fields by position, and cast them to STRUCT."
 split: headings
 ---
 
@@ -22,8 +23,6 @@ The `row` function returns a tuple of its arguments, and so does a parenthesized
 Declare a column as `TUPLE(type, ...)` and fill it with `row(...)`. A field of a tuple can be `NULL` while the tuple itself is not:
 
 <SqlLogicTest id="sql/data_types/tuple/example_002" />
-
-Search tables (`CREATE TABLE … WITH (storage = 'search')`) take tuple columns too.
 
 [`CREATE TYPE`](../statements/create_type/index.md) gives a tuple type a name:
 

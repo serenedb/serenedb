@@ -22,13 +22,12 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_split.h>
 
-#include <duckdb/catalog/catalog_entry/index_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/sequence_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/type_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/view_catalog_entry.hpp>
-#include <duckdb/parser/constraints/unique_constraint.hpp>
-#include <duckdb/storage/data_table.hpp>
+#include <iresearch/catalog/catalog_entry/index_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/sequence_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/type_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/view_catalog_entry.hpp>
+#include <iresearch/parser/constraints/unique_constraint.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/shared.hpp>
 #include <optional>
@@ -38,11 +37,11 @@
 #include "catalog/entry/inverted_index.h"
 #include "catalog/entry/search_table.h"
 #include "catalog/entry/system_table.h"
-#include "pg/catalog/builtin/builtin.h"
 #include "pg/catalog/functions/pg_catalog/regproc.h"
 #include "pg/catalog/tables/tables.h"
 #include "pg/catalog/utils/columns.h"
 #include "pg/catalog/utils/lookup.h"
+#include "search/store.h"
 
 namespace sdb::pg {
 namespace {
@@ -62,10 +61,9 @@ constexpr SystemIndex kIndexes[] = {
 std::optional<std::vector<std::string>> Reloptions(
   const catalog::SearchTableEntry& table) {
   std::vector<std::string> result;
-  for (const auto name : catalog::kSearchTableOptions) {
-    if (const auto value = table.Option(name); !value.IsNull()) {
-      result.emplace_back(absl::StrCat(name, "=", value.ToString()));
-    }
+  for (const auto& option : table.ExplicitOptions()) {
+    result.emplace_back(
+      absl::StrCat(option.name, "=", option.value.ToString()));
   }
   return NonEmpty(std::move(result));
 }
@@ -79,15 +77,6 @@ std::optional<std::vector<std::string>> Reloptions(
     }
   }
   return NonEmpty(std::move(result));
-}
-
-uint64_t RelationRowType(const duckdb::CatalogEntry& relation) {
-  if (const auto* row = relation.oid < kMaxSystem
-                          ? FindBuiltinRowType(relation.oid)
-                          : nullptr) {
-    return row->oid;
-  }
-  return relation.internal ? kInvalidOid : RowTypeOid(relation.oid);
 }
 
 constexpr std::tuple kRelationBase{
@@ -118,12 +107,22 @@ struct Ordinary {
 struct KeyIndex {
   const duckdb::TableCatalogEntry& table;
   const duckdb::UniqueConstraint& key;
+  const catalog::SearchTableEntry* search;
 };
 
 struct Index {
   const duckdb::IndexCatalogEntry& index;
-  const irs::containers::FlatHashMap<duckdb::idx_t, duckdb::idx_t>& owners;
+  const irs::containers::FlatHashMap<duckdb::idx_t,
+                                     const duckdb::TableCatalogEntry*>& tables;
 };
+
+const duckdb::CatalogEntry* TableOf(const Index& row, const SystemScan& scan) {
+  if (const auto it = row.tables.find(row.index.table_oid);
+      it != row.tables.end()) {
+    return it->second;
+  }
+  return scan.FindById(row.index.table_oid).get();
+}
 
 auto Shown(const SystemScan& scan, const duckdb::CatalogEntry& owner,
            std::string_view name) {
@@ -165,9 +164,8 @@ class PgClass final : public SystemTableScan<kPgClassSql> {
       return entry.Table().Sql().shared ? kPgGlobalTablespace
                                         : duckdb::idx_t{0};
     }),
-    Col<"reltype">(&RelationRowType),
-    Col<"relacl">([](const auto& relation) -> const auto& {
-      return relation.permissions.acl;
+    Col<"reltype">(&RowTypeOid), Col<"relacl">([](const auto& relation) {
+      return AclOf(relation.permissions);
     }));
 
   static constexpr auto kOrdinary = Shape<kSql, const Ordinary>(
@@ -179,15 +177,17 @@ class PgClass final : public SystemTableScan<kPgClassSql> {
     Col<"relowner">(
       [](const auto& row) { return row.table.permissions.owner; }),
     Col<"relkind">([](const auto&) { return 'r'; }), kRelationState,
-    Col<"relam">(
-      [](const auto& row) { return row.search ? kPgAmIResearch : kPgAmHeap; }),
+    Col<"relam">([](const auto&) { return kPgAmIResearch; }),
     Col<"relnatts">([](const auto& row) {
       return row.table.GetColumns().LogicalColumnCount();
     }),
     Col<"relreplident">([](const auto&) { return 'd'; }),
-    Col<"reltype">([](const auto& row) { return RelationRowType(row.table); }),
+    Col<"reltype">([](const auto& row) { return RowTypeOid(row.table); }),
     Col<"reloptions">([](const auto& row) {
       return row.search ? Reloptions(*row.search) : std::nullopt;
+    }),
+    Col<"reltablespace">([](const auto& row) {
+      return row.search ? row.search->Tablespace() : duckdb::idx_t{0};
     }),
     Col<"relchecks">([](const auto& row) {
       return absl::c_count_if(
@@ -207,13 +207,13 @@ class PgClass final : public SystemTableScan<kPgClassSql> {
              scan.Triggered(row.table);
     }),
     Col<"reltuples">([](const auto& row) {
-      return row.table.IsDuckTable()
-               ? static_cast<float>(row.table.GetStorage().GetTotalRows())
-               : -1.0F;
+      if (row.search && row.search->Storage()->HasVersions()) {
+        return static_cast<float>(row.search->Storage()->LiveDocs());
+      }
+      return -1.0F;
     }),
-    Col<"relacl">([](const auto& row) -> const auto& {
-      return row.table.permissions.acl;
-    }));
+    Col<"relacl">(
+      [](const auto& row) { return AclOf(row.table.permissions); }));
 
   static constexpr auto kKeyIndex = Shape<kSql, const KeyIndex>(
     kRelationTraits,
@@ -225,9 +225,12 @@ class PgClass final : public SystemTableScan<kPgClassSql> {
     Col<"relowner">(
       [](const auto& row) { return row.table.permissions.owner; }),
     Col<"relkind">([](const auto&) { return 'i'; }),
-    Col<"relam">([](const auto&) { return kPgAmSecondary; }),
+    Col<"relam">([](const auto&) { return kPgAmInverted; }),
     Col<"relnatts">([](const auto& row) {
       return KeyAttnums(row.table.GetColumns(), row.key).size();
+    }),
+    Col<"reltablespace">([](const auto& row) {
+      return row.search ? row.search->Tablespace() : duckdb::idx_t{0};
     }));
 
   static constexpr auto kIndex = Shape<kSql, const Index>(
@@ -237,11 +240,7 @@ class PgClass final : public SystemTableScan<kPgClassSql> {
     Col<"relnamespace">(
       [](const auto& row) { return row.index.ParentSchemaOid(); }),
     Col<"relkind">([](const auto&) { return 'i'; }),
-    Col<"relam">([](const auto& row) {
-      return row.index.index_type == catalog::kInvertedIndexTypeName
-               ? kPgAmInverted
-               : kPgAmSecondary;
-    }),
+    Col<"relam">([](const auto&) { return kPgAmInverted; }),
     Col<"relnatts">(
       [](const auto& row) { return row.index.parsed_expressions.size(); }),
     Col<"reloptions">([](const auto& row) {
@@ -249,20 +248,20 @@ class PgClass final : public SystemTableScan<kPgClassSql> {
                ? Reloptions(row.index)
                : std::nullopt;
     }),
-    Col<"relowner">([](const auto& row, SystemScan& scan) {
-      if (const auto it = row.owners.find(row.index.table_oid);
-          it != row.owners.end()) {
-        return it->second;
-      }
-      const auto relation = scan.FindById(row.index.table_oid);
-      return relation ? relation->permissions.owner
-                      : row.index.permissions.owner;
-    }));
+    Col<"reltablespace">([](const auto& row, SystemScan& scan) {
+      const auto* search =
+        dynamic_cast<const catalog::SearchTableEntry*>(TableOf(row, scan));
+      return search ? search->Tablespace()
+                    : row.index.template Cast<catalog::InvertedIndexEntry>()
+                        .Tablespace();
+    }),
+    Col<"relowner">(
+      [](const auto& row) { return row.index.permissions.owner; }));
 
   static constexpr auto kView = Shape<kSql, duckdb::ViewCatalogEntry>(
     kRelation<'v'>, Col<"relhasrules">([](const auto&) { return true; }),
     Col<"reltuples">([](const auto&) { return -1.0F; }),
-    Col<"reltype">(&RelationRowType),
+    Col<"reltype">(&RowTypeOid),
     Col<"relnatts">([](auto& view, SystemScan& scan) {
       const auto columns = ViewColumns(scan.Context(), view);
       return columns ? columns->types.size() : 0;
@@ -278,16 +277,14 @@ class PgClass final : public SystemTableScan<kPgClassSql> {
         }
         return absl::StrSplit(system->options, ',');
       }),
-    Col<"relacl">(
-      [](const auto& view) -> const auto& { return view.permissions.acl; }));
+    Col<"relacl">([](const auto& view) { return AclOf(view.permissions); }));
 
   static constexpr auto kSequence =
     Shape<kSql, const duckdb::SequenceCatalogEntry>(
       kRelation<'S'>, Col<"relnatts">([](const auto&) { return 3; }),
       Col<"reltuples">([](const auto&) { return 1.0F; }),
-      Col<"relacl">([](const auto& sequence) -> const auto& {
-        return sequence.permissions.acl;
-      }));
+      Col<"relacl">(
+        [](const auto& sequence) { return AclOf(sequence.permissions); }));
 
   static constexpr auto kComposite =
     Shape<kSql, const duckdb::TypeCatalogEntry>(
@@ -313,14 +310,15 @@ class PgClass final : public SystemTableScan<kPgClassSql> {
       Emit<kSystem>(table.Cast<catalog::SystemTableEntry>(), shown);
       return;
     }
-    Emit<kOrdinary>(
-      {table, dynamic_cast<const catalog::SearchTableEntry*>(&table)}, shown);
+    const auto* search = dynamic_cast<const catalog::SearchTableEntry*>(&table);
+    Emit<kOrdinary>({table, search}, shown);
     if (Allows<"relkind">('i')) {
-      if (Reads<"relowner">()) {
-        _owners.emplace(table.oid, table.permissions.owner);
+      if (Reads<"reltablespace">()) {
+        _tables.emplace(table.oid, &table);
       }
       for (const auto& key : KeyIndexes(table)) {
-        Emit<kKeyIndex>({table, key}, Shown(*this, table, key.constraint_name));
+        Emit<kKeyIndex>({table, key, search},
+                        Shown(*this, table, key.constraint_name));
       }
     }
   }
@@ -330,7 +328,7 @@ class PgClass final : public SystemTableScan<kPgClassSql> {
   }
 
   void Row(const duckdb::IndexCatalogEntry& index) {
-    Emit<kIndex>({index, _owners},
+    Emit<kIndex>({index, _tables},
                  Shown(*this, index, index.name.GetIdentifierName()));
   }
 
@@ -346,7 +344,8 @@ class PgClass final : public SystemTableScan<kPgClassSql> {
   }
 
  private:
-  irs::containers::FlatHashMap<duckdb::idx_t, duckdb::idx_t> _owners;
+  irs::containers::FlatHashMap<duckdb::idx_t, const duckdb::TableCatalogEntry*>
+    _tables;
 };
 
 }  // namespace

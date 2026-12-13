@@ -1,5 +1,7 @@
 ---
-title: Set Operations
+title: "Set Operations: UNION, INTERSECT and EXCEPT"
+sidebar_label: Set Operations
+description: "Combine query results with UNION, INTERSECT and EXCEPT, with ALL to keep duplicates. UNION BY NAME matches columns by their names."
 sidebar_position: 15
 split: headings
 ---
@@ -17,7 +19,7 @@ SereneDB also supports [`UNION [ALL] BY NAME`](#union-all-by-name), which joins 
 
 ## `UNION`
 
-The `UNION` clause can be used to combine rows from multiple queries. The queries are required to return the same number of columns. [Implicit casting](../../data_types/typecasting.md#implicit-casting) to one of the returned types is performed to combine columns of different types where necessary. If this is not possible, the `UNION` clause throws an error.
+The `UNION` clause can be used to combine rows from multiple queries. The queries are required to return the same number of columns. [Implicit casting](../../../reference/sql/expressions/casting.md#implicit-casting) to one of the returned types is performed to combine columns of different types where necessary. If this is not possible, the `UNION` clause throws an error.
 
 ### Vanilla `UNION` (Set Semantics)
 

@@ -1,0 +1,450 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Execute lists of stored scan tasks with partition constants and deletes
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.scan_tasks_test;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.scan_tasks_test(id integer, category integer, payload struct(n integer, tags varchar[]))
+partitioned by (category) with ('format-version'=2);
+
+# Keep planning credentials alive until the task list has been consumed.
+statement ok
+begin;
+
+statement ok
+set variable scan_task_list_1 = (select list(task) from (select * from iceberg_scan_plan('my_datalake.default_${__DATABASE__}.scan_tasks_test')) task);
+
+# Binding succeeds without receiving a single metadata value.
+query
+select count(*) from iceberg_scan_tasks(getvariable('scan_task_list_1'));
+----
+0
+
+statement ok
+commit;
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.scan_tasks_test
+select i, i % 3, {'n': i, 'tags': [i::varchar]} from range(9000) t(i);
+
+statement ok
+set iceberg_use_server_side_scan_planning=false;
+
+# Keep the vended storage credentials alive from planning through task execution.
+statement ok
+begin;
+
+statement ok
+create temp table saved_tasks as select * from iceberg_scan_plan('my_datalake.default_${__DATABASE__}.scan_tasks_test');
+
+query
+select bool_and(schema is null), count(*) from saved_tasks;
+----
+t	3
+
+statement ok
+set variable saved_snapshot = (select snapshot_id from saved_tasks limit 1);
+
+statement ok
+create temp table expected_scan as select * from my_datalake.default_${__DATABASE__}.scan_tasks_test;
+
+# Repeated executions create filtered views with their own cursors while sharing
+# the bound scan configuration and manifest caches. Changing the build-side key
+# must neither retain the previous filter nor exhaust the original scan.
+statement ok
+create temp table scan_category(category integer);
+
+statement ok
+insert into scan_category values (0);
+
+statement ok
+prepare filtered_scan as
+select count(*), sum(id) from my_datalake.default_${__DATABASE__}.scan_tasks_test join scan_category using(category);
+
+query
+execute filtered_scan;
+----
+3000	13495500
+
+statement ok
+update scan_category set category=2;
+
+query
+execute filtered_scan;
+----
+3000	13501500
+
+statement ok
+update scan_category set category=0;
+
+query
+execute filtered_scan;
+----
+3000	13495500
+
+statement ok
+set variable scan_task_list_2 = (select list(task) from (select * from saved_tasks) task);
+
+statement ok
+set variable scan_task_list_3 = (select list(task) from (select * from saved_tasks) task);
+
+# Both directions preserve types, nested values, and multiplicity.
+query
+select count(*) from (
+  (select * from iceberg_scan_tasks(getvariable('scan_task_list_2')) except all select * from expected_scan)
+  union all
+  (select * from expected_scan except all select * from iceberg_scan_tasks(getvariable('scan_task_list_3')))
+);
+----
+0
+
+statement ok
+set iceberg_use_server_side_scan_planning=true;
+
+statement ok
+set variable scan_task_list_4 = (select list(task) from (select * from iceberg_scan_plan('my_datalake.default_${__DATABASE__}.scan_tasks_test')) task);
+
+query
+select count(*), sum(id) from iceberg_scan_tasks(getvariable('scan_task_list_4'));
+----
+9000	40495500
+
+statement ok
+set variable scan_task_list_5 = (select list(task) from (select * from saved_tasks where partition_constants."2"=1) task);
+
+query
+select count(*), min(category) from iceberg_scan_tasks(getvariable('scan_task_list_5'));
+----
+3000	1
+
+statement ok
+set variable scan_task_list_6 = (select list(task) from (select schema, 42 as extra, * exclude(schema) from saved_tasks where record_count>0) task);
+
+# Extra/reordered task fields and filtered task lists are accepted.
+query
+select count(*) from iceberg_scan_tasks(getvariable('scan_task_list_6'));
+----
+9000
+
+statement ok
+set variable scan_task_list_7 = (select list(task) from (select * from saved_tasks union all select * from saved_tasks) task);
+
+query
+select count(*) from iceberg_scan_tasks(getvariable('scan_task_list_7'));
+----
+18000
+
+statement ok
+set variable scan_task_list_8 = (select list(task) from (select * from saved_tasks) task);
+
+statement ok
+prepare replay_scan_tasks as select count(*), sum(id) from iceberg_scan_tasks(getvariable('scan_task_list_8'));
+
+loop threads 1 5
+
+statement ok
+set threads=${threads};
+
+query
+execute replay_scan_tasks;
+----
+9000	40495500
+
+endloop
+
+statement ok
+commit;
+
+statement ok
+set variable scan_task_list_9 = (select list(task) from (select * exclude(metadata) from saved_tasks) task);
+
+statement error missing required input column 'metadata'
+select * from iceberg_scan_tasks(getvariable('scan_task_list_9'));
+
+statement ok
+set variable scan_task_list_10 = (select list(task) from (select * replace(42::integer as file_path) from saved_tasks) task);
+
+statement error input column 'file_path' has unexpected type
+select * from iceberg_scan_tasks(getvariable('scan_task_list_10'));
+
+statement ok
+set variable scan_task_list_11 = (select list(task) from (select * replace(NULL::variant as metadata) from saved_tasks) task);
+
+statement error metadata and schema_id cannot be NULL
+select * from iceberg_scan_tasks(getvariable('scan_task_list_11'));
+
+statement ok
+set variable scan_task_list_12 = (select list(task) from (select * replace(NULL::struct(wrong integer) as schema) from saved_tasks) task);
+
+statement error schema column does not match
+select * from iceberg_scan_tasks(getvariable('scan_task_list_12'));
+
+# This error is reached only after scanning the first valid task, so refresh credentials.
+statement ok
+begin;
+
+statement ok
+create or replace temp table saved_tasks as
+select * from iceberg_scan_plan('my_datalake.default_${__DATABASE__}.scan_tasks_test', snapshot_from_id=getvariable('saved_snapshot'));
+
+statement ok
+set variable scan_task_list_13 = (select list(task) from (select * from saved_tasks union all select * replace(snapshot_id+1 as snapshot_id) from saved_tasks) task);
+
+statement error requires one metadata document
+select * from iceberg_scan_tasks(getvariable('scan_task_list_13'));
+
+statement ok
+rollback;
+
+statement ok
+set variable scan_task_list_14 = (select list(task) from (select * replace(-1::bigint as file_size_in_bytes) from saved_tasks) task);
+
+statement error nonnegative size
+select * from iceberg_scan_tasks(getvariable('scan_task_list_14'));
+
+statement ok
+set variable scan_task_list_15 = (select list(task) from (select * replace('orc' as file_format) from saved_tasks) task);
+
+statement error only supports 'parquet'
+select * from iceberg_scan_tasks(getvariable('scan_task_list_15'));
+
+statement ok
+set variable scan_task_list_16 = (select list(task) from (select * replace(-1::integer as schema_id) from saved_tasks) task);
+
+statement error schema_id is absent
+select * from iceberg_scan_tasks(getvariable('scan_task_list_16'));
+
+statement ok
+set variable scan_task_list_17 = (select list(task) from (select * replace(-1::integer as partition_spec_id) from saved_tasks) task);
+
+statement error partition_spec_id is absent
+select * from iceberg_scan_tasks(getvariable('scan_task_list_17'));
+
+statement ok
+delete from my_datalake.default_${__DATABASE__}.scan_tasks_test where id<3;
+
+statement ok
+begin;
+
+statement ok
+create temp table deleted_tasks as select * from iceberg_scan_plan('my_datalake.default_${__DATABASE__}.scan_tasks_test');
+
+statement ok
+set variable scan_task_list_18 = (select list(task) from (select * from deleted_tasks) task);
+
+query
+select count(*), min(id) from iceberg_scan_tasks(getvariable('scan_task_list_18'));
+----
+8997	3
+
+statement ok
+set variable scan_task_list_19 = (select list(task) from (select * from deleted_tasks union all select * replace([] as delete_files) from deleted_tasks) task);
+
+# Loading a delete for one occurrence must not affect a task without that descriptor.
+query
+select count(*) from iceberg_scan_tasks(getvariable('scan_task_list_19'));
+----
+17997
+
+statement ok
+commit;
+
+statement ok
+set variable scan_task_list_20 = (select list(task) from (select * replace(list_transform(delete_files, lambda d: struct_update(d, content := 0)) as delete_files) from deleted_tasks) task);
+
+statement error invalid delete content
+select * from iceberg_scan_tasks(getvariable('scan_task_list_20'));
+
+# Re-plan the original snapshot in this transaction to acquire credentials for replay.
+statement ok
+begin;
+
+statement ok
+create or replace temp table saved_tasks as
+select * from iceberg_scan_plan('my_datalake.default_${__DATABASE__}.scan_tasks_test', snapshot_from_id=getvariable('saved_snapshot'));
+
+# Stored plans do not consult the newly altered table schema.
+statement ok
+alter table my_datalake.default_${__DATABASE__}.scan_tasks_test add column added varchar;
+
+statement ok
+set variable scan_task_list_21 = (select list(task) from (select * from saved_tasks) task);
+
+query
+select count(*), sum(id) from iceberg_scan_tasks(getvariable('scan_task_list_21'));
+----
+9000	40495500
+
+statement ok
+alter table my_datalake.default_${__DATABASE__}.scan_tasks_test set partitioned by (id);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.scan_tasks_test values (9000, 42, {'n':9000, 'tags':['new']}, 'new');
+
+statement ok
+set variable scan_task_list_22 = (select list(task) from (select * from iceberg_scan_plan('my_datalake.default_${__DATABASE__}.scan_tasks_test')) task);
+
+query
+select count(*), max(id), max(category) from iceberg_scan_tasks(getvariable('scan_task_list_22'));
+----
+8998	9000	42
+
+statement ok
+set variable scan_task_list_23 = (select list(task) from (select * from iceberg_scan_plan('my_datalake.default_${__DATABASE__}.scan_tasks_test', snapshot_from_id=getvariable('saved_snapshot'))) task);
+
+query
+select count(*), sum(id) from iceberg_scan_tasks(getvariable('scan_task_list_23'));
+----
+9000	40495500
+
+statement ok
+commit;
+
+# Drops cannot share a transaction with table updates. Acquire fresh credentials first.
+statement ok
+begin;
+
+statement ok
+create or replace temp table saved_tasks as
+select * from iceberg_scan_plan('my_datalake.default_${__DATABASE__}.scan_tasks_test', snapshot_from_id=getvariable('saved_snapshot'));
+
+statement ok
+drop table my_datalake.default_${__DATABASE__}.scan_tasks_test;
+
+statement ok
+set variable scan_task_list_24 = (select list(task) from (select * from saved_tasks) task);
+
+# No table exists now, but the referenced files and credentials remain available.
+query
+select count(*), sum(id) from iceberg_scan_tasks(getvariable('scan_task_list_24'));
+----
+9000	40495500
+
+statement ok
+commit;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.scan_tasks_test(id integer) with ('format-version'=3);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.scan_tasks_test values (1), (2), (3);
+
+statement ok
+alter table my_datalake.default_${__DATABASE__}.scan_tasks_test add column extra varchar default 'initial';
+
+statement ok
+delete from my_datalake.default_${__DATABASE__}.scan_tasks_test where id=2;
+
+# Keep planning credentials alive until the task list has been consumed.
+statement ok
+begin;
+
+statement ok
+set variable scan_task_list_25 = (select list(task) from (select * from iceberg_scan_plan('my_datalake.default_${__DATABASE__}.scan_tasks_test')) task);
+
+query
+select * from iceberg_scan_tasks(getvariable('scan_task_list_25')) order by id;
+----
+1	initial
+3	initial
+
+statement ok
+commit;
+
+# Cache identity includes the blob range, even when two tasks reference one Puffin file.
+statement ok
+set variable dv_a = (select delete_files[1] from iceberg_scan_plan('my_datalake.default_${__DATABASE__}.scan_tasks_test'));
+
+statement ok
+delete from my_datalake.default_${__DATABASE__}.scan_tasks_test where id=1;
+
+# This plan acquires credentials for the data and both stored deletion-vector paths.
+statement ok
+begin;
+
+statement ok
+create temp table dv_task as select * from iceberg_scan_plan('my_datalake.default_${__DATABASE__}.scan_tasks_test');
+
+statement ok
+set variable dv_b = (select delete_files[1] from dv_task);
+
+# Pack the two valid deletion-vector blobs into a single container with two footer entries.
+statement ok
+copy (
+ with blobs as (
+   select a.content[5:4+getvariable('dv_a').content_size_in_bytes] a,
+          b.content[5:4+getvariable('dv_b').content_size_in_bytes] b
+   from read_blob(getvariable('dv_a').file_path) a, read_blob(getvariable('dv_b').file_path) b
+ ), footer as (
+   select a, b, encode(to_json({'blobs':[
+     {'type':'deletion-vector-v1', 'fields':[]::integer[], 'snapshot-id':-1, 'sequence-number':-1,
+      'offset':4, 'length':octet_length(a),
+      'properties':{'referenced-data-file':getvariable('dv_a').referenced_data_file, 'cardinality':'1'}},
+     {'type':'deletion-vector-v1', 'fields':[]::integer[], 'snapshot-id':-1, 'sequence-number':-1,
+      'offset':4+octet_length(a), 'length':octet_length(b),
+      'properties':{'referenced-data-file':getvariable('dv_b').referenced_data_file, 'cardinality':'2'}}
+   ]})::varchar) f from blobs
+ ), payload as (
+   select *, lpad(hex(octet_length(f)::uinteger), 8, '0') n from footer
+ )
+ select 'PFA1'::blob || a || b || 'PFA1'::blob || f ||
+        unhex(n[7:8] || n[5:6] || n[3:4] || n[1:2]) || from_hex('00000000')::blob || 'PFA1'::blob
+ from payload
+) to '${__TEST_DIR__}/scan_tasks_vectors.puffin' (format blob);
+
+statement ok
+set variable dv_container_size = (select size from read_blob('${__TEST_DIR__}/scan_tasks_vectors.puffin'));
+
+statement ok
+create temp table dv_ranges as
+ select * replace([struct_update(getvariable('dv_a'), file_path := '${__TEST_DIR__}/scan_tasks_vectors.puffin',
+   file_size_in_bytes := getvariable('dv_container_size'), content_offset := 4::bigint)] as delete_files) from dv_task
+ union all
+ select * replace([struct_update(getvariable('dv_b'), file_path := '${__TEST_DIR__}/scan_tasks_vectors.puffin',
+   file_size_in_bytes := getvariable('dv_container_size'),
+   content_offset := 4::bigint+getvariable('dv_a').content_size_in_bytes)] as delete_files) from dv_task;
+
+statement ok
+set variable scan_task_list_26 = (select list(task) from (select * from dv_ranges) task);
+
+query
+select count(*), sum(id) from iceberg_scan_tasks(getvariable('scan_task_list_26'));
+----
+3	7
+
+statement ok
+set variable scan_task_list_27 = (select list(task) from (select * replace(list_concat(delete_files, delete_files) as delete_files) from dv_ranges) task);
+
+# Repeated identical vectors are idempotent.
+query
+select count(*) from iceberg_scan_tasks(getvariable('scan_task_list_27'));
+----
+3
+
+statement ok
+commit;
+
+statement ok
+set variable scan_task_list_28 = (select list(task) from (select * replace(list_transform(delete_files,
+ lambda d: struct_update(d, content_size_in_bytes := 1::bigint)) as delete_files) from dv_ranges) task);
+
+statement error invalid Puffin deletion-vector descriptor
+select * from iceberg_scan_tasks(getvariable('scan_task_list_28'));

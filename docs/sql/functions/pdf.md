@@ -7,6 +7,8 @@ import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
 The PDF readers are available in SereneDB SQL and in `serened shell`, with no separate installation or `LOAD` statement. In the shell, file paths refer to the local machine.
 
+Reading server files requires the `pg_read_server_files` role. Creating or modifying server files requires `pg_write_server_files`; operations that also read an input PDF require both roles.
+
 ## Read page text
 
 `read_pdf(path, password := '', first_page := 1, last_page := ..., layout := 'auto')` returns one row per selected PDF page. The path can name a file, contain a glob pattern, or be a list of paths and patterns. Local paths are relative to the server's working directory and refer to files accessible to the server.

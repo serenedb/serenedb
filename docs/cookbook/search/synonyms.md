@@ -1,5 +1,6 @@
 ---
 title: Synonyms
+description: "Add synonyms to full-text search: define synonym groups and one-way rewrites in a text search dictionary, or match words by WordNet sense."
 sidebar_position: 7
 split: page
 ---

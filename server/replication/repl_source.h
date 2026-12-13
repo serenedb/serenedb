@@ -21,9 +21,9 @@
 #pragma once
 
 #include <cstdint>
-#include <duckdb/common/shared_ptr.hpp>
-#include <duckdb/common/types.hpp>
 #include <functional>
+#include <iresearch/common/shared_ptr.hpp>
+#include <iresearch/common/types.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <memory>
 #include <optional>
@@ -39,7 +39,6 @@
 namespace duckdb {
 
 class ColumnDataCollection;
-class DataTable;
 class DatabaseInstance;
 class SQLStatement;
 
@@ -57,7 +56,6 @@ struct RelInfo {
   bool mapped = false;
   bool ready = false;
   uint64_t sync_lsn = 0;
-  duckdb::weak_ptr<duckdb::DataTable> storage;
   duckdb::idx_t owner = 0;
   bool triggers = false;
   std::string schema;

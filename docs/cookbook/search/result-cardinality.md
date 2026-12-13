@@ -1,5 +1,6 @@
 ---
 title: Counting Unique Results
+description: "Count search hits and distinct values in one query: count(*) for matches, approx_count_distinct for an estimate and count(DISTINCT) for exact numbers."
 sidebar_position: 21
 split: page
 ---

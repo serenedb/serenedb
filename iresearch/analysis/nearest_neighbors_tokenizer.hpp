@@ -46,7 +46,12 @@ class NearestNeighborsTokenizer final
     std::string model_location;
     int32_t top_k{1};
   };
-  static Tokenizer::ptr Make(Options opts, duckdb::SharedObjectCache& cache);
+  static constexpr TokenTraits kTraits{
+    .explicit_pos = true,
+    .offsets = true,
+  };
+  static constexpr auto kTermType = duckdb::LogicalTypeId::VARCHAR;
+  static Tokenizer::ptr Make(const Options& opts, const MakeContext& ctx);
 
   static constexpr std::string_view type_name() noexcept {
     return "find_nearest_words";
@@ -54,13 +59,6 @@ class NearestNeighborsTokenizer final
 
   explicit NearestNeighborsTokenizer(const Options& options,
                                      model_ptr model) noexcept;
-
-  TokenTraits Traits() const noexcept final {
-    return {
-      .explicit_pos = true,
-      .offsets = true,
-    };
-  }
 
   template<TokenLayout Layout>
   bool DoFill(duckdb::string_t value, TokenSink& sink);
@@ -72,5 +70,7 @@ class NearestNeighborsTokenizer final
   std::vector<int32_t> _line_token_label_ids;
   int32_t _top_k;
 };
+
+extern template class TypedTokenizer<NearestNeighborsTokenizer>;
 
 }  // namespace irs::analysis

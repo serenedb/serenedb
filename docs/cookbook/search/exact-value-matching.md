@@ -1,5 +1,6 @@
 ---
 title: Exact Value Matching
+description: "Exact match search in SQL: find a term with the @@ operator, match any of several values with ts_any and exclude values with NOT."
 sidebar_position: 1
 split: page
 ---

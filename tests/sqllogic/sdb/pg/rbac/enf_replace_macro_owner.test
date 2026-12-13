@@ -1,0 +1,76 @@
+statement ok
+DROP SCHEMA IF EXISTS rmo_s CASCADE;
+
+
+statement ok
+DROP ROLE IF EXISTS rmo_owner;
+
+
+statement ok
+DROP ROLE IF EXISTS rmo_other;
+
+
+statement ok
+CREATE ROLE rmo_owner;
+
+
+statement ok
+CREATE ROLE rmo_other LOGIN PASSWORD 'rmo_pw';
+
+
+statement ok
+CREATE SCHEMA rmo_s;
+
+
+statement ok
+GRANT USAGE, CREATE ON SCHEMA rmo_s TO rmo_owner, rmo_other;
+
+
+statement ok
+SET ROLE rmo_owner;
+
+
+statement ok
+CREATE MACRO rmo_s.rmo_m(x) AS x + 1, (x, y) AS x + y;
+
+
+statement ok
+CREATE MACRO rmo_s.rmo_t(x) AS TABLE SELECT x AS v;
+
+
+statement ok
+RESET ROLE;
+
+
+connection c_rmo user=rmo_other password=rmo_pw
+statement error
+CREATE OR REPLACE MACRO rmo_s.rmo_m(x) AS x + 2;
+----
+db error: ERROR: must be owner of function rmo_m
+
+
+connection c_rmo user=rmo_other password=rmo_pw
+statement error
+CREATE OR REPLACE MACRO rmo_s.rmo_t(x) AS TABLE SELECT x + 1 AS v;
+----
+db error: ERROR: must be owner of function rmo_t
+
+
+connection c_rmo user=rmo_other password=rmo_pw
+query
+SELECT rmo_s.rmo_m(1) AS one, rmo_s.rmo_m(1, 2) AS two;
+----
+one	two
+2	3
+
+
+statement ok
+DROP SCHEMA rmo_s CASCADE;
+
+
+statement ok
+DROP ROLE rmo_owner;
+
+
+statement ok
+DROP ROLE rmo_other;

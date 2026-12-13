@@ -1,0 +1,61 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Malformed, large and deeply-nested inputs across the extraction surface (#21)
+
+# The review that produced #21 noted the test suite was happy-path only, and
+# that this is how the std::regex stack-overflow in the private advisory
+# shipped. These are assertions about what the extension *does* with hostile
+# input, not smoke tests -- "does not crash" is stated as an explicit
+# assertion only where the correct output is genuinely a judgement call.
+
+onlyif duckdb
+statement ok
+LOAD markdown
+
+# A paragraph split by a CRLF blank line is two blocks with clean content.
+query
+SELECT b.content
+FROM (SELECT UNNEST(parse_markdown_to_md_blocks(
+  'para' || chr(13) || chr(10) || chr(13) || chr(10) || 'para2')) b)
+WHERE b.element_order = 0;
+----
+para
+
+# 2 000 headings: every one is found, by both the section extractor and the
+# block parser.
+query
+SELECT len(md_extract_sections(md)), len(parse_markdown_to_md_blocks(md))
+FROM (SELECT string_agg('# H' || i, chr(10) ORDER BY i) AS md FROM range(0, 2000) t(i));
+----
+2000	2000
+
+# 500 levels of list nesting. This used to be ONE block: the reader emitted a
+# JSON array of item strings and skipped nested lists entirely, so 499 levels
+# were silently discarded and "1" looked like a tidy answer. Structural emission
+# keeps them and still round-trips without throwing.
+#
+# 1499, not 1500: every level but the last is list + list_item + plain, because
+# the item holds a sublist as well as its run. The INNERMOST item has no sublist,
+# so it is a tight item with a single text child and 6.0's content rule folds the
+# run onto it -- 2 blocks, not 3 (#60). 499*3 + 2 = 1499.
+query
+SELECT len(parse_markdown_to_md_blocks(md)),
+       length(md_blocks_to_md(parse_markdown_to_md_blocks(md))) > 0
+FROM (SELECT string_agg(repeat('  ', i) || '- i', chr(10) ORDER BY i) AS md
+      FROM range(0, 500) t(i));
+----
+1499	t
+
+# 200 nested emphasis delimiters on each side: GetInlineText walks this with a
+# depth guard (MAX_INLINE_DEPTH) rather than recursing without bound.
+query
+SELECT len(parse_markdown_to_md_blocks(repeat('*', 200) || 'x' || repeat('*', 200))) > 0;
+----
+t
+
+# 1 000 levels of blockquote through the block parser.
+query
+SELECT len(parse_markdown_to_md_blocks(repeat('> ', 1000) || 'deep')) > 0;
+----
+t

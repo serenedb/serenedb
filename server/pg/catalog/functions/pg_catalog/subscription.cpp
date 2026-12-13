@@ -18,10 +18,10 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <duckdb/common/types/timestamp.hpp>
-#include <duckdb/common/vector/vector_iterator.hpp>
-#include <duckdb/common/vector/vector_writer.hpp>
-#include <duckdb/function/table_function.hpp>
+#include <iresearch/common/types/timestamp.hpp>
+#include <iresearch/common/vector/vector_iterator.hpp>
+#include <iresearch/common/vector/vector_writer.hpp>
+#include <iresearch/function/table_function.hpp>
 #include <iresearch/utils/static_strings.hpp>
 #include <span>
 #include <string>
@@ -30,8 +30,8 @@
 #include "catalog/catalog.h"
 #include "pg/catalog/functions/functions.h"
 #include "pg/catalog/utils/lookup.h"
-#include "pg/commands/create_subscription.h"
 #include "pg/types/logical.h"
+#include "pg/types/pg_lsn.h"
 #include "replication/subscription_engine.h"
 
 namespace sdb::pg {
@@ -51,8 +51,7 @@ struct SubscriptionStats {
 
 void WriteLsn(duckdb::VectorWriter<duckdb::string_t>& writer, uint64_t lsn) {
   const auto text = FormatLsn(lsn);
-  writer.WriteValue(
-    duckdb::string_t{text.data(), static_cast<uint32_t>(text.size())});
+  writer.WriteValue(duckdb::string_t::Unsafe(text));
 }
 
 void WriteTime(duckdb::VectorWriter<duckdb::timestamp_tz_t>& writer,
@@ -244,7 +243,7 @@ duckdb::unique_ptr<duckdb::FunctionData> OriginStatusBind(
 duckdb::unique_ptr<duckdb::GlobalTableFunctionState> OriginStatusInit(
   duckdb::ClientContext& context, duckdb::TableFunctionInitInput&) {
   auto state = duckdb::make_uniq<OriginStatusState>();
-  state->origins = ReplicationOrigins(*context.db);
+  state->origins = ReplicationOrigins(context);
   return state;
 }
 
@@ -269,7 +268,7 @@ void OriginStatusScan(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
     WriteLsn(local, 0);
   }
   state.next += count;
-  output.SetCardinality(count);
+  output.SetCardinalityUnsafe(count);
 }
 
 }  // namespace
@@ -293,12 +292,13 @@ void RegisterSubscriptionFunctions(duckdb::ExtensionLoader& loader) {
   stats.in_out_function =
     RowsInOut<std::optional<SubscriptionStats>, &LoadStats, &WriteStats>;
   RegisterTable(loader, pg_catalog, std::move(stats));
-  RegisterTable(loader, pg_catalog,
-                duckdb::TableFunction{"pg_show_replication_origin_status",
+  duckdb::TableFunction origin_status{"pg_show_replication_origin_status",
                                       {},
                                       OriginStatusScan,
                                       OriginStatusBind,
-                                      OriginStatusInit});
+                                      OriginStatusInit};
+  origin_status.required_capability = duckdb::RoleCapability::Superuser;
+  RegisterTable(loader, pg_catalog, std::move(origin_status));
 }
 
 }  // namespace sdb::pg

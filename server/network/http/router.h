@@ -23,7 +23,6 @@
 #include <ada.h>
 
 #include <array>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <magic_enum/magic_enum.hpp>
 #include <memory>
 #include <string>
@@ -35,39 +34,36 @@
 
 namespace sdb::network {
 
+struct RouteTarget {
+  HttpHandler* handler = nullptr;
+  SessionScope session = SessionScope::Connection;
+};
+
+struct RouteScratch {
+  std::vector<HttpParam> params;
+  std::vector<HttpParam> query;
+  std::string decoded;
+};
+
 class HttpRouter {
  public:
-  // `pattern` is a WHATWG URLPattern pathname (`/:index/_search`).
   void Add(HttpMethod method, std::string_view pattern,
-           std::unique_ptr<HttpHandler> handler);
+           std::unique_ptr<HttpHandler> handler,
+           SessionScope session = SessionScope::Connection);
 
-  // Parses the query string into request.query, matches method + path,
-  // fills request.params from the pattern's named groups. nullptr = no
-  // route.
-  HttpHandler* Match(HttpRequest& request);
+  void Build();
+
+  RouteTarget Match(HttpRequest& request, RouteScratch& scratch) const;
 
  private:
-  using PathPattern = ada::url_pattern_component<AdaRe2Provider>;
-
-  static constexpr size_t kMethods = magic_enum::enum_count<HttpMethod>();
-
-  using Handlers = std::array<HttpHandler*, kMethods>;
-
-  // Fully literal routes are matched first, so one api's `/:index` cannot
-  // swallow another's reserved `/_mcp` whichever order the apis were
-  // registered in.
-  struct Entry {
-    PathPattern path;
-    size_t handlers;
+  struct Routes {
+    std::vector<std::string_view> patterns;
+    std::vector<RouteTarget> targets;
+    ada::url_pattern_list<AdaRe2Provider> list;
   };
 
-  size_t HandlersOf(std::string_view pattern);
-
+  std::array<Routes, magic_enum::enum_count<HttpMethod>()> _methods;
   std::vector<std::unique_ptr<HttpHandler>> _handlers;
-  std::vector<Handlers> _methods;
-  irs::containers::FlatHashMap<std::string, size_t> _patterns;
-  irs::containers::FlatHashMap<std::string, size_t> _literal;
-  std::vector<Entry> _parameterized;
 };
 
 }  // namespace sdb::network

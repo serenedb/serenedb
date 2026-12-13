@@ -1,5 +1,7 @@
 ---
-title: INSERT Statements
+title: "INSERT Statements: bulk loading and transactions"
+sidebar_label: INSERT Statements
+description: "Load data with INSERT INTO in SereneDB: put many rows in each statement, and wrap INSERT loops in BEGIN TRANSACTION and COMMIT to avoid a commit per statement."
 split: page
 ---
 

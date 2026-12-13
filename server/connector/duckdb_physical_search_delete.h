@@ -20,9 +20,9 @@
 
 #pragma once
 
-#include <duckdb.hpp>
-#include <duckdb/common/enums/row_id_handling.hpp>
-#include <duckdb/execution/physical_operator.hpp>
+#include <iresearch/common/enums/row_id_handling.hpp>
+#include <iresearch/duckdb.hpp>
+#include <iresearch/execution/physical_operator.hpp>
 #include <memory>
 #include <string>
 #include <vector>
@@ -62,6 +62,10 @@ class SereneDBSearchDelete final : public duckdb::PhysicalOperator {
   duckdb::SinkCombineResultType Combine(
     duckdb::ExecutionContext& context,
     duckdb::OperatorSinkCombineInput& input) const final;
+  duckdb::SinkFinalizeType Finalize(
+    duckdb::Pipeline& pipeline, duckdb::Event& event,
+    duckdb::ClientContext& context,
+    duckdb::OperatorSinkFinalizeInput& input) const final;
 
   bool IsSource() const final { return true; }
   duckdb::unique_ptr<duckdb::GlobalSourceState> GetGlobalSourceState(

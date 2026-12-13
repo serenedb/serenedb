@@ -20,8 +20,7 @@
 
 #include "connector/scan/col_filter_verify.h"
 
-#include <duckdb/planner/filter/expression_filter.hpp>
-#include <duckdb/storage/table/column_segment.hpp>
+#include <iresearch/planner/filter/expression_filter.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 
@@ -30,7 +29,7 @@
 
 namespace sdb::connector {
 
-void ColFilterVerify::Begin(const irs::SubReader& seg,
+void ColFilterVerify::Begin(const irs::SegmentView& seg,
                             std::span<const irs::ColFilterSpec> active,
                             duckdb::ClientContext& context,
                             irs::ColFilterStateCache& states) {
@@ -51,15 +50,13 @@ void ColFilterVerify::Begin(const irs::SubReader& seg,
     _ctx.reset();
     return;
   }
-  const auto* col_reader = seg.GetColReader();
-  SDB_ENSURE(col_reader != nullptr,
-             "`.col` table filter requires a columnstore segment");
+  const auto& columns = seg.Base().Reader();
   if (_ctx) {
-    _ctx->Reset(*col_reader);
+    _ctx->Reset(columns);
   } else {
-    _ctx = std::make_unique<irs::ReadContext>(*col_reader);
+    _ctx = std::make_unique<irs::ReadContext>(columns);
   }
-  _chain.Bind(*col_reader, *_ctx, active, context, states);
+  _chain.Bind(seg, *_ctx, active, context, states);
   _chain.FinishBind();
 }
 
@@ -107,23 +104,21 @@ double ColFilterVerify::Share() const {
 }
 
 void ClassifySegmentColFilters(
-  const irs::SubReader& seg, ScanGlobalState& g,
+  const irs::SegmentView& seg, ScanGlobalState& g,
   std::span<const ScanGlobalState::ColFilter> filters,
-  irs::ColFilterStateCache& states, irs::ColFilterClassification& out,
-  bool prepare_leaves) {
+  irs::ColFilterStateCache& states, irs::ColFilterClassification& out) {
   out.segment_dead = false;
   out.active.clear();
   if (filters.empty()) {
     return;
   }
-  const auto* col_reader = seg.GetColReader();
   for (const auto& cf : filters) {
     irs::ColFilterSpec spec{
       .field = cf.field,
       .filter = cf.filter,
       .is_score = cf.is_score,
       .is_dynamic = cf.is_dynamic,
-      .zonemap_only = cf.zonemap_only,
+      .optional = cf.optional,
       .null_check = cf.null_check,
       .row_gather = cf.row_gather,
       .not_null = cf.not_null.get(),
@@ -131,16 +126,13 @@ void ClassifySegmentColFilters(
       .extract_type = &cf.type,
       .row_fields = cf.row_fields,
       .row_types = cf.row_types,
+      .row_leaves = cf.row_leaves,
     };
-    if (prepare_leaves && !cf.row_leaves.empty()) {
-      spec.row_leaves = states.Leaves(*cf.filter, seg, cf.row_leaves);
-    }
     if (spec.is_score || !spec.row_fields.empty()) {
       out.active.push_back(spec);
       continue;
     }
-    const auto* column =
-      col_reader != nullptr ? col_reader->Column(spec.field) : nullptr;
+    const auto* column = seg.Column(spec.field);
     if (spec.row_gather) {
       if (column == nullptr) {
         out.segment_dead = true;
@@ -159,13 +151,7 @@ void ClassifySegmentColFilters(
       continue;
     }
     if (reader == nullptr) {
-      duckdb::Vector null_row{duckdb::Value{cf.type}, duckdb::count_t{1}};
-      duckdb::SelectionVector sel;
-      duckdb::idx_t approved = 1;
-      duckdb::ColumnSegment::FilterSelection(
-        sel, null_row, states.State(*g.client_context, *spec.filter), 1,
-        approved);
-      if (approved == 0) {
+      if (!states.AdmitsNull(*g.client_context, *spec.filter, cf.type)) {
         out.segment_dead = true;
         out.active.clear();
         return;
@@ -183,12 +169,12 @@ void ClassifySegmentColFilters(
         out.active.clear();
         return;
       case duckdb::FilterPropagateResult::FILTER_ALWAYS_TRUE:
-        if (spec.zonemap_only) {
+        if (spec.is_dynamic) {
           out.active.push_back(spec);
         }
         break;
       case duckdb::FilterPropagateResult::FILTER_TRUE_OR_NULL:
-        if (!spec.zonemap_only && spec.not_null != nullptr) {
+        if (!spec.optional && !spec.is_dynamic && spec.not_null) {
           spec.filter = spec.not_null;
           spec.null_check = irs::NullCheckKind::IsNotNull;
         }
@@ -202,30 +188,47 @@ void ClassifySegmentColFilters(
   }
 }
 
+bool UsesColumnForms(const ScanGlobalState& g, const irs::SegmentView& seg) {
+  return g.vector_scorer == nullptr && !g.dual_filters.empty() &&
+         RowsOnlySegment(seg);
+}
+
 void ScanLocalState::Classify(ScanGlobalState& g, uint32_t seg) {
   if (classified_seg == seg) {
     return;
   }
-  ClassifySegmentColFilters((*g.reader)[seg], g, g.col_filters, filter_states,
-                            seg_cls, true);
+  const auto& segment = g.reader[seg];
+  ClassifySegmentColFilters(segment, g, g.col_filters, filter_states, seg_cls);
+  if (!seg_cls.segment_dead && UsesColumnForms(g, segment)) {
+    ClassifySegmentColFilters(segment, g, g.dual_filters, filter_states,
+                              column_form_cls);
+    if (column_form_cls.segment_dead) {
+      seg_cls.segment_dead = true;
+      seg_cls.active.clear();
+    } else {
+      seg_cls.active.insert(seg_cls.active.end(),
+                            column_form_cls.active.begin(),
+                            column_form_cls.active.end());
+    }
+  }
   classified_seg = seg;
 }
 
 irs::detail::TableFilter* BeginVerify(ColFilterVerify& verify,
-                                      const irs::SubReader& seg,
+                                      const irs::SegmentView& seg,
                                       ScanGlobalState& g, ScanLocalState& l) {
   verify.Begin(seg, l.seg_cls.active, *g.client_context, l.filter_states);
   return verify.Empty() ? nullptr : &verify;
 }
 
-irs::detail::TableFilter* BeginColumnVerify(const irs::SubReader& seg,
+irs::detail::TableFilter* BeginColumnVerify(const irs::SegmentView& seg,
                                             ScanGlobalState& g,
                                             AnnLocalState& l) {
   if (g.dual_filters.empty()) {
     return nullptr;
   }
-  ClassifySegmentColFilters(seg, g, g.dual_filters, l.filter_states, l.dual_cls,
-                            true);
+  ClassifySegmentColFilters(seg, g, g.dual_filters, l.filter_states,
+                            l.dual_cls);
   if (l.dual_cls.segment_dead) {
     return nullptr;
   }

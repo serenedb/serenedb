@@ -333,3 +333,124 @@ SELECT * FROM ontime;
 flightdate	uniquecarrier	origincityname	destcityname
 2024-01-01	AA	New York, NY	Los Angeles, CA
 2024-01-02	UA	San Francisco, CA	Seattle, WA
+
+# DOCS_TEST: example_013
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    ('apple', 50),
+    ('banana', 150),
+    ('cherry', 250)
+) AS t("name", "price") ORDER BY price) TO '${__TEST_DIR__}/data_import_and_export_csv_overview_example_013_1_prices_csv.csv' (FORMAT CSV, HEADER true, DELIMITER ',');
+
+# DOCS_TEST_RAW
+#| EXPLAIN
+#| SELECT name
+#| FROM read_csv('prices.csv')
+#| WHERE price > 100;
+#|
+#| SELECT name
+#| FROM read_csv('prices.csv')
+#| WHERE price > 100
+#| ORDER BY name;
+
+# DOCS_TEST_BODY
+
+query
+EXPLAIN (FORMAT compact)
+SELECT name
+FROM read_csv('${__TEST_DIR__}/data_import_and_export_csv_overview_example_013_1_prices_csv.csv')
+WHERE price > 100;
+----
+QUERY PLAN
+READ_CSV (est=1) Function: READ_CSV; Projections: name; Column Filter: (price > 100)
+
+query
+SELECT name
+FROM read_csv('${__TEST_DIR__}/data_import_and_export_csv_overview_example_013_1_prices_csv.csv')
+WHERE price > 100
+ORDER BY name;
+----
+name
+banana
+cherry
+
+# DOCS_TEST: example_014
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (1, 'alpha'),
+    (2, 'beta'),
+    (3, 'gamma')
+) AS t("id", "name") ORDER BY id) TO '${__TEST_DIR__}/data_import_and_export_csv_overview_example_014_1_rows_csv.csv' (FORMAT CSV, HEADER true, DELIMITER ',');
+
+# DOCS_TEST_RAW
+#| SELECT id, name, file_row_number
+#| FROM read_csv('rows.csv', file_row_number = true)
+#| ORDER BY file_row_number;
+
+# DOCS_TEST_BODY
+
+query
+SELECT id, name, file_row_number
+FROM read_csv('${__TEST_DIR__}/data_import_and_export_csv_overview_example_014_1_rows_csv.csv', file_row_number = true)
+ORDER BY file_row_number;
+----
+id	name	file_row_number
+1	alpha	8
+2	beta	16
+3	gamma	23
+
+# DOCS_TEST: example_015
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (1, E'tab\there', NULL),
+    (2, E'line\nbreak', 'back\slash'),
+    (3, '', E'über')
+) AS t("id", "a", "b") ORDER BY id) TO '${__TEST_DIR__}/data_import_and_export_csv_overview_example_015_1_rows_txt.txt' (FORMAT text);
+
+# DOCS_TEST_RAW
+#| SELECT id, a, b
+#| FROM read_csv('rows.txt',
+#|     delim = E'\t', quote = '', escape = '\', escape_sequences = true, nullstr = '\N',
+#|     header = false, columns = {'id': 'INTEGER', 'a': 'VARCHAR', 'b': 'VARCHAR'})
+#| ORDER BY id;
+
+# DOCS_TEST_BODY
+
+query
+SELECT id, replace(replace(a, E'\t', '<tab>'), E'\n', '<newline>') AS a, b
+FROM read_csv('${__TEST_DIR__}/data_import_and_export_csv_overview_example_015_1_rows_txt.txt',
+    delim = E'\t', quote = '', escape = '\', escape_sequences = true, nullstr = '\N',
+    header = false, columns = {'id': 'INTEGER', 'a': 'VARCHAR', 'b': 'VARCHAR'})
+ORDER BY id;
+----
+id	a	b
+1	tab<tab>here	NULL
+2	line<newline>break	back\\slash
+3	(empty)	über
+
+# DOCS_TEST: example_016
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (1, ''),
+    (2, NULL)
+) AS t("id", "note") ORDER BY id) TO '${__TEST_DIR__}/data_import_and_export_csv_overview_example_016_1_notes_csv.csv' (FORMAT csv, HEADER true, FORCE_QUOTE (note));
+
+# DOCS_TEST_RAW
+#| SELECT id, note IS NULL AS is_null
+#| FROM read_csv('notes.csv', nullstr = '', allow_quoted_nulls = false, force_null = ['note'])
+#| ORDER BY id;
+
+# DOCS_TEST_BODY
+
+query
+SELECT id, note IS NULL AS is_null
+FROM read_csv('${__TEST_DIR__}/data_import_and_export_csv_overview_example_016_1_notes_csv.csv', nullstr = '', allow_quoted_nulls = false, force_null = ['note'])
+ORDER BY id;
+----
+id	is_null
+1	t
+2	t

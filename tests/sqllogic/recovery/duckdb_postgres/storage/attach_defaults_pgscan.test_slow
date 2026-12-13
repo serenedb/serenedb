@@ -1,0 +1,53 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test DEFAULT
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s1 (TYPE POSTGRES)
+
+statement ok
+CREATE OR REPLACE TABLE s1.test(i INTEGER DEFAULT 42, j INTEGER);
+
+statement ok
+INSERT INTO s1.test (i) VALUES (3)
+
+statement ok
+INSERT INTO s1.test (j) VALUES (84)
+
+query rowsort
+SELECT * FROM s1.test
+----
+3	NULL
+42	84
+
+statement ok
+INSERT INTO s1.test (j, i) VALUES (1, 10)
+
+statement ok
+INSERT INTO s1.test (i, j) VALUES (100, 1000)
+
+query rowsort
+SELECT * FROM s1.test
+----
+10	1
+100	1000
+3	NULL
+42	84
+
+statement error does not have a column with name "zzz"
+INSERT INTO s1.test (zzz) VALUES (3)
+
+statement error Duplicate column name "j"
+INSERT INTO s1.test (j, j, j) VALUES (1, 2, 3)

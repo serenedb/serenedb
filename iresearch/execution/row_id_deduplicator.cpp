@@ -1,0 +1,63 @@
+#include "iresearch/execution/row_id_deduplicator.hpp"
+
+#include "iresearch/common/exception.hpp"
+#include "iresearch/execution/aggregate_hashtable.hpp"
+#include "iresearch/main/client_context.hpp"
+
+namespace duckdb {
+
+RowIdDeduplicator::RowIdDeduplicator(ClientContext &context, vector<LogicalType> row_id_types_p)
+    : row_id_types(std::move(row_id_types_p)), addresses(LogicalType::POINTER), new_groups(STANDARD_VECTOR_SIZE) {
+	if (row_id_types.empty()) {
+		throw InternalException("Cannot deduplicate an empty row ID");
+	}
+	row_id_chunk.InitializeEmpty(row_id_types);
+	hash_table = make_uniq<GroupedAggregateHashTable>(context, Allocator::Get(context), row_id_types);
+}
+
+RowIdDeduplicator::~RowIdDeduplicator() {
+}
+
+LockedRowIdSet::LockedRowIdSet(ClientContext &context, vector<LogicalType> row_id_types)
+    : rows(context, std::move(row_id_types)) {
+}
+
+idx_t LockedRowIdSet::Register(DataChunk &input, idx_t row_id_start) {
+	lock_guard<mutex> guard(lock);
+	return rows.Register(input, row_id_start);
+}
+
+idx_t RowIdDeduplicator::Register(DataChunk &input, idx_t row_id_start, optional_ptr<SelectionVector> sel) {
+	if (row_id_start >= input.ColumnCount() || input.ColumnCount() - row_id_start != row_id_types.size()) {
+		throw InternalException("Row ID column range does not match the deduplicator types");
+	}
+	for (idx_t i = 0; i < row_id_types.size(); i++) {
+		auto &input_vector = input.data[row_id_start + i];
+		if (input_vector.GetType() != row_id_types[i]) {
+			throw InternalException("Row ID type mismatch in deduplicator");
+		}
+		row_id_chunk.data[i].Reference(input_vector);
+	}
+	row_id_chunk.SetCardinalityUnsafe(input.size());
+	return Register(row_id_chunk, sel);
+}
+
+idx_t RowIdDeduplicator::Register(DataChunk &row_ids, optional_ptr<SelectionVector> sel) {
+	auto count = row_ids.size();
+	if (count == 0) {
+		return 0;
+	}
+	addresses.Reserve(count);
+	auto &result_sel = sel ? *sel : new_groups;
+	if (result_sel.Capacity() < count) {
+		result_sel.Initialize(count);
+	}
+	auto distinct_count = hash_table->FindOrCreateGroups(row_ids, addresses, result_sel);
+	if (sel) {
+		// The hash table may discover new groups in probe order rather than input order.
+		result_sel.Sort(distinct_count);
+	}
+	return distinct_count;
+}
+
+} // namespace duckdb

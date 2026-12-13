@@ -1,0 +1,88 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test limit on an attached table
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+
+statement ok
+CREATE OR REPLACE TABLE s.large_tbl AS FROM range(100000) t(i)
+
+query rowsort
+FROM s.large_tbl LIMIT 5
+----
+0
+1
+2
+3
+4
+
+query rowsort
+FROM s.large_tbl LIMIT 5 OFFSET 5
+----
+5
+6
+7
+8
+9
+
+statement ok
+set explain_output='optimized_only'
+
+# limit is now not in DuckDB plan, but sent down to Postgres, this checks that
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN FROM s.large_tbl LIMIT 5;
+----
+logical_opt	<!REGEX>:.*LIMIT.*
+
+statement ok
+set pg_pages_per_task=1
+
+query rowsort
+FROM s.large_tbl LIMIT 5
+----
+0
+1
+2
+3
+4
+
+query rowsort
+FROM s.large_tbl LIMIT 5 OFFSET 5
+----
+5
+6
+7
+8
+9
+
+statement ok
+set explain_output='optimized_only'
+
+# limit is pushed down to Postgres even with pg_pages_per_task=1
+# (we now force single-task execution when LIMIT is pushed down)
+
+query
+EXPLAIN FROM s.large_tbl LIMIT 5;
+----
+logical_opt	<!REGEX>:.*LIMIT.*

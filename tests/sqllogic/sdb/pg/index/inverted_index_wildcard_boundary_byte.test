@@ -29,9 +29,6 @@ CREATE INDEX beast_idx ON beast_t USING inverted (id, v beast_dict)
 statement ok
 CREATE INDEX beast_pos_idx ON beast_t USING inverted (id, v beast_pos_dict)
 
-statement ok
-VACUUM (REFRESH_TABLE) beast_t
-
 query
 SELECT list_transform(generate_wildcard_ngrams('6' || chr(31) || '7', 3), lambda x: hex(x)) AS control,
        list_transform(generate_wildcard_ngrams('ÿ7', 3), lambda x: hex(x)) AS latin
@@ -158,24 +155,12 @@ id
 10
 
 query
-EXPLAIN SELECT id FROM beast_idx WHERE v @@ ts_like('b%')
+EXPLAIN (FORMAT compact) SELECT id FROM beast_idx WHERE v @@ ts_like('b%')
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────╮
-│ Index: beast_idx         │
-│ Lookup: table            │
-│ Index Filter:            │
-│ ╭─ Wildcard NGram ─────╮ │
-│ │ Field: v(string)     │ │
-│ │ Pattern: (?s)\\Ab.*\\z │ │
-│ │ Syntax: perl         │ │
-│ │ Has Pos: false       │ │
-│ │ Query: "\\xffb"       │ │
-│ │ Verify: false        │ │
-│ ╰──────────────────────╯ │
-│ Projections: id          │
-│ ~2 rows                  │
-╰──────────────────────────╯
+IRESEARCH_SCAN (est=2) Index: beast_idx; Lookup: search; Projections: id
+  Index Filter:
+    Wildcard NGram {Field: v(string); Pattern: (?s)\\Ab.*\\z; Syntax: perl; Has Pos: false; Query: "\\"\\\\xffb\\""; Verify: false}
 
 statement ok
 CREATE TABLE beast_b (id INTEGER PRIMARY KEY, v BYTEA)
@@ -193,9 +178,6 @@ CREATE INDEX beast_b_idx ON beast_b USING inverted (id, v beast_dict)
 
 statement ok
 CREATE INDEX beast_b_pos_idx ON beast_b USING inverted (id, v beast_pos_dict)
-
-statement ok
-VACUUM (REFRESH_TABLE) beast_b
 
 query
 SELECT id FROM beast_b_idx WHERE v @@ ts_like('b%') ORDER BY id

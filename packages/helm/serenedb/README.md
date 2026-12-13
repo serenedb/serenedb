@@ -82,7 +82,7 @@ lifetime to the release.
 | `persistence.size` | `20Gi` | Data volume size |
 | `persistence.storageClass` | `""` | `""` = cluster default |
 | `persistence.existingClaim` | `""` | Use a pre-created PVC |
-| `persistence.mountPath` | `/var/lib/serenedb` | Data directory |
+| `persistence.mountPath` | `/var/lib/serenedb` | Where the data volume is mounted; serened keeps its server directory in `data` under it, private to its user, or in the volume root for a release that already keeps it there |
 | `persistence.retentionPolicy.whenDeleted` | `Retain` | PVC fate on uninstall (k8s >= 1.27) |
 | `resources` | `{}` | Recommended: requests = limits, >= 2 CPU / 4Gi |
 | `terminationGracePeriodSeconds` | `120` | Graceful-shutdown budget |

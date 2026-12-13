@@ -43,27 +43,15 @@ statement ok
 INSERT INTO struct_t VALUES (4, 'fourth', ROW('delta', NULL))
 
 
-statement ok
-VACUUM (REFRESH_TABLE) struct_t
-
-
 # Sanity: the nested column is served by the iresearch columnstore (i),
 # pk falls through to the rocksdb lookup (l).
 query
-EXPLAIN SELECT pk, payload FROM struct_t_idx WHERE text_for_search @@ ts_phrase('first');
+EXPLAIN (FORMAT compact) SELECT pk, payload FROM struct_t_idx WHERE text_for_search @@ ts_phrase('first');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────╮
-│ Index: struct_t_idx                │
-│ Lookup: table                      │
-│ Index Filter:                      │
-│ ╭─ Term ─────────────────────────╮ │
-│ │ Field: text_for_search(string) │ │
-│ │ Value: first                   │ │
-│ ╰────────────────────────────────╯ │
-│ Projections: pk (l), payload (i)   │
-│ ~1 row                             │
-╰────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: struct_t_idx; Lookup: search; Projections: pk, payload
+  Index Filter:
+    Term {Field: text_for_search(string); Value: first}
 
 
 # pg-wire serialises a STRUCT as a postgres composite tuple: "(field1,field2)"

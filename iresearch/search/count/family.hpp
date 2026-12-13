@@ -25,32 +25,28 @@
 #include <span>
 #include <utility>
 
-#include "iresearch/search/count/boolean_sparse.hpp"
 #include "iresearch/search/count/boolean_window.hpp"
 #include "iresearch/search/count/make.hpp"
 #include "iresearch/search/count/plan.hpp"
 #include "iresearch/search/count/walk.hpp"
 #include "iresearch/search/detail/plan.hpp"
+#include "iresearch/search/detail/root_family.hpp"
 #include "iresearch/search/filters/filter.hpp"
-#include "iresearch/search/lead/two_phase.hpp"
+#include "iresearch/search/lead/boolean_sparse.hpp"
 #include "iresearch/utils/empty.hpp"
 
 namespace irs::count {
 
-struct Family {
+struct Family : detail::RootFamily<Context> {
   using Result = Root::ptr;
   using DocsContext = Context;
-
-  template<typename Slots>
-  using TwoPhaseDocs = lead::TwoPhaseDocs<Slots>;
-
-  static uint64_t Interrogations(const Context&) noexcept { return 0; }
 
   template<typename Node, typename... Args>
   static Result Docs(const Context& ctx, Args&&... args) {
     return MakeShape<Walk, Node>(ctx, std::forward<Args>(args)...);
   }
 
+  static constexpr bool kWindowBatches = true;
   static constexpr bool kWindowNodes = true;
   static constexpr bool kWindowLeadDrains = false;
   static constexpr double kSparseLeadCost = 1.0;
@@ -68,7 +64,8 @@ struct Family {
            typename... Args>
   static Result MakeSparse(const Context& ctx, ScoreMergeType, utils::Empty,
                            Args&&... args) {
-    return MakeShape<BooleanSparse, Lead, Probes, Optional, Excludes>(
+    return MakeShape<Walk,
+                     lead::BooleanSparse<Lead, Probes, Optional, Excludes>>(
       ctx, std::piecewise_construct, std::forward<Args>(args)...);
   }
 
@@ -78,10 +75,10 @@ struct Family {
   }
 
   static Result MakePosting(const detail::PostingClause& posting,
-                            const SubReader& segment, const Context& ctx,
+                            const SegmentView& segment, const Context& ctx,
                             ScoreMergeType);
 
-  static Result MakeAll(const SubReader& segment, const Context& ctx,
+  static Result MakeAll(const SegmentView& segment, const Context& ctx,
                         ScoreMergeType, score_t score);
 
   static detail::TableFilter* BitsetTable(const Context& ctx) noexcept {
@@ -104,10 +101,9 @@ struct Family {
     return MakeConstant(0);
   }
 
-  static Result MakeNegation(
-    std::span<const detail::PostingClause> exclude_terms,
-    std::span<const QueryBuilder::ptr> exclude_filters,
-    const SubReader& segment, uint64_t candidates, const Context& ctx);
+  static Result MakeNegation(const BooleanQuery& query,
+                             const SegmentView& segment, uint64_t candidates,
+                             const Context& ctx);
 };
 
 }  // namespace irs::count

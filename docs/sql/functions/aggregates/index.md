@@ -1,5 +1,7 @@
 ---
-title: Aggregate Functions
+title: "Aggregate Functions: count, sum and statistics"
+sidebar_label: Aggregate Functions
+description: "Reference for SQL aggregate functions such as count, sum and string_agg. Compute medians, percentiles and OpenTelemetry counter rates in GROUP BY queries."
 split: headings
 ---
 
@@ -72,8 +74,7 @@ All general aggregate functions ignore `NULL`s, except for [`list`](#listarg) ([
 To exclude `NULL`s from `list`, you can use a [`FILTER` clause](../../../sql/query_syntax/filter/index.md).
 To ignore `NULL`s from `first`, you can use the [`any_value` aggregate](#any_valuearg).
 
-All general aggregate functions except [`count`](#countarg) return `NULL` on empty groups.
-In particular, [`list`](#listarg) does _not_ return an empty list, [`sum`](#sumarg) does _not_ return zero, and [`string_agg`](#string_aggarg-sep) does _not_ return an empty string in this case.
+All general aggregate functions except [`count`](#countarg), `approx_count_distinct`, `entropy` and `regr_count` return `NULL` on empty groups. These four return `0`. In particular, [`list`](#listarg) does _not_ return an empty list, [`sum`](#sumarg) does _not_ return zero, and [`string_agg`](#string_aggarg-sep) does _not_ return an empty string in this case.
 
 ## General Aggregate Functions
 
@@ -274,15 +275,9 @@ Returns a `MAP` of key-value pairs representing the requested elements and their
 
 #### `histogram_values(source, col_name, technique, bin_count)`
 
-<div className="docs-table-properties">
+Returns the upper boundaries of the bins and their counts, one row for each bin. `source` is the name of a table, written as a string:
 
-| **Description** | Returns the upper boundaries of the bins and their counts. |
-| :--- | :--- |
-| **Example** | `histogram_values(integers, i, bin_count := 2)` |
-
-</div>
-
-Note: this function is not yet supported in SereneDB.
+<SqlLogicTest id="sql/functions/aggregates/index/histogram_values" />
 
 #### `last(arg)`
 
@@ -400,7 +395,7 @@ They all ignore `NULL` values (in the case of a single input column `x`), or pai
 
 <div className="docs-table-properties">
 
-| **Description** | The correlation coefficient. |
+| **Description** | The correlation coefficient, `NULL` when x or y does not vary, as for a single row. |
 | :--- | :--- |
 | **Formula** | `covar_pop(y, x) / (stddev_pop(x) * stddev_pop(y))` |
 
@@ -542,7 +537,7 @@ They all ignore `NULL` values (in the case of a single input column `x`), or pai
 
 <div className="docs-table-properties">
 
-| **Description** | The intercept of the univariate linear regression line, where x is the independent variable and y is the dependent variable. |
+| **Description** | The intercept of the univariate linear regression line, where x is the independent variable and y is the dependent variable; `NULL` when x does not vary, as for a single row. |
 | :--- | :--- |
 | **Formula** | `regr_avgy(y, x) - regr_slope(y, x) * regr_avgx(y, x)` |
 
@@ -562,7 +557,7 @@ They all ignore `NULL` values (in the case of a single input column `x`), or pai
 
 <div className="docs-table-properties">
 
-| **Description** | Returns the slope of the linear regression line, where x is the independent variable and y is the dependent variable. |
+| **Description** | Returns the slope of the linear regression line, where x is the independent variable and y is the dependent variable; `NULL` when x does not vary, as for a single row. |
 | :--- | :--- |
 | **Formula** | `regr_sxy(y, x) / regr_sxx(y, x)` |
 | **Alias(es)** | - |

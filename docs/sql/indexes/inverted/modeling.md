@@ -1,5 +1,6 @@
 ---
 title: What to Index
+description: "Plan an inverted index: choose indexed or INCLUDE columns, index expressions such as lower(s), and index arrays. See what adds to the index size."
 sidebar_position: 3
 split: headings
 ---
@@ -16,6 +17,8 @@ A column can play one of two roles:
 - **Indexed** (`USING inverted (col ...)`) -- searchable with `@@`. The column's tokens go into the inverted structure.
 - **`INCLUDE`d** (`INCLUDE (col)`) -- *stored but not searchable*. The raw value is kept in the index's columnstore so a query against the index can return it without a second lookup against the base table.
 
+An index on a table returns every column of its table without `INCLUDE`, since the table keeps all of them; what follows about storing columns matters for an index over a [view](./views.md).
+
 Use `INCLUDE` for columns you frequently *return or filter on* but never *full-text search* -- ids, URLs, prices, timestamps, JSON payloads. An indexed numeric or temporal column serves range filters from the index; to return it or sort by it from the index as well, `INCLUDE` it too.
 
 <DocCallout type="tip">
@@ -29,6 +32,8 @@ Returning an `INCLUDE`d column is cheap at query time (it comes straight from th
 You can index an **expression** over one or more columns, not just a bare column. The query must use the same expression. For example, index `lower(s)` to get case-insensitive exact matching on a verbatim column:
 
 <SqlLogicTest id="sql/indexes/inverted/modeling/example_001" />
+
+A cast that changes the expression's type or its value makes another expression, which the query computes from the table: `lower(s)::BYTEA = 'a'::BYTEA` and `lower(s)::"char" = 'a'`, which compares the first byte, return the same rows as without the index, and `@@` on such a cast fails with `@@ requires an inverted-indexed column on one side`. A cast that only renames the type, such as to `name`, still uses the index. A numeric expression still uses the index through a cast that widens it without loss, such as `INTEGER` to `BIGINT`, and a [`->` extraction](./json.md#indexing-raw-json-text) through its casts to `DOUBLE` and `BOOLEAN`.
 
 To store an indexed expression's value in the index, list it a second time with `included()`, as in `(lower(s)) words, (lower(s)) included()`. A query from the index that returns, filters, groups or sorts on the same expression then reads the stored value instead of computing it, so the columns the expression reads don't have to be in the index, and [phrases without positions](./full-text-search.md#phrases-without-positions) work on it.
 
@@ -78,18 +83,18 @@ A `JSON[]` or `JSON[N]` key with a dictionary is indexed element by element too,
 The index only stores what you ask it to -- keep it lean:
 
 - **Feature flags** (`frequency`, `position`, `offset`, `norm`) each enlarge the index. Enable only what your queries need -- see [Text Analysis](./text-analysis.md#token-positions-and-feature-flags).
-- **`INCLUDE` codecs**: each `INCLUDE`d column can set a `compression` codec (`auto`, the default, or `uncompressed`, `rle`, `bitpacking`, `zstd`, `alp`, `alprd`, `roaring` or `dict_fsst`).
+- **`INCLUDE` codecs**: each `INCLUDE`d column can set a `compression` codec (`auto` by default); the codecs are listed in [Columnstore Storage & Compression](./columnstore.md#codecs).
 - **Vector columns**: the index kind (`ivf` or `hnsw`) decides how a search narrows -- an `ivf` index takes no sizing options (its number of clusters follows each segment's row count), `m` / `ef_construction` trade build time against query precision for an HNSW graph, and `quant` trades index size against recall (recoverable with `sdb_ann_rescore_width`) -- see [Vector Search](./vector-search.md).
 - **Partial indexes**: a `WHERE <predicate>` on `CREATE INDEX` keeps only matching rows in the index -- see [Partial indexes](../../statements/create_index/inverted.md#partial-indexes).
 - Prefer `INCLUDE` over post-hoc materialization for columns you routinely return.
 
 ## Limitations
 
-Some column types cannot be searchable keys, and a column or expression is listed once as a key; see the [Inverted Index limitations](./index.md#limitations). To search the fields of a `STRUCT` column, index each field as an expression, such as `(s['id']::INTEGER)`.
+Some column types cannot be searchable keys, and a column or expression takes at most one dictionary as a key; see the [Inverted Index limitations](./index.md#limitations). To search the fields of a `STRUCT` column, index each field as an expression, such as `(s['id']::INTEGER)`.
 
 ## See also
 
 - [Inverted Index](./index.md) · [Text Analysis](./text-analysis.md)
 - [`CREATE INDEX ... USING inverted`](../../statements/create_index/inverted.md) -- full syntax
-- [`VARIANT` type](../../data_types/variant.md) · [JSON overview](../../../data_import_and_export/json/overview.md)
+- [`VARIANT` type](../../data_types/variant.md) · [JSON type](../../../data_import_and_export/json/json_type.md)
 - [Indexing Views](./views.md) -- indexing expressions over external/view data

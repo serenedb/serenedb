@@ -1,5 +1,6 @@
 ---
 title: Google BigLake Iceberg
+description: "Connect SereneDB to a Google BigLake Iceberg REST catalog to read and write Iceberg tables: set up credentials, attach the catalog and fix common errors."
 split: page
 ---
 
@@ -59,6 +60,8 @@ The catalog's namespaces appear as schemas of the attached server:
 Writes go through the catalog's atomic commit protocol, so they are safe alongside other engines (Spark, BigQuery) using the same catalog:
 
 <SqlLogicTest id="cookbook/network_cloud_storage/biglake_iceberg/example_write" />
+
+To search such a table with full-text and vector queries, keep an inverted index over it and refresh it with `REINDEX`: see [Search over Iceberg](../search/iceberg-insert-to-searchable.md).
 
 ## Troubleshooting
 

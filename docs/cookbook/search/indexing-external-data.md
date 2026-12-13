@@ -1,5 +1,6 @@
 ---
 title: Indexing External Data
+description: "Add full-text search to Parquet, CSV or JSON files on S3 or local disk: create an inverted index over a view of the files and refresh it with REINDEX."
 sidebar_position: 32
 split: page
 ---
@@ -53,7 +54,7 @@ An external-data index holds a snapshot of the files. When they change, refresh 
 
 ## See also
 
-- [Working with Parquet](../file_formats/parquet_import.md)
+- [Working with Parquet](../../data/formats/parquet.md)
 - [CREATE INDEX](../../sql/statements/create_index/index.md)
 - [CREATE TEXT SEARCH DICTIONARY](../../sql/statements/create_text_search_dictionary/index.md)
 - [COPY](../../sql/statements/copy/index.md)

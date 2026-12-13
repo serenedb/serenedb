@@ -1,0 +1,5 @@
+query
+SELECT sdb_format_sql('select cast(a as tuple(x integer)), b::tuple(y varchar), c::struct(z integer)') AS formatted;
+----
+formatted
+SELECT CAST(a AS tuple(x integer)), b::tuple(y varchar), c::struct(z integer)

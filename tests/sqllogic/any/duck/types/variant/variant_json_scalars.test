@@ -1,0 +1,50 @@
+mode skip https://github.com/serenedb/serenedb/issues/3048
+show-column-names false
+
+# description: VARIANT to JSON writes scalars as to_json does, and duplicate object keys keep their last value
+
+statement ok
+set calendar = 'gregorian';
+
+statement ok
+set timezone = 'Europe/Berlin';
+
+query
+SELECT '1992-09-20 11:30:00.987654'::TIMESTAMPTZ::VARIANT::JSON, to_json('1992-09-20 11:30:00.987654'::TIMESTAMPTZ);
+----
+"1992-09-20 09:30:00.987654+00"	"1992-09-20 11:30:00.987654+02"
+
+query
+SELECT variant_extract_string({'t': '1992-09-20 11:30:00'::TIMESTAMPTZ}::VARIANT, 't');
+----
+1992-09-20 09:30:00+00
+
+query
+SELECT 1.50::DECIMAL(4,2)::VARIANT::JSON, to_json(1.50::DECIMAL(4,2));
+----
+1.50	1.5
+
+query
+SELECT {'d': 2.50::DECIMAL(9,3), 'l': [1.10::DECIMAL(4,2), 3::DECIMAL(5,0)]}::VARIANT::JSON;
+----
+{"d":2.500,"l":[1.10,3.00]}
+
+query
+SELECT variant_extract_string({'d': 1.50::DECIMAL(4,2)}::VARIANT, 'd');
+----
+1.50
+
+query
+SELECT '2020-01-02'::DATE::VARIANT::JSON, variant_extract_string({'d': '2020-01-02'::DATE}::VARIANT, 'd');
+----
+"2020-01-02"	2020-01-02
+
+query
+SELECT variant_extract_string('{"o":{"a":1,"b":2,"a":3}}'::JSON::VARIANT, 'o');
+----
+{"a":3,"b":2}
+
+query
+SELECT '{"o":{"a":1,"b":2,"a":3}}'::JSON::VARIANT::JSON;
+----
+{"o":{"a":3,"b":2}}

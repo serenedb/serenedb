@@ -20,28 +20,36 @@
 
 #pragma once
 
-#include <cstdint>
-#include <functional>
-#include <span>
+#include <absl/functional/function_ref.h>
 
+#include <cstdint>
+#include <iresearch/main/database.hpp>
+#include <memory>
+#include <span>
+#include <vector>
+
+#include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/index/column_info.hpp"
-#include "iresearch/index/index_meta.hpp"
 
 namespace irs {
 
-struct SubReader;
+class SegmentView;
 
-class ColReader;
+class SegmentReader;
 class ColWriter;
 
 struct MergeSource {
-  const SubReader* reader;
-  const ColReader* col_reader;
+  const SegmentView* reader;
+  const SegmentReader* col_reader;
   uint64_t alive_count;
 };
 
 bool MergeInto(std::span<const MergeSource> sources, ColWriter& output,
                const IndexFieldOptions* field_options,
-               const std::function<bool()>& progress = {});
+               absl::FunctionRef<bool()> progress);
+
+std::vector<std::unique_ptr<ColumnReader>> ConcatInMemory(
+  duckdb::DatabaseInstance& db, std::span<const MergeSource> sources,
+  const IndexFieldOptions* field_options);
 
 }  // namespace irs

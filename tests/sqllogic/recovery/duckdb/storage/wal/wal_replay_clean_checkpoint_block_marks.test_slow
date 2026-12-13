@@ -1,0 +1,49 @@
+mode skip https://github.com/serenedb/serenedb/issues/3092
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: WAL replay must not double reference block usage marks when the WAL is discarded because its checkpoint completed cleanly
+
+statement ok
+SET preserve_insertion_order = false;
+
+statement ok
+CREATE TABLE t (r BIGINT, s VARCHAR);
+
+# large insert - row groups are written to disk optimistically, the WAL only references their blocks
+statement ok
+INSERT INTO t SELECT r, repeat(md5(r::VARCHAR), 10) FROM range_st(200000) tt(r);
+
+# simulate a crash after the checkpoint header is written but before the WAL is truncated
+statement error Checkpoint aborted
+CHECKPOINT;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+# the crash simulation is done - the abort setting survives the restart, reset it
+# the checkpoint completed cleanly, so the WAL is discarded without being replayed -
+# the deserialize-only scan must not have leaked block usage marks for the ROW_GROUP_DATA blocks
+onlyif duckdb
+statement ok
+SET debug_verify_blocks=true;
+
+query
+SELECT count(*) FROM t;
+----
+200000
+
+statement ok
+DROP TABLE t;
+
+# with leaked marks the blocks are never freed (and this checkpoint fails block verification)
+statement ok
+CHECKPOINT;

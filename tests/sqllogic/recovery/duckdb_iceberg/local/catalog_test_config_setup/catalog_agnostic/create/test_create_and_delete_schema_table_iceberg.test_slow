@@ -1,0 +1,75 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: test integration with iceberg catalog read
+
+statement ok
+CALL enable_logging('HTTP');
+
+statement ok
+set logging_level='debug'
+
+statement ok
+drop table if exists my_datalake.new_schema_1_${__DATABASE__}.my_table;
+
+statement ok
+drop table if exists my_datalake.new_schema_1_${__DATABASE__}.table_2;
+
+statement ok
+drop schema if exists my_datalake.new_schema_1_${__DATABASE__};
+
+statement ok
+create schema my_datalake.new_schema_1_${__DATABASE__};
+
+statement ok
+create table my_datalake.new_schema_1_${__DATABASE__}.my_table as select range a from range(100);
+
+query rowsort res_1
+select * from my_datalake.new_schema_1_${__DATABASE__}.my_table;
+----
+
+query rowsort res_1
+select * from range(100);
+----
+
+query
+select name from (show all tables) where schema = 'new_schema_1';
+----
+my_table
+
+statement error
+drop schema my_datalake.new_schema_1_${__DATABASE__};
+----
+<REGEX>:.*[N|n]amespace.*is not empty.*
+
+
+statement ok
+drop table my_datalake.new_schema_1_${__DATABASE__}.my_table;
+
+statement error
+create or replace table my_datalake.new_schema_1_${__DATABASE__}.table_2 as select range a from range(300);
+----
+<REGEX>:.*CREATE OR REPLACE is not supported in Iceberg catalogs. Please use separate Drop and Create Statements.*
+
+
+statement error
+create or replace schema my_datalake.new_schema_1_${__DATABASE__};
+----
+<REGEX>:.*CREATE OR REPLACE is not supported in Iceberg catalogs. Please use separate Drop and Create Statements.*
+
+
+statement ok
+drop schema my_datalake.new_schema_1_${__DATABASE__};

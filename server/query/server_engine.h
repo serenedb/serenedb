@@ -20,7 +20,9 @@
 
 #pragma once
 
-#include <duckdb/main/database.hpp>
+#include <iresearch/main/database.hpp>
+#include <iresearch/utils/registry.hpp>
+#include <string_view>
 
 namespace duckdb {
 
@@ -35,13 +37,21 @@ namespace sdb::server::query {
 // duckdb::DuckDB ctor.
 void ConfigureServerDBConfig(duckdb::DBConfig& config);
 
-void RegisterEngineModules(duckdb::DatabaseInstance& db);
+void ConfigureShellDBConfig(duckdb::DBConfig& config);
 
 // Post-construct fill on a live DatabaseInstance: every connector
 // function/cast/optimiser registration, the SereneDBCreateIndexPlan
-// index-type loop, the SereneDBCopyFileSystem subsystem install, and the
-// pg::InitSystemFunctions / pg::InitSystemViews caches. Called from
-// serened main() right after DuckDBEngine::Initialize().
+// index-type loop, and the pg::InitSystemFunctions / pg::InitSystemViews
+// caches. Called from serened main() right after DuckDBEngine::Initialize().
 void RegisterServerExtensions(duckdb::DatabaseInstance& db);
 
+struct SqlFunctions {
+  static constexpr std::string_view kKind = "sql functions";
+
+  void (*register_functions)(duckdb::DatabaseInstance& db);
+};
+
 }  // namespace sdb::server::query
+
+#define SDB_SQL_FUNCTIONS \
+  const ::irs::Registry<::sdb::server::query::SqlFunctions>::Register

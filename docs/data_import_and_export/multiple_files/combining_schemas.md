@@ -1,5 +1,7 @@
 ---
-title: Combining Schemas
+title: "Combining Schemas: union by position or by name"
+sidebar_label: Combining Schemas
+description: "Read files with different columns as one table: by default columns match by position, and union_by_name matches them by name, with NULL for missing values."
 split: page
 ---
 

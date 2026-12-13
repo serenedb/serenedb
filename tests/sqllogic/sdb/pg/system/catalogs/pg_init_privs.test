@@ -24,14 +24,14 @@ query
 SELECT objoid::regclass::text AS relation, objsubid, privtype, initprivs
 FROM pg_init_privs
 WHERE classoid = 'pg_class'::regclass
-  AND objoid IN ('pg_class'::regclass, 'pg_authid'::regclass, 'pg_tables'::regclass, 'sdb_settings'::regclass)
+  AND objoid IN ('pg_class'::regclass, 'pg_authid'::regclass, 'pg_tables'::regclass, 'sdb_flags'::regclass)
 ORDER BY 1;
 ----
 relation	objsubid	privtype	initprivs
 pg_authid	0	i	{postgres=arwdDxtm/postgres}
 pg_class	0	i	{postgres=arwdDxtm/postgres,=r/postgres}
 pg_tables	0	i	{postgres=arwdDxtm/postgres,=r/postgres}
-sdb_settings	0	i	{postgres=arwdDxtm/postgres,=r/postgres}
+sdb_flags	0	i	{postgres=arwdDxtm/postgres}
 
 
 query
@@ -41,7 +41,7 @@ ORDER BY 1;
 ----
 schema	privtype	initprivs
 pg_catalog	i	{postgres=UC/postgres,=U/postgres}
-public	i	{postgres=UC/postgres,=U/postgres}
+public	i	{pg_database_owner=UC/pg_database_owner,=U/pg_database_owner}
 
 
 query
@@ -92,7 +92,7 @@ query
 SELECT initprivs FROM pg_init_privs WHERE objoid = 'public'::regnamespace;
 ----
 initprivs
-{postgres=UC/postgres,=U/postgres}
+{pg_database_owner=UC/pg_database_owner,=U/pg_database_owner}
 
 
 statement ok

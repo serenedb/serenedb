@@ -1,0 +1,19 @@
+# description: RETURN of a string literal in a LANGUAGE sql function returns the literal; only AS takes a body text
+
+statement ok
+CREATE FUNCTION greeting() RETURNS VARCHAR LANGUAGE sql RETURN 'hello';
+
+query
+SELECT greeting();
+----
+greeting
+hello
+
+statement ok
+CREATE FUNCTION answer() RETURNS INTEGER LANGUAGE sql AS 'SELECT 42';
+
+query
+SELECT answer();
+----
+answer
+42

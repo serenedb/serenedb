@@ -1,5 +1,6 @@
 ---
 title: AI Functions
+description: "Call an LLM from SQL to classify or extract text and to create embeddings for vector search. Use OpenAI, Ollama or another OpenAI-compatible provider."
 split: headings
 ---
 
@@ -55,7 +56,7 @@ The runnable examples on this page use a local Ollama server with the `all-minil
 | `model` | Model name. Defaults to `jev-latest`, which Kev also answers to. |
 | `path` | Path of the System One endpoint, if it differs from `/v1/systemone`, for example behind a gateway. |
 
-A `base_url` that starts with `http://` sends the text and the API key unencrypted. The functions therefore refuse a secret whose `base_url` uses `http://` for a host other than `localhost`, `127.0.0.0/8` or `::1`. To use such an endpoint, for example a model server on your private network, run `SET sdb_ai_allow_insecure_endpoint = true`.
+A `base_url` that starts with `http://` sends the text and the API key unencrypted. The functions therefore refuse a secret whose `base_url` uses `http://` for a host other than `localhost`, `127.0.0.0/8` or `::1`. To use such an endpoint, for example a model server on your private network, a superuser runs `SET GLOBAL sdb_ai_allow_insecure_endpoint = true` (or `SET` for a single session).
 
 ### Endpoint URLs {#endpoint-urls}
 
@@ -117,6 +118,8 @@ Each call names its secret with `secret_name`. When it doesn't, the function use
 | `sdb_ai_system_one_default_secret` | `ai_system_one` |
 
 <SqlLogicTest id="sql/functions/ai_ollama/default_secret" hideResult />
+
+A role that is not a superuser can use only the secret that the setting names: it leaves out `secret_name` or names that secret, and another secret fails with `permission denied for secret`. Only a superuser can change these settings, and a value that `ALTER ROLE ... SET` gives such a role is skipped at its login with a warning. A superuser sets the default for every role with `SET GLOBAL`, which a restart [resets](../../reference/settings.md#change-a-setting): create the secret with `CREATE PERSISTENT SECRET` and set the default again after each start.
 
 ## Common parameters {#parameters}
 
@@ -194,6 +197,8 @@ When the second argument is a JSON object, each key names a field and each value
 `ai_rerank(query, document)` rates how relevant `document` is to the search `query` and returns a `DOUBLE` between 0, not relevant, and 1, answers the query exactly. `query` must be a constant. Use it to reorder the top candidates of a cheaper search, such as [vector search](../indexes/inverted/vector-search.md):
 
 <SqlLogicTest id="sql/functions/ai_ollama/rerank" />
+
+[Reranking](../../cookbook/search/reranking.md) shows how to rerank BM25 and hybrid search results, pass the query text from an application and choose a model.
 
 ## `ai_translate` {#ai_translate}
 
@@ -323,7 +328,7 @@ A stored generated column calls `ai_system_one` when a row is inserted, and agai
 
 <SqlLogicTest id="sql/functions/ai_kev/generated_column" />
 
-`ALTER TABLE ... ADD COLUMN` can't add a generated column yet. To add an answer to a table that already has rows, add a plain column and fill it in place with `UPDATE`. The conditions in `WHERE` are checked first, so only the matching rows are sent:
+`ALTER TABLE ... ADD COLUMN` can't add a generated column. To add an answer to a table that already has rows, add a plain column and fill it in place with `UPDATE`. The conditions in `WHERE` are checked first, so only the matching rows are sent:
 
 <SqlLogicTest id="sql/functions/ai_kev/update_in_place" />
 
@@ -342,7 +347,7 @@ These settings apply to every AI function:
 | `sdb_ai_max_output_tokens_per_query` | `0` | Maximum output tokens a query may consume, as reported by the provider. The check happens before each request, so requests already in flight can go over it. 0 = unlimited. |
 | `sdb_ai_throw_on_quota_exceeded` | `true` | When `false`, rows after a quota is exhausted return `NULL` instead of failing the query. |
 | `sdb_ai_embedding_max_batch_size` | `100` | Maximum texts per embeddings request. |
-| `sdb_ai_allow_insecure_endpoint` | `false` | Allow `http://` endpoints on hosts other than localhost. See [Providers](#providers). |
+| `sdb_ai_allow_insecure_endpoint` | `false` | Allow `http://` endpoints on hosts other than localhost. Only a superuser can change it. See [Providers](#providers). |
 
 There is no input-token quota: the number of input tokens is only known to the provider.
 
@@ -354,7 +359,7 @@ An AI function spends almost all of its time waiting for the provider, so each c
 
 - The thread that evaluates the call sends requests itself, and async tasks send the rest. The thread waits without using the CPU, but it stays busy until the chunk's last answer arrives.
 - A query has at most `sdb_ai_max_concurrent_requests` requests in flight, across all of its AI calls and threads. Besides the threads that evaluate the calls, it sends them from at most `async_threads` tasks, by default four times the number of CPU cores, at most 256. With `async_threads = 0`, only the evaluating threads send requests.
-- Rows of a chunk that have the same text share one request. `ai_embed` and `ai_similarity` send up to `sdb_ai_embedding_max_batch_size` texts per request, and `ai_system_one` up to `batch_size` rows.
+- Except for `ai_generate`, rows of a chunk that have the same text share one request: 100 rows with one text sent 100 requests from `ai_generate` and one from `ai_classify`. `ai_embed` and `ai_similarity` send up to `sdb_ai_embedding_max_batch_size` texts per request, and `ai_system_one` up to `batch_size` rows.
 - In a `WHERE` clause, conditions joined by `AND` are checked one after the other, so rows that one condition rejects are never sent to the next. Comparisons that are pushed into a table scan, such as a column compared with a constant, are checked before the AI calls; other conditions can be checked after them.
 - In a query without `ORDER BY`, a constant `LIMIT` below 8192 is applied before the AI calls in the `SELECT` list, so `SELECT ai_generate(...) FROM t LIMIT 10` sends 10 requests. With `ORDER BY ... LIMIT`, the AI calls in the `SELECT` list run for every row before the sort; to call them only for the rows that remain, sort and limit in a subquery: `SELECT ai_generate(body) FROM (SELECT body FROM t ORDER BY id LIMIT 10) s`.
 - Calls inside `CASE`, `COALESCE`, `AND`, `OR` and `TRY` run only for the rows that reach them.

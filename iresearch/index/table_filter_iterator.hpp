@@ -21,14 +21,14 @@
 #pragma once
 
 #include <array>
-#include <duckdb/common/types/data_chunk.hpp>
-#include <duckdb/common/types/selection_vector.hpp>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/common/types/vector_cache.hpp>
-#include <duckdb/execution/adaptive_filter.hpp>
-#include <duckdb/planner/filter/expression_filter.hpp>
-#include <duckdb/planner/table_filter.hpp>
-#include <duckdb/planner/table_filter_state.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/common/types/selection_vector.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/types/vector_cache.hpp>
+#include <iresearch/execution/adaptive_filter.hpp>
+#include <iresearch/planner/filter/expression_filter.hpp>
+#include <iresearch/planner/table_filter.hpp>
+#include <iresearch/planner/table_filter_state.hpp>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -36,11 +36,12 @@
 #include <type_traits>
 #include <vector>
 
-#include "iresearch/formats/column/col_reader.hpp"
 #include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/index/column_extract.hpp"
 #include "iresearch/index/iterators.hpp"
+#include "iresearch/index/segment_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/lazy_bitset.hpp"
 #include "iresearch/search/detail/table_filter.hpp"
 #include "iresearch/search/filters/filter.hpp"
@@ -56,11 +57,16 @@ namespace irs {
 
 class ColFilterLeaf {
  public:
-  ColFilterLeaf(const Filter& filter, const SubReader& segment);
+  ColFilterLeaf(const Filter& filter, const SegmentView& segment) noexcept
+    : _filter{&filter}, _segment{&segment} {}
 
   bool Contains(doc_id_t doc);
 
  private:
+  void Prepare();
+
+  const Filter* _filter;
+  const SegmentView* _segment;
   QueryBuilder::ptr _query;
   std::unique_ptr<detail::LazyBitset> _set;
 };
@@ -76,12 +82,7 @@ struct ColFilterSpec {
   // a dynamic filter's bound tightens while the scan runs -- its zonemap
   // verdict is re-evaluated per window instead of cached.
   bool is_dynamic = false;
-  // Root non-selectivity optional filter (e.g. the TOP_N dynamic filter):
-  // advisory, so classification keeps it active on ALWAYS_TRUE (a dynamic
-  // bound may tighten) and never swaps it for IS NOT NULL (it must not drop
-  // null order keys). Evaluation is a no-op pass-through; the win is the
-  // codec filters' group-granular consult of the live bound.
-  bool zonemap_only = false;
+  bool optional = false;
   // Bare IS [NOT] NULL: evaluated on the validity child alone where the block
   // codec keeps validity separate (see ColumnReader::GatherFilter).
   irs::NullCheckKind null_check = irs::NullCheckKind::None;
@@ -95,7 +96,7 @@ struct ColFilterSpec {
   const duckdb::LogicalType* extract_type = nullptr;
   std::span<const irs::field_id> row_fields;
   std::span<const duckdb::LogicalType> row_types;
-  std::span<ColFilterLeaf> row_leaves;
+  std::span<const std::shared_ptr<const Filter>> row_leaves;
   const duckdb::BaseStatistics* stats = nullptr;
 };
 
@@ -110,14 +111,14 @@ class ColFilterStateCache {
  public:
   duckdb::TableFilterState& State(duckdb::ClientContext& context,
                                   const duckdb::TableFilter& filter);
+  bool AdmitsNull(duckdb::ClientContext& context,
+                  const duckdb::TableFilter& filter,
+                  const duckdb::LogicalType& type);
   irs::ColumnReader::VectorScratch& Scratch(const duckdb::TableFilter& filter,
                                             const duckdb::LogicalType& type);
   duckdb::DataChunk& Chunk(duckdb::ClientContext& context,
                            const duckdb::TableFilter& filter,
                            std::span<const duckdb::LogicalType> types);
-  std::span<ColFilterLeaf> Leaves(
-    const duckdb::TableFilter& filter, const SubReader& segment,
-    std::span<const std::shared_ptr<const Filter>> leaves);
 
  private:
   struct Entry {
@@ -125,7 +126,7 @@ class ColFilterStateCache {
     duckdb::unique_ptr<duckdb::TableFilterState> state;
     std::unique_ptr<irs::ColumnReader::VectorScratch> scratch;
     std::unique_ptr<duckdb::DataChunk> chunk;
-    std::vector<ColFilterLeaf> leaves;
+    std::optional<bool> admits_null;
   };
 
   Entry& Find(const duckdb::TableFilter& filter);
@@ -206,7 +207,7 @@ class ColFilterChain {
   // resolves absent columns (all NULL there) before anything reaches a chain;
   // a multi-column spec reads a column the segment lacks as NULL. Filter
   // states and scratches come from the worker's `states` cache.
-  void Bind(const irs::ColReader& col_reader, irs::ReadContext& ctx,
+  void Bind(const irs::SegmentView& segment, irs::ReadContext& ctx,
             std::span<const ColFilterSpec> specs,
             duckdb::ClientContext& context, ColFilterStateCache& states);
   // Attaches a projected output slot to the filter bound on `field`; false
@@ -294,8 +295,8 @@ class ColFilterChain {
   // anchor + sel[w]. In-place friendly: the write cursor never passes the
   // read cursor.
   static void CompactByOffsets(const duckdb::SelectionVector& sel,
-                               duckdb::idx_t survivors, uint64_t anchor,
-                               const irs::doc_id_t* docs_in,
+                               duckdb::idx_t count, duckdb::idx_t survivors,
+                               uint64_t anchor, const irs::doc_id_t* docs_in,
                                const irs::score_t* scores_in,
                                irs::doc_id_t* docs_out,
                                irs::score_t* scores_out);
@@ -303,7 +304,7 @@ class ColFilterChain {
  private:
   duckdb::ClientContext* _context = nullptr;
   ColFilterStateCache* _states = nullptr;
-  const irs::ColReader* _col_reader = nullptr;
+  const irs::SegmentReader* _col_reader = nullptr;
   // The one walk behind `FilterMask` and `CountMask`: `Keep` writes the
   // survivors to `out`, otherwise the words are left zeroed.
   template<bool Keep>
@@ -311,12 +312,6 @@ class ColFilterChain {
     irs::doc_id_t base,
     std::conditional_t<Keep, const uint64_t*, uint64_t*> mask,
     duckdb::idx_t words, utils::Need<Keep, uint64_t*> out);
-
-  struct DenseRange {
-    duckdb::PhysicalType type = duckdb::PhysicalType::INVALID;
-    int64_t lo = std::numeric_limits<int64_t>::min();
-    int64_t hi = std::numeric_limits<int64_t>::max();
-  };
 
   template<bool Keep>
   duckdb::idx_t DenseMask(
@@ -330,7 +325,7 @@ class ColFilterChain {
     std::vector<const irs::ColumnReader*> readers;
     std::vector<irs::ColumnReader::ScanState> scans;
     std::vector<std::unique_ptr<irs::ColumnReader::PointReader>> points;
-    std::span<ColFilterLeaf> leaves;
+    std::vector<ColFilterLeaf> leaves;
   };
 
   duckdb::idx_t EvaluateRow(Row& row, duckdb::idx_t count, const auto& doc_of);
@@ -342,7 +337,7 @@ class ColFilterChain {
 
   std::vector<Col> _cols;
   std::vector<Row> _rows;
-  std::optional<DenseRange> _dense;
+  duckdb::ExpressionFilterExecutor* _dense = nullptr;
   detail::PointRead _point_reads = detail::PointRead::None;
   duckdb::SelectionVector _row_sel{STANDARD_VECTOR_SIZE};
   // FilterDocs' block-run selection. FilterSelection repoints `_sel` to a

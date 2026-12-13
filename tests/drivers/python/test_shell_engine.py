@@ -18,25 +18,25 @@ from pathlib import Path
 import pytest
 
 
-SERENED_BIN = os.environ.get(
-    "SDB_DRV_SERENED_BIN",
-    str(Path(__file__).resolve().parents[3] / "build" / "bin" / "serened"),
+SERENEDB_BIN = os.environ.get(
+    "SDB_DRV_SERENEDB_BIN",
+    str(Path(__file__).resolve().parents[3] / "build" / "bin" / "serenedb"),
 )
 
 
 def _have_binary() -> bool:
-    return Path(SERENED_BIN).is_file() and os.access(SERENED_BIN, os.X_OK)
+    return Path(SERENEDB_BIN).is_file() and os.access(SERENEDB_BIN, os.X_OK)
 
 
 pytestmark = pytest.mark.skipif(
     not _have_binary(),
-    reason=f"serened binary not found or not executable: {SERENED_BIN}",
+    reason=f"serenedb binary not found or not executable: {SERENEDB_BIN}",
 )
 
 
 def _shell(script: str, *, timeout: float = 30.0) -> subprocess.CompletedProcess:
     return subprocess.run(
-        [SERENED_BIN, "shell", "-no-agent", ":memory:", "--csv"],
+        [SERENEDB_BIN, "shell", "-no-agent", ":memory:", "--csv"],
         input=script,
         capture_output=True,
         text=True,
@@ -61,7 +61,7 @@ def _interactive(
     master, slave = pty.openpty()
     fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, 200, 0, 0))
     process = subprocess.Popen(
-        [SERENED_BIN, "shell", "-dark-mode", ":memory:"],
+        [SERENEDB_BIN, "shell", "-dark-mode", ":memory:"],
         stdin=slave,
         stdout=slave,
         stderr=slave,
@@ -109,6 +109,15 @@ def test_copy_to_csv_writes_no_header_unless_asked(tmp_path: Path) -> None:
     assert header.read_text().splitlines() == ["a", "1"]
 
 
+def test_one_thread_reads_parquet(tmp_path: Path) -> None:
+    path = tmp_path / "rows.parquet"
+    assert _rows(
+        f"COPY (SELECT i FROM range(10000) t(i)) TO '{path}' (FORMAT parquet, ROW_GROUP_SIZE 2048);\n"
+        "SET GLOBAL threads = 1;\n"
+        f"SELECT count(*) AS n, sum(i) AS s FROM read_parquet('{path}');\n"
+    ) == [["n", "s"], ["10000", "49995000"]]
+
+
 def test_show_prints_a_setting() -> None:
     assert _rows("SHOW integer_division;")[1:] == [["on"]]
 
@@ -126,7 +135,14 @@ def test_explain_in_a_terminal_prints_the_plan_and_one_analyze_hint() -> None:
         ".web to open it in a browser") == 1, output
 
 
-@pytest.mark.parametrize("shape", ["pg", "duckdb_native"])
+def test_the_prompt_names_the_schema_the_search_path_resolves_to() -> None:
+    output = _interactive(["CREATE SCHEMA s;", "SET search_path = s;", "SELECT 1;"])
+    assert "postgres.public" in output, output
+    assert "postgres.s" in output, output
+    assert "$user" not in output, output
+
+
+@pytest.mark.parametrize("shape", ["server", "cli"])
 def test_explain_analyze_for_a_browser_prints_no_hint(tmp_path: Path, shape: str) -> None:
     opener = tmp_path / "bin" / "xdg-open"
     opener.parent.mkdir()
@@ -152,7 +168,7 @@ def test_explain_analyze_into_a_file_writes_no_hint(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("highlight", ["on", "off"])
-@pytest.mark.parametrize("shape", ["pg", "duckdb_native"])
+@pytest.mark.parametrize("shape", ["server", "cli"])
 def test_only_a_plan_taller_than_the_terminal_goes_through_the_pager(
     shape: str, highlight: str
 ) -> None:
@@ -171,18 +187,16 @@ def test_a_view_keeps_its_table() -> None:
         "CREATE TABLE t (i INTEGER);\n"
         "CREATE VIEW v AS SELECT i FROM t;\n"
         "DROP TABLE t;\n"
-        "SELECT count(*) AS views FROM duckdb_views() WHERE view_name = 'v';\n"
+        "SELECT count(*) AS views FROM sdb_views() WHERE view_name = 'v';\n"
     )
     assert "depend" in result.stderr, result.stderr
     assert list(csv.reader(io.StringIO(result.stdout))) == [["views"], ["1"]]
 
 
-def test_extensions_are_never_loaded_on_demand() -> None:
+def test_iceberg_reads_current_metadata() -> None:
     assert _rows(
-        "SELECT current_setting('autoinstall_known_extensions') AS install,"
-        " current_setting('autoload_known_extensions') AS load,"
-        " current_setting('iceberg_use_metadata_log') AS metadata_log;"
-    ) == [["install", "load", "metadata_log"], ["off", "off", "off"]]
+        "SELECT current_setting('iceberg_use_metadata_log') AS metadata_log;"
+    ) == [["metadata_log"], ["off"]]
 
 
 def test_serenedb_functions_and_types() -> None:
@@ -245,7 +259,10 @@ def test_ai_functions_call_the_provider() -> None:
     assert rows[-2:] == [["answer"], ["done"]]
 
 
-def test_a_database_opened_after_a_failed_open_is_serenedb_too(tmp_path: Path) -> None:
-    result = _shell(f".open {tmp_path / 'missing' / 'x.db'}\nSELECT 7 / 2 AS q;\n")
-    assert "Cannot open file" in result.stderr, result.stderr
-    assert list(csv.reader(io.StringIO(result.stdout)))[-2:] == [["q"], ["3"]]
+def test_a_database_named_like_a_schema_leaves_the_schema_reachable() -> None:
+    assert _rows(
+        "CREATE DATABASE pg_catalog; CREATE DATABASE information_schema; CREATE DATABASE public;\n"
+        "CREATE TABLE public.t (a INT);\n"
+        "SELECT (SELECT count(*) FROM pg_catalog.pg_class WHERE relname = 't') AS cat,"
+        " (SELECT count(*) FROM information_schema.tables WHERE table_name = 't') AS inf,"
+        " (SELECT count(*) FROM public.t) AS own;\n") == [["cat", "inf", "own"], ["1", "1", "0"]]

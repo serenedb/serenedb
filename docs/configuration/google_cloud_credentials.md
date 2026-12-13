@@ -1,5 +1,6 @@
 ---
 title: Google Cloud Credentials
+description: "Set up Google Cloud credentials in SereneDB for Cloud Storage and BigLake Iceberg catalogs. Choose between service accounts, ADC and HMAC keys."
 split: headings
 ---
 

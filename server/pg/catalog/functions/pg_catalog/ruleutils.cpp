@@ -21,30 +21,30 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
-#include <absl/strings/str_split.h>
 
 #include <algorithm>
-#include <duckdb/catalog/catalog_entry/index_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/macro_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/trigger_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/view_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_transaction.hpp>
-#include <duckdb/common/types/data_chunk.hpp>
-#include <duckdb/common/vector_operations/binary_executor.hpp>
-#include <duckdb/common/vector_operations/unary_executor.hpp>
-#include <duckdb/common/vector_operations/variadic_executor.hpp>
-#include <duckdb/function/scalar_function.hpp>
-#include <duckdb/main/extension/extension_loader.hpp>
-#include <duckdb/parser/constraints/check_constraint.hpp>
-#include <duckdb/parser/constraints/foreign_key_constraint.hpp>
-#include <duckdb/parser/constraints/not_null_constraint.hpp>
-#include <duckdb/parser/constraints/unique_constraint.hpp>
-#include <duckdb/parser/expression/columnref_expression.hpp>
-#include <duckdb/parser/expression/function_expression.hpp>
-#include <duckdb/parser/keyword_helper.hpp>
-#include <duckdb/parser/query_node/select_node.hpp>
-#include <duckdb/parser/query_node/set_operation_node.hpp>
+#include <iresearch/catalog/catalog_entry/index_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/macro_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/trigger_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/view_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_transaction.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/common/vector_operations/binary_executor.hpp>
+#include <iresearch/common/vector_operations/unary_executor.hpp>
+#include <iresearch/common/vector_operations/variadic_executor.hpp>
+#include <iresearch/function/scalar_function.hpp>
+#include <iresearch/main/extension/extension_loader.hpp>
+#include <iresearch/main/settings.hpp>
+#include <iresearch/parser/constraints/check_constraint.hpp>
+#include <iresearch/parser/constraints/foreign_key_constraint.hpp>
+#include <iresearch/parser/constraints/not_null_constraint.hpp>
+#include <iresearch/parser/constraints/unique_constraint.hpp>
+#include <iresearch/parser/expression/columnref_expression.hpp>
+#include <iresearch/parser/expression/function_expression.hpp>
+#include <iresearch/parser/keyword_helper.hpp>
+#include <iresearch/parser/query_node/select_node.hpp>
+#include <iresearch/parser/query_node/set_operation_node.hpp>
 #include <iresearch/utils/static_strings.hpp>
 #include <optional>
 #include <span>
@@ -55,7 +55,6 @@
 
 #include "catalog/entry/inverted_index.h"
 #include "connector/common.h"
-#include "connector/inverted_store_index.h"
 #include "pg/catalog/engine/builtin_functions.h"
 #include "pg/catalog/engine/registry.h"
 #include "pg/catalog/functions/functions.h"
@@ -92,7 +91,7 @@ std::string RelationName(const Session& session,
                          const duckdb::CatalogEntry& relation, bool qualified) {
   if (relation.ParentCatalog().IsTemporaryCatalog()) {
     const auto& name = relation.name.GetIdentifierName();
-    return qualified ? QualifiedOutName(kTemporarySchema, name)
+    return qualified ? QualifiedOutName(irs::StaticStrings::kPgTempSchema, name)
                      : QuoteIdentifier(name);
   }
   const auto [schema, name] = NameOf(*session.transaction, relation);
@@ -121,7 +120,7 @@ std::string OptionValue(std::string_view value) {
   if (!RequiresQuotes(value)) {
     return std::string{value};
   }
-  return duckdb::KeywordHelper::WriteQuoted(value, '\'');
+  return duckdb::SQLString::ToString(value);
 }
 
 std::string Options(
@@ -213,7 +212,12 @@ Definition ViewDefinition(const Session& session, int64_t oid) {
   return absl::StrCat(ViewQuery(session, *view), ";");
 }
 
-Definition RuleDefinition(const Session& session, int64_t oid, bool pretty) {
+Definition RuleDefinition(const Session& session, int64_t rule_oid,
+                          bool pretty) {
+  const auto oid = RuleRelation(session, static_cast<uint64_t>(rule_oid));
+  if (oid == kInvalidOid) {
+    return std::nullopt;
+  }
   std::string relation;
   std::string query;
   if (const auto* system = FindSystemView(oid)) {
@@ -265,7 +269,8 @@ Definition ConstraintDefinition(const Session& session, int64_t oid) {
     case duckdb::ConstraintType::CHECK:
       return absl::StrCat(
         "CHECK (",
-        ExpressionText(*constraint.Cast<duckdb::CheckConstraint>().expression),
+        ExpressionText(table,
+                       *constraint.Cast<duckdb::CheckConstraint>().expression),
         ")");
     case duckdb::ConstraintType::NOT_NULL:
       return absl::StrCat(
@@ -287,6 +292,7 @@ Definition ConstraintDefinition(const Session& session, int64_t oid) {
 struct IndexElement {
   std::string attribute;
   std::string definition;
+  bool in_include_clause = false;
 };
 
 struct IndexShape {
@@ -300,13 +306,16 @@ struct IndexShape {
   std::string where;
 };
 
-std::string IndexAttribute(const duckdb::ParsedExpression& expression) {
+std::string IndexAttribute(const duckdb::CatalogEntry& relation,
+                           const duckdb::ParsedExpression& expression) {
   if (expression.GetExpressionClass() == duckdb::ExpressionClass::COLUMN_REF) {
-    return QuoteIdentifier(expression.Cast<duckdb::ColumnRefExpression>()
-                             .GetColumnName()
-                             .GetIdentifierName());
+    const auto& reference = expression.Cast<duckdb::ColumnRefExpression>();
+    const auto& names = reference.ColumnNames();
+    if (catalog::ColumnPart(relation, reference) + 1 == names.size()) {
+      return QuoteIdentifier(names.back().GetIdentifierName());
+    }
   }
-  auto text = ExpressionText(expression);
+  auto text = ExpressionText(relation, expression);
   const bool function_like =
     expression.GetExpressionType() ==
       duckdb::ExpressionType::OPERATOR_COALESCE ||
@@ -316,13 +325,6 @@ std::string IndexAttribute(const duckdb::ParsedExpression& expression) {
     return text;
   }
   return absl::StrCat("(", text, ")");
-}
-
-std::string OpclassName(std::string_view opclass) {
-  return absl::StrJoin(absl::StrSplit(opclass, '.'), ".",
-                       [](std::string* out, std::string_view part) {
-                         out->append(QuoteIdentifier(part));
-                       });
 }
 
 IndexShape ShapeOf(const Session& session,
@@ -336,11 +338,12 @@ IndexShape ShapeOf(const Session& session,
                        ? index.catalog.GetCatalogTransaction(*session.context)
                        : *session.transaction)
         .get(),
-    .method = connector::IsInvertedIndex(index)
-                ? std::string_view{catalog::kInvertedIndexTypeName}
-                : std::string_view{"secondary"},
+    .method = catalog::kInvertedIndexTypeName,
     .options = Options(index.options),
   };
+  if (!shape.relation) {
+    return shape;
+  }
   for (duckdb::idx_t i = 0; i < index.parsed_expressions.size(); ++i) {
     const std::string_view opclass =
       i < index.column_opclasses.size()
@@ -350,21 +353,25 @@ IndexShape ShapeOf(const Session& session,
       i < index.column_opclass_options.size() && index.column_opclass_options[i]
         ? &*index.column_opclass_options[i]
         : nullptr;
-    const bool has_options = options && !options->empty();
-    const bool included = opclass == catalog::kIncludedKind;
-    IndexElement element;
-    element.attribute = IndexAttribute(*index.parsed_expressions[i]);
+    const auto& expression = *index.parsed_expressions[i];
+    const bool included = catalog::IsIncluded(index, i);
+    IndexElement element{
+      .attribute = IndexAttribute(*shape.relation, expression),
+      .in_include_clause = included && expression.GetExpressionClass() ==
+                                         duckdb::ExpressionClass::COLUMN_REF,
+    };
+    const bool implied = element.in_include_clause && options->empty();
     element.definition = element.attribute;
-    if (!opclass.empty() && (!included || has_options)) {
-      absl::StrAppend(&element.definition, " ", OpclassName(opclass));
+    if (!opclass.empty() && !implied) {
+      absl::StrAppend(&element.definition, " ", opclass);
     }
-    if (has_options) {
+    if (options && !implied) {
       absl::StrAppend(&element.definition, " (", Options(*options), ")");
     }
     (included ? shape.includes : shape.keys).emplace_back(std::move(element));
   }
   if (index.where_clause) {
-    shape.where = ExpressionText(*index.where_clause);
+    shape.where = ExpressionText(*shape.relation, *index.where_clause);
   }
   return shape;
 }
@@ -375,7 +382,7 @@ IndexShape ShapeOf(const duckdb::TableCatalogEntry& table,
     .name = key.constraint_name,
     .unique = true,
     .relation = &table,
-    .method = "secondary",
+    .method = catalog::kInvertedIndexTypeName,
   };
   for (auto& column : KeyColumns(table, key)) {
     shape.keys.emplace_back(
@@ -411,20 +418,25 @@ Definition IndexDefinition(const Session& session, int64_t oid, int64_t column,
     }
     return std::string{};
   }
-  const auto definitions = [](const std::vector<IndexElement>& elements) {
-    return absl::StrJoin(elements, ", ",
-                         [](std::string* out, const IndexElement& element) {
-                           out->append(element.definition);
-                         });
-  };
+  std::vector<std::string_view> listed;
+  std::vector<std::string_view> include_clause;
+  listed.reserve(shape->keys.size() + shape->includes.size());
+  include_clause.reserve(shape->includes.size());
+  for (const auto& element : shape->keys) {
+    listed.emplace_back(element.definition);
+  }
+  for (const auto& element : shape->includes) {
+    (element.in_include_clause ? include_clause : listed)
+      .emplace_back(element.definition);
+  }
   auto definition =
     absl::StrCat("CREATE ", shape->unique ? "UNIQUE " : "", "INDEX ",
                  QuoteIdentifier(shape->name), " ON ",
                  RelationName(session, *shape->relation, !pretty), " USING ",
-                 shape->method, " (", definitions(shape->keys), ")");
-  if (!shape->includes.empty()) {
-    absl::StrAppend(&definition, " INCLUDE (", definitions(shape->includes),
-                    ")");
+                 shape->method, " (", absl::StrJoin(listed, ", "), ")");
+  if (!include_clause.empty()) {
+    absl::StrAppend(&definition, " INCLUDE (",
+                    absl::StrJoin(include_clause, ", "), ")");
   }
   if (!shape->options.empty()) {
     absl::StrAppend(&definition, " WITH (", shape->options, ")");
@@ -442,8 +454,7 @@ Definition TriggerDefinition(const Session& session, int64_t oid, bool pretty) {
     return std::nullopt;
   }
   const auto& trigger = *found;
-  const auto& table =
-    SiblingTable(*session.transaction, trigger, trigger.base_table->Table());
+  const auto& table = TriggerTable(*session.transaction, trigger);
   auto definition = absl::StrCat(
     "CREATE TRIGGER ", QuoteIdentifier(trigger.name.GetIdentifierName()));
   switch (trigger.timing) {
@@ -580,11 +591,12 @@ Definition FunctionResult(const Session& session,
 }
 
 Definition FunctionDefinition(const Session& session, int64_t oid) {
-  const auto* entry = FindMacro(session, static_cast<uint64_t>(oid));
-  if (!entry) {
+  const auto found = FindMacro(session, static_cast<uint64_t>(oid));
+  if (!found.entry) {
     return std::nullopt;
   }
-  const auto& macro = *entry->macros.front();
+  const auto* entry = found.entry;
+  const auto& macro = *found.macro;
   const bool typed =
     absl::c_none_of(macro.types, [](const duckdb::LogicalType& type) {
       return type.id() == duckdb::LogicalTypeId::UNKNOWN;
@@ -613,10 +625,16 @@ Definition FunctionDefinition(const Session& session, int64_t oid) {
     case duckdb::FunctionStability::VOLATILE:
       break;
   }
-  const auto options = absl::StrCat(volatility, macro.strict ? " STRICT" : "");
+  const auto options =
+    absl::StrCat(volatility, macro.strict ? " STRICT" : "",
+                 macro.security_definer ? " SECURITY DEFINER" : "");
   absl::StrAppend(&definition, " LANGUAGE sql\n", options,
-                  options.empty() ? "" : "\n", "AS ", tag, MacroBody(macro),
-                  tag, "\n");
+                  options.empty() ? "" : "\n");
+  for (const auto& entry : macro.config) {
+    absl::StrAppend(&definition, " SET ", duckdb::Settings::ConfigToSQL(entry),
+                    "\n");
+  }
+  absl::StrAppend(&definition, "AS ", tag, MacroBody(macro), tag, "\n");
   return definition;
 }
 
@@ -653,9 +671,9 @@ duckdb::scalar_function_t FunctionInfo(MacroRenderer macro_renderer,
     duckdb::UnaryExecutor::Execute<int64_t, duckdb::string_t>(
       args.data[0], result, args.size(), [&](int64_t oid) {
         Definition definition;
-        if (const auto* macro =
-              FindMacro(session, static_cast<uint64_t>(oid))) {
-          definition = macro_renderer(session, *macro->macros.front());
+        if (const auto found = FindMacro(session, static_cast<uint64_t>(oid));
+            found.entry) {
+          definition = macro_renderer(session, *found.macro);
         } else if (oid > 0) {
           if (!builtins) {
             builtins = GetBuiltinFunctions(state.GetContext());
@@ -672,11 +690,11 @@ duckdb::scalar_function_t FunctionInfo(MacroRenderer macro_renderer,
 
 Definition FunctionArgDefault(const Session& session, int64_t oid,
                               int64_t argument) {
-  const auto* entry = FindMacro(session, static_cast<uint64_t>(oid));
-  if (!entry || argument < 1) {
+  const auto found = FindMacro(session, static_cast<uint64_t>(oid));
+  if (!found.entry || argument < 1) {
     return std::nullopt;
   }
-  const auto& macro = *entry->macros.front();
+  const auto& macro = *found.macro;
   auto index = static_cast<duckdb::idx_t>(argument - 1);
   if (const auto& modes = macro.parameter_modes; !modes.empty()) {
     if (index >= modes.size() || modes[index] == 'o') {
@@ -726,8 +744,7 @@ void PgGetViewdefByName(duckdb::DataChunk& args, duckdb::ExpressionState& state,
   duckdb::VariadicExecutor::Execute<duckdb::string_t, duckdb::string_t,
                                     Pretty...>(
     args, result, [&](duckdb::string_t name, Pretty...) {
-      const auto oid =
-        *RegIn(session, RegKind::Class, connector::AsView(name), nullptr);
+      const auto oid = *RegIn(session, RegKind::Class, name.AsView(), nullptr);
       return Emit(result, ViewDefinition(session, static_cast<int64_t>(oid)));
     });
 }
@@ -752,6 +769,11 @@ void RegisterRuleutilsFunctions(duckdb::ExtensionLoader& loader) {
   const auto bigint = duckdb::LogicalType::BIGINT;
   const auto stability = duckdb::FunctionStability::CONSISTENT_WITHIN_QUERY;
 
+  duckdb::ScalarFunction viewdef_by_name{{text}, text, PgGetViewdefByName<>};
+  viewdef_by_name.SetFallible();
+  duckdb::ScalarFunction viewdef_by_name_pretty{
+    {text, boolean}, text, PgGetViewdefByName<bool>};
+  viewdef_by_name_pretty.SetFallible();
   RegisterScalar(
     loader, pg_catalog, "pg_get_viewdef", stability, InitSession,
     {duckdb::ScalarFunction{{oid}, text, OidFunction(ViewDefinition)},
@@ -767,8 +789,7 @@ void RegisterRuleutilsFunctions(duckdb::ExtensionLoader& loader) {
        OidArgFunction<int64_t>([](const auto& session, int64_t view, int64_t) {
          return ViewDefinition(session, view);
        })},
-     duckdb::ScalarFunction{{text}, text, PgGetViewdefByName<>},
-     duckdb::ScalarFunction{{text, boolean}, text, PgGetViewdefByName<bool>}});
+     viewdef_by_name, viewdef_by_name_pretty});
   RegisterScalar(
     loader, pg_catalog, "pg_get_ruledef", stability, InitSession,
     {duckdb::ScalarFunction{

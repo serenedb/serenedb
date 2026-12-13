@@ -1,5 +1,6 @@
 ---
 title: UNPIVOT
+description: "Turn columns into rows with UNPIVOT, putting column names in one column and their values in another. Pick the columns with a COLUMNS expression."
 split: headings
 ---
 
@@ -80,7 +81,7 @@ Note that this behavior is different than the SQL Standard Unpivot, as illustrat
 
 ### Expressions within `UNPIVOT` Statements
 
-SereneDB allows expressions within the `UNPIVOT` statements, provided that they only involve a single column. These can be used to perform computations as well as [explicit casts](../../data_types/typecasting.md#explicit-casting). For example:
+SereneDB allows expressions within the `UNPIVOT` statements, provided that they only involve a single column. These can be used to perform computations as well as [explicit casts](../../../reference/sql/expressions/casting.md#explicit-casting). For example:
 
 <SqlLogicTest id="sql/statements/unpivot/index/example_009" />
 

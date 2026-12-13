@@ -1,0 +1,36 @@
+mode skip https://github.com/serenedb/serenedb/issues/3062
+show-column-names false
+control comparemode duckdb
+
+# description: Test ATTACH of reserved names
+
+# attach a new database called temp
+statement ok
+CREATE DATABASE temp;
+
+# we alias "temp" and "main" to use "_db" instead
+statement ok
+CREATE TABLE temp_db.integers(i INTEGER);
+
+statement ok
+DETACH temp_db;
+
+# attach a new database called temp
+statement ok
+CREATE DATABASE system;
+
+statement ok
+CREATE TABLE system_db.integers(i INTEGER);
+
+statement ok
+DETACH system_db;
+
+# explicitly selecting these aliases leads to an error
+statement error reserved name
+CREATE DATABASE temp;
+
+statement error reserved name
+CREATE DATABASE main;
+
+statement error reserved name
+CREATE DATABASE system;

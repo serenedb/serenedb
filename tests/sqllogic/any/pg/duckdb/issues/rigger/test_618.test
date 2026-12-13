@@ -1,0 +1,19 @@
+mode skip https://github.com/serenedb/serenedb/issues/3023
+# description: Issue 618
+
+# Failed ALTER COLUMN results in a 'Transaction conflict' error that cannot be aborted
+statement ok
+CREATE TABLE t0(c0 DATE);
+
+statement ok
+INSERT INTO t0 VALUES (DATE '2000-01-01');
+
+statement error
+ALTER TABLE t0 ALTER COLUMN c0 SET DATA TYPE INT;
+----
+db error: ERROR: column "c0" cannot be cast automatically to type integer
+HINT: You might need to specify "USING c0::integer".
+
+
+statement ok
+INSERT INTO t0 VALUES (DEFAULT);

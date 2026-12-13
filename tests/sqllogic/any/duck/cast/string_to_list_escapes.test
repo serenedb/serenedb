@@ -1,0 +1,250 @@
+show-column-names false
+
+query
+SELECT $$[hello, world]$$::VARCHAR[];
+----
+{hello,world}
+
+query
+SELECT $$["hello\ world", world]$$::VARCHAR[];
+----
+{"hello world",world}
+
+query
+SELECT $$[hello\ world, world]$$::VARCHAR[];
+----
+{"hello\\\\ world",world}
+
+query
+SELECT $$[hello\,world, test]$$::VARCHAR[];
+----
+{"hello\\\\",world,test}
+
+query
+SELECT $$["hello\,world", test]$$::VARCHAR[];
+----
+{"hello,world",test}
+
+query
+SELECT $$["hello\,", test]$$::VARCHAR[];
+----
+{"hello,",test}
+
+query
+SELECT $$[hello\,, test]$$::VARCHAR[];
+----
+{"hello\\\\","",test}
+
+query
+SELECT $$['']$$::VARCHAR[] a, a::VARCHAR::VARCHAR[] b, a == b;
+----
+{""}	{""}	t
+
+query
+SELECT $$[hello\"quoted\"text, more]$$::VARCHAR[];
+----
+{"hello\\"quoted\\"text",more}
+
+# Not actually an escaped backslash, not wrapped in quotes
+query
+SELECT $$[escaped\\backslash, test]$$::VARCHAR[];
+----
+{"escaped\\\\\\\\backslash",test}
+
+query
+SELECT $$["escaped\\backslash", test]$$::VARCHAR[];
+----
+{"escaped\\\\backslash",test}
+
+query
+SELECT $$[nested[brackets], test]$$::VARCHAR[];
+----
+{nested[brackets],test}
+
+statement error
+SELECT $$[nested[bracket, test]$$::VARCHAR[];
+----
+<slt:ignore>can't be cast to the destination type VARCHAR[]<slt:ignore>
+
+
+query
+SELECT $$[nested"["bracket, test]$$::VARCHAR[];
+----
+{nested[bracket,test}
+
+query
+SELECT $$[quote\'in\'string, test]$$::VARCHAR[];
+----
+{quote'in'string,test}
+
+query
+SELECT $$[mix\ of\ special\,chars]$$::VARCHAR[];
+----
+{"mix\\\\ of\\\\ special\\\\",chars}
+
+query
+SELECT $$["mix\ of\ special\,chars"]$$::VARCHAR[];
+----
+{"mix of special,chars"}
+
+query
+SELECT $$["mix\ of\ special\,"chars]$$::VARCHAR[];
+----
+{"mix of special,chars"}
+
+query
+SELECT $$["ends with space ", "trailing space "]$$::VARCHAR[];
+----
+{"ends with space ","trailing space "}
+
+query
+SELECT $$["ends with comma,", "another,"]$$::VARCHAR[];
+----
+{"ends with comma,","another,"}
+
+query
+SELECT $$["quote at end\"", "\""]$$::VARCHAR[];
+----
+{"quote at end\\"","\\""}
+
+query
+SELECT $$["ends with bracket]", "[bracket"]$$::VARCHAR[];
+----
+{"ends with bracket]",[bracket}
+
+query
+SELECT $$["backslash at end\\", "\\"]$$::VARCHAR[];
+----
+{"backslash at end\\\\","\\\\"}
+
+query
+SELECT $$[" space at start", " leading space"]$$::VARCHAR[];
+----
+{" space at start"," leading space"}
+
+query
+SELECT $$[",comma at start", ",leading comma"]$$::VARCHAR[];
+----
+{",comma at start",",leading comma"}
+
+query
+SELECT $$["\"quote at start", "\"leading quote"]$$::VARCHAR[];
+----
+{"\\"quote at start","\\"leading quote"}
+
+query
+SELECT $$["[bracket at start", "[leading bracket"]$$::VARCHAR[];
+----
+{"[bracket at start","[leading bracket"}
+
+query
+SELECT $$["\\backslash at start", "\\leading backslash"]$$::VARCHAR[];
+----
+{"\\\\backslash at start","\\\\leading backslash"}
+
+query
+SELECT $$[" space at start and end ", " leading and trailing space "]$$::VARCHAR[];
+----
+{" space at start and end "," leading and trailing space "}
+
+query
+SELECT $$[",comma at start and end,", ",leading and trailing comma,"]$$::VARCHAR[];
+----
+{",comma at start and end,",",leading and trailing comma,"}
+
+query
+SELECT $$["\"quote at start and end\"", "\"leading and trailing quote\""]$$::VARCHAR[];
+----
+{"\\"quote at start and end\\"","\\"leading and trailing quote\\""}
+
+query
+SELECT $$["[bracket at start and end]", "[leading and trailing bracket]"]$$::VARCHAR[];
+----
+{"[bracket at start and end]","[leading and trailing bracket]"}
+
+query
+SELECT $$["\\backslash at start and end\\", "\\leading and trailing backslash\\"]$$::VARCHAR[];
+----
+{"\\\\backslash at start and end\\\\","\\\\leading and trailing backslash\\\\"}
+
+query
+SELECT $$[" mix, of special\ characters " , "[various] \"combinations\" "]$$::VARCHAR[];
+----
+{" mix, of special characters ","[various] \\"combinations\\" "}
+
+query
+SELECT $$[", starts and ends with ,", "[brackets] and ,commas,"]$$::VARCHAR[];
+----
+{", starts and ends with ,","[brackets] and ,commas,"}
+
+query
+SELECT $$["\"quotes\" and \ spaces ", "\ leading and trailing \ "]$$::VARCHAR[];
+----
+{"\\"quotes\\" and  spaces "," leading and trailing  "}
+
+query
+SELECT $$["[complex\ combination, of\" special]", "\\all cases covered\\"]$$::VARCHAR[];
+----
+{"[complex combination, of\\" special]","\\\\all cases covered\\\\"}
+
+query
+SELECT $$["hello, world"]$$::VARCHAR[];
+----
+{"hello, world"}
+
+statement error can't be cast to the destination type
+SELECT $$["missing quote]]$$::VARCHAR[]; -- Mismatched quotes
+
+statement error can't be cast to the destination type
+SELECT $$["backslash at end\"]$$::VARCHAR[]; -- Improper escaping
+
+statement error can't be cast to the destination type
+SELECT $$[unescaped[bracket]$$::VARCHAR[]; -- Unescaped bracket
+
+statement error can't be cast to the destination type
+SELECT $$[unterminated string]"]$$::VARCHAR[];
+
+query
+SELECT $$[]$$::VARCHAR[];  -- Empty list
+----
+{}
+
+query
+SELECT $$[""]$$::VARCHAR[]; -- List with empty string
+----
+{""}
+
+query
+SELECT $$[" "]$$::VARCHAR[]; -- List with whitespace string
+----
+{" "}
+
+query
+SELECT $$["\\"]$$::VARCHAR[]; -- List with only a backslash
+----
+{"\\\\"}
+
+query
+SELECT $$["\""]$$::VARCHAR[]; -- List with only a quote
+----
+{"\\""}
+
+query
+SELECT $$[\,]$$::VARCHAR[]; -- List with only a comma (not quoted)
+----
+{"\\\\",""}
+
+query
+SELECT $$["\,"]$$::VARCHAR[]; -- List with only a comma
+----
+{","}
+
+query
+SELECT $$[","]$$::VARCHAR[]; -- List with only a comma
+----
+{","}
+
+query
+select $$[NULL, 'null', 'nUlL', NuLl, "NULLz", "NULL"]$$::VARCHAR[] a, a::VARCHAR::VARCHAR[] b, a IS NOT DISTINCT FROM b
+----
+{NULL,"null","nUlL",NULL,NULLz,"NULL"}	{NULL,"null","nUlL",NULL,NULLz,"NULL"}	t

@@ -1,0 +1,164 @@
+# description: Test scanning many big varchar strings with limited memory
+
+statement error
+PRAGMA memory_limit=100000000
+
+statement ok
+CREATE TABLE test (a VARCHAR);
+
+# create a big varchar (10K characters)
+statement ok
+INSERT INTO test VALUES ('aaaaaaaaaa')
+
+# sizes: 10, 100, 1000, 10000
+statement ok
+INSERT INTO test SELECT a||a||a||a||a||a||a||a||a||a FROM test WHERE LENGTH(a)=(SELECT MAX(LENGTH(a)) FROM test)
+
+statement ok
+INSERT INTO test SELECT a||a||a||a||a||a||a||a||a||a FROM test WHERE LENGTH(a)=(SELECT MAX(LENGTH(a)) FROM test)
+
+statement ok
+INSERT INTO test SELECT a||a||a||a||a||a||a||a||a||a FROM test WHERE LENGTH(a)=(SELECT MAX(LENGTH(a)) FROM test)
+
+# now create a second table, we only insert the big varchar string in there
+statement ok
+CREATE TABLE bigtable (a VARCHAR);
+
+statement ok
+INSERT INTO bigtable SELECT a FROM test WHERE LENGTH(a)=(SELECT MAX(LENGTH(a)) FROM test)
+
+# verify that the append worked
+query
+SELECT COUNT(*), COUNT(a), MAX(LENGTH(a)), SUM(LENGTH(a)) FROM bigtable
+----
+count	count	max	sum
+1	1	10000	10000
+
+# we create a total of 16K entries in the big table
+# the total size of this table is 16K*10K = 160MB
+# we then scan the table at every step, as our buffer pool is limited to 100MB not all strings fit in memory
+statement ok
+INSERT INTO bigtable SELECT * FROM bigtable
+
+query
+SELECT COUNT(*), COUNT(a), MAX(LENGTH(a)), SUM(LENGTH(a)) FROM bigtable
+----
+count	count	max	sum
+2	2	10000	20000
+
+statement ok
+INSERT INTO bigtable SELECT * FROM bigtable
+
+query
+SELECT COUNT(*), COUNT(a), MAX(LENGTH(a)), SUM(LENGTH(a)) FROM bigtable
+----
+count	count	max	sum
+4	4	10000	40000
+
+statement ok
+INSERT INTO bigtable SELECT * FROM bigtable
+
+query
+SELECT COUNT(*), COUNT(a), MAX(LENGTH(a)), SUM(LENGTH(a)) FROM bigtable
+----
+count	count	max	sum
+8	8	10000	80000
+
+statement ok
+INSERT INTO bigtable SELECT * FROM bigtable
+
+query
+SELECT COUNT(*), COUNT(a), MAX(LENGTH(a)), SUM(LENGTH(a)) FROM bigtable
+----
+count	count	max	sum
+16	16	10000	160000
+
+statement ok
+INSERT INTO bigtable SELECT * FROM bigtable
+
+query
+SELECT COUNT(*), COUNT(a), MAX(LENGTH(a)), SUM(LENGTH(a)) FROM bigtable
+----
+count	count	max	sum
+32	32	10000	320000
+
+statement ok
+INSERT INTO bigtable SELECT * FROM bigtable
+
+query
+SELECT COUNT(*), COUNT(a), MAX(LENGTH(a)), SUM(LENGTH(a)) FROM bigtable
+----
+count	count	max	sum
+64	64	10000	640000
+
+statement ok
+INSERT INTO bigtable SELECT * FROM bigtable
+
+query
+SELECT COUNT(*), COUNT(a), MAX(LENGTH(a)), SUM(LENGTH(a)) FROM bigtable
+----
+count	count	max	sum
+128	128	10000	1280000
+
+statement ok
+INSERT INTO bigtable SELECT * FROM bigtable
+
+query
+SELECT COUNT(*), COUNT(a), MAX(LENGTH(a)), SUM(LENGTH(a)) FROM bigtable
+----
+count	count	max	sum
+256	256	10000	2560000
+
+statement ok
+INSERT INTO bigtable SELECT * FROM bigtable
+
+query
+SELECT COUNT(*), COUNT(a), MAX(LENGTH(a)), SUM(LENGTH(a)) FROM bigtable
+----
+count	count	max	sum
+512	512	10000	5120000
+
+statement ok
+INSERT INTO bigtable SELECT * FROM bigtable
+
+query
+SELECT COUNT(*), COUNT(a), MAX(LENGTH(a)), SUM(LENGTH(a)) FROM bigtable
+----
+count	count	max	sum
+1024	1024	10000	10240000
+
+statement ok
+INSERT INTO bigtable SELECT * FROM bigtable
+
+query
+SELECT COUNT(*), COUNT(a), MAX(LENGTH(a)), SUM(LENGTH(a)) FROM bigtable
+----
+count	count	max	sum
+2048	2048	10000	20480000
+
+statement ok
+INSERT INTO bigtable SELECT * FROM bigtable
+
+query
+SELECT COUNT(*), COUNT(a), MAX(LENGTH(a)), SUM(LENGTH(a)) FROM bigtable
+----
+count	count	max	sum
+4096	4096	10000	40960000
+
+statement ok
+INSERT INTO bigtable SELECT * FROM bigtable
+
+query
+SELECT COUNT(*), COUNT(a), MAX(LENGTH(a)), SUM(LENGTH(a)) FROM bigtable
+----
+count	count	max	sum
+8192	8192	10000	81920000
+
+statement ok
+INSERT INTO bigtable SELECT * FROM bigtable
+
+query
+SELECT COUNT(*), COUNT(a), MAX(LENGTH(a)), SUM(LENGTH(a)) FROM bigtable
+----
+count	count	max	sum
+16384	16384	10000	163840000

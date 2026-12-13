@@ -1,6 +1,7 @@
 ---
 title: Search Functions
 sidebar_label: Overview
+description: "SQL functions for full-text, vector and geospatial search on an inverted index. Find the reference for matching, BM25 scoring and highlighting."
 split: headings
 ---
 

@@ -1,0 +1,82 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: UNIQUE INDEX after shutdown
+
+# load the DB from disk
+statement ok
+CREATE TABLE test (a INTEGER PRIMARY KEY, b INTEGER);
+
+statement ok
+INSERT INTO test VALUES (11, 22), (13, 22);
+
+query
+SELECT * FROM test ORDER BY a
+----
+11	22
+13	22
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT * FROM test ORDER BY a
+----
+11	22
+13	22
+
+statement error
+INSERT INTO test VALUES (11, 24)
+
+statement ok
+INSERT INTO test VALUES (12, 24)
+
+statement error
+INSERT INTO test VALUES (12, 24)
+
+query
+SELECT * FROM test ORDER BY a
+----
+11	22
+12	24
+13	22
+
+query
+SELECT * FROM test WHERE a=12
+----
+12	24
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement error
+INSERT INTO test VALUES (11, 24)
+
+statement error
+INSERT INTO test VALUES (12, 24)
+
+query
+SELECT * FROM test ORDER BY a
+----
+11	22
+12	24
+13	22
+
+query
+SELECT * FROM test WHERE a=12
+----
+12	24

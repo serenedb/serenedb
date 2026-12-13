@@ -18,13 +18,6 @@ system ok
 ln -sfn ${RESOURCES}/tests/pdf/basic "$__TEST_DIR__/pdf"
 
 query
-SELECT extension_name, loaded, extension_version <> '' AS versioned
-FROM duckdb_extensions() WHERE extension_name = 'pdf';
-----
-extension_name	loaded	versioned
-pdf	t	t
-
-query
 SELECT page, text, width, height, has_text_layer
 FROM read_pdf('${__TEST_DIR__}/pdf/text.pdf')
 ORDER BY page;

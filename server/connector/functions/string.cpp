@@ -23,6 +23,7 @@
 #include <absl/algorithm/container.h>
 #include <absl/crc/crc32c.h>
 #include <absl/strings/ascii.h>
+#include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
 #include <fast_float/fast_float.h>
@@ -30,25 +31,31 @@
 #include <openssl/evp.h>
 #include <re2/re2.h>
 #include <simdutf.h>
+#include <util/utf.h>
 #include <zlib.h>
 
+#include <algorithm>
 #include <array>
-#include <duckdb/catalog/catalog_entry/scalar_function_catalog_entry.hpp>
-#include <duckdb/common/string_util.hpp>
-#include <duckdb/common/types/blob.hpp>
-#include <duckdb/common/vector_operations/generic_executor.hpp>
-#include <duckdb/execution/expression_executor_state.hpp>
-#include <duckdb/function/scalar/regexp.hpp>
-#include <duckdb/function/scalar/string_common.hpp>
-#include <duckdb/function/scalar_function.hpp>
-#include <duckdb/main/extension/extension_loader.hpp>
-#include <duckdb/parser/keyword_helper.hpp>
-#include <duckdb/parser/parsed_data/create_scalar_function_info.hpp>
-#include <duckdb/planner/expression/bound_cast_expression.hpp>
-#include <duckdb/planner/expression/bound_function_expression.hpp>
+#include <iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp>
+#include <iresearch/common/string_util.hpp>
+#include <iresearch/common/types/blob.hpp>
+#include <iresearch/common/vector_operations/generic_executor.hpp>
+#include <iresearch/execution/expression_executor_state.hpp>
+#include <iresearch/formats/copy_fields.hpp>
+#include <iresearch/function/scalar/regexp.hpp>
+#include <iresearch/function/scalar/string_common.hpp>
+#include <iresearch/function/scalar_function.hpp>
+#include <iresearch/main/extension/extension_loader.hpp>
+#include <iresearch/parser/keyword_helper.hpp>
+#include <iresearch/parser/parsed_data/create_scalar_function_info.hpp>
+#include <iresearch/planner/expression/bound_cast_expression.hpp>
+#include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/utf8_utils.hpp>
+#include <limits>
+#include <optional>
+#include <utf8proc_wrapper.hpp>
 
 #include "connector/common.h"
 #include "pg/catalog/oids.h"
@@ -164,7 +171,7 @@ void SetByteFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                      duckdb::Vector& result) {
   duckdb::TernaryExecutor::Execute<duckdb::string_t, int32_t, int32_t,
                                    duckdb::string_t>(
-    args.data[0], args.data[1], args.data[2], result, args.size(),
+    args.data[0], args.data[1], args.data[2], result,
     [&](duckdb::string_t data, int32_t offset,
         int32_t value) -> duckdb::string_t {
       if (offset < 0 || offset >= static_cast<int32_t>(data.GetSize())) {
@@ -205,7 +212,7 @@ void SetBitFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                     duckdb::Vector& result) {
   duckdb::TernaryExecutor::Execute<duckdb::string_t, int64_t, int32_t,
                                    duckdb::string_t>(
-    args.data[0], args.data[1], args.data[2], result, args.size(),
+    args.data[0], args.data[1], args.data[2], result,
     [&](duckdb::string_t data, int64_t bit_offset,
         int32_t value) -> duckdb::string_t {
       if (bit_offset < 0 ||
@@ -238,8 +245,8 @@ struct EncodingName {
 
 int32_t Encoding(EncodingName& last, duckdb::string_t name,
                  std::string_view role) {
-  if (last.encoding < 0 || AsView(name) != last.name) {
-    last.name = AsView(name);
+  if (last.encoding < 0 || name.AsView() != last.name) {
+    last.name = name.AsView();
     last.encoding = pg_char_to_encoding(last.name.c_str());
     if (last.encoding < 0) {
       THROW_SQL_ERROR(
@@ -266,27 +273,19 @@ std::string ByteSequence(std::string_view bytes, size_t length) {
   return sequence;
 }
 
-size_t Utf8SequenceLength(char lead) {
-  return std::max<size_t>(
-    irs::utf8_utils::LengthFromChar8<0>(static_cast<irs::byte_type>(lead)), 1);
-}
-
 void CheckEncoding(int32_t encoding, std::string_view bytes) {
-  auto end = std::min(bytes.find('\0'), bytes.size());
-  size_t length = 1;
   if (encoding == pg::kUtf8Encoding) {
-    if (const auto checked =
-          simdutf::validate_utf8_with_errors(bytes.data(), end);
-        checked.error != simdutf::error_code::SUCCESS) {
-      end = checked.count;
-      length = Utf8SequenceLength(bytes[end]);
+    if (!duckdb::CopyValidText(bytes)) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+                      ERR_MSG(duckdb::CopyInvalidUtf8(bytes)));
     }
+    return;
   }
-  if (end != bytes.size()) {
+  if (const auto end = bytes.find('\0'); end != std::string_view::npos) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
                     ERR_MSG("invalid byte sequence for encoding \"",
                             pg_encoding_to_char(encoding),
-                            "\": ", ByteSequence(bytes.substr(end), length)));
+                            "\": ", ByteSequence(bytes.substr(end), 1)));
   }
 }
 
@@ -298,7 +297,7 @@ void ConvertFromFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
     args.data[0], args.data[1], result, args.size(),
     [&](duckdb::string_t data, duckdb::string_t name) -> duckdb::string_t {
       const auto encoding = Encoding(last, name, "source");
-      const auto bytes = AsView(data);
+      const auto bytes = data.AsView();
       switch (encoding) {
         case pg::kSqlAsciiEncoding:
           CheckEncoding(encoding, bytes);
@@ -336,7 +335,7 @@ void ConvertToFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
         case pg::kUtf8Encoding:
           return duckdb::StringVector::AddStringOrBlob(result, data);
         case pg::kLatin1Encoding: {
-          const auto text = AsView(data);
+          const auto text = data.AsView();
           auto bytes = duckdb::StringVector::EmptyString(
             result, simdutf::latin1_length_from_utf8(text.data(), text.size()));
           if (const auto converted =
@@ -345,11 +344,14 @@ void ConvertToFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
               converted.error != simdutf::error_code::SUCCESS) {
             THROW_SQL_ERROR(
               ERR_CODE(ERRCODE_UNTRANSLATABLE_CHARACTER),
-              ERR_MSG("character with byte sequence ",
-                      ByteSequence(text.substr(converted.count),
-                                   Utf8SequenceLength(text[converted.count])),
-                      " in encoding \"UTF8\" has no equivalent in encoding "
-                      "\"LATIN1\""));
+              ERR_MSG(
+                "character with byte sequence ",
+                ByteSequence(text.substr(converted.count),
+                             duckdb::Utf8Proc::ClassifyLead(
+                               static_cast<uint8_t>(text[converted.count]))
+                               .claimed),
+                " in encoding \"UTF8\" has no equivalent in encoding "
+                "\"LATIN1\""));
           }
           bytes.Finalize();
           return bytes;
@@ -374,7 +376,7 @@ void QuoteIdentFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
   duckdb::UnaryExecutor::Execute<duckdb::string_t, duckdb::string_t>(
     args.data[0], result, args.size(),
     [&](duckdb::string_t input) -> duckdb::string_t {
-      const std::string_view str(input.GetData(), input.GetSize());
+      const auto str = input.AsView();
       if (!pg::RequiresQuotes(str)) {
         return input;
       }
@@ -419,12 +421,10 @@ void StringToArray3Function(duckdb::DataChunk& args, duckdb::ExpressionState&,
     const bool has_null_str = null_str.IsValid();
     std::string_view ns;
     if (has_null_str) {
-      ns = {null_str.GetValue().GetData(), null_str.GetValue().GetSize()};
+      ns = null_str.GetValue().AsView();
     }
-    const std::string_view s{str.GetValue().GetData(),
-                             str.GetValue().GetSize()};
-    const std::string_view d{delim.GetValue().GetData(),
-                             delim.GetValue().GetSize()};
+    const auto s = str.GetValue().AsView();
+    const auto d = delim.GetValue().AsView();
 
     parts.clear();
     if (d.empty()) {
@@ -455,6 +455,18 @@ void StringToArray3Function(duckdb::DataChunk& args, duckdb::ExpressionState&,
   }
 }
 
+duckdb::unique_ptr<duckdb::FunctionData> EncodeBind(
+  duckdb::BindScalarFunctionInput& input) {
+  const auto format = input.TryGetConstant(1);
+  if (!format || (!format->IsNull() &&
+                  !absl::c_linear_search(
+                    std::array<std::string_view, 3>{"hex", "base64", "escape"},
+                    duckdb::StringValue::Get(*format)))) {
+    input.GetBoundFunction().SetFallible();
+  }
+  return nullptr;
+}
+
 // PG encode(bytea, format) -> text
 void EncodeFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                     duckdb::Vector& result) {
@@ -462,21 +474,23 @@ void EncodeFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                                   duckdb::string_t>(
     args.data[0], args.data[1], result, args.size(),
     [&](duckdb::string_t data, duckdb::string_t fmt) -> duckdb::string_t {
-      std::string_view format{fmt.GetData(), fmt.GetSize()};
-      std::string_view input{data.GetData(), data.GetSize()};
+      auto format = fmt.AsView();
+      auto input = data.AsView();
       if (format == "hex") {
-        std::string hex;
-        hex.reserve(input.size() * 2);
-        for (auto c : input) {
-          static constexpr char kHex[] = "0123456789abcdef";
-          hex += kHex[(static_cast<unsigned char>(c) >> 4) & 0xf];
-          hex += kHex[static_cast<unsigned char>(c) & 0xf];
-        }
-        return duckdb::StringVector::AddString(result, hex);
+        auto target =
+          duckdb::StringVector::EmptyString(result, input.size() * 2);
+        absl::BytesToHexStringInternal(
+          reinterpret_cast<const unsigned char*>(input.data()),
+          target.GetDataWriteable(), input.size());
+        target.Finalize();
+        return target;
       }
       if (format == "base64") {
-        auto encoded = duckdb::Blob::ToBase64(data);
-        return duckdb::StringVector::AddString(result, encoded);
+        auto target = duckdb::StringVector::EmptyString(
+          result, duckdb::Blob::ToBase64Size(data));
+        duckdb::Blob::ToBase64(data, target.GetDataWriteable());
+        target.Finalize();
+        return target;
       }
       if (format == "escape") {
         // PG escape format -- same as byteaout escape
@@ -498,8 +512,8 @@ void DecodeFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                                   duckdb::string_t>(
     args.data[0], args.data[1], result, args.size(),
     [&](duckdb::string_t data, duckdb::string_t fmt) -> duckdb::string_t {
-      std::string_view format{fmt.GetData(), fmt.GetSize()};
-      std::string_view input{data.GetData(), data.GetSize()};
+      auto format = fmt.AsView();
+      auto input = data.AsView();
       if (format == "hex") {
         auto blob_size = input.size() / 2;
         auto target = duckdb::StringVector::EmptyString(result, blob_size);
@@ -526,8 +540,7 @@ void DecodeFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
           *out++ = static_cast<char>((h1 << 4) | h2);
         }
         target.Finalize();
-        return duckdb::StringVector::AddStringOrBlob(
-          result, duckdb::string_t(target.GetDataWriteable(), blob_size));
+        return target;
       }
       if (format == "base64") {
         auto blob = duckdb::Blob::FromBase64(data);
@@ -552,6 +565,157 @@ void NormalizeFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
     });
 }
 
+struct FormatPiece {
+  std::string_view literal;
+  char type = 0;
+  duckdb::idx_t argument = 0;
+  duckdb::idx_t width_argument = 0;
+  bool left_align = false;
+  int width = 0;
+};
+
+int32_t ParseFormatNumber(std::string_view digits) {
+  int32_t value = 0;
+  if (fast_float::from_chars(digits.data(), digits.data() + digits.size(),
+                             value)
+        .ec != std::errc{}) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("number is out of range"));
+  }
+  return value;
+}
+
+duckdb::idx_t ParseFormatPosition(std::string_view digits) {
+  const auto position = ParseFormatNumber(digits);
+  if (position == 0) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("format specifies argument 0, but arguments are "
+                            "numbered from 1"));
+  }
+  return static_cast<duckdb::idx_t>(position);
+}
+
+[[noreturn]] void ThrowUnterminatedFormat() {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                  ERR_MSG("unterminated format() type specifier"),
+                  ERR_HINT("For a single \"%\" use \"%%\"."));
+}
+
+std::vector<FormatPiece> ParseFormat(std::string_view fmt,
+                                     duckdb::idx_t arguments) {
+  std::vector<FormatPiece> pieces;
+  duckdb::idx_t next_arg = 1;
+  size_t literal_start = 0;
+  for (size_t i = 0; i < fmt.size();) {
+    if (fmt[i] != '%') {
+      ++i;
+      continue;
+    }
+    FormatPiece piece{.literal = fmt.substr(literal_start, i - literal_start)};
+    ++i;
+    if (i >= fmt.size()) {
+      ThrowUnterminatedFormat();
+    }
+    if (fmt[i] == '%') {
+      piece.type = '%';
+      ++i;
+    } else {
+      const auto skip_digits = [&] {
+        const auto start = i;
+        while (i < fmt.size() && fmt[i] >= '0' && fmt[i] <= '9') {
+          ++i;
+        }
+        return fmt.substr(start, i - start);
+      };
+      const size_t start = i;
+      duckdb::idx_t position = 0;
+      if (const auto digits = skip_digits();
+          !digits.empty() && i < fmt.size() && fmt[i] == '$') {
+        position = ParseFormatPosition(digits);
+        ++i;
+      } else {
+        i = start;
+      }
+      while (i < fmt.size() && fmt[i] == '-') {
+        piece.left_align = true;
+        ++i;
+      }
+      bool width_from_argument = false;
+      duckdb::idx_t width_position = 0;
+      if (i < fmt.size() && fmt[i] == '*') {
+        width_from_argument = true;
+        ++i;
+        if (const auto digits = skip_digits(); !digits.empty()) {
+          if (i >= fmt.size()) {
+            ThrowUnterminatedFormat();
+          }
+          if (fmt[i] != '$') {
+            THROW_SQL_ERROR(
+              ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+              ERR_MSG("width argument position must be ended by \"$\""));
+          }
+          width_position = ParseFormatPosition(digits);
+          ++i;
+        }
+      } else if (const auto digits = skip_digits(); !digits.empty()) {
+        piece.width = ParseFormatNumber(digits);
+      }
+      if (i >= fmt.size()) {
+        ThrowUnterminatedFormat();
+      }
+      piece.type = fmt[i++];
+      if (piece.type != 's' && piece.type != 'I' && piece.type != 'L') {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG("unrecognized format() type specifier \"",
+                  fmt.substr(i - 1, duckdb::Utf8Proc::ClassifyLead(
+                                      static_cast<uint8_t>(piece.type))
+                                      .claimed),
+                  "\""),
+          ERR_HINT("For a single \"%\" use \"%%\"."));
+      }
+      if (width_from_argument) {
+        if (width_position) {
+          next_arg = width_position;
+        }
+        piece.width_argument = next_arg++;
+      }
+      if (position) {
+        next_arg = position;
+      }
+      piece.argument = next_arg++;
+      if (piece.width_argument >= arguments || piece.argument >= arguments) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG("too few arguments for format()"));
+      }
+    }
+    pieces.push_back(piece);
+    literal_start = i;
+  }
+  pieces.push_back(FormatPiece{.literal = fmt.substr(literal_start)});
+  return pieces;
+}
+
+struct FormatBindData final : duckdb::FunctionData {
+  FormatBindData(std::string format_p, duckdb::idx_t arguments_p)
+    : format{std::move(format_p)},
+      arguments{arguments_p},
+      pieces{ParseFormat(format, arguments)} {}
+
+  duckdb::unique_ptr<duckdb::FunctionData> Copy() const final {
+    return duckdb::make_uniq<FormatBindData>(format, arguments);
+  }
+
+  bool Equals(const duckdb::FunctionData& other) const final {
+    const auto& rhs = other.Cast<FormatBindData>();
+    return format == rhs.format && arguments == rhs.arguments;
+  }
+
+  std::string format;
+  duckdb::idx_t arguments;
+  std::vector<FormatPiece> pieces;
+};
+
 // PG format() accepts varargs of any type and stringifies each one via its
 // standard text output. Coerce non-VARCHAR varargs to VARCHAR at bind time so
 // the executor body can read every input as `string_t` unconditionally.
@@ -565,25 +729,48 @@ duckdb::unique_ptr<duckdb::FunctionData> PgFormatBind(
         context, std::move(arg), duckdb::LogicalType::VARCHAR);
     }
   }
-  return nullptr;
+  const auto format = input.TryGetConstant(0);
+  if (format && format->IsNull()) {
+    return nullptr;
+  }
+  duckdb::unique_ptr<FormatBindData> data;
+  if (format) {
+    try {
+      data =
+        duckdb::make_uniq<FormatBindData>(format->ToString(), arguments.size());
+    } catch (const irs::SqlException&) {
+    }
+  }
+  if (!data || absl::c_any_of(data->pieces, [](const FormatPiece& piece) {
+        return piece.type == 'I' || piece.width_argument;
+      })) {
+    input.GetBoundFunction().SetFallible();
+  }
+  return data;
 }
 
 // PG format(text, ...) -- implements %s, %I, %L, %%, positional %n$s, width
-void PgFormatFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
+void PgFormatFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                       duckdb::Vector& result) {
   auto count = args.size();
   auto ncols = args.ColumnCount();
+  const auto& bind_info =
+    state.expr.Cast<duckdb::BoundFunctionExpression>().BindInfo();
+  const auto* constant =
+    bind_info ? &bind_info->Cast<FormatBindData>().pieces : nullptr;
 
   // Flatten all vectors
   std::vector<duckdb::UnifiedVectorFormat> vdata(ncols);
   for (duckdb::idx_t c = 0; c < ncols; c++) {
-    args.data[c].ToUnifiedFormat(count, vdata[c]);
+    args.data[c].ToUnifiedFormat(vdata[c]);
   }
 
   auto result_data =
     duckdb::FlatVector::GetDataMutable<duckdb::string_t>(result);
   auto& result_validity = duckdb::FlatVector::ValidityMutable(result);
 
+  std::vector<FormatPiece> parsed;
+  std::string out;
   for (duckdb::idx_t row = 0; row < count; row++) {
     // Get format string
     auto fmt_idx = vdata[0].sel->get_index(row);
@@ -591,16 +778,17 @@ void PgFormatFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
       result_validity.SetInvalid(row);
       continue;
     }
-    auto fmt_str =
-      duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(vdata[0])[fmt_idx];
-    std::string_view fmt{fmt_str.GetData(), fmt_str.GetSize()};
+    const std::vector<FormatPiece>* pieces = constant;
+    if (!pieces) {
+      const auto& fmt_str =
+        duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(
+          vdata[0])[fmt_idx];
+      parsed = ParseFormat(fmt_str.AsView(), ncols);
+      pieces = &parsed;
+    }
 
     // Helper to get arg as string
     auto get_arg = [&](duckdb::idx_t arg_idx) -> std::optional<std::string> {
-      if (arg_idx >= ncols) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                        ERR_MSG("too few arguments for format()"));
-      }
       auto idx = vdata[arg_idx].sel->get_index(row);
       if (!vdata[arg_idx].validity.RowIsValid(idx)) {
         return std::nullopt;
@@ -616,92 +804,38 @@ void PgFormatFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
       if (!s) {
         return "NULL";
       }
-      bool has_backslash = s->find('\\') != std::string::npos;
-      std::string out;
-      if (has_backslash) {
-        out += "E";
-      }
-      out += '\'';
-      for (auto c : *s) {
-        if (c == '\'') {
-          out += "''";
-        } else if (c == '\\') {
-          out += "\\\\";
-        } else {
-          out += c;
-        }
-      }
-      out += '\'';
-      return out;
+      return pg::QuoteLiteral(*s);
     };
 
-    std::string out;
-    duckdb::idx_t next_arg =
-      1;  // next sequential arg (1-based, 0 is format string)
-
-    for (size_t i = 0; i < fmt.size();) {
-      if (fmt[i] != '%') {
-        out += fmt[i++];
-        continue;
-      }
-      i++;  // skip %
-      if (i >= fmt.size()) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                        ERR_MSG("unterminated format() conversion specifier"));
-      }
-      if (fmt[i] == '%') {
-        out += '%';
-        i++;
-        continue;
-      }
-
-      // Parse optional position: %n$
-      duckdb::idx_t arg_pos = 0;
-      bool has_position = false;
-      size_t save_i = i;
-      while (i < fmt.size() && fmt[i] >= '0' && fmt[i] <= '9') {
-        i++;
-      }
-      if (i < fmt.size() && fmt[i] == '$' && i > save_i) {
-        if (fast_float::from_chars(fmt.data() + save_i, fmt.data() + i, arg_pos)
-              .ec != std::errc{}) {
-          THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-                          ERR_MSG("number is out of range"));
+    out.clear();
+    for (const auto& piece : *pieces) {
+      out += piece.literal;
+      auto width = piece.width;
+      auto left_align = piece.left_align;
+      if (piece.width_argument) {
+        const auto value = get_arg(piece.width_argument);
+        width = value ? pg::ParseInt4(*value) : 0;
+        if (width < 0) {
+          if (width == std::numeric_limits<int32_t>::min()) {
+            THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                            ERR_MSG("number is out of range"));
+          }
+          width = -width;
+          left_align = true;
         }
-        has_position = true;
-        i++;  // skip $
-      } else {
-        i = save_i;  // not a position, rewind
       }
-
-      // Parse optional flags and width: [-][width]
-      bool left_align = false;
-      int width = 0;
-      if (i < fmt.size() && fmt[i] == '-') {
-        left_align = true;
-        i++;
-      }
-      while (i < fmt.size() && fmt[i] >= '0' && fmt[i] <= '9') {
-        width = width * 10 + (fmt[i] - '0');
-        i++;
-      }
-
-      if (i >= fmt.size()) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                        ERR_MSG("unterminated format() conversion specifier"));
-      }
-
-      char spec = fmt[i++];
-      duckdb::idx_t arg_idx = has_position ? arg_pos : next_arg++;
-
       std::string formatted;
-      switch (spec) {
-        case 's': {
-          auto val = get_arg(arg_idx);
-          formatted = val.value_or("");
-        } break;
+      switch (piece.type) {
+        case 0:
+          continue;
+        case '%':
+          out += '%';
+          continue;
+        case 's':
+          formatted = get_arg(piece.argument).value_or("");
+          break;
         case 'I': {
-          auto val = get_arg(arg_idx);
+          auto val = get_arg(piece.argument);
           if (!val) {
             THROW_SQL_ERROR(
               ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
@@ -709,24 +843,21 @@ void PgFormatFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
           }
           formatted = pg::QuoteIdentifier(*val);
         } break;
-        case 'L': {
-          auto val = get_arg(arg_idx);
-          formatted = quote_literal(val);
-          break;
-        }
         default:
-          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                          ERR_MSG("unrecognized format() type specifier \"",
-                                  std::string_view{&spec, 1}, "\""));
+          formatted = quote_literal(get_arg(piece.argument));
+          break;
       }
 
-      // Apply width
-      if (width > 0 && formatted.size() < static_cast<size_t>(width)) {
-        auto pad = width - formatted.size();
-        if (left_align) {
-          formatted.append(pad, ' ');
-        } else {
-          formatted.insert(0, pad, ' ');
+      if (width > 0) {
+        if (const auto chars =
+              simdutf::count_utf8(formatted.data(), formatted.size());
+            chars < static_cast<size_t>(width)) {
+          const auto pad = width - chars;
+          if (left_align) {
+            formatted.append(pad, ' ');
+          } else {
+            formatted.insert(0, pad, ' ');
+          }
         }
       }
 
@@ -743,26 +874,8 @@ void QuoteLiteralFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                           duckdb::Vector& result) {
   duckdb::UnaryExecutor::Execute<duckdb::string_t, duckdb::string_t>(
     args.data[0], result, args.size(), [&](duckdb::string_t input) {
-      auto str = input.GetString();
-      bool has_backslash = str.find('\\') != std::string::npos;
-      std::string quoted;
-      quoted.reserve(str.size() + 3);
-      if (has_backslash) {
-        quoted += "E'";
-      } else {
-        quoted += '\'';
-      }
-      for (char c : str) {
-        if (c == '\'') {
-          quoted += "''";
-        } else if (c == '\\') {
-          quoted += "\\\\";
-        } else {
-          quoted += c;
-        }
-      }
-      quoted += '\'';
-      return duckdb::StringVector::AddString(result, quoted);
+      return duckdb::StringVector::AddString(result,
+                                             pg::QuoteLiteral(input.AsView()));
     });
 }
 
@@ -779,28 +892,32 @@ void QuoteNullableFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
       out.WriteValue(duckdb::string_t{"NULL", 4});
       continue;
     }
-    const auto str = input.GetValue().GetString();
-    const bool has_backslash = str.find('\\') != std::string::npos;
-    std::string quoted;
-    quoted.reserve(str.size() + 3);
-    if (has_backslash) {
-      quoted += "E'";
-    } else {
-      quoted += '\'';
-    }
-    for (char c : str) {
-      if (c == '\'') {
-        quoted += "''";
-      } else if (c == '\\') {
-        quoted += "\\\\";
-      } else {
-        quoted += c;
-      }
-    }
-    quoted += '\'';
-    out.WriteValue(
-      duckdb::string_t{quoted.data(), static_cast<uint32_t>(quoted.size())});
+    const auto& value = input.GetValue();
+    const auto quoted = pg::QuoteLiteral(value.AsView());
+    out.WriteValue(duckdb::string_t::Safe(quoted));
   }
+}
+
+duckdb::unique_ptr<duckdb::FunctionData> BindTextForm(
+  duckdb::BindScalarFunctionInput& input) {
+  input.GetBoundFunction().GetArguments()[0] = duckdb::LogicalType::VARCHAR;
+  return nullptr;
+}
+
+bool ValidLikeEscape(std::string_view escape) {
+  return escape.empty() ||
+         irs::utf8_utils::LengthFromChar8<1>(
+           static_cast<irs::byte_type>(escape.front())) == escape.size();
+}
+
+duckdb::unique_ptr<duckdb::FunctionData> LikeEscapeBind(
+  duckdb::BindScalarFunctionInput& input) {
+  const auto escape = input.TryGetConstant(1);
+  if (!escape || (!escape->IsNull() &&
+                  !ValidLikeEscape(duckdb::StringValue::Get(*escape)))) {
+    input.GetBoundFunction().SetFallible();
+  }
+  return nullptr;
 }
 
 void LikeEscapeFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
@@ -809,17 +926,15 @@ void LikeEscapeFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                                   duckdb::string_t>(
     args.data[0], args.data[1], result, args.size(),
     [&](duckdb::string_t pattern, duckdb::string_t escape) -> duckdb::string_t {
-      const auto escape_text = AsView(escape);
-      if (!escape_text.empty() &&
-          irs::utf8_utils::LengthFromChar8<1>(static_cast<irs::byte_type>(
-            escape_text.front())) != escape_text.size()) {
+      const auto escape_text = escape.AsView();
+      if (!ValidLikeEscape(escape_text)) {
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_INVALID_ESCAPE_SEQUENCE),
           ERR_MSG("invalid escape string"),
           ERR_HINT("Escape string must be empty or one character."));
       }
       return duckdb::StringVector::AddString(
-        result, LikeEscapePattern(AsView(pattern), escape_text));
+        result, LikeEscapePattern(pattern.AsView(), escape_text));
     });
 }
 
@@ -923,6 +1038,18 @@ std::unique_ptr<re2::RE2> CompileConstantPattern(
   return nullptr;
 }
 
+bool MatchesSingleBytes(std::string_view pattern) {
+  for (size_t i = 0; i + 1 < pattern.size(); ++i) {
+    if (pattern[i] == '\\') {
+      if (pattern[i + 1] == 'C') {
+        return true;
+      }
+      ++i;
+    }
+  }
+  return false;
+}
+
 duckdb::unique_ptr<duckdb::FunctionData> RegexpInstrBind(
   duckdb::BindScalarFunctionInput& input) {
   auto re = CompileConstantPattern(input);
@@ -930,14 +1057,22 @@ duckdb::unique_ptr<duckdb::FunctionData> RegexpInstrBind(
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_REGULAR_EXPRESSION),
                     ERR_MSG("invalid regular expression: ", re->error()));
   }
+  if (!re && !input.TryGetConstant(1)) {
+    input.GetBoundFunction().SetFallible();
+  }
   return duckdb::make_uniq<RegexpBindData>(std::move(re));
 }
 
 duckdb::unique_ptr<duckdb::FunctionData> RegexpMatchBind(
   duckdb::BindScalarFunctionInput& input) {
   auto re = CompileConstantPattern(input);
-  if (re && !re->ok()) {
+  const bool invalid = re && !re->ok();
+  if (invalid) {
     re.reset();
+  }
+  if (invalid ||
+      (re ? MatchesSingleBytes(re->pattern()) : !input.TryGetConstant(1))) {
+    input.GetBoundFunction().SetFallible();
   }
   return duckdb::make_uniq<RegexpBindData>(std::move(re));
 }
@@ -953,7 +1088,7 @@ void RegexpInstrFunction(duckdb::DataChunk& args,
 
   std::vector<duckdb::UnifiedVectorFormat> vdata(args.ColumnCount());
   for (duckdb::idx_t c = 0; c < args.ColumnCount(); c++) {
-    args.data[c].ToUnifiedFormat(args.size(), vdata[c]);
+    args.data[c].ToUnifiedFormat(vdata[c]);
   }
 
   auto result_data = duckdb::FlatVector::GetDataMutable<int64_t>(result);
@@ -990,8 +1125,7 @@ void RegexpInstrFunction(duckdb::DataChunk& args,
     std::optional<re2::RE2> row_re;
     re2::RE2* re = compiled;
     if (!re) {
-      row_re.emplace(re2::StringPiece(pattern.GetData(), pattern.GetSize()),
-                     row_options);
+      row_re.emplace(pattern.AsView(), row_options);
       if (!row_re->ok()) {
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_INVALID_REGULAR_EXPRESSION),
@@ -1000,7 +1134,7 @@ void RegexpInstrFunction(duckdb::DataChunk& args,
       re = &*row_re;
     }
 
-    re2::StringPiece input(text.GetData(), text.GetSize());
+    re2::StringPiece input = text.AsView();
     re2::StringPiece match;
     size_t pos = start_char > 1
                    ? Utf8Advance(text.GetData(), text.GetSize(),
@@ -1028,7 +1162,7 @@ void RegexpInstrFunction(duckdb::DataChunk& args,
 }
 
 bool IsCharBoundary(const char* it, const char* end) {
-  return it == end || (static_cast<irs::byte_type>(*it) & 0xC0) != 0x80;
+  return it == end || !duckdb::Utf8Proc::IsContinuation(*it);
 }
 
 void VerifyWholeCharacters(re2::StringPiece part, re2::StringPiece input) {
@@ -1070,8 +1204,7 @@ void RegexpMatchFunction(duckdb::DataChunk& args,
     re2::RE2* re = compiled;
     if (!re) {
       const auto& pattern = pattern_value.GetValue();
-      row_re.emplace(re2::StringPiece(pattern.GetData(), pattern.GetSize()),
-                     row_options);
+      row_re.emplace(pattern.AsView(), row_options);
       if (!row_re->ok()) {
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_INVALID_REGULAR_EXPRESSION),
@@ -1080,7 +1213,7 @@ void RegexpMatchFunction(duckdb::DataChunk& args,
       re = &*row_re;
     }
 
-    re2::StringPiece input(text.GetData(), text.GetSize());
+    re2::StringPiece input = text.AsView();
     const int num_groups = re->NumberOfCapturingGroups();
 
     if (num_groups == 0) {
@@ -1092,8 +1225,7 @@ void RegexpMatchFunction(duckdb::DataChunk& args,
       }
       VerifyWholeCharacters(match, input);
       for (auto& child : rows.WriteList(1)) {
-        child.WriteValue(
-          duckdb::string_t{match.data(), static_cast<uint32_t>(match.size())});
+        child.WriteValue(duckdb::string_t::Unsafe(match));
       }
       continue;
     }
@@ -1119,23 +1251,154 @@ void RegexpMatchFunction(duckdb::DataChunk& args,
   }
 }
 
+template<bool kLeft, bool kRight>
 std::string_view TrimBytes(std::string_view bytes, std::string_view set) {
   if (set.empty()) {
     return bytes;
   }
-  bytes.remove_prefix(std::min(bytes.find_first_not_of(set), bytes.size()));
-  return bytes.substr(0, bytes.find_last_not_of(set) + 1);
+  if constexpr (kLeft) {
+    bytes.remove_prefix(std::min(bytes.find_first_not_of(set), bytes.size()));
+  }
+  if constexpr (kRight) {
+    bytes = bytes.substr(0, bytes.find_last_not_of(set) + 1);
+  }
+  return bytes;
 }
 
+template<bool kLeft, bool kRight>
 void ByteaTrimFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                        duckdb::Vector& result) {
   duckdb::BinaryExecutor::Execute<duckdb::string_t, duckdb::string_t,
                                   duckdb::string_t>(
     args.data[0], args.data[1], result, args.size(),
-    [&](duckdb::string_t data, duckdb::string_t set) {
-      const auto bytes = TrimBytes(AsView(data), AsView(set));
-      return duckdb::StringVector::AddStringOrBlob(result, bytes.data(),
-                                                   bytes.size());
+    [](duckdb::string_t data, duckdb::string_t set) {
+      return duckdb::string_t{
+        TrimBytes<kLeft, kRight>(data.AsView(), set.AsView())};
+    });
+  duckdb::StringVector::AddHeapReference(result, args.data[0]);
+}
+
+std::string_view ByteaSubstring(std::string_view bytes, int64_t start) {
+  const auto offset = static_cast<size_t>(std::max<int64_t>(start, 1) - 1);
+  return offset < bytes.size() ? bytes.substr(offset) : std::string_view{};
+}
+
+std::string_view ByteaSubstring(std::string_view bytes, int64_t start,
+                                int64_t length) {
+  if (length < 0) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SUBSTRING_ERROR),
+                    ERR_MSG("negative substring length not allowed"));
+  }
+  int64_t end = 0;
+  if (__builtin_add_overflow(start, length, &end)) {
+    return ByteaSubstring(bytes, start);
+  }
+  if (end < 1) {
+    return {};
+  }
+  const auto from = std::max<int64_t>(start, 1);
+  const auto offset = static_cast<size_t>(from - 1);
+  return offset < bytes.size()
+           ? bytes.substr(offset, static_cast<size_t>(end - from))
+           : std::string_view{};
+}
+
+duckdb::unique_ptr<duckdb::FunctionData> ByteaSubstringBind(
+  duckdb::BindScalarFunctionInput& input) {
+  const auto length = input.TryGetConstant(2);
+  if (!length || (!length->IsNull() && length->GetValue<int64_t>() < 0)) {
+    input.GetBoundFunction().SetFallible();
+  }
+  return nullptr;
+}
+
+void ByteaSubstringFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
+                            duckdb::Vector& result) {
+  if (args.ColumnCount() == 2) {
+    duckdb::BinaryExecutor::Execute<duckdb::string_t, int64_t,
+                                    duckdb::string_t>(
+      args.data[0], args.data[1], result, args.size(),
+      [](duckdb::string_t data, int64_t start) {
+        return duckdb::string_t{ByteaSubstring(data.AsView(), start)};
+      });
+  } else {
+    duckdb::TernaryExecutor::Execute<duckdb::string_t, int64_t, int64_t,
+                                     duckdb::string_t>(
+      args.data[0], args.data[1], args.data[2], result,
+      [](duckdb::string_t data, int64_t start, int64_t length) {
+        return duckdb::string_t{ByteaSubstring(data.AsView(), start, length)};
+      });
+  }
+  duckdb::StringVector::AddHeapReference(result, args.data[0]);
+}
+
+void ByteaOverlayFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
+                          duckdb::Vector& result) {
+  const auto datas = args.data[0].Values<duckdb::string_t>();
+  const auto placings = args.data[1].Values<duckdb::string_t>();
+  const auto starts = args.data[2].Values<int64_t>();
+  std::optional<duckdb::VectorIterator<int64_t>> lengths;
+  if (args.ColumnCount() == 4) {
+    lengths = args.data[3].Values<int64_t>();
+  }
+  auto writer =
+    duckdb::FlatVector::Writer<duckdb::string_t>(result, args.size());
+  for (duckdb::idx_t row = 0; row < args.size(); ++row) {
+    const auto data = datas[row];
+    const auto placing = placings[row];
+    const auto start = starts[row];
+    if (!data.IsValid() || !placing.IsValid() || !start.IsValid()) {
+      writer.WriteNull();
+      continue;
+    }
+    const auto replacement = placing.GetValue().AsView();
+    auto length = static_cast<int64_t>(replacement.size());
+    if (lengths) {
+      const auto entry = (*lengths)[row];
+      if (!entry.IsValid()) {
+        writer.WriteNull();
+        continue;
+      }
+      length = entry.GetValue();
+    }
+    if (start.GetValue() <= 0) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SUBSTRING_ERROR),
+                      ERR_MSG("negative substring length not allowed"));
+    }
+    int64_t after = 0;
+    if (__builtin_add_overflow(start.GetValue(), length, &after)) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("integer out of range"));
+    }
+    const auto bytes = data.GetValue().AsView();
+    const auto head = ByteaSubstring(bytes, 1, start.GetValue() - 1);
+    const auto tail = ByteaSubstring(bytes, after);
+    auto& out =
+      writer.WriteEmptyString(head.size() + replacement.size() + tail.size());
+    auto* ptr = out.GetDataWriteable();
+    ptr = std::copy(head.begin(), head.end(), ptr);
+    ptr = std::copy(replacement.begin(), replacement.end(), ptr);
+    std::copy(tail.begin(), tail.end(), ptr);
+    out.Finalize();
+  }
+}
+
+void ByteaBitLengthFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
+                            duckdb::Vector& result) {
+  duckdb::UnaryExecutor::Execute<duckdb::string_t, int64_t>(
+    args.data[0], result, args.size(), [](duckdb::string_t data) {
+      return static_cast<int64_t>(data.GetSize()) * 8;
+    });
+}
+
+void ByteaReverseFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
+                          duckdb::Vector& result) {
+  duckdb::UnaryExecutor::Execute<duckdb::string_t, duckdb::string_t>(
+    args.data[0], result, args.size(), [&](duckdb::string_t data) {
+      auto target = duckdb::StringVector::EmptyString(result, data.GetSize());
+      absl::c_reverse_copy(data.AsView(), target.GetDataWriteable());
+      target.Finalize();
+      return target;
     });
 }
 
@@ -1153,7 +1416,7 @@ void Crc32cFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
   duckdb::UnaryExecutor::Execute<duckdb::string_t, int64_t>(
     args.data[0], result, args.size(), [](duckdb::string_t data) {
       return static_cast<int64_t>(
-        static_cast<uint32_t>(absl::ComputeCrc32c(AsView(data))));
+        static_cast<uint32_t>(absl::ComputeCrc32c(data.AsView())));
     });
 }
 
@@ -1271,13 +1534,12 @@ void ParseIdentFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
       rows.WriteNull();
       continue;
     }
-    const auto size = ParseIdent(AsView(text.GetValue()),
+    const auto size = ParseIdent(text.GetValue().AsView(),
                                  !stricts || (*stricts)[row].GetValue(), parts);
     size_t i = 0;
     for (auto& child : rows.WriteList(size)) {
       const auto& part = parts[i++];
-      child.WriteValue(
-        duckdb::string_t{part.data(), static_cast<uint32_t>(part.size())});
+      child.WriteValue(duckdb::string_t::Unsafe(part));
     }
   }
 }
@@ -1324,9 +1586,9 @@ void Unistr(std::string_view text, std::string& out) {
       pair_first = code;
       return;
     }
-    std::array<irs::byte_type, irs::utf8_utils::kMaxCharSize> bytes{};
-    const auto size = irs::utf8_utils::FromChar32(code, bytes.data());
-    out.append(reinterpret_cast<const char*>(bytes.data()), size);
+    const re2::Rune rune = code;
+    char bytes[re2::UTFmax];
+    out.append(bytes, re2::runetochar(bytes, &rune));
   };
   for (size_t pos = 0; pos < text.size();) {
     if (text[pos] != '\\') {
@@ -1373,7 +1635,7 @@ void UnistrFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
   duckdb::UnaryExecutor::Execute<duckdb::string_t, duckdb::string_t>(
     args.data[0], result, args.size(), [&](duckdb::string_t text) {
       out.clear();
-      Unistr(AsView(text), out);
+      Unistr(text.AsView(), out);
       return duckdb::StringVector::AddString(result, out);
     });
 }
@@ -1469,8 +1731,8 @@ void RegisterPgStringFunctions(duckdb::DatabaseInstance& db) {
     "encode",
     {duckdb::LogicalType::BLOB, duckdb::LogicalType::VARCHAR},
     duckdb::LogicalType::VARCHAR,
-    EncodeFunction};
-  encode.SetFallible();
+    EncodeFunction,
+    EncodeBind};
   loader.RegisterFunction(std::move(encode));
 
   // decode(text, text) -> bytea
@@ -1515,34 +1777,42 @@ void RegisterPgStringFunctions(duckdb::DatabaseInstance& db) {
     BlobPositionFunction});
 
   // get_byte(bytea, int) -> int
-  loader.RegisterFunction(duckdb::ScalarFunction{
+  duckdb::ScalarFunction get_byte{
     "get_byte",
     {duckdb::LogicalType::BLOB, duckdb::LogicalType::INTEGER},
     duckdb::LogicalType::INTEGER,
-    GetByteFunction});
+    GetByteFunction};
+  get_byte.SetFallible();
+  loader.RegisterFunction(std::move(get_byte));
 
   // set_byte(bytea, int, int) -> bytea
-  loader.RegisterFunction(duckdb::ScalarFunction{
+  duckdb::ScalarFunction set_byte{
     "set_byte",
     {duckdb::LogicalType::BLOB, duckdb::LogicalType::INTEGER,
      duckdb::LogicalType::INTEGER},
     duckdb::LogicalType::BLOB,
-    SetByteFunction});
+    SetByteFunction};
+  set_byte.SetFallible();
+  loader.RegisterFunction(std::move(set_byte));
 
   // get_bit(bytea, bigint) -> int
-  loader.RegisterFunction(duckdb::ScalarFunction{
+  duckdb::ScalarFunction get_bit{
     "get_bit",
     {duckdb::LogicalType::BLOB, duckdb::LogicalType::BIGINT},
     duckdb::LogicalType::INTEGER,
-    GetBitFunction});
+    GetBitFunction};
+  get_bit.SetFallible();
+  loader.RegisterFunction(std::move(get_bit));
 
   // set_bit(bytea, bigint, int) -> bytea
-  loader.RegisterFunction(duckdb::ScalarFunction{
+  duckdb::ScalarFunction set_bit{
     "set_bit",
     {duckdb::LogicalType::BLOB, duckdb::LogicalType::BIGINT,
      duckdb::LogicalType::INTEGER},
     duckdb::LogicalType::BLOB,
-    SetBitFunction});
+    SetBitFunction};
+  set_bit.SetFallible();
+  loader.RegisterFunction(std::move(set_bit));
 
   {
     duckdb::ScalarFunction convert_from{
@@ -1575,20 +1845,23 @@ void RegisterPgStringFunctions(duckdb::DatabaseInstance& db) {
                                                  duckdb::LogicalType::VARCHAR,
                                                  QuoteIdentFunction});
 
-  // quote_literal(text) -> text
-  loader.RegisterFunction(duckdb::ScalarFunction{"quote_literal",
-                                                 {duckdb::LogicalType::VARCHAR},
-                                                 duckdb::LogicalType::VARCHAR,
-                                                 QuoteLiteralFunction});
-
-  // quote_nullable(text) -> text (returns 'NULL' for NULL input)
-  {
-    duckdb::ScalarFunction func{"quote_nullable",
-                                {duckdb::LogicalType::VARCHAR},
-                                duckdb::LogicalType::VARCHAR,
-                                QuoteNullableFunction};
-    func.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);
-    loader.RegisterFunction(func);
+  for (const auto& [name, function, special_null] :
+       {std::tuple{"quote_literal", QuoteLiteralFunction, false},
+        std::tuple{"quote_nullable", QuoteNullableFunction, true}}) {
+    duckdb::ScalarFunctionSet set{name};
+    for (const auto& argument :
+         {duckdb::LogicalType::VARCHAR, duckdb::LogicalType::ANY}) {
+      duckdb::ScalarFunction func{
+        name, {argument}, duckdb::LogicalType::VARCHAR, function};
+      if (argument == duckdb::LogicalTypeId::ANY) {
+        func.SetBindCallback(BindTextForm);
+      }
+      if (special_null) {
+        func.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);
+      }
+      set.AddFunction(std::move(func));
+    }
+    loader.RegisterFunction(std::move(set));
   }
 
   // like_escape(pattern, escape) -> varchar
@@ -1596,7 +1869,8 @@ void RegisterPgStringFunctions(duckdb::DatabaseInstance& db) {
     "like_escape",
     {duckdb::LogicalType::VARCHAR, duckdb::LogicalType::VARCHAR},
     duckdb::LogicalType::VARCHAR,
-    LikeEscapeFunction});
+    LikeEscapeFunction,
+    LikeEscapeBind});
 
   // regexp_match(text, pattern) -> text[]
   {
@@ -1609,7 +1883,6 @@ void RegisterPgStringFunctions(duckdb::DatabaseInstance& db) {
       nullptr,
       RegexpInitLocalState};
     func.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);
-    func.SetFallible();
     loader.RegisterFunction(func);
   }
 
@@ -1626,7 +1899,6 @@ void RegisterPgStringFunctions(duckdb::DatabaseInstance& db) {
       RegexpInstrBind,
       nullptr,
       RegexpInitLocalState};
-    instr.SetFallible();
     regexp_instr_set.AddFunction(instr);
     duckdb::ScalarFunction instr_from{
       "regexp_instr",
@@ -1637,7 +1909,6 @@ void RegisterPgStringFunctions(duckdb::DatabaseInstance& db) {
       RegexpInstrBind,
       nullptr,
       RegexpInitLocalState};
-    instr_from.SetFallible();
     regexp_instr_set.AddFunction(instr_from);
     loader.RegisterFunction(regexp_instr_set);
   }
@@ -1650,16 +1921,45 @@ void RegisterPgStringFunctions(duckdb::DatabaseInstance& db) {
 
   const auto blob = duckdb::LogicalType::BLOB;
   const auto text = duckdb::LogicalType::VARCHAR;
+  const auto bigint = duckdb::LogicalType::BIGINT;
+  loader.RegisterFunction(duckdb::ScalarFunction{
+    "trim", {blob, blob}, blob, ByteaTrimFunction<true, true>});
+  loader.RegisterFunction(duckdb::ScalarFunction{
+    "ltrim", {blob, blob}, blob, ByteaTrimFunction<true, false>});
+  loader.RegisterFunction(duckdb::ScalarFunction{
+    "rtrim", {blob, blob}, blob, ByteaTrimFunction<false, true>});
   {
     duckdb::ScalarFunctionSet set{"btrim"};
     for (const auto& function :
          loader.GetFunction(duckdb::Identifier{"trim"}).functions.functions) {
       set.AddFunction(function);
     }
-    set.AddFunction(
-      duckdb::ScalarFunction{set.name, {blob, blob}, blob, ByteaTrimFunction});
     loader.RegisterFunction(set);
   }
+  for (const std::string_view name : {"substring", "substr"}) {
+    loader.RegisterFunction(duckdb::ScalarFunction{
+      duckdb::Identifier{name}, {blob, bigint}, blob, ByteaSubstringFunction});
+    loader.RegisterFunction(duckdb::ScalarFunction{
+      duckdb::Identifier{name},
+      {blob, bigint, bigint},
+      blob,
+      ByteaSubstringFunction,
+      ByteaSubstringBind,
+    });
+  }
+  for (auto arguments : {
+         duckdb::vector<duckdb::LogicalType>{blob, blob, bigint},
+         duckdb::vector<duckdb::LogicalType>{blob, blob, bigint, bigint},
+       }) {
+    duckdb::ScalarFunction overlay{"overlay", std::move(arguments), blob,
+                                   ByteaOverlayFunction};
+    overlay.SetFallible();
+    loader.RegisterFunction(std::move(overlay));
+  }
+  loader.RegisterFunction(duckdb::ScalarFunction{
+    "bit_length", {blob}, bigint, ByteaBitLengthFunction});
+  loader.RegisterFunction(
+    duckdb::ScalarFunction{"reverse", {blob}, blob, ByteaReverseFunction});
 
   struct OperatorAlias {
     std::string_view name;

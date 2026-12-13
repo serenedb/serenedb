@@ -24,12 +24,17 @@
 #include <absl/debugging/internal/symbolize.h>
 #include <fast_float/fast_float.h>
 
+#include <algorithm>
+#include <atomic>
 #include <cerrno>
 #include <cstdint>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
+#include <span>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 #if defined(__linux__)
@@ -51,10 +56,12 @@
 #define MADV_POPULATE_READ 22
 #endif
 
+#if defined(__linux__)
 extern "C" int JemallocControl(const char* name, void* old_value,
                                size_t* old_size, void* new_value,
                                size_t new_size) __asm__("mallctl")
   __attribute__((weak));
+#endif
 
 namespace irs {
 namespace {
@@ -69,13 +76,9 @@ struct Mapping {
 };
 
 std::string ExecutablePath() {
-  std::string path(4096, '\0');
-  const auto n = readlink("/proc/self/exe", path.data(), path.size());
-  if (n <= 0 || static_cast<size_t>(n) >= path.size()) {
-    return {};
-  }
-  path.resize(static_cast<size_t>(n));
-  return path;
+  std::error_code ec;
+  auto path = std::filesystem::read_symlink("/proc/self/exe", ec);
+  return ec ? std::string{} : path.string();
 }
 
 std::vector<Mapping> ExecutableMappings(std::string_view exe) {
@@ -135,24 +138,37 @@ size_t Lock(const Mapping& mapping) {
   return size;
 }
 
+void ReadInParallel(std::span<const Mapping> mappings, size_t threads) {
+  constexpr uintptr_t kChunk = uintptr_t{2} << 20;
+  std::vector<Mapping> chunks;
+  for (const auto& mapping : mappings) {
+    for (auto at = mapping.begin; at < mapping.end; at += kChunk) {
+      chunks.push_back(
+        {.begin = at, .end = std::min(at + kChunk, mapping.end)});
+    }
+  }
+  std::atomic_size_t next{0};
+  const auto count = std::min(threads, chunks.size());
+  std::vector<std::jthread> readers;
+  readers.reserve(count);
+  for (size_t i = 0; i != count; ++i) {
+    readers.emplace_back([&] {
+      for (auto chunk = next.fetch_add(1, std::memory_order_relaxed);
+           chunk < chunks.size();
+           chunk = next.fetch_add(1, std::memory_order_relaxed)) {
+        Populate(chunks[chunk]);
+      }
+    });
+  }
+}
+
 #endif
 
 #if defined(IRS_REMAP_EXECUTABLE)
 
-bool SetAllocatorBackgroundThreads(bool enabled) {
-  if (JemallocControl == nullptr) {
-    return false;
-  }
-  bool previous = false;
-  size_t previous_size = sizeof(previous);
-  return JemallocControl("background_thread", &previous, &previous_size,
-                         &enabled, sizeof(enabled)) == 0 &&
-         previous;
-}
-
 size_t ThreadCount() {
   size_t count = 0;
-  if (auto* dir = opendir("/proc/self/task"); dir != nullptr) {
+  if (auto* dir = opendir("/proc/self/task")) {
     while (const auto* entry = readdir(dir)) {
       count += entry->d_name[0] != '.';
     }
@@ -259,7 +275,22 @@ bool RemapText(const Mapping& text) {
 
 }  // namespace
 
-ExecutableRemap RemapExecutable(bool remap_text) {
+bool SetAllocatorBackgroundThreads(bool enabled) {
+#if defined(__linux__)
+  if (!JemallocControl) {
+    return false;
+  }
+  bool previous = false;
+  size_t previous_size = sizeof(previous);
+  return JemallocControl("background_thread", &previous, &previous_size,
+                         &enabled, sizeof(enabled)) == 0 &&
+         previous;
+#else
+  return false;
+#endif
+}
+
+ExecutableRemap RemapExecutable(bool remap_text, size_t threads) {
   ExecutableRemap remap;
 #if defined(__linux__)
   const auto exe = ExecutablePath();
@@ -268,6 +299,7 @@ ExecutableRemap RemapExecutable(bool remap_text) {
     remap.skipped = "cannot read the executable's mappings";
     return remap;
   }
+  ReadInParallel(mappings, threads);
   for (const auto& mapping : mappings) {
     if (!mapping.exec) {
       remap.populated += Populate(mapping);

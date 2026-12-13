@@ -1,5 +1,6 @@
 ---
 title: Collapsing and Grouping Results
+description: "Collapse search results to the best match per category, or return the top N hits per group, by numbering BM25-ranked rows with ROW_NUMBER() in SQL."
 sidebar_position: 22
 split: page
 ---

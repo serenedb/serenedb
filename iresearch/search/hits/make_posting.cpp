@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/resolve.hpp"
 #include "iresearch/search/hits/family.hpp"
 #include "iresearch/search/hits/posting.hpp"
@@ -31,15 +31,12 @@
 namespace irs::hits {
 
 Root::ptr Family::MakePosting(const irs::detail::PostingClause& posting,
-                              const SubReader& segment, const Context& ctx,
+                              const SegmentView& segment, const Context& ctx,
                               ScoreMergeType) {
   const auto& meta = posting.state.cookie;
   SDB_ASSERT(posting.state.reader != nullptr);
   const auto& own = *posting.state.reader;
-  const irs::detail::ScoreArgs args{.scorer = posting.stats.scorer,
-                                    .stats = posting.stats.stats,
-                                    .fetcher = &ctx.fetcher,
-                                    .boost = posting.boost};
+  const auto args = posting.Args(&ctx.fetcher);
   if (meta.docs_count == 1) {
     auto root = memory::make_managed<SinglePosting>();
     root->Prepare(meta, segment, own, args);
@@ -49,16 +46,16 @@ Root::ptr Family::MakePosting(const irs::detail::PostingClause& posting,
   if (const auto value = irs::detail::ConstantOf(segment, own, args)) {
     return lead::ResolvePostingDocs<Root::ptr>(
       posting, [&]<typename Leaf>(auto&&... rest) -> Root::ptr {
-        return MakeShape<ConstantWalk, Leaf>(
-          ctx, *value, std::forward<decltype(rest)>(rest)...);
+        return Constant<Leaf>(ctx, *value,
+                              std::forward<decltype(rest)>(rest)...);
       });
   }
-  return irs::detail::ResolveInput(*doc, [&]<typename Input> -> Root::ptr {
+  return Resolve(doc, [&]<typename Input> -> Root::ptr {
     auto root =
       memory::make_managed<Posting<Input, utils::Empty, utils::Empty>>(
         std::piecewise_construct, std::forward_as_tuple(),
         std::forward_as_tuple());
-    root->Prepare(meta, *doc, segment, own, args, irs::detail::LayoutOf(own),
+    root->Prepare(meta, doc, segment, own, args, irs::detail::LayoutOf(own),
                   irs::detail::BoundsOf(own));
     return root;
   });

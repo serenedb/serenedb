@@ -22,13 +22,13 @@
 
 #include <absl/strings/str_cat.h>
 
-#include <duckdb/common/vector/struct_vector.hpp>
-#include <duckdb/common/vector_operations/unary_executor.hpp>
-#include <duckdb/function/scalar_function.hpp>
-#include <duckdb/function/table_function.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/main/client_context_state.hpp>
-#include <duckdb/main/extension/extension_loader.hpp>
+#include <iresearch/common/vector/struct_vector.hpp>
+#include <iresearch/common/vector_operations/unary_executor.hpp>
+#include <iresearch/function/scalar_function.hpp>
+#include <iresearch/function/table_function.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/client_context_state.hpp>
+#include <iresearch/main/extension/extension_loader.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -36,40 +36,23 @@
 #include <string_view>
 #include <utility>
 
-#include "auth/enforce.h"
 #include "backup/backup_label.h"
 #include "backup/backup_session.h"
-#include "connector/duckdb_client_state.h"
 #include "pg/connection_context.h"
 #include "pg/types/logical.h"
 
 namespace sdb::connector {
 namespace {
 
-constexpr std::string kOwnershipKey = "sdb_backup_ownership";
 constexpr std::string_view kPgBackupStart = "pg_backup_start";
 constexpr std::string_view kPgBackupStop = "pg_backup_stop";
 constexpr std::string_view kPgWalfileName = "pg_walfile_name";
-
-struct BackupOwnership final : duckdb::ClientContextState {
-  ~BackupOwnership() final {
-    backup::BackupSession::Instance().AbortIfOwnedBy(this);
-  }
-};
-
-const void* OwnershipOf(duckdb::ClientContext& context) {
-  return context.registered_state->Get<BackupOwnership>(kOwnershipKey).get();
-}
 
 void PgBackupStartFunction(duckdb::DataChunk& args,
                            duckdb::ExpressionState& state,
                            duckdb::Vector& result) {
   auto& context = state.GetContext();
-  auth::RequireSuperuser(context, kPgBackupStart);
-  auto client_state =
-    context.registered_state->Get<SereneDBClientState>(kSereneDBClientStateKey);
-  SDB_ASSERT(client_state);
-  auto& conn = client_state->GetConnectionContext();
+  auto& conn = ConnectionContext::Get(context);
   if (!conn.GetSendBuffer()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                     ERR_MSG(kPgBackupStart, " requires a PG wire connection"));
@@ -81,25 +64,8 @@ void PgBackupStartFunction(duckdb::DataChunk& args,
       continue;
     }
     const auto& text = label.GetValue();
-    const auto ownership =
-      context.registered_state->GetOrCreate<BackupOwnership>(kOwnershipKey);
-    const auto start = backup::BackupSession::Instance().Begin(
-      context, {ownership.get(), conn.GetBackendPid()},
-      std::string_view{text.GetData(), text.GetSize()},
-      client_state->Progress());
-    for (const auto& name : start.with_failed_checkpoint) {
-      auto message =
-        absl::StrCat("checkpoints of database \"", name,
-                     "\" have failed; the backup holds its WAL as the failed "
-                     "checkpoint left it");
-      SDB_WARN(GENERAL, message,
-               "; check the database before relying on the backup");
-      conn.AddNotice(
-        SQL_ERROR_DATA(ERR_CODE(ERRCODE_WARNING), ERR_MSG(std::move(message)),
-                       ERR_HINT("Check the database before relying on the "
-                                "backup.")));
-    }
-    out.WriteValue(start.lsn);
+    out.WriteValue(backup::BackupSession::Instance().Begin(
+      context, {&conn, conn.GetBackendPid()}, text.AsView(), conn.Progress()));
   }
 }
 
@@ -133,17 +99,15 @@ void PgBackupStopFunction(duckdb::DataChunk& args,
                           duckdb::ExpressionState& state,
                           duckdb::Vector& result) {
   auto& context = state.GetContext();
-  auth::RequireSuperuser(context, kPgBackupStop);
   auto& entries = duckdb::StructVector::GetEntries(result);
   WriteFinishedBackups(entries[0], entries[1], entries[2], args.size(),
-                       OwnershipOf(context));
+                       &ConnectionContext::Get(context));
 }
 
 duckdb::unique_ptr<duckdb::FunctionData> PgBackupStopBind(
-  duckdb::ClientContext& context, duckdb::TableFunctionBindInput&,
+  duckdb::ClientContext&, duckdb::TableFunctionBindInput&,
   duckdb::vector<duckdb::LogicalType>& return_types,
   duckdb::vector<duckdb::Identifier>& names) {
-  auth::RequireSuperuser(context, kPgBackupStop);
   names.emplace_back("lsn");
   return_types.emplace_back(pg::PG_LSN());
   names.emplace_back("labelfile");
@@ -171,7 +135,7 @@ void PgBackupStopExecute(duckdb::ClientContext& context,
     return;
   }
   WriteFinishedBackups(output.data[0], output.data[1], output.data[2], 1,
-                       OwnershipOf(context));
+                       &ConnectionContext::Get(context));
   output.SetCardinalityUnsafe(1);
 }
 
@@ -188,6 +152,7 @@ void RegisterBackupFunctions(duckdb::DatabaseInstance& db) {
     .AddParameter("fast", duckdb::LogicalType::BOOLEAN,
                   duckdb::Value::BOOLEAN(false));
   start.SetVolatile();
+  start.required_capability = duckdb::RoleCapability::Superuser;
   loader.RegisterFunction(std::move(start));
   duckdb::TableFunction stop{duckdb::Identifier{kPgBackupStop},
                              {},
@@ -197,6 +162,7 @@ void RegisterBackupFunctions(duckdb::DatabaseInstance& db) {
   stop.GetSignature().AddParameter("wait_for_archive",
                                    duckdb::LogicalType::BOOLEAN,
                                    duckdb::Value::BOOLEAN(true));
+  stop.required_capability = duckdb::RoleCapability::Superuser;
   loader.RegisterFunction(std::move(stop));
   const auto record =
     duckdb::LogicalType::STRUCT({{"lsn", pg::PG_LSN()},
@@ -208,6 +174,7 @@ void RegisterBackupFunctions(duckdb::DatabaseInstance& db) {
                                           duckdb::LogicalType::BOOLEAN,
                                           duckdb::Value::BOOLEAN(true));
   stop_record.SetVolatile();
+  stop_record.required_capability = duckdb::RoleCapability::Superuser;
   loader.RegisterFunction(std::move(stop_record));
   loader.RegisterFunction(
     duckdb::ScalarFunction{duckdb::Identifier{kPgWalfileName},

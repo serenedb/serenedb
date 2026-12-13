@@ -1,0 +1,74 @@
+show-column-names false
+
+# description: Statistics propagation test with varchars
+
+statement ok
+CREATE TABLE varchars AS SELECT * FROM (VALUES ('Mark'), ('Hannes'), ('World')) tbl(v);
+
+statement ok
+PRAGMA explain_output = OPTIMIZED_ONLY;
+
+# no unicode
+query rowsort
+SELECT LENGTH(v), STRLEN(v) FROM varchars
+----
+4	4
+5	5
+6	6
+
+query rowsort
+SELECT STRPOS(v, 'e') FROM varchars
+----
+0
+0
+5
+
+query rowsort
+SELECT UPPER(v), LOWER(v) FROM varchars
+----
+HANNES	hannes
+MARK	mark
+WORLD	world
+
+query rowsort
+SELECT SUBSTR(v, 2, 2) FROM varchars
+----
+an
+ar
+or
+
+# unicode
+statement ok
+INSERT INTO varchars VALUES ('Mühleisen');
+
+query rowsort
+SELECT LENGTH(v), STRLEN(v) FROM varchars
+----
+4	4
+5	5
+6	6
+9	10
+
+query rowsort
+SELECT STRPOS(v, 'e') FROM varchars
+----
+0
+0
+5
+5
+
+query rowsort
+SELECT UPPER(v), LOWER(v) FROM varchars
+----
+HANNES	hannes
+MARK	mark
+MÜHLEISEN	mühleisen
+WORLD	world
+
+query rowsort
+SELECT SUBSTR(v, 2, 2) FROM varchars
+----
+an
+ar
+or
+üh

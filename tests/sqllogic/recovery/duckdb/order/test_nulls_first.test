@@ -1,0 +1,138 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test NULLS FIRST/NULLS LAST
+
+statement ok
+SET default_null_order='nulls_first';
+
+statement ok
+CREATE TABLE integers(i INTEGER)
+
+statement ok
+INSERT INTO integers VALUES (1), (NULL)
+
+# default is NULLS FIRST
+query
+SELECT * FROM integers ORDER BY i
+----
+NULL
+1
+
+query
+SELECT * FROM integers ORDER BY i NULLS FIRST
+----
+NULL
+1
+
+query
+SELECT * FROM integers ORDER BY i NULLS LAST
+----
+1
+NULL
+
+query
+SELECT 10 AS j, i FROM integers ORDER BY j, i NULLS LAST
+----
+10	1
+10	NULL
+
+# multiple columns with a mix
+statement ok
+CREATE TABLE test(i INTEGER, j INTEGER)
+
+statement ok
+INSERT INTO test VALUES (1, 1), (NULL, 1), (1, NULL)
+
+query
+SELECT * FROM test ORDER BY i NULLS FIRST, j NULLS LAST
+----
+NULL	1
+1	1
+1	NULL
+
+query
+SELECT * FROM test ORDER BY i NULLS FIRST, j NULLS FIRST
+----
+NULL	1
+1	NULL
+1	1
+
+query
+SELECT * FROM test ORDER BY i NULLS LAST, j NULLS FIRST
+----
+1	NULL
+1	1
+NULL	1
+
+# now in window functions
+query
+SELECT i, j, row_number() OVER (PARTITION BY i ORDER BY j NULLS FIRST) FROM test ORDER BY i NULLS FIRST, j NULLS FIRST;
+----
+NULL	1	1
+1	NULL	1
+1	1	2
+
+query
+SELECT i, j, row_number() OVER (PARTITION BY i ORDER BY j NULLS LAST) FROM test ORDER BY i NULLS FIRST, j NULLS FIRST;
+----
+NULL	1	1
+1	NULL	2
+1	1	1
+
+# TOP N
+query
+SELECT * FROM test ORDER BY i NULLS FIRST, j NULLS LAST LIMIT 2
+----
+NULL	1
+1	1
+
+query
+SELECT * FROM test ORDER BY i NULLS LAST, j NULLS LAST LIMIT 2
+----
+1	1
+1	NULL
+
+# Test NULLS FIRST/NULLS LAST PRAGMA
+# default is NULLS FIRST
+query
+SELECT * FROM integers ORDER BY i
+----
+NULL
+1
+
+# changed default now
+statement ok
+PRAGMA default_null_order='NULLS LAST'
+
+query
+SELECT * FROM integers ORDER BY i
+----
+1
+NULL
+
+statement ok
+PRAGMA default_null_order='NULLS FIRST'
+
+statement error
+PRAGMA default_null_order())
+----
+<REGEX>:.*syntax error.*
+
+
+statement error
+PRAGMA default_null_order='UNKNOWN'
+----
+<REGEX>:.*Unrecognized parameter for option.*
+
+
+statement error
+PRAGMA default_null_order=UNKNOWN)
+----
+<REGEX>:.*syntax error.*
+
+
+statement error
+PRAGMA default_null_order=3)
+----
+<REGEX>:.*syntax error.*

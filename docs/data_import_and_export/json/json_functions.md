@@ -1,11 +1,14 @@
 ---
 title: JSON Functions
+description: "Reference for SereneDB's JSON functions: extract values with -> and ->> or JSONPath, aggregate rows into JSON, and expand JSON into rows and nested types."
 sidebar_position: 6
 split: headings
 ---
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 import DocCallout from "@site/src/components/DocCallout";
+
+To build JSON from SQL values, see [Create JSON in SQL](creating_json.md).
 
 ## JSON Extraction Functions
 
@@ -24,7 +27,7 @@ For example:
 <SqlLogicTest id="data_import_and_export/json/json_functions/example_001" />
 
 <DocCallout type="attention">
-SereneDB's JSON data type uses [0-based indexing](../../data_import_and_export/json/overview.md#indexing).
+SereneDB's JSON data type uses [0-based indexing](../../data/formats/json.md#indexing).
 </DocCallout>
 
 The examples below use this dataset:
@@ -45,7 +48,7 @@ The operators chain, so a nested array comes back as `JSON`:
 
 <SqlLogicTest id="data_import_and_export/json/json_functions/example_006" />
 
-Index into an array with an integer ([0-based](../../data_import_and_export/json/overview.md#indexing)); negative indices count from the end:
+Index into an array with an integer ([0-based](../../data/formats/json.md#indexing)); negative indices count from the end:
 
 <SqlLogicTest id="data_import_and_export/json/json_functions/example_007" />
 
@@ -81,6 +84,9 @@ Passing a `LIST` of keys extracts them all in a single pass, which is faster and
 
 The following scalar JSON functions can be used to gain information about the stored JSON values.
 With the exception of `json_valid(json)`, all JSON functions produce an error when invalid JSON is supplied.
+A function given a path reads only the keys on its way and returns the value it leads to as written, with the white space outside strings removed: numbers keep their text (`1.50` stays `1.50`), and an error elsewhere in the document or inside that value goes unnoticed. Wildcards and `..` return their matches in document order. With `SET json_strict_paths = true` the function checks the whole document first:
+
+<SqlLogicTest id="data_import_and_export/json/json_functions/example_056" />
 
 We support two kinds of notations to describe locations within JSON: [JSON Pointer](https://datatracker.ietf.org/doc/html/rfc6901) and JSONPath.
 
@@ -103,7 +109,7 @@ The JSONPath syntax separates fields with a `.`, and accesses array elements wit
 
 <SqlLogicTest id="data_import_and_export/json/json_functions/example_018" />
 
-Note that SereneDB's JSON data type uses [0-based indexing](../../data_import_and_export/json/overview.md#indexing).
+Note that SereneDB's JSON data type uses [0-based indexing](../../data/formats/json.md#indexing).
 
 JSONPath is more expressive, and can also access from the back of lists:
 

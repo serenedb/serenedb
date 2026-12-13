@@ -1,0 +1,25 @@
+mode skip https://github.com/serenedb/serenedb/issues/3064
+show-column-names false
+control comparemode duckdb
+
+# description: Test Sequence on results produce by the google fuzzer
+
+statement ok
+creAte
+sequence
+uGeõó±õõõõ.õõõ.õ;
+
+statement ok
+creAte
+sequence
+uGeõõõõõ..õ;
+
+statement ok
+creAte
+sequence
+uGeõõõõõ..õ;
+
+statement error Schema with name uGeõó±õõõõ does not exist!
+creAte
+sequence
+uGeõõõõ

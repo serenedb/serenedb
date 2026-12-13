@@ -1,0 +1,31 @@
+show-column-names false
+
+# description: SQLancer bug that detected a sanitizer trigger when casting a double to a bigint
+
+query
+select 9.2233720368547750E+18::int8;
+----
+9223372036854774784
+
+statement error
+select 9.2233720368547758E+18::real::int8;
+----
+<REGEX>:.*FLOAT.*is out of range for.*INT64.*
+
+
+statement error
+select 9.2233720368547758E+18::int8;
+----
+<REGEX>:.*DOUBLE.*is out of range for.*INT64.*
+
+
+statement error
+select 2147483648::real::int4;
+----
+<REGEX>:.*FLOAT.*is out of range for.*INT32.*
+
+
+statement error
+select 2147483648::double::int4;
+----
+<REGEX>:.*DOUBLE.*is out of range for.*INT32.*

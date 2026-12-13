@@ -1,5 +1,6 @@
 ---
 title: TRY
+description: "Wrap an expression in TRY to get NULL for rows where it fails, such as a bad cast or integer overflow. It can't wrap aggregates or volatile functions."
 split: headings
 ---
 
@@ -9,7 +10,7 @@ import DocCallout from "@site/src/components/DocCallout";
 The `TRY` expression ensures that errors caused by the input rows in the child (scalar) expression result in `NULL` for those rows, instead of causing the query to throw an error.
 
 <DocCallout type="tip">
-The `TRY` expression was inspired by the [`TRY_CAST` expression](../../sql/expressions/cast/index.md#try_cast).
+The `TRY` expression was inspired by the [`TRY_CAST` expression](../../reference/sql/expressions/casting.md#try_cast).
 </DocCallout>
 
 ## Examples

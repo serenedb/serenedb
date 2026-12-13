@@ -1,0 +1,37 @@
+mode skip https://github.com/serenedb/serenedb/issues/3060
+show-column-names false
+control comparemode duckdb
+
+# description: Test ALTER TABLE RENAME COLUMN with rollback
+
+statement ok
+SET default_transaction_invalidation_policy='SYNTACTIC_ERRORS_DO_NOT_INVALIDATE';
+
+# CREATE TABLE
+statement ok
+CREATE TABLE test(i INTEGER, j INTEGER)
+
+statement ok
+START TRANSACTION
+
+# rename the column in the first transaction
+statement ok
+ALTER TABLE test RENAME COLUMN i TO k
+
+# now we should see the new name
+statement error Referenced column "i" not found in FROM clause
+SELECT i FROM test
+
+statement ok
+SELECT k FROM test
+
+# rollback
+statement ok
+ROLLBACK
+
+# now we should see the old name again
+statement ok
+SELECT i FROM test
+
+statement error Referenced column "k" not found in FROM clause
+SELECT k FROM test

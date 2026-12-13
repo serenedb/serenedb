@@ -11,12 +11,11 @@ def test_pdf_notices_in_binary_install(tmp_path):
     source = tmp_path / "source"
     shutil.copytree(ROOT / "resources/licenses/pdf", source / "resources/licenses/pdf")
     licenses = {
-        "duckdb_pdf": ["LICENSE"],
         "podofo": ["COPYING.MPL", "NOTICE", "3rdparty/chromium/pdfium/LICENSE",
                    "3rdparty/chromium/numerics/LICENSE",
                    "src/podofo/private/LiberaLean/LICENSE.txt"],
         "freetype": ["LICENSE.TXT", "docs/FTL.TXT"],
-        "duckdb": ["third_party/utf8proc/LICENSE"],
+        "utf8proc": ["LICENSE"],
     }
     for dependency, paths in licenses.items():
         directory = source / "third_party" / dependency
@@ -29,6 +28,9 @@ def test_pdf_notices_in_binary_install(tmp_path):
                       "-c", "core.hooksPath=/dev/null", "commit", "-qm", "fixture"]):
             subprocess.run(["git", "-C", str(directory), *args], check=True, timeout=10)
     project = tmp_path / "project"
+    reader = source / "iresearch/pdf"
+    reader.mkdir(parents=True)
+    shutil.copyfile(ROOT / "iresearch/pdf/LICENSE", reader / "LICENSE")
     project.mkdir()
     (project / "CMakeLists.txt").write_text(
         'cmake_minimum_required(VERSION 3.28)\n'
@@ -52,7 +54,7 @@ def test_pdf_notices_in_binary_install(tmp_path):
 
     notices = destination / "share/doc/serenedb/pdf"
     source_notice = (notices / "NOTICE.md").read_text()
-    for dependency in ("podofo", "freetype", "duckdb_pdf"):
+    for dependency in ("podofo", "freetype"):
         revision = subprocess.check_output(
             ["git", "-C", str(source / "third_party" / dependency), "rev-parse", "HEAD"],
             text=True, timeout=10,
@@ -61,7 +63,6 @@ def test_pdf_notices_in_binary_install(tmp_path):
         assert f"https://github.com/serenedb/{repository}/tree/{revision}" in source_notice
     assert "@PDF_" not in source_notice
     for installed, original in (
-        ("duckdb_pdf/LICENSE", "duckdb_pdf/LICENSE"),
         ("podofo/COPYING.MPL", "podofo/COPYING.MPL"),
         ("podofo/NOTICE", "podofo/NOTICE"),
         ("podofo/LiberaLean/LICENSE.txt", "podofo/src/podofo/private/LiberaLean/LICENSE.txt"),
@@ -69,10 +70,11 @@ def test_pdf_notices_in_binary_install(tmp_path):
         ("podofo/numerics/LICENSE", "podofo/3rdparty/chromium/numerics/LICENSE"),
         ("freetype/FTL.TXT", "freetype/docs/FTL.TXT"),
         ("freetype/LICENSE.TXT", "freetype/LICENSE.TXT"),
-        ("utf8proc/LICENSE", "duckdb/third_party/utf8proc/LICENSE"),
+        ("utf8proc/LICENSE", "utf8proc/LICENSE"),
     ):
         assert (notices / installed).read_bytes() == (source / "third_party" / original).read_bytes()
     assert "Permission is hereby granted" in (notices / "podofo/THIRD_PARTY.txt").read_text()
+    assert (notices / "reader/LICENSE").read_bytes() == (reader / "LICENSE").read_bytes()
     freetype_notices = (notices / "freetype/THIRD_PARTY.txt").read_text()
     assert freetype_notices == (source / "resources/licenses/pdf/FREETYPE_THIRD_PARTY.txt").read_text()
     for holder in ("Francesco Zappa Nardelli", "New Mexico State University",

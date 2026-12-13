@@ -1,0 +1,49 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Reject Postgres timestamps outside DuckDB's supported range
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+
+statement ok
+CALL postgres_execute('s', 'DROP TABLE IF EXISTS timestamp_range_test')
+
+statement ok
+CALL postgres_execute('s', 'CREATE TABLE timestamp_range_test (id INTEGER PRIMARY KEY, ts TIMESTAMP, tstz TIMESTAMPTZ)')
+
+# postgres_execute sends this directly to PostgreSQL, whose timestamp range is wider than DuckDB's.
+statement ok
+CALL postgres_execute('s', 'INSERT INTO timestamp_range_test VALUES
+	(1, ''294276-12-31 23:59:59'', ''294276-12-31 23:59:59+00''),
+	(2, ''10000-01-01 00:00:00'',  ''10000-01-01 00:00:00+00''),
+	(3, ''2026-01-15 12:00:00'',   ''2026-01-15 12:00:00+00''),
+	(4, ''4713-01-01 BC'',         ''4713-01-01 BC'')')
+
+# TODO: investigate me
+#4	4713-01-01 (BC) 00:00:00	4713-01-01 (BC) 00:25:21+00
+query
+SELECT id, ts::VARCHAR, tstz::VARCHAR FROM s.timestamp_range_test WHERE id > 1 AND id < 4 ORDER BY id
+----
+2	10000-01-01 00:00:00	10000-01-01 00:00:00+00
+3	2026-01-15 12:00:00	2026-01-15 12:00:00+00
+
+statement error timestamp out of range
+SELECT ts FROM s.timestamp_range_test WHERE id = 1
+
+statement error timestamp out of range
+SELECT tstz FROM s.timestamp_range_test WHERE id = 1
+
+statement error timestamp out of range
+COPY (SELECT ts, tstz FROM s.timestamp_range_test WHERE id = 1) TO '${__TEST_DIR__}/timestamp_range.parquet' (FORMAT PARQUET)

@@ -30,34 +30,31 @@
 
 #include <algorithm>
 #include <chrono>
-#include <duckdb/catalog/catalog.hpp>
-#include <duckdb/catalog/catalog_entry/index_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/subscription_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/trigger_catalog_entry.hpp>
-#include <duckdb/catalog/duck_catalog.hpp>
-#include <duckdb/common/types/column/column_data_collection.hpp>
-#include <duckdb/execution/operator/helper/physical_set.hpp>
-#include <duckdb/main/attached_database.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/main/connection.hpp>
-#include <duckdb/main/database_manager.hpp>
-#include <duckdb/main/settings.hpp>
-#include <duckdb/parser/constraints/foreign_key_constraint.hpp>
-#include <duckdb/parser/constraints/unique_constraint.hpp>
-#include <duckdb/parser/expression/columnref_expression.hpp>
-#include <duckdb/parser/parsed_data/alter_sequence_info.hpp>
-#include <duckdb/parser/parsed_data/alter_table_info.hpp>
-#include <duckdb/parser/statement/alter_statement.hpp>
-#include <duckdb/planner/binder.hpp>
-#include <duckdb/storage/buffer_manager.hpp>
-#include <duckdb/storage/data_table.hpp>
-#include <duckdb/transaction/duck_transaction.hpp>
+#include <iresearch/catalog/catalog.hpp>
+#include <iresearch/catalog/catalog_entry/index_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/trigger_catalog_entry.hpp>
+#include <iresearch/common/types/column/column_data_collection.hpp>
+#include <iresearch/execution/operator/helper/physical_set.hpp>
+#include <iresearch/main/attached_database.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/connection.hpp>
+#include <iresearch/main/database_manager.hpp>
+#include <iresearch/main/settings.hpp>
+#include <iresearch/parser/constraints/foreign_key_constraint.hpp>
+#include <iresearch/parser/constraints/unique_constraint.hpp>
+#include <iresearch/parser/expression/columnref_expression.hpp>
+#include <iresearch/parser/parsed_data/alter_sequence_info.hpp>
+#include <iresearch/parser/parsed_data/alter_table_info.hpp>
+#include <iresearch/parser/statement/alter_statement.hpp>
+#include <iresearch/planner/binder.hpp>
+#include <iresearch/storage/buffer_manager.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
+#include <iresearch/utils/pg/error_mapping.hpp>
 #include <iresearch/utils/static_strings.hpp>
 #include <optional>
 #include <string_view>
@@ -65,20 +62,19 @@
 #include <yaclib/async/contract.hpp>
 #include <yaclib/coro/await_on.hpp>
 
-#include "auth/role_closure.h"
 #include "catalog/catalog.h"
 #include "catalog/entry/subscription.h"
-#include "connector/duckdb_client_state.h"
+#include "catalog/transaction.h"
 #include "network/asio_awaitable.h"
 #include "network/pg/wire_frames.h"
-#include "network/server.h"
-#include "pg/commands/create_subscription.h"
 #include "pg/connection_context.h"
 #include "pg/protocol.h"
 #include "pg/sql_utils.h"
 #include "pg/types/mapping.h"
+#include "pg/types/pg_lsn.h"
 #include "replication/repl_source.h"
 #include "replication/settings.h"
+#include "runtime/runtime.h"
 
 namespace sdb::replication {
 namespace {
@@ -217,6 +213,7 @@ yaclib::Task<> PgReplicationClient::RunClient() {
       streaming = false;
     }
     streaming = streaming && co_await Guarded(StartReplication());
+    _streaming.store(streaming, std::memory_order_release);
     co_await RunJob(Job::Stream);
     if (streaming) {
       auto feedback = FeedbackLoop();
@@ -430,7 +427,7 @@ yaclib::Task<bool> PgReplicationClient::SyncParallel(size_t workers) {
   auto target = _target;
   _target.relations = std::move(relations);
   target.conninfo.hosts = {_host};
-  auto* pool = Server::instance().IoPool();
+  auto* pool = &Runtime::Get().IoPool();
   std::vector<duckdb::shared_ptr<TableSyncWorker>> sessions;
   std::vector<yaclib::Future<bool>> results;
   sessions.reserve(workers);
@@ -904,7 +901,7 @@ yaclib::Task<> PgReplicationClient::ReplicationLoop() {
   try {
     _setup_ok = SetupApplyConnection();
   } catch (const std::exception& ex) {
-    ApplyFailed(network::pg::ToSqlError(ex));
+    ApplyFailed(irs::pg::ToSqlError(ex));
   }
   _setup_done.Set();
   if (!_setup_ok) {
@@ -964,7 +961,7 @@ yaclib::Task<> PgReplicationClient::ReplicationLoop() {
         ok = co_await ApplyMessage(*message);
       }
     } catch (const std::exception& ex) {
-      ApplyFailed(network::pg::ToSqlError(ex));
+      ApplyFailed(irs::pg::ToSqlError(ex));
     }
     if (!ok) {
       _stream.Abort();
@@ -1011,9 +1008,6 @@ void PgReplicationClient::OnRelation(const RelationMessage& message) {
       return;
     }
     info.mapped = true;
-    if (table->IsDuckTable()) {
-      info.storage = table->GetStorage().weak_from_this();
-    }
     info.owner = table->permissions.owner;
     table->ScanTriggers(
       table->ParentCatalog().GetCatalogTransaction(*this->_conn->context),
@@ -1076,7 +1070,7 @@ void PgReplicationClient::OnRelation(const RelationMessage& message) {
       .Scan(*this->_conn->context, duckdb::CatalogType::INDEX_ENTRY,
             [&](duckdb::CatalogEntry& entry) {
               const auto& index = entry.Cast<duckdb::IndexCatalogEntry>();
-              if (!index.IsUnique() || index.GetTableName() != table->name) {
+              if (!index.IsUnique() || index.table_oid != table->oid) {
                 return;
               }
               std::vector<std::string_view> names;
@@ -1204,7 +1198,7 @@ void PgReplicationClient::PushRemoteLsn(uint64_t end_lsn) {
     return;
   }
   if (auto* subscription = VisibleSubscription()) {
-    duckdb::DuckTransaction::Get(context, *_database)
+    catalog::SessionOf(context, _database->GetCatalog())
       .PushReplicationLsn(*subscription, end_lsn);
   }
 }
@@ -1391,8 +1385,7 @@ yaclib::Task<> PgReplicationClient::ApplyTruncate(
       }
     }
     for (size_t i = 0; message.cascade && i < tables.size(); ++i) {
-      for (auto& referencing :
-           duckdb::Binder::TruncateReferencingTables(context, tables[i])) {
+      for (auto& referencing : tables[i].get().ReferencingTables(context)) {
         add(referencing, referencing.get().permissions.owner);
       }
     }
@@ -1472,33 +1465,6 @@ yaclib::Task<bool> PgReplicationClient::MultipleUniqueConflicts(
   co_return conflicting.value_or(0) > 0;
 }
 
-void PgReplicationClient::LimitKeyFilter(const RelInfo& relation,
-                                         const RowShape& shape) {
-  auto& context = *this->_conn->context;
-  auto limit = duckdb::Settings::Get<duckdb::DynamicOrFilterThresholdSetting>(
-    duckdb::DBConfig::GetConfig(context));
-  const auto indexed = [&](const std::vector<size_t>& unique) {
-    return unique.size() == 1 && unique.front() == shape.keys.front();
-  };
-  if (shape.keys.size() == 1 && absl::c_any_of(relation.unique_keys, indexed)) {
-    if (const auto storage = relation.storage.lock()) {
-      const auto rows =
-        static_cast<double>(storage->GetTotalRows()) *
-        duckdb::Settings::Get<duckdb::IndexScanPercentageSetting>(context);
-      limit = std::max(
-        {limit,
-         duckdb::Settings::Get<duckdb::IndexScanMaxCountSetting>(context),
-         static_cast<duckdb::idx_t>(rows)});
-    }
-  }
-  if (limit !=
-      duckdb::Settings::Get<duckdb::DynamicOrFilterThresholdSetting>(context)) {
-    duckdb::PhysicalSet::SetVariable(
-      context, duckdb::Identifier{"dynamic_or_filter_threshold"},
-      duckdb::SetScope::SESSION, duckdb::Value::UBIGINT(limit));
-  }
-}
-
 yaclib::Task<bool> PgReplicationClient::RunBatch() {
   const auto& relation = *_batch.rel;
   const auto& shape = _batch.shape;
@@ -1540,15 +1506,12 @@ yaclib::Task<bool> PgReplicationClient::RunBatch() {
     _batch.retained = &*retained;
   }
   absl::Cleanup release = [this] { _batch.retained = nullptr; };
-  if (shape.op != 'I' && !shape.full) {
-    LimitKeyFilter(relation, shape);
-  }
   std::optional<int64_t> affected;
   irs::pg::SqlErrorData error;
   try {
     affected = co_await RunPrepared(*statement);
   } catch (const std::exception& ex) {
-    error = network::pg::ToSqlError(ex);
+    error = irs::pg::ToSqlError(ex);
   }
   if (!affected) {
     if (error.errcode == ERRCODE_UNIQUE_VIOLATION && shape.op != 'D') {

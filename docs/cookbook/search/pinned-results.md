@@ -1,5 +1,6 @@
 ---
 title: Pinned Results
+description: "Pin chosen results to the top of a search in SQL with a CASE in ORDER BY, set the pinned order with array_position and rank the rest by BM25."
 sidebar_position: 14
 split: page
 ---
@@ -43,6 +44,6 @@ You can spell the same thing as a `UNION ALL`: the pinned rows on top concatenat
 
 ## See also
 
-- [BM25/TFIDF Ranking](./ranking.md): the relevance scoring the organic order is built on
+- [BM25 vs TF-IDF](./ranking.md): the relevance scoring the organic order is built on
 - [Relevance Tuning](./boosting.md): boost fields and blend business signals into the score
 - [Scoring reference](../../sql/functions/search/scoring.md): the `BM25` and `TFIDF` signatures

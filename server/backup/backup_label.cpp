@@ -30,7 +30,6 @@
 #include <absl/strings/str_split.h>
 #include <absl/strings/strip.h>
 
-#include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <string>
 #include <vector>
 
@@ -42,13 +41,9 @@ namespace {
 
 constexpr std::string_view kStartLocation = "START WAL LOCATION: ";
 constexpr std::string_view kFormatKey = "SERENEDB BACKUP FORMAT: ";
-constexpr std::string_view kSystemKey = "SERENEDB SYSTEM IDENTIFIER: ";
-constexpr std::string_view kCatalogKey = "SERENEDB CATALOG LOG: ";
-constexpr std::string_view kDatabaseKey = "SERENEDB DATABASE: ";
-constexpr std::string_view kStoreKey = "SERENEDB STORE: ";
+constexpr std::string_view kServerKey = "SERENEDB SERVER: ";
+constexpr std::string_view kSnapshotKey = "SERENEDB SNAPSHOT: ";
 constexpr std::string_view kChecksumKey = "SERENEDB CHECKSUM: ";
-constexpr std::string_view kCutMode = "cut";
-constexpr std::string_view kFailedCheckpointMode = "failed_checkpoint";
 constexpr std::string_view kSereneDBPrefix = "SERENEDB ";
 
 std::string Checksum(std::string_view text) {
@@ -82,7 +77,7 @@ std::string WalFileName(uint64_t lsn) {
 }
 
 std::string BuildBackupLabel(std::string_view label, uint64_t start_lsn,
-                             uint64_t system_identifier, absl::Time start_time,
+                             const UniqueId& server_id, absl::Time start_time,
                              const Cut& cut) {
   const auto one_line = absl::StrReplaceAll(label, {{"\n", " "}, {"\r", " "}});
   const auto lsn = pg::FormatLsn(start_lsn);
@@ -92,18 +87,8 @@ std::string BuildBackupLabel(std::string_view label, uint64_t start_lsn,
     "BACKUP FROM: primary\n", "START TIME: ",
     absl::FormatTime("%Y-%m-%d %H:%M:%S UTC", start_time, absl::UTCTimeZone()),
     "\n", "LABEL: ", one_line, "\n", "START TIMELINE: ", kTimeline, "\n",
-    kFormatKey, kBackupLabelFormat, "\n", kSystemKey, system_identifier, "\n",
-    kCatalogKey, cut.catalog_link.string(), " ", cut.catalog_log_size, "\n");
-  for (const auto& database : cut.databases) {
-    absl::StrAppend(
-      &out, kDatabaseKey, database.oid, " ", database.checkpoint_iteration, " ",
-      database.wal_size, " ", database.retained_from, " ",
-      database.with_failed_checkpoint ? kFailedCheckpointMode : kCutMode, "\n");
-  }
-  for (const auto& store : cut.stores) {
-    absl::StrAppend(&out, kStoreKey, store.database_oid, "/", store.oid, " ",
-                    store.generation, "\n");
-  }
+    kFormatKey, kBackupLabelFormat, "\n", kServerKey, server_id.Hex(), "\n",
+    kSnapshotKey, cut.snapshot, "\n");
   absl::StrAppend(&out, kChecksumKey, Checksum(out), "\n");
   return out;
 }
@@ -123,9 +108,8 @@ absl::StatusOr<BackupLabel> ParseBackupLabel(std::string_view text) {
   BackupLabel label;
   bool has_start = false;
   bool has_format = false;
-  bool has_system = false;
-  bool has_catalog = false;
-  irs::containers::FlatHashSet<duckdb::idx_t> databases;
+  bool has_server = false;
+  bool has_snapshot = false;
   for (auto line :
        absl::StrSplit(text.substr(0, checksum_at), '\n', absl::SkipEmpty())) {
     std::string_view value;
@@ -149,54 +133,28 @@ absl::StatusOr<BackupLabel> ParseBackupLabel(std::string_view text) {
           absl::StrCat("unsupported backup_label format ", format));
       }
       has_format = true;
-    } else if (absl::ConsumePrefix(&value, kSystemKey)) {
-      if (!ParseFields(value, label.system_identifier)) {
+    } else if (absl::ConsumePrefix(&value, kServerKey)) {
+      const auto server_id =
+        UniqueId::FromHex(absl::StripAsciiWhitespace(value));
+      if (!server_id || !*server_id) {
         return Malformed(line);
       }
-      has_system = true;
-    } else if (absl::ConsumePrefix(&value, kCatalogKey)) {
-      const auto space = value.rfind(' ');
-      if (space == std::string_view::npos || space == 0 ||
-          !absl::SimpleAtoi(value.substr(space + 1),
-                            &label.cut.catalog_log_size)) {
+      label.server_id = *server_id;
+      has_server = true;
+    } else if (absl::ConsumePrefix(&value, kSnapshotKey)) {
+      label.cut.snapshot = absl::StripAsciiWhitespace(value);
+      if (label.cut.snapshot.empty() || label.cut.snapshot == "." ||
+          label.cut.snapshot == ".." ||
+          label.cut.snapshot.find('/') != std::string::npos) {
         return Malformed(line);
       }
-      label.cut.catalog_link = std::string{value.substr(0, space)};
-      has_catalog = true;
-    } else if (absl::ConsumePrefix(&value, kDatabaseKey)) {
-      DatabaseCut database;
-      const auto mode_at = value.rfind(' ');
-      if (mode_at == std::string_view::npos) {
-        return Malformed(line);
-      }
-      const auto mode = value.substr(mode_at + 1);
-      if (mode != kCutMode && mode != kFailedCheckpointMode) {
-        return Malformed(line);
-      }
-      database.with_failed_checkpoint = mode == kFailedCheckpointMode;
-      if (!ParseFields(value.substr(0, mode_at), database.oid,
-                       database.checkpoint_iteration, database.wal_size,
-                       database.retained_from) ||
-          database.retained_from > database.checkpoint_iteration ||
-          !databases.insert(database.oid).second) {
-        return Malformed(line);
-      }
-      label.cut.databases.push_back(database);
-    } else if (absl::ConsumePrefix(&value, kStoreKey)) {
-      StoreCut store;
-      const auto slash = value.find('/');
-      if (slash == std::string_view::npos ||
-          !absl::SimpleAtoi(value.substr(0, slash), &store.database_oid) ||
-          !ParseFields(value.substr(slash + 1), store.oid, store.generation)) {
-        return Malformed(line);
-      }
-      label.cut.stores.push_back(store);
+      has_snapshot = true;
     } else {
       return absl::InvalidArgumentError(
         absl::StrCat("unknown backup_label line: \"", line, "\""));
     }
   }
-  if (!has_start || !has_format || !has_system || !has_catalog) {
+  if (!has_start || !has_format || !has_server || !has_snapshot) {
     return absl::InvalidArgumentError(
       "backup_label is missing a required line");
   }

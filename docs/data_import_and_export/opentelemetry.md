@@ -1,16 +1,17 @@
 ---
 title: OpenTelemetry
+description: "Send OpenTelemetry logs, traces and metrics to SereneDB over OTLP/HTTP and query them in SQL tables, with BM25 search on log bodies and facets on attributes."
 split: headings
 ---
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-SereneDB stores OpenTelemetry logs, traces and metrics in a fixed set of **search tables**, so a log body is full-text searchable and rankable with BM25 without a second index relation to maintain.
+SereneDB stores OpenTelemetry logs, traces and metrics in a fixed set of tables with inverted indexes, so a log body is full-text searchable and rankable with BM25 as soon as its export commits.
 
 The schema ships in the repository as [`resources/otel/otel_schema.sql`](https://github.com/serenedb/serenedb/blob/main/resources/otel/otel_schema.sql). Apply it with `psql`, or let the `otel` listener create it at startup.
 
 ```bash
-psql -h 127.0.0.1 -p 5432 -U postgres -d postgres -f resources/otel/otel_schema.sql
+psql -h 127.0.0.1 -p 7890 -U postgres -d postgres -f resources/otel/otel_schema.sql
 ```
 
 ## Receiving OTLP over HTTP
@@ -33,21 +34,7 @@ serened ./data --listen 'postgres://0.0.0.0:7890,http://0.0.0.0:4318?api=otel&db
 | `POST /v1/traces` | `ExportTraceServiceRequest` | `otel_traces` |
 | `POST /v1/metrics` | `ExportMetricsServiceRequest` | the five `otel_metrics_*` tables |
 
-Point any OTel SDK or the collector's stock `otlphttp` exporter at it:
-
-```yaml
-exporters:
-  otlphttp:
-    endpoint: http://serenedb:4318
-    auth:
-      authenticator: basicauth
-
-service:
-  pipelines:
-    logs:
-      receivers: [otlp]
-      exporters: [otlphttp]
-```
+Point an OTel SDK at it, or an [OpenTelemetry Collector](../integrations/opentelemetry-collector.md), which batches the exports of many SDKs and retries failed ones.
 
 A successful export answers `200` with an empty `Export<Signal>ServiceResponse` (`{}`).
 
@@ -57,13 +44,13 @@ Startup leaves a table that exists as it is, and checks that every table has eve
 
 For a schema of your own, start the listener with `create_schema=false`: see [Your own schema](#your-own-schema).
 
-A table dropped or changed after startup fails each export to it with `503` until it is fixed: `the OpenTelemetry schema is missing: …` for a dropped table, and `invalid OpenTelemetry schema: column … is …, expected …` for a changed one. Other failures follow the OTLP retry rules: rejected data answers `400`, which clients do not retry, and a transient server condition (a transaction conflict, out of memory, shutdown) answers `503`, which they do.
+A table dropped or changed after startup fails each export to it with `503` until it is fixed: `the OpenTelemetry schema is missing: …` for a dropped table, and `invalid OpenTelemetry schema: column … is …, expected …` for a changed one. Other failures follow the OTLP retry rules: rejected data answers `400`, and a role with privileges on a table the export writes to, but without `INSERT` on it, answers `403` (`PERMISSION_DENIED`). Clients don't retry these. A transient server condition (a transaction conflict, out of memory, shutdown) answers `503`, which they retry. A role with no privilege on such a table also answers `503`, with `the OpenTelemetry schema is missing`, and so does a role that may not connect to the listener's database.
 
 Each export is written in one transaction, so a failed export stores nothing: a metrics export whose points span several `otel_metrics_*` tables is written to all of them or to none, and a client retry cannot duplicate the tables that succeeded the first time.
 
 ### Encodings
 
-Both OTLP encodings are accepted, and the response always uses the request's:
+Both OTLP encodings are accepted, and the answer to an export uses the request's. An error answered before the payload is decoded, such as `401`, `413` or `415`, is JSON in either case:
 
 | `Content-Type` | Notes |
 |---|---|
@@ -76,50 +63,19 @@ JSON follows the OTLP ProtoJSON rules: both lowerCamelCase and the original snak
 
 The same payload produces the same rows in either encoding.
 
-Request bodies may be compressed with any coding the HTTP listener supports — `gzip` (the collector's default), `zstd`, `br`, `deflate`, `lz4`, `zxc` or `snappy`; see [HTTP Compression](../configuration/http_compression.md). An unsupported `Content-Encoding` answers `415`, and a corrupt compressed body `400`, both before the payload is decoded.
+Request bodies may be compressed with any coding the HTTP listener supports — `gzip` (the collector's default), `zstd`, `br`, `deflate`, `lz4` or `snappy`; see [HTTP Compression](../configuration/http_compression.md). An unsupported `Content-Encoding` answers `415`, and a corrupt compressed body `400`, both before the payload is decoded.
 
-A request body is at most 100 MiB, and a larger one answers `413`. The limit applies to the body after decompression too. A listener that also serves other APIs (`?api=otel&api=es`) applies the largest of their limits to every request.
+A request body is at most 100 MiB, and a larger one answers `413`. The limit applies to the body after decompression too. A listener that also serves other APIs (`?api=otel&api=mcp`) applies the largest of their limits to every request.
 
 ### Batching
 
-Send few large requests rather than many small ones. Each export is one transaction with a fixed cost, and a large export is parsed and inserted on several threads, so throughput grows with the request size up to the 100 MiB limit. SDKs export small batches, so put an OpenTelemetry Collector in front of SereneDB as a batching proxy: the SDKs send to the collector, and its `batch` processor merges their exports into large requests to SereneDB:
+Send few large requests rather than many small ones. Each export is one transaction with a fixed cost, and a large export is parsed and inserted on several threads, so throughput grows with the request size up to the 100 MiB limit. SDKs export small batches, so put an OpenTelemetry Collector in front of SereneDB: the SDKs send to the collector, and it merges their exports into batches of 50000 to 100000 log records, spans or metric data points. Keep a batch small enough that its request stays under 100 MiB after decompression.
 
-```yaml
-processors:
-  batch:
-    send_batch_size: 50000
-    send_batch_max_size: 100000
-    timeout: 5s
-
-exporters:
-  otlphttp:
-    endpoint: http://serenedb:4318
-    auth:
-      authenticator: basicauth
-
-service:
-  pipelines:
-    logs:
-      receivers: [otlp]
-      processors: [batch]
-      exporters: [otlphttp]
-```
-
-The batch sizes count items (log records, spans or metric data points), not bytes: keep `send_batch_max_size` low enough that a request stays under 100 MiB after decompression.
-
-The listener serves several exports at once, each on a connection of its own. When every export is a large batch, throughput and latency are best with about as many exports in flight as the server has CPU cores. The collector's `otlphttp` exporter sends `sending_queue.num_consumers` exports at once, 10 by default; on a 16-core server:
-
-```yaml
-exporters:
-  otlphttp:
-    endpoint: http://serenedb:4318
-    sending_queue:
-      num_consumers: 16
-```
+The listener serves several exports at once, each on a connection of its own. When every export is a large batch, throughput and latency are best with about as many exports in flight as the server has CPU cores. [Batching](../integrations/opentelemetry-collector.md#batching) on the collector page shows both settings.
 
 Errors of the export itself use `google.rpc.Status`, encoded the same way as the request: `400` for an undecodable payload.
 
-Authentication is the HTTP layer's usual Basic auth against the catalog roles.
+Every request logs in as a role, and the [client authentication rules](../security/client_authentication.md) decide as they do for a `psql` login. The `Authorization` header takes `Basic`, `Bearer` or `ApiKey`, each followed by the base64 encoding of `role:password`.
 
 ### Mapping
 
@@ -149,7 +105,7 @@ OTLP data is stored by these rules:
 
 The five metric tables exist because the OTLP metric shapes do not share a column set — a gauge carries one `DOUBLE PRECISION`, a histogram carries bucket arrays, a summary carries quantile pairs.
 
-Each table is created `WITH (storage = 'search')` and gets one inverted index covering what dashboards filter, group and facet on. Columns outside the index are still stored and retrievable; they are read with a columnstore scan.
+Each table gets one inverted index covering what dashboards filter, group and facet on. Columns outside the index are still stored and retrievable; they are read with a columnstore scan.
 
 ## Your own schema
 
@@ -160,7 +116,7 @@ serened ./data --listen 'postgres://0.0.0.0:7890,http://0.0.0.0:4318?api=otel&cr
 psql -h 127.0.0.1 -p 7890 -U postgres -d postgres -f my_otel_schema.sql
 ```
 
-With `create_schema=false`, startup creates nothing — no database, schema, table or index — so the listener's database must exist, or the server does not start. A missing or mismatched table is logged as a warning at startup instead of stopping the server. Create each table where it does not exist yet: a search table's columns [cannot change](#schema-evolution) once it exists, so the example below uses plain `CREATE`, which fails on a table that is already there instead of skipping it.
+With `create_schema=false`, startup creates nothing — no database, schema, table or index — so the listener's database must exist, or the server does not start. A missing or mismatched table is logged as a warning at startup instead of stopping the server. Create each table where it does not exist yet: the example below uses plain `CREATE`, which fails on a table that is already there instead of skipping it, so a table of another shape is noticed rather than left in place.
 
 Each table must keep every shipped column in its shipped type, in any order; column options that keep the type, such as `USING COMPRESSION`, and the index are yours to choose. An extra column is left `NULL` by ingest, even with a `DEFAULT`.
 
@@ -194,7 +150,7 @@ Facet the attribute with `GROUP BY` on the indexed expression, which the index a
 
 <SqlLogicTest id="data_import_and_export/opentelemetry/attribute_counts" />
 
-`pragma_storage_info` shows the codec of each column:
+`pragma_storage_info` shows the codec each column is stored with. The rows a table still holds in memory are not compressed until it writes them to its segments, so write them out first:
 
 <SqlLogicTest id="data_import_and_export/opentelemetry/body_compression" />
 
@@ -387,11 +343,7 @@ On a column indexed without a dictionary, such as `service_name` or `severity_te
 
 ## Visibility
 
-Search tables are commit-time visible: a row becomes visible to *any* query after the next refresh, governed by `refresh_interval` (1 s by default). Force it when you need determinism, for example in tests:
-
-```sql
-VACUUM (REFRESH_TABLE) otel_logs;
-```
+The rows of an export are visible, full-text matches with `@@` included, to every query whose snapshot is taken after the export commits. A `REPEATABLE READ` transaction that took its snapshot earlier does not see them; see [Isolation Level](../sql/statements/transactions.md#isolation-level).
 
 ## Retention
 
@@ -403,6 +355,6 @@ Telemetry arrives in roughly time order, so the rows a job deletes are mostly co
 
 ## Schema evolution
 
-A search table's schema is fixed. `ALTER TABLE ADD COLUMN`, `DROP COLUMN` and `ALTER COLUMN TYPE` are rejected; an inverted index can still be added later, and it indexes the rows already in the table. To change the schema, create a new table with `CREATE TABLE ... AS SELECT`, switch writers to it, and rename.
+The tables take [`ALTER TABLE`](../sql/statements/alter_table/index.md) like any other table: ingest leaves an added column `NULL`, and an inverted index added later indexes the rows already in the table. A shipped column must keep its shipped type, or exports to the table fail with `503` as described above.
 
 Re-running the shipped DDL is safe — every statement is `IF NOT EXISTS`, including on a table that already holds rows. Startup creates only the tables that are missing, so a restart of a complete schema does no work at all.

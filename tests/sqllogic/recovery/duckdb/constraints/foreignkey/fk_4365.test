@@ -1,0 +1,17 @@
+mode skip https://github.com/serenedb/serenedb/issues/3066
+show-column-names false
+control comparemode duckdb
+
+# description: Issue #4365: Multiple NOT NULL constraints in duckdb_constraints()
+
+statement ok
+create table x (c1 integer, primary key (c1));
+
+# This should not add a second NOT NULL constraint, because it already exists
+statement ok
+create table y (c1 integer, foreign key (c1) references x (c1));
+
+query
+select count(*) from sdb_constraints() where constraint_type = 'NOT NULL';
+----
+1

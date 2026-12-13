@@ -1,0 +1,301 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Test iceberg_truncate scalar function against Iceberg spec
+
+# Spec: https://iceberg.apache.org/spec/#truncate-transform-details
+
+# ---- NULL handling ----
+# Iceberg spec: all transforms return null for null input
+
+query
+SELECT iceberg_truncate(10, NULL::INTEGER);
+----
+NULL
+
+query
+SELECT iceberg_truncate(10, NULL::BIGINT);
+----
+NULL
+
+query
+SELECT iceberg_truncate(5, NULL::VARCHAR);
+----
+NULL
+
+query
+SELECT iceberg_truncate(5, NULL::BLOB);
+----
+NULL
+
+# ---- Return types ----
+
+query
+SELECT typeof(iceberg_truncate(10, 1::INTEGER));
+----
+INTEGER
+
+query
+SELECT typeof(iceberg_truncate(10, 1::BIGINT));
+----
+BIGINT
+
+query
+SELECT typeof(iceberg_truncate(3, 'hello'));
+----
+VARCHAR
+
+query
+SELECT typeof(iceberg_truncate(2, from_hex('010203')::BLOB));
+----
+BLOB
+
+# ---- INTEGER: v - (((v % W) + W) % W) ----
+# truncate[10](0) = 0
+query
+SELECT iceberg_truncate(10, 0::INTEGER);
+----
+0
+
+# truncate[10](1) = 0
+query
+SELECT iceberg_truncate(10, 1::INTEGER);
+----
+0
+
+# truncate[10](9) = 0
+query
+SELECT iceberg_truncate(10, 9::INTEGER);
+----
+0
+
+# truncate[10](10) = 10
+query
+SELECT iceberg_truncate(10, 10::INTEGER);
+----
+10
+
+# truncate[10](11) = 10
+query
+SELECT iceberg_truncate(10, 11::INTEGER);
+----
+10
+
+# truncate[10](-1) = -10  (floor toward negative infinity)
+query
+SELECT iceberg_truncate(10, -1::INTEGER);
+----
+-10
+
+# truncate[10](-10) = -10
+query
+SELECT iceberg_truncate(10, -10::INTEGER);
+----
+-10
+
+# truncate[10](-11) = -20
+query
+SELECT iceberg_truncate(10, -11::INTEGER);
+----
+-20
+
+# ---- BIGINT ----
+
+query
+SELECT iceberg_truncate(10, 0::BIGINT);
+----
+0
+
+query
+SELECT iceberg_truncate(10, 11::BIGINT);
+----
+10
+
+query
+SELECT iceberg_truncate(10, -1::BIGINT);
+----
+-10
+
+# ---- VARCHAR: first L code points ----
+# truncate[3]("iceberg") = "ice"
+query
+SELECT iceberg_truncate(3, 'iceberg');
+----
+ice
+
+# truncate[7]("iceberg") = "iceberg" (width >= length, return as-is)
+query
+SELECT iceberg_truncate(7, 'iceberg');
+----
+iceberg
+
+# truncate[10]("iceberg") = "iceberg" (width > length)
+query
+SELECT iceberg_truncate(10, 'iceberg');
+----
+iceberg
+
+# Empty string stays empty
+query
+SELECT iceberg_truncate(5, '');
+----
+(empty)
+
+# truncate[2]("e" + U+0301 COMBINING ACUTE + "x") = "e" + U+0301 (65 CC 81)
+query
+SELECT hex(iceberg_truncate(2, 'e' || chr(769) || 'x'));
+----
+65CC81
+
+# truncate[1](U+1F468 + U+200D ZWJ + U+1F469 + "z") = U+1F468 (F0 9F 91 A8)
+query
+SELECT hex(iceberg_truncate(1, chr(128104) || chr(8205) || chr(128105) || 'z'));
+----
+F09F91A8
+
+# truncate[1]("e" + U+0301) = "e"
+query
+SELECT iceberg_truncate(1, 'e' || chr(769));
+----
+e
+
+# ---- BLOB: first L bytes ----
+
+query
+SELECT iceberg_truncate(2, from_hex('01020304')::BLOB);
+----
+\\x01\\x02
+
+# Width >= length returns the full blob
+query
+SELECT iceberg_truncate(10, from_hex('0102')::BLOB);
+----
+\\x01\\x02
+
+# ---- Result is always a multiple of W for integers ----
+
+query
+SELECT bool_and(iceberg_truncate(10, range::INTEGER) % 10 = 0)
+FROM range(-100, 100);
+----
+t
+
+query
+SELECT bool_and(iceberg_truncate(7, range::INTEGER) % 7 = 0)
+FROM range(-100, 100);
+----
+t
+
+# ---- Result is <= input for non-negative integers ----
+
+query
+SELECT bool_and(iceberg_truncate(10, range::INTEGER) <= range)
+FROM range(0, 100);
+----
+t
+
+# ---- Width = 0 is invalid (Iceberg spec requires positive width) ----
+
+statement error
+SELECT iceberg_truncate(0, 1::INTEGER);
+----
+<REGEX>:.*width must be a positive integer.*
+
+
+statement error
+SELECT iceberg_truncate(0, 1::BIGINT);
+----
+<REGEX>:.*width must be a positive integer.*
+
+
+statement error
+SELECT iceberg_truncate(0, 'iceberg');
+----
+<REGEX>:.*width must be a positive integer.*
+
+
+statement error
+SELECT iceberg_truncate(0, from_hex('0102')::BLOB);
+----
+<REGEX>:.*width must be a positive integer.*
+
+
+statement error
+SELECT iceberg_truncate(w, 1::INTEGER) FROM (VALUES (0)) t(w);
+----
+<REGEX>:.*width must be a positive integer.*
+
+
+statement error
+SELECT iceberg_truncate(w, 1::BIGINT) FROM (VALUES (-3)) t(w);
+----
+<REGEX>:.*width must be a positive integer.*
+
+
+statement error
+SELECT iceberg_truncate(w, 'iceberg') FROM (VALUES (0)) t(w);
+----
+<REGEX>:.*width must be a positive integer.*
+
+
+statement error
+SELECT iceberg_truncate(w, from_hex('0102')::BLOB) FROM (VALUES (-1)) t(w);
+----
+<REGEX>:.*width must be a positive integer.*
+
+
+statement error
+SELECT iceberg_truncate(w, 1.5::DECIMAL(4, 1)) FROM (VALUES (0)) t(w);
+----
+<REGEX>:.*width must be a positive integer.*
+
+
+statement error
+SELECT iceberg_truncate(w, 1.5::DECIMAL(38, 1)) FROM (VALUES (0)) t(w);
+----
+<REGEX>:.*width must be a positive integer.*
+
+
+query
+SELECT iceberg_truncate(3, (-2147483647)::INTEGER), iceberg_truncate(3, (-9223372036854775807)::BIGINT);
+----
+2147483647	9223372036854775807
+
+query
+SELECT iceberg_truncate(10, (-1.05)::DECIMAL(4, 2)), iceberg_truncate(10, (-1.05)::DECIMAL(38, 2));
+----
+-1.10	-1.10
+
+statement error
+SELECT iceberg_truncate(100000, (-1.0)::DECIMAL(4, 1));
+----
+<REGEX>:.*out of range.*
+
+
+query
+SELECT TRY(iceberg_truncate(('x' || '')::INTEGER, 1000));
+----
+NULL
+
+query
+SELECT TRY(iceberg_truncate(('x' || '')::INTEGER, 1.5::DECIMAL(4, 1)));
+----
+NULL
+
+statement error
+SELECT iceberg_truncate(('x' || '')::INTEGER, 1000);
+----
+<REGEX>:.*Could not convert string 'x' to INT32.*

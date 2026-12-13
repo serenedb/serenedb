@@ -22,6 +22,12 @@ tokens
 {the,runner,were,run}
 
 
+statement error
+CREATE TEXT SEARCH DICTIONARY fnd_english AS split_text();
+----
+db error: ERROR: text search dictionary "fnd_english" already exists
+
+
 # --- A macro takes the name a dictionary already has ---
 
 statement ok
@@ -156,6 +162,19 @@ SELECT upper('ab') AS builtin_survives;
 ----
 builtin_survives
 AB
+
+
+query
+SELECT ts_lexize('FND_ENGLISH', 'ab cd') AS folded, ts_lexize('public.Fnd_English', 'ab cd') AS qualified;
+----
+folded	qualified
+{ab,cd}	{ab,cd}
+
+
+statement error
+SELECT ts_lexize('"FND_ENGLISH"', 'ab cd');
+----
+db error: ERROR: text search dictionary ""FND_ENGLISH"" does not exist
 
 
 statement ok

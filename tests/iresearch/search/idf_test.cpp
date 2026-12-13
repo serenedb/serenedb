@@ -89,13 +89,12 @@ void IdfIndexTest::BuildAnalyzed() {
   tests::Document doc4;
   doc4.insert(make_body("cat"), true, false);
 
-  auto writer = open_writer(irs::kOmCreate, irs::IndexWriterOptions{});
-  ASSERT_NE(nullptr, writer);
-  ASSERT_TRUE(tests::Insert(*writer, doc1.indexed.begin(), doc1.indexed.end()));
-  ASSERT_TRUE(tests::Insert(*writer, doc2.indexed.begin(), doc2.indexed.end()));
-  ASSERT_TRUE(tests::Insert(*writer, doc3.indexed.begin(), doc3.indexed.end()));
-  ASSERT_TRUE(tests::Insert(*writer, doc4.indexed.begin(), doc4.indexed.end()));
-  writer->RefreshCommit();
+  auto writer = open_writer(tests::kOmCreate, tests::IndexOptions{});
+  ASSERT_TRUE(tests::Insert(writer, doc1.indexed.begin(), doc1.indexed.end()));
+  ASSERT_TRUE(tests::Insert(writer, doc2.indexed.begin(), doc2.indexed.end()));
+  ASSERT_TRUE(tests::Insert(writer, doc3.indexed.begin(), doc3.indexed.end()));
+  ASSERT_TRUE(tests::Insert(writer, doc4.indexed.begin(), doc4.indexed.end()));
+  dir().Commit(writer);
 }
 
 // The same document frequencies, on a field carrying no index features at
@@ -116,13 +115,12 @@ void IdfIndexTest::BuildKeyword() {
   tests::Document doc4;
   doc4.insert(make_tag("cat"), true, false);
 
-  auto writer = open_writer(irs::kOmCreate, irs::IndexWriterOptions{});
-  ASSERT_NE(nullptr, writer);
-  ASSERT_TRUE(tests::Insert(*writer, doc1.indexed.begin(), doc1.indexed.end()));
-  ASSERT_TRUE(tests::Insert(*writer, doc2.indexed.begin(), doc2.indexed.end()));
-  ASSERT_TRUE(tests::Insert(*writer, doc3.indexed.begin(), doc3.indexed.end()));
-  ASSERT_TRUE(tests::Insert(*writer, doc4.indexed.begin(), doc4.indexed.end()));
-  writer->RefreshCommit();
+  auto writer = open_writer(tests::kOmCreate, tests::IndexOptions{});
+  ASSERT_TRUE(tests::Insert(writer, doc1.indexed.begin(), doc1.indexed.end()));
+  ASSERT_TRUE(tests::Insert(writer, doc2.indexed.begin(), doc2.indexed.end()));
+  ASSERT_TRUE(tests::Insert(writer, doc3.indexed.begin(), doc3.indexed.end()));
+  ASSERT_TRUE(tests::Insert(writer, doc4.indexed.begin(), doc4.indexed.end()));
+  dir().Commit(writer);
 }
 
 std::map<irs::doc_id_t, irs::score_t> IdfIndexTest::Score(
@@ -130,14 +128,14 @@ std::map<irs::doc_id_t, irs::score_t> IdfIndexTest::Score(
   auto impl = std::make_unique<irs::IDF>();
 
   auto index = open_reader();
-  EXPECT_EQ(1, index->size());
+  EXPECT_EQ(1, index.size());
 
   irs::ByTerm filter;
   *filter.mutable_field_id() = kBodyId;
   filter.mutable_options()->term = irs::ViewCast<irs::byte_type>(term);
 
   MaxMemoryCounter counter;
-  tests::PreparedFilter prepared{filter, *index, impl.get(), counter};
+  tests::PreparedFilter prepared{filter, index, impl.get(), counter};
 
   irs::ColumnArgsFetcher fetcher;
   auto docs = prepared.ExecuteScored(0, fetcher);
@@ -195,7 +193,7 @@ TEST_P(IdfIndexTest, scores_field_without_frequency) {
   }
 }
 
-static constexpr auto kTestDirs = tests::GetDirectories<tests::kTypesDefault>();
+static constexpr auto kTestDirs = tests::kDirParams;
 
 INSTANTIATE_TEST_SUITE_P(idf_test, IdfIndexTest,
                          ::testing::Combine(::testing::ValuesIn(kTestDirs)),

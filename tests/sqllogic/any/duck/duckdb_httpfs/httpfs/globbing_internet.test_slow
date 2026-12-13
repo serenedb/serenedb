@@ -1,0 +1,23 @@
+show-column-names false
+
+# description: Test remote globbing
+
+statement error
+select parse_path(filename), size, part, date from read_parquet('https://raw.githubusercontent.com/duckdb/duckdb/main/data/parquet-testing/hive-partitioning/simple/*/*/test.parquet') order by filename;
+----
+<slt:ignore>Globs (`*`) for generic HTTP file is are not supported.<slt:ignore>
+
+
+statement ok
+SET allow_asterisks_in_http_paths = true;
+
+statement error 404 Not Found
+select parse_path(filename), size, part, date from read_parquet('https://raw.githubusercontent.com/duckdb/duckdb/main/data/parquet-testing/hive-partitioning/simple/*/*/test.parquet') order by filename;
+
+statement ok
+SET allow_asterisks_in_http_paths = false;
+
+statement error
+select parse_path(filename), size, part, date from read_parquet('https://raw.githubusercontent.com/duckdb/duckdb/main/data/parquet-testing/hive-partitioning/simple/*/*/test.parquet') order by filename;
+----
+<slt:ignore>Globs (`*`) for generic HTTP file is are not supported.<slt:ignore>

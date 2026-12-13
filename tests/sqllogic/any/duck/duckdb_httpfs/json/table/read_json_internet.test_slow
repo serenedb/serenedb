@@ -1,0 +1,12 @@
+show-column-names false
+
+# description: Read json files straight to columnar data
+
+query rowsort
+select * from read_json_auto('https://github.com/duckdb/duckdb-data/releases/download/v1.0/example_rn.ndjson');
+----
+1	O Brother, Where Art Thou?
+2	Home for the Holidays
+3	The Firm
+4	Broadcast News
+5	Raising Arizona

@@ -167,7 +167,7 @@ TEST(by_regexp_test, boost) {
     auto lowered = OptimizedMove(std::move(q));
     ASSERT_EQ(boost, lowered->GetBoost());
 
-    tests::PreparedFilter prepared{*lowered, irs::SubReader::empty(), nullptr,
+    tests::PreparedFilter prepared{*lowered, irs::SegmentView::Empty(), nullptr,
                                    counter};
     ASSERT_TRUE(irs::QueryBuilder::IsEmpty(*prepared.Query(0)));
     ASSERT_EQ(irs::kNoBoost, prepared.Query(0)->Boost());
@@ -180,9 +180,9 @@ TEST(by_regexp_test, type_of_prepared_query) {
   MaxMemoryCounter counter;
   {
     tests::PreparedFilter lhs{MakeFilter<irs::ByTerm>("foo", "bar"),
-                              irs::SubReader::empty(), nullptr, counter};
+                              irs::SegmentView::Empty(), nullptr, counter};
     tests::PreparedFilter rhs{*OptimizedMove(MakeFilter("foo", "bar")),
-                              irs::SubReader::empty(), nullptr, counter};
+                              irs::SegmentView::Empty(), nullptr, counter};
     auto& lhs_ref = *lhs.Query(0);
     auto& rhs_ref = *rhs.Query(0);
     ASSERT_EQ(typeid(lhs_ref), typeid(rhs_ref));
@@ -190,9 +190,9 @@ TEST(by_regexp_test, type_of_prepared_query) {
   counter.Reset();
   {
     tests::PreparedFilter lhs{MakeFilter<irs::ByPrefix>("foo", "bar"),
-                              irs::SubReader::empty(), nullptr, counter};
+                              irs::SegmentView::Empty(), nullptr, counter};
     tests::PreparedFilter rhs{*OptimizedMove(MakeFilter("foo", "bar.*")),
-                              irs::SubReader::empty(), nullptr, counter};
+                              irs::SegmentView::Empty(), nullptr, counter};
     auto& lhs_ref = *lhs.Query(0);
     auto& rhs_ref = *rhs.Query(0);
     ASSERT_EQ(typeid(lhs_ref), typeid(rhs_ref));
@@ -200,9 +200,9 @@ TEST(by_regexp_test, type_of_prepared_query) {
   counter.Reset();
   {
     tests::PreparedFilter lhs{MakeFilter<irs::ByTerm>("foo", ""),
-                              irs::SubReader::empty(), nullptr, counter};
+                              irs::SegmentView::Empty(), nullptr, counter};
     tests::PreparedFilter rhs{*OptimizedMove(MakeFilter("foo", "")),
-                              irs::SubReader::empty(), nullptr, counter};
+                              irs::SegmentView::Empty(), nullptr, counter};
     auto& lhs_ref = *lhs.Query(0);
     auto& rhs_ref = *rhs.Query(0);
     ASSERT_EQ(typeid(lhs_ref), typeid(rhs_ref));
@@ -783,7 +783,7 @@ TEST_P(RegexpFilterTestCase, by_regexp_filter_reuse) {
   MaxMemoryCounter counter;
   auto q = OptimizedMove(MakeFilter("same", ".*"));
   {
-    tests::PreparedFilter prepared{*q, irs::SubReader::empty(), nullptr,
+    tests::PreparedFilter prepared{*q, irs::SegmentView::Empty(), nullptr,
                                    counter};
     ASSERT_NE(nullptr, prepared.Query(0));
     ASSERT_EQ(irs::kNoBoost, prepared.Query(0)->Boost());
@@ -1031,12 +1031,12 @@ TEST_P(RegexpFilterTestCase, by_regexp_two_segments) {
   {
     tests::JsonDocGenerator gen(resource("simple_sequential.json"),
                                 &tests::GenericJsonFieldFactory);
-    add_segment(*writer, gen);
+    add_segment(writer, gen);
   }
   {
     tests::JsonDocGenerator gen(resource("regexp_test_data.json"),
                                 &tests::GenericJsonFieldFactory);
-    add_segment(*writer, gen);
+    add_segment(writer, gen);
   }
   auto rdr = open_reader();
   ASSERT_EQ(2, rdr.size());
@@ -1057,12 +1057,12 @@ TEST_P(RegexpFilterTestCase, by_regexp_compaction) {
   {
     tests::JsonDocGenerator gen(resource("simple_sequential.json"),
                                 &tests::GenericJsonFieldFactory);
-    add_segment(*writer, gen);
+    add_segment(writer, gen);
   }
   {
     tests::JsonDocGenerator gen(resource("regexp_test_data.json"),
                                 &tests::GenericJsonFieldFactory);
-    add_segment(*writer, gen);
+    add_segment(writer, gen);
   }
   {
     auto rdr = open_reader();
@@ -1073,9 +1073,9 @@ TEST_P(RegexpFilterTestCase, by_regexp_compaction) {
     }
     CheckQuery(*MakeRegexp("same", ".*"), all, rdr);
   }
-  ASSERT_TRUE(writer->Compact(
-    irs::index_utils::MakePolicy(irs::index_utils::CompactionCount())));
-  writer->RefreshCommit();
+  dir().Merge(
+    irs::index_utils::MakePolicy(irs::index_utils::CompactionCount()));
+  dir().Commit(writer);
   {
     auto rdr = open_reader();
     ASSERT_EQ(1, rdr.size());
@@ -1118,7 +1118,7 @@ TEST_P(RegexpFilterTestCase, by_regexp_visit_literal) {
   }
   auto index = open_reader();
   auto& segment = index[0];
-  const auto* reader = segment.field(kPrefixId);
+  const auto* reader = segment.Field(kPrefixId);
   ASSERT_NE(nullptr, reader);
   {
     auto term = irs::ViewCast<irs::byte_type>(std::string_view("abc"));
@@ -1140,7 +1140,7 @@ TEST_P(RegexpFilterTestCase, by_regexp_visit_prefix) {
   }
   auto index = open_reader();
   auto& segment = index[0];
-  const auto* reader = segment.field(kPrefixId);
+  const auto* reader = segment.Field(kPrefixId);
   {
     auto p = irs::ViewCast<irs::byte_type>(std::string_view("ab.*"));
     tests::EmptyFilterVisitor v;
@@ -1160,7 +1160,7 @@ TEST_P(RegexpFilterTestCase, by_regexp_visit_wildcard_like) {
   }
   auto index = open_reader();
   auto& segment = index[0];
-  const auto* reader = segment.field(kPrefixId);
+  const auto* reader = segment.Field(kPrefixId);
   {
     auto p = irs::ViewCast<irs::byte_type>(std::string_view("a.c.*"));
     tests::EmptyFilterVisitor v;
@@ -1589,12 +1589,8 @@ TEST_P(RegexpFilterTestCase, by_regexp_syntax_posix_accepts_posix_class) {
 }
 
 TEST_P(RegexpFilterTestCase, by_regexp_syntax_fast_paths_are_agnostic) {
-  // Literal and Prefix patterns take the ByTerm / ByPrefix fast paths
-  // in ComputeRegexpType, which operate on raw bytes and do not consult
-  // the RegexpSyntax at all.  The two modes must therefore produce
-  // identical results for such patterns.  This test guards against a
-  // future refactor that accidentally threads syntax into the fast
-  // path and breaks the invariant.
+  // A literal and a literal followed by .* mean the same in both dialects,
+  // so the two modes must produce identical results for them.
   {
     tests::JsonDocGenerator gen(resource("regexp_test_data.json"),
                                 &tests::GenericJsonFieldFactory);
@@ -1625,7 +1621,6 @@ TEST_P(RegexpFilterTestCase, by_regexp_syntax_fast_paths_are_agnostic) {
     ASSERT_EQ(perl, posix);
     ASSERT_FALSE(perl.empty());
   }
-  // Prefix pattern -> ByPrefix fast path
   {
     auto perl = run("term", "foo.*", irs::RegexpSyntax::Perl);
     auto posix = run("term", "foo.*", irs::RegexpSyntax::PosixEre);
@@ -1664,7 +1659,7 @@ TEST_P(RegexpFilterTestCase, by_regexp_visit_with_syntax) {
   }
   auto index = open_reader();
   auto& segment = index[0];
-  const auto* reader = segment.field(kPrefixId);
+  const auto* reader = segment.Field(kPrefixId);
   ASSERT_NE(nullptr, reader);
 
   auto p = irs::ViewCast<irs::byte_type>(std::string_view("\\d+"));
@@ -1679,7 +1674,7 @@ TEST_P(RegexpFilterTestCase, by_regexp_visit_with_syntax) {
                irs::SqlException);
 }
 
-static constexpr auto kTestDirs = tests::GetDirectories<tests::kTypesDefault>();
+static constexpr auto kTestDirs = tests::kDirParams;
 
 INSTANTIATE_TEST_SUITE_P(regexp_filter_test, RegexpFilterTestCase,
                          ::testing::Combine(::testing::ValuesIn(kTestDirs)),

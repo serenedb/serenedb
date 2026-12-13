@@ -1,5 +1,6 @@
 ---
 title: "find_nearest_words"
+description: "Replace each word with its nearest words in a fastText model, so documents match related words they never contain. Choose how many with top_k."
 split: headings
 ---
 

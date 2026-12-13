@@ -1,0 +1,19 @@
+# description: Test bug described on issue 2411
+
+statement ok
+CREATE TABLE times(i TIME)
+
+statement ok
+CREATE TABLE timestamp(i TIMESTAMP)
+
+statement ok
+INSERT INTO times VALUES ('00:00:01')
+
+statement ok
+INSERT INTO timestamp VALUES ('1993-08-14 00:00:01')
+
+query
+select count(*) from times inner join timestamp on (timestamp.i::TIME = times.i)
+----
+count
+1

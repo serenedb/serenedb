@@ -1,0 +1,82 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: WAL replay of ADD PRIMARY KEY / ADD UNIQUE must use physical column ids when the table has generated columns
+
+statement ok
+CREATE TABLE t_lead(g INTEGER GENERATED ALWAYS AS (a + 1), a INTEGER);
+
+statement ok
+INSERT INTO t_lead(a) VALUES (1), (2);
+
+statement ok
+ALTER TABLE t_lead ADD PRIMARY KEY (a);
+
+statement ok
+CREATE TABLE t_mid(a INTEGER, g INTEGER GENERATED ALWAYS AS (a + 1), c INTEGER);
+
+statement ok
+INSERT INTO t_mid(a, c) VALUES (1, 10), (2, 20);
+
+statement ok
+ALTER TABLE t_mid ADD PRIMARY KEY (c);
+
+statement ok
+CREATE TABLE t_uq(g INTEGER GENERATED ALWAYS AS (a + 1), a INTEGER);
+
+statement ok
+INSERT INTO t_uq(a) VALUES (1);
+
+statement ok
+ALTER TABLE t_uq ADD UNIQUE (a);
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT g, a FROM t_lead ORDER BY a;
+----
+2	1
+3	2
+
+query
+SELECT a FROM t_lead WHERE a = 2;
+----
+2
+
+statement ok
+INSERT INTO t_lead(a) VALUES (3);
+
+# DUCKDB_ERROR: <REGEX>:.*Duplicate key "a: 1" violates primary key constraint.*
+statement error
+INSERT INTO t_lead(a) VALUES (1);
+
+
+query
+SELECT a, g, c FROM t_mid ORDER BY c;
+----
+1	2	10
+2	3	20
+
+statement ok
+INSERT INTO t_mid(a, c) VALUES (3, 30);
+
+# DUCKDB_ERROR: <REGEX>:.*Duplicate key "c: 10" violates primary key constraint.*
+statement error
+INSERT INTO t_mid(a, c) VALUES (4, 10);
+
+
+statement ok
+INSERT INTO t_uq(a) VALUES (2);
+
+# DUCKDB_ERROR: <REGEX>:.*Duplicate key "a: 1" violates unique constraint.*
+statement error
+INSERT INTO t_uq(a) VALUES (1);

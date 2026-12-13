@@ -1,0 +1,60 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test use_transaction flag in postgres_execute
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+
+statement error
+CALL postgres_execute('s', 'VACUUM')
+----
+<slt:ignore>Failed to execute query "VACUUM": ERROR:  VACUUM cannot run inside a transaction block<slt:ignore>
+
+
+statement error
+CALL postgres_execute('s', 'VACUUM', use_transaction=true)
+----
+<slt:ignore>Failed to execute query "VACUUM": ERROR:  VACUUM cannot run inside a transaction block<slt:ignore>
+
+
+statement error
+CALL postgres_execute('s', 'VACUUM', use_transaction=true)
+----
+<slt:ignore>Failed to execute query "VACUUM": ERROR:  VACUUM cannot run inside a transaction block<slt:ignore>
+
+
+statement ok
+CALL postgres_execute('s', 'VACUUM', use_transaction=false)
+
+statement ok
+BEGIN;
+
+statement ok
+CALL postgres_execute('s', 'SELECT 1')
+
+statement error Execution without a Transaction is not possible if a Transaction already started
+CALL postgres_execute('s', 'VACUUM', use_transaction=false)
+
+statement ok
+ROLLBACK
+
+statement ok
+CALL postgres_execute('s', 'VACUUM', use_transaction=false)
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s2 (TYPE POSTGRES, READ_ONLY)
+
+statement error Execution without a Transaction is not possible in Read Only Mode
+CALL postgres_execute('s2', 'VACUUM', use_transaction=false)

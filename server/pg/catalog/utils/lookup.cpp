@@ -23,23 +23,20 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
-#include <duckdb/catalog/catalog.hpp>
-#include <duckdb/catalog/catalog_entry/duck_schema_entry.hpp>
-#include <duckdb/catalog/catalog_entry/index_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/replication_lsn_entry.hpp>
-#include <duckdb/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/type_catalog_entry.hpp>
-#include <duckdb/catalog/duck_catalog.hpp>
-#include <duckdb/catalog/entry_lookup_info.hpp>
-#include <duckdb/catalog/permissions.hpp>
-#include <duckdb/main/attached_database.hpp>
-#include <duckdb/main/client_data.hpp>
-#include <duckdb/main/database_manager.hpp>
+#include <iresearch/catalog/catalog.hpp>
+#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/type_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/view_catalog_entry.hpp>
+#include <iresearch/catalog/entry_lookup_info.hpp>
+#include <iresearch/catalog/permissions.hpp>
+#include <iresearch/main/attached_database.hpp>
+#include <iresearch/main/client_data.hpp>
+#include <iresearch/main/database_manager.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/static_strings.hpp>
 #include <vector>
 
-#include "auth/enforce.h"
 #include "catalog/catalog.h"
 #include "catalog/cluster.h"
 #include "catalog/entry/subscription.h"
@@ -50,47 +47,45 @@
 
 namespace sdb::pg {
 
-duckdb::idx_t CatalogClassOid(duckdb::CatalogType type) {
-  using enum duckdb::CatalogType;
-  switch (type) {
-    case TABLE_ENTRY:
-    case VIEW_ENTRY:
-    case INDEX_ENTRY:
-    case SEQUENCE_ENTRY:
-      return kPgClassTable;
-    case MACRO_ENTRY:
-    case TABLE_MACRO_ENTRY:
-      return kPgProcTable;
-    case TYPE_ENTRY:
-      return kPgTypeTable;
-    case SCHEMA_ENTRY:
-      return kPgNamespaceTable;
-    case DATABASE_ENTRY:
-      return kPgDatabaseTable;
-    case ROLE_ENTRY:
-      return kPgAuthidTable;
-    case FOREIGN_SERVER_ENTRY:
-      return kPgForeignServerTable;
-    case TOKENIZER_ENTRY:
-      return kPgTsDictTable;
-    case SUBSCRIPTION_ENTRY:
-      return kPgSubscriptionTable;
-    default:
-      return kInvalidOid;
+bool Shown(const Session& session, duckdb::CatalogEntry& entry) {
+  if (!session.context) {
+    return true;
   }
+  const duckdb::CatalogEntryRetriever retriever{*session.context, session.role};
+  const auto schema = entry.ParentSchemaOid();
+  if (!schema || entry.type == duckdb::CatalogType::SCHEMA_ENTRY) {
+    return retriever.Shows(entry);
+  }
+  const auto [view, added] = session.schema_views.try_emplace(schema);
+  if (added) {
+    view->second = retriever.View(entry.ParentSchema(*session.context));
+  }
+  return retriever.Shows(entry, view->second);
 }
 
-duckdb::optional_ptr<duckdb::CatalogEntry> EntryByOid(const Session& session,
-                                                      uint64_t oid) {
+bool Shown(const Session& session, const duckdb::MacroCatalogEntry& macro,
+           const duckdb::MacroFunction& overload) {
+  return !session.context ||
+         duckdb::CatalogEntryRetriever{*session.context, session.role}
+           .ShowsOverload(macro, overload);
+}
+
+duckdb::optional_ptr<duckdb::CatalogEntry> InternalEntryByOid(
+  const Session& session, uint64_t oid) {
   if (!session.database || oid == kInvalidOid) {
     return nullptr;
   }
-  auto entry =
-    session.database->GetOidIndex().GetVisible(oid, session.transaction->view);
+  auto entry = session.database->LookupOid(*session.transaction, oid);
   if (!entry || entry->internal) {
     return nullptr;
   }
   return entry;
+}
+
+duckdb::optional_ptr<duckdb::CatalogEntry> EntryByOid(const Session& session,
+                                                      uint64_t oid) {
+  auto entry = InternalEntryByOid(session, oid);
+  return entry && Shown(session, *entry) ? entry : nullptr;
 }
 
 duckdb::optional_ptr<duckdb::CatalogEntry> TemporaryEntryByOid(
@@ -100,13 +95,10 @@ duckdb::optional_ptr<duckdb::CatalogEntry> TemporaryEntryByOid(
   }
   auto& temporary = duckdb::ClientData::Get(*session.context)
                       .temporary_objects->GetCatalog()
-                      .Cast<duckdb::DuckCatalog>();
-  auto entry = temporary.GetOidIndex().GetVisible(
-    oid, temporary.GetCatalogTransaction(*session.context).view);
-  if (!entry || entry->internal) {
-    return nullptr;
-  }
-  return entry;
+                      .Cast<catalog::BaseCatalog>();
+  auto entry =
+    temporary.LookupOid(temporary.GetCatalogTransaction(*session.context), oid);
+  return entry && !entry->internal && Shown(session, *entry) ? entry : nullptr;
 }
 
 duckdb::optional_ptr<duckdb::SchemaCatalogEntry> SchemaByOid(
@@ -114,39 +106,72 @@ duckdb::optional_ptr<duckdb::SchemaCatalogEntry> SchemaByOid(
   if (!session.database) {
     return nullptr;
   }
-  auto entry =
-    session.database->GetOidIndex().GetVisible(oid, session.transaction->view);
-  if (!entry || entry->type != duckdb::CatalogType::SCHEMA_ENTRY) {
+  auto entry = session.database->LookupOid(*session.transaction, oid);
+  if (!entry || entry->type != duckdb::CatalogType::SCHEMA_ENTRY ||
+      !Shown(session, *entry)) {
     return nullptr;
   }
   return entry->Cast<duckdb::SchemaCatalogEntry>();
 }
 
-duckdb::optional_ptr<duckdb::TableCatalogEntry> OwnerTable(
-  const Session& session, uint64_t oid) {
+namespace {
+
+duckdb::optional_ptr<duckdb::CatalogEntry> OwnerByOid(const Session& session,
+                                                      uint64_t oid) {
   if (!session.database || oid == kInvalidOid) {
     return nullptr;
   }
-  auto owner = session.database->GetOidIndex().GetVisibleOwner(
-    oid, session.transaction->view);
-  if (!owner || owner->type != duckdb::CatalogType::TABLE_ENTRY) {
+  auto owner = session.database->LookupOwner(*session.transaction, oid);
+  return owner && !owner->internal ? owner : nullptr;
+}
+
+}  // namespace
+
+duckdb::optional_ptr<duckdb::TableCatalogEntry> OwnerTable(
+  const Session& session, uint64_t oid) {
+  auto owner = OwnerByOid(session, oid);
+  if (!owner || owner->type != duckdb::CatalogType::TABLE_ENTRY ||
+      !Shown(session, *owner)) {
     return nullptr;
   }
   return owner->Cast<duckdb::TableCatalogEntry>();
 }
 
+uint64_t RowTypeOid(const duckdb::CatalogEntry& relation) {
+  switch (relation.type) {
+    case duckdb::CatalogType::TABLE_ENTRY:
+      return relation.Cast<duckdb::TableCatalogEntry>().row_type_oid;
+    case duckdb::CatalogType::VIEW_ENTRY:
+      return relation.Cast<duckdb::ViewCatalogEntry>().row_type_oid;
+    default:
+      return kInvalidOid;
+  }
+}
+
+uint64_t RuleRelation(const Session& session, uint64_t rule) {
+  if (const auto relation = SystemRuleRelation(rule)) {
+    return relation;
+  }
+  auto owner = OwnerByOid(session, rule);
+  return owner && owner->type == duckdb::CatalogType::VIEW_ENTRY &&
+             owner->Cast<duckdb::ViewCatalogEntry>().rule_oid == rule &&
+             Shown(session, *owner)
+           ? owner->oid
+           : kInvalidOid;
+}
+
 duckdb::optional_ptr<duckdb::CatalogEntry> FindDatabase(
   duckdb::ClientContext& context, std::string_view name) {
   auto& cluster = catalog::ClusterOf(context);
-  return cluster.GetCatalogSet(duckdb::CatalogType::DATABASE_ENTRY)
-    .GetEntry(cluster.GetCatalogTransaction(context), duckdb::Identifier{name});
+  return cluster.Set(duckdb::CatalogType::DATABASE_ENTRY)
+    .Get(cluster.GetCatalogTransaction(context), duckdb::Identifier{name});
 }
 
 duckdb::optional_ptr<duckdb::CatalogEntry> FindDatabaseById(
   duckdb::ClientContext& context, duckdb::idx_t id) {
   auto& cluster = catalog::ClusterOf(context);
-  const auto entry = cluster.GetOidIndex().GetVisible(
-    id, cluster.GetCatalogTransaction(context).view);
+  const auto entry =
+    cluster.LookupOid(cluster.GetCatalogTransaction(context), id);
   if (!entry || entry->type != duckdb::CatalogType::DATABASE_ENTRY) {
     return nullptr;
   }
@@ -157,15 +182,19 @@ std::vector<duckdb::reference<duckdb::CatalogEntry>> Databases(
   duckdb::ClientContext& context) {
   auto& cluster = catalog::ClusterOf(context);
   std::vector<duckdb::reference<duckdb::CatalogEntry>> databases;
-  cluster.GetCatalogSet(duckdb::CatalogType::DATABASE_ENTRY)
+  cluster.Set(duckdb::CatalogType::DATABASE_ENTRY)
     .Scan(cluster.GetCatalogTransaction(context),
           [&](duckdb::CatalogEntry& entry) { databases.emplace_back(entry); });
   return databases;
 }
 
-std::optional<Relation> FindRelation(const Session& session, uint64_t oid) {
-  if (const auto entry = EntryByOid(session, oid)) {
-    if (CatalogClassOid(entry->type) != kPgClassTable &&
+namespace {
+
+std::optional<Relation> FindRelation(
+  const Session& session, uint64_t oid,
+  duckdb::optional_ptr<duckdb::CatalogEntry> entry) {
+  if (entry) {
+    if (duckdb::ObjectKindOf(entry->type).pg_class != kPgClassTable &&
         (entry->type != duckdb::CatalogType::TYPE_ENTRY ||
          !duckdb::StructType::IsStruct(
            entry->Cast<duckdb::TypeCatalogEntry>().user_type))) {
@@ -183,21 +212,24 @@ std::optional<Relation> FindRelation(const Session& session, uint64_t oid) {
     return Relation{key.table, key.constraint, nullptr, nullptr};
   }
   if (const auto entry = TemporaryEntryByOid(session, oid);
-      entry && CatalogClassOid(entry->type) == kPgClassTable) {
+      entry && duckdb::ObjectKindOf(entry->type).pg_class == kPgClassTable) {
     return Relation{entry, nullptr, nullptr, nullptr};
   }
   return std::nullopt;
 }
 
+}  // namespace
+
+std::optional<Relation> FindRelation(const Session& session, uint64_t oid) {
+  return FindRelation(session, oid, EntryByOid(session, oid));
+}
+
 std::optional<Relation> RowTypeOwner(const Session& session, uint64_t oid) {
-  auto relation = FindRelation(session, RowTypeRelation(oid));
-  if (!relation || !relation->entry || relation->key ||
-      relation->entry->internal ||
-      (relation->entry->type != duckdb::CatalogType::TABLE_ENTRY &&
-       relation->entry->type != duckdb::CatalogType::VIEW_ENTRY)) {
+  auto owner = OwnerByOid(session, oid);
+  if (!owner || RowTypeOid(*owner) != oid || !Shown(session, *owner)) {
     return std::nullopt;
   }
-  return relation;
+  return Relation{owner, nullptr, nullptr, nullptr};
 }
 
 ObjectName NameOf(duckdb::CatalogTransaction transaction,
@@ -209,7 +241,7 @@ ObjectName NameOf(duckdb::CatalogTransaction transaction,
       .name = relation.key->constraint_name};
   }
   if (IsTemporary(relation)) {
-    return {.schema = kTemporarySchema,
+    return {.schema = irs::StaticStrings::kPgTempSchema,
             .name = relation.entry->name.GetIdentifierName()};
   }
   if (relation.entry) {
@@ -235,7 +267,13 @@ const duckdb::ColumnList* TableColumns(const Relation& relation) {
 
 std::optional<RelationAccess> RelationByOid(const Session& session,
                                             uint64_t oid) {
-  auto relation = FindRelation(session, oid);
+  return RelationByOid(session, oid, EntryByOid(session, oid));
+}
+
+std::optional<RelationAccess> RelationByOid(
+  const Session& session, uint64_t oid,
+  duckdb::optional_ptr<duckdb::CatalogEntry> entry) {
+  auto relation = FindRelation(session, oid, entry);
   if (!relation) {
     return std::nullopt;
   }
@@ -259,24 +297,9 @@ std::optional<RelationAccess> RelationByOid(const Session& session,
       return std::nullopt;
     }
     relation->entry = entry;
-    return RelationAccess{{*relation}, &PrivilegePermissions(*entry)};
+    return RelationAccess{{*relation}, &duckdb::PermissionsOf(*entry)};
   }
-  if (relation->entry->type == duckdb::CatalogType::INDEX_ENTRY) {
-    const auto table_oid =
-      relation->entry->Cast<duckdb::IndexCatalogEntry>().table_oid;
-    const auto owner = IsTemporary(*relation)
-                         ? TemporaryEntryByOid(session, table_oid)
-                         : EntryByOid(session, table_oid);
-    return RelationAccess{
-      {*relation}, &PrivilegePermissions(owner ? *owner : *relation->entry)};
-  }
-  return RelationAccess{{*relation}, &PrivilegePermissions(*relation->entry)};
-}
-
-const duckdb::Permissions& PrivilegePermissions(
-  const duckdb::CatalogEntry& entry) {
-  static const duckdb::Permissions kUnowned{.owner = kInvalidOid};
-  return auth::Unowned(entry) ? kUnowned : entry.permissions;
+  return RelationAccess{{*relation}, &duckdb::PermissionsOf(*relation->entry)};
 }
 
 std::string ArrayTypeName(duckdb::CatalogTransaction transaction,
@@ -349,16 +372,6 @@ SystemText ArrayTypeNames::Of(const duckdb::CatalogEntry& element) {
 }
 
 std::optional<ObjectName> TypeObject(const Session& session, uint64_t oid) {
-  if (oid & kRowTypeOidBit) {
-    if (oid & kRowArrayTypeOidBit) {
-      return std::nullopt;
-    }
-    const auto relation = RowTypeOwner(session, oid);
-    if (!relation) {
-      return std::nullopt;
-    }
-    return NameOf(*session.transaction, *relation);
-  }
   if (oid < kMaxSystem) {
     if (const auto* builtin = FindBuiltinType(oid)) {
       return ObjectName{FindSystemObject(kSystemNamespaces, builtin->nsp)->name,
@@ -369,40 +382,54 @@ std::optional<ObjectName> TypeObject(const Session& session, uint64_t oid) {
       entry && entry->type == duckdb::CatalogType::TYPE_ENTRY) {
     return NameOf(*session.transaction, *entry);
   }
+  if (const auto relation = RowTypeOwner(session, oid)) {
+    return NameOf(*session.transaction, *relation);
+  }
   return std::nullopt;
 }
 
-uint64_t ArrayElementOid(const Session& session, uint64_t oid) {
-  if (oid & kRowTypeOidBit) {
-    return oid & kRowArrayTypeOidBit ? TypeElementOid(oid) : kInvalidOid;
-  }
+duckdb::optional_ptr<duckdb::CatalogEntry> ArrayElementEntry(
+  const Session& session, uint64_t oid) {
   const auto element = TypeElementOid(oid);
-  const auto entry = EntryByOid(session, element);
-  return entry && entry->type == duckdb::CatalogType::TYPE_ENTRY ? element
-                                                                 : kInvalidOid;
+  if (const auto entry = EntryByOid(session, element);
+      entry && entry->type == duckdb::CatalogType::TYPE_ENTRY) {
+    return entry;
+  }
+  const auto relation = RowTypeOwner(session, element);
+  return relation ? relation->entry : nullptr;
+}
+
+uint64_t ArrayElementOid(const Session& session, uint64_t oid) {
+  const auto element = TypeElementOid(oid);
+  if (const auto entry = InternalEntryByOid(session, element);
+      entry && entry->type == duckdb::CatalogType::TYPE_ENTRY) {
+    return element;
+  }
+  const auto owner = OwnerByOid(session, element);
+  return owner && RowTypeOid(*owner) == element ? element : kInvalidOid;
 }
 
 std::vector<ReplicationOrigin> ReplicationOrigins(
-  duckdb::DatabaseInstance& db) {
+  duckdb::ClientContext& context) {
   std::vector<ReplicationOrigin> origins;
   for (const auto& database :
-       catalog::SereneDBDatabases(duckdb::DatabaseManager::Get(db))) {
-    database->GetCatalog()
-      .Cast<duckdb::DuckCatalog>()
-      .GetCatalogSet(duckdb::CatalogType::SUBSCRIPTION_ENTRY)
-      .Scan([&](duckdb::CatalogEntry& entry) {
+       catalog::SereneDBDatabases(duckdb::DatabaseManager::Get(context))) {
+    auto& catalog = database->GetCatalog().Cast<catalog::SereneDBCatalog>();
+    catalog.Subscriptions().Scan(
+      catalog.GetCatalogTransaction(context), [&](duckdb::CatalogEntry& entry) {
         origins.emplace_back(
           entry.oid, absl::StrCat("pg_", entry.oid),
           entry.Cast<catalog::SubscriptionCatalogEntry>().RemoteLsn());
       });
   }
-  catalog::ClusterOf(db)
-    .GetCatalogSet(duckdb::CatalogType::REPLICATION_ORIGIN_ENTRY)
-    .Scan([&](duckdb::CatalogEntry& entry) {
-      origins.emplace_back(
-        entry.oid, entry.name.GetIdentifierName(),
-        entry.Cast<duckdb::ReplicationLsnEntry>().RemoteLsn());
-    });
+  auto& cluster = catalog::ClusterOf(context);
+  cluster.Set(duckdb::CatalogType::REPLICATION_ORIGIN_ENTRY)
+    .Scan(cluster.GetCatalogTransaction(context),
+          [&](duckdb::CatalogEntry& entry) {
+            origins.emplace_back(
+              entry.oid, entry.name.GetIdentifierName(),
+              entry.Cast<catalog::ReplicationLsnEntry>().RemoteLsn());
+          });
   return origins;
 }
 
@@ -447,13 +474,11 @@ catalog::CatalogKey FindKeyIndex(duckdb::ClientContext& context,
     }
   }
   auto& catalog = schema.ParentCatalog();
-  const auto storage = catalog.GetCatalogType();
   const auto snapshot =
-    storage == catalog::SereneDBCatalog::kStorageType ||
-        storage == catalog::SereneDBCatalog::kReadOnlyStorageType
+    catalog::IsSereneDB(catalog)
       ? catalog.Cast<catalog::SereneDBCatalog>().Snapshots().Get(
-          context, schema.Cast<duckdb::DuckSchemaEntry>().GetCatalogSet(
-                     duckdb::CatalogType::TABLE_ENTRY))
+          context,
+          schema.Cast<catalog::Schema>().Set(duckdb::CatalogType::TABLE_ENTRY))
       : nullptr;
   if (!snapshot) {
     schema.Scan(context, duckdb::CatalogType::TABLE_ENTRY, match);

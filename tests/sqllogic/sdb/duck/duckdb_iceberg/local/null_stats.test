@@ -1,0 +1,41 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+set timezone='UTC';
+
+query
+select * from iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/null_stats/default/test_nulls', version='00003-9d6a621e-8a72-4190-a880-f6ca02e32b86') order by all
+----
+1	a	2024-03-01 13:33:20+00	t
+2	b	2024-03-02 17:20:00+00	f
+3	c	2024-03-03 21:06:40+00	t
+4	d	2024-03-05 00:53:20+00	NULL
+5	e	2024-03-06 04:40:00+00	NULL
+6	f	2024-03-07 08:26:40+00	t
+7	g	2024-03-08 12:13:20+00	NULL
+8	h	2024-03-09 16:00:00+00	NULL
+9	i	2024-03-10 19:46:40+00	NULL
+
+# flag IS NULL
+query
+select * from iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/null_stats/default/test_nulls', version='00003-9d6a621e-8a72-4190-a880-f6ca02e32b86') where flag IS NULL order by all
+----
+4	d	2024-03-05 00:53:20+00	NULL
+5	e	2024-03-06 04:40:00+00	NULL
+7	g	2024-03-08 12:13:20+00	NULL
+8	h	2024-03-09 16:00:00+00	NULL
+9	i	2024-03-10 19:46:40+00	NULL
+
+# flag IS NOT NULL
+query
+select * from iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/null_stats/default/test_nulls', version='00003-9d6a621e-8a72-4190-a880-f6ca02e32b86') where flag IS NOT NULL order by all
+----
+1	a	2024-03-01 13:33:20+00	t
+2	b	2024-03-02 17:20:00+00	f
+3	c	2024-03-03 21:06:40+00	t
+6	f	2024-03-07 08:26:40+00	t

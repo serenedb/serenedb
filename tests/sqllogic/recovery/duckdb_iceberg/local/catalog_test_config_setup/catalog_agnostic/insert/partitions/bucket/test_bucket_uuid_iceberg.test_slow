@@ -1,0 +1,58 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Insert into a bucket-partitioned UUID table and verify round-trip
+
+statement ok
+create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_bucket_uuid;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_bucket_uuid (id int, val uuid)
+PARTITIONED BY (bucket(4, val));
+
+# Use fixed UUID values so results are deterministic.
+statement ok
+create table local_bucket_uuid as
+select * from (values
+    (1,  'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11'::UUID),
+    (2,  'b1eebc99-9c0b-4ef8-bb6d-6bb9bd380a22'::UUID),
+    (3,  'c2eebc99-9c0b-4ef8-bb6d-6bb9bd380a33'::UUID),
+    (4,  'd3eebc99-9c0b-4ef8-bb6d-6bb9bd380a44'::UUID),
+    (5,  'e4eebc99-9c0b-4ef8-bb6d-6bb9bd380a55'::UUID),
+    (6,  'f5eebc99-9c0b-4ef8-bb6d-6bb9bd380a66'::UUID),
+    (7,  'a6eebc99-9c0b-4ef8-bb6d-6bb9bd380a77'::UUID),
+    (8,  'b7eebc99-9c0b-4ef8-bb6d-6bb9bd380a88'::UUID),
+    (9,  'c8eebc99-9c0b-4ef8-bb6d-6bb9bd380a99'::UUID),
+    (10, 'd9eebc99-9c0b-4ef8-bb6d-6bb9bd380aaa'::UUID)
+) t(id, val);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_bucket_uuid
+select id, val from local_bucket_uuid;
+
+query nosort expected_result
+select * from local_bucket_uuid order by id;
+----
+
+query nosort expected_result
+select * from my_datalake.default_${__DATABASE__}.test_bucket_uuid order by id;
+----
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_bucket_uuid;
+----
+10

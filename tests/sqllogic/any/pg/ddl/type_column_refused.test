@@ -1,0 +1,115 @@
+statement ok
+CREATE TABLE tcr (a INT);
+
+
+skipif serenedb
+statement error
+CREATE TABLE tcr_type (v TYPE);
+----
+db error: ERROR: type "type" does not exist
+
+
+onlyif serenedb
+statement error
+CREATE TABLE tcr_type (v TYPE);
+----
+db error: ERROR: A table cannot be created with a 'TYPE' column
+
+
+skipif serenedb
+statement error
+CREATE TEMP TABLE tcr_temp (v TYPE);
+----
+db error: ERROR: type "type" does not exist
+
+
+onlyif serenedb
+statement error
+CREATE TEMP TABLE tcr_temp (v TYPE);
+----
+db error: ERROR: A table cannot be created with a 'TYPE' column
+
+
+skipif serenedb
+statement error
+CREATE TABLE tcr_list (v TYPE[]);
+----
+db error: ERROR: type "type[]" does not exist
+
+
+onlyif serenedb
+statement error
+CREATE TABLE tcr_list (v TYPE[]);
+----
+db error: ERROR: A table cannot be created with a 'TYPE' column
+
+
+skipif serenedb
+statement error
+CREATE TABLE tcr_ctas AS SELECT NULL::TYPE AS v;
+----
+db error: ERROR: type "type" does not exist
+
+
+onlyif serenedb
+statement error
+CREATE TABLE tcr_ctas AS SELECT NULL::TYPE AS v;
+----
+db error: ERROR: A table cannot be created with a 'TYPE' column
+
+
+skipif serenedb
+statement error
+ALTER TABLE tcr ADD COLUMN v TYPE;
+----
+db error: ERROR: type "type" does not exist
+
+
+onlyif serenedb
+statement error
+ALTER TABLE tcr ADD COLUMN v TYPE;
+----
+db error: ERROR: A table cannot be created with a 'TYPE' column
+
+
+skipif serenedb
+statement error
+ALTER TABLE tcr ALTER COLUMN a TYPE TYPE USING NULL;
+----
+db error: ERROR: type "type" does not exist
+
+
+onlyif serenedb
+statement error
+ALTER TABLE tcr ALTER COLUMN a TYPE TYPE USING NULL;
+----
+db error: ERROR: A table cannot be created with a 'TYPE' column
+
+
+statement ok
+CREATE TEMP TABLE tcr_tmp (a INT);
+
+
+skipif serenedb
+statement error
+ALTER TABLE tcr_tmp ADD COLUMN v TYPE;
+----
+db error: ERROR: type "type" does not exist
+
+
+onlyif serenedb
+statement error
+ALTER TABLE tcr_tmp ADD COLUMN v TYPE;
+----
+db error: ERROR: A table cannot be created with a 'TYPE' column
+
+
+statement ok
+INSERT INTO tcr VALUES (1);
+
+
+query
+SELECT * FROM tcr;
+----
+a
+1

@@ -1,5 +1,6 @@
 ---
 title: Search with Joins and Analytics
+description: "Join full-text search results to other tables and aggregate them in the same SQL query, for example revenue per matched product or per category."
 sidebar_position: 23
 split: page
 ---

@@ -20,9 +20,9 @@
 
 #pragma once
 
-#include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/view_catalog_entry.hpp>
-#include <duckdb/storage/table_storage_info.hpp>
+#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/view_catalog_entry.hpp>
+#include <iresearch/storage/table_storage_info.hpp>
 
 #include "pg/catalog/engine/registry.h"
 

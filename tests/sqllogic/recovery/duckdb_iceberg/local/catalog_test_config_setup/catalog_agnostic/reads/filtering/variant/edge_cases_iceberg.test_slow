@@ -1,0 +1,83 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: VARIANT bound pruning must not crash on empty objects, missing fields, or NULL variants
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.variant_edge_tbl;
+
+# data file 1: normal shredded values
+statement ok
+create table my_datalake.default_${__DATABASE__}.variant_edge_tbl WITH ('format-version'='3') as from values
+({'age': 10}::VARIANT),
+({'age': 20}::VARIANT),
+({'age': 30}::VARIANT) t(variant_col);
+
+# data file 3: a present-but-NULL field, and fully NULL variants
+statement ok
+insert into my_datalake.default_${__DATABASE__}.variant_edge_tbl values
+({'age': NULL}::VARIANT),
+(NULL::VARIANT),
+(NULL::VARIANT);
+
+statement ok
+call enable_logging('Iceberg');
+
+# filtering on 'age' must not crash even though files 2/3 have no usable 'age' bounds
+statement ok
+select * from my_datalake.default_${__DATABASE__}.variant_edge_tbl where variant_col.age > 100;
+
+# data file 1 (max age 30) is pruned; files without 'age' bounds are conservatively kept
+query
+select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%';
+----
+1
+
+statement ok
+CALL truncate_sdb_logs();
+
+# results are still correct: empty/NULL rows yield NULL for variant_col.age and drop out of the comparison
+query
+select count(*) from my_datalake.default_${__DATABASE__}.variant_edge_tbl where variant_col.age > 5;
+----
+3
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.variant_edge_tbl where variant_col.age > 100;
+----
+0
+
+# every row is still readable (3 normal + 2 empty + 3 null)
+query
+select count(*) from my_datalake.default_${__DATABASE__}.variant_edge_tbl;
+----
+6
+
+# a table made up entirely of empty/NULL variants must also scan and filter without crashing
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.variant_empty_tbl;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.variant_empty_tbl WITH ('format-version'='3') as from values
+(NULL::VARIANT) t(variant_col);
+
+statement ok
+select * from my_datalake.default_${__DATABASE__}.variant_empty_tbl where variant_col.age > 1;
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.variant_empty_tbl where variant_col.age > 1;
+----
+0

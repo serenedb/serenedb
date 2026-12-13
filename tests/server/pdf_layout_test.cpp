@@ -29,8 +29,8 @@
 #include <limits>
 #include <vector>
 
-#include "third_party/duckdb_pdf/src/include/podofo_layout.hpp"
-#include "third_party/duckdb_pdf/src/include/podofo_tables.hpp"
+#include "iresearch/pdf/podofo_layout.hpp"
+#include "iresearch/pdf/podofo_tables.hpp"
 
 namespace duckdb::pdf {
 namespace {

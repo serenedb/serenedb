@@ -27,27 +27,64 @@
 
 #include <cstdint>
 #include <cstdlib>
-#include <duckdb/common/fault_points.hpp>
 #include <filesystem>
 #include <fstream>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/file_system.hpp>
 #include <iresearch/utils/system_compiler.hpp>
 #include <iterator>
 #include <memory>
+#include <span>
 #include <string>
+#include <vector>
 
 #include "backup/backup_label.h"
+#include "backup/backup_session.h"
 #include "backup/pg_control.h"
 #include "backup/restore.h"
 #include "catalog/boot.h"
+#include "catalog/log.h"
+#include "catalog/pins.h"
 
 namespace sdb::backup {
 namespace {
 
-constexpr uint64_t kSystemIdentifier = 4242;
+const UniqueId kServerId =
+  *UniqueId::FromHex("0123456789abcdef0123456789abcdef");
+const UniqueId kOtherServerId =
+  *UniqueId::FromHex("fedcba9876543210fedcba9876543210");
 constexpr uint64_t kStartLsn = 1000;
-constexpr duckdb::idx_t kDatabase = 5;
-constexpr duckdb::idx_t kStore = 77;
-constexpr uint64_t kCheckpoint = 3;
+constexpr std::string_view kSegmentFile = "0000000000000001.doc";
+constexpr size_t kPayload = 100;
+
+std::string Payload(char fill) { return std::string(kPayload, fill); }
+
+std::string Half(char fill) {
+  return std::string(catalog::Log::kChunkBytes / 2, fill);
+}
+
+catalog::RecordBuffer Bytes(const std::string& payload) {
+  catalog::RecordBuffer record;
+  record.WriteData(reinterpret_cast<const uint8_t*>(payload.data()),
+                   payload.size());
+  record.MarkCatalog(0, payload.size());
+  return record;
+}
+
+std::span<uint8_t> Whole(std::span<uint8_t> payload) { return payload; }
+
+std::vector<std::vector<uint8_t>> Keep(
+  std::span<const std::span<uint8_t>> parts) {
+  std::vector<std::vector<uint8_t>> kept;
+  for (const auto part : parts) {
+    kept.emplace_back(part.begin(), part.end());
+  }
+  return kept;
+}
+
+catalog::ServerDirectory Layout(const std::filesystem::path& root) {
+  return {root.string(), catalog::ServerDirectory::DefaultWal(root.string())};
+}
 
 class RestoreTest : public ::testing::Test {
  protected:
@@ -56,35 +93,41 @@ class RestoreTest : public ::testing::Test {
             absl::StrCat("restore_", ::getpid());
     std::filesystem::remove_all(_root);
     std::filesystem::create_directory(_root);
-    _layout = std::make_unique<catalog::DataDirectory>(_root.string());
-    WritePgControl(_root, {.system_identifier = kSystemIdentifier});
-    std::filesystem::create_directories(_layout->EngineDir() / kBackupDir);
-    WriteFile(_layout->EngineDir() / kBackupDir / kCatalogLink, 300, 'L');
-    WriteFile(_layout->CatalogLogFile(), 500, 'X');
-    std::filesystem::create_directories(StoreDir());
-    WriteFile(Wal(), 200, 'W');
-    WriteFile(Wal(".checkpoint"), 80, 'C');
-    WriteFile(Wal(".recovery"), 10, 'R');
-    WriteFile(Wal(".retained.1"), 10, '1');
-    WriteFile(Wal(".retained.2"), 10, '2');
-    for (const auto* name : {"segments_1", "segments_2", "segments_3",
-                             "pending_segments_4", "write.lock", "_1.data"}) {
-      WriteFile(StoreDir() / name, 4, 'S');
+    _layout = std::make_unique<catalog::ServerDirectory>(Layout(_root));
+    WritePgControl(_root.string(), {.system_identifier = kServerId.High()});
+    std::filesystem::create_directories(_layout->BackupsDir());
+    _cut.snapshot = absl::StrCat(catalog::kSessionPinPrefix, kStartLsn);
+    {
+      const auto fs = duckdb::FileSystem::CreateLocal();
+      catalog::Log log{*fs, _layout->wal, _layout->SnapshotPath()};
+      log.Replay([](std::span<uint8_t>, duckdb::StorageVersion) {}, &Whole);
+      log.SetIdentity({.server_id = kServerId});
+      log.Append(Bytes(Payload('A')));
+      const auto b = log.Append(Bytes(Half('B')));
+      log.WriteSnapshot(b, 0, {}, {}, &Whole, &Keep, false);
+      log.Pin(Pin().string());
+      log.Append(Bytes(Half('C')));
+      const auto d = log.Append(Bytes(Payload('D')));
+      log.WriteSnapshot(d, 0, {}, {}, &Whole, &Keep, false);
+      log.Append(Bytes(Payload('E')));
     }
+    std::filesystem::create_directories(StoreDir());
+    WriteFile(StoreDir() / kSegmentFile, 4, 'S');
     WriteFile(_root / "recovery.signal", 0, ' ');
     WriteFile(_root / "standby.signal", 0, ' ');
-    _cut.catalog_link = std::filesystem::path{"engine_v1"} / kBackupDir /
-                        std::string{kCatalogLink};
-    _cut.catalog_log_size = 250;
-    _cut.databases.push_back({.oid = kDatabase,
-                              .checkpoint_iteration = kCheckpoint,
-                              .wal_size = 120,
-                              .retained_from = 1});
-    _cut.stores.push_back(
-      {.database_oid = kDatabase, .oid = kStore, .generation = 2});
   }
 
   void TearDown() final { std::filesystem::remove_all(_root); }
+
+  std::vector<std::string> Records() const {
+    std::vector<std::string> records;
+    const auto fs = duckdb::FileSystem::CreateLocal();
+    catalog::Log::Read(*fs, _layout->wal, _layout->SnapshotPath(),
+                       [&](std::span<uint8_t> payload, duckdb::StorageVersion) {
+                         records.emplace_back(payload.begin(), payload.end());
+                       });
+    return records;
+  }
 
   static void WriteFile(const std::filesystem::path& path, size_t size,
                         char fill) {
@@ -92,21 +135,29 @@ class RestoreTest : public ::testing::Test {
     out << std::string(size, fill);
   }
 
-  std::filesystem::path Wal(std::string_view suffix = "") const {
-    return absl::StrCat(_layout->DatabaseFile(kDatabase), ".wal", suffix);
+  std::filesystem::path Pin() const {
+    return std::filesystem::path{_layout->BackupsDir()} / _cut.snapshot;
   }
 
-  std::filesystem::path StoreDir() const {
-    return _layout->StorageDir(kDatabase, kStore);
+  std::filesystem::path Chunk(uint64_t number) const {
+    return std::filesystem::path{_layout->wal} /
+           catalog::Log::ChunkName(number);
   }
 
-  void WriteLabel(uint64_t system_identifier = kSystemIdentifier) const {
+  std::filesystem::path StoreDir() const { return _layout->StoreDir(); }
+
+  void WriteLabel(const UniqueId& server_id = kServerId) const {
     std::ofstream out{_root / kBackupLabelFile, std::ios::trunc};
-    out << BuildBackupLabel("test", kStartLsn, system_identifier, absl::Now(),
-                            _cut);
+    out << BuildBackupLabel("test", kStartLsn, server_id, absl::Now(), _cut);
   }
 
-  void Prepare() const { PrepareDataDirectory(*_layout); }
+  static void Prepare(const catalog::ServerDirectory& layout) {
+    if (const auto copy = FindRestore(layout)) {
+      Restore(layout, *copy);
+    }
+  }
+
+  void Prepare() const { Prepare(*_layout); }
 
   void ExpectRefused(std::string_view message) const {
     EXPECT_EXIT(
@@ -140,7 +191,7 @@ class RestoreTest : public ::testing::Test {
     std::filesystem::copy(_root, reference,
                           std::filesystem::copy_options::recursive);
     absl::Cleanup drop = [&] { std::filesystem::remove_all(reference); };
-    PrepareDataDirectory(catalog::DataDirectory{reference.string()});
+    Prepare(Layout(reference));
 
     if (!arm()) {
       GTEST_SKIP() << "this build has no fault injection";
@@ -152,13 +203,14 @@ class RestoreTest : public ::testing::Test {
 
     Prepare();
     EXPECT_EQ(Tree(_root), Tree(reference));
-    const auto control = ReadPgControl(_root);
+    EXPECT_EQ(Records(), (std::vector{Payload('A'), Half('B')}));
+    const auto control = ReadPgControl(_root.string());
     ASSERT_TRUE(control);
     EXPECT_EQ(control->checkpoint, kStartLsn);
   }
 
   std::filesystem::path _root;
-  std::unique_ptr<catalog::DataDirectory> _layout;
+  std::unique_ptr<catalog::ServerDirectory> _layout;
   Cut _cut;
 };
 
@@ -166,85 +218,62 @@ TEST_F(RestoreTest, AppliesEveryFixupAndRetiresTheLabel) {
   WriteLabel();
   Prepare();
 
-  EXPECT_EQ(std::filesystem::file_size(_layout->CatalogLogFile()), 250);
-  {
-    std::ifstream in{_layout->CatalogLogFile(), std::ios::binary};
-    EXPECT_EQ(std::string(std::istreambuf_iterator<char>{in}, {}),
-              std::string(250, 'L'));
-  }
-  EXPECT_FALSE(Exists(_layout->EngineDir() / kBackupDir));
-
-  EXPECT_EQ(std::filesystem::file_size(Wal()), 120);
-  EXPECT_FALSE(Exists(Wal(".checkpoint")));
-  EXPECT_FALSE(Exists(Wal(".recovery")));
-  EXPECT_TRUE(Exists(Wal(".retained.1")));
-  EXPECT_TRUE(Exists(Wal(".retained.2")));
-
-  EXPECT_TRUE(Exists(StoreDir() / "segments_1"));
-  EXPECT_TRUE(Exists(StoreDir() / "segments_2"));
-  EXPECT_TRUE(Exists(StoreDir() / "_1.data"));
-  EXPECT_FALSE(Exists(StoreDir() / "segments_3"));
-  EXPECT_FALSE(Exists(StoreDir() / "pending_segments_4"));
-  EXPECT_FALSE(Exists(StoreDir() / "write.lock"));
+  EXPECT_EQ(Records(), (std::vector{Payload('A'), Half('B')}));
+  EXPECT_FALSE(Exists(Pin()));
+  EXPECT_TRUE(Exists(StoreDir() / kSegmentFile));
 
   EXPECT_FALSE(Exists(_root / "recovery.signal"));
   EXPECT_FALSE(Exists(_root / "standby.signal"));
-  EXPECT_TRUE(Exists(_layout->EngineDir() / "subscriptions.hold"));
-  const auto control = ReadPgControl(_root);
+  EXPECT_TRUE(Exists(_root / "subscriptions.hold"));
+  const auto control = ReadPgControl(_root.string());
   ASSERT_TRUE(control);
-  EXPECT_EQ(control->system_identifier, kSystemIdentifier);
+  EXPECT_EQ(control->system_identifier, kServerId.High());
   EXPECT_EQ(control->checkpoint, kStartLsn);
   EXPECT_FALSE(Exists(_root / kBackupLabelFile));
   EXPECT_TRUE(Exists(_root / "backup_label.old"));
-  EXPECT_TRUE(Exists(_root / kPgVersionFile));
 }
 
-TEST_F(RestoreTest, AnEmptyCutWalIsRemoved) {
-  _cut.databases[0].wal_size = 0;
+TEST_F(RestoreTest, ACopyWithoutAControlFileGetsOne) {
+  std::filesystem::remove(_root / kPgControlFile);
   WriteLabel();
   Prepare();
-  EXPECT_FALSE(Exists(Wal()));
+  const auto control = ReadPgControl(_root.string());
+  ASSERT_TRUE(control);
+  EXPECT_EQ(control->system_identifier, kServerId.High());
+  EXPECT_EQ(control->checkpoint, kStartLsn);
 }
 
-TEST_F(RestoreTest, AFailedCheckpointKeepsTheMainWalAndCutsTheCheckpointWal) {
-  _cut.databases[0].with_failed_checkpoint = true;
-  _cut.databases[0].wal_size = 50;
+TEST_F(RestoreTest, TheRestoredNamedBackupIsConsumed) {
+  _cut.snapshot = "nightly";
+  {
+    const auto fs = duckdb::FileSystem::CreateLocal();
+    catalog::Log::Copy(*fs,
+                       (std::filesystem::path{_layout->BackupsDir()} /
+                        absl::StrCat(catalog::kSessionPinPrefix, kStartLsn))
+                         .string(),
+                       Pin().string());
+  }
+  const auto kept = std::filesystem::path{_layout->BackupsDir()} / "weekly";
+  WriteFile(kept, 4, 'W');
   WriteLabel();
   Prepare();
-  EXPECT_EQ(std::filesystem::file_size(Wal()), 200);
-  EXPECT_EQ(std::filesystem::file_size(Wal(".checkpoint")), 50);
-  EXPECT_FALSE(Exists(Wal(".recovery")));
-  EXPECT_TRUE(Exists(StoreDir() / "pending_segments_4"));
-  EXPECT_FALSE(Exists(StoreDir() / "segments_3"));
-  EXPECT_FALSE(Exists(StoreDir() / "write.lock"));
+  EXPECT_FALSE(Exists(Pin()));
+  EXPECT_TRUE(Exists(kept));
+  EXPECT_EQ(Records(), (std::vector{Payload('A'), Half('B')}));
 }
 
-TEST_F(RestoreTest, ARestartedRestoreFinishes) {
-  std::filesystem::rename(_layout->EngineDir() / kBackupDir / kCatalogLink,
-                          _layout->CatalogLogFile());
-  std::filesystem::resize_file(Wal(), 120);
+TEST_F(RestoreTest, TheCommitsAfterTheBackupStartAreDiscarded) {
+  EXPECT_TRUE(Exists(Chunk(1)));
   WriteLabel();
   Prepare();
-  EXPECT_EQ(std::filesystem::file_size(_layout->CatalogLogFile()), 250);
-  EXPECT_EQ(std::filesystem::file_size(Wal()), 120);
-  EXPECT_TRUE(Exists(_root / "backup_label.old"));
+  EXPECT_FALSE(Exists(Chunk(1)));
+  EXPECT_EQ(std::filesystem::file_size(Chunk(0)), catalog::Log::kChunkBytes);
+  EXPECT_EQ(Records(), (std::vector{Payload('A'), Half('B')}));
 }
 
-TEST_F(RestoreTest, ACrashAfterTheCatalogLogIsFinishedByTheNextBoot) {
-  ExpectACrashedRestoreFinishes([] {
-    return duckdb::FaultPoints::Arm("crash_in_restore_after_catalog_log");
-  });
-}
-
-TEST_F(RestoreTest, ACrashAfterTheDatabaseWalsIsFinishedByTheNextBoot) {
-  ExpectACrashedRestoreFinishes([] {
-    return duckdb::FaultPoints::Arm("crash_in_restore_after_database_wals");
-  });
-}
-
-TEST_F(RestoreTest, ACrashAfterTheStoresIsFinishedByTheNextBoot) {
+TEST_F(RestoreTest, ACrashAfterTheLogIsFinishedByTheNextBoot) {
   ExpectACrashedRestoreFinishes(
-    [] { return duckdb::FaultPoints::Arm("crash_in_restore_after_stores"); });
+    [] { return duckdb::FaultPoints::Arm("crash_in_restore_after_log"); });
 }
 
 TEST_F(RestoreTest, ACrashAfterTheCleanupIsFinishedByTheNextBoot) {
@@ -262,17 +291,17 @@ TEST_F(RestoreTest, ACrashBeforeTheLabelIsRetiredIsFinishedByTheNextBoot) {
     [] { return duckdb::FaultPoints::Arm("crash_in_restore_before_retire"); });
 }
 
-TEST_F(RestoreTest, WithoutALabelOnlyTheLeftoverBackupDirectoryGoes) {
-  std::filesystem::remove(_root / kPgControlFile);
+TEST_F(RestoreTest, WithoutALabelNothingChanges) {
+  const auto named = std::filesystem::path{_layout->BackupsDir()} / "named";
+  WriteFile(named, 4, 'N');
   Prepare();
-  EXPECT_FALSE(Exists(_layout->EngineDir() / kBackupDir));
-  EXPECT_EQ(std::filesystem::file_size(_layout->CatalogLogFile()), 500);
-  EXPECT_EQ(std::filesystem::file_size(Wal()), 200);
-  EXPECT_TRUE(Exists(Wal(".checkpoint")));
-  EXPECT_TRUE(Exists(StoreDir() / "pending_segments_4"));
+  EXPECT_TRUE(Exists(Pin()));
+  EXPECT_TRUE(Exists(named));
+  EXPECT_TRUE(Exists(Chunk(1)));
+  EXPECT_EQ(Records(), (std::vector{Payload('A'), Half('B'), Half('C'),
+                                    Payload('D'), Payload('E')}));
+  EXPECT_TRUE(Exists(StoreDir() / kSegmentFile));
   EXPECT_TRUE(Exists(_root / "recovery.signal"));
-  EXPECT_TRUE(ReadPgControl(_root));
-  EXPECT_TRUE(Exists(_root / kPgVersionFile));
 }
 
 TEST_F(RestoreTest, RefusesATamperedLabel) {
@@ -286,15 +315,9 @@ TEST_F(RestoreTest, RefusesATamperedLabel) {
   ExpectRefused("backup_label checksum does not match");
 }
 
-TEST_F(RestoreTest, RefusesALabelOfAnotherCluster) {
-  WriteLabel(kSystemIdentifier + 1);
-  ExpectRefused("the backup belongs to another cluster");
-}
-
-TEST_F(RestoreTest, RefusesACopyWithoutAControlFile) {
-  WriteLabel();
-  std::filesystem::remove(_root / kPgControlFile);
-  ExpectRefused("the copy has no control file");
+TEST_F(RestoreTest, RefusesALabelOfAnotherServer) {
+  WriteLabel(kOtherServerId);
+  ExpectRefused("the backup belongs to another server");
 }
 
 TEST_F(RestoreTest, RefusesAMissingStoreDirectory) {
@@ -303,16 +326,10 @@ TEST_F(RestoreTest, RefusesAMissingStoreDirectory) {
   ExpectRefused("the backup names a missing directory");
 }
 
-TEST_F(RestoreTest, RefusesAMissingRetainedWal) {
+TEST_F(RestoreTest, RefusesACopyWithoutTheSnapshotOfTheBackup) {
   WriteLabel();
-  std::filesystem::remove(Wal(".retained.2"));
-  ExpectRefused("the backup needs the retained WALs 1 to 2");
-}
-
-TEST_F(RestoreTest, RefusesAWalShorterThanTheCut) {
-  WriteLabel();
-  std::filesystem::resize_file(Wal(), 100);
-  ExpectRefused("it has 100 bytes, the backup recorded 120");
+  std::filesystem::remove(Pin());
+  ExpectRefused("the copy has no snapshot of the backup");
 }
 
 }  // namespace

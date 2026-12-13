@@ -1,0 +1,97 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test validation of the CONNECT_DISPLAY attach option
+
+# the value ends up in the shell prompt verbatim, so escape sequences must not survive
+statement error must not contain control characters
+ATTACH 'dbname=nope' AS d (TYPE POSTGRES, CONNECT_DISPLAY 'rds://x' || chr(27) || '[31m')
+
+# newline, carriage return and tab would all break up the prompt
+statement error must not contain control characters
+ATTACH 'dbname=nope' AS d (TYPE POSTGRES, CONNECT_DISPLAY 'line1' || chr(10) || 'line2')
+
+statement error must not contain control characters
+ATTACH 'dbname=nope' AS d (TYPE POSTGRES, CONNECT_DISPLAY 'a' || chr(13))
+
+statement error must not contain control characters
+ATTACH 'dbname=nope' AS d (TYPE POSTGRES, CONNECT_DISPLAY 'a' || chr(9) || 'b')
+
+statement error must not contain control characters
+ATTACH 'dbname=nope' AS d (TYPE POSTGRES, CONNECT_DISPLAY 'a' || chr(127))
+
+# C1 control characters - 0xC2 0x9B is CSI, which some terminals honour. These are multi-byte in UTF-8,
+# so a check that only looks at bytes below 0x20 would let them through.
+statement error must not contain control characters
+ATTACH 'dbname=nope' AS d (TYPE POSTGRES, CONNECT_DISPLAY chr(194) || chr(155))
+
+statement error must not contain control characters
+ATTACH 'dbname=nope' AS d (TYPE POSTGRES, CONNECT_DISPLAY chr(194) || chr(128))
+
+statement error must be at most 1024 columns wide, was 1025
+ATTACH 'dbname=nope' AS d (TYPE POSTGRES, CONNECT_DISPLAY repeat('x', 1025))
+
+# the limit is on rendered width, so wide characters count double
+statement error must be at most 1024 columns wide, was 1026
+ATTACH 'dbname=nope' AS d (TYPE POSTGRES, CONNECT_DISPLAY repeat('日', 513))
+
+# unrecognized options are still rejected
+statement error Unrecognized option for Postgres attach: connect_display_name
+ATTACH 'dbname=nope' AS d (TYPE POSTGRES, CONNECT_DISPLAY_NAME 'rds://my-instance')
+
+# --- values that pass validation ---
+
+# a realistic endpoint is nowhere near the width limit
+statement error Unable to connect to Postgres at
+ATTACH 'dbname=nope' AS d (TYPE POSTGRES, CONNECT_DISPLAY 'redshift://my-cluster.abc123xyz789.eu-west-1.redshift.amazonaws.com:5439/analytics')
+
+# exactly at the width limit, in both narrow and wide characters
+statement error Unable to connect to Postgres at
+ATTACH 'dbname=nope' AS d (TYPE POSTGRES, CONNECT_DISPLAY repeat('x', 1024))
+
+statement error Unable to connect to Postgres at
+ATTACH 'dbname=nope' AS d (TYPE POSTGRES, CONNECT_DISPLAY repeat('日', 512))
+
+# printable non-ASCII is fine - only control characters are rejected
+statement error Unable to connect to Postgres at
+ATTACH 'dbname=nope' AS d (TYPE POSTGRES, CONNECT_DISPLAY 'rds://café-日本-🚀')
+
+# an empty display string is accepted and falls back to the derived postgres://host:port
+statement error Unable to connect to Postgres at
+ATTACH 'dbname=nope' AS d (TYPE POSTGRES, CONNECT_DISPLAY '')
+
+# the option name is matched case insensitively
+statement error Unable to connect to Postgres at
+ATTACH 'dbname=nope' AS d (TYPE POSTGRES, connect_display 'rds://x')
+
+statement error Unable to connect to Postgres at
+ATTACH 'dbname=nope' AS d (TYPE POSTGRES, CoNnEcT_DiSpLaY 'rds://x')
+
+# whitespace and zero width characters are not control characters, so they are accepted
+statement error Unable to connect to Postgres at
+ATTACH 'dbname=nope' AS d (TYPE POSTGRES, CONNECT_DISPLAY '   ')
+
+statement error Unable to connect to Postgres at
+ATTACH 'dbname=nope' AS d (TYPE POSTGRES, CONNECT_DISPLAY 'a' || chr(8203) || 'b')
+
+# there is no test for invalid UTF-8 because it cannot be reached from SQL - DuckDB VARCHAR is always
+# valid UTF-8, and casting a BLOB to VARCHAR yields the escaped text form rather than the raw bytes.
+# The UTF-8 check in ExtractConnectDisplay guards the C++ path, where a Value is built directly.
+statement error Unable to connect to Postgres at
+ATTACH 'dbname=nope' AS d (TYPE POSTGRES, CONNECT_DISPLAY CAST(from_hex('C328')::BLOB AS VARCHAR))
+
+# non-VARCHAR values are accepted and converted with ToString(), matching how SECRET is handled
+statement error Unable to connect to Postgres at
+ATTACH 'dbname=nope' AS d (TYPE POSTGRES, CONNECT_DISPLAY 42)
+
+statement error Unable to connect to Postgres at
+ATTACH 'dbname=nope' AS d (TYPE POSTGRES, CONNECT_DISPLAY ['a','b'])
+
+# --- the option must not disturb the rest of the attach ---
+
+# omitting it entirely still binds - it is an optional constructor argument
+statement error Unable to connect to Postgres at
+ATTACH 'dbname=nope' AS d (TYPE POSTGRES)
+
+statement error Unable to connect to Postgres at
+ATTACH 'dbname=nope' AS d (TYPE POSTGRES, CONNECT_DISPLAY 'rds://x', SCHEMA 'public', READ_ONLY)

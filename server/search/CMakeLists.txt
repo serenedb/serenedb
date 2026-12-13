@@ -1,17 +1,20 @@
 target_sources(
     sereneserver
     PRIVATE
-        feeder.cpp
-        index_durability.cpp
-        replay.cpp
-        row_position_wal.cpp
+        engine.cpp
+        hot_keys.cpp
+        compaction_claims.cpp
+        log_entry.cpp
         store.cpp
         store_stats.cpp
+        store_version.cpp
         search_analyzer_impl.cpp
         scorer_options.cpp
+        store_commit.cpp
+        store_layout.cpp
+        table_keys.cpp
+        store_replay.cpp
         task.cpp
         wal_recovery.cpp
-        wal_tail_keys.cpp
-        writer_generations.cpp
         writes.cpp
 )

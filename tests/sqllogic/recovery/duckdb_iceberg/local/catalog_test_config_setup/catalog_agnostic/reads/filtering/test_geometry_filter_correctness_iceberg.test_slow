@@ -1,0 +1,119 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Iceberg equivalents of the upstream geometry filter and persisted bbox regressions
+
+# geometry_stats_prune_null.test and geometry_intersection_filter.test_slow
+# assert native-storage EXPLAIN plans. Test their result guarantees on Iceberg,
+# including NULLs and empty geometries in the same data file as real points.
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.geom_filter_nullable;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.geom_filter_nullable (id BIGINT, g GEOMETRY)
+with ('format-version'='3');
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.geom_filter_nullable
+select i, case when i % 10 = 0 then NULL
+               when i = 999 then 'POINT EMPTY'::GEOMETRY
+               else printf('POINT(%d %d)', i % 100, i % 100)::GEOMETRY end
+from range(1000) t(i);
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.geom_filter_nullable
+where g && 'POLYGON((-1 -1, 200 -1, 200 200, -1 200, -1 -1))'::GEOMETRY;
+----
+899
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.geom_filter_nullable
+where g && 'POLYGON((500 500, 600 500, 600 600, 500 600, 500 500))'::GEOMETRY;
+----
+0
+
+query rowsort matching_ids
+select id from my_datalake.default_${__DATABASE__}.geom_filter_nullable
+where g && 'POLYGON((0 0, 10 0, 10 10, 0 10, 0 0))'::GEOMETRY;
+----
+
+statement ok
+set disabled_optimizers='filter_pushdown';
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.geom_filter_nullable
+where g && 'POLYGON((-1 -1, 200 -1, 200 200, -1 200, -1 -1))'::GEOMETRY;
+----
+899
+
+query rowsort matching_ids
+select id from my_datalake.default_${__DATABASE__}.geom_filter_nullable
+where g && 'POLYGON((0 0, 10 0, 10 10, 0 10, 0 0))'::GEOMETRY;
+----
+
+statement ok
+reset disabled_optimizers;
+
+# geometry_stats_prune.test / geometry_stats_prune_shredded.test reproduce
+# spatial/#817 using a native database detach/reattach. On Iceberg, write the
+# same polygons and query their committed bounds from another connection.
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.geom_filter_grid;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.geom_filter_grid (g GEOMETRY)
+with ('format-version'='3');
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.geom_filter_grid
+select printf('POLYGON((%f %f, %f %f, %f %f, %f %f, %f %f))',
+              x, y, x, y + 0.005, x + 0.005, y + 0.005,
+              x + 0.005, y, x, y)::GEOMETRY
+from (select (i % 10)::DOUBLE * 0.01 as x,
+             floor(i / 10)::DOUBLE * 0.01 as y
+      from range(2048) t(i));
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.geom_filter_grid
+where g && 'POLYGON((0.02 0.02, 0.02 0.05, 0.05 0.05, 0.05 0.02, 0.02 0.02))'::GEOMETRY;
+----
+16
+
+connection con1
+query
+select count(*) from my_datalake.default_${__DATABASE__}.geom_filter_grid
+where g && 'POLYGON((0.02 0.02, 0.02 0.05, 0.05 0.05, 0.05 0.02, 0.02 0.02))'::GEOMETRY;
+----
+16
+
+connection con1
+statement ok
+set disabled_optimizers='filter_pushdown';
+
+connection con1
+query
+select count(*) from my_datalake.default_${__DATABASE__}.geom_filter_grid
+where g && 'POLYGON((0.02 0.02, 0.02 0.05, 0.05 0.05, 0.05 0.02, 0.02 0.02))'::GEOMETRY;
+----
+16
+
+connection con1
+statement ok
+reset disabled_optimizers;
+
+statement ok
+drop table my_datalake.default_${__DATABASE__}.geom_filter_grid;
+
+statement ok
+drop table my_datalake.default_${__DATABASE__}.geom_filter_nullable;

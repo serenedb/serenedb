@@ -1,5 +1,7 @@
 ---
-title: Geospatial Search
+title: Geospatial Indexing
+sidebar_label: Geospatial Search
+description: "Index GeoJSON or GEOMETRY columns with an inverted index. Find rows with ST_Intersects or ST_Contains, or within a distance of a point."
 sidebar_position: 9
 split: headings
 ---

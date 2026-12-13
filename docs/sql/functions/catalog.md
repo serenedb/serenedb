@@ -1,5 +1,6 @@
 ---
 title: Catalog Functions
+description: "Get the name of the current database and schema, or list the schemas in the search path, with current_catalog, current_schema and current_schemas."
 split: headings
 ---
 

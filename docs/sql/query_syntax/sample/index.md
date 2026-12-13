@@ -1,5 +1,6 @@
 ---
 title: SAMPLE
+description: "Run a query on a random sample of a table with USING SAMPLE, by percent or row count, with system or bernoulli sampling. The sample is taken before WHERE."
 sidebar_position: 9
 split: headings
 ---

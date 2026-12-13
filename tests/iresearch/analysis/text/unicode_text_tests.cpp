@@ -24,16 +24,16 @@
 
 #include <algorithm>
 #include <fstream>
+#include <iresearch/icu/properties/unicode_properties.hpp>
+#include <iresearch/icu/text/text_break_iterator.hpp>
+#include <iresearch/icu/text/text_casing.hpp>
+#include <iresearch/icu/text/text_locale.hpp>
+#include <iresearch/icu/text/text_normalizer.hpp>
+#include <iresearch/icu/text/text_transform.hpp>
+#include <iresearch/icu/text/text_utf8.hpp>
 #include <sstream>
 #include <string>
 #include <string_view>
-#include <text_break_iterator.hpp>
-#include <text_casing.hpp>
-#include <text_locale.hpp>
-#include <text_normalizer.hpp>
-#include <text_transform.hpp>
-#include <text_utf8.hpp>
-#include <unicode_properties.hpp>
 #include <utility>
 #include <vector>
 

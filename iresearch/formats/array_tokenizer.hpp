@@ -1,0 +1,401 @@
+//===----------------------------------------------------------------------===//
+//                         DuckDB
+//
+// duckdb/formats/array_tokenizer.hpp
+//
+//
+//===----------------------------------------------------------------------===//
+
+#pragma once
+
+#include "iresearch/common/constants.hpp"
+#include "iresearch/common/string_util.hpp"
+#include "iresearch/formats/byte_escaper.hpp"
+
+#include <absl/strings/ascii.h>
+#include <string_view>
+
+namespace duckdb {
+
+inline idx_t SkipArrayQuoted(std::string_view text, idx_t pos) {
+	const char quote = text[pos];
+	const auto match = MatchAny(quote, '\\');
+	for (pos++;;) {
+		pos = FindSpecial(text, pos, match);
+		if (pos >= text.size()) {
+			return DConstants::INVALID_INDEX;
+		}
+		if (text[pos] == quote) {
+			return pos + 1;
+		}
+		if (pos + 1 >= text.size()) {
+			return DConstants::INVALID_INDEX;
+		}
+		pos += 2;
+	}
+}
+
+struct DuckDBListGrammar {
+	static constexpr idx_t MAX_DEPTH = 256;
+
+	static char Closer(char c) {
+		return c == '[' ? ']' : c == '{' ? '}' : c == '(' ? ')' : '\0';
+	}
+
+	static idx_t SkipGroup(std::string_view text, idx_t pos) {
+		char inline_closers[MAX_DEPTH];
+		std::string spilled;
+		char *closers = inline_closers;
+		idx_t depth = 0;
+		idx_t escape_at = DConstants::INVALID_INDEX;
+		const auto match = MatchAny('"', '\'', '[', '{', '(', ']', '}', ')', '\\');
+		while (true) {
+			pos = FindSpecial(text, pos, match);
+			if (pos >= text.size()) {
+				return DConstants::INVALID_INDEX;
+			}
+			const char c = text[pos];
+			if (c == '"' || c == '\'') {
+				if (escape_at == pos) {
+					pos++;
+					continue;
+				}
+				pos = SkipArrayQuoted(text, pos);
+				if (pos == DConstants::INVALID_INDEX) {
+					return pos;
+				}
+				continue;
+			}
+			if (const char closer = Closer(c)) {
+				if (depth == MAX_DEPTH && closers == inline_closers) {
+					spilled.assign(inline_closers, MAX_DEPTH);
+				}
+				if (depth >= MAX_DEPTH) {
+					spilled.push_back(closer);
+					closers = &spilled[0];
+				} else {
+					closers[depth] = closer;
+				}
+				depth++;
+			} else if (c == '\\') {
+				escape_at = pos + 1;
+			} else if (c == closers[depth - 1]) {
+				if (--depth == 0) {
+					return pos + 1;
+				}
+				if (depth >= MAX_DEPTH) {
+					spilled.pop_back();
+					closers = &spilled[0];
+				}
+			}
+			pos++;
+		}
+	}
+};
+
+inline idx_t SkipArraySpace(std::string_view text, idx_t pos) {
+	while (pos < text.size() && StringUtil::CharacterIsSpace(text[pos])) {
+		pos++;
+	}
+	return pos;
+}
+
+//! Scans a DuckDB element from `pos` to the first top-level `stop_a` or `stop_b` and returns its position, or
+//! INVALID_INDEX when the text ends first or a quote or group is unterminated. A backslash makes the next byte
+//! no quote; `escape_at` holds the position it applies to.
+inline auto DuckDBElementMatch(char stop_a, char stop_b) {
+	return MatchAny(stop_a, stop_b, '"', '\'', '[', '{', '(', '\\');
+}
+
+inline bool DuckDBElementByte(char c, char stop_a, char stop_b) {
+	return c == stop_a || c == stop_b || c == '"' || c == '\'' || c == '[' || c == '{' || c == '(' || c == '\\';
+}
+
+template <class MATCH>
+idx_t ScanDuckDBElement(std::string_view text, idx_t pos, const MATCH &match, char stop_a, char stop_b,
+                        idx_t &escape_at) {
+	constexpr idx_t SCALAR_BYTES = 16;
+	while (true) {
+		const idx_t scalar_end = MinValue<idx_t>(text.size(), pos + SCALAR_BYTES);
+		while (pos < scalar_end && !DuckDBElementByte(text[pos], stop_a, stop_b)) {
+			pos++;
+		}
+		if (pos == scalar_end) {
+			pos = FindSpecial(text, pos, match);
+		}
+		if (pos >= text.size()) {
+			return DConstants::INVALID_INDEX;
+		}
+		const char c = text[pos];
+		if (c == stop_a || c == stop_b) {
+			return pos;
+		}
+		if (c == '"' || c == '\'') {
+			if (escape_at == pos) {
+				pos++;
+				continue;
+			}
+			pos = SkipArrayQuoted(text, pos);
+		} else if (c == '\\') {
+			escape_at = ++pos;
+			continue;
+		} else {
+			pos = DuckDBListGrammar::SkipGroup(text, pos);
+		}
+		if (pos == DConstants::INVALID_INDEX) {
+			return pos;
+		}
+	}
+}
+
+//! A backslash right before a separator escapes the byte right after it, unless that byte is a blank.
+inline idx_t CarryDuckDBEscape(std::string_view text, idx_t stop, idx_t escape_at) {
+	return escape_at == stop && stop + 1 < text.size() && !StringUtil::CharacterIsSpace(text[stop + 1])
+	           ? stop + 1
+	           : DConstants::INVALID_INDEX;
+}
+
+//! Scans a DuckDB struct key from `pos` to the first `stop`; the key is [begin, end), empty when begin is
+//! INVALID_INDEX. An escaped byte belongs to the key, a quoted run is skipped, groups are not special.
+inline idx_t ScanDuckDBKey(std::string_view text, idx_t pos, char stop, idx_t &escape_at, idx_t &begin, idx_t &end) {
+	begin = DConstants::INVALID_INDEX;
+	const auto take = [&](idx_t at) {
+		if (begin == DConstants::INVALID_INDEX) {
+			begin = at;
+		}
+		end = at + 1;
+	};
+	while (pos < text.size()) {
+		const char c = text[pos];
+		if (c == stop) {
+			return pos;
+		}
+		if (escape_at == pos) {
+			take(pos);
+		} else if (c == '"' || c == '\'') {
+			take(pos);
+			pos = SkipArrayQuoted(text, pos);
+			if (pos == DConstants::INVALID_INDEX) {
+				return pos;
+			}
+			take(pos - 1);
+			continue;
+		} else if (c == '\\') {
+			take(pos);
+			escape_at = pos + 1;
+		} else if (!StringUtil::CharacterIsSpace(c)) {
+			take(pos);
+		}
+		pos++;
+	}
+	return DConstants::INVALID_INDEX;
+}
+
+//! Splits DuckDB list text, `[a, b]` or `{a, b}` with surrounding whitespace. Each element is
+//! handed to `emit` with its surrounding whitespace trimmed and its quotes kept; an empty slot
+//! is an empty view.
+template <class EMIT, class CHECK>
+bool SplitDuckDBList(std::string_view text, char custom_delimiter, EMIT &&emit, CHECK &&check) {
+	constexpr idx_t CHECK_BYTES = idx_t(1) << 20;
+	idx_t pos = SkipArraySpace(text, 0);
+	if (pos == text.size() || (text[pos] != '[' && text[pos] != '{')) {
+		return false;
+	}
+	const char close = text[pos] == '[' ? ']' : '}';
+	const char delimiter = text[pos] == '[' ? ',' : custom_delimiter;
+	pos++;
+	const auto match = DuckDBElementMatch(delimiter, close);
+	bool seen = false;
+	idx_t checked = pos;
+	idx_t escape_at = DConstants::INVALID_INDEX;
+	while (true) {
+		const idx_t begin = pos;
+		pos = ScanDuckDBElement(text, pos, match, delimiter, close, escape_at);
+		if (pos == DConstants::INVALID_INDEX) {
+			return false;
+		}
+		const auto element = absl::StripAsciiWhitespace(text.substr(begin, pos - begin));
+		if (text[pos] != close || !element.empty() || seen) {
+			emit(element);
+			seen = true;
+		}
+		if (text[pos] == close) {
+			break;
+		}
+		if (pos - checked >= CHECK_BYTES) {
+			check();
+			checked = pos;
+		}
+		escape_at = CarryDuckDBEscape(text, pos, escape_at);
+		pos++;
+	}
+	return SkipArraySpace(text, pos + 1) == text.size();
+}
+
+//! Splits DuckDB map text, `{k=v, ...}`. `key` and `value` get each side trimmed (empty when blank) and return
+//! false to reject the text.
+template <class KEY, class VALUE, class CHECK>
+bool SplitDuckDBMap(std::string_view text, KEY &&key, VALUE &&value, CHECK &&check) {
+	constexpr idx_t CHECK_BYTES = idx_t(1) << 20;
+	idx_t pos = SkipArraySpace(text, 0);
+	if (pos == text.size() || text[pos] != '{') {
+		return false;
+	}
+	pos = SkipArraySpace(text, pos + 1);
+	if (pos == text.size()) {
+		return false;
+	}
+	if (text[pos] == '}') {
+		return SkipArraySpace(text, pos + 1) == text.size();
+	}
+	idx_t checked = pos;
+	idx_t escape_at = DConstants::INVALID_INDEX;
+	const auto key_match = DuckDBElementMatch('=', '=');
+	const auto value_match = DuckDBElementMatch(',', '}');
+	while (true) {
+		idx_t begin = pos;
+		pos = ScanDuckDBElement(text, pos, key_match, '=', '=', escape_at);
+		if (pos == DConstants::INVALID_INDEX || !key(absl::StripAsciiWhitespace(text.substr(begin, pos - begin)))) {
+			return false;
+		}
+		escape_at = CarryDuckDBEscape(text, pos, escape_at);
+		begin = ++pos;
+		pos = ScanDuckDBElement(text, pos, value_match, ',', '}', escape_at);
+		if (pos == DConstants::INVALID_INDEX) {
+			return false;
+		}
+		value(absl::StripAsciiWhitespace(text.substr(begin, pos - begin)));
+		if (text[pos] == '}') {
+			break;
+		}
+		if (pos - checked >= CHECK_BYTES) {
+			check();
+			checked = pos;
+		}
+		escape_at = CarryDuckDBEscape(text, pos, escape_at);
+		pos++;
+	}
+	return SkipArraySpace(text, pos + 1) == text.size();
+}
+
+//! Splits DuckDB struct text: `{name: value, ...}` hands `key` each name (an empty name rejects the text) and
+//! `value` its value; `(value, ...)` hands `value` each value with an empty name, and allows a trailing comma.
+//! Values are trimmed, empty when blank; a callback returns false to reject the text.
+template <class KEY, class VALUE>
+bool SplitDuckDBStruct(std::string_view text, KEY &&key, VALUE &&value) {
+	idx_t pos = SkipArraySpace(text, 0);
+	if (pos == text.size() || (text[pos] != '{' && text[pos] != '(')) {
+		return false;
+	}
+	const char close = text[pos] == '{' ? '}' : ')';
+	pos = SkipArraySpace(text, pos + 1);
+	if (pos == text.size()) {
+		return false;
+	}
+	if (text[pos] == close) {
+		return SkipArraySpace(text, pos + 1) == text.size();
+	}
+	idx_t escape_at = DConstants::INVALID_INDEX;
+	const auto match = DuckDBElementMatch(',', close);
+	while (true) {
+		if (close == '}') {
+			idx_t begin;
+			idx_t end;
+			pos = ScanDuckDBKey(text, pos, ':', escape_at, begin, end);
+			if (pos == DConstants::INVALID_INDEX || begin == DConstants::INVALID_INDEX ||
+			    !key(text.substr(begin, end - begin))) {
+				return false;
+			}
+			escape_at = CarryDuckDBEscape(text, pos, escape_at);
+			pos++;
+		}
+		const idx_t begin = pos;
+		pos = ScanDuckDBElement(text, pos, match, ',', close, escape_at);
+		if (pos == DConstants::INVALID_INDEX || !value(absl::StripAsciiWhitespace(text.substr(begin, pos - begin)))) {
+			return false;
+		}
+		if (text[pos] == close) {
+			break;
+		}
+		escape_at = CarryDuckDBEscape(text, pos, escape_at);
+		pos = SkipArraySpace(text, pos + 1);
+		if (close == ')' && pos < text.size() && text[pos] == ')') {
+			break;
+		}
+	}
+	return SkipArraySpace(text, pos + 1) == text.size();
+}
+
+struct PostgresArrayGrammar {
+	static idx_t SkipGroup(std::string_view text, idx_t pos) {
+		idx_t depth = 0;
+		const auto match = MatchAny('"', '{', '}');
+		while (true) {
+			pos = FindSpecial(text, pos, match);
+			if (pos >= text.size()) {
+				return DConstants::INVALID_INDEX;
+			}
+			const char c = text[pos];
+			if (c == '"') {
+				pos = SkipArrayQuoted(text, pos);
+				if (pos == DConstants::INVALID_INDEX) {
+					return pos;
+				}
+				continue;
+			}
+			if (c == '{') {
+				depth++;
+			} else if (--depth == 0) {
+				return pos + 1;
+			}
+			pos++;
+		}
+	}
+};
+
+//! Splits the body of a PostgreSQL array, the text inside its braces. Each element is a nested
+//! `{...}` group (emitted with group = true), a quoted string or a plain run; it is handed to
+//! `emit` trimmed, with its quotes and escapes kept. Empty or blank text has no elements.
+template <class EMIT>
+bool SplitPostgresArray(std::string_view body, char delimiter, EMIT &&emit) {
+	const idx_t size = body.size();
+	idx_t pos = SkipArraySpace(body, 0);
+	if (pos == size) {
+		return true;
+	}
+	const auto plain = MatchAny(delimiter, '\\');
+	while (true) {
+		pos = SkipArraySpace(body, pos);
+		const idx_t begin = pos;
+		bool group = false;
+		if (pos < size && body[pos] == '{') {
+			group = true;
+			pos = PostgresArrayGrammar::SkipGroup(body, pos);
+		} else if (pos < size && body[pos] == '"') {
+			pos = SkipArrayQuoted(body, pos);
+		} else {
+			while (true) {
+				pos = FindSpecial(body, pos, plain);
+				if (pos >= size || body[pos] == delimiter) {
+					break;
+				}
+				pos = pos + 1 < size ? pos + 2 : pos + 1;
+			}
+		}
+		if (pos == DConstants::INVALID_INDEX) {
+			return false;
+		}
+		pos = MinValue(pos, size);
+		emit(absl::StripTrailingAsciiWhitespace(body.substr(begin, pos - begin)), group);
+		pos = SkipArraySpace(body, pos);
+		if (pos >= size) {
+			return true;
+		}
+		if (body[pos] != delimiter) {
+			return false;
+		}
+		pos++;
+	}
+}
+
+} // namespace duckdb

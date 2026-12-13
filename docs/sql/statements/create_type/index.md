@@ -1,5 +1,6 @@
 ---
 title: CREATE TYPE
+description: "Define custom ENUM, STRUCT or UNION types with CREATE TYPE. Create type aliases, or move a type to another schema with ALTER TYPE."
 split: headings
 ---
 
@@ -32,6 +33,10 @@ Create a type alias:
 
 <SqlLogicTest id="sql/statements/create_type/index/example_004" />
 
+Create a temporary type, visible only to this session:
+
+<SqlLogicTest id="sql/statements/create_type/index/example_007" />
+
 Move a type to another schema:
 
 <SqlLogicTest id="sql/statements/create_type/index/example_006" />
@@ -42,8 +47,9 @@ Move a type to another schema:
 
 <RailroadDiagram source={RailroadSource} production="rrdiagram" />
 
-The `CREATE TYPE` clause defines a new data type available to this SereneDB instance.
-These new types can then be inspected in the [`sdb_types` table](../../functions/metadata.md#sdb_types).
+The `CREATE TYPE` clause defines a new data type available to this SereneDB instance. These new types can then be inspected in the [`sdb_types` table](../../functions/metadata.md#sdb_types).
+
+`CREATE TEMPORARY TYPE` (or `CREATE TEMP TYPE`) creates the type in the session's temporary database, `temp`, as `CREATE TEMPORARY TABLE` creates a table there: only the session sees it, a schema name cannot be given, and it is dropped when the session ends.
 
 Every table and view also has a row type with its own name, as in PostgreSQL, so a type cannot take the name of a table or view in the same schema, and a table or view cannot take the name of a type there; renaming into such a name fails the same way. Indexes and sequences have no row type, so their names never clash with a type's.
 
@@ -51,4 +57,4 @@ Every table and view also has a row type with its own name, as in PostgreSQL, so
 
 -   Extending types to support custom operators (such as the PostgreSQL `&&` operator) is not possible via plain SQL.
 
--   The `CREATE TYPE` clause does not support the `OR REPLACE` modifier.
+-   `CREATE OR REPLACE TYPE` replaces only a type that no other object uses. While a table or another object uses the type, the statement fails with `cannot drop type <name> because other objects depend on it`.

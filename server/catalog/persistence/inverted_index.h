@@ -21,11 +21,13 @@
 #pragma once
 
 #include <cstdint>
-#include <duckdb/common/types.hpp>
+#include <iresearch/analysis/tokenizer_config.hpp>
+#include <iresearch/common/types.hpp>
 #include <iresearch/index/column_info.hpp>
 #include <iresearch/search/scorers/scorer_options.hpp>
 #include <iresearch/types.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -36,9 +38,7 @@ namespace sdb::catalog::persistence {
 
 struct InvertedIndexSettings {
   uint32_t row_group_size{122880};
-  uint32_t refresh_interval_ms{1000};
   uint32_t compaction_interval_ms{1000};
-  uint32_t cleanup_interval_step{1};
   uint64_t segment_memory_max{268435456};
   uint32_t segment_docs_max{0};
   uint32_t compaction_max_segments{10};
@@ -70,6 +70,13 @@ struct FieldRecord {
   bool is_keyword = false;
   irs::ColumnOptions column_options;
   duckdb::idx_t text_dictionary = 0;
+  std::shared_ptr<irs::analysis::BoundTokenizerOptions> tokenizer;
+};
+
+struct UniqueKeyRecord {
+  irs::field_id field = irs::field_limits::invalid();
+  std::vector<irs::field_id> columns;
+  std::vector<std::string> expressions;
 };
 
 struct InvertedIndexData {
@@ -77,6 +84,7 @@ struct InvertedIndexData {
   std::vector<KeyRecord> keys;
   irs::containers::NodeHashMap<irs::field_id, FieldRecord> fields;
   std::optional<irs::ScorerOptions> top_k_scorer;
+  std::optional<UniqueKeyRecord> unique_key;
 };
 
 }  // namespace sdb::catalog::persistence

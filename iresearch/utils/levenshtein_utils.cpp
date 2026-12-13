@@ -23,20 +23,16 @@
 #include "levenshtein_utils.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/container/flat_hash_map.h>
 #include <absl/hash/hash.h>
 
-#include "iresearch/store/store_utils.hpp"
 #include "iresearch/utils/bit_utils.hpp"
 #include "iresearch/utils/containers/bitset.hpp"
-#include "iresearch/utils/containers/small_vector.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/shared.hpp"
-#include "iresearch/utils/utf8_utils.hpp"
+#include "iresearch/utils/std.hpp"
 
 namespace irs {
 namespace {
-
-constexpr uint32_t kInvalidState = 0;
 
 // describes parametric transition related to a certain parametric state
 struct Position {
@@ -86,7 +82,7 @@ class ParametricState {
            begin != end;) {
         if (Subsumes(new_pos, *begin)) {
           // removed positions subsumed by new_pos
-          irstd::SwapRemove(_positions, begin);
+          utils::SwapRemove(_positions, begin);
           --end;
         } else {
           ++begin;
@@ -160,7 +156,7 @@ class ParametricStates {
   size_t Size() const noexcept { return _states.size(); }
 
  private:
-  absl::flat_hash_map<ParametricState, uint32_t> _states;
+  containers::FlatHashMap<ParametricState, uint32_t> _states;
   std::vector<const ParametricState*> _states_by_id;
 };
 
@@ -284,16 +280,6 @@ uint32_t Distance(const ParametricState& state, const uint32_t max_distance,
   return min_dist;
 }
 
-// characteristic vector for a given character
-template<typename Iterator>
-uint64_t Chi(Iterator begin, Iterator end, uint32_t c) noexcept {
-  uint64_t chi = 0;
-  for (size_t i = 0; begin < end; ++begin, ++i) {
-    chi |= uint64_t(c == *begin) << i;
-  }
-  return chi;
-}
-
 }  // namespace
 
 ParametricDescription::ParametricDescription(
@@ -366,121 +352,6 @@ ParametricDescription MakeParametricDescription(uint8_t max_distance,
   }
 
   return {std::move(transitions), std::move(distance), max_distance};
-}
-
-void ParametricDescription::Write(DataOutput& out) const {
-  uint32_t last_state = 0;
-  uint32_t last_offset = 0;
-
-  out.WriteByte(this->max_distance());
-
-  const auto transitions = this->transitions();
-  out.WriteV64(transitions.size());
-  for (auto& transition : transitions) {
-    WriteZV32(out, transition.first - last_state);
-    WriteZV32(out, transition.second - last_offset);
-    last_state = transition.first;
-    last_offset = transition.second;
-  }
-
-  const auto distances = this->distances();
-  out.WriteV64(distances.size_bytes());
-  out.WriteData(distances.data(), distances.size_bytes());
-}
-
-ParametricDescription ParametricDescription::Read(DataInput& in) {
-  const uint8_t max_distance = in.ReadByte();
-
-  const size_t tcount = in.ReadV64();
-  std::vector<ParametricDescription::transition_t> transitions(tcount);
-
-  uint32_t last_state = 0;
-  uint32_t last_offset = 0;
-  for (auto& transition : transitions) {
-    transition.first = last_state + ReadZV32(in);
-    transition.second = last_offset + ReadZV32(in);
-    last_state = transition.first;
-    last_offset = transition.second;
-  }
-
-  const size_t dcount = in.ReadV64();
-  std::vector<byte_type> distances(dcount);
-  in.ReadData(distances.data(), distances.size());
-
-  return {std::move(transitions), std::move(distances), max_distance};
-}
-
-size_t EditDistance(const ParametricDescription& description,
-                    const byte_type* lhs, size_t lhs_size, const byte_type* rhs,
-                    size_t rhs_size) {
-  SDB_ASSERT(description);
-
-  irs::containers::SmallVector<uint32_t, 16> lhs_chars;
-  utf8_utils::ToUTF32<false>({lhs, lhs_size}, std::back_inserter(lhs_chars));
-
-  size_t state = 1;   // current parametric state
-  size_t offset = 0;  // current offset
-
-  for (auto* rhs_end = rhs + rhs_size; rhs < rhs_end;) {
-    const auto c = utf8_utils::ToChar32(rhs);
-
-    const auto begin = lhs_chars.begin() + ptrdiff_t(offset);
-    const auto end =
-      lhs_chars.begin() + std::min(offset + description.chi_size(),
-                                   static_cast<uint64_t>(lhs_chars.size()));
-    const auto chi = Chi(begin, end, c);
-    const auto& transition = description.transition(state, chi);
-
-    if (kInvalidState == transition.first) {
-      return description.max_distance() + 1;
-    }
-
-    state = transition.first;
-    offset += transition.second;
-  }
-
-  return description.distance(state, lhs_chars.size() - offset);
-}
-
-bool EditDistance(size_t& distance, const ParametricDescription& description,
-                  const byte_type* lhs, size_t lhs_size, const byte_type* rhs,
-                  size_t rhs_size) {
-  SDB_ASSERT(description);
-
-  irs::containers::SmallVector<uint32_t, 16> lhs_chars;
-  if (!utf8_utils::ToUTF32<true>({lhs, lhs_size},
-                                 std::back_inserter(lhs_chars))) {
-    return false;
-  }
-
-  size_t state = 1;   // current parametric state
-  size_t offset = 0;  // current offset
-
-  for (auto* rhs_end = rhs + rhs_size; rhs < rhs_end;) {
-    const auto c = utf8_utils::ToChar32(rhs, rhs_end);
-
-    if (c == utf8_utils::kInvalidChar32) {
-      return false;
-    }
-
-    const auto begin = lhs_chars.begin() + static_cast<ptrdiff_t>(offset);
-    const auto end =
-      lhs_chars.begin() + std::min(offset + description.chi_size(),
-                                   static_cast<uint64_t>(lhs_chars.size()));
-    const auto chi = Chi(begin, end, c);
-    const auto& transition = description.transition(state, chi);
-
-    if (kInvalidState == transition.first) {
-      distance = description.max_distance() + 1;
-      return true;
-    }
-
-    state = transition.first;
-    offset += transition.second;
-  }
-
-  distance = description.distance(state, lhs_chars.size() - offset);
-  return true;
 }
 
 }  // namespace irs

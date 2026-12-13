@@ -1,0 +1,49 @@
+#include "iresearch/core_functions/scalar/string_functions.hpp"
+#include "iresearch/common/vector_operations/vector_operations.hpp"
+
+#include <ctype.h>
+#include <algorithm>
+
+namespace duckdb {
+
+static int64_t MismatchesScalarFunction(Vector &result, const string_t str, string_t tgt) {
+	idx_t str_len = str.GetSize();
+	idx_t tgt_len = tgt.GetSize();
+
+	if (str_len != tgt_len) {
+		throw InvalidInputException("Mismatch Function: Strings must be of equal length!");
+	}
+	if (str_len < 1) {
+		throw InvalidInputException("Mismatch Function: Strings must be of length > 0!");
+	}
+
+	idx_t mismatches = 0;
+	auto str_str = str.GetData();
+	auto tgt_str = tgt.GetData();
+
+	for (idx_t idx = 0; idx < str_len; ++idx) {
+		if (str_str[idx] != tgt_str[idx]) {
+			mismatches++;
+		}
+	}
+	return (int64_t)mismatches;
+}
+
+static void MismatchesFunction(DataChunk &args, ExpressionState &state, Vector &result) {
+	const auto &str_vec = args.data[0];
+	const auto &tgt_vec = args.data[1];
+
+	BinaryExecutor::Execute<string_t, string_t, int64_t>(str_vec, tgt_vec, result, [&](string_t str, string_t tgt) {
+		return MismatchesScalarFunction(result, str, tgt);
+	});
+}
+
+ScalarFunction HammingFun::GetFunction() {
+	ScalarFunction function({}, LogicalType::BIGINT, MismatchesFunction);
+	function.GetSignature().AddParameter("s1", LogicalType::VARCHAR).AddParameter("s2", LogicalType::VARCHAR);
+	// throws if the strings are empty or of unequal length
+	function.SetFallible();
+	return function;
+}
+
+} // namespace duckdb

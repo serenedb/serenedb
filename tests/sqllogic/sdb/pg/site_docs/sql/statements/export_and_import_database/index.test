@@ -8,10 +8,10 @@ control substitution on
 # DOCS_TEST_BODY
 
 statement ok
-DETACH IF EXISTS export_docs_db_001;
+DROP DATABASE IF EXISTS export_docs_db_001;
 
 statement ok
-ATTACH ':memory:' AS export_docs_db_001;
+CREATE DATABASE export_docs_db_001;
 
 statement ok
 USE export_docs_db_001;
@@ -26,7 +26,7 @@ statement ok
 USE $__DATABASE__;
 
 statement ok
-DETACH export_docs_db_001;
+DROP DATABASE export_docs_db_001;
 
 # DOCS_TEST: example_002
 
@@ -36,10 +36,10 @@ DETACH export_docs_db_001;
 # DOCS_TEST_BODY
 
 statement ok
-DETACH IF EXISTS export_docs_db_002;
+DROP DATABASE IF EXISTS export_docs_db_002;
 
 statement ok
-ATTACH ':memory:' AS export_docs_db_002;
+CREATE DATABASE export_docs_db_002;
 
 statement ok
 USE export_docs_db_002;
@@ -54,7 +54,7 @@ statement ok
 USE $__DATABASE__;
 
 statement ok
-DETACH export_docs_db_002;
+DROP DATABASE export_docs_db_002;
 
 # DOCS_TEST: example_003
 
@@ -64,10 +64,10 @@ DETACH export_docs_db_002;
 # DOCS_TEST_BODY
 
 statement ok
-DETACH IF EXISTS export_docs_db_003;
+DROP DATABASE IF EXISTS export_docs_db_003;
 
 statement ok
-ATTACH ':memory:' AS export_docs_db_003;
+CREATE DATABASE export_docs_db_003;
 
 statement ok
 USE export_docs_db_003;
@@ -82,7 +82,7 @@ statement ok
 USE $__DATABASE__;
 
 statement ok
-DETACH export_docs_db_003;
+DROP DATABASE export_docs_db_003;
 
 # DOCS_TEST: example_004
 
@@ -96,10 +96,10 @@ DETACH export_docs_db_003;
 # DOCS_TEST_BODY
 
 statement ok
-DETACH IF EXISTS export_docs_db_004;
+DROP DATABASE IF EXISTS export_docs_db_004;
 
 statement ok
-ATTACH ':memory:' AS export_docs_db_004;
+CREATE DATABASE export_docs_db_004;
 
 statement ok
 USE export_docs_db_004;
@@ -118,15 +118,15 @@ statement ok
 USE $__DATABASE__;
 
 statement ok
-DETACH export_docs_db_004;
+DROP DATABASE export_docs_db_004;
 
 # DOCS_TEST: example_005
 
 statement ok
-DETACH IF EXISTS import_source_005;
+DROP DATABASE IF EXISTS import_source_005;
 
 statement ok
-ATTACH ':memory:' AS import_source_005;
+CREATE DATABASE import_source_005;
 
 statement ok
 USE import_source_005;
@@ -141,16 +141,16 @@ statement ok
 USE $__DATABASE__;
 
 statement ok
-DETACH import_source_005;
+DROP DATABASE import_source_005;
 
 statement ok
 DROP TABLE IF EXISTS import_example_005;
 
 statement ok
-DETACH IF EXISTS import_target_005;
+DROP DATABASE IF EXISTS import_target_005;
 
 statement ok
-ATTACH ':memory:' AS import_target_005;
+CREATE DATABASE import_target_005;
 
 statement ok
 USE import_target_005;
@@ -170,13 +170,13 @@ statement ok
 USE $__DATABASE__;
 
 statement ok
-DETACH import_target_005;
+DROP DATABASE import_target_005;
 
 statement ok
-DETACH IF EXISTS import_source_006;
+DROP DATABASE IF EXISTS import_source_006;
 
 statement ok
-ATTACH ':memory:' AS import_source_006;
+CREATE DATABASE import_source_006;
 
 statement ok
 USE import_source_006;
@@ -191,16 +191,16 @@ statement ok
 USE $__DATABASE__;
 
 statement ok
-DETACH import_source_006;
+DROP DATABASE import_source_006;
 
 statement ok
 DROP TABLE IF EXISTS import_example_006;
 
 statement ok
-DETACH IF EXISTS import_target_006;
+DROP DATABASE IF EXISTS import_target_006;
 
 statement ok
-ATTACH ':memory:' AS import_target_006;
+CREATE DATABASE import_target_006;
 
 statement ok
 USE import_target_006;

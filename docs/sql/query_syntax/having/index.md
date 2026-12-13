@@ -1,5 +1,6 @@
 ---
 title: HAVING
+description: "Filter groups by an aggregate with HAVING, for example cities with 50 or more rows. HAVING applies after GROUP BY and takes the same syntax as WHERE."
 sidebar_position: 6
 split: headings
 ---

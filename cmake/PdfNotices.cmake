@@ -1,7 +1,6 @@
 set(PDF_PODOFO_SOURCE "${PROJECT_SOURCE_DIR}/third_party/podofo")
 set(PDF_FREETYPE_SOURCE "${PROJECT_SOURCE_DIR}/third_party/freetype")
-set(PDF_EXTENSION_SOURCE "${PROJECT_SOURCE_DIR}/third_party/duckdb_pdf")
-foreach(dependency PODOFO FREETYPE EXTENSION)
+foreach(dependency PODOFO FREETYPE)
     execute_process(
         COMMAND
             "${GIT_EXECUTABLE}" -C "${PDF_${dependency}_SOURCE}" rev-parse HEAD
@@ -21,8 +20,8 @@ install(
     DESTINATION "${CMAKE_INSTALL_DOCDIR}/pdf"
 )
 install(
-    FILES "${PDF_EXTENSION_SOURCE}/LICENSE"
-    DESTINATION "${CMAKE_INSTALL_DOCDIR}/pdf/duckdb_pdf"
+    FILES "${PROJECT_SOURCE_DIR}/iresearch/pdf/LICENSE"
+    DESTINATION "${CMAKE_INSTALL_DOCDIR}/pdf/reader"
 )
 install(
     FILES "${PDF_PODOFO_SOURCE}/COPYING.MPL" "${PDF_PODOFO_SOURCE}/NOTICE"
@@ -43,8 +42,7 @@ foreach(component pdfium numerics)
     )
 endforeach()
 install(
-    FILES
-        "${PROJECT_SOURCE_DIR}/third_party/duckdb/third_party/utf8proc/LICENSE"
+    FILES "${PROJECT_SOURCE_DIR}/third_party/utf8proc/LICENSE"
     DESTINATION "${CMAKE_INSTALL_DOCDIR}/pdf/utf8proc"
 )
 install(

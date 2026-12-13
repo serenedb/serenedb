@@ -1,5 +1,6 @@
 ---
 title: Versioning
+description: "How SereneDB versions are numbered, from releases like v26.05.3 to hotfixes like v26.09.1.1. Defines release lines, pre-releases and LTS releases."
 split: page
 ---
 

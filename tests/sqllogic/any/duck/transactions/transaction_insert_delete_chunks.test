@@ -1,0 +1,75 @@
+show-column-names false
+
+# description: Test clean-up of chunks when mixing inserts and deletes
+
+statement ok
+CREATE TABLE integers(i INTEGER);
+
+statement ok
+INSERT INTO integers FROM range(1000);
+
+connection con1
+statement ok
+BEGIN TRANSACTION
+
+connection con2
+statement ok
+BEGIN TRANSACTION
+
+# con1 inserts rows 1000..3000
+connection con1
+statement ok
+INSERT INTO integers FROM range(1000, 3000);
+
+connection con1
+statement ok
+COMMIT
+
+# con2 deletes the rows 1000.3000
+connection con2
+statement count 3000
+DELETE FROM integers
+
+connection con2
+statement ok
+COMMIT
+
+query
+SELECT MIN(i), MAX(i), COUNT(*) FROM integers
+----
+NULL	NULL	0
+
+# now do the same but with bigger chunks
+statement ok
+INSERT INTO integers FROM range(10000);
+
+connection con1
+statement ok
+BEGIN TRANSACTION
+
+connection con2
+statement ok
+BEGIN TRANSACTION
+
+# con1 inserts rows 1000..3000
+connection con1
+statement ok
+INSERT INTO integers FROM range(10000, 30000);
+
+connection con1
+statement ok
+COMMIT
+
+# con2 deletes the rows 1000.3000
+connection con2
+statement count 30000
+DELETE FROM integers
+
+connection con2
+statement ok
+COMMIT
+
+query
+SELECT MIN(i), MAX(i), COUNT(*) FROM integers
+----
+NULL	NULL	0

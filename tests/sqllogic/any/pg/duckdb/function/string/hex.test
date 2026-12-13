@@ -1,0 +1,14 @@
+# description: Test the to_hex/from_hex function
+
+# to_hex of an integer or bigint follows PostgreSQL: lowercase, negative values in two's complement of their width
+query
+SELECT to_hex(255), to_hex(-1), to_hex(-1::BIGINT), to_hex(2147483648), to_hex(0);
+----
+to_hex	to_hex	to_hex	to_hex	to_hex
+ff	ffffffff	ffffffffffffffff	80000000	0
+
+query
+SELECT to_hex(NULL::INTEGER);
+----
+to_hex
+NULL

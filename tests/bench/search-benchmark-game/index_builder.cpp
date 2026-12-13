@@ -20,14 +20,19 @@
 
 #include "index_builder.h"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_format.h>
 #include <simdjson.h>
 
 #include <atomic>
 #include <cstdio>
-#include <duckdb/main/database.hpp>
+#include <iresearch/common/serializer/write_stream.hpp>
+#include <iresearch/index/file_names.hpp>
+#include <iresearch/index/segment_list.hpp>
+#include <iresearch/index/segment_view.hpp>
+#include <iresearch/main/database.hpp>
 #include <iresearch/search/scorers/bm25.hpp>
-#include <iresearch/store/store_utils.hpp>
+#include <iresearch/store/storage.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/index_utils.hpp>
 #include <memory>
@@ -37,26 +42,13 @@
 
 namespace bench {
 
-static irs::IndexWriterOptions MakeWriterOptions(irs::ScorerPtr scorer_ptr,
-                                                 size_t segment_pool_size,
-                                                 size_t segment_mem_max,
-                                                 uint32_t row_group_size,
-                                                 uint32_t segment_docs_max) {
-  auto* db = &::irs::DuckDBEngine::Instance().instance();
-  irs::IndexWriterOptions writer_opts;
-  writer_opts.reader_options.scorer = scorer_ptr;
-  writer_opts.segment_pool_size = segment_pool_size;
-  writer_opts.segment_memory_max = segment_mem_max;
-  writer_opts.segment_docs_max = segment_docs_max;
-  writer_opts.db = db;
-  writer_opts.reader_options.db = db;
-  writer_opts.row_group_size = row_group_size;
-  writer_opts.norm_column_id =
-    [next = std::make_shared<std::atomic<irs::field_id>>(0)](
-      irs::field_id) -> irs::field_id {
-    return next->fetch_add(1, std::memory_order_relaxed);
-  };
-  return writer_opts;
+static std::string MakeDirectory(duckdb::FileSystem& fs,
+                                 std::string_view path) {
+  std::string root{path};
+  if (!fs.DirectoryExists(root)) {
+    fs.CreateDirectory(root);
+  }
+  return root;
 }
 
 IndexBuilder::IndexBuilder(std::string_view path,
@@ -64,12 +56,35 @@ IndexBuilder::IndexBuilder(std::string_view path,
                            const BenchConfig& config)
   : _opts{opts},
     _scorer{irs::BM25::Make(irs::BM25::Options{})},
-    _dir{path},
-    _writer{irs::IndexWriter::Make(
-      _dir, irs::kOmCreate,
-      MakeWriterOptions(_scorer_ptr, opts.indexer_threads,
-                        config.segment_mem_max, opts.row_group_size,
-                        opts.segment_docs_max))} {}
+    _dir{::irs::DuckDBEngine::Instance().instance(),
+         MakeDirectory(duckdb::FileSystem::GetFileSystem(
+                         ::irs::DuckDBEngine::Instance().instance()),
+                       path)},
+    _options{
+      .scorer = _scorer.get(),
+      .fields = tests::FieldOptions({}, opts.row_group_size),
+      .limits = {.memory = config.segment_mem_max},
+    } {
+  if (opts.segment_docs_max != 0) {
+    _options.limits.docs = opts.segment_docs_max;
+  }
+}
+
+void IndexBuilder::Compact(const irs::CompactionPolicy& policy) {
+  _dir.Merge(policy, _options);
+  _dir.RemoveReleased();
+}
+
+void IndexBuilder::WriteSegmentList() {
+  const auto reader = _dir.Read();
+  std::vector<const irs::Segment*> segments;
+  for (const auto& segment : reader) {
+    SDB_ASSERT(!segment.HasDeletes());
+    segments.push_back(&segment.Base());
+  }
+  irs::WriteWhole(_dir.Fs(), _dir.Fs().JoinPath(_dir.Root(), kSegmentListFile),
+                  irs::WriteSegmentList(segments), true);
+}
 
 void Batch::Add(std::string_view id, std::string_view text) {
   _spans.push_back(
@@ -170,29 +185,6 @@ void IndexBuilder::IndexFrom(LineSource& source, BatchHandlerFactory factory) {
   absl::Mutex compaction_mutex;
   absl::CondVar compaction_cv;
 
-  // commiter thread
-  if (_opts.refresh_interval_ms) {
-    threads.emplace_back(
-      [&compaction_cv, &compaction_mutex, &batch_provider, this] {
-        while (!batch_provider.done.load()) {
-          {
-            absl::PrintF("[COMMIT]\n");
-            std::fflush(stdout);
-            _writer->RefreshCommit();
-          }
-
-          // notify compaction threads
-          if (_opts.compaction_threads) {
-            absl::MutexLock lock{&compaction_mutex};
-            compaction_cv.notify_all();
-          }
-
-          std::this_thread::sleep_for(
-            std::chrono::milliseconds(_opts.refresh_interval_ms));
-        }
-      });
-  }
-
   // compaction threads
   const irs::index_utils::CompactionTier compaction_options;
   auto policy = irs::index_utils::MakePolicy(compaction_options);
@@ -209,13 +201,9 @@ void IndexBuilder::IndexFrom(LineSource& source, BatchHandlerFactory factory) {
           }
         }
 
-        {
-          absl::PrintF("[COMPACT]");
-          std::fflush(stdout);
-          _writer->Compact(policy);
-        }
-
-        irs::directory_utils::RemoveAllUnreferenced(_dir);
+        absl::PrintF("[COMPACT]");
+        std::fflush(stdout);
+        Compact(policy);
       }
     });
   }
@@ -228,9 +216,14 @@ void IndexBuilder::IndexFrom(LineSource& source, BatchHandlerFactory factory) {
       Batch batch;
 
       while (batch_provider.Take(batch)) {
-        auto ctx = _writer->GetBatch();
+        auto ctx = _dir.Session(_options);
         (*handler)(batch, ctx);
-        ctx.Commit();
+        _dir.Commit(ctx);
+
+        if (_opts.compaction_threads) {
+          absl::MutexLock lock{&compaction_mutex};
+          compaction_cv.notify_all();
+        }
         absl::PrintF(".");
         std::fflush(stdout);
       }
@@ -239,28 +232,18 @@ void IndexBuilder::IndexFrom(LineSource& source, BatchHandlerFactory factory) {
 
   threads.clear();
 
-  absl::PrintF("[COMMIT]\n");
-  std::fflush(stdout);
-  _writer->RefreshCommit();
-
   if (_opts.compact_all) {
     absl::PrintF("Compacting all segments:\n");
     std::fflush(stdout);
-    CompactAll();
-  } else if (_opts.compaction_threads) {
-    irs::directory_utils::RemoveAllUnreferenced(_dir);
+    Compact(irs::index_utils::MakePolicy(irs::index_utils::CompactionCount()));
   }
+  WriteSegmentList();
 }
 
-void IndexBuilder::CompactAll() {
-  _writer->Compact(
-    irs::index_utils::MakePolicy(irs::index_utils::CompactionCount()));
-  _writer->RefreshCommit();
-  irs::directory_utils::RemoveAllUnreferenced(_dir);
-}
-
-bool TextField::Write(irs::DataOutput& out) const {
-  irs::WriteStr(out, text);
+bool TextField::Write(duckdb::WriteStream& out) const {
+  out.WriteVarint<uint32_t>(static_cast<uint32_t>(text.size()));
+  out.WriteData(reinterpret_cast<const irs::byte_type*>(text.data()),
+                text.size());
   return true;
 }
 

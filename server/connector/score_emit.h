@@ -21,9 +21,9 @@
 #pragma once
 
 #include <cmath>
-#include <duckdb/common/enums/order_type.hpp>
-#include <duckdb/planner/expression.hpp>
+#include <iresearch/common/enums/order_type.hpp>
 #include <iresearch/index/column_info.hpp>
+#include <iresearch/planner/expression.hpp>
 #include <iresearch/search/filters/filter.hpp>
 #include <iresearch/types.hpp>
 #include <iresearch/utils/system_compiler.hpp>
@@ -92,6 +92,15 @@ struct VectorScorerOptions {
   float radius = std::numeric_limits<float>::max();
   bool radius_inclusive = false;
 
+  bool PerRow() const noexcept {
+    return exact && top_k == 0 && radius == std::numeric_limits<float>::max();
+  }
+
+  bool ChecksColumns() const noexcept {
+    return exact || kind != irs::AnnKind::Hnsw ||
+           radius == std::numeric_limits<float>::max();
+  }
+
   float EffectiveRadius() const {
     if (radius == std::numeric_limits<float>::max()) {
       return radius;
@@ -117,7 +126,7 @@ struct VectorScorerOptions {
 
 irs::Filter::ptr MakeVectorFilter(
   const VectorScorerOptions& vs, std::shared_ptr<const irs::Filter> inner,
-  float radius, std::shared_ptr<const irs::Filter> index_only = nullptr,
-  bool dual = false);
+  float radius, std::shared_ptr<const irs::Filter> index_part = nullptr,
+  bool has_column_part = false);
 
 }  // namespace sdb::connector

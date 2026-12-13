@@ -1,0 +1,260 @@
+mode skip https://github.com/serenedb/serenedb/issues/3077
+show-column-names false
+
+# description: Test JSON extract (path notation)
+
+# this used to error but the json pointer spec says we should be able to extract the root using the empty string
+query
+select json_extract('{"my_field": "duck"}', '')
+----
+{"my_field":"duck"}
+
+query
+select json_extract('{"my_field": "duck"}', '$.my_field')
+----
+"duck"
+
+query
+select json_extract('[0, 1, 2]', '$[1]')
+----
+1
+
+query
+select json_extract('[[1]]', '$[0][0]')
+----
+1
+
+statement ok
+create table test (j varchar, q varchar)
+
+statement ok
+insert into test values ('{"my_field": {"my_nested_field": ["goose", "duck"]}}', '$.my_field.my_nested_field[0]')
+
+# wrong syntax
+statement error
+select json_extract(j, '$.my_field.my_nested_field[]') from test
+
+query
+select json_extract(j, '$.my_field.my_nested_field[0]') from test
+----
+"goose"
+
+# SQLite's indexing from back of the list requires '#'
+query
+select json_extract(j, '$.my_field.my_nested_field[#-1]') from test
+----
+"duck"
+
+query
+select json_extract(j, '$.my_field.my_nested_field[#-2]') from test
+----
+"goose"
+
+query
+select json_extract(j, '$.my_field.my_nested_field[#-3]') from test
+----
+NULL
+
+query
+select json_extract(j, '$.my_field.my_nested_field[#]') from test
+----
+NULL
+
+# we can also do without '#'
+query
+select json_extract(j, '$.my_field.my_nested_field[-1]') from test
+----
+"duck"
+
+query
+select json_extract(j, '$.my_field.my_nested_field[-2]') from test
+----
+"goose"
+
+query
+select json_extract(j, '$.my_field.my_nested_field[-3]') from test
+----
+NULL
+
+query
+select json_extract(j, q) from test
+----
+"goose"
+
+query
+select json_extract('{"my_field": [{"my_nested_field": ["duck", "goose"]}]}', '$.my_field[0].my_nested_field[0]')
+----
+"duck"
+
+query
+select json_extract('{"my_field": [{"my_nested_field": ["duck", "goose"]}]}', '$.my_field[#-1].my_nested_field[#-1]')
+----
+"goose"
+
+# some NULLs
+query
+select json_extract(j, '$.my_field.my_nested_field.3') from test
+----
+NULL
+
+# invalid path error that happens during execution, not binding
+statement error
+with tbl as (
+    select '[{"duck":42},{"duck":43}]' j, '$duck' p
+)
+select json_extract(j, p) from tbl
+
+# path error
+statement error
+select json_extract('{"a": {"b": "c"}}', '$[]');
+
+statement error
+select json_extract('{"a": {"b": "c"}}', '$[#');
+
+statement error
+select json_extract(j, '$.my_field[my_nested_field[#-3]') from test
+
+statement error
+select json_extract(j, '$.my_field.my_nested_field[!]') from test
+
+statement error
+select json_extract('{"a": {"b": "c"}}', '$.a..');
+
+statement error
+select json_extract('{"a": {"b": "c"}}', '$[[');
+
+statement error
+select json_extract('{"a": {"b": "c"}}', '$[.');
+
+statement error
+select json_extract('{"a": {"b": "c"}}', '$]');
+
+# with JSON path we support wildcards in arrays and objects, this results in a LIST
+query
+select json_extract('[{"duck":42},{"duck":43}]', '$[*].duck')
+----
+{42,43}
+
+query
+select json_extract('{"duck":42, "goose":43}', '$.*');
+----
+{42,43}
+
+# check for invalid syntax
+statement error JSON path error
+select json_extract('[{"duck":42},{"duck":43}]', '$[*.duck')
+
+statement error JSON path error
+select json_extract('[{"duck":42},{"duck":43}]', '$*.duck')
+
+statement error JSON path error
+select json_extract('{"duck":42, "goose":43}', '$.[*]');
+
+# wildcards yields empty list if none are found
+query
+select json_extract('[{"duck":42},{"duck":43}]', '$.*')
+----
+{}
+
+query
+select json_extract('{"duck":[42,43]}', '$.*[-1]')
+----
+{43}
+
+# can have multiple wildcards
+query
+select json_extract('[{"duck":42},{"duck":43}]', '$[*].*')
+----
+{42,43}
+
+# wildcards do not work when path param is not foldable
+statement error
+with tbl as (
+    select '[{"duck":42},{"duck":43}]' j, '$[*].duck' p
+)
+select json_extract(j, p) from tbl
+
+# a non-constant path that is not inlined (> 12 bytes) must not be read past its end
+# while looking ahead in ReadKey (trailing '*' or '.')
+statement error
+with tbl as (
+    select '{"aaaaaaaaaaaa":1}' j, '$.aaaaaaaaaaaa.*' p
+)
+select json_extract(j, p) from tbl
+
+statement error
+with tbl as (
+    select '{"aaaaaaaaaaaa":1}' j, '$.aaaaaaaaaaaa..' p
+)
+select json_extract(j, p) from tbl
+
+# wildcards do not work inside of a multi-extract
+statement error
+select json_extract('[{"duck":42},{"goose":43}]', ['$[*].duck', '$[*].goose'])
+
+# test with a larger input
+query
+select sum((to_json({duck:range})->'$.*')[1]::int) = sum(range) from range(10000)
+----
+t
+
+# test some nulls (JSON Path reference implementation returns NULLs in wildcards),
+# if the path is not there, it's not added to the LIST
+query
+select json_extract('[{"duck":null},{"duck":42},{"duck":null},{}]', '$[*].*')
+----
+{"null",42,"null"}
+
+# test recursive wildcard path
+query
+select json_extract('{"a":{"b":1,"c":2},"d":["g","h",[{"b":5},{"x":42}]]}', '$..*')
+----
+{"{\\"b\\":1,\\"c\\":2}","[\\"g\\",\\"h\\",[{\\"b\\":5},{\\"x\\":42}]]",1,2,"\\"g\\"","\\"h\\"","[{\\"b\\":5},{\\"x\\":42}]","{\\"b\\":5}","{\\"x\\":42}",5,42}
+
+# alternative syntax
+query
+select json_extract('{"a":{"b":1,"c":2},"d":["g","h",[{"b":5},{"x":42}]]}', '$.**')
+----
+{"{\\"b\\":1,\\"c\\":2}","[\\"g\\",\\"h\\",[{\\"b\\":5},{\\"x\\":42}]]",1,2,"\\"g\\"","\\"h\\"","[{\\"b\\":5},{\\"x\\":42}]","{\\"b\\":5}","{\\"x\\":42}",5,42}
+
+# recursive non-wildcard path
+query
+select json_extract('{"a":{"b":1,"c":2},"d":["g","h",[{"b":5},{"x":42}]]}', '$..b')
+----
+{1,5}
+
+query
+select json_extract('{"a":{"b":1,"c":2},"d":["g","h",[{"b":5},{"x":42}]]}', '$..[0]')
+----
+{"\\"g\\"","{\\"b\\":5}"}
+
+query
+with tbl as (
+    select '[{"duck":42},{"duck":{"a":43,"b":null}}]' j
+)
+select json_extract(j, '$[*]..*') from tbl
+----
+{42,"{\\"a\\":43,\\"b\\":null}",43,"null"}
+
+query
+with tbl as (
+    select '{"duck":[{"goose":42},{"goose":43}],"goose":null}' j
+)
+select json_extract(j, '$.duck[*]..goose') from tbl
+----
+{42,43}
+
+query
+select json_extract(j,'$..[*]') from test
+----
+{"\\"goose\\"","\\"duck\\""}
+
+query
+select json_extract('[[{"a":[1,2,3]}], [{"a":[4,5,6]}]]','$[*]..a[*]')
+----
+{1,2,3,4,5,6}
+
+query
+SELECT json_extract('{"' || chr(92) || 'u0061":1,"b":2}', '$.a'), json_extract('{"' || chr(92) || 'n":1,"ab":2}', '$.ab'), json_extract('{"abc":1,"ab":2}', '$.ab'), json_extract('{"a' || chr(92) || chr(92) || 'b":3}', '$."a' || chr(92) || 'b"'), json_extract('{"' || chr(92) || 'u0061b":4}', '$.ab'), json_extract('{"A":5}', '$.a')
+----
+1	2	2	3	4	NULL

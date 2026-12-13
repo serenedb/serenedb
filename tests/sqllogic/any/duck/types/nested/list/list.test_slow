@@ -1,0 +1,12 @@
+mode skip https://github.com/serenedb/serenedb/issues/3048
+show-column-names false
+
+# description: Test big list
+
+statement ok
+CREATE TABLE test AS (SELECT range i, 0 as j FROM range(70000));
+
+query
+SELECT list(i)[70000] FROM test GROUP BY j;
+----
+69999

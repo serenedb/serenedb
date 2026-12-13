@@ -1,5 +1,7 @@
 ---
-title: Pattern Matching
+title: "Pattern Matching: LIKE, SIMILAR TO and GLOB"
+sidebar_label: Pattern Matching
+description: "Match strings with LIKE, ILIKE and SIMILAR TO, and escape the `%` and `_` wildcards. Use GLOB patterns to match file names or list files with glob()."
 split: headings
 ---
 
@@ -39,13 +41,13 @@ To match a literal `%` or `_`, put the escape character before it. Without an `E
 
 <SqlLogicTest id="sql/functions/pattern_matching/index/example_014" />
 
-An `ESCAPE` clause names a different escape character, and `ESCAPE ''` turns escaping off, so a backslash matches itself:
+An `ESCAPE` clause names a different escape character, which can be any single character, `§` as well as `#`, and `ESCAPE ''` turns escaping off, so a backslash matches itself:
 
 <SqlLogicTest id="sql/functions/pattern_matching/index/example_015" />
 
 Additionally, the function `like_escape` has the same functionality as a `LIKE` expression with an `ESCAPE` clause, but using function syntax. See the [Text Functions page](../../../sql/functions/text.md) for details.
 
-On [`BYTEA`](../../data_types/blob.md) values, `LIKE` and `NOT LIKE` compare bytes, as in PostgreSQL: the pattern is read as a `BYTEA` literal, `_` matches exactly one byte and `%` any run of bytes, so a character that takes two bytes in UTF-8 needs two underscores:
+On [`BYTEA`](../../../reference/sql/types/binary.md) values, `LIKE` and `NOT LIKE` compare bytes, as in PostgreSQL: the pattern is read as a `BYTEA` literal, `_` matches exactly one byte and `%` any run of bytes, so a character that takes two bytes in UTF-8 needs two underscores:
 
 <SqlLogicTest id="sql/functions/pattern_matching/index/example_016" />
 
@@ -77,6 +79,8 @@ There are also alternative characters that can be used as keywords in place of `
 The `SIMILAR TO` operator returns true or false depending on whether its pattern matches the given string. It is similar to `LIKE`, except that it interprets the pattern using a [regular expression](../../../sql/functions/regular_expressions.md). Like `LIKE`, the `SIMILAR TO` operator succeeds only if its pattern matches the entire string; this is unlike common regular expression behavior where the pattern can match any part of the string.
 
 A regular expression is a character sequence that is an abbreviated definition of a set of strings (a regular set). A string is said to match a regular expression if it is a member of the regular set described by the regular expression. As with `LIKE`, pattern characters match string characters exactly unless they are special characters in the regular expression language — but regular expressions use different special characters than `LIKE` does.
+
+The escape character (a backslash, unless an `ESCAPE` clause names another one) before a special character matches that character. Before a letter or a digit it gives PostgreSQL's regular-expression escape of that letter: `\d` a digit, `\s` a space, `\w` a word character, `\y` a word boundary, `\b` a backspace, `\B` a backslash, `\xhh`, `\uhhhh` and `\0oo` the character with that code, `\cX` the control character of `X`. The back references `\1` to `\9` and the word boundaries `\m` and `\M` are not supported.
 
 Some examples:
 
@@ -160,9 +164,9 @@ README.md
 SereneDB's regular expression support is documented on the [Regular Expressions page](../../../sql/functions/regular_expressions.md).
 SereneDB supports some PostgreSQL-style operators for regular expression matching:
 
-| PostgreSQL-style | Equivalent expression                                                                     |
-| :--------------- | :---------------------------------------------------------------------------------------- |
-| `~`              | [`regexp_full_match`](../../../sql/functions/text.md#regexp_full_matchstring-regex-col2)       |
-| `!~`             | `NOT` [`regexp_full_match`](../../../sql/functions/text.md#regexp_full_matchstring-regex-col2) |
-| `~*`             | (not supported)                                                                           |
-| `!~*`            | (not supported)                                                                           |
+| PostgreSQL-style | Equivalent expression                                                                                |
+| :--------------- | :--------------------------------------------------------------------------------------------------- |
+| `~`              | [`regexp_matches(string, regex)`](../../../sql/functions/text.md#regexp_matchesstring-regex-options) |
+| `!~`             | `NOT regexp_matches(string, regex)`                                                                  |
+| `~*`             | `regexp_matches(string, regex, 'i')`                                                                 |
+| `!~*`            | `NOT regexp_matches(string, regex, 'i')`                                                             |

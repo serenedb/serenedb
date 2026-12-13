@@ -1,0 +1,66 @@
+show-column-names false
+
+# description: Blob slicing test
+
+query
+select array_slice(from_hex('000102030405'), 2, 4)
+----
+\\x010203
+
+# zero-offset works fine, too
+query
+select array_slice(from_hex('000102030405'), 0, 2)
+----
+\\x0001
+
+# other syntax works, too
+query
+select (from_hex('000102030405')::BLOB)[2:4]
+----
+\\x010203
+
+# we can have offsets bigger than length
+query
+select array_slice(from_hex('000102030405'), 4, 10)
+----
+\\x030405
+
+# nonsensical offsets lead to empty BLOB
+query
+select octet_length(array_slice(from_hex('000102030405'), 4, 3))
+----
+0
+
+# we can have negative offsets from back, this is somehow consistent with strings
+query
+select array_slice(from_hex('000102030405'), 2,-2)
+----
+\\x01020304
+
+# both can be negative
+# we can have negative offsets from back, this is somehow consistent with strings
+query
+select array_slice(from_hex('000102030405'), -4, -2)
+----
+\\x020304
+
+# we can subset utf characters when they're blobs
+query
+select array_slice(from_hex('00F09FA68600'), 2, 3)
+----
+\\xf09f
+
+# we can subset utf characters when they're blobs
+query
+select array_slice(from_hex('00F09FA68600'), 4, 6)
+----
+\\xa68600
+
+# we can slice blob NULL
+query
+select array_slice(NULL::BLOB, 4, 6)
+----
+NULL
+
+statement error Slice with steps has not been implemented for string types
+select array_slice('hello world', 1, 8, 2);

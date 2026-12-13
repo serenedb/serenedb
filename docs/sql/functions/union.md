@@ -1,5 +1,7 @@
 ---
-title: Union Functions
+title: "Union Functions: create and read UNION values"
+sidebar_label: Union Functions
+description: "Create values of the UNION type with union_value, find which tag is selected with union_tag, and read a member with union_extract or dot notation."
 split: headings
 ---
 
@@ -28,14 +30,9 @@ Extract the value with the named tags from the union. `NULL` if the tag is not c
 
 #### `union_value(tag := any)`
 
-<div className="docs-table-properties">
+Create a single member `UNION` containing the argument value. The tag of the value will be the bound variable name.
 
-| **Description** | Create a single member `UNION` containing the argument value. The tag of the value will be the bound variable name. |
-| :--- | :--- |
-| **Example** | `union_value(k := 'hello')` |
-| **Result** | `'hello'::UNION(k VARCHAR)` |
-
-</div>
+<SqlLogicTest id="sql/functions/union/union_value" />
 
 #### `union_tag(union)`
 

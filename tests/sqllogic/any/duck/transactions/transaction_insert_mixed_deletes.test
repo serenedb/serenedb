@@ -1,0 +1,45 @@
+show-column-names false
+
+# description: Test clean-up of inserts and mixed deletes
+
+statement ok
+CREATE TABLE integers(i INTEGER);
+
+# insert 1000 integers
+statement ok
+INSERT INTO integers FROM range(1000);
+
+connection con1
+statement ok
+BEGIN TRANSACTION
+
+connection con2
+statement ok
+BEGIN TRANSACTION
+
+# con1 inserts more rows
+connection con1
+statement ok
+INSERT INTO integers FROM range(1000,3000);
+
+# con2 deletes all existing rows
+connection con2
+statement count 1000
+DELETE FROM integers
+
+connection con2
+statement ok
+COMMIT
+
+connection con1
+statement ok
+COMMIT
+
+connection con1
+statement ok
+DELETE FROM integers
+
+query
+SELECT COUNT(*) FROM integers
+----
+0

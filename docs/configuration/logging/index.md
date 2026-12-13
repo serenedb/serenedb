@@ -1,11 +1,12 @@
 ---
-layout: docu
 redirect_from:
 - /docs/preview/operations_manual/logging/overview
 - /docs/stable/operations_manual/logging/overview
 - /docs/contribution/logging/overview
 - /docs/configuration/logging/overview
-title: Logging
+title: "Logging: enable_logging, sdb_logs and log levels"
+sidebar_label: Logging
+description: "Turn on SereneDB logging with enable_logging and query the log with sdb_logs. Set the log level, filter by log type and choose where logs are stored."
 split: headings
 ---
 
@@ -46,7 +47,7 @@ The log level can be set using:
 
 <SqlLogicTest id="configuration/logging/index/example_004" />
 
-At the default `INFO` level the log holds the server's timeline and what needs attention. The timeline is a few lines per lifecycle step: `starting SereneDB <version>`, one `listening on …` line per endpoint, a recovery summary when recovery replayed the WAL, the ready line, and at shutdown `received shutdown signal` and `SereneDB is shut down`. The first start of a data directory adds the lines for what it creates, such as the database directory, the initial password from `POSTGRES_PASSWORD` and the OpenTelemetry schema. What needs attention is warnings and errors from background work, such as index refresh and compaction, checkpoints, recovery and cleanup, and failures that no statement reports. Routine events are logged at `DEBUG`, among them per-index recovery when nothing was replayed, the authentication mode, extension loads and credential refreshes.
+At the default `INFO` level the log holds the server's timeline and what needs attention. The timeline is a few lines per lifecycle step: `starting SereneDB <version>`, one `listening on …` line per endpoint, a recovery summary when recovery replayed the WAL, the ready line, and at shutdown `received shutdown signal` and `SereneDB is shut down`. The first start of a server directory adds the lines for what it creates, such as the server directory, the initial password from `POSTGRES_PASSWORD` and the OpenTelemetry schema. What needs attention is warnings and errors from background work, such as index refresh and compaction, checkpoints, recovery and cleanup, and failures that no statement reports. Routine events are logged at `DEBUG`, among them per-index recovery when nothing was replayed, the authentication mode and credential refreshes.
 
 A warning about a client's own statement, such as a deprecated setting or a file a reader skipped, is sent to that client as a PostgreSQL `WARNING` notice instead of being written to the log.
 
@@ -98,7 +99,7 @@ Beyond the core types above, the SereneDB server (`serened`) emits its own log t
 | Log Type    | Description                                                                                  |
 |-------------|----------------------------------------------------------------------------------------------|
 | `Startup`   | Server startup and initialization: endpoints, role creation, readiness                       |
-| `Search`    | Inverted-index (search engine) activity: background refresh and compaction, index maintenance |
+| `Search`    | Inverted-index (search engine) activity: background compaction, index maintenance             |
 | `Replication` | Logical replication: the apply workers of [subscriptions](../../sql/statements/create_subscription/index.md) |
 | `IResearch` | Low-level events from the underlying [IResearch](https://github.com/serenedb/serenedb/tree/main/iresearch) engine |
 | `HTTP`      | Errors of the server's own HTTP endpoints, such as a request handler that failed; not HTTP traffic. The name is shared with the core `HTTP` type above |
@@ -144,7 +145,7 @@ In denormalized logging, the log context information is appended directly to eac
 | `file`      | configurable |
 | `stdout`    | no           |
 
-For file storage, a path ending in `.csv` writes one denormalized file at that path, and any other path names a directory that receives the normalized `duckdb_log_contexts.csv` and `duckdb_log_entries.csv`. Normalized logging writes each context once instead of on every entry, so its files are smaller. To configure normalization of `file` log storage:
+For file storage, a path ending in `.csv` writes one denormalized file at that path, and any other path names a directory that receives the normalized `sdb_log_contexts.csv` and `sdb_log_entries.csv`. Normalized logging writes each context once instead of on every entry, so its files are smaller. To configure normalization of `file` log storage:
 
 <SqlLogicTest id="configuration/logging/index/example_012" />
 

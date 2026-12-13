@@ -1,5 +1,6 @@
 ---
 title: ORDER BY
+description: "Sort results with ORDER BY, ASC or DESC, and NULLS FIRST or NULLS LAST. Sort by every column with ORDER BY ALL and set the defaults for NULL order."
 sidebar_position: 7
 split: headings
 ---
@@ -41,10 +42,7 @@ Use the `default_order` option to change the direction of the default sorting or
 
 ## Collations
 
-Text is sorted using the binary comparison collation by default, which means values are sorted on their binary UTF-8 values.
-While this works well for ASCII text (e.g., for English language data), the sorting order can be incorrect for other languages.
-For this purpose, SereneDB provides collations.
-For more information on collations, see the [Collation page](../../expressions/collations/index.md).
+Text is sorted using the binary comparison collation by default, which means values are sorted on their binary UTF-8 values. While this works well for ASCII text (e.g., for English language data), the sorting order can be incorrect for other languages. For this purpose, SereneDB provides collations. For more information on collations, see the [Collations page](../../../reference/sql/expressions/collations.md).
 
 ## Examples
 
@@ -52,19 +50,19 @@ All examples use this example table:
 
 <SqlLogicTest id="sql/query_syntax/orderby/index/example_003" />
 
-Select the planets, ordered by kind using the default `NULL` order and default order:
+Select the planets, ordered by the number of moons using the default `NULL` order and default order:
 
 <SqlLogicTest id="sql/query_syntax/orderby/index/example_004" />
 
-Select the planets, ordered by kind in descending order with nulls at the end:
+Select the planets, ordered by the number of moons in descending order with nulls at the end:
 
 <SqlLogicTest id="sql/query_syntax/orderby/index/example_005" />
 
-Order by kind and then by planet, both using the default orderings:
+Rows that are equal on every `ORDER BY` expression, such as the two terrestrial planets when ordering by kind alone, come back in any order. Order by kind and then by planet, both using the default orderings, to make the order unique:
 
 <SqlLogicTest id="sql/query_syntax/orderby/index/example_006" />
 
-Region- and language-specific collations, such as German, are available in this build of SereneDB, so ordering by one such collation works. For example, German orders `ä` next to `a` rather than at the end. For more information, see the [Collation page](../../expressions/collations/index.md):
+Region- and language-specific collations, such as German, are available in this build of SereneDB, so ordering by one such collation works. For example, German orders `ä` next to `a` rather than at the end. For more information, see the [Collation page](../../../reference/sql/expressions/collations.md):
 
 <SqlLogicTest id="sql/query_syntax/orderby/index/example_007" />
 

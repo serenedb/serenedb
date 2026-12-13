@@ -1,5 +1,6 @@
 ---
 title: "classify_text"
+description: "Classify text with a fastText model and index each document under the predicted labels, such as topic or language. Set top_k and a probability threshold."
 split: headings
 ---
 

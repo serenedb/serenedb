@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include <duckdb/common/types/string_type.hpp>
+#include <iresearch/common/types/string_type.hpp>
 #include <string_view>
 
 #include "iresearch/analysis/text/case/case.hpp"

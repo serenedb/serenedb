@@ -22,25 +22,16 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <duckdb/common/types/vector_cache.hpp>
-#include <duckdb/common/vector_operations/unary_executor.hpp>
-#include <duckdb/function/cast/cast_function_set.hpp>
-#include <duckdb/function/cast/default_casts.hpp>
-#include <duckdb/main/client_context.hpp>
+#include <iresearch/common/types/vector_cache.hpp>
+#include <iresearch/common/vector_operations/unary_executor.hpp>
+#include <iresearch/function/cast/cast_function_set.hpp>
+#include <iresearch/function/cast/default_casts.hpp>
+#include <iresearch/main/client_context.hpp>
 #include <iresearch/utils/pg/sql_error.hpp>
 #include <optional>
 #include <string_view>
 
 namespace sdb::pg {
-
-struct ParsedNumber {
-  uint64_t magnitude;
-  bool negative;
-  bool out_of_range;
-  size_t end;
-};
-
-ParsedNumber ParseNumber(std::string_view text, size_t start);
 
 struct InputState : duckdb::FunctionLocalState {
   std::optional<irs::pg::SqlErrorData> error;
@@ -59,8 +50,7 @@ bool TextInputCast(duckdb::Vector& source, duckdb::Vector& result,
   duckdb::UnaryExecutor::Execute<duckdb::string_t, T>(
     source, result, count, [&](duckdb::string_t text) -> std::optional<T> {
       T value{};
-      auto error =
-        Parse(std::string_view{text.GetData(), text.GetSize()}, value);
+      auto error = Parse(text.AsView(), value);
       if (!error) {
         return value;
       }

@@ -1,0 +1,36 @@
+add_subdirectory(aggregate)
+add_subdirectory(cast)
+add_subdirectory(pragma)
+add_subdirectory(scalar)
+add_subdirectory(table)
+add_subdirectory(window)
+add_subdirectory(variant)
+
+add_library_unity(
+  duckdb_function
+  OBJECT
+  aggregate_function.cpp
+  aggregate_state_serialization.cpp
+  builtin_function_lookup.cpp
+  built_in_functions.cpp
+  cast_rules.cpp
+  combine_types_rules.cpp
+  copy_function.cpp
+  encoding_function.cpp
+  function.cpp
+  function_binder.cpp
+  function_list.cpp
+  function_set.cpp
+  pragma_function.cpp
+  macro_function.cpp
+  register_function_list.cpp
+  scalar_macro_function.cpp
+  table_macro_function.cpp
+  scalar_function.cpp
+  table_function.cpp
+  type_constructor.cpp
+  window_function.cpp
+  copy_blob.cpp)
+set(ALL_OBJECT_FILES
+    ${ALL_OBJECT_FILES} $<TARGET_OBJECTS:duckdb_function>
+    PARENT_SCOPE)

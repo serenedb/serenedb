@@ -1,0 +1,65 @@
+mode skip https://github.com/serenedb/serenedb/issues/3036
+show-column-names false
+
+# description: EXECUTE returns the result types the prepared statement declared, also when the parameter values bind narrower types
+
+statement ok
+CREATE TABLE export_dates(id INTEGER, ts TIMESTAMP)
+
+statement ok
+INSERT INTO export_dates VALUES (1, '2000-02-29 23:54:56.125'), (2, '1999-12-31 12:00:00'), (3, NULL)
+
+statement ok
+PREPARE part AS SELECT date_part($1, ts) AS p FROM export_dates ORDER BY id
+
+statement ok
+PREPARE part_ordered AS SELECT date_part($1, ts) AS p FROM export_dates ORDER BY p LIMIT 2
+
+statement ok
+PREPARE part_rebound AS SELECT date_part($1, ts) AS p, getvariable('unset') IS NULL AS s FROM export_dates ORDER BY id
+
+statement ok
+PREPARE part_id AS SELECT date_part($1, ts) AS p, id FROM export_dates ORDER BY id
+
+query rowsort
+EXECUTE part('hour')
+----
+12
+23
+NULL
+
+query rowsort
+EXECUTE part('epoch')
+----
+946641600
+951868496.125
+NULL
+
+query rowsort
+EXECUTE part_ordered('hour')
+----
+12
+23
+
+query rowsort
+EXECUTE part_rebound('hour')
+----
+12	t
+23	t
+NULL	t
+
+statement ok
+SET integer_division = true
+
+statement ok
+PREPARE half_hour AS SELECT date_part($1, ts) / 2 AS h, getvariable('unset') IS NULL AS s FROM export_dates ORDER BY id
+
+query rowsort
+EXECUTE half_hour('hour')
+----
+11	t
+6	t
+NULL	t
+
+statement ok
+RESET integer_division

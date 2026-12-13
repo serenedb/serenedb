@@ -1,10 +1,11 @@
 ---
-layout: docu
 redirect_from:
 - /docs/guides/performance/schema
 - /docs/preview/guides/performance/schema
 - /docs/stable/guides/performance/schema
-title: Schema
+title: "Schema: column types and key constraints"
+sidebar_label: Schema
+description: "Pick column types such as TIMESTAMP and BIGINT for SereneDB tables, decide when to declare keys, and when to add them in a bulk load."
 split: page
 ---
 
@@ -21,7 +22,7 @@ If you run in a memory-constrained environment, using smaller data types (e.g., 
 
 Encode temporal data with a native temporal type such as `TIMESTAMP` or `DATE` rather than storing it as text. Native temporal types are stored more compactly and are substantially faster to filter, aggregate and extract parts from than the equivalent string representation, and the gap grows as tables get larger.
 
-With a `TIMESTAMP` column, you can operate on the value directly with the [`extract` datetime function](../../sql/functions/timestamp.md):
+With a `TIMESTAMP` column, you can operate on the value directly with the [`extract` datetime function](../../reference/sql/functions/date-and-time.md#extractfield-from-timestamp):
 
 <SqlLogicTest id="cookbook/performance/schema/example_001" />
 
@@ -53,24 +54,34 @@ Avoid representing numeric values as strings, especially if you intend to perfor
 
 ## Constraints
 
-SereneDB allows defining constraints such as `UNIQUE`, `PRIMARY KEY`, and `FOREIGN KEY`. These constraints can be beneficial for ensuring data integrity but they have a negative effect on load performance as they necessitate building indexes and performing checks. Moreover, they _very rarely improve the performance of queries_ as SereneDB does not rely on these indexes for join and aggregation operators.
+`PRIMARY KEY`, `UNIQUE` and `FOREIGN KEY` constraints are integrity tools. They guarantee that keys are unique and that references point at existing rows, and every load and update pays to keep that guarantee.
+
+Schemas written for transactional databases such as PostgreSQL usually give every table a primary key and add unique and foreign keys out of habit. An analytical schema rarely needs them: a key can help an occasional query, but most analytical workloads gain little from one while paying for it on every write.
+
+Declare a key when:
+
+- your application relies on the guarantee: no duplicate keys, no rows referencing a missing parent;
+- a statement requires one: `INSERT ... ON CONFLICT` needs a unique key on its conflict target.
+
+To look rows up or search by a column, create an [index](../../sql/indexes/index.md) on it rather than a key.
 
 <DocCallout type="bestPractice">
 
-Do not define constraints unless your goal is to ensure data integrity.
+Leave out `PRIMARY KEY`, `UNIQUE` and `FOREIGN KEY` unless your data or your statements need them.
 
 </DocCallout>
 
-### The Effect of Primary Keys
+### Loading Into a Table With Keys
 
-Primary key (and unique) constraints require SereneDB to build and maintain an index and to check uniqueness for every inserted row. During bulk loading this slows ingestion considerably, and the overhead grows with the size of the data.
+When a table needs keys, the faster order depends on how the rows arrive:
 
-When a primary key is required, loading the data first and adding the constraint afterwards is faster than loading into a table that already has the primary key defined: the index is then built once over the final data rather than incrementally row by row.
-
-Primary keys (or indexes) only help highly selective queries, such as filtering on a single identifier. They do not speed up join and aggregation operators.
+- **One large statement**, such as a `COPY` of a whole file or an `INSERT ... SELECT`: create the keys before the load. Adding a key to loaded rows takes several times as long as checking it during the load: 20,000,000 rows loaded in about 2 seconds into a table with a primary key, a unique key and an index, and in 10 to 13 seconds when they were added afterwards.
+- **Many small transactions**: load first and add the keys afterwards with [`ALTER TABLE`](../../sql/statements/alter_table/index.md): checking them once over the loaded data is cheaper than checking them on every insert. 300 transactions of 1,000 rows loaded 1.4 times faster this way.
 
 <DocCallout type="bestPractice">
 
-For best bulk load performance, avoid primary key constraints. If they are required, define them after the bulk loading step.
+Create the keys before a bulk load made of one large statement, and add them after a load made of many small transactions.
 
 </DocCallout>
+
+For the order of an index and a load, see [Performance](../../sql/indexes/inverted/maintenance.md#performance).

@@ -1,5 +1,7 @@
 ---
-title: Reading Faulty CSV Files
+title: "Reading Faulty CSV Files: skip or store bad lines"
+sidebar_label: Reading Faulty CSV Files
+description: "Read CSV files with bad rows: see the errors read_csv reports, skip faulty lines with ignore_errors, or save them to rejects tables with store_rejects."
 split: headings
 ---
 
@@ -59,6 +61,14 @@ However, with `ignore_errors` set, the second row of the file is skipped, output
 One should note that the CSV Parser is affected by the projection pushdown optimization. Hence, if we were to select only the name column, both rows would be considered valid, as the casting error on the age would never occur. For example:
 
 <SqlLogicTest id="data_import_and_export/csv/reading_faulty_csv_files/example_004" />
+
+## Faulty Values in Filtered Rows
+
+The filters of a query's `WHERE` clause are applied while the file is read, before the other columns of a row are converted. A faulty value in a row that a filter removes therefore causes no error, unless the filter uses its column. Reading only the row of Pedro from `faulty.csv` succeeds without `ignore_errors`:
+
+<SqlLogicTest id="data_import_and_export/csv/reading_faulty_csv_files/example_009" />
+
+With `store_rejects`, every value is converted, also in the rows a filter removes, so the [rejects tables](#retrieving-faulty-csv-lines) record every faulty value.
 
 ## Retrieving Faulty CSV Lines
 

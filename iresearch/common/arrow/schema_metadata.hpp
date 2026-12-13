@@ -1,0 +1,49 @@
+//===----------------------------------------------------------------------===//
+//                         DuckDB
+//
+// duckdb/common/arrow/schema_metadata.hpp
+//
+//
+//===----------------------------------------------------------------------===//
+
+#pragma once
+
+#include "iresearch/common/arrow/arrow_wrapper.hpp"
+#include "iresearch/common/arrow/arrow_type_extension.hpp"
+
+namespace duckdb {
+class ArrowSchemaMetadata {
+public:
+	//! Constructor used to read a metadata schema, used when importing an arrow object
+	explicit ArrowSchemaMetadata(const char *metadata);
+	//! Constructor used to create a metadata schema, used when exporting an arrow object
+	ArrowSchemaMetadata();
+	//! Adds an option to the metadata
+	void AddOption(const string &key, const string &value);
+	//! Gets an option from the metadata, returns an empty string if it does not exist.
+	string GetOption(const string &key) const;
+	//! Transforms metadata to a char*, used when creating an arrow object
+	unsafe_unique_array<char> SerializeMetadata() const;
+	//! If the arrow extension is set
+	bool HasExtension() const;
+
+	ArrowExtensionMetadata GetExtensionInfo(string format);
+	//! Get the extension name if set, otherwise returns empty
+	string GetExtensionName() const;
+	//! Key for encode of the extension type name
+	static constexpr const char *ARROW_EXTENSION_NAME = "ARROW:extension:name";
+	//! Key for encode of the metadata key
+	static constexpr const char *ARROW_METADATA_KEY = "ARROW:extension:metadata";
+	//! Creates the metadata based on an extension name
+	static ArrowSchemaMetadata ArrowCanonicalType(const string &extension_name);
+	//! Creates the metadata based on an extension name
+	static ArrowSchemaMetadata NonCanonicalType(const string &type_name, const string &vendor_name);
+
+private:
+	//! The unordered map that holds the metadata
+	unordered_map<string, string> schema_metadata_map;
+	//! The extension metadata, parsed into a flat key -> value map, currently only used for internal types in
+	//! arrow.opaque
+	unordered_map<string, string> extension_metadata_map;
+};
+} // namespace duckdb

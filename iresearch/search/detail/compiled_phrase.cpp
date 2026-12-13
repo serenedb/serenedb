@@ -103,11 +103,8 @@ void LayoutSlop(CompiledPhrase& phrase) {
   std::vector<uint32_t> groups(n);
   absl::c_iota(groups, uint32_t{0});
   const auto find = [&](uint32_t x) {
-    while (groups[x] != x) {
-      groups[x] = groups[groups[x]];
-      x = groups[x];
-    }
-    return x;
+    return detail::slop::FindGroup(
+      [&](uint32_t i) -> uint32_t& { return groups[i]; }, x);
   };
   phrase.accept.ForEachMapped([&](const CompiledPhrase::Accept& entry) {
     const auto root = find(entry.slots.front());
@@ -217,16 +214,16 @@ std::vector<PhraseWordStat> PhraseWordStats(const ByPhraseOptions& phrase,
   return words;
 }
 
-std::vector<PhraseWordStat> PhraseWordStats(const ByPhraseOptions& phrase,
-                                            const IndexReader& index,
-                                            field_id field, DictRef dict) {
+std::vector<PhraseWordStat> PhraseWordStats(
+  const ByPhraseOptions& phrase, std::span<const SegmentView> segments,
+  field_id field, DictRef dict) {
   std::vector<PhraseWordStat> words;
   if (!IsAnchored(phrase)) {
     return words;
   }
   words.resize(WordCount(phrase));
-  for (const auto& segment : index) {
-    if (const auto* reader = segment.field(field, dict)) {
+  for (const auto& segment : segments) {
+    if (const auto* reader = segment.Field(field, dict)) {
       AddWordStats(phrase, *reader, words);
     }
   }
@@ -345,7 +342,7 @@ CompiledPhrase::CompiledPhrase(const ByPhraseOptions& phrase,
 bool AcceptsTerm(const CompiledPhrase& phrase, const CompiledPhrase::Slot& slot,
                  const duckdb::string_t& term) {
   if (slot.pattern) {
-    return slot.pattern->Accepts(AsBytesView(term));
+    return slot.pattern->Accepts(term.AsBytesView());
   }
   const auto* found = phrase.accept.Find(term);
   return found &&

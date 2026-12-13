@@ -20,9 +20,9 @@
 
 #pragma once
 
-#include <duckdb/common/column_index.hpp>
-#include <duckdb/function/table_function.hpp>
-#include <duckdb/planner/expression.hpp>
+#include <iresearch/common/column_index.hpp>
+#include <iresearch/function/table_function.hpp>
+#include <iresearch/planner/expression.hpp>
 #include <iresearch/search/filters/filter.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -48,8 +48,8 @@ void InitScanState(ScanGlobalState& state, duckdb::ClientContext* context,
                    const ScanBindData& bind_data,
                    duckdb::TableFunctionInitInput& input);
 
-void ApplyDeferredClaim(ScanGlobalState& state, duckdb::ClientContext& context,
-                        const ScanBindData& bind_data);
+void AcquireScanSnapshot(ScanGlobalState& state, duckdb::ClientContext& context,
+                         const ScanBindData& bind_data);
 
 void ClassifyColumnstoreProjections(ScanGlobalState& state,
                                     const ScanBindData& bind_data);

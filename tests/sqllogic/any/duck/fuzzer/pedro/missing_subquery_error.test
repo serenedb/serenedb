@@ -1,0 +1,23 @@
+show-column-names false
+
+# description: Issue #4570: Missing error message at subquery
+
+# note: an aggregate with only constant arguments belongs to the clause it appears in, so all three
+# report that clause. Wrapping the query in a subquery used to change the error.
+
+statement error
+WITH t2 AS (SELECT 3 WHERE count(*) FILTER (1)) SELECT 0 FROM t2
+----
+<REGEX>:.*WHERE clause cannot contain aggregates.*
+
+
+statement error
+SELECT (WITH t2 AS (SELECT 3 WHERE count(*)) SELECT 0 FROM t2);
+----
+<REGEX>:.*WHERE clause cannot contain aggregates.*
+
+
+statement error
+SELECT (WITH t2 AS (SELECT 3 WHERE count(*) FILTER (1)) SELECT 0 FROM t2);
+----
+<REGEX>:.*WHERE clause cannot contain aggregates.*

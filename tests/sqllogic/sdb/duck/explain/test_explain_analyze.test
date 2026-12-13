@@ -1,0 +1,121 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test explain analyze
+
+statement ok
+CREATE TABLE integers AS SELECT * FROM range(100) tbl(i);
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN ANALYZE SELECT SUM(i) FROM integers
+----
+analyzed_plan	<REGEX>:.*integers.*
+
+query
+EXPLAIN ANALYSE SELECT SUM(i) FROM integers
+----
+analyzed_plan	<REGEX>:.*integers.*
+
+query
+EXPLAIN (ANALYZE) SELECT SUM(i) FROM (SELECT * FROM integers i1, integers i2 UNION ALL SELECT * FROM integers i1, integers i2);
+----
+analyzed_plan	<REGEX>:.*CROSS_PRODUCT.*
+
+query
+EXPLAIN (ANALYSE) SELECT SUM(i) FROM (SELECT * FROM integers i1, integers i2 UNION ALL SELECT * FROM integers i1, integers i2);
+----
+analyzed_plan	<REGEX>:.*CROSS_PRODUCT.*
+
+statement ok
+PRAGMA enable_profiling
+
+query
+EXPLAIN ANALYZE SELECT SUM(i) FROM (SELECT * FROM integers i1, integers i2 UNION ALL SELECT * FROM integers i1, integers i2);
+----
+analyzed_plan	<REGEX>:.*CROSS_PRODUCT.*
+
+statement ok
+PRAGMA disable_profiling
+
+query
+EXPLAIN ANALYZE SELECT SUM(i) FROM (SELECT * FROM integers i1, integers i2 UNION ALL SELECT * FROM integers i1, integers i2);
+----
+analyzed_plan	<REGEX>:.*CROSS_PRODUCT.*
+
+query
+EXPLAIN (ANALYZE, FORMAT JSON) SELECT SUM(i) FROM (SELECT * FROM integers i1, integers i2 UNION ALL SELECT * FROM integers i1, integers i2);
+----
+analyzed_plan	<REGEX>:.*"type": "CROSS_PRODUCT".*
+
+query
+EXPLAIN (ANALYZE, FORMAT JSON) SELECT SUM(i) FROM (SELECT * FROM integers i1, integers i2 UNION ALL SELECT * FROM integers i1, integers i2);
+----
+analyzed_plan	<REGEX>:.*"type": "CROSS_PRODUCT".*
+
+query
+EXPLAIN (ANALYZE, FORMAT JSON) SELECT SUM(i) FROM integers;
+----
+analyzed_plan	<REGEX>:.*"sql": ".*SELECT SUM\(i\) FROM integers.*".*
+
+statement ok
+PRAGMA enable_profiling='json'
+
+statement ok
+PRAGMA profiling_output='${__TEST_DIR__}/test.json'
+
+statement ok
+SELECT 42
+
+statement ok
+PRAGMA disable_profiling
+
+query rowsort json_output
+SELECT * FROM read_csv('${__TEST_DIR__}/test.json', columns={'json': 'VARCHAR'}, sep='🦆');
+----
+
+statement ok
+PRAGMA enable_profiling='json'
+
+query
+EXPLAIN ANALYZE SELECT SUM(i) FROM integers
+----
+analyzed_plan	<REGEX>:.*"extra_info".*integers.*:.*
+
+statement ok
+PRAGMA disable_profiling
+
+statement ok
+PRAGMA profiling_output='${__TEST_DIR__}/test_2.json'
+
+query rowsort json_output
+SELECT * FROM read_csv('${__TEST_DIR__}/test.json', columns={'json': 'VARCHAR'}, sep='🦆');
+----
+
+query
+EXPLAIN (ANALYZE, FORMAT graphviz) SELECT SUM(i) FROM integers
+----
+analyzed_plan	<REGEX>:.+EXPLAIN_ANALYZE.*
+
+query
+EXPLAIN (ANALYZE, FORMAT html) SELECT SUM(i) FROM integers
+----
+analyzed_plan	<REGEX>:.+"name":"EXPLAIN_ANALYZE".*
+
+query
+EXPLAIN (ANALYZE, FORMAT mermaid) SELECT SUM(i) FROM integers
+----
+analyzed_plan	<REGEX>:.+\*\*EXPLAIN_ANALYZE\*\*.*
+
+# Make sure that EXPLAIN ANALYZE still works when no output is specified
+statement ok
+PRAGMA enable_profiling = 'no_output';
+
+query
+EXPLAIN ANALYZE SELECT 42;
+----
+analyzed_plan	<REGEX>:.+Total Time.*

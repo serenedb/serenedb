@@ -1,11 +1,12 @@
 ---
-layout: docu
 redirect_from:
 - /docs/guides/file_formats/read_file
 - /docs/guides/import/read_file
 - /docs/preview/guides/file_formats/read_file
 - /docs/stable/guides/file_formats/read_file
-title: Directly Reading Files
+title: "Directly Reading Files: read_text and read_blob"
+sidebar_label: Directly Reading Files
+description: "Read whole files into SereneDB as text with read_text or as binary with read_blob: one row per file or glob match, with its size and modification time."
 split: page
 ---
 

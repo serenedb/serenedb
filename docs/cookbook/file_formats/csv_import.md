@@ -1,11 +1,12 @@
 ---
-layout: docu
 redirect_from:
 - /docs/guides/file_formats/csv_import
 - /docs/guides/import/csv_import
 - /docs/preview/guides/file_formats/csv_import
 - /docs/stable/guides/file_formats/csv_import
-title: CSV Import
+title: "CSV Import: load CSV files with read_csv and COPY"
+sidebar_label: CSV Import
+description: "Import a CSV file into SereneDB: query it with read_csv, create a table from it, or load its rows into an existing table with INSERT or COPY."
 split: page
 ---
 

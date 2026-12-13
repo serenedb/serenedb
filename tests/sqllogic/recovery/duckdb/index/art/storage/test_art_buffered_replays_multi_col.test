@@ -1,0 +1,66 @@
+mode skip https://github.com/serenedb/serenedb/issues/3076
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test buffered replays with multiple columns, generated column, and unique index on middle column
+
+statement ok
+CREATE TABLE tbl(
+    col1 INTEGER,
+    col2 INTEGER,
+    idx_col INTEGER,
+    gen_col INTEGER GENERATED ALWAYS AS (col1 + col2) VIRTUAL,
+    col5 VARCHAR
+);
+
+statement ok
+CREATE UNIQUE INDEX idx_tbl_idx_col ON tbl(idx_col);
+
+statement ok
+INSERT INTO tbl (col1, col2, idx_col, col5) SELECT r, r * 2, r, 'val' || r::VARCHAR FROM range(0, 1001) t(r);
+
+statement ok
+DELETE FROM tbl WHERE idx_col % 2 = 0;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+loop i 0 50
+
+query
+SELECT EXISTS (SELECT 1 FROM tbl WHERE idx_col = ${i} * 2);
+----
+f
+
+endloop
+
+loop i 0 50
+
+query
+SELECT EXISTS (SELECT 1 FROM tbl WHERE idx_col = ${i} * 2 + 1);
+----
+t
+
+statement error
+INSERT INTO tbl (col1, col2, idx_col, col5) VALUES (${i} * 2 + 1, ${i} * 4 + 2, ${i} * 2 + 1, 'duplicate' || (${i} * 2 + 1)::VARCHAR);
+----
+<REGEX>:.*Duplicate key.*violates unique constraint.*
+
+
+endloop
+
+query
+SELECT idx_col FROM tbl WHERE idx_col = 0;
+----
+
+query
+SELECT idx_col FROM tbl WHERE idx_col = 10;
+----

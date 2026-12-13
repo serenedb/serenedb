@@ -61,25 +61,17 @@ CREATE INDEX wal_inc_idx ON wal_inc_t
   INCLUDE (pk, v, dual, ints, triple, pt, m, nest);
 
 statement ok
-VACUUM (REFRESH_TABLE) wal_inc_t;
+VACUUM (FLUSH_TABLE) wal_inc_t;
 
 # All projections served from the inverted index (cs for INCLUDE columns,
 # inverted-index for txt filter, RocksDB for nothing).
 query
-EXPLAIN SELECT pk, v, dual FROM wal_inc_idx WHERE txt @@ ts_phrase('alpha');
+EXPLAIN (FORMAT compact) SELECT pk, v, dual FROM wal_inc_idx WHERE txt @@ ts_phrase('alpha');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────╮
-│ Index: wal_inc_idx     │
-│ Index Filter:          │
-│ ╭─ Term ─────────────╮ │
-│ │ Field: txt(string) │ │
-│ │ Value: alpha       │ │
-│ ╰────────────────────╯ │
-│ Projections: pk, v,    │
-│              dual      │
-│ ~1 row                 │
-╰────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: wal_inc_idx; Lookup: search; Projections: pk, v, dual
+  Index Filter:
+    Term {Field: txt(string); Value: alpha}
 
 # Pre-crash row served from the .cs file.
 query
@@ -113,10 +105,6 @@ SELECT pk, nest['a'].tags AS tags FROM wal_inc_idx WHERE txt @@ ts_phrase('alpha
 pk	tags
 1	{101,102}
 
-# Freeze iresearch commits: subsequent INSERTs land in RocksDB WAL only.
-statement ok
-SET sdb_faults = 'SearchRefreshTask::commitUnsafe';
-
 statement ok
 INSERT INTO wal_inc_t VALUES
   (2, 'delta echo foxtrot', 200, 'omega two',
@@ -141,7 +129,7 @@ SELECT 1;
 
 connection wal_after
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
-VACUUM (REFRESH_TABLE) wal_inc_t;
+SELECT 1;
 
 # Pre-crash row's INCLUDE'd values still served from cs.
 connection wal_after

@@ -47,9 +47,6 @@ CREATE INDEX m_j_prim_col_kw ON m_j_prim USING inverted(pk, j kw_dict);
 statement ok
 INSERT INTO m_j_prim VALUES (1, '"alpha"'), (2, '42'), (3, 'true'), (4, 'null');
 
-statement ok
-VACUUM (REFRESH_TABLE) m_j_prim;
-
 query
 SELECT pk FROM m_j_prim_col_kw WHERE j @@ ts_like('alpha') ORDER BY pk;
 ----
@@ -64,14 +61,39 @@ INSERT INTO m_j_prim VALUES (99, '{"obj":1}');
 db error: ERROR: JSON expression indexed by an inverted index must point to a primitive (string/number/boolean/null) leaf; got an object or array
 
 
+# JSON column under a wildcard dictionary: LIKE patterns match its string
+# leaves, also the ones after numbers, booleans, JSON nulls and SQL NULLs.
+statement ok
+CREATE TEXT SEARCH DICTIONARY wild_dict AS generate_wildcard_ngrams(keyword(), 3);
+
+statement ok
+CREATE TABLE m_j_wild(pk INTEGER PRIMARY KEY, j JSON);
+
+statement ok
+CREATE INDEX m_j_wild_col ON m_j_wild USING inverted(pk, j wild_dict);
+
+statement ok
+INSERT INTO m_j_wild VALUES (1, '"alpha"'), (2, '42'), (3, 'true'), (4, 'null'), (5, NULL), (6, '"alphabet"');
+
+query
+SELECT pk FROM m_j_wild_col WHERE j @@ ts_like('alpha%') ORDER BY pk;
+----
+pk
+1
+6
+
+query
+SELECT pk FROM m_j_wild_col WHERE j @@ ts_like('%bet') ORDER BY pk;
+----
+pk
+6
+
+
 statement ok
 INSERT INTO m_j VALUES
     (1, '{"type":"Point","coordinates":[0.0, 0.0]}'),
     (2, '{"type":"Point","coordinates":[10.0, 20.0]}'),
     (3, '{"type":"Point","coordinates":[-5.0, 47.0]}');
-
-statement ok
-VACUUM (REFRESH_TABLE) m_j;
 
 query
 SELECT count(*) FROM m_j_col_s2_st;
@@ -112,9 +134,6 @@ INSERT INTO m_jv VALUES
     (2, '{"val":42}'),
     (3, '{"val":true}'),
     (4, '{"val":null}');
-
-statement ok
-VACUUM (REFRESH_TABLE) m_jv;
 
 # Expression source: string leaf via ->>
 query
@@ -184,9 +203,6 @@ INSERT INTO m_jl_leaf VALUES
     (1, ['"red"', '1']::JSON[], ['"blue"', 'true']::JSON[2]),
     (2, ['"green"']::JSON[], ['"red"', 'null']::JSON[2]);
 
-statement ok
-VACUUM (REFRESH_TABLE) m_jl_leaf;
-
 query
 SELECT pk FROM m_jl_kw_list WHERE js @@ ts_like('red') ORDER BY pk;
 ----
@@ -221,9 +237,6 @@ INSERT INTO m_jl VALUES
         ARRAY[]::JSON[],
         ['{"e":5}'::JSON, '{"f":6}'::JSON]);
 
-statement ok
-VACUUM (REFRESH_TABLE) m_jl;
-
 query
 SELECT count(*) FROM m_jl_inc;
 ----
@@ -249,9 +262,6 @@ INSERT INTO m_jg VALUES
     (1, '{"type":"Point","coordinates":[0.0, 0.0]}'),
     (2, '{"type":"Point","coordinates":[10.0, 20.0]}');
 
-statement ok
-VACUUM (REFRESH_TABLE) m_jg;
-
 query
 SELECT count(*) FROM m_jg_expr_s2;
 ----
@@ -274,6 +284,9 @@ statement ok
 DROP TABLE m_j_prim;
 
 statement ok
+DROP TABLE m_j_wild;
+
+statement ok
 DROP TABLE m_jv;
 
 statement ok
@@ -290,6 +303,9 @@ DROP TEXT SEARCH DICTIONARY kw_dict;
 
 statement ok
 DROP TEXT SEARCH DICTIONARY ng_dict;
+
+statement ok
+DROP TEXT SEARCH DICTIONARY wild_dict;
 
 statement ok
 DROP TEXT SEARCH DICTIONARY geo_s2_dict;

@@ -1,9 +1,7 @@
 # PDF dependencies
 
-SereneDB's PDF extension is licensed under Apache-2.0; see `duckdb_pdf/LICENSE`.
+SereneDB's PDF readers are licensed under Apache-2.0; see `reader/LICENSE`.
 Copyright 2026 SereneDB GmbH, Berlin, Germany.
-Extension source:
-https://github.com/serenedb/duckdb-pdf/tree/@PDF_EXTENSION_REVISION@
 
 PoDoFo is used under the Mozilla Public License 2.0 (MPL-2.0).
 The license and upstream notices are in `podofo/COPYING.MPL` and `podofo/NOTICE`.

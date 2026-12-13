@@ -20,14 +20,14 @@
 
 #include "connector/scan/col_filter_share.h"
 
-#include <duckdb/planner/expression/bound_between_expression.hpp>
-#include <duckdb/planner/expression/bound_comparison_expression.hpp>
-#include <duckdb/planner/expression/bound_conjunction_expression.hpp>
-#include <duckdb/planner/expression/bound_constant_expression.hpp>
-#include <duckdb/planner/expression/bound_function_expression.hpp>
-#include <duckdb/planner/expression/bound_operator_expression.hpp>
-#include <duckdb/storage/statistics/numeric_stats.hpp>
+#include <iresearch/planner/expression/bound_between_expression.hpp>
+#include <iresearch/planner/expression/bound_comparison_expression.hpp>
+#include <iresearch/planner/expression/bound_conjunction_expression.hpp>
+#include <iresearch/planner/expression/bound_constant_expression.hpp>
+#include <iresearch/planner/expression/bound_function_expression.hpp>
+#include <iresearch/planner/expression/bound_operator_expression.hpp>
 #include <iresearch/search/detail/table_filter.hpp>
+#include <iresearch/storage/statistics/numeric_stats.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <limits>
 #include <optional>
@@ -47,13 +47,11 @@ struct Domain {
 };
 
 std::optional<Domain> DomainOf(const duckdb::BaseStatistics& stats) {
-  const auto& type = stats.GetType();
-  if (!type.IsNumeric() || !duckdb::NumericStats::HasMinMax(stats)) {
+  Domain domain{.min = 0, .max = 0, .integral = stats.GetType().IsIntegral()};
+  if (!duckdb::NumericStats::TryCastRange(stats, domain.min, domain.max)) {
     return std::nullopt;
   }
-  return Domain{.min = duckdb::NumericStats::Min(stats).GetValue<double>(),
-                .max = duckdb::NumericStats::Max(stats).GetValue<double>(),
-                .integral = type.IsIntegral()};
+  return domain;
 }
 
 double IntervalShare(const Domain& domain, Interval interval) {

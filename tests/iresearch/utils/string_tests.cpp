@@ -21,6 +21,7 @@
 /// @author Vasiliy Nabatchikov
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <bit>
 #include <climits>
 #include <iresearch/utils/string.hpp>
 
@@ -100,4 +101,16 @@ TEST(string_tests, common_prefix) {
     EXPECT_EQ(0, CommonPrefixLength(std::string_view{""}, str));
     EXPECT_EQ(0, CommonPrefixLength(str, std::string_view{""}));
   }
+}
+
+TEST(string_tests, resize_and_overwrite_grows_geometrically) {
+  constexpr size_t kMaxSize = size_t{1} << 20;
+  std::string str;
+  size_t reallocations = 0;
+  for (size_t size = 1; size <= kMaxSize; ++size) {
+    const size_t capacity = str.capacity();
+    str.resize_and_overwrite(size, [](char*, size_t n) { return n; });
+    reallocations += str.capacity() != capacity;
+  }
+  EXPECT_LE(reallocations, std::bit_width(kMaxSize) + 4);
 }

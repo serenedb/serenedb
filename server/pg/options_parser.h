@@ -26,9 +26,9 @@
 #include <absl/strings/str_split.h>
 
 #include <algorithm>
-#include <duckdb/common/named_parameter_map.hpp>
-#include <duckdb/common/types/value.hpp>
 #include <functional>
+#include <iresearch/common/named_parameter_map.hpp>
+#include <iresearch/common/types/value.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
@@ -47,9 +47,6 @@ using Options = irs::containers::NodeHashMap<std::string, OptionEntry>;
 struct OptionsContext {
   std::string_view operation;
   std::function<void(std::string)> notice;
-  // Appended to "unrecognized option" errors. Empty in scalar-function
-  // contexts where the WITH-syntax suggestion would be misleading.
-  std::string_view help_hint;
 };
 
 class OptionsParser {
@@ -86,7 +83,6 @@ class OptionsParser {
   OptionsParser(Options options, const OptionGroup& option_group,
                 OptionsContext context)
     : _operation{context.operation},
-      _help_hint{context.help_hint},
       _notice{std::move(context.notice)},
       _options{std::move(options)},
       _option_group{option_group} {
@@ -201,8 +197,8 @@ class OptionsParser {
         }
         return v.DefaultCastAs(duckdb::LogicalType::BOOLEAN).GetValue<bool>();
       } else if constexpr (std::is_same_v<T, int>) {
-        return static_cast<int>(
-          v.DefaultCastAs(duckdb::LogicalType::BIGINT).GetValue<int64_t>());
+        return v.DefaultCastAs(duckdb::LogicalType::INTEGER)
+          .GetValue<int32_t>();
       } else if constexpr (std::is_same_v<T, double>) {
         return v.DefaultCastAs(duckdb::LogicalType::DOUBLE).GetValue<double>();
       } else if constexpr (std::is_same_v<T, char>) {
@@ -234,30 +230,26 @@ class OptionsParser {
 
   void CheckUnrecognizedOptions(const Options& options,
                                 const OptionGroup& option_group) const {
+    if (options.empty()) {
+      return;
+    }
     auto known_names = option_group.FlatNames();
     known_names.emplace_back("help");
 
     for (const auto& [name, option] : options) {
-      if (absl::c_contains(known_names, name)) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_SYNTAX_ERROR),
-          ERR_MSG("option \"", name, "\" is not applicable in this context"),
-          ERR_HINT(_help_hint));
-      }
+      SDB_ASSERT(!absl::c_contains(known_names, name));
       auto hint = FindClosestName(known_names, name);
       auto msg =
         hint.empty()
           ? absl::StrCat(_operation, ": option \"", name, "\" not recognized")
           : absl::StrCat(_operation, ": option \"", name,
                          "\" not recognized, did you mean \"", hint, "\"?");
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG(msg),
-                      ERR_HINT(_help_hint));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG(msg));
     }
   }
 
  protected:
   std::string _operation;
-  std::string _help_hint;
   std::function<void(std::string)> _notice;
   Options _options;
   const OptionGroup& _option_group;

@@ -1,0 +1,99 @@
+show-column-names false
+
+# description: Test inserting structs with different names and unnamed structs
+
+# TUPLE columns require v2.0.0+ storage - use a persistent v2.0.0 database
+# an unnamed struct produces a TUPLE column, which is storable
+statement ok
+CREATE TABLE wrong AS FROM (VALUES (ROW(3)));
+
+query
+SELECT column_type FROM (DESCRIBE wrong);
+----
+TUPLE(INTEGER)
+
+statement ok
+CREATE TABLE t1 (s STRUCT(v VARCHAR));
+
+statement ok
+INSERT INTO t1 VALUES (ROW(NULL));
+
+statement error
+INSERT INTO t1 VALUES ({c: 34});
+----
+<REGEX>:.*STRUCT to STRUCT cast must have at least one matching member.*
+
+
+query
+SELECT s FROM t1 ORDER BY ALL;
+----
+()
+
+statement ok
+CREATE TABLE foo (bar struct(pip int));
+
+statement error
+INSERT INTO foo VALUES ({'ignoreme': 3});
+----
+<REGEX>:.*STRUCT to STRUCT cast must have at least one matching member.*
+
+
+statement ok
+INSERT INTO foo VALUES (ROW(42));
+
+query
+SELECT bar FROM foo ORDER BY ALL;
+----
+(42)
+
+statement ok
+CREATE OR REPLACE TABLE T AS SELECT [{'a': 'A', 'b':'B'}] AS x, [{'b':'BB','a':'AA'}] AS y;
+
+query
+SELECT x, y, ARRAY_CONCAT(x, y) FROM T;
+----
+{"(A,B)"}	{"(BB,AA)"}	{"(A,B)","(AA,BB)"}
+
+statement ok
+CREATE OR REPLACE TABLE T (s STRUCT(a INT, b INT));
+
+statement error
+INSERT INTO T VALUES ({l: 1, m: 2}), ({x: 3, y: 4});
+----
+<REGEX>:.*STRUCT to STRUCT cast must have at least one matching member.*
+
+
+query
+SELECT s FROM T ORDER BY ALL;
+----
+
+# Can insert an unnamed STRUCT into a named STRUCT.
+
+statement ok
+CREATE TABLE tbl (a STRUCT(a INT, b VARCHAR));
+
+statement ok
+INSERT INTO tbl VALUES (ROW(5, 'hello'));
+
+# an unnamed struct produces a TUPLE column, which is storable
+statement ok
+CREATE TABLE tbl2 AS SELECT ROW(42, 'world') a;
+
+query
+SELECT [{'foo': True}, {'bar': False}, {'foobar': NULL}];
+----
+{"(t,,)","(,f,)","(,,)"}
+
+query
+select [(13, 24), {'a': 42, 'b': 84}, (43, 85), {'b': 10, 'a': 123123}] AS res;
+----
+{"(13,24)","(42,84)","(43,85)","(123123,10)"}
+
+statement ok
+PREPARE v1 AS SELECT ROW(?);
+
+statement ok
+EXECUTE v1(42);
+
+statement ok
+CREATE VIEW v1 AS SELECT ROW(42);

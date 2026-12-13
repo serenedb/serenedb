@@ -1,0 +1,7 @@
+mode skip https://github.com/serenedb/serenedb/issues/3019
+# description: Test TRANSLATE with a result larger than the maximum string size
+
+statement error
+select length(TRANSLATE(repeat('a', 1100000000), 'a', '😀'))
+----
+db error: ERROR: requested length too large

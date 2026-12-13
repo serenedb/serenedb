@@ -20,7 +20,26 @@
 
 #include "network/pg/scram_messages.h"
 
+#include <absl/base/internal/endian.h>
+
+#include <cstdint>
+
 namespace sdb::network::pg {
+
+SaslInitialResponse ParseSaslInitialResponse(std::string_view payload) {
+  const auto end = payload.find('\0');
+  if (end == 0 || end == std::string_view::npos ||
+      payload.size() < end + 1 + sizeof(int32_t)) {
+    return {};
+  }
+  const auto length =
+    static_cast<int32_t>(absl::big_endian::Load32(payload.data() + end + 1));
+  const auto data = payload.substr(end + 1 + sizeof(int32_t));
+  if (length < 0 || static_cast<size_t>(length) != data.size()) {
+    return {};
+  }
+  return {.mechanism = payload.substr(0, end), .data = data};
+}
 
 std::optional<ScramClientFirst> ParseScramClientFirst(
   std::string_view message) {

@@ -29,6 +29,8 @@
 #include <bit>
 #include <cmath>
 #include <cstdint>
+#include <iresearch/common/serializer/write_stream.hpp>
+#include <iresearch/storage/external_file_cache/input_file_reader.hpp>
 #include <limits>
 #include <mutex>
 #include <new>
@@ -36,14 +38,14 @@
 #include <span>
 #include <vector>
 
+#include "iresearch/formats/index/index_meta.hpp"
 #include "iresearch/index/vector_distance.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/huge_page_allocator.hpp"
-namespace irs {
+#include "iresearch/utils/parallel_for.hpp"
 
-class DataOutput;
-class IndexInput;
+namespace irs {
 
 inline constexpr uint32_t kHnswInvalidNode =
   std::numeric_limits<uint32_t>::max();
@@ -52,7 +54,6 @@ inline constexpr uint32_t kHnswDefaultEfConstruction = 200;
 inline constexpr uint32_t kHnswDefaultEfSearch = 64;
 inline constexpr uint32_t kHnswSerialWarmup = 256;
 inline constexpr size_t kHnswMinRowsPerWorker = 1024;
-inline constexpr uint32_t kHnswMaxWorkers = 64;
 inline constexpr size_t kHnswInsertGranule = 256;
 inline constexpr uint64_t kHnswTrainSample = 262144;
 inline constexpr uint32_t kHnswMaxLevel = std::numeric_limits<uint8_t>::max();
@@ -293,8 +294,13 @@ class HnswGraph {
     return {_upper.data() + Upper(node, level), _m};
   }
 
-  void Serialize(DataOutput& out) const;
-  static HnswGraph Deserialize(IndexInput& in);
+  void Serialize(duckdb::WriteStream& out) const;
+  HnswGraphFrames SerializePacked(duckdb::WriteStream& out,
+                                  Parallel parallel) const;
+  static HnswGraph Deserialize(duckdb::InputFileReader& in);
+  static HnswGraph DeserializePacked(duckdb::InputFileReader& in,
+                                     const HnswGraphFrames& frames,
+                                     Parallel parallel);
 
  private:
   friend class HnswGraphWriter;
@@ -371,7 +377,11 @@ class HnswGraphWriter {
     return _graph.Neighbors(node, level);
   }
 
-  void Serialize(DataOutput& out) const { _graph.Serialize(out); }
+  void Serialize(duckdb::WriteStream& out) const { _graph.Serialize(out); }
+  HnswGraphFrames SerializePacked(duckdb::WriteStream& out,
+                                  Parallel parallel) const {
+    return _graph.SerializePacked(out, parallel);
+  }
 
  private:
   HnswGraph _graph;
@@ -420,8 +430,7 @@ void HnswComputeDistances(const float* q, const float* base, uint32_t d,
     } else if constexpr (kKernel == VectorMetric::InnerProduct) {
       out[i] = faiss::fvec_inner_product(q, row(ids[i]), d);
     } else {
-      out[i] =
-        ComputeDistance<kKernel>(q, row(ids[i]), static_cast<uint16_t>(d));
+      out[i] = ComputeDistance<kKernel>(q, row(ids[i]), d);
     }
   }
 }
@@ -612,9 +621,9 @@ IRS_FORCE_INLINE void HnswBatchUnvisited(std::span<const uint32_t> links,
 inline IRS_FORCE_INLINE void HnswKeepNearest(
   std::vector<HnswCandidate>& nearest, HnswCandidate cand, uint32_t ef) {
   nearest.push_back(cand);
-  std::push_heap(nearest.begin(), nearest.end(), HnswNearestOrder{});
+  absl::c_push_heap(nearest, HnswNearestOrder{});
   if (nearest.size() > ef) {
-    std::pop_heap(nearest.begin(), nearest.end(), HnswNearestOrder{});
+    absl::c_pop_heap(nearest, HnswNearestOrder{});
     nearest.pop_back();
   }
 }
@@ -679,7 +688,7 @@ bool HnswExpandLevel(const HnswGraph& graph, Dist& dist, uint32_t level,
   auto& frontier = s.frontier;
 
   while (!frontier.empty()) {
-    std::pop_heap(frontier.begin(), frontier.end(), HnswFrontierOrder{});
+    absl::c_pop_heap(frontier, HnswFrontierOrder{});
     const auto cur = frontier.back();
     frontier.pop_back();
 
@@ -764,7 +773,7 @@ bool HnswExpandLevel(const HnswGraph& graph, Dist& dist, uint32_t level,
       }
       __builtin_prefetch(graph.Neighbors(cand.node, level).data(), 0, 1);
       frontier.push_back(cand);
-      std::push_heap(frontier.begin(), frontier.end(), HnswFrontierOrder{});
+      absl::c_push_heap(frontier, HnswFrontierOrder{});
     }
     if (s.scored > budget) {
       return false;
@@ -784,8 +793,8 @@ void HnswSearchLevel(const HnswGraph& graph, Dist& dist, uint32_t level,
   auto& nearest = s.nearest;
   auto& frontier = s.frontier;
   frontier.assign(nearest.begin(), nearest.end());
-  std::make_heap(frontier.begin(), frontier.end(), HnswFrontierOrder{});
-  std::make_heap(nearest.begin(), nearest.end(), HnswNearestOrder{});
+  absl::c_make_heap(frontier, HnswFrontierOrder{});
+  absl::c_make_heap(nearest, HnswNearestOrder{});
   HnswExpandLevel(graph, dist, level, ef, s, HnswAcceptAll{});
 }
 
@@ -1146,10 +1155,10 @@ bool HnswSearchTopKFrom(const HnswGraph& graph, Dist& dist, uint32_t ef,
       s.nearest.push_back(cand);
     }
   }
-  std::make_heap(s.frontier.begin(), s.frontier.end(), HnswFrontierOrder{});
-  std::make_heap(s.nearest.begin(), s.nearest.end(), HnswNearestOrder{});
+  absl::c_make_heap(s.frontier, HnswFrontierOrder{});
+  absl::c_make_heap(s.nearest, HnswNearestOrder{});
   while (s.nearest.size() > ef) {
-    std::pop_heap(s.nearest.begin(), s.nearest.end(), HnswNearestOrder{});
+    absl::c_pop_heap(s.nearest, HnswNearestOrder{});
     s.nearest.pop_back();
   }
   return HnswExpandLevel<Walk>(graph, dist, 0, ef, s, accept, budget);
@@ -1176,7 +1185,7 @@ void HnswSearchRadius(const HnswGraph& graph, Dist& dist, score_t threshold,
   HnswSearchLevel(graph, dist, 0, kHnswDefaultEfSearch, s);
 
   frontier.assign(found.begin(), found.end());
-  std::make_heap(frontier.begin(), frontier.end(), HnswFrontierOrder{});
+  absl::c_make_heap(frontier, HnswFrontierOrder{});
   found.clear();
   s.visited.Next();
   for (const auto& seed : frontier) {
@@ -1187,7 +1196,7 @@ void HnswSearchRadius(const HnswGraph& graph, Dist& dist, score_t threshold,
   }
 
   while (!frontier.empty() && found.size() < max_results) {
-    std::pop_heap(frontier.begin(), frontier.end(), HnswFrontierOrder{});
+    absl::c_pop_heap(frontier, HnswFrontierOrder{});
     const auto node = frontier.back();
     frontier.pop_back();
     if (node.score < threshold) {
@@ -1211,7 +1220,7 @@ void HnswSearchRadius(const HnswGraph& graph, Dist& dist, score_t threshold,
         found.push_back(cand);
       }
       frontier.push_back(cand);
-      std::push_heap(frontier.begin(), frontier.end(), HnswFrontierOrder{});
+      absl::c_push_heap(frontier, HnswFrontierOrder{});
     }
   }
 }

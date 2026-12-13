@@ -1,0 +1,95 @@
+statement ok
+CREATE TABLE stfu (id BIGINT, x BIGINT) WITH (compaction_interval = 0)
+
+statement ok
+INSERT INTO stfu SELECT i, i FROM generate_series(1, 10) g(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) stfu
+
+query II
+SELECT (stats(x)).min AS lo, (stats(x)).max AS hi FROM stfu LIMIT 1
+----
+lo	hi
+1	10
+
+statement ok
+UPDATE stfu SET x = 5
+
+query II
+SELECT (stats(x)).min AS lo, (stats(x)).max AS hi FROM stfu LIMIT 1
+----
+lo	hi
+5	5
+
+query II
+SELECT count(*), sum(x) FROM stfu WHERE x = 5
+----
+count	sum
+10	50
+
+query I
+SELECT count(*) FROM stfu WHERE x > 5
+----
+count
+0
+
+statement ok
+UPDATE stfu SET x = 3
+
+query II
+SELECT (stats(x)).min AS lo, (stats(x)).max AS hi FROM stfu LIMIT 1
+----
+lo	hi
+3	3
+
+query I
+SELECT count(*) FROM stfu WHERE x = 3
+----
+count
+10
+
+statement ok
+UPDATE stfu SET x = 100 WHERE id = 1
+
+query II
+SELECT (stats(x)).min AS lo, (stats(x)).max AS hi FROM stfu LIMIT 1
+----
+lo	hi
+3	100
+
+query II
+SELECT count(*), max(x) FROM stfu WHERE x > 50
+----
+count	max
+1	100
+
+statement ok
+CREATE TABLE stfu_two (id BIGINT, x BIGINT) WITH (compaction_interval = 0)
+
+statement ok
+INSERT INTO stfu_two SELECT i, i FROM generate_series(1, 5) g(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) stfu_two
+
+statement ok
+INSERT INTO stfu_two SELECT i, i FROM generate_series(6, 10) g(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) stfu_two
+
+statement ok
+UPDATE stfu_two SET x = 7 WHERE id > 5
+
+query II
+SELECT (stats(x)).min AS lo, (stats(x)).max AS hi FROM stfu_two LIMIT 1
+----
+lo	hi
+1	7
+
+query II
+SELECT count(*), sum(x) FROM stfu_two WHERE x >= 7
+----
+count	sum
+5	35

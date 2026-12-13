@@ -1,5 +1,6 @@
 ---
 title: Text
+description: "Store strings in VARCHAR columns, also called TEXT or STRING. Limit length with a CHECK constraint, pick a compression codec, and write special characters."
 split: headings
 ---
 
@@ -30,13 +31,15 @@ For example, to apply zstd compression, run:
 
 <SqlLogicTest id="sql/data_types/text/example_002" />
 
+The codecs a text column takes, and the level some of them accept, are listed in [Columnstore Storage & Compression](../indexes/inverted/columnstore.md#codecs).
+
 ## Text Type Values
 
 Values of the text type are character strings, also known as string values or simply strings. At runtime, string values are constructed in one of the following ways:
 
 -   referencing columns whose declared or implied type is the text data type
 -   [string literals](../../sql/data_types/literal_types.md#string-literals)
--   [casting](../../sql/expressions/cast/index.md#explicit-casting) expressions to a text type
+-   [casting](../../reference/sql/expressions/casting.md#explicit-casting) expressions to a text type
 -   applying a [string operator](../../sql/functions/text.md#text-functions-and-operators), or invoking a function that returns a text type value
 
 ## Strings with Special Characters

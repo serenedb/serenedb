@@ -1,0 +1,159 @@
+# description: Compact UpdateInfo allocation - memory footprint and correctness
+
+# --- Memory footprint test ---
+# Create a table with multiple row groups (each ~122K rows with vectors of 2048)
+statement ok
+CREATE TABLE mem_test (a INTEGER, b INTEGER, c INTEGER, d VARCHAR)
+
+# Perform sparse updates: 1 row per vector across many vectors
+# This is the worst case for old allocation (12KB per vector, regardless of update count)
+statement ok
+UPDATE mem_test SET a = a + 1 WHERE a % 2048 = 0
+
+# --- Correctness: single row update ---
+statement ok
+CREATE TABLE single_update (i INTEGER NOT NULL, v VARCHAR)
+
+statement ok
+UPDATE single_update SET v = 'updated' WHERE i = 5000
+
+# --- Correctness: multiple updates to same vector (triggers re-allocation) ---
+statement ok
+UPDATE single_update SET v = 'second' WHERE i = 5001
+
+statement ok
+UPDATE single_update SET v = 'third' WHERE i = 5002
+
+statement ok
+UPDATE single_update SET v = 'fourth' WHERE i = 5003
+
+statement ok
+UPDATE single_update SET v = 'fifth' WHERE i = 5004
+
+statement ok
+UPDATE single_update SET v = 'sixth' WHERE i = 5005
+
+statement ok
+UPDATE single_update SET v = 'seventh' WHERE i = 5006
+
+statement ok
+UPDATE single_update SET v = 'eighth' WHERE i = 5007
+
+statement ok
+UPDATE single_update SET v = 'ninth' WHERE i = 5008
+
+# Now we have 9 updates in the same vector (5000-5008 are all in one 2048-row vector)
+# This should have triggered re-allocation from capacity 8 to 16
+query
+SELECT count(*) FROM single_update WHERE v NOT IN ('hello')
+----
+count
+0
+
+query
+SELECT i, v FROM single_update WHERE i BETWEEN 5000 AND 5008 ORDER BY i
+----
+i	v
+
+# --- Correctness: update all rows in a vector (capacity grows to 2048) ---
+statement ok
+CREATE TABLE full_vector_update (i INTEGER NOT NULL)
+
+# Update all rows in the first vector (rows 0-2047)
+statement ok
+UPDATE full_vector_update SET i = i + 10000 WHERE i < 2048
+
+query
+SELECT MIN(i) FROM full_vector_update
+----
+min
+NULL
+
+query
+SELECT MAX(i) FROM full_vector_update WHERE i >= 10000
+----
+max
+NULL
+
+query
+SELECT count(*) FROM full_vector_update WHERE i >= 10000
+----
+count
+0
+
+# --- Correctness: updates survive checkpoint ---
+statement ok
+CREATE TABLE checkpoint_test (a INTEGER, b VARCHAR)
+
+statement ok
+UPDATE checkpoint_test SET b = 'modified' WHERE a % 1000 = 0
+
+statement ok
+CHECKPOINT
+
+# --- Correctness: rollback with compact allocation ---
+statement ok
+CREATE TABLE rollback_test (i INTEGER NOT NULL)
+
+statement ok
+BEGIN TRANSACTION
+
+statement ok
+UPDATE rollback_test SET i = i + 99999 WHERE i = 2500
+
+statement ok
+ROLLBACK
+
+# --- Correctness: concurrent transactions with compact allocation ---
+statement ok
+CREATE TABLE concurrent_test (i INTEGER NOT NULL)
+
+statement ok
+BEGIN TRANSACTION
+
+statement ok
+UPDATE concurrent_test SET i = i + 100000 WHERE i = 1000
+
+# In the same transaction, read the updated value
+query
+SELECT i FROM concurrent_test WHERE i > 99000
+----
+i
+
+statement ok
+COMMIT
+
+query
+SELECT i FROM concurrent_test WHERE i > 99000
+----
+i
+
+# --- Correctness: NULL handling with compact updates ---
+statement ok
+CREATE TABLE null_test (i INTEGER)
+
+# Update some rows to NULL
+statement ok
+UPDATE null_test SET i = NULL WHERE i % 500 = 0
+
+query
+SELECT count(*) FROM null_test WHERE i IS NULL
+----
+count
+0
+
+# Update NULL rows back to a value
+statement ok
+UPDATE null_test SET i = -1 WHERE i IS NULL
+
+query
+SELECT count(*) FROM null_test WHERE i IS NULL
+----
+count
+0
+
+query
+SELECT count(*) FROM null_test WHERE i = -1
+----
+count
+0

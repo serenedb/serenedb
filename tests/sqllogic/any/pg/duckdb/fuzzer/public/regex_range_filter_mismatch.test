@@ -1,0 +1,9 @@
+# description: Type mismatch in regex range filter optimizer
+
+statement ok
+CREATE TABLE v00 ( c01 INTEGER ) ;
+
+query
+SELECT * FROM v00 WHERE concat(c01 IS NOT NULL, 'string') SIMILAR TO 'string';
+----
+c01

@@ -1,0 +1,7 @@
+mode skip https://github.com/serenedb/serenedb/issues/3016
+# description: Test unknown window function
+
+statement error
+SELECT substr('hello', 3, 2) OVER ();
+----
+db error: ERROR: OVER specified, but substr is not a window function nor an aggregate function

@@ -23,10 +23,10 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/match.h>
 
-#include <duckdb/catalog/catalog.hpp>
-#include <duckdb/catalog/catalog_entry/collate_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_transaction.hpp>
+#include <iresearch/catalog/catalog.hpp>
+#include <iresearch/catalog/catalog_entry/collate_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_transaction.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
@@ -143,9 +143,10 @@ const std::vector<BuiltinCollation>& Collations() {
   static const auto kAll = [] {
     auto& db = irs::DuckDBEngine::Instance().instance();
     std::vector<const duckdb::CollateCatalogEntry*> entries;
-    duckdb::Catalog::GetSystemCatalog(db)
+    auto& system = duckdb::Catalog::GetSystemCatalog(db);
+    system
       .GetSchema(duckdb::CatalogTransaction::GetSystemTransaction(db),
-                 duckdb::Identifier{DEFAULT_SCHEMA})
+                 *system.GetDefaultSchema())
       .Scan(duckdb::CatalogType::COLLATION_ENTRY,
             [&](duckdb::CatalogEntry& entry) {
               entries.emplace_back(&entry.Cast<duckdb::CollateCatalogEntry>());

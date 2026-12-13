@@ -1,11 +1,11 @@
 ---
-layout: docu
 redirect_from:
     - /docs/guides/sql_features/query_and_query_table_functions
     - /docs/preview/guides/sql_features/query_and_query_table_functions
     - /docs/stable/guides/sql_features/query_and_query_table_functions
-title: query and query_table Functions
+title: "query and query_table Functions: dynamic SQL"
 sidebar_label: Query and Query Table Functions
+description: "Read a table named by a string with query_table or run SQL built from a string with query, to pass table names to prepared statements and write table macros."
 split: page
 ---
 

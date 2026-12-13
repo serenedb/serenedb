@@ -67,6 +67,15 @@ def test_a_bundle_in_use_stays(cache):
     assert names(root) == {"used"}
 
 
+def test_the_bundle_being_fetched_stays_whatever_the_free_space(cache, monkeypatch):
+    ci, root = cache
+    staged = bundle(root, "dev-x86_64-abc", 49)
+    bundle(root, "other", 1)
+    monkeypatch.setattr(ci.store, "get", lambda name, archive: False)
+    assert ci.fetched("dev", "x86_64", "abc") == staged
+    assert names(root) == {"dev-x86_64-abc"}
+
+
 def test_an_unfinished_dir_goes_only_when_old(cache):
     ci, root = cache
     bundle(root, ".fetch-new", 1, complete=False)

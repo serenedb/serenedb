@@ -1,6 +1,6 @@
 """MCP (Model Context Protocol) endpoint tests.
 
-Exercises the stateless Streamable HTTP transport at /_mcp: JSON-RPC
+Exercises the stateless Streamable HTTP transport at /mcp: JSON-RPC
 initialize, tools/list and the documentation tools over the embedded docs.
 Skipped wholesale when no HTTP endpoint is configured (SDB_DRV_HTTP_PORT).
 """
@@ -19,12 +19,7 @@ HOST = os.environ.get("SDB_DRV_HOST", "localhost")
 PORT = int(os.environ.get("SDB_DRV_HTTP_PORT", "9200"))
 USER = os.environ.get("SDB_DRV_USER", "postgres")
 PASSWORD = os.environ.get("SDB_DRV_PASSWORD", "")
-TOKEN = os.environ.get("SDB_DRV_HTTP_TOKEN", "")
-AUTH = (
-    f"Bearer {TOKEN}"
-    if TOKEN
-    else "Basic " + base64.b64encode(f"{USER}:{PASSWORD}".encode()).decode()
-)
+AUTH = "Basic " + base64.b64encode(f"{USER}:{PASSWORD}".encode()).decode()
 
 
 def _reachable() -> bool:
@@ -47,16 +42,16 @@ def conn():
     c.close()
 
 
-def post(conn, payload, raw: str | None = None):
+def post(conn, payload, raw: str | None = None, auth: str = AUTH):
     body = raw if raw is not None else json.dumps(payload)
     conn.request(
         "POST",
-        "/_mcp",
+        "/mcp",
         body=body,
         headers={
             "Content-Type": "application/json",
             "Accept": "application/json, text/event-stream",
-            "Authorization": AUTH,
+            "Authorization": auth,
         },
     )
     response = conn.getresponse()
@@ -82,7 +77,7 @@ def call_tool(conn, name, arguments):
 
 
 def test_get_is_method_not_allowed(conn):
-    conn.request("GET", "/_mcp", headers={"Authorization": AUTH})
+    conn.request("GET", "/mcp", headers={"Authorization": AUTH})
     response = conn.getresponse()
     body = json.loads(response.read())
     assert response.status == 405
@@ -255,6 +250,15 @@ def test_read_doc_opens_site_urls_and_paths_without_extension(conn):
     assert is_error
 
 
+def test_read_doc_opens_a_moved_page_by_its_old_path(conn):
+    for path in ("https://serenedb.com/docs/clients/langchain-serenedb/filtering#filter-structure",
+                 "clients/langchain-serenedb/filtering.md#filter-structure"):
+        text, is_error = call_tool(conn, "read_doc", {"path": path})
+        assert not is_error, text
+        assert text.startswith(
+            "path: integrations/langchain/filtering.md#Metadata_Filtering#Filter_structure\n"), text
+
+
 def test_read_doc_rewrites_links_to_paths_it_accepts(conn):
     text, is_error = call_tool(
         conn, "read_doc", {"path": "sql/functions/search/full-text.md#ts_levenshtein"})
@@ -264,10 +268,10 @@ def test_read_doc_rewrites_links_to_paths_it_accepts(conn):
 
 
 def test_read_doc_cuts_a_long_page_and_lists_its_sections(conn):
-    text, is_error = call_tool(conn, "read_doc", {"path": "configuration/overview.md"})
+    text, is_error = call_tool(conn, "read_doc", {"path": "reference/settings.md"})
     assert not is_error
     assert "(Cut at " in text
-    assert "\nconfiguration/overview.md#Configuration#" in text
+    assert "\nreference/settings.md#Settings:_SET,_SHOW_and_every_SereneDB_setting#" in text
 
 
 def test_read_doc_unknown_path(conn):
@@ -308,10 +312,9 @@ def test_list_docs_sections(conn):
 def test_list_objects_by_kind(conn):
     text, is_error = call_tool(conn, "list_objects", {"kind": "index_type"})
     assert not is_error
-    lines = sorted(text.split("\n"))
-    assert len(lines) == 2
-    assert lines[0].startswith("art - ")
-    assert lines[1].startswith("inverted - ")
+    lines = text.split("\n")
+    assert len(lines) == 1
+    assert lines[0].startswith("inverted - ")
 
 
 def test_list_objects_all_kinds_are_labelled(conn):
@@ -370,10 +373,10 @@ def test_describe_object_unknown_lists_the_pages_mentioning_it(conn):
 
 
 def test_describe_object_reports_what_only_the_server_knows(conn):
-    text, is_error = call_tool(conn, "describe_object", {"name": "pg_backend_pid"})
+    text, is_error = call_tool(conn, "describe_object", {"name": "pg_postmaster_start_time"})
     assert not is_error
     assert "The server has it, undocumented:" in text
-    assert "pg_backend_pid() -> INTEGER (scalar)" in text
+    assert "pg_postmaster_start_time() -> TIMESTAMP WITH TIME ZONE (scalar)" in text
     text, is_error = call_tool(conn, "describe_object", {"name": "date_trunc()"})
     assert not is_error and text.startswith("date_trunc(")
 
@@ -388,7 +391,7 @@ def test_describe_object_reads_macros_the_docs_miss(conn):
 def test_describe_object_prints_the_summary_of_a_table_row(conn):
     text, is_error = call_tool(conn, "describe_object", {"name": "max_memory"})
     assert not is_error
-    assert text.startswith("max_memory (setting)\npath: configuration/overview.md#")
+    assert text.startswith("max_memory (setting)\npath: reference/settings.md#")
     assert "The maximum memory of the system" in text
     assert "configuration options that can be used" not in text
 
@@ -411,6 +414,56 @@ def test_check_sql_refuses_what_it_would_run(conn):
     for sql in ("SELECT 1; SELECT 2", "EXPLAIN ANALYZE SELECT 1"):
         text, is_error = call_tool(conn, "check_sql", {"sql": sql})
         assert is_error and text.startswith("check_sql:"), text
+
+
+def test_check_sql_never_runs_the_statement(conn):
+    import psycopg
+    from spec_loader import conn_kwargs
+
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+        pg.execute("DROP TABLE IF EXISTS drv_mcp_kept")
+        pg.execute("CREATE TABLE drv_mcp_kept (a INT)")
+        pg.execute("INSERT INTO drv_mcp_kept VALUES (1)")
+        try:
+            for sql in ("ANALYZE DELETE FROM drv_mcp_kept",
+                        "(ANALYZE) DELETE FROM drv_mcp_kept",
+                        "analyze verbose DELETE FROM drv_mcp_kept"):
+                text, _ = call_tool(conn, "check_sql", {"sql": sql})
+                assert text.startswith("Invalid: Parser Error"), (sql, text)
+            kept = pg.execute("SELECT count(*) FROM drv_mcp_kept").fetchone()[0]
+            assert kept == 1
+        finally:
+            pg.execute("DROP TABLE drv_mcp_kept")
+
+
+def test_tools_report_a_session_that_cannot_open(conn):
+    import psycopg
+    from spec_loader import conn_kwargs
+
+    role, password = "drv_mcp_no_session", "drv-mcp-no-session-pw"
+    auth = "Basic " + base64.b64encode(f"{role}:{password}".encode()).decode()
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+        pg.execute(f"DROP ROLE IF EXISTS {role}")
+        pg.execute(
+            f"CREATE ROLE {role} LOGIN PASSWORD '{password}' CONNECTION LIMIT 0")
+        try:
+            for name, arguments in (
+                ("check_sql", {"sql": "SELECT 1"}),
+                ("read_doc", {"path": "cookbook/search/autocomplete.md"}),
+            ):
+                response, body = post(
+                    conn,
+                    {"jsonrpc": "2.0", "id": 7, "method": "tools/call",
+                     "params": {"name": name, "arguments": arguments}},
+                    auth=auth,
+                )
+                assert response.status == 200, body
+                result = body["result"]
+                assert result["isError"], result
+                assert result["content"][0]["text"].startswith(
+                    f"{name} failed: "), result
+        finally:
+            pg.execute(f"DROP ROLE {role}")
 
 
 def test_search_docs_reads_questions_and_pasted_errors(conn):

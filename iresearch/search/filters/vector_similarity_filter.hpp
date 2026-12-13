@@ -42,7 +42,7 @@ struct ByVectorSimilarityOptions : VectorFilterOptions {
 class ByVectorSimilarity final
   : public FilterWithField<ByVectorSimilarityOptions> {
  public:
-  QueryBuilder::ptr PrepareSegment(const SubReader& segment,
+  QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                    const PrepareContext& ctx) const final;
 
   PrepareCollector::ptr MakeCollectorImpl(const Scorer* scorer,

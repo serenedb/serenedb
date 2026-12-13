@@ -1,5 +1,6 @@
 ---
 title: Numeric
+description: "Ranges and aliases of the integer, DECIMAL and floating-point types. Use BIGNUM for integers beyond HUGEINT and generate UUIDv4 or UUIDv7 values."
 split: headings
 ---
 
@@ -33,6 +34,10 @@ The types `UTINYINT`, `USMALLINT`, `UINTEGER`, `UBIGINT` and `UHUGEINT` store wh
 </DocCallout>
 
 The type integer is the common choice, as it offers the best balance between range, storage size, and performance. The `SMALLINT` type is generally only used if disk space is at a premium. The `BIGINT` and `HUGEINT` types are designed to be used when the range of the integer type is insufficient.
+
+Text converted to an integer type, by a cast or by `COPY`, may use the notations of [integer literals](../../sql/data_types/literal_types.md#integer-literals): a sign, the prefixes `0x`, `0o` and `0b` in either case, and single underscores between digits and after the prefix. Spaces around the number are ignored:
+
+<SqlLogicTest id="sql/data_types/numeric/integer_text" />
 
 ## Variable-Length Integers
 

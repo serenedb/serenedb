@@ -1,5 +1,7 @@
 ---
-title: Debian / Ubuntu
+title: Install on Debian / Ubuntu
+sidebar_label: Debian / Ubuntu
+description: "Install SereneDB on Debian or Ubuntu from the .deb package and run it as a systemd service. Allow remote connections by changing the listen address."
 sidebar_position: 3
 split: page
 ---
@@ -28,7 +30,7 @@ sudo systemctl enable --now serenedb
 
 SereneDB now starts on boot and runs as the dedicated `serenedb` user.
 
-Your server is running. Continue with the [Quick Start](../quick-start.md) to connect and run your first query.
+Your server is running. Continue with the [Quick Start](../get-started/quick-start.md) to connect and run your first query.
 
 ## Connect from another machine
 

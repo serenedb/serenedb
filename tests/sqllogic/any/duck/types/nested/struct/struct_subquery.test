@@ -1,0 +1,18 @@
+show-column-names false
+
+# description: Test structs in basic subqueries
+
+query
+SELECT (SELECT {'a': 3})
+----
+(3)
+
+query
+SELECT (SELECT {'a': 3})['a']
+----
+3
+
+query
+SELECT (SELECT CASE WHEN 1=0 THEN {'a': 3} ELSE NULL END)
+----
+NULL

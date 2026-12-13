@@ -6,7 +6,7 @@ RESET sdb_faults;
 
 statement ok
 CREATE TABLE bcmd_docs (id BIGINT PRIMARY KEY, body TEXT)
-  WITH (storage = 'search', refresh_interval = 0, compaction_interval = 0);
+  WITH (compaction_interval = 0);
 
 
 statement ok
@@ -14,12 +14,12 @@ INSERT INTO bcmd_docs SELECT i, 'first' FROM range(0, 100) r(i);
 
 
 statement ok
-VACUUM (REFRESH_TABLE) bcmd_docs;
+VACUUM (FLUSH_TABLE) bcmd_docs;
 
 
 statement ok
 CREATE TABLE bcmd_merge (id BIGINT PRIMARY KEY, body TEXT)
-  WITH (storage = 'search', refresh_interval = 0, compaction_interval = 0);
+  WITH (compaction_interval = 0);
 
 
 statement ok
@@ -27,7 +27,11 @@ INSERT INTO bcmd_merge SELECT i, 'fox dog' FROM range(0, 100) r(i);
 
 
 statement ok
-VACUUM (REFRESH_TABLE) bcmd_merge;
+VACUUM (FLUSH_ALL);
+
+
+statement ok
+CHECKPOINT;
 
 
 statement ok
@@ -35,7 +39,11 @@ INSERT INTO bcmd_merge SELECT i, 'fox dog' FROM range(100, 200) r(i);
 
 
 statement ok
-VACUUM (REFRESH_TABLE) bcmd_merge;
+VACUUM (FLUSH_ALL);
+
+
+statement ok
+CHECKPOINT;
 
 
 statement ok
@@ -43,7 +51,11 @@ INSERT INTO bcmd_merge SELECT i, 'fox dog' FROM range(200, 300) r(i);
 
 
 statement ok
-VACUUM (REFRESH_TABLE) bcmd_merge;
+VACUUM (FLUSH_ALL);
+
+
+statement ok
+CHECKPOINT;
 
 
 statement ok
@@ -51,7 +63,11 @@ INSERT INTO bcmd_merge SELECT i, 'fox dog' FROM range(300, 400) r(i);
 
 
 statement ok
-VACUUM (REFRESH_TABLE) bcmd_merge;
+VACUUM (FLUSH_ALL);
+
+
+statement ok
+CHECKPOINT;
 
 
 query
@@ -62,7 +78,7 @@ segments
 
 
 statement ok
-CREATE TABLE bcmd_gone (id BIGINT PRIMARY KEY, body TEXT) WITH (storage = 'search');
+CREATE TABLE bcmd_gone (id BIGINT PRIMARY KEY, body TEXT);
 
 
 statement ok
@@ -82,24 +98,30 @@ INSERT INTO bcmd_db.public.t VALUES (1);
 
 
 statement ok
-CHECKPOINT bcmd_db;
+CREATE TEMP TABLE bcmd_files AS
+SELECT 'before' AS owner, file FROM glob('${SDB_DATADIR:-/nonexistent-datadir}/segments/*');
 
 
 statement ok
-CREATE TEMP TABLE bcmd_oids AS
-SELECT
-  (SELECT database_oid FROM duckdb_databases() WHERE database_name = current_database()) AS db,
-  (SELECT database_oid FROM duckdb_databases() WHERE database_name = 'bcmd_db') AS other,
-  'bcmd_gone'::regclass::oid AS gone,
-  'bcmd_docs'::regclass::oid AS docs;
+VACUUM (FLUSH_TABLE) bcmd_gone;
 
 
-query
-SELECT count(*) = 1 AS one_meta FROM glob('${SDB_DATADIR:-/nonexistent-datadir}/engine_v1/*/*/segments_*'), bcmd_oids
-WHERE file LIKE '%/engine_v1/' || db || '/' || docs || '/segments_%';
-----
-one_meta
-t
+statement ok
+INSERT INTO bcmd_files SELECT 'gone', file FROM glob('${SDB_DATADIR:-/nonexistent-datadir}/segments/*')
+WHERE file NOT IN (SELECT file FROM bcmd_files);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) bcmd_db.public.t;
+
+
+statement ok
+INSERT INTO bcmd_files SELECT 'other', file FROM glob('${SDB_DATADIR:-/nonexistent-datadir}/segments/*')
+WHERE file NOT IN (SELECT file FROM bcmd_files);
+
+
+statement ok
+CHECKPOINT bcmd_db;
 
 
 connection holder
@@ -111,38 +133,24 @@ t
 
 
 connection default
-statement error
-CHECKPOINT;
-----
-db error: ERROR: cannot checkpoint while a backup is in progress
-HINT: Retry after pg_backup_stop().
+statement ok
+CREATE TEMP TABLE bcmd_pinned AS
+SELECT file FROM glob('${SDB_DATADIR:-/nonexistent-datadir}/segments/*');
 
 
 connection default
-statement error
+statement ok
+CHECKPOINT;
+
+
+connection default
+statement ok
 FORCE CHECKPOINT;
-----
-db error: ERROR: cannot checkpoint while a backup is in progress
-HINT: Retry after pg_backup_stop().
 
 
 connection default
 statement ok
 INSERT INTO bcmd_docs SELECT i, 'during' FROM range(100, 200) r(i);
-
-
-connection default
-statement ok
-VACUUM (REFRESH_TABLE) bcmd_docs;
-
-
-connection default
-query
-SELECT count(*) AS metas FROM glob('${SDB_DATADIR:-/nonexistent-datadir}/engine_v1/*/*/segments_*'), bcmd_oids
-WHERE file LIKE '%/engine_v1/' || db || '/' || docs || '/segments_%';
-----
-metas
-2
 
 
 connection default
@@ -157,91 +165,7 @@ DROP DATABASE bcmd_db;
 
 connection default
 statement ok
-SELECT pg_sleep(1);
-
-
-connection default
-query
-SELECT
-  count(*) FILTER (WHERE file LIKE '%/engine_v1/' || db || '/' || gone || '/%') > 0 AS table_kept,
-  count(*) FILTER (WHERE file LIKE '%/engine_v1/' || other || '/%') > 0 AS database_kept
-FROM glob('${SDB_DATADIR:-/nonexistent-datadir}/engine_v1/**'), bcmd_oids;
-----
-table_kept	database_kept
-t	t
-
-
-connection default
-statement ok
-ALTER TABLE bcmd_merge SET (compaction_interval = 100);
-
-
-connection compactor
-statement async ok
 VACUUM (COMPACT_TABLE) bcmd_merge;
-
-
-connection default
-query ok retry 40 backoff 250ms
-SELECT count(*) AS compacting FROM pg_stat_activity
-WHERE query LIKE 'VACUUM (COMPACT_TABLE) bcmd_merge%' AND state = 'active';
-----
-compacting
-1
-
-
-connection default
-statement ok
-SELECT pg_sleep(1);
-
-
-connection default
-query
-SELECT count(DISTINCT row_group_id) AS segments FROM pragma_storage_info('bcmd_merge') WHERE column_name = 'id';
-----
-segments
-4
-
-
-connection default
-statement ok
-CREATE TEMP TABLE bcmd_wal AS
-SELECT max(size) AS size FROM read_blob('${SDB_DATADIR:-/nonexistent-datadir}/engine_v1/*/data.db.wal'), bcmd_oids
-WHERE filename LIKE '%/engine_v1/' || db || '/data.db.wal';
-
-
-connection default
-query
-SELECT size > 0 AS has_wal FROM bcmd_wal;
-----
-has_wal
-t
-
-
-connection holder
-query
-SELECT starts_with(labelfile, 'START WAL LOCATION: ') AS label FROM pg_backup_stop();
-----
-label
-t
-
-
-wait
-
-
-connection default
-statement ok
-FORCE CHECKPOINT;
-
-
-connection default
-query
-SELECT coalesce(max(size), 0) < (SELECT size FROM bcmd_wal) AS checkpointed
-FROM read_blob('${SDB_DATADIR:-/nonexistent-datadir}/engine_v1/*/data.db.wal'), bcmd_oids
-WHERE filename LIKE '%/engine_v1/' || db || '/data.db.wal';
-----
-checkpointed
-t
 
 
 connection default
@@ -253,14 +177,63 @@ t
 
 
 connection default
+statement ok
+VACUUM (FLUSH_ALL);
+
+
+connection default
+statement ok
+FORCE CHECKPOINT;
+
+
+connection default
+query
+SELECT value < 4096 AS checkpointed FROM sdb_metrics WHERE metric = 'catalog_wal_since_snapshot_bytes';
+----
+checkpointed
+t
+
+
+connection default
+statement ok
+SELECT pg_sleep(1);
+
+
+connection default
+query
+SELECT count(*) AS missing FROM bcmd_pinned
+WHERE file NOT IN (SELECT file FROM glob('${SDB_DATADIR:-/nonexistent-datadir}/segments/*'));
+----
+missing
+0
+
+
+connection holder
+query
+SELECT starts_with(labelfile, 'START WAL LOCATION: ') AS label FROM pg_backup_stop();
+----
+label
+t
+
+
+connection default
 query ok retry 40 backoff 250ms
 SELECT
-  count(*) FILTER (WHERE file LIKE '%/engine_v1/' || db || '/' || gone || '/%') AS table_files,
-  count(*) FILTER (WHERE file LIKE '%/engine_v1/' || other || '/%') AS database_files
-FROM glob('${SDB_DATADIR:-/nonexistent-datadir}/engine_v1/**'), bcmd_oids;
+  count(*) FILTER (WHERE owner = 'gone') AS table_files,
+  count(*) FILTER (WHERE owner = 'other') AS database_files
+FROM glob('${SDB_DATADIR:-/nonexistent-datadir}/segments/*') JOIN bcmd_files USING (file);
 ----
 table_files	database_files
 0	0
+
+
+connection default
+query ok retry 40 backoff 250ms
+SELECT count(*) > 0 AS freed FROM bcmd_pinned
+WHERE file NOT IN (SELECT file FROM glob('${SDB_DATADIR:-/nonexistent-datadir}/segments/*'));
+----
+freed
+t
 
 
 connection default

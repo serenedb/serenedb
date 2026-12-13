@@ -20,8 +20,8 @@
 
 #pragma once
 
-#include <duckdb.hpp>
-#include <duckdb/execution/physical_operator.hpp>
+#include <iresearch/duckdb.hpp>
+#include <iresearch/execution/physical_operator.hpp>
 
 #include "catalog/entry/search_table.h"
 
@@ -32,6 +32,8 @@ class SereneDBSearchTruncate final : public duckdb::PhysicalOperator {
   SereneDBSearchTruncate(duckdb::PhysicalPlan& plan,
                          const catalog::SearchTableEntry& table,
                          duckdb::idx_t estimated_cardinality);
+
+  std::string GetName() const final { return "TRUNCATE"; }
 
   bool IsSource() const final { return true; }
   duckdb::SourceResultType GetDataInternal(

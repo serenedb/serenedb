@@ -23,39 +23,38 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/common/types/column/column_data_collection.hpp>
-#include <duckdb/common/types/data_chunk.hpp>
-#include <duckdb/function/table_function.hpp>
-#include <duckdb/main/database.hpp>
-#include <duckdb/main/extension/extension_loader.hpp>
-#include <duckdb/parser/expression/cast_expression.hpp>
-#include <duckdb/parser/expression/columnref_expression.hpp>
-#include <duckdb/parser/expression/comparison_expression.hpp>
-#include <duckdb/parser/expression/conjunction_expression.hpp>
-#include <duckdb/parser/expression/constant_expression.hpp>
-#include <duckdb/parser/expression/function_expression.hpp>
-#include <duckdb/parser/expression/star_expression.hpp>
-#include <duckdb/parser/expression/subquery_expression.hpp>
-#include <duckdb/parser/parsed_data/copy_info.hpp>
-#include <duckdb/parser/query_node/select_node.hpp>
-#include <duckdb/parser/query_node/update_query_node.hpp>
-#include <duckdb/parser/statement/copy_statement.hpp>
-#include <duckdb/parser/statement/delete_statement.hpp>
-#include <duckdb/parser/statement/insert_statement.hpp>
-#include <duckdb/parser/statement/select_statement.hpp>
-#include <duckdb/parser/statement/update_statement.hpp>
-#include <duckdb/parser/tableref/basetableref.hpp>
-#include <duckdb/parser/tableref/column_data_ref.hpp>
-#include <duckdb/parser/tableref/joinref.hpp>
-#include <duckdb/parser/tableref/subqueryref.hpp>
-#include <duckdb/parser/tableref/table_function_ref.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/types/column/column_data_collection.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/function/table_function.hpp>
+#include <iresearch/main/database.hpp>
+#include <iresearch/main/extension/extension_loader.hpp>
+#include <iresearch/parser/expression/cast_expression.hpp>
+#include <iresearch/parser/expression/columnref_expression.hpp>
+#include <iresearch/parser/expression/comparison_expression.hpp>
+#include <iresearch/parser/expression/conjunction_expression.hpp>
+#include <iresearch/parser/expression/constant_expression.hpp>
+#include <iresearch/parser/expression/function_expression.hpp>
+#include <iresearch/parser/expression/star_expression.hpp>
+#include <iresearch/parser/expression/subquery_expression.hpp>
+#include <iresearch/parser/parsed_data/copy_info.hpp>
+#include <iresearch/parser/query_node/select_node.hpp>
+#include <iresearch/parser/query_node/update_query_node.hpp>
+#include <iresearch/parser/statement/copy_statement.hpp>
+#include <iresearch/parser/statement/delete_statement.hpp>
+#include <iresearch/parser/statement/insert_statement.hpp>
+#include <iresearch/parser/statement/select_statement.hpp>
+#include <iresearch/parser/statement/update_statement.hpp>
+#include <iresearch/parser/tableref/basetableref.hpp>
+#include <iresearch/parser/tableref/column_data_ref.hpp>
+#include <iresearch/parser/tableref/joinref.hpp>
+#include <iresearch/parser/tableref/subqueryref.hpp>
+#include <iresearch/parser/tableref/table_function_ref.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <stdexcept>
 #include <utility>
 
-#include "connector/duckdb_client_state.h"
 #include "pg/connection_context.h"
 #include "pg/deserialize.h"
 #include "replication/repl_stream.h"
@@ -350,9 +349,6 @@ bool DecodeRow(ReplBatch& batch, const PgOutputMessage& msg,
   return true;
 }
 
-using connector::kSereneDBClientStateKey;
-using connector::SereneDBClientState;
-
 struct ReplSourceBindData final : public duckdb::FunctionData {
   duckdb::vector<duckdb::LogicalType> return_types;
   duckdb::unique_ptr<duckdb::FunctionData> Copy() const override {
@@ -376,15 +372,8 @@ duckdb::unique_ptr<duckdb::FunctionData> BindReplSource(
   duckdb::ClientContext& context, duckdb::TableFunctionBindInput&,
   duckdb::vector<duckdb::LogicalType>& return_types,
   duckdb::vector<duckdb::Identifier>& names) {
-  auto* state =
-    context.registered_state->Get<SereneDBClientState>(kSereneDBClientStateKey)
-      .get();
-  if (state == nullptr) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                    ERR_MSG("repl_src requires a serenedb connection"));
-  }
   const ReplBatch* batch =
-    state->GetConnectionContext().GetSideChannel<ReplBatch>();
+    ConnectionContext::Get(context).GetSideChannel<ReplBatch>();
   if (batch == nullptr || batch->rel == nullptr) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                     ERR_MSG("repl_src: no active replication batch"));
@@ -410,14 +399,7 @@ duckdb::unique_ptr<duckdb::FunctionData> BindReplSource(
 duckdb::unique_ptr<duckdb::GlobalTableFunctionState> InitGlobalReplSource(
   duckdb::ClientContext& context, duckdb::TableFunctionInitInput&) {
   auto result = duckdb::make_uniq<ReplSourceGlobalState>();
-  auto* state =
-    context.registered_state->Get<SereneDBClientState>(kSereneDBClientStateKey)
-      .get();
-  if (state == nullptr) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                    ERR_MSG("repl_src requires a serenedb connection"));
-  }
-  result->batch = state->GetConnectionContext().GetSideChannel<ReplBatch>();
+  result->batch = ConnectionContext::Get(context).GetSideChannel<ReplBatch>();
   sdb::pg::FillDeserializeContext(context, result->dctx);
   return result;
 }
@@ -426,7 +408,7 @@ void ScanReplSource(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
                     duckdb::DataChunk& output) {
   auto& g = input.global_state->Cast<ReplSourceGlobalState>();
   if (g.finished || g.batch == nullptr || g.batch->stream == nullptr) {
-    output.SetCardinality(0);
+    output.SetCardinalityUnsafe(0);
     return;
   }
   const auto& bind = input.bind_data->Cast<ReplSourceBindData>();

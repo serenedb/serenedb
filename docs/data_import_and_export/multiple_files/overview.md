@@ -1,5 +1,7 @@
 ---
-title: Overview
+title: Reading Multiple Files
+sidebar_label: Overview
+description: "Read many CSV or Parquet files as one table with a glob pattern or a list of paths, add a filename column, and list files with the glob function."
 sidebar_position: 1
 split: headings
 ---

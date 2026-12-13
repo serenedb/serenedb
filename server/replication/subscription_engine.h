@@ -24,8 +24,8 @@
 
 #include <atomic>
 #include <chrono>
-#include <duckdb/common/shared_ptr.hpp>
-#include <duckdb/common/types.hpp>
+#include <iresearch/common/shared_ptr.hpp>
+#include <iresearch/common/types.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
 #include <memory>
@@ -53,10 +53,6 @@ class SubscriptionEngine final {
 
   explicit SubscriptionEngine(network::IoThreadPool& pool);
   ~SubscriptionEngine();
-
-  void start();
-  void RequestStop() noexcept;
-  void stop();
 
   void Sync(std::string_view database, duckdb::idx_t subscription,
             bool restart = false);
@@ -125,6 +121,8 @@ class SubscriptionEngine final {
                            network::IoExecutor& exec);
   void Disable(std::string_view database, duckdb::idx_t subscription,
                std::string_view name);
+  void start();
+  void stop() noexcept;
 
   network::IoThreadPool& _pool;
   std::atomic<bool> _stopping{false};

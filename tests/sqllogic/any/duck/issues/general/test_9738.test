@@ -1,0 +1,32 @@
+show-column-names false
+
+# description: Issue 9738: Column identifier is case sensitive when used as a macro parameter.
+
+statement ok
+create table MY_TABLE(NAME String);
+
+statement ok
+insert into my_table(name) values('Someone');
+
+statement ok
+create or replace macro do_nothing(input) as input;
+
+query
+select name from my_table;
+----
+Someone
+
+query
+select NAME from my_table;
+----
+Someone
+
+query
+select do_nothing(NAME) from my_table;
+----
+Someone
+
+query
+select do_nothing(name) from my_table;
+----
+Someone

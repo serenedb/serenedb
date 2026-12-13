@@ -1,0 +1,82 @@
+mode skip https://github.com/serenedb/serenedb/issues/3015
+show-column-names false
+control comparemode duckdb
+
+# description: Verify snapshot visibility and conflict detection after a committed full-vector delete
+
+statement ok
+CREATE TABLE tbl AS SELECT i FROM range(4096) t(i);
+
+connection con1
+statement ok
+BEGIN
+
+connection con2
+statement ok
+BEGIN
+
+# con1 deletes all rows (full vectors) and commits
+connection con1
+statement count 4096
+DELETE FROM tbl
+
+connection con1
+statement ok
+COMMIT
+
+# con2 started before the delete committed - it must still see all rows
+connection con2
+query
+SELECT COUNT(*) FROM tbl
+----
+4096
+
+# con2 must not be able to delete the rows that con1 already deleted
+connection con2
+statement error Conflict on tuple deletion
+DELETE FROM tbl
+
+connection con2
+statement ok
+ROLLBACK
+
+# new transactions see the delete
+query
+SELECT COUNT(*) FROM tbl
+----
+0
+
+# deleting from the fully deleted table is a no-op
+statement count 0
+DELETE FROM tbl
+
+# conflict on an uncommitted partial delete, rollback, then full-vector delete
+statement ok
+CREATE TABLE tbl2 AS SELECT i FROM range(4096) t(i);
+
+connection con1
+statement ok
+BEGIN
+
+connection con1
+statement count 100
+DELETE FROM tbl2 WHERE i < 100
+
+# the full-vector delete conflicts with the uncommitted partial delete
+connection con2
+statement error Conflict on tuple deletion
+DELETE FROM tbl2
+
+connection con1
+statement ok
+ROLLBACK
+
+# after the rollback the entire table can be deleted
+connection con2
+statement count 4096
+DELETE FROM tbl2
+
+query
+SELECT COUNT(*) FROM tbl2
+----
+0

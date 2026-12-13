@@ -1,5 +1,6 @@
 ---
 title: Geometry
+description: "Store spatial shapes in GEOMETRY columns. Cast them from WKT or WKB, keep Z and M coordinates, and set a coordinate reference system such as OGC:CRS84."
 split: headings
 ---
 
@@ -35,6 +36,10 @@ Geometries can also be cast to and from `BLOB` (`bytea`) in ["Well-Known Binary"
 
 <SqlLogicTest id="sql/data_types/geometry/example_013" />
 
+PostgreSQL clients receive geometries as hexadecimal WKB, in text and in the output of `COPY`: two-dimensional ones as PostGIS sends them, ones with Z or M coordinates as ISO WKB, which marks them in the type code where PostGIS's EWKB sets flag bits. Text in either form is accepted wherever WKT is, so `COPY ... FROM` reads back what `COPY ... TO` writes. In the array syntax `{...}` the elements are separated by colons, because WKT contains commas:
+
+<SqlLogicTest id="sql/data_types/geometry/hex_wkb" />
+
 ## Multi-Dimensional Geometries
 
 The `GEOMETRY` type is primarily used to model shapes in two dimensions (e.g. `X`/`Y` or `longitude`/`latitude`), but it also supports shapes with additional vertex dimensions such as `Z` for elevation or `M` for "measure", or both.
@@ -53,33 +58,6 @@ Geometries can also be "empty" (e.g., `POINT EMPTY`, `LINESTRING EMPTY`, `MULTIP
 
 ## Geometry Storage
 
-### Shredding and Compression
-
-The `GEOMETRY` type supports a storage optimization called "shredding", which improves compression for geometry columns where all values share the same geometry type and vertex dimensions.
-
-When a row group qualifies, SereneDB splits the geometry segment within the row group into primitive `STRUCT`, `LIST`, and `DOUBLE` segments that can be compressed independently using lightweight algorithms - far more efficiently than storing variable-size binary blobs.
-
-The shredded layout depends on the geometry type:
-
--   `POINT` - STRUCT(X DOUBLE, Y DOUBLE) (and/or Z, M)
--   `LINESTRING` - STRUCT(X DOUBLE, Y DOUBLE)[]
--   `POLYGON` - STRUCT(X DOUBLE, Y DOUBLE)[][]
--   `MULTIPOINT`, `MULTILINESTRING`, `MULTIPOLYGON` - same as above, with one additional level of list nesting
-
-Row groups are not shredded if they contain `GEOMETRYCOLLECTION`s, any `EMPTY` geometries, or multiple geometry sub-types.
-
-Additionally, row groups are not shredded if they fall below the minimum size threshold (default: ~25% of the maximum row group size, i.e., 30,000 rows).
-
-This threshold is configurable via the `geometry_minimum_shredding_size` setting. Set it to `0` to always shred, or `-1` to disable shredding entirely.
-
-<SqlLogicTest id="sql/data_types/geometry/example_003" />
-
-The primary benefit of shredding is significantly improved compression, but in the future we plan to add ways to expose the shredded representation directly to the execution engine without having to "reassemble" the geometry back into binary again.
-
-The following example shows the effect of shredding on how a `GEOMETRY` column is stored. Shredding is decided when a row group is written, so the setting has to be in place before the checkpoint that flushes it.
-
-<SqlLogicTest id="sql/data_types/geometry/example_004" />
-
 ### Geometry Statistics
 
 `GEOMETRY` columns contain geometry-specific statistics that track the bounding box of the geometries in each row group, as well as the set of geometry types and vertex dimensions that are present within the row group.
@@ -91,8 +69,6 @@ You can inspect the statistics of a column using the `stats()` function:
 These statistics can be used by the query optimizer to skip row groups that don't match the geometry type or vertex dimensions required by a query, or to speed up spatial predicates by first checking if the bounding box of the geometries in the row group overlaps with the bounding box of the query geometry.
 
 Currently, only the `&&` operator, which is used to check if the bounding box of a geometry intersects the bounding box of another geometry, can take advantage of geometry statistics when used in a `WHERE` clause. There is ongoing work to add support for more statistics-based optimizations to spatial functions, such as `ST_Intersects`, `ST_Distance`, etc.
-
-Persisting geometry statistics is only possible in storage versions v1.5 and above, and so if you are using an older storage version, the geometry statistics will turn into "unknown" statistics when checkpointing. In other words, the bounding box will be set to an infinitely large bounding box and all geometry types and vertex dimensions will be marked as maybe present, which means that the execution engine will not be able to do any optimizations based on the geometry statistics.
 
 ## Coordinate Reference Systems
 

@@ -22,7 +22,8 @@
 
 #include <array>
 #include <cstdint>
-#include <duckdb/common/constants.hpp>
+#include <iresearch/catalog/acl.hpp>
+#include <iresearch/common/constants.hpp>
 #include <iresearch/utils/static_strings.hpp>
 #include <span>
 #include <string_view>
@@ -33,10 +34,6 @@ inline constexpr uint64_t kInvalidOid = 0;
 
 constexpr uint32_t WireOid(uint64_t oid) { return static_cast<uint32_t>(oid); }
 
-// Postgres' PUBLIC pseudo-role. It is not a role id at all: 0 is the oid no
-// pg_authid row can carry, which is what lets an acl item name "everybody".
-inline constexpr duckdb::idx_t kPublicGrantee = 0;
-
 inline constexpr int32_t kSqlAsciiEncoding = 0;
 inline constexpr int32_t kUtf8Encoding = 6;
 inline constexpr int32_t kLatin1Encoding = 8;
@@ -46,25 +43,24 @@ inline constexpr duckdb::idx_t kMaxSystem = 262144;
 
 #include "pg/catalog/generated/catalog_oids.gen.inc"
 
-inline constexpr duckdb::idx_t kClusterCatalog = kMinSystem + 1;
-
-inline constexpr duckdb::idx_t kPgMainSchema = kMinSystem + 4;
-
-inline constexpr duckdb::idx_t kRootUser = kMinSystem;
+inline constexpr duckdb::idx_t kRootUser = duckdb::BOOTSTRAP_ROLE_OID;
 
 inline constexpr duckdb::idx_t kPgAmInverted = kMinSystem + 300;
 inline constexpr duckdb::idx_t kPgAmIResearch = kMinSystem + 301;
-inline constexpr duckdb::idx_t kPgAmSecondary = kMinSystem + 303;
 
 inline constexpr duckdb::idx_t kPgOpclassIvf = kMinSystem + 200;
 inline constexpr duckdb::idx_t kPgOpclassIncluded = kMinSystem + 201;
 inline constexpr duckdb::idx_t kPgOpclassHnsw = kMinSystem + 202;
 
-inline constexpr duckdb::idx_t kSdbSettingsTable = kMinSystem + 400;
+inline constexpr duckdb::idx_t kSdbFlagsTable = kMinSystem + 400;
 inline constexpr duckdb::idx_t kSdbMetricsTable = kMinSystem + 401;
 inline constexpr duckdb::idx_t kSdbProgressTable = kMinSystem + 402;
 inline constexpr duckdb::idx_t kPgStatProgressCreateTableAsView =
   kMinSystem + 403;
+inline constexpr duckdb::idx_t kSdbLicensesTable = kMinSystem + 404;
+inline constexpr duckdb::idx_t kSdbContributorsTable = kMinSystem + 405;
+inline constexpr duckdb::idx_t kPgStatProgressCreateTableAsRule =
+  kMinSystem + 406;
 
 struct SystemObject {
   duckdb::idx_t oid;
@@ -75,16 +71,12 @@ inline constexpr std::array kForeignDataWrappers{
   SystemObject{kMinSystem + 500, "clickhouse_fdw"},
   SystemObject{kMinSystem + 501, "iceberg_fdw"},
   SystemObject{kMinSystem + 502, "postgres_fdw"},
+  SystemObject{kMinSystem + 504, "serenedb_fdw"},
 };
 
 inline constexpr std::array kSystemNamespaces{
   SystemObject{kPgCatalogSchema, irs::StaticStrings::kPgCatalogSchema},
   SystemObject{kPgInformationSchema, irs::StaticStrings::kInformationSchema},
-};
-
-inline constexpr std::array kSystemTablespaces{
-  SystemObject{kPgDefaultTablespace, "pg_default"},
-  SystemObject{kPgGlobalTablespace, "pg_global"},
 };
 
 struct SystemLanguage {
@@ -111,7 +103,6 @@ inline constexpr std::array kSystemAccessMethods{
   SystemAccessMethod{kPgAmHeap, "heap", 't', kPgAmHeapHandler},
   SystemAccessMethod{kPgAmInverted, "inverted", 'i', kInvalidOid},
   SystemAccessMethod{kPgAmIResearch, "iresearch", 't', kInvalidOid},
-  SystemAccessMethod{kPgAmSecondary, "secondary", 'i', kInvalidOid},
 };
 
 template<typename T, size_t N>
@@ -139,25 +130,10 @@ constexpr const T* FindSystemObject(const std::array<T, N>& objects,
 inline constexpr duckdb::idx_t kFirstCollation = 32768;
 inline constexpr duckdb::idx_t kFirstBuiltinFunction = 65536;
 
-inline constexpr uint64_t kRowTypeOidBit = uint64_t{1} << 30;
-inline constexpr uint64_t kRowArrayTypeOidBit = uint64_t{1} << 31;
-
 constexpr uint64_t TypeArrayOid(uint64_t element_oid) {
-  return element_oid & kRowTypeOidBit ? element_oid | kRowArrayTypeOidBit
-                                      : element_oid - 1;
+  return element_oid - 1;
 }
 
-constexpr uint64_t TypeElementOid(uint64_t array_oid) {
-  return array_oid & kRowTypeOidBit ? array_oid & ~kRowArrayTypeOidBit
-                                    : array_oid + 1;
-}
-
-constexpr uint64_t RowTypeOid(uint64_t relation_oid) {
-  return relation_oid | kRowTypeOidBit;
-}
-
-constexpr uint64_t RowTypeRelation(uint64_t oid) {
-  return oid & ~(kRowTypeOidBit | kRowArrayTypeOidBit);
-}
+constexpr uint64_t TypeElementOid(uint64_t array_oid) { return array_oid + 1; }
 
 }  // namespace sdb::pg

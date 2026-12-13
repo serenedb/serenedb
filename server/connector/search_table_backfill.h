@@ -20,9 +20,9 @@
 
 #pragma once
 
-#include <duckdb/common/types.hpp>
-#include <duckdb/common/vector.hpp>
-#include <duckdb/planner/expression.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/common/vector.hpp>
+#include <iresearch/planner/expression.hpp>
 #include <memory>
 #include <vector>
 
@@ -73,6 +73,9 @@ struct SearchBackfillTarget {
 void RunSearchTableBackfill(duckdb::ClientContext& context,
                             const SearchBackfillTarget& target,
                             pg::ProgressMetrics* progress);
+
+void RewriteOwnRows(duckdb::ClientContext& context,
+                    const SearchBackfillTarget& target);
 
 uint64_t SearchBackfillGroupBytes(duckdb::ClientContext& context);
 

@@ -1,5 +1,6 @@
 ---
 title: Range Queries
+description: "Range queries over indexed string terms in SQL: filter by lexicographic order with ts_gt, ts_le and ts_ge, and exclude a range with NOT."
 sidebar_position: 2
 split: page
 ---

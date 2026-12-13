@@ -1,0 +1,8 @@
+show-column-names false
+
+# description: Test analyze and vacuum statements in peg parser
+
+query
+SELECT TRIM(TRAILING FROM 'hello');
+----
+hello

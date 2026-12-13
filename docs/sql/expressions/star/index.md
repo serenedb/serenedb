@@ -1,5 +1,7 @@
 ---
-title: Star Expression
+title: "Star Expression: SELECT *, EXCLUDE and COLUMNS"
+sidebar_label: Star Expression
+description: "Select all columns with * and drop or change some with EXCLUDE, REPLACE and RENAME. Apply one expression to many columns with COLUMNS and UNPACK."
 split: headings
 ---
 
@@ -99,7 +101,7 @@ To combine conditions using the logical `OR` operator, you can `UNPACK` the `COL
 
 ### Regular Expressions in a `COLUMNS` Expression
 
-`COLUMNS` expressions don't currently support the pattern matching operators, but they do support regular expression matching by simply passing a string constant in place of the star:
+`COLUMNS` expressions don't support the pattern matching operators. They take a regular expression: pass it as a string constant in place of the star:
 
 <SqlLogicTest id="sql/expressions/star/index/example_017" />
 

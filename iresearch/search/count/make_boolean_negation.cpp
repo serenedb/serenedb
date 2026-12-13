@@ -23,7 +23,8 @@
 #include <utility>
 
 #include "iresearch/index/docs_mask/docs_mask.hpp"
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
+#include "iresearch/search/count/disjoint.hpp"
 #include "iresearch/search/count/family.hpp"
 #include "iresearch/search/count/live_count.hpp"
 #include "iresearch/search/count/make.hpp"
@@ -35,7 +36,7 @@
 namespace irs::count {
 namespace {
 
-Root::ptr MakeLiveCount(const SubReader& segment) {
+Root::ptr MakeLiveCount(const SegmentView& segment) {
   return ResolveDocsMask(segment,
                          [&]<DocsMaskType Mask>(Mask docs_mask) -> Root::ptr {
                            return memory::make_managed<LiveCount<Mask>>(
@@ -46,28 +47,26 @@ Root::ptr MakeLiveCount(const SubReader& segment) {
 }  // namespace
 
 Root::ptr MakeLiveTerm(const detail::PostingClause& term,
-                       const SubReader& segment) {
+                       const SegmentView& segment) {
   const auto& field = *term.state.reader;
   const auto* doc = detail::DocOf(field);
-  if (doc == nullptr) {
-    return {};
-  }
   const auto& meta = detail::CookieOf(term);
   const bool many = meta.docs_count != 1;
   return ResolveDocsMask(
     segment, [&]<DocsMaskType Mask>(Mask docs_mask) -> Root::ptr {
-      return detail::ResolveInput(*doc, [&]<typename Input> -> Root::ptr {
+      return Resolve(detail::DocOf(field), [&]<typename Input> -> Root::ptr {
         return memory::make_managed<LiveTermCount<Mask, Input>>(
-          std::move(docs_mask), meta, *doc, detail::LayoutOf(field),
+          std::move(docs_mask), meta, doc, detail::LayoutOf(field),
           many && detail::BoundsOf(field), many && detail::FreqOf(field));
       });
     });
 }
 
-Root::ptr Family::MakeNegation(
-  std::span<const detail::PostingClause> exclude_terms,
-  std::span<const QueryBuilder::ptr> exclude_filters, const SubReader& segment,
-  uint64_t candidates, const Context& ctx) {
+Root::ptr Family::MakeNegation(const BooleanQuery& query,
+                               const SegmentView& segment, uint64_t candidates,
+                               const Context& ctx) {
+  const auto exclude_terms = query.Terms(Occur::MustNot);
+  const auto exclude_filters = query.Queries(Occur::MustNot);
   if (ctx.table != nullptr) {
     return detail::builder::MakeSparseNegation<Family>(
       exclude_terms, exclude_filters, segment, candidates, ctx);
@@ -85,31 +84,36 @@ Root::ptr Family::MakeNegation(
     return detail::builder::MakeWindowNegation<Family>(
       exclude_terms, exclude_filters, segment, ctx);
   }
-  Root::ptr excluded;
-  if (exclude_terms.size() + exclude_filters.size() == 1) {
-    excluded = exclude_terms.empty()
-                 ? exclude_filters.front()->PlanCount(ctx)
-                 : MakePosting(exclude_terms.front(), segment, ctx,
-                               ScoreMergeType::Noop);
-  } else {
+  const auto plan_excluded = [=, &segment]() -> Root::ptr {
+    if (exclude_terms.size() + exclude_filters.size() == 1) {
+      return exclude_terms.empty() ? exclude_filters.front()->PlanCount(ctx)
+                                   : MakePosting(exclude_terms.front(), segment,
+                                                 ctx, ScoreMergeType::Noop);
+    }
     if (exclude_filters.empty() &&
-        SubtractsPair(exclude_terms,
-                      static_cast<doc_id_t>(segment.docs_count()))) {
-      excluded = MakeSubtractDisjunction(exclude_terms.front(),
-                                         exclude_terms.back(), segment, ctx);
+        SubtractsPair(exclude_terms, static_cast<doc_id_t>(segment.Docs()))) {
+      if (auto subtracted = MakeSubtractDisjunction(
+            exclude_terms.front(), exclude_terms.back(), segment, ctx)) {
+        return subtracted;
+      }
     }
-    if (!excluded) {
-      excluded = detail::builder::MakeDisjunction<Family>(
-        exclude_terms, exclude_filters, nullptr, segment, detail::NoScoring{},
-        ctx, 0);
-    }
-  }
+    return detail::builder::MakeDisjunction<Family>(
+      exclude_terms, exclude_filters, nullptr, segment, detail::NoScoring{},
+      ctx, 0);
+  };
+  auto excluded =
+    exclude_filters.empty() && query.Bucket(Occur::MustNot).disjoint
+      ? MakeWholeCount(detail::SumDocs(exclude_terms), ctx,
+                       [exclude_terms, ctx] {
+                         return MakeTermsSum(exclude_terms, nullptr, ctx);
+                       })
+      : plan_excluded();
   if (!excluded) {
     return {};
   }
   return memory::make_managed<Subtract>(
-    MakeAllCount(static_cast<doc_id_t>(segment.docs_count())),
-    std::move(excluded), ctx.partial);
+    MakeAllCount(static_cast<doc_id_t>(segment.Docs())), std::move(excluded),
+    ctx.partial);
 }
 
 }  // namespace irs::count

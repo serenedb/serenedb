@@ -1,19 +1,12 @@
 ---
 title: SQL Extensions
+description: "Browse the SQL syntax SereneDB adds beyond PostgreSQL, such as GROUP BY ALL, SELECT * EXCLUDE and ASOF joins, with links to the details."
 split: headings
 ---
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
-import DocCallout from "@site/src/components/DocCallout";
 
 On top of standard PostgreSQL syntax, SereneDB offers several SQL extensions and syntactic sugar that make queries more concise and readable.
-
-<DocCallout type="tip">
-
-Several of these features were first introduced by SereneDB, while some are inspired by other systems.
-Many of the features originally introduced by SereneDB (e.g., [`GROUP BY ALL`](../sql/query_syntax/groupby/index.md#group-by-all)) have been since adapted by other systems.
-
-</DocCallout>
 
 ## Clauses
 
@@ -55,7 +48,7 @@ Many of the features originally introduced by SereneDB (e.g., [`GROUP BY ALL`](.
     -   [`FILTER` clause](../sql/query_syntax/filter/index.md)
     -   [`GROUPING SETS`, `GROUP BY CUBE`, `GROUP BY ROLLUP` clauses](../sql/query_syntax/grouping_sets/index.md)
 -   [`count()` shorthand](../sql/functions/aggregates/index.md) for `count(*)`
--   [`IN` operator for lists and maps](../sql/expressions/in/index.md)
+-   [`IN` operator for lists and maps](../reference/sql/expressions/operators.md#in-with-a-list-value)
 -   [Specifying column names for common table expressions (`WITH`)](../sql/query_syntax/with/index.md#basic-cte-examples)
 -   [Specifying column names in the `JOIN` clause](../sql/query_syntax/from_and_join/index.md#shorthands-in-the-join-clause)
 -   [Using `VALUES` in the `JOIN` clause](../sql/query_syntax/from_and_join/index.md#shorthands-in-the-join-clause)
@@ -64,7 +57,7 @@ Many of the features originally introduced by SereneDB (e.g., [`GROUP BY ALL`](.
 
 ## Literals and Identifiers
 
--   [Case-insensitivity while maintaining case of entities in the catalog](./keywords_and_identifiers.md#case-sensitivity-of-identifiers)
+-   [Output columns of subqueries, CTEs and views that match in any case](../reference/sql/identifiers-and-keywords.md#case-sensitivity-of-identifiers)
 -   [Underscores as digit separators in numeric literals](../sql/data_types/literal_types.md#underscores-in-numeric-literals)
 
 ## Data Types
@@ -75,7 +68,7 @@ Many of the features originally introduced by SereneDB (e.g., [`GROUP BY ALL`](.
 ## Data Import
 
 -   [Auto-detecting the headers and schema of CSV files](../data_import_and_export/csv/auto_detection.md)
--   Directly querying [CSV files](../data_import_and_export/csv/overview.md) and [Parquet files](../data_import_and_export/parquet/overview.md)
+-   Directly querying [CSV files](../data_import_and_export/csv/overview.md) and [Parquet files](../data/formats/parquet.md)
 -   [Filename expansion (globbing)](../sql/functions/pattern_matching/index.md#globbing), e.g.: `FROM 'my-data/part-*.parquet'`
 
 ## Functions and Expressions

@@ -1,0 +1,113 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test Like Optimization Rules
+
+statement ok
+CREATE TABLE test(S VARCHAR);
+
+statement ok
+INSERT INTO test VALUES ('aaa');
+
+statement ok
+PRAGMA explain_output = OPTIMIZED_ONLY;
+
+# no special symbols optimization: aaa -> S=a
+statement ok
+SET explain_output_format = 'CLI'
+
+query nosort nosymbols
+EXPLAIN SELECT S LIKE 'aaa' FROM test
+----
+
+query nosort nosymbols
+EXPLAIN SELECT S='aaa' FROM test
+----
+
+# prefix optimization: aaa% -> prefix(aaa)
+query nosort prefix
+EXPLAIN SELECT S LIKE 'aaa%' FROM test
+----
+
+query nosort prefix
+EXPLAIN SELECT prefix(S, 'aaa') FROM test
+----
+
+query nosort prefix
+EXPLAIN SELECT S LIKE 'aaa%%%%' FROM test
+----
+
+# suffix optimization: %aaa -> suffix(aaa)
+query nosort suffix
+EXPLAIN SELECT S LIKE '%aaa' FROM test
+----
+
+query nosort suffix
+EXPLAIN SELECT suffix(S, 'aaa') FROM test
+----
+
+query nosort suffix
+EXPLAIN SELECT S LIKE '%%%%aaa' FROM test
+----
+
+# contains optimization: %aaa% -> contains(aaa)
+query nosort contains
+EXPLAIN SELECT S LIKE '%aaa%' FROM test
+----
+
+query nosort contains
+EXPLAIN SELECT contains(S, 'aaa') FROM test
+----
+
+query nosort contains
+EXPLAIN SELECT S LIKE '%%%%aaa%%' FROM test
+----
+
+# NOT LIKE
+# no special symbols optimization: aaa -> S<>a
+query nosort notlikenosymbols
+EXPLAIN SELECT S NOT LIKE 'aaa' FROM test
+----
+
+query nosort notlikenosymbols
+EXPLAIN SELECT S<>'aaa' FROM test
+----
+
+# prefix optimization: aaa% -> prefix(aaa)
+query nosort notlikeprefix
+EXPLAIN SELECT S NOT LIKE 'aaa%' FROM test
+----
+
+query nosort notlikeprefix
+EXPLAIN SELECT NOT(prefix(S, 'aaa')) FROM test
+----
+
+query nosort notlikeprefix
+EXPLAIN SELECT S NOT LIKE 'aaa%%%%' FROM test
+----
+
+# suffix optimization: %aaa -> suffix(aaa)
+query nosort notlikesuffix
+EXPLAIN SELECT S NOT LIKE '%aaa' FROM test
+----
+
+query nosort notlikesuffix
+EXPLAIN SELECT NOT(suffix(S, 'aaa')) FROM test
+----
+
+query nosort notlikesuffix
+EXPLAIN SELECT S NOT LIKE '%%%%aaa' FROM test
+----
+
+# contains optimization: %aaa% -> contains(aaa)
+query nosort notlikecontains
+EXPLAIN SELECT S NOT LIKE '%aaa%' FROM test
+----
+
+query nosort notlikecontains
+EXPLAIN SELECT NOT(contains(S, 'aaa')) FROM test
+----
+
+query nosort notlikecontains
+EXPLAIN SELECT S NOT LIKE '%%%%aaa%%' FROM test
+----

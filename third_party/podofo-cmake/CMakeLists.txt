@@ -47,6 +47,6 @@ target_include_directories(
         "${PODOFO_SOURCE_DIR}/3rdparty/tcbspan"
         "${PODOFO_SOURCE_DIR}/3rdparty/utf8cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/include"
-        "${CMAKE_CURRENT_SOURCE_DIR}/../duckdb/third_party/utf8proc/include"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../utf8proc/include"
 )
 target_link_libraries(podofo PRIVATE freetype _libxml2 OpenSSL::SSL ZLIB::ZLIB duckdb_utf8proc)

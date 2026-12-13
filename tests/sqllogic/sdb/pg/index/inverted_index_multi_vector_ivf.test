@@ -19,8 +19,7 @@ CREATE INDEX mv_ivf ON mv
     USING inverted(pk, a ivf (metric = 'l2'), b ivf (metric = 'cosine'));
 
 # A second index over the same two columns, each quantized with a different
-# metric (a: l2/sq8, b: ip/sq8). Created up front so REFRESH builds it together
-# with mv_ivf over the same rows.
+# metric (a: l2/sq8, b: ip/sq8).
 statement ok
 CREATE INDEX mv_ivf_q ON mv
     USING inverted(pk, a ivf (metric = 'l2', quant = 'sq8'),
@@ -33,9 +32,6 @@ INSERT INTO mv VALUES
     (3, [0,0,100]::FLOAT[3],   [6,8,0,0]::FLOAT[4]),
     (4, [100,100,0]::FLOAT[3], [0,0,10,0]::FLOAT[4]);
 
-statement ok
-VACUUM (REFRESH_TABLE) mv;
-
 # Exhaustive scan so the tiny-table kNN is exact (nprobe >= nlist).
 statement ok
 SET sdb_ivf_search_nprobe = 256;
@@ -43,32 +39,18 @@ SET sdb_ivf_search_nprobe = 256;
 # --- both columns reach the ANN scan with the right per-column metric/dims ----
 
 query
-EXPLAIN SELECT pk FROM mv_ivf
+EXPLAIN (FORMAT compact) SELECT pk FROM mv_ivf
   ORDER BY a <-> [90,0,0]::FLOAT[3] LIMIT 2;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────────╮
-│ Index: mv_ivf                   │
-│ Lookup: table                   │
-│ Score: l2_distance(a, FLOAT[3]) │
-│ Top: 2                          │
-│ Projections: pk                 │
-│ ~4 rows                         │
-╰─────────────────────────────────╯
+IRESEARCH_SCAN (est=4) Index: mv_ivf; Lookup: search; Score: l2_distance(a, FLOAT[3]); Top: 2; Projections: pk
 
 query
-EXPLAIN SELECT pk FROM mv_ivf
+EXPLAIN (FORMAT compact) SELECT pk FROM mv_ivf
   ORDER BY b <=> [1,0,0,0]::FLOAT[4] LIMIT 2;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────────────╮
-│ Index: mv_ivf                       │
-│ Lookup: table                       │
-│ Score: cosine_distance(b, FLOAT[4]) │
-│ Top: 2                              │
-│ Projections: pk                     │
-│ ~4 rows                             │
-╰─────────────────────────────────────╯
+IRESEARCH_SCAN (est=4) Index: mv_ivf; Lookup: search; Score: cosine_distance(b, FLOAT[4]); Top: 2; Projections: pk
 
 # --- kNN on each column, by index name and via base-table rewrite ------------
 
@@ -166,9 +148,6 @@ INSERT INTO mv VALUES
     (6, [20,20,20]::FLOAT[3], [2,2,1,0]::FLOAT[4]),
     (7, [5,5,5]::FLOAT[3],    [0,1,0,0]::FLOAT[4]),
     (8, [30,30,30]::FLOAT[3], [9,1,0,0]::FLOAT[4]);
-
-statement ok
-VACUUM (REFRESH_TABLE) mv;
 
 statement ok
 VACUUM (COMPACT_TABLE) mv;

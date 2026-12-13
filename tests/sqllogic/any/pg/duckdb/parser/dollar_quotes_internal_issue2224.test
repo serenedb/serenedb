@@ -1,0 +1,92 @@
+# description: Unexpected implicit conversion of string literal with full-width space
+
+# we replace unicode spaces in query strings, except if they are quoted
+# internal issue 2224 found that this doesn't work properly for double-dollar quoting
+# lhs is regular space, rhs is a wider unicode space, so this should be false
+#query I
+#select $$ $$ = $$　$$;
+#----
+#false
+
+query
+select $tag$ $tag$ = $tag$　$tag$;
+----
+?column?
+f
+
+# worked properly before for these quotes
+query
+select ' ' = '　';
+----
+?column?
+f
+
+# just checking if parsing didn't break by fixing the dollar thing
+query
+select $$$$ = '';
+----
+?column?
+t
+
+query
+select $tag$$tag$ = '';
+----
+?column?
+t
+
+query
+select '' = $$$$;
+----
+?column?
+t
+
+query
+select '' = $tag$$tag$;
+----
+?column?
+t
+
+query
+select $$ $$ = $$　$$ or ' ' = '　';
+----
+?column?
+f
+
+query
+select $tag$ $tag$ = $tag$　$tag$ or ' ' = '　';
+----
+?column?
+f
+
+query
+select ' ' = '　' or $$ $$ = $$　$$;
+----
+?column?
+f
+
+query
+select ' ' = '　' or $tag$ $tag$ = $tag$　$tag$;
+----
+?column?
+f
+
+# we can nest dollars if tags don't match
+query
+select $tag$ $duck$ $tag$ = $tag$　$duck$　$tag$;
+----
+?column?
+f
+
+# of course we have to try this too
+query
+select $🦆$du ck$🦆$ = $🦆$du　ck$🦆$;
+----
+?column?
+f
+
+# and some more unicode
+query
+select $ü$x x$ü$ = $ü$x　x$ü$;
+----
+?column?
+f

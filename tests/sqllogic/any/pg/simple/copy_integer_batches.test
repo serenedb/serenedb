@@ -1,0 +1,37 @@
+control substitution on
+
+statement ok
+CREATE TABLE cib_src AS
+SELECT i,
+  (CASE WHEN i % 2 = 0 THEN -1 ELSE 1 END) * (('1' || repeat('0', i % 19))::BIGINT + i % 7) AS mixed_signed,
+  ('1' || repeat('0', i % 19))::BIGINT + i % 7 AS mixed_positive,
+  (1000000 + i)::INTEGER AS uniform_positive,
+  (-1000000 - i)::BIGINT AS uniform_negative,
+  (i % 256 - 128)::SMALLINT AS small,
+  CASE WHEN i % 5 = 0 THEN NULL ELSE i * 7919 END AS with_nulls
+FROM generate_series(0, 4999) AS g(i);
+
+
+statement ok
+CREATE TABLE cib_lines (l TEXT);
+
+
+statement count 5000
+COPY cib_src TO '${__TEST_DIR__}/cib.txt';
+
+
+statement count 5000
+COPY cib_lines FROM '${__TEST_DIR__}/cib.txt' (FORMAT csv, DELIMITER E'\x01', QUOTE E'\x02');
+
+
+query
+SELECT count(*) FROM (
+  SELECT l FROM cib_lines
+  EXCEPT ALL
+  SELECT concat_ws(E'\t', i, mixed_signed, mixed_positive, uniform_positive, uniform_negative, small,
+                   coalesce(with_nulls::TEXT, '\N'))
+  FROM cib_src
+) d;
+----
+count
+0

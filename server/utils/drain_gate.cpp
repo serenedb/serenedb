@@ -35,12 +35,12 @@ auto DrainGate::Enter(duckdb::ClientContext& context) -> Pass {
   absl::MutexLock lock{&duckdb::ClientContext::AwaitMutex()};
   context.Await([this] { return !IsClosed(); });
   [[maybe_unused]] const auto previous = _state.fetch_add(kPass);
-  SDB_ASSERT(!(previous & kClosed));
+  SDB_ASSERT(previous < kCloser);
   return Pass{this};
 }
 
 auto DrainGate::TryEnter() noexcept -> Pass {
-  if (_state.fetch_add(kPass) & kClosed) {
+  if (_state.fetch_add(kPass) >= kCloser) {
     Leave();
     return {};
   }
@@ -49,25 +49,24 @@ auto DrainGate::TryEnter() noexcept -> Pass {
 
 auto DrainGate::Close(duckdb::ClientContext& context) -> Closed {
   absl::MutexLock lock{&duckdb::ClientContext::AwaitMutex()};
-  [[maybe_unused]] const auto previous = _state.fetch_or(kClosed);
-  SDB_ASSERT(!(previous & kClosed));
-  absl::Cleanup reopen = [this] { _state.fetch_and(~kClosed); };
-  context.Await([this] { return _state.load() == kClosed; });
+  _state.fetch_add(kCloser);
+  absl::Cleanup reopen = [this] { _state.fetch_sub(kCloser); };
+  context.Await([this] { return Passes(_state.load()) == 0; });
   std::move(reopen).Cancel();
   return Closed{this};
 }
 
 void DrainGate::Leave() noexcept {
   const auto previous = _state.fetch_sub(kPass);
-  SDB_ASSERT(previous >= kPass);
-  if (previous == (kClosed | kPass)) {
+  SDB_ASSERT(Passes(previous) != 0);
+  if (previous >= kCloser && Passes(previous) == 1) {
     duckdb::ClientContext::Notify();
   }
 }
 
 void DrainGate::Open() noexcept {
-  [[maybe_unused]] const auto previous = _state.fetch_and(~kClosed);
-  SDB_ASSERT(previous & kClosed);
+  [[maybe_unused]] const auto previous = _state.fetch_sub(kCloser);
+  SDB_ASSERT(previous >= kCloser);
   duckdb::ClientContext::Notify();
 }
 

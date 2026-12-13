@@ -13,7 +13,7 @@ CRASH_ON_DROP_FAULT = "crash_on_drop"
 CRASH_ON_PACKET_FAULT = "crash_on_packet"
 CRASH_BEFORE_COMMIT_FAULT = "crash_before_commit"
 CRASH_AFTER_COMMIT_FAULT = "crash_after_commit"
-CRASH_AFTER_SEARCH_REFRESH_FAULT = "Search::CrashAfterCommit"
+CRASH_AFTER_SEARCH_COMMIT_FAULT = "Search::CrashAfterCommit"
 SLOW_SEARCH_TASK_FAULT = "slow_search_task"
 UNABLE_TO_CREATE_FAULT = "unable_to_create"
 
@@ -29,7 +29,7 @@ CRASH_FAULTS = frozenset({
     CRASH_ON_PACKET_FAULT,
     CRASH_BEFORE_COMMIT_FAULT,
     CRASH_AFTER_COMMIT_FAULT,
-    CRASH_AFTER_SEARCH_REFRESH_FAULT,
+    CRASH_AFTER_SEARCH_COMMIT_FAULT,
 })
 
 PROGRESS_GATED_FAULTS = frozenset({
@@ -50,7 +50,7 @@ _SOURCE_LITERAL = re.compile(
     r'(?:SDB_IF_FAILURE|SDB_WAIT_ON_FAILURE|FaultPoints::WaitWhileArmed)'
     r'\s*\(\s*"([^"]+)"'
 )
-_SOURCE_DIRS = ("server", "iresearch", "third_party/duckdb/src", "third_party/duckdb/extension")
+_SOURCE_DIRS = ("server", "iresearch")
 _SOURCE_EXTS = (".cpp", ".cc", ".hpp", ".hh", ".h", ".ipp", ".tpp")
 
 

@@ -1,5 +1,6 @@
 ---
 title: Vector Search
+description: "Run nearest-neighbor search on FLOAT[N] embeddings with an IVF or HNSW index. Query by distance with <-> or <=>, filter with WHERE, and choose a quantization."
 sidebar_position: 7
 split: headings
 ---
@@ -10,6 +11,8 @@ import DocCallout from "@site/src/components/DocCallout";
 The [inverted index](./index.md) also indexes **vector embeddings** for approximate nearest neighbor (ANN) search. This powers semantic search, recommendations and other similarity workloads over `FLOAT` vectors. Two index kinds are available: **IVF** (`ivf (...)`), which partitions the vectors into clusters, and **[HNSW](#hnsw)** (`hnsw (...)`), which links them into a navigable graph.
 
 IVF groups the vectors of each index segment into clusters, sized by the `sdb_ivf_posting_size` setting (1024 vectors by default, read when the index is created), so the number of clusters follows the segment's row count. A query first identifies the clusters closest to the query vector, then computes distances only within those, so a search touches a small fraction of the vectors instead of scanning them all. That is what makes it *approximate* -- it trades a little recall for a large speed-up, and the number of clusters scanned, set by the [`sdb_ivf_search_nprobe`](./maintenance.md#session-settings) session setting, tunes that trade-off. Optional quantization (`quant`) compresses each stored vector to shrink the index further, at some additional recall cost that can be recovered by reranking.
+
+If you are evaluating SereneDB as a [vector search database](https://serenedb.com/use-cases/vector-search-database), start there; this page is the reference for creating and querying the index. To choose between HNSW and IVF and their options, with measured recall, speed and size, see [Tune Vector Search](./vector-tuning.md).
 
 ## Creating a vector index
 
@@ -22,7 +25,7 @@ For `ivf`, the `metric` is required. Everything else is optional: no option size
 | Parameter | Description |
 |---|---|
 | `metric` | Distance metric: `l2` (Euclidean), `cosine`, `ip` (inner product) or `l1` (Manhattan) |
-| `quant` | Vector compression: `sq8` (the default for `l2`, `ip` and `cosine`), `sq4`, `usq8`, `usq4`, `fp16`, `bf16`, `pq`, `rabitq`, `tq`, `bq`, `osq` or `none` (the default for `l1`) -- see [Quantization](#quantization) below. `l1` indexes are always unquantized, and `rabitq` needs `l2` or `ip` |
+| `quant` | Vector compression: `sq8` (the default for `l2`, `ip` and `cosine`), `sq4`, `usq8`, `usq4`, `fp16`, `bf16`, `pq`, `rabitq`, `tq`, `bq`, `osq` or `none` (the default for `l1`) -- see [Quantization](#quantization) below. `l1` indexes are always unquantized, and on an `ivf` index `rabitq` needs `l2` or `ip` |
 | `pq_m` | Number of subquantizers for `quant = 'pq'`. Must evenly divide the vector dimension `N`. Defaults to a value close to a 2-dimensional subvector |
 | `rabitq_bits` | Extra magnitude bits per dimension for `quant = 'rabitq'`, `1` to `9`. Default `1` (sign-only). Also spelled `nb_bits` |
 | `nb_bits` | Bits per dimension for `quant = 'tq'`: a whole number from `1` to `5`, or `1.5`. Default `3`. For `quant = 'bq'`: `1`, `1.5` or `2`, default `1`. For `quant = 'osq'`: `1`, `2`, `4`, `7` or `8`, default `1` |
@@ -43,13 +46,15 @@ SELECT id FROM index_name ORDER BY emb <-> $query_vector LIMIT k;
 
 <SqlLogicTest id="sql/indexes/inverted/vector-search/example_004" />
 
+[`ts_explain`](../../functions/search/scoring.md#ts_explain-vector) shows how a returned row's distance was computed and how the search found it.
+
 The named distance functions [`l2_distance`](../../functions/vector.md), `cosine_distance`, `l1_distance` and `negative_inner_product` are equivalent to the matching operator and can be used explicitly:
 
 <SqlLogicTest id="sql/indexes/inverted/vector-search/example_003" />
 
 <DocCallout type="tip">
 
-Select from the index by name. The same query against the base table returns exact distances from a full scan: its plan shows a `TOP_N` over a sequential scan instead of an `IRESEARCH_SCAN`.
+The same query against the indexed table also uses the vector index and returns approximate neighbors: `EXPLAIN` shows the same `Score` and `Top: k` rows on the table's scan. A query against an indexed [view](./views.md) computes the distance of every row, so select from the view's index by name. With [`sdb_ann_force_exact`](./maintenance.md#session-settings) on, the index and the table return the exact neighbors.
 
 </DocCallout>
 
@@ -79,9 +84,11 @@ The two forms combine: add `ORDER BY emb <-> $query_vector LIMIT k` to a range q
 
 On a quantized index the codes pick the candidates and each candidate is then checked against its exact distance, so every returned row is inside the radius. A row whose code places it farther away than it really is can still be missed, more often with coarser codes. With [`sdb_ann_force_exact`](./maintenance.md#session-settings) on, the radius is answered by scoring every row from its stored vector, so no row inside it is missed.
 
+On an index with `quant = 'none'`, a row whose distance equals the radius exactly may be returned by `<` or left out by `<=`.
+
 ### Distances without a limit
 
-A distance selected without `ORDER BY ... LIMIT` and without a radius, such as `SELECT id, emb <-> $query_vector FROM index_name` or an aggregate over it, is computed exactly from the stored vector of every row the `WHERE` admits. The index is not walked, and `EXPLAIN` shows the scan as `Exact`.
+A distance selected without `ORDER BY ... LIMIT` and without a radius, such as `SELECT id, emb <-> $query_vector FROM index_name` or an aggregate over it, is computed exactly from the stored vector of every row the `WHERE` admits; a row whose vector is `NULL` is returned with a `NULL` distance. The index is not walked, and `EXPLAIN` shows the scan as `Exact`.
 
 ## Quantization {#quantization}
 
@@ -95,12 +102,14 @@ An `l2`, `ip` or `cosine` index stores its codes quantized with `sq8` unless `qu
 | `usq8` / `usq4` | As `sq8` / `sq4`, but one min/max for the whole vector instead of one per dimension | Cheaper to decode |
 | `fp16` / `bf16` | Every component stored as a 16-bit float: IEEE half precision, or bfloat16 (the float exponent with a shorter mantissa) | Half the size of `none` with scores nearly as exact, so they are not re-scored by default; `bf16` keeps the full float range, `fp16` keeps more precision |
 | `pq` | Product quantization -- the vector is split into `pq_m` subvectors, each quantized against its own codebook: 16 centroids (4 bits) per subvector under `ivf`, 256 centroids (one byte) under `hnsw` | Highest compression; recall is sensitive to `pq_m` (must divide `N`) |
-| `rabitq` | RaBitQ binary quantization, 1 bit per dimension plus `rabitq_bits` - 1 extra magnitude bits | Very compact; `rabitq_bits` (1 to 9) trades size for recall. Needs `l2` or `ip` |
+| `rabitq` | RaBitQ binary quantization, 1 bit per dimension plus `rabitq_bits` - 1 extra magnitude bits | Very compact; `rabitq_bits` (1 to 9) trades size for recall. On an `ivf` index it needs `l2` or `ip` |
 | `tq` | Low-bit quantization with `nb_bits` (1 to 5 or 1.5, default 3) bits per dimension | Size and recall grow with `nb_bits` |
 | `bq` | Binary quantization: 1 bit per dimension, set above a cut point fitted to that dimension's values; with `nb_bits = 2`, a second bit splits each dimension into a low, middle and high range; `1.5` shares the second bit between two neighbouring dimensions | Smallest and cheapest to compare. With `query_bits = 1` the search compares bit counts, which is fastest; `4` or `8` estimate the real distance throughout, as a range query always does |
 | `osq` | `nb_bits` (1, 2, 4, 7 or 8, default 1) bits per dimension relative to the centroid, on a quantization interval fitted to each vector, with a few correction terms stored beside the codes; the query is quantized to `query_bits` | Scores estimate the real distance; per-vector intervals pay off most at 1 to 4 bits. Each vector carries 16 extra bytes |
 
 Quantization applies to `l2`, `ip` and `cosine` indexes; `l1` indexes are always unquantized.
+
+`fp16` holds components up to ±65504: a larger component is stored as infinity, and its row is left out of k-nearest answers. A vector with a `NaN` or infinite component, or with components so large that a squared distance overflows a float (beyond about 10^19), can be stored and indexed, but a k-nearest query on an index segment that holds one can return fewer rows than its `LIMIT`, or none.
 
 Quantization makes queries faster as well as the index smaller: a quantized `ivf` index scans its clusters faster, so [`sdb_ivf_search_nprobe`](./maintenance.md#session-settings) can probe more of them at the same latency.
 
@@ -110,7 +119,7 @@ A quantized score is an *estimate*. [`sdb_ann_rescore_width`](./maintenance.md#s
 
 - `-1` (the default) uses a width per quantizer, larger where the error estimate is looser: `2` for `sq8` and 1-bit `rabitq`, `3` for `tq` and multi-bit `rabitq`, `4` for `usq8`, `5` for `sq4`, `6` for `usq4`, and `7` for `osq` at 4 or more bits. `pq` uses `2` on an `ivf` index and `3` on an `hnsw` index, `bq` `1` and `3`, and `osq` at 1 or 2 bits `3` and `2`. `fp16` and `bf16` answer from their codes, which are close to exact already.
 - `0` answers from the codes, which is faster and caps recall at whatever the codes can tell apart.
-- A larger value re-scores more candidates and misses fewer: a neighbour sitting exactly at the `k`-th score is missed with the probability that a normal error exceeds that many standard deviations, about 2% at `2` and 0.1% at `3`. Neighbours further above the `k`-th score are missed less often.
+- A larger value re-scores more candidates and misses fewer: a neighbour sitting exactly at the `k`-th score is missed with the probability that a normal error exceeds that many standard deviations, about 2% at `2` and 0.1% at `3`. Neighbours further above the `k`-th score are missed less often. These rates hold where a code's error estimate is close; for `bq` it is loose, and its default width found 0.84 and 0.77 of the 10 nearest rows on the [test data](./vector-tuning.md#rescoring) of an `hnsw` index, 0.98 at a width of `10`.
 - It does not widen the search: [`sdb_hnsw_ef_search`](./maintenance.md#session-settings) and [`sdb_ivf_search_nprobe`](./maintenance.md#session-settings) decide which candidates there are to re-score.
 
 ## HNSW {#hnsw}
@@ -123,7 +132,7 @@ A quantized score is an *estimate*. [`sdb_ann_rescore_width`](./maintenance.md#s
 |---|---|
 | `metric` | Distance metric: `l2`, `cosine`, `ip` or `l1`. Required |
 | `m` | Neighbours kept per node per layer, `2m` on the bottom layer, at least `2`. Default `32`. Higher = better recall and a larger index |
-| `ef_construction` | Beam width while building. Default `200`, must be `>= m`. Higher = a better graph and a slower build; it does not affect query time |
+| `ef_construction` | Beam width while building. Default `200`, must be `>= m`. Higher = a better graph and a slower build. While `sdb_hnsw_ef_search` is at its default `-1`, a query uses the same beam width, so a higher value also makes queries slower and more accurate |
 | `quant` | `none`, `sq8` (the default), `sq4`, `usq8`, `usq4`, `fp16`, `bf16`, `pq`, `rabitq`, `tq`, `bq` or `osq` -- see [Quantization](#quantization). `metric = 'l1'` accepts `none` only |
 | `pq_m` | Number of subquantizers for `quant = 'pq'`, each coded in one byte. Must evenly divide the vector dimension `N`. Defaults to a value close to a 4-dimensional subvector, 2 bits per dimension |
 | `nb_bits` | Bits per dimension for `quant = 'tq'`, `1` to `5` or `1.5`, default `3`; for `quant = 'bq'`, `1`, `1.5` or `2`, default `1`; for `quant = 'osq'`, `1`, `2`, `4`, `7` or `8`, default `1`; extra magnitude bits for `quant = 'rabitq'`, `1` to `9`, default `1` |
@@ -158,7 +167,7 @@ Every walk is capped at what the scan would have cost and falls back to it, forc
 
 A predicate on an `INCLUDE`d column -- one the index stores but does not index -- is answered from the columnstore, in one of two ways. The predicate is either folded over the whole segment before the walk starts, a vectorised compare per row, or the walk reads the columns of each row it reaches, one positioned read per row at the cost of a few dozen rows of the fold. The walk reads while it is expected to reach few enough rows for that to be the cheaper -- a narrow beam over a large segment -- and folds otherwise. A column compressed with `zstd`, whose read decompresses its block up to the row, is priced at a few hundred rows of the fold. [`sdb_hnsw_column_filter`](./maintenance.md#session-settings) forces either for measurement.
 
-A predicate on an indexed column of a search table (`CREATE TABLE ... WITH (storage = 'search')`), which stores every column, can be answered from either side: from the index, at a cost that grows with the rows the predicate admits, or from the columnstore, reading the columns of each row the walk reaches. Each segment takes the cheaper: the columnstore when the predicate admits a large share of the segment and the beam is narrow, the index otherwise. Predicates the index alone can answer, such as a full-text `@@` match, are always taken from the index. `EXPLAIN` lists the predicates answered either way as the scan's `Index or Column Filter`, and [`sdb_hnsw_column_filter`](./maintenance.md#session-settings) forces either side for measurement.
+A predicate on an indexed column of a table, which stores every column, can be answered from either side: from the index, at a cost that grows with the rows the predicate admits, or from the columnstore, reading the columns of each row the search reaches. Each segment takes the cheaper: the columnstore when the predicate admits a large share of the segment and the search reaches few of its rows -- a narrow beam, or an `ivf` index probing few clusters -- the index otherwise. An exact search ([`sdb_ann_force_exact`](./maintenance.md#session-settings)) reads only the rows the predicate admits while they are a small share of the segment -- smaller the fewer dimensions the vectors have -- and otherwise scores every vector and checks the predicate on the columns, at about the cost of an exact search with no predicate. Predicates the index alone can answer, such as a full-text `@@` match, are always taken from the index, and so are the predicates of a range (radius) search on an `hnsw` index. `EXPLAIN` lists the predicates answered either way as the scan's `Index or Column Filter`, and [`sdb_hnsw_column_filter`](./maintenance.md#session-settings) forces either side of an HNSW walk for measurement.
 
 The predicate need not be a single comparison. An `IN` list or an `OR` on one `INCLUDE`d column, an expression over several of them, and `AND`s and `OR`s that mix them with predicates on indexed fields are all answered inside the walk too:
 
@@ -173,10 +182,11 @@ Here `lang` is `INCLUDE`d and `id` is indexed: the part on indexed fields -- a c
 
 ## Column types
 
-A vector column must be a fixed-size `FLOAT[N]` array -- all rows share dimension `N` (an unsized `FLOAT[]` is rejected). Unlike text and `INCLUDE`d columns, a vector column does not take a storage `compression` codec -- use `quant` instead to control its on-disk size.
+A vector column must be a fixed-size `FLOAT[N]` array -- all rows share dimension `N`. An `hnsw` or `ivf` index on an unsized `FLOAT[]` column fails with `Column 'emb' must be FLOAT[N] to use the 'hnsw' opclass, not FLOAT[]`. An index that lists such a column without `hnsw` or `ivf` is created, but a kNN query on it computes the distance of every row. Unlike text and `INCLUDE`d columns, a vector column does not take a storage `compression` codec -- use `quant` instead to control its on-disk size.
 
 ## See also
 
+- [Tune Vector Search](./vector-tuning.md) -- choose HNSW or IVF, raise recall and shrink the index, with measured numbers
 - [Hybrid Search](./hybrid-search.md) -- combine vector ranking with full-text or structured filters
 - [Inverted Index](./index.md) · [Full-Text Search](./full-text-search.md)
 - [Vector Functions](../../functions/vector.md) -- distance functions and the `<->` operator

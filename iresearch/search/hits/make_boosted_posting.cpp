@@ -20,7 +20,7 @@
 
 #include <span>
 
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/resolve.hpp"
 #include "iresearch/search/hits/family.hpp"
 #include "iresearch/search/hits/posting.hpp"
@@ -33,7 +33,7 @@ Root::ptr Family::MakeBoosted(
   std::span<const irs::detail::PostingClause> must,
   std::span<const QueryBuilder::ptr> must_filters,
   std::span<const irs::detail::PostingClause> should,
-  std::span<const QueryBuilder::ptr> should_filters, const SubReader& segment,
+  std::span<const QueryBuilder::ptr> should_filters, const SegmentView& segment,
   const Context& ctx, ScoreMergeType merge, score_t absorbed) {
   if (merge != ScoreMergeType::Sum || absorbed != 0 || must.size() != 1 ||
       should.size() != 1 || !must_filters.empty() || !should_filters.empty()) {
@@ -52,30 +52,24 @@ Root::ptr Family::MakeBoosted(
   const auto& own = *lead.state.reader;
   const auto& boost_own = *boost.state.reader;
   const auto* const doc = irs::detail::DocOf(own);
-  if (doc == nullptr || irs::detail::DocOf(boost_own) != doc ||
-      !irs::detail::FreqOf(own) || !irs::detail::FreqOf(boost_own)) {
+  if (irs::detail::DocOf(boost_own) != doc || !irs::detail::FreqOf(own) ||
+      !irs::detail::FreqOf(boost_own)) {
     return {};
   }
-  const irs::detail::ScoreArgs args{.scorer = lead.stats.scorer,
-                                    .stats = lead.stats.stats,
-                                    .fetcher = &ctx.fetcher,
-                                    .boost = lead.boost};
-  const irs::detail::ScoreArgs boost_args{.scorer = boost.stats.scorer,
-                                          .stats = boost.stats.stats,
-                                          .fetcher = &ctx.fetcher,
-                                          .boost = boost.boost};
+  const auto args = lead.Args(&ctx.fetcher);
+  const auto boost_args = boost.Args(&ctx.fetcher);
   if (irs::detail::ConstantOf(segment, own, args) ||
       irs::detail::ConstantOf(segment, boost_own, boost_args)) {
     return {};
   }
-  return irs::detail::ResolveInput(*doc, [&]<typename Input> -> Root::ptr {
+  return Resolve(doc, [&]<typename Input> -> Root::ptr {
     auto root =
       memory::make_managed<Posting<Input, BoostTerm<Input>, utils::Empty>>(
         std::piecewise_construct, std::forward_as_tuple(ctx.fetcher),
         std::forward_as_tuple());
-    root->Prepare(meta, *doc, segment, own, args, irs::detail::LayoutOf(own),
+    root->Prepare(meta, doc, segment, own, args, irs::detail::LayoutOf(own),
                   irs::detail::BoundsOf(own));
-    root->Optional().Prepare(boost_meta, *doc, segment, boost_own, boost_args);
+    root->Optional().Prepare(boost_meta, doc, segment, boost_own, boost_args);
     return root;
   });
 }

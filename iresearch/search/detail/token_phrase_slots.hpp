@@ -33,6 +33,7 @@
 #include "iresearch/formats/column/internal/gather_arms.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/index/column_extract.hpp"
+#include "iresearch/index/segment_reader.hpp"
 #include "iresearch/search/detail/resolve.hpp"
 #include "iresearch/search/detail/token_phrase.hpp"
 #include "iresearch/search/probe/posting_scored.hpp"
@@ -51,9 +52,9 @@ class AnchorFreqs {
 template<typename Input>
 class AnchorFreqsOf final : public AnchorFreqs {
  public:
-  AnchorFreqsOf(const PostingMeta& meta, const SubReader& segment,
+  AnchorFreqsOf(const PostingMeta& meta, const SegmentView& segment,
                 const TermReader& field)
-    : _posting{meta, *DocOf(field), segment, field, ScoreArgs{}} {}
+    : _posting{meta, DocOf(field), segment, field, ScoreArgs{}} {}
 
   uint32_t At(doc_id_t doc) final {
     return _posting.Probe(doc) == doc ? _posting.Freq() : 0;
@@ -70,17 +71,18 @@ inline std::unique_ptr<AnchorFreqs> MakeAnchorFreqs(
     return nullptr;
   }
   const auto& field = query.Reader();
-  return ResolveInput(*DocOf(field),
-                      [&]<typename Input> -> std::unique_ptr<AnchorFreqs> {
-                        return std::make_unique<AnchorFreqsOf<Input>>(
-                          *meta, query.Segment(), field);
-                      });
+  return Resolve(DocOf(field),
+                 [&]<typename Input> -> std::unique_ptr<AnchorFreqs> {
+                   return std::make_unique<AnchorFreqsOf<Input>>(
+                     *meta, query.Segment(), field);
+                 });
 }
 
 class PhraseRows {
  public:
   PhraseRows(const TokenPhraseQuery& query, bool count)
-    : _ctx{*query.Segment().GetColReader()},
+    : _col_reader{&query.Segment().Base().Reader()},
+      _ctx{*_col_reader},
       _column{&query.Column()},
       _state{_column->InitScan(_ctx)},
       _out{_column->Type()},
@@ -98,8 +100,12 @@ class PhraseRows {
       return 0;
     }
     auto& out = _out.Reset();
-    column_internal::GatherRows(*_column, _state, DocRows{hits.first(n)}, out,
-                                0);
+    const auto span = hits[n - 1] - hits[0] + 1;
+    if (!column_internal::FetchSparse(_point, *_col_reader, *_column,
+                                      hits.first(n), span, out, 0)) {
+      column_internal::GatherRows(*_column, _state, DocRows{hits.first(n)}, out,
+                                  0);
+    }
     _check.Bind(out, n);
     return n;
   }
@@ -109,14 +115,16 @@ class PhraseRows {
   }
 
  private:
+  const SegmentReader* _col_reader;
   ReadContext _ctx;
   const ColumnReader* _column;
   ColumnReader::ScanState _state;
   ColumnReader::VectorScratch _out;
   PhraseCheck _check;
+  std::unique_ptr<ColumnReader::PointReader> _point;
 };
 
-template<typename Approx, bool Sloppy>
+template<typename Approx, bool Sloppy, bool Lead>
 class TokenPhraseSlots {
  public:
   static constexpr size_t kMaxBatch = 512;
@@ -154,7 +162,7 @@ class TokenPhraseSlots {
 
   bool Match(doc_id_t doc) {
     _verdict = {};
-    if constexpr (requires(Approx& approx) { approx.Next(); }) {
+    if constexpr (Lead) {
       SDB_ASSERT(_pos < _hits.size() && _hits[_pos] == doc);
       if (_pos < _gathered) {
         _verdict = _rows.Check(_pos, AnchorsAt(doc));

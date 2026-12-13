@@ -1,0 +1,71 @@
+mode skip https://github.com/serenedb/serenedb/issues/3076
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test replaying the WAL and buffering outstanding appends in a concurrent loop.
+
+statement ok
+CREATE TABLE tbl (u_2 UNION("string" VARCHAR, "bool" BOOLEAN))
+
+statement ok
+CREATE UNIQUE INDEX idx_1 ON tbl ((u_2.string));
+
+statement ok
+CREATE UNIQUE INDEX idx_2 ON tbl ((u_2.string));
+
+statement ok
+CREATE UNIQUE INDEX idx_3 ON tbl ((u_2.string));
+
+statement ok
+CREATE UNIQUE INDEX idx_4 ON tbl ((u_2.string));
+
+statement ok
+CREATE UNIQUE INDEX idx_5 ON tbl ((u_2.string));
+
+statement ok
+INSERT INTO tbl VALUES ('helloo');
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+concurrentloop threadid 0 10
+
+statement ok
+INSERT INTO tbl VALUES ('hellooo_${threadid}');
+
+endloop
+
+statement ok
+CHECKPOINT;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT * FROM tbl ORDER BY ALL;
+----
+helloo
+hellooo_0
+hellooo_1
+hellooo_2
+hellooo_3
+hellooo_4
+hellooo_5
+hellooo_6
+hellooo_7
+hellooo_8
+hellooo_9

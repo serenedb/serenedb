@@ -1,0 +1,7 @@
+# description: Test LIKE with a NULL pattern
+
+query
+SELECT current_schema() ~~ CAST(NULL AS VARCHAR)
+----
+?column?
+NULL

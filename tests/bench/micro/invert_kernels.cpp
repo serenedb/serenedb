@@ -26,11 +26,11 @@
 #include <cmath>
 #include <cstdio>
 #include <deque>
-#include <duckdb/common/types/vector.hpp>
 #include <iresearch/analysis/numeric_terms.hpp>
 #include <iresearch/analysis/text_tokenizer.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
 #include <iresearch/analysis/tokenizer_config.hpp>
+#include <iresearch/common/types/vector.hpp>
 #include <iresearch/index/inverter/columnar_flush.hpp>
 #include <iresearch/index/inverter/columnar_readers.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
@@ -40,6 +40,7 @@
 #include <string>
 #include <vector>
 
+#include "bound_config.hpp"
 #include "test_resources.hpp"
 #include "token_sink_utils.hpp"
 
@@ -708,7 +709,7 @@ void RunNumericUvfFused(benchmark::State& state,
       inv.Emplace(1, NumericLayout::kNumbers, IndexFeatures::Ranges);
     doc_id_t doc = doc_limits::min();
     for (auto& vec : chunks) {
-      vec.ToUnifiedFormat(kNumChunk, fmt);
+      vec.ToUnifiedFormat(fmt);
       const auto* data = duckdb::UnifiedVectorFormat::GetData<int64_t>(fmt);
       benchmark::DoNotOptimize(field->InvertNumericBlock(
         fmt, kNumChunk, doc, [&](size_t j) { return data[j]; }));
@@ -1363,7 +1364,7 @@ void RunInvertBlockKeyword(benchmark::State& state, const C& corpus,
     auto* field = inv.Emplace(1, StringLayout::kStrings, features);
     doc_id_t doc = doc_limits::min();
     for (auto& vec : chunks) {
-      vec.ToUnifiedFormat(kChunk, fmt);
+      vec.ToUnifiedFormat(fmt);
       benchmark::DoNotOptimize(field->InvertKeywordBlock(fmt, kChunk, doc));
       doc += kChunk;
     }
@@ -1420,7 +1421,7 @@ void RunInvertBlockKeywordWarm(benchmark::State& state, const C& corpus,
     auto* field = inv.Emplace(1, StringLayout::kStrings, features);
     doc_id_t doc = doc_limits::min();
     for (auto& vec : chunks) {
-      vec.ToUnifiedFormat(kChunk, fmt);
+      vec.ToUnifiedFormat(fmt);
       benchmark::DoNotOptimize(field->InvertKeywordBlock(fmt, kChunk, doc));
       doc += kChunk;
     }
@@ -1447,7 +1448,7 @@ void RunUvfKeyword(benchmark::State& state, const C& corpus,
     auto* field = inv.Emplace(1, StringLayout::kStrings, kTermsFeatures);
     doc_id_t doc = doc_limits::min();
     for (auto& vec : chunks) {
-      vec.ToUnifiedFormat(kChunk, fmt);
+      vec.ToUnifiedFormat(fmt);
       benchmark::DoNotOptimize(field->InvertKeywordBlock(fmt, kChunk, doc));
       doc += kChunk;
     }
@@ -1491,7 +1492,7 @@ void BM_UvfKeywordDict(benchmark::State& state) {
     auto* field = inv.Emplace(1, StringLayout::kStrings, kTermsFeatures);
     doc_id_t doc = doc_limits::min();
     for (auto& vec : chunks) {
-      vec.ToUnifiedFormat(kChunk, fmt);
+      vec.ToUnifiedFormat(fmt);
       benchmark::DoNotOptimize(field->InvertKeywordBlock(fmt, kChunk, doc));
       doc += kChunk;
     }
@@ -1547,7 +1548,7 @@ void RunTextDictionary(benchmark::State& state, bool by_entry) {
   const auto& input = GetTextDictionary(static_cast<size_t>(state.range(0)));
   const auto size = static_cast<uint32_t>(input.entries.size());
   auto mem = DefaultMemory();
-  auto analyzer = analysis::TextTokenizer::Make({});
+  auto analyzer = analysis::TextTokenizer::Make({}, tests::MakeCtx());
   duckdb::UnifiedVectorFormat values;
   input.values.ToUnifiedFormat(values);
   duckdb::UnifiedVectorFormat fmt;
@@ -1652,7 +1653,7 @@ void BM_UvfBool(benchmark::State& state) {
     auto docs = inv.Docs(1, DictLayout::Bool);
     doc_id_t doc = doc_limits::min();
     for (auto& vec : chunks) {
-      vec.ToUnifiedFormat(kChunk, fmt);
+      vec.ToUnifiedFormat(fmt);
       docs.PushBools(fmt, kChunk, doc);
       doc += kChunk;
     }
@@ -1671,7 +1672,7 @@ void BM_UvfNull(benchmark::State& state) {
     auto docs = inv.Docs(1, DictLayout::String);
     doc_id_t doc = doc_limits::min();
     for (auto& vec : chunks) {
-      vec.ToUnifiedFormat(kChunk, fmt);
+      vec.ToUnifiedFormat(fmt);
       docs.PushNulls(fmt, kChunk, doc);
       doc += kChunk;
     }
@@ -1789,7 +1790,7 @@ void FillSparseKeyword(FieldInverter& field, uint32_t null_pct) {
   duckdb::UnifiedVectorFormat fmt;
   doc_id_t doc = doc_limits::min();
   for (auto& vec : GetSparseChunks(null_pct)) {
-    vec.ToUnifiedFormat(kChunk, fmt);
+    vec.ToUnifiedFormat(fmt);
     benchmark::DoNotOptimize(field.InvertKeywordBlock(fmt, kChunk, doc));
     doc += kChunk;
   }
@@ -1813,7 +1814,7 @@ void BM_TermsMemorySparse(benchmark::State& state) {
     duckdb::UnifiedVectorFormat fmt;
     doc_id_t doc = doc_limits::min();
     for (auto& vec : chunks) {
-      vec.ToUnifiedFormat(kChunk, fmt);
+      vec.ToUnifiedFormat(fmt);
       benchmark::DoNotOptimize(field->InvertKeywordBlock(fmt, kChunk, doc));
       doc += kChunk;
     }
@@ -1929,17 +1930,17 @@ void BM_PipelineLegacy(benchmark::State& state) {
   const auto features = IndexFeatures::Freq | IndexFeatures::Pos;
 
   analysis::PipelineTokenizer::Options popts;
-  auto add = [&](analysis::TokenizerConfig cfg) {
+  auto add = [&](analysis::TokenizerOptions cfg) {
     popts.children.push_back(
-      std::make_unique<analysis::TokenizerConfig>(std::move(cfg)));
+      std::make_unique<analysis::TokenizerOptions>(std::move(cfg)));
   };
   {
-    analysis::TokenizerConfig c;
+    analysis::TokenizerOptions c;
     c.config = analysis::DelimitedTokenizer::Options{.delimiter = ","};
     add(std::move(c));
   }
   {
-    analysis::TokenizerConfig c;
+    analysis::TokenizerOptions c;
     analysis::NormalizingTokenizer::Options n;
     n.locale = duckdb::text::Locale::FromName("en");
     n.case_convert = Case::Lower;
@@ -1947,15 +1948,18 @@ void BM_PipelineLegacy(benchmark::State& state) {
     add(std::move(c));
   }
   {
-    analysis::TokenizerConfig c;
+    analysis::TokenizerOptions c;
     analysis::StopwordsTokenizer::Options s;
     s.mask = {"the", "and"};
     c.config = std::move(s);
     add(std::move(c));
   }
-  analysis::TokenizerConfig cfg;
+  analysis::TokenizerOptions cfg;
   cfg.config = std::move(popts);
-  auto analyzer = analysis::CreateTokenizer(std::move(cfg), tests::Cache());
+  duckdb::DuckDB db = tests::NewInstance();
+  duckdb::Connection con{db};
+  auto analyzer =
+    tests::MakeBound(cfg, duckdb::LogicalType::VARCHAR, *con.context);
 
   auto mem = DefaultMemory();
   FieldInverter* field = nullptr;
@@ -2090,3 +2094,17 @@ BENCHMARK(BM_DictResolveSweep)
 BENCHMARK(BM_DictFusedLowCard)->Unit(benchmark::kMillisecond);
 
 }  // namespace
+
+static int Main(int argc, char** argv) {
+  sdb::bench::InitEngine();
+  benchmark::Initialize(&argc, argv);
+  if (benchmark::ReportUnrecognizedArguments(argc, argv)) {
+    return 1;
+  }
+  benchmark::RunSpecifiedBenchmarks();
+  benchmark::Shutdown();
+  return 0;
+}
+
+[[maybe_unused]] static const bool kMain =
+  sdb::bench::AddMain(SDB_BENCH_MODULE, &Main);

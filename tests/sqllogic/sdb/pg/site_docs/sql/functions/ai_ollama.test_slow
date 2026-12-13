@@ -321,7 +321,8 @@ decided	skipped
 # DOCS_TEST_BODY
 
 query
-SELECT length(ai_translate('Hello, world!', 'French', secret_name := 'local_chat_${__DATABASE__}')) > 0 AS translated;
+SELECT length(ai_translate('Hello, world!', 'French', temperature := 0,
+                           secret_name := 'local_chat_${__DATABASE__}')) > 0 AS translated;
 ----
 translated
 t
@@ -507,7 +508,7 @@ statement ok
 SET sdb_ai_text_default_secret = 'local_chat_${__DATABASE__}';
 
 query
-SELECT length(ai_translate('Good morning', 'German')) > 0 AS translated;
+SELECT length(ai_translate('Good morning', 'German', temperature := 0)) > 0 AS translated;
 ----
 translated
 t

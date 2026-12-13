@@ -18,8 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/trigger_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/trigger_catalog_entry.hpp>
 #include <ranges>
 
 #include "pg/catalog/tables/tables.h"
@@ -125,9 +125,7 @@ class PgTrigger final : public SystemTableScan<kPgTriggerSql> {
     }));
 
   void Row(const duckdb::TriggerCatalogEntry& trigger) {
-    Emit<kTrigger>(
-      {SiblingTable(Transaction(), trigger, trigger.base_table->Table()),
-       trigger});
+    Emit<kTrigger>({TriggerTable(Transaction(), trigger), trigger});
   }
 
   void Row(const duckdb::TableCatalogEntry& table) {

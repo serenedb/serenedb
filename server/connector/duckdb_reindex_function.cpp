@@ -25,55 +25,54 @@
 #include <absl/status/statusor.h>
 #include <absl/strings/str_cat.h>
 
-#include <duckdb/catalog/catalog.hpp>
-#include <duckdb/catalog/catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/duck_index_entry.hpp>
-#include <duckdb/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/view_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry_retriever.hpp>
-#include <duckdb/catalog/catalog_search_path.hpp>
-#include <duckdb/catalog/catalog_transaction.hpp>
-#include <duckdb/catalog/permissions.hpp>
-#include <duckdb/common/error_data.hpp>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/common/multi_file/multi_file_reader.hpp>
-#include <duckdb/common/multi_file/multi_file_states.hpp>
-#include <duckdb/common/string_util.hpp>
-#include <duckdb/common/types/data_chunk.hpp>
-#include <duckdb/function/function_binder.hpp>
-#include <duckdb/function/pragma_function.hpp>
-#include <duckdb/main/attached_database.hpp>
-#include <duckdb/main/client_data.hpp>
-#include <duckdb/main/connection.hpp>
-#include <duckdb/main/database.hpp>
-#include <duckdb/main/database_manager.hpp>
-#include <duckdb/main/extension/extension_loader.hpp>
-#include <duckdb/parser/expression/columnref_expression.hpp>
-#include <duckdb/parser/expression/comparison_expression.hpp>
-#include <duckdb/parser/expression/conjunction_expression.hpp>
-#include <duckdb/parser/expression/constant_expression.hpp>
-#include <duckdb/parser/expression/function_expression.hpp>
-#include <duckdb/parser/expression/operator_expression.hpp>
-#include <duckdb/parser/expression/star_expression.hpp>
-#include <duckdb/parser/expression/subquery_expression.hpp>
-#include <duckdb/parser/parsed_data/create_index_info.hpp>
-#include <duckdb/parser/parsed_data/create_view_info.hpp>
-#include <duckdb/parser/parser.hpp>
-#include <duckdb/parser/query_node/select_node.hpp>
-#include <duckdb/parser/statement/create_statement.hpp>
-#include <duckdb/parser/statement/select_statement.hpp>
-#include <duckdb/parser/tableref/basetableref.hpp>
-#include <duckdb/parser/tableref/column_data_ref.hpp>
-#include <duckdb/planner/binder.hpp>
-#include <duckdb/planner/expression/bound_comparison_expression.hpp>
-#include <duckdb/planner/expression/bound_constant_expression.hpp>
-#include <duckdb/planner/expression/bound_function_expression.hpp>
-#include <duckdb/planner/expression/bound_operator_expression.hpp>
-#include <duckdb/planner/expression/bound_reference_expression.hpp>
-#include <duckdb/planner/filter/expression_filter.hpp>
-#include <duckdb/planner/operator/logical_get.hpp>
-#include <duckdb/planner/operator/logical_projection.hpp>
 #include <functional>
+#include <iresearch/catalog/catalog.hpp>
+#include <iresearch/catalog/catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/view_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry_retriever.hpp>
+#include <iresearch/catalog/catalog_search_path.hpp>
+#include <iresearch/catalog/catalog_transaction.hpp>
+#include <iresearch/catalog/permissions.hpp>
+#include <iresearch/common/error_data.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/multi_file/multi_file_reader.hpp>
+#include <iresearch/common/multi_file/multi_file_states.hpp>
+#include <iresearch/common/string_util.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/function/function_binder.hpp>
+#include <iresearch/function/pragma_function.hpp>
+#include <iresearch/main/attached_database.hpp>
+#include <iresearch/main/client_data.hpp>
+#include <iresearch/main/connection.hpp>
+#include <iresearch/main/database.hpp>
+#include <iresearch/main/database_manager.hpp>
+#include <iresearch/main/extension/extension_loader.hpp>
+#include <iresearch/parser/expression/columnref_expression.hpp>
+#include <iresearch/parser/expression/comparison_expression.hpp>
+#include <iresearch/parser/expression/conjunction_expression.hpp>
+#include <iresearch/parser/expression/constant_expression.hpp>
+#include <iresearch/parser/expression/function_expression.hpp>
+#include <iresearch/parser/expression/operator_expression.hpp>
+#include <iresearch/parser/expression/star_expression.hpp>
+#include <iresearch/parser/expression/subquery_expression.hpp>
+#include <iresearch/parser/parsed_data/create_index_info.hpp>
+#include <iresearch/parser/parsed_data/create_view_info.hpp>
+#include <iresearch/parser/parser.hpp>
+#include <iresearch/parser/query_node/select_node.hpp>
+#include <iresearch/parser/statement/create_statement.hpp>
+#include <iresearch/parser/statement/select_statement.hpp>
+#include <iresearch/parser/tableref/basetableref.hpp>
+#include <iresearch/parser/tableref/column_data_ref.hpp>
+#include <iresearch/planner/binder.hpp>
+#include <iresearch/planner/expression/bound_comparison_expression.hpp>
+#include <iresearch/planner/expression/bound_constant_expression.hpp>
+#include <iresearch/planner/expression/bound_function_expression.hpp>
+#include <iresearch/planner/expression/bound_operator_expression.hpp>
+#include <iresearch/planner/expression/bound_reference_expression.hpp>
+#include <iresearch/planner/filter/expression_filter.hpp>
+#include <iresearch/planner/operator/logical_get.hpp>
+#include <iresearch/planner/operator/logical_projection.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
@@ -82,24 +81,21 @@
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 
-#include "auth/role_closure.h"
 #include "catalog/catalog.h"
 #include "catalog/cluster.h"
 #include "catalog/entry/inverted_index.h"
 #include "catalog/entry/role.h"
-#include "catalog/rest/catalog_entry/schema/iceberg_schema_entry.hpp"
-#include "catalog/rest/catalog_entry/table/iceberg_table.hpp"
-#include "catalog/rest/iceberg_catalog.hpp"
-#include "connector/duckdb_client_state.h"
 #include "connector/duckdb_physical_create_index.h"
 #include "connector/file_manifest.h"
-#include "connector/inverted_store_index.h"
 #include "connector/reindex_removes.h"
 #include "connector/view_fast_path.h"
-#include "core/deletes/iceberg_equality_delete.hpp"
+#include "iresearch/iceberg/catalog/rest/catalog_entry/schema/iceberg_schema_entry.hpp"
+#include "iresearch/iceberg/catalog/rest/catalog_entry/table/iceberg_table.hpp"
+#include "iresearch/iceberg/catalog/rest/iceberg_catalog.hpp"
+#include "iresearch/iceberg/core/deletes/iceberg_equality_delete.hpp"
+#include "iresearch/iceberg/planning/iceberg_multi_file_list.hpp"
 #include "pg/connection_context.h"
 #include "pg/progress_registry.h"
-#include "planning/iceberg_multi_file_list.hpp"
 #include "search/store.h"
 #include "search/task.h"
 
@@ -147,8 +143,10 @@ struct ReindexTarget {
   // which owns both.
   duckdb::optional_ptr<const catalog::InvertedIndexEntry> index;
   duckdb::unique_ptr<duckdb::CreateViewInfo> view_info;
+  bool view_as_owner = false;
   std::string relation_name;
   duckdb::idx_t relation_id = 0;
+  duckdb::idx_t relation_owner = 0;
 };
 
 duckdb::QualifiedName QualifiedIn(const ReindexTarget& target,
@@ -159,13 +157,12 @@ duckdb::QualifiedName QualifiedIn(const ReindexTarget& target,
 
 // Resolution plus every REINDEX precondition error.
 ReindexTarget ResolveTarget(duckdb::ClientContext& context,
-                            ConnectionContext& conn_ctx,
                             const std::string& name,
                             duckdb::vector<duckdb::Identifier> schema_path,
                             const std::string& catalog_p) {
   if (name.empty()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
-                    ERR_MSG("serenedb_reindex requires an index name"));
+                    ERR_MSG("sdb_reindex requires an index name"));
   }
   ReindexTarget target;
   target.name = name;
@@ -182,8 +179,8 @@ ReindexTarget ResolveTarget(duckdb::ClientContext& context,
   }
   target.database_id = database->GetOid();
   target.schema_path = std::move(schema_path);
-  auto index_entry = duckdb::Catalog::GetEntry(
-    context,
+  auto index_entry = duckdb::CatalogEntryRetriever{context}.GetEntry(
+    duckdb::AclMode::NoRights,
     duckdb::EntryLookupInfo{duckdb::CatalogType::INDEX_ENTRY,
                             QualifiedIn(target, duckdb::Identifier{name})},
     duckdb::OnEntryNotFound::RETURN_NULL);
@@ -206,17 +203,17 @@ ReindexTarget ResolveTarget(duckdb::ClientContext& context,
   auto& view = relation->Cast<duckdb::ViewCatalogEntry>();
   // PG semantics: REINDEX needs MAINTAIN (same as VACUUM). Enforced here --
   // the passes run on internal connections and reach no other gate.
-  if (!auth::ClosureFor(&context, conn_ctx.GetRoleId())
-         ->Can(duckdb::CatalogType::TABLE_ENTRY, view.permissions,
-               duckdb::AclMode::Maintain)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
-                    ERR_MSG("permission denied for index \"", name, "\""));
-  }
+  const duckdb::StatementNaming index_naming{.noun = "index",
+                                             .name = {&target.index->name, 1}};
+  duckdb::Check<duckdb::AclMode::Maintain>(context, duckdb::Role(context), view)
+    .Require(index_naming);
   target.relation_name = view.name.GetIdentifierName();
   target.relation_id = view.oid;
+  target.relation_owner = view.permissions.owner;
   target.view_info =
     duckdb::unique_ptr_cast<duckdb::CreateInfo, duckdb::CreateViewInfo>(
       view.GetInfo());
+  target.view_as_owner = view.BindsAsOwner();
   return target;
 }
 
@@ -236,26 +233,12 @@ class PassConnection {
     _system.conn->context->config.user_settings = context.config.user_settings;
   }
 
-  // The pass statement carries the index's persisted DEFINITION (positions
-  // resolved against the view's CURRENT names, persisted predicate), so it
-  // survives renames and ALTER INDEX SET. Throws on failure.
   void RunPass(const ReindexTarget& target,
                duckdb::unique_ptr<SereneDBCreateIndexInfo> info) {
     info->index_type = "inverted";
-    const auto& view_info = *target.view_info;
-    for (const auto col : target.index->column_ids) {
-      if (col >= view_info.names.size()) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
-          ERR_MSG("REINDEX of \"", target.name,
-                  "\": the view no longer has the column at position ", col,
-                  " the index references; drop and recreate the "
-                  "index"));
-      }
-      auto column =
-        duckdb::make_uniq<duckdb::ColumnRefExpression>(view_info.names[col]);
-      info->expressions.emplace_back(column->Copy());
-      info->parsed_expressions.emplace_back(std::move(column));
+    for (const auto& key : target.index->parsed_expressions) {
+      info->expressions.emplace_back(key->Copy());
+      info->parsed_expressions.emplace_back(key->Copy());
     }
     if (const auto predicate = target.index->where_clause.get()) {
       info->where_clause = predicate->Copy();
@@ -276,6 +259,27 @@ class PassConnection {
   duckdb::unique_ptr<duckdb::QueryResult> Query(
     duckdb::unique_ptr<duckdb::SQLStatement> statement) {
     return _system.conn->Query(std::move(statement));
+  }
+
+  void Commit(const ReindexTarget& target, std::vector<uint64_t> files,
+              std::vector<IcebergObserve::DeleteMask> masks,
+              std::vector<std::pair<uint64_t, int64_t>> rows,
+              std::shared_ptr<const search::FileManifest> manifest) {
+    auto& context = *_system.conn->context;
+    context.RunFunctionInTransaction([&] {
+      auto& writes =
+        catalog::SessionOf(context, target.index->catalog).SearchTxn();
+      const auto& store = target.index->Storage();
+      writes.RegisterIndex(store, *target.index);
+      auto removed =
+        ResolveRemoves(writes.PinnedVersion(context, *store), std::move(files),
+                       std::move(masks), std::move(rows));
+      if (!removed.Empty()) {
+        SDB_PARK_ONCE_ON_FAILURE("reindex_delta_removes_resolved");
+        writes.AddRemoval(context, store, std::move(removed));
+      }
+      writes.SetManifest(store, std::move(manifest));
+    });
   }
 
  private:
@@ -562,11 +566,11 @@ duckdb::unique_ptr<duckdb::ParsedExpression> BuildEqWhere(
       const auto row_idx = chunk.size();
       for (size_t c = 0; c < head.size(); ++c) {
         const auto& value = (*in_rows[begin])[c].value;
-        chunk.SetValue(
-          c, row_idx,
-          value.type() == types[c] ? value : value.DefaultCastAs(types[c]));
+        chunk.data[c].SetValue(row_idx, value.type() == types[c]
+                                          ? value
+                                          : value.DefaultCastAs(types[c]));
       }
-      chunk.SetCardinality(row_idx + 1);
+      chunk.SetCardinalityUnsafe(row_idx + 1);
       if (chunk.size() == STANDARD_VECTOR_SIZE) {
         collection->Append(chunk);
         chunk.Reset();
@@ -716,8 +720,7 @@ std::shared_ptr<search::FileManifest> BuildNextManifest(
 template<typename Observe>
 void RunDelta(duckdb::ClientContext& context, ConnectionContext& conn_ctx,
               const ReindexTarget& target, const Source& src, FileDiff& files,
-              Observe& observe, const search::FileManifest& manifest,
-              search::Store& storage) {
+              Observe& observe, const search::FileManifest& manifest) {
   constexpr bool kIceberg = std::is_same_v<Observe, IcebergObserve>;
   std::vector<std::pair<uint64_t, int64_t>> eq_rows;
   if constexpr (kIceberg) {
@@ -735,30 +738,12 @@ void RunDelta(duckdb::ClientContext& context, ConnectionContext& conn_ctx,
     masks = std::move(observe.del_masks);
   }
 
-  // The removes commit first as their own transaction, so the pass's docs land
-  // above them. A crash between the two loses the removed rows until the next
-  // tick: the manifest version only moves at the end, so the tick re-runs the
-  // delta.
-  if (auto removal =
-        ResolveRemoves(storage.Snapshot()->reader, std::move(files.del_files),
-                       std::move(masks), std::move(eq_rows));
-      !removal->groups.empty()) {
-    SDB_PARK_ONCE_ON_FAILURE("reindex_delta_removes_resolved");
-    storage.CommitRemoval(std::move(removal));
-  }
-
+  PassConnection pass_conn{context, conn_ctx, target};
   if (files.scan.empty()) {
     // Removes-only tick: no pass, publish directly -- REINDEX returning
     // means the deletions are visible.
-    storage.SetFileManifest(std::move(manifest_next));
-    auto code = search::RefreshResult::Undefined;
-    if (auto refreshed = storage.RefreshUnsafe(/*wait=*/true, nullptr, code);
-        !refreshed.res.ok()) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INTERNAL_ERROR),
-        ERR_MSG("REINDEX delta of \"", target.name,
-                "\": publish failed: ", refreshed.res.ToString()));
-    }
+    pass_conn.Commit(target, std::move(files.del_files), std::move(masks),
+                     std::move(eq_rows), std::move(manifest_next));
     return;
   }
 
@@ -766,9 +751,11 @@ void RunDelta(duckdb::ClientContext& context, ConnectionContext& conn_ctx,
   // REAL view (the bind hook narrows the leaf's file list, so the reader
   // still applies every delete flavor). The pass commits like an ordinary
   // CREATE INDEX; Finalize publishes manifest_next.
-  PassConnection pass_conn{context, conn_ctx, target};
   auto info = duckdb::make_uniq<SereneDBCreateIndexInfo>();
   info->source_index = target.index->name;
+  info->removed_files = std::move(files.del_files);
+  info->removed_masks = std::move(masks);
+  info->removed_rows = std::move(eq_rows);
   info->delta_file_base = file_base;
   info->delta_files.reserve(files.scan.size());
   for (const auto& file : files.scan) {
@@ -797,7 +784,7 @@ ReindexOutcome RunRefresh(duckdb::ClientContext& context,
                           ConnectionContext& conn_ctx,
                           const ReindexTarget& target, const Source& src,
                           const search::FileManifest& manifest,
-                          search::Store& storage, Observe& observe) {
+                          Observe& observe) {
   constexpr bool kIceberg = std::is_same_v<Observe, IcebergObserve>;
   auto files = DiffListing(src, manifest, observe);
 
@@ -805,10 +792,11 @@ ReindexOutcome RunRefresh(duckdb::ClientContext& context,
     if constexpr (kIceberg) {
       if (files.version != manifest.version) {
         // Identical files under a moved pin: restamp so reads never pin an
-        // expiring snapshot. Durability rides the next refresh.
+        // expiring snapshot.
         auto restamped = std::make_shared<search::FileManifest>(manifest);
         restamped->version = files.version;
-        storage.SetFileManifest(std::move(restamped));
+        PassConnection{context, conn_ctx, target}.Commit(target, {}, {}, {},
+                                                         std::move(restamped));
       }
     }
     return {ReindexAction::UpToDate, files.added, files.changed, files.removed};
@@ -818,7 +806,7 @@ ReindexOutcome RunRefresh(duckdb::ClientContext& context,
   // takes the rebuild road).
   if (src.fast_path.supports_delta &&
       target.index->Config()->pk == catalog::PkColumnKind::Has) {
-    RunDelta(context, conn_ctx, target, src, files, observe, manifest, storage);
+    RunDelta(context, conn_ctx, target, src, files, observe, manifest);
     return {ReindexAction::Delta, files.added, files.changed, files.removed,
             static_cast<int64_t>(files.scan.size()) - files.added};
   }
@@ -835,7 +823,8 @@ std::optional<Source> ResolveSource(duckdb::ClientContext& context,
   auto fp = ResolveViewFastPath(
     context,
     duckdb::Catalog::GetCatalog(context, duckdb::Identifier{target.database}),
-    *target.view_info, catalog::ParseKeyColumns(target.index->options));
+    *target.view_info, target.view_as_owner,
+    catalog::ParseKeyColumns(target.index->options));
   if (!fp) {
     return std::nullopt;
   }
@@ -845,8 +834,6 @@ std::optional<Source> ResolveSource(duckdb::ClientContext& context,
     case PkSpec::FileOffset:
     case PkSpec::FileIndexPlusOffset:
       break;
-    case PkSpec::DuckDBRowId:
-    case PkSpec::FileIndexPlusDuckDBRowId:
     case PkSpec::ExternalPostgresCtid:
     case PkSpec::ExternalColumnKey:
       return std::nullopt;
@@ -898,7 +885,8 @@ ReindexOutcome RunClaimed(duckdb::ClientContext& context,
                           const ReindexTarget& target,
                           const std::shared_ptr<search::Store>& storage) {
   SDB_WAIT_ON_FAILURE("pause_reindex_claimed");
-  const auto manifest = storage->GetFileManifest();
+  const auto state = storage->State();
+  const auto& manifest = state->manifest;
   std::optional<Source> src;
   if (manifest) {
     src = ResolveSource(context, target);
@@ -908,8 +896,7 @@ ReindexOutcome RunClaimed(duckdb::ClientContext& context,
     RunFullRebuild(context, conn_ctx, target);
     return {};
   }
-  if (manifest->version && manifest->entries.empty() &&
-      storage->Snapshot()->reader.live_docs_count() > 0) {
+  if (manifest->version && manifest->entries.empty() && state->LiveDocs() > 0) {
     RunFullRebuild(context, conn_ctx, target);
     return {};
   }
@@ -932,12 +919,10 @@ ReindexOutcome RunClaimed(duckdb::ClientContext& context,
     IcebergObserve observe{*src->iceberg_list,
                            src->bind->Cast<duckdb::MultiFileBindData>(),
                            manifest->version};
-    return RunRefresh(context, conn_ctx, target, *src, *manifest, *storage,
-                      observe);
+    return RunRefresh(context, conn_ctx, target, *src, *manifest, observe);
   }
   StatObserve observe{context};
-  return RunRefresh(context, conn_ctx, target, *src, *manifest, *storage,
-                    observe);
+  return RunRefresh(context, conn_ctx, target, *src, *manifest, observe);
 }
 
 class ReindexSession {
@@ -953,7 +938,7 @@ class ReindexSession {
               {.forward_to = &caller}} {}
 
   duckdb::ClientContext& Context() { return *_system.conn->context; }
-  ConnectionContext& Conn() { return *_system.ctx; }
+  ConnectionContext& Conn() { return ConnectionContext::Get(Context()); }
   void Begin() { _system.conn->BeginTransaction(); }
 
  private:
@@ -964,41 +949,33 @@ ReindexOutcome RunManualReindex(duckdb::ClientContext& context,
                                 const std::string& name,
                                 duckdb::vector<duckdb::Identifier> schema_path,
                                 const std::string& catalog_p) {
-  auto& conn_ctx = GetSereneDBContext(context);
+  auto& conn_ctx = ConnectionContext::Get(context);
   const auto target =
-    ResolveTarget(context, conn_ctx, name, std::move(schema_path), catalog_p);
+    ResolveTarget(context, name, std::move(schema_path), catalog_p);
   const auto storage = target.index->Storage();
   if (!storage) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
                     ERR_MSG("index \"", name, "\" does not exist"));
   }
   catalog::ThrowIfReadOnly(target.index->catalog, "REINDEX");
-  pg::ProgressMetrics* progress = nullptr;
-  if (auto client_state = context.registered_state->Get<SereneDBClientState>(
-        kSereneDBClientStateKey);
-      client_state && client_state->progress_source) {
-    progress = &client_state->Progress();
-    progress->SetCommand(pg::ProgressCommand::Reindex);
-    progress->SetPhase(pg::progress_phase::Reindex::WaitingForReindex);
-    pg::ProgressMetrics::Set(progress->relid,
-                             static_cast<int64_t>(target.relation_id));
-    pg::ProgressMetrics::Set(progress->current_relid,
-                             static_cast<int64_t>(target.index->oid));
-  }
+  auto& progress = conn_ctx.Progress();
+  progress.SetCommand(pg::ProgressCommand::Reindex);
+  progress.SetPhase(pg::progress_phase::Reindex::WaitingForReindex);
+  pg::ProgressMetrics::Set(progress.relid,
+                           static_cast<int64_t>(target.relation_id));
+  pg::ProgressMetrics::Set(progress.current_relid,
+                           static_cast<int64_t>(target.index->oid));
   const auto claim = storage->ClaimReindex(context);
-  if (progress) {
-    progress->SetPhase(pg::progress_phase::Reindex::Refreshing);
-  }
+  progress.SetPhase(pg::progress_phase::Reindex::Refreshing);
   for (uint64_t attempt = 1;; ++attempt) {
     context.InterruptCheck();
-    ReindexSession session{conn_ctx.user(),          conn_ctx.GetRoleId(),
+    ReindexSession session{conn_ctx.user(),          target.relation_owner,
                            target.database,          target.database_id,
                            conn_ctx.GetBackendPid(), conn_ctx};
     session.Context().config.user_settings = context.config.user_settings;
     session.Begin();
-    const auto current =
-      ResolveTarget(session.Context(), session.Conn(), target.name,
-                    target.schema_path, target.database);
+    const auto current = ResolveTarget(session.Context(), target.name,
+                                       target.schema_path, target.database);
     if (current.index->Storage() != storage) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
                       ERR_MSG("index \"", name, "\" does not exist"));
@@ -1078,12 +1055,12 @@ void ReindexExecute(duckdb::ClientContext& context,
   }
   const auto outcome =
     RunManualReindex(context, bind.name, std::move(schema_path), bind.catalog);
-  output.SetValue(0, 0, duckdb::Value(ActionName(outcome.action)));
-  output.SetValue(1, 0, duckdb::Value::BIGINT(outcome.files_added));
-  output.SetValue(2, 0, duckdb::Value::BIGINT(outcome.files_changed));
-  output.SetValue(3, 0, duckdb::Value::BIGINT(outcome.files_removed));
-  output.SetValue(4, 0, duckdb::Value::BIGINT(outcome.files_rescanned));
-  output.SetCardinality(1);
+  output.data[0].SetValue(0, duckdb::Value(ActionName(outcome.action)));
+  output.data[1].SetValue(0, duckdb::Value::BIGINT(outcome.files_added));
+  output.data[2].SetValue(0, duckdb::Value::BIGINT(outcome.files_changed));
+  output.data[3].SetValue(0, duckdb::Value::BIGINT(outcome.files_removed));
+  output.data[4].SetValue(0, duckdb::Value::BIGINT(outcome.files_rescanned));
+  output.SetCardinalityUnsafe(1);
   gstate.done = true;
 }
 
@@ -1119,9 +1096,9 @@ void ReindexByIdPragma(duckdb::ClientContext& context,
   }
   auto& catalog = *database;
   const auto trx = catalog.GetCatalogTransaction(context);
-  auto index = catalog.FindIn<duckdb::DuckIndexEntry>(
-    &context, static_cast<duckdb::idx_t>(index_id));
-  if (!index || index->index_type != "inverted") {
+  auto index = catalog.FindIn<duckdb::IndexCatalogEntry>(
+    trx, static_cast<duckdb::idx_t>(index_id));
+  if (!index || !catalog::IsInvertedIndex(*index)) {
     return;
   }
   const auto relation = index->GetRelation(trx);
@@ -1136,7 +1113,7 @@ void ReindexByIdPragma(duckdb::ClientContext& context,
   if (!claim) {
     return;
   }
-  auto& conn_ctx = GetSereneDBContext(context);
+  auto& conn_ctx = ConnectionContext::Get(context);
   const auto& index_name = index->name.GetIdentifierName();
   const auto& database_name = catalog.GetName().GetIdentifierName();
   try {
@@ -1145,8 +1122,8 @@ void ReindexByIdPragma(duckdb::ClientContext& context,
       conn_ctx.GetDatabaseId(), conn_ctx.GetBackendPid(), conn_ctx};
     session.Begin();
     const auto target =
-      ResolveTarget(session.Context(), session.Conn(), index_name,
-                    index->ParentSchemaPath(trx), database_name);
+      ResolveTarget(session.Context(), index_name, index->ParentSchemaPath(trx),
+                    database_name);
     if (target.index->Storage() != storage) {
       return;
     }
@@ -1230,12 +1207,12 @@ void RegisterReindexFunction(duckdb::DatabaseInstance& db) {
 
   duckdb::FunctionSignature signature;
   signature.AddArgs("args", duckdb::LogicalType::VARCHAR);
-  duckdb::TableFunction func("serenedb_reindex", std::move(signature),
+  duckdb::TableFunction func("sdb_reindex", std::move(signature),
                              ReindexExecute, ReindexBind, ReindexInitGlobal);
   loader.RegisterFunction(func);
 
   auto pragma = duckdb::PragmaFunction::PragmaCall(
-    "serenedb_reindex", ReindexPragma, {duckdb::LogicalType::VARCHAR},
+    "sdb_reindex", ReindexPragma, {duckdb::LogicalType::VARCHAR},
     duckdb::LogicalType::VARCHAR);
   loader.RegisterFunction(pragma);
 

@@ -1,5 +1,6 @@
 ---
 title: SQL to / from JSON
+description: "Use json_serialize_sql to get a SELECT statement as JSON, json_deserialize_sql to turn it back into SQL, and json_execute_serialized_sql to run it."
 sidebar_position: 9
 split: page
 ---

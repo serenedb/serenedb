@@ -1,0 +1,58 @@
+mode skip https://github.com/serenedb/serenedb/issues/3058
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Read existing postgres arrays
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+CALL postgres_attach('host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}');
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+
+statement ok
+USE s;
+
+loop i 0 2
+
+query rowsort
+select * exclude (float_col, double_col) from pg_numarraytypes;
+----
+NULL	NULL	NULL	NULL	NULL	NULL
+{t,f,NULL}	{-42,42,NULL}	{-4200,4200,NULL}	{-420000,420000,NULL}	{-4.2,4.2}	{-4.2,4.2}
+
+# because of numeric accuracy reasons we verify the floats separately
+query rowsort
+SELECT UNNEST(float_col), ROUND(UNNEST(double_col), 1) FROM pg_numarraytypes
+----
+-4.2	-4.2
+4.2	4.2
+
+query rowsort
+select * from pg_bytearraytypes;
+----
+NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+{a,Z,NULL}	{a,Z,NULL}	{aaaa,ZZZZ,NULL}	{aaaa,ZZZZ,NULL}	{aaaa,ZZZZ,NULL}	{x00,xff,NULL}	{"{\\"a\\":42}",NULL}	{a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11,NULL}
+
+query rowsort
+select * from pg_datearraytypes;
+----
+NULL	NULL	NULL	NULL	NULL
+{2019-11-26,2021-03-01,NULL}	{14:42:43,12:45:01,NULL}	{14:42:43+05:45,12:45:01+05:45,NULL}	{"2019-11-26 12:45:01","2021-03-01 12:45:01",NULL}	{"2019-11-26 07:00:01+00","2021-03-01 07:00:01+00",NULL}
+
+statement ok
+USE ${__DATABASE__}
+
+endloop

@@ -20,16 +20,17 @@
 
 #pragma once
 
-#include <duckdb/common/identifier.hpp>
-#include <duckdb/common/shared_ptr.hpp>
-#include <duckdb/common/types.hpp>
-#include <duckdb/main/attached_database.hpp>
-#include <duckdb/storage/storage_extension.hpp>
-#include <filesystem>
+#include <iresearch/common/identifier.hpp>
+#include <iresearch/common/shared_ptr.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/main/attached_database.hpp>
+#include <iresearch/main/config.hpp>
+#include <iresearch/storage/storage_extension.hpp>
+#include <iresearch/transaction/transaction_manager.hpp>
 #include <string>
 #include <string_view>
-#include <utility>
-#include <vector>
+
+#include "catalog/database_directory.h"
 
 namespace duckdb {
 
@@ -42,38 +43,46 @@ struct DBConfig;
 }  // namespace duckdb
 namespace sdb::catalog {
 
-struct DataDirectory final : duckdb::StorageExtensionInfo {
-  explicit DataDirectory(std::string directory);
+struct ServerDirectory {
+  static std::string DefaultWal(std::string_view directory);
+  static std::string DefaultTemp(std::string_view directory);
 
-  std::filesystem::path EngineDir() const;
-  std::string CatalogLogFile() const;
-  std::filesystem::path DatabaseDir(duckdb::idx_t oid) const;
-  std::filesystem::path StorageDir(duckdb::idx_t database,
-                                   duckdb::idx_t oid) const;
-  std::string DatabaseFile(duckdb::idx_t oid) const;
+  bool InMemory() const noexcept { return directory.empty(); }
+  bool Remote() const;
+  std::string SnapshotPath() const;
+  std::string StoreDir() const;
+  std::string BackupsDir() const;
+  std::string_view KindOf(const std::string& path) const;
 
   std::string directory;
+  std::string wal;
+  std::string temp;
 };
 
-void RequestSereneDBStorageVersion(duckdb::AttachOptions& options);
+struct CatalogStart {
+  bool default_database = true;
+  bool require_existing = false;
+  std::string abandon_wal;
+  LockedOwner* wal_owner = nullptr;
+  LockedOwner* temp_owner = nullptr;
+};
 
 void Attach(duckdb::ClientContext& context, duckdb::AttachInfo& info,
             std::string_view type, duckdb::AccessMode access_mode,
             duckdb::AttachVisibility visibility,
-            bool defer_storage_load = false);
+            duckdb::optional_idx foreign_server);
 
-duckdb::Catalog& AttachDatabaseCatalog(duckdb::ClientContext& context,
-                                       const duckdb::Identifier& name,
-                                       duckdb::idx_t oid);
+duckdb::unique_ptr<duckdb::TransactionManager> CreateTransactionManager(
+  duckdb::optional_ptr<duckdb::StorageExtensionInfo> info,
+  duckdb::AttachedDatabase& db, duckdb::Catalog& catalog);
 
-const DataDirectory& ClusterLayout(duckdb::AttachedDatabase& cluster);
+duckdb::InternalCatalog CreateInternalCatalog(duckdb::AttachedDatabase& db,
+                                              const ServerDirectory& layout);
 
-std::vector<std::pair<duckdb::idx_t, std::filesystem::path>> OidDirectories(
-  const std::filesystem::path& directory);
+void InitCatalog(const CatalogStart& start);
 
-void RegisterClusterStorage(duckdb::DBConfig& config,
-                            duckdb::shared_ptr<DataDirectory> layout);
+void CloseLog();
 
-void InitCatalog(std::string_view directory);
+void ReleaseServerOwner(const ServerDirectory& layout);
 
 }  // namespace sdb::catalog

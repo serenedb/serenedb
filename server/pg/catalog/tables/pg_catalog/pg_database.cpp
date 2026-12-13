@@ -18,7 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/entry/database.h"
+#include <iresearch/catalog/catalog_entry/database_entry.hpp>
+
 #include "pg/catalog/engine/system_table.h"
 #include "pg/catalog/tables/tables.h"
 
@@ -44,25 +45,22 @@ class PgDatabase final : public SystemTableScan<kPgDatabaseSql> {
     CatalogSetSource{SystemCatalog::Cluster,
                      duckdb::CatalogType::DATABASE_ENTRY, kDatabaseIndexes}};
 
-  static constexpr auto kDatabase =
-    Shape<kSql, const catalog::DatabaseCatalogEntry>(
-      Col<"oid">(&duckdb::CatalogEntry::oid),
-      Col<"datname">(&duckdb::CatalogEntry::name),
-      Col<"datdba">(
-        [](const auto& database) { return database.permissions.owner; }),
-      Col<"encoding">([](const auto&) { return kUtf8Encoding; }),
-      Col<"datlocprovider">([](const auto&) { return 'c'; }),
-      Col<"datallowconn">([](const auto&) { return true; }),
-      Col<"datconnlimit">([](const auto&) { return -1; }),
-      Col<"dattablespace">([](const auto&) { return kPgDefaultTablespace; }),
-      Col<"datcollate">(kLocale), Col<"datctype">(kLocale),
-      Col<"datacl">([](const auto& database) -> const auto& {
-        return database.permissions.acl;
-      }));
+  static constexpr auto kDatabase = Shape<kSql, const duckdb::DatabaseEntry>(
+    Col<"oid">(&duckdb::CatalogEntry::oid),
+    Col<"datname">(&duckdb::CatalogEntry::name),
+    Col<"datdba">(
+      [](const auto& database) { return database.permissions.owner; }),
+    Col<"encoding">([](const auto&) { return kUtf8Encoding; }),
+    Col<"datlocprovider">([](const auto&) { return 'c'; }),
+    Col<"datallowconn">(&duckdb::DatabaseEntry::AllowConnections),
+    Col<"datconnlimit">(&duckdb::DatabaseEntry::ConnLimit),
+    Col<"dattablespace">(
+      [](const auto& database) { return database.Tablespace(); }),
+    Col<"datcollate">(kLocale), Col<"datctype">(kLocale),
+    Col<"datacl">(
+      [](const auto& database) { return AclOf(database.permissions); }));
 
-  void Row(const catalog::DatabaseCatalogEntry& database) {
-    Emit<kDatabase>(database);
-  }
+  void Row(const duckdb::DatabaseEntry& database) { Emit<kDatabase>(database); }
 };
 
 }  // namespace

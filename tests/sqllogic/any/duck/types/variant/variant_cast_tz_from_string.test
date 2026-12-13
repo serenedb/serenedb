@@ -1,0 +1,31 @@
+show-column-names false
+
+control substitution on
+
+# description: strict casts from VARIANT(VARCHAR) to TIMETZ / TIMESTAMPTZ error on invalid input
+
+foreach target TIMETZ TIMESTAMPTZ TIMESTAMPTZ_NS
+
+statement error
+SELECT CAST('garbage'::VARIANT AS ${target})
+
+query
+SELECT TRY_CAST('garbage'::VARIANT AS ${target})
+----
+NULL
+
+endloop
+
+statement error
+SELECT CAST('23:59:59+16:00'::VARIANT AS TIMETZ)
+
+query
+SELECT CAST('10:00:00+02'::VARIANT AS TIMETZ), CAST('2024-01-01 10:00:00+00'::VARIANT AS TIMESTAMPTZ) = TIMESTAMPTZ '2024-01-01 10:00:00+00'
+----
+10:00:00+02	t
+
+query
+SELECT TRY_CAST(s AS TIMESTAMPTZ) IS NULL FROM (VALUES (1, '2024-01-01'), (2, 'x')) t(i, s) ORDER BY i
+----
+f
+t

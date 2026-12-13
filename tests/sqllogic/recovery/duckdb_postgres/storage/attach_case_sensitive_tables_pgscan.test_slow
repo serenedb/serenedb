@@ -1,0 +1,48 @@
+mode skip https://github.com/serenedb/serenedb/issues/3058
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test for multiple tables with names that differ only in case
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+
+# when there are "clone tables" they become case sensitive
+query
+SELECT * FROM s.SameCaseName
+----
+42
+
+query
+SELECT * FROM s.samecasename
+----
+hello world
+
+# we can query a name that doesn't match but the result will be unpredictable (depends on the order we load the tables)
+statement ok
+SELECT * FROM s.SAMECASENAME
+
+# we can query other tables in case insensitive manner as well
+query rowsort
+SELECT * FROM s.oids
+----
+42
+43
+
+query rowsort
+SELECT * FROM s."OiDs"
+----
+42
+43

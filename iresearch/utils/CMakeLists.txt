@@ -3,30 +3,39 @@ target_sources(
     PRIVATE
         application_exit.cpp
         attributes.cpp
-        bit_packing.cpp
+        compression.cpp
         conjunction_acceptor.cpp
         cpu_features.cpp
         crash_handler.cpp
-        directory_utils.cpp
         duckdb_engine.cpp
-        file_utils_ext.cpp
         huge_page_allocator.cpp
         index_utils.cpp
         levenshtein_default_pdp.cpp
         levenshtein_utils.cpp
         log.cpp
         log_flags.cpp
-        mmap_utils.cpp
-        network_utils.cpp
-        numeric_utils.cpp
+        parallel_for.cpp
+        pg/error_mapping.cpp
         regexp_acceptor.cpp
         regexp_ngram.cpp
         regexp_utils.cpp
+        registry.cpp
         remap_executable.cpp
-        string_utils.cpp
-        timer_utils.cpp
+        resource_manager.cpp
+        startup.cpp
         wildcard_utils.cpp
 )
+set_source_files_properties(
+    startup.cpp
+    TARGET_DIRECTORY iresearch
+    PROPERTIES
+        COMPILE_OPTIONS
+            "${SDB_ARCH_BASELINE_FLAGS};-fno-sanitize=all;-fno-stack-protector;-fno-builtin"
+        COMPILE_DEFINITIONS "SDB_STATIC=$<IF:$<BOOL:${SDB_STATIC}>,true,false>"
+)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_link_options(iresearch INTERFACE "LINKER:-e,SdbStart")
+endif()
 
 if(IRESEARCH_BENCH)
     return()

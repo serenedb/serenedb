@@ -5,31 +5,13 @@ statement ok
 INSERT INTO events VALUES (NULL, -1), (NULL, -2);
 
 query
-EXPLAIN SELECT date_trunc('hour', ts) AS h, count(*) AS c FROM events GROUP BY 1;
+EXPLAIN (FORMAT compact) SELECT date_trunc('hour', ts) AS h, count(*) AS c FROM events GROUP BY 1;
 ----
 QUERY PLAN
-╭─ PROJECTION ───────────────────────────────────────╮
-│ Projections:                                       │
-│ __internal_date_trunc_unbucket(#0, 3600000000, 0), │
-│ #1                                                 │
-│ ~1,001 rows                                        │
-╰──────────────────────────┬─────────────────────────╯
-╭─ PERFECT_HASH_GROUP_BY ──┴─────────────────────────╮
-│ Groups: #0                                         │
-│ Aggregates: count_star()                           │
-│ ~1,001 rows                                        │
-╰──────────────────────────┬─────────────────────────╯
-╭─ PROJECTION ─────────────┴─────────────────────────╮
-│ Projections:                                       │
-│ __internal_date_trunc_bucket(ts, 3600000000, 0)    │
-│ ~2,002 rows                                        │
-╰──────────────────────────┬─────────────────────────╯
-╭─ SEQ_SCAN ───────────────┴─────────────────────────╮
-│ Table: events                                      │
-│ Type: Sequential Scan                              │
-│ Projections: ts                                    │
-│ ~2,002 rows                                        │
-╰────────────────────────────────────────────────────╯
+PROJECTION (est=1001) Projections: __internal_date_trunc_unbucket(#0, 3600000000, 0), #1
+  PERFECT_HASH_GROUP_BY (est=1001) Groups: #0; Aggregates: count_star()
+    PROJECTION (est=2002) Projections: __internal_date_trunc_bucket(ts, 3600000000, 0)
+      IRESEARCH_SCAN (est=2002) Table: events; Projections: ts
 
 query
 SELECT coalesce(date_trunc('hour', ts)::VARCHAR, 'null') AS h, count(*) AS c, sum(v) AS s FROM events GROUP BY 1 ORDER BY 1 LIMIT 5;
@@ -96,24 +78,12 @@ statement ok
 CREATE TABLE inf_events AS SELECT * FROM events UNION ALL SELECT TIMESTAMP 'infinity', 9999 UNION ALL SELECT TIMESTAMP '-infinity', -9999;
 
 query
-EXPLAIN SELECT date_trunc('hour', ts) AS h, count(*) AS c FROM inf_events GROUP BY 1;
+EXPLAIN (FORMAT compact) SELECT date_trunc('hour', ts) AS h, count(*) AS c FROM inf_events GROUP BY 1;
 ----
 QUERY PLAN
-╭─ HASH_GROUP_BY ──────────╮
-│ Groups: #0               │
-│ Aggregates: count_star() │
-│ ~1,002 rows              │
-╰─────────────┬────────────╯
-╭─ PROJECTION ┴────────────╮
-│ Projections: h           │
-│ ~2,004 rows              │
-╰─────────────┬────────────╯
-╭─ SEQ_SCAN ──┴────────────╮
-│ Table: inf_events        │
-│ Type: Sequential Scan    │
-│ Projections: ts          │
-│ ~2,004 rows              │
-╰──────────────────────────╯
+HASH_GROUP_BY (est=1002) Groups: #0; Aggregates: count_star()
+  PROJECTION (est=2004) Projections: h
+    IRESEARCH_SCAN (est=2004) Table: inf_events; Projections: ts
 
 query
 SELECT coalesce(date_trunc('hour', ts)::VARCHAR, 'null') AS h, count(*) AS c FROM inf_events GROUP BY 1 ORDER BY 1 LIMIT 3;
@@ -238,31 +208,13 @@ statement ok
 INSERT INTO epochs VALUES (NULL, -1), ('2024-02-29 10:00:00', -2), ('2023-12-31 23:59:59.999999', -3), ('2000-01-01 00:00:00', -4), ('1999-12-31 23:59:59', -5), ('2001-01-01 00:00:00', -6), ('2000-02-29 00:00:00', -8);
 
 query
-EXPLAIN SELECT date_trunc('quarter', ts) AS q, count(*) AS c FROM epochs GROUP BY 1;
+EXPLAIN (FORMAT compact) SELECT date_trunc('quarter', ts) AS q, count(*) AS c FROM epochs GROUP BY 1;
 ----
 QUERY PLAN
-╭─ PROJECTION ────────────────────────────────────╮
-│ Projections:                                    │
-│ __internal_date_trunc_month_unbucket(#0, 3, 0), │
-│ #1                                              │
-│ ~503 rows                                       │
-╰────────────────────────┬────────────────────────╯
-╭─ PERFECT_HASH_GROUP_BY ┴────────────────────────╮
-│ Groups: #0                                      │
-│ Aggregates: count_star()                        │
-│ ~503 rows                                       │
-╰────────────────────────┬────────────────────────╯
-╭─ PROJECTION ───────────┴────────────────────────╮
-│ Projections:                                    │
-│ __internal_date_trunc_month_bucket(ts, 3, 0)    │
-│ ~1,007 rows                                     │
-╰────────────────────────┬────────────────────────╯
-╭─ SEQ_SCAN ─────────────┴────────────────────────╮
-│ Table: epochs                                   │
-│ Type: Sequential Scan                           │
-│ Projections: ts                                 │
-│ ~1,007 rows                                     │
-╰─────────────────────────────────────────────────╯
+PROJECTION (est=503) Projections: __internal_date_trunc_month_unbucket(#0, 3, 0), #1
+  PERFECT_HASH_GROUP_BY (est=503) Groups: #0; Aggregates: count_star()
+    PROJECTION (est=1007) Projections: __internal_date_trunc_month_bucket(ts, 3, 0)
+      IRESEARCH_SCAN (est=1007) Table: epochs; Projections: ts
 
 query
 SELECT coalesce(date_trunc('decade', ts)::VARCHAR, 'null') AS d, count(*) AS c, min(v) AS lo, max(v) AS hi FROM epochs GROUP BY 1 ORDER BY 1;
@@ -327,31 +279,13 @@ statement ok
 INSERT INTO ad1 VALUES ('0001-01-01 00:00:00', -7);
 
 query
-EXPLAIN SELECT date_trunc('month', ts) AS m, count(*) AS c FROM ad1 GROUP BY 1;
+EXPLAIN (FORMAT compact) SELECT date_trunc('month', ts) AS m, count(*) AS c FROM ad1 GROUP BY 1;
 ----
 QUERY PLAN
-╭─ PROJECTION ────────────────────────────────────╮
-│ Projections:                                    │
-│ __internal_date_trunc_month_unbucket(#0, 1, 0), │
-│ #1                                              │
-│ ~504 rows                                       │
-╰────────────────────────┬────────────────────────╯
-╭─ PERFECT_HASH_GROUP_BY ┴────────────────────────╮
-│ Groups: #0                                      │
-│ Aggregates: count_star()                        │
-│ ~504 rows                                       │
-╰────────────────────────┬────────────────────────╯
-╭─ PROJECTION ───────────┴────────────────────────╮
-│ Projections:                                    │
-│ __internal_date_trunc_month_bucket(ts, 1, 0)    │
-│ ~1,008 rows                                     │
-╰────────────────────────┬────────────────────────╯
-╭─ SEQ_SCAN ─────────────┴────────────────────────╮
-│ Table: ad1                                      │
-│ Type: Sequential Scan                           │
-│ Projections: ts                                 │
-│ ~1,008 rows                                     │
-╰─────────────────────────────────────────────────╯
+PROJECTION (est=504) Projections: __internal_date_trunc_month_unbucket(#0, 1, 0), #1
+  PERFECT_HASH_GROUP_BY (est=504) Groups: #0; Aggregates: count_star()
+    PROJECTION (est=1008) Projections: __internal_date_trunc_month_bucket(ts, 1, 0)
+      IRESEARCH_SCAN (est=1008) Table: ad1; Projections: ts
 
 
 query
@@ -372,24 +306,12 @@ statement ok
 INSERT INTO bc VALUES ('0100-01-01 (BC) 00:00:00', -9);
 
 query
-EXPLAIN SELECT date_trunc('decade', ts) AS d, count(*) AS c FROM bc GROUP BY 1;
+EXPLAIN (FORMAT compact) SELECT date_trunc('decade', ts) AS d, count(*) AS c FROM bc GROUP BY 1;
 ----
 QUERY PLAN
-╭─ HASH_GROUP_BY ──────────╮
-│ Groups: #0               │
-│ Aggregates: count_star() │
-│ ~504 rows                │
-╰─────────────┬────────────╯
-╭─ PROJECTION ┴────────────╮
-│ Projections: d           │
-│ ~1,008 rows              │
-╰─────────────┬────────────╯
-╭─ SEQ_SCAN ──┴────────────╮
-│ Table: bc                │
-│ Type: Sequential Scan    │
-│ Projections: ts          │
-│ ~1,008 rows              │
-╰──────────────────────────╯
+HASH_GROUP_BY (est=504) Groups: #0; Aggregates: count_star()
+  PROJECTION (est=1008) Projections: d
+    IRESEARCH_SCAN (est=1008) Table: bc; Projections: ts
 
 query
 SELECT coalesce(date_trunc('decade', ts)::VARCHAR, 'null') AS d, count(*) AS c FROM bc GROUP BY 1 ORDER BY 1;

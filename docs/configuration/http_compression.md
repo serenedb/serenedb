@@ -1,6 +1,6 @@
 ---
-layout: docu
 title: HTTP Compression
+description: "Send compressed request bodies to the SereneDB HTTP listener and get compressed responses with zstd, gzip or another coding at a level you choose."
 split: page
 ---
 
@@ -12,11 +12,10 @@ The HTTP listener (`--listen 'http://...?api=...'`) compresses response bodies w
 | Brotli | `br` | supported by every modern browser; compresses at quality 5 |
 | gzip | `gzip` | understood by every HTTP client and browser; `x-gzip` is accepted as the same coding |
 | Deflate | `deflate` | the zlib-wrapped format RFC 9110 defines; a request body in raw deflate, which some clients send under this name, is accepted too |
-| ZXC | `zxc` | [serenedb/zxc](https://github.com/serenedb/zxc), the fastest decode; not an IANA-registered coding, so only clients that opt in ask for it |
-| LZ4 frame | `lz4` | fastest to compress; same caveat as `zxc` |
+| LZ4 frame | `lz4` | fastest to compress; not an IANA-registered coding, so only clients that opt in ask for it |
 | Snappy | `snappy` | the raw block format, as Prometheus remote write sends it; a body is compressed or decompressed whole, so a streamed response is sent only once it is complete |
 
-Server preference is the order above: `zstd`, `br`, `gzip`, `deflate`, `zxc`, `lz4`, `snappy`. It picks between codings the client accepts equally: the client's own `q` weights come first, so `Accept-Encoding: gzip;q=1.0, zstd;q=0.1` answers gzip.
+Server preference is the order above: `zstd`, `br`, `gzip`, `deflate`, `lz4`, `snappy`. It picks between codings the client accepts equally: the client's own `q` weights come first, so `Accept-Encoding: gzip;q=1.0, zstd;q=0.1` answers gzip.
 
 A response is compressed when all of these hold:
 
@@ -30,16 +29,15 @@ Compressed responses carry `Content-Encoding: <token>` and `Vary: Accept-Encodin
 
 ### Compression level
 
-A client can pick the level by writing it in parentheses after the coding: `Accept-Encoding: zstd(1)` asks for the fastest zstd, `gzip(9);q=0.5, br(4)` for brotli at quality 4. This is a SereneDB extension, so standard clients never send it; without a level, or with level 0, each coding uses its default. A level outside the range below answers `400 Bad Request` with `{"error": "unsupported_compression_level"}`, even when the header also lists another coding. `snappy` has no levels, so any level but 0 is rejected too. A malformed level (`zstd(x)`, `zstd(1`, a level without a coding) also answers `400 Bad Request`. The response names the bare coding (`Content-Encoding: zstd`), since decoding does not depend on the level.
+A client can pick the level by writing it in parentheses after the coding: `Accept-Encoding: zstd(1)` asks for zstd at level 1, `gzip(9);q=0.5, br(4)` for brotli at quality 4. This is a SereneDB extension, so standard clients never send it; without a level, or with level 0, each coding uses its default. A level outside the range below answers `400 Bad Request` with `{"error": "unsupported_compression_level"}`, even when the header also lists another coding. `snappy` has no levels, so any level but 0 is rejected too. A malformed level (`zstd(x)`, `zstd(1`, a level without a coding) also answers `400 Bad Request`. The response names the bare coding (`Content-Encoding: zstd`), since decoding does not depend on the level.
 
-The ranges stop below each library's maximum. Higher levels compress a few percent better but cost far more memory or CPU per response: zstd 22 needs over 800 MiB for a streamed response, and brotli 11 compresses at about 1 MB/s.
+Apart from `gzip` and `deflate`, the ranges stop below what the format offers. Higher levels compress a few percent better but cost far more memory or CPU per response: zstd 22 needs over 800 MiB for a streamed response, and brotli 11 compresses at about 1 MB/s.
 
 | Coding | Levels | Default |
 |---|---|---|
 | `zstd` | -131072 (fastest) to 8 | 3 |
 | `br` | 1 to 6 | 5 |
 | `gzip`, `deflate` | 1 to 9 | 6 |
-| `zxc` | 1 to 7 | 3 |
 | `lz4` | 0 (fast) to 9 (high compression) | 0 |
 
 A request body's `Content-Encoding` may carry a level too: a numeric level is ignored, and a malformed one (`gzip(x)`) answers `415 Unsupported Media Type`.

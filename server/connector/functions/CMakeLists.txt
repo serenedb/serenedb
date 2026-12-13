@@ -4,10 +4,10 @@ target_sources(
         array.cpp
         backup.cpp
         catalog_introspect.cpp
-        duckdb_aliases.cpp
         encode_key.cpp
         es.cpp
         formatting.cpp
+        function_alias.cpp
         hash.cpp
         jobs.cpp
         json.cpp
@@ -18,6 +18,7 @@ target_sources(
         string.cpp
         minhash.cpp
         search.cpp
+        stack_trace.cpp
         tokenizer_functions.cpp
         ts_anyall.cpp
         ts_between.cpp

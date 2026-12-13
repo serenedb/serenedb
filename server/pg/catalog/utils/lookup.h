@@ -22,20 +22,21 @@
 
 #include <array>
 #include <cstdint>
-#include <duckdb/catalog/catalog.hpp>
-#include <duckdb/catalog/catalog_entry/duck_schema_entry.hpp>
-#include <duckdb/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_transaction.hpp>
-#include <duckdb/catalog/permissions.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/parser/constraints/unique_constraint.hpp>
+#include <iresearch/catalog/catalog.hpp>
+#include <iresearch/catalog/catalog_entry/macro_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_transaction.hpp>
+#include <iresearch/catalog/permissions.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/parser/constraints/unique_constraint.hpp>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "catalog/schema.h"
 #include "catalog/snapshot.h"
 #include "pg/catalog/engine/registry.h"
 #include "pg/catalog/engine/system_table.h"
@@ -70,8 +71,6 @@ inline constexpr std::array kRelationSets{duckdb::CatalogType::TABLE_ENTRY,
                                           duckdb::CatalogType::SEQUENCE_ENTRY,
                                           duckdb::CatalogType::INDEX_ENTRY};
 
-duckdb::idx_t CatalogClassOid(duckdb::CatalogType type);
-
 struct ObjectName {
   std::string_view schema;
   std::string_view name;
@@ -83,6 +82,11 @@ inline ObjectName NameOf(duckdb::CatalogTransaction transaction,
           .name = entry.name.GetIdentifierName()};
 }
 
+bool Shown(const Session& session, duckdb::CatalogEntry& entry);
+bool Shown(const Session& session, const duckdb::MacroCatalogEntry& macro,
+           const duckdb::MacroFunction& overload);
+duckdb::optional_ptr<duckdb::CatalogEntry> InternalEntryByOid(
+  const Session& session, uint64_t oid);
 duckdb::optional_ptr<duckdb::CatalogEntry> EntryByOid(const Session& session,
                                                       uint64_t oid);
 duckdb::optional_ptr<duckdb::CatalogEntry> TemporaryEntryByOid(
@@ -92,13 +96,16 @@ duckdb::optional_ptr<duckdb::SchemaCatalogEntry> SchemaByOid(
 inline duckdb::optional_ptr<duckdb::CatalogEntry> FindMember(
   duckdb::CatalogTransaction transaction, duckdb::SchemaCatalogEntry& schema,
   duckdb::CatalogType type, const duckdb::Identifier& name) {
-  return schema.Cast<duckdb::DuckSchemaEntry>().GetCatalogSet(type).GetEntry(
-    transaction, name);
+  return schema.Cast<catalog::Schema>().Set(type).Get(transaction, name);
 }
 duckdb::optional_ptr<duckdb::TableCatalogEntry> OwnerTable(
   const Session& session, uint64_t oid);
 std::optional<ObjectName> TypeObject(const Session& session, uint64_t oid);
+duckdb::optional_ptr<duckdb::CatalogEntry> ArrayElementEntry(
+  const Session& session, uint64_t oid);
 uint64_t ArrayElementOid(const Session& session, uint64_t oid);
+uint64_t RowTypeOid(const duckdb::CatalogEntry& relation);
+uint64_t RuleRelation(const Session& session, uint64_t rule);
 
 struct ReplicationOrigin {
   duckdb::idx_t id;
@@ -106,7 +113,8 @@ struct ReplicationOrigin {
   uint64_t remote_lsn;
 };
 
-std::vector<ReplicationOrigin> ReplicationOrigins(duckdb::DatabaseInstance& db);
+std::vector<ReplicationOrigin> ReplicationOrigins(
+  duckdb::ClientContext& context);
 std::string ArrayTypeName(duckdb::CatalogTransaction transaction,
                           const duckdb::CatalogEntry& element);
 
@@ -141,8 +149,6 @@ struct Relation {
   const StaticView* view;
 };
 
-inline constexpr std::string_view kTemporarySchema = "pg_temp";
-
 inline bool IsTemporary(const Relation& relation) {
   return relation.entry && !relation.key &&
          relation.entry->ParentCatalog().IsTemporaryCatalog();
@@ -158,10 +164,10 @@ struct RelationAccess : Relation {
   const duckdb::Permissions* permissions;
 };
 
-const duckdb::Permissions& PrivilegePermissions(
-  const duckdb::CatalogEntry& entry);
-
 std::optional<RelationAccess> RelationByOid(const Session& session,
                                             uint64_t oid);
+std::optional<RelationAccess> RelationByOid(
+  const Session& session, uint64_t oid,
+  duckdb::optional_ptr<duckdb::CatalogEntry> entry);
 
 }  // namespace sdb::pg

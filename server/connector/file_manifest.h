@@ -23,9 +23,9 @@
 #include <roaring/roaring64.h>
 
 #include <cstdint>
-#include <duckdb/common/open_file_info.hpp>
-#include <duckdb/common/shared_ptr.hpp>
-#include <duckdb/common/unordered_map.hpp>
+#include <iresearch/common/open_file_info.hpp>
+#include <iresearch/common/shared_ptr.hpp>
+#include <iresearch/common/unordered_map.hpp>
 #include <iresearch/search/filters/filter.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>

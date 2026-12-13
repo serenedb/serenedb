@@ -1,0 +1,63 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test multiple simultaneous scans that are aggregated on DuckDB side
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+
+statement ok
+CREATE OR REPLACE TABLE s.aggr_union_test_a AS
+SELECT '2020-01-01' insert_date, unnest(range(1<<14)) amount
+
+statement ok
+CREATE OR REPLACE TABLE s.aggr_union_test_b AS
+SELECT '2021-01-01' insert_date, unnest(range(1<<14)) amount
+
+# Note, 'divide()' is necessary to prevent remote-execute pushdown
+
+query
+SELECT date(t.insert_date) AS d, divide(sum(t.amount), 1) AS s
+FROM s.aggr_union_test_a t
+GROUP BY 1
+----
+2020-01-01	134209536
+
+query
+SELECT date(t.insert_date) AS d, divide(sum(t.amount), 1) AS s
+FROM s.aggr_union_test_b t
+GROUP BY 1
+----
+2021-01-01	134209536
+
+query rowsort
+SELECT date(t.insert_date) AS d, divide(sum(t.amount), 1) AS s
+FROM s.aggr_union_test_a t
+GROUP BY 1
+UNION ALL
+SELECT date(t.insert_date) AS d, divide(sum(t.amount), 1) AS s
+FROM s.aggr_union_test_b t
+GROUP BY 1   
+----
+2020-01-01	134209536
+2021-01-01	134209536
+
+statement ok
+DROP TABLE s.aggr_union_test_a
+
+statement ok
+DROP TABLE s.aggr_union_test_b
+
+statement ok
+DETACH s;

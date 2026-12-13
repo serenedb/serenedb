@@ -209,6 +209,34 @@ n
 
 
 query
+SELECT count(*) AS n, sum(a) AS s FROM rc_many WHERE a + c > 1000 AND ROW(b, c) > ROW(6, 3);
+----
+n	s
+104	310066
+
+
+query
+SELECT count(*) AS n, sum(a) AS s FROM rc_many WHERE a + c > 1000 AND ROW(b, c) >= ROW(0, 1);
+----
+n	s
+3534	10600637
+
+
+query
+SELECT count(*) AS n, sum(a) AS s FROM rc_many WHERE a + c < 12 OR ROW(b, c) > ROW(6, 3);
+----
+n	s
+138	322512
+
+
+query
+SELECT count(*) AS n, sum(a) AS s FROM rc_many WHERE a + c < 12 OR ROW(b, c) >= ROW(0, 1);
+----
+n	s
+4416	11041040
+
+
+query
 SELECT count(*) FILTER (WHERE lt) AS t, count(*) FILTER (WHERE NOT lt) AS f, count(*) FILTER (WHERE lt IS NULL) AS nulls
 FROM (SELECT ROW(b, c) < ROW(3, 2) AS lt FROM rc_many) AS s;
 ----

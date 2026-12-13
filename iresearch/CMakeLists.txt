@@ -63,6 +63,7 @@ target_link_libraries(
         fmt::fmt
         lz4_static
         re2::re2
+        roaring::roaring
         simdjson
         simdutf
         snappy

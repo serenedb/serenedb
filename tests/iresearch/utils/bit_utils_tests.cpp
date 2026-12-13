@@ -21,6 +21,7 @@
 /// @author Vasiliy Nabatchikov
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <climits>
@@ -231,6 +232,117 @@ TEST(bit_utils_test, compress_store_keeps_masked_lanes_in_order) {
       if (irs::CheckBit(mask, lane)) {
         ASSERT_EQ(wide[lane], out[kept++]) << mask;
       }
+    }
+  }
+}
+
+namespace {
+
+constexpr uint32_t kMaskCanary = 0xDEADBEEF;
+
+std::vector<std::vector<uint64_t>> MasksOfEveryDensity() {
+  std::mt19937_64 rng{13};
+  std::vector<std::vector<uint64_t>> masks;
+  for (const size_t words :
+       {size_t{1}, size_t{3}, size_t{32}, size_t{64}, size_t{100}}) {
+    for (const double share : {0.0, 0.01, 0.05, 0.3, 1.0}) {
+      std::bernoulli_distribution set{share};
+      auto& mask = masks.emplace_back(words);
+      for (size_t bit = 0; bit != words * 64; ++bit) {
+        if (set(rng)) {
+          irs::SetBit(mask[bit / 64], bit % 64);
+        }
+      }
+    }
+    masks.emplace_back(words)[words / 2] = ~uint64_t{0};
+  }
+  return masks;
+}
+
+template<typename Write>
+void ExpectWritten(const std::vector<uint32_t>& expected, size_t words,
+                   std::vector<uint32_t>& out, Write&& write) {
+  const uint32_t* end = write(out.data());
+  ASSERT_EQ(expected.size(), static_cast<size_t>(end - out.data()));
+  ASSERT_TRUE(std::equal(expected.begin(), expected.end(), out.begin()));
+  ASSERT_TRUE(std::all_of(out.begin() + static_cast<ptrdiff_t>(words * 64),
+                          out.end(),
+                          [](uint32_t value) { return value == kMaskCanary; }));
+}
+
+}  // namespace
+
+TEST(bit_utils_test, materialize_mask_lists_set_bits_within_its_words) {
+  constexpr uint32_t kBase = 4096;
+  for (const auto& mask : MasksOfEveryDensity()) {
+    const auto words = mask.size();
+    std::vector<uint32_t> expected;
+    for (uint32_t bit = 0; bit != words * 64; ++bit) {
+      if (irs::CheckBit(mask[bit / 64], bit % 64)) {
+        expected.push_back(kBase + bit);
+      }
+    }
+    const auto check = [&](auto&& materialize) {
+      std::vector<uint32_t> out(words * 64 + 16, kMaskCanary);
+      ExpectWritten(expected, words, out, materialize);
+    };
+    for (const size_t bits : {size_t{0}, expected.size(), words * 64}) {
+      check([&](uint32_t* out) {
+        return irs::MaterializeMask(kBase, mask.data(), words, bits, out);
+      });
+    }
+    check([&](uint32_t* out) {
+      return irs::MaterializeBitsWords<false>(kBase, mask.data(), words, out);
+    });
+#ifdef __AVX2__
+    if (irs::HasAvx512()) {
+      check([&](uint32_t* out) {
+        return irs::MaterializeCompressWords<false>(kBase, mask.data(), words,
+                                                    out);
+      });
+    }
+#endif
+  }
+}
+
+TEST(bit_utils_test, compress_mask_keeps_values_of_set_bits_in_place_too) {
+  std::mt19937_64 rng{14};
+  for (const auto& mask : MasksOfEveryDensity()) {
+    const auto words = mask.size();
+    std::vector<uint32_t> values(words * 64);
+    std::vector<uint32_t> expected;
+    for (size_t bit = 0; bit != values.size(); ++bit) {
+      values[bit] = static_cast<uint32_t>(rng());
+      if (irs::CheckBit(mask[bit / 64], bit % 64)) {
+        expected.push_back(values[bit]);
+      }
+    }
+    const auto check = [&](bool in_place, auto&& compress) {
+      std::vector<uint32_t> out(words * 64 + 16, kMaskCanary);
+      const uint32_t* from = values.data();
+      if (in_place) {
+        std::copy(values.begin(), values.end(), out.begin());
+        from = out.data();
+      }
+      ExpectWritten(expected, words, out,
+                    [&](uint32_t* to) { return compress(from, to); });
+    };
+    for (const bool in_place : {false, true}) {
+      for (const size_t bits : {size_t{0}, expected.size(), words * 64}) {
+        check(in_place, [&](const uint32_t* from, uint32_t* to) {
+          return irs::CompressMask(from, mask.data(), words, bits, to);
+        });
+      }
+      check(in_place, [&](const uint32_t* from, uint32_t* to) {
+        return irs::CompressWordBytes(from, mask.data(), words, to);
+      });
+#ifdef __AVX2__
+      if (irs::HasAvx512()) {
+        check(in_place, [&](const uint32_t* from, uint32_t* to) {
+          return irs::CompressWords16(from, mask.data(), words, to);
+        });
+      }
+#endif
     }
   }
 }

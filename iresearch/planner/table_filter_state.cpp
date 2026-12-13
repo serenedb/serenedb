@@ -13,6 +13,7 @@
 #include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/planner/filter/table_filter_functions.hpp"
 #include "iresearch/planner/filter/zonemap_checker.hpp"
+#include "iresearch/utils/bit_utils.hpp"
 #include "iresearch/utils/simd.hpp"
 
 #include <bit>
@@ -48,18 +49,13 @@ void ExpressionFilterExecutor::FilterMask(Vector &vector, idx_t count, uint64_t 
 static constexpr idx_t MASK_WORDS = ValidityMask::STANDARD_ENTRY_COUNT;
 
 static idx_t CountRows(const uint64_t *mask, idx_t count) {
-	const auto words = (count + 63) / 64;
-	idx_t rows = 0;
-	for (idx_t w = 0; w < words; w++) {
-		rows += UnsafeNumericCast<idx_t>(std::popcount(mask[w]));
-	}
-	return rows;
+	return irs::CountBits(mask, (count + 63) / 64);
 }
 
 static idx_t MaskToSelection(const uint64_t *mask, idx_t count, SelectionVector &sel) {
 	const auto rows = CountRows(mask, count);
 	if (rows != count) {
-		sel.SelectMask(mask, count);
+		sel.SelectMask(mask, count, nullptr, rows);
 	}
 	return rows;
 }
@@ -92,7 +88,7 @@ public:
 				if (!result_sel.IsSet()) {
 					result_sel.Initialize(STANDARD_VECTOR_SIZE);
 				}
-				result_sel.SelectMask(mask, approved_tuple_count);
+				result_sel.SelectMask(mask, approved_tuple_count, nullptr, rows);
 				sel.Initialize(result_sel);
 				approved_tuple_count = rows;
 			}

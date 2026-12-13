@@ -94,7 +94,7 @@ All table functions support a `WITH ORDINALITY` suffix, which extends the return
 Note that the same result could be achieved using the [`row_number` window function](../../functions/window_functions/index.md#row_numberorder-by-ordering).
 In the presence of [joins](#joins), however, `WITH ORDINALITY` allows enumerating one side of the join instead of the final result set, without having to resort to sub-queries.
 
-The `generate_series` table function returns `integer` values for `integer` arguments and `bigint` values for `bigint` arguments, and `range` returns `bigint` values. `range` and `generate_series` produce their rows on all threads. `range_st` takes the same arguments as the `range` table function and produces the rows on one thread, for a query whose result depends on which thread produced a row, such as one that fills a table from a seeded `random()`:
+With two or three `integer` arguments, the `generate_series` table function returns `integer` values. With one argument or with `bigint` arguments it returns `bigint` values, as `range` does. `range` and `generate_series` produce their rows in parallel, so a query that fills a table from a seeded `random()` can get different values on each run. With `range_st`, which produces its rows one after another, it gets the same values every time. `range_st` takes the same arguments as the `range` table function:
 
 <SqlLogicTest id="sql/query_syntax/from_and_join/index/range_st" />
 
@@ -239,6 +239,8 @@ It is possible to refer to multiple attributes from the `LATERAL` subquery. Usin
 <DocCallout type="tip">
 SereneDB detects when `LATERAL` joins should be used, making the use of the `LATERAL` keyword optional.
 </DocCallout>
+
+To join a table with the elements of its array column, see [LATERAL unnest](../unnest.md#lateral-unnest-join-a-table-with-its-arrays).
 
 ### Positional Joins
 

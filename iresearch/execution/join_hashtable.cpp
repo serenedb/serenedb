@@ -12,11 +12,13 @@
 #include "iresearch/execution/mark_join_row_comparison.hpp"
 #include "iresearch/execution/operator/join/physical_hash_join.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/settings.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/planner/joinside.hpp"
+
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
@@ -95,10 +97,6 @@ JoinHashTable::JoinHashTable(ClientContext &context_p, const PhysicalOperator &o
 	// at least one equality is necessary
 	D_ASSERT(!equality_types.empty());
 
-	if (join_type == JoinType::SINGLE) {
-		single_join_error_on_multiple_rows = Settings::Get<ScalarSubqueryErrorOnMultipleRowsSetting>(context);
-	}
-
 	if (non_equality_predicates.empty() && !residual_predicate &&
 	    (join_type == JoinType::SEMI || join_type == JoinType::ANTI || join_type == JoinType::MARK)) {
 		insert_duplicate_keys = false;
@@ -143,8 +141,8 @@ void JoinHashTable::FinishInitWithLayout(shared_ptr<TupleDataLayout> published_l
 
 	data_collection =
 	    make_uniq<TupleDataCollection>(buffer_manager, layout_ptr, MemoryTag::HASH_TABLE, nullptr, context);
-	sink_collection = make_uniq<RadixPartitionedTupleData>(buffer_manager, layout_ptr, MemoryTag::HASH_TABLE,
-	                                                       radix_bits, layout_ptr->ColumnCount() - 1, context);
+	sink_collection = make_uniq<PartitionedTupleData>(buffer_manager, layout_ptr, MemoryTag::HASH_TABLE, radix_bits,
+	                                                  layout_ptr->ColumnCount() - 1, context);
 
 	dead_end = make_unsafe_uniq_array_uninitialized<data_t>(layout_ptr->GetRowWidth());
 	memset(dead_end.get(), 0, layout_ptr->GetRowWidth());
@@ -1086,8 +1084,8 @@ void JoinHashTable::AllocatePointerTable() {
 	bitmask = capacity - 1;
 
 	DUCKDB_LOG(context, PhysicalOperatorLogType, op, "JoinHashTable", "Build",
-	           {{"rows", to_string(data_collection->Count())},
-	            {"size", to_string(data_collection->SizeInBytes() + hash_map.GetSize())}});
+	           {{"rows", absl::StrCat(data_collection->Count())},
+	            {"size", absl::StrCat(data_collection->SizeInBytes() + hash_map.GetSize())}});
 }
 
 void JoinHashTable::PrepareBloomFilterForFinalize() {
@@ -2227,7 +2225,7 @@ void ScanStructure::NextSingleJoin(DataChunk &keys, DataChunk &probe_data, DataC
 	// like the SEMI, ANTI and MARK join types, the SINGLE join only ever does one pass over the HT per input chunk
 	finished = true;
 
-	if (ht.single_join_error_on_multiple_rows && result_count > 0) {
+	if (result_count > 0) {
 		// we need to throw an error if there are multiple rows per key
 		// advance pointers for those rows
 		AdvancePointers(result_sel, result_count);
@@ -2238,8 +2236,7 @@ void ScanStructure::NextSingleJoin(DataChunk &keys, DataChunk &probe_data, DataC
 			// we found at least one duplicate row - throw
 			throw InvalidInputException(
 			    "More than one row returned by a subquery used as an expression - scalar subqueries can only "
-			    "return a single row.\n\nUse \"SET scalar_subquery_error_on_multiple_rows=false\" to revert to "
-			    "previous behavior of returning a random row.");
+			    "return a single row.");
 		}
 
 		this->count = 0;
@@ -2480,8 +2477,8 @@ void JoinHashTable::SetRepartitionRadixBits(const idx_t max_ht_size, const idx_t
 		}
 	}
 	radix_bits += added_bits;
-	sink_collection = make_uniq<RadixPartitionedTupleData>(buffer_manager, layout_ptr, MemoryTag::HASH_TABLE,
-	                                                       radix_bits, layout_ptr->ColumnCount() - 1, context);
+	sink_collection = make_uniq<PartitionedTupleData>(buffer_manager, layout_ptr, MemoryTag::HASH_TABLE, radix_bits,
+	                                                  layout_ptr->ColumnCount() - 1, context);
 
 	// Need to initialize again after changing the number of bits
 	InitializePartitionMasks();
@@ -2514,8 +2511,8 @@ idx_t JoinHashTable::FinishedPartitionCount() const {
 
 void JoinHashTable::Repartition(JoinHashTable &global_ht) {
 	auto new_sink_collection =
-	    make_uniq<RadixPartitionedTupleData>(buffer_manager, layout_ptr, MemoryTag::HASH_TABLE, global_ht.radix_bits,
-	                                         layout_ptr->ColumnCount() - 1, context);
+	    make_uniq<PartitionedTupleData>(buffer_manager, layout_ptr, MemoryTag::HASH_TABLE, global_ht.radix_bits,
+	                                    layout_ptr->ColumnCount() - 1, context);
 	sink_collection->Repartition(context, *new_sink_collection);
 	sink_collection = std::move(new_sink_collection);
 	global_ht.Merge(*this);
@@ -2565,8 +2562,8 @@ void JoinHashTable::ResetForNewIterationSinglePartition() {
 	// and re-creating many radix partitions when only one thread builds the hash table.
 	if (radix_bits != 0) {
 		radix_bits = 0;
-		sink_collection = make_uniq<RadixPartitionedTupleData>(buffer_manager, layout_ptr, MemoryTag::HASH_TABLE,
-		                                                       idx_t(0), layout_ptr->ColumnCount() - 1, context);
+		sink_collection = make_uniq<PartitionedTupleData>(buffer_manager, layout_ptr, MemoryTag::HASH_TABLE, idx_t(0),
+		                                                  layout_ptr->ColumnCount() - 1, context);
 	} else {
 		sink_collection->Reset();
 	}
@@ -2627,7 +2624,7 @@ bool JoinHashTable::PrepareExternalFinalize(const idx_t max_ht_size) {
 	}
 
 	// Sort partitions by size, from small to large
-	std::stable_sort(partition_indices.begin(), partition_indices.end(), [&](const idx_t &lhs, const idx_t &rhs) {
+	absl::c_stable_sort(partition_indices, [&](const idx_t &lhs, const idx_t &rhs) {
 		const auto lhs_size = partitions[lhs]->SizeInBytes() + PointerTableSize(partitions[lhs]->Count());
 		const auto rhs_size = partitions[rhs]->SizeInBytes() + PointerTableSize(partitions[rhs]->Count());
 		// We divide by min_partition_size, effectively rounding everything down to a multiple of min_partition_size

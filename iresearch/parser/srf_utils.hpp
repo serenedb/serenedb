@@ -8,7 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/to_string.hpp"
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/expression/star_expression.hpp"
@@ -31,7 +32,7 @@ inline unique_ptr<ParsedExpression> WrapTableFuncAsList(unique_ptr<ParsedExpress
 	auto inner_stmt = make_uniq<SelectStatement>();
 	inner_stmt->node = std::move(inner_select);
 
-	Identifier alias("__srf_" + to_string(idx));
+	Identifier alias(absl::StrCat("__srf_", idx));
 	auto subquery_ref = make_uniq<SubqueryRef>(std::move(inner_stmt), alias);
 	Identifier column = alias;
 	if (!whole_row) {

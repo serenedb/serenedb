@@ -166,4 +166,10 @@ protected:
 	virtual hash_t NodeHash() const = 0;
 };
 
+struct ExpressionNameFormatter {
+	void operator()(std::string *out, const auto &expression) const {
+		out->append(expression->GetName().GetIdentifierName());
+	}
+};
+
 } // namespace duckdb

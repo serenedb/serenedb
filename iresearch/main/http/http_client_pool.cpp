@@ -3,6 +3,8 @@
 #include "iresearch/common/algorithm.hpp"
 #include "iresearch/common/exception.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 bool HTTPClientPool::ClientKey::operator==(const ClientKey &other) const {
@@ -192,8 +194,8 @@ void HTTPClientPool::Return(BucketHandle handle, unique_ptr<HTTPClient> client) 
 	const bool was_empty = bucket.idle_clients.empty();
 	// the idle clients stay in the order they were given out, the last one first to be reused
 	const auto later =
-	    std::upper_bound(bucket.idle_clients.begin(), bucket.idle_clients.end(), client->reuse_order,
-	                     [](uint64_t order, const unique_ptr<HTTPClient> &idle) { return order < idle->reuse_order; });
+	    absl::c_upper_bound(bucket.idle_clients, client->reuse_order,
+	                        [](uint64_t order, const unique_ptr<HTTPClient> &idle) { return order < idle->reuse_order; });
 	bucket.idle_clients.insert(later, std::move(client));
 	if (was_empty) {
 		AddNonEmptyBucket(bucket);

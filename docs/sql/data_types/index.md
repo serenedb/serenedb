@@ -21,7 +21,7 @@ The table below shows all the built-in general-purpose data types. The alternati
 | `BOOLEAN`                  | `BOOL`, `LOGICAL`                  | Logical Boolean (`true` / `false`)                                                                         |
 | `CIDR`                     |                                    | IPv4 or IPv6 network address, see [Inet](./inet.md#cidr)                                                   |
 | `DATE`                     |                                    | Calendar date (year, month, day)                                                                           |
-| `DECIMAL(prec, scale)`     | `NUMERIC(prec, scale)`, `DEC(prec, scale)` | Fixed-precision number with the given width (precision) and scale, defaults to `prec = 18` and `scale = 3` |
+| `DECIMAL(prec, scale)`     | `NUMERIC(prec, scale)`, `DEC(prec, scale)` | Fixed-precision number with the given width (precision) and scale, defaults to `prec = 38` and `scale = 10` |
 | `DOUBLE`                   | `FLOAT8`                           | Double precision floating-point number (8 bytes)                                                           |
 | `ENUM` |  | Dictionary-encoded set of named values, declared with [`CREATE TYPE`](../statements/create_type/index.md) |
 | `FLOAT`                    | `FLOAT4`, `REAL`                   | Single precision floating-point number (4 bytes)                                                           |
@@ -55,7 +55,7 @@ Implicit and explicit typecasting is possible between numerous types, see the [C
 
 ## Nested / Composite Types
 
-SereneDB supports six nested data types: `ARRAY`, `LIST`, `MAP`, `STRUCT`, `TUPLE` and `UNION`. Each supports different use cases and has a different structure.
+SereneDB supports seven nested data types. Each supports different use cases and has a different structure.
 
 | Name                                         | Description                                                                                                                                                                                     | Rules when used in a column                                                                                    | Build from values         | Define in DDL/CREATE               |
 | :------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------- | :------------------------ | :--------------------------------- |

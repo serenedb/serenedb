@@ -1,6 +1,9 @@
 #include "iresearch/parallel/progress_verifier.hpp"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_format.h>
+#include <absl/strings/str_split.h>
 #include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/execution/operator/scan/physical_table_scan.hpp"
@@ -25,12 +28,8 @@ static constexpr double MAX_INACCURACY = 0.5;
 
 ProgressVerifier::ProgressVerifier(ClientContext &context, DebugProgressVerification mode, const string &ignore_str)
     : context(context), mode(mode) {
-	for (auto &entry : StringUtil::Split(ignore_str, ',')) {
-		auto trimmed = entry;
-		StringUtil::Trim(trimmed);
-		if (!trimmed.empty()) {
-			ignore_list.insert(StringUtil::Upper(trimmed));
-		}
+	for (std::string_view entry : absl::StrSplit(ignore_str, ',', absl::SkipWhitespace())) {
+		ignore_list.insert(StringUtil::Upper(absl::StripAsciiWhitespace(entry)));
 	}
 }
 
@@ -39,7 +38,7 @@ string ProgressVerifier::OperatorName(const PhysicalOperator &op) {
 		// table functions implement progress individually - attribute to the function
 		return StringUtil::Upper(op.Cast<PhysicalTableScan>().function.GetName().GetIdentifierName());
 	}
-	return PhysicalOperatorToString(op.type);
+	return string(PhysicalOperatorToString(op.type));
 }
 
 bool ProgressVerifier::FailsQuery(ProgressInvariant invariant) {
@@ -60,11 +59,11 @@ static double ProgressFraction(const ProgressData &progress) {
 }
 
 static string FormatPercentage(double fraction) {
-	return StringUtil::Format("%.1f%%", fraction * 100);
+	return absl::StrFormat("%.1f%%", fraction * 100);
 }
 
 static string FormatProgress(const ProgressData &progress) {
-	return StringUtil::Format("done=%g, total=%g", progress.done, progress.total);
+	return absl::StrCat("done=", progress.done, ", total=", progress.total);
 }
 
 ProgressVerifier::PipelineTrace &ProgressVerifier::GetTrace(Pipeline &pipeline) {
@@ -107,8 +106,8 @@ void ProgressVerifier::Sample(Pipeline &pipeline, PipelineTrace &trace, bool is_
 			}
 		} else if (!IsWellFormed(progress.pipeline)) {
 			AddViolation(trace, ProgressInvariant::MALFORMED_SINK, trace.sink_name,
-			             StringUtil::Format("%s (source %s)", FormatProgress(progress.pipeline),
-			                                FormatProgress(progress.source)));
+			             absl::StrCat(FormatProgress(progress.pipeline), " (source ", FormatProgress(progress.source),
+			                          ")"));
 		} else {
 			sample.fraction = ProgressFraction(progress.pipeline);
 		}
@@ -197,6 +196,8 @@ void ProgressVerifier::VerifyRun(PipelineTrace &trace) {
 	}
 	vector<double> source_fractions;
 	vector<double> fractions;
+	source_fractions.reserve(run.samples.size());
+	fractions.reserve(run.samples.size());
 	for (auto &sample : run.samples) {
 		source_fractions.push_back(sample.source_fraction);
 		fractions.push_back(sample.fraction);
@@ -206,13 +207,13 @@ void ProgressVerifier::VerifyRun(PipelineTrace &trace) {
 	if (run.chunks >= MIN_CHUNKS_SUPPORTED) {
 		if (run.first_unsupported_source.IsValid()) {
 			AddViolation(trace, ProgressInvariant::UNSUPPORTED_SOURCE, trace.source_name,
-			             StringUtil::Format("invalid progress after %llu of %llu chunks",
-			                                run.first_unsupported_source.GetIndex() + 1, run.chunks));
+			             absl::StrCat("invalid progress after ", run.first_unsupported_source.GetIndex() + 1, " of ",
+			                          run.chunks, " chunks"));
 		}
 		if (run.first_unsupported_sink.IsValid()) {
 			AddViolation(trace, ProgressInvariant::UNSUPPORTED_SINK, trace.sink_name,
-			             StringUtil::Format("invalid progress after %llu of %llu chunks",
-			                                run.first_unsupported_sink.GetIndex() + 1, run.chunks));
+			             absl::StrCat("invalid progress after ", run.first_unsupported_sink.GetIndex() + 1, " of ",
+			                          run.chunks, " chunks"));
 		}
 	}
 
@@ -221,17 +222,17 @@ void ProgressVerifier::VerifyRun(PipelineTrace &trace) {
 	if (source_decrease.IsValid()) {
 		auto idx = source_decrease.GetIndex();
 		AddViolation(trace, ProgressInvariant::NON_MONOTONIC, trace.source_name,
-		             StringUtil::Format("source progress decreased from %s to %s at sample %llu",
-		                                FormatPercentage(PreviousValid(source_fractions, idx)),
-		                                FormatPercentage(source_fractions[idx]), idx + 1));
+		             absl::StrCat("source progress decreased from ",
+		                          FormatPercentage(PreviousValid(source_fractions, idx)), " to ",
+		                          FormatPercentage(source_fractions[idx]), " at sample ", idx + 1));
 	} else {
 		auto decrease = FindDecrease(fractions);
 		if (decrease.IsValid()) {
 			auto idx = decrease.GetIndex();
 			AddViolation(trace, ProgressInvariant::NON_MONOTONIC, trace.sink_name,
-			             StringUtil::Format("pipeline progress decreased from %s to %s at sample %llu",
-			                                FormatPercentage(PreviousValid(fractions, idx)),
-			                                FormatPercentage(fractions[idx]), idx + 1));
+			             absl::StrCat("pipeline progress decreased from ",
+			                          FormatPercentage(PreviousValid(fractions, idx)), " to ",
+			                          FormatPercentage(fractions[idx]), " at sample ", idx + 1));
 		}
 	}
 
@@ -242,9 +243,9 @@ void ProgressVerifier::VerifyRun(PipelineTrace &trace) {
 		if (!std::isnan(final_sample.fraction) && final_sample.fraction < 1 - COMPLETION_EPSILON) {
 			auto source_incomplete = final_sample.source_fraction < 1 - COMPLETION_EPSILON;
 			AddViolation(trace, ProgressInvariant::INCOMPLETE, source_incomplete ? trace.source_name : trace.sink_name,
-			             StringUtil::Format("finished at %s (source %s) after %llu chunks",
-			                                FormatPercentage(final_sample.fraction),
-			                                FormatPercentage(final_sample.source_fraction), run.chunks));
+			             absl::StrCat("finished at ", FormatPercentage(final_sample.fraction), " (source ",
+			                          FormatPercentage(final_sample.source_fraction), ") after ", run.chunks,
+			                          " chunks"));
 		}
 	}
 
@@ -264,12 +265,11 @@ void ProgressVerifier::VerifyRun(PipelineTrace &trace) {
 	constant = constant && value < 1 - COMPLETION_EPSILON;
 	if (source_count > 1 && source_constant) {
 		AddViolation(trace, ProgressInvariant::STALLED, trace.source_name,
-		             StringUtil::Format("source progress stuck at %s for %llu chunks", FormatPercentage(source_value),
-		                                source_count));
+		             absl::StrCat("source progress stuck at ", FormatPercentage(source_value), " for ", source_count,
+		                          " chunks"));
 	} else if (count > 1 && constant) {
-		AddViolation(
-		    trace, ProgressInvariant::STALLED, trace.sink_name,
-		    StringUtil::Format("pipeline progress stuck at %s for %llu chunks", FormatPercentage(value), count));
+		AddViolation(trace, ProgressInvariant::STALLED, trace.sink_name,
+		             absl::StrCat("pipeline progress stuck at ", FormatPercentage(value), " for ", count, " chunks"));
 	}
 
 	// source progress should roughly follow the fraction of rows produced
@@ -292,16 +292,15 @@ void ProgressVerifier::VerifyRun(PipelineTrace &trace) {
 			auto &sample = run.samples[max_idx];
 			AddViolation(
 			    trace, ProgressInvariant::INACCURATE, trace.source_name,
-			    StringUtil::Format("source reported %s after %s of the rows (%llu of %llu)",
-			                       FormatPercentage(sample.source_fraction),
-			                       FormatPercentage(static_cast<double>(sample.rows) / static_cast<double>(run.rows)),
-			                       sample.rows, run.rows));
+			    absl::StrCat("source reported ", FormatPercentage(sample.source_fraction), " after ",
+			                 FormatPercentage(static_cast<double>(sample.rows) / static_cast<double>(run.rows)),
+			                 " of the rows (", sample.rows, " of ", run.rows, ")"));
 		}
 	}
 }
 
 void ProgressVerifier::AddViolation(const PipelineTrace &trace, ProgressInvariant invariant,
-                                    const string &operator_name, const string &detail) {
+                                    const string &operator_name, string detail) {
 	lock_guard<mutex> guard(lock);
 	if (!reported.insert(absl::StrCat(magic_enum::enum_name(invariant), ":", operator_name)).second) {
 		return;
@@ -309,8 +308,8 @@ void ProgressVerifier::AddViolation(const PipelineTrace &trace, ProgressInvarian
 	Violation violation;
 	violation.invariant = invariant;
 	violation.operator_name = operator_name;
-	violation.pipeline = trace.source_name + " -> " + trace.sink_name;
-	violation.detail = detail;
+	violation.pipeline = absl::StrCat(trace.source_name, " -> ", trace.sink_name);
+	violation.detail = std::move(detail);
 	violations.push_back(std::move(violation));
 }
 
@@ -318,7 +317,7 @@ bool ProgressVerifier::IsIgnored(const Violation &violation) const {
 	auto invariant = magic_enum::enum_name(violation.invariant);
 	return ignore_list.count(invariant) > 0 ||
 	       ignore_list.count(absl::StrCat(invariant, ":", violation.operator_name)) > 0 ||
-	       ignore_list.count("*:" + violation.operator_name) > 0;
+	       ignore_list.count(absl::StrCat("*:", violation.operator_name)) > 0;
 }
 
 string ProgressVerifier::Finalize(const vector<shared_ptr<Pipeline>> &pipelines) {
@@ -351,7 +350,7 @@ string ProgressVerifier::Finalize(const vector<shared_ptr<Pipeline>> &pipelines)
 
 	lock_guard<mutex> guard(lock);
 	string error;
-	vector<string> failing_keys;
+	string failing_keys;
 	for (auto &violation : violations) {
 		auto invariant = magic_enum::enum_name(violation.invariant);
 		if (mode != DebugProgressVerification::ERROR || !FailsQuery(violation.invariant) || IsIgnored(violation)) {
@@ -359,16 +358,16 @@ string ProgressVerifier::Finalize(const vector<shared_ptr<Pipeline>> &pipelines)
 			           violation.detail);
 			continue;
 		}
-		error += StringUtil::Format("\n- %s [%s] in pipeline %s: %s", invariant, violation.operator_name,
-		                            violation.pipeline, violation.detail);
-		failing_keys.push_back(absl::StrCat(invariant, ":", violation.operator_name));
+		absl::StrAppend(&error, "\n- ", invariant, " [", violation.operator_name, "] in pipeline ", violation.pipeline,
+		                ": ", violation.detail);
+		absl::StrAppend(&failing_keys, failing_keys.empty() ? "" : ",", invariant, ":", violation.operator_name);
 	}
 	violations.clear();
 	if (error.empty()) {
 		return error;
 	}
-	return "Progress verification failed:" + error + "\nIgnore with SET debug_verify_progress_ignore='" +
-	       StringUtil::Join(failing_keys, ",") + "'";
+	return absl::StrCat("Progress verification failed:", error, "\nIgnore with SET debug_verify_progress_ignore='",
+	                    failing_keys, "'");
 }
 
 } // namespace duckdb

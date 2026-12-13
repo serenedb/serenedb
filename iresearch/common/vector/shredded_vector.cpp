@@ -5,6 +5,8 @@
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/function/scalar/variant_utils.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 ShreddedVectorBuffer::ShreddedVectorBuffer(Vector &shredded_data_p, count_t count_p)
@@ -35,7 +37,7 @@ void ShreddedVectorBuffer::VerifyInternal(const LogicalType &type, const Selecti
 string ShreddedVectorBuffer::ToString(const LogicalType &type, idx_t count) const {
 	auto &shredded = StructVector::GetEntries(*shredded_data)[1];
 	auto &unshredded = StructVector::GetEntries(*shredded_data)[0];
-	return "Shredded: " + shredded.ToString() + ", Unshredded: " + unshredded.ToString();
+	return absl::StrCat("Shredded: ", shredded.ToString(), ", Unshredded: ", unshredded.ToString());
 }
 
 void ShreddedVectorBuffer::SetVectorType(VectorType new_vector_type) {
@@ -44,10 +46,6 @@ void ShreddedVectorBuffer::SetVectorType(VectorType new_vector_type) {
 
 bool ShreddedVectorBuffer::TrySerialize(Serializer &serializer, const LogicalType &type,
                                         bool compressed_serialization) const {
-	// older versions cannot read shredded vectors - these are unshredded prior to serialization instead
-	if (!serializer.ShouldSerialize(StorageVersion::V2_0_0)) {
-		return false;
-	}
 	serializer.WriteProperty(90, "vector_type", VectorType::SHREDDED_VECTOR);
 	serializer.WriteProperty(91, "shredded_type", shredded_data->GetType());
 	serializer.WriteObject(92, "shredded_data", [&](Serializer &object) {

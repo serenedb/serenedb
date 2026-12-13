@@ -11,6 +11,8 @@
 #include "iresearch/function/scalar/nested_functions.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 namespace {
@@ -62,7 +64,7 @@ struct HistogramBinState {
 			bin_boundaries->push_back(OP::template ExtractValue<T>(bin_child_data, bin_list.offset + i, aggr_input));
 		}
 		// sort the bin boundaries
-		std::sort(bin_boundaries->begin(), bin_boundaries->end());
+		absl::c_sort(*bin_boundaries);
 		// ensure there are no duplicate bin boundaries
 		for (idx_t i = 1; i < bin_boundaries->size(); i++) {
 			if (Equals::Operation((*bin_boundaries)[i - 1], (*bin_boundaries)[i])) {
@@ -120,7 +122,7 @@ struct HistogramRange {
 
 	template <class T>
 	static idx_t GetBin(T value, const unsafe_vector<T> &bin_boundaries) {
-		auto entry = std::lower_bound(bin_boundaries.begin(), bin_boundaries.end(), value);
+		auto entry = absl::c_lower_bound(bin_boundaries, value);
 		return UnsafeNumericCast<idx_t>(entry - bin_boundaries.begin());
 	}
 };
@@ -130,7 +132,7 @@ struct HistogramExact {
 
 	template <class T>
 	static idx_t GetBin(T value, const unsafe_vector<T> &bin_boundaries) {
-		auto entry = std::lower_bound(bin_boundaries.begin(), bin_boundaries.end(), value);
+		auto entry = absl::c_lower_bound(bin_boundaries, value);
 		if (entry == bin_boundaries.end() || !(*entry == value)) {
 			// entry not found - return last bucket
 			return bin_boundaries.size();

@@ -3,6 +3,8 @@
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/string_util.hpp"
 
+#include <absl/strings/str_cat.h>
+
 #include <cstring>
 
 namespace duckdb {
@@ -60,7 +62,7 @@ TextEscaping::TextEscaping(string quote_p, uint32_t backslashes_p, char delimite
 }
 
 TextEscaping TextEscaping::InArray() const {
-	return TextEscaping(string(backslashes, '\\') + quote, backslashes * 2, delimiter, controls);
+	return TextEscaping(absl::StrCat(string(backslashes, '\\'), quote), backslashes * 2, delimiter, controls);
 }
 
 TextEscaping TextEscaping::InRecord() const {

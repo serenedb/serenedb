@@ -14,6 +14,8 @@
 #include "iresearch/storage/statistics/numeric_stats.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 static idx_t CapMinMaxDistinctCount(uint64_t distinct_count, idx_t base_table_cardinality) {
@@ -177,7 +179,8 @@ RelationStats RelationStatisticsHelper::ExtractGetStats(LogicalGet &get, ClientC
 			distinct_count = DistinctCount(cardinality_after_filters, DistinctCountSource::CARDINALITY);
 		}
 		result.columns.emplace_back(binding, distinct_count,
-		                            Identifier(get.GetName() + "." + get.GetColumnName(column_id)));
+		                            Identifier(absl::StrCat(get.GetName(), ".",
+		                                                    get.GetColumnName(column_id).GetIdentifierName())));
 	}
 	result.stats_initialized = true;
 	D_ASSERT(base_table_cardinality >= cardinality_after_filters);
@@ -191,7 +194,7 @@ RelationStats RelationStatisticsHelper::ExtractDelimGetStats(LogicalDelimGet &de
 	result.stats_initialized = true;
 	for (auto &binding : delim_get.GetColumnBindings()) {
 		result.columns.emplace_back(binding, DistinctCount(1, DistinctCountSource::CARDINALITY),
-		                            Identifier("column" + to_string(binding.column_index)));
+		                            Identifier(absl::StrCat("column", binding.column_index.GetIndex())));
 	}
 	result.Verify(delim_get.GetColumnBindings());
 	return result;

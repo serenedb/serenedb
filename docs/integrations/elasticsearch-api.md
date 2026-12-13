@@ -51,15 +51,20 @@ The server reports version 8.11.0. Responses from its endpoints carry the `X-Ela
 
 ## Authentication
 
-Every request needs an `Authorization` header, from the local machine too. A request without one or with wrong credentials gets `401` with a `WWW-Authenticate: Basic` challenge.
+Every request needs credentials, from the local machine too. A request without them or with wrong ones gets `401` with a `WWW-Authenticate: Basic` challenge, and a `Bearer` one too where an `oauth` or `jwt` rule applies.
 
-The header carries a catalog role and its [password](../security/client_authentication.md#passwords), the same credentials `psql` uses, as base64 of `<role>:<password>` after any of these schemes:
+The `Authorization` header carries a catalog role and its [password](../security/client_authentication.md#passwords), the same credentials `psql` uses, as base64 of `<role>:<password>` after any of these schemes, or a token alone after `Bearer`:
 
 | Scheme | Header |
 |---|---|
 | `Basic` | `Authorization: Basic <base64 of role:password>` |
 | `ApiKey` | `Authorization: ApiKey <base64 of role:password>` |
 | `Bearer` | `Authorization: Bearer <base64 of role:password>` |
+| `Bearer` | `Authorization: Bearer <JWT>`, under an [`oauth` or `jwt` rule](../security/client_authentication.md), which maps the token to its role |
+
+Over `https://`, a client certificate a `cert` rule accepts logs in without the header, as the role it maps to. A listener started with `anonymous_role=<role>` lets a request without credentials in as that role, when a rule (`trust`) admits it.
+
+`GET /_security/_authenticate` returns the role a request runs as, with the method that admitted it as the realm (`native` for passwords and `trust`, `ldap`, `pki` for certificates, `jwt` for tokens). A request with the header `es-security-runas-user: <role>` runs as that role, as after `SET ROLE`: the login must be a member of it, otherwise the request gets `403`.
 
 A login follows the server's [client authentication rules](../security/client_authentication.md), as a `psql` login does, whatever the scheme: with the default rules `postgres` is trusted from a loopback address, which is why the examples on this page use `-u postgres:`, and every other role needs its password. A role that does not exist or has no `LOGIN`, a role whose `VALID UNTIL` has passed, a wrong password and a login a rule rejects get `401`.
 
@@ -528,7 +533,7 @@ Errors use the Elasticsearch envelope:
 | 400 | `invalid_index_name_exception` | an index name outside the naming rules |
 | 400 | `resource_already_exists_exception` | the index already exists |
 | 400 | `query_shard_exception` | a sort or aggregation on a field that is not in the mapping |
-| 403 | `security_exception` | the role does not exist or cannot log in, or lacks a [privilege](#privileges) the request needs |
+| 403 | `security_exception` | the role lacks a [privilege](#privileges) the request needs |
 | 404 | `index_not_found_exception` | the index does not exist |
 | 404 | `resource_not_found_exception` | `_source/<id>` for a missing document |
 | 404 | `search_context_missing_exception` | a scroll ID that does not decode |
@@ -536,4 +541,9 @@ Errors use the Elasticsearch envelope:
 | 429 | `es_rejected_execution_exception` | the role or the listener's database has reached its `CONNECTION LIMIT` |
 | 500 | `exception` | any other failure |
 
-A few answers have no envelope: `401` with `{"error":"unauthorized"}` for missing or wrong credentials, `404` with `{"error":"not_found"}` for a path the API does not serve, `413` for a body over 100 MiB and, as in Elasticsearch, the `404` with `"found": false` for a missing document on `GET /<index>/_doc/<id>`.
+A few answers have no envelope:
+
+- `401` with `{"error":"unauthorized"}` for missing or wrong credentials, and for a role that doesn't exist or has `NOLOGIN`
+- `404` with `{"error":"not_found"}` for a path the API does not serve
+- `413` for a body over 100 MiB
+- `404` with `"found": false` for a missing document on `GET /<index>/_doc/<id>`, as in Elasticsearch

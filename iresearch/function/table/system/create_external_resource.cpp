@@ -14,6 +14,8 @@
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/parser/qualified_name.hpp"
 
+#include <absl/strings/str_cat.h>
+
 #include <chrono>
 #include <thread>
 
@@ -34,7 +36,7 @@ static Value ExtraInfo(const string &key, const string &value) {
 static void LogExternalResourceOperation(ClientContext &context, const string &resource_type,
                                          const string &resource_name, const char *operation, const string &error,
                                          const Value &extra_info) {
-	DUCKDB_LOG(context, ExternalResourceLogType, resource_type, resource_name, string(operation), error, extra_info);
+	DUCKDB_LOG(context, ExternalResourceLogType, resource_type, resource_name, operation, error, extra_info);
 }
 
 //! Defaults for the readiness poll loop, both overridable per call via named parameters. A timeout of 0
@@ -46,7 +48,7 @@ static constexpr int64_t DEFAULT_POLL_INTERVAL_SECONDS = 5;
 static constexpr int64_t MAX_READINESS_SECONDS = 30LL * 24 * 60 * 60;
 
 //! Look up a key in a MAP(VARCHAR, VARCHAR) Value. Returns false if absent (or the map is NULL).
-static bool MapTryGet(const Value &map_value, const string &key, string &out) {
+static bool MapTryGet(const Value &map_value, std::string_view key, string &out) {
 	if (map_value.IsNull()) {
 		return false;
 	}
@@ -60,7 +62,7 @@ static bool MapTryGet(const Value &map_value, const string &key, string &out) {
 	return false;
 }
 
-Value RequireResourceMap(const Value &value, const string &function_name, const string &column) {
+Value RequireResourceMap(const Value &value, std::string_view function_name, std::string_view column) {
 	if (value.IsNull()) {
 		return value;
 	}
@@ -178,7 +180,7 @@ static void CreateExternalResourceFunction(ClientContext &context, TableFunction
 	// Resolve the callbacks in the search path captured at registration, so unqualified names in a non-default
 	// schema/catalog keep resolving here (not against this fresh connection's default, nor the current path).
 	if (!type->search_path.empty()) {
-		auto set_res = con.Query("SET search_path = " + Value(type->search_path).ToSQLString());
+		auto set_res = con.Query(absl::StrCat("SET search_path = ", Value(type->search_path).ToSQLString()));
 		if (set_res->HasError()) {
 			throw InvalidInputException(
 			    "create_external_resource: could not apply resource type \"%s\" registered search path (%s): %s",
@@ -197,8 +199,8 @@ static void CreateExternalResourceFunction(ClientContext &context, TableFunction
 			throw InvalidInputException("create_external_resource: resource type \"%s\" has no create function",
 			                            bind_data.type_name);
 		}
-		auto sql = "SELECT * FROM " + QualifiedName::Parse(type->create_function).ToString() + "(" +
-		           bind_data.params.ToSQLString() + ")";
+		auto sql = absl::StrCat("SELECT * FROM ", QualifiedName::Parse(type->create_function).ToString(), "(",
+		                        bind_data.params.ToSQLString(), ")");
 		// Log the operation's real outcome: the callback query returning without error is not yet success, the
 		// result still has to satisfy the contract below. Logging from the catch also covers throws added later.
 		try {
@@ -242,8 +244,8 @@ static void CreateExternalResourceFunction(ClientContext &context, TableFunction
 				return;
 			}
 			try {
-				auto sql = "SELECT * FROM " + QualifiedName::Parse(destroy_function).ToString() + "(" +
-				           handle.ToSQLString() + ")";
+				auto sql = absl::StrCat("SELECT * FROM ", QualifiedName::Parse(destroy_function).ToString(), "(",
+				                        handle.ToSQLString(), ")");
 				auto res = con.Query(sql);
 				LogExternalResourceOperation(context, resource_type, resource_name, "destroy",
 				                             res->HasError() ? res->GetError() : string(), NoExtraInfo());
@@ -276,8 +278,9 @@ static void CreateExternalResourceFunction(ClientContext &context, TableFunction
 		// Cooperative cancellation: this blocking loop never yields back to the executor, so surface a
 		// pending Ctrl-C / max_execution_time ourselves (InterruptCheck throws InterruptException on either).
 		context.InterruptCheck();
-		auto status_sql = "SELECT state, result FROM " + QualifiedName::Parse(type->status_function).ToString() + "(" +
-		                  handle.ToSQLString() + ")";
+		auto status_sql = absl::StrCat("SELECT state, result FROM ",
+		                               QualifiedName::Parse(type->status_function).ToString(), "(",
+		                               handle.ToSQLString(), ")");
 		// One log entry per poll, written once the poll's outcome is known, so a poll is never recorded as 'ok'
 		// only to fail validation a few lines later. The catch also covers the 'failed' and timeout throws.
 		bool ready = false;
@@ -427,8 +430,8 @@ static void DestroyExternalResourceFunction(ClientContext &context, TableFunctio
 
 	// CALL <deleter_function>(<deleter_payload>) on a separate internal connection.
 	Connection con(DatabaseInstance::GetDatabase(context));
-	auto sql = "SELECT * FROM " + QualifiedName::Parse(bind_data.deleter_function).ToString() + "(" +
-	           bind_data.deleter_payload.ToSQLString() + ")";
+	auto sql = absl::StrCat("SELECT * FROM ", QualifiedName::Parse(bind_data.deleter_function).ToString(), "(",
+	                        bind_data.deleter_payload.ToSQLString(), ")");
 	// resource_type/name are unknown at this callsite (the deleter binding does not carry them).
 	try {
 		auto result = con.Query(sql);

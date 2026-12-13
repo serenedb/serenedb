@@ -34,6 +34,7 @@
 #include <iresearch/catalog/catalog_transaction.hpp>
 #include <iresearch/common/error_data.hpp>
 #include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/types/timestamp.hpp>
 #include <iresearch/main/client_data.hpp>
 #include <iresearch/main/connection.hpp>
 #include <iresearch/main/prepared_statement.hpp>
@@ -42,6 +43,7 @@
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
+#include <iresearch/utils/pg/error_mapping.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/static_strings.hpp>
 #include <limits>
@@ -57,6 +59,7 @@
 #include <yaclib/coro/future.hpp>
 #include <yaclib/coro/task.hpp>
 
+#include "catalog/transaction.h"
 #include "network/cancel_registry.h"
 #include "network/connection.h"
 #include "network/cpu_resumer.h"
@@ -87,6 +90,7 @@ struct HttpServerContext {
   // protocols); null => trust, matching the pg session.
   const CredentialProvider* credentials = nullptr;
   bool login = true;
+  bool run_as = false;
   // Shared live-connection counter + the cap this listener enforces (0 =
   // unlimited). Over-cap connections get a 503 then close.
   std::atomic<uint32_t>* active = nullptr;
@@ -103,8 +107,8 @@ struct HttpServerContext {
   // The database sessions connect to; empty means the default database.
   std::string database;
   std::string schema;
-  // HAProxy PROXY-protocol preface policy (off / optional / require); never
-  // set on an https listener (the header precedes the TLS handshake).
+  std::string anonymous_role;
+  // HAProxy PROXY-protocol preface policy (off / optional / require).
   ProxyMode proxy = ProxyMode::Off;
   std::vector<pg::hba::Subnet> proxy_from;
   std::chrono::milliseconds auth_timeout{0};
@@ -134,6 +138,7 @@ class HttpSession final
       _router{ctx.router},
       _credentials{ctx.credentials},
       _login{ctx.login},
+      _run_as_header{ctx.run_as},
       _active{ctx.active},
       _cancel{ctx.cancel},
       _sessions{ctx.sessions},
@@ -141,6 +146,7 @@ class HttpSession final
       _cors_origins{ctx.cors_origins},
       _database{ctx.database},
       _schema{ctx.schema},
+      _anonymous_role{ctx.anonymous_role},
       _proxy{ctx.proxy},
       _proxy_from{ctx.proxy_from},
       _auth_timeout{ctx.auth_timeout},
@@ -154,6 +160,7 @@ class HttpSession final
       _router{ctx.router},
       _credentials{ctx.credentials},
       _login{ctx.login},
+      _run_as_header{ctx.run_as},
       _active{ctx.active},
       _cancel{ctx.cancel},
       _sessions{ctx.sessions},
@@ -161,6 +168,7 @@ class HttpSession final
       _cors_origins{ctx.cors_origins},
       _database{ctx.database},
       _schema{ctx.schema},
+      _anonymous_role{ctx.anonymous_role},
       _proxy{ctx.proxy},
       _proxy_from{ctx.proxy_from},
       _auth_timeout{ctx.auth_timeout},
@@ -189,6 +197,17 @@ class HttpSession final
 
   // --- RequestContext -------------------------------------------------------
   duckdb::Connection& Connection() final {
+    if (_conn && !_conn_checked) {
+      absl::Cleanup release = [this] { ReleaseConnection(); };
+      RequireLogin();
+      if (!_run_as.empty()) {
+        auto& context = *_conn->context;
+        context.security.Refresh(context);
+        context.RunFunctionInTransaction([&] { RunAs(); });
+      }
+      std::move(release).Cancel();
+      _conn_checked = true;
+    }
     if (!_conn) {
       if (!_login) {
         THROW_SQL_ERROR(
@@ -196,19 +215,9 @@ class HttpSession final
           ERR_MSG("a request to an endpoint without logins runs no SQL"));
       }
       const auto dbname = DatabaseName();
-      const std::string_view user = _identity.user.empty()
-                                      ? irs::StaticStrings::kDefaultUser
-                                      : _identity.user;
+      const std::string_view user = LoginUser();
       SDB_PARK_ONCE_ON_FAILURE("pause_http_connection");
-      auto login = sdb::pg::RequireLoginRole(user, dbname);
-      if (!login.role) {
-        THROW_SQL_ERROR_FROM_DATA(std::move(login.error));
-      }
-      if (_identity.role && login.role != _identity.role) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
-          ERR_MSG("role with OID ", _identity.role, " does not exist"));
-      }
+      const auto login = RequireLogin();
       const auto& role = login.role;
       const auto database_id = login.database;
 
@@ -216,6 +225,7 @@ class HttpSession final
         MakeConnection(irs::DuckDBEngine::Instance().instance(),
                        {.user = user,
                         .system_user = _identity.system_user,
+                        .claims = _identity.claims,
                         .role = role,
                         .database = dbname,
                         .database_id = database_id,
@@ -235,9 +245,14 @@ class HttpSession final
       _progress =
         sdb::pg::ProgressRegistration{_connection_ctx->ProgressSource()};
       sdb::pg::CheckConnectionLimits(login, dbname);
-      _conn->context->RunFunctionInTransaction(
-        [&] { _connection_ctx->ApplyRoleSettings(); });
-      _conn_identity = _identity;
+      _conn->context->RunFunctionInTransaction([&] {
+        _connection_ctx->ApplyRoleSettings();
+        if (!_run_as.empty()) {
+          RunAs();
+        }
+      });
+      _conn_run_as = _run_as;
+      _conn_checked = true;
       std::move(release).Cancel();
     }
     return *_conn;
@@ -407,20 +422,90 @@ class HttpSession final
     _conn.reset();
   }
 
+  std::string_view LoginUser() const {
+    return _identity.user.empty() ? irs::StaticStrings::kDefaultUser
+                                  : std::string_view{_identity.user};
+  }
+
+  sdb::pg::LoginCheck RequireLogin() {
+    auto login = sdb::pg::RequireLoginRole(LoginUser(), DatabaseName());
+    if (!login.role) {
+      THROW_SQL_ERROR_FROM_DATA(std::move(login.error));
+    }
+    if (_identity.role && login.role != _identity.role) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
+        ERR_MSG("role with OID ", _identity.role, " does not exist"));
+    }
+    return login;
+  }
+
+  void RunAs() {
+    try {
+      _connection_ctx->SetSettingChecked("role", _run_as);
+    } catch (const std::exception& e) {
+      if (irs::pg::ToSqlError(e).errcode != ERRCODE_UNDEFINED_OBJECT) {
+        throw;
+      }
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+        ERR_MSG("permission denied to set role \"", _run_as, "\""));
+    }
+  }
+
+  const http::Negotiation& NegotiateCoding(std::string_view accept_encoding) {
+    if (!_negotiated || accept_encoding != _accept_encoding) {
+      _negotiation = http::NegotiateContentCoding(accept_encoding);
+      _accept_encoding.assign(accept_encoding);
+      _negotiated = true;
+    }
+    return _negotiation;
+  }
+
+  std::string_view CorsHeaders(std::string_view origin) {
+    if (origin == _cors_origin) {
+      return _cors_headers;
+    }
+    _cors_origin.assign(origin);
+    _cors_headers.clear();
+    if (_cors_origins == "*") {
+      _cors_headers = "Access-Control-Allow-Origin: *\r\n";
+      return _cors_headers;
+    }
+    for (const std::string_view allowed :
+         absl::StrSplit(_cors_origins, ',', absl::SkipEmpty())) {
+      if (absl::StripAsciiWhitespace(allowed) == origin) {
+        absl::StrAppend(&_cors_headers, "Access-Control-Allow-Origin: ", origin,
+                        "\r\nAccess-Control-Allow-Credentials: "
+                        "true\r\nVary: Origin\r\n");
+        break;
+      }
+    }
+    return _cors_headers;
+  }
+
   std::string_view DatabaseName() const {
     return _database.empty() ? irs::StaticStrings::kDefaultDatabase : _database;
   }
 
-  void BindUser(SessionScope scope) {
-    if (_conn &&
-        (scope == SessionScope::Request || _conn_identity != _identity)) {
+  void BindUser(SessionScope scope, const HttpRequest& request) {
+    if (_run_as_header) {
+      if (const auto run_as = request.Header(HttpHeader::RunAsUser);
+          run_as != _run_as) {
+        _run_as.assign(run_as);
+      }
+    }
+    if (_conn && (scope == SessionScope::Request || _conn_run_as != _run_as)) {
       ReleaseConnection();
     }
   }
 
   bool KnownLogin(const Sha256Digest& digest) const {
     return _identity.role && ConstantTimeEqual(digest, _authorization_digest) &&
-           pg::ReadRoleLogin(_identity.user).oid == _identity.role;
+           _login_auth_epoch == catalog::Transactions::Get().AuthEpoch() &&
+           (_login_valid_until == std::numeric_limits<int64_t>::max() ||
+            duckdb::Timestamp::GetCurrentTimestamp().value <
+              _login_valid_until);
   }
 
   // Incremental llhttp feed over the recv channel. Returns the head event or
@@ -439,8 +524,10 @@ class HttpSession final
   asio_ns::io_context& _io;
   asio_ns::steady_timer _deadline;
   HttpRouter& _router;
+  RouteScratch _route;
   const CredentialProvider* _credentials = nullptr;
   bool _login = true;
+  bool _run_as_header = false;
   std::atomic<uint32_t>* _active = nullptr;
   CancelRegistry* _cancel = nullptr;
   std::shared_ptr<CancelToken> _cancel_token;
@@ -448,8 +535,14 @@ class HttpSession final
   yaclib::WaitGroup<>* _sessions = nullptr;
   uint32_t _max_conn = 0;
   std::string_view _cors_origins;
+  std::string _cors_origin;
+  std::string _cors_headers;
+  std::string _accept_encoding;
+  http::Negotiation _negotiation;
+  bool _negotiated = false;
   std::string_view _database;
   std::string_view _schema;
+  std::string_view _anonymous_role;
   ProxyMode _proxy = ProxyMode::Off;
   std::span<const pg::hba::Subnet> _proxy_from;
   std::chrono::milliseconds _auth_timeout;
@@ -473,8 +566,12 @@ class HttpSession final
   // first.
   std::array<PreparedCache, kPreparedSlots> _prepared;
   http::AuthContext _identity;
-  http::AuthContext _conn_identity;
+  std::string _run_as;
+  std::string _conn_run_as;
+  bool _conn_checked = false;
   Sha256Digest _authorization_digest{};
+  uint64_t _login_auth_epoch = 0;
+  int64_t _login_valid_until = 0;
 };
 
 template<SocketKind Kind>
@@ -483,6 +580,11 @@ yaclib::Task<bool> HttpSession<Kind>::Negotiate() {
     co_return false;
   }
   if constexpr (Kind == SocketKind::Ssl) {
+    std::string received;
+    if (_recv.Readable()) {
+      received = _recv.Front();
+      _recv.Consume(received.size());
+    }
     // Header timeout for the handshake; cancelled on exit, the handler holds a
     // self so a fire racing teardown is harmless.
     absl::Cleanup deadline_guard = [this] { _deadline.cancel(); };
@@ -493,7 +595,8 @@ yaclib::Task<bool> HttpSession<Kind>::Negotiate() {
           self->_socket.Close();
         }
       });
-    if (co_await _socket.Handshake().NoThrow()) {
+    if (co_await _socket.Handshake(asio_ns::ssl::stream_base::server, received)
+          .NoThrow()) {
       co_return false;
     }
   }
@@ -747,8 +850,8 @@ yaclib::Future<> HttpSession<Kind>::SessionMain() {
       http::HttpResponseWriter writer{_send, *this, keep_alive, head_only};
       bool close = false;
       do {
-        const auto negotiated = http::NegotiateContentCoding(
-          request.Header(HttpHeader::AcceptEncoding));
+        const auto& negotiated =
+          NegotiateCoding(request.Header(HttpHeader::AcceptEncoding));
         if (negotiated.acceptance == http::Acceptance::Malformed) {
           writer.Error(http::HttpStatus::BadRequest, "bad_accept_encoding");
           co_await DrainSendOnTask();
@@ -777,26 +880,10 @@ yaclib::Future<> HttpSession<Kind>::SessionMain() {
           break;
         }
 
-        std::string cors_headers;
         if (const std::string_view origin = request.Header(HttpHeader::Origin);
             !origin.empty() && !_cors_origins.empty()) {
-          bool allowed = _cors_origins == "*";
-          if (!allowed) {
-            for (std::string_view o :
-                 absl::StrSplit(_cors_origins, ',', absl::SkipEmpty())) {
-              if (absl::StripAsciiWhitespace(o) == origin) {
-                allowed = true;
-                break;
-              }
-            }
-          }
-          if (allowed) {
-            cors_headers =
-              _cors_origins == "*"
-                ? std::string{"Access-Control-Allow-Origin: *\r\n"}
-                : absl::StrCat("Access-Control-Allow-Origin: ", origin,
-                               "\r\nAccess-Control-Allow-Credentials: "
-                               "true\r\nVary: Origin\r\n");
+          if (const auto cors_headers = CorsHeaders(origin);
+              !cors_headers.empty()) {
             if (request.method == HttpMethod::Options) {
               writer.Fixed(
                 http::HttpStatus::NoContent, "text/plain", "",
@@ -817,24 +904,51 @@ yaclib::Future<> HttpSession<Kind>::SessionMain() {
           const auto authorization = request.Header(HttpHeader::Authorization);
           const auto digest = Sha256(authorization);
           if (!KnownLogin(digest)) {
+            const auto auth_epoch = catalog::Transactions::Get().AuthEpoch();
             auto login = co_await http::Authenticate(
-              _credentials, authorization, _peer, DatabaseName(), _host, *this);
+              _credentials, authorization, _anonymous_role, _peer,
+              DatabaseName(), _host, *this);
             refused = login.status;
             if (refused == http::HttpStatus::None) {
+              if (_conn && login.context == _identity) {
+                _conn_checked = false;
+              } else if (_conn) {
+                ReleaseConnection();
+              }
               _authorization_digest = digest;
               _identity = std::move(login.context);
+              _login_auth_epoch = auth_epoch;
+              _login_valid_until = login.valid_until;
             }
           }
         }
         if (refused != http::HttpStatus::None) {
-          writer.Fixed(refused, http::kJsonContentType,
-                       R"({"error":"unauthorized"})",
-                       "WWW-Authenticate: Basic realm=\"serenedb\"\r\n");
+          std::shared_ptr<const pg::hba::Ruleset> ruleset;
+          const pg::hba::Rule* token_rule = nullptr;
+          if (pg::hba::HasTokenRules()) {
+            ruleset = pg::hba::GetHbaRuleset();
+            const auto find = [&] {
+              return pg::TokenRule(*ruleset, _peer, DatabaseName(), _host);
+            };
+            token_rule = ruleset->resolves_host && !_peer.is_local
+                           ? co_await this->Offload(find)
+                           : find();
+          }
+          if (token_rule) {
+            const auto refusal =
+              http::Refuse(*token_rule, request, Kind == SocketKind::Ssl);
+            writer.Fixed(refusal.status, http::kJsonContentType, refusal.body,
+                         refusal.headers);
+          } else {
+            writer.Fixed(refused, http::kJsonContentType,
+                         http::kUnauthorizedBody, http::kBasicChallenge);
+          }
         } else if (const auto decoding = DecodeRequestBody(request);
                    decoding.status != http::HttpStatus::None) {
           writer.Error(decoding.status, decoding.error);
-        } else if (const auto route = _router.Match(request); route.handler) {
-          BindUser(route.session);
+        } else if (const auto route = _router.Match(request, _route);
+                   route.handler) {
+          BindUser(route.session, request);
           try {
             co_await route.handler->Handle(*this, request, writer);
           } catch (const std::exception& e) {

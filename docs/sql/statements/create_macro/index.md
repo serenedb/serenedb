@@ -12,8 +12,7 @@ import DocCallout from "@site/src/components/DocCallout";
 
 The `CREATE MACRO` statement can create a scalar or table macro (function) in the catalog.
 
-For a scalar macro, `CREATE MACRO` is followed by the name of the macro, and optionally parameters within a set of parentheses. The keyword `AS` is next, followed by the text of the macro. By design, a scalar macro may only return a single value.
-For a table macro, the syntax is similar to a scalar macro except `AS` is replaced with `AS TABLE`. A table macro may return a table of arbitrary size and shape.
+For a scalar macro, `CREATE MACRO` is followed by the name of the macro, and optionally parameters within a set of parentheses. The keyword `AS` is next, followed by the text of the macro. By design, a scalar macro may only return a single value. For a table macro, the syntax is similar to a scalar macro except `AS` is replaced with `AS TABLE`. A table macro may return a table of arbitrary size and shape.
 
 <DocCallout type="tip">
 If a `MACRO` is temporary, it is only usable within the same database connection and is deleted when the connection is closed.
@@ -89,7 +88,7 @@ An argument that is a constant expression takes the place of its parameter as it
 
 ### SQL Functions
 
-`CREATE FUNCTION` also takes PostgreSQL's form of an SQL function: typed parameters, a `RETURNS` clause, `LANGUAGE sql` and the body as a string. Any language other than `sql` is not supported. The function returns its `RETURNS` type, reached from the body's type the way PostgreSQL assigns a value to a column of that type. As in PostgreSQL, a type modifier of the result, such as the precision and scale of `numeric(4,2)`, is not applied:
+`CREATE FUNCTION` also takes PostgreSQL's form of an SQL function: typed parameters, a `RETURNS` clause, `LANGUAGE sql` and the body as a string. In place of the string, the body can be an expression, as in `RETURN a + 1`, or one query, as in `BEGIN ATOMIC SELECT a + 1; END`. Any language other than `sql` is not supported. The function returns its `RETURNS` type, reached from the body's type the way PostgreSQL assigns a value to a column of that type. As in PostgreSQL, a type modifier of the result, such as the precision and scale of `numeric(4,2)`, is not applied:
 
 <SqlLogicTest id="sql/statements/create_macro/index/example_036" />
 
@@ -105,7 +104,7 @@ Inside a query of the body, a column of that query, or of a query of the body ar
 
 <SqlLogicTest id="sql/statements/create_macro/index/example_045" />
 
-A parameter takes a default after `DEFAULT` or `=`, as well as after `:=`. `IMMUTABLE`, `STABLE` and `VOLATILE`, volatile by default, are shown in `pg_proc.provolatile` and in the function's definition; what a call evaluates follows its body.
+A parameter takes a default after `DEFAULT` or `=`, as well as after `:=`. `IMMUTABLE`, `STABLE` and `VOLATILE`, volatile by default, are shown in `pg_proc.provolatile` and in the function's definition; what a call evaluates follows its body. `pg_proc.prosrc` shows a body given as a string as it was written.
 
 A function runs with the privileges of the role that calls it, also when a view calls it: the tables its body reads and the functions it calls are checked for that role, and `current_user` returns it. `SECURITY DEFINER` runs the body with the privileges of the function's owner instead, and `current_user` in the body returns the owner, while the arguments are still evaluated with the caller's privileges. The names the body looks up while it runs, such as `'myschema.t'::regclass`, `to_regclass('myschema.t')` or the object of `has_table_privilege('myschema.t', 'SELECT')`, are looked up as the owner too. The body of a `SECURITY DEFINER` function cannot change the session's role: `set_config('role', ...)` and `set_config('session_authorization', ...)` there fail with `cannot set parameter "role" within security-definer function`. `SECURITY INVOKER` is the default, and `pg_proc.prosecdef` shows which one a function uses. `SECURITY DEFINER` does not make a call slower: either way the body is optimized together with the query that calls it. A `SECURITY DEFINER` function cannot be called as a window function. Creating a function checks no privileges on the tables its body reads or writes and the functions it calls: the role the body runs as needs them when it runs. It does need `USAGE` on the function's language, `sql`, which every role has until it is [revoked from `PUBLIC`](../../../security/privileges.md#available-privileges).
 
@@ -115,7 +114,7 @@ A function that `RETURNS void` runs its body to the end, every row of a query bo
 
 <SqlLogicTest id="sql/statements/create_macro/index/example_047" />
 
-Without `SETOF`, the function returns the first row of the body, also when its result calls a set-returning function such as `unnest`. `RETURNS SETOF <type>` returns every row of the body. Called in `FROM`, the function's column is named after the function:
+Without `SETOF`, the function returns the first row of the body, also when its result calls a set-returning function such as `unnest`, and `NULL` when the body returns no rows. `RETURNS SETOF <type>` returns every row of the body. Called in `FROM`, the function's column is named after the function:
 
 <SqlLogicTest id="sql/statements/create_macro/index/example_037" />
 
@@ -165,7 +164,7 @@ By providing overloads we can have both `add_x(a, b)` and `add_x(a, b, c)` with 
 
 <RailroadDiagram source={RailroadSource} production="rrdiagram" />
 
-Macros allow you to create shortcuts for combinations of expressions.
+Macros allow you to create shortcuts for combinations of expressions. The following macro uses `b`, which is not one of its parameters, so the statement fails:
 
 <SqlLogicTest id="sql/statements/create_macro/index/example_020" />
 
@@ -203,9 +202,9 @@ The `add_pair` macro we defined above is used in a query:
 
 <SqlLogicTest id="sql/statements/create_macro/index/example_028" />
 
-Internally, `add_pair` is replaced with its definition of `a + b`:
+First, `add_pair` is replaced with its definition of `a + b`:
 
-<SqlLogicTest id="sql/statements/create_macro/index/example_029" />
+<SqlLogicTest id="sql/statements/create_macro/index/example_029" hideResult />
 
 Then, the parameters are replaced by the supplied arguments:
 
@@ -244,14 +243,13 @@ A scalar subquery made of a single expression, with no `FROM` or other clause, s
 
 ### Recursive Functions
 
-Defining recursive functions is not supported. A recursive macro expands until the expansion runs out of stack, and the statement fails with `stack depth limit exceeded`. For example, the following macro – supposed to compute the *n*th number of the Fibonacci sequence – fails:
+Defining recursive functions is not supported. A recursive macro expands until the expansion runs out of stack, and the statement fails with `stack depth limit exceeded`. For example, the following macro, which calls itself, fails:
 
 <SqlLogicTest id="sql/statements/create_macro/index/example_031" />
 
 ### Function Chaining on the First Function
 
-Macros support the dot operator for function chaining on the first function.
-For example, the following macro uses the `lower` function in the conventional form:
+Macros support the dot operator for function chaining on the first function. For example, the following macro uses the `lower` function in the conventional form:
 
 <SqlLogicTest id="sql/statements/create_macro/index/example_032" />
 

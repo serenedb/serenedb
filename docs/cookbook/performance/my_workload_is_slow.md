@@ -18,7 +18,7 @@ If you find that your workload in SereneDB is slow, we recommend performing the 
 1. Are you using indexes or constraints (primary key, unique, etc.)? If possible, try [disabling them](./schema.md#constraints), which boosts load and update performance.
 1. Are you using the correct types? For example, [use `TIMESTAMP` to encode datetime values](./schema.md#types).
 1. Are you reading from Parquet files? If so, do they have [row group sizes between 100k and 1M](./file_formats.md#the-effect-of-row-group-sizes) and file sizes between 100 MB to 10 GB?
-1. Does the query plan look right? Study it with [`EXPLAIN`](./how_to_tune_workloads.md#profiling).
+1. Does the query plan look right? Study it with [`EXPLAIN`](./how_to_tune_workloads.md#profiling), and find the slow operators with [`EXPLAIN ANALYZE`](./profiling.md#the-explain-analyze-statement).
 1. Is the workload running [in parallel](./how_to_tune_workloads.md#parallelism-multi-core-processing)? Use `htop` or the operating system's task manager to observe this.
 1. Is SereneDB using too many threads? Try [limiting the amount of threads](./how_to_tune_workloads.md#parallelism-multi-core-processing).
 

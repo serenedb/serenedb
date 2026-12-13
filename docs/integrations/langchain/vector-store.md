@@ -33,7 +33,7 @@ A store binds to a table that already exists. Create the table with [`init_vecto
 SereneDBVectorStore.create_sync(engine, embedding_service, table_name, **kwargs)
 ```
 
-The synchronous factory. `engine`, `embedding_service` and `table_name` are positional; every remaining keyword is forwarded to [`AsyncSereneDBVectorStore.create()`](./async.md#create), so the full option set is available here — including `ignore_metadata_columns`, which is the one keyword missing from [`create()`](#create)'s explicit signature.
+The synchronous factory. `engine`, `embedding_service` and `table_name` are positional; every remaining keyword is forwarded to [`AsyncSereneDBVectorStore.create()`](./async.md#create), so the full option set is available here.
 
 | Parameter | Type | Default | Meaning |
 | :--- | :--- | :--- | :--- |
@@ -44,16 +44,16 @@ The synchronous factory. `engine`, `embedding_service` and `table_name` are posi
 | `content_column` | `str` | `"content"` | Column holding page content. |
 | `embedding_column` | `str` | `"embedding"` | Column holding the vector. |
 | `metadata_columns` | `Optional[list[str]]` | `None` | Typed metadata columns to read and write. Mutually exclusive with `ignore_metadata_columns`. |
-| `ignore_metadata_columns` | `Optional[list[str]]` | `None` | Treat every column except these (and id/content/embedding) as a metadata column. |
+| `ignore_metadata_columns` | `Optional[list[str]]` | `None` | Treat every column except these (and the id, content, embedding and JSON metadata columns) as a metadata column. An empty list is the same as `None`. |
 | `id_column` | `str` | `"langchain_id"` | Primary key column. |
 | `metadata_json_column` | `Optional[str]` | `"langchain_metadata"` | JSON metadata column. Downgraded to `None` if the table has no such column. |
 | `distance_strategy` | `DistanceStrategy` | `COSINE_DISTANCE` | Distance measure for search. See [`DistanceStrategy`](./indexes.md#distancestrategy). |
 | `k` | `int` | `4` | Default number of results. |
 | `fetch_k` | `int` | `20` | Default candidate pool for MMR. |
 | `lambda_mult` | `float` | `0.5` | Default MMR diversity weight (`0` = maximal diversity, `1` = pure relevance). |
-| `index_query_options` | `Optional[QueryOptions]` | `None` | Per-query index tuning. See [`IVFQueryOptions`](./indexes.md#ivfqueryoptions). |
+| `index_query_options` | `Optional[QueryOptions]` | `None` | Per-query index tuning: [`IVFQueryOptions`](./indexes.md#ivfqueryoptions) or [`HNSWQueryOptions`](./indexes.md#hnswqueryoptions), [matching the type of the index](./indexes.md#options-mismatch). |
 | `hybrid_search_config` | `Optional[HybridSearchConfig]` | `None` | Query-time fusion settings. The combined index must already exist — see [Hybrid Search](./hybrid-search.md). |
-| `metadata_index` | `Optional[MetadataIndexConfig]` | `None` | Which indexed metadata this store filters on. May be a subset of what the index covers, but each declared field must use the type the index was built with. |
+| `metadata_index` | `Optional[MetadataIndexConfig]` | `None` | Which indexed metadata this store filters on. May be a subset of what the index covers. Declare each field with the type the index was built with, or the index does not answer filters on it. |
 
 **Validation.** The factory queries `information_schema.columns` and fails fast if the table does not match:
 
@@ -66,6 +66,7 @@ The synchronous factory. `engine`, `embedding_service` and `table_name` are posi
 | `embedding_column` absent | `Embedding column, <name>, does not exist.` |
 | `embedding_column` is not an array | `Embedding column, <name>, is type <type>. It must be a FLOAT[N] array.` |
 | A name in `metadata_columns` is absent | `Metadata column, <name>, does not exist.` |
+| A name in `ignore_metadata_columns` is absent | `Ignored metadata column, <name>, does not exist.` |
 | Both `metadata_columns` and `ignore_metadata_columns` given | `Can not use both metadata_columns and ignore_metadata_columns.` |
 
 SereneDB reports a `FLOAT[N]` column as `data_type = 'ARRAY'`; the check also accepts `USER-DEFINED` and `vector`.
@@ -80,7 +81,7 @@ A missing `metadata_json_column` is **not** an error — it is silently set to `
 store = await SereneDBVectorStore.create(engine, embedding_service, table_name, ...)
 ```
 
-An `async` factory that returns the same **synchronous** store. Use it when your setup code is already `async` but the store will be consumed synchronously. It takes the parameters listed above with the sole exception of `ignore_metadata_columns`. For an actual async store, use [`AsyncSereneDBVectorStore.create()`](./async.md#create).
+An `async` factory that returns the same **synchronous** store. Use it when your setup code is already `async` but the store will be consumed synchronously. It takes the parameters listed above. For an actual async store, use [`AsyncSereneDBVectorStore.create()`](./async.md#create).
 
 ## Adding documents {#adding}
 
@@ -94,11 +95,15 @@ ids = store.add_texts(texts, metadatas=None, ids=None, **kwargs)
 | :--- | :--- | :--- | :--- |
 | `texts` | `Iterable[str]` | — | Page content for each row. |
 | `metadatas` | `Optional[list[dict]]` | `None` | One metadata dict per text. Defaults to empty dicts. |
-| `ids` | `Optional[list]` | `None` | One id per text. Missing or `None` entries get a fresh UUID4 string. |
+| `ids` | `Optional[list]` | `None` | One id per text. `None` entries get a fresh UUID4 string, and so does every text when `ids` is not given. |
 
-Returns the list of ids actually written.
+Returns the list of ids.
 
-**How it works.** The texts are embedded with `embedding_service.aembed_documents()`, then written as a single `INSERT ... ON CONFLICT (<id_column>) DO UPDATE SET ...` executed once for the whole batch — one connection checkout, one transaction. This means the write is an **upsert**, not an append: reusing an id replaces that row's content, embedding and metadata.
+**How it works.** The texts are embedded with `embedding_service.aembed_documents()`, then written with one `INSERT ... ON CONFLICT (<id_column>) DO UPDATE SET ...` per text. This means the write is an **upsert**, not an append: reusing an id replaces that row's content, embedding and metadata. The whole batch is one transaction, so nothing is written when one of the rows fails.
+
+:::caution
+`metadatas` and `ids` need one entry for each text. If one of them is shorter than `texts`, the remaining texts are not written, and no error is raised.
+:::
 
 Metadata is routed per key: a key matching a declared metadata column is bound to that column (a `dict` value is JSON-serialized), and what remains goes into the JSON column. A declared column with no matching key binds `NULL`.
 
@@ -128,7 +133,7 @@ Takes `list[Document]` and forwards `page_content` and `metadata` to [`add_texts
 ### `delete()` {#delete}
 
 ```python
-store.delete(ids=None, filter=None)
+store.delete(ids=None, *, filter=None)
 ```
 
 | Parameter | Type | Default | Meaning |
@@ -136,7 +141,7 @@ store.delete(ids=None, filter=None)
 | `ids` | `Optional[list]` | `None` | Ids to delete. |
 | `filter` | `Optional[dict]` | `None` | A [metadata filter](./filtering.md); rows matching it are deleted. |
 
-Both may be given, in which case they are ANDed — the deleted rows are those whose id is in the list **and** which match the filter. Returns `True` when a `DELETE` was issued, and `False` when neither argument was supplied (nothing is deleted in that case).
+Both may be given, in which case they are ANDed — the deleted rows are those whose id is in the list **and** which match the filter. Returns `True` when a `DELETE` was issued, and `False` when both arguments are missing or empty (nothing is deleted in that case).
 
 ```python
 store.delete(filter={"category": {"$in": ["draft", "archived"]}})
@@ -151,11 +156,11 @@ Every search accepts `filter`, a [metadata filter dict](./filtering.md). Passing
 A search takes one of two paths, and the rest of these docs refer to them by name:
 
 - A **dense** search ranks purely by vector distance — it embeds the query (or takes your embedding), orders by the [distance strategy](./indexes.md#distancestrategy)'s operator and returns the nearest `k`. "Dense" is the usual name for this because an embedding is a dense vector, as opposed to the sparse term vector a keyword index works with. This is what every search method does by default.
-- A **hybrid** search additionally runs a lexical BM25 branch over the content column and fuses the two rankings into one order. It happens only when the store has a [`hybrid_search_config`](./hybrid-search.md) *and* a full-text query can be resolved for the call.
+- A **hybrid** search additionally runs a lexical BM25 branch over the content column and fuses the two rankings into one order. It happens only when the store has a [`hybrid_search_config`](./hybrid-search.md) or the call passes one, *and* a full-text query can be resolved for the call.
 
 The distinction shows up in three places worth knowing about: the two paths report [scores with opposite polarity](#scores); a dense search falls back to an exact table scan when the index is missing, while a hybrid search fails outright; and [MMR](#max_marginal_relevance_search) is always dense, even on a hybrid store.
 
-The dense path reads from the inverted index by name when the index exists, and falls back to an exact scan of the base table when it does not — so search works before the index is built, just more slowly.
+The dense path uses the inverted index when there is one for the store's distance strategy, and falls back to an exact scan of every row when there is not — so search works before the index is built, just more slowly. See [One index per collection](./indexes.md#one-index).
 
 ### `similarity_search()` {#similarity_search}
 
@@ -202,7 +207,7 @@ docs = store.max_marginal_relevance_search(
 | `fetch_k` | `Optional[int]` | store's `fetch_k` | Candidates to retrieve before re-selecting. |
 | `lambda_mult` | `Optional[float]` | store's `lambda_mult` | `0` maximizes diversity, `1` maximizes relevance. |
 
-Fetches `fetch_k` nearest candidates, then re-selects `k` of them with maximal marginal relevance so the results are less redundant. The selection runs client-side over the candidates' embeddings.
+Fetches `fetch_k` nearest candidates, then re-selects `k` of them with maximal marginal relevance so the results are less redundant. The selection runs client-side over the candidates' embeddings. The selected documents come back ordered by distance, nearest first.
 
 :::caution
 MMR always takes the dense path, even on a hybrid store — it never consults the lexical branch.
@@ -214,7 +219,7 @@ MMR always takes the dense path, even on a hybrid store — it never consults th
 docs = store.get_by_ids(ids)
 ```
 
-Fetches documents by primary key, in the order the ids were requested. Ids with no matching row are skipped rather than raising, so the result can be shorter than the input.
+Fetches documents by primary key, in the order the ids were requested. Ids with no matching row are skipped rather than raising, so the result can be shorter than the input. An id that is not a valid value of the id column's type raises: `"doc-1"` fails on a `UUID` column with `invalid input syntax for type uuid: "doc-1"`.
 
 ### Score semantics {#scores}
 
@@ -269,7 +274,7 @@ These methods live on the store but are documented with the classes they take, o
 
 | Method | Purpose |
 | :--- | :--- |
-| [`apply_vector_index()`](./indexes.md#apply_vector_index) | Build the vector (or combined) inverted index. |
+| [`apply_vector_index()`](./indexes.md#apply_vector_index) | Build the vector-only inverted index. |
 | [`apply_hybrid_search_index()`](./indexes.md#apply_hybrid_search_index) | Build the combined index for hybrid search. |
 | [`drop_vector_index()`](./indexes.md#drop_vector_index) | Drop it. |
 | [`reindex()`](./indexes.md#reindex) | Rebuild in place — raises `NotImplementedError`. |

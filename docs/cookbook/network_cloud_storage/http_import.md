@@ -23,3 +23,5 @@ For example:
 Moreover, the `read_parquet` function itself can also be omitted thanks to the replacement scan mechanism:
 
 <SqlLogicTest id="cookbook/network_cloud_storage/http_import/example_005" />
+
+To send a token or other headers with the request, create an [`http` secret](../../configuration/secrets_manager.md#http-secrets).

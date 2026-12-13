@@ -2,6 +2,8 @@
 #include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/planner/filter/table_filter_functions.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 unique_ptr<LogicalGet> LateMaterializationHelper::CreateLHSGet(const LogicalGet &rhs, Binder &binder) {
@@ -50,7 +52,7 @@ vector<ProjectionIndex> LateMaterializationHelper::GetOrInsertRowIds(LogicalGet 
 		if (row_id_index.IsValid()) {
 			auto &projection_ids = get.projection_ids;
 			if (!projection_ids.empty() &&
-			    std::find(projection_ids.begin(), projection_ids.end(), row_id_index) == projection_ids.end()) {
+			    !absl::c_linear_search(projection_ids, row_id_index)) {
 				projection_ids.push_back(row_id_index);
 				if (!get.types.empty()) {
 					get.types.push_back(row_id_column.type);

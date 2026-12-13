@@ -12,7 +12,7 @@ redirect_from:
     - /docs/cookbook/performance/explain_analyze
 title: "Profiling: EXPLAIN ANALYZE and reading query plans"
 sidebar_label: Profiling
-description: "Profile a slow query with EXPLAIN ANALYZE or enable_profiling, and read the time and row count of each operator in a SereneDB query plan."
+description: "Profile a slow query or search with EXPLAIN ANALYZE or enable_profiling, and read the time and row count of each operator in a SereneDB query plan."
 split: page
 ---
 
@@ -22,6 +22,10 @@ import DocCallout from "@site/src/components/DocCallout";
 Profiling is essential to help understand why certain queries exhibit specific performance characteristics.
 SereneDB contains several built-in features to enable query profiling, which this page covers.
 For a high-level example of using `EXPLAIN`, see the [“Inspect Query Plans” page](../meta/explain.md).
+
+When a whole workload is slow rather than one query, start with the [“My Workload Is Slow” checklist](./my_workload_is_slow.md), which covers memory, disks and threads as well as query plans.
+
+[Search Queries](#search-queries) lists what to look for in the profile of a slow full-text or vector search.
 
 ## Statements
 
@@ -40,7 +44,7 @@ Prepending a query with `EXPLAIN ANALYZE` both pretty-prints the query plan and 
 
 Note that the **cumulative** wall-clock time that is spent on every operator is shown. When multiple threads are processing the query in parallel, the total processing time of the query may be lower than the sum of all the times spent on the individual operators.
 
-For brevity, the samples on this page omit the optimizer and planner timing breakdown that `EXPLAIN ANALYZE` prints between the total time and the operator tree.
+The text output leaves out the time of each optimizer and planner step. `EXPLAIN (ANALYZE, FORMAT json)` gives them in its `optimizer`, `planner` and `physical_planner` fields.
 
 For multi-file reads (e.g., reading multiple Parquet files), the output includes the file names being read.
 
@@ -76,7 +80,6 @@ The following pragmas are available and can be set using either `PRAGMA` or `SET
 | [`enable_profiling`](../../reference/settings.md#enable-profiling), [`enable_profile`](../../reference/settings.md#enable-profiling)     | Turn on profiling                               | `query_tree`                                             | `query_tree`, `json`, `query_tree_optimizer`, `no_output`                                                                                                          |
 | [`profiling_coverage`](../../reference/settings.md#profiling-coverage)                                                                                        | Set the operators to profile                    | `SELECT`                                                 | `SELECT`, `ALL`                                                                                                                                                    |
 | [`profiling_output`](../../reference/settings.md#profiling-output)                                                                                            | Set a profiling output file                     | The standard error of `serened`                          | A filepath                                                                                                                                                         |
-| [`profiling_mode`](../../reference/settings.md#profiling-format)                                                                                                | Toggle additional optimizer and planner metrics | `standard`                                               | `standard`, `detailed`, `all`                                                                                                                                      |
 | [`tracked_metrics`](../../reference/settings.md#logging-metrics-and-profiling) | Enable specific metrics | `[*]` | A list of metric glob patterns, e.g. `['query.*', 'optimizer.*']` |
 | [`disable_profiling`](../../reference/settings.md#disable-profiling), [`disable_profile`](../../reference/settings.md#disable-profiling) | Turn off profiling                              |                                                          |                                                                                                                                                                    |
 
@@ -93,7 +96,6 @@ The `enable_profiling()` function configures profiling with the specified option
 | Parameter       | Type                      | Description                                                                      |
 | --------------- | ------------------------- | -------------------------------------------------------------------------------- |
 | `metrics`       | `LIST`, `STRUCT`, or JSON | Specifies which metrics to enable                                                |
-| `mode`          | `VARCHAR`                 | Profiling level: `'standard'` or `'detailed'`                                    |
 | `save_location` | `VARCHAR`                 | File path for profiling output                                                   |
 | `coverage`      | `VARCHAR`                 | Query coverage: `'select'` or `'all'`                                            |
 | `format`        | `VARCHAR`                 | Output format: `'query_tree'`, `'json'`, `'query_tree_optimizer'`, `'no_output'` |
@@ -108,15 +110,26 @@ The `disable_profiling()` function turns off profiling.
 
 <SqlLogicTest id="cookbook/performance/profiling/example_004" />
 
+<a id="detailed-profiling"></a>
+
 ## Metrics
 
 SereneDB supports a wide range of metrics that can be enabled or disabled independently.
 
-## Detailed Profiling
+## Search Queries
 
-When the `profiling_mode` is set to `detailed`, an extra set of metrics are enabled, which are only available in the `QUERY_ROOT` node.
-These include all the metrics in the Phase timing metric group.
-It is possible to toggle each of these additional metrics individually.
+A full-text or vector search runs as a scan of an inverted index. `EXPLAIN` names that scan `IRESEARCH_SCAN`. `EXPLAIN ANALYZE` names every scan `TABLE_SCAN` and shows what the index did in sections of the search's scan, which [Inverted Index Scans](#inverted-index-scans) describes line by line.
+
+These lines show where a slow search spends its time:
+
+| The profile shows | What it means | What helps |
+|---|---|---|
+| A ranked query with a `TOP_N` above the scan, or with `Rows` under `Index Filter Execute` close to the `Estimated Matches` of its filter | The index scored every match | The query shape and filters that [WAND pruning](../../sql/indexes/inverted/ranking.md#top-k-queries-and-wand-pruning) needs. A column ranked by `BM25` with `b` above 0 also needs `norm` in its [dictionary](../../sql/indexes/inverted/text-analysis.md#token-positions-and-feature-flags) |
+| A `Column Filter` whose `Rows Removed` is close to its `Rows` | A condition the index can't answer is checked on each row the index returns, and in a vector search on every row | Index the column the condition reads: a comparison, a range or a match on an indexed column joins the `Index Filter` |
+| `Posting Lists` in the thousands under a prefix, a pattern or a fuzzy match | The filter reads one list for each word it matches, in each segment | A longer prefix or a smaller edit distance |
+| A vector search with `Exact: brute force over the stored vectors` on its scan | The distance of every stored vector was computed | The [query shape the index serves](../../sql/indexes/inverted/vector-tuning.md#query-shape) |
+
+An `hnsw` index finds the nearest vectors while the scan chooses its plan, so most of the search's time shows under the plan's `Plan` line.
 
 ## Inverted Index Scans
 

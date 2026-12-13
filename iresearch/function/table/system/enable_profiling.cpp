@@ -17,7 +17,6 @@ public:
 	Value format;
 	Value coverage;
 	Value save_location;
-	Value mode;
 	Value metrics;
 };
 
@@ -66,11 +65,6 @@ static void EnableProfiling(ClientContext &context, TableFunctionInput &data, Da
 		                         bind_data.save_location, true, &role);
 	}
 
-	if (!bind_data.mode.IsNull()) {
-		PhysicalSet::SetVariable(context, Identifier(ProfilingModeSetting::Name), SetScope::SESSION, bind_data.mode,
-		                         true, &role);
-	}
-
 	if (!bind_data.metrics.IsNull()) {
 		Value metrics_value = bind_data.metrics;
 		if (metrics_value.type().id() == LogicalTypeId::VARCHAR) {
@@ -96,9 +90,6 @@ static unique_ptr<FunctionData> BindEnableProfiling(ClientContext &context, Tabl
 			break;
 		case ProfilingParameterNames::SAVE_LOCATION:
 			bind_data->save_location = named_param.second.ToString();
-			break;
-		case ProfilingParameterNames::MODE:
-			bind_data->mode = StringUtil::Lower(named_param.second.ToString());
 			break;
 		case ProfilingParameterNames::METRICS:
 			throw InternalException("enable_profiling: metrics is placed by position");
@@ -136,8 +127,7 @@ void EnableProfilingFun::RegisterFunction(BuiltinFunctions &set) {
 	                                         .AddTypedKwargs("options", TypedKwargs()
 	                                                                        .Add("format", LogicalType::VARCHAR)
 	                                                                        .Add("coverage", LogicalType::VARCHAR)
-	                                                                        .Add("save_location", LogicalType::VARCHAR)
-	                                                                        .Add("mode", LogicalType::VARCHAR)),
+	                                                                        .Add("save_location", LogicalType::VARCHAR)),
 	                                     EnableProfiling, BindEnableProfiling, EnableProfilingInit));
 
 	enable_set.AddFunction(TableFunction(FunctionSignature()
@@ -145,8 +135,7 @@ void EnableProfilingFun::RegisterFunction(BuiltinFunctions &set) {
 	                                         .AddTypedKwargs("options", TypedKwargs()
 	                                                                        .Add("format", LogicalType::VARCHAR)
 	                                                                        .Add("coverage", LogicalType::VARCHAR)
-	                                                                        .Add("save_location", LogicalType::VARCHAR)
-	                                                                        .Add("mode", LogicalType::VARCHAR)),
+	                                                                        .Add("save_location", LogicalType::VARCHAR)),
 	                                     EnableProfiling, BindEnableProfiling, EnableProfilingInit));
 
 	set.AddFunction(std::move(enable_set));

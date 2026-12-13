@@ -103,7 +103,12 @@ A prepared statement belongs to the session that prepared it and lives until it 
 
 Names follow the rules for identifiers: an unquoted name is folded to lower case and a quoted name keeps its case, so `foo`, `FOO` and `"foo"` name one statement and `"Foo"` another.
 
-Statements a client prepares through the extended query protocol share these names, exactly as the client sends them: `EXECUTE` runs them, `DEALLOCATE` drops them, and `PREPARE` cannot reuse their names. `EXECUTE` fails with SQLSTATE `0A000` for such a statement when it is a `COPY ... FROM STDIN`, a `COPY ... TO STDOUT`, an empty query, or an `ALTER TABLE ... ADD COLUMN` whose default is volatile.
+Statements a client prepares through the extended query protocol share these names, exactly as the client sends them: `EXECUTE` runs them, `DEALLOCATE` drops them, and `PREPARE` cannot reuse their names. `EXECUTE` fails with SQLSTATE `0A000` for such a statement when it is one of these:
+
+- `COPY ... FROM STDIN` or `COPY ... TO STDOUT`
+- an empty query
+- a `TRUNCATE` of several tables
+- an `ALTER TABLE ... ADD COLUMN` with `NOT NULL`, `UNIQUE` or `PRIMARY KEY`, with a serial type, or with a default that isn't a constant, such as `now()` or `1 + 1`
 
 ## Listing Prepared Statements
 
@@ -111,7 +116,7 @@ The `pg_catalog.pg_prepared_statements` view lists the prepared statements of th
 
 <SqlLogicTest id="sql/query_syntax/prepared_statements/example_013" />
 
-`generic_plans` counts the executions that ran the plan the statement already had, and `custom_plans` the executions that planned the statement first, for any of the reasons under [Plans](#plans). Each execution counts once: an `EXECUTE`, an `EXPLAIN EXECUTE`, and an execution of a statement prepared through the extended query protocol, where a Bind or Describe that plans the statement again makes its next execution count in `custom_plans`. Such a statement that is a `COPY ... FROM STDIN`, a `COPY ... TO STDOUT` or an `ALTER TABLE ... ADD COLUMN` with a volatile default is planned on every execution, and the empty query never is. Below, the lookup by primary key keeps its plan across the `INSERT`, and the sum is planned again once:
+`generic_plans` counts the executions that ran the plan the statement already had, and `custom_plans` the executions that planned the statement first, for any of the reasons under [Plans](#plans). Each execution counts once: an `EXECUTE`, an `EXPLAIN EXECUTE`, and an execution of a statement prepared through the extended query protocol, where a Bind or Describe that plans the statement again makes its next execution count in `custom_plans`. The statements `EXECUTE` refuses, listed under [Lifetime](#lifetime), are planned on every execution, except the empty query, which never is. Below, the lookup by primary key keeps its plan across the `INSERT`, and the sum is planned again once:
 
 <SqlLogicTest id="sql/query_syntax/prepared_statements/plan_counts" />
 

@@ -3,9 +3,9 @@ redirect_from:
     - /docs/guides/meta/describe
     - /docs/preview/guides/meta/describe
     - /docs/stable/guides/meta/describe
-title: "Describing Tables and Queries: DESCRIBE and SHOW TABLE"
+title: "Describing Tables and Queries: DESCRIBE"
 sidebar_label: Describe
-description: "Get the column names and types of a table or query result with DESCRIBE and SHOW TABLE. Store the output in a table or describe remote files over HTTP(S) or S3."
+description: "Get the column names and types of a table or query result with DESCRIBE. Store the output in a table or describe remote files over HTTP(S) or S3."
 split: page
 ---
 
@@ -13,7 +13,7 @@ import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
 ## Describing a Table
 
-To view the schema of a table, use `DESCRIBE TABLE` or `SHOW TABLE` followed by the table name. Without the `TABLE` keyword, a name after `SHOW` is read as a setting, not as a table (see [`SHOW`](../../sql/statements/show.md)).
+To view the schema of a table, use `DESCRIBE TABLE` followed by the table name. A name after `SHOW` is read as a setting, not as a table (see [`SHOW`](../../sql/statements/show.md)).
 
 <SqlLogicTest id="cookbook/meta/describe/table_description/example_001" />
 

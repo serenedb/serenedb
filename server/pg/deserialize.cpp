@@ -65,6 +65,7 @@
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <limits>
+#include <magic_enum/magic_enum.hpp>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -670,7 +671,7 @@ bool PgDecimalMagnitude(std::string_view data, const duckdb::LogicalType& type,
   THROW_SQL_ERROR(ERR_CODE(IsFinite(value) ? ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE
                                            : ERRCODE_FEATURE_NOT_SUPPORTED),
                   ERR_MSG("Failed to cast decimal value ", PgNumericText(value),
-                          " to type ", duckdb::TypeIdToString(type)));
+                          " to type ", magic_enum::enum_name(type)));
 }
 
 bool PgIntegerMagnitude(std::string_view data, duckdb::PhysicalType type,
@@ -1433,7 +1434,7 @@ bool DecodeBinaryDim(DeserializeContext& ctx, std::string_view data,
   const auto count = static_cast<duckdb::idx_t>(dims[depth]);
   const auto cur = duckdb::ListVector::GetListSize(vec);
   duckdb::ListVector::Reserve(vec, cur + count);
-  auto& child = duckdb::ListVector::GetEntry(vec);
+  auto& child = duckdb::ListVector::GetChildMutable(vec);
   for (duckdb::idx_t i = 0; i < count; ++i) {
     const auto child_index = cur + i;
     if (depth + 1 < ndim) {
@@ -1559,7 +1560,7 @@ bool DeserializeBinaryFixedArray(DeserializeContext& ctx, std::string_view data,
   if (leaf_fn == nullptr) {
     return false;
   }
-  auto& child = duckdb::ArrayVector::GetEntry(vec);
+  auto& child = duckdb::ArrayVector::GetChildMutable(vec);
   size_t offset = 20;
   for (duckdb::idx_t i = 0; i < size; ++i) {
     if (offset + 4 > data.size()) {
@@ -1881,7 +1882,7 @@ bool DeserializeTextList(DeserializeContext& ctx, std::string_view data,
   }
   const auto count = static_cast<duckdb::idx_t>(elements.size());
   duckdb::ListVector::Reserve(vec, cur + count);
-  auto& child = duckdb::ListVector::GetEntry(vec);
+  auto& child = duckdb::ListVector::GetChildMutable(vec);
   TextScratch scratch{ctx};
   for (duckdb::idx_t i = 0; i < count; ++i) {
     const auto index = cur + i;
@@ -2360,7 +2361,7 @@ bool DeserializeTextVector(DeserializeContext&, std::string_view data,
   }
   const auto cur = duckdb::ListVector::GetListSize(vec);
   duckdb::ListVector::Reserve(vec, cur + values.size());
-  absl::c_copy(values, Out<T>(duckdb::ListVector::GetEntry(vec)) + cur);
+  absl::c_copy(values, Out<T>(duckdb::ListVector::GetChildMutable(vec)) + cur);
   Out<duckdb::list_entry_t>(vec)[row] = {cur, values.size()};
   duckdb::ListVector::SetListSize(vec, cur + values.size());
   return true;

@@ -115,6 +115,8 @@ For a `NULL` value, `x = TRUE` is `NULL`, while `x IS TRUE` is `false`:
 
 <SqlLogicTest id="reference/sql/expressions/operators/null_tests" />
 
+[NULL values](../../../sql/data_types/nulls.md) describes what `NULL` does in functions, aggregates and sorts.
+
 ## Row comparisons
 
 Two rows of the same length, written `(a, b)` or `ROW(a, b)`, compare pair by pair:

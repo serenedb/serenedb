@@ -15,8 +15,7 @@
 namespace duckdb {
 
 enum class HLLStorageType : uint8_t {
-	HLL_V1 = 1, //! Redis HLL
-	HLL_V2 = 2, //! Our own implementation
+	HLL_V1 = 1, //! Our own implementation
 };
 
 class Serializer;

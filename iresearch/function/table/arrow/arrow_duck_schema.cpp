@@ -2,11 +2,29 @@
 #include "iresearch/common/arrow/arrow.hpp"
 #include "iresearch/common/exception.hpp"
 
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/common/arrow/schema_metadata.hpp"
 #include "iresearch/main/config.hpp"
 
+#include <absl/strings/str_split.h>
+#include <absl/strings/string_view.h>
+#include <fast_float/fast_float.h>
+
 namespace duckdb {
+
+namespace {
+
+template <typename T>
+T ParseArrowFormatInteger(std::string_view text, std::string_view format) {
+	constexpr fast_float::parse_options kStoSyntax {fast_float::chars_format::allow_leading_plus |
+	                                                fast_float::chars_format::skip_white_space};
+	T value = 0;
+	if (fast_float::from_chars_advanced(text.data(), text.data() + text.size(), value, kStoSyntax).ec != std::errc {}) {
+		throw InvalidInputException("Invalid number in Arrow format string: \"%s\"", format);
+	}
+	return value;
+}
+
+} // namespace
 
 void ArrowTableSchema::AddColumn(idx_t index, shared_ptr<ArrowType> type, const string &name) {
 	D_ASSERT(arrow_convert_data.find(index) == arrow_convert_data.end());
@@ -94,25 +112,28 @@ unique_ptr<ArrowType> ArrowType::GetTypeFromFormat(string &format) {
 	} else if (format == "g") {
 		return make_uniq<ArrowType>(LogicalType::DOUBLE);
 	} else if (format[0] == 'd') { //! this can be either decimal128 or decimal 256 (e.g., d:38,0)
-		auto extra_info = StringUtil::Split(format, ':');
+		vector<std::string_view> extra_info = absl::StrSplit(format, ':');
+		if (extra_info.back().empty()) {
+			extra_info.pop_back();
+		}
 		if (extra_info.size() != 2) {
 			throw InvalidInputException(
 			    "Decimal format of Arrow object is incomplete, it is missing the scale and width. Current format: %s",
 			    format);
 		}
-		auto parameters = StringUtil::Split(extra_info[1], ",");
+		const vector<std::string_view> parameters = absl::StrSplit(extra_info[1], ',', absl::SkipEmpty());
 		// Parameters must always be 2 or 3 values (i.e., width, scale and an optional bit-width)
 		if (parameters.size() != 2 && parameters.size() != 3) {
 			throw InvalidInputException(
 			    "Decimal format of Arrow object is incomplete, it is missing the scale or width. Current format: %s",
 			    format);
 		}
-		uint64_t width = std::stoull(parameters[0]);
-		uint64_t scale = std::stoull(parameters[1]);
+		const auto width = ParseArrowFormatInteger<uint64_t>(parameters[0], format);
+		const auto scale = ParseArrowFormatInteger<uint64_t>(parameters[1], format);
 		uint64_t bitwidth = 128;
 		if (parameters.size() == 3) {
 			// We have a bit-width defined
-			bitwidth = std::stoull(parameters[2]);
+			bitwidth = ParseArrowFormatInteger<uint64_t>(parameters[2], format);
 		}
 		if (width > 38 || bitwidth > 128) {
 			throw NotImplementedException("Unsupported Internal Arrow Type for Decimal %s", format);
@@ -192,8 +213,7 @@ unique_ptr<ArrowType> ArrowType::GetTypeFromFormat(string &format) {
 		if (format.size() <= 2 || format[1] != ':') {
 			throw InvalidInputException("Invalid Arrow fixed-size binary format string: \"%s\"", format);
 		}
-		string parameters = format.substr(2);
-		auto fixed_size = NumericCast<idx_t>(std::stoi(parameters));
+		auto fixed_size = NumericCast<idx_t>(ParseArrowFormatInteger<int>(std::string_view(format).substr(2), format));
 		auto type_info = make_uniq<ArrowStringInfo>(fixed_size);
 		return make_uniq<ArrowType>(LogicalType::BLOB, std::move(type_info));
 	} else if (format[0] == 't' && format[1] == 's') {
@@ -236,8 +256,7 @@ unique_ptr<ArrowType> ArrowType::GetTypeFromFormat(ClientContext &context, Arrow
 		if (format.size() <= 3 || format[2] != ':') {
 			throw InvalidInputException("Invalid Arrow fixed-size list format string: \"%s\"", format);
 		}
-		std::string parameters = format.substr(3);
-		auto fixed_size = NumericCast<idx_t>(std::stoi(parameters));
+		auto fixed_size = NumericCast<idx_t>(ParseArrowFormatInteger<int>(std::string_view(format).substr(3), format));
 		auto child_type = GetArrowLogicalType(context, *schema.children[0]);
 
 		auto array_type = LogicalType::ARRAY(child_type->GetDuckType(), fixed_size);
@@ -248,7 +267,8 @@ unique_ptr<ArrowType> ArrowType::GetTypeFromFormat(ClientContext &context, Arrow
 		vector<shared_ptr<ArrowType>> children;
 		for (idx_t type_idx = 0; type_idx < static_cast<idx_t>(schema.n_children); type_idx++) {
 			children.emplace_back(GetArrowLogicalType(context, *schema.children[type_idx]));
-			child_types.emplace_back(schema.children[type_idx]->name, children.back()->GetDuckType());
+			child_types.emplace_back(absl::NullSafeStringView(schema.children[type_idx]->name),
+			                         children.back()->GetDuckType());
 		}
 		auto type_info = make_uniq<ArrowStructInfo>(std::move(children));
 		auto struct_type = make_uniq<ArrowType>(LogicalType::STRUCT(std::move(child_types)), std::move(type_info));
@@ -257,11 +277,9 @@ unique_ptr<ArrowType> ArrowType::GetTypeFromFormat(ClientContext &context, Arrow
 		if (format[2] != 's') {
 			throw NotImplementedException("Unsupported Internal Arrow Type: \"%c\" Union", format[2]);
 		}
-		D_ASSERT(format[3] == ':');
-
-		std::string prefix = "+us:";
-		// TODO: what are these type ids actually for?
-		auto type_ids = StringUtil::Split(format.substr(prefix.size()), ',');
+		if (format[3] != ':') {
+			throw InvalidInputException("Invalid Arrow sparse union format string: \"%s\"", format);
+		}
 
 		child_list_t<LogicalType> members;
 		vector<shared_ptr<ArrowType>> children;
@@ -272,7 +290,7 @@ unique_ptr<ArrowType> ArrowType::GetTypeFromFormat(ClientContext &context, Arrow
 			auto type = schema.children[type_idx];
 
 			children.emplace_back(GetArrowLogicalType(context, *type));
-			members.emplace_back(type->name, children.back()->GetDuckType());
+			members.emplace_back(absl::NullSafeStringView(type->name), children.back()->GetDuckType());
 		}
 
 		auto type_info = make_uniq<ArrowStructInfo>(std::move(children));
@@ -283,12 +301,12 @@ unique_ptr<ArrowType> ArrowType::GetTypeFromFormat(ClientContext &context, Arrow
 		vector<shared_ptr<ArrowType>> children;
 		idx_t n_children = static_cast<idx_t>(schema.n_children);
 		D_ASSERT(n_children == 2);
-		D_ASSERT(string(schema.children[0]->name) == "run_ends");
-		D_ASSERT(string(schema.children[1]->name) == "values");
+		D_ASSERT(absl::NullSafeStringView(schema.children[0]->name) == "run_ends");
+		D_ASSERT(absl::NullSafeStringView(schema.children[1]->name) == "values");
 		for (idx_t i = 0; i < n_children; i++) {
 			auto type = schema.children[i];
 			children.emplace_back(GetArrowLogicalType(context, *type));
-			members.emplace_back(type->name, children.back()->GetDuckType());
+			members.emplace_back(absl::NullSafeStringView(type->name), children.back()->GetDuckType());
 		}
 
 		auto type_info = make_uniq<ArrowStructInfo>(std::move(children));

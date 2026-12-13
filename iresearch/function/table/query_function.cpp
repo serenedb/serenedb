@@ -6,9 +6,12 @@
 #include "iresearch/parser/statement/multi_statement.hpp"
 #include "iresearch/parser/statement/select_statement.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
-static unique_ptr<SubqueryRef> ParseSubquery(const string &query, ClientContext &context, const string &err_msg) {
+static unique_ptr<SubqueryRef> ParseSubquery(const string &query, ClientContext &context, std::string_view err_msg) {
 	Parser parser(context);
 	parser.ParseQuery(query);
 	if (parser.statements.size() != 1) {
@@ -58,28 +61,26 @@ static string UnionTablesQuery(TableFunctionBindInput &input) {
 			throw BinderException("Cannot use NULL as function argument");
 		}
 	}
-	string result;
-	string by_name = (input.inputs.size() == 2 &&
-	                  (input.inputs[1].type().id() == LogicalTypeId::BOOLEAN && input.inputs[1].GetValue<bool>()))
-	                     ? "BY NAME "
-	                     : ""; // 'by_name' variable defaults to false
+	const std::string_view by_name =
+	    (input.inputs.size() == 2 &&
+	     (input.inputs[1].type().id() == LogicalTypeId::BOOLEAN && input.inputs[1].GetValue<bool>()))
+	        ? "BY NAME "
+	        : ""; // 'by_name' variable defaults to false
 	if (input.inputs[0].type().id() == LogicalTypeId::VARCHAR) {
-		result += "FROM " + TableReference(input.inputs[0].ToString());
-	} else if (input.inputs[0].type() == LogicalType::LIST(LogicalType::VARCHAR)) {
-		string union_all_clause = " UNION ALL " + by_name + "FROM ";
-		const auto &children = ListValue::GetChildren(input.inputs[0]);
-
-		if (children.empty()) {
-			throw InvalidInputException("Input list is empty");
-		}
-		result += "FROM " + TableReference(children[0].ToString());
-		for (size_t i = 1; i < children.size(); ++i) {
-			result += union_all_clause + TableReference(children[i].ToString());
-		}
-	} else {
+		return absl::StrCat("FROM ", TableReference(input.inputs[0].ToString()));
+	}
+	if (input.inputs[0].type() != LogicalType::LIST(LogicalType::VARCHAR)) {
 		throw InvalidInputException("Expected a table or a list with tables as input");
 	}
-	return result;
+	const auto &children = ListValue::GetChildren(input.inputs[0]);
+	if (children.empty()) {
+		throw InvalidInputException("Input list is empty");
+	}
+	return absl::StrCat("FROM ",
+	                    absl::StrJoin(children, absl::StrCat(" UNION ALL ", by_name, "FROM "),
+	                                  [](string *out, const Value &child) {
+		                                  absl::StrAppend(out, TableReference(child.ToString()));
+	                                  }));
 }
 
 static unique_ptr<TableRef> QueryBindReplace(ClientContext &context, TableFunctionBindInput &input) {

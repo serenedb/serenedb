@@ -201,82 +201,6 @@ void ExpressionBinder::ExtractCorrelatedExpressions(Binder &binder, Expression &
 	                                      [&](Expression &child) { ExtractCorrelatedExpressions(binder, child); });
 }
 
-bool ExpressionBinder::ContainsType(const LogicalType &type, LogicalTypeId target) {
-	if (type.id() == target) {
-		return true;
-	}
-	switch (type.id()) {
-	case LogicalTypeId::STRUCT:
-	case LogicalTypeId::TUPLE: {
-		auto child_count = StructType::GetChildCount(type);
-		for (idx_t i = 0; i < child_count; i++) {
-			if (ContainsType(StructType::GetChildType(type, i), target)) {
-				return true;
-			}
-		}
-		return false;
-	}
-	case LogicalTypeId::UNION: {
-		auto member_count = UnionType::GetMemberCount(type);
-		for (idx_t i = 0; i < member_count; i++) {
-			if (ContainsType(UnionType::GetMemberType(type, i), target)) {
-				return true;
-			}
-		}
-		return false;
-	}
-	case LogicalTypeId::LIST:
-	case LogicalTypeId::MAP:
-		return ContainsType(ListType::GetChildType(type), target);
-	case LogicalTypeId::ARRAY:
-		return ContainsType(ArrayType::GetChildType(type), target);
-	default:
-		return false;
-	}
-}
-
-LogicalType ExpressionBinder::ExchangeType(const LogicalType &type, LogicalTypeId target, LogicalType new_type) {
-	if (type.id() == target) {
-		return new_type;
-	}
-	switch (type.id()) {
-	case LogicalTypeId::STRUCT:
-	case LogicalTypeId::TUPLE: {
-		// we make a copy of the child types of the struct here
-		auto child_types = StructType::GetChildTypes(type);
-		for (auto &child_type : child_types) {
-			child_type.second = ExchangeType(child_type.second, target, new_type);
-		}
-		return type.id() == LogicalTypeId::TUPLE ? LogicalType::TUPLE(std::move(child_types))
-		                                         : LogicalType::STRUCT(std::move(child_types));
-	}
-	case LogicalTypeId::UNION: {
-		auto member_types = UnionType::CopyMemberTypes(type);
-		for (auto &member_type : member_types) {
-			member_type.second = ExchangeType(member_type.second, target, new_type);
-		}
-		return LogicalType::UNION(std::move(member_types));
-	}
-	case LogicalTypeId::LIST:
-		return LogicalType::LIST(ExchangeType(ListType::GetChildType(type), target, new_type));
-	case LogicalTypeId::MAP:
-		return LogicalType::MAP(ExchangeType(ListType::GetChildType(type), target, new_type));
-	case LogicalTypeId::ARRAY:
-		return LogicalType::ARRAY(ExchangeType(ArrayType::GetChildType(type), target, new_type),
-		                          ArrayType::GetSize(type));
-	default:
-		return type;
-	}
-}
-
-bool ExpressionBinder::ContainsNullType(const LogicalType &type) {
-	return ContainsType(type, LogicalTypeId::SQLNULL);
-}
-
-LogicalType ExpressionBinder::ExchangeNullType(const LogicalType &type) {
-	return ExchangeType(type, LogicalTypeId::SQLNULL, LogicalType::INTEGER);
-}
-
 unique_ptr<Expression> ExpressionBinder::Bind(unique_ptr<ParsedExpression> &expr, optional_ptr<LogicalType> result_type,
                                               bool root_expression) {
 	// bind the main expression - a name that reaches out of this scope is resolved where it occurs
@@ -297,14 +221,6 @@ unique_ptr<Expression> ExpressionBinder::Bind(unique_ptr<ParsedExpression> &expr
 		// the binder has a specific target type: add a cast to that type
 		result = BoundCastExpression::AddCastToType(binder, std::move(result), target_type);
 	} else {
-		if (!binder.CanContainNulls()) {
-			// SQL NULL type is only used internally in the binder
-			// cast to INTEGER if we encounter it outside of the binder
-			if (ContainsNullType(result->GetReturnType())) {
-				auto exchanged_type = ExchangeNullType(result->GetReturnType());
-				result = BoundCastExpression::AddCastToType(binder, std::move(result), exchanged_type);
-			}
-		}
 		if (result->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
 			throw ParameterNotResolvedException();
 		}

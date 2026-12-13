@@ -66,6 +66,9 @@ private:
 	                                      const vector<ColumnBinding> &state, bool perform_delim);
 	column_binding_map_t<ColumnBinding> GetCurrentBindings(const vector<ColumnBinding> &state) const;
 	void RewriteCorrelatedBindings(LogicalOperator &op, const vector<ColumnBinding> &state);
+	void RewriteCorrelatedOperands(LogicalOperator &join, const vector<ColumnBinding> &left_state,
+	                               const vector<ColumnBinding> &right_state);
+	bool IsCorrelated(const Expression &expr) const;
 	void InvalidateAccessCache();
 	//! Checks whether a subtree must be evaluated in this flattener's active domain.
 	bool RequiresDomain(LogicalOperator &op) const;

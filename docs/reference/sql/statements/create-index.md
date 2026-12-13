@@ -144,7 +144,7 @@ CREATE INDEX recent_errors ON logs USING inverted(message log_dict)
   WHERE level = 'error';
 ```
 
-The predicate is a boolean expression over the table's columns; a row whose predicate evaluates to `NULL` is treated as non-matching. Queries against the index only ever see matching rows: rows enter and leave it as DML moves them across the predicate boundary. On a table, the index's fields are kept for every row, so queries on the table itself use them whatever the predicate, and a query through the index checks the predicate as one of its filters.
+The predicate is a boolean expression over the table's columns; a row whose predicate evaluates to `NULL` is treated as non-matching, as in PostgreSQL. Queries against the index only ever see matching rows: rows enter and leave it as DML moves them across the predicate boundary. On a table, the index's fields are kept for every row, so queries on the table itself use them whatever the predicate, and a query through the index checks the predicate as one of its filters.
 
 A constant predicate, one that reads no column and calls no function whose result can change (such as `now()`), is evaluated once by `CREATE INDEX`, the way a query's `WHERE` evaluates it. `WHERE 'true'` or `WHERE 1 + 1 = 2` builds an ordinary index, which `pg_indexes` shows without a `WHERE`; `WHERE 'f'` is stored as `WHERE false` and the index stays empty. A string that is not a boolean fails as in a query: `WHERE 'abc'` raises `Could not convert string 'abc' to BOOL`. This holds for plain indexes too.
 

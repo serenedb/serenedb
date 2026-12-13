@@ -233,10 +233,11 @@ SELECT replace(
     '${__TEST_DIR__}/site_docs_pattern_matching_example_013_',
     ''
 ) AS file
-FROM glob('${__TEST_DIR__}/site_docs_pattern_matching_example_013_**/README.md')
+FROM glob('${__TEST_DIR__}/**/site_docs_pattern_matching_example_013_README.md')
 ORDER BY file;
 ----
 file
+README.md
 
 # DOCS_TEST: example_014
 

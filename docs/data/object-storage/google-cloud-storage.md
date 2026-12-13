@@ -135,4 +135,4 @@ The command prints an `accessId`, which starts with `GOOG1E...`, and a `secret` 
 
 ## Putting a credential to work
 
-A credential only proves who SereneDB is. To connect to a BigLake Iceberg catalog, data files included, follow the [BigLake Iceberg cookbook](../formats/iceberg.md). [Iceberg catalog authentication](../formats/iceberg.md) lists the ways to authenticate to Iceberg catalogs in every cloud. To read and write files without a catalog, see [Querying](#querying) and [Writing](#writing) above.
+A credential only proves who SereneDB is. To connect to a BigLake Iceberg catalog, data files included, follow [Connect to Google BigLake](../formats/iceberg.md#connect-to-google-biglake). [Catalog authentication methods](../formats/iceberg.md#catalog-authentication-methods) lists the ways to authenticate to Iceberg catalogs in every cloud. To read and write files without a catalog, see [Querying](#querying) and [Writing](#writing) above.

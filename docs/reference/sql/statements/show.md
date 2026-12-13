@@ -41,6 +41,8 @@ A name after `SHOW` is read as a setting, even if a table of that name exists: `
 
 <SqlLogicTest id="reference/sql/statements/show/list_tables_004" />
 
+`SHOW TABLES FROM <schema>` lists the tables of a schema of the current database, such as `SHOW TABLES FROM public`.
+
 A table of a fresh database, listed with `SHOW TABLES`:
 
 <SqlLogicTest id="reference/sql/statements/show/example_004" />
@@ -75,4 +77,4 @@ Each row pairs a database with one of its schemas; the `current` column marks th
 
 - [DESCRIBE](describe.md) returns the columns of a table or query.
 - [SET](set.md) changes a session variable.
-- The [`information_schema`](../../system-catalogs/information-schema.md) views and the [`pg_catalog`](../../system-catalogs/pg-catalog.md) tables describe the tables, schemas and databases too, and a `sqlite_master` table is also defined.
+- The [`information_schema`](../../system-catalogs/information-schema.md) views and the [`pg_catalog`](../../system-catalogs/pg-catalog.md) tables describe the tables, schemas and databases too, and a `sqlite_master` table is also defined. Many of the [PostgreSQL system catalog tables](https://www.postgresql.org/docs/18/catalogs.html) are there.

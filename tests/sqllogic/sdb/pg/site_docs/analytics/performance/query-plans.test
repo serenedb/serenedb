@@ -74,7 +74,7 @@ PRAGMA explain_output = 'physical_only';
 
 # DOCS_TEST_RAW
 #| PRAGMA explain_output = 'physical_only';
-#| EXPLAIN SELECT * FROM tbl;
+#| EXPLAIN (FORMAT compact) SELECT * FROM tbl;
 
 # DOCS_TEST_BODY
 
@@ -91,7 +91,7 @@ PRAGMA explain_output = 'optimized_only';
 
 # DOCS_TEST_RAW
 #| PRAGMA explain_output = 'optimized_only';
-#| EXPLAIN SELECT * FROM tbl;
+#| EXPLAIN (FORMAT compact) SELECT * FROM tbl;
 
 # DOCS_TEST_BODY
 
@@ -109,7 +109,7 @@ PRAGMA explain_output = 'all';
 
 # DOCS_TEST_RAW
 #| PRAGMA explain_output = 'all';
-#| EXPLAIN SELECT * FROM tbl;
+#| EXPLAIN (FORMAT compact) SELECT * FROM tbl;
 
 # DOCS_TEST_BODY
 

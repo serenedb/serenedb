@@ -203,7 +203,7 @@ Double quotes are for the [names of columns and tables](../identifiers-and-keywo
 
 #### Join strings {#string-literal-concatenation}
 
-String literals with a line break between them become one string:
+String literals with a line break between them become one string, as in PostgreSQL:
 
 <SqlLogicTest id="reference/sql/types/index/adjacent" />
 

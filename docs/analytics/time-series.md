@@ -124,7 +124,7 @@ Store temporal data as plain `TIMESTAMP` unless the session's time zone matters 
 
 ## Time zone performance
 
-SereneDB carries the IANA time zone database, and its rules for daylight saving time hold for dates after 2037 as well.
+SereneDB's time zones follow the rules of the _International Components for Unicode_ (ICU). SereneDB carries the IANA time zone database, and its rules for daylight saving time hold for dates after 2037 as well.
 
 Binning and arithmetic in a time zone, such as `date_trunc`, `date_part`, `strftime`, `time_bucket`, the casts, `AT TIME ZONE`, interval arithmetic and `date_diff`, are fastest for values from 1900 to 2299. A value outside that range, or on a day with several time zone transitions, takes longer.
 
@@ -132,7 +132,7 @@ When a query needs the same bins over and over, a calendar table of the timestam
 
 <SqlLogicTest id="analytics/time-series/timestamps_004" />
 
-Join the resulting table, about 700,000 rows, with any timestamp column to get its bins in one step. The casts to `SMALLINT` and `TINYINT` are optional: `date_part` returns a `BIGINT` for every part, so the casts only make the table smaller.
+Join the resulting table, about 700,000 rows, with any timestamp column to get its bins in one step. To get the bins of a time zone, build the table from `TIMESTAMPTZ` values in place of `TIMESTAMP`: under `SET TimeZone = 'America/New_York'`, the first row is then midnight in New York, `2025-01-01 00:00:00-05` for a calendar that starts on 1 January 2025, with hour 0. The casts to `SMALLINT` and `TINYINT` are optional: `date_part` returns a `BIGINT` for every part, so the casts only make the table smaller.
 
 Given a list of parts, `date_part` returns them all from one call, and `unnest` spreads them into columns, as in the example. On large inputs, one `date_part` call per part runs faster than the list form.
 

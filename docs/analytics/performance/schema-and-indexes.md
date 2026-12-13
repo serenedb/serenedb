@@ -65,7 +65,7 @@ Don't store numbers as strings, especially columns you join on.
 
 `PRIMARY KEY`, `UNIQUE` and `FOREIGN KEY` constraints protect the integrity of the data. They guarantee that keys are unique and that references point at existing rows, and every load and update pays to keep that guarantee.
 
-Schemas written for transactional databases usually give every table a primary key and add unique and foreign keys by habit. An analytical schema rarely needs them: a key can help an occasional query, but most analytical workloads gain little from it and pay for it on every write.
+Schemas written for transactional databases such as PostgreSQL usually give every table a primary key and add unique and foreign keys by habit. An analytical schema rarely needs them: a key can help an occasional query, but most analytical workloads gain little from it and pay for it on every write.
 
 Declare a key when:
 
@@ -97,7 +97,7 @@ For the order of an index and a load, see [Performance](../../search/visibility-
 
 ## Zonemaps
 
-SereneDB keeps a zonemap, the smallest and largest value of each block of rows, for the columns of every [general-purpose data type](../../reference/sql/types/index.md#general-purpose-data-types). Filters in scans and some aggregations use them. With a condition such as `WHERE column1 = 123`, a scan skips every block whose range can't contain the value: a block with values from 1000 to 2000 is skipped for `= 123` and for `< 400`.
+SereneDB keeps a [zonemap](https://en.wikipedia.org/wiki/Block_Range_Index), also called a min-max index, for the columns of every [general-purpose data type](../../reference/sql/types/index.md#general-purpose-data-types). A zonemap holds the smallest and largest value of each block of rows. Filters in scans and some aggregations use them. With a condition such as `WHERE column1 = 123`, a scan skips every block whose range can't contain the value: a block with values from 1000 to 2000 is skipped for `= 123` and for `< 400`.
 
 ### The effect of ordering on zonemaps
 

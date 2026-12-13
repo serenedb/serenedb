@@ -69,7 +69,7 @@ The order the rules start from is not always the written one: a comparison of a 
 
 <SqlLogicTest id="analytics/performance/index/filter_reorder" />
 
-To make a condition that can fail see only the rows another condition accepts, whatever the setting, put it in a `CASE` expression. This query succeeds even with `always`:
+PostgreSQL orders conditions by their estimated cost alone, as `always` does, and its documentation suggests a `CASE` expression when the order must hold. To make a condition that can fail see only the rows another condition accepts, whatever the setting, put it in a `CASE` expression. This query succeeds even with `always`:
 
 <SqlLogicTest id="analytics/performance/index/filter_reorder_case" />
 

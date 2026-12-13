@@ -62,7 +62,7 @@ This page gathers general-purpose functions that don't belong to one data type. 
 | [`pg_database_size(database)`](#pg_database_sizedatabase)                                            | Returns the size of a database in bytes.                                                                                                                                                                                                                                                                                                                                            |
 | [`pg_relation_size(relation)`](#pg_relation_sizerelation)                                            | Returns the size of a table in bytes. `pg_table_size` and `pg_total_relation_size` return the same.                                                                                                                                                                                                                                                                                 |
 | [`pg_typeof(expression)`](#pg_typeofexpression)                                                      | The type of the expression's result, in lower case, as PostgreSQL names it. |
-| [`query(`_`query_string`_`)`](#queryquery_string)                                                    | Table function that runs the `SELECT` statement in _`query_string`_ and returns its rows. |
+| [`query(`_`query_string`_`)`](#queryquery_string)                                                    | Table function that runs the query in _`query_string`_ and returns its rows. |
 | [`query_table(`_`tbl_name`_`)`](#query_tabletbl_name)                                                | Table function that returns the rows of the table named _`tbl_name`_. |
 | [`query_table(`_`tbl_names`_`, [`_`by_name`_`])`](#query_tabletbl_names-by_name)                     | Table function that returns the rows of all tables in the list _`tbl_names`_, one table after another. With _`by_name`_ set to `true`, it matches their columns as [`UNION ALL BY NAME`](../select/set-operations.md#union-all-by-name) does. |
 | [`set_config(setting_name, new_value, is_local)`](#set_configsetting_name-new_value-is_local)        | Set the configuration setting and return its new value; with `is_local` `true`, until the end of the transaction. |
@@ -323,7 +323,7 @@ Returns the name of the type of the expression's result in lower case, as Postgr
 
 #### `query(query_string)`
 
-Table function that runs the query in `query_string` and returns its rows. `query_string` must hold one `SELECT` statement; anything else fails with `Expected a single SELECT statement`. See [Dynamic SQL with query and query_table](#dynamic-sql-with-query-and-query_table) for what the argument can be.
+Table function that runs the query in `query_string` and returns its rows. `query_string` must hold one statement that returns rows, such as a `SELECT` or `VALUES` query. `PIVOT` and `UNPIVOT` work too, and so do `DESCRIBE`, `SUMMARIZE` and `SHOW`. A `PIVOT` needs an explicit `IN` list. Any other statement, or more than one, fails with `Expected a single SELECT statement`. A function inside the statement can still change the database or the session, such as `nextval` or `set_config`. See [Dynamic SQL with query and query_table](#dynamic-sql-with-query-and-query_table) for what the argument can be.
 
 <SqlLogicTest id="reference/sql/functions/utility/query" />
 
@@ -460,7 +460,7 @@ Returns `num_rows` rows, each holding the values given in `varargs`.
 
 ## Dynamic SQL with query and query_table
 
-[`query_table`](#query_tabletbl_name) reads a table whose name is a string, and [`query`](#queryquery_string) runs a `SELECT` statement written in a string. Both let a query decide at run time which table it reads or which SQL it runs.
+[`query_table`](#query_tabletbl_name) reads a table whose name is a string, and [`query`](#queryquery_string) runs a query written in a string. Both let a query decide at run time which table it reads or which SQL it runs.
 
 The argument must be known before the query starts, such as a literal or a parameter of a prepared statement or a macro. An expression built from such values works too. A column of another table in the same `FROM` clause fails with `does not support lateral join column parameters`.
 
@@ -472,6 +472,14 @@ With the [`COLUMNS` expression](../expressions/star.md#columns-expression), `que
 
 <SqlLogicTest id="reference/sql/functions/utility/query_table_macro" />
 
+A macro can also return one row for each column, with `alias(COLUMNS(*))` and `unnest`. This one gives the smallest and largest value of every column, a short form of [`SUMMARIZE`](../statements/summarize.md):
+
+<SqlLogicTest id="reference/sql/functions/utility/query_table_summary" />
+
 `query` takes a whole statement, so a macro can build the SQL from its parameters. This one returns the `n` rows with the largest values in a column:
 
 <SqlLogicTest id="reference/sql/functions/utility/query_macro" />
+
+The statement can also be an `UNPIVOT`. This macro turns columns into rows in the style of pandas' `stack`: it keeps the columns listed in `keep` and unpivots all the others:
+
+<SqlLogicTest id="reference/sql/functions/utility/query_unpivot_macro" />

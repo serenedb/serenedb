@@ -129,7 +129,7 @@ A `CASE` inside an aggregate function selects the rows that it counts or adds up
 
 <SqlLogicTest id="reference/sql/expressions/conditional/conditional_totals" />
 
-`count` skips `NULL`, so its `CASE` has no `ELSE`. The [`FILTER` clause](../select/index.md) is a shorter form: `count(*) FILTER (WHERE status = 'shipped')`. [`PIVOT`](../statements/pivot.md) makes a column for each value.
+`count` skips `NULL`, so its `CASE` has no `ELSE`. The [`FILTER` clause](../select/index.md#filter-clause) is a shorter form: `count(*) FILTER (WHERE status = 'shipped')`. [`PIVOT`](../statements/pivot.md) makes a column for each value.
 
 ## Update rows by condition
 

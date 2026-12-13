@@ -128,7 +128,7 @@ Tables don't follow `preserve_insertion_order`, also when it is on. A table retu
 
 ## Aggregating empty groups
 
-On an empty group, `sum`, `list` and `string_agg` return `NULL`, where `0`, `[]` and `''` might be expected. The SQL standard asks for this. The list function [`list_sum`](../sql/functions/lists-and-arrays.md#list_-rewrite-functions) also returns `NULL` for an empty list, and [`list_dot_product`](../sql/functions/lists-and-arrays.md#list_inner_productlist1-list2) returns `0`.
+On an empty group, `sum`, `list` and `string_agg` return `NULL`, where `0`, `[]` and `''` might be expected. The [SQL standard](https://blog.ansi.org/sql-standard-iso-iec-9075-2023-ansi-x3-135/) asks for this. The list function [`list_sum`](../sql/functions/lists-and-arrays.md#list_-rewrite-functions) also returns `NULL` for an empty list, and [`list_dot_product`](../sql/functions/lists-and-arrays.md#list_inner_productlist1-list2) returns `0`.
 
 ## 0 vs. 1-based indexing
 
@@ -151,13 +151,13 @@ JSON arrays start at 0:
 - `UINT8` is `UTINYINT`, an unsigned integer of 8 bits.
 - `INT8` is `BIGINT`, a signed integer of 8 bytes.
 
-The number in `INTn` and `UINTn` counts bytes in `INT1`, `INT2` and `INT4`, and bits in `INT16`, `INT32` and `INT64`. The same holds for the `UINT` names. 8 fits both readings: `UINT8` reads it as bits, and `INT8` as bytes.
+The number in `INT1`, `INT2` and `INT4` counts bytes, and the number in `INT16`, `INT32` and `INT64` counts bits. The `UINT` names count only bits, from `UINT8` to `UINT128`, so a name such as `UINT4` doesn't exist. 8 fits both readings: `UINT8` reads it as bits, and `INT8` as bytes.
 
 ### Literals, timestamps and arrays
 
 These differ from PostgreSQL, and a query ported from it may need a change:
 
-- **Integer literals:** a literal takes the smallest integer type that holds it, so `1` is a `SMALLINT` and a sum of such literals can overflow. PostgreSQL types `1` as `integer`. See [Integer literals](../sql/types/index.md#integer-literals).
+- **Integer literals:** next to a value of another integer type, a literal takes that type when the type can hold it. So `32767::SMALLINT + 1` is a `SMALLINT` sum, which overflows. In PostgreSQL the sum works, because the literal `1` is always an `integer` there. See [Integer literals](../sql/types/index.md#integer-literals).
 - **Exponents:** a number with an exponent, such as `1.5e3`, is a `DOUBLE`. PostgreSQL reads it as an exact `numeric`. See [Decimal numbers and exponents](../sql/types/index.md#other-numeric-literals).
 - **Text compared with `NUMERIC(p, s)`:** the string is rounded to the scale of the column before the comparison. Cast it to `NUMERIC` to compare all of its digits, which is what PostgreSQL compares.
 - **Extra decimals in timestamp text:** `TIMESTAMP_S` and `TIMESTAMP_MS` round them, and the other timestamp types cut them off. PostgreSQL always rounds. See [Timestamp types and their precision](../sql/types/date-and-time.md#timestamp-types).
@@ -203,7 +203,7 @@ When two columns have the same name, the first one hides the others:
 
 ### Case insensitivity for `SELECT`ing columns
 
-Column names are matched without regard to case. When `file.parquet` has a column `A` before a column `a`, `SELECT a FROM 'file.parquet'` returns `A`, also when written as `"a"`. The second column gets the name `a:1`, and `SELECT "a:1"` returns it.
+Column names are matched without regard to case. When `file.parquet` has a column `A` before a column `a`, `SELECT a FROM 'file.parquet'` returns `A`, also when written as `"a"`. The second column gets the name `a_1`, and `SELECT a_1` returns it.
 
 ### `USING SAMPLE`
 

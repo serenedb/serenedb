@@ -293,12 +293,12 @@ Examples:
 
 ## JSON Table Functions
 
-Two table functions turn a JSON value into rows.
+Two table functions turn a JSON value into rows. They work like [SQLite's functions of the same names](https://www.sqlite.org/json1.html#jeach) and return the same columns.
 
 | Function                 | Description                                                                                  |
 | :----------------------- | :------------------------------------------------------------------------------------------- |
 | `json_each(json[ ,path]` | One row for each element of the top-level array or object. |
-| `json_tree(json[ ,path]` | One row for each element at any depth, parents before their children. |
+| `json_tree(json[ ,path]` | One row for each element at any depth, in depth-first order: each element comes right before the elements inside it. |
 
 For a value that is neither an array nor an object, the function returns that value itself. With `path`, the walk starts at the value at `path` instead of at the top.
 

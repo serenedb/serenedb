@@ -13,7 +13,7 @@ import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
 <!-- markdownlint-disable MD001 -->
 
-These functions work on values of the [`LIST`](../types/arrays-and-lists.md) type. Each of them also takes values of the fixed-size [`ARRAY`](../types/arrays-and-lists.md) type. A few more functions take only `ARRAY` values: they are listed under [Array-native functions](#array-native-functions).
+These functions work on values of the [`LIST`](../types/arrays-and-lists.md) type. Each of them also takes values of the fixed-size [`ARRAY`](../types/arrays-and-lists.md) type. A few more functions build `ARRAY` values or compute distances and products of them: they are listed under [Array-native functions](#array-native-functions).
 
 Positions in a list start at 1.
 
@@ -656,7 +656,7 @@ Returns the same list as `list_value`. `UNPIVOT` queries use it, so its name can
 
 ## Array-native functions
 
-These functions take only `ARRAY` values. Both arguments must have the same size, which can be any size unless stated otherwise. An array that holds a `NULL` element gives an error.
+The distance and product functions below take two `ARRAY` values or two lists. Both arguments must have the same size, which can be any size unless stated otherwise. An argument that holds a `NULL` element gives an error.
 
 <SqlLogicTest id="reference/sql/functions/lists-and-arrays/array_null_element" />
 
@@ -739,7 +739,7 @@ A comprehension `[f(x) FOR x IN l IF g(x)]` returns the same list as filtering w
 
 ## Lambda functions
 
-Some list functions take a lambda function as an argument. A lambda is written `lambda ⟨parameter1⟩, ⟨parameter2⟩, ... : ⟨expression⟩`. Parameter names are free to choose. A lambda with one parameter needs no parentheses around it. These are all valid lambdas:
+Some list functions take a lambda function as an argument. A lambda is written `lambda ⟨parameter1⟩, ⟨parameter2⟩, ... : ⟨expression⟩`. Parameter names are free to choose. The parameters are written without parentheses. These are all valid lambdas:
 
 - `lambda v: v * 2`
 - `lambda name: upper(name)`

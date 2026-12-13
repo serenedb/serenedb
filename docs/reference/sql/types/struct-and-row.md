@@ -21,6 +21,8 @@ A `STRUCT` value is a set of named fields in a fixed order. This page calls the 
 
 A struct groups several columns into one. A field can be of any type, including another `STRUCT` or a `LIST`.
 
+`STRUCT`s are like PostgreSQL's row types, and a PostgreSQL row type is a `STRUCT` in SereneDB: after `CREATE TYPE planet AS (name TEXT, moons INTEGER)`, the type of `ROW('mars', 2)::planet` is `STRUCT("name" VARCHAR, moons INTEGER)`. The difference is that every row of a `STRUCT` column has the same keys. That makes queries on struct columns fast, and it keeps each key's values of one type.
+
 `ROW(a INTEGER, b VARCHAR)` as a type is another way to write `STRUCT(a INTEGER, b VARCHAR)`. The function `row(...)` returns a [`TUPLE`](#tuples), a struct without field names, which can fill a struct column. [Struct functions](../functions/struct.md) lists the functions for structs.
 
 ### Creating Structs
@@ -99,7 +101,7 @@ The star `*` does the same and takes the [modifiers of the star expression](../e
 <SqlLogicTest id="reference/sql/types/struct-and-row/example_014" />
 
 <DocCallout type="attention">
-The star works only on struct columns at the top level of a query, and only outside aggregates.
+The star works on a struct column, in the outer query and in subqueries alike. It doesn't reach into a struct nested in another struct: for a struct column `n` with a struct field `b`, `n.b.*` fails with `Did not expect more than one column in front of a star expression`. It must also stand on its own in the select list: for a struct column `a`, `max(a.*)` fails with `STAR expression is only allowed as the root element of an expression`.
 </DocCallout>
 
 ### Dot Notation Order of Operations

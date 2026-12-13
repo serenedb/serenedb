@@ -48,7 +48,7 @@ Put `SUMMARIZE` in front of a query to get statistics of its result:
 
 ## Example
 
-Create a small `lineitem` table of order lines:
+Create a small `lineitem` table of order lines, modeled on the TPC-H schema:
 
 <SqlLogicTest id="reference/sql/statements/summarize/example_003" />
 

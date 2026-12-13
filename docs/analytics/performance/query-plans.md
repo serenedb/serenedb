@@ -113,7 +113,7 @@ The `html` format:
 
 <SqlLogicTest id="analytics/performance/query-plans/profiling_001" />
 
-Over the PostgreSQL protocol, `EXPLAIN` returns a single column, `QUERY PLAN`. A `text` or `compact` plan comes back as one row per line. The other formats come back as one row per plan holding the whole document, so a client can parse a `json` plan as it arrives.
+Over the PostgreSQL protocol, `EXPLAIN` returns a single column, `QUERY PLAN`, as PostgreSQL does. A `text` or `compact` plan comes back as one row per line. The other formats come back as one row per plan holding the whole document, so a client can parse a `json` plan as it arrives.
 
 <a id="pragmas"></a>
 

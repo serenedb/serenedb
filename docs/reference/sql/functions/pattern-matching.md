@@ -16,8 +16,8 @@ import DocCallout from "@site/src/components/DocCallout";
 
 SereneDB tests text against a pattern in four ways:
 
-- the [`LIKE` operator](#like), with `%` and `_` wildcards
-- the [`SIMILAR TO` operator](#similar-to), which adds regex operators to `LIKE` wildcards
+- the [`LIKE` operator](#like) of standard SQL, with `%` and `_` wildcards
+- the [`SIMILAR TO` operator](#similar-to) of the SQL:1999 standard, which adds regex operators to `LIKE` wildcards
 - the [`GLOB` operator](#glob), with the wildcards of file names
 - [regular expressions](#regular-expressions), with operators such as `~` and functions such as `regexp_extract`
 
@@ -134,7 +134,7 @@ A `!` excludes every character listed in the brackets:
 
 <SqlLogicTest id="reference/sql/functions/pattern-matching/example_009" />
 
-There is no `NOT GLOB`. Put `NOT` before the whole expression instead:
+`string NOT GLOB pattern` is `true` when the pattern doesn't match. `NOT` before the whole expression does the same:
 
 <SqlLogicTest id="reference/sql/functions/pattern-matching/example_010" />
 
@@ -156,15 +156,15 @@ To list every file in the current directory:
 
 ### Globbing semantics
 
-The `glob` function follows the rules of Python's [`glob` module](https://docs.python.org/3/library/glob.html), which differ from shell globbing. In particular, `**/⟨filename⟩` does not find a file named `⟨filename⟩` in the top directory itself. With a `README.md` file in the current directory, this query finds it:
+`**` matches any number of folders, including none. With a `README.md` file in the current directory, this query finds it:
 
 <SqlLogicTest id="reference/sql/functions/pattern-matching/example_012" />
 
-This query returns no rows:
+`**/README.md` finds it too, along with every `README.md` in the folders below:
 
 <SqlLogicTest id="reference/sql/functions/pattern-matching/example_013" />
 
-A shell such as Bash or Zsh does find the file with the same pattern:
+A shell such as Bash, with its `globstar` option, finds the same files with the same pattern:
 
 ```batch
 ls **/README.md
@@ -173,6 +173,8 @@ ls **/README.md
 ```text
 README.md
 ```
+
+`*` matches any part of a name, a leading dot included, so `*.md` also finds a hidden file such as `.notes.md`. Shells and Python's [`glob` module](https://docs.python.org/3/library/glob.html) skip such files.
 
 ## Regular expressions
 

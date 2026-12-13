@@ -153,7 +153,7 @@ SereneDB picks the secret for a data file by its scope, the longest matching pre
 
 ## Token renewal
 
-All token-based methods get their first token during `CREATE SECRET`, so a wrong credential or an unreachable token endpoint fails that statement, before any query. SigV4, which signs each request, and the static token are the exceptions. After that, SereneDB gets a new token shortly before the old one expires, and once more when the catalog unexpectedly answers 401. There is nothing to configure.
+All token-based methods get their first token during `CREATE SECRET`, so a wrong credential or an unreachable token endpoint fails that statement, before any query. SigV4, which signs each request, and the static token are the exceptions. After that, SereneDB gets a new token shortly before the old one expires. When the catalog unexpectedly answers 401, SereneDB gets a new token and sends the request again, once. There is nothing to configure.
 
 <DocCallout type="attention">
     Persistent secrets are stored <strong>unencrypted</strong> in the server's files. Sensitive fields (<code>private_key</code>, <code>client_secret</code>, <code>refresh_token</code>, tokens) are redacted in <code>sdb_secrets()</code> output, but the files on disk are not. Protect the server's data directory and its backups as you would any credential store, and prefer methods that store little (SigV4 keys, client credentials) or nothing (an attached service account) over ones that store broad personal credentials.
@@ -211,6 +211,6 @@ To search such a table with full-text and vector queries, keep an inverted index
 | `PERMISSION_DENIED` or HTTP 403 from the catalog | The identity lacks `roles/biglake.editor`, the `x-goog-user-project` header is missing, or the identity lacks `roles/serviceusage.serviceUsageConsumer`. |
 | `FAILED_PRECONDITION` on table access | The catalog is in `END_USER` credential mode, and the server uses the default credential vending. Add `access_delegation_mode 'none'` and create a `gcs` secret for the data files ([step 2](#step-2-create-the-data-file-secret)). |
 | HTTP 403 when reading data files | No `gcs` secret exists, or its identity lacks `roles/storage.objectUser` on the bucket. |
-| `Could not parse 'private_key'` | The key was pasted inside `E'...'` quotes, which turn the `\n` escapes into line breaks. Use plain `'...'` quotes. |
+| `Could not parse 'private_key'` | The value is not the PEM private key of a service-account key file. Copy the `private_key` field of the key file whole. Its `\n` escapes work as they are, in plain `'...'` quotes or in `E'...'` quotes. |
 | Everything worked, then stopped after about an hour | The server uses a raw access token (`TOKEN '...'`) instead of one of the credentials above. A raw token can't be renewed. |
 | Creating a service account key is denied | Your organization blocks it by default; see [Service account key](../object-storage/google-cloud-storage.md#service-account-key). |

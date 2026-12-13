@@ -115,7 +115,7 @@ Lists work with all [comparison operators](../expressions/operators.md#compariso
 - Lists compare element by element, and the first difference decides.
 - Without a difference, the shorter list is less. The empty list is less than all others.
 - Two lists are equal when they have the same length and equal elements, so `[] < []` is false.
-- A `NULL` element equals another `NULL` element and is greater than any other value.
+- A `NULL` element equals another `NULL` element and is greater than any other value, as in PostgreSQL.
 - An inner list is one element, and it compares by the same rules.
 
 The result is `NULL` only when one of the two lists is `NULL`.
@@ -138,7 +138,7 @@ The binary result format of the wire protocol has no form for inner lists of dif
 
 ## Arrays {#arrays}
 
-An `ARRAY` column holds the same number of elements of the same type in every row. The elements are often numbers, but they can be of any type, including `ARRAY`, `LIST` and `STRUCT`. A typical use is a column of embeddings for text or images. An `ARRAY` always has a fixed length; for a different number of elements in each row, use a [`LIST`](#lists).
+An `ARRAY` column holds the same number of elements of the same type in every row. The elements are often numbers, but they can be of any type, including `ARRAY`, `LIST` and `STRUCT`. A typical use is a column of vectors, such as [word embeddings](https://en.wikipedia.org/wiki/Word_embedding) or image embeddings. An `ARRAY` always has a fixed length; for a different number of elements in each row, use a [`LIST`](#lists).
 
 ### Create arrays {#creating-arrays}
 

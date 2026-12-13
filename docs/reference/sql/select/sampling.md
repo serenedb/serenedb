@@ -85,13 +85,13 @@ Sample options in full, with `TABLESAMPLE`:
 
 There are three sampling methods: `reservoir`, `bernoulli` and `system`. Without a method, a size in rows uses `reservoir` and a size in percent uses `system`. Each method is described [below](#sampling-methods).
 
-The *sample size* says how many rows to take. Give it as a percentage, `10%` or `10 PERCENT`, or as a number of rows, `10` or `10 ROWS`. Every method takes a percentage, but **only** `reservoir` takes a number of rows; the other two give an error. Inside the parentheses of `system (10)` and `bernoulli (10)`, a number without a unit is a percentage:
+The *sample size* says how many rows to take. Give it as a percentage, `10%` or `10 PERCENT`, or as a number of rows, `10` or `10 ROWS`. Every method takes a percentage. `reservoir` and `system` also take a number of rows, and `bernoulli` gives an error. `system` returns at most that many rows, and can return fewer, for example from a subquery with a `WHERE` clause. Inside the parentheses of `system (10)` and `bernoulli (10)`, a number without a unit is a percentage:
 
 <SqlLogicTest id="reference/sql/select/sampling/bare_number_percent" />
 
 <SqlLogicTest id="reference/sql/select/sampling/rows_need_reservoir" />
 
-A sample changes from run to run *unless* you give a seed, with `REPEATABLE (seed)` or as the second value in the parentheses. Even with a seed, the sample is the same only when the query runs on one thread (`SET threads = 1`); with more threads it can differ. The exception is a `system` sample given as a percentage with a seed and taken directly from a SereneDB table or from Parquet files: it is the same with any number of threads.
+A sample changes from run to run *unless* you give a seed, with `REPEATABLE (seed)` or as the second value in the parentheses. Even with a seed, the sample is the same only when the query runs on one thread (`SET threads = 1`); with more threads it can differ. The exception is a `system` sample given as a percentage with a seed and taken directly from a SereneDB table or from Parquet files: it is the same with any number of threads, because a single thread reads the table to take it. That makes it slower on a large table.
 
 ## Sampling methods
 
@@ -115,9 +115,9 @@ It costs nothing extra when the query runs on many threads.
 
 ### `system`
 
-`system` works like `bernoulli`, but keeps or drops whole groups of adjacent rows at once in place of single rows. This is faster than `bernoulli`.
+`system` works like `bernoulli`, but keeps or drops whole blocks of 2,048 adjacent rows at once in place of single rows. This is faster than `bernoulli`.
 
-The average sample size is still the requested share of the rows, but it varies far more between runs. On a table of fewer than about 10,000 rows, `system` can return no rows or every row, even for `50 PERCENT`.
+The average sample size is still the requested share of the rows, but its variance is 2,048 times that of `bernoulli`, so it varies far more between runs. On a table of fewer than about 10,000 rows, `system` can return no rows or every row, even for `50 PERCENT`.
 
 ## Table samples
 

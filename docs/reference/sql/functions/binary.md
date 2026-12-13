@@ -136,7 +136,7 @@ Returns the bitwise XOR of all bit strings in `arg`.
 
 Takes an integer of any type and returns a bit string with one bit for each value in a range: a bit is 1 when that value occurs in `arg`. The leftmost bit stands for the smallest value of the range and the rightmost bit for the largest.
 
-Without `min` and `max`, the range runs from the smallest to the largest value stored in the table column, even when a `WHERE` clause leaves some of them out. When the range of `arg` isn't known, as for a `VALUES` list or a table function, the call fails with `Could not retrieve required statistics` and asks for `min` and `max`.
+Without `min` and `max`, the range comes from the statistics of the column: from the smallest to the largest value stored in it. A `WHERE` condition that bounds the same column narrows the range to that bound, even when no row reaches it: with the values 1, 3, 5 and 8, `WHERE a < 5` gives the range 1 to 5. Other conditions keep the whole range, even when they leave rows out, such as `WHERE a IN (1, 3)` or a condition on another column. When the range of `arg` isn't known, as for a `VALUES` list or a table function, the call fails with `Could not retrieve required statistics` and asks for `min` and `max`.
 
 <SqlLogicTest id="reference/sql/functions/binary/bitstring_agg" />
 

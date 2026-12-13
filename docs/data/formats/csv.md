@@ -50,7 +50,7 @@ Create the table from the file, with the column names and types SereneDB detects
 
 <SqlLogicTest id="data/formats/csv/example_ctas" />
 
-The same with the [`FROM`-first syntax](../../reference/sql/select/joins.md#examples), which drops `SELECT *`:
+The same with the [`FROM`-first syntax](../../reference/sql/select/joins.md#from-first-syntax), which drops `SELECT *`:
 
 <SqlLogicTest id="data/formats/csv/example_ctas_from_first" />
 
@@ -290,7 +290,7 @@ id,name
 
 ## Order preservation
 
-The CSV reader follows the `preserve_insertion_order` [setting](../../reference/settings.md#query-execution-and-the-optimizer); see [Order Preservation](../../reference/postgresql-compatibility/behavior-differences.md). With `true`, the rows come back in the order of their lines in the files. With `false`, the default, they may come back in any order.
+The CSV reader follows the `preserve_insertion_order` [setting](../../reference/settings.md#query-execution-and-the-optimizer); see [Insertion order](../../reference/postgresql-compatibility/behavior-differences.md#insertion-order). With `true`, the rows come back in the order of their lines in the files. With `false`, the default, they may come back in any order.
 
 ## Reading faulty CSV files
 

@@ -266,7 +266,7 @@ If a query returns an unexpected day, hour or year, check the two settings:
 
 An `INTERVAL` is a length of time. Add it to a `DATE`, `TIMESTAMP`, `TIMESTAMPTZ` or `TIME`, or subtract it from one.
 
-An interval keeps three separate counts: months, days and microseconds. Write an amount and a unit, either as a keyword after a number or inside the text. Each unit is turned into the next smaller of the three counts: a year into 12 months, a week into 7 days, an hour into microseconds. An amount that is an expression goes in parentheses, and text can hold several units or the form `hh:mm:ss`:
+An interval keeps three separate counts: months, days and microseconds. Write an amount and a unit, either as a keyword after a number or inside the text. Each unit is turned into the next smaller of the three counts: a year into 12 months, a week into 7 days, an hour into microseconds. An amount that is an expression goes in parentheses. The keyword form takes one unit, so `INTERVAL 1 MONTH 1 DAY` is a syntax error. Text can hold several units, as in `INTERVAL '1 month 1 day'`, or the form `hh:mm:ss`:
 
 <SqlLogicTest id="reference/sql/types/date-and-time/interval_example_001" />
 
@@ -334,7 +334,7 @@ The difference of two `TIMESTAMP`s, or of two `TIMESTAMPTZ`s, is an `INTERVAL` w
 <SqlLogicTest id="reference/sql/types/date-and-time/interval_example_007" />
 
 <DocCallout type="attention">
-The day part of a difference counts whole 24-hour spans. `datediff` counts how many times the day changes between the two values, so the two can differ:
+A part of a difference, taken with `datepart`, is not the same as what `datediff` gives for that unit. `datediff` counts how many times the unit's boundary is crossed between the two values, so the two can differ for every unit. For `TIMESTAMP '2024-05-01 20:00'` and `TIMESTAMP '2024-05-03 08:00'`, the hour part of the difference is 12, and `datediff('hour', ...)` is 36. The day part counts whole 24-hour spans, and `datediff('day', ...)` counts how many times the day changes:
 
 <SqlLogicTest id="reference/sql/types/date-and-time/interval_example_008" />
 </DocCallout>

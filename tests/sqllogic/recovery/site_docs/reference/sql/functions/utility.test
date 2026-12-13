@@ -617,6 +617,64 @@ sensor	celsius
 attic	27.25
 kitchen	21.5
 
+# DOCS_TEST: query_table_summary
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE MACRO column_range(table_name) AS TABLE
+SELECT
+    unnest([*COLUMNS('name_.*')]) AS column_name,
+    unnest([*COLUMNS('low_.*')]) AS lowest,
+    unnest([*COLUMNS('high_.*')]) AS highest
+FROM (
+    SELECT
+        any_value(alias(COLUMNS(*))) AS "name_\0",
+        min(COLUMNS(*))::VARCHAR AS "low_\0",
+        max(COLUMNS(*))::VARCHAR AS "high_\0"
+    FROM query_table(table_name::VARCHAR)
+);
+
+query
+SELECT *
+FROM column_range('readings')
+ORDER BY column_name;
+----
+column_name	lowest	highest
+celsius	9	27.25
+sensor	attic	kitchen
+
+# DOCS_TEST: query_unpivot_macro
+
+statement ok
+CREATE TABLE sales_by_quarter (region TEXT, q1 INTEGER, q2 INTEGER, q3 INTEGER);
+
+statement ok
+INSERT INTO sales_by_quarter VALUES ('north', 10, 12, 15), ('south', 7, 9, 11);
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE MACRO to_long(table_name, keep, name, value) AS TABLE
+FROM query(
+    'UNPIVOT ' || table_name
+    || ' ON COLUMNS(* EXCLUDE (' || array_to_string(keep, ', ') || '))'
+    || ' INTO NAME ' || name || ' VALUE ' || value
+);
+
+query
+SELECT *
+FROM to_long('sales_by_quarter', ['region'], 'quarter', 'amount')
+ORDER BY region, quarter;
+----
+region	quarter	amount
+north	q1	10
+north	q2	12
+north	q3	15
+south	q1	7
+south	q2	9
+south	q3	11
+
 # DOCS_TEST_END
 
 statement error does not support lateral join column parameters

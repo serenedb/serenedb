@@ -16,6 +16,8 @@ SET GLOBAL allocator_background_threads = true;
 
 # DOCS_TEST_RAW
 #| SET threads = 4;
+#| SET memory_limit = '4GB';
+#| SET preserve_insertion_order = false;
 
 # DOCS_TEST_BODY
 

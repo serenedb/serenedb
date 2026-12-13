@@ -638,7 +638,13 @@ void Interval::ThrowMonthDayMillisRange() {
 	throw InvalidInputException("a duration is out of range");
 }
 
-void Interval::ThrowInvertRange(const char *field) {
+void Interval::ThrowInvertRange(interval_t interval) {
+	const char *field = "months";
+	if (interval.days == NumericLimits<int32_t>::Minimum()) {
+		field = "days";
+	} else if (interval.micros == NumericLimits<int64_t>::Minimum()) {
+		field = "micros";
+	}
 	throw OutOfRangeException("Interval %s value out of range", field);
 }
 

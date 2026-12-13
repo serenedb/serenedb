@@ -193,18 +193,16 @@ public:
 
 	//! Returns the inverted interval
 	static interval_t Invert(interval_t interval) {
-		if (__builtin_sub_overflow(0, interval.days, &interval.days)) {
-			ThrowInvertRange("days");
+		interval_t result;
+		bool overflow = __builtin_sub_overflow(0, interval.days, &result.days);
+		overflow |= __builtin_sub_overflow(0, interval.micros, &result.micros);
+		overflow |= __builtin_sub_overflow(0, interval.months, &result.months);
+		if (overflow) {
+			ThrowInvertRange(interval);
 		}
-		if (__builtin_sub_overflow(0, interval.micros, &interval.micros)) {
-			ThrowInvertRange("micros");
-		}
-		if (__builtin_sub_overflow(0, interval.months, &interval.months)) {
-			ThrowInvertRange("months");
-		}
-		return interval;
+		return result;
 	}
-	[[noreturn]] DUCKDB_API static void ThrowInvertRange(const char *field);
+	[[noreturn]] DUCKDB_API static void ThrowInvertRange(interval_t interval);
 
 	//! Add an interval to a date
 	static date_t Add(date_t left, interval_t right);

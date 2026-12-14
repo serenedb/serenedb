@@ -1174,11 +1174,10 @@ std::vector<std::vector<uint8_t>> CompactHistory(
     }
   }
 
-  const auto releasing = ReleasingTablespaces();
   for (auto& life : lives) {
-    life.eliminated = life.end != kNoLife &&
-                      !(life.key.first == ClusterCatalog::kRecordId &&
-                        absl::c_linear_search(releasing, life.key.second));
+    life.eliminated =
+      life.end != kNoLife && !(life.key.first == ClusterCatalog::kRecordId &&
+                               Releasing(life.key.second));
   }
   const auto gone = [&](size_t life) {
     return life != kNoLife && lives[life].eliminated;

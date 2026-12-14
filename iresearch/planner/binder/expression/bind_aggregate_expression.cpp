@@ -303,7 +303,7 @@ BindResult BaseSelectBinder::BindAggregate(FunctionExpression &aggr, AggregateFu
 		bool in_args = true;
 		for (const auto &order_by : order_bys->orders) {
 			in_args &= IsFunctionallyDependent(order_by.expression, arg_refs) ||
-			           absl::c_any_of(arg_refs, [&](const reference<Expression> &arg) {
+			           absl::c_any_of(arg_refs, [&](const std::reference_wrapper<Expression> &arg) {
 				           return arg.get().Equals(*order_by.expression);
 			           });
 		}

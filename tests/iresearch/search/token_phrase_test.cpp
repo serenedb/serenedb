@@ -626,9 +626,8 @@ TEST(PhraseCheckTest, words_in_order_stop_after_the_last_anchor) {
     SCOPED_TRACE(c.text.substr(0, 12));
     irs::PhraseVerdict verdict;
     ProgressWords::emitted = 0;
-    EXPECT_EQ(
-      c.matched,
-      CheckText(check, c.text, verdict, duckdb::LogicalType::VARCHAR, 2));
+    EXPECT_EQ(c.matched, CheckText(check, c.text, verdict,
+                                   duckdb::LogicalType::VARCHAR, 2));
     if (c.stops) {
       EXPECT_LT(ProgressWords::emitted, 1000U);
     } else {

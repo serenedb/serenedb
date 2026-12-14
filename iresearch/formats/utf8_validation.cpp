@@ -24,39 +24,8 @@ Utf8Validation ParseUtf8Validation(const string &value) {
 	                      value);
 }
 
-constexpr idx_t UTF8_BLOCK_SCAN_BYTES = 8 * CSV_BLOCK_BYTES;
-
 bool Utf8TextValid(const char *data, idx_t size) {
-	idx_t non_ascii = size;
-	for (idx_t at = 0; at < size; at += CSV_BLOCK_BYTES) {
-		const idx_t available = MinValue<idx_t>(size - at, CSV_BLOCK_BYTES);
-		const uint64_t valid = BlockMask(available);
-		const auto block = LoadBlock(data + at, available);
-		if (block.Equal('\0') & valid) {
-			return false;
-		}
-		if (non_ascii == size && (block.NonAscii() & valid)) {
-			non_ascii = at;
-		}
-	}
-	return non_ascii == size || Utf8Proc::IsValid(data + non_ascii, size - non_ascii);
-}
-
-bool Utf8TextCopy(const char *data, idx_t size, char *out) {
-	memcpy(out, data, size);
-	if (size <= CSV_BLOCK_BYTES) {
-		const uint64_t valid = BlockMask(size);
-		const auto block = LoadBlock(data, size);
-		return !(block.Equal('\0') & valid) && (!(block.NonAscii() & valid) || simdutf::validate_utf8(data, size));
-	}
-	if (size <= UTF8_BLOCK_SCAN_BYTES) {
-		return Utf8TextValid(data, size);
-	}
-	if (memchr(data, '\0', size)) {
-		return false;
-	}
-	const auto ascii = simdutf::validate_ascii_with_errors(data, size);
-	return ascii.error == simdutf::SUCCESS || simdutf::validate_utf8(data + ascii.count, size - ascii.count);
+	return simdutf::validate_utf8_text(data, size);
 }
 
 const ByteSet &NonAsciiBytes() {

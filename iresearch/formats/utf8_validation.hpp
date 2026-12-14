@@ -27,8 +27,6 @@ Utf8Validation ParseUtf8Validation(const string &value);
 
 bool Utf8TextValid(const char *data, idx_t size);
 
-bool Utf8TextCopy(const char *data, idx_t size, char *out);
-
 const ByteSet &NonAsciiBytes();
 
 template <class VISIT>

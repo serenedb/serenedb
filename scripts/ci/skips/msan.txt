@@ -63,6 +63,7 @@ recovery:recovery/online_create_index_concurrent_dml.test	issue	the server close
 sqllogic:*:sdb/duck/any/optimizer/partitioned_execution.test_slow	slow	takes 7 min under msan; dev runs it
 sqllogic:*:sdb/duck/optimizer/partitioned_execution.test_slow	slow	takes 7 min under msan; dev runs it
 sqllogic:*:sdb/duck/parquet/variant/variant_roundtrip.test_slow	slow	takes 5 min under msan; dev runs it
+sqllogic:*:sdb/duck/any/aggregate/aggregates/test_string_agg_overflow.test_slow	memory	peaks at 10 GB RSS in dev, before msan shadows every byte; dev runs it
 sqllogic:*:sdb/duck/any/aoc24/aoc24.test_slow	slow	takes 4 min under msan; dev runs it
 recovery:recovery/duckdb/copy/csv/csv_memory_management.test_slow	slow	takes 5 min under msan; dev runs it
 recovery:recovery/duckdb/copy/csv/parallel/csv_parallel_tpcds.test_slow	slow	takes 6 min under msan; dev runs it

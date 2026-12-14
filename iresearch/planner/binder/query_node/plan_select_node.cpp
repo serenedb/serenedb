@@ -173,17 +173,18 @@ bool HasVolatileInput(const BoundAggregateExpression &aggregate) {
 	                       [&](const BoundOrderByNode &order) { return is_volatile(order.expression); }));
 }
 
-bool ContainsExpression(const Expression &expr, const Expression &target) {
-	return expr.Equals(target) || ExpressionIterator::AnyChild(
-	                                  expr, [&](const Expression &child) { return ContainsExpression(child, target); });
-}
+struct StagedKey {
+	unique_ptr<Expression> value;
+	unique_ptr<Expression> column;
+	idx_t groups = 0;
+};
 
 void StageAggregateInputs(Binder &binder, BoundSelectNode &statement, unique_ptr<LogicalOperator> &root) {
 	auto &groups = statement.groups.group_expressions;
 	auto &aggregates = statement.aggregates;
 	TableIndex index;
 	vector<unique_ptr<Expression>> expressions;
-	auto stage = [&](unique_ptr<Expression> expr) {
+	const auto stage = [&](unique_ptr<Expression> expr) {
 		if (!index.IsValid()) {
 			index = binder.GenerateTableIndex();
 		}
@@ -192,51 +193,102 @@ void StageAggregateInputs(Binder &binder, BoundSelectNode &statement, unique_ptr
 		expressions.push_back(std::move(expr));
 		return ref;
 	};
+	const auto project = [&] {
+		if (expressions.empty()) {
+			return;
+		}
+		column_binding_map_t<ColumnBinding> passed;
+		const auto pass_through = [&](unique_ptr<Expression> &expr) {
+			ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
+			    expr, [&](BoundColumnRefExpression &column_ref, unique_ptr<Expression> &) {
+				    if (column_ref.Depth() != 0 || column_ref.Binding().table_index == index) {
+					    return;
+				    }
+				    auto entry = passed.try_emplace(column_ref.Binding(), index, ProjectionIndex(expressions.size()));
+				    if (entry.second) {
+					    expressions.push_back(make_uniq<BoundColumnRefExpression>(
+					        column_ref.GetAlias(), column_ref.GetReturnType(), column_ref.Binding()));
+				    }
+				    column_ref.BindingMutable() = entry.first->second;
+			    });
+		};
+		for (auto &group : groups) {
+			pass_through(group);
+		}
+		for (auto &aggregate : aggregates) {
+			pass_through(aggregate);
+		}
+		auto projection = make_uniq<LogicalProjection>(index, std::move(expressions));
+		projection->AddChild(std::move(root));
+		root = std::move(projection);
+		index = TableIndex();
+		expressions.clear();
+	};
+
+	vector<StagedKey> keys;
+	vector<optional_idx> key_of_group(groups.size());
+	const auto &collated_groups = statement.bind_state.collated_groups;
 	for (auto group_idx : ProjectionIndex::GetIndexes(groups.size())) {
 		if (!groups[group_idx]->IsVolatile()) {
 			continue;
 		}
-		auto collated = statement.bind_state.collated_groups.find(group_idx);
-		const bool is_collated = collated != statement.bind_state.collated_groups.end();
-		const auto &value = is_collated
+		auto collated = collated_groups.find(group_idx);
+		const auto &value = collated != collated_groups.end()
 		                        ? aggregates[collated->second]->Cast<BoundAggregateExpression>().GetChildren()[0]
 		                        : groups[group_idx];
-		unique_ptr<Expression> key;
-		if (!value->IsVolatile()) {
-			key = value->Copy();
-		} else {
-			const auto equals_value = [&](const unique_ptr<Expression> &group) {
-				return group->Equals(*value);
-			};
-			if (!is_collated && absl::c_count_if(groups, equals_value) < 2 &&
-			    absl::c_none_of(aggregates, [&](const unique_ptr<Expression> &aggregate) {
-				    return ContainsExpression(*aggregate, *value);
-			    })) {
-				continue;
-			}
-			key = stage(value->Copy());
-			const auto &staged = *expressions.back();
-			for (auto &aggregate : aggregates) {
-				ExpressionIterator::EnumerateChildren(*aggregate, [&](unique_ptr<Expression> &input) {
-					input = ExpressionIterator::ReplaceExpression(*input, staged, *key);
-				});
-			}
-			for (auto &group : groups) {
-				if (group->Equals(staged)) {
-					group = key->Copy();
-				}
-			}
+		auto key = absl::c_find_if(keys, [&](const StagedKey &staged) { return staged.value->Equals(*value); });
+		if (key == keys.end()) {
+			keys.push_back({value->Copy(), nullptr, 0});
+			key = keys.end() - 1;
 		}
-		if (is_collated) {
-			ExpressionBinder::PushCollation(binder.context, key, key->GetReturnType(),
+		key->groups++;
+		key_of_group[group_idx.GetIndex()] = NumericCast<idx_t>(key - keys.begin());
+	}
+	const auto key_column = [&](StagedKey &key) {
+		if (!key.column) {
+			key.column = stage(key.value->Copy());
+		}
+		return key.column->Copy();
+	};
+	const auto read_keys = [&](this const auto &self, unique_ptr<Expression> &input) -> void {
+		auto key = absl::c_find_if(keys, [&](const StagedKey &staged) { return staged.value->Equals(*input); });
+		if (key != keys.end()) {
+			input = key_column(*key);
+			return;
+		}
+		ExpressionIterator::EnumerateChildren(*input, self);
+	};
+	if (!keys.empty()) {
+		for (auto &aggregate : aggregates) {
+			ExpressionIterator::EnumerateChildren(*aggregate, read_keys);
+		}
+	}
+	for (auto group_idx : ProjectionIndex::GetIndexes(groups.size())) {
+		if (!key_of_group[group_idx.GetIndex()].IsValid()) {
+			continue;
+		}
+		auto &key = keys[key_of_group[group_idx.GetIndex()].GetIndex()];
+		if (!key.column && key.groups == 1) {
+			continue;
+		}
+		auto column = key_column(key);
+		if (collated_groups.contains(group_idx)) {
+			ExpressionBinder::PushCollation(binder.context, column, column->GetReturnType(),
 			                                CollationType::EQUALITY_COLLATIONS);
 		}
-		groups[group_idx] = std::move(key);
+		groups[group_idx] = std::move(column);
 	}
+
 	for (auto &expr : aggregates) {
 		auto &aggregate = expr->Cast<BoundAggregateExpression>();
 		if (!aggregate.GetFilter() || !HasVolatileInput(aggregate)) {
 			continue;
+		}
+		const auto reads_staged = [&](const LateralReference &reference) {
+			return reference.binding.table_index == index;
+		};
+		if (absl::c_any_of(CollectReferences(*aggregate.GetFilter()), reads_staged)) {
+			project();
 		}
 		auto filter = stage(std::move(aggregate.GetFilterMutable()));
 		const auto guard = [&](unique_ptr<Expression> &input) {
@@ -256,33 +308,7 @@ void StageAggregateInputs(Binder &binder, BoundSelectNode &statement, unique_ptr
 		}
 		aggregate.GetFilterMutable() = std::move(filter);
 	}
-	if (expressions.empty()) {
-		return;
-	}
-	column_binding_map_t<ColumnBinding> passed;
-	const auto pass_through = [&](unique_ptr<Expression> &expr) {
-		ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
-		    expr, [&](BoundColumnRefExpression &column_ref, unique_ptr<Expression> &) {
-			    if (column_ref.Depth() != 0 || column_ref.Binding().table_index == index) {
-				    return;
-			    }
-			    auto entry = passed.try_emplace(column_ref.Binding(), index, ProjectionIndex(expressions.size()));
-			    if (entry.second) {
-				    expressions.push_back(make_uniq<BoundColumnRefExpression>(
-				        column_ref.GetAlias(), column_ref.GetReturnType(), column_ref.Binding()));
-			    }
-			    column_ref.BindingMutable() = entry.first->second;
-		    });
-	};
-	for (auto &group : groups) {
-		pass_through(group);
-	}
-	for (auto &aggregate : aggregates) {
-		pass_through(aggregate);
-	}
-	auto projection = make_uniq<LogicalProjection>(index, std::move(expressions));
-	projection->AddChild(std::move(root));
-	root = std::move(projection);
+	project();
 }
 
 } // namespace

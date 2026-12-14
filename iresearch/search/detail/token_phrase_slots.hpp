@@ -124,7 +124,7 @@ class PhraseRows {
   std::unique_ptr<ColumnReader::PointReader> _point;
 };
 
-template<typename Approx, bool Sloppy, bool Lead>
+template<typename Approx, bool Scaled, bool Lead>
 class TokenPhraseSlots {
  public:
   static constexpr size_t kMaxBatch = 512;
@@ -176,7 +176,7 @@ class TokenPhraseSlots {
   uint32_t Freq() const noexcept { return _verdict.freq; }
 
   score_t Scale() const noexcept
-    requires(Sloppy)
+    requires(Scaled)
   {
     return _verdict.scale;
   }

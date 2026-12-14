@@ -1366,12 +1366,45 @@ struct DividePropagateStatistics {
 // When propagation fails the divisor range may contain zero, and division by zero either raises or (with
 // error_on_division_by_zero=false) produces NULLs that the inputs do not have: return no statistics instead of the
 // validity-only statistics that PropagateNumericStats falls back to.
-std::unique_ptr<BaseStatistics> PropagateIntegerDivideStats(ClientContext &context, FunctionStatisticsInput &input) {
-	auto stats = PropagateNumericStats<TryDivideOperator, DividePropagateStatistics, DivideOperator>(context, input);
+template <class OP, class PROPAGATE, class BASEOP>
+std::unique_ptr<BaseStatistics> PropagateIntegerDivisionStats(ClientContext &context, FunctionStatisticsInput &input) {
+	auto stats = PropagateNumericStats<OP, PROPAGATE, BASEOP>(context, input);
 	if (stats && !NumericStats::HasMinMax(*stats)) {
 		return nullptr;
 	}
 	return stats;
+}
+
+unique_ptr<BaseStatistics> PropagateIntegerDivideStats(ClientContext &context, FunctionStatisticsInput &input) {
+	return PropagateIntegerDivisionStats<TryDivideOperator, DividePropagateStatistics, DivideOperator>(context, input);
+}
+
+struct ModuloPropagateStatistics {
+	template <class T, class OP>
+	static bool Operation(const LogicalType &type, BaseStatistics &lstats, BaseStatistics &rstats, Value &new_min,
+	                      Value &new_max) {
+		D_ASSERT(NumericStats::HasMinMax(lstats) && NumericStats::HasMinMax(rstats));
+		const auto lmin = NumericStats::GetMin<T>(lstats);
+		const auto lmax = NumericStats::GetMax<T>(lstats);
+		const auto rmin = NumericStats::GetMin<T>(rstats);
+		const auto rmax = NumericStats::GetMax<T>(rstats);
+		if (rmin <= T(0) && rmax >= T(0)) {
+			return true;
+		}
+		if (rmax < T(0) && rmax + T(1) == T(0) && lmin == NumericLimits<T>::Minimum()) {
+			return true;
+		}
+		const T bound = rmin > T(0) ? rmax - T(1) : T(0) - (rmin + T(1));
+		const T min = lmin < T(0) ? MaxValue<T>(lmin, T(0) - bound) : T(0);
+		const T max = lmax > T(0) ? MinValue<T>(lmax, bound) : T(0);
+		new_min = NumericStatsValue(type, min);
+		new_max = NumericStatsValue(type, max);
+		return false;
+	}
+};
+
+unique_ptr<BaseStatistics> PropagateIntegerModuloStats(ClientContext &context, FunctionStatisticsInput &input) {
+	return PropagateIntegerDivisionStats<ModuloOperator, ModuloPropagateStatistics, ModuloOperator>(context, input);
 }
 
 } // namespace
@@ -1462,7 +1495,8 @@ ScalarFunctionSet OperatorModuloFun::GetFunctions() {
 		} else if (type.id() == LogicalTypeId::DECIMAL) {
 			modulo.AddFunction(ScalarFunction({type, type}, type, nullptr, BindDecimalModulo<ModuloOperator>));
 		} else {
-			modulo.AddFunction(ScalarFunction({type, type}, type, nullptr, BindDivisionByZero<ModuloOperator>));
+			modulo.AddFunction(ScalarFunction({type, type}, type, nullptr, BindDivisionByZero<ModuloOperator>,
+			                                  PropagateIntegerModuloStats));
 		}
 	}
 	modulo.SetFallible();

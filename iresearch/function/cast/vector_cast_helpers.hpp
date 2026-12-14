@@ -142,7 +142,10 @@ struct IntegerToDecimalData {
 template <class RESULT_TYPE, class INPUT_TYPE>
 [[gnu::noinline]] RESULT_TYPE IntegerToDecimalFailure(INPUT_TYPE input, ValidityMask &mask, idx_t idx,
                                                       VectorDecimalCastData &data) {
-	return VectorDecimalCastOperator<TryCastToDecimal>::Operation<INPUT_TYPE, RESULT_TYPE>(input, mask, idx, data);
+	if (HandleVectorCastError::NeedsMessage(data.vector_cast_data)) {
+		return VectorDecimalCastOperator<TryCastToDecimal>::Operation<INPUT_TYPE, RESULT_TYPE>(input, mask, idx, data);
+	}
+	return HandleVectorCastError::Operation<RESULT_TYPE>(string(), mask, idx, data.vector_cast_data);
 }
 
 struct IntegerToDecimalOperator {

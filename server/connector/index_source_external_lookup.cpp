@@ -31,7 +31,6 @@
 #include <iresearch/catalog/catalog_transaction.hpp>
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/common/types/vector.hpp>
-#include <iresearch/common/vector.hpp>
 #include <iresearch/common/vector/struct_vector.hpp>
 #include <iresearch/common/vector_operations/vector_operations.hpp>
 #include <iresearch/common/vector_size.hpp>
@@ -132,23 +131,23 @@ void ExternalLookupIndexSource::PrepareLookup(
     duckdb::BoundTableFunction{entry->functions.GetFunctionByArguments(
       context, {duckdb::LogicalType::VARCHAR, duckdb::LogicalType::VARCHAR})};
 
-  duckdb::vector<duckdb::Value> inputs;
+  std::vector<duckdb::Value> inputs;
   inputs.emplace_back(catalog);
   inputs.emplace_back(inner);
   _lookup_func.SetCallArguments(inputs, named);
-  duckdb::vector<duckdb::LogicalType> in_types;
-  duckdb::vector<duckdb::Identifier> in_names;
+  std::vector<duckdb::LogicalType> in_types;
+  std::vector<duckdb::Identifier> in_names;
   duckdb::TableFunctionRef dummy_ref;
   duckdb::TableFunctionBindInput bind_input(inputs, named, in_types, in_names,
                                             _lookup_func.function_info.get(),
                                             nullptr, _lookup_func, dummy_ref);
-  duckdb::vector<duckdb::LogicalType> types;
-  duckdb::vector<duckdb::Identifier> names;
+  std::vector<duckdb::LogicalType> types;
+  std::vector<duckdb::Identifier> names;
   duckdb::Connection bind_con(*context.db);
   bind_con.BeginTransaction();
   _bind_data = _lookup_func.bind(*bind_con.context, bind_input, types, names);
   bind_con.Commit();
-  duckdb::vector<duckdb::column_t> column_ids(types.size());
+  std::vector<duckdb::column_t> column_ids(types.size());
   absl::c_iota(column_ids, duckdb::column_t{0});
   duckdb::TableFunctionInitInput init(_bind_data.get(), std::move(column_ids),
                                       /*projection_ids=*/{}, nullptr);

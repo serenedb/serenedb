@@ -1,14 +1,15 @@
 #include "iresearch/planner/operator/logical_connect.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
-LogicalConnect::LogicalConnect(unique_ptr<ConnectInfo> info_p)
+LogicalConnect::LogicalConnect(std::unique_ptr<ConnectInfo> info_p)
     : LogicalOperator(LogicalOperatorType::LOGICAL_CONNECT), info(std::move(info_p)) {
 }
 
-LogicalConnect::LogicalConnect(unique_ptr<ParseInfo> info_p)
+LogicalConnect::LogicalConnect(std::unique_ptr<ParseInfo> info_p)
     : LogicalOperator(LogicalOperatorType::LOGICAL_CONNECT),
-      info(unique_ptr_cast<ParseInfo, ConnectInfo>(std::move(info_p))) {
+      info(irs::utils::downCast<ConnectInfo>(std::move(info_p))) {
 }
 
 LogicalConnect::~LogicalConnect() {

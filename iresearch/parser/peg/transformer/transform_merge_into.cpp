@@ -1,16 +1,16 @@
-#include "iresearch/common/set.hpp"
+#include <set>
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 #include "iresearch/parser/statement/merge_into_statement.hpp"
 #include "iresearch/parser/query_node/merge_query_node.hpp"
 
 namespace duckdb {
 
-unique_ptr<SQLStatement> PEGTransformerFactory::TransformMergeIntoStatement(
-    PEGTransformer &transformer, optional<CommonTableExpressionMap> with_clause,
-    unique_ptr<BaseTableRef> target_opt_alias, unique_ptr<TableRef> merge_into_using_clause,
-    JoinQualifier join_qualifier, vector<pair<MergeActionCondition, unique_ptr<MergeIntoAction>>> merge_match,
-    optional<vector<unique_ptr<ParsedExpression>>> returning_clause) {
-	auto result = make_uniq<MergeIntoStatement>();
+std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformMergeIntoStatement(
+    PEGTransformer &transformer, std::optional<CommonTableExpressionMap> with_clause,
+    std::unique_ptr<BaseTableRef> target_opt_alias, std::unique_ptr<TableRef> merge_into_using_clause,
+    JoinQualifier join_qualifier, std::vector<std::pair<MergeActionCondition, std::unique_ptr<MergeIntoAction>>> merge_match,
+    std::optional<std::vector<std::unique_ptr<ParsedExpression>>> returning_clause) {
+	auto result = std::make_unique<MergeIntoStatement>();
 	auto &node = *result->node;
 	if (with_clause) {
 		node.cte_map = std::move(*with_clause);
@@ -23,7 +23,7 @@ unique_ptr<SQLStatement> PEGTransformerFactory::TransformMergeIntoStatement(
 		node.using_columns = join_qualifier.using_columns;
 	}
 
-	set<MergeActionCondition> unconditional_actions;
+	std::set<MergeActionCondition> unconditional_actions;
 	for (auto &merge_match_result : merge_match) {
 		auto action_condition = merge_match_result.first;
 		auto &action = merge_match_result.second;
@@ -46,86 +46,86 @@ unique_ptr<SQLStatement> PEGTransformerFactory::TransformMergeIntoStatement(
 	return std::move(result);
 }
 
-unique_ptr<TableRef> PEGTransformerFactory::TransformMergeIntoUsingClause(PEGTransformer &transformer,
-                                                                          unique_ptr<TableRef> table_ref) {
+std::unique_ptr<TableRef> PEGTransformerFactory::TransformMergeIntoUsingClause(PEGTransformer &transformer,
+                                                                          std::unique_ptr<TableRef> table_ref) {
 	return table_ref;
 }
 
-pair<MergeActionCondition, unique_ptr<MergeIntoAction>>
+std::pair<MergeActionCondition, std::unique_ptr<MergeIntoAction>>
 PEGTransformerFactory::TransformMatchedClause(PEGTransformer &transformer,
-                                              optional<unique_ptr<ParsedExpression>> and_expression,
-                                              unique_ptr<MergeIntoAction> matched_clause_action) {
+                                              std::optional<std::unique_ptr<ParsedExpression>> and_expression,
+                                              std::unique_ptr<MergeIntoAction> matched_clause_action) {
 	if (and_expression) {
 		matched_clause_action->condition = std::move(*and_expression);
 	}
-	return pair<MergeActionCondition, unique_ptr<MergeIntoAction>>(MergeActionCondition::WHEN_MATCHED,
+	return std::pair<MergeActionCondition, std::unique_ptr<MergeIntoAction>>(MergeActionCondition::WHEN_MATCHED,
 	                                                               std::move(matched_clause_action));
 }
 
-unique_ptr<MergeIntoAction>
+std::unique_ptr<MergeIntoAction>
 PEGTransformerFactory::TransformUpdateMatchClause(PEGTransformer &transformer,
-                                                  optional<unique_ptr<MergeIntoAction>> update_match_info) {
+                                                  std::optional<std::unique_ptr<MergeIntoAction>> update_match_info) {
 	auto result = update_match_info ? std::move(*update_match_info) : nullptr;
 	if (!result) {
-		result = make_uniq<MergeIntoAction>();
+		result = std::make_unique<MergeIntoAction>();
 	}
 	result->action_type = MergeActionType::MERGE_UPDATE;
 	return result;
 }
 
-unique_ptr<MergeIntoAction>
+std::unique_ptr<MergeIntoAction>
 PEGTransformerFactory::TransformUpdateMatchSetAction(PEGTransformer &transformer,
-                                                     unique_ptr<UpdateSetInfo> update_match_set_clause) {
-	auto result = make_uniq<MergeIntoAction>();
+                                                     std::unique_ptr<UpdateSetInfo> update_match_set_clause) {
+	auto result = std::make_unique<MergeIntoAction>();
 	result->update_info = std::move(update_match_set_clause);
 	return result;
 }
 
-unique_ptr<MergeIntoAction>
+std::unique_ptr<MergeIntoAction>
 PEGTransformerFactory::TransformUpdateByNameOrPosition(PEGTransformer &transformer,
                                                        const InsertColumnOrder &by_name_or_position) {
-	auto result = make_uniq<MergeIntoAction>();
+	auto result = std::make_unique<MergeIntoAction>();
 	result->column_order = by_name_or_position;
 	return result;
 }
 
-unique_ptr<MergeIntoAction> PEGTransformerFactory::TransformDeleteMatchClause(PEGTransformer &transformer) {
-	auto result = make_uniq<MergeIntoAction>();
+std::unique_ptr<MergeIntoAction> PEGTransformerFactory::TransformDeleteMatchClause(PEGTransformer &transformer) {
+	auto result = std::make_unique<MergeIntoAction>();
 	result->action_type = MergeActionType::MERGE_DELETE;
 	return result;
 }
 
-unique_ptr<MergeIntoAction>
+std::unique_ptr<MergeIntoAction>
 PEGTransformerFactory::TransformInsertMatchClause(PEGTransformer &transformer,
-                                                  optional<unique_ptr<MergeIntoAction>> insert_match_info) {
+                                                  std::optional<std::unique_ptr<MergeIntoAction>> insert_match_info) {
 	auto result = insert_match_info ? std::move(*insert_match_info) : nullptr;
 	if (!result) {
-		result = make_uniq<MergeIntoAction>();
+		result = std::make_unique<MergeIntoAction>();
 	}
 	result->action_type = MergeActionType::MERGE_INSERT;
 	return result;
 }
 
-unique_ptr<MergeIntoAction> PEGTransformerFactory::TransformInsertDefaultValues(PEGTransformer &transformer) {
-	auto result = make_uniq<MergeIntoAction>();
+std::unique_ptr<MergeIntoAction> PEGTransformerFactory::TransformInsertDefaultValues(PEGTransformer &transformer) {
+	auto result = std::make_unique<MergeIntoAction>();
 	result->default_values = true;
 	return result;
 }
 
-unique_ptr<MergeIntoAction> PEGTransformerFactory::TransformInsertByNameOrPosition(
-    PEGTransformer &transformer, const optional<InsertColumnOrder> &by_name_or_position, const bool &has_result) {
-	auto result = make_uniq<MergeIntoAction>();
+std::unique_ptr<MergeIntoAction> PEGTransformerFactory::TransformInsertByNameOrPosition(
+    PEGTransformer &transformer, const std::optional<InsertColumnOrder> &by_name_or_position, const bool &has_result) {
+	auto result = std::make_unique<MergeIntoAction>();
 	if (by_name_or_position) {
 		result->column_order = *by_name_or_position;
 	}
 	return result;
 }
 
-unique_ptr<MergeIntoAction>
+std::unique_ptr<MergeIntoAction>
 PEGTransformerFactory::TransformInsertValuesList(PEGTransformer &transformer,
-                                                 const optional<vector<string>> &insert_column_list,
-                                                 vector<unique_ptr<ParsedExpression>> expression) {
-	auto result = make_uniq<MergeIntoAction>();
+                                                 const std::optional<std::vector<std::string>> &insert_column_list,
+                                                 std::vector<std::unique_ptr<ParsedExpression>> expression) {
+	auto result = std::make_unique<MergeIntoAction>();
 	if (insert_column_list) {
 		result->insert_columns = StringsToIdentifiers(*insert_column_list);
 	}
@@ -133,16 +133,16 @@ PEGTransformerFactory::TransformInsertValuesList(PEGTransformer &transformer,
 	return result;
 }
 
-unique_ptr<MergeIntoAction> PEGTransformerFactory::TransformDoNothingMatchClause(PEGTransformer &transformer) {
-	auto result = make_uniq<MergeIntoAction>();
+std::unique_ptr<MergeIntoAction> PEGTransformerFactory::TransformDoNothingMatchClause(PEGTransformer &transformer) {
+	auto result = std::make_unique<MergeIntoAction>();
 	result->action_type = MergeActionType::MERGE_DO_NOTHING;
 	return result;
 }
 
-unique_ptr<MergeIntoAction>
+std::unique_ptr<MergeIntoAction>
 PEGTransformerFactory::TransformErrorMatchClause(PEGTransformer &transformer,
-                                                 optional<unique_ptr<ParsedExpression>> expression) {
-	auto result = make_uniq<MergeIntoAction>();
+                                                 std::optional<std::unique_ptr<ParsedExpression>> expression) {
+	auto result = std::make_unique<MergeIntoAction>();
 	result->action_type = MergeActionType::MERGE_ERROR;
 	if (expression) {
 		result->expressions.push_back(std::move(*expression));
@@ -150,14 +150,14 @@ PEGTransformerFactory::TransformErrorMatchClause(PEGTransformer &transformer,
 	return result;
 }
 
-unique_ptr<ParsedExpression> PEGTransformerFactory::TransformAndExpression(PEGTransformer &transformer,
-                                                                           unique_ptr<ParsedExpression> expression) {
+std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformAndExpression(PEGTransformer &transformer,
+                                                                           std::unique_ptr<ParsedExpression> expression) {
 	return expression;
 }
 
-pair<MergeActionCondition, unique_ptr<MergeIntoAction>> PEGTransformerFactory::TransformNotMatchedClause(
-    PEGTransformer &transformer, const optional<MergeActionCondition> &by_source_or_target,
-    optional<unique_ptr<ParsedExpression>> and_expression, unique_ptr<MergeIntoAction> matched_clause_action) {
+std::pair<MergeActionCondition, std::unique_ptr<MergeIntoAction>> PEGTransformerFactory::TransformNotMatchedClause(
+    PEGTransformer &transformer, const std::optional<MergeActionCondition> &by_source_or_target,
+    std::optional<std::unique_ptr<ParsedExpression>> and_expression, std::unique_ptr<MergeIntoAction> matched_clause_action) {
 	if (and_expression) {
 		matched_clause_action->condition = std::move(*and_expression);
 	}
@@ -165,7 +165,7 @@ pair<MergeActionCondition, unique_ptr<MergeIntoAction>> PEGTransformerFactory::T
 	if (action_condition == MergeActionCondition::WHEN_MATCHED) {
 		action_condition = MergeActionCondition::WHEN_NOT_MATCHED_BY_TARGET;
 	}
-	return pair<MergeActionCondition, unique_ptr<MergeIntoAction>>(action_condition, std::move(matched_clause_action));
+	return std::pair<MergeActionCondition, std::unique_ptr<MergeIntoAction>>(action_condition, std::move(matched_clause_action));
 }
 
 MergeActionCondition PEGTransformerFactory::TransformBySource(PEGTransformer &transformer) {

@@ -18,7 +18,7 @@ public:
 
 private:
 	const idx_t index;
-	mutable optional<idx_t> next_row_id;
+	mutable std::optional<idx_t> next_row_id;
 };
 
 } // namespace duckdb

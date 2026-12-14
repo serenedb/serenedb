@@ -59,13 +59,13 @@ class NativeIndexSource final : public ViewIndexSourceBase {
   struct FileConstant {
     duckdb::idx_t column;
     std::optional<std::string> partition;
-    duckdb::unique_ptr<duckdb::ExpressionFilter> filter;
+    std::unique_ptr<duckdb::ExpressionFilter> filter;
   };
 
   struct RowNumber {
     duckdb::idx_t column;
-    duckdb::unique_ptr<duckdb::ExpressionFilter> filter;
-    duckdb::unique_ptr<duckdb::TableFilterState> filter_state;
+    std::unique_ptr<duckdb::ExpressionFilter> filter;
+    std::unique_ptr<duckdb::TableFilterState> filter_state;
   };
 
   struct FileConstants {
@@ -97,14 +97,14 @@ class NativeIndexSource final : public ViewIndexSourceBase {
                       duckdb::idx_t count);
   void FillDerivedColumns(duckdb::ClientContext& context, duckdb::idx_t rows);
 
-  duckdb::unique_ptr<duckdb::LogicalGet> _source;
+  std::unique_ptr<duckdb::LogicalGet> _source;
   duckdb::TableFunction _lookup;
-  duckdb::unique_ptr<duckdb::GlobalTableFunctionState> _global;
-  duckdb::unique_ptr<duckdb::LocalTableFunctionState> _local;
+  std::unique_ptr<duckdb::GlobalTableFunctionState> _global;
+  std::unique_ptr<duckdb::LocalTableFunctionState> _local;
   // Lookup-column filters forwarded to the underlying reader (parquet row-group
   // pruning + native FilterSelection); the lookup scan compacts to survivors.
   // Null when none.
-  duckdb::unique_ptr<duckdb::TableFilterSet> _pushed_filters;
+  std::unique_ptr<duckdb::TableFilterSet> _pushed_filters;
   bool _by_file = false;
   bool _no_files = false;
   std::vector<duckdb::idx_t> _lookup_columns;

@@ -23,8 +23,8 @@ struct StructExtractBindData : public FunctionData {
 	idx_t index;
 
 public:
-	unique_ptr<FunctionData> Copy() const override {
-		return make_uniq<StructExtractBindData>(index);
+	std::unique_ptr<FunctionData> Copy() const override {
+		return std::make_unique<StructExtractBindData>(index);
 	}
 	bool Equals(const FunctionData &other_p) const override {
 		auto &other = other_p.Cast<StructExtractBindData>();
@@ -62,7 +62,7 @@ inline bool TryGetStructExtractChildIndex(const BoundFunctionExpression &func, i
 	if (field_value.IsNull() || field_value.type().id() != LogicalTypeId::VARCHAR) {
 		return false;
 	}
-	child_idx = StructType::GetChildIndexUnsafe(func.GetChildren()[0]->GetReturnType(), field_value.GetValue<string>());
+	child_idx = StructType::GetChildIndexUnsafe(func.GetChildren()[0]->GetReturnType(), field_value.GetValue<std::string>());
 	return true;
 }
 
@@ -73,7 +73,7 @@ struct StructExtractPathEntry {
 };
 
 //! Strips struct extracts, appending the path base first
-inline const Expression &PeelStructExtractPath(const Expression &expr, vector<StructExtractPathEntry> &path) {
+inline const Expression &PeelStructExtractPath(const Expression &expr, std::vector<StructExtractPathEntry> &path) {
 	if (expr.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
 		return expr;
 	}

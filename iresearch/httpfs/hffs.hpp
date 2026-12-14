@@ -6,13 +6,13 @@ namespace duckdb {
 
 struct ParsedHFUrl {
 	//! Repository coordinates
-	string repo_type = "datasets";
-	string repository;
-	string revision = "main";
+	std::string repo_type = "datasets";
+	std::string repository;
+	std::string revision = "main";
 
 	//! Request routing
-	string endpoint = "https://huggingface.co";
-	string path;
+	std::string endpoint = "https://huggingface.co";
+	std::string path;
 
 public:
 	bool IsBucket() const {
@@ -26,37 +26,37 @@ public:
 
 public:
 	//! FileSystem overrides
-	vector<OpenFileInfo> Glob(const string &path, FileOpener *opener = nullptr) override;
-	bool CanHandleFile(const string &fpath) override {
+	std::vector<OpenFileInfo> Glob(const std::string &path, FileOpener *opener = nullptr) override;
+	bool CanHandleFile(const std::string &fpath) override {
 		return fpath.rfind("hf://", 0) == 0;
 	}
-	string GetName() const override {
+	std::string GetName() const override {
 		return "HuggingFaceFileSystem";
 	}
 
 	//! HTTP request overrides
-	unique_ptr<HTTPResponse> HeadRequest(FileHandle &handle, const string &hf_url, HTTPHeaders header_map) override;
-	unique_ptr<HTTPResponse> GetRequest(FileHandle &handle, string hf_url, HTTPHeaders header_map,
+	std::unique_ptr<HTTPResponse> HeadRequest(FileHandle &handle, const std::string &hf_url, HTTPHeaders header_map) override;
+	std::unique_ptr<HTTPResponse> GetRequest(FileHandle &handle, std::string hf_url, HTTPHeaders header_map,
 	                                    const HTTPReadConfig &read_config, CachedFileDownload &download) override;
-	unique_ptr<HTTPResponse> GetRangeRequest(FileHandle &handle, string hf_url, HTTPHeaders header_map,
+	std::unique_ptr<HTTPResponse> GetRangeRequest(FileHandle &handle, std::string hf_url, HTTPHeaders header_map,
 	                                         const HTTPReadConfig &read_config, idx_t file_offset,
 	                                         std::span<const FileReadTarget> targets) override;
 
 	//! List response parsing
-	static void ParseListResult(const string &input, vector<string> &files, vector<string> &directories);
+	static void ParseListResult(const std::string &input, std::vector<std::string> &files, std::vector<std::string> &directories);
 
 protected:
-	unique_ptr<HTTPFileHandle> CreateHandle(const OpenFileInfo &file, FileOpenFlags flags,
+	std::unique_ptr<HTTPFileHandle> CreateHandle(const OpenFileInfo &file, FileOpenFlags flags,
 	                                        optional_ptr<FileOpener> opener) override;
 
-	static string ListHFRequest(const ParsedHFUrl &url, HTTPRequestSession &session, string &next_page_url);
+	static std::string ListHFRequest(const ParsedHFUrl &url, HTTPRequestSession &session, std::string &next_page_url);
 
 private:
-	static ParsedHFUrl HFUrlParse(const string &url);
-	static string GetHFUrl(const ParsedHFUrl &url);
-	static string GetTreeUrl(const ParsedHFUrl &url, idx_t limit);
-	static string GetFileUrl(const ParsedHFUrl &url);
-	static void SetParams(HTTPFSParams &params, const string &path, optional_ptr<FileOpener> opener);
+	static ParsedHFUrl HFUrlParse(const std::string &url);
+	static std::string GetHFUrl(const ParsedHFUrl &url);
+	static std::string GetTreeUrl(const ParsedHFUrl &url, idx_t limit);
+	static std::string GetFileUrl(const ParsedHFUrl &url);
+	static void SetParams(HTTPFSParams &params, const std::string &path, optional_ptr<FileOpener> opener);
 };
 
 class HFFileHandle : public HTTPFileHandle {
@@ -64,7 +64,7 @@ class HFFileHandle : public HTTPFileHandle {
 
 public:
 	HFFileHandle(FileSystem &fs, ParsedHFUrl hf_url, const OpenFileInfo &file, FileOpenFlags flags,
-	             shared_ptr<HTTPRequestSession> request_session)
+	             std::shared_ptr<HTTPRequestSession> request_session)
 	    : HTTPFileHandle(fs, file, flags, std::move(request_session)), parsed_url(std::move(hf_url)) {
 	}
 	~HFFileHandle() override;

@@ -1,7 +1,6 @@
 #include "iresearch/common/page_residency.hpp"
 
 #include "iresearch/common/algorithm.hpp"
-#include "iresearch/common/pair.hpp"
 
 #include <absl/algorithm/container.h>
 #include <span>
@@ -25,7 +24,7 @@ idx_t SystemPage() noexcept {
 }
 
 //! The start of the first page of [addr, addr + size) and the bytes from there to its end
-pair<uintptr_t, idx_t> PageRange(const void *addr, idx_t size) noexcept {
+std::pair<uintptr_t, idx_t> PageRange(const void *addr, idx_t size) noexcept {
 	const auto begin = reinterpret_cast<uintptr_t>(addr);
 	const auto aligned = begin & ~(SystemPage() - 1);
 	return {aligned, size + (begin - aligned)};
@@ -114,7 +113,7 @@ bool PageResidency::PollNow() noexcept {
 
 void PageResidencyMap::Reset(idx_t pages_p) {
 	pages = pages_p;
-	bits = unique_ptr<atomic<uint64_t>[]>(new atomic<uint64_t>[(pages_p + BITS - 1) / BITS] {});
+	bits = std::unique_ptr<std::atomic<uint64_t>[]>(new std::atomic<uint64_t>[(pages_p + BITS - 1) / BITS] {});
 	epoch.store(0, std::memory_order_relaxed);
 }
 

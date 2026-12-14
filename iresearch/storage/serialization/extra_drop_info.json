@@ -26,7 +26,7 @@
       {
         "id": 201,
         "name": "secret_storage",
-        "type": "string"
+        "type": "std::string"
       }
     ]
   },

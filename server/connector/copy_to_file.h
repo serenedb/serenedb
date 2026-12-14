@@ -34,7 +34,7 @@ class PgCopyRowsBindData : public duckdb::CopyRowsBindData {
   }
 };
 
-duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> CopyToSelect(
+std::vector<std::unique_ptr<duckdb::Expression>> CopyToSelect(
   duckdb::CopyToSelectInput& input, std::string_view date_format,
   std::string_view timestamp_format, duckdb::ValueRendering rendering);
 

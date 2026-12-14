@@ -11,12 +11,12 @@
 #include "iresearch/common/identifier.hpp"
 #include "iresearch/common/named_parameter_map.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
-#include "iresearch/common/unordered_set.hpp"
+#include "iresearch/utils/containers/node_hash_set.hpp"
 #include "iresearch/main/external_dependencies.hpp"
 #include "iresearch/common/enums/function_errors.hpp"
 #include "iresearch/common/enums/role_capability.hpp"
 #include "iresearch/common/optional_idx.hpp"
-#include "iresearch/common/optional.hpp"
+#include <optional>
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/parser/qualified_name.hpp"
 
@@ -70,7 +70,7 @@ struct FunctionData {
 public:
 	DUCKDB_API virtual ~FunctionData();
 
-	DUCKDB_API virtual unique_ptr<FunctionData> Copy() const = 0;
+	DUCKDB_API virtual std::unique_ptr<FunctionData> Copy() const = 0;
 	DUCKDB_API virtual bool Equals(const FunctionData &other) const = 0;
 	DUCKDB_API static bool Equals(const FunctionData *left, const FunctionData *right);
 	DUCKDB_API virtual bool SupportStatementCache() const;
@@ -97,11 +97,11 @@ public:
 
 struct TableFunctionData : public FunctionData {
 	// used to pass on projections to table functions that support them. NB, can contain COLUMN_IDENTIFIER_ROW_ID
-	vector<idx_t> column_ids;
+	std::vector<idx_t> column_ids;
 
 	DUCKDB_API ~TableFunctionData() override;
 
-	DUCKDB_API unique_ptr<FunctionData> Copy() const override;
+	DUCKDB_API std::unique_ptr<FunctionData> Copy() const override;
 	DUCKDB_API bool Equals(const FunctionData &other) const override;
 };
 
@@ -121,7 +121,7 @@ struct FunctionLocalState {
 };
 
 struct FunctionParameters {
-	vector<Value> values;
+	std::vector<Value> values;
 	named_argument_map_t named_parameters;
 };
 
@@ -142,17 +142,17 @@ enum class FunctionParameterKind : uint8_t {
 
 class FunctionParameter {
 public:
-	FunctionParameter(Identifier name, LogicalType type, optional<Value> value = {},
+	FunctionParameter(Identifier name, LogicalType type, std::optional<Value> value = {},
 	                  FunctionParameterKind kind = FunctionParameterKind::STANDARD)
 	    : name(std::move(name)), type(std::move(type)), kind(kind) {
 		if (value) {
-			default_value = make_shared_ptr<Value>(std::move(*value));
+			default_value = std::make_shared<Value>(std::move(*value));
 		} else {
 			default_value = nullptr;
 		}
 	}
 
-	string ToString() const;
+	std::string ToString() const;
 
 	auto GetName() const -> const Identifier & {
 		return name;
@@ -172,7 +172,7 @@ public:
 		return default_value.get();
 	}
 	auto SetDefaultValue(Value value) -> void {
-		default_value = make_shared_ptr<Value>(std::move(value));
+		default_value = std::make_shared<Value>(std::move(value));
 	}
 	auto HasDefaultValue() const -> bool {
 		return default_value != nullptr;
@@ -197,7 +197,7 @@ public:
 private:
 	Identifier name;
 	LogicalType type;
-	shared_ptr<Value> default_value;
+	std::shared_ptr<Value> default_value;
 	FunctionParameterKind kind;
 };
 
@@ -209,7 +209,7 @@ public:
 	//! The name the function receives the option under
 	Identifier name;
 	//! Other names a caller can pass the option by
-	vector<Identifier> aliases;
+	std::vector<Identifier> aliases;
 	//! The type a passed value is cast to - ANY passes it through as-is, for the function to check
 	LogicalType type;
 };
@@ -231,32 +231,32 @@ public:
 	//! The option a name or an alias refers to, or nullptr if the schema declares no such name
 	DUCKDB_API optional_ptr<const TypedKwarg> Find(const Identifier &name) const;
 	//! The options in the order they were added
-	DUCKDB_API const vector<TypedKwarg> &GetOptions() const;
+	DUCKDB_API const std::vector<TypedKwarg> &GetOptions() const;
 	//! Every name and alias the schema declares
-	DUCKDB_API vector<Identifier> GetNames() const;
+	DUCKDB_API std::vector<Identifier> GetNames() const;
 
 	//! Adding does not check the names - this does, once the schema is complete
 	//! @throws InvalidInputException if a name or an alias is declared twice
 	DUCKDB_API void Verify() const;
 
 private:
-	vector<TypedKwarg> options;
+	std::vector<TypedKwarg> options;
 };
 
 class FunctionSignature {
 public:
 	FunctionSignature() = default;
 
-	FunctionSignature(vector<FunctionParameter> parameters, LogicalType return_type)
+	FunctionSignature(std::vector<FunctionParameter> parameters, LogicalType return_type)
 	    : parameters(std::move(parameters)), return_type(std::move(return_type)) {
 	}
-	FunctionSignature(vector<LogicalType> arguments, LogicalType return_type) : return_type(std::move(return_type)) {
+	FunctionSignature(std::vector<LogicalType> arguments, LogicalType return_type) : return_type(std::move(return_type)) {
 		for (auto &arg : arguments) {
 			AddParameter(std::move(arg));
 		}
 	}
 
-	string ToString() const;
+	std::string ToString() const;
 
 	//! Whether both declare the same overload. As in C++ and Postgres, the types identify an overload, and a call that
 	//! matches two distinct ones is reported as ambiguous when it is made. They are the same when:
@@ -275,7 +275,7 @@ public:
 	auto GetParameter(idx_t index) -> FunctionParameter & {
 		return parameters[index];
 	}
-	auto GetParameters() const -> const vector<FunctionParameter> & {
+	auto GetParameters() const -> const std::vector<FunctionParameter> & {
 		return parameters;
 	}
 	auto GetParameterCount() const -> idx_t {
@@ -320,7 +320,7 @@ public:
 		return typed_kwargs.get();
 	}
 
-	auto AddParameter(Identifier name, LogicalType type, optional<Value> default_value = {},
+	auto AddParameter(Identifier name, LogicalType type, std::optional<Value> default_value = {},
 	                  FunctionParameterKind kind = FunctionParameterKind::STANDARD) -> FunctionSignature & {
 		parameters.emplace_back(std::move(name), std::move(type), std::move(default_value), kind);
 		return *this;
@@ -331,7 +331,7 @@ public:
 		auto name = Identifier(absl::StrCat("col", parameters.size()));
 		return AddPositionalOnly(std::move(name), std::move(type));
 	}
-	auto AddKeywordOnly(Identifier name, LogicalType type, optional<Value> default_value = {}) -> FunctionSignature & {
+	auto AddKeywordOnly(Identifier name, LogicalType type, std::optional<Value> default_value = {}) -> FunctionSignature & {
 		return AddParameter(std::move(name), std::move(type), std::move(default_value),
 		                    FunctionParameterKind::KEYWORD_ONLY);
 	}
@@ -418,8 +418,8 @@ public:
 	DUCKDB_API static LogicalType LambdaSourceType();
 
 private:
-	vector<FunctionParameter> parameters;
-	shared_ptr<TypedKwargs> typed_kwargs; // optional "schema" for the accepted **kwargs
+	std::vector<FunctionParameter> parameters;
+	std::shared_ptr<TypedKwargs> typed_kwargs; // optional "schema" for the accepted **kwargs
 	LogicalType return_type;
 	bool type_scoped = false;
 	bool record_result = false;
@@ -434,7 +434,7 @@ public:
 	//! The name of the function
 	Identifier name;
 	//! Additional Information to specify function from it's name
-	string extra_info;
+	std::string extra_info;
 
 public:
 	auto SetName(Identifier name_p) -> void {
@@ -472,13 +472,13 @@ public:
 	}
 
 	//! Returns the formatted string name(arg1, arg2, ...)
-	DUCKDB_API static string CallToString(const Identifier &catalog_name, const Identifier &schema_name,
-	                                      const Identifier &name, const vector<LogicalType> &arguments,
-	                                      const vector<pair<Identifier, LogicalType>> &named_arguments,
+	DUCKDB_API static std::string CallToString(const Identifier &catalog_name, const Identifier &schema_name,
+	                                      const Identifier &name, const std::vector<LogicalType> &arguments,
+	                                      const std::vector<std::pair<Identifier, LogicalType>> &named_arguments,
 	                                      const LogicalType &varargs = LogicalType::INVALID);
 	//! Returns the formatted string name(arg1, arg2..) -> return_type
-	DUCKDB_API static string CallToString(const Identifier &catalog_name, const Identifier &schema_name,
-	                                      const Identifier &name, const vector<LogicalType> &arguments,
+	DUCKDB_API static std::string CallToString(const Identifier &catalog_name, const Identifier &schema_name,
+	                                      const Identifier &name, const std::vector<LogicalType> &arguments,
 	                                      const LogicalType &varargs, const LogicalType &return_type);
 
 private:
@@ -488,7 +488,7 @@ private:
 class SimpleFunction : public Function {
 public:
 	DUCKDB_API SimpleFunction(Identifier name, FunctionSignature signature);
-	DUCKDB_API SimpleFunction(Identifier name, vector<LogicalType> arguments, LogicalType return_type,
+	DUCKDB_API SimpleFunction(Identifier name, std::vector<LogicalType> arguments, LogicalType return_type,
 	                          LogicalType varargs = LogicalType(LogicalTypeId::INVALID));
 	DUCKDB_API ~SimpleFunction() override;
 
@@ -498,7 +498,7 @@ protected:
 public:
 	RoleCapability required_capability = RoleCapability::None;
 
-	DUCKDB_API string ToString() const;
+	DUCKDB_API std::string ToString() const;
 
 	FunctionSignature &GetSignature() {
 		return signature;
@@ -605,14 +605,14 @@ public:
 class BoundSimpleFunction {
 protected:
 	QualifiedName qualified_name;
-	string extra_info;
+	std::string extra_info;
 
 	//! The set of arguments of the function
-	vector<LogicalType> arguments;
+	std::vector<LogicalType> arguments;
 	//! The number of leading arguments that are matched to the parameters by position
 	idx_t positional_arguments = 0;
 	//! The names of the remaining arguments, which are matched to the parameters by name
-	vector<Identifier> named_arguments;
+	std::vector<Identifier> named_arguments;
 	//! Return type of the function
 	LogicalType return_type;
 
@@ -638,27 +638,27 @@ public:
 		qualified_name = std::move(name_p);
 	}
 
-	const string &GetExtraInfo() const {
+	const std::string &GetExtraInfo() const {
 		return extra_info;
 	}
 
-	DUCKDB_API string ToString() const;
+	DUCKDB_API std::string ToString() const;
 	DUCKDB_API hash_t Hash() const;
 
-	auto GetArguments() const -> const vector<LogicalType> & {
+	auto GetArguments() const -> const std::vector<LogicalType> & {
 		return arguments;
 	}
-	auto GetArguments() -> vector<LogicalType> & {
+	auto GetArguments() -> std::vector<LogicalType> & {
 		return arguments;
 	}
 
 	auto GetPositionalArgumentCount() const -> idx_t {
 		return positional_arguments;
 	}
-	auto GetNamedArguments() const -> const vector<Identifier> & {
+	auto GetNamedArguments() const -> const std::vector<Identifier> & {
 		return named_arguments;
 	}
-	auto SetNamedArguments(idx_t positional_arguments_p, vector<Identifier> named_arguments_p) -> void {
+	auto SetNamedArguments(idx_t positional_arguments_p, std::vector<Identifier> named_arguments_p) -> void {
 		positional_arguments = positional_arguments_p;
 		named_arguments = std::move(named_arguments_p);
 	}
@@ -680,19 +680,19 @@ public:
 class BindFunctionInput {
 public:
 	BindFunctionInput(ClientContext &context_p, const BoundSimpleFunction &function_p,
-	                  vector<unique_ptr<Expression>> &arguments_p,
-	                  optional_ptr<const vector<Identifier>> argument_names_p)
+	                  std::vector<std::unique_ptr<Expression>> &arguments_p,
+	                  optional_ptr<const std::vector<Identifier>> argument_names_p)
 	    : context(context_p), function(function_p), arguments(arguments_p), argument_names(argument_names_p) {
 	}
 
 	ClientContext &GetClientContext() const {
 		return context;
 	}
-	vector<unique_ptr<Expression>> &GetArguments() const {
+	std::vector<std::unique_ptr<Expression>> &GetArguments() const {
 		return arguments;
 	}
 	//! The resolved name of every argument, parallel to GetArguments(). Not set if the names are unavailable.
-	optional_ptr<const vector<Identifier>> GetArgumentNames() const {
+	optional_ptr<const std::vector<Identifier>> GetArgumentNames() const {
 		return argument_names;
 	}
 
@@ -712,16 +712,16 @@ public:
 	//! - index is out of range
 	//! - was not found when looking up by name
 	//! Use this when a non-constant argument should fall back to the runtime value instead of being an error.
-	DUCKDB_API optional<Value> TryGetConstant(idx_t arg_idx) const;
+	DUCKDB_API std::optional<Value> TryGetConstant(idx_t arg_idx) const;
 
 private:
-	unique_ptr<Expression> CastToParameter(idx_t arg_idx) const;
+	std::unique_ptr<Expression> CastToParameter(idx_t arg_idx) const;
 
 private:
 	ClientContext &context;
 	const BoundSimpleFunction &function;
-	vector<unique_ptr<Expression>> &arguments;
-	optional_ptr<const vector<Identifier>> argument_names;
+	std::vector<std::unique_ptr<Expression>> &arguments;
+	optional_ptr<const std::vector<Identifier>> argument_names;
 };
 
 } // namespace duckdb

@@ -22,8 +22,8 @@ struct ScalarFnCollect final : LogicalOperatorVisitor {
 
 	ScalarFnCollect(Analyses &analyses, const Projections &projections);
 	void VisitOperator(LogicalOperator &op) override;
-	unique_ptr<Expression> VisitReplace(BoundColumnRefExpression &expr, unique_ptr<Expression> *ptr) override;
-	unique_ptr<Expression> VisitReplace(BoundFunctionExpression &expr, unique_ptr<Expression> *ptr) override;
+	std::unique_ptr<Expression> VisitReplace(BoundColumnRefExpression &expr, std::unique_ptr<Expression> *ptr) override;
+	std::unique_ptr<Expression> VisitReplace(BoundFunctionExpression &expr, std::unique_ptr<Expression> *ptr) override;
 };
 
 /*
@@ -36,15 +36,15 @@ struct ScalarFnReplace final : LogicalOperatorVisitor {
 	const Projections &projections;
 
 	ScalarFnReplace(Analyses &analyses, const Projections &aliases);
-	unique_ptr<Expression> VisitReplace(BoundColumnRefExpression &expr, unique_ptr<Expression> *ptr) override;
-	unique_ptr<Expression> VisitReplace(BoundFunctionExpression &expr, unique_ptr<Expression> *ptr) override;
+	std::unique_ptr<Expression> VisitReplace(BoundColumnRefExpression &expr, std::unique_ptr<Expression> *ptr) override;
+	std::unique_ptr<Expression> VisitReplace(BoundFunctionExpression &expr, std::unique_ptr<Expression> *ptr) override;
 };
 
 class ScalarFnPushdown {
 public:
 	explicit inline ScalarFnPushdown(ClientContext &context) : context(context) {
 	}
-	unique_ptr<LogicalOperator> Optimize(unique_ptr<LogicalOperator> op) {
+	std::unique_ptr<LogicalOperator> Optimize(std::unique_ptr<LogicalOperator> op) {
 		return PushdownOptimize<ScalarFnCollect, ScalarFnReplace>(context, std::move(op));
 	}
 

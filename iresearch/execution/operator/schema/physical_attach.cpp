@@ -27,7 +27,7 @@ SourceResultType PhysicalAttach::GetDataInternal(ExecutionContext &context, Data
 	// `NEW TEMPORARY` provisions a resource this attachment OWNS: a deleter is bound and DETACH reaps it.
 	// A bare identifier BORROWS a registered one -- no deleter, and DETACH leaves it for DESTROY.
 	LaunchedResource launched;
-	string resource_type, resource_name, borrowed_resource_name;
+	std::string resource_type, resource_name, borrowed_resource_name;
 	bool owns_resource = false;
 	if (attach_info->external_resource) {
 		auto &external_resource = *attach_info->external_resource;

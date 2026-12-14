@@ -1,7 +1,7 @@
 #pragma once
 
 #include "iresearch/common/winapi.hpp"
-#include "iresearch/common/string.hpp"
+#include <string>
 #include <stdint.h>
 
 #include <absl/numeric/int128.h>
@@ -96,7 +96,7 @@ public:
 		return quotient;
 	}
 
-	DUCKDB_API string ToString() const;
+	DUCKDB_API std::string ToString() const;
 
 	// comparison operators
 	bool operator==(const uhugeint_t &rhs) const {

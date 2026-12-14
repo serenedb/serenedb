@@ -24,12 +24,12 @@ class CatalogEntry;
 struct BoundSerialSequence {
 	Identifier column;
 	Identifier name;
-	vector<Identifier> dependents;
+	std::vector<Identifier> dependents;
 	Permissions permissions;
 };
 
 struct BoundCreateTableInfo {
-	explicit BoundCreateTableInfo(SchemaCatalogEntry &schema, unique_ptr<CreateInfo> base_p)
+	explicit BoundCreateTableInfo(SchemaCatalogEntry &schema, std::unique_ptr<CreateInfo> base_p)
 	    : schema(schema), base(std::move(base_p)) {
 		D_ASSERT(base);
 	}
@@ -37,15 +37,15 @@ struct BoundCreateTableInfo {
 	//! The schema to create the table in
 	SchemaCatalogEntry &schema;
 	//! The base CreateInfo object
-	unique_ptr<CreateInfo> base;
+	std::unique_ptr<CreateInfo> base;
 	//! Column dependency manager of the table
 	ColumnDependencyManager column_dependency_manager;
 	//! List of constraints on the table
-	vector<unique_ptr<Constraint>> constraints;
+	std::vector<std::unique_ptr<Constraint>> constraints;
 	SubDependency subdependency;
-	vector<BoundSerialSequence> serial_sequences;
+	std::vector<BoundSerialSequence> serial_sequences;
 	//! CREATE TABLE from QUERY
-	unique_ptr<LogicalOperator> query;
+	std::unique_ptr<LogicalOperator> query;
 
 	CreateTableInfo &Base() {
 		D_ASSERT(base);

@@ -7,8 +7,8 @@ namespace duckdb {
 IndexTypeSet::IndexTypeSet() {
 }
 
-optional_ptr<IndexType> IndexTypeSet::FindByName(const string &name) {
-	lock_guard<mutex> g(lock);
+optional_ptr<IndexType> IndexTypeSet::FindByName(const std::string &name) {
+	absl::MutexLock g(lock);
 	auto entry = functions.find(name);
 	if (entry == functions.end()) {
 		return nullptr;
@@ -17,7 +17,7 @@ optional_ptr<IndexType> IndexTypeSet::FindByName(const string &name) {
 }
 
 void IndexTypeSet::RegisterIndexType(const IndexType &index_type) {
-	lock_guard<mutex> g(lock);
+	absl::MutexLock g(lock);
 	if (functions.find(index_type.name) != functions.end()) {
 		throw CatalogException("Index type with name \"%s\" already exists!", index_type.name.c_str());
 	}

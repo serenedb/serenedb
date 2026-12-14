@@ -11,7 +11,7 @@ namespace duckdb {
 ColumnAliasBinder::ColumnAliasBinder(SelectBindState &bind_state) : bind_state(bind_state), visited_select_indexes() {
 }
 
-unique_ptr<ParsedExpression> ColumnAliasBinder::ResolveAlias(ColumnRefExpression &colref) {
+std::unique_ptr<ParsedExpression> ColumnAliasBinder::ResolveAlias(ColumnRefExpression &colref) {
 	if (!ExpressionBinder::IsPotentialAlias(colref)) {
 		return nullptr;
 	}
@@ -26,7 +26,7 @@ unique_ptr<ParsedExpression> ColumnAliasBinder::ResolveAlias(ColumnRefExpression
 	return bind_state.BindAlias(alias_entry->second);
 }
 
-bool ColumnAliasBinder::BindAlias(ExpressionBinder &enclosing_binder, unique_ptr<ParsedExpression> &expr_ptr,
+bool ColumnAliasBinder::BindAlias(ExpressionBinder &enclosing_binder, std::unique_ptr<ParsedExpression> &expr_ptr,
                                   idx_t depth, bool root_expression, BindResult &result) {
 	D_ASSERT(expr_ptr->GetExpressionClass() == ExpressionClass::COLUMN_REF);
 	auto &expr = expr_ptr->Cast<ColumnRefExpression>();

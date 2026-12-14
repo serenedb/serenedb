@@ -19,17 +19,17 @@ public:
 	static constexpr const TableReferenceType TYPE = TableReferenceType::BOUND_TABLE_REF;
 
 public:
-	BoundRefWrapper(BoundStatement bound_ref_p, shared_ptr<Binder> binder_p);
+	BoundRefWrapper(BoundStatement bound_ref_p, std::shared_ptr<Binder> binder_p);
 
 	//! The bound reference object
 	BoundStatement bound_ref;
 	//! The binder that was used to bind this table ref
-	shared_ptr<Binder> binder;
+	std::shared_ptr<Binder> binder;
 
 public:
-	string ToString() const override;
+	std::string ToString() const override;
 	bool Equals(const TableRef &other_p) const override;
-	unique_ptr<TableRef> Copy() override;
+	std::unique_ptr<TableRef> Copy() override;
 	void Serialize(Serializer &serializer) const override;
 };
 

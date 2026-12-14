@@ -19,11 +19,11 @@
 namespace duckdb {
 
 RegexOptimizationRule::RegexOptimizationRule(ExpressionRewriter &rewriter) : Rule(rewriter) {
-	auto func = make_uniq<FunctionExpressionMatcher>();
-	func->function = make_uniq<SpecificFunctionMatcher>("regexp_matches");
+	auto func = std::make_unique<FunctionExpressionMatcher>();
+	func->function = std::make_unique<SpecificFunctionMatcher>("regexp_matches");
 	func->policy = SetMatcher::Policy::SOME_ORDERED;
-	func->matchers.push_back(make_uniq<ExpressionMatcher>());
-	func->matchers.push_back(make_uniq<ConstantExpressionMatcher>());
+	func->matchers.push_back(std::make_unique<ExpressionMatcher>());
+	func->matchers.push_back(std::make_unique<ConstantExpressionMatcher>());
 
 	root = std::move(func);
 }
@@ -31,7 +31,7 @@ RegexOptimizationRule::RegexOptimizationRule(ExpressionRewriter &rewriter) : Rul
 struct LikeString {
 	bool exists = true;
 	bool escaped = false;
-	string like_string = "";
+	std::string like_string = "";
 };
 
 static void AddCharacter(char chr, LikeString &ret, bool contains) {
@@ -152,7 +152,7 @@ static LikeString LikeMatchFromRegex(duckdb_re2::RE2 &pattern) {
 	return ret;
 }
 
-unique_ptr<Expression> RegexOptimizationRule::Apply(LogicalOperator &op, vector<reference<Expression>> &bindings,
+std::unique_ptr<Expression> RegexOptimizationRule::Apply(LogicalOperator &op, std::vector<std::reference_wrapper<Expression>> &bindings,
                                                     bool &changes_made, bool is_root) {
 	auto &root = bindings[0].get().Cast<BoundFunctionExpression>();
 	auto &constant_expr = bindings[2].get().Cast<BoundConstantExpression>();
@@ -171,7 +171,7 @@ unique_ptr<Expression> RegexOptimizationRule::Apply(LogicalOperator &op, vector<
 	duckdb_re2::RE2::Options parsed_options = regexp_bind_data.options;
 
 	if (constant_expr.GetValue().IsNull()) {
-		return make_uniq<BoundConstantExpression>(Value(root.GetReturnType()));
+		return std::make_unique<BoundConstantExpression>(Value(root.GetReturnType()));
 	}
 	auto patt_str = StringValue::Get(constant_value);
 
@@ -202,7 +202,7 @@ unique_ptr<Expression> RegexOptimizationRule::Apply(LogicalOperator &op, vector<
 			D_ASSERT(root.GetChildrenMutable().size() == 2);
 		}
 
-		auto parameter = make_uniq<BoundConstantExpression>(Value(std::move(escaped_like_string.like_string)));
+		auto parameter = std::make_unique<BoundConstantExpression>(Value(std::move(escaped_like_string.like_string)));
 		auto contains = BindBuiltinScalarFunction(GetContext(), "contains", std::move(root.GetChildrenMutable()));
 
 		contains->GetChildrenMutable()[1] = std::move(parameter);
@@ -229,18 +229,18 @@ unique_ptr<Expression> RegexOptimizationRule::Apply(LogicalOperator &op, vector<
 	// Clear the bind info, as the LikeFun bind info is not valid for this new expression.
 	like_expression->BindInfoMutable().reset();
 
-	auto parameter = make_uniq<BoundConstantExpression>(Value(std::move(like_string.like_string)));
+	auto parameter = std::make_unique<BoundConstantExpression>(Value(std::move(like_string.like_string)));
 	like_expression->GetChildrenMutable()[1] = std::move(parameter);
 	return std::move(like_expression);
 }
 
 RegexpReplaceExtractRule::RegexpReplaceExtractRule(ExpressionRewriter &rewriter) : Rule(rewriter) {
-	auto func = make_uniq<FunctionExpressionMatcher>();
-	func->function = make_uniq<SpecificFunctionMatcher>("regexp_replace");
+	auto func = std::make_unique<FunctionExpressionMatcher>();
+	func->function = std::make_unique<SpecificFunctionMatcher>("regexp_replace");
 	func->policy = SetMatcher::Policy::SOME_ORDERED;
-	func->matchers.push_back(make_uniq<ExpressionMatcher>());
-	func->matchers.push_back(make_uniq<ConstantExpressionMatcher>());
-	func->matchers.push_back(make_uniq<ConstantExpressionMatcher>());
+	func->matchers.push_back(std::make_unique<ExpressionMatcher>());
+	func->matchers.push_back(std::make_unique<ConstantExpressionMatcher>());
+	func->matchers.push_back(std::make_unique<ConstantExpressionMatcher>());
 	root = std::move(func);
 }
 
@@ -256,7 +256,7 @@ static bool RegexpHasWholeTextAnchors(duckdb_re2::Regexp *regexp) {
 // Rewrites `regexp_replace(s, P, '\N')` into `regexp_extract(s, P, N, 'k')` when parsed RE2 anchors
 // prove that any match spans the whole input. The original pattern is preserved; any regexp_extract
 // pattern simplification belongs in a separate optimization.
-unique_ptr<Expression> RegexpReplaceExtractRule::Apply(LogicalOperator &op, vector<reference<Expression>> &bindings,
+std::unique_ptr<Expression> RegexpReplaceExtractRule::Apply(LogicalOperator &op, std::vector<std::reference_wrapper<Expression>> &bindings,
                                                        bool &changes_made, bool is_root) {
 	auto &root = bindings[0].get().Cast<BoundFunctionExpression>();
 	if (!root.BindInfo()) {
@@ -294,7 +294,7 @@ unique_ptr<Expression> RegexpReplaceExtractRule::Apply(LogicalOperator &op, vect
 		return nullptr;
 	}
 
-	string options_str = "k";
+	std::string options_str = "k";
 	if (root.GetChildrenMutable().size() == 4) {
 		auto &options_const = root.GetChildrenMutable()[3]->Cast<BoundConstantExpression>();
 		if (options_const.GetValue().IsNull() || options_const.GetValue().type().id() != LogicalTypeId::VARCHAR) {
@@ -303,11 +303,11 @@ unique_ptr<Expression> RegexpReplaceExtractRule::Apply(LogicalOperator &op, vect
 		options_str = StringValue::Get(options_const.GetValue()) + options_str;
 	}
 
-	vector<unique_ptr<Expression>> extract_children;
+	std::vector<std::unique_ptr<Expression>> extract_children;
 	extract_children.emplace_back(std::move(root.GetChildrenMutable()[0]));
-	extract_children.emplace_back(make_uniq<BoundConstantExpression>(Value(pattern)));
-	extract_children.emplace_back(make_uniq<BoundConstantExpression>(Value::INTEGER(group_index)));
-	extract_children.emplace_back(make_uniq<BoundConstantExpression>(Value(std::move(options_str))));
+	extract_children.emplace_back(std::make_unique<BoundConstantExpression>(Value(pattern)));
+	extract_children.emplace_back(std::make_unique<BoundConstantExpression>(Value::INTEGER(group_index)));
+	extract_children.emplace_back(std::make_unique<BoundConstantExpression>(Value(std::move(options_str))));
 
 	FunctionBinder binder(rewriter.context);
 	ErrorData error;

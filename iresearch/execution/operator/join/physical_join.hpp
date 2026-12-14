@@ -33,14 +33,14 @@ public:
 	static void ConstructMarkJoinResult(DataChunk &join_keys, DataChunk &left, DataChunk &result, bool found_match[],
 	                                    bool has_null, optional_ptr<const bool> found_unknown = nullptr);
 
-	static vector<idx_t> FillProjectionMap(const PhysicalOperator &child,
-	                                       const vector<ProjectionIndex> &projection_map);
+	static std::vector<idx_t> FillProjectionMap(const PhysicalOperator &child,
+	                                       const std::vector<ProjectionIndex> &projection_map);
 
 public:
 	static void BuildJoinPipelines(Pipeline &current, MetaPipeline &meta_pipeline, PhysicalOperator &op,
 	                               bool build_rhs = true);
 	void BuildPipelines(Pipeline &current, MetaPipeline &meta_pipeline) override;
-	vector<const_reference<PhysicalOperator>> GetSources() const override;
+	std::vector<std::reference_wrapper<const PhysicalOperator>> GetSources() const override;
 
 	OrderPreservationType SourceOrder() const override {
 		return OrderPreservationType::NO_ORDER;

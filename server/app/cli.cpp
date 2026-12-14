@@ -39,7 +39,7 @@ namespace {
 duckdb_shell::ShellSubcommand gShellSubcommand =
   duckdb_shell::ShellSubcommand::SHELL;
 
-duckdb::shared_ptr<duckdb::DatabaseInstance> OpenShellEngine() {
+std::shared_ptr<duckdb::DatabaseInstance> OpenShellEngine() {
   StartEmbedded(gShellSubcommand != duckdb_shell::ShellSubcommand::PSQL);
   return irs::DuckDBEngine::Instance().instance().shared_from_this();
 }

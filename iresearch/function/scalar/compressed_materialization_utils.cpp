@@ -16,7 +16,7 @@ ScalarFunction InternalCompressedMaterializationCastFun::GetFunction() {
 void CMUtils::MarkCast(BoundFunctionExpression &expression) {
 	D_ASSERT(BoundCastExpression::IsCast(expression));
 	D_ASSERT(BoundCastExpression::IsDefaultCast(expression));
-	auto definition = make_shared_ptr<ScalarFunction>(InternalCompressedMaterializationCastFun::GetFunction());
+	auto definition = std::make_shared<ScalarFunction>(InternalCompressedMaterializationCastFun::GetFunction());
 	auto &function = expression.FunctionMutable();
 	function.SetName(definition->GetName());
 	function.SetBindCallback(CMUtils::Bind);
@@ -53,17 +53,17 @@ optional_ptr<const Expression> CMUtils::GetWrappedInput(const Expression &expres
 	return function.GetChildren()[0].get();
 }
 
-const vector<LogicalType> CMUtils::IntegralTypes() {
+const std::vector<LogicalType> CMUtils::IntegralTypes() {
 	return {LogicalType::UTINYINT, LogicalType::USMALLINT, LogicalType::UINTEGER, LogicalType::UBIGINT};
 }
 
-const vector<LogicalType> CMUtils::StringTypes() {
+const std::vector<LogicalType> CMUtils::StringTypes() {
 	return {LogicalType::UTINYINT, LogicalType::USMALLINT, LogicalType::UINTEGER, LogicalType::UBIGINT,
 	        LogicalType::UHUGEINT};
 }
 
 // LCOV_EXCL_START
-unique_ptr<FunctionData> CMUtils::Bind(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> CMUtils::Bind(BindScalarFunctionInput &input) {
 	throw BinderException("Compressed materialization functions are for internal use only!");
 }
 // LCOV_EXCL_STOP

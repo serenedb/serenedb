@@ -12,7 +12,7 @@
 
 namespace duckdb {
 
-PhysicalPositionalScan::PhysicalPositionalScan(PhysicalPlan &physical_plan, vector<LogicalType> types,
+PhysicalPositionalScan::PhysicalPositionalScan(PhysicalPlan &physical_plan, std::vector<LogicalType> types,
                                                PhysicalOperator &left, PhysicalOperator &right)
     : PhysicalOperator(physical_plan, PhysicalOperatorType::POSITIONAL_SCAN, std::move(types),
                        MaxValue(left.estimated_cardinality, right.estimated_cardinality)) {
@@ -46,7 +46,7 @@ public:
 		}
 	}
 
-	vector<unique_ptr<GlobalSourceState>> global_states;
+	std::vector<std::unique_ptr<GlobalSourceState>> global_states;
 
 	idx_t MaxThreads() override {
 		return 1;
@@ -132,7 +132,7 @@ public:
 
 	PhysicalOperator &table;
 	GlobalSourceState &global_state;
-	unique_ptr<LocalSourceState> local_state;
+	std::unique_ptr<LocalSourceState> local_state;
 	DataChunk source;
 	idx_t source_count;
 	idx_t source_offset;
@@ -146,20 +146,20 @@ public:
 		for (size_t i = 0; i < op.child_tables.size(); ++i) {
 			auto &child = op.child_tables[i];
 			auto &global_state = *gstate.global_states[i];
-			scanners.emplace_back(make_uniq<PositionalTableScanner>(context, child, global_state));
+			scanners.emplace_back(std::make_unique<PositionalTableScanner>(context, child, global_state));
 		}
 	}
 
-	vector<unique_ptr<PositionalTableScanner>> scanners;
+	std::vector<std::unique_ptr<PositionalTableScanner>> scanners;
 };
 
-unique_ptr<LocalSourceState> PhysicalPositionalScan::GetLocalSourceState(ExecutionContext &context,
+std::unique_ptr<LocalSourceState> PhysicalPositionalScan::GetLocalSourceState(ExecutionContext &context,
                                                                          GlobalSourceState &gstate) const {
-	return make_uniq<PositionalScanLocalSourceState>(context, gstate.Cast<PositionalScanGlobalSourceState>(), *this);
+	return std::make_unique<PositionalScanLocalSourceState>(context, gstate.Cast<PositionalScanGlobalSourceState>(), *this);
 }
 
-unique_ptr<GlobalSourceState> PhysicalPositionalScan::GetGlobalSourceState(ClientContext &context) const {
-	return make_uniq<PositionalScanGlobalSourceState>(context, *this);
+std::unique_ptr<GlobalSourceState> PhysicalPositionalScan::GetGlobalSourceState(ClientContext &context) const {
+	return std::make_unique<PositionalScanGlobalSourceState>(context, *this);
 }
 
 SourceResultType PhysicalPositionalScan::GetDataInternal(ExecutionContext &context, DataChunk &output,
@@ -217,7 +217,7 @@ bool PhysicalPositionalScan::Equals(const PhysicalOperator &other_p) const {
 	return true;
 }
 
-vector<const_reference<PhysicalOperator>> PhysicalPositionalScan::GetChildren() const {
+std::vector<std::reference_wrapper<const PhysicalOperator>> PhysicalPositionalScan::GetChildren() const {
 	auto result = PhysicalOperator::GetChildren();
 	for (auto &entry : child_tables) {
 		result.push_back(entry.get());

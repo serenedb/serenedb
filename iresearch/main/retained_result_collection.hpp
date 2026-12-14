@@ -12,8 +12,8 @@
 #include "iresearch/common/enums/query_result_memory_type.hpp"
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/types/column/column_data_scan_states.hpp"
-#include "iresearch/common/unique_ptr.hpp"
-#include "iresearch/common/vector.hpp"
+#include <memory>
+#include <vector>
 #include "iresearch/common/winapi.hpp"
 #include "iresearch/main/result_format.hpp"
 #include "iresearch/main/result_unit.hpp"
@@ -53,10 +53,10 @@ public:
 //! BatchedDataCollection (batch ordered), built for the given memory type
 class ChunkRetainedCollection : public RetainedResultCollection {
 public:
-	DUCKDB_API ChunkRetainedCollection(ClientContext &context, const vector<LogicalType> &types,
+	DUCKDB_API ChunkRetainedCollection(ClientContext &context, const std::vector<LogicalType> &types,
 	                                   QueryResultMemoryType memory_type, bool batch_ordered);
 	//! Adopts an already finalized collection, for a detached result built directly over one
-	DUCKDB_API explicit ChunkRetainedCollection(unique_ptr<ColumnDataCollection> collection);
+	DUCKDB_API explicit ChunkRetainedCollection(std::unique_ptr<ColumnDataCollection> collection);
 	DUCKDB_API ~ChunkRetainedCollection() override;
 
 public:
@@ -69,14 +69,14 @@ public:
 	DUCKDB_API ColumnDataCollection &Get();
 	//! The next chunk, scanned with DISALLOW_ZERO_COPY; null at the end and forever after. Never changes
 	//! the stored data
-	DUCKDB_API unique_ptr<DataChunk> FetchRaw();
+	DUCKDB_API std::unique_ptr<DataChunk> FetchRaw();
 
 private:
 	bool batch_ordered;
-	unique_ptr<ColumnDataCollection> collection;
+	std::unique_ptr<ColumnDataCollection> collection;
 	ColumnDataAppendState append_state;
 	bool append_initialized = false;
-	unique_ptr<BatchedDataCollection> batched;
+	std::unique_ptr<BatchedDataCollection> batched;
 	ColumnDataScanState scan_state;
 	bool scan_initialized = false;
 	bool scan_exhausted = false;
@@ -90,7 +90,7 @@ using void_t_helper = void;
 //! Defaults to vector<unique_ptr<T>> unless the format declares its own C
 template <class FORMAT, class = void>
 struct PayloadsOf {
-	using type = vector<unique_ptr<typename FORMAT::T>>;
+	using type = std::vector<std::unique_ptr<typename FORMAT::T>>;
 };
 template <class FORMAT>
 struct PayloadsOf<FORMAT, void_t_helper<typename FORMAT::C>> {
@@ -163,12 +163,12 @@ public:
 		D_ASSERT(finalized);
 		return payloads;
 	}
-	unique_ptr<PayloadCollection> Take() {
+	std::unique_ptr<PayloadCollection> Take() {
 		D_ASSERT(finalized);
-		return make_uniq<PayloadCollection>(std::move(payloads));
+		return std::make_unique<PayloadCollection>(std::move(payloads));
 	}
 	//! Copies the next payload through FORMAT::CopyPayload; null at the end and forever after
-	unique_ptr<typename FORMAT::T> Fetch() {
+	std::unique_ptr<typename FORMAT::T> Fetch() {
 		D_ASSERT(finalized);
 		if (fetch_index >= payloads.size()) {
 			return nullptr;
@@ -179,7 +179,7 @@ public:
 private:
 	struct Entry {
 		idx_t batch;
-		unique_ptr<typename FORMAT::T> payload;
+		std::unique_ptr<typename FORMAT::T> payload;
 	};
 
 	void FlushPartial() {
@@ -191,7 +191,7 @@ private:
 		}
 	}
 
-	void StoreUnit(unique_ptr<ResultUnit> unit) {
+	void StoreUnit(std::unique_ptr<ResultUnit> unit) {
 		if (!unit) {
 			return;
 		}
@@ -202,10 +202,10 @@ private:
 private:
 	ResultFormat &format;
 	ResultFormatGlobalState &gstate;
-	unique_ptr<ResultFormatLocalState> local_state;
+	std::unique_ptr<ResultFormatLocalState> local_state;
 	idx_t current_batch = 0;
 	bool has_current_batch = false;
-	vector<Entry> entries;
+	std::vector<Entry> entries;
 	PayloadCollection payloads;
 	idx_t total_rows = 0;
 	idx_t fetch_index = 0;
@@ -236,9 +236,9 @@ using RetainedCollectionOf = typename result_format_detail::CollectionOf<FORMAT>
 template <class FORMAT>
 class ResultFormatBase : public ResultFormat {
 public:
-	unique_ptr<RetainedResultCollection> CreateCollection(ClientContext &context, ResultFormatGlobalState &gstate,
+	std::unique_ptr<RetainedResultCollection> CreateCollection(ClientContext &context, ResultFormatGlobalState &gstate,
 	                                                      const ResultFormatContext &format_context) override {
-		return make_uniq<DefaultRetainedCollection<FORMAT>>(*this, gstate);
+		return std::make_unique<DefaultRetainedCollection<FORMAT>>(*this, gstate);
 	}
 };
 

@@ -9,7 +9,7 @@ static constexpr keyword_categories_t KEYWORD_TYPE_FUNC = keyword_categories_t::
 static constexpr keyword_categories_t KEYWORD_COL_NAME = keyword_categories_t::CreateCategory(3);
 static constexpr keyword_categories_t KEYWORD_TYPE_NAME = keyword_categories_t::CreateCategory(4);
 
-LiteralInfo DefaultKeywordMaps::LookupKeyword(const string &text, uint16_t literal_id) const {
+LiteralInfo DefaultKeywordMaps::LookupKeyword(const std::string &text, uint16_t literal_id) const {
 	keyword_categories_t flags;
 	if (unreserved_keyword_map.count(text)) {
 		flags |= KEYWORD_UNRESERVED;
@@ -49,8 +49,8 @@ KeywordCategory DefaultKeywordMaps::GetKeywordCategory(LiteralInfo info) {
 	return categories[0];
 }
 
-vector<KeywordCategory> DefaultKeywordMaps::GetKeywordCategories(LiteralInfo info) {
-	vector<KeywordCategory> result;
+std::vector<KeywordCategory> DefaultKeywordMaps::GetKeywordCategories(LiteralInfo info) {
+	std::vector<KeywordCategory> result;
 	if (info.HasAnyFlags(KEYWORD_RESERVED)) {
 		result.push_back(KeywordCategory::KEYWORD_RESERVED);
 	}
@@ -84,8 +84,8 @@ case_insensitive_map_t<LiteralInfo> DefaultKeywordMaps::ToLiteralMap() const {
 	return result;
 }
 
-vector<ParserKeyword> DefaultKeywordMaps::ToList() const {
-	vector<ParserKeyword> result;
+std::vector<ParserKeyword> DefaultKeywordMaps::ToList() const {
+	std::vector<ParserKeyword> result;
 	for (auto &kw : reserved_keyword_map) {
 		result.push_back({kw, "reserved"});
 	}

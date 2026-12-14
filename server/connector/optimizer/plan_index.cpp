@@ -272,7 +272,7 @@ duckdb::ColumnBinding PlanIndex::Expose(duckdb::TableIndex anchor,
       return {anchor, duckdb::ProjectionIndex{i}};
     }
   }
-  expressions.push_back(duckdb::make_uniq<duckdb::BoundColumnRefExpression>(
+  expressions.push_back(std::make_unique<duckdb::BoundColumnRefExpression>(
     duckdb::Identifier{name}, type,
     duckdb::ColumnBinding{target, duckdb::ProjectionIndex{get_column}}));
   if (!projection->types.empty()) {

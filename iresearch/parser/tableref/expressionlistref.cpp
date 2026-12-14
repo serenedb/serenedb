@@ -5,13 +5,13 @@
 
 namespace duckdb {
 
-string ExpressionListRef::ToString() const {
+std::string ExpressionListRef::ToString() const {
 	return BaseToString(ValuesToString(), expected_names);
 }
 
-string ExpressionListRef::ValuesToString() const {
+std::string ExpressionListRef::ValuesToString() const {
 	D_ASSERT(!values.empty());
-	const auto row_formatter = [](std::string *out, const vector<unique_ptr<ParsedExpression>> &row) {
+	const auto row_formatter = [](std::string *out, const std::vector<std::unique_ptr<ParsedExpression>> &row) {
 		absl::StrAppend(out, "(", absl::StrJoin(row, ", ", ToStringFormatter()), ")");
 	};
 	return absl::StrCat("(VALUES ", absl::StrJoin(values, ", ", row_formatter), ")");
@@ -38,11 +38,11 @@ bool ExpressionListRef::Equals(const TableRef &other_p) const {
 	return true;
 }
 
-unique_ptr<TableRef> ExpressionListRef::Copy() {
+std::unique_ptr<TableRef> ExpressionListRef::Copy() {
 	// value list
-	auto result = make_uniq<ExpressionListRef>();
+	auto result = std::make_unique<ExpressionListRef>();
 	for (auto &val_list : values) {
-		vector<unique_ptr<ParsedExpression>> new_val_list;
+		std::vector<std::unique_ptr<ParsedExpression>> new_val_list;
 		new_val_list.reserve(val_list.size());
 		for (auto &val : val_list) {
 			new_val_list.push_back(val->Copy());

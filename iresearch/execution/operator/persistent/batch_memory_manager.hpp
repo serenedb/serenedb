@@ -30,13 +30,13 @@ public:
 private:
 	ClientContext &context;
 	//! Temporary memory state
-	unique_ptr<TemporaryMemoryState> memory_state;
+	std::unique_ptr<TemporaryMemoryState> memory_state;
 	//! Total memory usage of unflushed rows
-	atomic<idx_t> unflushed_memory_usage;
+	std::atomic<idx_t> unflushed_memory_usage;
 	//! Minimum batch size
-	atomic<idx_t> min_batch_index;
+	std::atomic<idx_t> min_batch_index;
 	//! The available memory for unflushed rows
-	atomic<idx_t> available_memory;
+	std::atomic<idx_t> available_memory;
 	//! Whether or not we can request additional memory
 	bool can_increase_memory;
 
@@ -74,7 +74,7 @@ public:
 		return true;
 #else
 		if (unflushed_memory_usage >= available_memory) {
-			const annotated_lock_guard<annotated_mutex> guard(lock);
+			const absl::MutexLock guard(lock);
 			if (batch_index > min_batch_index) {
 				// exceeded available memory and we are not the minimum batch index- try to increase it
 				IncreaseMemory();
@@ -92,7 +92,7 @@ public:
 		if (min_batch_index >= current_min_batch_index) {
 			return;
 		}
-		const annotated_lock_guard<annotated_mutex> guard(lock);
+		const absl::MutexLock guard(lock);
 		auto new_batch_index = MaxValue<idx_t>(min_batch_index, current_min_batch_index);
 		if (new_batch_index != min_batch_index) {
 			// new batch index! unblock all tasks

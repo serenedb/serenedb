@@ -48,7 +48,7 @@ static void SetExtraHTTPHeaders(ClientContext &, SetScope, Value &parameter) {
 		auto key_value = StructValue::GetChildren(entry);
 		if (key_value[1].IsNull()) {
 			throw InvalidInputException("extra_http_headers value for \"%s\" must not be NULL",
-			                            key_value[0].GetValue<string>());
+			                            key_value[0].GetValue<std::string>());
 		}
 	}
 }
@@ -59,7 +59,7 @@ static void SetHTTPConnectionCaching(ClientContext &context, SetScope scope, Val
 	auto &config = DBConfig::GetConfig(context);
 	auto &http_util = config.GetHTTPUtil();
 	if (http_util.GetName() == "HTTPFS-Curl") {
-		config.SetHTTPUtil(make_shared_ptr<HTTPFSCurlUtil>(BooleanValue::Get(parameter)));
+		config.SetHTTPUtil(std::make_shared<HTTPFSCurlUtil>(BooleanValue::Get(parameter)));
 	}
 #endif
 }
@@ -117,9 +117,9 @@ void HTTPSettings::Initialize(DBConfig &config) {
 		return;
 	}
 #ifndef EMSCRIPTEN
-	config.SetHTTPUtil(make_shared_ptr<HTTPFSCurlUtil>(ConnectionCachingEnabled(config)));
+	config.SetHTTPUtil(std::make_shared<HTTPFSCurlUtil>(ConnectionCachingEnabled(config)));
 #else
-	config.SetHTTPUtil(make_shared_ptr<HTTPFSUtil>());
+	config.SetHTTPUtil(std::make_shared<HTTPFSUtil>());
 #endif
 }
 

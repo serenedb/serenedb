@@ -14,49 +14,49 @@ struct IcebergDeleteManifestLoadState;
 //! Owns background data-read tasks and drains them before releasing their storage.
 class IcebergManifestStore {
 public:
-	IcebergManifestStore(annotated_mutex &lock, IcebergScanPlanContext context);
+	IcebergManifestStore(absl::Mutex &lock, IcebergScanPlanContext context);
 	~IcebergManifestStore();
 
-	void LoadManifestList() DUCKDB_REQUIRES(lock);
-	void StartDataManifestScan(const vector<bool> &matching_manifests, idx_t filter_count) DUCKDB_REQUIRES(lock);
-	void ReadDeleteManifests(const vector<idx_t> &manifest_indexes, idx_t filter_count);
-	vector<IcebergDeleteFileReference> GetDeleteFiles(const vector<idx_t> &manifest_indexes) DUCKDB_REQUIRES(lock);
-	bool TryGetNextBatch(IcebergDataViewCursor &cursor) DUCKDB_REQUIRES(lock);
-	void FinishScanTasks() DUCKDB_REQUIRES(lock);
-	void StartPrefetch() DUCKDB_REQUIRES(lock);
-	void StopPrefetch() DUCKDB_REQUIRES(lock);
-	const vector<IcebergManifestListEntry> &DataManifests() DUCKDB_REQUIRES(lock);
-	const vector<IcebergManifestListEntry> &DeleteManifests() DUCKDB_REQUIRES(lock);
-	vector<reference<const IcebergManifestListEntry>> TransactionDataManifests() const DUCKDB_REQUIRES(lock);
-	vector<reference<const IcebergManifestListEntry>> TransactionDeleteManifests() const DUCKDB_REQUIRES(lock);
+	void LoadManifestList() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+	void StartDataManifestScan(const std::vector<bool> &matching_manifests, idx_t filter_count) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+	void ReadDeleteManifests(const std::vector<idx_t> &manifest_indexes, idx_t filter_count);
+	std::vector<IcebergDeleteFileReference> GetDeleteFiles(const std::vector<idx_t> &manifest_indexes) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+	bool TryGetNextBatch(IcebergDataViewCursor &cursor) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+	void FinishScanTasks() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+	void StartPrefetch() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+	void StopPrefetch() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+	const std::vector<IcebergManifestListEntry> &DataManifests() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+	const std::vector<IcebergManifestListEntry> &DeleteManifests() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+	std::vector<std::reference_wrapper<const IcebergManifestListEntry>> TransactionDataManifests() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+	std::vector<std::reference_wrapper<const IcebergManifestListEntry>> TransactionDeleteManifests() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 
 	// Shared with the planner so manifest publication and view binding use the same lock.
-	annotated_mutex &lock;
+	absl::Mutex &lock;
 
 private:
-	idx_t ReadTaskCount() const DUCKDB_REQUIRES(lock);
-	void ScheduleReadTasks(idx_t count) DUCKDB_REQUIRES(lock);
+	idx_t ReadTaskCount() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+	void ScheduleReadTasks(idx_t count) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 
 	IcebergScanPlanContext context;
-	annotated_mutex delete_manifest_lock DUCKDB_ACQUIRED_AFTER(lock);
+	absl::Mutex delete_manifest_lock ABSL_ACQUIRED_AFTER(lock);
 	ManifestEntryReadState read_state;
 
-	bool manifest_list_loaded DUCKDB_GUARDED_BY(lock) = false;
-	bool data_manifest_scan_started DUCKDB_GUARDED_BY(lock) = false;
+	bool manifest_list_loaded ABSL_GUARDED_BY(lock) = false;
+	bool data_manifest_scan_started ABSL_GUARDED_BY(lock) = false;
 
-	vector<IcebergManifestListEntry> committed_delete_manifests DUCKDB_GUARDED_BY(lock);
+	std::vector<IcebergManifestListEntry> committed_delete_manifests ABSL_GUARDED_BY(lock);
 	//! Owns the scan views of pending content; these never refer to Avro files.
-	vector<IcebergManifestListEntry> transaction_delete_manifests DUCKDB_GUARDED_BY(lock);
-	vector<shared_ptr<IcebergDeleteManifestLoadState>> delete_manifest_loads DUCKDB_GUARDED_BY(delete_manifest_lock);
+	std::vector<IcebergManifestListEntry> transaction_delete_manifests ABSL_GUARDED_BY(lock);
+	std::vector<std::shared_ptr<IcebergDeleteManifestLoadState>> delete_manifest_loads ABSL_GUARDED_BY(delete_manifest_lock);
 
-	vector<IcebergManifestListEntry> committed_data_manifests DUCKDB_GUARDED_BY(lock);
+	std::vector<IcebergManifestListEntry> committed_data_manifests ABSL_GUARDED_BY(lock);
 	//! Keep track of which manifests we had to eagerly load, so we can emit batches for them once the data scan is
 	//! started
-	vector<bool> eagerly_loaded_data_manifests DUCKDB_GUARDED_BY(lock);
-	vector<IcebergManifestListEntry> transaction_data_manifests DUCKDB_GUARDED_BY(lock);
-	unique_ptr<IcebergManifestScanningState> data_manifest_read_state DUCKDB_GUARDED_BY(lock);
-	idx_t data_manifest_scan_files DUCKDB_GUARDED_BY(lock) = 0;
-	bool prefetching DUCKDB_GUARDED_BY(lock) = false;
+	std::vector<bool> eagerly_loaded_data_manifests ABSL_GUARDED_BY(lock);
+	std::vector<IcebergManifestListEntry> transaction_data_manifests ABSL_GUARDED_BY(lock);
+	std::unique_ptr<IcebergManifestScanningState> data_manifest_read_state ABSL_GUARDED_BY(lock);
+	idx_t data_manifest_scan_files ABSL_GUARDED_BY(lock) = 0;
+	bool prefetching ABSL_GUARDED_BY(lock) = false;
 };
 
 } // namespace duckdb

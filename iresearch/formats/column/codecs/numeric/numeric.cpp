@@ -844,7 +844,7 @@ struct ScanState final : SegmentScanState {
 
   duckdb::BufferHandle handle;
   R frames;
-  duckdb::unique_ptr<duckdb::BaseStatistics> filter_stats;
+  std::unique_ptr<duckdb::BaseStatistics> filter_stats;
   RangeVerdict<typename R::Value> frame_verdict;
   RangeVerdict<typename R::Value> value_verdict;
   std::unique_ptr<EntryBatch<typename R::Value>> batch;

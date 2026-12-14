@@ -13,9 +13,9 @@ struct ClearCacheFunctionData : public TableFunctionData {
 	bool finished = false;
 };
 
-static unique_ptr<FunctionData> ClearCacheBind(ClientContext &context, TableFunctionBindInput &input,
-                                               vector<LogicalType> &return_types, vector<Identifier> &names) {
-	auto result = make_uniq<ClearCacheFunctionData>();
+static std::unique_ptr<FunctionData> ClearCacheBind(ClientContext &context, TableFunctionBindInput &input,
+                                               std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
+	auto result = std::make_unique<ClearCacheFunctionData>();
 	return_types.push_back(LogicalType::BOOLEAN);
 	names.emplace_back("Success");
 	return std::move(result);

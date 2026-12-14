@@ -21,7 +21,7 @@ bool IcebergPredicateStats::BoundsAreNull() const {
 	return lower_bound && upper_bound && lower_bound->IsNull() && upper_bound->IsNull();
 }
 
-static shared_ptr<BaseStatistics> BuildGeometryStats(const Value &lower_bound, const Value &upper_bound,
+static std::shared_ptr<BaseStatistics> BuildGeometryStats(const Value &lower_bound, const Value &upper_bound,
                                                      const LogicalType &type) {
 	if (lower_bound.IsNull() || upper_bound.IsNull()) {
 		return nullptr;
@@ -36,7 +36,7 @@ static shared_ptr<BaseStatistics> BuildGeometryStats(const Value &lower_bound, c
 	const auto *lo = reinterpret_cast<const double *>(lower_blob.GetData());
 	const auto *hi = reinterpret_cast<const double *>(upper_blob.GetData());
 
-	auto stats = make_shared_ptr<BaseStatistics>(GeometryStats::CreateUnknown(type));
+	auto stats = std::make_shared<BaseStatistics>(GeometryStats::CreateUnknown(type));
 	auto &extent = GeometryStats::GetExtent(*stats);
 	extent.x_min = lo[0];
 	extent.y_min = lo[1];
@@ -54,7 +54,7 @@ static shared_ptr<BaseStatistics> BuildGeometryStats(const Value &lower_bound, c
 }
 
 IcebergPredicateStats IcebergPredicateStats::DeserializeBounds(ClientContext &context, const Value &lower_bound,
-                                                               const Value &upper_bound, const string &name,
+                                                               const Value &upper_bound, const std::string &name,
                                                                const LogicalType &type) {
 	IcebergPredicateStats result;
 	if (type.id() == LogicalTypeId::GEOMETRY) {

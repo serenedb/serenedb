@@ -2,6 +2,7 @@
 #include "iresearch/main/client_context.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 #include <string_view>
@@ -111,11 +112,11 @@ SecretType PostgresSecrets::CreateRdsType() {
 	return secret_type;
 }
 
-unique_ptr<BaseSecret> PostgresSecrets::CreateFunction(ClientContext &context, CreateSecretInput &input) {
-	vector<string> prefix_paths;
-	auto result = make_uniq<KeyValueSecret>(prefix_paths, "postgres", "config", input.name);
+std::unique_ptr<BaseSecret> PostgresSecrets::CreateFunction(ClientContext &context, CreateSecretInput &input) {
+	std::vector<std::string> prefix_paths;
+	auto result = std::make_unique<KeyValueSecret>(prefix_paths, "postgres", "config", input.name);
 	for (const auto &named_param : input.options) {
-		auto input_name = StringUtil::Lower(named_param.first);
+		auto input_name = absl::AsciiStrToLower(named_param.first);
 		const auto name = ResolveAlias(input_name);
 		if (!absl::c_linear_search(connection_option_names, name) && !absl::c_linear_search(other_option_names, name)) {
 			throw InternalException(

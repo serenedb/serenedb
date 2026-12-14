@@ -24,18 +24,18 @@ public:
 	static constexpr const QueryNodeType TYPE = QueryNodeType::COPY_QUERY_NODE;
 
 public:
-	explicit CopyQueryNode(unique_ptr<ParseInfo> info);
+	explicit CopyQueryNode(std::unique_ptr<ParseInfo> info);
 	~CopyQueryNode() override;
 
-	unique_ptr<CopyInfo> info;
+	std::unique_ptr<CopyInfo> info;
 
 public:
-	string ToString() const override;
+	std::string ToString() const override;
 	bool Equals(const QueryNode *other) const override;
-	unique_ptr<QueryNode> Copy() const override;
+	std::unique_ptr<QueryNode> Copy() const override;
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<QueryNode> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<QueryNode> Deserialize(Deserializer &deserializer);
 };
 
 } // namespace duckdb

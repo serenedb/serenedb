@@ -10,23 +10,23 @@ namespace duckdb {
 
 struct CopyIcebergBindData : public FunctionData {
 public:
-	CopyIcebergBindData(const CopyInfo &info, vector<string> &&names, vector<LogicalType> &&types,
+	CopyIcebergBindData(const CopyInfo &info, std::vector<std::string> &&names, std::vector<LogicalType> &&types,
 	                    ClientContext &context);
-	CopyIcebergBindData(const vector<string> &names, const vector<LogicalType> &types, const string &file_path,
-	                    unique_ptr<IcebergTableMetadata> table_metadata, unique_ptr<IcebergTableSchema> table_schema);
+	CopyIcebergBindData(const std::vector<std::string> &names, const std::vector<LogicalType> &types, const std::string &file_path,
+	                    std::unique_ptr<IcebergTableMetadata> table_metadata, std::unique_ptr<IcebergTableSchema> table_schema);
 
 public:
-	unique_ptr<FunctionData> Copy() const;
+	std::unique_ptr<FunctionData> Copy() const;
 	bool Equals(const FunctionData &other) const;
 
 public:
-	vector<string> names;
-	vector<LogicalType> types;
-	string file_path;
+	std::vector<std::string> names;
+	std::vector<LogicalType> types;
+	std::string file_path;
 
 	// Metadata and schema created during binding
-	unique_ptr<IcebergTableMetadata> table_metadata;
-	shared_ptr<IcebergTableSchema> table_schema;
+	std::unique_ptr<IcebergTableMetadata> table_metadata;
+	std::shared_ptr<IcebergTableSchema> table_schema;
 };
 
 struct IcebergCopyFunction {

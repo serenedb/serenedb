@@ -14,6 +14,7 @@
 #include "iresearch/main/settings.hpp"
 #include "iresearch/catalog/catalog_entry/aggregate_function_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 #include <absl/algorithm/container.h>
 
@@ -21,14 +22,14 @@
 
 namespace duckdb {
 
-unique_ptr<LogicalOperator> Binder::PlanFilter(unique_ptr<Expression> condition, unique_ptr<LogicalOperator> root) {
+std::unique_ptr<LogicalOperator> Binder::PlanFilter(std::unique_ptr<Expression> condition, std::unique_ptr<LogicalOperator> root) {
 	PlanSubqueries(condition, root);
-	auto filter = make_uniq<LogicalFilter>(std::move(condition));
+	auto filter = std::make_unique<LogicalFilter>(std::move(condition));
 	filter->AddChild(std::move(root));
 	return std::move(filter);
 }
 
-bool Binder::DebugAggregateStateExportVerify(BoundSelectNode &statement, unique_ptr<LogicalOperator> &root) {
+bool Binder::DebugAggregateStateExportVerify(BoundSelectNode &statement, std::unique_ptr<LogicalOperator> &root) {
 	if (!Settings::Get<DebugVerifyAggregateStateExportSetting>(context)) {
 		return false;
 	}
@@ -53,19 +54,19 @@ bool Binder::DebugAggregateStateExportVerify(BoundSelectNode &statement, unique_
 	// "SELECT grp, first(finalize(sum_state)) FROM (SELECT grp, SUM(col) export_state FROM tbl GROUP BY grp) GROUP BY
 	// grp the second grouping is technically not necessary - we add this just so that subsequent binding remains
 	// correct first push an aggregate that actually does the state export
-	vector<unique_ptr<Expression>> finalize_expressions;
-	vector<unique_ptr<Expression>> final_group_expressions;
-	vector<unique_ptr<Expression>> final_aggregates;
+	std::vector<std::unique_ptr<Expression>> finalize_expressions;
+	std::vector<std::unique_ptr<Expression>> final_group_expressions;
+	std::vector<std::unique_ptr<Expression>> final_aggregates;
 	auto intermediate_group_index = GenerateTableIndex();
 	auto intermediate_aggregate_index = GenerateTableIndex();
 	auto intermediate_proj_index = GenerateTableIndex();
 	// push references to any groups first
 	for (idx_t grp_idx = 0; grp_idx < statement.groups.group_expressions.size(); grp_idx++) {
 		auto &group = statement.groups.group_expressions[grp_idx];
-		auto group_ref = make_uniq<BoundColumnRefExpression>(
+		auto group_ref = std::make_unique<BoundColumnRefExpression>(
 		    group->GetReturnType(), ColumnBinding(intermediate_group_index, ProjectionIndex(grp_idx)));
 
-		auto final_group_ref = make_uniq<BoundColumnRefExpression>(
+		auto final_group_ref = std::make_unique<BoundColumnRefExpression>(
 		    group->GetReturnType(),
 		    ColumnBinding(intermediate_proj_index, ProjectionIndex(finalize_expressions.size())));
 
@@ -76,15 +77,15 @@ bool Binder::DebugAggregateStateExportVerify(BoundSelectNode &statement, unique_
 	FunctionBinder function_binder(context);
 	for (idx_t aggr_idx = 0; aggr_idx < statement.aggregates.size(); aggr_idx++) {
 		auto &aggr = statement.aggregates[aggr_idx];
-		auto aggr_expr = unique_ptr_cast<Expression, BoundAggregateExpression>(std::move(aggr));
+		auto aggr_expr = irs::utils::downCast<BoundAggregateExpression>(std::move(aggr));
 		aggr = ExportAggregateFunction::Bind(std::move(aggr_expr));
 
 		// create a reference to the exported aggregate state
-		auto aggr_state_ref = make_uniq<BoundColumnRefExpression>(
+		auto aggr_state_ref = std::make_unique<BoundColumnRefExpression>(
 		    aggr->GetReturnType(), ColumnBinding(intermediate_aggregate_index, ProjectionIndex(aggr_idx)));
 
 		// create the "finalize" expression
-		vector<unique_ptr<Expression>> finalize_children;
+		std::vector<std::unique_ptr<Expression>> finalize_children;
 		finalize_children.push_back(std::move(aggr_state_ref));
 		auto &finalize_function = Catalog::GetBuiltinEntry<ScalarFunctionCatalogEntry>(context, Identifier("finalize"));
 		auto result =
@@ -95,11 +96,11 @@ bool Binder::DebugAggregateStateExportVerify(BoundSelectNode &statement, unique_
 
 		// create the "first" expression
 		auto &first_function = Catalog::GetBuiltinEntry<AggregateFunctionCatalogEntry>(context, Identifier("first"));
-		auto finalize_ref = make_uniq<BoundColumnRefExpression>(
+		auto finalize_ref = std::make_unique<BoundColumnRefExpression>(
 		    result->GetReturnType(),
 		    ColumnBinding(intermediate_proj_index, ProjectionIndex(finalize_expressions.size())));
 
-		vector<pair<Identifier, unique_ptr<Expression>>> first_children;
+		std::vector<std::pair<Identifier, std::unique_ptr<Expression>>> first_children;
 		first_children.emplace_back(Identifier(), std::move(finalize_ref));
 		auto first_fun = function_binder.BindAggregateFunction(first_function, std::move(first_children), error);
 
@@ -108,20 +109,20 @@ bool Binder::DebugAggregateStateExportVerify(BoundSelectNode &statement, unique_
 	}
 
 	// create the initial aggregate that performs the aggregate state export
-	auto aggregate = make_uniq<LogicalAggregate>(intermediate_group_index, intermediate_aggregate_index,
+	auto aggregate = std::make_unique<LogicalAggregate>(intermediate_group_index, intermediate_aggregate_index,
 	                                             std::move(statement.aggregates));
 	aggregate->groups = std::move(statement.groups.group_expressions);
 	aggregate->grouping_sets = statement.groups.grouping_sets;
 	aggregate->AddChild(std::move(root));
 
 	// now push the projection that finalizes the states
-	auto proj = make_uniq<LogicalProjection>(intermediate_proj_index, std::move(finalize_expressions));
+	auto proj = std::make_unique<LogicalProjection>(intermediate_proj_index, std::move(finalize_expressions));
 	proj->AddChild(std::move(aggregate));
 
 	// in order for bindings after this point to be correct, we need to push another aggregate
 	// this just does grp1, grp2, FIRST(finalize_result), etc
 	auto final_aggr =
-	    make_uniq<LogicalAggregate>(statement.group_index, statement.aggregate_index, std::move(final_aggregates));
+	    std::make_unique<LogicalAggregate>(statement.group_index, statement.aggregate_index, std::move(final_aggregates));
 	final_aggr->groups = std::move(final_group_expressions);
 	final_aggr->grouping_sets = std::move(statement.groups.grouping_sets);
 	final_aggr->AddChild(std::move(proj));
@@ -136,8 +137,8 @@ struct LateralReference {
 	LogicalType type;
 };
 
-vector<LateralReference> CollectReferences(const Expression &expr) {
-	vector<LateralReference> references;
+std::vector<LateralReference> CollectReferences(const Expression &expr) {
+	std::vector<LateralReference> references;
 	column_binding_set_t seen;
 	ExpressionIterator::VisitExpressionClass(expr, ExpressionClass::BOUND_COLUMN_REF, [&](const Expression &child) {
 		auto &column_ref = child.Cast<BoundColumnRefExpression>();
@@ -148,9 +149,9 @@ vector<LateralReference> CollectReferences(const Expression &expr) {
 	return references;
 }
 
-void RebindColumns(unique_ptr<Expression> &expr, const column_binding_map_t<ColumnBinding> &bindings) {
+void RebindColumns(std::unique_ptr<Expression> &expr, const column_binding_map_t<ColumnBinding> &bindings) {
 	ExpressionIterator::VisitExpressionClassMutable(expr, ExpressionClass::BOUND_COLUMN_REF,
-	                                                [&](unique_ptr<Expression> &child) {
+	                                                [&](std::unique_ptr<Expression> &child) {
 		                                                auto &column_ref = child->Cast<BoundColumnRefExpression>();
 		                                                if (column_ref.Depth() != 0) {
 			                                                return;
@@ -196,13 +197,13 @@ bool SkipsRows(const BoundResultModifier &modifier) {
 	       (offset.Type() != LimitNodeType::CONSTANT_VALUE || offset.GetConstantValue() != 0);
 }
 
-idx_t SplitOffset(vector<unique_ptr<BoundResultModifier>> &modifiers) {
+idx_t SplitOffset(std::vector<std::unique_ptr<BoundResultModifier>> &modifiers) {
 	auto &limit = modifiers.back()->Cast<BoundLimitModifier>();
 	if (limit.limit_val.Type() == LimitNodeType::CONSTANT_VALUE &&
 	    limit.offset_val.Type() == LimitNodeType::CONSTANT_VALUE) {
 		const auto rows = MinValue(limit.limit_val.GetConstantValue() + limit.offset_val.GetConstantValue(),
 		                           NumericCast<idx_t>(NumericLimits<int64_t>::Maximum()));
-		auto read = make_uniq<BoundLimitModifier>();
+		auto read = std::make_unique<BoundLimitModifier>();
 		read->limit_val = BoundLimitNode::ConstantValue(NumericCast<int64_t>(rows));
 		modifiers.insert(modifiers.end() - 1, std::move(read));
 	}
@@ -211,13 +212,13 @@ idx_t SplitOffset(vector<unique_ptr<BoundResultModifier>> &modifiers) {
 
 } // namespace
 
-unique_ptr<LogicalOperator> Binder::PlanLateralAliases(BoundSelectNode &statement, unique_ptr<LogicalOperator> root) {
+std::unique_ptr<LogicalOperator> Binder::PlanLateralAliases(BoundSelectNode &statement, std::unique_ptr<LogicalOperator> root) {
 	auto &select_list = statement.select_list;
 	const auto lateral = statement.lateral_index;
 	const idx_t count = select_list.size();
-	vector<vector<LateralReference>> references(count);
-	vector<idx_t> levels(count, 0);
-	vector<bool> referenced(count, false);
+	std::vector<std::vector<LateralReference>> references(count);
+	std::vector<idx_t> levels(count, 0);
+	std::vector<bool> referenced(count, false);
 	idx_t level_count = 0;
 	for (idx_t i = 0; i < count; i++) {
 		references[i] = CollectReferences(*select_list[i]);
@@ -235,7 +236,7 @@ unique_ptr<LogicalOperator> Binder::PlanLateralAliases(BoundSelectNode &statemen
 	column_binding_map_t<ColumnBinding> current;
 	for (idx_t level = 0; level < level_count; level++) {
 		const auto index = GenerateTableIndex();
-		vector<unique_ptr<Expression>> expressions;
+		std::vector<std::unique_ptr<Expression>> expressions;
 		column_binding_map_t<ColumnBinding> next;
 		for (idx_t i = 0; i < count; i++) {
 			if (!referenced[i] || levels[i] != level) {
@@ -247,7 +248,7 @@ unique_ptr<LogicalOperator> Binder::PlanLateralAliases(BoundSelectNode &statemen
 			auto type = select_list[i]->GetReturnType();
 			auto alias = select_list[i]->GetAlias();
 			expressions.push_back(std::move(select_list[i]));
-			select_list[i] = make_uniq<BoundColumnRefExpression>(std::move(alias), type, source);
+			select_list[i] = std::make_unique<BoundColumnRefExpression>(std::move(alias), type, source);
 			references[i] = {LateralReference {source, std::move(type)}};
 		}
 		for (auto &item_references : references) {
@@ -260,11 +261,11 @@ unique_ptr<LogicalOperator> Binder::PlanLateralAliases(BoundSelectNode &statemen
 					continue;
 				}
 				next[reference.binding] = ColumnBinding(index, ProjectionIndex(expressions.size()));
-				expressions.push_back(make_uniq<BoundColumnRefExpression>(
+				expressions.push_back(std::make_unique<BoundColumnRefExpression>(
 				    reference.type, input == current.end() ? reference.binding : input->second));
 			}
 		}
-		auto projection = make_uniq<LogicalProjection>(index, std::move(expressions));
+		auto projection = std::make_unique<LogicalProjection>(index, std::move(expressions));
 		projection->AddChild(std::move(root));
 		root = std::move(projection);
 		current = std::move(next);
@@ -276,11 +277,11 @@ unique_ptr<LogicalOperator> Binder::PlanLateralAliases(BoundSelectNode &statemen
 }
 
 idx_t Binder::PlanSortInput(BoundSelectNode &statement, LogicalProjection &projection,
-                            unique_ptr<LogicalOperator> &root) {
+                            std::unique_ptr<LogicalOperator> &root) {
 	static constexpr idx_t WORD_BITS = 64;
 	auto &select_list = projection.expressions;
 	auto &modifiers = statement.modifiers;
-	if (absl::c_all_of(modifiers, [](const unique_ptr<BoundResultModifier> &modifier) {
+	if (absl::c_all_of(modifiers, [](const std::unique_ptr<BoundResultModifier> &modifier) {
 		    return modifier->type == ResultModifierType::DISTINCT_MODIFIER;
 	    })) {
 		return 0;
@@ -301,7 +302,7 @@ idx_t Binder::PlanSortInput(BoundSelectNode &statement, LogicalProjection &proje
 			ForEachKey(*modifiers[i], visit);
 		}
 	};
-	for_each_key([&](const unique_ptr<Expression> &key) {
+	for_each_key([&](const std::unique_ptr<Expression> &key) {
 		ExpressionIterator::VisitExpressionClass(*key, ExpressionClass::BOUND_COLUMN_REF, [&](const Expression &child) {
 			auto &column_ref = child.Cast<BoundColumnRefExpression>();
 			D_ASSERT(column_ref.Depth() == 0 && column_ref.Binding().table_index == statement.projection_index);
@@ -317,7 +318,7 @@ idx_t Binder::PlanSortInput(BoundSelectNode &statement, LogicalProjection &proje
 		return 0;
 	}
 	const auto index = GenerateTableIndex();
-	vector<unique_ptr<Expression>> expressions;
+	std::vector<std::unique_ptr<Expression>> expressions;
 	expressions.reserve(select_list.size() - postponed);
 	column_binding_map_t<ColumnBinding> lowered;
 	lowered.reserve(select_list.size() - postponed);
@@ -332,7 +333,7 @@ idx_t Binder::PlanSortInput(BoundSelectNode &statement, LogicalProjection &proje
 		    expr->Cast<BoundColumnRefExpression>().Depth() == 0) {
 			lowered.emplace(expr->Cast<BoundColumnRefExpression>().Binding(), binding);
 		}
-		auto ref = make_uniq<BoundColumnRefExpression>(expr->GetAlias(), expr->GetReturnType(), binding);
+		auto ref = std::make_unique<BoundColumnRefExpression>(expr->GetAlias(), expr->GetReturnType(), binding);
 		expressions.push_back(std::move(expr));
 		expr = std::move(ref);
 	}
@@ -340,7 +341,7 @@ idx_t Binder::PlanSortInput(BoundSelectNode &statement, LogicalProjection &proje
 		for (auto bits = postpone[word]; bits != 0; bits &= bits - 1) {
 			ExpressionIterator::VisitExpressionClassMutable(
 			    select_list[word * WORD_BITS + NumericCast<idx_t>(std::countr_zero(bits))],
-			    ExpressionClass::BOUND_COLUMN_REF, [&](unique_ptr<Expression> &child) {
+			    ExpressionClass::BOUND_COLUMN_REF, [&](std::unique_ptr<Expression> &child) {
 				    auto &column_ref = child->Cast<BoundColumnRefExpression>();
 				    if (column_ref.Depth() != 0) {
 					    return;
@@ -349,22 +350,22 @@ idx_t Binder::PlanSortInput(BoundSelectNode &statement, LogicalProjection &proje
 				        lowered.try_emplace(column_ref.Binding(), index, ProjectionIndex(expressions.size()));
 				    if (passed.second) {
 					    expressions.push_back(
-					        make_uniq<BoundColumnRefExpression>(column_ref.GetReturnType(), column_ref.Binding()));
+					        std::make_unique<BoundColumnRefExpression>(column_ref.GetReturnType(), column_ref.Binding()));
 				    }
 				    column_ref.BindingMutable() = passed.first->second;
 			    });
 		}
 	}
-	for_each_key([&](unique_ptr<Expression> &key) { RebindColumns(key, lowered); });
+	for_each_key([&](std::unique_ptr<Expression> &key) { RebindColumns(key, lowered); });
 	if (!expressions.empty()) {
-		auto input = make_uniq<LogicalProjection>(index, std::move(expressions));
+		auto input = std::make_unique<LogicalProjection>(index, std::move(expressions));
 		input->AddChild(std::move(root));
 		root = std::move(input);
 	}
 	return skipping ? SplitOffset(modifiers) : modifiers.size();
 }
 
-unique_ptr<LogicalOperator> Binder::CreatePlan(BoundSelectNode &statement) {
+std::unique_ptr<LogicalOperator> Binder::CreatePlan(BoundSelectNode &statement) {
 	D_ASSERT(statement.from_table.plan);
 	auto root = std::move(statement.from_table.plan);
 
@@ -376,7 +377,7 @@ unique_ptr<LogicalOperator> Binder::CreatePlan(BoundSelectNode &statement) {
 				throw InternalException("unnests specified at level %d but none were found", unnest_depth);
 			}
 			auto &unnest_node = entry->second;
-			auto unnest = make_uniq<LogicalUnnest>(unnest_node.index);
+			auto unnest = std::make_unique<LogicalUnnest>(unnest_node.index);
 			unnest->expressions = std::move(unnest_node.expressions);
 			// visit the unnest expressions
 			for (auto &expr : unnest->expressions) {
@@ -405,7 +406,7 @@ unique_ptr<LogicalOperator> Binder::CreatePlan(BoundSelectNode &statement) {
 
 		if (!DebugAggregateStateExportVerify(statement, root)) {
 			// finally create the aggregate node with the group_index and aggregate_index as obtained from the binder
-			auto aggregate = make_uniq<LogicalAggregate>(statement.group_index, statement.aggregate_index,
+			auto aggregate = std::make_unique<LogicalAggregate>(statement.group_index, statement.aggregate_index,
 			                                             std::move(statement.aggregates));
 			aggregate->groups = std::move(statement.groups.group_expressions);
 			aggregate->groupings_index = statement.groupings_index;
@@ -418,19 +419,19 @@ unique_ptr<LogicalOperator> Binder::CreatePlan(BoundSelectNode &statement) {
 		// edge case: we have grouping sets but no groups or aggregates
 		// this can only happen if we have e.g. select 1 from tbl group by ();
 		// just output a dummy scan
-		root = make_uniq_base<LogicalOperator, LogicalDummyScan>(statement.group_index);
+		root = std::make_unique<LogicalDummyScan>(statement.group_index);
 	}
 
 	if (statement.having) {
 		PlanSubqueries(statement.having, root);
-		auto having = make_uniq<LogicalFilter>(std::move(statement.having));
+		auto having = std::make_unique<LogicalFilter>(std::move(statement.having));
 
 		having->AddChild(std::move(root));
 		root = std::move(having);
 	}
 
 	if (!statement.windows.empty()) {
-		auto win = make_uniq<LogicalWindow>(statement.window_index);
+		auto win = std::make_unique<LogicalWindow>(statement.window_index);
 		win->expressions = std::move(statement.windows);
 		// visit the window expressions
 		for (auto &expr : win->expressions) {
@@ -443,7 +444,7 @@ unique_ptr<LogicalOperator> Binder::CreatePlan(BoundSelectNode &statement) {
 
 	if (statement.qualify) {
 		PlanSubqueries(statement.qualify, root);
-		auto qualify = make_uniq<LogicalFilter>(std::move(statement.qualify));
+		auto qualify = std::make_unique<LogicalFilter>(std::move(statement.qualify));
 
 		qualify->AddChild(std::move(root));
 		root = std::move(qualify);
@@ -458,7 +459,7 @@ unique_ptr<LogicalOperator> Binder::CreatePlan(BoundSelectNode &statement) {
 		root = PlanLateralAliases(statement, std::move(root));
 	}
 
-	auto proj = make_uniq<LogicalProjection>(statement.projection_index, std::move(statement.select_list));
+	auto proj = std::make_unique<LogicalProjection>(statement.projection_index, std::move(statement.select_list));
 	auto &projection = *proj;
 
 	// finish the plan by handling the elements of the QueryNode
@@ -470,13 +471,13 @@ unique_ptr<LogicalOperator> Binder::CreatePlan(BoundSelectNode &statement) {
 	// add a prune node if necessary
 	if (statement.need_prune) {
 		D_ASSERT(root);
-		vector<unique_ptr<Expression>> prune_expressions;
+		std::vector<std::unique_ptr<Expression>> prune_expressions;
 		for (idx_t i = 0; i < statement.column_count; i++) {
 			prune_expressions.push_back(
-			    make_uniq<BoundColumnRefExpression>(projection.expressions[i]->GetReturnType(),
+			    std::make_unique<BoundColumnRefExpression>(projection.expressions[i]->GetReturnType(),
 			                                        ColumnBinding(statement.projection_index, ProjectionIndex(i))));
 		}
-		auto prune = make_uniq<LogicalProjection>(statement.prune_index, std::move(prune_expressions));
+		auto prune = std::make_unique<LogicalProjection>(statement.prune_index, std::move(prune_expressions));
 		prune->AddChild(std::move(root));
 		root = std::move(prune);
 	}

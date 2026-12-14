@@ -2,11 +2,11 @@
 
 namespace duckdb {
 
-unique_ptr<DisconnectInfo> DisconnectInfo::Copy() const {
-	return make_uniq<DisconnectInfo>();
+std::unique_ptr<DisconnectInfo> DisconnectInfo::Copy() const {
+	return std::make_unique<DisconnectInfo>();
 }
 
-string DisconnectInfo::ToString() const {
+std::string DisconnectInfo::ToString() const {
 	return "DISCONNECT;";
 }
 

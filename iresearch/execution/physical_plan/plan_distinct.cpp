@@ -9,20 +9,21 @@
 #include "iresearch/function/function_binder.hpp"
 #include "iresearch/optimizer/rule/ordered_aggregate_optimizer.hpp"
 #include "iresearch/main/settings.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
 PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalDistinct &op) {
 	D_ASSERT(op.children.size() == 1);
-	reference<PhysicalOperator> child = CreatePlan(*op.children[0]);
+	std::reference_wrapper<PhysicalOperator> child = CreatePlan(*op.children[0]);
 	auto &distinct_targets = op.distinct_targets;
 	D_ASSERT(!distinct_targets.empty());
 
 	auto &types = child.get().GetTypes();
-	vector<unique_ptr<Expression>> groups, aggregates, projections;
+	std::vector<std::unique_ptr<Expression>> groups, aggregates, projections;
 	idx_t group_count = distinct_targets.size();
-	unordered_map<idx_t, idx_t> group_by_references;
-	vector<LogicalType> aggregate_types;
+	irs::containers::NodeHashMap<idx_t, idx_t> group_by_references;
+	std::vector<LogicalType> aggregate_types;
 	// creates one group per distinct_target
 	for (idx_t i = 0; i < distinct_targets.size(); i++) {
 		auto &target = distinct_targets[i];
@@ -45,7 +46,7 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalDistinct &op) {
 		if (entry != group_by_references.end()) {
 			auto group_index = entry->second;
 			// entry is found: can directly refer to a group
-			projections.push_back(make_uniq<BoundReferenceExpression>(logical_type, group_index));
+			projections.push_back(std::make_unique<BoundReferenceExpression>(logical_type, group_index));
 			if (group_index != i) {
 				// we require a projection only if this group element is out of order
 				requires_projection = true;
@@ -55,8 +56,8 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalDistinct &op) {
 				throw InternalException("Entry that is not a group, but not a DISTINCT ON aggregate");
 			}
 			// entry is not one of the groups: need to push a FIRST aggregate
-			auto bound = make_uniq<BoundReferenceExpression>(logical_type, i);
-			vector<unique_ptr<Expression>> first_children;
+			auto bound = std::make_unique<BoundReferenceExpression>(logical_type, i);
+			std::vector<std::unique_ptr<Expression>> first_children;
 			first_children.push_back(std::move(bound));
 
 			FunctionBinder function_binder(context);
@@ -72,11 +73,11 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalDistinct &op) {
 				if (new_expr) {
 					D_ASSERT(new_expr->GetReturnType() == first_aggregate->GetReturnType());
 					D_ASSERT(new_expr->GetExpressionType() == ExpressionType::BOUND_AGGREGATE);
-					first_aggregate = unique_ptr_cast<Expression, BoundAggregateExpression>(std::move(new_expr));
+					first_aggregate = irs::utils::downCast<BoundAggregateExpression>(std::move(new_expr));
 				}
 			}
 			// add the projection
-			projections.push_back(make_uniq<BoundReferenceExpression>(logical_type, group_count + aggregates.size()));
+			projections.push_back(std::make_unique<BoundReferenceExpression>(logical_type, group_count + aggregates.size()));
 			// push it to the list of aggregates
 			aggregate_types.push_back(logical_type);
 			aggregates.push_back(std::move(first_aggregate));

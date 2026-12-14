@@ -1,5 +1,7 @@
 #include "iresearch/formats/block_codecs.hpp"
-#include <algorithm>
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 
 #include "iresearch/common/bswap.hpp"
 #include "iresearch/common/enums/file_compression_type.hpp"
@@ -8,7 +10,6 @@
 #include "iresearch/common/exception/binder_exception.hpp"
 #include "iresearch/common/limits.hpp"
 #include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/string_util.hpp"
 
 #include "brotli/decode.h"
 #include "brotli/encode.h"
@@ -209,7 +210,7 @@ struct ThreadDecompressor {
 	}
 
 	duckdb_zstd::ZSTD_DCtx *zstd = nullptr;
-	unique_ptr<BlockStreamDecoder> stream;
+	std::unique_ptr<BlockStreamDecoder> stream;
 	BlockCodec stream_codec = BlockCodec::GZIP;
 };
 
@@ -221,20 +222,20 @@ ThreadDecompressor &DecompressorState() {
 } // namespace
 
 bool BlockDecompressor::TryDecompress(BlockCodec codec, const_data_ptr_t src, idx_t src_size, data_ptr_t dst,
-                                      idx_t dst_size, string &error) {
+                                      idx_t dst_size, std::string &error) {
 	Output out(dst, dst_size);
 	if (!Decompress(codec, src, src_size, out, error)) {
 		return false;
 	}
 	if (out.Used() != dst_size) {
-		error = StringUtil::Format("the data decompresses to %llu bytes instead of %llu", out.Used(), dst_size);
+		error = absl::StrCat("the data decompresses to ", out.Used(), " bytes instead of ", dst_size);
 		return false;
 	}
 	return true;
 }
 
 bool BlockDecompressor::TryDecompress(BlockCodec codec, const_data_ptr_t src, idx_t src_size, Allocator &allocator,
-                                      idx_t padding, AllocatedData &out_data, idx_t &size, string &error) {
+                                      idx_t padding, AllocatedData &out_data, idx_t &size, std::string &error) {
 	Output out(allocator, out_data, padding);
 	if (!Decompress(codec, src, src_size, out, error)) {
 		return false;
@@ -244,7 +245,7 @@ bool BlockDecompressor::TryDecompress(BlockCodec codec, const_data_ptr_t src, id
 	return true;
 }
 
-bool BlockDecompressor::Decompress(BlockCodec codec, const_data_ptr_t src, idx_t src_size, Output &out, string &error) {
+bool BlockDecompressor::Decompress(BlockCodec codec, const_data_ptr_t src, idx_t src_size, Output &out, std::string &error) {
 	switch (codec) {
 	case BlockCodec::SNAPPY:
 		return Snappy(src, src_size, out, error);
@@ -264,10 +265,10 @@ bool BlockDecompressor::Decompress(BlockCodec codec, const_data_ptr_t src, idx_t
 	throw InternalException("Unknown block codec");
 }
 
-bool BlockDecompressor::Stream(BlockCodec codec, const_data_ptr_t src, idx_t src_size, Output &out, string &error) {
+bool BlockDecompressor::Stream(BlockCodec codec, const_data_ptr_t src, idx_t src_size, Output &out, std::string &error) {
 	auto &state = DecompressorState();
 	if (!state.stream || state.stream_codec != codec) {
-		state.stream = make_uniq<BlockStreamDecoder>(codec);
+		state.stream = std::make_unique<BlockStreamDecoder>(codec);
 		state.stream_codec = codec;
 	} else {
 		state.stream->Reset();
@@ -290,13 +291,13 @@ bool BlockDecompressor::Stream(BlockCodec codec, const_data_ptr_t src, idx_t src
 			return false;
 		}
 		if (!out.Grow()) {
-			error = StringUtil::Format("the data decompresses to more than %llu bytes", out.Used());
+			error = absl::StrCat("the data decompresses to more than ", out.Used(), " bytes");
 			return false;
 		}
 	}
 }
 
-bool BlockDecompressor::Snappy(const_data_ptr_t src, idx_t src_size, Output &out, string &error) {
+bool BlockDecompressor::Snappy(const_data_ptr_t src, idx_t src_size, Output &out, std::string &error) {
 	size_t length;
 	if (!duckdb_snappy::GetUncompressedLength(const_char_ptr_cast(src), src_size, &length) ||
 	    length > SnappyMaxUncompressedLength(src_size)) {
@@ -305,7 +306,7 @@ bool BlockDecompressor::Snappy(const_data_ptr_t src, idx_t src_size, Output &out
 	}
 	out.Expect(length);
 	if (out.Room() < length) {
-		error = StringUtil::Format("the data decompresses to %llu bytes instead of %llu", length, out.Room());
+		error = absl::StrCat("the data decompresses to ", length, " bytes instead of ", out.Room());
 		return false;
 	}
 	if (!duckdb_snappy::RawUncompress(const_char_ptr_cast(src), src_size, char_ptr_cast(out.Position()))) {
@@ -316,7 +317,7 @@ bool BlockDecompressor::Snappy(const_data_ptr_t src, idx_t src_size, Output &out
 	return true;
 }
 
-bool BlockDecompressor::Zstd(const_data_ptr_t src, idx_t src_size, Output &out, string &error) {
+bool BlockDecompressor::Zstd(const_data_ptr_t src, idx_t src_size, Output &out, std::string &error) {
 	auto &state = DecompressorState();
 	if (!state.zstd) {
 		state.zstd = duckdb_zstd::ZSTD_createDCtx();
@@ -340,7 +341,7 @@ bool BlockDecompressor::Zstd(const_data_ptr_t src, idx_t src_size, Output &out, 
 	return Stream(BlockCodec::ZSTD, src, src_size, out, error);
 }
 
-bool BlockDecompressor::Lz4(const_data_ptr_t src, idx_t src_size, Output &out, string &error) {
+bool BlockDecompressor::Lz4(const_data_ptr_t src, idx_t src_size, Output &out, std::string &error) {
 	if (!out.Fixed()) {
 		throw InternalException("An LZ4 block decompresses only into a buffer of its known size");
 	}
@@ -358,7 +359,7 @@ bool BlockDecompressor::Lz4(const_data_ptr_t src, idx_t src_size, Output &out, s
 	return true;
 }
 
-bool BlockDecompressor::Lz4Hadoop(const_data_ptr_t src, idx_t src_size, Output &out, string &error) {
+bool BlockDecompressor::Lz4Hadoop(const_data_ptr_t src, idx_t src_size, Output &out, std::string &error) {
 	idx_t produced;
 	if (out.Fixed() && TryLz4HadoopFrames(src, src_size, out.Position(), out.Room(), produced)) {
 		out.Advance(produced);
@@ -380,37 +381,33 @@ constexpr BlockCodecName BLOCK_CODEC_NAMES[] = {{"gzip", BlockCodec::GZIP},     
                                                 {"lz4_frame", BlockCodec::LZ4_FRAME}, {"lz4", BlockCodec::LZ4},
                                                 {"lz4", BlockCodec::LZ4_FRAME},       {"brotli", BlockCodec::BROTLI}};
 
-bool Allowed(BlockCodec codec, std::initializer_list<BlockCodec> allowed) {
-	return std::find(allowed.begin(), allowed.end(), codec) != allowed.end();
-}
-
 } // namespace
 
-optional<BlockCodec> ParseBlockCodecOption(const string &value, std::initializer_list<BlockCodec> allowed,
-                                           const string &format) {
+std::optional<BlockCodec> ParseBlockCodecOption(const std::string &value, std::initializer_list<BlockCodec> allowed,
+                                           std::string_view format) {
 	const FileCompressionType compression(value);
 	if (compression.IsUncompressed()) {
-		return nullopt;
+		return std::nullopt;
 	}
 	const auto &name = compression.ToString();
 	for (const auto &entry : BLOCK_CODEC_NAMES) {
-		if (name == entry.name && Allowed(entry.codec, allowed)) {
+		if (name == entry.name && absl::c_linear_search(allowed, entry.codec)) {
 			return entry.codec;
 		}
 	}
-	vector<string> names {"uncompressed"};
+	std::vector<std::string_view> names {"uncompressed"};
 	for (const auto codec : allowed) {
 		for (const auto &entry : BLOCK_CODEC_NAMES) {
-			if (entry.codec == codec && std::find(names.begin(), names.end(), entry.name) == names.end()) {
+			if (entry.codec == codec && !absl::c_linear_search(names, entry.name)) {
 				names.push_back(entry.name);
 			}
 		}
 	}
 	throw BinderException("Unsupported COMPRESSION '%s' for %s, expected one of: %s", value, format,
-	                      StringUtil::Join(names, ", "));
+	                      absl::StrJoin(names, ", "));
 }
 
-int ParseBlockLevelOption(optional<BlockCodec> codec, optional<int64_t> level) {
+int ParseBlockLevelOption(std::optional<BlockCodec> codec, std::optional<int64_t> level) {
 	if (!level) {
 		return BlockCompressor::DEFAULT_LEVEL;
 	}
@@ -426,7 +423,7 @@ bool BlockCompressor::TakesLevel(BlockCodec codec) {
 	return TryGetLevelRange(codec, range);
 }
 
-int BlockCompressor::CheckLevel(BlockCodec codec, optional<int64_t> level) {
+int BlockCompressor::CheckLevel(BlockCodec codec, std::optional<int64_t> level) {
 	if (!level) {
 		return DEFAULT_LEVEL;
 	}
@@ -443,8 +440,8 @@ int BlockCompressor::CheckLevel(BlockCodec codec, optional<int64_t> level) {
 
 namespace {
 
-unique_ptr<z_stream> CreateDeflater(BlockCodec codec, int level) {
-	auto stream = make_uniq<z_stream>();
+std::unique_ptr<z_stream> CreateDeflater(BlockCodec codec, int level) {
+	auto stream = std::make_unique<z_stream>();
 	memset(stream.get(), 0, sizeof(z_stream));
 	if (deflateInit2(stream.get(), level == BlockCompressor::DEFAULT_LEVEL ? Z_DEFAULT_COMPRESSION : level, Z_DEFLATED,
 	                 ZlibWindowBits(codec), DEFLATE_MEMORY_LEVEL, Z_DEFAULT_STRATEGY) != Z_OK) {
@@ -471,7 +468,7 @@ LZ4F_cctx_s *CreateLz4FrameEncoder() {
 	return context;
 }
 
-void FreeEncoders(unique_ptr<z_stream> &zlib, ZSTD_CCtx_s *zstd, LZ4F_cctx_s *lz4f) {
+void FreeEncoders(std::unique_ptr<z_stream> &zlib, ZSTD_CCtx_s *zstd, LZ4F_cctx_s *lz4f) {
 	if (zlib) {
 		deflateEnd(zlib.get());
 	}
@@ -657,7 +654,7 @@ idx_t BlockCompressor::Lz4Block(std::span<const data_t> input, data_ptr_t dst, i
 	const bool high = lz4_level >= LZ4HC_CLEVEL_MIN;
 	if (!lz4_state) {
 		const idx_t size = high ? LZ4_STREAMHC_EXTSIZE : NumericCast<idx_t>(duckdb_lz4::LZ4_sizeofState());
-		lz4_state = make_unsafe_uniq_array_uninitialized<data_t>(size);
+		lz4_state = std::make_unique_for_overwrite<data_t[]>(size);
 		const auto initialized = high ? static_cast<void *>(duckdb_lz4::LZ4_initStreamHC(lz4_state.get(), size))
 		                              : static_cast<void *>(duckdb_lz4::LZ4_initStream(lz4_state.get(), size));
 		if (!initialized) {
@@ -780,7 +777,7 @@ BlockStreamDecoder::BlockStreamDecoder(BlockCodec codec_p) : codec(codec_p) {
 	case BlockCodec::GZIP:
 	case BlockCodec::ZLIB:
 	case BlockCodec::DEFLATE:
-		zlib = make_uniq<z_stream>();
+		zlib = std::make_unique<z_stream>();
 		memset(zlib.get(), 0, sizeof(z_stream));
 		if (inflateInit2(zlib.get(), ZlibWindowBits(codec)) != Z_OK) {
 			zlib.reset();
@@ -862,7 +859,7 @@ void BlockStreamDecoder::LimitWindow(int window_log) {
 	}
 }
 
-bool BlockStreamDecoder::Decode(const_data_ptr_t &in, idx_t &in_size, data_ptr_t &out, idx_t &out_size, string &error) {
+bool BlockStreamDecoder::Decode(const_data_ptr_t &in, idx_t &in_size, data_ptr_t &out, idx_t &out_size, std::string &error) {
 	switch (codec) {
 	case BlockCodec::ZSTD:
 		return Zstd(in, in_size, out, out_size, error);
@@ -876,7 +873,7 @@ bool BlockStreamDecoder::Decode(const_data_ptr_t &in, idx_t &in_size, data_ptr_t
 }
 
 bool BlockStreamDecoder::Inflate(const_data_ptr_t &in, idx_t &in_size, data_ptr_t &out, idx_t &out_size,
-                                 string &error) {
+                                 std::string &error) {
 	auto &stream = *zlib;
 	if (codec == BlockCodec::ZLIB && !started && in_size != 0) {
 		started = true;
@@ -932,7 +929,7 @@ bool BlockStreamDecoder::Inflate(const_data_ptr_t &in, idx_t &in_size, data_ptr_
 	}
 }
 
-bool BlockStreamDecoder::Zstd(const_data_ptr_t &in, idx_t &in_size, data_ptr_t &out, idx_t &out_size, string &error) {
+bool BlockStreamDecoder::Zstd(const_data_ptr_t &in, idx_t &in_size, data_ptr_t &out, idx_t &out_size, std::string &error) {
 	duckdb_zstd::ZSTD_inBuffer input {in, in_size, 0};
 	duckdb_zstd::ZSTD_outBuffer output {out, out_size, 0};
 	while (true) {
@@ -959,7 +956,7 @@ bool BlockStreamDecoder::Zstd(const_data_ptr_t &in, idx_t &in_size, data_ptr_t &
 }
 
 bool BlockStreamDecoder::Lz4Frame(const_data_ptr_t &in, idx_t &in_size, data_ptr_t &out, idx_t &out_size,
-                                  string &error) {
+                                  std::string &error) {
 	while (true) {
 		size_t consumed = in_size;
 		size_t produced = out_size;
@@ -982,7 +979,7 @@ bool BlockStreamDecoder::Lz4Frame(const_data_ptr_t &in, idx_t &in_size, data_ptr
 	}
 }
 
-bool BlockStreamDecoder::Brotli(const_data_ptr_t &in, idx_t &in_size, data_ptr_t &out, idx_t &out_size, string &error) {
+bool BlockStreamDecoder::Brotli(const_data_ptr_t &in, idx_t &in_size, data_ptr_t &out, idx_t &out_size, std::string &error) {
 	if (ended) {
 		return true;
 	}
@@ -1163,7 +1160,7 @@ void BlockStreamEncoder::Lz4Stream(std::span<const data_t> input, bool finish, m
 			continue;
 		}
 		if (!lz4_pending) {
-			lz4_pending = make_unsafe_uniq_array_uninitialized<data_t>(2 * LZ4_SLICE);
+			lz4_pending = std::make_unique_for_overwrite<data_t[]>(2 * LZ4_SLICE);
 		}
 		const auto pending = lz4_pending.get() + lz4_pending_half * LZ4_SLICE;
 		const auto take = MinValue<idx_t>(LZ4_SLICE - lz4_pending_size, input.size());

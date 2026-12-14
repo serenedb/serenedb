@@ -1,5 +1,6 @@
 #include "iresearch/parser/parsed_data/transaction_info.hpp"
-#include "iresearch/common/enum_util.hpp"
+#include <absl/strings/str_cat.h>
+#include <magic_enum/magic_enum.hpp>
 
 namespace duckdb {
 
@@ -12,42 +13,39 @@ TransactionInfo::TransactionInfo(TransactionType type, TransactionInvalidationPo
       invalidation_policy(invalidation_policy), auto_rollback(auto_rollback) {
 }
 
-string TransactionInfo::ToString() const {
-	string result = "";
-	switch (type) {
-	case TransactionType::BEGIN_TRANSACTION:
-		result += "BEGIN";
-		break;
-	case TransactionType::COMMIT:
-		result += "COMMIT";
-		break;
-	case TransactionType::ROLLBACK:
-		result += "ROLLBACK";
-		break;
-	default: {
-		throw InternalException("ToString for TransactionStatement with type: %s not implemented",
-		                        EnumUtil::ToString(type));
-	}
-	}
-	switch (modifier) {
-	case TransactionModifierType::TRANSACTION_DEFAULT_MODIFIER:
-		break;
-	case TransactionModifierType::TRANSACTION_READ_ONLY:
-		result += " READ ONLY";
-		break;
-	case TransactionModifierType::TRANSACTION_READ_WRITE:
-		result += " READ WRITE";
-		break;
-	default:
-		throw InternalException("ToString for TransactionStatement with modifier type: %s not implemented",
-		                        EnumUtil::ToString(modifier));
-	}
-	result += ";";
-	return result;
+std::string TransactionInfo::ToString() const {
+	const auto statement = [&]() -> std::string_view {
+		switch (type) {
+		case TransactionType::BEGIN_TRANSACTION:
+			return "BEGIN";
+		case TransactionType::COMMIT:
+			return "COMMIT";
+		case TransactionType::ROLLBACK:
+			return "ROLLBACK";
+		default: {
+			throw InternalException("ToString for TransactionStatement with type: %s not implemented",
+			                        magic_enum::enum_name(type));
+		}
+		}
+	}();
+	const auto access_mode = [&]() -> std::string_view {
+		switch (modifier) {
+		case TransactionModifierType::TRANSACTION_DEFAULT_MODIFIER:
+			return {};
+		case TransactionModifierType::TRANSACTION_READ_ONLY:
+			return " READ ONLY";
+		case TransactionModifierType::TRANSACTION_READ_WRITE:
+			return " READ WRITE";
+		default:
+			throw InternalException("ToString for TransactionStatement with modifier type: %s not implemented",
+			                        magic_enum::enum_name(modifier));
+		}
+	}();
+	return absl::StrCat(statement, access_mode, ";");
 }
 
-unique_ptr<TransactionInfo> TransactionInfo::Copy() const {
-	auto result = make_uniq<TransactionInfo>(type);
+std::unique_ptr<TransactionInfo> TransactionInfo::Copy() const {
+	auto result = std::make_unique<TransactionInfo>(type);
 	result->modifier = modifier;
 	result->invalidation_policy = invalidation_policy;
 	result->auto_rollback = auto_rollback;

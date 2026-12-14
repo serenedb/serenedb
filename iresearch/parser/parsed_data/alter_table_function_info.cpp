@@ -28,11 +28,11 @@ AddTableFunctionOverloadInfo::AddTableFunctionOverloadInfo(const AlterEntryData 
 AddTableFunctionOverloadInfo::~AddTableFunctionOverloadInfo() {
 }
 
-unique_ptr<AlterInfo> AddTableFunctionOverloadInfo::Copy() const {
-	return make_uniq_base<AlterInfo, AddTableFunctionOverloadInfo>(GetAlterEntryData(), new_overloads);
+std::unique_ptr<AlterInfo> AddTableFunctionOverloadInfo::Copy() const {
+	return std::make_unique<AddTableFunctionOverloadInfo>(GetAlterEntryData(), new_overloads);
 }
 
-string AddTableFunctionOverloadInfo::ToString() const {
+std::string AddTableFunctionOverloadInfo::ToString() const {
 	throw NotImplementedException("NOT PARSABLE");
 }
 

@@ -13,18 +13,18 @@ namespace duckdb {
 const FileOpenFlags BufferedFileWriter::DEFAULT_OPEN_FLAGS =
     FileOpenFlags(FileOpenFlags::FILE_FLAGS_WRITE | FileOpenFlags::FILE_FLAGS_FILE_CREATE);
 
-BufferedFileWriter::BufferedFileWriter(FileSystem &fs, const string &path_p, const FileOpenFlags &open_flags,
+BufferedFileWriter::BufferedFileWriter(FileSystem &fs, const std::string &path_p, const FileOpenFlags &open_flags,
                                        QueryContext context_p)
     : fs(fs), path(path_p), checksummed(false) {
 	// the file may append or be a pipe, so its bytes go to the handle's own position
 	auto handle_writer =
-	    make_uniq<HandleFileWriter>(fs.OpenFile(path, open_flags | FileLockType::WRITE_LOCK), context_p, true);
+	    std::make_unique<HandleFileWriter>(fs.OpenFile(path, open_flags | FileLockType::WRITE_LOCK), context_p, true);
 	handle = handle_writer->Handle();
 	writer = std::move(handle_writer);
 	OpenWindow();
 }
 
-BufferedFileWriter::BufferedFileWriter(FileSystem &fs, string path_p, unique_ptr<FileWriter> writer_p)
+BufferedFileWriter::BufferedFileWriter(FileSystem &fs, std::string path_p, std::unique_ptr<FileWriter> writer_p)
     : fs(fs), path(std::move(path_p)), writer(std::move(writer_p)), checksummed(true) {
 	OpenWindow();
 }

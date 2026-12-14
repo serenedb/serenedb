@@ -69,7 +69,7 @@ protected:
 	//! The global state
 	const WindowNaiveAggregator &aggregator;
 	//! Data pointer that contains a vector of states, used for row aggregation
-	vector<data_t> state;
+	std::vector<data_t> state;
 	//! Reused result state container for the aggregate
 	Vector statef;
 	//! A vector of pointers to "state", used for buffering intermediate aggregates
@@ -85,12 +85,12 @@ protected:
 	//! The optional hash table used for DISTINCT
 	Vector hashes;
 	//! The state used for comparing the collection across chunk boundaries
-	unique_ptr<WindowCursor> comparer;
+	std::unique_ptr<WindowCursor> comparer;
 
 	//! The state used for scanning ORDER BY values from the collection
-	unique_ptr<Sort> sort;
+	std::unique_ptr<Sort> sort;
 	//! The order by collection
-	unique_ptr<WindowCursor> arg_orderer;
+	std::unique_ptr<WindowCursor> arg_orderer;
 	//! Reusable sort key chunk
 	DataChunk orderby_sink;
 	//! Reusable sort payload chunk
@@ -124,29 +124,29 @@ void WindowNaiveLocalState::Finalize(ExecutionContext &context, WindowAggregator
 
 	//	Set up the comparison scanner just in case
 	if (!comparer) {
-		comparer = make_uniq<WindowCursor>(*collection, aggregator.child_idx);
+		comparer = std::make_unique<WindowCursor>(*collection, aggregator.child_idx);
 	}
 
 	//	Set up the argument ORDER BY scanner if needed
 	if (!aggregator.arg_order_idx.empty() && !arg_orderer) {
-		arg_orderer = make_uniq<WindowCursor>(*collection, aggregator.arg_order_idx);
+		arg_orderer = std::make_unique<WindowCursor>(*collection, aggregator.arg_order_idx);
 		auto input_types = arg_orderer->chunk.GetTypes();
 		input_types.emplace_back(LogicalType::UBIGINT);
 		orderby_sink.Initialize(BufferAllocator::Get(gastate.client), input_types);
 
 		//	The sort expressions have already been computed, so we just need to reference them
-		vector<BoundOrderByNode> orders;
+		std::vector<BoundOrderByNode> orders;
 		for (const auto &order_by : aggregator.wexpr.ArgOrders()) {
 			auto order = order_by.Copy();
 			const auto &type = order.expression->GetReturnType();
-			order.expression = make_uniq<BoundReferenceExpression>(type, orders.size());
+			order.expression = std::make_unique<BoundReferenceExpression>(type, orders.size());
 			orders.emplace_back(std::move(order));
 		}
 
 		//	We only want the row numbers
-		vector<idx_t> projection_map(1, input_types.size() - 1);
+		std::vector<idx_t> projection_map(1, input_types.size() - 1);
 		orderby_scan.Initialize(BufferAllocator::Get(gastate.client), {input_types.back()});
-		sort = make_uniq<Sort>(context.client, orders, input_types, projection_map);
+		sort = std::make_unique<Sort>(context.client, orders, input_types, projection_map);
 
 		orderby_sel.Initialize();
 	}
@@ -363,9 +363,9 @@ void WindowNaiveLocalState::Evaluate(ExecutionContext &context, const WindowAggr
 	}
 }
 
-unique_ptr<LocalSinkState> WindowNaiveAggregator::GetLocalState(ExecutionContext &context,
+std::unique_ptr<LocalSinkState> WindowNaiveAggregator::GetLocalState(ExecutionContext &context,
                                                                 const GlobalSinkState &gstate) const {
-	return make_uniq<WindowNaiveLocalState>(context, *this);
+	return std::make_unique<WindowNaiveLocalState>(context, *this);
 }
 
 void WindowNaiveAggregator::Evaluate(ExecutionContext &context, const DataChunk &bounds, Vector &result, idx_t count,

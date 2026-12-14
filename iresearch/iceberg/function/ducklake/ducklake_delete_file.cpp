@@ -1,19 +1,22 @@
 #include "iresearch/iceberg/function/ducklake/ducklake_delete_file.hpp"
 #include "iresearch/iceberg/function/ducklake/ducklake_utils.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 namespace iceberg {
 
 namespace ducklake {
 
-DuckLakeDeleteFile::DuckLakeDeleteFile(const IcebergManifestEntry &manifest_entry, const string &table_name) {
+DuckLakeDeleteFile::DuckLakeDeleteFile(const IcebergManifestEntry &manifest_entry, const std::string &table_name) {
 	auto &data_file = manifest_entry.data_file;
 	path = data_file.file_path;
 	record_count = data_file.record_count;
 	file_size_bytes = data_file.file_size_in_bytes;
 
-	file_format = StringUtil::Lower(data_file.file_format);
+	file_format = absl::AsciiStrToLower(data_file.file_format);
 	if (file_format == "parquet") {
 		//! Find lower and upper bounds for the 'file_path' of the position delete file
 		auto lower_bound_it = data_file.lower_bounds.find(2147483546);
@@ -36,7 +39,7 @@ DuckLakeDeleteFile::DuckLakeDeleteFile(const IcebergManifestEntry &manifest_entr
 			throw InvalidInputException("For a Position Delete File to be eligible for conversion to DuckLake, it can "
 			                            "only reference a single data file");
 		}
-		data_file_path = lower_bound.GetValue<string>();
+		data_file_path = lower_bound.GetValue<std::string>();
 	} else if (file_format == "puffin") {
 		if (!data_file.content_offset) {
 			throw InvalidConfigurationException("Puffin delete file is missing 'content_offset'");
@@ -65,8 +68,8 @@ DuckLakeDeleteFile::DuckLakeDeleteFile(const IcebergManifestEntry &manifest_entr
 	}
 }
 
-string DuckLakeDeleteFile::FinalizeEntry(int64_t table_id, vector<DuckLakeDataFile> &all_data_files,
-                                         const map<timestamp_t, DuckLakeSnapshot> &snapshots) {
+std::string DuckLakeDeleteFile::FinalizeEntry(int64_t table_id, std::vector<DuckLakeDataFile> &all_data_files,
+                                         const std::map<timestamp_t, DuckLakeSnapshot> &snapshots) {
 	auto &snapshot = snapshots.at(start_snapshot);
 	int64_t delete_file_id = snapshot.base_file_id + file_id_offset;
 	this->delete_file_id = delete_file_id;
@@ -76,51 +79,21 @@ string DuckLakeDeleteFile::FinalizeEntry(int64_t table_id, vector<DuckLakeDataFi
 	auto &data_file = all_data_files[referenced_data_file];
 	int64_t data_file_id = data_file.data_file_id.GetIndex();
 
-	const auto DELETE_FILE_SQL = R"(
-		INSERT INTO {METADATA_CATALOG}.ducklake_delete_file VALUES (
-			%d, -- delete_file_id
-			%d, -- table_id
-			%d, -- begin_snapshot
-			%s, -- end_snapshot
-			%d, -- data_file_id
-			'%s', -- path
-			%s, -- path_is_relative
-			'%s', -- format
-			%d, -- delete_count
-			%d, -- file_size_bytes
-			%s, -- footer_size
-			%s, -- encryption_key
-			%s -- partial_max
-		);
-	)";
-
-	return StringUtil::Format(DELETE_FILE_SQL,
-	                          // delete_file_id
-	                          delete_file_id,
-	                          // table_id
-	                          table_id,
-	                          // begin_snapshot
-	                          snapshot_ids.first,
-	                          // end_snapshot
-	                          snapshot_ids.second,
-	                          // data_file_id
-	                          data_file_id,
-	                          // path
-	                          path,
-	                          // path_is_relative
-	                          "false",
-	                          // format
-	                          file_format,
-	                          // delete_count
-	                          record_count,
-	                          // file_size_bytes
-	                          file_size_bytes,
-	                          // footer_size
-	                          "NULL",
-	                          // encryption_key
-	                          "NULL",
-	                          // partial_max
-	                          "NULL");
+	return absl::StrCat("\n\t\tINSERT INTO {METADATA_CATALOG}.ducklake_delete_file VALUES (\n",
+	                    "\t\t\t", delete_file_id, ", -- delete_file_id\n",
+	                    "\t\t\t", table_id, ", -- table_id\n",
+	                    "\t\t\t", snapshot_ids.first, ", -- begin_snapshot\n",
+	                    "\t\t\t", snapshot_ids.second, ", -- end_snapshot\n",
+	                    "\t\t\t", data_file_id, ", -- data_file_id\n",
+	                    "\t\t\t'", path, "', -- path\n",
+	                    "\t\t\tfalse, -- path_is_relative\n",
+	                    "\t\t\t'", file_format, "', -- format\n",
+	                    "\t\t\t", record_count, ", -- delete_count\n",
+	                    "\t\t\t", file_size_bytes, ", -- file_size_bytes\n",
+	                    "\t\t\tNULL, -- footer_size\n",
+	                    "\t\t\tNULL, -- encryption_key\n",
+	                    "\t\t\tNULL -- partial_max\n",
+	                    "\t\t);\n\t");
 }
 
 } // namespace ducklake

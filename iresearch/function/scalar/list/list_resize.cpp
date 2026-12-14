@@ -106,7 +106,7 @@ static void ListResizeFunction(DataChunk &args, ExpressionState &state, Vector &
 	}
 }
 
-static unique_ptr<FunctionData> ListResizeBind(BindScalarFunctionInput &input) {
+static std::unique_ptr<FunctionData> ListResizeBind(BindScalarFunctionInput &input) {
 	auto &context = input.GetClientContext();
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
@@ -120,13 +120,13 @@ static unique_ptr<FunctionData> ListResizeBind(BindScalarFunctionInput &input) {
 	if (arguments[0]->GetReturnType() == LogicalType::SQLNULL) {
 		bound_function.GetArguments()[0] = LogicalType::SQLNULL;
 		bound_function.SetReturnType(LogicalType::SQLNULL);
-		return make_uniq<VariableReturnBindData>(bound_function.GetReturnType());
+		return std::make_unique<VariableReturnBindData>(bound_function.GetReturnType());
 	}
 
 	// Early-out, if the first argument is a prepared statement.
 	if (arguments[0]->GetReturnType() == LogicalType::UNKNOWN) {
 		bound_function.SetReturnType(arguments[0]->GetReturnType());
-		return make_uniq<VariableReturnBindData>(bound_function.GetReturnType());
+		return std::make_unique<VariableReturnBindData>(bound_function.GetReturnType());
 	}
 
 	// Attempt implicit casting, if the default type does not match list the list child type.
@@ -137,7 +137,7 @@ static unique_ptr<FunctionData> ListResizeBind(BindScalarFunctionInput &input) {
 	}
 
 	bound_function.SetReturnType(arguments[0]->GetReturnType());
-	return make_uniq<VariableReturnBindData>(bound_function.GetReturnType());
+	return std::make_unique<VariableReturnBindData>(bound_function.GetReturnType());
 }
 
 ScalarFunctionSet ListResizeFun::GetFunctions() {

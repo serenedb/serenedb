@@ -28,39 +28,39 @@ class ExpressionIterator {
 public:
 	template <class F>
 	static bool AnyChild(const Expression &expression, F &&predicate) {
-		return VisitChildrenUntil((Expression &)expression, [&](unique_ptr<Expression> &child) {
+		return VisitChildrenUntil((Expression &)expression, [&](std::unique_ptr<Expression> &child) {
 			return predicate(static_cast<const Expression &>(*child));
 		});
 	}
 	template <class F>
 	static bool AllChild(const Expression &expression, F &&predicate) {
-		return !VisitChildrenUntil((Expression &)expression, [&](unique_ptr<Expression> &child) {
+		return !VisitChildrenUntil((Expression &)expression, [&](std::unique_ptr<Expression> &child) {
 			return !predicate(static_cast<const Expression &>(*child));
 		});
 	}
 
 	template <class F>
 	static void EnumerateChildren(const Expression &expression, F &&callback) {
-		VisitChildrenUntil((Expression &)expression, [&](unique_ptr<Expression> &child) {
+		VisitChildrenUntil((Expression &)expression, [&](std::unique_ptr<Expression> &child) {
 			callback(static_cast<const Expression &>(*child));
 			return false;
 		});
 	}
 	template <class F>
 	static void EnumerateChildren(Expression &expression, F &&callback) {
-		VisitChildrenUntil(expression, [&](unique_ptr<Expression> &child) {
+		VisitChildrenUntil(expression, [&](std::unique_ptr<Expression> &child) {
 			Invoke(callback, child);
 			return false;
 		});
 	}
 
 	template <class F>
-	static void EnumerateExpression(unique_ptr<Expression> &expr, F &&callback) {
+	static void EnumerateExpression(std::unique_ptr<Expression> &expr, F &&callback) {
 		if (!expr) {
 			return;
 		}
 		Invoke(callback, expr);
-		EnumerateChildren(*expr, [&](unique_ptr<Expression> &child) { EnumerateExpression(child, callback); });
+		EnumerateChildren(*expr, [&](std::unique_ptr<Expression> &child) { EnumerateExpression(child, callback); });
 	}
 
 	template <class F>
@@ -72,21 +72,21 @@ public:
 		EnumerateChildren(expr, [&](const Expression &child) { VisitExpressionClass(child, expr_class, callback); });
 	}
 	template <class F>
-	static void VisitExpressionClassMutable(unique_ptr<Expression> &expr, ExpressionClass expr_class, F &&callback) {
+	static void VisitExpressionClassMutable(std::unique_ptr<Expression> &expr, ExpressionClass expr_class, F &&callback) {
 		if (expr->GetExpressionClass() == expr_class) {
 			callback(expr);
 			return;
 		}
 		EnumerateChildren(
-		    *expr, [&](unique_ptr<Expression> &child) { VisitExpressionClassMutable(child, expr_class, callback); });
+		    *expr, [&](std::unique_ptr<Expression> &child) { VisitExpressionClassMutable(child, expr_class, callback); });
 	}
-	static unique_ptr<Expression> ReplaceExpression(const Expression &expr, const Expression &target,
+	static std::unique_ptr<Expression> ReplaceExpression(const Expression &expr, const Expression &target,
 	                                                const Expression &replacement);
 
 	template <class T, class F>
-	static void VisitExpressionMutable(unique_ptr<Expression> &expr, F &&callback) {
+	static void VisitExpressionMutable(std::unique_ptr<Expression> &expr, F &&callback) {
 		VisitExpressionClassMutable(expr, T::TYPE,
-		                            [&](unique_ptr<Expression> &child) { callback(child->Cast<T>(), child); });
+		                            [&](std::unique_ptr<Expression> &child) { callback(child->Cast<T>(), child); });
 	}
 	template <class T, class F>
 	static void VisitExpression(const Expression &expr, F &&callback) {
@@ -109,8 +109,8 @@ public:
 
 private:
 	template <class F>
-	static void Invoke(F &callback, unique_ptr<Expression> &child) {
-		if constexpr (std::is_invocable_v<F &, unique_ptr<Expression> &>) {
+	static void Invoke(F &callback, std::unique_ptr<Expression> &child) {
+		if constexpr (std::is_invocable_v<F &, std::unique_ptr<Expression> &>) {
 			callback(child);
 		} else {
 			callback(*child);
@@ -211,7 +211,7 @@ private:
 	}
 
 	template <class F>
-	static bool VisitAllUntil(vector<unique_ptr<Expression>> &children, F &callback) {
+	static bool VisitAllUntil(std::vector<std::unique_ptr<Expression>> &children, F &callback) {
 		for (auto &child : children) {
 			if (callback(child)) {
 				return true;

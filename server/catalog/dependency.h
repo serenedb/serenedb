@@ -72,7 +72,7 @@ void RefuseDroppingTogether(duckdb::CatalogTransaction transaction,
 struct PendingDefault {
   duckdb::idx_t table = 0;
   duckdb::Identifier column;
-  duckdb::unique_ptr<duckdb::ParsedExpression> value;
+  std::unique_ptr<duckdb::ParsedExpression> value;
 };
 
 void FollowRename(duckdb::CatalogTransaction transaction,

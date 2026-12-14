@@ -11,10 +11,10 @@ namespace duckdb {
 
 using Filter = FilterPushdown::Filter;
 
-static void ReplaceSetOpBindings(vector<ColumnBinding> &bindings, Filter &filter, unique_ptr<Expression> &root_expr,
+static void ReplaceSetOpBindings(std::vector<ColumnBinding> &bindings, Filter &filter, std::unique_ptr<Expression> &root_expr,
                                  LogicalSetOperation &setop) {
 	ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
-	    root_expr, [&](BoundColumnRefExpression &colref, unique_ptr<Expression> &expr) {
+	    root_expr, [&](BoundColumnRefExpression &colref, std::unique_ptr<Expression> &expr) {
 		    D_ASSERT(colref.Binding().table_index == setop.table_index);
 		    D_ASSERT(colref.Depth() == 0);
 
@@ -24,7 +24,7 @@ static void ReplaceSetOpBindings(vector<ColumnBinding> &bindings, Filter &filter
 	    });
 }
 
-unique_ptr<LogicalOperator> FilterPushdown::PushdownSetOperation(unique_ptr<LogicalOperator> op) {
+std::unique_ptr<LogicalOperator> FilterPushdown::PushdownSetOperation(std::unique_ptr<LogicalOperator> op) {
 	D_ASSERT(op->type == LogicalOperatorType::LOGICAL_UNION || op->type == LogicalOperatorType::LOGICAL_EXCEPT ||
 	         op->type == LogicalOperatorType::LOGICAL_INTERSECT);
 	auto &setop = op->Cast<LogicalSetOperation>();
@@ -35,7 +35,7 @@ unique_ptr<LogicalOperator> FilterPushdown::PushdownSetOperation(unique_ptr<Logi
 		FilterPushdown child_pushdown(optimizer, convert_mark_joins, projection_mode);
 		for (auto &original_filter : filters) {
 			// first create a copy of the filter
-			auto filter = make_uniq<Filter>();
+			auto filter = std::make_unique<Filter>();
 			filter->filter = original_filter->filter->Copy();
 
 			//  rewrite references to the result of the union into references to the child index
@@ -59,7 +59,7 @@ unique_ptr<LogicalOperator> FilterPushdown::PushdownSetOperation(unique_ptr<Logi
 	}
 	if (all_empty) {
 		// all sides are empty: the result must be empty
-		return make_uniq<LogicalEmptyResult>(std::move(op));
+		return std::make_unique<LogicalEmptyResult>(std::move(op));
 	}
 	if (op->type == LogicalOperatorType::LOGICAL_UNION) {
 		// for UNION (ALL) - delete all empty children and return
@@ -80,7 +80,7 @@ unique_ptr<LogicalOperator> FilterPushdown::PushdownSetOperation(unique_ptr<Logi
 			// except: if left child is empty, return empty result
 		case LogicalOperatorType::LOGICAL_INTERSECT:
 			// intersect: if any child is empty, return empty result itself
-			return make_uniq<LogicalEmptyResult>(std::move(op));
+			return std::make_unique<LogicalEmptyResult>(std::move(op));
 		default:
 			throw InternalException("Unsupported set operation");
 		}
@@ -97,7 +97,7 @@ unique_ptr<LogicalOperator> FilterPushdown::PushdownSetOperation(unique_ptr<Logi
 			break;
 		case LogicalOperatorType::LOGICAL_INTERSECT:
 			// intersect: if any child is empty, return empty result itself
-			return make_uniq<LogicalEmptyResult>(std::move(op));
+			return std::make_unique<LogicalEmptyResult>(std::move(op));
 		default:
 			throw InternalException("Unsupported set operation");
 		}

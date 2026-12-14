@@ -22,17 +22,17 @@ public:
 	}
 
 	//! The binder used to bind the LHS of the join
-	shared_ptr<Binder> left_binder;
+	std::shared_ptr<Binder> left_binder;
 	//! The binder used to bind the RHS of the join
-	shared_ptr<Binder> right_binder;
+	std::shared_ptr<Binder> right_binder;
 	//! The left hand side of the join
 	BoundStatement left;
 	//! The right hand side of the join
 	BoundStatement right;
 	//! The join condition
-	unique_ptr<Expression> condition;
+	std::unique_ptr<Expression> condition;
 	//! Duplicate Eliminated Columns (if any)
-	vector<unique_ptr<Expression>> duplicate_eliminated_columns;
+	std::vector<std::unique_ptr<Expression>> duplicate_eliminated_columns;
 	//! If the delim is flipped
 	bool delim_flipped;
 	//! The join type

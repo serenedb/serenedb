@@ -908,7 +908,7 @@ void MarkdownToAnsiFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
     });
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> BindMarkdownToAnsi(
+std::unique_ptr<duckdb::FunctionData> BindMarkdownToAnsi(
   duckdb::BindScalarFunctionInput& input) {
   const auto width = input.TryGetConstant(1);
   if (!width || (!width->IsNull() && width->GetValue<int32_t>() < 0)) {

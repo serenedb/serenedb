@@ -9,7 +9,7 @@
 #pragma once
 
 #include "iresearch/catalog/standard_entry.hpp"
-#include "iresearch/common/mutex.hpp"
+#include <absl/synchronization/mutex.h>
 #include "iresearch/parser/parsed_data/create_type_info.hpp"
 #include "iresearch/catalog/dependency_list.hpp"
 
@@ -32,9 +32,9 @@ public:
 	TypeConstructorSet constructors;
 
 public:
-	unique_ptr<CreateInfo> GetInfo() const override;
-	unique_ptr<CatalogEntry> Copy(ClientContext &context) const override;
+	std::unique_ptr<CreateInfo> GetInfo() const override;
+	std::unique_ptr<CatalogEntry> Copy(ClientContext &context) const override;
 
-	string ToSQL() const override;
+	std::string ToSQL() const override;
 };
 } // namespace duckdb

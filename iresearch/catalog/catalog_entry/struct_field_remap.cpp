@@ -12,7 +12,7 @@ namespace {
 
 struct StructMappingInfo {
 	LogicalType new_type;
-	unique_ptr<ParsedExpression> default_value;
+	std::unique_ptr<ParsedExpression> default_value;
 	ErrorData error;
 };
 
@@ -22,10 +22,10 @@ struct DroppedFieldMapping {
 	ErrorData error;
 };
 
-unique_ptr<ParsedExpression> PackExpression(unique_ptr<ParsedExpression> expr, Identifier name) {
-	vector<FunctionArgument> children;
+std::unique_ptr<ParsedExpression> PackExpression(std::unique_ptr<ParsedExpression> expr, Identifier name) {
+	std::vector<FunctionArgument> children;
 	children.emplace_back(std::move(name), std::move(expr));
-	return make_uniq<FunctionExpression>("struct_pack", std::move(children));
+	return std::make_unique<FunctionExpression>("struct_pack", std::move(children));
 }
 
 child_list_t<LogicalType> GetChildList(const LogicalType &type) {
@@ -59,7 +59,7 @@ Value ConstructMapping(const Identifier &name, const LogicalType &type) {
 	for (auto &entry : child_types) {
 		auto mapping_value = ConstructMapping(entry.first, entry.second);
 		if (entry.second.IsNested()) {
-			vector<Value> child_values;
+			std::vector<Value> child_values;
 			child_values.push_back(Value(entry.first));
 			child_values.push_back(std::move(mapping_value));
 			mapping_value = Value::TUPLE(std::move(child_values));
@@ -69,7 +69,7 @@ Value ConstructMapping(const Identifier &name, const LogicalType &type) {
 	return Value::STRUCT(std::move(child_mapping));
 }
 
-StructMappingInfo AddFieldToStruct(const LogicalType &type, const vector<Identifier> &column_path,
+StructMappingInfo AddFieldToStruct(const LogicalType &type, const std::vector<Identifier> &column_path,
                                    const ColumnDefinition &new_field, idx_t depth = 0) {
 	if (!type.IsNested()) {
 		throw BinderException("Column %s is not a nested type, ADD COLUMN can only be used on nested types",
@@ -100,7 +100,7 @@ StructMappingInfo AddFieldToStruct(const LogicalType &type, const vector<Identif
 		child_list.emplace_back(new_field.Name(), new_field.Type());
 		result.new_type = LogicalType::STRUCT(std::move(child_list));
 		// set the default value
-		unique_ptr<ParsedExpression> default_value;
+		std::unique_ptr<ParsedExpression> default_value;
 		if (new_field.HasDefaultValue()) {
 			default_value = new_field.DefaultValue().Copy();
 		} else {
@@ -137,7 +137,7 @@ StructMappingInfo AddFieldToStruct(const LogicalType &type, const vector<Identif
 	return result;
 }
 
-DroppedFieldMapping DropFieldFromStruct(const LogicalType &type, const vector<Identifier> &column_path, idx_t depth) {
+DroppedFieldMapping DropFieldFromStruct(const LogicalType &type, const std::vector<Identifier> &column_path, idx_t depth) {
 	if (!type.IsNested()) {
 		throw CatalogException("Cannot drop field from column %s - not a nested type", column_path[0]);
 	}
@@ -184,7 +184,7 @@ DroppedFieldMapping DropFieldFromStruct(const LogicalType &type, const vector<Id
 		}
 
 		if (entry.second.IsNested()) {
-			vector<Value> child_values;
+			std::vector<Value> child_values;
 			child_values.push_back(Value(entry.first));
 			child_values.push_back(std::move(mapping_value));
 			mapping_value = Value::TUPLE(std::move(child_values));
@@ -202,8 +202,8 @@ DroppedFieldMapping DropFieldFromStruct(const LogicalType &type, const vector<Id
 	return result;
 }
 
-DroppedFieldMapping RenameFieldFromStruct(const LogicalType &type, const vector<Identifier> &column_path,
-                                          const string &new_name, idx_t depth) {
+DroppedFieldMapping RenameFieldFromStruct(const LogicalType &type, const std::vector<Identifier> &column_path,
+                                          const std::string &new_name, idx_t depth) {
 	if (!type.IsNested()) {
 		throw CatalogException("Cannot rename field from column %s - not a nested type", column_path[0]);
 	}
@@ -254,7 +254,7 @@ DroppedFieldMapping RenameFieldFromStruct(const LogicalType &type, const vector<
 			type_value = entry.second;
 		}
 		if (entry.second.IsNested()) {
-			vector<Value> child_values;
+			std::vector<Value> child_values;
 			child_values.push_back(Value(entry.first));
 			child_values.push_back(std::move(mapping_value));
 			mapping_value = Value::TUPLE(std::move(child_values));
@@ -274,56 +274,56 @@ DroppedFieldMapping RenameFieldFromStruct(const LogicalType &type, const vector<
 } // namespace
 
 StructFieldRemap BuildAddFieldRemap(const LogicalType &column_type, const Identifier &column_name,
-                                    const vector<Identifier> &column_path, const ColumnDefinition &new_field) {
+                                    const std::vector<Identifier> &column_path, const ColumnDefinition &new_field) {
 	auto res = AddFieldToStruct(column_type, column_path, new_field);
 	StructFieldRemap result;
 	if (res.error.HasError()) {
 		result.error = std::move(res.error);
 		return result;
 	}
-	vector<unique_ptr<ParsedExpression>> children;
-	children.push_back(make_uniq<ColumnRefExpression>(column_path[0]));
+	std::vector<std::unique_ptr<ParsedExpression>> children;
+	children.push_back(std::make_unique<ColumnRefExpression>(column_path[0]));
 	children.push_back(ConstantExpression::FromValue(Value(res.new_type)));
 	children.push_back(ConstantExpression::FromValue(ConstructMapping(column_name, column_type)));
 	D_ASSERT(res.default_value);
 	children.push_back(std::move(res.default_value));
 	result.new_type = std::move(res.new_type);
-	result.remap_expression = make_uniq<FunctionExpression>("remap_struct", std::move(children));
+	result.remap_expression = std::make_unique<FunctionExpression>("remap_struct", std::move(children));
 	return result;
 }
 
-StructFieldRemap BuildRemoveFieldRemap(const LogicalType &column_type, const vector<Identifier> &column_path) {
+StructFieldRemap BuildRemoveFieldRemap(const LogicalType &column_type, const std::vector<Identifier> &column_path) {
 	auto res = DropFieldFromStruct(column_type, column_path, 1);
 	StructFieldRemap result;
 	if (res.error.HasError()) {
 		result.error = std::move(res.error);
 		return result;
 	}
-	vector<unique_ptr<ParsedExpression>> children;
-	children.push_back(make_uniq<ColumnRefExpression>(column_path[0]));
+	std::vector<std::unique_ptr<ParsedExpression>> children;
+	children.push_back(std::make_unique<ColumnRefExpression>(column_path[0]));
 	children.push_back(ConstantExpression::FromValue(Value(res.new_type)));
 	children.push_back(ConstantExpression::FromValue(res.mapping));
 	children.push_back(ConstantExpression::Null());
 	result.new_type = std::move(res.new_type);
-	result.remap_expression = make_uniq<FunctionExpression>("remap_struct", std::move(children));
+	result.remap_expression = std::make_unique<FunctionExpression>("remap_struct", std::move(children));
 	return result;
 }
 
-StructFieldRemap BuildRenameFieldRemap(const LogicalType &column_type, const vector<Identifier> &column_path,
-                                       const string &new_name) {
+StructFieldRemap BuildRenameFieldRemap(const LogicalType &column_type, const std::vector<Identifier> &column_path,
+                                       const std::string &new_name) {
 	auto res = RenameFieldFromStruct(column_type, column_path, new_name, 1);
 	StructFieldRemap result;
 	if (res.error.HasError()) {
 		result.error = std::move(res.error);
 		return result;
 	}
-	vector<unique_ptr<ParsedExpression>> children;
-	children.push_back(make_uniq<ColumnRefExpression>(column_path[0]));
+	std::vector<std::unique_ptr<ParsedExpression>> children;
+	children.push_back(std::make_unique<ColumnRefExpression>(column_path[0]));
 	children.push_back(ConstantExpression::FromValue(Value(res.new_type)));
 	children.push_back(ConstantExpression::FromValue(res.mapping));
 	children.push_back(ConstantExpression::Null());
 	result.new_type = std::move(res.new_type);
-	result.remap_expression = make_uniq<FunctionExpression>("remap_struct", std::move(children));
+	result.remap_expression = std::make_unique<FunctionExpression>("remap_struct", std::move(children));
 	return result;
 }
 

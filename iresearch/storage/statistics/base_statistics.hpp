@@ -128,9 +128,9 @@ public:
 	void ResetAdditiveStatistics();
 	void SubtractAdditiveStatistics(const BaseStatistics &part);
 
-	unique_ptr<BaseStatistics> PushdownExtract(const StorageIndex &index) const;
+	std::unique_ptr<BaseStatistics> PushdownExtract(const StorageIndex &index) const;
 	BaseStatistics Copy() const;
-	unique_ptr<BaseStatistics> ToUnique() const;
+	std::unique_ptr<BaseStatistics> ToUnique() const;
 	void CopyBase(const BaseStatistics &orig);
 
 	void Serialize(Serializer &serializer) const;
@@ -141,7 +141,7 @@ public:
 	void Verify(const Vector &vector, idx_t count) const;
 
 	Value ToStruct() const;
-	string ToString() const;
+	std::string ToString() const;
 
 	idx_t GetDistinctCount();
 	static BaseStatistics FromConstant(const Value &input);
@@ -188,9 +188,9 @@ private:
 		VariantStatsData variant_data;
 	} stats_union;
 	//! Extra stats data, used for e.g. string data if required
-	unique_ptr<ExtraStatsData> extra_data;
+	std::unique_ptr<ExtraStatsData> extra_data;
 	//! Child stats (for LIST and STRUCT)
-	unsafe_unique_array<BaseStatistics> child_stats;
+	std::unique_ptr<BaseStatistics[]> child_stats;
 };
 
 template <>

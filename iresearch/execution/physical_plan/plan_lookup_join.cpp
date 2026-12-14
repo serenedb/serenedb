@@ -18,8 +18,8 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalLookupJoin &op) {
 	if (lookup.to_string_value) {
 		source_scan.function.to_string_value = lookup.to_string_value;
 	}
-	vector<idx_t> row_id_columns;
-	vector<string> key_names;
+	std::vector<idx_t> row_id_columns;
+	std::vector<std::string> key_names;
 	for (auto &expr : op.expressions) {
 		row_id_columns.push_back(expr->Cast<BoundReferenceExpression>().Index());
 		key_names.push_back(expr->ToString());

@@ -2,7 +2,7 @@
 
 #include "iresearch/common/types/timestamp.hpp"
 #include "iresearch/iceberg/function/ducklake/ducklake_metadata_serializer.hpp"
-#include "iresearch/common/unordered_set.hpp"
+#include "iresearch/utils/containers/node_hash_set.hpp"
 #include "iresearch/common/optional_idx.hpp"
 
 namespace duckdb {
@@ -16,15 +16,15 @@ public:
 	DuckLakeSnapshot(timestamp_t timestamp);
 
 public:
-	string FinalizeEntry(DuckLakeMetadataSerializer &serializer);
+	std::string FinalizeEntry(DuckLakeMetadataSerializer &serializer);
 
 public:
-	int64_t AddSchema(const string &schema_name);
-	int64_t AddTable(const string &table_uuid);
-	int64_t AddDataFile(const string &table_uuid);
-	void DeleteDataFile(const string &table_uuid);
-	int64_t AddDeleteFile(const string &table_uuid);
-	void AlterTable(const string &table_uuid);
+	int64_t AddSchema(const std::string &schema_name);
+	int64_t AddTable(const std::string &table_uuid);
+	int64_t AddDataFile(const std::string &table_uuid);
+	void DeleteDataFile(const std::string &table_uuid);
+	int64_t AddDeleteFile(const std::string &table_uuid);
+	void AlterTable(const std::string &table_uuid);
 
 public:
 	//! The snapshot id is assigned after we've processed all tables
@@ -33,15 +33,15 @@ public:
 
 public:
 	//! table_uuid set
-	unordered_set<string> created_table;
-	unordered_set<string> inserted_into_table;
-	unordered_set<string> deleted_from_table;
-	unordered_set<string> dropped_table;
-	unordered_set<string> altered_table;
+	irs::containers::NodeHashSet<std::string> created_table;
+	irs::containers::NodeHashSet<std::string> inserted_into_table;
+	irs::containers::NodeHashSet<std::string> deleted_from_table;
+	irs::containers::NodeHashSet<std::string> dropped_table;
+	irs::containers::NodeHashSet<std::string> altered_table;
 
 	//! schema name set
-	unordered_set<string> created_schema;
-	unordered_set<string> dropped_schema;
+	irs::containers::NodeHashSet<std::string> created_schema;
+	irs::containers::NodeHashSet<std::string> dropped_schema;
 
 public:
 	//! schemas/tables/views changed

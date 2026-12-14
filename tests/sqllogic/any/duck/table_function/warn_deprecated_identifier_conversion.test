@@ -15,8 +15,18 @@ SELECT count(*) FROM glob('no_such_file.csv');
 0
 
 # Explicitly enabling the deprecated behavior should not warn.
+onlyif duckdb
 statement ok
 SET table_function_identifier_conversion='ENABLE_IMPLICIT_STRING';
+
+skipif duckdb
+statement error
+SET table_function_identifier_conversion='ENABLE_IMPLICIT_STRING';
+----
+db error: ERROR: unrecognized configuration parameter "table_function_identifier_conversion"
+
+Did you mean: "enable_geoparquet_conversion"
+
 
 query
 SELECT count(*) FROM glob('no_such_file.csv');

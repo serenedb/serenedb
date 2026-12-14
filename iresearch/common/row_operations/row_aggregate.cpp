@@ -13,24 +13,24 @@ void RowOperations::InitializeStates(TupleDataLayout &layout, Vector &addresses,
 	if (count == 0) {
 		return;
 	}
-	auto pointers = FlatVector::GetData<data_ptr_t>(addresses);
-	auto &offsets = layout.GetOffsets();
+	D_ASSERT(count <= STANDARD_VECTOR_SIZE);
+	const auto pointers = FlatVector::GetData<data_ptr_t>(addresses);
+	const auto &offsets = layout.GetOffsets();
 	auto aggr_idx = layout.ColumnCount();
-
+	data_ptr_t states[STANDARD_VECTOR_SIZE];
 	for (const auto &aggr : layout.GetAggregates()) {
-		AggregateStateInput state_input(aggr.function, aggr.GetFunctionData());
+		const auto offset = offsets[aggr_idx++];
 		if (sel.IsSet()) {
 			for (idx_t i = 0; i < count; ++i) {
-				data_ptr_t state_ptr = pointers[sel.get_index_unsafe(i)] + offsets[aggr_idx];
-				aggr.function.GetStateInitCallback()(state_input, &state_ptr, 1);
+				states[i] = pointers[sel.get_index_unsafe(i)] + offset;
 			}
 		} else {
 			for (idx_t i = 0; i < count; ++i) {
-				data_ptr_t state_ptr = pointers[i] + offsets[aggr_idx];
-				aggr.function.GetStateInitCallback()(state_input, &state_ptr, 1);
+				states[i] = pointers[i] + offset;
 			}
 		}
-		++aggr_idx;
+		AggregateStateInput state_input(aggr.function, aggr.GetFunctionData());
+		aggr.function.GetStateInitCallback()(state_input, states, count);
 	}
 }
 
@@ -78,21 +78,27 @@ void RowOperations::UpdateFilteredStates(RowOperationsState &state, AggregateFil
 	UpdateStates(state, aggr, filtered_addresses, filter_data.filtered_payload, arg_idx);
 }
 
-void RowOperations::UpdateStatesClustered(RowOperationsState &state, vector<AggregateObject> &aggregates,
-                                          AggregateFilterDataSet *filter_set, const unsafe_vector<idx_t> *filter,
+void RowOperations::UpdateStatesClustered(RowOperationsState &state, std::vector<AggregateObject> &aggregates,
+                                          AggregateFilterDataSet *filter_set, const std::vector<idx_t> *filter,
                                           Vector &addresses, DataChunk &payload, ClusteredAggr &clustered,
                                           bool skip_addresses) {
 	idx_t filter_idx = 0;
 	idx_t payload_idx = 0;
 	for (idx_t aggr_idx = 0; aggr_idx < aggregates.size(); aggr_idx++) {
 		auto &aggr = aggregates[aggr_idx];
-		if (filter && (filter_idx >= filter->size() || aggr_idx < (*filter)[filter_idx])) {
-			// Skip all the aggregates that are not in the filter
+		const auto next_aggregate = [&] {
 			payload_idx += aggr.child_count;
+			if (aggr_idx + 1 == aggregates.size()) {
+				return;
+			}
 			if (!skip_addresses) {
 				VectorOperations::AddInPlace(addresses, NumericCast<int64_t>(aggr.payload_size));
 			}
 			clustered.AdvanceStates(aggr.payload_size);
+		};
+		if (filter && (filter_idx >= filter->size() || aggr_idx < (*filter)[filter_idx])) {
+			// Skip all the aggregates that are not in the filter
+			next_aggregate();
 			continue;
 		}
 		if (filter) {
@@ -107,12 +113,7 @@ void RowOperations::UpdateStatesClustered(RowOperationsState &state, vector<Aggr
 			UpdateStates(state, aggr, addresses, payload, payload_idx, clustered);
 		}
 
-		// Move to the next aggregate
-		payload_idx += aggr.child_count;
-		if (!skip_addresses) {
-			VectorOperations::AddInPlace(addresses, NumericCast<int64_t>(aggr.payload_size));
-		}
-		clustered.AdvanceStates(aggr.payload_size);
+		next_aggregate();
 		if (filter) {
 			filter_idx++;
 		}
@@ -157,7 +158,7 @@ void RowOperations::FinalizeStates(RowOperationsState &state, TupleDataLayout &l
                                    DataChunk &result, idx_t aggr_idx) {
 	// Copy the addresses
 	if (!state.addresses) {
-		state.addresses = make_uniq<Vector>(LogicalType::POINTER);
+		state.addresses = std::make_unique<Vector>(LogicalType::POINTER);
 	}
 	auto &addresses_copy = *state.addresses;
 	VectorOperations::Copy(addresses, addresses_copy, result.size(), 0, 0);

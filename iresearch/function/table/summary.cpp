@@ -6,12 +6,14 @@
 #include "iresearch/common/vector/vector_writer.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 
+#include <absl/strings/str_cat.h>
+
 // this function makes not that much sense on its own but is a demo for table-parameter table-producing functions
 
 namespace duckdb {
 
-static unique_ptr<FunctionData> SummaryFunctionBind(ClientContext &context, TableFunctionBindInput &input,
-                                                    vector<LogicalType> &return_types, vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> SummaryFunctionBind(ClientContext &context, TableFunctionBindInput &input,
+                                                    std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	return_types.emplace_back(LogicalType::VARCHAR);
 	names.emplace_back("summary");
 
@@ -20,13 +22,13 @@ static unique_ptr<FunctionData> SummaryFunctionBind(ClientContext &context, Tabl
 		names.push_back(input.input_table_names[i]);
 	}
 
-	return make_uniq<TableFunctionData>();
+	return std::make_unique<TableFunctionData>();
 }
 
 static OperatorResultType SummaryFunction(ExecutionContext &context, TableFunctionInput &data_p, DataChunk &input,
                                           DataChunk &output) {
-	vector<Vector> text_columns;
-	vector<VectorIterator<string_t>> texts;
+	std::vector<Vector> text_columns;
+	std::vector<VectorIterator<string_t>> texts;
 	text_columns.reserve(input.ColumnCount());
 	texts.reserve(input.ColumnCount());
 	for (auto &column : input.data) {
@@ -35,19 +37,13 @@ static OperatorResultType SummaryFunction(ExecutionContext &context, TableFuncti
 		texts.emplace_back(text_columns.back());
 	}
 	auto writer = FlatVector::Writer<string_t>(output.data[0], input.size());
-	string summary_val;
+	std::string summary_val;
 	for (idx_t row_idx = 0; row_idx < input.size(); row_idx++) {
 		summary_val = "[";
 		for (idx_t col_idx = 0; col_idx < texts.size(); col_idx++) {
 			auto text = texts[col_idx][row_idx];
-			if (text.IsValid()) {
-				summary_val += text.GetValue().GetString();
-			} else {
-				summary_val += "NULL";
-			}
-			if (col_idx + 1 < texts.size()) {
-				summary_val += ", ";
-			}
+			absl::StrAppend(&summary_val, text.IsValid() ? text.GetValue().AsView() : "NULL",
+			                col_idx + 1 < texts.size() ? ", " : "");
 		}
 		summary_val += "]";
 		writer.WriteValue(string_t(summary_val.c_str(), UnsafeNumericCast<uint32_t>(summary_val.size())));

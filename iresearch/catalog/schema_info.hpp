@@ -16,14 +16,14 @@ namespace duckdb {
 
 class SchemaInfo {
 public:
-	SchemaInfo(idx_t oid, Identifier name, shared_ptr<SchemaInfo> parent = nullptr)
-	    : oid(oid), parent(std::move(parent)), versions(make_shared_ptr<CatalogVersions>()),
+	SchemaInfo(idx_t oid, Identifier name, std::shared_ptr<SchemaInfo> parent = nullptr)
+	    : oid(oid), parent(std::move(parent)), versions(std::make_shared<CatalogVersions>()),
 	      created_name(std::move(name)) {
 	}
 
 	const idx_t oid;
-	const shared_ptr<SchemaInfo> parent;
-	const shared_ptr<CatalogVersions> versions;
+	const std::shared_ptr<SchemaInfo> parent;
+	const std::shared_ptr<CatalogVersions> versions;
 
 	Identifier Name() const {
 		auto committed = versions->GetCommitted();
@@ -33,13 +33,13 @@ public:
 		auto visible = versions->GetVisible(view);
 		return visible ? visible->name : Name();
 	}
-	vector<Identifier> Path() const {
-		auto path = parent ? parent->Path() : vector<Identifier>();
+	std::vector<Identifier> Path() const {
+		auto path = parent ? parent->Path() : std::vector<Identifier>();
 		path.push_back(Name());
 		return path;
 	}
-	vector<Identifier> Path(const SnapshotView &view) const {
-		auto path = parent ? parent->Path(view) : vector<Identifier>();
+	std::vector<Identifier> Path(const SnapshotView &view) const {
+		auto path = parent ? parent->Path(view) : std::vector<Identifier>();
 		path.push_back(Name(view));
 		return path;
 	}

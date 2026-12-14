@@ -72,9 +72,9 @@ void WindowAggregatorGlobalState::BuildPartitionOffsets(const idx_t group_count,
 	partition_offsets.emplace_back(group_count);
 }
 
-unique_ptr<GlobalSinkState> WindowAggregator::GetGlobalState(ClientContext &context, idx_t group_count,
+std::unique_ptr<GlobalSinkState> WindowAggregator::GetGlobalState(ClientContext &context, idx_t group_count,
                                                              const ValidityMask &) const {
-	return make_uniq<WindowAggregatorGlobalState>(context, *this, group_count);
+	return std::make_unique<WindowAggregatorGlobalState>(context, *this, group_count);
 }
 
 WindowAggregatorLocalState::WindowAggregatorLocalState(ExecutionContext &context)
@@ -119,7 +119,7 @@ void WindowAggregatorLocalState::Finalize(ExecutionContext &context, WindowAggre
                                           CollectionPtr collection) {
 	// Prepare to scan
 	if (!cursor) {
-		cursor = make_uniq<WindowCursor>(*collection, gastate.aggregator.child_idx);
+		cursor = std::make_unique<WindowCursor>(*collection, gastate.aggregator.child_idx);
 	}
 }
 

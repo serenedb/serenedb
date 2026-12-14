@@ -24,7 +24,6 @@
 
 #include <atomic>
 #include <chrono>
-#include <iresearch/common/shared_ptr.hpp>
 #include <iresearch/common/types.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
@@ -97,7 +96,7 @@ class SubscriptionEngine final {
   struct SubState {
     std::string database;
     std::optional<ReplicationTarget> target;
-    duckdb::shared_ptr<PgReplicationClient> client;
+    std::shared_ptr<PgReplicationClient> client;
     std::shared_ptr<asio_ns::steady_timer> retry;
     bool stopping = false;
     bool restart = false;

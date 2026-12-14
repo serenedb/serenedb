@@ -12,7 +12,7 @@ static bool EnumEnumCast(Vector &source, Vector &result, idx_t count, CastParame
 	auto res_enum_type = result.GetType();
 
 	VectorTryCastData vector_cast_data(result, parameters);
-	UnaryExecutor::Execute<SRC_TYPE, RES_TYPE>(source, result, count, [&](SRC_TYPE value) -> optional<RES_TYPE> {
+	UnaryExecutor::Execute<SRC_TYPE, RES_TYPE>(source, result, count, [&](SRC_TYPE value) -> std::optional<RES_TYPE> {
 		auto key = EnumType::GetPos(res_enum_type, dictionary_data[value]);
 		if (key == -1) {
 			if (!parameters.error_message) {
@@ -21,7 +21,7 @@ static bool EnumEnumCast(Vector &source, Vector &result, idx_t count, CastParame
 				    vector_cast_data.parameters);
 				vector_cast_data.all_converted = false;
 			}
-			return nullopt;
+			return std::nullopt;
 		} else {
 			return UnsafeNumericCast<RES_TYPE>(key);
 		}
@@ -62,27 +62,27 @@ struct EnumBoundCastData : public BoundCastData {
 	BoundCastInfo from_varchar_cast;
 
 public:
-	unique_ptr<BoundCastData> Copy() const override {
-		return make_uniq<EnumBoundCastData>(to_varchar_cast.Copy(), from_varchar_cast.Copy());
+	std::unique_ptr<BoundCastData> Copy() const override {
+		return std::make_unique<EnumBoundCastData>(to_varchar_cast.Copy(), from_varchar_cast.Copy());
 	}
 };
 
-static unique_ptr<BoundCastData> BindEnumCast(BindCastInput &input, const LogicalType &source,
+static std::unique_ptr<BoundCastData> BindEnumCast(BindCastInput &input, const LogicalType &source,
                                               const LogicalType &target) {
 	auto to_varchar_cast = input.GetCastFunction(source, LogicalType::VARCHAR);
 	auto from_varchar_cast = input.GetCastFunction(LogicalType::VARCHAR, target);
-	return make_uniq<EnumBoundCastData>(std::move(to_varchar_cast), std::move(from_varchar_cast));
+	return std::make_unique<EnumBoundCastData>(std::move(to_varchar_cast), std::move(from_varchar_cast));
 }
 
 struct EnumCastLocalState : public FunctionLocalState {
 public:
-	unique_ptr<FunctionLocalState> to_varchar_local;
-	unique_ptr<FunctionLocalState> from_varchar_local;
+	std::unique_ptr<FunctionLocalState> to_varchar_local;
+	std::unique_ptr<FunctionLocalState> from_varchar_local;
 };
 
-static unique_ptr<FunctionLocalState> InitEnumCastLocalState(CastLocalStateParameters &parameters) {
+static std::unique_ptr<FunctionLocalState> InitEnumCastLocalState(CastLocalStateParameters &parameters) {
 	auto &cast_data = parameters.cast_data->Cast<EnumBoundCastData>();
-	auto result = make_uniq<EnumCastLocalState>();
+	auto result = std::make_unique<EnumCastLocalState>();
 
 	if (cast_data.from_varchar_cast.HasInitLocalState()) {
 		CastLocalStateParameters from_varchar_params(parameters, cast_data.from_varchar_cast.GetCastData());

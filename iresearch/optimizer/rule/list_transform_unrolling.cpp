@@ -10,7 +10,9 @@
 #include "iresearch/planner/expression/bound_lambda_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 
-#include <algorithm>
+#include <absl/algorithm/container.h>
+
+#include <span>
 
 namespace duckdb {
 
@@ -28,15 +30,15 @@ bool IsConstantExtract(optional_ptr<Expression> parent) {
 } // namespace
 
 ListTransformUnrollingRule::ListTransformUnrollingRule(ExpressionRewriter &rewriter) : Rule(rewriter) {
-	auto func = make_uniq<FunctionExpressionMatcher>();
+	auto func = std::make_unique<FunctionExpressionMatcher>();
 	static const case_insensitive_set_view_t functions {"list_transform", "array_transform", "list_apply",
 	                                                    "array_apply", "apply"};
-	func->function = make_uniq<ManyFunctionMatcher>(&functions);
+	func->function = std::make_unique<ManyFunctionMatcher>(&functions);
 	func->policy = SetMatcher::Policy::SOME;
 	root = std::move(func);
 }
 
-unique_ptr<Expression> ListTransformUnrollingRule::Apply(LogicalOperator &op, vector<reference<Expression>> &bindings,
+std::unique_ptr<Expression> ListTransformUnrollingRule::Apply(LogicalOperator &op, std::vector<std::reference_wrapper<Expression>> &bindings,
                                                          bool &changes_made, bool is_root) {
 	auto &transform = bindings[0].get().Cast<BoundFunctionExpression>();
 	auto &children = transform.GetChildrenMutable();
@@ -49,24 +51,24 @@ unique_ptr<Expression> ListTransformUnrollingRule::Apply(LogicalOperator &op, ve
 	    (elements.size() != 1 && !IsConstantExtract(rewriter.CurrentParent()))) {
 		return nullptr;
 	}
-	const auto can_throw = [](const unique_ptr<Expression> &argument) {
+	const auto can_throw = [](const std::unique_ptr<Expression> &argument) {
 		return argument->CanThrow();
 	};
 	if (ExpressionIterator::CapturesErrors(*children[1]->Cast<BoundLambdaExpression>().LambdaExpr()) &&
-	    (std::any_of(elements.begin(), elements.end(), can_throw) ||
-	     std::any_of(children.begin() + 2, children.end(), can_throw))) {
+	    (absl::c_any_of(elements, can_throw) ||
+	     absl::c_any_of(std::span {children}.subspan(2), can_throw))) {
 		return nullptr;
 	}
 	auto &bind_data = transform.BindInfo()->Cast<ListLambdaBindData>();
-	vector<unique_ptr<Expression>> results;
+	std::vector<std::unique_ptr<Expression>> results;
 	results.reserve(elements.size());
 	for (idx_t i = 0; i < elements.size(); i++) {
-		vector<unique_ptr<Expression>> arguments;
+		std::vector<std::unique_ptr<Expression>> arguments;
 		arguments.push_back(children[1]->Copy());
 		arguments.push_back(std::move(elements[i]));
 		if (bind_data.has_index) {
 			arguments.push_back(
-			    make_uniq<BoundConstantExpression>(Value::BIGINT(NumericCast<int64_t>(i + bind_data.index_offset))));
+			    std::make_unique<BoundConstantExpression>(Value::BIGINT(NumericCast<int64_t>(i + bind_data.index_offset))));
 		}
 		auto invoke = BindBuiltinScalarFunction(GetContext(), InvokeFun::Name, std::move(arguments));
 		for (idx_t extra = 2; extra < children.size(); extra++) {

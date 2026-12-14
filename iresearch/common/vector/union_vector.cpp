@@ -92,7 +92,7 @@ UnionInvalidReason UnionVector::CheckUnionValidity(Vector &vector, idx_t count, 
 	auto vector_validity = vector.Validity();
 
 	auto &entries = StructVector::GetEntries(vector);
-	duckdb::vector<VectorValidityIterator> child_validity;
+	std::vector<VectorValidityIterator> child_validity;
 	for (idx_t entry_idx = 1; entry_idx < entries.size(); entry_idx++) {
 		auto &child = entries[entry_idx];
 		child_validity.push_back(child.Validity());

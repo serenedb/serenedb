@@ -18,7 +18,7 @@ public:
 	optional_idx reuse_domain;
 	//! Common proxy and TLS-override settings, also enforced by the core pool.
 	HTTPTransportConfig transport_config;
-	string ca_cert_file;
+	std::string ca_cert_file;
 	//! Effective server certificate verification setting.
 	bool verify_ssl = true;
 };

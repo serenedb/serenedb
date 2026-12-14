@@ -4,9 +4,11 @@
 #include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/planner/operator_extension.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
-void LogicalExtensionOperator::ResolveColumnBindings(ColumnBindingResolver &res, vector<ColumnBinding> &bindings) {
+void LogicalExtensionOperator::ResolveColumnBindings(ColumnBindingResolver &res, std::vector<ColumnBinding> &bindings) {
 	// general case
 	// first visit the children of this operator
 	for (auto &child : children) {
@@ -25,18 +27,18 @@ void LogicalExtensionOperator::Serialize(Serializer &serializer) const {
 	serializer.WriteProperty(200, "extension_name", GetExtensionName());
 }
 
-unique_ptr<LogicalOperator> LogicalExtensionOperator::Deserialize(Deserializer &deserializer) {
+std::unique_ptr<LogicalOperator> LogicalExtensionOperator::Deserialize(Deserializer &deserializer) {
 	auto &context = deserializer.Get<ClientContext &>();
-	auto extension_name = deserializer.ReadProperty<string>(200, "extension_name");
+	auto extension_name = deserializer.ReadProperty<std::string>(200, "extension_name");
 	for (auto &extension : OperatorExtension::Iterate(context)) {
 		if (extension->GetName() == extension_name) {
 			return extension->Deserialize(deserializer);
 		}
 	}
-	throw SerializationException("No deserialization method exists for extension: " + extension_name);
+	throw SerializationException(absl::StrCat("No deserialization method exists for extension: ", extension_name));
 }
 
-string LogicalExtensionOperator::GetExtensionName() const {
+std::string LogicalExtensionOperator::GetExtensionName() const {
 	throw SerializationException("LogicalExtensionOperator::GetExtensionName not implemented which is required for "
 	                             "serializing extension operators");
 }

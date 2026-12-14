@@ -15,13 +15,13 @@ class FullSortGroup {
 public:
 	FullSortGroup(ClientContext &client, const Sort &sort);
 
-	atomic<idx_t> count;
+	std::atomic<idx_t> count;
 
 	//	Sink
-	unique_ptr<GlobalSinkState> sort_global;
+	std::unique_ptr<GlobalSinkState> sort_global;
 
 	//	Source
-	unique_ptr<GlobalSourceState> sort_source;
+	std::unique_ptr<GlobalSourceState> sort_source;
 };
 
 FullSortGroup::FullSortGroup(ClientContext &client, const Sort &sort) : count(0) {
@@ -33,7 +33,7 @@ FullSortGroup::FullSortGroup(ClientContext &client, const Sort &sort) : count(0)
 //===--------------------------------------------------------------------===//
 class FullSortGlobalSinkState : public GlobalSinkState {
 public:
-	using HashGroupPtr = unique_ptr<FullSortGroup>;
+	using HashGroupPtr = std::unique_ptr<FullSortGroup>;
 
 	FullSortGlobalSinkState(ClientContext &client, const FullSort &full_sort);
 
@@ -43,13 +43,13 @@ public:
 	//! System and query state
 	ClientContext &client;
 	const FullSort &full_sort;
-	mutable mutex lock;
+	mutable absl::Mutex lock;
 
 	// OVER(...) (sorting)
 	HashGroupPtr hash_group;
 
 	// Threading
-	atomic<idx_t> count;
+	std::atomic<idx_t> count;
 	//! Keeps the sink progress monotonic
 	MonotonicProgress sink_progress;
 };
@@ -57,11 +57,11 @@ public:
 FullSortGlobalSinkState::FullSortGlobalSinkState(ClientContext &client, const FullSort &full_sort)
     : client(client), full_sort(full_sort), count(0) {
 	//	Sort early into a dedicated hash group if we only sort.
-	hash_group = make_uniq<FullSortGroup>(client, *full_sort.sort);
+	hash_group = std::make_unique<FullSortGroup>(client, *full_sort.sort);
 }
 
 ProgressData FullSortGlobalSinkState::GetSinkProgress(ClientContext &client, const ProgressData source) {
-	lock_guard<mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	const auto sorted_count = hash_group ? full_sort.sort->GetSortedCount(*hash_group->sort_global) : 0;
 	return Sort::GetSinkProgress(source, sorted_count, count, sink_progress);
 }
@@ -96,7 +96,7 @@ ProgressData FullSort::GetSinkProgress(ClientContext &client, GlobalSinkState &g
 // Formerly PartitionLocalSinkState
 class FullSortLocalSinkState : public LocalSinkState {
 public:
-	using LocalSortStatePtr = unique_ptr<LocalSinkState>;
+	using LocalSortStatePtr = std::unique_ptr<LocalSinkState>;
 
 	FullSortLocalSinkState(ExecutionContext &context, const FullSort &full_sort);
 
@@ -118,13 +118,13 @@ public:
 	LocalSortStatePtr sort_local;
 
 	// OVER() (no sorting)
-	unique_ptr<ColumnDataCollection> unsorted;
+	std::unique_ptr<ColumnDataCollection> unsorted;
 	ColumnDataAppendState unsorted_append;
 };
 
 FullSortLocalSinkState::FullSortLocalSinkState(ExecutionContext &context, const FullSort &full_sort)
     : full_sort(full_sort), sort_exec(context.client) {
-	vector<LogicalType> sort_types;
+	std::vector<LogicalType> sort_types;
 	for (const auto &expr : full_sort.sort_exprs) {
 		sort_types.emplace_back(expr->GetReturnType());
 		sort_exec.AddExpression(*expr);
@@ -228,7 +228,7 @@ FullSortGlobalSourceState::FullSortGlobalSourceState(ClientContext &client, Full
 //===--------------------------------------------------------------------===//
 // FullSort
 //===--------------------------------------------------------------------===//
-FullSort::FullSort(ClientContext &client, const vector<BoundOrderByNode> &order_bys, const Types &input_types,
+FullSort::FullSort(ClientContext &client, const std::vector<BoundOrderByNode> &order_bys, const Types &input_types,
                    bool require_payload)
     : SortStrategy(input_types) {
 	//	We have to compute ordering expressions ourselves and materialise them.
@@ -249,7 +249,7 @@ FullSort::FullSort(ClientContext &client, const vector<BoundOrderByNode> &order_
 		auto saved = std::move(order.expression);
 		const auto type = saved->GetReturnType();
 		const auto idx = payload_types.size();
-		order.expression = make_uniq<BoundReferenceExpression>(type, idx);
+		order.expression = std::make_unique<BoundReferenceExpression>(type, idx);
 		sort_ids.emplace_back(idx);
 		payload_types.emplace_back(type);
 		sort_exprs.emplace_back(std::move(saved));
@@ -258,26 +258,26 @@ FullSort::FullSort(ClientContext &client, const vector<BoundOrderByNode> &order_
 	// If a payload column is required, check whether there is one already
 	if (require_payload) {
 		//	Watch out for duplicate sort keys!
-		unordered_set<column_t> sort_set(sort_ids.begin(), sort_ids.end());
+		irs::containers::NodeHashSet<column_t> sort_set(sort_ids.begin(), sort_ids.end());
 		force_payload = (sort_set.size() >= payload_types.size());
 		if (force_payload) {
 			payload_types.emplace_back(LogicalType::BOOLEAN);
 		}
 	}
-	vector<idx_t> projection_map;
-	sort = make_uniq<Sort>(client, orders, payload_types, projection_map);
+	std::vector<idx_t> projection_map;
+	sort = std::make_unique<Sort>(client, orders, payload_types, projection_map);
 }
 
-unique_ptr<GlobalSinkState> FullSort::GetGlobalSinkState(ClientContext &client) const {
-	return make_uniq<FullSortGlobalSinkState>(client, *this);
+std::unique_ptr<GlobalSinkState> FullSort::GetGlobalSinkState(ClientContext &client) const {
+	return std::make_unique<FullSortGlobalSinkState>(client, *this);
 }
 
-unique_ptr<LocalSinkState> FullSort::GetLocalSinkState(ExecutionContext &context) const {
-	return make_uniq<FullSortLocalSinkState>(context, *this);
+std::unique_ptr<LocalSinkState> FullSort::GetLocalSinkState(ExecutionContext &context) const {
+	return std::make_unique<FullSortLocalSinkState>(context, *this);
 }
 
-unique_ptr<GlobalSourceState> FullSort::GetGlobalSourceState(ClientContext &client, GlobalSinkState &sink) const {
-	return make_uniq<FullSortGlobalSourceState>(client, sink.Cast<FullSortGlobalSinkState>());
+std::unique_ptr<GlobalSourceState> FullSort::GetGlobalSourceState(ClientContext &client, GlobalSinkState &sink) const {
+	return std::make_unique<FullSortGlobalSourceState>(client, sink.Cast<FullSortGlobalSinkState>());
 }
 
 const FullSort::ChunkRows &FullSort::GetHashGroups(GlobalSourceState &gstate) const {
@@ -347,7 +347,7 @@ FullSort::SortedRunPtr FullSort::GetSortedRun(ClientContext &client, idx_t hash_
 	auto result = sort->GetSortedRun(sort_global);
 	if (!result) {
 		D_ASSERT(hash_group.count == 0);
-		result = make_uniq<SortedRun>(client, *sort, false);
+		result = std::make_unique<SortedRun>(client, *sort, false);
 	}
 
 	hash_group.sort_source.reset();

@@ -17,7 +17,7 @@
 #include "iresearch/common/types/row/tuple_data_iterator.hpp"
 #include "iresearch/common/types/row/tuple_data_layout.hpp"
 #include "iresearch/common/types/vector.hpp"
-#include "iresearch/common/unique_ptr.hpp"
+#include <memory>
 #include "iresearch/execution/aggregate_hashtable.hpp"
 #include "iresearch/execution/ht_entry.hpp"
 #include "iresearch/planner/filter/table_filter_functions.hpp"
@@ -82,8 +82,8 @@ public:
 		ResidualPredicateProbeState() : selected_sel(STANDARD_VECTOR_SIZE), remaining_sel(STANDARD_VECTOR_SIZE) {
 		}
 
-		void Initialize(Allocator &allocator, const vector<LogicalType> &eval_types,
-		                const vector<bool> &initialize_columns) {
+		void Initialize(Allocator &allocator, const std::vector<LogicalType> &eval_types,
+		                const std::vector<bool> &initialize_columns) {
 			eval_chunk.Initialize(allocator, eval_types, initialize_columns, STANDARD_VECTOR_SIZE);
 		}
 	};
@@ -111,7 +111,7 @@ public:
 		SelectionVector chain_no_match_sel_vector;
 
 		// whether or not the given tuple has found a match
-		unsafe_unique_array<bool> found_match;
+		std::unique_ptr<bool[]> found_match;
 		JoinHashTable &ht;
 		bool finished;
 		bool is_null;
@@ -166,8 +166,8 @@ public:
 		                             optional_ptr<SelectionVector> no_match_sel, idx_t no_match_offset = 0);
 
 	private:
-		unique_ptr<ExpressionExecutor> residual_executor;
-		unique_ptr<ResidualPredicateProbeState> residual_state;
+		std::unique_ptr<ExpressionExecutor> residual_executor;
+		std::unique_ptr<ResidualPredicateProbeState> residual_state;
 
 	public:
 		void AdvancePointers();
@@ -194,15 +194,15 @@ public:
 		ProbeDictionaryState();
 
 		//! The current dictionary vector id (if any)
-		string dictionary_id;
+		std::string dictionary_id;
 		DataChunk unique_values;
 		TupleDataChunkState unique_key_state;
 		Vector hashes;
 		Vector new_dictionary_pointers;
 		SelectionVector unique_entries;
 		//! Per-slot head-of-chain pointer cache; nullptr marks a miss
-		unique_ptr<Vector> dictionary_pointers;
-		unsafe_unique_array<bool> found_entry;
+		std::unique_ptr<Vector> dictionary_pointers;
+		std::unique_ptr<bool[]> found_entry;
 		idx_t capacity = 0;
 		SelectionVector match_sel;
 		//! Number of dict slots already resolved; the unique-entries walk is skipped once it reaches dict_size
@@ -216,7 +216,7 @@ public:
 		Vector hashes_dense_v;
 		SelectionVector non_empty_sel;
 		//! Allocated only when the operator gates the compressed-probe paths on; null otherwise
-		unique_ptr<ProbeDictionaryState> dict_state;
+		std::unique_ptr<ProbeDictionaryState> dict_state;
 	};
 
 	struct InsertState : SharedState {
@@ -233,14 +233,14 @@ public:
 		TupleDataChunkState chunk_state;
 	};
 
-	JoinHashTable(ClientContext &context, const PhysicalOperator &op, const vector<JoinCondition> &conditions,
-	              vector<LogicalType> build_types, JoinType type, idx_t initial_radix_bits,
-	              const vector<idx_t> &output_columns, unique_ptr<ResidualPredicateInfo> residual_p,
-	              optional_ptr<Expression> predicate_ptr = nullptr, const vector<idx_t> &output_in_probe = {});
+	JoinHashTable(ClientContext &context, const PhysicalOperator &op, const std::vector<JoinCondition> &conditions,
+	              std::vector<LogicalType> build_types, JoinType type, idx_t initial_radix_bits,
+	              const std::vector<idx_t> &output_columns, std::unique_ptr<ResidualPredicateInfo> residual_p,
+	              optional_ptr<Expression> predicate_ptr = nullptr, const std::vector<idx_t> &output_in_probe = {});
 	~JoinHashTable();
 
 	//! Initialize layout-dependent state from a layout shared across all per-thread JHTs (deferred ctor body)
-	void FinishInitWithLayout(shared_ptr<TupleDataLayout> published_layout, vector<uint8_t> dict_index_width_p = {});
+	void FinishInitWithLayout(std::shared_ptr<TupleDataLayout> published_layout, std::vector<uint8_t> dict_index_width_p = {});
 	//! True iff FinishInitWithLayout has populated layout-dependent state
 	bool IsLayoutFinalized() const {
 		return layout_ptr.get() != nullptr;
@@ -340,39 +340,39 @@ public:
 	//! BufferManager
 	BufferManager &buffer_manager;
 	//! The join conditions
-	const vector<JoinCondition> &conditions;
+	const std::vector<JoinCondition> &conditions;
 	//! The types of the keys used in equality comparison
-	vector<LogicalType> equality_types;
+	std::vector<LogicalType> equality_types;
 	//! The types of the keys
-	vector<LogicalType> condition_types;
+	std::vector<LogicalType> condition_types;
 	//! The types of all conditions
-	vector<LogicalType> build_types;
+	std::vector<LogicalType> build_types;
 	//! Positions of the columns that need to output
-	const vector<idx_t> &output_columns;
+	const std::vector<idx_t> &output_columns;
 	//! The comparison predicates that only contain equality predicates
-	vector<ExpressionType> equality_predicates;
+	std::vector<ExpressionType> equality_predicates;
 	//! The comparison predicates that contain non-equality predicates
-	vector<ExpressionType> non_equality_predicates;
+	std::vector<ExpressionType> non_equality_predicates;
 
 	//! The column indices of the equality predicates to be used to compare the rows
-	vector<column_t> equality_predicate_columns;
+	std::vector<column_t> equality_predicate_columns;
 	//! The column indices of the non-equality predicates to be used to compare the rows
-	vector<column_t> non_equality_predicate_columns;
+	std::vector<column_t> non_equality_predicate_columns;
 	//! Data column layout
-	shared_ptr<TupleDataLayout> layout_ptr;
+	std::shared_ptr<TupleDataLayout> layout_ptr;
 	//! Matches the equal condition rows during the build phase of the hash join to prevent
 	//! duplicates in a list because of hash-collisions
 	RowMatcher row_matcher_build;
 	//! Efficiently matches the non-equi rows during the probing phase, only there if non_equality_predicates is not
 	//! empty
-	unique_ptr<RowMatcher> row_matcher_probe;
+	std::unique_ptr<RowMatcher> row_matcher_probe;
 	//! Matches the same rows as the row_matcher, but also returns a vector for no matches
-	unique_ptr<RowMatcher> row_matcher_probe_no_match_sel;
+	std::unique_ptr<RowMatcher> row_matcher_probe_no_match_sel;
 	//! Is true if there are predicates that are not equality predicates and we need to use the matchers during probing
 	bool needs_chain_matcher;
 
 	//! If there is more than one element in the chain, we need to scan the next elements of the chain
-	atomic<bool> chains_longer_than_one {false};
+	std::atomic<bool> chains_longer_than_one {false};
 
 	//! The capacity of the HT. Is the same as hash_map.GetSize() / sizeof(ht_entry_t)
 	idx_t capacity = DConstants::INVALID_INDEX;
@@ -392,48 +392,46 @@ public:
 	bool has_null;
 	//! Bitmask for getting relevant bits from the hashes to determine the position
 	uint64_t bitmask = DConstants::INVALID_INDEX;
-	//! Whether or not we error on multiple rows found per match in a SINGLE join
-	bool single_join_error_on_multiple_rows = true;
 	//! Whether or not to perform deduplication based on join_keys when building ht
 	bool insert_duplicate_keys = true;
 	//! Number of probe matches
-	atomic<idx_t> total_probe_matches {0};
+	std::atomic<idx_t> total_probe_matches {0};
 	//! Residual predicate to evaluate during probing
 	optional_ptr<Expression> residual_predicate;
 	//! Residual predicate mapping info
-	unique_ptr<ResidualPredicateInfo> residual_info;
+	std::unique_ptr<ResidualPredicateInfo> residual_info;
 	//! Mapping from lhs_output_columns positions to lhs_probe_data positions
-	vector<idx_t> lhs_output_in_probe;
+	std::vector<idx_t> lhs_output_in_probe;
 
 	//! True once BuildDictionaryArrays has embedded dictionary indices into NEXT_PTR
 	bool use_dict_emission = false;
 	//! Pre-materialized columnar data, one entry per RHS output column
-	vector<buffer_ptr<DictionaryEntry>> dict_arrays;
+	std::vector<buffer_ptr<DictionaryEntry>> dict_arrays;
 	//! Per build payload column: pinned upstream dict entry. Non-null means the row store carries a narrow dict
 	//! index for this column instead of the native value.
-	vector<buffer_ptr<DictionaryEntry>> dict_registry;
+	std::vector<buffer_ptr<DictionaryEntry>> dict_registry;
 	//! Per build payload column: byte width of the narrowed dict-index slot (0 = native, else 1/2/4). Parallel to
 	//! build_types; set by FinishInitWithLayout.
-	vector<uint8_t> dict_index_width;
+	std::vector<uint8_t> dict_index_width;
 	//! Saved NEXT_PTR values, indexed by dict index; only allocated when chains_longer_than_one
 	AllocatedData aux_next_ptrs;
 	//! Typed pointer into aux_next_ptrs; set by BuildDictionaryArrays alongside the allocation
 	data_ptr_t *aux_next_ptrs_data = nullptr;
 
 	//! Total bytes the dict_arrays allocation would cost for the given RHS output types
-	idx_t ComputeBuildPayloadBytes(const vector<LogicalType> &rhs_output_types) const;
+	idx_t ComputeBuildPayloadBytes(const std::vector<LogicalType> &rhs_output_types) const;
 	//! Returns true iff small-build-side dictionary emission should activate
 	bool CanUseDictionaryEmission(const PhysicalHashJoin &op, bool external, idx_t probe_cardinality) const;
 
 	struct {
-		mutex mj_lock;
+		absl::Mutex mj_lock;
 		//! The types of the duplicate eliminated columns, only used in correlated MARK JOIN for flattening
 		//! ANY()/ALL() expressions
-		vector<LogicalType> correlated_types;
+		std::vector<LogicalType> correlated_types;
 		//! The aggregate expression nodes used by the HT
-		vector<unique_ptr<Expression>> correlated_aggregates;
+		std::vector<std::unique_ptr<Expression>> correlated_aggregates;
 		//! The HT that holds the group counts for every correlated column
-		unique_ptr<GroupedAggregateHashTable> correlated_counts;
+		std::unique_ptr<GroupedAggregateHashTable> correlated_counts;
 		//! Group chunk used for aggregating into correlated_counts
 		DataChunk group_chunk;
 		//! Payload chunk used for aggregating into correlated_counts
@@ -443,7 +441,7 @@ public:
 		//! Whether an RHS condition can produce UNKNOWN during equality comparison
 		bool uncorrelated_has_null = false;
 		//! All RHS condition rows, used only for uncorrelated row equality NULL refinement
-		unique_ptr<ColumnDataCollection> uncorrelated_condition_rows;
+		std::unique_ptr<ColumnDataCollection> uncorrelated_condition_rows;
 	} mark_join_info;
 
 private:
@@ -470,38 +468,38 @@ private:
 	//! Insert the given set of locations into the HT with the given set of hashes_v
 	void InsertHashes(Vector &hashes_v, TupleDataChunkState &chunk_state, InsertState &insert_state, bool parallel);
 	//! Prepares keys by filtering NULLs
-	idx_t PrepareKeys(DataChunk &keys, vector<TupleDataVectorFormat> &vector_data,
+	idx_t PrepareKeys(DataChunk &keys, std::vector<TupleDataVectorFormat> &vector_data,
 	                  optional_ptr<const SelectionVector> &current_sel, SelectionVector &sel, bool build_side);
 
 	unsafe_optional_ptr<ht_entry_t> GetEntries() {
 		D_ASSERT(hash_map.get());
 		return reinterpret_cast<ht_entry_t *>(hash_map.get());
 	}
-	unsafe_optional_ptr<atomic<ht_entry_t>> GetAtomicEntries() {
+	unsafe_optional_ptr<std::atomic<ht_entry_t>> GetAtomicEntries() {
 		D_ASSERT(hash_map.get());
-		return reinterpret_cast<atomic<ht_entry_t> *>(hash_map.get());
+		return reinterpret_cast<std::atomic<ht_entry_t> *>(hash_map.get());
 	}
 
 	//! Lock for combining data_collection when merging HTs
-	mutex data_lock;
+	absl::Mutex data_lock;
 	//! Partitioned data collection that the data is sunk into when building
-	unique_ptr<PartitionedTupleData> sink_collection;
+	std::unique_ptr<PartitionedTupleData> sink_collection;
 	//! The DataCollection holding the main data of the hash table
-	unique_ptr<TupleDataCollection> data_collection;
+	std::unique_ptr<TupleDataCollection> data_collection;
 
 	//! The hash map of the HT, created after finalization
 	AllocatedData hash_map;
 	//! Whether or not NULL values are considered equal in each of the comparisons
-	vector<bool> null_values_are_equal;
+	std::vector<bool> null_values_are_equal;
 	//! An empty tuple that's a "dead end", can be used to stop chains early
-	unsafe_unique_array<data_t> dead_end;
+	std::unique_ptr<data_t[]> dead_end;
 
 	//! Whether or not to use a bloom filter will be determined by the operator
 	BloomFilter bloom_filter;
 	bool should_build_bloom_filter = false;
 	idx_t bloom_filter_init_count = 0;
 
-	unique_ptr<PrefixRangeFilter> prefix_range_filter;
+	std::unique_ptr<PrefixRangeFilter> prefix_range_filter;
 	bool should_build_prefix_range_filter = false;
 
 	//! Copying not allowed
@@ -523,7 +521,7 @@ public:
 	//! dealt with in just 1 more round of probing, otherwise it is radix partitioned in the same way as the HashTable
 	struct ProbeSpill {
 	public:
-		ProbeSpill(JoinHashTable &ht, ClientContext &context, const vector<LogicalType> &probe_types);
+		ProbeSpill(JoinHashTable &ht, ClientContext &context, const std::vector<LogicalType> &probe_types);
 
 	public:
 		//! Create a state for a new thread
@@ -537,25 +535,25 @@ public:
 		//! Prepare the next probe round
 		void PrepareNextProbe();
 		//! Scans and consumes the ColumnDataCollection
-		unique_ptr<ColumnDataConsumer> consumer;
+		std::unique_ptr<ColumnDataConsumer> consumer;
 
 	private:
 		JoinHashTable &ht;
-		mutex lock;
+		absl::Mutex lock;
 		ClientContext &context;
 
 		//! The types of the probe DataChunks
-		const vector<LogicalType> &probe_types;
+		const std::vector<LogicalType> &probe_types;
 		//! The column ids
-		vector<column_t> column_ids;
+		std::vector<column_t> column_ids;
 
 		//! The partitioned probe data and append states
-		unique_ptr<PartitionedColumnData> global_partitions;
-		vector<unique_ptr<PartitionedColumnData>> local_partitions;
-		vector<unique_ptr<PartitionedColumnDataAppendState>> local_partition_append_states;
+		std::unique_ptr<PartitionedColumnData> global_partitions;
+		std::vector<std::unique_ptr<PartitionedColumnData>> local_partitions;
+		std::vector<std::unique_ptr<PartitionedColumnDataAppendState>> local_partition_append_states;
 
 		//! The active probe data
-		unique_ptr<ColumnDataCollection> global_spill_collection;
+		std::unique_ptr<ColumnDataCollection> global_spill_collection;
 	};
 
 	idx_t GetRadixBits() const {
@@ -590,7 +588,7 @@ public:
 		return bloom_filter;
 	}
 
-	void SetPrefixRangeFilter(unique_ptr<PrefixRangeFilter> filter) {
+	void SetPrefixRangeFilter(std::unique_ptr<PrefixRangeFilter> filter) {
 		prefix_range_filter = std::move(filter);
 	}
 
@@ -607,16 +605,16 @@ public:
 	}
 
 	void BuildPrefixRangeFilter();
-	unique_ptr<PrefixRangeFilter::BuildState> InitializePrefixRangeBuildState();
+	std::unique_ptr<PrefixRangeFilter::BuildState> InitializePrefixRangeBuildState();
 	idx_t GetPrefixRangeBuildStateSize() const;
 	void InsertPrefixRangeChunk(TupleDataChunkState &chunk_state, idx_t count, PrefixRangeFilter::BuildState &state,
 	                            bool parallel = false);
 	void MergePrefixRangeBuildState(PrefixRangeFilter::BuildState &state);
 
 	//! Get total size of HT if all partitions would be built
-	idx_t GetTotalSize(const vector<reference<JoinHashTable>> &local_hts, idx_t &max_partition_size,
+	idx_t GetTotalSize(const std::vector<std::reference_wrapper<JoinHashTable>> &local_hts, idx_t &max_partition_size,
 	                   idx_t &max_partition_count) const;
-	idx_t GetTotalSize(const vector<idx_t> &partition_sizes, const vector<idx_t> &partition_counts,
+	idx_t GetTotalSize(const std::vector<idx_t> &partition_sizes, const std::vector<idx_t> &partition_counts,
 	                   idx_t &max_partition_size, idx_t &max_partition_count) const;
 	//! Get the remaining size of the unbuilt partitions
 	idx_t GetRemainingSize() const;
@@ -662,8 +660,8 @@ private:
 	ValidityMask current_partitions;
 	//! Bits set to 1 for completed partitions
 	ValidityMask completed_partitions;
-	atomic<idx_t> current_partition_count {0};
-	atomic<idx_t> finished_partition_count {0};
+	std::atomic<idx_t> current_partition_count {0};
+	std::atomic<idx_t> finished_partition_count {0};
 };
 
 } // namespace duckdb

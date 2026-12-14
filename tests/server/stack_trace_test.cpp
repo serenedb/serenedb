@@ -63,8 +63,36 @@ extern "C" void SdbBadCfiSpin(const std::atomic<bool>* stop);
 extern "C" void SdbHeldCfiSpin(const std::atomic<uint64_t>* hold,
                                const std::atomic<bool>* stop);
 extern "C" void SdbReadAtRowStart(int fd, char* byte);
+extern "C" void SdbPltEntry();
+extern "C" void SdbPltReturn();
+extern "C" void* SdbPltSlot;
 
 #if defined(__x86_64__)
+asm(R"(
+  .pushsection .data
+  .p2align 3
+SdbPltSlot:
+  .quad SdbPltEntry
+  .popsection
+  .pushsection .text
+  .p2align 4
+  .type SdbPltEntry,@function
+SdbPltEntry:
+  jmp *SdbPltSlot(%rip)
+  .byte 0x68
+  .long 0
+  .byte 0xe9
+  .long 0
+  .size SdbPltEntry, .-SdbPltEntry
+  .p2align 4
+  .type SdbPltReturn,@function
+SdbPltReturn:
+  .cfi_startproc
+  ret
+  .cfi_endproc
+  .size SdbPltReturn, .-SdbPltReturn
+  .popsection
+)");
 asm(R"(
   .pushsection .text
   .p2align 4
@@ -118,6 +146,32 @@ SdbHeldCfiSpin:
   .popsection
 )");
 #elif defined(__aarch64__)
+asm(R"(
+  .pushsection .data
+  .p2align 3
+SdbPltSlot:
+  .quad SdbPltEntry
+  .popsection
+  .pushsection .text
+  .p2align 4
+  .type SdbPltEntry,%function
+SdbPltEntry:
+  hint #34
+  adrp x16, SdbPltSlot
+  ldr x17, [x16, :lo12:SdbPltSlot]
+  add x16, x16, :lo12:SdbPltSlot
+  br x17
+  .size SdbPltEntry, .-SdbPltEntry
+  .p2align 4
+  .type SdbPltReturn,%function
+SdbPltReturn:
+  .cfi_startproc
+  hint #34
+  ret
+  .cfi_endproc
+  .size SdbPltReturn, .-SdbPltReturn
+  .popsection
+)");
 asm(R"(
   .pushsection .text
   .p2align 4
@@ -495,6 +549,28 @@ TEST(StackTrace, UnwindsWithTheRuleStartingAtTheInterruptedInstruction) {
 
   close(fds[1]);
   close(fds[0]);
+}
+#endif
+
+#if (defined(__x86_64__) || defined(__aarch64__)) && \
+  !defined(ABSL_HAVE_THREAD_SANITIZER)
+[[clang::noinline, clang::disable_tail_calls]] void SpinInPltEntry() {
+  SdbPltEntry();
+}
+
+TEST(StackTrace, UnwindsOutOfAPltEntry) {
+  std::atomic_ref{SdbPltSlot}.store(reinterpret_cast<void*>(&SdbPltEntry),
+                                    std::memory_order_release);
+  Thread plt{[] { SpinInPltEntry(); }};
+  absl::Cleanup release = [] {
+    std::atomic_ref{SdbPltSlot}.store(reinterpret_cast<void*>(&SdbPltReturn),
+                                      std::memory_order_release);
+  };
+  for (int sample = 0; sample < 20; ++sample) {
+    const auto stacks = CollectAnswered(plt.Tid());
+    EXPECT_TRUE(HasFrameIn(stacks, plt.Tid(), "SpinInPltEntry"))
+      << "sample " << sample << ":" << Describe(stacks, plt.Tid());
+  }
 }
 #endif
 

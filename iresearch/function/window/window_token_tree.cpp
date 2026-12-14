@@ -56,13 +56,13 @@ idx_t WindowTokenTree::MeasurePayloadBlocks() {
 }
 
 template <typename T>
-static void BuildTokens(WindowTokenTree &token_tree, vector<T> &tokens) {
+static void BuildTokens(WindowTokenTree &token_tree, std::vector<T> &tokens) {
 	auto &collection = *token_tree.sorted;
 	if (!collection.Count()) {
 		return;
 	}
 	//	Scan the index column
-	vector<column_t> scan_ids(1, token_tree.scan_cols.size() - 1);
+	std::vector<column_t> scan_ids(1, token_tree.scan_cols.size() - 1);
 	WindowCollectionChunkScanner scanner(collection, scan_ids, 0);
 	auto &payload_chunk = scanner.chunk;
 
@@ -84,8 +84,8 @@ static void BuildTokens(WindowTokenTree &token_tree, vector<T> &tokens) {
 	}
 }
 
-unique_ptr<LocalSinkState> WindowTokenTree::GetLocalState(ExecutionContext &context) {
-	return make_uniq<WindowTokenTreeLocalState>(context, *this);
+std::unique_ptr<LocalSinkState> WindowTokenTree::GetLocalState(ExecutionContext &context) {
+	return std::make_unique<WindowTokenTreeLocalState>(context, *this);
 }
 
 void WindowTokenTree::Finished() {
@@ -95,13 +95,8 @@ void WindowTokenTree::Finished() {
 	} else {
 		BuildTokens(*this, mst32->LowestLevel());
 	}
-	/*
-	    for (const auto &d : deltas) {
-	        Printer::Print(StringUtil::Format("%lld", d));
-	    }
-	*/
 	// Deallocate memory
-	vector<uint8_t> empty;
+	std::vector<uint8_t> empty;
 	deltas.swap(empty);
 
 	WindowMergeSortTree::Finished();

@@ -82,8 +82,8 @@ void CMGeometryPointCompressSerialize(Serializer &serializer, const optional_ptr
 	serializer.WriteProperty(101, "return_type", function.GetReturnType());
 }
 
-unique_ptr<FunctionData> CMGeometryPointCompressDeserialize(Deserializer &deserializer, BoundScalarFunction &function) {
-	function.GetArguments() = deserializer.ReadProperty<vector<LogicalType>>(100, "arguments");
+std::unique_ptr<FunctionData> CMGeometryPointCompressDeserialize(Deserializer &deserializer, BoundScalarFunction &function) {
+	function.GetArguments() = deserializer.ReadProperty<std::vector<LogicalType>>(100, "arguments");
 	function.SetReturnType(deserializer.ReadProperty<LogicalType>(101, "return_type"));
 	function.SetFunctionCallback(GeometryPointCompressFunction);
 	return nullptr;
@@ -95,9 +95,9 @@ void CMGeometryPointDecompressSerialize(Serializer &serializer, const optional_p
 	serializer.WriteProperty(101, "return_type", function.GetReturnType());
 }
 
-unique_ptr<FunctionData> CMGeometryPointDecompressDeserialize(Deserializer &deserializer,
+std::unique_ptr<FunctionData> CMGeometryPointDecompressDeserialize(Deserializer &deserializer,
                                                               BoundScalarFunction &function) {
-	function.GetArguments() = deserializer.ReadProperty<vector<LogicalType>>(100, "arguments");
+	function.GetArguments() = deserializer.ReadProperty<std::vector<LogicalType>>(100, "arguments");
 	function.SetReturnType(deserializer.ReadProperty<LogicalType>(101, "return_type"));
 	function.SetFunctionCallback(GeometryPointDecompressFunction);
 	return nullptr;

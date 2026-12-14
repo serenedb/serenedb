@@ -6,7 +6,7 @@
 
 namespace duckdb {
 
-unique_ptr<LogicalOperator> SamplingPushdown::Optimize(unique_ptr<LogicalOperator> op) {
+std::unique_ptr<LogicalOperator> SamplingPushdown::Optimize(std::unique_ptr<LogicalOperator> op) {
 	if (op->type == LogicalOperatorType::LOGICAL_SAMPLE && !op->children.empty() &&
 	    op->children[0]->type == LogicalOperatorType::LOGICAL_GET && op->children[0]->children.empty()) {
 		auto &sample_op = op->Cast<LogicalSample>();
@@ -43,7 +43,7 @@ unique_ptr<LogicalOperator> SamplingPushdown::Optimize(unique_ptr<LogicalOperato
 				// Wrap with LIMIT to ensure exact row count and enable early stopping.
 				// The pushdown sampling may oversample due to the distributed chunk-based
 				// approach, so LIMIT ensures we stop as soon as the target is reached.
-				auto limit = make_uniq<LogicalLimit>(BoundLimitNode::ConstantValue(row_limit), BoundLimitNode());
+				auto limit = std::make_unique<LogicalLimit>(BoundLimitNode::ConstantValue(row_limit), BoundLimitNode());
 				limit->children.push_back(std::move(op));
 				op = std::move(limit);
 			}

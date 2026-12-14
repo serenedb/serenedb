@@ -19,23 +19,23 @@ public:
 	static constexpr const ExpressionClass TYPE = ExpressionClass::BOUND_EXPANDED;
 
 public:
-	explicit BoundExpandedExpression(vector<unique_ptr<Expression>> expanded_expressions);
+	explicit BoundExpandedExpression(std::vector<std::unique_ptr<Expression>> expanded_expressions);
 
 public:
-	const vector<unique_ptr<Expression>> &GetChildren() const {
+	const std::vector<std::unique_ptr<Expression>> &GetChildren() const {
 		return children;
 	}
-	vector<unique_ptr<Expression>> &GetChildrenMutable() {
+	std::vector<std::unique_ptr<Expression>> &GetChildrenMutable() {
 		return children;
 	}
-	string ToString() const override;
+	std::string ToString() const override;
 
 	bool Equals(const BaseExpression &other) const override;
 
-	unique_ptr<Expression> Copy() const override;
+	std::unique_ptr<Expression> Copy() const override;
 
 private:
-	vector<unique_ptr<Expression>> children;
+	std::vector<std::unique_ptr<Expression>> children;
 };
 
 } // namespace duckdb

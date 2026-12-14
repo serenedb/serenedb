@@ -37,8 +37,8 @@ struct StopwordSet final : duckdb::ObjectCacheEntry,
 
   std::string GetObjectType() final { return std::string{ObjectType()}; }
 
-  static duckdb::shared_ptr<const StopwordSet> GetOrBuild(
-    duckdb::SharedObjectCache& cache, duckdb::unique_ptr<StopwordSet> set) {
+  static std::shared_ptr<const StopwordSet> GetOrBuild(
+    duckdb::SharedObjectCache& cache, std::unique_ptr<StopwordSet> set) {
     char hex[duckdb::MD5Context::MD5_HASH_LENGTH_TEXT];
     set->Hash(hex);
     const auto key =

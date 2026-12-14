@@ -5,7 +5,7 @@
 #include "iresearch/parquet/column_reader.hpp"
 #include "iresearch/parquet/parquet_reader.hpp"
 #include "iresearch/common/helper.hpp"
-#include "iresearch/common/shared_ptr_ipp.hpp"
+#include <memory>
 #include "iresearch/parquet/parquet_column_schema.hpp"
 #include "parquet_types.h"
 #include "iresearch/parquet/resizable_buffer.hpp"
@@ -19,7 +19,7 @@ DeltaBinaryPackedDecoder::DeltaBinaryPackedDecoder(ColumnReader &reader)
 
 void DeltaBinaryPackedDecoder::InitializePage() {
 	auto &block = reader.block;
-	dbp_decoder = make_uniq<DbpDecoder>(block->ptr, block->len);
+	dbp_decoder = std::make_unique<DbpDecoder>(block->ptr, block->len);
 	block->inc(block->len);
 }
 

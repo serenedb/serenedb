@@ -20,7 +20,7 @@ int64_t IcebergSnapshot::NewSnapshotId() {
 	return random_number;
 }
 
-static string OperationTypeToString(IcebergSnapshotOperationType type) {
+static std::string OperationTypeToString(IcebergSnapshotOperationType type) {
 	switch (type) {
 	case IcebergSnapshotOperationType::APPEND:
 		return "append";

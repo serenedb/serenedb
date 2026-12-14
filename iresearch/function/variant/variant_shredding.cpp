@@ -177,7 +177,7 @@ void VariantShredding::WriteTypedObjectValues(UnifiedVariantVectorData &variant,
 	(void)validity;
 
 	//! Collect the nested data for the objects
-	const auto owned_nested_data = make_unsafe_uniq_array_uninitialized<VariantNestedData>(count);
+	const auto owned_nested_data = std::make_unique_for_overwrite<VariantNestedData[]>(count);
 	array_ptr nested_data(owned_nested_data.get(), count);
 
 	for (idx_t i = 0; i < count; i++) {
@@ -267,7 +267,7 @@ void VariantShredding::WriteTypedObjectValues(UnifiedVariantVectorData &variant,
 void VariantShredding::WriteTypedArrayValues(UnifiedVariantVectorData &variant, Vector &result,
                                              const SelectionVector &sel, const SelectionVector &value_index_sel,
                                              const SelectionVector &result_sel, idx_t count) {
-	auto nested_data = make_unsafe_uniq_array_uninitialized<VariantNestedData>(count);
+	auto nested_data = std::make_unique_for_overwrite<VariantNestedData[]>(count);
 
 	auto list_data = FlatVector::ScatterWriter<list_entry_t>(result);
 	idx_t total_offset = 0;
@@ -358,9 +358,9 @@ void VariantShreddingState::SetShredded(uint32_t row, uint32_t values_index, uin
 	count++;
 }
 
-unordered_set<string> VariantShreddingState::ObjectFields() const {
+irs::containers::NodeHashSet<std::string> VariantShreddingState::ObjectFields() const {
 	D_ASSERT(type.id() == LogicalTypeId::STRUCT);
-	unordered_set<string> res;
+	irs::containers::NodeHashSet<std::string> res;
 	auto &child_types = StructType::GetChildTypes(type);
 	for (auto &entry : child_types) {
 		res.emplace(entry.first.GetIdentifierName());

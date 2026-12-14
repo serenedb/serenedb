@@ -1,0 +1,41 @@
+control substitution on
+
+statement ok
+COPY (SELECT 42 AS i) TO '${__TEST_DIR__}/parquet_unknown_options.parquet' (FORMAT parquet);
+
+
+statement error
+COPY (SELECT 42 AS i) TO '${__TEST_DIR__}/parquet_unknown_options.parquet' (FORMAT parquet, DEBUG_USE_OPENSSL true);
+----
+db error: ERROR: Unrecognized option "debug_use_openssl" for parquet
+
+Candidate options: "file_size_bytes", "hive_file_pattern", "row_group_size_bytes", "use_tmp_file", "geoparquet_version"
+
+
+statement error
+COPY (SELECT 42 AS i) TO '${__TEST_DIR__}/parquet_unknown_options.parquet' (FORMAT parquet, CHUNK_SIZE 100);
+----
+db error: ERROR: Unrecognized option "chunk_size" for parquet
+
+Candidate options: "return_files", "row_group_size", "dictionary_size_limit", "return_stats", "row_group_size_bytes"
+
+
+statement error
+COPY (SELECT 42 AS i) TO '${__TEST_DIR__}/parquet_unknown_options.parquet' (FORMAT parquet, DICTIONARY_COMPRESSION_RATIO_THRESHOLD 1);
+----
+db error: ERROR: Unrecognized option "dictionary_compression_ratio_threshold" for parquet
+
+Candidate options: "dictionary_size_limit", "string_dictionary_page_size_limit", "write_partition_columns", "bloom_filter_false_positive_ratio", "timestamp_is_adjusted_to_utc"
+
+
+statement error
+SELECT * FROM read_parquet('${__TEST_DIR__}/parquet_unknown_options.parquet', debug_use_openssl = false);
+----
+db error: ERROR: Invalid named parameter "debug_use_openssl" for function read_parquet
+
+
+query
+SELECT * FROM read_parquet('${__TEST_DIR__}/parquet_unknown_options.parquet');
+----
+i
+42

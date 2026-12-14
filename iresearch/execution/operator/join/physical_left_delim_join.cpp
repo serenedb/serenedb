@@ -16,7 +16,7 @@ static void LeftDelimBindScanCollection(const PhysicalLeftDelimJoin &delim_join,
 }
 
 static void LeftDelimResetSinkState(const PhysicalOperator &op, ClientContext &context,
-                                    unique_ptr<GlobalSinkState> &state) {
+                                    std::unique_ptr<GlobalSinkState> &state) {
 	if (state && state->SupportsReuse()) {
 		state->Reset(context);
 		return;
@@ -25,7 +25,7 @@ static void LeftDelimResetSinkState(const PhysicalOperator &op, ClientContext &c
 }
 
 static void LeftDelimResetLocalSinkState(const PhysicalOperator &op, ExecutionContext &context, GlobalSinkState &gstate,
-                                         unique_ptr<LocalSinkState> &state) {
+                                         std::unique_ptr<LocalSinkState> &state) {
 	if (state && state->SupportsReuse()) {
 		state->Reset(context, gstate);
 		return;
@@ -34,9 +34,9 @@ static void LeftDelimResetLocalSinkState(const PhysicalOperator &op, ExecutionCo
 }
 
 PhysicalLeftDelimJoin::PhysicalLeftDelimJoin(PhysicalPlan &physical_plan, PhysicalPlanGenerator &planner,
-                                             vector<LogicalType> types, PhysicalOperator &original_join,
+                                             std::vector<LogicalType> types, PhysicalOperator &original_join,
                                              PhysicalOperator &distinct,
-                                             const vector<const_reference<PhysicalOperator>> &delim_scans,
+                                             const std::vector<std::reference_wrapper<const PhysicalOperator>> &delim_scans,
                                              idx_t estimated_cardinality, optional_idx delim_idx)
     : PhysicalDelimJoin(physical_plan, PhysicalOperatorType::LEFT_DELIM_JOIN, std::move(types), original_join, distinct,
                         delim_scans, estimated_cardinality, delim_idx) {
@@ -69,7 +69,7 @@ public:
 
 	const PhysicalLeftDelimJoin &delim_join;
 	ColumnDataCollection lhs_data;
-	mutex lhs_lock;
+	absl::Mutex lhs_lock;
 
 	bool SupportsReuse() const override {
 		return true;
@@ -89,7 +89,7 @@ public:
 		if (input.Count() == 0) {
 			return;
 		}
-		lock_guard<mutex> guard(lhs_lock);
+		absl::MutexLock guard(lhs_lock);
 		if (lhs_data.Count() == 0) {
 			lhs_data.Swap(input);
 			LeftDelimBindScanCollection(delim_join, lhs_data);
@@ -108,7 +108,7 @@ public:
 
 	const PhysicalLeftDelimJoin &delim_join;
 
-	unique_ptr<LocalSinkState> distinct_state;
+	std::unique_ptr<LocalSinkState> distinct_state;
 	ColumnDataCollection lhs_data;
 	ColumnDataAppendState append_state;
 
@@ -127,8 +127,8 @@ public:
 	}
 };
 
-unique_ptr<GlobalSinkState> PhysicalLeftDelimJoin::GetGlobalSinkState(ClientContext &context) const {
-	auto state = make_uniq<LeftDelimJoinGlobalState>(context, *this);
+std::unique_ptr<GlobalSinkState> PhysicalLeftDelimJoin::GetGlobalSinkState(ClientContext &context) const {
+	auto state = std::make_unique<LeftDelimJoinGlobalState>(context, *this);
 	distinct.sink_state = distinct.GetGlobalSinkState(context);
 	if (delim_scans.size() > 1) {
 		PhysicalHashAggregate::SetMultiScan(*distinct.sink_state);
@@ -136,8 +136,8 @@ unique_ptr<GlobalSinkState> PhysicalLeftDelimJoin::GetGlobalSinkState(ClientCont
 	return std::move(state);
 }
 
-unique_ptr<LocalSinkState> PhysicalLeftDelimJoin::GetLocalSinkState(ExecutionContext &context) const {
-	auto state = make_uniq<LeftDelimJoinLocalState>(context.client, *this);
+std::unique_ptr<LocalSinkState> PhysicalLeftDelimJoin::GetLocalSinkState(ExecutionContext &context) const {
+	auto state = std::make_unique<LeftDelimJoinLocalState>(context.client, *this);
 	state->distinct_state = distinct.GetLocalSinkState(context);
 	return std::move(state);
 }
@@ -193,7 +193,7 @@ void PhysicalLeftDelimJoin::BuildPipelines(Pipeline &current, MetaPipeline &meta
 	auto &state = meta_pipeline.GetState();
 	for (auto &delim_scan : delim_scans) {
 		state.delim_join_dependencies.insert(
-		    make_pair(delim_scan, reference<Pipeline>(*child_meta_pipeline.GetBasePipeline())));
+		    std::make_pair(delim_scan, std::reference_wrapper<Pipeline>(*child_meta_pipeline.GetBasePipeline())));
 	}
 	join.BuildPipelines(current, meta_pipeline);
 }

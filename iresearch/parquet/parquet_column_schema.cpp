@@ -13,7 +13,7 @@
 
 namespace duckdb {
 
-optional_idx ParquetColumnSchema::GetChildIndexByName(const string &name) const {
+optional_idx ParquetColumnSchema::GetChildIndexByName(const std::string &name) const {
 	for (idx_t i = 0; i < children.size(); i++) {
 		auto &child = children[i];
 		if (name == child.name) {
@@ -114,7 +114,7 @@ ParquetColumnSchema ParquetColumnSchema::FromParentSchema(ParquetColumnSchema pa
 
 ParquetColumnSchema ParquetColumnSchema::FromChildSchemas(std::string_view name, const LogicalType &type,
                                                           idx_t max_define, idx_t max_repeat, idx_t schema_index,
-                                                          idx_t column_index, vector<ParquetColumnSchema> &&children,
+                                                          idx_t column_index, std::vector<ParquetColumnSchema> &&children,
                                                           ParquetColumnSchemaType schema_type) {
 	ParquetColumnSchema res;
 	res.name = name;
@@ -153,7 +153,7 @@ ParquetColumnSchema ParquetColumnSchema::FileRowGroupNumber() {
 	return res;
 }
 
-unique_ptr<BaseStatistics> ParquetColumnSchema::Stats(const duckdb_parquet::FileMetaData &file_meta_data,
+std::unique_ptr<BaseStatistics> ParquetColumnSchema::Stats(const duckdb_parquet::FileMetaData &file_meta_data,
                                                       const ParquetOptions &parquet_options, idx_t row_group_idx_p,
                                                       const ArenaSpan<ColumnChunk> &columns) const {
 	if (schema_type == ParquetColumnSchemaType::EXPRESSION) {

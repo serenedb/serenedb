@@ -8,8 +8,8 @@ CreateCopyFunctionInfo::CreateCopyFunctionInfo(CopyFunction function_p)
 	internal = true;
 }
 
-unique_ptr<CreateInfo> CreateCopyFunctionInfo::Copy() const {
-	auto result = make_uniq<CreateCopyFunctionInfo>(function);
+std::unique_ptr<CreateInfo> CreateCopyFunctionInfo::Copy() const {
+	auto result = std::make_unique<CreateCopyFunctionInfo>(function);
 	CopyProperties(*result);
 	return std::move(result);
 }

@@ -28,7 +28,6 @@
 #include <iresearch/common/types/selection_vector.hpp>
 #include <iresearch/common/types/vector.hpp>
 #include <iresearch/common/types/vector_cache.hpp>
-#include <iresearch/common/vector.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/common/vector/unified_vector_format.hpp>
 #include <iresearch/storage/statistics/distinct_statistics.hpp>
@@ -146,7 +145,7 @@ class ColumnWriter final {
 
   void Finish() { SealRowGroup(); }
 
-  void SetDistinct(duckdb::shared_ptr<duckdb::DistinctStatistics> distinct);
+  void SetDistinct(std::shared_ptr<duckdb::DistinctStatistics> distinct);
 
   field_id Id() const noexcept { return _id; }
   const duckdb::LogicalType& Type() const noexcept { return _type; }

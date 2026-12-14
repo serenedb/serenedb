@@ -781,7 +781,7 @@ void PrintBlocks(const ColArm& arm, const ColSeg& seg) {
                  static_cast<unsigned long long>(row),
                  static_cast<unsigned long long>(block.tuple_count),
                  static_cast<unsigned long long>(block.byte_size),
-                 duckdb::CompressionTypeToString(block.codec->type).c_str(),
+                 duckdb::CompressionTypeToString(block.codec->type).data(),
                  info.c_str());
     row += block.tuple_count;
   }
@@ -997,7 +997,7 @@ void ColScan(benchmark::State& state, const ColArm* arm, bool flat) {
       batch.ResetFromCache(cache);
       seg.col->Scan(st, batch, take);
       if (flat) {
-        batch.Flatten(take);
+        batch.Flatten();
       }
       benchmark::DoNotOptimize(batch);
       pos += take;

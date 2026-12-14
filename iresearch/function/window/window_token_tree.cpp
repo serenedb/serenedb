@@ -95,11 +95,6 @@ void WindowTokenTree::Finished() {
 	} else {
 		BuildTokens(*this, mst32->LowestLevel());
 	}
-	/*
-	    for (const auto &d : deltas) {
-	        Printer::Print(StringUtil::Format("%lld", d));
-	    }
-	*/
 	// Deallocate memory
 	vector<uint8_t> empty;
 	deltas.swap(empty);

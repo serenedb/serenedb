@@ -37,6 +37,8 @@
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/planner/table_filter_state.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 AllocatedData AllocateBitmap(ClientContext &context, const idx_t word_count, uint64_t *&bitmap_begin) {
@@ -641,8 +643,8 @@ ScalarFunction PrefixRangeScalarFun::GetFunction(const LogicalType &input_type) 
 	return func;
 }
 
-string PrefixRangeScalarFun::ToString(const string &column_name, const string &key_column_name) {
-	return column_name + " IN PRF(" + key_column_name + ")";
+string PrefixRangeScalarFun::ToString(std::string_view column_name, std::string_view key_column_name) {
+	return absl::StrCat(column_name, " IN PRF(", key_column_name, ")");
 }
 
 FilterPropagateResult PrefixRangeScalarFun::FilterPrune(const FunctionStatisticsPruneInput &input) {

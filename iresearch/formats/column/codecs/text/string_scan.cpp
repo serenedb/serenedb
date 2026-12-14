@@ -195,20 +195,20 @@ duckdb::InsertionOrderPreservingMap<std::string> SegmentInfo(
   const auto h = Header::Parse(base, segment.size, segment.codec);
   const auto shape = ShapeOf(segment.codec);
   duckdb::InsertionOrderPreservingMap<std::string> info;
-  info["shape"] = std::string{SnakeCaseName(shape)};
-  info["codec"] = std::string{SnakeCaseName(LeafOf(segment.codec))};
+  info["shape"] = SnakeCaseName(shape);
+  info["codec"] = SnakeCaseName(LeafOf(segment.codec));
   info["level"] = absl::StrCat(static_cast<uint32_t>(h.level));
   if (shape == Shape::Dictionary) {
-    info["codes_transform"] = std::string{
+    info["codes_transform"] =
       TransformName(ShapeOf(h.codes),
                     ParseFrames(base + h.off_codes, h.off_symtab - h.off_codes,
-                                h.row_count, h.codes))};
+                                h.row_count, h.codes));
     info["sorted"] = h.sorted != 0 ? "true" : "false";
   }
   info["entries"] = absl::StrCat(h.entry_count);
   info["frames"] = absl::StrCat(h.frame_count);
   if (h.flags != FrameDictionary::None) {
-    info["dictionary"] = std::string{SnakeCaseName(h.flags)};
+    info["dictionary"] = SnakeCaseName(h.flags);
   }
   info["raw_bytes"] = absl::StrCat(h.raw_bytes);
   info["data_bytes"] = absl::StrCat(h.data_size);

@@ -25,7 +25,7 @@ import SqlLogicTest from "@site/src/components/SqlLogicTest";
 | Host | `localhost:7890` |
 | Database | `postgres` |
 | User | `postgres` |
-| Password | leave empty for a local server; otherwise the [role password](../security/client_authentication.md) |
+| Password | leave empty for a local server; otherwise the [role password](../operate/security/client-authentication.md) |
 | TLS/SSL Mode | disable |
 
 5. Click **Save & test**

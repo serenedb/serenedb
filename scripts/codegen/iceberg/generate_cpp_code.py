@@ -7,6 +7,7 @@ from parse_openapi_spec import (
     ObjectProperty,
 )
 import os
+import re
 import sys
 import json
 from typing import Dict, List, Tuple, Set, Optional, cast, Callable
@@ -18,6 +19,7 @@ from python_helpers import codegen_args, write_if_changed
 
 OBJECTS = 'iresearch/iceberg/rest_catalog/objects'
 API_SPEC = os.path.join('iresearch', 'iceberg', 'rest_catalog', 'api.yaml')
+USES_ERROR = re.compile(r'\berror\b\s*(?:=(?!=)|\.|;)')
 
 CPP_KEYWORDS = {
     'namespace',
@@ -119,7 +121,7 @@ inline bool IsString(const JSONValue &value) {{
 }}
 
 inline string GetString(const JSONValue &value) {{
-	return value.GetString();
+	return string(value.GetString());
 }}
 
 inline bool IsInteger(const JSONValue &value) {{
@@ -502,7 +504,7 @@ class CPPClass:
         res = []
 
         res.extend(self.additional_properties.exclude_list)
-        res.append('obj.IterateObject([&](const string &key_str, JSONValue val) {')
+        res.append('obj.IterateObject([&](std::string_view key_str, JSONValue val) {')
         res.append('if (!error.empty()) {')
         res.append('return;')
         res.append('}')
@@ -544,7 +546,7 @@ class CPPClass:
                 'if (!discriminator_val.IsValid() || !discriminator_val.IsString()) {',
                 f'''return "{self.name} discriminator '{self.discriminator_property}' is missing or is not a string";''',
                 '}',
-                'string discriminator = discriminator_val.GetString();',
+                'const auto discriminator = discriminator_val.GetString();',
             ]
             for index, item in enumerate(self.one_of):
                 prefix = 'if' if index == 0 else 'else if'
@@ -566,7 +568,7 @@ class CPPClass:
             res.extend(
                 [
                     'else {',
-                    f'''return StringUtil::Format("{self.name} has unknown discriminator value '%s'", discriminator.c_str());''',
+                    f'''return StringUtil::Format("{self.name} has unknown discriminator value '%s'", discriminator);''',
                     '}',
                 ]
             )
@@ -862,17 +864,11 @@ class CPPClass:
             ]
         )
         res.extend(self.write_copy_method_source(base))
-        res.extend(
-            [
-                '',
-                f'string {qualified_name}::TryFromJSON(JSONValue obj) {{',
-                'string error;',
-            ]
-        )
-        res.extend(self.write_all_of())
-        res.extend(self.write_one_of())
-        res.extend(self.write_any_of())
-        res.extend(self.try_from_json_body)
+        body = [*self.write_all_of(), *self.write_one_of(), *self.write_any_of(), *self.try_from_json_body]
+        res.extend(['', f'string {qualified_name}::TryFromJSON(JSONValue obj) {{'])
+        if any(USES_ERROR.search(line) for line in body):
+            res.append('string error;')
+        res.extend(body)
         res.extend(
             [
                 'return "";',
@@ -1196,7 +1192,7 @@ class CPPClass:
             additional_properties = property.additional_properties
 
             res.append(f'{prefix}if ({source}.IsObject()) {{')
-            res.append(f'{source}.IterateObject([&](const string &key_str, JSONValue val) {{')
+            res.append(f'{source}.IterateObject([&](std::string_view key_str, JSONValue val) {{')
             res.append('if (!error.empty()) {')
             res.append('return;')
             res.append('}')

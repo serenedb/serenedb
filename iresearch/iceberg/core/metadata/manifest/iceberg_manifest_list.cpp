@@ -22,11 +22,14 @@
 #include "iresearch/iceberg/catalog/rest/api/catalog_utils.hpp"
 #include "re2/re2.h"
 
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+
 #include <optional>
 
 namespace duckdb {
 
-string IcebergManifestContentTypeToString(IcebergManifestContentType type) {
+std::string_view IcebergManifestContentTypeToString(IcebergManifestContentType type) {
 	switch (type) {
 	case IcebergManifestContentType::DATA:
 		return "DATA";
@@ -60,15 +63,15 @@ unordered_map<string, string> GetManifestMetadataMap(const IcebergTableMetadata 
 	writer.SetRoot(schema_root_obj);
 	IcebergCreateTableRequest::PopulateSchema(writer, schema_root_obj, table_metadata.GetSchemaFromId(schema_id));
 	result.emplace("schema", writer.ToString(JSONWriteFlags::ALLOW_INF_AND_NAN));
-	result.emplace("schema-id", std::to_string(schema_id));
+	result.emplace("schema-id", absl::StrCat(schema_id));
 
 	auto partition_spec = table_metadata.FindPartitionSpecById(partition_spec_id);
 	if (!partition_spec) {
-		throw InvalidConfigurationException("Cannot find partition spec with id " + std::to_string(partition_spec_id));
+		throw InvalidConfigurationException(absl::StrCat("Cannot find partition spec with id ", partition_spec_id));
 	}
 	result.emplace("partition-spec", partition_spec->FieldsToJSONString());
-	result.emplace("partition-spec-id", std::to_string(partition_spec_id));
-	result.emplace("format-version", std::to_string(format_version));
+	result.emplace("partition-spec-id", absl::StrCat(partition_spec_id));
+	result.emplace("format-version", absl::StrCat(format_version));
 	result.emplace("content", content == IcebergManifestContentType::DATA ? "data" : "deletes");
 	return result;
 }
@@ -263,8 +266,8 @@ static IcebergManifestListEntry CreateManifestListEntry(sequence_number_t sequen
 	// Rewrites can use a historical spec even when the table's current spec is unpartitioned.
 	auto partition_spec_it = table_metadata.partition_specs.find(manifest_partition_spec_id);
 	if (partition_spec_it == table_metadata.partition_specs.end()) {
-		throw InvalidConfigurationException("Cannot find partition spec with id " +
-		                                    std::to_string(manifest_partition_spec_id));
+		throw InvalidConfigurationException(
+		    absl::StrCat("Cannot find partition spec with id ", manifest_partition_spec_id));
 	}
 	auto &partition_spec = partition_spec_it->second;
 	if (partition_spec.IsPartitioned()) {
@@ -287,7 +290,7 @@ IcebergManifestListEntry IcebergManifestListEntry::CreateFromEntries(FileSystem 
 	    CreateManifestListEntry(sequence_number, table_metadata, manifest_metadata, std::move(manifest_entries),
 	                            next_row_id, table_metadata.iceberg_version >= 3);
 	auto uuid = UUID::ToString(UUID::GenerateRandomUUID());
-	result.file.manifest_path = fs.JoinPath(table_metadata.GetMetadataPath(fs), uuid + "-m0.avro");
+	result.file.manifest_path = fs.JoinPath(table_metadata.GetMetadataPath(fs), absl::StrCat(uuid, "-m0.avro"));
 	return result;
 }
 
@@ -720,7 +723,7 @@ void WriteToFile(const IcebergTableMetadata &table_metadata, const IcebergManife
 	//! "null" is the COPY default (uncompressed), so only set the option for a compressing codec.
 	auto avro_codec =
 	    iceberg_avro_codec::ResolveAvroCodec(table_metadata.GetTableProperty("write.manifest.compression-codec"));
-	if (!StringUtil::CIEquals(avro_codec, "null")) {
+	if (!absl::EqualsIgnoreCase(avro_codec, "null")) {
 		copy_info.options["codec"].push_back(Value(avro_codec));
 	}
 

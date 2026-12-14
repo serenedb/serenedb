@@ -537,94 +537,66 @@ public:
 public:
 	template <class OP>
 	static scalar_function_t GetScalarUnaryFunction(const LogicalType &type) {
-		scalar_function_t function;
 		switch (type.id()) {
 		case LogicalTypeId::TINYINT:
-			function = &ScalarFunction::UnaryFunction<int8_t, int8_t, OP>;
-			break;
+			return &ScalarFunction::UnaryFunction<int8_t, int8_t, OP>;
 		case LogicalTypeId::SMALLINT:
-			function = &ScalarFunction::UnaryFunction<int16_t, int16_t, OP>;
-			break;
+			return &ScalarFunction::UnaryFunction<int16_t, int16_t, OP>;
 		case LogicalTypeId::INTEGER:
-			function = &ScalarFunction::UnaryFunction<int32_t, int32_t, OP>;
-			break;
+			return &ScalarFunction::UnaryFunction<int32_t, int32_t, OP>;
 		case LogicalTypeId::BIGINT:
-			function = &ScalarFunction::UnaryFunction<int64_t, int64_t, OP>;
-			break;
+			return &ScalarFunction::UnaryFunction<int64_t, int64_t, OP>;
 		case LogicalTypeId::UTINYINT:
-			function = &ScalarFunction::UnaryFunction<uint8_t, uint8_t, OP>;
-			break;
+			return &ScalarFunction::UnaryFunction<uint8_t, uint8_t, OP>;
 		case LogicalTypeId::USMALLINT:
-			function = &ScalarFunction::UnaryFunction<uint16_t, uint16_t, OP>;
-			break;
+			return &ScalarFunction::UnaryFunction<uint16_t, uint16_t, OP>;
 		case LogicalTypeId::UINTEGER:
-			function = &ScalarFunction::UnaryFunction<uint32_t, uint32_t, OP>;
-			break;
+			return &ScalarFunction::UnaryFunction<uint32_t, uint32_t, OP>;
 		case LogicalTypeId::UBIGINT:
-			function = &ScalarFunction::UnaryFunction<uint64_t, uint64_t, OP>;
-			break;
+			return &ScalarFunction::UnaryFunction<uint64_t, uint64_t, OP>;
 		case LogicalTypeId::HUGEINT:
-			function = &ScalarFunction::UnaryFunction<hugeint_t, hugeint_t, OP>;
-			break;
+			return &ScalarFunction::UnaryFunction<hugeint_t, hugeint_t, OP>;
 		case LogicalTypeId::UHUGEINT:
-			function = &ScalarFunction::UnaryFunction<uhugeint_t, uhugeint_t, OP>;
-			break;
+			return &ScalarFunction::UnaryFunction<uhugeint_t, uhugeint_t, OP>;
 		case LogicalTypeId::FLOAT:
-			function = &ScalarFunction::UnaryFunction<float, float, OP>;
-			break;
+			return &ScalarFunction::UnaryFunction<float, float, OP>;
 		case LogicalTypeId::DOUBLE:
-			function = &ScalarFunction::UnaryFunction<double, double, OP>;
-			break;
+			return &ScalarFunction::UnaryFunction<double, double, OP>;
 		default:
 			throw InternalException("Unimplemented type for GetScalarUnaryFunction");
 		}
-		return function;
 	}
 
 	template <class TR, class OP>
 	static scalar_function_t GetScalarUnaryFunctionFixedReturn(const LogicalType &type) {
-		scalar_function_t function;
 		switch (type.id()) {
 		case LogicalTypeId::TINYINT:
-			function = &ScalarFunction::UnaryFunction<int8_t, TR, OP>;
-			break;
+			return &ScalarFunction::UnaryFunction<int8_t, TR, OP>;
 		case LogicalTypeId::SMALLINT:
-			function = &ScalarFunction::UnaryFunction<int16_t, TR, OP>;
-			break;
+			return &ScalarFunction::UnaryFunction<int16_t, TR, OP>;
 		case LogicalTypeId::INTEGER:
-			function = &ScalarFunction::UnaryFunction<int32_t, TR, OP>;
-			break;
+			return &ScalarFunction::UnaryFunction<int32_t, TR, OP>;
 		case LogicalTypeId::BIGINT:
-			function = &ScalarFunction::UnaryFunction<int64_t, TR, OP>;
-			break;
+			return &ScalarFunction::UnaryFunction<int64_t, TR, OP>;
 		case LogicalTypeId::UTINYINT:
-			function = &ScalarFunction::UnaryFunction<uint8_t, TR, OP>;
-			break;
+			return &ScalarFunction::UnaryFunction<uint8_t, TR, OP>;
 		case LogicalTypeId::USMALLINT:
-			function = &ScalarFunction::UnaryFunction<uint16_t, TR, OP>;
-			break;
+			return &ScalarFunction::UnaryFunction<uint16_t, TR, OP>;
 		case LogicalTypeId::UINTEGER:
-			function = &ScalarFunction::UnaryFunction<uint32_t, TR, OP>;
-			break;
+			return &ScalarFunction::UnaryFunction<uint32_t, TR, OP>;
 		case LogicalTypeId::UBIGINT:
-			function = &ScalarFunction::UnaryFunction<uint64_t, TR, OP>;
-			break;
+			return &ScalarFunction::UnaryFunction<uint64_t, TR, OP>;
 		case LogicalTypeId::HUGEINT:
-			function = &ScalarFunction::UnaryFunction<hugeint_t, TR, OP>;
-			break;
+			return &ScalarFunction::UnaryFunction<hugeint_t, TR, OP>;
 		case LogicalTypeId::UHUGEINT:
-			function = &ScalarFunction::UnaryFunction<uhugeint_t, TR, OP>;
-			break;
+			return &ScalarFunction::UnaryFunction<uhugeint_t, TR, OP>;
 		case LogicalTypeId::FLOAT:
-			function = &ScalarFunction::UnaryFunction<float, TR, OP>;
-			break;
+			return &ScalarFunction::UnaryFunction<float, TR, OP>;
 		case LogicalTypeId::DOUBLE:
-			function = &ScalarFunction::UnaryFunction<double, TR, OP>;
-			break;
+			return &ScalarFunction::UnaryFunction<double, TR, OP>;
 		default:
 			throw InternalException("Unimplemented type for GetScalarUnaryFunctionFixedReturn");
 		}
-		return function;
 	}
 };
 

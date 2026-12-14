@@ -11,6 +11,10 @@
 #include "iresearch/main/external_resources_manager.hpp"
 #include "iresearch/parser/qualified_name.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 //===--------------------------------------------------------------------===//
@@ -48,7 +52,7 @@ static unique_ptr<FunctionData> ExternalResourcesBind(ClientContext &context, Ta
                                                       vector<LogicalType> &return_types, vector<Identifier> &names) {
 	auto result = make_uniq<ExternalResourcesBindData>();
 	for (auto &np : input.named_parameters) {
-		if (StringUtil::Lower(np.first.GetIdentifierName()) == "discover" && !np.second.IsNull()) {
+		if (absl::EqualsIgnoreCase(np.first.GetIdentifierName(), "discover") && !np.second.IsNull()) {
 			result->discover = BooleanValue::Get(np.second);
 		}
 	}
@@ -88,15 +92,15 @@ static void DiscoverExternalResources(ClientContext &context, const ExternalReso
 	// callback in the type's registration-time search path.
 	Connection con(DatabaseInstance::GetDatabase(context));
 	if (!type.search_path.empty()) {
-		auto set_res = con.Query("SET search_path = " + Value(type.search_path).ToSQLString());
+		auto set_res = con.Query(absl::StrCat("SET search_path = ", Value(type.search_path).ToSQLString()));
 		if (set_res->HasError()) {
 			throw InvalidInputException("external resource discovery for type \"%s\": failed to set the type's "
 			                            "registration search path: %s",
 			                            type.name, set_res->GetError());
 		}
 	}
-	auto sql =
-	    "SELECT * FROM " + QualifiedName::Parse(type.list_function).ToString() + "(MAP {}::MAP(VARCHAR, VARCHAR))";
+	auto sql = absl::StrCat("SELECT * FROM ", QualifiedName::Parse(type.list_function).ToString(),
+	                        "(MAP {}::MAP(VARCHAR, VARCHAR))");
 	// con.Query reports query errors in-band, but with statement verification active (a global debug setting
 	// the internal connection inherits) a bind-time failure of the callback is thrown instead. Handle both so
 	// the wrapped message is identical in every mode.
@@ -115,7 +119,7 @@ static void DiscoverExternalResources(ClientContext &context, const ExternalReso
 	idx_t handle_idx = DConstants::INVALID_INDEX, reference_idx = DConstants::INVALID_INDEX,
 	      state_idx = DConstants::INVALID_INDEX;
 	for (idx_t c = 0; c < res->GetNames().size(); c++) {
-		auto col = StringUtil::Lower(res->ColumnName(c).GetIdentifierName());
+		auto col = absl::AsciiStrToLower(res->ColumnName(c).GetIdentifierName());
 		if (col == "handle") {
 			handle_idx = c;
 		} else if (col == "reference") {
@@ -248,7 +252,7 @@ static unique_ptr<FunctionData> RegisterExternalResourceBind(ClientContext &cont
 	resource.handle = input.inputs[2];
 	resource.deleter_payload = input.inputs[2];
 	for (auto &np : input.named_parameters) {
-		auto key = StringUtil::Lower(np.first.GetIdentifierName());
+		auto key = absl::AsciiStrToLower(np.first.GetIdentifierName());
 		if (np.second.IsNull()) {
 			continue;
 		}

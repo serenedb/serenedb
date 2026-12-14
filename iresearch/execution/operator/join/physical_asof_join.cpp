@@ -13,6 +13,8 @@
 #include "iresearch/parallel/event.hpp"
 #include "iresearch/parallel/meta_pipeline.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 PhysicalAsOfJoin::PhysicalAsOfJoin(PhysicalPlan &physical_plan, LogicalComparisonJoin &op, PhysicalOperator &left,
@@ -349,8 +351,7 @@ private:
 		{
 			auto writer = FlatVector::Writer<SORT_KEY *>(sort_key_pointers, result_count);
 			for (idx_t i = 0; i < result_count; ++i) {
-				const auto idx = block_state.GetIndex(chunk_idx, i);
-				writer.WriteValue(&itr[idx]);
+				writer.WriteValue(&itr[i]);
 			}
 		}
 
@@ -780,7 +781,7 @@ void AsOfGlobalSourceState::CreateTaskList(ClientContext &client) {
 		}
 		partition_blocks.emplace_back(asof_hash_group->MaximumChunks(), group_idx);
 	}
-	std::sort(partition_blocks.begin(), partition_blocks.end(), std::greater<PartitionBlock>());
+	absl::c_sort(partition_blocks, std::greater<PartitionBlock>());
 	const auto &max_block = partition_blocks.front();
 
 	//	Schedule the largest group on as many threads as possible
@@ -1473,8 +1474,7 @@ void AsOfGlobalSourceState::FinishTask(TaskPtr task) {
 
 	if (finished_hash_group->FinishTask(*task)) {
 		//	Remove it from the active groups
-		auto &v = active_groups;
-		v.erase(std::remove(v.begin(), v.end(), group_idx), v.end());
+		std::erase(active_groups, group_idx);
 	}
 }
 

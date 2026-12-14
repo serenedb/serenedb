@@ -1,5 +1,7 @@
 #include "iresearch/parser/statement/set_statement.hpp"
 
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/catalog/catalog_search_path.hpp"
 #include <magic_enum/magic_enum.hpp>
 #include "iresearch/parser/expression/constant_expression.hpp"
@@ -25,26 +27,21 @@ unique_ptr<SQLStatement> SetVariableStatement::Copy() const {
 	return unique_ptr<SetVariableStatement>(new SetVariableStatement(*this));
 }
 
-static string ScopeToString(SetScope scope) {
+static std::string_view ScopePrefix(SetScope scope) {
 	switch (scope) {
 	case SetScope::AUTOMATIC:
 		return "";
 	case SetScope::LOCAL:
-		return "LOCAL";
+		return "LOCAL ";
 	case SetScope::SESSION:
-		return "SESSION";
+		return "SESSION ";
 	case SetScope::GLOBAL:
-		return "GLOBAL";
+		return "GLOBAL ";
 	case SetScope::VARIABLE:
-		return "VARIABLE";
+		return "VARIABLE ";
 	default:
 		throw InternalException("ToString not implemented for SetScope of type: %s", magic_enum::enum_name(scope));
 	}
-}
-
-static string ScopePrefix(SetScope scope) {
-	auto result = ScopeToString(scope);
-	return result.empty() ? result : result + " ";
 }
 
 static bool IsSearchPathList(const Identifier &name, const ParsedExpression &value) {
@@ -56,14 +53,12 @@ static bool IsSearchPathList(const Identifier &name, const ParsedExpression &val
 }
 
 string SetVariableStatement::ToString() const {
-	auto result = "SET " + ScopePrefix(scope) + SQLIdentifier::ToString(name) + " TO ";
-	if (IsSearchPathList(name, *value)) {
-		result += CatalogSearchEntry::ListToString(
-		    CatalogSearchEntry::ParseList(value->Cast<ConstantExpression>().GetLiteral().text));
-	} else {
-		result += value->ToString();
-	}
-	return result + ";";
+	return absl::StrCat("SET ", ScopePrefix(scope), SQLIdentifier::ToString(name), " TO ",
+	                    IsSearchPathList(name, *value)
+	                        ? CatalogSearchEntry::ListToString(
+	                              CatalogSearchEntry::ParseList(value->Cast<ConstantExpression>().GetLiteral().text))
+	                        : value->ToString(),
+	                    ";");
 }
 
 // Reset Variable
@@ -77,7 +72,7 @@ unique_ptr<SQLStatement> ResetVariableStatement::Copy() const {
 }
 
 string ResetVariableStatement::ToString() const {
-	return "RESET " + ScopePrefix(scope) + (name.empty() ? "ALL" : SQLIdentifier::ToString(name)) + ";";
+	return absl::StrCat("RESET ", ScopePrefix(scope), name.empty() ? "ALL" : SQLIdentifier::ToString(name), ";");
 }
 
 } // namespace duckdb

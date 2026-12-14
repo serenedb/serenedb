@@ -1,4 +1,3 @@
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/common/extension_type_info.hpp"
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/common/types/geometry_crs.hpp"
@@ -15,6 +14,9 @@
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/function/scalar/generic_common.hpp"
 #include "iresearch/parser/expression/collate_expression.hpp"
+
+#include <absl/strings/ascii.h>
+#include <absl/strings/escaping.h>
 
 #include <cmath>
 
@@ -182,7 +184,7 @@ static bool HasUnsupportedVariantKeys(const VariantNode &node) {
 	if (node.GetTypeId() == VariantLogicalType::OBJECT) {
 		identifier_set_t names;
 		for (auto &child : node.GetObjectChildren()) {
-			if (child.key.GetSize() == 0 || !names.insert(Identifier(child.key.GetString())).second ||
+			if (child.key.GetSize() == 0 || !names.insert(Identifier(child.key.AsView())).second ||
 			    HasUnsupportedVariantKeys(child.value)) {
 				return true;
 			}
@@ -295,7 +297,7 @@ unique_ptr<ParsedExpression> ConstantExpression::FromValue(const Value &value) {
 		if (type.HasAlias()) {
 			result = CastTo(type, std::move(result));
 		}
-		return make_uniq<CollateExpression>(StringType::GetCollation(type), std::move(result));
+		return make_uniq<CollateExpression>(string(StringType::GetCollation(type)), std::move(result));
 	}
 	if (type.id() == LogicalTypeId::TYPE) {
 		if (value.IsNull()) {
@@ -361,13 +363,7 @@ unique_ptr<ParsedExpression> ConstantExpression::FromValue(const Value &value) {
 	case LogicalTypeId::DECIMAL:
 		return LiteralOrCast(Literal::Number(value.ToString()), value);
 	case LogicalTypeId::BLOB: {
-		auto &bytes = StringValue::Get(value);
-		string hex;
-		hex.reserve(bytes.size() * 2);
-		for (auto byte : bytes) {
-			hex += StringUtil::Format("%02X", static_cast<uint8_t>(byte));
-		}
-		return LiteralOrCast(Literal::Hex(std::move(hex)), value);
+		return LiteralOrCast(Literal::Hex(absl::AsciiStrToUpper(absl::BytesToHexString(StringValue::Get(value)))), value);
 	}
 	case LogicalTypeId::BIT:
 		return LiteralOrCast(Literal::Bit(value.ToString()), value);

@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <absl/base/thread_annotations.h>
 #include <absl/synchronization/mutex.h>
 
 #include <atomic>
@@ -135,20 +136,21 @@ class PatternCache {
   using Index = containers::NodeHashMap<duckdb::string_t, Entry, KeyHash, KeyEq,
                                         TrackedAllocator<Node>>;
 
-  void Unlink(Node& node) noexcept;
-  void PushFront(Node& node) noexcept;
-  std::shared_ptr<const RegexpAcceptor> TouchLocked(Node& node);
-  void EvictLocked();
-  void ClearLocked() noexcept;
+  void Unlink(Node& node) noexcept ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
+  void PushFront(Node& node) noexcept ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
+  std::shared_ptr<const RegexpAcceptor> TouchLocked(Node& node)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
+  void EvictLocked() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
+  void ClearLocked() noexcept ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
 
   mutable absl::Mutex _mutex;
   TrackedAllocator<> _alloc;
   LocalBudget _budget;
-  Node* _head = nullptr;
-  Node* _tail = nullptr;
-  Index _index{TrackedAllocator<Node>{_budget}};
+  Node* _head ABSL_GUARDED_BY(_mutex) = nullptr;
+  Node* _tail ABSL_GUARDED_BY(_mutex) = nullptr;
+  Index _index ABSL_GUARDED_BY(_mutex){TrackedAllocator<Node>{_budget}};
   std::atomic_size_t _capacity{kDefaultCapacity};
-  size_t _bytes{0};
+  size_t _bytes ABSL_GUARDED_BY(_mutex) = 0;
 };
 
 }  // namespace irs

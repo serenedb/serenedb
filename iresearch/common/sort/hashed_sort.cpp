@@ -51,13 +51,13 @@ public:
 	using Orders = vector<BoundOrderByNode>;
 	using Types = vector<LogicalType>;
 
-	using GroupingPartition = unique_ptr<RadixPartitionedTupleData>;
+	using GroupingPartition = unique_ptr<PartitionedTupleData>;
 	using GroupingAppend = unique_ptr<PartitionedTupleDataAppendState>;
 
 	HashedSortGlobalSinkState(ClientContext &client, const HashedSort &hashed_sort);
 
 	// OVER(PARTITION BY...) (hash grouping)
-	unique_ptr<RadixPartitionedTupleData> CreatePartition(idx_t new_bits) const;
+	unique_ptr<PartitionedTupleData> CreatePartition(idx_t new_bits) const;
 	unique_ptr<RepartitionKeyTracker> CreateRepartitionKeyTracker(PartitionKeyTracker &tracker) const;
 	void SyncPartitioning(const HashedSortGlobalSinkState &other);
 	void UpdateLocalPartition(GroupingPartition &local_partition, GroupingAppend &partition_append,
@@ -116,11 +116,11 @@ HashedSortGlobalSinkState::HashedSortGlobalSinkState(ClientContext &client, cons
 	Rehash(hashed_sort.estimated_cardinality);
 }
 
-unique_ptr<RadixPartitionedTupleData> HashedSortGlobalSinkState::CreatePartition(idx_t new_bits) const {
+unique_ptr<PartitionedTupleData> HashedSortGlobalSinkState::CreatePartition(idx_t new_bits) const {
 	auto &payload_types = hashed_sort.payload_types;
 	const auto hash_col_idx = payload_types.size();
-	return make_uniq<RadixPartitionedTupleData>(buffer_manager, grouping_types_ptr, MemoryTag::WINDOW, new_bits,
-	                                            hash_col_idx, client);
+	return make_uniq<PartitionedTupleData>(buffer_manager, grouping_types_ptr, MemoryTag::WINDOW, new_bits,
+	                                       hash_col_idx, client);
 }
 
 unique_ptr<RepartitionKeyTracker>
@@ -318,7 +318,7 @@ ProgressData HashedSort::GetSinkProgress(ClientContext &client, GlobalSinkState 
 class HashedSortLocalSinkState : public LocalSinkState {
 public:
 	using LocalSortStatePtr = unique_ptr<LocalSinkState>;
-	using GroupingPartition = unique_ptr<RadixPartitionedTupleData>;
+	using GroupingPartition = unique_ptr<PartitionedTupleData>;
 	using GroupingAppend = unique_ptr<PartitionedTupleDataAppendState>;
 
 	HashedSortLocalSinkState(ExecutionContext &context, const HashedSort &hashed_sort);
@@ -444,7 +444,7 @@ SinkResultType HashedSort::Sink(ExecutionContext &context, DataChunk &input_chun
 	gstate.UpdateLocalPartition(local_grouping, grouping_append, lstate.single_key_tracker.get());
 	local_grouping->Append(*grouping_append, payload_chunk);
 	if (lstate.single_key_tracker) {
-		lstate.single_key_tracker->Update(lstate.group_chunk, hash_vector, *grouping_append, input_chunk.size());
+		lstate.single_key_tracker->Update(lstate.group_chunk, hash_vector, input_chunk.size());
 	}
 
 	return SinkResultType::NEED_MORE_INPUT;

@@ -274,7 +274,7 @@ void PickCollatedWinners(DataChunk &args, LeastGreatestCollatedState &lstate) {
 	const auto rows = args.size();
 	memset(lstate.has_key, 0, rows * sizeof(bool));
 	memset(lstate.winners, 0, rows * sizeof(idx_t));
-	lstate.input.SetCardinality(rows);
+	lstate.input.SetCardinalityUnsafe(rows);
 	lstate.keys.Reset();
 	lstate.sort_keys.Reset();
 	for (idx_t col_idx = 0; col_idx < args.ColumnCount(); col_idx++) {

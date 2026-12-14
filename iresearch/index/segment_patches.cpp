@@ -26,10 +26,17 @@
 
 namespace irs {
 
+std::shared_ptr<const SegmentPatches> SegmentPatches::Unbound() const {
+  return std::make_shared<const SegmentPatches>(_fields);
+}
+
 SegmentPatches::Overlay::Overlay(TrackedAllocator<> alloc,
                                  std::span<const FieldPatch> fields,
                                  const Segment& segment)
   : arena{alloc.Budget()}, columns{alloc}, by_field{alloc} {
+#ifdef SDB_DEV
+  this->segment = &segment;
+#endif
   const auto& base = segment.Reader();
   if (!fields.empty()) {
     nulls = containers::Fixed<ColumnReader::Owned>{arena, fields.size()};
@@ -68,7 +75,12 @@ SegmentPatches::Overlay::Overlay(TrackedAllocator<> alloc,
 
 const SegmentPatches::Overlay& SegmentPatches::Get(
   const Segment& segment) const {
-  return _overlay.Get([&] { return Overlay{Allocator(), _fields, segment}; });
+  const auto& built =
+    _overlay.Get([&] { return Overlay{Allocator(), _fields, segment}; });
+#ifdef SDB_DEV
+  SDB_ASSERT(built.segment == &segment);
+#endif
+  return built;
 }
 
 }  // namespace irs

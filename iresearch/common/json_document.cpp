@@ -21,6 +21,8 @@
 #include "simdutf.h"
 
 #include <absl/base/internal/endian.h>
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <bit>
 #ifdef __BMI2__
 #include <immintrin.h>
@@ -261,11 +263,11 @@ bool ParseJSONInfOrNan(std::string_view token, double &result) {
 	if (negative) {
 		token.remove_prefix(1);
 	}
-	if (StringUtil::CIEquals(token, "nan")) {
+	if (absl::EqualsIgnoreCase(token, "nan")) {
 		result = std::numeric_limits<double>::quiet_NaN();
 		return true;
 	}
-	if (StringUtil::CIEquals(token, "inf") || StringUtil::CIEquals(token, "infinity")) {
+	if (absl::EqualsIgnoreCase(token, "inf") || absl::EqualsIgnoreCase(token, "infinity")) {
 		result = negative ? -std::numeric_limits<double>::infinity() : std::numeric_limits<double>::infinity();
 		return true;
 	}
@@ -484,7 +486,7 @@ struct JSONRootSizeVisitor : JSONCheckVisitor {
 template <class VALUE>
 static simdjson::error_code ReadJSONNumberOf(VALUE &value, std::string_view token, JSONReadFlags flags,
                                              JSONNumberRaw raw, JSONNumber &result) {
-	const bool special_sign = token.size() > 1 && token[0] == '-' && !StringUtil::CharacterIsDigit(token[1]);
+	const bool special_sign = token.size() > 1 && token[0] == '-' && !absl::ascii_isdigit(token[1]);
 	if (special_sign && HasFlag(flags, JSONReadFlags::ALLOW_INF_AND_NAN) && ParseJSONInfOrNan(token, result.real)) {
 		result.kind = JSONNumberKind::DOUBLE;
 		return simdjson::SUCCESS;
@@ -836,7 +838,7 @@ static simdjson::error_code DiagnoseJSONRoot(const char *data, idx_t len, JSONRe
 	const std::string_view rest(data + start, len - start);
 	const auto literal = [&](std::string_view keyword, simdjson::error_code atom_error) {
 		const bool complete = rest.size() >= keyword.size() && rest.substr(0, keyword.size()) == keyword &&
-		                      (rest.size() == keyword.size() || !StringUtil::CharacterIsAlpha(rest[keyword.size()]));
+		                      (rest.size() == keyword.size() || !absl::ascii_isalpha(rest[keyword.size()]));
 		if (complete) {
 			return code;
 		}
@@ -863,7 +865,7 @@ static simdjson::error_code DiagnoseJSONRoot(const char *data, idx_t len, JSONRe
 		}
 		break;
 	default:
-		if (StringUtil::CharacterIsDigit(rest[0])) {
+		if (absl::ascii_isdigit(rest[0])) {
 			return code;
 		}
 		break;
@@ -1052,7 +1054,7 @@ static bool RemoveTrailingCommas(JSONTreeParserState &st, const char *data, idx_
 }
 
 static bool JSONWordByte(char c) {
-	return StringUtil::CharacterIsAlpha(c);
+	return absl::ascii_isalpha(c);
 }
 
 static const char *StrictJSONCopy(JSONTreeParserState &st, JSONReadFlags flags, const char *data, idx_t len) {
@@ -1466,7 +1468,7 @@ bool JSONPathTree::Add(const vector<JSONPathStep> &steps, idx_t path) {
 			if (known == step) {
 				next = child;
 			} else if ((step.fold || known.fold) && step.IsKey() && known.IsKey() &&
-			           StringUtil::CIEquals(known.key, step.key)) {
+			           absl::EqualsIgnoreCase(known.key, step.key)) {
 				return false;
 			}
 		}
@@ -2116,7 +2118,8 @@ private:
 					if (auto error = JSONMemberName(field, capture.replace, name, prefix)) {
 						return error;
 					}
-					if (step.fold ? !StringUtil::CIEquals(step.key, name) : tree.FindKey(node, name, prefix) != child) {
+					if (step.fold ? !absl::EqualsIgnoreCase(step.key, name)
+					              : tree.FindKey(node, name, prefix) != child) {
 						continue;
 					}
 				} else {
@@ -2447,7 +2450,7 @@ private:
 			auto child = tree.FindKey(node, name, prefix);
 			if (child == DConstants::INVALID_INDEX) {
 				for (const auto folded : node.folded) {
-					if (StringUtil::CIEquals(tree.Node(folded).step.key, name)) {
+					if (absl::EqualsIgnoreCase(tree.Node(folded).step.key, name)) {
 						child = folded;
 						break;
 					}
@@ -2952,7 +2955,7 @@ bool JSONReader::Recover(JSONTreeParser &parser, const char *data, idx_t len, bo
                          JSONParseError &error) {
 	parser.state->buffers.ThrowIfFailed(code);
 	if (!first) {
-		throw InternalException("JSON that parses does not read: %s", string(data, len));
+		throw InternalException("JSON that parses does not read: %s", std::string_view(data, len));
 	}
 	return parser.Parse(data, len, error) != nullptr;
 }
@@ -3357,8 +3360,18 @@ idx_t JSONStringWriter::CheckedStringLength(std::string_view value, JSONWriteFla
 
 static char *WriteEscapedContent(char *out, std::string_view value) {
 	return WriteEscaped(out, value, JSON_QUOTED_BYTES, [](char *cursor, char byte) {
-		simdjson::internal::escape_json_char(byte, cursor);
-		return cursor;
+		if (byte == '"' || byte == '\\') {
+			cursor[0] = '\\';
+			cursor[1] = byte;
+			return cursor + 2;
+		}
+		const char *escape = simdjson::internal::escape_tables<>::control[static_cast<uint8_t>(byte)];
+		if (escape[1] == 'u') {
+			memcpy(cursor, escape, 6);
+			return cursor + 6;
+		}
+		memcpy(cursor, escape, 2);
+		return cursor + 2;
 	});
 }
 
@@ -3571,11 +3584,11 @@ bool JSONValue::IsInteger() const {
 	return node && node->IsInteger();
 }
 
-string JSONValue::GetString() const {
+std::string_view JSONValue::GetString() const {
 	if (!node || (node->type != JSONValueType::STRING && node->type != JSONValueType::RAW)) {
-		return string();
+		return {};
 	}
-	return string(node->GetString());
+	return node->GetString();
 }
 
 bool JSONValue::GetBoolean() const {
@@ -3609,13 +3622,13 @@ void JSONValue::IterateArray(const std::function<void(JSONValue)> &callback) con
 	}
 }
 
-void JSONValue::IterateObject(const std::function<void(const string &, JSONValue)> &callback) const {
+void JSONValue::IterateObject(const std::function<void(std::string_view, JSONValue)> &callback) const {
 	if (!IsObject()) {
 		return;
 	}
 	auto member = node->First();
 	for (uint32_t i = 0; i < node->size; i++) {
-		callback(string(member->GetString()), JSONValue(member + 1));
+		callback(member->GetString(), JSONValue(member + 1));
 		member = (member + 1)->Next();
 	}
 }

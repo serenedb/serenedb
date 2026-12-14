@@ -15,6 +15,8 @@
 #include "iresearch/storage/statistics/base_statistics.hpp"
 #include "iresearch/storage/statistics/string_stats.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 namespace {
@@ -189,7 +191,7 @@ static bool BindingsBelongToChild(const Expression &expression, LogicalOperator 
 	    expression, [&](const BoundColumnRefExpression &colref) {
 		    found = true;
 		    if (colref.Depth() != 0 ||
-		        std::find(child_bindings.begin(), child_bindings.end(), colref.Binding()) == child_bindings.end()) {
+		        !absl::c_linear_search(child_bindings, colref.Binding())) {
 			    valid = false;
 		    }
 	    });
@@ -480,7 +482,7 @@ static void RemapParentProjectionMap(optional_ptr<LogicalOperator> parent, idx_t
 	remapped.reserve(projection_map->size());
 	for (auto projection_index : *projection_map) {
 		auto &desired_binding = old_bindings[projection_index.GetIndex()];
-		auto entry = std::find(new_bindings.begin(), new_bindings.end(), desired_binding);
+		auto entry = absl::c_find(new_bindings, desired_binding);
 		if (entry == new_bindings.end()) {
 			projection_map->clear();
 			return;
@@ -493,7 +495,7 @@ static void RemapParentProjectionMap(optional_ptr<LogicalOperator> parent, idx_t
 static void ExposeBinding(LogicalOperator &op, idx_t child_index, const ColumnBinding &binding) {
 	auto &child = *op.children[child_index];
 	auto child_bindings = child.GetColumnBindings();
-	auto entry = std::find(child_bindings.begin(), child_bindings.end(), binding);
+	auto entry = absl::c_find(child_bindings, binding);
 	if (entry == child_bindings.end()) {
 		throw InternalException("Projection placement lost binding %s", binding.ToString());
 	}
@@ -502,7 +504,7 @@ static void ExposeBinding(LogicalOperator &op, idx_t child_index, const ColumnBi
 		return;
 	}
 	auto projection_index = ProjectionIndex(NumericCast<idx_t>(entry - child_bindings.begin()));
-	if (std::find(projection_map->begin(), projection_map->end(), projection_index) == projection_map->end()) {
+	if (!absl::c_linear_search(*projection_map, projection_index)) {
 		projection_map->push_back(projection_index);
 	}
 }
@@ -669,11 +671,11 @@ static void ApplyLiftPlacement(Optimizer &optimizer, column_binding_map_t<unique
 			continue;
 		}
 		auto current_binding = ResolveBinding(old_binding, binding_replacements);
-		auto current_entry = std::find(current_target_bindings.begin(), current_target_bindings.end(), current_binding);
+		auto current_entry = absl::c_find(current_target_bindings, current_binding);
 		if (current_entry == current_target_bindings.end()) {
 			throw InternalException("Projection placement lost target binding %s", current_binding.ToString());
 		}
-		auto compute_entry = std::find(compute_inputs.begin(), compute_inputs.end(), current_binding);
+		auto compute_entry = absl::c_find(compute_inputs, current_binding);
 		idx_t compute_idx;
 		if (compute_entry == compute_inputs.end()) {
 			compute_idx = compute_inputs.size();

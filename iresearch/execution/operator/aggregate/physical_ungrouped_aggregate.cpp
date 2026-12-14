@@ -23,6 +23,8 @@
 
 #include "iresearch/common/atomic.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 #include <functional>
 
 namespace duckdb {
@@ -172,8 +174,8 @@ void GlobalUngroupedAggregateState::MergePending() {
 			AggregateInputData aggr_input_data(func, state.bind_data[aggr_idx].get(), allocator,
 			                                   AggregateCombineType::ALLOW_DESTRUCTIVE);
 			if (!func.HasStateCombineCallback()) {
-				throw InternalException("Aggregate function " + func.GetName() +
-				                        " does not support combining of states");
+				throw InternalException(absl::StrCat("Aggregate function ", func.GetName().GetIdentifierName(),
+				                                     " does not support combining of states"));
 			}
 			func.GetStateCombineCallback()(source_state, dest_state, aggr_input_data, 1);
 			state.counts[aggr_idx] += other.counts[aggr_idx];
@@ -201,7 +203,8 @@ void GlobalUngroupedAggregateState::CombineDistinct(LocalUngroupedAggregateState
 		Vector state_vec(Value::POINTER(CastPointerToValue(other.state.aggregate_data[aggr_idx].get())), count_t(1));
 		Vector combined_vec(Value::POINTER(CastPointerToValue(state.aggregate_data[aggr_idx].get())), count_t(1));
 		if (!func.HasStateCombineCallback()) {
-			throw InternalException("Aggregate function " + func.GetName() + " does not support combining of states");
+			throw InternalException(absl::StrCat("Aggregate function ", func.GetName().GetIdentifierName(),
+			                                     " does not support combining of states"));
 		}
 		func.GetStateCombineCallback()(state_vec, combined_vec, aggr_input_data, 1);
 		state.counts[aggr_idx] += other.state.counts[aggr_idx];
@@ -789,18 +792,7 @@ SourceResultType PhysicalUngroupedAggregate::GetDataInternal(ExecutionContext &c
 
 InsertionOrderPreservingMap<string> PhysicalUngroupedAggregate::ParamsToString() const {
 	InsertionOrderPreservingMap<string> result;
-	string aggregate_info;
-	for (idx_t i = 0; i < aggregates.size(); i++) {
-		auto &aggregate = aggregates[i]->Cast<BoundAggregateExpression>();
-		if (i > 0) {
-			aggregate_info += "\n";
-		}
-		aggregate_info += aggregates[i]->GetName();
-		if (aggregate.GetFilter()) {
-			aggregate_info += " Filter: " + aggregate.GetFilter()->GetName();
-		}
-	}
-	result["Aggregates"] = aggregate_info;
+	result["Aggregates"] = absl::StrJoin(aggregates, "\n", AggregateNameFormatter());
 	SetEstimatedCardinality(result, estimated_cardinality);
 	return result;
 }

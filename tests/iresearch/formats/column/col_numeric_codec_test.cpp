@@ -20,6 +20,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
+#include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
 #include <algorithm>
@@ -330,7 +331,7 @@ class ColNumericCodecTest : public TestBase {
         const auto take = std::min<uint64_t>(rows - pos, STANDARD_VECTOR_SIZE);
         duckdb::Vector out{type, STANDARD_VECTOR_SIZE};
         col->Scan(state, out, take);
-        out.Flatten(take);
+        out.Flatten();
         for (duckdb::idx_t k = 0; k < take; ++k) {
           ExpectRow(out, k, pos + k, gen, type);
         }
@@ -364,7 +365,7 @@ class ColNumericCodecTest : public TestBase {
         duckdb::FlatVector::ValidityMutable(out).Reset(STANDARD_VECTOR_SIZE);
         irs::column_internal::GatherRows(*col, state, Rows2{&picked[i], take},
                                          out, 0, /*whole_output=*/true);
-        out.Flatten(take);
+        out.Flatten();
         for (size_t k = 0; k < take; ++k) {
           ExpectRow(out, k, picked[i + k], gen, type);
         }
@@ -568,9 +569,9 @@ TEST_F(ColNumericCodecTest, EveryNamedCodecStoresWhatItCanAndReadsBack) {
            {duckdb::LogicalType::BIGINT, duckdb::LogicalType::INTEGER,
             duckdb::LogicalType::DOUBLE}) {
         for (const auto& shape : Shapes()) {
-          SCOPED_TRACE(duckdb::CompressionTypeToString(codec) + " " +
-                       shape.name + " " + duckdb::LogicalType{type}.ToString() +
-                       " " + std::to_string(static_cast<int>(tier)));
+          SCOPED_TRACE(absl::StrCat(
+            duckdb::CompressionTypeToString(codec), " ", shape.name, " ",
+            duckdb::LogicalType{type}.ToString(), " ", static_cast<int>(tier)));
           tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
           Write(dir, type, {.tier = tier}, kRows, 4096, shape.gen, codec);
           Verify(dir, type, kRows, shape.gen);
@@ -638,8 +639,8 @@ TEST_F(ColNumericCodecTest, EveryNamedCodecStoresEveryOtherTypeAndReadsBack) {
       const bool applies =
         irs::codecs::GetCodec(codec, type.InternalType()) != nullptr;
       for (const auto& [name, gen] : shapes) {
-        SCOPED_TRACE(duckdb::CompressionTypeToString(codec) + " " +
-                     std::string{name} + " " + type.ToString());
+        SCOPED_TRACE(absl::StrCat(duckdb::CompressionTypeToString(codec), " ",
+                                  name, " ", type.ToString()));
         tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
         Write(dir, type, {.tier = irs::WriteTier::Flush}, kRows, 4096, *gen,
               codec);
@@ -676,8 +677,8 @@ TEST_F(ColNumericCodecTest, AlpGathersSelectRowsInsideTheirVectors) {
     for (const auto& type :
          {duckdb::LogicalType::DOUBLE, duckdb::LogicalType::FLOAT}) {
       for (const auto& gen : {decimals, with_exceptions}) {
-        SCOPED_TRACE(duckdb::CompressionTypeToString(codec) + " " +
-                     duckdb::LogicalType{type}.ToString());
+        SCOPED_TRACE(absl::StrCat(duckdb::CompressionTypeToString(codec), " ",
+                                  duckdb::LogicalType{type}.ToString()));
         tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
         Write(dir, type, {}, kRows, kRows, gen, codec);
         Verify(dir, type, kRows, gen);
@@ -699,7 +700,7 @@ TEST_F(ColNumericCodecTest, AlpGathersSelectRowsInsideTheirVectors) {
             irs::column_internal::GatherRows(
               *col, state, Rows2{picked.data(), picked.size()}, out, 0,
               /*whole_output=*/true);
-            out.Flatten(picked.size());
+            out.Flatten();
             for (size_t k = 0; k < picked.size(); ++k) {
               ExpectRow(out, k, picked[k], gen, type);
             }
@@ -720,8 +721,8 @@ TEST_F(ColNumericCodecTest,
   for (const auto codec : {COMPRESSION_ALP, COMPRESSION_ALPRD}) {
     for (const auto& type :
          {duckdb::LogicalType::DOUBLE, duckdb::LogicalType::FLOAT}) {
-      SCOPED_TRACE(duckdb::CompressionTypeToString(codec) + " " +
-                   duckdb::LogicalType{type}.ToString());
+      SCOPED_TRACE(absl::StrCat(duckdb::CompressionTypeToString(codec), " ",
+                                duckdb::LogicalType{type}.ToString()));
       tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
       Write(dir, type, {}, kRows, kRows, decimals, codec);
       irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);
@@ -2087,7 +2088,7 @@ TEST_F(ColNumericCodecTest, WholeWideValueDictionariesScanAsDictionaryVectors) {
       duckdb::Vector out{type, STANDARD_VECTOR_SIZE};
       col->Scan(state, out, take);
       kinds.push_back(out.GetVectorType());
-      out.Flatten(take);
+      out.Flatten();
       for (duckdb::idx_t k = 0; k < take; ++k) {
         ExpectRow(out, k, pos + k, gen, type);
       }
@@ -2836,7 +2837,7 @@ TEST_F(ColNumericCodecTest, ARunThatCoversAVectorReadsAsAConstant) {
       EXPECT_EQ(out.GetVectorType() == duckdb::VectorType::CONSTANT_VECTOR,
                 one_run(pos))
         << pos;
-      out.Flatten(take);
+      out.Flatten();
       for (duckdb::idx_t k = 0; k < take; k += 331) {
         ExpectRow(out, k, pos + k, gen, type);
       }
@@ -2859,7 +2860,7 @@ TEST_F(ColNumericCodecTest, ARunThatCoversAVectorReadsAsAConstant) {
         EXPECT_TRUE(one_run(pos)) << pos;
         ++constants;
       }
-      out.Flatten(picked.size());
+      out.Flatten();
       for (size_t k = 0; k < picked.size(); ++k) {
         ExpectRow(out, k, picked[k], gen, type);
       }
@@ -2899,7 +2900,7 @@ TEST_F(ColNumericCodecTest, ConstantBlocksThatCoverAVectorReadAsAConstant) {
         EXPECT_EQ(out.GetVectorType() == duckdb::VectorType::CONSTANT_VECTOR,
                   one_run(pos))
           << pos;
-        out.Flatten(take);
+        out.Flatten();
         for (duckdb::idx_t k = 0; k < take; k += 331) {
           ExpectRow(out, k, pos + k, gen, type);
         }
@@ -2922,7 +2923,7 @@ TEST_F(ColNumericCodecTest, ConstantBlocksThatCoverAVectorReadAsAConstant) {
           EXPECT_TRUE(one_run(pos)) << pos;
           ++constants;
         }
-        out.Flatten(picked.size());
+        out.Flatten();
         for (size_t k = 0; k < picked.size(); ++k) {
           ExpectRow(out, k, picked[k], gen, type);
         }
@@ -3506,7 +3507,7 @@ TEST_F(ColNumericCodecTest, ScansCacheDecodedFrames) {
       const auto take = std::min<uint64_t>(kRows - pos, STANDARD_VECTOR_SIZE);
       duckdb::Vector out{duckdb::LogicalType::BIGINT, STANDARD_VECTOR_SIZE};
       col->Scan(state, out, take);
-      out.Flatten(take);
+      out.Flatten();
       for (duckdb::idx_t k = 0; k < take; ++k) {
         ExpectRow(out, k, pos + k, clustered, duckdb::LogicalType::BIGINT);
       }
@@ -4090,7 +4091,7 @@ TEST_F(ColNumericCodecTest, ConstantRowGroupsKeepZeroSigns) {
     for (uint64_t pos = 0; pos < kRows; pos += STANDARD_VECTOR_SIZE) {
       duckdb::Vector out{type, STANDARD_VECTOR_SIZE};
       col->Scan(state, out, STANDARD_VECTOR_SIZE);
-      out.Flatten(STANDARD_VECTOR_SIZE);
+      out.Flatten();
       for (duckdb::idx_t k = 0; k < STANDARD_VECTOR_SIZE; ++k) {
         EXPECT_EQ(std::bit_cast<Bits>(duckdb::FlatVector::GetData<T>(out)[k]),
                   std::bit_cast<Bits>(at(pos + k)))
@@ -4175,7 +4176,7 @@ TEST_F(ColNumericCodecTest, FloatSpecialsKeepTheirBits) {
       const auto take = std::min<uint64_t>(kRows - pos, STANDARD_VECTOR_SIZE);
       duckdb::Vector out{type, STANDARD_VECTOR_SIZE};
       col->Scan(state, out, take);
-      out.Flatten(take);
+      out.Flatten();
       for (duckdb::idx_t k = 0; k < take; ++k) {
         expect(out, k, pos + k);
       }
@@ -5510,7 +5511,7 @@ void ExpectValues(const tests::IndexDir& dir, const duckdb::LogicalType& type,
     const auto take = std::min<uint64_t>(rows - pos, STANDARD_VECTOR_SIZE);
     duckdb::Vector out{type, STANDARD_VECTOR_SIZE};
     col->Scan(state, out, take);
-    out.Flatten(take);
+    out.Flatten();
     for (duckdb::idx_t k = 0; k < take; ++k) {
       const auto want = value(pos + k);
       const auto got = out.GetValue(k);
@@ -5756,7 +5757,7 @@ TEST_F(ColNumericCodecTest,
   for (uint64_t pos = 0; pos < kRows; pos += STANDARD_VECTOR_SIZE) {
     duckdb::Vector out{type, STANDARD_VECTOR_SIZE};
     col->Scan(state, out, STANDARD_VECTOR_SIZE);
-    out.Flatten(STANDARD_VECTOR_SIZE);
+    out.Flatten();
     const auto* got = duckdb::FlatVector::GetData<int64_t>(out);
     for (duckdb::idx_t k = 0; k < STANDARD_VECTOR_SIZE; ++k) {
       ASSERT_EQ(got[k], *gen(pos + k)) << "row " << pos + k;
@@ -5905,7 +5906,7 @@ TEST_F(ColNumericCodecTest, AFrameCachedAtAnotherSizeIsDecodedAgain) {
       const auto take = std::min<uint64_t>(kRows - pos, STANDARD_VECTOR_SIZE);
       duckdb::Vector out{type, STANDARD_VECTOR_SIZE};
       col->Scan(state, out, take);
-      out.Flatten(take);
+      out.Flatten();
       for (duckdb::idx_t k = 0; k < take; ++k) {
         ExpectRow(out, k, pos + k, clustered, type);
       }
@@ -6014,8 +6015,8 @@ TEST_F(ColNumericCodecTest, RunFiltersOverShortVectorTailsMatchTheValues) {
   };
   for (const auto codec : {COMPRESSION_RLE, COMPRESSION_COL_RLE_ZSTD}) {
     for (const uint32_t tail : {uint32_t{3}, uint32_t{20}}) {
-      SCOPED_TRACE(duckdb::CompressionTypeToString(codec) + " " +
-                   std::to_string(tail));
+      SCOPED_TRACE(
+        absl::StrCat(duckdb::CompressionTypeToString(codec), " ", tail));
       const uint32_t rg_size = STANDARD_VECTOR_SIZE + tail;
       const uint64_t rows = 3 * uint64_t{rg_size};
       tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
@@ -6323,7 +6324,7 @@ TEST_F(ColNumericCodecTest,
       irs::column_internal::GatherRows(*col, state,
                                        Rows2{picked.data(), picked.size()}, out,
                                        0, /*whole_output=*/true);
-      out.Flatten(kPicks);
+      out.Flatten();
       for (size_t k = 0; k < picked.size(); ++k) {
         ASSERT_EQ(out.GetValue(k).ToString(), value(picked[k]).ToString())
           << "row " << picked[k];

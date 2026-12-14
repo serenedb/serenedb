@@ -30,7 +30,7 @@ unique_ptr<SQLStatement> PEGTransformerFactory::TransformMergeIntoStatement(
 		// Once an unconditional clause has been seen for a condition type, no further clauses
 		// of the same type are allowed: they would be unreachable.
 		if (unconditional_actions.count(action_condition)) {
-			string action_condition_str = MergeQueryNode::ActionConditionToString(action_condition);
+			const auto action_condition_str = MergeQueryNode::ActionConditionToString(action_condition);
 			throw ParserException(
 			    "Unconditional %s clause was already defined - any following %s clause would be unreachable",
 			    action_condition_str, action_condition_str);

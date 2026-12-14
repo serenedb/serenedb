@@ -5,7 +5,9 @@
 #include "iresearch/common/algorithm.hpp"
 #include "iresearch/common/bit_utils.hpp"
 
+#include <absl/algorithm/container.h>
 #include <bit>
+#include <span>
 
 namespace duckdb {
 
@@ -22,7 +24,8 @@ SelectionData::SelectionData(idx_t count) {
 SelectionData::~SelectionData() = default;
 
 void SelectionVector::Sort(idx_t count) {
-	std::sort(sel_vector, sel_vector + count);
+	const std::span<sel_t> selection(sel_vector, count);
+	absl::c_sort(selection);
 }
 
 // LCOV_EXCL_STOP

@@ -176,7 +176,7 @@ std::shared_ptr<const RegexpAcceptor> PatternCache::Get(
   }
   const PatternKey key{kind, pattern};
   {
-    absl::MutexLock lock{&_mutex};
+    absl::MutexLock lock{_mutex};
     if (const auto it = _index.find(key); it != _index.end()) {
       return TouchLocked(*it);
     }
@@ -185,7 +185,7 @@ std::shared_ptr<const RegexpAcceptor> PatternCache::Get(
   auto acceptor = Compile(pattern, kind, _alloc);
   const size_t bytes = acceptor->MemoryUsage() + 1 + pattern.size();
 
-  absl::MutexLock lock{&_mutex};
+  absl::MutexLock lock{_mutex};
   if (const auto it = _index.find(key); it != _index.end()) {
     return TouchLocked(*it);
   }
@@ -274,7 +274,7 @@ void PatternCache::ClearLocked() noexcept {
 }
 
 void PatternCache::SetCapacity(size_t bytes) {
-  absl::MutexLock lock{&_mutex};
+  absl::MutexLock lock{_mutex};
   _capacity.store(bytes, std::memory_order_relaxed);
   EvictLocked();
 }
@@ -284,17 +284,17 @@ size_t PatternCache::Capacity() const {
 }
 
 size_t PatternCache::Bytes() const {
-  absl::MutexLock lock{&_mutex};
+  absl::MutexLock lock{_mutex};
   return _bytes;
 }
 
 size_t PatternCache::Size() const {
-  absl::MutexLock lock{&_mutex};
+  absl::MutexLock lock{_mutex};
   return _index.size();
 }
 
 void PatternCache::Clear() {
-  absl::MutexLock lock{&_mutex};
+  absl::MutexLock lock{_mutex};
   ClearLocked();
 }
 

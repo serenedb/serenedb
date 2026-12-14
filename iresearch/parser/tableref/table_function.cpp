@@ -11,7 +11,7 @@ string TableFunctionRef::ToString() const {
 	if (with_ordinality == OrdinalityType::WITH_ORDINALITY) {
 		result += " WITH ORDINALITY";
 	}
-	return BaseToString(result, column_name_alias);
+	return BaseToString(std::move(result), column_name_alias);
 }
 
 bool TableFunctionRef::Equals(const TableRef &other_p) const {

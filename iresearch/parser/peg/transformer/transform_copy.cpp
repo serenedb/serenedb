@@ -1,3 +1,7 @@
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/common/enums/file_compression_type.hpp"
 #include "iresearch/parser/expression/star_expression.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
@@ -115,10 +119,10 @@ CopyDatabaseType PEGTransformerFactory::TransformCopyDatabaseFlag(PEGTransformer
 }
 
 string PEGTransformerFactory::ExtractFormat(const string &file_path) {
-	auto format = StringUtil::Lower(file_path);
-	if (StringUtil::EndsWith(format, CompressionExtensionFromType(FileCompressionType::GZIP))) {
+	auto format = absl::AsciiStrToLower(file_path);
+	if (absl::EndsWith(format, CompressionExtensionFromType(FileCompressionType::GZIP))) {
 		format = format.substr(0, format.size() - 3);
-	} else if (StringUtil::EndsWith(format, CompressionExtensionFromType(FileCompressionType::ZSTD))) {
+	} else if (absl::EndsWith(format, CompressionExtensionFromType(FileCompressionType::ZSTD))) {
 		format = format.substr(0, format.size() - 4);
 	}
 	size_t dot_pos = format.rfind('.');
@@ -134,7 +138,7 @@ string PEGTransformerFactory::ResolveCopyFormat(const string &format, const stri
 	// routing sees it: an explicit FORMAT wins; else the file extension; else
 	// PG's text default (STDIN/STDOUT and extensionless paths).
 	if (!format.empty()) {
-		return StringUtil::Lower(format);
+		return absl::AsciiStrToLower(format);
 	}
 	auto extracted = ExtractFormat(file_path);
 	return extracted.empty() ? "text" : extracted;
@@ -202,7 +206,7 @@ unique_ptr<ParsedExpression> PEGTransformerFactory::TransformCopyFileNameIdentif
 	} else {
 		file_name = identifier.GetIdentifierName();
 	}
-	return ConstantExpression::String(file_name);
+	return ConstantExpression::String(std::move(file_name));
 }
 
 unique_ptr<ParsedExpression>
@@ -213,12 +217,11 @@ PEGTransformerFactory::TransformCopyFileNameIdentifierColId(PEGTransformer &tran
 
 Identifier PEGTransformerFactory::TransformIdentifierColId(PEGTransformer &transformer, const Identifier &identifier,
                                                            const vector<Identifier> &copy_file_name_suffix) {
-	string result = identifier.GetIdentifierName();
+	auto result = identifier.GetIdentifierName();
 	for (const auto &suffix : copy_file_name_suffix) {
-		result += ".";
-		result += suffix.GetIdentifierName();
+		absl::StrAppend(&result, ".", suffix.GetIdentifierName());
 	}
-	return Identifier(result);
+	return Identifier(std::move(result));
 }
 
 vector<GenericCopyOption>

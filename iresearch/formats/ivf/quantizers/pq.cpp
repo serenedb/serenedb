@@ -567,7 +567,7 @@ void TrainLine(TrackedAllocator<> alloc, const float* x, size_t n, uint32_t k,
   TrackedVector<size_t> hi(k, 0, alloc);
   TrackedVector<size_t> count(k, alloc);
   for (uint32_t it = 0; it < niter; ++it) {
-    std::iota(by_value.begin(), by_value.end(), 0U);
+    absl::c_iota(by_value, 0U);
     absl::c_stable_sort(
       by_value, [&](uint32_t l, uint32_t r) { return cent[l] < cent[r]; });
     size_t moved = n;
@@ -603,8 +603,8 @@ void TrainLine(TrackedAllocator<> alloc, const float* x, size_t n, uint32_t k,
       if (count[c] != 0) {
         continue;
       }
-      const auto big = static_cast<uint32_t>(
-        std::max_element(count.begin(), count.end()) - count.begin());
+      const auto big =
+        static_cast<uint32_t>(absl::c_max_element(count) - count.begin());
       const float v = cent[big];
       cent[c] = v * (1.f + kSplit);
       cent[big] = v * (1.f - kSplit);
@@ -644,7 +644,7 @@ void InitSpread(TrackedAllocator<> alloc, const float* x, size_t n,
   const auto pick = [&](uint32_t c, size_t i) {
     const float* p = x + i * dsub;
     std::copy_n(p, dsub, cent + size_t{c} * dsub);
-    std::fill(dist.begin(), dist.end(), 0.f);
+    absl::c_fill(dist, 0.f);
     for (uint32_t j = 0; j < dsub; ++j) {
       const float pj = p[j];
       const float* __restrict col = xt.data() + j * n;
@@ -664,7 +664,7 @@ void InitSpread(TrackedAllocator<> alloc, const float* x, size_t n,
   };
   pick(0, absl::Uniform<size_t>(rng, 0, n));
   for (uint32_t c = 1; c < k; ++c) {
-    const double total = std::accumulate(mass.begin(), mass.end(), 0.0);
+    const double total = absl::c_accumulate(mass, 0.0);
     size_t i = 0;
     if (total > 0.0) {
       double r = absl::Uniform<double>(rng, 0.0, total);
@@ -725,8 +725,8 @@ void TrainSubspace(TrackedAllocator<> alloc, const float* x, size_t n,
     if (moved * 1000 < n) {
       break;
     }
-    std::fill(sum.begin(), sum.end(), 0.0);
-    std::fill(count.begin(), count.end(), size_t{0});
+    absl::c_fill(sum, 0.0);
+    absl::c_fill(count, size_t{0});
     for (size_t i = 0; i < n; ++i) {
       const uint32_t c = assign[i];
       ++count[c];
@@ -749,8 +749,8 @@ void TrainSubspace(TrackedAllocator<> alloc, const float* x, size_t n,
       if (count[c] != 0) {
         continue;
       }
-      const auto big = static_cast<uint32_t>(
-        std::max_element(count.begin(), count.end()) - count.begin());
+      const auto big =
+        static_cast<uint32_t>(absl::c_max_element(count) - count.begin());
       for (uint32_t j = 0; j < dsub; ++j) {
         const float v = cent[size_t{big} * dsub + j];
         const float sign = j % 2 == 0 ? 1.f : -1.f;
@@ -945,7 +945,7 @@ class ProductQuantizer8Writer final : public QuantizerWriter {
     std::array<uint32_t, kPq8Ksub> by_value;
     for (size_t m = 0; m < _pq.M; ++m) {
       const float* cent = _centroids.data() + m * kPq8Ksub;
-      std::iota(by_value.begin(), by_value.end(), 0U);
+      absl::c_iota(by_value, 0U);
       absl::c_stable_sort(
         by_value, [&](uint32_t l, uint32_t r) { return cent[l] < cent[r]; });
       float* mid = _mid.data() + m * kPq8Ksub;

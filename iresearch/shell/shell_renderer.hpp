@@ -100,7 +100,7 @@ public:
 	void RenderAlignedValue(duckdb::string_t str, idx_t width, TextAlignment alignment = TextAlignment::CENTER);
 	void PrintDashes(idx_t N);
 	void OutputQuotedIdentifier(const string &str);
-	void OutputQuotedString(const string &str);
+	void OutputQuotedString(std::string_view str);
 
 public:
 	ShellState &state;

@@ -4,6 +4,8 @@
 #include "iresearch/parser/statement/pragma_statement.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 
+#include <absl/strings/ascii.h>
+
 namespace duckdb {
 
 unique_ptr<SQLStatement>
@@ -25,7 +27,7 @@ PEGTransformerFactory::TransformExportStatement(PEGTransformer &transformer, con
 				if (option.children.empty()) {
 					throw ParserException("FORMAT requires a parameter, e.g. FORMAT 'csv' or FORMAT 'parquet'");
 				}
-				info->format = StringUtil::Lower(option.children[0].GetValue<string>());
+				info->format = absl::AsciiStrToLower(option.children[0].GetValue<string>());
 				info->is_format_auto_detected = false;
 			} else if (option.expression) {
 				info->parsed_options[option.name] = option.expression->Copy();

@@ -1,6 +1,8 @@
 #include "iresearch/planner/bound_result_modifier.hpp"
 #include "iresearch/parser/expression_map.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 BoundResultModifier::BoundResultModifier(ResultModifierType type) : type(type) {
@@ -37,37 +39,32 @@ bool BoundOrderByNode::Equals(const BoundOrderByNode &other) const {
 }
 
 string BoundOrderByNode::GetOrderModifier() const {
-	string modifier;
-	modifier += (type == OrderType::ASCENDING) ? "ASC" : "DESC";
-	modifier += " NULLS";
-	modifier += (null_order == OrderByNullType::NULLS_FIRST) ? " FIRST" : " LAST";
-	return modifier;
+	return absl::StrCat(type == OrderType::ASCENDING ? "ASC" : "DESC", " NULLS",
+	                    null_order == OrderByNullType::NULLS_FIRST ? " FIRST" : " LAST");
 }
 
 string BoundOrderByNode::ToString() const {
-	auto str = expression->ToString();
-	switch (type) {
-	case OrderType::ASCENDING:
-		str += " ASC";
-		break;
-	case OrderType::DESCENDING:
-		str += " DESC";
-		break;
-	default:
-		break;
-	}
-
-	switch (null_order) {
-	case OrderByNullType::NULLS_FIRST:
-		str += " NULLS FIRST";
-		break;
-	case OrderByNullType::NULLS_LAST:
-		str += " NULLS LAST";
-		break;
-	default:
-		break;
-	}
-	return str;
+	const auto order = [&]() -> std::string_view {
+		switch (type) {
+		case OrderType::ASCENDING:
+			return " ASC";
+		case OrderType::DESCENDING:
+			return " DESC";
+		default:
+			return {};
+		}
+	}();
+	const auto nulls = [&]() -> std::string_view {
+		switch (null_order) {
+		case OrderByNullType::NULLS_FIRST:
+			return " NULLS FIRST";
+		case OrderByNullType::NULLS_LAST:
+			return " NULLS LAST";
+		default:
+			return {};
+		}
+	}();
+	return absl::StrCat(expression->ToString(), order, nulls);
 }
 
 unique_ptr<BoundOrderModifier> BoundOrderModifier::Copy() const {

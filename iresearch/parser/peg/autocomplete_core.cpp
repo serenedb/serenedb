@@ -5,9 +5,12 @@
 #include "iresearch/parser/parser.hpp"
 #include "iresearch/parser/peg/tokenizer/tokenizer.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
+
 namespace duckdb {
 
-string GetSuggestionType(SuggestionState type) {
+std::string_view GetSuggestionType(SuggestionState type) {
 	switch (type) {
 	case SuggestionState::SUGGEST_KEYWORD:
 		return "keyword";
@@ -61,7 +64,7 @@ static vector<AutoCompleteSuggestion> ComputeSuggestions(vector<AutoCompleteCand
 	case_insensitive_map_t<idx_t> matches;
 	bool prefix_is_lower = StringUtil::IsLower(prefix);
 	bool prefix_is_upper = StringUtil::IsUpper(prefix);
-	auto lower_prefix = StringUtil::Lower(prefix);
+	auto lower_prefix = absl::AsciiStrToLower(prefix);
 	for (idx_t i = 0; i < available_suggestions.size(); i++) {
 		auto &suggestion = available_suggestions[i];
 		const int32_t BASE_SCORE = 10;
@@ -71,11 +74,10 @@ static vector<AutoCompleteSuggestion> ComputeSuggestions(vector<AutoCompleteCand
 			str += suggestion.extra_char;
 		}
 		auto bonus = suggestion.score_bonus;
-		if (matches.find(str) != matches.end()) {
+		if (!matches.try_emplace(str, i).second) {
 			// entry already exists
 			continue;
 		}
-		matches[str] = i;
 
 		D_ASSERT(BASE_SCORE - bonus >= 0);
 		auto score = idx_t(BASE_SCORE - bonus);
@@ -94,15 +96,15 @@ static vector<AutoCompleteSuggestion> ComputeSuggestions(vector<AutoCompleteCand
 		} else if (type == SuggestionState::SUGGEST_DIRECTORY && score > 0) {
 			score--;
 		}
-		if (!StringUtil::Contains(StringUtil::Lower(str), lower_prefix)) {
+		if (!absl::StrContains(absl::AsciiStrToLower(str), lower_prefix)) {
 			score += SUBSTRING_PENALTY;
-		} else if (PreferCaseMatching(type) && !StringUtil::Contains(str, prefix)) {
+		} else if (PreferCaseMatching(type) && !absl::StrContains(str, prefix)) {
 			// for types for which we prefer case matching - add a small penalty if we are not matching case
 			match_score++;
 		}
 		score += match_score;
 		suggestion.score = match_score;
-		scores.emplace_back(str, score);
+		scores.emplace_back(std::move(str), score);
 	}
 	idx_t fuzzy_suggestion_count = parameters.max_suggestion_count;
 	if (parameters.suggestion_contains_files) {
@@ -119,7 +121,7 @@ static vector<AutoCompleteSuggestion> ComputeSuggestions(vector<AutoCompleteCand
 		}
 		if (results.size() > fuzzy_suggestion_count) {
 			// after we exceed the "fuzzy_suggestion_count" we only accept exact suggestion matches
-			if (!StringUtil::StartsWith(StringUtil::Lower(result), lower_prefix)) {
+			if (!absl::StartsWith(absl::AsciiStrToLower(result), lower_prefix)) {
 				break;
 			}
 		}
@@ -129,9 +131,9 @@ static vector<AutoCompleteSuggestion> ComputeSuggestions(vector<AutoCompleteCand
 		}
 		if (suggestion.candidate_type == CandidateType::KEYWORD) {
 			if (prefix_is_lower) {
-				result = StringUtil::Lower(result);
+				result = absl::AsciiStrToLower(result);
 			} else if (prefix_is_upper) {
-				result = StringUtil::Upper(result);
+				result = absl::AsciiStrToUpper(result);
 			}
 		} else if (suggestion.candidate_type == CandidateType::IDENTIFIER) {
 			result = SQLIdentifier::ToString(result);
@@ -139,8 +141,8 @@ static vector<AutoCompleteSuggestion> ComputeSuggestions(vector<AutoCompleteCand
 		if (suggestion.extra_char != '\0') {
 			result += suggestion.extra_char;
 		}
-		string type = GetSuggestionType(suggestion.suggestion_type);
-		results.emplace_back(std::move(result), suggestion.suggestion_pos, std::move(type), suggestion.score.GetIndex(),
+		results.emplace_back(std::move(result), suggestion.suggestion_pos,
+		                     string {GetSuggestionType(suggestion.suggestion_type)}, suggestion.score.GetIndex(),
 		                     suggestion.extra_char);
 	}
 	return results;
@@ -162,7 +164,7 @@ public:
 		if (Tokenizer::TokenizeStateToType(state) == TokenType::STRING_LITERAL) {
 			suggestions.emplace_back(SuggestionState::SUGGEST_FILE_NAME);
 		}
-		if (StringUtil::StartsWith(last_word_p, "'")) {
+		if (absl::StartsWith(last_word_p, "'")) {
 			last_word_p.remove_prefix(1);
 			last_pos_p += 1;
 		}
@@ -261,7 +263,7 @@ vector<AutoCompleteSuggestion> GenerateAutoCompleteSuggestions(AutoCompleteCatal
 			available_suggestions.push_back(std::move(new_suggestion));
 		}
 	}
-	return ComputeSuggestions(available_suggestions, behavior.last_word, parameters);
+	return ComputeSuggestions(std::move(available_suggestions), behavior.last_word, parameters);
 }
 
 } // namespace duckdb

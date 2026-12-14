@@ -61,11 +61,21 @@ namespace irs {
 class ColFilterLeaf {
  public:
   ColFilterLeaf(QueryMemory& query_memory, PlanMemory& plan_memory,
-                const Filter& filter, const SegmentView& segment);
+                const Filter& filter, const SegmentView& segment) noexcept
+    : _query_memory{&query_memory},
+      _plan_memory{&plan_memory},
+      _filter{&filter},
+      _segment{&segment} {}
 
   bool Contains(doc_id_t doc);
 
  private:
+  void Prepare();
+
+  QueryMemory* _query_memory;
+  PlanMemory* _plan_memory;
+  const Filter* _filter;
+  const SegmentView* _segment;
   QueryBuilder::ptr _query;
   std::optional<detail::LazyBitset> _set;
 };
@@ -95,7 +105,7 @@ struct ColFilterSpec {
   const duckdb::LogicalType* extract_type = nullptr;
   std::span<const irs::field_id> row_fields;
   std::span<const duckdb::LogicalType> row_types;
-  std::span<ColFilterLeaf> row_leaves;
+  std::span<const std::shared_ptr<const Filter>> row_leaves;
   const duckdb::BaseStatistics* stats = nullptr;
 };
 

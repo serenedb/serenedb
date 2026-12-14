@@ -89,7 +89,6 @@ TEST(wordnet_synonyms_tests, test_masking) {
   {
     std::string data0 = "come";
     std::string data1 = "advance";
-    SynonymsGroups group{"100000002"};
 
     WordnetSynonymsTokenizer stream(TestAccount(),
                                     StateFromMap({{"come", {"100000002"}}}));

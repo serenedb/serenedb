@@ -3,6 +3,7 @@
 #include "iresearch/core_functions/scalar/date_functions.hpp"
 #include "iresearch/function/scalar/date_bucket_rewrite.hpp"
 #include "iresearch/common/case_insensitive_map.hpp"
+#include <absl/strings/ascii.h>
 #include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/enums/date_part_specifier.hpp"
 #include "iresearch/common/exception.hpp"
@@ -71,25 +72,8 @@ DatePartSpecifier GetDateTypePartSpecifier(const string &specifier, const Logica
 		break;
 	}
 
-	const auto type_name = StringUtil::Lower(magic_enum::enum_name(type.id()));
+	const auto type_name = absl::AsciiStrToLower(magic_enum::enum_name(type.id()));
 	throw NotImplementedException("\"%s\" units \"%s\" not recognized", type_name, specifier);
-}
-
-std::string_view DatePartUnaryFunctionName(DatePartSpecifier part) {
-	switch (part) {
-	case DatePartSpecifier::DOW:
-		return DayOfWeekFun::Name;
-	case DatePartSpecifier::DOY:
-		return DayOfYearFun::Name;
-	case DatePartSpecifier::JULIAN_DAY:
-		return JulianDayFun::Name;
-	case DatePartSpecifier::MILLISECONDS:
-		return MillisecondsFun::Name;
-	case DatePartSpecifier::MICROSECONDS:
-		return MicrosecondsFun::Name;
-	default:
-		return magic_enum::enum_name(part);
-	}
 }
 
 template <int64_t MIN, int64_t MAX, class T>
@@ -2017,7 +2001,7 @@ void DatePartFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 	BinaryExecutor::Execute<string_t, T, double>(
 	    spec_arg, date_arg, result, [&](string_t specifier, T date) -> optional<double> {
 		    if (date.IsFinite()) {
-			    const auto part_code = GetDatePartSpecifier(specifier.GetString());
+			    const auto part_code = GetDatePartSpecifier(specifier.AsView());
 			    if (IsBigintDatepart(part_code)) {
 				    return ExtractElement<T>(part_code, date);
 			    } else {
@@ -2210,7 +2194,7 @@ unique_ptr<FunctionData> DatePartBind(BindScalarFunctionInput &input) {
 	bound_function.GetArguments().erase(bound_function.GetArguments().begin());
 	const auto type = (arguments[0]->GetReturnType().id());
 	const auto part_code = GetDateTypePartSpecifier(part_name, type);
-	bound_function.SetName(Identifier(StringUtil::Lower(DatePartUnaryFunctionName(part_code))));
+	bound_function.SetName(Identifier(DatePartUnaryFunctionName(part_code)));
 
 	if (IsBigintDatepart(part_code)) {
 		bound_function.SetReturnType(LogicalType::BIGINT);

@@ -11,6 +11,8 @@
 #include "iresearch/storage/external_file_cache/read_ahead_window.hpp"
 #include "utf8proc_wrapper.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 namespace {
@@ -1068,8 +1070,8 @@ void RowWindow::Rewind(idx_t from) {
 
 idx_t RowWindow::PartIndex(idx_t position) const {
 	D_ASSERT(!parts.empty() && position >= parts.front().offset && position < parts_end);
-	const auto after = std::upper_bound(parts.begin(), parts.end(), position,
-	                                    [](idx_t at, const RowView &part) { return at < part.offset; });
+	const auto after =
+	    absl::c_upper_bound(parts, position, [](idx_t at, const RowView &part) { return at < part.offset; });
 	return NumericCast<idx_t>(after - parts.begin()) - 1;
 }
 

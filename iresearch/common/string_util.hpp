@@ -17,8 +17,8 @@
 #include "iresearch/common/unordered_map.hpp"
 #include "iresearch/common/exception/parser_exception.hpp"
 
+#include <absl/base/attributes.h>
 #include <absl/hash/internal/hash.h>
-#include <absl/strings/match.h>
 #include <cstring>
 
 namespace duckdb {
@@ -46,41 +46,16 @@ struct string_t;
 class StringUtil {
 public:
 	static uint8_t GetHexValue(char c);
-	static bool CharacterIsHex(char c);
 
 	static uint8_t GetBinaryValue(char c) {
 		if (c >= '0' && c <= '1') {
 			return UnsafeNumericCast<uint8_t>(c - '0');
 		}
-		throw InvalidInputException("Invalid input for binary digit: %s", string(1, c));
+		throw InvalidInputException("Invalid input for binary digit: %s", std::string_view(&c, 1));
 	}
 
-	static bool CharacterIsSpace(char c) {
-		return c == ' ' || (c >= '\t' && c <= '\r');
-	}
 	static bool CharacterIsNewline(char c) {
 		return c == '\n' || c == '\r';
-	}
-	static bool CharacterIsDigit(char c) {
-		return c >= '0' && c <= '9';
-	}
-	static char CharacterToUpper(char c) {
-		if (c >= 'a' && c <= 'z') {
-			return UnsafeNumericCast<char>(c - ('a' - 'A'));
-		}
-		return c;
-	}
-	static char CharacterToLower(char c) {
-		if (c >= 'A' && c <= 'Z') {
-			return UnsafeNumericCast<char>(c + ('a' - 'A'));
-		}
-		return c;
-	}
-	static bool CharacterIsAlpha(char c) {
-		return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
-	}
-	static bool CharacterIsAlphaNumeric(char c) {
-		return CharacterIsAlpha(c) || CharacterIsDigit(c);
 	}
 	static bool CharacterIsOperator(char c) {
 		if (c == '_') {
@@ -101,39 +76,6 @@ public:
 		return false;
 	}
 
-	template <class TO>
-	static vector<TO> ConvertStrings(const vector<string> &strings) {
-		vector<TO> result;
-		for (auto &string : strings) {
-			result.emplace_back(string);
-		}
-		return result;
-	}
-
-	static vector<SQLIdentifier> ConvertToSQLIdentifiers(const vector<string> &strings) {
-		return ConvertStrings<SQLIdentifier>(strings);
-	}
-
-	static vector<SQLString> ConvertToSQLStrings(const vector<string> &strings) {
-		return ConvertStrings<SQLString>(strings);
-	}
-
-	//! Returns true if the needle string exists in the haystack
-	DUCKDB_API static bool Contains(std::string_view haystack, std::string_view needle);
-	DUCKDB_API static bool Contains(std::string_view haystack, char needle_char);
-
-	//! Returns the position of needle string within the haystack
-	DUCKDB_API static optional_idx Find(std::string_view haystack, std::string_view needle);
-
-	//! Returns true if the target string starts with the given prefix
-	DUCKDB_API static bool StartsWith(std::string_view str, std::string_view prefix);
-
-	//! Returns true if the target string ends with the given suffix
-	DUCKDB_API static bool EndsWith(std::string_view str, std::string_view suffix);
-
-	//! Returns the size in bytes of the longest common prefix
-	DUCKDB_API static idx_t GetCommonPrefixSize(std::string_view left, std::string_view right);
-
 	//! Replaces a prefix with its exclusive upper bound in byte order
 	DUCKDB_API static bool FindNextPrefix(string &prefix);
 
@@ -149,26 +91,6 @@ public:
 
 	//! Read one quoted token with doubled-quote escaping. On failure, leave pos and result unchanged.
 	DUCKDB_API static bool TryParseQuotedString(std::string_view str, idx_t &pos, string &result, char quote = '"');
-
-	//! Join multiple strings into one string. Components are concatenated by the given separator
-	DUCKDB_API static string Join(const vector<string> &input, std::string_view separator);
-	DUCKDB_API static string Join(const vector<Identifier> &input, const string &separator);
-	DUCKDB_API static string Join(const set<string> &input, std::string_view separator);
-
-	//! Join container elements transformed to strings using the given separator
-	template <class CONTAINER, class FUNC>
-	static string Join(const CONTAINER &input, std::string_view separator, const FUNC &f) {
-		string result;
-		bool first = true;
-		for (const auto &entry : input) {
-			if (!first) {
-				result += separator;
-			}
-			result += f(entry);
-			first = false;
-		}
-		return result;
-	}
 
 	//! Encode special URL characters in a string
 	DUCKDB_API static string URLEncode(std::string_view str, bool encode_slash = true);
@@ -189,37 +111,6 @@ public:
 	DUCKDB_API static idx_t ToUnsigned(std::string_view str);
 	DUCKDB_API static int64_t ToSigned(std::string_view str);
 
-	template <class T>
-	static string ToString(const vector<T> &input, std::string_view separator) {
-		vector<string> input_list;
-		for (auto &i : input) {
-			input_list.push_back(i.ToString());
-		}
-		return StringUtil::Join(input_list, separator);
-	}
-
-	//! Join multiple items of container with given size, transformed to string
-	//! using function, into one string using the given separator
-	template <typename C, typename S, typename FUNC>
-	static string Join(const C &input, S count, std::string_view separator, FUNC f) {
-		// The result
-		std::string result;
-
-		// If the input isn't empty, append the first element. We do this so we
-		// don't need to introduce an if into the loop.
-		if (count > 0) {
-			result += f(input[0]);
-		}
-
-		// Append the remaining input components, after the first
-		for (size_t i = 1; i < count; i++) {
-			result += separator;
-			result += f(input[i]);
-		}
-
-		return result;
-	}
-
 	//! Return a string that formats the give number of bytes
 	DUCKDB_API static string BytesToHumanReadableString(idx_t bytes, idx_t multiplier = 1024);
 	DUCKDB_API static string FormatTiming(double seconds);
@@ -229,12 +120,6 @@ public:
 	DUCKDB_API static string TryParseFormattedBytes(const string &arg, idx_t &result);
 
 	DUCKDB_API static idx_t ParseFormattedBytes(const string &arg);
-
-	//! Convert a string to UPPERCASE
-	DUCKDB_API static string Upper(std::string_view str);
-
-	//! Convert a string to lowercase
-	DUCKDB_API static string Lower(std::string_view str);
 
 	//! Convert a string to Title Case
 	DUCKDB_API static string Title(std::string_view str);
@@ -248,26 +133,6 @@ public:
 	}
 	static uint64_t CIHash(const char *str, idx_t size) {
 		return absl::hash_internal::CaseInsensitiveHash64(str, size);
-	}
-
-	//! Case insensitive equals
-	static bool CIEquals(std::string_view l1, std::string_view l2) {
-		return absl::EqualsIgnoreCase(l1, l2);
-	}
-
-	//! Case insensitive equals (null-terminated strings)
-	static bool CIEquals(const char *l1, idx_t l1_size, const char *l2, idx_t l2_size) {
-		return absl::EqualsIgnoreCase({l1, l1_size}, {l2, l2_size});
-	}
-
-	//! Case insensitive starts-with
-	static bool CIStartsWith(std::string_view str, std::string_view prefix) {
-		return absl::StartsWithIgnoreCase(str, prefix);
-	}
-
-	//! Case insensitive ends-with
-	static bool CIEndsWith(std::string_view str, std::string_view suffix) {
-		return absl::EndsWithIgnoreCase(str, suffix);
 	}
 
 	//! Case insensitive compare
@@ -284,14 +149,8 @@ public:
 	//! Split the input string into a vector of strings based on the split string
 	DUCKDB_API static vector<string> Split(std::string_view input, std::string_view split);
 
-	//! Remove the whitespace char in the right end of the string
-	DUCKDB_API static void RTrim(string &str);
 	//! Remove the all chars from chars_to_trim char in the right end of the string
 	DUCKDB_API static void RTrim(string &str, std::string_view chars_to_trim);
-	//! Remove the whitespace char in the left and right end of the string
-	DUCKDB_API static void Trim(string &str);
-
-	DUCKDB_API static string Replace(string source, std::string_view from, std::string_view to);
 
 	//! Get the levenshtein distance from two strings
 	//! The not_equal_penalty is the penalty given when two characters in a string are not equal
@@ -376,7 +235,18 @@ public:
 
 	DUCKDB_API static string ValidateJSON(const char *data, const idx_t &len);
 
-	DUCKDB_API static string GetFileName(std::string_view file_path);
-	DUCKDB_API static string GetFilePath(std::string_view file_path);
+	DUCKDB_API static std::string_view GetFileName(std::string_view file_path ABSL_ATTRIBUTE_LIFETIME_BOUND);
+	DUCKDB_API static std::string_view GetFilePath(std::string_view file_path ABSL_ATTRIBUTE_LIFETIME_BOUND);
 };
+
+struct ToStringFormatter {
+	void operator()(std::string *out, const auto &value) const {
+		if constexpr (requires { value.ToString(); }) {
+			out->append(value.ToString());
+		} else {
+			out->append(value->ToString());
+		}
+	}
+};
+
 } // namespace duckdb

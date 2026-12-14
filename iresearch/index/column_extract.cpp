@@ -20,6 +20,8 @@
 
 #include "iresearch/index/column_extract.hpp"
 
+#include <absl/strings/match.h>
+
 #include <iresearch/common/types/vector.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/common/vector_operations/vector_operations.hpp>
@@ -40,8 +42,7 @@ size_t FindStructFieldIndex(const duckdb::LogicalType& struct_type,
                             std::string_view field) {
   const auto& fields = duckdb::StructType::GetChildTypes(struct_type);
   for (size_t i = 0; i < fields.size(); ++i) {
-    if (duckdb::StringUtil::CIEquals(field,
-                                     fields[i].first.GetIdentifierName())) {
+    if (absl::EqualsIgnoreCase(field, fields[i].first.GetIdentifierName())) {
       return i;
     }
   }

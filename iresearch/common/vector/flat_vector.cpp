@@ -411,7 +411,7 @@ Value StandardVectorBuffer::GetValue(const LogicalType &type, idx_t index) const
 			return Value::DECIMAL(reinterpret_cast<const hugeint_t *>(data_ptr)[index], width, scale);
 		default:
 			throw InternalException("Physical type '%s' has a width bigger than 38, which is not supported",
-			                        TypeIdToString(type.InternalType()));
+			                        magic_enum::enum_name(type.InternalType()));
 		}
 	}
 	case LogicalTypeId::ENUM: {
@@ -436,7 +436,7 @@ Value StandardVectorBuffer::GetValue(const LogicalType &type, idx_t index) const
 		return Value::INTERVAL(reinterpret_cast<const interval_t *>(data_ptr)[index]);
 	case LogicalTypeId::VARCHAR: {
 		auto str = reinterpret_cast<const string_t *>(data_ptr)[index];
-		return Value(str.GetString());
+		return Value(str.AsView());
 	}
 	case LogicalTypeId::BLOB: {
 		auto str = reinterpret_cast<const string_t *>(data_ptr)[index];
@@ -452,10 +452,6 @@ Value StandardVectorBuffer::GetValue(const LogicalType &type, idx_t index) const
 			return Value::GEOMETRY(const_data_ptr_cast(str.GetData()), str.GetSize(), GeoType::GetCRS(type));
 		}
 		return Value::GEOMETRY(const_data_ptr_cast(str.GetData()), str.GetSize());
-	}
-	case LogicalTypeId::LEGACY_AGGREGATE_STATE: {
-		auto str = reinterpret_cast<const string_t *>(data_ptr)[index];
-		return Value::LEGACY_AGGREGATE_STATE(type, const_data_ptr_cast(str.GetData()), str.GetSize());
 	}
 	case LogicalTypeId::BIT: {
 		auto str = reinterpret_cast<const string_t *>(data_ptr)[index];

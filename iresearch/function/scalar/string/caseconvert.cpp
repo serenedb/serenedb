@@ -12,6 +12,7 @@
 #include "utf8proc_wrapper.hpp"
 
 #include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 
 #include <string.h>
 
@@ -300,7 +301,7 @@ static unique_ptr<BaseStatistics> CaseConvertPropagateStats(ClientContext &conte
 	const bool is_exact = min == max && StringStats::GetMinType(child_stats[0]) == StringStatsType::EXACT_STATS &&
 	                      StringStats::GetMaxType(child_stats[0]) == StringStatsType::EXACT_STATS;
 	if (!is_exact) {
-		min = min.substr(0, StringUtil::GetCommonPrefixSize(min, max));
+		min = min.substr(0, absl::FindLongestCommonPrefix(min, max).size());
 		// truncated stats can end in the middle of a character - only complete ones can be converted
 		size_t invalid_pos = 0;
 		if (Utf8Proc::Analyze(min.data(), min.size(), nullptr, &invalid_pos) == UnicodeType::INVALID) {

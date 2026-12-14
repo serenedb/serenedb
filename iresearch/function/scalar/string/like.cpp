@@ -14,6 +14,7 @@
 #include "re2/segment_plan.h"
 #include "utf8proc_wrapper.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
@@ -319,7 +320,7 @@ char GetEscapeChar(string_t escape, bool bytes) {
 }
 
 bool CaseCanChangeEscapes(const char *data, idx_t size, char escape) {
-	auto letter = static_cast<uint8_t>(StringUtil::CharacterToLower(escape));
+	auto letter = static_cast<uint8_t>(absl::ascii_tolower(escape));
 	bool found = false;
 	for (idx_t i = 0; i < size; i++) {
 		auto c = static_cast<uint8_t>(data[i]);
@@ -566,7 +567,7 @@ struct ILikeLocalState : public FunctionLocalState {
 	ILikePattern LowerPattern(string_t input, string_t escape) {
 		char escape_char = GetEscapeChar(escape, false);
 		bool has_escape = escape.GetSize() != 0;
-		if (escape.GetSize() > 1 || (has_escape && StringUtil::CharacterIsAlpha(escape_char) &&
+		if (escape.GetSize() > 1 || (has_escape && absl::ascii_isalpha(escape_char) &&
 		                             CaseCanChangeEscapes(input.GetData(), input.GetSize(), escape_char))) {
 			auto result = escaped.Reserve(2 * input.GetSize());
 			auto size = WithBackslashEscape(input.GetData(), input.GetSize(),
@@ -939,8 +940,7 @@ static void AppendEscape(string &result, std::string_view pattern, idx_t &i) {
 	case 'u':
 	case 'U': {
 		const idx_t digits = static_cast<idx_t>(
-		    std::find_if_not(rest.begin(), rest.end(),
-		                     [](char c) { return absl::ascii_isxdigit(static_cast<unsigned char>(c)); }) -
+		    absl::c_find_if_not(rest, [](char c) { return absl::ascii_isxdigit(static_cast<unsigned char>(c)); }) -
 		    rest.begin());
 		const idx_t wanted = escaped == 'x' ? MinValue<idx_t>(digits, 8) : escaped == 'u' ? 4 : 8;
 		uint32_t codepoint = 0;
@@ -969,8 +969,7 @@ static void AppendEscape(string &result, std::string_view pattern, idx_t &i) {
 		}
 		break;
 	}
-	result += '\\';
-	result += escaped;
+	absl::StrAppend(&result, "\\", std::string_view(&escaped, 1));
 }
 
 static string SimilarToRegex(const string_t &pattern_str, std::string_view escape) {

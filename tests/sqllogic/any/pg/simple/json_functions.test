@@ -670,3 +670,10 @@ SELECT j -> 'ab' AS a, j ->> 'ab' AS b, j #> '{ab}' AS c, j #>> '{ab,c}' AS d FR
 ----
 a	b	c	d
 {"c": 2}	{"c": 2}	{"c": 2}	2
+
+query IT
+SELECT id, j #> p AS v FROM (VALUES (1, '{"a":{"b":1}}'::json, ARRAY['a', 'b']), (2, '{"a":{"b":2}}'::json, ARRAY['a'])) t(id, j, p) ORDER BY id
+----
+id	v
+1	1
+2	{"b":2}

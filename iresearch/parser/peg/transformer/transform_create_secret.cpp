@@ -2,6 +2,9 @@
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 Value PEGTransformerFactory::GetConstantExpressionValue(unique_ptr<ParsedExpression> &expr) {
@@ -24,10 +27,10 @@ unique_ptr<CreateStatement> PEGTransformerFactory::TransformCreateSecretStmt(
 		info->SetSecretName(*secret_name);
 	}
 	if (secret_storage_specifier) {
-		info->storage_type = Identifier(StringUtil::Lower(secret_storage_specifier->GetIdentifierName()));
+		info->storage_type = Identifier(absl::AsciiStrToLower(secret_storage_specifier->GetIdentifierName()));
 	}
 	for (const auto &option : generic_copy_option_list) {
-		auto lower_name = StringUtil::Lower(option.name.GetIdentifierName());
+		auto lower_name = absl::AsciiStrToLower(option.name.GetIdentifierName());
 		if (lower_name == "scope") {
 			info->scope = option.GetFirstChildOrExpression();
 			continue;
@@ -55,7 +58,7 @@ unique_ptr<CreateStatement> PEGTransformerFactory::TransformCreateSecretStmt(
 			    "Can not combine a non-constant expression for the secret type with a default-named secret. Either "
 			    "provide an explicit secret name or use a constant expression for the secret type.");
 		}
-		info->SetSecretName(Identifier("__default_" + StringUtil::Lower(value.ToString())));
+		info->SetSecretName(Identifier(absl::StrCat("__default_", absl::AsciiStrToLower(value.ToString()))));
 	}
 	result->info = std::move(info);
 	return result;

@@ -560,7 +560,7 @@ void PrefixTrie::BuildAnchors(ArenaAllocator& arena) {
     return;
   }
   std::array<byte_type, kAnchorReach> path{};
-  std::copy(_chain.begin(), _chain.end(), path.begin());
+  absl::c_copy(_chain, path.begin());
   std::array<uint64_t, kAnchorLevels> hashes{};
   std::array<uint32_t, kAnchorLevels> parents{};
   uint64_t hash = 0;

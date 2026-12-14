@@ -935,10 +935,10 @@ void WidthBucketThresholdsFunction(duckdb::DataChunk& args,
   duckdb::CreateSortKeyHelpers::CreateSortKeyWithValidity(
     args.data[0], operand_keys, modifiers, count);
   duckdb::CreateSortKeyHelpers::CreateSortKeyWithValidity(
-    duckdb::ListVector::GetEntry(lists), threshold_keys, modifiers,
+    duckdb::ListVector::GetChild(lists), threshold_keys, modifiers,
     threshold_count);
   duckdb::UnifiedVectorFormat list_format;
-  lists.ToUnifiedFormat(count, list_format);
+  lists.ToUnifiedFormat(list_format);
   const auto* entries =
     duckdb::UnifiedVectorFormat::GetData<duckdb::list_entry_t>(list_format);
   const auto operands = operand_keys.Values<duckdb::string_t>();
@@ -1385,7 +1385,7 @@ void ColumnSizeFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
   auto& input = args.data[0];
   const auto fixed = DescribeColumnType(input.GetType()).len;
   duckdb::UnifiedVectorFormat format;
-  input.ToUnifiedFormat(args.size(), format);
+  input.ToUnifiedFormat(format);
   auto writer = duckdb::FlatVector::Writer<int32_t>(result, args.size());
   for (duckdb::idx_t row = 0; row < args.size(); ++row) {
     const auto index = format.sel->get_index(row);
@@ -1401,7 +1401,7 @@ void ColumnSizeFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
 duckdb::LogicalType InputType(duckdb::ClientContext& context,
                               std::string_view name) {
   RegIn(MakeSession(&context), RegKind::Type, name, nullptr);
-  return duckdb::TransformStringToLogicalType(std::string{name}, context);
+  return duckdb::TransformStringToLogicalType(name, context);
 }
 
 class InputCheck final : public duckdb::FunctionLocalState {
@@ -1585,7 +1585,7 @@ duckdb::OperatorResultType ExtensionUpdatePathsInOut(
                     ERR_HINT("The extension must first be installed on the "
                              "system where PostgreSQL is running."));
   }
-  output.SetCardinality(0);
+  output.SetCardinalityUnsafe(0);
   return duckdb::OperatorResultType::NEED_MORE_INPUT;
 }
 
@@ -1669,7 +1669,7 @@ void AbbreviationsScan(duckdb::ClientContext&,
     daylight.WriteValue(is_dst);
   }
   state.next += count;
-  output.SetCardinality(count);
+  output.SetCardinalityUnsafe(count);
 }
 
 }  // namespace
@@ -2014,7 +2014,7 @@ void RegisterMiscFunctions(duckdb::ExtensionLoader& loader) {
 duckdb::GetSQLValueFunctionReturnType SystemUserValueFunction(
   duckdb::PlannerExtensionInput&, const std::string& column_name,
   duckdb::unique_ptr<duckdb::ParsedExpression>& result) {
-  if (duckdb::StringUtil::CIEquals(column_name, "system_user")) {
+  if (absl::EqualsIgnoreCase(column_name, "system_user")) {
     result = duckdb::FunctionExpression::Builtin(
       duckdb::Identifier{"system_user"},
       duckdb::vector<duckdb::unique_ptr<duckdb::ParsedExpression>>{});

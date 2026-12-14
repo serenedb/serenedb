@@ -10,6 +10,7 @@
 #include "iresearch/formats/value_parsers.hpp"
 
 #include <absl/strings/ascii.h>
+#include <absl/strings/str_replace.h>
 
 namespace duckdb {
 struct TryCastFloatingOperator {
@@ -27,32 +28,32 @@ static bool StartsWithNumericDate(string &separator, const string_t &value) {
 	auto end = begin + value.GetSize();
 
 	//	StrpTimeFormat::Parse will skip whitespace, so we can too
-	auto field1 = std::find_if_not(begin, end, StringUtil::CharacterIsSpace);
+	auto field1 = std::find_if_not(begin, end, absl::ascii_isspace);
 	if (field1 == end) {
 		return false;
 	}
 
 	//	first numeric field must start immediately
-	if (!StringUtil::CharacterIsDigit(*field1)) {
+	if (!absl::ascii_isdigit(*field1)) {
 		return false;
 	}
-	auto literal1 = std::find_if_not(field1, end, StringUtil::CharacterIsDigit);
+	auto literal1 = std::find_if_not(field1, end, absl::ascii_isdigit);
 	if (literal1 == end) {
 		return false;
 	}
 
 	//	second numeric field must exist
-	auto field2 = std::find_if(literal1, end, StringUtil::CharacterIsDigit);
+	auto field2 = std::find_if(literal1, end, absl::ascii_isdigit);
 	if (field2 == end) {
 		return false;
 	}
-	auto literal2 = std::find_if_not(field2, end, StringUtil::CharacterIsDigit);
+	auto literal2 = std::find_if_not(field2, end, absl::ascii_isdigit);
 	if (literal2 == end) {
 		return false;
 	}
 
 	//	third numeric field must exist
-	auto field3 = std::find_if(literal2, end, StringUtil::CharacterIsDigit);
+	auto field3 = std::find_if(literal2, end, absl::ascii_isdigit);
 	if (field3 == end) {
 		return false;
 	}
@@ -76,21 +77,10 @@ static bool StartsWithNumericDate(string &separator, const string_t &value) {
 	return true;
 }
 
-string GenerateDateFormat(const string &separator, const char *format_template) {
-	string format_specifier = format_template;
-	const auto amount_of_dashes = NumericCast<idx_t>(std::count(format_specifier.begin(), format_specifier.end(), '-'));
+string GenerateDateFormat(const string &separator, std::string_view format_template) {
 	// All our date formats must have at least one -
-	D_ASSERT(amount_of_dashes);
-	string result;
-	result.reserve(format_specifier.size() - amount_of_dashes + (amount_of_dashes * separator.size()));
-	for (const auto &character : format_specifier) {
-		if (character == '-') {
-			result += separator;
-		} else {
-			result += character;
-		}
-	}
-	return result;
+	D_ASSERT(format_template.find('-') != std::string_view::npos);
+	return absl::StrReplaceAll(format_template, {{"-", separator}});
 }
 
 const StrpTimeFormat &CSVSniffer::ParsedDateFormat(const string &format_specifier) {
@@ -131,15 +121,15 @@ bool CSVSniffer::CanYouCastBignum(const char *value_ptr, idx_t value_size) {
 	if (digit_pos == trimmed_size) {
 		return false;
 	}
-	if (!StringUtil::CharacterIsDigit(value_ptr[digit_pos])) {
+	if (!absl::ascii_isdigit(value_ptr[digit_pos])) {
 		return false;
 	}
 	if (digit_pos + 1 < trimmed_size && value_ptr[digit_pos] == '0' &&
-	    StringUtil::CharacterIsDigit(value_ptr[digit_pos + 1])) {
+	    absl::ascii_isdigit(value_ptr[digit_pos + 1])) {
 		return false;
 	}
 	for (idx_t pos = digit_pos + 1; pos < trimmed_size; pos++) {
-		if (!StringUtil::CharacterIsDigit(value_ptr[pos])) {
+		if (!absl::ascii_isdigit(value_ptr[pos])) {
 			return false;
 		}
 	}

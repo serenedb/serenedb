@@ -32,7 +32,6 @@
 #include <iresearch/common/vector/array_vector.hpp>
 #include <iresearch/storage/external_file_cache/input_file_reader.hpp>
 #include <limits>
-#include <numeric>
 #include <pcg_random.hpp>
 #include <utility>
 
@@ -122,7 +121,7 @@ TrackedVector<float> GatherTrainingSample(const ColumnReader& vector_column,
     StreamRowBatches(vector_column, rows, ctx, reservoir_sink);
   } else {
     TrackedVector<size_t> order(n_seg, alloc);
-    std::iota(order.begin(), order.end(), size_t{0});
+    absl::c_iota(order, size_t{0});
     pcg32 seg_rng{seed};
     Shuffle<size_t>(order, seg_rng);
 

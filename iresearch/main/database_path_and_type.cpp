@@ -3,6 +3,8 @@
 #include "iresearch/storage/magic_bytes.hpp"
 #include "iresearch/main/client_context.hpp"
 
+#include <absl/strings/ascii.h>
+
 namespace duckdb {
 
 string DBPathAndType::ExtensionPrefix(const string &path) {
@@ -30,14 +32,14 @@ void DBPathAndType::ExtractExtensionPrefix(string &path, string &db_type) {
 		// Store the raw user prefix normalized to lowercase. The alias is
 		// applied only at lookup/comparison sites — symmetric with how the
 		// `TYPE 'xxx'` option preserves the user-supplied value.
-		db_type = StringUtil::Lower(extension);
+		db_type = absl::AsciiStrToLower(extension);
 	}
 }
 
 void DBPathAndType::CheckMagicBytes(QueryContext context, FileSystem &fs, string &path, string &db_type) {
 	// if there isn't - check the magic bytes of the file (if any)
 	auto file_type = MagicBytes::CheckMagicBytes(context, fs, path);
-	db_type = string();
+	db_type.clear();
 	if (file_type == DataFileType::SQLITE_FILE) {
 		db_type = "sqlite";
 	}

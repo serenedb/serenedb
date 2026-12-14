@@ -5,6 +5,9 @@
 #include "iresearch/execution/operator/aggregate/aggregate_object.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 static vector<LogicalType> GetPayloadTypes(const vector<unique_ptr<Expression>> &aggregates) {
@@ -240,15 +243,8 @@ SourceResultType PhysicalLimitedDistinct::GetDataInternal(ExecutionContext &cont
 
 InsertionOrderPreservingMap<string> PhysicalLimitedDistinct::ParamsToString() const {
 	InsertionOrderPreservingMap<string> result;
-	string groups_str;
-	for (idx_t i = 0; i < groups.size(); i++) {
-		if (i > 0) {
-			groups_str += "\n";
-		}
-		groups_str += groups[i]->GetName();
-	}
-	result["Groups"] = groups_str;
-	result["Limit"] = to_string(limit);
+	result["Groups"] = absl::StrJoin(groups, "\n", ExpressionNameFormatter());
+	result["Limit"] = absl::StrCat(limit);
 	return result;
 }
 

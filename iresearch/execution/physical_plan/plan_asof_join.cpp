@@ -453,23 +453,20 @@ optional_ptr<PhysicalOperator> PhysicalPlanGenerator::PlanAsOfInequalityJoin(Log
 	// IEJoin(left, window, conditions || asof_comp ~op asof_end)
 	auto left_expr = asof_comp.GetLHS().Copy();
 	auto right_expr = make_uniq<BoundReferenceExpression>(asof_type, window_types.size() - 1);
-	ExpressionType comparison;
-	switch (asof_comp.GetComparisonType()) {
-	case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
-		comparison = ExpressionType::COMPARE_LESSTHAN;
-		break;
-	case ExpressionType::COMPARE_GREATERTHAN:
-		comparison = ExpressionType::COMPARE_LESSTHANOREQUALTO;
-		break;
-	case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-		comparison = ExpressionType::COMPARE_GREATERTHAN;
-		break;
-	case ExpressionType::COMPARE_LESSTHAN:
-		comparison = ExpressionType::COMPARE_GREATERTHANOREQUALTO;
-		break;
-	default:
-		throw InternalException("Invalid ASOF JOIN comparison for IEJoin");
-	}
+	const auto comparison = [&]() -> ExpressionType {
+		switch (asof_comp.GetComparisonType()) {
+		case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
+			return ExpressionType::COMPARE_LESSTHAN;
+		case ExpressionType::COMPARE_GREATERTHAN:
+			return ExpressionType::COMPARE_LESSTHANOREQUALTO;
+		case ExpressionType::COMPARE_LESSTHANOREQUALTO:
+			return ExpressionType::COMPARE_GREATERTHAN;
+		case ExpressionType::COMPARE_LESSTHAN:
+			return ExpressionType::COMPARE_GREATERTHANOREQUALTO;
+		default:
+			throw InternalException("Invalid ASOF JOIN comparison for IEJoin");
+		}
+	}();
 	JoinCondition asof_upper(std::move(left_expr), std::move(right_expr), comparison);
 
 	op.conditions.emplace_back(std::move(asof_upper));

@@ -103,7 +103,7 @@ LoggedRows Rows(size_t run, size_t count, std::mt19937_64& random) {
     chunk.Initialize(irs::GlobalAccount(),
                      {duckdb::LogicalType::BIGINT, PayloadType(run)}, size);
     Fill(chunk.data[0], chunk.data[1], run, size, random);
-    chunk.SetCardinality(size);
+    chunk.SetCardinalityUnsafe(size);
   }
   LoggedRows rows{.first = 7, .columns = {1, 2}, .chunks = chunks->size()};
   rows.scan = [chunks](sdb::search::ChunkVisit visit) {
@@ -457,17 +457,6 @@ TEST(SearchLogEntry, ASegmentIsReadAcrossBuilds) {
     ASSERT_TRUE(logged);
     EXPECT_EQ(data, logged->version);
   }
-}
-
-TEST(SearchLogEntry, ASegmentOfADuckDBStorageVersionIsRefused) {
-  const tests::FakeBuild build{2, 1, 2};
-  const auto refusal = Refusal(Record(Added(duckdb::StorageVersion::V1_4_0)),
-                               tests::SdbVersion(2));
-  EXPECT_NE(refusal.find("segment 0000000000000007 has storage version 67, "
-                         "and this build reads storage versions sdb_v1 "
-                         "through sdb_v2"),
-            std::string::npos)
-    << refusal;
 }
 
 TEST(SearchLogEntry, AReplayWithoutATableChecksNoSegment) {

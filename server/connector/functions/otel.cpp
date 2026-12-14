@@ -968,42 +968,40 @@ void SourceExecute(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
       break;
     }
   }
-  output.SetCardinality(row);
+  output.SetCardinalityUnsafe(row);
 }
 
-void Decode(std::string_view wire, bool protobuf,
-            simdjson::ondemand::parser& parser, otel::ExportLogsRequest& out) {
+void Decode(std::string_view wire, bool protobuf, utils::JsonParser& parser,
+            otel::ExportLogsRequest& out) {
   if (protobuf) {
     otel::DecodeLogsRequest(wire, out);
   } else {
-    otel::ParseLogsRequest(wire, parser, out, /*padded=*/true);
+    otel::ParseLogsRequest(wire, parser, out);
   }
 }
 
-void Decode(std::string_view wire, bool protobuf,
-            simdjson::ondemand::parser& parser,
+void Decode(std::string_view wire, bool protobuf, utils::JsonParser& parser,
             otel::ExportTracesRequest& out) {
   if (protobuf) {
     otel::DecodeTracesRequest(wire, out);
   } else {
-    otel::ParseTracesRequest(wire, parser, out, /*padded=*/true);
+    otel::ParseTracesRequest(wire, parser, out);
   }
 }
 
-void Decode(std::string_view wire, bool protobuf,
-            simdjson::ondemand::parser& parser,
+void Decode(std::string_view wire, bool protobuf, utils::JsonParser& parser,
             otel::ExportMetricsRequest& out) {
   if (protobuf) {
     otel::DecodeMetricsRequest(wire, out);
   } else {
-    otel::ParseMetricsRequest(wire, parser, out, /*padded=*/true);
+    otel::ParseMetricsRequest(wire, parser, out);
   }
 }
 
 template<typename Request>
 struct ParsedPayload {
   std::string wire;
-  simdjson::ondemand::parser parser;
+  utils::JsonParser parser;
   Request request;
 };
 
@@ -1021,7 +1019,7 @@ duckdb::unique_ptr<duckdb::FunctionData> ParseBind(
     parsed->wire = DecodeBase64Payload(parsed->wire);
   }
   const size_t size = parsed->wire.size();
-  parsed->wire.append(otel::kJsonPadding, '\0');
+  parsed->wire.append(simdjson::SIMDJSON_PADDING, '\0');
   Decode(std::string_view{parsed->wire.data(), size}, protobuf, parsed->parser,
          parsed->request);
   parsed->request.wire_bytes = size;

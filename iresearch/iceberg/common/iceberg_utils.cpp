@@ -15,6 +15,11 @@
 #include "iresearch/iceberg/core/metadata/iceberg_table_metadata.hpp"
 #include "iresearch/catalog/catalog_entry_retriever.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
+#include <absl/strings/str_join.h>
+#include <fast_float/fast_float.h>
+
 namespace duckdb {
 
 int64_t IcebergUtils::AddFileSizeChecked(int64_t total, int64_t file_size_in_bytes) {
@@ -42,13 +47,15 @@ idx_t IcebergUtils::ParseByteSizeOptionallyFormatted(const string &input) {
 		return result;
 	}
 
-	try {
-		auto parsed = std::stoll(input);
-		return parsed;
-	} catch (...) {
+	int64_t parsed = 0;
+	if (fast_float::from_chars_advanced(input.data(), input.data() + input.size(), parsed,
+	                                    fast_float::parse_options {fast_float::chars_format::allow_leading_plus |
+	                                                               fast_float::chars_format::skip_white_space})
+	        .ec != std::errc {}) {
 		throw InvalidConfigurationException("Invalid format for 'write.target-file-size-bytes' (%s), error: %s", input,
 		                                    error);
 	}
+	return parsed;
 }
 
 CopyFunctionCatalogEntry &IcebergUtils::GetCopyFunction(ClientContext &context, const Identifier &name) {
@@ -105,7 +112,7 @@ string IcebergUtils::FileToString(const string &path, FileSystem &fs) {
 }
 
 static string ExtractIcebergScanPath(const string &sql) {
-	auto lower_sql = StringUtil::Lower(sql);
+	auto lower_sql = absl::AsciiStrToLower(sql);
 	auto start = lower_sql.find("iceberg_scan('");
 	if (start == string::npos) {
 		throw InvalidInputException("Could not find ICEBERG_SCAN in referenced view");
@@ -171,8 +178,8 @@ optional_ptr<SchemaCatalogEntry> IcebergUtils::GetSchemaEntry(CatalogEntryRetrie
 	default: {
 		// input: catalog.schema (schema may contain dots for nested namespaces)
 		auto catalog_name = qualified_name[0];
-		vector<string> schema_parts(qualified_name.begin() + 1, qualified_name.end());
-		auto schema_name = StringUtil::Join(schema_parts, ".");
+		auto schema_name =
+		    absl::StrJoin(qualified_name.begin() + 1, qualified_name.end(), ".", IdentifierNameFormatter());
 		auto lookup_info = EntryLookupInfo(CatalogType::SCHEMA_ENTRY,
 		                                   QualifiedName(catalog_name, Identifier(), Identifier(schema_name)));
 		return retriever.GetSchema(use, lookup_info, OnEntryNotFound::THROW_EXCEPTION);
@@ -257,7 +264,7 @@ string IcebergUtils::GzFileToString(const string &path, FileSystem &fs) {
 }
 
 string IcebergUtils::GetFullPath(const string &iceberg_path, const string &relative_file_path, FileSystem &fs) {
-	auto lpath = StringUtil::Lower(relative_file_path);
+	auto lpath = absl::AsciiStrToLower(relative_file_path);
 	auto found = lpath.rfind("/metadata/");
 	if (found != string::npos) {
 		return fs.JoinPath(iceberg_path, relative_file_path.substr(found + 1));
@@ -268,7 +275,7 @@ string IcebergUtils::GetFullPath(const string &iceberg_path, const string &relat
 		return fs.JoinPath(iceberg_path, relative_file_path.substr(found + 1));
 	}
 
-	if (StringUtil::StartsWith(lpath, "data/") || StringUtil::StartsWith(lpath, "metadata/")) {
+	if (absl::StartsWith(lpath, "data/") || absl::StartsWith(lpath, "metadata/")) {
 		return fs.JoinPath(iceberg_path, relative_file_path);
 	}
 

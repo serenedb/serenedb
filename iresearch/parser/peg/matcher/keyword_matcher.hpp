@@ -1,5 +1,8 @@
 #pragma once
 
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/parser/peg/matcher.hpp"
 #include "iresearch/common/string.hpp"
 
@@ -49,7 +52,7 @@ public:
 	}
 
 	string ToString() const override {
-		return "'" + keyword + "'";
+		return absl::StrCat("'", keyword, "'");
 	}
 
 	//! Custom matchers must not be filtered using ordinary literal semantics by default.
@@ -71,7 +74,7 @@ private:
 			return false;
 		}
 		const auto matches = literal_table ? state.token_iterator.CurrentLiteralInfo(*literal_table) == literal_info
-		                                   : StringUtil::CIEquals(keyword, token->text);
+		                                   : absl::EqualsIgnoreCase(keyword, token->text);
 		if (matches) {
 			// move to the next token
 			state.token_iterator.Advance();

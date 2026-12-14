@@ -7,6 +7,8 @@
 #include "iresearch/common/arrow/arrow_schema_util.hpp"
 #include "iresearch/arrow/ipc/file_format.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 namespace ext_arrow {
@@ -76,16 +78,16 @@ void AddTypeMetadata(ArrowSchema *schema, const LogicalType &type, const string 
 	// The <namespace>:type value: DuckDB's name for the type without its parameters, or
 	// its alias such as JSON
 	if (type.HasAlias()) {
-		metadata.emplace_back(type_metadata_namespace + kTypeKey, type.GetAlias());
+		metadata.emplace_back(absl::StrCat(type_metadata_namespace, kTypeKey), type.GetAlias());
 	} else {
-		metadata.emplace_back(type_metadata_namespace + kTypeKey, magic_enum::enum_name(type.id()));
+		metadata.emplace_back(absl::StrCat(type_metadata_namespace, kTypeKey), magic_enum::enum_name(type.id()));
 	}
-	metadata.emplace_back(type_metadata_namespace + kTypeDetailsKey, type.ToString());
+	metadata.emplace_back(absl::StrCat(type_metadata_namespace, kTypeDetailsKey), type.ToString());
 	if (type.id() == LogicalTypeId::DECIMAL) {
 		uint8_t width, scale;
 		type.GetDecimalProperties(width, scale);
-		metadata.emplace_back(type_metadata_namespace + kTypePrecisionKey, to_string(width));
-		metadata.emplace_back(type_metadata_namespace + kTypeScaleKey, to_string(scale));
+		metadata.emplace_back(absl::StrCat(type_metadata_namespace, kTypePrecisionKey), absl::StrCat(width));
+		metadata.emplace_back(absl::StrCat(type_metadata_namespace, kTypeScaleKey), absl::StrCat(scale));
 	}
 	SetSchemaMetadata(schema, metadata);
 	// Arrow keeps map keys and values under an entries struct, which has no DuckDB type
@@ -131,7 +133,7 @@ void ArrowStreamWriter::InitSchema(const ArrowSchema &schema_p, const vector<pai
 	}
 	if (size_metadata) {
 		// Reserve space for the longest totals before writing any record batches
-		const auto max_size = std::to_string(NumericLimits<int64_t>::Maximum());
+		const auto max_size = absl::StrCat(NumericLimits<int64_t>::Maximum());
 		SetSchemaMetadata(schema.get(), {{kTotalCompressedSize, max_size}, {kTotalUncompressedSize, max_size}});
 	}
 	ArrowBatchStatsInit(
@@ -202,8 +204,8 @@ void ArrowStreamWriter::WriteFooter() {
 	ArrowSchemaCopy(*(schema.get()), *(footer_schema.get()));
 	if (size_metadata) {
 		SetSchemaMetadata(footer_schema.get(),
-		                  {{kTotalCompressedSize, std::to_string(batch_stats.total_compressed_size)},
-		                   {kTotalUncompressedSize, std::to_string(batch_stats.total_uncompressed_size)}});
+		                  {{kTotalCompressedSize, absl::StrCat(batch_stats.total_compressed_size)},
+		                   {kTotalUncompressedSize, absl::StrCat(batch_stats.total_uncompressed_size)}});
 		// Update the opening schema to match the footer without changing its reserved size
 		serializer->SerializeSchema(footer_schema.get(), schema_message_size);
 		auto opening_schema = serializer->GetHeader();

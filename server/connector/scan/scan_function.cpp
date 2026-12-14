@@ -123,8 +123,7 @@ void ClassifySegments(ScanGlobalState& g) {
   irs::ColFilterStateCache init_states{init_budget};
   irs::ColFilterClassification cls;
   for (uint32_t si = 0; si < g.total_segments; ++si) {
-    ClassifySegmentColFilters(g.reader[si], g, g.col_filters, init_states, cls,
-                              false);
+    ClassifySegmentColFilters(g.reader[si], g, g.col_filters, init_states, cls);
     SDB_IF_FAILURE("classify_segments_keep_dead") { cls.segment_dead = false; }
     if (!cls.segment_dead) {
       g.segment_order.push_back(si);
@@ -217,12 +216,12 @@ std::vector<float> EvaluateQueryVector(duckdb::ClientContext& context,
                                          &error)) {
     bad(absl::StrCat("is not a ", target.ToString(), ": ", error).c_str());
   }
-  casted.Flatten(1);
+  casted.Flatten();
   if (!duckdb::FlatVector::Validity(casted).RowIsValid(0)) {
     bad("is NULL");
   }
-  auto& child = duckdb::ArrayVector::GetEntry(casted);
-  child.Flatten(vs.dims);
+  auto& child = duckdb::ArrayVector::GetChild(casted);
+  child.Flatten();
   if (!duckdb::FlatVector::Validity(child).CheckAllValid(vs.dims)) {
     bad("holds NULL");
   }

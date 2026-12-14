@@ -15,6 +15,9 @@
 #include "iresearch/transaction/transaction_manager.hpp"
 #include "iresearch/catalog/catalog.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/str_split.h>
+
 namespace duckdb {
 
 //===--------------------------------------------------------------------===//
@@ -29,7 +32,7 @@ string AttachOptions::OptionSetting(std::string_view name) {
 	if (ACCESS_MODE_OPTIONS.contains(name)) {
 		return "access_mode";
 	}
-	return StringUtil::Lower(name);
+	return absl::AsciiStrToLower(name);
 }
 
 AttachOptions::AttachOptions(const unordered_map<string, Value> &attach_options, const AccessMode default_access_mode)
@@ -47,7 +50,7 @@ AttachOptions::AttachOptions(const unordered_map<string, Value> &attach_options,
 			// Extract the database type. Normalize case so that
 			// `TYPE sqlite` and `TYPE 'SQLite'` are equivalent.
 			// `TYPE sqlite` and `TYPE 'sqlite3'` are NOT equivalent, aliasing to be applied on comparison
-			db_type = StringUtil::Lower(StringValue::Get(entry.second.DefaultCastAs(LogicalType::VARCHAR)));
+			db_type = absl::AsciiStrToLower(StringValue::Get(entry.second.DefaultCastAs(LogicalType::VARCHAR)));
 			continue;
 		}
 
@@ -155,10 +158,10 @@ bool AttachedDatabase::IsReadOnly() const {
 	return type.load(std::memory_order_relaxed) == AttachedDatabaseType::READ_ONLY_DATABASE;
 }
 
-static string RemoveQueryParams(const string &name) {
-	auto vec = StringUtil::Split(name, "?");
-	D_ASSERT(!vec.empty());
-	return vec[0];
+static string RemoveQueryParams(std::string_view name) {
+	auto parts = absl::StrSplit(name, "?", absl::SkipEmpty());
+	auto first = parts.begin();
+	return string(first == parts.end() ? name : *first);
 }
 
 Identifier AttachedDatabase::ExtractDatabaseName(DatabaseInstance &db, const string &dbpath) {

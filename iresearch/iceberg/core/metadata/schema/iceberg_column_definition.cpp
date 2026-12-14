@@ -8,17 +8,24 @@
 #include "iresearch/function/scalar/generic_functions.hpp"
 #include "iresearch/iceberg/common/iceberg_default.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_split.h>
+#include <fast_float/fast_float.h>
+
+#include <utility>
+
 namespace duckdb {
 
 // https://iceberg.apache.org/spec/#schemas
 
 //! Hexadecimal values are given without the proper escape sequences, so we add them, for simplicity of conversion
-static string AddEscapesToBlob(const string &hexadecimal_string) {
+static string AddEscapesToBlob(std::string_view hexadecimal_string) {
 	string result;
 	D_ASSERT(hexadecimal_string.size() % 2 == 0);
 	for (idx_t i = 0; i < hexadecimal_string.size() / 2; i++) {
-		result += "\\x";
-		result += hexadecimal_string.substr(i * 2, 2);
+		absl::StrAppend(&result, "\\x", hexadecimal_string.substr(i * 2, 2));
 	}
 	return result;
 }
@@ -79,6 +86,27 @@ LogicalType IcebergColumnDefinition::ParsePrimitiveType(const rest_api_objects::
 	return ParsePrimitiveTypeString(type_str);
 }
 
+LogicalType IcebergColumnDefinition::ParseDecimalType(std::string_view type_str) {
+	D_ASSERT(type_str[7] == '(');
+	D_ASSERT(type_str.back() == ')');
+	const auto start = type_str.find('(');
+	const auto end = type_str.rfind(')');
+	const std::pair<std::string_view, std::string_view> digits =
+	    absl::StrSplit(type_str.substr(start + 1, end - start), absl::MaxSplits(',', 1));
+	constexpr fast_float::parse_options syntax {fast_float::chars_format::allow_leading_plus |
+	                                            fast_float::chars_format::skip_white_space};
+	int32_t width = 0;
+	int32_t scale = 0;
+	if (fast_float::from_chars_advanced(digits.first.data(), digits.first.data() + digits.first.size(), width, syntax)
+	            .ec != std::errc {} ||
+	    fast_float::from_chars_advanced(digits.second.data(), digits.second.data() + digits.second.size(), scale,
+	                                    syntax)
+	            .ec != std::errc {}) {
+		throw InvalidConfigurationException("Invalid decimal type format: %s", type_str);
+	}
+	return LogicalType::DECIMAL(width, scale);
+}
+
 LogicalType IcebergColumnDefinition::ParsePrimitiveTypeString(const string &type_str) {
 	if (type_str == "boolean") {
 		return LogicalType::BOOLEAN;
@@ -119,25 +147,15 @@ LogicalType IcebergColumnDefinition::ParsePrimitiveTypeString(const string &type
 	if (type_str == "uuid") {
 		return LogicalType::UUID;
 	}
-	if (StringUtil::StartsWith(type_str, "fixed")) {
+	if (absl::StartsWith(type_str, "fixed")) {
 		// FIXME: use fixed size type in DuckDB
 		return LogicalType::BLOB;
 	}
 	if (type_str == "binary") {
 		return LogicalType::BLOB;
 	}
-	if (StringUtil::StartsWith(type_str, "decimal")) {
-		D_ASSERT(type_str[7] == '(');
-		D_ASSERT(type_str.back() == ')');
-		auto start = type_str.find('(');
-		auto end = type_str.rfind(')');
-		auto raw_digits = type_str.substr(start + 1, end - start);
-		auto digits = StringUtil::Split(raw_digits, ',');
-		D_ASSERT(digits.size() == 2);
-
-		auto width = std::stoi(digits[0]);
-		auto scale = std::stoi(digits[1]);
-		return LogicalType::DECIMAL(width, scale);
+	if (absl::StartsWith(type_str, "decimal")) {
+		return ParseDecimalType(type_str);
 	}
 	if (type_str == "variant") {
 		return LogicalType::VARIANT();
@@ -145,7 +163,7 @@ LogicalType IcebergColumnDefinition::ParsePrimitiveTypeString(const string &type
 	if (type_str == "unknown") {
 		return LogicalType::SQLNULL;
 	}
-	if (StringUtil::StartsWith(type_str, "geometry")) {
+	if (absl::StartsWith(type_str, "geometry")) {
 		// Geometry is an Iceberg v3 type stored as WKB binary in parquet.
 		// The type string may include a CRS parameter: geometry(<crs>)
 		if (type_str == "geometry") {
@@ -155,14 +173,14 @@ LogicalType IcebergColumnDefinition::ParsePrimitiveTypeString(const string &type
 		if (type_str.size() > 9 && type_str[8] == '(' && type_str.back() == ')') {
 			auto crs_str = type_str.substr(9, type_str.size() - 10);
 			// Catalogs can serialize the default CRS as either geometry or geometry(ogc:crs84).
-			if (StringUtil::CIEquals(crs_str, IcebergConstants::DefaultGeometryCRS)) {
+			if (absl::EqualsIgnoreCase(crs_str, IcebergConstants::DefaultGeometryCRS)) {
 				return LogicalType::GEOMETRY(IcebergConstants::DefaultGeometryCRS);
 			}
 			return LogicalType::GEOMETRY(crs_str);
 		}
 		throw InvalidConfigurationException("Invalid geometry type format: %s", type_str);
 	}
-	if (StringUtil::StartsWith(type_str, "geography")) {
+	if (absl::StartsWith(type_str, "geography")) {
 		throw NotImplementedException("Geography support");
 	}
 	throw InvalidConfigurationException("Unrecognized primitive type: %s", type_str);
@@ -431,8 +449,8 @@ static bool DefaultsAreEqual(const unique_ptr<Value> &a, const unique_ptr<Value>
 }
 
 void IcebergColumnDefinition::RemoveChild(const string &name) {
-	auto it = std::find_if(children.begin(), children.end(), [&name](const unique_ptr<IcebergColumnDefinition> &child) {
-		return StringUtil::CIEquals(child->name, name);
+	auto it = absl::c_find_if(children, [&name](const unique_ptr<IcebergColumnDefinition> &child) {
+		return absl::EqualsIgnoreCase(child->name, name);
 	});
 	if (it == children.end()) {
 		throw InternalException("Can't delete child by name '%s', no child by that name exists", name);
@@ -488,8 +506,8 @@ void IcebergColumnDefinition::RewriteType() {
 }
 
 optional_ptr<const IcebergColumnDefinition> IcebergColumnDefinition::GetChild(const string &name) const {
-	auto it = std::find_if(children.begin(), children.end(), [&name](const unique_ptr<IcebergColumnDefinition> &child) {
-		return StringUtil::CIEquals(child->name, name);
+	auto it = absl::c_find_if(children, [&name](const unique_ptr<IcebergColumnDefinition> &child) {
+		return absl::EqualsIgnoreCase(child->name, name);
 	});
 	if (it == children.end()) {
 		return nullptr;

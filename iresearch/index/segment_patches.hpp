@@ -50,6 +50,8 @@ class SegmentPatches {
   std::span<const FieldPatch> Fields() const noexcept { return _fields; }
   doc_id_t Docs() const noexcept { return _docs; }
 
+  std::shared_ptr<const SegmentPatches> Unbound() const;
+
   std::span<const ColumnReader* const> Columns(const Segment& segment) const {
     return Get(segment).columns;
   }
@@ -65,6 +67,9 @@ class SegmentPatches {
                      std::span<const FieldPatch> fields,
                      const Segment& segment);
 
+#ifdef SDB_DEV
+    const Segment* segment = nullptr;
+#endif
     ArenaAllocator arena;
     containers::Fixed<ColumnReader::Owned> nulls;
     containers::Fixed<ColumnReader::Owned> patched;

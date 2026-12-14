@@ -187,7 +187,6 @@ TEST_P(WildcardFilterTestCase, simple_sequential_order) {
   // empty prefix test collector call count for field/term/finish
   {
     Docs docs{1, 4, 9, 16, 21, 24, 26, 29, 31, 32};
-    Costs costs{docs.size()};
     size_t finish_count = 0;
     uint64_t finish_docs_with_field = 0;
     uint64_t finish_docs_with_term = 0;
@@ -215,7 +214,6 @@ TEST_P(WildcardFilterTestCase, simple_sequential_order) {
   // match all
   {
     Docs docs{31, 32, 1, 4, 9, 16, 21, 24, 26, 29};
-    Costs costs{docs.size()};
 
     std::array<irs::Scorer::ptr, 1> order{
       irs::MakeTrackedUnique<tests::sort::FrequencySort>(TestAccount())};
@@ -227,7 +225,6 @@ TEST_P(WildcardFilterTestCase, simple_sequential_order) {
   // prefix
   {
     Docs docs{31, 32, 1, 4, 16, 21, 26, 29};
-    Costs costs{docs.size()};
 
     std::array<irs::Scorer::ptr, 1> order{
       irs::MakeTrackedUnique<tests::sort::FrequencySort>(TestAccount())};

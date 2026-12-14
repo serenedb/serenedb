@@ -14,6 +14,8 @@
 #include "iresearch/function/variant/variant_shredding.hpp"
 #include "iresearch/function/cast/cast_statistics.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 static void AssertVariant(const BaseStatistics &stats) {
@@ -219,11 +221,10 @@ LogicalType ToStructuredType(const LogicalType &shredding) {
 	if (typed_value.id() == LogicalTypeId::STRUCT) {
 		auto &struct_children = StructType::GetChildTypes(typed_value);
 		child_list_t<LogicalType> structured_children;
+		structured_children.reserve(struct_children.size());
 		vector<idx_t> indices(struct_children.size());
-		for (idx_t i = 0; i < indices.size(); i++) {
-			indices[i] = i;
-		}
-		std::sort(indices.begin(), indices.end(), [&](const idx_t &lhs, const idx_t &rhs) {
+		absl::c_iota(indices, 0);
+		absl::c_sort(indices, [&](const idx_t &lhs, const idx_t &rhs) {
 			auto &a = struct_children[lhs].first;
 			auto &b = struct_children[rhs].first;
 			return a < b;
@@ -232,7 +233,7 @@ LogicalType ToStructuredType(const LogicalType &shredding) {
 			auto &child = struct_children[index];
 			structured_children.emplace_back(child.first, ToStructuredType(child.second));
 		}
-		return LogicalType::STRUCT(structured_children);
+		return LogicalType::STRUCT(std::move(structured_children));
 	} else if (typed_value.id() == LogicalTypeId::LIST) {
 		auto &child_type = ListType::GetChildType(typed_value);
 		return LogicalType::LIST(ToStructuredType(child_type));
@@ -401,14 +402,10 @@ static Value GetShreddedStatsStruct(const BaseStatistics &stats, bool fully_shre
 		child_list_t<Value> result;
 		auto &fields = StructType::GetChildTypes(typed_value.GetType());
 		vector<idx_t> indices(fields.size());
-		for (idx_t i = 0; i < indices.size(); i++) {
-			indices[i] = i;
-		}
-		std::sort(indices.begin(), indices.end(), [&](const idx_t &lhs, const idx_t &rhs) {
-			auto &a = fields[lhs].first;
-			auto &b = fields[rhs].first;
-			return std::lexicographical_compare(a.GetIdentifierName().begin(), a.GetIdentifierName().end(),
-			                                    b.GetIdentifierName().begin(), b.GetIdentifierName().end());
+		absl::c_iota(indices, 0);
+		absl::c_sort(indices, [&](const idx_t &lhs, const idx_t &rhs) {
+			return absl::c_lexicographical_compare(fields[lhs].first.GetIdentifierName(),
+			                                       fields[rhs].first.GetIdentifierName());
 		});
 		for (idx_t i = 0; i < indices.size(); i++) {
 			auto &child_stats = StructStats::GetChildStats(typed_value, indices[i]);

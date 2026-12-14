@@ -72,7 +72,7 @@ struct ICUStrptime : public ICUDateFunc {
 	};
 
 	static void ParseFormatSpecifier(string_t &format_specifier, StrpTimeFormat &format) {
-		format.format_specifier = format_specifier.GetString();
+		format.format_specifier = format_specifier.AsView();
 		const auto error = StrTimeFormat::ParseFormatSpecifier(format.format_specifier, format);
 		if (!error.empty()) {
 			throw InvalidInputException("Failed to parse format specifier %s: %s", format.format_specifier, error);
@@ -378,13 +378,9 @@ struct ICUStrptime : public ICUDateFunc {
 		bool has_offset = false;
 		auto success = Timestamp::TryConvertTimestampTZ(str, len, us, true, has_offset, tz, nanos, parameters.strict);
 		if (success != TimestampCastResult::SUCCESS) {
-			string msg;
-			if (success == TimestampCastResult::ERROR_RANGE) {
-				msg = Timestamp::RangeError(string(str, len));
-			} else {
-				msg = Timestamp::FormatError(string(str, len));
-			}
-			HandleCastError::AssignError(msg, parameters);
+			HandleCastError::AssignError(success == TimestampCastResult::ERROR_RANGE ? Timestamp::RangeError(input)
+			                                                                         : Timestamp::FormatError(input),
+			                             parameters);
 			return nullopt;
 		} else if (!has_offset) {
 			// Convert parts to a TZ (default or parsed) if no offset was provided
@@ -470,7 +466,7 @@ struct ICUStrptime : public ICUDateFunc {
 			    optional<timestamp_t> local;
 			    idx_t pos = 0;
 			    if (!Time::TryConvertTimeTZ(str, len, pos, result, has_offset, zone, local, false)) {
-				    HandleCastError::AssignError(Time::ConversionError(string(str, len)), parameters);
+				    HandleCastError::AssignError(Time::ConversionError(input), parameters);
 				    all_converted = false;
 				    return nullopt;
 			    }
@@ -481,7 +477,7 @@ struct ICUStrptime : public ICUDateFunc {
 			    const auto at = local ? *local : timestamp_t(today.value + result.time().value);
 			    int32_t offset;
 			    if (!tz || !TryGetTimeTZInputOffset(*tz, zone.AsView(), at, local.has_value(), offset)) {
-				    HandleCastError::AssignError(Time::ConversionError(string(str, len)), parameters);
+				    HandleCastError::AssignError(Time::ConversionError(input), parameters);
 				    all_converted = false;
 				    return nullopt;
 			    }

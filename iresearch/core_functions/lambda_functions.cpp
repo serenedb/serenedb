@@ -352,7 +352,7 @@ LogicalType LambdaFunctions::BindBinaryChildren(const vector<LogicalType> &funct
 
 static bool IsSingleElementRun(const LambdaFunctions::LambdaInfo &info) {
 	if (info.row_count == 0 || info.row_count > STANDARD_VECTOR_SIZE || info.list_column_format.sel->IsSet() ||
-	    !info.list_column_format.validity.AllValid()) {
+	    !info.list_column_format.validity.CannotHaveNull()) {
 		return false;
 	}
 	const auto first_offset = info.list_entries[0].offset;

@@ -8,6 +8,8 @@
 #include "iresearch/common/types/string.hpp"
 #include "iresearch/common/identifier.hpp"
 
+#include <absl/strings/match.h>
+
 namespace duckdb {
 
 ExceptionFormatValue::ExceptionFormatValue(double dbl_val)
@@ -33,7 +35,7 @@ ExceptionFormatValue::ExceptionFormatValue(const String &str_val) : ExceptionFor
 
 template <>
 ExceptionFormatValue ExceptionFormatValue::CreateFormatValue(const PhysicalType &value) {
-	return ExceptionFormatValue(TypeIdToString(value));
+	return CreateFormatValue<std::string_view>(magic_enum::enum_name(value));
 }
 template <>
 ExceptionFormatValue ExceptionFormatValue::CreateFormatValue(const LogicalType &value) {
@@ -58,16 +60,6 @@ ExceptionFormatValue ExceptionFormatValue::CreateFormatValue(const String &value
 template <>
 ExceptionFormatValue ExceptionFormatValue::CreateFormatValue(const Identifier &value) {
 	return SQLQuotedIdentifier::ToString(value);
-}
-
-template <>
-ExceptionFormatValue ExceptionFormatValue::CreateFormatValue(const SQLString &value) {
-	return SQLString::ToString(value.raw_string);
-}
-
-template <>
-ExceptionFormatValue ExceptionFormatValue::CreateFormatValue(const SQLIdentifier &value) {
-	return SQLIdentifier::ToString(value.raw_string);
 }
 
 template <>
@@ -115,7 +107,7 @@ string ExceptionFormatValue::Format(std::string_view msg, std::vector<ExceptionF
 		return StringFormat::Printf(msg, format_args);
 	} catch (std::exception &ex) { // LCOV_EXCL_START
 		// work-around for oss-fuzz limiting memory which causes issues here
-		if (StringUtil::Contains(ex.what(), "fuzz mode")) {
+		if (absl::StrContains(ex.what(), "fuzz mode")) {
 			throw InvalidInputException(msg);
 		}
 		throw InternalException(

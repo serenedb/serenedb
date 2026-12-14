@@ -24,7 +24,6 @@ enum class QueryNodeType : uint8_t {
 	SET_OPERATION_NODE = 2,
 	BOUND_SUBQUERY_NODE = 3,
 	RECURSIVE_CTE_NODE = 4,
-	CTE_NODE = 5,
 	UPDATE_QUERY_NODE = 7,
 	DELETE_QUERY_NODE = 8,
 	INSERT_QUERY_NODE = 9,
@@ -71,6 +70,7 @@ public:
 	virtual unique_ptr<QueryNode> Copy() const = 0;
 
 	string ResultModifiersToString() const;
+	static string SelectListToString(const vector<unique_ptr<ParsedExpression>> &select_list);
 
 	virtual void Serialize(Serializer &serializer) const;
 	static unique_ptr<QueryNode> Deserialize(Deserializer &deserializer);

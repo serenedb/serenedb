@@ -1,4 +1,7 @@
 #include "iresearch/clickhouse/storage/clickhouse_insert.hpp"
+
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/clickhouse/storage/clickhouse_catalog.hpp"
 #include "iresearch/clickhouse/storage/clickhouse_transaction.hpp"
 #include "iresearch/clickhouse/storage/clickhouse_table_entry.hpp"
@@ -56,8 +59,8 @@ unique_ptr<GlobalSinkState> ClickHouseInsert::GetGlobalSinkState(ClientContext &
 		insert_table = &table.get_mutable()->Cast<ClickHouseTableEntry>();
 	}
 	auto result = make_uniq<ClickHouseInsertGlobalState>(*insert_table);
-	result->qualified_table =
-	    ClickHouseQuoteIdentifier(insert_table->database) + "." + ClickHouseQuoteIdentifier(insert_table->table);
+	result->qualified_table = absl::StrCat(ClickHouseQuoteIdentifier(insert_table->database), ".",
+	                                       ClickHouseQuoteIdentifier(insert_table->table));
 
 	auto &columns = insert_table->GetColumns();
 	for (idx_t col_index = 0; col_index < columns.LogicalColumnCount(); col_index++) {
@@ -94,7 +97,7 @@ SinkResultType ClickHouseInsert::Sink(ExecutionContext &context, DataChunk &chun
 		for (idx_t c = 0; c < chunk.ColumnCount(); c++) {
 			VectorOperations::Cast(context.client, chunk.data[c], cast_chunk.data[c], chunk.size());
 		}
-		cast_chunk.SetCardinality(chunk.size());
+		cast_chunk.SetCardinalityUnsafe(chunk.size());
 		write_chunk = &cast_chunk;
 	}
 
@@ -129,7 +132,7 @@ SourceResultType ClickHouseInsert::GetDataInternal(ExecutionContext &context, Da
                                                    OperatorSourceInput &input) const {
 	auto &insert_gstate = sink_state->Cast<ClickHouseInsertGlobalState>();
 	chunk.SetChildCardinality(1);
-	chunk.SetValue(0, 0, Value::BIGINT(insert_gstate.insert_count));
+	chunk.data[0].SetValue(0, Value::BIGINT(insert_gstate.insert_count));
 	return SourceResultType::FINISHED;
 }
 

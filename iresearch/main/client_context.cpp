@@ -2,6 +2,8 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
 
 #include "iresearch/catalog/catalog.hpp"
 #include "iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp"
@@ -410,9 +412,9 @@ void ClientContext::CheckIfPreparedStatementIsExecutable(PreparedStatementData &
 			throw InvalidInputException("Database %s not found", modified_database);
 		}
 		if (entry->IsReadOnly()) {
-			throw InvalidInputException(StringUtil::Format(
+			throw InvalidInputException(
 			    "Cannot execute statement of type \"%s\" on database %s which is attached in read-only mode!",
-			    StatementTypeToString(statement.statement_type), modified_database));
+			    StatementTypeToString(statement.statement_type), modified_database);
 		}
 		meta_transaction.ModifyDatabase(*entry, it.second.modifications);
 	}
@@ -533,7 +535,7 @@ ClientContext::PrepareInternal(ClientContextLock &lock, unique_ptr<SQLStatement>
                                optional_ptr<const Identifier> name) {
 	auto statement_query = statement->query;
 	// prepare the statement under a generated name - the returned PreparedStatement only refers to that name
-	Identifier handle(string(PREPARED_STATEMENT_HANDLE_PREFIX) + UUID::ToString(UUID::GenerateRandomUUID()));
+	Identifier handle(absl::StrCat(PREPARED_STATEMENT_HANDLE_PREFIX, UUID::ToString(UUID::GenerateRandomUUID())));
 	auto prepare = make_uniq<PrepareStatement>();
 	prepare->name = handle;
 	prepare->query = statement_query;
@@ -1032,8 +1034,8 @@ void ClientContext::CheckFileAccess(const string &requested, RoleCapability suff
 		if (granted == path) {
 			return true;
 		}
-		if (!granted.empty() && StringUtil::StartsWith(path, granted) &&
-		    (StringUtil::EndsWith(granted, "/") || path[granted.size()] == '/')) {
+		if (!granted.empty() && absl::StartsWith(path, granted) &&
+		    (absl::EndsWith(granted, "/") || path[granted.size()] == '/')) {
 			return true;
 		}
 		return FileSystem::HasGlob(granted) && Glob(path.c_str(), path.size(), granted.c_str(), granted.size());
@@ -1345,7 +1347,6 @@ ParserOptions ClientContext::GetParserOptions() {
 	ParserOptions options;
 	options.identifier_case_mode = Settings::Get<PreserveIdentifierCaseSetting>(*this);
 	options.integer_division = Settings::Get<IntegerDivisionSetting>(*this);
-	options.regex_match_operator_semantics = Settings::Get<RegexMatchOperatorSemanticsSetting>(*this);
 	options.grammar = CompiledGrammar::Get(*this);
 	return options;
 }
@@ -1359,12 +1360,10 @@ ClientProperties ClientContext::GetClientProperties() {
 	}
 	bool arrow_use_list_view = Settings::Get<ArrowOutputListViewSetting>(*this);
 	bool arrow_lossless_conversion = Settings::Get<ArrowLosslessConversionSetting>(*this);
-	bool arrow_use_string_view = Settings::Get<ProduceArrowStringViewSetting>(*this);
 	auto arrow_format_version = Settings::Get<ArrowOutputVersionSetting>(*this);
 	return {timezone,
 	        arrow_offset_size,
 	        arrow_use_list_view,
-	        arrow_use_string_view,
 	        arrow_lossless_conversion,
 	        arrow_format_version,
 	        this};

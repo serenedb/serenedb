@@ -7,7 +7,6 @@ operate/logging.md copied
 reference/postgresql-compatibility/index.md unlinked
 reference/postgresql-compatibility/serenedb-extensions.md copied
 reference/sql/constraints.md copied
-reference/sql/expressions/star.md copied
 reference/sql/expressions/subqueries.md copied
 reference/sql/functions/aggregates.md copied
 reference/sql/functions/map.md copied

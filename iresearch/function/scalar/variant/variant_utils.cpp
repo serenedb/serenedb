@@ -3,7 +3,6 @@
 #include "iresearch/common/vector/variant_vector.hpp"
 #include "iresearch/function/scalar/variant_utils.hpp"
 #include "iresearch/common/typedefs.hpp"
-#include "iresearch/common/enum_util.hpp"
 #include "iresearch/common/types/string_type.hpp"
 #include "iresearch/common/types/decimal.hpp"
 #include "iresearch/common/serializer/varint.hpp"

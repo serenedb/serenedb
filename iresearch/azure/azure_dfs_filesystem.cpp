@@ -23,6 +23,8 @@
 #include <azure/storage/files/datalake/datalake_file_system_client.hpp>
 #include <azure/storage/files/datalake/datalake_options.hpp>
 #include <azure/storage/files/datalake/datalake_responses.hpp>
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
 #include <cstddef>
 #include <filesystem>
 
@@ -82,7 +84,7 @@ static void Walk(const Azure::Storage::Files::DataLake::DataLakeFileSystemClient
 					if (!etag.empty()) {
 						options.emplace("etag", Value(std::move(etag)));
 					}
-					out_result->push_back(info);
+					out_result->push_back(std::move(info));
 				}
 			}
 		}
@@ -255,7 +257,7 @@ bool AzureDfsStorageFileSystem::CreateDirectoryExtended(const string &dirname, c
 	try {
 		return file_system_client.GetDirectoryClient(dir_url.path).CreateIfNotExists().Value.Created;
 	} catch (const Azure::Storage::StorageException &e) {
-		throw IOException({{"status_code", std::to_string(int(e.StatusCode))}},
+		throw IOException({{"status_code", absl::StrCat(e.StatusCode)}},
 		                  "AzureDfsStorageFileSystem creating directory '%s' failed with %s Reason Phrase: %s", dirname,
 		                  e.ErrorCode, e.ReasonPhrase);
 	}
@@ -342,12 +344,11 @@ vector<OpenFileInfo> AzureDfsStorageFileSystem::Glob(const string &path, FileOpe
 
 	if (!result.empty()) {
 		const auto path_result_prefix =
-		    (azure_url.is_fully_qualified ? (azure_url.prefix + azure_url.storage_account_name + '.' +
-		                                     azure_url.endpoint + '/' + azure_url.container)
-		                                  : (azure_url.prefix + azure_url.container)) +
-		    '/';
+		    azure_url.is_fully_qualified ? absl::StrCat(azure_url.prefix, azure_url.storage_account_name, ".",
+		                                                azure_url.endpoint, "/", azure_url.container, "/")
+		                                 : absl::StrCat(azure_url.prefix, azure_url.container, "/");
 		for (auto &elt : result) {
-			elt.path = path_result_prefix + elt.path;
+			elt.path = absl::StrCat(path_result_prefix, elt.path);
 		}
 	}
 
@@ -366,7 +367,7 @@ bool AzureDfsStorageFileSystem::ListFilesExtended(const string &path_in,
 	auto fs = storage_context->As<AzureDfsContextState>().GetDfsFileSystemClient(url.container);
 	auto dir_client = fs.GetDirectoryClient(url.path);
 
-	auto child_strip_len = url.path.size() + (StringUtil::EndsWith(url.path, "/") ? 0 : 1);
+	auto child_strip_len = url.path.size() + (absl::EndsWith(url.path, "/") ? 0 : 1);
 	bool rv = false;
 	for (auto page = dir_client.ListPaths(listing.recursive); page.HasPage(); page.MoveToNextPage()) {
 		for (auto &child : page.Paths) {
@@ -442,7 +443,7 @@ void AzureDfsStorageFileSystem::LoadRemoteFileInfo(AzureFileHandle &handle) {
 			return truncate_file();
 		}
 		// NOTE: honor convention for S3/Azure "foo/" empty file -> "foo" dir marker
-		auto is_dir = StringUtil::EndsWith(afh.GetPath(), "/") || res_props.Value.IsDirectory;
+		auto is_dir = absl::EndsWith(afh.GetPath(), "/") || res_props.Value.IsDirectory;
 		return set_props(is_dir, res_props.Value.FileSize, ToTimestamp(res_props.Value.LastModified),
 		                 res_props.Value.ETag.ToString());
 	} catch (const Azure::Storage::StorageException &e) {

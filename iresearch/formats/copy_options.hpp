@@ -19,6 +19,8 @@
 #include "iresearch/formats/utf8_validation.hpp"
 #include "iresearch/formats/value_codecs.hpp"
 
+#include <absl/strings/match.h>
+
 namespace duckdb {
 
 enum class CopyFormat : uint8_t { TEXT, CSV, BINARY };
@@ -180,23 +182,23 @@ struct CopyCompression {
 
 CopyCompression ParseCompressionOptions(optional_ptr<const Value> compression, optional_ptr<const Value> level,
                                         std::initializer_list<BlockCodec> block_codecs = {},
-                                        optional<BlockCodec> default_block = nullopt, const string &format = string());
+                                        optional<BlockCodec> default_block = nullopt, std::string_view format = {});
 CopyCompression ParseCompressionOptions(const identifier_map_t<vector<Value>> &options,
                                         std::initializer_list<BlockCodec> block_codecs = {},
-                                        optional<BlockCodec> default_block = nullopt, const string &format = string());
+                                        optional<BlockCodec> default_block = nullopt, std::string_view format = {});
 void CheckCopyCompression(const FileCompressionType &compression, optional<int64_t> level);
 void TakeBlockCompressionOptions(identifier_map_t<vector<Value>> &options,
-                                 std::initializer_list<BlockCodec> block_codecs, const string &format);
+                                 std::initializer_list<BlockCodec> block_codecs, std::string_view format);
 vector<pair<string, string>> CopyOptionKeyValues(const Value &kv_struct, const string &what, bool text);
 int64_t CopyOptionInteger(const Value &value, const Identifier &key);
 
-InvalidInputException CopyError(const string &sqlstate, const string &message, const string &context = string(),
-                                const string &detail = string(), const string &hint = string());
+InvalidInputException CopyError(std::string_view sqlstate, std::string_view message, std::string_view context = {},
+                                std::string_view detail = {}, std::string_view hint = {});
 
-[[noreturn]] void ThrowCopyError(const char *sqlstate, const string &message);
+[[noreturn]] void ThrowCopyError(std::string_view sqlstate, std::string_view message);
 
-[[noreturn]] void ThrowCopyError(const char *sqlstate, const string &message, const string &context,
-                                 const string &detail = string(), const string &hint = string());
+[[noreturn]] void ThrowCopyError(std::string_view sqlstate, std::string_view message, std::string_view context,
+                                 std::string_view detail = {}, std::string_view hint = {});
 
 CopyFormatOptions ParseCopyFormatOptions(CopyFormat format, bool from, const identifier_map_t<vector<Value>> &options);
 
@@ -218,7 +220,7 @@ optional_idx FindCopyColumn(const COLUMNS &columns, const string &name, NAME_OF 
 		}
 	}
 	for (idx_t i = 0; i < columns.size(); i++) {
-		if (StringUtil::CIEquals(name_of(columns[i]), name)) {
+		if (absl::EqualsIgnoreCase(name_of(columns[i]), name)) {
 			return i;
 		}
 	}

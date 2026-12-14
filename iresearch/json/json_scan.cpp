@@ -4,13 +4,17 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/query_result.hpp"
 
-#include "iresearch/common/enum_util.hpp"
 #include "iresearch/common/multi_file/multi_file_reader.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/json/json_structure.hpp"
 #include "iresearch/json/json_transform.hpp"
 #include "iresearch/common/multi_file/multi_file_list.hpp"
+
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 
 namespace duckdb {
 
@@ -138,7 +142,7 @@ bool JSONScan::ParseOption(ClientContext &context, const Identifier &key, const 
 		return true;
 	}
 	if (key == "format") {
-		auto arg = StringUtil::Lower(StringValue::Get(value));
+		auto arg = absl::AsciiStrToLower(StringValue::Get(value));
 		static const auto FORMAT_OPTIONS =
 		    case_insensitive_map_t<JSONFormat> {{"auto", JSONFormat::AUTO_DETECT},
 		                                        {"unstructured", JSONFormat::UNSTRUCTURED},
@@ -147,11 +151,12 @@ bool JSONScan::ParseOption(ClientContext &context, const Identifier &key, const 
 		                                        {"array", JSONFormat::ARRAY}};
 		auto lookup = FORMAT_OPTIONS.find(arg);
 		if (lookup == FORMAT_OPTIONS.end()) {
-			vector<string> valid_options;
-			for (auto &pair : FORMAT_OPTIONS) {
-				valid_options.push_back(StringUtil::Format("'%s'", pair.first));
-			}
-			throw BinderException("format must be one of [%s], not '%s'", StringUtil::Join(valid_options, ", "), arg);
+			throw BinderException("format must be one of [%s], not '%s'",
+			                      absl::StrJoin(FORMAT_OPTIONS, ", ",
+			                                    [](string *out, const auto &pair) {
+				                                    absl::StrAppend(out, "'", pair.first, "'");
+			                                    }),
+			                      arg);
 		}
 		options.format = lookup->second;
 		options.format_specified = true;
@@ -250,8 +255,9 @@ bool JSONScan::ParseOption(ClientContext &context, const Identifier &key, const 
 	if (key == "records") {
 		// records is tri-state: 'auto', 'true' or 'false'. Accept a boolean for the latter two, since
 		// records = false reads more naturally than records = 'false'.
-		auto arg = value.type().id() == LogicalTypeId::BOOLEAN ? string(BooleanValue::Get(value) ? "true" : "false")
-		                                                       : StringValue::Get(value);
+		const std::string_view arg = value.type().id() == LogicalTypeId::BOOLEAN
+		                                 ? std::string_view {BooleanValue::Get(value) ? "true" : "false"}
+		                                 : StringValue::Get(value);
 		if (arg == "auto") {
 			options.record_type = JSONRecordType::AUTO_DETECT;
 		} else if (arg == "true") {
@@ -321,7 +327,7 @@ void JSONScan::BindSchema(ClientContext &context, JSONScanData &json_data, Multi
 	if (!options.geojson.has_value()) {
 		const auto first_file = files.GetFirstFile().path;
 		options.geojson =
-		    StringUtil::CIEndsWith(first_file, ".geojson") || StringUtil::CIEndsWith(first_file, ".geojsonl");
+		    absl::EndsWithIgnoreCase(first_file, ".geojson") || absl::EndsWithIgnoreCase(first_file, ".geojsonl");
 	}
 	// COPY ... FROM hardcodes RECORDS because it takes its columns from the target table. For GeoJSON we still
 	// need to know whether those columns live in a Feature's "properties", so let the structure decide.

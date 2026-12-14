@@ -27,13 +27,13 @@ struct ClickHouseConnectionParams {
 	bool secure = false;
 	clickhouse::CompressionMethod compression = clickhouse::CompressionMethod::LZ4;
 
-	static ClickHouseConnectionParams FromConnectionString(const string &connection_string);
+	static ClickHouseConnectionParams FromConnectionString(std::string_view connection_string);
 	clickhouse::ClientOptions ToClientOptions() const;
 };
 
 //! Parse a decimal port string strictly (no locale, no partial parse),
 //! throwing InvalidInputException on failure. Replaces std::stoul.
-uint16_t ParseClickHousePort(const string &value);
+uint16_t ParseClickHousePort(std::string_view value);
 
 class ClickHouseConnection {
 public:

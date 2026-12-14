@@ -1,6 +1,8 @@
 #include "iresearch/parser/parsed_data/create_foreign_server_info.hpp"
 
-#include "iresearch/parser/keyword_helper.hpp"
+#include <absl/strings/str_cat.h>
+
+#include "iresearch/common/sql_identifier.hpp"
 
 namespace duckdb {
 
@@ -19,7 +21,7 @@ unique_ptr<CreateInfo> CreateForeignServerInfo::Copy() const {
 }
 
 string CreateForeignServerInfo::ToString() const {
-	return "CREATE SERVER " + KeywordHelper::WriteOptionallyQuoted(GetQualifiedName().Name().GetIdentifierName()) + ";";
+	return absl::StrCat("CREATE SERVER ", SQLIdentifier::ToString(GetQualifiedName().Name()), ";");
 }
 
 } // namespace duckdb

@@ -13,7 +13,7 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/limits.hpp"
 
-#include <algorithm>
+#include <absl/algorithm/container.h>
 
 namespace duckdb {
 
@@ -216,7 +216,7 @@ static ColumnConstraintInfo CheckConstraints(TableCatalogEntry &table, const Col
 				}
 			} else {
 				auto &columns = unique.GetColumnNames();
-				if (std::find(columns.begin(), columns.end(), column.GetName()) != columns.end()) {
+				if (absl::c_linear_search(columns, column.GetName())) {
 					constraint_info = true;
 				}
 			}

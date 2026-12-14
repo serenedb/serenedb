@@ -18,6 +18,7 @@
 #include "iresearch/planner/operator/logical_unnest.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 
+#include <absl/algorithm/container.h>
 #include <algorithm>
 
 namespace duckdb {
@@ -29,7 +30,7 @@ static bool IsSupportedUnnestTop(LogicalOperatorType type) {
 }
 
 static optional_idx FindBindingIndex(const vector<ColumnBinding> &bindings, const ColumnBinding &binding) {
-	auto entry = std::find(bindings.begin(), bindings.end(), binding);
+	auto entry = absl::c_find(bindings, binding);
 	if (entry == bindings.end()) {
 		return optional_idx();
 	}

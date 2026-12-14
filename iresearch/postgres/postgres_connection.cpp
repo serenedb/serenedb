@@ -1,3 +1,6 @@
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/storage/table_storage_info.hpp"
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/main/client_context.hpp"
@@ -100,7 +103,7 @@ unique_ptr<PostgresResult> PostgresConnection::TryQuery(optional_ptr<ClientConte
 	if (ResultHasError(result)) {
 		if (error_message) {
 			auto error = result ? PQresultErrorMessage(result) : PQerrorMessage(GetConn());
-			*error_message = StringUtil::Format("Failed to execute query \"" + query + "\": " + string(error));
+			*error_message = absl::StrCat("Failed to execute query \"", query, "\": ", error);
 		}
 		PQclear(result);
 		return nullptr;
@@ -129,7 +132,7 @@ vector<unique_ptr<PostgresResult>> PostgresConnection::ExecuteQueries(ClientCont
 	auto res = PQsendQuery(GetConn(), queries.c_str());
 	if (res == 0) {
 		LogQuery(context, queries, start);
-		throw std::runtime_error("Failed to execute query \"" + queries + "\": " + string(PQerrorMessage(GetConn())));
+		throw std::runtime_error(absl::StrCat("Failed to execute query \"", queries, "\": ", PQerrorMessage(GetConn())));
 	}
 	vector<unique_ptr<PostgresResult>> results;
 	string error_message;
@@ -141,7 +144,7 @@ vector<unique_ptr<PostgresResult>> PostgresConnection::ExecuteQueries(ClientCont
 		auto result = make_uniq<PostgresResult>(res);
 		if (ResultHasError(res)) {
 			if (error_message.empty()) {
-				error_message = "Failed to execute query \"" + queries + "\": " + string(PQresultErrorMessage(res));
+				error_message = absl::StrCat("Failed to execute query \"", queries, "\": ", PQresultErrorMessage(res));
 			}
 			continue;
 		}
@@ -169,7 +172,7 @@ PostgresVersion PostgresConnection::GetPostgresVersion(ClientContext &context) {
 	if (result->GetInt64(0, 1) > 0) {
 		version.type_v = PostgresInstanceType::AURORA;
 	}
-	if (StringUtil::Contains(pg_version_string, "Redshift")) {
+	if (absl::StrContains(pg_version_string, "Redshift")) {
 		version.type_v = PostgresInstanceType::REDSHIFT;
 	}
 	return version;

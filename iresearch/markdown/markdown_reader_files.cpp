@@ -11,6 +11,12 @@
 #include "iresearch/parser/tableref/table_function_ref.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
+
+#include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+
 #include <algorithm>
 
 namespace duckdb {
@@ -29,7 +35,7 @@ static string PathFileName(const string &path) {
 static string LowerExtension(const string &file_name) {
 	// ASCII-only: a path byte >= 0x80 is negative as a signed char, which ::tolower
 	// is not defined for.
-	auto name = StringUtil::Lower(file_name);
+	auto name = absl::AsciiStrToLower(file_name);
 	for (auto &compression : {FileCompressionType::GZIP, FileCompressionType::ZSTD}) {
 		if (IsFileCompressed(name, compression)) {
 			name.resize(name.size() - CompressionExtensionFromType(compression).size());
@@ -38,7 +44,7 @@ static string LowerExtension(const string &file_name) {
 	}
 	auto dot_pos = name.find_last_of('.');
 	if (dot_pos == string::npos) {
-		return string();
+		return {};
 	}
 	return name.substr(dot_pos + 1);
 }
@@ -100,7 +106,7 @@ vector<OpenFileInfo> MarkdownReader::GetFiles(ClientContext &context, const Valu
 		auto files = GetGlobFiles(context, fs.JoinPath(directory, "*.md"));
 		auto markdown_files = GetGlobFiles(context, fs.JoinPath(directory, "*.markdown"));
 		files.insert(files.end(), markdown_files.begin(), markdown_files.end());
-		std::sort(files.begin(), files.end());
+		absl::c_sort(files);
 		result.insert(result.end(), files.begin(), files.end());
 	};
 	auto processPath = [&](const string &markdown_path) {
@@ -121,7 +127,7 @@ vector<OpenFileInfo> MarkdownReader::GetFiles(ClientContext &context, const Valu
 		}
 
 		// Third: if it looks like a directory, try to glob out all of the markdown children
-		if (StringUtil::EndsWith(markdown_path, "/")) {
+		if (absl::EndsWith(markdown_path, "/")) {
 			addDirectory(markdown_path);
 			return;
 		}
@@ -137,7 +143,7 @@ vector<OpenFileInfo> MarkdownReader::GetFiles(ClientContext &context, const Valu
 		}
 
 		if (ignore_errors) {
-			context.WarnUser(StringUtil::Format("Skipped %s, it does not exist", markdown_path));
+			context.WarnUser(absl::StrCat("Skipped ", markdown_path, ", it does not exist"));
 			return;
 		} else if (markdown_path.find("://") != string::npos && markdown_path.find("file://") != 0) {
 			throw InvalidInputException("Remote file does not exist or is not accessible: %s", markdown_path);
@@ -163,7 +169,7 @@ vector<OpenFileInfo> MarkdownReader::GetFiles(ClientContext &context, const Valu
 			if (!ignore_errors) {
 				throw InvalidInputException("File is not a markdown file: %s", file.path);
 			}
-			context.WarnUser(StringUtil::Format("Skipped %s, it is not a markdown file", file.path));
+			context.WarnUser(absl::StrCat("Skipped ", file.path, ", it is not a markdown file"));
 			continue;
 		}
 		if (!ListedType(file).empty()) {
@@ -176,7 +182,7 @@ vector<OpenFileInfo> MarkdownReader::GetFiles(ClientContext &context, const Valu
 			} else if (!ignore_errors) {
 				throw InvalidInputException("File does not exist: %s", file.path);
 			} else {
-				context.WarnUser(StringUtil::Format("Skipped %s, it does not exist", file.path));
+				context.WarnUser(absl::StrCat("Skipped ", file.path, ", it does not exist"));
 			}
 		} catch (const NotImplementedException &) {
 			// File system doesn't support file existence checking, assume it exists
@@ -222,7 +228,7 @@ vector<OpenFileInfo> MarkdownReader::GetGlobFiles(ClientContext &context, const 
 	} catch (const NotImplementedException &) {
 		// No glob support
 	}
-	std::sort(result.begin(), result.end());
+	absl::c_sort(result);
 	return result;
 }
 
@@ -242,7 +248,7 @@ MarkdownReader::MarkdownText MarkdownReader::ReadMarkdownFile(ClientContext &con
 	auto memory = file->Memory();
 	const std::string_view content(memory.data, size);
 	if (!Value::StringIsValid(content.data(), content.size())) {
-		throw ErrorManager::InvalidUnicodeError(string(content), "markdown file");
+		throw ErrorManager::InvalidUnicodeError(content, "markdown file");
 	}
 
 	// Normalize content if requested

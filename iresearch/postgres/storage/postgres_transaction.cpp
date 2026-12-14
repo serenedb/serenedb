@@ -1,4 +1,7 @@
 #include "iresearch/postgres/storage/postgres_transaction.hpp"
+
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/catalog/catalog.hpp"
 #include "iresearch/postgres/storage/postgres_catalog.hpp"
@@ -63,24 +66,20 @@ string PostgresTransaction::GetBeginTransactionQuery() {
 }
 
 string PostgresTransaction::GetBeginTransactionQuery(PostgresIsolationLevel isolation_level, AccessMode access_mode) {
-	string result = "BEGIN TRANSACTION ISOLATION LEVEL ";
-	switch (isolation_level) {
-	case PostgresIsolationLevel::READ_COMMITTED:
-		result += "READ COMMITTED";
-		break;
-	case PostgresIsolationLevel::REPEATABLE_READ:
-		result += "REPEATABLE READ";
-		break;
-	case PostgresIsolationLevel::SERIALIZABLE:
-		result += "SERIALIZABLE";
-		break;
-	default:
-		throw InternalException("Unsupported isolation level");
-	}
-	if (access_mode == AccessMode::READ_ONLY) {
-		result += " READ ONLY";
-	}
-	return result;
+	const auto level = [&]() -> std::string_view {
+		switch (isolation_level) {
+		case PostgresIsolationLevel::READ_COMMITTED:
+			return "READ COMMITTED";
+		case PostgresIsolationLevel::REPEATABLE_READ:
+			return "REPEATABLE READ";
+		case PostgresIsolationLevel::SERIALIZABLE:
+			return "SERIALIZABLE";
+		default:
+			throw InternalException("Unsupported isolation level");
+		}
+	}();
+	return absl::StrCat("BEGIN TRANSACTION ISOLATION LEVEL ", level,
+	                    access_mode == AccessMode::READ_ONLY ? " READ ONLY" : "");
 }
 
 PostgresConnection &PostgresTransaction::GetConnectionWithoutTransaction() {
@@ -122,14 +121,12 @@ unique_ptr<PostgresResult> PostgresTransaction::Query(const string &query, const
 	auto &con = GetConnectionRaw();
 	if (transaction_state == PostgresTransactionState::TRANSACTION_NOT_YET_STARTED) {
 		transaction_state = PostgresTransactionState::TRANSACTION_STARTED;
-		string transaction_start = GetBeginTransactionQuery();
 		if (params.Empty()) {
-			transaction_start += ";\n";
-			return con.Query(GetContext(), transaction_start + query);
+			return con.Query(GetContext(), absl::StrCat(GetBeginTransactionQuery(), ";\n", query));
 		}
 		// PQexecParams allows a single command only -- start the transaction
 		// separately.
-		con.Execute(GetContext(), transaction_start);
+		con.Execute(GetContext(), GetBeginTransactionQuery());
 		return con.Query(GetContext(), query, params);
 	}
 	return con.Query(GetContext(), query, params);
@@ -151,9 +148,7 @@ vector<unique_ptr<PostgresResult>> PostgresTransaction::ExecuteQueries(ClientCon
 	auto &con = GetConnectionRaw();
 	if (transaction_state == PostgresTransactionState::TRANSACTION_NOT_YET_STARTED) {
 		transaction_state = PostgresTransactionState::TRANSACTION_STARTED;
-		string transaction_start = GetBeginTransactionQuery();
-		transaction_start += ";\n";
-		return con.ExecuteQueries(context, transaction_start + queries);
+		return con.ExecuteQueries(context, absl::StrCat(GetBeginTransactionQuery(), ";\n", queries));
 	}
 	return con.ExecuteQueries(context, queries);
 }

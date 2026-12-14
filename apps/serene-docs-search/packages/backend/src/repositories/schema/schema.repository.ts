@@ -168,7 +168,7 @@ export const SchemaRepository = {
                 trail VARCHAR,
                 body VARCHAR,
                 hash VARCHAR${embeddingCol}
-            )`);
+            ) WITH (optimize_top_k = 'bm25(1.2, 0.4)')`);
 
         // vector ANN opclass is `ivf` (SereneDB v26.07.x; `hnsw` was rejected
         // as an unknown opclass — the built-in vector opclass is ivf here)
@@ -185,8 +185,7 @@ export const SchemaRepository = {
         await ctx.pool.query(`
             CREATE INDEX ${ctx.index} ON ${ctx.table}
             USING inverted (id, title ${ctx.dict}, trail ${ctx.dict}, body ${ctx.dict}${exactCols}, lower(code) ${ctx.ngramDict}${vectorCol})
-            INCLUDE (path, url, anchor, crumb, grp, kind, level)
-            WITH (optimize_top_k = 'bm25(1.2, 0.4)')`);
+            INCLUDE (path, url, anchor, crumb, grp, kind, level)`);
 
         if (dim != null) await MetaRepository.set("embedding_dim", String(dim));
         await MetaRepository.set("schema_signature", sig);

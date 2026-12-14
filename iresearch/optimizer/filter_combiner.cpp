@@ -33,6 +33,7 @@
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
 
 namespace duckdb {
 
@@ -632,8 +633,8 @@ static bool GetCaseInsensitivePrefixBounds(const string &prefix, string &min_pre
 		if (byte & 0x80) {
 			return false;
 		}
-		auto lower_byte = static_cast<uint8_t>(StringUtil::CharacterToLower(c));
-		min_prefix.push_back(StringUtil::CharacterToUpper(c));
+		auto lower_byte = static_cast<uint8_t>(absl::ascii_tolower(c));
+		min_prefix.push_back(absl::ascii_toupper(c));
 		switch (lower_byte) {
 		case 'i':
 			max_prefix += "\xC4\xB0"; // U+0130 LATIN CAPITAL LETTER I WITH DOT ABOVE

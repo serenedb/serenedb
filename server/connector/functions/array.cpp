@@ -252,9 +252,8 @@ struct IntegerList {
   duckdb::UnifiedVectorFormat values;
 
   IntegerList(const duckdb::Vector& vector, duckdb::idx_t count) {
-    vector.ToUnifiedFormat(count, lists);
-    duckdb::ListVector::GetChild(vector).ToUnifiedFormat(
-      duckdb::ListVector::GetListSize(vector), values);
+    vector.ToUnifiedFormat(lists);
+    duckdb::ListVector::GetChild(vector).ToUnifiedFormat(values);
   }
 };
 
@@ -413,7 +412,7 @@ void ShuffleFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
   SDB_IF_FAILURE("array_shuffle_limit_4") { max_selectable = 4; }
   const auto count = args.size();
   duckdb::UnifiedVectorFormat lists;
-  args.data[0].ToUnifiedFormat(count, lists);
+  args.data[0].ToUnifiedFormat(lists);
   std::optional<duckdb::VectorIterator<int32_t>> samples;
   if (args.ColumnCount() > 1) {
     samples.emplace(args.data[1]);

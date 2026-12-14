@@ -418,9 +418,6 @@ int BasicMain() {
   auto& engine = irs::DuckDBEngine::Instance();
   engine.Initialize();
 
-  // Initialize subsystems (required once per process).
-  irs::InitOptimizeRules();
-
   {
     auto scorer = irs::BM25::Make(irs::BM25::Options{});
     auto tokenizer = irs::analysis::TextTokenizer::Make(

@@ -9,6 +9,9 @@
 #include "iresearch/iceberg/planning/scan_plan/iceberg_scan_statistics.hpp"
 #include "iresearch/storage/table/row_group_reorderer.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/match.h>
+
 namespace duckdb {
 
 IcebergScanPlanner::IcebergScanPlanner(ClientContext &context_p, shared_ptr<IcebergScanInfo> scan_info,
@@ -220,7 +223,7 @@ IcebergScanPlanner::GetDataFile(idx_t file_id, annotated_lock_guard<annotated_mu
 			                                       .FileMatchesFilter(manifest_file, manifest_entry)) {
 				continue;
 			}
-			if (StringUtil::CIEquals(data_file.file_format, "puffin")) {
+			if (absl::EqualsIgnoreCase(data_file.file_format, "puffin")) {
 				continue;
 			}
 			data_manifest_entries.push_back(bound_entry);
@@ -252,7 +255,7 @@ void IcebergScanPlanner::EnsureScanOrderApplied(annotated_lock_guard<annotated_m
 			order.push_back(i);
 		}
 		auto &entries = data_manifest_entries;
-		std::sort(order.begin(), order.end(), [&entries](idx_t lhs, idx_t rhs) {
+		absl::c_sort(order, [&entries](idx_t lhs, idx_t rhs) {
 			return entries[lhs].entry.data_file.file_path < entries[rhs].entry.data_file.file_path;
 		});
 		vector<BoundIcebergManifestEntry> sorted;

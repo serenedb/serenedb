@@ -25,6 +25,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <magic_enum/magic_enum.hpp>
@@ -36,6 +37,35 @@
 #include "server/utils/json_builder.h"
 
 namespace sdb::utils {
+
+class JsonParser {
+ public:
+  JsonParser() = default;
+  JsonParser(const JsonParser&) = delete;
+  JsonParser& operator=(const JsonParser&) = delete;
+
+  simdjson::error_code Parse(std::string_view text) {
+    _copy.resize_and_overwrite(
+      text.size() + simdjson::SIMDJSON_PADDING, [&](char* data, size_t size) {
+        std::memcpy(data, text.data(), text.size());
+        std::memset(data + text.size(), ' ', simdjson::SIMDJSON_PADDING);
+        return size;
+      });
+    return Parse(std::string_view{_copy.data(), text.size()}, _copy.size());
+  }
+
+  simdjson::error_code Parse(std::string_view text, size_t capacity) {
+    SDB_ASSERT(capacity >= text.size() + simdjson::SIMDJSON_PADDING);
+    return _parser.iterate(text, capacity).get(_doc);
+  }
+
+  simdjson::ondemand::document& Document() noexcept { return _doc; }
+
+ private:
+  simdjson::ondemand::parser _parser;
+  std::string _copy;
+  simdjson::ondemand::document _doc;
+};
 
 class JsonSink {
   using StringBuilder = sdb::utils::JsonBuilder;

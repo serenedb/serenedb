@@ -1,4 +1,3 @@
-#include "iresearch/common/enum_util.hpp"
 #include "iresearch/execution/operator/aggregate/physical_hash_aggregate.hpp"
 #include "iresearch/execution/operator/join/physical_hash_join.hpp"
 #include "iresearch/execution/operator/join/physical_left_delim_join.hpp"

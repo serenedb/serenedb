@@ -22,6 +22,8 @@
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/column_binding_map.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 TopN::TopN(ClientContext &context_p) : context(context_p) {
@@ -192,7 +194,7 @@ bool TopN::PushdownDistinctOrderBound(LogicalTopN &op, idx_t total) {
 			return false;
 		}
 		const auto binding = node.expression->Cast<BoundColumnRefExpression>().Binding();
-		const auto target = std::find_if(targets.begin(), targets.end(), [&](const unique_ptr<Expression> &expr) {
+		const auto target = absl::c_find_if(targets, [&](const unique_ptr<Expression> &expr) {
 			return expr->GetExpressionType() == ExpressionType::BOUND_COLUMN_REF &&
 			       expr->Cast<BoundColumnRefExpression>().Binding() == binding;
 		});
@@ -200,7 +202,7 @@ bool TopN::PushdownDistinctOrderBound(LogicalTopN &op, idx_t total) {
 			return false;
 		}
 		const auto column = NumericCast<idx_t>(target - targets.begin());
-		if (std::find(columns.begin(), columns.end(), column) == columns.end()) {
+		if (!absl::c_linear_search(columns, column)) {
 			columns.push_back(column);
 			order.emplace_back(node.type, node.null_order);
 		}
@@ -247,7 +249,7 @@ bool TopN::PushdownGroupOrderBound(LogicalTopN &op) {
 			return false;
 		}
 		const idx_t column = binding.column_index;
-		if (std::find(columns.begin(), columns.end(), column) == columns.end()) {
+		if (!absl::c_linear_search(columns, column)) {
 			columns.push_back(column);
 			order.emplace_back(node.type, node.null_order);
 		}

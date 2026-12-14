@@ -25,6 +25,14 @@
 #include "iresearch/common/json_document.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_format.h>
+#include <absl/strings/str_replace.h>
+#include <absl/strings/str_split.h>
+
 #include <utility>
 
 namespace duckdb {
@@ -98,7 +106,7 @@ bool QueryProfiler::PrintOptimizerOutput() const {
 	// Fall back to checking tracked_metrics patterns directly
 	auto &config = ClientConfig::GetConfig(context);
 	for (const auto &pattern : config.tracked_metrics) {
-		if (pattern == "*" || StringUtil::StartsWith(pattern, "optimizer")) {
+		if (pattern == "*" || absl::StartsWith(pattern, "optimizer")) {
 			return true;
 		}
 	}
@@ -315,14 +323,14 @@ static string StripExplainPrefix(const string &sql) {
 		start++;
 	}
 	string rest = sql.substr(start);
-	if (!StringUtil::StartsWith(StringUtil::Upper(rest), "EXPLAIN")) {
+	if (!absl::StartsWith(absl::AsciiStrToUpper(rest), "EXPLAIN")) {
 		return sql;
 	}
 	idx_t pos = 7; // past "EXPLAIN"
 	while (pos < rest.size() && is_space(rest[pos])) {
 		pos++;
 	}
-	if (StringUtil::StartsWith(StringUtil::Upper(rest.substr(pos)), "ANALYZE")) {
+	if (absl::StartsWith(absl::AsciiStrToUpper(rest.substr(pos)), "ANALYZE")) {
 		pos += 7;
 		while (pos < rest.size() && is_space(rest[pos])) {
 			pos++;
@@ -525,7 +533,7 @@ void OperatorProfiler::Flush(const PhysicalOperator &phys_op) {
 
 	auto &info = entry->second;
 	if (info.name.empty()) {
-		info.name = EnumUtil::ToString(phys_op.type);
+		info.name = magic_enum::enum_name(phys_op.type);
 	}
 }
 
@@ -588,20 +596,18 @@ string QueryProfiler::DrawPadded(std::string_view str, idx_t width) {
 		width -= str.size();
 		auto half_spaces = width / 2;
 		auto extra_left_space = NumericCast<idx_t>(width % 2 != 0 ? 1 : 0);
-		return string(half_spaces + extra_left_space, ' ') + str + string(half_spaces, ' ');
+		return absl::StrCat(string(half_spaces + extra_left_space, ' '), str, string(half_spaces, ' '));
 	}
 }
 
 static string RenderTiming(double timing) {
-	string timing_s;
 	if (timing >= 1) {
-		timing_s = StringUtil::Format("%.2f", timing);
-	} else if (timing >= 0.1) {
-		timing_s = StringUtil::Format("%.3f", timing);
-	} else {
-		timing_s = StringUtil::Format("%.4f", timing);
+		return absl::StrFormat("%.2fs", timing);
 	}
-	return timing_s + "s";
+	if (timing >= 0.1) {
+		return absl::StrFormat("%.3fs", timing);
+	}
+	return absl::StrFormat("%.4fs", timing);
 }
 
 void QueryProfiler::RenderQueryTree(BaseTreeRenderer &ss) const {
@@ -612,12 +618,11 @@ void QueryProfiler::RenderQueryTree(BaseTreeRenderer &ss) const {
 		return;
 	}
 
-	// the registered states write profiling info through an ostream - capture it and emit as layout text
-	duckdb::stringstream state_info;
+	string state_info;
 	for (auto &state : context.registered_state->States()) {
-		state->WriteProfilingInformation(state_info);
+		state->WriteProfilingInformation(&state_info);
 	}
-	ss << state_info.str();
+	ss << state_info;
 
 	// "deterministic" renderer setting: zero out non-deterministic values (timing, IO bytes) so
 	// EXPLAIN ANALYZE output is byte-stable in tests.
@@ -648,7 +653,7 @@ void QueryProfiler::RenderQueryTree(BaseTreeRenderer &ss) const {
 	// top border: ╭─ Summary ─╮
 	ss << "╭─ ";
 	ss.Render(title, TreeRenderType::HEADER);
-	ss << " " + StringUtil::Repeat("─", box_width - 5 - title.size()) + "╮\n";
+	ss << absl::StrCat(" ", StringUtil::Repeat("─", box_width - 5 - title.size()), "╮\n");
 	// content rows with the values right-aligned (pad between the key and the value)
 	for (auto &row : rows) {
 		idx_t row_width = row.first.size() + row.second.size();
@@ -659,7 +664,7 @@ void QueryProfiler::RenderQueryTree(BaseTreeRenderer &ss) const {
 		ss << " │\n";
 	}
 	// bottom border
-	ss << "╰" + StringUtil::Repeat("─", box_width - 2) + "╯\n";
+	ss << absl::StrCat("╰", StringUtil::Repeat("─", box_width - 2), "╯\n");
 	// render the main operator tree
 	if (root) {
 		Render(*root, ss);
@@ -670,18 +675,16 @@ Value QueryProfiler::JSONSanitize(const Value &input) {
 	D_ASSERT(input.type().id() == LogicalTypeId::MAP);
 
 	InsertionOrderPreservingMap<string> result;
-	auto children = MapValue::GetChildren(input);
-	for (auto &child : children) {
-		auto struct_children = StructValue::GetChildren(child);
+	for (auto &child : MapValue::GetChildren(input)) {
+		auto &struct_children = StructValue::GetChildren(child);
 		auto key = struct_children[0].GetValue<string>();
-		auto value = struct_children[1].GetValue<string>();
 
-		if (StringUtil::StartsWith(key, "__")) {
-			key = StringUtil::Replace(key, "__", "");
-			key = StringUtil::Replace(key, "_", " ");
+		if (absl::StartsWith(key, "__")) {
+			absl::StrReplaceAll({{"__", ""}}, &key);
+			absl::StrReplaceAll({{"_", " "}}, &key);
 			key = StringUtil::Title(key);
 		}
-		result[key] = value;
+		result[key] = struct_children[1].GetValue<string>();
 	}
 	return Value::MAP(result);
 }
@@ -693,7 +696,7 @@ string QueryProfiler::JSONSanitize(std::string_view text) {
 profiler_metrics_t OperatorMetrics::GetMetrics(const GatheredMetrics &info) const {
 	profiler_metrics_t result;
 	if (info.MetricIsTracked<MetricOperatorType>()) {
-		result["type"] = Value(EnumUtil::ToString(operator_type));
+		result["type"] = Value(magic_enum::enum_name(operator_type));
 	}
 	if (info.MetricIsTracked<MetricOperatorTiming>()) {
 		result["timing"] = Value::DOUBLE(time);
@@ -735,11 +738,11 @@ static void ValueToJSON(JSONStringWriter &writer, const Value &val) {
 		// MAP values (e.g. extra_info) become JSON objects; multiline string values become arrays
 		writer.StartObject();
 		for (auto &child : MapValue::GetChildren(val)) {
-			auto kv = StructValue::GetChildren(child);
+			auto &kv = StructValue::GetChildren(child);
 			auto k = kv[0].GetValue<string>();
 			auto v = kv[1].GetValue<string>();
 			writer.Key(k);
-			auto splits = StringUtil::Split(v, "\n");
+			vector<std::string_view> splits = absl::StrSplit(v, "\n", absl::SkipEmpty());
 			if (splits.size() > 1) {
 				writer.StartArray();
 				for (auto &s : splits) {
@@ -785,13 +788,12 @@ static void QueryProfileResultToJSON(JSONStringWriter &writer, const QueryProfil
 		for (auto &child : node.children) {
 			sorted_children.push_back(*child);
 		}
-		std::sort(sorted_children.begin(), sorted_children.end(),
-		          [](const QueryProfileResult &a, const QueryProfileResult &b) {
-			          if (a.IsNested() != b.IsNested()) {
-				          return !a.IsNested();
-			          }
-			          return a.key < b.key;
-		          });
+		absl::c_sort(sorted_children, [](const QueryProfileResult &a, const QueryProfileResult &b) {
+			if (a.IsNested() != b.IsNested()) {
+				return !a.IsNested();
+			}
+			return a.key < b.key;
+		});
 		for (const QueryProfileResult &child : sorted_children) {
 			D_ASSERT(!child.key.empty());
 			writer.Key(child.key);
@@ -876,7 +878,7 @@ unique_ptr<ProfilingNode> QueryProfiler::CreateTree(const PhysicalOperator &root
 	auto &info = node->GetOperatorMetrics();
 	node->depth = depth;
 
-	info.name = EnumUtil::ToString(root_p.type);
+	info.name = magic_enum::enum_name(root_p.type);
 	info.operator_type = root_p.type;
 	auto params = root_p.ParamsToValue();
 	info.SetExtraInfo(std::move(params));

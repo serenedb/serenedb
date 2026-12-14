@@ -4,8 +4,11 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/icu/datetime/grego.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+
 #include <climits>
-#include <cstdio>
 #include <cstdlib>
 
 #ifdef _WIN32
@@ -448,7 +451,7 @@ static bool TryParseCustomOffset(std::string_view id, int32_t &offset) {
 	static constexpr int32_t MAX_MINUTE = 59;
 	static constexpr int32_t MAX_SECOND = 59;
 
-	if (id.size() < GMT_LENGTH + 2 || !StringUtil::CIEquals(id.substr(0, GMT_LENGTH), "GMT")) {
+	if (id.size() < GMT_LENGTH + 2 || !absl::EqualsIgnoreCase(id.substr(0, GMT_LENGTH), "GMT")) {
 		return false;
 	}
 	int32_t sign;
@@ -464,7 +467,7 @@ static bool TryParseCustomOffset(std::string_view id, int32_t &offset) {
 	auto read_number = [&](idx_t &pos, int32_t &result) {
 		const auto start = pos;
 		result = 0;
-		while (pos < id.size() && StringUtil::CharacterIsDigit(id[pos])) {
+		while (pos < id.size() && absl::ascii_isdigit(id[pos])) {
 			result = result * 10 + (id[pos] - '0');
 			++pos;
 			if (pos - start > 6) {
@@ -610,9 +613,8 @@ static unique_ptr<TimeZone> TryCreateWindowsDefault() {
 		}
 		// the bias already follows the sign convention of the Etc zones, so it is not negated
 		if (offset_minutes % 60 == 0) {
-			char zone[16];
-			snprintf(zone, sizeof(zone), "Etc/GMT%+ld", long(offset_minutes / 60));
-			auto result = TimeZone::TryCreate(zone);
+			auto result =
+			    TimeZone::TryCreate(absl::StrCat("Etc/GMT", offset_minutes > 0 ? "+" : "", offset_minutes / 60));
 			if (result) {
 				return result;
 			}

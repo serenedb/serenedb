@@ -40,6 +40,10 @@
 #include "iresearch/planner/bound_result_modifier.hpp"
 #include "iresearch/common/algorithm.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 BoundStatement Binder::BindNode(CopyQueryNode &node) {
@@ -200,7 +204,7 @@ static idx_t ParseBytesArg(const Identifier &name, Value &arg) {
 	auto cast_arg = arg.DefaultTryCastAs(LogicalType::UBIGINT);
 	if (!cast_arg) {
 		throw BinderException("Unable to parse bytes from \"%s\" for copy option \"%s\" ", arg.ToString(),
-		                      StringUtil::Upper(name.GetIdentifierName()));
+		                      absl::AsciiStrToUpper(name.GetIdentifierName()));
 	}
 	return cast_arg->GetValue<idx_t>();
 }
@@ -841,7 +845,8 @@ vector<Value> BindCopyOption(ClientContext &context, TableFunctionBinder &option
 
 	auto val = ExpressionExecutor::EvaluateScalar(context, *bound_expr, true);
 	if (val.IsNull()) {
-		throw BinderException("NULL is not supported as a valid option for COPY option \"" + name + "\"");
+		throw BinderException(absl::StrCat("NULL is not supported as a valid option for COPY option \"",
+		                                   name.GetIdentifierName(), "\""));
 	}
 	if (val.type().id() == LogicalTypeId::TUPLE) {
 		// unpack unnamed structs (tuples) into a list of options
@@ -854,10 +859,10 @@ vector<Value> BindCopyOption(ClientContext &context, TableFunctionBinder &option
 namespace {
 // Derive the COPY format from a file extension (after stripping a .gz/.zst suffix).
 string ExtractFormat(const string &file_path) {
-	auto format = StringUtil::Lower(file_path);
-	if (StringUtil::EndsWith(format, CompressionExtensionFromType(FileCompressionType::GZIP))) {
+	auto format = absl::AsciiStrToLower(file_path);
+	if (absl::EndsWith(format, CompressionExtensionFromType(FileCompressionType::GZIP))) {
 		format = format.substr(0, format.size() - 3);
-	} else if (StringUtil::EndsWith(format, CompressionExtensionFromType(FileCompressionType::ZSTD))) {
+	} else if (absl::EndsWith(format, CompressionExtensionFromType(FileCompressionType::ZSTD))) {
 		format = format.substr(0, format.size() - 4);
 	}
 	size_t dot_pos = format.rfind('.');
@@ -912,7 +917,7 @@ void Binder::BindCopyOptions(CopyInfo &info) {
 			if (inputs.size() != 1 || inputs[0].type().id() != LogicalTypeId::VARCHAR) {
 				throw ParserException("Unsupported parameter type for FORMAT: expected e.g. FORMAT 'csv', 'parquet'");
 			}
-			info.format = StringUtil::Lower(inputs[0].ToString());
+			info.format = absl::AsciiStrToLower(inputs[0].ToString());
 			info.is_format_auto_detected = false;
 			continue;
 		}

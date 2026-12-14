@@ -22,6 +22,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/functional/any_invocable.h>
+#include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
@@ -34,7 +35,6 @@
 #include <iresearch/catalog/catalog_entry_retriever.hpp>
 #include <iresearch/catalog/dependency_list.hpp>
 #include <iresearch/common/allocator.hpp>
-#include <iresearch/common/enum_util.hpp>
 #include <iresearch/common/enums/compression_type.hpp>
 #include <iresearch/common/exception/binder_exception.hpp>
 #include <iresearch/common/fault_points.hpp>
@@ -74,6 +74,7 @@
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/type_limits.hpp>
+#include <magic_enum/magic_enum.hpp>
 #include <optional>
 #include <string>
 #include <utility>
@@ -312,7 +313,7 @@ void CheckCompressionLevel(std::string_view column_name,
   }
   const uint32_t max_level = irs::codecs::MaxLevel(codec);
   const auto name =
-    duckdb::StringUtil::Lower(duckdb::CompressionTypeToString(codec));
+    absl::AsciiStrToLower(duckdb::CompressionTypeToString(codec));
   if (max_level == 0) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("Column \"", column_name, "\": compression '", name,
@@ -333,7 +334,7 @@ void CheckCompressionLevel(std::string_view column_name,
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
                   ERR_MSG("Can't compress column \"", column_name,
                           "\" with type '", column_type.ToString(),
-                          "' (physical: ", duckdb::EnumUtil::ToString(physical),
+                          "' (physical: ", magic_enum::enum_name(physical),
                           ") using compression type '", codec, "'"));
 }
 

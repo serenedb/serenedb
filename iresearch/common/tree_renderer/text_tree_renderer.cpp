@@ -9,8 +9,13 @@
 #include "utf8proc_wrapper.hpp"
 #include "iresearch/common/typedefs.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
-#include <algorithm>
+#include <absl/strings/str_join.h>
+#include <absl/strings/str_replace.h>
+#include <fast_float/fast_float.h>
 
 namespace duckdb {
 
@@ -19,11 +24,11 @@ namespace {
 //===--------------------------------------------------------------------===//
 // Render-width helpers (UTF8-aware)
 //===--------------------------------------------------------------------===//
-static idx_t RenderLength(const string &str) {
+static idx_t RenderLength(std::string_view str) {
 	return Utf8Proc::RenderWidth(str);
 }
 static idx_t RenderLength(const char *str, idx_t len) {
-	return Utf8Proc::RenderWidth(string(str, len));
+	return Utf8Proc::RenderWidth({str, len});
 }
 
 //===--------------------------------------------------------------------===//
@@ -45,9 +50,6 @@ public:
 
 	bool IsSpaces() const {
 		return text.empty() && spaces > 0;
-	}
-	string Text() const {
-		return IsSpaces() ? string(spaces, ' ') : text;
 	}
 	const string &RawText() const {
 		return text;
@@ -195,7 +197,7 @@ static bool RenderCharEquals(const ExplainLine &line, idx_t col, const char *exp
 			continue;
 		}
 		if (span.IsSpaces()) {
-			return string(expected) == " ";
+			return std::string_view(expected) == " ";
 		}
 		auto &text = span.RawText();
 		idx_t char_idx = 0;
@@ -240,7 +242,8 @@ static void SetLayoutChar(ExplainLine &line, idx_t col, const char *replacement)
 				char_idx++;
 			}
 		}
-		span.SetText(text.substr(0, byte_start) + replacement + text.substr(byte_end));
+		std::string_view view = text;
+		span.SetText(absl::StrCat(view.substr(0, byte_start), replacement, view.substr(byte_end)));
 		return;
 	}
 }
@@ -249,7 +252,7 @@ static void SetLayoutChar(ExplainLine &line, idx_t col, const char *replacement)
 //! the (light) horizontal bus into a child while still connecting along the bus:
 //! e.g. ┬ -> ┰ (heavy drop), ╮ -> ┒ (heavy drop, arm from the left), ├ -> ┟ (heavy drop, arm to the right).
 static const char *ThickDownVariant(const char *glyph) {
-	string g(glyph);
+	std::string_view g(glyph);
 	if (g == "┬") {
 		return "┰";
 	}
@@ -351,30 +354,30 @@ static idx_t MaxNodeRows(const ExplainTreeNode &node) {
 //! The operator name as shown in a box title - underscores become spaces and the result is title-cased
 //! (e.g. HASH_JOIN -> Hash Join)
 static string DisplayName(const string &name, bool upper_case) {
-	if (upper_case || std::any_of(name.begin(), name.end(), [](char c) { return c >= 'a' && c <= 'z'; })) {
+	if (upper_case || absl::c_any_of(name, [](char c) { return c >= 'a' && c <= 'z'; })) {
 		// keep the raw operator name (e.g. HASH_JOIN)
 		return name;
 	}
-	auto result = StringUtil::Title(StringUtil::Replace(name, "_", " "));
+	auto result = StringUtil::Title(absl::StrReplaceAll(name, {{"_", " "}}));
 	// keep known acronyms capitalized (title-casing turns "CTE" into "Cte" and "IE" into "Ie")
-	result = StringUtil::Replace(result, "Cte", "CTE");
-	result = StringUtil::Replace(result, "Ie Join", "IE Join");
+	absl::StrReplaceAll({{"Cte", "CTE"}}, &result);
+	absl::StrReplaceAll({{"Ie Join", "IE Join"}}, &result);
 	return result;
 }
 
 static TreeRenderType GetOperatorType(const ExplainTreeNode &node) {
 	auto &name = node.name;
-	if (StringUtil::Contains(name, "SCAN") || StringUtil::Contains(name, "GET")) {
+	if (absl::StrContains(name, "SCAN") || absl::StrContains(name, "GET")) {
 		return TreeRenderType::NODE_NAME_SCAN;
 	}
-	if (StringUtil::Contains(name, "JOIN") || name == "CROSS_PRODUCT") {
+	if (absl::StrContains(name, "JOIN") || name == "CROSS_PRODUCT") {
 		return TreeRenderType::NODE_NAME_JOIN;
 	}
-	if (StringUtil::Contains(name, "AGGREGATE") || StringUtil::Contains(name, "GROUP_BY") ||
-	    StringUtil::Contains(name, "DISTINCT") || StringUtil::Contains(name, "WINDOW")) {
+	if (absl::StrContains(name, "AGGREGATE") || absl::StrContains(name, "GROUP_BY") ||
+	    absl::StrContains(name, "DISTINCT") || absl::StrContains(name, "WINDOW")) {
 		return TreeRenderType::NODE_NAME_AGGREGATE;
 	}
-	if (StringUtil::Contains(name, "ORDER_BY") || StringUtil::Contains(name, "TOP_N")) {
+	if (absl::StrContains(name, "ORDER_BY") || absl::StrContains(name, "TOP_N")) {
 		return TreeRenderType::NODE_NAME_ORDER;
 	}
 	if (node.children.empty()) {
@@ -423,6 +426,15 @@ static void ConvertSection(const string &title, const ExplainNode &section, vect
 	}
 }
 
+static optional_idx ParseRows(std::string_view text) {
+	idx_t rows = 0;
+	if (fast_float::from_chars(text.data(), text.data() + text.size(), rows).ec == std::errc::result_out_of_range ||
+	    rows == DConstants::INVALID_INDEX) {
+		return optional_idx();
+	}
+	return rows;
+}
+
 //! Build the renderer's plan tree from a RenderTree (mapping the extra_text metadata onto name/details/rows/timing)
 static unique_ptr<ExplainTreeNode> BuildExplainTree(RenderTree &tree, idx_t x, idx_t y) {
 	auto node_p = tree.GetNode(x, y);
@@ -440,22 +452,24 @@ static unique_ptr<ExplainTreeNode> BuildExplainTree(RenderTree &tree, idx_t x, i
 		}
 		if (key == RenderTreeNode::CARDINALITY) {
 			// a huge (e.g. overflowed cross-product) estimate can parse to the invalid sentinel - treat it as unknown
-			auto parsed = idx_t(std::strtoull(value.Scalar().c_str(), nullptr, 10));
-			if (parsed != DConstants::INVALID_INDEX) {
+			auto parsed = ParseRows(value.Scalar());
+			if (parsed.IsValid()) {
 				node->rows = parsed;
 			}
 			continue;
 		}
 		if (key == RenderTreeNode::ESTIMATED_CARDINALITY) {
-			auto parsed = idx_t(std::strtoull(value.Scalar().c_str(), nullptr, 10));
-			if (parsed != DConstants::INVALID_INDEX) {
+			auto parsed = ParseRows(value.Scalar());
+			if (parsed.IsValid()) {
 				node->estimated_rows = parsed;
 			}
 			continue;
 		}
 		if (key == RenderTreeNode::TIMING) {
 			// stored as a formatted "<seconds>s" string - parse the leading number back to seconds
-			node->timing = std::strtod(value.Scalar().c_str(), nullptr);
+			auto &text = value.Scalar();
+			node->timing = 0;
+			fast_float::from_chars(text.data(), text.data() + text.size(), node->timing);
 			continue;
 		}
 		if (value.IsSection()) {
@@ -476,13 +490,11 @@ static unique_ptr<ExplainTreeNode> BuildExplainTree(RenderTree &tree, idx_t x, i
 		for (auto &v : values) {
 			v = StringUtil::StripOuterParens(std::move(v));
 		}
-		// internal keys (e.g. __projections__) are cleaned up for display: __projections__ -> "Projections"
-		string display_key = key;
-		if (StringUtil::StartsWith(display_key, "__")) {
-			display_key = StringUtil::Title(StringUtil::Replace(StringUtil::Replace(display_key, "__", ""), "_", " "));
-		}
 		ExplainDetail detail;
-		detail.key = std::move(display_key);
+		// internal keys (e.g. __projections__) are cleaned up for display: __projections__ -> "Projections"
+		detail.key = absl::StartsWith(key, "__")
+		                 ? StringUtil::Title(absl::StrReplaceAll(absl::StrReplaceAll(key, {{"__", ""}}), {{"_", " "}}))
+		                 : key;
 		detail.values = std::move(values);
 		detail.timing = value.IsTiming();
 		node->details.push_back(std::move(detail));
@@ -527,7 +539,7 @@ static void ZeroOperatorTimings(ExplainTreeNode &node) {
 // Formatting helpers
 //===--------------------------------------------------------------------===//
 static string FormatCount(idx_t count, char thousand_separator) {
-	string result = std::to_string(count);
+	string result = absl::StrCat(count);
 	if (!thousand_separator) {
 		return result;
 	}
@@ -578,11 +590,12 @@ static string TruncateText(const string &text, idx_t max_width) {
 		if (width + char_width > max_width - 1) {
 			break;
 		}
-		result += text.substr(i, next - i);
+		result.append(text, i, next - i);
 		width += char_width;
 		i = next;
 	}
-	return result + "…";
+	result += "…";
+	return result;
 }
 
 //! Truncate keeping the tail visible (e.g. a qualified name's final component - the table - is the most important).
@@ -613,7 +626,7 @@ static string TruncateHead(const string &text, idx_t max_width) {
 		width += char_width;
 		start = c;
 	}
-	return "…" + text.substr(char_starts[start]);
+	return absl::StrCat("…", std::string_view(text).substr(char_starts[start]));
 }
 
 static string CutToWidth(const string &text, idx_t width) {
@@ -631,7 +644,7 @@ static string CutToWidth(const string &text, idx_t width) {
 		if (rendered + char_width > width) {
 			break;
 		}
-		result += text.substr(i, next - i);
+		result.append(text, i, next - i);
 		rendered += char_width;
 		i = next;
 	}
@@ -691,11 +704,15 @@ static vector<string> WrapValues(const vector<string> &values, idx_t budget, idx
 	string cur;
 	idx_t cur_width = 0;
 	for (idx_t k = 0; k < values.size(); k++) {
-		string piece = k + 1 < values.size() ? values[k] + "," : values[k];
+		string piece = k + 1 < values.size() ? absl::StrCat(values[k], ",") : values[k];
 		idx_t piece_width = RenderLength(piece);
 		idx_t sep = cur.empty() ? 0 : 1;
 		if (cur_width + sep + piece_width <= budget) {
-			cur = cur.empty() ? std::move(piece) : cur + " " + piece;
+			if (cur.empty()) {
+				cur = std::move(piece);
+			} else {
+				absl::StrAppend(&cur, " ", piece);
+			}
 			cur_width += sep + piece_width;
 			continue;
 		}
@@ -978,12 +995,13 @@ private:
 		ExplainLine metrics;
 		if (node.rows.IsValid()) {
 			auto rows = node.rows.GetIndex();
-			metrics.emplace_back(FormatCount(rows, thousand_separator) + (rows == 1 ? " row" : " rows"),
+			metrics.emplace_back(absl::StrCat(FormatCount(rows, thousand_separator), rows == 1 ? " row" : " rows"),
 			                     TreeRenderType::ROWS);
 		} else if (node.estimated_rows.IsValid()) {
 			auto estimate = node.estimated_rows.GetIndex();
-			metrics.emplace_back("~" + FormatCount(estimate, thousand_separator) + (estimate == 1 ? " row" : " rows"),
-			                     TreeRenderType::KEY);
+			metrics.emplace_back(
+			    absl::StrCat("~", FormatCount(estimate, thousand_separator), estimate == 1 ? " row" : " rows"),
+			    TreeRenderType::KEY);
 		}
 		if (node.timing >= 0) {
 			if (!metrics.empty()) {
@@ -998,9 +1016,9 @@ private:
 		string name = DisplayName(node.name, upper_case);
 		for (auto &entry : node.details) {
 			if (entry.key == "Table" && !entry.values.empty()) {
-				const string &table = entry.values.front();
+				std::string_view table = entry.values.front();
 				auto pos = table.find_last_of('.');
-				return name + " " + (pos == string::npos ? table : table.substr(pos + 1));
+				return absl::StrCat(name, " ", pos == std::string_view::npos ? table : table.substr(pos + 1));
 			}
 		}
 		return name;
@@ -1030,13 +1048,13 @@ private:
 		BoxMetrics metrics;
 		if (node.rows.IsValid()) {
 			auto rows = node.rows.GetIndex();
-			metrics.left.emplace_back(FormatCount(rows, thousand_separator) + (rows == 1 ? " row" : " rows"),
+			metrics.left.emplace_back(absl::StrCat(FormatCount(rows, thousand_separator), rows == 1 ? " row" : " rows"),
 			                          TreeRenderType::ROWS);
 		} else if (node.estimated_rows.IsValid()) {
 			auto estimate = node.estimated_rows.GetIndex();
-			metrics.left.emplace_back("~" + FormatCount(estimate, thousand_separator) +
-			                              (estimate == 1 ? " row" : " rows"),
-			                          TreeRenderType::KEY);
+			metrics.left.emplace_back(
+			    absl::StrCat("~", FormatCount(estimate, thousand_separator), estimate == 1 ? " row" : " rows"),
+			    TreeRenderType::KEY);
 		}
 		if (node.timing >= 0) {
 			metrics.right.push_back(TimingSpan(node.timing, total_time));
@@ -1123,7 +1141,7 @@ private:
 				}
 				if (has_key) {
 					content.emplace_back();
-					content.back().emplace_back(entry.key + ":", TreeRenderType::KEY);
+					content.back().emplace_back(absl::StrCat(entry.key, ":"), TreeRenderType::KEY);
 				}
 				for (auto &sub_line : SubtreeLines(entry)) {
 					content.push_back(sub_line);
@@ -1133,14 +1151,15 @@ private:
 			if (has_key && DetailIsNarrow(entry)) {
 				content.emplace_back();
 				// keep the trailing colon so a narrow detail reads the same as an inline "Key: value" detail
-				content.back().emplace_back(TruncateText(entry.key + ":", content_width), TreeRenderType::KEY);
+				content.back().emplace_back(TruncateText(absl::StrCat(entry.key, ":"), content_width),
+				                            TreeRenderType::KEY);
 				for (auto &value_line : WrapValues(entry.values, content_width, MaxDetailLines())) {
 					content.emplace_back();
 					content.back().emplace_back(std::move(value_line), TreeRenderType::VALUE);
 				}
 				continue;
 			}
-			string key = has_key ? entry.key + ": " : string();
+			string key = has_key ? absl::StrCat(entry.key, ": ") : string();
 			idx_t key_width = RenderLength(key);
 			if (has_key && key_width >= content_width) {
 				key = TruncateText(key, content_width >= 1 ? content_width - 1 : 1);
@@ -1197,7 +1216,7 @@ private:
 				content_line.push_back(std::move(span));
 			}
 			idx_t padding = content_width >= line_width ? content_width - line_width : 0;
-			content_line.emplace_back(string(padding + 1, ' ') + "│", TreeRenderType::LAYOUT);
+			content_line.emplace_back(absl::StrCat(string(padding + 1, ' '), "│"), TreeRenderType::LAYOUT);
 			block.lines.push_back(std::move(content_line));
 		}
 		block.lines.push_back(Border("╰", "╯", box_width));
@@ -1222,7 +1241,7 @@ private:
 		}
 		idx_t line_content = name_width + gap + metrics_width;
 		idx_t padding = content_width >= line_content ? content_width - line_content : 0;
-		line.emplace_back(string(padding + 1, ' ') + "│", TreeRenderType::LAYOUT);
+		line.emplace_back(absl::StrCat(string(padding + 1, ' '), "│"), TreeRenderType::LAYOUT);
 		block.lines.push_back(std::move(line));
 	}
 
@@ -1231,16 +1250,14 @@ private:
 		idx_t box_width = content_width + 4;
 
 		ExplainBlock block;
-		block.lines.emplace_back();
-		block.lines.back().emplace_back("╭" + StringUtil::Repeat("─", box_width - 2) + "╮", TreeRenderType::LAYOUT);
+		block.lines.push_back(Border("╭", "╮", box_width));
 
 		for (idx_t i = 0; i < nodes.size(); i++) {
 			AddGroupedRow(block, GroupedRowName(*nodes[i]), GetOperatorType(*nodes[i]), GroupedMetrics(*nodes[i]),
 			              content_width);
 		}
 
-		block.lines.emplace_back();
-		block.lines.back().emplace_back("╰" + StringUtil::Repeat("─", box_width - 2) + "╯", TreeRenderType::LAYOUT);
+		block.lines.push_back(Border("╰", "╯", box_width));
 		block.width = box_width;
 		block.spine = box_width / 2;
 		return block;
@@ -1384,7 +1401,7 @@ private:
 
 		// build the bus: light children branch (├/┬/╮), heavy ones drop a heavy stem (┟/┰/┒), and the widest drop a
 		// 2-column pipe whose walls carry the arms so the bus and parent still connect (┃┠ under the parent, else ┒┎)
-		vector<string> bus(bus_end - front + 1, "─");
+		vector<std::string_view> bus(bus_end - front + 1, "─");
 		for (idx_t i = 0; i < children.size(); i++) {
 			idx_t s = spines[i];
 			idx_t tier = EdgeTier(children[i].output_rows);
@@ -1409,12 +1426,8 @@ private:
 			const char *base = first ? "├" : (last ? "╮" : "┬");
 			bus[s - front] = tier >= 1 ? ThickDownVariant(base) : base;
 		}
-		string routing;
-		for (auto &cell : bus) {
-			routing += cell;
-		}
 		ExplainLine routing_line;
-		routing_line.emplace_back(std::move(routing), TreeRenderType::LAYOUT);
+		routing_line.emplace_back(absl::StrJoin(bus, ""), TreeRenderType::LAYOUT);
 		OffsetLine(routing_line, front);
 
 		ExplainBlock result;
@@ -1472,7 +1485,7 @@ private:
 			string routing;
 			for (idx_t col = spines.front(); col <= spines.back(); col++) {
 				const char *c = "─";
-				bool is_child_spine = std::find(spines.begin(), spines.end(), col) != spines.end();
+				bool is_child_spine = absl::c_linear_search(spines, col);
 				if (col == spines.front()) {
 					c = is_child_spine && col == parent_spine ? "├" : "╭";
 				} else if (col == spines.back()) {
@@ -1606,7 +1619,7 @@ void TextTreeRenderer::ToStreamInternal(RenderTree &root, BaseTreeRenderer &ss) 
 	for (auto &line : lines) {
 		max_width = MaxValue<idx_t>(max_width, LineWidth(line));
 		for (auto &span : line) {
-			ss.Render(span.Text(), span.type);
+			ss.Render(span.TextRef(), span.type);
 		}
 		ss << "\n";
 	}
@@ -1615,7 +1628,7 @@ void TextTreeRenderer::ToStreamInternal(RenderTree &root, BaseTreeRenderer &ss) 
 
 void TextTreeRenderer::Configure(const unordered_map<string, Value> &settings) {
 	for (auto &entry : settings) {
-		auto name = StringUtil::Lower(entry.first);
+		auto name = absl::AsciiStrToLower(entry.first);
 		auto &value = entry.second;
 		if (name == "max_extra_lines") {
 			config.max_extra_lines = value.DefaultCastAs(LogicalType::UBIGINT).GetValue<idx_t>();
@@ -1638,7 +1651,7 @@ void TextTreeRenderer::Configure(const unordered_map<string, Value> &settings) {
 		} else if (name == "expand_all") {
 			config.expand_all = value.DefaultCastAs(LogicalType::BOOLEAN).GetValue<bool>();
 		} else if (name == "operator_casing") {
-			auto casing = StringUtil::Lower(value.ToString());
+			auto casing = absl::AsciiStrToLower(value.ToString());
 			if (casing == "upper") {
 				config.upper_case_operators = true;
 			} else if (casing == "title") {

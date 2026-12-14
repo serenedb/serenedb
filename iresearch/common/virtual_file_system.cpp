@@ -12,6 +12,10 @@
 #include "iresearch/common/mutex.hpp"
 #include "iresearch/main/database.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
+
 namespace duckdb {
 
 VirtualFileSystem::VirtualFileSystem() : VirtualFileSystem(FileSystem::CreateLocal()) {
@@ -60,8 +64,8 @@ optional_ptr<CompressedFileSystem> VirtualFileSystem::FindCompressionFileSystem(
 	auto resolved = compression;
 	// For auto-detection, check whether any registered compression filesystem can handle this file.
 	if (resolved.IsAutoDetect()) {
-		auto lower_path = StringUtil::Lower(filepath);
-		if (StringUtil::EndsWith(lower_path, ".tmp")) {
+		auto lower_path = absl::AsciiStrToLower(filepath);
+		if (absl::EndsWith(lower_path, ".tmp")) {
 			// strip .tmp
 			lower_path = lower_path.substr(0, lower_path.length() - 4);
 		}
@@ -214,8 +218,8 @@ void VirtualFileSystem::SyncFiles(const vector<string> &paths, optional_ptr<File
 	vector<Batch> batches;
 	for (auto &path : paths) {
 		auto &fs = FindFileSystem(path);
-		auto batch = std::find_if(batches.begin(), batches.end(),
-		                          [&](const Batch &entry) { return RefersToSameObject(entry.first.get(), fs); });
+		auto batch =
+		    absl::c_find_if(batches, [&](const Batch &entry) { return RefersToSameObject(entry.first.get(), fs); });
 		if (batch == batches.end()) {
 			batch = batches.emplace(batches.end(), fs, vector<string>());
 		}

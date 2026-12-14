@@ -147,8 +147,7 @@ static bool OrdersAllFields(ClientContext &context, const vector<BoundOrderByNod
 	return true;
 }
 
-static bool HasChunkSensitiveConsumer(ClientContext &context, LogicalOperator &op, bool single_join_errors,
-                                      bool order_required = false) {
+static bool HasChunkSensitiveConsumer(ClientContext &context, LogicalOperator &op, bool order_required = false) {
 	if (LogicalPlanSQLExportHelpers::HasEffectfulExpressions(op)) {
 		return true;
 	}
@@ -157,7 +156,7 @@ static bool HasChunkSensitiveConsumer(ClientContext &context, LogicalOperator &o
 	case LogicalOperatorType::LOGICAL_ANY_JOIN:
 	case LogicalOperatorType::LOGICAL_ASOF_JOIN:
 	case LogicalOperatorType::LOGICAL_DELIM_JOIN:
-		if (order_required || (single_join_errors && op.Cast<LogicalJoin>().join_type == JoinType::SINGLE)) {
+		if (order_required || op.Cast<LogicalJoin>().join_type == JoinType::SINGLE) {
 			return true;
 		}
 		break;
@@ -201,7 +200,7 @@ static bool HasChunkSensitiveConsumer(ClientContext &context, LogicalOperator &o
 		return true;
 	}
 	for (auto &child : op.children) {
-		if (HasChunkSensitiveConsumer(context, *child, single_join_errors, order_required)) {
+		if (HasChunkSensitiveConsumer(context, *child, order_required)) {
 			return true;
 		}
 	}
@@ -250,9 +249,8 @@ LogicalPlanSQLExportResult LogicalColumnDataGet::ToSQL(LogicalPlanSQLExportConte
 			values->values.push_back(std::move(exported_row));
 		}
 	}
-	if (repacked && HasChunkSensitiveConsumer(
-	                    export_context.GetClientContext(), export_context.Ancestors().front().get(),
-	                    Settings::Get<ScalarSubqueryErrorOnMultipleRowsSetting>(export_context.GetClientContext()))) {
+	if (repacked &&
+	    HasChunkSensitiveConsumer(export_context.GetClientContext(), export_context.Ancestors().front().get())) {
 		return LogicalPlanSQLExportResult::Failure({LogicalPlanSQLExportHelpers::PlanUnsupportedFeature(
 		    path, "chunk_consumer_evaluation", "SQL cannot retain source chunks for an effectful consumer")});
 	}

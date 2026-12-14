@@ -1,7 +1,7 @@
 #include "iresearch/iceberg/catalog/rest/storage/iceberg_table_secret_provider.hpp"
 
 #include "iresearch/catalog/catalog.hpp"
-#include "iresearch/common/enum_util.hpp"
+#include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/exception/http_exception.hpp"
 #include "iresearch/common/string_util.hpp"
@@ -18,6 +18,10 @@
 #include "iresearch/iceberg/catalog/rest/storage/authorization/sigv4.hpp"
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/iceberg/iceberg_logging.hpp"
+
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
@@ -75,7 +79,8 @@ static unique_ptr<BaseSecret> BuildVendedSecret(CreateSecretInput &input) {
 		if (account_id_entry != input.options.end()) {
 			// Match httpfs' R2 defaults, but let explicitly vended options override them.
 			if (input.options.find("endpoint") == input.options.end()) {
-				secret->secret_map["endpoint"] = account_id_entry->second.ToString() + ".r2.cloudflarestorage.com";
+				secret->secret_map["endpoint"] =
+				    absl::StrCat(account_id_entry->second.ToString(), ".r2.cloudflarestorage.com");
 			}
 			if (input.options.find("url_style") == input.options.end()) {
 				secret->secret_map["url_style"] = "path";
@@ -84,7 +89,7 @@ static unique_ptr<BaseSecret> BuildVendedSecret(CreateSecretInput &input) {
 	}
 
 	for (auto &option : input.options) {
-		auto key = StringUtil::Lower(option.first);
+		auto key = absl::AsciiStrToLower(option.first);
 		if (key == "account_id") {
 			continue;
 		}
@@ -180,11 +185,11 @@ static CreateSecretInput ReVendVendedCredentials(ClientContext &context, CreateS
 	auto refreshed_credentials =
 	    IRCAPI::GetTableCredentials(context, ic_catalog, iceberg_schema, table_name.GetIdentifierName());
 	if (refreshed_credentials.error_) {
-		throw HTTPException(StringUtil::Format("Could not refresh Iceberg vended credentials for table '%s': "
-		                                       "GetTableInformation returned response code %s with message \"%s\"",
-		                                       table_name.GetIdentifierName(),
-		                                       EnumUtil::ToString(refreshed_credentials.status_),
-		                                       refreshed_credentials.error_->_error.message));
+		throw HTTPException(absl::StrCat("Could not refresh Iceberg vended credentials for table '",
+		                                 table_name.GetIdentifierName(),
+		                                 "': GetTableInformation returned response code ",
+		                                 magic_enum::enum_name(refreshed_credentials.status_), " with message \"",
+		                                 refreshed_credentials.error_->_error.message, "\""));
 	}
 	auto credentials = table_info.GetVendedCredentials(context, refreshed_credentials.result_->storage_credentials);
 
@@ -225,8 +230,8 @@ static CreateSecretInput ReVendVendedCredentials(ClientContext &context, CreateS
 }
 
 bool IcebergTableSecretProvider::SupportsStorageType(const string &storage_type) {
-	return StringUtil::CIEquals(storage_type, "s3") || StringUtil::CIEquals(storage_type, "gcs") ||
-	       StringUtil::CIEquals(storage_type, "r2");
+	return absl::EqualsIgnoreCase(storage_type, "s3") || absl::EqualsIgnoreCase(storage_type, "gcs") ||
+	       absl::EqualsIgnoreCase(storage_type, "r2");
 }
 
 unique_ptr<BaseSecret> IcebergTableSecretProvider::CreateSecret(ClientContext &context, CreateSecretInput &input) {

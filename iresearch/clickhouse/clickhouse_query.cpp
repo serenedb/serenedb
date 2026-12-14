@@ -1,5 +1,8 @@
 #include "iresearch/duckdb.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/common/string_util.hpp"
 
 #include "iresearch/main/database_manager.hpp"
@@ -39,22 +42,20 @@ static unique_ptr<FunctionData> ClickHouseQueryBindInternal(ClientContext &conte
 		bind_data->params = ClickHouseConnectionParams::FromConnectionString(connection_string);
 	}
 	auto sql = input.inputs[1].GetValue<string>();
-	StringUtil::RTrim(sql);
+	absl::StripTrailingAsciiWhitespace(&sql);
 	while (!sql.empty() && sql.back() == ';') {
-		sql = sql.substr(0, sql.size() - 1);
-		StringUtil::RTrim(sql);
+		sql.pop_back();
+		absl::StripTrailingAsciiWhitespace(&sql);
 	}
 
 	// schema_query: an optional cheaper query with the SAME result schema, used
 	// only for DESCRIBE. A caller re-issuing a large-literal query per batch
 	// (e.g. the external-lookup index source) passes a tiny constant variant so
 	// ClickHouse does not parse the full statement twice.
-	auto schema_sql = sql;
 	auto schema_it = input.named_parameters.find("schema_query");
-	if (schema_it != input.named_parameters.end() && !schema_it->second.IsNull()) {
-		schema_sql = schema_it->second.GetValue<string>();
-	}
-	auto describe_sql = StringUtil::Format("DESCRIBE (%s)", schema_sql);
+	const bool has_schema_query = schema_it != input.named_parameters.end() && !schema_it->second.IsNull();
+	const auto describe_sql =
+	    absl::StrCat("DESCRIBE (", has_schema_query ? StringValue::Get(schema_it->second) : sql, ")");
 
 	Value binary_setting;
 	bool binary_as_blob =
@@ -72,7 +73,7 @@ static unique_ptr<FunctionData> ClickHouseQueryBindInternal(ClientContext &conte
 			// thread-local caches and stalls the shared pool.
 			auto &transaction = ClickHouseTransaction::Get(context, db->GetCatalog());
 			auto &connection = transaction.GetConnection();
-			const auto cache_key = StringUtil::Format("%d:%s", binary_as_blob ? 1 : 0, describe_sql);
+			const auto cache_key = absl::StrCat(binary_as_blob ? "1:" : "0:", describe_sql);
 			ClickHouseCatalog::DescribeCacheEntry cached;
 			if (ch_catalog.TryGetDescribe(cache_key, cached)) {
 				column_names = cached.names;
@@ -156,10 +157,10 @@ static unique_ptr<FunctionData> ClickHouseExecuteBind(ClientContext &context, Ta
 	auto bind_data = make_uniq<ClickHouseExecuteBindData>();
 	bind_data->params = ClickHouseConnectionParams::FromConnectionString(input.inputs[0].GetValue<string>());
 	auto sql = input.inputs[1].GetValue<string>();
-	StringUtil::RTrim(sql);
+	absl::StripTrailingAsciiWhitespace(&sql);
 	while (!sql.empty() && sql.back() == ';') {
-		sql = sql.substr(0, sql.size() - 1);
-		StringUtil::RTrim(sql);
+		sql.pop_back();
+		absl::StripTrailingAsciiWhitespace(&sql);
 	}
 	bind_data->sql = std::move(sql);
 	return_types.emplace_back(LogicalType::BOOLEAN);
@@ -182,7 +183,7 @@ static unique_ptr<GlobalTableFunctionState> ClickHouseExecuteInit(ClientContext 
 static void ClickHouseExecuteFunc(ClientContext &context, TableFunctionInput &data, DataChunk &output) {
 	auto &gstate = data.global_state->Cast<ClickHouseExecuteGlobalState>();
 	if (gstate.done) {
-		output.SetCardinality(0);
+		output.SetCardinalityUnsafe(0);
 		return;
 	}
 	auto &bind_data = data.bind_data->Cast<ClickHouseExecuteBindData>();
@@ -192,8 +193,8 @@ static void ClickHouseExecuteFunc(ClientContext &context, TableFunctionInput &da
 	} catch (const clickhouse::Error &e) {
 		ClickHouseConnection::ThrowError("executing statement", bind_data.sql, e);
 	}
-	output.SetValue(0, 0, Value::BOOLEAN(true));
-	output.SetCardinality(1);
+	output.data[0].SetValue(0, Value::BOOLEAN(true));
+	output.SetCardinalityUnsafe(1);
 	gstate.done = true;
 }
 
@@ -236,12 +237,12 @@ void ClickHouseClearCacheFunction::ClearCacheOnSetting(ClientContext &context, S
 static void ClickHouseClearCacheFunc(ClientContext &context, TableFunctionInput &data_p, DataChunk &output) {
 	auto &data = data_p.bind_data->CastNoConst<ClickHouseClearCacheData>();
 	if (data.finished) {
-		output.SetCardinality(0);
+		output.SetCardinalityUnsafe(0);
 		return;
 	}
 	ClickHouseClearCacheFunction::ClearClickHouseCaches(context);
-	output.SetValue(0, 0, Value::BOOLEAN(true));
-	output.SetCardinality(1);
+	output.data[0].SetValue(0, Value::BOOLEAN(true));
+	output.SetCardinalityUnsafe(1);
 	data.finished = true;
 }
 

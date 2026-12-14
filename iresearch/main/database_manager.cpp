@@ -16,6 +16,8 @@
 #include "iresearch/common/exception/binder_exception.hpp"
 #include "iresearch/transaction/transaction_manager.hpp"
 
+#include <absl/strings/match.h>
+
 namespace duckdb {
 
 DatabaseManager::DatabaseManager(DatabaseInstance &db)
@@ -83,7 +85,7 @@ shared_ptr<AttachedDatabase> DatabaseManager::AttachDatabase(ClientContext &cont
                                                              AttachOptions &options) {
 	// a storage extension named by an explicit TYPE interprets the path itself (e.g. as a connection URI)
 	// so a remote-looking path only implies a remote file (read-only) otherwise
-	bool explicit_storage_type = !options.db_type.empty() && !StringUtil::CIEquals(options.db_type, "duckdb");
+	bool explicit_storage_type = !options.db_type.empty() && !absl::EqualsIgnoreCase(options.db_type, "duckdb");
 	if (!explicit_storage_type && FileSystem::IsRemoteFile(info.path)) {
 		if (options.access_mode == AccessMode::AUTOMATIC) {
 			// Attaching of remote files gets bumped to READ_ONLY
@@ -102,8 +104,8 @@ shared_ptr<AttachedDatabase> DatabaseManager::AttachDatabase(ClientContext &cont
 			if ((existing_db->IsReadOnly() && options.access_mode == AccessMode::READ_WRITE) ||
 			    (!existing_db->IsReadOnly() && options.access_mode == AccessMode::READ_ONLY)) {
 				auto existing_mode = existing_db->IsReadOnly() ? AccessMode::READ_ONLY : AccessMode::READ_WRITE;
-				auto existing_mode_str = EnumUtil::ToString(existing_mode);
-				auto attached_mode = EnumUtil::ToString(options.access_mode);
+				auto existing_mode_str = magic_enum::enum_name(existing_mode);
+				auto attached_mode = magic_enum::enum_name(options.access_mode);
 				throw BinderException("Database %s is already attached in %s mode, cannot re-attach in %s mode",
 				                      info.name, existing_mode_str, attached_mode);
 			}
@@ -393,7 +395,7 @@ vector<string> DatabaseManager::GetAttachedDatabasePaths() {
 void DatabaseManager::GetDatabaseType(ClientContext &context, AttachInfo &info, const DBConfig &config,
                                       AttachOptions &options) {
 	// Test if the database is a DuckDB database file.
-	if (StringUtil::CIEquals(options.db_type, "duckdb")) {
+	if (absl::EqualsIgnoreCase(options.db_type, "duckdb")) {
 		options.db_type = "";
 		return;
 	}

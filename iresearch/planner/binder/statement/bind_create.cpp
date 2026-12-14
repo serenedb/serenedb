@@ -71,8 +71,11 @@
 #include "iresearch/parser/expression/type_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/execution/expression_executor.hpp"
+#include "iresearch/common/sql_identifier.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
@@ -122,7 +125,7 @@ static bool NamesCatalog(CatalogEntryRetriever &retriever, std::span<const Ident
 			return false;
 		}
 		throw BinderException("Ambiguous reference to catalog or schema %s - use a fully qualified path like '%s.%s'",
-		                      schema, SQLIdentifier(catalog_name), SQLIdentifier(schema));
+		                      schema, SQLIdentifier::ToString(catalog_name), SQLIdentifier::ToString(schema));
 	}
 	return true;
 }
@@ -535,7 +538,6 @@ void Binder::BindView(ClientContext &context, const RoleAccess &lookups, const S
 			dependencies->AddDependency(entry);
 		});
 	}
-	view_binder->SetCanContainNulls(true);
 
 	if (resolved) {
 		if (view_binder->OwnsSearchPath({}, catalog, optional_idx())) {
@@ -627,10 +629,9 @@ idx_t Binder::MergeMacroOverloads(CreateInfo &info) {
 	const bool replace = info.on_conflict == OnCreateConflict::REPLACE_ON_CONFLICT;
 	auto &existing_macro = existing->Cast<MacroCatalogEntry>();
 	for (auto &overload : existing_macro.macros) {
-		const bool redefined = std::any_of(macro_info.macros.begin(), macro_info.macros.end(),
-		                                   [&](const unique_ptr<MacroFunction> &function) {
-			                                   return function->HasParameterTypes(overload->ParameterTypes());
-		                                   });
+		const bool redefined = absl::c_any_of(macro_info.macros, [&](const unique_ptr<MacroFunction> &function) {
+			return function->HasParameterTypes(overload->ParameterTypes());
+		});
 		if (!redefined) {
 			macro_info.macros.push_back(overload->Copy());
 		} else if (!replace) {
@@ -722,13 +723,15 @@ SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
 				continue;
 			}
 
-			ConstantBinder binder(*this, context, StringUtil::Format("Default value for parameter %s", param_name));
+			ConstantBinder binder(*this, context,
+			                      absl::StrCat("Default value for parameter ",
+			                                   SQLQuotedIdentifier::ToString(param_name)));
 			auto default_expr = param_expr->Copy();
 			auto bound_default = binder.Bind(default_expr);
 			if (!bound_default->IsFoldable()) {
-				auto msg = StringUtil::Format("Default value '%s' for parameter %s is not a constant expression.",
-				                              param_expr->ToString(), param_name);
-				throw BinderException(msg);
+				throw BinderException(absl::StrCat("Default value '", param_expr->ToString(), "' for parameter ",
+				                                   SQLQuotedIdentifier::ToString(param_name),
+				                                   " is not a constant expression."));
 			}
 
 			auto default_val = ExpressionExecutor::EvaluateScalar(context, *bound_default);
@@ -773,10 +776,10 @@ SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
 					val_type = LogicalType::INTEGER_LITERAL(value);
 				}
 				if (CastFunctionSet::ImplicitCastCost(context, val_type, type) < 0) {
-					auto msg = StringUtil::Format(
-					    "Default value '%s' for parameter %s cannot be implicitly cast to '%s'.",
-					    function->default_parameters[param_name]->ToString(), param_name, type.ToString());
-					throw BinderException(msg + " Please add an explicit type cast.");
+					throw BinderException(absl::StrCat(
+					    "Default value '", function->default_parameters[param_name]->ToString(), "' for parameter ",
+					    SQLQuotedIdentifier::ToString(param_name), " cannot be implicitly cast to '", type.ToString(),
+					    "'. Please add an explicit type cast."));
 				}
 			}
 		}
@@ -906,13 +909,13 @@ SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
 							if (!bound.types.empty() && !types_compatible(bound.types[0], resolved)) {
 								throw BinderException("return type mismatch in function declared to return %s\n"
 								                      "DETAIL: Actual return type is %s.",
-								                      StringUtil::Lower(resolved.ToString()),
-								                      StringUtil::Lower(bound.types[0].ToString()));
+								                      absl::AsciiStrToLower(resolved.ToString()),
+								                      absl::AsciiStrToLower(bound.types[0].ToString()));
 							}
 							if (bound.types.size() != 1) {
 								throw BinderException("return type mismatch in function declared to return %s\n"
 								                      "DETAIL: Final statement must return exactly one column.",
-								                      StringUtil::Lower(resolved.ToString()));
+								                      absl::AsciiStrToLower(resolved.ToString()));
 							}
 						}
 					}
@@ -931,8 +934,8 @@ SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
 						if (!types_compatible(actual, resolved)) {
 							throw BinderException("return type mismatch in function declared to return %s\n"
 							                      "DETAIL: Actual return type is %s.",
-							                      StringUtil::Lower(resolved.ToString()),
-							                      StringUtil::Lower(actual.ToString()));
+							                      absl::AsciiStrToLower(resolved.ToString()),
+							                      absl::AsciiStrToLower(actual.ToString()));
 						}
 					}
 				}
@@ -976,21 +979,21 @@ SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
 						if (check_count >= 1 && !types_compatible(bound.types[0], declared[0])) {
 							throw BinderException("return type mismatch in function declared to return %s\n"
 							                      "DETAIL: Actual return type is %s.",
-							                      StringUtil::Lower(declared[0].ToString()),
-							                      StringUtil::Lower(bound.types[0].ToString()));
+							                      absl::AsciiStrToLower(declared[0].ToString()),
+							                      absl::AsciiStrToLower(bound.types[0].ToString()));
 						}
 						if (bound.types.size() != 1) {
 							throw BinderException("return type mismatch in function declared to return %s\n"
 							                      "DETAIL: Final statement must return exactly one column.",
-							                      StringUtil::Lower(declared[0].ToString()));
+							                      absl::AsciiStrToLower(declared[0].ToString()));
 						}
 					} else if (is_table) {
 						for (idx_t i = 0; i < check_count; i++) {
 							if (!types_compatible(bound.types[i], declared[i])) {
 								throw BinderException("return type mismatch in function declared to return record\n"
 								                      "DETAIL: Final statement returns %s instead of %s at column %d.",
-								                      StringUtil::Lower(bound.types[i].ToString()),
-								                      StringUtil::Lower(declared[i].ToString()), i + 1);
+								                      absl::AsciiStrToLower(bound.types[i].ToString()),
+								                      absl::AsciiStrToLower(declared[i].ToString()), i + 1);
 							}
 						}
 						if (bound.types.size() > declared.size()) {
@@ -1169,10 +1172,9 @@ SchemaCatalogEntry &Binder::BindCreateTriggerInfo(CreateTriggerInfo &create_trig
 	auto conflicting = table.GetTriggersForEvent(table.ParentCatalog().GetCatalogTransaction(context),
 	                                             create_trigger_info.event_type, opposite_for_each);
 	bool is_replace = create_trigger_info.on_conflict == OnCreateConflict::REPLACE_ON_CONFLICT;
-	auto has_real_conflict =
-	    std::any_of(conflicting.begin(), conflicting.end(), [&](const_reference<TriggerCatalogEntry> t) {
-		    return !(is_replace && t.get().name == create_trigger_info.GetTriggerName());
-	    });
+	auto has_real_conflict = absl::c_any_of(conflicting, [&](const_reference<TriggerCatalogEntry> t) {
+		return !(is_replace && t.get().name == create_trigger_info.GetTriggerName());
+	});
 	if (has_real_conflict) {
 		throw NotImplementedException(
 		    "Mixing FOR EACH STATEMENT and FOR EACH ROW triggers on the same table is not yet supported");
@@ -1542,14 +1544,15 @@ BoundStatement Binder::Bind(CreateStatement &stmt) {
 				throw InvalidInputException("Create Secret expressions can not have parameters!");
 			}
 			provider_string =
-			    StringUtil::Lower(ExpressionExecutor::EvaluateScalar(context, *bound_provider, true).ToString());
+			    absl::AsciiStrToLower(ExpressionExecutor::EvaluateScalar(context, *bound_provider, true).ToString());
 		}
 		if (info.type) {
 			auto bound_type = default_binder.Bind(info.type);
 			if (bound_type->HasParameter()) {
 				throw InvalidInputException("Create Secret expressions can not have parameters!");
 			}
-			type_string = StringUtil::Lower(ExpressionExecutor::EvaluateScalar(context, *bound_type, true).ToString());
+			type_string =
+			    absl::AsciiStrToLower(ExpressionExecutor::EvaluateScalar(context, *bound_type, true).ToString());
 		}
 		if (info.scope) {
 			auto bound_scope = default_binder.Bind(info.scope);

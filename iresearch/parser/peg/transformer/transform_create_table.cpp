@@ -1,3 +1,6 @@
+#include <absl/strings/ascii.h>
+#include <absl/strings/str_join.h>
+
 #include "iresearch/parser/peg/ast/column_constraint_entry.hpp"
 #include "iresearch/parser/expression/star_expression.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
@@ -273,7 +276,7 @@ bool PEGTransformerFactory::TransformSerialType(LogicalType &type) {
 	if (!type_expr.GetQualifiedName().Schema().empty()) {
 		return false;
 	}
-	auto type_name = type_expr.GetTypeName().GetIdentifierName();
+	const auto &type_name = type_expr.GetTypeName().GetIdentifierName();
 	if (type_name == "serial" || type_name == "serial4") {
 		type = LogicalType::INTEGER;
 	} else if (type_name == "bigserial" || type_name == "serial8") {
@@ -521,7 +524,7 @@ static uint8_t TransformCompressionLevel(optional<vector<unique_ptr<ParsedExpres
 			throw ParserException("Compression option must be written as name = value, got '%s'", option->ToString());
 		}
 		auto name =
-		    StringUtil::Lower(comparison.Left().Cast<ColumnRefExpression>().GetColumnName().GetIdentifierName());
+		    absl::AsciiStrToLower(comparison.Left().Cast<ColumnRefExpression>().GetColumnName().GetIdentifierName());
 		auto value = comparison.Right().Cast<ConstantExpression>().GetLiteral().ToValue();
 		if (name != "compression_level") {
 			throw ParserException("Unknown compression option '%s', expected compression_level", name);
@@ -542,7 +545,7 @@ static uint8_t TransformCompressionLevel(optional<vector<unique_ptr<ParsedExpres
 }
 
 static CompressionType TransformCompressionName(const Identifier &col_id_or_string) {
-	return EnumUtil::FromString<CompressionType>(StringUtil::Lower(col_id_or_string.GetIdentifierName()));
+	return EnumFromString<CompressionType>(absl::AsciiStrToLower(col_id_or_string.GetIdentifierName()));
 }
 
 ColumnConstraintEntry
@@ -683,8 +686,7 @@ ColumnConstraintEntry PEGTransformerFactory::TransformNotNullConstraint(PEGTrans
 
 ColumnConstraintEntry PEGTransformerFactory::TransformColumnCollation(PEGTransformer &transformer,
                                                                       const vector<string> &dotted_identifier) {
-	string collation = StringUtil::Join(dotted_identifier, ".");
-	auto expr = ConstantExpression::String(collation);
+	auto expr = ConstantExpression::String(absl::StrJoin(dotted_identifier, "."));
 	expr->SetAlias("collation");
 	ColumnConstraintEntry entry;
 	entry.constraint_name = "ColumnCollation";

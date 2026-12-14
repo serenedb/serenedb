@@ -10,6 +10,8 @@
 #include "iresearch/main/config.hpp"
 #include "iresearch/main/database.hpp"
 
+#include <absl/strings/ascii.h>
+
 namespace duckdb {
 
 struct ExtensionCallbackRegistry {
@@ -176,7 +178,7 @@ string StorageExtension::ApplyAlias(const string &type) {
 	    {"sqlite3", "sqlite_scanner"},
 	    {"uc_catalog", "unity_catalog"},
 	};
-	auto name = StringUtil::Lower(type);
+	auto name = absl::AsciiStrToLower(type);
 	for (auto &alias : ALIASES) {
 		if (name == alias.first) {
 			return alias.second;

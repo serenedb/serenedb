@@ -17,7 +17,10 @@
 #include "iresearch/common/thread.hpp"
 #endif
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_replace.h>
 #include <cinttypes>
 #include <cstdio>
 
@@ -141,12 +144,12 @@ static optional_ptr<const ConfigurationOption> FindOptionByName(const Identifier
 	static const absl::flat_hash_map<std::string_view, const ConfigurationOption *> option_index = [] {
 		absl::flat_hash_map<std::string_view, const ConfigurationOption *> m;
 		for (idx_t index = 0; internal_options[index].name; index++) {
-			D_ASSERT(StringUtil::Lower(internal_options[index].name) == internal_options[index].name);
+			D_ASSERT(absl::AsciiStrToLower(internal_options[index].name) == internal_options[index].name);
 			m.emplace(internal_options[index].name, &internal_options[index]);
 		}
 		return m;
 	}();
-	auto lname = StringUtil::Lower(name.GetIdentifierName());
+	auto lname = absl::AsciiStrToLower(name.GetIdentifierName());
 	if (auto it = option_index.find(lname); it != option_index.end()) {
 		return it->second;
 	}
@@ -252,14 +255,14 @@ void DBConfig::ResetGenericOption(idx_t setting_index) {
 	user_settings.ClearSetting(setting_index);
 }
 
-LogicalType DBConfig::ParseLogicalType(const string &type) {
-	if (StringUtil::EndsWith(type, "[]")) {
+LogicalType DBConfig::ParseLogicalType(std::string_view type) {
+	if (absl::EndsWith(type, "[]")) {
 		// list - recurse
 		auto child_type = ParseLogicalType(type.substr(0, type.size() - 2));
 		return LogicalType::LIST(child_type);
 	}
 
-	if (StringUtil::EndsWith(type, "]")) {
+	if (absl::EndsWith(type, "]")) {
 		// array - recurse
 		auto bracket_open_idx = type.rfind('[');
 		if (bracket_open_idx == string::npos || bracket_open_idx == 0) {
@@ -279,33 +282,33 @@ LogicalType DBConfig::ParseLogicalType(const string &type) {
 		return LogicalType::ARRAY(child_type, array_size);
 	}
 
-	if (StringUtil::StartsWith(type, "MAP(") && StringUtil::EndsWith(type, ")")) {
+	if (absl::StartsWith(type, "MAP(") && absl::EndsWith(type, ")")) {
 		// map - recurse
-		string map_args = type.substr(4, type.size() - 5);
+		const auto map_args = type.substr(4, type.size() - 5);
 		vector<string> map_args_vect = StringUtil::SplitWithParentheses(map_args);
 		if (map_args_vect.size() != 2) {
 			throw InternalException("Ill formatted map type: '%s'", type);
 		}
-		StringUtil::Trim(map_args_vect[0]);
-		StringUtil::Trim(map_args_vect[1]);
+		absl::StripAsciiWhitespace(&map_args_vect[0]);
+		absl::StripAsciiWhitespace(&map_args_vect[1]);
 		auto key_type = ParseLogicalType(map_args_vect[0]);
 		auto value_type = ParseLogicalType(map_args_vect[1]);
 		return LogicalType::MAP(key_type, value_type);
 	}
 
-	if (StringUtil::StartsWith(type, "UNION(") && StringUtil::EndsWith(type, ")")) {
+	if (absl::StartsWith(type, "UNION(") && absl::EndsWith(type, ")")) {
 		// union - recurse
-		string union_members_str = type.substr(6, type.size() - 7);
+		const auto union_members_str = type.substr(6, type.size() - 7);
 		vector<string> union_members_vect = StringUtil::SplitWithParentheses(union_members_str);
 		child_list_t<LogicalType> union_members;
 		for (idx_t member_idx = 0; member_idx < union_members_vect.size(); member_idx++) {
-			StringUtil::Trim(union_members_vect[member_idx]);
+			absl::StripAsciiWhitespace(&union_members_vect[member_idx]);
 			vector<string> union_member_parts = StringUtil::SplitWithParentheses(union_members_vect[member_idx], ' ');
 			if (union_member_parts.size() != 2) {
 				throw InternalException("Ill formatted union type: %s", type);
 			}
-			StringUtil::Trim(union_member_parts[0]);
-			StringUtil::Trim(union_member_parts[1]);
+			absl::StripAsciiWhitespace(&union_member_parts[0]);
+			absl::StripAsciiWhitespace(&union_member_parts[1]);
 			auto value_type = ParseLogicalType(union_member_parts[1]);
 			union_members.emplace_back(make_pair(union_member_parts[0], value_type));
 		}
@@ -320,26 +323,27 @@ LogicalType DBConfig::ParseLogicalType(const string &type) {
 		return LogicalType::STRUCT({});
 	}
 
-	if (StringUtil::StartsWith(type, "STRUCT(") && StringUtil::EndsWith(type, ")")) {
+	if (absl::StartsWith(type, "STRUCT(") && absl::EndsWith(type, ")")) {
 		// struct - recurse
-		string struct_members_str = type.substr(7, type.size() - 8);
+		const auto struct_members_str = type.substr(7, type.size() - 8);
 		vector<string> struct_members_vect = StringUtil::SplitWithParentheses(struct_members_str);
 		child_list_t<LogicalType> struct_members;
 		for (idx_t member_idx = 0; member_idx < struct_members_vect.size(); member_idx++) {
-			StringUtil::Trim(struct_members_vect[member_idx]);
+			absl::StripAsciiWhitespace(&struct_members_vect[member_idx]);
 			vector<string> struct_member_parts = StringUtil::SplitWithParentheses(struct_members_vect[member_idx], ' ');
 			if (struct_member_parts.size() != 2) {
 				throw InternalException("Ill formatted struct type: %s", type);
 			}
-			StringUtil::Trim(struct_member_parts[0]);
-			StringUtil::Trim(struct_member_parts[1]);
+			absl::StripAsciiWhitespace(&struct_member_parts[0]);
+			absl::StripAsciiWhitespace(&struct_member_parts[1]);
 			auto value_type = ParseLogicalType(struct_member_parts[1]);
 			struct_members.emplace_back(make_pair(struct_member_parts[0], value_type));
 		}
 		return LogicalType::STRUCT(struct_members);
 	}
 
-	const auto type_id = StringUtil::CIEquals(type, "ANY") ? LogicalTypeId::ANY : TransformStringToLogicalTypeId(type);
+	const auto type_id =
+	    absl::EqualsIgnoreCase(type, "ANY") ? LogicalTypeId::ANY : TransformStringToLogicalTypeId(type);
 	if (type_id == LogicalTypeId::UNBOUND) {
 		throw InternalException("Error while generating extension function overloads - unrecognized logical type %s",
 		                        type);
@@ -450,7 +454,7 @@ void DBConfig::SetDefaultMaxMemory() {
 
 void DBConfig::SetDefaultTempDirectory() {
 	if (!options.use_temporary_directory) {
-		options.temporary_directory = string();
+		options.temporary_directory.clear();
 	} else if (DBConfig::IsInMemoryDatabase(options.database_path.c_str())) {
 		options.temporary_directory = ".tmp";
 	} else {
@@ -686,20 +690,13 @@ OrderByNullType DBConfig::ResolveNullOrder(ClientContext &context, OrderType ord
 	}
 }
 
-const string DBConfig::UserAgent() const {
-	auto version = options.product_version.empty() ? string(DuckDB::LibraryVersion()) : options.product_version;
-	auto user_agent =
-	    StringUtil::Format("%s/%s(%s)", StringUtil::Lower(options.product_name), version, DuckDB::Platform());
-
-	auto duckdb_api = Settings::Get<DuckDBAPISetting>(*this);
-	if (!duckdb_api.empty()) {
-		user_agent += " " + duckdb_api;
-	}
-
-	if (!options.custom_user_agent.empty()) {
-		user_agent += " " + options.custom_user_agent;
-	}
-	return user_agent;
+string DBConfig::UserAgent() const {
+	const std::string_view version =
+	    options.product_version.empty() ? std::string_view(DuckDB::LibraryVersion()) : options.product_version;
+	const auto duckdb_api = Settings::Get<DuckDBAPISetting>(*this);
+	return absl::StrCat(absl::AsciiStrToLower(options.product_name), "/", version, "(", DuckDB::Platform(), ")",
+	                    duckdb_api.empty() ? "" : " ", duckdb_api, options.custom_user_agent.empty() ? "" : " ",
+	                    options.custom_user_agent);
 }
 
 ExtensionCallbackManager &DBConfig::GetCallbackManager() {
@@ -715,7 +712,7 @@ string DBConfig::SanitizeAllowedPath(const string &path_p) const {
 	// allowed_directories/allowed_path always uses forward slashes regardless of the OS
 	auto path_sep = file_system->PathSeparator(path_p);
 	if (path_sep != "/") {
-		result = StringUtil::Replace(result, path_sep, "/");
+		absl::StrReplaceAll({{path_sep, "/"}}, &result);
 	}
 	return result;
 }
@@ -750,7 +747,7 @@ void DBConfig::AddAllowedDirectory(const string &path) {
 		throw InvalidInputException("Cannot provide an empty string for allowed_directory");
 	}
 	// ensure the directory ends with a path separator
-	if (!StringUtil::EndsWith(allowed_directory, "/")) {
+	if (!absl::EndsWith(allowed_directory, "/")) {
 		allowed_directory += "/";
 	}
 	lock_guard<mutex> guard(allowed_paths_lock);
@@ -765,9 +762,9 @@ void DBConfig::AddAllowedPath(const string &path) {
 
 void DBConfig::AddAllowedDatabasePath(const string &database_path) {
 	AddAllowedPath(database_path);
-	AddAllowedPath(database_path + ".wal");
-	AddAllowedPath(database_path + ".wal.checkpoint");
-	AddAllowedPath(database_path + ".wal.recovery");
+	AddAllowedPath(absl::StrCat(database_path, ".wal"));
+	AddAllowedPath(absl::StrCat(database_path, ".wal.checkpoint"));
+	AddAllowedPath(absl::StrCat(database_path, ".wal.recovery"));
 }
 
 vector<string> DBConfig::GetAllowedDirectories() const {
@@ -799,14 +796,14 @@ bool DBConfig::CanAccessFile(const string &input_path, FileType type) {
 	}
 	if (type == FileType::FILE_TYPE_DIR) {
 		// make sure directories end with a /
-		if (!StringUtil::EndsWith(path, "/")) {
+		if (!absl::EndsWith(path, "/")) {
 			path += "/";
 		}
 	}
 
 	string prefix;
 	for (const auto &allowed_directory : options.allowed_directories) {
-		if (StringUtil::StartsWith(path, allowed_directory)) {
+		if (absl::StartsWith(path, allowed_directory)) {
 			prefix = allowed_directory;
 			break;
 		}
@@ -816,7 +813,7 @@ bool DBConfig::CanAccessFile(const string &input_path, FileType type) {
 		// no common prefix found - path is not inside an allowed directory
 		return false;
 	}
-	D_ASSERT(StringUtil::EndsWith(prefix, "/"));
+	D_ASSERT(absl::EndsWith(prefix, "/"));
 	return true;
 }
 

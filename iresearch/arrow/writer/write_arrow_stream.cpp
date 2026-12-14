@@ -12,6 +12,10 @@
 #include "iresearch/arrow/table_function/read_arrow.hpp"
 #include "iresearch/arrow/writer/arrow_stream_writer.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 namespace ext_arrow {
@@ -54,7 +58,7 @@ vector<ArrowFieldMetadata> ReadFieldMetadata(const Value &columns, const vector<
 		if (!column_index.IsValid()) {
 			throw BinderException("Column \"%s\" in field_metadata is not among the written columns", column);
 		}
-		auto what = StringUtil::Format("field_metadata entry for column \"%s\"", column);
+		auto what = absl::StrCat("field_metadata entry for column \"", column, "\"");
 		result.push_back({column_index.GetIndex(), CopyOptionKeyValues(values[i], what, true)});
 	}
 	return result;
@@ -67,17 +71,17 @@ unique_ptr<FunctionData> ArrowWriteBind(ClientContext &context, CopyFunctionBind
 	bind_data->options = context.GetClientProperties();
 	bind_data->schema = CreateArrowIpcSchema(sql_types, names, bind_data->options);
 	// Arrow recommends .arrow for the file format and .arrows for the stream
-	bind_data->file_format = !StringUtil::CIEquals(input.info.format, "arrows");
+	bind_data->file_format = !absl::EqualsIgnoreCase(input.info.format, "arrows");
 	bind_data->compression = ArrowIpcCompressionOptions::Parse(input.info.options);
 
 	for (auto &option : input.info.options) {
-		const auto loption = StringUtil::Lower(option.first.GetIdentifierName());
+		const auto loption = absl::AsciiStrToLower(option.first.GetIdentifierName());
 		if (loption == "size_metadata") {
 			bind_data->size_metadata = CopyOptionBool(option.second, option.first);
 			continue;
 		}
 		if (option.second.size() != 1) {
-			throw BinderException("%s requires exactly one argument", StringUtil::Upper(loption));
+			throw BinderException("%s requires exactly one argument", absl::AsciiStrToUpper(loption));
 		}
 
 		if (loption == "chunk_size") {
@@ -96,7 +100,7 @@ unique_ptr<FunctionData> ArrowWriteBind(ClientContext &context, CopyFunctionBind
 			}
 			// The Arrow format reserves the ARROW namespace of custom_metadata keys
 			const auto &type_metadata_namespace = bind_data->type_metadata_namespace;
-			if (type_metadata_namespace == "ARROW" || StringUtil::StartsWith(type_metadata_namespace, "ARROW:")) {
+			if (type_metadata_namespace == "ARROW" || absl::StartsWith(type_metadata_namespace, "ARROW:")) {
 				throw BinderException("TYPE_METADATA_NAMESPACE \"%s\" is in the ARROW namespace, which the Arrow "
 				                      "format reserves",
 				                      type_metadata_namespace);

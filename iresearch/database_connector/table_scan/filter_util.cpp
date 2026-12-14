@@ -6,8 +6,8 @@ namespace dbconnector {
 namespace table_scan {
 
 const duckdb::Expression &FilterUtil::GetExpression(const duckdb::TableFilter &filter,
-                                                    const std::string &call_context) {
-	auto &expr_filter = duckdb::ExpressionFilter::GetExpressionFilter(filter, call_context.c_str());
+                                                    const char *call_context) {
+	auto &expr_filter = duckdb::ExpressionFilter::GetExpressionFilter(filter, call_context);
 	return *expr_filter.expr;
 }
 

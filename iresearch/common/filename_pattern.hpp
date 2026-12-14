@@ -34,7 +34,7 @@ public:
 class FilenamePattern {
 public:
 	FilenamePattern();
-	FilenamePattern(string base, idx_t pos, bool uuid, vector<FileNameSegment> segments);
+	explicit FilenamePattern(vector<FileNameSegment> segments);
 
 public:
 	void SetFilenamePattern(const string &pattern);
@@ -44,12 +44,6 @@ public:
 	static FilenamePattern Deserialize(Deserializer &deserializer);
 
 	bool HasUUID() const;
-
-public:
-	// serialization code for backwards compatibility
-	string SerializeBase() const;
-	idx_t SerializePos() const;
-	vector<FileNameSegment> SerializeSegments() const;
 
 private:
 	vector<FileNameSegment> segments;

@@ -61,7 +61,7 @@ static const DefaultOptimizerType internal_optimizer_types[] = {
     {"redundant_order_keys", OptimizerType::REDUNDANT_ORDER_KEYS},
     {nullptr, OptimizerType::INVALID}};
 
-string OptimizerTypeToString(OptimizerType type) {
+std::string_view OptimizerTypeToString(OptimizerType type) {
 	for (idx_t i = 0; internal_optimizer_types[i].name; i++) {
 		if (internal_optimizer_types[i].type == type) {
 			return internal_optimizer_types[i].name;
@@ -78,7 +78,7 @@ vector<string> ListAllOptimizers() {
 	return result;
 }
 
-OptimizerType OptimizerTypeFromString(const string &str) {
+OptimizerType OptimizerTypeFromString(std::string_view str) {
 	for (idx_t i = 0; internal_optimizer_types[i].name; i++) {
 		if (internal_optimizer_types[i].name == str) {
 			return internal_optimizer_types[i].type;

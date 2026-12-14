@@ -1,6 +1,5 @@
 #include "iresearch/common/types/column/column_data_allocator.hpp"
 
-#include <algorithm>
 #include "iresearch/main/client_context.hpp"
 
 #include "iresearch/common/radix_partitioning.hpp"
@@ -10,6 +9,8 @@
 #include "iresearch/storage/buffer/block_handle.hpp"
 #include "iresearch/storage/buffer/buffer_pool.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
+
+#include <absl/algorithm/container.h>
 
 namespace duckdb {
 
@@ -339,9 +340,8 @@ void ColumnDataAllocator::InitializeChunkState(ChunkManagementState &state, Chun
 }
 
 void ColumnDataAllocator::InitializeChunkState(ChunkManagementState &state, const vector<uint32_t> &sorted_block_ids) {
-	PinOnly(state, sorted_block_ids, [&](uint32_t block_id) {
-		return std::binary_search(sorted_block_ids.begin(), sorted_block_ids.end(), block_id);
-	});
+	PinOnly(state, sorted_block_ids,
+	        [&](uint32_t block_id) { return absl::c_binary_search(sorted_block_ids, block_id); });
 }
 
 shared_ptr<BlockHandle> BlockMetaData::GetHandle() const {

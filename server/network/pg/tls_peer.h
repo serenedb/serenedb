@@ -23,6 +23,7 @@
 #include <openssl/ssl.h>
 
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <string_view>
 
@@ -47,6 +48,18 @@ struct SslStatus {
   std::string issuer_dn;
 };
 
-SslStatus ReadSslStatus(SSL* ssl);
+struct X509Free {
+  void operator()(X509* certificate) const noexcept { X509_free(certificate); }
+};
+
+struct SslFacts {
+  const char* version = nullptr;
+  const SSL_CIPHER* cipher = nullptr;
+  std::unique_ptr<X509, X509Free> certificate;
+};
+
+SslFacts CaptureSslFacts(SSL* ssl);
+
+SslStatus ReadSslStatus(const SslFacts& facts);
 
 }  // namespace sdb::network::pg

@@ -23,6 +23,8 @@
 #include "iresearch/formats/copy_options.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 
+#include <absl/strings/match.h>
+
 namespace duckdb {
 
 //! JSON and GeoJSON share the same COPY implementation, differing only in the per-row payload expression and in
@@ -115,7 +117,7 @@ static BoundStatement CopyToJSONPlanInternal(Binder &binder, CopyStatement &stmt
 	bool write_partition_columns = false;
 	vector<Identifier> original_column_names;
 	const auto is_geojson = format == JSONCopyToFormat::GEOJSON;
-	const auto is_geojsonl = is_geojson && StringUtil::CIEquals(stmt.info->format, "geojsonl");
+	const auto is_geojsonl = is_geojson && absl::EqualsIgnoreCase(stmt.info->format, "geojsonl");
 	// GeoJSON is wrapped in a FeatureCollection by default, but newline-delimited GeoJSON (geojsonl) and plain
 	// JSON are not wrapped unless ARRAY is requested
 	bool array_output = is_geojson && !is_geojsonl;
@@ -184,7 +186,7 @@ static BoundStatement CopyToJSONPlanInternal(Binder &binder, CopyStatement &stmt
 			csv_copy_options.insert(kv);
 		} else {
 			throw BinderException("Unknown option for COPY ... TO ... (FORMAT %s): %s.", GetJSONCopyFormatName(format),
-			                      SQLIdentifier(option_name));
+			                      SQLIdentifier::ToString(option_name));
 		}
 	}
 	if (!write_partition_columns && !partition_columns.empty() &&
@@ -304,7 +306,7 @@ public:
 	}
 
 	void Encode(DataChunk &chunk, message::Buffer &out) final {
-		chunk.data[0].Flatten(chunk.size());
+		chunk.data[0].Flatten();
 		write(context, formats, json, chunk.data[0], chunk.size(), separator, out);
 	}
 

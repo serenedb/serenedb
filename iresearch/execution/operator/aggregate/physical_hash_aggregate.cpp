@@ -17,6 +17,9 @@
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 HashAggregateGroupingData::HashAggregateGroupingData(GroupingSet &grouping_set_p,
@@ -1037,29 +1040,10 @@ InsertionOrderPreservingMap<string> PhysicalHashAggregate::ParamsToString() cons
 	InsertionOrderPreservingMap<string> result;
 	auto &groups = grouped_aggregate_data.groups;
 	auto &aggregates = grouped_aggregate_data.aggregates;
-	string groups_info;
-	for (idx_t i = 0; i < groups.size(); i++) {
-		if (i > 0) {
-			groups_info += "\n";
-		}
-		groups_info += groups[i]->GetName();
-	}
-	result["Groups"] = groups_info;
-
-	string aggregate_info;
-	for (idx_t i = 0; i < aggregates.size(); i++) {
-		auto &aggregate = aggregates[i]->Cast<BoundAggregateExpression>();
-		if (i > 0) {
-			aggregate_info += "\n";
-		}
-		aggregate_info += aggregates[i]->GetName();
-		if (aggregate.GetFilter()) {
-			aggregate_info += " Filter: " + aggregate.GetFilter()->GetName();
-		}
-	}
-	result["Aggregates"] = aggregate_info;
+	result["Groups"] = absl::StrJoin(groups, "\n", ExpressionNameFormatter());
+	result["Aggregates"] = absl::StrJoin(aggregates, "\n", AggregateNameFormatter());
 	if (grouped_aggregate_data.group_limit.limit.IsValid()) {
-		result["Group Limit"] = to_string(grouped_aggregate_data.group_limit.limit.GetIndex());
+		result["Group Limit"] = absl::StrCat(grouped_aggregate_data.group_limit.limit.GetIndex());
 	}
 	SetEstimatedCardinality(result, estimated_cardinality);
 	return result;

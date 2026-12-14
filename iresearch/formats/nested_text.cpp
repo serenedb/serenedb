@@ -3,6 +3,9 @@
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/string_util.hpp"
 
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+
 #include <cstring>
 
 namespace duckdb {
@@ -60,7 +63,7 @@ TextEscaping::TextEscaping(string quote_p, uint32_t backslashes_p, char delimite
 }
 
 TextEscaping TextEscaping::InArray() const {
-	return TextEscaping(string(backslashes, '\\') + quote, backslashes * 2, delimiter, controls);
+	return TextEscaping(absl::StrCat(string(backslashes, '\\'), quote), backslashes * 2, delimiter, controls);
 }
 
 TextEscaping TextEscaping::InRecord() const {
@@ -266,7 +269,7 @@ void TextQuotedColumn::Size(const TextColumn &column, idx_t begin, idx_t count, 
 		} else {
 			bool quoted;
 			if constexpr (QUOTING == TextQuoting::Array) {
-				quoted = text.empty() || StringUtil::CIEquals(text, "null") || quotes.In(text);
+				quoted = text.empty() || absl::EqualsIgnoreCase(text, "null") || quotes.In(text);
 			} else {
 				quoted = text.empty() || quotes.In(text);
 			}

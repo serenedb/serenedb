@@ -8,6 +8,9 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/database.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 class EnableLoggingBindData : public TableFunctionData {
@@ -59,7 +62,7 @@ static unique_ptr<FunctionData> BindEnableLogging(ClientContext &context, TableF
 			if (param.second.IsNull()) {
 				throw InvalidInputException("EnableLogging: level cannot be NULL");
 			}
-			result->config.level = EnumUtil::FromString<LogLevel>(param.second.ToString());
+			result->config.level = EnumFromString<LogLevel>(param.second.ToString());
 		} else if (key == "storage") {
 			storage_isset = true;
 			result->config.storage = param.second.ToString();
@@ -97,8 +100,8 @@ static unique_ptr<FunctionData> BindEnableLogging(ClientContext &context, TableF
 	// File logging requires a path. Reject switching to file storage without one before mutating any
 	// state, so the active storage is preserved instead of becoming a path-less storage that throws
 	// on every later flush (end-of-query and shutdown included).
-	if (StringUtil::Lower(result->config.storage) == LogConfig::FILE_STORAGE_NAME) {
-		auto current_storage = StringUtil::Lower(context.db->GetLogManager().GetConfig().storage);
+	if (absl::AsciiStrToLower(result->config.storage) == LogConfig::FILE_STORAGE_NAME) {
+		auto current_storage = absl::AsciiStrToLower(context.db->GetLogManager().GetConfig().storage);
 		// Already-active file storage keeps its existing path; only guard a fresh switch.
 		if (current_storage != LogConfig::FILE_STORAGE_NAME) {
 			auto path_entry = result->storage_config.find("path");
@@ -179,8 +182,9 @@ void EnableLoggingFun::RegisterFunction(BuiltinFunctions &set) {
 	disable_fun.required_capability = RoleCapability::Superuser;
 	set.AddFunction(disable_fun);
 
-	auto truncate_fun = TableFunction(Identifier("truncate_" + set.SystemObjectName("logs").GetIdentifierName()), {},
-	                                  TruncateLogs, BindTruncateLogs, nullptr, nullptr);
+	auto truncate_fun =
+	    TableFunction(Identifier(absl::StrCat("truncate_", set.SystemObjectName("logs").GetIdentifierName())), {},
+	                  TruncateLogs, BindTruncateLogs, nullptr, nullptr);
 	truncate_fun.required_capability = RoleCapability::Superuser;
 	set.AddFunction(truncate_fun);
 }

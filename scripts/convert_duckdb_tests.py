@@ -40,6 +40,7 @@ SOURCE = "duckdb"
 DATA = "${TEST_RESOURCES}/" + SOURCE
 DATA_ROOTS = ("data/", "test/", "benchmark/", "extension/")
 LARGE_FILE = 500 * 1024
+SLOWED_ENV = ("TEST_MAX_EXECUTION_TIME",)
 ENGINE_LABELS = {"pg": "postgres", "duck": "duckdb", "sdb": "serenedb"}
 
 TEST_SUFFIXES = (".test", ".test_slow")
@@ -103,6 +104,13 @@ AREAS = [
     ("extension/*", "drop", "DuckDB's extension loading: serened links its extensions"),
     ("sqlite/select*", "drop", "SQLite's select tests: tests/sqllogic/any/pg/sqlite runs SQLite's own"),
     ("sqlite/tags/*", "drop", "the tags of DuckDB's test runner"),
+    ("function/list/lambdas/arrow/*_deprecated.test", "drop",
+     "DuckDB's deprecated lambda arrow (`->`): serened's lambdas take the `lambda` keyword only"),
+    ("settings/deprecated_settings.test", "drop", "DuckDB's deprecated settings, which serened doesn't have"),
+    ("settings/setting_profiling_mode.test", "drop", "DuckDB's deprecated settings, which serened doesn't have"),
+    ("copy/parquet/parquet_debug_use_openssl.test", "drop", "DuckDB's deprecated Parquet options, which serened doesn't take"),
+    ("copy/parquet/dictionary_compression_ratio_threshold.test", "drop",
+     "DuckDB's deprecated Parquet options, which serened doesn't take"),
     ("window/test_window_filtered_count.test_slow", "sdb",
      "the fork's running count of a filtered frame: DuckDB 2.0.1 counts row by row, past the file's max_execution_time"),
     ("storage/*", "pg duck", "our tables' storage: what a restart replays from our log, what a checkpoint writes"),
@@ -1599,6 +1607,10 @@ class Converter:
     def on_test_env(self, r):
         name, default = r.params[0], " ".join(r.params[1:])
         self.env[name] = self.keywords(default, r.line)
+        if name in SLOWED_ENV:
+            self.env[name] += " * ${SDB_SLOWDOWN}"
+            self.change(r.line, f"`test-env {name}`: its default times the config's slowdown")
+            return []
         self.change(r.line, f"`test-env {name}`: substituted with its default")
         return []
 

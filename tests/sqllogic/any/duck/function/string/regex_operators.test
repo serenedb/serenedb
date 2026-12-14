@@ -2,6 +2,7 @@ show-column-names false
 
 # description: Test regular expression match operators
 
+onlyif duckdb
 query
 SELECT current_setting('regex_match_operator_semantics')
 ----
@@ -96,84 +97,111 @@ SELECT 'abc' ~ ALL([]::VARCHAR[])
 ----
 t
 
+skipif duckdb
+statement error
+SET regex_match_operator_semantics = 'full'
+----
+db error: ERROR: unrecognized configuration parameter "regex_match_operator_semantics"
+
+Did you mean: "enable_caching_operators"
+
+
+onlyif duckdb
 statement ok
 SET regex_match_operator_semantics = 'full'
 
+onlyif duckdb
 query
 SELECT current_setting('regex_match_operator_semantics')
 ----
 full
 
 # full matching restores the current DuckDB anchoring behavior
+onlyif duckdb
 query
 SELECT 'abc' ~ 'b'
 ----
 f
 
+onlyif duckdb
 query
 SELECT 'abc' !~ 'b'
 ----
 t
 
+onlyif duckdb
 query
 SELECT 'abc' ~ '^a.*'
 ----
 t
 
+onlyif duckdb
 query
 SELECT 'ABC' ~* 'a'
 ----
 f
 
+onlyif duckdb
 query
 SELECT 'ABC' ~* 'a.*'
 ----
 t
 
+onlyif duckdb
 query
 SELECT 'ABC' !~* 'a'
 ----
 t
 
+onlyif duckdb
 query
 SELECT 'ABC' !~* 'a.*'
 ----
 f
 
+onlyif duckdb
 statement ok
 CREATE TABLE regex_columns_full(abc INTEGER, "Bcd" INTEGER, def INTEGER);
 
+onlyif duckdb
 statement ok
 INSERT INTO regex_columns_full VALUES (1, 2, 3);
 
+onlyif duckdb
 query
 SELECT * ~* 'b.*' FROM regex_columns_full
 ----
 2
 
+onlyif duckdb
 query
 SELECT 'abc' ~ ANY(['b', 'abc'])
 ----
 t
 
+onlyif duckdb
 query
 SELECT 'abc' ~* ANY(['B', 'ABC'])
 ----
 t
 
+onlyif duckdb
 query
 SELECT 'abc' ~* ALL(['ABC', 'A.*'])
 ----
 t
 
+onlyif duckdb
 statement ok
 RESET regex_match_operator_semantics
 
+onlyif duckdb
 query
 SELECT current_setting('regex_match_operator_semantics')
 ----
 partial
 
+onlyif duckdb
 statement ok
 SET regex_match_operator_semantics = 'PARTIAL'
 
@@ -182,11 +210,13 @@ SELECT 'abc' ~ 'b'
 ----
 t
 
+onlyif duckdb
 statement error
 SET regex_match_operator_semantics = 'unknown'
 ----
 <REGEX>:.*unrecognized value.*
 
 
+onlyif duckdb
 statement ok
 RESET regex_match_operator_semantics

@@ -14,6 +14,8 @@
 #include "iresearch/formats/protobuf.hpp"
 #include "iresearch/spatial/spatial_types.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <iresearch/spatial/util/function_builder.hpp>
 
 namespace duckdb {
@@ -824,7 +826,7 @@ void Execute(ClientContext &context, TableFunctionInput &input, DataChunk &outpu
 			local_state.SetBlock(std::move(next_block));
 		}
 	}
-	output.SetCardinality(row_id);
+	output.SetCardinalityUnsafe(row_id);
 }
 
 double Progress(ClientContext &context, const FunctionData *bind_data, const GlobalTableFunctionState *global_state) {
@@ -844,7 +846,7 @@ unique_ptr<TableRef> ReadOsmPBFReplacementScan(ClientContext &context, Replaceme
                                                optional_ptr<ReplacementScanData> data) {
 	auto &table_name = input.table_name;
 	// Check if the table name ends with .osm.pbf
-	if (!StringUtil::EndsWith(StringUtil::Lower(table_name), ".osm.pbf")) {
+	if (!absl::EndsWith(absl::AsciiStrToLower(table_name), ".osm.pbf")) {
 		return nullptr;
 	}
 

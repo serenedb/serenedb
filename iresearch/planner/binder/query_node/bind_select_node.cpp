@@ -1,4 +1,6 @@
-#include "iresearch/common/enum_util.hpp"
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+#include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/limits.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/exception/parser_exception.hpp"
@@ -195,7 +197,7 @@ void Binder::PrepareModifiers(OrderBinder &order_binder, QueryNode &statement, B
 			    order.orders[0].expression->GetExpressionClass() == ExpressionClass::COLUMN_REF) {
 				auto &colref = order.orders[0].expression->Cast<ColumnRefExpression>();
 				if (colref.ColumnNames().size() == 1 &&
-				    StringUtil::CIEquals(colref.ColumnNames()[0].GetIdentifierName(), "all")) {
+				    absl::EqualsIgnoreCase(colref.ColumnNames()[0].GetIdentifierName(), "all")) {
 					auto matching = bind_context.GetMatchingBindings("all");
 					if (matching.empty()) {
 						auto order_type = config.ResolveOrder(context, order.orders[0].type);
@@ -229,8 +231,8 @@ void Binder::PrepareModifiers(OrderBinder &order_binder, QueryNode &statement, B
 						sort_key_parameters.push_back(std::move(order_node.expression));
 						auto type = config.ResolveOrder(context, order_node.type);
 						auto null_order = config.ResolveNullOrder(context, type, order_node.null_order);
-						string sort_param = EnumUtil::ToString(type) + " " + EnumUtil::ToString(null_order);
-						sort_key_parameters.push_back(ConstantExpression::String(sort_param));
+						sort_key_parameters.push_back(ConstantExpression::String(
+						    absl::StrCat(magic_enum::enum_name(type), " ", magic_enum::enum_name(null_order))));
 					}
 					order.orders.clear();
 					auto create_sort_key =
@@ -637,7 +639,7 @@ BoundStatement Binder::BindSelectNode(SelectNode &statement, BoundStatement from
 	    group_expressions.size() == 1 && group_expressions[0]->GetExpressionClass() == ExpressionClass::COLUMN_REF) {
 		auto &colref = group_expressions[0]->Cast<ColumnRefExpression>();
 		if (colref.ColumnNames().size() == 1 &&
-		    StringUtil::CIEquals(colref.ColumnNames()[0].GetIdentifierName(), "all")) {
+		    absl::EqualsIgnoreCase(colref.ColumnNames()[0].GetIdentifierName(), "all")) {
 			auto matching = bind_context.GetMatchingBindings("all");
 			if (matching.empty()) {
 				statement.aggregate_handling = AggregateHandling::FORCE_AGGREGATES;
@@ -650,9 +652,6 @@ BoundStatement Binder::BindSelectNode(SelectNode &statement, BoundStatement from
 	if (!group_expressions.empty()) {
 		// the statement has a GROUP BY clause, bind it
 		GroupBinder group_binder(*this, context, result, bind_state);
-		// Allow NULL constants in GROUP BY to maintain their SQLNULL type
-		auto prev_can_contain_nulls = CanContainNulls();
-		SetCanContainNulls(true);
 		for (idx_t i = 0; i < group_expressions.size(); i++) {
 			// bind the groups
 			LogicalType group_type;
@@ -689,7 +688,6 @@ BoundStatement Binder::BindSelectNode(SelectNode &statement, BoundStatement from
 			}
 			result.groups.group_expressions.push_back(std::move(bound_expr));
 		}
-		SetCanContainNulls(prev_can_contain_nulls);
 	}
 	result.groups.grouping_sets = std::move(statement.groups.grouping_sets);
 
@@ -835,17 +833,20 @@ BoundStatement Binder::BindSelectNode(SelectNode &statement, BoundStatement from
 				bound_columns.push_back(bound_qualify_col);
 			}
 			if (!bound_columns.empty()) {
-				string error;
-				error = "column %s must appear in the GROUP BY clause or must be part of an aggregate function.";
 				if (statement.aggregate_handling == AggregateHandling::FORCE_AGGREGATES) {
-					error += "\nGROUP BY ALL will only group entries in the SELECT list. Add it to the SELECT list or "
-					         "GROUP BY this entry explicitly.";
-					throw BinderException(bound_columns[0].query_location, error, bound_columns[0].name);
+					throw BinderException(
+					    bound_columns[0].query_location,
+					    "column %s must appear in the GROUP BY clause or must be part of an aggregate function.\n"
+					    "GROUP BY ALL will only group entries in the SELECT list. Add it to the SELECT list or "
+					    "GROUP BY this entry explicitly.",
+					    bound_columns[0].name);
 				} else {
-					error += "\nEither add it to the GROUP BY list, or use ANY_VALUE(%s) if the exact value of %s "
-					         "is not important.";
-					throw BinderException(bound_columns[0].query_location, error, bound_columns[0].name,
-					                      bound_columns[0].name, bound_columns[0].name);
+					throw BinderException(
+					    bound_columns[0].query_location,
+					    "column %s must appear in the GROUP BY clause or must be part of an aggregate function.\n"
+					    "Either add it to the GROUP BY list, or use ANY_VALUE(%s) if the exact value of %s is not "
+					    "important.",
+					    bound_columns[0].name, bound_columns[0].name, bound_columns[0].name);
 				}
 			}
 		}

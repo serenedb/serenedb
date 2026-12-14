@@ -354,7 +354,7 @@ bool ConvertPrimitiveToVariant(ToVariantSourceData &source, ToVariantGlobalResul
 			    source, result, count, selvec, values_index_selvec, payload, is_root);
 		default:
 			throw NotImplementedException("Can't convert DECIMAL value of physical type: %s",
-			                              EnumUtil::ToString(physical_type));
+			                              magic_enum::enum_name(physical_type));
 		};
 	}
 	case LogicalTypeId::VARCHAR:
@@ -387,7 +387,7 @@ bool ConvertPrimitiveToVariant(ToVariantSourceData &source, ToVariantGlobalResul
 			    source, result, count, selvec, values_index_selvec, payload, is_root);
 		default:
 			throw NotImplementedException("ENUM conversion for PhysicalType (%s) not supported",
-			                              EnumUtil::ToString(physical_type));
+			                              magic_enum::enum_name(physical_type));
 		}
 	}
 	case LogicalTypeId::BIGNUM:
@@ -400,7 +400,7 @@ bool ConvertPrimitiveToVariant(ToVariantSourceData &source, ToVariantGlobalResul
 		throw NotImplementedException("Cannot convert TYPE to VARIANT");
 	default:
 		throw NotImplementedException("Invalid LogicalType (%s) for ConvertToVariant",
-		                              EnumUtil::ToString(logical_type));
+		                              magic_enum::enum_name(logical_type));
 	}
 }
 

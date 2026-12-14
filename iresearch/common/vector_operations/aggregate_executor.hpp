@@ -365,6 +365,14 @@ public:
 	    void_t_helper<decltype(OP::template UpdateClusteredLocal<INPUT, LOCAL>(
 	        std::declval<LOCAL &>(), std::declval<const INPUT &>(), std::declval<idx_t>()))>> : std::true_type {};
 
+	template <class OP, class INPUT, class LOCAL, class = void>
+	struct HasClusteredLocalRun : std::false_type {};
+	template <class OP, class INPUT, class LOCAL>
+	struct HasClusteredLocalRun<OP, INPUT, LOCAL,
+	                            void_t_helper<decltype(OP::template UpdateClusteredLocalRun<INPUT, LOCAL>(
+	                                std::declval<LOCAL &>(), std::declval<const INPUT *>(), std::declval<idx_t>()))>>
+	    : std::true_type {};
+
 	template <bool CHECK_VALIDITY, class LOCAL_TYPE, class INPUT_TYPE, class OP>
 	static inline bool UpdateUnaryClusteredOpt(const INPUT_TYPE *__restrict vals, LOCAL_TYPE &local, idx_t count,
 	                                           const ValidityMask &mask, const sel_t *sel = nullptr,
@@ -405,6 +413,8 @@ public:
 				}
 				OP::template UpdateClusteredLocal<INPUT_TYPE>(local, vals[idx]);
 			}
+		} else if constexpr (!CHECK_VALIDITY && HasClusteredLocalRun<OP, INPUT_TYPE, LOCAL_TYPE>::value) {
+			OP::template UpdateClusteredLocalRun<INPUT_TYPE>(local, vals, count);
 		} else {
 			for (idx_t i = 0; i < count; i++) {
 				if constexpr (CHECK_VALIDITY) {
@@ -663,6 +673,23 @@ public:
 			                                                  count);
 			return;
 		}
+		if constexpr (HasSmallInputOperation<OP>::value) {
+			if (OP::template SmallInputs<INPUT_TYPE>(input, count)) {
+				UnaryScatterRows<STATE_TYPE, INPUT_TYPE, typename OP::SmallInputOperation>(input, states,
+				                                                                           aggr_input_data, count);
+				return;
+			}
+		}
+		UnaryScatterRows<STATE_TYPE, INPUT_TYPE, OP>(input, states, aggr_input_data, count);
+	}
+
+	template <class OP, class = void>
+	struct HasSmallInputOperation : std::false_type {};
+	template <class OP>
+	struct HasSmallInputOperation<OP, void_t_helper<typename OP::SmallInputOperation>> : std::true_type {};
+
+	template <class STATE_TYPE, class INPUT_TYPE, class OP>
+	static void UnaryScatterRows(Vector &input, Vector &states, AggregateInputData &aggr_input_data, idx_t count) {
 		if (input.GetVectorType() == VectorType::CONSTANT_VECTOR &&
 		    states.GetVectorType() == VectorType::CONSTANT_VECTOR) {
 			if (OP::IgnoreNull() && ConstantVector::IsNull(input)) {

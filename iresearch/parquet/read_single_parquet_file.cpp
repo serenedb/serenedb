@@ -1,13 +1,13 @@
 #include "iresearch/common/multi_file/multi_file_list.hpp"
 #include "iresearch/common/multi_file/table_function_multi_file.hpp"
 #include "iresearch/parquet/parquet_multi_file_info.hpp"
-#include "iresearch/common/enum_util.hpp"
+#include <magic_enum/magic_enum.hpp>
 #include "iresearch/parquet/parquet_reader.hpp"
 #include "iresearch/common/mutex.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
 
-#include <numeric>
+#include <absl/algorithm/container.h>
 
 namespace duckdb {
 
@@ -384,7 +384,7 @@ static void ReadSingleParquetFileFunction(ClientContext &context, TableFunctionI
 			break;
 		default:
 			throw InternalException("Unexpected result type %s scanning a parquet file",
-			                        EnumUtil::ToChars(scan_result.GetResultType()));
+			                        magic_enum::enum_name(scan_result.GetResultType()));
 		}
 		if (gstate.CanRemoveFilterColumns()) {
 			output.ReferenceColumns(scanned, gstate.projection_ids);
@@ -400,7 +400,7 @@ static void ReadSingleParquetFileLookup(ClientContext &context, TableFunctionInp
 	auto &reader = *gstate.reader;
 	if (!lstate.lookup) {
 		vector<idx_t> output_to_scan_col(output.ColumnCount());
-		std::iota(output_to_scan_col.begin(), output_to_scan_col.end(), 0);
+		absl::c_iota(output_to_scan_col, 0);
 		lstate.lookup =
 		    make_uniq<ParquetLookupCursor>(context, reader, output.GetTypes(), std::move(output_to_scan_col));
 	}

@@ -13,6 +13,10 @@
 #include "iresearch/iceberg/core/expression/iceberg_value.hpp"
 #include "iresearch/iceberg/catalog/rest/catalog_entry/table/iceberg_table.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+
 #include <optional>
 
 namespace duckdb {
@@ -187,7 +191,7 @@ public:
 
 } // namespace
 
-string IcebergManifestEntryContentTypeToString(IcebergManifestEntryContentType type) {
+std::string_view IcebergManifestEntryContentTypeToString(IcebergManifestEntryContentType type) {
 	switch (type) {
 	case IcebergManifestEntryContentType::DATA:
 		return "DATA";
@@ -200,7 +204,7 @@ string IcebergManifestEntryContentTypeToString(IcebergManifestEntryContentType t
 	}
 }
 
-string IcebergManifestEntryStatusTypeToString(IcebergManifestEntryStatusType type) {
+std::string_view IcebergManifestEntryStatusTypeToString(IcebergManifestEntryStatusType type) {
 	switch (type) {
 	case IcebergManifestEntryStatusType::EXISTING:
 		return "EXISTING";
@@ -242,10 +246,10 @@ LogicalType IcebergDataFile::PartitionStructType(const map<idx_t, LogicalType> &
 		return LogicalType::SQLNULL;
 	} else {
 		for (auto &it : partition_field_id_to_type) {
-			children.emplace_back(StringUtil::Format("r%d", it.first), it.second);
+			children.emplace_back(absl::StrCat("r", it.first), it.second);
 		}
 	}
-	return LogicalType::STRUCT(children);
+	return LogicalType::STRUCT(std::move(children));
 }
 
 const vector<IcebergExtendedPartitionInfo>
@@ -479,7 +483,7 @@ static vector<const typename MAP::value_type *> EntriesByFieldId(const MAP &map)
 	for (auto &entry : map) {
 		entries.push_back(&entry);
 	}
-	std::sort(entries.begin(), entries.end(), [](auto a, auto b) { return a->first < b->first; });
+	absl::c_sort(entries, [](auto a, auto b) { return a->first < b->first; });
 	return entries;
 }
 
@@ -817,7 +821,7 @@ idx_t WriteToFile(const IcebergTableMetadata &table_metadata, const IcebergManif
 	//! "null" is the COPY default (uncompressed), so only set the option for a compressing codec.
 	auto avro_codec =
 	    iceberg_avro_codec::ResolveAvroCodec(table_metadata.GetTableProperty("write.manifest.compression-codec"));
-	if (!StringUtil::CIEquals(avro_codec, "null")) {
+	if (!absl::EqualsIgnoreCase(avro_codec, "null")) {
 		copy_info.options["codec"].push_back(Value(avro_codec));
 	}
 

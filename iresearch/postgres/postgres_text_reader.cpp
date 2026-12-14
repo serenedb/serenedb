@@ -120,8 +120,8 @@ void ParsePostgresNested(T &parser, string_t list, char start, char end) {
 	auto str = list.GetData();
 	auto size = list.GetSize();
 	if (size == 0 || str[0] != start || str[size - 1] != end) {
-		throw InvalidInputException("Invalid Postgres list - expected %s...%s - got %s", string(1, start),
-		                            string(1, end), list.GetString());
+		throw InvalidInputException("Invalid Postgres list - expected %s...%s - got %s", std::string_view(&start, 1),
+		                            std::string_view(&end, 1), list.AsView());
 	}
 	parser.Initialize();
 	bool quoted = false;
@@ -161,7 +161,7 @@ void ParsePostgresNested(T &parser, string_t list, char start, char end) {
 		case '}':
 		case ')':
 			if (delims.empty() || delims.back() != c) {
-				throw InvalidInputException("Failed to convert list %s - mismatch in brackets", list.GetString());
+				throw InvalidInputException("Failed to convert list %s - mismatch in brackets", list.AsView());
 			}
 			delims.pop_back();
 			current_string += c;
@@ -180,7 +180,7 @@ void ParsePostgresNested(T &parser, string_t list, char start, char end) {
 			if (!current_string.empty() || was_quoted) {
 				parser.AddString(current_string, was_quoted);
 			}
-			current_string = string();
+			current_string.clear();
 			break;
 		default:
 			current_string += c;

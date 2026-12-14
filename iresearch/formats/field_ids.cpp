@@ -5,6 +5,10 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/unordered_set.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/match.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 constexpr const char *FieldID::DUCKDB_FIELD_ID;
@@ -52,7 +56,8 @@ bool HasNamedChildren(const LogicalType &type) {
 }
 
 void CheckReservedName(const string &name) {
-	if (StringUtil::CIEquals(name, FieldID::DUCKDB_FIELD_ID) || StringUtil::CIEquals(name, FieldID::DUCKDB_NULLABLE)) {
+	if (absl::EqualsIgnoreCase(name, FieldID::DUCKDB_FIELD_ID) ||
+	    absl::EqualsIgnoreCase(name, FieldID::DUCKDB_NULLABLE)) {
 		throw BinderException("Cannot have a column named \"%s\" when writing FIELD_IDS", name);
 	}
 }
@@ -117,17 +122,14 @@ void ParseFieldIDs(const Value &field_ids_value, ChildFieldIDs &field_ids, unord
 
 		auto it = name_to_type_map.find(col_name.GetIdentifierName());
 		if (it == name_to_type_map.end()) {
-			string names;
-			for (const auto &name : name_to_type_map) {
-				if (!names.empty()) {
-					names += ", ";
-				}
-				names += name.first;
-			}
+			const auto first_named =
+			    absl::c_find_if(name_to_type_map, [](const auto &entry) { return !entry.first.empty(); });
 			throw BinderException(
 			    "Column name \"%s\" specified in FIELD_IDS not found. Consider using WRITE_PARTITION_COLUMNS if this "
 			    "column is a partition column. Available column names: [%s]",
-			    col_name.GetIdentifierName(), names);
+			    col_name.GetIdentifierName(),
+			    absl::StrJoin(first_named, name_to_type_map.end(), ", ",
+			                  [](string *out, const auto &entry) { out->append(entry.first); }));
 		}
 		D_ASSERT(field_ids.ids->find(col_name) == field_ids.ids->end());
 
@@ -172,7 +174,7 @@ void ParseFieldIDs(const Value &field_ids_value, ChildFieldIDs &field_ids, unord
 			const auto &col_type = it->second;
 			if (!HasNamedChildren(col_type)) {
 				throw BinderException("Column \"%s\" with type \"%s\" cannot have a nested FIELD_IDS specification",
-				                      col_name.GetIdentifierName(), LogicalTypeIdToString(col_type.id()));
+				                      col_name.GetIdentifierName(), magic_enum::enum_name(col_type.id()));
 			}
 			ParseFieldIDs(*child_field_ids_value, inserted.first->second.child_field_ids, unique_field_ids,
 			              ChildNameToTypeMap(col_type, element), element);
@@ -185,7 +187,7 @@ void ParseFieldIDs(const Value &field_ids_value, ChildFieldIDs &field_ids, unord
 ChildFieldIDs FieldID::Parse(const Value &input, const vector<Identifier> &names, const vector<LogicalType> &types,
                              const char *element) {
 	ChildFieldIDs result;
-	if (input.type().id() == LogicalTypeId::VARCHAR && StringUtil::CIEquals(StringValue::Get(input), "auto")) {
+	if (input.type().id() == LogicalTypeId::VARCHAR && absl::EqualsIgnoreCase(StringValue::Get(input), "auto")) {
 		D_ASSERT(names.size() == types.size());
 		result.ids->reserve(names.size());
 		idx_t field_id = 0;

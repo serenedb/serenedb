@@ -17,6 +17,9 @@
 #include "iresearch/iceberg/iceberg_options.hpp"
 #include "iresearch/iceberg/planning/metadata_io/deletes/iceberg_deletes_file_reader.hpp"
 
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+
 #include <variant>
 
 namespace duckdb {
@@ -29,7 +32,7 @@ static PuffinDeletionVectorVerificationResult VerifyPuffinDeletionVector(FileSys
                                                                          int64_t content_offset, int64_t content_size) {
 	auto footer_result = IcebergPuffinReader::ReadFooter(fs, handle, handle.GetPath());
 	if (auto error = std::get_if<string>(&footer_result)) {
-		return *error;
+		return std::move(*error);
 	}
 	auto &footer = std::get<IcebergPuffinFileFooter>(footer_result);
 
@@ -43,8 +46,8 @@ static PuffinDeletionVectorVerificationResult VerifyPuffinDeletionVector(FileSys
 		}
 	}
 	if (!contains_blob) {
-		return StringUtil::Format("Deletion vector blob with offset (%d) and length (%d) not found in Puffin file",
-		                          content_offset, content_size);
+		return absl::StrCat("Deletion vector blob with offset (", content_offset, ") and length (", content_size,
+		                    ") not found in Puffin file");
 	}
 	return std::monostate {};
 }
@@ -102,7 +105,7 @@ static void ScanPuffinFile(const IcebergDeleteExecutionContext &context, const I
 }
 
 static optional_ptr<IcebergPositionalDeleteData>
-TryGetOrCreatePositionDeletes(position_delete_map_t &deletes, const string &source_file, const string &file_path) {
+TryGetOrCreatePositionDeletes(position_delete_map_t &deletes, const string &source_file, std::string_view file_path) {
 	auto it = deletes.find(file_path);
 	if (it == deletes.end()) {
 		it = deletes.emplace(file_path, make_shared_ptr<IcebergPositionalDeleteData>(source_file)).first;
@@ -125,7 +128,7 @@ static void ScanPositionalDeleteFile(const IcebergDeleteExecutionContext &contex
 	}
 
 	reference<const string_t> current_file_path = names[0];
-	auto initial_key = current_file_path.get().GetString();
+	const auto initial_key = current_file_path.get().AsView();
 	auto &positional_delete_data = scan_entry.load->positional_deletes;
 	auto deletes = TryGetOrCreatePositionDeletes(positional_delete_data, data_file.file_path, initial_key);
 	DUCKDB_LOG(context.context, IcebergLogType,
@@ -136,7 +139,7 @@ static void ScanPositionalDeleteFile(const IcebergDeleteExecutionContext &contex
 		auto &name = names[i];
 		if (name != current_file_path.get()) {
 			current_file_path = name;
-			auto key = current_file_path.get().GetString();
+			const auto key = current_file_path.get().AsView();
 			DUCKDB_LOG(context.context, IcebergLogType,
 			           "Iceberg Delete Scan, read 'positional_delete_file': '%s', referencing 'data_file': '%s'",
 			           data_file.file_path, key);
@@ -238,7 +241,7 @@ BuildEqualityDeleteSchema(const IcebergTableMetadataSchemas &schemas,
 				    data_file.file_path, field_id);
 			}
 			auto schema_column = column->GetMultiFileColumnDefinition();
-			schema_column.name = Identifier(StringUtil::Format("r%d", field_id));
+			schema_column.name = Identifier(absl::StrCat("r", field_id));
 			schema_column.default_expression = ConstantExpression::FromValue(Value(schema_column.type));
 			schema.push_back(std::move(schema_column));
 		}
@@ -368,7 +371,7 @@ IcebergDeleteScanResult IcebergDeleteFileScanner::ScanFiles(const IcebergDeleteE
 	vector<reference<const IcebergDeleteScanEntry>> equality_delete_entries;
 	for (auto &scan_entry : entries) {
 		auto &data_file = scan_entry.file;
-		if (StringUtil::CIEquals(data_file.file_format, "parquet")) {
+		if (absl::EqualsIgnoreCase(data_file.file_format, "parquet")) {
 			switch (data_file.content) {
 			case IcebergManifestEntryContentType::POSITION_DELETES:
 				positional_delete_entries.emplace_back(scan_entry);
@@ -380,7 +383,7 @@ IcebergDeleteScanResult IcebergDeleteFileScanner::ScanFiles(const IcebergDeleteE
 				throw InvalidConfigurationException("Delete manifest references Parquet file '%s' with content type %d",
 				                                    data_file.file_path, static_cast<uint8_t>(data_file.content));
 			}
-		} else if (StringUtil::CIEquals(data_file.file_format, "puffin")) {
+		} else if (absl::EqualsIgnoreCase(data_file.file_format, "puffin")) {
 			ScanPuffinFile(context, scan_entry);
 		} else {
 			throw NotImplementedException(

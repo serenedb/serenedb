@@ -3,6 +3,9 @@
 #include "iresearch/parser/keyword_helper.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 unique_ptr<CreateStatement> PEGTransformerFactory::TransformCreateIndexStmt(
@@ -72,11 +75,13 @@ unique_ptr<CreateStatement> PEGTransformerFactory::TransformCreateIndexStmt(
 
 string PEGTransformerFactory::TransformDottedColLabel(PEGTransformer &transformer, const string &col_label,
                                                       const optional<vector<string>> &dot_col_label) {
-	vector<string> parts {col_label};
+	auto result = col_label;
 	if (dot_col_label) {
-		parts.insert(parts.end(), dot_col_label->begin(), dot_col_label->end());
+		for (const auto &label : *dot_col_label) {
+			absl::StrAppend(&result, ".", label);
+		}
 	}
-	return StringUtil::Join(parts, ".");
+	return result;
 }
 
 Identifier PEGTransformerFactory::TransformIndexType(PEGTransformer &transformer, const Identifier &identifier) {
@@ -146,10 +151,9 @@ PEGTransformerFactory::TransformIndexOpclass(PEGTransformer &transformer, const 
                                              const optional<string> &dot_col_label,
                                              optional<case_insensitive_map_t<Value>> index_opclass_options) {
 	IndexOpclassDefinition result;
-	result.name = KeywordHelper::WriteOptionallyQuoted(identifier.GetIdentifierName(), '"', false);
+	result.name = SQLIdentifier::ToString(identifier.GetIdentifierName(), false);
 	if (dot_col_label) {
-		result.name += ".";
-		result.name += KeywordHelper::WriteOptionallyQuoted(*dot_col_label, '"', false);
+		absl::StrAppend(&result.name, ".", SQLIdentifier::ToString(*dot_col_label, false));
 	}
 	result.options = std::move(index_opclass_options);
 	return result;
@@ -164,7 +168,7 @@ PEGTransformerFactory::TransformIndexOpclassOptions(PEGTransformer &transformer,
 	case_insensitive_map_t<Value> result;
 	if (index_opclass_option) {
 		for (auto &option : *index_opclass_option) {
-			result[StringUtil::Lower(option.first)] = option.second;
+			result[absl::AsciiStrToLower(option.first)] = option.second;
 		}
 	}
 	return result;

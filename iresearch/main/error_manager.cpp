@@ -5,6 +5,9 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/string.hpp"
 
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 struct DefaultError {
@@ -39,7 +42,7 @@ string ErrorManager::FormatExceptionRecursive(ErrorType error_type, vector<Excep
 	}
 
 	for (const auto &val : values) {
-		if (StringUtil::Contains(val.str_val, error)) {
+		if (absl::StrContains(val.str_val, error)) {
 			error = "%s";
 			return ExceptionFormatValue::Format(error, values);
 		}
@@ -48,25 +51,25 @@ string ErrorManager::FormatExceptionRecursive(ErrorType error_type, vector<Excep
 	return ExceptionFormatValue::Format(error, values);
 }
 
-InvalidInputException ErrorManager::InvalidUnicodeError(const String &input, const string &context) {
+InvalidInputException ErrorManager::InvalidUnicodeError(std::string_view input, std::string_view context) {
 	UnicodeInvalidReason reason;
 	size_t pos;
-	auto unicode = Utf8Proc::Analyze(const_char_ptr_cast(input.c_str()), input.size(), &reason, &pos);
+	auto unicode = Utf8Proc::Analyze(input.data(), input.size(), &reason, &pos);
 	if (unicode != UnicodeType::INVALID) {
-		return InvalidInputException("Invalid unicode error thrown but no invalid unicode detected in " + context);
+		return InvalidInputException(
+		    absl::StrCat("Invalid unicode error thrown but no invalid unicode detected in ", context));
 	}
-	string base_message;
-	switch (reason) {
-	case UnicodeInvalidReason::BYTE_MISMATCH:
-		base_message = "Invalid unicode (byte sequence mismatch)";
-		break;
-	case UnicodeInvalidReason::INVALID_UNICODE:
-		base_message = "Invalid unicode";
-		break;
-	default:
-		break;
-	}
-	return InvalidInputException(base_message + " detected in " + context);
+	const auto base_message = [&]() -> std::string_view {
+		switch (reason) {
+		case UnicodeInvalidReason::BYTE_MISMATCH:
+			return "Invalid unicode (byte sequence mismatch)";
+		case UnicodeInvalidReason::INVALID_UNICODE:
+			return "Invalid unicode";
+		default:
+			return {};
+		}
+	}();
+	return InvalidInputException(absl::StrCat(base_message, " detected in ", context));
 }
 
 FatalException ErrorManager::InvalidatedDatabase(ClientContext &context, const string &invalidated_msg) {

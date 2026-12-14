@@ -675,7 +675,7 @@ QueryBuilder::ptr ByPhrase::PrepareSegment(const SegmentView& segment,
   if (IsEmpty(field_id(), options())) {
     return QueryBuilder::Empty();
   }
-  SDB_ENSURE(options().slop() == 0 || !options().HasIntervals(),
+  SDB_ASSERT(options().slop() == 0 || !options().HasIntervals(),
              "slop and intervals are mutually exclusive");
   return PhrasePrepareSegment(segment, sub_ctx, field_id(), dict(), options());
 }

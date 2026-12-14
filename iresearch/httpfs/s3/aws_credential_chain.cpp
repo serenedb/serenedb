@@ -3,11 +3,12 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/timestamp.hpp"
-#include "iresearch/common/unique_ptr.hpp"
-#include "iresearch/common/vector.hpp"
+#include <memory>
+#include <vector>
 #include "iresearch/httpfs/http/httpfs_curl_client.hpp"
 
 #include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_replace.h>
 #include <curl/curl.h>
@@ -20,6 +21,7 @@
 #include <iterator>
 #include <random>
 #include <string>
+#include <mutex>
 
 namespace duckdb {
 
@@ -30,32 +32,32 @@ constexpr const char *INSTANCE_HOST = "http://169.254.169.254";
 constexpr long REQUEST_TIMEOUT_MS = 10000;
 constexpr long INSTANCE_PROBE_TIMEOUT_MS = 1000;
 
-string Env(const char *name) {
+std::string Env(const char *name) {
 	const char *value = std::getenv(name);
-	return value ? string(value) : string();
+	return value ? std::string(value) : std::string();
 }
 
-string ReadToken(const string &path) {
+std::string ReadToken(const std::string &path) {
 	std::ifstream in(path, std::ios::binary);
 	if (!in) {
 		throw IOException("Could not read the AWS token file \"%s\"", path);
 	}
-	string token {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
-	StringUtil::Trim(token);
+	std::string token {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+	absl::StripAsciiWhitespace(&token);
 	return token;
 }
 
 struct Response {
 	long status = 0;
-	string body;
+	std::string body;
 };
 
 size_t AppendBody(char *data, size_t size, size_t count, void *out) {
-	static_cast<string *>(out)->append(data, size * count);
+	static_cast<std::string *>(out)->append(data, size * count);
 	return size * count;
 }
 
-Response Call(const char *method, const string &url, const vector<string> &headers, long timeout_ms) {
+Response Call(const char *method, const std::string &url, const std::vector<std::string> &headers, long timeout_ms) {
 	const auto shown = std::string_view {url}.substr(0, url.find('?'));
 	CURLHandle curl(true);
 	if (const auto ca_file = SelectCURLCertPath(); !ca_file.empty()) {
@@ -76,7 +78,7 @@ Response Call(const char *method, const string &url, const vector<string> &heade
 	for (auto &header : headers) {
 		list = curl_slist_append(list, header.c_str());
 	}
-	unique_ptr<curl_slist, decltype(&curl_slist_free_all)> header_list(list, &curl_slist_free_all);
+	std::unique_ptr<curl_slist, decltype(&curl_slist_free_all)> header_list(list, &curl_slist_free_all);
 	if (list) {
 		curl.SetOption(CURLOPT_HTTPHEADER, list);
 	}
@@ -92,7 +94,7 @@ Response Call(const char *method, const string &url, const vector<string> &heade
 	return response;
 }
 
-std::optional<string> JSONString(std::string_view json, std::string_view key) {
+std::optional<std::string> JSONString(std::string_view json, std::string_view key) {
 	const auto quoted = absl::StrCat("\"", key, "\"");
 	auto at = json.find(quoted);
 	if (at == std::string_view::npos) {
@@ -112,7 +114,7 @@ std::optional<string> JSONString(std::string_view json, std::string_view key) {
 	if (at >= json.size() || json[at] != '"') {
 		return std::nullopt;
 	}
-	string value;
+	std::string value;
 	for (at++; at < json.size(); at++) {
 		auto c = json[at];
 		if (c == '"') {
@@ -162,7 +164,7 @@ std::optional<string> JSONString(std::string_view json, std::string_view key) {
 	return std::nullopt;
 }
 
-std::optional<string> XMLText(std::string_view xml, std::string_view tag) {
+std::optional<std::string> XMLText(std::string_view xml, std::string_view tag) {
 	const auto open = absl::StrCat("<", tag, ">");
 	const auto close = absl::StrCat("</", tag, ">");
 	auto begin = xml.find(open);
@@ -214,7 +216,7 @@ bool ScanChar(std::string_view text, size_t &position, char expected) {
 	return true;
 }
 
-AWSCredentials Require(std::optional<AWSCredentials> credentials, const string &source) {
+AWSCredentials Require(std::optional<AWSCredentials> credentials, const std::string &source) {
 	if (!credentials) {
 		throw IOException("The AWS credentials from %s lack AccessKeyId or SecretAccessKey", source);
 	}
@@ -299,7 +301,7 @@ AWSCredentialChain::Source AWSCredentialChain::Detect() {
 	if (!Env("AWS_CONTAINER_CREDENTIALS_FULL_URI").empty() || !Env("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI").empty()) {
 		return Source::CONTAINER;
 	}
-	if (StringUtil::Lower(Env("AWS_EC2_METADATA_DISABLED")) == "true") {
+	if (absl::EqualsIgnoreCase(Env("AWS_EC2_METADATA_DISABLED"), "true")) {
 		return Source::NONE;
 	}
 	return Source::INSTANCE;
@@ -318,7 +320,7 @@ AWSCredentials AWSCredentialChain::Fetch(Source source) {
 		if (auto file = Env("AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE"); !file.empty()) {
 			authorization = ReadToken(file);
 		}
-		vector<string> headers;
+		std::vector<std::string> headers;
 		if (!authorization.empty()) {
 			headers.push_back(absl::StrCat("Authorization: ", authorization));
 		}
@@ -353,7 +355,7 @@ AWSCredentials AWSCredentialChain::Fetch(Source source) {
 		auto token = Call("PUT", absl::StrCat(host, "/latest/api/token"),
 		                  {"X-aws-ec2-metadata-token-ttl-seconds: 21600"}, INSTANCE_PROBE_TIMEOUT_MS)
 		                 .body;
-		vector<string> headers {absl::StrCat("X-aws-ec2-metadata-token: ", token)};
+		std::vector<std::string> headers {absl::StrCat("X-aws-ec2-metadata-token: ", token)};
 		auto roles_url = absl::StrCat(host, "/latest/meta-data/iam/security-credentials/");
 		auto roles = Call("GET", roles_url, headers, REQUEST_TIMEOUT_MS).body;
 		const auto role = absl::StripAsciiWhitespace(std::string_view {roles}.substr(0, roles.find('\n')));
@@ -368,8 +370,8 @@ AWSCredentials AWSCredentialChain::Fetch(Source source) {
 	}
 }
 
-shared_ptr<const AWSCredentials> AWSCredentialChain::Current() {
-	unique_lock<mutex> guard(lock);
+std::shared_ptr<const AWSCredentials> AWSCredentialChain::Current() {
+	std::unique_lock<absl::Mutex> guard(lock);
 	if (source == Source::UNKNOWN) {
 		source = Detect();
 	}
@@ -400,10 +402,10 @@ shared_ptr<const AWSCredentials> AWSCredentialChain::Current() {
 		}
 		refreshing = true;
 		guard.unlock();
-		shared_ptr<const AWSCredentials> fetched;
+		std::shared_ptr<const AWSCredentials> fetched;
 		std::exception_ptr error;
 		try {
-			fetched = make_shared_ptr<const AWSCredentials>(Fetch(source));
+			fetched = std::make_shared<const AWSCredentials>(Fetch(source));
 		} catch (...) {
 			error = std::current_exception();
 		}

@@ -2,8 +2,8 @@
 
 namespace duckdb {
 
-LogicalUnconditionalJoin::LogicalUnconditionalJoin(LogicalOperatorType logical_type, unique_ptr<LogicalOperator> left,
-                                                   unique_ptr<LogicalOperator> right)
+LogicalUnconditionalJoin::LogicalUnconditionalJoin(LogicalOperatorType logical_type, std::unique_ptr<LogicalOperator> left,
+                                                   std::unique_ptr<LogicalOperator> right)
     : LogicalOperator(logical_type) {
 	D_ASSERT(left);
 	D_ASSERT(right);
@@ -11,7 +11,7 @@ LogicalUnconditionalJoin::LogicalUnconditionalJoin(LogicalOperatorType logical_t
 	children.push_back(std::move(right));
 }
 
-vector<ColumnBinding> LogicalUnconditionalJoin::GetColumnBindings() {
+std::vector<ColumnBinding> LogicalUnconditionalJoin::GetColumnBindings() {
 	return GetDerivedColumnBindings();
 }
 
@@ -19,7 +19,7 @@ optional_ptr<LogicalOperator> LogicalUnconditionalJoin::GetBindingChild() {
 	return children[0].get();
 }
 
-void LogicalUnconditionalJoin::DeriveColumnBindings(vector<ColumnBinding> &bindings) {
+void LogicalUnconditionalJoin::DeriveColumnBindings(std::vector<ColumnBinding> &bindings) {
 	auto right_bindings = children[1]->GetColumnBindings();
 	bindings.insert(bindings.end(), right_bindings.begin(), right_bindings.end());
 }

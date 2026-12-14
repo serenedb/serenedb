@@ -136,7 +136,7 @@ duckdb::DataChunk& ColFilterStateCache::Chunk(
   if (!e.chunk) {
     e.chunk = std::make_unique<duckdb::DataChunk>();
     e.chunk->Initialize(
-      context, duckdb::vector<duckdb::LogicalType>{types.begin(), types.end()});
+      context, std::vector<duckdb::LogicalType>{types.begin(), types.end()});
   }
   return *e.chunk;
 }
@@ -267,7 +267,7 @@ void ColFilterChain::FinishBind() {
              duckdb::ExpressionHeuristics::Cost(*rhs.filter);
     });
     if (!_adaptive || _adaptive->GetPermutation().size() != _cols.size()) {
-      _adaptive = duckdb::make_uniq<duckdb::AdaptiveFilter>(_cols.size());
+      _adaptive = std::make_unique<duckdb::AdaptiveFilter>(_cols.size());
     }
   } else {
     _adaptive.reset();

@@ -14,7 +14,7 @@ void WindowAggregateStates::Initialize(idx_t count) {
 	states.resize(count * state_size);
 	auto state_ptr = states.data();
 
-	statef = make_uniq<Vector>(LogicalType::POINTER, count);
+	statef = std::make_unique<Vector>(LogicalType::POINTER, count);
 	auto state_f_data = FlatVector::Writer<data_ptr_t>(*statef, count);
 	AggregateStateInput state_input(aggr.function, aggr.GetFunctionData());
 	for (idx_t i = 0; i < count; ++i, state_ptr += state_size) {

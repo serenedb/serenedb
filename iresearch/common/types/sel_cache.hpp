@@ -9,13 +9,13 @@
 #pragma once
 
 #include "iresearch/common/types/vector_buffer.hpp"
-#include "iresearch/common/unordered_map.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 
 namespace duckdb {
 
 //! Selection vector cache used for caching vector slices
 struct SelCache {
-	unordered_map<sel_t *, buffer_ptr<VectorBuffer>> cache;
+	irs::containers::NodeHashMap<sel_t *, buffer_ptr<VectorBuffer>> cache;
 };
 
 } // namespace duckdb

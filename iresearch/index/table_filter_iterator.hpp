@@ -123,7 +123,7 @@ class ColFilterStateCache {
  private:
   struct Entry {
     const duckdb::TableFilter* filter = nullptr;
-    duckdb::unique_ptr<duckdb::TableFilterState> state;
+    std::unique_ptr<duckdb::TableFilterState> state;
     std::unique_ptr<irs::ColumnReader::VectorScratch> scratch;
     std::unique_ptr<duckdb::DataChunk> chunk;
     std::optional<bool> admits_null;
@@ -348,7 +348,7 @@ class ColFilterChain {
   // Adaptive execution order over `_cols` (duckdb ScanFilterInfo): cheaper /
   // more selective filters drift to the front by measured runtime. Kept
   // across segments while the filter count is stable.
-  duckdb::unique_ptr<duckdb::AdaptiveFilter> _adaptive;
+  std::unique_ptr<duckdb::AdaptiveFilter> _adaptive;
 };
 
 // Whole-segment classification of a scan's pushed `.col` filters (see

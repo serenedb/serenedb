@@ -12,6 +12,7 @@
 #include "utf8proc_wrapper.hpp"
 
 #include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 
 #include <string.h>
 
@@ -280,7 +281,7 @@ static void CaseConvertFunctionASCII(DataChunk &args, ExpressionState &state, Ve
 }
 
 template <bool IS_UPPER>
-static unique_ptr<BaseStatistics> CaseConvertPropagateStats(ClientContext &context, FunctionStatisticsInput &input) {
+static std::unique_ptr<BaseStatistics> CaseConvertPropagateStats(ClientContext &context, FunctionStatisticsInput &input) {
 	auto &child_stats = input.child_stats;
 	auto &expr = input.expr;
 	D_ASSERT(child_stats.size() == 1);
@@ -300,7 +301,7 @@ static unique_ptr<BaseStatistics> CaseConvertPropagateStats(ClientContext &conte
 	const bool is_exact = min == max && StringStats::GetMinType(child_stats[0]) == StringStatsType::EXACT_STATS &&
 	                      StringStats::GetMaxType(child_stats[0]) == StringStatsType::EXACT_STATS;
 	if (!is_exact) {
-		min = min.substr(0, StringUtil::GetCommonPrefixSize(min, max));
+		min = min.substr(0, absl::FindLongestCommonPrefix(min, max).size());
 		// truncated stats can end in the middle of a character - only complete ones can be converted
 		size_t invalid_pos = 0;
 		if (Utf8Proc::Analyze(min.data(), min.size(), nullptr, &invalid_pos) == UnicodeType::INVALID) {
@@ -310,7 +311,7 @@ static unique_ptr<BaseStatistics> CaseConvertPropagateStats(ClientContext &conte
 			return result.ToUnique();
 		}
 	}
-	string converted;
+	std::string converted;
 	converted.resize(GetResultLength<IS_UPPER>(min.data(), min.size()));
 	CaseConvert<IS_UPPER>(min.data(), min.size(), &converted[0], converted.size());
 	auto stats_type = is_exact ? StringStatsType::EXACT_STATS : StringStatsType::TRUNCATED_STATS;

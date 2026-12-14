@@ -24,12 +24,12 @@ struct MemoryInformation {
 };
 
 struct TemporaryFileInformation {
-	string path;
+	std::string path;
 	idx_t size;
 };
 
 struct CachedFileInformation {
-	string path;
+	std::string path;
 	idx_t nr_bytes;
 	idx_t location;
 	bool loaded;
@@ -38,7 +38,7 @@ struct CachedFileInformation {
 
 struct EvictionQueueInformation {
 	idx_t queue_index;
-	string queue_type;
+	std::string queue_type;
 	idx_t approximate_size;
 	idx_t total_insertions;
 };

@@ -11,7 +11,7 @@ namespace duckdb {
 
 ShreddedVectorBuffer::ShreddedVectorBuffer(Vector &shredded_data_p, count_t count_p)
     : VectorBuffer(VectorType::SHREDDED_VECTOR, VectorBufferType::SHREDDED_BUFFER, count_p),
-      shredded_data(make_uniq<Vector>(Vector::Ref(shredded_data_p))) {
+      shredded_data(std::make_unique<Vector>(Vector::Ref(shredded_data_p))) {
 }
 
 ShreddedVectorBuffer::~ShreddedVectorBuffer() {
@@ -34,7 +34,7 @@ void ShreddedVectorBuffer::VerifyInternal(const LogicalType &type, const Selecti
 	D_ASSERT(shredded_data->size() == Size());
 }
 
-string ShreddedVectorBuffer::ToString(const LogicalType &type, idx_t count) const {
+std::string ShreddedVectorBuffer::ToString(const LogicalType &type, idx_t count) const {
 	auto &shredded = StructVector::GetEntries(*shredded_data)[1];
 	auto &unshredded = StructVector::GetEntries(*shredded_data)[0];
 	return absl::StrCat("Shredded: ", shredded.ToString(), ", Unshredded: ", unshredded.ToString());
@@ -95,9 +95,9 @@ buffer_ptr<VectorBuffer> ShreddedVectorBuffer::FlattenSliceInternal(const Logica
                                                                     idx_t count) const {
 	Vector *source = shredded_data.get();
 	// if a selection vector is provided, slice the shredded data first
-	unique_ptr<Vector> sliced;
+	std::unique_ptr<Vector> sliced;
 	if (sel.IsSet()) {
-		sliced = make_uniq<Vector>(*shredded_data, sel, count);
+		sliced = std::make_unique<Vector>(*shredded_data, sel, count);
 		source = sliced.get();
 	}
 	// unshred the (optionally sliced) vector

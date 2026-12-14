@@ -19,18 +19,18 @@ public:
 	static constexpr const ExpressionClass TYPE = ExpressionClass::BETWEEN;
 
 public:
-	DUCKDB_API BetweenExpression(unique_ptr<ParsedExpression> input, unique_ptr<ParsedExpression> lower,
-	                             unique_ptr<ParsedExpression> upper);
+	DUCKDB_API BetweenExpression(std::unique_ptr<ParsedExpression> input, std::unique_ptr<ParsedExpression> lower,
+	                             std::unique_ptr<ParsedExpression> upper);
 
 public:
-	string ToString() const override;
+	std::string ToString() const override;
 
 	bool Equals(const ParsedExpression &other) const override;
 
-	unique_ptr<ParsedExpression> Copy() const override;
+	std::unique_ptr<ParsedExpression> Copy() const override;
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<ParsedExpression> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<ParsedExpression> Deserialize(Deserializer &deserializer);
 
 	const ParsedExpression &Input() const {
 		return *input;
@@ -41,19 +41,19 @@ public:
 	const ParsedExpression &UpperBound() const {
 		return *upper;
 	}
-	unique_ptr<ParsedExpression> &InputMutable() {
+	std::unique_ptr<ParsedExpression> &InputMutable() {
 		return input;
 	}
-	unique_ptr<ParsedExpression> &LowerBoundMutable() {
+	std::unique_ptr<ParsedExpression> &LowerBoundMutable() {
 		return lower;
 	}
-	unique_ptr<ParsedExpression> &UpperBoundMutable() {
+	std::unique_ptr<ParsedExpression> &UpperBoundMutable() {
 		return upper;
 	}
 
 public:
 	template <class T>
-	static string ToString(const T &input, const T &lower, const T &upper) {
+	static std::string ToString(const T &input, const T &lower, const T &upper) {
 		return absl::StrCat("(", input.ToString(), " BETWEEN ", lower.ToString(), " AND ", upper.ToString(), ")");
 	}
 
@@ -61,8 +61,8 @@ private:
 	BetweenExpression();
 
 private:
-	unique_ptr<ParsedExpression> input;
-	unique_ptr<ParsedExpression> lower;
-	unique_ptr<ParsedExpression> upper;
+	std::unique_ptr<ParsedExpression> input;
+	std::unique_ptr<ParsedExpression> lower;
+	std::unique_ptr<ParsedExpression> upper;
 };
 } // namespace duckdb

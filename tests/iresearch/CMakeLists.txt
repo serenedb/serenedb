@@ -89,6 +89,7 @@ add_library(
     analysis/wildcard_tokenizer_tests.cpp
     analysis/wordnet_synonyms_tokenizer_tests.cpp
     duckdb/catalog_less_instance_tests.cpp
+    duckdb/checked_arithmetic_tests.cpp
     duckdb/immutable_strings_tests.cpp
     duckdb/number_text_tests.cpp
     duckdb/row_lexer_tests.cpp
@@ -173,6 +174,8 @@ add_library(
     search/pattern_cache_test.cpp
     search/per_node_scorer_test.cpp
     search/phrase_filter_tests.cpp
+    search/phrase_open_gap_matcher_test.cpp
+    search/phrase_open_gap_index_test.cpp
     search/phrase_positions_test.cpp
     search/phrase_slop_matcher_fuzz.cpp
     search/phrase_slop_matcher_tests.cpp

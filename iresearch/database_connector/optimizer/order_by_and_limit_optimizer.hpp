@@ -30,7 +30,7 @@ public:
 	                           query::Dialect dialect);
 
 	static void Optimize(const Config &config, duckdb::OptimizerExtensionInput &input,
-	                     duckdb::unique_ptr<duckdb::LogicalOperator> &op);
+	                     std::unique_ptr<duckdb::LogicalOperator> &op);
 };
 
 } // namespace optimizer

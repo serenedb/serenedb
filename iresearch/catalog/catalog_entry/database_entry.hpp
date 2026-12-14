@@ -12,13 +12,13 @@ public:
 
 	DatabaseEntry(Catalog &catalog, CreateDatabaseInfo &info);
 
-	const vector<DefaultAcl> &DefaultAcls() const {
+	const std::vector<DefaultAcl> &DefaultAcls() const {
 		return default_acls;
 	}
-	const vector<DatabaseSetting> &Settings() const {
+	const std::vector<DatabaseSetting> &Settings() const {
 		return settings;
 	}
-	optional_ptr<const vector<string>> SettingsOf(idx_t role) const;
+	optional_ptr<const std::vector<std::string>> SettingsOf(idx_t role) const;
 	const case_insensitive_map_t<Value> &Options() const {
 		return options;
 	}
@@ -32,13 +32,13 @@ public:
 		return allow_connections;
 	}
 
-	unique_ptr<CatalogEntry> Copy(ClientContext &context) const override;
-	unique_ptr<CatalogEntry> AlterEntry(ClientContext &context, AlterInfo &info) override;
-	unique_ptr<CreateInfo> GetInfo() const override;
+	std::unique_ptr<CatalogEntry> Copy(ClientContext &context) const override;
+	std::unique_ptr<CatalogEntry> AlterEntry(ClientContext &context, AlterInfo &info) override;
+	std::unique_ptr<CreateInfo> GetInfo() const override;
 
 private:
-	vector<DefaultAcl> default_acls;
-	vector<DatabaseSetting> settings;
+	std::vector<DefaultAcl> default_acls;
+	std::vector<DatabaseSetting> settings;
 	case_insensitive_map_t<Value> options;
 	idx_t tablespace;
 	int32_t conn_limit;

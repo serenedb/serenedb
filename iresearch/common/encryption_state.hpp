@@ -81,7 +81,7 @@ public:
 
 class EncryptionState {
 public:
-	DUCKDB_API explicit EncryptionState(unique_ptr<EncryptionStateMetadata> metadata);
+	DUCKDB_API explicit EncryptionState(std::unique_ptr<EncryptionStateMetadata> metadata);
 	DUCKDB_API virtual ~EncryptionState();
 
 public:
@@ -94,7 +94,7 @@ public:
 	DUCKDB_API virtual void GenerateRandomData(data_ptr_t data, idx_t len);
 
 public:
-	unique_ptr<EncryptionStateMetadata> metadata;
+	std::unique_ptr<EncryptionStateMetadata> metadata;
 
 public:
 	EncryptionTypes::CipherType GetCipher() const {
@@ -107,15 +107,15 @@ public:
 	DUCKDB_API explicit EncryptionUtil() {};
 
 public:
-	virtual shared_ptr<EncryptionState> CreateEncryptionState(unique_ptr<EncryptionStateMetadata> metadata) const {
-		return make_shared_ptr<EncryptionState>(std::move(metadata));
+	virtual std::shared_ptr<EncryptionState> CreateEncryptionState(std::unique_ptr<EncryptionStateMetadata> metadata) const {
+		return std::make_shared<EncryptionState>(std::move(metadata));
 	}
 
 	DUCKDB_API virtual void Hash(CryptoHashFunction function, const_data_ptr_t input, idx_t input_len,
 	                             data_ptr_t output) const;
 	DUCKDB_API virtual void HashHex(CryptoHashFunction function, const_data_ptr_t input, idx_t input_len,
 	                                char *output) const;
-	DUCKDB_API virtual unique_ptr<CryptoHashState> CreateHashState(CryptoHashFunction function) const;
+	DUCKDB_API virtual std::unique_ptr<CryptoHashState> CreateHashState(CryptoHashFunction function) const;
 	DUCKDB_API virtual void Hmac(CryptoHashFunction function, const_data_ptr_t key, idx_t key_len,
 	                             const_data_ptr_t input, idx_t input_len, data_ptr_t output) const;
 	DUCKDB_API virtual bool SupportsHash(CryptoHashFunction function) const;

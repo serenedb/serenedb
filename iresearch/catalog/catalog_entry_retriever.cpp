@@ -69,13 +69,13 @@ optional_ptr<SchemaCatalogEntry> CatalogEntryRetriever::GetSchema(AclMode use, c
 }
 
 optional_ptr<SchemaCatalogEntry> CatalogEntryRetriever::GetSchema(AclMode use, const Identifier &catalog,
-                                                                  const vector<Identifier> &schema_path,
+                                                                  const std::vector<Identifier> &schema_path,
                                                                   OnEntryNotFound on_entry_not_found) {
 	return FindSchema(use, catalog, schema_path, on_entry_not_found).schema;
 }
 
 CatalogEntryLookup CatalogEntryRetriever::FindSchema(AclMode use, const Identifier &catalog,
-                                                     const vector<Identifier> &schema_path,
+                                                     const std::vector<Identifier> &schema_path,
                                                      OnEntryNotFound on_entry_not_found) {
 	auto found = Catalog::FindSchema(*this, catalog, schema_path, on_entry_not_found);
 	if (found.schema) {
@@ -132,8 +132,8 @@ bool CatalogEntryRetriever::SkipsTemporaryRoutines() const {
 	return GetSearchPath().HidesTemporaryRoutines() || (acting && (acting->security_definer || acting->trigger_body));
 }
 
-static vector<CatalogSearchEntry> SearchEntriesOfCatalogs(ClientContext &context, vector<CatalogSearchEntry> entries) {
-	vector<CatalogSearchEntry> new_path;
+static std::vector<CatalogSearchEntry> SearchEntriesOfCatalogs(ClientContext &context, std::vector<CatalogSearchEntry> entries) {
+	std::vector<CatalogSearchEntry> new_path;
 	auto &db_manager = DatabaseManager::Get(context);
 	for (auto &entry : entries) {
 		if (IsInvalidCatalog(entry.GetCatalog()) || db_manager.IsReservedName(entry.GetCatalog())) {
@@ -144,15 +144,15 @@ static vector<CatalogSearchEntry> SearchEntriesOfCatalogs(ClientContext &context
 	return new_path;
 }
 
-void CatalogEntryRetriever::SetSearchPath(vector<CatalogSearchEntry> entries, const Identifier &database) {
+void CatalogEntryRetriever::SetSearchPath(std::vector<CatalogSearchEntry> entries, const Identifier &database) {
 	search_path =
-	    make_shared_ptr<CatalogSearchPath>(context, SearchEntriesOfCatalogs(context, std::move(entries)), false);
+	    std::make_shared<CatalogSearchPath>(context, SearchEntriesOfCatalogs(context, std::move(entries)), false);
 	recorded_bindings = nullptr;
 	default_catalog = database;
 }
 
-void CatalogEntryRetriever::ReplaceSearchPath(vector<CatalogSearchEntry> entries, Identifier database) {
-	search_path = make_shared_ptr<CatalogSearchPath>(context, std::move(entries));
+void CatalogEntryRetriever::ReplaceSearchPath(std::vector<CatalogSearchEntry> entries, Identifier database) {
+	search_path = std::make_shared<CatalogSearchPath>(context, std::move(entries));
 	function_search_path = search_path;
 	recorded_bindings = nullptr;
 	default_catalog = std::move(database);
@@ -169,12 +169,12 @@ Identifier CatalogEntryRetriever::DefaultCatalog() const {
 	return IsInvalidCatalog(default_catalog) ? DatabaseManager::TryGetDefaultDatabase(context) : default_catalog;
 }
 
-void CatalogEntryRetriever::RecordBindings(const Identifier &database, vector<NameBinding> &bindings_p) {
+void CatalogEntryRetriever::RecordBindings(const Identifier &database, std::vector<NameBinding> &bindings_p) {
 	recorded_bindings = &bindings_p;
 	default_catalog = database;
 }
 
-void CatalogEntryRetriever::SetSearchPath(vector<CatalogSearchEntry> entries) {
+void CatalogEntryRetriever::SetSearchPath(std::vector<CatalogSearchEntry> entries) {
 	recorded_bindings = nullptr;
 	auto new_path = SearchEntriesOfCatalogs(context, std::move(entries));
 	if (new_path.empty()) {
@@ -192,7 +192,7 @@ void CatalogEntryRetriever::SetSearchPath(vector<CatalogSearchEntry> entries) {
 		new_path.push_back(std::move(path));
 	}
 
-	this->search_path = make_shared_ptr<CatalogSearchPath>(context, std::move(new_path));
+	this->search_path = std::make_shared<CatalogSearchPath>(context, std::move(new_path));
 }
 
 void CatalogEntryRetriever::SetTableSearchPath(const SchemaCatalogEntry &schema) {

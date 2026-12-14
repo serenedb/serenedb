@@ -2,7 +2,7 @@
 
 namespace duckdb {
 
-HighlightTokenizerBehavior::HighlightTokenizerBehavior(std::string_view sql, vector<MatcherToken> &tokens)
+HighlightTokenizerBehavior::HighlightTokenizerBehavior(std::string_view sql, std::vector<MatcherToken> &tokens)
     : TokenizerBehavior(sql, tokens) {
 }
 

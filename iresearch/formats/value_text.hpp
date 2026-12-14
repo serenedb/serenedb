@@ -29,13 +29,13 @@ struct TimestampComponents;
 
 class TimestampTzZone {
 public:
-	TimestampTzZone(shared_ptr<const ZoneLUT> lut, shared_ptr<const datetime::TimeZone> time_zone,
-	                shared_ptr<const datetime::Calendar> calendar);
+	TimestampTzZone(std::shared_ptr<const ZoneLUT> lut, std::shared_ptr<const datetime::TimeZone> time_zone,
+	                std::shared_ptr<const datetime::Calendar> calendar);
 	~TimestampTzZone();
 
-	static shared_ptr<const TimestampTzZone> ForContext(ClientContext &context);
-	static shared_ptr<const TimestampTzZone> ForCalendar(const datetime::Calendar &calendar);
-	static shared_ptr<const TimestampTzZone> ForTimeZone(const datetime::TimeZone &time_zone);
+	static std::shared_ptr<const TimestampTzZone> ForContext(ClientContext &context);
+	static std::shared_ptr<const TimestampTzZone> ForCalendar(const datetime::Calendar &calendar);
+	static std::shared_ptr<const TimestampTzZone> ForTimeZone(const datetime::TimeZone &time_zone);
 
 	bool Gregorian() const {
 		return !calendar;
@@ -53,9 +53,9 @@ public:
 private:
 	int64_t OffsetMicros(int64_t instant) const;
 
-	shared_ptr<const ZoneLUT> lut;
-	shared_ptr<const datetime::TimeZone> time_zone;
-	shared_ptr<const datetime::Calendar> calendar;
+	std::shared_ptr<const ZoneLUT> lut;
+	std::shared_ptr<const datetime::TimeZone> time_zone;
+	std::shared_ptr<const datetime::Calendar> calendar;
 	uint64_t id;
 };
 

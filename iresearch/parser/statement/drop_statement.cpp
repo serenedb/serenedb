@@ -2,17 +2,17 @@
 
 namespace duckdb {
 
-DropStatement::DropStatement() : SQLStatement(StatementType::DROP_STATEMENT), info(make_uniq<DropInfo>()) {
+DropStatement::DropStatement() : SQLStatement(StatementType::DROP_STATEMENT), info(std::make_unique<DropInfo>()) {
 }
 
 DropStatement::DropStatement(const DropStatement &other) : SQLStatement(other), info(other.info->Copy()) {
 }
 
-unique_ptr<SQLStatement> DropStatement::Copy() const {
-	return unique_ptr<DropStatement>(new DropStatement(*this));
+std::unique_ptr<SQLStatement> DropStatement::Copy() const {
+	return std::unique_ptr<DropStatement>(new DropStatement(*this));
 }
 
-string DropStatement::ToString() const {
+std::string DropStatement::ToString() const {
 	return info->ToString();
 }
 

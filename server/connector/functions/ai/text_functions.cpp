@@ -45,6 +45,7 @@
 
 #include "connector/functions/ai/chat.h"
 #include "connector/functions/ai/common.h"
+#include "server/utils/simdjson_sink.h"
 #include "utils/json_builder.h"
 
 namespace sdb::connector::ai {
@@ -223,8 +224,8 @@ struct TextBindData final : public AIFunctionData {
   std::unique_ptr<ScalarWork> Start(const AIExecution& exec,
                                     duckdb::DataChunk& args) const final;
 
-  duckdb::unique_ptr<duckdb::FunctionData> Copy() const final {
-    return duckdb::make_uniq<TextBindData>(*this);
+  std::unique_ptr<duckdb::FunctionData> Copy() const final {
+    return std::make_unique<TextBindData>(*this);
   }
 
   bool Equals(const duckdb::FunctionData& other) const final {
@@ -271,15 +272,13 @@ std::string CategoriesPrompt(std::span<const Criterion> criteria,
 
 void BindExtract(TextBindData& bind, duckdb::BoundScalarFunction& fn,
                  const std::string& instruction, std::string& system) {
-  const simdjson::padded_string padded{instruction};
-  simdjson::ondemand::parser parser;
-  simdjson::ondemand::document doc;
+  utils::JsonParser json;
   std::vector<std::string> keys;
   std::string properties = "{";
   auto parse = [&] {
     simdjson::ondemand::object schema;
-    if (parser.iterate(padded).get(doc) != simdjson::SUCCESS ||
-        doc.get_object().get(schema) != simdjson::SUCCESS) {
+    if (json.Parse(instruction) != simdjson::SUCCESS ||
+        json.Document().get_object().get(schema) != simdjson::SUCCESS) {
       return false;
     }
     for (auto field : schema) {
@@ -308,7 +307,7 @@ void BindExtract(TextBindData& bind, duckdb::BoundScalarFunction& fn,
                       ToJson(description), "}");
       keys.emplace_back(key);
     }
-    return doc.at_end() && !keys.empty();
+    return json.Document().at_end() && !keys.empty();
   };
   if (parse()) {
     bind.keys = std::move(keys);
@@ -324,7 +323,7 @@ void BindExtract(TextBindData& bind, duckdb::BoundScalarFunction& fn,
   system = absl::Substitute(kExtractPrompt, instruction);
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> TextBind(
+std::unique_ptr<duckdb::FunctionData> TextBind(
   duckdb::BindScalarFunctionInput& input) {
   auto& fn = input.GetBoundFunction();
   const auto& spec = FindSpec(fn.GetName().GetIdentifierName());
@@ -345,7 +344,7 @@ duckdb::unique_ptr<duckdb::FunctionData> TextBind(
     option = FoldString(input, index++, spec.name, spec.option);
   }
 
-  auto bind = duckdb::make_uniq<TextBindData>();
+  auto bind = std::make_unique<TextBindData>();
   bind->spec = &spec;
   bind->chat = BindChat(input, input.Role().is_superuser, spec.name, index,
                         spec.temperature, bind->endpoint);
@@ -426,27 +425,21 @@ std::string_view Unquote(std::string_view reply) {
   return reply;
 }
 
-struct Json {
-  simdjson::padded_string text;
-  simdjson::ondemand::parser parser;
-  simdjson::ondemand::document doc;
-};
-
-bool ParseEnclosed(Json& json, std::string_view text, char open, char close) {
+bool ParseEnclosed(utils::JsonParser& json, std::string_view text, char open,
+                   char close) {
   const auto begin = text.find(open);
   const auto end = text.rfind(close);
   if (begin == std::string_view::npos || end == std::string_view::npos ||
       begin >= end) {
     return false;
   }
-  json.text = simdjson::padded_string{text.substr(begin, end - begin + 1)};
-  return json.parser.iterate(json.text).get(json.doc) == simdjson::SUCCESS;
+  return json.Parse(text.substr(begin, end - begin + 1)) == simdjson::SUCCESS;
 }
 
-bool Unwrap(Json& json, std::string_view text, std::string_view key,
-            simdjson::ondemand::value& out) {
+bool Unwrap(utils::JsonParser& json, std::string_view text,
+            std::string_view key, simdjson::ondemand::value& out) {
   return ParseEnclosed(json, text, '{', '}') &&
-         json.doc[key].get(out) == simdjson::SUCCESS;
+         json.Document()[key].get(out) == simdjson::SUCCESS;
 }
 
 const std::string* MatchLabel(const TextBindData& bind,
@@ -458,7 +451,7 @@ const std::string* MatchLabel(const TextBindData& bind,
 }
 
 duckdb::Value ClassifyReply(const TextBindData& bind, std::string_view text) {
-  Json json;
+  utils::JsonParser json;
   simdjson::ondemand::value element;
   std::string_view category;
   if (Unwrap(json, text, "category", element) &&
@@ -476,13 +469,13 @@ duckdb::Value ClassifyReply(const TextBindData& bind, std::string_view text) {
 duckdb::Value ClassifyLabelsReply(const TextBindData& bind,
                                   std::string_view text) {
   const auto& name = bind.spec->name;
-  Json json;
+  utils::JsonParser json;
   simdjson::ondemand::value element;
   simdjson::ondemand::array array;
   if (!(Unwrap(json, text, "categories", element) &&
         element.get_array().get(array) == simdjson::SUCCESS) &&
       !(ParseEnclosed(json, text, '[', ']') &&
-        json.doc.get_array().get(array) == simdjson::SUCCESS)) {
+        json.Document().get_array().get(array) == simdjson::SUCCESS)) {
     ThrowBadReply(name, "model reply is not a JSON array of categories", text);
   }
   std::vector<duckdb::Value> values;
@@ -509,10 +502,10 @@ duckdb::Value ClassifyLabelsReply(const TextBindData& bind,
 
 duckdb::Value ExtractSchemaReply(const TextBindData& bind,
                                  std::string_view reply) {
-  Json json;
+  utils::JsonParser json;
   simdjson::ondemand::object object;
   if (!ParseEnclosed(json, reply, '{', '}') ||
-      json.doc.get_object().get(object) != simdjson::SUCCESS) {
+      json.Document().get_object().get(object) != simdjson::SUCCESS) {
     ThrowBadReply(bind.spec->name, "model reply is not a JSON object", reply);
   }
   sdb::utils::JsonBuilder builder;
@@ -544,7 +537,7 @@ duckdb::Value ExtractReply(const TextBindData& bind, std::string_view text) {
   if (!bind.keys.empty()) {
     return ExtractSchemaReply(bind, text);
   }
-  Json json;
+  utils::JsonParser json;
   simdjson::ondemand::value element;
   if (simdjson::ondemand::json_type type{};
       Unwrap(json, text, "result", element) &&
@@ -568,7 +561,7 @@ duckdb::Value ExtractReply(const TextBindData& bind, std::string_view text) {
 }
 
 duckdb::Value FilterReply(std::string_view text) {
-  Json json;
+  utils::JsonParser json;
   simdjson::ondemand::value element;
   bool match = false;
   if (Unwrap(json, text, "match", element) &&
@@ -579,7 +572,7 @@ duckdb::Value FilterReply(std::string_view text) {
 }
 
 duckdb::Value ScoreReply(const TextBindData& bind, std::string_view text) {
-  Json json;
+  utils::JsonParser json;
   simdjson::ondemand::value element;
   double score = 0;
   if (!(Unwrap(json, text, "score", element) &&

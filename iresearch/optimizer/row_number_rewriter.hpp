@@ -7,7 +7,7 @@
 //===----------------------------------------------------------------------===//
 
 #pragma once
-#include "iresearch/common/unique_ptr.hpp"
+#include <memory>
 #include "iresearch/planner/logical_operator.hpp"
 #include "iresearch/optimizer/column_binding_replacer.hpp"
 
@@ -17,12 +17,12 @@ class Optimizer;
 
 class RowNumberRewriter {
 public:
-	unique_ptr<LogicalOperator> Optimize(unique_ptr<LogicalOperator> op);
+	std::unique_ptr<LogicalOperator> Optimize(std::unique_ptr<LogicalOperator> op);
 
 private:
-	unique_ptr<LogicalOperator> RewritePlan(unique_ptr<LogicalOperator> op, ColumnBindingReplacer &replacer);
+	std::unique_ptr<LogicalOperator> RewritePlan(std::unique_ptr<LogicalOperator> op, ColumnBindingReplacer &replacer);
 	bool CanOptimize(LogicalOperator &op);
-	unique_ptr<LogicalOperator> RewriteGet(unique_ptr<LogicalOperator> op, ColumnBindingReplacer &replacer);
+	std::unique_ptr<LogicalOperator> RewriteGet(std::unique_ptr<LogicalOperator> op, ColumnBindingReplacer &replacer);
 };
 
 } // namespace duckdb

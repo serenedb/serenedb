@@ -9,9 +9,9 @@
 #pragma once
 
 #include "iresearch/common/types.hpp"
-#include "iresearch/common/unordered_map.hpp"
-#include "iresearch/common/vector.hpp"
-#include "iresearch/common/unique_ptr.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
+#include <vector>
+#include <memory>
 #include "iresearch/function/table/arrow/enum/arrow_type_info_type.hpp"
 #include "iresearch/function/table/arrow/enum/arrow_datetime_type.hpp"
 #include "iresearch/function/table/arrow/enum/arrow_variable_size_type.hpp"
@@ -59,7 +59,7 @@ public:
 	static constexpr const ArrowTypeInfoType TYPE = ArrowTypeInfoType::STRUCT;
 
 public:
-	explicit ArrowStructInfo(vector<shared_ptr<ArrowType>> children);
+	explicit ArrowStructInfo(std::vector<std::shared_ptr<ArrowType>> children);
 	~ArrowStructInfo() override;
 
 public:
@@ -67,7 +67,7 @@ public:
 	const ArrowType &GetChild(idx_t index) const;
 
 private:
-	vector<shared_ptr<ArrowType>> children;
+	std::vector<std::shared_ptr<ArrowType>> children;
 };
 
 struct ArrowDateTimeInfo : public ArrowTypeInfo {
@@ -125,8 +125,8 @@ public:
 	static constexpr const ArrowTypeInfoType TYPE = ArrowTypeInfoType::LIST;
 
 public:
-	static unique_ptr<ArrowListInfo> ListView(shared_ptr<ArrowType> child, ArrowVariableSizeType size);
-	static unique_ptr<ArrowListInfo> List(shared_ptr<ArrowType> child, ArrowVariableSizeType size);
+	static std::unique_ptr<ArrowListInfo> ListView(std::shared_ptr<ArrowType> child, ArrowVariableSizeType size);
+	static std::unique_ptr<ArrowListInfo> List(std::shared_ptr<ArrowType> child, ArrowVariableSizeType size);
 	~ArrowListInfo() override;
 
 public:
@@ -135,12 +135,12 @@ public:
 	ArrowType &GetChild() const;
 
 private:
-	explicit ArrowListInfo(shared_ptr<ArrowType> child, ArrowVariableSizeType size);
+	explicit ArrowListInfo(std::shared_ptr<ArrowType> child, ArrowVariableSizeType size);
 
 private:
 	ArrowVariableSizeType size_type;
 	bool is_view = false;
-	shared_ptr<ArrowType> child;
+	std::shared_ptr<ArrowType> child;
 };
 
 struct ArrowArrayInfo : public ArrowTypeInfo {
@@ -148,7 +148,7 @@ public:
 	static constexpr const ArrowTypeInfoType TYPE = ArrowTypeInfoType::ARRAY;
 
 public:
-	explicit ArrowArrayInfo(shared_ptr<ArrowType> child, idx_t fixed_size);
+	explicit ArrowArrayInfo(std::shared_ptr<ArrowType> child, idx_t fixed_size);
 	~ArrowArrayInfo() override;
 
 public:
@@ -156,7 +156,7 @@ public:
 	ArrowType &GetChild() const;
 
 private:
-	shared_ptr<ArrowType> child;
+	std::shared_ptr<ArrowType> child;
 	idx_t fixed_size;
 };
 

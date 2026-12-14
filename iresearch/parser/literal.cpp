@@ -13,6 +13,7 @@
 #include "iresearch/common/types/value.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_replace.h>
 
@@ -21,7 +22,7 @@
 
 namespace duckdb {
 
-Literal::Literal(LiteralKind kind_p, string text_p) : kind(kind_p), text(std::move(text_p)) {
+Literal::Literal(LiteralKind kind_p, std::string text_p) : kind(kind_p), text(std::move(text_p)) {
 }
 
 Literal Literal::Null() {
@@ -137,10 +138,10 @@ static Value MagnitudeToValue(bool negative, uint64_t magnitude) {
 	return Value::BIGINT(value);
 }
 
-static string PrefixedIntegerToBignum(const char *begin, const char *end, uint32_t digit_bits, idx_t bit_count,
+static std::string PrefixedIntegerToBignum(const char *begin, const char *end, uint32_t digit_bits, idx_t bit_count,
                                       bool negative) {
 	const idx_t size = (bit_count + 7) / 8;
-	string result(Bignum::BIGNUM_HEADER_SIZE + size, '\0');
+	std::string result(Bignum::BIGNUM_HEADER_SIZE + size, '\0');
 	Bignum::SetHeader(result.data(), size, negative);
 	char *const data = result.data() + Bignum::BIGNUM_HEADER_SIZE;
 	const uint32_t complement = negative ? 0xFF : 0;
@@ -229,9 +230,9 @@ static string PrefixedIntegerToBignum(const char *begin, const char *end, uint32
 
 [[gnu::noinline]] static Literal SpelledInteger(std::string_view text, uint32_t digit_bits) {
 	SDB_IF_FAILURE("integer_literal_keeps_spelling") {
-		return Literal(LiteralKind::INTEGER, string(text));
+		return Literal(LiteralKind::INTEGER, std::string(text));
 	}
-	string decimal;
+	std::string decimal;
 	if (digit_bits == 0) {
 		decimal.resize_and_overwrite(text.size(), [text](char *out, size_t) {
 			char *pos = out;
@@ -250,7 +251,7 @@ static string PrefixedIntegerToBignum(const char *begin, const char *end, uint32
 	const char *const end = text.data() + text.size();
 	uint64_t value;
 	if (ReadPrefixedInteger(text.data() + 2, end, digit_bits, value) != end) {
-		return Literal(LiteralKind::INTEGER, string(text));
+		return Literal(LiteralKind::INTEGER, std::string(text));
 	}
 	decimal.resize_and_overwrite(std::numeric_limits<uint64_t>::digits10 + 1, [value](char *out, size_t) {
 		return NumberText::Default::WriteUnsignedExact(value, NumberText::Digits(value), out) - out;
@@ -260,13 +261,13 @@ static string PrefixedIntegerToBignum(const char *begin, const char *end, uint32
 
 Literal Literal::Number(std::string_view text) {
 	idx_t pos = 0;
-	while (pos < text.size() && StringUtil::CharacterIsDigit(text[pos])) {
+	while (pos < text.size() && absl::ascii_isdigit(text[pos])) {
 		pos++;
 	}
 	uint32_t digit_bits = 0;
 	if (pos == text.size()) {
 		if (text.size() <= 1 || text[0] != '0') {
-			return Literal(LiteralKind::INTEGER, string(text));
+			return Literal(LiteralKind::INTEGER, std::string(text));
 		}
 	} else {
 		digit_bits = PrefixedIntegerDigitBits(text);
@@ -275,33 +276,33 @@ Literal Literal::Number(std::string_view text) {
 				pos++;
 			}
 			if (pos < text.size()) {
-				return Literal(LiteralKind::NUMERIC, string(text));
+				return Literal(LiteralKind::NUMERIC, std::string(text));
 			}
 		}
 		if (text[0] == '-') {
-			return Literal(LiteralKind::INTEGER, string(text));
+			return Literal(LiteralKind::INTEGER, std::string(text));
 		}
 	}
 	return SpelledInteger(text, digit_bits);
 }
 
-Literal Literal::String(string text) {
+Literal Literal::String(std::string text) {
 	return Literal(LiteralKind::STRING, std::move(text));
 }
 
-Literal Literal::Hex(string text) {
+Literal Literal::Hex(std::string text) {
 	if (text.size() % 2 != 0) {
 		throw ParserException("Hex string literal must have an even number of hex digits");
 	}
 	for (auto c : text) {
-		if (!StringUtil::CharacterIsHex(c)) {
+		if (!absl::ascii_isxdigit(c)) {
 			throw ParserException("Hex string literal contains a non-hexadecimal character '%c'", c);
 		}
 	}
 	return Literal(LiteralKind::HEX, std::move(text));
 }
 
-Literal Literal::Bit(string text) {
+Literal Literal::Bit(std::string text) {
 	for (auto c : text) {
 		if (c != '0' && c != '1') {
 			throw ParserException("Bit string literal contains a non-binary character '%c'", c);
@@ -401,7 +402,7 @@ Value Literal::ToValue() const {
 	case LiteralKind::STRING:
 		return Value(text);
 	case LiteralKind::HEX: {
-		string bytes;
+		std::string bytes;
 		bytes.reserve(text.size() / 2);
 		for (idx_t i = 0; i + 1 < text.size(); i += 2) {
 			auto byte = StringUtil::GetHexValue(text[i]) * 16 + StringUtil::GetHexValue(text[i + 1]);
@@ -418,7 +419,7 @@ Value Literal::ToValue() const {
 	}
 }
 
-string Literal::ToString() const {
+std::string Literal::ToString() const {
 	switch (kind) {
 	case LiteralKind::NULL_LITERAL:
 		return "NULL";

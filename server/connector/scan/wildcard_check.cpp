@@ -57,7 +57,7 @@ void CheckWildcard(duckdb::DataChunk& args, duckdb::ExpressionState& state,
 
 DeferredCheck MakeWildcardCheck(const irs::Filter& source, irs::field_id column,
                                 const duckdb::LogicalType& type) {
-  auto bind = duckdb::make_uniq<WildcardCheckBind>(
+  auto bind = std::make_unique<WildcardCheckBind>(
     irs::utils::downCast<irs::ByWildcardNGram>(source).options().matcher);
   return Split(source, column, type, "sdb_wildcard_check", CheckWildcard,
                std::move(bind), InitCheck<WildcardCheckState, re2::RE2>);

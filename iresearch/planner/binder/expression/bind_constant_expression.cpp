@@ -5,7 +5,7 @@
 namespace duckdb {
 
 BindResult ExpressionBinder::BindExpression(ConstantExpression &expr, idx_t depth) {
-	return BindResult(make_uniq<BoundConstantExpression>(expr.GetLiteral().ToValue()));
+	return BindResult(std::make_unique<BoundConstantExpression>(expr.GetLiteral().ToValue()));
 }
 
 } // namespace duckdb

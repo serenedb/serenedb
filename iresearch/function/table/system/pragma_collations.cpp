@@ -11,24 +11,24 @@ struct PragmaCollateData : public GlobalTableFunctionState {
 	PragmaCollateData() : offset(0) {
 	}
 
-	vector<string> entries;
+	std::vector<std::string> entries;
 	idx_t offset;
 };
 
-static unique_ptr<FunctionData> PragmaCollateBind(ClientContext &context, TableFunctionBindInput &input,
-                                                  vector<LogicalType> &return_types, vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> PragmaCollateBind(ClientContext &context, TableFunctionBindInput &input,
+                                                  std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	names.emplace_back("collname");
 	return_types.emplace_back(LogicalType::VARCHAR);
 
 	return nullptr;
 }
 
-unique_ptr<GlobalTableFunctionState> PragmaCollateInit(ClientContext &context, TableFunctionInitInput &input) {
-	auto result = make_uniq<PragmaCollateData>();
+std::unique_ptr<GlobalTableFunctionState> PragmaCollateInit(ClientContext &context, TableFunctionInitInput &input) {
+	auto result = std::make_unique<PragmaCollateData>();
 
 	CatalogEntryRetriever retriever(NoCheck, context);
 	auto schemas = Catalog::GetAllSchemas(retriever);
-	unordered_set<string> listed;
+	irs::containers::NodeHashSet<std::string> listed;
 	for (auto schema : schemas) {
 		Catalog::ScanListedEntries(retriever, schema.get(), CatalogType::COLLATION_ENTRY, [&](CatalogEntry &entry) {
 			auto &name = entry.name.GetIdentifierName();

@@ -173,7 +173,7 @@ class SessionTransaction final {
   std::atomic<duckdb::idx_t> _change_epoch{0};
   std::vector<LsnUpdate> _lsn_updates;
   absl::Mutex _mutex;
-  std::vector<duckdb::reference<duckdb::AttachedDatabase>> _attached
+  std::vector<std::reference_wrapper<duckdb::AttachedDatabase>> _attached
     ABSL_GUARDED_BY(_mutex);
   search::Writes _search;
   std::vector<absl::AnyInvocable<void()>> _on_commit;
@@ -295,7 +295,7 @@ class Transactions final {
     duckdb::transaction_t commit;
     EntrySet* set;
     duckdb::CatalogEntry* version;
-    duckdb::weak_ptr<duckdb::AttachedDatabase> database;
+    std::weak_ptr<duckdb::AttachedDatabase> database;
   };
   enum class CollectState : uint8_t {
     Idle,

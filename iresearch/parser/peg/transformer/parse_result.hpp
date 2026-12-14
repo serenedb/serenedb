@@ -4,7 +4,7 @@
 #include "iresearch/common/arena_linked_list.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/string.hpp"
+#include <string>
 #include "iresearch/common/types/blob.hpp"
 #include "iresearch/common/types/string_type.hpp"
 #include "iresearch/parser/expression/cast_expression.hpp"
@@ -20,7 +20,7 @@
 
 namespace duckdb {
 
-inline string TokenTypeToString(TokenType type) {
+inline std::string TokenTypeToString(TokenType type) {
 	switch (type) {
 	case TokenType::KEYWORD:
 		return "KEYWORD";
@@ -173,7 +173,7 @@ public:
 		location.length = location.Merge(child.location).length;
 	}
 
-	void EncloseChildren(std::span<reference<ParseResult>> children) {
+	void EncloseChildren(std::span<std::reference_wrapper<ParseResult>> children) {
 		for (idx_t i = children.size(); i > 0; i--) {
 			auto &child = children[i - 1].get();
 			if (child.location.IsValid()) {
@@ -270,12 +270,12 @@ struct ListParseResult : ParseResult {
 	static constexpr ParseResultType TYPE = ParseResultType::LIST;
 
 public:
-	ListParseResult(std::span<reference<ParseResult>> children_p, optional_idx offset)
+	ListParseResult(std::span<std::reference_wrapper<ParseResult>> children_p, optional_idx offset)
 	    : ParseResult(TYPE, offset), children(children_p) {
 		EncloseChildren(children);
 	}
 
-	std::span<reference<ParseResult>> GetChildren() const {
+	std::span<std::reference_wrapper<ParseResult>> GetChildren() const {
 		return children;
 	}
 
@@ -314,18 +314,18 @@ public:
 	}
 
 private:
-	std::span<reference<ParseResult>> children;
+	std::span<std::reference_wrapper<ParseResult>> children;
 };
 
 struct RepeatParseResult : ParseResult {
 	static constexpr ParseResultType TYPE = ParseResultType::REPEAT;
 
-	RepeatParseResult(std::span<reference<ParseResult>> children_p, optional_idx offset)
+	RepeatParseResult(std::span<std::reference_wrapper<ParseResult>> children_p, optional_idx offset)
 	    : ParseResult(TYPE, offset), children(children_p) {
 		EncloseChildren(children);
 	}
 
-	std::span<reference<ParseResult>> GetChildren() const {
+	std::span<std::reference_wrapper<ParseResult>> GetChildren() const {
 		return children;
 	}
 
@@ -360,7 +360,7 @@ struct RepeatParseResult : ParseResult {
 	}
 
 private:
-	std::span<reference<ParseResult>> children;
+	std::span<std::reference_wrapper<ParseResult>> children;
 };
 
 struct OptionalParseResult : ParseResult {
@@ -467,11 +467,11 @@ public:
 	    : ParseResult(TYPE, offset, length), result(string_p), string_type(string_type_p) {
 	}
 
-	string GetRawString() const {
-		return string(result);
+	std::string GetRawString() const {
+		return std::string(result);
 	}
 
-	DUCKDB_API unique_ptr<ParsedExpression> ToExpression();
+	DUCKDB_API std::unique_ptr<ParsedExpression> ToExpression();
 
 	std::string_view result;
 

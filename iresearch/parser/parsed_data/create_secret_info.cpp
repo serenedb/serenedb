@@ -14,8 +14,8 @@ CreateSecretInfo::CreateSecretInfo(OnCreateConflict on_conflict_p, SecretPersist
 CreateSecretInfo::~CreateSecretInfo() {
 }
 
-unique_ptr<CreateInfo> CreateSecretInfo::Copy() const {
-	auto result = make_uniq<CreateSecretInfo>(on_conflict, persist_type);
+std::unique_ptr<CreateInfo> CreateSecretInfo::Copy() const {
+	auto result = std::make_unique<CreateSecretInfo>(on_conflict, persist_type);
 
 	result->storage_type = storage_type;
 	result->SetSecretName(GetSecretName());
@@ -31,25 +31,25 @@ unique_ptr<CreateInfo> CreateSecretInfo::Copy() const {
 	}
 
 	for (const auto &option : options) {
-		result->options.insert(make_pair(option.first, option.second->Copy()));
+		result->options.insert(std::make_pair(option.first, option.second->Copy()));
 	}
 
 	return std::move(result);
 }
 
-string CreateSecretInfo::ToString() const {
-	auto options_sql = absl::StrJoin(options, ", ", [](string *out, const auto &opt) {
+std::string CreateSecretInfo::ToString() const {
+	auto options_sql = absl::StrJoin(options, ", ", [](std::string *out, const auto &opt) {
 		absl::StrAppend(out, opt.first, " ", opt.second->ToString());
 	});
 	auto &name = GetSecretName();
 	auto result = GetCreatePrefix(persist_type == SecretPersistType::PERSISTENT ? "PERSISTENT SECRET" : "SECRET");
-	absl::StrAppend(&result, name.empty() ? "" : " ", name.empty() ? string() : SQLIdentifier::ToString(name),
+	absl::StrAppend(&result, name.empty() ? "" : " ", name.empty() ? std::string() : SQLIdentifier::ToString(name),
 	                storage_type.empty() ? "" : " IN",
-	                storage_type.empty() ? string() : SQLIdentifier::ToString(storage_type), "(",
-	                provider ? "PROVIDER " : "", provider ? provider->ToString() : string(),
-	                type && provider ? ", " : "", type ? "TYPE " : "", type ? type->ToString() : string(),
+	                storage_type.empty() ? std::string() : SQLIdentifier::ToString(storage_type), "(",
+	                provider ? "PROVIDER " : "", provider ? provider->ToString() : std::string(),
+	                type && provider ? ", " : "", type ? "TYPE " : "", type ? type->ToString() : std::string(),
 	                scope && (provider || type) ? ", " : "", scope ? "SCOPE " : "",
-	                scope ? scope->ToString() : string(), !options.empty() && (provider || type || scope) ? ", " : "",
+	                scope ? scope->ToString() : std::string(), !options.empty() && (provider || type || scope) ? ", " : "",
 	                options_sql, ")");
 	return result;
 }

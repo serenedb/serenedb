@@ -751,11 +751,10 @@ std::shared_ptr<const search::StoreVersion> RebuildGroup(
   for (const auto& member : group) {
     rows += member.segment->Docs();
   }
-  const bool ordered = absl::c_any_of(target.added, [](const auto& added) {
-    return added->RequiresOrderedExecution();
-  });
+  const bool parallel_unsafe = absl::c_any_of(
+    target.added, [](const auto& added) { return added->IsParallelUnsafe(); });
   const uint64_t slice_rows = std::max<uint64_t>(1, shard.RowGroupSize());
-  const auto slice_count = ordered
+  const auto slice_count = parallel_unsafe
                              ? size_t{1}
                              : static_cast<size_t>(std::clamp<uint64_t>(
                                  (rows + slice_rows - 1) / slice_rows, 1,
@@ -822,7 +821,7 @@ std::shared_ptr<const search::StoreVersion> RebuildGroup(
   {
     auto& scheduler = duckdb::TaskScheduler::GetScheduler(context);
     duckdb::TaskExecutor executor{
-      scheduler, ordered
+      scheduler, parallel_unsafe
                    ? scheduler.CreateAccount(duckdb::SchedulerClass::DRIVER)
                    : context.GetSchedulerAccount()};
     for (auto& slice : slices) {

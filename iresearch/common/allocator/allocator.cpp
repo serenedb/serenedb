@@ -1,6 +1,6 @@
 #include "iresearch/common/allocator.hpp"
 
-#include "iresearch/common/array.hpp"
+#include <array>
 #include "iresearch/common/assert.hpp"
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/exception.hpp"
@@ -23,11 +23,14 @@
 #endif
 
 #ifdef DUCKDB_DEBUG_ALLOCATION
-#include "iresearch/common/mutex.hpp"
-#include "iresearch/common/pair.hpp"
+#include <absl/synchronization/mutex.h>
+#include <utility>
 #include "iresearch/common/stacktrace.hpp"
-#include "iresearch/common/unordered_map.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 
+#include <absl/strings/str_cat.h>
+
+#include <cstdio>
 #include <execinfo.h>
 #endif
 
@@ -90,20 +93,20 @@ struct AllocatorDebugInfo {
 
 private:
 	struct alignas(64) AllocationCount {
-		atomic<int64_t> bytes {0};
+		std::atomic<int64_t> bytes {0};
 	};
 	static constexpr idx_t ALLOCATION_COUNT_SHARDS = 64;
 
-	atomic<int64_t> &LocalAllocationCount();
+	std::atomic<int64_t> &LocalAllocationCount();
 	int64_t TotalAllocationCount() const;
 
 	//! The number of bytes that are outstanding (i.e. that have been allocated - but not freed)
 	//! Used for debug purposes
-	array<AllocationCount, ALLOCATION_COUNT_SHARDS> allocation_count;
+	std::array<AllocationCount, ALLOCATION_COUNT_SHARDS> allocation_count;
 #ifdef DUCKDB_DEBUG_ALLOCATION
-	mutex pointer_lock;
+	absl::Mutex pointer_lock;
 	//! Set of active outstanding pointers together with stack traces
-	unordered_map<data_ptr_t, pair<idx_t, string>> pointers;
+	irs::containers::NodeHashMap<data_ptr_t, std::pair<idx_t, std::string>> pointers;
 #endif
 #endif
 };
@@ -122,7 +125,7 @@ Allocator::Allocator()
 }
 
 Allocator::Allocator(allocate_function_ptr_t allocate_function_p, free_function_ptr_t free_function_p,
-                     reallocate_function_ptr_t reallocate_function_p, unique_ptr<PrivateAllocatorData> private_data_p)
+                     reallocate_function_ptr_t reallocate_function_p, std::unique_ptr<PrivateAllocatorData> private_data_p)
     : allocate_function(allocate_function_p), free_function(free_function_p),
       reallocate_function(reallocate_function_p), private_data(std::move(private_data_p)) {
 	D_ASSERT(allocate_function);
@@ -130,9 +133,9 @@ Allocator::Allocator(allocate_function_ptr_t allocate_function_p, free_function_
 	D_ASSERT(reallocate_function);
 #ifdef DEBUG
 	if (!private_data) {
-		private_data = make_uniq<PrivateAllocatorData>();
+		private_data = std::make_unique<PrivateAllocatorData>();
 	}
-	private_data->debug_info = make_uniq<AllocatorDebugInfo>();
+	private_data->debug_info = std::make_unique<AllocatorDebugInfo>();
 #endif
 }
 
@@ -229,8 +232,8 @@ data_ptr_t Allocator::ReallocateData(data_ptr_t pointer, idx_t old_size, idx_t s
 #endif
 	return new_pointer;
 }
-shared_ptr<Allocator> &Allocator::DefaultAllocatorReference() {
-	static shared_ptr<Allocator> DEFAULT_ALLOCATOR = make_shared_ptr<Allocator>();
+std::shared_ptr<Allocator> &Allocator::DefaultAllocatorReference() {
+	static std::shared_ptr<Allocator> DEFAULT_ALLOCATOR = std::make_shared<Allocator>();
 	return DEFAULT_ALLOCATOR;
 }
 
@@ -241,7 +244,7 @@ Allocator &Allocator::DefaultAllocator() {
 void Allocator::MallocTrim(idx_t pad) {
 #if defined(__GLIBC__) && !defined(DUCKDB_ENABLE_JEMALLOC)
 	static constexpr int64_t TRIM_INTERVAL_MS = 100;
-	static atomic<int64_t> LAST_TRIM_TICK_MS {-TRIM_INTERVAL_MS};
+	static std::atomic<int64_t> LAST_TRIM_TICK_MS {-TRIM_INTERVAL_MS};
 
 	int64_t last_trim_tick_ms = LAST_TRIM_TICK_MS.load();
 	auto current_tick_ms = TimePoint::GetTickMs();
@@ -266,11 +269,13 @@ void Allocator::MallocTrim(idx_t pad) {
 AllocatorDebugInfo::~AllocatorDebugInfo() {
 #ifdef DUCKDB_DEBUG_ALLOCATION
 	if (TotalAllocationCount() != 0) {
-		printf("Outstanding allocations found for Allocator\n");
+		std::fputs("Outstanding allocations found for Allocator\n", stdout);
 		for (auto &entry : pointers) {
-			printf("Allocation of size %llu at address %p\n", entry.second.first, (void *)entry.first);
-			printf("Stack trace:\n%s\n", entry.second.second.c_str());
-			printf("\n");
+			std::fputs(absl::StrCat("Allocation of size ", entry.second.first, " at address 0x",
+			                        absl::Hex(reinterpret_cast<uintptr_t>(entry.first)), "\nStack trace:\n",
+			                        entry.second.second, "\n\n")
+			               .c_str(),
+			           stdout);
 		}
 	}
 #endif
@@ -280,7 +285,7 @@ AllocatorDebugInfo::~AllocatorDebugInfo() {
 	D_ASSERT(TotalAllocationCount() == 0);
 }
 
-atomic<int64_t> &AllocatorDebugInfo::LocalAllocationCount() {
+std::atomic<int64_t> &AllocatorDebugInfo::LocalAllocationCount() {
 	return allocation_count[TaskScheduler::GetEstimatedCPUId() % ALLOCATION_COUNT_SHARDS].bytes;
 }
 
@@ -295,15 +300,15 @@ int64_t AllocatorDebugInfo::TotalAllocationCount() const {
 void AllocatorDebugInfo::AllocateData(data_ptr_t pointer, idx_t size) {
 	LocalAllocationCount().fetch_add(NumericCast<int64_t>(size), std::memory_order_relaxed);
 #ifdef DUCKDB_DEBUG_ALLOCATION
-	lock_guard<mutex> l(pointer_lock);
-	pointers[pointer] = make_pair(size, StackTrace::GetStackTrace());
+	absl::MutexLock l(pointer_lock);
+	pointers[pointer] = std::make_pair(size, StackTrace::GetStackTrace());
 #endif
 }
 
 void AllocatorDebugInfo::FreeData(data_ptr_t pointer, idx_t size) {
 	LocalAllocationCount().fetch_sub(NumericCast<int64_t>(size), std::memory_order_relaxed);
 #ifdef DUCKDB_DEBUG_ALLOCATION
-	lock_guard<mutex> l(pointer_lock);
+	absl::MutexLock l(pointer_lock);
 	// verify that the pointer exists
 	D_ASSERT(pointers.find(pointer) != pointers.end());
 	// verify that the stored size matches the passed in size

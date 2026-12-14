@@ -21,12 +21,12 @@
 #pragma once
 
 #include <absl/algorithm/container.h>
+#include <absl/synchronization/mutex.h>
 
 #include <algorithm>
 #include <atomic>
 #include <bit>
 #include <cstring>
-#include <functional>
 #include <iresearch/common/bit_utils.hpp>
 #include <iresearch/common/types/selection_vector.hpp>
 #include <iresearch/common/vector/dictionary_vector.hpp>
@@ -43,7 +43,6 @@
 #include <iresearch/planner/table_filter.hpp>
 #include <iresearch/planner/table_filter_state.hpp>
 #include <iresearch/storage/object_cache.hpp>
-#include <mutex>
 #include <optional>
 #include <span>
 #include <string>
@@ -277,11 +276,12 @@ class FilterVerdicts {
   }
 
   idx_t KeepAccepted(const duckdb::SelectionVector& codes,
-                     duckdb::SelectionVector& rows, idx_t count) const {
+                     duckdb::SelectionVector& rows, idx_t count,
+                     idx_t span) const {
     if (_ranged) {
       SDB_ASSERT(_matches != 0);
       return KeepIf(
-        codes, rows, count,
+        codes, rows, count, span,
         InRange{.lo = _range.lo, .span = _range.hi - _range.lo - 1});
     }
     if (!_lazy && _verdicts.size() <= kBitEntries) {
@@ -290,11 +290,12 @@ class FilterVerdicts {
         [&]<bool kNarrow>() IRS_FORCE_INLINE {
           using Word = std::conditional_t<kNarrow, uint32_t, uint64_t>;
           return KeepIf(
-            codes, rows, count,
+            codes, rows, count, span,
             InBits<Word>{.bits = static_cast<Word>(_accepted_bits)});
         });
     }
-    return KeepIf(codes, rows, count, InVerdicts{.verdicts = _verdicts.data()});
+    return KeepIf(codes, rows, count, span,
+                  InVerdicts{.verdicts = _verdicts.data()});
   }
 
  private:
@@ -349,14 +350,14 @@ class FilterVerdicts {
   template<typename Accepted>
   IRS_FORCE_INLINE static idx_t KeepIf(const duckdb::SelectionVector& codes,
                                        duckdb::SelectionVector& rows,
-                                       idx_t count, Accepted accepted) {
-    const std::span<duckdb::sel_t> listed{rows.data(), count};
-    SDB_ASSERT(absl::c_adjacent_find(listed, std::greater_equal{}) ==
-               listed.end());
+                                       idx_t count, idx_t span,
+                                       Accepted accepted) {
+    const bool every_row = count == span;
+    SDB_ASSERT(every_row || ListsWindowRows(rows, count, span));
     const auto* code_of = codes.data();
-    auto* kept_rows = listed.data();
+    auto* kept_rows = rows.data();
     idx_t kept = 0;
-    if (count == 0 || kept_rows[count - 1] != count - 1) {
+    if (!every_row && (count == 0 || kept_rows[count - 1] != count - 1)) {
       for (idx_t i = 0; i < count; ++i) {
         const auto row = kept_rows[i];
         kept_rows[kept] = row;
@@ -433,7 +434,7 @@ struct DictionaryScan final : SegmentScanState {
                      CachedDictionary(segment.cache_slot)} {}
 
   DictionaryScan(const ColumnSegment& segment, duckdb::BufferHandle handle,
-                 const duckdb::shared_ptr<DecodedDictionary>& cached)
+                 const std::shared_ptr<DecodedDictionary>& cached)
     : entries{segment, std::move(handle), !cached},
       nullable{segment.stats.CanHaveNull()},
       cache_slot{segment.cache_slot},
@@ -462,10 +463,10 @@ struct DictionaryScan final : SegmentScanState {
       validity.SetInvalid(kNullEntry);
     }
     duckdb::StringVector::AddAuxiliaryData(
-      view, duckdb::make_uniq<duckdb::VectorBufferHolder>(
-              owner->data.GetBufferRef()));
+      view,
+      std::make_unique<duckdb::VectorBufferHolder>(owner->data.GetBufferRef()));
     duckdb::StringVector::AddAuxiliaryData(
-      view, duckdb::make_uniq<ImmutablePayloads>());
+      view, std::make_unique<ImmutablePayloads>());
     entries.dictionary =
       duckdb::make_buffer<duckdb::DictionaryEntry>(std::move(view));
     entries.dictionary->id = owner->id;
@@ -499,7 +500,7 @@ struct DictionaryScan final : SegmentScanState {
       cache_slot.cache->Put(
         SegmentCacheKey<DecodedDictionary>(cache_slot.cache_id,
                                            cache_slot.file_offset),
-        duckdb::make_shared_ptr<DecodedDictionary>(entries.dictionary, bytes));
+        std::make_shared<DecodedDictionary>(entries.dictionary, bytes));
     }
   }
 
@@ -621,9 +622,8 @@ struct DictionaryScan final : SegmentScanState {
     }
   }
 
-  bool ResolveIn(
-    std::span<const duckdb::unique_ptr<duckdb::Expression>> children,
-    EntryRanges& out) {
+  bool ResolveIn(std::span<const std::unique_ptr<duckdb::Expression>> children,
+                 EntryRanges& out) {
     const uint64_t n = entries.header.entry_count;
     if (!duckdb::ExpressionFilter::IsSimpleFilterColumnRef(*children[0]) ||
         (children.size() - 1) * kInListProbeCost * std::bit_width(n) > n) {
@@ -661,7 +661,7 @@ struct DictionaryScan final : SegmentScanState {
   }
 
   bool ResolveBound(const duckdb::Expression& expr,
-                    duckdb::shared_ptr<duckdb::DynamicFilterData> data,
+                    std::shared_ptr<duckdb::DynamicFilterData> data,
                     EntryRanges& out) {
     const auto& fn = duckdb::ExpressionFilter::GetOptionalFilterChild(expr)
                        ->Cast<duckdb::BoundFunctionExpression>();
@@ -672,7 +672,7 @@ struct DictionaryScan final : SegmentScanState {
     duckdb::Value constant;
     duckdb::idx_t version = 0;
     {
-      const std::lock_guard lock{data->lock};
+      const absl::MutexLock lock{data->lock};
       version = data->version.load(std::memory_order_relaxed);
       constant = data->constant;
     }
@@ -833,7 +833,7 @@ struct DictionaryScan final : SegmentScanState {
     if (verdicts.Lazy()) {
       FilterTouchedEntries(codes, vector_count, sel, sel_count, filter_state);
     } else if (verdicts.Matches() != dict_count) {
-      sel_count = verdicts.KeepAccepted(codes, sel, sel_count);
+      sel_count = verdicts.KeepAccepted(codes, sel, sel_count, vector_count);
     }
     if (!full && (room || dense) && verdicts.Matches() * 4 >= dict_count) {
       EnsureDictionary();
@@ -899,7 +899,7 @@ struct DictionaryScan final : SegmentScanState {
                       kept_count);
       verdicts.AcceptPending(kept, kept_count);
     }
-    count = verdicts.KeepAccepted(codes, rows, count);
+    count = verdicts.KeepAccepted(codes, rows, count, span);
     if (verdicts.MostlyFiltered(entries.header.entry_count)) {
       FilterEveryEntry(filter_state);
     }
@@ -930,7 +930,7 @@ struct DictionaryScan final : SegmentScanState {
   idx_t code_sel_size = 0;
   RowCodes code_frames;
   FilterVerdicts verdicts;
-  duckdb::shared_ptr<duckdb::DynamicFilterData> bound;
+  std::shared_ptr<duckdb::DynamicFilterData> bound;
   duckdb::idx_t bound_version = 0;
 };
 

@@ -2,7 +2,6 @@ add_library_unity(
   duckdb_query_node
   OBJECT
   recursive_cte_node.cpp
-  cte_node.cpp
   select_node.cpp
   set_operation_node.cpp
   update_query_node.cpp

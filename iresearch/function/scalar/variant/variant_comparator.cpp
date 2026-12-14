@@ -5,7 +5,7 @@
 #include "iresearch/common/types/bit.hpp"
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/common/types/variant.hpp"
-#include "iresearch/common/enum_util.hpp"
+#include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/types/variant_iterator.hpp"
 #include "iresearch/common/types/variant_comparison.hpp"
@@ -71,10 +71,10 @@ void VariantEncodeNumber(SINK &sink, const VariantNumberKey &key) {
 
 //! Sink that appends the encoded bytes of a variant value to a (growable) buffer
 struct VariantComparatorBufferSink {
-	explicit VariantComparatorBufferSink(string &buffer) : buffer(buffer) {
+	explicit VariantComparatorBufferSink(std::string &buffer) : buffer(buffer) {
 	}
 
-	string &buffer;
+	std::string &buffer;
 
 	inline void Write(data_t b) {
 		buffer.push_back(static_cast<char>(b));
@@ -196,7 +196,7 @@ void EncodeVariantValue(const VariantNode &it, SINK &sink) {
 	}
 	default:
 		throw NotImplementedException("Variant type %s is not supported in variant_comparator",
-		                              EnumUtil::ToString(type_id));
+		                              magic_enum::enum_name(type_id));
 	}
 }
 
@@ -212,7 +212,7 @@ void CreateVariantComparator(const Vector &input, idx_t count, Vector &result) {
 	auto writer = FlatVector::Writer<string_t>(result, count);
 
 	//! reused growable buffer - the key is encoded once and then copied into the result vector
-	string buffer;
+	std::string buffer;
 	for (idx_t r = 0; r < count; r++) {
 		auto root = variant[r];
 		// a VARIANT is only NULL at the root via a genuine SQL NULL (never a VARIANT_NULL value)
@@ -254,7 +254,7 @@ void VariantComparatorFunction(DataChunk &input, ExpressionState &state, Vector 
 // so its NULL is propagated via validity and never lands in the primitive bucket.
 
 //! Encode a single bound value into its comparator sort key by reusing the exact comparator encoding.
-bool TryEncodeBoundKey(ClientContext &context, const Value &bound, string &result_key) {
+bool TryEncodeBoundKey(ClientContext &context, const Value &bound, std::string &result_key) {
 	if (bound.IsNull()) {
 		return false;
 	}
@@ -305,7 +305,7 @@ void GetTypedBounds(const BaseStatistics &typed_stats, Value &min_bound, Value &
 	}
 }
 
-unique_ptr<BaseStatistics> VariantComparatorStats(ClientContext &context, FunctionStatisticsInput &input) {
+std::unique_ptr<BaseStatistics> VariantComparatorStats(ClientContext &context, FunctionStatisticsInput &input) {
 	auto &variant_stats = input.child_stats[0];
 	// Keep the (loosest) validity baseline - the BLOB sort key is NULL only when the input variant is a
 	// SQL NULL, but the input validity is not propagated here: this code only narrows the value bounds,
@@ -329,12 +329,12 @@ unique_ptr<BaseStatistics> VariantComparatorStats(ClientContext &context, Functi
 	Value min_bound, max_bound;
 	GetTypedBounds(typed_stats, min_bound, max_bound);
 
-	string min_key;
+	std::string min_key;
 	if (TryEncodeBoundKey(context, min_bound, min_key)) {
 		StringStats::SetMin(result, string_t(min_key.data(), NumericCast<uint32_t>(min_key.size())),
 		                    StringStatsType::TRUNCATED_STATS);
 	}
-	string max_key;
+	std::string max_key;
 	if (TryEncodeBoundKey(context, max_bound, max_key)) {
 		StringStats::SetMax(result, string_t(max_key.data(), NumericCast<uint32_t>(max_key.size())),
 		                    StringStatsType::TRUNCATED_STATS);

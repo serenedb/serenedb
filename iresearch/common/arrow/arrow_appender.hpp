@@ -20,8 +20,8 @@ class ArrowTypeExtensionData;
 //! The ArrowAppender class can be used to incrementally construct an arrow array by appending data chunks into it
 class ArrowAppender {
 public:
-	DUCKDB_API ArrowAppender(vector<LogicalType> types_p, const idx_t initial_capacity, ClientProperties options,
-	                         unordered_map<idx_t, const shared_ptr<ArrowTypeExtensionData>> extension_type_cast);
+	DUCKDB_API ArrowAppender(std::vector<LogicalType> types_p, const idx_t initial_capacity, ClientProperties options,
+	                         irs::containers::NodeHashMap<idx_t, const std::shared_ptr<ArrowTypeExtensionData>> extension_type_cast);
 	DUCKDB_API ~ArrowAppender();
 
 public:
@@ -31,20 +31,20 @@ public:
 	DUCKDB_API ArrowArray Finalize();
 	idx_t RowCount() const;
 	//! The bytes of each column's variable-size data, for an appender of the next batch to reserve
-	DUCKDB_API vector<idx_t> AuxSizes() const;
-	DUCKDB_API void ReserveAux(const vector<idx_t> &sizes);
+	DUCKDB_API std::vector<idx_t> AuxSizes() const;
+	DUCKDB_API void ReserveAux(const std::vector<idx_t> &sizes);
 	static void ReleaseArray(ArrowArray *array);
-	static ArrowArray *FinalizeChild(const LogicalType &type, unique_ptr<ArrowAppendData> append_data_p);
-	static unique_ptr<ArrowAppendData>
+	static ArrowArray *FinalizeChild(const LogicalType &type, std::unique_ptr<ArrowAppendData> append_data_p);
+	static std::unique_ptr<ArrowAppendData>
 	InitializeChild(const LogicalType &type, const idx_t capacity, ClientProperties &options,
-	                const shared_ptr<ArrowTypeExtensionData> &extension_type = nullptr);
+	                const std::shared_ptr<ArrowTypeExtensionData> &extension_type = nullptr);
 	static void AddChildren(ArrowAppendData &data, const idx_t count);
 
 private:
 	//! The types of the chunks that will be appended in
-	vector<LogicalType> types;
+	std::vector<LogicalType> types;
 	//! The root arrow append data
-	vector<unique_ptr<ArrowAppendData>> root_data;
+	std::vector<std::unique_ptr<ArrowAppendData>> root_data;
 	//! The total row count that has been appended
 	idx_t row_count = 0;
 

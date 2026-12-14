@@ -392,7 +392,7 @@ duckdb::optional_ptr<duckdb::TableCatalogEntry> SyncSession::LookupTable(
 yaclib::Task<std::optional<int64_t>> SyncSession::RunPrepared(
   duckdb::PreparedStatement& prepared) {
   network::pg::ClosingPending pending;
-  duckdb::vector<duckdb::Value> values;
+  std::vector<duckdb::Value> values;
   auto result =
     co_await this->DriveToResult(prepared, values, pending, nullptr);
   if (!result) {

@@ -25,7 +25,6 @@
 
 #include <algorithm>
 #include <iresearch/common/types/vector.hpp>
-#include <iresearch/common/unordered_map.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/read_context.hpp>
 #include <iresearch/index/segment_reader.hpp>
@@ -42,6 +41,7 @@
 #include <vector>
 
 #include "connector/term_dict.h"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -49,7 +49,7 @@ namespace {
 using DeleteMask = IcebergObserve::DeleteMask;
 using EqRow = std::pair<uint64_t, int64_t>;
 using DeadRows = roaring::api::roaring64_bitmap_t;
-using DeletionVector = duckdb::unordered_map<int32_t, roaring::Roaring>;
+using DeletionVector = irs::containers::NodeHashMap<int32_t, roaring::Roaring>;
 
 constexpr int64_t kMinRow = std::numeric_limits<int64_t>::min();
 constexpr int64_t kMaxRow = std::numeric_limits<int64_t>::max();

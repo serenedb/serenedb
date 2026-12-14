@@ -1,6 +1,9 @@
 #include "iresearch/duckdb.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/string_util.hpp"
@@ -11,7 +14,6 @@
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 
-#include <algorithm>
 #include <atomic>
 
 #include <clickhouse/client.h>
@@ -47,7 +49,7 @@ namespace {
 // supertypes.
 clickhouse::ColumnRef BuildLookupColumn(Vector &vec, idx_t count) {
 	UnifiedVectorFormat fmt;
-	vec.ToUnifiedFormat(count, fmt);
+	vec.ToUnifiedFormat(fmt);
 	auto nulls = std::make_shared<clickhouse::ColumnUInt8>();
 	for (idx_t i = 0; i < count; i++) {
 		nulls->Append(fmt.validity.RowIsValid(fmt.sel->get_index(i)) ? 0 : 1);
@@ -146,11 +148,10 @@ clickhouse::ColumnRef BuildLookupColumn(Vector &vec, idx_t count) {
 		for (idx_t i = 0; i < count; i++) {
 			idx_t idx;
 			if (!valid(i, idx)) {
-				col->Append(string());
+				col->Append(std::string_view());
 				continue;
 			}
-			const auto str = UnifiedVectorFormat::GetData<string_t>(fmt)[idx];
-			col->Append(string(str.GetData(), str.GetSize()));
+			col->Append(UnifiedVectorFormat::GetData<string_t>(fmt)[idx].AsView());
 		}
 		return wrap(std::move(col));
 	}
@@ -220,8 +221,8 @@ clickhouse::ColumnRef BuildLookupColumn(Vector &vec, idx_t count) {
 
 } // namespace
 
-unique_ptr<FunctionData> ClickHouseBindData::Copy() const {
-	auto result = make_uniq<ClickHouseBindData>();
+std::unique_ptr<FunctionData> ClickHouseBindData::Copy() const {
+	auto result = std::make_unique<ClickHouseBindData>();
 	result->params = params;
 	result->catalog_alias = catalog_alias;
 	result->database = database;
@@ -246,7 +247,7 @@ bool ClickHouseBindData::ColumnPushdownUnsafe(idx_t col) const {
 	if (col < stringified.size() && stringified[col]) {
 		return true;
 	}
-	const auto ch_type = col < clickhouse_types.size() ? clickhouse_types[col] : string();
+	const auto ch_type = col < clickhouse_types.size() ? clickhouse_types[col] : std::string_view {};
 	return ClickHouseComparisonUnsafe(types[col], ch_type);
 }
 
@@ -298,14 +299,14 @@ struct ClickHouseGlobalState : public GlobalTableFunctionState {
 	//! the filter itself (see TransformFilters). The optimizer erased them from the
 	//! plan, so the scan re-applies them to every decoded chunk -- otherwise rows leak
 	//! through unfiltered.
-	unique_ptr<Expression> local_filter;
-	unique_ptr<ExpressionExecutor> local_filter_executor;
+	std::unique_ptr<Expression> local_filter;
+	std::unique_ptr<ExpressionExecutor> local_filter_executor;
 	//! The remote SQL this scan streams, kept for error messages.
-	string remote_sql;
+	std::string remote_sql;
 	//! Keys in the in-flight lookup request; dedups result ordinals so a
 	//! duplicate remote row cannot claim a second survivor slot.
 	idx_t lookup_key_count = 0;
-	vector<bool> lookup_seen;
+	std::vector<bool> lookup_seen;
 
 	// One Select cursor (NextBlock) per scan; ClickHouse parallelises server-side.
 	idx_t MaxThreads() const override {
@@ -313,9 +314,9 @@ struct ClickHouseGlobalState : public GlobalTableFunctionState {
 	}
 };
 
-void ClickHouseDiscoverColumns(ClientContext &context, ClickHouseConnection &connection, const string &describe_sql,
-                               vector<LogicalType> &return_types, vector<string> &names, bool binary_as_blob,
-                               vector<bool> &stringified, vector<string> &clickhouse_types) {
+void ClickHouseDiscoverColumns(ClientContext &context, ClickHouseConnection &connection, const std::string &describe_sql,
+                               std::vector<LogicalType> &return_types, std::vector<std::string> &names, bool binary_as_blob,
+                               std::vector<bool> &stringified, std::vector<std::string> &clickhouse_types) {
 	connection.BeginSelect(context, describe_sql);
 	while (auto block = connection.NextBlock()) {
 		idx_t name_idx = block->GetColumnCount();
@@ -336,9 +337,8 @@ void ClickHouseDiscoverColumns(ClientContext &context, ClickHouseConnection &con
 			continue;
 		}
 		for (idx_t row = 0; row < block->GetRowCount(); row++) {
-			string col_name(name_col->At(row));
-			string col_type(type_col->At(row));
-			names.push_back(col_name);
+			names.emplace_back(name_col->At(row));
+			std::string col_type(type_col->At(row));
 			LogicalType logical_type;
 			bool needs_to_string = false;
 			try {
@@ -356,24 +356,24 @@ void ClickHouseDiscoverColumns(ClientContext &context, ClickHouseConnection &con
 				logical_type = LogicalType::BLOB;
 			}
 			stringified.push_back(needs_to_string);
-			clickhouse_types.push_back(col_type);
-			return_types.push_back(logical_type);
+			clickhouse_types.push_back(std::move(col_type));
+			return_types.push_back(std::move(logical_type));
 		}
 	}
 }
 
-static unique_ptr<FunctionData> ClickHouseBind(ClientContext &context, TableFunctionBindInput &input,
-                                               vector<LogicalType> &return_types, vector<Identifier> &names) {
-	vector<string> column_names;
-	auto bind_data = make_uniq<ClickHouseBindData>();
+static std::unique_ptr<FunctionData> ClickHouseBind(ClientContext &context, TableFunctionBindInput &input,
+                                               std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
+	std::vector<std::string> column_names;
+	auto bind_data = std::make_unique<ClickHouseBindData>();
 
-	auto connection_string = input.inputs[0].GetValue<string>();
+	auto connection_string = input.inputs[0].GetValue<std::string>();
 	bind_data->params = ClickHouseConnectionParams::FromConnectionString(connection_string);
-	bind_data->database = input.inputs[1].GetValue<string>();
-	bind_data->table = input.inputs[2].GetValue<string>();
+	bind_data->database = input.inputs[1].GetValue<std::string>();
+	bind_data->table = input.inputs[2].GetValue<std::string>();
 
-	auto describe_sql = StringUtil::Format("DESCRIBE TABLE %s.%s", ClickHouseQuoteIdentifier(bind_data->database),
-	                                       ClickHouseQuoteIdentifier(bind_data->table));
+	auto describe_sql = absl::StrCat("DESCRIBE TABLE ", ClickHouseQuoteIdentifier(bind_data->database), ".",
+	                                 ClickHouseQuoteIdentifier(bind_data->table));
 
 	Value binary_setting;
 	bool binary_as_blob =
@@ -386,10 +386,9 @@ static unique_ptr<FunctionData> ClickHouseBind(ClientContext &context, TableFunc
 		// (clickhouse_table_entry): without it an ad-hoc clickhouse_scan reports ~1
 		// row and joins plan badly. Stats-only -- a failure must never fail the bind.
 		try {
-			string count_sql =
-			    "SELECT ifNull(total_rows, 0), total_rows IS NOT NULL FROM system.tables WHERE database = " +
-			    ClickHouseStringLiteral(bind_data->database) +
-			    " AND name = " + ClickHouseStringLiteral(bind_data->table);
+			std::string count_sql = absl::StrCat(
+			    "SELECT ifNull(total_rows, 0), total_rows IS NOT NULL FROM system.tables WHERE database = ",
+			    ClickHouseStringLiteral(bind_data->database), " AND name = ", ClickHouseStringLiteral(bind_data->table));
 			connection.Select(context, count_sql, [&](const clickhouse::Block &block) {
 				if (block.GetColumnCount() < 2 || block.GetRowCount() == 0) {
 					return;
@@ -416,75 +415,63 @@ static unique_ptr<FunctionData> ClickHouseBind(ClientContext &context, TableFunc
 	return std::move(bind_data);
 }
 
-static string BuildScanSQL(const ClickHouseBindData &bind_data, const vector<column_t> &column_ids,
-                           optional_ptr<TableFilterSet> filters, bool filter_pushdown, vector<idx_t> &inexact_filters) {
-	string col_names;
-	for (auto &column_id : column_ids) {
-		if (!col_names.empty()) {
-			col_names += ", ";
-		}
+static std::string BuildScanSQL(const ClickHouseBindData &bind_data, const std::vector<column_t> &column_ids,
+                           optional_ptr<TableFilterSet> filters, bool filter_pushdown, std::vector<idx_t> &inexact_filters) {
+	auto col_names = absl::StrJoin(column_ids, ", ", [&](std::string *out, column_t column_id) {
 		if (column_id == COLUMN_IDENTIFIER_ROW_ID) {
 			if (bind_data.rowid_column.empty()) {
-				col_names += "NULL";
+				out->append("NULL");
 			} else {
-				col_names += "toInt64(" + ClickHouseQuoteIdentifier(bind_data.rowid_column) + ")";
+				absl::StrAppend(out, "toInt64(", ClickHouseQuoteIdentifier(bind_data.rowid_column), ")");
 			}
+		} else if (column_id < bind_data.stringified.size() && bind_data.stringified[column_id]) {
+			// Unmapped column type surfaced as VARCHAR: project its text form so the
+			// wire carries a plain String.
+			absl::StrAppend(out, "toString(", ClickHouseQuoteIdentifier(bind_data.names[column_id]), ")");
 		} else {
-			auto quoted = ClickHouseQuoteIdentifier(bind_data.names[column_id]);
-			if (column_id < bind_data.stringified.size() && bind_data.stringified[column_id]) {
-				// Unmapped column type surfaced as VARCHAR: project its text form so the
-				// wire carries a plain String.
-				col_names += "toString(" + quoted + ")";
-			} else {
-				col_names += quoted;
-			}
+			absl::StrAppend(out, ClickHouseQuoteIdentifier(bind_data.names[column_id]));
 		}
-	}
+	});
 	if (col_names.empty()) {
 		col_names = "NULL";
 	}
 
-	string query;
-	if (bind_data.from_query) {
-		query = StringUtil::Format("SELECT %s FROM (%s)", col_names, bind_data.sql);
-	} else {
-		query = StringUtil::Format("SELECT %s FROM %s.%s", col_names, ClickHouseQuoteIdentifier(bind_data.database),
-		                           ClickHouseQuoteIdentifier(bind_data.table));
-	}
-
+	std::string filter_string;
 	if (filter_pushdown && filters) {
-		auto filter_string =
-		    ClickHouseFilterPushdown::TransformFilters(column_ids, filters, bind_data, inexact_filters);
-		if (!filter_string.empty()) {
-			// WHERE only: ClickHouse's optimize_move_to_prewhere (on by default)
-			// moves it to PREWHERE server-side on MergeTree (verified to yield the
-			// identical Prewhere plan), and WHERE is legal on every engine whereas
-			// PREWHERE is not.
-			query += " WHERE " + filter_string;
-		}
+		filter_string = ClickHouseFilterPushdown::TransformFilters(column_ids, filters, bind_data, inexact_filters);
 	}
+	// WHERE only: ClickHouse's optimize_move_to_prewhere (on by default)
+	// moves it to PREWHERE server-side on MergeTree (verified to yield the
+	// identical Prewhere plan), and WHERE is legal on every engine whereas
+	// PREWHERE is not.
+	const std::string_view where = filter_string.empty() ? "" : " WHERE ";
 	// ORDER BY / LIMIT clauses the optimizer proved safe to push (see
 	// ClickHouseOptimizer; the folded plan node was removed).
-	query += bind_data.order_by_and_limit.order_by_clause;
-	query += bind_data.order_by_and_limit.limit_clause;
-	return query;
+	const auto &pushed = bind_data.order_by_and_limit;
+	if (bind_data.from_query) {
+		return absl::StrCat("SELECT ", col_names, " FROM (", bind_data.sql, ")", where, filter_string,
+		                    pushed.order_by_clause, pushed.limit_clause);
+	}
+	return absl::StrCat("SELECT ", col_names, " FROM ", ClickHouseQuoteIdentifier(bind_data.database), ".",
+	                    ClickHouseQuoteIdentifier(bind_data.table), where, filter_string, pushed.order_by_clause,
+	                    pushed.limit_clause);
 }
 
-static unique_ptr<GlobalTableFunctionState>
+static std::unique_ptr<GlobalTableFunctionState>
 ClickHouseInitGlobalStateInternal(ClientContext &context, TableFunctionInitInput &input, bool filter_pushdown) {
 	auto &bind_data = input.bind_data->Cast<ClickHouseBindData>();
-	auto result = make_uniq<ClickHouseGlobalState>();
+	auto result = std::make_unique<ClickHouseGlobalState>();
 
-	vector<idx_t> inexact_filters;
+	std::vector<idx_t> inexact_filters;
 	auto sql = BuildScanSQL(bind_data, input.column_ids, input.filters, filter_pushdown, inexact_filters);
 
 	if (!inexact_filters.empty() && input.filters) {
 		// Re-apply the filters the remote WHERE cannot express exactly. Each filter is
 		// keyed by its projection position, which is also its column in the output chunk.
-		vector<unique_ptr<Expression>> conjuncts;
+		std::vector<std::unique_ptr<Expression>> conjuncts;
 		for (auto &entry : *input.filters) {
 			auto proj_idx = entry.GetIndex();
-			if (std::find(inexact_filters.begin(), inexact_filters.end(), proj_idx) == inexact_filters.end()) {
+			if (!absl::c_linear_search(inexact_filters, proj_idx)) {
 				continue;
 			}
 			auto column_id = input.column_ids[proj_idx];
@@ -495,12 +482,12 @@ ClickHouseInitGlobalStateInternal(ClientContext &context, TableFunctionInitInput
 		if (conjuncts.size() == 1) {
 			result->local_filter = std::move(conjuncts[0]);
 		} else if (!conjuncts.empty()) {
-			auto conjunction = make_uniq<BoundConjunctionExpression>(ExpressionType::CONJUNCTION_AND);
+			auto conjunction = std::make_unique<BoundConjunctionExpression>(ExpressionType::CONJUNCTION_AND);
 			conjunction->GetChildrenMutable() = std::move(conjuncts);
 			result->local_filter = std::move(conjunction);
 		}
 		if (result->local_filter) {
-			result->local_filter_executor = make_uniq<ExpressionExecutor>(context, *result->local_filter);
+			result->local_filter_executor = std::make_unique<ExpressionExecutor>(context, *result->local_filter);
 		}
 	}
 
@@ -529,7 +516,7 @@ ClickHouseInitGlobalStateInternal(ClientContext &context, TableFunctionInitInput
 		}
 		if (!result->borrowed_tx && !bind_data.table_entry && !result->connection) {
 			result->connection = ClickHousePoolConnection(
-			    nullptr, make_uniq<ClickHouseConnection>(ClickHouseConnection::Open(bind_data.params)),
+			    nullptr, std::make_unique<ClickHouseConnection>(ClickHouseConnection::Open(bind_data.params)),
 			    std::chrono::steady_clock::now());
 		}
 		if (bind_data.lookup) {
@@ -551,12 +538,12 @@ ClickHouseInitGlobalStateInternal(ClientContext &context, TableFunctionInitInput
 	return std::move(result);
 }
 
-static unique_ptr<GlobalTableFunctionState> ClickHouseInitGlobalState(ClientContext &context,
+static std::unique_ptr<GlobalTableFunctionState> ClickHouseInitGlobalState(ClientContext &context,
                                                                       TableFunctionInitInput &input) {
 	return ClickHouseInitGlobalStateInternal(context, input, false);
 }
 
-static unique_ptr<GlobalTableFunctionState> ClickHouseInitGlobalStateFilterPushdown(ClientContext &context,
+static std::unique_ptr<GlobalTableFunctionState> ClickHouseInitGlobalStateFilterPushdown(ClientContext &context,
                                                                                     TableFunctionInitInput &input) {
 	return ClickHouseInitGlobalStateInternal(context, input, true);
 }
@@ -726,7 +713,7 @@ static void ClickHouseScanSerialize(Serializer &serializer, const optional_ptr<F
 	throw NotImplementedException("ClickHouseScanSerialize");
 }
 
-static unique_ptr<FunctionData> ClickHouseScanDeserialize(Deserializer &deserializer, BoundTableFunction &function) {
+static std::unique_ptr<FunctionData> ClickHouseScanDeserialize(Deserializer &deserializer, BoundTableFunction &function) {
 	throw NotImplementedException("ClickHouseScanDeserialize");
 }
 
@@ -734,12 +721,12 @@ static unique_ptr<FunctionData> ClickHouseScanDeserialize(Deserializer &deserial
 // system.tables.total_rows) so the optimizer can order joins sensibly instead of
 // assuming ~1 row. Unknown counts yield no estimate. The postgres analog is
 // PostgresScanCardinality.
-static unique_ptr<NodeStatistics> ClickHouseScanCardinality(ClientContext &context, const FunctionData *bind_data_p) {
+static std::unique_ptr<NodeStatistics> ClickHouseScanCardinality(ClientContext &context, const FunctionData *bind_data_p) {
 	auto &bind_data = bind_data_p->Cast<ClickHouseBindData>();
 	if (!bind_data.has_cardinality) {
 		return nullptr;
 	}
-	return make_uniq<NodeStatistics>(bind_data.approx_row_count);
+	return std::make_unique<NodeStatistics>(bind_data.approx_row_count);
 }
 
 // Scan progress = rows decoded / approx_row_count (the postgres analog is
@@ -761,19 +748,19 @@ static double ClickHouseScanProgress(ClientContext &context, const FunctionData 
 // EXPLAIN rendering: name the remote table and surface the pushed-down ORDER BY /
 // LIMIT clauses. "Projections" is deliberately NOT emitted so the framework keeps
 // appending its own Projections/Filters sections after these keys.
-static InsertionOrderPreservingMap<string> ClickHouseScanToString(TableFunctionToStringInput &input) {
-	InsertionOrderPreservingMap<string> result;
-	result["Function"] = StringUtil::Upper(input.table_function.GetName().GetIdentifierName());
+static InsertionOrderPreservingMap<std::string> ClickHouseScanToString(TableFunctionToStringInput &input) {
+	InsertionOrderPreservingMap<std::string> result;
+	result["Function"] = absl::AsciiStrToUpper(input.table_function.GetName().GetIdentifierName());
 	if (!input.bind_data) {
 		return result;
 	}
 	auto &bind_data = input.bind_data->Cast<ClickHouseBindData>();
 	if (!bind_data.from_query) {
-		result["Table"] = bind_data.database + "." + bind_data.table;
+		result["Table"] = absl::StrCat(bind_data.database, ".", bind_data.table);
 	}
-	auto trim_leading = [](const string &s) {
+	auto trim_leading = [](std::string_view s) {
 		auto pos = s.find_first_not_of(' ');
-		return pos == string::npos ? s : s.substr(pos);
+		return pos == std::string_view::npos ? s : s.substr(pos);
 	};
 	if (!bind_data.order_by_and_limit.order_by_clause.empty()) {
 		result["Pushed Order"] = trim_leading(bind_data.order_by_and_limit.order_by_clause);

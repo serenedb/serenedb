@@ -8,11 +8,11 @@
 
 #pragma once
 
-#include "iresearch/common/string.hpp"
-#include "iresearch/common/unique_ptr.hpp"
-#include "iresearch/common/vector.hpp"
+#include "iresearch/common/identifier.hpp"
+#include <string>
+#include <memory>
+#include <vector>
 #include "iresearch/common/enums/set_operation_type.hpp"
-#include "iresearch/common/shared_ptr.hpp"
 
 namespace duckdb {
 
@@ -24,15 +24,15 @@ class Binder;
 
 struct ExtraBoundInfo {
 	SetOperationType setop_type = SetOperationType::NONE;
-	vector<shared_ptr<Binder>> child_binders;
-	vector<BoundStatement> bound_children;
-	vector<unique_ptr<ParsedExpression>> original_expressions;
+	std::vector<std::shared_ptr<Binder>> child_binders;
+	std::vector<BoundStatement> bound_children;
+	std::vector<std::unique_ptr<ParsedExpression>> original_expressions;
 };
 
 struct BoundStatement {
-	unique_ptr<LogicalOperator> plan;
-	vector<LogicalType> types;
-	vector<Identifier> names;
+	std::unique_ptr<LogicalOperator> plan;
+	std::vector<LogicalType> types;
+	std::vector<Identifier> names;
 	ExtraBoundInfo extra_info;
 };
 

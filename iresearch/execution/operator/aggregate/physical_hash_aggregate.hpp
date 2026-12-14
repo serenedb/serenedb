@@ -24,12 +24,12 @@ class PhysicalHashAggregate;
 struct HashAggregateGroupingData {
 public:
 	HashAggregateGroupingData(GroupingSet &grouping_set_p, const GroupedAggregateData &grouped_aggregate_data,
-	                          unique_ptr<DistinctAggregateCollectionInfo> &info, TupleDataValidityType group_validity,
+	                          std::unique_ptr<DistinctAggregateCollectionInfo> &info, TupleDataValidityType group_validity,
 	                          TupleDataValidityType distinct_validity);
 
 public:
 	RadixPartitionedHashTable table_data;
-	unique_ptr<DistinctAggregateData> distinct_data;
+	std::unique_ptr<DistinctAggregateData> distinct_data;
 
 public:
 	bool HasDistinct() const;
@@ -39,9 +39,9 @@ struct HashAggregateGroupingGlobalState {
 public:
 	HashAggregateGroupingGlobalState(const HashAggregateGroupingData &data, ClientContext &context);
 	// Radix state of the GROUPING_SET ht
-	unique_ptr<GlobalSinkState> table_state;
+	std::unique_ptr<GlobalSinkState> table_state;
 	// State of the DISTINCT aggregates of this GROUPING_SET
-	unique_ptr<DistinctAggregateState> distinct_state;
+	std::unique_ptr<DistinctAggregateState> distinct_state;
 };
 
 struct HashAggregateGroupingLocalState {
@@ -51,9 +51,9 @@ public:
 
 public:
 	// Radix state of the GROUPING_SET ht
-	unique_ptr<LocalSinkState> table_state;
+	std::unique_ptr<LocalSinkState> table_state;
 	// Local states of the DISTINCT aggregates hashtables
-	vector<unique_ptr<LocalSinkState>> distinct_states;
+	std::vector<std::unique_ptr<LocalSinkState>> distinct_states;
 };
 
 //! PhysicalHashAggregate is a group-by and aggregate implementation that uses a hash table to perform the grouping
@@ -63,37 +63,37 @@ public:
 	static constexpr const PhysicalOperatorType TYPE = PhysicalOperatorType::HASH_GROUP_BY;
 
 public:
-	PhysicalHashAggregate(PhysicalPlan &physical_plan, ClientContext &context, vector<LogicalType> types,
-	                      vector<unique_ptr<Expression>> expressions, idx_t estimated_cardinality);
-	PhysicalHashAggregate(PhysicalPlan &physical_plan, ClientContext &context, vector<LogicalType> types,
-	                      vector<unique_ptr<Expression>> expressions, vector<unique_ptr<Expression>> groups,
+	PhysicalHashAggregate(PhysicalPlan &physical_plan, ClientContext &context, std::vector<LogicalType> types,
+	                      std::vector<std::unique_ptr<Expression>> expressions, idx_t estimated_cardinality);
+	PhysicalHashAggregate(PhysicalPlan &physical_plan, ClientContext &context, std::vector<LogicalType> types,
+	                      std::vector<std::unique_ptr<Expression>> expressions, std::vector<std::unique_ptr<Expression>> groups,
 	                      idx_t estimated_cardinality);
-	PhysicalHashAggregate(PhysicalPlan &physical_plan, ClientContext &context, vector<LogicalType> types,
-	                      vector<unique_ptr<Expression>> expressions, vector<unique_ptr<Expression>> groups,
-	                      vector<GroupingSet> grouping_sets, vector<unsafe_vector<ProjectionIndex>> grouping_functions,
+	PhysicalHashAggregate(PhysicalPlan &physical_plan, ClientContext &context, std::vector<LogicalType> types,
+	                      std::vector<std::unique_ptr<Expression>> expressions, std::vector<std::unique_ptr<Expression>> groups,
+	                      std::vector<GroupingSet> grouping_sets, std::vector<std::vector<ProjectionIndex>> grouping_functions,
 	                      idx_t estimated_cardinality, TupleDataValidityType group_validity,
 	                      TupleDataValidityType distinct_validity);
 
 	//! The grouping sets
 	GroupedAggregateData grouped_aggregate_data;
 
-	vector<GroupingSet> grouping_sets;
+	std::vector<GroupingSet> grouping_sets;
 	//! The radix partitioned hash tables (one per grouping set)
-	vector<HashAggregateGroupingData> groupings;
-	unique_ptr<DistinctAggregateCollectionInfo> distinct_collection_info;
+	std::vector<HashAggregateGroupingData> groupings;
+	std::unique_ptr<DistinctAggregateCollectionInfo> distinct_collection_info;
 	//! A recreation of the input chunk, with nulls for everything that isnt a group
-	vector<LogicalType> input_group_types;
+	std::vector<LogicalType> input_group_types;
 
 	//! Filters given to Sink and friends
-	unsafe_vector<idx_t> non_distinct_filter;
-	unsafe_vector<idx_t> distinct_filter;
+	std::vector<idx_t> non_distinct_filter;
+	std::vector<idx_t> distinct_filter;
 
 	reference_map_t<const Expression, size_t> filter_indexes;
 
 public:
 	// Source interface
-	unique_ptr<GlobalSourceState> GetGlobalSourceState(ClientContext &context) const override;
-	unique_ptr<LocalSourceState> GetLocalSourceState(ExecutionContext &context,
+	std::unique_ptr<GlobalSourceState> GetGlobalSourceState(ClientContext &context) const override;
+	std::unique_ptr<LocalSourceState> GetLocalSourceState(ExecutionContext &context,
 	                                                 GlobalSourceState &gstate) const override;
 	SourceResultType GetDataInternal(ExecutionContext &context, DataChunk &chunk,
 	                                 OperatorSourceInput &input) const override;
@@ -120,8 +120,8 @@ public:
 	SinkFinalizeType FinalizeInternal(Pipeline &pipeline, Event &event, ClientContext &context, GlobalSinkState &gstate,
 	                                  bool check_distinct) const;
 
-	unique_ptr<LocalSinkState> GetLocalSinkState(ExecutionContext &context) const override;
-	unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &context) const override;
+	std::unique_ptr<LocalSinkState> GetLocalSinkState(ExecutionContext &context) const override;
+	std::unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &context) const override;
 
 	bool IsSink() const override {
 		return true;
@@ -139,7 +139,7 @@ public:
 	}
 
 public:
-	InsertionOrderPreservingMap<string> ParamsToString() const override;
+	InsertionOrderPreservingMap<std::string> ParamsToString() const override;
 	//! Toggle multi-scan capability on a hash table, which prevents the scan of the aggregate from being destructive
 	//! If this is not toggled the GetData method will destroy the hash table as it is scanning it
 	static void SetMultiScan(GlobalSinkState &state);

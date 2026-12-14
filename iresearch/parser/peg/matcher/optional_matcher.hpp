@@ -1,7 +1,9 @@
 #pragma once
 
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/parser/peg/matcher.hpp"
-#include "iresearch/common/string.hpp"
+#include <string>
 
 namespace duckdb {
 
@@ -20,8 +22,8 @@ public:
 		return SuggestionType::OPTIONAL;
 	}
 
-	string ToString() const override {
-		return matcher.GetName() + "?";
+	std::string ToString() const override {
+		return absl::StrCat(matcher.GetName(), "?");
 	}
 	const Matcher &GetChildMatcher() const {
 		return matcher;

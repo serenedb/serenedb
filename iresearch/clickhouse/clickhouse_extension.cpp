@@ -43,7 +43,7 @@ public:
 class ClickHouseExtensionCallback : public ExtensionCallback {
 public:
 	void OnConnectionOpened(ClientContext &context) override {
-		context.registered_state->Insert("clickhouse_extension", make_shared_ptr<ClickHouseExtensionState>());
+		context.registered_state->Insert("clickhouse_extension", std::make_shared<ClickHouseExtensionState>());
 	}
 };
 
@@ -80,9 +80,9 @@ void duckdb::RegisterClickhouseScannerExtension(ExtensionLoader &loader) {
 	loader.RegisterFunction(secret_fn);
 
 	auto &config = DBConfig::GetConfig(loader.GetDatabaseInstance());
-	StorageExtension::Register(config, "clickhouse", make_shared_ptr<ClickHouseStorageExtension>());
+	StorageExtension::Register(config, "clickhouse", std::make_shared<ClickHouseStorageExtension>());
 
-	loader.GetDatabaseInstance().GetLogManager().RegisterLogType(make_uniq<ClickHouseQueryLogType>());
+	loader.GetDatabaseInstance().GetLogManager().RegisterLogType(std::make_unique<ClickHouseQueryLogType>());
 
 	config.AddExtensionOption("ch_connection_cache",
 	                          "Whether to reuse (pool) ClickHouse connections across statements; setting this to "
@@ -158,5 +158,5 @@ void duckdb::RegisterClickhouseScannerExtension(ExtensionLoader &loader) {
 	OptimizerExtension::Register(config, std::move(clickhouse_optimizer));
 
 	// Rebind-on-stale-schema recovery (registers ClickHouseExtensionState per connection).
-	ExtensionCallback::Register(config, make_shared_ptr<ClickHouseExtensionCallback>());
+	ExtensionCallback::Register(config, std::make_shared<ClickHouseExtensionCallback>());
 }

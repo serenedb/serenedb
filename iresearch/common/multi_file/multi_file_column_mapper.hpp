@@ -20,23 +20,23 @@ bool EvaluateTableFilterAgainstConstant(ClientContext &context, const TableFilte
 class MultiFileColumnMapper {
 public:
 	MultiFileColumnMapper(ClientContext &context, MultiFileReader &multi_file_reader, MultiFileReaderData &reader_data,
-	                      const vector<MultiFileColumnDefinition> &global_columns,
-	                      const vector<ColumnIndex> &global_column_ids, optional_ptr<TableFilterSet> filters,
+	                      const std::vector<MultiFileColumnDefinition> &global_columns,
+	                      const std::vector<ColumnIndex> &global_column_ids, optional_ptr<TableFilterSet> filters,
 	                      MultiFileList &multi_file_list, const virtual_column_map_t &virtual_columns);
 
 public:
 	ReaderInitializeType CreateMapping(MultiFileColumnMappingMode mapping_mode);
 
-	void ThrowColumnNotFoundError(const string &global_column_name) const;
+	void ThrowColumnNotFoundError(const std::string &global_column_name) const;
 
 private:
 	ResultColumnMapping CreateColumnMapping(MultiFileColumnMappingMode mapping_mode);
 	ResultColumnMapping CreateColumnMappingByMapper(const ColumnMapper &mapper);
 
-	unique_ptr<TableFilterSet> CreateFilters(map<MultiFileGlobalIndex, reference<TableFilter>> &filters,
+	std::unique_ptr<TableFilterSet> CreateFilters(std::map<MultiFileGlobalIndex, std::reference_wrapper<TableFilter>> &filters,
 	                                         ResultColumnMapping &mapping);
 	ReaderInitializeType EvaluateConstantFilters(ResultColumnMapping &mapping,
-	                                             map<MultiFileGlobalIndex, reference<TableFilter>> &remaining_filters);
+	                                             std::map<MultiFileGlobalIndex, std::reference_wrapper<TableFilter>> &remaining_filters);
 	Value GetConstantValue(MultiFileGlobalIndex global_index);
 	bool EvaluateFilterAgainstConstant(const TableFilter &filter, const Value &constant);
 
@@ -45,8 +45,8 @@ private:
 	MultiFileReader &multi_file_reader;
 	MultiFileList &multi_file_list;
 	MultiFileReaderData &reader_data;
-	const vector<MultiFileColumnDefinition> &global_columns;
-	const vector<ColumnIndex> &global_column_ids;
+	const std::vector<MultiFileColumnDefinition> &global_columns;
+	const std::vector<ColumnIndex> &global_column_ids;
 	optional_ptr<TableFilterSet> global_filters;
 	const virtual_column_map_t &virtual_columns;
 };

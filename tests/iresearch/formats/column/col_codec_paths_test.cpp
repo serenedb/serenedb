@@ -206,7 +206,7 @@ class ColCodecPathsTest : public TestBase {
           std::min<duckdb::idx_t>(c.rows - pos, STANDARD_VECTOR_SIZE);
         auto& out = kept.emplace_back(c.type, STANDARD_VECTOR_SIZE);
         col.Scan(state, out, take);
-        out.Flatten(take);
+        out.Flatten();
       }
       for (size_t v = 0; v < kept.size(); ++v) {
         const uint64_t pos = v * STANDARD_VECTOR_SIZE;
@@ -357,7 +357,7 @@ class ColCodecPathsTest : public TestBase {
     }
   }
 
-  using ExpressionPtr = duckdb::unique_ptr<duckdb::Expression>;
+  using ExpressionPtr = std::unique_ptr<duckdb::Expression>;
 
   struct Form {
     std::string name;
@@ -366,11 +366,11 @@ class ColCodecPathsTest : public TestBase {
   };
 
   static ExpressionPtr Ref(const Case& c) {
-    return duckdb::make_uniq<duckdb::BoundReferenceExpression>(c.type, 0);
+    return std::make_unique<duckdb::BoundReferenceExpression>(c.type, 0);
   }
 
   static ExpressionPtr Const(const Value& v) {
-    return duckdb::make_uniq<duckdb::BoundConstantExpression>(v);
+    return std::make_unique<duckdb::BoundConstantExpression>(v);
   }
 
   static ExpressionPtr Compare(const Case& c, duckdb::ExpressionType cmp,
@@ -381,7 +381,7 @@ class ColCodecPathsTest : public TestBase {
   static ExpressionPtr Operator(duckdb::ExpressionType type, ExpressionPtr a,
                                 ExpressionPtr b = nullptr,
                                 ExpressionPtr d = nullptr) {
-    auto op = duckdb::make_uniq<duckdb::BoundOperatorExpression>(
+    auto op = std::make_unique<duckdb::BoundOperatorExpression>(
       type, LogicalType::BOOLEAN);
     op->GetChildrenMutable().push_back(std::move(a));
     if (b) {
@@ -395,7 +395,7 @@ class ColCodecPathsTest : public TestBase {
 
   static ExpressionPtr Join(duckdb::ExpressionType type, ExpressionPtr a,
                             ExpressionPtr b) {
-    return duckdb::make_uniq<duckdb::BoundConjunctionExpression>(
+    return std::make_unique<duckdb::BoundConjunctionExpression>(
       type, std::move(a), std::move(b));
   }
 
@@ -438,7 +438,7 @@ class ColCodecPathsTest : public TestBase {
                        duckdb::BoundBetweenExpression::Create(
                          Ref(c), Const(lo), Const(hi), true, false));
     forms.emplace_back(
-      "a case", duckdb::make_uniq<duckdb::BoundCaseExpression>(
+      "a case", std::make_unique<duckdb::BoundCaseExpression>(
                   Compare(c, COMPARE_EQUAL, lo), Const(Value::BOOLEAN(false)),
                   Const(Value::BOOLEAN(true))));
     forms.emplace_back(

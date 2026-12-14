@@ -20,10 +20,10 @@ public:
 	static constexpr const StatementType TYPE = StatementType::EXPLAIN_STATEMENT;
 
 public:
-	explicit ExplainStatement(unique_ptr<SQLStatement> stmt, ExplainType explain_type = ExplainType::EXPLAIN_STANDARD,
+	explicit ExplainStatement(std::unique_ptr<SQLStatement> stmt, ExplainType explain_type = ExplainType::EXPLAIN_STANDARD,
 	                          const ProfilerPrintFormat &format = ProfilerPrintFormat::Default());
 
-	unique_ptr<SQLStatement> stmt;
+	std::unique_ptr<SQLStatement> stmt;
 	ExplainType explain_type;
 	//! Internal verification may request an empty result for unsupported SQL export.
 	bool allow_unsupported_sql = false;
@@ -33,9 +33,9 @@ protected:
 	ExplainStatement(const ExplainStatement &other);
 
 public:
-	unique_ptr<SQLStatement> Copy() const override;
-	string OptionsToString() const;
-	string ToString() const override;
+	std::unique_ptr<SQLStatement> Copy() const override;
+	std::string OptionsToString() const;
+	std::string ToString() const override;
 };
 
 } // namespace duckdb

@@ -231,7 +231,7 @@ class PostingsWriter final {
   void FlushDocBlock(const PostingRecord& record);
   void BeginDocInTerm(doc_id_t doc, uint32_t freq, PostingRecord& record,
                       bool has_freq);
-  static duckdb::shared_ptr<duckdb::InputFile> CloseOutput(
+  static std::shared_ptr<duckdb::InputFile> CloseOutput(
     format_utils::LazyOutput& out);
 
   uint32_t PosIndex() const noexcept {
@@ -705,7 +705,7 @@ inline void PostingsWriter::FlushDocBlock(const PostingRecord& record) {
   AddBlock(record, _doc.block_last);
 }
 
-inline duckdb::shared_ptr<duckdb::InputFile> PostingsWriter::CloseOutput(
+inline std::shared_ptr<duckdb::InputFile> PostingsWriter::CloseOutput(
   format_utils::LazyOutput& out) {
   if (!out.Opened()) {
     return nullptr;

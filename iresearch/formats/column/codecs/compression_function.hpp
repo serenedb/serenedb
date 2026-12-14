@@ -86,7 +86,7 @@ struct ColumnSegment {
   const duckdb::LogicalType& type;
   const duckdb::BaseStatistics& stats;
   ReadContext& ctx;
-  duckdb::shared_ptr<duckdb::BlockHandle> block;
+  std::shared_ptr<duckdb::BlockHandle> block;
   ReadContext::CacheSlot cache_slot;
   uint64_t count = 0;
   uint64_t size = 0;

@@ -624,7 +624,6 @@ TEST_P(RegexpFilterTestCase, by_regexp_scoring_complex_frequency_sort) {
   // ".*c.*" is Complex -> exercises the full parser + scoring pipeline
   {
     Docs docs{30, 31, 0, 3, 8, 20, 25};
-    Costs costs{docs.size()};
     std::array<irs::Scorer::ptr, 1> order{
       std::make_unique<tests::sort::FrequencySort>()};
     CheckQuery(*MakeRegexp("prefix", ".*c.*", order.front().get()), order, docs,

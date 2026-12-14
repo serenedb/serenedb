@@ -59,7 +59,7 @@ std::vector<int64_t> Kept(RowPositionDeduplicator& seen,
   for (size_t i = 0; i != positions.size(); ++i) {
     values[i] = static_cast<int64_t>(positions[i]);
   }
-  chunk.SetCardinality(positions.size());
+  chunk.SetCardinalityUnsafe(positions.size());
   const auto kept = seen.Register(chunk, 0);
   EXPECT_EQ(kept, chunk.size());
   std::vector<int64_t> result;

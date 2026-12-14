@@ -44,11 +44,11 @@ public:
 public:
 	optional_idx FindColumn(ColumnBinding binding) const;
 	optional_ptr<const RelationColumnStats> GetColumnStats(ColumnBinding binding) const;
-	bool MatchesBindings(const vector<ColumnBinding> &bindings) const;
-	void Verify(const vector<ColumnBinding> &bindings) const;
+	bool MatchesBindings(const std::vector<ColumnBinding> &bindings) const;
+	void Verify(const std::vector<ColumnBinding> &bindings) const;
 
 public:
-	vector<RelationColumnStats> columns;
+	std::vector<RelationColumnStats> columns;
 	idx_t cardinality;
 	double filter_strength = 1;
 	bool stats_initialized = false;

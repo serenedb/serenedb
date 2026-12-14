@@ -14,8 +14,7 @@
 #include "iresearch/parquet/column_reader.hpp"
 #include "iresearch/parquet/reader/templated_column_reader.hpp"
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/shared_ptr_ipp.hpp"
-#include "iresearch/common/string.hpp"
+#include <memory>
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/string_type.hpp"
@@ -61,17 +60,17 @@ public:
 	string_t VerifyString(const char *str_data, uint32_t str_len, bool is_varchar) const;
 	string_t VerifyString(const char *str_data, uint32_t str_len) const;
 
-	static void ReferenceBlock(Vector &result, shared_ptr<ResizeableBuffer> &block);
+	static void ReferenceBlock(Vector &result, std::shared_ptr<ResizeableBuffer> &block);
 
 protected:
 	void Plain(ByteBuffer &plain_data, uint8_t *defines, idx_t num_values, idx_t result_offset,
 	           Vector &result) override {
 		throw NotImplementedException("StringColumnReader can only read plain data from a shared buffer");
 	}
-	void Plain(shared_ptr<ResizeableBuffer> &plain_data, uint8_t *defines, idx_t num_values, idx_t result_offset,
+	void Plain(std::shared_ptr<ResizeableBuffer> &plain_data, uint8_t *defines, idx_t num_values, idx_t result_offset,
 	           Vector &result) override;
 	void PlainSkip(ByteBuffer &plain_data, uint8_t *defines, idx_t num_values) override;
-	void PlainSelect(shared_ptr<ResizeableBuffer> &plain_data, uint8_t *defines, idx_t num_values, Vector &result,
+	void PlainSelect(std::shared_ptr<ResizeableBuffer> &plain_data, uint8_t *defines, idx_t num_values, Vector &result,
 	                 const SelectionVector &sel, idx_t count, idx_t result_offset) override;
 	void PlainPage(const ByteBuffer &values) override;
 
@@ -82,7 +81,7 @@ protected:
 		return true;
 	}
 	bool PlainFilters(const TableFilter &filter) override;
-	void PlainFilter(shared_ptr<ResizeableBuffer> &plain_data, uint8_t *defines, idx_t num_values, Vector &result,
+	void PlainFilter(std::shared_ptr<ResizeableBuffer> &plain_data, uint8_t *defines, idx_t num_values, Vector &result,
 	                 SelectionVector &sel, idx_t &approved_tuple_count) override;
 
 private:
@@ -91,8 +90,8 @@ private:
 
 	mutable optional_ptr<Vector> current_plain_result;
 	optional_ptr<const TableFilter> raw_filter;
-	vector<RawPredicate> raw_predicates;
-	shared_ptr<RawContains> raw_contains;
+	std::vector<RawPredicate> raw_predicates;
+	std::shared_ptr<RawContains> raw_contains;
 };
 
 struct StringParquetValueConversion {

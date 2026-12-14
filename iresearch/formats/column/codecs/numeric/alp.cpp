@@ -1008,7 +1008,7 @@ struct AlpScanState final : SegmentScanState {
   alp::SegmentLayout layout;
   idx_t total_value_count = 0;
   std::unique_ptr<VectorState> vector_state;
-  duckdb::unique_ptr<duckdb::BaseStatistics> filter_group_stats;
+  std::unique_ptr<duckdb::BaseStatistics> filter_group_stats;
 };
 
 template<typename T>

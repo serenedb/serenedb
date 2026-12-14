@@ -273,9 +273,9 @@ void WriteRows(duckdb::BinarySerializer& run, catalog::RecordBuffer& out,
   run.OnPropertyEnd();
 }
 
-duckdb::unique_ptr<duckdb::DataChunk> ReadChunk(
+std::unique_ptr<duckdb::DataChunk> ReadChunk(
   duckdb::BinaryDeserializer::List& chunks) {
-  auto chunk = duckdb::make_uniq<duckdb::DataChunk>();
+  auto chunk = std::make_unique<duckdb::DataChunk>();
   chunks.ReadObject(
     [&](duckdb::BinaryDeserializer& read) { chunk->Deserialize(read); });
   return chunk;
@@ -361,7 +361,7 @@ class RowsReader {
 
   void Append(uint64_t& row,
               const std::shared_ptr<std::vector<connector::ColumnId>>& columns,
-              duckdb::unique_ptr<duckdb::DataChunk> chunk) {
+              std::unique_ptr<duckdb::DataChunk> chunk) {
     const auto size = chunk->size();
     _replay->Append(*_catalog, row, columns, std::move(chunk));
     row += size;

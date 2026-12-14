@@ -11,7 +11,7 @@
 #include "iresearch/common/assert.hpp"
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/shared_ptr.hpp"
+#include <memory>
 #include "iresearch/common/optional_idx.hpp"
 
 namespace duckdb {
@@ -32,7 +32,7 @@ struct PrivateAllocatorData {
 
 	AllocatorFreeType free_type = AllocatorFreeType::REQUIRES_FREE;
 	//! Debug info for tracking allocations. Only initialized when the Allocator is constructed in a DEBUG build.
-	unique_ptr<AllocatorDebugInfo> debug_info;
+	std::unique_ptr<AllocatorDebugInfo> debug_info;
 
 	template <class TARGET>
 	TARGET &Cast() {
@@ -95,7 +95,7 @@ public:
 	DUCKDB_API Allocator();
 	DUCKDB_API Allocator(allocate_function_ptr_t allocate_function_p, free_function_ptr_t free_function_p,
 	                     reallocate_function_ptr_t reallocate_function_p,
-	                     unique_ptr<PrivateAllocatorData> private_data);
+	                     std::unique_ptr<PrivateAllocatorData> private_data);
 	Allocator &operator=(Allocator &&allocator) noexcept = delete;
 	DUCKDB_API ~Allocator();
 
@@ -121,7 +121,7 @@ public:
 	}
 
 	DUCKDB_API static Allocator &DefaultAllocator();
-	DUCKDB_API static shared_ptr<Allocator> &DefaultAllocatorReference();
+	DUCKDB_API static std::shared_ptr<Allocator> &DefaultAllocatorReference();
 
 	static bool SupportsFlush();
 	static optional_idx DecayDelay();
@@ -139,7 +139,7 @@ private:
 	allocate_function_ptr_t allocate_function;
 	free_function_ptr_t free_function;
 	reallocate_function_ptr_t reallocate_function;
-	unique_ptr<PrivateAllocatorData> private_data;
+	std::unique_ptr<PrivateAllocatorData> private_data;
 
 	bool ShouldUseDebugInfo() const {
 		return private_data && private_data->free_type != AllocatorFreeType::DOES_NOT_REQUIRE_FREE &&

@@ -310,9 +310,7 @@ class FieldInverter : util::Noncopyable {
       const uint32_t* pos = nullptr;
       uint32_t len = n;
       if (_dense_pos) {
-        if (last_pos + n < last_pos || last_pos + n >= pos_limits::eof())
-          [[unlikely]] {
-          _error = "the tokenizer produced invalid token positions";
+        if (!CheckLastPos(uint64_t{last_pos} + n)) [[unlikely]] {
           return false;
         }
       } else {
@@ -323,8 +321,11 @@ class FieldInverter : util::Noncopyable {
           monotonic &= pos[i] >= pos[i - 1];
           len += pos[i] != pos[i - 1];
         }
-        if (!monotonic || pos[n - 1] >= pos_limits::eof()) [[unlikely]] {
+        if (!monotonic) [[unlikely]] {
           _error = "the tokenizer produced invalid token positions";
+          return false;
+        }
+        if (!CheckLastPos(pos[n - 1])) [[unlikely]] {
           return false;
         }
       }
@@ -462,17 +463,24 @@ class FieldInverter : util::Noncopyable {
     uint32_t len;
   };
 
+  bool CheckLastPos(uint64_t last_pos) const {
+    if (last_pos > pos_limits::max()) [[unlikely]] {
+      _error = absl::StrCat("the document has more than ", pos_limits::max(),
+                            " token positions");
+      return false;
+    }
+    return true;
+  }
+
   IRS_FORCE_INLINE PosRun ValidatePos(const TokenBatch& batch, uint32_t base,
                                       uint32_t count) const {
     const auto* pos_arr = batch.pos + base;
     const uint32_t pos_base = PosBase();
     if (_dense_pos) {
-      const uint32_t last_pos = pos_base + count;
-      if (last_pos < pos_base || last_pos >= pos_limits::eof()) [[unlikely]] {
-        _error = "the tokenizer produced invalid token positions";
+      if (!CheckLastPos(uint64_t{pos_base} + count)) [[unlikely]] {
         return {pos_limits::eof(), 0};
       }
-      return {last_pos, count};
+      return {pos_base + count, count};
     }
     const uint32_t first_pos = pos_base + pos_arr[0];
     bool monotonic =
@@ -482,13 +490,14 @@ class FieldInverter : util::Noncopyable {
       monotonic &= pos_arr[i] >= pos_arr[i - 1];
       len += pos_arr[i] != pos_arr[i - 1];
     }
-    const uint32_t last_pos = pos_base + pos_arr[count - 1];
-    if (!monotonic || last_pos < pos_base || last_pos >= pos_limits::eof())
-      [[unlikely]] {
+    if (!monotonic) [[unlikely]] {
       _error = "the tokenizer produced invalid token positions";
       return {pos_limits::eof(), 0};
     }
-    return {last_pos, len};
+    if (!CheckLastPos(uint64_t{pos_base} + pos_arr[count - 1])) [[unlikely]] {
+      return {pos_limits::eof(), 0};
+    }
+    return {pos_base + pos_arr[count - 1], len};
   }
 
   IRS_FORCE_INLINE bool ValidateOffs(const TokenBatch& batch, uint32_t base,
@@ -660,9 +669,7 @@ class FieldInverter : util::Noncopyable {
       ++_state.stats.len;
     } else {
       const uint32_t pos = _state.last_pos + 1;
-      if (pos >= pos_limits::eof()) [[unlikely]] {
-        _error = absl::StrCat("the document has more than ",
-                              pos_limits::eof() - 1, " token positions");
+      if (!CheckLastPos(pos)) [[unlikely]] {
         return false;
       }
       if constexpr (Log::kLayout == TokenLayout::TermsPos) {

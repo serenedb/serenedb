@@ -9,7 +9,7 @@
 #pragma once
 
 #include "iresearch/parser/base_expression.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 
 namespace duckdb {
 class ParsedExpression;
@@ -18,16 +18,16 @@ class Expression;
 class ExpressionUtil {
 public:
 	//! ListEquals: check if a list of two expressions is equal (order is important)
-	static bool ListEquals(const vector<unique_ptr<ParsedExpression>> &a,
-	                       const vector<unique_ptr<ParsedExpression>> &b);
-	static bool ListEquals(const vector<unique_ptr<Expression>> &a, const vector<unique_ptr<Expression>> &b);
-	static bool SetEquals(const vector<unique_ptr<Expression>> &a, const vector<unique_ptr<Expression>> &b);
+	static bool ListEquals(const std::vector<std::unique_ptr<ParsedExpression>> &a,
+	                       const std::vector<std::unique_ptr<ParsedExpression>> &b);
+	static bool ListEquals(const std::vector<std::unique_ptr<Expression>> &a, const std::vector<std::unique_ptr<Expression>> &b);
+	static bool SetEquals(const std::vector<std::unique_ptr<Expression>> &a, const std::vector<std::unique_ptr<Expression>> &b);
 
 private:
 	template <class T>
-	static bool ExpressionListEquals(const vector<unique_ptr<T>> &a, const vector<unique_ptr<T>> &b);
+	static bool ExpressionListEquals(const std::vector<std::unique_ptr<T>> &a, const std::vector<std::unique_ptr<T>> &b);
 	template <class T>
-	static bool ExpressionSetEquals(const vector<unique_ptr<T>> &a, const vector<unique_ptr<T>> &b);
+	static bool ExpressionSetEquals(const std::vector<std::unique_ptr<T>> &a, const std::vector<std::unique_ptr<T>> &b);
 };
 
 } // namespace duckdb

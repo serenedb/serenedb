@@ -7,12 +7,12 @@ struct DuckDBMemoryData : public GlobalTableFunctionState {
 	DuckDBMemoryData() : offset(0) {
 	}
 
-	vector<MemoryInformation> entries;
+	std::vector<MemoryInformation> entries;
 	idx_t offset;
 };
 
-static unique_ptr<FunctionData> DuckDBMemoryBind(ClientContext &context, TableFunctionBindInput &input,
-                                                 vector<LogicalType> &return_types, vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> DuckDBMemoryBind(ClientContext &context, TableFunctionBindInput &input,
+                                                 std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	names.emplace_back("tag");
 	return_types.emplace_back(LogicalType::VARCHAR);
 
@@ -25,8 +25,8 @@ static unique_ptr<FunctionData> DuckDBMemoryBind(ClientContext &context, TableFu
 	return nullptr;
 }
 
-unique_ptr<GlobalTableFunctionState> DuckDBMemoryInit(ClientContext &context, TableFunctionInitInput &input) {
-	auto result = make_uniq<DuckDBMemoryData>();
+std::unique_ptr<GlobalTableFunctionState> DuckDBMemoryInit(ClientContext &context, TableFunctionInitInput &input) {
+	auto result = std::make_unique<DuckDBMemoryData>();
 	result->entries = BufferManager::GetBufferManager(context).GetMemoryUsageInfo();
 	return std::move(result);
 }
@@ -57,7 +57,7 @@ void DuckDBMemoryFunction(ClientContext &context, TableFunctionInput &data_p, Da
 
 	while (data.offset < data.entries.size() && count < STANDARD_VECTOR_SIZE) {
 		auto &entry = data.entries[data.offset++];
-		tag.Append(Value(EnumUtil::ToString(entry.tag)));
+		tag.Append(Value(magic_enum::enum_name(entry.tag)));
 		memory_usage_bytes.Append(Value::BIGINT(ClampReportedMemory(entry.size)));
 		temporary_storage_bytes.Append(Value::BIGINT(ClampReportedMemory(entry.evicted_data)));
 		count++;

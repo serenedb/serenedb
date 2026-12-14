@@ -8,11 +8,11 @@ CreateStatement::CreateStatement() : SQLStatement(StatementType::CREATE_STATEMEN
 CreateStatement::CreateStatement(const CreateStatement &other) : SQLStatement(other), info(other.info->Copy()) {
 }
 
-unique_ptr<SQLStatement> CreateStatement::Copy() const {
-	return unique_ptr<CreateStatement>(new CreateStatement(*this));
+std::unique_ptr<SQLStatement> CreateStatement::Copy() const {
+	return std::unique_ptr<CreateStatement>(new CreateStatement(*this));
 }
 
-string CreateStatement::ToString() const {
+std::string CreateStatement::ToString() const {
 	return info->ToString();
 }
 

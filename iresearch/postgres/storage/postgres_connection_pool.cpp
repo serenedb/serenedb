@@ -30,7 +30,7 @@ bool PostgresConnectionPool::TryGetConnection(PostgresPoolConnection &connection
 
 std::unique_ptr<PostgresConnection> PostgresConnectionPool::CreateNewConnection() {
 	auto conn = PostgresConnection::Open(postgres_catalog.GetConnectionString(), postgres_catalog.attach_path);
-	return make_uniq<PostgresConnection>(std::move(conn));
+	return std::make_unique<PostgresConnection>(std::move(conn));
 }
 
 bool PostgresConnectionPool::CheckConnectionHealthy(PostgresConnection &conn) {
@@ -112,15 +112,15 @@ void PostgresConnectionPool::ValidatePoolAcquireMode(ClientContext &context, Set
 		if (context.TryGetCurrentSetting("pg_pool_max_connections", pool_size_val)) {
 			auto pool_size = pool_size_val.GetValue<uint64_t>();
 			if (pool_size == 0) {
-				std::string mode_str = dbconnector::pool::AcquireModeHelpers::ToString(mode);
 				throw InvalidInputException(
-				    "pg_pool_pool_acquire_mode='%s' requires pg_pool_max_connections > 0 (pooling enabled)", mode_str);
+				    "pg_pool_pool_acquire_mode='%s' requires pg_pool_max_connections > 0 (pooling enabled)",
+				    dbconnector::pool::AcquireModeHelpers::ToString(mode));
 			}
 		}
 	}
 }
 
-static shared_ptr<PostgresConnectionPool> GetConnnectionPoolFromCatalog(Catalog &catalog) {
+static std::shared_ptr<PostgresConnectionPool> GetConnnectionPoolFromCatalog(Catalog &catalog) {
 	if (catalog.GetCatalogType() != "postgres") {
 		return nullptr;
 	}

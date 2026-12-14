@@ -1,6 +1,5 @@
 #include "iresearch/common/types/column/column_data_allocator.hpp"
 
-#include <algorithm>
 #include "iresearch/main/client_context.hpp"
 
 #include "iresearch/common/radix_partitioning.hpp"
@@ -10,6 +9,8 @@
 #include "iresearch/storage/buffer/block_handle.hpp"
 #include "iresearch/storage/buffer/buffer_pool.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
+
+#include <absl/algorithm/container.h>
 
 namespace duckdb {
 
@@ -82,11 +83,11 @@ ColumnDataAllocator::~ColumnDataAllocator() {
 
 BufferHandle ColumnDataAllocator::Pin(uint32_t block_id) {
 	D_ASSERT(type == ColumnDataAllocatorType::BUFFER_MANAGER_ALLOCATOR || type == ColumnDataAllocatorType::HYBRID);
-	shared_ptr<BlockHandle> handle;
+	std::shared_ptr<BlockHandle> handle;
 	if (shared) {
 		// we only need to grab the lock when accessing the vector, because vector access is not thread-safe:
 		// the vector can be resized by another thread while we try to access it
-		lock_guard<mutex> guard(lock);
+		absl::MutexLock guard(lock);
 		handle = blocks[block_id].GetHandle();
 	} else {
 		handle = blocks[block_id].GetHandle();
@@ -187,7 +188,7 @@ void ColumnDataAllocator::AllocateData(idx_t size, uint32_t &block_id, uint32_t 
 	case ColumnDataAllocatorType::BUFFER_MANAGER_ALLOCATOR:
 	case ColumnDataAllocatorType::HYBRID:
 		if (shared) {
-			lock_guard<mutex> guard(lock);
+			absl::MutexLock guard(lock);
 			AllocateBuffer(size, block_id, offset, chunk_state);
 		} else {
 			AllocateBuffer(size, block_id, offset, chunk_state);
@@ -257,7 +258,7 @@ void ColumnDataAllocator::UnswizzlePointers(ChunkManagementState &state, Vector 
                                             SwizzleMetaData &swizzle_segment, const VectorMetaData &string_heap_segment,
                                             const idx_t &v_offset, const bool &copied) {
 	D_ASSERT(result.GetType().InternalType() == PhysicalType::VARCHAR);
-	lock_guard<mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	const auto old_base_ptr = char_ptr_cast(swizzle_segment.ptr);
 	const auto new_base_ptr =
 	    char_ptr_cast(GetDataPointer(state, string_heap_segment.block_id, string_heap_segment.offset));
@@ -296,7 +297,7 @@ void ColumnDataAllocator::SetDestroyBufferUponUnpin(uint32_t block_id) {
 	blocks[block_id].GetHandle()->GetMemory().SetDestroyBufferUpon(DestroyBufferUpon::UNPIN);
 }
 
-shared_ptr<DatabaseInstance> ColumnDataAllocator::GetDatabase() const {
+std::shared_ptr<DatabaseInstance> ColumnDataAllocator::GetDatabase() const {
 	if (!managed_result_set.IsValid()) {
 		return nullptr;
 	}
@@ -338,13 +339,12 @@ void ColumnDataAllocator::InitializeChunkState(ChunkManagementState &state, Chun
 	PinOnly(state, chunk.block_ids, [&](uint32_t block_id) { return chunk.block_ids.count(block_id) != 0; });
 }
 
-void ColumnDataAllocator::InitializeChunkState(ChunkManagementState &state, const vector<uint32_t> &sorted_block_ids) {
-	PinOnly(state, sorted_block_ids, [&](uint32_t block_id) {
-		return std::binary_search(sorted_block_ids.begin(), sorted_block_ids.end(), block_id);
-	});
+void ColumnDataAllocator::InitializeChunkState(ChunkManagementState &state, const std::vector<uint32_t> &sorted_block_ids) {
+	PinOnly(state, sorted_block_ids,
+	        [&](uint32_t block_id) { return absl::c_binary_search(sorted_block_ids, block_id); });
 }
 
-shared_ptr<BlockHandle> BlockMetaData::GetHandle() const {
+std::shared_ptr<BlockHandle> BlockMetaData::GetHandle() const {
 	if (handle) {
 		return handle;
 	}
@@ -355,7 +355,7 @@ shared_ptr<BlockHandle> BlockMetaData::GetHandle() const {
 	return res;
 }
 
-void BlockMetaData::SetHandle(ManagedResultSet &managed_result_set, shared_ptr<BlockHandle> handle_p) {
+void BlockMetaData::SetHandle(ManagedResultSet &managed_result_set, std::shared_ptr<BlockHandle> handle_p) {
 	if (managed_result_set.IsValid()) {
 		managed_result_set.GetHandles().emplace_back(handle_p);
 		weak_handle = handle_p;

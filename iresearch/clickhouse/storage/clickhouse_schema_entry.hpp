@@ -10,7 +10,7 @@
 
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
 #include "iresearch/common/case_insensitive_map.hpp"
-#include "iresearch/common/mutex.hpp"
+#include <absl/synchronization/mutex.h>
 
 namespace duckdb {
 class ClickHouseCatalog;
@@ -18,7 +18,7 @@ class ClickHouseTableEntry;
 
 class ClickHouseSchemaEntry : public SchemaCatalogEntry {
 public:
-	ClickHouseSchemaEntry(Catalog &catalog, CreateSchemaInfo &info, string database);
+	ClickHouseSchemaEntry(Catalog &catalog, CreateSchemaInfo &info, std::string database);
 
 public:
 	optional_ptr<CatalogEntry> CreateTable(CatalogTransaction transaction, BoundCreateTableInfo &info) override;
@@ -46,20 +46,20 @@ private:
 	ClickHouseCatalog &GetClickHouseCatalog();
 	//! `context` (may be null) supplies session settings that shape the surfaced
 	//! column types (ch_binary_as_blob); null falls back to the defaults.
-	ClickHouseTableEntry &GetOrCreateTableEntry(optional_ptr<ClientContext> context, const string &table_name);
-	ClickHouseTableEntry &LoadTableEntry(optional_ptr<ClientContext> context, const string &table_name);
+	ClickHouseTableEntry &GetOrCreateTableEntry(optional_ptr<ClientContext> context, const std::string &table_name);
+	ClickHouseTableEntry &LoadTableEntry(optional_ptr<ClientContext> context, const std::string &table_name);
 	//! Drop `table_name` from the live cache WITHOUT freeing the entry: an in-flight
 	//! bound statement (scan/INSERT) may still hold a raw pointer into it. Caller must
 	//! hold tables_lock. The entry is parked in `retired_tables` for the catalog's life.
-	void RetireTableLocked(const string &table_name);
+	void RetireTableLocked(const std::string &table_name);
 
 private:
-	string database;
-	mutex tables_lock;
-	case_insensitive_map_t<unique_ptr<ClickHouseTableEntry>> tables;
+	std::string database;
+	absl::Mutex tables_lock;
+	case_insensitive_map_t<std::unique_ptr<ClickHouseTableEntry>> tables;
 	//! Entries removed from `tables` by DROP/ALTER/CREATE-OR-REPLACE, kept alive so
 	//! concurrently-bound statements that captured a pointer don't dangle.
-	vector<unique_ptr<ClickHouseTableEntry>> retired_tables;
+	std::vector<std::unique_ptr<ClickHouseTableEntry>> retired_tables;
 };
 
 } // namespace duckdb

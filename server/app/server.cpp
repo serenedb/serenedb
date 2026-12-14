@@ -95,7 +95,7 @@ int RunWithEngine(int argc, char* argv[], absl::FunctionRef<int()> body) {
   SDB_INFO(STARTUP, "starting SereneDB ", SERENEDB_VERSION);
   server::query::RegisterServerExtensions(engine.instance());
   duckdb::FileSystem::GetFileSystem(engine.instance())
-    .RegisterSubSystem(duckdb::make_uniq<connector::SereneDBCopyFileSystem>());
+    .RegisterSubSystem(std::make_unique<connector::SereneDBCopyFileSystem>());
 
   InitProcess(argv[0]);
   SDB_DEBUG(STARTUP, "executable memory: ", remap.remapped >> 20,

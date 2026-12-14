@@ -21,7 +21,7 @@ struct CTEFilterDependency {
 	CTEFilterDependency(TableIndex row_scan, TableIndex domain_scan) : row_scan(row_scan), domain_scan(domain_scan) {
 	}
 
-	bool MatchesConsumers(const vector<reference<LogicalCTERef>> &references) const;
+	bool MatchesConsumers(const std::vector<std::reference_wrapper<LogicalCTERef>> &references) const;
 
 	TableIndex row_scan;
 	TableIndex domain_scan;
@@ -39,7 +39,7 @@ public:
 
 public:
 	LogicalMaterializedCTE(Identifier ctename_p, TableIndex table_index, idx_t column_count,
-	                       unique_ptr<LogicalOperator> cte, unique_ptr<LogicalOperator> child,
+	                       std::unique_ptr<LogicalOperator> cte, std::unique_ptr<LogicalOperator> child,
 	                       CTEMaterialize materialize)
 	    : LogicalCTE(std::move(ctename_p), table_index, column_count, std::move(cte), std::move(child),
 	                 LogicalOperatorType::LOGICAL_MATERIALIZED_CTE),
@@ -48,18 +48,18 @@ public:
 
 	CTEMaterialize materialize = CTEMaterialize::CTE_MATERIALIZE_ALWAYS;
 	//! Valid only for the original generated consumers, until CTE filter pushdown. Deliberately not serialized.
-	unique_ptr<CTEFilterDependency> filter_dependency;
+	std::unique_ptr<CTEFilterDependency> filter_dependency;
 
 public:
-	InsertionOrderPreservingMap<string> ParamsToString() const override;
-	vector<ColumnBinding> GetColumnBindings() override {
+	InsertionOrderPreservingMap<std::string> ParamsToString() const override;
+	std::vector<ColumnBinding> GetColumnBindings() override {
 		return GetDerivedColumnBindings();
 	}
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
 
-	vector<TableIndex> GetTableIndex() const override;
+	std::vector<TableIndex> GetTableIndex() const override;
 
 protected:
 	void ResolveTypes() override {

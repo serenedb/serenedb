@@ -122,8 +122,7 @@ void ClassifySegments(ScanGlobalState& g) {
   irs::ColFilterStateCache init_states;
   irs::ColFilterClassification cls;
   for (uint32_t si = 0; si < g.total_segments; ++si) {
-    ClassifySegmentColFilters(g.reader[si], g, g.col_filters, init_states, cls,
-                              false);
+    ClassifySegmentColFilters(g.reader[si], g, g.col_filters, init_states, cls);
     SDB_IF_FAILURE("classify_segments_keep_dead") { cls.segment_dead = false; }
     if (!cls.segment_dead) {
       g.segment_order.push_back(si);
@@ -216,12 +215,12 @@ std::vector<float> EvaluateQueryVector(duckdb::ClientContext& context,
                                          &error)) {
     bad(absl::StrCat("is not a ", target.ToString(), ": ", error).c_str());
   }
-  casted.Flatten(1);
+  casted.Flatten();
   if (!duckdb::FlatVector::Validity(casted).RowIsValid(0)) {
     bad("is NULL");
   }
-  auto& child = duckdb::ArrayVector::GetEntry(casted);
-  child.Flatten(vs.dims);
+  auto& child = duckdb::ArrayVector::GetChild(casted);
+  child.Flatten();
   if (!duckdb::FlatVector::Validity(child).CheckAllValid(vs.dims)) {
     bad("holds NULL");
   }
@@ -261,10 +260,10 @@ const VectorScorerOptions& PrepareVectorScorer(
 
 }  // namespace
 
-duckdb::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
+std::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
   duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
   auto& bind_data = input.bind_data->Cast<ScanBindData>();
-  auto state = duckdb::make_uniq<ScanGlobalState>();
+  auto state = std::make_unique<ScanGlobalState>();
   const bool profiled =
     duckdb::QueryProfiler::Get(context).MetricIsTracked(kIndexProfileMetric);
   absl::Cleanup finish_init = [g = state.get()] {
@@ -479,41 +478,41 @@ duckdb::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
   return state;
 }
 
-duckdb::unique_ptr<duckdb::LocalTableFunctionState> IResearchScanInitLocal(
+std::unique_ptr<duckdb::LocalTableFunctionState> IResearchScanInitLocal(
   duckdb::ExecutionContext&, duckdb::TableFunctionInitInput&,
   duckdb::GlobalTableFunctionState* state) {
   auto& g = state->Cast<ScanGlobalState>();
   const auto worker = g.worker_count.fetch_add(1, std::memory_order_relaxed);
-  duckdb::unique_ptr<duckdb::LocalTableFunctionState> result;
+  std::unique_ptr<duckdb::LocalTableFunctionState> result;
   switch (g.shape) {
     case ScanShape::TsDict: {
       result = MakeTsDictLocal(g);
       break;
     }
     case ScanShape::Count: {
-      result = duckdb::make_uniq<CountLocalState>();
+      result = std::make_unique<CountLocalState>();
       break;
     }
     case ScanShape::TopK: {
-      auto l = duckdb::make_uniq<TopKLocalState>();
+      auto l = std::make_unique<TopKLocalState>();
       l->worker = worker;
       InitTopKLocal(g, *l);
       result = std::move(l);
       break;
     }
     case ScanShape::Ann: {
-      auto l = duckdb::make_uniq<AnnLocalState>();
+      auto l = std::make_unique<AnnLocalState>();
       l->worker = worker;
       InitAnnLocal(g, *l);
       result = std::move(l);
       break;
     }
     case ScanShape::ColScan: {
-      result = duckdb::make_uniq<ColScanLocalState>();
+      result = std::make_unique<ColScanLocalState>();
       break;
     }
     case ScanShape::Stream: {
-      auto l = duckdb::make_uniq<StreamLocalState>();
+      auto l = std::make_unique<StreamLocalState>();
       l->BindOffsets(g);
       result = std::move(l);
       break;
@@ -600,7 +599,7 @@ double IResearchScanProgress(duckdb::ClientContext&,
 
 void IResearchSetScanOrder(
   duckdb::ClientContext& context,
-  duckdb::unique_ptr<duckdb::RowGroupOrderOptions> options,
+  std::unique_ptr<duckdb::RowGroupOrderOptions> options,
   duckdb::optional_ptr<duckdb::FunctionData> bind_data) {
   if (!bind_data || !options) {
     return;
@@ -669,7 +668,7 @@ void IResearchSetScanOrder(
 }
 
 void IResearchSetPartitionsToScan(
-  duckdb::vector<duckdb::idx_t> partition_indices,
+  std::vector<duckdb::idx_t> partition_indices,
   duckdb::optional_ptr<duckdb::FunctionData> bind_data) {
   auto& bd = bind_data->Cast<ScanBindData>();
   bd.partitions_to_scan.emplace(partition_indices.begin(),
@@ -726,7 +725,7 @@ duckdb::BindInfo ScanGetBindInfo(
   return duckdb::BindInfo(duckdb::ScanType::TABLE);
 }
 
-duckdb::unique_ptr<duckdb::NodeStatistics> ScanCardinality(
+std::unique_ptr<duckdb::NodeStatistics> ScanCardinality(
   duckdb::ClientContext& context, const duckdb::FunctionData* bind_data) {
   if (!bind_data) {
     return nullptr;
@@ -790,7 +789,7 @@ void ScanSerialize(duckdb::Serializer& serializer,
                        });
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> ScanDeserialize(
+std::unique_ptr<duckdb::FunctionData> ScanDeserialize(
   duckdb::Deserializer& deserializer, duckdb::BoundTableFunction&) {
   deserializer.ReadProperty<std::string>(100, "relation");
   const auto catalog =

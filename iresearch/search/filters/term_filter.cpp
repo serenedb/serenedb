@@ -32,6 +32,7 @@
 #include "iresearch/search/filters/all_filter.hpp"
 #include "iresearch/search/filters/filter_visitor.hpp"
 #include "iresearch/search/queries/term_query.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace irs {
 

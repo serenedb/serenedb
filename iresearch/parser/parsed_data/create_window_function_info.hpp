@@ -19,7 +19,7 @@ struct CreateWindowFunctionInfo : public CreateFunctionInfo {
 	WindowFunctionSet functions;
 
 public:
-	unique_ptr<CreateInfo> Copy() const override;
+	std::unique_ptr<CreateInfo> Copy() const override;
 };
 
 } // namespace duckdb

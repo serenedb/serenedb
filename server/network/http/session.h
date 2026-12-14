@@ -33,6 +33,8 @@
 #include <iresearch/catalog/catalog_search_path.hpp>
 #include <iresearch/catalog/catalog_transaction.hpp>
 #include <iresearch/common/error_data.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/types/timestamp.hpp>
 #include <iresearch/main/client_data.hpp>
 #include <iresearch/main/connection.hpp>
 #include <iresearch/main/prepared_statement.hpp>
@@ -41,6 +43,7 @@
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
+#include <iresearch/utils/pg/error_mapping.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/static_strings.hpp>
 #include <limits>
@@ -56,9 +59,11 @@
 #include <yaclib/coro/future.hpp>
 #include <yaclib/coro/task.hpp>
 
+#include "catalog/transaction.h"
 #include "network/cancel_registry.h"
 #include "network/connection.h"
 #include "network/cpu_resumer.h"
+#include "network/credentials.h"
 #include "network/gate.h"
 #include "network/http/auth.h"
 #include "network/http/common.h"
@@ -68,6 +73,8 @@
 #include "network/http/router.h"
 #include "network/io_executor.h"
 #include "network/pg/hba.h"
+#include "network/pg/ldap_client.h"
+#include "network/pg/radius_client.h"
 #include "network/socket.h"
 #include "pg/connection_context.h"
 #include "server/utils/asio_ns.h"
@@ -82,9 +89,8 @@ struct HttpServerContext {
   // Same credential store as the pg endpoint (one user database for both
   // protocols); null => trust, matching the pg session.
   const CredentialProvider* credentials = nullptr;
-  const http::ApiKeyValidator* api_keys = nullptr;
-  const http::BearerValidator* bearer = nullptr;
   bool login = true;
+  bool run_as = false;
   // Shared live-connection counter + the cap this listener enforces (0 =
   // unlimited). Over-cap connections get a 503 then close.
   std::atomic<uint32_t>* active = nullptr;
@@ -101,10 +107,11 @@ struct HttpServerContext {
   // The database sessions connect to; empty means the default database.
   std::string database;
   std::string schema;
-  // HAProxy PROXY-protocol preface policy (off / optional / require); never
-  // set on an https listener (the header precedes the TLS handshake).
+  std::string anonymous_role;
+  // HAProxy PROXY-protocol preface policy (off / optional / require).
   ProxyMode proxy = ProxyMode::Off;
   std::vector<pg::hba::Subnet> proxy_from;
+  std::chrono::milliseconds auth_timeout{0};
 };
 
 // The v2 session model (the pg-wire shape): RecvLoop and SendWriter are
@@ -116,7 +123,7 @@ struct HttpServerContext {
 template<SocketKind Kind>
 class HttpSession final
   : public Transport<Kind, HttpSession<Kind>>,
-    public duckdb::enable_shared_from_this<HttpSession<Kind>>,
+    public std::enable_shared_from_this<HttpSession<Kind>>,
     public http::ResponseSink,
     public RequestContext {
  public:
@@ -129,8 +136,9 @@ class HttpSession final
       _io{exec.Context()},
       _deadline{exec.Context()},
       _router{ctx.router},
-      _auth{ctx.credentials, ctx.api_keys, ctx.bearer},
+      _credentials{ctx.credentials},
       _login{ctx.login},
+      _run_as_header{ctx.run_as},
       _active{ctx.active},
       _cancel{ctx.cancel},
       _sessions{ctx.sessions},
@@ -138,8 +146,10 @@ class HttpSession final
       _cors_origins{ctx.cors_origins},
       _database{ctx.database},
       _schema{ctx.schema},
+      _anonymous_role{ctx.anonymous_role},
       _proxy{ctx.proxy},
       _proxy_from{ctx.proxy_from},
+      _auth_timeout{ctx.auth_timeout},
       _codec{H1Limits{.max_body_bytes = ctx.max_body_bytes}} {}
 
   HttpSession(HttpServerContext& ctx, IoExecutor& exec)
@@ -148,8 +158,9 @@ class HttpSession final
       _io{exec.Context()},
       _deadline{exec.Context()},
       _router{ctx.router},
-      _auth{ctx.credentials, ctx.api_keys, ctx.bearer},
+      _credentials{ctx.credentials},
       _login{ctx.login},
+      _run_as_header{ctx.run_as},
       _active{ctx.active},
       _cancel{ctx.cancel},
       _sessions{ctx.sessions},
@@ -157,8 +168,10 @@ class HttpSession final
       _cors_origins{ctx.cors_origins},
       _database{ctx.database},
       _schema{ctx.schema},
+      _anonymous_role{ctx.anonymous_role},
       _proxy{ctx.proxy},
       _proxy_from{ctx.proxy_from},
+      _auth_timeout{ctx.auth_timeout},
       _codec{H1Limits{.max_body_bytes = ctx.max_body_bytes}} {}
 
   // Run is the session's sole owner: it grabs the one shared_from_this, starts
@@ -184,26 +197,35 @@ class HttpSession final
 
   // --- RequestContext -------------------------------------------------------
   duckdb::Connection& Connection() final {
+    if (_conn && !_conn_checked) {
+      absl::Cleanup release = [this] { ReleaseConnection(); };
+      RequireLogin();
+      if (!_run_as.empty()) {
+        auto& context = *_conn->context;
+        context.security.Refresh(context);
+        context.RunFunctionInTransaction([&] { RunAs(); });
+      }
+      std::move(release).Cancel();
+      _conn_checked = true;
+    }
     if (!_conn) {
       if (!_login) {
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
           ERR_MSG("a request to an endpoint without logins runs no SQL"));
       }
-      const std::string_view dbname =
-        _database.empty() ? irs::StaticStrings::kDefaultDatabase : _database;
-      const std::string_view user =
-        _user.empty() ? irs::StaticStrings::kDefaultUser : _user;
-      auto login = sdb::pg::RequireLoginRole(user, dbname);
-      if (!login.role) {
-        THROW_SQL_ERROR_FROM_DATA(std::move(login.error));
-      }
+      const auto dbname = DatabaseName();
+      const std::string_view user = LoginUser();
+      SDB_PARK_ONCE_ON_FAILURE("pause_http_connection");
+      const auto login = RequireLogin();
       const auto& role = login.role;
       const auto database_id = login.database;
 
       _conn =
         MakeConnection(irs::DuckDBEngine::Instance().instance(),
                        {.user = user,
+                        .system_user = _identity.system_user,
+                        .claims = _identity.claims,
                         .role = role,
                         .database = dbname,
                         .database_id = database_id,
@@ -223,9 +245,14 @@ class HttpSession final
       _progress =
         sdb::pg::ProgressRegistration{_connection_ctx->ProgressSource()};
       sdb::pg::CheckConnectionLimits(login, dbname);
-      _conn->context->RunFunctionInTransaction(
-        [&] { _connection_ctx->ApplyRoleSettings(); });
-      _conn_user = _user;
+      _conn->context->RunFunctionInTransaction([&] {
+        _connection_ctx->ApplyRoleSettings();
+        if (!_run_as.empty()) {
+          RunAs();
+        }
+      });
+      _conn_run_as = _run_as;
+      _conn_checked = true;
       std::move(release).Cancel();
     }
     return *_conn;
@@ -237,7 +264,7 @@ class HttpSession final
   // until the executor's on_reschedule wake re-runs us. A blocking
   // Connection().Query() would instead pin this scheduler worker for the
   // whole query and starve the pool under concurrent requests.
-  yaclib::Task<duckdb::unique_ptr<duckdb::QueryResult>> RunQuery(
+  yaclib::Task<std::unique_ptr<duckdb::QueryResult>> RunQuery(
     std::string_view sql, bool /*writes*/) final {
     // Connection::Query() captures execution exceptions into the result's
     // ErrorData; the manual drive must do the same (table functions
@@ -249,27 +276,27 @@ class HttpSession final
       auto& conn = Connection();
       co_return co_await Drive(conn.Submit(sql, MaterializedQuery()));
     } catch (const std::exception& ex) {
-      co_return duckdb::make_uniq<duckdb::QueryResult>(duckdb::ErrorData{ex});
+      co_return std::make_unique<duckdb::QueryResult>(duckdb::ErrorData{ex});
     }
   }
 
-  yaclib::Task<duckdb::unique_ptr<duckdb::QueryResult>> RunPrepared(
+  yaclib::Task<std::unique_ptr<duckdb::QueryResult>> RunPrepared(
     duckdb::PreparedStatement& statement) final {
     try {
-      duckdb::vector<duckdb::Value> params;
+      std::vector<duckdb::Value> params;
       co_return co_await Drive(statement.Submit(params, MaterializedQuery()));
     } catch (const std::exception& ex) {
-      co_return duckdb::make_uniq<duckdb::QueryResult>(duckdb::ErrorData{ex});
+      co_return std::make_unique<duckdb::QueryResult>(duckdb::ErrorData{ex});
     }
   }
-  yaclib::Task<duckdb::unique_ptr<duckdb::QueryResult>> RunStatement(
-    duckdb::unique_ptr<duckdb::SQLStatement> statement) final {
+  yaclib::Task<std::unique_ptr<duckdb::QueryResult>> RunStatement(
+    std::unique_ptr<duckdb::SQLStatement> statement) final {
     try {
       auto& conn = Connection();
       co_return co_await Drive(
         conn.Submit(std::move(statement), MaterializedQuery()));
     } catch (const std::exception& ex) {
-      co_return duckdb::make_uniq<duckdb::QueryResult>(duckdb::ErrorData{ex});
+      co_return std::make_unique<duckdb::QueryResult>(duckdb::ErrorData{ex});
     }
   }
   PreparedCache& PreparedSlot(PreparedSlotId slot) final {
@@ -278,7 +305,26 @@ class HttpSession final
     return _prepared[index];
   }
 
-  std::string_view User() const final { return _user; }
+  yaclib::Task<std::string> Ldap(const pg::hba::LdapOptions& options,
+                                 std::string_view user,
+                                 std::string_view password) {
+    return this->RunOnIo(
+      pg::LdapLogin(_io, options, user, password, _auth_timeout));
+  }
+
+  yaclib::Task<bool> Radius(const pg::hba::RadiusOptions& options,
+                            std::string_view user, std::string_view password) {
+    return this->RunOnIo(pg::RadiusLogin(_io, options, user, password));
+  }
+
+  yaclib::Task<std::string> Ident() {
+    return this->RunOnIo(this->QueryClientIdent(_auth_timeout));
+  }
+
+  template<typename Func>
+  yaclib::Task<std::invoke_result_t<Func>> Offload(Func func) {
+    return this->OffTask(std::move(func));
+  }
 
   std::string_view Schema() const final {
     return _schema.empty() ? std::string_view{"public"} : _schema;
@@ -292,8 +338,8 @@ class HttpSession final
     return parameters;
   }
 
-  yaclib::Task<duckdb::unique_ptr<duckdb::QueryResult>> Drive(
-    duckdb::unique_ptr<duckdb::QueryResult> pending) {
+  yaclib::Task<std::unique_ptr<duckdb::QueryResult>> Drive(
+    std::unique_ptr<duckdb::QueryResult> pending) {
     try {
       if (!pending->HasError()) {
         for (;;) {
@@ -319,7 +365,7 @@ class HttpSession final
       }
       co_return result;
     } catch (const std::exception& ex) {
-      co_return duckdb::make_uniq<duckdb::QueryResult>(duckdb::ErrorData{ex});
+      co_return std::make_unique<duckdb::QueryResult>(duckdb::ErrorData{ex});
     }
   }
 
@@ -376,11 +422,90 @@ class HttpSession final
     _conn.reset();
   }
 
-  void BindUser(std::string user, SessionScope scope) {
-    if (_conn && (scope == SessionScope::Request || _conn_user != user)) {
+  std::string_view LoginUser() const {
+    return _identity.user.empty() ? irs::StaticStrings::kDefaultUser
+                                  : std::string_view{_identity.user};
+  }
+
+  sdb::pg::LoginCheck RequireLogin() {
+    auto login = sdb::pg::RequireLoginRole(LoginUser(), DatabaseName());
+    if (!login.role) {
+      THROW_SQL_ERROR_FROM_DATA(std::move(login.error));
+    }
+    if (_identity.role && login.role != _identity.role) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
+        ERR_MSG("role with OID ", _identity.role, " does not exist"));
+    }
+    return login;
+  }
+
+  void RunAs() {
+    try {
+      _connection_ctx->SetSettingChecked("role", _run_as);
+    } catch (const std::exception& e) {
+      if (irs::pg::ToSqlError(e).errcode != ERRCODE_UNDEFINED_OBJECT) {
+        throw;
+      }
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+        ERR_MSG("permission denied to set role \"", _run_as, "\""));
+    }
+  }
+
+  const http::Negotiation& NegotiateCoding(std::string_view accept_encoding) {
+    if (!_negotiated || accept_encoding != _accept_encoding) {
+      _negotiation = http::NegotiateContentCoding(accept_encoding);
+      _accept_encoding.assign(accept_encoding);
+      _negotiated = true;
+    }
+    return _negotiation;
+  }
+
+  std::string_view CorsHeaders(std::string_view origin) {
+    if (origin == _cors_origin) {
+      return _cors_headers;
+    }
+    _cors_origin.assign(origin);
+    _cors_headers.clear();
+    if (_cors_origins == "*") {
+      _cors_headers = "Access-Control-Allow-Origin: *\r\n";
+      return _cors_headers;
+    }
+    for (const std::string_view allowed :
+         absl::StrSplit(_cors_origins, ',', absl::SkipEmpty())) {
+      if (absl::StripAsciiWhitespace(allowed) == origin) {
+        absl::StrAppend(&_cors_headers, "Access-Control-Allow-Origin: ", origin,
+                        "\r\nAccess-Control-Allow-Credentials: "
+                        "true\r\nVary: Origin\r\n");
+        break;
+      }
+    }
+    return _cors_headers;
+  }
+
+  std::string_view DatabaseName() const {
+    return _database.empty() ? irs::StaticStrings::kDefaultDatabase : _database;
+  }
+
+  void BindUser(SessionScope scope, const HttpRequest& request) {
+    if (_run_as_header) {
+      if (const auto run_as = request.Header(HttpHeader::RunAsUser);
+          run_as != _run_as) {
+        _run_as.assign(run_as);
+      }
+    }
+    if (_conn && (scope == SessionScope::Request || _conn_run_as != _run_as)) {
       ReleaseConnection();
     }
-    _user = std::move(user);
+  }
+
+  bool KnownLogin(const Sha256Digest& digest) const {
+    return _identity.role && ConstantTimeEqual(digest, _authorization_digest) &&
+           _login_auth_epoch == catalog::Transactions::Get().AuthEpoch() &&
+           (_login_valid_until == std::numeric_limits<int64_t>::max() ||
+            duckdb::Timestamp::GetCurrentTimestamp().value <
+              _login_valid_until);
   }
 
   // Incremental llhttp feed over the recv channel. Returns the head event or
@@ -388,7 +513,7 @@ class HttpSession final
   yaclib::Task<std::optional<H1Event>> ReadHead();
   // Assembles the request body (chunked into _dechunk, otherwise a pinned
   // view over _recv). Returns false when the connection died / parse failed.
-  yaclib::Task<bool> ReadBody(HttpRequest& request, size_t& pinned_body);
+  yaclib::Task<bool> ReadBody(HttpRequest& request, size_t& pinned);
 
   struct BodyDecoding {
     http::HttpStatus status = http::HttpStatus::None;
@@ -399,8 +524,10 @@ class HttpSession final
   asio_ns::io_context& _io;
   asio_ns::steady_timer _deadline;
   HttpRouter& _router;
-  http::HttpAuthenticator _auth;
+  RouteScratch _route;
+  const CredentialProvider* _credentials = nullptr;
   bool _login = true;
+  bool _run_as_header = false;
   std::atomic<uint32_t>* _active = nullptr;
   CancelRegistry* _cancel = nullptr;
   std::shared_ptr<CancelToken> _cancel_token;
@@ -408,10 +535,17 @@ class HttpSession final
   yaclib::WaitGroup<>* _sessions = nullptr;
   uint32_t _max_conn = 0;
   std::string_view _cors_origins;
+  std::string _cors_origin;
+  std::string _cors_headers;
+  std::string _accept_encoding;
+  http::Negotiation _negotiation;
+  bool _negotiated = false;
   std::string_view _database;
   std::string_view _schema;
+  std::string_view _anonymous_role;
   ProxyMode _proxy = ProxyMode::Off;
   std::span<const pg::hba::Subnet> _proxy_from;
+  std::chrono::milliseconds _auth_timeout;
   H1Codec _codec;
 
   message::Buffer _dechunk{kReadBlock, kWireChunkMax};
@@ -425,14 +559,19 @@ class HttpSession final
   pg::hba::HostLookup _host;
   // Lazily created on first handler use; lives (and dies) on the session
   // task like the pg session's connection.
-  duckdb::unique_ptr<duckdb::Connection> _conn;
+  std::unique_ptr<duckdb::Connection> _conn;
   ConnectionContext* _connection_ctx = nullptr;
   sdb::pg::ProgressRegistration _progress;
   // Statements prepared on _conn; declared after it so they are destroyed
   // first.
   std::array<PreparedCache, kPreparedSlots> _prepared;
-  std::string _user;
-  std::string _conn_user;
+  http::AuthContext _identity;
+  std::string _run_as;
+  std::string _conn_run_as;
+  bool _conn_checked = false;
+  Sha256Digest _authorization_digest{};
+  uint64_t _login_auth_epoch = 0;
+  int64_t _login_valid_until = 0;
 };
 
 template<SocketKind Kind>
@@ -441,6 +580,11 @@ yaclib::Task<bool> HttpSession<Kind>::Negotiate() {
     co_return false;
   }
   if constexpr (Kind == SocketKind::Ssl) {
+    std::string received;
+    if (_recv.Readable()) {
+      received = _recv.Front();
+      _recv.Consume(received.size());
+    }
     // Header timeout for the handshake; cancelled on exit, the handler holds a
     // self so a fire racing teardown is harmless.
     absl::Cleanup deadline_guard = [this] { _deadline.cancel(); };
@@ -451,7 +595,8 @@ yaclib::Task<bool> HttpSession<Kind>::Negotiate() {
           self->_socket.Close();
         }
       });
-    if (co_await _socket.Handshake().NoThrow()) {
+    if (co_await _socket.Handshake(asio_ns::ssl::stream_base::server, received)
+          .NoThrow()) {
       co_return false;
     }
   }
@@ -485,12 +630,6 @@ yaclib::Task<> HttpSession<Kind>::Run() {
   yaclib::Future<> cpu;
   if (co_await Negotiate()) {
     _peer = this->Peer();
-    if (const auto ruleset = pg::hba::GetHbaRuleset();
-        _login && _auth.Enabled() && !_peer.is_local &&
-        ruleset->resolves_host) {
-      co_await this->OffIo(
-        [&] { pg::hba::ResolveHost(*ruleset, _peer.address, _host); });
-    }
     this->CaptureNetwork();
     cpu = SessionMain();
     _handed_off = true;
@@ -558,25 +697,24 @@ void HttpSession<Kind>::OnReadDeadline() {
 template<SocketKind Kind>
 yaclib::Task<std::optional<H1Event>> HttpSession<Kind>::ReadHead() {
   for (;;) {
-    // Observe the readable size ONCE and use it both to decide whether to
-    // parse and as the AwaitMoreBytes threshold. Re-reading ReadableSize() for
-    // the park threshold would race RecvLoop: bytes committed between the parse
-    // decision and the park would inflate `seen`, so the park would wait for
-    // *more* than what just arrived and never reparse the buffered request.
-    const size_t avail = _recv.ReadableSize();
-    if (avail != 0) {
+    // One view decides whether to parse and is the AwaitMoreBytes threshold:
+    // taking the threshold later would race RecvLoop, so bytes committed in
+    // between would never wake the park and the buffered request would never
+    // be reparsed.
+    auto unparsed = _recv.ReadableView();
+    const auto seen = unparsed.end().Position();
+    unparsed.RemovePrefix(_codec.HeadSize());
+    if (!unparsed.Empty()) {
       _read_phase.store(ReadPhase::Request, std::memory_order_release);
-      const auto fed = _codec.ParseHead(_recv.Front());
-      _recv.Consume(fed.consumed);
-      if (fed.event == H1Event::Error || fed.event == H1Event::Head ||
-          fed.event == H1Event::Continue) {
+      const auto fed = _codec.ParseHead(message::AsChars(*unparsed.begin()));
+      if (fed.event != H1Event::NeedMore) {
         co_return fed.event;
       }
       if (fed.consumed != 0) {
         continue;
       }
     }
-    if (!co_await AwaitMoreBytes(avail)) {
+    if (!co_await AwaitMoreBytes(seen)) {
       co_return std::nullopt;
     }
   }
@@ -584,16 +722,16 @@ yaclib::Task<std::optional<H1Event>> HttpSession<Kind>::ReadHead() {
 
 template<SocketKind Kind>
 yaclib::Task<bool> HttpSession<Kind>::ReadBody(HttpRequest& request,
-                                               size_t& pinned_body) {
+                                               size_t& pinned) {
   if (_codec.IsChunked()) {
+    _recv.Consume(_codec.HeadSize());
     _dechunk.Clear();
     message::Writer writer{_dechunk};
     for (;;) {
-      // Single ReadableSize() observation per iteration (see ReadHead): the
-      // park threshold must match what was inspected, or a body chunk that
-      // arrives between the decode and the park is skipped.
-      const size_t avail = _recv.ReadableSize();
-      if (avail != 0) {
+      // The park threshold is taken before the decode (see ReadHead), or a
+      // body chunk that arrives between the decode and the park is skipped.
+      const auto seen = _recv.ReadableEnd();
+      if (_recv.Readable()) {
         const auto body = _codec.DecodeBody(_recv.Front(), writer);
         _recv.Consume(body.consumed);
         if (body.error) {
@@ -606,7 +744,7 @@ yaclib::Task<bool> HttpSession<Kind>::ReadBody(HttpRequest& request,
           continue;
         }
       }
-      if (!co_await AwaitMoreBytes(avail)) {
+      if (!co_await AwaitMoreBytes(seen)) {
         co_return false;
       }
     }
@@ -614,18 +752,21 @@ yaclib::Task<bool> HttpSession<Kind>::ReadBody(HttpRequest& request,
     request.body = _dechunk.Written();
     co_return true;
   }
+  const size_t head = _codec.HeadSize();
   const auto length = static_cast<size_t>(_codec.ContentLength());
+  pinned = head + length;
+  message::ReadCursor cursor;
   for (;;) {
-    const size_t avail = _recv.ReadableSize();
-    if (avail >= length) {
+    const auto seen = _recv.ReadableEnd();
+    request.body = _recv.ReadableView(pinned, cursor);
+    if (!request.body.Empty()) {
       break;
     }
-    if (!co_await AwaitMoreBytes(avail)) {
+    if (!co_await AwaitMoreBytes(seen)) {
       co_return false;
     }
   }
-  request.body = _recv.ReadableView(length);
-  pinned_body = length;
+  request.body.RemovePrefix(head);
   co_return true;
 }
 
@@ -675,7 +816,11 @@ yaclib::Future<> HttpSession<Kind>::SessionMain() {
       if (!event) {
         break;
       }
-      if (*event == H1Event::Error) {
+      HttpRequest request;
+      if (*event == H1Event::Head) {
+        request = _codec.TakeHead(_recv.ReadableView(_codec.HeadSize()));
+      }
+      if (_codec.Failed()) {
         http::HttpResponseWriter error_writer{_send, *this,
                                               /*keep_alive=*/false,
                                               /*head_only=*/false};
@@ -683,15 +828,14 @@ yaclib::Future<> HttpSession<Kind>::SessionMain() {
         co_await DrainSendOnTask();
         break;
       }
-      if (*event == H1Event::Continue) {
+      if (_codec.ExpectsContinue()) {
         message::Writer writer{_send};
         writer.Write("HTTP/1.1 100 Continue\r\n\r\n");
         writer.Commit(true);
       }
 
-      HttpRequest request = _codec.TakeHead();
-      size_t pinned_body = 0;
-      if (!co_await ReadBody(request, pinned_body)) {
+      size_t pinned = 0;
+      if (!co_await ReadBody(request, pinned)) {
         if (!SendBroken()) {
           http::HttpResponseWriter error_writer{_send, *this, false, false};
           error_writer.Error(_codec.ErrorStatus(), "bad_request");
@@ -706,8 +850,8 @@ yaclib::Future<> HttpSession<Kind>::SessionMain() {
       http::HttpResponseWriter writer{_send, *this, keep_alive, head_only};
       bool close = false;
       do {
-        const auto negotiated = http::NegotiateContentCoding(
-          request.Header(HttpHeader::AcceptEncoding));
+        const auto& negotiated =
+          NegotiateCoding(request.Header(HttpHeader::AcceptEncoding));
         if (negotiated.acceptance == http::Acceptance::Malformed) {
           writer.Error(http::HttpStatus::BadRequest, "bad_accept_encoding");
           co_await DrainSendOnTask();
@@ -736,26 +880,10 @@ yaclib::Future<> HttpSession<Kind>::SessionMain() {
           break;
         }
 
-        std::string cors_headers;
         if (const std::string_view origin = request.Header(HttpHeader::Origin);
             !origin.empty() && !_cors_origins.empty()) {
-          bool allowed = _cors_origins == "*";
-          if (!allowed) {
-            for (std::string_view o :
-                 absl::StrSplit(_cors_origins, ',', absl::SkipEmpty())) {
-              if (absl::StripAsciiWhitespace(o) == origin) {
-                allowed = true;
-                break;
-              }
-            }
-          }
-          if (allowed) {
-            cors_headers =
-              _cors_origins == "*"
-                ? std::string{"Access-Control-Allow-Origin: *\r\n"}
-                : absl::StrCat("Access-Control-Allow-Origin: ", origin,
-                               "\r\nAccess-Control-Allow-Credentials: "
-                               "true\r\nVary: Origin\r\n");
+          if (const auto cors_headers = CorsHeaders(origin);
+              !cors_headers.empty()) {
             if (request.method == HttpMethod::Options) {
               writer.Fixed(
                 http::HttpStatus::NoContent, "text/plain", "",
@@ -771,19 +899,56 @@ yaclib::Future<> HttpSession<Kind>::SessionMain() {
           }
         }
 
-        auto auth =
-          _login ? _auth.Authenticate(request.Header(HttpHeader::Authorization),
-                                      _peer, _database, _host)
-                 : http::AuthResult{};
-        if (auth.status != http::HttpStatus::None) {
-          writer.Fixed(auth.status, http::kJsonContentType,
-                       R"({"error":"unauthorized"})",
-                       "WWW-Authenticate: Basic realm=\"serenedb\"\r\n");
+        auto refused = http::HttpStatus::None;
+        if (_login) {
+          const auto authorization = request.Header(HttpHeader::Authorization);
+          const auto digest = Sha256(authorization);
+          if (!KnownLogin(digest)) {
+            const auto auth_epoch = catalog::Transactions::Get().AuthEpoch();
+            auto login = co_await http::Authenticate(
+              _credentials, authorization, _anonymous_role, _peer,
+              DatabaseName(), _host, *this);
+            refused = login.status;
+            if (refused == http::HttpStatus::None) {
+              if (_conn && login.context == _identity) {
+                _conn_checked = false;
+              } else if (_conn) {
+                ReleaseConnection();
+              }
+              _authorization_digest = digest;
+              _identity = std::move(login.context);
+              _login_auth_epoch = auth_epoch;
+              _login_valid_until = login.valid_until;
+            }
+          }
+        }
+        if (refused != http::HttpStatus::None) {
+          std::shared_ptr<const pg::hba::Ruleset> ruleset;
+          const pg::hba::Rule* token_rule = nullptr;
+          if (pg::hba::HasTokenRules()) {
+            ruleset = pg::hba::GetHbaRuleset();
+            const auto find = [&] {
+              return pg::TokenRule(*ruleset, _peer, DatabaseName(), _host);
+            };
+            token_rule = ruleset->resolves_host && !_peer.is_local
+                           ? co_await this->Offload(find)
+                           : find();
+          }
+          if (token_rule) {
+            const auto refusal =
+              http::Refuse(*token_rule, request, Kind == SocketKind::Ssl);
+            writer.Fixed(refusal.status, http::kJsonContentType, refusal.body,
+                         refusal.headers);
+          } else {
+            writer.Fixed(refused, http::kJsonContentType,
+                         http::kUnauthorizedBody, http::kBasicChallenge);
+          }
         } else if (const auto decoding = DecodeRequestBody(request);
                    decoding.status != http::HttpStatus::None) {
           writer.Error(decoding.status, decoding.error);
-        } else if (const auto route = _router.Match(request); route.handler) {
-          BindUser(std::move(auth.context.user), route.session);
+        } else if (const auto route = _router.Match(request, _route);
+                   route.handler) {
+          BindUser(route.session, request);
           try {
             co_await route.handler->Handle(*this, request, writer);
           } catch (const std::exception& e) {
@@ -820,8 +985,8 @@ yaclib::Future<> HttpSession<Kind>::SessionMain() {
       }
       KickSend();
 
-      if (pinned_body != 0) {
-        _recv.Consume(pinned_body);
+      if (pinned != 0) {
+        _recv.Consume(pinned);
       }
       if (!keep_alive || SendBroken()) {
         break;

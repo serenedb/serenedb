@@ -24,16 +24,16 @@ namespace duckdb {
 
 struct IcebergSchemaPropertiesBindData : public TableFunctionData {
 	optional_ptr<IcebergSchemaEntry> iceberg_schema;
-	case_insensitive_map_t<string> properties;
-	set<string> remove_properties;
+	case_insensitive_map_t<std::string> properties;
+	std::set<std::string> remove_properties;
 };
 
 struct IcebergSchemaPropertiesGlobalTableFunctionState : public GlobalTableFunctionState {
 public:
 	IcebergSchemaPropertiesGlobalTableFunctionState() {};
 
-	static unique_ptr<GlobalTableFunctionState> Init(ClientContext &context, TableFunctionInitInput &input) {
-		return make_uniq<IcebergSchemaPropertiesGlobalTableFunctionState>();
+	static std::unique_ptr<GlobalTableFunctionState> Init(ClientContext &context, TableFunctionInitInput &input) {
+		return std::make_unique<IcebergSchemaPropertiesGlobalTableFunctionState>();
 	}
 
 	idx_t property_count = 0;
@@ -41,7 +41,7 @@ public:
 	// memory like this for now.
 	// need to keep the properties ordered when returning them in case there are 2048+
 	// that way we don't duplicate certain properties
-	vector<pair<string, string>> all_properties;
+	std::vector<std::pair<std::string, std::string>> all_properties;
 	bool all_properties_initialized = false;
 	bool properties_set = false;
 	bool properties_removed = false;
@@ -59,10 +59,10 @@ static bool CheckEntryIsIcebergSchema(optional_ptr<SchemaCatalogEntry> entry) {
 	return true;
 }
 
-static unique_ptr<FunctionData> SetIcebergSchemaPropertiesBind(ClientContext &context, TableFunctionBindInput &input,
-                                                               vector<LogicalType> &return_types,
-                                                               vector<Identifier> &names) {
-	auto ret = make_uniq<IcebergSchemaPropertiesBindData>();
+static std::unique_ptr<FunctionData> SetIcebergSchemaPropertiesBind(ClientContext &context, TableFunctionBindInput &input,
+                                                               std::vector<LogicalType> &return_types,
+                                                               std::vector<Identifier> &names) {
+	auto ret = std::make_unique<IcebergSchemaPropertiesBindData>();
 
 	auto input_string = input.inputs[0].ToString();
 	CatalogEntryRetriever own_retriever(context);
@@ -94,10 +94,10 @@ static unique_ptr<FunctionData> SetIcebergSchemaPropertiesBind(ClientContext &co
 	return std::move(ret);
 }
 
-static unique_ptr<FunctionData> RemoveIcebergSchemaPropertiesBind(ClientContext &context, TableFunctionBindInput &input,
-                                                                  vector<LogicalType> &return_types,
-                                                                  vector<Identifier> &names) {
-	auto ret = make_uniq<IcebergSchemaPropertiesBindData>();
+static std::unique_ptr<FunctionData> RemoveIcebergSchemaPropertiesBind(ClientContext &context, TableFunctionBindInput &input,
+                                                                  std::vector<LogicalType> &return_types,
+                                                                  std::vector<Identifier> &names) {
+	auto ret = std::make_unique<IcebergSchemaPropertiesBindData>();
 	auto input_string = input.inputs[0].ToString();
 	CatalogEntryRetriever own_retriever(context);
 	auto &retriever = input.binder ? input.binder->EntryRetriever() : own_retriever;
@@ -126,10 +126,10 @@ static unique_ptr<FunctionData> RemoveIcebergSchemaPropertiesBind(ClientContext 
 	return std::move(ret);
 }
 
-static unique_ptr<FunctionData> GetIcebergSchemaPropertiesBind(ClientContext &context, TableFunctionBindInput &input,
-                                                               vector<LogicalType> &return_types,
-                                                               vector<Identifier> &names) {
-	auto ret = make_uniq<IcebergSchemaPropertiesBindData>();
+static std::unique_ptr<FunctionData> GetIcebergSchemaPropertiesBind(ClientContext &context, TableFunctionBindInput &input,
+                                                               std::vector<LogicalType> &return_types,
+                                                               std::vector<Identifier> &names) {
+	auto ret = std::make_unique<IcebergSchemaPropertiesBindData>();
 	auto input_string = input.inputs[0].ToString();
 	CatalogEntryRetriever own_retriever(context);
 	auto &retriever = input.binder ? input.binder->EntryRetriever() : own_retriever;
@@ -266,7 +266,7 @@ static void GetIcebergSchemaPropertiesFunction(ClientContext &context, TableFunc
 	}
 	if (!global_state.all_properties_initialized) {
 		for (auto &property : schema_properties) {
-			global_state.all_properties.push_back(make_pair(property.first, property.second));
+			global_state.all_properties.push_back(std::make_pair(property.first, property.second));
 		}
 		global_state.all_properties_initialized = true;
 	}

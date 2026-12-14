@@ -85,26 +85,6 @@
           "categoryLabel": "Server"
         },
         {
-          "name": "auth_api_key",
-          "flag": "--auth_api_key",
-          "type": "",
-          "defaultValue": "",
-          "description": "Static HTTP ApiKey credential as id:key (empty = ApiKey rejected).",
-          "source": "server",
-          "category": "server",
-          "categoryLabel": "Server"
-        },
-        {
-          "name": "auth_bearer_token",
-          "flag": "--auth_bearer_token",
-          "type": "",
-          "defaultValue": "",
-          "description": "Static HTTP Bearer token (empty = Bearer rejected).",
-          "source": "server",
-          "category": "server",
-          "categoryLabel": "Server"
-        },
-        {
           "name": "auth_timeout",
           "flag": "--auth_timeout",
           "type": "",

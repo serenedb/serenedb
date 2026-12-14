@@ -57,6 +57,7 @@ add_library_unity(
   local_file_system.cpp
   memory_file_system.cpp
   memory_mapped_file.cpp
+  enum_util.cpp
   error_data.cpp
   opener_file_system.cpp
   open_file_info.cpp
@@ -70,9 +71,7 @@ add_library_unity(
   string_format.cpp
   message_buffer.cpp
   string_util.cpp
-  ${SDB_GENERATED}/common/enum_util.cpp
   storage_compatibility.cpp
-  symbols.cpp
   render_tree.cpp
   thread_util.cpp
   time_point.cpp

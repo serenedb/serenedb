@@ -15,10 +15,10 @@ public:
 	}
 
 	template <class REQUEST>
-	shared_ptr<IcebergRequestResult<typename REQUEST::Result>> Schedule(REQUEST request) {
-		auto result = make_shared_ptr<IcebergRequestResult<typename REQUEST::Result>>();
+	std::shared_ptr<IcebergRequestResult<typename REQUEST::Result>> Schedule(REQUEST request) {
+		auto result = std::make_shared<IcebergRequestResult<typename REQUEST::Result>>();
 		executor.ScheduleTask(
-		    make_uniq<IcebergRequestTask<REQUEST>>(executor, context, catalog, std::move(request), result));
+		    std::make_unique<IcebergRequestTask<REQUEST>>(executor, context, catalog, std::move(request), result));
 		return result;
 	}
 
@@ -41,7 +41,7 @@ public:
 			if (result.IsReady()) {
 				return;
 			}
-			shared_ptr<Task> task;
+			std::shared_ptr<Task> task;
 			// With dedicated async workers, borrowing a request can block the caller after its awaited result
 			// is ready, leaving completed window slots unfilled. Help only when no async workers are available.
 			// Recheck on every iteration so reducing the pool to zero cannot strand queued requests.
@@ -50,7 +50,7 @@ public:
 				D_ASSERT(task_result != TaskExecutionResult::TASK_NOT_FINISHED);
 			} else {
 				TaskScheduler::BlockingScope blocking;
-				unique_lock<mutex> guard(result.lock);
+				absl::MutexLock guard(result.lock);
 				auto ready = [&]() {
 					return result.ready;
 				};

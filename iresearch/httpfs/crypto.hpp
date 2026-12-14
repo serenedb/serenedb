@@ -14,7 +14,7 @@ namespace duckdb {
 class AESStateSSL : public EncryptionState {
 
 public:
-	explicit AESStateSSL(unique_ptr<EncryptionStateMetadata> metadata);
+	explicit AESStateSSL(std::unique_ptr<EncryptionStateMetadata> metadata);
 	~AESStateSSL() override;
 
 public:
@@ -46,9 +46,9 @@ public:
 	~AESStateSSLFactory() override;
 
 public:
-	duckdb::shared_ptr<duckdb::EncryptionState>
-	CreateEncryptionState(duckdb::unique_ptr<duckdb::EncryptionStateMetadata> metadata) const override;
-	duckdb::unique_ptr<duckdb::CryptoHashState> CreateHashState(duckdb::CryptoHashFunction function) const override;
+	std::shared_ptr<duckdb::EncryptionState>
+	CreateEncryptionState(std::unique_ptr<duckdb::EncryptionStateMetadata> metadata) const override;
+	std::unique_ptr<duckdb::CryptoHashState> CreateHashState(duckdb::CryptoHashFunction function) const override;
 	void Hash(duckdb::CryptoHashFunction function, duckdb::const_data_ptr_t input, duckdb::idx_t input_len,
 	          duckdb::data_ptr_t output) const override;
 	void Hmac(duckdb::CryptoHashFunction function, duckdb::const_data_ptr_t key, duckdb::idx_t key_len,

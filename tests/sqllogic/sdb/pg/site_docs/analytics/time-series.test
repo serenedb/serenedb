@@ -1,0 +1,242 @@
+control substitution on
+
+# DOCS_TEST: example_001
+
+statement ok
+COPY (
+    SELECT *
+    FROM (VALUES
+        ('EUR', TIMESTAMP '2024-03-01 09:00:00', 1.08),
+        ('EUR', TIMESTAMP '2024-03-01 10:00:00', 1.09),
+        ('EUR', TIMESTAMP '2024-03-01 11:00:00', 1.10),
+        ('GBP', TIMESTAMP '2024-03-01 09:00:00', 1.26),
+        ('GBP', TIMESTAMP '2024-03-01 10:00:00', 1.27),
+        ('GBP', TIMESTAMP '2024-03-01 11:00:00', 1.25),
+        ('JPY', TIMESTAMP '2024-03-01 09:00:00', 0.0067),
+        ('JPY', TIMESTAMP '2024-03-01 10:00:00', 0.0068),
+        ('JPY', TIMESTAMP '2024-03-01 11:00:00', 0.0066)
+    ) AS t(currency, ts, rate)
+) TO '${__TEST_DIR__}/analytics_time_series_rates.csv' (FORMAT CSV, HEADER true, DELIMITER ',');
+
+statement ok
+COPY (
+    SELECT *
+    FROM (VALUES
+        ('EUR', TIMESTAMP '2024-03-01 08:45:00', 200.0),
+        ('EUR', TIMESTAMP '2024-03-01 09:30:00', 150.0),
+        ('EUR', TIMESTAMP '2024-03-01 10:15:00', 400.0),
+        ('GBP', TIMESTAMP '2024-03-01 08:50:00', 80.0),
+        ('GBP', TIMESTAMP '2024-03-01 09:40:00', 120.0),
+        ('GBP', TIMESTAMP '2024-03-01 10:20:00', 60.0),
+        ('CHF', TIMESTAMP '2024-03-01 08:55:00', 90.0),
+        ('CHF', TIMESTAMP '2024-03-01 09:35:00', 300.0),
+        ('CHF', TIMESTAMP '2024-03-01 10:25:00', 50.0)
+    ) AS t(currency, ts, amount)
+) TO '${__TEST_DIR__}/analytics_time_series_payments.csv' (FORMAT CSV, HEADER true, DELIMITER ',');
+
+# DOCS_TEST_RAW
+#| CREATE TABLE rates AS FROM 'rates.csv';
+#|
+#| CREATE TABLE payments AS FROM 'payments.csv';
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE rates AS FROM '${__TEST_DIR__}/analytics_time_series_rates.csv';
+
+statement ok
+CREATE TABLE payments AS FROM '${__TEST_DIR__}/analytics_time_series_payments.csv';
+
+# DOCS_TEST: example_002
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    p.currency,
+    p.ts,
+    round(p.amount * r.rate, 2) AS amount_usd
+FROM payments AS p
+ASOF JOIN rates AS r
+    ON p.currency = r.currency
+    AND p.ts >= r.ts
+ORDER BY p.currency, p.ts;
+----
+currency	ts	amount_usd
+EUR	2024-03-01 09:30:00	162
+EUR	2024-03-01 10:15:00	436
+GBP	2024-03-01 09:40:00	151.2
+GBP	2024-03-01 10:20:00	76.2
+
+# DOCS_TEST: example_003
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    p.currency,
+    p.ts,
+    round(p.amount * r.rate, 2) AS amount_usd
+FROM payments AS p
+ASOF LEFT JOIN rates AS r
+    ON p.currency = r.currency
+    AND p.ts >= r.ts
+ORDER BY p.currency, p.ts;
+----
+currency	ts	amount_usd
+CHF	2024-03-01 08:55:00	NULL
+CHF	2024-03-01 09:35:00	NULL
+CHF	2024-03-01 10:25:00	NULL
+EUR	2024-03-01 08:45:00	NULL
+EUR	2024-03-01 09:30:00	162
+EUR	2024-03-01 10:15:00	436
+GBP	2024-03-01 08:50:00	NULL
+GBP	2024-03-01 09:40:00	151.2
+GBP	2024-03-01 10:20:00	76.2
+
+# DOCS_TEST: example_004
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    currency,
+    p.ts,
+    round(p.amount * r.rate, 2) AS amount_usd
+FROM payments AS p
+ASOF JOIN rates AS r USING (currency, ts)
+ORDER BY currency, p.ts;
+----
+currency	ts	amount_usd
+EUR	2024-03-01 09:30:00	162
+EUR	2024-03-01 10:15:00	436
+GBP	2024-03-01 09:40:00	151.2
+GBP	2024-03-01 10:20:00	76.2
+
+# DOCS_TEST: example_005
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM payments AS p
+ASOF JOIN rates AS r USING (currency, ts)
+ORDER BY currency, ts;
+----
+currency	ts	amount	rate
+EUR	2024-03-01 09:30:00	150	1.08
+EUR	2024-03-01 10:15:00	400	1.09
+GBP	2024-03-01 09:40:00	120	1.26
+GBP	2024-03-01 10:20:00	60	1.27
+
+# DOCS_TEST: example_006
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    p.currency,
+    p.ts AS paid_at,
+    r.ts AS rate_from,
+    p.amount,
+    r.rate
+FROM payments AS p
+ASOF JOIN rates AS r USING (currency, ts)
+ORDER BY p.currency, p.ts;
+----
+currency	paid_at	rate_from	amount	rate
+EUR	2024-03-01 09:30:00	2024-03-01 09:00:00	150	1.08
+EUR	2024-03-01 10:15:00	2024-03-01 10:00:00	400	1.09
+GBP	2024-03-01 09:40:00	2024-03-01 09:00:00	120	1.26
+GBP	2024-03-01 10:20:00	2024-03-01 10:00:00	60	1.27
+
+# DOCS_TEST: timestamps_001
+
+# DOCS_TEST_BODY
+
+statement ok
+SET timezone = 'America/Los_Angeles';
+
+statement ok
+CREATE OR REPLACE TABLE times AS
+    FROM range('2025-08-30'::TIMESTAMPTZ, '2025-08-31'::TIMESTAMPTZ, INTERVAL 1 HOUR) tbl(t);
+
+query
+SELECT count(*) AS matching_rows
+FROM times
+WHERE t <= '2025-08-30';
+----
+matching_rows
+1
+
+# DOCS_TEST: timestamps_002
+
+# DOCS_TEST_BODY
+
+statement ok
+SET timezone = 'HST';
+
+query
+SELECT count(*) AS matching_rows
+FROM times
+WHERE t <= '2025-08-30';
+----
+matching_rows
+4
+
+# DOCS_TEST: timestamps_003
+
+# DOCS_TEST_BODY
+
+statement ok
+SET timezone = 'America/New_York';
+
+query
+SELECT count(*) AS matching_rows
+FROM times
+WHERE t <= '2025-08-30';
+----
+matching_rows
+0
+
+# DOCS_TEST: timestamps_004
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE OR REPLACE TABLE hourly AS
+    SELECT
+        ts,
+        year::SMALLINT AS year,
+        month::TINYINT AS month,
+        day::TINYINT AS day,
+        hour::TINYINT AS hour,
+    FROM (
+        SELECT ts, unnest(date_part(['year', 'month', 'day', 'hour'], ts))
+        FROM generate_series(
+            '2020-01-01'::DATE::TIMESTAMP,
+            '2100-01-01'::DATE::TIMESTAMP,
+            INTERVAL 1 HOUR) tbl(ts)
+    ) parts;
+
+query
+SELECT count(*) AS rows
+FROM hourly;
+----
+rows
+701281
+
+
+# DOCS_TEST: timestamps_005
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    TIMESTAMP '2025-08-31 00:00:00'
+        BETWEEN TIMESTAMP '2025-08-30' AND TIMESTAMP '2025-08-31' AS between_closed,
+    TIMESTAMP '2025-08-31 00:00:00' >= TIMESTAMP '2025-08-30'
+        AND TIMESTAMP '2025-08-31 00:00:00' < TIMESTAMP '2025-08-31' AS half_open;
+----
+between_closed	half_open
+t	f

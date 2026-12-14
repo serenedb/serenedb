@@ -181,7 +181,7 @@ void ForEachRowKey(duckdb::ClientContext& context, duckdb::idx_t table_id,
      .columns = spec.key.columns,
      .expressions = spec.key.expressions}};
   std::vector<connector::ColumnId> column_ids;
-  duckdb::vector<duckdb::LogicalType> types;
+  std::vector<duckdb::LogicalType> types;
   for (size_t i = 0; i != spec.key.columns.size(); ++i) {
     if (i >= spec.key.expressions.size() || spec.key.expressions[i].empty()) {
       column_ids.push_back(spec.key.columns[i]);

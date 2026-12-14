@@ -40,7 +40,7 @@ bool ListDistinctStrings::TryExecute(DataChunk &args, Vector &result) {
 	StringVector::AddHeapReference(ListVector::GetChildMutable(result), ListVector::GetChild(input));
 	auto lists = input.Values<VectorListType<string_t>>();
 	auto writer = FlatVector::Writer<VectorListType<string_t>>(result, args.size());
-	vector<string_t> seen;
+	std::vector<string_t> seen;
 	string_set_t seen_set;
 	for (idx_t row = 0; row < args.size(); row++) {
 		auto entry = lists[row];

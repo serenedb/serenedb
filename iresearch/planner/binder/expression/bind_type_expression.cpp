@@ -8,6 +8,9 @@
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/planner/expression_binder/constant_binder.hpp"
 #include "iresearch/catalog/catalog_entry/type_catalog_entry.hpp"
+#include "iresearch/common/sql_identifier.hpp"
+
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
@@ -19,7 +22,7 @@ static bool IsValidTypeLookup(optional_ptr<CatalogEntry> entry) {
 }
 
 BindResult ExpressionBinder::BindExpression(TypeExpression &type_expr, idx_t depth) {
-	auto result_expr = make_uniq<BoundConstantExpression>(Value::TYPE(BindTypeExpression(type_expr)));
+	auto result_expr = std::make_unique<BoundConstantExpression>(Value::TYPE(BindTypeExpression(type_expr)));
 	result_expr->SetQueryLocation(type_expr.GetQueryLocation());
 	return BindResult(std::move(result_expr));
 }
@@ -86,7 +89,7 @@ LogicalType ExpressionBinder::BindTypeExpression(TypeExpression &type_expr) {
 	auto &unbound_parameters = type_expr.GetChildren();
 
 	// Bind value parameters
-	vector<TypeArgument> bound_parameters;
+	std::vector<TypeArgument> bound_parameters;
 
 	for (auto &param : unbound_parameters) {
 		if (param->GetExpressionClass() == ExpressionClass::TYPE) {
@@ -95,7 +98,8 @@ LogicalType ExpressionBinder::BindTypeExpression(TypeExpression &type_expr) {
 			continue;
 		}
 		// Otherwise, try to fold it to a constant value
-		ConstantBinder binder(this->binder, context, StringUtil::Format("Type parameter for type %s", type_name));
+		ConstantBinder binder(this->binder, context,
+		                      absl::StrCat("Type parameter for type ", SQLQuotedIdentifier::ToString(type_name)));
 
 		auto expr = param->Copy();
 		auto bound_expr = binder.Bind(expr);

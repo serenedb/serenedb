@@ -14,8 +14,8 @@ struct PathJoinBindData : public FunctionData {
 	idx_t path_count;
 
 public:
-	unique_ptr<FunctionData> Copy() const override {
-		return make_uniq<PathJoinBindData>(path_count);
+	std::unique_ptr<FunctionData> Copy() const override {
+		return std::make_unique<PathJoinBindData>(path_count);
 	}
 
 	bool Equals(const FunctionData &other) const override {
@@ -25,8 +25,8 @@ public:
 };
 
 // Process one output row; returns false if any input is NULL.
-static bool ProcessRow(idx_t row_idx, const vector<VectorIterator<string_t>> &inputs, idx_t col_count,
-                       string &out_result) {
+static bool ProcessRow(idx_t row_idx, const std::vector<VectorIterator<string_t>> &inputs, idx_t col_count,
+                       std::string &out_result) {
 	Path out_path;
 	for (idx_t col_idx = 0; col_idx < col_count; col_idx++) {
 		auto &vdata = inputs[col_idx];
@@ -48,14 +48,14 @@ static bool ProcessRow(idx_t row_idx, const vector<VectorIterator<string_t>> &in
 void PathJoinFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 	auto count = args.size();
 	auto col_count = args.ColumnCount();
-	vector<VectorIterator<string_t>> inputs;
+	std::vector<VectorIterator<string_t>> inputs;
 	for (idx_t col_idx = 0; col_idx < args.ColumnCount(); col_idx++) {
 		inputs.emplace_back(args.data[col_idx].Values<string_t>());
 	}
 
 	auto result_data = FlatVector::Writer<string_t>(result, count);
 	for (idx_t row_idx = 0; row_idx < count; row_idx++) {
-		string joined;
+		std::string joined;
 		if (!ProcessRow(row_idx, inputs, col_count, joined)) {
 			result_data.WriteNull();
 			continue;

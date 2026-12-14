@@ -10,6 +10,8 @@
 #include "parquet_types.h"
 #include "iresearch/parquet/resizable_buffer.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 /// Decoder for the Byte Stream Split encoding
@@ -23,10 +25,8 @@ public:
 	template <typename T>
 	void GetBatch(data_ptr_t values_target_ptr, uint32_t batch_size) {
 		if (buffer_.len % sizeof(T) != 0) {
-			duckdb::stringstream error;
-			error << "Data buffer size for the BYTE_STREAM_SPLIT encoding (" << buffer_.len
-			      << ") should be a multiple of the type size (" << sizeof(T) << ")";
-			throw std::runtime_error(error.str());
+			throw std::runtime_error(absl::StrCat("Data buffer size for the BYTE_STREAM_SPLIT encoding (", buffer_.len,
+			                                      ") should be a multiple of the type size (", sizeof(T), ")"));
 		}
 		uint32_t num_buffer_values = buffer_.len / sizeof(T);
 
@@ -44,10 +44,8 @@ public:
 	template <typename T>
 	void Skip(uint32_t batch_size) {
 		if (buffer_.len % sizeof(T) != 0) {
-			duckdb::stringstream error;
-			error << "Data buffer size for the BYTE_STREAM_SPLIT encoding (" << buffer_.len
-			      << ") should be a multiple of the type size (" << sizeof(T) << ")";
-			throw std::runtime_error(error.str());
+			throw std::runtime_error(absl::StrCat("Data buffer size for the BYTE_STREAM_SPLIT encoding (", buffer_.len,
+			                                      ") should be a multiple of the type size (", sizeof(T), ")"));
 		}
 		buffer_.available((value_offset_ + batch_size) * sizeof(T));
 		value_offset_ += batch_size;

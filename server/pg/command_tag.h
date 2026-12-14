@@ -22,7 +22,7 @@
 
 #include <cstdint>
 #include <iresearch/common/enums/statement_type.hpp>
-#include <iresearch/common/unique_ptr.hpp>
+#include <memory>
 #include <span>
 #include <string_view>
 
@@ -61,7 +61,7 @@ CommandTag BuildCommandTag(const duckdb::SQLStatement& statement,
 
 CommandTag ExpandedCommandTag(
   const CommandTag& written,
-  std::span<const duckdb::unique_ptr<duckdb::SQLStatement>> expansion,
+  std::span<const std::unique_ptr<duckdb::SQLStatement>> expansion,
   duckdb::ClientContext& context);
 
 const duckdb::SQLStatement* UnboundStatement(

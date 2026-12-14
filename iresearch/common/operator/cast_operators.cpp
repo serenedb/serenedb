@@ -3098,7 +3098,10 @@ bool TryCast::Operation(interval_t input, dtime_t &result, bool strict) {
 template <>
 bool TryCast::Operation(timestamp_ms_t input, dtime_ns_t &result, bool strict) {
 	dtime_t micros;
-	return TryCast::Operation(input, micros, strict) && TryCast::Operation(micros, result, strict);
+	if (!TryCast::Operation(input, micros, strict)) {
+		return false;
+	}
+	return TryCast::Operation(micros, result, strict);
 }
 
 template <>
@@ -3121,7 +3124,10 @@ bool TryCast::Operation(timestamp_ns_t input, timestamp_sec_t &result, bool stri
 template <>
 bool TryCast::Operation(timestamp_sec_t input, dtime_ns_t &result, bool strict) {
 	dtime_t micros;
-	return TryCast::Operation(input, micros, strict) && TryCast::Operation(micros, result, strict);
+	if (!TryCast::Operation(input, micros, strict)) {
+		return false;
+	}
+	return TryCast::Operation(micros, result, strict);
 }
 
 template <>

@@ -6,8 +6,6 @@
 #include "iresearch/common/exception/binder_exception.hpp"
 #include "iresearch/common/vector/string_vector.hpp"
 
-#include <simdutf.h>
-
 namespace duckdb {
 
 Utf8Validation ParseUtf8Validation(const string &value) {
@@ -22,10 +20,6 @@ Utf8Validation ParseUtf8Validation(const string &value) {
 	}
 	throw BinderException("utf8_validation option \"%s\" not recognized, must be one of 'strict', 'replace', 'ignore'",
 	                      value);
-}
-
-bool Utf8TextValid(const char *data, idx_t size) {
-	return simdutf::validate_utf8_text(data, size);
 }
 
 const ByteSet &NonAsciiBytes() {

@@ -28,6 +28,7 @@
 #include <absl/strings/escaping.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
+#include <simdutf.h>
 
 #include <cstdint>
 #include <cstring>
@@ -187,7 +188,7 @@ struct ValidTextBin {
   template<typename Sink>
   IRS_FORCE_INLINE static bool Decode(DeserializeContext& context,
                                       std::string_view data, Sink& sink) {
-    if (!duckdb::CopyValidText(data)) {
+    if (!simdutf::validate_utf8_text(data.data(), data.size())) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
                       ERR_MSG(duckdb::CopyInvalidUtf8(data)));
     }

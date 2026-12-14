@@ -1235,11 +1235,14 @@ Store::Replacement Store::PrepareReplace(
   absl::MutexLock lock{&_state_mutex};
   const auto& state = *Head().state;
   Replacement replacement{.added = std::move(added), .maps = std::move(maps)};
-  absl::c_stable_sort(replacement.maps,
-                      [](const irs::DocMap& lhs, const irs::DocMap& rhs) {
-                        return std::tie(lhs.source, lhs.rank_begin) <
-                               std::tie(rhs.source, rhs.rank_begin);
-                      });
+  SDB_ASSERT(absl::c_none_of(replacement.maps, [](const irs::DocMap& map) {
+    return map.rank_begin == map.rank_end;
+  }));
+  absl::c_sort(replacement.maps,
+               [](const irs::DocMap& lhs, const irs::DocMap& rhs) {
+                 return std::tie(lhs.source, lhs.rank_begin) <
+                        std::tie(rhs.source, rhs.rank_begin);
+               });
   auto& delta = replacement.delta;
   delta.drop_memory = memory_below;
   EntryIds ids{replaced.begin(), replaced.end()};

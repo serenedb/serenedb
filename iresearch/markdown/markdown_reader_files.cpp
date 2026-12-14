@@ -223,7 +223,7 @@ MarkdownReader::MarkdownText MarkdownReader::ReadMarkdownFile(ClientContext &con
                                                               const MarkdownReadOptions &options) {
 	auto &fs = FileSystem::GetFileSystem(context);
 
-	auto file_handle = fs.OpenFile(file_path, FileFlags::FILE_FLAGS_READ | FileCompressionType::AUTO_DETECT);
+	auto file_handle = fs.OpenFile(file_path, FileFlags::FILE_FLAGS_READ | options.compression);
 	auto file = ReadWholeFile(context, *file_handle, file_path);
 	const idx_t size = file->End().GetIndex();
 	file->Want(0, size);

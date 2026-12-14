@@ -101,4 +101,18 @@ for ext, payload in (("geojson", collection), ("geojsonl", feature)):
         t.expect(f"SELECT type FROM read_json('{path}', geojson=false)", ["type"],
                  [["FeatureCollection" if ext == "geojson" else "Feature"]])
 
+for codec, suffix in (("gzip", "gz"), ("zstd", "zst")):
+    packed = f"{root}.md.{suffix}"
+    forced = f"{root}.{codec}.md"
+    for path in (packed, forced):
+        t.statement(f"COPY (SELECT '# Heading'::BLOB) TO '{path}' (FORMAT blob, COMPRESSION {codec})")
+    for reader, column, expected in (("read_markdown", "content::VARCHAR", "# Heading"),
+                                     ("read_markdown_sections", "section_id", "heading"),
+                                     ("read_markdown_blocks", "element_type", "heading")):
+        for path, mode in ((packed, "auto"), (forced, codec)):
+            t.expect(f"SELECT {column} AS v FROM {reader}('{path}', file_compression='{mode}')",
+                     ["v"], [[expected]])
+        t.error(f"SELECT * FROM {reader}('{packed}', file_compression='none')", "Invalid unicode")
+        t.error(f"SELECT * FROM {reader}('{packed}', file_compression='bad_codec')", "file_compression")
+
 t.write()

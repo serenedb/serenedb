@@ -26,6 +26,23 @@ struct VectorStringCastOperator {
 	}
 };
 
+template <class RESULT_TYPE, class INPUT_TYPE>
+[[gnu::noinline]] RESULT_TYPE VectorTryCastFailure(INPUT_TYPE input, ValidityMask &mask, idx_t idx,
+                                                   VectorTryCastData &data) {
+	return HandleVectorCastError::Operation<RESULT_TYPE>(
+	    HandleVectorCastError::NeedsMessage(data) ? CastExceptionText<INPUT_TYPE, RESULT_TYPE>(input) : string(), mask,
+	    idx, data);
+}
+
+template <class RESULT_TYPE, class INPUT_TYPE>
+[[gnu::noinline]] RESULT_TYPE VectorTryCastStringFailure(INPUT_TYPE input, ValidityMask &mask, idx_t idx,
+                                                         VectorTryCastData &data) {
+	return HandleVectorCastError::Operation<RESULT_TYPE>(
+	    HandleVectorCastError::NeedsMessage(data) ? CastExceptionText<INPUT_TYPE>(input, data.result.GetType())
+	                                              : string(),
+	    mask, idx, data);
+}
+
 template <class OP>
 struct VectorTryCastOperator {
 	template <class INPUT_TYPE, class RESULT_TYPE>
@@ -34,9 +51,7 @@ struct VectorTryCastOperator {
 		if (DUCKDB_LIKELY(OP::template Operation<INPUT_TYPE, RESULT_TYPE>(input, output))) {
 			return output;
 		}
-		return HandleVectorCastError::Operation<RESULT_TYPE>(
-		    HandleVectorCastError::NeedsMessage(data) ? CastExceptionText<INPUT_TYPE, RESULT_TYPE>(input) : string(),
-		    mask, idx, data);
+		return VectorTryCastFailure<RESULT_TYPE>(input, mask, idx, data);
 	}
 };
 
@@ -48,9 +63,7 @@ struct VectorTryCastStrictOperator {
 		if (DUCKDB_LIKELY(OP::template Operation<INPUT_TYPE, RESULT_TYPE>(input, output, data.parameters.strict))) {
 			return output;
 		}
-		return HandleVectorCastError::Operation<RESULT_TYPE>(
-		    HandleVectorCastError::NeedsMessage(data) ? CastExceptionText<INPUT_TYPE, RESULT_TYPE>(input) : string(),
-		    mask, idx, data);
+		return VectorTryCastFailure<RESULT_TYPE>(input, mask, idx, data);
 	}
 };
 
@@ -62,9 +75,7 @@ struct VectorTryCastErrorOperator {
 		if (DUCKDB_LIKELY(OP::template Operation<INPUT_TYPE, RESULT_TYPE>(input, output, data.parameters))) {
 			return output;
 		}
-		return HandleVectorCastError::Operation<RESULT_TYPE>(
-		    HandleVectorCastError::NeedsMessage(data) ? CastExceptionText<INPUT_TYPE, RESULT_TYPE>(input) : string(),
-		    mask, idx, data);
+		return VectorTryCastFailure<RESULT_TYPE>(input, mask, idx, data);
 	}
 };
 
@@ -77,10 +88,7 @@ struct VectorTryCastStringOperator {
 		        OP::template Operation<INPUT_TYPE, RESULT_TYPE>(input, output, data.result, data.parameters))) {
 			return output;
 		}
-		return HandleVectorCastError::Operation<RESULT_TYPE>(
-		    HandleVectorCastError::NeedsMessage(data) ? CastExceptionText<INPUT_TYPE>(input, data.result.GetType())
-		                                              : string(),
-		    mask, idx, data);
+		return VectorTryCastStringFailure<RESULT_TYPE>(input, mask, idx, data);
 	}
 };
 

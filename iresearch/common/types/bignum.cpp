@@ -395,6 +395,13 @@ string Bignum::VarcharToBignum(const string_t &value) {
 	return result;
 }
 
+void Bignum::ThrowIntRange(bool negative) {
+	if (negative) {
+		throw OutOfRangeException("Negative bignum too small for type");
+	}
+	throw OutOfRangeException("Positive bignum too large for type");
+}
+
 bool Bignum::BignumToDouble(const bignum_t &blob, double &result, bool &strict) {
 	result = 0;
 

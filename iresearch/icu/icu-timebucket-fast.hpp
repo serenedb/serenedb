@@ -119,7 +119,7 @@ struct ICUTimeBucketFast {
 				return ts;
 			}
 			int64_t bucket = 0;
-			if (!fun(ts.value, bucket)) {
+			if (!fun(ts.value, bucket)) [[unlikely]] {
 				covered = false;
 				return ts;
 			}

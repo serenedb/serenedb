@@ -160,23 +160,24 @@ void RebindColumns(unique_ptr<Expression> &expr, const column_binding_map_t<Colu
 	                                                });
 }
 
-void CollectKeys(BoundResultModifier &modifier, vector<reference<unique_ptr<Expression>>> &keys) {
+template <class F>
+void ForEachKey(BoundResultModifier &modifier, F &&visit) {
 	switch (modifier.type) {
 	case ResultModifierType::ORDER_MODIFIER:
 		for (auto &order : modifier.Cast<BoundOrderModifier>().orders) {
-			keys.push_back(order.expression);
+			visit(order.expression);
 		}
 		break;
 	case ResultModifierType::DISTINCT_MODIFIER:
 		for (auto &target : modifier.Cast<BoundDistinctModifier>().target_distincts) {
-			keys.push_back(target);
+			visit(target);
 		}
 		break;
 	case ResultModifierType::LIMIT_MODIFIER: {
 		auto &limit = modifier.Cast<BoundLimitModifier>();
 		for (auto bound : {&limit.limit_val, &limit.offset_val}) {
 			if (bound->GetExpression()) {
-				keys.push_back(bound->GetExpression());
+				visit(bound->GetExpression());
 			}
 		}
 		break;
@@ -290,26 +291,32 @@ bool Binder::PlanSortInput(BoundSelectNode &statement, LogicalProjection &projec
 		return false;
 	}
 	const bool skipping = SkipsRows(*modifiers.back());
-	vector<reference<unique_ptr<Expression>>> keys;
-	for (idx_t i = 0; i + skipping < modifiers.size(); i++) {
-		CollectKeys(*modifiers[i], keys);
-	}
+	const auto for_each_key = [&](auto &&visit) {
+		for (idx_t i = 0; i + skipping < modifiers.size(); i++) {
+			ForEachKey(*modifiers[i], visit);
+		}
+	};
 	vector<bool> postpone(select_list.size());
 	for (idx_t i = 0; i < select_list.size(); i++) {
 		postpone[i] = select_list[i]->IsVolatile();
 	}
-	for (auto &key : keys) {
-		for (auto &reference : CollectReferences(*key.get())) {
-			D_ASSERT(reference.binding.table_index == statement.projection_index);
-			postpone[reference.binding.column_index.GetIndex()] = false;
-		}
-	}
+	for_each_key([&](const unique_ptr<Expression> &key) {
+		ExpressionIterator::VisitExpressionClass(*key, ExpressionClass::BOUND_COLUMN_REF, [&](const Expression &child) {
+			auto &column_ref = child.Cast<BoundColumnRefExpression>();
+			if (column_ref.Depth() == 0) {
+				D_ASSERT(column_ref.Binding().table_index == statement.projection_index);
+				postpone[column_ref.Binding().column_index.GetIndex()] = false;
+			}
+		});
+	});
 	if (!absl::c_linear_search(postpone, true)) {
 		return false;
 	}
 	const auto index = GenerateTableIndex();
 	vector<unique_ptr<Expression>> expressions;
+	expressions.reserve(select_list.size());
 	column_binding_map_t<ColumnBinding> lowered;
+	lowered.reserve(select_list.size());
 	for (idx_t i = 0; i < select_list.size(); i++) {
 		if (postpone[i]) {
 			continue;
@@ -329,17 +336,22 @@ bool Binder::PlanSortInput(BoundSelectNode &statement, LogicalProjection &projec
 		if (!postpone[i]) {
 			continue;
 		}
-		for (auto &reference : CollectReferences(*select_list[i])) {
-			const ColumnBinding binding(index, ProjectionIndex(expressions.size()));
-			if (lowered.try_emplace(reference.binding, binding).second) {
-				expressions.push_back(make_uniq<BoundColumnRefExpression>(reference.type, reference.binding));
-			}
-		}
-		RebindColumns(select_list[i], lowered);
+		ExpressionIterator::VisitExpressionClassMutable(
+		    select_list[i], ExpressionClass::BOUND_COLUMN_REF, [&](unique_ptr<Expression> &child) {
+			    auto &column_ref = child->Cast<BoundColumnRefExpression>();
+			    if (column_ref.Depth() != 0) {
+				    return;
+			    }
+			    const auto passed =
+			        lowered.try_emplace(column_ref.Binding(), index, ProjectionIndex(expressions.size()));
+			    if (passed.second) {
+				    expressions.push_back(
+				        make_uniq<BoundColumnRefExpression>(column_ref.GetReturnType(), column_ref.Binding()));
+			    }
+			    column_ref.BindingMutable() = passed.first->second;
+		    });
 	}
-	for (auto &key : keys) {
-		RebindColumns(key.get(), lowered);
-	}
+	for_each_key([&](unique_ptr<Expression> &key) { RebindColumns(key, lowered); });
 	if (skipping) {
 		offset = SplitOffset(modifiers);
 	}

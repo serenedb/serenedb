@@ -265,8 +265,8 @@ std::unique_ptr<duckdb::FunctionData> JsonExtractBind(
   for (duckdb::idx_t i = 1; i < arguments.size(); ++i) {
     auto value = input.TryGetConstant(i);
     if (!value) {
-      return std::make_unique<PgPathData>(
-        Args, std::vector<duckdb::Value>{}, false);
+      return std::make_unique<PgPathData>(Args, std::vector<duckdb::Value>{},
+                                          false);
     }
     constants.push_back(value->DefaultCastAs(PathType(Args)));
   }
@@ -1830,7 +1830,7 @@ void RegisterPgJsonFunctions(duckdb::DatabaseInstance& db) {
     for (const auto& arguments :
          {std::vector<duckdb::LogicalType>{duckdb::LogicalType::ANY, JSON},
           std::vector<duckdb::LogicalType>{duckdb::LogicalType::ANY, JSON,
-                                              duckdb::LogicalType::BOOLEAN}}) {
+                                           duckdb::LogicalType::BOOLEAN}}) {
       set.AddFunction(MakeJsonPopulateRecordsetFunction(arguments));
     }
     loader.RegisterFunction(std::move(set));
@@ -1840,7 +1840,7 @@ void RegisterPgJsonFunctions(duckdb::DatabaseInstance& db) {
     for (const auto& arguments :
          {std::vector<duckdb::LogicalType>{duckdb::LogicalType::ANY, JSON},
           std::vector<duckdb::LogicalType>{duckdb::LogicalType::ANY, JSON,
-                                              duckdb::LogicalType::BOOLEAN}}) {
+                                           duckdb::LogicalType::BOOLEAN}}) {
       duckdb::ScalarFunction function{
         "json_populate_record",     arguments,
         duckdb::LogicalType::ANY,   JsonPopulateRecordFunction,

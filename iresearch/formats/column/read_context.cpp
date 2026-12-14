@@ -176,8 +176,8 @@ std::unique_ptr<duckdb::Block> ReadContext::CreateBlock(
   const auto [offset, size] = *range;
   if (Maps(offset, size)) {
     return std::make_unique<duckdb::Block>(*_allocator, block_id, *_mapping,
-                                            offset, size,
-                                            /*block_header_size=*/0);
+                                           offset, size,
+                                           /*block_header_size=*/0);
   }
   duckdb::FilePin pinned;
   if (Wraps(offset, size)) {
@@ -190,7 +190,7 @@ std::unique_ptr<duckdb::Block> ReadContext::CreateBlock(
   }
   ColMapping bytes{pinned.Ptr(), SectorAligned(size)};
   return std::make_unique<PinnedColBlock>(*_allocator, block_id, bytes, size,
-                                           std::move(pinned));
+                                          std::move(pinned));
 }
 
 void ReadContext::Read(duckdb::QueryContext /*context*/, duckdb::Block& block) {

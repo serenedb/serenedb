@@ -203,7 +203,7 @@ std::unique_ptr<duckdb::FileHandle> SimulatedObjectStore::OpenFileExtended(
                                   path);
       }
       auto handle = std::make_unique<ObjectHandle>(*this, path, flags, nullptr,
-                                                    known_size, false);
+                                                   known_size, false);
       handle->version = version;
       return handle;
     }
@@ -217,8 +217,8 @@ std::unique_ptr<duckdb::FileHandle> SimulatedObjectStore::OpenFileExtended(
     _bytes_read.fetch_add(object->bytes.size(), std::memory_order_relaxed);
     const auto size = object->bytes.size();
     const auto version = object->version;
-    auto handle = std::make_unique<ObjectHandle>(
-      *this, path, flags, std::move(object), size, true);
+    auto handle = std::make_unique<ObjectHandle>(*this, path, flags,
+                                                 std::move(object), size, true);
     handle->version = version;
     return handle;
   }
@@ -236,7 +236,7 @@ std::unique_ptr<duckdb::FileHandle> SimulatedObjectStore::OpenFileExtended(
   const auto size = object->bytes.size();
   const auto version = object->version;
   auto handle = std::make_unique<ObjectHandle>(*this, path, flags,
-                                                std::move(object), size, false);
+                                               std::move(object), size, false);
   handle->version = version;
   return handle;
 }
@@ -410,8 +410,7 @@ bool SimulatedObjectStore::ListFilesExtended(
   }
   for (const auto& [name, object] : listed) {
     duckdb::OpenFileInfo file{name};
-    file.extended_info =
-      std::make_shared<duckdb::ExtendedOpenFileInfo>();
+    file.extended_info = std::make_shared<duckdb::ExtendedOpenFileInfo>();
     auto& info = file.extended_info->options;
     info.emplace("file_size", duckdb::Value::UBIGINT(object->bytes.size()));
     info.emplace("etag", duckdb::Value{absl::StrCat(object->version)});
@@ -420,8 +419,7 @@ bool SimulatedObjectStore::ListFilesExtended(
   }
   for (const auto& name : directories) {
     duckdb::OpenFileInfo file{name};
-    file.extended_info =
-      std::make_shared<duckdb::ExtendedOpenFileInfo>();
+    file.extended_info = std::make_shared<duckdb::ExtendedOpenFileInfo>();
     file.extended_info->options.emplace("type", duckdb::Value{"directory"});
     callback(file);
   }

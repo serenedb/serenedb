@@ -42,9 +42,9 @@ class SereneDBSearchUpdate final : public duckdb::PhysicalOperator {
     std::vector<duckdb::PhysicalIndex> columns,
     std::vector<std::unique_ptr<duckdb::Expression>> expressions,
     std::vector<std::unique_ptr<duckdb::BoundConstraint>> constraints,
-    std::vector<duckdb::LogicalType> types,
-    duckdb::idx_t estimated_cardinality, bool return_chunk,
-    bool capture_old_rows, std::vector<duckdb::idx_t> old_row_columns,
+    std::vector<duckdb::LogicalType> types, duckdb::idx_t estimated_cardinality,
+    bool return_chunk, bool capture_old_rows,
+    std::vector<duckdb::idx_t> old_row_columns,
     duckdb::RowIdHandling row_id_handling, bool patch,
     duckdb::idx_t update_column_count);
 

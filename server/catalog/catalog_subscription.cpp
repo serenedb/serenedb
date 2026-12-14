@@ -42,13 +42,13 @@
 #include "catalog/cluster.h"
 #include "catalog/entry/subscription.h"
 #include "catalog/transaction.h"
+#include "iresearch/utils/down_cast.hpp"
 #include "pg/connection_context.h"
 #include "pg/sql_utils.h"
 #include "pg/types/pg_lsn.h"
 #include "replication/conninfo.h"
 #include "replication/publisher_session.h"
 #include "replication/subscription_engine.h"
-#include "iresearch/utils/down_cast.hpp"
 
 namespace sdb::catalog {
 namespace {

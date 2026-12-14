@@ -24,7 +24,6 @@
 
 #include <cstdint>
 #include <iresearch/common/open_file_info.hpp>
-#include "iresearch/utils/containers/node_hash_map.hpp"
 #include <iresearch/search/filters/filter.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
@@ -37,6 +36,7 @@
 #include <vector>
 
 #include "connector/view_fast_path.h"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 
 namespace duckdb {
 
@@ -139,7 +139,8 @@ class IcebergObserve {
   struct DeleteMask {
     uint64_t file_id;
     std::shared_ptr<const roaring::api::roaring64_bitmap_t> rows;
-    std::shared_ptr<const irs::containers::NodeHashMap<int32_t, roaring::Roaring>>
+    std::shared_ptr<
+      const irs::containers::NodeHashMap<int32_t, roaring::Roaring>>
       dv;
   };
 
@@ -153,8 +154,7 @@ class IcebergObserve {
 
   duckdb::IcebergMultiFileList& List() const noexcept { return _list; }
 
-  const std::vector<duckdb::MultiFileColumnDefinition>& GlobalColumns()
-    const;
+  const std::vector<duckdb::MultiFileColumnDefinition>& GlobalColumns() const;
 
   std::vector<DeleteMask> del_masks;
 

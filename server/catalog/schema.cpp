@@ -383,7 +383,7 @@ std::unique_ptr<duckdb::CatalogEntry> Schema::AlterEntry(
                                                       type, nullptr);
   }
   auto result = std::make_unique<Schema>(catalog, schema_info, nullptr, _sets,
-                                          GetSchemaInfo());
+                                         GetSchemaInfo());
   result->_inherited = _inherited;
   return result;
 }

@@ -39,8 +39,7 @@ SubscriptionCatalogEntry::SubscriptionCatalogEntry(
   : ReplicationLsnEntry{duckdb::CatalogType::SUBSCRIPTION_ENTRY, catalog,
                         info.GetQualifiedName().Name(), info.oid,
                         std::move(lsn_state)},
-    _info{
-      irs::utils::downCast<duckdb::CreateSubscriptionInfo>(info.Copy())} {
+    _info{irs::utils::downCast<duckdb::CreateSubscriptionInfo>(info.Copy())} {
   RaiseRemoteLsn(info.remote_lsn);
   comment = info.comment;
   tags = info.tags;
@@ -55,7 +54,7 @@ std::unique_ptr<duckdb::CatalogEntry> SubscriptionCatalogEntry::AlterEntry(
   auto& definition = info.Cast<duckdb::ReplaceDefinitionInfo>()
                        .definition->Cast<duckdb::CreateSubscriptionInfo>();
   return std::make_unique<SubscriptionCatalogEntry>(catalog, definition,
-                                                     LsnState());
+                                                    LsnState());
 }
 
 void SubscriptionCatalogEntry::FoldSynced(
@@ -80,8 +79,7 @@ std::vector<duckdb::SubscriptionRelation> SubscriptionCatalogEntry::Relations(
   return relations;
 }
 
-std::unique_ptr<duckdb::CreateInfo> SubscriptionCatalogEntry::GetInfo()
-  const {
+std::unique_ptr<duckdb::CreateInfo> SubscriptionCatalogEntry::GetInfo() const {
   auto info = _info->Copy();
   auto& subscription = info->Cast<duckdb::CreateSubscriptionInfo>();
   subscription.SetName(name);

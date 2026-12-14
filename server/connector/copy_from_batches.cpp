@@ -319,7 +319,7 @@ class BinaryRanges {
   }
 
   std::shared_ptr<duckdb::RowBytes> Carry(duckdb::idx_t offset,
-                                             std::string_view partial) const {
+                                          std::string_view partial) const {
     auto carry = std::make_shared<duckdb::RowBytes>();
     carry->owned =
       _allocator.Allocate(partial.size() + duckdb::RowWindow::PADDING);

@@ -264,7 +264,7 @@ duckdb::BoundCastInfo BindStorageCast(duckdb::BindCastInput& input,
   auto convert = input.GetCastFunction(source, storage);
   return {StorageCast,
           std::make_unique<StorageCastData>(std::move(storage),
-                                             std::move(convert), check),
+                                            std::move(convert), check),
           InitStorageCast};
 }
 

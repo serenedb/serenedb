@@ -574,9 +574,8 @@ std::unique_ptr<duckdb::Expression> RewriteToPostings(
     offsets_args.emplace_back(children[i]->Copy());
   }
   if (max_offsets > 0) {
-    offsets_args.emplace_back(
-      std::make_unique<duckdb::BoundConstantExpression>(
-        duckdb::Value::INTEGER(static_cast<int32_t>(max_offsets))));
+    offsets_args.emplace_back(std::make_unique<duckdb::BoundConstantExpression>(
+      duckdb::Value::INTEGER(static_cast<int32_t>(max_offsets))));
   }
 
   duckdb::FunctionBinder offsets_binder(input.context);

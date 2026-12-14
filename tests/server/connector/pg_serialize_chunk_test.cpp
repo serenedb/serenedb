@@ -900,9 +900,9 @@ std::vector<Mode> Modes() {
 void FillRandom(duckdb::DataChunk& chunk,
                 std::span<const duckdb::LogicalType> types, uint64_t seed) {
   std::mt19937_64 rng{seed};
-  chunk.Initialize(
-    duckdb::Allocator::DefaultAllocator(),
-    std::vector<duckdb::LogicalType>{types.begin(), types.end()}, kRows);
+  chunk.Initialize(duckdb::Allocator::DefaultAllocator(),
+                   std::vector<duckdb::LogicalType>{types.begin(), types.end()},
+                   kRows);
   for (size_t column = 0; column < types.size(); ++column) {
     for (duckdb::idx_t row = 0; row < kRows; ++row) {
       chunk.data[column].SetValue(row, RandomValue(types[column], rng));

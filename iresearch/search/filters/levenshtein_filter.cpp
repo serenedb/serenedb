@@ -42,6 +42,7 @@
 #include "iresearch/search/filters/term_filter.hpp"
 #include "iresearch/search/queries/multiterm_query.hpp"
 #include "iresearch/utils/dispatch.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/levenshtein_default_pdp.hpp"
 #include "iresearch/utils/levenshtein_utils.hpp"
 #include "iresearch/utils/noncopyable.hpp"
@@ -49,7 +50,6 @@
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/std.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
-#include "iresearch/utils/down_cast.hpp"
 
 namespace irs {
 namespace {

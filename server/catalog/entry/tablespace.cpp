@@ -78,7 +78,7 @@ std::unique_ptr<duckdb::CatalogEntry> TablespaceCatalogEntry::Copy(
   auto& tablespace = info->Cast<duckdb::CreateTablespaceInfo>();
   tablespace.internal = internal;
   return std::make_unique<TablespaceCatalogEntry>(catalog, tablespace,
-                                                   _directory);
+                                                  _directory);
 }
 
 }  // namespace sdb::catalog

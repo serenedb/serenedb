@@ -449,9 +449,7 @@ class Rewriter {
     }
     duckdb::ParsedExpressionIterator::EnumerateQueryNodeChildren(
       node,
-      [&](std::unique_ptr<duckdb::ParsedExpression>& child) {
-        Visit(*child);
-      },
+      [&](std::unique_ptr<duckdb::ParsedExpression>& child) { Visit(*child); },
       [&](duckdb::TableRef& ref) { VisitRef(ref); });
   }
 

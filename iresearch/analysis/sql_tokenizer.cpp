@@ -420,8 +420,8 @@ BoundSql BindSql(BindContext& ctx, std::string_view owner,
   };
 }
 
-BoundSqlExpression::BoundSqlExpression(
-  std::string bytes, std::unique_ptr<duckdb::Expression> expr)
+BoundSqlExpression::BoundSqlExpression(std::string bytes,
+                                       std::unique_ptr<duckdb::Expression> expr)
   : _bytes{std::move(bytes)}, _expr{std::move(expr)} {}
 
 BoundSqlExpression::~BoundSqlExpression() = default;

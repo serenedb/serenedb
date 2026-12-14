@@ -341,9 +341,8 @@ duckdb::TableFunction BindSearchTableScan(
   std::unique_ptr<duckdb::FunctionData>& bind_data);
 
 std::unique_ptr<ScanBindData> RebindScan(duckdb::ClientContext& context,
-                                            const duckdb::Identifier& catalog,
-                                            duckdb::idx_t oid,
-                                            ScanEntryKind kind);
+                                         const duckdb::Identifier& catalog,
+                                         duckdb::idx_t oid, ScanEntryKind kind);
 
 bool LooksUpByPk(const ScanBindData& bind);
 

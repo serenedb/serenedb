@@ -928,10 +928,9 @@ void RegisterPgArrayFunctions(duckdb::DatabaseInstance& db) {
       duckdb::LogicalType::LIST(duckdb::LogicalType::INTEGER);
     duckdb::ScalarFunctionSet set{"array_fill"};
     for (const auto& arguments :
-         {std::vector<duckdb::LogicalType>{duckdb::LogicalType::ANY,
-                                              int_list},
-          std::vector<duckdb::LogicalType>{duckdb::LogicalType::ANY,
-                                              int_list, int_list}}) {
+         {std::vector<duckdb::LogicalType>{duckdb::LogicalType::ANY, int_list},
+          std::vector<duckdb::LogicalType>{duckdb::LogicalType::ANY, int_list,
+                                           int_list}}) {
       duckdb::ScalarFunction function{set.name, arguments, list_any,
                                       ArrayFillFunction, ArrayFillBind};
       function.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);

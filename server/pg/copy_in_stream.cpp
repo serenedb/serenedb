@@ -51,8 +51,8 @@ duckdb::idx_t CopyInStream::Read(char* data, duckdb::idx_t count,
 duckdb::idx_t CopyInStream::View(duckdb::idx_t offset, duckdb::idx_t want,
                                  std::vector<duckdb::RowView>& views) const {
   return Cover(offset, want,
-               [&](const std::shared_ptr<UnitBytes>& bytes,
-                   duckdb::idx_t from, const char* data, duckdb::idx_t size) {
+               [&](const std::shared_ptr<UnitBytes>& bytes, duckdb::idx_t from,
+                   const char* data, duckdb::idx_t size) {
                  views.push_back({bytes, data, from, size});
                });
 }

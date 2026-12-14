@@ -340,7 +340,9 @@ if(SDB_DEV)
     add_compile_definitions(SDB_DEV=1 DEBUG)
 
     if(NOT SDB_SANITIZE)
-        add_compile_definitions(_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_EXTENSIVE)
+        add_compile_definitions(
+            _LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_EXTENSIVE
+        )
     endif()
 
     # TODO(mbkkt) add_compile_definitions(_FORTIFY_SOURCE=3)

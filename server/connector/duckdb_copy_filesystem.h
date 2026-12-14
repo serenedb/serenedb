@@ -65,7 +65,7 @@ class SereneDBCopyFileSystem final : public duckdb::FileSystem {
     duckdb::optional_ptr<duckdb::FileOpener> opener,
     duckdb::optional_ptr<duckdb::ErrorData> error) final;
   std::vector<duckdb::OpenFileInfo> Glob(const std::string& path,
-                                            duckdb::FileOpener* opener) final;
+                                         duckdb::FileOpener* opener) final;
 
   int64_t GetFileSize(duckdb::FileHandle& handle) final;
   bool CanSeek() final { return false; }

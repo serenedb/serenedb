@@ -487,9 +487,8 @@ void ResetSubscriptionStats(duckdb::DataChunk& args, duckdb::ExpressionState&,
 }
 
 void Register(duckdb::ExtensionLoader& loader, const char* name,
-              std::vector<duckdb::LogicalType> args,
-              duckdb::LogicalType result, duckdb::scalar_function_t function,
-              bool special_nulls = false) {
+              std::vector<duckdb::LogicalType> args, duckdb::LogicalType result,
+              duckdb::scalar_function_t function, bool special_nulls = false) {
   duckdb::ScalarFunction scalar{name, std::move(args), std::move(result),
                                 function};
   if (special_nulls) {

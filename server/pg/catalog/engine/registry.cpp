@@ -120,8 +120,8 @@ void AddSystemView(duckdb::Parser& parser, const SystemView& view) {
   AddRule(view.rule, view.oid);
 }
 
-std::unique_ptr<duckdb::CreateMacroInfo> ParseMacro(
-  duckdb::Parser& parser, const SystemMacro& macro) {
+std::unique_ptr<duckdb::CreateMacroInfo> ParseMacro(duckdb::Parser& parser,
+                                                    const SystemMacro& macro) {
   auto sql =
     absl::StrCat("CREATE FUNCTION ", macro.name, macro.macro_definition);
   parser.statements.clear();
@@ -133,8 +133,7 @@ std::unique_ptr<duckdb::CreateMacroInfo> ParseMacro(
   SDB_ASSERT(create.info->type == duckdb::CatalogType::MACRO_ENTRY ||
              create.info->type == duckdb::CatalogType::TABLE_MACRO_ENTRY);
   auto info =
-    irs::utils::downCast<duckdb::CreateMacroInfo>(
-      std::move(create.info));
+    irs::utils::downCast<duckdb::CreateMacroInfo>(std::move(create.info));
   info->SetSchema(duckdb::Identifier{macro.schema});
   info->temporary = true;
   info->internal = true;
@@ -162,8 +161,8 @@ constexpr ScalarStub kScalarStubs[] = {
 };
 
 constexpr SystemMacro kTableStubs[] = {
-#include "pg/catalog/generated/function_stubs.gen.inc"
 #include "iresearch/utils/down_cast.hpp"
+#include "pg/catalog/generated/function_stubs.gen.inc"
 };
 
 static_assert(absl::c_is_sorted(kScalarStubs,

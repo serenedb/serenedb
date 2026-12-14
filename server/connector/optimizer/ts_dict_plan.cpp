@@ -274,12 +274,12 @@ std::unique_ptr<duckdb::Expression> MakeTsDictAggregate(
   const auto name = TsDictColName(scan.Bind(), display_id, kind);
   const auto binding =
     index.Expose(table_index, scan, get_column, name, col_type);
-  auto result = agg_name == "list"
-                  ? BuildTsDictListAggregate(context, name, col_type, binding)
-                  : BuildTsDictAggregate(
-                      context, agg_name,
-                      std::make_unique<duckdb::BoundColumnRefExpression>(
-                        duckdb::Identifier{name}, col_type, binding));
+  auto result =
+    agg_name == "list"
+      ? BuildTsDictListAggregate(context, name, col_type, binding)
+      : BuildTsDictAggregate(context, agg_name,
+                             std::make_unique<duckdb::BoundColumnRefExpression>(
+                               duckdb::Identifier{name}, col_type, binding));
   result->SetAlias(alias);
   return result;
 }
@@ -492,7 +492,7 @@ std::unique_ptr<duckdb::LogicalOperator> InjectTsDictGroupBy(
     auto agg = BuildTsDictAggregate(
       context, e.kind == TsDictColumn::Score ? "max" : "sum",
       std::make_unique<duckdb::BoundColumnRefExpression>(e.source_type,
-                                                          e.source));
+                                                         e.source));
     e.output = {agg_index, duckdb::ProjectionIndex{select_list.size()}};
     e.output_type = agg->GetReturnType();
     select_list.push_back(std::move(agg));
@@ -773,7 +773,7 @@ void LimitByScore(duckdb::LogicalLimit& limit,
           ? std::make_unique<duckdb::BoundColumnRefExpression>(
               input.expressions[i]->GetAlias(), input.types[i], bindings[i])
           : std::make_unique<duckdb::BoundColumnRefExpression>(input.types[i],
-                                                                bindings[i]);
+                                                               bindings[i]);
       order.orders.emplace_back(duckdb::OrderType::ASCENDING,
                                 duckdb::OrderByNullType::NULLS_LAST,
                                 std::move(ref));
@@ -1459,7 +1459,8 @@ bool TryPushdownTsDictFacet(
 
 std::unique_ptr<duckdb::LogicalOperator> CopyTsDictSourceChain(
   duckdb::LogicalOperator& top, duckdb::Binder& binder,
-  irs::containers::NodeHashMap<duckdb::TableIndex, duckdb::TableIndex>& index_map) {
+  irs::containers::NodeHashMap<duckdb::TableIndex, duckdb::TableIndex>&
+    index_map) {
   if (top.type == duckdb::LogicalOperatorType::LOGICAL_GET) {
     auto& get = top.Cast<duckdb::LogicalGet>();
     if (get.table_filters.HasFilters()) {
@@ -1523,7 +1524,8 @@ bool TrySplitMixedTsDictAggregates(
   if (!aggr.groups.empty() || aggr.children.size() != 1) {
     return false;
   }
-  irs::containers::NodeHashMap<duckdb::TableIndex, duckdb::TableIndex> index_map;
+  irs::containers::NodeHashMap<duckdb::TableIndex, duckdb::TableIndex>
+    index_map;
   auto doc_child = CopyTsDictSourceChain(*aggr.children[0], binder, index_map);
   if (!doc_child) {
     return false;
@@ -2008,10 +2010,9 @@ enum class TsDictRoute {
 // consumed conjuncts.
 class TsDictFilterClaim {
  public:
-  TsDictFilterClaim(
-    std::vector<std::unique_ptr<duckdb::Expression>>& filters,
-    PlannedScan& scan, duckdb::ClientContext& context,
-    const SearchGetters& getters)
+  TsDictFilterClaim(std::vector<std::unique_ptr<duckdb::Expression>>& filters,
+                    PlannedScan& scan, duckdb::ClientContext& context,
+                    const SearchGetters& getters)
     : _filters{filters},
       _scan{scan},
       _bind_data{scan.Bind()},
@@ -2403,8 +2404,8 @@ class TsDictFilterClaim {
 }  // namespace
 
 void ClaimTsDictFilter(
-  std::vector<std::unique_ptr<duckdb::Expression>>& filters,
-  PlannedScan& scan, duckdb::ClientContext& context) {
+  std::vector<std::unique_ptr<duckdb::Expression>>& filters, PlannedScan& scan,
+  duckdb::ClientContext& context) {
   WithSearchGetters(scan, context, [&](const SearchGetters& getters) {
     TsDictFilterClaim{filters, scan, context, getters}.Claim();
     return true;

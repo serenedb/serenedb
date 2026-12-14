@@ -33,8 +33,7 @@ std::string_view Name(std::string_view path) noexcept {
 
 class HookFileHandle final : public duckdb::FileHandle {
  public:
-  HookFileHandle(HookFileSystem& fs,
-                 std::unique_ptr<duckdb::FileHandle> inner,
+  HookFileHandle(HookFileSystem& fs, std::unique_ptr<duckdb::FileHandle> inner,
                  const std::string& path, duckdb::FileOpenFlags flags)
     : duckdb::FileHandle{fs, path, flags}, inner{std::move(inner)} {}
 
@@ -48,8 +47,7 @@ class HookFileHandle final : public duckdb::FileHandle {
 
 class HookFileWriter final : public duckdb::FileWriter {
  public:
-  HookFileWriter(HookFileSystem& fs,
-                 std::unique_ptr<duckdb::FileWriter> inner,
+  HookFileWriter(HookFileSystem& fs, std::unique_ptr<duckdb::FileWriter> inner,
                  const std::string& path)
     : _fs{fs}, _inner{std::move(inner)}, _path{path} {}
 

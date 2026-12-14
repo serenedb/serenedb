@@ -145,8 +145,8 @@ TEST(TupleDataCollection,
   auto& buffer_manager = duckdb::BufferManager::GetBufferManager(*db->instance);
 
   const std::vector<duckdb::LogicalType> types{duckdb::LogicalType::BIGINT,
-                                                  duckdb::LogicalType::VARCHAR,
-                                                  duckdb::LogicalType::HASH};
+                                               duckdb::LogicalType::VARCHAR,
+                                               duckdb::LogicalType::HASH};
   auto layout = std::make_shared<duckdb::TupleDataLayout>();
   layout->Initialize(types,
                      duckdb::TupleDataValidityType::CAN_HAVE_NULL_VALUES);

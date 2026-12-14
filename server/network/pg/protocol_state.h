@@ -241,8 +241,7 @@ class Statement {
   // result set); Execute reports one CommandComplete, with the command's own
   // tag, not the last sub-statement's. (A PIVOT's leading temp DDL is run +
   // stripped at Parse, so a PIVOT reduces to a plain Prepared.)
-  void SetCompound(
-    std::vector<std::unique_ptr<duckdb::SQLStatement>> body) {
+  void SetCompound(std::vector<std::unique_ptr<duckdb::SQLStatement>> body) {
     _statements = std::move(body);
     _kind = Kind::Compound;
   }

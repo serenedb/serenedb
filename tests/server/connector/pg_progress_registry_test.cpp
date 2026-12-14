@@ -238,8 +238,8 @@ TEST(ProgressRegistryTest, DetachedSourceReportsNoDuckDBProgress) {
 
 TEST(ProgressRegistryTest,
      ClosedRegistrationDetachesBeforeTheConnectionIsDestroyed) {
-  auto conn = std::make_unique<duckdb::Connection>(
-    std::make_shared<ConnectionContext>(
+  auto conn =
+    std::make_unique<duckdb::Connection>(std::make_shared<ConnectionContext>(
       irs::DuckDBEngine::Instance().instance(),
       SessionIdentity{.user = "postgres",
                       .database = "postgres",

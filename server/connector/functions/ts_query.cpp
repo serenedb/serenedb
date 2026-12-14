@@ -493,8 +493,8 @@ class TSQueryFoldVisitor final : public duckdb::LogicalOperatorVisitor {
     const auto outer = _keep;
     if (call && !outer) {
       if (auto folded = TryFoldTSQueryCall(_context, *call)) {
-        *slot = std::make_unique<duckdb::BoundConstantExpression>(
-          std::move(*folded));
+        *slot =
+          std::make_unique<duckdb::BoundConstantExpression>(std::move(*folded));
         return;
       }
       _keep = true;
@@ -602,14 +602,13 @@ void PrepareSearchRewrites(duckdb::OptimizerExtensionInput& input,
             "inverted-indexed column."));
 }
 
-duckdb::ScalarFunction TSQConstructor(
-  std::vector<duckdb::LogicalType> args) {
+duckdb::ScalarFunction TSQConstructor(std::vector<duckdb::LogicalType> args) {
   return duckdb::ScalarFunction(std::move(args), MakeTSQueryType(),
                                 TSQueryStubFn);
 }
 
-duckdb::ScalarFunction TSQConstructor(
-  duckdb::Identifier name, std::vector<duckdb::LogicalType> args) {
+duckdb::ScalarFunction TSQConstructor(duckdb::Identifier name,
+                                      std::vector<duckdb::LogicalType> args) {
   return duckdb::ScalarFunction(std::move(name), std::move(args),
                                 MakeTSQueryType(), TSQueryStubFn);
 }
@@ -1241,9 +1240,9 @@ void RegisterTSQueryOperators(duckdb::ExtensionLoader& loader) {
     }
     for (auto arguments :
          {std::vector<duckdb::LogicalType>{MakeTSQueryType(),
-                                              duckdb::LogicalType::BOOLEAN},
+                                           duckdb::LogicalType::BOOLEAN},
           std::vector<duckdb::LogicalType>{duckdb::LogicalType::BOOLEAN,
-                                              MakeTSQueryType()}}) {
+                                           MakeTSQueryType()}}) {
       auto function = TSQConstructor(std::move(arguments));
       function.SetBindCallback(BindBooleanOperand);
       set.AddFunction(std::move(function));

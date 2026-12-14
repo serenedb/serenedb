@@ -4899,10 +4899,10 @@ GetAbslFlatCiBad(const std::string_view (&a)[N]) {
 }
 template<std::size_t N>
 const irs::containers::NodeHashSet<std::string, absl::Hash<std::string>,
-                            CaseInsensitiveStringEquality>&
+                                   CaseInsensitiveStringEquality>&
 GetAbslNodeCiBad(const std::string_view (&a)[N]) {
-  static const irs::containers::NodeHashSet<std::string, absl::Hash<std::string>,
-                                     CaseInsensitiveStringEquality>
+  static const irs::containers::NodeHashSet<
+    std::string, absl::Hash<std::string>, CaseInsensitiveStringEquality>
     s(a, a + N);
   return s;
 }

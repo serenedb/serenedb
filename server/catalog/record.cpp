@@ -60,8 +60,8 @@
 #include "catalog/entry/search_table.h"
 #include "catalog/entry_set.h"
 #include "catalog/secret_store.h"
-#include "search/log_entry.h"
 #include "iresearch/utils/down_cast.hpp"
+#include "search/log_entry.h"
 
 namespace sdb::catalog {
 namespace {
@@ -339,9 +339,8 @@ CatalogRecord ReadCatalogRecord(std::span<uint8_t> bytes) {
           .usage_count =
             object.ReadPropertyWithDefault<uint64_t>(102, "usage_count"),
           .counter = object.ReadPropertyWithDefault<int64_t>(103, "counter"),
-          .last_value =
-            object.ReadPropertyWithDefault<std::optional<int64_t>>(
-              104, "last_value"),
+          .last_value = object.ReadPropertyWithDefault<std::optional<int64_t>>(
+            104, "last_value"),
         });
       });
     });
@@ -395,11 +394,10 @@ std::unique_ptr<duckdb::AlterInfo> DeserializeAlter(
   duckdb::BinaryDeserializer deserializer{stream};
   deserializer.Set<duckdb::ClientContext&>(context);
   deserializer.Begin();
-  auto info = deserializer.ReadProperty<std::unique_ptr<duckdb::ParseInfo>>(
-    100, "info");
+  auto info =
+    deserializer.ReadProperty<std::unique_ptr<duckdb::ParseInfo>>(100, "info");
   deserializer.End();
-  return irs::utils::downCast<duckdb::AlterInfo>(
-    std::move(info));
+  return irs::utils::downCast<duckdb::AlterInfo>(std::move(info));
 }
 
 duckdb::TableCatalogEntry& LoggedTable(BaseCatalog& catalog,
@@ -411,8 +409,7 @@ duckdb::TableCatalogEntry& LoggedTable(BaseCatalog& catalog,
   return table->Cast<duckdb::TableCatalogEntry>();
 }
 
-std::vector<std::unique_ptr<duckdb::Constraint>>::const_iterator
-ColumnNotNull(
+std::vector<std::unique_ptr<duckdb::Constraint>>::const_iterator ColumnNotNull(
   const duckdb::AlterInfo& info, const duckdb::TableCatalogEntry& table,
   const std::vector<std::unique_ptr<duckdb::Constraint>>& constraints) {
   if (info.type != duckdb::AlterType::ALTER_TABLE ||
@@ -609,7 +606,7 @@ void TableKeys(const duckdb::AlterTableInfo& alter,
 }
 
 std::vector<std::string> Supersedes(const duckdb::AlterInfo& info,
-                                       const duckdb::CatalogEntry& subject) {
+                                    const duckdb::CatalogEntry& subject) {
   std::vector<std::string> keys;
   switch (info.type) {
     case duckdb::AlterType::REPLACE_DEFINITION:
@@ -754,15 +751,12 @@ ChangeContent ReadChangeBody(duckdb::ClientContext& context,
   deserializer.Set<duckdb::ClientContext&>(context);
   deserializer.Begin();
   content.info =
-    deserializer
-      .ReadPropertyWithDefault<std::unique_ptr<duckdb::CreateInfo>>(100,
-                                                                       "info");
+    deserializer.ReadPropertyWithDefault<std::unique_ptr<duckdb::CreateInfo>>(
+      100, "info");
   deserializer.ReadOptionalObject(
     101, "alter", [&](duckdb::BinaryDeserializer& alter) {
-      content.alter =
-        irs::utils::downCast<duckdb::AlterInfo>(
-          alter.ReadProperty<std::unique_ptr<duckdb::ParseInfo>>(100,
-                                                                    "info"));
+      content.alter = irs::utils::downCast<duckdb::AlterInfo>(
+        alter.ReadProperty<std::unique_ptr<duckdb::ParseInfo>>(100, "info"));
     });
   content.dependencies =
     deserializer.ReadPropertyWithExplicitDefault<duckdb::LogicalDependencyList>(

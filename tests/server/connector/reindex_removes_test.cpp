@@ -70,8 +70,7 @@ std::shared_ptr<const roaring::api::roaring64_bitmap_t> DeadRowsOf(
     }};
 }
 
-std::shared_ptr<const DeletionVector> DeletionVectorOf(
-  DeletionVector buckets) {
+std::shared_ptr<const DeletionVector> DeletionVectorOf(DeletionVector buckets) {
   return std::make_shared<const DeletionVector>(std::move(buckets));
 }
 

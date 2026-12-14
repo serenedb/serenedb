@@ -94,11 +94,11 @@
 #include "iresearch/iceberg/catalog/rest/iceberg_catalog.hpp"
 #include "iresearch/iceberg/core/deletes/iceberg_equality_delete.hpp"
 #include "iresearch/iceberg/planning/iceberg_multi_file_list.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "pg/connection_context.h"
 #include "pg/progress_registry.h"
 #include "search/store.h"
 #include "search/task.h"
-#include "iresearch/utils/down_cast.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -212,8 +212,7 @@ ReindexTarget ResolveTarget(duckdb::ClientContext& context,
   target.relation_id = view.oid;
   target.relation_owner = view.permissions.owner;
   target.view_info =
-    irs::utils::downCast<duckdb::CreateViewInfo>(
-      view.GetInfo());
+    irs::utils::downCast<duckdb::CreateViewInfo>(view.GetInfo());
   target.view_as_owner = view.BindsAsOwner();
   return target;
 }
@@ -409,8 +408,8 @@ std::vector<EqGroup> GroupCoveredFiles(const IcebergObserve& observe) {
 // IS-NULL-carrying rows are deduplicated: they become an
 // OR branch each; NULL-free rows feed an IN semi-join, repeats can't hurt.
 std::vector<EqRow> ParseEqRows(
-  const std::vector<
-    std::reference_wrapper<const duckdb::IcebergEqualityDeleteFile>>& delete_files,
+  const std::vector<std::reference_wrapper<
+    const duckdb::IcebergEqualityDeleteFile>>& delete_files,
   const IcebergObserve& observe, const ViewFastPath& fast_path,
   const duckdb::CreateViewInfo& view_info) {
   // Field id -> view output position.
@@ -493,7 +492,7 @@ std::unique_ptr<duckdb::ParsedExpression> CombineExprs(
     return std::move(exprs[0]);
   }
   return std::make_unique<duckdb::ConjunctionExpression>(type,
-                                                          std::move(exprs));
+                                                         std::move(exprs));
 }
 
 // NULL-free rows ride `(cols...) IN (SELECT * FROM <materialized>)` per

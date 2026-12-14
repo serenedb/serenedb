@@ -198,8 +198,7 @@ ForeignServerCatalogEntry::ForeignServerCatalogEntry(
   permissions = info.permissions;
 }
 
-std::unique_ptr<duckdb::CreateInfo> ForeignServerCatalogEntry::GetInfo()
-  const {
+std::unique_ptr<duckdb::CreateInfo> ForeignServerCatalogEntry::GetInfo() const {
   auto info = std::make_unique<duckdb::CreateForeignServerInfo>();
   info->SetName(name);
   info->server_type = _server_type;

@@ -543,9 +543,8 @@ class Transport : public TransportBase {
   }
 
   static std::shared_ptr<CpuResumer> MakeResumer() {
-    return std::make_shared<CpuResumer>(
-      duckdb::TaskScheduler::GetScheduler(
-        irs::DuckDBEngine::Instance().instance()));
+    return std::make_shared<CpuResumer>(duckdb::TaskScheduler::GetScheduler(
+      irs::DuckDBEngine::Instance().instance()));
   }
 };
 

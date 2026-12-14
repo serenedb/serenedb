@@ -57,12 +57,6 @@
         "default": "LogicalDependencyList()"
       },
       {
-        "id": 110,
-        "name": "extension_name",
-        "type": "Identifier",
-        "status": "deleted"
-      },
-      {
         "id": 111,
         "name": "qualified_name",
         "serialize_property": "qualified_name",

@@ -991,8 +991,13 @@
       },
       {
         "id": 16484,
-        "name": "serenedb_pragma_option",
-        "type": "string"
+        "name": "maintenance",
+        "type": "VacuumMaintenance"
+      },
+      {
+        "id": 16485,
+        "name": "scope",
+        "type": "VacuumScope"
       }
     ],
     "pointer_type": "none"

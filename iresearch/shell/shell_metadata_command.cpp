@@ -149,18 +149,18 @@ MetadataResult DumpTable(ShellState &state, const vector<string> &args) {
 	auto zSql = absl::StrCat("SELECT DISTINCT table_schema FROM information_schema.tables "
 	                         "WHERE table_schema != 'main' AND table_schema NOT LIKE 'pg_%' "
 	                         "AND table_schema != 'information_schema' "
-	                         "AND table_name IN (SELECT name FROM sqlite_schema WHERE (",
-	                         zLike, ") AND type=='table') ORDER BY table_schema");
+	                         "AND table_name IN (SELECT name FROM ",
+	                         state.SchemaObjectsSQL(), " WHERE (", zLike, ") AND type=='table') ORDER BY table_schema");
 	auto result = state.conn->Query(zSql);
 	for (auto &row : *result) {
 		auto schema = row.GetValue<string>(0);
 		state.PrintSQL(absl::StrCat("CREATE SCHEMA IF NOT EXISTS ", SQLIdentifier::ToString(schema), ";;\n"));
 	}
 
-	zSql = absl::StrCat("SELECT name, type, sql FROM sqlite_schema WHERE (", zLike,
-	                    ") AND type=='table'  AND sql NOT NULL ORDER BY tbl_name='sqlite_sequence'");
+	zSql = absl::StrCat("SELECT name, type, sql FROM ", state.SchemaObjectsSQL(), " WHERE (", zLike,
+	                    ") AND type=='table'  AND sql NOT NULL");
 	state.RunSchemaDumpQuery(zSql);
-	zSql = absl::StrCat("SELECT sql FROM sqlite_schema WHERE (", zLike,
+	zSql = absl::StrCat("SELECT sql FROM ", state.SchemaObjectsSQL(), " WHERE (", zLike,
 	                    ") AND sql NOT NULL  AND type IN ('index','trigger','view')");
 	state.RunTableDumpQuery(zSql);
 	state.PrintSQL(state.nErr ? "ROLLBACK; -- due to errors\n" : "COMMIT;\n");

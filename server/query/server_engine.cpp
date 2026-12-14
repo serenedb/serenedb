@@ -41,7 +41,6 @@
 #include "connector/duckdb_physical_create_index.h"
 #include "connector/duckdb_reindex_function.h"
 #include "connector/duckdb_storage_extension.h"
-#include "connector/duckdb_vacuum_function.h"
 #include "connector/functions/ai/ai.h"
 #include "connector/functions/array.h"
 #include "connector/functions/backup.h"
@@ -94,8 +93,6 @@ namespace {
 
 void ConfigureEngineDBConfig(duckdb::DBConfig& config,
                              const catalog::ServerDirectory& layout) {
-  duckdb::FunctionExpression::SetBuiltinPrefix({});
-  config.options.system_object_prefix = "sdb_";
   config.options.client_name = "server";
   for (const std::string_view name : {
          "azure_credential_chain",
@@ -205,8 +202,6 @@ void RegisterServerExtensions(duckdb::DatabaseInstance& db) {
   connector::RegisterJobFunctions(db);
 
   connector::RegisterStackTraceFunction(db);
-
-  connector::RegisterVacuumFunction(db);
 
   connector::RegisterReindexFunction(db);
 

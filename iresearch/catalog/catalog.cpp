@@ -386,6 +386,17 @@ optional_ptr<CatalogEntry> Catalog::CreateSubscription(CatalogTransaction transa
 	throw NotImplementedException("CREATE SUBSCRIPTION is not supported by a %s catalog", GetCatalogType());
 }
 
+void Catalog::Vacuum(ClientContext &context, const BoundVacuumMaintenance &maintenance) {
+}
+
+void Catalog::Reindex(ClientContext &context, const QualifiedName &index) {
+	throw NotImplementedException("REINDEX is not supported by a %s catalog", GetCatalogType());
+}
+
+void Catalog::ExecuteJob(ClientContext &context, CatalogEntry &job) {
+	throw NotImplementedException("EXECUTE JOB is not supported by a %s catalog", GetCatalogType());
+}
+
 void Catalog::DropRole(CatalogTransaction transaction, const DropInfo &info) {
 	throw NotImplementedException("DROP ROLE is not supported by a %s catalog", GetCatalogType());
 }

@@ -37,7 +37,6 @@ public:
 	//! Initialize a catalog with all built-in functions
 	void Initialize();
 
-	Identifier SystemObjectName(std::string_view name) const;
 	DatabaseInstance &GetDatabaseInstance() const;
 
 public:

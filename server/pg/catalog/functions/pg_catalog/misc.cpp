@@ -1694,6 +1694,10 @@ void RegisterMiscFunctions(duckdb::BuiltinFunctions& loader) {
                      .function = IsVisibleFunction<TypeIsVisible>},
          NamedScalar{.name = "pg_function_is_visible",
                      .function = IsVisibleFunction<FunctionIsVisible>},
+         NamedScalar{.name = "pg_collation_is_visible",
+                     .function = IsVisibleFunction<CollationIsVisible>},
+         NamedScalar{.name = "pg_ts_dict_is_visible",
+                     .function = IsVisibleFunction<DictionaryIsVisible>},
        }) {
     RegisterScalar(loader, pg_catalog, name, CONSISTENT_WITHIN_QUERY,
                    InitSession,

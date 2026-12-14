@@ -1938,6 +1938,26 @@ std::optional<bool> FunctionIsVisible(const Session& session, uint64_t oid) {
   return ProcVisible(session, *builtins, *info, true);
 }
 
+std::optional<bool> CollationIsVisible(const Session&, uint64_t oid) {
+  const auto* collation = FindBuiltinCollation(static_cast<int64_t>(oid));
+  if (!collation) {
+    return std::nullopt;
+  }
+  const auto collations = BuiltinCollations();
+  return absl::c_find_if(collations, [&](const BuiltinCollation& other) {
+           return other.name == collation->name;
+         })->oid == collation->oid;
+}
+
+std::optional<bool> DictionaryIsVisible(const Session& session, uint64_t oid) {
+  auto entry = EntryByOid(session, oid);
+  if (!entry || entry->type != duckdb::CatalogType::TOKENIZER_ENTRY) {
+    return std::nullopt;
+  }
+  return FindVisibleDictionary(
+           session, NameOf(*session.transaction, *entry).name) == oid;
+}
+
 namespace {
 
 template<RegKind Kind>

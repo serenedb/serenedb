@@ -39,11 +39,10 @@
 #include <iresearch/main/config.hpp>
 #include <iresearch/main/database_manager.hpp>
 #include <iresearch/main/settings.hpp>
-#include <iresearch/parser/parsed_data/extra_drop_info.hpp>
-#include <iresearch/parser/statement/drop_statement.hpp>
+#include <iresearch/parser/statement/discard_statement.hpp>
 #include <iresearch/planner/operator/logical_attach.hpp>
 #include <iresearch/planner/operator/logical_create.hpp>
-#include <iresearch/planner/operator/logical_drop.hpp>
+#include <iresearch/planner/operator/logical_discard.hpp>
 #include <iresearch/planner/operator/logical_execute.hpp>
 #include <iresearch/transaction/meta_transaction.hpp>
 #include <iresearch/utils/assert.hpp>
@@ -215,6 +214,7 @@ ConnectionContext::ConnectionContext(duckdb::DatabaseInstance& db,
   : duckdb::ClientContext{db.shared_from_this(), identity.temporary},
     _user{identity.user},
     _system_user{identity.system_user},
+    _login_claims{identity.claims},
     _database_id{identity.database_id},
     _backend_pid{identity.backend_pid},
     _cancel_registry{identity.cancel_registry},
@@ -228,6 +228,10 @@ ConnectionContext::ConnectionContext(duckdb::DatabaseInstance& db,
   security.session_role = identity.role;
   security.SetCurrentRole(*this, identity.role);
   PublishSuperuser();
+  if (!_login_claims.empty()) {
+    SetSetting("request.jwt.claims", _login_claims);
+    KeepSettingAsDefault("request.jwt.claims");
+  }
   _progress->pid = _backend_pid;
   _progress->datid = static_cast<int64_t>(_database_id);
   _progress->user = _user;
@@ -713,12 +717,6 @@ void ConnectionContext::OnTransactionRollback(duckdb::MetaTransaction&) {
 void ConnectionContext::OnBoundPlan(duckdb::Binder& binder,
                                     duckdb::LogicalOperator& plan) {
   connector::FilterPartialIndexScans(*this, plan);
-  const auto discard_all = [](const duckdb::DropInfo& info) {
-    return info.type == duckdb::CatalogType::PREPARED_STATEMENT &&
-           info.extra_drop_info &&
-           info.extra_drop_info->Cast<duckdb::ExtraDropDiscardInfo>().target ==
-             duckdb::DiscardTarget::ALL;
-  };
   auto* root = &plan;
   if ((plan.type == duckdb::LogicalOperatorType::LOGICAL_PREPARE ||
        plan.type == duckdb::LogicalOperatorType::LOGICAL_EXECUTE) &&
@@ -735,16 +733,19 @@ void ConnectionContext::OnBoundPlan(duckdb::Binder& binder,
         *this,
         root->Cast<duckdb::LogicalCreate>().info->GetQualifiedName().Name());
       break;
-    case duckdb::LogicalOperatorType::LOGICAL_DROP:
-      if (discard_all(*root->Cast<duckdb::LogicalDrop>().info)) {
+    case duckdb::LogicalOperatorType::LOGICAL_DISCARD:
+      if (root->Cast<duckdb::LogicalDiscard>().target ==
+          duckdb::DiscardTarget::ALL) {
         PreventInTransactionBlock("DISCARD ALL");
       }
       break;
     case duckdb::LogicalOperatorType::LOGICAL_EXECUTE: {
       const auto& unbound =
         root->Cast<duckdb::LogicalExecute>().prepared->unbound_statement;
-      if (unbound && unbound->type == duckdb::StatementType::DROP_STATEMENT &&
-          discard_all(*unbound->Cast<duckdb::DropStatement>().info)) {
+      if (unbound &&
+          unbound->type == duckdb::StatementType::DISCARD_STATEMENT &&
+          unbound->Cast<duckdb::DiscardStatement>().target ==
+            duckdb::DiscardTarget::ALL) {
         PreventInTransactionBlock("DISCARD ALL");
       }
       break;

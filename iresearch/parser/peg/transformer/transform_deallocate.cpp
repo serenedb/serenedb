@@ -1,3 +1,4 @@
+#include "iresearch/parser/statement/discard_statement.hpp"
 #include "iresearch/parser/statement/drop_statement.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 
@@ -26,10 +27,7 @@ bool PEGTransformerFactory::TransformDeallocatePrepare(PEGTransformer &transform
 
 unique_ptr<SQLStatement> PEGTransformerFactory::TransformDiscardStatement(PEGTransformer &transformer,
                                                                           const DiscardTarget &discard_target) {
-	auto result = make_uniq<DropStatement>();
-	result->info->type = CatalogType::PREPARED_STATEMENT;
-	result->info->extra_drop_info = make_uniq<ExtraDropDiscardInfo>(discard_target);
-	return std::move(result);
+	return make_uniq<DiscardStatement>(discard_target);
 }
 
 DiscardTarget PEGTransformerFactory::TransformDiscardAll(PEGTransformer &transformer) {

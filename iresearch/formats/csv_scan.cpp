@@ -626,8 +626,7 @@ void CsvScanGlobal::MatchCopyHeader(RowSource &rows) const {
 			return;
 		}
 	}
-	match(CopyContext(absl::StrCat("COPY ", copy->table), 1, {}, true, {}), 1,
-	      [](idx_t) { return std::string_view(); });
+	match(CopyContext(absl::StrCat("COPY ", copy->table), 1, "", true, ""), 1, [](idx_t) { return ""; });
 }
 
 idx_t CsvScanGlobal::MaxThreads() const {

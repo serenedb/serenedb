@@ -102,7 +102,6 @@ public:
 	                                                         vector<unique_ptr<ParsedExpression>> children);
 	DUCKDB_API static unique_ptr<FunctionExpression> Builtin(const Identifier &function_name,
 	                                                         vector<FunctionArgument> arguments);
-	DUCKDB_API static void SetBuiltinPrefix(string prefix);
 
 public:
 	const QualifiedName &GetQualifiedName() const {

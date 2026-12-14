@@ -97,5 +97,7 @@ std::optional<bool> RelationIsVisible(const Session& session, uint64_t oid);
 bool TypeExists(const Session& session, uint64_t oid);
 std::optional<bool> TypeIsVisible(const Session& session, uint64_t oid);
 std::optional<bool> FunctionIsVisible(const Session& session, uint64_t oid);
+std::optional<bool> CollationIsVisible(const Session& session, uint64_t oid);
+std::optional<bool> DictionaryIsVisible(const Session& session, uint64_t oid);
 
 }  // namespace sdb::pg

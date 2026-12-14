@@ -199,12 +199,11 @@ duckdb::shared_ptr<duckdb::ViewColumnInfo> SystemViewEntry::GetColumnInfo()
   return _view.columns.atomic_load();
 }
 
-void SystemViewEntry::BindView(duckdb::ClientContext& context,
-                               duckdb::BindViewAction action) {
-  if (action == duckdb::BindViewAction::BIND_IF_UNBOUND && GetColumnInfo()) {
+void SystemViewEntry::BindView(duckdb::ClientContext& context) {
+  if (GetColumnInfo()) {
     return;
   }
-  duckdb::ViewCatalogEntry::BindView(context, action);
+  duckdb::ViewCatalogEntry::BindView(context);
   _view.columns.atomic_store(duckdb::ViewCatalogEntry::GetColumnInfo());
 }
 

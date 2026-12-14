@@ -210,7 +210,7 @@ DATABASE_OPTIONS = {"block_size": "BLOCK_SIZE", "row_group_size": "ROW_GROUP_SIZ
 CREATE_INDEX = re.compile(r"\bCREATE\s+(?:UNIQUE\s+)?INDEX\b", re.I)
 ART_INDEX = re.compile(r"(\bCREATE\s+(?:UNIQUE\s+)?INDEX\b[^;]*?)\s+USING\s+ART\b", re.I | re.S)
 SYSTEM_FUNCTIONS = re.compile(
-    r"\b(truncate_|parse_)?duckdb_(approx_database_count|available_metrics|catalog_sets|columns|connection_count|constraints|"
+    r"\b(truncate_|parse_)?duckdb_(available_metrics|catalog_sets|columns|constraints|"
     r"coordinate_systems|databases|deferred_catalog|dependencies|encode_key|eviction_queues|external_file_cache|"
     r"external_resource_types|external_resources|format_sql|functions|indexes|keywords|log_contexts|log_message|"
     r"logs_parsed|logs|md_to_ansi|memory|optimizers|prepared_statements|profiling_settings|schemas|"

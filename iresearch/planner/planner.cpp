@@ -293,6 +293,10 @@ void Planner::CreatePlan(unique_ptr<SQLStatement> statement) {
 	case StatementType::TRANSACTION_STATEMENT:
 	case StatementType::EXPLAIN_STATEMENT:
 	case StatementType::VACUUM_STATEMENT:
+	case StatementType::REINDEX_STATEMENT:
+	case StatementType::DISCARD_STATEMENT:
+	case StatementType::CHECKPOINT_STATEMENT:
+	case StatementType::EXECUTE_JOB_STATEMENT:
 	case StatementType::CALL_STATEMENT:
 	case StatementType::EXPORT_STATEMENT:
 	case StatementType::PRAGMA_STATEMENT:

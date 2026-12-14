@@ -98,7 +98,7 @@ void DuckDBSecretTypeParametersFunction(ClientContext &context, TableFunctionInp
 }
 
 void DuckDBSecretTypeParametersFun::RegisterFunction(BuiltinFunctions &set) {
-	set.AddFunction(TableFunction(set.SystemObjectName("secret_type_parameters"), {},
+	set.AddFunction(TableFunction(Identifier("sdb_secret_type_parameters"), {},
 	                              DuckDBSecretTypeParametersFunction, DuckDBSecretTypeParametersBind,
 	                              DuckDBSecretTypeParametersInit));
 }

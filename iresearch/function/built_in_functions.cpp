@@ -31,10 +31,6 @@ BuiltinFunctions::BuiltinFunctions(DatabaseInstance &db)
 BuiltinFunctions::~BuiltinFunctions() {
 }
 
-Identifier BuiltinFunctions::SystemObjectName(std::string_view name) const {
-	return Identifier(DBConfig::GetConfig(catalog.GetDatabase()).SystemObjectName(name));
-}
-
 DatabaseInstance &BuiltinFunctions::GetDatabaseInstance() const {
 	return catalog.GetDatabase();
 }

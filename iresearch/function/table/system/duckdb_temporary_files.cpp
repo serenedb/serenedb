@@ -53,7 +53,7 @@ void DuckDBTemporaryFilesFunction(ClientContext &context, TableFunctionInput &da
 }
 
 void DuckDBTemporaryFilesFun::RegisterFunction(BuiltinFunctions &set) {
-	TableFunction temporary_files(set.SystemObjectName("temporary_files"), {}, DuckDBTemporaryFilesFunction,
+	TableFunction temporary_files(Identifier("sdb_temporary_files"), {}, DuckDBTemporaryFilesFunction,
 	                              DuckDBTemporaryFilesBind, DuckDBTemporaryFilesInit);
 	temporary_files.required_capability = RoleCapability::Superuser;
 	set.AddFunction(temporary_files);

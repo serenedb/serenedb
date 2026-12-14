@@ -133,7 +133,7 @@ static void DuckDBCoordinateSystemsFunction(ClientContext &context, TableFunctio
 }
 
 void DuckDBCoordinateSystemsFun::RegisterFunction(BuiltinFunctions &set) {
-	TableFunction fn(set.SystemObjectName("coordinate_systems"), {}, DuckDBCoordinateSystemsFunction,
+	TableFunction fn(Identifier("sdb_coordinate_systems"), {}, DuckDBCoordinateSystemsFunction,
 	                 DuckDBCoordinateSystemsBind, DuckDBCoordinateSystemsInit);
 	fn.required_capability = RoleCapability::Superuser;
 	set.AddFunction(fn);

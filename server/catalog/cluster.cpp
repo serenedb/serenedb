@@ -419,7 +419,10 @@ EntrySet* ClusterCatalog::FindSet(duckdb::CatalogType type) {
   }
 }
 
-void ClusterCatalog::OnCommit() { PublishSecurity(); }
+void ClusterCatalog::OnCommit() {
+  PublishSecurity();
+  Transactions::Get().AdvanceAuthEpoch();
+}
 
 void ClusterCatalog::PublishSecurity() {
   auto& db = GetDatabase();

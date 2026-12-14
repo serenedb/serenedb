@@ -1,6 +1,7 @@
 #include "iresearch/parser/parser.hpp"
 #include "iresearch/function/pragma/pragma_functions.hpp"
-#include "iresearch/function/table/system_functions.hpp"
+#include "iresearch/parser/constraints/not_null_constraint.hpp"
+#include "iresearch/parser/constraints/unique_constraint.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/parsed_data/create_view_info.hpp"
@@ -21,8 +22,7 @@
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/main/settings.hpp"
 
-#include <absl/strings/str_cat.h>
-#include <absl/strings/substitute.h>
+#include <algorithm>
 
 namespace duckdb {
 
@@ -99,6 +99,70 @@ BaseTableColumnInfo FindBaseTableColumn(LogicalOperator &op, idx_t column_index)
 	return FindBaseTableColumn(op, bindings[column_index]);
 }
 
+struct ColumnConstraintInfo {
+	bool not_null = false;
+	bool pk = false;
+	bool unique = false;
+};
+
+static Value DefaultValue(const ColumnDefinition &def) {
+	if (def.Generated()) {
+		return Value(def.GeneratedExpression().ToString());
+	}
+	if (!def.HasDefaultValue()) {
+		return Value();
+	}
+	auto &value = def.DefaultValue();
+	return Value(value.ToString());
+}
+
+static ColumnConstraintInfo CheckConstraints(TableCatalogEntry &table, const ColumnDefinition &column) {
+	ColumnConstraintInfo result;
+	for (auto &constraint : table.GetConstraints()) {
+		switch (constraint->type) {
+		case ConstraintType::NOT_NULL: {
+			auto &not_null = constraint->Cast<NotNullConstraint>();
+			if (not_null.index == column.Logical()) {
+				result.not_null = true;
+			}
+			break;
+		}
+		case ConstraintType::UNIQUE: {
+			auto &unique = constraint->Cast<UniqueConstraint>();
+			bool &constraint_info = unique.IsPrimaryKey() ? result.pk : result.unique;
+			if (unique.HasIndex()) {
+				if (unique.GetIndex() == column.Logical()) {
+					constraint_info = true;
+				}
+			} else {
+				auto &columns = unique.GetColumnNames();
+				if (std::find(columns.begin(), columns.end(), column.GetName()) != columns.end()) {
+					constraint_info = true;
+				}
+			}
+			break;
+		}
+		default:
+			break;
+		}
+	}
+	return result;
+}
+
+static void DescribeTableColumn(TableCatalogEntry &table, const ColumnDefinition &column, DataChunk &output) {
+	auto constraint_info = CheckConstraints(table, column);
+	output.data[0].Append(Value(column.Name()));
+	output.data[1].Append(Value(column.Type().ToString()));
+	output.data[2].Append(Value(constraint_info.not_null ? "NO" : "YES"));
+	Value key;
+	if (constraint_info.pk || constraint_info.unique) {
+		key = Value(constraint_info.pk ? "PRI" : "UNI");
+	}
+	output.data[3].Append(key);
+	output.data[4].Append(DefaultValue(column));
+	output.data[5].Append(Value());
+}
+
 BoundStatement Binder::BindDescribeQuery(ShowRef &ref) {
 	// bind the child plan of the DESCRIBE statement
 	auto child_binder = Binder::CreateBinder(context, this);
@@ -121,7 +185,7 @@ BoundStatement Binder::BindDescribeQuery(ShowRef &ref) {
 		auto &alias = plan.names[column_idx];
 		if (result.table) {
 			// we can! emit the information from the base table directly
-			PragmaTableInfo::GetColumnInfo(*result.table, *result.column, output);
+			DescribeTableColumn(*result.table, *result.column, output);
 			// Override the base column name with the alias if one is specified.
 			if (alias != result.column->Name()) {
 				output.data[0].SetValue(row_index, Value(alias));
@@ -169,20 +233,15 @@ BoundStatement Binder::BindDescribeTable(ShowRef &ref) {
 	if (lname == "\"databases\"") {
 		sql = PragmaShowDatabases(context);
 	} else if (lname == "\"schemas\"") {
-		auto &config = DBConfig::GetConfig(context);
-		sql = absl::StrCat("SELECT "
-		                   " schema.database_name, "
-		                   " schema.schema_name, "
-		                   " coalesce((select current_schema() = schema.schema_name) "
-		                   "  and (select current_database() = schema.database_name), false) \"current\" "
-		                   "FROM ",
-		                   config.SystemObjectName("schemas"),
-		                   "() schema "
-		                   "JOIN ",
-		                   config.SystemObjectName("databases"),
-		                   " dbs USING (database_oid) "
-		                   "WHERE dbs.internal = false "
-		                   "ORDER BY all;");
+		sql = "SELECT "
+		      " schema.database_name, "
+		      " schema.schema_name, "
+		      " coalesce((select current_schema() = schema.schema_name) "
+		      "  and (select current_database() = schema.database_name), false) \"current\" "
+		      "FROM sdb_schemas() schema "
+		      "JOIN sdb_databases dbs USING (database_oid) "
+		      "WHERE dbs.internal = false "
+		      "ORDER BY all;";
 	} else if (lname == "\"tables\"") {
 		sql = PragmaShowTables(context);
 	} else if (ref.show_type == ShowType::SHOW_FROM) {
@@ -229,7 +288,7 @@ BoundStatement Binder::BindDescribeTable(ShowRef &ref) {
 	} else if (lname == "__show_tables_expanded") {
 		sql = PragmaShowTablesExpanded(context);
 	} else {
-		sql = PragmaShow(ref.GetTableName().GetIdentifierName());
+		throw InternalException("Unexpected DESCRIBE target \"%s\"", lname.GetIdentifierName());
 	}
 	auto parser = Parser::GetBuiltinParser();
 	auto select = CreateViewInfo::ParseSelect(parser, sql);

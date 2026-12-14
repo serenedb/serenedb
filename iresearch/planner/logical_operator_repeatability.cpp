@@ -125,6 +125,10 @@ static LogicalOperatorRepeatability ClassifyOperatorType(LogicalOperator &op) {
 	case LogicalOperatorType::LOGICAL_CONNECT:
 	case LogicalOperatorType::LOGICAL_DISCONNECT:
 	case LogicalOperatorType::LOGICAL_EXTERNAL_RESOURCE:
+	case LogicalOperatorType::LOGICAL_DISCARD:
+	case LogicalOperatorType::LOGICAL_CHECKPOINT:
+	case LogicalOperatorType::LOGICAL_EXECUTE_JOB:
+	case LogicalOperatorType::LOGICAL_REINDEX:
 	case LogicalOperatorType::LOGICAL_CREATE_SECRET:
 	case LogicalOperatorType::LOGICAL_EXTENSION_OPERATOR:
 		return LogicalOperatorRepeatability::NON_REPEATABLE;

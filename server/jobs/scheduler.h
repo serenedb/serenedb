@@ -23,7 +23,6 @@
 #include <absl/synchronization/mutex.h>
 
 #include <cstdint>
-#include <deque>
 #include <iresearch/catalog/catalog_search_path.hpp>
 #include <iresearch/catalog/job_schedule.hpp>
 #include <iresearch/catalog/schema_info.hpp>
@@ -37,6 +36,8 @@
 #include <string>
 #include <vector>
 #include <yaclib/algo/wait_group.hpp>
+
+#include "utils/run_history.h"
 
 namespace duckdb {
 
@@ -104,8 +105,6 @@ struct JobState {
 
 class JobScheduler final {
  public:
-  static constexpr size_t kDefaultHistorySize = 1024;
-
   static JobScheduler* Instance() noexcept { return gInstance; }
 
   explicit JobScheduler(Runtime& runtime);
@@ -123,14 +122,12 @@ class JobScheduler final {
   duckdb::ErrorData RunBody(std::shared_ptr<JobState> state, JobDefinition job,
                             duckdb::optional_ptr<duckdb::ClientContext> caller,
                             uint64_t timer);
-  void TrimHistory(size_t size) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
 
   inline static JobScheduler* gInstance = nullptr;
 
   Runtime& _runtime;
   yaclib::WaitGroup<> _runs{1};
-  absl::Mutex _mutex;
-  std::deque<JobRunRecord> _history ABSL_GUARDED_BY(_mutex);
+  utils::RunHistory<JobRunRecord> _history;
 };
 
 }  // namespace sdb

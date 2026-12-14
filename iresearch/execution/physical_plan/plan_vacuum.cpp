@@ -6,7 +6,8 @@
 namespace duckdb {
 
 PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalVacuum &op) {
-	return Make<PhysicalVacuum>(unique_ptr_cast<ParseInfo, VacuumInfo>(std::move(op.info)), op.estimated_cardinality);
+	return Make<PhysicalVacuum>(unique_ptr_cast<ParseInfo, VacuumInfo>(std::move(op.info)), op.maintenance,
+	                            op.estimated_cardinality);
 }
 
 } // namespace duckdb

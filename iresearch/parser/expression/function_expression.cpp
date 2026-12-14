@@ -76,15 +76,6 @@ unique_ptr<FunctionExpression> FunctionExpression::Builtin(const Identifier &fun
 	return result;
 }
 
-static string &BuiltinPrefix() {
-	static string prefix = "\"system\".main.";
-	return prefix;
-}
-
-void FunctionExpression::SetBuiltinPrefix(string prefix) {
-	BuiltinPrefix() = std::move(prefix);
-}
-
 string FunctionExpression::ToString() const {
 	if (is_operator) {
 		// built-in operator
@@ -104,7 +95,7 @@ string FunctionExpression::ToString() const {
 	}
 	// standard function call - render the full qualification, the schema path can be nested (e.g. s1.s2.s3.my_macro)
 	const bool ordered = order_bys && !order_bys->orders.empty();
-	return absl::StrCat(builtin ? BuiltinPrefix() : qualified_name.QualificationToString(),
+	return absl::StrCat(builtin ? string() : qualified_name.QualificationToString(),
 	                    SQLIdentifier::ToString(qualified_name.Name()), "(", distinct ? "DISTINCT " : "",
 	                    absl::StrJoin(arguments, ", ", ToStringFormatter()),
 	                    ordered && arguments.empty() ? ") WITHIN GROUP (" : "", ordered ? " ORDER BY " : "",

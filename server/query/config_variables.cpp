@@ -73,6 +73,7 @@
 #include "query/config.h"
 #include "query/config_variable_names.h"
 #include "search/engine.h"
+#include "utils/run_history.h"
 
 namespace sdb {
 namespace {
@@ -426,6 +427,16 @@ void SetDefaultTablespace(duckdb::ClientContext& ctx, duckdb::SetScope,
 void ResetRoleCallback(duckdb::ClientContext& ctx, duckdb::SetScope) {
   auto& conn = ConnectionContext::Get(ctx);
   conn.SetEffectiveRole(conn.GetSessionRoleId());
+}
+
+void SetJwtClaims(duckdb::ClientContext& ctx, duckdb::SetScope,
+                  duckdb::Value& value) {
+  const auto claims = ConnectionContext::Get(ctx).LoginClaims();
+  if (!claims.empty() && value.ToString() != claims) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_CANT_CHANGE_RUNTIME_PARAM),
+      ERR_MSG("parameter \"request.jwt.claims\" cannot be changed"));
+  }
 }
 
 void SetRoleCallback(duckdb::ClientContext& ctx, duckdb::SetScope scope,
@@ -840,7 +851,7 @@ constexpr std::pair<std::string_view, VariableDescription>
         LogicalTypeId::VARCHAR,
         "User name maps (pg_ident.conf syntax) as a single string: one "
         "\"map system-user role\" line per mapping, used by the map= option "
-        "of ident, peer, cert and oauth rules in hba; applied to "
+        "of ident, peer, cert, oauth and jwt rules in hba; applied to "
         "connections opened after the SET. Empty means no maps. "
         "Server-global.",
         [] { return duckdb::Value{""}; },
@@ -1212,9 +1223,21 @@ constexpr std::pair<std::string_view, VariableDescription>
         "Number of recent job runs, across all jobs, that sdb_job_runs() "
         "returns; the oldest run is dropped first. 0 keeps none. Default "
         "1024. Server-global.",
-        [] {
-          return duckdb::Value::UBIGINT(JobScheduler::kDefaultHistorySize);
-        },
+        [] { return duckdb::Value::UBIGINT(utils::kDefaultRunHistorySize); },
+        nullptr,
+        nullptr,
+        duckdb::SetScope::GLOBAL,
+      },
+    },
+    {
+      "sdb_reindex_history_size",
+      {
+        kSuperuserSetting,
+        LogicalTypeId::UBIGINT,
+        "Number of recent REINDEX passes, across all indexes, that "
+        "sdb_reindex_runs() returns; the oldest pass is dropped first. 0 keeps "
+        "none. Default 1024. Server-global.",
+        [] { return duckdb::Value::UBIGINT(utils::kDefaultRunHistorySize); },
         nullptr,
         nullptr,
         duckdb::SetScope::GLOBAL,
@@ -1814,6 +1837,17 @@ constexpr std::pair<std::string_view, VariableDescription>
         .default_value = [] { return duckdb::Value{"none"}; },
         .set_callback = SetRoleCallback,
         .reset_callback = ResetRoleCallback,
+      },
+    },
+    {
+      "request.jwt.claims",
+      {
+        kUserSetting,
+        LogicalTypeId::VARCHAR,
+        "The claims of the token the session logged in with, as JSON, "
+        "which such a session cannot change. Other sessions may set it.",
+        [] { return duckdb::Value{duckdb::LogicalType::VARCHAR}; },
+        SetJwtClaims,
       },
     },
     {

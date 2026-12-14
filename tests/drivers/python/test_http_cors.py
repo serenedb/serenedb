@@ -64,3 +64,25 @@ def test_a_listed_origin_is_echoed_with_credentials(tmp_path):
         assert status == 200
         assert "Access-Control-Allow-Origin" not in headers
         assert "Access-Control-Allow-Credentials" not in headers
+
+
+def test_origins_change_on_one_connection(tmp_path):
+    with serve(tmp_path, "https://app.example, https://other.example") as server:
+        server.start()
+        conn = http.client.HTTPConnection("127.0.0.1", server.http_port,
+                                          timeout=30)
+        try:
+            for origin, allowed in (("https://app.example", True),
+                                    ("https://evil.example", False),
+                                    ("https://other.example", True),
+                                    ("https://other.example", True),
+                                    ("https://app.example", True)):
+                conn.request("GET", "/test/ping",
+                             headers={"Authorization": AUTH, "Origin": origin})
+                response = conn.getresponse()
+                response.read()
+                assert response.status == 200
+                assert response.headers.get("Access-Control-Allow-Origin") == (
+                    origin if allowed else None), origin
+        finally:
+            conn.close()

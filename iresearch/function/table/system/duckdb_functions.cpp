@@ -857,7 +857,7 @@ static double DuckDBFunctionsProgress(ClientContext &context, const FunctionData
 }
 
 void DuckDBFunctionsFun::RegisterFunction(BuiltinFunctions &set) {
-	TableFunction functions(set.SystemObjectName("functions"), {}, DuckDBFunctionsFunction, DuckDBFunctionsBind,
+	TableFunction functions(Identifier("sdb_functions"), {}, DuckDBFunctionsFunction, DuckDBFunctionsBind,
 	                        DuckDBFunctionsInit);
 	functions.table_scan_progress = DuckDBFunctionsProgress;
 	functions.pushdown_complex_filter = DuckDBSystemIncludeHiddenBindData::PushdownDatabaseFilters;

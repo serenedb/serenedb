@@ -597,9 +597,9 @@ void TemporaryFileManager::SetMaxSwapSpace(optional_idx limit) {
 		throw OutOfMemoryException(
 		    R"(failed to adjust the 'max_temp_directory_size', currently used space (%s) exceeds the new limit (%s)
 Please increase the limit or destroy the buffers stored in the temp directory by e.g removing temporary tables.
-To get usage information of the temp_directory, use 'CALL %s();'
+To get usage information of the temp_directory, use 'CALL sdb_temporary_files();'
 		)",
-		    used, max, DBConfig::GetConfig(db).SystemObjectName("temporary_files"));
+		    used, max);
 	}
 	max_swap_space = new_limit;
 }
@@ -695,8 +695,8 @@ void TemporaryFileManager::EraseUsedBlock(TemporaryFileManagerLock &lock, block_
 	}
 }
 
-static string TemporaryFileNamePrefix(DatabaseInstance &db) {
-	return DBConfig::GetConfig(db).SystemObjectName("temp_");
+static string TemporaryFileNamePrefix() {
+	return "sdb_temp_";
 }
 
 string TemporaryFilePrefix(std::string_view file_prefix, const TemporaryFileOwner &owner) {
@@ -814,7 +814,7 @@ TemporaryDirectoryHandle::TemporaryDirectoryHandle(DatabaseInstance &db, string 
 
 void TemporaryDirectoryHandle::ClaimOwner() {
 	auto &fs = FileSystem::GetFileSystem(db);
-	auto name_prefix = TemporaryFileNamePrefix(db);
+	auto name_prefix = TemporaryFileNamePrefix();
 	owner.pid = ProcessUtil::CurrentProcessId();
 	// Creating the marker is what claims the id, because it is the only step that is atomic against
 	// an instance that shares our pid but not our counter - two copies of duckdb in one process each
@@ -838,7 +838,7 @@ void TemporaryDirectoryHandle::ClaimOwner() {
 
 vector<string> TemporaryDirectoryHandle::ListOwnFiles() {
 	auto &fs = FileSystem::GetFileSystem(db);
-	auto name_prefix = TemporaryFileNamePrefix(db);
+	auto name_prefix = TemporaryFileNamePrefix();
 	auto marker_name = TemporaryOwnerMarkerName(name_prefix, owner);
 	vector<string> result;
 	fs.ListFiles(temp_directory, [&](const string &name, bool is_dir) {
@@ -858,7 +858,7 @@ vector<string> TemporaryDirectoryHandle::ListOwnFiles() {
 void TemporaryDirectoryHandle::SweepAbandonedInstances() {
 	auto &fs = FileSystem::GetFileSystem(db);
 	try {
-		auto name_prefix = TemporaryFileNamePrefix(db);
+		auto name_prefix = TemporaryFileNamePrefix();
 		// the instance an id belongs to never affects the verdict, only the process it ran in does
 		unordered_map<int64_t, vector<string>> by_pid;
 		fs.ListFiles(temp_directory, [&](const string &name, bool is_dir) {
@@ -906,7 +906,7 @@ void TemporaryDirectoryHandle::CleanupTemporaryDirectory() {
 	fs.RemoveFiles(ListOwnFiles());
 	// the claim goes last - while it stands nobody can take our id and create a file under our name
 	// that we would then delete out from under them
-	fs.TryRemoveFile(fs.JoinPath(temp_directory, TemporaryOwnerMarkerName(TemporaryFileNamePrefix(db), owner)));
+	fs.TryRemoveFile(fs.JoinPath(temp_directory, TemporaryOwnerMarkerName(TemporaryFileNamePrefix(), owner)));
 	if (created_directory) {
 		// only if nothing else is in it: another instance may have joined us here, and removing the
 		// directory is recursive - it would take their files with it
@@ -927,7 +927,7 @@ void TemporaryDirectoryHandle::RemoveLeftovers(DatabaseInstance &db, const strin
 	if (!fs.DirectoryExists(directory)) {
 		return;
 	}
-	const auto name_prefix = TemporaryFileNamePrefix(db);
+	const auto name_prefix = TemporaryFileNamePrefix();
 	vector<string> leftovers;
 	fs.ListFiles(directory, [&](const string &name, bool is_dir) {
 		TemporaryFileOwner found;

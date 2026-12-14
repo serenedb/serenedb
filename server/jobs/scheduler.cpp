@@ -479,24 +479,12 @@ duckdb::ErrorData JobScheduler::RunBody(
   if (!run.success) {
     run.error = error.RawMessage();
   }
-  const auto size = HistorySize();
-  absl::MutexLock lock{&_mutex};
-  _history.emplace_back(run);
-  TrimHistory(size);
+  _history.Add(run, HistorySize());
   return error;
 }
 
 std::vector<JobRunRecord> JobScheduler::GetHistory() {
-  const auto size = HistorySize();
-  absl::MutexLock lock{&_mutex};
-  TrimHistory(size);
-  return {_history.begin(), _history.end()};
-}
-
-void JobScheduler::TrimHistory(size_t size) {
-  while (_history.size() > size) {
-    _history.pop_front();
-  }
+  return _history.Get(HistorySize());
 }
 
 void JobScheduler::Stop() noexcept {

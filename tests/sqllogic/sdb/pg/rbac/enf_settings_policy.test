@@ -435,6 +435,7 @@ profiling_coverage
 profiling_renderer_settings
 progress_bar_time
 reindex_interval
+request.jwt.claims
 row_group_size
 row_security
 schema

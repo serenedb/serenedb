@@ -151,7 +151,7 @@ public:
 		result.micros = static_cast<int64_t>(LoadLE<uint32_t>(input + 2 * sizeof(uint32_t))) * MICROS_PER_MSEC;
 		return result;
 	}
-	[[noreturn]] DUCKDB_API static void ThrowMonthDayMillisRange();
+	[[noreturn, gnu::noinline]] DUCKDB_API static void ThrowMonthDayMillisRange();
 
 	//! Convert milliseconds to a normalised interval
 	static interval_t FromMicro(int64_t micros) {
@@ -186,8 +186,8 @@ public:
 		}
 		return FromMicro(delta_us);
 	}
-	[[noreturn]] DUCKDB_API static void ThrowInfiniteDifference();
-	[[noreturn]] DUCKDB_API static void ThrowDifferenceRange();
+	[[noreturn, gnu::noinline]] DUCKDB_API static void ThrowInfiniteDifference();
+	[[noreturn, gnu::noinline]] DUCKDB_API static void ThrowDifferenceRange();
 
 	//! Returns the inverted interval
 	static interval_t Invert(interval_t interval) {
@@ -199,7 +199,7 @@ public:
 		}
 		return result;
 	}
-	[[noreturn]] DUCKDB_API static void ThrowInvertRange(interval_t interval);
+	[[noreturn, gnu::noinline]] DUCKDB_API static void ThrowInvertRange(interval_t interval);
 
 	//! Add an interval to a date
 	static date_t Add(date_t left, interval_t right);

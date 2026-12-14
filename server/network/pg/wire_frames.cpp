@@ -20,18 +20,21 @@
 
 #include "network/pg/wire_frames.h"
 
+#include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 #include <cstdint>
 #include <iresearch/common/number_text.hpp>
+#include <iresearch/common/swar.hpp>
 #include <iresearch/common/types/vector.hpp>
 #include <iresearch/pg/copy_binary.hpp>
 #include <iresearch/pg/protocol.hpp>
 #include <iresearch/pg/types/mapping.hpp>
 #include <iresearch/pg/wire.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
+#include <iresearch/utils/shared.hpp>
 #include <utility>
 #include <vector>
 
@@ -48,14 +51,64 @@ using irs::pg::kInt16;
 using irs::pg::kInt32;
 using irs::pg::kNull;
 
+constexpr std::string_view kEscapedNul{"\\x00"};
+
 constexpr size_t kMaxShortMessage = 30000;
 constexpr size_t kMaxCopyColumns =
   (kMaxShortMessage - kInt32 - 1 - kInt16) / kInt16;
 
+bool HasNul(std::string_view value) {
+  const auto* data = value.data();
+  const auto size = value.size();
+  if (size > 2 * sizeof(uint64_t)) {
+    return value.find('\0') != std::string_view::npos;
+  }
+  if (size >= sizeof(uint64_t)) {
+    return (duckdb::SwarWord::MaybeZeroBytes(
+              absl::little_endian::Load64(data)) |
+            duckdb::SwarWord::MaybeZeroBytes(absl::little_endian::Load64(
+              data + size - sizeof(uint64_t)))) != 0;
+  }
+  if (size >= sizeof(uint32_t)) {
+    const uint64_t head = absl::little_endian::Load32(data);
+    const uint64_t tail =
+      absl::little_endian::Load32(data + size - sizeof(uint32_t));
+    return duckdb::SwarWord::MaybeZeroBytes(head | tail << 32) != 0;
+  }
+  return size != 0 && !(data[0] && data[size / 2] && data[size - 1]);
+}
+
+void WriteEscaped(message::Writer& w, std::string_view value) {
+  w.Write(kEscapedNul.size() * value.size(), [&](uint8_t* begin) {
+    auto* out = begin;
+    for (auto nul = value.find('\0'); nul != std::string_view::npos;
+         nul = value.find('\0')) {
+      out = absl::c_copy(value.substr(0, nul), out);
+      out = absl::c_copy(kEscapedNul, out);
+      value.remove_prefix(nul + 1);
+    }
+    return static_cast<size_t>(absl::c_copy(value, out) - begin);
+  });
+}
+
+IRS_FORCE_INLINE void WriteCString(message::Writer& w, std::string_view value) {
+  if (HasNul(value)) [[unlikely]] {
+    WriteEscaped(w, value);
+  } else {
+    w.Write(value);
+  }
+  w.Write(kNull);
+}
+
+template<typename... T>
+IRS_FORCE_INLINE void WriteBigEndian(message::Writer& w, T... values) {
+  auto* data = w.Alloc((sizeof(T) + ...));
+  ((absl::big_endian::Store(data, values), data += sizeof(T)), ...);
+}
+
 void WriteNoticeField(message::Writer& w, char tag, std::string_view value) {
   w.Write({&tag, 1});
-  w.Write(value);
-  w.Write(kNull);
+  WriteCString(w, value);
 }
 
 void WriteCopyResponse(message::Buffer& out, char type, bool binary,
@@ -186,10 +239,8 @@ void WriteParameterStatus(message::Buffer& out, std::string_view name,
   message::Writer w{out};
   const auto start = w.Written();
   auto* prefix = w.Alloc(kFrameHeader);
-  w.Write(name);
-  w.Write(kNull);
-  w.Write(value);
-  w.Write(kNull);
+  WriteCString(w, name);
+  WriteCString(w, value);
   prefix[0] = PQ_MSG_PARAMETER_STATUS;
   absl::big_endian::Store32(
     prefix + kFrameTag, static_cast<int32_t>(w.Written() - start - kFrameTag));
@@ -208,16 +259,12 @@ void WriteRowDescription(message::Buffer& out, duckdb::ClientContext& context,
   const auto default_format =
     formats.empty() ? irs::pg::VarFormat::Text : formats[0];
   for (uint16_t i = 0; i < num_fields; ++i) {
-    w.Write(names[i].GetIdentifierName());
-    w.Write(kNull);
-    absl::big_endian::Store32(w.Alloc(kInt32), 0);
-    absl::big_endian::Store16(w.Alloc(kInt16), 0);
+    WriteCString(w, names[i].GetIdentifierName());
     const auto type_info = irs::pg::Logical2Pg(types[i]);
-    absl::big_endian::Store32(w.Alloc(kInt32), irs::pg::WireOid(type_info.oid));
-    absl::big_endian::Store16(w.Alloc(kInt16), type_info.typlen);
-    absl::big_endian::Store32(w.Alloc(kInt32), type_info.typmod);
     const auto format = i < formats.size() ? formats[i] : default_format;
-    absl::big_endian::Store16(w.Alloc(kInt16), std::to_underlying(format));
+    WriteBigEndian(w, uint32_t{0}, int16_t{0}, irs::pg::WireOid(type_info.oid),
+                   type_info.typlen, type_info.typmod,
+                   std::to_underlying(format));
   }
   prefix[0] = PQ_MSG_ROW_DESCRIPTION;
   absl::big_endian::Store32(
@@ -354,8 +401,7 @@ void WriteNegotiateProtocolVersion(
   absl::big_endian::Store32(w.Alloc(kInt32),
                             static_cast<int32_t>(unrecognized_options.size()));
   for (const auto& option : unrecognized_options) {
-    w.Write(option);
-    w.Write(kNull);
+    WriteCString(w, option);
   }
   prefix[0] = PQ_MSG_NEGOTIATE_PROTOCOL_VERSION;
   absl::big_endian::Store32(

@@ -48,6 +48,14 @@ if(SDB_SANITIZE MATCHES "^Memory")
 endif()
 
 ################################################################################
+## zmij (floating-point and integer to text, for fmt, abseil, simdjson and us)
+################################################################################
+
+set(ZMIJ_TEST OFF CACHE BOOL "" FORCE)
+set(ZMIJ_EXAMPLE OFF CACHE BOOL "" FORCE)
+sdb_add_module(zmij)
+
+################################################################################
 ## fast_float
 ################################################################################
 
@@ -65,7 +73,7 @@ sdb_add_module(simdjson)
 target_link_libraries(
     simdjson
     PUBLIC FastFloat::fast_float simdutf
-    PRIVATE fmt::fmt
+    PRIVATE zmij::zmij
 )
 target_include_directories(
     simdjson
@@ -177,11 +185,12 @@ add_library(ICU::uc ALIAS sdb_icu)
 set(ABSL_PROPAGATE_CXX_STD OFF CACHE BOOL "" FORCE)
 set(ABSL_USE_SYSTEM_INCLUDES ON CACHE BOOL "" FORCE)
 sdb_add_module(abseil-cpp NO_WARNINGS)
-target_link_libraries(absl_strings PUBLIC simdutf FastFloat::fast_float)
-target_include_directories(
-    absl_str_format_internal
-    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/fmt/include
+target_link_libraries(
+    absl_strings
+    PUBLIC simdutf FastFloat::fast_float
+    PRIVATE zmij::zmij
 )
+target_link_libraries(absl_str_format_internal PRIVATE zmij::zmij)
 
 ################################################################################
 ### geographiclib-c library -- geodesic computations, used by the spatial extension

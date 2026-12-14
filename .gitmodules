@@ -149,3 +149,7 @@
 	url = https://gitlab.com/cmocka/cmocka.git
 	shallow = true
 	update = none
+[submodule "third_party/zmij"]
+	path = third_party/zmij
+	url = https://github.com/serenedb/zmij.git
+	shallow = true

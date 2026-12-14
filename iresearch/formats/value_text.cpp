@@ -657,7 +657,7 @@ void WriteRows(const ValueTextState &state, idx_t begin, idx_t count, char **cur
 }
 
 template <class CORE>
-void SizeExact(const TextColumn &column, idx_t begin, idx_t count, uint32_t *sizes) {
+void SizeExact(const TextColumn &column, idx_t begin, idx_t count, uint32_t *__restrict sizes) {
 	auto &state = *static_cast<ValueTextState *>(const_cast<void *>(column.state));
 	const auto &data = *state.data;
 	const VectorRows rows(data);

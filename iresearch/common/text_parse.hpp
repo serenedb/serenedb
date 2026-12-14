@@ -34,12 +34,6 @@ inline uint64_t PowerOfTen(idx_t exponent) {
 	return NumberText::POW10[exponent];
 }
 
-inline uint64_t EightDigits(uint64_t chunk) {
-	chunk = (chunk & 0x0F0F0F0F0F0F0F0FULL) * 2561 >> 8;
-	chunk = (chunk & 0x00FF00FF00FF00FFULL) * 6553601 >> 16;
-	return (chunk & 0x0000FFFF0000FFFFULL) * 42949672960001ULL >> 32;
-}
-
 [[gnu::always_inline]] inline bool ChunkDigits(uint64_t chunk, idx_t count, uint64_t &out) {
 	if (count < 8) {
 		chunk = (chunk << ((8 - count) * 8)) | (0x3030303030303030ULL >> (count * 8));
@@ -47,7 +41,7 @@ inline uint64_t EightDigits(uint64_t chunk) {
 	if (!fast_float::is_made_of_eight_digits_fast(chunk)) {
 		return false;
 	}
-	out = EightDigits(chunk);
+	out = fast_float::parse_eight_digits_unrolled(chunk);
 	return true;
 }
 

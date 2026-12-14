@@ -20,9 +20,11 @@
 
 #include <charconv>
 #include <cstdint>
+#include <cstring>
 #include <iresearch/common/number_text.hpp>
 #include <limits>
 #include <random>
+#include <string>
 #include <string_view>
 
 #include "tests_shared.hpp"
@@ -60,6 +62,18 @@ void ExpectToCharsText(uint64_t value) {
     std::string_view(actual, Writer::WriteSigned(negative, actual) - actual),
     want_signed)
     << negative;
+  if constexpr (requires { Writer::WriteUnsignedExact(value, 1, actual); }) {
+    char guarded[64];
+    std::memset(guarded, '?', sizeof(guarded));
+    char* out = guarded + 16;
+    const auto digits = static_cast<uint32_t>(want.size());
+    EXPECT_EQ(Writer::WriteUnsignedExact(value, digits, out), out + digits)
+      << value;
+    EXPECT_EQ(std::string_view(out, digits), want) << value;
+    EXPECT_EQ(std::string_view(guarded, 16), std::string(16, '?')) << value;
+    EXPECT_EQ(std::string_view(out + digits, 16), std::string(16, '?'))
+      << value;
+  }
 }
 
 template<typename Writer>
@@ -97,8 +111,24 @@ TEST(NumberTextTest, TreeWriterMatchesToChars) {
   ExpectWriterMatchesToChars<NumberText::Tree>();
 }
 
-TEST(NumberTextTest, MixedWriterMatchesToChars) {
-  ExpectWriterMatchesToChars<NumberText::Mixed>();
+TEST(NumberTextTest, VaryingWriterMatchesToChars) {
+  ExpectWriterMatchesToChars<NumberText::Varying>();
+}
+#endif
+
+#if ZMIJ_USE_IFMA
+TEST(NumberTextTest, IfmaWriterMatchesToChars) {
+  if (!NumberText::HasIfma()) {
+    GTEST_SKIP() << "no AVX-512 IFMA";
+  }
+  ExpectWriterMatchesToChars<NumberText::Ifma>();
+}
+
+TEST(NumberTextTest, IfmaVaryingWriterMatchesToChars) {
+  if (!NumberText::HasIfma()) {
+    GTEST_SKIP() << "no AVX-512 IFMA";
+  }
+  ExpectWriterMatchesToChars<NumberText::IfmaVarying>();
 }
 #endif
 

@@ -54,10 +54,9 @@ public:
 	template <bool CHECK_OVERFLOW = true>
 	inline static void NegateInPlace(uhugeint_t &input) {
 		if (!TryNegate(input, input)) {
-			ThrowNegateOutOfRange();
+			throw OutOfRangeException("UHUGEINT is out of range");
 		}
 	}
-	[[noreturn]] DUCKDB_API static void ThrowNegateOutOfRange();
 	[[noreturn]] DUCKDB_API static void ThrowOutOfRange(const char *format, uhugeint_t lhs, uhugeint_t rhs);
 
 	template <bool CHECK_OVERFLOW = true>

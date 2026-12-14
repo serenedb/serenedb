@@ -4,8 +4,8 @@
 #include "iresearch/common/assert.hpp"
 #include "iresearch/common/file_opener.hpp"
 #include "iresearch/common/file_system.hpp"
-#include "iresearch/common/mutex.hpp"
-#include "iresearch/common/shared_ptr.hpp"
+#include <absl/synchronization/mutex.h>
+#include <memory>
 #include "iresearch/logging/file_system_logger.hpp"
 #include "iresearch/main/client_context_state.hpp"
 
@@ -60,11 +60,11 @@ protected:
 template <class CLIENT>
 class AzureHandleClient {
 public:
-	explicit AzureHandleClient(CLIENT client_p) : client(make_shared_ptr<const CLIENT>(std::move(client_p))) {
+	explicit AzureHandleClient(CLIENT client_p) : client(std::make_shared<const CLIENT>(std::move(client_p))) {
 	}
 
-	shared_ptr<const CLIENT> Get() {
-		annotated_lock_guard<annotated_mutex> guard(lock);
+	std::shared_ptr<const CLIENT> Get() {
+		absl::MutexLock guard(lock);
 		return client;
 	}
 
@@ -78,17 +78,17 @@ public:
 				throw;
 			}
 		}
-		auto fresh = make_shared_ptr<const CLIENT>(current());
+		auto fresh = std::make_shared<const CLIENT>(current());
 		{
-			annotated_lock_guard<annotated_mutex> guard(lock);
+			absl::MutexLock guard(lock);
 			client = fresh;
 		}
 		return request(*fresh);
 	}
 
 private:
-	annotated_mutex lock;
-	shared_ptr<const CLIENT> client DUCKDB_GUARDED_BY(lock);
+	absl::Mutex lock;
+	std::shared_ptr<const CLIENT> client ABSL_GUARDED_BY(lock);
 };
 
 class AzureStorageFileSystem;
@@ -119,10 +119,10 @@ public:
 	FileType file_type;
 	idx_t length;
 	timestamp_t last_modified;
-	string etag;
+	std::string etag;
 
 	// Read buffer
-	duckdb::unique_ptr<data_t[]> read_buffer;
+	std::unique_ptr<data_t[]> read_buffer;
 	// Read info
 	idx_t buffer_available;
 	idx_t buffer_idx;
@@ -136,7 +136,7 @@ public:
 class AzureStorageFileSystem : public FileSystem {
 public:
 	// FS methods
-	duckdb::unique_ptr<FileHandle> OpenFile(const string &path, FileOpenFlags flags,
+	std::unique_ptr<FileHandle> OpenFile(const std::string &path, FileOpenFlags flags,
 	                                        optional_ptr<FileOpener> opener = nullptr) override;
 
 	void Read(FileHandle &handle, void *buffer, int64_t nr_bytes, idx_t location) override;
@@ -150,41 +150,41 @@ public:
 	bool OnDiskFile(FileHandle &handle) override {
 		return false;
 	}
-	bool IsPipe(const string &filename, optional_ptr<FileOpener> opener = nullptr) override {
+	bool IsPipe(const std::string &filename, optional_ptr<FileOpener> opener = nullptr) override {
 		return false;
 	}
 	int64_t GetFileSize(FileHandle &handle) override;
 	timestamp_t GetLastModifiedTime(FileHandle &handle) override;
-	string GetVersionTag(FileHandle &handle) override;
+	std::string GetVersionTag(FileHandle &handle) override;
 	void Seek(FileHandle &handle, idx_t location) override;
 	idx_t SeekPosition(FileHandle &handle) override;
 	void AbortFileWrite(FileHandle &handle) override;
 
 	bool LoadFileInfo(AzureFileHandle &handle);
 
-	string PathSeparator(const string &path) override {
+	std::string PathSeparator(const std::string &path) override {
 		return "/";
 	}
 
 protected:
-	unique_ptr<FileHandle> OpenFileExtended(const OpenFileInfo &info, FileOpenFlags flags,
+	std::unique_ptr<FileHandle> OpenFileExtended(const OpenFileInfo &info, FileOpenFlags flags,
 	                                        optional_ptr<FileOpener> opener) override;
 
 	bool SupportsOpenFileExtended() const override {
 		return true;
 	}
 
-	virtual duckdb::unique_ptr<AzureFileHandle> CreateHandle(const OpenFileInfo &info, FileOpenFlags flags,
+	virtual std::unique_ptr<AzureFileHandle> CreateHandle(const OpenFileInfo &info, FileOpenFlags flags,
 	                                                         optional_ptr<FileOpener> opener) = 0;
 	//! GETs exactly the bytes [targets] take at [file_offset], into them in order; a target without data skips its
 	//! bytes. [progress], when given, is told of the targets filled as the bytes arrive
 	virtual void ReadRange(AzureFileHandle &handle, idx_t file_offset, std::span<const FileReadTarget> targets,
 	                       optional_ptr<FileReadProgress> progress) = 0;
 
-	virtual const string &GetContextPrefix() const = 0;
-	shared_ptr<AzureContextState> GetOrCreateStorageContext(optional_ptr<FileOpener> opener, const string &path,
+	virtual const std::string &GetContextPrefix() const = 0;
+	std::shared_ptr<AzureContextState> GetOrCreateStorageContext(optional_ptr<FileOpener> opener, const std::string &path,
 	                                                        const AzureParsedUrl &parsed_url);
-	virtual shared_ptr<AzureContextState> CreateStorageContext(optional_ptr<FileOpener> opener, const string &path,
+	virtual std::shared_ptr<AzureContextState> CreateStorageContext(optional_ptr<FileOpener> opener, const std::string &path,
 	                                                           const AzureParsedUrl &parsed_url) = 0;
 
 	virtual void LoadRemoteFileInfo(AzureFileHandle &handle) = 0;
@@ -192,7 +192,7 @@ protected:
 
 public:
 	static timestamp_t ToTimestamp(const Azure::DateTime &dt);
-	static string StripETagQuotes(string etag);
+	static std::string StripETagQuotes(std::string etag);
 };
 
 } // namespace duckdb

@@ -7,6 +7,8 @@
 #include "iresearch/storage/external_file_cache/caching_file_system_wrapper.hpp"
 #include "iresearch/storage/caching_mode.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 DirectFileReader::DirectFileReader(OpenFileInfo file_p, const LogicalType &type)
@@ -20,7 +22,7 @@ DirectFileReader::DirectFileReader(OpenFileInfo file_p, const LogicalType &type)
 DirectFileReader::~DirectFileReader() {
 }
 
-unique_ptr<BaseStatistics> DirectFileReader::GetStatistics(ClientContext &context, const Identifier &name) {
+std::unique_ptr<BaseStatistics> DirectFileReader::GetStatistics(ClientContext &context, const Identifier &name) {
 	return nullptr;
 }
 
@@ -30,18 +32,17 @@ bool DirectFileReader::TryInitializeScan(ClientContext &context, GlobalTableFunc
 	return file_list_idx.GetIndex() < state.file_list->GetTotalFileCount() && !done.load(std::memory_order_relaxed);
 }
 
-static void AssertMaxFileSize(const string &file_name, idx_t file_size) {
+static void AssertMaxFileSize(const std::string &file_name, idx_t file_size) {
 	const auto max_file_size = NumericLimits<uint32_t>::Maximum();
 	if (file_size > max_file_size) {
-		auto max_byte_size_format = StringUtil::BytesToHumanReadableString(max_file_size);
-		auto file_byte_size_format = StringUtil::BytesToHumanReadableString(file_size);
-		auto error_msg = StringUtil::Format("File '%s' size (%s) exceeds maximum allowed file (%s)", file_name.c_str(),
-		                                    file_byte_size_format, max_byte_size_format);
-		throw InvalidInputException(error_msg);
+		throw InvalidInputException(absl::StrCat("File '", file_name, "' size (",
+		                                         StringUtil::BytesToHumanReadableString(file_size),
+		                                         ") exceeds maximum allowed file (",
+		                                         StringUtil::BytesToHumanReadableString(max_file_size), ")"));
 	}
 }
 
-static inline void VERIFY(const string &filename, const string_t &content) {
+static inline void VERIFY(const std::string &filename, const string_t &content) {
 	if (!Utf8Proc::IsValid(content.GetData(), content.GetSize())) {
 		throw InvalidInputException("read_text: could not read content of file '%s' as valid UTF-8 encoded text. You "
 		                            "may want to use read_blob instead.",
@@ -62,8 +63,8 @@ AsyncResult DirectFileReader::Scan(ClientContext &context, GlobalTableFunctionSt
 	auto &fs = FileSystem::GetFileSystem(context);
 	const idx_t out_idx = 0;
 
-	unique_ptr<FileHandle> file_handle = nullptr;
-	optional<FileMetadata> file_metadata;
+	std::unique_ptr<FileHandle> file_handle = nullptr;
+	std::optional<FileMetadata> file_metadata;
 	const bool is_remote = FileSystem::IsRemoteFile(file.path);
 
 	// Remote metadata is obtained from the opened handle so it can use the remote file cache and validators.

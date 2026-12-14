@@ -18,7 +18,7 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalExplain &op) {
 	bool analyze = op.explain_type == ExplainType::EXPLAIN_ANALYZE;
 	auto explain_output = Settings::Get<ExplainOutputSetting>(context);
 	// render the optimized logical plan before physical planning consumes it - but only when it will be shown
-	string logical_plan_opt;
+	std::string logical_plan_opt;
 	if (!analyze && !single_plan && explain_output != ExplainOutputType::PHYSICAL_ONLY) {
 		logical_plan_opt = op.children[0]->ToString(context, op.format);
 	}
@@ -33,7 +33,7 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalExplain &op) {
 	}
 
 	// Format the plan and set the output of the EXPLAIN.
-	vector<string> keys, values;
+	std::vector<std::string> keys, values;
 	if (single_plan) {
 		op.physical_plan = plan.ToString(context, op.format);
 		keys = {"physical_plan"};
@@ -57,7 +57,7 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalExplain &op) {
 	}
 
 	auto &allocator = Allocator::Get(context);
-	auto collection = make_uniq<ColumnDataCollection>(context, op.types, ColumnDataAllocatorType::IN_MEMORY_ALLOCATOR);
+	auto collection = std::make_unique<ColumnDataCollection>(context, op.types, ColumnDataAllocatorType::IN_MEMORY_ALLOCATOR);
 
 	DataChunk chunk;
 	chunk.Initialize(allocator, op.types);
@@ -71,9 +71,9 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalExplain &op) {
 		}
 	} else {
 		for (idx_t i = 0; i < keys.size(); i++) {
-			chunk.SetValue(0, chunk.size(), Value(keys[i]));
-			chunk.SetValue(1, chunk.size(), Value(values[i]));
-			chunk.SetCardinality(chunk.size() + 1);
+			chunk.data[0].SetValue(chunk.size(), Value(keys[i]));
+			chunk.data[1].SetValue(chunk.size(), Value(values[i]));
+			chunk.SetCardinalityUnsafe(chunk.size() + 1);
 			if (chunk.size() == STANDARD_VECTOR_SIZE) {
 				collection->Append(chunk);
 				chunk.Reset();

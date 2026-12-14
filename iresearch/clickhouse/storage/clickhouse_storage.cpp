@@ -1,5 +1,11 @@
 #include "iresearch/duckdb.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_split.h>
+
+#include <string_view>
+
 #include "iresearch/main/attached_database.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/parser/parsed_data/attach_info.hpp"
@@ -16,7 +22,7 @@
 
 namespace duckdb {
 
-static unique_ptr<SecretEntry> GetSecret(ClientContext &context, const string &secret_name) {
+static std::unique_ptr<SecretEntry> GetSecret(ClientContext &context, const std::string &secret_name) {
 	auto &secret_manager = SecretManager::Get(context);
 	auto transaction = CatalogTransaction::GetSystemCatalogTransaction(context);
 	auto secret_entry = secret_manager.GetSecretByName(transaction, secret_name);
@@ -30,8 +36,8 @@ static unique_ptr<SecretEntry> GetSecret(ClientContext &context, const string &s
 	return nullptr;
 }
 
-static unique_ptr<SecretEntry> GetSecretEntry(ClientContext &context, const string &secret_name) {
-	string name = secret_name;
+static std::unique_ptr<SecretEntry> GetSecretEntry(ClientContext &context, const std::string &secret_name) {
+	std::string name = secret_name;
 	bool explicit_secret = !name.empty();
 	if (!explicit_secret) {
 		name = "__default_clickhouse";
@@ -77,12 +83,12 @@ static void OverlaySecretParams(optional_ptr<SecretEntry> secret_entry, ClickHou
 	}
 	Value secure_val = kv_secret.TryGetValue("secure");
 	if (!secure_val.IsNull()) {
-		auto lvalue = StringUtil::Lower(secure_val.ToString());
+		auto lvalue = absl::AsciiStrToLower(secure_val.ToString());
 		params.secure = lvalue == "true" || lvalue == "1" || lvalue == "yes" || lvalue == "on";
 	}
 	Value compression_val = kv_secret.TryGetValue("compression");
 	if (!compression_val.IsNull()) {
-		auto lvalue = StringUtil::Lower(compression_val.ToString());
+		auto lvalue = absl::AsciiStrToLower(compression_val.ToString());
 		if (lvalue == "none") {
 			params.compression = clickhouse::CompressionMethod::None;
 		} else if (lvalue == "zstd") {
@@ -96,10 +102,10 @@ static void OverlaySecretParams(optional_ptr<SecretEntry> secret_entry, ClickHou
 // Quote a value so it round-trips through FromConnectionString even when it
 // contains a space/quote/backslash or is empty (single-quote + backslash-escape,
 // matching the parser); plain values are emitted unquoted.
-static string QuoteValue(const string &v) {
+static std::string QuoteValue(std::string_view v) {
 	// Also quote any value containing "://" so it can never be mistaken for a URI
 	// scheme separator when the whole connstr is re-parsed.
-	bool needs = v.empty() || v.find("://") != string::npos;
+	bool needs = v.empty() || v.find("://") != std::string::npos;
 	for (char c : v) {
 		if (c == ' ' || c == '\t' || c == '\n' || c == '\'' || c == '\\' || c == '=') {
 			needs = true;
@@ -107,9 +113,9 @@ static string QuoteValue(const string &v) {
 		}
 	}
 	if (!needs) {
-		return v;
+		return std::string(v);
 	}
-	string out = "'";
+	std::string out = "'";
 	for (char c : v) {
 		if (c == '\'' || c == '\\') {
 			out += '\\';
@@ -120,14 +126,7 @@ static string QuoteValue(const string &v) {
 	return out;
 }
 
-static string BuildConnectionString(const ClickHouseConnectionParams &params) {
-	string result;
-	result += "host=" + QuoteValue(params.host);
-	result += " port=" + to_string(params.port);
-	result += " user=" + QuoteValue(params.user);
-	result += " password=" + QuoteValue(params.password);
-	result += " database=" + QuoteValue(params.database);
-	result += string(" secure=") + (params.secure ? "true" : "false");
+static std::string BuildConnectionString(const ClickHouseConnectionParams &params) {
 	// Round-trip the compression method too; otherwise it is lost here and the
 	// catalog connection silently falls back to the default (LZ4), so an
 	// ATTACH ... (compression=none) had no effect.
@@ -143,24 +142,25 @@ static string BuildConnectionString(const ClickHouseConnectionParams &params) {
 		compression = "lz4";
 		break;
 	}
-	result += string(" compression=") + compression;
-	return result;
+	return absl::StrCat("host=", QuoteValue(params.host), " port=", params.port, " user=", QuoteValue(params.user),
+	                    " password=", QuoteValue(params.password), " database=", QuoteValue(params.database),
+	                    " secure=", params.secure ? "true" : "false", " compression=", compression);
 }
 
-static unique_ptr<Catalog> ClickHouseAttach(optional_ptr<StorageExtensionInfo> storage_info, ClientContext &context,
-                                            AttachedDatabase &db, const string &name, AttachInfo &info,
+static std::unique_ptr<Catalog> ClickHouseAttach(optional_ptr<StorageExtensionInfo> storage_info, ClientContext &context,
+                                            AttachedDatabase &db, const std::string &name, AttachInfo &info,
                                             AttachOptions &attach_options) {
 	if (!Settings::Get<EnableExternalAccessSetting>(context)) {
 		throw PermissionException("Attaching ClickHouse databases is disabled through configuration");
 	}
 
-	string secret_name;
-	string database_override;
+	std::string secret_name;
+	std::string database_override;
 	bool database_overridden = false;
 	bool secure_override = false;
 	bool secure_overridden = false;
 	for (auto &entry : attach_options.options) {
-		auto lower_name = StringUtil::Lower(entry.first);
+		auto lower_name = absl::AsciiStrToLower(entry.first);
 		if (lower_name == "secret") {
 			secret_name = entry.second.ToString();
 		} else if (lower_name == "database" || lower_name == "dbname") {
@@ -180,19 +180,17 @@ static unique_ptr<Catalog> ClickHouseAttach(optional_ptr<StorageExtensionInfo> s
 	OverlaySecretParams(secret_entry, params);
 
 	if (!info.path.empty()) {
-		if (info.path.find("://") != string::npos) {
+		if (info.path.find("://") != std::string::npos) {
 			params = ClickHouseConnectionParams::FromConnectionString(info.path);
 		} else {
 			auto path_params = ClickHouseConnectionParams::FromConnectionString(info.path);
-			for (auto &token : StringUtil::Split(info.path, ' ')) {
-				auto trimmed = token;
-				StringUtil::Trim(trimmed);
+			for (std::string_view token : absl::StrSplit(info.path, ' ')) {
+				const auto trimmed = absl::StripAsciiWhitespace(token);
 				if (trimmed.empty()) {
 					continue;
 				}
 				auto eq_pos = trimmed.find('=');
-				auto lkey = StringUtil::Lower(trimmed.substr(0, eq_pos));
-				StringUtil::Trim(lkey);
+				auto lkey = absl::AsciiStrToLower(absl::StripAsciiWhitespace(trimmed.substr(0, eq_pos)));
 				if (lkey == "host" || lkey == "hostname") {
 					params.host = path_params.host;
 				} else if (lkey == "port") {
@@ -231,14 +229,14 @@ static unique_ptr<Catalog> ClickHouseAttach(optional_ptr<StorageExtensionInfo> s
 		throw IOException("Failed to connect to ClickHouse at %s:%d: %s", params.host, (int)params.port, e.what());
 	}
 
-	return make_uniq<ClickHouseCatalog>(db, BuildConnectionString(params), attach_options.access_mode, context);
+	return std::make_unique<ClickHouseCatalog>(db, BuildConnectionString(params), attach_options.access_mode, context);
 }
 
-static unique_ptr<TransactionManager>
+static std::unique_ptr<TransactionManager>
 ClickHouseCreateTransactionManager(optional_ptr<StorageExtensionInfo> storage_info, AttachedDatabase &db,
                                    Catalog &catalog) {
 	auto &clickhouse_catalog = catalog.Cast<ClickHouseCatalog>();
-	return make_uniq<ClickHouseTransactionManager>(db, clickhouse_catalog);
+	return std::make_unique<ClickHouseTransactionManager>(db, clickhouse_catalog);
 }
 
 ClickHouseStorageExtension::ClickHouseStorageExtension() {

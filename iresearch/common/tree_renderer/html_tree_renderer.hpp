@@ -9,9 +9,9 @@
 #pragma once
 
 #include "iresearch/common/constants.hpp"
-#include "iresearch/common/vector.hpp"
-#include "iresearch/common/pair.hpp"
-#include "iresearch/common/string.hpp"
+#include <vector>
+#include <utility>
+#include <string>
 #include "iresearch/common/tree_renderer.hpp"
 #include "iresearch/common/render_tree.hpp"
 
@@ -42,12 +42,12 @@ public:
 		return true;
 	}
 
-	string RenderProfilerDisabled() override;
+	std::string RenderProfilerDisabled() override;
 
 protected:
 	//! Pretty-print the query SQL before it is highlighted. The base renderer returns it unchanged; the CLI overrides
 	//! this to run duckdb_format_sql, which requires the autocomplete extension and so cannot live in core.
-	virtual string FormatSQL(const string &sql) {
+	virtual std::string FormatSQL(const std::string &sql) {
 		return sql;
 	}
 
@@ -59,9 +59,9 @@ private:
 	idx_t query_bytes_read = 0;
 	idx_t query_bytes_written = 0;
 	//! The query text, shown as an (expandable) preview.
-	string query_sql;
+	std::string query_sql;
 	//! All string-keyed phase timings (parser/planner/optimizer/physical_planner/...), in seconds; cascaded in the UI.
-	vector<std::pair<string, double>> query_timings;
+	std::vector<std::pair<std::string, double>> query_timings;
 };
 
 } // namespace duckdb

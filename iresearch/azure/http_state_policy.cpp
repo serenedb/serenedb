@@ -1,6 +1,6 @@
 #include "iresearch/azure/http_state_policy.hpp"
 #include <azure/core/http/http.hpp>
-#include "iresearch/common/shared_ptr.hpp"
+#include <fast_float/fast_float.h>
 #include <memory>
 #include <string>
 #include <utility>
@@ -9,7 +9,7 @@ const static std::string CONTENT_LENGTH = "content-length";
 
 namespace duckdb {
 
-HttpStatePolicy::HttpStatePolicy(shared_ptr<AzureHTTPState> http_state) : http_state(std::move(http_state)) {
+HttpStatePolicy::HttpStatePolicy(std::shared_ptr<AzureHTTPState> http_state) : http_state(std::move(http_state)) {
 }
 
 std::unique_ptr<Azure::Core::Http::RawResponse>
@@ -52,7 +52,14 @@ HttpStatePolicy::Send(Azure::Core::Http::Request &request, Azure::Core::Http::Po
 			const auto &headers = result->GetHeaders();
 			auto it = headers.find(CONTENT_LENGTH);
 			if (it != headers.end()) {
-				http_state->total_bytes_received += std::stoll(it->second);
+				constexpr fast_float::parse_options syntax {fast_float::chars_format::allow_leading_plus |
+				                                            fast_float::chars_format::skip_white_space};
+				const auto &value = it->second;
+				int64_t content_length = 0;
+				if (fast_float::from_chars_advanced(value.data(), value.data() + value.size(), content_length, syntax)
+				        .ec == std::errc {}) {
+					http_state->total_bytes_received += content_length;
+				}
 			}
 		}
 	}

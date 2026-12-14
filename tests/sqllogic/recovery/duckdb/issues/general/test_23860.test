@@ -36,10 +36,6 @@ ORDER BY ref_0.i NULLS LAST;
 1	NULL
 NULL	NULL
 
-# The same plan must bind without rewriting delim joins to CTEs.
-statement ok
-SET delim_join_as_cte = false;
-
 query
 SELECT ref_0.i,
        (SELECT 1 WHERE EXISTS (SELECT 1 WHERE NULL::INTEGER | (SELECT ref_0.i))) AS result
@@ -68,9 +64,6 @@ NULL	NULL
 
 statement ok
 PRAGMA enable_optimizer;
-
-statement ok
-SET delim_join_as_cte = true;
 
 # Preserve the original LATERAL, UNION, and UNION ALL structure.
 query

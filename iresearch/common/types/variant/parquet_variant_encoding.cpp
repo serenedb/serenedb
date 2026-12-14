@@ -21,7 +21,6 @@
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/string.hpp"
 #include "iresearch/common/string_map_set.hpp"
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/common/types.hpp"
@@ -32,8 +31,7 @@
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/common/uhugeint.hpp"
-#include "iresearch/common/unique_ptr.hpp"
-#include "iresearch/common/vector.hpp"
+#include <memory>
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector/string_vector.hpp"
 #include "iresearch/common/vector/unified_vector_format.hpp"
@@ -121,7 +119,7 @@ static void CreateMetadata(UnifiedVariantVectorData &variant, Vector &metadata, 
 		auto decoded_metadata = VariantMetadata(metadata_blob);
 		D_ASSERT(decoded_metadata.strings.size() == dictionary_count);
 		for (idx_t i = 0; i < dictionary_count; i++) {
-			D_ASSERT(decoded_metadata.strings[i] == variant.GetKey(row, i).GetString());
+			D_ASSERT(decoded_metadata.strings[i] == variant.GetKey(row, i).AsView());
 		}
 #endif
 	}
@@ -129,7 +127,7 @@ static void CreateMetadata(UnifiedVariantVectorData &variant, Vector &metadata, 
 
 namespace {
 
-static unordered_set<VariantLogicalType> GetVariantType(const LogicalType &type) {
+static irs::containers::NodeHashSet<VariantLogicalType> GetVariantType(const LogicalType &type) {
 	if (type.id() == LogicalTypeId::ANY) {
 		return {};
 	}
@@ -184,12 +182,12 @@ public:
 	}
 
 public:
-	const unordered_set<VariantLogicalType> &GetVariantTypes() override {
+	const irs::containers::NodeHashSet<VariantLogicalType> &GetVariantTypes() override {
 		return variant_types;
 	}
 
 private:
-	unordered_set<VariantLogicalType> variant_types;
+	irs::containers::NodeHashSet<VariantLogicalType> variant_types;
 };
 
 struct ParquetVariantShredding : public VariantShredding {
@@ -209,9 +207,9 @@ protected:
 
 } // namespace
 
-vector<idx_t> GetChildIndices(const UnifiedVariantVectorData &variant, idx_t row, const VariantNestedData &nested_data,
+std::vector<idx_t> GetChildIndices(const UnifiedVariantVectorData &variant, idx_t row, const VariantNestedData &nested_data,
                               optional_ptr<ParquetVariantShreddingState> shredding_state) {
-	vector<idx_t> child_indices;
+	std::vector<idx_t> child_indices;
 	if (!shredding_state || shredding_state->type.id() != LogicalTypeId::STRUCT) {
 		for (idx_t i = 0; i < nested_data.child_count; i++) {
 			child_indices.push_back(i);
@@ -224,7 +222,7 @@ vector<idx_t> GetChildIndices(const UnifiedVariantVectorData &variant, idx_t row
 		auto keys_index = variant.GetKeysIndex(row, i + nested_data.children_idx);
 		auto &key = variant.GetKey(row, keys_index);
 
-		if (shredded_fields.count(key.GetString())) {
+		if (shredded_fields.count(key.AsView())) {
 			//! This field is shredded on, omit it from the value
 			continue;
 		}
@@ -234,7 +232,7 @@ vector<idx_t> GetChildIndices(const UnifiedVariantVectorData &variant, idx_t row
 }
 
 static idx_t AnalyzeValueData(const UnifiedVariantVectorData &variant, idx_t row, uint32_t values_index,
-                              vector<uint32_t> &offsets, optional_ptr<ParquetVariantShreddingState> shredding_state) {
+                              std::vector<uint32_t> &offsets, optional_ptr<ParquetVariantShreddingState> shredding_state) {
 	idx_t total_size = 0;
 	//! Every value has at least a value header
 	total_size++;
@@ -459,7 +457,7 @@ void CopyUUIDData(const UnifiedVariantVectorData &variant, data_ptr_t &value_dat
 }
 
 static void WritePrimitiveValueData(const UnifiedVariantVectorData &variant, idx_t row, uint32_t values_index,
-                                    data_ptr_t &value_data, const vector<uint32_t> &offsets, idx_t &offset_index) {
+                                    data_ptr_t &value_data, const std::vector<uint32_t> &offsets, idx_t &offset_index) {
 	VariantLogicalType type_id = VariantLogicalType::VARIANT_NULL;
 	if (variant.RowIsValid(row)) {
 		type_id = variant.GetTypeId(row, values_index);
@@ -626,7 +624,7 @@ static void WritePrimitiveValueData(const UnifiedVariantVectorData &variant, idx
 }
 
 static void WriteValueData(const UnifiedVariantVectorData &variant, idx_t row, uint32_t values_index,
-                           data_ptr_t &value_data, const vector<uint32_t> &offsets, idx_t &offset_index,
+                           data_ptr_t &value_data, const std::vector<uint32_t> &offsets, idx_t &offset_index,
                            optional_ptr<ParquetVariantShreddingState> shredding_state) {
 	VariantLogicalType type_id = VariantLogicalType::VARIANT_NULL;
 	if (variant.RowIsValid(row)) {
@@ -806,7 +804,7 @@ static void CreateValues(UnifiedVariantVectorData &variant, Vector &value, optio
 		}
 
 		//! The (relative) offsets for each value, in the case of nesting
-		vector<uint32_t> offsets;
+		std::vector<uint32_t> offsets;
 		//! Determine the size of this 'value' blob
 		idx_t blob_length = AnalyzeValueData(variant, row, value_index, offsets, shredding_state);
 		if (!blob_length) {

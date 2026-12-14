@@ -62,7 +62,7 @@ class SearchTableChangesRows : public sdb::test::OneRowSegmentsTest {
     for (duckdb::idx_t i = 0; i < count; ++i) {
       values[i] = _next_row++;
     }
-    chunk.SetCardinality(count);
+    chunk.SetCardinalityUnsafe(count);
     auto rows = std::make_unique<duckdb::ColumnDataCollection>(
       duckdb::BufferManager::GetBufferManager(EngineDb()), _types);
     rows->Append(chunk);
@@ -73,7 +73,7 @@ class SearchTableChangesRows : public sdb::test::OneRowSegmentsTest {
   }
 
  private:
-  duckdb::vector<duckdb::LogicalType> _types{duckdb::LogicalType::BIGINT};
+  std::vector<duckdb::LogicalType> _types{duckdb::LogicalType::BIGINT};
   std::vector<sdb::connector::ColumnId> _columns{0};
   int64_t _next_row = 0;
 };

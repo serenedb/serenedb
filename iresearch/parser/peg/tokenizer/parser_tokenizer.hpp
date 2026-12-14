@@ -5,7 +5,7 @@ namespace duckdb {
 
 class ParserTokenizerBehavior : public TokenizerBehavior {
 public:
-	ParserTokenizerBehavior(std::string_view sql, vector<MatcherToken> &tokens);
+	ParserTokenizerBehavior(std::string_view sql, std::vector<MatcherToken> &tokens);
 	~ParserTokenizerBehavior() override = default;
 
 	void PushToken(idx_t start, idx_t end, TokenType type, bool unterminated = false) override;

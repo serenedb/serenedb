@@ -88,7 +88,7 @@ public:
 	}
 
 	virtual void Reset(ClientContext &context) {
-		annotated_lock_guard<annotated_mutex> guard(lock);
+		absl::MutexLock guard(lock);
 		ResetBlocking();
 		state = SinkFinalizeType::READY;
 	}
@@ -154,7 +154,7 @@ public:
 	}
 
 	virtual void Reset(ClientContext &context) {
-		annotated_lock_guard<annotated_mutex> guard(lock);
+		absl::MutexLock guard(lock);
 		ResetBlocking();
 	}
 

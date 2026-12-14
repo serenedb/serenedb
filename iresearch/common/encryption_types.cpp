@@ -5,7 +5,7 @@ namespace duckdb {
 
 static constexpr EncryptionTypes::EncryptionVersion MAX_VERSION = EncryptionTypes::V0_1;
 
-string EncryptionTypes::CipherToString(CipherType cipher_p) {
+std::string EncryptionTypes::CipherToString(CipherType cipher_p) {
 	switch (cipher_p) {
 	case GCM:
 		return "GCM";
@@ -27,21 +27,21 @@ EncryptionNonce::EncryptionNonce(CipherType cipher_p, Version version_p) : versi
 		// for prior versions
 		// nonce len is 16 for both GCM and CTR
 		nonce_len = MainHeader::AES_NONCE_LEN_DEPRECATED;
-		nonce = unique_ptr<data_t[]>(new data_t[nonce_len]());
+		nonce = std::unique_ptr<data_t[]>(new data_t[nonce_len]());
 		break;
 	case Version::V0_1:
 		if (cipher == CipherType::CTR) {
 			// for CTR we need a 16-byte nonce / iv
 			// the last 4 bytes (counter) are zeroed-out
 			nonce_len = MainHeader::AES_IV_LEN;
-			nonce = unique_ptr<data_t[]>(new data_t[nonce_len]());
+			nonce = std::unique_ptr<data_t[]>(new data_t[nonce_len]());
 			break;
 		}
 		// we fall through to NONE (often Parquet) with a 12-byte nonce
 		DUCKDB_EXPLICIT_FALLTHROUGH;
 	case Version::NONE:
 		nonce_len = MainHeader::AES_NONCE_LEN;
-		nonce = unique_ptr<data_t[]>(new data_t[nonce_len]());
+		nonce = std::unique_ptr<data_t[]>(new data_t[nonce_len]());
 		break;
 	default:
 		throw InvalidConfigurationException("Encryption version not recognized!");

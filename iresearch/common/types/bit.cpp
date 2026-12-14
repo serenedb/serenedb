@@ -6,6 +6,10 @@
 #include "iresearch/common/types/bit.hpp"
 #include "iresearch/common/types/string_type.hpp"
 #include "iresearch/common/string_util.hpp"
+
+#include <absl/strings/ascii.h>
+#include <absl/strings/str_cat.h>
+
 #include <cstdint>
 
 namespace duckdb {
@@ -24,7 +28,7 @@ idx_t GetBitPadding(const bitstring_t &bit_string) {
 }
 
 idx_t GetBitSize(const string_t &str) {
-	string error_message;
+	std::string error_message;
 	idx_t str_len;
 	if (!Bit::TryGetBitStringSize(str, str_len, &error_message)) {
 		throw ConversionException(error_message);
@@ -33,23 +37,24 @@ idx_t GetBitSize(const string_t &str) {
 }
 
 void ToBitThrow(string_t str, bitstring_t &output_str) {
-	string error_message;
+	std::string error_message;
 	if (!Bit::ToBit(str, output_str, &error_message)) {
 		throw ConversionException(error_message);
 	}
 }
 
-void AssignInvalidCharacterError(char c, string *error_message) {
-	auto error = StringUtil::Format("Invalid character encountered in string -> bit conversion: '%s'", string(1, c));
+void AssignInvalidCharacterError(char c, std::string *error_message) {
+	auto error =
+	    absl::StrCat("Invalid character encountered in string -> bit conversion: '", std::string_view(&c, 1), "'");
 	HandleCastError::AssignError(error, error_message);
 }
 
-bool GetByteFromHex(char char_1, char char_2, data_t &output, string *error_message) {
-	if (!StringUtil::CharacterIsHex(char_1)) {
+bool GetByteFromHex(char char_1, char char_2, data_t &output, std::string *error_message) {
+	if (!absl::ascii_isxdigit(char_1)) {
 		AssignInvalidCharacterError(char_1, error_message);
 		return false;
 	}
-	if (!StringUtil::CharacterIsHex(char_2)) {
+	if (!absl::ascii_isxdigit(char_2)) {
 		AssignInvalidCharacterError(char_2, error_message);
 		return false;
 	}
@@ -125,7 +130,7 @@ void Bit::ToString(bitstring_t bits, char *output) {
 	}
 }
 
-bool Bit::TryGetBitStringSize(string_t str, idx_t &str_len, string *error_message) {
+bool Bit::TryGetBitStringSize(string_t str, idx_t &str_len, std::string *error_message) {
 	auto len = str.GetSize();
 	auto data = const_data_ptr_cast(str.GetData());
 	idx_t bit_count = len != 0 && data[0] == 'x' ? 4 * (len - 1) : len;
@@ -133,7 +138,7 @@ bool Bit::TryGetBitStringSize(string_t str, idx_t &str_len, string *error_messag
 	return true;
 }
 
-bool Bit::ToBit(string_t str, bitstring_t &output_str, string *error_message) {
+bool Bit::ToBit(string_t str, bitstring_t &output_str, std::string *error_message) {
 	auto data = str.GetData();
 	auto len = str.GetSize();
 	if (len == 0) {
@@ -180,7 +185,7 @@ bool Bit::ToBit(string_t str, bitstring_t &output_str, string *error_message) {
 	return true;
 }
 
-bool Bit::HexToBit(string_t str, bitstring_t &output_str, string *error_message) {
+bool Bit::HexToBit(string_t str, bitstring_t &output_str, std::string *error_message) {
 	const auto data = str.GetData();
 	const auto len = str.GetSize() - 1;
 	auto output = data_ptr_cast(output_str.GetDataWriteable());
@@ -206,9 +211,9 @@ bool Bit::HexToBit(string_t str, bitstring_t &output_str, string *error_message)
 	return true;
 }
 
-string Bit::ToBit(string_t str) {
+std::string Bit::ToBit(string_t str) {
 	auto bit_len = GetBitSize(str);
-	auto buffer = make_unsafe_uniq_array_uninitialized<char>(bit_len);
+	auto buffer = std::make_unique_for_overwrite<char[]>(bit_len);
 	bitstring_t output_str(buffer.get(), UnsafeNumericCast<uint32_t>(bit_len));
 	ToBitThrow(str, output_str);
 	return output_str.GetString();
@@ -223,8 +228,8 @@ void Bit::BlobToBit(string_t blob, bitstring_t &output_str) {
 	memcpy(output + 1, data, size);
 }
 
-string Bit::BlobToBit(string_t blob) {
-	auto buffer = make_unsafe_uniq_array_uninitialized<char>(blob.GetSize() + 1);
+std::string Bit::BlobToBit(string_t blob) {
+	auto buffer = std::make_unique_for_overwrite<char[]>(blob.GetSize() + 1);
 	bitstring_t output_str(buffer.get(), UnsafeNumericCast<uint32_t>(blob.GetSize() + 1));
 	Bit::BlobToBit(blob, output_str);
 	return output_str.GetString();
@@ -250,8 +255,8 @@ void Bit::BitToBlob(bitstring_t bit, string_t &output_blob) {
 	}
 }
 
-string Bit::BitToBlob(bitstring_t bit) {
-	auto buffer = make_unsafe_uniq_array_uninitialized<char>(bit.GetSize() - 1);
+std::string Bit::BitToBlob(bitstring_t bit) {
+	auto buffer = std::make_unique_for_overwrite<char[]>(bit.GetSize() - 1);
 	string_t output_str(buffer.get(), UnsafeNumericCast<uint32_t>(bit.GetSize() - 1));
 	Bit::BitToBlob(bit, output_str);
 	return output_str.GetString();
@@ -297,7 +302,7 @@ void Bit::ExtendBitString(const bitstring_t &input, idx_t bit_length, bitstring_
 	Bit::Finalize(result);
 }
 
-bool Bit::ValidateInputBitString(const string_t &input, string *error_message) {
+bool Bit::ValidateInputBitString(const string_t &input, std::string *error_message) {
 	const char *data = input.GetData();
 	auto len = input.GetSize();
 

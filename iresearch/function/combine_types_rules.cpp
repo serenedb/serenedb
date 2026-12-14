@@ -350,8 +350,8 @@ static bool UnequalMatchesStringLiteral(const LogicalType &left, const LogicalTy
 }
 
 // Rules are matched in order, so the first matching rule wins
-const vector<CombineTypesRule> &DefaultCombineTypesRules() {
-	static const vector<CombineTypesRule> rules = {
+const std::vector<CombineTypesRule> &DefaultCombineTypesRules() {
+	static const std::vector<CombineTypesRule> rules = {
 	    {MatchesNoAlias, CombineNoAliasTypes},
 	    {UnequalMatchesVariant, CombineVariant},
 	    {UnequalMatchesNullOrUnknown, CombineNullOrUnknown},

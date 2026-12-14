@@ -3,6 +3,7 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/catalog/permissions.hpp"
+#include <absl/algorithm/container.h>
 #include <magic_enum/magic_enum.hpp>
 
 namespace duckdb {
@@ -10,10 +11,10 @@ namespace duckdb {
 struct DuckDBSettingValue {
 	Identifier name;
 	Value value;
-	string description;
-	string input_type;
-	string scope;
-	vector<Value> aliases;
+	std::string description;
+	std::string input_type;
+	std::string scope;
+	std::vector<Value> aliases;
 
 	inline bool operator<(const DuckDBSettingValue &rhs) const {
 		return name < rhs.name;
@@ -24,7 +25,7 @@ struct DuckDBSettingsData : public GlobalTableFunctionState {
 	DuckDBSettingsData() : offset(0) {
 	}
 
-	vector<DuckDBSettingValue> settings;
+	std::vector<DuckDBSettingValue> settings;
 	idx_t offset;
 };
 
@@ -33,8 +34,8 @@ struct DuckDBSettingsBindData : public TableFunctionData {
 	bool deprecated = false;
 };
 
-static unique_ptr<FunctionData> DuckDBSettingsBind(ClientContext &context, TableFunctionBindInput &input,
-                                                   vector<LogicalType> &return_types, vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> DuckDBSettingsBind(ClientContext &context, TableFunctionBindInput &input,
+                                                   std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	names.emplace_back("name");
 	return_types.emplace_back(LogicalType::VARCHAR);
 
@@ -56,7 +57,7 @@ static unique_ptr<FunctionData> DuckDBSettingsBind(ClientContext &context, Table
 	names.emplace_back("typed_value");
 	return_types.emplace_back(LogicalType::VARIANT());
 
-	auto result = make_uniq<DuckDBSettingsBindData>();
+	auto result = std::make_unique<DuckDBSettingsBindData>();
 	for (auto name : {"debug", "deprecated"}) {
 		auto it = input.named_parameters.find(name);
 		if (it != input.named_parameters.end() && it->second.IsNull()) {
@@ -74,11 +75,11 @@ static unique_ptr<FunctionData> DuckDBSettingsBind(ClientContext &context, Table
 	return std::move(result);
 }
 
-unique_ptr<GlobalTableFunctionState> DuckDBSettingsInit(ClientContext &context, TableFunctionInitInput &input) {
-	auto result = make_uniq<DuckDBSettingsData>();
+std::unique_ptr<GlobalTableFunctionState> DuckDBSettingsInit(ClientContext &context, TableFunctionInitInput &input) {
+	auto result = std::make_unique<DuckDBSettingsData>();
 	auto &bind_data = input.bind_data->Cast<DuckDBSettingsBindData>();
 
-	identifier_map_t<vector<Value>> aliases;
+	identifier_map_t<std::vector<Value>> aliases;
 	for (idx_t i = 0; i < DBConfig::GetAliasCount(); i++) {
 		auto alias = DBConfig::GetAliasByIndex(i);
 		aliases[alias->setting_name].emplace_back(alias->alias);
@@ -86,7 +87,7 @@ unique_ptr<GlobalTableFunctionState> DuckDBSettingsInit(ClientContext &context, 
 
 	auto &config = DBConfig::GetConfig(context);
 	const auto &role = Role(context, input.bound_role);
-	auto visible = [&](const string &name) {
+	auto visible = [&](const std::string &name) {
 		return Settings::IsVisible(context, role, Identifier(name));
 	};
 	auto options_count = DBConfig::GetOptionCount();
@@ -159,7 +160,7 @@ unique_ptr<GlobalTableFunctionState> DuckDBSettingsInit(ClientContext &context, 
 
 		result->settings.push_back(std::move(value));
 	}
-	std::sort(result->settings.begin(), result->settings.end());
+	absl::c_sort(result->settings);
 	return std::move(result);
 }
 

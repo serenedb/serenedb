@@ -51,7 +51,7 @@ bool TouchesUtf8Boundary(const char *data, uint32_t len) {
 	return Utf8Proc::IsContinuation(first) || (last & 0x80) != 0;
 }
 
-void DeltaLengthByteArrayDecoder::Read(shared_ptr<ResizeableBuffer> &block_ref, uint8_t *defines, idx_t read_count,
+void DeltaLengthByteArrayDecoder::Read(std::shared_ptr<ResizeableBuffer> &block_ref, uint8_t *defines, idx_t read_count,
                                        Vector &result, idx_t result_offset) {
 	if (defines) {
 		ReadInternal<true>(block_ref, defines, read_count, result, result_offset);
@@ -61,7 +61,7 @@ void DeltaLengthByteArrayDecoder::Read(shared_ptr<ResizeableBuffer> &block_ref, 
 }
 
 template <bool HAS_DEFINES>
-void DeltaLengthByteArrayDecoder::ReadInternal(shared_ptr<ResizeableBuffer> &block_ref, uint8_t *const defines,
+void DeltaLengthByteArrayDecoder::ReadInternal(std::shared_ptr<ResizeableBuffer> &block_ref, uint8_t *const defines,
                                                const idx_t read_count, Vector &result, const idx_t result_offset) {
 	auto &block = *block_ref;
 	const auto length_data = reinterpret_cast<uint32_t *>(length_buffer.ptr);

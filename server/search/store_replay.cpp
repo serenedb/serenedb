@@ -69,7 +69,7 @@ void StoreReplay::Add(const irs::SegmentEntry& segment) {
 void StoreReplay::Append(
   duckdb::Catalog& catalog, uint64_t first,
   std::shared_ptr<const std::vector<connector::ColumnId>> columns,
-  duckdb::unique_ptr<duckdb::DataChunk> rows) {
+  std::unique_ptr<duckdb::DataChunk> rows) {
   _replayed = true;
   SDB_ENSURE(first >= _memory_end, "the WAL appends rows at ", first,
              ", below the end of the rows before them at ", _memory_end);

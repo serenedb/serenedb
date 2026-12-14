@@ -9,7 +9,7 @@
 #pragma once
 
 #include "iresearch/common/constants.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 
 namespace duckdb {
 
@@ -63,8 +63,8 @@ enum class OptimizerType : uint32_t {
 	REDUNDANT_ORDER_KEYS = 46
 };
 
-string OptimizerTypeToString(OptimizerType type);
-OptimizerType OptimizerTypeFromString(const string &str);
-vector<string> ListAllOptimizers();
+std::string_view OptimizerTypeToString(OptimizerType type);
+OptimizerType OptimizerTypeFromString(std::string_view str);
+std::vector<std::string> ListAllOptimizers();
 
 } // namespace duckdb

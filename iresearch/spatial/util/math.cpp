@@ -1,5 +1,8 @@
 #include "iresearch/spatial/util/math.hpp"
-#include "iresearch/common/string_util.hpp"
+#include "iresearch/common/assert.hpp"
+
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_format.h>
 
 #include <charconv>
 
@@ -17,33 +20,33 @@ static void FormatDouble(T &buffer, double d, int32_t precision) {
 	buffer.insert(buffer.end(), buf, buf + len);
 }
 
-void MathUtil::format_coord(double x, double y, vector<char> &buffer, int32_t precision) {
+void MathUtil::format_coord(double x, double y, std::vector<char> &buffer, int32_t precision) {
 	D_ASSERT(precision >= 0 && precision <= 15);
 	FormatDouble(buffer, x, precision);
 	buffer.push_back(' ');
 	FormatDouble(buffer, y, precision);
 }
 
-void MathUtil::format_coord(double d, vector<char> &buffer, int32_t precision) {
+void MathUtil::format_coord(double d, std::vector<char> &buffer, int32_t precision) {
 	FormatDouble(buffer, d, precision);
 }
 
-string MathUtil::format_coord(double d) {
-	string result;
+std::string MathUtil::format_coord(double d) {
+	std::string result;
 	FormatDouble(result, d, 15);
 	return result;
 }
 
-string MathUtil::format_coord(double x, double y) {
-	string result;
+std::string MathUtil::format_coord(double x, double y) {
+	std::string result;
 	FormatDouble(result, x, 15);
 	result.push_back(' ');
 	FormatDouble(result, y, 15);
 	return result;
 }
 
-string MathUtil::format_coord(double x, double y, double zm) {
-	string result;
+std::string MathUtil::format_coord(double x, double y, double zm) {
+	std::string result;
 	FormatDouble(result, x, 15);
 	result.push_back(' ');
 	FormatDouble(result, y, 15);
@@ -52,8 +55,8 @@ string MathUtil::format_coord(double x, double y, double zm) {
 	return result;
 }
 
-string MathUtil::format_coord(double x, double y, double z, double m) {
-	string result;
+std::string MathUtil::format_coord(double x, double y, double z, double m) {
+	std::string result;
 	FormatDouble(result, x, 15);
 	result.push_back(' ');
 	FormatDouble(result, y, 15);
@@ -66,13 +69,13 @@ string MathUtil::format_coord(double x, double y, double z, double m) {
 
 #else
 
-static string FormatTrimmed(double d, int32_t precision) {
+static std::string FormatTrimmed(double d, int32_t precision) {
 	if (d == 0) {
 		d = 0;
 	}
-	auto str = StringUtil::Format(StringUtil::Format("%%.%df", precision), d);
+	auto str = absl::StrFormat("%.*f", precision, d);
 	const auto dot = str.find('.');
-	if (dot == string::npos) {
+	if (dot == std::string::npos) {
 		return str;
 	}
 	auto last = str.find_last_not_of('0');
@@ -83,46 +86,46 @@ static string FormatTrimmed(double d, int32_t precision) {
 	return str;
 }
 
-void MathUtil::format_coord(double x, double y, vector<char> &buffer, int32_t precision) {
-	D_ASSERT(precision >= 0 && precision <= 15);
-	const auto str = FormatTrimmed(x, precision) + " " + FormatTrimmed(y, precision);
-	buffer.insert(buffer.end(), str.c_str(), str.c_str() + str.size());
+void MathUtil::format_coord(double x, double y, std::vector<char> &buffer, int32_t precision) {
+	format_coord(x, buffer, precision);
+	buffer.push_back(' ');
+	format_coord(y, buffer, precision);
 }
 
-void MathUtil::format_coord(double d, vector<char> &buffer, int32_t precision) {
+void MathUtil::format_coord(double d, std::vector<char> &buffer, int32_t precision) {
 	D_ASSERT(precision >= 0 && precision <= 15);
 	const auto str = FormatTrimmed(d, precision);
 	buffer.insert(buffer.end(), str.c_str(), str.c_str() + str.size());
 }
 
-static string FormatShortest(double d) {
+static std::string FormatShortest(double d) {
 	if (d == 0) {
 		d = 0;
 	}
 	char buf[64];
 	const auto res = std::to_chars(buf, buf + sizeof(buf), d);
-	string str(buf, res.ptr);
+	const std::string_view str(buf, res.ptr - buf);
 	const auto dot = str.find('.');
-	if (dot != string::npos && str.find('e') == string::npos && str.size() - dot - 1 > 15) {
+	if (dot != std::string_view::npos && str.find('e') == std::string_view::npos && str.size() - dot - 1 > 15) {
 		return FormatTrimmed(d, 15);
 	}
-	return str;
+	return std::string(str);
 }
 
-string MathUtil::format_coord(double d) {
+std::string MathUtil::format_coord(double d) {
 	return FormatShortest(d);
 }
 
-string MathUtil::format_coord(double x, double y) {
-	return FormatShortest(x) + " " + FormatShortest(y);
+std::string MathUtil::format_coord(double x, double y) {
+	return absl::StrCat(FormatShortest(x), " ", FormatShortest(y));
 }
 
-string MathUtil::format_coord(double x, double y, double zm) {
-	return FormatShortest(x) + " " + FormatShortest(y) + " " + FormatShortest(zm);
+std::string MathUtil::format_coord(double x, double y, double zm) {
+	return absl::StrCat(FormatShortest(x), " ", FormatShortest(y), " ", FormatShortest(zm));
 }
 
-string MathUtil::format_coord(double x, double y, double z, double m) {
-	return FormatShortest(x) + " " + FormatShortest(y) + " " + FormatShortest(z) + " " + FormatShortest(m);
+std::string MathUtil::format_coord(double x, double y, double z, double m) {
+	return absl::StrCat(FormatShortest(x), " ", FormatShortest(y), " ", FormatShortest(z), " ", FormatShortest(m));
 }
 
 #endif

@@ -3,7 +3,6 @@
 #include "iresearch/tpch/dbgen/tpch_constants.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/fault_points.hpp"
-#include "iresearch/common/mutex.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/date.hpp"
 #include "iresearch/parser/column_definition.hpp"
@@ -23,11 +22,14 @@
 #include "iresearch/tpch/dbgen/rng64.h"
 #include "iresearch/tpch/dbgen/dsstypes.h"
 
+#include <absl/synchronization/mutex.h>
+
 #include <cassert>
 #include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstring>
+#include <memory>
 #include <mutex>
 
 using namespace duckdb;
@@ -35,7 +37,7 @@ using namespace duckdb;
 namespace tpch {
 
 struct tpch_append_information {
-	duckdb::unique_ptr<TableAppendSink> sink;
+	std::unique_ptr<TableAppendSink> sink;
 	DataChunk chunk;
 	idx_t row = 0;
 	idx_t active_row = DConstants::INVALID_INDEX;
@@ -560,7 +562,7 @@ static void gen_tbl(ClientContext &context, int tnum, DSS_HUGE count, tpch_appen
 	}
 }
 
-string get_table_name(int num) {
+std::string get_table_name(int num) {
 	switch (num) {
 	case PART:
 		return "part";
@@ -685,7 +687,7 @@ const LogicalType LineitemInfo::Types[] = {
     LogicalType(LogicalTypeId::VARCHAR)};
 
 template <class T>
-static void ValidateTPCHTableSchema(const TableCatalogEntry &table, const string &table_name) {
+static void ValidateTPCHTableSchema(const TableCatalogEntry &table, const std::string &table_name) {
 	const auto &columns = table.GetColumns();
 
 	if (columns.LogicalColumnCount() != T::ColumnCount) {
@@ -713,17 +715,17 @@ static void ValidateTPCHTableSchema(const TableCatalogEntry &table, const string
 
 template <class T>
 static void CreateTPCHTable(ClientContext &context, const Identifier &catalog_name, const Identifier &schema,
-                            string suffix) {
-	auto table_name = string(T::Name) + suffix;
+                            std::string suffix) {
+	auto table_name = std::string(T::Name) + suffix;
 	auto qualified_name = QualifiedName(catalog_name, schema, Identifier(table_name));
 
-	auto info = make_uniq<CreateTableInfo>();
+	auto info = std::make_unique<CreateTableInfo>();
 	info->SetQualifiedName(qualified_name);
 	info->on_conflict = OnCreateConflict::IGNORE_ON_CONFLICT;
 	info->temporary = false;
 	for (idx_t i = 0; i < T::ColumnCount; i++) {
 		info->columns.AddColumn(ColumnDefinition(T::Columns[i], T::Types[i]));
-		info->constraints.push_back(make_uniq<NotNullConstraint>(LogicalIndex(i)));
+		info->constraints.push_back(std::make_unique<NotNullConstraint>(LogicalIndex(i)));
 	}
 	auto &catalog = Catalog::GetCatalog(context, catalog_name);
 	catalog.CreateTable(context, std::move(info));
@@ -734,7 +736,7 @@ static void CreateTPCHTable(ClientContext &context, const Identifier &catalog_na
 }
 
 void DBGenWrapper::CreateTPCHSchema(ClientContext &context, const Identifier &catalog, const Identifier &schema,
-                                    string suffix) {
+                                    std::string suffix) {
 	CreateTPCHTable<RegionInfo>(context, catalog, schema, suffix);
 	CreateTPCHTable<NationInfo>(context, catalog, schema, suffix);
 	CreateTPCHTable<SupplierInfo>(context, catalog, schema, suffix);
@@ -771,13 +773,13 @@ void skip(int table, int children, DSS_HUGE step, DBGenContext &dbgen_ctx) {
 }
 
 struct TPCHDBgenParameters {
-	TPCHDBgenParameters(ClientContext &context, Catalog &catalog, const Identifier &schema, const string &suffix) {
+	TPCHDBgenParameters(ClientContext &context, Catalog &catalog, const Identifier &schema, const std::string &suffix) {
 		tables.resize(REGION + 1);
 		appends.resize(REGION + 1);
 		for (size_t i = PART; i <= REGION; i++) {
 			auto tname = get_table_name(i);
 			if (!tname.empty()) {
-				string full_tname = string(tname) + string(suffix);
+				std::string full_tname = std::string(tname) + std::string(suffix);
 				auto &tbl_catalog = catalog.GetEntry<TableCatalogEntry>(
 				    context, QualifiedName(catalog.GetName(), schema, Identifier(full_tname)));
 				tables[i] = &tbl_catalog;
@@ -794,8 +796,8 @@ struct TPCHDBgenParameters {
 		}
 	}
 
-	vector<optional_ptr<TableCatalogEntry>> tables;
-	vector<unique_ptr<TableAppend>> appends;
+	std::vector<optional_ptr<TableCatalogEntry>> tables;
+	std::vector<std::unique_ptr<TableAppend>> appends;
 };
 
 static constexpr int DBGEN_TABLES[] = {SUPP, CUST, ORDER_LINE, PART_PSUPP, NATION, REGION};
@@ -889,10 +891,10 @@ static idx_t GetDefaultTableChildCount(const DBGenContext &dbgen_ctx, int table_
 class TPCHDataAppender {
 public:
 	TPCHDataAppender(ClientContext &context, TPCHDBgenParameters &parameters, DBGenContext base_context,
-	                 optional_ptr<atomic<idx_t>> generated_work_counter = nullptr, int target_table = -1)
+	                 optional_ptr<std::atomic<idx_t>> generated_work_counter = nullptr, int target_table = -1)
 	    : context(context), parameters(parameters), generated_work_counter(generated_work_counter) {
 		dbgen_ctx = base_context;
-		append_info = duckdb::unique_ptr<tpch_append_information[]>(new tpch_append_information[REGION + 1]);
+		append_info = std::unique_ptr<tpch_append_information[]>(new tpch_append_information[REGION + 1]);
 		for (size_t i = PART; i <= REGION; i++) {
 			if (target_table != -1 && !DBGenPhysicalTableMatches(target_table, NumericCast<int>(i))) {
 				continue;
@@ -965,19 +967,19 @@ public:
 private:
 	ClientContext &context;
 	TPCHDBgenParameters &parameters;
-	optional_ptr<atomic<idx_t>> generated_work_counter;
+	optional_ptr<std::atomic<idx_t>> generated_work_counter;
 	idx_t generated_work = 0;
-	unique_ptr<tpch_append_information[]> append_info;
+	std::unique_ptr<tpch_append_information[]> append_info;
 	DBGenContext dbgen_ctx;
 };
 
 struct FinishedDBGenAppender {
-	FinishedDBGenAppender(DBGenWorkItem work_item, unique_ptr<TPCHDataAppender> appender)
+	FinishedDBGenAppender(DBGenWorkItem work_item, std::unique_ptr<TPCHDataAppender> appender)
 	    : work_item(work_item), appender(std::move(appender)) {
 	}
 
 	DBGenWorkItem work_item;
-	unique_ptr<TPCHDataAppender> appender;
+	std::unique_ptr<TPCHDataAppender> appender;
 };
 
 class ParallelTPCHAppendTask : public BaseExecutorTask {
@@ -991,7 +993,7 @@ public:
 		appender.Flush();
 	}
 
-	string TaskType() const override {
+	std::string TaskType() const override {
 		return "ParallelTPCHAppend";
 	}
 
@@ -1003,13 +1005,13 @@ private:
 DBGenGenerator::~DBGenGenerator() {
 }
 
-static shared_ptr<DBGenTextPool> AcquireTextPool() {
-	static mutex lock;
-	static weak_ptr<DBGenTextPool> shared_pool;
-	lock_guard<mutex> guard(lock);
+static std::shared_ptr<DBGenTextPool> AcquireTextPool() {
+	static absl::Mutex lock;
+	static std::weak_ptr<DBGenTextPool> shared_pool;
+	absl::MutexLock guard(lock);
 	auto pool = shared_pool.lock();
 	if (!pool) {
-		pool = make_shared_ptr<DBGenTextPool>();
+		pool = std::make_shared<DBGenTextPool>();
 		shared_pool = pool;
 	}
 	return pool;
@@ -1018,7 +1020,7 @@ static shared_ptr<DBGenTextPool> AcquireTextPool() {
 class TPCHDBGenGenerator : public DBGenGenerator {
 public:
 	TPCHDBGenGenerator(ClientContext &context, double flt_scale, const Identifier &catalog_name,
-	                   const Identifier &schema, string suffix, int children, int current_step)
+	                   const Identifier &schema, std::string suffix, int children, int current_step)
 	    : context(context), flt_scale(flt_scale), children(children), current_step(current_step) {
 		// NaN compares false against every scale factor check, and reaches an out-of-range cast below
 		if (Value::IsNan(flt_scale)) {
@@ -1043,7 +1045,7 @@ public:
 		}
 
 		auto &catalog = Catalog::GetCatalog(context, catalog_name);
-		parameters = make_uniq<TPCHDBgenParameters>(context, catalog, schema, suffix);
+		parameters = std::make_unique<TPCHDBgenParameters>(context, catalog, schema, suffix);
 
 		load_dists(TEXT_POOL_SIZE, &base_context);
 		text_pool = AcquireTextPool();
@@ -1230,17 +1232,17 @@ private:
 		if (parallel_work_offset < parallel_work_items.size()) {
 			TaskExecutor executor(context);
 
-			vector<unique_ptr<TPCHDataAppender>> new_appenders;
+			std::vector<std::unique_ptr<TPCHDataAppender>> new_appenders;
 			new_appenders.reserve(parallel_thread_count);
 			auto launched_offset = parallel_work_offset;
 			for (idx_t thr_idx = 0; thr_idx < parallel_thread_count && launched_offset < parallel_work_items.size();
 			     thr_idx++, launched_offset++) {
 				auto &work_item = parallel_work_items[launched_offset];
 				new_appenders.push_back(
-				    make_uniq<TPCHDataAppender>(context, *parameters, base_context, &generated_work, work_item.table_index));
+				    std::make_unique<TPCHDataAppender>(context, *parameters, base_context, &generated_work, work_item.table_index));
 			}
 			for (auto &appender : new_appenders) {
-				auto task = make_uniq<ParallelTPCHAppendTask>(executor, *appender,
+				auto task = std::make_unique<ParallelTPCHAppendTask>(executor, *appender,
 				                                              parallel_work_items[parallel_work_offset]);
 				executor.ScheduleTask(std::move(task));
 				parallel_work_offset++;
@@ -1248,7 +1250,7 @@ private:
 			executor.WorkOnTasks();
 			for (idx_t appender_idx = 0; appender_idx < new_appenders.size(); appender_idx++) {
 				auto work_item_idx = parallel_work_offset - new_appenders.size() + appender_idx;
-				finished_appenders.push_back(make_uniq<FinishedDBGenAppender>(
+				finished_appenders.push_back(std::make_unique<FinishedDBGenAppender>(
 				    parallel_work_items[work_item_idx], std::move(new_appenders[appender_idx])));
 			}
 			return false;
@@ -1262,7 +1264,7 @@ private:
 		if (sequential_appender) {
 			return;
 		}
-		sequential_appender = make_uniq<TPCHDataAppender>(context, *parameters, base_context, &generated_work);
+		sequential_appender = std::make_unique<TPCHDataAppender>(context, *parameters, base_context, &generated_work);
 		sequential_table = 0;
 		sequential_table_started = false;
 	}
@@ -1329,19 +1331,19 @@ private:
 	int children;
 	int current_step;
 	DBGenContext base_context;
-	unique_ptr<TPCHDBgenParameters> parameters;
-	shared_ptr<DBGenTextPool> text_pool;
-	atomic<bool> finished {false};
+	std::unique_ptr<TPCHDBgenParameters> parameters;
+	std::shared_ptr<DBGenTextPool> text_pool;
+	std::atomic<bool> finished {false};
 	DBGenMode mode = DBGenMode::SEQUENTIAL;
-	atomic<idx_t> generated_work {0};
-	atomic<idx_t> flushed_work {0};
+	std::atomic<idx_t> generated_work {0};
+	std::atomic<idx_t> flushed_work {0};
 	idx_t total_work = 0;
 
 	idx_t parallel_thread_count = 1;
-	vector<DBGenWorkItem> parallel_work_items;
+	std::vector<DBGenWorkItem> parallel_work_items;
 	idx_t parallel_work_offset = 0;
-	vector<unique_ptr<FinishedDBGenAppender>> finished_appenders;
-	vector<int> parallel_next_flush_step;
+	std::vector<std::unique_ptr<FinishedDBGenAppender>> finished_appenders;
+	std::vector<int> parallel_next_flush_step;
 
 	int sequential_children = 1;
 	int sequential_start_step = 0;
@@ -1352,15 +1354,15 @@ private:
 	idx_t sequential_table_offset = 0;
 	idx_t sequential_table_count = 0;
 	idx_t sequential_table_generated = 0;
-	unique_ptr<TPCHDataAppender> sequential_appender;
+	std::unique_ptr<TPCHDataAppender> sequential_appender;
 };
 
-unique_ptr<DBGenGenerator> CreateDBGenGenerator(ClientContext &context, double sf, const Identifier &catalog,
-                                                const Identifier &schema, string suffix, int children, int step) {
-	return make_uniq<TPCHDBGenGenerator>(context, sf, catalog, schema, std::move(suffix), children, step);
+std::unique_ptr<DBGenGenerator> CreateDBGenGenerator(ClientContext &context, double sf, const Identifier &catalog,
+                                                const Identifier &schema, std::string suffix, int children, int step) {
+	return std::make_unique<TPCHDBGenGenerator>(context, sf, catalog, schema, std::move(suffix), children, step);
 }
 
-string DBGenWrapper::GetQuery(int query) {
+std::string DBGenWrapper::GetQuery(int query) {
 	if (query <= 0 || query > TPCH_QUERIES_COUNT) {
 		throw SyntaxException("Out of range TPC-H query number %d", query);
 	}
@@ -1370,7 +1372,7 @@ string DBGenWrapper::GetQuery(int query) {
 //! The stored Q11 carries the FRACTION substitution parameter for SF 1
 static constexpr const char *TPCH_Q11_SF1_FRACTION = "0.0001000000";
 
-string DBGenWrapper::GetQuery(int query, double sf) {
+std::string DBGenWrapper::GetQuery(int query, double sf) {
 	if (Value::IsNan(sf) || sf <= 0 || sf > MAX_SCALE) {
 		throw InvalidInputException("TPC-H queries require a scale factor between 0 and %d",
 		                            static_cast<int>(MAX_SCALE));
@@ -1382,11 +1384,11 @@ string DBGenWrapper::GetQuery(int query, double sf) {
 	// Q11 selects the parts whose stock value exceeds FRACTION of the total, where qgen sets FRACTION = 0.0001 / SF
 	auto fraction = StringUtil::Format("%.10f", 0.0001 / sf);
 	auto pos = result.find(TPCH_Q11_SF1_FRACTION);
-	D_ASSERT(pos != string::npos);
+	D_ASSERT(pos != std::string::npos);
 	return result.replace(pos, strlen(TPCH_Q11_SF1_FRACTION), fraction);
 }
 
-string DBGenWrapper::GetAnswer(double sf, int query) {
+std::string DBGenWrapper::GetAnswer(double sf, int query) {
 	if (query <= 0 || query > TPCH_QUERIES_COUNT) {
 		throw SyntaxException("Out of range TPC-H query number %d", query);
 	}

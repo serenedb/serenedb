@@ -9,9 +9,8 @@
 #pragma once
 
 #include <memory>
-#include "iresearch/common/string.hpp"
+#include <string>
 #include "iresearch/common/winapi.hpp"
-#include "iresearch/common/unique_ptr.hpp"
 #include "iresearch/common/typedefs.hpp"
 
 namespace duckdb {
@@ -35,7 +34,7 @@ using std::move;
 #define TEMP_CATALOG    "temp"
 #define IN_MEMORY_PATH  ":memory:"
 
-DUCKDB_API bool IsInvalidCatalog(const string &str);
+DUCKDB_API bool IsInvalidCatalog(const std::string &str);
 
 //! Special value used to signify the ROW ID of a table
 DUCKDB_API extern const column_t COLUMN_IDENTIFIER_ROW_ID;

@@ -4,6 +4,8 @@
 #include "iresearch/common/exception/conversion_exception.hpp"
 #include "iresearch/formats/utf8_validation.hpp"
 
+#include <absl/strings/match.h>
+
 namespace duckdb {
 
 namespace {
@@ -23,14 +25,14 @@ enum class DecodeErrorBehavior : uint8_t {
 DecodeErrorBehavior GetDecodeErrorBehavior(const string_t &specifier_p) {
 	auto size = specifier_p.GetSize();
 	auto data = specifier_p.GetData();
-	if (StringUtil::CIEquals(data, size, "strict", 6)) {
+	if (absl::EqualsIgnoreCase(std::string_view(data, size), "strict")) {
 		return DecodeErrorBehavior::STRICT;
-	} else if (StringUtil::CIEquals(data, size, "replace", 7)) {
+	} else if (absl::EqualsIgnoreCase(std::string_view(data, size), "replace")) {
 		return DecodeErrorBehavior::REPLACE;
-	} else if (StringUtil::CIEquals(data, size, "ignore", 6)) {
+	} else if (absl::EqualsIgnoreCase(std::string_view(data, size), "ignore")) {
 		return DecodeErrorBehavior::IGNORE;
 	} else {
-		throw ConversionException("decode error behavior specifier \"%s\" not recognized", specifier_p.GetString());
+		throw ConversionException("decode error behavior specifier \"%s\" not recognized", specifier_p.AsView());
 	}
 }
 

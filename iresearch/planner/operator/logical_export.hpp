@@ -20,17 +20,17 @@ public:
 	static constexpr const LogicalOperatorType TYPE = LogicalOperatorType::LOGICAL_EXPORT;
 
 public:
-	LogicalExport(CopyFunction function, unique_ptr<CopyInfo> copy_info, unique_ptr<BoundExportData> exported_tables);
+	LogicalExport(CopyFunction function, std::unique_ptr<CopyInfo> copy_info, std::unique_ptr<BoundExportData> exported_tables);
 
-	unique_ptr<CopyInfo> copy_info;
+	std::unique_ptr<CopyInfo> copy_info;
 	CopyFunction function;
-	unique_ptr<BoundExportData> exported_tables;
+	std::unique_ptr<BoundExportData> exported_tables;
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
 
 protected:
-	LogicalExport(ClientContext &context, unique_ptr<ParseInfo> copy_info, unique_ptr<ParseInfo> exported_tables);
+	LogicalExport(ClientContext &context, std::unique_ptr<ParseInfo> copy_info, std::unique_ptr<ParseInfo> exported_tables);
 
 	void ResolveTypes() override {
 		types.emplace_back(LogicalType::BOOLEAN);

@@ -13,6 +13,8 @@
 #include "iresearch/common/algorithm.hpp"
 #include "iresearch/planner/expression/expression_barrier.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 using Filter = FilterPushdown::Filter;
@@ -31,11 +33,11 @@ static bool ExpressionsBecomeFilters(const LogicalOperator &op) {
 	}
 }
 
-void FilterPushdown::CheckMarkToSemi(LogicalOperator &op, unordered_set<TableIndex> &referenced_bindings) {
-	vector<TableIndex> added_bindings;
+void FilterPushdown::CheckMarkToSemi(LogicalOperator &op, irs::containers::NodeHashSet<TableIndex> &referenced_bindings) {
+	std::vector<TableIndex> added_bindings;
 	if (!ExpressionsBecomeFilters(op)) {
 		LogicalOperatorVisitor::EnumerateExpressions(
-		    static_cast<const LogicalOperator &>(op), [&](const unique_ptr<Expression> *expression) {
+		    static_cast<const LogicalOperator &>(op), [&](const std::unique_ptr<Expression> *expression) {
 			    ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
 			        **expression, [&](const BoundColumnRefExpression &column_ref) {
 				        if (referenced_bindings.insert(column_ref.Binding().table_index).second) {
@@ -98,20 +100,20 @@ bool FilterPushdown::BarrierCanPassThrough(LogicalOperatorType type) {
 	}
 }
 
-vector<unique_ptr<Expression>> FilterPushdown::ExtractBarrierFilters() {
-	vector<unique_ptr<Expression>> result;
+std::vector<std::unique_ptr<Expression>> FilterPushdown::ExtractBarrierFilters() {
+	std::vector<std::unique_ptr<Expression>> result;
 	for (idx_t i = 0; i < filters.size(); i++) {
 		if (!filters[i]->has_barrier) {
 			continue;
 		}
 		result.push_back(std::move(filters[i]->filter));
-		filters.erase_at(i);
+		filters.erase(filters.begin() + i);
 		i--;
 	}
 	return result;
 }
 
-unique_ptr<LogicalOperator> FilterPushdown::Rewrite(unique_ptr<LogicalOperator> op) {
+std::unique_ptr<LogicalOperator> FilterPushdown::Rewrite(std::unique_ptr<LogicalOperator> op) {
 	StackDepth::Check();
 	D_ASSERT(!combiner.HasFilters());
 	if (!BarrierCanPassThrough(op->type)) {
@@ -173,7 +175,7 @@ ClientContext &FilterPushdown::GetContext() {
 	return optimizer.GetContext();
 }
 
-unique_ptr<LogicalOperator> FilterPushdown::PushdownJoin(unique_ptr<LogicalOperator> op) {
+std::unique_ptr<LogicalOperator> FilterPushdown::PushdownJoin(std::unique_ptr<LogicalOperator> op) {
 	D_ASSERT(op->type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN ||
 	         op->type == LogicalOperatorType::LOGICAL_ASOF_JOIN || op->type == LogicalOperatorType::LOGICAL_ANY_JOIN ||
 	         op->type == LogicalOperatorType::LOGICAL_DELIM_JOIN);
@@ -183,11 +185,11 @@ unique_ptr<LogicalOperator> FilterPushdown::PushdownJoin(unique_ptr<LogicalOpera
 	auto left_projection_map = join.left_projection_map;
 	auto right_projection_map = join.right_projection_map;
 
-	unordered_set<TableIndex> left_bindings, right_bindings;
+	irs::containers::NodeHashSet<TableIndex> left_bindings, right_bindings;
 	LogicalJoin::GetTableReferences(*op->children[0], left_bindings);
 	LogicalJoin::GetTableReferences(*op->children[1], right_bindings);
 
-	unique_ptr<LogicalOperator> result;
+	std::unique_ptr<LogicalOperator> result;
 	switch (join.join_type) {
 	case JoinType::OUTER:
 		result = PushdownOuterJoin(std::move(op), left_bindings, right_bindings);
@@ -249,19 +251,19 @@ FilterResult FilterPushdown::PushFilters() {
 	return FilterResult::SUCCESS;
 }
 
-FilterResult FilterPushdown::AddFilter(unique_ptr<Expression> expr) {
+FilterResult FilterPushdown::AddFilter(std::unique_ptr<Expression> expr) {
 	if (PushFilters() == FilterResult::UNSATISFIABLE) {
 		return FilterResult::UNSATISFIABLE;
 	}
 	return combiner.AddConjuncts(std::move(expr));
 }
 
-FilterResult FilterPushdown::RewriteAndAddFilter(unique_ptr<Expression> expr, bool require_infallible) {
+FilterResult FilterPushdown::RewriteAndAddFilter(std::unique_ptr<Expression> expr, bool require_infallible) {
 	LogicalFilter filter(std::move(expr));
 	optimizer.rewriter.VisitOperatorWithoutDerivation(filter);
 	if (require_infallible &&
-	    std::any_of(filter.expressions.begin(), filter.expressions.end(),
-	                [](const unique_ptr<Expression> &rewritten) { return rewritten->CanThrow(); })) {
+	    absl::c_any_of(filter.expressions,
+	                   [](const std::unique_ptr<Expression> &rewritten) { return rewritten->CanThrow(); })) {
 		return FilterResult::UNSUPPORTED;
 	}
 	for (auto &rewritten : filter.expressions) {
@@ -277,25 +279,25 @@ void FilterPushdown::GenerateFilters() {
 		D_ASSERT(!combiner.HasFilters());
 		return;
 	}
-	combiner.GenerateFilters([&](unique_ptr<Expression> filter) {
-		auto f = make_uniq<Filter>();
+	combiner.GenerateFilters([&](std::unique_ptr<Expression> filter) {
+		auto f = std::make_unique<Filter>();
 		f->filter = std::move(filter);
 		f->ExtractBindings();
 		filters.push_back(std::move(f));
 	});
 }
 
-unique_ptr<LogicalOperator> FilterPushdown::AddLogicalFilter(unique_ptr<LogicalOperator> op,
-                                                             vector<unique_ptr<Expression>> expressions) {
+std::unique_ptr<LogicalOperator> FilterPushdown::AddLogicalFilter(std::unique_ptr<LogicalOperator> op,
+                                                             std::vector<std::unique_ptr<Expression>> expressions) {
 	if (expressions.empty()) {
 		// No left expressions, so needn't to add an extra filter operator.
 		return op;
 	}
 	// barred expressions are evaluated after every other expression in the filter, so that they never run on rows
 	// that one of the other expressions removes
-	std::stable_partition(expressions.begin(), expressions.end(),
-	                      [](const unique_ptr<Expression> &expr) { return !ExpressionBarrier::Contains(*expr); });
-	auto filter = make_uniq<LogicalFilter>();
+	absl::c_stable_partition(expressions,
+	                         [](const std::unique_ptr<Expression> &expr) { return !ExpressionBarrier::Contains(*expr); });
+	auto filter = std::make_unique<LogicalFilter>();
 	if (op->has_estimated_cardinality) {
 		// set the filter's estimated cardinality as the child op's.
 		// if the filter is created during the filter pushdown optimization, the estimated cardinality will be later
@@ -311,8 +313,8 @@ unique_ptr<LogicalOperator> FilterPushdown::AddLogicalFilter(unique_ptr<LogicalO
 	return std::move(filter);
 }
 
-unique_ptr<LogicalOperator> FilterPushdown::PushFinalFilters(unique_ptr<LogicalOperator> op) {
-	vector<unique_ptr<Expression>> expressions;
+std::unique_ptr<LogicalOperator> FilterPushdown::PushFinalFilters(std::unique_ptr<LogicalOperator> op) {
+	std::vector<std::unique_ptr<Expression>> expressions;
 	for (auto &f : filters) {
 		expressions.push_back(std::move(f->filter));
 	}
@@ -320,7 +322,7 @@ unique_ptr<LogicalOperator> FilterPushdown::PushFinalFilters(unique_ptr<LogicalO
 	return AddLogicalFilter(std::move(op), std::move(expressions));
 }
 
-unique_ptr<LogicalOperator> FilterPushdown::PushFiltersIntoDelimJoin(unique_ptr<LogicalOperator> op) {
+std::unique_ptr<LogicalOperator> FilterPushdown::PushFiltersIntoDelimJoin(std::unique_ptr<LogicalOperator> op) {
 	for (idx_t i = 0; i < filters.size(); i++) {
 		auto &f = *filters[i];
 		for (auto &child : op->children) {
@@ -328,7 +330,7 @@ unique_ptr<LogicalOperator> FilterPushdown::PushFiltersIntoDelimJoin(unique_ptr<
 
 			// check if filter bindings can be applied to the child bindings.
 			auto child_bindings = child->GetColumnBindings();
-			unordered_set<TableIndex> child_bindings_table;
+			irs::containers::NodeHashSet<TableIndex> child_bindings_table;
 			for (auto &binding : child_bindings) {
 				child_bindings_table.insert(binding.table_index);
 			}
@@ -349,7 +351,7 @@ unique_ptr<LogicalOperator> FilterPushdown::PushFiltersIntoDelimJoin(unique_ptr<
 			// copy the filter
 			auto filter_copy = f.filter->Copy();
 			if (pushdown.AddFilter(std::move(filter_copy)) == FilterResult::UNSATISFIABLE) {
-				return make_uniq<LogicalEmptyResult>(std::move(op));
+				return std::make_unique<LogicalEmptyResult>(std::move(op));
 			}
 
 			// push the filter into the child.
@@ -357,7 +359,7 @@ unique_ptr<LogicalOperator> FilterPushdown::PushFiltersIntoDelimJoin(unique_ptr<
 			child = pushdown.Rewrite(std::move(child));
 
 			// Don't push same filter again
-			filters.erase_at(i);
+			filters.erase(filters.begin() + i);
 			i--;
 			break;
 		}
@@ -365,7 +367,7 @@ unique_ptr<LogicalOperator> FilterPushdown::PushFiltersIntoDelimJoin(unique_ptr<
 	return op;
 }
 
-unique_ptr<LogicalOperator> FilterPushdown::FinishPushdown(unique_ptr<LogicalOperator> op) {
+std::unique_ptr<LogicalOperator> FilterPushdown::FinishPushdown(std::unique_ptr<LogicalOperator> op) {
 	// unhandled type, first perform filter pushdown in its children
 	for (auto &child : op->children) {
 		FilterPushdown pushdown(optimizer, convert_mark_joins, projection_mode);

@@ -9,17 +9,17 @@
 
 namespace duckdb {
 
-static unique_ptr<Expression> CreateColumnReference(const Expression &expr, ColumnBinding binding) {
-	unique_ptr<Expression> result = make_uniq<BoundColumnRefExpression>(expr.GetReturnType(), binding);
+static std::unique_ptr<Expression> CreateColumnReference(const Expression &expr, ColumnBinding binding) {
+	std::unique_ptr<Expression> result = std::make_unique<BoundColumnRefExpression>(expr.GetReturnType(), binding);
 	if (!expr.GetAlias().empty()) {
 		result->SetAlias(expr.GetAlias());
 	}
 	return result;
 }
 
-static unique_ptr<Expression> ReplaceProjectionBindings(LogicalProjection &proj, unique_ptr<Expression> root_expr) {
+static std::unique_ptr<Expression> ReplaceProjectionBindings(LogicalProjection &proj, std::unique_ptr<Expression> root_expr) {
 	ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
-	    root_expr, [&](BoundColumnRefExpression &colref, unique_ptr<Expression> &expr) {
+	    root_expr, [&](BoundColumnRefExpression &colref, std::unique_ptr<Expression> &expr) {
 		    D_ASSERT(colref.Depth() == 0);
 		    // replace the binding with a copy to the expression at the referenced index
 		    auto &proj_expr = proj.GetExpression(colref.Binding());
@@ -33,7 +33,7 @@ static unique_ptr<Expression> ReplaceProjectionBindings(LogicalProjection &proj,
 }
 
 static void CollectReferencedProjections(LogicalProjection &proj, const Expression &expr,
-                                         vector<bool> &referenced_projections) {
+                                         std::vector<bool> &referenced_projections) {
 	ExpressionIterator::VisitExpression<BoundColumnRefExpression>(expr, [&](const BoundColumnRefExpression &colref) {
 		D_ASSERT(colref.Depth() == 0);
 		D_ASSERT(colref.Binding().table_index == proj.table_index);
@@ -41,10 +41,10 @@ static void CollectReferencedProjections(LogicalProjection &proj, const Expressi
 	});
 }
 
-static void ReplaceFilterBindings(LogicalProjection &proj, unique_ptr<Expression> &expr, TableIndex lower_table_index,
-                                  const vector<ProjectionIndex> &lower_projection_indexes) {
+static void ReplaceFilterBindings(LogicalProjection &proj, std::unique_ptr<Expression> &expr, TableIndex lower_table_index,
+                                  const std::vector<ProjectionIndex> &lower_projection_indexes) {
 	ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
-	    expr, [&](BoundColumnRefExpression &colref, unique_ptr<Expression> &) {
+	    expr, [&](BoundColumnRefExpression &colref, std::unique_ptr<Expression> &) {
 		    D_ASSERT(colref.Depth() == 0);
 		    D_ASSERT(colref.Binding().table_index == proj.table_index);
 		    const auto projection_index = lower_projection_indexes[colref.Binding().column_index];
@@ -53,11 +53,11 @@ static void ReplaceFilterBindings(LogicalProjection &proj, unique_ptr<Expression
 	    });
 }
 
-static void AddPassThroughColumns(unique_ptr<Expression> &expr, TableIndex lower_table_index,
-                                  vector<unique_ptr<Expression>> &lower_expressions,
+static void AddPassThroughColumns(std::unique_ptr<Expression> &expr, TableIndex lower_table_index,
+                                  std::vector<std::unique_ptr<Expression>> &lower_expressions,
                                   column_binding_map_t<ProjectionIndex> &pass_through_indexes) {
 	ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
-	    expr, [&](BoundColumnRefExpression &colref, unique_ptr<Expression> &colref_expr) {
+	    expr, [&](BoundColumnRefExpression &colref, std::unique_ptr<Expression> &colref_expr) {
 		    if (colref.Depth() != 0) {
 			    return;
 		    }
@@ -71,10 +71,10 @@ static void AddPassThroughColumns(unique_ptr<Expression> &expr, TableIndex lower
 	    });
 }
 
-unique_ptr<LogicalOperator> FilterPushdown::SplitProjection(unique_ptr<LogicalOperator> op,
-                                                            vector<unique_ptr<Expression>> split_expressions) {
+std::unique_ptr<LogicalOperator> FilterPushdown::SplitProjection(std::unique_ptr<LogicalOperator> op,
+                                                            std::vector<std::unique_ptr<Expression>> split_expressions) {
 	auto &proj = op->Cast<LogicalProjection>();
-	vector<bool> referenced_projections(proj.expressions.size(), false);
+	std::vector<bool> referenced_projections(proj.expressions.size(), false);
 	for (auto &expr : split_expressions) {
 		CollectReferencedProjections(proj, *expr, referenced_projections);
 	}
@@ -90,8 +90,8 @@ unique_ptr<LogicalOperator> FilterPushdown::SplitProjection(unique_ptr<LogicalOp
 	}
 
 	const auto lower_table_index = optimizer.binder.GenerateTableIndex();
-	vector<ProjectionIndex> lower_projection_indexes(proj.expressions.size());
-	vector<unique_ptr<Expression>> lower_expressions;
+	std::vector<ProjectionIndex> lower_projection_indexes(proj.expressions.size());
+	std::vector<std::unique_ptr<Expression>> lower_expressions;
 	for (idx_t projection_index = 0; projection_index < proj.expressions.size(); projection_index++) {
 		if (!referenced_projections[projection_index]) {
 			continue;
@@ -113,7 +113,7 @@ unique_ptr<LogicalOperator> FilterPushdown::SplitProjection(unique_ptr<LogicalOp
 		ReplaceFilterBindings(proj, expr, lower_table_index, lower_projection_indexes);
 	}
 
-	auto lower_projection = make_uniq<LogicalProjection>(lower_table_index, std::move(lower_expressions));
+	auto lower_projection = std::make_unique<LogicalProjection>(lower_table_index, std::move(lower_expressions));
 	if (op->children[0]->has_estimated_cardinality) {
 		lower_projection->SetEstimatedCardinality(op->children[0]->estimated_cardinality);
 	}
@@ -122,7 +122,7 @@ unique_ptr<LogicalOperator> FilterPushdown::SplitProjection(unique_ptr<LogicalOp
 	return op;
 }
 
-unique_ptr<LogicalOperator> FilterPushdown::PushdownProjection(unique_ptr<LogicalOperator> op) {
+std::unique_ptr<LogicalOperator> FilterPushdown::PushdownProjection(std::unique_ptr<LogicalOperator> op) {
 	D_ASSERT(op->type == LogicalOperatorType::LOGICAL_PROJECTION);
 	auto &proj = op->Cast<LogicalProjection>();
 	// push filter through logical projection
@@ -131,8 +131,8 @@ unique_ptr<LogicalOperator> FilterPushdown::PushdownProjection(unique_ptr<Logica
 	FilterPushdown child_pushdown(optimizer, convert_mark_joins, projection_mode);
 	// There are some expressions can not be pushed down. We should keep them
 	// and add an extra filter operator.
-	vector<unique_ptr<Expression>> remain_expressions;
-	vector<unique_ptr<Expression>> split_expressions;
+	std::vector<std::unique_ptr<Expression>> remain_expressions;
+	std::vector<std::unique_ptr<Expression>> split_expressions;
 	auto stays_on_top = [&](const Filter &f) {
 		return ReferencesVolatileExpression(proj, *f.filter) || (f.filter->CanThrow() && !f.has_barrier);
 	};
@@ -178,7 +178,7 @@ unique_ptr<LogicalOperator> FilterPushdown::PushdownProjection(unique_ptr<Logica
 			split_expressions.push_back(std::move(f.filter));
 		} else if (result == FilterResult::UNSATISFIABLE) {
 			// filter statically evaluates to false, strip tree
-			return make_uniq<LogicalEmptyResult>(std::move(op));
+			return std::make_unique<LogicalEmptyResult>(std::move(op));
 		}
 	}
 	child_pushdown.GenerateFilters();
@@ -187,7 +187,7 @@ unique_ptr<LogicalOperator> FilterPushdown::PushdownProjection(unique_ptr<Logica
 	op->children[0] = child_pushdown.Rewrite(std::move(op->children[0]));
 	if (op->children[0]->type == LogicalOperatorType::LOGICAL_EMPTY_RESULT) {
 		// child returns an empty result: generate an empty result here too
-		return make_uniq<LogicalEmptyResult>(std::move(op));
+		return std::make_unique<LogicalEmptyResult>(std::move(op));
 	}
 	if (filter_below && split_expressions.empty()) {
 		LogicalProjection::TryInlineChild(proj);

@@ -59,7 +59,7 @@ public:
 	//! Propagate statistics through a cast to VARIANT - builds fully-shredded VARIANT statistics describing
 	//! a (possibly nested) non-variant value of `source_type` with statistics `child_stats`.
 	//! Returns nullptr when the type can not be represented as a single consistent shredding.
-	DUCKDB_API static unique_ptr<BaseStatistics> StatisticsPropagateToVariant(const LogicalType &source_type,
+	DUCKDB_API static std::unique_ptr<BaseStatistics> StatisticsPropagateToVariant(const LogicalType &source_type,
 	                                                                          const BaseStatistics &child_stats);
 
 public:
@@ -97,7 +97,7 @@ public:
 
 	DUCKDB_API static bool MergeShredding(const BaseStatistics &stats, const BaseStatistics &other,
 	                                      BaseStatistics &new_stats);
-	DUCKDB_API static unique_ptr<BaseStatistics> WrapExtractedFieldAsVariant(const BaseStatistics &base_variant,
+	DUCKDB_API static std::unique_ptr<BaseStatistics> WrapExtractedFieldAsVariant(const BaseStatistics &base_variant,
 	                                                                         const BaseStatistics &extracted_field);
 
 public:
@@ -110,7 +110,7 @@ public:
 	DUCKDB_API static void Verify(const BaseStatistics &stats, const Vector &vector, const SelectionVector &sel,
 	                              idx_t count);
 	DUCKDB_API static void Copy(BaseStatistics &stats, const BaseStatistics &other);
-	DUCKDB_API static unique_ptr<BaseStatistics> PushdownExtract(const BaseStatistics &stats,
+	DUCKDB_API static std::unique_ptr<BaseStatistics> PushdownExtract(const BaseStatistics &stats,
 	                                                             const StorageIndex &index);
 
 private:

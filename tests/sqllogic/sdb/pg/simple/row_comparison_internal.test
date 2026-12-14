@@ -39,4 +39,4 @@ CREATE MACRO rci_twice(p, q) AS ROW(p, q) < ROW(1, 5) OR ROW(p, q) < ROW(0, 0);
 statement error
 SELECT rci_twice(a, 10 / b) FROM rci_div;
 ----
-db error: ERROR: Division by zero in expression (10 // b). Use TRY(...) to return NULL for this expression, or SET error_on_division_by_zero=false to return NULL for all divisions by zero.
+db error: ERROR: Division by zero in expression (10 // b). Use TRY(...) to return NULL for this expression.

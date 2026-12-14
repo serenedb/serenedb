@@ -50,8 +50,9 @@ void Match(benchmark::State& state, HttpMethod method,
   HttpRequest request;
   request.method = method;
   request.target = target;
+  sdb::network::RouteScratch scratch;
   for (auto _ : state) {
-    benchmark::DoNotOptimize(router.Match(request));
+    benchmark::DoNotOptimize(router.Match(request, scratch));
   }
 }
 

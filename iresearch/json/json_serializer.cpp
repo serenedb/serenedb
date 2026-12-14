@@ -168,7 +168,7 @@ void JsonSerializer::WriteValue(double value) {
 	PushValue(DoubleToJSONValue(builder, value));
 }
 
-void JsonSerializer::WriteValue(const string &value) {
+void JsonSerializer::WriteValue(const std::string &value) {
 	if (skip_if_empty && value.empty() && Current()->type == JSONValueType::OBJECT && CurrentPropertyCanBeOmitted()) {
 		return;
 	}

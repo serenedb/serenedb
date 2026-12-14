@@ -55,7 +55,7 @@ bool HTTPFSConnectionConfig::operator==(const HTTPFSConnectionConfig &other) con
 
 void HTTPFSUtil::SetTransportReuseDomain(HTTPFSParams &params) {
 	auto config = HTTPFSConnectionConfig::Create(params);
-	annotated_lock_guard<annotated_mutex> guard(transport_reuse_lock);
+	absl::MutexLock guard(transport_reuse_lock);
 	for (auto &entry : transport_reuse_domains) {
 		if (entry == config) {
 			params.SetTransportReuseConfig(entry, true);

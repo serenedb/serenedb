@@ -33,6 +33,7 @@ enum class Endpoint : uint8_t {
   Health,
   CatIndices,
   CatCount,
+  Authenticate,
   Bulk,
   NodesStats,
   ClusterSettings,

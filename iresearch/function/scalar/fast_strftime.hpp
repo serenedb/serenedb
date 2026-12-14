@@ -26,7 +26,7 @@ namespace duckdb {
 
 class FastStrftime {
 public:
-	bool Compile(const string &format_string);
+	bool Compile(const std::string &format_string);
 	void Execute(const Vector &input, Vector &result) const;
 
 private:
@@ -37,8 +37,8 @@ private:
 		uint32_t size;
 	};
 
-	vector<Op> ops;
-	string literals;
+	std::vector<Op> ops;
+	std::string literals;
 	int64_t granularity = 0;
 };
 

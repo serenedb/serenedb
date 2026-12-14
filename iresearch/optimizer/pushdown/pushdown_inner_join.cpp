@@ -8,9 +8,9 @@ namespace duckdb {
 
 using Filter = FilterPushdown::Filter;
 
-unique_ptr<LogicalOperator> FilterPushdown::PushdownInnerJoin(unique_ptr<LogicalOperator> op,
-                                                              unordered_set<TableIndex> &left_bindings,
-                                                              unordered_set<TableIndex> &right_bindings) {
+std::unique_ptr<LogicalOperator> FilterPushdown::PushdownInnerJoin(std::unique_ptr<LogicalOperator> op,
+                                                              irs::containers::NodeHashSet<TableIndex> &left_bindings,
+                                                              irs::containers::NodeHashSet<TableIndex> &right_bindings) {
 	auto &join = op->Cast<LogicalJoin>();
 	D_ASSERT(join.join_type == JoinType::INNER);
 	if (op->type == LogicalOperatorType::LOGICAL_DELIM_JOIN) {
@@ -23,7 +23,7 @@ unique_ptr<LogicalOperator> FilterPushdown::PushdownInnerJoin(unique_ptr<Logical
 		// any join: only one filter to add
 		if (AddFilter(std::move(any_join.condition)) == FilterResult::UNSATISFIABLE) {
 			// filter statically evaluates to false, strip tree
-			return make_uniq<LogicalEmptyResult>(std::move(op));
+			return std::make_unique<LogicalEmptyResult>(std::move(op));
 		}
 	} else {
 		// comparison join
@@ -34,14 +34,14 @@ unique_ptr<LogicalOperator> FilterPushdown::PushdownInnerJoin(unique_ptr<Logical
 			auto condition = JoinCondition::CreateExpression(std::move(i));
 			if (AddFilter(std::move(condition)) == FilterResult::UNSATISFIABLE) {
 				// filter statically evaluates to false, strip tree
-				return make_uniq<LogicalEmptyResult>(std::move(op));
+				return std::make_unique<LogicalEmptyResult>(std::move(op));
 			}
 		}
 	}
 	GenerateFilters();
 
 	// turn the inner join into a cross product
-	auto cross_product = make_uniq<LogicalCrossProduct>(std::move(op->children[0]), std::move(op->children[1]));
+	auto cross_product = std::make_unique<LogicalCrossProduct>(std::move(op->children[0]), std::move(op->children[1]));
 
 	// preserve the estimated cardinality of the operator
 	if (op->has_estimated_cardinality) {

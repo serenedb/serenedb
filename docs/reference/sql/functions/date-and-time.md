@@ -25,12 +25,12 @@ Date and time functions return the current date and time, build date and time va
 
 The functions work on these types:
 
-- [`DATE`](../../../sql/data_types/date.md): a calendar date.
-- [`TIME` and `TIMETZ`](../../../sql/data_types/time.md): a time of day. A `TIMETZ` also has an offset from UTC.
-- [`TIMESTAMP` and `TIMESTAMPTZ`](../../../sql/data_types/timestamp.md): a date and a time of day. A `TIMESTAMPTZ` is a moment, shown in the [session time zone](#set-the-session-time-zone).
-- [`INTERVAL`](../../../sql/data_types/interval.md): a length of time, such as `1 month 3 days 02:00:00`.
+- [`DATE`](../types/date-and-time.md): a calendar date.
+- [`TIME` and `TIMETZ`](../types/date-and-time.md): a time of day. A `TIMETZ` also has an offset from UTC.
+- [`TIMESTAMP` and `TIMESTAMPTZ`](../types/date-and-time.md): a date and a time of day. A `TIMESTAMPTZ` is a moment, shown in the [session time zone](#set-the-session-time-zone).
+- [`INTERVAL`](../types/date-and-time.md): a length of time, such as `1 month 3 days 02:00:00`.
 
-To turn values into text with a format string and back, see [date formatting](../../../sql/functions/dateformat.md).
+To turn values into text with a format string and back, see [date formatting](./date-formatting.md).
 
 ## Current date and time
 
@@ -145,7 +145,7 @@ Returns the `TIME` with the given hour, minute and seconds. The seconds can have
 
 ### make_timestamp(year, month, day, hour, minute, seconds) {#make_timestampbigint-bigint-bigint-bigint-bigint-double}
 
-Returns the `TIMESTAMP` with the given date and time of day. The seconds can have a fraction.
+Returns the `TIMESTAMP` with the given date and time of day. The seconds can have a fraction and are rounded to the microsecond. 60 seconds is the next minute and hour 24 is midnight of the next day; a time past 24:00:00 is an error.
 
 ### make_timestamptz
 
@@ -497,6 +497,8 @@ Returns the millennium: 3 for the years 2001 to 3000.
 
 Returns 1 for dates AD and 0 for dates BC.
 
+<SqlLogicTest id="reference/sql/functions/date-and-time/era_bc" />
+
 <a id="juliantimestamp"></a>
 
 #### julian(value) {#juliandate}
@@ -629,7 +631,7 @@ A `DATE` truncates to a `TIMESTAMP`: cast the result to get a `DATE` back. An `I
 
 #### date_trunc(part, value) {#date_truncpart-timestamp}
 
-Returns the value rounded down to the start of the part. The part is one of the parts from `decade` to `microsecond` in [Part names](#part-names), or `isoyear`. Weeks and ISO years start on a Monday. The value is a date, a timestamp or an interval, and a `TIMESTAMPTZ` is rounded in the session time zone. Also called `datetrunc`.
+Returns the value rounded down to the start of the part. The part is one of the parts from `millennium` to `microsecond` in [Part names](#part-names), or `isoyear`. Weeks and ISO years start on a Monday. A century starts with a year that ends in 00 and a millennium with one that ends in 000, such as 2000-01-01, while the `century` and `millennium` parts count from 2001. The value is a date, a timestamp or an interval, and a `TIMESTAMPTZ` is rounded in the session time zone. Also called `datetrunc`.
 
 #### date_trunc(part, timestamptz, timezone)
 
@@ -765,6 +767,8 @@ Add an interval to move a date or a timestamp, and subtract two values to get th
 
 `+` also takes its two values in the other order, as in `INTERVAL '1 day' + DATE '2024-02-29'`.
 
+With a `TIMESTAMPTZ`, an interval is added the way the [`add` function of ICU's calendar](https://unicode-org.github.io/icu-docs/apidoc/released/icu4c/classicu_1_1Calendar.html#aa6e19a88ca2225eddcbbe82313c9c095) adds it: each part of the interval moves its own calendar field, in the session time zone.
+
 Adding months or years keeps the day of the month. When the target month is shorter, the result is its last day:
 
 <SqlLogicTest id="reference/sql/functions/date-and-time/month_end" />
@@ -811,7 +815,7 @@ Returns how many boundaries of the part lie between `startdate` and `enddate`, a
 
 <SqlLogicTest id="reference/sql/functions/date-and-time/date_diff" />
 
-The part is one of the parts from `decade` to `microsecond` in [Part names](#part-names). The two values are dates, timestamps or times of day, and for times of day the part is one of `hour` to `microsecond`. `TIMESTAMPTZ` values are compared in the session time zone.
+The part is one of the parts from `millennium` to `microsecond` in [Part names](#part-names), or `isoyear`. A century starts with a year that ends in 00 and a millennium with one that ends in 000, as in `date_trunc`. The two values are dates, timestamps or times of day, and for times of day the part is one of `hour` to `microsecond`. `TIMESTAMPTZ` values are compared in the session time zone.
 
 Between two times of day:
 
@@ -831,7 +835,7 @@ Same as `date_diff`.
 
 ### date_sub(part, startdate, enddate)
 
-Returns how many whole parts fit between `startdate` and `enddate`, as a `BIGINT`: from December 31 to January 1 is zero years. A month counts once `enddate` reaches the day of the month of `startdate`, or the last day of its month. It takes the same parts and values as `date_diff`. Also called `datesub`.
+Returns how many whole parts fit between `startdate` and `enddate`, as a `BIGINT`: from December 31 to January 1 is zero years. The result is negative when `enddate` is the earlier one. A month counts once `enddate` reaches the day of the month of `startdate`, or the last day of its month. It takes the same parts and values as `date_diff`. Also called `datesub`.
 
 <SqlLogicTest id="reference/sql/functions/date-and-time/date_sub" />
 
@@ -917,7 +921,7 @@ Functions that need the parts of the value, such as `year`, `dayname` and `date_
 
 ### timetz_byte_comparable(timetz)
 
-Returns a [`UBIGINT`](../../../sql/data_types/numeric.md) that sorts `TIMETZ` values in the same order as `ORDER BY` on the values themselves. Clients receive it as a `numeric`.
+Returns a [`UBIGINT`](../types/numeric.md) that sorts `TIMETZ` values in the same order as `ORDER BY` on the values themselves. Clients receive it as a `numeric`.
 
 <SqlLogicTest id="reference/sql/functions/date-and-time/timetz_sort_key" />
 
@@ -937,7 +941,7 @@ Set `TimeZone` to a time zone name, and `RESET TimeZone` to go back to the defau
 
 ### AT TIME ZONE
 
-`AT TIME ZONE` converts between a moment and the wall-clock time in a time zone:
+`AT TIME ZONE` converts between a moment and the wall-clock time in a time zone. It takes the same zone names as `timezone`: IANA names such as `'Europe/Berlin'` and abbreviations such as `'PDT'`, in any letter case:
 
 - `timestamp AT TIME ZONE zone` reads the `TIMESTAMP` as the wall-clock time in `zone` and returns that moment as a `TIMESTAMPTZ`.
 - `timestamptz AT TIME ZONE zone` returns the wall-clock time in `zone` at that moment, as a `TIMESTAMP`.
@@ -1003,19 +1007,19 @@ Time zones have names such as `Europe/Berlin` and `America/New_York`. The `pg_ti
 
 <SqlLogicTest id="reference/sql/functions/date-and-time/time_zone_names" />
 
-[Time zones](../../../sql/data_types/timezones.md) has more on the names and their abbreviations.
+[Time zones](../types/date-and-time.md) has more on the names and their abbreviations.
 
 <a id="calendars"></a>
 
 ### Calendar
 
-The `Calendar` [setting](../../settings.md#session-and-postgresql-compatibility) picks the calendar for the parts of a `TIMESTAMPTZ`. Its default is `gregorian`, and `icu_calendar_names()` lists the calendars. `EXTRACT`, `date_part` and the part functions take a `TIMESTAMPTZ` apart in that calendar: with `japanese`, `era` gives the Japanese era and `year` the year within it. The parts of a `DATE` and a `TIMESTAMP` stay Gregorian, and every value is shown and formatted in the Gregorian calendar:
+The `Calendar` [setting](../../settings.md#session-and-postgresql-compatibility) picks the calendar for the parts of a `TIMESTAMPTZ`. Its default is `gregorian`, and `icu_calendar_names()` lists the calendars. `EXTRACT`, `date_part` and the part functions take a `TIMESTAMPTZ` apart in that calendar: with `japanese`, `era` gives the Japanese era and `year` the year within it. The parts of a `DATE` and a `TIMESTAMP` stay Gregorian. A `TIMESTAMPTZ` is shown, and formatted by `strftime`, in the calendar's own years and months: with `islamic`, `TIMESTAMPTZ '2024-07-15 12:00:00+00'` is shown as `1446-01-10 12:00:00+00`. `to_char` formats in the Gregorian calendar. The `japanese` calendar has the Gregorian months and days, so its values are shown as in `gregorian`:
 
 <SqlLogicTest id="reference/sql/functions/date-and-time/calendar" />
 
 ## Format and parse
 
-`strftime` writes a date or a timestamp as text, and `strptime` reads text into a timestamp. Both use format strings such as `%d/%m/%Y`, described in [Format specifiers](../../../sql/functions/dateformat.md#format-specifiers).
+`strftime` writes a date or a timestamp as text, and `strptime` reads text into a timestamp. Both use format strings such as `%d/%m/%Y`, described in [Format specifiers](./date-formatting.md#format-specifiers).
 
 Text in ISO 8601 form casts to a date or a timestamp without a format, and back:
 
@@ -1062,7 +1066,7 @@ Same as `strptime(text, format_list)`, but returns NULL when no format matches.
 
 ### Templates
 
-`to_char`, `to_date` and `to_timestamp(text, template)` read and write text with templates such as `YYYY-MM-DD`. See [Template patterns](../../../sql/functions/dateformat.md#template-patterns).
+`to_char`, `to_date` and `to_timestamp(text, template)` read and write text with templates such as `YYYY-MM-DD`. See [Template patterns](./date-formatting.md#template-patterns).
 
 ## Pause execution
 
@@ -1080,4 +1084,4 @@ Waits for the length of the interval.
 
 ### pg_sleep_until(timestamptz)
 
-Waits until the given moment.
+Waits until the given moment. Inside a transaction it counts from the start of the transaction, so a call that comes later in the transaction sleeps past that moment.

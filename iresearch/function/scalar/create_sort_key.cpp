@@ -260,44 +260,73 @@ struct SortKeyCompactOperator {
 	static idx_t SignificantBytes(TYPE input, uint64_t sign) {
 		const auto upper = static_cast<uint64_t>(input.upper) ^ sign;
 		const auto lower = input.lower ^ sign;
-		if (upper) {
-			return sizeof(T) - (std::countl_zero(upper) >> 3);
-		}
-		return lower ? sizeof(uint64_t) - (std::countl_zero(lower) >> 3) : 0;
+		const auto zeros = upper ? std::countl_zero(upper) : 64 + std::countl_zero(lower);
+		return sizeof(T) - (static_cast<idx_t>(zeros) >> 3);
 	}
 
 	static idx_t GetEncodeLength(TYPE input) {
 		return 1 + SignificantBytes(input, Sign(input));
 	}
 
+	template <class WORD, bool FLIP_BYTES>
+	static uint64_t DecodeWord(const_data_ptr_t input) {
+		const auto word = Radix::DecodeData<WORD>(input);
+		return FLIP_BYTES ? static_cast<WORD>(~word) : word;
+	}
+
 	template <bool FLIP_BYTES>
 	static idx_t Encode(data_ptr_t result, TYPE input) {
 		const auto sign = Sign(input);
 		const auto length = SignificantBytes(input, sign);
-		data_t bytes[sizeof(T)];
-		Store<uint64_t>(BSwapIfLE(SortKeyWord::FlipWord<FLIP_BYTES>(static_cast<uint64_t>(input.upper))), bytes);
-		Store<uint64_t>(BSwapIfLE(SortKeyWord::FlipWord<FLIP_BYTES>(input.lower)), bytes + sizeof(uint64_t));
+		const auto upper = SortKeyWord::FlipWord<FLIP_BYTES>(static_cast<uint64_t>(input.upper));
+		const auto lower = SortKeyWord::FlipWord<FLIP_BYTES>(input.lower);
 		result[0] = SortKeyWord::FlipByte<FLIP_BYTES>(static_cast<data_t>((ZERO + length) ^ sign));
-		memcpy(result + 1, bytes + sizeof(T) - length, length);
+		const auto bytes = result + 1;
+		if (length > 8) {
+			const auto shift = (length - 9) * 8;
+			Radix::EncodeData<uint64_t>(bytes, (upper << (56 - shift)) | (lower >> shift >> 8));
+			Radix::EncodeData<uint64_t>(bytes + length - 8, lower);
+		} else if (length >= 4) {
+			Radix::EncodeData<uint32_t>(bytes, static_cast<uint32_t>(lower >> ((length - 4) * 8)));
+			Radix::EncodeData<uint32_t>(bytes + length - 4, static_cast<uint32_t>(lower));
+		} else if (length >= 2) {
+			Radix::EncodeData<uint16_t>(bytes, static_cast<uint16_t>(lower >> ((length - 2) * 8)));
+			Radix::EncodeData<uint16_t>(bytes + length - 2, static_cast<uint16_t>(lower));
+		} else if (length == 1) {
+			bytes[0] = static_cast<data_t>(lower);
+		}
 		return 1 + length;
 	}
 
 	template <bool FLIP_BYTES>
 	static idx_t Decode(const_data_ptr_t input, idx_t input_size, Vector &result, TYPE &result_value) {
 		const auto head = SortKeyWord::FlipByte<FLIP_BYTES>(input[0]);
-		data_t sign = 0x00;
+		uint64_t sign = 0;
 		if constexpr (SIGNED) {
-			sign = head < ZERO ? 0xFF : 0x00;
+			sign = head < ZERO ? ~uint64_t(0) : 0;
 		}
 		const idx_t length = static_cast<data_t>(head ^ sign) - ZERO;
 		D_ASSERT(length <= sizeof(T) && length < input_size);
-		data_t bytes[sizeof(T)];
-		memset(bytes, sign, sizeof(T));
-		for (idx_t b = 0; b < length; b++) {
-			bytes[sizeof(T) - length + b] = SortKeyWord::FlipByte<FLIP_BYTES>(input[1 + b]);
+		const auto bytes = input + 1;
+		auto upper = sign;
+		auto lower = sign;
+		if (length > 8) {
+			const auto shift = (length - 9) * 8;
+			upper = (DecodeWord<uint64_t, FLIP_BYTES>(bytes) >> (56 - shift)) | (sign << shift << 8);
+			lower = DecodeWord<uint64_t, FLIP_BYTES>(bytes + length - 8);
+		} else if (length >= 4) {
+			const auto shift = (length - 4) * 8;
+			lower = (DecodeWord<uint32_t, FLIP_BYTES>(bytes) << shift) |
+			        DecodeWord<uint32_t, FLIP_BYTES>(bytes + length - 4) | (sign << shift << 32);
+		} else if (length >= 2) {
+			const auto shift = (length - 2) * 8;
+			lower = (DecodeWord<uint16_t, FLIP_BYTES>(bytes) << shift) |
+			        DecodeWord<uint16_t, FLIP_BYTES>(bytes + length - 2) | (sign << shift << 16);
+		} else if (length == 1) {
+			lower = SortKeyWord::FlipByte<FLIP_BYTES>(bytes[0]) | (sign << 8);
 		}
-		result_value.upper = static_cast<decltype(result_value.upper)>(BSwapIfLE(Load<uint64_t>(bytes)));
-		result_value.lower = BSwapIfLE(Load<uint64_t>(bytes + sizeof(uint64_t)));
+		result_value.upper = static_cast<decltype(result_value.upper)>(upper);
+		result_value.lower = lower;
 		return 1 + length;
 	}
 };

@@ -94,7 +94,7 @@ ORDER BY s DESC LIMIT 1;
 QUERY PLAN
 TOP_N (est=0) Top: 1; Order By: s DESC
   HASH_GROUP_BY (est=0) Groups: #0; Aggregates: max(#1)
-    FILTER (est=1) Expression: (length(sdb_inverted_index_term$w) > 0)
+    FILTER (est=1) Expression: (octet_length(sdb_inverted_index_term$w) > 0)
       IRESEARCH_SCAN (est=1) Index: fl_words_idx; Lookup: search; TsDict: w; Projections: sdb_inverted_index_term$w, sdb_inverted_index_term_score$w
         Index Filter:
           Levenshtein {Field: w(string); Target: cats; Max Terms: 0}

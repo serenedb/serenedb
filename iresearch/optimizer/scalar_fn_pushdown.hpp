@@ -19,11 +19,14 @@ namespace duckdb {
 struct ScalarFnCollect final : LogicalOperatorVisitor {
 	Analyses &analyses;
 	const Projections &projections;
+	//! Columns checked for NULL as they are - which checks fn(col) for NULL when fn is NULL exactly when col is
+	irs::containers::NodeHashMap<const GetAnalysis *, irs::containers::NodeHashSet<ProjectionIndex>> null_checked;
 
 	ScalarFnCollect(Analyses &analyses, const Projections &projections);
 	void VisitOperator(LogicalOperator &op) override;
 	std::unique_ptr<Expression> VisitReplace(BoundColumnRefExpression &expr, std::unique_ptr<Expression> *ptr) override;
 	std::unique_ptr<Expression> VisitReplace(BoundFunctionExpression &expr, std::unique_ptr<Expression> *ptr) override;
+	std::unique_ptr<Expression> VisitReplace(BoundOperatorExpression &expr, std::unique_ptr<Expression> *ptr) override;
 };
 
 /*

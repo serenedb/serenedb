@@ -667,6 +667,26 @@ def test_an_object_store_server_directory_needs_local_directories(
         result.stdout + result.stderr, result
 
 
+@pytest.mark.parametrize("server_directory", ["local", "s3://bucket/nowhere"])
+@pytest.mark.parametrize("flag", ["wal_directory", "temp_directory"])
+def test_a_wal_or_temporary_directory_on_an_object_store_is_refused(
+        tmp_path: Path, server_directory: str, flag: str) -> None:
+    data = tmp_path / "data"
+    local = {"wal_directory": tmp_path / "wal",
+             "temp_directory": tmp_path / "temp"}
+    flags = [f"--{name}={'s3://bucket/elsewhere' if name == flag else path}"
+             for name, path in local.items()]
+    result = subprocess.run(
+        [SERENED_BIN,
+         str(data) if server_directory == "local" else server_directory,
+         *flags, "--listen=postgres://127.0.0.1:1"],
+        capture_output=True, text=True, timeout=60)
+    assert result.returncode != 0, result
+    assert (f"--{flag} 's3://bucket/elsewhere' has to name a local "
+            "directory") in result.stdout + result.stderr, result
+    assert not data.exists()
+
+
 def _mode(path: Path) -> int:
     return stat.S_IMODE(path.stat().st_mode)
 

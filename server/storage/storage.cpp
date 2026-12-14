@@ -137,8 +137,13 @@ StorageConfig ReadStorageConfig() {
                  directory);
     RequireLocal("temp_directory", absl::GetFlag(FLAGS_temp_directory),
                  directory);
-  } else if (duckdb::Path::IsRemote(config.layout.wal)) {
-    RequireLocal("wal_directory", config.layout.wal, directory);
+  } else {
+    if (duckdb::Path::IsRemote(config.layout.wal)) {
+      RequireLocal("wal_directory", config.layout.wal, directory);
+    }
+    if (duckdb::Path::IsRemote(config.layout.temp)) {
+      RequireLocal("temp_directory", config.layout.temp, directory);
+    }
   }
   const auto resolve = [&](std::string path, std::string_view name) {
     if (path.empty()) {

@@ -700,7 +700,7 @@ void Store::Publish(std::shared_ptr<StoreVersion> state, Tick tick,
 void Store::CountPieces(const StoreVersion& state) noexcept {
   uint64_t bytes = 0;
   uint64_t dirty = 0;
-  irs::SortFootprint sort;
+  irs::SortFootprint sort_footprint;
   PieceRuns runs;
   bool run = false;
   for (const auto& entry : state.entries) {
@@ -712,13 +712,13 @@ void Store::CountPieces(const StoreVersion& state) noexcept {
     }
     if (entry->Piece()) {
       bytes += entry->segment->Bytes() + inline_bytes;
-      irs::AddSortFootprint(sort, entry->sort);
+      irs::AddSortFootprint(sort_footprint, entry->sort_footprint);
       run = runs.Next(*entry) || run;
     } else {
       dirty += inline_bytes;
     }
   }
-  _piece_bytes.store(bytes + irs::PermutedMergeBytes(sort),
+  _piece_bytes.store(bytes + irs::PermutedMergeBytes(sort_footprint),
                      std::memory_order_relaxed);
   _dirty_bytes.store(dirty, std::memory_order_relaxed);
   _merge_run.store(run, std::memory_order_relaxed);
@@ -1216,10 +1216,10 @@ std::shared_ptr<StoreEntry> Store::PieceEntry(
     return entry;
   }
   if (merged.empty()) {
-    entry->sort = irs::InputSortFootprint(entry->View(), _sort);
+    entry->sort_footprint = irs::InputSortFootprint(entry->View(), _sort);
   }
   for (const auto& input : merged) {
-    irs::AddSortFootprint(entry->sort, input->sort);
+    irs::AddSortFootprint(entry->sort_footprint, input->sort_footprint);
   }
   return entry;
 }

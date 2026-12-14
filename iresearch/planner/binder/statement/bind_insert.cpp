@@ -33,6 +33,7 @@
 #include "iresearch/storage/table_storage_info.hpp"
 #include "iresearch/parser/tableref/emptytableref.hpp"
 #include "iresearch/parser/tableref/subqueryref.hpp"
+#include "iresearch/parser/tableref/bound_ref_wrapper.hpp"
 #include "iresearch/parser/expression/lambda_expression.hpp"
 #include "iresearch/common/sql_identifier.hpp"
 
@@ -40,7 +41,6 @@
 #include <absl/strings/str_cat.h>
 
 #include <ranges>
-#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -485,9 +485,6 @@ static ReplacedColumns GetReplacedColumns(TableCatalogEntry &table, const std::v
                                           const irs::containers::NodeHashSet<column_t> &key) {
 	irs::containers::NodeHashSet<column_t> named;
 	for (auto &name : listed) {
-		if (!table.ColumnExists(name)) {
-			continue;
-		}
 		auto &column = table.GetColumn(name);
 		if (!column.Generated()) {
 			named.insert(column.Physical().index);
@@ -532,7 +529,8 @@ static bool ReadsOnly(const ParsedExpression &expr, TableCatalogEntry &table, co
 	return only;
 }
 
-std::unique_ptr<MergeIntoStatement> Binder::GenerateMergeInto(InsertQueryNode &node, TableCatalogEntry &table) {
+std::unique_ptr<MergeIntoStatement> Binder::GenerateMergeInto(InsertQueryNode &node, TableCatalogEntry &table,
+                                                         std::unique_ptr<TableRef> source) {
 	D_ASSERT(node.on_conflict_info);
 
 	auto &on_conflict_info = *node.on_conflict_info;
@@ -603,27 +601,13 @@ std::unique_ptr<MergeIntoStatement> Binder::GenerateMergeInto(InsertQueryNode &n
 		merge_into->node->using_columns = on_conflict_info.indexed_columns;
 	}
 
-	// expand any default values
-	auto values_list = node.GetValuesList();
-	if (values_list) {
-		std::vector<LogicalIndex> named_column_map;
-		if (node.columns.empty()) {
-			for (auto &col : table.GetColumns().Physical()) {
-				named_column_map.push_back(col.Logical());
-			}
-		} else {
-			// Ensure that the columns are valid.
-			for (auto &col_name : node.columns) {
-				auto col_idx = table.GetColumnIndex(col_name);
-				named_column_map.push_back(col_idx);
-			}
-		}
-		ExpandDefaultInValuesList(node, table, values_list, named_column_map);
-	}
-	// set up the data source
-	std::unique_ptr<TableRef> source;
-	if (node.select_statement) {
-		source = std::make_unique<SubqueryRef>(std::move(node.select_statement), "excluded");
+	if (source) {
+		auto select_stmt = std::make_unique<SelectStatement>();
+		auto select_node = std::make_unique<SelectNode>();
+		select_node->select_list.push_back(std::make_unique<StarExpression>());
+		select_node->from_table = std::move(source);
+		select_stmt->node = std::move(select_node);
+		source = std::make_unique<SubqueryRef>(std::move(select_stmt), "excluded");
 	} else {
 		source = std::make_unique<EmptyTableRef>();
 	}
@@ -772,21 +756,43 @@ BoundStatement Binder::BindNode(InsertQueryNode &node) {
 		}
 	}
 	BoundStatement root_select;
-	std::shared_ptr<Binder> select_by_name;
-	const auto bind_by_name = [&]() {
-		if (select_by_name || node.column_order != InsertColumnOrder::INSERT_BY_NAME) {
-			return;
-		}
-		D_ASSERT(node.select_statement);
-		select_by_name = Binder::CreateBinder(context, this);
-		root_select = select_by_name->Bind(*node.select_statement);
+	std::shared_ptr<Binder> select_binder;
+	const auto bind_select = [&]() {
+		select_binder = Binder::CreateBinder(context, this);
+		root_select = select_binder->Bind(*node.select_statement);
 	};
+	if (node.column_order == InsertColumnOrder::INSERT_BY_NAME) {
+		D_ASSERT(node.select_statement);
+		bind_select();
+		node.columns = root_select.names;
+	}
+	physical_index_vector_t<idx_t> column_index_map;
+	std::vector<LogicalIndex> named_column_map;
+	std::vector<LogicalType> expected_types;
+	BindInsertColumnList(table, node.columns, node.default_values, named_column_map, expected_types,
+	                     column_index_map);
+	if (node.select_statement && !values_list) {
+		for (auto &col_idx : named_column_map) {
+			auto &col = table.GetColumn(col_idx);
+			if (col.Generated()) {
+				throw BinderException("Cannot insert into a generated column \"%s\"", col.Name().GetIdentifierName());
+			}
+		}
+	}
+	ExpandDefaultInValuesList(node, table, values_list, named_column_map);
+	if (node.select_statement) {
+		if (!select_binder) {
+			bind_select();
+		}
+		CheckInsertColumnCountMismatch(named_column_map.size(), root_select.types.size(), !node.columns.empty(),
+		                               table.name);
+	}
+	RequireColumns(table, target, AclMode::Insert, named_column_map);
 
 	auto action_type = OnConflictAction::THROW;
 	irs::containers::NodeHashSet<column_t> on_conflict_filter;
 	std::vector<PhysicalIndex> set_columns;
 	bool replace_in_place = false;
-	std::unique_ptr<SelectStatement> unbound_select;
 	if (node.on_conflict_info) {
 		auto &on_conflict_info = *node.on_conflict_info;
 		bool merge = true;
@@ -808,12 +814,8 @@ BoundStatement Binder::BindNode(InsertQueryNode &node) {
 					}
 				}
 			} else if (arbiters.size() == 1) {
-				if (node.column_order == InsertColumnOrder::INSERT_BY_NAME && node.select_statement) {
-					unbound_select = irs::utils::downCast<SelectStatement>(node.select_statement->Copy());
-				}
-				bind_by_name();
 				auto &key = arbiters[0];
-				auto replaced = GetReplacedColumns(table, select_by_name ? root_select.names : node.columns, key);
+				auto replaced = GetReplacedColumns(table, node.columns, key);
 				const auto [in_place, exact_key] =
 				    table.catalog.GetConflictReplace(context, table, key, replaced.columns);
 				irs::containers::NodeHashSet<column_t> stored;
@@ -843,21 +845,20 @@ BoundStatement Binder::BindNode(InsertQueryNode &node) {
 			}
 		}
 		if (merge) {
-			if (unbound_select) {
-				node.select_statement = std::move(unbound_select);
-			}
 			// generate a MERGE INTO statement and bind it instead
-			const bool inserts_named = !node.columns.empty() || node.default_values;
-			if (inserts_named) {
-				RequireColumns(
-				    table, target, AclMode::Insert,
-				    node.columns |
-				        std::views::filter([&](const Identifier &name) { return table.ColumnExists(name); }) |
-				        std::views::transform([&](const Identifier &name) { return table.GetColumn(name).Logical(); }));
+			std::unique_ptr<TableRef> source;
+			if (select_binder) {
+				auto excluded = Binder::CreateBinder(context, this);
+				excluded->bind_context.AddGenericBinding(root_select.plan->GetRootIndex(), "excluded",
+				                                         root_select.names, root_select.types);
+				source = std::make_unique<BoundRefWrapper>(std::move(root_select), std::move(excluded));
 			}
-			auto merge_into = GenerateMergeInto(node, table);
-			return BindNode(*merge_into->node, inserts_named);
+			auto merge_into = GenerateMergeInto(node, table, std::move(source));
+			return BindNode(*merge_into->node, true);
 		}
+	}
+	if (select_binder) {
+		MoveCorrelatedExpressions(*select_binder);
 	}
 	if (!table.temporary) {
 		// inserting into a non-temporary table: alters underlying database
@@ -870,35 +871,7 @@ BoundStatement Binder::BindNode(InsertQueryNode &node) {
 	insert->on_conflict_filter = std::move(on_conflict_filter);
 	insert->set_columns = std::move(set_columns);
 	insert->replace_in_place = replace_in_place;
-
-	bind_by_name();
-	if (select_by_name) {
-		MoveCorrelatedExpressions(*select_by_name);
-		node.columns = root_select.names;
-	}
-
-	physical_index_vector_t<idx_t> column_index_map;
-	std::vector<LogicalIndex> named_column_map;
-	BindInsertColumnList(table, node.columns, node.default_values, named_column_map, insert->expected_types,
-	                     column_index_map);
-	const auto check_insert = [&](idx_t source_columns) {
-		RequireColumns(table, target, AclMode::Insert,
-		               std::span<const LogicalIndex>(named_column_map)
-		                   .first(MinValue<idx_t>(source_columns, named_column_map.size())));
-	};
-
-	// An INSERT ... SELECT supplies a value for every targeted column, so naming a
-	// generated column there is not allowed -- a generated column only accepts
-	// DEFAULT (handled by the VALUES binder). Matches PostgreSQL. A VALUES insert
-	// is also carried on select_statement, so exclude it via values_list.
-	if (node.select_statement && !values_list) {
-		for (auto &col_idx : named_column_map) {
-			auto &col = table.GetColumn(col_idx);
-			if (col.Generated()) {
-				throw BinderException("Cannot insert into a generated column \"%s\"", col.Name().GetIdentifierName());
-			}
-		}
-	}
+	insert->expected_types = std::move(expected_types);
 
 	// bind the default values
 	BindDefaultValues(table, insert->bound_defaults, [&](const ColumnDefinition &column) {
@@ -907,26 +880,13 @@ BoundStatement Binder::BindNode(InsertQueryNode &node) {
 	insert->bound_constraints = BindConstraints(table);
 	RequireIndexCalls(table, target, nullptr);
 	if (!node.select_statement && !node.default_values) {
-		check_insert(named_column_map.size());
 		result.plan = std::move(insert);
 		return result;
 	}
-	// Exclude the generated columns from this amount
-	idx_t expected_columns = node.columns.empty() ? table.GetColumns().PhysicalColumnCount() : node.columns.size();
-	ExpandDefaultInValuesList(node, table, values_list, named_column_map);
 
 	// parse select statement and add to logical plan
 	std::unique_ptr<LogicalOperator> root;
 	if (node.select_statement) {
-		if (node.column_order == InsertColumnOrder::INSERT_BY_POSITION) {
-			auto select_binder = Binder::CreateBinder(context, this);
-			root_select = select_binder->Bind(*node.select_statement);
-			MoveCorrelatedExpressions(*select_binder);
-		}
-		// inserting from a select - check if the column count matches
-		CheckInsertColumnCountMismatch(expected_columns, root_select.types.size(), !node.columns.empty(), table.name);
-		check_insert(root_select.types.size());
-
 		auto source_types = root_select.types;
 		auto target_types = insert->expected_types;
 		root_select.plan = ResolveInputProjection(*insert, column_index_map, std::move(root_select.plan), source_types);
@@ -940,7 +900,6 @@ BoundStatement Binder::BindNode(InsertQueryNode &node) {
 		}
 		root = CastLogicalOperatorToTypes(source_types, target_types, std::move(root_select.plan));
 	} else {
-		check_insert(0);
 		root = std::make_unique<LogicalDummyScan>(GenerateTableIndex());
 		if (node.default_values) {
 			root = ResolveInputProjection(*insert, column_index_map, std::move(root), {});

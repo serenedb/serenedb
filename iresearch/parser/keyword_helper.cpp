@@ -3,13 +3,15 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/identifier.hpp"
 
+#include <absl/strings/ascii.h>
+
 namespace duckdb {
 
 namespace {
 
 bool RequiresQuotesForPrinting(std::string_view text, bool allow_caps) {
 	// After a qualification dot, an underscore followed by a digit can begin a decimal literal.
-	const bool ambiguous_after_dot = text.size() > 1 && text[0] == '_' && StringUtil::CharacterIsDigit(text[1]);
+	const bool ambiguous_after_dot = text.size() > 1 && text[0] == '_' && absl::ascii_isdigit(text[1]);
 	return text.empty() || ambiguous_after_dot || KeywordHelper::RequiresQuotes(text, allow_caps);
 }
 

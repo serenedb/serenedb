@@ -10,6 +10,7 @@
 #include "iresearch/parser/parsed_expression_iterator.hpp"
 #include "iresearch/common/sql_identifier.hpp"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -125,7 +126,7 @@ static void JsonSerializeFunction(DataChunk &args, ExpressionState &state, Vecto
 				writer.Key("error");
 				writer.Boolean(true);
 				writer.Key("error_type");
-				writer.String(StringUtil::Lower(Exception::ExceptionTypeToString(error.Type())));
+				writer.String(absl::AsciiStrToLower(Exception::ExceptionTypeToString(error.Type())));
 				writer.Key("error_message");
 				writer.String(error.RawMessage().c_str());
 				// add extra info

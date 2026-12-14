@@ -11,6 +11,7 @@
 #include "iresearch/parser/tableref.hpp"
 
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_replace.h>
 #include <fast_float/fast_float.h>
 
 namespace duckdb {
@@ -72,7 +73,7 @@ ErrorData::ErrorData(std::string_view message) : initialized(true), type(Excepti
 }
 
 string ErrorData::SanitizeErrorMessage(string error) {
-	return StringUtil::Replace(std::move(error), std::string_view("\0", 1), "\\0");
+	return absl::StrReplaceAll(error, {{std::string_view("\0", 1), "\\0"}});
 }
 
 string ErrorData::ConstructFinalMessage() const {

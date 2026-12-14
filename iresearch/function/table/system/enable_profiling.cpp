@@ -7,6 +7,8 @@
 #include "iresearch/function/function_set.hpp"
 #include "iresearch/catalog/permissions.hpp"
 
+#include <absl/strings/ascii.h>
+
 namespace duckdb {
 
 class EnableProfilingBindData : public TableFunctionData {
@@ -83,10 +85,10 @@ static unique_ptr<FunctionData> BindEnableProfiling(ClientContext &context, Tabl
 		const auto key = EnumFromString<ProfilingParameterNames>(named_param.first.GetIdentifierName());
 		switch (key) {
 		case ProfilingParameterNames::FORMAT:
-			bind_data->format = StringUtil::Lower(named_param.second.ToString());
+			bind_data->format = absl::AsciiStrToLower(named_param.second.ToString());
 			break;
 		case ProfilingParameterNames::COVERAGE:
-			bind_data->coverage = StringUtil::Lower(named_param.second.ToString());
+			bind_data->coverage = absl::AsciiStrToLower(named_param.second.ToString());
 			break;
 		case ProfilingParameterNames::SAVE_LOCATION:
 			bind_data->save_location = named_param.second.ToString();

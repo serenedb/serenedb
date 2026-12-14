@@ -48,7 +48,6 @@ struct S3DeleteObjectsResult {
 
 struct S3CompletedPart {
 	string etag;
-	string checksum_crc32c;
 };
 
 struct S3XMLResponseParser {

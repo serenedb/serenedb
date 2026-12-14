@@ -9,6 +9,7 @@
 #include "iresearch/common/operator/add.hpp"
 #include "iresearch/common/operator/multiply.hpp"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 #include <cctype>
@@ -816,7 +817,7 @@ int32_t StrpTimeFormat::TryParseCollection(const char *data, idx_t &pos, idx_t s
 		// compare the characters
 		idx_t i;
 		for (i = 0; i < entry_size; i++) {
-			if (StringUtil::CharacterToLower(entry_data[i]) != StringUtil::CharacterToLower(data[pos + i])) {
+			if (absl::ascii_tolower(entry_data[i]) != absl::ascii_tolower(data[pos + i])) {
 				break;
 			}
 		}
@@ -844,7 +845,7 @@ bool StrpTimeFormat::Parse(const char *data, size_t size, ParseResult &result, b
 	result_data[6] = 0;
 	result_data[7] = 0;
 	// skip leading spaces
-	while (size > 0 && StringUtil::CharacterIsSpace(*data)) {
+	while (size > 0 && absl::ascii_isspace(*data)) {
 		data++;
 		size--;
 	}
@@ -853,7 +854,7 @@ bool StrpTimeFormat::Parse(const char *data, size_t size, ParseResult &result, b
 	idx_t pos = 0;
 	result.is_special = false;
 	if (size > 4) {
-		if (StringUtil::CharacterIsAlpha(*data)) {
+		if (absl::ascii_isalpha(*data)) {
 			if (Date::TryConvertDateSpecial(data, size, pos, Date::PINF)) {
 				result.is_special = true;
 				result.special = date_t::infinity();
@@ -868,7 +869,7 @@ bool StrpTimeFormat::Parse(const char *data, size_t size, ParseResult &result, b
 	}
 	if (result.is_special) {
 		// skip trailing spaces
-		while (pos < size && StringUtil::CharacterIsSpace(data[pos])) {
+		while (pos < size && absl::ascii_isspace(data[pos])) {
 			pos++;
 		}
 		if (pos != size) {
@@ -900,16 +901,16 @@ bool StrpTimeFormat::Parse(const char *data, size_t size, ParseResult &result, b
 		const auto &literal = literals[i];
 		for (size_t l = 0; l < literal.size();) {
 			// Match runs of spaces to runs of spaces.
-			if (StringUtil::CharacterIsSpace(literal[l])) {
-				if (pos >= size || !StringUtil::CharacterIsSpace(data[pos])) {
+			if (absl::ascii_isspace(literal[l])) {
+				if (pos >= size || !absl::ascii_isspace(data[pos])) {
 					error_message = absl::StrCat("Space does not match, expected ", literals[i]);
 					error_position = pos;
 					return false;
 				}
-				for (++pos; pos < size && StringUtil::CharacterIsSpace(data[pos]); ++pos) {
+				for (++pos; pos < size && absl::ascii_isspace(data[pos]); ++pos) {
 					continue;
 				}
-				for (++l; l < literal.size() && StringUtil::CharacterIsSpace(literal[l]); ++l) {
+				for (++l; l < literal.size() && absl::ascii_isspace(literal[l]); ++l) {
 					continue;
 				}
 				continue;
@@ -933,7 +934,7 @@ bool StrpTimeFormat::Parse(const char *data, size_t size, ParseResult &result, b
 			int digits = 0;
 			size_t start_pos = pos;
 			size_t end_pos = start_pos + UnsafeNumericCast<size_t>(numeric_width[i]);
-			while (pos < size && pos < end_pos && StringUtil::CharacterIsDigit(data[pos])) {
+			while (pos < size && pos < end_pos && absl::ascii_isdigit(data[pos])) {
 				number = number * 10 + UnsafeNumericCast<uint64_t>(data[pos]) - '0';
 				pos++;
 				++digits;
@@ -1251,8 +1252,8 @@ bool StrpTimeFormat::Parse(const char *data, size_t size, ParseResult &result, b
 					error_position = pos;
 					return false;
 				}
-				char pa_char = StringUtil::CharacterToLower(data[pos]);
-				char m_char = StringUtil::CharacterToLower(data[pos + 1]);
+				char pa_char = absl::ascii_tolower(data[pos]);
+				char m_char = absl::ascii_tolower(data[pos + 1]);
 				if (m_char != 'm') {
 					error_message = "Expected AM/PM";
 					error_position = pos;
@@ -1317,7 +1318,7 @@ bool StrpTimeFormat::Parse(const char *data, size_t size, ParseResult &result, b
 			}
 			case StrTimeSpecifier::TZ_NAME: {
 				// skip leading spaces
-				while (pos < size && StringUtil::CharacterIsSpace(data[pos])) {
+				while (pos < size && absl::ascii_isspace(data[pos])) {
 					pos++;
 				}
 				const auto tz_begin = data + pos;
@@ -1342,7 +1343,7 @@ bool StrpTimeFormat::Parse(const char *data, size_t size, ParseResult &result, b
 		}
 	}
 	// skip trailing spaces
-	while (pos < size && StringUtil::CharacterIsSpace(data[pos])) {
+	while (pos < size && absl::ascii_isspace(data[pos])) {
 		pos++;
 	}
 	if (pos != size) {

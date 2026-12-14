@@ -5,6 +5,8 @@
 #include "iresearch/parser/statement/drop_statement.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 
+#include <absl/strings/ascii.h>
+
 namespace duckdb {
 
 unique_ptr<SQLStatement> PEGTransformerFactory::TransformCreateDatabaseStatement(
@@ -28,7 +30,7 @@ unique_ptr<SQLStatement> PEGTransformerFactory::TransformCreateDatabaseStatement
 	}
 	if (with_list) {
 		for (auto &option : *with_list) {
-			auto name = StringUtil::Lower(option.first);
+			auto name = absl::AsciiStrToLower(option.first);
 			if (name != "block_size" && name != "row_group_size") {
 				throw ParserException("option \"%s\" not recognized", option.first);
 			}

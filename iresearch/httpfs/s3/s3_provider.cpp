@@ -10,6 +10,7 @@
 #include "iresearch/main/secret/secret.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
@@ -158,11 +159,11 @@ static bool SchemeIsReserved(std::string_view scheme) {
 }
 
 static bool SchemeSyntaxIsValid(std::string_view scheme) {
-	if (scheme.empty() || !StringUtil::CharacterIsAlpha(scheme[0])) {
+	if (scheme.empty() || !absl::ascii_isalpha(scheme[0])) {
 		return false;
 	}
 	for (idx_t i = 1; i < scheme.size(); i++) {
-		if (!StringUtil::CharacterIsAlphaNumeric(scheme[i]) && scheme[i] != '+' && scheme[i] != '-' &&
+		if (!absl::ascii_isalnum(scheme[i]) && scheme[i] != '+' && scheme[i] != '-' &&
 		    scheme[i] != '.') {
 			return false;
 		}
@@ -180,8 +181,8 @@ Value S3UrlScheme::NormalizeAliases(const Value &aliases) {
 		if (element.IsNull()) {
 			throw InvalidInputException("s3_url_scheme_aliases does not accept NULL elements");
 		}
-		auto alias = StringUtil::Lower(element.ToString());
-		StringUtil::Trim(alias);
+		auto alias = absl::AsciiStrToLower(element.ToString());
+		absl::StripAsciiWhitespace(&alias);
 		if (!SchemeSyntaxIsValid(alias)) {
 			throw InvalidInputException("Invalid URL scheme alias '%s': provide bare scheme names such as 'oss'",
 			                            element.ToString());
@@ -214,7 +215,7 @@ vector<string> S3UrlScheme::GetAliasPrefixes(const DBConfig &config) {
 		}
 		// Values that were stored without going through the setting callback are filtered here rather
 		// than trusted: a reserved scheme would otherwise hijack the filesystem that owns it
-		auto alias = StringUtil::Lower(element.ToString());
+		auto alias = absl::AsciiStrToLower(element.ToString());
 		if (!SchemeSyntaxIsValid(alias) || SchemeIsReserved(alias)) {
 			continue;
 		}
@@ -280,7 +281,7 @@ S3ProviderMatch S3UrlScheme::MatchRoutedUrl(const string &url) {
 	if (scheme_end == string::npos) {
 		return Match(url);
 	}
-	return {S3ProviderType::S3, StringUtil::Lower(std::string_view {url}.substr(0, scheme_end + 3)),
+	return {S3ProviderType::S3, absl::AsciiStrToLower(std::string_view {url}.substr(0, scheme_end + 3)),
 	        S3UrlSchemeOrigin::ALIAS};
 }
 
@@ -426,7 +427,7 @@ bool S3Provider::SupportsFullObjectChecksum() const {
 }
 
 string S3Provider::GetBadRequestError(const S3AuthParams &auth_params, std::string_view correct_region) const {
-	if (GetType() != S3ProviderType::S3) {
+	if (profile != S3CompatibilityProfile::S3) {
 		return {};
 	}
 	auto &credentials = auth_params.GetCredentials();

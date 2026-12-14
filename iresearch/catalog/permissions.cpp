@@ -21,6 +21,7 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <absl/strings/substitute.h>
@@ -358,7 +359,7 @@ bool CatalogEntryRetriever::Shows(AttachedDatabase &database) const {
 
 static string ObjectNounOf(CatalogType type) {
 	const auto noun = ObjectKindOf(type).noun;
-	return noun.empty() ? StringUtil::Lower(CatalogTypeToString(type)) : string(noun);
+	return noun.empty() ? absl::AsciiStrToLower(CatalogTypeToString(type)) : string(noun);
 }
 
 static bool Uses(AclMode use, AclMode modes) {

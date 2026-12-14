@@ -2,6 +2,8 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/parser/parsed_data/copy_info.hpp"
 
+#include <absl/strings/match.h>
+
 namespace duckdb {
 
 CopyQueryNode::CopyQueryNode(unique_ptr<ParseInfo> info_p)
@@ -14,7 +16,7 @@ CopyQueryNode::~CopyQueryNode() {
 string CopyQueryNode::ToString() const {
 	D_ASSERT(info);
 	auto result = info->ToString();
-	if (StringUtil::EndsWith(result, ";")) {
+	if (absl::EndsWith(result, ";")) {
 		result.pop_back();
 	}
 	return result;

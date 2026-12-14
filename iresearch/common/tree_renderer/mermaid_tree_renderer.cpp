@@ -11,6 +11,7 @@
 #include "iresearch/main/query_profiler.hpp"
 #include "utf8proc_wrapper.hpp"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -65,7 +66,7 @@ void MermaidTreeRenderer::ToStreamInternal(RenderTree &root, BaseTreeRenderer &s
 
 			// Create node with bold operator name and extra info (trim name to remove trailing spaces)
 			auto trimmed_name = node->name;
-			StringUtil::Trim(trimmed_name);
+			absl::StripAsciiWhitespace(&trimmed_name);
 			nodes.push_back(absl::StrCat("    node_", x, "_", y, "[\"`**", SanitizeMermaidLabel(trimmed_name), "**",
 			                             extra_info, "`\"]"));
 

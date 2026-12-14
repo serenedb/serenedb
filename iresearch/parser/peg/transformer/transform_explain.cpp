@@ -3,6 +3,8 @@
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 
+#include <absl/strings/ascii.h>
+
 namespace duckdb {
 
 ProfilerPrintFormat ParseProfilerPrintFormat(const Value &val) {
@@ -10,7 +12,7 @@ ProfilerPrintFormat ParseProfilerPrintFormat(const Value &val) {
 		throw InvalidInputException("Expected a string as argument to FORMAT");
 	}
 	// the format name is validated when the renderer is created (needs a ClientContext); only normalize it here
-	return ProfilerPrintFormat(StringUtil::Lower(val.GetValue<string>()));
+	return ProfilerPrintFormat(absl::AsciiStrToLower(val.GetValue<string>()));
 }
 
 unique_ptr<SQLStatement> PEGTransformerFactory::TransformExplainStatement(
@@ -22,7 +24,7 @@ unique_ptr<SQLStatement> PEGTransformerFactory::TransformExplainStatement(
 	auto format = ProfilerPrintFormat::Default();
 	if (explain_option_list) {
 		for (const auto &option : *explain_option_list) {
-			auto option_name = StringUtil::Lower(option.name.GetIdentifierName());
+			auto option_name = absl::AsciiStrToLower(option.name.GetIdentifierName());
 			if (option_name == "format") {
 				if (format_is_set) {
 					throw InvalidInputException("FORMAT can not be provided more than once");
@@ -82,7 +84,7 @@ GenericCopyOption PEGTransformerFactory::TransformExplainOption(PEGTransformer &
                                                                 const Identifier &explain_option_name,
                                                                 optional<unique_ptr<ParsedExpression>> expression) {
 	GenericCopyOption copy_option;
-	copy_option.name = Identifier(StringUtil::Lower(explain_option_name.GetIdentifierName()));
+	copy_option.name = Identifier(absl::AsciiStrToLower(explain_option_name.GetIdentifierName()));
 	if (!expression) {
 		return copy_option;
 	}

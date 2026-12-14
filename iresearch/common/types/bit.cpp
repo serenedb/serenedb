@@ -7,6 +7,7 @@
 #include "iresearch/common/types/string_type.hpp"
 #include "iresearch/common/string_util.hpp"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 #include <cstdint>
@@ -49,11 +50,11 @@ void AssignInvalidCharacterError(char c, string *error_message) {
 }
 
 bool GetByteFromHex(char char_1, char char_2, data_t &output, string *error_message) {
-	if (!StringUtil::CharacterIsHex(char_1)) {
+	if (!absl::ascii_isxdigit(char_1)) {
 		AssignInvalidCharacterError(char_1, error_message);
 		return false;
 	}
-	if (!StringUtil::CharacterIsHex(char_2)) {
+	if (!absl::ascii_isxdigit(char_2)) {
 		AssignInvalidCharacterError(char_2, error_message);
 		return false;
 	}

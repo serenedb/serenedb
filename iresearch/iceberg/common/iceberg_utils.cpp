@@ -15,6 +15,8 @@
 #include "iresearch/iceberg/core/metadata/iceberg_table_metadata.hpp"
 #include "iresearch/catalog/catalog_entry_retriever.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_join.h>
 #include <fast_float/fast_float.h>
 
@@ -110,7 +112,7 @@ string IcebergUtils::FileToString(const string &path, FileSystem &fs) {
 }
 
 static string ExtractIcebergScanPath(const string &sql) {
-	auto lower_sql = StringUtil::Lower(sql);
+	auto lower_sql = absl::AsciiStrToLower(sql);
 	auto start = lower_sql.find("iceberg_scan('");
 	if (start == string::npos) {
 		throw InvalidInputException("Could not find ICEBERG_SCAN in referenced view");
@@ -262,7 +264,7 @@ string IcebergUtils::GzFileToString(const string &path, FileSystem &fs) {
 }
 
 string IcebergUtils::GetFullPath(const string &iceberg_path, const string &relative_file_path, FileSystem &fs) {
-	auto lpath = StringUtil::Lower(relative_file_path);
+	auto lpath = absl::AsciiStrToLower(relative_file_path);
 	auto found = lpath.rfind("/metadata/");
 	if (found != string::npos) {
 		return fs.JoinPath(iceberg_path, relative_file_path.substr(found + 1));
@@ -273,7 +275,7 @@ string IcebergUtils::GetFullPath(const string &iceberg_path, const string &relat
 		return fs.JoinPath(iceberg_path, relative_file_path.substr(found + 1));
 	}
 
-	if (StringUtil::StartsWith(lpath, "data/") || StringUtil::StartsWith(lpath, "metadata/")) {
+	if (absl::StartsWith(lpath, "data/") || absl::StartsWith(lpath, "metadata/")) {
 		return fs.JoinPath(iceberg_path, relative_file_path);
 	}
 

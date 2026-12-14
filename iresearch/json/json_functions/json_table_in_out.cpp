@@ -4,6 +4,7 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/function/table_function.hpp"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -112,11 +113,11 @@ static unique_ptr<GlobalTableFunctionState> JSONTableInOutInitGlobal(ClientConte
 //! Whether an object key can appear unquoted in a JSON path (as in "$.key"). Mirrors SQLite's json_each/json_tree:
 //! only keys consisting of an ASCII letter followed by ASCII alphanumerics/underscores go unquoted
 static bool JSONPathKeyNeedsQuoting(const char *data, const idx_t len) {
-	if (len == 0 || !StringUtil::CharacterIsAlpha(data[0])) {
+	if (len == 0 || !absl::ascii_isalpha(data[0])) {
 		return true;
 	}
 	for (idx_t i = 1; i < len; i++) {
-		if (!StringUtil::CharacterIsAlphaNumeric(data[i]) && data[i] != '_') {
+		if (!absl::ascii_isalnum(data[i]) && data[i] != '_') {
 			return true;
 		}
 	}

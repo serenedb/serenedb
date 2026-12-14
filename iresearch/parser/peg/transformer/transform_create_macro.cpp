@@ -31,6 +31,8 @@
 #include "iresearch/common/string_util.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <fast_float/fast_float.h>
 
@@ -179,7 +181,7 @@ static void ApplyFunctionDecorators(PEGTransformer &transformer, RepeatParseResu
 			}
 		} else if (decorator_name == "LanguageClause") {
 			const string language = decorator_choice.Cast<ListParseResult>().Child<IdentifierParseResult>(1).identifier;
-			if (!StringUtil::CIEquals(language, "sql")) {
+			if (!absl::EqualsIgnoreCase(language, "sql")) {
 				throw NotImplementedException("language \"%s\" is not supported", language);
 			}
 			info.has_language = true;
@@ -193,7 +195,7 @@ static void ApplyFunctionDecorators(PEGTransformer &transformer, RepeatParseResu
 			                     .Child<ChoiceParseResult>(0)
 			                     .GetResult();
 			macro_function.security_definer =
-			    StringUtil::CIEquals(security.Cast<KeywordParseResult>().keyword, "DEFINER");
+			    absl::EqualsIgnoreCase(security.Cast<KeywordParseResult>().keyword, "DEFINER");
 			info.has_security = true;
 		} else if (decorator_name == "VolatilityKeyword") {
 			info.has_stability = true;
@@ -202,9 +204,9 @@ static void ApplyFunctionDecorators(PEGTransformer &transformer, RepeatParseResu
 			                   .GetResult()
 			                   .Cast<KeywordParseResult>()
 			                   .keyword;
-			if (StringUtil::CIEquals(keyword, "IMMUTABLE")) {
+			if (absl::EqualsIgnoreCase(keyword, "IMMUTABLE")) {
 				macro_function.stability = FunctionStability::CONSISTENT;
-			} else if (StringUtil::CIEquals(keyword, "STABLE")) {
+			} else if (absl::EqualsIgnoreCase(keyword, "STABLE")) {
 				macro_function.stability = FunctionStability::CONSISTENT_WITHIN_QUERY;
 			} else {
 				macro_function.stability = FunctionStability::VOLATILE;
@@ -217,16 +219,16 @@ static void ApplyFunctionDecorators(PEGTransformer &transformer, RepeatParseResu
 			                                           reset_all_config);
 			for (const std::string_view entry : set_config) {
 				const auto key = Settings::ConfigKey(entry);
-				if (!StringUtil::CIEquals(key, "search_path")) {
+				if (!absl::EqualsIgnoreCase(key, "search_path")) {
 					throw NotImplementedException({{"detail", "A function can set only search_path."}},
 					                              "SET of parameter \"%s\" on a function is not supported",
-					                              StringUtil::Lower(key));
+					                              absl::AsciiStrToLower(key));
 				}
 				macro_function.config = {absl::StrCat("search_path", entry.substr(key.size()))};
 				info.has_config = true;
 			}
 			if (reset_all_config || absl::c_any_of(reset_config, [](const string &key) {
-				    return StringUtil::CIEquals(key, "search_path");
+				    return absl::EqualsIgnoreCase(key, "search_path");
 			    })) {
 				macro_function.config.clear();
 				info.has_config = true;
@@ -325,7 +327,7 @@ static void CheckOutputResultType(const LogicalType &declared, const vector<Logi
 	const auto output = UnboundType::TryDefaultBind(output_types[0]);
 	if (!IsSameResultType(UnboundType::TryDefaultBind(declared), output)) {
 		throw ParserException("function result type must be %s because of OUT parameters",
-		                      StringUtil::Lower(output.ToString()));
+		                      absl::AsciiStrToLower(output.ToString()));
 	}
 }
 
@@ -615,7 +617,7 @@ MacroParameter PEGTransformerFactory::TransformSimpleParameter(PEGTransformer &t
 }
 
 void PEGTransformerFactory::TransformRoutineKind(ParseResult &kind, bool &include_functions, bool &include_procedures) {
-	const auto keyword = StringUtil::Upper(
+	const auto keyword = absl::AsciiStrToUpper(
 	    kind.Cast<ListParseResult>().Child<ChoiceParseResult>(0).GetResult().Cast<KeywordParseResult>().keyword);
 	include_functions = keyword != "PROCEDURE";
 	include_procedures = keyword != "FUNCTION";

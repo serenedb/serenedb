@@ -1,0 +1,177 @@
+statement ok
+CREATE TABLE numeric_scale_down (id INTEGER, a NUMERIC(4,2), b NUMERIC(9,4), c NUMERIC(18,6), d NUMERIC(38,10));
+
+statement ok
+INSERT INTO numeric_scale_down VALUES
+  (1, 0.05, 0.0050, 0.000500, 0.0000050000),
+  (2, -0.05, -0.0050, -0.000500, -0.0000050000),
+  (3, 0.04, 0.0049, 0.000499, 0.0000049999),
+  (4, -0.04, -0.0049, -0.000499, -0.0000049999),
+  (5, 12.35, 12345.6750, 123456789012.345500, 1234567890123456789012345678.1234550000),
+  (6, -12.35, -12345.6750, -123456789012.345500, -1234567890123456789012345678.1234550000),
+  (7, 12.34, 12345.6749, 123456789012.345499, 1234567890123456789012345678.1234549999),
+  (8, -12.34, -12345.6749, -123456789012.345499, -1234567890123456789012345678.1234549999),
+  (9, 0, 0, 0, 0),
+  (10, NULL, NULL, NULL, NULL),
+  (11, 99.94, 99999.9949, 999999999999.999499, 9999999999999999999999999999.9999949999),
+  (12, -99.94, -99999.9949, -999999999999.999499, -9999999999999999999999999999.9999949999);
+
+query
+SELECT id, a::NUMERIC(4,1) AS a, b::NUMERIC(9,2) AS b, c::NUMERIC(18,3) AS c, d::NUMERIC(38,5) AS d
+FROM numeric_scale_down ORDER BY id;
+----
+id	a	b	c	d
+1	0.1	0.01	0.001	0.00001
+2	-0.1	-0.01	-0.001	-0.00001
+3	0.0	0.00	0.000	0.00000
+4	0.0	0.00	0.000	0.00000
+5	12.4	12345.68	123456789012.346	1234567890123456789012345678.12346
+6	-12.4	-12345.68	-123456789012.346	-1234567890123456789012345678.12346
+7	12.3	12345.67	123456789012.345	1234567890123456789012345678.12345
+8	-12.3	-12345.67	-123456789012.345	-1234567890123456789012345678.12345
+9	0.0	0.00	0.000	0.00000
+10	NULL	NULL	NULL	NULL
+11	99.9	99999.99	999999999999.999	9999999999999999999999999999.99999
+12	-99.9	-99999.99	-999999999999.999	-9999999999999999999999999999.99999
+
+query
+SELECT id, a::NUMERIC(3,1) AS a, b::NUMERIC(7,2) AS b, c::NUMERIC(15,3) AS c, d::NUMERIC(33,5) AS d
+FROM numeric_scale_down ORDER BY id;
+----
+id	a	b	c	d
+1	0.1	0.01	0.001	0.00001
+2	-0.1	-0.01	-0.001	-0.00001
+3	0.0	0.00	0.000	0.00000
+4	0.0	0.00	0.000	0.00000
+5	12.4	12345.68	123456789012.346	1234567890123456789012345678.12346
+6	-12.4	-12345.68	-123456789012.346	-1234567890123456789012345678.12346
+7	12.3	12345.67	123456789012.345	1234567890123456789012345678.12345
+8	-12.3	-12345.67	-123456789012.345	-1234567890123456789012345678.12345
+9	0.0	0.00	0.000	0.00000
+10	NULL	NULL	NULL	NULL
+11	99.9	99999.99	999999999999.999	9999999999999999999999999999.99999
+12	-99.9	-99999.99	-999999999999.999	-9999999999999999999999999999.99999
+
+query
+SELECT id, a::NUMERIC(2,0) AS a, b::NUMERIC(5,0) AS b, c::NUMERIC(12,0) AS c, d::NUMERIC(28,0) AS d
+FROM numeric_scale_down WHERE id < 11 ORDER BY id;
+----
+id	a	b	c	d
+1	0	0	0	0
+2	0	0	0	0
+3	0	0	0	0
+4	0	0	0	0
+5	12	12346	123456789012	1234567890123456789012345678
+6	-12	-12346	-123456789012	-1234567890123456789012345678
+7	12	12346	123456789012	1234567890123456789012345678
+8	-12	-12346	-123456789012	-1234567890123456789012345678
+9	0	0	0	0
+10	NULL	NULL	NULL	NULL
+
+statement ok
+CREATE TABLE numeric_scale_down_edge (id INTEGER, a NUMERIC(4,2), b NUMERIC(9,4), c NUMERIC(18,6), d NUMERIC(38,10));
+
+statement ok
+INSERT INTO numeric_scale_down_edge VALUES
+  (1, 99.95, 99999.9950, 999999999999.999500, 9999999999999999999999999999.9999950000),
+  (2, -99.95, -99999.9950, -999999999999.999500, -9999999999999999999999999999.9999950000);
+
+query
+SELECT id, a::NUMERIC(4,1) AS a, b::NUMERIC(9,2) AS b, c::NUMERIC(18,3) AS c, d::NUMERIC(38,5) AS d
+FROM numeric_scale_down_edge ORDER BY id;
+----
+id	a	b	c	d
+1	100.0	100000.00	1000000000000.000	10000000000000000000000000000.00000
+2	-100.0	-100000.00	-1000000000000.000	-10000000000000000000000000000.00000
+
+statement error (numeric field overflow|Casting value "99\.95" to type DECIMAL\(3,1\) failed: value is out of range!)
+SELECT a::NUMERIC(3,1) FROM numeric_scale_down_edge WHERE id = 1;
+
+statement error (numeric field overflow|Casting value "-99\.95" to type DECIMAL\(3,1\) failed: value is out of range!)
+SELECT a::NUMERIC(3,1) FROM numeric_scale_down_edge WHERE id = 2;
+
+statement error (numeric field overflow|Casting value "99999\.9950" to type DECIMAL\(7,2\) failed: value is out of range!)
+SELECT b::NUMERIC(7,2) FROM numeric_scale_down_edge WHERE id = 1;
+
+statement error (numeric field overflow|Casting value "-99999\.9950" to type DECIMAL\(7,2\) failed: value is out of range!)
+SELECT b::NUMERIC(7,2) FROM numeric_scale_down_edge WHERE id = 2;
+
+statement error (numeric field overflow|Casting value "999999999999\.999500" to type DECIMAL\(15,3\) failed: value is out of range!)
+SELECT c::NUMERIC(15,3) FROM numeric_scale_down_edge WHERE id = 1;
+
+statement error (numeric field overflow|Casting value "-999999999999\.999500" to type DECIMAL\(15,3\) failed: value is out of range!)
+SELECT c::NUMERIC(15,3) FROM numeric_scale_down_edge WHERE id = 2;
+
+statement error (numeric field overflow|Casting value "9999999999999999999999999999\.9999950000" to type DECIMAL\(33,5\) failed: value is out of range!)
+SELECT d::NUMERIC(33,5) FROM numeric_scale_down_edge WHERE id = 1;
+
+statement error (numeric field overflow|Casting value "-9999999999999999999999999999\.9999950000" to type DECIMAL\(33,5\) failed: value is out of range!)
+SELECT d::NUMERIC(33,5) FROM numeric_scale_down_edge WHERE id = 2;
+
+statement error (numeric field overflow|Casting value "-?99\.95" to type DECIMAL\(3,1\) failed: value is out of range!)
+SELECT a::NUMERIC(3,1) FROM numeric_scale_down_edge ORDER BY id;
+
+
+statement ok
+CREATE TABLE numeric_scale_down_narrow (id INTEGER, c NUMERIC(18,6), d NUMERIC(38,10));
+
+statement ok
+INSERT INTO numeric_scale_down_narrow VALUES
+  (1, 123456.789500, 123456.7895000000),
+  (2, -123456.789500, -123456.7895000000),
+  (3, 999999.999499, 999999999999999.9994999999),
+  (4, NULL, NULL),
+  (5, 0.000500, -0.0005000000);
+
+query
+SELECT id, c::NUMERIC(9,3) AS c9, d::NUMERIC(18,3) AS d18 FROM numeric_scale_down_narrow ORDER BY id;
+----
+id	c9	d18
+1	123456.790	123456.790
+2	-123456.790	-123456.790
+3	999999.999	999999999999999.999
+4	NULL	NULL
+5	0.001	-0.001
+
+query
+SELECT id, d::NUMERIC(9,3) AS d9, d::NUMERIC(4,1) AS d4, c::NUMERIC(4,1) AS c4
+FROM numeric_scale_down_narrow WHERE id > 3 ORDER BY id;
+----
+id	d9	d4	c4
+4	NULL	NULL	NULL
+5	-0.001	0.0	0.0
+
+query
+SELECT id, d::NUMERIC(9,3) AS d9 FROM numeric_scale_down_narrow WHERE id < 3 ORDER BY id;
+----
+id	d9
+1	123456.790
+2	-123456.790
+
+statement ok
+INSERT INTO numeric_scale_down_narrow VALUES
+  (6, 999999.999500, 999999999999999.9995000000),
+  (7, -999999.999500, -999999999999999.9995000000);
+
+statement error (numeric field overflow|Casting value "999999\.999500" to type DECIMAL\(9,3\) failed: value is out of range!)
+SELECT c::NUMERIC(9,3) FROM numeric_scale_down_narrow WHERE id = 6;
+
+
+statement error (numeric field overflow|Casting value "-999999\.999500" to type DECIMAL\(9,3\) failed: value is out of range!)
+SELECT c::NUMERIC(9,3) FROM numeric_scale_down_narrow WHERE id = 7;
+
+
+statement error (numeric field overflow|Casting value "999999999999999\.9995000000" to type DECIMAL\(18,3\) failed: value is out of range!)
+SELECT d::NUMERIC(18,3) FROM numeric_scale_down_narrow WHERE id = 6;
+
+
+statement error (numeric field overflow|Casting value "-999999999999999\.9995000000" to type DECIMAL\(18,3\) failed: value is out of range!)
+SELECT d::NUMERIC(18,3) FROM numeric_scale_down_narrow WHERE id = 7;
+
+
+statement error (numeric field overflow|Casting value "999999999999999\.9994999999" to type DECIMAL\(9,3\) failed: value is out of range!)
+SELECT d::NUMERIC(9,3) FROM numeric_scale_down_narrow WHERE id = 3;
+
+
+statement error (numeric field overflow|Casting value "-999999999999999\.9995000000" to type DECIMAL\(9,3\) failed: value is out of range!)
+SELECT d::NUMERIC(9,3) FROM numeric_scale_down_narrow WHERE id = 7;

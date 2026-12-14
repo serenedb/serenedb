@@ -20,6 +20,8 @@
 #include "iresearch/main/secret/secret_manager.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -112,9 +114,9 @@ struct HTTPFSOwnedS3Headers {
 public:
 	static bool Contains(const string &name, S3ProviderType provider_type) {
 		return Headers().find(name) != Headers().end() ||
-		       (provider_type == S3ProviderType::GCS && (StringUtil::CIEquals(name, "x-goog-user-project") ||
-		                                                 StringUtil::CIEquals(name, "x-goog-if-generation-match") ||
-		                                                 StringUtil::CIEquals(name, "x-goog-copy-source")));
+		       (provider_type == S3ProviderType::GCS && (absl::EqualsIgnoreCase(name, "x-goog-user-project") ||
+		                                                 absl::EqualsIgnoreCase(name, "x-goog-if-generation-match") ||
+		                                                 absl::EqualsIgnoreCase(name, "x-goog-copy-source")));
 	}
 
 	static string CanonicalName(const string &name, S3ProviderType provider_type) {
@@ -123,7 +125,7 @@ public:
 			return entry->second;
 		}
 		D_ASSERT(Contains(name, provider_type));
-		return StringUtil::Lower(name);
+		return absl::AsciiStrToLower(name);
 	}
 
 private:
@@ -238,9 +240,9 @@ private:
 	}
 
 	static bool ShouldSignHeader(std::string_view name) {
-		return StringUtil::CIEquals(name, "host") || StringUtil::CIEquals(name, "content-md5") ||
-		       StringUtil::CIEquals(name, "content-type") || StringUtil::CIStartsWith(name, "x-amz-") ||
-		       StringUtil::CIStartsWith(name, "x-goog-");
+		return absl::EqualsIgnoreCase(name, "host") || absl::EqualsIgnoreCase(name, "content-md5") ||
+		       absl::EqualsIgnoreCase(name, "content-type") || absl::StartsWithIgnoreCase(name, "x-amz-") ||
+		       absl::StartsWithIgnoreCase(name, "x-goog-");
 	}
 
 	static string NormalizeHeaderValue(std::string_view value) {
@@ -269,7 +271,7 @@ private:
 			auto value = HTTPFSOwnedS3Headers::Contains(header.first, auth_params.GetProvider().GetType())
 			                 ? header.second
 			                 : NormalizeHeaderValue(header.second);
-			result.push_back({StringUtil::Lower(header.first), std::move(value)});
+			result.push_back({absl::AsciiStrToLower(header.first), std::move(value)});
 		}
 		absl::c_sort(result,
 		             [](const CanonicalHeader &left, const CanonicalHeader &right) { return left.name < right.name; });
@@ -333,7 +335,7 @@ static HTTPHeaders CreateConfiguredS3Headers(const HTTPConfiguredHeaders &config
 		sorted_headers.emplace_back(header.first, header.second);
 	}
 	absl::c_sort(sorted_headers, [](const auto &left, const auto &right) {
-		if (!StringUtil::CIEquals(left.first, right.first)) {
+		if (!absl::EqualsIgnoreCase(left.first, right.first)) {
 			return StringUtil::CILessThan(left.first, right.first);
 		}
 		return left.first < right.first;
@@ -341,7 +343,7 @@ static HTTPHeaders CreateConfiguredS3Headers(const HTTPConfiguredHeaders &config
 
 	for (idx_t header_idx = 0; header_idx < sorted_headers.size(); header_idx++) {
 		auto &header = sorted_headers[header_idx];
-		if (header_idx > 0 && StringUtil::CIEquals(sorted_headers[header_idx - 1].first, header.first)) {
+		if (header_idx > 0 && absl::EqualsIgnoreCase(sorted_headers[header_idx - 1].first, header.first)) {
 			throw InvalidInputException("Configured S3 headers \"%s\" and \"%s\" differ only by case",
 			                            sorted_headers[header_idx - 1].first, header.first);
 		}

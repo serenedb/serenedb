@@ -36,6 +36,7 @@
 #include "iresearch/planner/operator/logical_update.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <algorithm>
 #include <unordered_set>
@@ -154,8 +155,7 @@ static vector<Identifier> OldCaptureColumnNames(const TableCatalogEntry &table) 
 		collides = false;
 		for (auto &column : table.GetColumns().Logical()) {
 			auto &name = column.Name();
-			if (name.size() >= prefix.size() &&
-			    StringUtil::CIEquals(name.c_str(), prefix.size(), prefix.c_str(), prefix.size())) {
+			if (absl::StartsWithIgnoreCase(name.GetIdentifierName(), prefix)) {
 				prefix += "_";
 				collides = true;
 				break;

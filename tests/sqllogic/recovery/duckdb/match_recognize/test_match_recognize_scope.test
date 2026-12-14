@@ -1,0 +1,39 @@
+mode skip https://github.com/serenedb/serenedb/issues/3026
+show-column-names false
+control comparemode duckdb
+
+# description: MATCH_RECOGNIZE - where a value is computed, and what may read it
+
+# A condition is assembled out of the collected rows for every candidate row, and a value copied into
+# the row it is assembled in is appended to that row's storage rather than replacing what was there.
+# The row is given back between evaluations, so what a string or a list holds does not accumulate.
+
+statement ok
+CREATE TABLE wide AS
+    SELECT i, CASE WHEN i % 100 = 0 THEN repeat('x', 512) ELSE '' END AS v, range(i % 8) AS l
+    FROM range(2000) t(i)
+
+# MATCH_NUMBER() is the matcher's own to supply, so the plan hands the window no column for it
+query
+SELECT parameters FROM sdb_functions() WHERE function_name = 'match_recognize'
+----
+{columns}
+
+query
+SELECT n FROM (
+    FROM (VALUES (1), (2), (3)) t(x) MATCH_RECOGNIZE (
+        ORDER BY x MEASURES count(*) AS n AFTER MATCH SKIP TO NEXT ROW PATTERN (A+)
+        DEFINE A AS MATCH_NUMBER() < 3
+    )
+) ORDER BY n
+----
+2
+3
+
+query
+FROM (VALUES (1), (2), (3)) t(x) MATCH_RECOGNIZE (
+    ORDER BY x MEASURES count(*) AS n PATTERN (A+)
+    DEFINE A AS MATCH_NUMBER() = 1 AND (FIRST(x) IS NULL OR FIRST(x) = 1)
+)
+----
+3

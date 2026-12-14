@@ -24,9 +24,9 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <duckdb/common/types.hpp>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/function/cast/cast_function_set.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/function/cast/cast_function_set.hpp>
 #include <iresearch/utils/dispatch.hpp>
 #include <iresearch/utils/pg/sql_error.hpp>
 #include <iresearch/utils/system_compiler.hpp>
@@ -64,6 +64,8 @@ duckdb::LogicalType POLYGON();
 duckdb::LogicalType CIRCLE();
 
 std::optional<Geometric> GeometricOf(const duckdb::LogicalType& type);
+
+char ArrayDelimiter(const duckdb::LogicalType& element);
 
 struct GeometricAxis : irs::EnumAxis<Geometric> {
   template<typename Visit>
@@ -105,10 +107,22 @@ std::optional<irs::pg::SqlErrorData> ParseGeometric(Geometric kind,
 bool RecvGeometric(Geometric kind, std::string_view data,
                    duckdb::Vector& result, duckdb::idx_t row);
 
-void WriteGeometric(Geometric kind,
-                    const duckdb::RecursiveUnifiedVectorFormat& value,
-                    duckdb::idx_t index, int8_t extra_float_digits,
-                    absl::FunctionRef<void(std::string_view)> write);
+struct GeometricText {
+  using Fn = void (*)(const duckdb::RecursiveUnifiedVectorFormat& value,
+                      duckdb::idx_t index, int digits,
+                      absl::FunctionRef<void(std::string_view)> write);
+
+  void Write(const duckdb::RecursiveUnifiedVectorFormat& value,
+             duckdb::idx_t index,
+             absl::FunctionRef<void(std::string_view)> write) const {
+    fn(value, index, digits, write);
+  }
+
+  Fn fn = nullptr;
+  int digits = 0;
+};
+
+GeometricText GeometricTextOf(Geometric kind, int8_t extra_float_digits);
 
 void SendGeometric(Geometric kind,
                    const duckdb::RecursiveUnifiedVectorFormat& value,

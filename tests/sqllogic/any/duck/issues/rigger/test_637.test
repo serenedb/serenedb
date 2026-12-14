@@ -1,0 +1,28 @@
+show-column-names false
+
+# description: Issue 637
+
+# SELECT with RIGHT JOIN causes an assertion failure 'Assertion `!finalized' failed'
+statement ok
+CREATE TABLE t0(c0 VARCHAR);
+
+statement ok
+CREATE TABLE t1(c0 VARCHAR);
+
+statement ok
+INSERT INTO t0 VALUES('');
+
+statement ok
+INSERT INTO t1 VALUES(0);
+
+statement ok
+CREATE VIEW v0 AS SELECT 0 FROM t0, t1 WHERE t0.c0 = t1.c0;
+
+query
+SELECT * FROM v0;
+----
+
+query
+SELECT * FROM v0 RIGHT JOIN t1 ON 1;
+----
+NULL	0

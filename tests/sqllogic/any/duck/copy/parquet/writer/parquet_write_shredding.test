@@ -1,0 +1,61 @@
+show-column-names false
+
+control substitution on
+
+# description: Parquet writer SHREDDING option tests
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement error The 'auto' option is not yet implemented for 'shredding'
+COPY (SELECT 42::VARIANT AS v) TO '${__TEST_DIR__}/invalid.parquet'
+    (FORMAT parquet, SHREDDING 'auto')
+
+statement error SHREDDING value should be a STRUCT of column names to types
+COPY (SELECT 42::VARIANT AS v) TO '${__TEST_DIR__}/invalid.parquet'
+    (FORMAT parquet, SHREDDING 'INTEGER')
+
+statement error
+COPY (SELECT 42 AS i) TO '${__TEST_DIR__}/invalid.parquet'
+    (FORMAT parquet, SHREDDING {v:'INTEGER'})
+----
+<slt:ignore>VARIANT by name "v" specified in SHREDDING not found. There are no VARIANT columns present.<slt:ignore>
+
+
+statement error
+COPY (SELECT 42::VARIANT AS v1, 7::VARIANT AS v2) TO '${__TEST_DIR__}/invalid.parquet'
+    (FORMAT parquet, SHREDDING {missing:'INTEGER'})
+----
+<slt:ignore>VARIANT by name "missing" specified in SHREDDING not found.<slt:ignore>
+
+
+statement error SHREDDING value should be of type VARCHAR
+COPY (SELECT 42::VARIANT AS v) TO '${__TEST_DIR__}/invalid.parquet'
+    (FORMAT parquet, SHREDDING {v:42})
+
+statement error VARIANT can only be shredded on LIST/STRUCT/ANY/non-nested type
+COPY (SELECT 42::VARIANT AS v) TO '${__TEST_DIR__}/invalid.parquet'
+    (FORMAT parquet, SHREDDING {v:'MAP(INTEGER, INTEGER)'})
+
+statement ok
+COPY (SELECT 42::VARIANT AS v) TO '${__TEST_DIR__}/shredded_primitive.parquet'
+    (FORMAT parquet, SHREDDING {v:'INTEGER'})
+
+query
+SELECT v::INTEGER FROM read_parquet('${__TEST_DIR__}/shredded_primitive.parquet')
+----
+42
+
+statement ok
+COPY (SELECT {'a':42, 'b':['x', 'y']}::VARIANT AS v) TO '${__TEST_DIR__}/shredded_nested.parquet'
+    (FORMAT parquet, SHREDDING {v:'STRUCT(a INTEGER, b VARCHAR[])'})
+
+query
+SELECT value.a, value.b
+FROM (
+    SELECT v::STRUCT(a INTEGER, b VARCHAR[]) AS value
+    FROM read_parquet('${__TEST_DIR__}/shredded_nested.parquet')
+)
+----
+42	{x,y}

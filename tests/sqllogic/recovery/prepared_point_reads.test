@@ -79,23 +79,14 @@ PREPARE ppr_count(INT) AS SELECT count(*) AS n FROM ppr WHERE id = $1;
 
 
 query
-EXPLAIN EXECUTE ppr_count(5);
+EXPLAIN (FORMAT compact) EXECUTE ppr_count(5);
 ----
 QUERY PLAN
-╭─ EXECUTE ────────────────╮
-╰─────────────┬────────────╯
-╭─ UNGROUPED_AGGREGATE ────╮
-│ Aggregates: count_star() │
-│ ~1 row                   │
-╰─────────────┬────────────╯
-╭─ IRESEARCH_SCAN ─────────╮
-│ Table: ppr               │
-│ Index Filter:            │
-│ ╭─ Bool ─╮               │
-│ ╰────────╯               │
-│ Output: row-count only   │
-│ ~1 row                   │
-╰──────────────────────────╯
+EXECUTE
+  UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+    IRESEARCH_SCAN (est=1) Table: ppr; Output: row-count only
+      Index Filter:
+        Bool
 
 
 statement ok

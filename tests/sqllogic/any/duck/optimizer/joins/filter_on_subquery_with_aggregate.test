@@ -1,0 +1,18 @@
+show-column-names false
+
+# description: some fuzzer issues
+
+statement ok
+create table df as select unnest(range(1, 10)) as A, unnest(range(1, 10)) as B;
+
+query
+WITH cte AS (
+    SELECT A, B
+    FROM df
+    WHERE A >= 7
+)
+SELECT *
+FROM cte
+WHERE A = (SELECT MAX(A) FROM cte);
+----
+9	9

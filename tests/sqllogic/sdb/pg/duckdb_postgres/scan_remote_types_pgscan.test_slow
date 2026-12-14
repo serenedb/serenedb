@@ -74,22 +74,12 @@ id
 2
 
 query
-EXPLAIN SELECT id FROM pgst_${__DATABASE__}.s${__DATABASE__}_st.docs WHERE mood IN ('sad', 'happy');
+EXPLAIN (FORMAT compact) SELECT id FROM pgst_${__DATABASE__}.s${__DATABASE__}_st.docs WHERE mood IN ('sad', 'happy');
 ----
 QUERY PLAN
-╭─ PROJECTION ─────────────────────────╮
-│ Projections: id                      │
-│ ~0 rows                              │
-╰───────────────────┬──────────────────╯
-╭─ FILTER ──────────┴──────────────────╮
-│ Expression: mood IN ('sad', 'happy') │
-│ ~0 rows                              │
-╰───────────────────┬──────────────────╯
-╭─ POSTGRES_SCAN ───┴──────────────────╮
-│ Table: docs                          │
-│ Projections: mood, id                │
-│ ~0 rows                              │
-╰──────────────────────────────────────╯
+PROJECTION (est=0) Projections: id
+  FILTER (est=0) Expression: (mood IN ('sad', 'happy'))
+    POSTGRES_SCAN (est=0) Table: docs; Projections: mood, id
 
 query
 SELECT count(*) AS n FROM pgst_${__DATABASE__}.s${__DATABASE__}_st.docs WHERE rowid >= 0;
@@ -98,19 +88,11 @@ n
 2
 
 query
-EXPLAIN SELECT id FROM pgst_${__DATABASE__}.s${__DATABASE__}_st.docs WHERE rowid >= 0;
+EXPLAIN (FORMAT compact) SELECT id FROM pgst_${__DATABASE__}.s${__DATABASE__}_st.docs WHERE rowid >= 0;
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────╮
-│ Projections: id           │
-│ ~0 rows                   │
-╰─────────────┬─────────────╯
-╭─ POSTGRES_SCAN ───────────╮
-│ Table: docs               │
-│ Projections: id           │
-│ Column Filter: rowid >= 0 │
-│ ~0 rows                   │
-╰───────────────────────────╯
+PROJECTION (est=0) Projections: id
+  POSTGRES_SCAN (est=0) Table: docs; Projections: id; Column Filter: (rowid >= 0)
 
 statement error Error reading table "docs" - cast to varchar not implemented for composite column "q"
 SELECT id, q FROM pgst_${__DATABASE__}.s${__DATABASE__}_st.docs;

@@ -28,7 +28,7 @@
 
 #include <cstdio>
 #include <cstdlib>
-#include <duckdb/common/fault_points.hpp>
+#include <iresearch/common/fault_points.hpp>
 #include <iresearch/utils/log.hpp>
 #include <string>
 #include <tuple>

@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include <duckdb/main/extension/extension_loader.hpp>
+#include <iresearch/main/extension/extension_loader.hpp>
 #include <string_view>
 
 namespace sdb::connector {

@@ -23,7 +23,8 @@
 #include <absl/container/flat_hash_map.h>
 #include <absl/strings/str_cat.h>
 
-#include <duckdb/common/serializer/memory_stream.hpp>
+#include <iresearch/analysis/typed_tokenizer_impl.hpp>
+#include <iresearch/common/serializer/memory_stream.hpp>
 #include <iresearch/formats/norm_reader_impl.hpp>
 #include <iresearch/index/index_features.hpp>
 #include <iresearch/index/norm.hpp>
@@ -32,6 +33,8 @@
 
 #include "formats/column/test_cs_helpers.hpp"
 #include "index_tests.hpp"
+#include "mock_tokenizer.hpp"
+#include "test_resources.hpp"
 #include "token_sink_utils.hpp"
 #include "utils/write_helpers.hpp"
 
@@ -47,20 +50,15 @@ tests::Terms MakeByTerm(irs::field_id id, std::string_view value) {
   return {id, {std::string{value}}};
 }
 
-class Tokenizer : public irs::analysis::TypedTokenizer<Tokenizer> {
+class Tokenizer
+  : public tests::MockTokenizer<
+      Tokenizer, irs::TokenTraits{.explicit_pos = true, .offsets = true}> {
  public:
   static constexpr std::string_view type_name() noexcept {
     return "NormTestAnalyzer";
   }
 
   Tokenizer(size_t count, size_t stack) : _count{count}, _stack{stack} {}
-
-  irs::TokenTraits Traits() const noexcept final {
-    return {
-      .explicit_pos = true,
-      .offsets = true,
-    };
-  }
 
   template<irs::TokenLayout Layout>
   bool DoFill(duckdb::string_t raw, irs::TokenSink& sink) {
@@ -317,7 +315,7 @@ TEST_P(NormTestCase, RareLongNormsAcrossCompaction) {
     const auto* field = segment.Field(FieldIdFor(kName));
     ASSERT_NE(nullptr, field);
     const auto* column =
-      segment.Base().Index().Norms().Column(field->meta().norm);
+      segment.Base().Reader().Norms().Column(field->meta().norm);
     ASSERT_NE(nullptr, column);
     bool exceptions = false;
     for (size_t r = 0; r < column->RegionCount(); ++r) {

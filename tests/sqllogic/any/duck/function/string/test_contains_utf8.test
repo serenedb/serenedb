@@ -1,0 +1,81 @@
+show-column-names false
+
+# description: Contains test with UTF8
+
+statement ok
+CREATE TABLE strings(s VARCHAR);
+
+statement ok
+INSERT INTO strings VALUES ('átomo')
+
+statement ok
+INSERT INTO strings VALUES ('olá mundo')
+
+statement ok
+INSERT INTO strings VALUES ('你好世界')
+
+statement ok
+INSERT INTO strings VALUES ('two ñ three ₡ four 🦆 end')
+
+# Test one matching UTF8 letter
+query rowsort
+SELECT contains(s,'á') FROM strings
+----
+f
+f
+t
+t
+
+# Test a sentence with an UTF-8
+query rowsort
+SELECT contains(s,'olá mundo') FROM strings
+----
+f
+f
+f
+t
+
+# Test an entire UTF-8 word
+query rowsort
+SELECT contains(s,'你好世界') FROM strings
+----
+f
+f
+f
+t
+
+# Test a substring of the haystack from the beginning
+query rowsort
+SELECT contains(s,'two ñ thr') FROM strings
+----
+f
+f
+f
+t
+
+# Test a single UTF8 substring of the haystack in the middle
+query rowsort
+SELECT contains(s,'ñ') FROM strings
+----
+f
+f
+f
+t
+
+# Test a multiple UTF8 substring of the haystack in the middle
+query rowsort
+SELECT contains(s,'₡ four 🦆 e') FROM strings
+----
+f
+f
+f
+t
+
+# Test a substring of the haystack from the middle to the end
+query rowsort
+SELECT contains(s,'🦆 end') FROM strings
+----
+f
+f
+f
+t

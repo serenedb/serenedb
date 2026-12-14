@@ -24,7 +24,7 @@
 
 #include <atomic>
 #include <cstdint>
-#include <duckdb/common/time_point.hpp>
+#include <iresearch/common/time_point.hpp>
 #include <list>
 #include <memory>
 #include <random>

@@ -1,0 +1,83 @@
+mode skip https://github.com/serenedb/serenedb/issues/3064
+show-column-names false
+
+# description: Default values and dependencies
+
+# dependency on a sequence in a default value
+connection con1
+statement ok
+CREATE SEQUENCE seq
+
+connection con1
+statement ok
+CREATE TABLE integers(i INTEGER DEFAULT nextval('seq'), j INTEGER)
+
+connection con1
+statement ok
+INSERT INTO integers (j) VALUES (1), (1), (1), (1), (1)
+
+connection con2
+query
+SELECT SUM(i) FROM integers
+----
+15
+
+# we can't drop the sequence: the table depends on it
+connection con1
+statement error
+DROP SEQUENCE seq
+
+# cascade drop works
+connection con1
+statement ok
+DROP SEQUENCE seq CASCADE
+
+# but it also drops the table
+connection con1
+statement error
+SELECT * FROM integers
+
+# dependency on multiple sequences in default value
+connection con1
+statement ok
+CREATE SEQUENCE seq
+
+connection con1
+statement ok
+CREATE SEQUENCE seq1
+
+connection con1
+statement ok
+CREATE SEQUENCE seq2
+
+connection con1
+statement error must be a constant expression
+CREATE TABLE integers(i INTEGER DEFAULT nextval('seq' || CAST(nextval('seq') AS VARCHAR)), j INTEGER)
+
+connection con1
+statement ok
+CREATE TABLE integers(i INTEGER DEFAULT nextval('seq1') + nextval('seq2'), j INTEGER)
+
+# seq1 exists, so the result of the first default value is 1
+connection con1
+statement ok
+INSERT INTO integers (j) VALUES (1)
+
+# we canot drop seq1 and seq2: the dependency is fixed
+connection con1
+statement error Cannot drop entry
+DROP SEQUENCE seq1
+
+connection con1
+statement error Cannot drop entry
+DROP SEQUENCE seq2
+
+# need to do a cascading drop
+connection con1
+statement ok
+DROP SEQUENCE seq1 CASCADE
+
+# now the table is gone
+connection con1
+statement error does not exist
+SELECT * FROM integers

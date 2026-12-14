@@ -23,7 +23,7 @@
 
 #include <algorithm>
 #include <bit>
-#include <duckdb/common/serializer/memory_stream.hpp>
+#include <iresearch/common/serializer/memory_stream.hpp>
 #include <iresearch/index/docs_mask/docs_mask.hpp>
 #include <iresearch/index/document_mask.hpp>
 #include <iresearch/search/count/make.hpp>
@@ -658,6 +658,18 @@ TEST(bitset_fill_test, fill_and_not) {
   EXPECT_FALSE(irs::CheckBit(mask[0], 3 - 1));
   EXPECT_FALSE(irs::CheckBit(mask[1], 70 - 1 - kBits));
   EXPECT_EQ(2 * kBits - 2, std::popcount(mask[0]) + std::popcount(mask[1]));
+}
+
+TEST(bitset_fill_test, window_past_the_end) {
+  irs::fill::BitsetDocs fill_or{MakeSet(100, {3, 70})};
+  uint64_t mask[2]{};
+  ASSERT_TRUE(irs::doc_limits::eof(fill_or.FillOr(129, 257, mask)));
+  EXPECT_EQ(0, std::popcount(mask[0]) + std::popcount(mask[1]));
+
+  irs::fill::BitsetDocs fill_and_not{MakeSet(100, {3, 70})};
+  uint64_t keep[2]{~uint64_t{0}, ~uint64_t{0}};
+  ASSERT_TRUE(irs::doc_limits::eof(fill_and_not.FillAndNot(129, 257, keep)));
+  EXPECT_EQ(2 * kBits, std::popcount(keep[0]) + std::popcount(keep[1]));
 }
 
 TEST(bitset_docs_test, run) {

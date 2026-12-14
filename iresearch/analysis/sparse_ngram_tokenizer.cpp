@@ -26,6 +26,7 @@
 
 #include "iresearch/analysis/text/classify/block_masks.hpp"
 #include "iresearch/analysis/token_batch.hpp"
+#include "iresearch/analysis/typed_tokenizer_impl.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 
@@ -122,12 +123,8 @@ const FillHashesFn kFillHashes = ResolveFillHashes();
 
 }  // namespace
 
-Tokenizer::ptr SparseNGramTokenizer::Make(Options opts) {
-  return std::make_unique<SparseNGramTokenizer>(std::move(opts));
-}
-
 SparseNGramTokenizer::SparseNGramTokenizer(Options options)
-  : _options(options) {
+  : TypedTokenizer{kTraits}, _options(options) {
   _options.max_ngram_length = std::max<size_t>(_options.max_ngram_length, 3);
   _options.min_ngram_length =
     std::clamp<size_t>(_options.min_ngram_length, 3, _options.max_ngram_length);

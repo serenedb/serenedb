@@ -1,0 +1,29 @@
+mode skip https://github.com/serenedb/serenedb/issues/3062
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Concurrently attaching/detaching/using different databases
+
+concurrentloop i 0 40
+
+loop k 0 10
+
+statement maybe Unique file handle conflict
+CREATE DATABASE IF NOT EXISTS attach_mix_${k};
+
+onlyif i<20
+statement maybe .*
+CREATE TABLE attach_mix_${k}.tbl${i} AS SELECT * FROM range(${k} * ${i}) t(i)
+
+onlyif i>=20
+statement maybe .*
+SELECT COUNT(*) FROM attach_mix_${k}.tbl${k}
+
+statement maybe database not found
+DROP DATABASE attach_mix_${k};
+
+endloop
+
+endloop

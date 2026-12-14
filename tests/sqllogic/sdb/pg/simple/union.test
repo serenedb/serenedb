@@ -14,34 +14,19 @@ INSERT INTO union_values VALUES
 # WrapUnsupportedTypes optimizer casts UNION -> VARCHAR, mirroring how VARIANT
 # is cast to JSON.
 query
-EXPLAIN SELECT u FROM union_values;
+EXPLAIN (FORMAT compact) SELECT u FROM union_values;
 ----
 QUERY PLAN
-╭─ PROJECTION ─────────────────────╮
-│ Projections: CAST(#0 AS VARCHAR) │
-│ ~4 rows                          │
-╰─────────────────┬────────────────╯
-╭─ IRESEARCH_SCAN ┴────────────────╮
-│ Table: union_values              │
-│ Projections: u                   │
-│ ~4 rows                          │
-╰──────────────────────────────────╯
+PROJECTION (est=4) Projections: CAST(#0 AS VARCHAR)
+  IRESEARCH_SCAN (est=4) Table: union_values; Projections: u
 
 
 query
-EXPLAIN SELECT id, u FROM union_values;
+EXPLAIN (FORMAT compact) SELECT id, u FROM union_values;
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────╮
-│ Projections: #0,                  │
-│              CAST(#1 AS VARCHAR)  │
-│ ~4 rows                           │
-╰─────────────────┬─────────────────╯
-╭─ IRESEARCH_SCAN ┴─────────────────╮
-│ Table: union_values               │
-│ Projections: id, u                │
-│ ~4 rows                           │
-╰───────────────────────────────────╯
+PROJECTION (est=4) Projections: #0, CAST(#1 AS VARCHAR)
+  IRESEARCH_SCAN (est=4) Table: union_values; Projections: id, u
 
 
 query

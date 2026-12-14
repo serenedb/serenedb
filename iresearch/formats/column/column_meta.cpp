@@ -18,9 +18,9 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <duckdb/common/serializer/binary_deserializer.hpp>
-#include <duckdb/common/serializer/binary_serializer.hpp>
-#include <duckdb/common/types.hpp>
+#include <iresearch/common/serializer/binary_deserializer.hpp>
+#include <iresearch/common/serializer/binary_serializer.hpp>
+#include <iresearch/common/types.hpp>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -63,6 +63,10 @@ ColumnBlockMeta DeserializeColumnBlockMeta(duckdb::BinaryDeserializer& d,
               static_cast<uint32_t>(compression_type),
               ", which this release of SereneDB does not have; it was written "
               "by a newer release"));
+  }
+  if (codec->type == duckdb::CompressionType::COMPRESSION_EMPTY &&
+      tuple_count != 0) {
+    stats.SetHasNoNullFast();
   }
   return ColumnBlockMeta{std::move(stats), tuple_count, file_offset,
                          byte_size,        codec,       shared_offset,

@@ -1,0 +1,129 @@
+show-column-names false
+
+control substitution on
+
+#------------------------------------------------------------------------------
+# Test points
+#------------------------------------------------------------------------------
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+query rowsort point_result
+SELECT col, geometry FROM '${TEST_RESOURCES}/duckdb/data/geoparquet/data-point-wkt.csv'
+----
+
+query rowsort point_result
+SELECT col, st_astext(geometry) FROM '${TEST_RESOURCES}/duckdb/data/geoparquet/data-point-encoding_wkb.parquet'
+----
+
+# Now write it back to parquet
+statement ok
+COPY (SELECT col, geometry FROM '${TEST_RESOURCES}/duckdb/data/geoparquet/data-point-wkt.csv')
+TO '${__TEST_DIR__}/data-point-out.parquet' (FORMAT PARQUET)
+
+# Test that the data is the same
+query rowsort point_result
+SELECT col, geometry FROM '${__TEST_DIR__}/data-point-out.parquet'
+----
+
+#------------------------------------------------------------------------------
+# Test linestrings
+#------------------------------------------------------------------------------
+
+query rowsort linestring_result
+SELECT col, geometry FROM '${TEST_RESOURCES}/duckdb/data/geoparquet/data-linestring-wkt.csv'
+----
+
+query rowsort linestring_result
+SELECT col, st_astext(geometry) FROM '${TEST_RESOURCES}/duckdb/data/geoparquet/data-linestring-encoding_wkb.parquet'
+----
+
+# Now write it back to parquet
+statement ok
+COPY (SELECT col, geometry FROM '${TEST_RESOURCES}/duckdb/data/geoparquet/data-linestring-encoding_wkb.parquet')
+TO '${__TEST_DIR__}/data-linestring-out.parquet' (FORMAT PARQUET)
+
+#------------------------------------------------------------------------------
+# Test polygons
+#------------------------------------------------------------------------------
+
+query rowsort polygon_result
+SELECT col, geometry FROM '${TEST_RESOURCES}/duckdb/data/geoparquet/data-polygon-wkt.csv'
+----
+
+query rowsort polygon_result
+SELECT col, st_astext(geometry) FROM '${TEST_RESOURCES}/duckdb/data/geoparquet/data-polygon-encoding_wkb.parquet'
+----
+
+# Now write it back to parquet
+statement ok
+COPY (SELECT col, geometry FROM '${TEST_RESOURCES}/duckdb/data/geoparquet/data-polygon-encoding_wkb.parquet')
+TO '${__TEST_DIR__}/data-polygon-out.parquet' (FORMAT PARQUET)
+
+#------------------------------------------------------------------------------
+# Test multipoints
+#------------------------------------------------------------------------------
+
+query rowsort multipoint_result
+SELECT col, geometry::GEOMETRY FROM '${TEST_RESOURCES}/duckdb/data/geoparquet/data-multipoint-wkt.csv'
+----
+
+query rowsort multipoint_result
+SELECT col, geometry FROM '${TEST_RESOURCES}/duckdb/data/geoparquet/data-multipoint-encoding_wkb.parquet'
+----
+
+# Now write it back to parquet
+statement ok
+COPY (SELECT col, geometry FROM '${TEST_RESOURCES}/duckdb/data/geoparquet/data-multipoint-encoding_wkb.parquet')
+TO '${__TEST_DIR__}/data-multipoint-out.parquet' (FORMAT PARQUET)
+
+# Test that the data is the same
+query rowsort multipoint_result
+SELECT col, geometry FROM '${__TEST_DIR__}/data-multipoint-out.parquet'
+----
+
+#------------------------------------------------------------------------------
+# Test multilinestrings
+#------------------------------------------------------------------------------
+
+query rowsort multilinestring_result
+SELECT col, geometry FROM '${TEST_RESOURCES}/duckdb/data/geoparquet/data-multilinestring-wkt.csv'
+----
+
+query rowsort multilinestring_result
+SELECT col, st_astext(geometry) FROM '${TEST_RESOURCES}/duckdb/data/geoparquet/data-multilinestring-encoding_wkb.parquet'
+----
+
+# Now write it back to parquet
+statement ok
+COPY (SELECT col, geometry FROM '${TEST_RESOURCES}/duckdb/data/geoparquet/data-multilinestring-encoding_wkb.parquet')
+TO '${__TEST_DIR__}/data-multilinestring-out.parquet' (FORMAT PARQUET)
+
+#------------------------------------------------------------------------------
+# Test multipolygons
+#------------------------------------------------------------------------------
+
+query rowsort multipolygon_result
+SELECT col, geometry FROM '${TEST_RESOURCES}/duckdb/data/geoparquet/data-multipolygon-wkt.csv'
+----
+
+query rowsort multipolygon_result
+SELECT col, st_astext(geometry) FROM '${TEST_RESOURCES}/duckdb/data/geoparquet/data-multipolygon-encoding_wkb.parquet'
+----
+
+# Now write it back to parquet
+statement ok
+COPY (SELECT col, geometry FROM '${TEST_RESOURCES}/duckdb/data/geoparquet/data-multipolygon-encoding_wkb.parquet')
+TO '${__TEST_DIR__}/data-multipolygon-out.parquet' (FORMAT PARQUET)
+
+#------------------------------------------------------------------------------
+# Inspect metadata
+#------------------------------------------------------------------------------
+
+query
+SELECT decode(value) as col
+FROM parquet_kv_metadata('${__TEST_DIR__}/data-multipolygon-out.parquet') WHERE key = 'geo';
+----
+{"version":"1.0.0","primary_column":"geometry","columns":{"geometry":{"encoding":"WKB","geometry_types":["MultiPolygon"],"bbox":[5.0,5.0,45.0,45.0]}}}

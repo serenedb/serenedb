@@ -52,16 +52,9 @@ id	tag
 # index, the same term filter the index relation uses.
 connection after_crash
 query
-EXPLAIN SELECT id FROM sidx WHERE tag = 'red';
+EXPLAIN (FORMAT compact) SELECT id FROM sidx WHERE tag = 'red';
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────╮
-│ Table: sidx            │
-│ Index Filter:          │
-│ ╭─ Term ─────────────╮ │
-│ │ Field: tag(string) │ │
-│ │ Value: red         │ │
-│ ╰────────────────────╯ │
-│ Projections: id        │
-│ ~1 row                 │
-╰────────────────────────╯
+IRESEARCH_SCAN (est=1) Table: sidx; Projections: id
+  Index Filter:
+    Term {Field: tag(string); Value: red}

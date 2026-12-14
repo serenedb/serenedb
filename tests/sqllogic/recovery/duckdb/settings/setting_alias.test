@@ -1,0 +1,25 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test behavior of aliased settings
+
+query
+SELECT current_setting('null_order'), (SELECT value FROM sdb_settings() WHERE name='null_order')
+----
+NULLS_LAST	NULLS_LAST
+
+statement ok
+SET null_order='NULLS_FIRST'
+
+query
+SELECT current_setting('null_order'), (SELECT value FROM sdb_settings() WHERE name='null_order')
+----
+NULLS_FIRST	NULLS_FIRST
+
+statement ok
+RESET null_order
+
+query
+SELECT current_setting('null_order'), (SELECT value FROM sdb_settings() WHERE name='null_order')
+----
+NULLS_LAST	NULLS_LAST

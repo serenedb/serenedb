@@ -20,17 +20,19 @@
 
 #pragma once
 
-#include <absl/functional/function_ref.h>
+#include <absl/algorithm/container.h>
 
 #include <cstdint>
-#include <duckdb/common/types/column/column_data_collection.hpp>
-#include <duckdb/common/types/selection_vector.hpp>
-#include <duckdb/common/vector/vector_iterator.hpp>
+#include <iresearch/common/types/column/column_data_collection.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/common/types/selection_vector.hpp>
+#include <iresearch/common/vector/vector_iterator.hpp>
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <utility>
@@ -70,12 +72,23 @@ struct SegmentRows {
   duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
 };
 
-inline void ForEachSegmentRows(
-  std::span<const irs::SegmentView> reader, SegmentRows& scratch,
-  absl::FunctionRef<void(uint64_t segment, std::span<const uint64_t> rows,
-                         const duckdb::SelectionVector& sel)>
-    visit) {
-  const auto& order = scratch.order;
+void PatchSegmentRows(std::optional<SegmentPatchBuilder>& patches,
+                      const auto& columns,
+                      std::span<const irs::SegmentView> reader,
+                      SegmentRows& scratch, duckdb::DataChunk& chunk) {
+  if (columns.empty()) {
+    return;
+  }
+  auto& order = scratch.order;
+  absl::c_sort(order);
+  if (!patches) {
+    std::vector<SegmentPatchBuilder::Column> fields;
+    fields.reserve(columns.size());
+    for (const auto& column : columns) {
+      fields.push_back({.field = column.field, .type = column.type});
+    }
+    patches.emplace(std::move(fields));
+  }
   auto& rows = scratch.rows;
   auto& sel = scratch.sel;
   for (size_t i = 0; i < order.size();) {
@@ -88,7 +101,9 @@ inline void ForEachSegmentRows(
       rows.push_back(connector::RowPositionDoc(order[i].first) -
                      irs::doc_limits::min());
     }
-    visit(reader[index].Id(), rows, sel);
+    patches->Add(reader[index].Id(), rows, [&](size_t c) {
+      return duckdb::Vector{chunk.data[columns[c].input], sel, rows.size()};
+    });
   }
 }
 

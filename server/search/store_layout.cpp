@@ -23,7 +23,7 @@
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
 
-#include <duckdb/common/fault_points.hpp>
+#include <iresearch/common/fault_points.hpp>
 #include <iresearch/formats/column/codecs/codec_type.hpp>
 
 #include "catalog/transaction.h"

@@ -27,13 +27,12 @@
 #include <lz4hc.h>
 #include <simdjson.h>
 #include <zstd.h>
-#include <zxc.h>
 
 #include <cstdint>
 #include <cstring>
 #include <deque>
-#include <duckdb/common/file_system.hpp>
 #include <filesystem>
+#include <iresearch/common/file_system.hpp>
 #include <map>
 #include <span>
 #include <string>
@@ -112,17 +111,6 @@ int64_t ZstdDecompress(std::string_view in, char* out, size_t raw, int) {
   return ZSTD_isError(size) ? -1 : static_cast<int64_t>(size);
 }
 
-size_t ZxcBound(size_t raw) { return zxc_compress_bound(raw); }
-
-int64_t ZxcCompress(std::string_view in, char* out, size_t capacity,
-                    int level) {
-  return zxc_compress(in.data(), in.size(), out, capacity, level);
-}
-
-int64_t ZxcDecompress(std::string_view in, char* out, size_t raw, int) {
-  return zxc_decompress(in.data(), in.size(), out, raw);
-}
-
 irs::bytes_view AsBytes(std::string_view in) {
   return {reinterpret_cast<const irs::byte_type*>(in.data()), in.size()};
 }
@@ -165,10 +153,6 @@ std::vector<Codec> Codecs(uint32_t list_slots) {
   for (const int level : {-1, 1, 2, 3}) {
     codecs.push_back({absl::StrCat("zstd_", level), ZstdBound, ZstdCompress,
                       ZstdDecompress, level});
-  }
-  for (int level = zxc_min_level(); level <= zxc_max_level(); ++level) {
-    codecs.push_back({absl::StrCat("zxc_", level), ZxcBound, ZxcCompress,
-                      ZxcDecompress, level});
   }
   if (list_slots != 0) {
     codecs.push_back({"strip", StripBound, StripCompress, StripDecompress,
@@ -433,7 +417,7 @@ int Main(int argc, char** argv) {
   }
   if (Inputs().empty()) {
     absl::FPrintF(stderr,
-                  "usage: serenedb-bench-micro read_once_codecs "
+                  "usage: serenedb bench-micro read_once_codecs "
                   "--blobs=<measure.py blobs dir> [--blobs=...] "
                   "[benchmark flags]\n");
     return 1;

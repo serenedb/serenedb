@@ -22,8 +22,8 @@
 
 #include <absl/strings/str_cat.h>
 
-#include <duckdb/main/database.hpp>
 #include <iresearch/formats/hnsw/hnsw_bases.hpp>
+#include <iresearch/main/database.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 
 namespace sdb::connector::highlight {

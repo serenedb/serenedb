@@ -23,22 +23,24 @@
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
 
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/common/sql_identifier.hpp>
-#include <duckdb/main/attached_database.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/main/config.hpp>
-#include <duckdb/main/database_manager.hpp>
-#include <duckdb/main/external_resources_manager.hpp>
-#include <duckdb/main/settings.hpp>
-#include <duckdb/transaction/meta_transaction.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/sql_identifier.hpp>
+#include <iresearch/main/attached_database.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/config.hpp>
+#include <iresearch/main/database_manager.hpp>
+#include <iresearch/main/external_resources_manager.hpp>
+#include <iresearch/main/settings.hpp>
+#include <iresearch/transaction/meta_transaction.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <limits>
 #include <string>
 
 #include "catalog/base_catalog.h"
+#include "catalog/cluster.h"
 #include "catalog/record.h"
 #include "iresearch/utils/duckdb_engine.hpp"
 #include "iresearch/utils/log.hpp"
@@ -116,24 +118,33 @@ void RequireLog(const ReplicationLsnEntry& entry) {
 
 void CheckDependencies(SessionTransaction& transaction) {
   const auto view = transaction.View();
+  irs::containers::FlatHashSet<std::pair<const OidIndex*, duckdb::idx_t>>
+    containers;
   for (const auto& change : transaction.Changes()) {
     auto& subject = change.Subject();
     auto& database = subject.ParentCatalog().GetAttached();
     if (database.IsReadOnly()) {
       continue;
     }
+    auto& oids = change.set->Oids();
+    for (const auto container :
+         {subject.ParentSchemaOid(), change.set->Owner()}) {
+      if (container && containers.emplace(&oids, container).second) {
+        oids.CheckExists(view.transaction_id, container);
+      }
+    }
     switch (change.kind) {
       case ChangeKind::Create:
       case ChangeKind::Alter:
         if (change.set->Members() && !change.version->HasParent()) {
-          change.set->Oids().CheckCreated(view, *change.version);
+          oids.CheckCreated(view, *change.version);
         }
         if (change.kind == ChangeKind::Alter) {
-          change.set->Oids().CheckChangedParts(view, *change.version);
+          oids.CheckChangedParts(view, *change.version);
         }
         break;
       case ChangeKind::Drop:
-        change.set->Oids().CheckDropped(
+        oids.CheckDropped(
           view, {
                   .oid = subject.oid,
                   .name = subject.name.GetIdentifierName(),
@@ -142,12 +153,11 @@ void CheckDependencies(SessionTransaction& transaction) {
         break;
       case ChangeKind::Rename:
         if (subject.type != duckdb::CatalogType::ROLE_ENTRY) {
-          change.set->Oids().CheckDropped(
-            view, {
-                    .oid = subject.oid,
-                    .name = subject.name.GetIdentifierName(),
-                    .change = "ALTER",
-                  });
+          oids.CheckDropped(view, {
+                                    .oid = subject.oid,
+                                    .name = subject.name.GetIdentifierName(),
+                                    .change = "ALTER",
+                                  });
         }
         break;
     }
@@ -508,6 +518,7 @@ void Transactions::CollectGarbage() {
     }
     _garbage_pending.store(pending, std::memory_order_seq_cst);
     if (!pending) {
+      SDB_PARK_ONCE_ON_FAILURE("collect_garbage_done");
       return;
     }
     const auto again = RefreshOldest();
@@ -614,9 +625,15 @@ void Transactions::Commit(SessionTransaction& transaction,
         }
       }
       for (const auto& change : transaction.Changes()) {
-        if (change.kind == ChangeKind::Drop) {
-          change.version->Child().OnDrop();
+        if (change.kind != ChangeKind::Drop) {
+          continue;
         }
+        auto& dropped = change.version->Child();
+        if (dropped.type == duckdb::CatalogType::DATABASE_ENTRY) {
+          dropped.ParentCatalog().Cast<ClusterCatalog>().DropDatabaseStorage(
+            dropped.oid);
+        }
+        dropped.OnDrop();
       }
       writes.Apply(context, commit, layouts);
     });
@@ -639,6 +656,7 @@ void Transactions::Commit(SessionTransaction& transaction,
     }
   });
   writes.BeforePublish();
+  SDB_PARK_ONCE_ON_FAILURE("pause_commit_before_publish");
   Publish(commit, !transaction.Changes().empty(), true);
   for (const auto& update : transaction.LsnUpdates()) {
     ApplyLsnUpdate(update, commit);
@@ -655,6 +673,7 @@ void Transactions::Commit(SessionTransaction& transaction,
       catalogs.push_back(catalog);
     }
   }
+  SDB_PARK_ONCE_ON_FAILURE("pause_commit_before_on_commit");
   for (auto* catalog : catalogs) {
     catalog->OnCommit();
   }
@@ -808,10 +827,10 @@ absl::Status Transactions::Truncate(duckdb::CheckpointAbort abort,
       "Checkpoint aborted before truncate because of debug_checkpoint_abort");
   }
   _log->WriteSnapshot(checkpoint->covered, checkpoint->oids,
-                      checkpoint->segments, checkpoint->records, &CatalogPart,
+                      checkpoint->file_ids, checkpoint->records, &CatalogPart,
                       &CompactHistory, false);
   if (pinned) {
-    (*pinned)(checkpoint->segments);
+    (*pinned)(checkpoint->file_ids);
   }
   tables.clear();
   SDB_IF_FAILURE("crash_before_log_truncate") { SDB_IMMEDIATE_ABORT(); }
@@ -836,7 +855,7 @@ std::optional<Transactions::Checkpoint> Transactions::Capture(
   checkpoint.oids = NextOid();
   SDB_PARK_ONCE_ON_FAILURE("pause_cover_after_collect");
   checkpoint.records = search::SnapshotRecords(tables, context);
-  checkpoint.segments = search::SnapshotSegments(tables);
+  checkpoint.file_ids = search::SnapshotFileIds(tables);
   _log->Sync(checkpoint.covered);
   return checkpoint;
 }
@@ -853,7 +872,12 @@ std::optional<Transactions::Checkpoint> Transactions::CaptureFinalCheckpoint() {
     }
   }
   std::vector<search::TableSnapshot> tables;
-  return Capture(tables, false, nullptr);
+  auto checkpoint = Capture(tables, false, nullptr);
+  if (checkpoint) {
+    checkpoint->covered = std::max(checkpoint->covered, _log->End());
+    _log->Sync(checkpoint->covered);
+  }
+  return checkpoint;
 }
 
 bool Transactions::WriteFinalCheckpoint(Checkpoint final, bool tidy) {
@@ -865,7 +889,7 @@ bool Transactions::WriteFinalCheckpoint(Checkpoint final, bool tidy) {
     }
     return clean;
   }
-  _log->WriteSnapshot(final.covered, final.oids, final.segments, final.records,
+  _log->WriteSnapshot(final.covered, final.oids, final.file_ids, final.records,
                       &CatalogPart, &CompactHistory, clean);
   if (clean) {
     _log->Clear();
@@ -922,7 +946,7 @@ void Transactions::Publish(duckdb::transaction_t commit, bool catalog,
                                  version, next, std::memory_order_release,
                                  std::memory_order_relaxed)) {
       }
-      SDB_PARK_ONCE_ON_FAILURE("pause_catalog_version_ahead_of_commit");
+      SDB_PARK_ONCE_ON_FAILURE("pause_publish_after_catalog_version");
     }
     if (_last_commit.compare_exchange_weak(published, next,
                                            std::memory_order_seq_cst)) {
@@ -996,17 +1020,27 @@ void SessionTransaction::Release() noexcept {
 }
 
 void SessionTransaction::Commit(duckdb::ClientContext& context) {
-  absl::Cleanup rollback = [this] { Rollback(); };
+  absl::Cleanup rollback = [this, &context] { Rollback(&context); };
   Transactions::Get().Commit(*this, context);
   std::move(rollback).Cancel();
   _state = SessionState::Committed;
   absl::Cleanup release = [this] { Release(); };
+  std::vector<duckdb::reference<duckdb::AttachedDatabase>> attached;
+  {
+    absl::MutexLock lock{&_mutex};
+    attached.swap(_attached);
+  }
+  for (auto& db : attached) {
+    duckdb::DatabaseManager::Get(db.get().GetDatabase())
+      .CommitAttach(&context, db.get());
+  }
   for (auto& action : _on_commit) {
     action();
   }
 }
 
-void SessionTransaction::Rollback() noexcept {
+void SessionTransaction::Rollback(
+  duckdb::optional_ptr<duckdb::ClientContext> context) noexcept {
   for (auto it = _changes.rbegin(); it != _changes.rend(); ++it) {
     it->set->Undo(*it->version, it->kind);
   }
@@ -1020,12 +1054,8 @@ void SessionTransaction::Rollback() noexcept {
     attached.swap(_attached);
   }
   for (auto& db : attached) {
-    auto& manager = duckdb::DatabaseManager::Get(db.get().GetDatabase());
-    if (auto detached = manager.DetachInternal(db.get().name)) {
-      if (auto deleter = detached->ExtractDeleter()) {
-        manager.AddPendingTeardown(std::move(deleter));
-      }
-    }
+    duckdb::DatabaseManager::Get(db.get().GetDatabase())
+      .RollbackAttach(context, db.get());
   }
   _state = SessionState::RolledBack;
 }
@@ -1080,11 +1110,11 @@ void TransactionManager::RollbackTransaction(duckdb::Transaction& transaction) {
   if (session.State() != SessionState::Active) {
     return;
   }
-  if (auto context = transaction.context.lock();
-      context && context->transaction.HasActiveTransaction()) {
+  const auto context = transaction.context.lock();
+  if (context && context->transaction.HasActiveTransaction()) {
     return;
   }
-  session.Rollback();
+  session.Rollback(context.get());
 }
 
 void TransactionManager::PushAttach(duckdb::Transaction& transaction,

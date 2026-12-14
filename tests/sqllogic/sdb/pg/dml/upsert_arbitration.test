@@ -64,73 +64,45 @@ k	a	b
 
 
 query
-EXPLAIN INSERT OR REPLACE INTO ua_rep VALUES (1, 1, 'e');
+EXPLAIN (FORMAT compact) INSERT OR REPLACE INTO ua_rep VALUES (1, 1, 'e');
 ----
 QUERY PLAN
-╭─ INSERT ──────────────╮
-│ On Conflict: REPLACE  │
-│ Patched Columns: a, b │
-╰───────────┬───────────╯
-╭─ COLUMN_DATA_SCAN ────╮
-│ ~1 row                │
-╰───────────────────────╯
+INSERT On Conflict: REPLACE; Patched Columns: a, b
+  COLUMN_DATA_SCAN (est=1)
 
 
 query
-EXPLAIN INSERT OR REPLACE INTO ua_rep (k, a) VALUES (1, 1);
+EXPLAIN (FORMAT compact) INSERT OR REPLACE INTO ua_rep (k, a) VALUES (1, 1);
 ----
 QUERY PLAN
-╭─ INSERT ─────────────╮
-│ On Conflict: REPLACE │
-│ Patched Columns: a   │
-╰───────────┬──────────╯
-╭─ PROJECTION ─────────╮
-│ Projections: k, a,   │
-│              'd'     │
-│ ~1 row               │
-╰───────────┬──────────╯
-╭─ COLUMN_DATA_SCAN ───╮
-│ ~1 row               │
-╰──────────────────────╯
+INSERT On Conflict: REPLACE; Patched Columns: a
+  PROJECTION (est=1) Projections: k, a, 'd'
+    COLUMN_DATA_SCAN (est=1)
 
 
 query
-EXPLAIN INSERT INTO ua_rep VALUES (1, 1, 'e') ON CONFLICT DO NOTHING;
+EXPLAIN (FORMAT compact) INSERT INTO ua_rep VALUES (1, 1, 'e') ON CONFLICT DO NOTHING;
 ----
 QUERY PLAN
-╭─ INSERT ────────────────╮
-│ On Conflict: DO NOTHING │
-╰────────────┬────────────╯
-╭─ COLUMN_DATA_SCAN ──────╮
-│ ~1 row                  │
-╰─────────────────────────╯
+INSERT On Conflict: DO NOTHING
+  COLUMN_DATA_SCAN (est=1)
 
 
 query
-EXPLAIN INSERT INTO ua_rep VALUES (1, 1, 'e') ON CONFLICT (k) DO UPDATE SET a = excluded.a;
+EXPLAIN (FORMAT compact) INSERT INTO ua_rep VALUES (1, 1, 'e') ON CONFLICT (k) DO UPDATE SET a = excluded.a;
 ----
 QUERY PLAN
-╭─ MERGE_INTO ────────╮
-╰──────────┬──────────╯
-           ├───────────────────────────────────────────────────────┬───────────────────────────────────────╮
-╭─ PROJECTION ────────╮                          ╭─ UPDATE ────────┴────────────────╮  ╭─ INSERT ──────────┴──────────────────╮
-│ Projections: k, a,  │                          │ Table: ua_rep                    │  ╰───────────────────┬──────────────────╯
-│              b, a,  │                          │ Row Ids: ASSUME_UNIQUE           │  ╭─ PROJECTION ──────┴──────────────────╮
-│              rowid  │                          │ Patched Columns: a               │  │ Projections: #0, #1, #2              │
-│ ~1 row              │                          ╰─────────────────┬────────────────╯  │ ~1 row                               │
-╰──────────┬──────────╯                          ╭─ PROJECTION ────┴────────────────╮  ╰───────────────────┬──────────────────╯
-╭─ HASH_JOIN ─────────╮                          │ Projections: #3, #4              │  ╭─ MERGE_ACTION_SOURCE ────────────────╮
-│ Join Type: RIGHT    │                          │ ~1 row                           │  │ Action: WHEN NOT MATCHED THEN INSERT │
-│ Conditions: k = k   │                          ╰─────────────────┬────────────────╯  │ ~1 row                               │
-│ ~1 row              │                          ╭─ MERGE_ACTION_SOURCE ────────────╮  ╰──────────────────────────────────────╯
-╰──────────┬──────────╯                          │ Action: WHEN MATCHED THEN UPDATE │
-           ├────────────────────────╮            │ ~1 row                           │
-╭─ IRESEARCH_SCAN ────╮  ╭─ COLUMN_DATA_SCAN ─╮  ╰──────────────────────────────────╯
-│ Table: ua_rep       │  │ ~1 row             │
-│ Projections: k,     │  ╰────────────────────╯
-│              rowid  │
-│ ~4 rows             │
-╰─────────────────────╯
+MERGE_INTO
+  PROJECTION (est=1) Projections: k, a, b, a, rowid
+    HASH_JOIN (est=1) Join Type: RIGHT; Conditions: k = k
+      IRESEARCH_SCAN (est=4) Table: ua_rep; Projections: k, rowid
+      COLUMN_DATA_SCAN (est=1)
+  UPDATE Table: ua_rep; Row Ids: ASSUME_UNIQUE; Patched Columns: a
+    PROJECTION (est=1) Projections: #3, #4
+      MERGE_ACTION_SOURCE (est=1) Action: WHEN MATCHED THEN UPDATE
+  INSERT
+    PROJECTION (est=1) Projections: #0, #1, #2
+      MERGE_ACTION_SOURCE (est=1) Action: WHEN NOT MATCHED THEN INSERT
 
 
 statement ok
@@ -138,15 +110,11 @@ SET debug_force_update_to_del_and_insert = true;
 
 
 query
-EXPLAIN INSERT OR REPLACE INTO ua_rep VALUES (1, 1, 'e');
+EXPLAIN (FORMAT compact) INSERT OR REPLACE INTO ua_rep VALUES (1, 1, 'e');
 ----
 QUERY PLAN
-╭─ INSERT ─────────────╮
-│ On Conflict: REPLACE │
-╰───────────┬──────────╯
-╭─ COLUMN_DATA_SCAN ───╮
-│ ~1 row               │
-╰──────────────────────╯
+INSERT On Conflict: REPLACE
+  COLUMN_DATA_SCAN (est=1)
 
 
 statement count 2
@@ -347,21 +315,12 @@ INSERT INTO ua_part VALUES (1, 10, 'x'), (2, 20, 'y'), (3, 30, 'z');
 
 
 query
-EXPLAIN INSERT OR REPLACE INTO ua_part (k) VALUES (1);
+EXPLAIN (FORMAT compact) INSERT OR REPLACE INTO ua_part (k) VALUES (1);
 ----
 QUERY PLAN
-╭─ INSERT ────────────────────╮
-│ On Conflict: REPLACE        │
-╰──────────────┬──────────────╯
-╭─ PROJECTION ─┴──────────────╮
-│ Projections: k,             │
-│              NULL::INTEGER, │
-│              'd'            │
-│ ~1 row                      │
-╰──────────────┬──────────────╯
-╭─ COLUMN_DATA_SCAN ──────────╮
-│ ~1 row                      │
-╰─────────────────────────────╯
+INSERT On Conflict: REPLACE
+  PROJECTION (est=1) Projections: k, NULL::INTEGER, 'd'
+    COLUMN_DATA_SCAN (est=1)
 
 
 statement count 2
@@ -377,38 +336,24 @@ k	a
 
 
 query
-EXPLAIN INSERT OR REPLACE INTO ua_part (k, a) VALUES (3, 31) RETURNING b;
+EXPLAIN (FORMAT compact) INSERT OR REPLACE INTO ua_part (k, a) VALUES (3, 31) RETURNING b;
 ----
 QUERY PLAN
-╭─ PROJECTION ────────╮
-│ Projections: b      │
-│ ~1 row              │
-╰──────────┬──────────╯
-╭─ MERGE_INTO ────────╮
-╰──────────┬──────────╯
-           ├───────────────────────────────────────────────────────┬───────────────────────────────────────╮
-╭─ PROJECTION ────────╮                          ╭─ PROJECTION ────┴────────────────╮  ╭─ PROJECTION ──────┴──────────────────╮
-│ Projections: k, a,  │                          │ Projections: #0, #1, #2,         │  │ Projections: #0, #1, #2, 'INSERT'    │
-│              b, a,  │                          │              'UPDATE'            │  │ ~1 row                               │
-│              #0,    │                          │ ~1 row                           │  ╰───────────────────┬──────────────────╯
-│              #1,    │                          ╰─────────────────┬────────────────╯  ╭─ INSERT ──────────┴──────────────────╮
-│              rowid  │                          ╭─ UPDATE ────────┴────────────────╮  ╰───────────────────┬──────────────────╯
-│ ~1 row              │                          │ Table: ua_part                   │  ╭─ PROJECTION ──────┴──────────────────╮
-╰──────────┬──────────╯                          │ Row Ids: ASSUME_UNIQUE           │  │ Projections: #0, #1, #2              │
-╭─ HASH_JOIN ─────────╮                          │ Patched Columns: a               │  │ ~1 row                               │
-│ Join Type: RIGHT    │                          ╰─────────────────┬────────────────╯  ╰───────────────────┬──────────────────╯
-│ Conditions: k = k   │                          ╭─ PROJECTION ────┴────────────────╮  ╭─ MERGE_ACTION_SOURCE ────────────────╮
-│ ~1 row              │                          │ Projections: #3, #4, #5, #6      │  │ Action: WHEN NOT MATCHED THEN INSERT │
-╰──────────┬──────────╯                          │ ~1 row                           │  │ ~1 row                               │
-           ├────────────────────────╮            ╰─────────────────┬────────────────╯  ╰──────────────────────────────────────╯
-╭─ IRESEARCH_SCAN ────╮  ╭─ PROJECTION ───────╮  ╭─ MERGE_ACTION_SOURCE ────────────╮
-│ Table: ua_part      │  │ Projections: k, a, │  │ Action: WHEN MATCHED THEN UPDATE │
-│ Projections: k, k,  │  │              'd'   │  │ ~1 row                           │
-│              b,     │  │ ~1 row             │  ╰──────────────────────────────────╯
-│              rowid  │  ╰──────────┬─────────╯
-│ ~5 rows             │  ╭─ COLUMN_DATA_SCAN ─╮
-╰─────────────────────╯  │ ~1 row             │
-                         ╰────────────────────╯
+PROJECTION (est=1) Projections: b
+  MERGE_INTO
+    PROJECTION (est=1) Projections: k, a, b, a, #0, #1, rowid
+      HASH_JOIN (est=1) Join Type: RIGHT; Conditions: k = k
+        IRESEARCH_SCAN (est=5) Table: ua_part; Projections: k, k, b, rowid
+        PROJECTION (est=1) Projections: k, a, 'd'
+          COLUMN_DATA_SCAN (est=1)
+    PROJECTION (est=1) Projections: #0, #1, #2, 'UPDATE'
+      UPDATE Table: ua_part; Row Ids: ASSUME_UNIQUE; Patched Columns: a
+        PROJECTION (est=1) Projections: #3, #4, #5, #6
+          MERGE_ACTION_SOURCE (est=1) Action: WHEN MATCHED THEN UPDATE
+    PROJECTION (est=1) Projections: #0, #1, #2, 'INSERT'
+      INSERT
+        PROJECTION (est=1) Projections: #0, #1, #2
+          MERGE_ACTION_SOURCE (est=1) Action: WHEN NOT MATCHED THEN INSERT
 
 
 query ??? rowsort
@@ -424,34 +369,21 @@ SET debug_force_update_to_del_and_insert = true;
 
 
 query
-EXPLAIN INSERT OR REPLACE INTO ua_part (k, a) VALUES (1, 11);
+EXPLAIN (FORMAT compact) INSERT OR REPLACE INTO ua_part (k, a) VALUES (1, 11);
 ----
 QUERY PLAN
-╭─ MERGE_INTO ────────╮
-╰──────────┬──────────╯
-           ├───────────────────────────────┬───────────────────────────────────────╮
-╭─ PROJECTION ────────╮  ╭─ UPDATE ────────┴────────────────╮  ╭─ INSERT ──────────┴──────────────────╮
-│ Projections: k, a,  │  │ Table: ua_part                   │  ╰───────────────────┬──────────────────╯
-│              b, a,  │  │ Row Ids: ASSUME_UNIQUE           │  ╭─ PROJECTION ──────┴──────────────────╮
-│              #0,    │  ╰─────────────────┬────────────────╯  │ Projections: #0, #1, #2              │
-│              #1,    │  ╭─ PROJECTION ────┴────────────────╮  │ ~1 row                               │
-│              rowid  │  │ Projections: #3, #4, #5, #6      │  ╰───────────────────┬──────────────────╯
-│ ~1 row              │  │ ~1 row                           │  ╭─ MERGE_ACTION_SOURCE ────────────────╮
-╰──────────┬──────────╯  ╰─────────────────┬────────────────╯  │ Action: WHEN NOT MATCHED THEN INSERT │
-╭─ HASH_JOIN ─────────╮  ╭─ MERGE_ACTION_SOURCE ────────────╮  │ ~1 row                               │
-│ Join Type: RIGHT    │  │ Action: WHEN MATCHED THEN UPDATE │  ╰──────────────────────────────────────╯
-│ Conditions: k = k   │  │ ~1 row                           │
-│ ~1 row              │  ╰──────────────────────────────────╯
-╰──────────┬──────────╯
-           ├────────────────────────╮
-╭─ IRESEARCH_SCAN ────╮  ╭─ PROJECTION ───────╮
-│ Table: ua_part      │  │ Projections: k, a, │
-│ Projections: k, k,  │  │              'd'   │
-│              b,     │  │ ~1 row             │
-│              rowid  │  ╰──────────┬─────────╯
-│ ~6 rows             │  ╭─ COLUMN_DATA_SCAN ─╮
-╰─────────────────────╯  │ ~1 row             │
-                         ╰────────────────────╯
+MERGE_INTO
+  PROJECTION (est=1) Projections: k, a, b, a, #0, #1, rowid
+    HASH_JOIN (est=1) Join Type: RIGHT; Conditions: k = k
+      IRESEARCH_SCAN (est=6) Table: ua_part; Projections: k, k, b, rowid
+      PROJECTION (est=1) Projections: k, a, 'd'
+        COLUMN_DATA_SCAN (est=1)
+  UPDATE Table: ua_part; Row Ids: ASSUME_UNIQUE
+    PROJECTION (est=1) Projections: #3, #4, #5, #6
+      MERGE_ACTION_SOURCE (est=1) Action: WHEN MATCHED THEN UPDATE
+  INSERT
+    PROJECTION (est=1) Projections: #0, #1, #2
+      MERGE_ACTION_SOURCE (est=1) Action: WHEN NOT MATCHED THEN INSERT
 
 
 statement count 1
@@ -463,40 +395,22 @@ RESET debug_force_update_to_del_and_insert;
 
 
 query
-EXPLAIN INSERT OR REPLACE INTO ua_part BY NAME SELECT 1 AS k, 12 AS a, 'by' AS b;
+EXPLAIN (FORMAT compact) INSERT OR REPLACE INTO ua_part BY NAME SELECT 1 AS k, 12 AS a, 'by' AS b;
 ----
 QUERY PLAN
-╭─ INSERT ──────────────╮
-│ On Conflict: REPLACE  │
-│ Patched Columns: a, b │
-╰───────────┬───────────╯
-╭─ PROJECTION ──────────╮
-│ Projections: k, a, b  │
-│ ~1 row                │
-╰───────────┬───────────╯
-╭─ DUMMY_SCAN ──────────╮
-╰───────────────────────╯
+INSERT On Conflict: REPLACE; Patched Columns: a, b
+  PROJECTION (est=1) Projections: k, a, b
+    DUMMY_SCAN
 
 
 query
-EXPLAIN INSERT OR REPLACE INTO ua_part BY NAME SELECT 1 AS k, 13 AS a;
+EXPLAIN (FORMAT compact) INSERT OR REPLACE INTO ua_part BY NAME SELECT 1 AS k, 13 AS a;
 ----
 QUERY PLAN
-╭─ INSERT ─────────────╮
-│ On Conflict: REPLACE │
-│ Patched Columns: a   │
-╰───────────┬──────────╯
-╭─ PROJECTION ─────────╮
-│ Projections: #0, #1, │
-│              'd'     │
-│ ~1 row               │
-╰───────────┬──────────╯
-╭─ PROJECTION ─────────╮
-│ Projections: k, a    │
-│ ~1 row               │
-╰───────────┬──────────╯
-╭─ DUMMY_SCAN ─────────╮
-╰──────────────────────╯
+INSERT On Conflict: REPLACE; Patched Columns: a
+  PROJECTION (est=1) Projections: #0, #1, 'd'
+    PROJECTION (est=1) Projections: k, a
+      DUMMY_SCAN
 
 
 statement count 2
@@ -525,34 +439,21 @@ INSERT INTO ua_check VALUES (1, 1, 'x');
 
 
 query
-EXPLAIN INSERT OR REPLACE INTO ua_check (k, a) VALUES (1, 2);
+EXPLAIN (FORMAT compact) INSERT OR REPLACE INTO ua_check (k, a) VALUES (1, 2);
 ----
 QUERY PLAN
-╭─ MERGE_INTO ────────╮
-╰──────────┬──────────╯
-           ├───────────────────────────────┬───────────────────────────────────────╮
-╭─ PROJECTION ────────╮  ╭─ UPDATE ────────┴────────────────╮  ╭─ INSERT ──────────┴──────────────────╮
-│ Projections: k, a,  │  │ Table: ua_check                  │  ╰───────────────────┬──────────────────╯
-│              b, a,  │  │ Row Ids: ASSUME_UNIQUE           │  ╭─ PROJECTION ──────┴──────────────────╮
-│              #0,    │  ╰─────────────────┬────────────────╯  │ Projections: #0, #1, #2              │
-│              #1,    │  ╭─ PROJECTION ────┴────────────────╮  │ ~1 row                               │
-│              rowid  │  │ Projections: #3, #4, #5, #6      │  ╰───────────────────┬──────────────────╯
-│ ~1 row              │  │ ~1 row                           │  ╭─ MERGE_ACTION_SOURCE ────────────────╮
-╰──────────┬──────────╯  ╰─────────────────┬────────────────╯  │ Action: WHEN NOT MATCHED THEN INSERT │
-╭─ HASH_JOIN ─────────╮  ╭─ MERGE_ACTION_SOURCE ────────────╮  │ ~1 row                               │
-│ Join Type: RIGHT    │  │ Action: WHEN MATCHED THEN UPDATE │  ╰──────────────────────────────────────╯
-│ Conditions: k = k   │  │ ~1 row                           │
-│ ~1 row              │  ╰──────────────────────────────────╯
-╰──────────┬──────────╯
-           ├────────────────────────────╮
-╭─ IRESEARCH_SCAN ────╮  ╭─ PROJECTION ─┴──────────────╮
-│ Table: ua_check     │  │ Projections: k, a,          │
-│ Projections: k, k,  │  │              NULL::VARCHAR  │
-│              b,     │  │ ~1 row                      │
-│              rowid  │  ╰──────────────┬──────────────╯
-│ ~1 row              │  ╭─ COLUMN_DATA_SCAN ──────────╮
-╰─────────────────────╯  │ ~1 row                      │
-                         ╰─────────────────────────────╯
+MERGE_INTO
+  PROJECTION (est=1) Projections: k, a, b, a, #0, #1, rowid
+    HASH_JOIN (est=1) Join Type: RIGHT; Conditions: k = k
+      IRESEARCH_SCAN (est=1) Table: ua_check; Projections: k, k, b, rowid
+      PROJECTION (est=1) Projections: k, a, NULL::VARCHAR
+        COLUMN_DATA_SCAN (est=1)
+  UPDATE Table: ua_check; Row Ids: ASSUME_UNIQUE
+    PROJECTION (est=1) Projections: #3, #4, #5, #6
+      MERGE_ACTION_SOURCE (est=1) Action: WHEN MATCHED THEN UPDATE
+  INSERT
+    PROJECTION (est=1) Projections: #0, #1, #2
+      MERGE_ACTION_SOURCE (est=1) Action: WHEN NOT MATCHED THEN INSERT
 
 
 statement count 1
@@ -575,47 +476,31 @@ INSERT INTO ua_nocase VALUES ('a', 1), ('b', 2);
 
 
 query
-EXPLAIN INSERT OR REPLACE INTO ua_nocase VALUES ('A', 3);
+EXPLAIN (FORMAT compact) INSERT OR REPLACE INTO ua_nocase VALUES ('A', 3);
 ----
 QUERY PLAN
-╭─ INSERT ─────────────╮
-│ On Conflict: REPLACE │
-│ Patched Columns: a   │
-╰───────────┬──────────╯
-╭─ COLUMN_DATA_SCAN ───╮
-│ ~1 row               │
-╰──────────────────────╯
+INSERT On Conflict: REPLACE; Patched Columns: a
+  COLUMN_DATA_SCAN (est=1)
 
 
 query
-EXPLAIN INSERT OR REPLACE INTO ua_nocase VALUES ('A', 3) RETURNING k;
+EXPLAIN (FORMAT compact) INSERT OR REPLACE INTO ua_nocase VALUES ('A', 3) RETURNING k;
 ----
 QUERY PLAN
-╭─ PROJECTION ────────╮
-│ Projections: k      │
-│ ~1 row              │
-╰──────────┬──────────╯
-╭─ MERGE_INTO ────────╮
-╰──────────┬──────────╯
-           ├───────────────────────────────────────────────────────┬───────────────────────────────────────╮
-╭─ PROJECTION ────────╮                          ╭─ PROJECTION ────┴────────────────╮  ╭─ PROJECTION ──────┴──────────────────╮
-│ Projections: k, a,  │                          │ Projections: #0, #1, 'UPDATE'    │  │ Projections: #0, #1, 'INSERT'        │
-│              a, #0, │                          │ ~1 row                           │  │ ~1 row                               │
-│              rowid  │                          ╰─────────────────┬────────────────╯  ╰───────────────────┬──────────────────╯
-│ ~1 row              │                          ╭─ UPDATE ────────┴────────────────╮  ╭─ INSERT ──────────┴──────────────────╮
-╰──────────┬──────────╯                          │ Table: ua_nocase                 │  ╰───────────────────┬──────────────────╯
-╭─ HASH_JOIN ─────────╮                          │ Row Ids: ASSUME_UNIQUE           │  ╭─ PROJECTION ──────┴──────────────────╮
-│ Join Type: RIGHT    │                          │ Patched Columns: a               │  │ Projections: #0, #1                  │
-│ Conditions: k = k   │                          ╰─────────────────┬────────────────╯  │ ~1 row                               │
-│ ~1 row              │                          ╭─ PROJECTION ────┴────────────────╮  ╰───────────────────┬──────────────────╯
-╰──────────┬──────────╯                          │ Projections: #2, #3, #4          │  ╭─ MERGE_ACTION_SOURCE ────────────────╮
-           ├────────────────────────╮            │ ~1 row                           │  │ Action: WHEN NOT MATCHED THEN INSERT │
-╭─ IRESEARCH_SCAN ────╮  ╭─ COLUMN_DATA_SCAN ─╮  ╰─────────────────┬────────────────╯  │ ~1 row                               │
-│ Table: ua_nocase    │  │ ~1 row             │  ╭─ MERGE_ACTION_SOURCE ────────────╮  ╰──────────────────────────────────────╯
-│ Projections: k, k,  │  ╰────────────────────╯  │ Action: WHEN MATCHED THEN UPDATE │
-│              rowid  │                          │ ~1 row                           │
-│ ~2 rows             │                          ╰──────────────────────────────────╯
-╰─────────────────────╯
+PROJECTION (est=1) Projections: k
+  MERGE_INTO
+    PROJECTION (est=1) Projections: k, a, a, #0, rowid
+      HASH_JOIN (est=1) Join Type: RIGHT; Conditions: k = k
+        IRESEARCH_SCAN (est=2) Table: ua_nocase; Projections: k, k, rowid
+        COLUMN_DATA_SCAN (est=1)
+    PROJECTION (est=1) Projections: #0, #1, 'UPDATE'
+      UPDATE Table: ua_nocase; Row Ids: ASSUME_UNIQUE; Patched Columns: a
+        PROJECTION (est=1) Projections: #2, #3, #4
+          MERGE_ACTION_SOURCE (est=1) Action: WHEN MATCHED THEN UPDATE
+    PROJECTION (est=1) Projections: #0, #1, 'INSERT'
+      INSERT
+        PROJECTION (est=1) Projections: #0, #1
+          MERGE_ACTION_SOURCE (est=1) Action: WHEN NOT MATCHED THEN INSERT
 
 
 query ?? rowsort
@@ -631,30 +516,20 @@ SET debug_force_update_to_del_and_insert = true;
 
 
 query
-EXPLAIN INSERT OR REPLACE INTO ua_nocase VALUES ('B', 5);
+EXPLAIN (FORMAT compact) INSERT OR REPLACE INTO ua_nocase VALUES ('B', 5);
 ----
 QUERY PLAN
-╭─ MERGE_INTO ────────╮
-╰──────────┬──────────╯
-           ├─────────────────────────────────────────────┬───────────────────────────────────────╮
-╭─ PROJECTION ────────╮                ╭─ UPDATE ────────┴────────────────╮  ╭─ INSERT ──────────┴──────────────────╮
-│ Projections: k, a,  │                │ Table: ua_nocase                 │  ╰───────────────────┬──────────────────╯
-│              a, #0, │                │ Row Ids: ASSUME_UNIQUE           │  ╭─ PROJECTION ──────┴──────────────────╮
-│              rowid  │                ╰─────────────────┬────────────────╯  │ Projections: #0, #1                  │
-│ ~1 row              │                ╭─ PROJECTION ────┴────────────────╮  │ ~1 row                               │
-╰──────────┬──────────╯                │ Projections: #2, #3, #4          │  ╰───────────────────┬──────────────────╯
-╭─ HASH_JOIN ─────────╮                │ ~1 row                           │  ╭─ MERGE_ACTION_SOURCE ────────────────╮
-│ Join Type: RIGHT    │                ╰─────────────────┬────────────────╯  │ Action: WHEN NOT MATCHED THEN INSERT │
-│ Conditions: k = k   │                ╭─ MERGE_ACTION_SOURCE ────────────╮  │ ~1 row                               │
-│ ~1 row              │                │ Action: WHEN MATCHED THEN UPDATE │  ╰──────────────────────────────────────╯
-╰──────────┬──────────╯                │ ~1 row                           │
-           ├────────────────────────╮  ╰──────────────────────────────────╯
-╭─ IRESEARCH_SCAN ────╮  ╭─ COLUMN_DATA_SCAN ─╮
-│ Table: ua_nocase    │  │ ~1 row             │
-│ Projections: k, k,  │  ╰────────────────────╯
-│              rowid  │
-│ ~3 rows             │
-╰─────────────────────╯
+MERGE_INTO
+  PROJECTION (est=1) Projections: k, a, a, #0, rowid
+    HASH_JOIN (est=1) Join Type: RIGHT; Conditions: k = k
+      IRESEARCH_SCAN (est=3) Table: ua_nocase; Projections: k, k, rowid
+      COLUMN_DATA_SCAN (est=1)
+  UPDATE Table: ua_nocase; Row Ids: ASSUME_UNIQUE
+    PROJECTION (est=1) Projections: #2, #3, #4
+      MERGE_ACTION_SOURCE (est=1) Action: WHEN MATCHED THEN UPDATE
+  INSERT
+    PROJECTION (est=1) Projections: #0, #1
+      MERGE_ACTION_SOURCE (est=1) Action: WHEN NOT MATCHED THEN INSERT
 
 
 statement count 1

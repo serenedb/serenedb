@@ -12,7 +12,7 @@ FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
 WHERE c.relname = 'sdb_progress';
 ----
 relkind	nspname	relnatts
-r	pg_catalog	28
+r	pg_catalog	40
 
 
 query
@@ -24,6 +24,7 @@ ORDER BY attnum;
 attname	type	attnotnull
 pid	integer	f
 datid	oid	f
+usesysid	oid	f
 usename	name	f
 datname	name	f
 state	text	f
@@ -50,6 +51,17 @@ step	bigint	f
 steps_total	bigint	f
 items_processed	bigint	f
 items_total	bigint	f
+application_name	text	f
+client_addr	text	f
+client_hostname	text	f
+client_port	integer	f
+ssl	boolean	f
+sslversion	text	f
+sslcipher	text	f
+sslbits	integer	f
+ssl_client_dn	text	f
+ssl_client_serial	text	f
+ssl_issuer_dn	text	f
 
 
 query

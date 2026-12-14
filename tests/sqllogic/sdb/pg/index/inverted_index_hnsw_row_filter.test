@@ -34,21 +34,12 @@ pk
 98
 
 query
-EXPLAIN SELECT pk FROM hnsw_r_idx
+EXPLAIN (FORMAT compact) SELECT pk FROM hnsw_r_idx
   WHERE label = 'even' OR grp = 3
   ORDER BY emb <-> [100.4, 0, 0, 0, 0, 0, 0, 0]::FLOAT[8] LIMIT 4;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────╮
-│ Index: hnsw_r_idx                 │
-│ Lookup: search                    │
-│ Row Filter:                       │
-│ (label = 'even') OR (grp = 3)     │
-│ Score: l2_distance(emb, FLOAT[8]) │
-│ Top: 4                            │
-│ Projections: pk                   │
-│ ~300 rows                         │
-╰───────────────────────────────────╯
+IRESEARCH_SCAN (est=300) Index: hnsw_r_idx; Lookup: search; Row Filter: ((label = 'even') OR (grp = 3)); Score: l2_distance(emb, FLOAT[8]); Top: 4; Projections: pk
 
 query
 SELECT pk FROM hnsw_r_idx
@@ -115,21 +106,12 @@ pk
 7
 
 query
-EXPLAIN SELECT pk FROM hnsw_r_idx
+EXPLAIN (FORMAT compact) SELECT pk FROM hnsw_r_idx
   WHERE label = 'even' OR pk < 10
   ORDER BY emb <-> [5.4, 0, 0, 0, 0, 0, 0, 0]::FLOAT[8] LIMIT 4;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────╮
-│ Index: hnsw_r_idx                 │
-│ Lookup: search                    │
-│ Row Filter:                       │
-│ (label = 'even') OR (pk < 10)     │
-│ Score: l2_distance(emb, FLOAT[8]) │
-│ Top: 4                            │
-│ Projections: pk                   │
-│ ~300 rows                         │
-╰───────────────────────────────────╯
+IRESEARCH_SCAN (est=300) Index: hnsw_r_idx; Lookup: search; Row Filter: ((label = 'even') OR (pk < 10)); Score: l2_distance(emb, FLOAT[8]); Top: 4; Projections: pk
 
 query
 SELECT pk FROM hnsw_r_idx
@@ -441,21 +423,12 @@ pk
 122
 
 query
-EXPLAIN SELECT pk FROM hnsw_r_idx
+EXPLAIN (FORMAT compact) SELECT pk FROM hnsw_r_idx
   WHERE label IN ('even', 'none') AND grp = 3
   ORDER BY emb <-> [100.4, 0, 0, 0, 0, 0, 0, 0]::FLOAT[8] LIMIT 3;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────────╮
-│ Index: hnsw_r_idx                     │
-│ Lookup: search                        │
-│ Row Filter: label IN ('even', 'none') │
-│ Score: l2_distance(emb, FLOAT[8])     │
-│ Top: 3                                │
-│ Projections: pk                       │
-│ Column Filter: grp = 3                │
-│ ~43 rows                              │
-╰───────────────────────────────────────╯
+IRESEARCH_SCAN (est=43) Index: hnsw_r_idx; Lookup: search; Row Filter: (label IN ('even', 'none')); Score: l2_distance(emb, FLOAT[8]); Top: 3; Projections: pk; Column Filter: (grp = 3)
 
 statement ok
 SET sdb_ann_force_exact = true;

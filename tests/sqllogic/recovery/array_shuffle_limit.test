@@ -1,0 +1,26 @@
+statement ok
+SET sdb_faults = 'array_shuffle_limit_4';
+
+
+statement error
+SELECT array_shuffle(ARRAY[1, 2, 3, 4, 5]);
+----
+db error: ERROR: array size exceeds the maximum allowed (4294967296)
+
+
+statement error
+SELECT array_sample(ARRAY[1, 2, 3, 4, 5], 1);
+----
+db error: ERROR: array size exceeds the maximum allowed (4294967296)
+
+
+query
+SELECT id, list_sort(array_shuffle(a)) AS shuffled, len(array_sample(a, 1)) AS sampled
+FROM (VALUES (1, ARRAY[1, 2, 3]), (2, ARRAY[4, 5, 6]), (3, ARRAY[7]), (4, ARRAY[8, 9, 10, 11])) v(id, a)
+ORDER BY id;
+----
+id	shuffled	sampled
+1	{1,2,3}	1
+2	{4,5,6}	1
+3	{7}	1
+4	{8,9,10,11}	1

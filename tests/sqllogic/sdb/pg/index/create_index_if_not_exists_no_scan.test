@@ -63,129 +63,101 @@ SET profiling_renderer_settings = {'deterministic': true};
 
 
 query
-EXPLAIN ANALYZE CREATE INDEX IF NOT EXISTS cinx_t_inv ON cinx_t USING inverted (i);
+EXPLAIN (ANALYZE, FORMAT compact) CREATE INDEX IF NOT EXISTS cinx_t_inv ON cinx_t USING inverted (i);
 ----
 QUERY PLAN
-╭─ Summary ───────────╮
-│ Total Time: 0.0000s │
-╰─────────────────────╯
+QUERY (time=0.0000s)
 
 
 query
-EXPLAIN ANALYZE CREATE INDEX IF NOT EXISTS cinx_t_art ON cinx_t (i);
+EXPLAIN (ANALYZE, FORMAT compact) CREATE INDEX IF NOT EXISTS cinx_t_art ON cinx_t (i);
 ----
 QUERY PLAN
-╭─ Summary ───────────╮
-│ Total Time: 0.0000s │
-╰─────────────────────╯
+QUERY (time=0.0000s)
 
 
 query
-EXPLAIN ANALYZE CREATE UNIQUE INDEX IF NOT EXISTS cinx_t_u ON cinx_t (i);
+EXPLAIN (ANALYZE, FORMAT compact) CREATE UNIQUE INDEX IF NOT EXISTS cinx_t_u ON cinx_t (i);
 ----
 QUERY PLAN
-╭─ Summary ───────────╮
-│ Total Time: 0.0000s │
-╰─────────────────────╯
+QUERY (time=0.0000s)
 
 
 query
-EXPLAIN ANALYZE CREATE INDEX IF NOT EXISTS cinx_t_part ON cinx_t USING inverted (t) WHERE i > 10;
+EXPLAIN (ANALYZE, FORMAT compact) CREATE INDEX IF NOT EXISTS cinx_t_part ON cinx_t USING inverted (t) WHERE i > 10;
 ----
 QUERY PLAN
-╭─ Summary ───────────╮
-│ Total Time: 0.0000s │
-╰─────────────────────╯
+QUERY (time=0.0000s)
 
 
 query
-EXPLAIN ANALYZE CREATE INDEX IF NOT EXISTS cinx_tmp_art ON cinx_tmp (i);
+EXPLAIN (ANALYZE, FORMAT compact) CREATE INDEX IF NOT EXISTS cinx_tmp_art ON cinx_tmp (i);
 ----
 QUERY PLAN
-╭─ Summary ───────────╮
-│ Total Time: 0.0000s │
-╰─────────────────────╯
+QUERY (time=0.0000s)
 
 
 query
-EXPLAIN ANALYZE CREATE INDEX IF NOT EXISTS cinx_tv_inv ON cinx_tv USING inverted (i);
+EXPLAIN (ANALYZE, FORMAT compact) CREATE INDEX IF NOT EXISTS cinx_tv_inv ON cinx_tv USING inverted (i);
 ----
 QUERY PLAN
-╭─ Summary ───────────╮
-│ Total Time: 0.0000s │
-╰─────────────────────╯
+QUERY (time=0.0000s)
 
 
 query
-EXPLAIN ANALYZE CREATE INDEX IF NOT EXISTS cinx_s_inv ON cinx_s USING inverted (i);
+EXPLAIN (ANALYZE, FORMAT compact) CREATE INDEX IF NOT EXISTS cinx_s_inv ON cinx_s USING inverted (i);
 ----
 QUERY PLAN
-╭─ Summary ───────────╮
-│ Total Time: 0.0000s │
-╰─────────────────────╯
+QUERY (time=0.0000s)
 
 
 query
-EXPLAIN ANALYZE CREATE INDEX IF NOT EXISTS cinx_t_inv ON cinx_t (i);
+EXPLAIN (ANALYZE, FORMAT compact) CREATE INDEX IF NOT EXISTS cinx_t_inv ON cinx_t (i);
 ----
 QUERY PLAN
-╭─ Summary ───────────╮
-│ Total Time: 0.0000s │
-╰─────────────────────╯
+QUERY (time=0.0000s)
 
 
 query
-EXPLAIN ANALYZE CREATE INDEX IF NOT EXISTS cinx_t_art ON cinx_t USING inverted (i);
+EXPLAIN (ANALYZE, FORMAT compact) CREATE INDEX IF NOT EXISTS cinx_t_art ON cinx_t USING inverted (i);
 ----
 QUERY PLAN
-╭─ Summary ───────────╮
-│ Total Time: 0.0000s │
-╰─────────────────────╯
+QUERY (time=0.0000s)
 
 
 query
-EXPLAIN ANALYZE CREATE INDEX IF NOT EXISTS cinx_t ON cinx_t (i);
+EXPLAIN (ANALYZE, FORMAT compact) CREATE INDEX IF NOT EXISTS cinx_t ON cinx_t (i);
 ----
 QUERY PLAN
-╭─ Summary ───────────╮
-│ Total Time: 0.0000s │
-╰─────────────────────╯
+QUERY (time=0.0000s)
 
 
 query
-EXPLAIN ANALYZE CREATE INDEX IF NOT EXISTS cinx_t ON cinx_t USING inverted (i);
+EXPLAIN (ANALYZE, FORMAT compact) CREATE INDEX IF NOT EXISTS cinx_t ON cinx_t USING inverted (i);
 ----
 QUERY PLAN
-╭─ Summary ───────────╮
-│ Total Time: 0.0000s │
-╰─────────────────────╯
+QUERY (time=0.0000s)
 
 
 query
-EXPLAIN ANALYZE CREATE INDEX IF NOT EXISTS cinx_seq ON cinx_t USING inverted (i);
+EXPLAIN (ANALYZE, FORMAT compact) CREATE INDEX IF NOT EXISTS cinx_seq ON cinx_t USING inverted (i);
 ----
 QUERY PLAN
-╭─ Summary ───────────╮
-│ Total Time: 0.0000s │
-╰─────────────────────╯
+QUERY (time=0.0000s)
 
 
 query
-EXPLAIN ANALYZE CREATE INDEX IF NOT EXISTS cinx_v ON cinx_t (i);
+EXPLAIN (ANALYZE, FORMAT compact) CREATE INDEX IF NOT EXISTS cinx_v ON cinx_t (i);
 ----
 QUERY PLAN
-╭─ Summary ───────────╮
-│ Total Time: 0.0000s │
-╰─────────────────────╯
+QUERY (time=0.0000s)
 
 
 query
-EXPLAIN ANALYZE CREATE INDEX IF NOT EXISTS cinx_s ON cinx_s USING inverted (i);
+EXPLAIN (ANALYZE, FORMAT compact) CREATE INDEX IF NOT EXISTS cinx_s ON cinx_s USING inverted (i);
 ----
 QUERY PLAN
-╭─ Summary ───────────╮
-│ Total Time: 0.0000s │
-╰─────────────────────╯
+QUERY (time=0.0000s)
 
 
 statement ok

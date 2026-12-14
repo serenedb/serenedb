@@ -18,9 +18,9 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/type_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/view_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/type_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/view_catalog_entry.hpp>
 #include <type_traits>
 
 #include "pg/catalog/builtin/builtin.h"
@@ -147,9 +147,8 @@ constexpr std::tuple kUserTypeColumns{
     [](const auto& row) { return row.Entry().permissions.owner; }),
   Col<"typarray">(
     [](const auto& row) { return TypeArrayOid(row.Entry().oid); }),
-  Col<"typacl">([](const auto& row) -> const auto& {
-    return row.Entry().permissions.acl;
-  })};
+  Col<"typacl">(
+    [](const auto& row) { return AclOf(row.Entry().permissions); })};
 
 constexpr std::tuple kTypeTraits{
   Col<"typisdefined">([](const auto&) { return true; }),

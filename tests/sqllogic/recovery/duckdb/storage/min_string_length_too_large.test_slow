@@ -1,0 +1,106 @@
+mode skip https://github.com/serenedb/serenedb/issues/3092
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test storage of approx unique statistic
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+# min string length is capped at 2**21 - 1
+# this string length barely fits in the min
+statement ok
+create table test as select repeat('a', 2097149) s;
+
+query
+select s.min, s.max, s.min_string_length, s.max_string_length, s.total_string_length from (select stats(s) s from test limit 1)
+----
+aaaaaaaaaaaa	aaaaaaaaaaaa	2097149	2097149	2097149
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+query
+select s.min, s.max, s.min_string_length, s.max_string_length, s.total_string_length from (select stats(s) s from test limit 1)
+----
+aaaaaaaaaaaa	aaaaaaaaaaaa	2097149	2097149	2097149
+
+statement ok
+drop table test
+
+# if the string length is too big it does not fit in min_string_length - so we don't know the exact value
+statement ok
+create table test as select repeat('a', 2097150) s;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+# no min string length
+query
+select s.min, s.max, s.min_string_length, s.max_string_length, s.total_string_length from (select stats(s) s from test limit 1)
+----
+aaaaaaaaaaaa	aaaaaaaaaaaa	NULL	2097150	2097150
+
+query
+select s.min_string_length from (select stats(s) s from test limit 1)
+----
+NULL
+
+# if we insert a smaller value we can compute the new string length, however
+statement ok
+insert into test values ('hello world');
+
+query
+select s.min_string_length from (select stats(s) s from test limit 1)
+----
+11
+
+# but a checkpoint can recompute them
+statement ok
+CHECKPOINT
+
+query
+select s.min_string_length from (select stats(s) s from test limit 1)
+----
+11
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+query
+select s.min_string_length from (select stats(s) s from test limit 1)
+----
+11

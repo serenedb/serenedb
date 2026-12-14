@@ -1,0 +1,305 @@
+show-column-names false
+
+# description: PREPARE of ambiguous types
+
+# typeof
+statement ok
+PREPARE v1 AS SELECT typeof(?)
+
+query
+EXECUTE v1(3::int)
+----
+INTEGER
+
+query
+EXECUTE v1('hello')
+----
+VARCHAR
+
+query
+EXECUTE v1([1, 2, 3])
+----
+INTEGER[]
+
+# direct select without cast
+statement ok
+PREPARE v2 AS SELECT ?
+
+query
+EXECUTE v2(3::int)
+----
+3
+
+query
+EXECUTE v2('hello')
+----
+hello
+
+query
+EXECUTE v2([1, 2, 3])
+----
+{1,2,3}
+
+# ambiguous comparison
+statement ok
+PREPARE v3 AS SELECT ?=?
+
+query
+EXECUTE v3(3::int, 4::bigint)
+----
+f
+
+query
+EXECUTE v3('hello', 'hello')
+----
+t
+
+query
+EXECUTE v3([1, 2, 3], [1, 2, 3])
+----
+t
+
+# ambiguous function usage (date_part)
+statement ok
+PREPARE v4 AS SELECT extract(year from ?)
+
+query
+EXECUTE v4(DATE '1992-01-01')
+----
+1992
+
+query
+EXECUTE v4(TIMESTAMP '1992-01-01 23:00:20')
+----
+1992
+
+# printf
+statement ok
+PREPARE v5 AS SELECT printf('%s', ?)
+
+statement error
+EXECUTE v5(4)
+----
+<REGEX>:.*Invalid type specifier.*
+
+
+query
+EXECUTE v5('hello')
+----
+hello
+
+statement ok
+PREPARE v6 AS SELECT printf('%d', ?)
+
+query
+EXECUTE v6(4)
+----
+4
+
+statement error
+EXECUTE v6('hello')
+----
+<REGEX>:.*Invalid type specifier.*
+
+
+# lists and structs
+statement ok
+PREPARE v7 AS SELECT [?]
+
+query
+EXECUTE v7(1)
+----
+{1}
+
+query
+EXECUTE v7('hello')
+----
+{hello}
+
+query
+EXECUTE v7([1,2,3])
+----
+{{1,2,3}}
+
+query
+EXECUTE v7(NULL)
+----
+{NULL}
+
+statement ok
+PREPARE v8 AS SELECT [?, ?, ?]
+
+query
+EXECUTE v8(1, 2, 3)
+----
+{1,2,3}
+
+query
+EXECUTE v8(NULL, NULL, NULL)
+----
+{NULL,NULL,NULL}
+
+query
+EXECUTE v8('hello', 'world', NULL)
+----
+{hello,world,NULL}
+
+statement ok
+PREPARE v9 AS SELECT {'a': ?}
+
+query
+EXECUTE v9(42)
+----
+(42)
+
+query
+EXECUTE v9([1,2,3])
+----
+("{1,2,3}")
+
+query
+EXECUTE v9(NULL)
+----
+()
+
+statement ok
+PREPARE v10 AS SELECT {'a': ?, 'b': 42, 'c': ?}
+
+query
+EXECUTE v10(33, [1, 2, 3])
+----
+(33,42,"{1,2,3}")
+
+query
+EXECUTE v10(NULL, {'a': 88})
+----
+(,42,"(88)")
+
+statement ok
+PREPARE v11 AS SELECT ROW(?, ?)
+
+query
+EXECUTE v11(11, 'hello')
+----
+(11,hello)
+
+statement ok
+PREPARE v12 AS SELECT ? IS NULL
+
+query
+EXECUTE v12('hello')
+----
+f
+
+query
+EXECUTE v12([1, 2, 3])
+----
+f
+
+query
+EXECUTE v12(NULL)
+----
+t
+
+# subqueries
+statement ok
+PREPARE v13 AS SELECT (SELECT ?)
+
+query
+EXECUTE v13(3::int)
+----
+3
+
+query
+EXECUTE v13('hello')
+----
+hello
+
+query
+EXECUTE v13([1, 2, 3])
+----
+{1,2,3}
+
+# ambiguous aggregate usage
+statement ok
+PREPARE v14 AS SELECT SUM(?) FROM RANGE(100)
+
+query
+EXECUTE v14(2)
+----
+200
+
+query
+EXECUTE v14(2::HUGEINT)
+----
+200
+
+query
+EXECUTE v14(0.005)
+----
+0.500
+
+# ambiguous function usage (addition)
+statement ok
+PREPARE v15 AS SELECT ?+?
+
+query
+EXECUTE v15(0.25, 0.25)
+----
+0.50
+
+query
+EXECUTE v15(1000000000000000000000000000000000000::hugeint, 1000000000000000000000000000000000000::hugeint)
+----
+2000000000000000000000000000000000000
+
+# array contains usage
+statement ok
+PREPARE v17 AS SELECT ARRAY_CONTAINS(?, ?)
+
+query
+EXECUTE v17([1, 2, 3], 1)
+----
+t
+
+query
+EXECUTE v17([], 1)
+----
+f
+
+query
+EXECUTE v17(['hello', NULL, 'world'], 'world')
+----
+t
+
+statement ok
+PREPARE v18 AS SELECT ARRAY_CONTAINS([1, 2, 3], ?)
+
+query
+EXECUTE v18(1)
+----
+t
+
+query
+EXECUTE v18(0)
+----
+f
+
+statement error
+EXECUTE v18([1])
+----
+<REGEX>:.*Cannot deduce template type.*
+
+
+statement ok
+PREPARE v19 AS SELECT ARRAY_CONTAINS(?, 1)
+
+query
+EXECUTE v19([1, 2, 3])
+----
+t
+
+statement error
+EXECUTE v19(0)
+----
+<REGEX>:.*No function matches.*

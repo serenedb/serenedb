@@ -1,0 +1,45 @@
+# description: Test ALTER TABLE ADD COLUMN: ADD COLUMN with data inside local storage
+
+statement ok
+CREATE TABLE test(i INTEGER, j INTEGER)
+
+statement ok
+INSERT INTO test VALUES (1, 1), (2, 2)
+
+statement ok
+BEGIN TRANSACTION
+
+statement ok
+INSERT INTO test VALUES (3, 3)
+
+statement ok
+ALTER TABLE test ADD COLUMN k INTEGER
+
+query rowsort
+SELECT * FROM test
+----
+i	j	k
+1	1	NULL
+2	2	NULL
+3	3	NULL
+
+statement ok
+ROLLBACK
+
+query rowsort
+SELECT * FROM test
+----
+i	j
+1	1
+2	2
+
+statement ok
+INSERT INTO test VALUES (3, 3)
+
+query rowsort
+SELECT * FROM test
+----
+i	j
+1	1
+2	2
+3	3

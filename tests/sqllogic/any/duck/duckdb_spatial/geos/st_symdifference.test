@@ -1,0 +1,52 @@
+mode skip https://github.com/serenedb/serenedb/issues/3059
+
+show-column-names false
+
+onlyif duckdb
+statement ok
+LOAD spatial
+
+# Standard test
+
+query
+SELECT ST_AsText(ST_SymDifference(
+    ST_GeomFromText('POLYGON((0 0, 2 0, 2 2, 0 2, 0 0))'),
+    ST_GeomFromText('POLYGON((1 1, 3 1, 3 3, 1 3, 1 1))')
+));
+----
+MULTIPOLYGON (((0 0, 0 2, 1 2, 1 1, 2 1, 2 0, 0 0)), ((1 3, 3 3, 3 1, 2 1, 2 2, 1 2, 1 3)))
+
+query
+SELECT ST_AsText(ST_Normalize(ST_SymDifference(
+    ST_GeomFromText('POLYGON((0 0, 2 0, 2 2, 0 2, 0 0))'),
+    ST_GeomFromText('POLYGON((1 1, 3 1, 3 3, 1 3, 1 1))')
+)));
+----
+MULTIPOLYGON (((1 2, 1 3, 3 3, 3 1, 2 1, 2 2, 1 2)), ((0 0, 0 2, 1 2, 1 1, 2 1, 2 0, 0 0)))
+
+# Identical test
+
+query
+SELECT ST_IsEmpty(ST_SymDifference(
+    ST_GeomFromText('LINESTRING(0 0, 5 5)'),
+    ST_GeomFromText('LINESTRING(0 0, 5 5)')
+));
+----
+t
+
+# Disjoint test 
+
+query
+SELECT ST_AsText(ST_SymDifference(
+    ST_GeomFromText('POINT(0 0)'),
+    ST_GeomFromText('POINT(5 5)')
+));
+----
+MULTIPOINT (0 0, 5 5)
+
+# NULL test
+
+query
+SELECT ST_SymDifference(NULL, ST_GeomFromText('POINT(0 0)'));
+----
+NULL

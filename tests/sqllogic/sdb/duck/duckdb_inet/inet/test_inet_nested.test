@@ -1,0 +1,24 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test inet type with nested functions
+
+query
+SELECT {'a': INET '127.0.0.1/17'}, NULL::STRUCT(a INET), {'a': INET '255.255.255.255/31'}
+----
+(127.0.0.1/17)	NULL	(255.255.255.255/31)
+
+query
+SELECT {'a': INET '127.0.0.1/17'}::STRUCT(a VARCHAR), NULL::STRUCT(a INET)::STRUCT(a VARCHAR), {'a': INET '255.255.255.255/31'}::STRUCT(a VARCHAR)
+----
+(127.0.0.1/17)	NULL	(255.255.255.255/31)
+
+query
+SELECT [INET '127.0.0.1/17', NULL, INET '255.255.255.255/31']::VARCHAR[]
+----
+{127.0.0.1/17,NULL,255.255.255.255/31}
+
+query
+SELECT [INET '127.0.0.1/17', NULL, '255.255.255.255/31']
+----
+{127.0.0.1/17,NULL,255.255.255.255/31}

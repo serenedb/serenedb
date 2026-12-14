@@ -1,0 +1,42 @@
+mode skip https://github.com/serenedb/serenedb/issues/3067
+show-column-names false
+
+control substitution on
+
+# description: Test optional parameters for read csv
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+# CSV file with irregularity in first column and default sample size
+statement ok
+CREATE TABLE test AS SELECT * FROM read_csv_auto ('${TEST_RESOURCES}/duckdb/data/csv/auto/test_fallback.csv');
+
+query
+SELECT typeof(TestDoubleError), typeof(TestDouble), typeof(TestText), typeof(TestInteger) FROM test LIMIT 1
+----
+VARCHAR	DOUBLE	VARCHAR	BIGINT
+
+statement ok
+DROP TABLE test
+
+loop i 1 100
+
+# CSV file with irregularity in first column and small sample size
+statement error Column TestDoubleError is being converted as type DOUBLE
+CREATE TABLE test AS SELECT * FROM read_csv_auto ('${TEST_RESOURCES}/duckdb/data/csv/auto/test_fallback.csv', SAMPLE_SIZE=1);
+
+endloop
+
+# CSV file with irregularity in first column, small sample size and fallback activated
+statement ok
+CREATE TABLE test AS SELECT * FROM read_csv_auto ('${TEST_RESOURCES}/duckdb/data/csv/auto/test_fallback.csv', SAMPLE_SIZE=1, ALL_VARCHAR=1);
+
+query
+SELECT typeof(TestDoubleError), typeof(TestDouble), typeof(TestText), typeof(TestInteger) FROM test LIMIT 1
+----
+VARCHAR	VARCHAR	VARCHAR	VARCHAR
+
+statement ok
+DROP TABLE test

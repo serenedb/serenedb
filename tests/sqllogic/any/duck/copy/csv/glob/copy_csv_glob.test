@@ -1,0 +1,31 @@
+show-column-names false
+
+control substitution on
+
+# description: Test globbing CSVs
+
+statement ok
+CREATE TABLE dates(d DATE);
+
+# simple globbing
+statement ok
+COPY dates FROM '${TEST_RESOURCES}/duckdb/data/csv/glob/a?/*.csv' (AUTO_DETECT 1);
+
+query
+SELECT * FROM dates ORDER BY 1
+----
+2019-06-05
+2019-06-15
+2019-06-25
+2019-07-05
+2019-07-15
+2019-07-25
+2019-08-05
+2019-08-15
+2019-08-25
+
+# nothing matches the glob
+statement error
+COPY dates FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/glob/*/a*a.csv', auto_detect=1)
+----
+<slt:ignore>syntax error at or near "'<slt:ignore>/csv/glob/*/a*a.csv'"<slt:ignore>

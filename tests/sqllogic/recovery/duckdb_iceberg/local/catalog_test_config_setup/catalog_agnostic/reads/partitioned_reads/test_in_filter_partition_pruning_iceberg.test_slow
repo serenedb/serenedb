@@ -1,0 +1,116 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Test that IN filters on identity partition columns prune the correct partitions
+
+statement ok
+pragma enable_external_file_cache=false;
+
+statement ok
+create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_in_filter_partitioned;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_in_filter_partitioned (id int, bucket int)
+PARTITIONED BY (bucket);
+
+# Insert into 4 separate partitions (one insert per partition creates one data file per partition)
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_in_filter_partitioned select range, 0 from range(1000);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_in_filter_partitioned select 1000 + range, 1 from range(1000);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_in_filter_partitioned select 2000 + range, 2 from range(1000);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_in_filter_partitioned select 3000 + range, 3 from range(1000);
+
+# Verify total count
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_in_filter_partitioned;
+----
+4000
+
+statement ok
+CALL enable_logging(level='debug');
+
+statement ok
+CALL truncate_sdb_logs();
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_in_filter_partitioned where bucket in (0, 1);
+----
+2000
+
+# Should read 2 parquet files 
+query
+select count(distinct request.url) from sdb_logs_parsed('HTTP') where request.url like '%.parquet' group by all;
+----
+2
+
+# 2 manifest files should be skipped (for buckets 2 and 3)
+query
+select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%manifest_file%' group by all;
+----
+2
+
+# --- IN filter on a single value ---
+
+statement ok
+CALL truncate_sdb_logs();
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_in_filter_partitioned where bucket IN (2) and id > 2499;
+----
+500
+
+# Should only read 1 parquet file
+query
+select count(distinct request.url) from sdb_logs_parsed('HTTP') where request.url like '%.parquet' group by all;
+----
+1
+
+# 3 manifest files should be skipped (for buckets 0, 1, 3)
+query
+select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%manifest_file%' group by all;
+----
+3
+
+# --- IN filter spanning all partition values ---
+
+statement ok
+CALL truncate_sdb_logs();
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_in_filter_partitioned where bucket IN (0, 1, 2, 3);
+----
+4000
+
+# Should read all 4 parquet files
+query
+select count(distinct request.url) from sdb_logs_parsed('HTTP') where request.url like '%.parquet' group by all;
+----
+4
+
+# No manifest files should be skipped
+query
+select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%manifest_file%';
+----
+0

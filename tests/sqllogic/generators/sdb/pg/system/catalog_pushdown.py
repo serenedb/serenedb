@@ -81,11 +81,9 @@ GLOBAL_FIXTURE = [
     "GRANT SELECT ON spd_parent TO spd_role",
     "ALTER ROLE spd_role SET statement_timeout = 5000",
     "ALTER DEFAULT PRIVILEGES GRANT SELECT ON TABLES TO spd_role",
-    "CREATE SERVER spd_srv FOREIGN DATA WRAPPER duckdb_fdw OPTIONS (path ':memory:')",
 ]
 
 GLOBAL_TEARDOWN = [
-    "DROP SERVER spd_srv",
     "ALTER DEFAULT PRIVILEGES REVOKE SELECT ON TABLES FROM spd_role",
     "REVOKE SELECT ON spd_parent FROM spd_role",
     "DROP ROLE spd_member",
@@ -102,7 +100,9 @@ NAMES = ["spd_parent", "spd_child", "spd_other", "spd_v", "spd_idx", "spd_seq", 
          "spd_pair", "_spd_pair", "spd_mood", "_spd_mood", "spd_code", "spd_s", "spd_macro",
          "spd_rows", "spd_fn", "spd_dict", "spd_trg", "spd_parent_pkey", "spd_sub"]
 GLOBAL_OIDS = ["'spd_role'::regrole", "'spd_member'::regrole"]
-GLOBAL_NAMES = ["spd_role", "spd_member", "spd_srv"]
+GLOBAL_NAMES = ["spd_role", "spd_member"]
+SERVER = {"pg_foreign_server"}
+SERVER_NAMES = ["spd_srv"]
 SHAPES = [
     "relname LIKE 'spd%'", "starts_with(relname, 'spd_p')", "relname ^@ 'spd_c'",
     "relname::text LIKE 'spd%'", "relname LIKE ''", "starts_with(relname, chr(1114111))",
@@ -234,53 +234,59 @@ def check(t, name, source, columns, oids, names):
             compare(t, shown, source, predicate, SCOPED.get(name))
 
 
-t = Test("A filter a system relation evaluates while it scans returns the rows the same "
-         "filter keeps from the unfiltered scan, for every column a filter can be pushed "
-         "into, against a fixture with an object of every kind, and every key column looks "
-         "up each of those objects by its oid or name; pg_class also takes every shape of "
-         "filter a scan can capture or must leave alone, with the expression rewriter on and "
-         "off, and the NOT IN operator a deserialized statement keeps, compared inside one "
-         "deserialized statement on this file's database by name, since it runs on a "
-         "connection of its own. "
-         "sdb_progress shows operations as they run and sdb_metrics counts them, so the "
-         "first is left out and the second compared on the columns that stay put while a "
-         "statement runs; the catalogs every database of the server shares show the "
-         "databases, roles, settings, default privileges, servers and subscriptions that "
-         "files running alongside create and drop, so they are compared on the rows of this "
-         "file's own database and objects.")
-for sql in FIXTURE:
-    t.statement(sql)
-local = [r for r in relations() if r[0] not in GLOBAL]
-for chunk in t.parts(local, 4):
-    for name, source, columns in chunk:
-        check(t, name, source, columns, OIDS, NAMES)
+def main():
+    t = Test("A filter a system relation evaluates while it scans returns the rows the same "
+             "filter keeps from the unfiltered scan, for every column a filter can be pushed "
+             "into, against a fixture with an object of every kind, and every key column looks "
+             "up each of those objects by its oid or name; pg_class also takes every shape of "
+             "filter a scan can capture or must leave alone, with the expression rewriter on and "
+             "off, and the NOT IN operator a deserialized statement keeps, compared inside one "
+             "deserialized statement on this file's database by name, since it runs on a "
+             "connection of its own. "
+             "sdb_progress shows operations as they run and sdb_metrics counts them, so the "
+             "first is left out and the second compared on the columns that stay put while a "
+             "statement runs; the catalogs every database of the server shares show the "
+             "databases, roles, settings, default privileges and subscriptions that files "
+             "running alongside create and drop, so they are compared on the rows of this "
+             "file's own database and objects. pg_foreign_server is compared in "
+             "catalog_pushdown_server_pgscan, which has a server to list.")
+    for sql in FIXTURE:
+        t.statement(sql)
+    local = [r for r in relations() if r[0] not in GLOBAL]
+    for chunk in t.parts(local, 4):
+        for name, source, columns in chunk:
+            check(t, name, source, columns, OIDS, NAMES)
+        for sql in TEARDOWN:
+            t.statement(sql)
+    t.part()
+    t.section("Filter shapes on pg_catalog.pg_class")
+    for shape in SHAPES:
+        compare(t, "*", "pg_catalog.pg_class", shape)
+    for source, shape in OTHER_SHAPES:
+        compare(t, "*", source, shape)
+    t.section("Filter shapes the expression rewriter would fold")
+    t.statement("SET disabled_optimizers = 'expression_rewriter'")
+    for shape in UNFOLDED_SHAPES:
+        compare(t, "*", "pg_catalog.pg_class", shape)
+    for source, shape in UNFOLDED_OTHER_SHAPES:
+        compare(t, "*", source, shape)
+    t.statement("RESET disabled_optimizers")
+    t.section("Filter shapes of deserialized statements")
+    t.control("substitution on")
+    for shape, same in SERIALIZED_SHAPES:
+        compare_not_in(t, shape, same)
     for sql in TEARDOWN:
         t.statement(sql)
-t.part()
-t.section("Filter shapes on pg_catalog.pg_class")
-for shape in SHAPES:
-    compare(t, "*", "pg_catalog.pg_class", shape)
-for source, shape in OTHER_SHAPES:
-    compare(t, "*", source, shape)
-t.section("Filter shapes the expression rewriter would fold")
-t.statement("SET disabled_optimizers = 'expression_rewriter'")
-for shape in UNFOLDED_SHAPES:
-    compare(t, "*", "pg_catalog.pg_class", shape)
-for source, shape in UNFOLDED_OTHER_SHAPES:
-    compare(t, "*", source, shape)
-t.statement("RESET disabled_optimizers")
-t.section("Filter shapes of deserialized statements")
-t.control("substitution on")
-for shape, same in SERIALIZED_SHAPES:
-    compare_not_in(t, shape, same)
-for sql in TEARDOWN:
-    t.statement(sql)
-t.part()
-for sql in GLOBAL_FIXTURE:
-    t.statement(sql)
-for name, source, columns in relations():
-    if name in GLOBAL:
-        check(t, name, source, columns, OIDS + GLOBAL_OIDS, NAMES + GLOBAL_NAMES)
-for sql in GLOBAL_TEARDOWN + TEARDOWN:
-    t.statement(sql)
-t.write()
+    t.part()
+    for sql in GLOBAL_FIXTURE:
+        t.statement(sql)
+    for name, source, columns in relations():
+        if name in GLOBAL - SERVER:
+            check(t, name, source, columns, OIDS + GLOBAL_OIDS, NAMES + GLOBAL_NAMES)
+    for sql in GLOBAL_TEARDOWN + TEARDOWN:
+        t.statement(sql)
+    t.write()
+
+
+if __name__ == "__main__":
+    main()

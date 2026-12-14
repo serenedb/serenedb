@@ -1,0 +1,47 @@
+statement ok
+DROP ROLE IF EXISTS rsa_r;
+
+
+statement ok
+CREATE ROLE rsa_r;
+
+
+statement ok
+SET SESSION AUTHORIZATION rsa_r;
+
+
+query
+SELECT current_user AS cu, session_user AS su;
+----
+cu	su
+rsa_r	rsa_r
+
+
+statement ok
+RESET SESSION AUTHORIZATION;
+
+
+query
+SELECT current_user = session_user AS same, current_user <> 'rsa_r' AS restored;
+----
+same	restored
+t	t
+
+
+statement ok
+SET SESSION AUTHORIZATION rsa_r;
+
+
+statement ok
+SET SESSION AUTHORIZATION DEFAULT;
+
+
+query
+SELECT current_user <> 'rsa_r' AS restored;
+----
+restored
+t
+
+
+statement ok
+DROP ROLE rsa_r;

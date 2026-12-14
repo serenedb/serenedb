@@ -1,0 +1,53 @@
+control substitution on
+
+statement ok
+DROP ROLE IF EXISTS eaw_reader;
+
+
+statement ok
+CREATE ROLE eaw_reader LOGIN PASSWORD 'eaw_pw';
+
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS eaw_side_${__DATABASE__} (TYPE postgres);
+
+
+statement ok
+DROP SCHEMA IF EXISTS eaw_side_${__DATABASE__}.eaw_${__DATABASE__} CASCADE;
+
+
+statement ok
+CREATE SCHEMA eaw_side_${__DATABASE__}.eaw_${__DATABASE__};
+
+
+statement ok
+CREATE TABLE eaw_side_${__DATABASE__}.eaw_${__DATABASE__}.eaw_t AS SELECT 1 AS a;
+
+
+query
+SELECT a FROM eaw_side_${__DATABASE__}.eaw_${__DATABASE__}.eaw_t;
+----
+a
+1
+
+
+connection c_eaw user=eaw_reader password=eaw_pw
+statement error Table with name "eaw_side_\w+\.eaw_\w+\.eaw_t" does not exist because schema "eaw_side_\w+\.eaw_\w+" does not exist\.
+SELECT a FROM eaw_side_${__DATABASE__}.eaw_${__DATABASE__}.eaw_t;
+
+
+connection c_eaw user=eaw_reader password=eaw_pw
+statement error Table with name "eaw_side_\w+\.eaw_\w+\.eaw_t" does not exist because schema "eaw_side_\w+\.eaw_\w+" does not exist\.
+INSERT INTO eaw_side_${__DATABASE__}.eaw_${__DATABASE__}.eaw_t VALUES (2);
+
+
+statement ok
+DROP SCHEMA eaw_side_${__DATABASE__}.eaw_${__DATABASE__} CASCADE;
+
+
+statement ok
+DETACH eaw_side_${__DATABASE__};
+
+
+statement ok
+DROP ROLE eaw_reader;

@@ -1,0 +1,41 @@
+show-column-names false
+
+statement ok
+CREATE TABLE integers AS SELECT i, i j FROM range(1000000) tbl(i);
+
+statement ok
+CHECKPOINT;
+
+statement ok
+CHECKPOINT;
+
+query
+SELECT MIN(j), MAX(j), COUNT(*) FROM integers
+----
+0	999999	1000000
+
+loop i 0 10
+
+statement ok
+ALTER TABLE integers DROP COLUMN j;
+
+statement ok
+ALTER TABLE integers ADD COLUMN j INTEGER;
+
+statement ok
+UPDATE integers SET j=i;
+
+query
+SELECT MIN(j), MAX(j), COUNT(*) FROM integers
+----
+0	999999	1000000
+
+statement ok
+CHECKPOINT;
+
+query
+SELECT MIN(i), MAX(i), COUNT(*) FROM integers
+----
+0	999999	1000000
+
+endloop

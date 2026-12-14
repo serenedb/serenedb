@@ -1,0 +1,8 @@
+show-column-names false
+
+# description: Fuzzyduck issue #4563
+
+statement error
+FROM test_vector_types(CAST(NULL AS DOUBLE[3]), CAST(NULL AS DOUBLE[3]))
+----
+<slt:ignore>Unimplemented type for test_vector_types DOUBLE[3]<slt:ignore>

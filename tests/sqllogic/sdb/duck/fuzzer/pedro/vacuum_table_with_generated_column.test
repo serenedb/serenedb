@@ -1,0 +1,45 @@
+mode skip https://github.com/serenedb/serenedb/issues/3020
+show-column-names false
+control comparemode duckdb
+
+# description: Test the ANALYZE statement with generated columns.
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+# The distinct statistics sampling relies on the vector size.
+# distinct stats sampling is different for different vector sizes
+statement ok
+CREATE TABLE test (x INT, y AS (x + 100));
+
+statement ok
+INSERT INTO test SELECT range % 5000 FROM range(10000);
+
+# The approximate unique count is inaccurate due to sampling.
+query
+SELECT s.min, s.max, s.has_null, s.has_no_null, s.approx_unique FROM (SELECT stats(x) s FROM test LIMIT 1);
+----
+0	4999	f	t	10000
+
+query
+SELECT s.min, s.max, s.has_null, s.has_no_null FROM (SELECT stats(y) s FROM test LIMIT 1);
+----
+100	5099	f	t
+
+statement ok
+ANALYZE test
+
+statement ok
+ANALYZE test(x);
+
+# The approximate unique count is more accurate now.
+query
+SELECT s.min, s.max, s.has_null, s.has_no_null, s.approx_unique FROM (SELECT stats(x) s FROM test LIMIT 1);
+----
+0	4999	f	t	5661
+
+query
+SELECT s.min, s.max, s.has_null, s.has_no_null FROM (SELECT stats(y) s FROM test LIMIT 1);
+----
+100	5099	f	t

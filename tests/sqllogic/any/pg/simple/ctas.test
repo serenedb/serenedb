@@ -181,15 +181,11 @@ DROP TABLE vedernikoff;
 
 onlyif serenedb
 query
-EXPLAIN CREATE TABLE vedernikoff AS SELECT x FROM generate_series(1, 10) AS t(x);
+EXPLAIN (FORMAT compact) CREATE TABLE vedernikoff AS SELECT x FROM generate_series(1, 10) AS t(x);
 ----
 QUERY PLAN
-╭─ CREATE_TABLE_AS ─────────╮
-╰─────────────┬─────────────╯
-╭─ GENERATE_SERIES ─────────╮
-│ Function: GENERATE_SERIES │
-│ ~10 rows                  │
-╰───────────────────────────╯
+CREATE_TABLE_AS
+  GENERATE_SERIES (est=10) Function: GENERATE_SERIES
 
 
 onlyif serenedb
@@ -208,19 +204,14 @@ SET profiling_renderer_settings = {'deterministic': true};
 onlyif serenedb
 connection my_very_unique_name_for_ctas
 query
-EXPLAIN ANALYZE CREATE TABLE vedernikoff AS SELECT x FROM generate_series(1, 10) AS t(x);
+EXPLAIN (ANALYZE, FORMAT compact) CREATE TABLE vedernikoff AS SELECT x FROM generate_series(1, 10) AS t(x);
 ----
 QUERY PLAN
-╭─ Summary ───────────╮
-│ Total Time: 0.0000s │
-╰─────────────────────╯
-╭─ EXTENSION ───────────────╮
-│ 1 row                 0µs │
-╰─────────────┒┎────────────╯
-╭─ TABLE_SCAN ┚┖────────────╮
-│ Function: GENERATE_SERIES │
-│ 10 rows               0µs │
-╰───────────────────────────╯
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    EXTENSION (rows=1, time=0.000000s)
+      TABLE_SCAN (est=10, rows=10, time=0.000000s) Function: GENERATE_SERIES
 
 
 onlyif serenedb

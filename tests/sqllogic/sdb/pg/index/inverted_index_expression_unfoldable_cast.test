@@ -73,18 +73,8 @@ id	v
 2	0
 
 query
-EXPLAIN SELECT id, CASE WHEN n > 1000 THEN CAST(30 AS TINYINT) ELSE 0 END AS v FROM iuc_keys_idx ORDER BY id
+EXPLAIN (FORMAT compact) SELECT id, CASE WHEN n > 1000 THEN CAST(30 AS TINYINT) ELSE 0 END AS v FROM iuc_keys_idx ORDER BY id
 ----
 QUERY PLAN
-╭─ ORDER_BY ─────────────────────────────────────────────────────╮
-│ Order By: id ASC                                               │
-│ ~2 rows                                                        │
-╰────────────────────────────────┬───────────────────────────────╯
-╭─ IRESEARCH_SCAN ───────────────┴───────────────────────────────╮
-│ Index: iuc_keys_idx                                            │
-│ Lookup: search                                                 │
-│ Projections:                                                   │
-│ id,                                                            │
-│ CASE  WHEN ((n > 1000)) THEN (CAST(30 AS tinyint)) ELSE 0 END  │
-│ ~2 rows                                                        │
-╰────────────────────────────────────────────────────────────────╯
+ORDER_BY (est=2) Order By: id ASC
+  IRESEARCH_SCAN (est=2) Index: iuc_keys_idx; Lookup: search; Projections: id, CASE  WHEN ((n > 1000)) THEN (CAST(30 AS tinyint)) ELSE 0 END

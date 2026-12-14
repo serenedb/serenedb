@@ -1,0 +1,62 @@
+show-column-names false
+
+# description: Test order of unmarked prepared statements in select
+
+# select - from - where with subquery
+statement ok
+PREPARE ps1 AS SELECT ?::VARCHAR FROM (SELECT ?::INTEGER) tbl(i) WHERE i > ?::INTEGER
+
+query
+EXECUTE ps1('hello', 2, 1)
+----
+hello
+
+# select - from - where - groupby - having
+statement ok
+PREPARE ps2 AS
+SELECT FIRST(?::VARCHAR)
+FROM (VALUES (?::INTEGER)) tbl(i)
+WHERE i > ?::INTEGER
+GROUP BY i % ?::INTEGER
+HAVING SUM(i)::VARCHAR <> ?::VARCHAR
+
+query
+EXECUTE ps2('hello', 2, 1, 2, 'blabla')
+----
+hello
+
+query
+EXECUTE ps2('hello', 2, 1, 2, '2')
+----
+
+# union
+statement ok
+PREPARE ps3 AS
+SELECT LENGTH(?::VARCHAR)
+UNION ALL
+SELECT ?::INTEGER
+ORDER BY 1
+
+query rowsort
+EXECUTE ps3('hello', 3)
+----
+3
+5
+
+# IN clause
+statement ok
+PREPARE ps4 AS SELECT ?::INTEGER IN (?::INTEGER, ?::INTEGER, ?::INTEGER)
+
+query
+EXECUTE ps4(1, 2, 3, 1)
+----
+t
+
+# IN clause with subquery
+statement ok
+PREPARE ps5 AS SELECT ?::INTEGER IN (SELECT i FROM (VALUES (?::INTEGER), (?::INTEGER), (?::INTEGER)) tbl(i))
+
+query
+EXECUTE ps5(1, 2, 3, 1)
+----
+t

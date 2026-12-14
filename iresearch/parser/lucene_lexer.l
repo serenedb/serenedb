@@ -29,6 +29,7 @@
 #include "lucene_parser.hpp"
 
 #pragma clang diagnostic ignored "-Wunused-function"
+#pragma clang diagnostic ignored "-Wunreachable-code-break"
 #define YY_FATAL_ERROR(msg) throw std::runtime_error(msg)
 %}
 
@@ -80,7 +81,6 @@ PWORD       ([^ \t\r\n"~*?\\]|{ESCAPED})
 "AND"|"&&"                  { return AND; }
 "OR"|"||"                   { return OR; }
 "NOT"|"!"                   { return NOT; }
-"TO"                        { return TO; }
 "fn:ngram"                  { return FN_NGRAM; }
 "fn:phrase"                 { return FN_PHRASE; }
 "fn:or"                     { return FN_OR; }

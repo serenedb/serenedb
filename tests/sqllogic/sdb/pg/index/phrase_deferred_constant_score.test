@@ -39,38 +39,18 @@ id	score
 2	2
 
 query
-EXPLAIN SELECT id, constant(pdc_text_idx.tableoid, 2.0) AS score FROM pdc_text_idx
+EXPLAIN (FORMAT compact) SELECT id, constant(pdc_text_idx.tableoid, 2.0) AS score FROM pdc_text_idx
 WHERE body @@ (ts_phrase('quick') ## ts_starts_with('br')) ORDER BY id
 ----
 QUERY PLAN
-╭─ ORDER_BY ───────────────────────────────────────╮
-│ Order By: id ASC                                 │
-│ ~1 row                                           │
-╰─────────────────────────┬────────────────────────╯
-╭─ IRESEARCH_SCAN ────────┴────────────────────────╮
-│ Index: pdc_text_idx                              │
-│ Lookup: search                                   │
-│ Index Filter:                                    │
-│ ╭─ And ───────────────╮                          │
-│ │ Merge: max          │                          │
-│ ╰──────────┬──────────╯                          │
-│            ├────────────────────────╮            │
-│ ╭─ Terms ──┴──────────╮  ╭─ Starts With ───────╮ │
-│ │ Field: body(string) │  │ Field: body(string) │ │
-│ │ Values: 'quick'     │  │ Prefix: br          │ │
-│ ╰─────────────────────╯  │ Score: unscored     │ │
-│                          ╰─────────────────────╯ │
-│ Table Filter:                                    │
-│ ╭─ Phrase ────────────────────────────╮          │
-│ │ Field: body(string)                 │          │
-│ │ Parts:                              │          │
-│ │ Term:quick(0, 0); Prefix:br(1, 1);  │          │
-│ │ Verify: table filter                │          │
-│ ╰─────────────────────────────────────╯          │
-│ Score: constant(value=2)                         │
-│ Projections: id, sdb_inverted_index_score        │
-│ ~1 row                                           │
-╰──────────────────────────────────────────────────╯
+ORDER_BY (est=1) Order By: id ASC
+  IRESEARCH_SCAN (est=1) Index: pdc_text_idx; Lookup: search; Score: constant(value=2); Projections: id, sdb_inverted_index_score
+    Index Filter:
+      And {Merge: max}
+        Terms {Field: body(string); Values: 'quick'}
+        Starts With {Field: body(string); Prefix: br; Score: unscored}
+    Table Filter:
+      Phrase {Field: body(string); Parts: "Term:quick(0, 0); Prefix:br(1, 1);"; Verify: table filter}
 
 query
 SELECT id, constant(pdc_pos_idx.tableoid, 2.0) AS score FROM pdc_pos_idx
@@ -105,38 +85,19 @@ id	score
 2	2
 
 query
-EXPLAIN SELECT id, constant(pdc_text_idx.tableoid, 2.0) AS score FROM pdc_text_idx
+EXPLAIN (FORMAT compact) SELECT id, constant(pdc_text_idx.tableoid, 2.0) AS score FROM pdc_text_idx
 WHERE body @@ (ts_starts_with('qu') ## ts_starts_with('br')) ORDER BY id
 ----
 QUERY PLAN
-╭─ ORDER_BY ───────────────────────────────────────────────────╮
-│ Order By: id ASC                                             │
-│ ~1 row                                                       │
-╰───────────────────────────────┬──────────────────────────────╯
-╭─ IRESEARCH_SCAN ──────────────┴──────────────────────────────╮
-│ Index: pdc_text_idx                                          │
-│ Lookup: search                                               │
-│ Index Filter:                                                │
-│ ╭─ And ───────────────╮                                      │
-│ │ Merge: max          │                                      │
-│ ╰──────────┬──────────╯                                      │
-│            ├────────────────────────┬──────────────────╮     │
-│ ╭─ Starts With ───────╮  ╭─ Starts With ───────╮  ╭─ All ──╮ │
-│ │ Field: body(string) │  │ Field: body(string) │  ╰────────╯ │
-│ │ Prefix: qu          │  │ Prefix: br          │             │
-│ │ Score: unscored     │  │ Score: unscored     │             │
-│ ╰─────────────────────╯  ╰─────────────────────╯             │
-│ Table Filter:                                                │
-│ ╭─ Phrase ───────────────────────────╮                       │
-│ │ Field: body(string)                │                       │
-│ │ Parts:                             │                       │
-│ │ Prefix:qu(0, 0); Prefix:br(1, 1);  │                       │
-│ │ Verify: table filter               │                       │
-│ ╰────────────────────────────────────╯                       │
-│ Score: constant(value=2)                                     │
-│ Projections: id, sdb_inverted_index_score                    │
-│ ~1 row                                                       │
-╰──────────────────────────────────────────────────────────────╯
+ORDER_BY (est=1) Order By: id ASC
+  IRESEARCH_SCAN (est=1) Index: pdc_text_idx; Lookup: search; Score: constant(value=2); Projections: id, sdb_inverted_index_score
+    Index Filter:
+      And {Merge: max}
+        Starts With {Field: body(string); Prefix: qu; Score: unscored}
+        Starts With {Field: body(string); Prefix: br; Score: unscored}
+        All
+    Table Filter:
+      Phrase {Field: body(string); Parts: "Prefix:qu(0, 0); Prefix:br(1, 1);"; Verify: table filter}
 
 query
 SELECT id, constant(pdc_text_idx.tableoid, 2.0) AS score FROM pdc_text_idx
@@ -167,49 +128,23 @@ id	score
 2	1.1171
 
 query
-EXPLAIN SELECT id, round(BM25(pdc_text_idx.tableoid)::numeric, 4) AS score FROM pdc_text_idx
+EXPLAIN (FORMAT compact) SELECT id, round(BM25(pdc_text_idx.tableoid)::numeric, 4) AS score FROM pdc_text_idx
 WHERE (body @@ (ts_phrase('quick') ## ts_starts_with('br')))::score('constant(1)')
   AND body @@ 'quick'
 ORDER BY id
 ----
 QUERY PLAN
-╭─ ORDER_BY ─────────────────────────────────────────────────────────────────────╮
-│ Order By: id ASC                                                               │
-│ ~1 row                                                                         │
-╰────────────────────────────────────────┬───────────────────────────────────────╯
-╭─ PROJECTION ───────────────────────────┴───────────────────────────────────────╮
-│ Projections: id, score                                                         │
-│ ~1 row                                                                         │
-╰────────────────────────────────────────┬───────────────────────────────────────╯
-╭─ IRESEARCH_SCAN ───────────────────────┴───────────────────────────────────────╮
-│ Index: pdc_text_idx                                                            │
-│ Lookup: search                                                                 │
-│ Index Filter:                                                                  │
-│ ╭─ And ───────────────╮                                                        │
-│ ╰──────────┬──────────╯                                                        │
-│            ├───────────────────────────╮                                       │
-│ ╭─ Terms ──┴──────────╮  ╭─ And ───────┴────────────╮                          │
-│ │ Field: body(string) │  │ Merge: max               │                          │
-│ │ Values: 'quick'     │  │ Score: constant(value=1) │                          │
-│ ╰─────────────────────╯  ╰─────────────┬────────────╯                          │
-│                                        ├──────────────────────────╮            │
-│                          ╭─ Terms ─────┴────────────╮  ╭─ Starts With ───────╮ │
-│                          │ Field: body(string)      │  │ Field: body(string) │ │
-│                          │ Values: 'quick'          │  │ Prefix: br          │ │
-│                          ╰──────────────────────────╯  │ Score: unscored     │ │
-│                                                        ╰─────────────────────╯ │
-│ Table Filter:                                                                  │
-│ ╭─ Phrase ────────────────────────────╮                                        │
-│ │ Field: body(string)                 │                                        │
-│ │ Parts:                              │                                        │
-│ │ Term:quick(0, 0); Prefix:br(1, 1);  │                                        │
-│ │ Verify: table filter                │                                        │
-│ │ Score: constant(value=1)            │                                        │
-│ ╰─────────────────────────────────────╯                                        │
-│ Score: bm25(k1=1.2, b=0.75)                                                    │
-│ Projections: id, sdb_inverted_index_score                                      │
-│ ~1 row                                                                         │
-╰────────────────────────────────────────────────────────────────────────────────╯
+ORDER_BY (est=1) Order By: id ASC
+  PROJECTION (est=1) Projections: id, score
+    IRESEARCH_SCAN (est=1) Index: pdc_text_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
+      Index Filter:
+        And
+          Terms {Field: body(string); Values: 'quick'}
+          And {Merge: max; Score: constant(value=1)}
+            Terms {Field: body(string); Values: 'quick'}
+            Starts With {Field: body(string); Prefix: br; Score: unscored}
+      Table Filter:
+        Phrase {Field: body(string); Parts: "Term:quick(0, 0); Prefix:br(1, 1);"; Verify: table filter; Score: constant(value=1)}
 
 statement ok
 CREATE TEXT SEARCH DICTIONARY pdc_syn AS split_text(case := 'lower') | expand_solr_synonyms('quick, fast') WITH (frequency)
@@ -252,37 +187,16 @@ id	score
 2	2
 
 query
-EXPLAIN SELECT id, constant(pdc_syn_text_idx.tableoid, 2.0) AS score FROM pdc_syn_text_idx
+EXPLAIN (FORMAT compact) SELECT id, constant(pdc_syn_text_idx.tableoid, 2.0) AS score FROM pdc_syn_text_idx
 WHERE body @@ (ts_phrase('quick') ## ts_starts_with('br')) ORDER BY id
 ----
 QUERY PLAN
-╭─ ORDER_BY ───────────────────────────────────────────╮
-│ Order By: id ASC                                     │
-│ ~1 row                                               │
-╰───────────────────────────┬──────────────────────────╯
-╭─ IRESEARCH_SCAN ──────────┴──────────────────────────╮
-│ Index: pdc_syn_text_idx                              │
-│ Lookup: search                                       │
-│ Index Filter:                                        │
-│ ╭─ And ───────────────────╮                          │
-│ │ Merge: max              │                          │
-│ ╰────────────┬────────────╯                          │
-│              ├──────────────────────────╮            │
-│ ╭─ Or ───────┴────────────╮  ╭─ Starts With ───────╮ │
-│ │ Merge: max              │  │ Field: body(string) │ │
-│ ╰────────────┬────────────╯  │ Prefix: br          │ │
-│ ╭─ Terms ────┴────────────╮  │ Score: unscored     │ │
-│ │ Field: body(string)     │  ╰─────────────────────╯ │
-│ │ Values: 'fast', 'quick' │                          │
-│ ╰─────────────────────────╯                          │
-│ Table Filter:                                        │
-│ ╭─ Phrase ─────────────────────────────────────────╮ │
-│ │ Field: body(string)                              │ │
-│ │ Parts:                                           │ │
-│ │ Terms:['fast','quick',](0, 0); Prefix:br(1, 1);  │ │
-│ │ Verify: table filter                             │ │
-│ ╰──────────────────────────────────────────────────╯ │
-│ Score: constant(value=2)                             │
-│ Projections: id, sdb_inverted_index_score            │
-│ ~1 row                                               │
-╰──────────────────────────────────────────────────────╯
+ORDER_BY (est=1) Order By: id ASC
+  IRESEARCH_SCAN (est=1) Index: pdc_syn_text_idx; Lookup: search; Score: constant(value=2); Projections: id, sdb_inverted_index_score
+    Index Filter:
+      And {Merge: max}
+        Or {Merge: max}
+          Terms {Field: body(string); Values: 'fast', 'quick'}
+        Starts With {Field: body(string); Prefix: br; Score: unscored}
+    Table Filter:
+      Phrase {Field: body(string); Parts: "Terms:['fast','quick',](0, 0); Prefix:br(1, 1);"; Verify: table filter}

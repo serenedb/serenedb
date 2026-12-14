@@ -1,0 +1,27 @@
+show-column-names false
+
+# description: Test regex to like Optimization Rules
+
+statement ok
+CREATE TABLE test(word VARCHAR);
+
+statement ok
+INSERT INTO test VALUES ('BIGSmall'), ('bIGSmall'), ('BIGsmall'), ('bigsmall');
+
+# must match [Bb]S
+query rowsort
+select word, regexp_matches(word, '(?i)b.*(?-i)[S]') from test; 
+----
+BIGSmall	t
+BIGsmall	f
+bIGSmall	t
+bigsmall	f
+
+# must match[Bb]s
+query rowsort
+select word, regexp_matches(word, '(?i)[b].*(?-i)[s]') from test;
+----
+BIGSmall	f
+BIGsmall	t
+bIGSmall	f
+bigsmall	t

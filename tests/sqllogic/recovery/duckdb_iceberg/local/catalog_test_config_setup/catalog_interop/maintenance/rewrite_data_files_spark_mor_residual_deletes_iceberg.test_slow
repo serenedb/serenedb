@@ -1,0 +1,133 @@
+mode skip https://github.com/serenedb/serenedb/issues/3007
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: rewrite Spark-created V2 merge-on-read table while preserving residual position deletes
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.spark_rewrite_mor_residual_deletes;
+----
+7
+
+query
+select id, category, payload
+from my_datalake.default_${__DATABASE__}.spark_rewrite_mor_residual_deletes
+order by id;
+----
+1	compact	c1
+2	compact	c2_u
+4	compact	c4
+5	compact	c5
+6	compact	c6
+100	residual	r100
+101	residual	r101_u
+
+query
+select count(*)
+from my_datalake.default_${__DATABASE__}.spark_rewrite_mor_residual_deletes
+where id in (3, 102);
+----
+0
+
+query
+select count(*) >= 3
+from iceberg_metadata('my_datalake.default_${__DATABASE__}.spark_rewrite_mor_residual_deletes')
+where content = 'DATA' and status <> 'DELETED'
+  and file_path like '%/category=compact/%';
+----
+t
+
+query
+select count(*) < 3
+from iceberg_metadata('my_datalake.default_${__DATABASE__}.spark_rewrite_mor_residual_deletes')
+where content = 'DATA' and status <> 'DELETED'
+  and file_path like '%/category=residual/%';
+----
+t
+
+query
+select count(*) > 0
+from iceberg_metadata('my_datalake.default_${__DATABASE__}.spark_rewrite_mor_residual_deletes')
+where content = 'POSITION_DELETES' and status <> 'DELETED';
+----
+t
+
+query
+call iceberg_rewrite_data_files(
+    'my_datalake.default_${__DATABASE__}.spark_rewrite_mor_residual_deletes',
+    min_input_files => 3
+);
+----
+<REGEX>:[3-9][0-9]*	<REGEX>:[1-9][0-9]*	<REGEX>:[1-9][0-9]*
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.spark_rewrite_mor_residual_deletes;
+----
+7
+
+query
+select id, category, payload
+from my_datalake.default_${__DATABASE__}.spark_rewrite_mor_residual_deletes
+order by id;
+----
+1	compact	c1
+2	compact	c2_u
+4	compact	c4
+5	compact	c5
+6	compact	c6
+100	residual	r100
+101	residual	r101_u
+
+query
+select count(*)
+from my_datalake.default_${__DATABASE__}.spark_rewrite_mor_residual_deletes
+where id in (3, 102);
+----
+0
+
+query
+select count(*)
+from iceberg_metadata('my_datalake.default_${__DATABASE__}.spark_rewrite_mor_residual_deletes')
+where content = 'DATA' and status = 'ADDED'
+  and file_path like '%/category=compact/%';
+----
+1
+
+query
+select count(*) >= 1
+from iceberg_metadata('my_datalake.default_${__DATABASE__}.spark_rewrite_mor_residual_deletes')
+where content = 'DATA' and status <> 'DELETED'
+  and file_path like '%/category=residual/%';
+----
+t
+
+query
+select count(*) = 0
+from (
+    select file_path
+    from iceberg_metadata('my_datalake.default_${__DATABASE__}.spark_rewrite_mor_residual_deletes')
+    where content = 'DATA' and status <> 'DELETED'
+    group by file_path
+    having count(*) > 1
+);
+----
+t
+
+query
+select count(*) > 0
+from iceberg_metadata('my_datalake.default_${__DATABASE__}.spark_rewrite_mor_residual_deletes')
+where content = 'POSITION_DELETES' and status <> 'DELETED';
+----
+t

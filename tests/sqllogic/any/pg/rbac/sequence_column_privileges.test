@@ -1,0 +1,40 @@
+statement ok
+DROP SEQUENCE IF EXISTS scp_seq;
+
+
+statement ok
+DROP ROLE IF EXISTS scp_r;
+
+
+statement ok
+CREATE ROLE scp_r;
+
+
+statement ok
+CREATE SEQUENCE scp_seq;
+
+
+query
+SELECT has_column_privilege('scp_r', 'scp_seq', 'last_value', 'SELECT') AS by_name, has_column_privilege('scp_r', 'scp_seq'::regclass, 1::int2, 'SELECT') AS by_number;
+----
+by_name	by_number
+f	f
+
+
+statement ok
+GRANT SELECT ON SEQUENCE scp_seq TO scp_r;
+
+
+query
+SELECT has_column_privilege('scp_r', 'scp_seq', 'last_value', 'SELECT') AS by_name, has_column_privilege('scp_r', 'scp_seq'::regclass, 1::int2, 'SELECT') AS by_number;
+----
+by_name	by_number
+t	t
+
+
+statement ok
+DROP SEQUENCE scp_seq;
+
+
+statement ok
+DROP ROLE scp_r;

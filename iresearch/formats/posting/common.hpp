@@ -26,9 +26,9 @@
 #include <algorithm>
 #include <bit>
 #include <cstdint>
-#include <duckdb/storage/external_file_cache/input_file_reader.hpp>
-#include <duckdb/storage/external_file_cache/memory_reader.hpp>
 #include <functional>
+#include <iresearch/storage/external_file_cache/input_file_reader.hpp>
+#include <iresearch/storage/external_file_cache/memory_reader.hpp>
 #include <span>
 #include <type_traits>
 #include <utility>

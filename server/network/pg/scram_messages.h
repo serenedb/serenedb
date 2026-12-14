@@ -55,4 +55,11 @@ struct ScramClientFinal {
 // start with "c=", has no ",p=", or has no ",r=" before the proof.
 std::optional<ScramClientFinal> ParseScramClientFinal(std::string_view message);
 
+struct SaslInitialResponse {
+  std::string_view mechanism;
+  std::string_view data;
+};
+
+SaslInitialResponse ParseSaslInitialResponse(std::string_view payload);
+
 }  // namespace sdb::network::pg

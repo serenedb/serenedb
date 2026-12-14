@@ -1,0 +1,89 @@
+# description: Test ILIKE statement with ESCAPE
+
+# scalar ilike
+query
+select 'a%c' ilike 'a$%C' escape '$';
+----
+?column?
+t
+
+query
+select 'A%C' ilike 'a$%c' escape '$';
+----
+?column?
+t
+
+query
+select 'a%c' ilike 'a$%C' escape '/';
+----
+?column?
+f
+
+# nulls as parameter
+query
+select NULL ilike 'a$%C' escape '/';
+----
+?column?
+NULL
+
+query
+select 'a%c' ilike NULL escape '$';
+----
+?column?
+NULL
+
+query
+select 'a%c' ilike 'a$%C' escape NULL;
+----
+?column?
+NULL
+
+# non-scalar ilike
+statement ok
+CREATE TABLE tbl(str VARCHAR, pat VARCHAR);
+
+statement ok
+INSERT INTO tbl VALUES ('a%c', 'a$%C');
+
+query
+SELECT str ILIKE pat ESCAPE '$' FROM tbl
+----
+?column?
+t
+
+query
+SELECT str NOT ILIKE pat ESCAPE '$' FROM tbl
+----
+?column?
+f
+
+query
+SELECT NULL ILIKE pat ESCAPE '$' FROM tbl
+----
+?column?
+NULL
+
+query
+SELECT str ILIKE NULL ESCAPE '$' FROM tbl
+----
+?column?
+NULL
+
+query
+SELECT str ILIKE pat ESCAPE NULL FROM tbl
+----
+?column?
+NULL
+
+# multi-byte escape not supported
+statement error
+select 'a%c' ilike 'a$%C' escape '///';
+----
+<REGEX>:.*invalid escape string.*
+
+
+# escape must be a constant
+statement error
+SELECT str ILIKE pat ESCAPE str FROM tbl
+----
+<REGEX>:.*invalid escape string.*

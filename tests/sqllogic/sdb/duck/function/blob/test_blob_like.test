@@ -1,0 +1,78 @@
+mode skip https://github.com/serenedb/serenedb/issues/3019
+show-column-names false
+control comparemode duckdb
+
+# description: LIKE, NOT LIKE and their ESCAPE forms on BLOB operands match bytes
+
+statement ok
+CREATE TABLE blobs (id INTEGER, b BLOB, p BLOB);
+
+statement ok
+INSERT INTO blobs VALUES
+    (1, 'beast', 'b%'),
+    (2, 'mr\xFFbeast', 'mr_beast'),
+    (3, '\xC3\xBF', '_'),
+    (4, '\xC3\xBF', '__'),
+    (5, '\xFFbeast', '%beast'),
+    (6, NULL, 'b%'),
+    (7, 'beast', NULL);
+
+query
+SELECT id, b LIKE 'b%', b LIKE '%beast', b LIKE '%eas%', b LIKE 'beast', b NOT LIKE 'b%' FROM blobs ORDER BY id
+----
+1	t	t	t	t	f
+2	f	t	t	f	t
+3	f	f	f	f	t
+4	f	f	f	f	t
+5	f	t	t	f	t
+6	NULL	NULL	NULL	NULL	NULL
+7	t	t	t	t	f
+
+query
+SELECT id, b LIKE '_', b LIKE '__', b LIKE 'mr_beast' FROM blobs WHERE id IN (2, 3) ORDER BY id
+----
+2	f	f	t
+3	f	t	f
+
+query
+SELECT id, b LIKE p, b NOT LIKE p FROM blobs ORDER BY id
+----
+1	t	f
+2	t	f
+3	f	t
+4	t	f
+5	t	f
+6	NULL	NULL
+7	NULL	NULL
+
+query
+SELECT id FROM blobs WHERE b LIKE 'b%' ORDER BY id
+----
+1
+7
+
+query
+SELECT id FROM blobs WHERE b LIKE 'beast' ORDER BY id
+----
+1
+7
+
+query
+SELECT 'b%st'::BLOB LIKE 'b!%%' ESCAPE '!', 'bxst'::BLOB LIKE 'b!%%' ESCAPE '!', 'bxst'::BLOB NOT LIKE 'b!%%' ESCAPE '!'
+----
+t	f	t
+
+query
+SELECT from_hex('6D72FF6265617374')::BLOB LIKE 'mr!_beast' ESCAPE '!', 'mr_beast'::BLOB LIKE 'mr!_beast' ESCAPE '!'
+----
+f	t
+
+query
+SELECT 'beast'::BLOB LIKE NULL::BLOB, 'beast'::BLOB NOT LIKE NULL::BLOB
+----
+NULL	NULL
+
+query
+SELECT {'a': 'beast'}::VARIANT LIKE '%beast%', {'a': 'beast'}::VARIANT NOT LIKE '%beast%', {'a': 'b%'}::VARIANT LIKE '%b!%%' ESCAPE '!'
+----
+t	f	t

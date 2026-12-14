@@ -37,43 +37,13 @@ RESET threads
 
 # === filter: global : (global)
 query
-EXPLAIN SELECT unnest(ts_dict_agg(body)) AS term, unnest(ts_dict_raw_agg(body))::VARCHAR AS raw, unnest(ts_dict_count(body)) AS docs, unnest(ts_dict_freq(body)) AS freq, unnest(ts_dict_score(body)) AS score FROM agg_idx ORDER BY term
+EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(body)) AS term, unnest(ts_dict_raw_agg(body))::VARCHAR AS raw, unnest(ts_dict_count(body)) AS docs, unnest(ts_dict_freq(body)) AS freq, unnest(ts_dict_score(body)) AS score FROM agg_idx ORDER BY term
 ----
 QUERY PLAN
-╭─ ORDER_BY ───────────────────────────────────────────╮
-│ Order By: term ASC                                   │
-│ ~36 rows                                             │
-╰───────────────────────────┬──────────────────────────╯
-╭─ PROJECTION ──────────────┴──────────────────────────╮
-│ Projections: term, raw, docs, freq, score            │
-│ ~36 rows                                             │
-╰───────────────────────────┬──────────────────────────╯
-╭─ PROJECTION ──────────────┴──────────────────────────╮
-│ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
-│ sdb_inverted_index_term_raw$body,                    │
-│ CAST(sdb_inverted_index_term_count$body AS INTEGER), │
-│ CAST(sdb_inverted_index_term_freq$body AS BIGINT),   │
-│ sdb_inverted_index_term_score$body                   │
-│ ~36 rows                                             │
-╰───────────────────────────┬──────────────────────────╯
-╭─ HASH_GROUP_BY ───────────┴──────────────────────────╮
-│ Groups: #0, #1                                       │
-│ Aggregates: sum(#2), sum(#3), max(#4)                │
-│ ~36 rows                                             │
-╰───────────────────────────┬──────────────────────────╯
-╭─ IRESEARCH_SCAN ──────────┴──────────────────────────╮
-│ Index: agg_idx                                       │
-│ Lookup: search                                       │
-│ TsDict: body                                         │
-│ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
-│ sdb_inverted_index_term_raw$body,                    │
-│ sdb_inverted_index_term_count$body,                  │
-│ sdb_inverted_index_term_freq$body,                   │
-│ sdb_inverted_index_term_score$body                   │
-│ ~72 rows                                             │
-╰──────────────────────────────────────────────────────╯
+ORDER_BY (est=36) Order By: term ASC
+  PROJECTION (est=36) Projections: term, raw, CAST(sdb_inverted_index_term_count$body AS INTEGER), CAST(sdb_inverted_index_term_freq$body AS BIGINT), score
+    HASH_GROUP_BY (est=36) Groups: #0, #1; Aggregates: sum(#2), sum(#3), max(#4)
+      IRESEARCH_SCAN (est=72) Index: agg_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body, sdb_inverted_index_term_raw$body, sdb_inverted_index_term_count$body, sdb_inverted_index_term_freq$body, sdb_inverted_index_term_score$body
 
 query
 SELECT unnest(ts_dict_agg(body)) AS term, unnest(ts_dict_raw_agg(body))::VARCHAR AS raw, unnest(ts_dict_count(body)) AS docs, unnest(ts_dict_freq(body)) AS freq, unnest(ts_dict_score(body)) AS score FROM agg_idx ORDER BY term
@@ -81,21 +51,11 @@ SELECT unnest(ts_dict_agg(body)) AS term, unnest(ts_dict_raw_agg(body))::VARCHAR
 125 values hashing to 95d24f9234d383639e308564ef90a1c7
 
 query
-EXPLAIN SELECT ts_dict_min(body) AS lo, ts_dict_max(body) AS hi FROM agg_idx
+EXPLAIN (FORMAT compact) SELECT ts_dict_min(body) AS lo, ts_dict_max(body) AS hi FROM agg_idx
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ──────────╮
-│ Aggregates: min(#0), max(#0)   │
-│ ~1 row                         │
-╰────────────────┬───────────────╯
-╭─ IRESEARCH_SCAN ───────────────╮
-│ Index: agg_idx                 │
-│ Lookup: search                 │
-│ TsDict: body                   │
-│ Projections:                   │
-│ sdb_inverted_index_term$body   │
-│ ~2 rows                        │
-╰────────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: min(#0), max(#0)
+  IRESEARCH_SCAN (est=2) Index: agg_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body
 
 query
 SELECT ts_dict_min(body) AS lo, ts_dict_max(body) AS hi FROM agg_idx
@@ -104,42 +64,14 @@ lo	hi
 aple	papaya
 
 query
-EXPLAIN SELECT ts_dict_agg(body) AS terms, ts_dict_count(body) AS counts FROM agg_idx
+EXPLAIN (FORMAT compact) SELECT ts_dict_agg(body) AS terms, ts_dict_count(body) AS counts FROM agg_idx
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ────────────────────────────────╮
-│ Aggregates:                                          │
-│ list(#0) FILTER (WHERE #1) Filter: #1,               │
-│ list(#2) FILTER (WHERE #3) Filter: #3                │
-│ ~1 row                                               │
-╰───────────────────────────┬──────────────────────────╯
-╭─ PROJECTION ──────────────┴──────────────────────────╮
-│ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
-│ sdb_inverted_index_term$body IS NOT NULL, #1,        │
-│ #1 IS NOT NULL                                       │
-│ ~36 rows                                             │
-╰───────────────────────────┬──────────────────────────╯
-╭─ PROJECTION ──────────────┴──────────────────────────╮
-│ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
-│ CAST(sdb_inverted_index_term_count$body AS INTEGER)  │
-│ ~36 rows                                             │
-╰───────────────────────────┬──────────────────────────╯
-╭─ HASH_GROUP_BY ───────────┴──────────────────────────╮
-│ Groups: #0                                           │
-│ Aggregates: sum(#1)                                  │
-│ ~36 rows                                             │
-╰───────────────────────────┬──────────────────────────╯
-╭─ IRESEARCH_SCAN ──────────┴──────────────────────────╮
-│ Index: agg_idx                                       │
-│ Lookup: search                                       │
-│ TsDict: body                                         │
-│ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
-│ sdb_inverted_index_term_count$body                   │
-│ ~72 rows                                             │
-╰──────────────────────────────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0) FILTER (WHERE #1) Filter: #1, list(#2) FILTER (WHERE #3) Filter: #3
+  PROJECTION (est=36) Projections: sdb_inverted_index_term$body, (sdb_inverted_index_term$body IS NOT NULL), #1, (#1 IS NOT NULL)
+    PROJECTION (est=36) Projections: sdb_inverted_index_term$body, CAST(sdb_inverted_index_term_count$body AS INTEGER)
+      HASH_GROUP_BY (est=36) Groups: #0; Aggregates: sum(#1)
+        IRESEARCH_SCAN (est=72) Index: agg_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body, sdb_inverted_index_term_count$body
 
 query
 SELECT list_sort(ts_dict_agg(body)) AS terms, list_sort(ts_dict_count(body)) AS counts FROM agg_idx
@@ -150,48 +82,15 @@ terms	counts
 
 # === filter: exact : body = 'apple'
 query
-EXPLAIN SELECT unnest(ts_dict_agg(body)) AS term, unnest(ts_dict_raw_agg(body))::VARCHAR AS raw, unnest(ts_dict_count(body)) AS docs, unnest(ts_dict_freq(body)) AS freq, unnest(ts_dict_score(body)) AS score FROM agg_idx WHERE body = 'apple' ORDER BY term
+EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(body)) AS term, unnest(ts_dict_raw_agg(body))::VARCHAR AS raw, unnest(ts_dict_count(body)) AS docs, unnest(ts_dict_freq(body)) AS freq, unnest(ts_dict_score(body)) AS score FROM agg_idx WHERE body = 'apple' ORDER BY term
 ----
 QUERY PLAN
-╭─ ORDER_BY ───────────────────────────────────────────╮
-│ Order By: term ASC                                   │
-│ ~7 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ PROJECTION ──────────────┴──────────────────────────╮
-│ Projections: term, raw, docs, freq, score            │
-│ ~7 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ PROJECTION ──────────────┴──────────────────────────╮
-│ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
-│ sdb_inverted_index_term_raw$body,                    │
-│ CAST(sdb_inverted_index_term_count$body AS INTEGER), │
-│ CAST(sdb_inverted_index_term_freq$body AS BIGINT),   │
-│ sdb_inverted_index_term_score$body                   │
-│ ~7 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ HASH_GROUP_BY ───────────┴──────────────────────────╮
-│ Groups: #0, #1                                       │
-│ Aggregates: sum(#2), sum(#3), max(#4)                │
-│ ~7 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ IRESEARCH_SCAN ──────────┴──────────────────────────╮
-│ Index: agg_idx                                       │
-│ Lookup: search                                       │
-│ Index Filter:                                        │
-│ ╭─ Term ──────────────╮                              │
-│ │ Field: body(string) │                              │
-│ │ Value: apple        │                              │
-│ ╰─────────────────────╯                              │
-│ TsDict: body                                         │
-│ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
-│ sdb_inverted_index_term_raw$body,                    │
-│ sdb_inverted_index_term_count$body,                  │
-│ sdb_inverted_index_term_freq$body,                   │
-│ sdb_inverted_index_term_score$body                   │
-│ ~14 rows                                             │
-╰──────────────────────────────────────────────────────╯
+ORDER_BY (est=7) Order By: term ASC
+  PROJECTION (est=7) Projections: term, raw, CAST(sdb_inverted_index_term_count$body AS INTEGER), CAST(sdb_inverted_index_term_freq$body AS BIGINT), score
+    HASH_GROUP_BY (est=7) Groups: #0, #1; Aggregates: sum(#2), sum(#3), max(#4)
+      IRESEARCH_SCAN (est=14) Index: agg_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body, sdb_inverted_index_term_raw$body, sdb_inverted_index_term_count$body, sdb_inverted_index_term_freq$body, sdb_inverted_index_term_score$body
+        Index Filter:
+          Term {Field: body(string); Value: apple}
 
 query
 SELECT unnest(ts_dict_agg(body)) AS term, unnest(ts_dict_raw_agg(body))::VARCHAR AS raw, unnest(ts_dict_count(body)) AS docs, unnest(ts_dict_freq(body)) AS freq, unnest(ts_dict_score(body)) AS score FROM agg_idx WHERE body = 'apple' ORDER BY term
@@ -200,26 +99,13 @@ term	raw	docs	freq	score
 apple	\\x6170706c65	1666	3332	1
 
 query
-EXPLAIN SELECT ts_dict_min(body) AS lo, ts_dict_max(body) AS hi FROM agg_idx WHERE body = 'apple'
+EXPLAIN (FORMAT compact) SELECT ts_dict_min(body) AS lo, ts_dict_max(body) AS hi FROM agg_idx WHERE body = 'apple'
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ──────────╮
-│ Aggregates: min(#0), max(#0)   │
-│ ~1 row                         │
-╰────────────────┬───────────────╯
-╭─ IRESEARCH_SCAN ───────────────╮
-│ Index: agg_idx                 │
-│ Lookup: search                 │
-│ Index Filter:                  │
-│ ╭─ Term ──────────────╮        │
-│ │ Field: body(string) │        │
-│ │ Value: apple        │        │
-│ ╰─────────────────────╯        │
-│ TsDict: body                   │
-│ Projections:                   │
-│ sdb_inverted_index_term$body   │
-│ ~1 row                         │
-╰────────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: min(#0), max(#0)
+  IRESEARCH_SCAN (est=1) Index: agg_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body
+    Index Filter:
+      Term {Field: body(string); Value: apple}
 
 query
 SELECT ts_dict_min(body) AS lo, ts_dict_max(body) AS hi FROM agg_idx WHERE body = 'apple'
@@ -228,47 +114,16 @@ lo	hi
 apple	apple
 
 query
-EXPLAIN SELECT ts_dict_agg(body) AS terms, ts_dict_count(body) AS counts FROM agg_idx WHERE body = 'apple'
+EXPLAIN (FORMAT compact) SELECT ts_dict_agg(body) AS terms, ts_dict_count(body) AS counts FROM agg_idx WHERE body = 'apple'
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ────────────────────────────────╮
-│ Aggregates:                                          │
-│ list(#0) FILTER (WHERE #1) Filter: #1,               │
-│ list(#2) FILTER (WHERE #3) Filter: #3                │
-│ ~1 row                                               │
-╰───────────────────────────┬──────────────────────────╯
-╭─ PROJECTION ──────────────┴──────────────────────────╮
-│ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
-│ sdb_inverted_index_term$body IS NOT NULL, #1,        │
-│ #1 IS NOT NULL                                       │
-│ ~7 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ PROJECTION ──────────────┴──────────────────────────╮
-│ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
-│ CAST(sdb_inverted_index_term_count$body AS INTEGER)  │
-│ ~7 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ HASH_GROUP_BY ───────────┴──────────────────────────╮
-│ Groups: #0                                           │
-│ Aggregates: sum(#1)                                  │
-│ ~7 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ IRESEARCH_SCAN ──────────┴──────────────────────────╮
-│ Index: agg_idx                                       │
-│ Lookup: search                                       │
-│ Index Filter:                                        │
-│ ╭─ Term ──────────────╮                              │
-│ │ Field: body(string) │                              │
-│ │ Value: apple        │                              │
-│ ╰─────────────────────╯                              │
-│ TsDict: body                                         │
-│ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
-│ sdb_inverted_index_term_count$body                   │
-│ ~14 rows                                             │
-╰──────────────────────────────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0) FILTER (WHERE #1) Filter: #1, list(#2) FILTER (WHERE #3) Filter: #3
+  PROJECTION (est=7) Projections: sdb_inverted_index_term$body, (sdb_inverted_index_term$body IS NOT NULL), #1, (#1 IS NOT NULL)
+    PROJECTION (est=7) Projections: sdb_inverted_index_term$body, CAST(sdb_inverted_index_term_count$body AS INTEGER)
+      HASH_GROUP_BY (est=7) Groups: #0; Aggregates: sum(#1)
+        IRESEARCH_SCAN (est=14) Index: agg_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body, sdb_inverted_index_term_count$body
+          Index Filter:
+            Term {Field: body(string); Value: apple}
 
 query
 SELECT list_sort(ts_dict_agg(body)) AS terms, list_sort(ts_dict_count(body)) AS counts FROM agg_idx WHERE body = 'apple'
@@ -279,48 +134,15 @@ terms	counts
 
 # === filter: likepre : body LIKE 'a%'
 query
-EXPLAIN SELECT unnest(ts_dict_agg(body)) AS term, unnest(ts_dict_raw_agg(body))::VARCHAR AS raw, unnest(ts_dict_count(body)) AS docs, unnest(ts_dict_freq(body)) AS freq, unnest(ts_dict_score(body)) AS score FROM agg_idx WHERE body LIKE 'a%' ORDER BY term
+EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(body)) AS term, unnest(ts_dict_raw_agg(body))::VARCHAR AS raw, unnest(ts_dict_count(body)) AS docs, unnest(ts_dict_freq(body)) AS freq, unnest(ts_dict_score(body)) AS score FROM agg_idx WHERE body LIKE 'a%' ORDER BY term
 ----
 QUERY PLAN
-╭─ ORDER_BY ───────────────────────────────────────────╮
-│ Order By: term ASC                                   │
-│ ~7 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ PROJECTION ──────────────┴──────────────────────────╮
-│ Projections: term, raw, docs, freq, score            │
-│ ~7 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ PROJECTION ──────────────┴──────────────────────────╮
-│ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
-│ sdb_inverted_index_term_raw$body,                    │
-│ CAST(sdb_inverted_index_term_count$body AS INTEGER), │
-│ CAST(sdb_inverted_index_term_freq$body AS BIGINT),   │
-│ sdb_inverted_index_term_score$body                   │
-│ ~7 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ HASH_GROUP_BY ───────────┴──────────────────────────╮
-│ Groups: #0, #1                                       │
-│ Aggregates: sum(#2), sum(#3), max(#4)                │
-│ ~7 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ IRESEARCH_SCAN ──────────┴──────────────────────────╮
-│ Index: agg_idx                                       │
-│ Lookup: search                                       │
-│ Index Filter:                                        │
-│ ╭─ Starts With ───────╮                              │
-│ │ Field: body(string) │                              │
-│ │ Prefix: a           │                              │
-│ ╰─────────────────────╯                              │
-│ TsDict: body                                         │
-│ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
-│ sdb_inverted_index_term_raw$body,                    │
-│ sdb_inverted_index_term_count$body,                  │
-│ sdb_inverted_index_term_freq$body,                   │
-│ sdb_inverted_index_term_score$body                   │
-│ ~14 rows                                             │
-╰──────────────────────────────────────────────────────╯
+ORDER_BY (est=7) Order By: term ASC
+  PROJECTION (est=7) Projections: term, raw, CAST(sdb_inverted_index_term_count$body AS INTEGER), CAST(sdb_inverted_index_term_freq$body AS BIGINT), score
+    HASH_GROUP_BY (est=7) Groups: #0, #1; Aggregates: sum(#2), sum(#3), max(#4)
+      IRESEARCH_SCAN (est=14) Index: agg_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body, sdb_inverted_index_term_raw$body, sdb_inverted_index_term_count$body, sdb_inverted_index_term_freq$body, sdb_inverted_index_term_score$body
+        Index Filter:
+          Starts With {Field: body(string); Prefix: a}
 
 query
 SELECT unnest(ts_dict_agg(body)) AS term, unnest(ts_dict_raw_agg(body))::VARCHAR AS raw, unnest(ts_dict_count(body)) AS docs, unnest(ts_dict_freq(body)) AS freq, unnest(ts_dict_score(body)) AS score FROM agg_idx WHERE body LIKE 'a%' ORDER BY term
@@ -333,26 +155,13 @@ apricot	\\x61707269636f74	3333	3333	1
 avocado	\\x61766f6361646f	1667	3334	1
 
 query
-EXPLAIN SELECT ts_dict_min(body) AS lo, ts_dict_max(body) AS hi FROM agg_idx WHERE body LIKE 'a%'
+EXPLAIN (FORMAT compact) SELECT ts_dict_min(body) AS lo, ts_dict_max(body) AS hi FROM agg_idx WHERE body LIKE 'a%'
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ──────────╮
-│ Aggregates: min(#0), max(#0)   │
-│ ~1 row                         │
-╰────────────────┬───────────────╯
-╭─ IRESEARCH_SCAN ───────────────╮
-│ Index: agg_idx                 │
-│ Lookup: search                 │
-│ Index Filter:                  │
-│ ╭─ Starts With ───────╮        │
-│ │ Field: body(string) │        │
-│ │ Prefix: a           │        │
-│ ╰─────────────────────╯        │
-│ TsDict: body                   │
-│ Projections:                   │
-│ sdb_inverted_index_term$body   │
-│ ~1 row                         │
-╰────────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: min(#0), max(#0)
+  IRESEARCH_SCAN (est=1) Index: agg_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body
+    Index Filter:
+      Starts With {Field: body(string); Prefix: a}
 
 query
 SELECT ts_dict_min(body) AS lo, ts_dict_max(body) AS hi FROM agg_idx WHERE body LIKE 'a%'
@@ -361,47 +170,16 @@ lo	hi
 aple	avocado
 
 query
-EXPLAIN SELECT ts_dict_agg(body) AS terms, ts_dict_count(body) AS counts FROM agg_idx WHERE body LIKE 'a%'
+EXPLAIN (FORMAT compact) SELECT ts_dict_agg(body) AS terms, ts_dict_count(body) AS counts FROM agg_idx WHERE body LIKE 'a%'
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ────────────────────────────────╮
-│ Aggregates:                                          │
-│ list(#0) FILTER (WHERE #1) Filter: #1,               │
-│ list(#2) FILTER (WHERE #3) Filter: #3                │
-│ ~1 row                                               │
-╰───────────────────────────┬──────────────────────────╯
-╭─ PROJECTION ──────────────┴──────────────────────────╮
-│ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
-│ sdb_inverted_index_term$body IS NOT NULL, #1,        │
-│ #1 IS NOT NULL                                       │
-│ ~7 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ PROJECTION ──────────────┴──────────────────────────╮
-│ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
-│ CAST(sdb_inverted_index_term_count$body AS INTEGER)  │
-│ ~7 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ HASH_GROUP_BY ───────────┴──────────────────────────╮
-│ Groups: #0                                           │
-│ Aggregates: sum(#1)                                  │
-│ ~7 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ IRESEARCH_SCAN ──────────┴──────────────────────────╮
-│ Index: agg_idx                                       │
-│ Lookup: search                                       │
-│ Index Filter:                                        │
-│ ╭─ Starts With ───────╮                              │
-│ │ Field: body(string) │                              │
-│ │ Prefix: a           │                              │
-│ ╰─────────────────────╯                              │
-│ TsDict: body                                         │
-│ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
-│ sdb_inverted_index_term_count$body                   │
-│ ~14 rows                                             │
-╰──────────────────────────────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0) FILTER (WHERE #1) Filter: #1, list(#2) FILTER (WHERE #3) Filter: #3
+  PROJECTION (est=7) Projections: sdb_inverted_index_term$body, (sdb_inverted_index_term$body IS NOT NULL), #1, (#1 IS NOT NULL)
+    PROJECTION (est=7) Projections: sdb_inverted_index_term$body, CAST(sdb_inverted_index_term_count$body AS INTEGER)
+      HASH_GROUP_BY (est=7) Groups: #0; Aggregates: sum(#1)
+        IRESEARCH_SCAN (est=14) Index: agg_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body, sdb_inverted_index_term_count$body
+          Index Filter:
+            Starts With {Field: body(string); Prefix: a}
 
 query
 SELECT list_sort(ts_dict_agg(body)) AS terms, list_sort(ts_dict_count(body)) AS counts FROM agg_idx WHERE body LIKE 'a%'
@@ -412,48 +190,15 @@ terms	counts
 
 # === filter: between : body BETWEEN 'c' AND 'g'
 query
-EXPLAIN SELECT unnest(ts_dict_agg(body)) AS term, unnest(ts_dict_raw_agg(body))::VARCHAR AS raw, unnest(ts_dict_count(body)) AS docs, unnest(ts_dict_freq(body)) AS freq, unnest(ts_dict_score(body)) AS score FROM agg_idx WHERE body BETWEEN 'c' AND 'g' ORDER BY term
+EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(body)) AS term, unnest(ts_dict_raw_agg(body))::VARCHAR AS raw, unnest(ts_dict_count(body)) AS docs, unnest(ts_dict_freq(body)) AS freq, unnest(ts_dict_score(body)) AS score FROM agg_idx WHERE body BETWEEN 'c' AND 'g' ORDER BY term
 ----
 QUERY PLAN
-╭─ ORDER_BY ───────────────────────────────────────────╮
-│ Order By: term ASC                                   │
-│ ~7 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ PROJECTION ──────────────┴──────────────────────────╮
-│ Projections: term, raw, docs, freq, score            │
-│ ~7 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ PROJECTION ──────────────┴──────────────────────────╮
-│ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
-│ sdb_inverted_index_term_raw$body,                    │
-│ CAST(sdb_inverted_index_term_count$body AS INTEGER), │
-│ CAST(sdb_inverted_index_term_freq$body AS BIGINT),   │
-│ sdb_inverted_index_term_score$body                   │
-│ ~7 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ HASH_GROUP_BY ───────────┴──────────────────────────╮
-│ Groups: #0, #1                                       │
-│ Aggregates: sum(#2), sum(#3), max(#4)                │
-│ ~7 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ IRESEARCH_SCAN ──────────┴──────────────────────────╮
-│ Index: agg_idx                                       │
-│ Lookup: search                                       │
-│ Index Filter:                                        │
-│ ╭─ Automaton ──────────╮                             │
-│ │ Field: body(string)  │                             │
-│ │ Pattern: [c..]&[..g] │                             │
-│ ╰──────────────────────╯                             │
-│ TsDict: body                                         │
-│ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
-│ sdb_inverted_index_term_raw$body,                    │
-│ sdb_inverted_index_term_count$body,                  │
-│ sdb_inverted_index_term_freq$body,                   │
-│ sdb_inverted_index_term_score$body                   │
-│ ~14 rows                                             │
-╰──────────────────────────────────────────────────────╯
+ORDER_BY (est=7) Order By: term ASC
+  PROJECTION (est=7) Projections: term, raw, CAST(sdb_inverted_index_term_count$body AS INTEGER), CAST(sdb_inverted_index_term_freq$body AS BIGINT), score
+    HASH_GROUP_BY (est=7) Groups: #0, #1; Aggregates: sum(#2), sum(#3), max(#4)
+      IRESEARCH_SCAN (est=14) Index: agg_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body, sdb_inverted_index_term_raw$body, sdb_inverted_index_term_count$body, sdb_inverted_index_term_freq$body, sdb_inverted_index_term_score$body
+        Index Filter:
+          Automaton {Field: body(string); Pattern: [c..]&[..g]}
 
 query
 SELECT unnest(ts_dict_agg(body)) AS term, unnest(ts_dict_raw_agg(body))::VARCHAR AS raw, unnest(ts_dict_count(body)) AS docs, unnest(ts_dict_freq(body)) AS freq, unnest(ts_dict_score(body)) AS score FROM agg_idx WHERE body BETWEEN 'c' AND 'g' ORDER BY term
@@ -468,26 +213,13 @@ elderberry	\\x656c6465726265727279	3333	3333	1
 fig	\\x666967	3334	3334	1
 
 query
-EXPLAIN SELECT ts_dict_min(body) AS lo, ts_dict_max(body) AS hi FROM agg_idx WHERE body BETWEEN 'c' AND 'g'
+EXPLAIN (FORMAT compact) SELECT ts_dict_min(body) AS lo, ts_dict_max(body) AS hi FROM agg_idx WHERE body BETWEEN 'c' AND 'g'
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ──────────╮
-│ Aggregates: min(#0), max(#0)   │
-│ ~1 row                         │
-╰────────────────┬───────────────╯
-╭─ IRESEARCH_SCAN ───────────────╮
-│ Index: agg_idx                 │
-│ Lookup: search                 │
-│ Index Filter:                  │
-│ ╭─ Automaton ──────────╮       │
-│ │ Field: body(string)  │       │
-│ │ Pattern: [c..]&[..g] │       │
-│ ╰──────────────────────╯       │
-│ TsDict: body                   │
-│ Projections:                   │
-│ sdb_inverted_index_term$body   │
-│ ~1 row                         │
-╰────────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: min(#0), max(#0)
+  IRESEARCH_SCAN (est=1) Index: agg_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body
+    Index Filter:
+      Automaton {Field: body(string); Pattern: [c..]&[..g]}
 
 query
 SELECT ts_dict_min(body) AS lo, ts_dict_max(body) AS hi FROM agg_idx WHERE body BETWEEN 'c' AND 'g'
@@ -496,47 +228,16 @@ lo	hi
 cherry	fig
 
 query
-EXPLAIN SELECT ts_dict_agg(body) AS terms, ts_dict_count(body) AS counts FROM agg_idx WHERE body BETWEEN 'c' AND 'g'
+EXPLAIN (FORMAT compact) SELECT ts_dict_agg(body) AS terms, ts_dict_count(body) AS counts FROM agg_idx WHERE body BETWEEN 'c' AND 'g'
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ────────────────────────────────╮
-│ Aggregates:                                          │
-│ list(#0) FILTER (WHERE #1) Filter: #1,               │
-│ list(#2) FILTER (WHERE #3) Filter: #3                │
-│ ~1 row                                               │
-╰───────────────────────────┬──────────────────────────╯
-╭─ PROJECTION ──────────────┴──────────────────────────╮
-│ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
-│ sdb_inverted_index_term$body IS NOT NULL, #1,        │
-│ #1 IS NOT NULL                                       │
-│ ~7 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ PROJECTION ──────────────┴──────────────────────────╮
-│ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
-│ CAST(sdb_inverted_index_term_count$body AS INTEGER)  │
-│ ~7 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ HASH_GROUP_BY ───────────┴──────────────────────────╮
-│ Groups: #0                                           │
-│ Aggregates: sum(#1)                                  │
-│ ~7 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ IRESEARCH_SCAN ──────────┴──────────────────────────╮
-│ Index: agg_idx                                       │
-│ Lookup: search                                       │
-│ Index Filter:                                        │
-│ ╭─ Automaton ──────────╮                             │
-│ │ Field: body(string)  │                             │
-│ │ Pattern: [c..]&[..g] │                             │
-│ ╰──────────────────────╯                             │
-│ TsDict: body                                         │
-│ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
-│ sdb_inverted_index_term_count$body                   │
-│ ~14 rows                                             │
-╰──────────────────────────────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0) FILTER (WHERE #1) Filter: #1, list(#2) FILTER (WHERE #3) Filter: #3
+  PROJECTION (est=7) Projections: sdb_inverted_index_term$body, (sdb_inverted_index_term$body IS NOT NULL), #1, (#1 IS NOT NULL)
+    PROJECTION (est=7) Projections: sdb_inverted_index_term$body, CAST(sdb_inverted_index_term_count$body AS INTEGER)
+      HASH_GROUP_BY (est=7) Groups: #0; Aggregates: sum(#1)
+        IRESEARCH_SCAN (est=14) Index: agg_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body, sdb_inverted_index_term_count$body
+          Index Filter:
+            Automaton {Field: body(string); Pattern: [c..]&[..g]}
 
 query
 SELECT list_sort(ts_dict_agg(body)) AS terms, list_sort(ts_dict_count(body)) AS counts FROM agg_idx WHERE body BETWEEN 'c' AND 'g'
@@ -547,48 +248,15 @@ terms	counts
 
 # === filter: ge : body >= 'mango'
 query
-EXPLAIN SELECT unnest(ts_dict_agg(body)) AS term, unnest(ts_dict_raw_agg(body))::VARCHAR AS raw, unnest(ts_dict_count(body)) AS docs, unnest(ts_dict_freq(body)) AS freq, unnest(ts_dict_score(body)) AS score FROM agg_idx WHERE body >= 'mango' ORDER BY term
+EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(body)) AS term, unnest(ts_dict_raw_agg(body))::VARCHAR AS raw, unnest(ts_dict_count(body)) AS docs, unnest(ts_dict_freq(body)) AS freq, unnest(ts_dict_score(body)) AS score FROM agg_idx WHERE body >= 'mango' ORDER BY term
 ----
 QUERY PLAN
-╭─ ORDER_BY ───────────────────────────────────────────╮
-│ Order By: term ASC                                   │
-│ ~7 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ PROJECTION ──────────────┴──────────────────────────╮
-│ Projections: term, raw, docs, freq, score            │
-│ ~7 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ PROJECTION ──────────────┴──────────────────────────╮
-│ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
-│ sdb_inverted_index_term_raw$body,                    │
-│ CAST(sdb_inverted_index_term_count$body AS INTEGER), │
-│ CAST(sdb_inverted_index_term_freq$body AS BIGINT),   │
-│ sdb_inverted_index_term_score$body                   │
-│ ~7 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ HASH_GROUP_BY ───────────┴──────────────────────────╮
-│ Groups: #0, #1                                       │
-│ Aggregates: sum(#2), sum(#3), max(#4)                │
-│ ~7 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ IRESEARCH_SCAN ──────────┴──────────────────────────╮
-│ Index: agg_idx                                       │
-│ Lookup: search                                       │
-│ Index Filter:                                        │
-│ ╭─ Range ─────────────╮                              │
-│ │ Field: body(string) │                              │
-│ │ Range: >=mango      │                              │
-│ ╰─────────────────────╯                              │
-│ TsDict: body                                         │
-│ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
-│ sdb_inverted_index_term_raw$body,                    │
-│ sdb_inverted_index_term_count$body,                  │
-│ sdb_inverted_index_term_freq$body,                   │
-│ sdb_inverted_index_term_score$body                   │
-│ ~14 rows                                             │
-╰──────────────────────────────────────────────────────╯
+ORDER_BY (est=7) Order By: term ASC
+  PROJECTION (est=7) Projections: term, raw, CAST(sdb_inverted_index_term_count$body AS INTEGER), CAST(sdb_inverted_index_term_freq$body AS BIGINT), score
+    HASH_GROUP_BY (est=7) Groups: #0, #1; Aggregates: sum(#2), sum(#3), max(#4)
+      IRESEARCH_SCAN (est=14) Index: agg_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body, sdb_inverted_index_term_raw$body, sdb_inverted_index_term_count$body, sdb_inverted_index_term_freq$body, sdb_inverted_index_term_score$body
+        Index Filter:
+          Range {Field: body(string); Range: >=mango}
 
 query
 SELECT unnest(ts_dict_agg(body)) AS term, unnest(ts_dict_raw_agg(body))::VARCHAR AS raw, unnest(ts_dict_count(body)) AS docs, unnest(ts_dict_freq(body)) AS freq, unnest(ts_dict_score(body)) AS score FROM agg_idx WHERE body >= 'mango' ORDER BY term
@@ -600,26 +268,13 @@ orange	\\x6f72616e6765	3333	3333	1
 papaya	\\x706170617961	3332	3332	1
 
 query
-EXPLAIN SELECT ts_dict_min(body) AS lo, ts_dict_max(body) AS hi FROM agg_idx WHERE body >= 'mango'
+EXPLAIN (FORMAT compact) SELECT ts_dict_min(body) AS lo, ts_dict_max(body) AS hi FROM agg_idx WHERE body >= 'mango'
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ──────────╮
-│ Aggregates: min(#0), max(#0)   │
-│ ~1 row                         │
-╰────────────────┬───────────────╯
-╭─ IRESEARCH_SCAN ───────────────╮
-│ Index: agg_idx                 │
-│ Lookup: search                 │
-│ Index Filter:                  │
-│ ╭─ Range ─────────────╮        │
-│ │ Field: body(string) │        │
-│ │ Range: >=mango      │        │
-│ ╰─────────────────────╯        │
-│ TsDict: body                   │
-│ Projections:                   │
-│ sdb_inverted_index_term$body   │
-│ ~1 row                         │
-╰────────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: min(#0), max(#0)
+  IRESEARCH_SCAN (est=1) Index: agg_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body
+    Index Filter:
+      Range {Field: body(string); Range: >=mango}
 
 query
 SELECT ts_dict_min(body) AS lo, ts_dict_max(body) AS hi FROM agg_idx WHERE body >= 'mango'
@@ -628,47 +283,16 @@ lo	hi
 mango	papaya
 
 query
-EXPLAIN SELECT ts_dict_agg(body) AS terms, ts_dict_count(body) AS counts FROM agg_idx WHERE body >= 'mango'
+EXPLAIN (FORMAT compact) SELECT ts_dict_agg(body) AS terms, ts_dict_count(body) AS counts FROM agg_idx WHERE body >= 'mango'
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ────────────────────────────────╮
-│ Aggregates:                                          │
-│ list(#0) FILTER (WHERE #1) Filter: #1,               │
-│ list(#2) FILTER (WHERE #3) Filter: #3                │
-│ ~1 row                                               │
-╰───────────────────────────┬──────────────────────────╯
-╭─ PROJECTION ──────────────┴──────────────────────────╮
-│ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
-│ sdb_inverted_index_term$body IS NOT NULL, #1,        │
-│ #1 IS NOT NULL                                       │
-│ ~7 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ PROJECTION ──────────────┴──────────────────────────╮
-│ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
-│ CAST(sdb_inverted_index_term_count$body AS INTEGER)  │
-│ ~7 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ HASH_GROUP_BY ───────────┴──────────────────────────╮
-│ Groups: #0                                           │
-│ Aggregates: sum(#1)                                  │
-│ ~7 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ IRESEARCH_SCAN ──────────┴──────────────────────────╮
-│ Index: agg_idx                                       │
-│ Lookup: search                                       │
-│ Index Filter:                                        │
-│ ╭─ Range ─────────────╮                              │
-│ │ Field: body(string) │                              │
-│ │ Range: >=mango      │                              │
-│ ╰─────────────────────╯                              │
-│ TsDict: body                                         │
-│ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
-│ sdb_inverted_index_term_count$body                   │
-│ ~14 rows                                             │
-╰──────────────────────────────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0) FILTER (WHERE #1) Filter: #1, list(#2) FILTER (WHERE #3) Filter: #3
+  PROJECTION (est=7) Projections: sdb_inverted_index_term$body, (sdb_inverted_index_term$body IS NOT NULL), #1, (#1 IS NOT NULL)
+    PROJECTION (est=7) Projections: sdb_inverted_index_term$body, CAST(sdb_inverted_index_term_count$body AS INTEGER)
+      HASH_GROUP_BY (est=7) Groups: #0; Aggregates: sum(#1)
+        IRESEARCH_SCAN (est=14) Index: agg_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body, sdb_inverted_index_term_count$body
+          Index Filter:
+            Range {Field: body(string); Range: >=mango}
 
 query
 SELECT list_sort(ts_dict_agg(body)) AS terms, list_sort(ts_dict_count(body)) AS counts FROM agg_idx WHERE body >= 'mango'
@@ -679,48 +303,15 @@ terms	counts
 
 # === filter: wild : body LIKE 'a%e'
 query
-EXPLAIN SELECT unnest(ts_dict_agg(body)) AS term, unnest(ts_dict_raw_agg(body))::VARCHAR AS raw, unnest(ts_dict_count(body)) AS docs, unnest(ts_dict_freq(body)) AS freq, unnest(ts_dict_score(body)) AS score FROM agg_idx WHERE body LIKE 'a%e' ORDER BY term
+EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(body)) AS term, unnest(ts_dict_raw_agg(body))::VARCHAR AS raw, unnest(ts_dict_count(body)) AS docs, unnest(ts_dict_freq(body)) AS freq, unnest(ts_dict_score(body)) AS score FROM agg_idx WHERE body LIKE 'a%e' ORDER BY term
 ----
 QUERY PLAN
-╭─ ORDER_BY ───────────────────────────────────────────╮
-│ Order By: term ASC                                   │
-│ ~7 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ PROJECTION ──────────────┴──────────────────────────╮
-│ Projections: term, raw, docs, freq, score            │
-│ ~7 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ PROJECTION ──────────────┴──────────────────────────╮
-│ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
-│ sdb_inverted_index_term_raw$body,                    │
-│ CAST(sdb_inverted_index_term_count$body AS INTEGER), │
-│ CAST(sdb_inverted_index_term_freq$body AS BIGINT),   │
-│ sdb_inverted_index_term_score$body                   │
-│ ~7 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ HASH_GROUP_BY ───────────┴──────────────────────────╮
-│ Groups: #0, #1                                       │
-│ Aggregates: sum(#2), sum(#3), max(#4)                │
-│ ~7 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ IRESEARCH_SCAN ──────────┴──────────────────────────╮
-│ Index: agg_idx                                       │
-│ Lookup: search                                       │
-│ Index Filter:                                        │
-│ ╭─ Automaton ─────────╮                              │
-│ │ Field: body(string) │                              │
-│ │ Pattern: a%e        │                              │
-│ ╰─────────────────────╯                              │
-│ TsDict: body                                         │
-│ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
-│ sdb_inverted_index_term_raw$body,                    │
-│ sdb_inverted_index_term_count$body,                  │
-│ sdb_inverted_index_term_freq$body,                   │
-│ sdb_inverted_index_term_score$body                   │
-│ ~14 rows                                             │
-╰──────────────────────────────────────────────────────╯
+ORDER_BY (est=7) Order By: term ASC
+  PROJECTION (est=7) Projections: term, raw, CAST(sdb_inverted_index_term_count$body AS INTEGER), CAST(sdb_inverted_index_term_freq$body AS BIGINT), score
+    HASH_GROUP_BY (est=7) Groups: #0, #1; Aggregates: sum(#2), sum(#3), max(#4)
+      IRESEARCH_SCAN (est=14) Index: agg_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body, sdb_inverted_index_term_raw$body, sdb_inverted_index_term_count$body, sdb_inverted_index_term_freq$body, sdb_inverted_index_term_score$body
+        Index Filter:
+          Automaton {Field: body(string); Pattern: a%e}
 
 query
 SELECT unnest(ts_dict_agg(body)) AS term, unnest(ts_dict_raw_agg(body))::VARCHAR AS raw, unnest(ts_dict_count(body)) AS docs, unnest(ts_dict_freq(body)) AS freq, unnest(ts_dict_score(body)) AS score FROM agg_idx WHERE body LIKE 'a%e' ORDER BY term
@@ -730,26 +321,13 @@ aple	\\x61706c65	3334	3334	1
 apple	\\x6170706c65	1666	3332	1
 
 query
-EXPLAIN SELECT ts_dict_min(body) AS lo, ts_dict_max(body) AS hi FROM agg_idx WHERE body LIKE 'a%e'
+EXPLAIN (FORMAT compact) SELECT ts_dict_min(body) AS lo, ts_dict_max(body) AS hi FROM agg_idx WHERE body LIKE 'a%e'
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ──────────╮
-│ Aggregates: min(#0), max(#0)   │
-│ ~1 row                         │
-╰────────────────┬───────────────╯
-╭─ IRESEARCH_SCAN ───────────────╮
-│ Index: agg_idx                 │
-│ Lookup: search                 │
-│ Index Filter:                  │
-│ ╭─ Automaton ─────────╮        │
-│ │ Field: body(string) │        │
-│ │ Pattern: a%e        │        │
-│ ╰─────────────────────╯        │
-│ TsDict: body                   │
-│ Projections:                   │
-│ sdb_inverted_index_term$body   │
-│ ~1 row                         │
-╰────────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: min(#0), max(#0)
+  IRESEARCH_SCAN (est=1) Index: agg_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body
+    Index Filter:
+      Automaton {Field: body(string); Pattern: a%e}
 
 query
 SELECT ts_dict_min(body) AS lo, ts_dict_max(body) AS hi FROM agg_idx WHERE body LIKE 'a%e'
@@ -758,47 +336,16 @@ lo	hi
 aple	apple
 
 query
-EXPLAIN SELECT ts_dict_agg(body) AS terms, ts_dict_count(body) AS counts FROM agg_idx WHERE body LIKE 'a%e'
+EXPLAIN (FORMAT compact) SELECT ts_dict_agg(body) AS terms, ts_dict_count(body) AS counts FROM agg_idx WHERE body LIKE 'a%e'
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ────────────────────────────────╮
-│ Aggregates:                                          │
-│ list(#0) FILTER (WHERE #1) Filter: #1,               │
-│ list(#2) FILTER (WHERE #3) Filter: #3                │
-│ ~1 row                                               │
-╰───────────────────────────┬──────────────────────────╯
-╭─ PROJECTION ──────────────┴──────────────────────────╮
-│ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
-│ sdb_inverted_index_term$body IS NOT NULL, #1,        │
-│ #1 IS NOT NULL                                       │
-│ ~7 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ PROJECTION ──────────────┴──────────────────────────╮
-│ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
-│ CAST(sdb_inverted_index_term_count$body AS INTEGER)  │
-│ ~7 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ HASH_GROUP_BY ───────────┴──────────────────────────╮
-│ Groups: #0                                           │
-│ Aggregates: sum(#1)                                  │
-│ ~7 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ IRESEARCH_SCAN ──────────┴──────────────────────────╮
-│ Index: agg_idx                                       │
-│ Lookup: search                                       │
-│ Index Filter:                                        │
-│ ╭─ Automaton ─────────╮                              │
-│ │ Field: body(string) │                              │
-│ │ Pattern: a%e        │                              │
-│ ╰─────────────────────╯                              │
-│ TsDict: body                                         │
-│ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
-│ sdb_inverted_index_term_count$body                   │
-│ ~14 rows                                             │
-╰──────────────────────────────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0) FILTER (WHERE #1) Filter: #1, list(#2) FILTER (WHERE #3) Filter: #3
+  PROJECTION (est=7) Projections: sdb_inverted_index_term$body, (sdb_inverted_index_term$body IS NOT NULL), #1, (#1 IS NOT NULL)
+    PROJECTION (est=7) Projections: sdb_inverted_index_term$body, CAST(sdb_inverted_index_term_count$body AS INTEGER)
+      HASH_GROUP_BY (est=7) Groups: #0; Aggregates: sum(#1)
+        IRESEARCH_SCAN (est=14) Index: agg_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body, sdb_inverted_index_term_count$body
+          Index Filter:
+            Automaton {Field: body(string); Pattern: a%e}
 
 query
 SELECT list_sort(ts_dict_agg(body)) AS terms, list_sort(ts_dict_count(body)) AS counts FROM agg_idx WHERE body LIKE 'a%e'
@@ -809,48 +356,15 @@ terms	counts
 
 # === filter: regex : body @@ ts_regexp('a.+o')
 query
-EXPLAIN SELECT unnest(ts_dict_agg(body)) AS term, unnest(ts_dict_raw_agg(body))::VARCHAR AS raw, unnest(ts_dict_count(body)) AS docs, unnest(ts_dict_freq(body)) AS freq, unnest(ts_dict_score(body)) AS score FROM agg_idx WHERE body @@ ts_regexp('a.+o') ORDER BY term
+EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(body)) AS term, unnest(ts_dict_raw_agg(body))::VARCHAR AS raw, unnest(ts_dict_count(body)) AS docs, unnest(ts_dict_freq(body)) AS freq, unnest(ts_dict_score(body)) AS score FROM agg_idx WHERE body @@ ts_regexp('a.+o') ORDER BY term
 ----
 QUERY PLAN
-╭─ ORDER_BY ───────────────────────────────────────────╮
-│ Order By: term ASC                                   │
-│ ~36 rows                                             │
-╰───────────────────────────┬──────────────────────────╯
-╭─ PROJECTION ──────────────┴──────────────────────────╮
-│ Projections: term, raw, docs, freq, score            │
-│ ~36 rows                                             │
-╰───────────────────────────┬──────────────────────────╯
-╭─ PROJECTION ──────────────┴──────────────────────────╮
-│ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
-│ sdb_inverted_index_term_raw$body,                    │
-│ CAST(sdb_inverted_index_term_count$body AS INTEGER), │
-│ CAST(sdb_inverted_index_term_freq$body AS BIGINT),   │
-│ sdb_inverted_index_term_score$body                   │
-│ ~36 rows                                             │
-╰───────────────────────────┬──────────────────────────╯
-╭─ HASH_GROUP_BY ───────────┴──────────────────────────╮
-│ Groups: #0, #1                                       │
-│ Aggregates: sum(#2), sum(#3), max(#4)                │
-│ ~36 rows                                             │
-╰───────────────────────────┬──────────────────────────╯
-╭─ IRESEARCH_SCAN ──────────┴──────────────────────────╮
-│ Index: agg_idx                                       │
-│ Lookup: search                                       │
-│ Index Filter:                                        │
-│ ╭─ Automaton ─────────╮                              │
-│ │ Field: body(string) │                              │
-│ │ Pattern: a.+o       │                              │
-│ ╰─────────────────────╯                              │
-│ TsDict: body                                         │
-│ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
-│ sdb_inverted_index_term_raw$body,                    │
-│ sdb_inverted_index_term_count$body,                  │
-│ sdb_inverted_index_term_freq$body,                   │
-│ sdb_inverted_index_term_score$body                   │
-│ ~72 rows                                             │
-╰──────────────────────────────────────────────────────╯
+ORDER_BY (est=36) Order By: term ASC
+  PROJECTION (est=36) Projections: term, raw, CAST(sdb_inverted_index_term_count$body AS INTEGER), CAST(sdb_inverted_index_term_freq$body AS BIGINT), score
+    HASH_GROUP_BY (est=36) Groups: #0, #1; Aggregates: sum(#2), sum(#3), max(#4)
+      IRESEARCH_SCAN (est=72) Index: agg_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body, sdb_inverted_index_term_raw$body, sdb_inverted_index_term_count$body, sdb_inverted_index_term_freq$body, sdb_inverted_index_term_score$body
+        Index Filter:
+          Automaton {Field: body(string); Pattern: a.+o}
 
 query
 SELECT unnest(ts_dict_agg(body)) AS term, unnest(ts_dict_raw_agg(body))::VARCHAR AS raw, unnest(ts_dict_count(body)) AS docs, unnest(ts_dict_freq(body)) AS freq, unnest(ts_dict_score(body)) AS score FROM agg_idx WHERE body @@ ts_regexp('a.+o') ORDER BY term
@@ -859,26 +373,13 @@ term	raw	docs	freq	score
 avocado	\\x61766f6361646f	1667	3334	1
 
 query
-EXPLAIN SELECT ts_dict_min(body) AS lo, ts_dict_max(body) AS hi FROM agg_idx WHERE body @@ ts_regexp('a.+o')
+EXPLAIN (FORMAT compact) SELECT ts_dict_min(body) AS lo, ts_dict_max(body) AS hi FROM agg_idx WHERE body @@ ts_regexp('a.+o')
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ──────────╮
-│ Aggregates: min(#0), max(#0)   │
-│ ~1 row                         │
-╰────────────────┬───────────────╯
-╭─ IRESEARCH_SCAN ───────────────╮
-│ Index: agg_idx                 │
-│ Lookup: search                 │
-│ Index Filter:                  │
-│ ╭─ Automaton ─────────╮        │
-│ │ Field: body(string) │        │
-│ │ Pattern: a.+o       │        │
-│ ╰─────────────────────╯        │
-│ TsDict: body                   │
-│ Projections:                   │
-│ sdb_inverted_index_term$body   │
-│ ~2 rows                        │
-╰────────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: min(#0), max(#0)
+  IRESEARCH_SCAN (est=2) Index: agg_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body
+    Index Filter:
+      Automaton {Field: body(string); Pattern: a.+o}
 
 query
 SELECT ts_dict_min(body) AS lo, ts_dict_max(body) AS hi FROM agg_idx WHERE body @@ ts_regexp('a.+o')
@@ -887,47 +388,16 @@ lo	hi
 avocado	avocado
 
 query
-EXPLAIN SELECT ts_dict_agg(body) AS terms, ts_dict_count(body) AS counts FROM agg_idx WHERE body @@ ts_regexp('a.+o')
+EXPLAIN (FORMAT compact) SELECT ts_dict_agg(body) AS terms, ts_dict_count(body) AS counts FROM agg_idx WHERE body @@ ts_regexp('a.+o')
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ────────────────────────────────╮
-│ Aggregates:                                          │
-│ list(#0) FILTER (WHERE #1) Filter: #1,               │
-│ list(#2) FILTER (WHERE #3) Filter: #3                │
-│ ~1 row                                               │
-╰───────────────────────────┬──────────────────────────╯
-╭─ PROJECTION ──────────────┴──────────────────────────╮
-│ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
-│ sdb_inverted_index_term$body IS NOT NULL, #1,        │
-│ #1 IS NOT NULL                                       │
-│ ~36 rows                                             │
-╰───────────────────────────┬──────────────────────────╯
-╭─ PROJECTION ──────────────┴──────────────────────────╮
-│ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
-│ CAST(sdb_inverted_index_term_count$body AS INTEGER)  │
-│ ~36 rows                                             │
-╰───────────────────────────┬──────────────────────────╯
-╭─ HASH_GROUP_BY ───────────┴──────────────────────────╮
-│ Groups: #0                                           │
-│ Aggregates: sum(#1)                                  │
-│ ~36 rows                                             │
-╰───────────────────────────┬──────────────────────────╯
-╭─ IRESEARCH_SCAN ──────────┴──────────────────────────╮
-│ Index: agg_idx                                       │
-│ Lookup: search                                       │
-│ Index Filter:                                        │
-│ ╭─ Automaton ─────────╮                              │
-│ │ Field: body(string) │                              │
-│ │ Pattern: a.+o       │                              │
-│ ╰─────────────────────╯                              │
-│ TsDict: body                                         │
-│ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
-│ sdb_inverted_index_term_count$body                   │
-│ ~72 rows                                             │
-╰──────────────────────────────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0) FILTER (WHERE #1) Filter: #1, list(#2) FILTER (WHERE #3) Filter: #3
+  PROJECTION (est=36) Projections: sdb_inverted_index_term$body, (sdb_inverted_index_term$body IS NOT NULL), #1, (#1 IS NOT NULL)
+    PROJECTION (est=36) Projections: sdb_inverted_index_term$body, CAST(sdb_inverted_index_term_count$body AS INTEGER)
+      HASH_GROUP_BY (est=36) Groups: #0; Aggregates: sum(#1)
+        IRESEARCH_SCAN (est=72) Index: agg_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body, sdb_inverted_index_term_count$body
+          Index Filter:
+            Automaton {Field: body(string); Pattern: a.+o}
 
 query
 SELECT list_sort(ts_dict_agg(body)) AS terms, list_sort(ts_dict_count(body)) AS counts FROM agg_idx WHERE body @@ ts_regexp('a.+o')
@@ -938,49 +408,15 @@ terms	counts
 
 # === filter: fuzzy : body @@ ts_levenshtein('apple', 1)
 query
-EXPLAIN SELECT unnest(ts_dict_agg(body)) AS term, unnest(ts_dict_raw_agg(body))::VARCHAR AS raw, unnest(ts_dict_count(body)) AS docs, unnest(ts_dict_freq(body)) AS freq, unnest(ts_dict_score(body)) AS score FROM agg_idx WHERE body @@ ts_levenshtein('apple', 1) ORDER BY term
+EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(body)) AS term, unnest(ts_dict_raw_agg(body))::VARCHAR AS raw, unnest(ts_dict_count(body)) AS docs, unnest(ts_dict_freq(body)) AS freq, unnest(ts_dict_score(body)) AS score FROM agg_idx WHERE body @@ ts_levenshtein('apple', 1) ORDER BY term
 ----
 QUERY PLAN
-╭─ ORDER_BY ───────────────────────────────────────────╮
-│ Order By: term ASC                                   │
-│ ~36 rows                                             │
-╰───────────────────────────┬──────────────────────────╯
-╭─ PROJECTION ──────────────┴──────────────────────────╮
-│ Projections: term, raw, docs, freq, score            │
-│ ~36 rows                                             │
-╰───────────────────────────┬──────────────────────────╯
-╭─ PROJECTION ──────────────┴──────────────────────────╮
-│ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
-│ sdb_inverted_index_term_raw$body,                    │
-│ CAST(sdb_inverted_index_term_count$body AS INTEGER), │
-│ CAST(sdb_inverted_index_term_freq$body AS BIGINT),   │
-│ sdb_inverted_index_term_score$body                   │
-│ ~36 rows                                             │
-╰───────────────────────────┬──────────────────────────╯
-╭─ HASH_GROUP_BY ───────────┴──────────────────────────╮
-│ Groups: #0, #1                                       │
-│ Aggregates: sum(#2), sum(#3), max(#4)                │
-│ ~36 rows                                             │
-╰───────────────────────────┬──────────────────────────╯
-╭─ IRESEARCH_SCAN ──────────┴──────────────────────────╮
-│ Index: agg_idx                                       │
-│ Lookup: search                                       │
-│ Index Filter:                                        │
-│ ╭─ Levenshtein ───────╮                              │
-│ │ Field: body(string) │                              │
-│ │ Target: apple       │                              │
-│ │ Max Terms: 0        │                              │
-│ ╰─────────────────────╯                              │
-│ TsDict: body                                         │
-│ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
-│ sdb_inverted_index_term_raw$body,                    │
-│ sdb_inverted_index_term_count$body,                  │
-│ sdb_inverted_index_term_freq$body,                   │
-│ sdb_inverted_index_term_score$body                   │
-│ ~72 rows                                             │
-╰──────────────────────────────────────────────────────╯
+ORDER_BY (est=36) Order By: term ASC
+  PROJECTION (est=36) Projections: term, raw, CAST(sdb_inverted_index_term_count$body AS INTEGER), CAST(sdb_inverted_index_term_freq$body AS BIGINT), score
+    HASH_GROUP_BY (est=36) Groups: #0, #1; Aggregates: sum(#2), sum(#3), max(#4)
+      IRESEARCH_SCAN (est=72) Index: agg_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body, sdb_inverted_index_term_raw$body, sdb_inverted_index_term_count$body, sdb_inverted_index_term_freq$body, sdb_inverted_index_term_score$body
+        Index Filter:
+          Levenshtein {Field: body(string); Target: apple; Max Terms: 0}
 
 query
 SELECT unnest(ts_dict_agg(body)) AS term, unnest(ts_dict_raw_agg(body))::VARCHAR AS raw, unnest(ts_dict_count(body)) AS docs, unnest(ts_dict_freq(body)) AS freq, unnest(ts_dict_score(body)) AS score FROM agg_idx WHERE body @@ ts_levenshtein('apple', 1) ORDER BY term
@@ -993,27 +429,13 @@ blueberry	\\x626c75656265727279	3334	3334	1
 fig	\\x666967	3334	3334	1
 
 query
-EXPLAIN SELECT ts_dict_min(body) AS lo, ts_dict_max(body) AS hi FROM agg_idx WHERE body @@ ts_levenshtein('apple', 1)
+EXPLAIN (FORMAT compact) SELECT ts_dict_min(body) AS lo, ts_dict_max(body) AS hi FROM agg_idx WHERE body @@ ts_levenshtein('apple', 1)
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ──────────╮
-│ Aggregates: min(#0), max(#0)   │
-│ ~1 row                         │
-╰────────────────┬───────────────╯
-╭─ IRESEARCH_SCAN ───────────────╮
-│ Index: agg_idx                 │
-│ Lookup: search                 │
-│ Index Filter:                  │
-│ ╭─ Levenshtein ───────╮        │
-│ │ Field: body(string) │        │
-│ │ Target: apple       │        │
-│ │ Max Terms: 0        │        │
-│ ╰─────────────────────╯        │
-│ TsDict: body                   │
-│ Projections:                   │
-│ sdb_inverted_index_term$body   │
-│ ~2 rows                        │
-╰────────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: min(#0), max(#0)
+  IRESEARCH_SCAN (est=2) Index: agg_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body
+    Index Filter:
+      Levenshtein {Field: body(string); Target: apple; Max Terms: 0}
 
 query
 SELECT ts_dict_min(body) AS lo, ts_dict_max(body) AS hi FROM agg_idx WHERE body @@ ts_levenshtein('apple', 1)
@@ -1022,48 +444,16 @@ lo	hi
 aple	fig
 
 query
-EXPLAIN SELECT ts_dict_agg(body) AS terms, ts_dict_count(body) AS counts FROM agg_idx WHERE body @@ ts_levenshtein('apple', 1)
+EXPLAIN (FORMAT compact) SELECT ts_dict_agg(body) AS terms, ts_dict_count(body) AS counts FROM agg_idx WHERE body @@ ts_levenshtein('apple', 1)
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ────────────────────────────────╮
-│ Aggregates:                                          │
-│ list(#0) FILTER (WHERE #1) Filter: #1,               │
-│ list(#2) FILTER (WHERE #3) Filter: #3                │
-│ ~1 row                                               │
-╰───────────────────────────┬──────────────────────────╯
-╭─ PROJECTION ──────────────┴──────────────────────────╮
-│ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
-│ sdb_inverted_index_term$body IS NOT NULL, #1,        │
-│ #1 IS NOT NULL                                       │
-│ ~36 rows                                             │
-╰───────────────────────────┬──────────────────────────╯
-╭─ PROJECTION ──────────────┴──────────────────────────╮
-│ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
-│ CAST(sdb_inverted_index_term_count$body AS INTEGER)  │
-│ ~36 rows                                             │
-╰───────────────────────────┬──────────────────────────╯
-╭─ HASH_GROUP_BY ───────────┴──────────────────────────╮
-│ Groups: #0                                           │
-│ Aggregates: sum(#1)                                  │
-│ ~36 rows                                             │
-╰───────────────────────────┬──────────────────────────╯
-╭─ IRESEARCH_SCAN ──────────┴──────────────────────────╮
-│ Index: agg_idx                                       │
-│ Lookup: search                                       │
-│ Index Filter:                                        │
-│ ╭─ Levenshtein ───────╮                              │
-│ │ Field: body(string) │                              │
-│ │ Target: apple       │                              │
-│ │ Max Terms: 0        │                              │
-│ ╰─────────────────────╯                              │
-│ TsDict: body                                         │
-│ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
-│ sdb_inverted_index_term_count$body                   │
-│ ~72 rows                                             │
-╰──────────────────────────────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0) FILTER (WHERE #1) Filter: #1, list(#2) FILTER (WHERE #3) Filter: #3
+  PROJECTION (est=36) Projections: sdb_inverted_index_term$body, (sdb_inverted_index_term$body IS NOT NULL), #1, (#1 IS NOT NULL)
+    PROJECTION (est=36) Projections: sdb_inverted_index_term$body, CAST(sdb_inverted_index_term_count$body AS INTEGER)
+      HASH_GROUP_BY (est=36) Groups: #0; Aggregates: sum(#1)
+        IRESEARCH_SCAN (est=72) Index: agg_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body, sdb_inverted_index_term_count$body
+          Index Filter:
+            Levenshtein {Field: body(string); Target: apple; Max Terms: 0}
 
 query
 SELECT list_sort(ts_dict_agg(body)) AS terms, list_sort(ts_dict_count(body)) AS counts FROM agg_idx WHERE body @@ ts_levenshtein('apple', 1)
@@ -1074,51 +464,16 @@ terms	counts
 
 # === filter: inlist : body IN ('apple','banana','kiwi','date')
 query
-EXPLAIN SELECT unnest(ts_dict_agg(body)) AS term, unnest(ts_dict_raw_agg(body))::VARCHAR AS raw, unnest(ts_dict_count(body)) AS docs, unnest(ts_dict_freq(body)) AS freq, unnest(ts_dict_score(body)) AS score FROM agg_idx WHERE body IN ('apple','banana','kiwi','date') ORDER BY term
+EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(body)) AS term, unnest(ts_dict_raw_agg(body))::VARCHAR AS raw, unnest(ts_dict_count(body)) AS docs, unnest(ts_dict_freq(body)) AS freq, unnest(ts_dict_score(body)) AS score FROM agg_idx WHERE body IN ('apple','banana','kiwi','date') ORDER BY term
 ----
 QUERY PLAN
-╭─ ORDER_BY ───────────────────────────────────────────╮
-│ Order By: term ASC                                   │
-│ ~7 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ PROJECTION ──────────────┴──────────────────────────╮
-│ Projections: term, raw, docs, freq, score            │
-│ ~7 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ PROJECTION ──────────────┴──────────────────────────╮
-│ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
-│ sdb_inverted_index_term_raw$body,                    │
-│ CAST(sdb_inverted_index_term_count$body AS INTEGER), │
-│ CAST(sdb_inverted_index_term_freq$body AS BIGINT),   │
-│ sdb_inverted_index_term_score$body                   │
-│ ~7 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ HASH_GROUP_BY ───────────┴──────────────────────────╮
-│ Groups: #0, #1                                       │
-│ Aggregates: sum(#2), sum(#3), max(#4)                │
-│ ~7 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ IRESEARCH_SCAN ──────────┴──────────────────────────╮
-│ Index: agg_idx                                       │
-│ Lookup: search                                       │
-│ Index Filter:                                        │
-│ ╭─ Or ──────────────────────────────╮                │
-│ ╰─────────────────┬─────────────────╯                │
-│ ╭─ Terms ─────────┴─────────────────╮                │
-│ │ Field: body(string)               │                │
-│ │ Values:                           │                │
-│ │ 'apple', 'banana', 'date', 'kiwi' │                │
-│ ╰───────────────────────────────────╯                │
-│ TsDict: body                                         │
-│ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
-│ sdb_inverted_index_term_raw$body,                    │
-│ sdb_inverted_index_term_count$body,                  │
-│ sdb_inverted_index_term_freq$body,                   │
-│ sdb_inverted_index_term_score$body                   │
-│ ~14 rows                                             │
-╰──────────────────────────────────────────────────────╯
+ORDER_BY (est=7) Order By: term ASC
+  PROJECTION (est=7) Projections: term, raw, CAST(sdb_inverted_index_term_count$body AS INTEGER), CAST(sdb_inverted_index_term_freq$body AS BIGINT), score
+    HASH_GROUP_BY (est=7) Groups: #0, #1; Aggregates: sum(#2), sum(#3), max(#4)
+      IRESEARCH_SCAN (est=14) Index: agg_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body, sdb_inverted_index_term_raw$body, sdb_inverted_index_term_count$body, sdb_inverted_index_term_freq$body, sdb_inverted_index_term_score$body
+        Index Filter:
+          Or
+            Terms {Field: body(string); Values: 'apple', 'banana', 'date', 'kiwi'}
 
 query
 SELECT unnest(ts_dict_agg(body)) AS term, unnest(ts_dict_raw_agg(body))::VARCHAR AS raw, unnest(ts_dict_count(body)) AS docs, unnest(ts_dict_freq(body)) AS freq, unnest(ts_dict_score(body)) AS score FROM agg_idx WHERE body IN ('apple','banana','kiwi','date') ORDER BY term
@@ -1130,29 +485,14 @@ date	\\x64617465	3334	3334	1
 kiwi	\\x6b697769	3332	3332	1
 
 query
-EXPLAIN SELECT ts_dict_min(body) AS lo, ts_dict_max(body) AS hi FROM agg_idx WHERE body IN ('apple','banana','kiwi','date')
+EXPLAIN (FORMAT compact) SELECT ts_dict_min(body) AS lo, ts_dict_max(body) AS hi FROM agg_idx WHERE body IN ('apple','banana','kiwi','date')
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ─────────────────╮
-│ Aggregates: min(#0), max(#0)          │
-│ ~1 row                                │
-╰───────────────────┬───────────────────╯
-╭─ IRESEARCH_SCAN ──┴───────────────────╮
-│ Index: agg_idx                        │
-│ Lookup: search                        │
-│ Index Filter:                         │
-│ ╭─ Or ──────────────────────────────╮ │
-│ ╰─────────────────┬─────────────────╯ │
-│ ╭─ Terms ─────────┴─────────────────╮ │
-│ │ Field: body(string)               │ │
-│ │ Values:                           │ │
-│ │ 'apple', 'banana', 'date', 'kiwi' │ │
-│ ╰───────────────────────────────────╯ │
-│ TsDict: body                          │
-│ Projections:                          │
-│ sdb_inverted_index_term$body          │
-│ ~1 row                                │
-╰───────────────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: min(#0), max(#0)
+  IRESEARCH_SCAN (est=1) Index: agg_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body
+    Index Filter:
+      Or
+        Terms {Field: body(string); Values: 'apple', 'banana', 'date', 'kiwi'}
 
 query
 SELECT ts_dict_min(body) AS lo, ts_dict_max(body) AS hi FROM agg_idx WHERE body IN ('apple','banana','kiwi','date')
@@ -1161,50 +501,17 @@ lo	hi
 apple	kiwi
 
 query
-EXPLAIN SELECT ts_dict_agg(body) AS terms, ts_dict_count(body) AS counts FROM agg_idx WHERE body IN ('apple','banana','kiwi','date')
+EXPLAIN (FORMAT compact) SELECT ts_dict_agg(body) AS terms, ts_dict_count(body) AS counts FROM agg_idx WHERE body IN ('apple','banana','kiwi','date')
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ────────────────────────────────╮
-│ Aggregates:                                          │
-│ list(#0) FILTER (WHERE #1) Filter: #1,               │
-│ list(#2) FILTER (WHERE #3) Filter: #3                │
-│ ~1 row                                               │
-╰───────────────────────────┬──────────────────────────╯
-╭─ PROJECTION ──────────────┴──────────────────────────╮
-│ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
-│ sdb_inverted_index_term$body IS NOT NULL, #1,        │
-│ #1 IS NOT NULL                                       │
-│ ~7 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ PROJECTION ──────────────┴──────────────────────────╮
-│ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
-│ CAST(sdb_inverted_index_term_count$body AS INTEGER)  │
-│ ~7 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ HASH_GROUP_BY ───────────┴──────────────────────────╮
-│ Groups: #0                                           │
-│ Aggregates: sum(#1)                                  │
-│ ~7 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ IRESEARCH_SCAN ──────────┴──────────────────────────╮
-│ Index: agg_idx                                       │
-│ Lookup: search                                       │
-│ Index Filter:                                        │
-│ ╭─ Or ──────────────────────────────╮                │
-│ ╰─────────────────┬─────────────────╯                │
-│ ╭─ Terms ─────────┴─────────────────╮                │
-│ │ Field: body(string)               │                │
-│ │ Values:                           │                │
-│ │ 'apple', 'banana', 'date', 'kiwi' │                │
-│ ╰───────────────────────────────────╯                │
-│ TsDict: body                                         │
-│ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
-│ sdb_inverted_index_term_count$body                   │
-│ ~14 rows                                             │
-╰──────────────────────────────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0) FILTER (WHERE #1) Filter: #1, list(#2) FILTER (WHERE #3) Filter: #3
+  PROJECTION (est=7) Projections: sdb_inverted_index_term$body, (sdb_inverted_index_term$body IS NOT NULL), #1, (#1 IS NOT NULL)
+    PROJECTION (est=7) Projections: sdb_inverted_index_term$body, CAST(sdb_inverted_index_term_count$body AS INTEGER)
+      HASH_GROUP_BY (est=7) Groups: #0; Aggregates: sum(#1)
+        IRESEARCH_SCAN (est=14) Index: agg_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body, sdb_inverted_index_term_count$body
+          Index Filter:
+            Or
+              Terms {Field: body(string); Values: 'apple', 'banana', 'date', 'kiwi'}
 
 query
 SELECT list_sort(ts_dict_agg(body)) AS terms, list_sort(ts_dict_count(body)) AS counts FROM agg_idx WHERE body IN ('apple','banana','kiwi','date')
@@ -1215,48 +522,14 @@ terms	counts
 
 # === filter: len : length(body) = 5
 query
-EXPLAIN SELECT unnest(ts_dict_agg(body)) AS term, unnest(ts_dict_raw_agg(body))::VARCHAR AS raw, unnest(ts_dict_count(body)) AS docs, unnest(ts_dict_freq(body)) AS freq, unnest(ts_dict_score(body)) AS score FROM agg_idx WHERE length(body) = 5 ORDER BY term
+EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(body)) AS term, unnest(ts_dict_raw_agg(body))::VARCHAR AS raw, unnest(ts_dict_count(body)) AS docs, unnest(ts_dict_freq(body)) AS freq, unnest(ts_dict_score(body)) AS score FROM agg_idx WHERE length(body) = 5 ORDER BY term
 ----
 QUERY PLAN
-╭─ ORDER_BY ───────────────────────────────────────────╮
-│ Order By: term ASC                                   │
-│ ~7 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ PROJECTION ──────────────┴──────────────────────────╮
-│ Projections: term, raw, docs, freq, score            │
-│ ~7 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ PROJECTION ──────────────┴──────────────────────────╮
-│ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
-│ sdb_inverted_index_term_raw$body,                    │
-│ CAST(sdb_inverted_index_term_count$body AS INTEGER), │
-│ CAST(sdb_inverted_index_term_freq$body AS BIGINT),   │
-│ sdb_inverted_index_term_score$body                   │
-│ ~7 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ HASH_GROUP_BY ───────────┴──────────────────────────╮
-│ Groups: #0, #1                                       │
-│ Aggregates: sum(#2), sum(#3), max(#4)                │
-│ ~7 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ FILTER ──────────────────┴──────────────────────────╮
-│ Expression:                                          │
-│ length(sdb_inverted_index_term$body) = 5             │
-│ ~14 rows                                             │
-╰───────────────────────────┬──────────────────────────╯
-╭─ IRESEARCH_SCAN ──────────┴──────────────────────────╮
-│ Index: agg_idx                                       │
-│ Lookup: search                                       │
-│ TsDict: body                                         │
-│ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
-│ sdb_inverted_index_term_raw$body,                    │
-│ sdb_inverted_index_term_count$body,                  │
-│ sdb_inverted_index_term_freq$body,                   │
-│ sdb_inverted_index_term_score$body                   │
-│ ~72 rows                                             │
-╰──────────────────────────────────────────────────────╯
+ORDER_BY (est=7) Order By: term ASC
+  PROJECTION (est=7) Projections: term, raw, CAST(sdb_inverted_index_term_count$body AS INTEGER), CAST(sdb_inverted_index_term_freq$body AS BIGINT), score
+    HASH_GROUP_BY (est=7) Groups: #0, #1; Aggregates: sum(#2), sum(#3), max(#4)
+      FILTER (est=14) Expression: (length(sdb_inverted_index_term$body) = 5)
+        IRESEARCH_SCAN (est=72) Index: agg_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body, sdb_inverted_index_term_raw$body, sdb_inverted_index_term_count$body, sdb_inverted_index_term_freq$body, sdb_inverted_index_term_score$body
 
 query
 SELECT unnest(ts_dict_agg(body)) AS term, unnest(ts_dict_raw_agg(body))::VARCHAR AS raw, unnest(ts_dict_count(body)) AS docs, unnest(ts_dict_freq(body)) AS freq, unnest(ts_dict_score(body)) AS score FROM agg_idx WHERE length(body) = 5 ORDER BY term
@@ -1271,26 +544,12 @@ mango	\\x6d616e676f	1666	3332	1
 melon	\\x6d656c6f6e	3333	3333	1
 
 query
-EXPLAIN SELECT ts_dict_min(body) AS lo, ts_dict_max(body) AS hi FROM agg_idx WHERE length(body) = 5
+EXPLAIN (FORMAT compact) SELECT ts_dict_min(body) AS lo, ts_dict_max(body) AS hi FROM agg_idx WHERE length(body) = 5
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ────────────────────╮
-│ Aggregates: min(#0), max(#0)             │
-│ ~1 row                                   │
-╰─────────────────────┬────────────────────╯
-╭─ FILTER ────────────┴────────────────────╮
-│ Expression:                              │
-│ length(sdb_inverted_index_term$body) = 5 │
-│ ~14 rows                                 │
-╰─────────────────────┬────────────────────╯
-╭─ IRESEARCH_SCAN ────┴────────────────────╮
-│ Index: agg_idx                           │
-│ Lookup: search                           │
-│ TsDict: body                             │
-│ Projections:                             │
-│ sdb_inverted_index_term$body             │
-│ ~72 rows                                 │
-╰──────────────────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: min(#0), max(#0)
+  FILTER (est=14) Expression: (length(sdb_inverted_index_term$body) = 5)
+    IRESEARCH_SCAN (est=72) Index: agg_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body
 
 query
 SELECT ts_dict_min(body) AS lo, ts_dict_max(body) AS hi FROM agg_idx WHERE length(body) = 5
@@ -1299,47 +558,15 @@ lo	hi
 apple	melon
 
 query
-EXPLAIN SELECT ts_dict_agg(body) AS terms, ts_dict_count(body) AS counts FROM agg_idx WHERE length(body) = 5
+EXPLAIN (FORMAT compact) SELECT ts_dict_agg(body) AS terms, ts_dict_count(body) AS counts FROM agg_idx WHERE length(body) = 5
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ────────────────────────────────╮
-│ Aggregates:                                          │
-│ list(#0) FILTER (WHERE #1) Filter: #1,               │
-│ list(#2) FILTER (WHERE #3) Filter: #3                │
-│ ~1 row                                               │
-╰───────────────────────────┬──────────────────────────╯
-╭─ PROJECTION ──────────────┴──────────────────────────╮
-│ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
-│ sdb_inverted_index_term$body IS NOT NULL, #1,        │
-│ #1 IS NOT NULL                                       │
-│ ~7 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ PROJECTION ──────────────┴──────────────────────────╮
-│ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
-│ CAST(sdb_inverted_index_term_count$body AS INTEGER)  │
-│ ~7 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ HASH_GROUP_BY ───────────┴──────────────────────────╮
-│ Groups: #0                                           │
-│ Aggregates: sum(#1)                                  │
-│ ~7 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ FILTER ──────────────────┴──────────────────────────╮
-│ Expression:                                          │
-│ length(sdb_inverted_index_term$body) = 5             │
-│ ~14 rows                                             │
-╰───────────────────────────┬──────────────────────────╯
-╭─ IRESEARCH_SCAN ──────────┴──────────────────────────╮
-│ Index: agg_idx                                       │
-│ Lookup: search                                       │
-│ TsDict: body                                         │
-│ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
-│ sdb_inverted_index_term_count$body                   │
-│ ~72 rows                                             │
-╰──────────────────────────────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0) FILTER (WHERE #1) Filter: #1, list(#2) FILTER (WHERE #3) Filter: #3
+  PROJECTION (est=7) Projections: sdb_inverted_index_term$body, (sdb_inverted_index_term$body IS NOT NULL), #1, (#1 IS NOT NULL)
+    PROJECTION (est=7) Projections: sdb_inverted_index_term$body, CAST(sdb_inverted_index_term_count$body AS INTEGER)
+      HASH_GROUP_BY (est=7) Groups: #0; Aggregates: sum(#1)
+        FILTER (est=14) Expression: (length(sdb_inverted_index_term$body) = 5)
+          IRESEARCH_SCAN (est=72) Index: agg_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body, sdb_inverted_index_term_count$body
 
 query
 SELECT list_sort(ts_dict_agg(body)) AS terms, list_sort(ts_dict_count(body)) AS counts FROM agg_idx WHERE length(body) = 5
@@ -1373,6 +600,25 @@ melon	\\x6d656c6f6e	3333	3333	1
 orange	\\x6f72616e6765	3333	3333	1
 papaya	\\x706170617961	3332	3332	1
 
+
+query TI
+SELECT unnest(ts_dict_agg(body)) AS term, (SELECT max(id) FROM agg) AS m FROM agg_idx ORDER BY term LIMIT 3
+----
+term	m
+aple	40000
+appl	40000
+apple	40000
+
+query
+EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(body)) AS term, (SELECT max(id) FROM agg) AS m FROM agg_idx ORDER BY term LIMIT 3
+----
+QUERY PLAN
+TOP_N (est=3) Top: 3; Order By: term ASC
+  CROSS_PRODUCT
+    HASH_GROUP_BY (est=36) Groups: #0
+      FILTER (est=72) Expression: optional: Dynamic Filter (sdb_inverted_index_term$body < ?)
+        IRESEARCH_SCAN (est=72) Index: agg_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body
+    COLUMN_DATA_SCAN (est=1)
 
 statement ok
 DROP TABLE agg

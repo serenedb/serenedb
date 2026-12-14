@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import base64
+import hashlib
+import hmac
 import os
 import platform
 import shutil
@@ -10,6 +12,7 @@ import subprocess
 import tempfile
 import time
 from collections.abc import Iterator
+from decimal import Decimal
 from pathlib import Path
 
 import psycopg
@@ -212,6 +215,22 @@ def test_a_directory_of_a_running_server_is_refused(
         first.stop()
 
 
+@pytest.mark.parametrize("spelling", ["{}", "{}/../shared/"])
+def test_one_directory_for_the_wal_and_the_temporary_files_is_refused(
+        tmp_path: Path, spelling: str) -> None:
+    shared = tmp_path / "shared"
+    temp = spelling.format(shared)
+    server = _Server(tmp_path / "data", args=(f"--wal_directory={shared}",
+                                              f"--temp_directory={temp}"))
+    try:
+        assert server.proc.wait(timeout=60) != 0, server.output()
+        assert ("the WAL directory and the temporary directory are both "
+                f"'{temp}': give --wal_directory and --temp_directory "
+                "different directories" in server.output()), server.output()
+    finally:
+        server.stop()
+
+
 SEARCH_FAULT = "search_start_throws"
 SUBSCRIPTIONS_FAULT = "subscriptions_start_throws"
 JOBS_FAULT = "jobs_start_throws"
@@ -232,6 +251,54 @@ def test_a_component_failing_to_start_stops_the_ones_before_it(
     assert "serened terminated because of an exception" in output, output
     assert "SereneDB is shut down" in output, output
     assert "ready for business" not in output, output
+
+
+PRELOAD_FAULT = "search_preload_skipped"
+
+
+def _segment_files(datadir: Path) -> set[str]:
+    return {path.name for path in (datadir / "segments").iterdir()}
+
+
+def _execute(server: _Server, *statements: str) -> None:
+    with psycopg.connect(host="127.0.0.1", port=server.port, user="postgres",
+                         dbname="postgres", autocommit=True) as conn:
+        for statement in statements:
+            conn.execute(statement)
+
+
+@pytest.mark.faults
+def test_dropping_an_unread_segment_removes_every_file_it_lists(
+        tmp_path: Path) -> None:
+    datadir = tmp_path / "data"
+    server = _Server(datadir)
+    try:
+        assert server.wait_ready(), server.output()
+        _execute(server,
+                 "CREATE TABLE kept (id BIGINT, body TEXT) "
+                 "WITH (compaction_interval = 0)",
+                 "INSERT INTO kept SELECT i, 'w' || i FROM range(0, 1000) t(i)",
+                 "VACUUM (FLUSH_TABLE) kept")
+        columns = {name for name in _segment_files(datadir)
+                   if name.endswith(".col")}
+        _execute(server, "CREATE INDEX kept_idx ON kept USING inverted (body)")
+    finally:
+        server.stop()
+    assert len(columns) == 1
+    written = _segment_files(datadir)
+    assert columns < written, written
+    assert any(name.endswith(".idx") for name in written), written
+
+    server = _Server(datadir, env={"SDB_FAULTS": PRELOAD_FAULT})
+    try:
+        assert server.wait_ready(), server.output()
+        _execute(server, "DROP TABLE kept")
+        deadline = time.monotonic() + 30
+        while _segment_files(datadir) and time.monotonic() < deadline:
+            time.sleep(0.2)
+        assert _segment_files(datadir) == set(), server.output()
+    finally:
+        server.stop()
 
 
 def _setting(server: _Server, name: str) -> str:
@@ -422,6 +489,31 @@ def test_unknown_unix_socket_group(tmp_path: Path, socket_dir: Path) -> None:
         server.stop()
 
 
+@pytest.mark.parametrize(("listen", "message"), [
+    ("postgres://127.0.0.1:{port}?proxy_from=10.0.0.0/8",
+     "'proxy_from' needs proxy_protocol in endpoint"),
+    ("postgres://127.0.0.1:{port}?proxy_protocol=require",
+     "needs proxy_from: the addresses of the proxies trusted to send a "
+     "client's address"),
+    ("postgres://127.0.0.1:{port}?proxy_protocol=require&proxy_from=nowhere",
+     "invalid proxy_from in endpoint"),
+    ("postgres://{socket_dir}?proxy_protocol=optional&proxy_from=10.0.0.1",
+     "'proxy_from' is not valid on a unix endpoint"),
+])
+def test_a_proxy_listener_without_trusted_proxies_is_refused(
+        tmp_path: Path, socket_dir: Path, listen: str, message: str) -> None:
+    reserved = reserve_port()
+    server = _Server(tmp_path / "data",
+                     listen.format(port=reserved.getsockname()[1],
+                                   socket_dir=socket_dir))
+    try:
+        assert server.proc.wait(timeout=60) != 0, server.output()
+        assert message in server.output(), server.output()
+    finally:
+        server.stop()
+        reserved.close()
+
+
 @pytest.mark.parametrize("port", ["0", "65536", "70000"])
 def test_unix_socket_port_out_of_range(tmp_path: Path, socket_dir: Path,
                                        port: str) -> None:
@@ -466,7 +558,8 @@ def test_cleartext_password_on_a_unix_socket(tmp_path: Path,
         server.stop()
 
 
-def _scram_attempt(port: int, user: str) -> tuple[str, str]:
+def _scram_attempt(port: int, user: str,
+                   password: str | None = None) -> tuple[str, str]:
     sock = socket.create_connection(("127.0.0.1", port))
 
     def recv_exact(n: int) -> bytes:
@@ -497,11 +590,24 @@ def _scram_attempt(port: int, user: str) -> tuple[str, str]:
         t, body = read_msg()
         assert (t, struct.unpack("!I", body[:4])[0]) == (b"R", 11), (user, t,
                                                                      body)
-        fields = dict(part.split("=", 1)
-                      for part in body[4:].decode().split(","))
-        proof = base64.b64encode(bytes(32)).decode()
-        send(b"p", f"c=biws,r={fields['r']},p={proof}".encode())
+        server_first = body[4:].decode()
+        fields = dict(part.split("=", 1) for part in server_first.split(","))
+        without_proof = f"c=biws,r={fields['r']}"
+        proof = bytes(32)
+        if password is not None:
+            salted = hashlib.pbkdf2_hmac("sha256", password.encode(),
+                                         base64.b64decode(fields["s"]),
+                                         int(fields["i"]))
+            client_key = hmac.new(salted, b"Client Key", "sha256").digest()
+            message = f"n=,r=probenonce,{server_first},{without_proof}"
+            signature = hmac.new(hashlib.sha256(client_key).digest(),
+                                 message.encode(), "sha256").digest()
+            proof = bytes(a ^ b for a, b in zip(client_key, signature))
+        send(b"p", f"{without_proof},p={base64.b64encode(proof).decode()}"
+             .encode())
         t, body = read_msg()
+        if t == b"R":
+            return fields["s"], f"R{struct.unpack('!I', body[:4])[0]}"
         assert t == b"E", (user, t, body)
         codes = {chr(f[0]): f[1:].decode() for f in body.split(b"\0") if f}
         return fields["s"], codes["C"]
@@ -541,6 +647,45 @@ def test_scram_hides_which_roles_exist(tmp_path: Path) -> None:
         restarted.stop()
 
 
+def test_an_expired_password_fails_before_the_server_proves_it(
+        tmp_path: Path) -> None:
+    server = _Server(tmp_path / "data")
+    try:
+        assert server.wait_ready(), server.output()
+        with psycopg.connect(host="127.0.0.1", port=server.port,
+                             user="postgres", dbname="postgres",
+                             autocommit=True) as admin:
+            admin.execute("CREATE ROLE probe_valid LOGIN "
+                          "PASSWORD 'probe_secret'")
+            admin.execute("CREATE ROLE probe_expired LOGIN "
+                          "PASSWORD 'probe_secret' VALID UNTIL '2000-01-01'")
+        assert _scram_attempt(server.port, "probe_valid",
+                              "probe_secret")[1] == "R12"
+        right = _scram_attempt(server.port, "probe_expired", "probe_secret")
+        assert right[1] == "28P01", right
+        assert _scram_attempt(server.port, "probe_expired", "wrong") == right
+    finally:
+        server.stop()
+
+
+def test_a_broken_pg_hba_conf_stops_the_server(tmp_path: Path) -> None:
+    datadir = tmp_path / "data"
+    server = _Server(datadir)
+    try:
+        assert server.wait_ready(), server.output()
+    finally:
+        server.stop()
+    (datadir / "pg_hba.conf").write_text(
+        "host all all 0.0.0.0/0 no-such-method\n")
+    broken = _Server(datadir)
+    try:
+        assert broken.proc.wait(timeout=60) != 0, broken.output()
+        assert "invalid authentication method" in broken.output(), (
+            broken.output())
+    finally:
+        broken.stop()
+
+
 def test_startup_parameters_on_a_unix_socket(tmp_path: Path,
                                              socket_dir: Path) -> None:
     server = _Server(tmp_path / "data", f"postgres://{socket_dir}?port=5432")
@@ -566,6 +711,48 @@ def test_startup_parameters_on_a_unix_socket(tmp_path: Path,
         server.stop()
 
 
+def test_copy_and_binds_on_a_unix_socket_and_over_tls(tmp_path: Path,
+                                                       socket_dir: Path) -> None:
+    pem = Path(__file__).resolve().parents[3] / "resources" / "ca.pem"
+    reserved = reserve_port()
+    tls_port = reserved.getsockname()[1]
+    server = _Server(tmp_path / "data",
+                     f"postgres://{socket_dir}?port=5432,"
+                     f"postgres://127.0.0.1:{tls_port}?sslmode=require"
+                     f"&cert={pem}&key={pem}")
+    targets = [{"host": str(socket_dir), "port": 5432},
+               {"host": "127.0.0.1", "port": tls_port, "sslmode": "require"}]
+    try:
+        deadline = time.monotonic() + 60
+        while True:
+            try:
+                psycopg.connect(user="postgres", dbname="postgres",
+                                **targets[0]).close()
+                break
+            except psycopg.OperationalError:
+                assert (server.proc.poll() is None
+                        and time.monotonic() < deadline), server.output()
+                time.sleep(0.2)
+        _wait_listening(server, tls_port)
+        for k, target in enumerate(targets):
+            with psycopg.connect(user="postgres", dbname="postgres",
+                                 autocommit=True, **target) as conn:
+                table = f"transport_copy_{k}"
+                conn.execute(f"CREATE TABLE {table} (x INT, label TEXT)")
+                with conn.cursor() as cur:
+                    with cur.copy(f"COPY {table} FROM STDIN") as cp:
+                        cp.write(b"1\tone\n")
+                        time.sleep(0.2)
+                        cp.write(b"2\ttwo\n")
+                    cur.execute(f"SELECT count(*), sum(x) FROM {table}")
+                    assert cur.fetchone() == (2, 3)
+                    cur.execute("SELECT %b::numeric + 1", [Decimal("1.5")])
+                    assert cur.fetchone() == (Decimal("2.5"),)
+    finally:
+        server.stop()
+        reserved.close()
+
+
 def _qemu_x86_64() -> str | None:
     if platform.machine() != "x86_64":
         return None
@@ -574,13 +761,17 @@ def _qemu_x86_64() -> str | None:
 
 @pytest.mark.skipif(_qemu_x86_64() is None,
                     reason="needs qemu-x86_64 on an x86-64 host")
-def test_cpu_without_the_build_baseline(tmp_path: Path) -> None:
+@pytest.mark.parametrize(("cpu", "missing"), [
+    ("Haswell-noTSX,-f16c", "F16C"),
+    ("Nehalem", "PCLMULQDQ AES XSAVE AVX AVX2 BMI1 BMI2 F16C FMA LZCNT MOVBE"),
+])
+def test_cpu_without_the_build_baseline(tmp_path: Path, cpu: str,
+                                        missing: str) -> None:
     datadir = tmp_path / "data"
     result = subprocess.run(
-        [_qemu_x86_64(), "-cpu", "Haswell-noTSX,-f16c", SERENED_BIN,
-         str(datadir)],
+        [_qemu_x86_64(), "-cpu", cpu, SERENED_BIN, str(datadir)],
         capture_output=True, text=True, timeout=60)
     assert result.returncode == 1, result
-    assert result.stderr == "serened cannot run on this CPU: it lacks F16C\n", (
-        result.stderr)
+    assert result.stderr == (
+        f"serened cannot run on this CPU: it lacks {missing}\n"), result.stderr
     assert not datadir.exists()

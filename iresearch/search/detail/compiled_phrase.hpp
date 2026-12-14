@@ -22,7 +22,7 @@
 
 #include <absl/container/inlined_vector.h>
 
-#include <duckdb/common/types/string_type.hpp>
+#include <iresearch/common/types/string_type.hpp>
 #include <optional>
 #include <span>
 #include <string_view>

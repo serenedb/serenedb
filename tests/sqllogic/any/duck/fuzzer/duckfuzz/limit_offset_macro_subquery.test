@@ -1,0 +1,13 @@
+show-column-names false
+
+# description: Array slice underflow
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+# test macro with subquery in limit/offset
+query
+SELECT 42 OFFSET format_type(NULL, 2515);
+----
+42

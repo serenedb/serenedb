@@ -22,9 +22,9 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
-#include <duckdb/common/multi_file/multi_file_reader.hpp>
-#include <duckdb/common/string_util.hpp>
-#include <duckdb/planner/filter/expression_filter.hpp>
+#include <iresearch/common/multi_file/multi_file_reader.hpp>
+#include <iresearch/common/string_util.hpp>
+#include <iresearch/planner/filter/expression_filter.hpp>
 #include <ranges>
 #include <span>
 #include <string_view>

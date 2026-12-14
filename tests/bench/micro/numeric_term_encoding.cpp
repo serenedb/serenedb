@@ -28,11 +28,11 @@
 #include <climits>
 #include <cstdint>
 #include <cstring>
-#include <duckdb/common/bswap.hpp>
-#include <duckdb/common/operator/comparison_operators.hpp>
-#include <duckdb/common/radix.hpp>
-#include <duckdb/common/types/string_type.hpp>
-#include <duckdb/common/types/value.hpp>
+#include <iresearch/common/bswap.hpp>
+#include <iresearch/common/operator/comparison_operators.hpp>
+#include <iresearch/common/radix.hpp>
+#include <iresearch/common/types/string_type.hpp>
+#include <iresearch/common/types/value.hpp>
 #include <limits>
 #include <random>
 #include <span>

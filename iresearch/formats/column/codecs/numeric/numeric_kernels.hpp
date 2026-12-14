@@ -26,8 +26,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <duckdb/common/helper.hpp>
-#include <duckdb/common/vector_size.hpp>
+#include <iresearch/common/helper.hpp>
+#include <iresearch/common/vector_size.hpp>
 #include <limits>
 #include <span>
 #include <type_traits>

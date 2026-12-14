@@ -23,11 +23,11 @@
 #include <bit>
 #include <iresearch/analysis/token_attributes.hpp>
 #include <iresearch/formats/flush_state.hpp>
-#include <iresearch/formats/index/segment_index.hpp>
 #include <iresearch/formats/posting/reader.hpp>
 #include <iresearch/formats/posting/score_bound_writer.hpp>
 #include <iresearch/formats/posting/writer.hpp>
 #include <iresearch/index/field_meta.hpp>
+#include <iresearch/index/segment_reader.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/search/detail/posting_count.hpp>
 #include <iresearch/search/detail/posting_fill.hpp>
@@ -361,7 +361,7 @@ Format15TestCase::ReadMeta Format15TestCase::WriteReadMeta(
   {
     const irs::FlushState state{
       .tracker = dir.Tracker("segment_name"),
-      .norms = &irs::SegmentView::Empty().Base().Index().Norms(),
+      .norms = &irs::SegmentView::Empty().Base().Reader().Norms(),
       .scorer = scorer,
       .doc_count = docs.back().first + 1,
       .index_features = features,

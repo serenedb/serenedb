@@ -1,0 +1,15 @@
+show-column-names false
+control comparemode duckdb
+
+# description: md_to_text and md_to_html strip leading frontmatter instead of rendering it (#56)
+
+onlyif duckdb
+statement ok
+LOAD markdown
+
+# The full chain from the issue: parse -> md -> text. This is the route a
+# caller reaching for md_to_text on rendered markdown actually takes.
+query
+SELECT regexp_replace(trim(md_to_text(md_blocks_to_md(parse_markdown_to_md_blocks(E'---\ntitle: T\nviewport: "width=device-width"\n---\n\nBody text.\n'))), E' \n\t'), E'\n+', ' | ', 'g');
+----
+Body text.

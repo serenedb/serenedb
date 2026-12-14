@@ -40,19 +40,12 @@ id
 
 connection builder
 query
-EXPLAIN SELECT id FROM stiv_t WHERE body @@ ts_phrase('fox');
+EXPLAIN (FORMAT compact) SELECT id FROM stiv_t WHERE body @@ ts_phrase('fox');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────╮
-│ Table: stiv_t           │
-│ Index Filter:           │
-│ ╭─ Term ──────────────╮ │
-│ │ Field: body(string) │ │
-│ │ Value: fox          │ │
-│ ╰─────────────────────╯ │
-│ Projections: id         │
-│ ~1 row                  │
-╰─────────────────────────╯
+IRESEARCH_SCAN (est=1) Table: stiv_t; Projections: id
+  Index Filter:
+    Term {Field: body(string); Value: fox}
 
 
 connection other

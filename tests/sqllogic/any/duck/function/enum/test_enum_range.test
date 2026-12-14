@@ -1,0 +1,83 @@
+show-column-names false
+
+# description: Enum Range Function
+
+statement ok
+CREATE TYPE rainbow AS ENUM ('red', 'orange', 'yellow', 'green', 'blue', 'purple');
+
+statement ok
+CREATE TYPE currency AS ENUM ('usd', 'brl', 'eur');
+
+query
+SELECT enum_range(null::rainbow)
+----
+{red,orange,yellow,green,blue,purple}
+
+query
+SELECT enum_range_boundary('orange'::rainbow, 'green'::rainbow)
+----
+{orange,yellow,green}
+
+query
+SELECT enum_range_boundary('green'::rainbow, 'orange'::rainbow)
+----
+{}
+
+query
+SELECT enum_range_boundary(NULL, 'green'::rainbow)
+----
+{red,orange,yellow,green}
+
+query
+SELECT enum_range_boundary('orange'::rainbow, NULL)
+----
+{orange,yellow,green,blue,purple}
+
+query
+SELECT enum_range_boundary(NULL, NULL::rainbow)
+----
+{red,orange,yellow,green,blue,purple}
+
+query
+SELECT enum_range_boundary(NULL::rainbow, NULL)
+----
+{red,orange,yellow,green,blue,purple}
+
+query
+SELECT enum_range_boundary(NULL::rainbow, NULL::rainbow)
+----
+{red,orange,yellow,green,blue,purple}
+
+query
+SELECT enum_range_boundary(NULL::rainbow, 'orange'::rainbow)
+----
+{red,orange}
+
+statement error
+SELECT enum_range_boundary('orange'::rainbow, 'brl'::currency)
+----
+<REGEX>:.*parameters need to link.*
+
+
+statement error
+SELECT enum_range_boundary(NULL, NULL)
+----
+<REGEX>:.*This function needs an ENUM.*
+
+
+statement error
+SELECT enum_last('bla')
+----
+<REGEX>:.*This function needs an ENUM.*
+
+
+statement error
+SELECT enum_range_boundary('orange'::rainbow, 1)
+----
+<REGEX>:.*This function needs an ENUM.*
+
+
+statement error
+SELECT enum_range_boundary(1, 'orange'::rainbow)
+----
+<REGEX>:.*This function needs an ENUM.*

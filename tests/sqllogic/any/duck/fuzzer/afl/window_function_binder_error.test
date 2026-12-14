@@ -1,0 +1,11 @@
+show-column-names false
+
+# description: Invalid window function call
+
+query
+SELECT count(x) OVER () FROM (SELECT 1) x(x);
+----
+1
+
+statement error Cannot group on a window clause
+SELECT count(x) OVER () FROM (SELECT 1) x(x) GROUP BY ALL;

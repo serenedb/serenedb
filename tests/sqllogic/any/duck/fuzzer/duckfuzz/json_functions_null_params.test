@@ -1,0 +1,28 @@
+show-column-names false
+
+# description: JSON functions with parameters that evaluate to NULL (duckdb-fuzzer #294 and #319)
+
+query
+SELECT from_json('{"duck": 42}', NULL::JSON)
+----
+NULL
+
+query
+SELECT json_extract('{"duck": 42}', NULL::VARCHAR[])
+----
+NULL
+
+query
+SELECT json_keys('{"duck": 42}', NULL::VARCHAR[])
+----
+NULL
+
+query
+SELECT json_valid(NULL)
+----
+NULL
+
+query
+SELECT json_extract('{"duck": 42}', NULL::VARCHAR)
+----
+NULL

@@ -1,0 +1,41 @@
+mode skip https://github.com/serenedb/serenedb/issues/3076
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test the export and import of the ART
+
+# Issue #4126
+
+statement ok
+CREATE TABLE raw(
+    "year" SMALLINT,
+    "month" TINYINT,
+    "day" TINYINT,
+    "customer_ID" BIGINT
+);
+
+statement ok
+INSERT INTO raw VALUES (1, 1, 1, 1);
+
+statement ok
+CREATE UNIQUE INDEX customer_year_month_idx ON raw (customer_ID, year, month);
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/export_index_db' (FORMAT CSV)
+
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/export_index_db'
+
+statement error Duplicate key "customer_ID: 1, year: 1, month: 1" violates unique constraint
+INSERT INTO raw VALUES (1, 1, 1, 1);

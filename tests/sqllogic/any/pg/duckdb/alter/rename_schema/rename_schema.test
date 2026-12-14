@@ -1,0 +1,7 @@
+mode skip https://github.com/serenedb/serenedb/issues/3060
+# description: Fix #6640: Crash When Altering Schema
+
+statement error
+ALTER SCHEMA a RENAME TO b;
+----
+db error: ERROR: schema "a" does not exist

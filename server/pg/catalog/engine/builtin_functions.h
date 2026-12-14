@@ -20,8 +20,10 @@
 
 #pragma once
 
-#include <duckdb/common/constants.hpp>
-#include <duckdb/main/client_context.hpp>
+#include <iresearch/catalog/permissions.hpp>
+#include <iresearch/common/constants.hpp>
+#include <iresearch/common/enums/role_capability.hpp>
+#include <iresearch/main/client_context.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <memory>
 #include <span>
@@ -44,6 +46,7 @@ struct BuiltinFunction {
   bool strict;
   char volatility;
   std::string_view src;
+  duckdb::RoleCapability capability = duckdb::RoleCapability::None;
 };
 
 class BuiltinFunctions {
@@ -70,5 +73,8 @@ class BuiltinFunctions {
 
 std::shared_ptr<const BuiltinFunctions> GetBuiltinFunctions(
   duckdb::ClientContext& context);
+
+const duckdb::Permissions& BuiltinFunctionPermissions(
+  const BuiltinFunction& function);
 
 }  // namespace sdb::pg

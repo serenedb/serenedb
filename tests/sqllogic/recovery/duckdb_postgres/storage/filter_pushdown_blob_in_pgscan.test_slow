@@ -1,0 +1,71 @@
+mode skip https://github.com/serenedb/serenedb/issues/3058
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test pushing down IN filters over blob columns
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+
+statement ok
+SET pg_experimental_filter_pushdown=true
+
+statement ok
+CREATE OR REPLACE TABLE s.blob_in(id INTEGER, b BLOB);
+
+statement ok
+INSERT INTO s.blob_in VALUES (1, '\x01\x02'), (2, '\x03\x04'), (3, 'dpfkg'), (4, 'other'), (5, NULL);
+
+# blob constants in an IN list must be written as bytea literals, not bare hex digits
+query
+SELECT id FROM s.blob_in WHERE b IN ('dpfkg'::BLOB, 'other'::BLOB) ORDER BY id
+----
+3
+4
+
+query
+SELECT id FROM s.blob_in WHERE b IN (from_hex('0102')::BLOB, from_hex('0304')::BLOB) ORDER BY id
+----
+1
+2
+
+# a longer list, which the binder is more likely to keep as a COMPARE_IN expression
+query
+SELECT id FROM s.blob_in WHERE b IN (from_hex('0102')::BLOB, from_hex('0304')::BLOB, 'dpfkg'::BLOB, 'other'::BLOB, from_hex('FF')::BLOB, from_hex('FE')::BLOB) ORDER BY id
+----
+1
+2
+3
+4
+
+query
+SELECT count(*) FROM s.blob_in WHERE b NOT IN ('dpfkg'::BLOB, 'other'::BLOB)
+----
+2
+
+# blobs containing quote and backslash bytes must survive the round trip
+statement ok
+INSERT INTO s.blob_in VALUES (6, '\x27\x5c');
+
+query
+SELECT id FROM s.blob_in WHERE b IN (from_hex('275C')::BLOB, from_hex('00')::BLOB) ORDER BY id
+----
+6
+
+statement ok
+DROP TABLE s.blob_in
+
+statement ok
+DETACH s

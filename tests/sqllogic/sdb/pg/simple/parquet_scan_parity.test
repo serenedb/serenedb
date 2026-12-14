@@ -219,12 +219,10 @@ TO '${__TEST_DIR__}/psp_after_nested.parquet' (FORMAT parquet, ROW_GROUP_SIZE 20
 
 
 query
-EXPLAIN SELECT max(x), min(x) FROM read_parquet('${__TEST_DIR__}/psp_after_nested.parquet');
+EXPLAIN (FORMAT compact) SELECT max(x), min(x) FROM read_parquet('${__TEST_DIR__}/psp_after_nested.parquet');
 ----
 QUERY PLAN
-╭─ COLUMN_DATA_SCAN ─╮
-│ ~1 row             │
-╰────────────────────╯
+COLUMN_DATA_SCAN (est=1)
 
 
 query
@@ -261,12 +259,10 @@ a	b
 
 
 query
-EXPLAIN SELECT max(b), min(b) FROM read_parquet('${__TEST_DIR__}/psp_hive/a=5/data.parquet', hive_partitioning = true);
+EXPLAIN (FORMAT compact) SELECT max(b), min(b) FROM read_parquet('${__TEST_DIR__}/psp_hive/a=5/data.parquet', hive_partitioning = true);
 ----
 QUERY PLAN
-╭─ COLUMN_DATA_SCAN ─╮
-│ ~1 row             │
-╰────────────────────╯
+COLUMN_DATA_SCAN (est=1)
 
 
 statement ok

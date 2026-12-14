@@ -22,7 +22,7 @@
 
 #include <algorithm>
 #include <cstdlib>
-#include <duckdb/common/allocator.hpp>
+#include <iresearch/common/allocator.hpp>
 #include <stdexcept>
 #include <utility>
 #include <vector>

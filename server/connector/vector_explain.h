@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include <duckdb/common/types/vector.hpp>
+#include <iresearch/common/types/vector.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/search/detail/vector_slots.hpp>

@@ -1,0 +1,24 @@
+show-column-names false
+
+control substitution on
+
+# description: Test multiple appends across statements within the same transaction
+
+statement ok
+CREATE TABLE main_tbl (v INT);
+
+statement ok
+BEGIN
+
+foreach file_size 130815 68295 68490
+
+statement ok
+CREATE OR REPLACE TEMPORARY TABLE insert_tbl AS FROM range(${file_size});
+
+statement ok
+INSERT INTO main_tbl FROM insert_tbl;
+
+endloop
+
+statement ok
+COMMIT

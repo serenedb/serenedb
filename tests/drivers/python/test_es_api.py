@@ -11,6 +11,7 @@ import base64
 import json
 import os
 import socket
+import struct
 
 import psycopg
 import pytest
@@ -21,12 +22,7 @@ PORT = int(os.environ.get("SDB_DRV_ES_PORT", "9200"))
 USER = os.environ.get("SDB_DRV_USER", "postgres")
 PASSWORD = os.environ.get("SDB_DRV_PASSWORD", "")
 
-TOKEN = os.environ.get("SDB_DRV_HTTP_TOKEN", "")
-AUTH = (
-    f"Bearer {TOKEN}"
-    if TOKEN
-    else "Basic " + base64.b64encode(f"{USER}:{PASSWORD}".encode()).decode()
-)
+AUTH = "Basic " + base64.b64encode(f"{USER}:{PASSWORD}".encode()).decode()
 
 INDEX = "drv_es_lifecycle"
 
@@ -973,6 +969,94 @@ def test_explain_errors(conn, corpus):
         assert response["error"]["type"] == error, (path, body, response)
 
 
+TYPED_INDEX = "drv_es_typed_values"
+TYPED_KEYWORD = 'q"\\é\n'
+
+
+def _raw_search(conn, index, body):
+    conn.request("POST", f"/{index}/_search", body=json.dumps(body),
+                 headers={"Content-Type": "application/json"})
+    response = conn.getresponse()
+    return response.status, response.read().decode()
+
+
+@pytest.fixture()
+def typed(conn):
+    _request(conn, "DELETE", f"/{TYPED_INDEX}")
+    status, body = _request(conn, "PUT", f"/{TYPED_INDEX}", {"mappings": {
+        "properties": {
+            "i": {"type": "integer"}, "l": {"type": "long"},
+            "f": {"type": "float"}, "d": {"type": "double"},
+            "b": {"type": "boolean"}, "k": {"type": "keyword"},
+            "t": {"type": "date"},
+        }}})
+    assert status == 200, body
+    doc = json.dumps({"i": -5, "l": 9007199254740993, "f": 0.1, "d": 0.1,
+                      "b": True, "k": TYPED_KEYWORD, "t": 1577836800123},
+                     ensure_ascii=False)
+    payload = ('{"index":{"_id":"1"}}\n' + doc +
+               '\n{"index":{"_id":"2"}}\n{}\n')
+    status, body = _bulk(conn, TYPED_INDEX, payload.encode(), refresh=True)
+    assert status == 200 and not body["errors"], body
+    yield TYPED_INDEX
+    _request(conn, "DELETE", f"/{TYPED_INDEX}")
+
+
+def _float32(value):
+    return struct.unpack("f", struct.pack("f", value))[0]
+
+
+def test_sort_values_render_per_type(conn, typed):
+    status, raw = _raw_search(
+        conn, typed, {"sort": ["i", "l", "f", "d", "b", "k", "t"]})
+    assert status == 200, raw
+    keyword = json.dumps(TYPED_KEYWORD, ensure_ascii=False)
+    assert '"sort":[-5,9007199254740993,' in raw
+    assert f',0.1,true,{keyword},1577836800123]' in raw
+    assert '"sort":[null,null,null,null,null,null,null]' in raw
+    hits = json.loads(raw)["hits"]["hits"]
+    assert [h["_id"] for h in hits] == ["1", "2"]
+    assert hits[0]["sort"][2] == _float32(0.1)
+
+
+def test_metric_values_render_per_type(conn, typed):
+    status, raw = _raw_search(conn, typed, {"size": 0, "aggs": {
+        "min_f": {"min": {"field": "f"}},
+        "max_d": {"max": {"field": "d"}},
+        "min_k": {"min": {"field": "k"}},
+        "max_b": {"max": {"field": "b"}},
+        "min_t": {"min": {"field": "t"}},
+        "max_l": {"max": {"field": "l"}},
+        "sum_i": {"sum": {"field": "i"}},
+        "avg_f": {"avg": {"field": "f"}},
+        "count_k": {"value_count": {"field": "k"}},
+        "by_b": {"terms": {"field": "b"}},
+        "by_t": {"terms": {"field": "t"}},
+    }})
+    assert status == 200, raw
+    keyword = json.dumps(TYPED_KEYWORD, ensure_ascii=False)
+    assert '"max_d":{"value":0.1}' in raw
+    assert f'"min_k":{{"value":{keyword}}}' in raw
+    assert '"max_b":{"value":true}' in raw
+    assert '"min_t":{"value":1577836800123}' in raw
+    assert '"max_l":{"value":9007199254740993}' in raw
+    assert '"count_k":{"value":1}' in raw
+    assert '"buckets":[{"key":true,"doc_count":1}]' in raw
+    assert '"buckets":[{"key":1577836800123,"doc_count":1}]' in raw
+    aggs = json.loads(raw)["aggregations"]
+    assert aggs["min_f"]["value"] == _float32(0.1)
+    assert aggs["sum_i"]["value"] == -5
+    assert aggs["avg_f"]["value"] == _float32(0.1)
+
+    status, raw = _raw_search(conn, typed, {
+        "size": 0, "query": {"term": {"k": "absent"}},
+        "aggs": {"sum_i": {"sum": {"field": "i"}},
+                 "min_t": {"min": {"field": "t"}}}})
+    assert status == 200, raw
+    assert '"sum_i":{"value":null}' in raw
+    assert '"min_t":{"value":null}' in raw
+
+
 # --- aggregations + scroll ---------------------------------------------------
 
 
@@ -1102,6 +1186,65 @@ def test_index_info(conn, index):
     assert body["error"]["type"] == "index_not_found_exception"
 
 
+def test_missing_privilege_is_forbidden(index):
+    import http.client
+
+    role = "drv_es_unprivileged"
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+        pg.execute(f"DROP ROLE IF EXISTS {role}")
+        pg.execute(f"CREATE ROLE {role} LOGIN PASSWORD 'drv_es_pw'")
+    reader = http.client.HTTPConnection(HOST, PORT, timeout=600)
+    credentials = base64.b64encode(f"{role}:drv_es_pw".encode()).decode()
+
+    def request(method, path):
+        reader.request(method, path,
+                       headers={"Authorization": f"Basic {credentials}"})
+        response = reader.getresponse()
+        return response.status, json.loads(response.read())
+
+    try:
+        for method, path in [("GET", f"/{index}/_mapping"),
+                             ("POST", f"/{index}/_search"),
+                             ("POST", f"/{index}/_refresh")]:
+            status, body = request(method, path)
+            assert status == 404, (path, body)
+            assert body["error"]["type"] == "index_not_found_exception", (path, body)
+        with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+            pg.execute(f"GRANT USAGE ON SCHEMA es TO {role}")
+            pg.execute(f'GRANT INSERT ON es."{index}" TO {role}')
+        status, body = request("POST", f"/{index}/_search")
+        assert status == 403, body
+        assert body["error"]["type"] == "security_exception", body
+    finally:
+        reader.close()
+        with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+            pg.execute(f"DROP OWNED BY {role}")
+            pg.execute(f"DROP ROLE {role}")
+
+
+def test_role_connection_limit_is_too_many_requests(index):
+    import http.client
+
+    role = "drv_es_limited"
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+        pg.execute(f"DROP ROLE IF EXISTS {role}")
+        pg.execute(
+            f"CREATE ROLE {role} LOGIN PASSWORD 'drv_es_pw' CONNECTION LIMIT 0")
+    client = http.client.HTTPConnection(HOST, PORT, timeout=600)
+    try:
+        credentials = base64.b64encode(f"{role}:drv_es_pw".encode()).decode()
+        client.request("GET", f"/{index}/_mapping",
+                       headers={"Authorization": f"Basic {credentials}"})
+        response = client.getresponse()
+        body = json.loads(response.read())
+        assert response.status == 429, body
+        assert body["error"]["type"] == "es_rejected_execution_exception", body
+    finally:
+        client.close()
+        with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+            pg.execute(f"DROP ROLE {role}")
+
+
 def test_cat_count(conn, index):
     conn.request("GET", "/_cat/count")
     r = conn.getresponse()
@@ -1112,3 +1255,131 @@ def test_cat_count(conn, index):
     status, body = _request(conn, "GET", "/_cat/count?format=json")
     assert status == 200
     assert "count" in body[0]
+
+
+def _authenticate(role=None, password=None, run_as=None, client=None):
+    import http.client
+
+    own = client is None
+    if own:
+        client = http.client.HTTPConnection(HOST, PORT, timeout=600)
+    headers = {"Authorization": AUTH if role is None else "Basic " +
+               base64.b64encode(f"{role}:{password}".encode()).decode()}
+    if run_as is not None:
+        headers["es-security-runas-user"] = run_as
+    try:
+        client.request("GET", "/_security/_authenticate", headers=headers)
+        response = client.getresponse()
+        return response.status, json.loads(response.read())
+    finally:
+        if own:
+            client.close()
+
+
+def test_authenticate_names_the_role_and_its_realm():
+    status, body = _authenticate()
+    assert status == 200, body
+    assert body["username"] == USER, body
+    assert body["enabled"] is True, body
+    assert body["authentication_type"] == "realm", body
+    assert body["authentication_realm"]["type"] == "native", body
+    assert body["lookup_realm"] == body["authentication_realm"], body
+
+
+def test_run_as_runs_the_request_as_another_role():
+    target = "drv_es_runas"
+    login = "drv_es_runas_login"
+    group = "drv_es, group"
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+        pg.execute(f"DROP ROLE IF EXISTS {target}")
+        pg.execute(f"DROP ROLE IF EXISTS {login}")
+        pg.execute(f'DROP ROLE IF EXISTS "{group}"')
+        pg.execute(f"CREATE ROLE {target}")
+        pg.execute(f'CREATE ROLE "{group}"')
+        pg.execute(f"CREATE ROLE {login} LOGIN PASSWORD 'drv_es_pw'")
+    try:
+        status, body = _authenticate(run_as=target)
+        assert (status, body["username"]) == (200, target), body
+        status, body = _authenticate()
+        assert (status, body["username"]) == (200, USER), body
+        status, body = _authenticate(login, "drv_es_pw", run_as=target)
+        assert status == 403, body
+        assert body["error"]["type"] == "security_exception", body
+        status, body = _authenticate(login, "drv_es_pw")
+        assert (status, body["roles"]) == (200, []), body
+        with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+            pg.execute(f"GRANT {target} TO {login}")
+            pg.execute(f'GRANT "{group}" TO {login}')
+        status, body = _authenticate(login, "drv_es_pw", run_as=target)
+        assert (status, body["username"]) == (200, target), body
+        status, body = _authenticate(login, "drv_es_pw")
+        assert status == 200, body
+        assert sorted(body["roles"]) == sorted([target, group]), body
+        import http.client
+
+        kept = http.client.HTTPConnection(HOST, PORT, timeout=600)
+        try:
+            status, body = _authenticate(login, "drv_es_pw", run_as=target,
+                                         client=kept)
+            assert (status, body["username"]) == (200, target), body
+            with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+                pg.execute(f"REVOKE {target} FROM {login}")
+            status, body = _authenticate(login, "drv_es_pw", run_as=target,
+                                         client=kept)
+            assert status == 403, body
+        finally:
+            kept.close()
+        status, body = _authenticate(run_as="drv_es_runas_nobody")
+        assert status == 403, body
+        assert body["error"]["type"] == "security_exception", body
+    finally:
+        with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+            pg.execute(f"DROP ROLE {login}")
+            pg.execute(f"DROP ROLE {target}")
+            pg.execute(f'DROP ROLE "{group}"')
+
+
+def test_run_as_on_a_cached_bulk_statement_after_revoke_is_403(index):
+    import http.client
+
+    target = "drv_es_runas_bulk"
+    login = "drv_es_runas_bulk_login"
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+        pg.execute(f"DROP ROLE IF EXISTS {login}")
+        pg.execute(f"DROP ROLE IF EXISTS {target}")
+        pg.execute(f"CREATE ROLE {target}")
+        pg.execute(f"CREATE ROLE {login} LOGIN PASSWORD 'drv_es_pw' "
+                   f"IN ROLE {target}")
+        pg.execute(f"GRANT USAGE ON SCHEMA es TO {target}")
+        pg.execute(f"GRANT INSERT, SELECT ON es.{index} TO {target}")
+    kept = http.client.HTTPConnection(HOST, PORT, timeout=600)
+    headers = {
+        "Authorization": "Basic " + base64.b64encode(
+            f"{login}:drv_es_pw".encode()).decode(),
+        "es-security-runas-user": target,
+        "Content-Type": "application/x-ndjson",
+    }
+
+    def bulk(doc):
+        kept.request("POST", f"/{index}/_bulk", headers=headers,
+                     body='{"index":{}}\n' + json.dumps(doc) + "\n")
+        response = kept.getresponse()
+        return response.status, json.loads(response.read())
+
+    try:
+        status, body = bulk({"title": "first"})
+        assert status == 200, body
+        status, body = bulk({"title": "cached"})
+        assert status == 200, body
+        with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+            pg.execute(f"REVOKE {target} FROM {login}")
+        status, body = bulk({"title": "revoked"})
+        assert status == 403, body
+        assert body["error"]["type"] == "security_exception", body
+    finally:
+        kept.close()
+        with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+            pg.execute(f"REVOKE ALL ON es.{index} FROM {target}")
+            pg.execute(f"REVOKE USAGE ON SCHEMA es FROM {target}")
+            pg.execute(f"DROP ROLE {login}")
+            pg.execute(f"DROP ROLE {target}")

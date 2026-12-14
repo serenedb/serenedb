@@ -1,0 +1,21 @@
+statement ok
+CREATE FUNCTION fspc_oid() RETURNS oid LANGUAGE sql SET search_path = public AS $$ SELECT 'pg_class'::regclass::oid $$;
+
+
+statement ok
+CREATE FUNCTION fspc_name() RETURNS text LANGUAGE sql SET search_path = public AS $$ SELECT to_regclass('pg_namespace')::text $$;
+
+
+query
+SELECT fspc_oid() = 'pg_class'::regclass::oid AS same_oid, fspc_name() AS name;
+----
+same_oid	name
+t	pg_namespace
+
+
+statement ok
+DROP FUNCTION fspc_oid();
+
+
+statement ok
+DROP FUNCTION fspc_name();

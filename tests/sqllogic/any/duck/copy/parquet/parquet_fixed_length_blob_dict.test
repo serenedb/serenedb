@@ -1,0 +1,24 @@
+show-column-names false
+
+control substitution on
+
+# description: Parquet file with dictionary of fixed length byte arrays
+
+query
+SELECT
+    MIN(sfc_key), MAX(sfc_key),
+    MIN(gps_time), MAX(gps_time),
+    MIN(intensity), MAX(intensity),
+    MIN(classification), MAX(classification),
+    MIN(return_number), MAX(return_number),
+    MIN(number_of_returns), MAX(number_of_returns)
+FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/sorted.zstd_18_131072_small.parquet')
+----
+\\x00a065fbf87cf0a85f74169a	\\x032cdf2429f513119b116b10	205949378.92443183	205949634.3036811	4	1035	1	9	1	5	1	7
+
+# Project the byte length directly from a FIXED_LEN_BYTE_ARRAY column
+query
+SELECT DISTINCT octet_length(sfc_key)
+FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/sorted.zstd_18_131072_small.parquet')
+----
+12

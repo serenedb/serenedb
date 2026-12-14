@@ -21,14 +21,14 @@
 #include <absl/algorithm/container.h>
 
 #include <cmath>
-#include <duckdb/common/types/variant.hpp>
-#include <duckdb/function/cast/cast_statistics.hpp>
-#include <duckdb/storage/statistics/base_statistics.hpp>
-#include <duckdb/storage/statistics/string_stats.hpp>
-#include <duckdb/storage/statistics/struct_stats.hpp>
-#include <duckdb/storage/statistics/variant_stats.hpp>
+#include <iresearch/common/types/variant.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
-#include <iresearch/formats/column/segment_columns.hpp>
+#include <iresearch/function/cast/cast_statistics.hpp>
+#include <iresearch/index/segment_reader.hpp>
+#include <iresearch/storage/statistics/base_statistics.hpp>
+#include <iresearch/storage/statistics/string_stats.hpp>
+#include <iresearch/storage/statistics/struct_stats.hpp>
+#include <iresearch/storage/statistics/variant_stats.hpp>
 #include <iresearch/utils/string.hpp>
 #include <vector>
 

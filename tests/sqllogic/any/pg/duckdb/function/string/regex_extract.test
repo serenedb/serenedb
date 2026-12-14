@@ -1,0 +1,25 @@
+mode skip https://github.com/serenedb/serenedb/issues/3019
+# description: regex extract test
+
+statement ok
+CREATE TABLE test (s VARCHAR, p VARCHAR, i INT)
+
+statement ok
+INSERT INTO test VALUES
+    ('foobarbaz', 'b..', 0),
+    ('foobarbaz', 'b..', 1),
+    ('foobarbaz', '(b..)(b..)', 0),
+    ('foobarbaz', '(b..)(b..)', 1),
+    ('foobarbaz', '(b..)(b..)', 2)
+
+statement ok
+CREATE TABLE test_opts (s VARCHAR, p VARCHAR, o VARCHAR)
+
+statement ok
+INSERT INTO test_opts VALUES ('foobarbaz', 'b..', 'i'), ('FOOBARBAZ', 'b..', 'i')
+
+# 'k' is rejected by regexp_replace
+statement error
+SELECT regexp_replace('foobarbaz', 'b..', 'X', 'k')
+----
+db error: ERROR: invalid regular expression option: "k"

@@ -20,8 +20,10 @@
 
 #include <iresearch/analysis/delimited_tokenizer.hpp>
 #include <iresearch/analysis/token_batch.hpp>
+#include <iresearch/analysis/typed_tokenizer_impl.hpp>
 #include <iresearch/analysis/wildcard_tokenizer.hpp>
 
+#include "mock_tokenizer.hpp"
 #include "tests_shared.hpp"
 #include "token_sink_utils.hpp"
 
@@ -38,10 +40,8 @@ std::unique_ptr<irs::analysis::WildcardTokenizer> MakeWildcard(
 }
 
 class FlakyBaseTokenizer final
-  : public irs::analysis::TypedTokenizer<FlakyBaseTokenizer> {
+  : public tests::MockTokenizer<FlakyBaseTokenizer> {
  public:
-  irs::TokenTraits Traits() const noexcept final { return {}; }
-
   template<irs::TokenLayout Layout>
   bool DoFill(duckdb::string_t raw, irs::TokenSink& sink) {
     const std::string_view value{raw.GetData(), raw.GetSize()};
@@ -51,10 +51,8 @@ class FlakyBaseTokenizer final
 };
 
 class SilentBaseTokenizer final
-  : public irs::analysis::TypedTokenizer<SilentBaseTokenizer> {
+  : public tests::MockTokenizer<SilentBaseTokenizer> {
  public:
-  irs::TokenTraits Traits() const noexcept final { return {}; }
-
   template<irs::TokenLayout Layout>
   bool DoFill(duckdb::string_t, irs::TokenSink&) {
     return true;
@@ -62,10 +60,8 @@ class SilentBaseTokenizer final
 };
 
 class OmegaPrefixBaseTokenizer final
-  : public irs::analysis::TypedTokenizer<OmegaPrefixBaseTokenizer> {
+  : public tests::MockTokenizer<OmegaPrefixBaseTokenizer> {
  public:
-  irs::TokenTraits Traits() const noexcept final { return {}; }
-
   template<irs::TokenLayout Layout>
   bool DoFill(duckdb::string_t raw, irs::TokenSink& sink) {
     std::string term = "\xCF\x89";

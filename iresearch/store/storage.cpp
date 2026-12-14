@@ -23,17 +23,18 @@
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 
-#include <duckdb/common/error_data.hpp>
-#include <duckdb/common/open_file_info.hpp>
-#include <duckdb/common/path.hpp>
-#include <duckdb/common/types/value.hpp>
-#include <duckdb/main/database_file_opener.hpp>
 #include <exception>
+#include <iresearch/common/error_data.hpp>
+#include <iresearch/common/open_file_info.hpp>
+#include <iresearch/common/path.hpp>
+#include <iresearch/common/types/value.hpp>
+#include <iresearch/main/database_file_opener.hpp>
 #include <iterator>
 #include <utility>
 #include <vector>
 
 #include "iresearch/index/file_names.hpp"
+#include "iresearch/utils/bit_utils.hpp"
 #include "iresearch/utils/log.hpp"
 
 namespace irs {
@@ -124,6 +125,14 @@ FileTracker::~FileTracker() {
   if (_released) {
     _released->Release(std::move(_name), _kinds);
   }
+}
+
+SegmentFiles FileTracker::Written(uint64_t id) const noexcept {
+  SegmentFiles files{.id = id};
+  ForEachSetBit(_kinds, [&](uint32_t bit) {
+    files.Add(static_cast<uint8_t>(1U << bit), id, _files[bit]);
+  });
+  return files;
 }
 
 void FileTracker::Remove() noexcept {

@@ -1,0 +1,75 @@
+mode skip https://github.com/serenedb/serenedb/issues/3060
+show-column-names false
+control comparemode duckdb
+
+# description: Test ALTER TABLE RENAME COLUMN with transactions
+
+statement ok
+SET default_transaction_invalidation_policy='SYNTACTIC_ERRORS_DO_NOT_INVALIDATE';
+
+# CREATE TABLE
+connection con1
+statement ok
+CREATE TABLE test(
+	i INTEGER,
+	j INTEGER
+)
+
+# start two transactions
+connection con1
+statement ok
+START TRANSACTION
+
+connection con2
+statement ok
+START TRANSACTION
+
+# rename column in first transaction
+connection con1
+statement ok
+ALTER TABLE test RENAME COLUMN i TO k
+
+# first transaction should see the new name
+connection con1
+statement error
+SELECT i FROM test
+
+connection con1
+statement ok
+SELECT k FROM test
+
+# second transaction should still consider old name
+connection con2
+statement ok
+SELECT i FROM test
+
+connection con2
+statement error
+SELECT k FROM test
+
+# now commit
+connection con1
+statement ok
+COMMIT
+
+# second transaction should still see old name
+connection con2
+statement ok
+SELECT i FROM test
+
+connection con2
+statement error
+SELECT k FROM test
+
+# now rollback the second transasction
+# it should now see the new name
+connection con2
+statement ok
+COMMIT
+
+connection con1
+statement error
+SELECT i FROM test
+
+statement ok
+SELECT k FROM test

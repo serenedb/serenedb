@@ -21,10 +21,10 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/common/vector_operations/vector_operations.hpp>
-#include <duckdb/parallel/task_executor.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/vector_operations/vector_operations.hpp>
 #include <iresearch/index/segment_view.hpp>
+#include <iresearch/parallel/task_executor.hpp>
 #include <iresearch/search/top/make.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <numeric>
@@ -421,7 +421,7 @@ void PrefetchColumns(
   std::vector<duckdb::FileRange> extents;
   for (size_t u = 0; u < units.size();) {
     const auto seg = units[u].seg;
-    const auto& columns = g.reader[seg].Base().Columns();
+    const auto& columns = g.reader[seg].Base().Reader();
     extents.clear();
     for (; u < units.size() && units[u].seg == seg; ++u) {
       const auto& unit = units[u];

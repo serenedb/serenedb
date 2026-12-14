@@ -25,25 +25,28 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
-#include <duckdb.hpp>
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/common/memory_file_system.hpp>
-#include <duckdb/common/memory_mapped_file.hpp>
-#include <duckdb/common/query_context.hpp>
 #include <filesystem>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/common/memory_file_system.hpp>
+#include <iresearch/common/memory_mapped_file.hpp>
+#include <iresearch/common/query_context.hpp>
+#include <iresearch/duckdb.hpp>
 #include <iresearch/formats/column/codecs/registry.hpp>
 #include <iresearch/formats/column/col_writer.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/column_writer.hpp>
 #include <iresearch/formats/column/internal/gather_arms.hpp>
 #include <iresearch/formats/column/read_context.hpp>
-#include <iresearch/formats/column/segment_columns.hpp>
+#include <iresearch/formats/format_utils.hpp>
+#include <iresearch/index/segment_meta.hpp>
+#include <iresearch/index/segment_reader.hpp>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/string.hpp>
 #include <map>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -171,7 +174,8 @@ const Data& GetData(Shape shape) {
   return *slot;
 }
 
-void Write(irs::FileTracker& tracker, const Data& data, uint64_t gap = 0) {
+void Write(irs::FileTracker& tracker, const Data& data, uint64_t gap = 0,
+           irs::SegmentMeta* meta = nullptr) {
   irs::ColWriter w{CsDb(), tracker, irs::WriteTier::Merge};
   auto& cw = w.OpenColumn(kField, data.type);
   uint64_t row = 0;
@@ -188,6 +192,15 @@ void Write(irs::FileTracker& tracker, const Data& data, uint64_t gap = 0) {
     row += chunk->size();
   }
   w.Commit(row);
+  if (meta) {
+    const auto reader = w.TakeReader();
+    *meta =
+      irs::ParseSegmentBody(CsDb(), tracker.Written(0),
+                            irs::format_utils::View(irs::WriteSegment(
+                              tracker, [&](duckdb::BinarySerializer& out) {
+                                irs::WriteSegmentColumns(out, *reader);
+                              })));
+  }
 }
 
 const std::filesystem::path& SegRoot() {
@@ -208,7 +221,7 @@ struct Seg {
   explicit Seg(Shape shape) : root{SegPath(shape).string()} {}
 
   std::string root;
-  std::unique_ptr<irs::SegmentColumns> reader;
+  std::unique_ptr<irs::SegmentReader> reader;
   const irs::ColumnReader* col = nullptr;
 };
 
@@ -287,11 +300,14 @@ const Seg& GetSeg(Shape shape) {
   slot = std::make_unique<Seg>(shape);
   auto& fs = duckdb::FileSystem::GetFileSystem(CsDb());
   irs::FileTracker tracker{fs, slot->root, kSeg};
-  Write(tracker, GetData(shape));
-  slot->reader = std::make_unique<irs::SegmentColumns>(
-    CsDb(), fs, slot->root, kSeg,
-    tracker.Files()[irs::KindIndex(irs::kColFile)],
-    duckdb::MappedFileAccess::RANDOM);
+  irs::SegmentMeta meta;
+  Write(tracker, GetData(shape), 0, &meta);
+  slot->reader = std::make_unique<irs::SegmentReader>(
+    CsDb(),
+    irs::format_utils::OpenInput(
+      fs, slot->root, irs::FileName(kSeg, irs::kColFile),
+      tracker.Written(0).Size(irs::kColFile), duckdb::MappedFileAccess::RANDOM),
+    std::move(meta));
   slot->col = slot->reader->Column(kField);
   if (slot->col == nullptr) {
     std::fprintf(stderr, "column missing\n");
@@ -509,13 +525,13 @@ NESTED_CASES(DenseGather);
 NESTED_CASES(PointGather);
 
 static int Main(int argc, char** argv) {
-  irs::DuckDBEngine::Instance().Initialize();
+  sdb::bench::InitEngine();
   benchmark::Initialize(&argc, argv);
   benchmark::RunSpecifiedBenchmarks();
   benchmark::Shutdown();
   std::error_code ec;
   std::filesystem::remove_all(SegRoot(), ec);
-  irs::DuckDBEngine::Instance().Shutdown();
+  sdb::bench::StopEngine();
   return 0;
 }
 

@@ -1,0 +1,45 @@
+show-column-names false
+control comparemode duckdb
+
+statement ok
+CREATE DATABASE db;
+
+statement ok
+CREATE TABLE db.t(a INTEGER)
+
+statement ok
+INSERT INTO db.t VALUES (1)
+
+connection con1
+statement ok
+BEGIN
+
+connection con1
+query
+SELECT * FROM db.t
+----
+1
+
+statement ok
+INSERT INTO db.t VALUES (2)
+
+connection con1
+statement ok
+CHECKPOINT db
+
+# Insert within the transaction after checkpoint.
+connection con1
+statement ok
+INSERT INTO db.t VALUES (3)
+
+connection con1
+statement ok
+COMMIT
+
+# All values should be visible: 1 (before txn), 2 (concurrent insert), 3 (in-txn post-checkpoint).
+query
+SELECT * FROM db.t ORDER BY a
+----
+1
+2
+3

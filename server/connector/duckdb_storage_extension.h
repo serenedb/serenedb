@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include <duckdb.hpp>
+#include <iresearch/duckdb.hpp>
 #include <memory>
 #include <string_view>
 #include <vector>

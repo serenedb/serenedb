@@ -1,0 +1,14 @@
+mode skip https://github.com/serenedb/serenedb/issues/3032
+show-column-names false
+
+# description: Issue #6092 - Unreserved keywords used as column names don't retain their casing
+
+statement ok
+CREATE TABLE people(Name VARCHAR, STATE VARCHAR, Country VARCHAR);
+
+query rowsort
+DESCRIBE people
+----
+Country	VARCHAR	YES	NULL	NULL	NULL
+Name	VARCHAR	YES	NULL	NULL	NULL
+STATE	VARCHAR	YES	NULL	NULL	NULL

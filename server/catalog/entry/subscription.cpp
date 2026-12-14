@@ -20,7 +20,7 @@
 
 #include "catalog/entry/subscription.h"
 
-#include <duckdb/parser/parsed_data/alter_table_info.hpp>
+#include <iresearch/parser/parsed_data/alter_table_info.hpp>
 #include <utility>
 
 #include "catalog/transaction.h"

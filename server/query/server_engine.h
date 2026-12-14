@@ -20,10 +20,9 @@
 
 #pragma once
 
-#include <duckdb/main/database.hpp>
+#include <iresearch/main/database.hpp>
+#include <iresearch/utils/registry.hpp>
 #include <string_view>
-
-#include "server/utils/registry.h"
 
 namespace duckdb {
 
@@ -55,4 +54,4 @@ struct SqlFunctions {
 }  // namespace sdb::server::query
 
 #define SDB_SQL_FUNCTIONS \
-  const ::sdb::Registry<::sdb::server::query::SqlFunctions>::Register
+  const ::irs::Registry<::sdb::server::query::SqlFunctions>::Register

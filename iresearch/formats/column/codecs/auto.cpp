@@ -23,7 +23,7 @@
 
 #include <algorithm>
 #include <array>
-#include <duckdb/common/types.hpp>
+#include <iresearch/common/types.hpp>
 #include <span>
 #include <utility>
 
@@ -276,7 +276,6 @@ std::span<const Variant> NamedVariants(
   switch (type) {
     case COMPRESSION_DICT_LZ4:
     case COMPRESSION_DICT_ZSTD:
-    case COMPRESSION_DICT_ZXC:
       return kNamedDictionaryFrames;
     default:
       return {};

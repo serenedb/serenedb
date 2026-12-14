@@ -1,0 +1,44 @@
+show-column-names false
+control comparemode duckdb
+
+# description: https://github.com/duckdb/duckdb-spatial/issues/852
+# Verify && spatial join rewrites are restricted to GEOMETRY operands to prevent crashes on plain LIST columns.
+
+onlyif duckdb
+statement ok
+LOAD spatial
+
+statement ok
+CREATE TABLE a AS SELECT * FROM (VALUES (1, [10, 20, 30]::ubigint[]), (2, [40, 50]::ubigint[])) t(id, cells);
+
+statement ok
+CREATE TABLE b AS SELECT * FROM (VALUES (1, [20, 25]::ubigint[]), (2, [99]::ubigint[])) t(id, cells);
+
+# Test with VARCHAR lists to ensure fix is type-agnostic
+statement ok
+CREATE TABLE c AS SELECT * FROM (VALUES (1, ['a', 'b']::varchar[]), (2, ['c']::varchar[])) t(id, cells);
+
+statement ok
+CREATE TABLE d AS SELECT * FROM (VALUES (1, ['b', 'z']::varchar[]), (2, ['q']::varchar[])) t(id, cells);
+
+# Verify legitimate GEOMETRY && GEOMETRY still uses the spatial join
+statement ok
+CREATE TABLE lhs AS
+SELECT ST_Point(x, y) AS geom, (y * 50) + x // 10 AS id
+FROM generate_series(0, 100, 10) r1(x), generate_series(0, 100, 10) r2(y);
+
+statement ok
+CREATE TABLE rhs AS SELECT ST_MakeEnvelope(20, 20, 50, 50) AS geom;
+
+query
+SELECT count(*) FROM lhs, rhs WHERE ST_Intersects(lhs.geom, rhs.geom);
+----
+16
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT count(*) FROM lhs, rhs WHERE ST_Intersects(lhs.geom, rhs.geom);
+----
+physical_plan	<REGEX>:.*SPATIAL_JOIN.*Join Type: INNER.*

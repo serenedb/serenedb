@@ -1,0 +1,44 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: WAL cannot alter table
+
+statement ok
+CREATE DATABASE db1;
+
+statement ok
+USE db1;
+
+statement ok
+CREATE TABLE t2(c1 INT);
+
+statement ok
+CHECKPOINT;
+
+statement ok
+ALTER TABLE t2 ALTER c1 SET DEFAULT 0;
+
+statement ok
+CREATE DATABASE db2;
+
+statement ok
+USE db2;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+INSERT INTO db1.t2 DEFAULT VALUES
+
+query
+SELECT * FROM db1.t2
+----
+0

@@ -27,10 +27,10 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
-#include <duckdb.hpp>
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
 #include <iresearch/analysis/keyword_tokenizer.hpp>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/duckdb.hpp>
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/index/segment_session.hpp>
@@ -60,9 +60,11 @@ inline duckdb::DatabaseInstance& EngineDb() {
 
 inline catalog::ColumnTokenizer KeywordTokenizer(irs::field_id) {
   static auto gTokenizer = std::make_shared<catalog::Tokenizer>(
-    search::Features{},
-    irs::analysis::TokenizerConfig{.config = irs::KeywordTokenizer::Options{}});
-  return {.analyzer = gTokenizer->Acquire(EngineContext()),
+    search::Features{}, irs::analysis::TokenizerOptions{
+                          .config = irs::KeywordTokenizer::Options{}});
+  return {.analyzer = irs::analysis::TokenizerPool::Acquire(
+            gTokenizer->Bind(EngineContext(), duckdb::LogicalType::VARCHAR),
+            EngineContext()),
           .features = irs::IndexFeatures::None};
 }
 

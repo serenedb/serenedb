@@ -22,7 +22,7 @@
 
 #include <absl/algorithm/container.h>
 
-#include <duckdb/main/extension/extension_loader.hpp>
+#include <iresearch/main/extension/extension_loader.hpp>
 #include <iresearch/utils/assert.hpp>
 
 namespace sdb::pg {

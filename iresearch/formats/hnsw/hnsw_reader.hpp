@@ -21,16 +21,17 @@
 #pragma once
 
 #include <cstdint>
+#include <iresearch/storage/external_file_cache/input_file_reader.hpp>
 #include <memory>
 #include <vector>
 
 #include "iresearch/formats/hnsw/hnsw_bases.hpp"
 #include "iresearch/formats/hnsw/hnsw_graph.hpp"
-#include "iresearch/formats/index/idx_footer.hpp"
+#include "iresearch/formats/index/index_meta.hpp"
 #include "iresearch/formats/ivf/quantizer.hpp"
 #include "iresearch/search/detail/vector_filter_options.hpp"
-#include "iresearch/utils/blocking_once.hpp"
 #include "iresearch/utils/huge_page_allocator.hpp"
+#include "iresearch/utils/lazy.hpp"
 #include "iresearch/utils/parallel_for.hpp"
 
 namespace irs {
@@ -75,7 +76,7 @@ class HnswIndex final {
                              std::span<const float> query,
                              VectorMetric metric) const;
 
-  std::shared_ptr<const HnswData> Load(Parallel parallel) const;
+  const HnswData& Load(Parallel parallel) const;
 
   const HnswHeader& Header() const noexcept { return _meta.header; }
 
@@ -85,13 +86,13 @@ class HnswIndex final {
                                   const VectorFilterOptions& opts,
                                   HnswSearchLimits limits,
                                   AnnQueryCache* cache) const;
+  HnswData Decode(duckdb::InputFileReader& in, Parallel parallel) const;
 
   HnswMeta _meta;
   field_id _field;
   HnswBases& _bases;
   const duckdb::InputFile& _file;
-  mutable BlockingOnce _load;
-  mutable std::shared_ptr<const HnswData> _data;
+  Lazy<HnswData> _data;
 };
 
 }  // namespace irs

@@ -1,0 +1,17 @@
+# description: ALTER TYPE with expression using multiple columns
+
+statement ok
+CREATE TABLE test(i INTEGER, j INTEGER)
+
+statement ok
+INSERT INTO test VALUES (1, 1), (2, 2)
+
+statement ok
+ALTER TABLE test ALTER i TYPE INTEGER USING 2*(i+j)
+
+query rowsort
+SELECT * FROM test
+----
+i	j
+4	1
+8	2

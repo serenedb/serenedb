@@ -32,10 +32,10 @@
 #include <chrono>
 #include <cstdint>
 #include <deque>
-#include <duckdb/common/error_data.hpp>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/main/attached_database.hpp>
 #include <exception>
+#include <iresearch/common/error_data.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/main/attached_database.hpp>
 #include <iresearch/utils/index_utils.hpp>
 #include <iresearch/utils/log.hpp>
 #include <memory>
@@ -96,9 +96,8 @@ irs::CompactionPolicy MakeTierPolicy(const TasksSettings& settings, bool small,
   return irs::index_utils::MakePolicy(tier);
 }
 
-bool DoCompaction(std::shared_ptr<Store> idx, irs::CompactionPolicy policy,
-                  SearchEngine& engine) {
-  absl::Cleanup release_slot = [&engine] { engine.ReleaseCompaction(); };
+bool DoCompaction(const std::shared_ptr<Store>& idx,
+                  const irs::CompactionPolicy& policy) {
   SDB_IF_FAILURE("SearchCompactionTask::lockInvertedIndexStorage") {
     THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
   }
@@ -126,7 +125,7 @@ bool DoCompaction(std::shared_ptr<Store> idx, irs::CompactionPolicy policy,
              "ms while compacting Search index '", idx->GetId(),
              "': ", res.message());
   }
-  return !empty_compaction;
+  return res.ok() && !empty_compaction;
 }
 
 // Fan out one CompactUnsafe per currently-free global slot. Each merge is
@@ -160,8 +159,15 @@ std::vector<yaclib::FutureOn<bool>> LaunchCompactionFanout(
         engine.ReleaseCompaction();
         return false;
       }
-      auto policy = MakeTierPolicy(settings, small, idle);
-      return DoCompaction(std::move(idx), std::move(policy), engine);
+      absl::Cleanup release_slot = [&engine] { engine.ReleaseCompaction(); };
+      const auto policy = MakeTierPolicy(settings, small, idle);
+      bool produced = false;
+      while (!ShouldStop() && settings.compaction_interval_msec != 0 &&
+             DoCompaction(idx, policy)) {
+        produced = true;
+        idx->RequestCleanup();
+      }
+      return produced;
     }));
   }
   return runs;
@@ -216,11 +222,11 @@ yaclib::Future<> Compact(std::shared_ptr<Target> target) {
         co_await yaclib::Await(runs.begin(), runs.end());
         for (auto& run : runs) {
           const auto r = std::move(run).Touch();
-          produced |= r.State() == yaclib::ResultState::Value && r.Value();
+          produced |= r && r.Value();
         }
       }
     }
-  } catch (const yaclib::ResultError<yaclib::StopError>&) {
+  } catch (const yaclib::StopException&) {
     SDB_TRACE(SEARCH, "background compaction stopped");
   } catch (const std::exception& e) {
     SDB_WARN(SEARCH, "background compaction failed: ",
@@ -351,7 +357,7 @@ yaclib::Future<> MaintenanceLoop(yaclib::WaitGroup<>& jobs) {
       co_await s.Delay(std::clamp<Clock::duration>(
         next - Clock::now(), std::chrono::milliseconds{1}, kPoll));
     }
-  } catch (const yaclib::ResultError<yaclib::StopError>&) {
+  } catch (const yaclib::StopException&) {
     SDB_TRACE(SEARCH, "maintenance loop stopped");
   } catch (const std::exception& ex) {
     SDB_ERROR(SEARCH, "maintenance loop terminated by exception: ",

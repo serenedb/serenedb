@@ -18,46 +18,25 @@ INSERT INTO hd SELECT i, [i::FLOAT, 0, 0, 0, 0, 0, 0, 0]::FLOAT[8], i % 10, i,
 FROM range(3000) t(i);
 
 query
-EXPLAIN SELECT pk FROM hd WHERE cat = 4 AND num < 2000 AND tag @@ 'even'
+EXPLAIN (FORMAT compact) SELECT pk FROM hd WHERE cat = 4 AND num < 2000 AND tag @@ 'even'
   ORDER BY emb <-> [1500.4, 0, 0, 0, 0, 0, 0, 0]::FLOAT[8] LIMIT 4;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────────────────────────────────────╮
-│ Table: hd                                                                │
-│ Index Filter:                                                            │
-│ ╭─ And ───────────────╮                                                  │
-│ ╰──────────┬──────────╯                                                  │
-│            ├────────────────────────┬───────────────────────╮            │
-│ ╭─ Terms ──┴──────────╮  ╭─ Terms ──┴─────────╮  ╭─ Granular Range ────╮ │
-│ │ Field: cat(numeric) │  │ Field: tag(string) │  │ Field: num(numeric) │ │
-│ │ Values: 4           │  │ Values: 'even'     │  │ Range: <2000        │ │
-│ ╰─────────────────────╯  ╰────────────────────╯  ╰─────────────────────╯ │
-│ Index or Column Filter: num < 2000, cat = 4                              │
-│ Score: l2_distance(emb, FLOAT[8])                                        │
-│ Top: 4                                                                   │
-│ Projections: pk                                                          │
-│ ~600 rows                                                                │
-╰──────────────────────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=600) Table: hd; Index or Column Filter: (num < 2000), (cat = 4); Score: l2_distance(emb, FLOAT[8]); Top: 4; Projections: pk
+  Index Filter:
+    And
+      Terms {Field: cat(numeric); Values: 4}
+      Terms {Field: tag(string); Values: 'even'}
+      Granular Range {Field: num(numeric); Range: <2000}
 
 query
-EXPLAIN SELECT pk FROM hd WHERE cat = 3 AND extra = 5
+EXPLAIN (FORMAT compact) SELECT pk FROM hd WHERE cat = 3 AND extra = 5
   ORDER BY emb <-> [1500.4, 0, 0, 0, 0, 0, 0, 0]::FLOAT[8] LIMIT 4;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────╮
-│ Table: hd                         │
-│ Index Filter:                     │
-│ ╭─ Term ──────────────╮           │
-│ │ Field: cat(numeric) │           │
-│ │ Value: 3            │           │
-│ ╰─────────────────────╯           │
-│ Column Filter: extra = 5          │
-│ Index or Column Filter: cat = 3   │
-│ Score: l2_distance(emb, FLOAT[8]) │
-│ Top: 4                            │
-│ Projections: pk                   │
-│ ~47 rows                          │
-╰───────────────────────────────────╯
+IRESEARCH_SCAN (est=47) Table: hd; Column Filter: (extra = 5); Index or Column Filter: (cat = 3); Score: l2_distance(emb, FLOAT[8]); Top: 4; Projections: pk
+  Index Filter:
+    Term {Field: cat(numeric); Value: 3}
 
 statement ok
 SET sdb_hnsw_filter_mode = 'walk';

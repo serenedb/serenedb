@@ -1,0 +1,19 @@
+mode skip https://github.com/serenedb/serenedb/issues/3048
+show-column-names false
+control comparemode duckdb
+
+# description: Test cardinality function for maps
+
+# Note: this is **incredibly** slow on debug
+
+query rowsort all_types
+SELECT columns(*)
+FROM test_all_types()
+WHERE bool IS NOT NULL;
+----
+
+query rowsort all_types
+SELECT map([columns(*)], [columns(*)])[columns(*)]
+FROM test_all_types()
+WHERE bool IS NOT NULL;
+----

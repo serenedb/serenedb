@@ -1,0 +1,66 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# Reset this small fixture for each test.
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.truncate_partitioned_bigint;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.truncate_partitioned_bigint (
+    id BIGINT,
+    nested STRUCT(value BIGINT),
+    name VARCHAR
+)
+PARTITIONED BY (truncate(100000, nested.value)) WITH ('format-version' = '2');
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.truncate_partitioned_bigint
+VALUES
+    (1,  {'value': 10000000000001}, 'row_1'),
+    (2,  {'value': 10000000000002}, 'row_2'),
+    (3,  {'value': 10000000000003}, 'row_3'),
+    (4,  {'value': 10001000000000}, 'row_4'),
+    (5,  {'value': 10001000001000}, 'row_5'),
+    (6,  {'value': 10001000002000}, 'row_6'),
+    (7,  {'value': 10001000003000}, 'row_7'),
+    (8,  {'value': 10002000000000}, 'row_8'),
+    (9,  {'value': 10002000001000}, 'row_9');
+
+statement ok
+create view scan as select * from my_datalake.default_${__DATABASE__}.truncate_partitioned_bigint;
+
+query
+select count(*) from scan;
+----
+9
+
+# unconstrained query reads all files
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+explain analyze select * from scan;
+----
+analyzed_plan	<REGEX>:.*Total Files Read: 3\s+.*
+
+query
+select count(*) from scan where nested.value >= 10001000003000;
+----
+3
+
+query
+explain analyze select * from scan where nested.value >= 10001000003000;
+----
+analyzed_plan	<REGEX>:.*Total Files Read: 2\s+.*

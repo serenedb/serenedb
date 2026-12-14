@@ -1,0 +1,30 @@
+show-column-names false
+
+# description: Test back and forth update of string NULL values with many strings
+
+statement ok
+create table t (id int, col varchar);
+
+statement ok
+insert into t (id) select range as id from range(0, 1000000);
+
+query
+SELECT COUNT(*), COUNT(id), COUNT(col) FROM t
+----
+1000000	1000000	0
+
+statement ok
+update t set col = 'x';
+
+query
+SELECT COUNT(*), COUNT(id), COUNT(col) FROM t
+----
+1000000	1000000	1000000
+
+statement ok
+update t set col = NULL;
+
+query
+SELECT COUNT(*), COUNT(id), COUNT(col) FROM t
+----
+1000000	1000000	0

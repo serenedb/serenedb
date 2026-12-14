@@ -208,17 +208,10 @@ id	l	p
 3	pudge plays again	9
 
 query
-EXPLAIN SELECT id, lower(body), price * 2 FROM pq_inc_expr;
+EXPLAIN (FORMAT compact) SELECT id, lower(body), price * 2 FROM pq_inc_expr;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────╮
-│ Index: pq_inc_expr            │
-│ Lookup: parquet               │
-│ Projections: id (l),          │
-│              lower(body) (i), │
-│              (price * 2) (i)  │
-│ ~3 rows                       │
-╰───────────────────────────────╯
+IRESEARCH_SCAN (est=3) Index: pq_inc_expr; Lookup: parquet; Projections: id (l), lower(body) (i), (price * 2) (i)
 
 query
 SELECT id FROM pq_inc_expr WHERE lower(body) = 'anchin reads manga';
@@ -227,17 +220,10 @@ id
 2
 
 query
-EXPLAIN SELECT id FROM pq_inc_expr WHERE lower(body) = 'anchin reads manga';
+EXPLAIN (FORMAT compact) SELECT id FROM pq_inc_expr WHERE lower(body) = 'anchin reads manga';
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────╮
-│ Index: pq_inc_expr                 │
-│ Lookup: parquet                    │
-│ Projections: id                    │
-│ Column Filter:                     │
-│ lower(body) = 'anchin reads manga' │
-│ ~1 row                             │
-╰────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: pq_inc_expr; Lookup: parquet; Projections: id; Column Filter: (lower(body) = 'anchin reads manga')
 
 query
 SELECT id, upper(lower(body)) AS u FROM pq_inc_expr WHERE lower(body) @@ 'pudge' ORDER BY id;

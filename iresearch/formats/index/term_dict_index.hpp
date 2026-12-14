@@ -20,17 +20,18 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
-#include <duckdb/common/serializer/read_stream.hpp>
-#include <duckdb/common/serializer/write_stream.hpp>
-#include <string>
+#include <iresearch/common/serializer/write_stream.hpp>
+#include <iresearch/storage/external_file_cache/input_file_reader.hpp>
 #include <vector>
 
+#include "iresearch/formats/index/term_dict_format.hpp"
 #include "iresearch/formats/index/term_dict_key.hpp"
 #include "iresearch/formats/index/term_dict_meta.hpp"
 #include "iresearch/formats/index/term_dict_prefixes.hpp"
-#include "iresearch/formats/index/term_dict_root.hpp"
+#include "iresearch/formats/index/term_dict_separators.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/byte_set.hpp"
 #include "iresearch/utils/string.hpp"
@@ -50,111 +51,72 @@ constexpr bool GatesTerms(DictMember member, uint32_t width) noexcept {
 }
 
 struct DictSections {
-  PrefixTrie trie;
+  TrieDraft draft;
   ByteSet held;
   std::vector<byte_type> selected;
   std::vector<uint64_t> masks;
 };
 
+DictTrie BuildTrie(const FieldHead& head, bytes_view prefix, uint32_t blocks,
+                   const Separators& separators, DictSections&& sections);
+DictTrie ReadTrie(duckdb::InputFileReader& in, uint64_t size, uint32_t blocks,
+                  bool gated, field_id field);
+void WriteTrie(duckdb::WriteStream& out, const DictTrie& trie, bool gated);
+
 class DictIndex {
  public:
-  DictIndex(const FieldHead& head, bytes_view prefix, uint32_t blocks,
-            const Separators& separators, DictSections sections);
-  DictIndex(const FieldHead& head, bytes_view prefix, uint32_t blocks,
-            const Separators& separators, duckdb::ReadStream& in);
-
-  void Write(duckdb::WriteStream& out) const;
+  DictIndex(bytes_view prefix, bstring&& min, bstring&& max, uint32_t blocks,
+            bool gated, DictTrie&& trie);
 
   uint32_t Blocks() const noexcept { return _blocks; }
-  bool Small() const noexcept { return _blocks == 1; }
+  bool OneBlock() const noexcept { return _blocks == 1; }
   size_t MemoryBytes() const noexcept;
 
   bytes_view KeyPrefix() const noexcept {
-    return bytes_view{_min_key}.substr(0, _prefix_size);
+    return {_prefix.data(), _prefix_size};
   }
-  bytes_view MinKey() const noexcept { return _min_key; }
-  bytes_view MaxKey() const noexcept { return _max_key; }
-  bytes_view MinTerm() const noexcept {
-    return bytes_view{_min_key}.substr(_prefix_size);
-  }
-  bytes_view MaxTerm() const noexcept {
-    return bytes_view{_max_key}.substr(_prefix_size);
-  }
+  bytes_view MinTerm() const noexcept { return _min; }
+  bytes_view MaxTerm() const noexcept { return _max; }
 
   uint32_t BlockOf(Probe key) const noexcept {
-    return Small() ? 0 : static_cast<uint32_t>(_root.Find(key));
+    return OneBlock() ? 0 : _trie.trie.BlockOf(KeyOf(key).substr(_prefix_size));
   }
-  uint32_t BlockFrom(uint32_t block, Probe key) const noexcept {
-    return block + 1 < _blocks && _root.NotAfter(block + 1, key)
-             ? static_cast<uint32_t>(_root.FindFrom(block + 1, key))
-             : block;
+  uint32_t BlockHolding(Probe key) const noexcept {
+    return OneBlock()
+             ? 0
+             : _trie.trie.BlockHolding(KeyOf(key).substr(_prefix_size));
+  }
+  uint32_t BlockHolding(Probe key, PrefixTrie::Finger& finger) const noexcept {
+    return OneBlock()
+             ? 0
+             : _trie.trie.BlockHolding(KeyOf(key).substr(_prefix_size), finger);
   }
   uint32_t FindFrom(uint32_t block, Probe key) const noexcept {
-    return static_cast<uint32_t>(_root.FindFrom(block, key));
-  }
-  bytes_view Separator(uint32_t block) const noexcept {
-    return _root.Separator(block);
-  }
-  struct BlockBounds {
-    bytes_view lower;
-    bytes_view upper;
-    bool last;
-  };
-  BlockBounds Bounds(uint32_t block) const noexcept {
-    const bool last = block + 1 == _blocks;
-    return {
-      .lower = block == 0 ? bytes_view{_min_key} : _root.Separator(block),
-      .upper = last ? bytes_view{_max_key} : _root.Separator(block + 1),
-      .last = last,
-    };
-  }
-  bytes_view BlockPrefix(uint32_t block) const noexcept {
-    const auto bounds = Bounds(block);
-    return bounds.lower.substr(0,
-                               CommonPrefixLength(bounds.lower, bounds.upper));
+    return std::max(block, BlockOf(key));
   }
   uint32_t BlockEnd(bytes_view upper) const;
 
-  const PrefixTrie& Trie() const noexcept { return _trie; }
-
-  struct BlockLink {
-    uint32_t node;
-    uint32_t depth;
-  };
-  BlockLink Link(uint32_t block) const noexcept {
-    return {.node = _link_nodes[block],
-            .depth = _link_depths[block] +
-                     static_cast<uint32_t>(_trie.Chain().size())};
-  }
+  const PrefixTrie& Trie() const noexcept { return _trie.trie; }
+  bool Gated() const noexcept { return _gated; }
 
   BlockNeed NeedOf(const ByteSet& bytes) const noexcept;
   bool Holds(uint32_t block, BlockNeed need) const noexcept {
     if (need.bits == 0) {
       return !need.impossible;
     }
-    return (_masks[block] & need.bits) == need.bits;
+    return (_trie.masks[block] & need.bits) == need.bits;
   }
   bool MayHoldAny(const ByteSet& bytes) const noexcept {
-    return ((bytes.words[0] & _held.words[0]) |
-            (bytes.words[1] & _held.words[1]) |
-            (bytes.words[2] & _held.words[2]) |
-            (bytes.words[3] & _held.words[3])) != 0;
+    const auto& held = _trie.held.words;
+    return ((bytes.words[0] & held[0]) | (bytes.words[1] & held[1]) |
+            (bytes.words[2] & held[2]) | (bytes.words[3] & held[3])) != 0;
   }
 
  private:
-  DictIndex(const FieldHead& head, bytes_view prefix, uint32_t blocks);
-
-  bstring _min_key;
-  bstring _max_key;
-  Root _root;
-  PrefixTrie _trie;
-  std::vector<uint32_t> _link_nodes;
-  std::vector<uint8_t> _link_depths;
-  std::vector<uint64_t> _masks;
-  ByteSet _held{
-    .words = {~uint64_t{0}, ~uint64_t{0}, ~uint64_t{0}, ~uint64_t{0}}};
-  ByteSet _masked;
-  std::array<uint8_t, 256> _bits{};
+  bstring _min;
+  bstring _max;
+  DictTrie _trie;
+  std::array<byte_type, kMaxOrdinalBytes> _prefix{};
   uint32_t _prefix_size;
   uint32_t _blocks;
   bool _gated;

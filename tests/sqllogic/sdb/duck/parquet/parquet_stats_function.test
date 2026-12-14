@@ -1,0 +1,120 @@
+mode skip https://github.com/serenedb/serenedb/issues/3083
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test stats(col) function on Parquet files
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+# we can derive whether all values in a parquet column are NULL
+statement ok
+copy (select null i) to '${__TEST_DIR__}/all_null.parquet'
+
+# "Has No Null" is "false", meaning there are no non-NULL values
+query
+SELECT s.has_null, s.has_no_null FROM (select stats(i) s from '${__TEST_DIR__}/all_null.parquet')
+----
+t	f
+
+# create 0-9 with no NULL
+statement ok
+copy (select range i from range(10)) to '${__TEST_DIR__}/parquet_stats_function1.parquet'
+
+query
+select s.min, s.max, s.has_null, s.has_no_null from (select stats(i) s from read_parquet('${__TEST_DIR__}/parquet_stats_function1.parquet', union_by_name=true) limit 1)
+----
+0	9	f	t
+
+# create 100-109 with NULL
+statement ok
+copy (select range i from range(100, 110) union all select null i) to '${__TEST_DIR__}/parquet_stats_function2.parquet'
+
+query
+select s.min, s.max, s.has_null, s.has_no_null from (select stats(i) s from read_parquet('${__TEST_DIR__}/parquet_stats_function2.parquet', union_by_name=true) limit 1)
+----
+100	109	t	t
+
+# query combined WITHOUT union_by_name (should give back no stats)
+query
+select s.min, s.max, s.has_null, s.has_no_null from (select stats(i) s from read_parquet('${__TEST_DIR__}/parquet_stats_function*.parquet', union_by_name=false) limit 1)
+----
+NULL	NULL	t	t
+
+# now query combined WITH union_by_name (should give back stats)
+query
+select s.min, s.max, s.has_null, s.has_no_null from (select stats(i) s from read_parquet('${__TEST_DIR__}/parquet_stats_function*.parquet', union_by_name=true) limit 1)
+----
+0	109	t	t
+
+# nan_count overrides can_have_nan in optimizer statistics
+# 4096 rows: half NaN, a quarter 1, a quarter NULL - two row groups
+statement ok
+CREATE VIEW nan_data AS
+SELECT x::FLOAT f, x::DOUBLE d FROM (SELECT CASE WHEN i%4<2 THEN 'nan'::DOUBLE WHEN i%4=2 THEN 1 ELSE NULL END x FROM range(4096) t(i))
+
+# dictionary (default), PLAIN and BYTE_STREAM_SPLIT encoding
+statement ok
+COPY nan_data TO '${__TEST_DIR__}/nan_count_dict.parquet' (FORMAT PARQUET, ROW_GROUP_SIZE 2048)
+
+statement ok
+COPY nan_data TO '${__TEST_DIR__}/nan_count_plain.parquet' (FORMAT PARQUET, ROW_GROUP_SIZE 2048, PARQUET_VERSION V1, DICTIONARY_SIZE_LIMIT 0)
+
+statement ok
+COPY nan_data TO '${__TEST_DIR__}/nan_count_bss.parquet' (FORMAT PARQUET, ROW_GROUP_SIZE 2048, PARQUET_VERSION V2, DICTIONARY_SIZE_LIMIT 0)
+
+statement ok
+COPY (SELECT i::FLOAT f, i::DOUBLE d, i::HUGEINT h, i FROM range(10) t(i)) TO '${__TEST_DIR__}/nan_count_zero.parquet'
+
+# a present nan_count is used instead of the can_have_nan option
+# NaN-free file: the upper bound is kept even with can_have_nan=true
+query
+SELECT stats(f), stats(d) FROM read_parquet('${__TEST_DIR__}/nan_count_zero.parquet', can_have_nan=true) LIMIT 1
+----
+(t,f,9,0)	(t,f,9,0)
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT * FROM read_parquet('${__TEST_DIR__}/nan_count_zero.parquet', can_have_nan=true) WHERE d > 10
+----
+physical_plan	<REGEX>:.*EMPTY_RESULT.*
+
+foreach encoding dict plain bss
+
+foreach column f d
+
+query
+SELECT stats(${column}) FROM read_parquet('${__TEST_DIR__}/nan_count_${encoding}.parquet', can_have_nan=false) LIMIT 1
+----
+(t,t)
+
+endloop
+
+endloop
+
+# Legacy files without nan_count still use can_have_nan
+query
+SELECT stats(f), stats(d) FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow_nan.parquet', can_have_nan=false) LIMIT 1
+----
+(t,f,1,-1)	(t,f,1,-1)
+
+query
+SELECT stats(f), stats(d) FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow_nan.parquet', can_have_nan=true) LIMIT 1
+----
+(t,f,NaN,-1)	(t,f,NaN,-1)
+
+# Positive nan_count with finite bounds must retain NaN in the optimizer statistics
+foreach column f d
+
+# the optimizer statistics keep NaN as the upper bound
+query
+SELECT stats(${column}) FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/nan_count_bounds.parquet', can_have_nan=false) LIMIT 1
+----
+(t,t,NaN,1)
+
+endloop

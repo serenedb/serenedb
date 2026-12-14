@@ -32,12 +32,10 @@
 
 #include <algorithm>
 #include <array>
-#include <duckdb/common/memory_file_system.hpp>
-#include <duckdb/main/database.hpp>
-#include <duckdb/storage/object_cache.hpp>
 #include <iresearch/analysis/keyword_tokenizer.hpp>
 #include <iresearch/analysis/text_tokenizer.hpp>
 #include <iresearch/analysis/token_sinks.hpp>
+#include <iresearch/common/memory_file_system.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/read_context.hpp>
 #include <iresearch/formats/hnsw/hnsw_bases.hpp>
@@ -46,7 +44,9 @@
 #include <iresearch/index/iterators.hpp>
 #include <iresearch/index/segment_list.hpp>
 #include <iresearch/index/segment_view.hpp>
-#include <iresearch/parser/parser.hpp>
+#include <iresearch/main/database.hpp>
+#include <iresearch/markdown/markdown_utils.hpp>
+#include <iresearch/parser/query_parser.hpp>
 #include <iresearch/search/detail/doc_collector.hpp>
 #include <iresearch/search/detail/lazy_bitset.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
@@ -55,14 +55,15 @@
 #include <iresearch/search/filters/term_filter.hpp>
 #include <iresearch/search/scorers/bm25.hpp>
 #include <iresearch/search/scorers/scorer.hpp>
+#include <iresearch/storage/object_cache.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/type_limits.hpp>
 #include <iresearch/utils/utf8_utils.hpp>
 #include <limits>
-#include <markdown_utils.hpp>
 #include <memory>
 #include <optional>
 #include <ranges>
@@ -266,7 +267,10 @@ class DocsIndex final : public duckdb::ObjectCacheEntry {
 };
 
 irs::analysis::Tokenizer::ptr DocsTokenizer() {
-  return irs::analysis::TextTokenizer::Make({});
+  return irs::analysis::TextTokenizer::Make(
+    {},
+    {.input = duckdb::LogicalTypeId::VARCHAR,
+     .cache = irs::DuckDBEngine::Instance().instance().GetSharedObjectCache()});
 }
 
 duckdb::shared_ptr<DocsIndex> AcquireIndex(duckdb::DatabaseInstance& db) {
@@ -327,7 +331,7 @@ const irs::ColumnReader& StoredColumn(const irs::SegmentView& segment,
 
 class BlobScanner {
  public:
-  BlobScanner(const irs::SegmentColumns& store, const irs::ColumnReader& column)
+  BlobScanner(const irs::SegmentReader& store, const irs::ColumnReader& column)
     : _ctx{store}, _column{&column}, _state{column.InitScan(_ctx)} {}
 
   irs::bytes_view FetchDoc(irs::doc_id_t doc) {
@@ -361,14 +365,13 @@ class EntryFetcher {
  public:
   EntryFetcher(const irs::SegmentView& segment, const Layout& layout,
                Content content)
-    : _path{segment.Base().Columns(),
-            StoredColumn(segment, layout.path.stored)},
-      _title{segment.Base().Columns(),
+    : _path{segment.Base().Reader(), StoredColumn(segment, layout.path.stored)},
+      _title{segment.Base().Reader(),
              StoredColumn(segment, layout.title.stored)},
-      _breadcrumb{segment.Base().Columns(),
+      _breadcrumb{segment.Base().Reader(),
                   StoredColumn(segment, layout.breadcrumb.stored)} {
     if (content == Content::Include) {
-      _content.emplace(segment.Base().Columns(),
+      _content.emplace(segment.Base().Reader(),
                        StoredColumn(segment, layout.content.stored));
     }
   }
@@ -431,7 +434,7 @@ class ObjectFetcher {
   template<size_t... I>
   static Columns Open(const irs::SegmentView& segment,
                       const ObjectLayout& layout, std::index_sequence<I...>) {
-    return {BlobScanner{segment.Base().Columns(),
+    return {BlobScanner{segment.Base().Reader(),
                         StoredColumn(segment, layout.stored[I])}...};
   }
 
@@ -963,6 +966,74 @@ std::vector<Entry> KnownFirst(const DocsIndex& index, std::string_view query,
   return known;
 }
 
+std::string_view MovedTo(std::string_view page) {
+  auto route = absl::StripSuffix(page, "/");
+  if (!absl::ConsumeSuffix(&route, ".md")) {
+    absl::ConsumeSuffix(&route, ".mdx");
+  }
+  route =
+    route == "index" ? std::string_view{} : absl::StripSuffix(route, "/index");
+  const auto redirects = GetRedirects();
+  const auto it = absl::c_find_if(redirects, [&](const Redirect& redirect) {
+    return redirect.from == route;
+  });
+  return it == redirects.end() ? std::string_view{} : it->to;
+}
+
+std::optional<Entry> ResolveIn(const DocsIndex& index, std::string_view link,
+                               std::string_view base, Content content) {
+  if (auto exact = ExactPath(index, link, content)) {
+    return exact;
+  }
+  for (auto parent = link.rfind('#');
+       parent != std::string_view::npos && parent != link.find('#');
+       parent = link.rfind('#', parent - 1)) {
+    if (auto ancestor = ExactPath(index, link.substr(0, parent), content)) {
+      return ancestor;
+    }
+  }
+  const auto hash = std::min(link.find('#'), link.size());
+  const auto anchor = link.substr(std::min(hash + 1, link.size()));
+  std::string page{link.substr(0, hash)};
+  if (page.empty()) {
+    page = base.substr(0, base.find('#'));
+  } else if (auto resolved = connector::ResolveHref(base, page);
+             !resolved.empty()) {
+    page = std::move(resolved);
+  }
+  if (page.empty()) {
+    return std::nullopt;
+  }
+  const auto resolve = [&](std::string_view at) -> std::optional<Entry> {
+    if (const auto section = SectionForAnchor(index, at, anchor)) {
+      if (auto entry = ExactPath(index, *section, content)) {
+        return entry;
+      }
+    }
+    return PageEntry(index, at, content);
+  };
+  if (auto entry = resolve(page)) {
+    return entry;
+  }
+  if (!page.ends_with(".md") && !page.ends_with(".mdx")) {
+    const auto stem = absl::StripSuffix(page, "/");
+    for (const std::string_view suffix :
+         {".md", ".mdx", "/index.md", "/index.mdx"}) {
+      if (auto entry = resolve(absl::StrCat(stem, suffix))) {
+        return entry;
+      }
+    }
+  }
+  if (const auto moved = MovedTo(page); !moved.empty()) {
+    return ResolveIn(index, absl::StrCat(moved, link.substr(hash)), {},
+                     content);
+  }
+  if (const auto only = OnlyPageNamed(index, page)) {
+    return resolve(*only);
+  }
+  return std::nullopt;
+}
+
 }  // namespace
 
 void CheckLayout(std::span<const IndexFile> files) { ReadLayout(files); }
@@ -1056,54 +1127,8 @@ std::optional<Entry> ResolveLink(duckdb::DatabaseInstance& db,
   if (link.empty() || connector::IsExternal(link)) {
     return std::nullopt;
   }
-  return WithIndex(db, [&](const DocsIndex& index) -> std::optional<Entry> {
-    if (auto exact = ExactPath(index, link, content)) {
-      return exact;
-    }
-    for (auto parent = link.rfind('#');
-         parent != std::string_view::npos && parent != link.find('#');
-         parent = link.rfind('#', parent - 1)) {
-      if (auto ancestor = ExactPath(index, link.substr(0, parent), content)) {
-        return ancestor;
-      }
-    }
-    const auto hash = link.find('#');
-    const auto anchor = hash == std::string_view::npos ? std::string_view{}
-                                                       : link.substr(hash + 1);
-    std::string page{link.substr(0, hash)};
-    if (page.empty()) {
-      page = base.substr(0, base.find('#'));
-    } else if (auto resolved = connector::ResolveHref(base, page);
-               !resolved.empty()) {
-      page = std::move(resolved);
-    }
-    if (page.empty()) {
-      return std::nullopt;
-    }
-    const auto resolve = [&](std::string_view at) -> std::optional<Entry> {
-      if (const auto section = SectionForAnchor(index, at, anchor)) {
-        if (auto entry = ExactPath(index, *section, content)) {
-          return entry;
-        }
-      }
-      return PageEntry(index, at, content);
-    };
-    if (auto entry = resolve(page)) {
-      return entry;
-    }
-    if (!page.ends_with(".md") && !page.ends_with(".mdx")) {
-      const auto stem = absl::StripSuffix(page, "/");
-      for (const std::string_view suffix :
-           {".md", ".mdx", "/index.md", "/index.mdx"}) {
-        if (auto entry = resolve(absl::StrCat(stem, suffix))) {
-          return entry;
-        }
-      }
-    }
-    if (const auto only = OnlyPageNamed(index, page)) {
-      return resolve(*only);
-    }
-    return std::nullopt;
+  return WithIndex(db, [&](const DocsIndex& index) {
+    return ResolveIn(index, link, base, content);
   });
 }
 

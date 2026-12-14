@@ -1,0 +1,13 @@
+show-column-names false
+
+# description: Paths with an index from the end are read from the node tree, alone, after a wildcard and among other paths
+
+query
+SELECT json_extract('[{"a": [1, 2]}, {"a": [3]}]', '$[#-1].a[*]')
+----
+{3}
+
+query
+SELECT json_extract('{"a": 1, "b": [5, 6]}', ['$.a', '$.b[#-1]'])
+----
+{1,6}

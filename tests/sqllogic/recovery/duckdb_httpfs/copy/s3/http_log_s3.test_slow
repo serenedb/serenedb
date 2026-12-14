@@ -1,0 +1,52 @@
+mode skip https://github.com/serenedb/serenedb/issues/3055
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test http logger
+
+statement ok
+SET s3_endpoint = '${MINIO_HOST}:${MINIO_PORT}';
+
+statement ok
+SET s3_use_ssl = false;
+
+statement ok
+SET s3_url_style = 'path';
+
+statement ok
+SET s3_region = 'eu-west-1';
+
+statement ok
+SET s3_access_key_id = '${MINIO_ACCESS_KEY}';
+
+statement ok
+SET s3_secret_access_key = '${MINIO_SECRET_KEY}';
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+# override the default behaviour of skipping HTTP errors and connection failures: this test fails on connection issues
+# Create some test data
+statement ok
+COPY (SELECT 'value-1' as value) TO 's3://test-bucket/${__DATABASE__}/http_log/test.parquet';
+
+statement ok
+CALL enable_logging('HTTP')
+
+statement ok
+set logging_level='debug'
+
+query
+FROM 's3://test-bucket/${__DATABASE__}/http_log/test.parquet'
+----
+value-1
+
+# due to versioning, the GET will have optionally a `?versionId=..` encoded in the url
+query rowsort
+SELECT request.type, parse_filename(request.url) ILIKE 'test.parquet%' FROM sdb_logs_parsed('HTTP');
+----
+GET	1
+HEAD	1

@@ -23,7 +23,7 @@
 #include <array>
 #include <bit>
 #include <cstring>
-#include <duckdb/storage/arena_allocator.hpp>
+#include <iresearch/storage/arena_allocator.hpp>
 #include <span>
 
 #include "iresearch/formats/posting/block_codec.hpp"

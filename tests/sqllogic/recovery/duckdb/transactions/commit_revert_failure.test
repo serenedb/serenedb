@@ -1,0 +1,118 @@
+mode skip https://github.com/serenedb/serenedb/issues/3095
+show-column-names false
+control comparemode duckdb
+
+# description: Test recovery when a transaction commit fails, and when reverting that commit also fails
+
+# This test forces a commit (and revert) to fail, which deliberately leaves the database in an
+# undefined/invalidated state. Skip restart-based configs (the explicit transaction cannot span
+# per-statement restarts) and the alternative-verify build (destroyed unpinned blocks crash the
+# forced revert path).
+statement ok
+CREATE TABLE t(i INTEGER);
+
+statement ok
+INSERT INTO t VALUES (1), (2), (3);
+
+# --- commit fails, but RevertCommit succeeds: the error is reported and the database stays usable ---
+# Use a mix of insert/update/delete so all undo entry types must be reverted.
+
+statement ok
+SET debug_force_commit_failure=true;
+
+statement ok
+BEGIN
+
+statement ok
+INSERT INTO t VALUES (4);
+
+statement ok
+UPDATE t SET i = i + 100 WHERE i = 1;
+
+statement ok
+DELETE FROM t WHERE i = 2;
+
+statement error Forced commit failure
+COMMIT
+
+statement ok
+SET debug_force_commit_failure=false;
+
+# the entire transaction was reverted - the original rows are unchanged
+query
+SELECT i FROM t ORDER BY i
+----
+1
+2
+3
+
+# the database is still usable after a reverted commit
+statement ok
+INSERT INTO t VALUES (5);
+
+query
+SELECT i FROM t ORDER BY i
+----
+1
+2
+3
+5
+
+# Revert an indexed UPDATE in reverse order: remove the replacement row before restoring the original row.
+statement ok
+CREATE TABLE indexed_t(a INTEGER PRIMARY KEY, b INTEGER)
+
+statement ok
+INSERT INTO indexed_t VALUES (1, 10), (2, 20), (3, 30)
+
+statement ok
+CREATE INDEX indexed_t_b ON indexed_t(b)
+
+statement ok
+SET debug_force_commit_failure=true;
+
+statement ok
+BEGIN
+
+statement ok
+UPDATE indexed_t SET b = 99 WHERE a = 2
+
+statement error Forced commit failure
+COMMIT
+
+statement ok
+SET debug_force_commit_failure=false;
+
+query
+SELECT a, b FROM indexed_t ORDER BY a
+----
+1	10
+2	20
+3	30
+
+query
+SELECT a FROM indexed_t WHERE b = 20
+----
+2
+
+# --- commit fails AND RevertCommit also fails: the database is invalidated instead of crashing ---
+
+statement ok
+SET debug_force_commit_failure=true;
+
+onlyif duckdb
+statement ok
+SET debug_force_commit_revert_failure=true;
+
+statement ok
+BEGIN
+
+statement ok
+INSERT INTO t VALUES (6);
+
+statement error Forced commit failure
+COMMIT
+
+# the failing revert left the database in an undefined state - it is now invalidated
+statement error database has been invalidated
+SELECT count(*) FROM t

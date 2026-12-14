@@ -25,8 +25,8 @@
 
 #include <algorithm>
 #include <cstring>
-#include <duckdb/common/memory_mapped_file.hpp>
 #include <functional>
+#include <iresearch/common/memory_mapped_file.hpp>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/string.hpp>

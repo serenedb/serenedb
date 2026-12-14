@@ -23,9 +23,9 @@
 #include <absl/functional/function_ref.h>
 
 #include <cstdint>
-#include <duckdb/catalog/catalog_entry/sequence_catalog_entry.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/parser/parsed_data/alter_info.hpp>
+#include <iresearch/catalog/catalog_entry/sequence_catalog_entry.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/parser/parsed_data/alter_info.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <optional>
 #include <span>
@@ -56,6 +56,8 @@ RecordBuffer ShutdownRecord();
 RecordBuffer StartupRecord();
 
 std::span<uint8_t> CatalogPart(std::span<uint8_t> payload);
+
+bool ChangesNothing(std::span<uint8_t> payload);
 
 std::vector<std::vector<uint8_t>> CompactHistory(
   std::span<const std::span<uint8_t>> parts);

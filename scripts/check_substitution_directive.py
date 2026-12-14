@@ -9,7 +9,7 @@ file and the hook exits non-zero so the developer re-stages and commits.
 import re
 import sys
 
-SUBST_RE = re.compile(r"\$\{[^}]+\}")
+SUBST_RE = re.compile(r"(?<!\$)\$\{[A-Za-z_]\w*(?::-[^}]*)?\}")
 DIRECTIVE = "control substitution on"
 
 

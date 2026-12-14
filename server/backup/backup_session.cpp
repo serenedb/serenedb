@@ -27,8 +27,8 @@
 #include <absl/strings/str_cat.h>
 #include <absl/time/clock.h>
 
-#include <duckdb/common/error_data.hpp>
-#include <duckdb/common/file_system.hpp>
+#include <iresearch/common/error_data.hpp>
+#include <iresearch/common/file_system.hpp>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>

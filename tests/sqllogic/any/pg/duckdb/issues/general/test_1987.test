@@ -1,0 +1,77 @@
+# description: Issue 1987: Casting decimal column to integer requires explicit 0 decimal specifier
+
+statement ok
+create table test (consumption decimal(14,5));
+
+statement ok
+insert into test values(17953.2)
+
+query
+select * from test where cast(consumption as int) = 17953
+----
+consumption
+17953.20000
+
+query
+select * from test where cast(consumption as int) = 17953.0
+----
+consumption
+17953.20000
+
+query
+select * from test where cast(consumption as int) = 17953::decimal(18,5)
+----
+consumption
+17953.20000
+
+query
+select * from test where consumption = (17953.2::decimal(18,5))
+----
+consumption
+17953.20000
+
+query
+select * from test where consumption::decimal(6,1) = 17953.2
+----
+consumption
+17953.20000
+
+query
+select * from test where consumption::decimal(6,1) = (17953.2::decimal(10,2))
+----
+consumption
+17953.20000
+
+query
+select * from test where consumption::decimal(6,1)::varchar = '17953.2'
+----
+consumption
+17953.20000
+
+query
+select * from test where consumption::varchar::decimal(6,1) = 17953.2
+----
+consumption
+17953.20000
+
+# decimal with scale=0
+statement ok
+drop table test
+
+statement ok
+create table test (consumption decimal(14,0));
+
+statement ok
+insert into test values(17953)
+
+query
+select * from test where cast(consumption as int) = 17953
+----
+consumption
+17953
+
+query
+select * from test where cast(consumption as int) = 17953.0
+----
+consumption
+17953

@@ -3,41 +3,23 @@ CREATE TABLE t (column1 VARCHAR PRIMARY KEY, column2 INT);
 
 
 query
-EXPLAIN select * from t;
+EXPLAIN (FORMAT compact) select * from t;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────╮
-│ Table: t              │
-│ Projections: column1, │
-│              column2  │
-│ ~0 rows               │
-╰───────────────────────╯
+IRESEARCH_SCAN (est=0) Table: t; Projections: column1, column2
 
 
 query
-EXPLAIN delete from t where column2 = 42;
+EXPLAIN (FORMAT compact) delete from t where column2 = 42;
 ----
 QUERY PLAN
-╭─ DELETE ────────────────────╮
-│ Table: t                    │
-│ Row Ids: ASSUME_UNIQUE      │
-╰──────────────┬──────────────╯
-╭─ IRESEARCH_SCAN ────────────╮
-│ Table: t                    │
-│ Column Filter: column2 = 42 │
-│ ~0 rows                     │
-╰─────────────────────────────╯
+DELETE Table: t; Row Ids: ASSUME_UNIQUE
+  IRESEARCH_SCAN (est=0) Table: t; Column Filter: (column2 = 42)
 
 
 query
-EXPLAIN delete from t;
+EXPLAIN (FORMAT compact) delete from t;
 ----
 QUERY PLAN
-╭─ DELETE ───────────────╮
-│ Table: t               │
-│ Row Ids: ASSUME_UNIQUE │
-╰────────────┬───────────╯
-╭─ IRESEARCH_SCAN ───────╮
-│ Table: t               │
-│ ~0 rows                │
-╰────────────────────────╯
+DELETE Table: t; Row Ids: ASSUME_UNIQUE
+  IRESEARCH_SCAN (est=0) Table: t

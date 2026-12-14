@@ -1,0 +1,18 @@
+mode skip https://github.com/serenedb/serenedb/issues/3028
+show-column-names false
+control comparemode duckdb
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+statement ok
+CALL dbgen(sf=0.01);
+
+# The above use dynamic join filters so the pushdown doesnt show up in the plan, but static filters do
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT * FROM lineitem WHERE rowid = 20058;
+----
+physical_plan	<REGEX>:.* SEQ_SCAN.*Column Filter:.*rowid = 20058.*

@@ -24,7 +24,7 @@
 
 #include <absl/functional/function_ref.h>
 
-#include <duckdb/storage/external_file_cache/external_file_cache.hpp>
+#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <memory>
 #include <span>
 
@@ -88,18 +88,24 @@ struct TermReader : public AttributeProvider {
 
   virtual SeekTermIterator::ptr iterator(
     const RegexpAcceptor& acceptor) const = 0;
+  SeekTermIterator::ptr iterator(const RegexpAcceptor&&) const = delete;
 
   virtual SeekTermIterator::ptr iterator(
     const LevenshteinAcceptor& acceptor) const = 0;
+  SeekTermIterator::ptr iterator(const LevenshteinAcceptor&&) const = delete;
 
   virtual SeekTermIterator::ptr iterator(
     const LevenshteinPrefixAcceptor& acceptor) const = 0;
+  SeekTermIterator::ptr iterator(const LevenshteinPrefixAcceptor&&) const =
+    delete;
 
   virtual SeekTermIterator::ptr iterator(
     const RegexpConjunction& acceptor) const = 0;
+  SeekTermIterator::ptr iterator(const RegexpConjunction&&) const = delete;
 
   virtual SeekTermIterator::ptr iterator(
     const FuzzyConjunction& acceptor) const = 0;
+  SeekTermIterator::ptr iterator(const FuzzyConjunction&&) const = delete;
 
   // Returns field metadata.
   virtual const FieldMeta& meta() const = 0;

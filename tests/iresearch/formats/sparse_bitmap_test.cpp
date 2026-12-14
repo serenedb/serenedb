@@ -40,11 +40,11 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
-#include <duckdb/common/types.hpp>
-#include <duckdb/main/database.hpp>
+#include <iresearch/common/types.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/column_writer.hpp>
-#include <iresearch/formats/column/segment_columns.hpp>
+#include <iresearch/index/segment_reader.hpp>
+#include <iresearch/main/database.hpp>
 #include <iresearch/types.hpp>
 #include <iresearch/utils/string.hpp>
 #include <iresearch/utils/type_limits.hpp>
@@ -188,6 +188,7 @@ void WriteRanges(duckdb::DatabaseInstance& db, const tests::IndexDir& dir,
     }
   }
   w.Commit(LastRowExclusive(ranges));
+  dir.Seal(name, *w.TakeReader());
 }
 
 // Compare a BLOB payload against the expected `PayloadFor(doc)` exactly.
@@ -219,7 +220,7 @@ void TestRwNext(duckdb::DatabaseInstance& db, const RangeType (&ranges)[N]) {
   constexpr std::string_view kName = "tmp_next";
   WriteRanges(db, dir, kName, ranges);
 
-  irs::SegmentColumns r = irs::tests::OpenColReader(dir, kName);
+  irs::SegmentReader r = irs::tests::OpenColReader(dir, kName);
   ASSERT_TRUE(r.HasColumn(1));
   // An id that was never written must report HasColumn=false and
   // Column()=nullptr. Legacy `read_write_empty` covered the empty-
@@ -319,7 +320,7 @@ void TestRwSeek(duckdb::DatabaseInstance& db, const RangeType (&ranges)[N]) {
   constexpr std::string_view kName = "tmp_seek";
   WriteRanges(db, dir, kName, ranges);
 
-  irs::SegmentColumns r = irs::tests::OpenColReader(dir, kName);
+  irs::SegmentReader r = irs::tests::OpenColReader(dir, kName);
   const auto* col = r.Column(1);
   ASSERT_NE(col, nullptr);
   EXPECT_EQ(col->RowCount(), LastRowExclusive(ranges));
@@ -382,7 +383,7 @@ void TestRwSeekNext(duckdb::DatabaseInstance& db,
   constexpr std::string_view kName = "tmp_seek_next";
   WriteRanges(db, dir, kName, ranges);
 
-  irs::SegmentColumns r = irs::tests::OpenColReader(dir, kName);
+  irs::SegmentReader r = irs::tests::OpenColReader(dir, kName);
   const auto* col = r.Column(1);
   ASSERT_NE(col, nullptr);
 
@@ -529,7 +530,7 @@ void TestRwSeekRandom(duckdb::DatabaseInstance& db,
   constexpr std::string_view kName = "tmp_seek_rand";
   WriteRanges(db, dir, kName, ranges);
 
-  irs::SegmentColumns r = irs::tests::OpenColReader(dir, kName);
+  irs::SegmentReader r = irs::tests::OpenColReader(dir, kName);
   // HasColumn / Column on an *unused* id must report false / nullptr.
   // Legacy `read_write_empty` covered that for an empty column; the
   // stronger invariant is "any id we did not write returns false".
@@ -638,7 +639,7 @@ TEST_P(SparseBitmapTestCase, read_write_empty) {
     // still commits with a valid .col file.
     w.Commit(/*target_row=*/0);
   }
-  irs::SegmentColumns r = irs::tests::OpenColReader(dir, kName);
+  irs::SegmentReader r = irs::tests::OpenColReader(dir, kName);
   EXPECT_FALSE(r.HasColumn(1));
   EXPECT_EQ(r.Column(1), nullptr);
   // HasColumn(unused_id) == false on a column-less segment is the
@@ -654,8 +655,9 @@ TEST_P(SparseBitmapTestCase, read_write_empty) {
     irs::ColWriter w{Db(), dir.Tracker(kName2)};
     irs::tests::OpenBlobColumn(w, /*id=*/1);
     w.Commit(/*target_row=*/0);
+    dir.Seal(kName2, *w.TakeReader());
   }
-  irs::SegmentColumns r2 = irs::tests::OpenColReader(dir, kName2);
+  irs::SegmentReader r2 = irs::tests::OpenColReader(dir, kName2);
   ASSERT_TRUE(r2.HasColumn(1));
   // Other ids on a segment that has id=1 must still report false.
   EXPECT_FALSE(r2.HasColumn(2));
@@ -798,8 +800,9 @@ TEST_P(SparseBitmapTestCase, rw_sparse_blocks) {
     const uint64_t target_row =
       static_cast<uint64_t>(valid_docs.back()) + 1 - irs::doc_limits::min();
     w.Commit(target_row);
+    dir.Seal(kName, *w.TakeReader());
   }
-  irs::SegmentColumns r = irs::tests::OpenColReader(dir, kName);
+  irs::SegmentReader r = irs::tests::OpenColReader(dir, kName);
   const auto* col = r.Column(1);
   ASSERT_NE(col, nullptr);
   // Stored rows are all-valid (nulls are implicit in the sparse doc-id
@@ -1075,9 +1078,10 @@ TEST_P(SparseBitmapTestCase, insert_erase) {
                         payload.size()});
     }
     w.Commit(static_cast<uint64_t>(kSurvivingDoc) + 1 - irs::doc_limits::min());
+    dir.Seal(kName, *w.TakeReader());
   }
 
-  irs::SegmentColumns r = irs::tests::OpenColReader(dir, kName);
+  irs::SegmentReader r = irs::tests::OpenColReader(dir, kName);
   ASSERT_TRUE(r.HasColumn(1));
   EXPECT_FALSE(r.HasColumn(2));  // unused id -> false.
   EXPECT_EQ(r.Column(2), nullptr);

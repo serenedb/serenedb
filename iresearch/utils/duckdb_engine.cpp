@@ -24,16 +24,16 @@
 #include <absl/flags/flag.h>
 #include <absl/strings/ascii.h>
 
-#include <duckdb/common/case_insensitive_map.hpp>
-#include <duckdb/common/identifier.hpp>
-#include <duckdb/common/types/value.hpp>
-#include <duckdb/logging/log_manager.hpp>
-#include <duckdb/logging/logger.hpp>
-#include <duckdb/logging/logging.hpp>
-#include <duckdb/main/attached_database.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/main/connection.hpp>
-#include <duckdb/main/database_manager.hpp>
+#include <iresearch/common/case_insensitive_map.hpp>
+#include <iresearch/common/identifier.hpp>
+#include <iresearch/common/types/value.hpp>
+#include <iresearch/logging/log_manager.hpp>
+#include <iresearch/logging/logger.hpp>
+#include <iresearch/logging/logging.hpp>
+#include <iresearch/main/attached_database.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/connection.hpp>
+#include <iresearch/main/database_manager.hpp>
 
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/log.hpp"
@@ -77,11 +77,10 @@ DuckDBEngine& DuckDBEngine::Instance() {
 
 void DuckDBEngine::Configure(duckdb::DBConfig& config) {
   config.options.case_sensitive_database_names = true;
-  config.SetOptionByName("preserve_identifier_case", duckdb::Value{false});
+  config.SetOptionByName("preserve_identifier_case",
+                         duckdb::Value{"lowercase"});
   config.SetOptionByName("disable_database_invalidation", duckdb::Value{true});
   config.SetOptionByName("explain_output_format", duckdb::Value{"SERVER"});
-  config.SetOptionByName("table_function_identifier_conversion",
-                         duckdb::Value{"DISABLE_IMPLICIT_STRING"});
   // Dependency edges are built from what the binder resolved
   // (CreateInfo::dependencies), so the collection must be on for every bind.
   config.SetOptionByName("enable_view_dependencies",
@@ -98,12 +97,7 @@ void DuckDBEngine::Configure(duckdb::DBConfig& config) {
   config.SetOptionByName("integer_division", duckdb::Value::BOOLEAN(true));
   config.SetOptionByName("ieee_floating_point_ops",
                          duckdb::Value::BOOLEAN(false));
-  config.SetOptionByName("show_behavior", duckdb::Value("SETTING"));
   config.SetOptionByName("preserve_insertion_order",
-                         duckdb::Value::BOOLEAN(false));
-  config.SetOptionByName("autoinstall_known_extensions",
-                         duckdb::Value::BOOLEAN(false));
-  config.SetOptionByName("autoload_known_extensions",
                          duckdb::Value::BOOLEAN(false));
 }
 
@@ -151,7 +145,7 @@ void DuckDBEngine::CloseUserDatabases() {
   for (const auto& db :
        duckdb::DatabaseManager::Get(*_instance).GetDatabases()) {
     if (!db->IsSystem()) {
-      db->Close(duckdb::DatabaseCloseAction::TRY_CHECKPOINT);
+      db->Close();
     }
   }
 }

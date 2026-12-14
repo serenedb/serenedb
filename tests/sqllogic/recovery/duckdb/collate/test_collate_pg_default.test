@@ -1,0 +1,57 @@
+mode skip https://github.com/serenedb/serenedb/issues/3013
+show-column-names false
+control comparemode duckdb
+
+# description: Outside PostgreSQL mode, COLLATE "default" and pg_catalog.default compare bytes, as COLLATE C and POSIX do
+
+statement ok
+CREATE TABLE accents(s VARCHAR COLLATE NOACCENT)
+
+statement ok
+INSERT INTO accents VALUES ('e'), ('é'), ('f')
+
+query
+SELECT count(*) FROM accents WHERE s = 'e'
+----
+2
+
+query
+SELECT count(*) FROM accents WHERE s COLLATE "default" = 'e'
+----
+1
+
+query
+SELECT count(*) FROM accents WHERE s COLLATE pg_catalog.default = 'e'
+----
+1
+
+query
+SELECT count(*) FROM accents WHERE s COLLATE C = 'e'
+----
+1
+
+query
+SELECT count(*) FROM accents WHERE s COLLATE POSIX = 'e'
+----
+1
+
+query
+SELECT string_agg(s, ',' ORDER BY s COLLATE C) FROM accents
+----
+e,f,é
+
+statement error Cannot combine types with different collation
+SELECT 'A' COLLATE "default" = 'a' COLLATE NOCASE
+
+statement ok
+SET default_collation = 'nocase'
+
+query
+SELECT 'A' COLLATE "default" = 'a', 'A' COLLATE pg_catalog.default = 'a'
+----
+f	f
+
+query
+SELECT 'A' COLLATE C = 'a', 'A' COLLATE "binary" = 'a'
+----
+f	f

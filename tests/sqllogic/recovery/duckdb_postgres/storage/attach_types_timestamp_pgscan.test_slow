@@ -1,0 +1,165 @@
+mode skip https://github.com/serenedb/serenedb/issues/3058
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test inserting/querying timestamp
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+
+statement ok
+USE s;
+
+foreach plain FALSE TRUE
+
+statement ok
+SET pg_use_text_protocol = ${plain}
+
+statement ok
+CREATE OR REPLACE TABLE timestamps(t TIMESTAMP);
+
+statement ok
+INSERT INTO timestamps VALUES (TIMESTAMP '2000-01-01 00:00:00');
+
+statement ok
+INSERT INTO timestamps VALUES (NULL);
+
+statement ok
+INSERT INTO timestamps VALUES (TIMESTAMP '1980-01-01 23:59:59.123456');
+
+query rowsort
+SELECT * FROM timestamps
+----
+1980-01-01 23:59:59.123456
+2000-01-01 00:00:00
+NULL
+
+# postgres timestamp limits
+statement error out of range
+insert into timestamps values (TIMESTAMP '4714-11-22 (BC) 23:59:59');
+
+statement ok
+insert into timestamps values (TIMESTAMP '4714-11-24 (BC) 00:00:00');
+
+statement ok
+insert into timestamps values (TIMESTAMP '294247-01-10 04:00:54.775806');
+
+statement ok
+insert into timestamps values (TIMESTAMP 'infinity');
+
+statement ok
+insert into timestamps values (TIMESTAMP '-infinity');
+
+# TODO: BC with text proto
+
+statement ok
+SET pg_use_text_protocol = FALSE
+
+query rowsort
+SELECT * FROM timestamps
+----
+-Infinity
+1980-01-01 23:59:59.123456
+2000-01-01 00:00:00
+294247-01-10 04:00:54.775806
+4714-11-24 (BC) 00:00:00
+NULL
+Infinity
+
+statement ok
+SET pg_use_text_protocol = ${plain}
+
+# timestamptz
+statement ok
+CREATE OR REPLACE TABLE timestamptz(t TIMESTAMPTZ);
+
+statement ok
+INSERT INTO timestamptz VALUES (TIMESTAMPTZ '2000-01-01 00:00:00');
+
+statement ok
+INSERT INTO timestamptz VALUES (NULL);
+
+statement ok
+INSERT INTO timestamptz VALUES (TIMESTAMPTZ '1980-01-01 23:59:59.123456');
+
+query rowsort
+SELECT * FROM timestamptz
+----
+1980-01-01 23:59:59.123456+00
+2000-01-01 00:00:00+00
+NULL
+
+# timestamp_ms
+statement ok
+CREATE OR REPLACE TABLE timestamp_tbl(t TIMESTAMP_MS);
+
+statement ok
+INSERT INTO timestamp_tbl VALUES ('2000-01-01 00:00:00'::TIMESTAMP_MS);
+
+statement ok
+INSERT INTO timestamp_tbl VALUES (NULL);
+
+statement ok
+INSERT INTO timestamp_tbl VALUES ('1980-01-01 23:59:59.123456'::TIMESTAMP_MS);
+
+query rowsort
+SELECT * FROM timestamp_tbl
+----
+1980-01-01 23:59:59.123
+2000-01-01 00:00:00
+NULL
+
+statement ok
+CREATE OR REPLACE TABLE timestamp_tbl(t TIMESTAMP_S);
+
+statement ok
+INSERT INTO timestamp_tbl VALUES ('2000-01-01 00:00:00'::TIMESTAMP_S);
+
+statement ok
+INSERT INTO timestamp_tbl VALUES (NULL);
+
+statement ok
+INSERT INTO timestamp_tbl VALUES ('1980-01-01 23:59:59.123456'::TIMESTAMP_S);
+
+query rowsort
+SELECT * FROM timestamp_tbl
+----
+1980-01-01 23:59:59
+2000-01-01 00:00:00
+NULL
+
+statement ok
+CREATE OR REPLACE TABLE timestamp_tbl(t TIMESTAMP_NS);
+
+statement ok
+INSERT INTO timestamp_tbl VALUES ('2000-01-01 00:00:00'::TIMESTAMP_NS);
+
+statement ok
+INSERT INTO timestamp_tbl VALUES (NULL);
+
+statement ok
+INSERT INTO timestamp_tbl VALUES ('1980-01-01 23:59:59.123456'::TIMESTAMP_NS);
+
+query rowsort
+SELECT * FROM timestamp_tbl
+----
+1980-01-01 23:59:59.123456
+2000-01-01 00:00:00
+NULL
+
+endloop
+
+statement ok
+RESET pg_use_text_protocol 

@@ -1,0 +1,38 @@
+mode skip https://github.com/serenedb/serenedb/issues/3083
+show-column-names false
+control comparemode duckdb
+
+# TIME values outside of [00:00:00, 24:00:00] are corrupted input
+statement error
+SELECT variant_bytes_to_variant(from_hex('010000440010ACD153000000')::BLOB);
+----
+<slt:ignore>Corrupted VARIANT 'value' buffer, TIME value (360000000000) is out of range<slt:ignore>
+
+
+statement error
+SELECT variant_bytes_to_variant(from_hex('01000044000092DB0B7D7F02')::BLOB);
+----
+<slt:ignore>Corrupted VARIANT 'value' buffer, TIME value (180000000000000000) is out of range<slt:ignore>
+
+
+statement error
+SELECT variant_bytes_to_variant(from_hex('01000044FFFFFFFFFFFFFFFF')::BLOB);
+----
+<slt:ignore>Corrupted VARIANT 'value' buffer, TIME value (-1) is out of range<slt:ignore>
+
+
+statement error
+SELECT variant_bytes_to_variant(from_hex('010000440160D71D14000000')::BLOB);
+----
+<slt:ignore>Corrupted VARIANT 'value' buffer, TIME value (86400000001) is out of range<slt:ignore>
+
+
+query
+SELECT variant_bytes_to_variant(from_hex('010000440060D71D14000000')::BLOB) v, variant_typeof(v);
+----
+24:00:00	TIME_MICROS
+
+query
+SELECT variant_bytes_to_variant(from_hex('010000440000000000000000')::BLOB);
+----
+00:00:00

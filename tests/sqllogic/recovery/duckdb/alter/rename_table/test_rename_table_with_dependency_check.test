@@ -1,0 +1,68 @@
+mode skip https://github.com/serenedb/serenedb/issues/3060
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test RENAME TABLE with dependency check
+
+statement ok
+CREATE DATABASE db;
+
+statement ok
+CREATE TABLE db.t0 (c0 INT);
+
+statement ok
+CREATE UNIQUE INDEX i1 ON db.t0 (c0);
+
+statement ok
+INSERT INTO db.t0 VALUES (1);
+
+# in a DuckDB file an index blocks renaming its table, as in DuckDB
+statement error Cannot alter entry "t0" because there are entries that depend on it
+ALTER TABLE db.t0 RENAME TO t3;
+
+query
+SELECT index_name, table_name FROM sdb_indexes() WHERE database_name='db';
+----
+i1	t0
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement error violates unique constraint
+INSERT INTO db.t0 VALUES (1);
+
+statement ok
+DROP TABLE db.t0;
+
+statement error Table with name t0 does not exist!
+ANALYZE db.t0;
+
+# in memory the index follows the table
+statement ok
+CREATE TABLE t0 (c0 INT);
+
+statement ok
+CREATE UNIQUE INDEX i1 ON t0 (c0);
+
+statement ok
+ALTER TABLE t0 RENAME TO t3;
+
+query
+SELECT index_name, table_name FROM sdb_indexes() WHERE database_name='memory';
+----
+i1	t3
+
+# renaming onto a name that is taken still fails
+statement ok
+CREATE TABLE t4 (c0 INT);
+
+statement error another entry with this name already exists
+ALTER TABLE t3 RENAME TO t4;

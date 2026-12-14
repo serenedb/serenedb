@@ -25,9 +25,9 @@
 
 #include <atomic>
 #include <cstdint>
-#include <duckdb/common/constants.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/parser/column_list.hpp>
+#include <iresearch/common/constants.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/parser/column_list.hpp>
 #include <iresearch/search/scorers/scorer_options.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <limits>

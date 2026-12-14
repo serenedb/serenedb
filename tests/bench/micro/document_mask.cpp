@@ -28,7 +28,7 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
-#include <duckdb/common/serializer/memory_stream.hpp>
+#include <iresearch/common/serializer/memory_stream.hpp>
 #include <map>
 #include <memory>
 #include <random>

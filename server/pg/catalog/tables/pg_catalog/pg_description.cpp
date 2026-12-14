@@ -18,8 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/view_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/view_catalog_entry.hpp>
 #include <limits>
 
 #include "pg/catalog/tables/tables.h"
@@ -87,7 +87,12 @@ class PgDescription final : public SystemTableScan<kPgDescriptionSql> {
   }
 
   void Row(const duckdb::MacroCatalogEntry& macro) {
-    Comment(kPgProcTable, macro.oid, 0, macro.comment);
+    for (const auto& overload : macro.macros) {
+      if (ShowsOverload(macro, *overload)) {
+        Comment(kPgProcTable, macro.OverloadOid(*overload), 0,
+                macro.OverloadComment(*overload));
+      }
+    }
   }
 
   void Row(const catalog::TokenizerCatalogEntry& tokenizer) {
@@ -124,17 +129,9 @@ class PgDescription final : public SystemTableScan<kPgDescriptionSql> {
   }
 
  private:
-  static const std::string* Text(const duckdb::Value& comment) {
-    if (comment.IsNull()) {
-      return nullptr;
-    }
-    const auto& text = duckdb::StringValue::Get(comment);
-    return text.empty() ? nullptr : &text;
-  }
-
   void Comment(duckdb::idx_t classoid, duckdb::idx_t objoid, int32_t objsubid,
                const duckdb::Value& comment) {
-    if (const auto* text = Text(comment)) {
+    if (const auto* text = CommentText(comment)) {
       Emit<kDescription>({objoid, classoid, objsubid, *text});
     }
   }

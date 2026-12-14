@@ -1,0 +1,67 @@
+mode skip https://github.com/serenedb/serenedb/issues/3059
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+onlyif duckdb
+statement ok
+LOAD spatial
+
+# GEOMETRY tests
+foreach TYPE GEOMETRY LINESTRING_2D
+
+query
+SELECT st_pointn(ST_GeomFromText('LINESTRING(0 0, 1 1, 2 2, 3 3)')::${TYPE}, 2);
+----
+POINT (1 1)
+
+query
+SELECT st_astext(st_pointn(ST_GeomFromText('LINESTRING(0 0, 1 1, 2 2, 3 3)'), 4));
+----
+POINT (3 3)
+
+query
+SELECT st_astext(st_pointn(ST_GeomFromText('LINESTRING EMPTY'), 4));
+----
+NULL
+
+query
+SELECT st_astext(st_pointn(ST_GeomFromText('LINESTRING(0 0, 1 1, 2 2, 3 3)'), 0));
+----
+NULL
+
+query
+SELECT st_astext(st_pointn(ST_GeomFromText('LINESTRING(0 0, 1 1, 2 2, 3 3)'), -2));
+----
+POINT (2 2)
+
+query
+SELECT st_astext(st_pointn(ST_GeomFromText('LINESTRING(0 0, 1 1, 2 2, 3 3)'), -10));
+----
+NULL
+
+query
+SELECT st_astext(st_pointn(ST_GeomFromText('LINESTRING(0 0, 1 1, 2 2, 3 3)'), -0));
+----
+NULL
+
+endloop
+
+# With Z
+query
+SELECT ST_astext(st_pointn(ST_GeomFromText('LINESTRING Z(0 0 5, 1 1 6, 2 2 7, 3 3 8)'), - 1));
+----
+POINT Z (3 3 8)
+
+# With M
+query
+SELECT ST_astext(st_pointn(ST_GeomFromText('LINESTRING M(0 0 5, 1 1 6, 2 2 7, 3 3 8)'), 2));
+----
+POINT M (1 1 6)
+
+# With Z and M
+query
+SELECT ST_astext(st_pointn(ST_GeomFromText('LINESTRING ZM(0 0 5 1, 1 1 6 2, 2 2 7 3, 3 3 8 4)'), 3));
+----
+POINT ZM (2 2 7 3)

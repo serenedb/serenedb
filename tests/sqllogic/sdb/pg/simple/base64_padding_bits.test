@@ -1,0 +1,18 @@
+query
+SELECT decode('AP==', 'base64') AS a, decode('APB=', 'base64') AS b, decode('APA=', 'base64') AS c;
+----
+a	b	c
+\\x00	\\x00f0	\\x00f0
+
+
+query
+SELECT octet_length(decode(repeat('A', 64) || 'AP==', 'base64')) AS n, decode(repeat('A', 64) || 'AP==', 'base64') = decode(repeat('A', 64) || 'AA==', 'base64') AS same;
+----
+n	same
+49	t
+
+
+statement error
+SELECT decode('AP', 'base64');
+----
+db error: ERROR: Could not decode string "AP" as base64

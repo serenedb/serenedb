@@ -1,0 +1,58 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Test large insert into identity-partitioned table with many partitions and rows
+
+statement ok
+create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_large_identity;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_large_identity (id int, partition_key int, payload varchar)
+PARTITIONED BY (partition_key);
+
+# Insert 100k rows across 50 partitions
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_large_identity
+select range, range % 50, 'payload_' || (range % 1000)::VARCHAR
+from range(100000);
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_large_identity;
+----
+100000
+
+# Each partition should have 2000 rows
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_large_identity where partition_key = 0;
+----
+2000
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_large_identity where partition_key = 25;
+----
+2000
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_large_identity where partition_key = 49;
+----
+2000
+
+# Verify distinct partition count
+query
+select count(distinct partition_key) from my_datalake.default_${__DATABASE__}.test_large_identity;
+----
+50

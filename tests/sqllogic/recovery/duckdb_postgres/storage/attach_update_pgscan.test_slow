@@ -1,0 +1,102 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test UPDATE statement
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s1 (TYPE POSTGRES)
+
+statement ok
+CREATE OR REPLACE TABLE s1.test(i INTEGER);
+
+statement ok
+INSERT INTO s1.test VALUES (1), (2), (3), (NULL);
+
+# global update
+statement ok
+UPDATE s1.test SET i = i + 1;
+
+query rowsort
+SELECT * FROM s1.test
+----
+2
+3
+4
+NULL
+
+# update with WHERE statement
+statement ok
+UPDATE s1.test SET i = i + 100 WHERE i = 3
+
+query
+SELECT * FROM s1.test ORDER BY 1
+----
+2
+4
+103
+NULL
+
+# update with NULL value
+statement ok
+UPDATE s1.test SET i = NULL WHERE i = 2
+
+query
+SELECT * FROM s1.test ORDER BY 1
+----
+4
+103
+NULL
+NULL
+
+mode skip
+# update with DEFAULT clause
+statement error not yet supported
+UPDATE s1.test SET i = DEFAULT WHERE i = 4
+
+# multi column update in different orders
+statement ok
+CREATE OR REPLACE TABLE s1.test(i INTEGER PRIMARY KEY, j INTEGER, k INTEGER);
+
+statement count 4
+INSERT INTO s1.test VALUES (1, 10, 100), (2, NULL, 200), (3, 30, NULL), (4, 40, 400);
+
+query
+SELECT * FROM s1.test ORDER BY 1
+----
+1	10	100
+2	NULL	200
+3	30	NULL
+4	40	400
+
+statement ok
+UPDATE s1.test SET k=990 + i, i=i, j=99 WHERE i=2 OR i=4
+
+query
+SELECT * FROM s1.test ORDER BY 1
+----
+1	10	100
+2	99	992
+3	30	NULL
+4	99	994
+
+# duplicates in SET statements
+statement error Multiple assignments to same column
+UPDATE s1.test SET j=k, j=i
+
+# RETURNING statement
+statement error not yet supported
+UPDATE s1.test SET i=42 RETURNING *;
+
+# UPDATE with join on another table
+# UPDATE with subquery referring

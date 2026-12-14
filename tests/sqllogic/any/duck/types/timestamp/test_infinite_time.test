@@ -1,0 +1,336 @@
+mode skip https://github.com/serenedb/serenedb/issues/3048
+show-column-names false
+
+control substitution on
+
+# description: Extract timestamp function
+
+#
+# Special date and time values from
+# https://www.postgresql.org/docs/14/datatype-datetime.html#DATATYPE-DATETIME-SPECIAL-TABLE
+#
+
+# Case insensitivity
+foreach datatype TIMESTAMP TIMESTAMPTZ DATE
+
+foreach str infinity Infinity INFINITY inFinIty inf
+
+# PG displays numeric infinities in Titlecase but temporal infinities in lowercase
+query
+SELECT '${str}'::${datatype}, '-${str}'::${datatype};
+----
+infinity	-infinity
+
+endloop
+
+endloop
+
+# No trailing non-spaces!
+foreach datatype TIMESTAMP TIMESTAMPTZ DATE
+
+foreach special infinity -infinity epoch
+
+statement error
+SELECT '${special} 00:00:00'::${datatype};
+
+endloop
+
+endloop
+
+# Table insertion
+statement ok
+CREATE TABLE specials (ts TIMESTAMP, tstz TIMESTAMPTZ, dt DATE);
+
+statement ok
+INSERT INTO specials VALUES
+	('infinity'::TIMESTAMP, 'infinity'::TIMESTAMPTZ, 'infinity'::DATE),
+	('-infinity'::TIMESTAMP, '-infinity'::TIMESTAMPTZ, '-infinity'::DATE),
+	('epoch'::TIMESTAMP, 'epoch'::TIMESTAMPTZ, 'epoch'::DATE),
+;
+
+query rowsort
+SELECT * FROM specials;
+----
+-infinity	-infinity	-infinity
+1970-01-01 00:00:00	1970-01-01 00:00:00+00	1970-01-01
+infinity	infinity	infinity
+
+statement ok
+CREATE TABLE abbreviations (ts TIMESTAMP, tstz TIMESTAMPTZ, dt DATE);
+
+statement ok
+INSERT INTO abbreviations VALUES
+	('inf'::TIMESTAMP, 'inf'::TIMESTAMPTZ, 'inf'::DATE),
+	('-inf'::TIMESTAMP, '-inf'::TIMESTAMPTZ, '-inf'::DATE),
+;
+
+query rowsort
+SELECT * FROM abbreviations;
+----
+-infinity	-infinity	-infinity
+infinity	infinity	infinity
+
+#
+# Comparisons
+#
+
+# TIMESTAMP
+query
+SELECT lhs.ts, rhs.ts,
+	lhs.ts < rhs.ts, lhs.ts <= rhs.ts,
+	lhs.ts = rhs.ts, lhs.ts <> rhs.ts,
+	lhs.ts >= rhs.ts, lhs.ts > rhs.ts,
+FROM specials lhs, specials rhs
+ORDER BY 1, 2
+----
+-infinity	-infinity	f	t	t	f	t	f
+-infinity	1970-01-01 00:00:00	t	t	f	t	f	f
+-infinity	infinity	t	t	f	t	f	f
+1970-01-01 00:00:00	-infinity	f	f	f	t	t	t
+1970-01-01 00:00:00	1970-01-01 00:00:00	f	t	t	f	t	f
+1970-01-01 00:00:00	infinity	t	t	f	t	f	f
+infinity	-infinity	f	f	f	t	t	t
+infinity	1970-01-01 00:00:00	f	f	f	t	t	t
+infinity	infinity	f	t	t	f	t	f
+
+# TIMESTAMPTZ
+query
+SELECT lhs.tstz, rhs.tstz,
+	lhs.tstz < rhs.tstz, lhs.tstz <= rhs.tstz,
+	lhs.tstz = rhs.tstz, lhs.tstz <> rhs.tstz,
+	lhs.tstz >= rhs.tstz, lhs.tstz > rhs.tstz,
+FROM specials lhs, specials rhs
+ORDER BY 1, 2
+----
+-infinity	-infinity	f	t	t	f	t	f
+-infinity	1970-01-01 00:00:00+00	t	t	f	t	f	f
+-infinity	infinity	t	t	f	t	f	f
+1970-01-01 00:00:00+00	-infinity	f	f	f	t	t	t
+1970-01-01 00:00:00+00	1970-01-01 00:00:00+00	f	t	t	f	t	f
+1970-01-01 00:00:00+00	infinity	t	t	f	t	f	f
+infinity	-infinity	f	f	f	t	t	t
+infinity	1970-01-01 00:00:00+00	f	f	f	t	t	t
+infinity	infinity	f	t	t	f	t	f
+
+# DATE
+query
+SELECT lhs.dt, rhs.dt,
+	lhs.dt < rhs.dt, lhs.dt <= rhs.dt,
+	lhs.dt = rhs.dt, lhs.dt <> rhs.dt,
+	lhs.dt >= rhs.dt, lhs.dt > rhs.dt,
+FROM specials lhs, specials rhs
+ORDER BY 1, 2
+----
+-infinity	-infinity	f	t	t	f	t	f
+-infinity	1970-01-01	t	t	f	t	f	f
+-infinity	infinity	t	t	f	t	f	f
+1970-01-01	-infinity	f	f	f	t	t	t
+1970-01-01	1970-01-01	f	t	t	f	t	f
+1970-01-01	infinity	t	t	f	t	f	f
+infinity	-infinity	f	f	f	t	t	t
+infinity	1970-01-01	f	f	f	t	t	t
+infinity	infinity	f	t	t	f	t	f
+
+#
+# Aggregates
+#
+query
+SELECT MIN(ts), MAX(ts), MIN(tstz), MAX(tstz), MIN(dt), MAX(dt)
+FROM specials;
+----
+-infinity	infinity	-infinity	infinity	-infinity	infinity
+
+query
+SELECT MEDIAN(ts), MEDIAN(tstz), MEDIAN(dt)
+FROM specials;
+----
+1970-01-01 00:00:00	1970-01-01 00:00:00+00	1970-01-01 00:00:00
+
+# MODE ties are order-sensitive, so make the infinity check deterministic.
+query
+SELECT MODE(ts ORDER BY ts DESC), MODE(tstz ORDER BY tstz DESC), MODE(dt ORDER BY dt DESC)
+FROM specials;
+----
+infinity	infinity	infinity
+
+query
+SELECT APPROX_COUNT_DISTINCT(ts), APPROX_COUNT_DISTINCT(tstz), APPROX_COUNT_DISTINCT(dt)
+FROM specials;
+----
+3	3	3
+
+query
+SELECT ARBITRARY(ts), FIRST(ts), LAST(ts)
+FROM specials;
+----
+infinity	infinity	1970-01-01 00:00:00
+
+query
+SELECT ARBITRARY(tstz), FIRST(tstz), LAST(tstz)
+FROM specials;
+----
+infinity	infinity	1970-01-01 00:00:00+00
+
+query
+SELECT ARBITRARY(dt), FIRST(dt), LAST(dt)
+FROM specials;
+----
+infinity	infinity	1970-01-01
+
+foreach arg ts tstz dt
+
+foreach val ts tstz dt
+
+query
+SELECT ARG_MIN(${arg}, ${val}), ARG_MAX(${arg}, ${val}) FROM specials;
+----
+-infinity	infinity
+
+endloop
+
+endloop
+
+query
+SELECT HISTOGRAM(ts), HISTOGRAM(tstz), HISTOGRAM(dt)
+FROM specials;
+----
+{"(-infinity,1)","(\\"1970-01-01 00:00:00\\",1)","(infinity,1)"}	{"(-infinity,1)","(\\"1970-01-01 00:00:00+00\\",1)","(infinity,1)"}	{"(-infinity,1)","(1970-01-01,1)","(infinity,1)"}
+
+query
+SELECT QUANTILE_DISC(ts, 0.32), QUANTILE_DISC(tstz, 0.32), QUANTILE_DISC(dt, 0.32)
+FROM specials;
+----
+-infinity	-infinity	-infinity
+
+query
+SELECT QUANTILE_DISC(ts, [0.0, 0.5, 1.0]), QUANTILE_DISC(tstz, [0.0, 0.5, 1.0]), QUANTILE_DISC(dt, [0.0, 0.5, 1.0])
+FROM specials;
+----
+{-infinity,"1970-01-01 00:00:00",infinity}	{-infinity,"1970-01-01 00:00:00+00",infinity}	{-infinity,1970-01-01,infinity}
+
+query
+SELECT QUANTILE_CONT(ts, 0.25), QUANTILE_CONT(tstz, 0.25), QUANTILE_CONT(dt, 0.25)
+FROM specials;
+----
+144170-06-28 (BC) 09:59:32.612097	144170-06-28 (BC) 09:59:32.612097+00	144170-06-28 (BC) 09:59:32.612097
+
+query
+SELECT QUANTILE_CONT(ts, [0.25, 0.5, 0.75]), QUANTILE_CONT(tstz, [0.25, 0.5, 0.75]), QUANTILE_CONT(dt, [0.25, 0.5, 0.75])
+FROM specials;
+----
+{"144170-06-28 (BC) 09:59:32.612097","1970-01-01 00:00:00","148108-07-06 14:00:27.387904"}	{"144170-06-28 (BC) 09:59:32.612097+00","1970-01-01 00:00:00+00","148108-07-06 14:00:27.387904+00"}	{"144170-06-28 (BC) 09:59:32.612097","1970-01-01 00:00:00","148108-07-06 14:00:27.387904"}
+
+query
+SELECT MAD(ts), MAD(tstz), MAD(dt)
+FROM specials;
+----
+106751991 days 04:00:54.775807	106751991 days 04:00:54.775807	106751991 days 04:00:54.775807
+
+# Treated as physical type
+query
+SELECT ENTROPY(ts), ENTROPY(tstz), ENTROPY(dt) FROM specials;
+----
+1.584962500721156	1.584962500721156	1.584962500721156
+
+#
+# Arithmetic
+#
+
+foreach datatype TIMESTAMP DATE
+
+foreach datepart microsecond second minute hour day month year
+
+query
+SELECT 'infinity'::${datatype} + INTERVAL (1) ${datepart};
+----
+infinity
+
+query
+SELECT '-infinity'::${datatype} + INTERVAL (1) ${datepart};
+----
+-infinity
+
+query
+SELECT 'infinity'::${datatype} - INTERVAL (1) ${datepart};
+----
+infinity
+
+query
+SELECT '-infinity'::${datatype} - INTERVAL (1) ${datepart};
+----
+-infinity
+
+endloop
+
+endloop
+
+query rowsort
+SELECT dt + 1, dt - 1 FROM specials
+----
+-infinity	-infinity
+1970-01-02	1969-12-31
+infinity	infinity
+
+query rowsort
+SELECT dt + '12:34:56'::TIME FROM specials
+----
+-infinity
+1970-01-01 12:34:56
+infinity
+
+# Is(Infinite)
+
+query rowsort
+SELECT isfinite(ts), isfinite(tstz), isfinite(dt)
+FROM specials;
+----
+f	f	f
+f	f	f
+t	t	t
+
+query rowsort
+SELECT isinf(ts), isinf(tstz), isinf(dt)
+FROM specials;
+----
+f	f	f
+t	t	t
+t	t	t
+
+# Casts
+
+query rowsort
+select ts::VARCHAR, tstz::VARCHAR, dt::VARCHAR FROM specials
+----
+-infinity	-infinity	-infinity
+1970-01-01 00:00:00	1970-01-01 00:00:00+00	1970-01-01
+infinity	infinity	infinity
+
+statement error
+select ts::TIME, tstz::TIME, dt::TIME FROM specials
+
+statement error
+select 'infinity'::TIME;
+
+# infinite subtract
+statement error
+select
+  subtract(
+    cast('infinity' as timestamp), timestamp '1970-01-01')
+
+statement error
+select
+  subtract(
+    timestamp '1970-01-01',
+    cast('-infinity' as timestamp))
+
+statement error
+SELECT 'e'::TIMESTAMP
+
+statement error
+SELECT 'e'::DATE
+
+statement error
+SELECT 'i'::TIMESTAMP
+
+statement error
+SELECT 'i'::DATE

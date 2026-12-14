@@ -21,29 +21,28 @@
 #pragma once
 
 #include <absl/algorithm/container.h>
+#include <absl/synchronization/mutex.h>
 
 #include <algorithm>
 #include <atomic>
 #include <bit>
 #include <cstring>
-#include <duckdb/common/types/selection_vector.hpp>
-#include <duckdb/common/vector/dictionary_vector.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/common/vector/string_vector.hpp>
-#include <duckdb/common/vector/vector_writer.hpp>
-#include <duckdb/main/database.hpp>
-#include <duckdb/planner/expression/bound_comparison_expression.hpp>
-#include <duckdb/planner/expression/bound_conjunction_expression.hpp>
-#include <duckdb/planner/expression/bound_function_expression.hpp>
-#include <duckdb/planner/expression/bound_operator_expression.hpp>
-#include <duckdb/planner/filter/expression_filter.hpp>
-#include <duckdb/planner/filter/table_filter_functions.hpp>
-#include <duckdb/planner/table_filter.hpp>
-#include <duckdb/planner/table_filter_state.hpp>
-#include <duckdb/storage/object_cache.hpp>
-#include <duckdb/storage/table/column_segment.hpp>
-#include <functional>
-#include <mutex>
+#include <iresearch/common/bit_utils.hpp>
+#include <iresearch/common/types/selection_vector.hpp>
+#include <iresearch/common/vector/dictionary_vector.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/string_vector.hpp>
+#include <iresearch/common/vector/vector_writer.hpp>
+#include <iresearch/main/database.hpp>
+#include <iresearch/planner/expression/bound_comparison_expression.hpp>
+#include <iresearch/planner/expression/bound_conjunction_expression.hpp>
+#include <iresearch/planner/expression/bound_function_expression.hpp>
+#include <iresearch/planner/expression/bound_operator_expression.hpp>
+#include <iresearch/planner/filter/expression_filter.hpp>
+#include <iresearch/planner/filter/table_filter_functions.hpp>
+#include <iresearch/planner/table_filter.hpp>
+#include <iresearch/planner/table_filter_state.hpp>
+#include <iresearch/storage/object_cache.hpp>
 #include <optional>
 #include <span>
 #include <string>
@@ -59,6 +58,7 @@
 #include "iresearch/formats/column/codecs/text/string_layout.hpp"
 #include "iresearch/formats/column/codecs/text/string_scan.hpp"
 #include "iresearch/formats/column/codecs/text/string_scan.tpp"
+#include "iresearch/formats/column/filter_selection.hpp"
 #include "iresearch/formats/column/immutable_payloads.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/bit_utils.hpp"
@@ -276,11 +276,12 @@ class FilterVerdicts {
   }
 
   idx_t KeepAccepted(const duckdb::SelectionVector& codes,
-                     duckdb::SelectionVector& rows, idx_t count) const {
+                     duckdb::SelectionVector& rows, idx_t count,
+                     idx_t span) const {
     if (_ranged) {
       SDB_ASSERT(_matches != 0);
       return KeepIf(
-        codes, rows, count,
+        codes, rows, count, span,
         InRange{.lo = _range.lo, .span = _range.hi - _range.lo - 1});
     }
     if (!_lazy && _verdicts.size() <= kBitEntries) {
@@ -289,11 +290,12 @@ class FilterVerdicts {
         [&]<bool kNarrow>() IRS_FORCE_INLINE {
           using Word = std::conditional_t<kNarrow, uint32_t, uint64_t>;
           return KeepIf(
-            codes, rows, count,
+            codes, rows, count, span,
             InBits<Word>{.bits = static_cast<Word>(_accepted_bits)});
         });
     }
-    return KeepIf(codes, rows, count, InVerdicts{.verdicts = _verdicts.data()});
+    return KeepIf(codes, rows, count, span,
+                  InVerdicts{.verdicts = _verdicts.data()});
   }
 
  private:
@@ -348,14 +350,14 @@ class FilterVerdicts {
   template<typename Accepted>
   IRS_FORCE_INLINE static idx_t KeepIf(const duckdb::SelectionVector& codes,
                                        duckdb::SelectionVector& rows,
-                                       idx_t count, Accepted accepted) {
-    const std::span<duckdb::sel_t> listed{rows.data(), count};
-    SDB_ASSERT(absl::c_adjacent_find(listed, std::greater_equal{}) ==
-               listed.end());
+                                       idx_t count, idx_t span,
+                                       Accepted accepted) {
+    const bool every_row = count == span;
+    SDB_ASSERT(every_row || ListsWindowRows(rows, count, span));
     const auto* code_of = codes.data();
-    auto* kept_rows = listed.data();
+    auto* kept_rows = rows.data();
     idx_t kept = 0;
-    if (count == 0 || kept_rows[count - 1] != count - 1) {
+    if (!every_row && (count == 0 || kept_rows[count - 1] != count - 1)) {
       for (idx_t i = 0; i < count; ++i) {
         const auto row = kept_rows[i];
         kept_rows[kept] = row;
@@ -378,7 +380,8 @@ class FilterVerdicts {
         }
       }
       U8x8 lanes;
-      std::memcpy(&lanes, kBitsetByteTable[accepts].data(), sizeof(lanes));
+      std::memcpy(&lanes, duckdb::SET_BIT_POSITIONS[accepts].data(),
+                  sizeof(lanes));
       const U32x8 kept_eight = first + __builtin_convertvector(lanes, U32x8);
       std::memcpy(kept_rows + kept, &kept_eight, sizeof(kept_eight));
       kept += std::popcount(accepts);
@@ -495,7 +498,7 @@ struct DictionaryScan final : SegmentScanState {
     const auto bytes = entries.CacheBytes();
     if (HasRoom(cache_slot, bytes)) {
       cache_slot.cache->Put(
-        SegmentCacheKey<DecodedDictionary>(cache_slot.file_id,
+        SegmentCacheKey<DecodedDictionary>(cache_slot.cache_id,
                                            cache_slot.file_offset),
         duckdb::make_shared_ptr<DecodedDictionary>(entries.dictionary, bytes));
     }
@@ -670,7 +673,7 @@ struct DictionaryScan final : SegmentScanState {
     duckdb::Value constant;
     duckdb::idx_t version = 0;
     {
-      const std::lock_guard lock{data->lock};
+      const absl::MutexLock lock{data->lock};
       version = data->version.load(std::memory_order_relaxed);
       constant = data->constant;
     }
@@ -831,7 +834,7 @@ struct DictionaryScan final : SegmentScanState {
     if (verdicts.Lazy()) {
       FilterTouchedEntries(codes, vector_count, sel, sel_count, filter_state);
     } else if (verdicts.Matches() != dict_count) {
-      sel_count = verdicts.KeepAccepted(codes, sel, sel_count);
+      sel_count = verdicts.KeepAccepted(codes, sel, sel_count, vector_count);
     }
     if (!full && (room || dense) && verdicts.Matches() * 4 >= dict_count) {
       EnsureDictionary();
@@ -866,9 +869,8 @@ struct DictionaryScan final : SegmentScanState {
     EnsureDictionary();
     duckdb::SelectionVector dict_sel;
     idx_t filter_count = dict_count;
-    duckdb::ColumnSegment::FilterSelection(dict_sel, entries.dictionary->data,
-                                           filter_state, dict_count,
-                                           filter_count);
+    FilterSelection(dict_sel, entries.dictionary->data, filter_state,
+                    dict_count, filter_count);
     verdicts.Accept(dict_sel, filter_count, dict_count);
   }
 
@@ -894,11 +896,11 @@ struct DictionaryScan final : SegmentScanState {
       }
       duckdb::SelectionVector kept;
       idx_t kept_count = pending.size();
-      duckdb::ColumnSegment::FilterSelection(kept, candidates, filter_state,
-                                             pending.size(), kept_count);
+      FilterSelection(kept, candidates, filter_state, pending.size(),
+                      kept_count);
       verdicts.AcceptPending(kept, kept_count);
     }
-    count = verdicts.KeepAccepted(codes, rows, count);
+    count = verdicts.KeepAccepted(codes, rows, count, span);
     if (verdicts.MostlyFiltered(entries.header.entry_count)) {
       FilterEveryEntry(filter_state);
     }

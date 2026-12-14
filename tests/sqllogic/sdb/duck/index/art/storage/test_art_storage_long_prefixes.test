@@ -1,0 +1,28 @@
+mode skip https://github.com/serenedb/serenedb/issues/3076
+show-column-names false
+control comparemode duckdb
+
+# description: Test ART storage with long prefixes
+
+statement ok
+CREATE TABLE history(id TEXT, type TEXT, PRIMARY KEY(id, type));
+
+statement ok
+INSERT INTO history(id, type) VALUES ('5_create_aaaaaaaaaaa_mapping', 'sql');
+
+statement ok
+CHECKPOINT
+
+# Original issue #3019
+
+statement ok
+CREATE TABLE history(id TEXT, type TEXT, PRIMARY KEY(id, type));
+
+statement ok
+INSERT INTO history(id, type) VALUES ('m0001_initialize', 'sql');
+
+statement ok
+INSERT INTO history(id, type) VALUES ('m0005_create_aaaaaaaaaaa_mapping_table', 'sql');
+
+statement ok
+CHECKPOINT

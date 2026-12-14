@@ -48,40 +48,28 @@ count	count	count	count	count	count	count	count
 
 
 query
-EXPLAIN SELECT count(*) FROM ct_idx;
+EXPLAIN (FORMAT compact) SELECT count(*) FROM ct_idx;
 ----
 QUERY PLAN
-╭─ COLUMN_DATA_SCAN ─╮
-│ ~1 row             │
-╰────────────────────╯
+COLUMN_DATA_SCAN (est=1)
 
 
 query
-EXPLAIN SELECT count(42) FROM ct_idx;
+EXPLAIN (FORMAT compact) SELECT count(42) FROM ct_idx;
 ----
 QUERY PLAN
-╭─ COLUMN_DATA_SCAN ─╮
-│ ~1 row             │
-╰────────────────────╯
+COLUMN_DATA_SCAN (est=1)
 
 
 # EXPLAIN: count(<column>) must materialise the column to skip nulls --
 # the scan can NOT use the count-only path. Projections list shows the
 # column being read.
 query
-EXPLAIN SELECT count(x) FROM ct_idx;
+EXPLAIN (FORMAT compact) SELECT count(x) FROM ct_idx;
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ─╮
-│ Aggregates: count(#0) │
-│ ~1 row                │
-╰───────────┬───────────╯
-╭─ IRESEARCH_SCAN ──────╮
-│ Index: ct_idx         │
-│ Lookup: search        │
-│ Projections: x        │
-│ ~5 rows               │
-╰───────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0)
+  IRESEARCH_SCAN (est=5) Index: ct_idx; Lookup: search; Projections: x
 
 
 # EXPLAIN: count(NULL) keeps the null-skipping count(#0) over a projection
@@ -89,20 +77,9 @@ QUERY PLAN
 # count-only conversion, every input is NULL, so the result is 0. The scan
 # itself materialises no columns.
 query
-EXPLAIN SELECT count(NULL) FROM ct_idx;
+EXPLAIN (FORMAT compact) SELECT count(NULL) FROM ct_idx;
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ──╮
-│ Aggregates: count(#0)  │
-│ ~1 row                 │
-╰────────────┬───────────╯
-╭─ PROJECTION ───────────╮
-│ Projections: NULL      │
-│ ~5 rows                │
-╰────────────┬───────────╯
-╭─ IRESEARCH_SCAN ───────╮
-│ Index: ct_idx          │
-│ Lookup: search         │
-│ Output: row-count only │
-│ ~5 rows                │
-╰────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0)
+  PROJECTION (est=5) Projections: NULL
+    IRESEARCH_SCAN (est=5) Index: ct_idx; Lookup: search; Output: row-count only

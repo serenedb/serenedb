@@ -1,0 +1,55 @@
+show-column-names false
+
+# description: Test PredicateFactoringRule - extracts common single-column predicates from disjunctive clauses
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+statement ok
+CREATE TABLE t (a INTEGER, b INTEGER, c INTEGER);
+
+statement ok
+INSERT INTO t VALUES (1, 5, 3), (1, 2, 3), (1, 5, 11), (2, 5, 3), (NULL, 5, 3);
+
+# Basic predicate factoring: a=1 is common to both disjuncts and should be extracted
+query rowsort
+SELECT * FROM t WHERE (a=1 AND b>3) OR (a=1 AND c<5)
+----
+1	2	3
+1	5	11
+1	5	3
+
+# No common predicates: no factoring should occur
+query rowsort
+SELECT * FROM t WHERE (a=1 AND b>3) OR (a=2 AND c<5)
+----
+1	5	11
+1	5	3
+2	5	3
+
+# Rule does not fire for a single-column OR (already pushable)
+query rowsort
+SELECT * FROM t WHERE a=1 OR a=2
+----
+1	2	3
+1	5	11
+1	5	3
+2	5	3
+
+# NULL handling: factored predicate correctly excludes NULLs
+query rowsort
+SELECT * FROM t WHERE (a=1 AND b=5) OR (a=1 AND c=3)
+----
+1	2	3
+1	5	11
+1	5	3
+
+# Rule only applies to FILTER context, not SELECT clause
+query rowsort
+SELECT (a=1 AND b>3) OR (a=1 AND c<5) FROM t
+----
+NULL
+f
+t
+t
+t

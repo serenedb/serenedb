@@ -22,9 +22,9 @@
 
 #include <algorithm>
 #include <cmath>
-#include <duckdb/common/enums/order_type.hpp>
-#include <duckdb/planner/expression.hpp>
+#include <iresearch/common/enums/order_type.hpp>
 #include <iresearch/index/column_info.hpp>
+#include <iresearch/planner/expression.hpp>
 #include <iresearch/search/filters/filter.hpp>
 #include <iresearch/types.hpp>
 #include <iresearch/utils/system_compiler.hpp>

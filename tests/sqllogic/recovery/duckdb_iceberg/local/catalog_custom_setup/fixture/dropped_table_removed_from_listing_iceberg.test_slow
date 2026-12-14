@@ -1,0 +1,82 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: A table dropped through another catalog client must disappear from an existing attachment's listing
+
+statement ok
+CREATE SECRET (
+    TYPE S3,
+    KEY_ID '${MINIO_ACCESS_KEY}',
+    SECRET '${MINIO_SECRET_KEY}',
+    ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',
+    URL_STYLE 'path',
+    USE_SSL 0
+);
+
+# Two attachments to the same REST catalog, each with its own catalog state, so a drop
+# through 'writer_catalog' only reaches 'reader_catalog' via the list-tables endpoint.
+statement ok
+ATTACH OR REPLACE '' AS writer_catalog (
+    TYPE ICEBERG,
+    CLIENT_ID 'admin',
+    CLIENT_SECRET 'password',
+    URI '${ICEBERG_REST_URL}'
+);
+
+statement ok
+ATTACH OR REPLACE '' AS reader_catalog (
+    TYPE ICEBERG,
+    CLIENT_ID 'admin',
+    CLIENT_SECRET 'password',
+    URI '${ICEBERG_REST_URL}'
+);
+
+statement ok
+CREATE SCHEMA IF NOT EXISTS writer_catalog.default;
+
+statement ok
+DROP TABLE IF EXISTS writer_catalog.default.listing_prune_dropped;
+
+statement ok
+DROP TABLE IF EXISTS writer_catalog.default.listing_prune_kept;
+
+statement ok
+CREATE TABLE writer_catalog.default.listing_prune_dropped (id INTEGER);
+
+statement ok
+CREATE TABLE writer_catalog.default.listing_prune_kept (id INTEGER);
+
+# Cache both names in 'reader_catalog'; without this there is no stale entry to survive.
+query
+SELECT table_name FROM sdb_tables()
+WHERE database_name = 'reader_catalog' AND schema_name = 'default'
+  AND table_name IN ('listing_prune_dropped', 'listing_prune_kept')
+ORDER BY table_name;
+----
+listing_prune_dropped
+listing_prune_kept
+
+statement ok
+DROP TABLE writer_catalog.default.listing_prune_dropped;
+
+# 'reader_catalog' never saw the DROP, so it must pick the removal up from the listing.
+# The sibling must survive: the listing is authoritative, not a blanket cache clear.
+query
+SELECT table_name FROM sdb_tables()
+WHERE database_name = 'reader_catalog' AND schema_name = 'default'
+  AND table_name IN ('listing_prune_dropped', 'listing_prune_kept')
+ORDER BY table_name;
+----
+listing_prune_kept
+
+# The dropped table must also be gone for a direct lookup, not just a listing.
+statement error
+SELECT * FROM reader_catalog.default.listing_prune_dropped;
+----
+<REGEX>:.*listing_prune_dropped.*
+
+
+statement ok
+DROP TABLE IF EXISTS writer_catalog.default.listing_prune_kept;

@@ -1,0 +1,299 @@
+show-column-names false
+
+# description: List slicing with steps test
+
+query
+SELECT ([1,2,3,4,5,6])[-10:-10];
+----
+{}
+
+query
+SELECT ([])[1:3:2];
+----
+{}
+
+query
+SELECT ([1,2,3,4,5,6])[5:3:2];
+----
+{}
+
+query
+SELECT ([1,2,3,4,5,6])[5:3];
+----
+{}
+
+query
+SELECT ([1,2,3,4,5])[1:-:2];
+----
+{1,3,5}
+
+query
+SELECT 'abcdefg'[1:3];
+----
+abc
+
+query
+SELECT 'abcdefg'[:3];
+----
+abc
+
+query
+SELECT list_slice([1,2,3,4,5], 1, 3, 1);
+----
+{1,2,3}
+
+# EMPTY LIST
+query
+SELECT ([])[1:3];
+----
+{}
+
+# NEGATIVE INDEX
+query
+SELECT ([1,2,3,4,5])[-1:3];
+----
+{}
+
+query
+SELECT ([1,2,3,4,5])[1:-3];
+----
+{1,2,3}
+
+# OUT OF BOUNDS
+query
+SELECT ([1,2,3,4,5])[6:8];
+----
+{}
+
+query
+SELECT ([1,2,3,4,5])[1:10];
+----
+{1,2,3,4,5}
+
+# EMPTY START AND STOP
+query
+SELECT ([1,2,3,4,5])[:3];
+----
+{1,2,3}
+
+query
+SELECT ([1,2,3,4,5])[1:];
+----
+{1,2,3,4,5}
+
+query
+SELECT ([1,2,3,4,5])[:];
+----
+{1,2,3,4,5}
+
+query
+SELECT ([1,2,3,4,5])[NULL:3];
+----
+NULL
+
+query
+SELECT ([1,2,3,4,5])[1:3:2];
+----
+{1,3}
+
+query
+SELECT ([1,2,3,4,5])[1:3:3];
+----
+{1}
+
+query
+SELECT ([1,2,3,4,5,6])[1:5:2];
+----
+{1,3,5}
+
+query
+SELECT ([1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17])[1:17:20];
+----
+{1}
+
+query
+SELECT ([1,2,3,4,5])[-4:-1:2];
+----
+{2,4}
+
+statement ok
+CREATE TABLE tbl (a INT[], start int, stop int, step int);
+
+statement ok
+INSERT INTO tbl VALUES ([1,2,3,4,5], 1, 3, 2);
+
+statement ok
+INSERT INTO tbl VALUES ([1,4,5,6,7,8], 1, 3, 2);
+
+statement ok
+INSERT INTO tbl VALUES ([1,2,3,4,5], -4, -1, 2);
+
+statement ok
+INSERT INTO tbl VALUES ([1,2,3,4,5], 1, 3, 1);
+
+query rowsort
+SELECT a[start:stop:step] FROM tbl;
+----
+{1,2,3}
+{1,3}
+{1,5}
+{2,4}
+
+query rowsort
+select a[:stop:step] from tbl;
+----
+{1,2,3}
+{1,3,5}
+{1,3}
+{1,5}
+
+query rowsort
+select a[start:-:step] from tbl;
+----
+{1,2,3,4,5}
+{1,3,5}
+{1,5,7}
+{2,4}
+
+query rowsort
+select a[:-:step] from tbl;
+----
+{1,2,3,4,5}
+{1,3,5}
+{1,3,5}
+{1,5,7}
+
+# ERROR's
+statement error
+SELECT '12345'[1:3:2];
+
+statement error
+SELECT ([1,2,3,4,5])[1:3:0];
+
+statement ok
+CREATE TABLE err(a INT[], start int, stop int, step int);
+
+statement ok
+INSERT INTO err VALUES ([1,2,3,4,5], 1, 3, 0);
+
+statement ok
+INSERT INTO err VALUES ([1,4,5,6,7,8], 1, 3, 0);
+
+statement error
+SELECT a[start:stop:step] from err;
+
+# NULL's
+query
+SELECT list_slice(NULL, 1, 3, 2);
+----
+NULL
+
+query
+SELECT list_slice(NULL, 0, 0);
+----
+NULL
+
+query
+SELECT list_slice(NULL, 1, 3, -1);
+----
+NULL
+
+query
+SELECT ([1,2,3,4,5])[1:3:NULL];
+----
+NULL
+
+query
+SELECT ([1,2,3,4,5])[1:NULL:2];
+----
+NULL
+
+query
+SELECT ([1,2,3,4,5])[NULL:3:2];
+----
+NULL
+
+statement ok
+CREATE TABLE null_tbl (a INT[], start int, stop int, step int);
+
+statement ok
+INSERT INTO null_tbl VALUES ([1,2,3,4,5], NULL, 3, 2);
+
+statement ok
+INSERT INTO null_tbl VALUES ([1,4,5,6,7,8], 1, NULL, 2);
+
+statement ok
+INSERT INTO null_tbl VALUES ([1,2,3,4,5], -4, -1, NULL);
+
+statement ok
+INSERT INTO null_tbl VALUES (NULL, 1, 3, 2);
+
+statement ok
+INSERT INTO null_tbl VALUES ([1,2,NULL], 1, 3, 2);
+
+statement ok
+INSERT INTO null_tbl VALUES ([], 1, 3, 2);
+
+query rowsort
+SELECT a[start:stop:step] FROM null_tbl;
+----
+NULL
+NULL
+NULL
+NULL
+{1,NULL}
+{}
+
+# A list of nulls
+statement error The upper and lower bounds of the slice must be a BIGINT
+SELECT ([1,2,3,4,5])[1:[NULL]:2];
+
+statement error The upper and lower bounds of the slice must be a BIGINT
+SELECT ([1,2,3,4,5])[[NULL]:3:2];
+
+# Invalid types
+statement error Could not convert string 'a' to INT64
+SELECT ([1,2,3,4,5])[1:'a':2];
+
+statement error Could not convert string 'a' to INT64
+SELECT ([1,2,3,4,5])['a':3:2];
+
+# an empty list is the placeholder for an omitted bound
+query
+SELECT ([1,2,3,4,5])[1:[]:2];
+----
+{1,3,5}
+
+statement error The upper and lower bounds of the slice must be a BIGINT
+SELECT ([1,2,3,4,5])[1:list_slice([1,2,3,4,5], 2, 3):2];
+
+statement error The upper and lower bounds of the slice must be a BIGINT
+SELECT ([1,2,3,4,5])[1:[1]:2];
+
+# slices of a constant list select more elements than the list holds across all rows
+query
+SELECT count(*), sum(len(l[1:5:2])), max(l[2:4]), sum(len(l[2:-1:2])) FROM (SELECT [1, 2, 3, 4, 5] AS l FROM range(3000))
+----
+3000	9000	{2,3,4}	6000
+
+query
+SELECT sum(len(r[2:-1:2])), max(r[2:-1:2]) FROM (SELECT range(i % 7) AS r FROM range(3000) t(i))
+----
+3854	{1,3,5}
+
+# a slice leaves its input list unchanged for the other expressions that read it
+statement ok
+CREATE TABLE sliced AS SELECT [i, i + 1, i + 2, i + 3] AS l FROM range(3) t(i)
+
+query rowsort
+SELECT l, l[2:3], l[1:4:2], l FROM sliced
+----
+{0,1,2,3}	{1,2}	{0,2}	{0,1,2,3}
+{1,2,3,4}	{2,3}	{1,3}	{1,2,3,4}
+{2,3,4,5}	{3,4}	{2,4}	{2,3,4,5}
+
+query rowsort
+SELECT l[2:3], l[-1:1:-1], list_sum(l) FROM (VALUES ([1, 2, 3, 4]), ([5, 6, 7, 8])) t(l)
+----
+{2,3}	{4,3,2,1}	10
+{6,7}	{8,7,6,5}	26

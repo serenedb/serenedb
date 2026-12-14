@@ -1,0 +1,36 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test Duplicate Groups optimizer
+
+statement ok
+create table t1(col1 int, col2 int);
+
+statement ok
+create table t2(col3 int);
+
+statement ok
+insert into t1 values (1, 1);
+
+statement ok
+insert into t2 values (1);
+
+statement ok
+pragma explain_output='optimized_only';
+
+# make sure there is only one group and unused columns/duplicate groups still
+# works.
+# if unused columns/duplicate groups combo breaks, each group will be on a separate line
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+explain select
+	col1,
+	col3
+from t1
+	join t2
+	on t1.col1 = t2.col3
+group by col1, col3;
+----
+logical_opt	<REGEX>:.*Groups: ([A-Za-z_]+\()?col1( AS [A-Z]+)?\)?.*

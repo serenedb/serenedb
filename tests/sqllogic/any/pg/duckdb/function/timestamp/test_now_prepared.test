@@ -1,0 +1,40 @@
+# description: NOW function with prepared statements
+
+statement ok
+CREATE TABLE timestamps(ts TIMESTAMP);
+
+# the NOW function should not be cached in prepared statements
+statement ok
+PREPARE v1 AS INSERT INTO timestamps VALUES(NOW());
+
+statement ok
+EXECUTE v1;
+
+sleep 1ms
+
+statement ok
+EXECUTE v1
+
+query
+SELECT COUNT(DISTINCT ts) FROM timestamps
+----
+count
+2
+
+# with DEFAULT values
+statement ok
+CREATE TABLE timestamps_default(ts TIMESTAMP DEFAULT NOW());
+
+statement ok
+INSERT INTO timestamps_default DEFAULT VALUES
+
+sleep 1ms
+
+statement ok
+INSERT INTO timestamps_default DEFAULT VALUES
+
+query
+SELECT COUNT(DISTINCT ts) FROM timestamps_default
+----
+count
+2

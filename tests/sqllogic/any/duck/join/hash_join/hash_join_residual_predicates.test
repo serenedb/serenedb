@@ -1,0 +1,86 @@
+mode skip https://github.com/serenedb/serenedb/issues/3024
+show-column-names false
+
+# description: Test hash join with residual predicates (non-pushdown conditions in ON clause)
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+statement ok
+CALL dbgen(sf=0);
+
+statement ok
+set disabled_optimizers to 'build_side_probe_side';
+
+statement ok
+INSERT INTO orders VALUES
+    (1, 100, 'O', 50.00, '1996-01-01', '5-LOW', 'Clerk#000000001', 0, 'pending'),
+    (2, 100, 'F', 150.00, '1996-01-02', '1-URGENT', 'Clerk#000000002', 0, 'completed'),
+    (3, 200, 'F', 200.00, '1996-01-03', '2-HIGH', 'Clerk#000000003', 0, 'completed'),
+    (4, 300, 'O', 80.00, '1996-01-04', '3-MEDIUM', 'Clerk#000000004', 0, 'pending'),
+    (5, 400, 'F', 300.00, '1996-01-05', '4-NOT SPECIFIED', 'Clerk#000000005', 0, 'completed');
+
+statement ok
+INSERT INTO lineitem VALUES
+    (1, 100, 1, 1, 10.00, 100.00, 0.05, 0.02, 'N', 'O', '1996-01-10', '1996-01-15', '1996-01-20', 'DELIVER IN PERSON', 'TRUCK', 'test comment 1'),
+    (2, 100, 2, 1, 20.00, 200.00, 0.05, 0.02, 'N', 'O', '1996-01-11', '1996-01-16', '1996-01-21', 'TAKE BACK RETURN', 'MAIL', 'test comment 2'),
+    (3, 200, 3, 1, 30.00, 300.00, 0.05, 0.02, 'N', 'F', '1996-01-12', '1996-01-17', '1996-01-22', 'DELIVER IN PERSON', 'SHIP', 'test comment 3'),
+    (4, 300, 4, 1, 15.00, 150.00, 0.05, 0.02, 'N', 'O', '1996-01-13', '1996-01-18', '1996-01-23', 'NONE', 'AIR', 'test comment 4'),
+    (5, 500, 5, 1, 25.00, 250.00, 0.05, 0.02, 'N', 'F', '1996-01-14', '1996-01-19', '1996-01-24', 'COLLECT COD', 'RAIL', 'test comment 5');
+
+statement ok
+INSERT INTO lineitem VALUES (5, 200, 10, 2, 30.00, 300.00, 0.05, 0.02, 'N', 'F', '1996-01-12', '1996-01-17', '1996-01-22', 'DELIVER IN PERSON', 'SHIP', 'duplicate');
+
+statement ok
+DELETE FROM lineitem WHERE l_comment = 'duplicate';
+
+# Empty build side with residual predicates should project only output columns
+# without reusing the wider probe-column chunk.
+statement ok
+CREATE TABLE residual_empty_probe(a INTEGER, payload INTEGER);
+
+statement ok
+CREATE TABLE residual_empty_build(a INTEGER, c INTEGER);
+
+statement ok
+INSERT INTO residual_empty_probe VALUES (1, 10), (2, -1);
+
+statement ok
+SET disabled_optimizers TO 'build_side_probe_side';
+
+statement ok
+CREATE TABLE l(k INTEGER, v INTEGER);
+
+statement ok
+CREATE TABLE r(k INTEGER, v INTEGER);
+
+statement ok
+INSERT INTO l VALUES
+    (1, 1),
+    (-1, 5),
+    (2, 1);
+
+statement ok
+INSERT INTO r VALUES
+     (1, 5),
+     (-1, 0),
+     (1, 1);
+
+query rowsort
+SELECT *
+FROM l ANTI JOIN r
+  ON l.k = r.k
+ AND l.v + r.v > 2
+ORDER BY k;
+----
+2	1
+
+query rowsort
+SELECT *
+FROM l SEMI JOIN r
+  ON l.k = r.k
+ AND l.v + r.v > 2
+ORDER BY k;
+----
+-1	5
+1	1

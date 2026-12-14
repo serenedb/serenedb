@@ -25,22 +25,22 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <absl/strings/str_split.h>
-#include <cmark-gfm-core-extensions.h>
 #include <cmark-gfm-extension_api.h>
 #include <cmark-gfm.h>
 
 #include <algorithm>
 #include <cstddef>
-#include <duckdb/common/box_renderer.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/common/vector_operations/variadic_executor.hpp>
-#include <duckdb/function/scalar_function.hpp>
-#include <duckdb/main/extension/extension_loader.hpp>
-#include <duckdb/parser/parser.hpp>
-#include <duckdb/parser/simplified_token.hpp>
+#include <iresearch/common/box_renderer.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector_operations/variadic_executor.hpp>
+#include <iresearch/formats/byte_escaper.hpp>
+#include <iresearch/function/scalar_function.hpp>
+#include <iresearch/main/extension/extension_loader.hpp>
+#include <iresearch/markdown/markdown_utils.hpp>
+#include <iresearch/parser/parser.hpp>
+#include <iresearch/parser/simplified_token.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <markdown_utils.hpp>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -475,14 +475,11 @@ std::string WithoutBlankLines(std::string_view body) {
 using Document = std::unique_ptr<cmark_node, decltype(&cmark_node_free)>;
 
 Document Parse(std::string_view markdown) {
-  static auto* const kTable = [] {
-    cmark_gfm_core_extensions_ensure_registered();
-    return cmark_find_syntax_extension("table");
-  }();
+  auto* const table = duckdb::markdown_utils::GetCmarkExtensions().table[0];
   const auto body = duckdb::markdown_utils::StripFrontmatter(markdown);
   auto* parser = cmark_parser_new(CMARK_OPT_DEFAULT);
-  if (kTable) {
-    cmark_parser_attach_syntax_extension(parser, kTable);
+  if (table) {
+    cmark_parser_attach_syntax_extension(parser, table);
   }
   cmark_parser_feed(parser, body.data(), body.size());
   Document root{cmark_parser_finish(parser), &cmark_node_free};
@@ -842,15 +839,28 @@ std::string RenderMarkdown(std::string_view markdown, int32_t width, bool color,
   return squeezed;
 }
 
+namespace {
+
+duckdb::ByteSet AsciiPunctuation() {
+  duckdb::ByteSet set;
+  set.AddRange('!', '/');
+  set.AddRange(':', '@');
+  set.AddRange('[', '`');
+  set.AddRange('{', '~');
+  return set;
+}
+
+}  // namespace
+
 std::string EscapeMarkdown(std::string_view text) {
+  static const duckdb::ByteSet kPunctuation = AsciiPunctuation();
   std::string out;
-  out.reserve(text.size());
-  for (const auto c : text) {
-    if (absl::ascii_ispunct(static_cast<unsigned char>(c))) {
-      out.push_back('\\');
-    }
-    out.push_back(c);
-  }
+  out.resize_and_overwrite(
+    text.size() + duckdb::CountSpecials(text, kPunctuation),
+    [&](char* data, size_t) {
+      return static_cast<size_t>(
+        duckdb::WritePrefixed(data, text, kPunctuation, '\\') - data);
+    });
   return out;
 }
 

@@ -1,0 +1,20 @@
+show-column-names false
+
+# description: Test that unterminated string literals, quoted identifiers, and block comments are rejected
+
+statement error unterminated string literal
+SELECT 'hello
+
+statement error unterminated string literal
+SELECT 'CONCAT_WS(',', ''''
+
+statement error unterminated string literal
+SELECT 'abc
+
+statement error unterminated quoted identifier
+SELECT "my_col
+
+statement error
+SELECT 1 /*;
+----
+<slt:ignore>unterminated /* comment at or near "/*;"<slt:ignore>

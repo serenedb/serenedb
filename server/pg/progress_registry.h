@@ -25,7 +25,7 @@
 
 #include <atomic>
 #include <cstdint>
-#include <duckdb/main/client_context.hpp>
+#include <iresearch/main/client_context.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <memory>
 #include <string>
@@ -174,16 +174,34 @@ class BackendStatusEntry {
 // set at registration; query + ctx are guarded by mu (the same detach pattern
 // as CancelToken: a snapshotting thread must never touch the ClientContext
 // after the owning session started tearing down).
+struct ClientNetwork {
+  std::string address;
+  std::string hostname;
+  int32_t port = -1;
+  std::string server_address;
+  int32_t server_port = -1;
+  bool ssl = false;
+  std::string ssl_version;
+  std::string ssl_cipher;
+  int32_t ssl_bits = 0;
+  std::string ssl_client_dn;
+  std::string ssl_client_serial;
+  std::string ssl_issuer_dn;
+};
+
 struct ProgressSource {
   int32_t pid{0};
   int64_t datid{0};
   bool client_backend{false};
+  duckdb::idx_t role{0};
   std::string user;
   std::string database;
   int64_t backend_start_us{0};
+  std::shared_ptr<const ClientNetwork> network;
 
   absl::Mutex mu;
   std::string query;
+  std::string application_name;
   duckdb::ClientContext* ctx{nullptr};
 
   BackendStatusEntry status;
@@ -194,6 +212,7 @@ struct ProgressSource {
   void BeginQuery(std::string_view query_text, int64_t start_us,
                   bool continues);
   void ReportIdle(BackendState state);
+  void SetApplicationName(std::string_view name);
   void Detach();
 };
 
@@ -207,9 +226,13 @@ struct DatabaseStats {
 struct ProgressSnapshot {
   int32_t pid{0};
   int64_t datid{0};
+  duckdb::idx_t role{0};
+  bool client_backend{false};
   std::string user;
   std::string database;
   std::string query;
+  std::string application_name;
+  std::shared_ptr<const ClientNetwork> network;
   int64_t backend_start_us{0};
   BackendStatus status;
   double percent{-1};
@@ -249,6 +272,9 @@ class ProgressRegistry {
   void ForgetDatabase(int64_t datid);
 
   size_t OtherSessions(int64_t datid, int32_t pid, absl::Duration wait) const;
+  size_t SessionsOf(duckdb::idx_t role) const;
+  size_t SessionsIn(int64_t datid) const;
+  irs::containers::FlatHashMap<int64_t, int32_t> BackendsPerDatabase() const;
 
  private:
   mutable absl::Mutex _mu;

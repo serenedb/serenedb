@@ -88,27 +88,14 @@ SELECT id, raw_dl(docs.tableoid) FROM docs;
 
 
 query
-EXPLAIN SELECT id, raw_dl(docs_idx.tableoid) FROM docs_idx
+EXPLAIN (FORMAT compact) SELECT id, raw_dl(docs_idx.tableoid) FROM docs_idx
 WHERE body @@ ts_phrase('fox') ORDER BY id;
 ----
 QUERY PLAN
-╭─ ORDER_BY ─────────────────────────────╮
-│ Order By: id ASC                       │
-│ ~1 row                                 │
-╰────────────────────┬───────────────────╯
-╭─ IRESEARCH_SCAN ───┴───────────────────╮
-│ Index: docs_idx                        │
-│ Lookup: search                         │
-│ Index Filter:                          │
-│ ╭─ Term ──────────────╮                │
-│ │ Field: body(string) │                │
-│ │ Value: fox          │                │
-│ ╰─────────────────────╯                │
-│ Score: raw_dl()                        │
-│ Projections: id,                       │
-│              sdb_inverted_index_score  │
-│ ~1 row                                 │
-╰────────────────────────────────────────╯
+ORDER_BY (est=1) Order By: id ASC
+  IRESEARCH_SCAN (est=1) Index: docs_idx; Lookup: search; Score: raw_dl(); Projections: id, sdb_inverted_index_score
+    Index Filter:
+      Term {Field: body(string); Value: fox}
 
 
 query error Only one scorer function is allowed per inverted index

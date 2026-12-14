@@ -1,0 +1,34 @@
+mode skip https://github.com/serenedb/serenedb/issues/3048
+show-column-names false
+
+# description: Testing resulting types of different types combined with USMALLINT
+
+#SMALLINT -> SMALLINT
+query
+select typeof([100::USMALLINT, 10000::SMALLINT]);
+----
+INTEGER[]
+
+#TINYINT -> SMALLINT
+query
+select typeof([100::USMALLINT, 127::TINYINT]);
+----
+INTEGER[]
+
+#USMALLINT -> USMALLINT
+query
+select typeof([100::USMALLINT, 127::USMALLINT]);
+----
+USMALLINT[]
+
+#USMALLINT -> USMALLINT
+query
+select typeof([100::USMALLINT, 127::USMALLINT]);
+----
+USMALLINT[]
+
+#DECIMAL -> DECIMAL
+query
+select typeof([100::USMALLINT, 10.5::DECIMAL]);
+----
+DECIMAL(18,3)[]

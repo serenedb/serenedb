@@ -20,9 +20,9 @@
 
 #include <absl/algorithm/container.h>
 
-#include <duckdb/parallel/task_scheduler.hpp>
-#include <duckdb/planner/operator/logical_get.hpp>
 #include <iresearch/index/index_source.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/planner/operator/logical_get.hpp>
 
 #include "connector/column_id.h"
 #include "connector/index_source_factory.h"

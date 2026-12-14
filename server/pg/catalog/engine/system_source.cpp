@@ -22,10 +22,7 @@
 #include <absl/container/inlined_vector.h>
 #include <absl/strings/str_cat.h>
 
-#include <duckdb/catalog/catalog_entry/duck_schema_entry.hpp>
-#include <duckdb/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_set.hpp>
-#include <duckdb/catalog/duck_catalog.hpp>
+#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <limits>
 
@@ -496,8 +493,10 @@ void SystemScan::VisitNamed(
     }
   }
   if (wanted.test(std::to_underlying(SCHEMA_ENTRY))) {
-    if (auto schema = FindSchema(name, entries.keys.source->schemas)) {
-      visit(*schema);
+    for (auto* schema : entries.schemas) {
+      if (schema->name == identifier) {
+        visit(*schema);
+      }
     }
   }
   if (wanted.test(std::to_underlying(TYPE_ENTRY)) && name.starts_with('_')) {

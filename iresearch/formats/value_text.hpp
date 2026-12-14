@@ -1,0 +1,137 @@
+//===----------------------------------------------------------------------===//
+//                         DuckDB
+//
+// duckdb/formats/value_text.hpp
+//
+//
+//===----------------------------------------------------------------------===//
+
+#pragma once
+
+#include "iresearch/common/number_text.hpp"
+#include "iresearch/common/text_form.hpp"
+#include "iresearch/common/types/vector.hpp"
+#include "iresearch/common/types/zone_lut.hpp"
+#include "iresearch/formats/text_rows.hpp"
+
+#include <charconv>
+#include <cmath>
+#include <limits>
+#include <string_view>
+
+namespace duckdb {
+
+class ClientContext;
+namespace datetime {
+class Calendar;
+class TimeZone;
+} // namespace datetime
+struct TimestampComponents;
+
+class TimestampTzZone {
+public:
+	TimestampTzZone(shared_ptr<const ZoneLUT> lut, shared_ptr<const datetime::TimeZone> time_zone,
+	                shared_ptr<const datetime::Calendar> calendar);
+	~TimestampTzZone();
+
+	static shared_ptr<const TimestampTzZone> ForContext(ClientContext &context);
+	static shared_ptr<const TimestampTzZone> ForCalendar(const datetime::Calendar &calendar);
+	static shared_ptr<const TimestampTzZone> ForTimeZone(const datetime::TimeZone &time_zone);
+
+	bool Gregorian() const {
+		return !calendar;
+	}
+	int32_t LocalFields(timestamp_tz_t instant, TimestampComponents &fields) const;
+
+	int64_t Offset(int64_t instant) const {
+		int64_t offset = 0;
+		if (lut && lut->TryOffset(instant, offset)) {
+			return offset;
+		}
+		return OffsetMicros(instant);
+	}
+
+private:
+	int64_t OffsetMicros(int64_t instant) const;
+
+	shared_ptr<const ZoneLUT> lut;
+	shared_ptr<const datetime::TimeZone> time_zone;
+	shared_ptr<const datetime::Calendar> calendar;
+	uint64_t id;
+};
+
+struct CsvQuoting;
+class ByteSet;
+
+struct ValueTextFraming {
+	std::string_view null_text;
+	const TimestampTzZone *zone = nullptr;
+	char escaped_delimiter = '\0';
+	const CsvQuoting *csv = nullptr;
+	const ByteSet *quote_specials = nullptr;
+	std::string_view wrap;
+	int8_t extra_float_digits = 1;
+};
+
+struct ValueTextState {
+	const UnifiedVectorFormat *data = nullptr;
+	ValueTextFraming framing;
+	uint8_t width = 0;
+	uint8_t scale = 0;
+	int digits = 0;
+	NumberText::IntegerChoice choice {false, true};
+};
+
+inline bool PostgresFloatShortest(int8_t extra_float_digits) {
+	return extra_float_digits > 0;
+}
+
+template <class T>
+inline int PostgresFloatDigits(int8_t extra_float_digits) {
+	return MaxValue<int>(0, std::numeric_limits<T>::digits10 + extra_float_digits);
+}
+
+template <class T>
+inline char *WritePostgresFloatDigits(T value, int digits, char *out) {
+	if (std::isnan(value) || std::isinf(value)) {
+		return NumberText::WriteFloat<NumberText::Postgres>(value, out);
+	}
+	return std::to_chars(out, out + NumberText::SLACK, value, std::chars_format::general, digits).ptr;
+}
+
+char *WritePostgresDate(date_t date, char *out);
+char *WritePostgresTimestamp(timestamp_t timestamp, char *out);
+constexpr idx_t TIMESTAMP_TZ_TEXT_MAX = 64;
+char *WritePostgresTimestampTz(timestamp_tz_t instant, const TimestampTzZone *zone, char *out);
+char *WriteDuckDBTimestampTz(timestamp_tz_t instant, const TimestampTzZone *zone, char *out);
+char *WritePostgresTimestampTz(timestamp_tz_ns_t instant, const TimestampTzZone *zone, char *out);
+char *WriteDuckDBTimestampTz(timestamp_tz_ns_t instant, const TimestampTzZone *zone, char *out);
+
+enum class ValueTextSource : uint8_t { STRING, VALUE, CAST };
+
+class ValueTextColumn {
+public:
+	template <class FORM>
+	static std::string_view Alphabet(LogicalTypeId id);
+	static bool HasText(LogicalTypeId id) {
+		return !Alphabet<TextForm::DuckDB>(id).empty();
+	}
+	static bool Supports(const LogicalType &type) {
+		return !type.HasAlias() && HasText(type.id());
+	}
+	static ValueTextSource Source(const LogicalType &type) {
+		if (type.id() == LogicalTypeId::VARCHAR) {
+			return ValueTextSource::STRING;
+		}
+		return Supports(type) ? ValueTextSource::VALUE : ValueTextSource::CAST;
+	}
+
+	template <class FORM>
+	TextColumn Bind(const LogicalType &type, const UnifiedVectorFormat &data, const ValueTextFraming &framing);
+
+private:
+	ValueTextState state;
+	TextRenderedColumn rendered;
+};
+
+} // namespace duckdb

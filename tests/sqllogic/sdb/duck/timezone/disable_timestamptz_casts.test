@@ -1,0 +1,32 @@
+mode skip https://github.com/serenedb/serenedb/issues/3045
+show-column-names false
+control comparemode duckdb
+
+# description: Test for disabling timestamp => timestamptz casts
+
+# Setting has no effect when ICU is not loaded as the two types are equivalent
+statement ok
+set disable_timestamptz_casts=false;
+
+query
+select cast('2020-01-01T00:00:00'::timestamp as timestamptz)
+----
+2020-01-01 00:00:00+00
+
+query
+select cast('2020-01-01T15:00:00+0000'::timestamptz as timestamp)
+----
+2020-01-01 15:00:00
+
+statement ok
+set disable_timestamptz_casts=true;
+
+query
+select cast('2020-01-01T00:00:00'::timestamp as timestamptz)
+----
+2020-01-01 00:00:00+00
+
+query
+select cast('2020-01-01T15:00:00+0000'::timestamptz as timestamp)
+----
+2020-01-01 15:00:00

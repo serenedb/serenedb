@@ -1,0 +1,68 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Streaming Nth_Value
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+statement ok
+PRAGMA explain_output = PHYSICAL_ONLY;
+
+# Nth_Value requires running totals
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+explain select nth_value(i, 1) over () 
+from range(10) tbl(i)
+----
+physical_plan	<!REGEX>:.*STREAMING_WINDOW.*
+
+query
+explain select nth_value(i, 2) over (ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) 
+from range(5) tbl(i)
+----
+physical_plan	<REGEX>:.*STREAMING_WINDOW.*
+
+query rowsort
+select nth_value(i, 2) over (ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) 
+from range(5) tbl(i)
+----
+1
+1
+1
+1
+NULL
+
+# Nth_Value maps negative indices to NULL
+query
+explain select nth_value(i, -1) over (ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) 
+from range(5) tbl(i)
+----
+physical_plan	<REGEX>:.*STREAMING_WINDOW.*
+
+query rowsort
+select nth_value(i, -1) over (ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) 
+from range(5) tbl(i)
+----
+NULL
+NULL
+NULL
+NULL
+NULL
+
+query rowsort
+SELECT s,
+	nth_value(s, 2 IGNORE NULLS) over(ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
+FROM (VALUES 
+	(NULL), 
+	('A'), 
+	(NULL), 
+	('B')
+	) t(s)
+----
+A	NULL
+B	B
+NULL	NULL
+NULL	NULL

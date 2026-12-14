@@ -1,0 +1,89 @@
+show-column-names false
+
+# description: Rollback of a conflicting append must not exceed validity segment count
+
+connection con1
+statement ok
+CREATE TABLE t(id INTEGER PRIMARY KEY, v INTEGER);
+
+connection con1
+statement ok
+CREATE TABLE pos(fname VARCHAR, off BIGINT);
+
+connection con1
+statement ok
+BEGIN;
+
+connection con2
+statement ok
+BEGIN;
+
+connection con1
+statement ok
+INSERT INTO t VALUES (1,101),(2,102);
+
+connection con2
+statement ok
+INSERT INTO t VALUES (1,201),(3,203);
+
+connection con1
+statement ok
+INSERT INTO pos VALUES ('a',1);
+
+connection con1
+statement ok
+COMMIT;
+
+connection con2
+statement ok
+INSERT INTO pos VALUES ('b',2);
+
+connection con2
+statement error
+COMMIT;
+----
+<REGEX>:.*duplicate key.*
+
+
+connection con1
+query
+SELECT * FROM t ORDER BY id;
+----
+1	101
+2	102
+
+connection con1
+query
+SELECT * FROM pos ORDER BY fname;
+----
+a	1
+
+connection con1
+statement ok
+BEGIN;
+
+connection con1
+statement ok
+INSERT INTO t VALUES (4,104);
+
+connection con1
+statement ok
+COMMIT;
+
+connection con2
+statement ok
+BEGIN;
+
+connection con2
+statement ok
+INSERT INTO t VALUES (5,105);
+
+connection con2
+statement ok
+COMMIT;
+
+connection con2
+query
+SELECT count(*) FROM t;
+----
+4

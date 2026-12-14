@@ -23,7 +23,7 @@
 #include <absl/synchronization/mutex.h>
 
 #include <cstdint>
-#include <duckdb/main/client_context.hpp>
+#include <iresearch/main/client_context.hpp>
 #include <string>
 #include <string_view>
 #include <vector>

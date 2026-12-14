@@ -58,11 +58,11 @@ class SegmentAllDocs : public lead::Node {
 }  // namespace
 
 const SegmentView& SegmentView::Empty() {
-  static const Segment kSegment{0, 0, 0,
-                                std::make_shared<const SegmentColumns>(
-                                  DuckDBEngine::Instance().instance(),
-                                  std::vector<std::unique_ptr<ColumnReader>>{}),
-                                std::make_shared<const SegmentIndex>()};
+  static const Segment kSegment{
+    0, 0, 0,
+    std::make_shared<const SegmentReader>(
+      DuckDBEngine::Instance().instance(),
+      std::vector<std::unique_ptr<ColumnReader>>{})};
   static const SegmentView kView{kSegment, nullptr, nullptr, 0};
   return kView;
 }

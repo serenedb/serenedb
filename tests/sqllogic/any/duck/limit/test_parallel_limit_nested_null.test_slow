@@ -1,0 +1,99 @@
+mode skip https://github.com/serenedb/serenedb/issues/3025
+show-column-names false
+
+control substitution on
+
+# description: Test parallel limit execution with nested types and nulls
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+PRAGMA threads=8
+
+statement ok
+CREATE TABLE other_table AS SELECT 337 i UNION ALL SELECT 94824 UNION ALL SELECT 177979 UNION ALL SELECT 477979;
+
+foreach table_type TABLE VIEW
+
+statement ok
+CREATE ${table_type} integers AS SELECT i, case when i%2=0 then [i, NULL, i + 2] else [NULL, i + 1, NULL] end AS k, {'i': case when i%2=0 then null else i end} AS l FROM range(1000000) tbl(i);
+
+query rowsort
+SELECT k, l FROM integers LIMIT 5
+----
+{0,NULL,2}	()
+{2,NULL,4}	()
+{4,NULL,6}	()
+{NULL,2,NULL}	(1)
+{NULL,4,NULL}	(3)
+
+query rowsort
+SELECT k, l FROM integers WHERE i>197832 OR i=334 LIMIT 5
+----
+{197834,NULL,197836}	()
+{197836,NULL,197838}	()
+{334,NULL,336}	()
+{NULL,197834,NULL}	(197833)
+{NULL,197836,NULL}	(197835)
+
+query rowsort
+SELECT k, l FROM integers WHERE i>197832 LIMIT 5
+----
+{197834,NULL,197836}	()
+{197836,NULL,197838}	()
+{NULL,197834,NULL}	(197833)
+{NULL,197836,NULL}	(197835)
+{NULL,197838,NULL}	(197837)
+
+query rowsort
+SELECT k, l FROM integers WHERE i>497832 LIMIT 5
+----
+{497834,NULL,497836}	()
+{497836,NULL,497838}	()
+{NULL,497834,NULL}	(497833)
+{NULL,497836,NULL}	(497835)
+{NULL,497838,NULL}	(497837)
+
+# large offset
+query rowsort
+SELECT k, l FROM integers WHERE i>497832 LIMIT 5 OFFSET 100000;
+----
+{597834,NULL,597836}	()
+{597836,NULL,597838}	()
+{NULL,597834,NULL}	(597833)
+{NULL,597836,NULL}	(597835)
+{NULL,597838,NULL}	(597837)
+
+query
+SELECT k, l FROM integers WHERE i>497832 LIMIT 5 OFFSET 1000000;
+----
+
+# IN-clause (semi join)
+query rowsort
+SELECT k, l FROM integers WHERE i IN (SELECT * FROM other_table)
+----
+{94824,NULL,94826}	()
+{NULL,177980,NULL}	(177979)
+{NULL,338,NULL}	(337)
+{NULL,477980,NULL}	(477979)
+
+query rowsort
+(SELECT k, l FROM integers WHERE i>197832 LIMIT 5) UNION ALL (SELECT k, l FROM integers WHERE i>497832 LIMIT 5)
+----
+{197834,NULL,197836}	()
+{197836,NULL,197838}	()
+{497834,NULL,497836}	()
+{497836,NULL,497838}	()
+{NULL,197834,NULL}	(197833)
+{NULL,197836,NULL}	(197835)
+{NULL,197838,NULL}	(197837)
+{NULL,497834,NULL}	(497833)
+{NULL,497836,NULL}	(497835)
+{NULL,497838,NULL}	(497837)
+
+statement ok
+DROP ${table_type} integers
+
+endloop

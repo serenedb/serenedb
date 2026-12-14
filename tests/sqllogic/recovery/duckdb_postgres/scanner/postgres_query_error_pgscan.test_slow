@@ -1,0 +1,40 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test running postgres_query
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s1 (TYPE POSTGRES)
+
+statement ok
+BEGIN
+
+statement ok
+CALL pg_clear_cache();
+
+query rowsort
+select * from postgres_query('s1', 'SELECT * FROM cars');
+----
+aston martin	db2	blue
+bentley	mulsanne	gray
+ferari	testarosa	red
+ford	T	black
+
+query rowsort
+SELECT * FROM s1.cars
+----
+aston martin	db2	blue
+bentley	mulsanne	gray
+ferari	testarosa	red
+ford	T	black

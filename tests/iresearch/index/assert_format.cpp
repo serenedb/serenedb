@@ -26,12 +26,12 @@
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
-#include <duckdb/common/serializer/memory_stream.hpp>
-#include <duckdb/common/serializer/write_stream.hpp>
 #include <iostream>
 #include <iresearch/analysis/token_attributes.hpp>
 #include <iresearch/analysis/token_sinks.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
+#include <iresearch/common/serializer/memory_stream.hpp>
+#include <iresearch/common/serializer/write_stream.hpp>
 #include <iresearch/index/field_meta.hpp>
 #include <iresearch/index/index_features.hpp>
 #include <iresearch/index/norm.hpp>

@@ -1,0 +1,66 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Insert into a bucket-partitioned BLOB table and verify round-trip
+
+statement ok
+create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_bucket_blob;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_bucket_blob (id int, val blob)
+PARTITIONED BY (bucket(4, val));
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_bucket_blob values
+    (1,  from_hex('0102030405')::BLOB),
+    (2,  from_hex('0607080910')::BLOB),
+    (3,  from_hex('1112131415')::BLOB),
+    (4,  from_hex('1617181920')::BLOB),
+    (5,  from_hex('2122232425')::BLOB),
+    (6,  from_hex('2627282930')::BLOB),
+    (7,  from_hex('3132333435')::BLOB),
+    (8,  from_hex('3637383940')::BLOB),
+    (9,  from_hex('4142434445')::BLOB),
+    (10, from_hex('4647484950')::BLOB);
+
+statement ok
+create table local_bucket_blob as
+select * from (values
+    (1,  from_hex('0102030405')::BLOB),
+    (2,  from_hex('0607080910')::BLOB),
+    (3,  from_hex('1112131415')::BLOB),
+    (4,  from_hex('1617181920')::BLOB),
+    (5,  from_hex('2122232425')::BLOB),
+    (6,  from_hex('2627282930')::BLOB),
+    (7,  from_hex('3132333435')::BLOB),
+    (8,  from_hex('3637383940')::BLOB),
+    (9,  from_hex('4142434445')::BLOB),
+    (10, from_hex('4647484950')::BLOB)
+) t(id, val);
+
+query nosort expected_result
+select * from local_bucket_blob order by id;
+----
+
+query nosort expected_result
+select * from my_datalake.default_${__DATABASE__}.test_bucket_blob order by id;
+----
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_bucket_blob;
+----
+10

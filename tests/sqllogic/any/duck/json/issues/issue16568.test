@@ -1,0 +1,10 @@
+show-column-names false
+
+control substitution on
+
+# description: Test issue 16568 - Error when loading JSON files with UTF-8 Byte Order Mark (BOM)
+
+query
+select count(*) from '${TEST_RESOURCES}/duckdb/data/json/sample_utf8_bom.json'
+----
+1

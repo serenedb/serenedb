@@ -20,13 +20,12 @@
 
 #include "pg/types/aclitem.h"
 
-#include <duckdb/common/vector_operations/unary_executor.hpp>
+#include <iresearch/common/vector_operations/unary_executor.hpp>
 #include <iresearch/utils/assert.hpp>
-#include <memory>
 #include <optional>
 #include <string>
 
-#include "auth/role_closure.h"
+#include "catalog/cluster.h"
 #include "connector/common.h"
 #include "pg/catalog/utils/acl.h"
 #include "pg/types/cast.h"
@@ -37,9 +36,9 @@ namespace {
 
 struct AclitemInputState final : InputState {
   explicit AclitemInputState(duckdb::ClientContext* context)
-    : roles{auth::RolesOf(context)} {}
+    : roles{catalog::RolesOf(context)} {}
 
-  std::shared_ptr<const auth::RoleGraph> roles;
+  duckdb::shared_ptr<const duckdb::SecuritySnapshot> roles;
 };
 
 duckdb::unique_ptr<duckdb::FunctionLocalState> InitAclitemInput(
@@ -53,6 +52,7 @@ bool TextToAclitem(duckdb::Vector& source, duckdb::Vector& result,
   SDB_ASSERT(roles);
   bool converted = true;
   std::string text;
+  auto& heap = duckdb::StringVector::GetStringHeap(result);
   duckdb::UnaryExecutor::Execute<duckdb::string_t, duckdb::string_t>(
     source, result, count,
     [&](duckdb::string_t input) -> std::optional<duckdb::string_t> {
@@ -64,7 +64,7 @@ bool TextToAclitem(duckdb::Vector& source, duckdb::Vector& result,
       }
       text.clear();
       AppendAcl(text, item, *roles);
-      return duckdb::StringVector::AddString(result, text);
+      return heap.AddString(text);
     });
   return converted;
 }

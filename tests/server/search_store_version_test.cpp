@@ -20,11 +20,11 @@
 
 #include <gtest/gtest.h>
 
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/common/vector/string_vector.hpp>
 #include <initializer_list>
 #include <iresearch/analysis/keyword_tokenizer.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/string_vector.hpp>
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_writer.hpp>
@@ -129,27 +129,24 @@ TEST(StoreVersionStatsTest, LoadsStatsOnFirstUse) {
 
   ::tests::OpenedFiles fs{dir.Fs()};
   const auto reader = dir.Over(fs).Reopen().Read();
-  std::set<std::string> columns;
-  std::set<std::string> indexes;
+  std::set<std::string> files;
   for (const auto& segment : reader) {
-    columns.merge(::tests::FilesOf(segment, irs::kColFile));
-    indexes.merge(::tests::FilesOf(
-      segment,
-      static_cast<uint8_t>(segment.Base().Files().kinds & ~irs::kColFile)));
+    files.merge(::tests::FilesOf(segment, segment.Base().Files().kinds));
   }
+  EXPECT_EQ(std::set<std::string>{}, fs.Take());
   const auto version = VersionOf(reader);
   EXPECT_EQ(4, version->Docs());
   EXPECT_EQ(std::set<std::string>{}, fs.Take());
 
   ASSERT_NE(nullptr, version->ColumnStats(kName));
-  EXPECT_EQ(columns, fs.Take());
+  EXPECT_EQ(files, fs.Take());
 
   const auto* terms = version->TermRange(kName, irs::StringLayout::kStrings);
   ASSERT_NE(nullptr, terms);
   EXPECT_EQ(irs::ViewCast<char>(terms->min), "A");
   EXPECT_EQ(irs::ViewCast<char>(terms->max), "D");
   EXPECT_EQ(4, terms->docs);
-  EXPECT_EQ(indexes, fs.Take());
+  EXPECT_EQ(std::set<std::string>{}, fs.Take());
 }
 
 TEST(StoreVersionStatsTest, BuildsNoStatsFromUnopenedSegments) {
@@ -174,8 +171,7 @@ TEST(StoreVersionStatsTest, BuildsNoStatsFromUnopenedSegments) {
   EXPECT_EQ(irs::ViewCast<char>(terms->min), "A");
   EXPECT_EQ(4, terms->docs);
 
-  segments[1].segment->Columns();
-  segments[1].segment->Index();
+  segments[1].segment->Reader();
   fs.Take();
   const auto opened = VersionOf(segments, base.get());
   EXPECT_EQ(std::set<std::string>{}, fs.Take());

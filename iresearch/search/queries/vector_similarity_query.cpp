@@ -32,7 +32,7 @@ void RerankExactDistances(const SegmentView& segment,
                           const ColumnReader& vector_column, uint32_t d,
                           std::span<const float> query, VectorMetric metric,
                           std::span<ScoreDoc> hits) {
-  detail::RawVectorReader reader{vector_column, segment.Base().Columns(), d};
+  detail::RawVectorReader reader{vector_column, segment.Base().Reader(), d};
   reader.SetQuery(query, metric);
   std::vector<doc_id_t> docs(hits.size());
   std::vector<score_t> scores(hits.size());

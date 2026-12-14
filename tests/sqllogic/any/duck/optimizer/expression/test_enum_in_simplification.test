@@ -1,0 +1,68 @@
+show-column-names false
+
+# description: Convert enum::VARCHAR op VARCHAR constant(s) to enum op enum(s)
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+statement ok
+CREATE TYPE sym_enum AS ENUM (
+	SELECT i::VARCHAR 
+	FROM range(10) tbl(i)
+);
+
+statement ok
+SELECT setseed(0.8675309);
+
+statement ok
+CREATE TABLE quote AS (
+	WITH asks AS (
+		SELECT 
+			(100.0 * random() + 10.0)::FLOAT AS ask,
+			round(20.0 * random() + 5)::INTEGER AS asize,
+		FROM range(100)
+	)
+	SELECT
+		ask,
+		asize,
+		(ask + 5.0 * (random() - 0.5))::FLOAT AS bid,
+		round(asize + 2 * (random() - 0.5))::INTEGER AS bsize,
+		floor(random() * 10)::INTEGER::VARCHAR::sym_enum AS sym
+	FROM asks
+);
+
+#
+# Test full ENUM domain with DML CTE
+#
+statement ok
+CREATE TABLE dml_quote(sym sym_enum);
+
+statement ok
+INSERT INTO dml_quote VALUES ('0'), ('1');
+
+query
+WITH ins AS (
+	INSERT INTO dml_quote VALUES (NULL) RETURNING *
+)
+SELECT count(*)
+FROM dml_quote
+WHERE sym IN (
+	'0',
+	'1',
+	'2',
+	'3',
+	'4',
+	'5',
+	'6',
+	'7',
+	'8',
+	'9'
+)
+----
+2
+
+#
+# Test no valid strings and NULL
+#
+statement ok
+INSERT INTO quote VALUES (NULL, NULL, NULL, NULL, NULL);

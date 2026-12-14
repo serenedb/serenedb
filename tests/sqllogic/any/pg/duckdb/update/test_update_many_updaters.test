@@ -1,0 +1,383 @@
+mode skip https://github.com/serenedb/serenedb/issues/3049
+# description: Test update behavior with multiple updaters
+
+# this test contains four query connections (con1, con2, con3, con4)
+# and one updating connection (updater)
+# first create a table, filled with 3 values (1), (2), (3)
+connection con1
+statement ok
+CREATE TABLE test (a INTEGER);
+
+connection con1
+statement ok
+INSERT INTO test VALUES (1), (2), (3)
+
+# now we start updating specific values and reading different versions
+# con1 sees the initial state
+connection con1
+statement ok
+BEGIN TRANSACTION
+
+connection updater
+statement ok
+UPDATE test SET a=4 WHERE a=1
+
+connection con2
+statement ok
+BEGIN TRANSACTION
+
+connection updater
+statement ok
+UPDATE test SET a=5 WHERE a=2
+
+connection con3
+statement ok
+BEGIN TRANSACTION
+
+connection updater
+statement ok
+UPDATE test SET a=6 WHERE a=3
+
+connection con4
+statement ok
+BEGIN TRANSACTION
+
+# now read the different states
+# con sees {1, 2, 3}
+connection con1
+query
+SELECT * FROM test ORDER BY a
+----
+a
+4
+5
+6
+
+# con2 sees {2, 3, 4}
+connection con2
+query
+SELECT * FROM test ORDER BY a
+----
+a
+4
+5
+6
+
+# con3 sees {3, 4, 5}
+connection con3
+query
+SELECT * FROM test ORDER BY a
+----
+a
+4
+5
+6
+
+# con4 sees {4, 5, 6}
+connection con4
+query
+SELECT * FROM test ORDER BY a
+----
+a
+4
+5
+6
+
+# revert to previous state
+connection updater
+statement ok
+UPDATE test SET a=a-3
+
+# rollback all connections
+connection con1
+statement ok
+ROLLBACK
+
+connection con2
+statement ok
+ROLLBACK
+
+connection con3
+statement ok
+ROLLBACK
+
+connection con4
+statement ok
+ROLLBACK
+
+# we repeat the previous process of updates
+
+connection con1
+statement ok
+BEGIN TRANSACTION
+
+connection updater
+statement ok
+UPDATE test SET a=4 WHERE a=1
+
+connection con2
+statement ok
+BEGIN TRANSACTION
+
+connection updater
+statement ok
+UPDATE test SET a=5 WHERE a=2
+
+connection con3
+statement ok
+BEGIN TRANSACTION
+
+connection updater
+statement ok
+UPDATE test SET a=6 WHERE a=3
+
+connection con4
+statement ok
+BEGIN TRANSACTION
+
+# now read the different states
+# con sees {1, 2, 3}
+connection con1
+query
+SELECT * FROM test ORDER BY a
+----
+a
+4
+5
+6
+
+# con2 sees {2, 3, 4}
+connection con2
+query
+SELECT * FROM test ORDER BY a
+----
+a
+4
+5
+6
+
+# con3 sees {3, 4, 5}
+connection con3
+query
+SELECT * FROM test ORDER BY a
+----
+a
+4
+5
+6
+
+# con4 sees {4, 5, 6}
+connection con4
+query
+SELECT * FROM test ORDER BY a
+----
+a
+4
+5
+6
+
+# we now verify that we CAN update values that were committed BEFORE we started
+connection con2
+statement ok
+UPDATE test SET a=7 WHERE a=4
+
+connection con3
+statement ok
+UPDATE test SET a=8 WHERE a=5
+
+connection con4
+statement ok
+UPDATE test SET a=9 WHERE a=6
+
+# now read the different states again
+# con sees {1, 2, 3} still
+connection con1
+query
+SELECT * FROM test ORDER BY a
+----
+a
+4
+5
+6
+
+# con2 sees {2, 3, 7}
+connection con2
+query
+SELECT * FROM test ORDER BY a
+----
+a
+5
+6
+7
+
+# con3 sees {3, 4, 8}
+connection con3
+query
+SELECT * FROM test ORDER BY a
+----
+a
+4
+6
+8
+
+# con4 sees {4, 5, 9}
+connection con4
+query
+SELECT * FROM test ORDER BY a
+----
+a
+4
+5
+9
+
+# updater still sees {4, 5, 6}
+connection updater
+query
+SELECT * FROM test ORDER BY a
+----
+a
+4
+5
+6
+
+# now we commit in phases
+# first we commit con4
+connection con4
+statement ok
+COMMIT
+
+# con, con2, con3 still see the same data, con4 sees the currently committed data
+connection con1
+query
+SELECT * FROM test ORDER BY a
+----
+a
+4
+5
+9
+
+connection con2
+query
+SELECT * FROM test ORDER BY a
+----
+a
+5
+7
+9
+
+connection con3
+query
+SELECT * FROM test ORDER BY a
+----
+a
+4
+8
+9
+
+connection con4
+query
+SELECT * FROM test ORDER BY a
+----
+a
+4
+5
+9
+
+# then we commit con2
+connection con2
+statement ok
+COMMIT
+
+# con, con3 still see the same data, con2 and con4 see the committed data
+connection con1
+query
+SELECT * FROM test ORDER BY a
+----
+a
+5
+7
+9
+
+connection con2
+query
+SELECT * FROM test ORDER BY a
+----
+a
+5
+7
+9
+
+connection con3
+query
+SELECT * FROM test ORDER BY a
+----
+a
+7
+8
+9
+
+connection con4
+query
+SELECT * FROM test ORDER BY a
+----
+a
+5
+7
+9
+
+# then we commit con3
+connection con3
+statement ok
+COMMIT
+
+# con still sees the same data, but the rest all see the committed data
+connection con1
+query
+SELECT * FROM test ORDER BY a
+----
+a
+7
+8
+9
+
+connection con2
+query
+SELECT * FROM test ORDER BY a
+----
+a
+7
+8
+9
+
+connection con3
+query
+SELECT * FROM test ORDER BY a
+----
+a
+7
+8
+9
+
+connection con4
+query
+SELECT * FROM test ORDER BY a
+----
+a
+7
+8
+9
+
+# now we commit con1, this should trigger a cleanup
+connection con1
+statement ok
+COMMIT
+
+# now con1 also sees the committed data
+connection con1
+query
+SELECT * FROM test ORDER BY a
+----
+a
+7
+8
+9

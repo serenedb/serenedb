@@ -27,9 +27,9 @@
 #include <bit>
 #include <cstdint>
 #include <cstring>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/storage/statistics/base_statistics.hpp>
-#include <duckdb/storage/statistics/stats_writer.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/storage/statistics/base_statistics.hpp>
+#include <iresearch/storage/statistics/stats_writer.hpp>
 #include <limits>
 #include <numeric>
 #include <span>

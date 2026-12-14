@@ -1,0 +1,47 @@
+show-column-names false
+
+# description: Test errors in binding window functions
+
+statement ok
+CREATE TABLE integers(i INTEGER)
+
+# we use columns here that are not part of the table
+statement error
+SELECT MIN(a) OVER (PARTITION BY i ORDER BY i) FROM integers
+
+statement error
+SELECT MIN(i) OVER (PARTITION BY a ORDER BY i) FROM integers
+
+statement error
+SELECT MIN(i) OVER (PARTITION BY i ORDER BY a) FROM integers
+
+statement error
+SELECT MIN(i) OVER (PARTITION BY i, a ORDER BY i) FROM integers
+
+statement error
+SELECT MIN(i) OVER (PARTITION BY i ORDER BY i, a) FROM integers
+
+# now we only use the "proper" columns
+query
+SELECT MIN(i) OVER (PARTITION BY i ORDER BY i) FROM integers
+----
+
+# Reject volatile expressions for partitioning and ordering
+statement ok
+CREATE SEQUENCE w2nw_val024_seq START 1;
+
+statement error PARTITION BY window expressions cannot be volatile
+SELECT SUM(x) OVER (
+  PARTITION BY (nextval('w2nw_val024_seq') % 2 = 0), x
+  ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING
+) AS actual
+FROM (VALUES (1), (2), (3), (4), (5)) AS t(x)
+LIMIT 1;
+
+statement error ORDER BY window expressions cannot be volatile
+SELECT LIST(x) OVER (
+  ORDER BY (nextval('w2nw_val024_seq') % 2 = 0), x
+  ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING
+) AS actual
+FROM (VALUES (1), (2), (3), (4), (5)) AS t(x)
+LIMIT 1;

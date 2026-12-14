@@ -29,7 +29,7 @@
 
 #include <algorithm>
 #include <charconv>
-#include <duckdb/common/operator/cast_operators.hpp>
+#include <iresearch/common/operator/cast_operators.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/log.hpp>
 
@@ -104,6 +104,17 @@ void ApplyParam(ListenSpec& spec, std::string_view key, std::string_view value,
       SDB_FATAL(GENERAL, "invalid proxy_protocol in endpoint '", url, "': '",
                 value, "' (off|optional|require)");
     }
+  } else if (key == "proxy_from") {
+    if (is_unix) {
+      SDB_FATAL(GENERAL, "'proxy_from' is not valid on a unix endpoint '", url,
+                "'");
+    }
+    auto subnet = pg::hba::ParseSubnet(PercentDecode(value));
+    if (!subnet) {
+      SDB_FATAL(GENERAL, "invalid proxy_from in endpoint '", url, "': '", value,
+                "' (an address or a CIDR block)");
+    }
+    spec.proxy_from.push_back(*std::move(subnet));
   } else {
     own.push_back({.key = std::string{key}, .value = value});
   }
@@ -164,11 +175,11 @@ void ParseOne(std::string_view url, asio_ns::io_context& resolve_ctx,
 
   ListenSpec base;
   base.url = url;
-  base.protocol = Registry<ListenProtocol>::Find(scheme);
+  base.protocol = irs::Registry<ListenProtocol>::Find(scheme);
   if (!base.protocol) {
     SDB_FATAL(GENERAL, "unsupported scheme '", scheme, "' in endpoint '", url,
-              "' (", absl::StrJoin(Registry<ListenProtocol>::Names(), ", "),
-              ")");
+              "' (",
+              absl::StrJoin(irs::Registry<ListenProtocol>::Names(), ", "), ")");
   }
 
   const auto parse_query = [&] {
@@ -186,6 +197,16 @@ void ParseOne(std::string_view url, asio_ns::io_context& resolve_ctx,
                  own);
     }
     base.options = base.protocol->parse(base, own);
+    if (base.proxy == ProxyMode::Off && !base.proxy_from.empty()) {
+      SDB_FATAL(GENERAL, "'proxy_from' needs proxy_protocol in endpoint '", url,
+                "'");
+    }
+    if (base.proxy != ProxyMode::Off &&
+        base.transport == ListenTransport::Tcp && base.proxy_from.empty()) {
+      SDB_FATAL(GENERAL, "proxy_protocol in endpoint '", url,
+                "' needs proxy_from: the addresses of the proxies trusted to "
+                "send a client's address");
+    }
   };
 
   if (parsed->has_empty_hostname()) {

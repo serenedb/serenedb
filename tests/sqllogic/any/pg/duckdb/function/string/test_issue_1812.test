@@ -1,0 +1,60 @@
+# description: Test LIKE statement
+
+statement ok
+CREATE TABLE t (str VARCHAR);
+
+statement ok
+INSERT INTO t VALUES ('hello1'), ('hello2'), ('hello3'), ('world1'), ('world2'), ('world3');
+
+query
+SELECT COUNT(*) FROM t WHERE str LIKE '%o%'; -- 6
+----
+count
+6
+
+query
+SELECT COUNT(*) FROM t WHERE str LIKE '%rld%'; -- 3
+----
+count
+3
+
+query
+SELECT COUNT(*) FROM t WHERE str LIKE '%o%' OR (str LIKE '%o%' AND str LIKE '%rld%');
+----
+count
+6
+
+query
+SELECT COUNT(*) FROM t
+WHERE (str LIKE '%o%' AND str LIKE '%rld%')
+    OR str LIKE '%o%';
+----
+count
+6
+
+query
+SELECT COUNT(*) FROM t
+WHERE (str LIKE '%o%' AND str LIKE '%rld%')
+   OR (str LIKE '%o%')
+   OR (str LIKE '%o%');
+----
+count
+6
+
+query
+SELECT COUNT(*) FROM t
+WHERE (str LIKE '%o%' AND str LIKE '%rld%')
+   OR (str LIKE '%o%')
+   OR (str LIKE '%o%' AND str LIKE 'blabla%');
+----
+count
+6
+
+query
+SELECT COUNT(*) FROM t
+WHERE (str LIKE '%o%' AND str LIKE '%1%')
+   OR (str LIKE '%o%' AND str LIKE '%1%' AND str LIKE 'blabla%')
+   OR (str LIKE '%o%' AND str LIKE '%1%' AND str LIKE 'blabla2%')
+----
+count
+2

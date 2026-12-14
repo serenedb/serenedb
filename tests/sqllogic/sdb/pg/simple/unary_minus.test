@@ -216,3 +216,88 @@ i	t	s	n	b	h	u
 
 statement ok
 RESET integer_overflow;
+
+statement ok
+CREATE TABLE unary_minus_unsigned AS
+SELECT i::UTINYINT AS u8, i::USMALLINT AS u16, i::UINTEGER AS u32, i::UBIGINT AS u64, i::UHUGEINT AS u128,
+       (i - 2)::TINYINT AS i8
+FROM generate_series(0, 4) g(i);
+
+query
+SELECT -(0::UTINYINT) AS u8, -(0::USMALLINT) AS u16, -(0::UINTEGER) AS u32, -(0::UBIGINT) AS u64, -(0::UHUGEINT) AS u128;
+----
+u8	u16	u32	u64	u128
+0	0	0	0	0
+
+query
+SELECT sum(-u8) AS u8, sum(-u16) AS u16, sum(-u32) AS u32, sum(-u64) AS u64, sum(-u128) AS u128
+FROM unary_minus_unsigned WHERE u8 = 0;
+----
+u8	u16	u32	u64	u128
+0	0	0	0	0
+
+statement error
+SELECT -(5::UTINYINT);
+----
+db error: ERROR: Overflow in negation of numeric value!
+
+
+statement error
+SELECT max(-u8) FROM unary_minus_unsigned;
+----
+db error: ERROR: Overflow in negation of numeric value!
+
+
+statement error
+SELECT max(-u16) FROM unary_minus_unsigned;
+----
+db error: ERROR: Overflow in negation of numeric value!
+
+
+statement error
+SELECT max(-u32) FROM unary_minus_unsigned;
+----
+db error: ERROR: Overflow in negation of numeric value!
+
+
+statement error
+SELECT max(-u64) FROM unary_minus_unsigned;
+----
+db error: ERROR: Overflow in negation of numeric value!
+
+
+statement error
+SELECT max(-u128) FROM unary_minus_unsigned;
+----
+db error: ERROR: Overflow in negation of numeric value!
+
+
+statement ok
+SET integer_overflow = 'wrap';
+
+query
+SELECT -(5::UTINYINT) AS u8, -(5::USMALLINT) AS u16, -(5::UINTEGER) AS u32, -(5::UBIGINT) AS u64, -(5::UHUGEINT) AS u128;
+----
+u8	u16	u32	u64	u128
+251	65531	4294967291	18446744073709551611	340282366920938463463374607431768211451
+
+query
+SELECT u8, -u8 AS n8, -u16 AS n16, -u32 AS n32, -u64 AS n64, -u128 AS n128, -i8 AS ni8
+FROM unary_minus_unsigned ORDER BY u8;
+----
+u8	n8	n16	n32	n64	n128	ni8
+0	0	0	0	0	0	2
+1	255	65535	4294967295	18446744073709551615	340282366920938463463374607431768211455	1
+2	254	65534	4294967294	18446744073709551614	340282366920938463463374607431768211454	0
+3	253	65533	4294967293	18446744073709551613	340282366920938463463374607431768211453	-1
+4	252	65532	4294967292	18446744073709551612	340282366920938463463374607431768211452	-2
+
+query
+SELECT -((-128)::TINYINT) AS t, -((-32768)::SMALLINT) AS s, -((-2147483648)::INTEGER) AS i,
+       -((-9223372036854775807 - 1)::BIGINT) AS b, -((-170141183460469231731687303715884105727 - 1)::HUGEINT) AS h;
+----
+t	s	i	b	h
+-128	-32768	-2147483648	-9223372036854775808	-170141183460469231731687303715884105728
+
+statement ok
+RESET integer_overflow;

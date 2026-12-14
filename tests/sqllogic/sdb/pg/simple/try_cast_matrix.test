@@ -264,3 +264,47 @@ statement error
 SELECT ts::TIMESTAMP_NS FROM try_cast_matrix;
 ----
 db error: ERROR: Could not convert Timestamp to higher precision. when casting from source column ts
+
+
+statement ok
+CREATE TABLE try_cast_text_results (id INTEGER, f64 DOUBLE, f32 REAL, s VARCHAR);
+
+statement ok
+INSERT INTO try_cast_text_results VALUES (1, 'NaN', 'NaN', 'x'), (2, 'Infinity', '-Infinity', 'y'), (3, 3.0, 4.0, '12');
+
+query
+SELECT id, TRY_CAST(f64 AS BIGNUM)::VARCHAR AS from_double, TRY_CAST(f32 AS BIGNUM)::VARCHAR AS from_real,
+       TRY_CAST(s AS BIGNUM)::VARCHAR AS from_text
+FROM try_cast_text_results ORDER BY id;
+----
+id	from_double	from_real	from_text
+1	NULL	NULL	NULL
+2	NULL	NULL	NULL
+3	3	4	12
+
+query
+SELECT id, TRY_CAST(s AS UUID) IS NULL AS uuid_fails, TRY_CAST(s AS BIT) IS NULL AS bit_fails,
+       TRY_CAST('\x' || s AS BLOB) IS NULL AS blob_fails
+FROM try_cast_text_results ORDER BY id;
+----
+id	uuid_fails	bit_fails	blob_fails
+1	t	f	t
+2	t	t	t
+3	t	t	f
+
+statement error
+SELECT f64::BIGNUM::VARCHAR FROM try_cast_text_results;
+----
+db error: ERROR: Type DOUBLE with value nan can't be cast to the destination type BIGNUM when casting from source column f64
+
+
+statement error
+SELECT s::BIGNUM::VARCHAR FROM try_cast_text_results;
+----
+db error: ERROR: Could not convert string 'x' to BIGNUM when casting from source column s
+
+
+statement error
+SELECT s::UUID FROM try_cast_text_results;
+----
+db error: ERROR: Could not convert string 'x' to UUID when casting from source column s

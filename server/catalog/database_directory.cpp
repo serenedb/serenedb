@@ -20,8 +20,10 @@
 
 #include "catalog/database_directory.h"
 
+#include <absl/algorithm/container.h>
 #include <absl/functional/any_invocable.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_split.h>
 #include <absl/strings/strip.h>
 #include <absl/synchronization/mutex.h>
 
@@ -66,9 +68,26 @@ StorageWork& Work() {
 
 struct Ownership {
   absl::Mutex mutex;
+  std::string registry ABSL_GUARDED_BY(mutex);
+  irs::containers::FlatHashSet<std::string> claimed ABSL_GUARDED_BY(mutex);
   irs::containers::FlatHashSet<std::string> released ABSL_GUARDED_BY(mutex);
   irs::containers::FlatHashMap<std::string, FileLock> locked
     ABSL_GUARDED_BY(mutex);
+
+  void WriteClaimed(std::string_view adding = {})
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(mutex) {
+    if (registry.empty()) {
+      return;
+    }
+    std::string content;
+    if (!adding.empty()) {
+      absl::StrAppend(&content, adding, std::string_view{"\0", 1});
+    }
+    for (const auto& location : claimed) {
+      absl::StrAppend(&content, location, std::string_view{"\0", 1});
+    }
+    irs::WriteWhole(StorageFileSystem(), registry, content, true);
+  }
 };
 
 Ownership& Owners() {
@@ -119,6 +138,9 @@ void ReleaseIfEmpty(std::string_view location) noexcept {
         irs::ReadWhole<std::string>(duckdb::QueryContext{}, fs, owner) ==
           Owner()) {
       fs.RemoveFile(owner);
+    }
+    if (owners.claimed.erase(*it) != 0) {
+      owners.WriteClaimed();
     }
     owners.released.erase(it);
   } catch (const std::exception& e) {
@@ -265,18 +287,26 @@ void ClaimLocation(const std::string& location) {
   auto& fs = StorageFileSystem();
   const auto owner = fs.JoinPath(location, kOwnerFile);
   const auto self = Owner();
-  if (!fs.FileExists(owner)) {
+  const bool owned = fs.FileExists(owner);
+  if (owned) {
+    if (const auto named =
+          irs::ReadWhole<std::string>(duckdb::QueryContext{}, fs, owner);
+        named != self) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_OBJECT_IN_USE),
+        ERR_MSG("tablespace location \"", location,
+                "\" belongs to another server"),
+        ERR_DETAIL("Its ", kOwnerFile, " file names ", OwnerName(named), "."),
+        ERR_HINT(
+          "Use another location, or remove this one once no server uses it."));
+    }
+  }
+  if (!owners.claimed.contains(location)) {
+    owners.WriteClaimed(location);
+    owners.claimed.insert(location);
+  }
+  if (!owned) {
     irs::WriteWhole(fs, owner, self, true);
-  } else if (const auto named =
-               irs::ReadWhole<std::string>(duckdb::QueryContext{}, fs, owner);
-             named != self) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_OBJECT_IN_USE),
-      ERR_MSG("tablespace location \"", location,
-              "\" belongs to another server"),
-      ERR_DETAIL("Its ", kOwnerFile, " file names ", OwnerName(named), "."),
-      ERR_HINT(
-        "Use another location, or remove this one once no server uses it."));
   }
   if (duckdb::Path::IsRemote(location) || owners.locked.contains(location)) {
     return;
@@ -310,6 +340,55 @@ void WriteOwner(LockedOwner& owner, std::string content) {
   file->Write(duckdb::QueryContext{}, content.data(), content.size(), 0);
   file->Sync();
   owner.content = std::move(content);
+}
+
+void OpenLocations(std::string registry) {
+  auto& owners = Owners();
+  absl::MutexLock lock{&owners.mutex};
+  auto& fs = StorageFileSystem();
+  owners.claimed.clear();
+  if (fs.FileExists(registry)) {
+    const auto content =
+      irs::ReadWhole<std::string>(duckdb::QueryContext{}, fs, registry);
+    for (const auto location :
+         absl::StrSplit(content, '\0', absl::SkipEmpty())) {
+      owners.claimed.emplace(location);
+    }
+  }
+  owners.registry = std::move(registry);
+}
+
+std::vector<std::string> DroppedLocations(std::span<const std::string> live) {
+  auto& owners = Owners();
+  absl::MutexLock lock{&owners.mutex};
+  auto& fs = StorageFileSystem();
+  const auto self = Owner();
+  std::vector<std::string> dropped;
+  const auto forgotten =
+    absl::erase_if(owners.claimed, [&](const std::string& location) {
+      if (absl::c_linear_search(live, location)) {
+        return false;
+      }
+      try {
+        const auto owner = fs.JoinPath(location, kOwnerFile);
+        if (!fs.FileExists(owner) ||
+            irs::ReadWhole<std::string>(duckdb::QueryContext{}, fs, owner) !=
+              self) {
+          return true;
+        }
+      } catch (const std::exception& e) {
+        SDB_WARN(
+          STARTUP, "could not read the owner of the location '", location,
+          "' of a dropped tablespace: ", duckdb::ErrorData{e}.RawMessage());
+        return false;
+      }
+      dropped.push_back(location);
+      return false;
+    });
+  if (forgotten != 0) {
+    owners.WriteClaimed();
+  }
+  return dropped;
 }
 
 void ReleaseLocation(std::string location) {

@@ -22,6 +22,7 @@
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_split.h>
 #include <gtest/gtest.h>
 #include <unistd.h>
 
@@ -32,6 +33,7 @@
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iterator>
+#include <set>
 #include <store/simulated_object_store.hpp>
 #include <string>
 #include <thread>
@@ -230,6 +232,37 @@ TEST_F(DatabaseDirectoryTest, AClaimAfterAReleaseKeepsTheOwner) {
   ClaimLocation(location);
   Runtime::Get().Background().Drain();
   EXPECT_TRUE(std::filesystem::exists(_root / "reclaimed" / kOwnerFile));
+}
+
+std::set<std::string> Recorded(const std::filesystem::path& registry) {
+  std::ifstream in{registry};
+  const std::string content{std::istreambuf_iterator<char>{in}, {}};
+  std::set<std::string> locations;
+  for (const auto location : absl::StrSplit(content, '\0', absl::SkipEmpty())) {
+    locations.emplace(location);
+  }
+  return locations;
+}
+
+TEST_F(DatabaseDirectoryTest, AClaimedLocationIsRecordedUntilItsOwnerGoes) {
+  const auto registry = _root / kLocationsFile;
+  OpenLocations(registry.string());
+  const auto live = Path("live");
+  const auto dropped = Path("dropped");
+  const auto taken = Path("taken");
+  for (const auto& location : {live, dropped, taken}) {
+    std::filesystem::create_directories(StoreDirOf(location));
+    ClaimLocation(location);
+  }
+  EXPECT_EQ(Recorded(registry), (std::set{live, dropped, taken}));
+  std::ofstream{_root / "taken" / kOwnerFile, std::ios::trunc} << "another\n";
+  OpenLocations(registry.string());
+  EXPECT_EQ(DroppedLocations(std::vector{live}), std::vector{dropped});
+  EXPECT_EQ(Recorded(registry), (std::set{live, dropped}));
+  ReleaseLocation(dropped);
+  Runtime::Get().Background().Drain();
+  EXPECT_FALSE(std::filesystem::exists(_root / "dropped" / kOwnerFile));
+  EXPECT_EQ(Recorded(registry), std::set{live});
 }
 
 TEST_F(DatabaseDirectoryTest, SegmentIdsAreOneCounterForTheServer) {

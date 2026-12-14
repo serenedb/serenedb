@@ -25,8 +25,10 @@
 #include <atomic>
 #include <iresearch/common/file_system.hpp>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "server/utils/lockfile.h"
 
@@ -34,6 +36,7 @@ namespace sdb::catalog {
 
 inline constexpr std::string_view kStoreDir = "segments";
 inline constexpr std::string_view kOwnerFile = "OWNER";
+inline constexpr std::string_view kLocationsFile = "locations";
 
 duckdb::FileSystem& StorageFileSystem();
 void CreateDirectory(const std::string& path);
@@ -51,6 +54,8 @@ const std::shared_ptr<std::atomic_uint64_t>& SegmentIds();
 bool HoldsFiles(duckdb::FileSystem& fs, const std::string& directory);
 void RemoveStorage(std::string store, absl::AnyInvocable<bool()> remove_files);
 
+void OpenLocations(std::string registry);
+std::vector<std::string> DroppedLocations(std::span<const std::string> live);
 void ClaimLocation(const std::string& location);
 void ReleaseLocation(std::string location);
 

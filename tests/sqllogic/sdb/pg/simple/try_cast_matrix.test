@@ -340,6 +340,40 @@ SELECT ts::TIMESTAMP_NS::TIME_NS FROM try_cast_infinite;
 db error: ERROR: Can't get TIME_NS of infinite TIMESTAMP
 
 
+query
+SELECT id, TRY_CAST(ts::TIMESTAMP_MS AS TIME_NS) AS ms_t_ns, TRY_CAST(ts::TIMESTAMP_MS AS TIMETZ) IS NULL AS ms_tz_fails,
+       TRY_CAST(ts::TIMESTAMP_S AS TIME_NS) AS s_t_ns, TRY_CAST(ts::TIMESTAMP_S AS TIMETZ) IS NULL AS s_tz_fails
+FROM try_cast_infinite ORDER BY id;
+----
+id	ms_t_ns	ms_tz_fails	s_t_ns	s_tz_fails
+1	NULL	t	NULL	t
+2	NULL	t	NULL	t
+3	12:34:56	f	12:34:56	f
+
+statement error
+SELECT ts::TIMESTAMP_MS::TIME_NS FROM try_cast_infinite;
+----
+db error: ERROR: Can't get TIME_NS of infinite TIMESTAMP
+
+
+statement error
+SELECT ts::TIMESTAMP_MS::TIMETZ FROM try_cast_infinite;
+----
+db error: ERROR: Can't get TIME of infinite TIMESTAMP
+
+
+statement error
+SELECT ts::TIMESTAMP_S::TIME_NS FROM try_cast_infinite;
+----
+db error: ERROR: Can't get TIME_NS of infinite TIMESTAMP
+
+
+statement error
+SELECT ts::TIMESTAMP_S::TIMETZ FROM try_cast_infinite;
+----
+db error: ERROR: Can't get TIME of infinite TIMESTAMP
+
+
 statement ok
 CREATE TABLE try_cast_bits AS
 SELECT * FROM (VALUES (1, repeat('1', 72)::BIT), (2, repeat('0', 80)::BIT), (3, '101'::BIT)) t(id, b);

@@ -1179,7 +1179,7 @@ interval_t DivideOperator::Operation(interval_t left, double right) {
 
 namespace {
 
-[[noreturn]] void ThrowDivisionByZero(ExpressionState &state) {
+[[noreturn, gnu::noinline]] void ThrowDivisionByZero(ExpressionState &state) {
 	auto message = absl::StrCat("Division by zero in expression ", state.expr.ToString(),
 	                            ". Use TRY(...) to return NULL for this expression.");
 	if (state.HasContext() && Catalog::DefaultCompatibility(state.GetContext()) == SqlCompatibility::POSTGRES) {
@@ -1366,12 +1366,67 @@ struct DividePropagateStatistics {
 // When propagation fails the divisor range may contain zero, and division by zero either raises or (with
 // error_on_division_by_zero=false) produces NULLs that the inputs do not have: return no statistics instead of the
 // validity-only statistics that PropagateNumericStats falls back to.
-std::unique_ptr<BaseStatistics> PropagateIntegerDivideStats(ClientContext &context, FunctionStatisticsInput &input) {
-	auto stats = PropagateNumericStats<TryDivideOperator, DividePropagateStatistics, DivideOperator>(context, input);
+template <class OP, class PROPAGATE, class BASEOP>
+std::unique_ptr<BaseStatistics> PropagateIntegerDivisionStats(ClientContext &context, FunctionStatisticsInput &input) {
+	auto stats = PropagateNumericStats<OP, PROPAGATE, BASEOP>(context, input);
 	if (stats && !NumericStats::HasMinMax(*stats)) {
 		return nullptr;
 	}
 	return stats;
+}
+
+std::unique_ptr<BaseStatistics> PropagateIntegerDivideStats(ClientContext &context, FunctionStatisticsInput &input) {
+	return PropagateIntegerDivisionStats<TryDivideOperator, DividePropagateStatistics, DivideOperator>(context, input);
+}
+
+bool TryModuloRange(hugeint_t lmin, hugeint_t lmax, hugeint_t rmin, hugeint_t rmax, hugeint_t type_min, hugeint_t &min,
+                    hugeint_t &max) {
+	const hugeint_t zero(0);
+	if (rmin <= zero && rmax >= zero) {
+		return false;
+	}
+	if (rmax == hugeint_t(-1) && lmin == type_min) {
+		return false;
+	}
+	const hugeint_t bound = rmin > zero ? rmax - hugeint_t(1) : -(rmin + hugeint_t(1));
+	min = lmin < zero ? MaxValue<hugeint_t>(lmin, -bound) : zero;
+	max = lmax > zero ? MinValue<hugeint_t>(lmax, bound) : zero;
+	return true;
+}
+
+struct ModuloPropagateStatistics {
+	template <class T>
+	static hugeint_t Widen(T value) {
+		if constexpr (std::is_same_v<T, hugeint_t>) {
+			return value;
+		} else {
+			return Hugeint::Convert(value);
+		}
+	}
+
+	template <class T, class OP>
+	static bool Operation(const LogicalType &type, BaseStatistics &lstats, BaseStatistics &rstats, Value &new_min,
+	                      Value &new_max) {
+		D_ASSERT(NumericStats::HasMinMax(lstats) && NumericStats::HasMinMax(rstats));
+		if constexpr (std::is_same_v<T, uhugeint_t>) {
+			return true;
+		} else {
+			hugeint_t min(0);
+			hugeint_t max(0);
+			if (!TryModuloRange(Widen(NumericStats::GetMin<T>(lstats)), Widen(NumericStats::GetMax<T>(lstats)),
+			                    Widen(NumericStats::GetMin<T>(rstats)), Widen(NumericStats::GetMax<T>(rstats)),
+			                    Widen(NumericLimits<T>::Minimum()), min, max)) {
+				return true;
+			}
+			new_min = NumericStatsValue(type, Hugeint::Cast<T>(min));
+			new_max = NumericStatsValue(type, Hugeint::Cast<T>(max));
+			return false;
+		}
+	}
+};
+
+std::unique_ptr<BaseStatistics> PropagateIntegerModuloStats(ClientContext &context, FunctionStatisticsInput &input) {
+	return PropagateIntegerDivisionStats<ModuloOperator, ModuloPropagateStatistics, ModuloOperator>(context, input);
 }
 
 } // namespace
@@ -1462,7 +1517,8 @@ ScalarFunctionSet OperatorModuloFun::GetFunctions() {
 		} else if (type.id() == LogicalTypeId::DECIMAL) {
 			modulo.AddFunction(ScalarFunction({type, type}, type, nullptr, BindDecimalModulo<ModuloOperator>));
 		} else {
-			modulo.AddFunction(ScalarFunction({type, type}, type, nullptr, BindDivisionByZero<ModuloOperator>));
+			modulo.AddFunction(ScalarFunction({type, type}, type, nullptr, BindDivisionByZero<ModuloOperator>,
+			                                  PropagateIntegerModuloStats));
 		}
 	}
 	modulo.SetFallible();

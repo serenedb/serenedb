@@ -192,10 +192,9 @@ public:
 	//! Returns the inverted interval
 	static interval_t Invert(interval_t interval) {
 		interval_t result {};
-		bool overflow = __builtin_sub_overflow(0, interval.days, &result.days);
-		overflow |= __builtin_sub_overflow(0, interval.micros, &result.micros);
-		overflow |= __builtin_sub_overflow(0, interval.months, &result.months);
-		if (overflow) {
+		if (__builtin_sub_overflow(0, interval.days, &result.days) ||
+		    __builtin_sub_overflow(0, interval.micros, &result.micros) ||
+		    __builtin_sub_overflow(0, interval.months, &result.months)) {
 			ThrowInvertRange(interval);
 		}
 		return result;

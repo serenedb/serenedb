@@ -4,7 +4,9 @@
 #include "iresearch/common/exception/parser_exception.hpp"
 #include "iresearch/common/fault_points.hpp"
 #include "iresearch/common/number_text.hpp"
+#include "iresearch/common/operator/add.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
+#include "iresearch/common/operator/multiply.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/sql_identifier.hpp"
@@ -101,7 +103,8 @@ static const char *ReadDecimalDigits(const char *pos, const char *end, uint64_t 
 			}
 			break;
 		}
-		if (__builtin_mul_overflow(value, 10, &value) || __builtin_add_overflow(value, digit, &value)) {
+		if (!TryMultiplyOperator::Operation(value, uint64_t {10}, value) ||
+		    !TryAddOperator::Operation(value, uint64_t {digit}, value)) {
 			break;
 		}
 	}
@@ -109,22 +112,8 @@ static const char *ReadDecimalDigits(const char *pos, const char *end, uint64_t 
 }
 
 static const char *ReadDecimalInteger(std::string_view text, uint64_t &magnitude) {
-	const char *pos = text.data() + (text[0] == '-' ? 1 : 0);
-	const char *const end = text.data() + text.size();
-	const auto unchecked_digits = std::numeric_limits<uint64_t>::digits10;
-	const char *const unchecked_end = end - pos > unchecked_digits ? pos + unchecked_digits : end;
-	uint64_t value = 0;
-	for (; pos != unchecked_end; pos++) {
-		const auto digit = static_cast<uint8_t>(*pos - '0');
-		if (digit <= 9) {
-			value = value * 10 + digit;
-		} else if (*pos != '_') {
-			break;
-		}
-	}
-	pos = ReadDecimalDigits(pos, end, value);
-	magnitude = value;
-	return pos;
+	magnitude = 0;
+	return ReadDecimalDigits(text.data() + (text[0] == '-' ? 1 : 0), text.data() + text.size(), magnitude);
 }
 
 static bool TryMagnitudeToInt64(bool negative, uint64_t magnitude, int64_t &result) {

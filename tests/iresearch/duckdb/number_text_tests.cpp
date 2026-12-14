@@ -46,7 +46,7 @@ template<typename Writer>
 void ExpectToCharsText(uint64_t value) {
   char expected[32];
   char actual[NumberText::SLACK];
-  const std::string_view want(
+  const std::string want(
     expected,
     std::to_chars(expected, expected + sizeof(expected), value).ptr - expected);
   EXPECT_EQ(

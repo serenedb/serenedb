@@ -354,7 +354,7 @@ control substitution on
 # DOCS_TEST_BODY
 
 query
-SELECT COLUMNS(lambda c: c LIKE '%num%')
+SELECT COLUMNS(LAMBDA c: c LIKE '%num%')
 FROM numbers;
 ----
 number

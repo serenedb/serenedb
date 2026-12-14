@@ -71,7 +71,7 @@ A `WHERE` clause that tests the column against a constant geometry uses the boun
 
 For SereneDB, coordinates lie in a flat, Cartesian plane: the distance between two points given in longitude and latitude comes out in degrees. Most spatial data, however, comes with a **Coordinate Reference System** (CRS), which defines where its coordinates lie on the surface of the Earth.
 
-A CRS relates the coordinates of a geometry to a reference system such as WGS 84, the way a time zone relates a local time to a reference time such as UTC. Most CRSs are either geographic, such as WGS 84 with its latitude and longitude, or projected, such as UTM with linear units like meters.
+A CRS relates the coordinates of a geometry to a reference system such as WGS 84. Most CRSs are either geographic, such as WGS 84 with its latitude and longitude, or projected, such as UTM with linear units like meters.
 
 Keep track of the CRS of each dataset you work with. A spatial operation on geometries in different CRSs, without converting them first, most likely gives wrong results.
 

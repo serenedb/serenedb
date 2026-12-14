@@ -36,7 +36,7 @@ A `WHEN` clause can have a condition of its own after `AND`. Of the rows in this
 
 <SqlLogicTest id="reference/sql/statements/merge-into/example_005" />
 
-A `MERGE INTO` can have several `WHEN MATCHED` clauses, each with its own condition and its own `UPDATE` or `DELETE`. For each row, the first clause whose condition holds is the one that runs. `RETURNING` lists the rows the statement changed, and `merge_action` tells what happened to each. `INSERT BY NAME` takes the source columns by name, and leaves the other columns of the table `NULL`.
+A `MERGE INTO` can have several `WHEN MATCHED` clauses, each with its own condition and its own `UPDATE` or `DELETE`. For each row, the first clause whose condition holds is the one that runs. `RETURNING` lists the rows the statement changed, and `merge_action` tells what happened to each. `INSERT BY NAME` takes the source columns by name, and fills the other columns of the table with their defaults, `NULL` for a column without one.
 
 <SqlLogicTest id="reference/sql/statements/merge-into/example_006" />
 

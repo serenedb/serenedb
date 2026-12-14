@@ -125,7 +125,7 @@ The coordinate system definition may be incomplete or invalid. Your options are 
 
 statement ok
 -- Ignore any unknown CRS identifiers
-SET ignore_unknown_crs = true;
+SET ignore_unknown_crs = TRUE;
 
 query
 SELECT 'POINT(1 2)'::GEOMETRY('FOO:1337')::TEXT AS my_point;

@@ -64,7 +64,7 @@ A [pattern matching operator](../functions/pattern-matching.md) after the star k
 
 <SqlLogicTest id="reference/sql/expressions/star/example_008" />
 
-On a star, `SIMILAR TO` takes a regular expression, and the `%` and `_` wildcards of its usual patterns don't apply. The regular expression operators `~` and `~*` work on a star as well:
+On a star, `SIMILAR TO` takes a regular expression, and the `%` and `_` wildcards of its usual patterns don't apply. It matches anywhere in the column name, as `~` does. The regular expression operators `~` and `~*` work on a star as well:
 
 <SqlLogicTest id="reference/sql/expressions/star/example_009" />
 
@@ -130,7 +130,7 @@ To put the original column name into the alias of an expression:
 
 ### `COLUMNS` Lambda Function
 
-`COLUMNS` also takes a lambda function. SereneDB calls it with the name of each column of the `FROM` clause, and keeps the columns for which it returns true. The lambda can test the name with any expression, and it must return a boolean: one that returns text fails with `Could not convert string ... to BOOL`. To rename the columns it keeps, use `\0` in the alias, as with a regular expression.
+`COLUMNS` also takes a lambda function. SereneDB calls it with the name of each column of the `FROM` clause, and keeps the columns for which it returns true. The lambda can test the name with any expression, and its result has to convert to a boolean: a lambda that returns text such as `c || '_x'` fails with `Could not convert string ... to BOOL`. To rename the columns it keeps, use `\0` in the alias, as with a regular expression.
 
 <SqlLogicTest id="reference/sql/expressions/star/example_021" />
 

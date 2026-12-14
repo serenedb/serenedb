@@ -117,7 +117,7 @@ A sequence that a table owns, such as the sequence of a `SERIAL` column, moves o
 
 `CREATE SEQUENCE` creates a sequence number generator.
 
-With a schema name, the sequence goes into that schema, and without one into the current schema. A temporary sequence lives in a schema of its own, so it takes no schema name. The name of the sequence must be free in its schema: no table, view or index there may have it, and neither may another sequence.
+With a schema name, the sequence goes into that schema, and without one into the current schema. A temporary sequence is created in a schema of its own, so it takes no schema name. The name of the sequence must be free in its schema: no table, view or index there may have it, and neither may another sequence.
 
 Once the sequence exists, the function `nextval` draws numbers from it.
 
@@ -125,7 +125,7 @@ Once the sequence exists, the function `nextval` draws numbers from it.
 
 | Name                  | Description |
 | :-------------------- | :---------- |
-| `AS data_type`        | The type of the sequence: `smallint`, `integer`, or `bigint`, the default. As in PostgreSQL, the type sets the default `maxvalue`, or the default `minvalue` of a descending sequence, and `minvalue` and `maxvalue` have to fit in it. `nextval` returns a `bigint` whatever the type. |
+| `AS data_type`        | The type of the sequence: `SMALLINT`, `INTEGER` or `BIGINT`, the default. As in PostgreSQL, the type sets the default `maxvalue`, or the default `minvalue` of a descending sequence, and `minvalue` and `maxvalue` have to fit in it. `nextval` returns a `BIGINT` whatever the type. |
 | `OWNED BY`            | `OWNED BY table.column`, or `schema.table.column`, makes the sequence belong to a column of a table. Dropping the table or the column drops the sequence, `TRUNCATE ... RESTART IDENTITY` restarts it, and `pg_get_serial_sequence` returns it for that column. When the default of another column, in this table or another, calls `nextval` on the sequence, dropping the owning column fails unless it says `CASCADE`, which drops those defaults too. Dropping the sequence itself keeps the table. The table must be in the schema of the sequence and have the same owner as the sequence. From then on the sequence changes owner only with its table: `ALTER SEQUENCE ... OWNER TO` another role fails with `cannot change owner of sequence`. `OWNED BY NONE`, the default, leaves the sequence on its own. `ALTER SEQUENCE name OWNED BY ...` sets or removes the owning column of an existing sequence, and a column default that calls `nextval` on the sequence depends on it either way. |
 | `cache`               | `CACHE cache` sets how many numbers a session takes from the sequence at once and keeps in memory, which makes `nextval` faster. The default and the minimum is 1: one number at a time, without a cache. As in PostgreSQL, a cache belongs to its session. With a cache larger than 1, the numbers that different sessions hand out interleave, and the numbers a session took but didn't use are lost when it disconnects. |
 | `CYCLE` or `NO CYCLE` | With `CYCLE`, an ascending sequence that reached its `maxvalue` goes on from its `minvalue`, and a descending sequence that reached its `minvalue` goes on from its `maxvalue`. With `NO CYCLE`, every `nextval` after the sequence reached its limit fails. `NO CYCLE` is the default. |

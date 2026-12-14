@@ -16,7 +16,7 @@ import DocCallout from "@site/src/components/DocCallout";
 
 An enum type lists every value a column may hold, each value once. A column for the days of the week, for example, can be an enum of the seven day names. An enum suits a text column with few distinct values, that is, with a low cardinality.
 
-In SereneDB, an enum column takes about as much disk space as a text column with the same values, and queries on the two run at about the same speed. What an enum adds is a fixed list of allowed values, which sort in the order of the list.
+In SereneDB, an enum column takes about as much disk space as a text column with the same values, and it doesn't make queries faster: grouping by an enum column takes longer than grouping by the same values stored as text. What an enum adds is a fixed list of allowed values, which sort in the order of the list.
 
 ## Creating Enums
 
@@ -112,7 +112,7 @@ For example, `enum_range` lists the values of the `mood` enum:
 
 ## Enum Removal
 
-Enum types live in the catalog, and `DROP TYPE` removes one:
+Enum types are stored in the catalog, and `DROP TYPE` removes one:
 
 <SqlLogicTest id="reference/sql/types/enum/example_020" hideResult />
 

@@ -86,7 +86,7 @@ Returns the value stored under `key`, or `NULL` when the map has no such key. A 
 
 #### `map_from_entries(STRUCT(k, v)[])`
 
-Returns a map built from an array of entries. Each entry is a struct of two fields, the key first and the value second, whatever the fields are named. The keys must be unique.
+Returns a map built from an array of entries. Each entry is a struct of two fields, the key first and the value second, whatever the fields are named. The keys must be unique, and no key can be `NULL`.
 
 <SqlLogicTest id="reference/sql/functions/map/map_from_entries" />
 

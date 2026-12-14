@@ -23,11 +23,6 @@ static void CheckSetAccess(ClientContext &context, const RoleAccess &role, const
 	};
 	if (auto option = DBConfig::GetOptionByName(name)) {
 		check(option->access, PhysicalSet::GetSettingScope(*option, scope));
-		return;
-	}
-	ExtensionOption extension_option;
-	if (DBConfig::GetConfig(context).TryGetExtensionOption(name, extension_option)) {
-		check(extension_option.access, PhysicalSet::GetSettingScope(extension_option, scope));
 	}
 }
 

@@ -791,11 +791,6 @@ CatalogException Catalog::UnrecognizedConfigurationError(ClientContext &context,
 			potential_names.push_back(option);
 		}
 	}
-	for (auto &entry : DBConfig::GetConfig(context).GetExtensionSettings()) {
-		if (visible(entry.first)) {
-			potential_names.push_back(entry.first);
-		}
-	}
 	throw CatalogException::MissingEntry("configuration parameter", name, potential_names);
 }
 

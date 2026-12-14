@@ -101,7 +101,7 @@ RESET SESSION default_order;
 statement error
 SET SESSION s3_url_scheme_aliases = ['oss'];
 ----
-db error: ERROR: Setting "s3_url_scheme_aliases" cannot be set as a session variable - it can only be set globally
+db error: ERROR: parameter "s3_url_scheme_aliases" cannot be set locally
 
 
 # DOCS_TEST: reset_all

@@ -1,4 +1,5 @@
 #include "iresearch/main/config.hpp"
+#include "iresearch/main/builtins.hpp"
 
 #include "iresearch/common/cgroups.hpp"
 #include "iresearch/common/file_system.hpp"
@@ -88,12 +89,21 @@ static const ConfigurationAlias setting_aliases[] = {
 #include "iresearch/main/config_aliases.gen.inc"
     FINAL_ALIAS};
 
-vector<ConfigurationOption> DBConfig::GetOptions() {
-	vector<ConfigurationOption> options;
-	for (idx_t index = 0; internal_options[index].name; index++) {
-		options.push_back(internal_options[index]);
-	}
+static const vector<ConfigurationOption> &AllOptions() {
+	static const auto options = [] {
+		vector<ConfigurationOption> result(std::begin(internal_options), std::end(internal_options) - 1);
+		auto setting_idx = GeneratedSettingInfo::MaxSettingIndex;
+		for (auto option : HostSettings()) {
+			option.setting_idx = setting_idx++;
+			result.push_back(option);
+		}
+		return result;
+	}();
 	return options;
+}
+
+vector<ConfigurationOption> DBConfig::GetOptions() {
+	return AllOptions();
 }
 
 vector<ConfigurationAlias> DBConfig::GetAliases() {
@@ -113,7 +123,7 @@ SettingCallbackInfo::SettingCallbackInfo(DBConfig &config, optional_ptr<Database
 }
 
 idx_t DBConfig::GetOptionCount() {
-	return sizeof(internal_options) / sizeof(ConfigurationOption) - 1;
+	return AllOptions().size();
 }
 
 idx_t DBConfig::GetAliasCount() {
@@ -122,8 +132,8 @@ idx_t DBConfig::GetAliasCount() {
 
 vector<Identifier> DBConfig::GetOptionNames() {
 	vector<Identifier> names;
-	for (idx_t index = 0; internal_options[index].name; index++) {
-		names.emplace_back(internal_options[index].name);
+	for (auto &option : AllOptions()) {
+		names.emplace_back(option.name);
 	}
 	for (idx_t index = 0; setting_aliases[index].alias; index++) {
 		names.emplace_back(setting_aliases[index].alias);
@@ -135,7 +145,7 @@ optional_ptr<const ConfigurationOption> DBConfig::GetOptionByIndex(idx_t target_
 	if (target_index >= GetOptionCount()) {
 		return nullptr;
 	}
-	return internal_options + target_index;
+	return &AllOptions()[target_index];
 }
 
 optional_ptr<const ConfigurationAlias> DBConfig::GetAliasByIndex(idx_t target_index) {
@@ -148,8 +158,8 @@ optional_ptr<const ConfigurationAlias> DBConfig::GetAliasByIndex(idx_t target_in
 static optional_ptr<const ConfigurationOption> FindOptionByName(const Identifier &name) {
 	static const absl::flat_hash_map<string, const ConfigurationOption *> option_index = [] {
 		absl::flat_hash_map<string, const ConfigurationOption *> m;
-		for (idx_t index = 0; internal_options[index].name; index++) {
-			m.emplace(StringUtil::Lower(internal_options[index].name), &internal_options[index]);
+		for (auto &option : AllOptions()) {
+			m.emplace(StringUtil::Lower(option.name), &option);
 		}
 		return m;
 	}();
@@ -179,22 +189,14 @@ void DBConfig::SetOption(const ConfigurationOption &option, const Value &value) 
 
 void DBConfig::SetOptionByName(const Identifier &name, const Value &value) {
 	auto option = DBConfig::GetOptionByName(name);
+	if (!option) {
+		throw InvalidInputException("The following options were not recognized: %s", name.GetIdentifierName());
+	}
 	if (is_user_config) {
 		// for user config we just set the option in the `user_options`
-		options.user_options[option ? Identifier(option->name) : name] = value;
+		options.user_options[Identifier(option->name)] = value;
 	}
-	if (option) {
-		SetOption(*option, value);
-		return;
-	}
-
-	ExtensionOption extension_option;
-	if (TryGetExtensionOption(name, extension_option)) {
-		Value target_value = value.DefaultCastAs(extension_option.type);
-		SetOption(extension_option.setting_index.GetIndex(), std::move(target_value));
-	} else {
-		options.unrecognized_options[name] = value;
-	}
+	SetOption(*option, value);
 }
 
 void DBConfig::SetOption(optional_ptr<DatabaseInstance> db, const ConfigurationOption &option, const Value &value) {
@@ -241,18 +243,6 @@ void DBConfig::SetOption(const Identifier &name, Value value) {
 		throw InternalException("Unrecognized option %s in DBConfig::SetOption", name);
 	}
 	SetOption(setting_index.GetIndex(), std::move(value));
-}
-
-void DBConfig::ResetOption(const ExtensionOption &extension_option) {
-	auto &default_value = extension_option.default_value;
-	auto setting_index = extension_option.setting_index.GetIndex();
-	if (!default_value.IsNull()) {
-		// Default is not NULL, override the setting
-		user_settings.SetUserSetting(setting_index, default_value);
-	} else {
-		// Otherwise just remove it from the 'set_variables' map
-		user_settings.ClearSetting(setting_index);
-	}
 }
 
 void DBConfig::ResetGenericOption(idx_t setting_index) {
@@ -352,56 +342,6 @@ LogicalType DBConfig::ParseLogicalType(std::string_view type) {
 		                        type);
 	}
 	return type_id;
-}
-
-bool DBConfig::TryGetExtensionOption(const Identifier &name, ExtensionOption &result) const {
-	return user_settings.TryGetExtensionOption(name, result);
-}
-
-void DBConfig::AddExtensionOption(const Identifier &name, string description, LogicalType parameter,
-                                  const Value &default_value, set_option_callback_t function,
-                                  reset_option_callback_t reset_function, SetScope default_scope, bool no_reset_all,
-                                  bool rebind, bool refuses_null, SettingAccess access) {
-	ExtensionOption extension_option(std::move(description), std::move(parameter), function, default_value,
-	                                 default_scope, false, false);
-	extension_option.reset_function = reset_function;
-	extension_option.no_reset_all = no_reset_all;
-	extension_option.rebind = rebind;
-	extension_option.refuses_null = refuses_null;
-	extension_option.access = access;
-	auto setting_index = user_settings.AddExtensionOption(name, std::move(extension_option));
-	// copy over unrecognized options, if they match the new extension option
-	auto iter = options.unrecognized_options.find(name);
-	if (iter != options.unrecognized_options.end()) {
-		user_settings.SetUserSetting(setting_index, iter->second);
-		options.unrecognized_options.erase(iter);
-	}
-	if (!default_value.IsNull() && !user_settings.IsSet(setting_index)) {
-		// Default value is set, insert it into the 'set_variables' list
-		user_settings.SetUserSetting(setting_index, default_value);
-	}
-}
-
-void DBConfig::AddExtensionOption(const Identifier &name, string description, LogicalType parameter,
-                                  const Value &default_value, set_option_callback_t function, SetScope default_scope,
-                                  bool is_debug, bool is_deprecated) {
-	ExtensionOption extension_option(std::move(description), std::move(parameter), function, default_value,
-	                                 default_scope, is_debug, is_deprecated);
-	auto setting_index = user_settings.AddExtensionOption(name, std::move(extension_option));
-	// copy over unrecognized options, if they match the new extension option
-	auto iter = options.unrecognized_options.find(name);
-	if (iter != options.unrecognized_options.end()) {
-		user_settings.SetUserSetting(setting_index, iter->second);
-		options.unrecognized_options.erase(iter);
-	}
-	if (!default_value.IsNull() && !user_settings.IsSet(setting_index)) {
-		// Default value is set, insert it into the 'set_variables' list
-		user_settings.SetUserSetting(setting_index, default_value);
-	}
-}
-
-identifier_map_t<ExtensionOption> DBConfig::GetExtensionSettings() const {
-	return user_settings.GetExtensionSettings();
 }
 
 bool DBConfig::IsInMemoryDatabase(const char *database_path) {
@@ -652,10 +592,6 @@ SettingLookupResult DBConfig::TryGetCurrentSetting(const Identifier &key, Value 
 
 optional_idx DBConfig::TryGetSettingIndex(const Identifier &name,
                                           optional_ptr<const ConfigurationOption> &option) const {
-	auto extension_index = user_settings.TryGetExtensionSettingIndex(name);
-	if (extension_index.IsValid()) {
-		return extension_index;
-	}
 	option = GetOptionByName(name);
 	if (option) {
 		// built-in setting
@@ -717,17 +653,10 @@ void DBConfig::AddAllowedConfig(const Identifier &config_name) {
 	if (always_disallowed_config.contains(config_name.GetIdentifierName())) {
 		throw InvalidInputException("Cannot include %s in allowed_configs", config_name);
 	}
-	// Validate that the config name refers to a known setting (built-in or extension)
-	// and resolve aliases to canonical names
 	auto option = GetOptionByName(config_name);
 	if (option) {
 		// Store the canonical name so alias lookups work in CheckLock
 		options.allowed_configs.insert(option->name);
-		return;
-	}
-	ExtensionOption extension_option;
-	if (TryGetExtensionOption(config_name, extension_option)) {
-		options.allowed_configs.insert(config_name);
 		return;
 	}
 	throw InvalidInputException("Unknown configuration option %s in allowed_configs", config_name);

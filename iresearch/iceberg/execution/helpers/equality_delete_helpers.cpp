@@ -27,6 +27,7 @@
 #include "iresearch/iceberg/core/expression/iceberg_value.hpp"
 #include "iresearch/iceberg/core/metadata/iceberg_table_metadata.hpp"
 #include "iresearch/iceberg/iceberg_options.hpp"
+#include "iresearch/main/settings.hpp"
 
 #include <absl/strings/str_cat.h>
 
@@ -260,7 +261,7 @@ bool IcebergDelete::TryGetEqualityDeletePredicates(ClientContext &context, Icebe
                                                    vector<IcebergEqualityDeletePredicate> &equality_predicates) {
 	//! Gated behind an explicit testing-only setting.
 	Value setting_value;
-	if (!context.TryGetCurrentSetting(ENABLE_EQUALITY_DELETES_CONFIG_VARIABLE, setting_value) ||
+	if (!context.TryGetCurrentSetting(DebugIcebergEnableEqualityDeletesSetting::Name, setting_value) ||
 	    setting_value.IsNull() || !setting_value.GetValue<bool>()) {
 		return false;
 	}

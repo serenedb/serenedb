@@ -237,14 +237,9 @@ BoundStatement Binder::BindDescribeTable(ShowRef &ref) {
 	return Bind(*subquery);
 }
 
-static Identifier CanonicalSettingName(ClientContext &context, const Identifier &setting_name) {
+static Identifier CanonicalSettingName(const Identifier &setting_name) {
 	if (auto option = DBConfig::GetOptionByName(setting_name)) {
 		return Identifier(option->name);
-	}
-	auto extension_settings = DBConfig::GetConfig(context).GetExtensionSettings();
-	auto entry = extension_settings.find(setting_name);
-	if (entry != extension_settings.end()) {
-		return entry->first;
 	}
 	return setting_name;
 }
@@ -253,7 +248,7 @@ BoundStatement Binder::BindShowSetting(const Identifier &setting_name) {
 	vector<unique_ptr<ParsedExpression>> children;
 	children.push_back(ConstantExpression::String(setting_name.GetIdentifierName()));
 	auto setting = make_uniq<FunctionExpression>("current_setting", std::move(children));
-	setting->SetAlias(CanonicalSettingName(context, setting_name));
+	setting->SetAlias(CanonicalSettingName(setting_name));
 	auto node = make_uniq<SelectNode>();
 	node->select_list.push_back(std::move(setting));
 	node->from_table = make_uniq<EmptyTableRef>();

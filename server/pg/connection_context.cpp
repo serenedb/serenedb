@@ -365,9 +365,7 @@ void ConnectionContext::SetSetting(std::string_view key, std::string value) {
   }
   config.user_settings.SetUserSetting(setting_index.GetIndex(),
                                       duckdb::Value{std::move(value)});
-  duckdb::ExtensionOption ext;
-  if (option ? option->rebind
-             : db_config.TryGetExtensionOption(setting, ext) && ext.rebind) {
+  if (option->rebind) {
     BumpBindingGeneration();
   }
 }
@@ -467,7 +465,21 @@ void ConnectionContext::RestoreValue(std::string_view key,
     duckdb::optional_ptr<const duckdb::ConfigurationOption> option;
     auto setting_index = db_config.TryGetSettingIndex(setting, option);
     if (option) {
-      if (is_reset) {
+      if (const auto* desc = FindVariable(key)) {
+        if (is_reset) {
+          if (desc->reset_callback) {
+            desc->reset_callback(*this, duckdb::SetScope::SESSION);
+          }
+          config.user_settings.ClearSetting(setting_index.GetIndex());
+        } else {
+          auto typed = value.CastAs(*this, duckdb::LogicalType{desc->type});
+          if (desc->set_callback) {
+            desc->set_callback(*this, duckdb::SetScope::SESSION, typed);
+          }
+          config.user_settings.SetUserSetting(setting_index.GetIndex(),
+                                              std::move(typed));
+        }
+      } else if (is_reset) {
         if (option->reset_local) {
           option->reset_local(*this);
         } else if (setting_index.IsValid()) {
@@ -487,33 +499,9 @@ void ConnectionContext::RestoreValue(std::string_view key,
       }
       return;
     }
-    duckdb::ExtensionOption ext;
-    if (!db_config.TryGetExtensionOption(setting, ext)) {
-      if (duckdb::Settings::IsValidCustomName(key)) {
-        config.custom_settings[key] =
-          is_reset ? duckdb::Value{std::string{}} : std::move(value);
-      }
-      return;
-    }
-    if (is_reset) {
-      if (ext.reset_function) {
-        ext.reset_function(*this, duckdb::SetScope::SESSION);
-      }
-      if (ext.setting_index.IsValid()) {
-        config.user_settings.ClearSetting(ext.setting_index.GetIndex());
-      }
-    } else {
-      auto typed = value.CastAs(*this, ext.type);
-      if (ext.set_function) {
-        ext.set_function(*this, duckdb::SetScope::SESSION, typed);
-      }
-      if (ext.setting_index.IsValid()) {
-        config.user_settings.SetUserSetting(ext.setting_index.GetIndex(),
-                                            std::move(typed));
-      }
-    }
-    if (ext.rebind) {
-      BumpBindingGeneration();
+    if (duckdb::Settings::IsValidCustomName(key)) {
+      config.custom_settings[key] =
+        is_reset ? duckdb::Value{std::string{}} : std::move(value);
     }
   } catch (const std::exception& e) {
     WarnUser(absl::StrCat("could not restore setting \"", key,

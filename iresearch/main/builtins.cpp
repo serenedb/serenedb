@@ -154,6 +154,14 @@ optional_ptr<IndexType> FindIndexType(const std::string &name) {
 	return nullptr;
 }
 
+std::span<const ConfigurationOption> HostSettings() {
+#ifndef IRESEARCH_BENCH
+	return ServerSettings();
+#else
+	return {};
+#endif
+}
+
 std::string_view StorageExtension::ApplyAlias(std::string_view type) {
 	return absl::EqualsIgnoreCase(type, "postgres") ? "postgres_scanner" : type;
 }

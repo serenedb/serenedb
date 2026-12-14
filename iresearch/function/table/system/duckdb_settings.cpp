@@ -85,7 +85,6 @@ unique_ptr<GlobalTableFunctionState> DuckDBSettingsInit(ClientContext &context, 
 		aliases[alias->setting_name].emplace_back(alias->alias);
 	}
 
-	auto &config = DBConfig::GetConfig(context);
 	const auto &role = Role(context, input.bound_role);
 	auto visible = [&](const string &name) {
 		return Settings::IsVisible(context, role, Identifier(name));
@@ -131,31 +130,6 @@ unique_ptr<GlobalTableFunctionState> DuckDBSettingsInit(ClientContext &context, 
 			alias_value.aliases.clear();
 			result->settings.push_back(std::move(alias_value));
 		}
-		result->settings.push_back(std::move(value));
-	}
-	for (auto &ext_param : config.GetExtensionSettings()) {
-		if (bind_data.debug != ext_param.second.is_debug) {
-			continue;
-		}
-		if (bind_data.deprecated != ext_param.second.is_deprecated) {
-			continue;
-		}
-		if (!visible(ext_param.first.GetIdentifierName())) {
-			continue;
-		}
-		Value setting_val;
-		auto scope = SettingScope::GLOBAL;
-		auto lookup_result = context.TryGetCurrentSetting(ext_param.first, setting_val);
-		if (lookup_result) {
-			scope = lookup_result.GetScope();
-		}
-		DuckDBSettingValue value;
-		value.name = ext_param.first;
-		value.value = std::move(setting_val);
-		value.description = ext_param.second.description;
-		value.input_type = ext_param.second.type.ToString();
-		value.scope = magic_enum::enum_name(scope);
-
 		result->settings.push_back(std::move(value));
 	}
 	absl::c_sort(result->settings);

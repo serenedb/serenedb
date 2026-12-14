@@ -29,6 +29,7 @@
 #include <fast_float/fast_float.h>
 
 #include <cmath>
+#include <deque>
 #include <iresearch/catalog/catalog_entry_retriever.hpp>
 #include <iresearch/catalog/permissions.hpp>
 #include <iresearch/common/assert.hpp>
@@ -39,6 +40,7 @@
 #include <iresearch/common/types/string.hpp>
 #include <iresearch/common/types/time.hpp>
 #include <iresearch/index/column_info.hpp>
+#include <iresearch/main/builtins.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/config.hpp>
 #include <iresearch/main/database.hpp>
@@ -130,11 +132,8 @@ duckdb::Value GetGlobalSetting(const duckdb::DBConfig& config,
   if (config.user_settings.TryGetSetting(index.GetIndex(), value)) {
     return value;
   }
-  duckdb::ExtensionOption extension;
-  const auto found = config.user_settings.TryGetExtensionOption(
-    duckdb::Identifier{name}, extension);
-  SDB_ASSERT(found);
-  return extension.default_value;
+  duckdb::DBConfig::TryGetDefaultValue(option, value);
+  return value;
 }
 
 namespace {
@@ -597,6 +596,8 @@ constexpr duckdb::SettingAccess kInternalSetting{
   duckdb::SettingContext::INTERNAL};
 constexpr duckdb::SettingAccess kHiddenInternalSetting{
   duckdb::SettingContext::INTERNAL, false, true};
+constexpr duckdb::SettingAccess kSuperuserReadInternalSetting{
+  duckdb::SettingContext::INTERNAL, true};
 constexpr duckdb::SettingAccess kSecretSetting{
   .context = duckdb::SettingContext::SUPERUSER, .secret = true};
 [[maybe_unused]] constexpr duckdb::SettingAccess kHiddenSetting{
@@ -1892,68 +1893,114 @@ constexpr std::pair<std::string_view, VariableDescription>
         [] { return duckdb::Value::INTEGER(32); },
       },
     },
+    {
+      "data_directory",
+      {
+        kSuperuserReadInternalSetting,
+        LogicalTypeId::VARCHAR,
+        "Shows the server directory.",
+      },
+    },
 };
 
-const duckdb::case_insensitive_set_view_t kVariableIndex = [] {
-  duckdb::case_insensitive_set_view_t m;
-  m.reserve(std::size(kEngineVariableDescription) +
-            std::size(kVariableDescription));
-  for (const auto& entry : kEngineVariableDescription) {
-    m.emplace(entry.first);
-  }
-  for (const auto& entry : kVariableDescription) {
-    m.emplace(entry.first);
-  }
-  return m;
-}();
+const duckdb::case_insensitive_map_view_t<const VariableDescription*>
+  kVariableIndex = [] {
+    duckdb::case_insensitive_map_view_t<const VariableDescription*> m;
+    m.reserve(std::size(kEngineVariableDescription) +
+              std::size(kVariableDescription));
+    for (const auto& [name, desc] : kEngineVariableDescription) {
+      m.emplace(name, &desc);
+    }
+    for (const auto& [name, desc] : kVariableDescription) {
+      m.emplace(name, &desc);
+    }
+    return m;
+  }();
 
 const duckdb::case_insensitive_set_view_t kNonTransactionalSettings = {
   "sdb_faults",
 };
 
 }  // namespace
+namespace {
+
+template<const auto& Table, size_t I>
+void SettingCallback(duckdb::SettingCallbackInfo& info, duckdb::Value& value) {
+  const auto& [name, desc] = Table[I];
+  if (!info.is_reset && desc.scope == duckdb::SetScope::SESSION &&
+      info.scope == duckdb::SetScope::LOCAL) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("parameter \"", name, "\" cannot be set locally"));
+  }
+  if (!info.context) {
+    return;
+  }
+  auto& context = *info.context;
+  if (info.scope == duckdb::SetScope::GLOBAL &&
+      !context.transaction.IsAutoCommit()) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("parameter \"", name, "\" is global and cannot be ",
+              info.is_reset ? "reset" : "set", " inside a transaction"));
+  }
+  if (info.is_reset && desc.reset_callback) {
+    desc.reset_callback(context, info.scope);
+  } else if (desc.set_callback) {
+    desc.set_callback(context, info.scope, value);
+  }
+}
+
+struct ServerSettingTable {
+  std::deque<std::string> types;
+  std::vector<duckdb::ConfigurationOption> options;
+
+  void Append(std::string_view name, const VariableDescription& desc,
+              duckdb::set_callback_t callback) {
+    const auto& type =
+      types.emplace_back(duckdb::LogicalType{desc.type}.ToString());
+    options.push_back({
+      .name = name.data(),
+      .description = desc.description.data(),
+      .parameter_type = type.c_str(),
+      .scope = desc.scope == duckdb::SetScope::GLOBAL
+                 ? duckdb::SettingScopeTarget::GLOBAL_ONLY
+                 : duckdb::SettingScopeTarget::LOCAL_DEFAULT,
+      .set_callback = callback,
+      .no_reset_all = desc.access.context == duckdb::SettingContext::INTERNAL ||
+                      desc.access.session_identity,
+      .rebind = desc.rebind,
+      .access = desc.access,
+      .get_default = desc.default_value,
+      .refuses_null = true,
+    });
+  }
+
+  template<const auto& Table, size_t... I>
+  void AppendAll(std::index_sequence<I...>) {
+    (Append(Table[I].first, Table[I].second, &SettingCallback<Table, I>), ...);
+  }
+};
+
+}  // namespace
+
+const VariableDescription* FindVariable(std::string_view name) {
+  auto it = kVariableIndex.find(name);
+  return it == kVariableIndex.end() ? nullptr : it->second;
+}
 
 std::string_view GetOriginalName(std::string_view name) {
   auto it = kVariableIndex.find(name);
   if (it == kVariableIndex.end()) {
     return {};
   }
-  return *it;
+  return it->first;
 }
 
 bool IsNonTransactionalSetting(std::string_view name) {
   return kNonTransactionalSettings.contains(name);
 }
 
-namespace {
-
-void TryRegister(duckdb::DBConfig& config, std::string_view name,
-                 const VariableDescription& desc) {
-  duckdb::optional_ptr<const duckdb::ConfigurationOption> option;
-  const duckdb::Identifier setting{name};
-  if (config.TryGetSettingIndex(setting, option).IsValid()) {
-    return;  // already registered or built-in
-  }
-  config.AddExtensionOption(
-    setting, std::string{desc.description}, duckdb::LogicalType{desc.type},
-    desc.default_value ? desc.default_value() : duckdb::Value{},
-    desc.set_callback, desc.reset_callback, desc.scope,
-    desc.access.context == duckdb::SettingContext::INTERNAL ||
-      desc.access.session_identity,
-    desc.rebind, true, desc.access);
-}
-
-}  // namespace
 namespace connector {
-
-void RegisterConfigVariables(duckdb::DBConfig& config) {
-  for (const auto& [name, desc] : kEngineVariableDescription) {
-    TryRegister(config, name, desc);
-  }
-  for (const auto& [name, desc] : kVariableDescription) {
-    TryRegister(config, name, desc);
-  }
-}
 
 duckdb::Value ValidateSetting(duckdb::ClientContext& context,
                               std::string_view name,
@@ -1976,13 +2023,26 @@ duckdb::Value ValidateSetting(duckdb::ClientContext& context,
     }
     return result;
   }
-  duckdb::ExtensionOption option;
-  duckdb::DBConfig::GetConfig(context).TryGetExtensionOption(
-    duckdb::Identifier{name}, option);
-  auto result = value.CastAs(context, option.type);
-  option.set_function(context, duckdb::SetScope::AUTOMATIC, result);
+  const auto* desc = FindVariable(name);
+  SDB_ASSERT(desc);
+  auto result = value.CastAs(context, duckdb::LogicalType{desc->type});
+  if (desc->set_callback) {
+    desc->set_callback(context, duckdb::SetScope::AUTOMATIC, result);
+  }
   return result;
 }
 
 }  // namespace connector
 }  // namespace sdb
+
+std::span<const duckdb::ConfigurationOption> duckdb::ServerSettings() {
+  static const auto table = [] {
+    sdb::ServerSettingTable result;
+    result.AppendAll<sdb::kEngineVariableDescription>(
+      std::make_index_sequence<std::size(sdb::kEngineVariableDescription)>{});
+    result.AppendAll<sdb::kVariableDescription>(
+      std::make_index_sequence<std::size(sdb::kVariableDescription)>{});
+    return result;
+  }();
+  return table.options;
+}

@@ -17,12 +17,6 @@ static constexpr int32_t MAX_ICEBERG_FORMAT_VERSION = 3;
 
 static constexpr int64_t DEFAULT_METADATA_LOG_CLOCK_SKEW_MS = 0;
 
-// When this is true, a DELETE on a v2, v3 Iceberg table whose WHERE clause is a pure
-// conjunction of equality predicates writes an Iceberg equality-delete file instead
-// of a positional delete (v2) or deletion vector (v3). This exists only to exercise
-// the equality-delete read path.
-static constexpr const char *ENABLE_EQUALITY_DELETES_CONFIG_VARIABLE = "__iceberg_unsafe_enable_equality_deletes";
-
 // Explicit '?' opts into version guessing for one call. Omitted versions require
 // unsafe_enable_version_guessing before globbing. The lexicographically greatest
 // metadata filename is selected, which may violate ACID constraints.

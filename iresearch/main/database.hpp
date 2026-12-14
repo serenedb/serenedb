@@ -93,7 +93,6 @@ private:
 	void InitializeInstance(const char *path, DBConfig *config);
 	//! Launches the scheduler threads; last, since storage init races on the catalog otherwise.
 	void StartScheduler();
-	void CheckUnrecognizedOptions();
 	void RegisterBuiltins();
 
 	void Configure(DBConfig &config, const char *path);

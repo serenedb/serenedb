@@ -119,12 +119,7 @@ void ConfigureEngineDBConfig(duckdb::DBConfig& config,
   config.create_secret_storage = catalog::CreateSecretStorage;
   config.copy_to_written_type = sdb::pg::ColumnarWrittenType;
   config.create_postgres_decoder = sdb::formats::MakePostgresDecoder;
-  connector::RegisterConfigVariables(config);
-  config.AddExtensionOption(
-    duckdb::Identifier{"data_directory"}, "Shows the server directory.",
-    duckdb::LogicalType::VARCHAR, duckdb::Value{layout.directory}, nullptr,
-    nullptr, duckdb::SetScope::AUTOMATIC, true, false, true,
-    duckdb::SettingAccess{duckdb::SettingContext::INTERNAL, true});
+  config.SetOptionByName("data_directory", duckdb::Value{layout.directory});
 }
 
 }  // namespace

@@ -193,15 +193,6 @@ shared_ptr<AttachedDatabase> DatabaseInstance::CreateAttachedDatabase(ClientCont
 	RefuseDuckDBDatabase(info.path);
 }
 
-void DatabaseInstance::CheckUnrecognizedOptions() {
-	if (config.options.unrecognized_options.empty()) {
-		return;
-	}
-	throw InvalidInputException(absl::StrCat(
-	    "The following options were not recognized: ",
-	    absl::StrJoin(std::views::keys(config.options.unrecognized_options), ", ", IdentifierNameFormatter())));
-}
-
 void DatabaseInstance::InitializeEmpty(DBConfig *user_config) {
 	InitializeInstance(nullptr, user_config);
 	StartScheduler();
@@ -266,8 +257,6 @@ void DatabaseInstance::InitializeInstance(const char *database_path, DBConfig *u
 	if (!config.options.database_type.empty() && !StorageExtension::Find(config.options.database_type)) {
 		throw BinderException("Unrecognized storage type \"%s\"", config.options.database_type);
 	}
-
-	CheckUnrecognizedOptions();
 }
 
 shared_ptr<DuckDB> DuckDB::CreateEmpty(DBConfig *config) {

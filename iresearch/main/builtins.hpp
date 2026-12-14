@@ -4,6 +4,7 @@
 #include "iresearch/common/unique_ptr.hpp"
 #include "iresearch/common/vector.hpp"
 
+#include <span>
 #include <string>
 
 namespace duckdb {
@@ -18,6 +19,7 @@ class LogicalOperator;
 class ParsedExpression;
 class TableRef;
 struct BoundStatement;
+struct ConfigurationOption;
 struct LogicalType;
 struct OptimizerPassInput;
 struct PlannerPassInput;
@@ -90,5 +92,8 @@ unique_ptr<TreeRenderer> CreateShellRenderer(ClientContext &context, const std::
 vector<std::string> GetBuiltinCollationFunctions(ClientContext &context, const LogicalType &sql_type,
                                                  CollationType type);
 vector<std::string> GetInetCollationFunctions(ClientContext &context, const LogicalType &sql_type, CollationType type);
+
+std::span<const ConfigurationOption> HostSettings();
+std::span<const ConfigurationOption> ServerSettings();
 
 } // namespace duckdb

@@ -113,6 +113,7 @@ struct ConfigurationOption {
 	bool rebind = false;
 	SettingAccess access;
 	get_default_function_t get_default = nullptr;
+	bool refuses_null = false;
 
 	bool IsGeneric() const {
 		return setting_idx.IsValid();
@@ -123,35 +124,6 @@ struct ConfigurationAlias {
 	const char *alias;
 	//! The name of the setting this alias refers to
 	const char *setting_name;
-};
-
-typedef void (*set_option_callback_t)(ClientContext &context, SetScope scope, Value &parameter);
-typedef void (*reset_option_callback_t)(ClientContext &context, SetScope scope);
-
-struct ExtensionOption {
-	ExtensionOption() : set_function(nullptr), default_scope(SetScope::AUTOMATIC) {
-	}
-	// NOLINTNEXTLINE: work around bug in clang-tidy
-	ExtensionOption(string description_p, LogicalType type_p, set_option_callback_t set_function_p,
-	                Value default_value_p, SetScope default_scope_p, bool is_debug_p, bool is_deprecated_p)
-	    : description(std::move(description_p)), type(std::move(type_p)), set_function(set_function_p),
-	      default_value(std::move(default_value_p)), default_scope(default_scope_p), is_debug(is_debug_p),
-	      is_deprecated(is_deprecated_p) {
-	}
-
-	string description;
-	LogicalType type;
-	set_option_callback_t set_function;
-	reset_option_callback_t reset_function = nullptr;
-	Value default_value;
-	SetScope default_scope;
-	optional_idx setting_index;
-	bool is_debug = false;
-	bool is_deprecated = false;
-	bool no_reset_all = false;
-	bool rebind = false;
-	bool refuses_null = false;
-	SettingAccess access {SettingContext::SUPERUSER, true, false};
 };
 
 } // namespace duckdb

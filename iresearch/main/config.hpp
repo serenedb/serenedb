@@ -125,8 +125,6 @@ struct DBConfigOptions {
 	DebugOrderVerification debug_order_verification = DebugOrderVerification::NONE;
 	//! The set of user-provided options
 	identifier_map_t<Value> user_options;
-	//! The set of unrecognized (other) options
-	identifier_map_t<Value> unrecognized_options;
 	//! If bulk deallocation larger than this occurs, flush outstanding allocations (1 << 30, ~1GB)
 	idx_t allocator_bulk_deallocation_flush_threshold = 536870912ULL;
 	//! Delta Only! - Fall back to recognizing Variant columns structurally
@@ -203,18 +201,6 @@ public:
 	DUCKDB_API static bool IsInMemoryDatabase(const char *database_path);
 	DUCKDB_API string SystemObjectName(std::string_view name) const;
 
-	DUCKDB_API void AddExtensionOption(const Identifier &name, string description, LogicalType parameter,
-	                                   const Value &default_value = Value(), set_option_callback_t function = nullptr,
-	                                   SetScope default_scope = SetScope::SESSION, bool is_debug = false,
-	                                   bool is_deprecated = false);
-	DUCKDB_API void AddExtensionOption(const Identifier &name, string description, LogicalType parameter,
-	                                   const Value &default_value, set_option_callback_t function,
-	                                   reset_option_callback_t reset_function,
-	                                   SetScope default_scope = SetScope::SESSION, bool no_reset_all = false,
-	                                   bool rebind = false, bool refuses_null = false,
-	                                   SettingAccess access = {SettingContext::SUPERUSER, true, false});
-	DUCKDB_API identifier_map_t<ExtensionOption> GetExtensionSettings() const;
-	DUCKDB_API bool TryGetExtensionOption(const Identifier &name, ExtensionOption &result) const;
 	//! Fetch an option by index. Returns a pointer to the option, or nullptr if out of range
 	DUCKDB_API static optional_ptr<const ConfigurationOption> GetOptionByIndex(idx_t index);
 	//! Fetcha n alias by index, or nullptr if out of range
@@ -227,7 +213,6 @@ public:
 	DUCKDB_API void SetOption(idx_t setting_index, Value value);
 	DUCKDB_API void SetOptionByName(const Identifier &name, const Value &value);
 	DUCKDB_API void ResetOption(optional_ptr<DatabaseInstance> db, const ConfigurationOption &option);
-	DUCKDB_API void ResetOption(const ExtensionOption &extension_option);
 	DUCKDB_API void ResetGenericOption(idx_t setting_index);
 	DUCKDB_API optional_idx TryGetSettingIndex(const Identifier &name,
 	                                           optional_ptr<const ConfigurationOption> &option) const;

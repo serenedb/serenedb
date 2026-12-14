@@ -45,7 +45,7 @@ The old rows are gone from the table:
 
 <SqlLogicTest id="analytics/scheduled-jobs/archive_left" />
 
-- `BEGIN` and `COMMIT` run the `COPY` and the `DELETE` in one transaction, where both see the same rows and the same `now()`. So the `DELETE` removes the rows that the `COPY` wrote, and a row written meanwhile by another transaction waits for the next run.
+- `BEGIN ISOLATION LEVEL REPEATABLE READ` and `COMMIT` run the `COPY` and the `DELETE` in one transaction, where both see the same rows and the same `now()`. So the `DELETE` removes the rows that the `COPY` wrote, and a row written meanwhile by another transaction waits for the next run. A plain `BEGIN` takes the server's default isolation level: under `READ COMMITTED`, the `DELETE` also removes a row committed after the `COPY` read the table, and that row is lost.
 - When the `COPY` fails, the run ends there and the rows stay in the table for the next run. `last_error` in `sdb_jobs()` tells why.
 - When the `DELETE` fails, the files that the `COPY` wrote stay, so the next run archives those rows again, into other files.
 - `PARTITION_BY (day)` writes a folder for each day, and `APPEND` writes the files of each run beside the files that are there, under new names. [Partitioned files](../data/partitioned-files.md#writing-partitioned-files) describes both options.

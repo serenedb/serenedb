@@ -109,7 +109,7 @@ INSERT INTO events VALUES
 
 # DOCS_TEST_RAW
 #| CREATE JOB archive_events EVERY 1 DAY OFFSET 2 HOURS AS $$
-#|     BEGIN;
+#|     BEGIN ISOLATION LEVEL REPEATABLE READ;
 #|     COPY (
 #|         SELECT *, CAST(at AS DATE) AS day
 #|         FROM events
@@ -129,7 +129,7 @@ INSERT INTO events VALUES
 
 statement ok
 CREATE JOB archive_events EVERY 1 DAY OFFSET 2 HOURS AS $$
-    BEGIN;
+    BEGIN ISOLATION LEVEL REPEATABLE READ;
     COPY (
         SELECT *, CAST(at AS DATE) AS day
         FROM events

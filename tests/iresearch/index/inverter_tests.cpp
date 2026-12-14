@@ -884,7 +884,8 @@ TEST(InverterRejectTest, PosPastTheLimitLeavesLogUntouched) {
   const auto doc_slots = a->Log().DocTokens().Size();
   fill(doc0 + 1, {"charlie", "delta"}, {1, pos_limits::max() + 1});
   ASSERT_FALSE(a->InvertBlock(*batch, {{runs}}));
-  ASSERT_EQ("the tokenizer produced invalid token positions", a->Error());
+  ASSERT_EQ("the document has more than 2147483647 token positions",
+            a->Error());
   ASSERT_EQ(log_size, a->Log().Size());
   ASSERT_EQ(doc_slots, a->Log().DocTokens().Size());
 

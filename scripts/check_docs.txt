@@ -23,7 +23,6 @@ reference/sql/statements/call.md unlinked
 reference/sql/statements/copy.md copied
 reference/sql/statements/create-sequence.md copied
 reference/sql/statements/insert.md copied
-reference/sql/statements/merge-into.md copied
 reference/sql/statements/pivot.md copied
 reference/sql/statements/set-variable.md copied
 reference/sql/statements/transactions.md copied

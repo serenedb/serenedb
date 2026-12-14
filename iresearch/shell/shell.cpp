@@ -1354,8 +1354,7 @@ unique_ptr<duckdb::ProgressBarDisplay> CreateAgentProgressBar() {
 static void RegisterShellLogger(duckdb::DuckDB &db, duckdb::shared_ptr<duckdb::LogStorage> storage_ptr) {
 	auto *db_instance = db.instance.get();
 	auto &log_manager = db_instance->GetLogManager();
-	log_manager.RegisterLogStorage("shell_log_storage", storage_ptr);
-	log_manager.SetLogStorage(*db_instance, "shell_log_storage");
+	log_manager.SetLogStorage(*db_instance, "shell_log_storage", std::move(storage_ptr));
 	log_manager.SetEnableLogging(db_instance);
 	log_manager.SetLogLevel(duckdb::LogLevel::LOG_WARNING);
 }

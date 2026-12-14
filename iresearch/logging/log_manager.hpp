@@ -38,8 +38,6 @@ public:
 
 	RegisteredLoggingContext RegisterLoggingContext(LoggingContext &context);
 
-	DUCKDB_API bool RegisterLogStorage(const string &name, shared_ptr<LogStorage> &storage);
-
 	//! The global logger can be used when
 	DUCKDB_API Logger &GlobalLogger();
 	DUCKDB_API shared_ptr<Logger> GlobalLoggerReference();
@@ -58,6 +56,7 @@ public:
 	DUCKDB_API void SetEnabledLogTypes(optional_ptr<unordered_set<string>> enabled_log_types);
 	DUCKDB_API void SetDisabledLogTypes(optional_ptr<unordered_set<string>> disabled_log_types);
 	DUCKDB_API void SetLogStorage(DatabaseInstance &db, const string &storage_name);
+	DUCKDB_API void SetLogStorage(DatabaseInstance &db, const string &storage_name, shared_ptr<LogStorage> storage);
 
 	DUCKDB_API void UpdateLogStorageConfig(DatabaseInstance &db, case_insensitive_map_t<Value> &config_value);
 
@@ -103,8 +102,8 @@ protected:
 
 	atomic<idx_t> next_registered_logging_context_index = 0;
 
-	// Any additional LogStorages registered (by extensions for example)
-	case_insensitive_map_t<shared_ptr<LogStorage>> registered_log_storages;
+	string custom_storage_name;
+	shared_ptr<LogStorage> custom_storage;
 	case_insensitive_map_t<unique_ptr<LogType>> registered_log_types;
 };
 

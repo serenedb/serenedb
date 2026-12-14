@@ -48,14 +48,6 @@ RegisteredLoggingContext LogManager::RegisterLoggingContext(LoggingContext &cont
 	return RegisterLoggingContextInternal(context);
 }
 
-bool LogManager::RegisterLogStorage(const string &name, shared_ptr<LogStorage> &storage) {
-	if (registered_log_storages.find(name) != registered_log_storages.end()) {
-		return false;
-	}
-	registered_log_storages.insert({name, std::move(storage)});
-	return true;
-}
-
 Logger &LogManager::GlobalLogger() {
 	return *global_logger;
 }
@@ -187,6 +179,13 @@ void LogManager::SetLogStorage(DatabaseInstance &db, const string &storage_name)
 	SetLogStorageInternal(db, storage_name);
 }
 
+void LogManager::SetLogStorage(DatabaseInstance &db, const string &storage_name, shared_ptr<LogStorage> storage) {
+	unique_lock<mutex> lck(lock);
+	custom_storage_name = StringUtil::Lower(storage_name);
+	custom_storage = std::move(storage);
+	SetLogStorageInternal(db, storage_name);
+}
+
 void LogManager::SetLogStorageInternal(DatabaseInstance &db, const string &storage_name) {
 	auto storage_name_to_lower = StringUtil::Lower(storage_name);
 
@@ -210,8 +209,8 @@ void LogManager::SetLogStorageInternal(DatabaseInstance &db, const string &stora
 		log_storage = make_shared_ptr<StdOutLogStorage>(db);
 	} else if (storage_name_to_lower == LogConfig::FILE_STORAGE_NAME) {
 		log_storage = make_shared_ptr<FileLogStorage>(db);
-	} else if (registered_log_storages.find(storage_name_to_lower) != registered_log_storages.end()) {
-		log_storage = registered_log_storages[storage_name_to_lower];
+	} else if (custom_storage && storage_name_to_lower == custom_storage_name) {
+		log_storage = custom_storage;
 	} else {
 		throw InvalidInputException("Log storage '%s' is not yet registered", storage_name);
 	}

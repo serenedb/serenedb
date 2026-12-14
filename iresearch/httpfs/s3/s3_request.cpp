@@ -19,7 +19,11 @@
 #include "iresearch/main/database_file_opener.hpp"
 #include "iresearch/main/secret/secret_manager.hpp"
 
-#include <algorithm>
+#include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 
 namespace duckdb {
 
@@ -52,37 +56,32 @@ bool S3RefreshableHTTPParams::operator==(const S3RefreshableHTTPParams &other) c
 	       verify_ssl == other.verify_ssl && bearer_token == other.bearer_token;
 }
 
-S3RequestQuery::S3RequestQuery(std::initializer_list<pair<string, string>> parameters_p)
-    : S3RequestQuery(vector<pair<string, string>>(parameters_p)) {
+S3RequestQuery::S3RequestQuery(std::initializer_list<std::pair<std::string, std::string>> parameters_p)
+    : S3RequestQuery(std::vector<std::pair<std::string, std::string>>(parameters_p)) {
 }
 
-S3RequestQuery::S3RequestQuery(vector<pair<string, string>> parameters_p) : parameters(std::move(parameters_p)) {
-	vector<pair<string, string>> encoded_parameters;
+S3RequestQuery::S3RequestQuery(std::vector<std::pair<std::string, std::string>> parameters_p) : parameters(std::move(parameters_p)) {
+	std::vector<std::pair<std::string, std::string>> encoded_parameters;
 	encoded_parameters.reserve(parameters.size());
 	for (const auto &parameter : parameters) {
 		encoded_parameters.emplace_back(S3Url::Encode(parameter.first, S3URLEncodeMode::QUERY_COMPONENT),
 		                                S3Url::Encode(parameter.second, S3URLEncodeMode::QUERY_COMPONENT));
 	}
-	std::sort(encoded_parameters.begin(), encoded_parameters.end());
-	for (const auto &parameter : encoded_parameters) {
-		if (!wire_query.empty()) {
-			wire_query += '&';
-		}
-		wire_query += parameter.first + "=" + parameter.second;
-	}
+	absl::c_sort(encoded_parameters);
+	wire_query = absl::StrJoin(encoded_parameters, "&", absl::PairFormatter("="));
 	canonical_query = wire_query;
 }
 
-const string &S3RequestQuery::WireQuery() const {
+const std::string &S3RequestQuery::WireQuery() const {
 	return wire_query;
 }
 
-const string &S3RequestQuery::CanonicalQuery() const {
+const std::string &S3RequestQuery::CanonicalQuery() const {
 	return canonical_query;
 }
 
 const S3RequestOperationInfo &S3RequestUtil::GetOperationInfo(S3RequestOperation operation) {
-	static const array<S3RequestOperationInfo, 11> OPERATION_INFO = {
+	static const std::array<S3RequestOperationInfo, 11> OPERATION_INFO = {
 	    S3RequestOperationInfo {RequestType::HEAD_REQUEST, S3RequestTarget::OBJECT, "checking", true, false, false,
 	                            true},
 	    S3RequestOperationInfo {RequestType::GET_REQUEST, S3RequestTarget::OBJECT, "reading", true, false, false, true},
@@ -113,25 +112,25 @@ const S3RequestOperationInfo &S3RequestUtil::GetOperationInfo(S3RequestOperation
 
 struct HTTPFSOwnedS3Headers {
 public:
-	static bool Contains(const string &name, S3ProviderType provider_type) {
+	static bool Contains(const std::string &name, S3ProviderType provider_type) {
 		return Headers().find(name) != Headers().end() ||
-		       (provider_type == S3ProviderType::GCS && (StringUtil::CIEquals(name, "x-goog-user-project") ||
-		                                                 StringUtil::CIEquals(name, "x-goog-if-generation-match") ||
-		                                                 StringUtil::CIEquals(name, "x-goog-copy-source")));
+		       (provider_type == S3ProviderType::GCS && (absl::EqualsIgnoreCase(name, "x-goog-user-project") ||
+		                                                 absl::EqualsIgnoreCase(name, "x-goog-if-generation-match") ||
+		                                                 absl::EqualsIgnoreCase(name, "x-goog-copy-source")));
 	}
 
-	static string CanonicalName(const string &name, S3ProviderType provider_type) {
+	static std::string CanonicalName(const std::string &name, S3ProviderType provider_type) {
 		auto entry = Headers().find(name);
 		if (entry != Headers().end()) {
 			return entry->second;
 		}
 		D_ASSERT(Contains(name, provider_type));
-		return StringUtil::Lower(name);
+		return absl::AsciiStrToLower(name);
 	}
 
 private:
-	static const case_insensitive_map_t<string> &Headers() {
-		static const case_insensitive_map_t<string> headers {
+	static const case_insensitive_map_t<std::string> &Headers() {
+		static const case_insensitive_map_t<std::string> headers {
 		    {"Host", "Host"},
 		    {"Authorization", "Authorization"},
 		    {"Content-Length", "Content-Length"},
@@ -163,15 +162,15 @@ private:
 
 struct S3HeaderBuilder {
 	struct CanonicalHeader {
-		string name;
-		string value;
+		std::string name;
+		std::string value;
 	};
 
 public:
-	S3HeaderBuilder(EncryptionUtil &encryption_util_p, string encoded_url_p, const S3RequestQuery &query_p,
-	                string host_p, string service_p, S3RequestOperation operation_p, const S3AuthParams &auth_params_p,
-	                string date_now_p, string datetime_now_p, string payload_hash_p, string content_type_p,
-	                string content_md5_p, HTTPHeaders &headers_p)
+	S3HeaderBuilder(EncryptionUtil &encryption_util_p, std::string encoded_url_p, const S3RequestQuery &query_p,
+	                std::string host_p, std::string service_p, S3RequestOperation operation_p, const S3AuthParams &auth_params_p,
+	                std::string date_now_p, std::string datetime_now_p, std::string payload_hash_p, std::string content_type_p,
+	                std::string content_md5_p, HTTPHeaders &headers_p)
 	    : encryption_util(encryption_util_p), encoded_url(std::move(encoded_url_p)), query(query_p.CanonicalQuery()),
 	      host(std::move(host_p)), service(std::move(service_p)),
 	      method(HTTPFSUtil::GetRequestMethod(S3RequestUtil::GetOperationInfo(operation_p).request_type)),
@@ -194,8 +193,9 @@ public:
 		auto signed_headers = BuildSignedHeaders(canonical_headers);
 		auto canonical_request = BuildCanonicalRequest(canonical_headers, signed_headers);
 		auto signature = CreateSignature(canonical_request);
-		headers["Authorization"] = "AWS4-HMAC-SHA256 Credential=" + auth_params.GetCredentials().access_key_id + "/" +
-		                           CredentialScope() + ", SignedHeaders=" + signed_headers + ", Signature=" + signature;
+		headers["Authorization"] =
+		    absl::StrCat("AWS4-HMAC-SHA256 Credential=", auth_params.GetCredentials().access_key_id, "/",
+		                 CredentialScope(), ", SignedHeaders=", signed_headers, ", Signature=", signature);
 	}
 
 private:
@@ -239,14 +239,14 @@ private:
 		}
 	}
 
-	static bool ShouldSignHeader(const string &name) {
-		return StringUtil::CIEquals(name, "host") || StringUtil::CIEquals(name, "content-md5") ||
-		       StringUtil::CIEquals(name, "content-type") || StringUtil::CIStartsWith(name, "x-amz-") ||
-		       StringUtil::CIStartsWith(name, "x-goog-");
+	static bool ShouldSignHeader(std::string_view name) {
+		return absl::EqualsIgnoreCase(name, "host") || absl::EqualsIgnoreCase(name, "content-md5") ||
+		       absl::EqualsIgnoreCase(name, "content-type") || absl::StartsWithIgnoreCase(name, "x-amz-") ||
+		       absl::StartsWithIgnoreCase(name, "x-goog-");
 	}
 
-	static string NormalizeHeaderValue(const string &value) {
-		string result;
+	static std::string NormalizeHeaderValue(std::string_view value) {
+		std::string result;
 		bool whitespace = false;
 		for (const auto character : value) {
 			if (character == ' ' || character == '\t') {
@@ -262,43 +262,37 @@ private:
 		return result;
 	}
 
-	vector<CanonicalHeader> BuildCanonicalHeaders() const {
-		vector<CanonicalHeader> result;
+	std::vector<CanonicalHeader> BuildCanonicalHeaders() const {
+		std::vector<CanonicalHeader> result;
 		for (const auto &header : headers) {
 			if (!ShouldSignHeader(header.first)) {
 				continue;
 			}
-			auto value = header.second;
-			if (!HTTPFSOwnedS3Headers::Contains(header.first, auth_params.GetProvider().GetType())) {
-				value = NormalizeHeaderValue(value);
-			}
-			result.push_back({StringUtil::Lower(header.first), std::move(value)});
+			auto value = HTTPFSOwnedS3Headers::Contains(header.first, auth_params.GetProvider().GetType())
+			                 ? header.second
+			                 : NormalizeHeaderValue(header.second);
+			result.push_back({absl::AsciiStrToLower(header.first), std::move(value)});
 		}
-		std::sort(result.begin(), result.end(),
-		          [](const CanonicalHeader &left, const CanonicalHeader &right) { return left.name < right.name; });
+		absl::c_sort(result,
+		             [](const CanonicalHeader &left, const CanonicalHeader &right) { return left.name < right.name; });
 		return result;
 	}
 
-	static string BuildSignedHeaders(const vector<CanonicalHeader> &canonical_headers) {
-		string result;
-		for (const auto &header : canonical_headers) {
-			if (!result.empty()) {
-				result += ';';
-			}
-			result += header.name;
-		}
-		return result;
+	static std::string BuildSignedHeaders(const std::vector<CanonicalHeader> &canonical_headers) {
+		return absl::StrJoin(canonical_headers, ";",
+		                     [](std::string *out, const CanonicalHeader &header) { out->append(header.name); });
 	}
 
-	string BuildCanonicalRequest(const vector<CanonicalHeader> &canonical_headers, const string &signed_headers) const {
-		auto result = method + "\n" + encoded_url + "\n" + query;
-		for (const auto &header : canonical_headers) {
-			result += "\n" + header.name + ":" + header.value;
-		}
-		return result + "\n\n" + signed_headers + "\n" + payload_hash;
+	std::string BuildCanonicalRequest(const std::vector<CanonicalHeader> &canonical_headers, const std::string &signed_headers) const {
+		return absl::StrCat(method, "\n", encoded_url, "\n", query,
+		                    absl::StrJoin(canonical_headers, "",
+		                                  [](std::string *out, const CanonicalHeader &header) {
+			                                  absl::StrAppend(out, "\n", header.name, ":", header.value);
+		                                  }),
+		                    "\n\n", signed_headers, "\n", payload_hash);
 	}
 
-	string CreateSignature(const string &canonical_request) const {
+	std::string CreateSignature(const std::string &canonical_request) const {
 		SignatureV4Params sig_params;
 		sig_params.canonical_request = canonical_request;
 		sig_params.credential_scope = CredentialScope();
@@ -311,23 +305,23 @@ private:
 		return HTTPUtil::CreateSignatureV4(encryption_util, sig_params);
 	}
 
-	string CredentialScope() const {
-		return date_now + "/" + auth_params.GetCredentials().region + "/" + service + "/aws4_request";
+	std::string CredentialScope() const {
+		return absl::StrCat(date_now, "/", auth_params.GetCredentials().region, "/", service, "/aws4_request");
 	}
 
 private:
 	EncryptionUtil &encryption_util;
-	const string encoded_url;
-	const string query;
-	const string host;
-	const string service;
-	const string method;
+	const std::string encoded_url;
+	const std::string query;
+	const std::string host;
+	const std::string service;
+	const std::string method;
 	const S3AuthParams &auth_params;
-	string date_now;
-	string datetime_now;
-	string payload_hash;
-	const string content_type;
-	const string content_md5;
+	std::string date_now;
+	std::string datetime_now;
+	std::string payload_hash;
+	const std::string content_type;
+	const std::string content_md5;
 	const bool use_sse_kms;
 	const bool use_sse_customer;
 	HTTPHeaders &headers;
@@ -335,23 +329,21 @@ private:
 
 static HTTPHeaders CreateConfiguredS3Headers(const HTTPConfiguredHeaders &configured_headers,
                                              S3ProviderType provider_type) {
-	vector<pair<string, string>> sorted_headers;
+	std::vector<std::pair<std::string, std::string>> sorted_headers;
 	sorted_headers.reserve(configured_headers.extra_headers.size());
 	for (const auto &header : configured_headers.extra_headers) {
 		sorted_headers.emplace_back(header.first, header.second);
 	}
-	std::sort(sorted_headers.begin(), sorted_headers.end(), [](const auto &left, const auto &right) {
-		auto left_name = StringUtil::Lower(left.first);
-		auto right_name = StringUtil::Lower(right.first);
-		if (left_name != right_name) {
-			return left_name < right_name;
+	absl::c_sort(sorted_headers, [](const auto &left, const auto &right) {
+		if (!absl::EqualsIgnoreCase(left.first, right.first)) {
+			return StringUtil::CILessThan(left.first, right.first);
 		}
 		return left.first < right.first;
 	});
 
 	for (idx_t header_idx = 0; header_idx < sorted_headers.size(); header_idx++) {
 		auto &header = sorted_headers[header_idx];
-		if (header_idx > 0 && StringUtil::CIEquals(sorted_headers[header_idx - 1].first, header.first)) {
+		if (header_idx > 0 && absl::EqualsIgnoreCase(sorted_headers[header_idx - 1].first, header.first)) {
 			throw InvalidInputException("Configured S3 headers \"%s\" and \"%s\" differ only by case",
 			                            sorted_headers[header_idx - 1].first, header.first);
 		}
@@ -373,8 +365,8 @@ static HTTPHeaders CreateConfiguredS3Headers(const HTTPConfiguredHeaders &config
 
 HTTPHeaders S3RequestUtil::CreateHeaders(EncryptionUtil &encryption_util, const ParsedS3Url &parsed_url,
                                          S3RequestOperation operation, const S3RequestQuery &query,
-                                         const S3AuthParams &stored_auth_params, string date_now, string datetime_now,
-                                         string payload_hash, string content_type, string content_md5,
+                                         const S3AuthParams &stored_auth_params, std::string date_now, std::string datetime_now,
+                                         std::string payload_hash, std::string content_type, std::string content_md5,
                                          const HTTPConfiguredHeaders &configured_headers,
                                          const HTTPReadCondition &read_condition, const HTTPHeaders &extra_headers) {
 	std::optional<S3AuthParams> renewed;
@@ -410,7 +402,7 @@ HTTPHeaders S3RequestUtil::CreateHeaders(EncryptionUtil &encryption_util, const 
 		return headers;
 	}
 	case S3AuthType::BEARER: {
-		headers["Authorization"] = "Bearer " + credentials.oauth2_bearer_token;
+		headers["Authorization"] = absl::StrCat("Bearer ", credentials.oauth2_bearer_token);
 		headers["Host"] = host;
 		if (!content_type.empty()) {
 			headers["Content-Type"] = content_type;
@@ -424,7 +416,7 @@ HTTPHeaders S3RequestUtil::CreateHeaders(EncryptionUtil &encryption_util, const 
 	throw InternalException("Unknown S3 authentication type");
 }
 
-static bool IsAuthRefreshErrorBody(const string &body) {
+static bool IsAuthRefreshErrorBody(const std::string &body) {
 	S3XMLError error;
 	if (!S3XMLResponseParser::TryParseError(body, error)) {
 		return false;
@@ -455,20 +447,20 @@ static bool IsAuthRefreshStatus(const HTTPResponse &response) {
 	return response.status == HTTPStatusCode::BadRequest_400 && IsAuthRefreshErrorBody(response.body);
 }
 
-static S3AuthParams ReadS3AuthParams(optional_ptr<FileOpener> opener, const string &path) {
+static S3AuthParams ReadS3AuthParams(optional_ptr<FileOpener> opener, const std::string &path) {
 	FileOpenerInfo info = {path};
 	return S3AuthResolver::Resolve(opener, info);
 }
 
 S3RefreshableHTTPParams S3RequestExecutor::ReadRefreshableHTTPParams(HTTPFSUtil &http_util,
                                                                      optional_ptr<FileOpener> opener,
-                                                                     const string &path) {
+                                                                     const std::string &path) {
 	FileOpenerInfo info = {path};
 	auto params = HTTPFSUtil::InitializeRawParameters(http_util, opener, info);
 	return S3RefreshableHTTPParams(*params);
 }
 
-static bool TryRefreshS3SecretForPath(ClientContext &context, const string &path) {
+static bool TryRefreshS3SecretForPath(ClientContext &context, const std::string &path) {
 	auto transaction = CatalogTransaction::GetSystemCatalogTransaction(context);
 	bool refreshed_secret = false;
 	for (const auto type : S3SecretConfig::SecretTypes()) {
@@ -488,7 +480,7 @@ bool S3RequestExecutor::CredentialRefreshEnabled(optional_ptr<FileOpener> opener
 	return true;
 }
 
-static bool ReloadS3AuthMaterial(optional_ptr<FileOpener> opener, const string &path, S3AuthParams &auth_params,
+static bool ReloadS3AuthMaterial(optional_ptr<FileOpener> opener, const std::string &path, S3AuthParams &auth_params,
                                  HTTPFSParams &http_params, bool preserve_region) {
 	if (!opener) {
 		return false;
@@ -513,7 +505,7 @@ static bool ReloadS3AuthMaterial(optional_ptr<FileOpener> opener, const string &
 }
 
 static bool TryRefreshS3AuthMaterial(optional_ptr<ClientContext> context, optional_ptr<FileOpener> opener,
-                                     const string &path, S3AuthParams &auth_params, HTTPFSParams &http_params,
+                                     const std::string &path, S3AuthParams &auth_params, HTTPFSParams &http_params,
                                      bool credential_refresh_enabled, bool preserve_region = false) {
 	if (!credential_refresh_enabled) {
 		return false;
@@ -572,7 +564,7 @@ S3RequestData S3RequestExecutor::CreateRequestData(EncryptionUtil &encryption_ut
 }
 
 static optional_idx GetRegionRedirect(const HTTPResponse &response, const S3AuthParams &auth_params,
-                                      string &region_out) {
+                                      std::string &region_out) {
 	if (response.status != HTTPStatusCode::MovedPermanently_301 && response.status != HTTPStatusCode::BadRequest_400) {
 		return {};
 	}
@@ -587,7 +579,7 @@ static optional_idx GetRegionRedirect(const HTTPResponse &response, const S3Auth
 	return {0};
 }
 
-static optional_idx GetRegionRedirect(const ErrorData &error, const S3AuthParams &auth_params, string &region_out) {
+static optional_idx GetRegionRedirect(const ErrorData &error, const S3AuthParams &auth_params, std::string &region_out) {
 	auto &extra_info = error.ExtraInfo();
 	auto entry = extra_info.find("status_code");
 	if (entry == extra_info.end() || (entry->second != "301" && entry->second != "400")) {
@@ -676,7 +668,7 @@ S3RequestResult S3RequestExecutor::Run(EncryptionUtil &encryption_util, HTTPRequ
 					retried_auth_refresh = true;
 					continue;
 				}
-				string correct_region;
+				std::string correct_region;
 				if (received_response && !retried_region &&
 				    GetRegionRedirect(*response, request_data.auth_params, correct_region).IsValid()) {
 					set_region(request_data, correct_region);
@@ -700,7 +692,7 @@ S3RequestResult S3RequestExecutor::Run(EncryptionUtil &encryption_util, HTTPRequ
 					retried_auth_refresh = true;
 					continue;
 				}
-				string correct_region;
+				std::string correct_region;
 				if (!retried_region && GetRegionRedirect(error, request_data.auth_params, correct_region).IsValid()) {
 					set_region(request_data, correct_region);
 					retried_region = true;
@@ -727,11 +719,11 @@ bool S3RequestExecutor::TryRefreshSession(HTTPRequestSession &session, const S3R
 
 	auto context = current_snapshot.client_context.lock();
 	auto database = context ? nullptr : current_snapshot.database.lock();
-	unique_ptr<FileOpener> opener;
+	std::unique_ptr<FileOpener> opener;
 	if (context) {
-		opener = make_uniq<ClientContextFileOpener>(*context);
+		opener = std::make_unique<ClientContextFileOpener>(*context);
 	} else if (database) {
-		opener = make_uniq<DatabaseFileOpener>(*database);
+		opener = std::make_unique<DatabaseFileOpener>(*database);
 	} else {
 		return false;
 	}
@@ -762,7 +754,7 @@ bool S3RequestExecutor::TryRefreshSession(HTTPRequestSession &session, const S3R
 		}
 		auto merged_http_params = latest.Params();
 		refreshed_http_material.Apply(merged_http_params);
-		auto replacement = make_shared_ptr<S3RequestSnapshot>(merged_http_params, latest);
+		auto replacement = std::make_shared<S3RequestSnapshot>(merged_http_params, latest);
 		replacement->auth_params = std::move(merged_auth_params);
 		replacement->credential_generation++;
 		auto publication = session.TryPublish(current.snapshot, std::move(replacement));
@@ -772,8 +764,8 @@ bool S3RequestExecutor::TryRefreshSession(HTTPRequestSession &session, const S3R
 	}
 }
 
-bool S3RequestExecutor::SetSessionRegion(HTTPRequestSession &session, const string &correct_region,
-                                         string &previous_region) {
+bool S3RequestExecutor::SetSessionRegion(HTTPRequestSession &session, const std::string &correct_region,
+                                         std::string &previous_region) {
 	for (;;) {
 		auto current = session.Capture();
 		auto &snapshot = current.snapshot->Cast<S3RequestSnapshot>();
@@ -782,7 +774,7 @@ bool S3RequestExecutor::SetSessionRegion(HTTPRequestSession &session, const stri
 		}
 
 		previous_region = snapshot.auth_params.GetCredentials().region;
-		auto replacement = make_shared_ptr<S3RequestSnapshot>(snapshot.Params(), snapshot);
+		auto replacement = std::make_shared<S3RequestSnapshot>(snapshot.Params(), snapshot);
 		replacement->auth_params = snapshot.auth_params.WithRegion(correct_region);
 		replacement->region_redirected = true;
 		auto publication = session.TryPublish(current.snapshot, std::move(replacement));
@@ -799,8 +791,8 @@ S3RequestResult S3RequestExecutor::RunSession(EncryptionUtil &encryption_util, H
 	return S3RequestExecutor::Run(
 	    encryption_util, session, spec, request,
 	    [&](const S3RequestData &request_data) { return S3RequestExecutor::TryRefreshSession(session, request_data); },
-	    [&](const S3RequestData &request_data, const string &correct_region) {
-		    string previous_region;
+	    [&](const S3RequestData &request_data, const std::string &correct_region) {
+		    std::string previous_region;
 		    if (S3RequestExecutor::SetSessionRegion(session, correct_region, previous_region) && region_redirect) {
 			    region_redirect(request_data, previous_region, correct_region);
 		    }
@@ -815,8 +807,8 @@ S3RequestResult S3RequestExecutor::RunHandle(EncryptionUtil &encryption_util, S3
 	    [&](const S3RequestData &request_data) {
 		    return S3RequestExecutor::TryRefreshSession(*s3_handle.request_session, request_data);
 	    },
-	    [&](const S3RequestData &request_data, const string &correct_region) {
-		    string previous_region;
+	    [&](const S3RequestData &request_data, const std::string &correct_region) {
+		    std::string previous_region;
 		    if (S3RequestExecutor::SetSessionRegion(*s3_handle.request_session, correct_region, previous_region)) {
 			    auto &params = request_data.http_params->Cast<HTTPFSParams>();
 			    DUCKDB_LOG_WARNING(
@@ -833,7 +825,7 @@ void S3RequestExecutor::InvalidateSessionConnections(HTTPRequestSession &session
 	session.InvalidateConnections();
 }
 
-unique_ptr<HTTPResponse> S3RequestExecutor::SendSessionRequest(HTTPRequestSession &session, S3RequestData &request_data,
+std::unique_ptr<HTTPResponse> S3RequestExecutor::SendSessionRequest(HTTPRequestSession &session, S3RequestData &request_data,
                                                                BaseRequest &request) {
 	D_ASSERT(&request.params == request_data.http_params.get());
 	request.retry_budget = request_data.retry_budget;
@@ -852,7 +844,7 @@ unique_ptr<HTTPResponse> S3RequestExecutor::SendSessionRequest(HTTPRequestSessio
 	}
 }
 
-unique_ptr<HTTPResponse> S3RequestExecutor::SendHandleRequest(S3FileHandle &s3_handle, S3RequestData &request_data,
+std::unique_ptr<HTTPResponse> S3RequestExecutor::SendHandleRequest(S3FileHandle &s3_handle, S3RequestData &request_data,
                                                               BaseRequest &request) {
 	return S3RequestExecutor::SendSessionRequest(*s3_handle.request_session, request_data, request);
 }
@@ -870,10 +862,10 @@ HTTPException S3RequestUtil::GetRequestError(const S3RequestContext &request_con
 }
 
 S3RequestSnapshot::S3RequestSnapshot(const HTTPFSParams &http_params, const S3AuthParams &auth_params_p,
-                                     string refresh_path_p, weak_ptr<ClientContext> client_context_p,
+                                     std::string refresh_path_p, std::weak_ptr<ClientContext> client_context_p,
                                      bool credential_refresh_enabled_p, bool region_redirected_p,
                                      idx_t credential_generation_p,
-                                     optional<S3MultipartUploadPolicy> multipart_upload_policy_p)
+                                     std::optional<S3MultipartUploadPolicy> multipart_upload_policy_p)
     : HTTPRequestSnapshot(http_params, TYPE), auth_params(auth_params_p), refresh_path(std::move(refresh_path_p)),
       client_context(std::move(client_context_p)), credential_refresh_enabled(credential_refresh_enabled_p),
       region_redirected(region_redirected_p), credential_generation(credential_generation_p),
@@ -887,26 +879,26 @@ S3RequestSnapshot::S3RequestSnapshot(const HTTPFSParams &http_params, const S3Re
       credential_generation(other.credential_generation), multipart_upload_policy(other.multipart_upload_policy) {
 }
 
-string S3RequestUtil::GetPayloadHash(EncryptionUtil &encryption_util, const_data_ptr_t buffer, idx_t buffer_len) {
+std::string S3RequestUtil::GetPayloadHash(EncryptionUtil &encryption_util, const_data_ptr_t buffer, idx_t buffer_len) {
 	if (buffer_len > 0) {
 		hash_bytes payload_hash_bytes;
 		hash_str payload_hash_str;
 		sha256(encryption_util, buffer, buffer_len, payload_hash_bytes);
 		hex256(payload_hash_bytes, payload_hash_str);
-		return string(const_char_ptr_cast(payload_hash_str), sizeof(payload_hash_str));
+		return std::string(const_char_ptr_cast(payload_hash_str), sizeof(payload_hash_str));
 	} else {
 		return "";
 	}
 }
 
-S3RequestResult S3FileSystem::PostRequest(HTTPRequestSession &session, S3RequestOperation operation, const string &url,
-                                          string &result, const_data_ptr_t buffer_in, idx_t buffer_in_len,
+S3RequestResult S3FileSystem::PostRequest(HTTPRequestSession &session, S3RequestOperation operation, const std::string &url,
+                                          std::string &result, const_data_ptr_t buffer_in, idx_t buffer_in_len,
                                           const S3RequestQuery &query, HTTPHeaders extra_headers) {
 	if (S3RequestUtil::GetOperationInfo(operation).request_type != RequestType::POST_REQUEST) {
 		throw InternalException("S3 PostRequest requires a POST operation");
 	}
 	auto payload_hash = S3RequestUtil::GetPayloadHash(GetEncryptionUtil(), buffer_in, buffer_in_len);
-	const string content_type = "application/octet-stream";
+	const std::string content_type = "application/octet-stream";
 	S3RequestSpec spec {url, operation, [&](const ParsedS3Url &) { return query; }, payload_hash, content_type, ""};
 	spec.extra_headers = std::move(extra_headers);
 	return S3RequestExecutor::RunSession(GetEncryptionUtil(), session, spec, [&](S3RequestData &request_data) {
@@ -920,19 +912,19 @@ S3RequestResult S3FileSystem::PostRequest(HTTPRequestSession &session, S3Request
 	});
 }
 
-S3RequestResult S3FileSystem::PutRequest(HTTPRequestSession &session, S3RequestOperation operation, const string &url,
+S3RequestResult S3FileSystem::PutRequest(HTTPRequestSession &session, S3RequestOperation operation, const std::string &url,
                                          std::span<const HTTPBodyPiece> body, const S3RequestQuery &query,
                                          HTTPHeaders extra_headers) {
 	if (S3RequestUtil::GetOperationInfo(operation).request_type != RequestType::PUT_REQUEST) {
 		throw InternalException("S3 PutRequest requires a PUT operation");
 	}
-	string payload_hash = "UNSIGNED-PAYLOAD";
+	std::string payload_hash = "UNSIGNED-PAYLOAD";
 	if (!extra_headers.HasHeader("x-amz-checksum-crc32c")) {
 		D_ASSERT(body.size() <= 1);
 		const auto whole = body.empty() ? HTTPBodyPiece() : body.front();
 		payload_hash = S3RequestUtil::GetPayloadHash(GetEncryptionUtil(), whole.data, whole.size);
 	}
-	const string content_type = "application/octet-stream";
+	const std::string content_type = "application/octet-stream";
 	S3RequestSpec spec {url, operation, [&](const ParsedS3Url &) { return query; }, payload_hash, content_type, ""};
 	spec.extra_headers = std::move(extra_headers);
 	return S3RequestExecutor::RunSession(GetEncryptionUtil(), session, spec, [&](S3RequestData &request_data) {
@@ -947,7 +939,7 @@ S3RequestResult S3FileSystem::PutRequest(HTTPRequestSession &session, S3RequestO
 
 void S3FileSystem::ValidateResponseVersion(HTTPFileHandle &handle, const HTTPReadConfig &read_config,
                                            const HTTPResponse &response) {
-	optional_ptr<const string> expected;
+	optional_ptr<const std::string> expected;
 	if (read_config.object_version.GetType() == HTTPObjectVersionType::GCS_GENERATION) {
 		expected = &read_config.object_version.GetValue();
 	} else if (read_config.condition.type == HTTPReadConditionType::GCS_GENERATION_MATCH) {
@@ -974,7 +966,7 @@ void S3FileSystem::ValidateResponseVersion(HTTPFileHandle &handle, const HTTPRea
 	}
 }
 
-unique_ptr<HTTPResponse> S3FileSystem::HeadRequest(FileHandle &handle, const string &s3_url, HTTPHeaders header_map) {
+std::unique_ptr<HTTPResponse> S3FileSystem::HeadRequest(FileHandle &handle, const std::string &s3_url, HTTPHeaders header_map) {
 	auto &s3_handle = handle.Cast<S3FileHandle>();
 	return S3RequestExecutor::RunHandle(
 	           GetEncryptionUtil(), s3_handle,
@@ -989,7 +981,7 @@ unique_ptr<HTTPResponse> S3FileSystem::HeadRequest(FileHandle &handle, const str
 	    .response;
 }
 
-unique_ptr<HTTPResponse> S3FileSystem::GetRequest(FileHandle &handle, string s3_url, HTTPHeaders header_map,
+std::unique_ptr<HTTPResponse> S3FileSystem::GetRequest(FileHandle &handle, std::string s3_url, HTTPHeaders header_map,
                                                   const HTTPReadConfig &read_config, CachedFileDownload &download) {
 	auto &s3_handle = handle.Cast<S3FileHandle>();
 	const S3RequestSpec spec {
@@ -1010,7 +1002,7 @@ unique_ptr<HTTPResponse> S3FileSystem::GetRequest(FileHandle &handle, string s3_
 	    .response;
 }
 
-unique_ptr<HTTPResponse> S3FileSystem::GetRangeRequest(FileHandle &handle, string s3_url, HTTPHeaders header_map,
+std::unique_ptr<HTTPResponse> S3FileSystem::GetRangeRequest(FileHandle &handle, std::string s3_url, HTTPHeaders header_map,
                                                        const HTTPReadConfig &read_config, idx_t file_offset,
                                                        std::span<const FileReadTarget> targets) {
 	auto &s3_handle = handle.Cast<S3FileHandle>();
@@ -1033,7 +1025,7 @@ unique_ptr<HTTPResponse> S3FileSystem::GetRangeRequest(FileHandle &handle, strin
 	    .response;
 }
 
-unique_ptr<HTTPResponse> S3FileSystem::DeleteRequest(FileHandle &handle, const string &s3_url, HTTPHeaders header_map) {
+std::unique_ptr<HTTPResponse> S3FileSystem::DeleteRequest(FileHandle &handle, const std::string &s3_url, HTTPHeaders header_map) {
 	auto &s3_handle = handle.Cast<S3FileHandle>();
 	return S3RequestExecutor::RunHandle(GetEncryptionUtil(), s3_handle,
 	                                    S3RequestSpec {s3_url, S3RequestOperation::DELETE_OBJECT, {}, "", "", ""},
@@ -1049,7 +1041,7 @@ unique_ptr<HTTPResponse> S3FileSystem::DeleteRequest(FileHandle &handle, const s
 }
 
 S3RequestResult S3FileSystem::DeleteRequest(HTTPRequestSession &session, S3RequestOperation operation,
-                                            const string &s3_url, const S3RequestQuery &query) {
+                                            const std::string &s3_url, const S3RequestQuery &query) {
 	if (S3RequestUtil::GetOperationInfo(operation).request_type != RequestType::DELETE_REQUEST) {
 		throw InternalException("S3 DeleteRequest requires a DELETE operation");
 	}
@@ -1064,35 +1056,34 @@ S3RequestResult S3FileSystem::DeleteRequest(HTTPRequestSession &session, S3Reque
 	    });
 }
 
-string S3RequestUtil::ParseError(const string &error) {
+std::string S3RequestUtil::ParseError(const std::string &error) {
 	S3XMLError parsed_error;
 	if (!S3XMLResponseParser::TryParseError(error, parsed_error) || parsed_error.code.empty()) {
-		return string();
+		return {};
 	}
-	string result = "\n\n" + parsed_error.code;
-	if (!parsed_error.message.empty()) {
-		result += ": " + parsed_error.message;
-	}
-	if (parsed_error.code == "InvalidAccessKeyId" && !parsed_error.access_key_id.empty()) {
-		result += "\nInvalid Access Key: \"" + parsed_error.access_key_id + "\"";
-	}
-	return result;
+	const bool invalid_key = parsed_error.code == "InvalidAccessKeyId" && !parsed_error.access_key_id.empty();
+	return absl::StrCat("\n\n", parsed_error.code, parsed_error.message.empty() ? "" : ": ", parsed_error.message,
+	                    invalid_key ? "\nInvalid Access Key: \"" : "",
+	                    invalid_key ? std::string_view {parsed_error.access_key_id} : std::string_view {},
+	                    invalid_key ? "\"" : "");
 }
 
 HTTPException S3RequestUtil::GetError(const S3AuthParams &s3_auth_params, const HTTPResponse &response,
-                                      RequestType request_type, const string &operation, const string &display_url) {
-	string extra_text = S3RequestUtil::ParseError(response.body);
-	if (response.status == HTTPStatusCode::BadRequest_400) {
-		extra_text += s3_auth_params.GetProvider().GetBadRequestError(s3_auth_params);
-	}
-	if (response.status == HTTPStatusCode::Unauthorized_401 || response.status == HTTPStatusCode::Forbidden_403) {
-		extra_text += s3_auth_params.GetProvider().GetAuthError(s3_auth_params);
-	}
+                                      RequestType request_type, std::string_view operation,
+                                      std::string_view display_url) {
+	const auto &provider = s3_auth_params.GetProvider();
+	const bool bad_request = response.status == HTTPStatusCode::BadRequest_400;
+	const bool auth_failed =
+	    response.status == HTTPStatusCode::Unauthorized_401 || response.status == HTTPStatusCode::Forbidden_403;
+	const auto extra_text =
+	    absl::StrCat(S3RequestUtil::ParseError(response.body),
+	                 bad_request ? provider.GetBadRequestError(s3_auth_params) : "",
+	                 auth_failed ? provider.GetAuthError(s3_auth_params) : "");
 	return HTTPFSUtil::GetHTTPStatusError(response, request_type, operation, display_url, extra_text);
 }
 
 HTTPException S3FileSystem::GetHTTPError(FileHandle &handle, const HTTPResponse &response, RequestType request_type,
-                                         const string &url) {
+                                         const std::string &url) {
 	auto &s3_handle = handle.Cast<S3FileHandle>();
 	auto captured = s3_handle.request_session->Capture();
 	auto auth_params = captured.snapshot->Cast<S3RequestSnapshot>().auth_params;
@@ -1110,11 +1101,11 @@ HTTPException S3FileSystem::GetHTTPError(FileHandle &handle, const HTTPResponse 
 	                               S3Url::GetDisplayUrl(url, auth_params));
 }
 
-shared_ptr<HTTPRequestSession> S3RequestExecutor::CreateSession(optional_ptr<FileOpener> opener, const string &path,
+std::shared_ptr<HTTPRequestSession> S3RequestExecutor::CreateSession(optional_ptr<FileOpener> opener, const std::string &path,
                                                                 const S3AuthParams &auth_params) {
 	FileOpenerInfo info = {path};
 	auto request_session = HTTPRequestSession::Create(opener, info);
-	weak_ptr<ClientContext> weak_context;
+	std::weak_ptr<ClientContext> weak_context;
 	auto context = FileOpener::TryGetClientContext(opener);
 	auto refresh_enabled = CredentialRefreshEnabled(opener);
 	if (context && refresh_enabled) {
@@ -1122,7 +1113,7 @@ shared_ptr<HTTPRequestSession> S3RequestExecutor::CreateSession(optional_ptr<Fil
 	}
 	auto captured = request_session->Capture();
 	request_session->TryPublish(captured.snapshot,
-	                            make_shared_ptr<S3RequestSnapshot>(captured.snapshot->Params(), auth_params, path,
+	                            std::make_shared<S3RequestSnapshot>(captured.snapshot->Params(), auth_params, path,
 	                                                               std::move(weak_context), refresh_enabled));
 	return request_session;
 }

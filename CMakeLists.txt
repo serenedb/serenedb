@@ -339,6 +339,12 @@ add_compile_definitions(ABSL_MAX_VLOG_VERBOSITY=-1 ABSL_MIN_LOG_LEVEL=3)
 if(SDB_DEV)
     add_compile_definitions(SDB_DEV=1 DEBUG)
 
+    if(NOT SDB_SANITIZE)
+        add_compile_definitions(
+            _LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_EXTENSIVE
+        )
+    endif()
+
     # TODO(mbkkt) add_compile_definitions(_FORTIFY_SOURCE=3)
 else()
     add_compile_definitions(NDEBUG)
@@ -375,7 +381,10 @@ if(SDB_LTO)
         " -flto=thin -faddrsig -ffunction-sections -fdata-sections"
     )
     # -fforce-emit-vtables -fwhole-program-vtables
-    string(APPEND CMAKE_EXE_LINKER_FLAGS " -Wl,-icf=safe -Wl,--gc-sections")
+    string(
+        APPEND CMAKE_EXE_LINKER_FLAGS
+        " -Wl,-icf=safe -Wl,--gc-sections -Wl,-mllvm,-coro-elide-branch-ratio=0"
+    )
 endif()
 string(APPEND CMAKE_C_FLAGS " ${SDB_CODEGEN_FLAGS}")
 string(
@@ -414,6 +423,7 @@ add_compile_options(
     -fcoverage-compilation-dir=.
     $<$<COMPILE_LANGUAGE:CXX>:-nostdinc++>
     $<$<COMPILE_LANGUAGE:CXX>:-nostdlib++>
+    "SHELL:-mllvm -coro-elide-branch-ratio=0"
 )
 
 if(SDB_GEN_PGO)

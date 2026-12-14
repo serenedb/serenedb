@@ -17,6 +17,7 @@
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/common/type_visitor.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
 
 namespace duckdb {
@@ -42,7 +43,7 @@ RadixPartitionedHashTable::RadixPartitionedHashTable(GroupingSet &grouping_set_p
 	auto group_types_copy = group_types;
 	group_types_copy.emplace_back(LogicalType::HASH);
 
-	auto layout = make_shared_ptr<TupleDataLayout>();
+	auto layout = std::make_shared<TupleDataLayout>();
 	auto aggregate_objects = AggregateObject::CreateAggregateObjects(op.bindings);
 	layout->Initialize(std::move(group_types_copy), std::move(aggregate_objects), group_validity);
 	layout_ptr = std::move(layout);
@@ -67,7 +68,7 @@ void RadixPartitionedHashTable::SetGroupingValues() {
 	}
 }
 
-shared_ptr<TupleDataLayout> RadixPartitionedHashTable::GetLayoutPtr() const {
+std::shared_ptr<TupleDataLayout> RadixPartitionedHashTable::GetLayoutPtr() const {
 	return layout_ptr;
 }
 
@@ -75,9 +76,9 @@ const TupleDataLayout &RadixPartitionedHashTable::GetLayout() const {
 	return *layout_ptr;
 }
 
-unique_ptr<GroupedAggregateHashTable> RadixPartitionedHashTable::CreateHT(ClientContext &context, const idx_t capacity,
+std::unique_ptr<GroupedAggregateHashTable> RadixPartitionedHashTable::CreateHT(ClientContext &context, const idx_t capacity,
                                                                           const idx_t radix_bits) const {
-	return make_uniq<GroupedAggregateHashTable>(context, BufferAllocator::Get(context), group_types, op.payload_types,
+	return std::make_unique<GroupedAggregateHashTable>(context, BufferAllocator::Get(context), group_types, op.payload_types,
 	                                            op.bindings, capacity, radix_bits, group_validity);
 }
 
@@ -94,28 +95,28 @@ enum class AggregatePartitionState : uint8_t {
 };
 
 struct AggregatePartition : StateWithBlockableTasks {
-	explicit AggregatePartition(unique_ptr<TupleDataCollection> data_p)
+	explicit AggregatePartition(std::unique_ptr<TupleDataCollection> data_p)
 	    : state(AggregatePartitionState::READY_TO_FINALIZE), data(std::move(data_p)) {
 	}
 
 	AggregatePartitionState state;
 
-	unique_ptr<TupleDataCollection> data;
+	std::unique_ptr<TupleDataCollection> data;
 	ValidityMask alive;
 	bool combined_in_place = false;
 	idx_t group_count = 0;
 	idx_t destroyed_chunks = 0;
 	idx_t destroyed_rows = 0;
 	//! Data of this partition whose aggregate states were exported to spillable storage
-	unique_ptr<ColumnDataCollection> exported_data;
+	std::unique_ptr<ColumnDataCollection> exported_data;
 	//! When states spill, each partition holds its own arenas, released once the partition is scanned
-	shared_ptr<ArenaAllocator> allocator;
+	std::shared_ptr<ArenaAllocator> allocator;
 	//! Arena holding the imported states (combining may steal from them, so it must live as long)
-	shared_ptr<ArenaAllocator> import_allocator;
+	std::shared_ptr<ArenaAllocator> import_allocator;
 	//! Combine progress of this partition
-	atomic<idx_t> combine_chunk_count {0};
-	atomic<idx_t> combined_chunks {0};
-	atomic<bool> finalized {false};
+	std::atomic<idx_t> combine_chunk_count {0};
+	std::atomic<idx_t> combined_chunks {0};
+	std::atomic<bool> finalized {false};
 
 	double GetCombineProgress() const {
 		if (finalized.load(std::memory_order_relaxed)) {
@@ -152,6 +153,7 @@ public:
 	idx_t GetRadixBits() const;
 	idx_t GetMaximumSinkRadixBits() const;
 	idx_t MaximumSinkRadixBits(idx_t width) const;
+	idx_t SinkRadixBitsTarget(idx_t width) const;
 
 private:
 	void SetRadixBitsInternal(idx_t radix_bits_p, bool external);
@@ -180,7 +182,7 @@ public:
 
 private:
 	//! Current thread-global sink radix bits
-	atomic<idx_t> sink_radix_bits;
+	std::atomic<idx_t> sink_radix_bits;
 	//! Maximum Sink radix bits (set based on number of threads, if not external)
 	idx_t maximum_sink_radix_bits;
 
@@ -217,30 +219,30 @@ public:
 		return temporary_memory_state->GetReservation() / number_of_threads / 10 * 8;
 	}
 	idx_t MinimumReservation() const;
-	unique_ptr<PartitionedTupleData> TakeSpareData(idx_t radix_bits);
-	void RecycleData() DUCKDB_REQUIRES(lock);
+	std::unique_ptr<PartitionedTupleData> TakeSpareData(idx_t radix_bits);
+	void RecycleData() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 
 public:
 	ClientContext &context;
 	//! Temporary memory state for managing this hash table's memory usage
-	unique_ptr<TemporaryMemoryState> temporary_memory_state;
-	atomic<idx_t> minimum_reservation;
+	std::unique_ptr<TemporaryMemoryState> temporary_memory_state;
+	std::atomic<idx_t> minimum_reservation;
 
 	//! Whether we've called Finalize
 	bool finalized;
 	//! Whether we are doing an external aggregation
-	atomic<bool> external;
+	std::atomic<bool> external;
 	//! Threads that have called Sink
-	atomic<idx_t> active_threads;
+	std::atomic<idx_t> active_threads;
 	idx_t number_of_threads;
 	//! Memory limit (from BufferManager)
 	const idx_t memory_limit;
 	//! Block size (from BufferManager)
 	const idx_t block_alloc_size;
 	//! If any thread has called combine
-	atomic<bool> any_combined;
+	std::atomic<bool> any_combined;
 	//! If any thread has called ht.Abandon() during Sink (meaning uncombined_data may have duplicates)
-	atomic<bool> any_abandoned;
+	std::atomic<bool> any_abandoned;
 
 	//! The radix HT
 	const RadixPartitionedHashTable &radix_ht;
@@ -248,24 +250,24 @@ public:
 	RadixHTConfig config;
 
 	//! Uncombined partitioned data that will be put into the AggregatePartitions
-	unique_ptr<PartitionedTupleData> uncombined_data;
+	std::unique_ptr<PartitionedTupleData> uncombined_data;
 	//! The spill metadata of the aggregate layout, set if the states can spill
-	unique_ptr<AggregateStateSpillPlan> spill_plan;
+	std::unique_ptr<AggregateStateSpillPlan> spill_plan;
 	bool keep_generations;
 	//! Synchronizes the transition to exported-only aggregation with concurrent combines
-	SpillPhase spill_phase DUCKDB_GUARDED_BY(lock);
+	SpillPhase spill_phase ABSL_GUARDED_BY(lock);
 	//! Uncombined exported data, aligned one-to-one with the partitions of uncombined_data
-	vector<unique_ptr<ColumnDataCollection>> uncombined_exported_data;
-	vector<unique_ptr<PartitionedTupleData>> local_data;
-	vector<unique_ptr<PartitionedTupleData>> spare_data DUCKDB_GUARDED_BY(lock);
+	std::vector<std::unique_ptr<ColumnDataCollection>> uncombined_exported_data;
+	std::vector<std::unique_ptr<PartitionedTupleData>> local_data;
+	std::vector<std::unique_ptr<PartitionedTupleData>> spare_data ABSL_GUARDED_BY(lock);
 	//! Allocators used during the Sink/Finalize
-	vector<shared_ptr<ArenaAllocator>> stored_allocators;
+	std::vector<std::shared_ptr<ArenaAllocator>> stored_allocators;
 	idx_t stored_allocators_size;
 
 	//! Partitions that are finalized during GetData
-	vector<unique_ptr<AggregatePartition>> partitions;
+	std::vector<std::unique_ptr<AggregatePartition>> partitions;
 	//! For keeping track of progress
-	atomic<idx_t> finalize_done;
+	std::atomic<idx_t> finalize_done;
 
 	//! Pin properties when scanning
 	TupleDataPinProperties scan_pin_properties;
@@ -274,11 +276,11 @@ public:
 	//! Maximum partition size if all unique
 	idx_t max_partition_size;
 
-	annotated_mutex admission_lock;
-	unique_ptr<GroupedAggregateHashTable> admitted DUCKDB_GUARDED_BY(admission_lock);
-	atomic<const GroupedAggregateHashTable *> full_admitted {nullptr};
-	unique_ptr<GroupLimitBound> group_bound;
-	atomic<bool> frozen {false};
+	absl::Mutex admission_lock;
+	std::unique_ptr<GroupedAggregateHashTable> admitted ABSL_GUARDED_BY(admission_lock);
+	std::atomic<const GroupedAggregateHashTable *> full_admitted {nullptr};
+	std::unique_ptr<GroupLimitBound> group_bound;
+	std::atomic<bool> frozen {false};
 };
 
 RadixHTGlobalSinkState::RadixHTGlobalSinkState(ClientContext &context_p, const RadixPartitionedHashTable &radix_ht_p)
@@ -317,15 +319,15 @@ idx_t RadixHTGlobalSinkState::MinimumReservation() const {
 	return number_of_threads * ht_size;
 }
 
-unique_ptr<PartitionedTupleData> RadixHTGlobalSinkState::TakeSpareData(idx_t radix_bits) {
+std::unique_ptr<PartitionedTupleData> RadixHTGlobalSinkState::TakeSpareData(idx_t radix_bits) {
 	const auto partition_count = RadixPartitioning::NumberOfPartitions(radix_bits);
-	const annotated_lock_guard<annotated_mutex> guard {lock};
+	const absl::MutexLock guard {lock};
 	for (idx_t i = spare_data.size(); i > 0; i--) {
 		if (spare_data[i - 1]->PartitionCount() != partition_count) {
 			continue;
 		}
 		auto result = std::move(spare_data[i - 1]);
-		spare_data.erase_at(i - 1);
+		spare_data.erase(spare_data.begin() + i - 1);
 		return result;
 	}
 	return nullptr;
@@ -360,7 +362,7 @@ RadixHTGlobalSinkState::~RadixHTGlobalSinkState() {
 }
 
 void RadixHTGlobalSinkState::Destroy() {
-	const annotated_lock_guard<annotated_mutex> guard {lock};
+	const absl::MutexLock guard {lock};
 	for (auto &data : local_data) {
 		if (data) {
 			GroupedAggregateHashTable::DestroyStates(*data);
@@ -416,7 +418,7 @@ void RadixHTConfig::SetRadixBitsInternal(const idx_t radix_bits_p, bool external
 		return;
 	}
 
-	const annotated_lock_guard<annotated_mutex> guard {sink.lock};
+	const absl::MutexLock guard {sink.lock};
 	if (sink_radix_bits > radix_bits_p || sink.any_combined) {
 		return;
 	}
@@ -474,6 +476,13 @@ idx_t RadixHTConfig::MaximumSinkRadixBits(idx_t width) const {
 	return MinValue(bits, ExternalRadixBits(false));
 }
 
+idx_t RadixHTConfig::SinkRadixBitsTarget(const idx_t width) const {
+	if (GetRadixBits() == InitialSinkRadixBits()) {
+		return MaximumSinkRadixBits(width);
+	}
+	return MaximumSinkRadixBits(MaxValue(width, ROW_WIDTH_THRESHOLD_TWO));
+}
+
 idx_t RadixHTConfig::SinkCapacity() const {
 	if (sink.number_of_threads <= GROW_STRATEGY_THREAD_THRESHOLD) {
 		// Grow strategy, start off a bit bigger
@@ -491,7 +500,7 @@ public:
 
 public:
 	//! Thread-local HT that is re-used after abandoning
-	unique_ptr<GroupedAggregateHashTable> ht;
+	std::unique_ptr<GroupedAggregateHashTable> ht;
 	//! Chunk with group columns
 	DataChunk group_chunk;
 
@@ -506,19 +515,19 @@ public:
 	idx_t local_sink_capacity;
 
 	//! Data that is abandoned ends up here (only if we're doing external aggregation)
-	unique_ptr<PartitionedTupleData> abandoned_data;
+	std::unique_ptr<PartitionedTupleData> abandoned_data;
 	//! Exported abandoned aggregate states, aligned one-to-one with the partitions of abandoned_data
-	vector<unique_ptr<ColumnDataCollection>> abandoned_exported_data;
-	vector<unique_ptr<PartitionedTupleData>> generations;
+	std::vector<std::unique_ptr<ColumnDataCollection>> abandoned_exported_data;
+	std::vector<std::unique_ptr<PartitionedTupleData>> generations;
 	idx_t generation_count = 0;
 
-	unique_ptr<GroupedAggregateHashTable> admitted;
+	std::unique_ptr<GroupedAggregateHashTable> admitted;
 	AggregateHTLookupState lookup_state;
 	AggregateHTLookupState full_lookup_state;
 	SelectionVector admitted_sel {STANDARD_VECTOR_SIZE};
 	DataChunk admitted_groups;
 	DataChunk admitted_payload;
-	unique_ptr<GroupLimitBoundSink> bound;
+	std::unique_ptr<GroupLimitBoundSink> bound;
 };
 
 RadixHTLocalSinkState::RadixHTLocalSinkState(ClientContext &, const RadixPartitionedHashTable &radix_ht)
@@ -569,15 +578,15 @@ void RadixHTLocalSinkState::ResetForReuse(const RadixPartitionedHashTable &radix
 	}
 }
 
-unique_ptr<GlobalSinkState> RadixPartitionedHashTable::GetGlobalSinkState(ClientContext &context) const {
+std::unique_ptr<GlobalSinkState> RadixPartitionedHashTable::GetGlobalSinkState(ClientContext &context) const {
 	if (op.group_limit.filter) {
 		op.group_limit.filter->Reset();
 	}
-	return make_uniq<RadixHTGlobalSinkState>(context, *this);
+	return std::make_unique<RadixHTGlobalSinkState>(context, *this);
 }
 
-unique_ptr<LocalSinkState> RadixPartitionedHashTable::GetLocalSinkState(ExecutionContext &context) const {
-	return make_uniq<RadixHTLocalSinkState>(context.client, *this);
+std::unique_ptr<LocalSinkState> RadixPartitionedHashTable::GetLocalSinkState(ExecutionContext &context) const {
+	return std::make_unique<RadixHTLocalSinkState>(context.client, *this);
 }
 
 void RadixPartitionedHashTable::ResetGlobalSinkState(ClientContext &context, GlobalSinkState &gstate_p,
@@ -597,7 +606,7 @@ void RadixPartitionedHashTable::ResetGlobalSinkState(ClientContext &context, Glo
 	gstate.any_abandoned = false;
 	gstate.uncombined_exported_data.clear();
 	{
-		const annotated_lock_guard<annotated_mutex> guard {gstate.lock};
+		const absl::MutexLock guard {gstate.lock};
 		gstate.spill_phase = SpillPhase::NATIVE_ALLOWED;
 		gstate.RecycleData();
 	}
@@ -608,7 +617,7 @@ void RadixPartitionedHashTable::ResetGlobalSinkState(ClientContext &context, Glo
 	gstate.count_before_combining = 0;
 	gstate.max_partition_size = 0;
 	{
-		const annotated_lock_guard<annotated_mutex> guard {gstate.admission_lock};
+		const absl::MutexLock guard {gstate.admission_lock};
 		gstate.admitted.reset();
 	}
 	gstate.full_admitted = nullptr;
@@ -645,7 +654,7 @@ void RadixPartitionedHashTable::PopulateGroupChunk(DataChunk &group_chunk, DataC
 }
 
 void CopyGroups(GroupedAggregateHashTable &source, GroupedAggregateHashTable &target,
-                const vector<LogicalType> &types) {
+                const std::vector<LogicalType> &types) {
 	AggregateHTScanState scan_state;
 	source.InitializeScan(scan_state);
 	DataChunk keys;
@@ -666,7 +675,7 @@ idx_t AdmitGroups(ClientContext &context, const RadixPartitionedHashTable &radix
 	auto &allocator = BufferAllocator::Get(context);
 	if (!lstate.admitted) {
 		lstate.admitted =
-		    make_uniq<GroupedAggregateHashTable>(context, allocator, radix_ht.group_types, radix_ht.group_validity);
+		    std::make_unique<GroupedAggregateHashTable>(context, allocator, radix_ht.group_types, radix_ht.group_validity);
 	}
 	auto &local = *lstate.admitted;
 	const auto found = local.LookupGroups(groups, lstate.lookup_state, lstate.admitted_sel);
@@ -675,10 +684,10 @@ idx_t AdmitGroups(ClientContext &context, const RadixPartitionedHashTable &radix
 	}
 	const auto limit = radix_ht.op.group_limit.limit.GetIndex();
 	{
-		const annotated_lock_guard<annotated_mutex> guard {gstate.admission_lock};
+		const absl::MutexLock guard {gstate.admission_lock};
 		if (!gstate.admitted) {
 			gstate.admitted =
-			    make_uniq<GroupedAggregateHashTable>(context, allocator, radix_ht.group_types, radix_ht.group_validity);
+			    std::make_unique<GroupedAggregateHashTable>(context, allocator, radix_ht.group_types, radix_ht.group_validity);
 		}
 		auto &global = *gstate.admitted;
 		if (global.Count() < limit) {
@@ -720,7 +729,7 @@ idx_t AdmitGroups(ClientContext &context, const RadixPartitionedHashTable &radix
 void FreezeGroupBound(ClientContext &context, const RadixPartitionedHashTable &radix_ht,
                       RadixHTGlobalSinkState &gstate) {
 	auto &bound = *gstate.group_bound;
-	vector<string_t> keys;
+	std::vector<string_t> keys;
 	if (!bound.Freeze(keys)) {
 		return;
 	}
@@ -730,9 +739,9 @@ void FreezeGroupBound(ClientContext &context, const RadixPartitionedHashTable &r
 	DataChunk groups;
 	groups.InitializeEmpty(radix_ht.group_types);
 	Vector addresses(LogicalType::POINTER);
-	const annotated_lock_guard<annotated_mutex> guard {gstate.admission_lock};
+	const absl::MutexLock guard {gstate.admission_lock};
 	gstate.admitted =
-	    make_uniq<GroupedAggregateHashTable>(context, allocator, radix_ht.group_types, radix_ht.group_validity);
+	    std::make_unique<GroupedAggregateHashTable>(context, allocator, radix_ht.group_types, radix_ht.group_validity);
 	for (idx_t begin = 0; begin < keys.size(); begin += STANDARD_VECTOR_SIZE) {
 		const auto count = MinValue<idx_t>(STANDARD_VECTOR_SIZE, keys.size() - begin);
 		decoded.Reset();
@@ -751,9 +760,18 @@ void FreezeGroupBound(ClientContext &context, const RadixPartitionedHashTable &r
 	gstate.frozen.store(true, std::memory_order_release);
 }
 
-void DecideAdaptation(RadixHTGlobalSinkState &gstate, RadixHTLocalSinkState &lstate) {
+static idx_t UniqueCountBound(const GroupedAggregateHashTable &ht) {
+	return MinValue(ht.GetHLLUpperBound(), ht.GetMaterializedCount());
+}
+
+static bool MostlyUnique(const idx_t unique_count, const idx_t sink_count) {
 	//! If the number of unique values is greater than this percentage, we skip lookups altogether
 	static constexpr double SKIP_LOOKUP_UNIQUE_PERCENTAGE_THRESHOLD = 0.95;
+	return static_cast<double>(unique_count) / static_cast<double>(sink_count) >
+	       SKIP_LOOKUP_UNIQUE_PERCENTAGE_THRESHOLD;
+}
+
+void DecideAdaptation(RadixHTGlobalSinkState &gstate, RadixHTLocalSinkState &lstate) {
 	//! If the deduplication rate could be increased by this number, we increase our sink capacity
 	static constexpr double CAPACITY_INCREASE_DEDUPLICATION_RATE_THRESHOLD = 2.0;
 
@@ -768,12 +786,12 @@ void DecideAdaptation(RadixHTGlobalSinkState &gstate, RadixHTLocalSinkState &lst
 	// Deduplicated count (affected by HT size)
 	const auto deduplicated_count = ht.GetMaterializedCount();
 	// Estimated unique count (unaffected by HT size)
-	const auto hll_count = MinValue(ht.GetHLLUpperBound(), deduplicated_count);
+	const auto hll_count = UniqueCountBound(ht);
 
 	// Compute actual deduplicated percentage and potential deduplicated count (estimated by hll)
 	const auto deduplicated_percentage = static_cast<double>(deduplicated_count) / static_cast<double>(sink_count);
 	const auto hll_percentage = static_cast<double>(hll_count) / static_cast<double>(sink_count);
-	if (hll_percentage > SKIP_LOOKUP_UNIQUE_PERCENTAGE_THRESHOLD) {
+	if (MostlyUnique(hll_count, sink_count)) {
 		// Almost everything is unique, skip lookups, just append, defer deduplication to GetData phase
 		ht.SkipLookups();
 		return;
@@ -800,7 +818,7 @@ void GrowAbandonedDataToRadixBits(ClientContext &context, RadixHTGlobalSinkState
 	    lstate.abandoned_data->PartitionCount() >= RadixPartitioning::NumberOfPartitions(radix_bits)) {
 		return;
 	}
-	auto new_abandoned_data = make_uniq<RadixPartitionedTupleData>(
+	auto new_abandoned_data = std::make_unique<PartitionedTupleData>(
 	    BufferManager::GetBufferManager(context), gstate.radix_ht.GetLayoutPtr(), MemoryTag::HASH_TABLE, radix_bits,
 	    gstate.radix_ht.GetLayout().ColumnCount() - 1, context);
 	absl::Cleanup destroy = [&] {
@@ -823,7 +841,7 @@ static void AbandonHTData(ClientContext &context, GroupedAggregateHashTable &ht,
 // Grow a set of exported collections to a larger partition count by splitting each collection
 // sequentially, so that only one source and its split targets are ever appended to at a time
 void GrowExportedData(ClientContext &context, RadixHTGlobalSinkState &gstate,
-                      vector<unique_ptr<ColumnDataCollection>> &exported, idx_t new_partition_count) {
+                      std::vector<std::unique_ptr<ColumnDataCollection>> &exported, idx_t new_partition_count) {
 	const auto old_partition_count = exported.size();
 	D_ASSERT(new_partition_count > old_partition_count);
 	D_ASSERT(new_partition_count % old_partition_count == 0);
@@ -831,7 +849,7 @@ void GrowExportedData(ClientContext &context, RadixHTGlobalSinkState &gstate,
 	const auto radix_bits = RadixPartitioning::RadixBitsOfPowerOfTwo(new_partition_count);
 	const auto hash_col_idx = gstate.radix_ht.GetLayout().ColumnCount() - 1;
 
-	vector<unique_ptr<ColumnDataCollection>> grown(new_partition_count);
+	std::vector<std::unique_ptr<ColumnDataCollection>> grown(new_partition_count);
 	DataChunk chunk;
 	DataChunk target_chunk;
 	for (idx_t old_idx = 0; old_idx < old_partition_count; old_idx++) {
@@ -862,7 +880,7 @@ void GrowExportedData(ClientContext &context, RadixHTGlobalSinkState &gstate,
 				}
 				if (!grown[target_idx]) {
 					grown[target_idx] =
-					    make_uniq<ColumnDataCollection>(BufferManager::GetBufferManager(context), source.Types());
+					    std::make_unique<ColumnDataCollection>(BufferManager::GetBufferManager(context), source.Types());
 				}
 				target_chunk.Reset();
 				target_chunk.Slice(chunk, sel, sel_count);
@@ -915,7 +933,7 @@ void ExportAbandonedData(ClientContext &context, RadixHTGlobalSinkState &gstate,
 		{
 			// Widening beyond the native width forces every subsequent combine to export its
 			// rows. Once rows were combined natively, the exported width must stay instead.
-			const annotated_lock_guard<annotated_mutex> guard {gstate.lock};
+			const absl::MutexLock guard {gstate.lock};
 			if (gstate.spill_phase == SpillPhase::NATIVE_COMBINE_STARTED) {
 				break;
 			}
@@ -927,8 +945,8 @@ void ExportAbandonedData(ClientContext &context, RadixHTGlobalSinkState &gstate,
 	}
 	// The source rows were destroyed as they were exported, start over with an empty collection
 	lstate.abandoned_data =
-	    make_uniq<RadixPartitionedTupleData>(BufferManager::GetBufferManager(context), gstate.radix_ht.GetLayoutPtr(),
-	                                         MemoryTag::HASH_TABLE, radix_bits, hash_col_idx, context);
+	    std::make_unique<PartitionedTupleData>(BufferManager::GetBufferManager(context), gstate.radix_ht.GetLayoutPtr(),
+	                                    MemoryTag::HASH_TABLE, radix_bits, hash_col_idx, context);
 }
 
 // Whether the aggregate arena alone approaches the thread memory limit
@@ -954,7 +972,7 @@ bool ShouldExportStates(RadixHTGlobalSinkState &gstate, RadixHTLocalSinkState &l
 }
 
 void GrowReservation(ClientContext &context, RadixHTGlobalSinkState &gstate, const idx_t aggregate_allocator_size,
-                     const idx_t thread_size) DUCKDB_REQUIRES(gstate.lock) {
+                     const idx_t thread_size) ABSL_EXCLUSIVE_LOCKS_REQUIRED(gstate.lock) {
 	auto &temporary_memory_state = *gstate.temporary_memory_state;
 	temporary_memory_state.SetMinimumReservation(aggregate_allocator_size * gstate.number_of_threads +
 	                                             gstate.minimum_reservation);
@@ -988,7 +1006,7 @@ void MaybeRepartition(ClientContext &context, RadixHTGlobalSinkState &gstate, Ra
 		// We're over the thread memory limit
 		if (!gstate.external) {
 			// We haven't yet triggered out-of-core behavior, but maybe we don't have to, grab the lock and check again
-			const annotated_lock_guard<annotated_mutex> guard {gstate.lock};
+			const absl::MutexLock guard {gstate.lock};
 			if (total_size > gstate.GetThreadLimit()) {
 				// Out-of-core would be triggered below, update minimum reservation and try to increase the reservation
 				GrowReservation(context, gstate, aggregate_allocator_size, total_size);
@@ -1001,7 +1019,7 @@ void MaybeRepartition(ClientContext &context, RadixHTGlobalSinkState &gstate, Ra
 			// We're approaching the memory limit, unpin the data
 			const auto external_radix_bits = config.GetRadixBits();
 			if (!lstate.abandoned_data) {
-				lstate.abandoned_data = make_uniq<RadixPartitionedTupleData>(
+				lstate.abandoned_data = std::make_unique<PartitionedTupleData>(
 				    BufferManager::GetBufferManager(context), gstate.radix_ht.GetLayoutPtr(), MemoryTag::HASH_TABLE,
 				    external_radix_bits, gstate.radix_ht.GetLayout().ColumnCount() - 1, context);
 			} else {
@@ -1029,8 +1047,7 @@ void MaybeRepartition(ClientContext &context, RadixHTGlobalSinkState &gstate, Ra
 		// We crossed our block filling threshold, try to increment radix bits
 		const auto bytes_per_row = (ht.GetPartitionedData().SizeInBytes() + generation_size) /
 		                           (ht.GetMaterializedCount() + lstate.generation_count);
-		config.SetRadixBits(
-		    MinValue(current_radix_bits + config.REPARTITION_RADIX_BITS, config.MaximumSinkRadixBits(bytes_per_row)));
+		config.SetRadixBits(config.SinkRadixBitsTarget(bytes_per_row));
 	}
 
 	const auto global_radix_bits = config.GetRadixBits();
@@ -1049,7 +1066,7 @@ void MaybeRepartition(ClientContext &context, RadixHTGlobalSinkState &gstate, Ra
 }
 
 void RadixPartitionedHashTable::Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input,
-                                     DataChunk &payload_input, const unsafe_vector<idx_t> &filter) const {
+                                     DataChunk &payload_input, const std::vector<idx_t> &filter) const {
 	auto &gstate = input.global_state.Cast<RadixHTGlobalSinkState>();
 	auto &lstate = input.local_state.Cast<RadixHTLocalSinkState>();
 	if (!lstate.ht) {
@@ -1078,7 +1095,7 @@ void RadixPartitionedHashTable::Sink(ExecutionContext &context, DataChunk &chunk
 		if (gstate.group_bound && !gstate.frozen.load(std::memory_order_acquire)) {
 			if (!lstate.bound) {
 				lstate.bound =
-				    make_uniq<GroupLimitBoundSink>(BufferAllocator::Get(context.client), *gstate.group_bound);
+				    std::make_unique<GroupLimitBoundSink>(BufferAllocator::Get(context.client), *gstate.group_bound);
 			}
 			bound = lstate.bound.get();
 			admitted = bound->Select(*gstate.group_bound, group_chunk, lstate.admitted_sel);
@@ -1115,7 +1132,7 @@ void RadixPartitionedHashTable::Sink(ExecutionContext &context, DataChunk &chunk
 	}
 
 	if (gstate.spill_plan && !gstate.external && StatePressureExceeded(gstate, ht)) {
-		const annotated_lock_guard<annotated_mutex> guard {gstate.lock};
+		const absl::MutexLock guard {gstate.lock};
 		if (StatePressureExceeded(gstate, ht)) {
 			const auto aggregate_allocator_size = ht.GetAggregateAllocator()->AllocationSize();
 			GrowReservation(context.client, gstate, aggregate_allocator_size,
@@ -1137,6 +1154,11 @@ void RadixPartitionedHashTable::Sink(ExecutionContext &context, DataChunk &chunk
 	}
 
 	if (gstate.number_of_threads > RadixHTConfig::GROW_STRATEGY_THREAD_THRESHOLD || gstate.external) {
+		if (!lstate.adapted && !gstate.external && MostlyUnique(UniqueCountBound(ht), ht.GetSinkCount())) {
+			ht.SkipLookups();
+			ht.EnableHLL(false);
+			lstate.adapted = true;
+		}
 		// 'Reset' the HT without taking its data, we can just keep appending to the same collection
 		// This only works because we never resize the HT
 		// We don't do this when running with 1 or 2 threads, it only makes sense when there's many threads
@@ -1170,7 +1192,7 @@ void RadixPartitionedHashTable::Sink(ExecutionContext &context, DataChunk &chunk
 		gstate.any_abandoned = true;
 		ht.Abandon();
 		if (!lstate.abandoned_data) {
-			lstate.abandoned_data = make_uniq<RadixPartitionedTupleData>(
+			lstate.abandoned_data = std::make_unique<PartitionedTupleData>(
 			    BufferManager::GetBufferManager(context.client), gstate.radix_ht.GetLayoutPtr(), MemoryTag::HASH_TABLE,
 			    ht.GetRadixBits(), gstate.radix_ht.GetLayout().ColumnCount() - 1, context.client);
 		} else {
@@ -1226,7 +1248,7 @@ void RadixPartitionedHashTable::Combine(ExecutionContext &context, GlobalSinkSta
 		// The decision between combining rows natively and exporting them must be synchronized
 		// with the exported width: after it grew beyond the native width, every combine must
 		// export, and conversely a native combine pins the exported width for good
-		const annotated_lock_guard<annotated_mutex> guard {gstate.lock};
+		const absl::MutexLock guard {gstate.lock};
 		if (gstate.spill_phase == SpillPhase::EXPORTED_ONLY) {
 			must_export = true;
 		} else {
@@ -1241,7 +1263,7 @@ void RadixPartitionedHashTable::Combine(ExecutionContext &context, GlobalSinkSta
 
 	auto aggregate_allocator = ht.GetAggregateAllocator();
 
-	const annotated_lock_guard<annotated_mutex> guard {gstate.lock};
+	const absl::MutexLock guard {gstate.lock};
 	D_ASSERT(!gstate.finalized);
 	gstate.local_data.push_back(std::move(lstate.abandoned_data));
 	if (!lstate.abandoned_exported_data.empty()) {
@@ -1276,7 +1298,7 @@ void RadixPartitionedHashTable::Combine(ExecutionContext &context, GlobalSinkSta
 
 void RadixPartitionedHashTable::Finalize(ClientContext &context, GlobalSinkState &gstate_p) const {
 	auto &gstate = gstate_p.Cast<RadixHTGlobalSinkState>();
-	const annotated_lock_guard<annotated_mutex> guard {gstate.lock};
+	const absl::MutexLock guard {gstate.lock};
 	D_ASSERT(!gstate.finalized);
 
 	for (auto &data : gstate.local_data) {
@@ -1301,9 +1323,9 @@ void RadixPartitionedHashTable::Finalize(ClientContext &context, GlobalSinkState
 		gstate.partitions.reserve(n_partitions);
 		for (idx_t i = 0; i < n_partitions; i++) {
 			auto empty_data =
-			    make_uniq<TupleDataCollection>(BufferManager::GetBufferManager(context), gstate.radix_ht.GetLayoutPtr(),
+			    std::make_unique<TupleDataCollection>(BufferManager::GetBufferManager(context), gstate.radix_ht.GetLayoutPtr(),
 			                                   MemoryTag::HASH_TABLE, nullptr, context);
-			gstate.partitions.emplace_back(make_uniq<AggregatePartition>(std::move(empty_data)));
+			gstate.partitions.emplace_back(std::make_unique<AggregatePartition>(std::move(empty_data)));
 			auto &partition = *gstate.partitions.back();
 			partition.exported_data = std::move(gstate.uncombined_exported_data[i]);
 			if (partition.exported_data) {
@@ -1332,7 +1354,7 @@ void RadixPartitionedHashTable::Finalize(ClientContext &context, GlobalSinkState
 			    partition->SizeInBytes() +
 			    GroupedAggregateHashTable::GetCapacityForCount(partition->Count()) * sizeof(ht_entry_t);
 
-			gstate.partitions.emplace_back(make_uniq<AggregatePartition>(std::move(partition)));
+			gstate.partitions.emplace_back(std::make_unique<AggregatePartition>(std::move(partition)));
 			if (!gstate.uncombined_exported_data.empty()) {
 				D_ASSERT(gstate.uncombined_exported_data.size() == n_partitions);
 				gstate.partitions.back()->exported_data = std::move(gstate.uncombined_exported_data[i]);
@@ -1413,18 +1435,18 @@ public:
 	//! The client context
 	ClientContext &context;
 	//! For synchronizing the source phase
-	atomic<bool> finished;
+	std::atomic<bool> finished;
 
 	//! Column ids for scanning
-	vector<column_t> column_ids;
+	std::vector<column_t> column_ids;
 
 	//! For synchronizing tasks
-	atomic<idx_t> task_idx;
-	atomic<idx_t> task_done;
+	std::atomic<idx_t> task_idx;
+	std::atomic<idx_t> task_done;
 	//! Scan progress: the partitions whose scan started, the rows in these partitions, and the rows scanned
-	atomic<idx_t> started_partitions;
-	atomic<idx_t> started_rows;
-	atomic<idx_t> scanned_rows;
+	std::atomic<idx_t> started_partitions;
+	std::atomic<idx_t> started_rows;
+	std::atomic<idx_t> scanned_rows;
 	//! The scan progress estimate drops when a larger partition starts scanning
 	MonotonicProgress scan_progress;
 };
@@ -1432,7 +1454,7 @@ public:
 enum class RadixHTScanStatus : uint8_t { INIT, IN_PROGRESS, DONE };
 
 struct GroupBoundSourceState {
-	GroupBoundSourceState(Allocator &allocator, const vector<LogicalType> &group_types, const GroupLimitBound &bound)
+	GroupBoundSourceState(Allocator &allocator, const std::vector<LogicalType> &group_types, const GroupLimitBound &bound)
 	    : filter(allocator, bound) {
 		groups.InitializeEmpty(group_types);
 		for (idx_t i = 0; i < group_types.size(); i++) {
@@ -1442,7 +1464,7 @@ struct GroupBoundSourceState {
 
 	GroupLimitBoundSource filter;
 	DataChunk groups;
-	vector<column_t> columns;
+	std::vector<column_t> columns;
 	optional_ptr<const GroupedAggregateHashTable> admitted;
 	AggregateHTLookupState lookup_state;
 };
@@ -1469,7 +1491,7 @@ public:
 	idx_t task_idx;
 
 	//! Thread-local HT that is re-used to Finalize
-	unique_ptr<GroupedAggregateHashTable> ht;
+	std::unique_ptr<GroupedAggregateHashTable> ht;
 	//! Current status of a Scan
 	RadixHTScanStatus scan_status;
 
@@ -1486,17 +1508,17 @@ private:
 	DataChunk location_chunk;
 	SelectionVector alive_sel;
 	Vector alive_row_locations;
-	vector<unique_ptr<Vector>> alive_cast_vectors;
+	std::vector<std::unique_ptr<Vector>> alive_cast_vectors;
 	SelectionVector bound_sel {STANDARD_VECTOR_SIZE};
-	unique_ptr<GroupBoundSourceState> bound;
+	std::unique_ptr<GroupBoundSourceState> bound;
 };
 
-unique_ptr<GlobalSourceState> RadixPartitionedHashTable::GetGlobalSourceState(ClientContext &context) const {
-	return make_uniq<RadixHTGlobalSourceState>(context, *this);
+std::unique_ptr<GlobalSourceState> RadixPartitionedHashTable::GetGlobalSourceState(ClientContext &context) const {
+	return std::make_unique<RadixHTGlobalSourceState>(context, *this);
 }
 
-unique_ptr<LocalSourceState> RadixPartitionedHashTable::GetLocalSourceState(ExecutionContext &context) const {
-	return make_uniq<RadixHTLocalSourceState>(context, *this);
+std::unique_ptr<LocalSourceState> RadixPartitionedHashTable::GetLocalSourceState(ExecutionContext &context) const {
+	return std::make_unique<RadixHTLocalSourceState>(context, *this);
 }
 
 void RadixPartitionedHashTable::ResetGlobalSourceState(ClientContext &context, GlobalSourceState &gstate_p) const {
@@ -1529,7 +1551,7 @@ SourceResultType RadixHTGlobalSourceState::AssignTask(RadixHTGlobalSinkState &si
 
 	// We got a partition index
 	auto &partition = *sink.partitions[lstate.task_idx];
-	const annotated_lock_guard<annotated_mutex> partition_guard {partition.lock};
+	const absl::MutexLock partition_guard {partition.lock};
 	switch (partition.state) {
 	case AggregatePartitionState::READY_TO_FINALIZE:
 		partition.state = AggregatePartitionState::FINALIZE_IN_PROGRESS;
@@ -1638,8 +1660,8 @@ void RadixHTLocalSourceState::Finalize(RadixHTGlobalSinkState &sink, RadixHTGlob
 	partition.combine_chunk_count = partition.data->ChunkCount();
 	const auto in_place =
 	    !imports_states &&
-	    std::none_of(sink.radix_ht.GetLayout().GetTypes().begin(), sink.radix_ht.GetLayout().GetTypes().end(),
-	                 [](const LogicalType &type) { return TypeVisitor::Contains(type, LogicalTypeId::ARRAY); });
+	    absl::c_none_of(sink.radix_ht.GetLayout().GetTypes(),
+	                    [](const LogicalType &type) { return TypeVisitor::Contains(type, LogicalTypeId::ARRAY); });
 	partition.combined_in_place = in_place;
 	if (in_place && slice_bits != 0) {
 		partition.group_count =
@@ -1654,7 +1676,7 @@ void RadixHTLocalSourceState::Finalize(RadixHTGlobalSinkState &sink, RadixHTGlob
 		// Rebuild the exported states on an arena of their own, one chunk at a time, and combine
 		// them like the rest. Combining may steal from the imported states, so the arena lives
 		// until the scan is done.
-		partition.import_allocator = make_shared_ptr<ArenaAllocator>(BufferAllocator::Get(gstate.context));
+		partition.import_allocator = std::make_shared<ArenaAllocator>(BufferAllocator::Get(gstate.context));
 		AggregateStateSpilling::ImportStates(gstate.context, sink.radix_ht.GetLayoutPtr(), *sink.spill_plan,
 		                                     *partition.exported_data, *partition.import_allocator,
 		                                     [&](TupleDataCollection &imported) { ht->Combine(imported); });
@@ -1664,7 +1686,7 @@ void RadixHTLocalSourceState::Finalize(RadixHTGlobalSinkState &sink, RadixHTGlob
 
 	if (!in_place) {
 		// Move the combined data back to the partition
-		partition.data = make_uniq<TupleDataCollection>(BufferManager::GetBufferManager(gstate.context),
+		partition.data = std::make_unique<TupleDataCollection>(BufferManager::GetBufferManager(gstate.context),
 		                                                sink.radix_ht.GetLayoutPtr(), MemoryTag::HASH_TABLE, nullptr,
 		                                                gstate.context);
 		auto combined = ht->AcquirePartitionedData();
@@ -1677,7 +1699,7 @@ void RadixHTLocalSourceState::Finalize(RadixHTGlobalSinkState &sink, RadixHTGlob
 	}
 
 	// Update thread-global state
-	const annotated_lock_guard<annotated_mutex> guard {sink.lock};
+	const absl::MutexLock guard {sink.lock};
 	if (imports_states) {
 		// The arena only holds this partition's states, release it once the partition is scanned
 		partition.allocator = ht->GetAggregateAllocator();
@@ -1692,7 +1714,7 @@ void RadixHTLocalSourceState::Finalize(RadixHTGlobalSinkState &sink, RadixHTGlob
 	}
 
 	// Update partition state
-	const annotated_lock_guard<annotated_mutex> partition_guard {partition.lock};
+	const absl::MutexLock partition_guard {partition.lock};
 	partition.state = AggregatePartitionState::READY_TO_SCAN;
 	partition.UnblockTasks();
 
@@ -1710,7 +1732,7 @@ void RadixHTLocalSourceState::Scan(RadixHTGlobalSinkState &sink, RadixHTGlobalSo
 	auto &data_collection = *partition.data;
 
 	if (scan_status == RadixHTScanStatus::INIT) {
-		data_collection.InitializeScan(scan_state, partition.combined_in_place ? vector<column_t>() : gstate.column_ids,
+		data_collection.InitializeScan(scan_state, partition.combined_in_place ? std::vector<column_t>() : gstate.column_ids,
 		                               sink.scan_pin_properties);
 		scan_status = RadixHTScanStatus::IN_PROGRESS;
 		scan_row_offset = 0;
@@ -1728,7 +1750,7 @@ void RadixHTLocalSourceState::Scan(RadixHTGlobalSinkState &sink, RadixHTGlobalSo
 				partition.import_allocator.reset();
 			}
 			scan_status = RadixHTScanStatus::DONE;
-			const annotated_lock_guard<annotated_mutex> guard {sink.lock};
+			const absl::MutexLock guard {sink.lock};
 			if (++gstate.task_done == sink.partitions.size()) {
 				gstate.finished = true;
 			}
@@ -1798,13 +1820,13 @@ void RadixHTLocalSourceState::Scan(RadixHTGlobalSinkState &sink, RadixHTGlobalSo
 		return;
 	}
 	if (!bound) {
-		bound = make_uniq<GroupBoundSourceState>(BufferAllocator::Get(gstate.context), radix_ht.group_types,
+		bound = std::make_unique<GroupBoundSourceState>(BufferAllocator::Get(gstate.context), radix_ht.group_types,
 		                                         *sink.group_bound);
 	}
 	idx_t kept;
 	if (sink.frozen.load(std::memory_order_acquire)) {
 		if (!bound->admitted) {
-			const annotated_lock_guard<annotated_mutex> guard {sink.admission_lock};
+			const absl::MutexLock guard {sink.admission_lock};
 			bound->admitted = sink.admitted.get();
 		}
 		bound->groups.ReferenceColumns(scan_chunk, bound->columns);
@@ -1864,7 +1886,7 @@ SourceResultType RadixPartitionedHashTable::GetData(ExecutionContext &context, D
 				auto &aggr = op.aggregates[i]->Cast<BoundAggregateExpression>();
 				AggregateStateInput state_input(aggr.Function(), aggr.BindInfo().get());
 				auto aggr_state =
-				    make_unsafe_uniq_array_uninitialized<data_t>(aggr.Function().GetStateSizeCallback()(state_input));
+				    std::make_unique_for_overwrite<data_t[]>(aggr.Function().GetStateSizeCallback()(state_input));
 				data_ptr_t state_ptr = aggr_state.get();
 				aggr.Function().GetStateInitCallback()(state_input, &state_ptr, 1);
 

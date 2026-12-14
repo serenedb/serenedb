@@ -67,7 +67,7 @@ ColumnTexts::ColumnTexts(duckdb::QueryResult& result, duckdb::idx_t column,
   auto& rows = result.Collection();
   _offsets.reserve(rows.Count() + 1);
   _nulls.reserve(rows.Count());
-  for (auto& chunk : rows.Chunks(duckdb::vector<duckdb::column_t>{column})) {
+  for (auto& chunk : rows.Chunks(std::vector<duckdb::column_t>{column})) {
     const auto count = chunk.size();
     if (count == 0) {
       continue;
@@ -209,7 +209,7 @@ std::vector<T> ColumnValues(duckdb::QueryResult& result, duckdb::idx_t column) {
   std::vector<T> values;
   values.reserve(rows.Count());
   const auto type = TypeOf<T>();
-  for (auto& chunk : rows.Chunks(duckdb::vector<duckdb::column_t>{column})) {
+  for (auto& chunk : rows.Chunks(std::vector<duckdb::column_t>{column})) {
     const auto count = chunk.size();
     if (count == 0) {
       continue;

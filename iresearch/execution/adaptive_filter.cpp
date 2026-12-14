@@ -3,11 +3,13 @@
 #include "iresearch/execution/adaptive_filter.hpp"
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/planner/table_filter.hpp"
-#include "iresearch/common/enum_util.hpp"
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_format.h>
+#include <absl/strings/str_join.h>
+#include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/common/unordered_map.hpp"
-#include "iresearch/common/vector.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
+#include <vector>
 #include "iresearch/planner/table_filter_set.hpp"
 #include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/planner/expression/expression_barrier.hpp"
@@ -32,7 +34,7 @@ AdaptiveFilter::AdaptiveFilter(const Expression &expr, FilterReorder reorder_p)
 	right_random_border = 100 * (conj_expr.GetChildren().size() - 1);
 }
 
-AdaptiveFilter::AdaptiveFilter(const TableFilterSet &table_filters, vector<idx_t> filter_global_pos_p)
+AdaptiveFilter::AdaptiveFilter(const TableFilterSet &table_filters, std::vector<idx_t> filter_global_pos_p)
     : observe_interval(10), execute_interval(20), warmup(true) {
 	permutation = ExpressionHeuristics::GetInitialOrder(table_filters);
 	for (auto &entry : table_filters) {
@@ -60,16 +62,16 @@ AdaptiveFilter::AdaptiveFilter(idx_t filter_count) : observe_interval(10), execu
 	right_random_border = 100 * (filter_count - 1);
 }
 
-bool AdaptiveFilter::Remap(const TableFilterSet &new_filters, vector<idx_t> new_ids) {
+bool AdaptiveFilter::Remap(const TableFilterSet &new_filters, std::vector<idx_t> new_ids) {
 	if (new_ids.size() != filter_global_pos.size() || new_ids.size() != new_filters.FilterCount()) {
 		// missing filter cant remap
 		return false;
 	}
-	unordered_map<idx_t, idx_t> new_position_by_identity;
+	irs::containers::NodeHashMap<idx_t, idx_t> new_position_by_identity;
 	for (idx_t i = 0; i < new_ids.size(); i++) {
 		new_position_by_identity.emplace(new_ids[i], i);
 	}
-	vector<idx_t> old_to_new(filter_global_pos.size());
+	std::vector<idx_t> old_to_new(filter_global_pos.size());
 	for (idx_t i = 0; i < filter_global_pos.size(); i++) {
 		auto it = new_position_by_identity.find(filter_global_pos[i]);
 		if (it == new_position_by_identity.end()) {
@@ -85,8 +87,8 @@ bool AdaptiveFilter::Remap(const TableFilterSet &new_filters, vector<idx_t> new_
 	return true;
 }
 
-void AdaptiveFilter::SetLogger(shared_ptr<Logger> logger_p, string file_path, AdaptiveFilterSource source,
-                               const vector<idx_t> &filter_identities) {
+void AdaptiveFilter::SetLogger(std::shared_ptr<Logger> logger_p, std::string file_path, AdaptiveFilterSource source,
+                               const std::vector<idx_t> &filter_identities) {
 	logger = std::move(logger_p);
 	log_file_path = std::move(file_path);
 	if (!logger) {
@@ -96,16 +98,17 @@ void AdaptiveFilter::SetLogger(shared_ptr<Logger> logger_p, string file_path, Ad
 	           BuildInitInfo(source, filter_identities));
 }
 
-vector<pair<string, string>> AdaptiveFilter::BuildInitInfo(AdaptiveFilterSource source,
-                                                           const vector<idx_t> &filter_identities) const {
-	vector<pair<string, string>> info;
-	info.emplace_back("source", EnumUtil::ToChars(source));
+std::vector<std::pair<std::string, std::string>> AdaptiveFilter::BuildInitInfo(AdaptiveFilterSource source,
+                                                           const std::vector<idx_t> &filter_identities) const {
+	std::vector<std::pair<std::string, std::string>> info;
+	info.emplace_back("source", magic_enum::enum_name(source));
 	if (!filter_identities.empty() && filter_identities.size() == permutation.size()) {
-		auto columns_str = "[" +
-		                   StringUtil::Join(permutation, permutation.size(), ", ",
-		                                    [&](idx_t p) { return to_string(filter_identities[p]); }) +
-		                   "]";
-		info.emplace_back("columns", std::move(columns_str));
+		info.emplace_back("columns", absl::StrCat("[",
+		                                          absl::StrJoin(permutation, ", ",
+		                                                        [&](std::string *out, idx_t p) {
+			                                                        absl::StrAppend(out, filter_identities[p]);
+		                                                        }),
+		                                          "]"));
 	}
 	return info;
 }
@@ -170,10 +173,10 @@ void AdaptiveFilter::AdaptRuntimeStatistics(double duration) {
 			if (logger) {
 				DUCKDB_LOG(
 				    logger, AdaptiveFilterLogType, "REORDER", log_file_path, permutation,
-				    (vector<pair<string, string>> {{"action", action},
-				                                   {"swap_idx", to_string(swap_idx)},
-				                                   {"prev_mean_us", StringUtil::Format("%.3f", prev_mean * 1e6)},
-				                                   {"trial_mean_us", StringUtil::Format("%.3f", trial_mean * 1e6)}}));
+				    (std::vector<std::pair<std::string, std::string>> {{"action", action},
+				                                   {"swap_idx", absl::StrCat(swap_idx)},
+				                                   {"prev_mean_us", absl::StrFormat("%.3f", prev_mean * 1e6)},
+				                                   {"trial_mean_us", absl::StrFormat("%.3f", trial_mean * 1e6)}}));
 			}
 			observe = false;
 

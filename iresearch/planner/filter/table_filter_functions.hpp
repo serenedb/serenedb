@@ -51,10 +51,10 @@ struct SelectivityOptionalFilterState final : public TableFilterState {
 		idx_t pause_multiplier;
 	};
 
-	unique_ptr<TableFilterState> child_state;
+	std::unique_ptr<TableFilterState> child_state;
 	SelectivityStats stats;
 
-	explicit SelectivityOptionalFilterState(unique_ptr<TableFilterState> child_state, const idx_t n_vectors_to_check,
+	explicit SelectivityOptionalFilterState(std::unique_ptr<TableFilterState> child_state, const idx_t n_vectors_to_check,
 	                                        const float selectivity_threshold)
 	    : child_state(std::move(child_state)), stats(n_vectors_to_check, selectivity_threshold) {
 	}
@@ -65,22 +65,22 @@ enum class SelectivityOptionalFilterType : uint8_t { MIN_MAX = 0, BF = 1, PRF = 
 void GetThresholdAndVectorsToCheck(SelectivityOptionalFilterType type, float &selectivity_threshold,
                                    idx_t &n_vectors_to_check);
 
-unique_ptr<Expression> CreateOptionalFilterExpression(unique_ptr<Expression> child_expr,
+std::unique_ptr<Expression> CreateOptionalFilterExpression(std::unique_ptr<Expression> child_expr,
                                                       const LogicalType &target_type);
-unique_ptr<Expression> CreateSelectivityOptionalFilterExpression(unique_ptr<Expression> child_expr,
+std::unique_ptr<Expression> CreateSelectivityOptionalFilterExpression(std::unique_ptr<Expression> child_expr,
                                                                  const LogicalType &target_type,
                                                                  float selectivity_threshold, idx_t n_vectors_to_check);
-unique_ptr<Expression> CreateDynamicFilterExpression(shared_ptr<DynamicFilterData> filter_data,
+std::unique_ptr<Expression> CreateDynamicFilterExpression(std::shared_ptr<DynamicFilterData> filter_data,
                                                      const LogicalType &target_type);
 //! Variant that evaluates the dynamic filter on top of a custom input expression (e.g. a cast chain over
 //! the raw scan column). The input must return `target_type`. When `input` is nullptr, a
 //! BoundReferenceExpression(0) placeholder in `target_type` is used instead.
-unique_ptr<Expression> CreateDynamicFilterExpression(shared_ptr<DynamicFilterData> filter_data,
-                                                     const LogicalType &target_type, unique_ptr<Expression> input);
+std::unique_ptr<Expression> CreateDynamicFilterExpression(std::shared_ptr<DynamicFilterData> filter_data,
+                                                     const LogicalType &target_type, std::unique_ptr<Expression> input);
 
 //! Bind function that prevents user access to internal tablefilter functions
 struct TableFilterFunctions {
-	static unique_ptr<FunctionData> Bind(BindScalarFunctionInput &input);
+	static std::unique_ptr<FunctionData> Bind(BindScalarFunctionInput &input);
 	static bool IsTableFilterFunction(const Identifier &name);
 	static bool IsTableFilterFunction(const BoundScalarFunction &function) {
 		return IsTableFilterFunction(function.GetName());
@@ -122,17 +122,17 @@ private:
 //! FunctionData for bloom filter internal function
 struct BloomFilterFunctionData : public FunctionData {
 	BloomFilterFunctionData(optional_ptr<BloomFilter> filter_p, bool filters_null_values_p,
-	                        const string &key_column_name_p, const LogicalType &key_type_p,
+	                        const std::string &key_column_name_p, const LogicalType &key_type_p,
 	                        float selectivity_threshold_p, idx_t n_vectors_to_check_p);
 
 	optional_ptr<BloomFilter> filter;
 	bool filters_null_values;
-	string key_column_name;
+	std::string key_column_name;
 	LogicalType key_type;
 	float selectivity_threshold;
 	idx_t n_vectors_to_check;
 
-	unique_ptr<FunctionData> Copy() const override;
+	std::unique_ptr<FunctionData> Copy() const override;
 	bool Equals(const FunctionData &other) const override;
 };
 
@@ -156,7 +156,7 @@ public:
 
 	virtual ~PrefixRangeFilter() = default;
 	virtual void Initialize(ClientContext &context, idx_t number_of_rows, Value min, Value max, idx_t max_bits) = 0;
-	virtual unique_ptr<BuildState> InitializeBuildState(ClientContext &context) const = 0;
+	virtual std::unique_ptr<BuildState> InitializeBuildState(ClientContext &context) const = 0;
 	virtual void InsertKeys(Vector &keys, BuildState &state) const = 0;
 	virtual void InsertKeysParallel(Vector &keys, BuildState &state) const = 0;
 	virtual void MergeBuildState(BuildState &state) = 0;
@@ -168,24 +168,24 @@ public:
 	virtual FilterPropagateResult LookupRange(const BaseStatistics &stats) const = 0;
 	virtual bool IsInitialized() const = 0;
 	static bool SupportedType(const LogicalType &type);
-	static unique_ptr<PrefixRangeFilter> CreatePrefixRangeFilter(const LogicalType &key_type);
+	static std::unique_ptr<PrefixRangeFilter> CreatePrefixRangeFilter(const LogicalType &key_type);
 	static bool TryComputeSpan(const Value &lower_bound, const Value &upper_bound, uhugeint_t &result);
 };
 
 //! FunctionData for prefix range internal function
 struct PrefixRangeFunctionData : public FunctionData {
 	PrefixRangeFunctionData(optional_ptr<PrefixRangeFilter> filter_p, bool filters_null_values_p,
-	                        const string &key_column_name_p, const LogicalType &key_type_p,
+	                        const std::string &key_column_name_p, const LogicalType &key_type_p,
 	                        float selectivity_threshold_p, idx_t n_vectors_to_check_p);
 
 	optional_ptr<PrefixRangeFilter> filter;
 	bool filters_null_values;
-	string key_column_name;
+	std::string key_column_name;
 	LogicalType key_type;
 	float selectivity_threshold;
 	idx_t n_vectors_to_check;
 
-	unique_ptr<FunctionData> Copy() const override;
+	std::unique_ptr<FunctionData> Copy() const override;
 	bool Equals(const FunctionData &other) const override;
 };
 
@@ -194,10 +194,10 @@ struct DynamicFilterData {
 public:
 	DynamicFilterData(ExpressionType comparison_type, Value constant);
 
-	mutex lock;
+	absl::Mutex lock;
 	ExpressionType comparison_type;
 	Value constant;
-	atomic<idx_t> version = {0};
+	std::atomic<idx_t> version = {0};
 
 	void SetValue(Value val);
 	void Reset();
@@ -205,36 +205,36 @@ public:
 
 //! FunctionData for dynamic filter internal function
 struct DynamicFilterFunctionData : public FunctionData {
-	explicit DynamicFilterFunctionData(shared_ptr<DynamicFilterData> filter_data_p);
+	explicit DynamicFilterFunctionData(std::shared_ptr<DynamicFilterData> filter_data_p);
 
-	shared_ptr<DynamicFilterData> filter_data;
+	std::shared_ptr<DynamicFilterData> filter_data;
 
-	unique_ptr<FunctionData> Copy() const override;
+	std::unique_ptr<FunctionData> Copy() const override;
 	bool Equals(const FunctionData &other) const override;
 };
 
 //! FunctionData for optional filter internal function (always returns TRUE, used for statistics only)
 struct OptionalFilterFunctionData : public FunctionData {
 	//! The child filter expression, used for CheckStatistics via FilterPruneCallback
-	unique_ptr<Expression> child_filter_expr;
+	std::unique_ptr<Expression> child_filter_expr;
 
-	explicit OptionalFilterFunctionData(unique_ptr<Expression> child_filter_expr_p);
+	explicit OptionalFilterFunctionData(std::unique_ptr<Expression> child_filter_expr_p);
 
-	unique_ptr<FunctionData> Copy() const override;
+	std::unique_ptr<FunctionData> Copy() const override;
 	bool Equals(const FunctionData &other) const override;
 };
 
 //! FunctionData for selectivity-optional filter internal function
 struct SelectivityOptionalFilterFunctionData : public FunctionData {
 	//! The child filter expression, executed only while it remains selective enough
-	unique_ptr<Expression> child_filter_expr;
+	std::unique_ptr<Expression> child_filter_expr;
 	float selectivity_threshold;
 	idx_t n_vectors_to_check;
 
-	SelectivityOptionalFilterFunctionData(unique_ptr<Expression> child_filter_expr_p, float selectivity_threshold_p,
+	SelectivityOptionalFilterFunctionData(std::unique_ptr<Expression> child_filter_expr_p, float selectivity_threshold_p,
 	                                      idx_t n_vectors_to_check_p);
 
-	unique_ptr<FunctionData> Copy() const override;
+	std::unique_ptr<FunctionData> Copy() const override;
 	bool Equals(const FunctionData &other) const override;
 };
 
@@ -244,7 +244,7 @@ struct BloomFilterScalarFun : public TableFilterBloomFilterFun {
 	static constexpr const char *NAME = TableFilterBloomFilterFun::Name;
 	static ScalarFunction GetFunction(const LogicalType &input_type);
 	static FilterPropagateResult FilterPrune(const FunctionStatisticsPruneInput &input);
-	static string ToString(const string &column_name, const string &key_column_name);
+	static std::string ToString(std::string_view column_name, std::string_view key_column_name);
 };
 
 //! Factory for prefix range internal function
@@ -253,7 +253,7 @@ struct PrefixRangeScalarFun : public TableFilterPrefixRangeFun {
 	static constexpr const char *NAME = TableFilterPrefixRangeFun::Name;
 	static ScalarFunction GetFunction(const LogicalType &input_type);
 	static FilterPropagateResult FilterPrune(const FunctionStatisticsPruneInput &input);
-	static string ToString(const string &column_name, const string &key_column_name);
+	static std::string ToString(std::string_view column_name, std::string_view key_column_name);
 };
 
 //! Factory for dynamic filter internal function
@@ -262,7 +262,7 @@ struct DynamicFilterScalarFun : public TableFilterDynamicFun {
 	static constexpr const char *NAME = TableFilterDynamicFun::Name;
 	static ScalarFunction GetFunction(const LogicalType &input_type);
 	static FilterPropagateResult FilterPrune(const FunctionStatisticsPruneInput &input);
-	static string ToString(const string &column_name, optional_ptr<const DynamicFilterData> filter_data);
+	static std::string ToString(const std::string &column_name, optional_ptr<const DynamicFilterData> filter_data);
 };
 
 //! Factory for optional filter internal function (always returns TRUE)
@@ -271,7 +271,7 @@ struct OptionalFilterScalarFun : public TableFilterOptionalFun {
 	static constexpr const char *NAME = TableFilterOptionalFun::Name;
 	static ScalarFunction GetFunction(const LogicalType &input_type);
 	static FilterPropagateResult FilterPrune(const FunctionStatisticsPruneInput &input);
-	static string ToString(const string &child_filter_string);
+	static std::string ToString(const std::string &child_filter_string);
 };
 
 //! Factory for selectivity-optional filter internal function
@@ -280,7 +280,7 @@ struct SelectivityOptionalFilterScalarFun : public TableFilterSelectivityOptiona
 	static constexpr const char *NAME = TableFilterSelectivityOptionalFun::Name;
 	static ScalarFunction GetFunction(const LogicalType &input_type);
 	static FilterPropagateResult FilterPrune(const FunctionStatisticsPruneInput &input);
-	static string ToString(const string &child_filter_string);
+	static std::string ToString(const std::string &child_filter_string);
 };
 
 } // namespace duckdb

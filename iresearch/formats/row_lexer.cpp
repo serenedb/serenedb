@@ -5,10 +5,13 @@
 #include "iresearch/formats/csv_simd.hpp"
 #include "iresearch/formats/row_run.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
 #include <atomic>
 #include <bit>
 #include <cstring>
+#include <span>
 
 namespace duckdb {
 
@@ -259,8 +262,8 @@ void RowFields::Reserve(idx_t more) {
 		return;
 	}
 	const idx_t grown = MaxValue(needed, capacity * 2);
-	auto new_rows = make_unsafe_uniq_array_uninitialized<uint32_t>(grown);
-	auto new_ends = make_unsafe_uniq_array_uninitialized<uint32_t>(grown);
+	auto new_rows = std::make_unique_for_overwrite<uint32_t[]>(grown);
+	auto new_ends = std::make_unique_for_overwrite<uint32_t[]>(grown);
 	if (row_count) {
 		memcpy(new_rows.get(), rows, row_count * sizeof(uint32_t));
 	}
@@ -350,9 +353,10 @@ void RowFields::Rebase(uint32_t delta) {
 
 const RowAnomaly *RowFields::Anomaly(idx_t row) const {
 	const idx_t target = row + base;
-	auto entry = std::lower_bound(anomalies.begin() + NumericCast<int64_t>(anomaly_head), anomalies.end(), target,
-	                              [](const RowAnomaly &anomaly, idx_t value) { return anomaly.row < value; });
-	return entry != anomalies.end() && entry->row == target ? &*entry : nullptr;
+	const auto pending = std::span {anomalies}.subspan(anomaly_head);
+	const auto entry = absl::c_lower_bound(pending, target,
+	                                       [](const RowAnomaly &anomaly, idx_t value) { return anomaly.row < value; });
+	return entry != pending.end() && entry->row == target ? &*entry : nullptr;
 }
 
 RowLexer::RowLexer(const RowDialect &dialect_p, idx_t columns_p, idx_t max_line_size_p, bool error_mode,
@@ -1725,7 +1729,7 @@ idx_t RowLexer::CountLines(const char *data, idx_t base, idx_t begin, idx_t end)
 	return counter.lines;
 }
 
-void RowLexer::ShapeRow(RowCursor &cursor, idx_t end, uint8_t flags, vector<RowCount> &rows) const {
+void RowLexer::ShapeRow(RowCursor &cursor, idx_t end, uint8_t flags, std::vector<RowCount> &rows) const {
 	const idx_t stop = end == DConstants::INVALID_INDEX ? end : end + 1;
 	rows.push_back({cursor.delimiters + 1, cursor.empty_lines, cursor.line_start, stop, flags});
 	cursor.delimiters = 0;
@@ -1837,7 +1841,7 @@ void RowLexer::CountRows(RowCursor &cursor, const char *data, idx_t base, idx_t 
 	}
 }
 
-void RowLexer::FinishCount(RowCursor &cursor, vector<RowCount> &rows) const {
+void RowLexer::FinishCount(RowCursor &cursor, std::vector<RowCount> &rows) const {
 	auto &c = cursor;
 	if (c.invalid) {
 		return;

@@ -3,7 +3,6 @@
 #include "iresearch/catalog/catalog.hpp"
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/type_catalog_entry.hpp"
-#include "iresearch/common/enum_util.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/client_config.hpp"
@@ -12,7 +11,7 @@
 namespace duckdb {
 
 struct VariableData {
-	string name;
+	std::string name;
 	Value value;
 };
 
@@ -20,12 +19,12 @@ struct DuckDBVariablesData : public GlobalTableFunctionState {
 	DuckDBVariablesData() : offset(0) {
 	}
 
-	vector<VariableData> variables;
+	std::vector<VariableData> variables;
 	idx_t offset;
 };
 
-static unique_ptr<FunctionData> DuckDBVariablesBind(ClientContext &context, TableFunctionBindInput &input,
-                                                    vector<LogicalType> &return_types, vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> DuckDBVariablesBind(ClientContext &context, TableFunctionBindInput &input,
+                                                    std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	names.emplace_back("name");
 	return_types.emplace_back(LogicalType::VARCHAR);
 
@@ -38,8 +37,8 @@ static unique_ptr<FunctionData> DuckDBVariablesBind(ClientContext &context, Tabl
 	return nullptr;
 }
 
-unique_ptr<GlobalTableFunctionState> DuckDBVariablesInit(ClientContext &context, TableFunctionInitInput &input) {
-	auto result = make_uniq<DuckDBVariablesData>();
+std::unique_ptr<GlobalTableFunctionState> DuckDBVariablesInit(ClientContext &context, TableFunctionInitInput &input) {
+	auto result = std::make_unique<DuckDBVariablesData>();
 	auto &config = ClientConfig::GetConfig(context);
 
 	for (auto &entry : config.user_variables) {

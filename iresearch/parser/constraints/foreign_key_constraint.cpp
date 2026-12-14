@@ -1,5 +1,8 @@
 #include "iresearch/parser/constraints/foreign_key_constraint.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 #include "iresearch/common/limits.hpp"
 #include "iresearch/parser/keyword_helper.hpp"
 
@@ -8,49 +11,28 @@ namespace duckdb {
 ForeignKeyConstraint::ForeignKeyConstraint() : Constraint(ConstraintType::FOREIGN_KEY) {
 }
 
-ForeignKeyConstraint::ForeignKeyConstraint(vector<Identifier> pk_columns, vector<Identifier> fk_columns,
+ForeignKeyConstraint::ForeignKeyConstraint(std::vector<Identifier> pk_columns, std::vector<Identifier> fk_columns,
                                            ForeignKeyInfo info)
     : Constraint(ConstraintType::FOREIGN_KEY), pk_columns(std::move(pk_columns)), fk_columns(std::move(fk_columns)),
       info(std::move(info)) {
 }
 
-string ForeignKeyConstraint::ToString() const {
+std::string ForeignKeyConstraint::ToString() const {
 	if (info.type == ForeignKeyType::FK_TYPE_FOREIGN_KEY_TABLE ||
 	    info.type == ForeignKeyType::FK_TYPE_SELF_REFERENCE_TABLE) {
-		string base = "FOREIGN KEY (";
-
-		for (idx_t i = 0; i < fk_columns.size(); i++) {
-			if (i > 0) {
-				base += ", ";
-			}
-			base += SQLIdentifier(fk_columns[i]);
-		}
-		base += ") REFERENCES ";
-		if (!info.schema.empty() && info.schema != DEFAULT_SCHEMA) {
-			base += SQLIdentifier(info.schema);
-			base += ".";
-		}
-		base += SQLIdentifier(info.table);
-		if (!pk_columns.empty()) {
-			base += "(";
-
-			for (idx_t i = 0; i < pk_columns.size(); i++) {
-				if (i > 0) {
-					base += ", ";
-				}
-				base += SQLIdentifier(pk_columns[i]);
-			}
-			base += ")";
-		}
-
-		return base;
+		const bool has_schema = !info.schema.empty() && info.schema != DEFAULT_SCHEMA;
+		const bool has_pk = !pk_columns.empty();
+		return absl::StrCat("FOREIGN KEY (", absl::StrJoin(fk_columns, ", ", SQLIdentifierFormatter()),
+		                    ") REFERENCES ", has_schema ? SQLIdentifier::ToString(info.schema) : "",
+		                    has_schema ? "." : "", SQLIdentifier::ToString(info.table), has_pk ? "(" : "",
+		                    absl::StrJoin(pk_columns, ", ", SQLIdentifierFormatter()), has_pk ? ")" : "");
 	}
 
-	return "";
+	return {};
 }
 
-unique_ptr<Constraint> ForeignKeyConstraint::Copy() const {
-	return make_uniq<ForeignKeyConstraint>(*this);
+std::unique_ptr<Constraint> ForeignKeyConstraint::Copy() const {
+	return std::make_unique<ForeignKeyConstraint>(*this);
 }
 
 bool ForeignKeyConstraint::Equals(const Constraint &other) const {

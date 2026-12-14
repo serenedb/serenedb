@@ -29,11 +29,11 @@
 
 namespace sdb::catalog {
 
-duckdb::unique_ptr<duckdb::SecretStorage> CreateSecretStorage(
+std::unique_ptr<duckdb::SecretStorage> CreateSecretStorage(
   duckdb::DatabaseInstance& db, const std::string& name, bool persistent);
 
-duckdb::unique_ptr<duckdb::CatalogEntry> MakeSecretEntry(
-  ClusterCatalog& cluster, duckdb::unique_ptr<const duckdb::BaseSecret> secret,
+std::unique_ptr<duckdb::CatalogEntry> MakeSecretEntry(
+  ClusterCatalog& cluster, std::unique_ptr<const duckdb::BaseSecret> secret,
   std::string_view storage, bool persistent);
 
 }  // namespace sdb::catalog

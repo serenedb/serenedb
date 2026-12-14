@@ -9,10 +9,10 @@
 #pragma once
 
 #include "iresearch/common/explain_value.hpp"
-#include "iresearch/common/unique_ptr.hpp"
-#include "iresearch/common/string.hpp"
+#include <memory>
+#include <string>
 #include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 #include "iresearch/common/insertion_order_preserving_map.hpp"
 
 namespace duckdb {
@@ -39,7 +39,7 @@ public:
 		idx_t x;
 		idx_t y;
 	};
-	RenderTreeNode(const string &name, InsertionOrderPreservingMap<ExplainValue> extra_text)
+	RenderTreeNode(const std::string &name, InsertionOrderPreservingMap<ExplainValue> extra_text)
 	    : name(name), extra_text(std::move(extra_text)) {
 	}
 
@@ -50,27 +50,27 @@ public:
 	static bool HidesEstimate(const InsertionOrderPreservingMap<ExplainValue> &extra_text);
 
 public:
-	string name;
+	std::string name;
 	InsertionOrderPreservingMap<ExplainValue> extra_text;
-	vector<Coordinate> child_positions;
+	std::vector<Coordinate> child_positions;
 };
 
 struct RenderTree {
 	RenderTree(idx_t width, idx_t height);
 
-	unique_array<unique_ptr<RenderTreeNode>> nodes;
+	std::unique_ptr<std::unique_ptr<RenderTreeNode>[]> nodes;
 	idx_t width;
 	idx_t height;
 
 public:
-	static unique_ptr<RenderTree> CreateRenderTree(const LogicalOperator &op);
-	static unique_ptr<RenderTree> CreateRenderTree(const PhysicalOperator &op);
-	static unique_ptr<RenderTree> CreateRenderTree(const ProfilingNode &op);
-	static unique_ptr<RenderTree> CreateRenderTree(const Pipeline &op);
+	static std::unique_ptr<RenderTree> CreateRenderTree(const LogicalOperator &op);
+	static std::unique_ptr<RenderTree> CreateRenderTree(const PhysicalOperator &op);
+	static std::unique_ptr<RenderTree> CreateRenderTree(const ProfilingNode &op);
+	static std::unique_ptr<RenderTree> CreateRenderTree(const Pipeline &op);
 
 public:
 	optional_ptr<RenderTreeNode> GetNode(idx_t x, idx_t y);
-	void SetNode(idx_t x, idx_t y, unique_ptr<RenderTreeNode> node);
+	void SetNode(idx_t x, idx_t y, std::unique_ptr<RenderTreeNode> node);
 	void SanitizeKeyNames();
 
 private:

@@ -11,7 +11,7 @@ SelectBinder::SelectBinder(Binder &binder, ClientContext &context, BoundSelectNo
 }
 
 bool SelectBinder::TryResolveAliasReference(ColumnRefExpression &colref, idx_t depth, bool root_expression,
-                                            BindResult &result, unique_ptr<ParsedExpression> &expr_ptr) {
+                                            BindResult &result, std::unique_ptr<ParsedExpression> &expr_ptr) {
 	// must be a qualified alias.<name>
 	if (!ExpressionBinder::IsPotentialAlias(colref)) {
 		return false;
@@ -37,7 +37,7 @@ bool SelectBinder::TryResolveAliasReference(ColumnRefExpression &colref, idx_t d
 			node.lateral_index = binder.GenerateTableIndex();
 		}
 		auto column = node.bind_state.GetFinalIndex(alias_index);
-		result = BindResult(make_uniq<BoundColumnRefExpression>(colref.GetColumnName(),
+		result = BindResult(std::make_unique<BoundColumnRefExpression>(colref.GetColumnName(),
 		                                                        node.select_list[column]->GetReturnType(),
 		                                                        ColumnBinding(node.lateral_index, column)));
 		return true;

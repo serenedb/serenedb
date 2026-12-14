@@ -136,7 +136,7 @@ JobDefinition DefinitionOf(catalog::JobCatalogEntry& job) {
           .oid = job.oid,
           .owner = job.permissions.owner,
           .body = std::make_shared<
-            const duckdb::vector<duckdb::unique_ptr<duckdb::SQLStatement>>>(
+            const std::vector<std::unique_ptr<duckdb::SQLStatement>>>(
             duckdb::CreateJobInfo::CopyBody(job.Body()))};
 }
 
@@ -162,7 +162,7 @@ bool Dropped(JobState& state) {
   return state.dropped;
 }
 
-duckdb::shared_ptr<duckdb::AttachedDatabase> DatabaseOf(duckdb::idx_t oid) {
+std::shared_ptr<duckdb::AttachedDatabase> DatabaseOf(duckdb::idx_t oid) {
   auto& db = irs::DuckDBEngine::Instance().instance();
   for (auto& database :
        catalog::SereneDBDatabases(duckdb::DatabaseManager::Get(db))) {
@@ -175,7 +175,7 @@ duckdb::shared_ptr<duckdb::AttachedDatabase> DatabaseOf(duckdb::idx_t oid) {
 
 duckdb::ErrorData RunQuery(JobState& state, const JobDefinition& job,
                            duckdb::optional_ptr<duckdb::ClientContext> caller,
-                           duckdb::shared_ptr<duckdb::ClientContext>& context) {
+                           std::shared_ptr<duckdb::ClientContext>& context) {
   const uint32_t depth =
     (caller ? ConnectionContext::Get(*caller).job_depth : 0) + 1;
   const uint32_t max_depth =
@@ -194,7 +194,7 @@ duckdb::ErrorData RunQuery(JobState& state, const JobDefinition& job,
       duckdb::ExceptionType::CATALOG,
       absl::StrCat("role with OID ", job.owner, " does not exist")};
   }
-  duckdb::shared_ptr<duckdb::AttachedDatabase> temporary;
+  std::shared_ptr<duckdb::AttachedDatabase> temporary;
   {
     absl::MutexLock lock{&state.mutex};
     if (state.dropped) {
@@ -269,7 +269,7 @@ duckdb::ErrorData RunQuery(JobState& state, const JobDefinition& job,
     body = std::move(parser.statements);
   }
   for (auto& peel : body) {
-    duckdb::vector<duckdb::unique_ptr<duckdb::SQLStatement>> statements;
+    std::vector<std::unique_ptr<duckdb::SQLStatement>> statements;
     statements.push_back(std::move(peel));
     try {
       context->PreprocessStatements(statements);
@@ -457,7 +457,7 @@ duckdb::ErrorData JobScheduler::RunBody(
     .success = false,
     .error = {},
   };
-  duckdb::shared_ptr<duckdb::ClientContext> context;
+  std::shared_ptr<duckdb::ClientContext> context;
   absl::Cleanup finish = [&] {
     absl::MutexLock lock{&state->mutex};
     std::erase(state->contexts, context);

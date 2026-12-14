@@ -8,8 +8,8 @@ BoundOperatorExpression::BoundOperatorExpression(ExpressionType type, LogicalTyp
     : Expression(type, ExpressionClass::BOUND_OPERATOR, std::move(return_type)) {
 }
 
-string BoundOperatorExpression::ToString() const {
-	return OperatorExpression::ToString<BoundOperatorExpression, Expression>(*this);
+std::string BoundOperatorExpression::ToString() const {
+	return OperatorExpression::ToString<BoundOperatorExpression>(*this);
 }
 
 bool BoundOperatorExpression::Equals(const BaseExpression &other_p) const {
@@ -23,8 +23,8 @@ bool BoundOperatorExpression::Equals(const BaseExpression &other_p) const {
 	return true;
 }
 
-unique_ptr<Expression> BoundOperatorExpression::Copy() const {
-	auto copy = make_uniq<BoundOperatorExpression>(type, return_type);
+std::unique_ptr<Expression> BoundOperatorExpression::Copy() const {
+	auto copy = std::make_unique<BoundOperatorExpression>(type, return_type);
 	copy->CopyProperties(*this);
 	for (auto &child : children) {
 		copy->children.push_back(child->Copy());

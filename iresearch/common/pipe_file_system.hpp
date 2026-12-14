@@ -14,7 +14,7 @@ namespace duckdb {
 
 class PipeFileSystem : public FileSystem {
 public:
-	static unique_ptr<FileHandle> OpenPipe(QueryContext context, unique_ptr<FileHandle> handle);
+	static std::unique_ptr<FileHandle> OpenPipe(QueryContext context, std::unique_ptr<FileHandle> handle);
 
 	int64_t Read(FileHandle &handle, void *buffer, int64_t nr_bytes) override;
 	int64_t Write(FileHandle &handle, void *buffer, int64_t nr_bytes) override;
@@ -30,7 +30,7 @@ public:
 		return false;
 	}
 	bool WritesMayBlock(FileHandle &handle) override;
-	bool IsPipe(const string &filename, optional_ptr<FileOpener> opener) override {
+	bool IsPipe(const std::string &filename, optional_ptr<FileOpener> opener) override {
 		return true;
 	}
 	void FileSync(FileHandle &handle) override;

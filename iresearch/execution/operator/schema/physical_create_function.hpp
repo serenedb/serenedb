@@ -19,14 +19,14 @@ public:
 	static constexpr const PhysicalOperatorType TYPE = PhysicalOperatorType::CREATE_MACRO;
 
 public:
-	explicit PhysicalCreateFunction(PhysicalPlan &physical_plan, unique_ptr<CreateMacroInfo> info,
+	explicit PhysicalCreateFunction(PhysicalPlan &physical_plan, std::unique_ptr<CreateMacroInfo> info,
 	                                idx_t estimated_cardinality)
 	    : PhysicalOperator(physical_plan, PhysicalOperatorType::CREATE_MACRO, {LogicalType::BIGINT},
 	                       estimated_cardinality),
 	      info(std::move(info)) {
 	}
 
-	unique_ptr<CreateMacroInfo> info;
+	std::unique_ptr<CreateMacroInfo> info;
 
 public:
 	// Source interface

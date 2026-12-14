@@ -26,14 +26,14 @@ public:
 
 	SchemaCatalogEntry &schema;
 
-	DUCKDB_API static unique_ptr<CreateMacroInfo> CreateInternalMacroInfo(const DefaultMacro &default_macro);
+	DUCKDB_API static std::unique_ptr<CreateMacroInfo> CreateInternalMacroInfo(const DefaultMacro &default_macro);
 
 public:
-	unique_ptr<CatalogEntry> CreateDefaultEntry(ClientContext &context, const Identifier &entry_name) override;
-	vector<Identifier> GetDefaultEntries() override;
+	std::unique_ptr<CatalogEntry> CreateDefaultEntry(ClientContext &context, const Identifier &entry_name) override;
+	std::vector<Identifier> GetDefaultEntries() override;
 
 private:
-	unique_ptr<CreateFunctionInfo> GetDefaultFunction(const Identifier &input_schema,
+	std::unique_ptr<CreateFunctionInfo> GetDefaultFunction(const Identifier &input_schema,
 	                                                  const Identifier &input_name) const;
 };
 

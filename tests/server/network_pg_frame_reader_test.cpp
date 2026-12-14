@@ -122,6 +122,27 @@ TEST(NetworkPgFrameReader, SpanningLinearized) {
   EXPECT_FALSE(buf.Readable());
 }
 
+TEST(NetworkPgFrameReader, SpanningAfterBorrowedThatArrivedInParts) {
+  sdb::message::Buffer buf{16, 16};
+  FrameReader reader{buf};
+  const std::string first = TypedFrame(PQ_MSG_QUERY, "abcdef");
+  Feed(buf, std::string_view{first}.substr(0, 7));
+  EXPECT_EQ(reader.TryAssemble(FrameKind::Typed, kMax).status,
+            FrameStatus::NeedMore);
+  Feed(buf, std::string_view{first}.substr(7));
+  const auto borrowed = reader.TryAssemble(FrameKind::Typed, kMax);
+  ASSERT_EQ(borrowed.status, FrameStatus::Ok);
+  EXPECT_EQ(borrowed.payload, "abcdef");
+  reader.Consume(borrowed);
+
+  const std::string payload(40, 'y');
+  Feed(buf, TypedFrame(PQ_MSG_QUERY, payload));
+  const auto spanning = reader.TryAssemble(FrameKind::Typed, kMax);
+  ASSERT_EQ(spanning.status, FrameStatus::Ok);
+  EXPECT_EQ(spanning.payload, payload);
+  EXPECT_FALSE(buf.Readable());
+}
+
 // Two pipelined frames in one buffer: assemble + Consume the first, then the
 // second resumes from where the first left off.
 TEST(NetworkPgFrameReader, Pipelined) {

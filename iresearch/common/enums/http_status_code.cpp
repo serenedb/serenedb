@@ -9,7 +9,7 @@ HTTPStatusCode HTTPUtil::ToStatusCode(int32_t status_code) {
 	return static_cast<HTTPStatusCode>(status_code);
 }
 
-string HTTPUtil::GetStatusMessage(HTTPStatusCode status) {
+std::string HTTPUtil::GetStatusMessage(HTTPStatusCode status) {
 	switch (status) {
 	case HTTPStatusCode::Continue_100:
 		return "Continue";

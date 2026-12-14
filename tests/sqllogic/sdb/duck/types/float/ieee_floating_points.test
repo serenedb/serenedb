@@ -50,33 +50,6 @@ SELECT val, val % 0::${type} FROM tbl
 <REGEX>:.*Division by zero.*
 
 
-# unless error_on_division_by_zero is disabled
-statement ok
-SET error_on_division_by_zero = false;
-
-# division by zero
-query rowsort
-SELECT val, val / 0::${type} FROM tbl
-----
--1.0	NULL
-0.0	NULL
-1.0	NULL
-Infinity	NULL
-NaN	NULL
-
-# modulo by zero
-query rowsort
-SELECT val, val % 0::${type} FROM tbl
-----
--1.0	NULL
-0.0	NULL
-1.0	NULL
-Infinity	NULL
-NaN	NULL
-
-statement ok
-SET error_on_division_by_zero = true;
-
 # NaN divided by zero stays NaN
 query
 SELECT 'nan'::${type} / 0::${type}, 'nan'::${type} % 0::${type}

@@ -13,7 +13,7 @@
 #include "iresearch/common/arrow/arrow.hpp"
 #include "iresearch/common/arrow/arrow_buffer.hpp"
 #include "iresearch/main/client_properties.hpp"
-#include "iresearch/common/array.hpp"
+#include <array>
 #include "iresearch/function/table/arrow/arrow_duck_schema.hpp"
 
 namespace duckdb {
@@ -121,18 +121,18 @@ public:
 	initialize_t initialize = nullptr;
 	append_vector_t append_vector = nullptr;
 	//! Arrow Extension Type information
-	shared_ptr<ArrowTypeExtensionData> extension_data = nullptr;
+	std::shared_ptr<ArrowTypeExtensionData> extension_data = nullptr;
 	finalize_t finalize = nullptr;
 
 	//! child data (if any)
-	vector<unique_ptr<ArrowAppendData>> child_data;
+	std::vector<std::unique_ptr<ArrowAppendData>> child_data;
 
 	//! the arrow array C API data, only set after Finalize
-	unique_ptr<ArrowArray> array;
-	duckdb::array<const void *, 4> buffers = {{nullptr, nullptr, nullptr, nullptr}};
-	vector<ArrowArray *> child_pointers;
+	std::unique_ptr<ArrowArray> array;
+	std::array<const void *, 4> buffers = {{nullptr, nullptr, nullptr, nullptr}};
+	std::vector<ArrowArray *> child_pointers;
 	//! Arrays so the children can be moved
-	vector<ArrowArray> child_arrays;
+	std::vector<ArrowArray> child_arrays;
 	ArrowArray dictionary;
 
 	ClientProperties options;
@@ -141,7 +141,7 @@ public:
 
 private:
 	//! The buffers of the arrow vector
-	vector<ArrowBuffer> arrow_buffers;
+	std::vector<ArrowBuffer> arrow_buffers;
 };
 
 } // namespace duckdb

@@ -25,50 +25,50 @@ public:
 	static constexpr const ExpressionClass TYPE = ExpressionClass::BOUND_WINDOW;
 
 public:
-	BoundWindowExpression(LogicalType return_type, unique_ptr<BoundAggregateFunction> aggregate,
-	                      unique_ptr<BoundWindowFunction> window, unique_ptr<FunctionData> bind_info);
+	BoundWindowExpression(LogicalType return_type, std::unique_ptr<BoundAggregateFunction> aggregate,
+	                      std::unique_ptr<BoundWindowFunction> window, std::unique_ptr<FunctionData> bind_info);
 
 public:
-	const unique_ptr<BoundAggregateFunction> &AggregateFunction() const {
+	const std::unique_ptr<BoundAggregateFunction> &AggregateFunction() const {
 		return aggregate;
 	}
-	unique_ptr<BoundAggregateFunction> &AggregateFunctionMutable() {
+	std::unique_ptr<BoundAggregateFunction> &AggregateFunctionMutable() {
 		return aggregate;
 	}
-	const unique_ptr<BoundWindowFunction> &WindowFunction() const {
+	const std::unique_ptr<BoundWindowFunction> &WindowFunction() const {
 		return window;
 	}
-	unique_ptr<BoundWindowFunction> &WindowFunctionMutable() {
+	std::unique_ptr<BoundWindowFunction> &WindowFunctionMutable() {
 		return window;
 	}
-	const unique_ptr<FunctionData> &BindInfo() const {
+	const std::unique_ptr<FunctionData> &BindInfo() const {
 		return bind_info;
 	}
-	unique_ptr<FunctionData> &BindInfoMutable() {
+	std::unique_ptr<FunctionData> &BindInfoMutable() {
 		return bind_info;
 	}
-	const vector<unique_ptr<Expression>> &GetChildren() const {
+	const std::vector<std::unique_ptr<Expression>> &GetChildren() const {
 		return children;
 	}
-	vector<unique_ptr<Expression>> &GetChildrenMutable() {
+	std::vector<std::unique_ptr<Expression>> &GetChildrenMutable() {
 		return children;
 	}
-	const vector<unique_ptr<Expression>> &Partitions() const {
+	const std::vector<std::unique_ptr<Expression>> &Partitions() const {
 		return partitions;
 	}
-	vector<unique_ptr<Expression>> &PartitionsMutable() {
+	std::vector<std::unique_ptr<Expression>> &PartitionsMutable() {
 		return partitions;
 	}
-	const vector<BoundOrderByNode> &OrderBy() const {
+	const std::vector<BoundOrderByNode> &OrderBy() const {
 		return orders;
 	}
-	vector<BoundOrderByNode> &OrderByMutable() {
+	std::vector<BoundOrderByNode> &OrderByMutable() {
 		return orders;
 	}
-	const unique_ptr<Expression> &Filter() const {
+	const std::unique_ptr<Expression> &Filter() const {
 		return filter_expr;
 	}
-	unique_ptr<Expression> &FilterMutable() {
+	std::unique_ptr<Expression> &FilterMutable() {
 		return filter_expr;
 	}
 	bool IgnoreNulls() const {
@@ -101,63 +101,63 @@ public:
 	WindowExcludeMode &WindowExcludeMutable() {
 		return exclude_clause;
 	}
-	const unique_ptr<Expression> &StartExpr() const {
+	const std::unique_ptr<Expression> &StartExpr() const {
 		return start_expr;
 	}
-	unique_ptr<Expression> &StartExprMutable() {
+	std::unique_ptr<Expression> &StartExprMutable() {
 		return start_expr;
 	}
-	const unique_ptr<Expression> &EndExpr() const {
+	const std::unique_ptr<Expression> &EndExpr() const {
 		return end_expr;
 	}
-	unique_ptr<Expression> &EndExprMutable() {
+	std::unique_ptr<Expression> &EndExprMutable() {
 		return end_expr;
 	}
 	void RetainSQLRange(optional_ptr<const Expression> start, optional_ptr<const Expression> end,
 	                    const LogicalType &order_type);
-	const unique_ptr<ParsedExpression> &SQLRangeStart() const {
+	const std::unique_ptr<ParsedExpression> &SQLRangeStart() const {
 		return sql_range_start;
 	}
-	const unique_ptr<ParsedExpression> &SQLRangeEnd() const {
+	const std::unique_ptr<ParsedExpression> &SQLRangeEnd() const {
 		return sql_range_end;
 	}
 	const LogicalType &SQLRangeOrderType() const {
 		return sql_range_order_type;
 	}
-	const unique_ptr<WindowRangeBoundary> &SQLRangeStartBoundary() const {
+	const std::unique_ptr<WindowRangeBoundary> &SQLRangeStartBoundary() const {
 		return sql_range_start_boundary;
 	}
-	unique_ptr<WindowRangeBoundary> &SQLRangeStartBoundaryMutable() {
+	std::unique_ptr<WindowRangeBoundary> &SQLRangeStartBoundaryMutable() {
 		return sql_range_start_boundary;
 	}
-	const unique_ptr<WindowRangeBoundary> &SQLRangeEndBoundary() const {
+	const std::unique_ptr<WindowRangeBoundary> &SQLRangeEndBoundary() const {
 		return sql_range_end_boundary;
 	}
-	unique_ptr<WindowRangeBoundary> &SQLRangeEndBoundaryMutable() {
+	std::unique_ptr<WindowRangeBoundary> &SQLRangeEndBoundaryMutable() {
 		return sql_range_end_boundary;
 	}
-	const vector<WindowRangeCast> &SQLRangeOrderCasts() const {
+	const std::vector<WindowRangeCast> &SQLRangeOrderCasts() const {
 		return sql_range_order_casts;
 	}
-	vector<WindowRangeCast> &SQLRangeOrderCastsMutable() {
+	std::vector<WindowRangeCast> &SQLRangeOrderCastsMutable() {
 		return sql_range_order_casts;
 	}
-	const vector<BoundOrderByNode> &ArgOrders() const {
+	const std::vector<BoundOrderByNode> &ArgOrders() const {
 		return arg_orders;
 	}
-	vector<BoundOrderByNode> &ArgOrdersMutable() {
+	std::vector<BoundOrderByNode> &ArgOrdersMutable() {
 		return arg_orders;
 	}
-	const vector<unique_ptr<BaseStatistics>> &PartitionsStats() const {
+	const std::vector<std::unique_ptr<BaseStatistics>> &PartitionsStats() const {
 		return partitions_stats;
 	}
-	vector<unique_ptr<BaseStatistics>> &PartitionsStatsMutable() {
+	std::vector<std::unique_ptr<BaseStatistics>> &PartitionsStatsMutable() {
 		return partitions_stats;
 	}
-	const vector<unique_ptr<BaseStatistics>> &ExprStats() const {
+	const std::vector<std::unique_ptr<BaseStatistics>> &ExprStats() const {
 		return expr_stats;
 	}
-	vector<unique_ptr<BaseStatistics>> &ExprStatsMutable() {
+	std::vector<std::unique_ptr<BaseStatistics>> &ExprStatsMutable() {
 		return expr_stats;
 	}
 
@@ -168,41 +168,41 @@ public:
 		return false;
 	}
 	using Expression::IsVolatile;
-	string ToString() const override;
+	std::string ToString() const override;
 
 	//! The number of ordering clauses the functions share
-	static idx_t GetSharedOrders(const vector<BoundOrderByNode> &lhs, const vector<BoundOrderByNode> &rhs);
+	static idx_t GetSharedOrders(const std::vector<BoundOrderByNode> &lhs, const std::vector<BoundOrderByNode> &rhs);
 	idx_t GetSharedOrders(const BoundWindowExpression &other) const;
 
 	bool PartitionsAreEquivalent(const BoundWindowExpression &other) const;
 	bool KeysAreCompatible(const BoundWindowExpression &other) const;
 	bool Equals(const BaseExpression &other) const override;
 
-	unique_ptr<Expression> Copy() const override;
+	std::unique_ptr<Expression> Copy() const override;
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<Expression> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<Expression> Deserialize(Deserializer &deserializer);
 
 protected:
 	bool IsNodeVolatile() const override;
 
 private:
 	//! The bound aggregate function
-	unique_ptr<BoundAggregateFunction> aggregate;
+	std::unique_ptr<BoundAggregateFunction> aggregate;
 	//! The bound window function
-	unique_ptr<BoundWindowFunction> window;
+	std::unique_ptr<BoundWindowFunction> window;
 	//! The bound function info
-	unique_ptr<FunctionData> bind_info;
+	std::unique_ptr<FunctionData> bind_info;
 	//! The child expressions of the main window function
-	vector<unique_ptr<Expression>> children;
+	std::vector<std::unique_ptr<Expression>> children;
 	//! The set of expressions to partition by
-	vector<unique_ptr<Expression>> partitions;
+	std::vector<std::unique_ptr<Expression>> partitions;
 	//! Statistics belonging to the partitions expressions
-	vector<unique_ptr<BaseStatistics>> partitions_stats;
+	std::vector<std::unique_ptr<BaseStatistics>> partitions_stats;
 	//! The set of ordering clauses
-	vector<BoundOrderByNode> orders;
+	std::vector<BoundOrderByNode> orders;
 	//! Expression representing a filter, only used for aggregates
-	unique_ptr<Expression> filter_expr;
+	std::unique_ptr<Expression> filter_expr;
 	//! True to ignore NULL values
 	bool ignore_nulls;
 	//! Whether or not the aggregate function is distinct, only used for aggregates
@@ -213,25 +213,25 @@ private:
 	//! The EXCLUDE clause
 	WindowExcludeMode exclude_clause = WindowExcludeMode::NO_OTHER;
 
-	unique_ptr<Expression> start_expr;
-	unique_ptr<Expression> end_expr;
+	std::unique_ptr<Expression> start_expr;
+	std::unique_ptr<Expression> end_expr;
 
 	//! Literal SQL offsets before endpoint arithmetic; these are not execution children.
-	unique_ptr<ParsedExpression> sql_range_start;
-	unique_ptr<ParsedExpression> sql_range_end;
+	std::unique_ptr<ParsedExpression> sql_range_start;
+	std::unique_ptr<ParsedExpression> sql_range_end;
 	LogicalType sql_range_order_type = LogicalType::INVALID;
 
-	unique_ptr<WindowRangeBoundary> sql_range_start_boundary;
-	unique_ptr<WindowRangeBoundary> sql_range_end_boundary;
-	vector<WindowRangeCast> sql_range_order_casts;
+	std::unique_ptr<WindowRangeBoundary> sql_range_start_boundary;
+	std::unique_ptr<WindowRangeBoundary> sql_range_end_boundary;
+	std::vector<WindowRangeCast> sql_range_order_casts;
 
 	//! The set of argument ordering clauses
 	//! These are distinct from the frame ordering clauses e.g., the "x" in
 	//! FIRST_VALUE(a ORDER BY x) OVER (PARTITION BY p ORDER BY s)
-	vector<BoundOrderByNode> arg_orders;
+	std::vector<BoundOrderByNode> arg_orders;
 
 	//! Statistics belonging to the other expressions (start, end, offset, default)
-	vector<unique_ptr<BaseStatistics>> expr_stats;
+	std::vector<std::unique_ptr<BaseStatistics>> expr_stats;
 };
 
 } // namespace duckdb

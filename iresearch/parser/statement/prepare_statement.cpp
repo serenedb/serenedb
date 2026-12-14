@@ -1,7 +1,10 @@
 #include "iresearch/parser/statement/prepare_statement.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 #include "iresearch/common/sql_identifier.hpp"
-#include "iresearch/common/to_string.hpp"
+#include "iresearch/common/string_util.hpp"
 
 namespace duckdb {
 
@@ -13,30 +16,23 @@ PrepareStatement::PrepareStatement(const PrepareStatement &other)
       parameter_type_hints(other.parameter_type_hints) {
 }
 
-unique_ptr<SQLStatement> PrepareStatement::Copy() const {
-	return unique_ptr<PrepareStatement>(new PrepareStatement(*this));
+std::unique_ptr<SQLStatement> PrepareStatement::Copy() const {
+	return std::unique_ptr<PrepareStatement>(new PrepareStatement(*this));
 }
 
-string PrepareStatement::ToString() const {
-	string result = "";
-	result += "PREPARE";
-	result += " ";
-	result += SQLIdentifier(name);
+std::string PrepareStatement::ToString() const {
+	std::vector<const LogicalType *> hints;
 	for (idx_t i = 1;; i++) {
-		auto hint = parameter_type_hints.find(to_string(i));
+		auto hint = parameter_type_hints.find(absl::StrCat(i));
 		if (hint == parameter_type_hints.end()) {
-			result += i == 1 ? "" : ")";
 			break;
 		}
-		result += i == 1 ? "(" : ", ";
-		result += hint->second.ToString();
+		hints.push_back(&hint->second);
 	}
-	result += " ";
-	result += "AS";
-	result += " ";
-	result += statement->ToString();
 	// NOTE: We expect SQLStatement->ToString() to always end in a ';' ^
-	return result;
+	return absl::StrCat("PREPARE ", SQLIdentifier::ToString(name), hints.empty() ? "" : "(",
+	                    absl::StrJoin(hints, ", ", ToStringFormatter()), hints.empty() ? "" : ")", " AS ",
+	                    statement->ToString());
 }
 
 } // namespace duckdb

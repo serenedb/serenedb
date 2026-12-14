@@ -17,13 +17,13 @@ namespace duckdb {
 class ClickHouseDelete : public PhysicalOperator {
 public:
 	ClickHouseDelete(PhysicalPlan &physical_plan, LogicalOperator &op, TableCatalogEntry &table, idx_t row_id_index,
-	                 string pk_column);
+	                 std::string pk_column);
 
 	//! The table to delete from
 	TableCatalogEntry &table;
 	idx_t row_id_index;
 	//! Primary-key column used as the row identifier in the remote DELETE
-	string pk_column;
+	std::string pk_column;
 
 public:
 	// Source interface
@@ -36,7 +36,7 @@ public:
 
 public:
 	// Sink interface
-	unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &context) const override;
+	std::unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &context) const override;
 	SinkResultType Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input) const override;
 	SinkFinalizeType Finalize(Pipeline &pipeline, Event &event, ClientContext &context,
 	                          OperatorSinkFinalizeInput &input) const override;
@@ -49,8 +49,8 @@ public:
 		return false;
 	}
 
-	string GetName() const override;
-	InsertionOrderPreservingMap<string> ParamsToString() const override;
+	std::string GetName() const override;
+	InsertionOrderPreservingMap<std::string> ParamsToString() const override;
 };
 
 } // namespace duckdb

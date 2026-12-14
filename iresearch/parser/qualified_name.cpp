@@ -1,4 +1,7 @@
 #include "iresearch/parser/qualified_name.hpp"
+
+#include <absl/strings/ascii.h>
+#include <absl/strings/str_cat.h>
 #include "iresearch/parser/parsed_data/parse_info.hpp"
 #include "iresearch/common/exception/parser_exception.hpp"
 #include "iresearch/common/string_util.hpp"
@@ -10,17 +13,17 @@
 namespace duckdb {
 
 void QualifiedName::Serialize(Serializer &serializer) const {
-	serializer.WritePropertyWithDefault<vector<Identifier>>(100, "path", path);
+	serializer.WritePropertyWithDefault<std::vector<Identifier>>(100, "path", path);
 }
 
 QualifiedName QualifiedName::Deserialize(Deserializer &deserializer) {
 	QualifiedName result;
-	result.path = deserializer.ReadPropertyWithDefault<vector<Identifier>>(100, "path");
+	result.path = deserializer.ReadPropertyWithDefault<std::vector<Identifier>>(100, "path");
 	return result;
 }
 
-string QualifiedName::QualificationToString(QualifiedNameToStringMode mode) const {
-	string result;
+std::string QualifiedName::QualificationToString(QualifiedNameToStringMode mode) const {
+	std::string result;
 	// render every qualification component (the path can hold a nested schema chain)
 	for (idx_t i = 0; i + 1 < path.size(); i++) {
 		auto &component = path[i];
@@ -32,27 +35,29 @@ string QualifiedName::QualificationToString(QualifiedNameToStringMode mode) cons
 			// the only qualification is the default schema - hide it
 			continue;
 		}
-		result += SQLIdentifier(component) + ".";
+		absl::StrAppend(&result, SQLIdentifier::ToString(component), ".");
 	}
 	return result;
 }
 
-string QualifiedName::ToString(QualifiedNameToStringMode mode) const {
+std::string QualifiedName::ToString(QualifiedNameToStringMode mode) const {
 	if (path.empty()) {
-		return string();
+		return {};
 	}
-	return QualificationToString(mode) + SQLIdentifier(Name());
+	auto result = QualificationToString(mode);
+	result += SQLIdentifier::ToString(Name());
+	return result;
 }
 
 //! This parses a superset of the strings that the actual SQL parser accepts: it allows whitespace, most special
 //! characters like ()'- and keywords without requiring double quotes. It only requires double quotes around .
 //! characters and doubled double quotes (which collapse into a single double quote). It's only possible to fully
 //! double quote a component or not quote it at all.
-vector<Identifier> QualifiedName::ParseComponents(std::string_view input, IdentifierCaseMode mode) {
-	vector<Identifier> result;
+std::vector<Identifier> QualifiedName::ParseComponents(std::string_view input, IdentifierCaseMode mode) {
+	std::vector<Identifier> result;
 	idx_t idx = 0;
 	while (idx < input.size()) {
-		string entry;
+		std::string entry;
 		if (input[idx] == '"') {
 			if (!StringUtil::TryParseQuotedString(input, idx, entry)) {
 				throw ParserException("Unterminated quote in qualified name! (input: %s)", input);
@@ -73,9 +78,9 @@ vector<Identifier> QualifiedName::ParseComponents(std::string_view input, Identi
 				entry += input[idx];
 			}
 			if (mode == IdentifierCaseMode::LOWERCASE) {
-				entry = StringUtil::Lower(entry);
+				entry = absl::AsciiStrToLower(entry);
 			} else if (mode == IdentifierCaseMode::UPPERCASE) {
-				entry = StringUtil::Upper(entry);
+				entry = absl::AsciiStrToUpper(entry);
 			}
 		}
 		result.emplace_back(std::move(entry));
@@ -127,34 +132,18 @@ QualifiedColumnName::QualifiedColumnName(const BindingAlias &alias, Identifier c
     : catalog(alias.GetCatalog()), schema(alias.GetSchema()), table(alias.GetAlias()), column(std::move(column_p)) {
 }
 
-string QualifiedColumnName::ToString() const {
-	string result;
-	if (!catalog.empty()) {
-		result += SQLIdentifier(catalog) + ".";
-	}
-	if (!schema.empty()) {
-		result += SQLIdentifier(schema) + ".";
-	}
-	if (!table.empty()) {
-		result += SQLIdentifier(table) + ".";
-	}
-	result += SQLIdentifier(column);
-	return result;
+std::string QualifiedColumnName::ToString() const {
+	return absl::StrCat(catalog.empty() ? std::string() : SQLIdentifier::ToString(catalog), catalog.empty() ? "" : ".",
+	                    schema.empty() ? std::string() : SQLIdentifier::ToString(schema), schema.empty() ? "" : ".",
+	                    table.empty() ? std::string() : SQLIdentifier::ToString(table), table.empty() ? "" : ".",
+	                    SQLIdentifier::ToString(column));
 }
 
-string QualifiedColumnName::ToDisplayString() const {
-	string result;
-	if (!catalog.empty()) {
-		result += SQLQuotedIdentifier::ToString(catalog) + ".";
-	}
-	if (!schema.empty()) {
-		result += SQLQuotedIdentifier::ToString(schema) + ".";
-	}
-	if (!table.empty()) {
-		result += SQLQuotedIdentifier::ToString(table) + ".";
-	}
-	result += SQLQuotedIdentifier::ToString(column);
-	return result;
+std::string QualifiedColumnName::ToDisplayString() const {
+	return absl::StrCat(catalog.empty() ? std::string() : SQLQuotedIdentifier::ToString(catalog),
+	                    catalog.empty() ? "" : ".", schema.empty() ? std::string() : SQLQuotedIdentifier::ToString(schema),
+	                    schema.empty() ? "" : ".", table.empty() ? std::string() : SQLQuotedIdentifier::ToString(table),
+	                    table.empty() ? "" : ".", SQLQuotedIdentifier::ToString(column));
 }
 
 bool QualifiedColumnName::IsQualified() const {

@@ -3,7 +3,9 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/serializer/binary_serializer.hpp"
 #include "iresearch/common/serializer/memory_stream.hpp"
-#include "iresearch/common/unordered_set.hpp"
+#include "iresearch/utils/containers/node_hash_set.hpp"
+
+#include <absl/algorithm/container.h>
 
 namespace duckdb {
 
@@ -146,14 +148,14 @@ LogicalPlanVerificationConstructIdentity::BindingTypeMismatch(LogicalType expect
 	return result;
 }
 
-LogicalPlanVerificationConstructIdentity LogicalPlanVerificationConstructIdentity::Extension(string identifier) {
+LogicalPlanVerificationConstructIdentity LogicalPlanVerificationConstructIdentity::Extension(std::string identifier) {
 	LogicalPlanVerificationConstructIdentity result;
 	result.type = LogicalPlanVerificationConstructType::EXTENSION;
 	result.identifier = std::move(identifier);
 	return result;
 }
 
-LogicalPlanVerificationConstructIdentity LogicalPlanVerificationConstructIdentity::ExportFeature(string identifier) {
+LogicalPlanVerificationConstructIdentity LogicalPlanVerificationConstructIdentity::ExportFeature(std::string identifier) {
 	LogicalPlanVerificationConstructIdentity result;
 	result.type = LogicalPlanVerificationConstructType::EXPORT_FEATURE;
 	result.identifier = std::move(identifier);
@@ -372,7 +374,6 @@ static bool IsStableFactType(const LogicalType &type) {
 	switch (type.id()) {
 	case LogicalTypeId::TYPE:
 	case LogicalTypeId::POINTER:
-	case LogicalTypeId::LEGACY_AGGREGATE_STATE:
 	case LogicalTypeId::LAMBDA:
 		return false;
 	default:
@@ -388,8 +389,8 @@ static bool IsStableFactType(const LogicalType &type) {
 	}
 }
 
-static bool FactsAreValid(const vector<pair<string, Value>> &facts) {
-	unordered_set<string> names;
+static bool FactsAreValid(const std::vector<std::pair<std::string, Value>> &facts) {
+	irs::containers::NodeHashSet<std::string> names;
 	for (auto &fact : facts) {
 		if (fact.first.empty() || !IsStableFactType(fact.second.type()) || !names.insert(fact.first).second) {
 			return false;
@@ -398,19 +399,19 @@ static bool FactsAreValid(const vector<pair<string, Value>> &facts) {
 	return true;
 }
 
-static bool FactLess(const pair<string, Value> &left, const pair<string, Value> &right) {
+static bool FactLess(const std::pair<std::string, Value> &left, const std::pair<std::string, Value> &right) {
 	if (left.first != right.first) {
 		return left.first < right.first;
 	}
 	return SerializedLess(left.second, right.second);
 }
 
-static bool FactEquals(const pair<string, Value> &left, const pair<string, Value> &right) {
+static bool FactEquals(const std::pair<std::string, Value> &left, const std::pair<std::string, Value> &right) {
 	return left.first == right.first && SerializedEquals(left.second, right.second);
 }
 
 void LogicalPlanVerificationIssue::Normalize() {
-	std::sort(facts.begin(), facts.end(), FactLess);
+	absl::c_sort(facts, FactLess);
 }
 
 bool LogicalPlanVerificationIssue::IsValid() const {

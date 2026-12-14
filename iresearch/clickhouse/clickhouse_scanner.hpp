@@ -24,28 +24,28 @@ struct ClickHouseBindData : public dbconnector::BindData {
 	//! through; empty for raw-connection-string binds. Execution re-resolves it
 	//! and rides the transaction's pooled connection (like postgres_query)
 	//! instead of opening a detached connection per query.
-	string catalog_alias;
-	string database;
-	string table;
-	string sql;
+	std::string catalog_alias;
+	std::string database;
+	std::string table;
+	std::string sql;
 	//! Set by clickhouse_lookup's bind: the scan holds a connection pinned for
 	//! its lifetime and re-runs the statement per input key chunk, shipping the
 	//! key columns as the native external-data table `lookup` (columns k0..kN).
 	bool lookup = false;
 	bool from_query = false;
-	vector<string> names;
+	std::vector<std::string> names;
 	//! DuckDB types per table column (parallel to names); used to build the local
 	//! re-apply expressions for filters the remote WHERE cannot express exactly.
-	vector<LogicalType> types;
+	std::vector<LogicalType> types;
 	//! Per table column (parallel to names): true when the ClickHouse type has no
 	//! DuckDB mapping and the column degrades to VARCHAR -- the scan then projects
 	//! toString(col) so one exotic column cannot make the whole table unreadable.
-	vector<bool> stringified;
+	std::vector<bool> stringified;
 	//! Server-declared ClickHouse type string per table column (parallel to names).
 	//! Lets pushdown detect types whose remote comparison/ordering diverges from
 	//! DuckDB's (Enum/IPv4/IPv6/JSON), which the VARCHAR-mapped DuckDB type hides.
 	//! May be empty (older bind paths); callers must bounds-check.
-	vector<string> clickhouse_types;
+	std::vector<std::string> clickhouse_types;
 	//! Remote ORDER BY / LIMIT clauses folded in by the shared dbconnector
 	//! OrderByAndLimitOptimizer (the folded plan node is removed).
 	dbconnector::optimizer::OrderByAndLimitBindData order_by_and_limit;
@@ -54,7 +54,7 @@ struct ClickHouseBindData : public dbconnector::BindData {
 	dbconnector::optimizer::AggregateBindData aggregate;
 	//! Column to emit (cast to Int64) for COLUMN_IDENTIFIER_ROW_ID, enabling UPDATE/DELETE.
 	//! Empty when the table has no integer primary key usable as a row identifier.
-	string rowid_column;
+	std::string rowid_column;
 	//! The catalog table this scan resolves to (null for ad-hoc clickhouse_scan/clickhouse_query).
 	//! Exposed through get_bind_info so the binder recognises it as a base table for UPDATE/DELETE.
 	optional_ptr<TableCatalogEntry> table_entry;
@@ -77,7 +77,7 @@ struct ClickHouseBindData : public dbconnector::BindData {
 	//! rewrites order keys per dialect instead.
 	bool ColumnPushdownUnsafe(idx_t col) const;
 
-	unique_ptr<FunctionData> Copy() const override;
+	std::unique_ptr<FunctionData> Copy() const override;
 	bool Equals(const FunctionData &other) const override;
 };
 

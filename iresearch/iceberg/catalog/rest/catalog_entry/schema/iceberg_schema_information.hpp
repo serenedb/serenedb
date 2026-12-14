@@ -4,7 +4,7 @@
 
 namespace duckdb {
 struct IcebergSchemaInformation {
-	case_insensitive_map_t<string> properties;
+	case_insensitive_map_t<std::string> properties;
 	bool properties_loaded = false;
 };
 

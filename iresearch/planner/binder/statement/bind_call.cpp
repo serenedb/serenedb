@@ -8,10 +8,10 @@ namespace duckdb {
 
 BoundStatement Binder::Bind(CallStatement &stmt) {
 	SelectStatement select_statement;
-	auto select_node = make_uniq<SelectNode>();
-	auto table_function = make_uniq<TableFunctionRef>();
+	auto select_node = std::make_unique<SelectNode>();
+	auto table_function = std::make_unique<TableFunctionRef>();
 	table_function->function = std::move(stmt.function);
-	select_node->select_list.push_back(make_uniq<StarExpression>());
+	select_node->select_list.push_back(std::make_unique<StarExpression>());
 	select_node->from_table = std::move(table_function);
 	select_statement.node = std::move(select_node);
 

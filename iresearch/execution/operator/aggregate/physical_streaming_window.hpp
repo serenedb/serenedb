@@ -22,15 +22,15 @@ public:
 	static bool IsStreamingFunction(ClientContext &context, BoundWindowExpression &wexpr);
 
 public:
-	PhysicalStreamingWindow(PhysicalPlan &physical_plan, vector<LogicalType> types,
-	                        vector<unique_ptr<Expression>> select_list, idx_t estimated_cardinality,
+	PhysicalStreamingWindow(PhysicalPlan &physical_plan, std::vector<LogicalType> types,
+	                        std::vector<std::unique_ptr<Expression>> select_list, idx_t estimated_cardinality,
 	                        PhysicalOperatorType type = PhysicalOperatorType::STREAMING_WINDOW);
 
 	//! The projection list of the WINDOW statement
-	vector<unique_ptr<Expression>> select_list;
+	std::vector<std::unique_ptr<Expression>> select_list;
 
 public:
-	unique_ptr<GlobalOperatorState> GetGlobalOperatorState(ClientContext &context) const override;
+	std::unique_ptr<GlobalOperatorState> GetGlobalOperatorState(ClientContext &context) const override;
 
 	OperatorResultType Execute(ExecutionContext &context, DataChunk &input, DataChunk &chunk,
 	                           GlobalOperatorState &gstate, OperatorState &state) const override;
@@ -46,7 +46,7 @@ public:
 		return OrderPreservationType::FIXED_ORDER;
 	}
 
-	InsertionOrderPreservingMap<string> ParamsToString() const override;
+	InsertionOrderPreservingMap<std::string> ParamsToString() const override;
 
 private:
 	void ExecuteFunctions(ExecutionContext &context, DataChunk &chunk, DataChunk &delayed,

@@ -1,6 +1,7 @@
 #include "iresearch/formats/row_input.hpp"
 
-#include <algorithm>
+#include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/execution/operator/csv_scanner/csv_buffer.hpp"
@@ -13,10 +14,10 @@ namespace duckdb {
 
 namespace {
 
-using MappedRowBuffer = HeldRowBuffer<shared_ptr<MemoryMappedFile>>;
+using MappedRowBuffer = HeldRowBuffer<std::shared_ptr<MemoryMappedFile>>;
 using OwnedRowBuffer = HeldRowBuffer<AllocatedData>;
 
-bool ExtendPrefix(atomic<idx_t> &prefix, idx_t &begin, idx_t end) {
+bool ExtendPrefix(std::atomic<idx_t> &prefix, idx_t &begin, idx_t end) {
 	idx_t covered = prefix.load(std::memory_order_relaxed);
 	while (begin <= covered) {
 		if (covered >= end) {
@@ -32,7 +33,7 @@ bool ExtendPrefix(atomic<idx_t> &prefix, idx_t &begin, idx_t end) {
 
 } // namespace
 
-unique_ptr<MemoryMappedFile> MapForReading(ClientContext &context, const string &path, bool on_disk, idx_t size,
+std::unique_ptr<MemoryMappedFile> MapForReading(ClientContext &context, const std::string &path, bool on_disk, idx_t size,
                                            idx_t tail) {
 	if (!on_disk || size < MAPPED_FILE_MIN_BYTES || Settings::Get<CacheLocalFilesSetting>(context) ||
 	    FindRowStream(context, path)) {
@@ -40,7 +41,7 @@ unique_ptr<MemoryMappedFile> MapForReading(ClientContext &context, const string 
 	}
 	MMapOptions options;
 	options.tail = tail;
-	unique_ptr<MemoryMappedFile> mapping;
+	std::unique_ptr<MemoryMappedFile> mapping;
 	try {
 		mapping =
 		    FileSystem::GetFileSystem(context).MemoryMapFile(OpenFileInfo(path), FileFlags::FILE_FLAGS_READ, options);
@@ -56,7 +57,7 @@ unique_ptr<MemoryMappedFile> MapForReading(ClientContext &context, const string 
 	return mapping;
 }
 
-MemoryRowSource::MemoryRowSource(shared_ptr<RowBuffer> buffer_p, const char *data_p, idx_t size_p)
+MemoryRowSource::MemoryRowSource(std::shared_ptr<RowBuffer> buffer_p, const char *data_p, idx_t size_p)
     : buffer(std::move(buffer_p)), data(data_p), size(size_p) {
 }
 
@@ -68,7 +69,7 @@ idx_t MemoryRowSource::Read(char *out, idx_t count, idx_t offset) const {
 	return available;
 }
 
-idx_t ReadFileToEnd(ClientContext &context, FileHandle &handle, const string &path, Allocator &allocator,
+idx_t ReadFileToEnd(ClientContext &context, FileHandle &handle, const std::string &path, Allocator &allocator,
                     AllocatedData &data, idx_t padding, idx_t max_size) {
 	const idx_t file_size = handle.GetFileSize();
 	const bool until_end = handle.GetFileCompressionType().IsCompressed() || handle.IsPipe() || file_size == 0;
@@ -93,7 +94,7 @@ idx_t ReadFileToEnd(ClientContext &context, FileHandle &handle, const string &pa
 	return size;
 }
 
-shared_ptr<RowSource> ReadWholeFile(ClientContext &context, FileHandle &handle, const string &path) {
+std::shared_ptr<RowSource> ReadWholeFile(ClientContext &context, FileHandle &handle, const std::string &path) {
 	if (!handle.GetFileCompressionType().IsCompressed()) {
 		auto mapped = MappedRowSource::Open(context, handle, path, handle.GetFileSize());
 		if (mapped) {
@@ -103,22 +104,22 @@ shared_ptr<RowSource> ReadWholeFile(ClientContext &context, FileHandle &handle, 
 	AllocatedData owned;
 	const idx_t size = ReadFileToEnd(context, handle, path, Allocator::DefaultAllocator(), owned, RowWindow::PADDING);
 	const auto data = const_char_ptr_cast(owned.get());
-	return make_shared_ptr<MemoryRowSource>(make_shared_ptr<OwnedRowBuffer>(std::move(owned)), data, size);
+	return std::make_shared<MemoryRowSource>(std::make_shared<OwnedRowBuffer>(std::move(owned)), data, size);
 }
 
-shared_ptr<MappedRowSource> MappedRowSource::Open(ClientContext &context, FileHandle &handle, const string &path,
+std::shared_ptr<MappedRowSource> MappedRowSource::Open(ClientContext &context, FileHandle &handle, const std::string &path,
                                                   idx_t size) {
 	auto mapping = MapForReading(context, path, handle.OnDiskFile(), size, RowWindow::PADDING);
 	if (!mapping) {
 		return nullptr;
 	}
-	return make_shared_ptr<MappedRowSource>(shared_ptr<MemoryMappedFile>(std::move(mapping)), context, &handle);
+	return std::make_shared<MappedRowSource>(std::shared_ptr<MemoryMappedFile>(std::move(mapping)), context, &handle);
 }
 
-MappedRowSource::MappedRowSource(shared_ptr<MemoryMappedFile> mapping_p, QueryContext context_p,
+MappedRowSource::MappedRowSource(std::shared_ptr<MemoryMappedFile> mapping_p, QueryContext context_p,
                                  optional_ptr<FileHandle> handle_p)
     : mapping(std::move(mapping_p)), context(context_p), handle(handle_p),
-      buffer(make_shared_ptr<MappedRowBuffer>(mapping)),
+      buffer(std::make_shared<MappedRowBuffer>(mapping)),
       data(const_char_ptr_cast(mapping->GetData(0, mapping->Size()))), size(mapping->Size()) {
 }
 
@@ -156,7 +157,7 @@ void MappedRowSource::Report(idx_t begin, idx_t end) const {
 	}
 }
 
-shared_ptr<PiecedRowSource> PiecedRowSource::Open(ClientContext &context, const string &path,
+std::shared_ptr<PiecedRowSource> PiecedRowSource::Open(ClientContext &context, const std::string &path,
                                                   const FileCompressionType &compression, bool on_disk, idx_t size) {
 	if (!compression.IsCompressed()) {
 		return nullptr;
@@ -169,16 +170,16 @@ shared_ptr<PiecedRowSource> PiecedRowSource::Open(ClientContext &context, const 
 	if (!mapping) {
 		return nullptr;
 	}
-	vector<PieceSpan> pieces;
+	std::vector<PieceSpan> pieces;
 	if (!compressed->FindPieces(mapping->GetData(0, size), size, pieces) || pieces.size() < 2) {
 		return nullptr;
 	}
-	return make_shared_ptr<PiecedRowSource>(shared_ptr<MemoryMappedFile>(std::move(mapping)), *compressed,
+	return std::make_shared<PiecedRowSource>(std::shared_ptr<MemoryMappedFile>(std::move(mapping)), *compressed,
 	                                        std::move(pieces));
 }
 
-PiecedRowSource::PiecedRowSource(shared_ptr<MemoryMappedFile> mapping_p, CompressedFileSystem &compressed_p,
-                                 vector<PieceSpan> pieces_p)
+PiecedRowSource::PiecedRowSource(std::shared_ptr<MemoryMappedFile> mapping_p, CompressedFileSystem &compressed_p,
+                                 std::vector<PieceSpan> pieces_p)
     : mapping(std::move(mapping_p)), compressed(compressed_p), pieces(std::move(pieces_p)),
       data(mapping->GetData(0, mapping->Size())), size(pieces.back().output_offset + pieces.back().output_size) {
 }
@@ -245,8 +246,8 @@ idx_t PiecedRowSource::Read(char *out, idx_t count, idx_t offset) const {
 }
 
 idx_t PiecedRowSource::PieceIndex(idx_t offset) const {
-	auto piece = std::upper_bound(pieces.begin(), pieces.end(), offset,
-	                              [](idx_t value, const PieceSpan &span) { return value < span.output_offset; });
+	auto piece = absl::c_upper_bound(pieces, offset,
+	                                 [](idx_t value, const PieceSpan &span) { return value < span.output_offset; });
 	D_ASSERT(piece != pieces.begin());
 	return NumericCast<idx_t>(piece - pieces.begin()) - 1;
 }
@@ -255,8 +256,8 @@ idx_t PiecedRowSource::PieceStart(idx_t offset) const {
 	return pieces[PieceIndex(offset)].output_offset;
 }
 
-unique_ptr<RowSourceCursor> PiecedRowSource::Cursor() {
-	return make_uniq<PiecedRowCursor>(*this);
+std::unique_ptr<RowSourceCursor> PiecedRowSource::Cursor() {
+	return std::make_unique<PiecedRowCursor>(*this);
 }
 class StreamAheadTask : public BaseExecutorTask {
 public:
@@ -268,7 +269,7 @@ public:
 		source.Produce();
 	}
 	void Cancel() override {
-		annotated_lock_guard<annotated_mutex> guard(source.ahead_lock);
+		absl::MutexLock guard(source.ahead_lock);
 		source.producing = false;
 	}
 
@@ -276,7 +277,7 @@ private:
 	const FileRowSource &source;
 };
 
-FileRowSource::FileRowSource(CSVBufferManager &manager_p, idx_t size_p, optional_ptr<atomic<idx_t>> bytes_read_p,
+FileRowSource::FileRowSource(CSVBufferManager &manager_p, idx_t size_p, optional_ptr<std::atomic<idx_t>> bytes_read_p,
                              TaskScheduler &scheduler_p)
     : manager(manager_p), size(size_p), bytes_read(bytes_read_p), stream(!manager_p.HasKnownBufferRanges()),
       scheduler(scheduler_p) {
@@ -292,7 +293,7 @@ void FileRowSource::Produce() const {
 	while (true) {
 		idx_t at;
 		{
-			annotated_lock_guard<annotated_mutex> guard(ahead_lock);
+			absl::MutexLock guard(ahead_lock);
 			if (ended || produced_to >= wanted_to) {
 				producing = false;
 				return;
@@ -309,7 +310,7 @@ void FileRowSource::Produce() const {
 		} catch (std::exception &ex) {
 			failure = ErrorData(ex);
 		}
-		annotated_lock_guard<annotated_mutex> guard(ahead_lock);
+		absl::MutexLock guard(ahead_lock);
 		if (failure.HasError()) {
 			error = std::move(failure);
 			ended = true;
@@ -318,7 +319,7 @@ void FileRowSource::Produce() const {
 		}
 		if (got > 0) {
 			const auto data = const_char_ptr_cast(bytes.get());
-			chunks.push_back(StreamChunk {at, got, make_shared_ptr<OwnedRowBuffer>(std::move(bytes)), data});
+			chunks.push_back(StreamChunk {at, got, std::make_shared<OwnedRowBuffer>(std::move(bytes)), data});
 			produced_to = at + got;
 		}
 		if (got < STREAM_CHUNK_BYTES) {
@@ -343,25 +344,27 @@ void FileRowSource::ProduceAhead(idx_t until) const {
 	}
 	producing = true;
 	if (!executor) {
-		executor = make_uniq<TaskExecutor>(scheduler, TaskSchedulerType::ASYNC);
+		executor = std::make_unique<TaskExecutor>(scheduler, TaskSchedulerType::ASYNC);
 	}
-	executor->ScheduleTask(make_uniq<StreamAheadTask>(*executor, *this));
+	executor->ScheduleTask(std::make_unique<StreamAheadTask>(*executor, *this));
 }
 
-idx_t FileRowSource::View(idx_t offset, idx_t want, vector<RowView> &views) const {
-	annotated_unique_lock<annotated_mutex> guard(ahead_lock);
-	const auto await = [&](const absl::Condition &condition) DUCKDB_NO_THREAD_SAFETY_ANALYSIS {
+idx_t FileRowSource::View(idx_t offset, idx_t want, std::vector<RowView> &views) const {
+	absl::MutexLock guard(ahead_lock);
+	const auto await = [&](const absl::Condition &condition) ABSL_NO_THREAD_SAFETY_ANALYSIS {
 		if (executor) {
-			guard.unlock();
-			shared_ptr<Task> task;
+			ahead_lock.unlock();
+			absl::Cleanup relock = [&]() ABSL_NO_THREAD_SAFETY_ANALYSIS {
+				ahead_lock.lock();
+			};
+			std::shared_ptr<Task> task;
 			if (executor->GetTask(task)) {
 				task->Execute(TaskExecutionMode::PROCESS_ALL);
 			}
-			guard.lock();
 		}
-		guard.mutex()->Await(condition);
+		ahead_lock.Await(condition);
 	};
-	const auto idle = [&]() DUCKDB_NO_THREAD_SAFETY_ANALYSIS {
+	const auto idle = [&]() ABSL_NO_THREAD_SAFETY_ANALYSIS {
 		return !producing;
 	};
 	const idx_t kept_from = chunks.empty() ? produced_to : chunks.front().offset;
@@ -369,10 +372,10 @@ idx_t FileRowSource::View(idx_t offset, idx_t want, vector<RowView> &views) cons
 		await(absl::Condition(&idle));
 		Restart(offset);
 	}
-	const auto ready = [&]() DUCKDB_NO_THREAD_SAFETY_ANALYSIS {
+	const auto ready = [&]() ABSL_NO_THREAD_SAFETY_ANALYSIS {
 		return produced_to > offset || ended;
 	};
-	const auto settled = [&]() DUCKDB_NO_THREAD_SAFETY_ANALYSIS {
+	const auto settled = [&]() ABSL_NO_THREAD_SAFETY_ANALYSIS {
 		return !producing || produced_to > offset || ended;
 	};
 	while (true) {
@@ -418,7 +421,7 @@ void FileRowSource::IgnoreChecksums() {
 
 void FileRowSource::Release(idx_t position) {
 	if (stream) {
-		annotated_lock_guard<annotated_mutex> guard(ahead_lock);
+		absl::MutexLock guard(ahead_lock);
 		idx_t drop = 0;
 		while (drop < chunks.size() && chunks[drop].offset + chunks[drop].size <= position) {
 			drop++;
@@ -432,7 +435,7 @@ void FileRowSource::Release(idx_t position) {
 	}
 }
 
-shared_ptr<RowSource> RowInput::HostStream(ClientContext &context, const CSVFileHandle &handle, const string &path,
+std::shared_ptr<RowSource> RowInput::HostStream(ClientContext &context, const CSVFileHandle &handle, const std::string &path,
                                            bool utf8) {
 	if (handle.compression_type != FileCompressionType::UNCOMPRESSED || !utf8) {
 		return nullptr;
@@ -440,8 +443,8 @@ shared_ptr<RowSource> RowInput::HostStream(ClientContext &context, const CSVFile
 	return FindRowStream(context, path);
 }
 
-RowInput::RowInput(ClientContext &context, CSVBufferManager &manager, const string &path, bool utf8,
-                   optional_ptr<atomic<idx_t>> bytes_read)
+RowInput::RowInput(ClientContext &context, CSVBufferManager &manager, const std::string &path, bool utf8,
+                   optional_ptr<std::atomic<idx_t>> bytes_read)
     : host_stream(HostStream(context, *manager.file_handle, path, utf8)) {
 	stream = host_stream || !manager.HasKnownBufferRanges();
 	size = stream ? NumericLimits<idx_t>::Maximum() : manager.file_handle->FileSize();
@@ -464,16 +467,16 @@ RowInput::RowInput(ClientContext &context, CSVBufferManager &manager, const stri
 	auto &handle = manager.file_handle->Handle();
 	const auto cached = CachingFileSystemWrapper::CachingHandle(handle);
 	if (!stream && (FileSystem::IsRemoteFile(path) || (cached && cached->CacheAllowed()))) {
-		remote = make_shared_ptr<RemoteRowSource>(handle, size, Allocator::Get(context),
+		remote = std::make_shared<RemoteRowSource>(handle, size, Allocator::Get(context),
 		                                          TaskScheduler::GetScheduler(context), context);
 		return;
 	}
-	file = make_uniq<FileRowSource>(manager, size, bytes_read, TaskScheduler::GetScheduler(context));
+	file = std::make_unique<FileRowSource>(manager, size, bytes_read, TaskScheduler::GetScheduler(context));
 }
 
-ScanFile::ScanFile(ClientContext &context, OpenFileInfo file_p, shared_ptr<CSVBufferManager> manager_p)
+ScanFile::ScanFile(ClientContext &context, OpenFileInfo file_p, std::shared_ptr<CSVBufferManager> manager_p)
     : file(std::move(file_p)), manager(std::move(manager_p)) {
-	input = make_uniq<RowInput>(context, *manager, file.path, true, &consumed);
+	input = std::make_unique<RowInput>(context, *manager, file.path, true, &consumed);
 }
 
 idx_t ScanFile::FileSize() const {

@@ -9,7 +9,7 @@ struct StripNullsFrame {
 	const JSONNode *next;
 };
 
-static void WriteStrippedNulls(JSONStringWriter &writer, const JSONNode &root, vector<StripNullsFrame> &frames) {
+static void WriteStrippedNulls(JSONStringWriter &writer, const JSONNode &root, std::vector<StripNullsFrame> &frames) {
 	auto node = &root;
 	while (true) {
 		switch (node->type) {
@@ -60,7 +60,7 @@ static void WriteStrippedNulls(JSONStringWriter &writer, const JSONNode &root, v
 static void StripNullsFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 	auto &lstate = JSONFunctionLocalState::ResetAndGet(state);
 
-	vector<StripNullsFrame> frames;
+	std::vector<StripNullsFrame> frames;
 	const auto &inputs = args.data[0];
 	UnaryExecutor::Execute<string_t, string_t>(inputs, result, [&](string_t input) {
 		auto &root = JSONCommon::ReadBorrowedDocument(lstate.parser, input);

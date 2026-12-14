@@ -63,6 +63,7 @@
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/enum_name.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/simd.hpp"
 
 namespace irs::codecs {
 namespace numeric {
@@ -1395,6 +1396,72 @@ inline constexpr CompressionFunction kWideEntries{
   .compress = CompressWideEntries<W>,
 };
 
+enum class OffsetScale : uint8_t {
+  One,
+  Narrow,
+  Wide,
+};
+
+template<OffsetScale kScale, typename V>
+IRS_FORCE_INLINE V ScaleOffset(V offset, uint64_t scale) noexcept {
+  if constexpr (kScale == OffsetScale::Narrow) {
+    return (offset & 0xFFFFFFFF) * (scale & 0xFFFFFFFF);
+  } else if constexpr (kScale == OffsetScale::Wide) {
+    return offset * scale;
+  } else {
+    return offset;
+  }
+}
+
+template<OffsetScale kScale, bool kSignExtend>
+IRS_FORCE_INLINE void ExtendQuad(const uint64_t* offsets,
+                                 const Extension& extension,
+                                 uint64_t* out) noexcept {
+  const auto spread =
+    Opaque(simd::Shuffle<0, 2, 1, 3>(simd::Load<simd::U64x4>(offsets)));
+  StoreExtended<kSignExtend>(
+    out, ScaleOffset<kScale>(spread, extension.scale) + extension.base,
+    extension.high);
+}
+
+template<OffsetScale kScale, bool kSignExtend>
+void ExtendOffsets(const uint64_t* IRS_RESTRICT offsets, uint64_t count,
+                   Extension extension, uint64_t* IRS_RESTRICT out) noexcept {
+  constexpr uint64_t kQuad = 4;
+  constexpr uint64_t kStride = 4 * kQuad;
+  uint64_t i = 0;
+  for (; i + kStride <= count; i += kStride) {
+    for (uint64_t j = 0; j < kStride; j += kQuad) {
+      ExtendQuad<kScale, kSignExtend>(offsets + i + j, extension,
+                                      out + 2 * (i + j));
+    }
+  }
+  for (; i + kQuad <= count; i += kQuad) {
+    ExtendQuad<kScale, kSignExtend>(offsets + i, extension, out + 2 * i);
+  }
+  if (i == count) {
+    return;
+  }
+  std::array<uint64_t, kQuad> tail{};
+  std::array<uint64_t, 2 * kQuad> extended{};
+  std::memcpy(tail.data(), offsets + i, (count - i) * sizeof(uint64_t));
+  ExtendQuad<kScale, kSignExtend>(tail.data(), extension, extended.data());
+  std::memcpy(out + 2 * i, extended.data(), (count - i) * 2 * sizeof(uint64_t));
+}
+
+inline void ExtendOffsets(OffsetScale scale,
+                          const uint64_t* IRS_RESTRICT offsets, uint64_t count,
+                          const Extension& extension,
+                          uint64_t* IRS_RESTRICT out) noexcept {
+  Resolve<EnumAxis<OffsetScale>>(
+    scale, [&]<OffsetScale kScale>() IRS_FORCE_INLINE {
+      Resolve<BoolAxis>(
+        extension.sign_extend, [&]<bool kSignExtend>() IRS_FORCE_INLINE {
+          ExtendOffsets<kScale, kSignExtend>(offsets, count, extension, out);
+        });
+    });
+}
+
 template<typename W, typename R>
 class WideReader {
  public:
@@ -1423,6 +1490,35 @@ class WideReader {
         base + at,
         Frames(base + at, segment.size - at, segment.count, segment.codec),
         segment.codec, high_slot);
+      return;
+    }
+    SDB_ASSERT(duckdb::NumericStats::HasMinMax(segment.stats));
+    using Word = decltype(W{}.upper);
+    constexpr auto kLeast = WideKey(W{std::numeric_limits<Word>::min()});
+    constexpr auto kMost = WideKey(W{std::numeric_limits<Word>::max()});
+    const auto least = absl::MakeUint128(_header.base_high, _header.base_low);
+    const auto most =
+      WideKey(duckdb::NumericStats::GetMaxUnsafe<W>(segment.stats));
+    const auto same_high =
+      absl::Uint128High64(least) == absl::Uint128High64(most);
+    if (most < least || (!same_high && (least < kLeast || most > kMost))) {
+      return;
+    }
+    _extends = true;
+    _extension = {
+      .base = _header.base_low,
+      .scale = std::max<uint64_t>(_low.Scale(), 1),
+      .high = Base().high,
+      .sign_extend = !same_high,
+    };
+    const auto scale = _extension.scale;
+    constexpr uint64_t kNarrow = std::numeric_limits<uint32_t>::max();
+    if (scale == 1) {
+      _scale = OffsetScale::One;
+    } else if (scale <= kNarrow && (most - least) / scale <= kNarrow) {
+      _scale = OffsetScale::Narrow;
+    } else {
+      _scale = OffsetScale::Wide;
     }
   }
 
@@ -1458,14 +1554,14 @@ class WideReader {
 
   W Get(uint64_t row) {
     const auto low = _low.Get(row);
-    return WideValue<W>(_high ? absl::MakeUint128(_high->Get(row), low)
-                              : Base() + low);
+    return _high ? WideValue<W>(absl::MakeUint128(_high->Get(row), low))
+                 : Base()(low);
   }
 
   W Fetch(uint64_t row, uint64_t next) {
     const auto low = _low.Fetch(row, next);
-    return WideValue<W>(_high ? absl::MakeUint128(_high->Fetch(row, next), low)
-                              : Base() + low);
+    return _high ? WideValue<W>(absl::MakeUint128(_high->Fetch(row, next), low))
+                 : Base()(low);
   }
 
   void FetchRows(const duckdb::idx_t* rows, duckdb::idx_t count, W* out,
@@ -1478,7 +1574,7 @@ class WideReader {
     if (!_high) {
       const auto base = Base();
       for (duckdb::idx_t i = 0; i < count; ++i) {
-        out[offset + sel.get_index(i)] = WideValue<W>(base + _lows[i]);
+        out[offset + sel.get_index(i)] = base(_lows[i]);
       }
       return;
     }
@@ -1493,10 +1589,33 @@ class WideReader {
   }
 
   void ReadOffsets(uint64_t row, uint64_t count, W* out) {
-    _low.Read(row, count, _lows.data());
-    const auto base = Base();
-    for (uint64_t i = 0; i < count; ++i) {
-      out[i] = WideValue<W>(base + _lows[i]);
+    if (!_extends) {
+      _low.Read(row, count, _lows.data());
+      const auto base = Base();
+      for (uint64_t i = 0; i < count; ++i) {
+        out[i] = base(_lows[i]);
+      }
+      return;
+    }
+    auto* words = reinterpret_cast<uint64_t*>(out);
+    for (uint64_t done = 0; done < count;) {
+      auto piece = count - done;
+      if constexpr (requires(uint64_t* to) {
+                      _low.ExtendDirect(row, count, _extension, to);
+                    }) {
+        if (_scale != OffsetScale::Wide) {
+          if (const auto n = _low.ExtendDirect(row + done, piece, _extension,
+                                               words + 2 * done)) {
+            done += n;
+            continue;
+          }
+          piece = std::min<uint64_t>(
+            piece, kBlockValues - (row + done) % kBlockValues);
+        }
+      }
+      _low.template Read<false>(row + done, piece, _lows.data());
+      ExtendOffsets(_scale, _lows.data(), piece, _extension, words + 2 * done);
+      done += piece;
     }
   }
 
@@ -1516,7 +1635,7 @@ class WideReader {
       for (uint32_t i = 0; i < runs.count; ++i) {
         const auto rows = _low.RunRows(runs.first + i, at, take);
         std::fill(out + done + rows.begin, out + done + rows.end,
-                  WideValue<W>(base + _lows[i]));
+                  base(_lows[i]));
       }
       done += take;
     }
@@ -1534,7 +1653,7 @@ class WideReader {
       _low.ReadRuns(row, count, std::span{_lows.data(), values.size()});
     const auto base = Base();
     for (uint32_t i = 0; i < runs.count; ++i) {
-      values[i] = WideValue<W>(base + _lows[i]);
+      values[i] = base(_lows[i]);
     }
     return runs;
   }
@@ -1550,7 +1669,7 @@ class WideReader {
         (_high && !_high->RunHolds(row, count, high))) {
       return false;
     }
-    value = WideValue<W>(_high ? absl::MakeUint128(high, low) : Base() + low);
+    value = _high ? WideValue<W>(absl::MakeUint128(high, low)) : Base()(low);
     return true;
   }
 
@@ -1565,7 +1684,7 @@ class WideReader {
         (_high && !_high->ConstantRows(row, count, high))) {
       return false;
     }
-    value = WideValue<W>(_high ? absl::MakeUint128(high, low) : Base() + low);
+    value = _high ? WideValue<W>(absl::MakeUint128(high, low)) : Base()(low);
     return true;
   }
 
@@ -1593,8 +1712,21 @@ class WideReader {
     return ParseFrames(base, size, rows, codec);
   }
 
-  absl::uint128 Base() const noexcept {
-    return absl::MakeUint128(_header.base_high, _header.base_low);
+  struct OffsetBase {
+    uint64_t low;
+    uint64_t high;
+
+    W operator()(uint64_t offset) const noexcept {
+      W value;
+      value.lower = low + offset;
+      value.upper =
+        static_cast<decltype(value.upper)>(high + (value.lower < low));
+      return value;
+    }
+  };
+
+  OffsetBase Base() const noexcept {
+    return {.low = _header.base_low, .high = _header.base_high ^ kWideBias<W>};
   }
 
   WideHeader _header;
@@ -1603,6 +1735,9 @@ class WideReader {
   std::optional<R> _high;
   ScratchVector<uint64_t> _lows;
   ScratchVector<uint64_t> _highs;
+  Extension _extension;
+  bool _extends = false;
+  OffsetScale _scale = OffsetScale::One;
 };
 
 template<typename W>

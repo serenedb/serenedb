@@ -284,6 +284,32 @@ struct StandardComparatorExecute {
 	}
 };
 
+template <class T, class OP, bool LEFT_FLAT, bool LEFT_NULLS>
+static void DistinctExecuteConstantRightLoop(const T *__restrict ldata, const T &rvalue, int8_t *__restrict result_data,
+                                             const SelectionVector &lsel, idx_t count, const ValidityMask &lmask) {
+	for (idx_t i = 0; i < count; i++) {
+		const auto lindex = LEFT_FLAT ? i : lsel.get_index(i);
+		result_data[i] =
+		    OP::template Operation<T>(ldata[lindex], rvalue, LEFT_NULLS && !lmask.RowIsValid(lindex), false);
+	}
+}
+
+template <class T, class OP>
+static void DistinctExecuteConstantRight(const T *lvalues, const ValidityMask &lmask, const SelectionVector &lsel,
+                                         const T &rvalue, int8_t *result_data, idx_t count) {
+	if (lsel.IsSet()) {
+		if (lmask.CanHaveNull()) {
+			DistinctExecuteConstantRightLoop<T, OP, false, true>(lvalues, rvalue, result_data, lsel, count, lmask);
+		} else {
+			DistinctExecuteConstantRightLoop<T, OP, false, false>(lvalues, rvalue, result_data, lsel, count, lmask);
+		}
+	} else if (lmask.CanHaveNull()) {
+		DistinctExecuteConstantRightLoop<T, OP, true, true>(lvalues, rvalue, result_data, lsel, count, lmask);
+	} else {
+		DistinctExecuteConstantRightLoop<T, OP, true, false>(lvalues, rvalue, result_data, lsel, count, lmask);
+	}
+}
+
 struct DistinctComparatorExecute {
 	template <class T>
 	static void Execute(const Vector &left, const Vector &right, int8_t *result_data, const SelectionVector &lhs_sel,
@@ -293,6 +319,12 @@ struct DistinctComparatorExecute {
 		right.ToUnifiedFormat(right_format);
 		auto ldata = UnifiedVectorFormat::GetData<T>(left_format);
 		auto rdata = UnifiedVectorFormat::GetData<T>(right_format);
+		if (right.GetVectorType() == VectorType::CONSTANT_VECTOR && !ConstantVector::IsNull(right) &&
+		    !left_format.sel->IsSet()) {
+			DistinctExecuteConstantRight<T, duckdb::DistinctComparator>(ldata, left_format.validity, lhs_sel, rdata[0],
+			                                                            result_data, sel_count);
+			return;
+		}
 		for (idx_t i = 0; i < sel_count; i++) {
 			auto lidx = left_format.sel->get_index(lhs_sel.get_index(i));
 			auto ridx = right_format.sel->get_index(rhs_sel.get_index(i));
@@ -429,16 +461,32 @@ static void StructComparator(const Vector &left, const Vector &right, int8_t *re
 		case ExpressionType::COMPARE_LESSTHANOREQUALTO:
 		case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
 		case ExpressionType::COMPARE_EQUAL:
-		case ExpressionType::COMPARE_NOTEQUAL:
+		case ExpressionType::COMPARE_NOTEQUAL: {
 			// children always compare with distinct semantics - a NULL child makes the structs distinct
 			// rather than the result NULL, matching the Value comparison path. only a NULL struct itself
 			// makes the result NULL, which the validity pass above handled
-			DistinctComparatorTypeSwitch(lchildren[child_idx], rchildren[child_idx], child_result.get(),
-			                             remaining_lhs_sel, remaining_rhs_sel, remaining_count);
+			auto &lchild = lchildren[child_idx];
+			auto &rchild = rchildren[child_idx];
+			if (lchild.GetVectorType() == VectorType::CONSTANT_VECTOR &&
+			    rchild.GetVectorType() == VectorType::CONSTANT_VECTOR) {
+				int8_t order = 0;
+				auto &first = *FlatVector::IncrementalSelectionVector();
+				DistinctComparatorTypeSwitch(lchild, rchild, &order, first, first, 1);
+				if (order != Comparator::VALUES_ARE_EQUAL) {
+					for (idx_t i = 0; i < remaining_count; i++) {
+						result_data[remaining_result_sel.get_index(i)] = order;
+					}
+					remaining_count = 0;
+				}
+				break;
+			}
+			DistinctComparatorTypeSwitch(lchild, rchild, child_result.get(), remaining_lhs_sel, remaining_rhs_sel,
+			                             remaining_count);
 			remaining_count = NestedScatter(child_result.get(), result_data, remaining_count, remaining_lhs_sel,
 			                                remaining_rhs_sel, remaining_result_sel, child_validity, nullptr,
 			                                [](int8_t c, bool n) { return c != Comparator::VALUES_ARE_EQUAL || n; });
 			break;
+		}
 		default:
 			throw InternalException("Invalid STRUCT Comparison");
 		}
@@ -930,29 +978,6 @@ static void DistinctExecuteGenericLoop(const T *__restrict ldata, const T *__res
 	}
 }
 
-template <class T, class OP, bool LEFT_FLAT, bool LEFT_NULLS>
-static void DistinctExecuteConstantRightLoop(const T *__restrict ldata, const T &rvalue, int8_t *__restrict result_data,
-                                             const SelectionVector &lsel, idx_t count, const ValidityMask &lmask) {
-	for (idx_t i = 0; i < count; i++) {
-		const auto lindex = LEFT_FLAT ? i : lsel.get_index(i);
-		result_data[i] =
-		    OP::template Operation<T>(ldata[lindex], rvalue, LEFT_NULLS && !lmask.RowIsValid(lindex), false);
-	}
-}
-
-template <class T, class OP, bool LEFT_FLAT>
-static void DistinctExecuteConstantRight(const UnifiedVectorFormat &ldata, const T &rvalue, int8_t *result_data,
-                                         idx_t count) {
-	const auto lvalues = UnifiedVectorFormat::GetData<T>(ldata);
-	if (ldata.validity.CanHaveNull()) {
-		DistinctExecuteConstantRightLoop<T, OP, LEFT_FLAT, true>(lvalues, rvalue, result_data, *ldata.sel, count,
-		                                                         ldata.validity);
-	} else {
-		DistinctExecuteConstantRightLoop<T, OP, LEFT_FLAT, false>(lvalues, rvalue, result_data, *ldata.sel, count,
-		                                                          ldata.validity);
-	}
-}
-
 template <class T, class OP>
 static void DistinctExecuteConstant(const Vector &left, const Vector &right, Vector &result) {
 	result.SetVectorType(VectorType::CONSTANT_VECTOR);
@@ -975,11 +1000,8 @@ static void DistinctExecute(const Vector &left, const Vector &right, Vector &res
 		auto result_data = FlatVector::GetDataMutable<int8_t>(result);
 		const auto rvalues = UnifiedVectorFormat::GetData<T>(rdata);
 		if (right.GetVectorType() == VectorType::CONSTANT_VECTOR && !ConstantVector::IsNull(right)) {
-			if (ldata.sel->IsSet()) {
-				DistinctExecuteConstantRight<T, OP, false>(ldata, rvalues[0], result_data, count);
-			} else {
-				DistinctExecuteConstantRight<T, OP, true>(ldata, rvalues[0], result_data, count);
-			}
+			DistinctExecuteConstantRight<T, OP>(UnifiedVectorFormat::GetData<T>(ldata), ldata.validity, *ldata.sel,
+			                                    rvalues[0], result_data, count);
 		} else {
 			DistinctExecuteGenericLoop<T, OP>(UnifiedVectorFormat::GetData<T>(ldata), rvalues, result_data, ldata.sel,
 			                                  rdata.sel, count, ldata.validity, rdata.validity);

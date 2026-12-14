@@ -25,8 +25,12 @@
 #include <absl/strings/match.h>
 
 #include <array>
+#include <cstring>
+#include <iresearch/catalog/default/default_types.hpp>
+#include <iresearch/common/number_text.hpp>
 #include <iresearch/common/vector/vector_iterator.hpp>
 #include <iresearch/common/vector/vector_writer.hpp>
+#include <type_traits>
 
 #include "connector/common.h"
 #include "pg/types/cast.h"
@@ -46,20 +50,97 @@ duckdb::BoundCastInfo BindTextToRange(duckdb::BindCastInput& input,
           InitRangeCast};
 }
 
-void AppendBound(std::string& out, std::string_view value) {
-  SDB_ASSERT(!value.empty() && !absl::c_any_of(value, [](char c) {
+struct DecimalBound {
+  NumRange::Element value;
+  uint8_t scale;
+};
+
+uint32_t Size(const DecimalBound& bound) {
+  return duckdb::NumberText::DecimalSize(bound.value, bound.scale);
+}
+
+char* Write(char* out, const DecimalBound& bound) {
+  return duckdb::NumberText::WriteDecimalWith<duckdb::NumberText::Default>(
+    bound.value, bound.scale, out);
+}
+
+struct TextBound {
+  std::string_view text;
+  bool quoted;
+};
+
+TextBound QuoteBound(std::string_view text) {
+  SDB_ASSERT(!text.empty() && !absl::c_any_of(text, [](char c) {
     return c == '"' || c == '\\' || c == '(' || c == ')' || c == '[' ||
            c == ']' || c == ',';
   }));
-  const bool quote = absl::c_any_of(value, [](char c) {
-    return absl::ascii_isspace(static_cast<unsigned char>(c));
-  });
-  if (quote) {
-    out.push_back('"');
+  return {.text = text,
+          .quoted = absl::c_any_of(text, [](char c) {
+            return absl::ascii_isspace(static_cast<unsigned char>(c));
+          })};
+}
+
+uint32_t Size(const TextBound& bound) {
+  return static_cast<uint32_t>(bound.text.size() + (bound.quoted ? 2 : 0));
+}
+
+char* Write(char* out, const TextBound& bound) {
+  if (bound.quoted) {
+    *out++ = '"';
   }
-  out.append(value);
-  if (quote) {
-    out.push_back('"');
+  std::memcpy(out, bound.text.data(), bound.text.size());
+  out += bound.text.size();
+  if (bound.quoted) {
+    *out++ = '"';
+  }
+  return out;
+}
+
+template<typename Bound>
+void WriteRanges(const duckdb::RecursiveUnifiedVectorFormat& ranges,
+                 duckdb::Vector& result, duckdb::idx_t count,
+                 const Bound& lower_of, const Bound& upper_of) {
+  using Piece =
+    std::invoke_result_t<const Bound&, duckdb::idx_t, duckdb::idx_t>;
+  auto writer = duckdb::FlatVector::Writer<duckdb::string_t>(result, count);
+  const RangeFlagsReader flags_of{ranges};
+  for (duckdb::idx_t row = 0; row < count; ++row) {
+    const auto index = ranges.unified.sel->get_index(row);
+    if (!ranges.unified.validity.RowIsValid(index)) {
+      writer.WriteNull();
+      continue;
+    }
+    const auto flags = flags_of[index];
+    if (flags & kRangeEmpty) {
+      writer.WriteValue(duckdb::string_t{"empty"});
+      continue;
+    }
+    const bool lower_finite = !(flags & kRangeLowerInfinite);
+    const bool upper_finite = !(flags & kRangeUpperInfinite);
+    Piece lower{};
+    Piece upper{};
+    uint32_t size = 3;
+    if (lower_finite) {
+      lower = lower_of(row, index);
+      size += Size(lower);
+    }
+    if (upper_finite) {
+      upper = upper_of(row, index);
+      size += Size(upper);
+    }
+    auto& text = writer.WriteEmptyString(size);
+    auto* out = text.GetDataWriteable();
+    *out++ = flags & kRangeLowerInclusive ? '[' : '(';
+    if (lower_finite) {
+      out = Write(out, lower);
+    }
+    *out++ = ',';
+    if (upper_finite) {
+      out = Write(out, upper);
+    }
+    *out++ = flags & kRangeUpperInclusive ? ']' : ')';
+    SDB_ASSERT(out == text.GetData() + size);
+    text.Finalize();
   }
 }
 
@@ -93,6 +174,7 @@ void ConstructRange(duckdb::DataChunk& args, duckdb::ExpressionState&,
   if constexpr (kFlags) {
     texts.emplace(args.data[2]);
   }
+  const RangeWriter<T> store{result};
   for (duckdb::idx_t row = 0; row < args.size(); ++row) {
     uint8_t flags = kRangeLowerInclusive;
     if constexpr (kFlags) {
@@ -108,8 +190,7 @@ void ConstructRange(duckdb::DataChunk& args, duckdb::ExpressionState&,
     const auto upper = uppers[row];
     flags |=
       (lower ? 0 : kRangeLowerInfinite) | (upper ? 0 : kRangeUpperInfinite);
-    StoreValue(result, row,
-               Make<Traits>(FromFlags<T>(flags, lower.value_or(T{}),
+    store(row, Make<Traits>(FromFlags<T>(flags, lower.value_or(T{}),
                                          upper.value_or(T{}))));
   }
 }
@@ -128,21 +209,23 @@ bool Finish(duckdb::Vector& vector, duckdb::idx_t row, uint8_t flags) {
   if (MakeRange<Traits>(range)) {
     return false;
   }
-  StoreValue(vector, row, range);
+  RangeWriter<T>{vector}(row, range);
   return true;
 }
 
 template<typename Traits>
 bool StorageToRange(duckdb::Vector& source, duckdb::Vector& result,
                     duckdb::idx_t count, duckdb::CastParameters& parameters) {
-  const RangeArg<typename Traits::Element> ranges{source};
+  using T = typename Traits::Element;
+  const RangeArg<T> ranges{source};
+  const RangeWriter<T> store{result};
   bool converted = true;
   for (duckdb::idx_t row = 0; row < count; ++row) {
     auto range = ranges[row];
     if (range) {
       auto error = MakeRange<Traits>(*range);
       if (!error) {
-        StoreValue(result, row, *range);
+        store(row, *range);
         continue;
       }
       InputError(std::move(*error), parameters);
@@ -227,39 +310,32 @@ duckdb::LogicalType RangeStorageType(const duckdb::LogicalType& element) {
 
 bool RangeToText(duckdb::Vector& source, duckdb::Vector& result,
                  duckdb::idx_t count, duckdb::CastParameters& parameters) {
+  const auto ranges = RecursiveFormat(source);
+  const auto& element = ElementType(source.GetType());
+  if (element.id() == duckdb::LogicalTypeId::DECIMAL) {
+    const auto scale = duckdb::DecimalType::GetScale(element);
+    const auto bound = [&](duckdb::idx_t child) {
+      return [scale, values = FieldReader<NumRange::Element>{ranges, child}](
+               duckdb::idx_t, duckdb::idx_t index) {
+        return DecimalBound{.value = values[index], .scale = scale};
+      };
+    };
+    WriteRanges(ranges, result, count, bound(kRangeLowerChild),
+                bound(kRangeUpperChild));
+    return true;
+  }
   auto& children = duckdb::StructVector::GetEntries(source);
   duckdb::Vector lower_text{duckdb::LogicalType::VARCHAR, count};
   duckdb::Vector upper_text{duckdb::LogicalType::VARCHAR, count};
   CastElements(children[kRangeLowerChild], lower_text, count, parameters);
   CastElements(children[kRangeUpperChild], upper_text, count, parameters);
-  duckdb::RecursiveUnifiedVectorFormat ranges;
-  duckdb::Vector::RecursiveToUnifiedFormat(source, ranges);
-  auto lowers = lower_text.Values<duckdb::string_t>();
-  auto uppers = upper_text.Values<duckdb::string_t>();
-  auto writer = duckdb::FlatVector::Writer<duckdb::string_t>(result, count);
-  std::string text;
-  for (duckdb::idx_t row = 0; row < count; ++row) {
-    const auto index = ranges.unified.sel->get_index(row);
-    if (!ranges.unified.validity.RowIsValid(index)) {
-      writer.WriteNull();
-      continue;
-    }
-    const auto flags = ReadRangeFlags(ranges, index);
-    if (flags & kRangeEmpty) {
-      writer.WriteValue(duckdb::string_t{"empty"});
-      continue;
-    }
-    text.assign(flags & kRangeLowerInclusive ? "[" : "(");
-    if (!(flags & kRangeLowerInfinite)) {
-      AppendBound(text, lowers[row].GetValue().AsView());
-    }
-    text.push_back(',');
-    if (!(flags & kRangeUpperInfinite)) {
-      AppendBound(text, uppers[row].GetValue().AsView());
-    }
-    text.push_back(flags & kRangeUpperInclusive ? ']' : ')');
-    writer.WriteValue(duckdb::string_t::Unsafe(text));
-  }
+  const auto bound = [](const duckdb::Vector& texts) {
+    return [texts = texts.Values<duckdb::string_t>()](duckdb::idx_t row,
+                                                      duckdb::idx_t) {
+      return QuoteBound(texts[row].GetValue().AsView());
+    };
+  };
+  WriteRanges(ranges, result, count, bound(lower_text), bound(upper_text));
   return true;
 }
 
@@ -303,7 +379,8 @@ duckdb::LogicalType INT8RANGE() {
 
 duckdb::LogicalType NUMRANGE() {
   static const auto kType =
-    ranges::RangeStorageType(duckdb::LogicalType::DECIMAL(18, 3))
+    ranges::RangeStorageType(
+      duckdb::DefaultTypeGenerator::PostgresNumericType())
       .WithAlias(std::string{kNumrangeAlias});
   return kType;
 }
@@ -337,28 +414,6 @@ bool IsRange(const duckdb::LogicalType& type) {
          absl::c_linear_search(kAliases, type.GetAlias());
 }
 
-uint8_t ReadRangeFlags(const duckdb::RecursiveUnifiedVectorFormat& range,
-                       duckdb::idx_t row) {
-  const auto flag = [&](duckdb::idx_t child) {
-    return ranges::Field<bool>(range, child, row);
-  };
-  if (!flag(kRangeNonemptyChild)) {
-    return kRangeEmpty;
-  }
-  uint8_t flags = 0;
-  if (!flag(kRangeLowerFiniteChild)) {
-    flags |= kRangeLowerInfinite;
-  } else if (!flag(kRangeLowerExclusiveChild)) {
-    flags |= kRangeLowerInclusive;
-  }
-  if (flag(kRangeUpperInfiniteChild)) {
-    flags |= kRangeUpperInfinite;
-  } else if (flag(kRangeUpperInclusiveChild)) {
-    flags |= kRangeUpperInclusive;
-  }
-  return flags;
-}
-
 std::optional<irs::pg::SqlErrorData> ParseRange(std::string_view text,
                                                 ParsedRange& range) {
   const auto malformed = [&](std::string_view detail) {
@@ -379,7 +434,8 @@ std::optional<irs::pg::SqlErrorData> ParseRange(std::string_view text,
   const auto at_delimiter = [&] { return at(',') || at(')') || at(']'); };
   skip_spaces();
   range.flags = 0;
-  if (absl::StartsWithIgnoreCase(text.substr(i), "empty")) {
+  if ((at('e') || at('E')) &&
+      absl::StartsWithIgnoreCase(text.substr(i), "empty")) {
     i += sizeof("empty") - 1;
     skip_spaces();
     if (i != text.size()) {
@@ -394,12 +450,33 @@ std::optional<irs::pg::SqlErrorData> ParseRange(std::string_view text,
     return malformed("Missing left parenthesis or bracket.");
   }
   ++i;
-  const auto bound = [&](std::string& out, uint8_t infinite) {
-    out.clear();
+  const auto bound = [&](ParsedBound& out, uint8_t infinite) {
+    out.text = {};
+    out.escaped = false;
     if (at_delimiter()) {
       range.flags |= infinite;
       return true;
     }
+    static constexpr auto kEndsPlain = [] {
+      std::array<bool, 256> ends{};
+      for (const char c : {',', ')', ']', '"', '\\'}) {
+        ends[static_cast<unsigned char>(c)] = true;
+      }
+      return ends;
+    }();
+    const auto rest = text.substr(i);
+    const auto plain = rest.substr(
+      0, absl::c_find_if(
+           rest,
+           [](char c) { return kEndsPlain[static_cast<unsigned char>(c)]; }) -
+           rest.begin());
+    i += plain.size();
+    if (at_delimiter()) {
+      out.text = plain;
+      return true;
+    }
+    out.escaped = true;
+    out.unescaped.assign(plain);
     bool quoted = false;
     while (quoted || !at_delimiter()) {
       if (i == text.size()) {
@@ -410,17 +487,18 @@ std::optional<irs::pg::SqlErrorData> ParseRange(std::string_view text,
         if (i == text.size()) {
           return false;
         }
-        out.push_back(text[i++]);
+        out.unescaped.push_back(text[i++]);
       } else if (c != '"') {
-        out.push_back(c);
+        out.unescaped.push_back(c);
       } else if (!quoted) {
         quoted = true;
       } else if (at('"')) {
-        out.push_back(text[i++]);
+        out.unescaped.push_back(text[i++]);
       } else {
         quoted = false;
       }
     }
+    out.text = out.unescaped;
     return true;
   };
   if (!bound(range.lower, kRangeLowerInfinite)) {

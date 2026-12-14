@@ -59,7 +59,7 @@ def flags(expression):
 
 t = Test("Every range and multirange function, operator and aggregate on every range type, over "
          "ranges with every kind of bound, every answer recorded from PostgreSQL. numeric bounds "
-         "keep three fractional digits in SereneDB, so where a query shows them each engine's "
+         "keep ten fractional digits in SereneDB, so where a query shows them each engine's "
          "answer is recorded from it.")
 t.statement("SET TimeZone = 'UTC'")
 for kind, element, v, continuous in KINDS:

@@ -23,6 +23,7 @@
 #include <absl/strings/match.h>
 
 #include <array>
+#include <cstring>
 #include <iresearch/common/vector/vector_iterator.hpp>
 #include <iresearch/common/vector/vector_writer.hpp>
 #include <iresearch/function/aggregate_function.hpp>
@@ -69,7 +70,7 @@ bool TextToMultirange(duckdb::Vector& source, duckdb::Vector& result,
       auto writer =
         duckdb::FlatVector::Writer<duckdb::string_t>(range_text, range_count);
       for (const auto text : texts) {
-        writer.WriteValue(duckdb::string_t::Unsafe(text));
+        writer.WriteStringRef(duckdb::string_t::Unsafe(text));
       }
     }
     converted &=
@@ -123,7 +124,6 @@ bool MultirangeToText(duckdb::Vector& source, duckdb::Vector& result,
     duckdb::UnifiedVectorFormat::GetData<duckdb::list_entry_t>(lists);
   auto texts = range_text.Values<duckdb::string_t>();
   auto writer = duckdb::FlatVector::Writer<duckdb::string_t>(result, count);
-  std::string text;
   for (duckdb::idx_t row = 0; row < count; ++row) {
     const auto index = lists.sel->get_index(row);
     if (!lists.validity.RowIsValid(index)) {
@@ -131,15 +131,23 @@ bool MultirangeToText(duckdb::Vector& source, duckdb::Vector& result,
       continue;
     }
     const auto entry = entries[index];
-    text.assign("{");
+    duckdb::idx_t size = 2 + (entry.length ? entry.length - 1 : 0);
     for (duckdb::idx_t i = 0; i < entry.length; ++i) {
-      if (i != 0) {
-        text.push_back(',');
-      }
-      text.append(texts[entry.offset + i].GetValue().AsView());
+      size += texts[entry.offset + i].GetValue().GetSize();
     }
-    text.push_back('}');
-    writer.WriteValue(duckdb::string_t::Safe(text));
+    auto& text = writer.WriteEmptyString(size);
+    auto* out = text.GetDataWriteable();
+    *out++ = '{';
+    for (duckdb::idx_t i = 0; i < entry.length; ++i) {
+      if (i) {
+        *out++ = ',';
+      }
+      const auto range = texts[entry.offset + i].GetValue().AsView();
+      std::memcpy(out, range.data(), range.size());
+      out += range.size();
+    }
+    *out = '}';
+    text.Finalize();
   }
   return true;
 }
@@ -358,7 +366,7 @@ struct RangeIntersectAgg {
       data.ReturnNull();
       return;
     }
-    StoreValue(data.result, data.result_idx, state.range);
+    RangeWriter<T>{data.result}(data.result_idx, state.range);
   }
 };
 
@@ -734,17 +742,18 @@ void FinishMultirange(duckdb::Vector& multirange, duckdb::idx_t row) {
       auto& entry = duckdb::FlatVector::GetDataMutable<duckdb::list_entry_t>(
         multirange)[row];
       auto& child = duckdb::ListVector::GetChildMutable(multirange);
-      duckdb::RecursiveUnifiedVectorFormat format;
-      duckdb::Vector::RecursiveToUnifiedFormat(child, format);
+      const auto format = ranges::RecursiveFormat(child);
+      const ranges::RangeReader<T> reader{format};
       ranges::Multirange<T> values;
       values.reserve(entry.length);
       for (duckdb::idx_t i = 0; i < entry.length; ++i) {
-        values.push_back(ranges::ReadRange<T>(
-          format, format.unified.sel->get_index(entry.offset + i)));
+        values.push_back(
+          reader[format.unified.sel->get_index(entry.offset + i)]);
       }
       values = ranges::Normalize<Traits>(std::move(values));
+      const ranges::RangeWriter<T> store{child};
       for (duckdb::idx_t i = 0; i < values.size(); ++i) {
-        ranges::StoreValue(child, entry.offset + i, values[i]);
+        store(entry.offset + i, values[i]);
       }
       entry.length = values.size();
     });

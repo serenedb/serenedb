@@ -88,13 +88,16 @@ class FrameReader {
     return Scaled(static_cast<U>(MetaAt(f).max));
   }
 
+  template<bool kScaled = true>
   void Read(this auto& self, uint64_t row, uint64_t count, T* out) {
     uint64_t done = 0;
     while (done < count) {
       if constexpr (std::is_integral_v<T>) {
         if (const auto n = self.DecodeDirect(
               row + done, count - done, reinterpret_cast<U*>(out + done))) {
-          self.Rescale(out + done, n);
+          if constexpr (kScaled) {
+            self.Rescale(out + done, n);
+          }
           done += n;
           continue;
         }
@@ -103,10 +106,14 @@ class FrameReader {
       const auto take =
         std::min<uint64_t>(count - done, self._end - (row + done));
       self.Copy(row + done, take, out + done);
-      self.Rescale(out + done, take);
+      if constexpr (kScaled) {
+        self.Rescale(out + done, take);
+      }
       done += take;
     }
   }
+
+  uint64_t Scale() const noexcept { return _f.scale; }
 
   T Get(this auto& self, uint64_t row) {
     self.Seek(row);

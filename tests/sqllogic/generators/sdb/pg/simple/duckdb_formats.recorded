@@ -752,13 +752,13 @@ d6f73f0d77c4ada6
 	STRUCT(nonempty BOOLEAN, lower_finite BOOLEAN, lower BIGINT, lower_exclusive BOOLEAN, upper_infinite BOOLEAN, upper BIGINT, upper_inclusive BOOLEAN)	STRUCT(nonempty BOOLEAN, lower_finite BOOLEAN, lower BIGINT, lower_exclusive BOOLEAN, upper_infinite BOOLEAN, upper BIGINT, upper_inclusive BOOLEAN)[]
 ccf518f00318ce6e
 	id	v	a
-	1	[1.500,2.500]	['[1.500,2.500]', NULL]
+	1	[1.5000000000,2.5000000000]	['[1.5000000000,2.5000000000]', NULL]
 	2	empty	[empty, NULL]
 	3	NULL	NULL
 983f113ebd40d662
 	id	v	a
-	1	{"nonempty":true,"lower_finite":true,"lower":1.500,"lower_exclusive":false,"upper_infinite":false,"upper":2.500,"upper_inclusive":true}	[{"nonempty":true,"lower_finite":true,"lower":1.500,"lower_exclusive":false,"upper_infinite":false,"upper":2.500,"upper_inclusive":true},null]
-	2	{"nonempty":false,"lower_finite":false,"lower":0.000,"lower_exclusive":false,"upper_infinite":false,"upper":0.000,"upper_inclusive":false}	[{"nonempty":false,"lower_finite":false,"lower":0.000,"lower_exclusive":false,"upper_infinite":false,"upper":0.000,"upper_inclusive":false},null]
+	1	{"nonempty":true,"lower_finite":true,"lower":1.5000000000,"lower_exclusive":false,"upper_infinite":false,"upper":2.5000000000,"upper_inclusive":true}	[{"nonempty":true,"lower_finite":true,"lower":1.5000000000,"lower_exclusive":false,"upper_infinite":false,"upper":2.5000000000,"upper_inclusive":true},null]
+	2	{"nonempty":false,"lower_finite":false,"lower":0.0000000000,"lower_exclusive":false,"upper_infinite":false,"upper":0.0000000000,"upper_inclusive":false}	[{"nonempty":false,"lower_finite":false,"lower":0.0000000000,"lower_exclusive":false,"upper_infinite":false,"upper":0.0000000000,"upper_inclusive":false},null]
 	3	NULL	NULL
 93e3f2bd67382388
 	v	a

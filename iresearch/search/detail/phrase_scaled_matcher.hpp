@@ -52,7 +52,7 @@ inline void CountMatch(MatchResult& res, int64_t extra,
 }
 
 inline uint32_t FreqOf(const MatchResult& res) noexcept {
-  return std::saturate_cast<uint32_t>(res.freq);
+  return std::saturating_cast<uint32_t>(res.freq);
 }
 
 inline score_t ScaleOf(const MatchResult& res) noexcept {

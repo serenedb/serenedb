@@ -6,6 +6,7 @@
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/file_system.hpp"
+#include "iresearch/formats/copy_options.hpp"
 
 namespace duckdb {
 
@@ -102,6 +103,7 @@ struct PostgresBinaryReadBindData : public TableFunctionData {
 	std::vector<LogicalType> types;
 	std::vector<PostgresType> postgres_types;
 	idx_t buffer_size = PostgresBinaryFileReader::DEFAULT_BUFFER_SIZE;
+	FileCompressionType compression = FileCompressionType::AUTO_DETECT;
 
 	std::unique_ptr<FunctionData> Copy() const override {
 		auto copy = std::make_unique<PostgresBinaryReadBindData>();
@@ -110,11 +112,13 @@ struct PostgresBinaryReadBindData : public TableFunctionData {
 		copy->types = types;
 		copy->postgres_types = postgres_types;
 		copy->buffer_size = buffer_size;
+		copy->compression = compression;
 		return std::move(copy);
 	}
 	bool Equals(const FunctionData &other_p) const override {
 		auto &other = other_p.Cast<PostgresBinaryReadBindData>();
-		return file_path == other.file_path && names == other.names;
+		return file_path == other.file_path && names == other.names && types == other.types &&
+		       buffer_size == other.buffer_size && compression == other.compression;
 	}
 };
 
@@ -129,6 +133,11 @@ std::unique_ptr<FunctionData> PostgresBinaryCopyFunction::PostgresBinaryReadBind
                                                                             std::vector<LogicalType> &expected_types) {
 	auto result = std::make_unique<PostgresBinaryReadBindData>();
 	result->file_path = info.info.file_path;
+	auto compression = info.info.options.find("file_compression");
+	if (compression != info.info.options.end()) {
+		auto dialect = CopyDialect::ForPostgres(CopyFormat::BINARY, true);
+		result->compression = ParseCopyOption(dialect, compression->first, compression->second).compression;
+	}
 	result->names = expected_names;
 	result->types = expected_types;
 	for (auto &type : expected_types) {
@@ -143,7 +152,8 @@ static std::unique_ptr<GlobalTableFunctionState> PostgresBinaryReadInitGlobal(Cl
 	auto result = std::make_unique<PostgresBinaryReadGlobalState>();
 	PostgresTypeConfig type_config = PostgresTypeConfig::FromContext(context);
 	result->reader = std::make_unique<PostgresBinaryFileReader>(context, bind_data.file_path, bind_data.types,
-	                                                     bind_data.postgres_types, type_config, bind_data.buffer_size);
+	                                                     bind_data.postgres_types, type_config, bind_data.compression,
+	                                                     bind_data.buffer_size);
 	return std::move(result);
 }
 
@@ -185,6 +195,14 @@ static std::unique_ptr<FunctionData> ReadPostgresBinaryBind(ClientContext &conte
 
 	if (input.named_parameters.contains("buffer_size")) {
 		result->buffer_size = input.named_parameters.at("buffer_size").GetValue<uint64_t>();
+		if (result->buffer_size < PostgresBinaryFileReader::COPY_FILE_HEADER_SIZE) {
+			throw BinderException("buffer_size must be at least %llu bytes to hold the Postgres binary COPY header",
+			                      PostgresBinaryFileReader::COPY_FILE_HEADER_SIZE);
+		}
+	}
+	auto compression = input.named_parameters.find("file_compression");
+	if (compression != input.named_parameters.end()) {
+		result->compression = ParseFileCompressionOption(compression->second);
 	}
 
 	return std::move(result);
@@ -197,6 +215,8 @@ static void PostgresBinaryReadSerialize(Serializer &serializer, const optional_p
 	serializer.WriteProperty(101, "names", bind_data.names);
 	serializer.WriteProperty(102, "types", bind_data.types);
 	serializer.WriteProperty(103, "buffer_size", bind_data.buffer_size);
+	serializer.WritePropertyWithDefault(104, "file_compression", bind_data.compression.ToString(),
+	                                    FileCompressionType::AUTO_DETECT.ToString());
 }
 
 static std::unique_ptr<FunctionData> PostgresBinaryReadDeserialize(Deserializer &deserializer,
@@ -206,6 +226,8 @@ static std::unique_ptr<FunctionData> PostgresBinaryReadDeserialize(Deserializer 
 	deserializer.ReadProperty(101, "names", result->names);
 	deserializer.ReadProperty(102, "types", result->types);
 	deserializer.ReadProperty(103, "buffer_size", result->buffer_size);
+	result->compression = deserializer.ReadPropertyWithExplicitDefault<std::string>(
+	    104, "file_compression", FileCompressionType::AUTO_DETECT.ToString());
 	for (auto &type : result->types) {
 		result->postgres_types.push_back(PostgresUtils::CreateEmptyPostgresType(type));
 	}
@@ -227,7 +249,9 @@ PostgresBinaryCopyFunction::PostgresBinaryCopyFunction() : CopyFunction("postgre
 static FunctionSignature ReadPostgresBinarySignature() {
 	FunctionSignature signature;
 	signature.AddParameter("file_path", LogicalType::VARCHAR).WithTypedKwargs("options", [&](TypedKwargs &options) {
-		options.Add("columns", LogicalType::ANY).Add("buffer_size", LogicalType::UBIGINT);
+		options.Add("columns", LogicalType::ANY)
+		    .Add("buffer_size", LogicalType::UBIGINT)
+		    .Add("file_compression", LogicalType::VARCHAR);
 	});
 	return signature;
 }

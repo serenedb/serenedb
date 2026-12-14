@@ -14,19 +14,15 @@ static std::vector<column_t> MakeSequentialColumnIds(idx_t count) {
 
 PostgresBinaryFileReader::PostgresBinaryFileReader(ClientContext &context, const std::string &file_path,
                                                    std::vector<LogicalType> types_p, std::vector<PostgresType> postgres_types_p,
-                                                   PostgresTypeConfig type_config, idx_t buffer_size_p)
+                                                   PostgresTypeConfig type_config, const FileCompressionType &compression,
+                                                   idx_t buffer_size_p)
     : column_ids(MakeSequentialColumnIds(types_p.size())),
-      parser(std::move(types_p), std::move(postgres_types_p), type_config), buffer_size(buffer_size_p), file_offset(0),
-      leftover(0), leftover_offset(0), finished(false), header_scanned(false) {
+      parser(std::move(types_p), std::move(postgres_types_p), type_config), buffer_size(buffer_size_p) {
 	auto &fs = FileSystem::GetFileSystem(context);
-	file_handle = fs.OpenFile(file_path, FileFlags::FILE_FLAGS_READ);
-	file_size = file_handle->GetFileSize();
-	if (file_size == 0) {
-		throw IOException("Postgres binary file '%s' is empty", file_path);
-	}
+	file_handle = fs.OpenFile(file_path, FileFlags::FILE_FLAGS_READ | compression);
 	read_buffer = std::make_unique<data_t[]>(buffer_size);
 	if (!FillBuffer()) {
-		throw IOException("Failed to read postgres binary file '%s'", file_path);
+		throw IOException("Postgres binary file '%s' is empty", file_path);
 	}
 	parser.CheckHeader();
 }
@@ -36,9 +32,6 @@ bool PostgresBinaryFileReader::ReadChunk(DataChunk &output) {
 		if (parser.ReadChunk(output, column_ids)) {
 			return true;
 		}
-		if (finished) {
-			return false;
-		}
 		if (!FillBuffer()) {
 			return false;
 		}
@@ -47,24 +40,17 @@ bool PostgresBinaryFileReader::ReadChunk(DataChunk &output) {
 }
 
 bool PostgresBinaryFileReader::FillBuffer() {
-	if (file_offset >= file_size && leftover == 0) {
-		finished = true;
-		return false;
-	}
-
 	if (leftover > 0) {
 		memmove(read_buffer.get(), read_buffer.get() + leftover_offset, leftover);
 	}
 
-	idx_t to_read = MinValue(buffer_size - leftover, file_size - file_offset);
-	if (to_read > 0) {
-		file_handle->Read(read_buffer.get() + leftover, to_read, file_offset);
-		file_offset += to_read;
+	idx_t total = leftover;
+	while (!eof && total < buffer_size) {
+		auto bytes = NumericCast<idx_t>(file_handle->Read(read_buffer.get() + total, buffer_size - total));
+		eof = bytes == 0;
+		total += bytes;
 	}
-
-	idx_t total = leftover + to_read;
 	if (total == 0) {
-		finished = true;
 		return false;
 	}
 
@@ -76,7 +62,7 @@ bool PostgresBinaryFileReader::FillBuffer() {
 	idx_t valid = FindLastCompleteRow(read_buffer.get() + scan_offset, total - scan_offset);
 	if (valid > 0) {
 		valid += scan_offset;
-	} else if (file_offset >= file_size) {
+	} else if (eof) {
 		valid = total;
 	} else if (scan_offset > 0) {
 		// no complete row fits next to the header. The header is a boundary of its own, so hand the parser

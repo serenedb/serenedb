@@ -10,6 +10,7 @@
 
 #include "iresearch/postgres/postgres_binary_parser.hpp"
 #include "iresearch/main/client_context.hpp"
+#include "iresearch/common/enums/file_compression_type.hpp"
 #include "iresearch/common/file_system.hpp"
 
 namespace duckdb {
@@ -23,7 +24,7 @@ public:
 
 	PostgresBinaryFileReader(ClientContext &context, const std::string &file_path, std::vector<LogicalType> types,
 	                         std::vector<PostgresType> postgres_types, PostgresTypeConfig type_config,
-	                         idx_t buffer_size = DEFAULT_BUFFER_SIZE);
+	                         const FileCompressionType &compression, idx_t buffer_size);
 
 	bool ReadChunk(DataChunk &output);
 
@@ -37,12 +38,10 @@ private:
 	std::unique_ptr<FileHandle> file_handle;
 	std::unique_ptr<data_t[]> read_buffer;
 	idx_t buffer_size;
-	idx_t file_size;
-	idx_t file_offset;
-	idx_t leftover;
-	idx_t leftover_offset;
-	bool finished;
-	bool header_scanned;
+	idx_t leftover = 0;
+	idx_t leftover_offset = 0;
+	bool eof = false;
+	bool header_scanned = false;
 };
 
 } // namespace duckdb

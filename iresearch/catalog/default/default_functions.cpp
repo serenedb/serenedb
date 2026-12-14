@@ -11,6 +11,9 @@
 #include "iresearch/main/database.hpp"
 #include "iresearch/common/case_insensitive_map.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 static const DefaultMacro internal_macros[] = {
@@ -265,7 +268,7 @@ unique_ptr<CreateMacroInfo> DefaultFunctionGenerator::CreateInternalMacroInfo(co
 	auto bind_info = make_uniq<CreateMacroInfo>(CatalogType::MACRO_ENTRY);
 	// Build a full CREATE MACRO statement and let the parser handle parameters, types, and defaults.
 	// macro_definition may contain multiple comma-separated overloads, e.g. "(x) AS x, (x, y) AS x+y".
-	auto sql = StringUtil::Format("CREATE MACRO __dummy__%s", default_macro.macro_definition);
+	auto sql = absl::StrCat("CREATE MACRO __dummy__", default_macro.macro_definition);
 	parser.ParseQuery(sql);
 	D_ASSERT(parser.statements.size() == 1);
 	D_ASSERT(parser.statements[0]->type == StatementType::CREATE_STATEMENT);
@@ -342,7 +345,7 @@ unique_ptr<CatalogEntry> DefaultFunctionGenerator::CreateDefaultEntry(ClientCont
 vector<Identifier> DefaultFunctionGenerator::GetDefaultEntries() {
 	vector<Identifier> result;
 	auto add_entry = [&](const DefaultMacro &macro) {
-		if (StringUtil::Lower(macro.name) != macro.name) {
+		if (absl::AsciiStrToLower(macro.name) != macro.name) {
 			throw InternalException("Default macro name %s should be lowercase", macro.name);
 		}
 		if (ServesDefaults(schema.name, macro.schema)) {

@@ -171,7 +171,7 @@ void SetByteFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                      duckdb::Vector& result) {
   duckdb::TernaryExecutor::Execute<duckdb::string_t, int32_t, int32_t,
                                    duckdb::string_t>(
-    args.data[0], args.data[1], args.data[2], result, args.size(),
+    args.data[0], args.data[1], args.data[2], result,
     [&](duckdb::string_t data, int32_t offset,
         int32_t value) -> duckdb::string_t {
       if (offset < 0 || offset >= static_cast<int32_t>(data.GetSize())) {
@@ -212,7 +212,7 @@ void SetBitFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                     duckdb::Vector& result) {
   duckdb::TernaryExecutor::Execute<duckdb::string_t, int64_t, int32_t,
                                    duckdb::string_t>(
-    args.data[0], args.data[1], args.data[2], result, args.size(),
+    args.data[0], args.data[1], args.data[2], result,
     [&](duckdb::string_t data, int64_t bit_offset,
         int32_t value) -> duckdb::string_t {
       if (bit_offset < 0 ||
@@ -762,7 +762,7 @@ void PgFormatFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
   // Flatten all vectors
   std::vector<duckdb::UnifiedVectorFormat> vdata(ncols);
   for (duckdb::idx_t c = 0; c < ncols; c++) {
-    args.data[c].ToUnifiedFormat(count, vdata[c]);
+    args.data[c].ToUnifiedFormat(vdata[c]);
   }
 
   auto result_data =
@@ -1088,7 +1088,7 @@ void RegexpInstrFunction(duckdb::DataChunk& args,
 
   std::vector<duckdb::UnifiedVectorFormat> vdata(args.ColumnCount());
   for (duckdb::idx_t c = 0; c < args.ColumnCount(); c++) {
-    args.data[c].ToUnifiedFormat(args.size(), vdata[c]);
+    args.data[c].ToUnifiedFormat(vdata[c]);
   }
 
   auto result_data = duckdb::FlatVector::GetDataMutable<int64_t>(result);
@@ -1324,7 +1324,7 @@ void ByteaSubstringFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
   } else {
     duckdb::TernaryExecutor::Execute<duckdb::string_t, int64_t, int64_t,
                                      duckdb::string_t>(
-      args.data[0], args.data[1], args.data[2], result, args.size(),
+      args.data[0], args.data[1], args.data[2], result,
       [](duckdb::string_t data, int64_t start, int64_t length) {
         return duckdb::string_t{ByteaSubstring(data.AsView(), start, length)};
       });

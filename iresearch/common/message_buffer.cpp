@@ -70,9 +70,9 @@ std::span<uint8_t> Buffer::Reserve(size_t min_capacity, size_t chunk_bytes) {
 }
 
 void Buffer::CommitWrite(size_t size) {
+	AddCommitted(size);
 	_tail->AdjustEnd(size);
 	_committed.store(BufferOffset {_tail, _tail->GetEnd()}, std::memory_order_release);
-	AddCommitted(size, std::memory_order_release);
 }
 
 namespace {
@@ -93,12 +93,6 @@ std::string_view Buffer::Front() noexcept {
 	return {reinterpret_cast<const char *>(data.data()), data.size()};
 }
 
-size_t Buffer::ReadableSize() noexcept {
-	const size_t committed = _total_committed.load(std::memory_order_acquire);
-	RefreshReadable();
-	return committed - _total_consumed.load(std::memory_order_relaxed);
-}
-
 BufferOffset Buffer::FirstReadable() const noexcept {
 	D_ASSERT(_consumed);
 	const Chunk *chunk = _head;
@@ -113,24 +107,30 @@ SequenceView Buffer::ReadableView() noexcept {
 	return _consumed ? SequenceView {FirstReadable(), _consumed} : SequenceView {};
 }
 
-SequenceView Buffer::ReadableView(size_t length) noexcept {
+SequenceView Buffer::ReadableView(size_t length, ReadCursor &cursor) noexcept {
 	RefreshReadable();
-	if (length == 0) {
+	if (length == 0 || !_consumed) {
 		return {};
 	}
-	const BufferOffset begin = FirstReadable();
-	const Chunk *chunk = begin.chunk;
-	size_t pos = begin.in_chunk;
+	const size_t consumed = _total_consumed.load(std::memory_order_relaxed);
+	if (!cursor.at || cursor.consumed != consumed) {
+		cursor = {FirstReadable(), length, consumed};
+	}
+	auto &at = cursor.at;
+	auto &left = cursor.left;
 	for (;;) {
-		const size_t available = ReadableEndOf(chunk, _consumed) - pos;
-		if (length <= available) {
-			return SequenceView {begin, BufferOffset {chunk, pos + length}};
+		const size_t available = ReadableEndOf(at.chunk, _consumed) - at.in_chunk;
+		if (left <= available) {
+			return SequenceView {FirstReadable(), BufferOffset {at.chunk, at.in_chunk + left}};
 		}
-		length -= available;
-		D_ASSERT(chunk != _consumed.chunk);
-		chunk = chunk->Next();
-		D_ASSERT(chunk);
-		pos = chunk->GetBegin();
+		left -= available;
+		if (at.chunk == _consumed.chunk) {
+			at.in_chunk += available;
+			return {};
+		}
+		at.chunk = at.chunk->Next();
+		D_ASSERT(at.chunk);
+		at.in_chunk = at.chunk->GetBegin();
 	}
 }
 
@@ -244,7 +244,7 @@ ChunkPool::~ChunkPool() {
 }
 
 Chunk *ChunkPool::Take(size_t capacity) {
-	std::lock_guard<std::mutex> lock(_lock);
+	absl::MutexLock lock {_lock};
 	if (_chunks.empty() || _chunks.back()->Capacity() < capacity) {
 		return nullptr;
 	}
@@ -255,7 +255,7 @@ Chunk *ChunkPool::Take(size_t capacity) {
 }
 
 void ChunkPool::Resize(size_t limit) {
-	std::lock_guard<std::mutex> lock(_lock);
+	absl::MutexLock lock {_lock};
 	_limit = limit;
 	while (_chunks.size() > _limit) {
 		Chunk::Destroy(_chunks.back());
@@ -264,7 +264,7 @@ void ChunkPool::Resize(size_t limit) {
 }
 
 void ChunkPool::Give(Chain chain) {
-	std::lock_guard<std::mutex> lock(_lock);
+	absl::MutexLock lock {_lock};
 	while (chain.head) {
 		auto *chunk = std::exchange(chain.head, chain.head->DetachNext());
 		if (_chunks.size() < _limit) {

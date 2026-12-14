@@ -613,10 +613,10 @@ void FillCases(Table& table, uint64_t seed) {
     }
     const auto column = table.picks.size() - 1;
     for (duckdb::idx_t row = 0; row < kRows; ++row) {
-      table.chunk.SetValue(column, row, cases[picks[row]].value);
+      table.chunk.data[column].SetValue(row, cases[picks[row]].value);
     }
   }
-  table.chunk.SetCardinality(kRows);
+  table.chunk.SetCardinalityUnsafe(kRows);
 }
 
 using Texts = std::vector<std::vector<std::optional<std::string_view>>>;
@@ -733,7 +733,7 @@ std::string Reference(sdb::pg::SerializationContext& ctx,
   for (size_t column = 0; column < types.size(); ++column) {
     if (formats[column] == VarFormat::Binary) {
       binary[column] = sdb::pg::GetSerialization(types[column], ctx);
-      duckdb::Vector::RecursiveToUnifiedFormat(chunk.data[column], chunk.size(),
+      duckdb::Vector::RecursiveToUnifiedFormat(chunk.data[column],
                                                decoded[column]);
     }
   }
@@ -905,18 +905,18 @@ void FillRandom(duckdb::DataChunk& chunk,
     duckdb::vector<duckdb::LogicalType>{types.begin(), types.end()}, kRows);
   for (size_t column = 0; column < types.size(); ++column) {
     for (duckdb::idx_t row = 0; row < kRows; ++row) {
-      chunk.SetValue(column, row, RandomValue(types[column], rng));
+      chunk.data[column].SetValue(row, RandomValue(types[column], rng));
     }
     if (types[column] == duckdb::LogicalType::VARCHAR) {
-      chunk.SetValue(column, kLongStringRow,
-                     duckdb::Value{std::string(70'000, 'x') + "\t\"\\,|."});
+      chunk.data[column].SetValue(
+        kLongStringRow, duckdb::Value{std::string(70'000, 'x') + "\t\"\\,|."});
     }
     if (types[column] == duckdb::LogicalType::BLOB) {
-      chunk.SetValue(column, kLongBlobRow,
-                     duckdb::Value::BLOB_RAW(std::string(40'000, '\\')));
+      chunk.data[column].SetValue(
+        kLongBlobRow, duckdb::Value::BLOB_RAW(std::string(40'000, '\\')));
     }
   }
-  chunk.SetCardinality(kRows);
+  chunk.SetCardinalityUnsafe(kRows);
 }
 
 bool AllBinary(const Mode& mode, size_t columns) {
@@ -1034,13 +1034,13 @@ TEST(PgSerializeChunkTest, MatchesPostgresForSingleColumnCsv) {
   Texts texts(1);
   for (duckdb::idx_t row = 0; row < kRows; ++row) {
     const auto string = kStrings[row % std::size(kStrings)];
-    chunk.SetValue(0, row,
-                   row % 5 == 0 ? duckdb::Value{duckdb::LogicalType::VARCHAR}
-                                : duckdb::Value{std::string{string}});
+    chunk.data[0].SetValue(row, row % 5 == 0
+                                  ? duckdb::Value{duckdb::LogicalType::VARCHAR}
+                                  : duckdb::Value{std::string{string}});
     texts[0].push_back(row % 5 == 0 ? std::nullopt
                                     : std::optional<std::string_view>{string});
   }
-  chunk.SetCardinality(kRows);
+  chunk.SetCardinalityUnsafe(kRows);
   const Mode mode{
     "csv single column",
     [](sdb::pg::SerializationContext& ctx) {
@@ -1054,7 +1054,7 @@ TEST(PgSerializeChunkTest, MatchesPostgresForSingleColumnCsv) {
 
 TEST(PgSerializeChunkTest, WritesRowsWithoutColumns) {
   duckdb::DataChunk chunk;
-  chunk.SetCardinality(4);
+  chunk.SetCardinalityUnsafe(4);
   auto ctx = Context();
   sdb::message::Buffer out{64, 4096};
   sdb::pg::ChunkSerializer serializer{{}, {}, ctx};

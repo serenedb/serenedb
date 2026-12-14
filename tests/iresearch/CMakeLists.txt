@@ -89,6 +89,7 @@ add_library(
     analysis/wildcard_tokenizer_tests.cpp
     analysis/wordnet_synonyms_tokenizer_tests.cpp
     duckdb/catalog_less_instance_tests.cpp
+    duckdb/checked_arithmetic_tests.cpp
     duckdb/immutable_strings_tests.cpp
     duckdb/row_lexer_tests.cpp
     duckdb/tuple_data_collection_tests.cpp
@@ -134,6 +135,7 @@ add_library(
     index/piece_tests.cpp
     index/segment_writer_tests.cpp
     index/sorted_index_tests.cpp
+    parser/literal_tests.cpp
     parser/lucene_parser_test.cpp
     search/all_filter_tests.cpp
     search/bitset_docs_test.cpp

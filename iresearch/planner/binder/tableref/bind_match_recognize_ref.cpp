@@ -34,6 +34,11 @@
 #include "iresearch/planner/operator/logical_filter.hpp"
 #include "iresearch/planner/operator/logical_window.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 //! main's SelectNode and SelectStatement only default construct, so the members are filled in here
@@ -112,19 +117,16 @@ struct HoistedInputRefs {
 	//! The subquery column standing for this reference, allocated on first use
 	const string &Hoist(const ColumnRefExpression &colref) {
 		// length prefixed, so a dot inside a quoted identifier cannot read as a component boundary
-		string key;
-		for (auto &name : colref.ColumnNames()) {
+		auto key = absl::StrJoin(colref.ColumnNames(), "", [](string *out, const Identifier &name) {
 			const auto &identifier = name.GetIdentifierName();
-			key += to_string(identifier.size());
-			key += ":";
-			key += identifier;
-		}
+			absl::StrAppend(out, identifier.size(), ":", identifier);
+		});
 		auto entry = columns.find(key);
 		if (entry != columns.end()) {
 			return entry->second;
 		}
 		auto hoisted = colref.Copy();
-		auto column = names.Reserve("__mr_ref_" + to_string(columns.size()));
+		auto column = names.Reserve(absl::StrCat("__mr_ref_", columns.size()));
 		// a reference the input itself answers reads the row pattern input, and so every row of the
 		// match; one it does not is the surrounding query's, and the same value on all of them
 		const auto &root = colref.ColumnNames()[0].GetIdentifierName();
@@ -170,7 +172,7 @@ static void HoistInputReferences(unique_ptr<ParsedExpression> &expr, const case_
 			return;
 		}
 		// alias.<name> names one of this clause's own measures rather than a column of the input
-		const auto is_alias = names.size() == 2 && StringUtil::CIEquals("alias", names[0].GetIdentifierName()) &&
+		const auto is_alias = names.size() == 2 && absl::EqualsIgnoreCase("alias", names[0].GetIdentifierName()) &&
 		                      aliases.count(names[1].GetIdentifierName()) > 0;
 		if (!is_alias && !symbols.count(names[0].GetIdentifierName())) {
 			auto alias = expr->GetAlias();
@@ -209,7 +211,7 @@ static void HoistMeasureNavigation(unique_ptr<ParsedExpression> &expr, const Win
                                    vector<unique_ptr<ParsedExpression>> &hoisted, GeneratedNames &names) {
 	if (expr->GetExpressionType() == ExpressionType::FUNCTION) {
 		auto &function = expr->Cast<FunctionExpression>();
-		auto function_name = StringUtil::Upper(function.FunctionName().GetIdentifierName());
+		auto function_name = absl::AsciiStrToUpper(function.FunctionName().GetIdentifierName());
 		// A step always reads the row it steps to, so how much of the match is visible is not its to
 		// say: RUNNING and FINAL belong on the navigation it steps from, not on the step (5.6.2)
 		if (function.FunctionName() == MATCH_RECOGNIZE_RUNNING_MARKER ||
@@ -217,7 +219,7 @@ static void HoistMeasureNavigation(unique_ptr<ParsedExpression> &expr, const Win
 			auto &wrapped = function.GetArguments()[0].GetExpression();
 			if (wrapped.GetExpressionType() == ExpressionType::FUNCTION) {
 				auto wrapped_name =
-				    StringUtil::Upper(wrapped.Cast<FunctionExpression>().FunctionName().GetIdentifierName());
+				    absl::AsciiStrToUpper(wrapped.Cast<FunctionExpression>().FunctionName().GetIdentifierName());
 				if (wrapped_name == "PREV" || wrapped_name == "NEXT") {
 					throw BinderException("%s() always reads the row it steps to, so RUNNING and FINAL cannot be "
 					                      "written in front of it",
@@ -888,12 +890,12 @@ static vector<unique_ptr<Expression>> BindDefineConditions(MatchRecognizeDefineB
 	    *config.pattern, [&](const ColumnRefExpression &colref) {
 		    auto column_name = colref.ColumnNames()[0].GetIdentifierName();
 		    for (auto &existing : define_symbols) {
-			    if (StringUtil::CIEquals(existing, column_name)) {
+			    if (absl::EqualsIgnoreCase(existing, column_name)) {
 				    return;
 			    }
 		    }
 		    for (auto &existing : undefined_symbols) {
-			    if (StringUtil::CIEquals(existing, column_name)) {
+			    if (absl::EqualsIgnoreCase(existing, column_name)) {
 				    return;
 			    }
 		    }
@@ -949,7 +951,7 @@ BoundStatement Binder::Bind(MatchRecognizeRef &ref) {
 	const case_insensitive_set_t input_column_names = input_names;
 	GeneratedNames names(std::move(input_names));
 	const string state_column = names.Reserve("__pattern_window");
-	const string spans_column = names.Reserve(state_column + "_spans");
+	const string spans_column = names.Reserve(absl::StrCat(state_column, "_spans"));
 	HoistedInputRefs input_refs(names, input_column_names, input_tables);
 
 	const auto symbols = CollectSymbols(*ref.config);
@@ -1131,7 +1133,7 @@ BoundStatement Binder::Bind(MatchRecognizeRef &ref) {
 		for (auto &expr : ref.config->measures_expression_list) {
 			D_ASSERT(!expr->GetAlias().empty());
 			measure_names.aliases.push_back(expr->GetAlias());
-			measure_names.columns.push_back(names.Reserve("__mr_measure_" + to_string(measure_names.columns.size())));
+			measure_names.columns.push_back(names.Reserve(absl::StrCat("__mr_measure_", measure_names.columns.size())));
 			auto bound = measure_expression_binder.Bind(expr);
 			// one more measure is now there to be named by the ones after it
 			measures.bound_column_count++;

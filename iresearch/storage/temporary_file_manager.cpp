@@ -1,5 +1,6 @@
 #include "iresearch/storage/temporary_file_manager.hpp"
 
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/common/exception.hpp"
@@ -699,12 +700,12 @@ static string TemporaryFileNamePrefix(DatabaseInstance &db) {
 	return DBConfig::GetConfig(db).SystemObjectName("temp_");
 }
 
-string TemporaryFilePrefix(const string &file_prefix, const TemporaryFileOwner &owner) {
-	return file_prefix + to_string(owner.pid) + "_" + to_string(owner.instance) + "_";
+string TemporaryFilePrefix(std::string_view file_prefix, const TemporaryFileOwner &owner) {
+	return absl::StrCat(file_prefix, owner.pid, "_", owner.instance, "_");
 }
 
-string TemporaryOwnerMarkerName(const string &file_prefix, const TemporaryFileOwner &owner) {
-	return TemporaryFilePrefix(file_prefix, owner) + "owner";
+string TemporaryOwnerMarkerName(std::string_view file_prefix, const TemporaryFileOwner &owner) {
+	return absl::StrCat(file_prefix, owner.pid, "_", owner.instance, "_owner");
 }
 
 //! Only unsigned decimal, so nothing a version naming its files differently wrote can parse
@@ -724,7 +725,7 @@ static bool TryParseDecimal(const string &text, uint64_t &result) {
 }
 
 bool TryParseTemporaryFileOwner(const string &file_prefix, const string &file_name, TemporaryFileOwner &owner) {
-	if (!StringUtil::StartsWith(file_name, file_prefix)) {
+	if (!absl::StartsWith(file_name, file_prefix)) {
 		return false;
 	}
 	auto pid_end = file_name.find('_', file_prefix.size());

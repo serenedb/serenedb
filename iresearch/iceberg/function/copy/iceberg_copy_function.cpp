@@ -8,6 +8,10 @@
 #include "iresearch/iceberg/execution/operator/copy/iceberg_copy.hpp"
 #include "iresearch/iceberg/catalog/rest/api/iceberg_create_table_request.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 static BoundStatement IcebergCopyPlan(Binder &binder, CopyStatement &stmt) {
@@ -47,15 +51,12 @@ static string QualifyPath(FileSystem &fs, const string &raw_path) {
 		path = Path::FromString(FileSystem::GetWorkingDirectory()).Join(path);
 	}
 	// anchor and segments without a trailing separator: "/a/b", or "C:\a\b" on Windows
-	auto local_path = path.GetAnchor() + path.GetPath();
-	std::replace(local_path.begin(), local_path.end(), '\\', '/');
-	if (!StringUtil::StartsWith(local_path, "/")) {
-		local_path = "/" + local_path;
-	}
+	auto local_path = absl::StrCat(path.GetAnchor(), path.GetPath());
+	absl::c_replace(local_path, '\\', '/');
 	// Windows UNC paths keep their server and share as the URI authority
 	auto authority = path.GetAuthority();
-	std::replace(authority.begin(), authority.end(), '\\', '/');
-	return "file://" + authority + local_path;
+	absl::c_replace(authority, '\\', '/');
+	return absl::StrCat("file://", authority, local_path.starts_with('/') ? "" : "/", local_path);
 }
 
 static Value CastCopyOption(const string &name, const vector<Value> &values, const LogicalType &type) {
@@ -75,7 +76,7 @@ static int32_t GetFormatVersion(const CopyInfo &info) {
 	int64_t format_version = 2;
 	for (auto &option : info.options) {
 		auto name = option.first.GetIdentifierName();
-		if (StringUtil::CIEquals(name, "format-version")) {
+		if (absl::EqualsIgnoreCase(name, "format-version")) {
 			format_version = CastCopyOption(name, option.second, LogicalType::BIGINT).GetValue<int64_t>();
 		}
 	}
@@ -137,7 +138,7 @@ CopyIcebergBindData::CopyIcebergBindData(const CopyInfo &info, vector<string> &&
 	// for "format-version".
 	for (auto &option : info.options) {
 		auto name = option.first.GetIdentifierName();
-		if (StringUtil::CIEquals(name, "format-version")) {
+		if (absl::EqualsIgnoreCase(name, "format-version")) {
 			// Reserved: it selects the version of the new table (GetFormatVersion) and is not a table property
 			continue;
 		}
@@ -145,7 +146,7 @@ CopyIcebergBindData::CopyIcebergBindData(const CopyInfo &info, vector<string> &&
 			continue;
 		}
 		auto value = option.second[0].ToString();
-		if (StringUtil::CIEquals(name, "write.data.path") || StringUtil::CIEquals(name, "write.metadata.path")) {
+		if (absl::EqualsIgnoreCase(name, "write.data.path") || absl::EqualsIgnoreCase(name, "write.metadata.path")) {
 			// file paths in the metadata are built from these, so they have to be fully qualified too
 			value = QualifyPath(fs, value);
 		}

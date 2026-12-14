@@ -42,7 +42,7 @@ protected:
 	virtual void LoadEntries(ClientContext &context, PostgresTransaction &transaction) = 0;
 	//! Empty (default) means staleness is never checked once loaded
 	virtual string GetStalenessQuery(ClientContext &context) const {
-		return string();
+		return {};
 	}
 	void TryLoadEntries(ClientContext &context, PostgresTransaction &transaction);
 	void RefreshStalenessSignature(PostgresTransaction &transaction, bool use_transaction_connection);

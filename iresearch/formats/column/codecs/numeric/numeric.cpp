@@ -1721,12 +1721,23 @@ class WideDictionaryReader {
       for (idx_t i = 0; i < accepted_count; ++i) {
         _verdicts[accepted.get_index(i)] = 1;
       }
+      _accepted = static_cast<uint32_t>(accepted_count);
+    }
+    auto* out = duckdb::FlatVector::GetDataMutable<W>(result);
+    if (_accepted == _count && sel_count == count) {
+      Read(row, count, out);
+      return true;
+    }
+    if (_accepted == 0) {
+      sel_count = 0;
+      return true;
     }
     const auto* codes = ReadCodes(row, count);
-    auto* out = duckdb::FlatVector::GetDataMutable<W>(result);
+    const duckdb::SelectionVector every_row;
+    const auto& listed = sel_count == count ? every_row : sel;
     idx_t kept = 0;
     for (idx_t i = 0; i < sel_count; ++i) {
-      const auto at = sel.get_index(i);
+      const auto at = listed.get_index(i);
       const auto code = codes[at];
       if (_verdicts[code] != 0) {
         out[at] = duckdb::Load<W>(_entries + size_t{code} * sizeof(W));
@@ -1790,6 +1801,7 @@ class WideDictionaryReader {
   std::optional<PlainReader<uint32_t>> _plain;
   std::optional<RunsReader<uint32_t>> _runs;
   std::vector<uint8_t> _verdicts;
+  uint32_t _accepted = 0;
   duckdb::buffer_ptr<duckdb::SelectionVector> _sel;
   duckdb::buffer_ptr<duckdb::DictionaryEntry> _dictionary;
 };

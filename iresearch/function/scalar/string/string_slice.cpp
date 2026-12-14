@@ -6,6 +6,8 @@
 #include "iresearch/storage/statistics/string_stats.hpp"
 #include "utf8proc.hpp"
 
+#include <absl/strings/match.h>
+
 namespace duckdb {
 
 namespace {
@@ -61,7 +63,7 @@ unique_ptr<BaseStatistics> PropagateStringSliceStats(FunctionStatisticsInput &in
 	auto max = StringStats::Max(string_stats);
 	idx_t prefix_size = 0;
 	if (!GetPrefixByteLength(min, start_character_index, prefix_size) ||
-	    prefix_size > StringUtil::GetCommonPrefixSize(min, max)) {
+	    prefix_size > absl::FindLongestCommonPrefix(min, max).size()) {
 		return nullptr;
 	}
 

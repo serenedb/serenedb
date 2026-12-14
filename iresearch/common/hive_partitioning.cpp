@@ -11,6 +11,10 @@
 #include "iresearch/common/multi_file/multi_file_list.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 struct PartitioningColumnValue {
@@ -82,45 +86,42 @@ ConvertKnownColRefToConstants(ClientContext &context, unique_ptr<Expression> &ex
 	}
 }
 
-string HivePartitioning::Escape(const string &input) {
+string HivePartitioning::Escape(std::string_view input) {
 	return StringUtil::URLEncode(input);
 }
 
-string HivePartitioning::EscapeValue(const string &input) {
+string HivePartitioning::EscapeValue(std::string_view input) {
 	auto result = Escape(input);
 	// the comparison is case-insensitive because on a case-insensitive file system a value that differs only in
 	// case still lands in the directory that is reserved for NULL values
-	if (!StringUtil::CIEquals(result, DEFAULT_PARTITION_NAME)) {
+	if (!absl::EqualsIgnoreCase(result, DEFAULT_PARTITION_NAME)) {
 		return result;
 	}
 	// percent-encode the first character so the value gets its own directory while still unescaping back to the
 	// original value
 	static constexpr const char *HEX_DIGIT = "0123456789ABCDEF";
 	const auto first = static_cast<unsigned char>(result[0]);
-	string escaped = "%";
-	escaped += HEX_DIGIT[first >> 4];
-	escaped += HEX_DIGIT[first & 15];
-	escaped += result.substr(1);
-	return escaped;
+	const char percent_encoded[] = {'%', HEX_DIGIT[first >> 4], HEX_DIGIT[first & 15]};
+	return absl::StrCat(std::string_view(percent_encoded, sizeof(percent_encoded)), std::string_view(result).substr(1));
 }
 
-string HivePartitioning::Unescape(const string &input) {
+string HivePartitioning::Unescape(std::string_view input) {
 	return StringUtil::URLDecode(input);
 }
 
-bool HivePartitioning::IsNull(const string &input) {
-	return StringUtil::CIEquals(input, "NULL") || input == DEFAULT_PARTITION_NAME;
+bool HivePartitioning::IsNull(std::string_view input) {
+	return absl::EqualsIgnoreCase(input, "NULL") || input == DEFAULT_PARTITION_NAME;
 }
 
 // matches hive partitions in file name. For example:
 // 	- s3://bucket/var1=value1/bla/bla/var2=value2
 //  - http(s)://domain(:port)/lala/kasdl/var1=value1/?not-a-var=not-a-value
 //  - folder/folder/folder/../var1=value1/etc/.//var2=value2
-std::map<string, string> HivePartitioning::Parse(const string &filename) {
+absl::btree_map<string, string> HivePartitioning::Parse(std::string_view filename) {
 	idx_t partition_start = 0;
 	idx_t equality_sign = 0;
 	bool candidate_partition = true;
-	std::map<string, string> result;
+	absl::btree_map<string, string> result;
 	for (idx_t c = 0; c < filename.size(); c++) {
 		if (filename[c] == '?' || filename[c] == '\n') {
 			// get parameter or newline - not a partition
@@ -130,8 +131,8 @@ std::map<string, string> HivePartitioning::Parse(const string &filename) {
 			// separator
 			if (candidate_partition && equality_sign > partition_start) {
 				// we found a partition with an equality sign
-				string key = filename.substr(partition_start, equality_sign - partition_start);
-				string value = filename.substr(equality_sign + 1, c - equality_sign - 1);
+				string key(filename.substr(partition_start, equality_sign - partition_start));
+				string value(filename.substr(equality_sign + 1, c - equality_sign - 1));
 				result.insert(make_pair(std::move(key), std::move(value)));
 			}
 			partition_start = c + 1;
@@ -147,7 +148,7 @@ std::map<string, string> HivePartitioning::Parse(const string &filename) {
 	return result;
 }
 
-Value HivePartitioning::GetValue(ClientContext &context, const string &key, const string &str_val,
+Value HivePartitioning::GetValue(ClientContext &context, std::string_view key, std::string_view str_val,
                                  const LogicalType &type) {
 	// On SQLNULL, DuckDB writes "__HIVE_DEFAULT_PARTITION__", instead of string version "NULL".
 	if (str_val == DEFAULT_PARTITION_NAME) {
@@ -158,7 +159,7 @@ Value HivePartitioning::GetValue(ClientContext &context, const string &key, cons
 		return Value(Unescape(str_val));
 	}
 	// Handle Hive NULL markers for non-string partition types
-	if (StringUtil::CIEquals(str_val, "NULL")) {
+	if (absl::EqualsIgnoreCase(str_val, "NULL")) {
 		return Value(type);
 	}
 	if (str_val.empty()) {
@@ -171,7 +172,7 @@ Value HivePartitioning::GetValue(ClientContext &context, const string &key, cons
 	auto cast = value.TryCastAs(context, type);
 	if (!cast) {
 		throw InvalidInputException("Unable to cast '%s' (from hive partition column '%s') to: '%s'", value.ToString(),
-		                            StringUtil::Upper(key), type.ToString());
+		                            absl::AsciiStrToUpper(key), type.ToString());
 	}
 	return std::move(*cast);
 }

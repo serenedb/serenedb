@@ -2,7 +2,27 @@
 #include "iresearch/common/printer.hpp"
 #include "iresearch/logging/logger.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <fast_float/fast_float.h>
+
 namespace duckdb {
+
+namespace {
+
+double ParseBoundingBoxValue(const Value &value) {
+	const auto &text = StringValue::Get(value);
+	double result = 0;
+	if (fast_float::from_chars_advanced(text.data(), text.data() + text.size(), result,
+	                                    fast_float::parse_options {fast_float::chars_format::general |
+	                                                               fast_float::chars_format::allow_leading_plus |
+	                                                               fast_float::chars_format::skip_white_space})
+	        .ec != std::errc {}) {
+		throw InternalException("Could not parse '%s' as a double", text);
+	}
+	return result;
+}
+
+} // namespace
 
 IcebergColumnStats IcebergColumnStats::ParseColumnStats(const LogicalType &type, const vector<Value> &col_stats,
                                                         ClientContext &context) {
@@ -37,32 +57,32 @@ IcebergColumnStats IcebergColumnStats::ParseColumnStats(const LogicalType &type,
 			//! Should be handled elsewhere
 			continue;
 		} else if (stats_name == "bbox_xmin") {
-			column_stats.bbox_xmin = std::stod(StringValue::Get(stats_children[1]));
+			column_stats.bbox_xmin = ParseBoundingBoxValue(stats_children[1]);
 		} else if (stats_name == "bbox_xmax") {
-			column_stats.bbox_xmax = std::stod(StringValue::Get(stats_children[1]));
+			column_stats.bbox_xmax = ParseBoundingBoxValue(stats_children[1]);
 		} else if (stats_name == "bbox_ymin") {
-			column_stats.bbox_ymin = std::stod(StringValue::Get(stats_children[1]));
+			column_stats.bbox_ymin = ParseBoundingBoxValue(stats_children[1]);
 			// xmin/xmax/ymin/ymax are always emitted together by the writer; flag XY
 			// once we've seen ymin to know we have at least the 2D bbox.
 			column_stats.has_bbox_xy = true;
 		} else if (stats_name == "bbox_ymax") {
-			column_stats.bbox_ymax = std::stod(StringValue::Get(stats_children[1]));
+			column_stats.bbox_ymax = ParseBoundingBoxValue(stats_children[1]);
 		} else if (stats_name == "bbox_zmin") {
-			column_stats.bbox_zmin = std::stod(StringValue::Get(stats_children[1]));
+			column_stats.bbox_zmin = ParseBoundingBoxValue(stats_children[1]);
 		} else if (stats_name == "bbox_zmax") {
-			column_stats.bbox_zmax = std::stod(StringValue::Get(stats_children[1]));
+			column_stats.bbox_zmax = ParseBoundingBoxValue(stats_children[1]);
 			column_stats.has_bbox_z = true;
 		} else if (stats_name == "bbox_mmin") {
-			column_stats.bbox_mmin = std::stod(StringValue::Get(stats_children[1]));
+			column_stats.bbox_mmin = ParseBoundingBoxValue(stats_children[1]);
 		} else if (stats_name == "bbox_mmax") {
-			column_stats.bbox_mmax = std::stod(StringValue::Get(stats_children[1]));
+			column_stats.bbox_mmax = ParseBoundingBoxValue(stats_children[1]);
 			column_stats.has_bbox_m = true;
 		} else if (stats_name == "geo_types") {
 			// TODO: Iceberg has no standard manifest field for geometry type set
 			continue;
 		} else {
 			// Ignore other stats types
-			DUCKDB_LOG_INFO(context, StringUtil::Format("Did not write column stats %s", stats_name));
+			DUCKDB_LOG_INFO(context, absl::StrCat("Did not write column stats ", stats_name));
 		}
 	}
 	return column_stats;

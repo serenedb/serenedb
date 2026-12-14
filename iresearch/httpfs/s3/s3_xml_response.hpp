@@ -48,7 +48,6 @@ struct S3DeleteObjectsResult {
 
 struct S3CompletedPart {
 	string etag;
-	string checksum_crc32c;
 };
 
 struct S3XMLResponseParser {
@@ -59,7 +58,7 @@ struct S3XMLResponseParser {
 };
 
 struct S3XMLWriter {
-	static string EscapeText(const string &text);
+	static string EscapeText(std::string_view text);
 	static string WriteDeleteObjectsRequest(const vector<string> &keys, idx_t begin, idx_t end);
 	static string WriteCompleteMultipartUploadRequest(const vector<S3CompletedPart> &parts);
 };

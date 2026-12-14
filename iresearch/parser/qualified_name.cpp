@@ -1,4 +1,7 @@
 #include "iresearch/parser/qualified_name.hpp"
+
+#include <absl/strings/ascii.h>
+#include <absl/strings/str_cat.h>
 #include "iresearch/parser/parsed_data/parse_info.hpp"
 #include "iresearch/common/exception/parser_exception.hpp"
 #include "iresearch/common/string_util.hpp"
@@ -32,16 +35,18 @@ string QualifiedName::QualificationToString(QualifiedNameToStringMode mode) cons
 			// the only qualification is the default schema - hide it
 			continue;
 		}
-		result += SQLIdentifier(component) + ".";
+		absl::StrAppend(&result, SQLIdentifier::ToString(component), ".");
 	}
 	return result;
 }
 
 string QualifiedName::ToString(QualifiedNameToStringMode mode) const {
 	if (path.empty()) {
-		return string();
+		return {};
 	}
-	return QualificationToString(mode) + SQLIdentifier(Name());
+	auto result = QualificationToString(mode);
+	result += SQLIdentifier::ToString(Name());
+	return result;
 }
 
 //! This parses a superset of the strings that the actual SQL parser accepts: it allows whitespace, most special
@@ -73,9 +78,9 @@ vector<Identifier> QualifiedName::ParseComponents(std::string_view input, Identi
 				entry += input[idx];
 			}
 			if (mode == IdentifierCaseMode::LOWERCASE) {
-				entry = StringUtil::Lower(entry);
+				entry = absl::AsciiStrToLower(entry);
 			} else if (mode == IdentifierCaseMode::UPPERCASE) {
-				entry = StringUtil::Upper(entry);
+				entry = absl::AsciiStrToUpper(entry);
 			}
 		}
 		result.emplace_back(std::move(entry));
@@ -128,33 +133,17 @@ QualifiedColumnName::QualifiedColumnName(const BindingAlias &alias, Identifier c
 }
 
 string QualifiedColumnName::ToString() const {
-	string result;
-	if (!catalog.empty()) {
-		result += SQLIdentifier(catalog) + ".";
-	}
-	if (!schema.empty()) {
-		result += SQLIdentifier(schema) + ".";
-	}
-	if (!table.empty()) {
-		result += SQLIdentifier(table) + ".";
-	}
-	result += SQLIdentifier(column);
-	return result;
+	return absl::StrCat(catalog.empty() ? string() : SQLIdentifier::ToString(catalog), catalog.empty() ? "" : ".",
+	                    schema.empty() ? string() : SQLIdentifier::ToString(schema), schema.empty() ? "" : ".",
+	                    table.empty() ? string() : SQLIdentifier::ToString(table), table.empty() ? "" : ".",
+	                    SQLIdentifier::ToString(column));
 }
 
 string QualifiedColumnName::ToDisplayString() const {
-	string result;
-	if (!catalog.empty()) {
-		result += SQLQuotedIdentifier::ToString(catalog) + ".";
-	}
-	if (!schema.empty()) {
-		result += SQLQuotedIdentifier::ToString(schema) + ".";
-	}
-	if (!table.empty()) {
-		result += SQLQuotedIdentifier::ToString(table) + ".";
-	}
-	result += SQLQuotedIdentifier::ToString(column);
-	return result;
+	return absl::StrCat(catalog.empty() ? string() : SQLQuotedIdentifier::ToString(catalog),
+	                    catalog.empty() ? "" : ".", schema.empty() ? string() : SQLQuotedIdentifier::ToString(schema),
+	                    schema.empty() ? "" : ".", table.empty() ? string() : SQLQuotedIdentifier::ToString(table),
+	                    table.empty() ? "" : ".", SQLQuotedIdentifier::ToString(column));
 }
 
 bool QualifiedColumnName::IsQualified() const {

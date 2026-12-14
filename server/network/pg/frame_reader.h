@@ -69,11 +69,12 @@ class FrameReader {
   std::optional<size_t> PeekTotalLength(FrameKind kind) const {
     const size_t offset = kind == FrameKind::Typed ? 1 : 0;
     const size_t header = offset + sizeof(uint32_t);
-    if (_recv.ReadableSize() < header) {
+    const auto head = _recv.ReadableView(header);
+    if (head.Empty()) {
       return std::nullopt;
     }
     std::array<uint8_t, 1 + sizeof(uint32_t)> bytes;
-    _recv.ReadableView(header).CopyTo(bytes.data());
+    head.CopyTo(bytes.data());
     return offset + absl::big_endian::Load32(bytes.data() + offset);
   }
 
@@ -81,6 +82,8 @@ class FrameReader {
   // Linearization buffer for a frame that spans recv chunks (resized on demand,
   // reused across frames); the parser needs a contiguous payload.
   std::string _scratch;
+  // How far the frame that has not fully arrived was already walked.
+  message::ReadCursor _wait;
 };
 
 inline Frame FrameReader::TryAssemble(FrameKind kind, uint32_t max_len) {
@@ -111,8 +114,8 @@ inline Frame FrameReader::TryAssemble(FrameKind kind, uint32_t max_len) {
     if (length > max_len) {
       return Frame{.status = FrameStatus::TooLarge};
     }
-    if (_recv.ReadableSize() >= *total) {
-      const auto flat = _recv.ReadableView(*total).Copy(_scratch);
+    if (const auto view = _recv.ReadableView(*total, _wait); !view.Empty()) {
+      const auto flat = view.Copy(_scratch);
       _recv.Consume(*total);
       const auto split = ParseFrame(flat, kind, max_len);
       return Frame{

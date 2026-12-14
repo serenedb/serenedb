@@ -7,6 +7,8 @@
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/storage/statistics/array_stats.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 static const Identifier &BoundFunctionName(ExpressionState &state) {
@@ -16,7 +18,7 @@ static const Identifier &BoundFunctionName(ExpressionState &state) {
 
 static void ThrowNullElements(const Identifier &func_name, const char *argument) {
 	throw InvalidInputException(
-	    StringUtil::Format("%s: %s can not contain NULL values", SQLIdentifier(func_name), argument));
+	    absl::StrCat(SQLIdentifier::ToString(func_name), ": ", argument, " can not contain NULL values"));
 }
 
 template <class TYPE, class OP>
@@ -50,7 +52,7 @@ static void ListBinaryFold(DataChunk &args, ExpressionState &state, Vector &resu
 		    if (left.length != right.length) {
 			    throw InvalidInputException(
 			        "%s: list dimensions must be equal, got left length '%d' and right length '%d'",
-			        SQLIdentifier(func_name), left.length, right.length);
+			        SQLIdentifier::ToString(func_name), left.length, right.length);
 		    }
 		    if (!OP::ALLOW_EMPTY && left.length == 0) {
 			    return nullopt;
@@ -83,15 +85,16 @@ static unique_ptr<FunctionData> ArrayBinaryBind(BindScalarFunctionInput &input) 
 
 	if (bound_function.GetArguments()[0].id() != LogicalTypeId::ARRAY ||
 	    bound_function.GetArguments()[1].id() != LogicalTypeId::ARRAY) {
-		throw InvalidInputException(StringUtil::Format("%s: Arguments must be arrays of FLOAT or DOUBLE",
-		                                               SQLIdentifier(bound_function.GetName())));
+		throw InvalidInputException(absl::StrCat(SQLIdentifier::ToString(bound_function.GetName()),
+		                                         ": Arguments must be arrays of FLOAT or DOUBLE"));
 	}
 
 	const auto lhs_size = ArrayType::GetSize(bound_function.GetArguments()[0]);
 	const auto rhs_size = ArrayType::GetSize(bound_function.GetArguments()[1]);
 
 	if (lhs_size != rhs_size) {
-		throw BinderException("%s: Array arguments must be of the same size", SQLIdentifier(bound_function.GetName()));
+		throw BinderException("%s: Array arguments must be of the same size",
+		                      SQLIdentifier::ToString(bound_function.GetName()));
 	}
 
 	const auto &lhs_element_type = ArrayType::GetChildType(bound_function.GetArguments()[0]);
@@ -100,13 +103,13 @@ static unique_ptr<FunctionData> ArrayBinaryBind(BindScalarFunctionInput &input) 
 	LogicalType common_type;
 	if (!LogicalType::TryGetMaxLogicalType(context, lhs_element_type, rhs_element_type, common_type)) {
 		throw BinderException("%s: Cannot infer common element type (left = '%s', right = '%s')",
-		                      SQLIdentifier(bound_function.GetName()), lhs_element_type.ToString(),
+		                      SQLIdentifier::ToString(bound_function.GetName()), lhs_element_type.ToString(),
 		                      rhs_element_type.ToString());
 	}
 
 	if (common_type.id() != LogicalTypeId::FLOAT && common_type.id() != LogicalTypeId::DOUBLE) {
 		throw BinderException("%s: Arguments must be arrays of FLOAT or DOUBLE",
-		                      SQLIdentifier(bound_function.GetName()));
+		                      SQLIdentifier::ToString(bound_function.GetName()));
 	}
 
 	bound_function.GetArguments()[0] = LogicalType::ARRAY(common_type, lhs_size);

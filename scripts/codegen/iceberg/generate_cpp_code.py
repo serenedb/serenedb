@@ -121,7 +121,7 @@ inline bool IsString(const JSONValue &value) {{
 }}
 
 inline string GetString(const JSONValue &value) {{
-	return value.GetString();
+	return string(value.GetString());
 }}
 
 inline bool IsInteger(const JSONValue &value) {{
@@ -504,7 +504,7 @@ class CPPClass:
         res = []
 
         res.extend(self.additional_properties.exclude_list)
-        res.append('obj.IterateObject([&](const string &key_str, JSONValue val) {')
+        res.append('obj.IterateObject([&](std::string_view key_str, JSONValue val) {')
         res.append('if (!error.empty()) {')
         res.append('return;')
         res.append('}')
@@ -546,7 +546,7 @@ class CPPClass:
                 'if (!discriminator_val.IsValid() || !discriminator_val.IsString()) {',
                 f'''return "{self.name} discriminator '{self.discriminator_property}' is missing or is not a string";''',
                 '}',
-                'string discriminator = discriminator_val.GetString();',
+                'const auto discriminator = discriminator_val.GetString();',
             ]
             for index, item in enumerate(self.one_of):
                 prefix = 'if' if index == 0 else 'else if'
@@ -568,7 +568,7 @@ class CPPClass:
             res.extend(
                 [
                     'else {',
-                    f'''return StringUtil::Format("{self.name} has unknown discriminator value '%s'", discriminator.c_str());''',
+                    f'''return StringUtil::Format("{self.name} has unknown discriminator value '%s'", discriminator);''',
                     '}',
                 ]
             )
@@ -1192,7 +1192,7 @@ class CPPClass:
             additional_properties = property.additional_properties
 
             res.append(f'{prefix}if ({source}.IsObject()) {{')
-            res.append(f'{source}.IterateObject([&](const string &key_str, JSONValue val) {{')
+            res.append(f'{source}.IterateObject([&](std::string_view key_str, JSONValue val) {{')
             res.append('if (!error.empty()) {')
             res.append('return;')
             res.append('}')

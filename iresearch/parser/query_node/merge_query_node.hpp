@@ -50,7 +50,7 @@ public:
 	void Serialize(Serializer &serializer) const override;
 	static unique_ptr<QueryNode> Deserialize(Deserializer &deserializer);
 
-	static string ActionConditionToString(MergeActionCondition condition);
+	static std::string_view ActionConditionToString(MergeActionCondition condition);
 };
 
 } // namespace duckdb

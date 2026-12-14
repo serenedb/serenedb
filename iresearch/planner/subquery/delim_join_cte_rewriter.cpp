@@ -26,6 +26,8 @@
 #include "iresearch/planner/logical_operator_visitor.hpp"
 #include "iresearch/planner/operator/list.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 #include <algorithm>
 
 namespace duckdb {
@@ -46,11 +48,11 @@ static void VerifyNoDelim(LogicalOperator &op) {
 	}
 }
 
-static vector<Identifier> GenerateCTEColumnNames(idx_t column_count, const string &prefix) {
+static vector<Identifier> GenerateCTEColumnNames(idx_t column_count, std::string_view prefix) {
 	vector<Identifier> result;
 	result.reserve(column_count);
 	for (idx_t i = 0; i < column_count; i++) {
-		result.push_back(Identifier(prefix + to_string(i)));
+		result.emplace_back(absl::StrCat(prefix, i));
 	}
 	return result;
 }
@@ -99,7 +101,7 @@ static idx_t RewriteDelimScanReferences(unique_ptr<LogicalOperator> &op, TableIn
 }
 
 static optional_idx FindBindingIndex(const vector<ColumnBinding> &bindings, const ColumnBinding &binding) {
-	auto entry = std::find(bindings.begin(), bindings.end(), binding);
+	auto entry = absl::c_find(bindings, binding);
 	if (entry == bindings.end()) {
 		return optional_idx();
 	}
@@ -972,8 +974,7 @@ static bool CapturesThrowingReplacement(const LogicalOperator &op, const Logical
 	LogicalOperatorVisitor::EnumerateExpressions(op, [&](const unique_ptr<Expression> *expr) {
 		captures = captures || CapturesThrowingReplacement(**expr, bindings, expressions);
 	});
-	return captures ||
-	       std::any_of(op.children.begin(), op.children.end(), [&](const unique_ptr<LogicalOperator> &child) {
+	return captures || absl::c_any_of(op.children, [&](const unique_ptr<LogicalOperator> &child) {
 		       return CapturesThrowingReplacement(*child, rewritten, bindings, expressions);
 	       });
 }
@@ -981,8 +982,7 @@ static bool CapturesThrowingReplacement(const LogicalOperator &op, const Logical
 static bool RewriteCapturesErrors(const LogicalOperator &root, const LogicalOperator &rewritten,
                                   const vector<ColumnBinding> &bindings,
                                   const vector<unique_ptr<Expression>> &expressions) {
-	return std::any_of(expressions.begin(), expressions.end(),
-	                   [](const unique_ptr<Expression> &expr) { return expr->CanThrow(); }) &&
+	return absl::c_any_of(expressions, [](const unique_ptr<Expression> &expr) { return expr->CanThrow(); }) &&
 	       CapturesThrowingReplacement(root, rewritten, bindings, expressions);
 }
 
@@ -2614,8 +2614,7 @@ static bool SingleJoinRHSIsDeduplicated(LogicalComparisonJoin &join) {
 	}
 
 	for (idx_t group_idx = 0; group_idx < aggr.groups.size(); group_idx++) {
-		if (std::find(join_bindings.begin(), join_bindings.end(),
-		              ColumnBinding(aggr.group_index, ProjectionIndex(group_idx))) == join_bindings.end()) {
+		if (!absl::c_linear_search(join_bindings, ColumnBinding(aggr.group_index, ProjectionIndex(group_idx)))) {
 			return false;
 		}
 	}
@@ -2823,7 +2822,7 @@ BindingReplacementGraph DelimJoinCTERewriter::MaterializeDelimJoinAsCTE(unique_p
 	auto left_types = cte_source->types;
 
 	auto cte_index = binder.GenerateTableIndex();
-	auto cte_name = Identifier("__duckdb_delim_" + to_string(cte_index.index));
+	auto cte_name = Identifier(absl::StrCat("__duckdb_delim_", cte_index.index));
 
 	auto left_cte_ref_index = binder.GenerateTableIndex();
 	auto left_cte_ref = make_uniq<LogicalCTERef>(left_cte_ref_index, cte_index, left_types,
@@ -2858,7 +2857,7 @@ BindingReplacementGraph DelimJoinCTERewriter::MaterializeDelimJoinAsCTE(unique_p
 	}
 	dedup->children.push_back(std::move(dedup_child));
 
-	auto dedup_cte_name = Identifier("__duckdb_delim_dedup_" + to_string(dedup_cte_index.index));
+	auto dedup_cte_name = Identifier(absl::StrCat("__duckdb_delim_dedup_", dedup_cte_index.index));
 	BindingReplacementGraph dedup_output_replacements;
 	auto dedup_cte_child = CreateIdentityProjection(binder, std::move(plan), dedup_output_replacements);
 	output_replacements.Merge(dedup_output_replacements);

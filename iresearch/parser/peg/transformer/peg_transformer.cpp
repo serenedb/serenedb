@@ -1,5 +1,8 @@
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 
+#include <absl/strings/ascii.h>
+#include <fast_float/fast_float.h>
+
 #include "iresearch/common/exception/parser_exception.hpp"
 #include "iresearch/common/limits.hpp"
 #include "iresearch/parser/expression_depth_check.hpp"
@@ -44,7 +47,7 @@ static uint32_t ReadUnicodeEscape(std::string_view text, size_t &pos) {
 	}
 	uint32_t code_point = 0;
 	for (size_t k = 1; k <= digits; k++) {
-		if (!StringUtil::CharacterIsHex(text[pos + k])) {
+		if (!absl::ascii_isxdigit(text[pos + k])) {
 			throw ParserException("invalid Unicode escape");
 		}
 		code_point = (code_point << 4) | StringUtil::GetHexValue(text[pos + k]);
@@ -116,8 +119,11 @@ unique_ptr<ParsedExpression> StringLiteralParseResult::ToExpression() {
 					       result[oct_end] <= '7') {
 						oct_end++;
 					}
-					string oct_str(result.substr(oct_start, oct_end - oct_start));
-					escaped_result += static_cast<char>(strtoul(oct_str.c_str(), nullptr, 8));
+					uint32_t code_unit = 0;
+					[[maybe_unused]] const auto parsed =
+					    fast_float::from_chars(result.data() + oct_start, result.data() + oct_end, code_unit, 8);
+					D_ASSERT(parsed.ec == std::errc() && parsed.ptr == result.data() + oct_end);
+					escaped_result += static_cast<char>(code_unit);
 					i = oct_end - 1;
 					break;
 				}
@@ -125,12 +131,15 @@ unique_ptr<ParsedExpression> StringLiteralParseResult::ToExpression() {
 					size_t hex_start = i + 1;
 					size_t hex_end = hex_start;
 					while (hex_end < result.size() && hex_end - hex_start < 2 &&
-					       StringUtil::CharacterIsHex(result[hex_end])) {
+					       absl::ascii_isxdigit(result[hex_end])) {
 						hex_end++;
 					}
 					if (hex_end > hex_start) {
-						string hex_str(result.substr(hex_start, hex_end - hex_start));
-						escaped_result += static_cast<char>(strtoul(hex_str.c_str(), nullptr, 16));
+						uint32_t code_unit = 0;
+						[[maybe_unused]] const auto parsed =
+						    fast_float::from_chars(result.data() + hex_start, result.data() + hex_end, code_unit, 16);
+						D_ASSERT(parsed.ec == std::errc() && parsed.ptr == result.data() + hex_end);
+						escaped_result += static_cast<char>(code_unit);
 						i = hex_end - 1;
 					} else {
 						escaped_result += 'x';
@@ -175,7 +184,7 @@ unique_ptr<ParsedExpression> StringLiteralParseResult::ToExpression() {
 			    reason == UnicodeInvalidReason::BYTE_MISMATCH ? "byte mismatch" : "invalid unicode codepoint";
 			throw ParserException("Invalid UTF-8 in escape string literal at byte offset %d: %s", pos, reason_str);
 		}
-		return ConstantExpression::String(escaped_result);
+		return ConstantExpression::String(std::move(escaped_result));
 	}
 	return ConstantExpression::String(string(result));
 }

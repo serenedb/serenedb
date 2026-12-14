@@ -1,6 +1,8 @@
 #include "iresearch/main/secret/default_secrets.hpp"
 #include "iresearch/main/secret/secret_manager.hpp"
 
+#include <absl/strings/ascii.h>
+
 namespace duckdb {
 
 vector<SecretType> CreateHTTPSecretFunctions::GetDefaultSecretTypes() {
@@ -59,7 +61,7 @@ static const char *TryGetEnv(const char *name) {
 	if (res) {
 		return res;
 	}
-	return std::getenv(StringUtil::Upper(name).c_str());
+	return std::getenv(absl::AsciiStrToUpper(name).c_str());
 }
 
 unique_ptr<BaseSecret> CreateHTTPSecretFunctions::CreateHTTPSecretFromEnv(ClientContext &context,

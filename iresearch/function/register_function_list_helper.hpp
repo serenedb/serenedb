@@ -10,10 +10,12 @@
 
 #include "iresearch/main/config.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 static void FillFunctionParameters(FunctionDescription &function_description, const char *function_name,
-                                   vector<string> &parameters, vector<string> &descriptions) {
+                                   vector<string> &parameters) {
 	for (string &parameter : parameters) {
 		vector<string> parameter_name_type = StringUtil::Split(parameter, "::");
 		if (parameter_name_type.size() == 1) {
@@ -46,10 +48,9 @@ static vector<string> GetExamplesForFunctionAlias(const Identifier &function_nam
 	}
 	// fallback 1: create fitting examples by replacing canonical name by function_name
 	if (filtered_examples.empty() && !alias_of.empty() && !alias_of_is_operator && !is_operator) {
-		for (string &example : all_examples) {
+		for (const std::string_view example : all_examples) {
 			if (example.compare(0, alias_of_str.size(), alias_of_str) == 0) {
-				filtered_examples.emplace_back(
-				    function_name + example.substr(alias_of_str.size(), example.size() - alias_of_str.size()));
+				filtered_examples.emplace_back(absl::StrCat(function_name_str, example.substr(alias_of_str.size())));
 			}
 		}
 	}
@@ -76,7 +77,7 @@ static void FillFunctionDescriptions(const FunctionDefinition &function, T &info
 		FunctionDescription function_description;
 		// parameter_names and parameter_types
 		vector<string> parameters = StringUtil::SplitWithParentheses(variants[variant_index], ',');
-		FillFunctionParameters(function_description, function.name, parameters, descriptions);
+		FillFunctionParameters(function_description, function.name, parameters);
 		// description
 		if (descriptions.size() == variants.size()) {
 			function_description.description = descriptions[variant_index];

@@ -45,6 +45,12 @@
 #include "iresearch/storage/statistics/variant_stats.hpp"
 #include "iresearch/storage/block_allocator.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+#include <absl/strings/str_split.h>
+
 #include "mbedtls_wrapper.hpp"
 
 namespace duckdb {
@@ -343,8 +349,11 @@ void CustomUserAgentSetting::SetGlobal(DatabaseInstance *db, DBConfig &config, c
 	if (db) {
 		throw InvalidInputException("Cannot change custom_user_agent setting while database is running");
 	}
-	config.options.custom_user_agent =
-	    config.options.custom_user_agent.empty() ? new_value : config.options.custom_user_agent + " " + new_value;
+	if (config.options.custom_user_agent.empty()) {
+		config.options.custom_user_agent = std::move(new_value);
+	} else {
+		absl::StrAppend(&config.options.custom_user_agent, " ", new_value);
+	}
 }
 
 void CustomUserAgentSetting::ResetGlobal(DatabaseInstance *db, DBConfig &config) {
@@ -392,7 +401,7 @@ void DefaultCollationSetting::OnSet(SettingCallbackInfo &info, Value &input) {
 // Default Null Order
 //===----------------------------------------------------------------------===//
 void DefaultNullOrderSetting::OnSet(SettingCallbackInfo &, Value &input) {
-	auto parameter = StringUtil::Lower(input.ToString());
+	auto parameter = absl::AsciiStrToLower(input.ToString());
 
 	if (parameter == "nulls_first" || parameter == "nulls first" || parameter == "null first" || parameter == "first") {
 		input = Value("NULLS_FIRST");
@@ -414,7 +423,7 @@ void DefaultNullOrderSetting::OnSet(SettingCallbackInfo &, Value &input) {
 // Default Order
 //===----------------------------------------------------------------------===//
 void DefaultOrderSetting::OnSet(SettingCallbackInfo &, Value &input) {
-	auto parameter = StringUtil::Lower(input.ToString());
+	auto parameter = absl::AsciiStrToLower(input.ToString());
 	if (parameter == "ascending" || parameter == "asc") {
 		input = Value("ASC");
 	} else if (parameter == "descending" || parameter == "desc") {
@@ -445,11 +454,15 @@ Value DefaultSecretStorageSetting::GetSetting(const ClientContext &context) {
 // Disabled Compression Methods
 //===----------------------------------------------------------------------===//
 void DisabledCompressionMethodsSetting::SetGlobal(DatabaseInstance *db, DBConfig &config, const Value &input) {
-	auto list = StringUtil::Split(input.ToString(), ",");
+	const auto value = input.ToString();
+	vector<std::string_view> list = absl::StrSplit(value, ",", absl::SkipEmpty());
+	if (list.empty()) {
+		list.push_back(value);
+	}
 	vector<CompressionType> disabled_compression_methods;
-	for (auto &entry : list) {
-		auto param = StringUtil::Lower(entry);
-		StringUtil::Trim(param);
+	for (auto entry : list) {
+		auto param = absl::AsciiStrToLower(entry);
+		absl::StripAsciiWhitespace(&param);
 		if (param.empty()) {
 			continue;
 		}
@@ -480,14 +493,9 @@ void DisabledCompressionMethodsSetting::ResetGlobal(DatabaseInstance *db, DBConf
 
 Value DisabledCompressionMethodsSetting::GetSetting(const ClientContext &context) {
 	auto &config = DBConfig::GetConfig(context);
-	string result;
-	for (auto &optimizer : config.GetDisabledCompressionMethods()) {
-		if (!result.empty()) {
-			result += ",";
-		}
-		result += CompressionTypeToString(optimizer);
-	}
-	return Value(result);
+	return Value(absl::StrJoin(config.GetDisabledCompressionMethods(), ",", [](string *out, CompressionType type) {
+		absl::StrAppend(out, CompressionTypeToString(type));
+	}));
 }
 
 //===----------------------------------------------------------------------===//
@@ -514,11 +522,15 @@ Value DisabledFilesystemsSetting::GetSetting(const ClientContext &context) {
 // Disabled Optimizers
 //===----------------------------------------------------------------------===//
 static set<OptimizerType> ParseDisabledOptimizers(const Value &input) {
-	auto list = StringUtil::Split(input.ToString(), ",");
+	const auto value = input.ToString();
+	vector<std::string_view> list = absl::StrSplit(value, ",", absl::SkipEmpty());
+	if (list.empty()) {
+		list.push_back(value);
+	}
 	set<OptimizerType> disabled_optimizers;
-	for (auto &entry : list) {
-		auto param = StringUtil::Lower(entry);
-		StringUtil::Trim(param);
+	for (auto entry : list) {
+		auto param = absl::AsciiStrToLower(entry);
+		absl::StripAsciiWhitespace(&param);
 		if (param.empty()) {
 			continue;
 		}
@@ -548,14 +560,9 @@ void DisabledOptimizersSetting::ResetLocal(ClientContext &context) {
 }
 
 static Value DisabledOptimizersValue(const set<OptimizerType> &disabled) {
-	string result;
-	for (auto &optimizer : disabled) {
-		if (!result.empty()) {
-			result += ",";
-		}
-		result += OptimizerTypeToString(optimizer);
-	}
-	return Value(result);
+	return Value(absl::StrJoin(disabled, ",", [](string *out, OptimizerType optimizer) {
+		absl::StrAppend(out, OptimizerTypeToString(optimizer));
+	}));
 }
 
 Value DisabledOptimizersSetting::GetSetting(const ClientContext &context) {
@@ -601,9 +608,9 @@ void EnableExternalAccessSetting::OnSet(SettingCallbackInfo &info, Value &input)
 		auto attached_paths = db_manager.GetAttachedDatabasePaths();
 		for (auto &path : attached_paths) {
 			config.AddAllowedPath(path);
-			config.AddAllowedPath(path + ".wal");
-			config.AddAllowedPath(path + ".wal.checkpoint");
-			config.AddAllowedPath(path + ".wal.recovery");
+			config.AddAllowedPath(absl::StrCat(path, ".wal"));
+			config.AddAllowedPath(absl::StrCat(path, ".wal.checkpoint"));
+			config.AddAllowedPath(absl::StrCat(path, ".wal.recovery"));
 		}
 	}
 	if (config.options.use_temporary_directory && !config.options.temporary_directory.empty()) {
@@ -629,11 +636,10 @@ static void ValidateExternalFileCacheBlockSize(const char *name, const Value &in
 	RefuseNull(name, input);
 	const auto bytes = input.GetValue<uint64_t>();
 	if (bytes == 0) {
-		throw InvalidInputException("Invalid option for %s: value must be positive", string(name));
+		throw InvalidInputException("Invalid option for %s: value must be positive", name);
 	}
 	if (!IsPowerOfTwo(bytes)) {
-		throw InvalidInputException("Invalid option for %s: block size must be a power of two, got %llu", string(name),
-		                            bytes);
+		throw InvalidInputException("Invalid option for %s: block size must be a power of two, got %llu", name, bytes);
 	}
 }
 
@@ -650,8 +656,7 @@ void ExternalFileCacheRemoteMinBlockSizeSetting::OnSet(SettingCallbackInfo &info
 	const auto bytes = input.GetValue<uint64_t>();
 	if (bytes < ExternalFileCache::MIN_BLOCK_SIZE || bytes > ExternalFileCache::MAX_BLOCK_SIZE) {
 		throw InvalidInputException("Invalid option for %s: block size must be between %llu and %llu bytes, got %llu",
-		                            string(Name), ExternalFileCache::MIN_BLOCK_SIZE, ExternalFileCache::MAX_BLOCK_SIZE,
-		                            bytes);
+		                            Name, ExternalFileCache::MIN_BLOCK_SIZE, ExternalFileCache::MAX_BLOCK_SIZE, bytes);
 	}
 }
 
@@ -860,19 +865,15 @@ void LoggingStorage::ResetGlobal(DatabaseInstance *db_p, DBConfig &config) {
 // Enabled Loggers
 //===----------------------------------------------------------------------===//
 Value EnabledLogTypes::GetSetting(const ClientContext &context) {
-	vector<string> loggers;
-	for (const auto &item : context.db->GetLogManager().GetConfig().enabled_log_types) {
-		loggers.push_back(item);
-	}
-	return StringUtil::Join(loggers, ",");
+	return absl::StrJoin(context.db->GetLogManager().GetConfig().enabled_log_types, ",");
 }
 void EnabledLogTypes::SetGlobal(DatabaseInstance *db_p, DBConfig &config, const Value &parameter) {
 	auto &db = GetDB<EnabledLogTypes>(db_p);
 
-	auto values = StringUtil::Split(parameter.GetValue<string>(), ",");
-	unordered_set<string> set;
-	for (const auto &value : values) {
-		set.insert(value);
+	const auto value = parameter.GetValue<string>();
+	unordered_set<string> set = absl::StrSplit(value, ",", absl::SkipEmpty());
+	if (set.empty()) {
+		set.emplace(value);
 	}
 	db.GetLogManager().SetEnabledLogTypes(set);
 }
@@ -887,18 +888,14 @@ void EnabledLogTypes::ResetGlobal(DatabaseInstance *db_p, DBConfig &config) {
 // Disabled Loggers
 //===----------------------------------------------------------------------===//
 Value DisabledLogTypes::GetSetting(const ClientContext &context) {
-	vector<string> loggers;
-	for (const auto &item : context.db->GetLogManager().GetConfig().disabled_log_types) {
-		loggers.push_back(item);
-	}
-	return StringUtil::Join(loggers, ",");
+	return absl::StrJoin(context.db->GetLogManager().GetConfig().disabled_log_types, ",");
 }
 void DisabledLogTypes::SetGlobal(DatabaseInstance *db_p, DBConfig &config, const Value &parameter) {
 	auto &db = GetDB<DisabledLogTypes>(db_p);
-	auto values = StringUtil::Split(parameter.GetValue<string>(), ",");
-	unordered_set<string> set;
-	for (const auto &value : values) {
-		set.insert(value);
+	const auto value = parameter.GetValue<string>();
+	unordered_set<string> set = absl::StrSplit(value, ",", absl::SkipEmpty());
+	if (set.empty()) {
+		set.emplace(value);
 	}
 	db.GetLogManager().SetDisabledLogTypes(set);
 }
@@ -913,7 +910,7 @@ void DisabledLogTypes::ResetGlobal(DatabaseInstance *db_p, DBConfig &config) {
 // Enable Profiling
 //===----------------------------------------------------------------------===//
 void EnableProfilingSetting::SetLocal(ClientContext &context, const Value &input) {
-	auto parameter = StringUtil::Lower(input.ToString());
+	auto parameter = absl::AsciiStrToLower(input.ToString());
 
 	auto &config = ClientConfig::GetConfig(context);
 
@@ -1013,7 +1010,7 @@ void ExternalThreadsSetting::OnSet(SettingCallbackInfo &info, Value &input) {
 // Force Compression
 //===----------------------------------------------------------------------===//
 void ForceCompressionSetting::OnSet(SettingCallbackInfo &info, Value &input) {
-	auto compression = StringUtil::Lower(input.ToString());
+	auto compression = absl::AsciiStrToLower(input.ToString());
 	if (compression == "none" || compression == "auto") {
 		input = "auto";
 	} else {
@@ -1238,13 +1235,6 @@ void PreserveIdentifierCaseSetting::OnSet(SettingCallbackInfo &, Value &input) {
 	if (input.IsNull()) {
 		throw InvalidInputException("preserve_identifier_case setting cannot be NULL");
 	}
-	// backwards compatibility with the 1.x boolean setting: accept anything that casts to BOOLEAN,
-	// mapping true to preserve_case and false to lowercase
-	auto boolean_value = input.DefaultTryCastAs(LogicalType::BOOLEAN);
-	if (boolean_value) {
-		input = Value(BooleanValue::Get(*boolean_value) ? "preserve_case" : "lowercase");
-		return;
-	}
 	auto parameter = StringValue::Get(input);
 	try {
 		EnumFromString<IdentifierCaseMode>(parameter);
@@ -1275,7 +1265,7 @@ void ProfilingOutputSetting::SetLocal(ClientContext &context, const Value &input
 			}
 		}
 
-		const auto printer_format = config.profiler_print_format;
+		const auto &printer_format = config.profiler_print_format;
 		if (file_type != printer_format && file_type != "txt") {
 			throw ParserException("Profiler file type (%s) must either have the same file extension as the profiling "
 			                      "output type (%s), or be a '.txt' file. Set \"enable_profiling = \'%s\'\" first.",
@@ -1283,7 +1273,7 @@ void ProfilingOutputSetting::SetLocal(ClientContext &context, const Value &input
 		}
 	}
 
-	config.profiler_save_location = parameter;
+	config.profiler_save_location = std::move(parameter);
 }
 
 void ProfilingOutputSetting::ResetLocal(ClientContext &context) {
@@ -1308,7 +1298,7 @@ void ProfilingRendererSettingsSetting::SetLocal(ClientContext &context, const Va
 	unordered_map<string, Value> new_settings;
 	for (auto &entry : MapValue::GetChildren(input)) {
 		auto &key_value = StructValue::GetChildren(entry);
-		new_settings[StringUtil::Lower(key_value[0].ToString())] = key_value[1];
+		new_settings[absl::AsciiStrToLower(key_value[0].ToString())] = key_value[1];
 	}
 	// eagerly configure the renderer of the current profiler format to validate the setting values
 	auto renderer = QueryProfiler::Get(context).GetRenderer();
@@ -1329,7 +1319,7 @@ Value ProfilingRendererSettingsSetting::GetSetting(const ClientContext &context)
 	for (auto &entry : config.profiling_renderer_settings) {
 		setting_names.push_back(entry.first);
 	}
-	std::sort(setting_names.begin(), setting_names.end());
+	absl::c_sort(setting_names);
 	vector<Value> keys;
 	vector<Value> values;
 	for (auto &name : setting_names) {
@@ -1337,37 +1327,6 @@ Value ProfilingRendererSettingsSetting::GetSetting(const ClientContext &context)
 		values.push_back(config.profiling_renderer_settings.at(name).DefaultCastAs(LogicalType::VARCHAR));
 	}
 	return Value::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR, std::move(keys), std::move(values));
-}
-
-//===----------------------------------------------------------------------===//
-// Profiling Mode
-//===----------------------------------------------------------------------===//
-void ProfilingModeSetting::SetLocal(ClientContext &context, const Value &input) {
-	auto parameter = StringUtil::Lower(input.ToString());
-	auto &config = ClientConfig::GetConfig(context);
-	if (parameter == "standard" || parameter == "detailed" || parameter == "all") {
-		// the profiling_mode setting is deprecated - detailed profiling information is always gathered, and all
-		// modes behave the same
-		context.WarnUser("the profiling_mode setting is deprecated: detailed profiling information is "
-		                 "always collected - use \"PRAGMA enable_profiling\" to enable profiling instead");
-		config.enable_profiler = true;
-	} else {
-		throw ParserException("Unrecognized profiling mode \"%s\", supported formats: [standard, detailed, all]",
-		                      parameter);
-	}
-}
-
-void ProfilingModeSetting::ResetLocal(ClientContext &context) {
-	auto &config = ClientConfig::GetConfig(context);
-	config.enable_profiler = ClientConfig().enable_profiler;
-}
-
-Value ProfilingModeSetting::GetSetting(const ClientContext &context) {
-	auto &config = ClientConfig::GetConfig(context);
-	if (!config.enable_profiler) {
-		return Value();
-	}
-	return Value("standard");
 }
 
 //===----------------------------------------------------------------------===//
@@ -1497,7 +1456,7 @@ void StorageCompatibilityVersionSetting::ResetGlobal(DatabaseInstance *db, DBCon
 Value StorageCompatibilityVersionSetting::GetSetting(const ClientContext &context) {
 	auto &config = DBConfig::GetConfig(context);
 
-	auto &version_name = config.options.storage_compatibility.duckdb_version;
+	auto &version_name = config.options.storage_compatibility.version_name;
 	return Value(version_name);
 }
 
@@ -1723,63 +1682,6 @@ void CurrentTransactionInvalidationPolicySetting::OnSet(SettingCallbackInfo &inf
 	}
 	info.context->transaction.SetInvalidationPolicy(
 	    EnumFromString<TransactionInvalidationPolicy>(input.GetValue<string>()));
-}
-
-//===----------------------------------------------------------------------===//
-// Deprecated Settings
-//===----------------------------------------------------------------------===//
-//! Settings below are still honored, but are scheduled for removal. Setting one emits a deprecation warning;
-//! resetting it back to its default does not.
-static void WarnDeprecatedSetting(SettingCallbackInfo &info, const char *name) {
-	if (info.is_reset) {
-		return;
-	}
-	auto message = StringUtil::Format("The '%s' setting is deprecated and will be removed in a future release.", name);
-	if (info.context) {
-		info.context->WarnUser(message);
-	} else if (info.db) {
-		DUCKDB_LOG_DEBUG(*info.db, message);
-	}
-}
-
-void DelimJoinAsCteSetting::OnSet(SettingCallbackInfo &info, Value &) {
-	WarnDeprecatedSetting(info, DelimJoinAsCteSetting::Name);
-}
-
-void ErrorOnDivisionByZeroSetting::OnSet(SettingCallbackInfo &info, Value &) {
-	WarnDeprecatedSetting(info, ErrorOnDivisionByZeroSetting::Name);
-}
-
-void ExperimentalMetadataReuseSetting::OnSet(SettingCallbackInfo &info, Value &) {
-	WarnDeprecatedSetting(info, ExperimentalMetadataReuseSetting::Name);
-}
-
-void LegacyDisableNullTypeSetting::OnSet(SettingCallbackInfo &info, Value &) {
-	WarnDeprecatedSetting(info, LegacyDisableNullTypeSetting::Name);
-}
-
-void ProduceArrowStringViewSetting::OnSet(SettingCallbackInfo &info, Value &) {
-	WarnDeprecatedSetting(info, ProduceArrowStringViewSetting::Name);
-}
-
-void OldImplicitCastingSetting::OnSet(SettingCallbackInfo &info, Value &) {
-	WarnDeprecatedSetting(info, OldImplicitCastingSetting::Name);
-}
-
-void RegexMatchOperatorSemanticsSetting::OnSet(SettingCallbackInfo &info, Value &input) {
-	if (input.IsNull()) {
-		throw InvalidInputException("regex_match_operator_semantics setting cannot be NULL");
-	}
-	EnumFromString<RegexMatchOperatorSemantics>(StringValue::Get(input));
-	WarnDeprecatedSetting(info, RegexMatchOperatorSemanticsSetting::Name);
-}
-
-void TableFunctionIdentifierConversionSetting::OnSet(SettingCallbackInfo &info, Value &input) {
-	if (input.IsNull()) {
-		throw InvalidInputException("table_function_identifier_conversion setting cannot be NULL");
-	}
-	EnumFromString<TableFunctionIdentifierConversion>(StringValue::Get(input));
-	WarnDeprecatedSetting(info, TableFunctionIdentifierConversionSetting::Name);
 }
 
 //===----------------------------------------------------------------------===//

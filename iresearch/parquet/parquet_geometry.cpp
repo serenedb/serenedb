@@ -2,7 +2,7 @@
 #include "iresearch/parquet/parquet_geometry.hpp"
 #include "iresearch/parquet/parquet_writer.hpp"
 
-#include <unordered_set>
+#include <absl/strings/match.h>
 #include <utility>
 #include <vector>
 
@@ -66,7 +66,7 @@ unique_ptr<GeoParquetFileMetadata> GeoParquetFileMetadata::TryRead(const duckdb_
 			}
 
 			const auto version = version_val->GetString();
-			if (StringUtil::StartsWith(version, "3")) {
+			if (absl::StartsWith(version, "3")) {
 				// Guard against a breaking future 3.0 version
 				throw InvalidInputException("Geoparquet version %s is not supported", version);
 			}
@@ -81,7 +81,7 @@ unique_ptr<GeoParquetFileMetadata> GeoParquetFileMetadata::TryRead(const duckdb_
 			JSONStringWriter crs_writer;
 			for (auto &column_key : columns_val->Keys()) {
 				const auto &column_val = *(&column_key + 1);
-				const auto column_name = string(column_key.GetString());
+				const auto column_name = column_key.GetString();
 
 				auto &column = result->geometry_columns[column_name];
 
@@ -156,7 +156,7 @@ unique_ptr<GeoParquetFileMetadata> GeoParquetFileMetadata::TryRead(const duckdb_
 static void ConvertCRS(ClientContext &context, GeoParquetColumnMetadata &column, const string &column_name,
                        const CoordinateReferenceSystem &crs, GeoParquetVersion version) {
 	// This is the default in GeoParquet
-	if (StringUtil::CIEquals("OGC:CRS84", crs.GetIdentifier())) {
+	if (absl::EqualsIgnoreCase("OGC:CRS84", crs.GetIdentifier())) {
 		// Dont write the default
 		return;
 	}

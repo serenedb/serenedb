@@ -8,6 +8,12 @@
 #include "iresearch/main/config.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+#include <absl/strings/str_split.h>
+#include <absl/strings/strip.h>
 
 namespace duckdb {
 
@@ -58,7 +64,7 @@ void Settings::ResolveCurrentValues(ClientContext &context, vector<string> &conf
 		if (!context.TryGetCurrentSetting(NoCheck, Identifier(entry), value)) {
 			throw Catalog::UnrecognizedConfigurationError(context, Identifier(entry));
 		}
-		entry += "=" + FormatDisplayValue(context, value).ToString();
+		absl::StrAppend(&entry, "=", FormatDisplayValue(context, value).ToString());
 	}
 }
 
@@ -82,33 +88,40 @@ void Settings::ApplyConfigChange(vector<string> &config, const vector<string> &s
 }
 
 string Settings::ConfigNameToSQL(std::string_view name) {
-	return StringUtil::Join(StringUtil::Split(string(name), '.'), ".",
-	                        [](const string &part) { return SQLIdentifier::ToString(part); });
+	if (name.empty()) {
+		return {};
+	}
+	absl::ConsumeSuffix(&name, ".");
+	return absl::StrJoin(absl::StrSplit(name, '.'), ".", SQLIdentifierFormatter());
 }
 
 Identifier Settings::PathName(const vector<Identifier> &path) {
-	return Identifier(
-	    StringUtil::Join(path, path.size(), ".", [](const Identifier &part) { return part.GetIdentifierName(); }));
+	return Identifier(absl::StrJoin(path, ".", IdentifierNameFormatter()));
 }
 
 string Settings::ConfigToSQL(std::string_view entry) {
 	const auto key = ConfigKey(entry);
 	auto result = ConfigNameToSQL(key);
 	if (key.size() == entry.size()) {
-		return result + " FROM CURRENT";
+		result += " FROM CURRENT";
+		return result;
 	}
-	const string value(ConfigValue(entry));
-	if (!StringUtil::CIEquals(key, "search_path")) {
-		return result + " TO " + SQLString::ToString(value);
+	const auto value = ConfigValue(entry);
+	if (!absl::EqualsIgnoreCase(key, "search_path")) {
+		absl::StrAppend(&result, " TO ", SQLString::ToString(value));
+		return result;
 	}
 	auto paths = CatalogSearchEntry::ParseList(value);
 	if (paths.empty()) {
-		return result + " TO ''";
+		result += " TO ''";
+		return result;
 	}
-	return result + " TO " + StringUtil::Join(paths, paths.size(), ", ", [](const CatalogSearchEntry &path) {
-		       return path.GetCatalog().empty() ? SQLString::ToString(path.GetSchema().GetIdentifierName())
-		                                        : path.ToString();
-	       });
+	absl::StrAppend(&result, " TO ", absl::StrJoin(paths, ", ", [](string *out, const CatalogSearchEntry &path) {
+		                absl::StrAppend(out, path.GetCatalog().empty()
+		                                         ? SQLString::ToString(path.GetSchema().GetIdentifierName())
+		                                         : path.ToString());
+	                }));
+	return result;
 }
 
 bool Settings::IsValidCustomName(std::string_view name) {
@@ -121,9 +134,9 @@ bool Settings::IsValidCustomName(std::string_view name) {
 			}
 			separated = true;
 			part_start = true;
-		} else if (StringUtil::CharacterIsAlpha(c) || c == '_' || static_cast<unsigned char>(c) >= 0x80) {
+		} else if (absl::ascii_isalpha(c) || c == '_' || static_cast<unsigned char>(c) >= 0x80) {
 			part_start = false;
-		} else if (part_start || (!StringUtil::CharacterIsDigit(c) && c != '$')) {
+		} else if (part_start || (!absl::ascii_isdigit(c) && c != '$')) {
 			return false;
 		}
 	}
@@ -136,7 +149,7 @@ void Settings::CheckCustomName(const Identifier &name) {
 		throw Exception(
 		    {{"error_subtype", "INVALID_NAME"},
 		     {"detail", "Custom parameter names must be two or more simple identifiers separated by dots."}},
-		    ExceptionType::INVALID_INPUT, StringUtil::Format("invalid configuration parameter name \"%s\"", text));
+		    ExceptionType::INVALID_INPUT, absl::StrCat("invalid configuration parameter name \"", text, "\""));
 	}
 }
 
@@ -193,7 +206,7 @@ void Settings::CheckChange(const RoleAccess &role, const Identifier &name, const
 	if (access.context == SettingContext::INTERNAL) {
 		throw Exception(unordered_map<string, string> {{"error_subtype", "CANT_CHANGE_RUNTIME_PARAM"}},
 		                ExceptionType::SETTINGS,
-		                StringUtil::Format("parameter \"%s\" cannot be changed", name.GetIdentifierName()));
+		                absl::StrCat("parameter \"", name.GetIdentifierName(), "\" cannot be changed"));
 	}
 	throw PermissionException::WithDetail(
 	    scope == SetScope::GLOBAL

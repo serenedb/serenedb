@@ -122,8 +122,7 @@
         "id": 203,
         "name": "check_mode",
         "type": "ConstraintCheckMode",
-        "default": "ConstraintCheckMode::DEFAULT",
-        "version": "v2.0.0"
+        "default": "ConstraintCheckMode::DEFAULT"
       },
       {
         "id": 16584,

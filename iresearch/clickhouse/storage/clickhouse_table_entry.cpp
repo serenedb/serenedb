@@ -1,5 +1,7 @@
 #include "iresearch/duckdb.hpp"
 
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/storage/statistics/base_statistics.hpp"
 #include "iresearch/storage/table_storage_info.hpp"
 #include "iresearch/parser/constraints/unique_constraint.hpp"
@@ -98,9 +100,9 @@ TableFunction ClickHouseTableEntry::GetScanFunction(ClientContext &context, uniq
 		ClickHousePoolConnection conn;
 		try {
 			conn = ch_catalog.GetConnectionPool().GetConnection();
-			string sql = "SELECT ifNull(total_rows, 0) AS n, total_rows IS NOT NULL AS known "
-			             "FROM system.tables WHERE database = " +
-			             ClickHouseStringLiteral(database) + " AND name = " + ClickHouseStringLiteral(table);
+			string sql = absl::StrCat("SELECT ifNull(total_rows, 0) AS n, total_rows IS NOT NULL AS known "
+			                          "FROM system.tables WHERE database = ",
+			                          ClickHouseStringLiteral(database), " AND name = ", ClickHouseStringLiteral(table));
 			conn->Select(context, sql, [&](const clickhouse::Block &block) {
 				if (block.GetColumnCount() < 2 || block.GetRowCount() == 0) {
 					return;
@@ -170,9 +172,9 @@ void VerifyRowIdCoverage(ClientContext &context, ClickHouseConnection &connectio
 	// How many rows does `pk IN (id_list)` match on the server? More than one row per
 	// distinct key means the key is not unique: the mutation would also touch sibling
 	// rows the statement may not have matched (undetectable from here -- see header).
-	string sql = "SELECT count() FROM " + ClickHouseQuoteIdentifier(database) + "." +
-	             ClickHouseQuoteIdentifier(table_name) + " WHERE " + ClickHouseQuoteIdentifier(pk_column) + " IN (" +
-	             id_list + ")";
+	string sql = absl::StrCat("SELECT count() FROM ", ClickHouseQuoteIdentifier(database), ".",
+	                          ClickHouseQuoteIdentifier(table_name), " WHERE ", ClickHouseQuoteIdentifier(pk_column),
+	                          " IN (", id_list, ")");
 	uint64_t table_count = 0;
 	try {
 		connection.Select(context, sql, [&](const clickhouse::Block &block) {

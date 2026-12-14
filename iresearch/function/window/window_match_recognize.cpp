@@ -23,6 +23,9 @@
 #include "iresearch/storage/arena_allocator.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/match.h>
+
 namespace duckdb {
 
 //! The result's list child, in the order ResultType() declares its fields
@@ -377,7 +380,7 @@ void WindowMatchRecognizeExecutor::Sink(ExecutionContext &context, DataChunk &si
 }
 
 static bool Contains(const vector<idx_t> &symbols, idx_t symbol) {
-	return std::find(symbols.begin(), symbols.end(), symbol) != symbols.end();
+	return absl::c_linear_search(symbols, symbol);
 }
 
 //! Where to resume scanning after a match spanning [match_start, match_end]. A union variable's
@@ -504,7 +507,7 @@ public:
 				return found;
 			}
 			for (auto &subset : config.subsets) {
-				if (!StringUtil::CIEquals(subset.name, name)) {
+				if (!absl::EqualsIgnoreCase(subset.name, name)) {
 					continue;
 				}
 				for (auto &member : subset.members) {

@@ -6,6 +6,8 @@
 #include "iresearch/parser/expression/operator_expression.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 
+#include <absl/strings/ascii.h>
+
 namespace duckdb {
 
 vector<GenericCopyOption>
@@ -41,7 +43,7 @@ static void SetGenericCopyOptionExpression(GenericCopyOption &copy_option, uniqu
 				copy_option.children.push_back(Value(child->Cast<ColumnRefExpression>().GetColumnName()));
 			} else {
 				throw InternalException("Unexpected expression type %s encountered for GenericCopyOption",
-				                        ExpressionClassToString(child->GetExpressionClass()));
+				                        magic_enum::enum_name(child->GetExpressionClass()));
 			}
 		}
 	} else if (expression->GetExpressionType() == ExpressionType::FUNCTION) {
@@ -95,7 +97,7 @@ static unique_ptr<ParsedExpression> CreateExpressionRowFunction(vector<OrderByNo
 static GenericCopyOption BuildGenericCopyOption(const Identifier &generic_copy_option_name,
                                                 optional<GenericCopyOptionValue> generic_copy_option_value) {
 	GenericCopyOption copy_option;
-	copy_option.name = Identifier(StringUtil::Lower(generic_copy_option_name.GetIdentifierName()));
+	copy_option.name = Identifier(absl::AsciiStrToLower(generic_copy_option_name.GetIdentifierName()));
 	const bool has_value = generic_copy_option_value && generic_copy_option_value->has_value;
 	if (!has_value && copy_option.name == "PARTITION_PATH") {
 		throw ParserException("PARTITION_PATH expects an expression");
@@ -233,7 +235,7 @@ void PEGTransformerFactory::CollectGenericOptions(const vector<GenericCopyOption
                                                   case_insensitive_map_t<unique_ptr<ParsedExpression>> &options,
                                                   const char *statement_name) {
 	for (const auto &option : options_in) {
-		auto name = option.name.GetIdentifierName();
+		const auto &name = option.name.GetIdentifierName();
 		if (option.expression) {
 			options[name] = option.expression->Copy();
 			continue;

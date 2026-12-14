@@ -10,13 +10,15 @@
 
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types.hpp"
+#include "iresearch/common/types/date.hpp"
 #include "iresearch/common/types/datetime.hpp"
+#include "iresearch/common/types/interval.hpp"
 #include "iresearch/common/types/timestamp_base.hpp"
 #include "iresearch/common/winapi.hpp"
 
-namespace duckdb {
+#include <absl/strings/ascii.h>
 
-struct date_t; // NOLINT
+namespace duckdb {
 
 enum class TimestampCastResult : uint8_t {
 	SUCCESS,
@@ -76,15 +78,25 @@ public:
 	DUCKDB_API static dtime_t GetTime(timestamp_t timestamp);
 	DUCKDB_API static dtime_ns_t GetTimeNs(timestamp_ns_t timestamp);
 	//! Create a Timestamp object from a specified (date, time) combination
-	DUCKDB_API static timestamp_t FromDatetime(date_t date, dtime_t time);
-	DUCKDB_API static bool TryFromDatetime(date_t date, dtime_t time, timestamp_t &result);
+	static timestamp_t FromDatetime(date_t date, dtime_t time) {
+		timestamp_t result;
+		if (!TryFromDatetime(date, time, result)) {
+			ThrowDatetimeRange();
+		}
+		return result;
+	}
+	static bool TryFromDatetime(date_t date, dtime_t time, timestamp_t &result) {
+		return !__builtin_mul_overflow(int64_t(date.days), Interval::MICROS_PER_DAY, &result.value) &&
+		       !__builtin_add_overflow(result.value, time.value, &result.value) && result.IsFinite();
+	}
 	DUCKDB_API static bool TryFromDatetime(date_t date, dtime_tz_t timetz, timestamp_t &result);
+	[[noreturn]] DUCKDB_API static void ThrowDatetimeRange();
 	//! Scale up to ns
 	DUCKDB_API static bool TryFromTimestampNanos(timestamp_t ts, int32_t nanos, timestamp_ns_t &result);
 
 	//! Is the character a valid part of a time zone name?
 	static inline bool CharacterIsTimeZone(char c) {
-		return StringUtil::CharacterIsAlpha(c) || StringUtil::CharacterIsDigit(c) || c == '_' || c == '/' || c == '+' ||
+		return absl::ascii_isalpha(c) || absl::ascii_isdigit(c) || c == '_' || c == '/' || c == '+' ||
 		       c == '-' || c == ':';
 	}
 
@@ -104,11 +116,30 @@ public:
 	}
 
 	//! Convert the epoch (in sec) to a timestamp
-	DUCKDB_API static timestamp_t FromEpochSecondsPossiblyInfinite(int64_t s);
-	DUCKDB_API static timestamp_t FromEpochSeconds(int64_t s);
+	static timestamp_t FromEpochSecondsPossiblyInfinite(int64_t s) {
+		int64_t result = 0;
+		if (!TryFromEpochUnits(s, Interval::MICROS_PER_SEC, result)) {
+			ThrowEpochRange("S");
+		}
+		return timestamp_t(result);
+	}
+	static timestamp_t FromEpochSeconds(int64_t s) {
+		D_ASSERT(timestamp_t(s).IsFinite());
+		return FromEpochSecondsPossiblyInfinite(s);
+	}
 	//! Convert the epoch (in ms) to a timestamp
-	DUCKDB_API static timestamp_t FromEpochMsPossiblyInfinite(int64_t ms);
-	DUCKDB_API static timestamp_t FromEpochMs(int64_t ms);
+	static timestamp_t FromEpochMsPossiblyInfinite(int64_t ms) {
+		int64_t result = 0;
+		if (!TryFromEpochUnits(ms, Interval::MICROS_PER_MSEC, result)) {
+			ThrowEpochRange("MS");
+		}
+		return timestamp_t(result);
+	}
+	static timestamp_t FromEpochMs(int64_t ms) {
+		D_ASSERT(timestamp_ms_t(ms).IsFinite());
+		return FromEpochMsPossiblyInfinite(ms);
+	}
+	[[noreturn]] DUCKDB_API static void ThrowEpochRange(const char *unit);
 	//! Convert the epoch (in microseconds) to a timestamp
 	DUCKDB_API static timestamp_t FromEpochMicroSeconds(int64_t micros);
 	//! Convert the epoch (in nanoseconds) to a timestamp
@@ -132,11 +163,11 @@ public:
 	DUCKDB_API static bool TryParseUTCOffset(const char *str, idx_t &pos, idx_t len, int &hh, int &mm, int &ss,
 	                                         bool strict = true);
 
-	DUCKDB_API static string FormatError(const string &str);
+	DUCKDB_API static string FormatError(std::string_view str);
 	DUCKDB_API static string FormatError(string_t str);
-	DUCKDB_API static string UnsupportedTimezoneError(const string &str);
+	DUCKDB_API static string UnsupportedTimezoneError(std::string_view str);
 	DUCKDB_API static string UnsupportedTimezoneError(string_t str);
-	DUCKDB_API static string RangeError(const string &str);
+	DUCKDB_API static string RangeError(std::string_view str);
 	DUCKDB_API static string RangeError(string_t str);
 };
 

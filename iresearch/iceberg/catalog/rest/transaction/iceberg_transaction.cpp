@@ -12,6 +12,9 @@
 #include "iresearch/main/query_result.hpp"
 #include "iresearch/common/json_document.hpp"
 
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+
 #include <chrono>
 #include <optional>
 #include <random>
@@ -257,14 +260,14 @@ static void VerifyDeleteRetryability(const IcebergTable &table_info,
 	//! abort, since a concurrent append can add rows matching the delete predicate that a silent re-apply
 	//! would leave behind.
 	auto isolation_level = table_info.table_metadata.GetTableProperty(WRITE_DELETE_ISOLATION_LEVEL);
-	if (StringUtil::CIEquals(isolation_level, "snapshot") &&
+	if (absl::EqualsIgnoreCase(isolation_level, "snapshot") &&
 	    DeleteCanReapply(table_info.table_metadata, scan_snapshot_id, tip_snapshot_id)) {
 		return;
 	}
 	throw TransactionException(
 	    "DELETE on \"%s\" conflicts with a concurrent commit (scanned snapshot %s, now at %s); re-run the DELETE. "
 	    "Set 'write.delete.isolation-level'='snapshot' to allow re-applying deletes over concurrent appends.",
-	    table_info.name, std::to_string(scan_snapshot_id), std::to_string(tip_snapshot_id));
+	    table_info.name, absl::StrCat(scan_snapshot_id), absl::StrCat(tip_snapshot_id));
 }
 
 static SingleTableStagedCommit StageSingleTableCommit(DatabaseInstance &db, IcebergTable &table_info,

@@ -10,6 +10,8 @@
 #include "iresearch/main/config.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 static BoundCastInfo BindCastScalarFunction(ClientContext &context, const LogicalType &source,
@@ -120,8 +122,8 @@ static unique_ptr<BaseStatistics> CastPropagateStatistics(ClientContext &context
 
 static string CastToString(FunctionToStringInput &input) {
 	auto &cast_data = input.bind_data->Cast<CastFunctionData>();
-	string prefix = cast_data.try_cast ? "TRY_CAST(" : "CAST(";
-	return prefix + input.GetChild(0).GetName() + " AS " + cast_data.target_type.ToString() + ")";
+	return absl::StrCat(cast_data.try_cast ? "TRY_CAST(" : "CAST(", input.GetChild(0).GetName().GetIdentifierName(),
+	                    " AS ", cast_data.target_type.ToString(), ")");
 }
 
 static ExpressionType CastGetExpressionType(FunctionToStringInput &input) {

@@ -11,6 +11,8 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 namespace {
@@ -353,15 +355,11 @@ unique_ptr<FunctionData> BindListConcat(ClientContext &context, BoundScalarFunct
 		default: {
 			string type_list;
 			for (idx_t arg_idx = 0; arg_idx < arguments.size(); arg_idx++) {
-				if (!type_list.empty()) {
-					if (arg_idx + 1 == arguments.size()) {
-						// last argument
-						type_list += " and ";
-					} else {
-						type_list += ", ";
-					}
-				}
-				type_list += arguments[arg_idx]->GetReturnType().ToString();
+				absl::StrAppend(&type_list,
+				                type_list.empty()                    ? ""
+				                : arg_idx + 1 == arguments.size() ? " and "
+				                                                    : ", ",
+				                arguments[arg_idx]->GetReturnType().ToString());
 			}
 			throw BinderException(*arg, "Cannot concatenate types %s - an explicit cast is required", type_list);
 		}

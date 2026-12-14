@@ -447,7 +447,7 @@ static void shell_out_of_memory(void) {
 	ShellState::Exit(1);
 }
 
-ShellState::ShellState() : seenInterrupt(0), program_name("duckdb") {
+ShellState::ShellState() : seenInterrupt(0), program_name("serenedb") {
 	nullValue = "NULL";
 	strcpy(continuePrompt, "  ");
 	strcpy(continuePromptSelected, "  ");
@@ -3529,7 +3529,7 @@ string ShellState::ReadFileContents(const string &filename) {
 
 /*
 ** Read input from the file given by sqliterc_override.  Or if that
-** parameter is NULL, take input from ~/.duckdbrc
+** parameter is NULL, take input from the shell's rc file (~/.sdbrc)
 **
 ** Returns true if successful, false otherwise.
 */
@@ -3558,7 +3558,7 @@ bool ShellState::ProcessDuckDBRC(const char *file) {
 	string path;
 	bool is_default = false;
 	if (!file) {
-		// use default .duckdbrc path
+		// use default rc path
 		path = ShellState::GetDefaultDuckDBRC();
 		if (path.empty()) {
 			// could not find home directory - return
@@ -3882,7 +3882,8 @@ void ShellState::PrintExitHint(int rc) {
 		return;
 	}
 	Print(PrintOutput::STDERR,
-	      "hint: -agent renders errors as JSON and results compactly for AI coding agents (duckdb -help lists all "
+	      "hint: -agent renders errors as JSON and results compactly for AI coding agents (serenedb shell -help lists "
+	      "all "
 	      "options)\n");
 }
 
@@ -4222,7 +4223,7 @@ int RunShell(int argc, char **argv, ShellSubcommand subcommand, ShellEngine engi
 	data.OpenDB();
 
 	/* Process the initialization file if there is one.  If no -init option
-	** is given on the command line, look for a file named ~/.duckdbrc and
+	** is given on the command line, look for the shell's rc file (~/.sdbrc) and
 	** try to process it.
 	*/
 	if (data.run_init && !data.ProcessDuckDBRC(data.initFile.empty() ? nullptr : data.initFile.c_str())) {

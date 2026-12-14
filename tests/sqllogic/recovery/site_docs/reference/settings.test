@@ -1008,7 +1008,7 @@ user_agent
 # DOCS_TEST_END
 
 query
-SELECT user_agent LIKE 'serenedb/%(linux\_%) cpp' AS matches
+SELECT user_agent LIKE 'serenedb/%(linux\_%) server' AS matches
 FROM pragma_user_agent();
 ----
 matches

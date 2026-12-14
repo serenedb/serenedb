@@ -539,17 +539,6 @@
         "context": "user"
     },
     {
-        "name": "duckdb_api",
-        "description": "Specifies which client API/binding opened the database connection, e.g. cpp, cli. The value gets folded into the HTTP User-Agent string DuckDB sends on any HTTP request.",
-        "type": "VARCHAR",
-        "scope": "global",
-        "default_value": "",
-        "on_callbacks": [
-            "set"
-        ],
-        "struct": "DuckDBAPISetting"
-    },
-    {
         "name": "dynamic_or_filter_threshold",
         "description": "The maximum amount of OR filters that are generated dynamically from a hash join.",
         "type": "UBIGINT",

@@ -1,6 +1,8 @@
 #pragma once
 
+#include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/common/unique_ptr.hpp"
+#include "iresearch/common/vector.hpp"
 
 #include <string>
 
@@ -9,15 +11,18 @@ namespace duckdb {
 class BuiltinFunctions;
 class ClientContext;
 class Deserializer;
+class IndexType;
 class StorageExtension;
 class TreeRenderer;
 class LogicalOperator;
 class ParsedExpression;
 class TableRef;
 struct BoundStatement;
+struct LogicalType;
 struct OptimizerPassInput;
 struct PlannerPassInput;
 struct ReplacementScanInput;
+enum class CollationType;
 enum class GetSQLValueFunctionReturnType;
 
 void RegisterArrow(BuiltinFunctions &loader);
@@ -69,6 +74,9 @@ GetSQLValueFunctionReturnType BindSystemUser(PlannerPassInput &input, const std:
 
 unique_ptr<LogicalOperator> DeserializeBuiltinOperator(const std::string &name, Deserializer &deserializer);
 
+optional_ptr<IndexType> FindIndexType(const std::string &name);
+IndexType &InvertedIndexType();
+
 StorageExtension &PostgresStorage();
 StorageExtension &IcebergStorage();
 StorageExtension &ClickHouseStorage();
@@ -76,5 +84,9 @@ StorageExtension &SereneDBStorage();
 
 unique_ptr<TreeRenderer> CreateBuiltinRenderer(ClientContext &context, const std::string &name);
 unique_ptr<TreeRenderer> CreateShellRenderer(ClientContext &context, const std::string &name);
+
+vector<std::string> GetBuiltinCollationFunctions(ClientContext &context, const LogicalType &sql_type,
+                                                 CollationType type);
+vector<std::string> GetInetCollationFunctions(ClientContext &context, const LogicalType &sql_type, CollationType type);
 
 } // namespace duckdb

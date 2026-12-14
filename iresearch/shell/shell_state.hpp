@@ -326,7 +326,7 @@ public:
 	OptionType highlight_errors = OptionType::DEFAULT;
 	//! Whether or not we are highlighting results
 	OptionType highlight_results = OptionType::DEFAULT;
-	//! Path to .duckdbrc file
+	//! Path to the rc file
 	string duckdb_rc_path;
 	//! Canonical paths of files currently being processed by .read
 	unordered_set<string> active_read_files;

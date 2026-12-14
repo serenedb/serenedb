@@ -203,8 +203,6 @@ private:
 	atomic<bool> initialized {false};
 	//! Configuration for secret manager
 	SecretManagerConfig config;
-	//! Pointer to current db instance
-	optional_ptr<DatabaseInstance> db;
 };
 
 } // namespace duckdb

@@ -282,7 +282,7 @@ void DuckDBConstraintsFunction(ClientContext &context, TableFunctionInput &data_
 				break;
 			}
 			default:
-				throw NotImplementedException("Unimplemented constraint for duckdb_constraints");
+				throw NotImplementedException("Unimplemented constraint for sdb_constraints");
 			}
 
 			database_name.Append(Value(table.ParentCatalog().GetName()));

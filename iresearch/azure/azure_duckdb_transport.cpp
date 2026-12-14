@@ -175,7 +175,7 @@ std::unique_ptr<Azure::Core::Http::RawResponse> DuckDBTransport::Send(Azure::Cor
 		response = run(info);
 	} else {
 		throw TransportException(
-		    absl::StrCat("HTTP method '", method.ToString(), "' is not supported by the duckdb azure transport"));
+		    absl::StrCat("HTTP method '", method.ToString(), "' is not supported by the Azure transport"));
 	}
 
 	context.ThrowIfCancelled();
@@ -256,7 +256,7 @@ std::shared_ptr<Azure::Core::Http::HttpTransport> AzureSdkGetCustomHttpTransport
 		std::unique_ptr<Azure::Core::Http::RawResponse> Send(Azure::Core::Http::Request &,
 		                                                     Azure::Core::Context const &) override {
 			throw Azure::Core::Http::TransportException(
-			    "no HTTP transport injected for this Azure client (duckdb_azure bug)");
+			    "no HTTP transport injected for this Azure client");
 		}
 	};
 	return std::make_shared<NoTransport>();

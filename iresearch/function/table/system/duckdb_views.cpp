@@ -165,7 +165,7 @@ void DuckDBViewsFunction(ClientContext &context, TableFunctionInput &data_p, Dat
 				break;
 			}
 			default:
-				throw InternalException("Unsupported column index for duckdb_views");
+				throw InternalException("Unsupported column index for sdb_views");
 			}
 		}
 		count++;

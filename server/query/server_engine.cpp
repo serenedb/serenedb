@@ -28,6 +28,8 @@
 #include <iresearch/catalog/default/default_views.hpp>
 #include <iresearch/common/file_system.hpp>
 #include <iresearch/duckdb.hpp>
+#include <iresearch/execution/index/index_type.hpp>
+#include <iresearch/main/builtins.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/parser/expression/function_expression.hpp>
 
@@ -94,7 +96,7 @@ void ConfigureEngineDBConfig(duckdb::DBConfig& config,
                              const catalog::ServerDirectory& layout) {
   duckdb::FunctionExpression::SetBuiltinPrefix({});
   config.options.system_object_prefix = "sdb_";
-  config.hidden_settings.emplace(std::string_view{"duckdb_api"});
+  config.options.client_name = "server";
   for (const std::string_view name : {
          "azure_credential_chain",
          "azure_proxy_password",
@@ -229,11 +231,6 @@ void RegisterServerExtensions(duckdb::DatabaseInstance& db) {
     irs::Registry<SqlFunctions>::Find(name)->register_functions(db);
   }
 
-  duckdb::IndexType inverted;
-  inverted.name = catalog::kInvertedIndexTypeName;
-  inverted.create_plan = &connector::SereneDBCreateIndexPlan;
-  db.config.GetIndexTypes().RegisterIndexType(inverted);
-
   // Parse and cache system functions/views for serving from our attached
   // catalog.
   auto parser = duckdb::Parser::GetBuiltinParser();
@@ -243,3 +240,13 @@ void RegisterServerExtensions(duckdb::DatabaseInstance& db) {
 }
 
 }  // namespace sdb::server::query
+
+duckdb::IndexType& duckdb::InvertedIndexType() {
+  static auto type = [] {
+    duckdb::IndexType result;
+    result.name = sdb::catalog::kInvertedIndexTypeName;
+    result.create_plan = &sdb::connector::SereneDBCreateIndexPlan;
+    return result;
+  }();
+  return type;
+}

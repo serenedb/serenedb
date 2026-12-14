@@ -107,7 +107,7 @@ serenedb shell -c "CREATE TABLE t (i INTEGER); INSERT INTO t VALUES (1), (2); SE
 
 ## Output modes
 
-The default output is DuckDB's `duckbox` table. `.mode MODE` or a `--MODE` flag switches to another DuckDB mode (`box`, `csv`, `json`, `markdown`, `line`, …):
+The default output is the `duckbox` table. `.mode MODE` or a `--MODE` flag switches to another shell mode (`box`, `csv`, `json`, `markdown`, `line`, …):
 
 ```sh
 serenedb shell --markdown -c "SELECT 1 AS a, 2 AS b;"
@@ -136,7 +136,7 @@ EOF
 (1 row)
 ```
 
-In the DuckDB modes, the psql switches pick the closest DuckDB mode: `-x` and `\x` the `line` mode, `-t` and `\t` the `list` mode without column names, `--csv` and `\pset format csv` the `csv` mode. `-A` switches to psql's unaligned output and `\a` to psql's aligned output.
+In the shell modes, the psql switches pick the closest shell mode: `-x` and `\x` the `line` mode, `-t` and `\t` the `list` mode without column names, `--csv` and `\pset format csv` the `csv` mode. `-A` switches to psql's unaligned output and `\a` to psql's aligned output.
 
 ## Formatting SQL
 

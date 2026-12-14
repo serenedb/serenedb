@@ -442,7 +442,8 @@ MetadataResult FormatStdin(ShellState &state, const vector<string> &args) {
 	if (duckdb::Terminal::IsAtty()) {
 		state.Print(PrintOutput::STDERR,
 		            absl::StrCat(state.program_name,
-		                         ": Error: -format requires SQL input on stdin (e.g. echo 'SELECT 1' | duckdb -format)\n"));
+		                         ": Error: -format requires SQL input on stdin (e.g. echo 'SELECT 1' | serenedb shell "
+		                         "-format)\n"));
 		return MetadataResult::FAIL;
 	}
 
@@ -933,7 +934,7 @@ static void PrintNotes(ShellState &state, ShellHighlight &h) {
 		            "    lists databases. All three mean something different in\n"
 		            "    `serenedb shell`.\n"
 		            "  * Default output is psql's aligned table; `.mode duckbox` (or any\n"
-		            "    `--MODE` flag) switches to DuckDB's rendering.\n"
+		            "    `--MODE` flag) switches to the shell's own rendering.\n"
 		            "  * Backslash commands: \\? lists them (\\copy, \\pset, \\x, \\o, \\i, ...).\n"
 		            "  * Not implemented yet: -v / --set / --variable (psql variables),\n"
 		            "    --help=variables, and the catalog backslash commands (\\d, ...).\n");
@@ -946,7 +947,7 @@ static void PrintNotes(ShellState &state, ShellHighlight &h) {
 		            "    output mode`. All three mean something different in `serenedb psql`.\n"
 		            "  * Default output is `duckbox` (Unicode + type row); `.mode psql` or\n"
 		            "    `--pset format=aligned` switch to psql's tables, any `--MODE` short\n"
-		            "    flag to another DuckDB mode.\n"
+		            "    flag to another shell mode.\n"
 		            "  * Backslash commands work too: \\? lists them.\n");
 	}
 	state.Print("\n");

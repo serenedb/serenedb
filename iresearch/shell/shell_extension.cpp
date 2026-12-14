@@ -19,10 +19,6 @@
 #include <stdlib.h>
 #include <algorithm>
 
-#ifndef DUCKDB_API_CLI
-#define DUCKDB_API_CLI "cli"
-#endif
-
 namespace duckdb {
 
 static void GetEnvFunction(DataChunk &args, ExpressionState &state, Vector &result) {
@@ -133,8 +129,7 @@ void RegisterShell(DatabaseInstance &db) {
 	TableFunction shell_history("shell_history", {}, ShellHistoryFunction, ShellHistoryBind, ShellHistoryInit);
 	loader.AddFunction(shell_history);
 
-	auto &config = duckdb::DBConfig::GetConfig(loader.GetDatabaseInstance());
-	config.SetOptionByName("duckdb_api", DUCKDB_API_CLI);
+	duckdb::DBConfig::GetConfig(db).options.client_name = "shell";
 
 	duckdb_shell::RegisterCopyFileSystem(loader.GetDatabaseInstance());
 }

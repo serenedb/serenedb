@@ -9,6 +9,10 @@
 #include "iresearch/planner/planner_pass.hpp"
 #include "iresearch/storage/storage_extension.hpp"
 #include "iresearch/common/tree_renderer.hpp"
+#include "iresearch/common/identifier.hpp"
+#include "iresearch/execution/index/index_type.hpp"
+
+#include <absl/strings/match.h>
 
 #ifndef IRESEARCH_BENCH
 #include "iresearch/avro/read_avro.hpp"
@@ -130,24 +134,33 @@ unique_ptr<LogicalOperator> DeserializeBuiltinOperator(const std::string &name, 
 	throw SerializationException("No deserialization method exists for operator %s", name);
 }
 
-string StorageExtension::ApplyAlias(const string &type) {
-	auto name = StringUtil::Lower(type);
-	return name == "postgres" ? "postgres_scanner" : name;
+optional_ptr<IndexType> FindIndexType(const std::string &name) {
+#ifndef IRESEARCH_BENCH
+	auto &inverted = InvertedIndexType();
+	if (Identifier(name) == Identifier(inverted.name)) {
+		return &inverted;
+	}
+#endif
+	return nullptr;
 }
 
-optional_ptr<StorageExtension> StorageExtension::Find(const string &type) {
-	auto name = ApplyAlias(type);
+std::string_view StorageExtension::ApplyAlias(std::string_view type) {
+	return absl::EqualsIgnoreCase(type, "postgres") ? "postgres_scanner" : type;
+}
+
+optional_ptr<StorageExtension> StorageExtension::Find(std::string_view type) {
 #ifndef IRESEARCH_BENCH
-	if (name == "serenedb") {
+	const auto name = ApplyAlias(type);
+	if (absl::EqualsIgnoreCase(name, "serenedb")) {
 		return &SereneDBStorage();
 	}
-	if (name == "postgres_scanner") {
+	if (absl::EqualsIgnoreCase(name, "postgres_scanner")) {
 		return &PostgresStorage();
 	}
-	if (name == "iceberg") {
+	if (absl::EqualsIgnoreCase(name, "iceberg")) {
 		return &IcebergStorage();
 	}
-	if (name == "clickhouse") {
+	if (absl::EqualsIgnoreCase(name, "clickhouse")) {
 		return &ClickHouseStorage();
 	}
 #endif
@@ -159,6 +172,15 @@ unique_ptr<TreeRenderer> CreateBuiltinRenderer(ClientContext &context, const std
 	return CreateShellRenderer(context, name);
 #else
 	return nullptr;
+#endif
+}
+
+vector<std::string> GetBuiltinCollationFunctions(ClientContext &context, const LogicalType &sql_type,
+                                                 CollationType type) {
+#ifndef IRESEARCH_BENCH
+	return GetInetCollationFunctions(context, sql_type, type);
+#else
+	return {};
 #endif
 }
 

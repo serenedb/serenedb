@@ -350,7 +350,7 @@ A table compresses its text columns in segments of about twice its block size.
 | `PRAGMA collations` | `pragma_collations()` | Lists the collations. |
 | `PRAGMA version` | `pragma_version()` | Returns the SereneDB release and the commit it was built from. |
 | `PRAGMA platform` | `pragma_platform()` | Returns the platform the server was built for: `linux_amd64` or `linux_arm64`. |
-| `PRAGMA user_agent` | `pragma_user_agent()` | Returns the user agent of the server's HTTP requests, in the form `serenedb/<release>(<platform>) cpp`. |
+| `PRAGMA user_agent` | `pragma_user_agent()` | Returns the user agent of the server's HTTP requests, in the form `serenedb/<release>(<platform>) server`. |
 | `PRAGMA import_database('path')` |  | The same as [`IMPORT DATABASE 'path'`](../sql/statements/export_and_import_database/index.md). |
 | `PRAGMA copy_database('from', 'to')` |  | The same as [`COPY FROM DATABASE from TO to`](../sql/statements/copy/index.md#copy-from-database--to). |
 | `PRAGMA add_parquet_key('name', 'key')` |  | Adds a named key for [Parquet encryption](../data_import_and_export/parquet/encryption.md). |
@@ -482,7 +482,7 @@ A database whose size cannot be read, such as an attached PostgreSQL database wh
 
 <SqlLogicTest id="reference/settings/pragma_version" hideResult />
 
-`PRAGMA user_agent` returns the user agent of the server's HTTP requests, in the form `serenedb/<release>(<platform>) cpp`:
+`PRAGMA user_agent` returns the user agent of the server's HTTP requests, in the form `serenedb/<release>(<platform>) server`; in `serenedb shell` it ends with `shell`:
 
 <SqlLogicTest id="reference/settings/pragma_user_agent" hideResult />
 

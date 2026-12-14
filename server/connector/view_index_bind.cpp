@@ -25,6 +25,7 @@
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/multi_file/multi_file_reader.hpp>
 #include <iresearch/common/multi_file/multi_file_states.hpp>
+#include <iresearch/main/builtins.hpp>
 #include <iresearch/parser/parsed_data/create_view_info.hpp>
 #include <iresearch/planner/expression/bound_columnref_expression.hpp>
 #include <iresearch/planner/expression_binder/index_binder.hpp>
@@ -303,8 +304,7 @@ duckdb::unique_ptr<duckdb::LogicalOperator> BindCreateIndexOnSearchTable(
   auto& context = binder.context;
   auto info = TakeInfo(stmt);
   if (info->index_type != catalog::kInvertedIndexTypeName) {
-    if (!duckdb::DBConfig::GetConfig(context).GetIndexTypes().FindByName(
-          info->index_type)) {
+    if (!duckdb::FindIndexType(info->index_type)) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
         ERR_MSG("access method \"", info->index_type, "\" does not exist"));

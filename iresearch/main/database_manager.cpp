@@ -81,10 +81,7 @@ bool DatabaseManager::IsReservedName(const Identifier &name) const {
 
 shared_ptr<AttachedDatabase> DatabaseManager::AttachDatabase(ClientContext &context, AttachInfo &info,
                                                              AttachOptions &options) {
-	// a storage extension named by an explicit TYPE interprets the path itself (e.g. as a connection URI)
-	// so a remote-looking path only implies a remote file (read-only) otherwise
-	bool explicit_storage_type = !options.db_type.empty() && !StringUtil::CIEquals(options.db_type, "duckdb");
-	if (!explicit_storage_type && FileSystem::IsRemoteFile(info.path)) {
+	if (options.db_type.empty() && FileSystem::IsRemoteFile(info.path)) {
 		if (options.access_mode == AccessMode::AUTOMATIC) {
 			// Attaching of remote files gets bumped to READ_ONLY
 			// This is due to the fact that on most (all?) remote files writes to DB are not available
@@ -392,12 +389,6 @@ vector<string> DatabaseManager::GetAttachedDatabasePaths() {
 
 void DatabaseManager::GetDatabaseType(ClientContext &context, AttachInfo &info, const DBConfig &config,
                                       AttachOptions &options) {
-	// Test if the database is a DuckDB database file.
-	if (StringUtil::CIEquals(options.db_type, "duckdb")) {
-		options.db_type = "";
-		return;
-	}
-
 	// Try to extract the database type from the path.
 	if (options.db_type.empty()) {
 		auto &fs = FileSystem::GetFileSystem(context);

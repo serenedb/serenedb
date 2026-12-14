@@ -269,7 +269,7 @@ unique_ptr<ColumnHelper> ColumnHelper::Create(ClientContext &context, SchemaCata
 		break;
 	default:
 		throw NotImplementedException({{"catalog_type", string(CatalogTypeToString(entry.type))}},
-		                              "Unsupported catalog type for duckdb_columns");
+		                              "Unsupported catalog type for sdb_columns");
 	}
 	result->listed_schema = schema;
 	return result;

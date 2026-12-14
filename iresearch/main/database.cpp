@@ -8,7 +8,6 @@
 #include "iresearch/main/http/http_transport_manager.hpp"
 #include "iresearch/common/virtual_file_system.hpp"
 #include "iresearch/common/local_file_system.hpp"
-#include "iresearch/execution/index/index_type_set.hpp"
 #include "iresearch/function/cast/cast_function_set.hpp"
 #include "iresearch/common/types/type_manager.hpp"
 #include "iresearch/logging/logger.hpp"
@@ -25,7 +24,6 @@
 #include "iresearch/main/secret/secret_manager.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/parser/parsed_data/attach_info.hpp"
-#include "iresearch/planner/collation_binding.hpp"
 #include "iresearch/planner/extension_callback.hpp"
 #include "iresearch/storage/block_allocator.hpp"
 #include "iresearch/storage/buffer/buffer_pool.hpp"
@@ -47,23 +45,15 @@
 #include <absl/strings/str_join.h>
 #include <ranges>
 
-#ifndef DUCKDB_NO_THREADS
 #include "iresearch/common/thread.hpp"
 #include "iresearch/common/exception/binder_exception.hpp"
 #include "iresearch/main/connection.hpp"
 #include "iresearch/main/settings.hpp"
-#endif
 
 namespace duckdb {
 
 DBConfig::DBConfig() {
-	encoding_functions = make_uniq<EncodingFunctionSet>();
-	encoding_functions->Initialize(*this);
-	arrow_extensions = make_uniq<ArrowTypeExtensionSet>();
-	arrow_extensions->Initialize(*this);
 	type_manager = make_uniq<TypeManager>();
-	collation_bindings = make_uniq<CollationBinding>();
-	index_types = make_uniq<IndexTypeSet>();
 	error_manager = make_uniq<ErrorManager>();
 	secret_manager = make_uniq<SecretManager>();
 	http_transport_manager = HTTPTransportManager::Create(make_shared_ptr<HTTPUtil>());
@@ -273,8 +263,7 @@ void DatabaseInstance::InitializeInstance(const char *database_path, DBConfig *u
 	auto &fs = FileSystem::GetFileSystem(*this);
 	DBPathAndType::ResolveDatabaseType(fs, config.options.database_path, config.options.database_type);
 
-	if (!config.options.database_type.empty() && !StringUtil::CIEquals(config.options.database_type, "duckdb") &&
-	    !StorageExtension::Find(config.options.database_type)) {
+	if (!config.options.database_type.empty() && !StorageExtension::Find(config.options.database_type)) {
 		throw BinderException("Unrecognized storage type \"%s\"", config.options.database_type);
 	}
 
@@ -642,10 +631,6 @@ Allocator &Allocator::Get(DatabaseInstance &db) {
 void DatabaseInstance::Configure(DBConfig &new_config, const char *database_path) {
 	config.options = new_config.options;
 	config.user_settings = new_config.user_settings;
-
-	if (Settings::Get<DuckDBAPISetting>(*this).empty()) {
-		config.SetOptionByName("duckdb_api", "cpp");
-	}
 
 	if (database_path) {
 		config.options.database_path = database_path;

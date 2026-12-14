@@ -13,9 +13,7 @@
 #include "iresearch/common/exception/parser_exception.hpp"
 #include "iresearch/common/path.hpp"
 
-#ifndef DUCKDB_NO_THREADS
 #include "iresearch/common/thread.hpp"
-#endif
 
 #include <absl/strings/str_cat.h>
 #include <cinttypes>
@@ -438,14 +436,6 @@ TypeManager &DBConfig::GetTypeManager() {
 	return *type_manager;
 }
 
-CollationBinding &DBConfig::GetCollationBinding() {
-	return *collation_bindings;
-}
-
-IndexTypeSet &DBConfig::GetIndexTypes() {
-	return *index_types;
-}
-
 void DBConfig::SetDefaultMaxMemory() {
 	auto memory = GetSystemAvailableMemory(*file_system);
 	if (memory == DBConfigOptions().maximum_memory) {
@@ -490,9 +480,6 @@ void DBConfig::CheckLock(const Identifier &name) {
 }
 
 idx_t DBConfig::GetSystemMaxThreads(FileSystem &fs) {
-#ifdef DUCKDB_NO_THREADS
-	return 1;
-#else
 	idx_t physical_cores = std::thread::hardware_concurrency();
 #ifdef __linux__
 	if (const char *slurm_cpus = getenv("SLURM_CPUS_ON_NODE")) {
@@ -505,15 +492,10 @@ idx_t DBConfig::GetSystemMaxThreads(FileSystem &fs) {
 #else
 	return MaxValue<idx_t>(physical_cores, 1);
 #endif
-#endif
 }
 
 idx_t DBConfig::GetSystemMaxAsyncThreads(FileSystem &fs) {
-#ifdef DUCKDB_NO_THREADS
-	return 0;
-#else
 	return MinValue<idx_t>(4 * GetSystemMaxThreads(fs), 256);
-#endif
 }
 
 idx_t DBConfig::GetSystemAvailableMemory(FileSystem &fs) {
@@ -704,10 +686,9 @@ OrderByNullType DBConfig::ResolveNullOrder(ClientContext &context, OrderType ord
 }
 
 string DBConfig::UserAgent() const {
-	const auto duckdb_api = Settings::Get<DuckDBAPISetting>(*this);
 	return absl::StrCat("serenedb/", DuckDB::LibraryVersion(), "(", DuckDB::Platform(), ")",
-	                    duckdb_api.empty() ? "" : " ", duckdb_api, options.custom_user_agent.empty() ? "" : " ",
-	                    options.custom_user_agent);
+	                    options.client_name.empty() ? "" : " ", options.client_name,
+	                    options.custom_user_agent.empty() ? "" : " ", options.custom_user_agent);
 }
 
 ExtensionCallbackManager &DBConfig::GetCallbackManager() {

@@ -1057,7 +1057,7 @@ static bool CombineInetAndCidr(LogicalTypeResolver &, const LogicalType &, const
 	return true;
 }
 
-static vector<string> GetInetCollationFunctions(ClientContext &, const LogicalType &sql_type, CollationType type) {
+vector<string> GetInetCollationFunctions(ClientContext &, const LogicalType &sql_type, CollationType type) {
 	if (type == CollationType::EQUALITY_COLLATIONS || sql_type.id() != LogicalTypeId::STRUCT ||
 	    (sql_type.GetAlias() != INET_TYPE_NAME && sql_type.GetAlias() != CIDR_TYPE_NAME)) {
 		return {};
@@ -1177,7 +1177,6 @@ void RegisterInet(BuiltinFunctions &loader) {
 	merge_fun.SetFallible();
 	loader.AddFunction(merge_fun);
 	loader.AddFunction(ScalarFunction("inet_sort_key", {inet_type}, LogicalType::BLOB, InetSortKeyFunction));
-	CollationBinding::Get(loader.GetDatabaseInstance()).RegisterCollation(CollationCallback(GetInetCollationFunctions));
 
 	ScalarFunctionSet html_escape("html_escape");
 	html_escape.AddFunction(ScalarFunction({LogicalType::VARCHAR}, LogicalType::VARCHAR, HtmlEscapeFunction));

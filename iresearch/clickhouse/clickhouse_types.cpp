@@ -134,7 +134,7 @@ static LogicalType ClickHouseToLogicalType(const clickhouse::Type &type) {
 			// No native read: clickhouse-cpp stores decimals as Int128 and would read
 			// 16 bytes/row of a 32-byte Decimal256, desyncing the whole block. The
 			// scanner catches this and degrades the column to a toString() projection.
-			throw NotImplementedException("ClickHouse Decimal precision %d exceeds DuckDB's maximum of 38",
+			throw NotImplementedException("ClickHouse Decimal precision %d exceeds SereneDB's maximum of 38",
 			                              static_cast<int>(precision));
 		}
 		return LogicalType::DECIMAL(static_cast<uint8_t>(precision), static_cast<uint8_t>(decimal_type.GetScale()));
@@ -723,7 +723,7 @@ string LogicalTypeToClickHouseType(const LogicalType &type, bool nullable) {
 			                    absl::StrJoin(std::views::iota(idx_t {0}, size), ", ", member), ")");
 		}
 		default:
-			throw NotImplementedException("Cannot map DuckDB type %s to a ClickHouse type", type.ToString());
+			throw NotImplementedException("Cannot map SereneDB type %s to a ClickHouse type", type.ToString());
 		}
 	}();
 	if (nullable) {
@@ -983,7 +983,7 @@ static void AppendScalarColumn(const clickhouse::ColumnRef &col, Vector &vec, id
 			return;
 		}
 		default:
-			throw NotImplementedException("Unsupported DuckDB decimal storage for ClickHouse INSERT");
+			throw NotImplementedException("Unsupported SereneDB decimal storage for ClickHouse INSERT");
 		}
 	}
 	case clickhouse::Type::Enum8:

@@ -905,7 +905,7 @@ def test_pset_long_form() -> None:
 
 def test_pset_format_accepts_duckdb_modes() -> None:
     k = _kw()
-    # markdown is a duckdb mode psql doesn't have; --pset format=markdown
+    # markdown is a shell mode psql doesn't have; --pset format=markdown
     # should still switch us into it.
     r = _run(["-h", k["host"], "-p", k["port"], "-d", k["dbname"],
               "-U", k["user"], "-P", "format=markdown",
@@ -936,7 +936,7 @@ def test_pset_format_psql_alias_aligned() -> None:
 
 
 def test_pset_format_warning_mentions_both_namespaces() -> None:
-    # unsupported format -> warning lists both psql and duckdb names.
+    # unsupported format -> warning lists both psql formats and shell modes.
     k = _kw()
     r = _run(["-h", k["host"], "-p", k["port"], "-d", k["dbname"],
               "-U", k["user"], "-P", "format=invalidxyz",
@@ -944,7 +944,7 @@ def test_pset_format_warning_mentions_both_namespaces() -> None:
     assert r.returncode == 0, r.stderr
     msg = r.stdout + r.stderr
     assert "Warning" in msg
-    assert "psql" in msg and "duckdb" in msg
+    assert "psql" in msg and "shell mode" in msg
 
 
 def test_shell_command_long_alias() -> None:

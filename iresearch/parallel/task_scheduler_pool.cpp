@@ -8,11 +8,9 @@
 #include "iresearch/common/thread.hpp"
 #include "iresearch/storage/block_allocator.hpp"
 
-#ifndef DUCKDB_NO_THREADS
 #include <functional>
 #include <stdexcept>
 #include <type_traits>
-#endif
 
 #if defined(_WIN32)
 #include <windows.h>
@@ -26,16 +24,10 @@
 
 namespace duckdb {
 
-#ifndef DUCKDB_NO_THREADS
 // Threshold for AUTO thread pinning.
 static constexpr idx_t THREAD_PIN_THRESHOLD = 64;
-#endif
 
-#ifdef DUCKDB_NO_THREADS
-
-struct TaskSchedulerThread {};
-
-#elif defined(__APPLE__)
+#if defined(__APPLE__)
 
 // macOS pthreads default to a 512KB stack and ignore RLIMIT_STACK, whereas glibc
 // sizes them from it (~8MB). duckdb's recursive optimizer overflows 512KB, and
@@ -137,7 +129,6 @@ idx_t TaskSchedulerPool::NumberOfThreads() {
 	return current_thread_count.load();
 }
 
-#ifndef DUCKDB_NO_THREADS
 static vector<int> GetProcessCPUMask() {
 #if defined(__GLIBC__)
 	cpu_set_t cpuset;
@@ -183,16 +174,12 @@ static vector<int> GetAvailableCPUsForPinning(ThreadPinMode pin_thread_mode, idx
 
 	return {};
 }
-#endif
 
-#ifndef DUCKDB_NO_THREADS
 static void ThreadExecuteTasks(TaskScheduler *scheduler, atomic<bool> *marker) {
 	scheduler->ExecuteForever(marker);
 }
-#endif
 
 void TaskSchedulerPool::ReapSpares() {
-#ifndef DUCKDB_NO_THREADS
 	std::erase_if(spares, [](const unique_ptr<TaskSchedulerSpare> &spare) {
 		if (!spare->done.load()) {
 			return false;
@@ -200,11 +187,9 @@ void TaskSchedulerPool::ReapSpares() {
 		spare->thread->Join();
 		return true;
 	});
-#endif
 }
 
 void TaskSchedulerPool::StopSpares(TaskScheduler &scheduler) {
-#ifndef DUCKDB_NO_THREADS
 	vector<unique_ptr<TaskSchedulerSpare>> stopped;
 	{
 		lock_guard<mutex> guard(spare_lock);
@@ -219,11 +204,9 @@ void TaskSchedulerPool::StopSpares(TaskScheduler &scheduler) {
 	for (auto &spare : stopped) {
 		spare->thread->Join();
 	}
-#endif
 }
 
 bool TaskSchedulerPool::SpawnSpare(TaskScheduler &scheduler) {
-#ifndef DUCKDB_NO_THREADS
 	lock_guard<mutex> guard(spare_lock);
 	if (spares_stopped) {
 		return false;
@@ -241,13 +224,9 @@ bool TaskSchedulerPool::SpawnSpare(TaskScheduler &scheduler) {
 	spare->thread->SetAffinityAll(GetProcessCPUMask());
 	spares.push_back(std::move(spare));
 	return true;
-#else
-	return false;
-#endif
 }
 
 void TaskSchedulerPool::RelaunchThreads(TaskScheduler &scheduler, bool destroy) {
-#ifndef DUCKDB_NO_THREADS
 	auto &config = DBConfig::GetConfig(db);
 	auto new_thread_count = destroy ? 0 : requested_thread_count.load();
 
@@ -351,7 +330,6 @@ void TaskSchedulerPool::RelaunchThreads(TaskScheduler &scheduler, bool destroy) 
 	if (!destroy) {
 		BlockAllocator::Get(db).FlushAll();
 	}
-#endif
 }
 
 }; // namespace duckdb

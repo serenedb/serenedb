@@ -581,15 +581,6 @@ Value DisabledOptimizersSetting::GetLocal(const ClientContext &context) {
 }
 
 //===----------------------------------------------------------------------===//
-// Duckdb Api
-//===----------------------------------------------------------------------===//
-void DuckDBAPISetting::OnSet(SettingCallbackInfo &info, Value &input) {
-	if (info.db) {
-		throw InvalidInputException("Cannot change duckdb_api setting while database is running");
-	}
-}
-
-//===----------------------------------------------------------------------===//
 // Enable External Access
 //===----------------------------------------------------------------------===//
 void EnableExternalAccessSetting::OnSet(SettingCallbackInfo &info, Value &input) {

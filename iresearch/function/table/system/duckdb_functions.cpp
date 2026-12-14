@@ -831,7 +831,7 @@ void DuckDBFunctionsFunction(ClientContext &context, TableFunctionInput &data_p,
 			    context, schema, entry, data.offset_in_entry, output);
 			break;
 		default:
-			throw InternalException("FIXME: unrecognized function type in duckdb_functions");
+			throw InternalException("FIXME: unrecognized function type in sdb_functions");
 		}
 		if (finished) {
 			// finished with this function, move to the next function

@@ -29,7 +29,6 @@
 #include "iresearch/function/replacement_scan.hpp"
 #include "iresearch/function/encoding_function.hpp"
 #include "iresearch/main/setting_info.hpp"
-#include "iresearch/execution/index/index_type_set.hpp"
 #include "iresearch/logging/logging.hpp"
 #include "iresearch/main/user_settings.hpp"
 #include "iresearch/common/types/type_manager.hpp"
@@ -38,15 +37,10 @@
 #include "iresearch/common/enums/debug_order_verification.hpp"
 
 namespace duckdb {
-class ArrowTypeExtension;
-struct ArrowExtensionMetadata;
-struct ArrowTypeExtensionSet;
-
 class BlockAllocator;
 class BufferManager;
 class BufferPool;
 class CastFunctionSet;
-class CollationBinding;
 class ClientContext;
 class DuckDB;
 
@@ -139,6 +133,7 @@ struct DBConfigOptions {
 	bool variant_legacy_encoding = false;
 	//! Metadata from DuckDB callers
 	string custom_user_agent;
+	string client_name;
 	//! HTTP proxy host (defaults to the HTTP_PROXY environment variable when unset)
 	string http_proxy;
 	//! Paths that are explicitly allowed, even if enable_external_access is false
@@ -247,23 +242,9 @@ public:
 	//! Returns a list of disabled compression methods
 	DUCKDB_API vector<CompressionType> GetDisabledCompressionMethods() const;
 
-	//! Returns the encode function matching the encoding name.
-	DUCKDB_API optional_ptr<EncodingFunction> GetEncodeFunction(const string &name) const;
-	DUCKDB_API void RegisterEncodeFunction(const EncodingFunction &function) const;
-	//! Returns the encode function names.
-	DUCKDB_API vector<reference<EncodingFunction>> GetLoadedEncodedFunctions() const;
-	//! Returns the encode function matching the encoding name.
-	DUCKDB_API ArrowTypeExtension GetArrowExtension(ArrowExtensionMetadata info) const;
-	DUCKDB_API ArrowTypeExtension GetArrowExtension(const LogicalType &type) const;
-	DUCKDB_API bool HasArrowExtension(const LogicalType &type) const;
-	DUCKDB_API bool HasArrowExtension(ArrowExtensionMetadata info) const;
-	DUCKDB_API void RegisterArrowExtension(const ArrowTypeExtension &extension) const;
-
 	DUCKDB_API CastFunctionSet &GetCastFunctions();
 	DUCKDB_API const CastFunctionSet &GetCastFunctions() const;
 	DUCKDB_API TypeManager &GetTypeManager();
-	DUCKDB_API CollationBinding &GetCollationBinding();
-	DUCKDB_API IndexTypeSet &GetIndexTypes();
 	static idx_t GetSystemMaxThreads(FileSystem &fs);
 	static idx_t GetSystemMaxAsyncThreads(FileSystem &fs);
 	static idx_t GetSystemAvailableMemory(FileSystem &fs);
@@ -306,11 +287,7 @@ private:
 	mutable mutex allowed_paths_lock;
 	mutable mutex disabled_compression_lock;
 	vector<CompressionType> disabled_compression_methods;
-	unique_ptr<EncodingFunctionSet> encoding_functions;
-	unique_ptr<ArrowTypeExtensionSet> arrow_extensions;
 	unique_ptr<TypeManager> type_manager;
-	unique_ptr<CollationBinding> collation_bindings;
-	unique_ptr<IndexTypeSet> index_types;
 	unique_ptr<ExtensionCallbackManager> callback_manager;
 	bool is_user_config = true;
 	//! HTTP provider publication and bounded client ownership

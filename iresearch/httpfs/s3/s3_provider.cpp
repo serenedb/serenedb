@@ -382,14 +382,9 @@ static bool EndpointIsR2(const NormalizedS3Endpoint &endpoint) {
 	return jurisdiction == "eu" || jurisdiction == "us" || jurisdiction == "fedramp";
 }
 
-static bool EndpointIsGCS(const NormalizedS3Endpoint &endpoint) {
-	auto &host = endpoint.GetHost();
-	return StringUtil::StartsWith(host, "storage.") && StringUtil::EndsWith(host, ".googleapis.com");
-}
-
 S3Provider S3Provider::Resolve(S3ProviderMatch route, const NormalizedS3Endpoint &endpoint) {
 	auto profile = S3CompatibilityProfile::S3;
-	if (route.type == S3ProviderType::GCS || EndpointIsGCS(endpoint)) {
+	if (route.type == S3ProviderType::GCS) {
 		profile = S3CompatibilityProfile::GCS;
 	} else if (route.type == S3ProviderType::R2 || EndpointIsR2(endpoint)) {
 		profile = S3CompatibilityProfile::R2;

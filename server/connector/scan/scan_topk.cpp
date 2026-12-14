@@ -219,6 +219,11 @@ void AppendHits(duckdb::ClientContext& ctx, ScanGlobalState& g,
         ++n;
         ++at;
       }
+      if (scored && g.ann.estimate_ceiling) {
+        for (auto& score : std::span{out_scores, n}) {
+          score = std::min(score, *g.ann.estimate_ceiling);
+        }
+      }
       batcher.CommitWindow(n);
     }
     if (batcher.Ready()) {

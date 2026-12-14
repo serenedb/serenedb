@@ -66,5 +66,28 @@ FROM (
 negative	lo	n
 0	0	10
 
+query
+SELECT count(*) FILTER (WHERE s > 1) AS above_one, max(s) AS hi, count(*) AS n
+FROM (
+  SELECT cosine_similarity(emb, [10, 10, 10, 10, 10, 10, 10, 10]::FLOAT[8]) AS s
+  FROM near_cosine
+  ORDER BY cosine_similarity(emb, [10, 10, 10, 10, 10, 10, 10, 10]::FLOAT[8]) DESC
+  LIMIT 10
+) s;
+----
+above_one	hi	n
+0	1	10
+
+query
+SELECT count(*) AS n, count(DISTINCT id) AS ids
+FROM (
+  (SELECT id FROM near_l2 ORDER BY emb <-> [10, 10, 10, 10, 10, 10, 10, 10]::FLOAT[8] LIMIT 10)
+  UNION ALL
+  (SELECT id FROM near_l2 ORDER BY emb <-> [10, 10, 10, 10, 10, 10, 10, 10]::FLOAT[8] LIMIT 10 OFFSET 10)
+) s;
+----
+n	ids
+20	20
+
 statement ok
 RESET sdb_ann_rescore_width;

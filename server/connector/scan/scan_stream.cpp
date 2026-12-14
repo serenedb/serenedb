@@ -18,12 +18,9 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <absl/algorithm/container.h>
-
 #include <algorithm>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/index/segment_view.hpp>
-#include <iresearch/search/detail/vector_slots.hpp>
 #include <iresearch/search/docs/make.hpp>
 #include <iresearch/search/hits/make.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -35,21 +32,6 @@
 
 namespace sdb::connector {
 namespace {
-
-bool KeepsMissing(const ScanGlobalState& g, StreamLocalState& l,
-                  const irs::SegmentView& seg) {
-  const auto* vs = g.vector_scorer;
-  if (!vs || !vs->PerRow()) {
-    return false;
-  }
-  const auto* column = seg.Column(vs->field_id);
-  return column && irs::detail::MayHaveNullRows(*column) &&
-         absl::c_all_of(l.seg_cls.active, [&](const irs::ColFilterSpec& spec) {
-           return !spec.is_score ||
-                  l.filter_states.AdmitsNull(*g.client_context, *spec.filter,
-                                             duckdb::LogicalType::FLOAT);
-         });
-}
 
 bool Resumes(const ScanGlobalState& g, const StreamLocalState& l) noexcept {
   return l.hit_batcher->Bound(l.unit.seg) &&
@@ -74,8 +56,7 @@ void StartUnit(ScanGlobalState& g, StreamLocalState& l) {
     }
     SDB_ASSERT(l.hit_batcher->Empty());
     l.hit_batcher->BeginSegment(seg_idx, seg, g.client_context,
-                                &l.filter_states, l.seg_cls.active,
-                                KeepsMissing(g, l, seg));
+                                &l.filter_states, l.seg_cls.active);
   } else if (!g.remote) {
     l.unit_done = !l.root;
     return;
@@ -92,11 +73,11 @@ void StartUnit(ScanGlobalState& g, StreamLocalState& l) {
     SDB_ENSURE(g.scorer_obj != nullptr,
                "a scan that emits a score has a scorer to compute it with");
     l.score_fetcher.Clear();
-    auto root = irs::hits::MakeRoot(
-      seg_query, {.scorer = *g.scorer_obj,
-                  .fetcher = l.score_fetcher,
-                  .span = span,
-                  .keep_missing = l.hit_batcher->MissingScores()});
+    auto root =
+      irs::hits::MakeRoot(seg_query, {.scorer = *g.scorer_obj,
+                                      .fetcher = l.score_fetcher,
+                                      .span = span,
+                                      .keep_missing = g.null_distances});
     EnsurePlanned(root != nullptr);
     l.root = std::move(root);
   } else {

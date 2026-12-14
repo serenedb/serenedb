@@ -471,6 +471,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   duckdb::shared_ptr<duckdb::DynamicFilterData> score_dynamic_filter;
   duckdb::shared_ptr<duckdb::DynamicFilterData> order_dynamic_filter;
   float score_static_floor = std::numeric_limits<float>::lowest();
+  bool null_distances = true;
   const irs::Scorer* prune_scorer = nullptr;
 
   const irs::Filter* filter = nullptr;
@@ -563,6 +564,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
 
   struct AnnState {
     bool rescore = false;
+    std::optional<irs::score_t> estimate_ceiling;
     std::optional<irs::ann::SharedFloor> floor;
     ABSL_CACHELINE_ALIGNED std::atomic<irs::score_t> rescore_bar{
       std::numeric_limits<irs::score_t>::lowest()};

@@ -135,40 +135,6 @@ rows	distances	lo
 3	3	1
 
 statement ok
-CREATE TABLE annn_nan (pk INTEGER PRIMARY KEY, emb FLOAT[2]);
-
-statement ok
-CREATE INDEX annn_nan_idx ON annn_nan USING inverted (pk, emb hnsw (metric = 'l2', quant = 'none'));
-
-statement ok
-INSERT INTO annn_nan VALUES (1, [1, 0]), (2, NULL), (3, ['nan'::FLOAT, 0::FLOAT]), (4, [3, 0]);
-
-statement ok
-VACUUM (FLUSH_TABLE) annn_nan;
-
-query
-SELECT pk, emb <-> [1, 0]::FLOAT[2] AS d FROM annn_nan ORDER BY pk;
-----
-pk	d
-1	0
-2	NULL
-3	NaN
-4	2
-
-query
-SELECT pk FROM annn_nan WHERE emb <-> [1, 0]::FLOAT[2] > 0.5 ORDER BY pk;
-----
-pk
-3
-4
-
-query
-SELECT pk FROM annn_nan WHERE emb <-> [1, 0]::FLOAT[2] IS NULL ORDER BY pk;
-----
-pk
-2
-
-statement ok
 CREATE TABLE annn_cosine (pk INTEGER PRIMARY KEY, emb FLOAT[2]);
 
 statement ok

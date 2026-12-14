@@ -380,6 +380,10 @@ void InitAnnGlobal(ScanGlobalState& g, duckdb::ClientContext& /*context*/) {
     a.rescore =
       vs->rescore_width > 0.f ||
       (g.has_lookup_filter && vs->quant != irs::VectorQuantization::None);
+    if (!a.rescore && vs->quant != irs::VectorQuantization::None &&
+        vs->metric != irs::VectorMetric::InnerProduct) {
+      a.estimate_ceiling = vs->metric == irs::VectorMetric::Cosine ? 1.f : 0.f;
+    }
     if (g.has_lookup_filter) {
       constexpr double kLookupFilterOverfetch = 4.0;
       pool = std::max(pool, vs->kind == irs::AnnKind::Hnsw

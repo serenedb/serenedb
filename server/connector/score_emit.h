@@ -20,7 +20,6 @@
 
 #pragma once
 
-#include <algorithm>
 #include <cmath>
 #include <iresearch/common/enums/order_type.hpp>
 #include <iresearch/index/column_info.hpp>
@@ -54,13 +53,13 @@ inline float ApplyScoreEmit(ScoreEmit emit, float score) {
     case ScoreEmit::Identity:
       return score;
     case ScoreEmit::SqrtNeg:
-      return std::sqrt(std::max(0.0F - score, 0.0F));
+      return std::sqrt(0.0F - score);
     case ScoreEmit::OneMinus:
-      return std::max(1.0F - score, 0.0F);
+      return 1.0F - score;
     case ScoreEmit::Negate:
       return -score;
     case ScoreEmit::ZeroMinus:
-      return std::max(0.0F - score, 0.0F);
+      return 0.0F - score;
   }
   SDB_UNREACHABLE();
 }

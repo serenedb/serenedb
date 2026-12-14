@@ -1,18 +1,20 @@
 #include "iresearch/parser/parsed_data/parse_info.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 
 #include "iresearch/parser/parsed_expression.hpp"
 #include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/enums/catalog_type.hpp"
-#include "iresearch/common/enum_util.hpp"
-#include "iresearch/parser/keyword_helper.hpp"
+#include <magic_enum/magic_enum.hpp>
 #include "iresearch/parser/role_spec.hpp"
 
 namespace duckdb {
 
-string ParseInfo::TypeToString(CatalogType type) {
+std::string_view ParseInfo::TypeToString(CatalogType type) {
 	switch (type) {
 	case CatalogType::TABLE_ENTRY:
 		return "TABLE";
@@ -54,54 +56,53 @@ string ParseInfo::TypeToString(CatalogType type) {
 		return "FOREIGN DATA WRAPPER";
 	default:
 		throw InternalException("ParseInfo::TypeToString for CatalogType with type: %s not implemented",
-		                        EnumUtil::ToString(type));
+		                        magic_enum::enum_name(type));
 	}
 }
 
-string ParseInfo::RoutineKeyword(bool include_functions, bool include_procedures) {
+std::string_view ParseInfo::RoutineKeyword(bool include_functions, bool include_procedures) {
 	return !include_procedures ? "FUNCTION" : !include_functions ? "PROCEDURE" : "ROUTINE";
 }
 
-string RoleSpec::ToString() const {
+std::string RoleSpec::ToString() const {
 	if (type != RoleSpecType::NAME) {
-		return EnumUtil::ToString(type);
+		return std::string(magic_enum::enum_name(type));
 	}
 	if (IsPublic()) {
 		return "PUBLIC";
 	}
 	auto &text = name.GetIdentifierName();
-	const bool keyword = StringUtil::CIEquals(text, "public") || StringUtil::CIEquals(text, "current_user") ||
-	                     StringUtil::CIEquals(text, "session_user") || StringUtil::CIEquals(text, "current_role");
+	const bool keyword = absl::EqualsIgnoreCase(text, "public") || absl::EqualsIgnoreCase(text, "current_user") ||
+	                     absl::EqualsIgnoreCase(text, "session_user") || absl::EqualsIgnoreCase(text, "current_role");
 	return keyword ? SQLQuotedIdentifier::ToString(name) : SQLIdentifier::ToString(name);
 }
 
-string RoleSpec::ToString(const vector<RoleSpec> &roles) {
-	return StringUtil::Join(roles, ", ", [](const RoleSpec &role) { return role.ToString(); });
+std::string RoleSpec::ToString(const std::vector<RoleSpec> &roles) {
+	return absl::StrJoin(roles, ", ", ToStringFormatter());
 }
 
-string RenderOptionList(const case_insensitive_map_t<unique_ptr<ParsedExpression>> &parsed_options,
-                        const unordered_map<string, Value> &options) {
+std::string RenderOptionList(const case_insensitive_map_t<std::unique_ptr<ParsedExpression>> &parsed_options,
+                        const irs::containers::NodeHashMap<std::string, Value> &options) {
 	if (parsed_options.empty() && options.empty()) {
-		return string();
+		return {};
 	}
-	vector<string> stringified;
-	for (auto &opt : parsed_options) {
-		stringified.push_back(StringUtil::Format("%s %s", SQLIdentifier::ToString(opt.first), opt.second->ToString()));
-	}
-	for (auto &opt : options) {
-		stringified.push_back(
-		    StringUtil::Format("%s %s", SQLIdentifier::ToString(opt.first), opt.second.ToSQLString()));
-	}
-	return " (" + StringUtil::Join(stringified, ", ") + ")";
+	auto parsed = absl::StrJoin(parsed_options, ", ", [](std::string *out, const auto &opt) {
+		absl::StrAppend(out, SQLIdentifier::ToString(opt.first), " ", opt.second->ToString());
+	});
+	auto bound = absl::StrJoin(options, ", ", [](std::string *out, const auto &opt) {
+		absl::StrAppend(out, SQLIdentifier::ToString(opt.first), " ", opt.second.ToSQLString());
+	});
+	return absl::StrCat(" (", parsed, parsed_options.empty() || options.empty() ? "" : ", ", bound, ")");
 }
 
-string RenderSubscriptionOptions(const case_insensitive_map_t<Value> &options) {
-	vector<string> items;
+std::string RenderSubscriptionOptions(const case_insensitive_map_t<Value> &options) {
+	std::vector<std::string> items;
+	items.reserve(options.size());
 	for (auto &option : options) {
-		items.push_back(option.first + " = " + option.second.ToSQLString());
+		items.push_back(absl::StrCat(option.first, " = ", option.second.ToSQLString()));
 	}
 	absl::c_sort(items);
-	return "(" + StringUtil::Join(items, ", ") + ")";
+	return absl::StrCat("(", absl::StrJoin(items, ", "), ")");
 }
 
 } // namespace duckdb

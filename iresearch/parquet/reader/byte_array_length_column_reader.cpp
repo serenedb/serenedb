@@ -11,7 +11,7 @@ ByteArrayLengthColumnReader::ByteArrayLengthColumnReader(const ParquetReader &re
 	}
 }
 
-void ByteArrayLengthColumnReader::Plain(shared_ptr<ResizeableBuffer> &plain_data, uint8_t *defines, idx_t num_values,
+void ByteArrayLengthColumnReader::Plain(std::shared_ptr<ResizeableBuffer> &plain_data, uint8_t *defines, idx_t num_values,
                                         idx_t result_offset, Vector &result) {
 	PlainTemplated<int64_t, ByteArrayLengthValueConversion>(*plain_data, defines, num_values, result_offset, result);
 }
@@ -20,7 +20,7 @@ void ByteArrayLengthColumnReader::PlainSkip(ByteBuffer &plain_data, uint8_t *def
 	PlainSkipTemplated<ByteArrayLengthValueConversion>(plain_data, defines, num_values);
 }
 
-void ByteArrayLengthColumnReader::PlainSelect(shared_ptr<ResizeableBuffer> &plain_data, uint8_t *defines,
+void ByteArrayLengthColumnReader::PlainSelect(std::shared_ptr<ResizeableBuffer> &plain_data, uint8_t *defines,
                                               idx_t num_values, Vector &result, const SelectionVector &sel, idx_t count,
                                               idx_t result_offset) {
 	PlainSelectTemplated<int64_t, ByteArrayLengthValueConversion>(*plain_data, defines, num_values, result, sel, count,

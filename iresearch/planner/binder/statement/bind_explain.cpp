@@ -18,7 +18,7 @@ BoundStatement Binder::Bind(ExplainStatement &stmt) {
 	auto plan = Bind(*stmt.stmt);
 	// render the unoptimized logical plan, but only when it will be shown: a plain EXPLAIN in a multi-plan format.
 	// (it is unused for EXPLAIN ANALYZE, and single-plan formats like FORMAT WEB render only the final plan)
-	string logical_plan_unopt;
+	std::string logical_plan_unopt;
 	if (stmt.explain_type == ExplainType::EXPLAIN_STANDARD &&
 	    Settings::Get<ExplainOutputSetting>(context) == ExplainOutputType::ALL) {
 		auto renderer = TreeRenderer::CreateRenderer(context, stmt.format);
@@ -26,7 +26,7 @@ BoundStatement Binder::Bind(ExplainStatement &stmt) {
 			logical_plan_unopt = plan.plan->ToString(context, stmt.format);
 		}
 	}
-	auto explain = make_uniq<LogicalExplain>(std::move(plan.plan), stmt.explain_type, stmt.format, output_shape);
+	auto explain = std::make_unique<LogicalExplain>(std::move(plan.plan), stmt.explain_type, stmt.format, output_shape);
 	explain->logical_plan_unopt = std::move(logical_plan_unopt);
 	if (stmt.explain_type == ExplainType::EXPLAIN_SQL) {
 		explain->sql_output_names = std::move(plan.names);

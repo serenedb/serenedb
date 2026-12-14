@@ -21,8 +21,8 @@ public:
 	//! extension area length (4 bytes each). Must match the header consumed by PostgresBinaryParser::CheckHeader.
 	static constexpr idx_t COPY_FILE_HEADER_SIZE = PostgresConversion::COPY_HEADER_LENGTH + 8;
 
-	PostgresBinaryFileReader(ClientContext &context, const string &file_path, vector<LogicalType> types,
-	                         vector<PostgresType> postgres_types, PostgresTypeConfig type_config,
+	PostgresBinaryFileReader(ClientContext &context, const std::string &file_path, std::vector<LogicalType> types,
+	                         std::vector<PostgresType> postgres_types, PostgresTypeConfig type_config,
 	                         idx_t buffer_size = DEFAULT_BUFFER_SIZE);
 
 	bool ReadChunk(DataChunk &output);
@@ -32,10 +32,10 @@ private:
 	static idx_t FindLastCompleteRow(data_ptr_t buf, idx_t len);
 
 private:
-	vector<column_t> column_ids;
+	std::vector<column_t> column_ids;
 	PostgresBinaryParser parser;
-	unique_ptr<FileHandle> file_handle;
-	unique_ptr<data_t[]> read_buffer;
+	std::unique_ptr<FileHandle> file_handle;
+	std::unique_ptr<data_t[]> read_buffer;
 	idx_t buffer_size;
 	idx_t file_size;
 	idx_t file_offset;

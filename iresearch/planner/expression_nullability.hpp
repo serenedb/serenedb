@@ -10,7 +10,7 @@
 
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/common/table_index.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 
 #include <functional>
 
@@ -34,7 +34,7 @@ public:
 	bool IsNotNull(LogicalOperator &op, const Expression &expr);
 
 private:
-	bool IsNotNull(LogicalOperator &op, const Expression &expr, vector<TableIndex> &seen_ctes);
+	bool IsNotNull(LogicalOperator &op, const Expression &expr, std::vector<TableIndex> &seen_ctes);
 	optional_ptr<LogicalCTE> FindCTE(TableIndex cte_index);
 
 private:

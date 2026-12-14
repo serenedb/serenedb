@@ -16,17 +16,17 @@ namespace duckdb {
 struct CreateForeignServerInfo : public CreateInfo {
 	CreateForeignServerInfo();
 
-	string server_type;
-	string version;
-	string fdw_name;
-	case_insensitive_map_t<string> options;
+	std::string server_type;
+	std::string version;
+	std::string fdw_name;
+	case_insensitive_map_t<std::string> options;
 
 public:
 	DUCKDB_API void Serialize(Serializer &serializer) const override;
-	DUCKDB_API static unique_ptr<CreateInfo> Deserialize(Deserializer &deserializer);
+	DUCKDB_API static std::unique_ptr<CreateInfo> Deserialize(Deserializer &deserializer);
 
-	unique_ptr<CreateInfo> Copy() const override;
-	string ToString() const override;
+	std::unique_ptr<CreateInfo> Copy() const override;
+	std::string ToString() const override;
 };
 
 } // namespace duckdb

@@ -69,14 +69,14 @@ void ExtendScalar(duckdb::ExtensionLoader& loader, std::string_view name,
 void RegisterTable(duckdb::ExtensionLoader& loader, std::string_view schema,
                    duckdb::TableFunction function);
 
-duckdb::unique_ptr<duckdb::Expression> BindNull(
+std::unique_ptr<duckdb::Expression> BindNull(
   duckdb::FunctionBindExpressionInput& input);
 
-inline duckdb::unique_ptr<duckdb::FunctionLocalState> InitSession(
+inline std::unique_ptr<duckdb::FunctionLocalState> InitSession(
   duckdb::ExpressionState& state, const duckdb::BoundFunctionExpression& expr,
   duckdb::FunctionData*) {
-  return duckdb::make_uniq<SessionState>(&state.GetContext(), expr.BoundRole(),
-                                         expr.BoundSearchPath().get());
+  return std::make_unique<SessionState>(&state.GetContext(), expr.BoundRole(),
+                                        expr.BoundSearchPath().get());
 }
 
 inline const Session& SessionOf(duckdb::ExpressionState& state) {
@@ -93,10 +93,10 @@ struct RowsState final : duckdb::LocalTableFunctionState {
 };
 
 template<typename Row>
-duckdb::unique_ptr<duckdb::LocalTableFunctionState> InitRows(
+std::unique_ptr<duckdb::LocalTableFunctionState> InitRows(
   duckdb::ExecutionContext&, duckdb::TableFunctionInitInput&,
   duckdb::GlobalTableFunctionState*) {
-  return duckdb::make_uniq<RowsState<Row>>();
+  return std::make_unique<RowsState<Row>>();
 }
 
 template<typename Row, auto Load, auto Write>
@@ -113,14 +113,14 @@ duckdb::OperatorResultType RowsInOut(duckdb::ExecutionContext& context,
   }
   if (state.next == state.rows.size()) {
     state.loaded = false;
-    output.SetCardinality(0);
+    output.SetCardinalityUnsafe(0);
     return duckdb::OperatorResultType::NEED_MORE_INPUT;
   }
   const auto count =
     std::min<size_t>(state.rows.size() - state.next, STANDARD_VECTOR_SIZE);
   Write(std::span<const Row>{state.rows}.subspan(state.next, count), output);
   state.next += count;
-  output.SetCardinality(count);
+  output.SetCardinalityUnsafe(count);
   return duckdb::OperatorResultType::HAVE_MORE_OUTPUT;
 }
 
@@ -139,6 +139,6 @@ void RegisterFunctions(duckdb::DatabaseInstance& db);
 
 duckdb::GetSQLValueFunctionReturnType SystemUserValueFunction(
   duckdb::PlannerExtensionInput& input, const std::string& column_name,
-  duckdb::unique_ptr<duckdb::ParsedExpression>& result);
+  std::unique_ptr<duckdb::ParsedExpression>& result);
 
 }  // namespace sdb::pg

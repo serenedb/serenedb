@@ -24,7 +24,7 @@ void BoundConstantExpression::SetReturnType(LogicalType type) {
 	return_type = std::move(type);
 }
 
-string BoundConstantExpression::ToString() const {
+std::string BoundConstantExpression::ToString() const {
 	return value.ToSQLString();
 }
 
@@ -40,8 +40,8 @@ hash_t BoundConstantExpression::NodeHash() const {
 	return CombineHash(value.Hash(), Expression::NodeHash());
 }
 
-unique_ptr<Expression> BoundConstantExpression::Copy() const {
-	auto copy = make_uniq<BoundConstantExpression>(value);
+std::unique_ptr<Expression> BoundConstantExpression::Copy() const {
+	auto copy = std::make_unique<BoundConstantExpression>(value);
 	copy->CopyProperties(*this);
 	return std::move(copy);
 }

@@ -13,7 +13,7 @@ bool ConvertUnionToVariant(ToVariantSourceData &source, ToVariantGlobalResultDat
                            optional_ptr<const SelectionVector> values_index_selvec, const bool is_root) {
 	auto &children = StructVector::GetEntries(source.vec);
 
-	vector<ToVariantSourceData> member_data;
+	std::vector<ToVariantSourceData> member_data;
 	for (idx_t child_idx = 1; child_idx < children.size(); child_idx++) {
 		auto &child = children[child_idx];
 

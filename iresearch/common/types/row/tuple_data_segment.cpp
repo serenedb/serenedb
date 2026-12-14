@@ -5,7 +5,7 @@
 
 namespace duckdb {
 
-TupleDataChunkPart::TupleDataChunkPart(mutex &lock_p) : lock(lock_p) {
+TupleDataChunkPart::TupleDataChunkPart(absl::Mutex &lock_p) : lock(lock_p) {
 }
 
 void TupleDataChunkPart::SetHeapEmpty() {
@@ -15,7 +15,7 @@ void TupleDataChunkPart::SetHeapEmpty() {
 	base_heap_ptr = nullptr;
 }
 
-TupleDataChunk::TupleDataChunk(mutex &lock_p) : count(0), lock(lock_p) {
+TupleDataChunk::TupleDataChunk(absl::Mutex &lock_p) : count(0), lock(lock_p) {
 }
 
 static inline void SwapTupleDataChunk(TupleDataChunk &a, TupleDataChunk &b) noexcept {
@@ -35,16 +35,17 @@ TupleDataChunk &TupleDataChunk::operator=(TupleDataChunk &&other) noexcept {
 	return *this;
 }
 
-TupleDataChunkPart &TupleDataChunk::AddPart(TupleDataSegment &segment, unsafe_arena_ptr<TupleDataChunkPart> part_ptr) {
+TupleDataChunkPart &TupleDataChunk::AddPart(TupleDataSegment &segment, arena_ptr<TupleDataChunkPart> part_ptr) {
 	auto &part = *part_ptr;
+	const auto part_id = UnsafeNumericCast<uint32_t>(segment.chunk_parts.size());
+	segment.chunk_parts.emplace_back(std::move(part_ptr));
 	count += part.count;
 	row_block_ids.Insert(part.row_block_index);
 	if (!segment.layout.AllConstant() && part.total_heap_size > 0) {
 		heap_block_ids.Insert(part.heap_block_index);
 	}
 	part.lock = lock;
-	part_ids.Insert(UnsafeNumericCast<uint32_t>(segment.chunk_parts.size()));
-	segment.chunk_parts.emplace_back(std::move(part_ptr));
+	part_ids.Insert(part_id);
 	return part;
 }
 
@@ -60,46 +61,7 @@ void TupleDataChunk::Verify(const TupleDataSegment &segment) const {
 #endif
 }
 
-void TupleDataChunk::MergeLastChunkPart(TupleDataSegment &segment) {
-	if (part_ids.Size() < 2) {
-		return;
-	}
-
-	auto &second_to_last = *segment.chunk_parts[part_ids.End() - 2];
-	auto &last = *segment.chunk_parts[part_ids.End() - 1];
-
-	auto rows_align =
-	    last.row_block_index == second_to_last.row_block_index &&
-	    last.row_block_offset == second_to_last.row_block_offset + second_to_last.count * segment.layout.GetRowWidth();
-
-	if (!rows_align) { // If rows don't align we can never merge
-		return;
-	}
-
-	if (segment.layout.AllConstant()) { // No heap and rows align - merge
-		second_to_last.count += last.count;
-		if (segment.chunk_parts.size() == part_ids.End()) {
-			// Can only remove if the part we're merging was the last added chunk part
-			// If not, we just leave it there (no chunk will reference it anyway)
-			segment.chunk_parts.pop_back();
-		}
-		part_ids.DecrementMax();
-		return;
-	}
-
-	if (last.heap_block_index == second_to_last.heap_block_index &&
-	    last.heap_block_offset == second_to_last.heap_block_index + second_to_last.total_heap_size &&
-	    last.base_heap_ptr == second_to_last.base_heap_ptr) { // There is a heap and it aligns - merge
-		second_to_last.total_heap_size += last.total_heap_size;
-		second_to_last.count += last.count;
-		if (segment.chunk_parts.size() == part_ids.End()) {
-			segment.chunk_parts.pop_back(); // Same as above
-		}
-		part_ids.DecrementMax();
-	}
-}
-
-TupleDataSegment::TupleDataSegment(shared_ptr<TupleDataAllocator> allocator_p)
+TupleDataSegment::TupleDataSegment(std::shared_ptr<TupleDataAllocator> allocator_p)
     : allocator(std::move(allocator_p)), layout(allocator->GetLayout()), count(0), data_size(0),
       pinned_row_handles(allocator->GetStlAllocator()), pinned_heap_handles(allocator->GetStlAllocator()) {
 }
@@ -117,7 +79,7 @@ TupleDataSegment::~TupleDataSegment() {
 	// Avoid triggering the mutex init slow-path (on macOS, first lock on a fresh mutex is expensive).
 	// In the destructor we are the sole owner, so checking without the lock is safe.
 	if (!pinned_row_handles.empty() || !pinned_heap_handles.empty()) {
-		lock_guard<mutex> guard(pinned_handles_lock);
+		absl::MutexLock guard(pinned_handles_lock);
 		pinned_row_handles.clear();
 		pinned_heap_handles.clear();
 	}
@@ -146,7 +108,7 @@ idx_t TupleDataSegment::SizeInBytes() const {
 }
 
 void TupleDataSegment::Unpin() {
-	lock_guard<mutex> guard(pinned_handles_lock);
+	absl::MutexLock guard(pinned_handles_lock);
 	for (auto &handle : pinned_row_handles) {
 		handle.Destroy();
 	}

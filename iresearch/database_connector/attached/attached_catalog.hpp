@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <string_view>
 
 #include "iresearch/catalog/catalog.hpp"
 #include "iresearch/main/client_context.hpp"
@@ -13,7 +14,7 @@ namespace dbconnector {
 namespace attached {
 
 class AttachedCatalog {
-	duckdb::shared_ptr<duckdb::AttachedDatabase> database;
+	std::shared_ptr<duckdb::AttachedDatabase> database;
 	duckdb::optional_ptr<duckdb::Catalog> catalog;
 
 public:
@@ -32,11 +33,11 @@ public:
 		return catalog->Cast<T>();
 	}
 
-	static AttachedCatalog Lookup(duckdb::ClientContext &ctx, const std::string &catalog_type,
+	static AttachedCatalog Lookup(duckdb::ClientContext &ctx, std::string_view catalog_type,
 	                              const duckdb::Identifier &name);
 
 private:
-	AttachedCatalog(duckdb::shared_ptr<duckdb::AttachedDatabase> database, duckdb::Catalog &catalog);
+	AttachedCatalog(std::shared_ptr<duckdb::AttachedDatabase> database, duckdb::Catalog &catalog);
 };
 
 } // namespace attached

@@ -1774,6 +1774,111 @@ TEST_F(LuceneParserTest, StandaloneFloat) {
   AssertTerm(Optional().terms[0], kFieldId, "1.5");
 }
 
+TEST_F(LuceneParserTest, ToIsAWordOutsideARange) {
+  ASSERT_TRUE(irs::ParseQuery(ctx, "TO"));
+  ASSERT_EQ(1, Optional().size());
+  ASSERT_EQ(1, Optional().terms.size());
+  AssertTerm(Optional().terms[0], kFieldId, "to");
+}
+
+TEST_F(LuceneParserTest, ToBesideAWord) {
+  ASSERT_TRUE(irs::ParseQuery(ctx, "+alpha +TO"));
+  ASSERT_EQ(2, Required().size());
+  ASSERT_EQ(2, Required().terms.size());
+  AssertTerm(Required().terms[0], kFieldId, "alpha");
+  AssertTerm(Required().terms[1], kFieldId, "to");
+}
+
+TEST_F(LuceneParserTest, FuzzyNumber) {
+  ASSERT_TRUE(irs::ParseQuery(ctx, "12345~1"));
+  ASSERT_EQ(1, Optional().size());
+  ASSERT_EQ(1, Optional().filters.size());
+  AssertFuzzy(*Optional().filters[0], kFieldId, "12345", 1);
+}
+
+TEST_F(LuceneParserTest, FuzzyFloat) {
+  ASSERT_TRUE(irs::ParseQuery(ctx, "1.5~1"));
+  ASSERT_EQ(1, Optional().size());
+  ASSERT_EQ(1, Optional().filters.size());
+  AssertFuzzy(*Optional().filters[0], kFieldId, "1.5", 1);
+}
+
+TEST_F(LuceneParserTest, ComparisonWithANumber) {
+  ASSERT_TRUE(irs::ParseQuery(ctx, "title<20000"));
+  ASSERT_EQ(1, Optional().size());
+  ASSERT_EQ(1, Optional().filters.size());
+  AssertRange(*Optional().filters[0], kFieldId, "", irs::BoundType::Unbounded,
+              "20000", irs::BoundType::Exclusive);
+}
+
+TEST_F(LuceneParserTest, ComparisonWithAFloat) {
+  ASSERT_TRUE(irs::ParseQuery(ctx, "title>=1.5"));
+  ASSERT_EQ(1, Optional().size());
+  ASSERT_EQ(1, Optional().filters.size());
+  AssertRange(*Optional().filters[0], kFieldId, "1.5",
+              irs::BoundType::Inclusive, "", irs::BoundType::Unbounded);
+}
+
+TEST_F(LuceneParserTest, FnOrOverNumbers) {
+  ASSERT_TRUE(irs::ParseQuery(ctx, "fn:or(12345 94105)"));
+  ASSERT_EQ(1, Optional().size());
+  ASSERT_EQ(1, Optional().filters.size());
+  const auto& any = SubOptional(*Optional().filters[0]);
+  ASSERT_EQ(2, any.size());
+  ASSERT_EQ(2, any.terms.size());
+  AssertTerm(any.terms[0], kFieldId, "12345");
+  AssertTerm(any.terms[1], kFieldId, "94105");
+}
+
+TEST_F(LuceneParserTest, FnAtLeastCountsBeforeItsNumbers) {
+  ASSERT_TRUE(irs::ParseQuery(ctx, "fn:atLeast(2 2019 2020 2021)"));
+  ASSERT_EQ(1, Optional().size());
+  ASSERT_EQ(1, Optional().filters.size());
+  const auto& any = AsBoolean(*Optional().filters[0]);
+  EXPECT_EQ(3, any.Size(irs::Occur::Should));
+  EXPECT_EQ(2, any.MinShouldMatch());
+}
+
+TEST_F(LuceneParserTest, FnPhraseOverANumber) {
+  ASSERT_TRUE(irs::ParseQuery(ctx, "fn:phrase(world war 2)"));
+  ASSERT_EQ(1, Optional().size());
+  ASSERT_EQ(1, Optional().filters.size());
+  const auto& phrase =
+    irs::utils::downCast<irs::ByPhrase>(*Optional().filters[0]);
+  EXPECT_EQ(3, phrase.options().size());
+}
+
+TEST_F(LuceneParserTest, FnWildcardOverANumber) {
+  ASSERT_TRUE(irs::ParseQuery(ctx, "fn:wildcard(2020)"));
+  ASSERT_EQ(1, Optional().size());
+  ASSERT_EQ(1, Optional().filters.size());
+  AssertWildcard(*Optional().filters[0], kFieldId, "2020");
+}
+
+TEST_F(LuceneParserTest, FnFuzzyTermOverANumber) {
+  ASSERT_TRUE(irs::ParseQuery(ctx, "fn:fuzzyTerm(12345)"));
+  ASSERT_EQ(1, Optional().size());
+  ASSERT_EQ(1, Optional().filters.size());
+  AssertFuzzy(*Optional().filters[0], kFieldId, "12345", 2);
+}
+
+TEST_F(LuceneParserTest, FnFuzzyTermOverANumberWithDistance) {
+  ASSERT_TRUE(irs::ParseQuery(ctx, "fn:fuzzyTerm(12345 1)"));
+  ASSERT_EQ(1, Optional().size());
+  ASSERT_EQ(1, Optional().filters.size());
+  AssertFuzzy(*Optional().filters[0], kFieldId, "12345", 1);
+}
+
+TEST_F(LuceneParserTest, NGramOverANumber) {
+  ASSERT_TRUE(irs::ParseQuery(ctx, "fn:ngram(0.5 covid 19)"));
+  ASSERT_EQ(1, Optional().size());
+  ASSERT_EQ(1, Optional().filters.size());
+  const auto& ngram =
+    irs::utils::downCast<irs::ByNGramSimilarity>(*Optional().filters[0]);
+  EXPECT_FLOAT_EQ(0.5f, ngram.options().threshold);
+  EXPECT_EQ(2, ngram.options().ngrams.size());
+}
+
 TEST_F(LuceneParserTest, ParseError_EmptyQuery) {
   ASSERT_FALSE(irs::ParseQuery(ctx, ""));
 }
@@ -2146,6 +2251,178 @@ TEST_F(LuceneParserTest, PhraseWithGap) {
   EXPECT_EQ(2, phrase.options().size());
 }
 
+TEST_F(LuceneParserTest, PhraseGapOutOfRangeIsRefused) {
+  for (const auto* query :
+       {"\"a 4294967296-* b\"", "\"a 7-* b 4294967296-* c\"",
+        "\"a 4294967295-* b\"", "\"a 2147483648-* b\"", "\"a 1-4294967296 b\"",
+        "\"a 99999999999-1 b\"", "\"a 0-4294967295 b\"", "\"a 0-2147483648 b\"",
+        "\"a 5-2 b\""}) {
+    SCOPED_TRACE(query);
+    irs::BooleanFilter fresh;
+    irs::ParserContext fresh_ctx{fresh, kFieldId, irs::StringLayout::kStrings,
+                                 *tokenizer};
+    fresh_ctx.fields = &any_field;
+    EXPECT_ANY_THROW(irs::ParseQuery(fresh_ctx, query));
+  }
+}
+
+TEST_F(LuceneParserTest, PhraseTooWideIsRefused) {
+  ASSERT_TRUE(irs::ParseQuery(ctx, "\"a 2147483647-2147483647 b\""));
+  irs::BooleanFilter fresh;
+  irs::ParserContext fresh_ctx{fresh, kFieldId, irs::StringLayout::kStrings,
+                               *tokenizer};
+  fresh_ctx.fields = &any_field;
+  EXPECT_ANY_THROW(
+    irs::ParseQuery(fresh_ctx, "\"a 2147483647-2147483647 b 1-1 c\""));
+}
+
+TEST_F(LuceneParserTest, NumberOutOfRangeIsRefused) {
+  for (const auto* query :
+       {"fn:maxgaps(4294967296 fn:ordered(a b))",
+        "fn:maxwidth(4294967296 fn:ordered(a b))", "(a b c)@4294967298",
+        "fn:atLeast(4294967296 a b)", "fn:fuzzyTerm(a 4294967296)",
+        "fn:ngram(4294967296 a b)"}) {
+    SCOPED_TRACE(query);
+    irs::BooleanFilter fresh;
+    irs::ParserContext fresh_ctx{fresh, kFieldId, irs::StringLayout::kStrings,
+                                 *tokenizer};
+    fresh_ctx.fields = &any_field;
+    EXPECT_ANY_THROW(irs::ParseQuery(fresh_ctx, query));
+  }
+  EXPECT_TRUE(irs::ParseQuery(ctx, "4294967296"));
+}
+
+TEST_F(LuceneParserTest, SlopOutOfRangeIsRefused) {
+  for (const auto* query :
+       {"\"a b\"~65536", "\"a b\"~2147483647", "\"a 1-* b\"~2147483647",
+        "\"a 1-3 b\"~2147483647", "\"a b\"^2~2147483647",
+        "\"a b\"~999999999999999999999999999999999999999"}) {
+    SCOPED_TRACE(query);
+    irs::BooleanFilter fresh;
+    irs::ParserContext fresh_ctx{fresh, kFieldId, irs::StringLayout::kStrings,
+                                 *tokenizer};
+    fresh_ctx.fields = &any_field;
+    EXPECT_ANY_THROW(irs::ParseQuery(fresh_ctx, query));
+  }
+  ASSERT_TRUE(irs::ParseQuery(ctx, "\"a b\"~65535"));
+  ASSERT_EQ(1, Optional().filters.size());
+  EXPECT_EQ(65535U, irs::utils::downCast<irs::ByPhrase>(*Optional().filters[0])
+                      .options()
+                      .slop());
+}
+
+TEST_F(LuceneParserTest, FloatOutOfRangeIsRefused) {
+  for (const auto* query :
+       {"a^999999999999999999999999999999999999999.5",
+        "fn:ngram(999999999999999999999999999999999999999.5 a b)"}) {
+    SCOPED_TRACE(query);
+    irs::BooleanFilter fresh;
+    irs::ParserContext fresh_ctx{fresh, kFieldId, irs::StringLayout::kStrings,
+                                 *tokenizer};
+    fresh_ctx.fields = &any_field;
+    EXPECT_ANY_THROW(irs::ParseQuery(fresh_ctx, query));
+  }
+  EXPECT_TRUE(
+    irs::ParseQuery(ctx, "999999999999999999999999999999999999999.5"));
+}
+
+TEST_F(LuceneParserTest, PhraseGapZeroIsTheSamePosition) {
+  ASSERT_TRUE(irs::ParseQuery(ctx, "\"a 0-0 b\""));
+  ASSERT_EQ(1, Optional().filters.size());
+  const auto& phrase =
+    irs::utils::downCast<irs::ByPhrase>(*Optional().filters[0]);
+  ASSERT_EQ(2, phrase.options().size());
+  const auto& b = *std::next(phrase.options().begin());
+  EXPECT_EQ(0, b.offs_min);
+  EXPECT_EQ(0, b.offs_max);
+}
+
+TEST_F(LuceneParserTest, PhraseGapAtTheLimit) {
+  ASSERT_TRUE(irs::ParseQuery(ctx, "\"a 2147483646-* b 0-1 c\""));
+  ASSERT_EQ(1, Optional().filters.size());
+  const auto& phrase =
+    irs::utils::downCast<irs::ByPhrase>(*Optional().filters[0]);
+  ASSERT_EQ(3, phrase.options().size());
+  const auto& b = *std::next(phrase.options().begin());
+  EXPECT_EQ(2147483646U, b.offs_min);
+  EXPECT_EQ(irs::pos_limits::kOpenGap, b.offs_max);
+  const auto& c = *std::next(phrase.options().begin(), 2);
+  EXPECT_EQ(0U, c.offs_min);
+  EXPECT_EQ(1U, c.offs_max);
+}
+
+TEST_F(LuceneParserTest, PhraseWithOpenGap) {
+  ASSERT_TRUE(irs::ParseQuery(ctx, "\"alpha 1-* beta\""));
+  ASSERT_EQ(1, Optional().filters.size());
+  const auto& phrase =
+    irs::utils::downCast<irs::ByPhrase>(*Optional().filters[0]);
+  ASSERT_EQ(2, phrase.options().size());
+  const auto& beta = *std::next(phrase.options().begin());
+  EXPECT_EQ(1, beta.offs_min);
+  EXPECT_EQ(irs::pos_limits::kOpenGap, beta.offs_max);
+}
+
+TEST_F(LuceneParserTest, PhraseWithZeroOpenGap) {
+  ASSERT_TRUE(irs::ParseQuery(ctx, "\"alpha 0-* beta\""));
+  ASSERT_EQ(1, Optional().filters.size());
+  const auto& phrase =
+    irs::utils::downCast<irs::ByPhrase>(*Optional().filters[0]);
+  ASSERT_EQ(2, phrase.options().size());
+  const auto& beta = *std::next(phrase.options().begin());
+  EXPECT_EQ(0, beta.offs_min);
+  EXPECT_EQ(irs::pos_limits::kOpenGap, beta.offs_max);
+}
+
+TEST_F(LuceneParserTest, PhraseWithOpenAndBoundedGaps) {
+  ASSERT_TRUE(irs::ParseQuery(ctx, "\"a 2-* b 1-3 c\""));
+  ASSERT_EQ(1, Optional().filters.size());
+  const auto& phrase =
+    irs::utils::downCast<irs::ByPhrase>(*Optional().filters[0]);
+  ASSERT_EQ(3, phrase.options().size());
+  const auto& b = *std::next(phrase.options().begin());
+  const auto& c = *std::next(phrase.options().begin(), 2);
+  EXPECT_EQ(2, b.offs_min);
+  EXPECT_EQ(irs::pos_limits::kOpenGap, b.offs_max);
+  EXPECT_EQ(1, c.offs_min);
+  EXPECT_EQ(3, c.offs_max);
+}
+
+TEST_F(LuceneParserTest, FnOrderedJunctionsAreOpen) {
+  ASSERT_TRUE(irs::ParseQuery(ctx, "fn:ordered(a b c)"));
+  ASSERT_EQ(1, Optional().filters.size());
+  const auto& phrase =
+    irs::utils::downCast<irs::ByPhrase>(*Optional().filters[0]);
+  ASSERT_EQ(3, phrase.options().size());
+  for (auto it = std::next(phrase.options().begin());
+       it != phrase.options().end(); ++it) {
+    EXPECT_EQ(1, it->offs_min);
+    EXPECT_EQ(irs::pos_limits::kOpenGap, it->offs_max);
+  }
+}
+
+TEST_F(LuceneParserTest, PhraseDigitsDashStarIsAGapUnlessEscaped) {
+  ASSERT_TRUE(irs::ParseQuery(ctx, "\"covid 19-* cases\""));
+  ASSERT_EQ(1, Optional().filters.size());
+  const auto& gap = irs::utils::downCast<irs::ByPhrase>(*Optional().filters[0]);
+  ASSERT_EQ(2, gap.options().size());
+  const auto& cases = *std::next(gap.options().begin());
+  EXPECT_EQ(19, cases.offs_min);
+  EXPECT_EQ(irs::pos_limits::kOpenGap, cases.offs_max);
+
+  irs::BooleanFilter fresh;
+  irs::ParserContext fresh_ctx{fresh, kFieldId, irs::StringLayout::kStrings,
+                               *tokenizer};
+  fresh_ctx.fields = &any_field;
+  ASSERT_TRUE(irs::ParseQuery(fresh_ctx, "\"covid 19\\-* cases\""));
+  const auto& filters = fresh.Bucket(irs::Occur::Should).filters;
+  ASSERT_EQ(1, filters.size());
+  const auto& prefix = irs::utils::downCast<irs::ByPhrase>(*filters[0]);
+  ASSERT_EQ(3, prefix.options().size());
+  for (const auto& part : prefix.options()) {
+    EXPECT_NE(irs::pos_limits::kOpenGap, part.offs_max);
+  }
+}
+
 TEST_F(LuceneParserTest, PhraseWithPrefixPart) {
   ASSERT_TRUE(irs::ParseQuery(ctx, "\"alpha bet*\""));
   ASSERT_EQ(1, Optional().size());
@@ -2209,7 +2486,7 @@ TEST_F(LuceneParserTest, FnOrderedStacksSynonymsAtOnePosition) {
   ASSERT_EQ(2, phrase.options().size());
   const auto& car = *std::next(phrase.options().begin());
   EXPECT_EQ(1, car.offs_min);
-  EXPECT_EQ(irs::ParserContext::kAnyGap, car.offs_max);
+  EXPECT_EQ(irs::pos_limits::kOpenGap, car.offs_max);
   EXPECT_EQ((std::vector<std::string>{"auto", "automobile", "car"}),
             SetTerms(car.part));
 }
@@ -2369,6 +2646,7 @@ TEST_F(LuceneParserTest, MaxGapsOverMoreThanAPairIsRefused) {
 TEST_F(LuceneParserTest, SlopOverAnIntervalGapIsRefused) {
   EXPECT_ANY_THROW(irs::ParseQuery(ctx, "\"alpha 1-3 beta\"~2"));
   EXPECT_ANY_THROW(irs::ParseQuery(ctx, "\"alpha 1-3 beta\"^2~2"));
+  EXPECT_ANY_THROW(irs::ParseQuery(ctx, "\"a 1-* b\"~2"));
   EXPECT_ANY_THROW(irs::ParseQuery(ctx, "fn:ordered(alpha beta)^2~2"));
 }
 

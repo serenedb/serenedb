@@ -48,7 +48,8 @@
 #include <vector>
 
 // Aggregates over OpenTelemetry metrics. Users see them in
-// docs/sql/functions/aggregates/index.md, "Counter and Histogram Aggregates".
+// docs/reference/sql/functions/aggregates.md, "Counter and Histogram
+// Aggregates".
 //
 // Each aggregate collects the rows of a group into its state, sorts them by
 // time in Finalize, and computes one result:
@@ -1531,9 +1532,9 @@ void ExponentialIncreaseUpdate(duckdb::Vector inputs[],
 
 // otel_exponential_histogram(...) is struct_pack with fixed field names, which
 // is what StructPackFunction expects to find in the bind data.
-duckdb::unique_ptr<duckdb::FunctionData> BindExponentialHistogram(
+std::unique_ptr<duckdb::FunctionData> BindExponentialHistogram(
   duckdb::BindScalarFunctionInput&) {
-  return duckdb::make_uniq<duckdb::VariableReturnBindData>(
+  return std::make_unique<duckdb::VariableReturnBindData>(
     ExponentialHistogramType());
 }
 
@@ -1551,7 +1552,7 @@ constexpr std::array<duckdb::LogicalTypeId, 3> kTimestamps{
 
 template<typename State, typename Op>
 duckdb::AggregateFunction MakeAggregate(
-  duckdb::vector<duckdb::LogicalType> arguments, duckdb::LogicalType result,
+  std::vector<duckdb::LogicalType> arguments, duckdb::LogicalType result,
   duckdb::aggregate_update_t update, duckdb::aggregate_finalize_t finalize) {
   duckdb::AggregateFunction function{
     std::move(arguments),
@@ -1618,8 +1619,8 @@ duckdb::AggregateFunctionSet PredictFunctions() {
 
 template<Shape Kind>
 duckdb::AggregateFunctionSet HistogramFunctions() {
-  duckdb::vector<duckdb::LogicalType> arguments(Arity(Kind),
-                                                duckdb::LogicalType::DOUBLE);
+  std::vector<duckdb::LogicalType> arguments(Arity(Kind),
+                                             duckdb::LogicalType::DOUBLE);
   auto explicit_arguments = arguments;
   explicit_arguments.push_back(Buckets());
   explicit_arguments.push_back(Buckets());

@@ -94,7 +94,7 @@ struct DuckDBListGrammar {
 };
 
 inline idx_t SkipArraySpace(std::string_view text, idx_t pos) {
-	while (pos < text.size() && StringUtil::CharacterIsSpace(text[pos])) {
+	while (pos < text.size() && absl::ascii_isspace(text[pos])) {
 		pos++;
 	}
 	return pos;
@@ -150,7 +150,7 @@ idx_t ScanDuckDBElement(std::string_view text, idx_t pos, const MATCH &match, ch
 
 //! A backslash right before a separator escapes the byte right after it, unless that byte is a blank.
 inline idx_t CarryDuckDBEscape(std::string_view text, idx_t stop, idx_t escape_at) {
-	return escape_at == stop && stop + 1 < text.size() && !StringUtil::CharacterIsSpace(text[stop + 1])
+	return escape_at == stop && stop + 1 < text.size() && !absl::ascii_isspace(text[stop + 1])
 	           ? stop + 1
 	           : DConstants::INVALID_INDEX;
 }
@@ -183,7 +183,7 @@ inline idx_t ScanDuckDBKey(std::string_view text, idx_t pos, char stop, idx_t &e
 		} else if (c == '\\') {
 			take(pos);
 			escape_at = pos + 1;
-		} else if (!StringUtil::CharacterIsSpace(c)) {
+		} else if (!absl::ascii_isspace(c)) {
 			take(pos);
 		}
 		pos++;

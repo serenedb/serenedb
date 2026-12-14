@@ -10,10 +10,10 @@
 
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/enums/debug_progress_verification.hpp"
-#include "iresearch/common/mutex.hpp"
+#include <absl/synchronization/mutex.h>
 #include "iresearch/common/optional_idx.hpp"
-#include "iresearch/common/unordered_map.hpp"
-#include "iresearch/common/unordered_set.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/node_hash_set.hpp"
 
 namespace duckdb {
 class ClientContext;
@@ -44,7 +44,7 @@ enum class ProgressInvariant : uint8_t {
 //! and verifies that the reported progress is well-formed, monotonic, moving and complete
 class ProgressVerifier {
 public:
-	ProgressVerifier(ClientContext &context, DebugProgressVerification mode, const string &ignore_list);
+	ProgressVerifier(ClientContext &context, DebugProgressVerification mode, const std::string &ignore_list);
 
 public:
 	//! Samples the progress of a pipeline after a non-empty source chunk was pushed through the pipeline
@@ -55,10 +55,10 @@ public:
 	void OnReset(Pipeline &pipeline);
 	//! Takes a final sample of the given (completed) pipelines and verifies all traces
 	//! Returns an error message if any violation that fails the query was found
-	string Finalize(const vector<shared_ptr<Pipeline>> &pipelines);
+	std::string Finalize(const std::vector<std::shared_ptr<Pipeline>> &pipelines);
 
 	//! The name that is used to attribute a violation to an operator
-	static string OperatorName(const PhysicalOperator &op);
+	static std::string OperatorName(const PhysicalOperator &op);
 
 private:
 	struct ProgressSample {
@@ -70,7 +70,7 @@ private:
 		idx_t rows;
 	};
 	struct PipelineRun {
-		vector<ProgressSample> samples;
+		std::vector<ProgressSample> samples;
 		idx_t rows = 0;
 		idx_t chunks = 0;
 		bool early_exit = false;
@@ -80,37 +80,37 @@ private:
 	};
 	struct PipelineTrace {
 		//! Held while sampling, so samples are recorded in the order in which they were taken
-		mutex lock;
-		string source_name;
-		string sink_name;
+		absl::Mutex lock;
+		std::string source_name;
+		std::string sink_name;
 		PipelineRun run;
 	};
 	struct Violation {
 		ProgressInvariant invariant;
-		string operator_name;
-		string pipeline;
-		string detail;
+		std::string operator_name;
+		std::string pipeline;
+		std::string detail;
 	};
 
 private:
 	PipelineTrace &GetTrace(Pipeline &pipeline);
 	void Sample(Pipeline &pipeline, PipelineTrace &trace, bool is_final);
 	void VerifyRun(PipelineTrace &trace);
-	void AddViolation(const PipelineTrace &trace, ProgressInvariant invariant, const string &operator_name,
-	                  const string &detail);
+	void AddViolation(const PipelineTrace &trace, ProgressInvariant invariant, const std::string &operator_name,
+	                  std::string detail);
 	bool IsIgnored(const Violation &violation) const;
 	static bool FailsQuery(ProgressInvariant invariant);
 
 private:
 	ClientContext &context;
 	DebugProgressVerification mode;
-	unordered_set<string> ignore_list;
+	irs::containers::NodeHashSet<std::string> ignore_list;
 
 	//! Protects the traces map and the violations
-	mutex lock;
-	unordered_map<const Pipeline *, unique_ptr<PipelineTrace>> traces;
-	vector<Violation> violations;
-	unordered_set<string> reported;
+	absl::Mutex lock;
+	irs::containers::NodeHashMap<const Pipeline *, std::unique_ptr<PipelineTrace>> traces;
+	std::vector<Violation> violations;
+	irs::containers::NodeHashSet<std::string> reported;
 };
 
 } // namespace duckdb

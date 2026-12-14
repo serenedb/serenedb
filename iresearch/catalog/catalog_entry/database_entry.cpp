@@ -24,7 +24,7 @@ DatabaseEntry::DatabaseEntry(Catalog &catalog, CreateDatabaseInfo &info)
 	permissions = info.permissions;
 }
 
-optional_ptr<const vector<string>> DatabaseEntry::SettingsOf(idx_t role) const {
+optional_ptr<const std::vector<std::string>> DatabaseEntry::SettingsOf(idx_t role) const {
 	for (auto &setting : settings) {
 		if (setting.role == role) {
 			return &setting.config;
@@ -33,8 +33,8 @@ optional_ptr<const vector<string>> DatabaseEntry::SettingsOf(idx_t role) const {
 	return nullptr;
 }
 
-unique_ptr<CreateInfo> DatabaseEntry::GetInfo() const {
-	auto info = make_uniq<CreateDatabaseInfo>();
+std::unique_ptr<CreateInfo> DatabaseEntry::GetInfo() const {
+	auto info = std::make_unique<CreateDatabaseInfo>();
 	info->SetName(name);
 	info->oid = oid;
 	info->permissions = permissions;
@@ -50,16 +50,16 @@ unique_ptr<CreateInfo> DatabaseEntry::GetInfo() const {
 	return std::move(info);
 }
 
-unique_ptr<CatalogEntry> DatabaseEntry::Copy(ClientContext &context) const {
+std::unique_ptr<CatalogEntry> DatabaseEntry::Copy(ClientContext &context) const {
 	auto info = GetInfo();
-	return make_uniq<DatabaseEntry>(catalog, info->Cast<CreateDatabaseInfo>());
+	return std::make_unique<DatabaseEntry>(catalog, info->Cast<CreateDatabaseInfo>());
 }
 
-unique_ptr<CatalogEntry> DatabaseEntry::AlterEntry(ClientContext &context, AlterInfo &info) {
+std::unique_ptr<CatalogEntry> DatabaseEntry::AlterEntry(ClientContext &context, AlterInfo &info) {
 	if (info.type == AlterType::ALTER_PERMISSIONS) {
 		auto next = GetInfo();
 		info.Cast<AlterPermissionsInfo>().ApplyToDatabase(next->permissions);
-		return make_uniq<DatabaseEntry>(catalog, next->Cast<CreateDatabaseInfo>());
+		return std::make_unique<DatabaseEntry>(catalog, next->Cast<CreateDatabaseInfo>());
 	}
 	if (info.type != AlterType::ALTER_DATABASE_SETTINGS) {
 		return InCatalogEntry::AlterEntry(context, info);
@@ -84,7 +84,7 @@ unique_ptr<CatalogEntry> DatabaseEntry::AlterEntry(ClientContext &context, Alter
 			next.settings.erase(row);
 		}
 	}
-	return make_uniq<DatabaseEntry>(catalog, next);
+	return std::make_unique<DatabaseEntry>(catalog, next);
 }
 
 } // namespace duckdb

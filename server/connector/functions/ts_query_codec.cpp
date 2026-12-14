@@ -47,6 +47,7 @@
 #include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/planner/expression_binder/constant_binder.hpp>
 #include <iresearch/planner/expression_iterator.hpp>
+#include <iresearch/search/filters/phrase_filter.hpp>
 #include <iresearch/search/scorers/unscored.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -76,10 +77,10 @@ bool TryCastExactInt64(const duckdb::Value& v, duckdb::Value& out) {
 
 uint16_t CheckedSlop(int64_t value) {
   SDB_ASSERT(value >= 0);
-  if (value > kMaxSlop) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG("::slop too large: ", value, " (at most ", kMaxSlop, ")"));
+  if (value > irs::ByPhraseOptions::kMaxSlop) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("::slop too large: ", value, " (at most ",
+                            irs::ByPhraseOptions::kMaxSlop, ")"));
   }
   return static_cast<uint16_t>(value);
 }
@@ -190,7 +191,7 @@ bool WhitelistWalk(const duckdb::ParsedExpression& expr, size_t depth,
   }
 }
 
-duckdb::unique_ptr<duckdb::ParsedExpression> ParseWhitelisted(
+std::unique_ptr<duckdb::ParsedExpression> ParseWhitelisted(
   std::string_view text) {
   if (text.size() > kMaxTSQueryStructuredTextSize ||
       text.find_first_of("(:'[+-") == std::string_view::npos) {
@@ -559,7 +560,7 @@ std::optional<std::string> RenderCast(
 
 std::optional<std::string> RenderJoinedArgs(
   duckdb::ClientContext& context,
-  std::span<const duckdb::unique_ptr<duckdb::Expression>> children,
+  std::span<const std::unique_ptr<duckdb::Expression>> children,
   std::span<const duckdb::Identifier> names, std::string_view open,
   std::string_view close) {
   std::string out{open};
@@ -573,10 +574,8 @@ std::optional<std::string> RenderJoinedArgs(
       out += ", ";
     }
     if (i >= first_named) {
-      absl::StrAppend(&out,
-                      duckdb::KeywordHelper::WriteOptionallyQuoted(
-                        names[i - first_named].GetIdentifierName()),
-                      " := ");
+      absl::StrAppend(
+        &out, duckdb::SQLIdentifier::ToString(names[i - first_named]), " := ");
     }
     out += *rendered;
   }
@@ -585,7 +584,7 @@ std::optional<std::string> RenderJoinedArgs(
 }
 
 void FoldStructuredConstants(duckdb::ClientContext& context,
-                             duckdb::unique_ptr<duckdb::Expression>& expr) {
+                             std::unique_ptr<duckdb::Expression>& expr) {
   if (!expr ||
       expr->GetExpressionClass() == duckdb::ExpressionClass::BOUND_CONSTANT) {
     return;
@@ -597,12 +596,12 @@ void FoldStructuredConstants(duckdb::ClientContext& context,
   if (!IsTSQueryishType(type) || list_of_tsquery) {
     if (auto value = TryFold(context, *expr)) {
       expr =
-        duckdb::make_uniq<duckdb::BoundConstantExpression>(std::move(*value));
+        std::make_unique<duckdb::BoundConstantExpression>(std::move(*value));
       return;
     }
   }
   duckdb::ExpressionIterator::EnumerateChildren(
-    *expr, [&](duckdb::unique_ptr<duckdb::Expression>& child) {
+    *expr, [&](std::unique_ptr<duckdb::Expression>& child) {
       FoldStructuredConstants(context, child);
     });
 }
@@ -775,7 +774,7 @@ duckdb::Value MakeTSQueryValue(const duckdb::LogicalType& type,
                                std::string_view text) {
   SDB_ASSERT(IsTSQueryStructType(type));
   const auto parts = TSQueryPartsForType(type, text);
-  duckdb::vector<duckdb::Value> children;
+  std::vector<duckdb::Value> children;
   children.reserve(7);
   children.emplace_back(parts.text);
   children.emplace_back(parts.tokenizer);
@@ -799,7 +798,7 @@ std::optional<duckdb::Value> TryFoldTSQueryCall(
   return MakeTSQueryValue(MakeTSQueryType(), *rendered);
 }
 
-duckdb::unique_ptr<duckdb::Expression> TryParseStructuredTSQueryText(
+std::unique_ptr<duckdb::Expression> TryParseStructuredTSQueryText(
   std::string_view text, duckdb::ClientContext& context) {
   auto parsed = ParseWhitelisted(text);
   if (!parsed) {
@@ -813,7 +812,7 @@ duckdb::unique_ptr<duckdb::Expression> TryParseStructuredTSQueryText(
       return nullptr;
     }
   }
-  duckdb::unique_ptr<duckdb::Expression> bound;
+  std::unique_ptr<duckdb::Expression> bound;
   try {
     auto binder = duckdb::Binder::CreateBinder(context);
     duckdb::ConstantBinder constant_binder(*binder, context, "TSQUERY");

@@ -11,6 +11,8 @@
 #include "iresearch/parallel/task_scheduler_queue.hpp"
 #include "iresearch/storage/block_allocator.hpp"
 
+#include <absl/algorithm/container.h>
+
 #ifndef DUCKDB_NO_THREADS
 #include "lightweightsemaphore.h"
 #include "iresearch/common/thread.hpp"
@@ -25,6 +27,7 @@
 #include <unistd.h>
 #if defined(__GLIBC__) || defined(__linux__) || defined(__APPLE__)
 #include <pthread.h>
+#include <mutex>
 #endif
 #endif
 
@@ -39,8 +42,8 @@ struct SchedulerWorker {
 
 	TaskScheduler &scheduler;
 	const bool spare;
-	shared_ptr<SchedulerAccount> account;
-	shared_ptr<SchedulerAccount> handoff;
+	std::shared_ptr<SchedulerAccount> account;
+	std::shared_ptr<SchedulerAccount> handoff;
 	bool handoff_claimed = false;
 	SchedulerWorker *next_woken = nullptr;
 	int64_t bound_used = 0;
@@ -57,7 +60,7 @@ struct SchedulerWorker {
 	bool must_yield = false;
 	bool retired = false;
 	idx_t index = DConstants::INVALID_INDEX;
-	atomic<bool> woken {false};
+	std::atomic<bool> woken {false};
 #ifndef DUCKDB_NO_THREADS
 	duckdb_moodycamel::LightweightSemaphore semaphore;
 #endif
@@ -141,7 +144,7 @@ TaskScheduler::DriverSlice::~DriverSlice() {
 }
 
 TaskScheduler::TaskScheduler(DatabaseInstance &db)
-    : db(db), pool(make_uniq<TaskSchedulerPool>(db)), background_account(CreateAccount(SchedulerClass::BACKGROUND)) {
+    : db(db), pool(std::make_unique<TaskSchedulerPool>(db)), background_account(CreateAccount(SchedulerClass::BACKGROUND)) {
 }
 
 void TaskScheduler::Join() {
@@ -169,44 +172,44 @@ TaskScheduler &TaskScheduler::GetScheduler(DatabaseInstance &db) {
 	return db.GetScheduler();
 }
 
-shared_ptr<SchedulerAccount> TaskScheduler::CreateAccount(SchedulerClass scheduler_class) {
-	return make_shared_ptr<SchedulerAccount>(queue, scheduler_class);
+std::shared_ptr<SchedulerAccount> TaskScheduler::CreateAccount(SchedulerClass scheduler_class) {
+	return std::make_shared<SchedulerAccount>(queue, scheduler_class);
 }
 
-unique_ptr<ProducerToken> TaskScheduler::CreateProducer() {
+std::unique_ptr<ProducerToken> TaskScheduler::CreateProducer() {
 	return CreateProducer(background_account);
 }
 
-unique_ptr<ProducerToken> TaskScheduler::CreateProducer(shared_ptr<SchedulerAccount> account) {
-	return make_uniq<ProducerToken>(*this, account ? std::move(account) : background_account);
+std::unique_ptr<ProducerToken> TaskScheduler::CreateProducer(std::shared_ptr<SchedulerAccount> account) {
+	return std::make_unique<ProducerToken>(*this, account ? std::move(account) : background_account);
 }
 
-void TaskScheduler::ScheduleTask(ProducerToken &token, shared_ptr<Task> task) {
+void TaskScheduler::ScheduleTask(ProducerToken &token, std::shared_ptr<Task> task) {
 	ScheduleTask(token, std::move(task), TaskSchedulerType::REGULAR);
 }
 
-void TaskScheduler::ScheduleTasks(ProducerToken &producer, std::span<shared_ptr<Task>> tasks) {
+void TaskScheduler::ScheduleTasks(ProducerToken &producer, std::span<std::shared_ptr<Task>> tasks) {
 	ScheduleTasks(producer, tasks, TaskSchedulerType::REGULAR);
 }
 
-void TaskScheduler::ScheduleTask(ProducerToken &token, shared_ptr<Task> task, TaskSchedulerType pool_type) {
+void TaskScheduler::ScheduleTask(ProducerToken &token, std::shared_ptr<Task> task, TaskSchedulerType pool_type) {
 	Enqueue(token, &task, 1, pool_type, true);
 }
 
-void TaskScheduler::ScheduleTasks(ProducerToken &producer, std::span<shared_ptr<Task>> tasks,
+void TaskScheduler::ScheduleTasks(ProducerToken &producer, std::span<std::shared_ptr<Task>> tasks,
                                   TaskSchedulerType pool_type) {
 	Enqueue(producer, tasks.data(), tasks.size(), pool_type, true);
 }
 
-void TaskScheduler::ScheduleConcurrentTask(ProducerToken &producer, shared_ptr<Task> task) {
+void TaskScheduler::ScheduleConcurrentTask(ProducerToken &producer, std::shared_ptr<Task> task) {
 	Enqueue(producer, &task, 1, TaskSchedulerType::REGULAR, false);
 }
 
-void TaskScheduler::ScheduleConcurrentTasks(ProducerToken &producer, std::span<shared_ptr<Task>> tasks) {
+void TaskScheduler::ScheduleConcurrentTasks(ProducerToken &producer, std::span<std::shared_ptr<Task>> tasks) {
 	Enqueue(producer, tasks.data(), tasks.size(), TaskSchedulerType::REGULAR, false);
 }
 
-bool TaskScheduler::StartBlockingTask(shared_ptr<Task> task) {
+bool TaskScheduler::StartBlockingTask(std::shared_ptr<Task> task) {
 #ifndef DUCKDB_NO_THREADS
 	if (!HasWorkers()) {
 		return false;
@@ -215,7 +218,7 @@ bool TaskScheduler::StartBlockingTask(shared_ptr<Task> task) {
 	const auto started = task.get();
 	blocked.fetch_add(1, std::memory_order_seq_cst);
 	{
-		const annotated_lock_guard<annotated_mutex> guard(started_lock);
+		const absl::MutexLock guard(started_lock);
 		started_tasks.push_back(std::move(task));
 		started_count.fetch_add(1, std::memory_order_seq_cst);
 	}
@@ -229,9 +232,9 @@ bool TaskScheduler::StartBlockingTask(shared_ptr<Task> task) {
 		return true;
 	}
 	{
-		const annotated_lock_guard<annotated_mutex> guard(started_lock);
-		const auto entry = std::find_if(started_tasks.begin(), started_tasks.end(),
-		                                [&](const shared_ptr<Task> &candidate) { return candidate.get() == started; });
+		const absl::MutexLock guard(started_lock);
+		const auto entry = absl::c_find_if(
+		    started_tasks, [&](const std::shared_ptr<Task> &candidate) { return candidate.get() == started; });
 		if (entry == started_tasks.end()) {
 			return true;
 		}
@@ -243,7 +246,7 @@ bool TaskScheduler::StartBlockingTask(shared_ptr<Task> task) {
 	return false;
 }
 
-void TaskScheduler::Enqueue(ProducerToken &producer, shared_ptr<Task> *tasks, idx_t count, TaskSchedulerType pool_type,
+void TaskScheduler::Enqueue(ProducerToken &producer, std::shared_ptr<Task> *tasks, idx_t count, TaskSchedulerType pool_type,
                             bool keep_in_task) {
 	if (count == 0) {
 		return;
@@ -254,7 +257,7 @@ void TaskScheduler::Enqueue(ProducerToken &producer, shared_ptr<Task> *tasks, id
 	bool activated;
 	bool keep_claim;
 	{
-		const annotated_lock_guard<annotated_mutex> producer_guard(producer.producer_lock);
+		const absl::MutexLock producer_guard(producer.producer_lock);
 		for (idx_t i = 0; i < count; i++) {
 			tasks[i]->token = producer;
 			tasks[i]->blocking = blocking;
@@ -276,12 +279,12 @@ void TaskScheduler::Enqueue(ProducerToken &producer, shared_ptr<Task> *tasks, id
 	}
 }
 
-bool TaskScheduler::GetTaskFromProducer(ProducerToken &token, shared_ptr<Task> &task) {
-	const annotated_lock_guard<annotated_mutex> lock(token.producer_lock);
+bool TaskScheduler::GetTaskFromProducer(ProducerToken &token, std::shared_ptr<Task> &task) {
+	const absl::MutexLock lock(token.producer_lock);
 	return GetTaskFromProducerLocked(token, task);
 }
 
-bool TaskScheduler::GetTaskFromProducerLocked(ProducerToken &token, shared_ptr<Task> &task) {
+bool TaskScheduler::GetTaskFromProducerLocked(ProducerToken &token, std::shared_ptr<Task> &task) {
 	return queue.DequeueFromProducer(token, task);
 }
 
@@ -433,7 +436,7 @@ bool TaskScheduler::LockToDispatch() {
 	return true;
 }
 
-shared_ptr<SchedulerAccount> TaskScheduler::Dispatch() {
+std::shared_ptr<SchedulerAccount> TaskScheduler::Dispatch() {
 	if (!LockToDispatch()) {
 		return nullptr;
 	}
@@ -498,7 +501,7 @@ void TaskScheduler::Unbind(SchedulerWorker &worker) {
 	Leave(worker);
 	if (worker.arrival_leave) {
 		{
-			const annotated_lock_guard<annotated_mutex> guard(queue.lock);
+			const absl::MutexLock guard(queue.lock);
 			queue.Refresh();
 		}
 		worker.arrival_leave = false;
@@ -513,7 +516,7 @@ void TaskScheduler::Arrive(SchedulerWorker &worker) {
 	}
 }
 
-bool TaskScheduler::TakeTask(SchedulerWorker &worker, shared_ptr<Task> &task) {
+bool TaskScheduler::TakeTask(SchedulerWorker &worker, std::shared_ptr<Task> &task) {
 	if (worker.spare && RetireSpare(worker, false)) {
 		Arrive(worker);
 		Unbind(worker);
@@ -558,11 +561,11 @@ bool TaskScheduler::TakeTask(SchedulerWorker &worker, shared_ptr<Task> &task) {
 	}
 }
 
-bool TaskScheduler::TakeStarted(shared_ptr<Task> &task) {
+bool TaskScheduler::TakeStarted(std::shared_ptr<Task> &task) {
 	if (started_count.load(std::memory_order_relaxed) == 0) {
 		return false;
 	}
-	const annotated_lock_guard<annotated_mutex> guard(started_lock);
+	const absl::MutexLock guard(started_lock);
 	if (started_tasks.empty()) {
 		return false;
 	}
@@ -572,7 +575,7 @@ bool TaskScheduler::TakeStarted(shared_ptr<Task> &task) {
 	return true;
 }
 
-void TaskScheduler::RunStarted(SchedulerWorker &worker, shared_ptr<Task> &task) {
+void TaskScheduler::RunStarted(SchedulerWorker &worker, std::shared_ptr<Task> &task) {
 	Arrive(worker);
 	ReleaseHandoff(worker);
 	const auto account = worker.account;
@@ -590,7 +593,7 @@ void TaskScheduler::RunStarted(SchedulerWorker &worker, shared_ptr<Task> &task) 
 	Unblock();
 }
 
-void TaskScheduler::RunTask(SchedulerWorker &worker, shared_ptr<Task> &task) {
+void TaskScheduler::RunTask(SchedulerWorker &worker, std::shared_ptr<Task> &task) {
 	worker.in_task = true;
 	worker.must_yield = false;
 	worker.blocked_ticks = 0;
@@ -841,11 +844,11 @@ bool TaskScheduler::ShouldYield() {
 	return false;
 }
 
-void TaskScheduler::WorkerLoop(atomic<bool> *marker, bool spare) {
+void TaskScheduler::WorkerLoop(std::atomic<bool> *marker, bool spare) {
 #ifndef DUCKDB_NO_THREADS
 	SetThreadName(WORKER_THREAD_NAME);
 	SchedulerWorker worker(*this, spare);
-	shared_ptr<Task> task;
+	std::shared_ptr<Task> task;
 	if (!Register(worker)) {
 		if (spare) {
 			spares.fetch_sub(1, std::memory_order_relaxed);
@@ -891,11 +894,11 @@ void TaskScheduler::WorkerLoop(atomic<bool> *marker, bool spare) {
 #endif
 }
 
-void TaskScheduler::ExecuteForever(atomic<bool> *marker) {
+void TaskScheduler::ExecuteForever(std::atomic<bool> *marker) {
 	WorkerLoop(marker, false);
 }
 
-void TaskScheduler::ExecuteSpare(atomic<bool> *marker) {
+void TaskScheduler::ExecuteSpare(std::atomic<bool> *marker) {
 	WorkerLoop(marker, true);
 }
 
@@ -1004,7 +1007,7 @@ idx_t TaskScheduler::GetEstimatedCPUId() {
 }
 
 void TaskScheduler::RelaunchThreads() {
-	unique_lock<mutex> t(thread_lock, std::try_to_lock);
+	std::unique_lock<absl::Mutex> t(thread_lock, std::try_to_lock);
 	if (!t.owns_lock()) {
 		return;
 	}

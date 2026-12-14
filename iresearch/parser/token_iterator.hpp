@@ -9,16 +9,16 @@
 #pragma once
 
 #include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/unique_ptr.hpp"
-#include "iresearch/common/vector.hpp"
+#include <memory>
+#include <vector>
 #include "iresearch/parser/peg/matcher_token.hpp"
 
 namespace duckdb {
 
 class TokenIterator {
 public:
-	DUCKDB_API explicit TokenIterator(vector<MatcherToken> &tokens);
-	DUCKDB_API static TokenIterator FromTokenizer(vector<MatcherToken> &tokens);
+	DUCKDB_API explicit TokenIterator(std::vector<MatcherToken> &tokens);
+	DUCKDB_API static TokenIterator FromTokenizer(std::vector<MatcherToken> &tokens);
 	TokenIterator(const TokenIterator &other) = default;
 	TokenIterator &operator=(const TokenIterator &) = delete;
 
@@ -74,7 +74,7 @@ public:
 	}
 	DUCKDB_API void SetPreviousTokenType(TokenType type);
 
-	DUCKDB_API string ToString() const;
+	DUCKDB_API std::string ToString() const;
 
 private:
 	TokenIterator(MatcherToken *tokens, idx_t token_count);

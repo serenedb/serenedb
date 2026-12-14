@@ -21,30 +21,30 @@ class PostgresSchemaEntry;
 
 class PostgresTableSet : public PostgresInSchemaSet {
 public:
-	explicit PostgresTableSet(PostgresSchemaEntry &schema, unique_ptr<PostgresResultSlice> tables = nullptr);
+	explicit PostgresTableSet(PostgresSchemaEntry &schema, std::unique_ptr<PostgresResultSlice> tables = nullptr);
 
 public:
 	optional_ptr<CatalogEntry> CreateTable(PostgresTransaction &transaction, BoundCreateTableInfo &info);
 
-	static unique_ptr<PostgresTableInfo> GetTableInfo(PostgresTransaction &transaction, PostgresSchemaEntry &schema,
-	                                                  const string &table_name);
-	static unique_ptr<PostgresTableInfo> GetTableInfo(ClientContext &context, PostgresConnection &connection,
-	                                                  const string &schema_name, const string &table_name);
-	optional_ptr<CatalogEntry> ReloadEntry(PostgresTransaction &transaction, const string &table_name) override;
+	static std::unique_ptr<PostgresTableInfo> GetTableInfo(PostgresTransaction &transaction, PostgresSchemaEntry &schema,
+	                                                  const std::string &table_name);
+	static std::unique_ptr<PostgresTableInfo> GetTableInfo(ClientContext &context, PostgresConnection &connection,
+	                                                  const std::string &schema_name, const std::string &table_name);
+	optional_ptr<CatalogEntry> ReloadEntry(PostgresTransaction &transaction, const std::string &table_name) override;
 
 	void AlterTable(ClientContext &context, PostgresTransaction &transaction, AlterTableInfo &info);
 
-	static string GetInitializeQuery(const string &schema = string(), const string &table = string());
-	static string GetInitializeQuery(const vector<string> &schemas, const string &table = string());
-	static string GetInitializeQueryInformationSchema(const string &schema = string(), const string &table = string());
-	static string GetInitializeQueryInformationSchema(const vector<string> &schemas, const string &table = string());
+	static std::string GetInitializeQuery(const std::string &schema = {}, std::string_view table = {});
+	static std::string GetInitializeQuery(const std::vector<std::string> &schemas, std::string_view table = {});
+	static std::string GetInitializeQueryInformationSchema(const std::string &schema = {}, std::string_view table = {});
+	static std::string GetInitializeQueryInformationSchema(const std::vector<std::string> &schemas, std::string_view table = {});
 
 protected:
 	void LoadEntries(ClientContext &context, PostgresTransaction &transaction) override;
 	bool SupportReload() const override {
 		return true;
 	}
-	string GetStalenessQuery(ClientContext &context) const override;
+	std::string GetStalenessQuery(ClientContext &context) const override;
 
 	void AlterTable(ClientContext &context, PostgresTransaction &transaction, RenameTableInfo &info);
 	void AlterTable(ClientContext &context, PostgresTransaction &transaction, RenameColumnInfo &info);
@@ -62,12 +62,12 @@ protected:
 	void CreateEntries(PostgresTransaction &transaction, PostgresResult &result, idx_t start, idx_t end);
 
 private:
-	string GetAlterTablePrefix(ClientContext &context, PostgresTransaction &transaction, const string &name);
-	string GetAlterTablePrefix(const string &name, optional_ptr<CatalogEntry> entry);
-	string GetAlterTableColumnName(const string &name, optional_ptr<CatalogEntry> entry);
+	std::string GetAlterTablePrefix(ClientContext &context, PostgresTransaction &transaction, const std::string &name);
+	std::string GetAlterTablePrefix(const std::string &name, optional_ptr<CatalogEntry> entry);
+	std::string GetAlterTableColumnName(const std::string &name, optional_ptr<CatalogEntry> entry);
 
 protected:
-	unique_ptr<PostgresResultSlice> table_result;
+	std::unique_ptr<PostgresResultSlice> table_result;
 };
 
 } // namespace duckdb

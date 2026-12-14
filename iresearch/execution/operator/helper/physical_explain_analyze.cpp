@@ -8,17 +8,17 @@
 
 namespace duckdb {
 
-void AppendExplainLines(const string &text, DataChunk &chunk, ColumnDataCollection &collection) {
+void AppendExplainLines(const std::string &text, DataChunk &chunk, ColumnDataCollection &collection) {
 	idx_t pos = 0;
 	while (pos < text.size()) {
 		auto nl = text.find('\n', pos);
-		auto line = text.substr(pos, nl == string::npos ? string::npos : nl - pos);
-		pos = nl == string::npos ? text.size() : nl + 1;
+		auto line = text.substr(pos, nl == std::string::npos ? std::string::npos : nl - pos);
+		pos = nl == std::string::npos ? text.size() : nl + 1;
 		if (line.empty()) {
 			continue;
 		}
-		chunk.SetValue(0, chunk.size(), Value(std::move(line)));
-		chunk.SetCardinality(chunk.size() + 1);
+		chunk.data[0].SetValue(chunk.size(), Value(std::move(line)));
+		chunk.SetCardinalityUnsafe(chunk.size() + 1);
 		if (chunk.size() == STANDARD_VECTOR_SIZE) {
 			collection.Append(chunk);
 			chunk.Reset();
@@ -26,17 +26,17 @@ void AppendExplainLines(const string &text, DataChunk &chunk, ColumnDataCollecti
 	}
 }
 
-void AppendExplainOutput(const string &text, bool split_lines, DataChunk &chunk, ColumnDataCollection &collection) {
+void AppendExplainOutput(const std::string &text, bool split_lines, DataChunk &chunk, ColumnDataCollection &collection) {
 	if (split_lines) {
 		AppendExplainLines(text, chunk, collection);
 		return;
 	}
 	auto end = text.find_last_not_of('\n');
-	if (end == string::npos) {
+	if (end == std::string::npos) {
 		return;
 	}
-	chunk.SetValue(0, chunk.size(), Value(text.substr(0, end + 1)));
-	chunk.SetCardinality(chunk.size() + 1);
+	chunk.data[0].SetValue(chunk.size(), Value(text.substr(0, end + 1)));
+	chunk.SetCardinalityUnsafe(chunk.size() + 1);
 	if (chunk.size() == STANDARD_VECTOR_SIZE) {
 		collection.Append(chunk);
 		chunk.Reset();
@@ -48,7 +48,7 @@ void AppendExplainOutput(const string &text, bool split_lines, DataChunk &chunk,
 //===--------------------------------------------------------------------===//
 class ExplainAnalyzeStateGlobalState : public GlobalSinkState {
 public:
-	ExplainAnalyzeStateGlobalState(ClientContext &context, const vector<LogicalType> &types)
+	ExplainAnalyzeStateGlobalState(ClientContext &context, const std::vector<LogicalType> &types)
 	    : collection(context, types) {
 	}
 
@@ -74,16 +74,16 @@ SinkFinalizeType PhysicalExplainAnalyze::Finalize(Pipeline &pipeline, Event &eve
 		AppendExplainOutput(analyzed_plan, renderer && renderer->RendersLines(), chunk, gstate.collection);
 	} else {
 		// DuckDB native shape: a single {key, value} row.
-		chunk.SetValue(0, 0, Value("analyzed_plan"));
-		chunk.SetValue(1, 0, Value(std::move(analyzed_plan)));
-		chunk.SetCardinality(1);
+		chunk.data[0].SetValue(0, Value("analyzed_plan"));
+		chunk.data[1].SetValue(0, Value(std::move(analyzed_plan)));
+		chunk.SetCardinalityUnsafe(1);
 	}
 	gstate.collection.Append(chunk);
 	return SinkFinalizeType::READY;
 }
 
-unique_ptr<GlobalSinkState> PhysicalExplainAnalyze::GetGlobalSinkState(ClientContext &context) const {
-	return make_uniq<ExplainAnalyzeStateGlobalState>(context, types);
+std::unique_ptr<GlobalSinkState> PhysicalExplainAnalyze::GetGlobalSinkState(ClientContext &context) const {
+	return std::make_unique<ExplainAnalyzeStateGlobalState>(context, types);
 }
 
 //===--------------------------------------------------------------------===//
@@ -95,8 +95,8 @@ public:
 	bool initialized = false;
 };
 
-unique_ptr<GlobalSourceState> PhysicalExplainAnalyze::GetGlobalSourceState(ClientContext &context) const {
-	return make_uniq<ExplainAnalyzeSourceState>();
+std::unique_ptr<GlobalSourceState> PhysicalExplainAnalyze::GetGlobalSourceState(ClientContext &context) const {
+	return std::make_unique<ExplainAnalyzeSourceState>();
 }
 
 SourceResultType PhysicalExplainAnalyze::GetDataInternal(ExecutionContext &context, DataChunk &chunk,

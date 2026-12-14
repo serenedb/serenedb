@@ -10,7 +10,7 @@ LogicalOperatorDeepCopy::LogicalOperatorDeepCopy(Binder &binder, optional_ptr<bo
     : binder(binder), parameter_data(parameter_data) {
 }
 
-unique_ptr<LogicalOperator> LogicalOperatorDeepCopy::DeepCopy(unique_ptr<duckdb::LogicalOperator> &op) {
+std::unique_ptr<LogicalOperator> LogicalOperatorDeepCopy::DeepCopy(std::unique_ptr<duckdb::LogicalOperator> &op) {
 	auto copy = op->Copy(binder.context);
 	VisitOperator(*copy);
 	TableBindingReplacer replacer(table_idx_replacements, parameter_data);
@@ -29,7 +29,7 @@ struct TableIndexAccessor {
 
 template <>
 struct TableIndexAccessor<LogicalAggregate> {
-	static vector<reference<TableIndex>> Get(LogicalAggregate &plan) {
+	static std::vector<std::reference_wrapper<TableIndex>> Get(LogicalAggregate &plan) {
 		return {std::ref(plan.group_index), std::ref(plan.aggregate_index), std::ref(plan.groupings_index)};
 	}
 };
@@ -201,7 +201,7 @@ void LogicalOperatorDeepCopy::VisitOperator(LogicalOperator &op) {
 	}
 }
 
-TableBindingReplacer::TableBindingReplacer(unordered_map<TableIndex, TableIndex> &table_idx_replacements,
+TableBindingReplacer::TableBindingReplacer(irs::containers::NodeHashMap<TableIndex, TableIndex> &table_idx_replacements,
                                            optional_ptr<bound_parameter_map_t> parameter_data)
     : table_idx_replacements(table_idx_replacements), parameter_data(parameter_data) {
 }
@@ -275,7 +275,7 @@ void TableBindingReplacer::VisitOperator(LogicalOperator &op) {
 	VisitOperatorExpressions(op);
 }
 
-void TableBindingReplacer::VisitExpression(unique_ptr<Expression> *expression) {
+void TableBindingReplacer::VisitExpression(std::unique_ptr<Expression> *expression) {
 	auto &expr = *expression;
 	if (expr->GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
 		auto &bound_column_ref = expr->Cast<BoundColumnRefExpression>();

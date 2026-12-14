@@ -51,10 +51,10 @@ public:
 	static bool IsEnabled();
 	static void SetHighlightingColor(HighlightingType type, const char *color);
 
-	static vector<highlightToken> Tokenize(char *buf, size_t len, bool is_dot_command);
-	static void AddExtraHighlighting(size_t len, vector<highlightToken> &tokens, ExtraHighlighting extra_highlighting);
-	static string HighlightText(char *buf, size_t len, size_t start_pos, size_t end_pos,
-	                            const vector<highlightToken> &tokens);
+	static std::vector<highlightToken> Tokenize(char *buf, size_t len, bool is_dot_command);
+	static void AddExtraHighlighting(size_t len, std::vector<highlightToken> &tokens, ExtraHighlighting extra_highlighting);
+	static std::string HighlightText(char *buf, size_t len, size_t start_pos, size_t end_pos,
+	                            const std::vector<highlightToken> &tokens);
 };
 
 } // namespace duckdb

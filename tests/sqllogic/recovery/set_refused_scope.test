@@ -81,6 +81,20 @@ SET SESSION memory_limit = '1GB';
 db error: ERROR: option "memory_limit" cannot be set locally
 
 
+statement ok
+BEGIN;
+
+
+statement error
+SET LOCAL memory_limit = '1GB';
+----
+db error: ERROR: option "memory_limit" cannot be set locally
+
+
+statement ok
+ROLLBACK;
+
+
 statement error
 SET GLOBAL progress_bar_time = 100;
 ----

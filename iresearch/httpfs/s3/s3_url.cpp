@@ -2,34 +2,39 @@
 
 #include "iresearch/common/string_util.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
-string S3Url::Decode(const string &input) {
+std::string S3Url::Decode(std::string_view input) {
 	return StringUtil::URLDecode(input, true);
 }
 
-string S3Url::Encode(const string &input, S3URLEncodeMode mode) {
+std::string S3Url::Encode(std::string_view input, S3URLEncodeMode mode) {
 	return StringUtil::URLEncode(input, mode == S3URLEncodeMode::QUERY_COMPONENT);
 }
 
-static bool GetQueryParam(const string &key, string &param, unordered_map<string, string> &query_params) {
+static bool GetQueryParam(std::string_view key, std::string &param, irs::containers::NodeHashMap<std::string, std::string> &query_params) {
 	auto found_param = query_params.find(key);
 	if (found_param == query_params.end()) {
 		return false;
 	}
-	param = found_param->second;
+	param = std::move(found_param->second);
 	query_params.erase(found_param);
 	return true;
 }
 
-unordered_map<string, string> S3Url::ParseQueryParameters(const string &url_query_param) {
-	unordered_map<string, string> result;
+irs::containers::NodeHashMap<std::string, std::string> S3Url::ParseQueryParameters(std::string_view url_query_param) {
+	irs::containers::NodeHashMap<std::string, std::string> result;
 	idx_t offset = 0;
 	while (offset <= url_query_param.size()) {
 		auto separator = url_query_param.find('&', offset);
-		auto parameter_end = separator == string::npos ? url_query_param.size() : separator;
+		auto parameter_end = separator == std::string::npos ? url_query_param.size() : separator;
 		auto equals = url_query_param.find('=', offset);
-		if (equals == string::npos || equals > parameter_end) {
+		if (equals == std::string::npos || equals > parameter_end) {
 			equals = parameter_end;
 		}
 		if (equals > offset) {
@@ -40,7 +45,7 @@ unordered_map<string, string> S3Url::ParseQueryParameters(const string &url_quer
 				throw IOException("Duplicate S3 URL query parameter '%s'", key);
 			}
 		}
-		if (separator == string::npos) {
+		if (separator == std::string::npos) {
 			break;
 		}
 		offset = separator + 1;
@@ -48,7 +53,7 @@ unordered_map<string, string> S3Url::ParseQueryParameters(const string &url_quer
 	return result;
 }
 
-void S3Url::ReadQueryParams(const string &url_query_param, S3AuthConfig &config) {
+void S3Url::ReadQueryParams(std::string_view url_query_param, S3AuthConfig &config) {
 	if (url_query_param.empty()) {
 		return;
 	}
@@ -72,12 +77,11 @@ void S3Url::ReadQueryParams(const string &url_query_param, S3AuthConfig &config)
 		}
 		query_params.erase(found_param);
 	}
-	string endpoint;
+	std::string endpoint;
 	if (GetQueryParam("s3_endpoint", endpoint, query_params)) {
 		config.endpoint = std::move(endpoint);
-		auto trimmed_endpoint = config.endpoint;
-		StringUtil::Trim(trimmed_endpoint);
-		config.endpoint_mode = trimmed_endpoint.empty() ? S3EndpointMode::AUTOMATIC : S3EndpointMode::EXPLICIT;
+		config.endpoint_mode = absl::StripAsciiWhitespace(config.endpoint).empty() ? S3EndpointMode::AUTOMATIC
+		                                                                           : S3EndpointMode::EXPLICIT;
 	}
 	GetQueryParam("s3_url_style", config.url_style, query_params);
 	auto found_requester_pays_param = query_params.find("s3_requester_pays");
@@ -91,7 +95,7 @@ void S3Url::ReadQueryParams(const string &url_query_param, S3AuthConfig &config)
 		}
 		query_params.erase(found_requester_pays_param);
 	}
-	string sse_c_key;
+	std::string sse_c_key;
 	if (GetQueryParam("s3_sse_c_key", sse_c_key, query_params)) {
 		if (sse_c_key.empty()) {
 			// An empty override clears any key configured through a secret.
@@ -99,7 +103,7 @@ void S3Url::ReadQueryParams(const string &url_query_param, S3AuthConfig &config)
 		} else {
 			// Base64 keys contain '+', which URL decoding turns into a space unless it was percent-encoded.
 			// A valid key never contains a space, so restore the '+' before validating.
-			sse_c_key = StringUtil::Replace(sse_c_key, " ", "+");
+			absl::c_replace(sse_c_key, ' ', '+');
 			try {
 				request_options.sse_customer_key = S3SSECustomerKey::Create(sse_c_key);
 			} catch (InvalidInputException &) {
@@ -114,47 +118,45 @@ void S3Url::ReadQueryParams(const string &url_query_param, S3AuthConfig &config)
 	// Validate object selection without storing it in authentication parameters.
 	S3Provider::ParseObjectVersion(config.route.type, query_params);
 	if (!query_params.empty()) {
-		auto supported_parameters =
-		    string("'s3_region', 's3_access_key_id', 's3_secret_access_key', 's3_session_token',\n's3_endpoint', "
-		           "'s3_url_style', 's3_use_ssl', 's3_requester_pays', 's3_sse_c_key'");
-		supported_parameters +=
-		    ", '" + string(S3Provider::GetVersionParameterName(HTTPObjectVersionType::S3_VERSION_ID)) + "'";
-		if (config.route.type == S3ProviderType::GCS) {
-			supported_parameters += ", 'gcs_user_project', '" +
-			                        string(S3Provider::GetVersionParameterName(HTTPObjectVersionType::GCS_GENERATION)) +
-			                        "'";
-		}
-		throw IOException("Invalid query parameters found. Supported parameters are:\n%s", supported_parameters);
+		const bool gcs = config.route.type == S3ProviderType::GCS;
+		throw IOException(
+		    "Invalid query parameters found. Supported parameters are:\n%s",
+		    absl::StrCat("'s3_region', 's3_access_key_id', 's3_secret_access_key', 's3_session_token',\n's3_endpoint', "
+		                 "'s3_url_style', 's3_use_ssl', 's3_requester_pays', 's3_sse_c_key', '",
+		                 S3Provider::GetVersionParameterName(HTTPObjectVersionType::S3_VERSION_ID), "'",
+		                 gcs ? ", 'gcs_user_project', '" : "",
+		                 gcs ? S3Provider::GetVersionParameterName(HTTPObjectVersionType::GCS_GENERATION) : "",
+		                 gcs ? "'" : ""));
 	}
 }
 
-void S3Url::ApplyAuthQueryParameters(const string &url, S3AuthConfig &config) {
+void S3Url::ApplyAuthQueryParameters(std::string_view url, S3AuthConfig &config) {
 	if (config.compatibility_mode) {
 		return;
 	}
 	auto question_pos = url.find_first_of('?');
-	if (question_pos != string::npos) {
+	if (question_pos != std::string::npos) {
 		ReadQueryParams(url.substr(question_pos + 1), config);
 	}
 }
 
-string S3Url::GetDisplayUrl(const string &url, const S3AuthParams &params) {
+std::string S3Url::GetDisplayUrl(const std::string &url, const S3AuthParams &params) {
 	if (params.GetURLParams().compatibility_mode) {
 		return url;
 	}
 	auto query_position = url.find('?');
-	return query_position == string::npos ? url : url.substr(0, query_position);
+	return query_position == std::string::npos ? url : url.substr(0, query_position);
 }
 
-ParsedS3Url S3Url::Parse(const string &url, const S3AuthParams &params) {
-	string prefix, host, bucket, key, encoded_path, encoded_bucket_path, query_string;
+ParsedS3Url S3Url::Parse(const std::string &url, const S3AuthParams &params) {
+	std::string prefix, host, bucket, key, encoded_path, encoded_bucket_path, query_string;
 
 	auto &route = params.GetProvider().GetRoute();
 	prefix = route.prefix;
-	D_ASSERT(StringUtil::CIStartsWith(url, prefix));
+	D_ASSERT(absl::StartsWithIgnoreCase(url, prefix));
 	auto prefix_end_pos = url.find("//") + 2;
 	auto slash_pos = url.find('/', prefix_end_pos);
-	if (slash_pos == string::npos) {
+	if (slash_pos == std::string::npos) {
 		throw IOException("URL needs to contain a '/' after the host");
 	}
 	bucket = url.substr(prefix_end_pos, slash_pos - prefix_end_pos);
@@ -164,18 +166,18 @@ ParsedS3Url S3Url::Parse(const string &url, const S3AuthParams &params) {
 
 	if (params.GetURLParams().compatibility_mode) {
 		// In url compatibility mode, we will ignore any special chars, so query param strings are disabled
-		key += url.substr(slash_pos);
+		key = url.substr(slash_pos);
 	} else {
 		// Parse query parameters
 		auto question_pos = url.find_first_of('?');
-		if (question_pos != string::npos) {
+		if (question_pos != std::string::npos) {
 			query_string = url.substr(question_pos + 1);
 		}
 
 		if (!query_string.empty()) {
-			key += url.substr(slash_pos, question_pos - slash_pos);
+			key = url.substr(slash_pos, question_pos - slash_pos);
 		} else {
-			key += url.substr(slash_pos);
+			key = url.substr(slash_pos);
 		}
 	}
 
@@ -186,10 +188,10 @@ ParsedS3Url S3Url::Parse(const string &url, const S3AuthParams &params) {
 	// Derived host and path based on the normalized endpoint
 	auto &url_params = params.GetURLParams();
 	host = url_params.endpoint.GetAuthority();
-	auto &base_path = url_params.endpoint.GetBasePath();
+	const std::string_view base_path = url_params.endpoint.GetBasePath();
 	for (idx_t i = 0; i < base_path.size(); i++) {
 		if (base_path[i] == '%' && i + 2 < base_path.size()) {
-			encoded_path += base_path.substr(i, 3);
+			encoded_path.append(base_path, i, 3);
 			i += 2;
 		} else {
 			encoded_path += Encode(base_path.substr(i, 1), S3URLEncodeMode::PATH);
@@ -205,19 +207,19 @@ ParsedS3Url S3Url::Parse(const string &url, const S3AuthParams &params) {
 	}
 	// A bucket name containing periods (.) is not addressable vhost-style over TLS. Fallback to path style url
 	bool use_path = url_style == S3URLStyle::PATH ||
-	                (use_vhost && url_params.endpoint.UsesSSL() && bucket.find('.') != string::npos);
-	if (use_path) {
-		encoded_path += "/" + Encode(bucket, S3URLEncodeMode::PATH);
-	} else if (use_vhost) {
-		host = bucket + "." + host;
+	                (use_vhost && url_params.endpoint.UsesSSL() && bucket.find('.') != std::string::npos);
+	if (!use_path && use_vhost) {
+		host = absl::StrCat(bucket, ".", host);
 	}
-	encoded_bucket_path = encoded_path.empty() ? "/" : encoded_path + "/";
+	const std::string_view bucket_separator = use_path ? "/" : "";
+	const auto encoded_bucket = use_path ? Encode(bucket, S3URLEncodeMode::PATH) : std::string();
+	encoded_bucket_path = absl::StrCat(encoded_path, bucket_separator, encoded_bucket, "/");
 
 	// Append key (including leading slash) to the path
-	encoded_path += Encode(key, S3URLEncodeMode::PATH);
+	absl::StrAppend(&encoded_path, bucket_separator, encoded_bucket, Encode(key, S3URLEncodeMode::PATH));
 
 	// Remove leading slash from key
-	key = key.substr(1);
+	key.erase(0, 1);
 
 	ParsedS3Url result;
 	if (!query_string.empty()) {
@@ -235,19 +237,19 @@ ParsedS3Url S3Url::Parse(const string &url, const S3AuthParams &params) {
 	return result;
 }
 
-const string &ParsedS3Url::GetPrefix() const {
+const std::string &ParsedS3Url::GetPrefix() const {
 	return prefix;
 }
 
-const string &ParsedS3Url::GetBucket() const {
+const std::string &ParsedS3Url::GetBucket() const {
 	return bucket;
 }
 
-const string &ParsedS3Url::GetKey() const {
+const std::string &ParsedS3Url::GetKey() const {
 	return key;
 }
 
-const string &ParsedS3Url::GetQueryString() const {
+const std::string &ParsedS3Url::GetQueryString() const {
 	return query_string;
 }
 
@@ -255,34 +257,29 @@ const HTTPObjectVersion &ParsedS3Url::GetObjectVersion() const {
 	return object_version;
 }
 
-string ParsedS3Url::GetHTTPUrl(const string &http_query_string) const {
+std::string ParsedS3Url::GetHTTPUrl(std::string_view http_query_string) const {
 	return BuildHTTPUrl(encoded_path, http_query_string);
 }
 
-string ParsedS3Url::GetBucketHTTPUrl(const string &http_query_string) const {
+std::string ParsedS3Url::GetBucketHTTPUrl(std::string_view http_query_string) const {
 	return BuildHTTPUrl(encoded_bucket_path, http_query_string);
 }
 
-const string &ParsedS3Url::GetHost() const {
+const std::string &ParsedS3Url::GetHost() const {
 	return host;
 }
 
-const string &ParsedS3Url::GetEncodedPath() const {
+const std::string &ParsedS3Url::GetEncodedPath() const {
 	return encoded_path;
 }
 
-const string &ParsedS3Url::GetEncodedBucketPath() const {
+const std::string &ParsedS3Url::GetEncodedBucketPath() const {
 	return encoded_bucket_path;
 }
 
-string ParsedS3Url::BuildHTTPUrl(const string &request_path, const string &http_query_string) const {
-	string full_url = use_ssl ? "https://" : "http://";
-	full_url += host + request_path;
-
-	if (!http_query_string.empty()) {
-		full_url += "?" + http_query_string;
-	}
-	return full_url;
+std::string ParsedS3Url::BuildHTTPUrl(std::string_view request_path, std::string_view http_query_string) const {
+	return absl::StrCat(use_ssl ? "https://" : "http://", host, request_path, http_query_string.empty() ? "" : "?",
+	                    http_query_string);
 }
 
 } // namespace duckdb

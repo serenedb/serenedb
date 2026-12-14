@@ -10,12 +10,11 @@
 
 #include "iresearch/common/arena_stl_allocator.hpp"
 
+#include <vector>
+
 namespace duckdb {
 
 template <class T>
-using arena_vector = vector<T, true, arena_stl_allocator<T>>;
-
-template <class T>
-using unsafe_arena_vector = vector<T, false, arena_stl_allocator<T>>;
+using arena_vector = std::vector<T, arena_stl_allocator<T>>;
 
 } // namespace duckdb

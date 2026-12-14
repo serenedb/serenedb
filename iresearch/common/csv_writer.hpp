@@ -26,11 +26,11 @@ enum class CSVNewLineMode {
 };
 
 struct CSVWriterOptions {
-	CSVWriterOptions(const string &delim, const char &quote, const string &write_newline, char comment_char = '#');
+	CSVWriterOptions(const std::string &delim, const char &quote, const std::string &write_newline, char comment_char = '#');
 	explicit CSVWriterOptions(CSVReaderOptions &options);
 
 	//! The newline string to write
-	string newline = "\n";
+	std::string newline = "\n";
 	ByteSet specials;
 	//! How to write newlines
 	CSVNewLineMode newline_writing_mode = CSVNewLineMode::WRITE_BEFORE;
@@ -40,7 +40,7 @@ struct CSVWriterOptions {
 
 class CSVWriter {
 public:
-	CSVWriter(WriteStream &stream, vector<Identifier> name_list);
+	CSVWriter(WriteStream &stream, std::vector<Identifier> name_list);
 	~CSVWriter();
 
 	//! Writes the prefix and the header unless HEADER false

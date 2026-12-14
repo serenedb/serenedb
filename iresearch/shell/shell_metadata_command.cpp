@@ -653,63 +653,6 @@ MetadataResult ToggleSingleLine(ShellState &state, const vector<string> &args) {
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult TrySetHighlightColor(ShellState &state, const string &component, const string &code) {
-	vector<string> args;
-	args.push_back("highlight_colors");
-	args.push_back(component);
-	args.push_back(code);
-	return SetHighlightColors(state, args);
-}
-
-enum class DeprecatedHighlightColors {
-	COMMENT,
-	CONSTANT,
-	KEYWORD,
-	ERROR,
-	CONT,
-	CONT_SEL,
-};
-
-template <DeprecatedHighlightColors T>
-MetadataResult SetHighlightingColor(ShellState &state, const vector<string> &args) {
-	string literal;
-	string hint;
-	switch (T) {
-	case DeprecatedHighlightColors::COMMENT:
-		literal = "comment";
-		hint = literal;
-		break;
-	case DeprecatedHighlightColors::CONSTANT:
-		state.Print(PrintOutput::STDERR,
-		            absl::StrCat(".constant has been split into numeric_constant and string_constant, use "
-		                         ".highlight_colors numeric_constant ",
-		                         args[1], " and .highlight_colors string_constant ", args[1], " instead\n"));
-		return MetadataResult::FAIL;
-	case DeprecatedHighlightColors::KEYWORD:
-		literal = "keyword";
-		hint = literal;
-		break;
-	case DeprecatedHighlightColors::ERROR:
-		literal = "error";
-		hint = literal;
-		break;
-	case DeprecatedHighlightColors::CONT:
-		literal = "cont";
-		hint = "continuation";
-		break;
-	case DeprecatedHighlightColors::CONT_SEL:
-		literal = "cont_sel";
-		hint = "continuation_selected";
-		break;
-	default:
-		throw std::runtime_error("eek");
-	}
-	state.Print(PrintOutput::STDERR,
-	            absl::StrCat("WARNING: .", literal, " [COLOR] will be removed in a future release, use .highlight_colors ",
-	                         hint, " ", args[1], " instead\n"));
-	return TrySetHighlightColor(state, hint, args[1]);
-}
-
 #endif
 
 double GetHue(const HighlightColorInfo &input) {
@@ -910,16 +853,6 @@ static const MetadataCommand metadata_commands[] = {
     {"columns", 1, SetColumnRendering, "", "Column-wise rendering of query results", 0, ""},
     {"connect_command", 0, SetConnectCommand, "COMMAND", "Set the command executed by -connect", 0,
      "Placeholders of the form {parameter|default} are replaced by the -host/-port/-token arguments"},
-#ifdef HAVE_LINENOISE
-    {"comment", 2, SetHighlightingColor<DeprecatedHighlightColors::COMMENT>, "?COLOR?",
-     "DEPRECATED: Sets the syntax highlighting color used for comment values", 0, nullptr},
-    {"constant", 2, SetHighlightingColor<DeprecatedHighlightColors::CONSTANT>, "?COLOR?",
-     "DEPRECATED: Sets the syntax highlighting color used for constant values", 0, nullptr},
-    {"cont", 2, SetHighlightingColor<DeprecatedHighlightColors::CONT>, "?COLOR?",
-     "DEPRECATED: Sets the syntax highlighting color used for continuation markers", 0, nullptr},
-    {"cont_sel", 2, SetHighlightingColor<DeprecatedHighlightColors::CONT_SEL>, "?COLOR?",
-     "DEPRECATED: Sets the syntax highlighting color used for continuation markers", 0, nullptr},
-#endif
     {"decimal_sep", 0, SetDecimalSep, "SEP",
      "Sets the decimal separator used when rendering numbers. Only for duckbox mode.", 3, ""},
     {"databases", 1, ShowDatabases, "", "List names and files of attached databases", 2, ""},
@@ -946,10 +879,6 @@ static const MetadataCommand metadata_commands[] = {
      "Notes:\n\t* The editor is read from the environment variables\n\t  {ENV}EDITOR, EDITOR, VISUAL in-order\n\t* "
      "If "
      "none of these are set, the default editor is vi\n\t* \\e can be used as an alias for .edit"},
-#ifdef HAVE_LINENOISE
-    {"error", 2, SetHighlightingColor<DeprecatedHighlightColors::ERROR>, "?COLOR?",
-     "DEPRECATED: Sets the syntax highlighting color used for errors", 0, nullptr},
-#endif
     {"excel", 0, SetOutputExcel, "", "Display the output of next command in spreadsheet", 0,
      "--bom\tPut a UTF8 byte-order mark on intermediate file"},
     {"exit", 0, ExitProcess, "?CODE?", "Exit this program with return-code CODE", 0, ""},
@@ -971,10 +900,6 @@ static const MetadataCommand metadata_commands[] = {
     {"indexes", 0, ShowIndexes, "?TABLE?", "Show names of indexes", 0,
      "Notes:\n\t* If TABLE is specified, only show indexes for\n\t  tables matching TABLE using the LIKE operator."},
     {"indices", 0, ShowIndexes, "?TABLE?", "Show names of indexes", 0},
-#ifdef HAVE_LINENOISE
-    {"keyword", 2, SetHighlightingColor<DeprecatedHighlightColors::KEYWORD>, "?COLOR?",
-     "DEPRECATED: Sets the syntax highlighting color used for keywords", 0, nullptr},
-#endif
     {"last", 1, RenderLastResult, "",
      "Render the last result in full (after EXPLAIN ANALYZE: the full, expanded query tree)", 0, ""},
     {"large_number_rendering", 2, SetLargeNumberRendering, "MODE",
@@ -1058,10 +983,6 @@ static const MetadataCommand metadata_commands[] = {
     {"web", 1, OpenProfileWeb, "", "Open the last query profile (EXPLAIN ANALYZE) in a web browser", 0, ""},
     {"width", 0, SetWidths, "NUM1 NUM2 ...", "Set minimum column widths for columnar output", 0,
      "Negative values right-justify"},
-#if defined(_WIN32) || defined(WIN32)
-    {"utf8", 1, [](ShellState &, const vector<string> &) -> MetadataResult { return MetadataResult::SUCCESS; }, "",
-     "Deprecated. This option is accepted for compatibility but has no effect.", 0, ""},
-#endif
     {nullptr, 0, nullptr, 0, nullptr}};
 
 bool ShouldPrintCommand(const MetadataCommand &command, const string &glob_pattern) {

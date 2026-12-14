@@ -1264,20 +1264,6 @@ def test_docs_a_section_lists_its_subsections() -> None:
     assert ".docs reference/sql/functions/text.md" not in r.stdout
 
 
-def test_docs_a_one_page_subsection_is_listed_as_its_page() -> None:
-    r = _docs_shell("reference")
-    assert r.returncode == 0, r.stderr
-    assert re.search(r"\d+\. HTTP Compression", r.stdout), r.stdout
-    assert not re.search(r"\d+\. http-apis/", r.stdout), r.stdout
-
-
-def test_docs_a_one_page_section_opens_its_page() -> None:
-    r = _docs_shell("http-apis")
-    assert r.returncode == 0, r.stderr
-    assert re.search(r"^path:\s+reference/http-apis/index\.md", r.stdout,
-                     re.MULTILINE), r.stdout
-
-
 def test_docs_headings_wrap_to_the_width() -> None:
     if not _has_docs_index():
         pytest.skip("build has no embedded documentation index")

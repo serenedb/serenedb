@@ -319,13 +319,14 @@ INSERT INTO try_cast_infinite VALUES (1, 'infinity'), (2, '-infinity'), (3, '200
 query
 SELECT id, TRY_CAST(ts AS TIME) AS t, TRY_CAST(ts AS TIME_NS) AS t_ns, TRY_CAST(ts AS TIMETZ) IS NULL AS tz_fails,
        TRY_CAST(ts::TIMESTAMP_NS AS TIME) AS ns_t, TRY_CAST(ts::TIMESTAMP_NS AS TIME_NS) AS ns_t_ns,
-       TRY_CAST(ts::TIMESTAMP_NS AS TIMETZ) IS NULL AS ns_tz_fails
+       TRY_CAST(ts::TIMESTAMP_NS AS TIMETZ) IS NULL AS ns_tz_fails,
+       TRY_CAST(ts::TIMESTAMP_MS AS TIME) AS ms_t, TRY_CAST(ts::TIMESTAMP_S AS TIME) AS s_t
 FROM try_cast_infinite ORDER BY id;
 ----
-id	t	t_ns	tz_fails	ns_t	ns_t_ns	ns_tz_fails
-1	NULL	NULL	t	NULL	NULL	t
-2	NULL	NULL	t	NULL	NULL	t
-3	12:34:56	12:34:56	f	12:34:56	12:34:56	f
+id	t	t_ns	tz_fails	ns_t	ns_t_ns	ns_tz_fails	ms_t	s_t
+1	NULL	NULL	t	NULL	NULL	t	NULL	NULL
+2	NULL	NULL	t	NULL	NULL	t	NULL	NULL
+3	12:34:56	12:34:56	f	12:34:56	12:34:56	f	12:34:56	12:34:56
 
 statement error
 SELECT ts::TIME FROM try_cast_infinite;

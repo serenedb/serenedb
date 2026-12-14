@@ -90,10 +90,6 @@ class ColWriter final {
 
   uint64_t RowGroupRows(uint64_t row, uint64_t uniform) const noexcept;
 
-  void SetDecodedBytes(std::vector<ColumnBytes> decoded) noexcept {
-    _decoded = std::move(decoded);
-  }
-
   std::vector<irs::StagedColumn> Snapshot(uint64_t rows) const;
   StagedSize Staged() const noexcept;
   size_t StagedBytes() const noexcept { return Staged().total; }
@@ -161,7 +157,6 @@ class ColWriter final {
   std::vector<std::unique_ptr<Column>> _columns;
   irs::containers::FlatHashMap<field_id, size_t> _by_id;
   std::vector<uint64_t> _row_group_starts;
-  std::vector<ColumnBytes> _decoded;
   bool _committed = false;
   bool _deferred = false;
 };

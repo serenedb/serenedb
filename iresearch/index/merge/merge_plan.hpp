@@ -196,8 +196,6 @@ class MergePlan {
 
   IndexInputs TakeInputs() noexcept { return std::move(_inputs); }
 
-  std::vector<ColumnBytes> DecodedColumns() const;
-
   size_t Threads() const noexcept { return _threads; }
 
  private:
@@ -278,7 +276,6 @@ class MergePlan {
   const IndexFieldOptions* _field_options;
   std::optional<irs::Workers> _serial;
   const irs::Workers* _workers;
-  bool _record_decoded;
   std::atomic_bool _aborted{false};
   MergeProgress _progress;
   size_t _threads = 1;

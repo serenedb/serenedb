@@ -1130,7 +1130,7 @@ bool Store::Apply(duckdb::ClientContext& context, Tick tick,
   }
   const auto committed = entries.size();
   if (commit.piece.segment) {
-    auto entry = PieceEntry(std::move(commit.piece), next->memory_end);
+    auto entry = PieceEntry(std::move(commit.piece), next->memory_end, {});
     next->memory_end += entry->Docs();
     entries.push_back(std::move(entry));
   }
@@ -1203,16 +1203,23 @@ bool Store::Apply(duckdb::ClientContext& context, Tick tick,
   return emptied || tracked;
 }
 
-std::shared_ptr<StoreEntry> Store::PieceEntry(irs::WrittenSegment piece,
-                                              uint64_t first) const {
+std::shared_ptr<StoreEntry> Store::PieceEntry(
+  irs::WrittenSegment piece, uint64_t first,
+  std::span<const std::shared_ptr<const StoreEntry>> merged) const {
   auto entry = std::make_shared<StoreEntry>();
   entry->segment = std::move(piece.segment);
   entry->deleted = std::move(piece.deleted);
   entry->deleted_bytes = entry->deleted ? entry->deleted->ByteSize() : 0;
   entry->first = first;
   entry->piece = true;
-  if (!_sort.empty()) {
+  if (_sort.empty()) {
+    return entry;
+  }
+  if (merged.empty()) {
     entry->sort = irs::InputSortFootprint(entry->View(), _sort);
+  }
+  for (const auto& input : merged) {
+    irs::AddSortFootprint(entry->sort, input->sort);
   }
   return entry;
 }

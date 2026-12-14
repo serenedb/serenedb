@@ -218,12 +218,10 @@ irs::WrittenSegment RunMerge(irs::MergeWriter& merger, uint64_t id,
 
 irs::SegmentWriterOptions Store::MergeOptions(
   const irs::IndexFieldOptions* options, bool to_disk) const {
-  const bool sorted = !_sort.empty();
   return {
     .scorer = _topk_scorer.get(),
     .field_options = options,
-    .sort = to_disk && sorted ? &_sort : nullptr,
-    .record_decoded_sizes = !to_disk && sorted,
+    .sort = to_disk && !_sort.empty() ? &_sort : nullptr,
   };
 }
 
@@ -594,7 +592,8 @@ bool Store::MergePiecesLocked(
   }
   auto maps = MergeMaps(pieces, views, merger, id, /*sorted=*/false);
   std::vector<std::shared_ptr<StoreEntry>> added;
-  added.push_back(PieceEntry(std::move(written), pieces.front()->first));
+  added.push_back(
+    PieceEntry(std::move(written), pieces.front()->first, pieces));
   CommitReplace(Ids(pieces), Folded(pieces), std::move(added), std::move(maps),
                 0, /*logged=*/false);
   SDB_PARK_ONCE_ON_FAILURE("pause_search_pieces_merged");

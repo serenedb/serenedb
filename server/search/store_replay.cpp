@@ -196,7 +196,7 @@ std::vector<std::shared_ptr<StoreEntry>> StoreReplay::Entries(
   for (auto& piece : _pieces) {
     const auto chunks = Chunks(piece);
     auto entry =
-      store.PieceEntry(std::move(piece.written), chunks.front().first);
+      store.PieceEntry(std::move(piece.written), chunks.front().first, {});
     irs::DocumentMaskBuilder deleted;
     irs::doc_id_t offset = 0;
     for (auto& chunk : chunks) {

@@ -222,8 +222,9 @@ class Store final : public std::enable_shared_from_this<Store>,
   std::shared_ptr<const StoreVersion> Replace(Tick tick,
                                               Replacement&& replacement);
   std::shared_ptr<StoreEntry> SegmentEntry(irs::WrittenSegment&& segment) const;
-  std::shared_ptr<StoreEntry> PieceEntry(irs::WrittenSegment piece,
-                                         uint64_t first) const;
+  std::shared_ptr<StoreEntry> PieceEntry(
+    irs::WrittenSegment piece, uint64_t first,
+    std::span<const std::shared_ptr<const StoreEntry>> merged) const;
 
   void Reopen(Tick tick, std::span<const uint64_t> segments)
     ABSL_LOCKS_EXCLUDED(_state_mutex);

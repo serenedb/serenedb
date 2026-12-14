@@ -335,7 +335,6 @@ MergePlan::MergePlan(std::shared_ptr<const SegmentDirectory> directory,
                                             duckdb::TaskScheduler::GetScheduler(
                                               _db)}},
     _workers{options.workers ? options.workers : &*_serial},
-    _record_decoded{options.record_decoded_sizes},
     _progress{[this, outer = progress] {
       return !_aborted.load(std::memory_order_relaxed) && (!outer || outer());
     }},
@@ -992,33 +991,6 @@ bool MergePlan::Plan() {
   return true;
 }
 
-std::vector<ColumnBytes> MergePlan::DecodedColumns() const {
-  std::vector<ColumnBytes> decoded;
-  if (!_columns) {
-    return decoded;
-  }
-  decoded.reserve(_columns->Columns().size());
-  for (const auto id : _columns->Columns()) {
-    const duckdb::LogicalType* type = nullptr;
-    uint64_t bytes = 0;
-    uint64_t missing = 0;
-    for (const auto& source : _sources) {
-      const auto* column =
-        source.col_reader ? source.reader->Column(id) : nullptr;
-      if (!column) {
-        missing += source.alive_count;
-        continue;
-      }
-      type = &column->Type();
-      bytes += source.col_reader->DecodedBytes(id);
-    }
-    SDB_ASSERT(type);
-    decoded.push_back(
-      {.id = id, .bytes = bytes + missing * NullRowBytes(*type)});
-  }
-  return decoded;
-}
-
 bool MergeUnitItem::Step() {
   const auto begin = std::chrono::steady_clock::now();
   bool more = false;
@@ -1071,9 +1043,6 @@ std::unique_ptr<MergeUnitItem> MergePlan::StartUnit(size_t unit) {
       return make(MergeStep::Columns, MergeColumn(work), done);
     case MergeUnitKind::ColumnsFooter:
       return make(MergeStep::ColumnsCommit, nullptr, [this] {
-        if (_record_decoded) {
-          _col_writer->SetDecodedBytes(DecodedColumns());
-        }
         if (!_col_writer->Commit(_docs, _progress)) {
           return false;
         }

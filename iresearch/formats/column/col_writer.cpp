@@ -302,7 +302,6 @@ bool ColWriter::Commit(uint64_t target_row, absl::FunctionRef<bool()> progress,
     out ? format_utils::CloseOutput(*out, _tracker, kColFile) : nullptr;
   _reader =
     std::make_shared<SegmentReader>(*_db, std::move(file), std::move(meta));
-  _reader->SetDecodedBytes(_decoded);
   _committed = true;
   return true;
 }

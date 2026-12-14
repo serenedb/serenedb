@@ -139,26 +139,7 @@ uint64_t NullRowBytes(const duckdb::LogicalType& type) {
   return duckdb::GetTypeIdSize(type.InternalType());
 }
 
-void SegmentReader::SetDecodedBytes(std::span<const ColumnBytes> columns) {
-  _decoded.reserve(columns.size());
-  for (const auto& column : columns) {
-    _decoded.emplace(column.id, column.bytes);
-  }
-}
-
-std::vector<ColumnBytes> SegmentReader::RecordedDecodedBytes() const {
-  std::vector<ColumnBytes> columns;
-  columns.reserve(_decoded.size());
-  for (const auto& [id, bytes] : _decoded) {
-    columns.push_back({.id = id, .bytes = bytes});
-  }
-  return columns;
-}
-
 uint64_t SegmentReader::DecodedBytes(field_id id) const noexcept {
-  if (const auto it = _decoded.find(id); it != _decoded.end()) {
-    return it->second;
-  }
   const auto* column = Column(id);
   return column && column->InMemory()
            ? utils::downCast<HotColumnReader>(*column).Bytes()

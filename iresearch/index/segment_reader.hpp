@@ -55,11 +55,6 @@ inline constexpr std::string_view kFormatExt = "col";
 class CentroidsTree;
 class HnswIndex;
 
-struct ColumnBytes {
-  field_id id = field_limits::invalid();
-  uint64_t bytes = 0;
-};
-
 uint64_t NullRowBytes(const duckdb::LogicalType& type);
 
 class SegmentReader final {
@@ -95,8 +90,6 @@ class SegmentReader final {
     return _column_metas;
   }
 
-  void SetDecodedBytes(std::span<const ColumnBytes> columns);
-  std::vector<ColumnBytes> RecordedDecodedBytes() const;
   uint64_t DecodedBytes(field_id id) const noexcept;
 
   std::span<const field_id> FieldIds() const noexcept { return _ids; }
@@ -136,7 +129,6 @@ class SegmentReader final {
   std::vector<ColumnMeta> _column_metas;
   std::vector<const ColumnReader*> _columns;
   containers::FlatHashMap<field_id, std::unique_ptr<const ColumnReader>> _by_id;
-  containers::FlatHashMap<field_id, uint64_t> _decoded;
   duckdb::shared_ptr<duckdb::InputFile> _index_file;
   term_dict::BlockStore _store;
   PostingsReader _postings;

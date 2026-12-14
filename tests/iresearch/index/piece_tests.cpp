@@ -554,65 +554,6 @@ TEST(PieceTest, MergedChunksWithoutStringsAddNoHeapToScans) {
   EXPECT_FALSE(duckdb::FlatVector::Validity(nulls).RowIsValid(0));
 }
 
-TEST(PieceTest, MergedPiecesKnowTheirDecodedColumnSizes) {
-  constexpr field_id kLabel = 11;
-  constexpr field_id kNumber = 12;
-  ::tests::IndexOptions options;
-  options.record_decoded_sizes = true;
-  ::tests::IndexDir dir{DuckDBEngine::Instance().instance(),
-                        TestEnv::MemoryRoot()};
-  const auto seal = [&](uint32_t first, uint32_t docs, bool numbers) {
-    auto trx = dir.Session(options);
-    trx.SetHot(first + 1);
-    for (uint32_t d = first; d != first + docs; ++d) {
-      auto doc = trx.Insert();
-      ::tests::merge::WriteValue(
-        doc, kLabel, duckdb::LogicalType::VARCHAR,
-        duckdb::Value{absl::StrCat(std::string(40, 'x'), d)});
-      if (numbers) {
-        ::tests::merge::WriteValue(doc, kNumber, duckdb::LogicalType::BIGINT,
-                                   duckdb::Value::BIGINT(d));
-      }
-    }
-    auto piece = trx.Seal();
-    trx.Abort();
-    return piece;
-  };
-  const auto decoded = [](const WrittenSegment& written, field_id id) {
-    return written.segment->Reader().DecodedBytes(id);
-  };
-  const auto merge = [&](const WrittenSegment& first,
-                         const WrittenSegment& second) {
-    ::tests::Reader source;
-    source.Add(std::array{first, second});
-    MergeWriter writer{dir.Directory(), options.Writer()};
-    writer.Reset(source);
-    const ::tests::merge::MergeSession session{1};
-    return writer.Flush(session.Context(), NextSegmentId(dir.SegmentIds()),
-                        [] { return true; });
-  };
-
-  const auto a = seal(0, 300, true);
-  const auto b = seal(300, 200, false);
-  ASSERT_NE(nullptr, a.segment);
-  ASSERT_NE(nullptr, b.segment);
-  const auto labels = decoded(a, kLabel) + decoded(b, kLabel);
-  const auto numbers =
-    decoded(a, kNumber) + 200 * NullRowBytes(duckdb::LogicalType::BIGINT);
-  EXPECT_LT(300 * 40, decoded(a, kLabel));
-  const auto merged = merge(a, b);
-  ASSERT_NE(nullptr, merged.segment);
-  EXPECT_EQ(labels, decoded(merged, kLabel));
-  EXPECT_EQ(numbers, decoded(merged, kNumber));
-
-  const auto c = seal(500, 100, true);
-  ASSERT_NE(nullptr, c.segment);
-  const auto again = merge(merged, c);
-  ASSERT_NE(nullptr, again.segment);
-  EXPECT_EQ(labels + decoded(c, kLabel), decoded(again, kLabel));
-  EXPECT_EQ(numbers + decoded(c, kNumber), decoded(again, kNumber));
-}
-
 TEST(PieceTest, SealedPieceReadsLikeFlushedSegment) {
   constexpr uint32_t kDocs = 300;
 

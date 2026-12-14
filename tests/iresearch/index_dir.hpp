@@ -71,7 +71,6 @@ struct IndexOptions {
       .field_options = fields.get(),
       .workers = workers,
       .sort = sort.get(),
-      .record_decoded_sizes = record_decoded_sizes,
     };
   }
 
@@ -80,7 +79,6 @@ struct IndexOptions {
   std::shared_ptr<const irs::IndexFieldOptions> fields = FieldOptions();
   irs::SegmentLimits limits;
   std::shared_ptr<const std::vector<irs::SortKey>> sort;
-  bool record_decoded_sizes = false;
 };
 
 irs::WrittenSegment MakeSegment(

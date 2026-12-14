@@ -105,12 +105,12 @@ Segment::Parts MakeParts(const SegmentDirectory& directory, uint8_t kinds) {
   return parts;
 }
 
-std::shared_ptr<SegmentReader> OpenReader(const SegmentDirectory& directory,
-                                          const SegmentFiles& files,
-                                          SegmentMeta&& meta) {
-  return std::make_shared<SegmentReader>(directory.Db(), directory.Fs(),
-                                         directory.Root(), files,
-                                         std::move(meta), directory.Hnsw());
+std::shared_ptr<const SegmentReader> OpenReader(
+  const SegmentDirectory& directory, const SegmentFiles& files,
+  SegmentMeta&& meta) {
+  return std::make_shared<const SegmentReader>(
+    directory.Db(), directory.Fs(), directory.Root(), files, std::move(meta),
+    directory.Hnsw());
 }
 
 }  // namespace
@@ -148,20 +148,14 @@ std::shared_ptr<const Segment> OpenWritten(
   }
   std::shared_ptr<const SegmentReader> reader;
   if (directory->Pack() || kept.from) {
-    std::vector<ColumnBytes> decoded;
-    if (columns && !keep_columns) {
-      decoded = columns->RecordedDecodedBytes();
-    }
     columns.reset();
     index = {};
     if (directory->Pack()) {
       CompactFiles(directory->Fs(), directory->Root(), tracker.Name(), written);
     }
-    auto reopened = OpenReader(
+    reader = OpenReader(
       *directory, files,
       ParseSegmentBody(directory->Db(), files, format_utils::View(bytes)));
-    reopened->SetDecodedBytes(decoded);
-    reader = std::move(reopened);
   } else {
     columns->OpenIndex(std::move(index), directory->Hnsw());
     reader = std::move(columns);

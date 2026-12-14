@@ -22,7 +22,8 @@
 
 #include <algorithm>
 #include <array>
-#include <limits>
+#include <bit>
+#include <cstdint>
 #include <optional>
 #include <span>
 
@@ -34,6 +35,8 @@
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs::detail {
+
+inline constexpr uint32_t kMissingScoreBits = 0x7FC00001;
 
 class ExactScanner {
  public:
@@ -149,7 +152,7 @@ class ExactScanner {
     }
     _reader.ComputeDistances({present.docs.data(), count},
                              {present.dists.data(), count});
-    std::fill_n(dists, docs.size(), std::numeric_limits<score_t>::quiet_NaN());
+    std::fill_n(dists, docs.size(), std::bit_cast<score_t>(kMissingScoreBits));
     for (uint32_t i = 0; i < count; ++i) {
       dists[present.slots[i]] = present.dists[i];
     }

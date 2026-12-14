@@ -1,0 +1,273 @@
+# A row without a vector has a NULL distance: a comparison on the distance
+# never keeps it, and IS NULL, IS DISTINCT FROM and NULLS FIRST see it.
+
+statement ok
+CREATE TABLE annn (pk INTEGER PRIMARY KEY, emb FLOAT[2]);
+
+statement ok
+CREATE INDEX annn_idx ON annn USING inverted (pk, emb hnsw (metric = 'l2', quant = 'none'));
+
+statement ok
+INSERT INTO annn VALUES (1, [1, 0]), (2, NULL), (3, [0, 1]), (4, NULL), (5, [1, 1]);
+
+statement ok
+VACUUM (FLUSH_TABLE) annn;
+
+statement ok
+INSERT INTO annn VALUES (6, NULL), (7, NULL);
+
+statement ok
+VACUUM (FLUSH_TABLE) annn;
+
+statement ok
+INSERT INTO annn VALUES (8, [3, 0]), (9, [1, 0]);
+
+statement ok
+VACUUM (FLUSH_TABLE) annn;
+
+query
+SELECT pk, round(emb <-> [1, 0]::FLOAT[2], 2) AS d FROM annn ORDER BY pk;
+----
+pk	d
+1	0
+2	NULL
+3	1.41
+4	NULL
+5	1
+6	NULL
+7	NULL
+8	2
+9	0
+
+query
+SELECT pk FROM annn WHERE emb <-> [1, 0]::FLOAT[2] > 0.5 ORDER BY pk;
+----
+pk
+3
+5
+8
+
+query
+SELECT pk FROM annn WHERE emb <-> [1, 0]::FLOAT[2] >= 0 ORDER BY pk;
+----
+pk
+1
+3
+5
+8
+9
+
+query
+SELECT pk FROM annn WHERE emb <-> [1, 0]::FLOAT[2] <> 1 ORDER BY pk;
+----
+pk
+1
+3
+8
+9
+
+query
+SELECT pk FROM annn WHERE emb <-> [1, 0]::FLOAT[2] = 0 ORDER BY pk;
+----
+pk
+1
+9
+
+query
+SELECT pk FROM annn WHERE emb <-> [1, 0]::FLOAT[2] BETWEEN 0.5 AND 1.5 ORDER BY pk;
+----
+pk
+3
+5
+
+query
+SELECT pk FROM annn WHERE emb <-> [1, 0]::FLOAT[2] IS NULL ORDER BY pk;
+----
+pk
+2
+4
+6
+7
+
+query
+SELECT pk FROM annn WHERE emb <-> [1, 0]::FLOAT[2] IS NOT NULL ORDER BY pk;
+----
+pk
+1
+3
+5
+8
+9
+
+query
+SELECT pk, round(emb <-> [1, 0]::FLOAT[2], 2) AS d FROM annn WHERE emb <-> [1, 0]::FLOAT[2] IS DISTINCT FROM 1 ORDER BY pk;
+----
+pk	d
+1	0
+2	NULL
+3	1.41
+4	NULL
+6	NULL
+7	NULL
+8	2
+9	0
+
+query
+SELECT pk FROM annn WHERE coalesce(emb <-> [1, 0]::FLOAT[2], -1) < 0 ORDER BY pk;
+----
+pk
+2
+4
+6
+7
+
+query
+SELECT pk FROM annn WHERE l2_norm(emb) > 1 ORDER BY pk;
+----
+pk
+5
+8
+
+query
+SELECT count(*) AS rows, count(d) AS distances, min(d) AS lo FROM (SELECT l2_sqr_distance(emb, [1, 0]::FLOAT[2]) AS d FROM annn WHERE l2_sqr_distance(emb, [1, 0]::FLOAT[2]) > 0.5) s;
+----
+rows	distances	lo
+3	3	1
+
+statement ok
+CREATE TABLE annn_nan (pk INTEGER PRIMARY KEY, emb FLOAT[2]);
+
+statement ok
+CREATE INDEX annn_nan_idx ON annn_nan USING inverted (pk, emb hnsw (metric = 'l2', quant = 'none'));
+
+statement ok
+INSERT INTO annn_nan VALUES (1, [1, 0]), (2, NULL), (3, ['nan'::FLOAT, 0::FLOAT]), (4, [3, 0]);
+
+statement ok
+VACUUM (FLUSH_TABLE) annn_nan;
+
+query
+SELECT pk, emb <-> [1, 0]::FLOAT[2] AS d FROM annn_nan ORDER BY pk;
+----
+pk	d
+1	0
+2	NULL
+3	NaN
+4	2
+
+query
+SELECT pk FROM annn_nan WHERE emb <-> [1, 0]::FLOAT[2] > 0.5 ORDER BY pk;
+----
+pk
+3
+4
+
+query
+SELECT pk FROM annn_nan WHERE emb <-> [1, 0]::FLOAT[2] IS NULL ORDER BY pk;
+----
+pk
+2
+
+statement ok
+CREATE TABLE annn_cosine (pk INTEGER PRIMARY KEY, emb FLOAT[2]);
+
+statement ok
+CREATE INDEX annn_cosine_idx ON annn_cosine USING inverted (pk, emb hnsw (metric = 'cosine', quant = 'none'));
+
+statement ok
+INSERT INTO annn_cosine VALUES (1, [1, 0]), (2, NULL), (3, [0, 1]), (4, NULL), (5, [1, 1]);
+
+statement ok
+VACUUM (FLUSH_TABLE) annn_cosine;
+
+query
+SELECT pk FROM annn_cosine WHERE emb <=> [1, 0]::FLOAT[2] > 0.5 ORDER BY pk;
+----
+pk
+3
+
+query
+SELECT pk FROM annn_cosine WHERE cosine_similarity(emb, [1, 0]::FLOAT[2]) > 0.5 ORDER BY pk;
+----
+pk
+1
+5
+
+query
+SELECT pk FROM annn_cosine WHERE cosine_similarity(emb, [1, 0]::FLOAT[2]) IS NULL ORDER BY pk;
+----
+pk
+2
+4
+
+statement ok
+CREATE TABLE annn_ip (pk INTEGER PRIMARY KEY, emb FLOAT[2]);
+
+statement ok
+CREATE INDEX annn_ip_idx ON annn_ip USING inverted (pk, emb hnsw (metric = 'ip', quant = 'none'));
+
+statement ok
+INSERT INTO annn_ip VALUES (1, [1, 0]), (2, NULL), (3, [0, 1]), (4, NULL), (5, [1, 1]);
+
+statement ok
+VACUUM (FLUSH_TABLE) annn_ip;
+
+query
+SELECT pk FROM annn_ip WHERE inner_product(emb, [1, 0]::FLOAT[2]) > 0.5 ORDER BY pk;
+----
+pk
+1
+5
+
+query
+SELECT pk FROM annn_ip WHERE emb <#> [1, 0]::FLOAT[2] > -0.5 ORDER BY pk;
+----
+pk
+3
+
+statement ok
+CREATE TABLE annn_many (pk INTEGER PRIMARY KEY, emb FLOAT[2]);
+
+statement ok
+CREATE INDEX annn_many_idx ON annn_many USING inverted (pk, emb hnsw (metric = 'l2', quant = 'none'));
+
+statement ok
+INSERT INTO annn_many SELECT i, CASE WHEN i % 5000 = 4999 THEN NULL ELSE [i, 0]::FLOAT[2] END FROM range(20000) r(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) annn_many;
+
+query
+SELECT count(*) AS rows, min(pk) AS lo, max(pk) AS hi FROM annn_many WHERE emb <-> [0, 0]::FLOAT[2] > 4990;
+----
+rows	lo	hi
+15005	4991	19998
+
+query
+SELECT pk FROM annn_many WHERE emb <-> [0, 0]::FLOAT[2] IS NULL ORDER BY pk;
+----
+pk
+4999
+9999
+14999
+19999
+
+query
+SELECT pk FROM (
+  SELECT pk FROM annn_many ORDER BY emb <-> [0, 0]::FLOAT[2] NULLS FIRST LIMIT 5
+) t ORDER BY pk;
+----
+pk
+0
+4999
+9999
+14999
+19999
+
+query
+SELECT pk FROM annn_many ORDER BY emb <-> [0, 0]::FLOAT[2] DESC NULLS LAST LIMIT 3;
+----
+pk
+19998
+19997
+19996

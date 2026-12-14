@@ -289,7 +289,8 @@ class ColFilterChain {
   static duckdb::idx_t FilterDocsScores(const duckdb::TableFilter& filter,
                                         duckdb::TableFilterState& state,
                                         irs::doc_id_t* docs,
-                                        irs::score_t* scores, duckdb::idx_t n);
+                                        irs::score_t* scores, duckdb::idx_t n,
+                                        bool missing = false);
   // sel[0..survivors) hold the window's surviving span offsets (ascending):
   // compacts docs (and scores when non-null) so entry w corresponds to
   // anchor + sel[w]. In-place friendly: the write cursor never passes the
@@ -367,5 +368,7 @@ inline bool ZoneDead(duckdb::FilterPropagateResult verdict) noexcept {
 
 const ColumnReader* FilteredColumn(const ColumnReader& column,
                                    const ColFilterSpec& spec);
+
+void NullMissingScores(duckdb::Vector& scores, duckdb::idx_t count);
 
 }  // namespace irs

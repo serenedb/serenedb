@@ -54,19 +54,13 @@ inline float ApplyScoreEmit(ScoreEmit emit, float score) {
     case ScoreEmit::Identity:
       return score;
     case ScoreEmit::SqrtNeg:
-      // The score is the negated squared-distance estimate, so 0 - score is
-      // the squared distance. Quantized scores (tq/pq/osq) estimate that
-      // distance, and the estimate can come out negative for rows close to
-      // the query, which would make the score positive. Clamp at 0 so the
-      // square root never yields NaN: an l2 distance of finite vectors is
-      // never NaN, and the clamped rows still rank first. See #2526.
-      return std::sqrt(std::max(0.0F, 0.0F - score));
+      return std::sqrt(std::max(0.0F - score, 0.0F));
     case ScoreEmit::OneMinus:
-      return 1.0F - score;
+      return std::max(1.0F - score, 0.0F);
     case ScoreEmit::Negate:
       return -score;
     case ScoreEmit::ZeroMinus:
-      return 0.0F - score;
+      return std::max(0.0F - score, 0.0F);
   }
   SDB_UNREACHABLE();
 }

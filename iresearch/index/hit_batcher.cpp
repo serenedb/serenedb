@@ -60,12 +60,14 @@ HitBatcher::~HitBatcher() = default;
 void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
                               duckdb::ClientContext* context,
                               ColFilterStateCache* states,
-                              std::span<const ColFilterSpec> filters) {
+                              std::span<const ColFilterSpec> filters,
+                              bool missing_scores) {
   SDB_ASSERT(Empty(), "drain the batcher before switching segments");
   SDB_ASSERT(filters.empty() || states != nullptr,
              "bound filters need the worker's state cache");
   _seg_idx = seg_idx;
   _bound = true;
+  _missing_scores = missing_scores;
   _len = 0;
   _group = 0;
   _batch = 0;
@@ -93,7 +95,9 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
   for (const auto& spec : filters) {
     if (spec.is_score && _track_scores) {
       _score_filter = spec.filter;
-      _score_state = &states->State(*context, *spec.filter);
+      if (!spec.optional) {
+        _score_state = &states->State(*context, *spec.filter);
+      }
     }
   }
   if (!filters.empty()) {
@@ -216,6 +220,9 @@ void HitBatcher::FinishBatch(Batch& batch, duckdb::idx_t count) {
   if (_track_scores) {
     batch.scores = {ScoreData(), count};
     batch.score_vec = ScoreVector();
+    if (_missing_scores) {
+      NullMissingScores(*batch.score_vec, count);
+    }
   }
   _ready = Pending::None;
   _compact = true;
@@ -418,9 +425,10 @@ HitBatcher::Batch HitBatcher::EmitFiltered(duckdb::DataChunk& output) {
   // Phase 1: the score filter is the cheap one -- a comparison on the already
   // computed, in-memory scores, no columnstore read. Run it first so the `.col`
   // pass reads only survivors. Compacts the staged docs/scores in place.
-  if (_score_filter != nullptr && _track_scores && count != 0) {
+  if (_score_state != nullptr && count != 0) {
     count = ColFilterChain::FilterDocsScores(*_score_filter, *_score_state,
-                                             _docs.data(), ScoreData(), count);
+                                             _docs.data(), ScoreData(), count,
+                                             _missing_scores);
   }
 
   // The `.col` filters and every column materialization key their span offsets

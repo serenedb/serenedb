@@ -57,7 +57,8 @@ class HitBatcher {
   void BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
                     duckdb::ClientContext* context,
                     ColFilterStateCache* states = nullptr,
-                    std::span<const ColFilterSpec> filters = {});
+                    std::span<const ColFilterSpec> filters = {},
+                    bool missing_scores = false);
 
   void CollectBlocks(const irs::SegmentReader& columns, uint64_t first,
                      uint64_t last, std::vector<duckdb::FileRange>& out) const;
@@ -83,6 +84,8 @@ class HitBatcher {
   ColFilterChain& Filters() noexcept { return _filters; }
 
   uint32_t Segment() const noexcept { return _seg_idx; }
+
+  bool MissingScores() const noexcept { return _missing_scores; }
 
   bool Ready() const noexcept { return _ready != Pending::None; }
   duckdb::idx_t Len() const noexcept { return _len; }
@@ -210,6 +213,7 @@ class HitBatcher {
   bool _compact = false;
   bool _compact_dense = false;
   bool _bound = false;
+  bool _missing_scores = false;
 };
 
 }  // namespace irs

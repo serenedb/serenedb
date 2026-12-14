@@ -25,6 +25,7 @@
 #include <array>
 #include <bit>
 #include <cstring>
+#include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/common/vector/list_vector.hpp>
 #include <iresearch/optimizer/expression_heuristics.hpp>
 #include <iresearch/planner/filter/expression_filter.hpp>
@@ -34,6 +35,7 @@
 #include "iresearch/formats/column/filter_selection.hpp"
 #include "iresearch/formats/column/internal/gather_arms.hpp"
 #include "iresearch/index/segment_view.hpp"
+#include "iresearch/search/detail/exact_scan.hpp"
 #include "iresearch/search/detail/lazy_bitset.hpp"
 #include "iresearch/search/detail/window.hpp"
 #include "iresearch/utils/assert.hpp"
@@ -74,6 +76,16 @@ const ColumnReader* FilteredColumn(const ColumnReader& column,
   }
   SDB_ASSERT(spec.extract_type);
   return DirectExtractLeaf(column, spec.extract_path, *spec.extract_type);
+}
+
+void NullMissingScores(duckdb::Vector& scores, duckdb::idx_t count) {
+  const auto* data = duckdb::FlatVector::GetData<irs::score_t>(scores);
+  auto& validity = duckdb::FlatVector::ValidityMutable(scores);
+  for (duckdb::idx_t i = 0; i != count; ++i) {
+    if (std::bit_cast<uint32_t>(data[i]) == detail::kMissingScoreBits) {
+      validity.SetInvalid(i);
+    }
+  }
 }
 
 void ColFilterLeaf::Prepare() {
@@ -883,18 +895,20 @@ duckdb::idx_t ColFilterChain::FilterMaskScores(
 
 duckdb::idx_t ColFilterChain::FilterDocsScores(
   const duckdb::TableFilter& filter, duckdb::TableFilterState& state,
-  irs::doc_id_t* docs, irs::score_t* scores, duckdb::idx_t n) {
+  irs::doc_id_t* docs, irs::score_t* scores, duckdb::idx_t n, bool missing) {
   if (n == 0) {
     return 0;
   }
   duckdb::Vector svec{duckdb::LogicalType::FLOAT,
                       reinterpret_cast<duckdb::data_ptr_t>(scores), n};
+  if (missing) {
+    NullMissingScores(svec, n);
+  }
   // An unset selection is the identity [0,n); FilterSelection builds the
   // incremental itself, narrows to the survivors, and allocates its own
   // result buffer -- so a cheap local handle is enough (and keeps the
   // caller's selection free for the `.col` pass, which FilterSelection's
-  // repoint would otherwise shrink). Scores carry no nulls, so the
-  // default-valid FLAT view suffices.
+  // repoint would otherwise shrink).
   duckdb::SelectionVector score_sel;
   duckdb::idx_t kept = n;
   FilterSelection(score_sel, svec, state, n, kept);

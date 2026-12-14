@@ -233,7 +233,11 @@ void BuildTableFilter(ScanGlobalState& state, const ScanBindData& bind_data,
       state.emit_score_filters.push_back(std::move(owned));
     }
     state.col_filters.push_back(
-      {.field = 0, .filter = pushed, .is_score = true});
+      {.field = 0,
+       .filter = pushed,
+       .is_score = true,
+       .optional = duckdb::ExpressionFilter::IsRootNonSelectivityOptionalFilter(
+         *pushed)});
     if (auto dyn =
           duckdb::ExpressionFilter::GetOptionalDynamicFilterData(*pushed)) {
       state.score_dynamic_filter = std::move(dyn);
@@ -371,22 +375,6 @@ void ApplyDeferredClaim(ScanGlobalState& state, DeferredBuild&& built) {
   }
   state.deferred_checks = std::move(built.checks);
   AddDeferredChecks(state, state.deferred_checks);
-}
-
-void NullMissingDistances(duckdb::Vector& distances, duckdb::idx_t count) {
-  const auto* data = duckdb::FlatVector::GetData<float>(distances);
-  bool owned = false;
-  for (duckdb::idx_t i = 0; i != count; ++i) {
-    if (!std::isnan(data[i])) {
-      continue;
-    }
-    auto& validity = duckdb::FlatVector::ValidityMutable(distances);
-    if (!owned) {
-      validity.Initialize(count);
-      owned = true;
-    }
-    validity.SetInvalid(i);
-  }
 }
 
 }  // namespace
@@ -784,6 +772,8 @@ void WriteVirtualColumns(ScanGlobalState& g, duckdb::idx_t num_rows,
   for (duckdb::idx_t i = 0; i < num_rows; ++i) {
     mapped[i] = ApplyScoreEmit(emit, raw[i]);
   }
+  duckdb::FlatVector::SetValidity(score_out,
+                                  duckdb::FlatVector::Validity(*scores));
 }
 
 void WriteRowPositions(const ScanGlobalState& g, uint32_t seg,
@@ -949,9 +939,6 @@ duckdb::idx_t EmitReadyBatch(duckdb::ClientContext&, ScanGlobalState& g,
   WriteChunkExplain(f, g, batch.seg, batch.docs, batch.score_vec, output);
   WriteRowPositions(g, batch.seg, batch.docs, output);
   WriteVirtualColumns(g, batch.count, batch.score_vec, output);
-  if (g.ScanScore() && g.vector_scorer && g.vector_scorer->PerRow()) {
-    NullMissingDistances(output.data[g.score_output_idx], batch.count);
-  }
   return batch.count;
 }
 

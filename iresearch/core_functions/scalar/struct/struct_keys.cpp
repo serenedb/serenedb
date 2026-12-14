@@ -28,8 +28,8 @@ struct StructKeysBindData : public FunctionData {
 		return type == o.type;
 	}
 
-	unique_ptr<FunctionData> Copy() const override {
-		return make_uniq<StructKeysBindData>(type);
+	std::unique_ptr<FunctionData> Copy() const override {
+		return std::make_unique<StructKeysBindData>(type);
 	}
 };
 
@@ -57,13 +57,13 @@ static void StructKeysFunction(DataChunk &args, ExpressionState &state, Vector &
 	result.Slice(keys_vector, sel, count);
 }
 
-static unique_ptr<FunctionData> StructKeysBind(BindScalarFunctionInput &input) {
+static std::unique_ptr<FunctionData> StructKeysBind(BindScalarFunctionInput &input) {
 	auto &arguments = input.GetArguments();
 	const auto &return_type = arguments[0]->GetReturnType();
 	if (return_type.id() != LogicalTypeId::STRUCT) {
 		throw InvalidInputException("struct_keys() expects a STRUCT argument");
 	}
-	return make_uniq<StructKeysBindData>(arguments[0]->GetReturnType());
+	return std::make_unique<StructKeysBindData>(arguments[0]->GetReturnType());
 }
 
 ScalarFunction StructKeysFun::GetFunction() {

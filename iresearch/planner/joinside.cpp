@@ -28,7 +28,7 @@ JoinCondition JoinCondition::Copy() const {
 	return copy;
 }
 
-unique_ptr<Expression> JoinCondition::CreateExpression(JoinCondition cond) {
+std::unique_ptr<Expression> JoinCondition::CreateExpression(JoinCondition cond) {
 	if (cond.IsComparison()) {
 		auto bound_comparison = BoundComparisonExpression::Create(
 		    cond.GetComparisonType(), std::move(cond.LeftReference()), std::move(cond.RightReference()));
@@ -37,11 +37,11 @@ unique_ptr<Expression> JoinCondition::CreateExpression(JoinCondition cond) {
 	return std::move(cond.JoinExpressionReference());
 }
 
-unique_ptr<Expression> JoinCondition::CreateExpression(vector<JoinCondition> conditions) {
+std::unique_ptr<Expression> JoinCondition::CreateExpression(std::vector<JoinCondition> conditions) {
 	if (conditions.empty()) {
 		return nullptr;
 	}
-	vector<unique_ptr<Expression>> expressions;
+	std::vector<std::unique_ptr<Expression>> expressions;
 	expressions.reserve(conditions.size());
 	for (auto &cond : conditions) {
 		expressions.push_back(CreateExpression(std::move(cond)));
@@ -62,8 +62,8 @@ JoinSide JoinSide::CombineJoinSide(JoinSide left, JoinSide right) {
 	return left;
 }
 
-static JoinSide GetJoinSideInternal(TableIndex table_binding, const unordered_set<TableIndex> &left_bindings,
-                                    const unordered_set<TableIndex> &right_bindings, bool current_scope_only) {
+static JoinSide GetJoinSideInternal(TableIndex table_binding, const irs::containers::NodeHashSet<TableIndex> &left_bindings,
+                                    const irs::containers::NodeHashSet<TableIndex> &right_bindings, bool current_scope_only) {
 	if (left_bindings.find(table_binding) != left_bindings.end()) {
 		D_ASSERT(right_bindings.find(table_binding) == right_bindings.end());
 		return JoinSide::LEFT;
@@ -78,8 +78,8 @@ static JoinSide GetJoinSideInternal(TableIndex table_binding, const unordered_se
 	return JoinSide::RIGHT;
 }
 
-static JoinSide GetJoinSideInternal(const Expression &expression, const unordered_set<TableIndex> &left_bindings,
-                                    const unordered_set<TableIndex> &right_bindings, bool current_scope_only) {
+static JoinSide GetJoinSideInternal(const Expression &expression, const irs::containers::NodeHashSet<TableIndex> &left_bindings,
+                                    const irs::containers::NodeHashSet<TableIndex> &right_bindings, bool current_scope_only) {
 	if (expression.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
 		auto &colref = expression.Cast<BoundColumnRefExpression>();
 		if (colref.Depth() > 0 || !colref.Binding().table_index.IsValid()) {
@@ -116,24 +116,24 @@ static JoinSide GetJoinSideInternal(const Expression &expression, const unordere
 	return join_side;
 }
 
-JoinSide JoinSide::GetJoinSide(TableIndex table_binding, const unordered_set<TableIndex> &left_bindings,
-                               const unordered_set<TableIndex> &right_bindings) {
+JoinSide JoinSide::GetJoinSide(TableIndex table_binding, const irs::containers::NodeHashSet<TableIndex> &left_bindings,
+                               const irs::containers::NodeHashSet<TableIndex> &right_bindings) {
 	return GetJoinSideInternal(table_binding, left_bindings, right_bindings, false);
 }
 
-JoinSide JoinSide::GetJoinSide(const Expression &expression, const unordered_set<TableIndex> &left_bindings,
-                               const unordered_set<TableIndex> &right_bindings) {
+JoinSide JoinSide::GetJoinSide(const Expression &expression, const irs::containers::NodeHashSet<TableIndex> &left_bindings,
+                               const irs::containers::NodeHashSet<TableIndex> &right_bindings) {
 	return GetJoinSideInternal(expression, left_bindings, right_bindings, false);
 }
 
-JoinSide JoinSide::GetCurrentJoinSide(const Expression &expression, const unordered_set<TableIndex> &left_bindings,
-                                      const unordered_set<TableIndex> &right_bindings) {
+JoinSide JoinSide::GetCurrentJoinSide(const Expression &expression, const irs::containers::NodeHashSet<TableIndex> &left_bindings,
+                                      const irs::containers::NodeHashSet<TableIndex> &right_bindings) {
 	return GetJoinSideInternal(expression, left_bindings, right_bindings, true);
 }
 
-JoinSide JoinSide::GetJoinSide(const unordered_set<TableIndex> &bindings,
-                               const unordered_set<TableIndex> &left_bindings,
-                               const unordered_set<TableIndex> &right_bindings) {
+JoinSide JoinSide::GetJoinSide(const irs::containers::NodeHashSet<TableIndex> &bindings,
+                               const irs::containers::NodeHashSet<TableIndex> &left_bindings,
+                               const irs::containers::NodeHashSet<TableIndex> &right_bindings) {
 	JoinSide side = JoinSide::NONE;
 	for (auto binding : bindings) {
 		side = CombineJoinSide(side, GetJoinSide(binding, left_bindings, right_bindings));

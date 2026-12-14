@@ -12,7 +12,7 @@
 namespace duckdb {
 
 PostgresTextReader::PostgresTextReader(ClientContext &context, PostgresConnection &con_p,
-                                       const vector<column_t> &column_ids, const PostgresBindData &bind_data)
+                                       const std::vector<column_t> &column_ids, const PostgresBindData &bind_data)
     : PostgresResultReader(con_p, column_ids, bind_data), context(context) {
 }
 
@@ -20,7 +20,7 @@ PostgresTextReader::~PostgresTextReader() {
 	Reset();
 }
 
-void PostgresTextReader::BeginCopy(ClientContext &context, const string &sql) {
+void PostgresTextReader::BeginCopy(ClientContext &context, const std::string &sql) {
 	result = con.Query(context, sql, bind_data.params);
 	row_offset = 0;
 }
@@ -32,7 +32,7 @@ struct PostgresListParser {
 	void Initialize() {
 	}
 
-	void AddString(const string &str, bool &quoted) {
+	void AddString(const std::string &str, bool &quoted) {
 		if (size >= capacity) {
 			vector.Reserve(capacity * 2);
 			capacity *= 2;
@@ -56,7 +56,7 @@ struct PostgresListParser {
 
 struct PostgresStructParser {
 	PostgresStructParser(ClientContext &context, idx_t child_count, idx_t row_count) {
-		vector<LogicalType> child_varchar_types;
+		std::vector<LogicalType> child_varchar_types;
 		for (idx_t c = 0; c < child_count; c++) {
 			child_varchar_types.push_back(LogicalType::VARCHAR);
 		}
@@ -68,7 +68,7 @@ struct PostgresStructParser {
 		column_offset = 0;
 	}
 
-	void AddString(const string &str, bool &quoted) {
+	void AddString(const std::string &str, bool &quoted) {
 		if (column_offset >= data.ColumnCount()) {
 			throw InvalidInputException("Too many columns in data for parsing struct - string %s - expected %d", str,
 			                            data.ColumnCount());
@@ -102,7 +102,7 @@ struct PostgresCTIDParser {
 	void Initialize() {
 	}
 
-	void AddString(const string &str, bool &quoted) {
+	void AddString(const std::string &str, bool &quoted) {
 		values.push_back(StringUtil::ToUnsigned(str));
 	}
 
@@ -112,7 +112,7 @@ struct PostgresCTIDParser {
 		}
 	}
 
-	vector<idx_t> values;
+	std::vector<idx_t> values;
 };
 
 template <class T>
@@ -126,8 +126,8 @@ void ParsePostgresNested(T &parser, string_t list, char start, char end) {
 	parser.Initialize();
 	bool quoted = false;
 	bool was_quoted = false;
-	vector<char> delims;
-	string current_string;
+	std::vector<char> delims;
+	std::string current_string;
 	for (idx_t i = 1; i < size - 1; i++) {
 		auto c = str[i];
 		if (quoted) {
@@ -317,7 +317,7 @@ void PostgresTextReader::ConvertBlob(Vector &source, Vector &target, idx_t count
 		if (size % 2 != 0) {
 			throw InvalidInputException("Blob size must be modulo 2 (\\xAA)");
 		}
-		string result_blob;
+		std::string result_blob;
 		for (idx_t i = 2; i < size; i += 2) {
 			int byte_a = Blob::HEX_MAP[static_cast<uint8_t>(str[i])];
 			int byte_b = Blob::HEX_MAP[static_cast<uint8_t>(str[i + 1])];
@@ -335,7 +335,7 @@ static void ConvertGeometry(Vector &source, Vector &target, idx_t count) {
 	const auto strings = UnifiedVectorFormat::GetData<string_t>(vdata);
 	const auto result = FlatVector::GetDataMutable<string_t>(target);
 
-	string result_blob;
+	std::string result_blob;
 
 	for (idx_t out_idx = 0; out_idx < count; out_idx++) {
 		const auto row_idx = vdata.sel->get_index(out_idx);
@@ -405,7 +405,7 @@ PostgresReadResult PostgresTextReader::Read(DataChunk &output) {
 	}
 	if (scan_chunk.data.empty()) {
 		// initialize the scan chunk
-		vector<LogicalType> types;
+		std::vector<LogicalType> types;
 		for (idx_t i = 0; i < output.ColumnCount(); i++) {
 			types.push_back(LogicalType::VARCHAR);
 		}

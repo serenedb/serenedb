@@ -7,7 +7,7 @@
 
 #pragma once
 
-#include "iresearch/common/array.hpp"
+#include <array>
 #include "iresearch/common/case_insensitive_map.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/parser/peg/literal_info.hpp"
@@ -45,7 +45,7 @@ private:
 private:
 	const uint32_t cache_id;
 	case_insensitive_map_t<LiteralInfo> literals;
-	array<LiteralInfo, SINGLE_BYTE_LITERALS> single_byte_literals;
+	std::array<LiteralInfo, SINGLE_BYTE_LITERALS> single_byte_literals;
 };
 
 } // namespace duckdb

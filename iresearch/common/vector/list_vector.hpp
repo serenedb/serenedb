@@ -16,7 +16,7 @@ namespace duckdb {
 
 class VectorListBuffer : public StandardVectorBuffer {
 public:
-	explicit VectorListBuffer(Allocator &allocator, capacity_t capacity, unique_ptr<Vector> vector);
+	explicit VectorListBuffer(Allocator &allocator, capacity_t capacity, std::unique_ptr<Vector> vector);
 	explicit VectorListBuffer(Allocator &allocator, capacity_t capacity, const LogicalType &list_type,
 	                          capacity_t child_capacity = capacity_t(STANDARD_VECTOR_SIZE));
 	explicit VectorListBuffer(capacity_t capacity, const LogicalType &list_type,
@@ -33,7 +33,7 @@ public:
 	const Vector &GetChild() const {
 		return *child;
 	}
-	unique_ptr<Vector> &GetChildMutable() {
+	std::unique_ptr<Vector> &GetChildMutable() {
 		return child;
 	}
 	void Reserve(idx_t to_reserve);
@@ -70,7 +70,7 @@ protected:
 
 private:
 	//! child vectors used for nested data
-	unique_ptr<Vector> child;
+	std::unique_ptr<Vector> child;
 };
 
 struct ListVector {

@@ -11,9 +11,9 @@
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/common/read_within_page.hpp"
 #include "iresearch/common/typedefs.hpp"
-#include "iresearch/common/string.hpp"
-#include "iresearch/common/unique_ptr.hpp"
-#include "iresearch/common/vector.hpp"
+#include <string>
+#include <memory>
+#include <vector>
 #include "iresearch/common/vector/string_vector.hpp"
 #include "iresearch/storage/arena_allocator.hpp"
 
@@ -160,7 +160,7 @@ const char *JSONTypeName(JSONValueType type);
 const char *JSONTypeDescription(const JSONNode &node);
 
 bool ParseJSONInfOrNan(std::string_view token, double &result);
-bool CopyWithoutJSONTrailingCommas(const char *data, idx_t len, char *out, vector<idx_t> &commas);
+bool CopyWithoutJSONTrailingCommas(const char *data, idx_t len, char *out, std::vector<idx_t> &commas);
 
 struct JSONParseError {
 	bool HasError() const {
@@ -169,7 +169,7 @@ struct JSONParseError {
 
 	bool has_error = false;
 	idx_t position = 0;
-	string message;
+	std::string message;
 };
 
 enum class JSONPathStepType : uint8_t { KEY, INDEX, MEMBER, ELEMENTS, MEMBERS, DESCENT };
@@ -229,11 +229,11 @@ struct JSONPathKey {
 
 struct JSONPathNode {
 	JSONPathStep step {};
-	vector<uint32_t> children;
-	vector<JSONPathKey> keyed;
-	vector<uint32_t> folded;
-	vector<uint32_t> spread;
-	vector<uint32_t> paths;
+	std::vector<uint32_t> children;
+	std::vector<JSONPathKey> keyed;
+	std::vector<uint32_t> folded;
+	std::vector<uint32_t> spread;
+	std::vector<uint32_t> paths;
 	uint32_t keys = 0;
 	uint32_t indexes = 0;
 	bool from_end = false;
@@ -247,7 +247,7 @@ public:
 	}
 
 	void Clear();
-	bool Add(const vector<JSONPathStep> &steps, idx_t path);
+	bool Add(const std::vector<JSONPathStep> &steps, idx_t path);
 
 	const JSONPathNode &Node(idx_t id) const {
 		return nodes[id];
@@ -278,7 +278,7 @@ public:
 	}
 
 private:
-	vector<JSONPathNode> nodes;
+	std::vector<JSONPathNode> nodes;
 	idx_t size = 0;
 	idx_t paths = 0;
 	idx_t depth = 0;
@@ -337,11 +337,11 @@ struct JSONPathMatches {
 		nul = false;
 	}
 
-	vector<T> values;
-	vector<uint8_t> found;
-	vector<T> items;
-	vector<uint8_t> valid;
-	vector<string_t> names;
+	std::vector<T> values;
+	std::vector<uint8_t> found;
+	std::vector<T> items;
+	std::vector<uint8_t> valid;
+	std::vector<string_t> names;
 	idx_t item_count = 0;
 	bool named = false;
 	bool borrowed = false;
@@ -397,7 +397,7 @@ private:
 	friend class JSONReader;
 
 	JSONReadFlags flags;
-	unique_ptr<JSONTreeParserState> state;
+	std::unique_ptr<JSONTreeParserState> state;
 };
 
 inline const char *JSONPaddingReadable(const char *data, idx_t len) {
@@ -489,8 +489,8 @@ public:
 	std::string_view View() const {
 		return std::string_view(Data(), used);
 	}
-	string ToString() const {
-		return string(Data(), used);
+	std::string ToString() const {
+		return std::string(Data(), used);
 	}
 	idx_t Size() const {
 		return used;
@@ -525,7 +525,7 @@ public:
 	static idx_t StringLength(std::string_view value);
 	static idx_t CheckedStringLength(std::string_view value, JSONWriteFlags flags);
 	static char *WriteEscapedString(char *out, std::string_view value);
-	static string EscapedString(std::string_view value, bool quoted = true);
+	static std::string EscapedString(std::string_view value, bool quoted = true);
 	static char *WriteString(char *out, std::string_view value, JSONWriteFlags flags);
 	static char *WriteSignedInteger(char *out, int64_t value);
 	static char *WriteUnsignedInteger(char *out, uint64_t value);
@@ -543,7 +543,7 @@ private:
 	};
 
 	template <class TREE, class T>
-	void WriteTree(const T &root, vector<TreeFrame<T>> &frames);
+	void WriteTree(const T &root, std::vector<TreeFrame<T>> &frames);
 	void BeforeValue();
 	void Indent(idx_t depth);
 	void PutUnsignedInteger(uint64_t value);
@@ -586,14 +586,14 @@ private:
 private:
 	JSONWriteFlags flags;
 	bool pretty;
-	string buffer;
+	std::string buffer;
 	char *target = nullptr;
 	idx_t target_capacity = 0;
 	ArenaAllocator *target_arena = nullptr;
 	idx_t used = 0;
-	vector<uint32_t> counts;
-	vector<TreeFrame<JSONNode>> node_frames;
-	vector<TreeFrame<JSONBuildValue>> build_frames;
+	std::vector<uint32_t> counts;
+	std::vector<TreeFrame<JSONNode>> node_frames;
+	std::vector<TreeFrame<JSONBuildValue>> build_frames;
 	bool after_key = false;
 };
 
@@ -700,7 +700,7 @@ public:
 	void IterateArray(const std::function<void(JSONValue)> &callback) const;
 	void IterateObject(const std::function<void(std::string_view, JSONValue)> &callback) const;
 
-	string ToString(JSONWriteFlags flags = JSONWriteFlags::NONE) const;
+	std::string ToString(JSONWriteFlags flags = JSONWriteFlags::NONE) const;
 
 	const JSONNode *GetNode() const {
 		return node;
@@ -718,15 +718,15 @@ public:
 	JSONDocument &operator=(const JSONDocument &) = delete;
 	JSONDocument(JSONDocument &&other) noexcept;
 
-	static unique_ptr<JSONDocument> Parse(const char *data, idx_t len, JSONReadFlags flags = JSONReadFlags::NONE);
-	static unique_ptr<JSONDocument> TryParse(const char *data, idx_t len, JSONParseError &error,
+	static std::unique_ptr<JSONDocument> Parse(const char *data, idx_t len, JSONReadFlags flags = JSONReadFlags::NONE);
+	static std::unique_ptr<JSONDocument> TryParse(const char *data, idx_t len, JSONParseError &error,
 	                                         JSONReadFlags flags = JSONReadFlags::NONE);
 
 	JSONValue GetRoot() const;
-	string ToString(JSONWriteFlags flags = JSONWriteFlags::NONE) const;
+	std::string ToString(JSONWriteFlags flags = JSONWriteFlags::NONE) const;
 
 private:
-	unique_ptr<JSONTreeParser> parser;
+	std::unique_ptr<JSONTreeParser> parser;
 	const JSONNode *root = nullptr;
 };
 
@@ -765,7 +765,7 @@ public:
 	JSONMutableValue CreateDouble(double value);
 
 	void SetRoot(JSONMutableValue value);
-	string ToString(JSONWriteFlags flags = JSONWriteFlags::NONE) const;
+	std::string ToString(JSONWriteFlags flags = JSONWriteFlags::NONE) const;
 
 private:
 	struct State;
@@ -773,7 +773,7 @@ private:
 	JSONMutableValue Wrap(JSONBuildValue *value);
 
 private:
-	unique_ptr<State> state;
+	std::unique_ptr<State> state;
 };
 
 } // namespace duckdb

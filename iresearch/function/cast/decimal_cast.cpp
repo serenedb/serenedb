@@ -60,7 +60,7 @@ template <class RESULT_TYPE, class INPUT_TYPE, class DATA>
 	                 ? absl::StrCat("Casting value \"", Decimal::ToString(input, data.source_width, data.source_scale),
 	                                "\" to type ", data.result.GetType().ToString(),
 	                                " failed: value is out of range!")
-	                 : string();
+	                 : std::string();
 	return HandleVectorCastError::Operation<RESULT_TYPE>(std::move(error), mask, idx, data.vector_cast_data,
 	                                                     HandleCastError::NUMERIC_VALUE_OUT_OF_RANGE);
 }

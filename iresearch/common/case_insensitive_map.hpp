@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/common/unordered_map.hpp"
-#include "iresearch/common/unordered_set.hpp"
-#include "iresearch/common/string.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/node_hash_set.hpp"
+#include <string>
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/helper.hpp"
-#include "iresearch/common/map.hpp"
+#include <map>
 #include "iresearch/common/types/hash.hpp"
 
 #include <absl/container/flat_hash_map.h>
@@ -40,9 +40,9 @@ struct CaseInsensitiveStringEquality {
 
 template <typename T>
 using case_insensitive_map_t =
-    unordered_map<string, T, CaseInsensitiveStringHashFunction, CaseInsensitiveStringEquality>;
+    irs::containers::NodeHashMap<std::string, T, CaseInsensitiveStringHashFunction, CaseInsensitiveStringEquality>;
 
-using case_insensitive_set_t = unordered_set<string, CaseInsensitiveStringHashFunction, CaseInsensitiveStringEquality>;
+using case_insensitive_set_t = irs::containers::NodeHashSet<std::string, CaseInsensitiveStringHashFunction, CaseInsensitiveStringEquality>;
 
 struct CaseInsensitiveStringCompare {
 	using is_transparent = void;
@@ -53,7 +53,7 @@ struct CaseInsensitiveStringCompare {
 };
 
 template <typename T>
-using case_insensitive_tree_t = map<string, T, CaseInsensitiveStringCompare>;
+using case_insensitive_tree_t = std::map<std::string, T, CaseInsensitiveStringCompare>;
 
 // For lookups over a set of STATIC string literals (compile-time arrays): a
 // contiguous flat table of non-owning string_views -- no per-element allocation

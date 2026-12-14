@@ -50,7 +50,7 @@ static bool RegexOptionsEquals(const duckdb_re2::RE2::Options &opt_a, const duck
 
 RegexpBaseBindData::RegexpBaseBindData() : constant_pattern(false) {
 }
-RegexpBaseBindData::RegexpBaseBindData(duckdb_re2::RE2::Options options, string constant_string_p,
+RegexpBaseBindData::RegexpBaseBindData(duckdb_re2::RE2::Options options, std::string constant_string_p,
                                        bool constant_pattern)
     : options(options), constant_string(std::move(constant_string_p)), constant_pattern(constant_pattern) {
 }
@@ -64,23 +64,23 @@ bool RegexpBaseBindData::Equals(const FunctionData &other_p) const {
 	       RegexOptionsEquals(options, other.options);
 }
 
-unique_ptr<FunctionLocalState> RegexInitLocalState(ExpressionState &state, const BoundFunctionExpression &expr,
+std::unique_ptr<FunctionLocalState> RegexInitLocalState(ExpressionState &state, const BoundFunctionExpression &expr,
                                                    FunctionData *bind_data) {
 	auto &info = bind_data->Cast<RegexpBaseBindData>();
 	if (info.constant_pattern) {
-		return make_uniq<RegexLocalState>(info);
+		return std::make_unique<RegexLocalState>(info);
 	}
-	return make_uniq<RegexPatternCacheState>(info);
+	return std::make_unique<RegexPatternCacheState>(info);
 }
 
 //===--------------------------------------------------------------------===//
 // Regexp Matches
 //===--------------------------------------------------------------------===//
-RegexpMatchesBindData::RegexpMatchesBindData(duckdb_re2::RE2::Options options, string constant_string_p,
+RegexpMatchesBindData::RegexpMatchesBindData(duckdb_re2::RE2::Options options, std::string constant_string_p,
                                              bool constant_pattern)
     : RegexpBaseBindData(options, std::move(constant_string_p), constant_pattern) {
 	if (constant_pattern) {
-		auto pattern = make_uniq<RE2>(constant_string, options);
+		auto pattern = std::make_unique<RE2>(constant_string, options);
 		if (!pattern->ok()) {
 			regexp_util::ThrowPatternError(*pattern);
 		}
@@ -91,19 +91,19 @@ RegexpMatchesBindData::RegexpMatchesBindData(duckdb_re2::RE2::Options options, s
 	}
 }
 
-RegexpMatchesBindData::RegexpMatchesBindData(duckdb_re2::RE2::Options options, string constant_string_p,
-                                             bool constant_pattern, string range_min_p, string range_max_p,
+RegexpMatchesBindData::RegexpMatchesBindData(duckdb_re2::RE2::Options options, std::string constant_string_p,
+                                             bool constant_pattern, std::string range_min_p, std::string range_max_p,
                                              bool range_success)
     : RegexpBaseBindData(options, std::move(constant_string_p), constant_pattern), range_min(std::move(range_min_p)),
       range_max(std::move(range_max_p)), range_success(range_success) {
 }
 
-unique_ptr<FunctionData> RegexpMatchesBindData::Copy() const {
-	return make_uniq<RegexpMatchesBindData>(options, constant_string, constant_pattern, range_min, range_max,
+std::unique_ptr<FunctionData> RegexpMatchesBindData::Copy() const {
+	return std::make_unique<RegexpMatchesBindData>(options, constant_string, constant_pattern, range_min, range_max,
 	                                        range_success);
 }
 
-unique_ptr<FunctionData> RegexpMatchesBind(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> RegexpMatchesBind(BindScalarFunctionInput &input) {
 	auto &arguments = input.GetArguments();
 	// pattern is the second argument. If its constant, we can already prepare the pattern and store it for later.
 	D_ASSERT(arguments.size() == 2 || arguments.size() == 3);
@@ -115,10 +115,10 @@ unique_ptr<FunctionData> RegexpMatchesBind(BindScalarFunctionInput &input) {
 		ParseRegexOptions(input.GetConstant(2), options);
 	}
 
-	string constant_string;
+	std::string constant_string;
 	bool constant_pattern;
 	constant_pattern = TryParseConstantPattern(input.TryGetConstant(1), constant_string);
-	return make_uniq<RegexpMatchesBindData>(options, std::move(constant_string), constant_pattern);
+	return std::make_unique<RegexpMatchesBindData>(options, std::move(constant_string), constant_pattern);
 }
 
 struct RegexPartialMatch {
@@ -161,14 +161,14 @@ static void RegexpMatchesFunction(DataChunk &args, ExpressionState &state, Vecto
 RegexpReplaceBindData::RegexpReplaceBindData() : global_replace(false), postgres_replacement(false) {
 }
 
-RegexpReplaceBindData::RegexpReplaceBindData(duckdb_re2::RE2::Options options, string constant_string_p,
+RegexpReplaceBindData::RegexpReplaceBindData(duckdb_re2::RE2::Options options, std::string constant_string_p,
                                              bool constant_pattern, bool global_replace, bool postgres_replacement)
     : RegexpBaseBindData(options, std::move(constant_string_p), constant_pattern), global_replace(global_replace),
       postgres_replacement(postgres_replacement) {
 }
 
-unique_ptr<FunctionData> RegexpReplaceBindData::Copy() const {
-	auto copy = make_uniq<RegexpReplaceBindData>(options, constant_string, constant_pattern, global_replace,
+std::unique_ptr<FunctionData> RegexpReplaceBindData::Copy() const {
+	auto copy = std::make_unique<RegexpReplaceBindData>(options, constant_string, constant_pattern, global_replace,
 	                                             postgres_replacement);
 	return std::move(copy);
 }
@@ -209,9 +209,9 @@ static void PostgresReplacementToRewrite(string_t replace, int groups, std::stri
 	}
 }
 
-static unique_ptr<FunctionData> RegexReplaceBind(BindScalarFunctionInput &input) {
+static std::unique_ptr<FunctionData> RegexReplaceBind(BindScalarFunctionInput &input) {
 	auto &arguments = input.GetArguments();
-	auto data = make_uniq<RegexpReplaceBindData>();
+	auto data = std::make_unique<RegexpReplaceBindData>();
 	data->postgres_replacement = Catalog::DefaultCompatibility(input.GetClientContext()) == SqlCompatibility::POSTGRES;
 
 	data->constant_pattern = TryParseConstantPattern(input.TryGetConstant(1), data->constant_string);
@@ -381,14 +381,14 @@ static void RegexReplaceFunction(DataChunk &args, ExpressionState &state, Vector
 // Regexp Extract
 //===--------------------------------------------------------------------===//
 
-RegexpExtractBindData::RegexpExtractBindData(duckdb_re2::RE2::Options options, string constant_string_p,
+RegexpExtractBindData::RegexpExtractBindData(duckdb_re2::RE2::Options options, std::string constant_string_p,
                                              bool constant_pattern, int8_t group_index, bool no_match_returns_input)
     : RegexpBaseBindData(options, std::move(constant_string_p), constant_pattern), group_index(group_index),
       no_match_returns_input(no_match_returns_input) {
 }
 
-unique_ptr<FunctionData> RegexpExtractBindData::Copy() const {
-	return make_uniq<RegexpExtractBindData>(options, constant_string, constant_pattern, group_index,
+std::unique_ptr<FunctionData> RegexpExtractBindData::Copy() const {
+	return std::make_unique<RegexpExtractBindData>(options, constant_string, constant_pattern, group_index,
 	                                        no_match_returns_input);
 }
 
@@ -425,7 +425,7 @@ static void RegexExtractFunction(DataChunk &args, ExpressionState &state, Vector
 	}
 }
 
-static optional<string_t> ExtractSubstring(const string_t &input, const RE2 &re) {
+static std::optional<string_t> ExtractSubstring(const string_t &input, const RE2 &re) {
 	duckdb_re2::StringPiece in_piece(input.GetData(), input.GetSize());
 	duckdb_re2::StringPiece submatch[2];
 	const int group = re.NumberOfCapturingGroups() > 0 ? 1 : 0;
@@ -479,9 +479,9 @@ static void RegexExtractStructFunction(DataChunk &args, ExpressionState &state, 
 		StringVector::AddHeapReference(child_entry, input);
 	}
 
-	vector<RE2::Arg> argv(groupSize);
-	vector<RE2::Arg *> groups(groupSize);
-	vector<duckdb_re2::StringPiece> ws(groupSize);
+	std::vector<RE2::Arg> argv(groupSize);
+	std::vector<RE2::Arg *> groups(groupSize);
+	std::vector<duckdb_re2::StringPiece> ws(groupSize);
 	for (size_t i = 0; i < groupSize; ++i) {
 		groups[i] = &argv[i];
 		argv[i] = &ws[i];
@@ -541,7 +541,7 @@ static void RegexExtractStructFunction(DataChunk &args, ExpressionState &state, 
 	}
 }
 
-static unique_ptr<FunctionData> RegexExtractBind(BindScalarFunctionInput &input) {
+static std::unique_ptr<FunctionData> RegexExtractBind(BindScalarFunctionInput &input) {
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 	D_ASSERT(arguments.size() >= 2);
@@ -550,7 +550,7 @@ static unique_ptr<FunctionData> RegexExtractBind(BindScalarFunctionInput &input)
 	options.set_thread_safe(false);
 	options.set_valid_utf8(true);
 
-	string constant_string;
+	std::string constant_string;
 	bool constant_pattern = TryParseConstantPattern(input.TryGetConstant(1), constant_string);
 
 	bool no_match_returns_input = false;
@@ -567,7 +567,7 @@ static unique_ptr<FunctionData> RegexExtractBind(BindScalarFunctionInput &input)
 				throw BinderException("%s with LIST of group names requires a constant pattern",
 				                      bound_function.GetName());
 			}
-			vector<string> dummy_names; // not reused after bind
+			std::vector<std::string> dummy_names; // not reused after bind
 			child_list_t<LogicalType> struct_children;
 			regexp_util::ParseGroupNameList(bound_function.GetName().GetIdentifierName(), group_or_options,
 			                                constant_string, options, constant_pattern, dummy_names, struct_children);
@@ -586,13 +586,13 @@ static unique_ptr<FunctionData> RegexExtractBind(BindScalarFunctionInput &input)
 		}
 	}
 
-	return make_uniq<RegexpExtractBindData>(options, std::move(constant_string), constant_pattern, group_index,
+	return std::make_unique<RegexpExtractBindData>(options, std::move(constant_string), constant_pattern, group_index,
 	                                        no_match_returns_input);
 }
 
 // Constructs a regex-family ScalarFunction and names its (up to 4) parameters via the builder pattern, since these
 // functions share the same string/regex/group/options/name_list/replacement parameter names across many overloads.
-static ScalarFunction MakeRegexFunction(const vector<pair<Identifier, LogicalType>> &params, LogicalType return_type,
+static ScalarFunction MakeRegexFunction(const std::vector<std::pair<Identifier, LogicalType>> &params, LogicalType return_type,
                                         scalar_function_t function, bind_scalar_function_t bind,
                                         init_local_state_t init_state = nullptr) {
 	ScalarFunction fun({}, std::move(return_type), std::move(function), bind, nullptr, init_state, LogicalType::INVALID,

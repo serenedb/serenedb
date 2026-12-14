@@ -15,25 +15,25 @@ public:
 	//! in METADATA_SERVER mode it is the metadata server's token URL
 	struct Config {
 		Mode mode = Mode::METADATA_SERVER;
-		string client_email;
-		string private_key;
-		string private_key_id;
-		string token_uri = DEFAULT_TOKEN_URI;
-		string scope = DEFAULT_SCOPE;
+		std::string client_email;
+		std::string private_key;
+		std::string private_key_id;
+		std::string token_uri = DEFAULT_TOKEN_URI;
+		std::string scope = DEFAULT_SCOPE;
 	};
 
 public:
 	GoogleAuthorization(AttachedDatabase &db, Config config);
 
 public:
-	static unique_ptr<BaseSecret> CreateCatalogSecretFunction(ClientContext &context, CreateSecretInput &input);
+	static std::unique_ptr<BaseSecret> CreateCatalogSecretFunction(ClientContext &context, CreateSecretInput &input);
 	static void SetCatalogSecretParameters(CreateSecretFunction &function);
-	static unique_ptr<GoogleAuthorization> FromSecret(AttachedDatabase &db, ClientContext &context,
+	static std::unique_ptr<GoogleAuthorization> FromSecret(AttachedDatabase &db, ClientContext &context,
 	                                                  const KeyValueSecret &secret);
 
 protected:
-	bool CanRefreshUnlocked() const override DUCKDB_REQUIRES(token_mutex);
-	void RefreshAccessTokenUnlocked(ClientContext &context) override DUCKDB_REQUIRES(token_mutex);
+	bool CanRefreshUnlocked() const override ABSL_EXCLUSIVE_LOCKS_REQUIRED(token_mutex);
+	void RefreshAccessTokenUnlocked(ClientContext &context) override ABSL_EXCLUSIVE_LOCKS_REQUIRED(token_mutex);
 
 private:
 	Config config;

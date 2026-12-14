@@ -21,7 +21,7 @@ namespace {
 
 class S3AmbiguousUploadException : public IOException {
 public:
-	explicit S3AmbiguousUploadException(const string &message) : IOException(message) {
+	explicit S3AmbiguousUploadException(const std::string &message) : IOException(message) {
 	}
 };
 
@@ -30,7 +30,7 @@ static bool IsSuccessfulStatus(HTTPStatusCode status) {
 	return status_code >= 200 && status_code < 300;
 }
 
-static void VerifyCreated(const S3UploadConfig &config, const HTTPResponse &response, const string &display_url) {
+static void VerifyCreated(const S3UploadConfig &config, const HTTPResponse &response, const std::string &display_url) {
 	if (config.exclusive && response.status == HTTPStatusCode::PreconditionFailed_412) {
 		throw IOException("Cannot create file \"%s\": File exists", display_url);
 	}
@@ -58,7 +58,7 @@ public:
 		session.FinishBackgroundUpload();
 	}
 
-	string TaskType() const override {
+	std::string TaskType() const override {
 		return "S3PartUploadTask";
 	}
 
@@ -95,14 +95,14 @@ void S3UploadSession::WriteClaim::Fail(ErrorData error, FailureDisposition dispo
 	session.get().FailOperation(std::move(error), disposition);
 }
 
-S3UploadSession::S3UploadSession(S3FileSystem &s3fs_p, shared_ptr<HTTPRequestSession> request_session_p, string path_p,
+S3UploadSession::S3UploadSession(S3FileSystem &s3fs_p, std::shared_ptr<HTTPRequestSession> request_session_p, std::string path_p,
                                  S3UploadConfig config_p)
     : s3fs(s3fs_p), request_session(std::move(request_session_p)), path(std::move(path_p)), config(config_p) {
 }
 
 S3UploadSession::~S3UploadSession() noexcept = default;
 
-S3UploadSession::FailureSnapshot S3UploadSession::CaptureFailure() const DUCKDB_REQUIRES(state_lock) {
+S3UploadSession::FailureSnapshot S3UploadSession::CaptureFailure() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(state_lock) {
 	D_ASSERT(primary_failure.primary_error);
 	return primary_failure;
 }
@@ -117,13 +117,13 @@ void S3UploadSession::ThrowFailure(const FailureSnapshot &failure) {
 	                             failure.abort_error->RawMessage()));
 }
 
-void S3UploadSession::BeginWriteOperation() DUCKDB_EXCLUDES(state_lock) {
+void S3UploadSession::BeginWriteOperation() ABSL_LOCKS_EXCLUDED(state_lock) {
 	FailureSnapshot failure;
 	const char *error_message = nullptr;
 	AwaitFailedUploads();
 	{
-		annotated_unique_lock<annotated_mutex> guard(state_lock);
-		auto settled = [&]() DUCKDB_NO_THREAD_SAFETY_ANALYSIS {
+		absl::MutexLock guard(state_lock);
+		auto settled = [&]() ABSL_NO_THREAD_SAFETY_ANALYSIS {
 			return !primary_failure.primary_error || cleanup_state == CleanupState::COMPLETE;
 		};
 		if (!settled()) {
@@ -151,16 +151,16 @@ void S3UploadSession::BeginWriteOperation() DUCKDB_EXCLUDES(state_lock) {
 	}
 }
 
-unique_ptr<S3UploadSession::BufferedPart> S3UploadSession::BeginFinalize(bool &already_finalized)
-    DUCKDB_EXCLUDES(state_lock) {
+std::unique_ptr<S3UploadSession::BufferedPart> S3UploadSession::BeginFinalize(bool &already_finalized)
+    ABSL_LOCKS_EXCLUDED(state_lock) {
 	const char *error_message = nullptr;
 	FailureSnapshot failure;
-	unique_ptr<BufferedPart> result;
+	std::unique_ptr<BufferedPart> result;
 	already_finalized = false;
 	AwaitFailedUploads();
 	{
-		annotated_unique_lock<annotated_mutex> guard(state_lock);
-		auto settled = [&]() DUCKDB_NO_THREAD_SAFETY_ANALYSIS {
+		absl::MutexLock guard(state_lock);
+		auto settled = [&]() ABSL_NO_THREAD_SAFETY_ANALYSIS {
 			return !primary_failure.primary_error || cleanup_state == CleanupState::COMPLETE;
 		};
 		if (!settled()) {
@@ -191,27 +191,27 @@ unique_ptr<S3UploadSession::BufferedPart> S3UploadSession::BeginFinalize(bool &a
 	return result;
 }
 
-void S3UploadSession::ReleaseWrite() DUCKDB_EXCLUDES(state_lock) {
+void S3UploadSession::ReleaseWrite() ABSL_LOCKS_EXCLUDED(state_lock) {
 	ReleaseOperation();
 }
 
-void S3UploadSession::ReleaseWriteNoThrow() noexcept DUCKDB_EXCLUDES(state_lock) {
+void S3UploadSession::ReleaseWriteNoThrow() noexcept ABSL_LOCKS_EXCLUDED(state_lock) {
 	try {
 		ReleaseOperation();
 	} catch (...) {
 	}
 }
 
-void S3UploadSession::FinishFinalize() DUCKDB_EXCLUDES(state_lock) {
-	annotated_lock_guard<annotated_mutex> guard(state_lock);
+void S3UploadSession::FinishFinalize() ABSL_LOCKS_EXCLUDED(state_lock) {
+	absl::MutexLock guard(state_lock);
 	D_ASSERT(lifecycle_state == LifecycleState::FINALIZING);
 	D_ASSERT(active_operations == 1);
 	active_operations--;
 	lifecycle_state = LifecycleState::FINALIZED;
 }
 
-void S3UploadSession::LatchFailureLocked(shared_ptr<const ErrorData> error, FailureDisposition disposition)
-    DUCKDB_REQUIRES(state_lock) {
+void S3UploadSession::LatchFailureLocked(std::shared_ptr<const ErrorData> error, FailureDisposition disposition)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(state_lock) {
 	if (!primary_failure.primary_error) {
 		primary_failure.primary_error = std::move(error);
 		failure_disposition = disposition;
@@ -224,19 +224,19 @@ void S3UploadSession::LatchFailureLocked(shared_ptr<const ErrorData> error, Fail
 	}
 }
 
-void S3UploadSession::LatchFailure(ErrorData error, FailureDisposition disposition) DUCKDB_EXCLUDES(state_lock) {
-	auto stored_error = make_shared_ptr<const ErrorData>(std::move(error));
+void S3UploadSession::LatchFailure(ErrorData error, FailureDisposition disposition) ABSL_LOCKS_EXCLUDED(state_lock) {
+	auto stored_error = std::make_shared<const ErrorData>(std::move(error));
 	{
-		annotated_lock_guard<annotated_mutex> guard(state_lock);
+		absl::MutexLock guard(state_lock);
 		LatchFailureLocked(std::move(stored_error), disposition);
 	}
 }
 
-void S3UploadSession::ReleaseOperation() DUCKDB_EXCLUDES(state_lock) {
-	shared_ptr<const string> upload_id;
+void S3UploadSession::ReleaseOperation() ABSL_LOCKS_EXCLUDED(state_lock) {
+	std::shared_ptr<const std::string> upload_id;
 	FailureSnapshot failure;
 	{
-		annotated_lock_guard<annotated_mutex> guard(state_lock);
+		absl::MutexLock guard(state_lock);
 		D_ASSERT(active_operations > 0);
 		if (!primary_failure.primary_error) {
 			active_operations--;
@@ -246,10 +246,10 @@ void S3UploadSession::ReleaseOperation() DUCKDB_EXCLUDES(state_lock) {
 	// still counted as active, so that no part claims the cleanup before this operation does
 	AwaitBackgroundUploads();
 	{
-		annotated_unique_lock<annotated_mutex> guard(state_lock);
+		absl::MutexLock guard(state_lock);
 		active_operations--;
 		upload_id = ClaimCleanup();
-		auto cleaned_up = [&]() DUCKDB_NO_THREAD_SAFETY_ANALYSIS {
+		auto cleaned_up = [&]() ABSL_NO_THREAD_SAFETY_ANALYSIS {
 			return upload_id || cleanup_state == CleanupState::COMPLETE;
 		};
 		if (!cleaned_up()) {
@@ -263,13 +263,13 @@ void S3UploadSession::ReleaseOperation() DUCKDB_EXCLUDES(state_lock) {
 
 	if (upload_id) {
 		RunCleanup(*upload_id);
-		annotated_lock_guard<annotated_mutex> guard(state_lock);
+		absl::MutexLock guard(state_lock);
 		failure = CaptureFailure();
 	}
 	ThrowFailure(failure);
 }
 
-shared_ptr<const string> S3UploadSession::ClaimCleanup() DUCKDB_REQUIRES(state_lock) {
+std::shared_ptr<const std::string> S3UploadSession::ClaimCleanup() ABSL_EXCLUSIVE_LOCKS_REQUIRED(state_lock) {
 	if (!primary_failure.primary_error || active_operations != 0 || parts_in_flight != 0 ||
 	    cleanup_state != CleanupState::NONE) {
 		return nullptr;
@@ -282,26 +282,26 @@ shared_ptr<const string> S3UploadSession::ClaimCleanup() DUCKDB_REQUIRES(state_l
 	return multipart_upload_id;
 }
 
-void S3UploadSession::RunCleanup(const string &upload_id) noexcept DUCKDB_EXCLUDES(state_lock) {
-	shared_ptr<const ErrorData> abort_error;
+void S3UploadSession::RunCleanup(const std::string &upload_id) noexcept ABSL_LOCKS_EXCLUDED(state_lock) {
+	std::shared_ptr<const ErrorData> abort_error;
 	try {
 		abort_error = AbortMultipartUpload(upload_id);
 	} catch (...) { // NOLINT
 	}
-	annotated_lock_guard<annotated_mutex> guard(state_lock);
+	absl::MutexLock guard(state_lock);
 	if (abort_error && !primary_failure.abort_error) {
 		primary_failure.abort_error = std::move(abort_error);
 	}
 	cleanup_state = CleanupState::COMPLETE;
 }
 
-void S3UploadSession::FailOperation(ErrorData error, FailureDisposition disposition) DUCKDB_EXCLUDES(state_lock) {
+void S3UploadSession::FailOperation(ErrorData error, FailureDisposition disposition) ABSL_LOCKS_EXCLUDED(state_lock) {
 	LatchFailure(std::move(error), disposition);
 	ReleaseOperation();
 	throw InternalException("Failed S3 operation did not rethrow its error");
 }
 
-shared_ptr<const ErrorData> S3UploadSession::AbortMultipartUpload(const string &upload_id) {
+std::shared_ptr<const ErrorData> S3UploadSession::AbortMultipartUpload(const std::string &upload_id) {
 	S3RequestQuery query {{"uploadId", upload_id}};
 	try {
 		auto request_result =
@@ -313,12 +313,12 @@ shared_ptr<const ErrorData> S3UploadSession::AbortMultipartUpload(const string &
 		auto status_error = ErrorData(GetStatusError(*response, request_result.context));
 		auto contextual_error = Exception(status_error.ExtraInfo(), status_error.Type(),
 		                                  absl::StrCat("Failed to abort S3 multipart upload: ", status_error.RawMessage()));
-		return make_shared_ptr<const ErrorData>(contextual_error);
+		return std::make_shared<const ErrorData>(contextual_error);
 	} catch (std::exception &ex) {
 		ErrorData error(ex);
 		auto message = absl::StrCat("Failed to abort S3 multipart upload for \"", GetDisplayPath(),
 		                            "\": the cleanup request could not be completed");
-		return make_shared_ptr<const ErrorData>(error.Type(), std::move(message));
+		return std::make_shared<const ErrorData>(error.Type(), std::move(message));
 	}
 }
 
@@ -331,8 +331,8 @@ std::span<const HTTPBodyPiece> S3UploadSession::BufferedPart::Body(HTTPBodyPiece
 }
 
 void S3UploadSession::AppendHeldPiece(PreparedWrite &write, const_data_ptr_t data, idx_t size,
-                                      absl::crc32c_t piece_checksum, unique_ptr<FileWriteHold> hold)
-    DUCKDB_REQUIRES(state_lock) {
+                                      absl::crc32c_t piece_checksum, std::unique_ptr<FileWriteHold> hold)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(state_lock) {
 	if (size == 0) {
 		return;
 	}
@@ -340,7 +340,7 @@ void S3UploadSession::AppendHeldPiece(PreparedWrite &write, const_data_ptr_t dat
 		ReservePart(write, std::move(buffered_part));
 	}
 	if (!buffered_part) {
-		buffered_part = make_uniq<BufferedPart>();
+		buffered_part = std::make_unique<BufferedPart>();
 	}
 	buffered_part->pieces.push_back({data, size});
 	buffered_part->holds.push_back(std::move(hold));
@@ -348,8 +348,8 @@ void S3UploadSession::AppendHeldPiece(PreparedWrite &write, const_data_ptr_t dat
 	buffered_part->size += size;
 }
 
-unique_ptr<S3UploadSession::BufferedPart> S3UploadSession::CopyHeldPart(const BufferedPart &held)
-    DUCKDB_REQUIRES(state_lock) {
+std::unique_ptr<S3UploadSession::BufferedPart> S3UploadSession::CopyHeldPart(const BufferedPart &held)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(state_lock) {
 	auto copy = AllocateBufferedPart(MaxValue(held.size, config.TargetPartSize(upload_parts.size())));
 	for (auto &piece : held.pieces) {
 		memcpy(copy->Ptr() + copy->size, piece.data, piece.size);
@@ -359,9 +359,9 @@ unique_ptr<S3UploadSession::BufferedPart> S3UploadSession::CopyHeldPart(const Bu
 	return copy;
 }
 
-unique_ptr<S3UploadSession::BufferedPart> S3UploadSession::AllocateBufferedPart(idx_t capacity) {
+std::unique_ptr<S3UploadSession::BufferedPart> S3UploadSession::AllocateBufferedPart(idx_t capacity) {
 	auto buffer = s3fs.get().GetBufferManager().Allocate(MemoryTag::EXTENSION, capacity);
-	return make_uniq<BufferedPart>(std::move(buffer), capacity);
+	return std::make_unique<BufferedPart>(std::move(buffer), capacity);
 }
 
 idx_t S3UploadSession::AppendToBufferedPart(BufferedPart &buffered_part_p, const_data_ptr_t data, idx_t size) const {
@@ -377,7 +377,7 @@ idx_t S3UploadSession::AppendToBufferedPart(BufferedPart &buffered_part_p, const
 	return copy_size;
 }
 
-void S3UploadSession::ReservePart(PreparedWrite &write, const_data_ptr_t data, idx_t size) DUCKDB_REQUIRES(state_lock) {
+void S3UploadSession::ReservePart(PreparedWrite &write, const_data_ptr_t data, idx_t size) ABSL_EXCLUSIVE_LOCKS_REQUIRED(state_lock) {
 	if (!config.HasPartCapacity(upload_parts.size())) {
 		throw IOException("S3 upload exceeds the configured maximum of %llu multipart parts", config.max_parts);
 	}
@@ -391,8 +391,8 @@ void S3UploadSession::ReservePart(PreparedWrite &write, const_data_ptr_t data, i
 	write.parts.emplace_back(part_number, data, size, part_checksum);
 }
 
-void S3UploadSession::ReservePart(PreparedWrite &write, unique_ptr<BufferedPart> buffered_part_p)
-    DUCKDB_REQUIRES(state_lock) {
+void S3UploadSession::ReservePart(PreparedWrite &write, std::unique_ptr<BufferedPart> buffered_part_p)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(state_lock) {
 	if (!config.HasPartCapacity(upload_parts.size())) {
 		throw IOException("S3 upload exceeds the configured maximum of %llu multipart parts", config.max_parts);
 	}
@@ -406,13 +406,13 @@ void S3UploadSession::ReservePart(PreparedWrite &write, unique_ptr<BufferedPart>
 
 S3UploadSession::PreparedWrite S3UploadSession::PrepareWrite(const_data_ptr_t data, idx_t size, idx_t location,
                                                              absl::crc32c_t held_checksum,
-                                                             unique_ptr<FileWriteHold> hold)
-    DUCKDB_EXCLUDES(state_lock) {
+                                                             std::unique_ptr<FileWriteHold> hold)
+    ABSL_LOCKS_EXCLUDED(state_lock) {
 	FailureSnapshot failure;
 	PreparedWrite result;
 	{
-		annotated_unique_lock<annotated_mutex> guard(state_lock);
-		auto ready = [&]() DUCKDB_NO_THREAD_SAFETY_ANALYSIS {
+		absl::MutexLock guard(state_lock);
+		auto ready = [&]() ABSL_NO_THREAD_SAFETY_ANALYSIS {
 			return location <= next_offset || primary_failure.primary_error;
 		};
 		state_lock.Await(absl::Condition(&ready));
@@ -470,8 +470,8 @@ S3UploadSession::PreparedWrite S3UploadSession::PrepareWrite(const_data_ptr_t da
 	return result;
 }
 
-string S3UploadSession::InitializeMultipartUpload() {
-	string result;
+std::string S3UploadSession::InitializeMultipartUpload() {
+	std::string result;
 	HTTPHeaders headers;
 	if (config.checksum) {
 		headers["x-amz-checksum-algorithm"] = "CRC32C";
@@ -509,20 +509,20 @@ string S3UploadSession::InitializeMultipartUpload() {
 }
 
 void S3UploadSession::PublishInitializationFailure(ErrorData error, FailureDisposition disposition)
-    DUCKDB_EXCLUDES(state_lock) {
-	auto stored_error = make_shared_ptr<const ErrorData>(std::move(error));
-	annotated_lock_guard<annotated_mutex> guard(state_lock);
+    ABSL_LOCKS_EXCLUDED(state_lock) {
+	auto stored_error = std::make_shared<const ErrorData>(std::move(error));
+	absl::MutexLock guard(state_lock);
 	D_ASSERT(initialization_state == InitializationState::IN_PROGRESS);
 	initialization_state = InitializationState::FAILED;
 	LatchFailureLocked(std::move(stored_error), disposition);
 }
 
-shared_ptr<const string> S3UploadSession::EnsureMultipartUpload() {
+std::shared_ptr<const std::string> S3UploadSession::EnsureMultipartUpload() {
 	bool initialize = false;
 	FailureSnapshot failure;
 	{
-		annotated_unique_lock<annotated_mutex> guard(state_lock);
-		auto initialized = [&]() DUCKDB_NO_THREAD_SAFETY_ANALYSIS {
+		absl::MutexLock guard(state_lock);
+		auto initialized = [&]() ABSL_NO_THREAD_SAFETY_ANALYSIS {
 			return initialization_state != InitializationState::IN_PROGRESS || primary_failure.primary_error;
 		};
 		state_lock.Await(absl::Condition(&initialized));
@@ -543,9 +543,9 @@ shared_ptr<const string> S3UploadSession::EnsureMultipartUpload() {
 	}
 	D_ASSERT(initialize);
 
-	shared_ptr<const string> upload_id;
+	std::shared_ptr<const std::string> upload_id;
 	try {
-		upload_id = make_shared_ptr<const string>(InitializeMultipartUpload());
+		upload_id = std::make_shared<const std::string>(InitializeMultipartUpload());
 	} catch (S3AmbiguousUploadException &ex) {
 		PublishInitializationFailure(ErrorData(ex), FailureDisposition::AMBIGUOUS);
 		throw;
@@ -555,7 +555,7 @@ shared_ptr<const string> S3UploadSession::EnsureMultipartUpload() {
 	}
 
 	{
-		annotated_lock_guard<annotated_mutex> guard(state_lock);
+		absl::MutexLock guard(state_lock);
 		D_ASSERT(initialization_state == InitializationState::IN_PROGRESS);
 		D_ASSERT(!multipart_upload_id);
 		multipart_upload_id = upload_id;
@@ -570,10 +570,10 @@ shared_ptr<const string> S3UploadSession::EnsureMultipartUpload() {
 	return upload_id;
 }
 
-void S3UploadSession::ThrowIfFailed() DUCKDB_EXCLUDES(state_lock) {
+void S3UploadSession::ThrowIfFailed() ABSL_LOCKS_EXCLUDED(state_lock) {
 	FailureSnapshot failure;
 	{
-		annotated_lock_guard<annotated_mutex> guard(state_lock);
+		absl::MutexLock guard(state_lock);
 		if (primary_failure.primary_error) {
 			failure = CaptureFailure();
 		}
@@ -593,7 +593,7 @@ S3RequestResult S3UploadSession::RunUploadRequest(S3RequestOperation operation, 
 	return result;
 }
 
-string S3UploadSession::UploadObject(std::span<const HTTPBodyPiece> body, absl::crc32c_t object_checksum) {
+std::string S3UploadSession::UploadObject(std::span<const HTTPBodyPiece> body, absl::crc32c_t object_checksum) {
 	HTTPHeaders headers;
 	if (config.checksum) {
 		headers["x-amz-checksum-crc32c"] = EncodeChecksum(object_checksum);
@@ -640,10 +640,10 @@ void S3UploadSession::UploadPart(PreparedPart &part) {
 	StorePart(part.part_number, std::move(completed));
 }
 
-void S3UploadSession::StorePart(idx_t part_number, S3CompletedPart part) DUCKDB_EXCLUDES(state_lock) {
+void S3UploadSession::StorePart(idx_t part_number, S3CompletedPart part) ABSL_LOCKS_EXCLUDED(state_lock) {
 	FailureSnapshot failure;
 	{
-		annotated_lock_guard<annotated_mutex> guard(state_lock);
+		absl::MutexLock guard(state_lock);
 		if (primary_failure.primary_error) {
 			failure = CaptureFailure();
 		} else {
@@ -658,8 +658,8 @@ void S3UploadSession::StorePart(idx_t part_number, S3CompletedPart part) DUCKDB_
 	}
 }
 
-S3UploadSession::MultipartSnapshot S3UploadSession::GetMultipartSnapshot() DUCKDB_EXCLUDES(state_lock) {
-	annotated_lock_guard<annotated_mutex> guard(state_lock);
+S3UploadSession::MultipartSnapshot S3UploadSession::GetMultipartSnapshot() ABSL_LOCKS_EXCLUDED(state_lock) {
+	absl::MutexLock guard(state_lock);
 	D_ASSERT(initialization_state == InitializationState::SUCCEEDED);
 	for (auto &part : upload_parts) {
 		if (part.etag.empty()) {
@@ -669,7 +669,7 @@ S3UploadSession::MultipartSnapshot S3UploadSession::GetMultipartSnapshot() DUCKD
 	return {multipart_upload_id, upload_parts, checksum};
 }
 
-string S3UploadSession::CompleteMultipartUpload() {
+std::string S3UploadSession::CompleteMultipartUpload() {
 	auto snapshot = GetMultipartSnapshot();
 	D_ASSERT(snapshot.upload_id);
 	HTTPHeaders headers;
@@ -683,7 +683,7 @@ string S3UploadSession::CompleteMultipartUpload() {
 	auto completion_body = S3XMLWriter::WriteCompleteMultipartUploadRequest(snapshot.parts);
 
 	S3RequestQuery query {{"uploadId", *snapshot.upload_id}};
-	string result;
+	std::string result;
 	auto request_result = s3fs.get().PostRequest(*request_session, S3RequestOperation::COMPLETE_MULTIPART_UPLOAD, path,
 	                                             result, const_data_ptr_cast(completion_body.data()),
 	                                             completion_body.size(), query, std::move(headers));
@@ -720,7 +720,7 @@ string S3UploadSession::CompleteMultipartUpload() {
 	return std::move(parsed_response.etag);
 }
 
-string S3UploadSession::GetDisplayPath() const {
+std::string S3UploadSession::GetDisplayPath() const {
 	auto captured = request_session->Capture();
 	auto &snapshot = captured.snapshot->Cast<S3RequestSnapshot>();
 	return S3Url::GetDisplayUrl(path, snapshot.auth_params);
@@ -730,13 +730,13 @@ HTTPException S3UploadSession::GetStatusError(const HTTPResponse &response, cons
 	return S3RequestUtil::GetRequestError(request_context, response);
 }
 
-string S3UploadSession::EncodeChecksum(absl::crc32c_t checksum) {
+std::string S3UploadSession::EncodeChecksum(absl::crc32c_t checksum) {
 	const auto value = BSwapIfLE(static_cast<uint32_t>(checksum));
 	return Blob::ToBase64(string_t(const_char_ptr_cast(&value), sizeof(value)));
 }
 
 S3UploadSession::WriteClaim S3UploadSession::Write(const_data_ptr_t data, idx_t size, idx_t location,
-                                                   absl::crc32c_t held_checksum, unique_ptr<FileWriteHold> hold) {
+                                                   absl::crc32c_t held_checksum, std::unique_ptr<FileWriteHold> hold) {
 	BeginWriteOperation();
 	WriteClaim claim(*this);
 	try {
@@ -757,7 +757,7 @@ S3UploadSession::WriteClaim S3UploadSession::Write(const_data_ptr_t data, idx_t 
 	}
 }
 
-string S3UploadSession::Finalize() {
+std::string S3UploadSession::Finalize() {
 	bool already_finalized;
 	auto local_buffered_part = BeginFinalize(already_finalized);
 	if (already_finalized) {
@@ -767,10 +767,10 @@ string S3UploadSession::Finalize() {
 	try {
 		bool multipart_upload;
 		{
-			annotated_lock_guard<annotated_mutex> guard(state_lock);
+			absl::MutexLock guard(state_lock);
 			multipart_upload = !upload_parts.empty();
 		}
-		string etag;
+		std::string etag;
 		if (!multipart_upload) {
 			if (!local_buffered_part) {
 				etag = UploadObject({}, absl::crc32c_t {0});
@@ -782,7 +782,7 @@ string S3UploadSession::Finalize() {
 			if (local_buffered_part) {
 				PreparedWrite final_write;
 				{
-					annotated_lock_guard<annotated_mutex> guard(state_lock);
+					absl::MutexLock guard(state_lock);
 					ReservePart(final_write, std::move(local_buffered_part));
 				}
 				D_ASSERT(final_write.parts.size() == 1);
@@ -802,13 +802,13 @@ string S3UploadSession::Finalize() {
 }
 
 bool S3UploadSession::Abort() {
-	shared_ptr<const string> upload_id;
-	unique_ptr<BufferedPart> discarded_buffer;
+	std::shared_ptr<const std::string> upload_id;
+	std::unique_ptr<BufferedPart> discarded_buffer;
 	FailureSnapshot failure;
 	bool cleanup_owner = false;
 	{
-		annotated_unique_lock<annotated_mutex> guard(state_lock);
-		auto settled = [&]() DUCKDB_NO_THREAD_SAFETY_ANALYSIS {
+		absl::MutexLock guard(state_lock);
+		auto settled = [&]() ABSL_NO_THREAD_SAFETY_ANALYSIS {
 			return lifecycle_state != LifecycleState::FINALIZING && lifecycle_state != LifecycleState::ABORTING;
 		};
 		state_lock.Await(absl::Condition(&settled));
@@ -821,7 +821,7 @@ bool S3UploadSession::Abort() {
 
 		D_ASSERT(lifecycle_state == LifecycleState::ACTIVE);
 		lifecycle_state = LifecycleState::ABORTING;
-		auto idle = [&]() DUCKDB_NO_THREAD_SAFETY_ANALYSIS {
+		auto idle = [&]() ABSL_NO_THREAD_SAFETY_ANALYSIS {
 			return active_operations == 0;
 		};
 		if (!idle()) {
@@ -832,12 +832,12 @@ bool S3UploadSession::Abort() {
 	// no operation is left to schedule a part, so the ones scheduled are the last
 	AwaitBackgroundUploads();
 	{
-		annotated_unique_lock<annotated_mutex> guard(state_lock);
+		absl::MutexLock guard(state_lock);
 		D_ASSERT(active_operations == 0 && parts_in_flight == 0);
 		discarded_buffer = std::move(buffered_part);
 
 		if (primary_failure.primary_error) {
-			auto cleaned_up = [&]() DUCKDB_NO_THREAD_SAFETY_ANALYSIS {
+			auto cleaned_up = [&]() ABSL_NO_THREAD_SAFETY_ANALYSIS {
 				return cleanup_state == CleanupState::COMPLETE;
 			};
 			state_lock.Await(absl::Condition(&cleaned_up));
@@ -857,12 +857,12 @@ bool S3UploadSession::Abort() {
 	}
 	discarded_buffer.reset();
 
-	shared_ptr<const ErrorData> abort_error;
+	std::shared_ptr<const ErrorData> abort_error;
 	if (cleanup_owner) {
 		D_ASSERT(upload_id);
 		abort_error = AbortMultipartUpload(*upload_id);
 		{
-			annotated_lock_guard<annotated_mutex> guard(state_lock);
+			absl::MutexLock guard(state_lock);
 			cleanup_state = CleanupState::COMPLETE;
 			lifecycle_state = LifecycleState::ABORTED;
 		}
@@ -888,12 +888,12 @@ void S3UploadSession::ScheduleUpload(PreparedPart part) {
 	FailureSnapshot failure;
 	optional_ptr<TaskExecutor> executor;
 	{
-		annotated_lock_guard<annotated_mutex> guard(state_lock);
+		absl::MutexLock guard(state_lock);
 		if (primary_failure.primary_error) {
 			failure = CaptureFailure();
 		} else {
 			if (!uploads) {
-				uploads = make_uniq<TaskExecutor>(
+				uploads = std::make_unique<TaskExecutor>(
 				    TaskScheduler::GetScheduler(s3fs.get().GetBufferManager().GetDatabase()), TaskSchedulerType::ASYNC);
 			}
 			executor = uploads.get();
@@ -903,9 +903,9 @@ void S3UploadSession::ScheduleUpload(PreparedPart part) {
 		ThrowFailure(failure);
 	}
 	// counted once nothing can fail before the executor takes the task, which then settles the count on every path
-	auto task = make_uniq<PartUploadTask>(*executor, *this, std::move(part));
+	auto task = std::make_unique<PartUploadTask>(*executor, *this, std::move(part));
 	{
-		annotated_lock_guard<annotated_mutex> guard(state_lock);
+		absl::MutexLock guard(state_lock);
 		parts_in_flight++;
 	}
 	executor->ScheduleTask(std::move(task), config.parts_in_flight);
@@ -927,9 +927,9 @@ void S3UploadSession::UploadInBackground(PreparedPart &part) noexcept {
 }
 
 void S3UploadSession::FinishBackgroundUpload() noexcept {
-	shared_ptr<const string> upload_id;
+	std::shared_ptr<const std::string> upload_id;
 	{
-		annotated_lock_guard<annotated_mutex> guard(state_lock);
+		absl::MutexLock guard(state_lock);
 		D_ASSERT(parts_in_flight > 0);
 		parts_in_flight--;
 		upload_id = ClaimCleanup();
@@ -942,7 +942,7 @@ void S3UploadSession::FinishBackgroundUpload() noexcept {
 void S3UploadSession::AwaitBackgroundUploads() noexcept {
 	optional_ptr<TaskExecutor> executor;
 	{
-		annotated_lock_guard<annotated_mutex> guard(state_lock);
+		absl::MutexLock guard(state_lock);
 		executor = uploads.get();
 	}
 	if (executor) {
@@ -952,7 +952,7 @@ void S3UploadSession::AwaitBackgroundUploads() noexcept {
 
 void S3UploadSession::AwaitFailedUploads() noexcept {
 	{
-		annotated_lock_guard<annotated_mutex> guard(state_lock);
+		absl::MutexLock guard(state_lock);
 		if (!primary_failure.primary_error || cleanup_state == CleanupState::COMPLETE) {
 			return;
 		}

@@ -16,7 +16,7 @@ struct PipelineRenderNode {
 	}
 
 	const PhysicalOperator &op;
-	unique_ptr<PipelineRenderNode> child;
+	std::unique_ptr<PipelineRenderNode> child;
 };
 
 } // namespace duckdb
@@ -124,23 +124,23 @@ static void GetTreeWidthHeight(const T &op, idx_t &width, idx_t &height) {
 	height++;
 }
 
-static unique_ptr<RenderTreeNode> CreateNode(const LogicalOperator &op) {
-	return make_uniq<RenderTreeNode>(op.GetName(), op.ParamsToValue());
+static std::unique_ptr<RenderTreeNode> CreateNode(const LogicalOperator &op) {
+	return std::make_unique<RenderTreeNode>(op.GetName(), op.ParamsToValue());
 }
 
-static unique_ptr<RenderTreeNode> CreateNode(const PhysicalOperator &op) {
-	return make_uniq<RenderTreeNode>(op.GetName(), op.ParamsToValue());
+static std::unique_ptr<RenderTreeNode> CreateNode(const PhysicalOperator &op) {
+	return std::make_unique<RenderTreeNode>(op.GetName(), op.ParamsToValue());
 }
 
-static unique_ptr<RenderTreeNode> CreateNode(const PipelineRenderNode &op) {
+static std::unique_ptr<RenderTreeNode> CreateNode(const PipelineRenderNode &op) {
 	return CreateNode(op.op);
 }
 
-static unique_ptr<RenderTreeNode> CreateNode(const ProfilingNode &op) {
+static std::unique_ptr<RenderTreeNode> CreateNode(const ProfilingNode &op) {
 	auto &info = op.GetOperatorMetrics();
 
 	auto &node_name = info.name;
-	auto result = make_uniq<RenderTreeNode>(node_name, info.GetExtraInfo());
+	auto result = std::make_unique<RenderTreeNode>(node_name, info.GetExtraInfo());
 	if (info.total_row_groups_to_scan > 0) {
 		result->extra_text["Row Groups Scanned"] =
 		    absl::StrCat(info.row_groups_scanned, " / ", info.total_row_groups_to_scan);
@@ -178,11 +178,11 @@ static idx_t CreateTreeRecursive(RenderTree &result, const T &op, idx_t x, idx_t
 }
 
 template <class T>
-static unique_ptr<RenderTree> CreateTree(const T &op) {
+static std::unique_ptr<RenderTree> CreateTree(const T &op) {
 	idx_t width, height;
 	GetTreeWidthHeight<T>(op, width, height);
 
-	auto result = make_uniq<RenderTree>(width, height);
+	auto result = std::make_unique<RenderTree>(width, height);
 
 	// now fill in the tree
 	bool hides_estimate = false;
@@ -191,7 +191,7 @@ static unique_ptr<RenderTree> CreateTree(const T &op) {
 }
 
 RenderTree::RenderTree(idx_t width_p, idx_t height_p) : width(width_p), height(height_p) {
-	nodes = make_uniq_array<unique_ptr<RenderTreeNode>>((width + 1) * (height + 1));
+	nodes = std::make_unique<std::unique_ptr<RenderTreeNode>[]>((width + 1) * (height + 1));
 }
 
 optional_ptr<RenderTreeNode> RenderTree::GetNode(idx_t x, idx_t y) {
@@ -205,19 +205,19 @@ idx_t RenderTree::GetPosition(idx_t x, idx_t y) {
 	return y * width + x;
 }
 
-void RenderTree::SetNode(idx_t x, idx_t y, unique_ptr<RenderTreeNode> node) {
+void RenderTree::SetNode(idx_t x, idx_t y, std::unique_ptr<RenderTreeNode> node) {
 	nodes[GetPosition(x, y)] = std::move(node);
 }
 
-unique_ptr<RenderTree> RenderTree::CreateRenderTree(const LogicalOperator &op) {
+std::unique_ptr<RenderTree> RenderTree::CreateRenderTree(const LogicalOperator &op) {
 	return CreateTree<LogicalOperator>(op);
 }
 
-unique_ptr<RenderTree> RenderTree::CreateRenderTree(const PhysicalOperator &op) {
+std::unique_ptr<RenderTree> RenderTree::CreateRenderTree(const PhysicalOperator &op) {
 	return CreateTree<PhysicalOperator>(op);
 }
 
-unique_ptr<RenderTree> RenderTree::CreateRenderTree(const ProfilingNode &op) {
+std::unique_ptr<RenderTree> RenderTree::CreateRenderTree(const ProfilingNode &op) {
 	return CreateTree<ProfilingNode>(op);
 }
 
@@ -235,18 +235,18 @@ void RenderTree::SanitizeKeyNames() {
 				key = StringUtil::Title(key);
 			}
 			auto &value = entry.second;
-			new_map.insert(make_pair(key, value));
+			new_map.insert(std::make_pair(key, value));
 		}
 		nodes[i]->extra_text = std::move(new_map);
 	}
 }
 
-unique_ptr<RenderTree> RenderTree::CreateRenderTree(const Pipeline &pipeline) {
+std::unique_ptr<RenderTree> RenderTree::CreateRenderTree(const Pipeline &pipeline) {
 	auto operators = pipeline.GetOperators();
 	D_ASSERT(!operators.empty());
-	unique_ptr<PipelineRenderNode> node;
+	std::unique_ptr<PipelineRenderNode> node;
 	for (auto &op : operators) {
-		auto new_node = make_uniq<PipelineRenderNode>(op.get());
+		auto new_node = std::make_unique<PipelineRenderNode>(op.get());
 		new_node->child = std::move(node);
 		node = std::move(new_node);
 	}

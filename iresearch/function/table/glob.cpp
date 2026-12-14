@@ -12,12 +12,12 @@
 namespace duckdb {
 
 struct GlobFunctionBindData : public TableFunctionData {
-	shared_ptr<MultiFileList> file_list;
+	std::shared_ptr<MultiFileList> file_list;
 };
 
-static unique_ptr<FunctionData> GlobFunctionBind(ClientContext &context, TableFunctionBindInput &input,
-                                                 vector<LogicalType> &return_types, vector<Identifier> &names) {
-	auto result = make_uniq<GlobFunctionBindData>();
+static std::unique_ptr<FunctionData> GlobFunctionBind(ClientContext &context, TableFunctionBindInput &input,
+                                                 std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
+	auto result = std::make_unique<GlobFunctionBindData>();
 	auto multi_file_reader = MultiFileReader::Create(input.table_function);
 	result->file_list = multi_file_reader->CreateFileList(context, input.inputs[0], FileGlobOptions::ALLOW_EMPTY);
 	return_types.emplace_back(LogicalType::VARCHAR);
@@ -30,14 +30,14 @@ struct GlobFunctionState : public GlobalTableFunctionState {
 	}
 
 	MultiFileListScanData file_list_scan;
-	atomic<idx_t> files_returned;
+	std::atomic<idx_t> files_returned;
 	//! The progress is estimated while the glob is being expanded - keeps it monotonic
 	MonotonicProgress progress;
 };
 
-static unique_ptr<GlobalTableFunctionState> GlobFunctionInit(ClientContext &context, TableFunctionInitInput &input) {
+static std::unique_ptr<GlobalTableFunctionState> GlobFunctionInit(ClientContext &context, TableFunctionInitInput &input) {
 	auto &bind_data = input.bind_data->Cast<GlobFunctionBindData>();
-	auto res = make_uniq<GlobFunctionState>();
+	auto res = std::make_unique<GlobFunctionState>();
 
 	bind_data.file_list->InitializeScan(res->file_list_scan);
 

@@ -4,8 +4,8 @@
 #include "iresearch/common/identifier.hpp"
 namespace duckdb {
 struct JoinQualifier {
-	unique_ptr<ParsedExpression> on_clause;
-	vector<Identifier> using_columns;
+	std::unique_ptr<ParsedExpression> on_clause;
+	std::vector<Identifier> using_columns;
 };
 
 } // namespace duckdb

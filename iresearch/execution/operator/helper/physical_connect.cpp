@@ -44,7 +44,7 @@ SourceResultType PhysicalConnect::GetDataInternal(ExecutionContext &context, Dat
 		// A string type PROVISIONS a resource this connection OWNS (deleter bound, DISCONNECT reaps it);
 		// a bare identifier REFERENCES a registered resource it only BORROWS (no deleter).
 		LaunchedResource launched;
-		string resource_type, borrowed_resource_name;
+		std::string resource_type, borrowed_resource_name;
 		bool owns_resource = false;
 		if (!external_resource.reference_name.empty()) {
 			auto instance = ExternalResourcesManager::Get(client).Lookup(external_resource.reference_name);
@@ -68,11 +68,11 @@ SourceResultType PhysicalConnect::GetDataInternal(ExecutionContext &context, Dat
 		auto reap_if_owned = [&]() {
 			if (owns_resource) {
 				ResourceDeleter(DatabaseInstance::GetDatabase(client), launched.deleter_function,
-				                launched.deleter_payload, resource_type, string())
+				                launched.deleter_payload, resource_type, std::string())
 				    .TryDelete();
 			}
 		};
-		shared_ptr<AttachedDatabase> target;
+		std::shared_ptr<AttachedDatabase> target;
 		try {
 			ApplyLaunchedResource(launched, attach_info);
 

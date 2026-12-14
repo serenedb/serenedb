@@ -26,7 +26,7 @@ void OuterJoinMarker::Initialize(idx_t count_p) {
 		return;
 	}
 	this->count = count_p;
-	found_match = make_unsafe_uniq_array_uninitialized<bool>(count);
+	found_match = std::make_unique_for_overwrite<bool[]>(count);
 	Reset();
 }
 

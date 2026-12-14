@@ -37,7 +37,7 @@ namespace duckdb {
 Planner::Planner(ClientContext &context) : binder(Binder::CreateBinder(context)), context(context) {
 }
 
-static void RenderSQLExplain(unique_ptr<LogicalOperator> &op, ClientContext &context, Binder &binder) {
+static void RenderSQLExplain(std::unique_ptr<LogicalOperator> &op, ClientContext &context, Binder &binder) {
 	if (op->type == LogicalOperatorType::LOGICAL_PREPARE || op->type == LogicalOperatorType::LOGICAL_EXECUTE) {
 		for (auto &child : op->children) {
 			RenderSQLExplain(child, context, binder);
@@ -95,7 +95,7 @@ static void RewriteTriggersToDependent(Binder &binder, LogicalOperator &op) {
 			continue;
 		}
 		auto &trig = op.children[i]->Cast<LogicalTrigger>();
-		auto dep_join = make_uniq<LogicalDependentJoin>(JoinType::INNER);
+		auto dep_join = std::make_unique<LogicalDependentJoin>(JoinType::INNER);
 		dep_join->correlated_columns = std::move(trig.correlated_columns);
 		// Trigger bodies have side effects and must fire once per row. Dedup on a synthetic per-row
 		// row_number() key instead of the NEW columns (mirrors PerformDuplicateElimination's
@@ -128,8 +128,8 @@ static bool VerifyCanonicalComparisonJoins(const LogicalOperator &plan) {
 	if (plan.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN ||
 	    plan.type == LogicalOperatorType::LOGICAL_DELIM_JOIN || plan.type == LogicalOperatorType::LOGICAL_ASOF_JOIN) {
 		auto &join = plan.Cast<LogicalComparisonJoin>();
-		unordered_set<TableIndex> left_bindings;
-		unordered_set<TableIndex> right_bindings;
+		irs::containers::NodeHashSet<TableIndex> left_bindings;
+		irs::containers::NodeHashSet<TableIndex> right_bindings;
 		LogicalJoin::GetTableReferences(*join.children[0], left_bindings);
 		LogicalJoin::GetTableReferences(*join.children[1], right_bindings);
 		for (auto &condition : join.conditions) {
@@ -156,7 +156,7 @@ static bool VerifyCanonicalComparisonJoins(const LogicalOperator &plan) {
 
 static bool VerifyPlannedExpressions(const LogicalOperator &plan) {
 	bool valid = true;
-	LogicalOperatorVisitor::EnumerateExpressions(plan, [&](const unique_ptr<Expression> *expression) {
+	LogicalOperatorVisitor::EnumerateExpressions(plan, [&](const std::unique_ptr<Expression> *expression) {
 		if ((*expression)->HasSubquery()) {
 			valid = false;
 		}
@@ -279,7 +279,7 @@ void Planner::CreatePlan(SQLStatement &statement) {
 	}
 }
 
-shared_ptr<PreparedStatementData> Planner::PrepareSQLStatement(unique_ptr<SQLStatement> statement) {
+std::shared_ptr<PreparedStatementData> Planner::PrepareSQLStatement(std::unique_ptr<SQLStatement> statement) {
 	auto copied_statement = statement->Copy();
 	// create a plan of the underlying statement
 	// set PREPARE binding mode so that $params without supplied values create placeholder slots
@@ -287,7 +287,7 @@ shared_ptr<PreparedStatementData> Planner::PrepareSQLStatement(unique_ptr<SQLSta
 	binder->SetBindingMode(BindingMode::PREPARE);
 	CreatePlan(std::move(statement));
 	// now create the logical prepare
-	auto prepared_data = make_shared_ptr<PreparedStatementData>(copied_statement->type);
+	auto prepared_data = std::make_shared<PreparedStatementData>(copied_statement->type);
 	prepared_data->unbound_statement = std::move(copied_statement);
 	prepared_data->names = names;
 	prepared_data->types = types;
@@ -298,7 +298,7 @@ shared_ptr<PreparedStatementData> Planner::PrepareSQLStatement(unique_ptr<SQLSta
 	return prepared_data;
 }
 
-void Planner::CreatePlan(unique_ptr<SQLStatement> statement) {
+void Planner::CreatePlan(std::unique_ptr<SQLStatement> statement) {
 	D_ASSERT(statement);
 	Optimizer::OptimizeStatement(*binder, context, statement);
 
@@ -344,7 +344,7 @@ static bool OperatorSupportsSerialization(LogicalOperator &op) {
 	return op.SupportSerialization();
 }
 
-void Planner::VerifyPlan(ClientContext &context, unique_ptr<LogicalOperator> &op,
+void Planner::VerifyPlan(ClientContext &context, std::unique_ptr<LogicalOperator> &op,
                          optional_ptr<bound_parameter_map_t> map) {
 	if (!op) {
 		return;

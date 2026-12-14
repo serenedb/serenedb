@@ -37,7 +37,7 @@ private:
 //! The SpecificTypeMatcher class matches only a type out of a set of types
 class SetTypesMatcher : public TypeMatcher {
 public:
-	explicit SetTypesMatcher(vector<LogicalType> types_p) : types(std::move(types_p)) {
+	explicit SetTypesMatcher(std::vector<LogicalType> types_p) : types(std::move(types_p)) {
 	}
 
 	bool Match(const LogicalType &type_p) override {
@@ -50,7 +50,7 @@ public:
 	}
 
 private:
-	vector<LogicalType> types;
+	std::vector<LogicalType> types;
 };
 
 //! The NumericTypeMatcher class matches any numeric type (DECIMAL, INTEGER, etc...)

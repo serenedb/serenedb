@@ -32,8 +32,8 @@ namespace {
 
 template <class T>
 bool Execute(const BoundOperatorExpression &expr, Vector &left, idx_t count, Vector &result, bool negate) {
-	vector<T> constants;
-	vector<string> owned;
+	std::vector<T> constants;
+	std::vector<std::string> owned;
 	bool has_null = false;
 	auto &children = expr.GetChildren();
 	if (std::is_same<T, string_t>::value) {

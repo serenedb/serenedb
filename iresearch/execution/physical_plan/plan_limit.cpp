@@ -21,7 +21,7 @@ bool UseBatchLimit(PhysicalOperator &child_node, BoundLimitNode &limit_val, Boun
 #else
 	// we only want to use the batch limit when we are executing a complex query (e.g. involving a filter or join)
 	// if we are doing a limit over a table scan we are otherwise scanning a lot of rows just to throw them away
-	reference<PhysicalOperator> current_ref(child_node);
+	std::reference_wrapper<PhysicalOperator> current_ref(child_node);
 	bool finished = false;
 	while (!finished) {
 		auto &current_op = current_ref.get();

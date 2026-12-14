@@ -29,18 +29,18 @@ struct ReadArrowStream : ArrowTableFunction {
 		                                                     ReadArrowMultiFileSettings());
 	}
 
-	static unique_ptr<TableRef> ScanReplacement(ClientContext &context, ReplacementScanInput &input,
+	static std::unique_ptr<TableRef> ScanReplacement(ClientContext &context, ReplacementScanInput &input,
 	                                            optional_ptr<ReplacementScanData> data) {
 		auto table_name = ReplacementScan::GetFullPath(input);
 		if (!ReplacementScan::CanReplace(table_name, {"arrows", "arrow"})) {
 			return nullptr;
 		}
 
-		auto table_function = make_uniq<TableFunctionRef>();
-		vector<unique_ptr<ParsedExpression>> children;
+		auto table_function = std::make_unique<TableFunctionRef>();
+		std::vector<std::unique_ptr<ParsedExpression>> children;
 		auto table_name_expr = ConstantExpression::String(table_name);
 		children.push_back(std::move(table_name_expr));
-		auto function_expr = make_uniq<FunctionExpression>("read_arrow", std::move(children));
+		auto function_expr = std::make_unique<FunctionExpression>("read_arrow", std::move(children));
 		table_function->function = std::move(function_expr);
 
 		if (!FileSystem::HasGlob(table_name)) {

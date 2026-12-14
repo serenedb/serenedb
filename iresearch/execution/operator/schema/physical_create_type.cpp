@@ -9,7 +9,7 @@
 
 namespace duckdb {
 
-PhysicalCreateType::PhysicalCreateType(PhysicalPlan &physical_plan, unique_ptr<CreateTypeInfo> info_p,
+PhysicalCreateType::PhysicalCreateType(PhysicalPlan &physical_plan, std::unique_ptr<CreateTypeInfo> info_p,
                                        idx_t estimated_cardinality)
     : PhysicalOperator(physical_plan, PhysicalOperatorType::CREATE_TYPE, {LogicalType::BIGINT}, estimated_cardinality),
       info(std::move(info_p)) {
@@ -28,8 +28,8 @@ public:
 	string_set_t found_strings;
 };
 
-unique_ptr<GlobalSinkState> PhysicalCreateType::GetGlobalSinkState(ClientContext &context) const {
-	return make_uniq<CreateTypeGlobalState>(context);
+std::unique_ptr<GlobalSinkState> PhysicalCreateType::GetGlobalSinkState(ClientContext &context) const {
+	return std::make_unique<CreateTypeGlobalState>(context);
 }
 
 SinkResultType PhysicalCreateType::Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input) const {

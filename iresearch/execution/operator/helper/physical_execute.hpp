@@ -18,18 +18,18 @@ public:
 	static constexpr const PhysicalOperatorType TYPE = PhysicalOperatorType::EXECUTE;
 
 public:
-	PhysicalExecute(PhysicalPlan &physical_plan, PhysicalOperator &plan, shared_ptr<PreparedStatementData> prepared,
+	PhysicalExecute(PhysicalPlan &physical_plan, PhysicalOperator &plan, std::shared_ptr<PreparedStatementData> prepared,
 	                PreparedStatementEntry &statement, bool custom_plan);
 
 	PhysicalOperator &plan;
 	//! The prepared statement we are executing - kept alive here because it can own the plan we refer to
-	shared_ptr<PreparedStatementData> prepared;
+	std::shared_ptr<PreparedStatementData> prepared;
 	PreparedStatementEntry &statement;
 	bool custom_plan;
 
 public:
 	void CountExecution() const;
-	vector<const_reference<PhysicalOperator>> GetChildren() const override;
+	std::vector<std::reference_wrapper<const PhysicalOperator>> GetChildren() const override;
 
 public:
 	void BuildPipelines(Pipeline &current, MetaPipeline &meta_pipeline) override;

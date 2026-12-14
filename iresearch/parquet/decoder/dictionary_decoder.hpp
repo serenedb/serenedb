@@ -17,7 +17,7 @@
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/selection_vector.hpp"
-#include "iresearch/common/unique_ptr.hpp"
+#include <memory>
 #include "iresearch/planner/table_filter.hpp"
 
 namespace duckdb {
@@ -54,12 +54,12 @@ private:
 private:
 	ColumnReader &reader;
 	ResizeableBuffer &offset_buffer;
-	unique_ptr<RleBpDecoder> dict_decoder;
+	std::unique_ptr<RleBpDecoder> dict_decoder;
 	SelectionVector valid_sel;
 	SelectionVector dictionary_selection_vector;
 	idx_t dictionary_size;
 	buffer_ptr<DictionaryEntry> dictionary;
-	unsafe_unique_array<bool> filter_result;
+	std::unique_ptr<bool[]> filter_result;
 	idx_t filter_count;
 	bool can_have_nulls;
 };

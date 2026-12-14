@@ -21,7 +21,7 @@ public:
 	constexpr static const char *HUGEINT_MINIMUM_STRING = "-170141183460469231731687303715884105728";
 
 	//! Convert a hugeint object to a string
-	static string ToString(hugeint_t input);
+	static std::string ToString(hugeint_t input);
 
 	template <class T>
 	DUCKDB_API static bool TryCast(hugeint_t input, T &result);

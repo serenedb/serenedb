@@ -160,7 +160,7 @@ void ShellHighlight::PrintText(std::string_view text, PrintOutput output, PrintC
 		return;
 	}
 #endif
-	string terminal_code = TerminalCode(color, intensity);
+	std::string terminal_code = TerminalCode(color, intensity);
 	if (terminal_code.empty()) {
 		// no highlighting - print directly
 		state.Print(output, text.data(), text.size());
@@ -175,14 +175,14 @@ void ShellHighlight::PrintText(std::string_view text, PrintOutput output, Highli
 	PrintText(text, output, highlight_info.color, highlight_info.intensity);
 }
 
-void ShellHighlight::PrintError(string error_msg) {
+void ShellHighlight::PrintError(std::string error_msg) {
 	if (error_msg.empty()) {
 		return;
 	}
-	vector<duckdb::SimplifiedToken> tokens;
-	string error_type;
+	std::vector<duckdb::SimplifiedToken> tokens;
+	std::string error_type;
 	const auto error_location = error_msg.find("Error: ");
-	if (error_location != string::npos) {
+	if (error_location != std::string::npos) {
 		error_type = error_msg.substr(0, error_location + 6);
 		error_msg = error_msg.substr(error_location + 7);
 	}
@@ -241,21 +241,21 @@ void ShellHighlight::PrintError(string error_msg) {
 		idx_t start = tokens[i].start;
 		idx_t end = i + 1 == tokens.size() ? error_msg.size() : tokens[i + 1].start;
 		if (end > start) {
-			string error_print = error_msg.substr(tokens[i].start, end - start);
+			std::string error_print = error_msg.substr(tokens[i].start, end - start);
 			PrintText(error_print, PrintOutput::STDERR, element_type);
 		}
 	}
 	PrintText("\n", PrintOutput::STDERR, PrintColor::STANDARD, PrintIntensity::STANDARD);
 }
 
-HighlightElementType ShellHighlight::TryGetHighlightElement(const char *element_type, string &error_msg) {
+HighlightElementType ShellHighlight::TryGetHighlightElement(const char *element_type, std::string &error_msg) {
 	for (idx_t i = 0; highlight_elements[i].name; i++) {
 		if (absl::EqualsIgnoreCase(element_type, highlight_elements[i].name)) {
 			return static_cast<HighlightElementType>(i);
 		}
 	}
 	// element not found
-	string supported_options;
+	std::string supported_options;
 	for (idx_t i = 0; highlight_elements[i].name; i++) {
 		absl::StrAppend(&supported_options, supported_options.empty() ? "" : ", ", highlight_elements[i].name);
 	}
@@ -328,7 +328,7 @@ void ShellHighlight::SetColor(HighlightElementType element_type, PrintColor prin
 }
 
 bool ShellHighlight::SetColor(const char *element_type, const char *color, const char *intensity) {
-	string error_msg;
+	std::string error_msg;
 	auto element = TryGetHighlightElement(element_type, error_msg);
 	if (element == HighlightElementType::NONE && !error_msg.empty()) {
 		state.Print(PrintOutput::STDERR, error_msg);
@@ -626,7 +626,7 @@ optional_ptr<const HighlightColorInfo> ShellHighlight::GetColorInfo(PrintColor c
 	return highlight_color_info[static_cast<uint16_t>(color)];
 }
 
-bool ShellHighlight::TryGetPrintColor(const char *name, PrintColor &result, string &error_msg) {
+bool ShellHighlight::TryGetPrintColor(const char *name, PrintColor &result, std::string &error_msg) {
 	for (idx_t i = 0; highlight_color_info[i].color_name; i++) {
 		if (absl::EqualsIgnoreCase(name, highlight_color_info[i].color_name)) {
 			result = static_cast<PrintColor>(i);
@@ -634,7 +634,7 @@ bool ShellHighlight::TryGetPrintColor(const char *name, PrintColor &result, stri
 		}
 	}
 	// not found
-	vector<string> color_names;
+	std::vector<std::string> color_names;
 	for (idx_t i = 0; highlight_color_info[i].color_name; i++) {
 		color_names.push_back(highlight_color_info[i].color_name);
 	}
@@ -644,7 +644,7 @@ bool ShellHighlight::TryGetPrintColor(const char *name, PrintColor &result, stri
 	return false;
 }
 
-string ShellHighlight::TerminalCode(PrintColor color, PrintIntensity intensity) {
+std::string ShellHighlight::TerminalCode(PrintColor color, PrintIntensity intensity) {
 	const auto intensity_code = [&]() -> std::string_view {
 		switch (intensity) {
 		case PrintIntensity::BOLD:
@@ -662,7 +662,7 @@ string ShellHighlight::TerminalCode(PrintColor color, PrintIntensity intensity) 
 		}
 	}();
 	if (color == PrintColor::STANDARD) {
-		return string(intensity_code);
+		return std::string(intensity_code);
 	}
 	if (color >= PrintColor::RED && color <= PrintColor::BRIGHTGRAY) {
 		// standard colors have as codes \033[31m through \033[37m

@@ -481,7 +481,7 @@ bool Terminal::TryGetBackgroundColor(TerminalColor &color) {
 	// the terminal does not support OSC 11 - instead of blocking on a response that will never come.
 	if (write(ofd, "\x1b]11;?\007\x1b[c", 10) == 10) {
 		// Read the response: until the DA1 response ("\x1b[?<params>c")
-		string buf;
+		std::string buf;
 		char read_buf[1];
 		bool found_da1 = false;
 		idx_t da1_start = 0;

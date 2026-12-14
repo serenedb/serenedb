@@ -12,7 +12,7 @@
 #include <span>
 
 #include "iresearch/common/optional_idx.hpp"
-#include "iresearch/common/unordered_set.hpp"
+#include "iresearch/utils/containers/node_hash_set.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/logical_operator.hpp"
@@ -28,22 +28,22 @@ public:
 	static constexpr const LogicalOperatorType TYPE = LogicalOperatorType::LOGICAL_PROJECTION;
 
 public:
-	LogicalProjection(TableIndex table_index, vector<unique_ptr<Expression>> select_list);
+	LogicalProjection(TableIndex table_index, std::vector<std::unique_ptr<Expression>> select_list);
 
 	TableIndex table_index;
 
 public:
 	//! Projects every column of the child unchanged
-	static unique_ptr<LogicalProjection> CreateIdentity(TableIndex table_index, unique_ptr<LogicalOperator> child);
-	static unique_ptr<LogicalProjection> CreateResolvedIdentity(TableIndex table_index,
-	                                                            unique_ptr<LogicalOperator> child);
+	static std::unique_ptr<LogicalProjection> CreateIdentity(TableIndex table_index, std::unique_ptr<LogicalOperator> child);
+	static std::unique_ptr<LogicalProjection> CreateResolvedIdentity(TableIndex table_index,
+	                                                            std::unique_ptr<LogicalOperator> child);
 
-	vector<ColumnBinding> GetColumnBindings() override;
+	std::vector<ColumnBinding> GetColumnBindings() override;
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
 
-	vector<TableIndex> GetTableIndex() const override;
-	string GetName() const override;
+	std::vector<TableIndex> GetTableIndex() const override;
+	std::string GetName() const override;
 
 	const Expression &GetExpression(ColumnBinding binding) const;
 	const Expression &GetExpression(ProjectionIndex proj_index) const;
@@ -51,10 +51,10 @@ public:
 
 	static optional_ptr<LogicalProjection> Writable(optional_ptr<LogicalOperator> op);
 	template <class F>
-	static bool TryInline(optional_ptr<LogicalOperator> op, std::span<unique_ptr<Expression>> inputs, F &&input_of);
-	static bool TryInline(optional_ptr<LogicalOperator> op, std::span<unique_ptr<Expression>> inputs, TableIndex table);
+	static bool TryInline(optional_ptr<LogicalOperator> op, std::span<std::unique_ptr<Expression>> inputs, F &&input_of);
+	static bool TryInline(optional_ptr<LogicalOperator> op, std::span<std::unique_ptr<Expression>> inputs, TableIndex table);
 	static bool TryInlineChild(LogicalOperator &op);
-	static bool TryInlineChild(LogicalOperator &op, const unordered_set<TableIndex> &children);
+	static bool TryInlineChild(LogicalOperator &op, const irs::containers::NodeHashSet<TableIndex> &children);
 
 protected:
 	void ResolveTypes() override;
@@ -62,7 +62,7 @@ protected:
 };
 
 template <class F>
-bool LogicalProjection::TryInline(optional_ptr<LogicalOperator> op, std::span<unique_ptr<Expression>> inputs,
+bool LogicalProjection::TryInline(optional_ptr<LogicalOperator> op, std::span<std::unique_ptr<Expression>> inputs,
                                   F &&input_of) {
 	auto projection = Writable(op);
 	if (!projection) {
@@ -88,7 +88,7 @@ bool LogicalProjection::TryInline(optional_ptr<LogicalOperator> op, std::span<un
 	}
 	for (auto &expr : projection->expressions) {
 		ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
-		    expr, [&](BoundColumnRefExpression &ref, unique_ptr<Expression> &slot) {
+		    expr, [&](BoundColumnRefExpression &ref, std::unique_ptr<Expression> &slot) {
 			    const optional_idx input = input_of(ref);
 			    if (!input.IsValid() || !inputs[input.GetIndex()]) {
 				    return;

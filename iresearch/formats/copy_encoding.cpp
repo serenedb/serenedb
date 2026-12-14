@@ -23,7 +23,7 @@ namespace {
 		const auto lead = static_cast<uint8_t>(utf8[at]);
 		const idx_t length = Utf8Proc::ClassifyLead(lead).claimed;
 		if (length > 2 || (length == 2 && lead > 0xC3)) {
-			string bytes;
+			std::string bytes;
 			for (idx_t i = at; i < at + length; i++) {
 				absl::StrAppend(&bytes, i == at ? "0x" : " 0x",
 				                absl::Hex(static_cast<uint8_t>(utf8[i]), absl::kZeroPad2));
@@ -38,7 +38,7 @@ namespace {
 
 } // namespace
 
-std::optional<TextEncoding> CopyOutputEncoding(const string &name) {
+std::optional<TextEncoding> CopyOutputEncoding(const std::string &name) {
 	if (name == "utf-8") {
 		return std::nullopt;
 	}
@@ -63,7 +63,7 @@ std::optional<TextEncoding> CopyOutputEncoding(const string &name) {
 CopyEncoder::CopyEncoder(TextEncoding encoding_p) : encoding(encoding_p) {
 }
 
-void CopyEncoder::Encode(std::string_view input, string &out) {
+void CopyEncoder::Encode(std::string_view input, std::string &out) {
 	if (!carry.empty()) {
 		const idx_t length = Utf8Proc::ClassifyLead(static_cast<uint8_t>(carry[0])).claimed;
 		const idx_t take = MinValue<idx_t>(length - carry.size(), input.size());
@@ -83,7 +83,7 @@ void CopyEncoder::Encode(std::string_view input, string &out) {
 	}
 }
 
-void CopyEncoder::EncodeComplete(std::string_view data, string &out) const {
+void CopyEncoder::EncodeComplete(std::string_view data, std::string &out) const {
 	const idx_t old = out.size();
 	switch (encoding) {
 	case TextEncoding::LATIN1: {

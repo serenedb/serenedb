@@ -28,7 +28,7 @@ private:
 		explicit MaterializedCTEInfo(LogicalOperator &cte) : materialized_cte(cte) {
 		}
 		LogicalOperator &materialized_cte;
-		vector<reference<LogicalCTERef>> references;
+		std::vector<std::reference_wrapper<LogicalCTERef>> references;
 		idx_t position = 0;
 		idx_t body_begin = 0;
 		idx_t body_end = 0;
@@ -39,7 +39,7 @@ private:
 
 private:
 	Optimizer &optimizer;
-	vector<unique_ptr<MaterializedCTEInfo>> ctes;
+	std::vector<std::unique_ptr<MaterializedCTEInfo>> ctes;
 	irs::containers::FlatHashMap<TableIndex, MaterializedCTEInfo *> cte_info_map;
 	idx_t cte_count = 0;
 };

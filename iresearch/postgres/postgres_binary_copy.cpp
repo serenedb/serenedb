@@ -49,33 +49,33 @@ struct PostgresBinaryCopyGlobalState : public GlobalFunctionData {
 	}
 
 public:
-	unique_ptr<BufferedFileWriter> file_writer;
+	std::unique_ptr<BufferedFileWriter> file_writer;
 	PostgresCopyState copy_state;
 };
 
 struct PostgresBinaryWriteBindData : public TableFunctionData {};
 
-unique_ptr<FunctionData> PostgresBinaryCopyFunction::PostgresBinaryWriteBind(ClientContext &context,
+std::unique_ptr<FunctionData> PostgresBinaryCopyFunction::PostgresBinaryWriteBind(ClientContext &context,
                                                                              CopyFunctionBindInput &input,
-                                                                             const vector<Identifier> &names,
-                                                                             const vector<LogicalType> &sql_types) {
-	return make_uniq<PostgresBinaryWriteBindData>();
+                                                                             const std::vector<Identifier> &names,
+                                                                             const std::vector<LogicalType> &sql_types) {
+	return std::make_unique<PostgresBinaryWriteBindData>();
 }
 
-unique_ptr<GlobalFunctionData>
+std::unique_ptr<GlobalFunctionData>
 PostgresBinaryCopyFunction::PostgresBinaryWriteInitializeGlobal(ClientContext &context, FunctionData &bind_data,
-                                                                const string &file_path) {
-	auto result = make_uniq<PostgresBinaryCopyGlobalState>(context);
+                                                                const std::string &file_path) {
+	auto result = std::make_unique<PostgresBinaryCopyGlobalState>(context);
 	auto &fs = FileSystem::GetFileSystem(context);
-	result->file_writer = make_uniq<BufferedFileWriter>(fs, file_path);
+	result->file_writer = std::make_unique<BufferedFileWriter>(fs, file_path);
 	// write the header
 	result->WriteHeader();
 	return std::move(result);
 }
 
-unique_ptr<LocalFunctionData>
+std::unique_ptr<LocalFunctionData>
 PostgresBinaryCopyFunction::PostgresBinaryWriteInitializeLocal(ExecutionContext &context, FunctionData &bind_data_p) {
-	return make_uniq<LocalFunctionData>();
+	return std::make_unique<LocalFunctionData>();
 }
 
 void PostgresBinaryCopyFunction::PostgresBinaryWriteSink(ExecutionContext &context, FunctionData &bind_data_p,
@@ -97,14 +97,14 @@ void PostgresBinaryCopyFunction::PostgresBinaryWriteFinalize(ClientContext &cont
 }
 
 struct PostgresBinaryReadBindData : public TableFunctionData {
-	string file_path;
-	vector<Identifier> names;
-	vector<LogicalType> types;
-	vector<PostgresType> postgres_types;
+	std::string file_path;
+	std::vector<Identifier> names;
+	std::vector<LogicalType> types;
+	std::vector<PostgresType> postgres_types;
 	idx_t buffer_size = PostgresBinaryFileReader::DEFAULT_BUFFER_SIZE;
 
-	unique_ptr<FunctionData> Copy() const override {
-		auto copy = make_uniq<PostgresBinaryReadBindData>();
+	std::unique_ptr<FunctionData> Copy() const override {
+		auto copy = std::make_unique<PostgresBinaryReadBindData>();
 		copy->file_path = file_path;
 		copy->names = names;
 		copy->types = types;
@@ -119,15 +119,15 @@ struct PostgresBinaryReadBindData : public TableFunctionData {
 };
 
 struct PostgresBinaryReadGlobalState : public GlobalTableFunctionState {
-	unique_ptr<PostgresBinaryFileReader> reader;
+	std::unique_ptr<PostgresBinaryFileReader> reader;
 	bool finished = false;
 };
 
-unique_ptr<FunctionData> PostgresBinaryCopyFunction::PostgresBinaryReadBind(ClientContext &context,
+std::unique_ptr<FunctionData> PostgresBinaryCopyFunction::PostgresBinaryReadBind(ClientContext &context,
                                                                             CopyFromFunctionBindInput &info,
-                                                                            vector<Identifier> &expected_names,
-                                                                            vector<LogicalType> &expected_types) {
-	auto result = make_uniq<PostgresBinaryReadBindData>();
+                                                                            std::vector<Identifier> &expected_names,
+                                                                            std::vector<LogicalType> &expected_types) {
+	auto result = std::make_unique<PostgresBinaryReadBindData>();
 	result->file_path = info.info.file_path;
 	result->names = expected_names;
 	result->types = expected_types;
@@ -137,12 +137,12 @@ unique_ptr<FunctionData> PostgresBinaryCopyFunction::PostgresBinaryReadBind(Clie
 	return std::move(result);
 }
 
-static unique_ptr<GlobalTableFunctionState> PostgresBinaryReadInitGlobal(ClientContext &context,
+static std::unique_ptr<GlobalTableFunctionState> PostgresBinaryReadInitGlobal(ClientContext &context,
                                                                          TableFunctionInitInput &input) {
 	auto &bind_data = input.bind_data->Cast<PostgresBinaryReadBindData>();
-	auto result = make_uniq<PostgresBinaryReadGlobalState>();
+	auto result = std::make_unique<PostgresBinaryReadGlobalState>();
 	PostgresTypeConfig type_config = PostgresTypeConfig::FromContext(context);
-	result->reader = make_uniq<PostgresBinaryFileReader>(context, bind_data.file_path, bind_data.types,
+	result->reader = std::make_unique<PostgresBinaryFileReader>(context, bind_data.file_path, bind_data.types,
 	                                                     bind_data.postgres_types, type_config, bind_data.buffer_size);
 	return std::move(result);
 }
@@ -157,10 +157,10 @@ static void PostgresBinaryReadScan(ClientContext &context, TableFunctionInput &d
 	}
 }
 
-static unique_ptr<FunctionData> ReadPostgresBinaryBind(ClientContext &context, TableFunctionBindInput &input,
-                                                       vector<LogicalType> &return_types, vector<Identifier> &names) {
-	auto result = make_uniq<PostgresBinaryReadBindData>();
-	result->file_path = input.inputs[0].GetValue<string>();
+static std::unique_ptr<FunctionData> ReadPostgresBinaryBind(ClientContext &context, TableFunctionBindInput &input,
+                                                       std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
+	auto result = std::make_unique<PostgresBinaryReadBindData>();
+	result->file_path = input.inputs[0].GetValue<std::string>();
 	context.CheckFileAccess(result->file_path, RoleCapability::ReadServerFiles);
 
 	if (!input.named_parameters.contains("columns")) {
@@ -172,7 +172,7 @@ static unique_ptr<FunctionData> ReadPostgresBinaryBind(ClientContext &context, T
 	auto &struct_type = columns.type();
 	for (idx_t i = 0; i < column_map.size(); i++) {
 		auto &col_name = StructType::GetChildName(struct_type, i);
-		auto col_type_str = column_map[i].GetValue<string>();
+		auto col_type_str = column_map[i].GetValue<std::string>();
 		auto col_type = TransformStringToLogicalType(col_type_str, context);
 
 		names.push_back(col_name);
@@ -199,9 +199,9 @@ static void PostgresBinaryReadSerialize(Serializer &serializer, const optional_p
 	serializer.WriteProperty(103, "buffer_size", bind_data.buffer_size);
 }
 
-static unique_ptr<FunctionData> PostgresBinaryReadDeserialize(Deserializer &deserializer,
+static std::unique_ptr<FunctionData> PostgresBinaryReadDeserialize(Deserializer &deserializer,
                                                               BoundTableFunction &function) {
-	auto result = make_uniq<PostgresBinaryReadBindData>();
+	auto result = std::make_unique<PostgresBinaryReadBindData>();
 	deserializer.ReadProperty(100, "file_path", result->file_path);
 	deserializer.ReadProperty(101, "names", result->names);
 	deserializer.ReadProperty(102, "types", result->types);

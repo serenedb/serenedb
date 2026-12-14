@@ -13,38 +13,38 @@ enum class S3EndpointMode : uint8_t { AUTOMATIC, EXPLICIT };
 
 class S3SSECustomerKey {
 public:
-	static S3SSECustomerKey Create(const string &key);
+	static S3SSECustomerKey Create(const std::string &key);
 
 public:
-	const string &GetKey() const {
+	const std::string &GetKey() const {
 		return key;
 	}
-	const string &GetKeyMD5() const {
+	const std::string &GetKeyMD5() const {
 		return key_md5;
 	}
 	bool operator==(const S3SSECustomerKey &other) const;
 
 private:
-	S3SSECustomerKey(string key_p, string key_md5_p);
+	S3SSECustomerKey(std::string key_p, std::string key_md5_p);
 
 private:
-	string key;
-	string key_md5;
+	std::string key;
+	std::string key_md5;
 };
 
 struct S3AuthCredentials {
-	string region;
-	string access_key_id;
-	string secret_access_key;
-	string session_token;
-	string oauth2_bearer_token;
+	std::string region;
+	std::string access_key_id;
+	std::string secret_access_key;
+	std::string session_token;
+	std::string oauth2_bearer_token;
 	bool from_chain = false;
 
 	bool operator==(const S3AuthCredentials &other) const;
 };
 
 struct S3AuthURLParams {
-	static S3URLStyle ParseStyle(const string &url_style);
+	static S3URLStyle ParseStyle(const std::string &url_style);
 
 	NormalizedS3Endpoint endpoint;
 	S3EndpointMode endpoint_mode = S3EndpointMode::AUTOMATIC;
@@ -56,12 +56,12 @@ struct S3AuthURLParams {
 
 struct S3AuthRequestOptions {
 	//! Server-side encryption
-	string kms_key_id;
-	optional<S3SSECustomerKey> sse_customer_key;
+	std::string kms_key_id;
+	std::optional<S3SSECustomerKey> sse_customer_key;
 
 	//! Request billing
 	bool requester_pays = false;
-	string user_project;
+	std::string user_project;
 
 	bool operator==(const S3AuthRequestOptions &other) const;
 };
@@ -83,9 +83,9 @@ struct S3AuthConfig {
 	bool use_credential_chain = false;
 
 	//! Endpoint and URL behavior
-	string endpoint;
+	std::string endpoint;
 	S3EndpointMode endpoint_mode = S3EndpointMode::AUTOMATIC;
-	string url_style;
+	std::string url_style;
 	bool use_ssl = true;
 	bool compatibility_mode = false;
 
@@ -161,7 +161,7 @@ public:
 	const S3AuthRefreshIdentity &GetRefreshIdentity() const {
 		return refresh_identity;
 	}
-	S3AuthParams WithRegion(string region) const;
+	S3AuthParams WithRegion(std::string region) const;
 	S3AuthParams WithCurrentCredentials() const;
 	bool operator==(const S3AuthParams &other) const;
 
@@ -178,11 +178,11 @@ private:
 
 struct S3AuthResolver {
 	static S3AuthParams Resolve(optional_ptr<FileOpener> opener, FileOpenerInfo &info);
-	static S3AuthParams Resolve(S3KeyValueReader &secret_reader, const string &file_path);
-	static S3AuthParams Resolve(S3AuthConfig config, const string &file_path);
+	static S3AuthParams Resolve(S3KeyValueReader &secret_reader, const std::string &file_path);
+	static S3AuthParams Resolve(S3AuthConfig config, const std::string &file_path);
 
 private:
-	static S3AuthConfig ReadConfig(S3KeyValueReader &secret_reader, const string &file_path);
+	static S3AuthConfig ReadConfig(S3KeyValueReader &secret_reader, const std::string &file_path);
 };
 
 struct AWSEnvironmentCredentialsProvider {

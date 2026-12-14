@@ -9,7 +9,7 @@
 #pragma once
 
 #include "iresearch/transaction/transaction.hpp"
-#include "iresearch/common/mutex.hpp"
+#include <absl/synchronization/mutex.h>
 #include "iresearch/clickhouse/clickhouse_connection.hpp"
 #include "iresearch/clickhouse/storage/clickhouse_connection_pool.hpp"
 

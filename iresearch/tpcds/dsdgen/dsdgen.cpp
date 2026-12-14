@@ -233,8 +233,8 @@ static bool DSDGenPhysicalTableMatches(int table_id, int physical_table_id) {
 
 template <class T>
 static void CreateTPCDSTable(ClientContext &context, const Identifier &catalog_name, const Identifier &schema,
-                             string suffix, bool keys, bool overwrite) {
-	auto info = make_uniq<CreateTableInfo>();
+                             std::string suffix, bool keys, bool overwrite) {
+	auto info = std::make_unique<CreateTableInfo>();
 	info->SetQualifiedName(QualifiedName(catalog_name, schema, Identifier(T::Name + suffix)));
 	info->on_conflict = overwrite ? OnCreateConflict::REPLACE_ON_CONFLICT : OnCreateConflict::ERROR_ON_CONFLICT;
 	info->temporary = false;
@@ -242,18 +242,18 @@ static void CreateTPCDSTable(ClientContext &context, const Identifier &catalog_n
 		info->columns.AddColumn(ColumnDefinition(T::Columns[i], T::Types[i]));
 	}
 	if (keys) {
-		duckdb::vector<duckdb::Identifier> pk_columns;
+		std::vector<duckdb::Identifier> pk_columns;
 		for (idx_t i = 0; i < T::PrimaryKeyCount; i++) {
 			pk_columns.emplace_back(T::PrimaryKeyColumns[i]);
 		}
-		info->constraints.push_back(make_uniq<UniqueConstraint>(std::move(pk_columns), true));
+		info->constraints.push_back(std::make_unique<UniqueConstraint>(std::move(pk_columns), true));
 	}
 	auto &catalog = Catalog::GetCatalog(context, catalog_name);
 	catalog.CreateTable(context, std::move(info));
 }
 
 void DSDGenWrapper::CreateTPCDSSchema(ClientContext &context, const Identifier &catalog, const Identifier &schema,
-                                      string suffix, bool keys, bool overwrite) {
+                                      std::string suffix, bool keys, bool overwrite) {
 	CreateTPCDSTable<CallCenterInfo>(context, catalog, schema, suffix, keys, overwrite);
 	CreateTPCDSTable<CatalogPageInfo>(context, catalog, schema, suffix, keys, overwrite);
 	CreateTPCDSTable<CatalogReturnsInfo>(context, catalog, schema, suffix, keys, overwrite);
@@ -284,12 +284,12 @@ DSDGenGenerator::~DSDGenGenerator() {
 }
 
 struct TPCDSDSDGenParameters {
-	TPCDSDSDGenParameters(ClientContext &context, Catalog &catalog, const Identifier &schema, const string &suffix) {
+	TPCDSDSDGenParameters(ClientContext &context, Catalog &catalog, const Identifier &schema, const std::string &suffix) {
 		tables.resize(DBGEN_VERSION);
 		appends.resize(DBGEN_VERSION);
 		for (auto table_id = CALL_CENTER; table_id < DBGEN_VERSION; table_id++) {
 			auto table_def = GetTDefByNumber(table_id);
-			auto table_name = string(table_def.name) + suffix;
+			auto table_name = std::string(table_def.name) + suffix;
 			tables[table_id] = catalog.GetEntry<TableCatalogEntry>(
 			    context, QualifiedName(catalog.GetName(), schema, Identifier(table_name)));
 			appends[table_id] = tables[table_id]->BeginAppend(context);
@@ -302,14 +302,14 @@ struct TPCDSDSDGenParameters {
 		}
 	}
 
-	vector<optional_ptr<TableCatalogEntry>> tables;
-	vector<unique_ptr<TableAppend>> appends;
+	std::vector<optional_ptr<TableCatalogEntry>> tables;
+	std::vector<std::unique_ptr<TableAppend>> appends;
 };
 
 class TPCDSDataAppender {
 public:
 	TPCDSDataAppender(ClientContext &context, TPCDSDSDGenParameters &parameters, double scale,
-	                  optional_ptr<atomic<idx_t>> generated_work_counter = nullptr, int target_table = -1)
+	                  optional_ptr<std::atomic<idx_t>> generated_work_counter = nullptr, int target_table = -1)
 	    : context(context), parameters(parameters), scale(scale), generated_work_counter(generated_work_counter) {
 		append_info.resize(DBGEN_VERSION);
 		for (auto table_id = CALL_CENTER; table_id < DBGEN_VERSION; table_id++) {
@@ -317,7 +317,7 @@ public:
 				continue;
 			}
 			auto append =
-			    make_uniq<tpcds_append_information>(context, *parameters.tables[table_id], *parameters.appends[table_id]);
+			    std::make_unique<tpcds_append_information>(context, *parameters.tables[table_id], *parameters.appends[table_id]);
 			append->table_def = GetTDefByNumber(table_id);
 			append_info[table_id] = std::move(append);
 		}
@@ -406,19 +406,19 @@ private:
 	ClientContext &context;
 	TPCDSDSDGenParameters &parameters;
 	double scale;
-	optional_ptr<atomic<idx_t>> generated_work_counter;
+	optional_ptr<std::atomic<idx_t>> generated_work_counter;
 	idx_t generated_work = 0;
-	duckdb::vector<duckdb::unique_ptr<tpcds_append_information>> append_info;
+	std::vector<std::unique_ptr<tpcds_append_information>> append_info;
 };
 
 struct FinishedDSDGenAppender {
-	FinishedDSDGenAppender(DSDGenWorkItem work_item, unique_ptr<TPCDSDataAppender> appender)
+	FinishedDSDGenAppender(DSDGenWorkItem work_item, std::unique_ptr<TPCDSDataAppender> appender)
 	    : work_item(work_item), appender(std::move(appender)) {
 	}
 
 	DSDGenWorkItem work_item;
 	// Appenders own chunks and append state that must stay stable after worker tasks are scheduled.
-	unique_ptr<TPCDSDataAppender> appender;
+	std::unique_ptr<TPCDSDataAppender> appender;
 };
 
 class ParallelTPCDSAppendTask : public BaseExecutorTask {
@@ -432,7 +432,7 @@ public:
 		appender.Flush();
 	}
 
-	string TaskType() const override {
+	std::string TaskType() const override {
 		return "ParallelTPCDSAppend";
 	}
 
@@ -444,7 +444,7 @@ private:
 class TPCDSDSDGenGenerator : public DSDGenGenerator {
 public:
 	TPCDSDSDGenGenerator(ClientContext &context, double scale, const Identifier &catalog_name,
-	                     const Identifier &schema, string suffix)
+	                     const Identifier &schema, std::string suffix)
 	    : context(context), scale(scale), catalog_name(catalog_name), schema(schema), suffix(std::move(suffix)) {
 		if (Value::IsNan(scale)) {
 			throw InvalidInputException("DSDGen requires a valid scale factor");
@@ -472,7 +472,7 @@ public:
 		InitializeDSDgen(scale);
 		InitializeWork();
 		parameters =
-		    make_uniq<TPCDSDSDGenParameters>(context, Catalog::GetCatalog(context, catalog_name), schema, this->suffix);
+		    std::make_unique<TPCDSDSDGenParameters>(context, Catalog::GetCatalog(context, catalog_name), schema, this->suffix);
 
 #ifndef DUCKDB_NO_THREADS
 		auto thread_count = TaskScheduler::QueryThreads(context);
@@ -597,7 +597,7 @@ private:
 		if (parallel_work_offset < parallel_work_items.size()) {
 			TaskExecutor executor(context);
 
-			vector<unique_ptr<TPCDSDataAppender>> new_appenders;
+			std::vector<std::unique_ptr<TPCDSDataAppender>> new_appenders;
 			new_appenders.reserve(parallel_thread_count);
 			auto launched_offset = parallel_work_offset;
 			for (idx_t thread_idx = 0; thread_idx < parallel_thread_count &&
@@ -605,10 +605,10 @@ private:
 			     thread_idx++, launched_offset++) {
 				auto &work_item = parallel_work_items[launched_offset];
 				new_appenders.push_back(
-				    make_uniq<TPCDSDataAppender>(context, *parameters, scale, &generated_work, work_item.table_id));
+				    std::make_unique<TPCDSDataAppender>(context, *parameters, scale, &generated_work, work_item.table_id));
 			}
 			for (auto &appender : new_appenders) {
-				auto task = make_uniq<ParallelTPCDSAppendTask>(executor, *appender,
+				auto task = std::make_unique<ParallelTPCDSAppendTask>(executor, *appender,
 				                                               parallel_work_items[parallel_work_offset]);
 				executor.ScheduleTask(std::move(task));
 				parallel_work_offset++;
@@ -616,7 +616,7 @@ private:
 			executor.WorkOnTasks();
 			for (idx_t appender_idx = 0; appender_idx < new_appenders.size(); appender_idx++) {
 				auto work_item_idx = parallel_work_offset - new_appenders.size() + appender_idx;
-				finished_appenders.push_back(make_uniq<FinishedDSDGenAppender>(
+				finished_appenders.push_back(std::make_unique<FinishedDSDGenAppender>(
 				    parallel_work_items[work_item_idx], std::move(new_appenders[appender_idx])));
 			}
 			return false;
@@ -629,7 +629,7 @@ private:
 	void InitializeAppendInfo() {
 		append_info.resize(DBGEN_VERSION);
 		for (int table_idx = CALL_CENTER; table_idx < DBGEN_VERSION; table_idx++) {
-			auto append = make_uniq<tpcds_append_information>(context, *parameters->tables[table_idx],
+			auto append = std::make_unique<tpcds_append_information>(context, *parameters->tables[table_idx],
 			                                                  *parameters->appends[table_idx]);
 			append->table_def = GetTDefByNumber(table_idx);
 			append_info[table_idx] = std::move(append);
@@ -776,22 +776,22 @@ private:
 	double scale;
 	Identifier catalog_name;
 	Identifier schema;
-	string suffix;
-	unique_ptr<TPCDSDSDGenParameters> parameters;
-	duckdb::vector<duckdb::unique_ptr<tpcds_append_information>> append_info;
-	atomic<bool> finished {false};
+	std::string suffix;
+	std::unique_ptr<TPCDSDSDGenParameters> parameters;
+	std::vector<std::unique_ptr<tpcds_append_information>> append_info;
+	std::atomic<bool> finished {false};
 	DSDGenMode mode = DSDGenMode::SEQUENTIAL;
 	bool can_yield = true;
 	idx_t total_work = 0;
-	atomic<idx_t> generated_work {0};
-	atomic<idx_t> flushed_work {0};
+	std::atomic<idx_t> generated_work {0};
+	std::atomic<idx_t> flushed_work {0};
 	idx_t row_batch_size = DSDGEN_MIN_ROW_BATCH_SIZE;
 
 	idx_t parallel_thread_count = 1;
-	vector<DSDGenWorkItem> parallel_work_items;
+	std::vector<DSDGenWorkItem> parallel_work_items;
 	idx_t parallel_work_offset = 0;
-	vector<unique_ptr<FinishedDSDGenAppender>> finished_appenders;
-	vector<int> parallel_next_flush_step;
+	std::vector<std::unique_ptr<FinishedDSDGenAppender>> finished_appenders;
+	std::vector<int> parallel_next_flush_step;
 
 	int table_id = CALL_CENTER;
 	bool table_started = false;
@@ -804,16 +804,16 @@ private:
 	std::thread::id sequential_thread_id;
 };
 
-unique_ptr<DSDGenGenerator> CreateDSDGenGenerator(ClientContext &context, double sf, const Identifier &catalog,
-                                                  const Identifier &schema, string suffix) {
-	return make_uniq<TPCDSDSDGenGenerator>(context, sf, catalog, schema, std::move(suffix));
+std::unique_ptr<DSDGenGenerator> CreateDSDGenGenerator(ClientContext &context, double sf, const Identifier &catalog,
+                                                  const Identifier &schema, std::string suffix) {
+	return std::make_unique<TPCDSDSDGenGenerator>(context, sf, catalog, schema, std::move(suffix));
 }
 
 uint32_t DSDGenWrapper::QueriesCount() {
 	return TPCDS_QUERIES_COUNT;
 }
 
-string DSDGenWrapper::GetQuery(int query) {
+std::string DSDGenWrapper::GetQuery(int query) {
 	if (query <= 0 || query > TPCDS_QUERIES_COUNT) {
 		throw SyntaxException("Out of range TPC-DS query number %d", query);
 	}
@@ -822,13 +822,13 @@ string DSDGenWrapper::GetQuery(int query) {
 
 //! Q9 compares store_sales counts against thresholds that qgen draws from a range proportional to the store_sales
 //! row count, i.e. to the scale factor; scale the stored SF 1 thresholds so the CASE branches keep their selectivity
-static string ScaleQ9Thresholds(const string &query, double sf) {
-	string result;
+static std::string ScaleQ9Thresholds(const std::string &query, double sf) {
+	std::string result;
 	idx_t pos = 0;
 	idx_t scaled_count = 0;
 	while (pos < query.size()) {
 		auto start = query.find(") > ", pos);
-		if (start == string::npos) {
+		if (start == std::string::npos) {
 			break;
 		}
 		start += 4;
@@ -845,7 +845,7 @@ static string ScaleQ9Thresholds(const string &query, double sf) {
 			continue;
 		}
 		auto scaled = MaxValue<int64_t>(1, static_cast<int64_t>(std::llround(static_cast<double>(threshold) * sf)));
-		result += to_string(scaled);
+		result += std::to_string(scaled);
 		scaled_count++;
 	}
 	result += query.substr(pos);
@@ -853,7 +853,7 @@ static string ScaleQ9Thresholds(const string &query, double sf) {
 	return result;
 }
 
-string DSDGenWrapper::GetQuery(int query, double sf) {
+std::string DSDGenWrapper::GetQuery(int query, double sf) {
 	if (Value::IsNan(sf) || sf <= 0 || sf > DSDGEN_MAX_SCALE_FACTOR) {
 		throw InvalidInputException("TPC-DS queries require a scale factor between 0 and %d", DSDGEN_MAX_SCALE_FACTOR);
 	}
@@ -864,7 +864,7 @@ string DSDGenWrapper::GetQuery(int query, double sf) {
 	return ScaleQ9Thresholds(result, sf);
 }
 
-string DSDGenWrapper::GetAnswer(double sf, int query) {
+std::string DSDGenWrapper::GetAnswer(double sf, int query) {
 	if (query <= 0 || query > TPCDS_QUERIES_COUNT) {
 		throw SyntaxException("Out of range TPC-DS query number %d", query);
 	}

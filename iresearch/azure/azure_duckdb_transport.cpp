@@ -48,7 +48,7 @@ private:
 
 class DuckDBTransport final : public Azure::Core::Http::HttpTransport {
 public:
-	DuckDBTransport(HTTPUtil &http_util_p, unique_ptr<HTTPParams> params_p)
+	DuckDBTransport(HTTPUtil &http_util_p, std::unique_ptr<HTTPParams> params_p)
 	    : http_util(http_util_p), params(std::move(params_p)) {
 	}
 
@@ -60,7 +60,7 @@ private:
 	                                             Azure::Core::Context const &context);
 
 	HTTPUtil &http_util;
-	unique_ptr<HTTPParams> params;
+	std::unique_ptr<HTTPParams> params;
 };
 
 std::vector<uint8_t> DuckDBTransport::DrainRequestBody(Azure::Core::Http::Request &request,
@@ -108,11 +108,11 @@ std::unique_ptr<Azure::Core::Http::RawResponse> DuckDBTransport::Send(Azure::Cor
 
 	auto run = [&](BaseRequest &info) {
 		info.try_request = true;
-		unique_ptr<HTTPClient> client;
+		std::unique_ptr<HTTPClient> client;
 		return http_util.SendRequest(info, client);
 	};
 
-	unique_ptr<HTTPResponse> response;
+	std::unique_ptr<HTTPResponse> response;
 	std::string body_out;
 	std::vector<uint8_t> body_in;
 

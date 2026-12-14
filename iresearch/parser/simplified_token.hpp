@@ -41,8 +41,8 @@ enum class KeywordCategory : uint8_t {
 };
 
 struct ParserKeyword {
-	string name;
-	string category;
+	std::string name;
+	std::string category;
 };
 
 } // namespace duckdb

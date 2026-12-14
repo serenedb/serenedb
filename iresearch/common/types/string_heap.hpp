@@ -33,7 +33,7 @@ public:
 		return AddString(data, strlen(data));
 	}
 
-	inline string_t AddString(const string &data) {
+	inline string_t AddString(const std::string &data) {
 		return AddString(data.c_str(), data.size());
 	}
 

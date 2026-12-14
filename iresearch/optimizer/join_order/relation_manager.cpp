@@ -42,15 +42,15 @@ static bool CanReuseAlignedStats(LogicalOperatorType op_type) {
 	}
 }
 
-const vector<RelationStats> RelationManager::GetRelationStats() {
-	vector<RelationStats> ret;
+const std::vector<RelationStats> RelationManager::GetRelationStats() {
+	std::vector<RelationStats> ret;
 	for (idx_t i = 0; i < relations.size(); i++) {
 		ret.push_back(relations[i]->stats);
 	}
 	return ret;
 }
 
-vector<unique_ptr<SingleJoinRelation>> RelationManager::GetRelations() {
+std::vector<std::unique_ptr<SingleJoinRelation>> RelationManager::GetRelations() {
 	return std::move(relations);
 }
 
@@ -68,10 +68,10 @@ bool RelationManager::AddRelation(LogicalOperator &op, optional_ptr<LogicalOpera
 		stats_complete = false;
 		return false;
 	}
-	auto relation = make_uniq<SingleJoinRelation>(op, parent, std::move(*aligned_stats));
+	auto relation = std::make_unique<SingleJoinRelation>(op, parent, std::move(*aligned_stats));
 	RelationIndex relation_id(relations.size());
 
-	unordered_set<TableIndex> relation_bindings;
+	irs::containers::NodeHashSet<TableIndex> relation_bindings;
 	auto table_indexes = op.GetTableIndex();
 	auto is_mark = op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN &&
 	               op.Cast<LogicalComparisonJoin>().join_type == JoinType::MARK;
@@ -99,7 +99,7 @@ bool RelationManager::AddRelation(LogicalOperator &op, optional_ptr<LogicalOpera
 	return true;
 }
 
-optional<RelationStats> RelationManager::AlignStatsWithRelationRoot(LogicalOperator &op, const RelationStats &stats) {
+std::optional<RelationStats> RelationManager::AlignStatsWithRelationRoot(LogicalOperator &op, const RelationStats &stats) {
 	auto projected = RelationStatisticsHelper::ProjectOutputStats(stats, op);
 	if (projected && (op.children.size() != 1 || CanReuseAlignedStats(op.type))) {
 		return projected;
@@ -111,7 +111,7 @@ optional<RelationStats> RelationManager::AlignStatsWithRelationRoot(LogicalOpera
 	if (!child_stats) {
 		return {};
 	}
-	vector<reference<const RelationStats>> children {*child_stats};
+	std::vector<std::reference_wrapper<const RelationStats>> children {*child_stats};
 	auto derived = RelationStatisticsHelper::ExtractOperatorStats(op, context, children);
 	if (derived) {
 		return derived;
@@ -316,12 +316,12 @@ static void ModifyStatsIfLimit(optional_ptr<LogicalOperator> limit_op, RelationS
 	}
 }
 
-static optional<RelationStats> CombineNonReorderableStats(LogicalOperator &op, const vector<RelationStats> &child_stats,
+static std::optional<RelationStats> CombineNonReorderableStats(LogicalOperator &op, const std::vector<RelationStats> &child_stats,
                                                           ClientContext &context) {
 	if (child_stats.size() != op.children.size()) {
 		return {};
 	}
-	vector<reference<const RelationStats>> child_references;
+	std::vector<std::reference_wrapper<const RelationStats>> child_references;
 	for (idx_t child_idx = 0; child_idx < child_stats.size(); child_idx++) {
 		if (!child_stats[child_idx].stats_initialized ||
 		    !child_stats[child_idx].MatchesBindings(op.children[child_idx]->GetColumnBindings())) {
@@ -363,7 +363,7 @@ static optional<RelationStats> CombineNonReorderableStats(LogicalOperator &op, c
 	auto ordinal_set_output = op.type == LogicalOperatorType::LOGICAL_UNION ||
 	                          op.type == LogicalOperatorType::LOGICAL_INTERSECT ||
 	                          op.type == LogicalOperatorType::LOGICAL_EXCEPT;
-	vector<RelationColumnLookup> lookups;
+	std::vector<RelationColumnLookup> lookups;
 	lookups.reserve(child_stats.size());
 	for (auto &stats : child_stats) {
 		lookups.emplace_back(stats);
@@ -391,11 +391,11 @@ static optional<RelationStats> CombineNonReorderableStats(LogicalOperator &op, c
 bool RelationManager::AddRelationWithChildren(JoinOrderOptimizer &optimizer, LogicalOperator &op,
                                               LogicalOperator &input_op, optional_ptr<LogicalOperator> parent,
                                               RelationStats &child_stats, optional_ptr<LogicalOperator> limit_op,
-                                              vector<reference<LogicalOperator>> &datasource_filters) {
+                                              std::vector<std::reference_wrapper<LogicalOperator>> &datasource_filters) {
 	D_ASSERT(!op.children.empty());
 	auto child_optimizer = optimizer.CreateChildOptimizer();
 	op.children[0] = child_optimizer.Optimize(std::move(op.children[0]), &child_stats);
-	vector<reference<const RelationStats>> children_stats {child_stats};
+	std::vector<std::reference_wrapper<const RelationStats>> children_stats {child_stats};
 	auto operator_stats = RelationStatisticsHelper::ExtractOperatorStats(op, context, children_stats);
 	if (!operator_stats) {
 		stats_complete = false;
@@ -410,12 +410,12 @@ bool RelationManager::AddRelationWithChildren(JoinOrderOptimizer &optimizer, Log
 }
 
 bool RelationManager::ExtractJoinRelations(JoinOrderOptimizer &optimizer, LogicalOperator &input_op,
-                                           vector<reference<LogicalOperator>> &filter_operators,
+                                           std::vector<std::reference_wrapper<LogicalOperator>> &filter_operators,
                                            optional_ptr<LogicalOperator> parent) {
 	StackDepth::Check();
 	in_recursive_cte = !optimizer.recursive_cte_indexes.empty();
 	optional_ptr<LogicalOperator> op = &input_op;
-	vector<reference<LogicalOperator>> datasource_filters;
+	std::vector<std::reference_wrapper<LogicalOperator>> datasource_filters;
 	optional_ptr<LogicalOperator> limit_op = nullptr;
 	// pass through single child operators (but never past a non-reorderable op such as a DML node, which
 	// must be preserved as its own relation rather than skipped over and dropped during reconstruction)
@@ -453,7 +453,7 @@ bool RelationManager::ExtractJoinRelations(JoinOrderOptimizer &optimizer, Logica
 		// new NULL values in the right side, so pushing this condition through the join leads to incorrect results
 		// for this reason, we just start a new JoinOptimizer pass in each of the children of the join
 		// stats.cardinality will be initiated to highest cardinality of the children.
-		vector<RelationStats> children_stats;
+		std::vector<RelationStats> children_stats;
 		for (auto &child : op->children) {
 			auto stats = RelationStats();
 			auto child_optimizer = optimizer.CreateChildOptimizer();
@@ -711,8 +711,8 @@ bool RelationManager::ExtractJoinRelations(JoinOrderOptimizer &optimizer, Logica
 		op->children[0] = lhs_optimizer.Optimize(std::move(op->children[0]), &lhs_stats);
 
 		// create dummy aggregation for the duplicate elimination
-		auto dummy_aggr = make_uniq<LogicalAggregate>(TableIndex(DConstants::INVALID_INDEX - 1), TableIndex(),
-		                                              vector<unique_ptr<Expression>>());
+		auto dummy_aggr = std::make_unique<LogicalAggregate>(TableIndex(DConstants::INVALID_INDEX - 1), TableIndex(),
+		                                              std::vector<std::unique_ptr<Expression>>());
 		dummy_aggr->grouping_sets.emplace_back();
 		for (auto &delim_col : delim_join.duplicate_eliminated_columns) {
 			dummy_aggr->grouping_sets.back().insert(ProjectionIndex(dummy_aggr->groups.size()));
@@ -836,7 +836,7 @@ optional_ptr<JoinRelationSet> RelationManager::GetJoinRelations(column_binding_s
 	return *ret;
 }
 
-bool RelationManager::ExtractBindings(const Expression &expression, unordered_set<RelationIndex> &bindings) {
+bool RelationManager::ExtractBindings(const Expression &expression, irs::containers::NodeHashSet<RelationIndex> &bindings) {
 	if (expression.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
 		auto &colref = expression.Cast<BoundColumnRefExpression>();
 		D_ASSERT(colref.Depth() == 0);
@@ -871,19 +871,19 @@ bool RelationManager::ExtractBindings(const Expression &expression, unordered_se
 }
 
 JoinOrderExtraction RelationManager::ExtractEdges(LogicalOperator &op,
-                                                  vector<reference<LogicalOperator>> &filter_operators,
+                                                  std::vector<std::reference_wrapper<LogicalOperator>> &filter_operators,
                                                   JoinRelationSetManager &set_manager) {
 	// now that we know we are going to perform join ordering we actually extract the filters, eliminating duplicate
 	// filters in the process
 	JoinOrderExtraction result;
 	auto &filters_and_bindings = result.filters;
 	auto &join_operators = result.join_operators;
-	reference_map_t<LogicalOperator, vector<idx_t>> operator_predicates;
-	reference_map_t<LogicalOperator, vector<JoinCondition>> operator_conditions;
+	reference_map_t<LogicalOperator, std::vector<idx_t>> operator_predicates;
+	reference_map_t<LogicalOperator, std::vector<JoinCondition>> operator_conditions;
 	expression_set_t filter_set;
 	auto normalize_conditions = [&](LogicalComparisonJoin &join, const column_binding_set_t &semantic_left_bindings,
 	                                const column_binding_set_t &semantic_right_bindings) {
-		vector<JoinCondition> result;
+		std::vector<JoinCondition> result;
 		for (auto &condition : join.conditions) {
 			if (!condition.IsComparison()) {
 				result.push_back(condition.Copy());
@@ -909,7 +909,7 @@ JoinOrderExtraction RelationManager::ExtractEdges(LogicalOperator &op,
 		}
 		return result;
 	};
-	auto get_semantic_sets = [&](const vector<JoinCondition> &conditions,
+	auto get_semantic_sets = [&](const std::vector<JoinCondition> &conditions,
 	                             const column_binding_set_t &semantic_left_bindings,
 	                             const column_binding_set_t &semantic_right_bindings) {
 		column_binding_set_t left_bindings;
@@ -932,7 +932,7 @@ JoinOrderExtraction RelationManager::ExtractEdges(LogicalOperator &op,
 				}
 			}
 		}
-		return make_pair(GetJoinRelations(left_bindings, set_manager), GetJoinRelations(right_bindings, set_manager));
+		return std::make_pair(GetJoinRelations(left_bindings, set_manager), GetJoinRelations(right_bindings, set_manager));
 	};
 	for (auto &filter_op : filter_operators) {
 		auto &f_op = filter_op.get();
@@ -953,7 +953,7 @@ JoinOrderExtraction RelationManager::ExtractEdges(LogicalOperator &op,
 				auto right_set = semantic_sets.second;
 				D_ASSERT(left_set && left_set->count > 0);
 				D_ASSERT(right_set && right_set->count == 1);
-				auto conjunction_expression = make_uniq<BoundConjunctionExpression>(ExpressionType::CONJUNCTION_AND);
+				auto conjunction_expression = std::make_unique<BoundConjunctionExpression>(ExpressionType::CONJUNCTION_AND);
 				// create a conjunction expression for the semi/anti join.
 				// It's possible multiple LHS relations have a condition in
 				// this join. Suppose we have ((A ⨝ B) ⋉ C). (example in test_4950.test)
@@ -976,7 +976,7 @@ JoinOrderExtraction RelationManager::ExtractEdges(LogicalOperator &op,
 				auto &full_set = set_manager.Union(*left_set, *right_set);
 				auto filter_index = filters_and_bindings.size();
 				auto filter_info =
-				    make_uniq<FilterInfo>(std::move(conjunction_expression), full_set, filter_index, join.join_type);
+				    std::make_unique<FilterInfo>(std::move(conjunction_expression), full_set, filter_index, join.join_type);
 				filter_info->SetLeftSet(left_set);
 				filter_info->SetRightSet(right_set);
 				filters_and_bindings.push_back(std::move(filter_info));
@@ -1017,7 +1017,7 @@ JoinOrderExtraction RelationManager::ExtractEdges(LogicalOperator &op,
 
 					auto filter_index = filters_and_bindings.size();
 					auto filter_info =
-					    make_uniq<FilterInfo>(std::move(comparison), full_set, filter_index, join.join_type);
+					    std::make_unique<FilterInfo>(std::move(comparison), full_set, filter_index, join.join_type);
 					filter_info->SetLeftSet(full_left_set);
 					filter_info->SetRightSet(full_right_set);
 					filters_and_bindings.push_back(std::move(filter_info));
@@ -1041,7 +1041,7 @@ JoinOrderExtraction RelationManager::ExtractEdges(LogicalOperator &op,
 				}
 				// can extract every inner join condition individually.
 				for (auto &cond : join.conditions) {
-					unique_ptr<Expression> expr;
+					std::unique_ptr<Expression> expr;
 					bool is_residual = false;
 
 					if (cond.IsComparison()) {
@@ -1054,11 +1054,11 @@ JoinOrderExtraction RelationManager::ExtractEdges(LogicalOperator &op,
 
 					if (filter_set.find(*expr) == filter_set.end()) {
 						filter_set.insert(*expr);
-						unordered_set<RelationIndex> bindings;
+						irs::containers::NodeHashSet<RelationIndex> bindings;
 						ExtractBindings(*expr, bindings);
 						auto &set = set_manager.GetJoinRelation(bindings);
 						auto filter_info =
-						    make_uniq<FilterInfo>(std::move(expr), set, filters_and_bindings.size(), join.join_type);
+						    std::make_unique<FilterInfo>(std::move(expr), set, filters_and_bindings.size(), join.join_type);
 						filter_info->from_residual_predicate = is_residual;
 						filters_and_bindings.push_back(std::move(filter_info));
 						operator_predicates[f_op].push_back(filters_and_bindings.size() - 1);
@@ -1073,7 +1073,7 @@ JoinOrderExtraction RelationManager::ExtractEdges(LogicalOperator &op,
 			for (auto &expression : f_op.expressions) {
 				if (filter_set.find(*expression) == filter_set.end()) {
 					filter_set.insert(*expression);
-					unordered_set<RelationIndex> bindings;
+					irs::containers::NodeHashSet<RelationIndex> bindings;
 					ExtractBindings(*expression, bindings);
 					if (bindings.empty()) {
 						// the filter is on a column that is not in our relational map. (example: limit_rownum)
@@ -1081,7 +1081,7 @@ JoinOrderExtraction RelationManager::ExtractEdges(LogicalOperator &op,
 						continue;
 					}
 					auto &set = set_manager.GetJoinRelation(bindings);
-					auto filter_info = make_uniq<FilterInfo>(expression->Copy(), set, filters_and_bindings.size());
+					auto filter_info = std::make_unique<FilterInfo>(expression->Copy(), set, filters_and_bindings.size());
 					filter_info->from_logical_filter = true;
 					if (ExpressionBarrier::Contains(*expression)) {
 						// the barrier must not end up below one of the joins we are reordering
@@ -1095,8 +1095,8 @@ JoinOrderExtraction RelationManager::ExtractEdges(LogicalOperator &op,
 	}
 
 	struct ExtractedOperatorSubtree {
-		reference<JoinRelationSet> relations;
-		vector<reference<JoinOrderOperator>> operators;
+		std::reference_wrapper<JoinRelationSet> relations;
+		std::vector<std::reference_wrapper<JoinOrderOperator>> operators;
 	};
 	std::function<ExtractedOperatorSubtree(LogicalOperator &)> extract_operator_tree;
 	extract_operator_tree = [&](LogicalOperator &current) -> ExtractedOperatorSubtree {
@@ -1139,11 +1139,11 @@ JoinOrderExtraction RelationManager::ExtractEdges(LogicalOperator &op,
 
 		auto predicate_entry = operator_predicates.find(current);
 		auto conditions_entry = operator_conditions.find(current);
-		vector<JoinCondition> conditions;
+		std::vector<JoinCondition> conditions;
 		if (conditions_entry != operator_conditions.end()) {
 			conditions = std::move(conditions_entry->second);
 		}
-		unordered_set<RelationIndex> syntactic_relations;
+		irs::containers::NodeHashSet<RelationIndex> syntactic_relations;
 		for (auto &condition : conditions) {
 			if (condition.IsComparison()) {
 				ExtractBindings(condition.GetLHS(), syntactic_relations);
@@ -1153,11 +1153,11 @@ JoinOrderExtraction RelationManager::ExtractEdges(LogicalOperator &op,
 			}
 		}
 		auto &syntactic_set = set_manager.GetJoinRelation(syntactic_relations);
-		vector<idx_t> predicate_indices;
+		std::vector<idx_t> predicate_indices;
 		if (predicate_entry != operator_predicates.end()) {
 			predicate_indices = predicate_entry->second;
 		}
-		auto descriptor = make_uniq<JoinOrderOperator>(join_operators.size(), operator_type, left.relations,
+		auto descriptor = std::make_unique<JoinOrderOperator>(join_operators.size(), operator_type, left.relations,
 		                                               right.relations, syntactic_set, std::move(conditions));
 		descriptor->left_operators = left.operators;
 		descriptor->right_operators = right.operators;

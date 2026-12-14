@@ -8,7 +8,7 @@
 #pragma once
 
 #include "iresearch/common/operator/comparison_operators.hpp"
-#include "iresearch/common/optional.hpp"
+#include <optional>
 #include "iresearch/common/smaller_binary.hpp"
 #include "iresearch/common/vector_operations/scalar_executor.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
@@ -195,7 +195,7 @@ public:
 	          class FUNC = std::function<RESULT_TYPE(LEFT_TYPE, RIGHT_TYPE)>>
 	static void Execute(const Vector &left, const Vector &right, Vector &result, idx_t count, FUNC fun) {
 		constexpr bool adds_nulls =
-		    std::is_same<std::invoke_result_t<FUNC &, LEFT_TYPE, RIGHT_TYPE>, optional<RESULT_TYPE>>::value;
+		    std::is_same<std::invoke_result_t<FUNC &, LEFT_TYPE, RIGHT_TYPE>, std::optional<RESULT_TYPE>>::value;
 		ExecuteSwitch<LEFT_TYPE, RIGHT_TYPE, RESULT_TYPE, BinaryLambdaWrapper<adds_nulls>, bool>(left, right, result,
 		                                                                                         count, fun);
 	}

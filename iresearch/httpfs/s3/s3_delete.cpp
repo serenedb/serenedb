@@ -7,7 +7,7 @@
 #include "iresearch/common/crypto/md5.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/types/blob.hpp"
-#include "iresearch/common/unordered_map.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/main/secret/secret_manager.hpp"
 
 #include <absl/strings/str_cat.h>
@@ -21,8 +21,8 @@ static void CombineDeleteHash(hash_t &result, hash_t value) {
 	result ^= value + 0x9e3779b97f4a7c15ULL + (result << 6) + (result >> 2);
 }
 
-static void AddDeleteHash(hash_t &result, const string &value) {
-	CombineDeleteHash(result, std::hash<string> {}(value));
+static void AddDeleteHash(hash_t &result, const std::string &value) {
+	CombineDeleteHash(result, std::hash<std::string> {}(value));
 }
 
 static void AddDeleteHash(hash_t &result, idx_t value) {
@@ -85,7 +85,7 @@ static void AddDeleteHTTPHash(hash_t &result, const S3RefreshableHTTPParams &htt
 	CombineDeleteHash(result, headers_hash);
 }
 
-void S3FileSystem::RemoveFile(const string &path, optional_ptr<FileOpener> opener) {
+void S3FileSystem::RemoveFile(const std::string &path, optional_ptr<FileOpener> opener) {
 	EraseGlobalCacheEntry(path);
 	FileOpenerInfo info = {path};
 	auto auth_params = S3AuthResolver::Resolve(opener, info);
@@ -102,19 +102,19 @@ void S3FileSystem::RemoveFile(const string &path, optional_ptr<FileOpener> opene
 }
 
 struct S3DeleteBatchUrlInfo {
-	string prefix;
-	string bucket_http_url;
+	std::string prefix;
+	std::string bucket_http_url;
 	S3AuthParams auth_params;
 };
 
 struct S3DeleteSecretIdentity {
-	string lookup_type;
-	string secret_type;
-	string provider;
-	string name;
-	string storage_mode;
+	std::string lookup_type;
+	std::string secret_type;
+	std::string provider;
+	std::string name;
+	std::string storage_mode;
 	idx_t persist_type = 0;
-	vector<string> scope;
+	std::vector<std::string> scope;
 	optional_idx score;
 
 	bool operator==(const S3DeleteSecretIdentity &other) const {
@@ -143,11 +143,11 @@ struct S3DeleteSecretIdentity {
 struct S3DeleteBatchIdentity {
 	S3DeleteBatchUrlInfo url_info;
 	S3RefreshableHTTPParams http_params;
-	vector<S3DeleteSecretIdentity> selected_secrets;
+	std::vector<S3DeleteSecretIdentity> selected_secrets;
 	bool credential_refresh_enabled = false;
 	bool has_refreshable_secret = false;
-	string refresh_lookup_directory;
-	optional<S3AuthRefreshIdentity> refresh_identity;
+	std::string refresh_lookup_directory;
+	std::optional<S3AuthRefreshIdentity> refresh_identity;
 
 	bool operator==(const S3DeleteBatchIdentity &other) const {
 		return url_info.prefix == other.url_info.prefix && url_info.bucket_http_url == other.url_info.bucket_http_url &&
@@ -185,25 +185,25 @@ struct S3DeleteBatchIdentityHash {
 };
 
 struct S3DeleteBatchEntry {
-	string key;
-	string secret_lookup_path;
+	std::string key;
+	std::string secret_lookup_path;
 };
 
-static S3DeleteSecretIdentity GetDeleteSecretIdentity(const string &lookup_type, const SecretEntry &secret_entry,
+static S3DeleteSecretIdentity GetDeleteSecretIdentity(const std::string &lookup_type, const SecretEntry &secret_entry,
                                                       idx_t score) {
 	auto &secret = *secret_entry.secret;
 	return {lookup_type,
-	        static_cast<const string &>(secret.GetType()),
-	        static_cast<const string &>(secret.GetProvider()),
-	        static_cast<const string &>(secret.GetName()),
+	        static_cast<const std::string &>(secret.GetType()),
+	        static_cast<const std::string &>(secret.GetProvider()),
+	        static_cast<const std::string &>(secret.GetName()),
 	        secret_entry.storage_mode,
 	        static_cast<idx_t>(secret_entry.persist_type),
 	        secret.GetScope(),
 	        score};
 }
 
-static vector<S3DeleteSecretIdentity> GetSelectedSecretIdentities(optional_ptr<FileOpener> opener, const string &path) {
-	vector<S3DeleteSecretIdentity> result;
+static std::vector<S3DeleteSecretIdentity> GetSelectedSecretIdentities(optional_ptr<FileOpener> opener, const std::string &path) {
+	std::vector<S3DeleteSecretIdentity> result;
 	auto secret_manager = FileOpener::TryGetSecretManager(opener);
 	auto transaction = FileOpener::TryGetCatalogTransaction(opener);
 	if (!secret_manager || !transaction) {
@@ -221,15 +221,15 @@ static vector<S3DeleteSecretIdentity> GetSelectedSecretIdentities(optional_ptr<F
 	return result;
 }
 
-static string GetDeleteBatchLookupDirectory(const string &path) {
+static std::string GetDeleteBatchLookupDirectory(const std::string &path) {
 	auto slash_pos = path.rfind('/');
-	if (slash_pos == string::npos) {
+	if (slash_pos == std::string::npos) {
 		return path;
 	}
 	return path.substr(0, slash_pos + 1);
 }
 
-static bool HasRefreshableS3Secret(optional_ptr<FileOpener> opener, const string &path) {
+static bool HasRefreshableS3Secret(optional_ptr<FileOpener> opener, const std::string &path) {
 	if (!opener) {
 		return false;
 	}
@@ -242,12 +242,12 @@ static bool HasRefreshableS3Secret(optional_ptr<FileOpener> opener, const string
 
 static S3DeleteBatchIdentity CreateDeleteBatchIdentity(S3DeleteBatchUrlInfo url_info,
                                                        S3RefreshableHTTPParams http_params,
-                                                       optional_ptr<FileOpener> opener, const string &path) {
+                                                       optional_ptr<FileOpener> opener, const std::string &path) {
 	auto selected_secrets = GetSelectedSecretIdentities(opener, path);
 	auto credential_refresh_enabled = S3RequestExecutor::CredentialRefreshEnabled(opener);
 	auto has_refreshable_secret = HasRefreshableS3Secret(opener, path);
-	string refresh_lookup_directory;
-	optional<S3AuthRefreshIdentity> refresh_identity;
+	std::string refresh_lookup_directory;
+	std::optional<S3AuthRefreshIdentity> refresh_identity;
 	if (credential_refresh_enabled && has_refreshable_secret) {
 		refresh_lookup_directory = GetDeleteBatchLookupDirectory(path);
 		refresh_identity = url_info.auth_params.GetRefreshIdentity();
@@ -257,7 +257,7 @@ static S3DeleteBatchIdentity CreateDeleteBatchIdentity(S3DeleteBatchUrlInfo url_
 	        std::move(refresh_identity)};
 }
 
-static string GetS3DeleteContentMD5(const string &body) {
+static std::string GetS3DeleteContentMD5(const std::string &body) {
 	MD5Context md5_context;
 	md5_context.Add(body);
 	data_t md5_hash[MD5Context::MD5_HASH_LENGTH_BINARY];
@@ -266,8 +266,8 @@ static string GetS3DeleteContentMD5(const string &body) {
 	return Blob::ToBase64(md5_blob);
 }
 
-S3RequestResult S3FileSystem::RunS3BulkDeleteRequest(HTTPRequestSession &session, const string &secret_lookup_url,
-                                                     const string &body, idx_t key_count, string &result) {
+S3RequestResult S3FileSystem::RunS3BulkDeleteRequest(HTTPRequestSession &session, const std::string &secret_lookup_url,
+                                                     const std::string &body, idx_t key_count, std::string &result) {
 	auto payload_hash =
 	    S3RequestUtil::GetPayloadHash(GetEncryptionUtil(), const_data_ptr_cast(body.data()), body.length());
 	auto content_md5 = GetS3DeleteContentMD5(body);
@@ -295,12 +295,12 @@ S3RequestResult S3FileSystem::RunS3BulkDeleteRequest(HTTPRequestSession &session
 	    });
 }
 
-void S3FileSystem::RemoveFiles(const vector<string> &paths, optional_ptr<FileOpener> opener) {
+void S3FileSystem::RemoveFiles(const std::vector<std::string> &paths, optional_ptr<FileOpener> opener) {
 	if (paths.empty()) {
 		return;
 	}
 
-	unordered_map<S3DeleteBatchIdentity, vector<S3DeleteBatchEntry>, S3DeleteBatchIdentityHash> delete_batches;
+	irs::containers::NodeHashMap<S3DeleteBatchIdentity, std::vector<S3DeleteBatchEntry>, S3DeleteBatchIdentityHash> delete_batches;
 
 	for (auto &path : paths) {
 		FileOpenerInfo info = {path};
@@ -319,7 +319,7 @@ void S3FileSystem::RemoveFiles(const vector<string> &paths, optional_ptr<FileOpe
 		    CreateDeleteBatchIdentity(std::move(url_info), std::move(refreshable_http_params), opener, path);
 		auto entry = delete_batches.find(identity);
 		if (entry == delete_batches.end()) {
-			entry = delete_batches.emplace(std::move(identity), vector<S3DeleteBatchEntry>()).first;
+			entry = delete_batches.emplace(std::move(identity), std::vector<S3DeleteBatchEntry>()).first;
 		}
 		entry->second.push_back({parsed_url.GetKey(), path});
 	}
@@ -330,7 +330,7 @@ void S3FileSystem::RemoveFiles(const vector<string> &paths, optional_ptr<FileOpe
 		auto maximum_key_count = url_info.auth_params.GetProvider().GetBulkDeleteMaxBatchSize();
 		auto delete_session =
 		    S3RequestExecutor::CreateSession(opener, entries.front().secret_lookup_path, url_info.auth_params);
-		vector<string> keys;
+		std::vector<std::string> keys;
 		keys.reserve(entries.size());
 		for (auto &entry : entries) {
 			keys.push_back(entry.key);
@@ -339,7 +339,7 @@ void S3FileSystem::RemoveFiles(const vector<string> &paths, optional_ptr<FileOpe
 		for (idx_t batch_start = 0; batch_start < keys.size(); batch_start += maximum_key_count) {
 			auto batch_end = MinValue<idx_t>(batch_start + maximum_key_count, keys.size());
 			auto body = S3XMLWriter::WriteDeleteObjectsRequest(keys, batch_start, batch_end);
-			string result;
+			std::string result;
 			auto request_result = RunS3BulkDeleteRequest(*delete_session, entries[batch_start].secret_lookup_path, body,
 			                                             batch_end - batch_start, result);
 			auto &res = request_result.response;
@@ -360,7 +360,7 @@ void S3FileSystem::RemoveFiles(const vector<string> &paths, optional_ptr<FileOpe
 			if (!delete_result.errors.empty()) {
 				throw IOException("S3 bulk delete for \"%s\" failed: %s", request_context.display_url,
 				                  absl::StrJoin(delete_result.errors, "; ",
-				                                [](string *out, const S3DeleteObjectsError &error) {
+				                                [](std::string *out, const S3DeleteObjectsError &error) {
 					                                absl::StrAppend(out, "\"", error.key, "\": ", error.code,
 					                                                error.message.empty() ? "" : ": ", error.message);
 				                                }));
@@ -369,9 +369,9 @@ void S3FileSystem::RemoveFiles(const vector<string> &paths, optional_ptr<FileOpe
 	}
 }
 
-void S3FileSystem::RemoveDirectory(const string &directory, optional_ptr<FileOpener> opener) {
+void S3FileSystem::RemoveDirectory(const std::string &directory, optional_ptr<FileOpener> opener) {
 	auto path = GetDirectoryPath(directory);
-	vector<string> files_to_remove;
+	std::vector<std::string> files_to_remove;
 	ListFilesOptions recursive;
 	recursive.recursive = true;
 	ListDirectory(

@@ -16,17 +16,17 @@ namespace duckdb {
 
 struct ExtensionCallbackRegistry {
 	//! Extensions made to the planner
-	vector<PlannerExtension> planner_extensions;
+	std::vector<PlannerExtension> planner_extensions;
 	//! Extensions made to the optimizer
-	vector<OptimizerExtension> optimizer_extensions;
+	std::vector<OptimizerExtension> optimizer_extensions;
 	//! Extensions made to binder
-	vector<shared_ptr<OperatorExtension>> operator_extensions;
+	std::vector<std::shared_ptr<OperatorExtension>> operator_extensions;
 	//! Extensions made to storage
-	case_insensitive_map_t<shared_ptr<StorageExtension>> storage_extensions;
+	case_insensitive_map_t<std::shared_ptr<StorageExtension>> storage_extensions;
 	//! Set of callbacks that can be installed by extensions
-	vector<shared_ptr<ExtensionCallback>> extension_callbacks;
+	std::vector<std::shared_ptr<ExtensionCallback>> extension_callbacks;
 	//! Pluggable profiler / EXPLAIN tree renderers, keyed by format name
-	case_insensitive_map_t<shared_ptr<ProfilerExtension>> profiler_extensions;
+	case_insensitive_map_t<std::shared_ptr<ProfilerExtension>> profiler_extensions;
 };
 
 ExtensionCallbackManager &ExtensionCallbackManager::Get(ClientContext &context) {
@@ -42,12 +42,12 @@ ExtensionCallbackManager &ExtensionCallbackManager::Get(DatabaseInstance &db) {
 }
 
 ExtensionCallbackManager::ExtensionCallbackManager() {
-	registry_versions.push_back(make_uniq<ExtensionCallbackRegistry>());
+	registry_versions.push_back(std::make_unique<ExtensionCallbackRegistry>());
 	callback_registry.store(registry_versions.back().get(), std::memory_order_release);
 }
 
 ExtensionCallbackRegistry &ExtensionCallbackManager::NextVersion() {
-	registry_versions.push_back(make_uniq<ExtensionCallbackRegistry>(Current()));
+	registry_versions.push_back(std::make_unique<ExtensionCallbackRegistry>(Current()));
 	return *registry_versions.back();
 }
 
@@ -65,62 +65,62 @@ void ExtensionCallbackManager::AddExtensionSchema(const Identifier &schema) {
 	extension_schemas.push_back(schema.GetIdentifierName());
 }
 
-vector<string> ExtensionCallbackManager::GetExtensionSchemas() const {
+std::vector<std::string> ExtensionCallbackManager::GetExtensionSchemas() const {
 	return extension_schemas;
 }
 
 void ExtensionCallbackManager::Register(PlannerExtension extension) {
-	lock_guard<mutex> guard(registry_lock);
+	absl::MutexLock guard(registry_lock);
 	auto &new_registry = NextVersion();
 	new_registry.planner_extensions.push_back(std::move(extension));
 	Publish(new_registry);
 }
 
 void ExtensionCallbackManager::Register(OptimizerExtension extension) {
-	lock_guard<mutex> guard(registry_lock);
+	absl::MutexLock guard(registry_lock);
 	auto &new_registry = NextVersion();
 	new_registry.optimizer_extensions.push_back(std::move(extension));
 	Publish(new_registry);
 }
 
-void ExtensionCallbackManager::Register(shared_ptr<OperatorExtension> extension) {
-	lock_guard<mutex> guard(registry_lock);
+void ExtensionCallbackManager::Register(std::shared_ptr<OperatorExtension> extension) {
+	absl::MutexLock guard(registry_lock);
 	auto &new_registry = NextVersion();
 	new_registry.operator_extensions.push_back(std::move(extension));
 	Publish(new_registry);
 }
 
-void ExtensionCallbackManager::Register(const string &name, shared_ptr<StorageExtension> extension) {
-	lock_guard<mutex> guard(registry_lock);
+void ExtensionCallbackManager::Register(const std::string &name, std::shared_ptr<StorageExtension> extension) {
+	absl::MutexLock guard(registry_lock);
 	auto &new_registry = NextVersion();
 	new_registry.storage_extensions[name] = std::move(extension);
 	Publish(new_registry);
 }
 
-void ExtensionCallbackManager::Register(shared_ptr<ExtensionCallback> extension) {
-	lock_guard<mutex> guard(registry_lock);
+void ExtensionCallbackManager::Register(std::shared_ptr<ExtensionCallback> extension) {
+	absl::MutexLock guard(registry_lock);
 	auto &new_registry = NextVersion();
 	new_registry.extension_callbacks.push_back(std::move(extension));
 	Publish(new_registry);
 }
 
-void ExtensionCallbackManager::Register(const string &name, shared_ptr<ProfilerExtension> extension) {
-	lock_guard<mutex> guard(registry_lock);
+void ExtensionCallbackManager::Register(const std::string &name, std::shared_ptr<ProfilerExtension> extension) {
+	absl::MutexLock guard(registry_lock);
 	auto &new_registry = NextVersion();
 	new_registry.profiler_extensions[name] = std::move(extension);
 	Publish(new_registry);
 }
 
 template <class T>
-ExtensionCallbackIteratorHelper<T>::ExtensionCallbackIteratorHelper(const vector<T> &vec) : vec(vec) {
+ExtensionCallbackIteratorHelper<T>::ExtensionCallbackIteratorHelper(const std::vector<T> &vec) : vec(vec) {
 }
 
 template <class T>
 ExtensionCallbackIteratorHelper<T>::~ExtensionCallbackIteratorHelper() {
 }
 
-ExtensionCallbackIteratorHelper<shared_ptr<OperatorExtension>> ExtensionCallbackManager::OperatorExtensions() const {
-	return ExtensionCallbackIteratorHelper<shared_ptr<OperatorExtension>>(Current().operator_extensions);
+ExtensionCallbackIteratorHelper<std::shared_ptr<OperatorExtension>> ExtensionCallbackManager::OperatorExtensions() const {
+	return ExtensionCallbackIteratorHelper<std::shared_ptr<OperatorExtension>>(Current().operator_extensions);
 }
 
 ExtensionCallbackIteratorHelper<OptimizerExtension> ExtensionCallbackManager::OptimizerExtensions() const {
@@ -131,11 +131,11 @@ ExtensionCallbackIteratorHelper<PlannerExtension> ExtensionCallbackManager::Plan
 	return ExtensionCallbackIteratorHelper<PlannerExtension>(Current().planner_extensions);
 }
 
-ExtensionCallbackIteratorHelper<shared_ptr<ExtensionCallback>> ExtensionCallbackManager::ExtensionCallbacks() const {
-	return ExtensionCallbackIteratorHelper<shared_ptr<ExtensionCallback>>(Current().extension_callbacks);
+ExtensionCallbackIteratorHelper<std::shared_ptr<ExtensionCallback>> ExtensionCallbackManager::ExtensionCallbacks() const {
+	return ExtensionCallbackIteratorHelper<std::shared_ptr<ExtensionCallback>>(Current().extension_callbacks);
 }
 
-optional_ptr<StorageExtension> ExtensionCallbackManager::FindStorageExtension(const string &name) const {
+optional_ptr<StorageExtension> ExtensionCallbackManager::FindStorageExtension(const std::string &name) const {
 	auto &registry = Current();
 	auto entry = registry.storage_extensions.find(name);
 	if (entry == registry.storage_extensions.end()) {
@@ -144,7 +144,7 @@ optional_ptr<StorageExtension> ExtensionCallbackManager::FindStorageExtension(co
 	return entry->second.get();
 }
 
-optional_ptr<ProfilerExtension> ExtensionCallbackManager::FindProfilerExtension(const string &name) const {
+optional_ptr<ProfilerExtension> ExtensionCallbackManager::FindProfilerExtension(const std::string &name) const {
 	auto &registry = Current();
 	auto entry = registry.profiler_extensions.find(name);
 	if (entry == registry.profiler_extensions.end()) {
@@ -161,11 +161,11 @@ void PlannerExtension::Register(DBConfig &config, PlannerExtension extension) {
 	config.GetCallbackManager().Register(std::move(extension));
 }
 
-void OperatorExtension::Register(DBConfig &config, shared_ptr<OperatorExtension> extension) {
+void OperatorExtension::Register(DBConfig &config, std::shared_ptr<OperatorExtension> extension) {
 	config.GetCallbackManager().Register(std::move(extension));
 }
 
-string StorageExtension::ApplyAlias(const string &type) {
+std::string StorageExtension::ApplyAlias(const std::string &type) {
 	static constexpr std::pair<const char *, const char *> ALIASES[] = {
 	    {"http", "httpfs"},
 	    {"https", "httpfs"},
@@ -187,29 +187,29 @@ string StorageExtension::ApplyAlias(const string &type) {
 	return name;
 }
 
-optional_ptr<StorageExtension> StorageExtension::Find(const DBConfig &config, const string &type) {
+optional_ptr<StorageExtension> StorageExtension::Find(const DBConfig &config, const std::string &type) {
 	return config.GetCallbackManager().FindStorageExtension(ApplyAlias(type));
 }
 
-void ExtensionCallback::Register(DBConfig &config, shared_ptr<ExtensionCallback> extension) {
+void ExtensionCallback::Register(DBConfig &config, std::shared_ptr<ExtensionCallback> extension) {
 	config.GetCallbackManager().Register(std::move(extension));
 }
 
-void StorageExtension::Register(DBConfig &config, const string &extension_name,
-                                shared_ptr<StorageExtension> extension) {
+void StorageExtension::Register(DBConfig &config, const std::string &extension_name,
+                                std::shared_ptr<StorageExtension> extension) {
 	config.GetCallbackManager().Register(extension_name, std::move(extension));
 }
 
-void ProfilerExtension::Register(DBConfig &config, const string &format_name, shared_ptr<ProfilerExtension> extension) {
+void ProfilerExtension::Register(DBConfig &config, const std::string &format_name, std::shared_ptr<ProfilerExtension> extension) {
 	config.GetCallbackManager().Register(format_name, std::move(extension));
 }
 
-optional_ptr<ProfilerExtension> ProfilerExtension::Find(const ClientContext &context, const string &format_name) {
+optional_ptr<ProfilerExtension> ProfilerExtension::Find(const ClientContext &context, const std::string &format_name) {
 	return ExtensionCallbackManager::Get(context).FindProfilerExtension(format_name);
 }
 
-template class ExtensionCallbackIteratorHelper<shared_ptr<ExtensionCallback>>;
-template class ExtensionCallbackIteratorHelper<shared_ptr<OperatorExtension>>;
+template class ExtensionCallbackIteratorHelper<std::shared_ptr<ExtensionCallback>>;
+template class ExtensionCallbackIteratorHelper<std::shared_ptr<OperatorExtension>>;
 template class ExtensionCallbackIteratorHelper<OptimizerExtension>;
 template class ExtensionCallbackIteratorHelper<PlannerExtension>;
 

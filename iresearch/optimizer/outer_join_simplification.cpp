@@ -48,7 +48,7 @@ void OuterJoinSimplification::AddRequiredColumns(const JoinCondition &condition)
 	}
 }
 
-void OuterJoinSimplification::AddRequiredColumns(const vector<JoinCondition> &conditions) {
+void OuterJoinSimplification::AddRequiredColumns(const std::vector<JoinCondition> &conditions) {
 	for (const auto &condition : conditions) {
 		AddRequiredColumns(condition);
 	}
@@ -165,11 +165,11 @@ bool OuterJoinSimplification::FiltersNulls(ExpressionType comparison_type) {
 // Join Rewrite Helpers
 //===--------------------------------------------------------------------===//
 
-vector<ColumnBinding> OuterJoinSimplification::GetRightBindings(LogicalJoin &join) {
+std::vector<ColumnBinding> OuterJoinSimplification::GetRightBindings(LogicalJoin &join) {
 	return LogicalOperator::MapBindings(join.children[1]->GetColumnBindings(), join.right_projection_map);
 }
 
-bool OuterJoinSimplification::HasNullRequiredColumns(const vector<ColumnBinding> &bindings) {
+bool OuterJoinSimplification::HasNullRequiredColumns(const std::vector<ColumnBinding> &bindings) {
 	for (const auto &binding : bindings) {
 		if (null_required_columns.find(binding) != null_required_columns.end()) {
 			return true;
@@ -178,7 +178,7 @@ bool OuterJoinSimplification::HasNullRequiredColumns(const vector<ColumnBinding>
 	return false;
 }
 
-bool OuterJoinSimplification::HasRequiredColumns(const vector<ColumnBinding> &bindings) {
+bool OuterJoinSimplification::HasRequiredColumns(const std::vector<ColumnBinding> &bindings) {
 	for (const auto &binding : bindings) {
 		if (required_columns.find(binding) != required_columns.end()) {
 			return true;
@@ -193,7 +193,7 @@ void OuterJoinSimplification::EraseNullRequiredColumns(LogicalOperator &child) {
 	}
 }
 
-void OuterJoinSimplification::MarkEliminatedNullColumns(const vector<ColumnBinding> &bindings) {
+void OuterJoinSimplification::MarkEliminatedNullColumns(const std::vector<ColumnBinding> &bindings) {
 	for (const auto &binding : bindings) {
 		eliminated_null_columns.insert(binding);
 	}
@@ -328,7 +328,7 @@ void OuterJoinSimplification::VisitOuterJoin(LogicalComparisonJoin &join, Logica
 }
 
 void OuterJoinSimplification::VisitProjection(LogicalProjection &projection, LogicalOperator &op) {
-	vector<pair<idx_t, ColumnBinding>> direct_projection_map;
+	std::vector<std::pair<idx_t, ColumnBinding>> direct_projection_map;
 	for (idx_t col_idx = 0; col_idx < projection.expressions.size(); col_idx++) {
 		auto &expr = *projection.expressions[col_idx];
 		const ColumnBinding binding(projection.table_index, ProjectionIndex(col_idx));
@@ -356,7 +356,7 @@ void OuterJoinSimplification::VisitProjection(LogicalProjection &projection, Log
 		}
 		const ColumnBinding output_binding(projection.table_index, ProjectionIndex(col_idx));
 		auto type = projection.expressions[col_idx]->GetReturnType();
-		projection.expressions[col_idx] = make_uniq<BoundConstantExpression>(Value(type));
+		projection.expressions[col_idx] = std::make_unique<BoundConstantExpression>(Value(type));
 		eliminated_null_columns.insert(output_binding);
 	}
 }
@@ -376,7 +376,7 @@ void OuterJoinSimplification::VisitFilter(LogicalFilter &filter, LogicalOperator
 		if (eliminated_null_columns.find(binding) == eliminated_null_columns.end()) {
 			continue;
 		}
-		filter.expressions.erase_at(i);
+		filter.expressions.erase(filter.expressions.begin() + i);
 		i--;
 	}
 }

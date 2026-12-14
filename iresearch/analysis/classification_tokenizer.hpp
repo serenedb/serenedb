@@ -38,7 +38,7 @@ class ClassificationTokenizer final
   : public TypedTokenizer<ClassificationTokenizer>,
     private util::Noncopyable {
  public:
-  using model_ptr = duckdb::shared_ptr<const fasttext::FastText>;
+  using model_ptr = std::shared_ptr<const fasttext::FastText>;
 
   struct Options {
     using Owner = ClassificationTokenizer;

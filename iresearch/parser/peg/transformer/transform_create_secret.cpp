@@ -7,7 +7,7 @@
 
 namespace duckdb {
 
-Value PEGTransformerFactory::GetConstantExpressionValue(unique_ptr<ParsedExpression> &expr) {
+Value PEGTransformerFactory::GetConstantExpressionValue(std::unique_ptr<ParsedExpression> &expr) {
 	if (expr->GetExpressionType() == ExpressionType::VALUE_CONSTANT) {
 		return expr->Cast<ConstantExpression>().GetLiteral().ToValue();
 	}
@@ -17,12 +17,12 @@ Value PEGTransformerFactory::GetConstantExpressionValue(unique_ptr<ParsedExpress
 	return Value();
 }
 
-unique_ptr<CreateStatement> PEGTransformerFactory::TransformCreateSecretStmt(
-    PEGTransformer &transformer, const optional<bool> &if_not_exists, const optional<Identifier> &secret_name,
-    const optional<Identifier> &secret_storage_specifier, const vector<GenericCopyOption> &generic_copy_option_list) {
-	auto result = make_uniq<CreateStatement>();
+std::unique_ptr<CreateStatement> PEGTransformerFactory::TransformCreateSecretStmt(
+    PEGTransformer &transformer, const std::optional<bool> &if_not_exists, const std::optional<Identifier> &secret_name,
+    const std::optional<Identifier> &secret_storage_specifier, const std::vector<GenericCopyOption> &generic_copy_option_list) {
+	auto result = std::make_unique<CreateStatement>();
 	auto on_conflict = if_not_exists ? OnCreateConflict::IGNORE_ON_CONFLICT : OnCreateConflict::ERROR_ON_CONFLICT;
-	auto info = make_uniq<CreateSecretInfo>(on_conflict, SecretPersistType::DEFAULT);
+	auto info = std::make_unique<CreateSecretInfo>(on_conflict, SecretPersistType::DEFAULT);
 	if (secret_name) {
 		info->SetSecretName(*secret_name);
 	}

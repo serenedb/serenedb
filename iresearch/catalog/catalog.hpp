@@ -20,9 +20,9 @@
 #include "iresearch/common/enums/sql_compatibility.hpp"
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/common/exception/catalog_exception.hpp"
-#include "iresearch/common/map.hpp"
-#include "iresearch/common/mutex.hpp"
-#include "iresearch/common/optional.hpp"
+#include <map>
+#include <absl/synchronization/mutex.h>
+#include <optional>
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/common/reference_map.hpp"
 #include "iresearch/parser/column_definition.hpp"
@@ -188,7 +188,7 @@ public:
 	//! Returns the catalog name - based on how the catalog was attached
 	DUCKDB_API const Identifier &GetName() const;
 	DUCKDB_API idx_t GetOid();
-	DUCKDB_API virtual string GetCatalogType() = 0;
+	DUCKDB_API virtual std::string GetCatalogType() = 0;
 
 	DUCKDB_API CatalogTransaction GetCatalogTransaction(ClientContext &context);
 
@@ -200,7 +200,7 @@ public:
 	DUCKDB_API optional_ptr<CatalogEntry> CreateTable(CatalogTransaction transaction, BoundCreateTableInfo &info);
 	DUCKDB_API optional_ptr<CatalogEntry> CreateTable(ClientContext &context, BoundCreateTableInfo &info);
 	//! Creates a table in the catalog.
-	DUCKDB_API optional_ptr<CatalogEntry> CreateTable(ClientContext &context, unique_ptr<CreateTableInfo> info);
+	DUCKDB_API optional_ptr<CatalogEntry> CreateTable(ClientContext &context, std::unique_ptr<CreateTableInfo> info);
 	//! Create a table function in the catalog
 	DUCKDB_API optional_ptr<CatalogEntry> CreateTableFunction(CatalogTransaction transaction,
 	                                                          CreateTableFunctionInfo &info);
@@ -277,7 +277,7 @@ public:
 	//! Drops an entry from the catalog
 	DUCKDB_API void DropEntry(ClientContext &context, DropInfo &info);
 	DUCKDB_API virtual void DropEntries(ClientContext &context, const catalog_entry_vector_t &entries,
-	                                    catalog_entry_map_t<vector<DropInfo>> &drops);
+	                                    catalog_entry_map_t<std::vector<DropInfo>> &drops);
 	static bool InRelationNamespace(CatalogType type);
 
 	DUCKDB_API virtual optional_ptr<SchemaCatalogEntry> LookupSchema(CatalogTransaction transaction,
@@ -325,10 +325,10 @@ public:
 	}
 	//! Look up a (possibly nested) schema by its path (outermost first) in this catalog
 	DUCKDB_API optional_ptr<SchemaCatalogEntry> GetSchema(NoCheckTag, CatalogTransaction transaction,
-	                                                      const vector<Identifier> &schema_path,
+	                                                      const std::vector<Identifier> &schema_path,
 	                                                      OnEntryNotFound if_not_found);
 	[[deprecated("Pass NoCheck, or look the name up through a CatalogEntryRetriever")]] optional_ptr<SchemaCatalogEntry>
-	GetSchema(CatalogTransaction transaction, const vector<Identifier> &schema_path, OnEntryNotFound if_not_found) {
+	GetSchema(CatalogTransaction transaction, const std::vector<Identifier> &schema_path, OnEntryNotFound if_not_found) {
 		return GetSchema(NoCheck, transaction, schema_path, if_not_found);
 	}
 	//! Resolve the (possibly nested) schema an entry lives in from its qualified name ([catalog, schema..., name])
@@ -352,16 +352,16 @@ public:
 	//! lookup; deeper paths navigate the nested-schema chain.
 	DUCKDB_API static optional_ptr<SchemaCatalogEntry> GetSchema(NoCheckTag, ClientContext &context,
 	                                                             const Identifier &catalog_name,
-	                                                             const vector<Identifier> &schema_path,
+	                                                             const std::vector<Identifier> &schema_path,
 	                                                             OnEntryNotFound if_not_found);
 	[[deprecated(
 	    "Pass NoCheck, or look the name up through a CatalogEntryRetriever")]] static optional_ptr<SchemaCatalogEntry>
-	GetSchema(ClientContext &context, const Identifier &catalog_name, const vector<Identifier> &schema_path,
+	GetSchema(ClientContext &context, const Identifier &catalog_name, const std::vector<Identifier> &schema_path,
 	          OnEntryNotFound if_not_found) {
 		return GetSchema(NoCheck, context, catalog_name, schema_path, if_not_found);
 	}
 	DUCKDB_API static CatalogEntryLookup FindSchema(CatalogEntryRetriever &retriever, const Identifier &catalog_name,
-	                                                const vector<Identifier> &schema_path,
+	                                                const std::vector<Identifier> &schema_path,
 	                                                OnEntryNotFound if_not_found);
 	//! Scans all the schemas in the system one-by-one, invoking the callback for each entry
 	DUCKDB_API virtual void ScanSchemas(ClientContext &context, std::function<void(SchemaCatalogEntry &)> callback) = 0;
@@ -481,19 +481,19 @@ public:
 	virtual PhysicalOperator &PlanUpdate(ClientContext &context, PhysicalPlanGenerator &planner, LogicalUpdate &op);
 	virtual PhysicalOperator &PlanMergeInto(ClientContext &context, PhysicalPlanGenerator &planner,
 	                                        LogicalMergeInto &op, PhysicalOperator &plan);
-	virtual unique_ptr<LogicalOperator> BindCreateIndex(Binder &binder, CreateStatement &stmt, TableCatalogEntry &table,
-	                                                    unique_ptr<LogicalOperator> plan);
-	virtual unique_ptr<LogicalOperator> BindCreateViewIndex(Binder &binder, CreateStatement &stmt,
-	                                                        ViewCatalogEntry &view, unique_ptr<LogicalOperator> plan);
-	virtual unique_ptr<LogicalOperator> BindAlterAddIndex(Binder &binder, TableCatalogEntry &table_entry,
-	                                                      unique_ptr<LogicalOperator> plan,
-	                                                      unique_ptr<CreateIndexInfo> create_info,
-	                                                      unique_ptr<AlterTableInfo> alter_info);
+	virtual std::unique_ptr<LogicalOperator> BindCreateIndex(Binder &binder, CreateStatement &stmt, TableCatalogEntry &table,
+	                                                    std::unique_ptr<LogicalOperator> plan);
+	virtual std::unique_ptr<LogicalOperator> BindCreateViewIndex(Binder &binder, CreateStatement &stmt,
+	                                                        ViewCatalogEntry &view, std::unique_ptr<LogicalOperator> plan);
+	virtual std::unique_ptr<LogicalOperator> BindAlterAddIndex(Binder &binder, TableCatalogEntry &table_entry,
+	                                                      std::unique_ptr<LogicalOperator> plan,
+	                                                      std::unique_ptr<CreateIndexInfo> create_info,
+	                                                      std::unique_ptr<AlterTableInfo> alter_info);
 
 	virtual DatabaseSize GetDatabaseSize(ClientContext &context) = 0;
 
 	virtual bool InMemory() = 0;
-	virtual string GetDBPath() = 0;
+	virtual std::string GetDBPath() = 0;
 	virtual bool SupportsTimeTravel() const {
 		return false;
 	}
@@ -504,8 +504,8 @@ public:
 		return false;
 	}
 	virtual ConflictReplace GetConflictReplace(ClientContext &context, TableCatalogEntry &table,
-	                                           const unordered_set<column_t> &key,
-	                                           const vector<PhysicalIndex> &columns) {
+	                                           const irs::containers::NodeHashSet<column_t> &key,
+	                                           const std::vector<PhysicalIndex> &columns) {
 		return {};
 	}
 	virtual ErrorData SupportsCreateTable(BoundCreateTableInfo &info);
@@ -516,10 +516,10 @@ public:
 	virtual bool Supports(RemoteCapability capability) const {
 		return false;
 	}
-	virtual unique_ptr<TableRef> RemoteExecute(ClientContext &context, unique_ptr<QueryNode> node);
+	virtual std::unique_ptr<TableRef> RemoteExecute(ClientContext &context, std::unique_ptr<QueryNode> node);
 	//! Execute a full (non-query) statement remotely - the returned table ref yields the statement's result
-	virtual unique_ptr<TableRef> RemoteExecute(ClientContext &context, unique_ptr<SQLStatement> statement);
-	virtual unique_ptr<TableRef> RemoteExecute(ClientContext &context, const string &sql);
+	virtual std::unique_ptr<TableRef> RemoteExecute(ClientContext &context, std::unique_ptr<SQLStatement> statement);
+	virtual std::unique_ptr<TableRef> RemoteExecute(ClientContext &context, const std::string &sql);
 	virtual bool SupportsPushdown(const ParsedExpression &expression);
 	virtual bool SupportsPushdown(const TableRef &ref);
 	virtual bool SupportsPushdown(const QueryNode &node);
@@ -527,7 +527,7 @@ public:
 	//! User-facing short identifier for this catalog (e.g. shown in the CLI prompt when CONNECT-ed).
 	//! Defaults to the AttachedDatabase name (the AS alias). Remote catalogs override to expose
 	//! backend-specific information — the URI for quack, host:port/dbname for postgres, etc.
-	DUCKDB_API virtual string GetConnectDisplay();
+	DUCKDB_API virtual std::string GetConnectDisplay();
 
 	//! Whether or not this catalog should search a specific type with the standard priority
 	DUCKDB_API virtual CatalogLookupBehavior CatalogTypeLookupRule(CatalogType type) const {
@@ -537,7 +537,7 @@ public:
 	//! Returns the default schema of the catalog, or nullopt if the catalog has no default schema.
 	//! Catalogs without a default schema are never probed with an implicit schema for unqualified lookups.
 	//! A returned value is always non-empty - an empty Identifier means "unspecified" elsewhere in the catalog.
-	virtual optional<Identifier> GetDefaultSchema() const;
+	virtual std::optional<Identifier> GetDefaultSchema() const;
 
 	//! The default table is used for `SELECT * FROM <catalog_name>;`
 	//! FIXME: these should be virtual methods
@@ -563,7 +563,7 @@ public:
 	virtual void ScanOwned(CatalogTransaction transaction, const std::function<void(CatalogEntry &)> &callback);
 
 	//! Whether attaching a catalog with the given path and attach options would be considered a conflict
-	virtual bool HasConflictingAttachOptions(const string &path, const AttachOptions &options);
+	virtual bool HasConflictingAttachOptions(const std::string &path, const AttachOptions &options);
 
 public:
 	template <class T>
@@ -598,18 +598,18 @@ public:
 		return GetEntry<T>(NoCheck, context, name, error_context);
 	}
 
-	DUCKDB_API vector<reference<SchemaCatalogEntry>> GetSchemas(ClientContext &context);
-	DUCKDB_API static vector<reference<SchemaCatalogEntry>> GetSchemas(ClientContext &context,
-	                                                                   const string &catalog_name);
-	DUCKDB_API static vector<reference<SchemaCatalogEntry>> GetSchemas(CatalogEntryRetriever &retriever,
-	                                                                   const string &catalog_name);
-	DUCKDB_API static vector<reference<SchemaCatalogEntry>>
+	DUCKDB_API std::vector<std::reference_wrapper<SchemaCatalogEntry>> GetSchemas(ClientContext &context);
+	DUCKDB_API static std::vector<std::reference_wrapper<SchemaCatalogEntry>> GetSchemas(ClientContext &context,
+	                                                                   const std::string &catalog_name);
+	DUCKDB_API static std::vector<std::reference_wrapper<SchemaCatalogEntry>> GetSchemas(CatalogEntryRetriever &retriever,
+	                                                                   const std::string &catalog_name);
+	DUCKDB_API static std::vector<std::reference_wrapper<SchemaCatalogEntry>>
 	GetAllSchemas(const CatalogEntryRetriever &retriever, bool include_hidden = false,
 	              const std::function<bool(AttachedDatabase &)> &needs_database = nullptr);
 	DUCKDB_API static void ScanListedEntries(const CatalogEntryRetriever &retriever, SchemaCatalogEntry &schema,
 	                                         CatalogType type, const std::function<void(CatalogEntry &)> &callback);
 
-	static vector<reference<CatalogEntry>> GetAllEntries(const CatalogEntryRetriever &retriever,
+	static std::vector<std::reference_wrapper<CatalogEntry>> GetAllEntries(const CatalogEntryRetriever &retriever,
 	                                                     CatalogType catalog_type);
 
 	virtual void Verify();
@@ -654,7 +654,7 @@ private:
 	static CatalogEntryLookup TryLookupEntryAcrossCatalogs(CatalogEntryRetriever &retriever,
 	                                                       const EntryLookupInfo &lookup_info,
 	                                                       OnEntryNotFound if_not_found);
-	static CatalogEntryLookup TryLookupEntry(CatalogEntryRetriever &retriever, const vector<CatalogLookup> &lookups,
+	static CatalogEntryLookup TryLookupEntry(CatalogEntryRetriever &retriever, const std::vector<CatalogLookup> &lookups,
 	                                         const EntryLookupInfo &lookup_info, OnEntryNotFound if_not_found,
 	                                         bool allow_default_lookup);
 
@@ -673,7 +673,7 @@ private:
 	                                                    const reference_set_t<SchemaCatalogEntry> &schemas);
 
 	//! Return the close entry name, the distance and the belonging schema.
-	static vector<SimilarCatalogEntry> SimilarEntriesInSchemas(ClientContext &context,
+	static std::vector<SimilarCatalogEntry> SimilarEntriesInSchemas(ClientContext &context,
 	                                                           const EntryLookupInfo &lookup_info,
 	                                                           const reference_set_t<SchemaCatalogEntry> &schemas);
 

@@ -18,20 +18,20 @@ class PhysicalHashAggregate;
 //! PhysicalColumnDataScan in the other side. Implementations are PhysicalLeftDelimJoin and PhysicalRightDelimJoin
 class PhysicalDelimJoin : public PhysicalOperator {
 public:
-	PhysicalDelimJoin(PhysicalPlan &physical_plan, PhysicalOperatorType type, vector<LogicalType> types,
+	PhysicalDelimJoin(PhysicalPlan &physical_plan, PhysicalOperatorType type, std::vector<LogicalType> types,
 	                  PhysicalOperator &original_join, PhysicalOperator &distinct,
-	                  const vector<const_reference<PhysicalOperator>> &delim_scans, idx_t estimated_cardinality,
+	                  const std::vector<std::reference_wrapper<const PhysicalOperator>> &delim_scans, idx_t estimated_cardinality,
 	                  optional_idx delim_idx);
 
 	PhysicalOperator &join;
 	PhysicalHashAggregate &distinct;
-	vector<const_reference<PhysicalOperator>> delim_scans;
+	std::vector<std::reference_wrapper<const PhysicalOperator>> delim_scans;
 
 	optional_idx delim_idx;
 
 public:
-	vector<const_reference<PhysicalOperator>> GetChildren() const override;
-	vector<const_reference<PhysicalOperator>> GetSources() const override;
+	std::vector<std::reference_wrapper<const PhysicalOperator>> GetChildren() const override;
+	std::vector<std::reference_wrapper<const PhysicalOperator>> GetSources() const override;
 
 	bool IsSink() const override {
 		return true;
@@ -46,7 +46,7 @@ public:
 		return false;
 	}
 
-	InsertionOrderPreservingMap<string> ParamsToString() const override;
+	InsertionOrderPreservingMap<std::string> ParamsToString() const override;
 };
 
 } // namespace duckdb

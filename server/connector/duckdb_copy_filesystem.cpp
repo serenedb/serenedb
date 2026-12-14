@@ -55,15 +55,15 @@ ConnectionContext& GetConnection(duckdb::FileOpener* opener,
 struct CopyInFileHandle final : public duckdb::FileHandle {
   CopyInFileHandle(duckdb::FileSystem& fs, ConnectionContext& state,
                    pg::CopyInBatches& batches,
-                   duckdb::shared_ptr<duckdb::RowSource> stream)
+                   std::shared_ptr<duckdb::RowSource> stream)
     : duckdb::FileHandle(
         fs, std::string{kDevStdin},
         duckdb::FileOpenFlags(duckdb::FileOpenFlags::FILE_FLAGS_READ)),
       _owned{!stream},
       _reopened{state.copy_stdin_open_count++ != 0},
-      _stream{_owned ? duckdb::make_shared_ptr<pg::CopyInStream>(
-                         batches, batches.Capacity())
-                     : std::move(stream)} {}
+      _stream{
+        _owned ? std::make_shared<pg::CopyInStream>(batches, batches.Capacity())
+               : std::move(stream)} {}
 
   ~CopyInFileHandle() final = default;
   void Close() final {}
@@ -87,7 +87,7 @@ struct CopyInFileHandle final : public duckdb::FileHandle {
  private:
   const bool _owned;
   const bool _reopened;
-  duckdb::shared_ptr<duckdb::RowSource> _stream;
+  std::shared_ptr<duckdb::RowSource> _stream;
   duckdb::idx_t _position = 0;
 };
 
@@ -125,7 +125,7 @@ bool SereneDBCopyFileSystem::IsPipe(
   return filename == kDevStdin || filename == kDevStdout;
 }
 
-duckdb::unique_ptr<duckdb::FileHandle> SereneDBCopyFileSystem::OpenFile(
+std::unique_ptr<duckdb::FileHandle> SereneDBCopyFileSystem::OpenFile(
   const std::string& path, duckdb::FileOpenFlags flags,
   duckdb::optional_ptr<duckdb::FileOpener> opener) {
   if (path == kDevStdin) {
@@ -137,18 +137,17 @@ duckdb::unique_ptr<duckdb::FileHandle> SereneDBCopyFileSystem::OpenFile(
         ERR_MSG("COPY ", path,
                 " requires a PG wire connection (transport not attached)"));
     }
-    return duckdb::make_uniq<CopyInFileHandle>(
+    return std::make_unique<CopyInFileHandle>(
       *this, connection, *batches,
       duckdb::FindRowStream(
-        *duckdb::FileOpener::TryGetClientContext(opener.get()),
-        std::string{path}));
+        *duckdb::FileOpener::TryGetClientContext(opener.get()), path));
   }
   if (path == kDevStdout) {
     auto& connection = GetConnection(opener.get(), path);
     auto* output = connection.GetSideChannel<CopyOutput>();
     auto* gate = connection.GetSendGate();
     if (output && gate) {
-      return duckdb::make_uniq<CopyOutFileHandle>(*this, *output, *gate);
+      return std::make_unique<CopyOutFileHandle>(*this, *output, *gate);
     }
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
@@ -191,7 +190,7 @@ duckdb::FileExistence SereneDBCopyFileSystem::TryFileExists(
            : duckdb::FileExistence::MISSING;
 }
 
-duckdb::vector<duckdb::OpenFileInfo> SereneDBCopyFileSystem::Glob(
+std::vector<duckdb::OpenFileInfo> SereneDBCopyFileSystem::Glob(
   const std::string& path, duckdb::FileOpener* opener) {
   if (path == kDevStdin) {
     return {{std::string{kDevStdin}}};

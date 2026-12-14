@@ -26,7 +26,6 @@
 #include <atomic>
 #include <cstdint>
 #include <iresearch/common/fault_points.hpp>
-#include <iresearch/common/shared_ptr.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <memory>
@@ -62,7 +61,7 @@ struct CancelToken {
   // Cancel()) on a locked shared_ptr, so a session mid-teardown is kept alive
   // for the call and a torn-down one is skipped.
   void Terminate() {
-    duckdb::shared_ptr<TransportBase> locked;
+    std::shared_ptr<TransportBase> locked;
     {
       absl::MutexLock lock{&mu};
       if (ctx) {
@@ -83,7 +82,7 @@ struct CancelToken {
   absl::Mutex mu;
   duckdb::ClientContext* ctx = nullptr;
   std::atomic<duckdb::idx_t> role = 0;
-  duckdb::weak_ptr<TransportBase> session;
+  std::weak_ptr<TransportBase> session;
 };
 
 // Process-wide registry mapping a connection's pid to its CancelToken.

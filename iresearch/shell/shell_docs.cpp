@@ -36,7 +36,7 @@ void OfferList() {
 	if (duckdb::Terminal::HasMoreData(STDIN_FILENO) > 0) {
 		return;
 	}
-	for (const char c : duckdb::string(".docs ")) {
+	for (const char c : std::string(".docs ")) {
 		duckdb::KeyPress key;
 		key.action = c;
 		duckdb::BufferedKeyPresses::BufferKeyPress(key);
@@ -52,14 +52,14 @@ void RegisterDocsBackend(DocsBackend backend) {
 }
 
 bool DocsCompletions(const char *line, duckdb::idx_t length, duckdb::idx_t &argument_start,
-                     duckdb::vector<DocsCompletion> &completions) {
+                     std::vector<DocsCompletion> &completions) {
 	if (!Backend().run || !Backend().complete) {
 		return false;
 	}
-	const duckdb::string text(line, length);
+	const std::string text(line, length);
 	static constexpr const char *kPrefixes[] = {".docs ", ".doc "};
 	for (auto *prefix : kPrefixes) {
-		const duckdb::string marker(prefix);
+		const std::string marker(prefix);
 		if (text.size() < marker.size() || text.compare(0, marker.size(), marker) != 0) {
 			continue;
 		}
@@ -71,7 +71,7 @@ bool DocsCompletions(const char *line, duckdb::idx_t length, duckdb::idx_t &argu
 	return false;
 }
 
-MetadataResult ShowDocumentation(ShellState &state, const duckdb::vector<duckdb::string> &args) {
+MetadataResult ShowDocumentation(ShellState &state, const std::vector<std::string> &args) {
 	if (!Backend().run) {
 		state.Print(PrintOutput::STDERR, "Documentation is not available in this build.\n");
 		return MetadataResult::FAIL;
@@ -93,7 +93,7 @@ MetadataResult ShowDocumentation(ShellState &state, const duckdb::vector<duckdb:
 		request.width = std::min(std::max(columns, kMinWidth), kMaxWidth);
 	}
 
-	duckdb::string rendered;
+	std::string rendered;
 	const bool ok = Backend().run(request, rendered);
 	if (request.interactive && Backend().offered && Backend().offered()) {
 		OfferList();
@@ -107,7 +107,7 @@ MetadataResult ShowDocumentation(ShellState &state, const duckdb::vector<duckdb:
 	duckdb::idx_t widest = 0;
 	for (duckdb::idx_t begin = 0; begin < rendered.size();) {
 		auto end = rendered.find('\n', begin);
-		if (end == duckdb::string::npos) {
+		if (end == std::string::npos) {
 			end = rendered.size();
 		}
 		widest = std::max(widest, ShellState::RenderLength(rendered.c_str() + begin, end - begin));
@@ -115,7 +115,7 @@ MetadataResult ShowDocumentation(ShellState &state, const duckdb::vector<duckdb:
 		begin = end + 1;
 	}
 
-	duckdb::unique_ptr<PagerState> pager;
+	std::unique_ptr<PagerState> pager;
 	if (state.ShouldUsePagerForSize(line_count, widest)) {
 		pager = state.SetupPager();
 	}

@@ -22,13 +22,16 @@
 #include "iresearch/main/settings.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
-static shared_ptr<GlobalSourceState> ToSharedSourceState(unique_ptr<GlobalSourceState> state) {
-	return shared_ptr<GlobalSourceState>(std::move(state));
+static std::shared_ptr<GlobalSourceState> ToSharedSourceState(std::unique_ptr<GlobalSourceState> state) {
+	return std::shared_ptr<GlobalSourceState>(std::move(state));
 }
 
-PipelineTask::PipelineTask(Pipeline &pipeline_p, shared_ptr<Event> event_p)
+PipelineTask::PipelineTask(Pipeline &pipeline_p, std::shared_ptr<Event> event_p)
     : ExecutorTask(pipeline_p.executor, std::move(event_p)), pipeline(pipeline_p) {
 	auto sink = pipeline.GetSink();
 	if (sink && sink->RequiredPartitionInfo().AnyRequired()) {
@@ -39,7 +42,7 @@ PipelineTask::PipelineTask(Pipeline &pipeline_p, shared_ptr<Event> event_p)
 
 TaskExecutionResult PipelineTask::ExecuteTask(TaskExecutionMode mode) {
 	if (!pipeline_executor) {
-		pipeline_executor = make_uniq<PipelineExecutor>(pipeline.GetClientContext(), pipeline, reserved_batch_index);
+		pipeline_executor = std::make_unique<PipelineExecutor>(pipeline.GetClientContext(), pipeline, reserved_batch_index);
 	}
 
 	pipeline_executor->SetTaskForInterrupts(shared_from_this());
@@ -111,16 +114,16 @@ void Pipeline::GetDetailedProgress(PipelineProgress &progress) {
 	progress.pipeline = progress.source;
 	progress.pipeline.Normalize(double(source_cardinality));
 	if (sink) {
-		lock_guard<mutex> guard(sink->lock);
+		absl::MutexLock guard(sink->lock);
 		if (sink->sink_state) {
 			progress.pipeline = sink->GetSinkProgress(client, *sink->sink_state, progress.pipeline);
 		}
 	}
 }
 
-void Pipeline::ScheduleSequentialTask(shared_ptr<Event> &event) {
-	vector<shared_ptr<Task>> tasks;
-	tasks.push_back(make_uniq<PipelineTask>(*this, event));
+void Pipeline::ScheduleSequentialTask(std::shared_ptr<Event> &event) {
+	std::vector<std::shared_ptr<Task>> tasks;
+	tasks.push_back(std::make_unique<PipelineTask>(*this, event));
 	scheduled_threads.store(1, std::memory_order_relaxed);
 	event->SetTasks(std::move(tasks));
 }
@@ -144,7 +147,7 @@ bool Pipeline::TryGetMaxThreads(idx_t &max_threads) {
 		if (!op.ParallelOperator()) {
 			return false;
 		}
-		lock_guard<mutex> guard(op.lock);
+		absl::MutexLock guard(op.lock);
 		if (op.op_state) {
 			max_threads = MinValue<idx_t>(max_threads, op.op_state->MaxThreads(max_threads));
 		}
@@ -155,7 +158,7 @@ bool Pipeline::TryGetMaxThreads(idx_t &max_threads) {
 		max_threads = active_threads;
 	}
 	if (sink) {
-		lock_guard<mutex> guard(sink->lock);
+		absl::MutexLock guard(sink->lock);
 		if (sink->sink_state) {
 			max_threads = sink->sink_state->MaxThreads(max_threads);
 		}
@@ -167,7 +170,7 @@ bool Pipeline::TryGetMaxThreads(idx_t &max_threads) {
 	return true;
 }
 
-bool Pipeline::ScheduleParallel(shared_ptr<Event> &event) {
+bool Pipeline::ScheduleParallel(std::shared_ptr<Event> &event) {
 	idx_t max_threads;
 
 	if (!TryGetMaxThreads(max_threads)) {
@@ -229,7 +232,7 @@ bool Pipeline::IsOrderDependent() const {
 	return false;
 }
 
-void Pipeline::SetExternalInput(const vector<reference<Pipeline>> &producer_pipelines) {
+void Pipeline::SetExternalInput(const std::vector<std::reference_wrapper<Pipeline>> &producer_pipelines) {
 	D_ASSERT(!producer_pipelines.empty());
 	input_mode = PipelineInputMode::EXTERNAL_INPUT;
 	external_input_producers.clear();
@@ -237,7 +240,7 @@ void Pipeline::SetExternalInput(const vector<reference<Pipeline>> &producer_pipe
 	for (auto &producer : producer_pipelines) {
 		external_input_producers.emplace_back(producer.get().shared_from_this());
 	}
-	annotated_lock_guard<annotated_mutex> guard(external_input_lock);
+	absl::MutexLock guard(external_input_lock);
 	external_input_event.reset();
 	external_input_event_state = ExternalInputEventState::EXTERNAL_INPUT_UNSET;
 }
@@ -246,7 +249,7 @@ void Pipeline::ClearExternalInput() {
 	D_ASSERT(IsExternalInput());
 	input_mode = PipelineInputMode::SCHEDULED_SOURCE;
 	external_input_producers.clear();
-	annotated_lock_guard<annotated_mutex> guard(external_input_lock);
+	absl::MutexLock guard(external_input_lock);
 	external_input_event.reset();
 	external_input_event_state = ExternalInputEventState::EXTERNAL_INPUT_UNSET;
 }
@@ -320,7 +323,7 @@ bool Pipeline::CanStopSourceEarly() const {
 	return false;
 }
 
-void Pipeline::Schedule(shared_ptr<Event> &event) {
+void Pipeline::Schedule(std::shared_ptr<Event> &event) {
 	D_ASSERT(ready);
 	D_ASSERT(sink);
 	if (IsExternalInput()) {
@@ -334,7 +337,7 @@ void Pipeline::Schedule(shared_ptr<Event> &event) {
 	}
 }
 
-bool Pipeline::LaunchScanTasks(shared_ptr<Event> &event, idx_t max_threads) {
+bool Pipeline::LaunchScanTasks(std::shared_ptr<Event> &event, idx_t max_threads) {
 	// split the scan up into parts and schedule the parts
 	if (max_threads <= 1) {
 		// too small to parallelize
@@ -342,9 +345,9 @@ bool Pipeline::LaunchScanTasks(shared_ptr<Event> &event, idx_t max_threads) {
 	}
 
 	// launch a task for every thread
-	vector<shared_ptr<Task>> tasks;
+	std::vector<std::shared_ptr<Task>> tasks;
 	for (idx_t i = 0; i < max_threads; i++) {
-		tasks.push_back(make_uniq<PipelineTask>(*this, event));
+		tasks.push_back(std::make_unique<PipelineTask>(*this, event));
 	}
 	scheduled_threads.store(max_threads, std::memory_order_relaxed);
 	event->SetTasks(std::move(tasks));
@@ -356,7 +359,7 @@ void Pipeline::ResetSink() {
 		if (!sink->IsSink()) {
 			throw InternalException("Sink of pipeline does not have IsSink set");
 		}
-		lock_guard<mutex> guard(sink->lock);
+		absl::MutexLock guard(sink->lock);
 		if (!sink->sink_state) {
 			sink->sink_state = sink->GetGlobalSinkState(GetClientContext());
 		}
@@ -371,7 +374,7 @@ void Pipeline::ResetSinkForReschedule(idx_t thread_count) {
 		throw InternalException("Sink of pipeline does not have IsSink set");
 	}
 	NotifyProgressReset();
-	lock_guard<mutex> guard(sink->lock);
+	absl::MutexLock guard(sink->lock);
 	auto &client = GetClientContext();
 	auto allow_reuse = Settings::Get<EnableCachingOperatorsSetting>(client);
 	if (allow_reuse && sink->sink_state && sink->sink_state->SupportsReuse()) {
@@ -386,7 +389,7 @@ void Pipeline::PrepareFinalize() {
 		if (!sink->IsSink()) {
 			throw InternalException("Sink of pipeline does not have IsSink set");
 		}
-		lock_guard<mutex> guard(sink->lock);
+		absl::MutexLock guard(sink->lock);
 		if (!sink->sink_state) {
 			throw InternalException("Sink of pipeline does not have sink state");
 		}
@@ -398,7 +401,7 @@ void Pipeline::ResetSinkAndOperators() {
 	ResetSink();
 	for (auto &op_ref : operators) {
 		auto &op = op_ref.get();
-		lock_guard<mutex> guard(op.lock);
+		absl::MutexLock guard(op.lock);
 		if (!op.op_state) {
 			op.op_state = op.GetGlobalOperatorState(GetClientContext());
 		}
@@ -419,7 +422,7 @@ void Pipeline::ResetOperatorsForReschedule(reference_set_t<PhysicalOperator> &re
 		if (!reset_operators.insert(op).second) {
 			continue;
 		}
-		lock_guard<mutex> guard(op.lock);
+		absl::MutexLock guard(op.lock);
 		if (allow_reuse && op.op_state && op.ResetGlobalOperatorState(client, *op.op_state)) {
 			continue;
 		}
@@ -473,7 +476,7 @@ void Pipeline::PrepareExternalInput() {
 	if (initialized) {
 		return;
 	}
-	annotated_lock_guard<annotated_mutex> guard(external_input_lock);
+	absl::MutexLock guard(external_input_lock);
 	if (initialized) {
 		return;
 	}
@@ -481,14 +484,14 @@ void Pipeline::PrepareExternalInput() {
 	initialized = true;
 }
 
-shared_ptr<GlobalSourceState> Pipeline::GetSourceState() {
+std::shared_ptr<GlobalSourceState> Pipeline::GetSourceState() {
 	const absl::ReaderMutexLock guard(&source_state_lock);
 	return source_state;
 }
 
-void Pipeline::SetSourceState(shared_ptr<GlobalSourceState> state) {
+void Pipeline::SetSourceState(std::shared_ptr<GlobalSourceState> state) {
 	{
-		annotated_lock_guard<annotated_mutex> guard(source_state_lock);
+		absl::MutexLock guard(source_state_lock);
 		std::swap(source_state, state);
 	}
 }
@@ -502,7 +505,7 @@ void Pipeline::FinishSourceAndPreventBlocking(ClientContext &context) {
 		return;
 	}
 	source->SourceFinished(context, *source_state);
-	annotated_lock_guard<annotated_mutex> state_guard(source_state->lock);
+	absl::MutexLock state_guard(source_state->lock);
 	source_state->PreventBlocking();
 	source_state->UnblockTasks();
 }
@@ -512,7 +515,7 @@ void Pipeline::PreventSourceBlocking() {
 	if (!source_state) {
 		return;
 	}
-	annotated_lock_guard<annotated_mutex> state_guard(source_state->lock);
+	absl::MutexLock state_guard(source_state->lock);
 	source_state->PreventBlocking();
 	source_state->UnblockTasks();
 }
@@ -522,11 +525,11 @@ void Pipeline::PreventSinkBlocking() {
 	if (!sink) {
 		return;
 	}
-	lock_guard<mutex> sink_guard(sink->lock);
+	absl::MutexLock sink_guard(sink->lock);
 	if (!sink->sink_state) {
 		return;
 	}
-	annotated_lock_guard<annotated_mutex> state_guard(sink->sink_state->lock);
+	absl::MutexLock state_guard(sink->sink_state->lock);
 	sink->sink_state->PreventBlocking();
 	sink->sink_state->UnblockTasks();
 }
@@ -536,14 +539,14 @@ void Pipeline::PreventBlocking() {
 	PreventSinkBlocking();
 }
 
-void Pipeline::SetExternalInputEvent(const shared_ptr<Event> &event) {
+void Pipeline::SetExternalInputEvent(const std::shared_ptr<Event> &event) {
 	if (!IsExternalInput()) {
 		throw InternalException("SetExternalInputEvent called for a pipeline that is not externally fed");
 	}
 	if (!event) {
 		throw InternalException("SetExternalInputEvent called with a null event");
 	}
-	annotated_lock_guard<annotated_mutex> guard(external_input_lock);
+	absl::MutexLock guard(external_input_lock);
 	auto existing_event = external_input_event.lock();
 	if (existing_event && existing_event.get() != event.get()) {
 		throw InternalException("External input pipeline event was registered more than once");
@@ -552,10 +555,10 @@ void Pipeline::SetExternalInputEvent(const shared_ptr<Event> &event) {
 	external_input_event_state = ExternalInputEventState::EXTERNAL_INPUT_REGISTERED;
 }
 
-void Pipeline::ScheduleExternalInputEvent(shared_ptr<Event> event) {
-	shared_ptr<Event> event_to_finish;
+void Pipeline::ScheduleExternalInputEvent(std::shared_ptr<Event> event) {
+	std::shared_ptr<Event> event_to_finish;
 	{
-		annotated_lock_guard<annotated_mutex> guard(external_input_lock);
+		absl::MutexLock guard(external_input_lock);
 		if (!IsExternalInput()) {
 			throw InternalException("ScheduleExternalInputEvent called for a pipeline that is not externally fed");
 		}
@@ -588,9 +591,9 @@ void Pipeline::ScheduleExternalInputEvent(shared_ptr<Event> event) {
 }
 
 void Pipeline::CompleteExternalInput() {
-	shared_ptr<Event> event;
+	std::shared_ptr<Event> event;
 	{
-		annotated_lock_guard<annotated_mutex> guard(external_input_lock);
+		absl::MutexLock guard(external_input_lock);
 		if (!IsExternalInput()) {
 			throw InternalException("CompleteExternalInput called for a pipeline that is not externally fed");
 		}
@@ -619,16 +622,16 @@ void Pipeline::Ready() {
 		return;
 	}
 	ready = true;
-	std::reverse(operators.begin(), operators.end());
+	absl::c_reverse(operators);
 }
 
-void Pipeline::AddDependency(shared_ptr<Pipeline> &pipeline) {
+void Pipeline::AddDependency(std::shared_ptr<Pipeline> &pipeline) {
 	D_ASSERT(pipeline);
-	dependencies.push_back(weak_ptr<Pipeline>(pipeline));
-	pipeline->parents.push_back(weak_ptr<Pipeline>(shared_from_this()));
+	dependencies.push_back(std::weak_ptr<Pipeline>(pipeline));
+	pipeline->parents.push_back(std::weak_ptr<Pipeline>(shared_from_this()));
 }
 
-void Pipeline::RemoveDependency(const shared_ptr<Pipeline> &pipeline) {
+void Pipeline::RemoveDependency(const std::shared_ptr<Pipeline> &pipeline) {
 	D_ASSERT(pipeline);
 	bool found_dependency = false;
 	for (auto entry = dependencies.begin(); entry != dependencies.end(); entry++) {
@@ -654,13 +657,13 @@ void Pipeline::RemoveDependency(const shared_ptr<Pipeline> &pipeline) {
 	throw InternalException("Pipeline dependency had no matching parent");
 }
 
-void Pipeline::AddDataflowDependency(shared_ptr<Pipeline> &pipeline) {
+void Pipeline::AddDataflowDependency(std::shared_ptr<Pipeline> &pipeline) {
 	D_ASSERT(pipeline);
-	dataflow_dependencies.push_back(weak_ptr<Pipeline>(pipeline));
-	pipeline->parents.push_back(weak_ptr<Pipeline>(shared_from_this()));
+	dataflow_dependencies.push_back(std::weak_ptr<Pipeline>(pipeline));
+	pipeline->parents.push_back(std::weak_ptr<Pipeline>(shared_from_this()));
 }
 
-vector<weak_ptr<Pipeline>> Pipeline::GetDependencies() const {
+std::vector<std::weak_ptr<Pipeline>> Pipeline::GetDependencies() const {
 	return dependencies;
 }
 
@@ -691,8 +694,8 @@ void Pipeline::InheritDependencies(const Pipeline &other) {
 	intra_dependencies = other.intra_dependencies;
 }
 
-vector<shared_ptr<Pipeline>> Pipeline::GetAllDependencies() const {
-	vector<shared_ptr<Pipeline>> result;
+std::vector<std::shared_ptr<Pipeline>> Pipeline::GetAllDependencies() const {
+	std::vector<std::shared_ptr<Pipeline>> result;
 	for (auto &intra_dependency : intra_dependencies) {
 		auto dep = intra_dependency.pipeline.lock();
 		if (dep) {
@@ -708,7 +711,7 @@ vector<shared_ptr<Pipeline>> Pipeline::GetAllDependencies() const {
 	return result;
 }
 
-string Pipeline::ToString() const {
+std::string Pipeline::ToString() const {
 	TextTreeRenderer renderer;
 	return renderer.ToString(*this);
 }
@@ -717,8 +720,8 @@ void Pipeline::Print() const {
 	Printer::Print(ToString());
 }
 
-vector<reference<PhysicalOperator>> Pipeline::GetOperators() {
-	vector<reference<PhysicalOperator>> result;
+std::vector<std::reference_wrapper<PhysicalOperator>> Pipeline::GetOperators() {
+	std::vector<std::reference_wrapper<PhysicalOperator>> result;
 	D_ASSERT(source);
 	result.push_back(*source);
 	for (auto &op : operators) {
@@ -730,8 +733,8 @@ vector<reference<PhysicalOperator>> Pipeline::GetOperators() {
 	return result;
 }
 
-vector<const_reference<PhysicalOperator>> Pipeline::GetOperators() const {
-	vector<const_reference<PhysicalOperator>> result;
+std::vector<std::reference_wrapper<const PhysicalOperator>> Pipeline::GetOperators() const {
+	std::vector<std::reference_wrapper<const PhysicalOperator>> result;
 	D_ASSERT(source);
 	result.push_back(*source);
 	for (auto &op : operators) {
@@ -743,14 +746,14 @@ vector<const_reference<PhysicalOperator>> Pipeline::GetOperators() const {
 	return result;
 }
 
-const vector<reference<PhysicalOperator>> &Pipeline::GetIntermediateOperators() const {
+const std::vector<std::reference_wrapper<PhysicalOperator>> &Pipeline::GetIntermediateOperators() const {
 	return operators;
 }
 
 void Pipeline::ClearSource() {
-	shared_ptr<GlobalSourceState> state;
+	std::shared_ptr<GlobalSourceState> state;
 	{
-		annotated_lock_guard<annotated_mutex> source_guard(source_state_lock);
+		absl::MutexLock source_guard(source_state_lock);
 		std::swap(source_state, state);
 	}
 	state.reset();
@@ -761,35 +764,35 @@ void Pipeline::ClearStates() {
 	ClearSource();
 	for (auto &op_ref : operators) {
 		auto &op = op_ref.get();
-		unique_ptr<GlobalOperatorState> state;
+		std::unique_ptr<GlobalOperatorState> state;
 		{
-			lock_guard<mutex> guard(op.lock);
+			absl::MutexLock guard(op.lock);
 			std::swap(op.op_state, state);
 		}
 	}
 	if (sink) {
-		unique_ptr<GlobalSinkState> state;
+		std::unique_ptr<GlobalSinkState> state;
 		{
-			lock_guard<mutex> guard(sink->lock);
+			absl::MutexLock guard(sink->lock);
 			std::swap(sink->sink_state, state);
 		}
 	}
 }
 
 void Pipeline::ResetBatchIndexes() {
-	lock_guard<mutex> batch_guard(batch_lock);
+	absl::MutexLock batch_guard(batch_lock);
 	batch_indexes.clear();
 }
 
 idx_t Pipeline::RegisterNewBatchIndex() {
-	lock_guard<mutex> l(batch_lock);
+	absl::MutexLock l(batch_lock);
 	idx_t minimum = batch_indexes.empty() ? base_batch_index : *batch_indexes.begin();
 	batch_indexes.insert(minimum);
 	return minimum;
 }
 
 idx_t Pipeline::UpdateBatchIndex(idx_t old_index, idx_t new_index) {
-	lock_guard<mutex> l(batch_lock);
+	absl::MutexLock l(batch_lock);
 	if (new_index < *batch_indexes.begin()) {
 		throw InternalException("Processing batch index %llu, but previous min batch index was %llu", new_index,
 		                        *batch_indexes.begin());
@@ -809,7 +812,7 @@ struct PipelineExternalInputCandidate {
 	enum class InputMode : uint8_t { MATERIALIZED_COST, EXTERNAL_INPUT, MATERIALIZED_CYCLE };
 
 	PipelineExternalInputCandidate(Pipeline &pipeline_p, PhysicalOperator &materialized_source_p,
-	                               PhysicalOperator &external_source_p, shared_ptr<Pipeline> cte_dependency_p,
+	                               PhysicalOperator &external_source_p, std::shared_ptr<Pipeline> cte_dependency_p,
 	                               PhysicalCTE &cte_p, idx_t consumer_idx_p)
 	    : pipeline(pipeline_p), materialized_source(materialized_source_p), external_source(external_source_p),
 	      cte_dependency(std::move(cte_dependency_p)), cte(cte_p), consumer_idx(consumer_idx_p),
@@ -817,11 +820,11 @@ struct PipelineExternalInputCandidate {
 	      input_cost(pipeline_p.GetExternalInputCost()) {
 	}
 
-	reference<Pipeline> pipeline;
-	reference<PhysicalOperator> materialized_source;
-	reference<PhysicalOperator> external_source;
-	shared_ptr<Pipeline> cte_dependency;
-	reference<PhysicalCTE> cte;
+	std::reference_wrapper<Pipeline> pipeline;
+	std::reference_wrapper<PhysicalOperator> materialized_source;
+	std::reference_wrapper<PhysicalOperator> external_source;
+	std::shared_ptr<Pipeline> cte_dependency;
+	std::reference_wrapper<PhysicalCTE> cte;
 	idx_t consumer_idx;
 	idx_t selection_idx = DConstants::INVALID_INDEX;
 	bool has_blocking_dependencies;
@@ -834,15 +837,15 @@ struct PipelineExternalInputCandidate {
 };
 
 struct CTEPipelineSelection {
-	CTEPipelineSelection(PhysicalCTE &cte_p, Pipeline &pipeline_p, shared_ptr<Pipeline> cte_dependency_p,
+	CTEPipelineSelection(PhysicalCTE &cte_p, Pipeline &pipeline_p, std::shared_ptr<Pipeline> cte_dependency_p,
 	                     bool dependency_added_p)
 	    : cte(cte_p), pipeline(pipeline_p), cte_dependency(std::move(cte_dependency_p)),
 	      fallback_dependency_added(dependency_added_p), fallback_dependency_active(dependency_added_p) {
 	}
 
-	reference<PhysicalCTE> cte;
-	reference<Pipeline> pipeline;
-	shared_ptr<Pipeline> cte_dependency;
+	std::reference_wrapper<PhysicalCTE> cte;
+	std::reference_wrapper<Pipeline> pipeline;
+	std::shared_ptr<Pipeline> cte_dependency;
 	idx_t candidate_count = 0;
 	idx_t serialized_fanout_candidate_count = 0;
 	idx_t direct_candidate_count = 0;
@@ -854,8 +857,8 @@ struct CTEPipelineSelection {
 
 class PipelineBuildStateData {
 public:
-	vector<PipelineExternalInputCandidate> external_input_candidates;
-	vector<CTEPipelineSelection> cte_selections;
+	std::vector<PipelineExternalInputCandidate> external_input_candidates;
+	std::vector<CTEPipelineSelection> cte_selections;
 	reference_map_t<PhysicalCTE, idx_t> cte_selection_map;
 };
 
@@ -864,12 +867,12 @@ struct RemovedOptionalPipelineDependency {
 	    : pipeline(pipeline_p), dependency(dependency_p) {
 	}
 
-	reference<Pipeline> pipeline;
-	reference<Pipeline> dependency;
+	std::reference_wrapper<Pipeline> pipeline;
+	std::reference_wrapper<Pipeline> dependency;
 };
 
-static bool RemoveOptionalDependencyInCycle(const PipelineSchedule &schedule, const vector<PipelineScheduleEdge> &cycle,
-                                            vector<RemovedOptionalPipelineDependency> &removed_dependencies) {
+static bool RemoveOptionalDependencyInCycle(const PipelineSchedule &schedule, const std::vector<PipelineScheduleEdge> &cycle,
+                                            std::vector<RemovedOptionalPipelineDependency> &removed_dependencies) {
 	for (auto &edge : cycle) {
 		auto &pipeline_stage = schedule.stages[edge.dependent];
 		auto &dependency_stage = schedule.stages[edge.dependency];
@@ -885,7 +888,7 @@ static bool RemoveOptionalDependencyInCycle(const PipelineSchedule &schedule, co
 	return false;
 }
 
-static void RestoreOptionalDependencies(vector<RemovedOptionalPipelineDependency> &dependencies) {
+static void RestoreOptionalDependencies(std::vector<RemovedOptionalPipelineDependency> &dependencies) {
 	for (auto &dependency : dependencies) {
 		MetaPipeline::AddOptionalDependency(dependency.pipeline, dependency.dependency);
 	}
@@ -923,7 +926,7 @@ static void SelectExternalInputCandidates(PipelineBuildStateData &data) {
 		}
 	}
 
-	vector<idx_t> fanout_selections;
+	std::vector<idx_t> fanout_selections;
 	for (idx_t selection_idx = 0; selection_idx < data.cte_selections.size(); selection_idx++) {
 		auto &selection = data.cte_selections[selection_idx];
 		auto &cte = selection.cte.get();
@@ -950,7 +953,7 @@ static void SelectExternalInputCandidates(PipelineBuildStateData &data) {
 	// materialized, and stream the largest CTEs when materializing all eligible inputs would consume too much memory.
 	auto &context = data.external_input_candidates[0].pipeline.get().GetClientContext();
 	auto materialization_budget = BufferManager::GetBufferManager(context).GetOperatorMemoryLimit() / 2;
-	std::sort(fanout_selections.begin(), fanout_selections.end(), [&](idx_t left, idx_t right) {
+	absl::c_sort(fanout_selections, [&](idx_t left, idx_t right) {
 		return data.cte_selections[left].estimated_materialization_size <
 		       data.cte_selections[right].estimated_materialization_size;
 	});
@@ -973,7 +976,7 @@ static void SelectExternalInputCandidates(PipelineBuildStateData &data) {
 }
 
 static optional_ptr<PipelineExternalInputCandidate>
-FindExternalInputCandidateInCycle(PipelineBuildStateData &data, const vector<PipelineScheduleEdge> &cycle) {
+FindExternalInputCandidateInCycle(PipelineBuildStateData &data, const std::vector<PipelineScheduleEdge> &cycle) {
 	reference_set_t<const Pipeline> cycle_consumers;
 	for (auto &edge : cycle) {
 		if (edge.external_input_consumer) {
@@ -996,7 +999,7 @@ FindExternalInputCandidateInCycle(PipelineBuildStateData &data, const vector<Pip
 	return result;
 }
 
-PipelineBuildState::PipelineBuildState() : data(make_uniq<PipelineBuildStateData>()) {
+PipelineBuildState::PipelineBuildState() : data(std::make_unique<PipelineBuildStateData>()) {
 }
 
 PipelineBuildState::~PipelineBuildState() = default;
@@ -1020,35 +1023,35 @@ optional_ptr<PhysicalOperator> PipelineBuildState::GetPipelineSink(Pipeline &pip
 	return pipeline.sink;
 }
 
-void PipelineBuildState::SetPipelineOperators(Pipeline &pipeline, vector<reference<PhysicalOperator>> operators) {
+void PipelineBuildState::SetPipelineOperators(Pipeline &pipeline, std::vector<std::reference_wrapper<PhysicalOperator>> operators) {
 	pipeline.operators = std::move(operators);
 }
 
-shared_ptr<Pipeline> PipelineBuildState::CreateChildPipeline(Executor &executor, Pipeline &pipeline,
+std::shared_ptr<Pipeline> PipelineBuildState::CreateChildPipeline(Executor &executor, Pipeline &pipeline,
                                                              PhysicalOperator &op) {
 	return executor.CreateChildPipeline(pipeline, op);
 }
 
-vector<reference<PhysicalOperator>> PipelineBuildState::GetPipelineOperators(Pipeline &pipeline) {
+std::vector<std::reference_wrapper<PhysicalOperator>> PipelineBuildState::GetPipelineOperators(Pipeline &pipeline) {
 	return pipeline.operators;
 }
 
 void PipelineBuildState::AddExternalInputCandidate(Pipeline &pipeline, PhysicalOperator &materialized_source,
                                                    PhysicalOperator &external_source,
-                                                   shared_ptr<Pipeline> cte_dependency, PhysicalCTE &cte,
+                                                   std::shared_ptr<Pipeline> cte_dependency, PhysicalCTE &cte,
                                                    idx_t consumer_idx) {
 	data->external_input_candidates.emplace_back(pipeline, materialized_source, external_source,
 	                                             std::move(cte_dependency), cte, consumer_idx);
 }
 
 void PipelineBuildState::AddCTEPipelineSelection(PhysicalCTE &cte, Pipeline &pipeline,
-                                                 shared_ptr<Pipeline> cte_dependency, bool dependency_added) {
+                                                 std::shared_ptr<Pipeline> cte_dependency, bool dependency_added) {
 	D_ASSERT(data->cte_selection_map.find(cte) == data->cte_selection_map.end());
 	data->cte_selection_map.emplace(cte, data->cte_selections.size());
 	data->cte_selections.emplace_back(cte, pipeline, std::move(cte_dependency), dependency_added);
 }
 
-void PipelineBuildState::ResolveExternalInputs(const vector<shared_ptr<MetaPipeline>> &meta_pipelines) {
+void PipelineBuildState::ResolveExternalInputs(const std::vector<std::shared_ptr<MetaPipeline>> &meta_pipelines) {
 	if (data->external_input_candidates.empty()) {
 		return;
 	}
@@ -1091,7 +1094,7 @@ void PipelineBuildState::ResolveExternalInputs(const vector<shared_ptr<MetaPipel
 		selection.fallback_dependency_active = false;
 	}
 
-	vector<RemovedOptionalPipelineDependency> removed_dependencies;
+	std::vector<RemovedOptionalPipelineDependency> removed_dependencies;
 	while (true) {
 		auto schedule = BuildPipelineSchedule(meta_pipelines);
 		auto cycle = schedule->GetCycle();
@@ -1115,11 +1118,11 @@ void PipelineBuildState::ResolveExternalInputs(const vector<shared_ptr<MetaPipel
 		if (candidate.UsesExternalInput()) {
 			cte.RegisterDirectConsumer(pipeline, candidate.consumer_idx);
 			DUCKDB_LOG(pipeline.GetClientContext(), PhysicalOperatorLogType, cte, "PhysicalCTE", "SelectConsumer",
-			           {{"consumer", to_string(candidate.consumer_idx)}, {"mode", "DIRECT"}});
+			           {{"consumer", absl::StrCat(candidate.consumer_idx)}, {"mode", "DIRECT"}});
 		} else {
 			cte.RegisterMaterializedConsumer(candidate.consumer_idx);
 			DUCKDB_LOG(pipeline.GetClientContext(), PhysicalOperatorLogType, cte, "PhysicalCTE", "SelectConsumer",
-			           {{"consumer", to_string(candidate.consumer_idx)},
+			           {{"consumer", absl::StrCat(candidate.consumer_idx)},
 			            {"mode", "MATERIALIZED"},
 			            {"reason", candidate.input_mode == PipelineExternalInputCandidate::InputMode::MATERIALIZED_CYCLE
 			                           ? "CYCLE"

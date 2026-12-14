@@ -13,7 +13,7 @@ BoundStatement Binder::Bind(TransactionStatement &stmt) {
 	BoundStatement result;
 	result.names = {"Success"};
 	result.types = {LogicalType::BOOLEAN};
-	result.plan = make_uniq<LogicalTransaction>(std::move(stmt.info));
+	result.plan = std::make_unique<LogicalTransaction>(std::move(stmt.info));
 	properties.return_type = StatementReturnType::NOTHING;
 	return result;
 }

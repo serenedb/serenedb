@@ -1016,9 +1016,12 @@ def test_engine_warning_reaches_the_client_as_a_notice():
     c.add_notice_handler(lambda d: diags.append((d.severity, d.message_primary)))
     try:
         with c.cursor() as cur:
-            cur.execute("SET profiling_mode = 'standard'")
+            cur.execute(
+                "VALUES (32942348563242.111222333444555666777888::DECIMAL(38,24)), "
+                "(NULL::NUMERIC)"
+            )
         assert [s for s, _ in diags] == ["WARNING"], diags
-        assert "profiling_mode setting is deprecated" in diags[0][1], diags
+        assert "Potential loss of decimal precision" in diags[0][1], diags
     finally:
         c.close()
 

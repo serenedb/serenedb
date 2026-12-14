@@ -16,6 +16,8 @@
 #include "iresearch/planner/operator/logical_materialized_cte.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 struct RelationEdge {
@@ -25,8 +27,8 @@ struct RelationEdge {
 };
 
 struct RelationGraph {
-	vector<reference<LogicalGet>> sources;
-	vector<RelationEdge> edges;
+	std::vector<std::reference_wrapper<LogicalGet>> sources;
+	std::vector<RelationEdge> edges;
 };
 
 static bool ContainsSource(const RelationGraph &graph, TableCatalogEntry &table) {
@@ -38,9 +40,9 @@ static bool ContainsSource(const RelationGraph &graph, TableCatalogEntry &table)
 	return false;
 }
 
-static optional<TableColumnOrigin> FindBindingOrigin(LogicalOperator &op, const ColumnBinding &binding) {
+static std::optional<TableColumnOrigin> FindBindingOrigin(LogicalOperator &op, const ColumnBinding &binding) {
 	auto bindings = op.GetColumnBindings();
-	auto entry = std::find(bindings.begin(), bindings.end(), binding);
+	auto entry = absl::c_find(bindings, binding);
 	if (entry != bindings.end()) {
 		auto result = GetTableColumnOrigin(op, NumericCast<idx_t>(entry - bindings.begin()), true);
 		if (result) {
@@ -53,7 +55,7 @@ static optional<TableColumnOrigin> FindBindingOrigin(LogicalOperator &op, const 
 			return result;
 		}
 	}
-	return nullopt;
+	return std::nullopt;
 }
 
 static bool SameEdge(const RelationEdge &left, const RelationEdge &right) {
@@ -129,7 +131,7 @@ static bool CollectInnerGraph(LogicalOperator &op, optional_ptr<LogicalCompariso
 }
 
 static optional_ptr<LogicalCTERef> GetDomainCTERef(LogicalOperator &op) {
-	reference<LogicalOperator> current(op);
+	std::reference_wrapper<LogicalOperator> current(op);
 	while (current.get().type == LogicalOperatorType::LOGICAL_PROJECTION && current.get().children.size() == 1) {
 		auto &projection = current.get().Cast<LogicalProjection>();
 		for (auto &expression : projection.expressions) {
@@ -173,28 +175,28 @@ static optional_idx TraceDomainOutput(LogicalOperator &op, idx_t output_idx, Tab
 }
 
 struct DomainSemiInfo {
-	reference<LogicalComparisonJoin> join;
-	reference<LogicalCTERef> cte_ref;
-	vector<TableColumnOrigin> core_keys;
-	vector<idx_t> cte_columns;
+	std::reference_wrapper<LogicalComparisonJoin> join;
+	std::reference_wrapper<LogicalCTERef> cte_ref;
+	std::vector<TableColumnOrigin> core_keys;
+	std::vector<idx_t> cte_columns;
 };
 
-static optional<DomainSemiInfo> FindDomainSemi(LogicalOperator &op) {
+static std::optional<DomainSemiInfo> FindDomainSemi(LogicalOperator &op) {
 	if (op.type == LogicalOperatorType::LOGICAL_PROJECTION || op.type == LogicalOperatorType::LOGICAL_FILTER) {
-		return op.children.size() == 1 ? FindDomainSemi(*op.children[0]) : nullopt;
+		return op.children.size() == 1 ? FindDomainSemi(*op.children[0]) : std::nullopt;
 	}
 	if (op.type != LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
-		return nullopt;
+		return std::nullopt;
 	}
 	auto &join = op.Cast<LogicalComparisonJoin>();
 	if (join.join_type == JoinType::INNER) {
 		auto left = FindDomainSemi(*join.children[0]);
 		auto right = FindDomainSemi(*join.children[1]);
-		return left && !right ? left : right && !left ? right : nullopt;
+		return left && !right ? left : right && !left ? right : std::nullopt;
 	}
 	if ((join.join_type != JoinType::SEMI && join.join_type != JoinType::RIGHT_SEMI) || join.HasProjectionMap() ||
 	    join.HasArbitraryConditions() || join.conditions.empty()) {
-		return nullopt;
+		return std::nullopt;
 	}
 	const auto core_child = join.join_type == JoinType::RIGHT_SEMI ? idx_t(1) : idx_t(0);
 	const auto domain_child = 1 - core_child;
@@ -204,7 +206,7 @@ static optional<DomainSemiInfo> FindDomainSemi(LogicalOperator &op) {
 		if (!grouped->expressions.empty() || grouped->groups.size() != join.conditions.size() ||
 		    grouped->children.size() != 1 || grouped->grouping_sets.size() > 1 ||
 		    !grouped->grouping_functions.empty()) {
-			return nullopt;
+			return std::nullopt;
 		}
 		domain_input = grouped->children[0].get();
 	} else {
@@ -212,23 +214,23 @@ static optional<DomainSemiInfo> FindDomainSemi(LogicalOperator &op) {
 	}
 	auto cte_ref = GetDomainCTERef(*domain_input);
 	if (!cte_ref) {
-		return nullopt;
+		return std::nullopt;
 	}
 	DomainSemiInfo result {join, *cte_ref, {}, {}};
 	for (auto &condition : join.conditions) {
 		if (!condition.IsComparison() || condition.GetComparisonType() != ExpressionType::COMPARE_EQUAL) {
-			return nullopt;
+			return std::nullopt;
 		}
 		auto &core_expression = core_child == 0 ? condition.GetLHS() : condition.GetRHS();
 		auto &domain_expression = domain_child == 0 ? condition.GetLHS() : condition.GetRHS();
 		auto core_key = GetTableColumnOrigin(*join.children[core_child], core_expression, true);
 		auto domain_idx = GetDirectReferenceIndex(domain_expression, *join.children[domain_child]);
 		if (!core_key || !domain_idx.IsValid()) {
-			return nullopt;
+			return std::nullopt;
 		}
 		auto cte_col = TraceDomainOutput(*join.children[domain_child], domain_idx.GetIndex(), cte_ref->cte_index);
 		if (!cte_col.IsValid()) {
-			return nullopt;
+			return std::nullopt;
 		}
 		result.core_keys.push_back(*core_key);
 		result.cte_columns.push_back(cte_col.GetIndex());
@@ -263,8 +265,8 @@ static bool SameSourceFilter(const TableFilter &left, const TableFilter &right) 
 }
 
 static bool IsDomainCorrelationFilter(const TableFilter &filter, const TableColumnOrigin &subject,
-                                      LogicalOperator &producer, const vector<TableColumnOrigin> &core_keys,
-                                      const vector<TableColumnOrigin> &domain_keys) {
+                                      LogicalOperator &producer, const std::vector<TableColumnOrigin> &core_keys,
+                                      const std::vector<TableColumnOrigin> &domain_keys) {
 	if (filter.filter_type != TableFilterType::EXPRESSION_FILTER) {
 		return false;
 	}
@@ -272,7 +274,7 @@ static bool IsDomainCorrelationFilter(const TableFilter &filter, const TableColu
 	if (expression.GetExpressionType() != ExpressionType::COMPARE_NOT_DISTINCT_FROM || expression.IsVolatile()) {
 		return false;
 	}
-	vector<reference<const Expression>> children;
+	std::vector<std::reference_wrapper<const Expression>> children;
 	ExpressionIterator::EnumerateChildren(expression, [&](const Expression &child) { children.push_back(child); });
 	if (children.size() == 2 && Expression::Equals(children[0].get(), children[1].get())) {
 		return true;
@@ -283,7 +285,7 @@ static bool IsDomainCorrelationFilter(const TableFilter &filter, const TableColu
 	        children[1].get().Cast<BoundReferenceExpression>().Index()) {
 		return true;
 	}
-	optional<ColumnBinding> external_binding;
+	std::optional<ColumnBinding> external_binding;
 	idx_t reference_count = 0;
 	ExpressionIterator::VisitExpression<BoundColumnRefExpression>(expression, [&](const BoundColumnRefExpression &ref) {
 		external_binding = ref.Binding();
@@ -305,8 +307,8 @@ static bool IsDomainCorrelationFilter(const TableFilter &filter, const TableColu
 }
 
 static bool SourceFiltersMatch(const RelationGraph &core, const RelationGraph &producer, LogicalOperator &producer_op,
-                               const vector<TableColumnOrigin> &core_keys,
-                               const vector<TableColumnOrigin> &domain_keys) {
+                               const std::vector<TableColumnOrigin> &core_keys,
+                               const std::vector<TableColumnOrigin> &domain_keys) {
 	for (auto &core_source_ref : core.sources) {
 		auto &core_source = core_source_ref.get();
 		auto table = core_source.GetTable();
@@ -328,9 +330,8 @@ static bool SourceFiltersMatch(const RelationGraph &core, const RelationGraph &p
 				continue;
 			}
 			TableColumnOrigin subject {*table, column};
-			bool is_core_key = std::find_if(core_keys.begin(), core_keys.end(), [&](const TableColumnOrigin &key) {
-				                   return SameOrigin(subject, key);
-			                   }) != core_keys.end();
+			bool is_core_key =
+			    absl::c_any_of(core_keys, [&](const TableColumnOrigin &key) { return SameOrigin(subject, key); });
 			if (!is_core_key ||
 			    !IsDomainCorrelationFilter(entry.Filter(), subject, producer_op, core_keys, domain_keys)) {
 				return false;
@@ -351,9 +352,9 @@ static optional_idx FindProducerOutput(LogicalOperator &producer, const TableCol
 	return optional_idx();
 }
 
-static unique_ptr<Expression> RewriteToCTE(const Expression &expression, LogicalOperator &scope,
+static std::unique_ptr<Expression> RewriteToCTE(const Expression &expression, LogicalOperator &scope,
                                            LogicalOperator &producer, LogicalCTERef &cte_ref,
-                                           const vector<pair<TableColumnOrigin, TableColumnOrigin>> &key_map,
+                                           const std::vector<std::pair<TableColumnOrigin, TableColumnOrigin>> &key_map,
                                            bool &success) {
 	if (expression.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF ||
 	    expression.GetExpressionClass() == ExpressionClass::BOUND_REF) {
@@ -387,12 +388,12 @@ static unique_ptr<Expression> RewriteToCTE(const Expression &expression, Logical
 			success = false;
 			return nullptr;
 		}
-		return make_uniq<BoundColumnRefExpression>(
+		return std::make_unique<BoundColumnRefExpression>(
 		    cte_ref.types[producer_idx.GetIndex()],
 		    ColumnBinding(cte_ref.table_index, ProjectionIndex(producer_idx.GetIndex())));
 	}
 	auto result = expression.Copy();
-	ExpressionIterator::EnumerateChildren(*result, [&](unique_ptr<Expression> &child) {
+	ExpressionIterator::EnumerateChildren(*result, [&](std::unique_ptr<Expression> &child) {
 		if (success) {
 			child = RewriteToCTE(*child, scope, producer, cte_ref, key_map, success);
 		}
@@ -400,7 +401,7 @@ static unique_ptr<Expression> RewriteToCTE(const Expression &expression, Logical
 	return success ? std::move(result) : nullptr;
 }
 
-bool AggregateReuseOptimizer::TryReuseMaterializedAggregate(unique_ptr<LogicalOperator> &op) {
+bool AggregateReuseOptimizer::TryReuseMaterializedAggregate(std::unique_ptr<LogicalOperator> &op) {
 	if (op->type != LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
 		return false;
 	}
@@ -463,8 +464,8 @@ bool AggregateReuseOptimizer::TryReuseMaterializedAggregate(unique_ptr<LogicalOp
 		return false;
 	}
 
-	vector<bool> matched_core_edges(core_graph.edges.size(), false);
-	vector<RelationEdge> cross_edges;
+	std::vector<bool> matched_core_edges(core_graph.edges.size(), false);
+	std::vector<RelationEdge> cross_edges;
 	for (auto &edge : producer_graph.edges) {
 		const auto left_core = ContainsSource(core_graph, edge.left.table);
 		const auto right_core = ContainsSource(core_graph, edge.right.table);
@@ -486,14 +487,14 @@ bool AggregateReuseOptimizer::TryReuseMaterializedAggregate(unique_ptr<LogicalOp
 			return false;
 		}
 	}
-	if (std::find(matched_core_edges.begin(), matched_core_edges.end(), false) != matched_core_edges.end() ||
+	if (absl::c_linear_search(matched_core_edges, false) ||
 	    cross_edges.size() != domain->core_keys.size()) {
 		return false;
 	}
 
-	vector<TableColumnOrigin> domain_keys;
-	vector<pair<TableColumnOrigin, TableColumnOrigin>> key_map;
-	vector<bool> matched_cross_edges(cross_edges.size(), false);
+	std::vector<TableColumnOrigin> domain_keys;
+	std::vector<std::pair<TableColumnOrigin, TableColumnOrigin>> key_map;
+	std::vector<bool> matched_cross_edges(cross_edges.size(), false);
 	for (idx_t key_idx = 0; key_idx < domain->core_keys.size(); key_idx++) {
 		if (domain->cte_columns[key_idx] >= producer_op.GetColumnBindings().size()) {
 			return false;
@@ -530,16 +531,16 @@ bool AggregateReuseOptimizer::TryReuseMaterializedAggregate(unique_ptr<LogicalOp
 
 	auto cte_ref_index = optimizer.binder.GenerateTableIndex();
 	auto names = AggregateRewriteHelper::GenerateColumnNames("__aggregate_reuse", cte.column_count);
-	vector<LogicalType> types(producer_op.types.begin(),
+	std::vector<LogicalType> types(producer_op.types.begin(),
 	                          producer_op.types.begin() +
-	                              NumericCast<vector<LogicalType>::difference_type>(cte.column_count));
-	auto replacement = make_uniq<LogicalCTERef>(cte_ref_index, cte.table_index, std::move(types), std::move(names));
+	                              NumericCast<std::vector<LogicalType>::difference_type>(cte.column_count));
+	auto replacement = std::make_unique<LogicalCTERef>(cte_ref_index, cte.table_index, std::move(types), std::move(names));
 	replacement->estimated_cardinality = producer_op.estimated_cardinality;
 	replacement->has_estimated_cardinality = producer_op.has_estimated_cardinality;
 	replacement->ResolveOperatorTypes();
 	bool success = true;
-	vector<unique_ptr<Expression>> groups;
-	vector<unique_ptr<Expression>> expressions;
+	std::vector<std::unique_ptr<Expression>> groups;
+	std::vector<std::unique_ptr<Expression>> expressions;
 	for (auto &group : aggregate.groups) {
 		groups.push_back(RewriteToCTE(*group, *aggregate.children[0], producer_op, *replacement, key_map, success));
 	}

@@ -316,7 +316,7 @@ struct SubstringStatsParameters {
 	optional_idx character_count;
 };
 
-void PropagateStrictFunctionValidity(BaseStatistics &result, const vector<BaseStatistics> &child_stats) {
+void PropagateStrictFunctionValidity(BaseStatistics &result, const std::vector<BaseStatistics> &child_stats) {
 	D_ASSERT(!child_stats.empty());
 	result.CopyValidity(child_stats[0]);
 	for (idx_t child_idx = 1; child_idx < child_stats.size(); child_idx++) {
@@ -329,7 +329,7 @@ void PropagateStrictFunctionValidity(BaseStatistics &result, const vector<BaseSt
 	}
 }
 
-unique_ptr<FunctionData> SubstringBind(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> SubstringBind(BindScalarFunctionInput &input) {
 	auto offset = input.TryGetConstant(1);
 	if (!offset || offset->IsNull()) {
 		return nullptr;
@@ -394,11 +394,11 @@ bool TryGetSubstringStatsParameters(BoundFunctionExpression &expr, SubstringStat
 	return true;
 }
 
-unique_ptr<BaseStatistics> SubstringStatsFromSharedPrefix(FunctionStatisticsInput &input) {
+std::unique_ptr<BaseStatistics> SubstringStatsFromSharedPrefix(FunctionStatisticsInput &input) {
 	auto &expr = input.expr;
 	SubstringStatsParameters parameters;
 	auto has_parameters = TryGetSubstringStatsParameters(expr, parameters);
-	unique_ptr<BaseStatistics> result;
+	std::unique_ptr<BaseStatistics> result;
 	if (has_parameters) {
 		result = PropagateStringSliceStats(input, parameters.start_character_index, parameters.character_count);
 	}
@@ -428,7 +428,7 @@ unique_ptr<BaseStatistics> SubstringStatsFromSharedPrefix(FunctionStatisticsInpu
 	return result;
 }
 
-unique_ptr<BaseStatistics> SubstringPropagateStats(ClientContext &context, FunctionStatisticsInput &input) {
+std::unique_ptr<BaseStatistics> SubstringPropagateStats(ClientContext &context, FunctionStatisticsInput &input) {
 	auto &child_stats = input.child_stats;
 	auto &expr = input.expr;
 	// can only propagate stats if the children have stats
@@ -439,7 +439,7 @@ unique_ptr<BaseStatistics> SubstringPropagateStats(ClientContext &context, Funct
 	return SubstringStatsFromSharedPrefix(input);
 }
 
-unique_ptr<BaseStatistics> SubstringGraphemePropagateStats(ClientContext &context, FunctionStatisticsInput &input) {
+std::unique_ptr<BaseStatistics> SubstringGraphemePropagateStats(ClientContext &context, FunctionStatisticsInput &input) {
 	auto &child_stats = input.child_stats;
 	auto &expr = input.expr;
 	if (!StringStats::CanContainUnicode(child_stats[0])) {

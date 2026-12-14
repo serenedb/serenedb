@@ -30,7 +30,7 @@ private:
 	                             column_binding_map_t<ColumnBinding> &correlated_aliases);
 	void RegisterCorrelatedBinding(const ColumnBinding &source_binding, const ColumnBinding &target_binding);
 	void VisitOperator(LogicalOperator &op) override;
-	unique_ptr<Expression> VisitReplace(BoundColumnRefExpression &expr, unique_ptr<Expression> *expr_ptr) override;
+	std::unique_ptr<Expression> VisitReplace(BoundColumnRefExpression &expr, std::unique_ptr<Expression> *expr_ptr) override;
 
 	column_binding_map_t<ColumnBinding> current_binding_map;
 	column_binding_map_t<ColumnBinding> &correlated_aliases;
@@ -43,7 +43,7 @@ public:
 
 private:
 	explicit RewriteCorrelatedAggregates(column_binding_map_t<CorrelatedAggregateReplacement> &replacement_map);
-	unique_ptr<Expression> VisitReplace(BoundColumnRefExpression &expr, unique_ptr<Expression> *expr_ptr) override;
+	std::unique_ptr<Expression> VisitReplace(BoundColumnRefExpression &expr, std::unique_ptr<Expression> *expr_ptr) override;
 	column_binding_map_t<CorrelatedAggregateReplacement> &replacement_map;
 };
 

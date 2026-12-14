@@ -8,30 +8,32 @@
 #include "iresearch/function/cast/bound_cast_data.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
-unique_ptr<BoundCastData> ArrayBoundCastData::BindArrayToArrayCast(BindCastInput &input, const LogicalType &source,
+std::unique_ptr<BoundCastData> ArrayBoundCastData::BindArrayToArrayCast(BindCastInput &input, const LogicalType &source,
                                                                    const LogicalType &target) {
-	vector<BoundCastInfo> child_cast_info;
+	std::vector<BoundCastInfo> child_cast_info;
 	auto &source_child_type = ArrayType::GetChildType(source);
 	auto &result_child_type = ArrayType::GetChildType(target);
 	auto child_cast = input.GetCastFunction(source_child_type, result_child_type);
-	return make_uniq<ArrayBoundCastData>(std::move(child_cast));
+	return std::make_unique<ArrayBoundCastData>(std::move(child_cast));
 }
 
-static unique_ptr<BoundCastData> BindArrayToListCast(BindCastInput &input, const LogicalType &source,
+static std::unique_ptr<BoundCastData> BindArrayToListCast(BindCastInput &input, const LogicalType &source,
                                                      const LogicalType &target) {
 	D_ASSERT(source.id() == LogicalTypeId::ARRAY);
 	D_ASSERT(target.id() == LogicalTypeId::LIST);
 
-	vector<BoundCastInfo> child_cast_info;
+	std::vector<BoundCastInfo> child_cast_info;
 	auto &source_child_type = ArrayType::GetChildType(source);
 	auto &result_child_type = ListType::GetChildType(target);
 	auto child_cast = input.GetCastFunction(source_child_type, result_child_type);
-	return make_uniq<ArrayBoundCastData>(std::move(child_cast));
+	return std::make_unique<ArrayBoundCastData>(std::move(child_cast));
 }
 
-unique_ptr<FunctionLocalState> ArrayBoundCastData::InitArrayLocalState(CastLocalStateParameters &parameters) {
+std::unique_ptr<FunctionLocalState> ArrayBoundCastData::InitArrayLocalState(CastLocalStateParameters &parameters) {
 	auto &cast_data = parameters.cast_data->Cast<ArrayBoundCastData>();
 	if (!cast_data.child_cast_info.HasInitLocalState()) {
 		return nullptr;
@@ -48,8 +50,8 @@ static bool ArrayToArrayCast(Vector &source, Vector &result, idx_t count, CastPa
 	auto target_array_size = ArrayType::GetSize(result.GetType());
 	if (source_array_size != target_array_size) {
 		// Cant cast between arrays of different sizes
-		auto msg = StringUtil::Format("Cannot cast array of size %u to array of size %u", source_array_size,
-		                              target_array_size);
+		auto msg =
+		    absl::StrCat("Cannot cast array of size ", source_array_size, " to array of size ", target_array_size);
 		HandleCastError::AssignError(msg, parameters);
 		// every row fails, so just return null
 		ConstantVector::SetNull(result, count_t(count));

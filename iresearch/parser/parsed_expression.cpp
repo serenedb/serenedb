@@ -47,7 +47,7 @@ bool ParsedExpression::HasSubquery() const {
 	return has_subquery;
 }
 
-bool ParsedExpression::Equals(const unique_ptr<ParsedExpression> &left, const unique_ptr<ParsedExpression> &right) {
+bool ParsedExpression::Equals(const std::unique_ptr<ParsedExpression> &left, const std::unique_ptr<ParsedExpression> &right) {
 	if (left.get() == right.get()) {
 		return true;
 	}
@@ -57,8 +57,8 @@ bool ParsedExpression::Equals(const unique_ptr<ParsedExpression> &left, const un
 	return left->Equals(*right);
 }
 
-bool ParsedExpression::ListEquals(const vector<unique_ptr<ParsedExpression>> &left,
-                                  const vector<unique_ptr<ParsedExpression>> &right) {
+bool ParsedExpression::ListEquals(const std::vector<std::unique_ptr<ParsedExpression>> &left,
+                                  const std::vector<std::unique_ptr<ParsedExpression>> &right) {
 	return ExpressionUtil::ListEquals(left, right);
 }
 

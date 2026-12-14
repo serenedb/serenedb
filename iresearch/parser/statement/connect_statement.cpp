@@ -8,11 +8,11 @@ ConnectStatement::ConnectStatement() : SQLStatement(StatementType::CONNECT_STATE
 ConnectStatement::ConnectStatement(const ConnectStatement &other) : SQLStatement(other), info(other.info->Copy()) {
 }
 
-unique_ptr<SQLStatement> ConnectStatement::Copy() const {
-	return unique_ptr<ConnectStatement>(new ConnectStatement(*this));
+std::unique_ptr<SQLStatement> ConnectStatement::Copy() const {
+	return std::unique_ptr<ConnectStatement>(new ConnectStatement(*this));
 }
 
-string ConnectStatement::ToString() const {
+std::string ConnectStatement::ToString() const {
 	return info->ToString();
 }
 

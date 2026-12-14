@@ -8,7 +8,7 @@
 
 namespace duckdb {
 
-static shared_ptr<ResultFormat> FormatOrChunk(shared_ptr<ResultFormat> format) {
+static std::shared_ptr<ResultFormat> FormatOrChunk(std::shared_ptr<ResultFormat> format) {
 	if (!format) {
 		return ChunkFormat::InMemory();
 	}
@@ -16,7 +16,7 @@ static shared_ptr<ResultFormat> FormatOrChunk(shared_ptr<ResultFormat> format) {
 }
 
 BufferedData::BufferedData(Type type, ClientContext &context_p, ResultLifetime lifetime,
-                           ResultFormatContext format_context_p, shared_ptr<ResultFormat> format_p)
+                           ResultFormatContext format_context_p, std::shared_ptr<ResultFormat> format_p)
     : type(type), context(context_p.shared_from_this()),
       // The setting has no lower bound. A buffer that can never admit a chunk blocks
       // every sink while empty, and the stream silently ends with zero rows
@@ -34,9 +34,9 @@ ResultLifetime BufferedData::Decide(ResultLifetime decision) {
 	if (lifetime != ResultLifetime::UNDECIDED) {
 		return lifetime;
 	}
-	vector<InterruptState> to_wake;
+	std::vector<InterruptState> to_wake;
 	{
-		annotated_lock_guard<annotated_mutex> lock(glock);
+		absl::MutexLock lock(glock);
 		if (lifetime == ResultLifetime::UNDECIDED) {
 			lifetime = decision;
 		}
@@ -57,7 +57,7 @@ void BufferedData::DecideDraining() {
 }
 
 bool BufferedData::ParkUndecided(const InterruptState &blocked_sink) {
-	annotated_lock_guard<annotated_mutex> lock(glock);
+	absl::MutexLock lock(glock);
 	if (lifetime != ResultLifetime::UNDECIDED) {
 		return false;
 	}
@@ -68,7 +68,7 @@ bool BufferedData::ParkUndecided(const InterruptState &blocked_sink) {
 bool BufferedData::WaitsOnConsumer() {
 	// The undecided list is empty once the retention is settled: ParkUndecided re-checks under glock
 	if (lifetime == ResultLifetime::UNDECIDED) {
-		annotated_lock_guard<annotated_mutex> lock(glock);
+		absl::MutexLock lock(glock);
 		if (!undecided_sinks.empty()) {
 			return true;
 		}
@@ -82,8 +82,8 @@ QueryResultState BufferedData::Cancelled(QueryResult &result) {
 	return result.Cancelled();
 }
 
-unique_ptr<DataChunk> BufferedData::CopyForBuffering(DataChunk &chunk) {
-	auto copy = make_uniq<DataChunk>();
+std::unique_ptr<DataChunk> BufferedData::CopyForBuffering(DataChunk &chunk) {
+	auto copy = std::make_unique<DataChunk>();
 	copy->Initialize(Allocator::DefaultAllocator(), chunk.GetTypes(), MaxValue<idx_t>(chunk.size(), 1));
 	chunk.Copy(*copy, 0);
 	return copy;

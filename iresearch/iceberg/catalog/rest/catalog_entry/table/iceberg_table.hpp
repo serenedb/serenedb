@@ -20,19 +20,19 @@ class IcebergSchemaEntry;
 struct IcebergManifestEntry;
 
 struct IRCAPITableCredentials {
-	unique_ptr<CreateSecretInput> config;
-	vector<CreateSecretInput> storage_credentials;
+	std::unique_ptr<CreateSecretInput> config;
+	std::vector<CreateSecretInput> storage_credentials;
 };
 
 struct IcebergTable {
 public:
-	IcebergTable(IcebergCatalog &catalog, IcebergSchemaEntry &schema, const string &name,
+	IcebergTable(IcebergCatalog &catalog, IcebergSchemaEntry &schema, const std::string &name,
 	             IcebergTableMetadata metadata);
-	IcebergTable(IcebergCatalog &catalog, IcebergSchemaEntry &schema, const string &name,
+	IcebergTable(IcebergCatalog &catalog, IcebergSchemaEntry &schema, const std::string &name,
 	             const rest_api_objects::LoadTableResult &load_table_result);
 	//! A listing placeholder has no schemas until FillEntry resolves it.
-	static shared_ptr<IcebergTable> CreatePlaceholder(IcebergCatalog &catalog, IcebergSchemaEntry &schema,
-	                                                  const string &name);
+	static std::shared_ptr<IcebergTable> CreatePlaceholder(IcebergCatalog &catalog, IcebergSchemaEntry &schema,
+	                                                  const std::string &name);
 
 public:
 	void LoadCredentials(ClientContext &context) const;
@@ -44,34 +44,34 @@ public:
 	idx_t GetNextPartitionSpecId();
 	idx_t GetNextPartitionFieldId();
 	idx_t GetNextSortOrderId();
-	optional<int64_t> GetExistingSpecId(IcebergPartitionSpec &spec);
-	optional<int64_t> GetExistingSortOrderId(IcebergSortOrder &sort_order);
-	void SetPartitionedBy(IcebergTransaction &transaction, const vector<unique_ptr<ParsedExpression>> &partition_keys,
+	std::optional<int64_t> GetExistingSpecId(IcebergPartitionSpec &spec);
+	std::optional<int64_t> GetExistingSortOrderId(IcebergSortOrder &sort_order);
+	void SetPartitionedBy(IcebergTransaction &transaction, const std::vector<std::unique_ptr<ParsedExpression>> &partition_keys,
 	                      const IcebergTableSchema &schema);
-	void SetSortedBy(IcebergTransaction &transaction, const vector<OrderByNode> &orders,
+	void SetSortedBy(IcebergTransaction &transaction, const std::vector<OrderByNode> &orders,
 	                 const IcebergTableSchema &schema, bool first_sort_spec = false);
 	//! Build an IcebergPartitionSpec from parsed PARTITIONED BY expressions and a schema.
-	static IcebergPartitionSpec BuildPartitionSpec(const vector<unique_ptr<ParsedExpression>> &partition_keys,
+	static IcebergPartitionSpec BuildPartitionSpec(const std::vector<std::unique_ptr<ParsedExpression>> &partition_keys,
 	                                               const IcebergTableSchema &schema, int32_t spec_id,
 	                                               idx_t base_partition_field_id);
-	static IcebergSortOrder BuildSortOrder(ClientContext &context, const vector<OrderByNode> &orders,
+	static IcebergSortOrder BuildSortOrder(ClientContext &context, const std::vector<OrderByNode> &orders,
 	                                       const IcebergTableSchema &schema, int32_t sort_order_id);
 	//! Build a sort order from CreateTableInfo::sort_keys (expressions in the current DuckDB parser),
 	//! resolving direction and null ordering from the client settings.
 	static IcebergSortOrder BuildSortOrder(ClientContext &context,
-	                                       const vector<unique_ptr<ParsedExpression>> &sort_keys,
+	                                       const std::vector<std::unique_ptr<ParsedExpression>> &sort_keys,
 	                                       const IcebergTableSchema &schema, int32_t sort_order_id);
 	IRCAPITableCredentials GetVendedCredentials(ClientContext &context) const;
 	IRCAPITableCredentials
 	GetVendedCredentials(ClientContext &context,
-	                     const vector<rest_api_objects::StorageCredential> &storage_credentials) const;
+	                     const std::vector<rest_api_objects::StorageCredential> &storage_credentials) const;
 	bool IsRenamed() const;
 
 	IcebergTransactionData &GetOrCreateTransactionData(IcebergTransaction &transaction);
 
-	static string GetTableKey(const IcebergCatalog &catalog, const vector<string> &namespace_items,
-	                          const string &table_name);
-	string GetTableKey() const;
+	static std::string GetTableKey(const IcebergCatalog &catalog, const std::vector<std::string> &namespace_items,
+	                          const std::string &table_name);
+	std::string GetTableKey() const;
 	IcebergTableMetadata CreateMetadataFromLog(ClientContext &context, timestamp_ms_t transaction_start_ms,
 	                                           timestamp_ms_t metadata_cutoff_ms) const;
 	// With metadata-log enabled, reconstruct table state at transaction start plus the clock-skew allowance.
@@ -93,14 +93,14 @@ public:
 public:
 	IcebergCatalog &catalog;
 	IcebergSchemaEntry &schema;
-	string name;
+	std::string name;
 	IcebergTableMetadata table_metadata;
-	case_insensitive_map_t<string> config;
-	vector<rest_api_objects::StorageCredential> storage_credentials;
-	unordered_map<int32_t, unique_ptr<IcebergTableSchemaVersion>> schema_versions;
+	case_insensitive_map_t<std::string> config;
+	std::vector<rest_api_objects::StorageCredential> storage_credentials;
+	irs::containers::NodeHashMap<int32_t, std::unique_ptr<IcebergTableSchemaVersion>> schema_versions;
 	// dummy entry to hold existence of a table, but no schema versions
-	unique_ptr<IcebergTableSchemaVersion> dummy_entry;
-	unique_ptr<IcebergTransactionData> transaction_data;
+	std::unique_ptr<IcebergTableSchemaVersion> dummy_entry;
+	std::unique_ptr<IcebergTransactionData> transaction_data;
 	//! The cached response this table was initialized from, used as an identity and never dereferenced.
 	optional_ptr<const rest_api_objects::LoadTableResult> initialization_source;
 
@@ -110,7 +110,7 @@ private:
 	void SetLoadTableResult(const rest_api_objects::LoadTableResult &load_table_result);
 
 	//! Unchanged by rename, used to check for a rename
-	const string original_name;
+	const std::string original_name;
 };
 
 } // namespace duckdb

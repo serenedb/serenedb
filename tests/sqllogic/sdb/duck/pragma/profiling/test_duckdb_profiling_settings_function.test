@@ -24,9 +24,6 @@ statement ok
 PRAGMA profiling_coverage='ALL';
 
 statement ok
-PRAGMA profiling_mode='DETAILED';
-
-statement ok
 SET tracked_metrics = ['query.cpu_time'];
 
 query rowsort

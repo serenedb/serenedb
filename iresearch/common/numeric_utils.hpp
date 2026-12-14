@@ -65,6 +65,10 @@ struct MakeUnsigned<uhugeint_t> {
 	using type = uhugeint_t;
 };
 
+template <class TA, class TB, class TR>
+constexpr bool SAME_INTEGER_TYPE =
+    std::is_same_v<TA, TB> && std::is_same_v<TA, TR> && std::is_integral_v<TA> && !std::is_same_v<TA, bool>;
+
 template <class TO, class FROM>
 static void ThrowNumericCastError(FROM in, TO minval, TO maxval) {
 	throw InternalException("Information loss on integer cast: value %d outside of target range [%d, %d]", in, minval,

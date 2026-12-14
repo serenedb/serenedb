@@ -48,7 +48,7 @@ public:
 private:
 	ClientContext &client_context;
 	//! Temporary memory reservation state used to limit queued async data. Absent when draining synchronously.
-	unique_ptr<TemporaryMemoryState> memory_state;
+	std::unique_ptr<TemporaryMemoryState> memory_state;
 	//! Last remaining-size request sent to TemporaryMemoryManager. Grows monotonically until Release().
 	idx_t memory_request_bytes = 0;
 	//! Minimum TemporaryMemoryManager reservation while work is outstanding.

@@ -25,4 +25,52 @@ SELECT count(*) = (SELECT count(*) FROM (SELECT DISTINCT ${key} FROM shuffled)) 
 ----
 t
 
+query
+SELECT count(*) FROM ((SELECT ${key}, count(*) AS c FROM t GROUP BY ${key}) EXCEPT ALL (SELECT ${key}, count(*) FROM shuffled GROUP BY ${key}))
+----
+0
+
+query
+SELECT count(*) FROM ((SELECT ${key}, count(*) AS c, count() AS d FROM t GROUP BY ${key}) EXCEPT ALL (SELECT ${key}, count(*), count() FROM shuffled GROUP BY ${key}))
+----
+0
+
+query
+SELECT count(*) FROM ((SELECT ${key}, count(*) AS c, sum(v) AS sv FROM t GROUP BY ${key}) EXCEPT ALL (SELECT ${key}, count(*), sum(v) FROM shuffled GROUP BY ${key}))
+----
+0
+
+query
+SELECT count(*) FROM ((SELECT ${key}, min(i) AS mi, max(v) AS mv, count(v) AS cv FROM t GROUP BY ${key}) EXCEPT ALL (SELECT ${key}, min(i), max(v), count(v) FROM shuffled GROUP BY ${key}))
+----
+0
+
+endloop
+
+statement ok
+CREATE TABLE dict AS SELECT i, i // 7 AS u, 'dictionary_key_' || ((i // 3) % 50) AS d, i % 17 AS v FROM range(1000000) r(i)
+
+statement ok
+CHECKPOINT
+
+statement ok
+CREATE TABLE dict_shuffled AS SELECT * FROM dict ORDER BY hash(i)
+
+query
+SELECT count(*) FROM ((SELECT u, d, count(*) AS c, sum(v) AS sv, count(*) FILTER (WHERE v > 8) AS cf FROM dict GROUP BY u, d) EXCEPT ALL (SELECT u, d, count(*), sum(v), count(*) FILTER (WHERE v > 8) FROM dict_shuffled GROUP BY u, d))
+----
+0
+
+foreach n 2 3 63 64 65 66 127 128 129 2047 2048 2049 4097
+
+query
+SELECT count(*) = (${n} + 3) // 4, sum(c) = ${n}, max(c) = least(4, ${n}) FROM (SELECT hash(i // 4) AS k, count(*) AS c FROM range(${n}) r(i) GROUP BY k)
+----
+t	t	t
+
+query
+SELECT count(*) = (${n} + 2) // 3, sum(c) = ${n}, max(c) = least(3, ${n}) FROM (SELECT hash(i // 3) AS k, count(*) AS c FROM range(${n}) r(i) GROUP BY k)
+----
+t	t	t
+
 endloop

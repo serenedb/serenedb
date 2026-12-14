@@ -2,11 +2,14 @@
 
 #include "iresearch/common/sorting/sort.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 PhysicalOrder::PhysicalOrder(PhysicalPlan &physical_plan, ClientContext &context,
-                             const vector<LogicalType> &input_types, vector<LogicalType> types,
-                             vector<BoundOrderByNode> orders, vector<idx_t> projections, idx_t estimated_cardinality,
+                             const std::vector<LogicalType> &input_types, std::vector<LogicalType> types,
+                             std::vector<BoundOrderByNode> orders, std::vector<idx_t> projections, idx_t estimated_cardinality,
                              bool is_index_sort_p)
     : PhysicalOperator(physical_plan, PhysicalOperatorType::ORDER_BY, std::move(types), estimated_cardinality),
       orders(std::move(orders)), projections(std::move(projections)), is_index_sort(is_index_sort_p),
@@ -24,7 +27,7 @@ public:
 
 public:
 	const Sort &sort;
-	unique_ptr<GlobalSinkState> state;
+	std::unique_ptr<GlobalSinkState> state;
 };
 
 class OrderLocalSinkState : public LocalSinkState {
@@ -33,15 +36,15 @@ public:
 	}
 
 public:
-	unique_ptr<LocalSinkState> state;
+	std::unique_ptr<LocalSinkState> state;
 };
 
-unique_ptr<LocalSinkState> PhysicalOrder::GetLocalSinkState(ExecutionContext &) const {
-	return make_uniq<OrderLocalSinkState>();
+std::unique_ptr<LocalSinkState> PhysicalOrder::GetLocalSinkState(ExecutionContext &) const {
+	return std::make_unique<OrderLocalSinkState>();
 }
 
-unique_ptr<GlobalSinkState> PhysicalOrder::GetGlobalSinkState(ClientContext &context) const {
-	return make_uniq<OrderGlobalSinkState>(*this, context);
+std::unique_ptr<GlobalSinkState> PhysicalOrder::GetGlobalSinkState(ClientContext &context) const {
+	return std::make_unique<OrderGlobalSinkState>(*this, context);
 }
 
 SinkResultType PhysicalOrder::Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input) const {
@@ -93,7 +96,7 @@ public:
 
 public:
 	const Sort &sort;
-	unique_ptr<GlobalSourceState> state;
+	std::unique_ptr<GlobalSourceState> state;
 };
 
 class OrderLocalSourceState : public LocalSourceState {
@@ -103,17 +106,17 @@ public:
 	}
 
 public:
-	unique_ptr<LocalSourceState> state;
+	std::unique_ptr<LocalSourceState> state;
 };
 
-unique_ptr<LocalSourceState> PhysicalOrder::GetLocalSourceState(ExecutionContext &context,
+std::unique_ptr<LocalSourceState> PhysicalOrder::GetLocalSourceState(ExecutionContext &context,
                                                                 GlobalSourceState &gstate_p) const {
 	auto &gstate = gstate_p.Cast<OrderGlobalSourceState>();
-	return make_uniq<OrderLocalSourceState>(context, gstate);
+	return std::make_unique<OrderLocalSourceState>(context, gstate);
 }
 
-unique_ptr<GlobalSourceState> PhysicalOrder::GetGlobalSourceState(ClientContext &context) const {
-	return make_uniq<OrderGlobalSourceState>(context, sink_state->Cast<OrderGlobalSinkState>());
+std::unique_ptr<GlobalSourceState> PhysicalOrder::GetGlobalSourceState(ClientContext &context) const {
+	return std::make_unique<OrderGlobalSourceState>(context, sink_state->Cast<OrderGlobalSinkState>());
 }
 
 SourceResultType PhysicalOrder::GetDataInternal(ExecutionContext &context, DataChunk &chunk,
@@ -140,17 +143,11 @@ ProgressData PhysicalOrder::GetProgress(ClientContext &context, GlobalSourceStat
 	return gstate.sort.GetProgress(context, *gstate.state);
 }
 
-InsertionOrderPreservingMap<string> PhysicalOrder::ParamsToString() const {
-	InsertionOrderPreservingMap<string> result;
-	string orders_info;
-	for (idx_t i = 0; i < orders.size(); i++) {
-		if (i > 0) {
-			orders_info += "\n";
-		}
-		orders_info += orders[i].expression->ToString() + " ";
-		orders_info += orders[i].type == OrderType::DESCENDING ? "DESC" : "ASC";
-	}
-	result["__order_by__"] = orders_info;
+InsertionOrderPreservingMap<std::string> PhysicalOrder::ParamsToString() const {
+	InsertionOrderPreservingMap<std::string> result;
+	result["__order_by__"] = absl::StrJoin(orders, "\n", [](std::string *out, const BoundOrderByNode &order) {
+		absl::StrAppend(out, order.expression->ToString(), " ", order.type == OrderType::DESCENDING ? "DESC" : "ASC");
+	});
 	SetEstimatedCardinality(result, estimated_cardinality);
 	return result;
 }

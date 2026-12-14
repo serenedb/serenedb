@@ -1,6 +1,8 @@
 #include "iresearch/function/function_set.hpp"
 #include "iresearch/function/function_binder.hpp"
 
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 ScalarFunctionSet::ScalarFunctionSet() : FunctionSet("") {
@@ -13,14 +15,14 @@ ScalarFunctionSet::ScalarFunctionSet(ScalarFunction fun) : FunctionSet(fun.name)
 	AddFunction(std::move(fun));
 }
 
-shared_ptr<const ScalarFunction> ScalarFunctionSet::GetFunctionByArguments(ClientContext &context,
-                                                                           const vector<LogicalType> &arguments) {
+std::shared_ptr<const ScalarFunction> ScalarFunctionSet::GetFunctionByArguments(ClientContext &context,
+                                                                           const std::vector<LogicalType> &arguments) {
 	ErrorData error;
 	FunctionBinder binder(context);
 	auto index = binder.BindFunction(name, *this, arguments, error);
 	if (!index.IsValid()) {
-		throw BinderException("Failed to find function %s(%s)\n%s", name, StringUtil::ToString(arguments, ","),
-		                      error.RawMessage());
+		throw BinderException("Failed to find function %s(%s)\n%s", name,
+		                      absl::StrJoin(arguments, ",", ToStringFormatter()), error.RawMessage());
 	}
 	return GetFunctionByOffset(index.GetIndex());
 }
@@ -31,14 +33,14 @@ AggregateFunctionSet::AggregateFunctionSet() : FunctionSet("") {
 AggregateFunctionSet::AggregateFunctionSet(Identifier name) : FunctionSet(std::move(name)) {
 }
 
-shared_ptr<const AggregateFunction> AggregateFunctionSet::GetFunctionByArguments(ClientContext &context,
-                                                                                 const vector<LogicalType> &arguments) {
+std::shared_ptr<const AggregateFunction> AggregateFunctionSet::GetFunctionByArguments(ClientContext &context,
+                                                                                 const std::vector<LogicalType> &arguments) {
 	ErrorData error;
 	FunctionBinder binder(context);
 	auto index = binder.BindFunction(name, *this, arguments, error);
 	if (!index.IsValid()) {
-		throw BinderException("Failed to find function %s(%s)\n%s", name, StringUtil::ToString(arguments, ","),
-		                      error.RawMessage());
+		throw BinderException("Failed to find function %s(%s)\n%s", name,
+		                      absl::StrJoin(arguments, ",", ToStringFormatter()), error.RawMessage());
 	}
 	return GetFunctionByOffset(index.GetIndex());
 }
@@ -46,14 +48,14 @@ shared_ptr<const AggregateFunction> AggregateFunctionSet::GetFunctionByArguments
 WindowFunctionSet::WindowFunctionSet() : FunctionSet("") {
 }
 
-shared_ptr<const WindowFunction> WindowFunctionSet::GetFunctionByArguments(ClientContext &context,
-                                                                           const vector<LogicalType> &arguments) {
+std::shared_ptr<const WindowFunction> WindowFunctionSet::GetFunctionByArguments(ClientContext &context,
+                                                                           const std::vector<LogicalType> &arguments) {
 	ErrorData error;
 	FunctionBinder binder(context);
 	auto index = binder.BindFunction(name, *this, arguments, error);
 	if (!index.IsValid()) {
-		throw BinderException("Failed to find function %s(%s)\n%s", name, StringUtil::ToString(arguments, ","),
-		                      error.RawMessage());
+		throw BinderException("Failed to find function %s(%s)\n%s", name,
+		                      absl::StrJoin(arguments, ",", ToStringFormatter()), error.RawMessage());
 	}
 	return GetFunctionByOffset(index.GetIndex());
 }
@@ -65,14 +67,14 @@ TableFunctionSet::TableFunctionSet(TableFunction fun) : FunctionSet(fun.name) {
 	AddFunction(std::move(fun));
 }
 
-shared_ptr<const TableFunction> TableFunctionSet::GetFunctionByArguments(ClientContext &context,
-                                                                         const vector<LogicalType> &arguments) {
+std::shared_ptr<const TableFunction> TableFunctionSet::GetFunctionByArguments(ClientContext &context,
+                                                                         const std::vector<LogicalType> &arguments) {
 	ErrorData error;
 	FunctionBinder binder(context);
 	auto index = binder.BindFunction(name, *this, arguments, error);
 	if (!index.IsValid()) {
-		throw BinderException("Failed to find function %s(%s)\n%s", name, StringUtil::ToString(arguments, ","),
-		                      error.RawMessage());
+		throw BinderException("Failed to find function %s(%s)\n%s", name,
+		                      absl::StrJoin(arguments, ",", ToStringFormatter()), error.RawMessage());
 	}
 	return GetFunctionByOffset(index.GetIndex());
 }

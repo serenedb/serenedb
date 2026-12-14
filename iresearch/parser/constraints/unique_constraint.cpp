@@ -1,6 +1,8 @@
 #include "iresearch/parser/constraints/unique_constraint.hpp"
 #include "iresearch/parser/keyword_helper.hpp"
-#include "iresearch/common/enum_util.hpp"
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+#include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/enums/index_constraint_type.hpp"
 
 namespace duckdb {
@@ -20,29 +22,21 @@ UniqueConstraint::UniqueConstraint(const LogicalIndex index, Identifier column_n
 	columns.emplace_back(std::move(column_name_p));
 }
 
-UniqueConstraint::UniqueConstraint(vector<Identifier> columns, const bool is_primary_key,
+UniqueConstraint::UniqueConstraint(std::vector<Identifier> columns, const bool is_primary_key,
                                    ConstraintCheckMode check_mode)
     : Constraint(ConstraintType::UNIQUE), index(DConstants::INVALID_INDEX), columns(std::move(columns)),
       is_primary_key(is_primary_key), check_mode(check_mode) {
 }
 
-string UniqueConstraint::ToString() const {
-	string base = is_primary_key ? "PRIMARY KEY(" : "UNIQUE(";
-	for (idx_t i = 0; i < columns.size(); i++) {
-		if (i > 0) {
-			base += ", ";
-		}
-		base += SQLIdentifier(columns[i]);
-	}
-	base += ")";
-	if (check_mode != ConstraintCheckMode::DEFAULT) {
-		base += " " + EnumUtil::ToString(check_mode);
-	}
-	return base;
+std::string UniqueConstraint::ToString() const {
+	const bool has_check_mode = check_mode != ConstraintCheckMode::DEFAULT;
+	return absl::StrCat(is_primary_key ? "PRIMARY KEY(" : "UNIQUE(",
+	                    absl::StrJoin(columns, ", ", SQLIdentifierFormatter()), ")", has_check_mode ? " " : "",
+	                    has_check_mode ? magic_enum::enum_name(check_mode) : std::string_view());
 }
 
-unique_ptr<Constraint> UniqueConstraint::Copy() const {
-	return make_uniq<UniqueConstraint>(*this);
+std::unique_ptr<Constraint> UniqueConstraint::Copy() const {
+	return std::make_unique<UniqueConstraint>(*this);
 }
 
 bool UniqueConstraint::Equals(const Constraint &other) const {
@@ -81,22 +75,22 @@ void UniqueConstraint::SetIndex(const LogicalIndex new_index) {
 	index = new_index;
 }
 
-const vector<Identifier> &UniqueConstraint::GetColumnNames() const {
+const std::vector<Identifier> &UniqueConstraint::GetColumnNames() const {
 	D_ASSERT(!columns.empty());
 	return columns;
 }
 
-vector<Identifier> &UniqueConstraint::GetColumnNamesMutable() {
+std::vector<Identifier> &UniqueConstraint::GetColumnNamesMutable() {
 	D_ASSERT(!columns.empty());
 	return columns;
 }
 
-vector<LogicalIndex> UniqueConstraint::GetLogicalIndexes(const ColumnList &column_list) const {
+std::vector<LogicalIndex> UniqueConstraint::GetLogicalIndexes(const ColumnList &column_list) const {
 	if (HasIndex()) {
 		return {GetIndex()};
 	}
 
-	vector<LogicalIndex> indexes;
+	std::vector<LogicalIndex> indexes;
 	for (auto &col_name : GetColumnNames()) {
 		D_ASSERT(column_list.ColumnExists(col_name));
 		auto &col = column_list.GetColumn(col_name);
@@ -107,13 +101,11 @@ vector<LogicalIndex> UniqueConstraint::GetLogicalIndexes(const ColumnList &colum
 }
 
 Identifier UniqueConstraint::GetName(const Identifier &table_name) const {
-	auto type_name = EnumUtil::ToString(GetIndexConstraintType());
-
-	string name;
-	for (const auto &column_name : GetColumnNames()) {
-		name += "_" + column_name;
-	}
-	return Identifier(type_name + "_" + table_name + name);
+	const auto columns = absl::StrJoin(GetColumnNames(), "", [](std::string *out, const Identifier &column_name) {
+		absl::StrAppend(out, "_", column_name.GetIdentifierName());
+	});
+	return Identifier(
+	    absl::StrCat(magic_enum::enum_name(GetIndexConstraintType()), "_", table_name.GetIdentifierName(), columns));
 }
 
 } // namespace duckdb

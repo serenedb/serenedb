@@ -59,7 +59,7 @@ std::shared_ptr<const FileManifest> FileManifest::Read(
 namespace sdb::connector {
 namespace {
 
-const duckdb::vector<duckdb::MultiFileColumnDefinition>& GlobalScanColumns(
+const std::vector<duckdb::MultiFileColumnDefinition>& GlobalScanColumns(
   const duckdb::MultiFileBindData& bind) {
   return bind.reader_bind.schema.empty() ? bind.columns
                                          : bind.reader_bind.schema;
@@ -97,11 +97,11 @@ void FillFileIdentity(duckdb::ClientContext& context,
   }
 }
 
-duckdb::vector<duckdb::OpenFileInfo> ListSourceFiles(
+std::vector<duckdb::OpenFileInfo> ListSourceFiles(
   const duckdb::MultiFileList& list) {
   // Files() drives the lazy expansion; GetAllFiles returns only the
   // already-expanded prefix (a fresh iceberg bind stops at two files).
-  duckdb::vector<duckdb::OpenFileInfo> files;
+  std::vector<duckdb::OpenFileInfo> files;
   for (const auto& file : list.Files()) {
     files.push_back(file);
   }
@@ -248,7 +248,7 @@ bool IcebergObserve::TryMask(size_t listing_idx,
   return true;
 }
 
-const duckdb::vector<duckdb::MultiFileColumnDefinition>&
+const std::vector<duckdb::MultiFileColumnDefinition>&
 IcebergObserve::GlobalColumns() const {
   return GlobalScanColumns(*_bind);
 }

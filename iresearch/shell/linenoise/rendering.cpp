@@ -1,4 +1,7 @@
 #include "iresearch/shell/linenoise/linenoise.hpp"
+
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/shell/linenoise/highlighting.hpp"
 #include "iresearch/shell/linenoise/history.hpp"
 #include "utf8proc_wrapper.hpp"
@@ -46,6 +49,10 @@ struct AppendBuffer {
 	}
 	void Append(const char *s) {
 		buffer.append(s);
+	}
+	template <typename... Pieces>
+	void AppendPieces(const Pieces &...pieces) {
+		absl::StrAppend(&buffer, pieces...);
 	}
 
 	void Write(int fd) {
@@ -131,7 +138,6 @@ static void renderText(size_t &render_pos, char *&buf, size_t &len, size_t pos, 
  * Rewrite the currently edited line accordingly to the buffer content,
  * cursor position, and number of columns of the terminal. */
 void Linenoise::RefreshSingleLine() const {
-	char seq[64];
 	size_t plen = GetPromptWidth();
 	int fd = ofd;
 	char *render_buf = buf;
@@ -150,8 +156,7 @@ void Linenoise::RefreshSingleLine() const {
 	/* Erase to right */
 	append_buffer.Append("\x1b[0K");
 	/* Move cursor to original position. */
-	snprintf(seq, 64, "\r\x1b[%dC", (int)(render_pos + plen));
-	append_buffer.Append(seq);
+	append_buffer.AppendPieces("\r\x1b[", render_pos + plen, "C");
 	append_buffer.Write(fd);
 }
 
@@ -161,25 +166,19 @@ void Linenoise::RefreshSearch() {
 	std::string no_matches_text = "(no matches)";
 	bool no_matches = search_index >= search_matches.size();
 	if (search_buf.empty()) {
-		search_prompt = "search" + std::string(SEARCH_PROMPT_RENDER_SIZE - 8, ' ') + "> ";
+		search_prompt = absl::StrCat("search", std::string(SEARCH_PROMPT_RENDER_SIZE - 8, ' '), "> ");
 		no_matches_text = "(type to search)";
 	} else {
-		std::string search_text;
-		std::string matches_text;
-		search_text += search_buf;
-		if (!no_matches) {
-			matches_text += std::to_string(search_index + 1);
-			matches_text += "/" + std::to_string(search_matches.size());
-		}
+		std::string search_text = search_buf;
+		const std::string matches_text =
+		    no_matches ? std::string() : absl::StrCat(search_index + 1, "/", search_matches.size());
 		size_t search_text_length = ComputeRenderWidth(search_text.c_str(), search_text.size());
 		size_t matches_text_length = ComputeRenderWidth(matches_text.c_str(), matches_text.size());
 		size_t total_text_length = search_text_length + matches_text_length;
 		if (total_text_length < SEARCH_PROMPT_RENDER_SIZE - 2) {
 			// search text is short: we can render the entire search text
-			search_prompt = search_text;
-			search_prompt += std::string(SEARCH_PROMPT_RENDER_SIZE - 2 - total_text_length, ' ');
-			search_prompt += matches_text;
-			search_prompt += "> ";
+			search_prompt = absl::StrCat(search_text, std::string(SEARCH_PROMPT_RENDER_SIZE - 2 - total_text_length, ' '),
+			                             matches_text, "> ");
 		} else {
 			// search text length is too long to fit: truncate
 			bool render_matches = matches_text_length < SEARCH_PROMPT_RENDER_SIZE - 8;
@@ -193,14 +192,10 @@ void Linenoise::RefreshSearch() {
 			std::string highlight_buffer;
 			renderText(search_render_pos, search_buf, search_len, search_len, max_render_size, 0, highlight_buffer,
 			           false);
-			search_prompt = std::string(search_buf, search_len);
-			for (size_t i = search_render_pos; i < max_render_size; i++) {
-				search_prompt += " ";
-			}
-			if (render_matches) {
-				search_prompt += matches_text;
-			}
-			search_prompt += "> ";
+			search_prompt = absl::StrCat(
+			    std::string_view(search_buf, search_len),
+			    std::string(search_render_pos < max_render_size ? max_render_size - search_render_pos : 0, ' '),
+			    render_matches ? matches_text : std::string_view {}, "> ");
 		}
 	}
 	auto old_highlighting = duckdb_shell::ShellHighlight::IsEnabled();
@@ -235,8 +230,8 @@ void Linenoise::RefreshSearch() {
 	plen = clone.plen;
 }
 
-string Linenoise::AddContinuationMarkers(const char *buf, size_t len, int plen, int cursor_row, idx_t rows_to_render,
-                                         vector<highlightToken> &tokens, RenderTruncation truncation) const {
+std::string Linenoise::AddContinuationMarkers(const char *buf, size_t len, int plen, int cursor_row, idx_t rows_to_render,
+                                         std::vector<highlightToken> &tokens, RenderTruncation truncation) const {
 	std::string result;
 	int rows = 1;
 	int cols = plen;
@@ -244,7 +239,7 @@ string Linenoise::AddContinuationMarkers(const char *buf, size_t len, int plen, 
 	size_t prev_pos = 0;
 	size_t extra_bytes = 0;    // extra bytes introduced
 	size_t token_position = 0; // token position
-	vector<highlightToken> new_tokens;
+	std::vector<highlightToken> new_tokens;
 	new_tokens.reserve(tokens.size());
 	bool truncate_top = truncation == RenderTruncation::TRUNCATE_TOP || truncation == RenderTruncation::TRUNCATE_BOTH;
 	bool truncate_bottom =
@@ -252,9 +247,8 @@ string Linenoise::AddContinuationMarkers(const char *buf, size_t len, int plen, 
 	while (cpos < len) {
 		bool is_newline = IsNewline(buf[cpos]);
 		NextPosition(buf, len, cpos, rows, cols, plen);
-		for (; prev_pos < cpos; prev_pos++) {
-			result += buf[prev_pos];
-		}
+		result.append(buf + prev_pos, cpos - prev_pos);
+		prev_pos = cpos;
 		if (is_newline) {
 			bool is_cursor_row = rows == cursor_row;
 			const char *prompt;
@@ -273,10 +267,8 @@ string Linenoise::AddContinuationMarkers(const char *buf, size_t len, int plen, 
 			size_t continuationLen = strlen(prompt);
 			size_t continuationRender = ComputeRenderWidth(prompt, continuationLen);
 			// pad with spaces prior to prompt
-			for (int i = int(continuationRender); i < plen; i++) {
-				result += " ";
-			}
-			result += prompt;
+			const int padding = plen - int(continuationRender);
+			absl::StrAppend(&result, std::string(padding > 0 ? static_cast<size_t>(padding) : 0, ' '), prompt);
 			size_t continuationBytes = plen - continuationRender + continuationLen;
 			if (token_position < tokens.size()) {
 				for (; token_position < tokens.size(); token_position++) {
@@ -303,9 +295,7 @@ string Linenoise::AddContinuationMarkers(const char *buf, size_t len, int plen, 
 			extra_bytes += continuationBytes;
 		}
 	}
-	for (; prev_pos < cpos; prev_pos++) {
-		result += buf[prev_pos];
-	}
+	result.append(buf + prev_pos, cpos - prev_pos);
 	for (; token_position < tokens.size(); token_position++) {
 		tokens[token_position].start += extra_bytes;
 		new_tokens.push_back(tokens[token_position]);
@@ -315,8 +305,8 @@ string Linenoise::AddContinuationMarkers(const char *buf, size_t len, int plen, 
 }
 
 // insert a token of length 1 of the specified type
-static void InsertToken(tokenType insert_type, idx_t insert_pos, vector<highlightToken> &tokens) {
-	vector<highlightToken> new_tokens;
+static void InsertToken(tokenType insert_type, idx_t insert_pos, std::vector<highlightToken> &tokens) {
+	std::vector<highlightToken> new_tokens;
 	new_tokens.reserve(tokens.size() + 1);
 	idx_t i;
 	bool found = false;
@@ -374,7 +364,7 @@ static void InsertToken(tokenType insert_type, idx_t insert_pos, vector<highligh
 
 enum class ScanState { STANDARD, IN_SINGLE_QUOTE, IN_DOUBLE_QUOTE, IN_COMMENT, DOLLAR_QUOTED_STRING };
 
-static void OpenBracket(vector<idx_t> &brackets, vector<idx_t> &cursor_brackets, idx_t pos, idx_t i) {
+static void OpenBracket(std::vector<idx_t> &brackets, std::vector<idx_t> &cursor_brackets, idx_t pos, idx_t i) {
 	// check if the cursor is at this position
 	if (pos == i) {
 		// cursor is exactly on this position - always highlight this bracket
@@ -391,8 +381,8 @@ static void OpenBracket(vector<idx_t> &brackets, vector<idx_t> &cursor_brackets,
 	brackets.push_back(i);
 }
 
-static void CloseBracket(vector<idx_t> &brackets, vector<idx_t> &cursor_brackets, idx_t pos, idx_t i,
-                         vector<idx_t> &errors) {
+static void CloseBracket(std::vector<idx_t> &brackets, std::vector<idx_t> &cursor_brackets, idx_t pos, idx_t i,
+                         std::vector<idx_t> &errors) {
 	if (pos == i) {
 		// cursor is on this closing bracket
 		// clear any selected brackets - we always select this one
@@ -417,7 +407,7 @@ static void CloseBracket(vector<idx_t> &brackets, vector<idx_t> &cursor_brackets
 	}
 }
 
-static void HandleBracketErrors(const vector<idx_t> &brackets, vector<idx_t> &errors) {
+static void HandleBracketErrors(const std::vector<idx_t> &brackets, std::vector<idx_t> &errors) {
 	if (brackets.empty()) {
 		return;
 	}
@@ -427,7 +417,7 @@ static void HandleBracketErrors(const vector<idx_t> &brackets, vector<idx_t> &er
 	}
 }
 
-void Linenoise::AddErrorHighlighting(idx_t render_start, idx_t render_end, vector<highlightToken> &tokens) const {
+void Linenoise::AddErrorHighlighting(idx_t render_start, idx_t render_end, std::vector<highlightToken> &tokens) const {
 	static constexpr const idx_t MAX_ERROR_LENGTH = 2000;
 	if (!enableErrorRendering) {
 		return;
@@ -440,14 +430,14 @@ void Linenoise::AddErrorHighlighting(idx_t render_start, idx_t render_end, vecto
 	// * single quotes without matching closing single quote
 	// * double quote without matching double quote
 	ScanState state = ScanState::STANDARD;
-	vector<idx_t> brackets;        // ()
-	vector<idx_t> square_brackets; // []
-	vector<idx_t> curly_brackets;  // {}
-	vector<idx_t> errors;
-	vector<idx_t> cursor_brackets;
-	vector<idx_t> comment_start;
-	vector<idx_t> comment_end;
-	string dollar_quote_marker;
+	std::vector<idx_t> brackets;        // ()
+	std::vector<idx_t> square_brackets; // []
+	std::vector<idx_t> curly_brackets;  // {}
+	std::vector<idx_t> errors;
+	std::vector<idx_t> cursor_brackets;
+	std::vector<idx_t> comment_start;
+	std::vector<idx_t> comment_end;
+	std::string dollar_quote_marker;
 	idx_t quote_pos = 0;
 	for (idx_t i = 0; i < len; i++) {
 		auto c = buf[i];
@@ -533,7 +523,7 @@ void Linenoise::AddErrorHighlighting(idx_t render_start, idx_t render_end, vecto
 				if (i < len) {
 					// found a complete marker - store it
 					idx_t marker_start = quote_pos + 1;
-					dollar_quote_marker = string(buf + marker_start, i - marker_start);
+					dollar_quote_marker.assign(buf + marker_start, i - marker_start);
 				}
 				break;
 			}
@@ -610,7 +600,7 @@ void Linenoise::AddErrorHighlighting(idx_t render_start, idx_t render_end, vecto
 				break;
 			}
 			// marker found! revert to standard state
-			dollar_quote_marker = string();
+			dollar_quote_marker.clear();
 			state = ScanState::STANDARD;
 			i = end;
 			break;
@@ -653,7 +643,7 @@ void Linenoise::AddErrorHighlighting(idx_t render_start, idx_t render_end, vecto
 	}
 	// insert comments
 	if (!comment_start.empty()) {
-		vector<highlightToken> new_tokens;
+		std::vector<highlightToken> new_tokens;
 		new_tokens.reserve(tokens.size());
 		idx_t token_idx = 0;
 		for (idx_t c = 0; c < comment_start.size(); c++) {
@@ -711,8 +701,8 @@ static bool IsCompletionCharacter(char c) {
 	return false;
 }
 
-bool Linenoise::AddCompletionMarker(const char *buf, idx_t len, string &result_buffer,
-                                    vector<highlightToken> &tokens) const {
+bool Linenoise::AddCompletionMarker(const char *buf, idx_t len, std::string &result_buffer,
+                                    std::vector<highlightToken> &tokens) const {
 	if (!enableCompletionRendering) {
 		return false;
 	}
@@ -763,8 +753,8 @@ bool Linenoise::AddCompletionMarker(const char *buf, idx_t len, string &result_b
 		}
 	}
 	// add the first completion found for rendering purposes
-	result_buffer = string(buf, len);
-	result_buffer += completion.completions[0].completion.substr(len);
+	result_buffer =
+	    absl::StrCat(std::string_view(buf, len), std::string_view(completion.completions[0].completion).substr(len));
 
 	highlightToken completion_token;
 	completion_token.start = len;
@@ -782,7 +772,6 @@ void Linenoise::RefreshMultiLine() {
 	if (!render) {
 		return;
 	}
-	char seq[64];
 	int plen = GetPromptWidth();
 	// utf8 in prompt, get render width
 	RenderTruncation truncation = RenderTruncation::NO_TRUNCATE;
@@ -856,7 +845,7 @@ void Linenoise::RefreshMultiLine() {
 		maxrows = rows;
 	}
 
-	vector<highlightToken> tokens;
+	std::vector<highlightToken> tokens;
 	if (Highlighting::IsEnabled()) {
 		bool is_dot_command = buf[0] == '.' || buf[0] == '\\';
 		tokens = Highlighting::Tokenize(render_buf, render_len, is_dot_command);
@@ -911,8 +900,7 @@ void Linenoise::RefreshMultiLine() {
 	if (old_rows > old_cursor_rows) {
 		int extra_rows = old_rows - old_cursor_rows;
 		Linenoise::Log("go down %d\n", extra_rows);
-		snprintf(seq, 64, "\x1b[%dB", extra_rows);
-		append_buffer.Append(seq);
+		append_buffer.AppendPieces("\x1b[", extra_rows, "B");
 	}
 
 	/* Now for every row clear it, go up. */
@@ -975,7 +963,7 @@ void Linenoise::RefreshMultiLine() {
 		// now based on the max width determine the column count
 		// we need at least one space between each entry
 		max_length++;
-		string completion_text;
+		std::string completion_text;
 		idx_t column_count = ws.ws_col / max_length;
 		completion_columns = oversized ? 1 : column_count;
 		idx_t first = 0;
@@ -1067,11 +1055,9 @@ void Linenoise::RefreshMultiLine() {
 				}
 			}
 			auto terminal_text = duckdb_shell::ShellHighlight::TerminalCode(color, intensity);
-			completion_text += terminal_text;
-			completion_text += rendered_text;
-			if (!terminal_text.empty()) {
-				completion_text += duckdb_shell::ShellHighlight::ResetTerminalCode();
-			}
+			absl::StrAppend(&completion_text, terminal_text, rendered_text,
+			                terminal_text.empty() ? std::string_view()
+			                                      : duckdb_shell::ShellHighlight::ResetTerminalCode());
 			if (i + 1 == completion_list.completions.size()) {
 				continue;
 			}
@@ -1089,7 +1075,7 @@ void Linenoise::RefreshMultiLine() {
 				rendered_rows++;
 			} else {
 				idx_t space_count = max_length - completion_length;
-				completion_text += string(space_count, ' ');
+				completion_text.append(space_count, ' ');
 			}
 		}
 
@@ -1125,19 +1111,17 @@ void Linenoise::RefreshMultiLine() {
 	/* Go up till we reach the expected position. */
 	if (rows - new_cursor_row > 0) {
 		Linenoise::Log("go-up %d\n", rows - new_cursor_row);
-		snprintf(seq, 64, "\x1b[%dA", rows - new_cursor_row);
-		append_buffer.Append(seq);
+		append_buffer.AppendPieces("\x1b[", rows - new_cursor_row, "A");
 	}
 
 	/* Set column. */
 	col = new_cursor_x;
 	Linenoise::Log("set col %d\n", 1 + col);
 	if (col) {
-		snprintf(seq, 64, "\r\x1b[%dC", col);
+		append_buffer.AppendPieces("\r\x1b[", col, "C");
 	} else {
-		snprintf(seq, 64, "\r");
+		append_buffer.Append("\r");
 	}
-	append_buffer.Append(seq);
 
 	Linenoise::Log("\n");
 	old_cursor_rows = new_cursor_row;

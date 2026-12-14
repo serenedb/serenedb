@@ -465,13 +465,12 @@ duckdb::Value ValueNear(const Column& column, uint64_t row) {
 
 std::unique_ptr<duckdb::TableFilter> MakeFilter(const Column& column,
                                                 bool contains) {
-  auto ref =
-    duckdb::make_uniq<duckdb::BoundReferenceExpression>(column.type, 0);
+  auto ref = std::make_unique<duckdb::BoundReferenceExpression>(column.type, 0);
   if (!contains) {
     return std::make_unique<duckdb::ExpressionFilter>(
       duckdb::BoundComparisonExpression::Create(
         duckdb::ExpressionType::COMPARE_EQUAL, std::move(ref),
-        duckdb::make_uniq<duckdb::BoundConstantExpression>(
+        std::make_unique<duckdb::BoundConstantExpression>(
           ValueNear(column, column.rows / 3))));
   }
   const auto source =
@@ -488,12 +487,12 @@ std::unique_ptr<duckdb::TableFilter> MakeFilter(const Column& column,
   while (continuation(end)) {
     ++end;
   }
-  duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> args;
+  std::vector<std::unique_ptr<duckdb::Expression>> args;
   args.push_back(std::move(ref));
-  args.push_back(duckdb::make_uniq<duckdb::BoundConstantExpression>(
+  args.push_back(std::make_unique<duckdb::BoundConstantExpression>(
     duckdb::Value{source.substr(begin, end - begin)}));
   return std::make_unique<duckdb::ExpressionFilter>(
-    duckdb::make_uniq<duckdb::BoundFunctionExpression>(
+    std::make_unique<duckdb::BoundFunctionExpression>(
       duckdb::BoundScalarFunction(
         duckdb::ContainsFun::GetFunctions().GetFunctionByOffset(0)),
       std::move(args), nullptr));

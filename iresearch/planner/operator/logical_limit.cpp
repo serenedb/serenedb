@@ -7,7 +7,7 @@ LogicalLimit::LogicalLimit(BoundLimitNode limit_val, BoundLimitNode offset_val)
       offset_val(std::move(offset_val)) {
 }
 
-vector<ColumnBinding> LogicalLimit::GetColumnBindings() {
+std::vector<ColumnBinding> LogicalLimit::GetColumnBindings() {
 	return GetDerivedColumnBindings();
 }
 

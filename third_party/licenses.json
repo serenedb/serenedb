@@ -398,13 +398,6 @@
       "paths": ["third_party/googletest"]
     },
     {
-      "name": "HyperLogLog",
-      "url": "https://github.com/duckdb/duckdb/tree/main/third_party/hyperloglog",
-      "license": "MIT",
-      "files": ["third_party/hyperloglog/LICENSE"],
-      "paths": ["third_party/hyperloglog"]
-    },
-    {
       "name": "ICU and Unicode data",
       "url": "https://icu.unicode.org",
       "license": "Unicode-3.0",

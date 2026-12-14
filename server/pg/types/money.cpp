@@ -257,8 +257,8 @@ struct DecimalCastData final : duckdb::BoundCastData {
   explicit DecimalCastData(duckdb::BoundCastInfo decimal)
     : decimal{std::move(decimal)} {}
 
-  duckdb::unique_ptr<duckdb::BoundCastData> Copy() const final {
-    return duckdb::make_uniq<DecimalCastData>(decimal.Copy());
+  std::unique_ptr<duckdb::BoundCastData> Copy() const final {
+    return std::make_unique<DecimalCastData>(decimal.Copy());
   }
 
   duckdb::BoundCastInfo decimal;
@@ -302,7 +302,7 @@ duckdb::BoundCastInfo BindMoneyToDecimal(duckdb::BindCastInput& input,
 duckdb::BoundCastInfo BindDecimalToMoney(duckdb::BindCastInput& input,
                                          const duckdb::LogicalType& source,
                                          const duckdb::LogicalType&) {
-  return {DecimalToMoney, duckdb::make_uniq<DecimalCastData>(
+  return {DecimalToMoney, std::make_unique<DecimalCastData>(
                             input.GetCastFunction(source, CentsType()))};
 }
 

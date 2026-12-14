@@ -27,7 +27,7 @@ public:
 	void Add(string_t string) {
 		MD5Update(const_data_ptr_cast(string.GetData()), string.GetSize());
 	}
-	void Add(const string &data) {
+	void Add(const std::string &data) {
 		MD5Update(const_data_ptr_cast(data.c_str()), data.size());
 	}
 

@@ -15,11 +15,11 @@ struct RepeatFunctionData : public TableFunctionData {
 struct RepeatOperatorData : public GlobalTableFunctionState {
 	RepeatOperatorData() : current_count(0) {
 	}
-	atomic<idx_t> current_count;
+	std::atomic<idx_t> current_count;
 };
 
-static unique_ptr<FunctionData> RepeatBind(ClientContext &context, TableFunctionBindInput &input,
-                                           vector<LogicalType> &return_types, vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> RepeatBind(ClientContext &context, TableFunctionBindInput &input,
+                                           std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	// the repeat function returns the type of the first argument
 	auto &inputs = input.inputs;
 	return_types.push_back(inputs[0].type());
@@ -31,11 +31,11 @@ static unique_ptr<FunctionData> RepeatBind(ClientContext &context, TableFunction
 	if (repeat_count < 0) {
 		throw BinderException("Repeat second parameter cannot be be less than 0");
 	}
-	return make_uniq<RepeatFunctionData>(inputs[0], NumericCast<idx_t>(repeat_count));
+	return std::make_unique<RepeatFunctionData>(inputs[0], NumericCast<idx_t>(repeat_count));
 }
 
-static unique_ptr<GlobalTableFunctionState> RepeatInit(ClientContext &context, TableFunctionInitInput &input) {
-	return make_uniq<RepeatOperatorData>();
+static std::unique_ptr<GlobalTableFunctionState> RepeatInit(ClientContext &context, TableFunctionInitInput &input) {
+	return std::make_unique<RepeatOperatorData>();
 }
 
 static void RepeatFunction(ClientContext &context, TableFunctionInput &data_p, DataChunk &output) {
@@ -59,9 +59,9 @@ static double RepeatProgress(ClientContext &, const FunctionData *bind_data_p,
 	                                   : 100.0 * double(state.current_count.load()) / double(bind_data.target_count);
 }
 
-static unique_ptr<NodeStatistics> RepeatCardinality(ClientContext &context, const FunctionData *bind_data_p) {
+static std::unique_ptr<NodeStatistics> RepeatCardinality(ClientContext &context, const FunctionData *bind_data_p) {
 	auto &bind_data = bind_data_p->Cast<RepeatFunctionData>();
-	return make_uniq<NodeStatistics>(bind_data.target_count, bind_data.target_count);
+	return std::make_unique<NodeStatistics>(bind_data.target_count, bind_data.target_count);
 }
 
 void RepeatTableFunction::RegisterFunction(BuiltinFunctions &set) {

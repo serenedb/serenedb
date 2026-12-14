@@ -20,7 +20,7 @@ public:
 	~DirectFileReader() override;
 
 public:
-	unique_ptr<BaseStatistics> GetStatistics(ClientContext &context, const Identifier &name) override;
+	std::unique_ptr<BaseStatistics> GetStatistics(ClientContext &context, const Identifier &name) override;
 
 	bool TryInitializeScan(ClientContext &context, GlobalTableFunctionState &gstate,
 	                       LocalTableFunctionState &lstate) override;
@@ -34,12 +34,12 @@ public:
 
 	void AddVirtualColumn(column_t virtual_column_id) override;
 
-	string GetReaderType() const override {
+	std::string GetReaderType() const override {
 		return "File";
 	};
 
 private:
-	atomic<bool> done;
+	std::atomic<bool> done;
 	LogicalType type;
 };
 

@@ -29,8 +29,8 @@ protected:
 	CopyDatabaseStatement(const CopyDatabaseStatement &other);
 
 public:
-	DUCKDB_API unique_ptr<SQLStatement> Copy() const override;
-	string ToString() const override;
+	DUCKDB_API std::unique_ptr<SQLStatement> Copy() const override;
+	std::string ToString() const override;
 
 private:
 };

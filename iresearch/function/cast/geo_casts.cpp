@@ -5,6 +5,8 @@
 #include "iresearch/common/exception/binder_exception.hpp"
 #include "iresearch/common/error_data.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 static bool GeometryToVarcharCast(Vector &source, Vector &result, idx_t count, CastParameters &parameters) {
@@ -26,7 +28,8 @@ struct TryCastBlobToGeometry {
 			return Geometry::FromBinary(input, result, StringVector::GetStringHeap(result_vector), true);
 		} catch (InvalidInputException &ex) {
 			ErrorData error(ex);
-			HandleCastError::AssignError("Could not convert BLOB to GEOMETRY: " + error.RawMessage(), parameters);
+			HandleCastError::AssignError(absl::StrCat("Could not convert BLOB to GEOMETRY: ", error.RawMessage()),
+			                             parameters);
 			return false;
 		}
 	}
@@ -52,8 +55,9 @@ BoundCastInfo DefaultCasts::GeoCastSwitch(BindCastInput &input, const LogicalTyp
 			// TODO: Use client context (and allow extensions) to determine if the cast is okay (crs's are equivalent)
 
 			if (!source_crs.Equals(target_crs)) {
-				throw BinderException("Cannot cast GEOMETRY with CRS '" + source_crs.GetIdentifier() +
-				                      "' to GEOMETRY with different CRS '" + target_crs.GetIdentifier() + "'");
+				throw BinderException(absl::StrCat("Cannot cast GEOMETRY with CRS '", source_crs.GetIdentifier(),
+				                                   "' to GEOMETRY with different CRS '", target_crs.GetIdentifier(),
+				                                   "'"));
 			}
 		}
 		// The actual data representation stays the same, so we can do a reinterpret cast

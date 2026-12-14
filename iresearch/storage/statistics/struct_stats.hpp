@@ -29,7 +29,7 @@ struct StructStats {
 	DUCKDB_API static const BaseStatistics &GetChildStats(const BaseStatistics &stats, idx_t i);
 	DUCKDB_API static BaseStatistics &GetChildStats(BaseStatistics &stats, idx_t i);
 	DUCKDB_API static void SetChildStats(BaseStatistics &stats, idx_t i, const BaseStatistics &new_stats);
-	DUCKDB_API static void SetChildStats(BaseStatistics &stats, idx_t i, unique_ptr<BaseStatistics> new_stats);
+	DUCKDB_API static void SetChildStats(BaseStatistics &stats, idx_t i, std::unique_ptr<BaseStatistics> new_stats);
 
 	DUCKDB_API static void Serialize(const BaseStatistics &stats, Serializer &serializer);
 	DUCKDB_API static void Deserialize(Deserializer &deserializer, BaseStatistics &base);
@@ -42,7 +42,7 @@ struct StructStats {
 	DUCKDB_API static void Verify(const BaseStatistics &stats, const Vector &vector, const SelectionVector &sel,
 	                              idx_t count);
 
-	DUCKDB_API static unique_ptr<BaseStatistics> PushdownExtract(const BaseStatistics &stats,
+	DUCKDB_API static std::unique_ptr<BaseStatistics> PushdownExtract(const BaseStatistics &stats,
 	                                                             const StorageIndex &index);
 };
 

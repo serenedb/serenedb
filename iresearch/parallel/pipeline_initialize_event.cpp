@@ -4,13 +4,13 @@
 
 namespace duckdb {
 
-PipelineInitializeEvent::PipelineInitializeEvent(shared_ptr<Pipeline> pipeline_p)
+PipelineInitializeEvent::PipelineInitializeEvent(std::shared_ptr<Pipeline> pipeline_p)
     : BasePipelineEvent(std::move(pipeline_p)) {
 }
 
 class PipelineInitializeTask : public ExecutorTask {
 public:
-	explicit PipelineInitializeTask(Pipeline &pipeline_p, shared_ptr<Event> event_p)
+	explicit PipelineInitializeTask(Pipeline &pipeline_p, std::shared_ptr<Event> event_p)
 	    : ExecutorTask(pipeline_p.executor, std::move(event_p)), pipeline(pipeline_p) {
 	}
 
@@ -27,15 +27,15 @@ public:
 		return TaskExecutionResult::TASK_FINISHED;
 	}
 
-	string TaskType() const override {
+	std::string TaskType() const override {
 		return "PipelineInitializeTask";
 	}
 };
 
 void PipelineInitializeEvent::Schedule() {
 	// needs to spawn a task to get the chain of tasks for the query plan going
-	vector<shared_ptr<Task>> tasks;
-	tasks.push_back(make_uniq<PipelineInitializeTask>(*pipeline, shared_from_this()));
+	std::vector<std::shared_ptr<Task>> tasks;
+	tasks.push_back(std::make_unique<PipelineInitializeTask>(*pipeline, shared_from_this()));
 	SetTasks(std::move(tasks));
 }
 

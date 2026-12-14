@@ -48,7 +48,7 @@ CREATE TABLESPACE cold LOCATION '${__TEST_DIR__}/cold';
 # DOCS_TEST_BODY
 
 statement ok
-CREATE TABLE otel_logs_cold TABLESPACE cold AS
+CREATE TABLE otel_logs_cold WITH (optimize_top_k = 'bm25(1.2, 0.75)') TABLESPACE cold AS
 SELECT *
 FROM otel_logs
 WITH NO DATA;
@@ -89,7 +89,7 @@ db error: ERROR: SET TABLESPACE is not supported
 
 statement ok
 CREATE JOB otel_logs_to_cold EVERY 1 DAY OFFSET 1 HOUR AS $$
-    BEGIN;
+    BEGIN ISOLATION LEVEL REPEATABLE READ;
     INSERT INTO otel_logs_cold
     SELECT *
     FROM otel_logs
@@ -180,7 +180,7 @@ INSERT INTO otel_logs ("timestamp", service_name, severity_text, body) VALUES
 
 # DOCS_TEST_RAW
 #| CREATE JOB otel_logs_to_parquet EVERY 1 DAY OFFSET 1 HOUR AS $$
-#|     BEGIN;
+#|     BEGIN ISOLATION LEVEL REPEATABLE READ;
 #|     COPY (
 #|         SELECT *, CAST("timestamp" AS DATE) AS day
 #|         FROM otel_logs
@@ -201,7 +201,7 @@ INSERT INTO otel_logs ("timestamp", service_name, severity_text, body) VALUES
 
 statement ok
 CREATE JOB otel_logs_to_parquet EVERY 1 DAY OFFSET 1 HOUR AS $$
-    BEGIN;
+    BEGIN ISOLATION LEVEL REPEATABLE READ;
     COPY (
         SELECT *, CAST("timestamp" AS DATE) AS day
         FROM otel_logs

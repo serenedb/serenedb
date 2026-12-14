@@ -28,11 +28,11 @@ A [tablespace](../reference/sql/statements/create-tablespace.md) on S3 holds the
 
 <SqlLogicTest id="observability/hot-and-cold-data/tablespace" />
 
-A table stays in its tablespace for its whole life, and `ALTER TABLE ... SET TABLESPACE` fails with `SET TABLESPACE is not supported`. So the cold rows go to a second table, `otel_logs_cold`, created in the tablespace with the columns of `otel_logs`. Its inverted index covers the same columns as the index of `otel_logs`, and it is stored with the table, in the tablespace:
+A table can't move to another tablespace: `ALTER TABLE ... SET TABLESPACE` fails with `SET TABLESPACE is not supported`. So the cold rows go to a second table, `otel_logs_cold`, created in the tablespace with the columns of `otel_logs` and its `optimize_top_k`, so a top-k search of the cold rows skips what can't make the top. Its inverted index covers the same columns as the index of `otel_logs`, and it is stored with the table, in the tablespace:
 
 <SqlLogicTest id="observability/hot-and-cold-data/cold_table" />
 
-A job moves the rows older than 7 days every day at 01:00 UTC. `BEGIN` and `COMMIT` run the `INSERT` and the `DELETE` in one transaction, where both see the same rows and the same `now()`, so the job deletes the rows it copied. `EXECUTE JOB` runs it once, and it moves the four records of September:
+A job moves the rows older than 7 days every day at 01:00 UTC. `BEGIN ISOLATION LEVEL REPEATABLE READ` and `COMMIT` run the `INSERT` and the `DELETE` in one transaction, where both see the same rows and the same `now()`, so the job deletes the rows it copied. A plain `BEGIN` takes the server's default isolation level: under `READ COMMITTED`, the `DELETE` also removes a row committed after the `INSERT` read the table, and that row is lost. `EXECUTE JOB` runs it once, and it moves the four records of September:
 
 <SqlLogicTest id="observability/hot-and-cold-data/move_job" />
 

@@ -7,7 +7,7 @@ split: page
 SereneDB stores logs, traces and metrics in tables, and the same tables answer full-text search and SQL.
 
 - Applications send telemetry over OTLP/HTTP, directly or through an [OpenTelemetry Collector](./opentelemetry-collector.md), and SereneDB writes it to the [OpenTelemetry tables](./opentelemetry.md).
-- An inverted index on each table serves full-text search on log bodies and filters on columns such as `service_name`. The same tables answer SQL, such as latency percentiles and error rates.
+- An inverted index on each table serves full-text search on log bodies and filters on columns such as `service_name`. The same tables answer SQL queries, such as those for latency percentiles and error rates.
 - [Grafana](../integrations/grafana.md) draws dashboards from the tables through its PostgreSQL data source.
 
 ## Tiers
@@ -20,4 +20,4 @@ A job moves the rows older than a few days from the hot tier to a cold one every
 | Cold, in SereneDB | a second table, in a tablespace on S3 | its own inverted index |
 | Cold, as Parquet | Parquet files on S3, a folder for each day | `ILIKE`, or an inverted index created when needed |
 
-[Hot and cold data](./hot-and-cold-data.md) sets up both cold tiers, and [Retention](./retention.md) deletes the rows of each tier once they expire.
+[Hot and cold data](./hot-and-cold-data.md) shows how to set up both cold tiers, and [Retention](./retention.md) how to delete the rows of each tier once they expire.

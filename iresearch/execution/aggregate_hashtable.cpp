@@ -22,7 +22,7 @@ namespace duckdb {
 
 using ValidityBytes = TupleDataLayout::ValidityBytes;
 
-GroupedAggregateHashTable::GroupedAggregateHashTable(ClientContext &context, Allocator &allocator,
+GroupedAggregateHashTable::GroupedAggregateHashTable(ClientContext &context, irs::TrackedAllocator<> allocator,
                                                      vector<LogicalType> group_types, vector<LogicalType> payload_types,
                                                      const vector<BoundAggregateExpression *> &bindings,
                                                      idx_t initial_capacity, idx_t radix_bits,
@@ -32,7 +32,7 @@ GroupedAggregateHashTable::GroupedAggregateHashTable(ClientContext &context, All
                                 group_validity) {
 }
 
-GroupedAggregateHashTable::GroupedAggregateHashTable(ClientContext &context, Allocator &allocator,
+GroupedAggregateHashTable::GroupedAggregateHashTable(ClientContext &context, irs::TrackedAllocator<> allocator,
                                                      vector<LogicalType> group_types,
                                                      TupleDataValidityType group_validity)
     : GroupedAggregateHashTable(context, allocator, std::move(group_types), {}, vector<AggregateObject>(),
@@ -52,7 +52,7 @@ AggregateHTProbeState::AggregateHTProbeState()
 AggregateHTLookupState::AggregateHTLookupState() : missing_vector(STANDARD_VECTOR_SIZE) {
 }
 
-GroupedAggregateHashTable::GroupedAggregateHashTable(ClientContext &context_p, Allocator &allocator,
+GroupedAggregateHashTable::GroupedAggregateHashTable(ClientContext &context_p, irs::TrackedAllocator<> allocator,
                                                      vector<LogicalType> group_types_p,
                                                      vector<LogicalType> payload_types_p,
                                                      vector<AggregateObject> aggregate_objects_p,
@@ -263,7 +263,7 @@ void GroupedAggregateHashTable::DestroyStates(PartitionedTupleData &data) {
 	if (data.Count() == 0 || !data.GetLayout().HasDestructor()) {
 		return;
 	}
-	ArenaAllocator allocator(Allocator::DefaultAllocator());
+	ArenaAllocator allocator(irs::GlobalAccount());
 	RowOperationsState row_state(allocator);
 	for (auto &partition : data.GetPartitions()) {
 		if (partition) {
@@ -382,7 +382,7 @@ void GroupedAggregateHashTable::Resize(idx_t size) {
 	const auto old_entries = entries;
 	const auto old_capacity = capacity;
 	capacity = size;
-	hash_map = buffer_manager.GetBufferAllocator().TryAllocateHuge(capacity * sizeof(ht_entry_t));
+	hash_map = AllocatedData::TryAllocateHuge(buffer_manager.GetBufferAllocator(), capacity * sizeof(ht_entry_t));
 	entries = reinterpret_cast<ht_entry_t *>(hash_map.get());
 	ClearPointerTable();
 	bitmask = capacity - 1;

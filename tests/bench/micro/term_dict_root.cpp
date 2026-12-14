@@ -214,7 +214,7 @@ void Write(Data& data) {
   writer.write(irs::StringLayout::kStrings, KeysReader{data.keys});
   writer.end();
   const auto index = idx.Commit({}, {});
-  auto buffers = irs::DuckAllocator(state.alloc);
+  auto buffers = state.alloc;
   data.meta = irs::WriteSegment(
     tracker,
     [&](duckdb::BinarySerializer& out) {

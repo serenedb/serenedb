@@ -144,14 +144,13 @@ std::shared_ptr<const Segment> OpenWritten(
     kept_index.emplace(ReadSegment(from.Db(), from.Fs(), from.Root(),
                                    kept.from->Files(), account));
   }
-  auto buffers = DuckAllocator(account);
   const auto bytes = WriteSegment(
     tracker,
     [&](duckdb::BinarySerializer& out) {
       WriteSegmentColumns(out, keep_columns ? kept.from->Reader() : *columns);
       WriteSegmentIndex(out, keep_index ? *kept_index : index.meta);
     },
-    alloc, buffers);
+    alloc, account);
   kept_index.reset();
   const auto written = tracker.Kinds();
   auto files = tracker.Written(id);

@@ -150,13 +150,13 @@ RecursiveCTEState::RecursiveCTEState(ClientContext &context, const PhysicalRecur
 		ht = make_uniq<GroupedAggregateHashTable>(context, BufferAllocator::Get(context), op.distinct_types);
 	}
 	if (op.using_key) {
-		distinct_rows.Initialize(Allocator::DefaultAllocator(), op.hash_key_types);
+		distinct_rows.Initialize(irs::GlobalAccount(), op.hash_key_types);
 		if (!op.key_normalizers.empty()) {
-			raw_distinct_rows.Initialize(Allocator::DefaultAllocator(), op.distinct_types);
+			raw_distinct_rows.Initialize(irs::GlobalAccount(), op.distinct_types);
 		}
-		update_rows.Initialize(Allocator::DefaultAllocator(), op.internal_types);
-		source_distinct_rows.Initialize(Allocator::DefaultAllocator(), op.hash_key_types);
-		source_aggregate_rows.Initialize(Allocator::DefaultAllocator(), op.aggregate_types);
+		update_rows.Initialize(irs::GlobalAccount(), op.internal_types);
+		source_distinct_rows.Initialize(irs::GlobalAccount(), op.hash_key_types);
+		source_aggregate_rows.Initialize(irs::GlobalAccount(), op.aggregate_types);
 	}
 	if (op.using_key) {
 		InitializeIntermediateAppend();

@@ -74,7 +74,7 @@ using TrackedFileWriter = TrackedOf<duckdb::BufferedFileWriter>;
 }  // namespace
 
 duckdb::MemoryStream Serialized(MetaWriter write,
-                                duckdb::Allocator& allocator) {
+                                TrackedAllocator<> allocator) {
   duckdb::MemoryStream raw{allocator};
   WriteMeta(raw, write);
   return raw;

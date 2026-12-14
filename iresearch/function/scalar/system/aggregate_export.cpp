@@ -93,7 +93,7 @@ struct CombineState : public FunctionLocalState {
 	    : layout(GetLayout(bind_data.aggr, bind_data.bind_data.get())),
 	      state_buffer0(make_unsafe_uniq_array<data_t>(STANDARD_VECTOR_SIZE * layout.total_state_size)),
 	      state_buffer1(make_unsafe_uniq_array<data_t>(STANDARD_VECTOR_SIZE * layout.total_state_size)),
-	      addresses0(LogicalType::POINTER), addresses1(LogicalType::POINTER), allocator(Allocator::DefaultAllocator()) {
+	      addresses0(LogicalType::POINTER), addresses1(LogicalType::POINTER), allocator(irs::GlobalAccount()) {
 	}
 };
 
@@ -115,7 +115,7 @@ struct FinalizeState : public FunctionLocalState {
 	explicit FinalizeState(const ExportAggregateBindData &bind_data)
 	    : layout(GetLayout(bind_data.aggr, bind_data.bind_data.get())),
 	      state_buffer(make_unsafe_uniq_array<data_t>(STANDARD_VECTOR_SIZE * layout.total_state_size)),
-	      addresses(LogicalType::POINTER), allocator(Allocator::DefaultAllocator()) {
+	      addresses(LogicalType::POINTER), allocator(irs::GlobalAccount()) {
 	}
 };
 

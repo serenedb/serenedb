@@ -294,7 +294,7 @@ void TupleDataCollection::InitializeChunkState(TupleDataChunkState &chunk_state,
 		if (TypeVisitor::Contains(type, LogicalTypeId::ARRAY)) {
 			auto cast_type = ArrayType::ConvertToList(type);
 			chunk_state.cached_cast_vector_cache.push_back(
-			    make_uniq<VectorCache>(Allocator::DefaultAllocator(), cast_type));
+			    make_uniq<VectorCache>(irs::GlobalAccount(), cast_type));
 			chunk_state.cached_cast_vectors.push_back(make_uniq<Vector>(*chunk_state.cached_cast_vector_cache.back()));
 		} else {
 			chunk_state.cached_cast_vectors.emplace_back();
@@ -611,7 +611,7 @@ void TupleDataCollection::InitializeScan(TupleDataScanState &state, vector<colum
 		if (TypeVisitor::Contains(type, LogicalTypeId::ARRAY)) {
 			auto cast_type = ArrayType::ConvertToList(type);
 			chunk_state.cached_cast_vector_cache.push_back(
-			    make_uniq<VectorCache>(Allocator::DefaultAllocator(), cast_type));
+			    make_uniq<VectorCache>(irs::GlobalAccount(), cast_type));
 			chunk_state.cached_cast_vectors.push_back(make_uniq<Vector>(*chunk_state.cached_cast_vector_cache.back()));
 		} else {
 			chunk_state.cached_cast_vectors.emplace_back();

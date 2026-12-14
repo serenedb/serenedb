@@ -15,10 +15,10 @@
 #include "iresearch/storage/buffer/buffer_handle.hpp"
 #include "iresearch/storage/buffer/buffer_pool_reservation.hpp"
 #include "iresearch/storage/buffer/temporary_file_information.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 class BlockMemory;
-class Allocator;
 class AsyncTask;
 class BufferPool;
 class TemporaryMemoryManager;
@@ -112,7 +112,7 @@ public:
 	virtual shared_ptr<BlockHandle> RegisterSmallMemory(MemoryTag tag, const idx_t size);
 
 	//! Get the buffer allocator.
-	virtual DUCKDB_API Allocator &GetBufferAllocator();
+	virtual DUCKDB_API irs::TrackedAllocator<> GetBufferAllocator();
 	//! Reserve memory.
 	virtual DUCKDB_API void ReserveMemory(idx_t size);
 	//! Free reserved memory.

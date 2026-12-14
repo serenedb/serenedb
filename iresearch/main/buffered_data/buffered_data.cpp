@@ -84,7 +84,7 @@ QueryResultState BufferedData::Cancelled(QueryResult &result) {
 
 unique_ptr<DataChunk> BufferedData::CopyForBuffering(DataChunk &chunk) {
 	auto copy = make_uniq<DataChunk>();
-	copy->Initialize(Allocator::DefaultAllocator(), chunk.GetTypes(), MaxValue<idx_t>(chunk.size(), 1));
+	copy->Initialize(irs::GlobalAccount(), chunk.GetTypes(), MaxValue<idx_t>(chunk.size(), 1));
 	chunk.Copy(*copy, 0);
 	return copy;
 }

@@ -48,19 +48,6 @@ static T GetJemallocCTL(const char *name) {
 	return result;
 }
 
-data_ptr_t Allocator::DefaultAllocate(PrivateAllocatorData *private_data, idx_t size) {
-	return data_ptr_cast(malloc(size));
-}
-
-void Allocator::DefaultFree(PrivateAllocatorData *private_data, data_ptr_t pointer, idx_t size) {
-	free(pointer);
-}
-
-data_ptr_t Allocator::DefaultReallocate(PrivateAllocatorData *private_data, data_ptr_t pointer, idx_t old_size,
-                                        idx_t size) {
-	return data_ptr_cast(realloc(pointer, size));
-}
-
 optional_idx Allocator::DecayDelay() {
 	return NumericCast<idx_t>(DUCKDB_JEMALLOC_DECAY);
 }

@@ -97,7 +97,7 @@ public:
 	idx_t FinalizeSchema(vector<duckdb_parquet::SchemaElement> &schemas) override;
 
 protected:
-	static void WriteLevels(Allocator &allocator, WriteStream &temp_writer, const unsafe_vector<uint16_t> &levels,
+	static void WriteLevels(irs::TrackedAllocator<> allocator, WriteStream &temp_writer, const unsafe_vector<uint16_t> &levels,
 	                        idx_t max_value, idx_t start_offset, idx_t count, optional_idx null_count = optional_idx());
 
 	virtual duckdb_parquet::Encoding::type GetEncoding(PrimitiveColumnWriterState &state);

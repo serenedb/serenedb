@@ -15,7 +15,7 @@
 namespace duckdb {
 
 struct StringHeapHolder : AuxiliaryDataHolder {
-	explicit StringHeapHolder(Allocator &allocator) : heap(allocator) {
+	explicit StringHeapHolder(irs::TrackedAllocator<> allocator) : heap(allocator) {
 	}
 
 	idx_t GetAllocationSize() const override;
@@ -25,7 +25,7 @@ struct StringHeapHolder : AuxiliaryDataHolder {
 
 class VectorStringBuffer : public StandardVectorBuffer {
 public:
-	VectorStringBuffer(Allocator &allocator, capacity_t capacity);
+	VectorStringBuffer(irs::TrackedAllocator<> allocator, capacity_t capacity);
 	explicit VectorStringBuffer(capacity_t capacity);
 	explicit VectorStringBuffer(data_ptr_t data_ptr_p, count_t count);
 	VectorStringBuffer(AllocatedData &&data_p, count_t count, const VectorStringBuffer &other);
@@ -67,7 +67,7 @@ protected:
 	void VerifyInternal(const LogicalType &type, const SelectionVector &sel, idx_t count) const override;
 
 private:
-	StringHeap &AllocateHeap(Allocator &allocator);
+	StringHeap &AllocateHeap(irs::TrackedAllocator<> allocator);
 	StringHeap &AllocateHeap();
 
 private:

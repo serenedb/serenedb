@@ -295,7 +295,6 @@ ColumnReader::Owned HotColumnReader::Concat(
     }
   };
   TrackedUniquePtr<duckdb::DistinctStatistics> merged;
-  auto buffers = DuckAllocator(alloc);
   duckdb::Vector hashes{duckdb::LogicalType::HASH, nullptr};
   if (distinct != DistinctStats::None) {
     merged = MakeTrackedUnique<duckdb::DistinctStatistics>(alloc);
@@ -320,7 +319,7 @@ ColumnReader::Owned HotColumnReader::Concat(
         part.column->Scan(state, values, take);
         append(&values, take);
         if (merged) {
-          UpdateDistinct(*merged, distinct, values, take, hashes, buffers);
+          UpdateDistinct(*merged, distinct, values, take, hashes, alloc);
         }
         row += take;
       }
@@ -353,8 +352,7 @@ ColumnReader::Owned HotColumnReader::Concat(
       continue;
     }
     for (const auto& chunk : hot._chunks) {
-      UpdateDistinct(*merged, distinct, chunk.data, chunk.count, hashes,
-                     buffers);
+      UpdateDistinct(*merged, distinct, chunk.data, chunk.count, hashes, alloc);
     }
   }
   flush();

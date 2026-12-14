@@ -224,7 +224,7 @@ unique_ptr<FileBuffer> TemporaryFileHandle::ReadTemporaryBuffer(QueryContext con
 		read_buffer = buffer->InternalBuffer();
 	} else {
 		// compressed - read into separate compression buffer first
-		compressed_buffer = Allocator::Get(db).Allocate(written_size);
+		compressed_buffer = AllocatedData(Allocator::Get(db), written_size);
 		read_buffer = compressed_buffer.get();
 	}
 
@@ -541,7 +541,7 @@ TemporaryFileManager::CompressBuffer(TemporaryFileCompressionAdaptivity &compres
 	const auto compression_level = static_cast<int>(level);
 	D_ASSERT(compression_level >= duckdb_zstd::ZSTD_minCLevel() && compression_level <= duckdb_zstd::ZSTD_maxCLevel());
 	const auto zstd_bound = duckdb_zstd::ZSTD_compressBound(size);
-	compressed_buffer = Allocator::Get(db).Allocate(sizeof(idx_t) + zstd_bound);
+	compressed_buffer = AllocatedData(Allocator::Get(db), sizeof(idx_t) + zstd_bound);
 	const auto zstd_size = duckdb_zstd::ZSTD_compress(compressed_buffer.get() + sizeof(idx_t), zstd_bound,
 	                                                  buffer.InternalBuffer(), size, compression_level);
 	D_ASSERT(!duckdb_zstd::ZSTD_isError(zstd_size));

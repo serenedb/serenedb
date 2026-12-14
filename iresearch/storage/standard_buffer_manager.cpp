@@ -42,13 +42,6 @@ static void WriteGarbageIntoBuffer(BlockHandle &block) {
 }
 #endif
 
-struct BufferAllocatorData : PrivateAllocatorData {
-	explicit BufferAllocatorData(StandardBufferManager &manager) : manager(manager) {
-	}
-
-	StandardBufferManager &manager;
-};
-
 unique_ptr<FileBuffer> StandardBufferManager::ConstructManagedBuffer(idx_t size, idx_t block_header_size,
                                                                      unique_ptr<FileBuffer> &&source,
                                                                      FileBufferType type) {
@@ -78,9 +71,7 @@ void StandardBufferManager::SetTemporaryDirectory(const string &new_dir) {
 
 StandardBufferManager::StandardBufferManager(DatabaseInstance &db, string tmp)
     : BufferManager(), db(db), buffer_pool(db.GetBufferPool()), temporary_id(MAXIMUM_BLOCK),
-      buffer_allocator(BufferAllocatorAllocate, BufferAllocatorFree, BufferAllocatorRealloc,
-                       make_uniq<BufferAllocatorData>(*this)),
-      run_copy_names(RandomEngine().NextRandomInteger64() & ~BlockCopyName::OF_RUN) {
+      buffer_allocator_backend(*this), run_copy_names(RandomEngine().NextRandomInteger64() & ~BlockCopyName::OF_RUN) {
 	temp_block_manager =
 	    make_uniq<InMemoryBlockManager>(*this, DEFAULT_BLOCK_ALLOC_SIZE, DEFAULT_BLOCK_HEADER_STORAGE_SIZE);
 	temporary_directory.path = std::move(tmp);
@@ -138,7 +129,7 @@ idx_t StandardBufferManager::GetOperatorMemoryLimit() const {
 TempBufferPoolReservation StandardBufferManager::EvictBlocksOrThrow(QueryContext context, MemoryTag tag,
                                                                     idx_t memory_delta, unique_ptr<FileBuffer> *buffer,
                                                                     const char *error_message) {
-	auto r = buffer_pool.EvictBlocks(context, tag, memory_delta, buffer_pool.maximum_memory, buffer);
+	auto r = buffer_pool.EvictBlocks(context, tag, memory_delta, buffer_pool.GetMaxMemory(), buffer);
 	if (!r.success) {
 		string extra_text = StringUtil::Format(" (%s/%s used)", StringUtil::BytesToHumanReadableString(GetUsedMemory()),
 		                                       StringUtil::BytesToHumanReadableString(GetMaxMemory()));
@@ -304,7 +295,7 @@ void StandardBufferManager::BatchRead(QueryContext context, PrefetchRun &run) {
 	// prefetching is best effort, on memory pressure the run is left for the scan to pin its blocks on demand
 	unique_ptr<FileBuffer> staging_reuse;
 	auto staging_result = buffer_pool.EvictBlocks(context, MemoryTag::BASE_TABLE, GetAllocSize(total_block_size),
-	                                              buffer_pool.maximum_memory, &staging_reuse);
+	                                              buffer_pool.GetMaxMemory(), &staging_reuse);
 	if (!staging_result.success) {
 		return;
 	}
@@ -326,7 +317,7 @@ void StandardBufferManager::BatchRead(QueryContext context, PrefetchRun &run) {
 		idx_t required_memory = block_memory.GetMemoryUsage();
 		unique_ptr<FileBuffer> reusable_buffer;
 		auto block_result = buffer_pool.EvictBlocks(context, block_memory.GetMemoryTag(), required_memory,
-		                                            buffer_pool.maximum_memory, &reusable_buffer);
+		                                            buffer_pool.GetMaxMemory(), &reusable_buffer);
 		if (!block_result.success) {
 			// the remaining blocks do not fit next to what the pool holds, the scan pins them on demand
 			return;
@@ -617,7 +608,7 @@ vector<MemoryInformation> StandardBufferManager::GetMemoryUsageInfo() const {
 	for (idx_t k = 0; k < MEMORY_TAG_COUNT; k++) {
 		MemoryInformation info;
 		info.tag = MemoryTag(k);
-		info.size = buffer_pool.memory_usage.GetUsedMemory(MemoryTag(k), BufferPool::MemoryUsageCaches::FLUSH);
+		info.size = buffer_pool.GetAccount(MemoryTag(k)).Used();
 		info.evicted_data = evicted_data_per_tag[k].load();
 		if (info.tag == MemoryTag::EXTERNAL_FILE_CACHE) {
 			info.evicted_data += named_copies;
@@ -918,61 +909,57 @@ void StandardBufferManager::FreeReservedMemory(idx_t size) {
 	if (size == 0) {
 		return;
 	}
-	buffer_pool.memory_usage.UpdateUsedMemory(MemoryTag::EXTENSION, -(int64_t)size);
+	buffer_pool.GetAccount(MemoryTag::EXTENSION).Free(size);
 }
 
 //===--------------------------------------------------------------------===//
 // Buffer Allocator
 //===--------------------------------------------------------------------===//
-data_ptr_t StandardBufferManager::BufferAllocatorAllocate(PrivateAllocatorData *private_data, idx_t size) {
-	auto &data = private_data->Cast<BufferAllocatorData>();
-	auto reservation = data.manager.EvictBlocksOrThrow(QueryContext(), MemoryTag::ALLOCATOR, size, nullptr,
-	                                                   "failed to allocate data of size %s%s");
-	// We rely on manual tracking of this one. :(
+StandardBufferManager::BufferAllocatorBackend::BufferAllocatorBackend(StandardBufferManager &manager)
+    : irs::AllocatorBackend(manager.buffer_pool.GetAccount(MemoryTag::ALLOCATOR)), manager(manager) {
+}
+
+data_ptr_t StandardBufferManager::BufferAllocatorBackend::AllocateData(size_t size) {
+	auto reservation = manager.EvictBlocksOrThrow(QueryContext(), MemoryTag::ALLOCATOR, size, nullptr,
+	                                              "failed to allocate data of size %s%s");
+	auto result = BlockAllocator::Get(manager.db).AllocateData(size);
 	reservation.size = 0;
-	return BlockAllocator::Get(data.manager.db).AllocateData(size);
-}
-
-void StandardBufferManager::BufferAllocatorFree(PrivateAllocatorData *private_data, data_ptr_t pointer, idx_t size) {
-	auto &data = private_data->Cast<BufferAllocatorData>();
-	BufferPoolReservation r(MemoryTag::ALLOCATOR, data.manager.GetBufferPool());
-	r.size = size;
-	r.Resize(0);
-	return BlockAllocator::Get(data.manager.db).FreeData(pointer, size);
-}
-
-data_ptr_t StandardBufferManager::BufferAllocatorRealloc(PrivateAllocatorData *private_data, data_ptr_t pointer,
-                                                         idx_t old_size, idx_t size) {
-	if (old_size == size) {
-		return pointer;
-	}
-	auto &data = private_data->Cast<BufferAllocatorData>();
-	if (size > old_size) {
-		auto reservation = data.manager.EvictBlocksOrThrow(QueryContext(), MemoryTag::ALLOCATOR, size - old_size,
-		                                                   nullptr, "failed to allocate data of size %s%s");
-		auto result = BlockAllocator::Get(data.manager.db).ReallocateData(pointer, old_size, size);
-		reservation.size = 0;
-		return result;
-	}
-	auto result = BlockAllocator::Get(data.manager.db).ReallocateData(pointer, old_size, size);
-	BufferPoolReservation r(MemoryTag::ALLOCATOR, data.manager.GetBufferPool());
-	r.size = old_size;
-	r.Resize(size);
-	r.size = 0;
 	return result;
 }
 
-Allocator &BufferAllocator::Get(ClientContext &context) {
+void StandardBufferManager::BufferAllocatorBackend::FreeData(data_ptr_t pointer, size_t size) noexcept {
+	Account().Free(size);
+	BlockAllocator::Get(manager.db).FreeData(pointer, size);
+}
+
+data_ptr_t StandardBufferManager::BufferAllocatorBackend::ReallocateData(data_ptr_t pointer, size_t old_size,
+                                                                         size_t size) {
+	if (old_size == size) {
+		return pointer;
+	}
+	if (size > old_size) {
+		auto reservation = manager.EvictBlocksOrThrow(QueryContext(), MemoryTag::ALLOCATOR, size - old_size, nullptr,
+		                                              "failed to allocate data of size %s%s");
+		auto result = BlockAllocator::Get(manager.db).ReallocateData(pointer, old_size, size);
+		reservation.size = 0;
+		return result;
+	}
+	auto result = BlockAllocator::Get(manager.db).ReallocateData(pointer, old_size, size);
+	Account().Free(old_size - size);
+	return result;
+}
+
+irs::TrackedAllocator<> BufferAllocator::Get(ClientContext &context) {
 	auto &manager = StandardBufferManager::GetBufferManager(context);
 	return manager.GetBufferAllocator();
 }
 
-Allocator &BufferAllocator::Get(DatabaseInstance &db) {
+irs::TrackedAllocator<> BufferAllocator::Get(DatabaseInstance &db) {
 	return StandardBufferManager::GetBufferManager(db).GetBufferAllocator();
 }
 
-Allocator &StandardBufferManager::GetBufferAllocator() {
-	return buffer_allocator;
+irs::TrackedAllocator<> StandardBufferManager::GetBufferAllocator() {
+	return irs::TrackedAllocator<>(buffer_allocator_backend);
 }
 
 } // namespace duckdb

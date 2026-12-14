@@ -360,7 +360,7 @@ class JSONStringWriter;
 class JSONTreeParser {
 public:
 	explicit JSONTreeParser(JSONReadFlags flags = JSONReadFlags::NONE,
-	                        Allocator &allocator = Allocator::DefaultAllocator());
+	                        irs::TrackedAllocator<> allocator = irs::GlobalAccount());
 	~JSONTreeParser();
 	JSONTreeParser(const JSONTreeParser &) = delete;
 	JSONTreeParser &operator=(const JSONTreeParser &) = delete;

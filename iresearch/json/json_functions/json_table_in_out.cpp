@@ -153,7 +153,7 @@ struct JSONTableInOutRecursionNode {
 };
 
 struct JSONTableInOutLocalState : LocalTableFunctionState {
-	JSONTableInOutLocalState(JSONTableInOutGlobalState &gstate, Allocator &allocator)
+	JSONTableInOutLocalState(JSONTableInOutGlobalState &gstate, irs::TrackedAllocator<> allocator)
 	    : gstate(gstate), parser(JSONCommon::READ_FLAG, allocator), writer(JSONCommon::WRITE_FLAG),
 	      len(DConstants::INVALID_INDEX), doc_root(nullptr), initialized(false), total_count(0) {
 	}

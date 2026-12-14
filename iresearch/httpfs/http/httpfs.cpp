@@ -1150,7 +1150,7 @@ void HTTPFileHandle::InitializeRequestState(const OpenFileInfo &file, optional_p
 	if (client_context) {
 		buffer_allocator = BufferAllocator::Get(*client_context);
 	} else {
-		buffer_allocator = database ? BufferAllocator::Get(*database) : Allocator::DefaultAllocator();
+		buffer_allocator = database ? BufferAllocator::Get(*database) : irs::GlobalAccount();
 	}
 	auto captured = request_session->Capture();
 	auto snapshot_params = captured.snapshot->Params();

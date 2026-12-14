@@ -42,7 +42,7 @@ struct FlattenedQuantileValues : FunctionLocalState {
 			// (re-)allocate the cached chunk
 			values.capacity = NextPowerOfTwo(required_capacity);
 			values.chunk.Destroy();
-			values.chunk.Initialize(Allocator::DefaultAllocator(), {type}, values.capacity);
+			values.chunk.Initialize(irs::GlobalAccount(), {type}, values.capacity);
 		} else {
 			// re-use the allocated chunk - resetting clears the string heap of the previously flattened state
 			values.chunk.Reset();

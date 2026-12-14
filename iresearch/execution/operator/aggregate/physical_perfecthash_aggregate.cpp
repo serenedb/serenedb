@@ -75,7 +75,7 @@ PhysicalPerfectHashAggregate::PhysicalPerfectHashAggregate(PhysicalPlan &physica
 	}
 }
 
-unique_ptr<PerfectAggregateHashTable> PhysicalPerfectHashAggregate::CreateHT(Allocator &allocator,
+unique_ptr<PerfectAggregateHashTable> PhysicalPerfectHashAggregate::CreateHT(irs::TrackedAllocator<> allocator,
                                                                              ClientContext &context) const {
 	return make_uniq<PerfectAggregateHashTable>(context, allocator, group_types, payload_types, aggregate_objects,
 	                                            group_minima, required_bits);

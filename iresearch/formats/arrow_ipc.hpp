@@ -211,7 +211,7 @@ private:
 //! bodies, except buffers it decompresses or byte swaps
 class ArrowIpcDecoder {
 public:
-	ArrowIpcDecoder(const ArrowIpcSchema &schema, Allocator &allocator);
+	ArrowIpcDecoder(const ArrowIpcSchema &schema, irs::TrackedAllocator<> allocator);
 	~ArrowIpcDecoder();
 
 	void SetValidation(ArrowIpcValidation level) {
@@ -263,7 +263,7 @@ private:
 	void ValidateField(idx_t field, const ArrowArray &array, int64_t offset, int64_t length, idx_t depth) const;
 
 	ArrowIpcFieldTree tree;
-	Allocator &allocator;
+	irs::TrackedAllocator<> allocator;
 	bool big_endian;
 	ArrowIpcValidation validation = ArrowIpcValidation::FULL;
 	shared_ptr<ArrowIpcDictionaries> dictionaries;

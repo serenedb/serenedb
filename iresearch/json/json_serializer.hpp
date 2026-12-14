@@ -59,7 +59,7 @@ public:
 
 	template <class T>
 	static string SerializeToString(T &value) {
-		ArenaAllocator arena(Allocator::DefaultAllocator());
+		ArenaAllocator arena(irs::GlobalAccount());
 		JSONBuilder builder(arena);
 		JsonSerializer serializer(builder, false, false, false);
 		value.Serialize(serializer);

@@ -342,7 +342,7 @@ public:
 			lhs_executor.AddExpression(cond.GetLHS());
 			condition_types.push_back(cond.GetLHS().GetReturnType());
 		}
-		auto &allocator = Allocator::Get(context);
+		auto allocator = Allocator::Get(context);
 		left_condition.Initialize(allocator, condition_types);
 		right_condition.Initialize(allocator, condition_types);
 		right_payload.Initialize(allocator, op.children[1].get().GetTypes());

@@ -13,7 +13,9 @@ BufferPoolReservation::BufferPoolReservation(BufferPoolReservation &&src) noexce
 }
 
 BufferPoolReservation &BufferPoolReservation::operator=(BufferPoolReservation &&src) noexcept {
-	pool.UpdateUsedMemory(tag, -UnsafeNumericCast<int64_t>(size));
+	if (size != 0) {
+		pool.GetAccount(tag).Free(size);
+	}
 	tag = src.tag;
 	size = src.size;
 	src.size = 0;
@@ -25,8 +27,11 @@ BufferPoolReservation::~BufferPoolReservation() {
 }
 
 void BufferPoolReservation::Resize(idx_t new_size) {
-	auto delta = UnsafeNumericCast<int64_t>(new_size) - UnsafeNumericCast<int64_t>(size);
-	pool.UpdateUsedMemory(tag, delta);
+	if (new_size > size) {
+		pool.GetAccount(tag).Overdraw(new_size - size);
+	} else if (new_size < size) {
+		pool.GetAccount(tag).Free(size - new_size);
+	}
 	size = new_size;
 }
 

@@ -61,7 +61,7 @@ void DropAllValidMask(WriteChunk& chunk);
 
 void UpdateDistinct(duckdb::DistinctStatistics& distinct, DistinctStats mode,
                     const duckdb::Vector& values, duckdb::idx_t count,
-                    duckdb::Vector& hashes, duckdb::Allocator& buffers);
+                    duckdb::Vector& hashes, TrackedAllocator<> buffers);
 
 struct StagedColumn {
   field_id id;
@@ -255,7 +255,7 @@ class ColumnWriter final {
   field_id _id;
   duckdb::LogicalType _type;
   ColumnWriterOptions _options;
-  duckdb::Allocator _buffers;
+  TrackedAllocator<> _buffers;
   duckdb::CompressionType _method = duckdb::CompressionType::COMPRESSION_AUTO;
   duckdb::CompressionType _global_method =
     duckdb::CompressionType::COMPRESSION_AUTO;

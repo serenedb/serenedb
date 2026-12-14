@@ -252,7 +252,7 @@ ColumnReader::BlockMetas NullBlocks(const duckdb::LogicalType& type,
 }
 
 duckdb::Vector PatchValues(const duckdb::LogicalType& type,
-                           duckdb::idx_t capacity, duckdb::Allocator& buffers) {
+                           duckdb::idx_t capacity, TrackedAllocator<> buffers) {
   return duckdb::Vector{
     duckdb::VectorCache{buffers, type, std::max<duckdb::idx_t>(capacity, 1)}};
 }
@@ -261,7 +261,7 @@ duckdb::Vector PatchValues(const duckdb::LogicalType& type,
 
 ColumnPatch::Chunk::Chunk(const duckdb::LogicalType& type,
                           duckdb::idx_t capacity)
-  : buffers{DuckAllocator(TrackedAllocator<>{budget})},
+  : buffers{TrackedAllocator<>{budget}},
     offsets{TrackedAllocator<>{budget}},
     values{PatchValues(type, capacity, buffers)},
     stats{duckdb::BaseStatistics::CreateEmpty(type)} {}
@@ -474,9 +474,8 @@ ColumnPatch::Entries ColumnPatch::EntriesSince(const ColumnPatch* since,
   };
   size_t count = 0;
   changed([&](uint64_t, const Chunk& chunk) { count += chunk.offsets.size(); });
-  Entries entries{
-    .rows = TrackedVector<uint64_t>{alloc},
-    .values = PatchValues(_type, count, duckdb::Allocator::DefaultAllocator())};
+  Entries entries{.rows = TrackedVector<uint64_t>{alloc},
+                  .values = PatchValues(_type, count, GlobalAccount())};
   entries.rows.reserve(count);
   changed([&](uint64_t chunk_row, const Chunk& chunk) {
     for (const auto offset : chunk.offsets) {

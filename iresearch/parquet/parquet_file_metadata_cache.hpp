@@ -34,7 +34,7 @@ enum class ParquetCacheValidity { VALID, INVALID, UNKNOWN };
 
 //! A decoded footer: its views point into its bytes and its arena, which it owns
 struct ParquetFooterView {
-	explicit ParquetFooterView(Allocator &allocator) : arena(allocator) {
+	explicit ParquetFooterView(irs::TrackedAllocator<> allocator) : arena(allocator) {
 	}
 
 	//! The footer's bytes: a pin of them where they were read, or a copy where they span pins or fill little of

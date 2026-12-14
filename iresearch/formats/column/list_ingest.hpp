@@ -235,7 +235,7 @@ class ListIngest {
   uint64_t _off_chunks = 0;
   bool _sequence = true;
   uint32_t _prev = kNoRep;
-  duckdb::Allocator _buffers;
+  TrackedAllocator<> _buffers;
   TrackedVector<uint64_t> _codes;
   TrackedVector<uint64_t> _ends;
   TrackedVector<WriteChunk> _elems;

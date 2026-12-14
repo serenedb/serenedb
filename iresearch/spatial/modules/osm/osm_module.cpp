@@ -131,7 +131,7 @@ unique_ptr<FileBlock> DecompressBlob(ClientContext &context, OsmBlob &blob, Bloc
 	reader.Next(3);
 	auto view = reader.ReadView();
 
-	auto uncompressed_handle = buffer_manager.GetBufferAllocator().Allocate(blob_uncompressed_size);
+	auto uncompressed_handle = AllocatedData(buffer_manager.GetBufferAllocator(), blob_uncompressed_size);
 	string error;
 	if (!decompressor.TryDecompress(BlockCodec::ZLIB, const_data_ptr_cast(view.data()), view.size(),
 	                                uncompressed_handle.get(), blob_uncompressed_size, error)) {
@@ -196,7 +196,7 @@ public:
 		}
 
 		// Read the BlobHeader
-		auto header_buffer = buffer_manager.GetBufferAllocator().Allocate(header_length);
+		auto header_buffer = AllocatedData(buffer_manager.GetBufferAllocator(), header_length);
 		handle->Read(header_buffer.get(), header_length, offset);
 		offset += header_length;
 
@@ -223,7 +223,7 @@ public:
 		}
 
 		// Read the Blob
-		auto blob_buffer = buffer_manager.GetBufferAllocator().Allocate(blob_length);
+		auto blob_buffer = AllocatedData(buffer_manager.GetBufferAllocator(), blob_length);
 		handle->Read(blob_buffer.get(), blob_length, offset);
 		offset += blob_length;
 

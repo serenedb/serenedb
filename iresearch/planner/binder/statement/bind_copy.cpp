@@ -764,7 +764,7 @@ BoundStatement Binder::BindCopyFrom(CopyStatement &stmt, const CopyFunction &fun
 	auto &insert_node = *insert.node;
 	insert_node.qualified_name = stmt.info->GetQualifiedName();
 	insert_node.columns = expected_names;
-	ColumnDataCollection empty_collection(Allocator::DefaultAllocator(), expected_types);
+	ColumnDataCollection empty_collection(irs::GlobalAccount(), expected_types);
 	auto empty_select = make_uniq<SelectStatement>();
 	auto empty_select_node = make_uniq<SelectNode>();
 	empty_select_node->select_list.push_back(make_uniq<StarExpression>());

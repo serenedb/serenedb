@@ -38,7 +38,7 @@ struct RecursiveCTEPlanningInfo {
 
 class PhysicalPlan {
 public:
-	explicit PhysicalPlan(Allocator &allocator) : arena(allocator) {};
+	explicit PhysicalPlan(irs::TrackedAllocator<> allocator) : arena(allocator) {};
 
 	~PhysicalPlan() {
 		// Call the destructor of each physical operator.

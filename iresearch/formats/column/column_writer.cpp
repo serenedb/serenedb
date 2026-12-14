@@ -640,7 +640,7 @@ ColumnWriter::ColumnWriter(ColWriter& owner, field_id id,
     _id{id},
     _type{std::move(type)},
     _options{options},
-    _buffers{DuckAllocator(owner.Allocator())},
+    _buffers{owner.Allocator()},
     _staged{owner.Allocator()},
     _staged_caches{owner.Allocator()},
     _deferred{deferred},
@@ -1227,7 +1227,7 @@ ColumnMeta ColumnWriter::TakeMeta() {
 
 void UpdateDistinct(duckdb::DistinctStatistics& distinct, DistinctStats mode,
                     const duckdb::Vector& values, duckdb::idx_t count,
-                    duckdb::Vector& hashes, duckdb::Allocator& buffers) {
+                    duckdb::Vector& hashes, TrackedAllocator<> buffers) {
   SDB_ASSERT(mode != DistinctStats::None);
   if (!hashes.GetBufferRef()) {
     hashes.ResetFromCache(

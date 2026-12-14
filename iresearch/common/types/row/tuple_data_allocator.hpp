@@ -66,7 +66,7 @@ public:
 		return context;
 	}
 	//! Get the buffer allocator
-	Allocator &GetAllocator();
+	irs::TrackedAllocator<> GetAllocator();
 	//! Get the STL allocator
 	ArenaAllocator &GetStlAllocator();
 	const TupleDataLayout &GetLayout() const;

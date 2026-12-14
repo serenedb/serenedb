@@ -16,7 +16,7 @@ namespace duckdb {
 
 class AdditionalAuthenticatedData {
 public:
-	explicit AdditionalAuthenticatedData(Allocator &allocator)
+	explicit AdditionalAuthenticatedData(irs::TrackedAllocator<> allocator)
 	    : additional_authenticated_data(make_uniq<MemoryStream>(allocator, INITIAL_AAD_CAPACITY)) {
 	}
 	virtual ~AdditionalAuthenticatedData();

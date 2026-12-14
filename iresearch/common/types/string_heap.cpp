@@ -9,7 +9,7 @@
 
 namespace duckdb {
 
-StringHeap::StringHeap(Allocator &allocator) : allocator(allocator) {
+StringHeap::StringHeap(irs::TrackedAllocator<> allocator) : allocator(allocator) {
 }
 
 void StringHeap::Destroy() {

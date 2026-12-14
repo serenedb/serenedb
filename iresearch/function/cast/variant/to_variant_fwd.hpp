@@ -47,7 +47,7 @@ public:
 
 class JSONVariantInputs {
 public:
-	JSONVariantInputs(JSONReadFlags flags, Allocator &allocator) : parser(flags, allocator) {
+	JSONVariantInputs(JSONReadFlags flags, irs::TrackedAllocator<> allocator) : parser(flags, allocator) {
 	}
 
 	void Start() {

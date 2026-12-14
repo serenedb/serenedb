@@ -44,14 +44,14 @@ public:
 
 struct GlobalUngroupedAggregateState {
 public:
-	GlobalUngroupedAggregateState(Allocator &client_allocator, const vector<unique_ptr<Expression>> &aggregates)
+	GlobalUngroupedAggregateState(irs::TrackedAllocator<> client_allocator, const vector<unique_ptr<Expression>> &aggregates)
 	    : client_allocator(client_allocator), allocator(client_allocator), state(aggregates) {
 	}
 	~GlobalUngroupedAggregateState();
 
 	mutable mutex lock;
 	//! Client allocator
-	Allocator &client_allocator;
+	irs::TrackedAllocator<> client_allocator;
 	//! Global arena allocator
 	ArenaAllocator allocator;
 	//! Allocator pool

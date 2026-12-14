@@ -50,7 +50,7 @@ duckdb::BaseStatistics ChunkStatistics(const duckdb::LogicalType& type,
 class HotChunkStats final {
  public:
   explicit HotChunkStats(TrackedAllocator<> alloc)
-    : _buffers{DuckAllocator(alloc)}, _full{alloc}, _full_distinct{alloc} {}
+    : _buffers{alloc}, _full{alloc}, _full_distinct{alloc} {}
 
   duckdb::BaseStatistics Get(const duckdb::LogicalType& type,
                              const WriteChunk& chunk);
@@ -59,7 +59,7 @@ class HotChunkStats final {
                      duckdb::DistinctStatistics& out);
 
  private:
-  duckdb::Allocator _buffers;
+  TrackedAllocator<> _buffers;
   containers::NodeHashMap<
     const void*, duckdb::BaseStatistics, absl::Hash<const void*>,
     std::equal_to<const void*>,

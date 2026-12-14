@@ -17,7 +17,7 @@ static idx_t GetPartitionRowIndex(PartitionedTupleDataAppendState &append_state,
 	return idx;
 }
 
-PartitionKeyTracker::PartitionKeyTracker(Allocator &allocator_p, const vector<LogicalType> &key_types_p)
+PartitionKeyTracker::PartitionKeyTracker(irs::TrackedAllocator<> allocator_p, const vector<LogicalType> &key_types_p)
     : key_count(key_types_p.size()) {
 	single_value_sel.Initialize();
 	candidate_input_sel.Initialize(PARTITION_KEY_TRACKER_CAPACITY);
@@ -249,7 +249,7 @@ template idx_t PartitionKeyTracker::BuildCandidates<false, true>(DataChunk &, Ve
 template idx_t PartitionKeyTracker::BuildCandidates<false, false>(DataChunk &, Vector &,
                                                                   PartitionedTupleDataAppendState &, idx_t);
 
-RepartitionKeyTracker::RepartitionKeyTracker(Allocator &allocator, PartitionKeyTracker &tracker_p,
+RepartitionKeyTracker::RepartitionKeyTracker(irs::TrackedAllocator<> allocator, PartitionKeyTracker &tracker_p,
                                              const vector<LogicalType> &key_types,
                                              const vector<column_t> &partition_key_ids_p)
     : tracker(tracker_p), partition_key_ids(partition_key_ids_p) {

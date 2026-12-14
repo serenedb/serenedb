@@ -49,7 +49,7 @@ struct LambdaExecuteInfo final : public FunctionLocalState {
 		// initialize the data chunks
 		input_chunk.InitializeEmpty(input_types);
 		placeholders.InitializeEmpty(input_types);
-		lambda_chunk.Initialize(Allocator::DefaultAllocator(), result_types);
+		lambda_chunk.Initialize(irs::GlobalAccount(), result_types);
 		slice_sels.reserve(input_types.size());
 		for (idx_t i = 0; i < input_types.size(); i++) {
 			slice_sels.emplace_back(STANDARD_VECTOR_SIZE);

@@ -110,7 +110,7 @@ public:
 	IcebergEqualityDeleteFastFilter::BuildResult
 	GetOrCreate(const vector<reference<const IcebergEqualityDeleteFile>> &delete_files,
 	            const unordered_map<int32_t, idx_t> &field_indexes, const vector<LogicalType> &target_types,
-	            const set<int32_t> &local_field_ids, ClientContext &context, Allocator &allocator);
+	            const set<int32_t> &local_field_ids, ClientContext &context, irs::TrackedAllocator<> allocator);
 
 private:
 	//! One builder publishes each layout key; waiters share its result while unrelated layouts build concurrently.

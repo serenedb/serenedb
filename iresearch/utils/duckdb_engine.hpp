@@ -22,6 +22,7 @@
 
 #include <iresearch/duckdb.hpp>
 #include <memory>
+#include <optional>
 
 namespace irs {
 
@@ -51,7 +52,7 @@ class DuckDBEngine {
   duckdb::DatabaseInstance& instance();
   duckdb::unique_ptr<duckdb::Connection> CreateConnection();
 
-  static duckdb::Allocator& TrackingAllocator() noexcept {
+  static TrackedAllocator<> TrackingAllocator() noexcept {
     return *gBufferAllocator;
   }
 
@@ -59,7 +60,7 @@ class DuckDBEngine {
   DuckDBEngine() = default;
 
   duckdb::shared_ptr<duckdb::DatabaseInstance> _instance;
-  inline static constinit duckdb::Allocator* gBufferAllocator = nullptr;
+  inline static constinit std::optional<TrackedAllocator<>> gBufferAllocator;
 };
 
 }  // namespace irs

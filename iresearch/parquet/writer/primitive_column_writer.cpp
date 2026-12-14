@@ -196,7 +196,7 @@ void PrimitiveColumnWriter::BeginWrite(ColumnWriterState &state_p) {
 	NextPage(state);
 }
 
-void PrimitiveColumnWriter::WriteLevels(Allocator &allocator, WriteStream &temp_writer,
+void PrimitiveColumnWriter::WriteLevels(irs::TrackedAllocator<> allocator, WriteStream &temp_writer,
                                         const unsafe_vector<uint16_t> &levels, idx_t max_value, idx_t offset,
                                         idx_t count, optional_idx null_count) {
 	// For definition levels: the column is REQUIRED, nothing to encode.
@@ -249,7 +249,7 @@ void PrimitiveColumnWriter::NextPage(PrimitiveColumnWriterState &state) {
 	auto &temp_writer = *write_info.temp_writer;
 
 	// write the repetition levels
-	auto &allocator = BufferAllocator::Get(writer.GetContext());
+	auto allocator = BufferAllocator::Get(writer.GetContext());
 	WriteLevels(allocator, temp_writer, state.repetition_levels, MaxRepeat(), page_info.offset, page_info.row_count);
 
 	// write the definition levels

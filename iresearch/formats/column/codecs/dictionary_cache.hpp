@@ -45,7 +45,7 @@ namespace irs::codecs {
 inline duckdb::buffer_ptr<duckdb::DictionaryEntry> ScanDictionary(
   const duckdb::LogicalType& type, duckdb::idx_t size) {
   SDB_ASSERT(!type.IsNested());
-  auto& allocator = DuckDBEngine::TrackingAllocator();
+  auto allocator = DuckDBEngine::TrackingAllocator();
   const duckdb::capacity_t capacity{size};
   const auto physical = type.InternalType();
   duckdb::buffer_ptr<duckdb::VectorBuffer> buffer;
@@ -89,7 +89,7 @@ class DecodedFrame final : public duckdb::ObjectCacheEntry {
   static std::string ObjectType() { return "col-frame"; }
 
   explicit DecodedFrame(size_t size)
-    : _bytes{DuckDBEngine::TrackingAllocator().Allocate(size)} {}
+    : _bytes{DuckDBEngine::TrackingAllocator(), size} {}
 
   std::string GetObjectType() final { return ObjectType(); }
 

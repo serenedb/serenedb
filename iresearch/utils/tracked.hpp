@@ -22,11 +22,11 @@
 
 #include <absl/cleanup/cleanup.h>
 
+#include <array>
 #include <atomic>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
-#include <iresearch/common/allocator.hpp>
 #include <limits>
 #include <memory>
 #include <new>
@@ -47,15 +47,17 @@ class SharedBudget {
 
   constexpr SharedBudget() noexcept = default;
   explicit SharedBudget(size_t limit) noexcept;
+  SharedBudget(SharedBudget& parent, size_t limit) noexcept
+    : _parent{&parent}, _limit{limit} {}
+  virtual ~SharedBudget() = default;
 
   SharedBudget(const SharedBudget&) = delete;
   SharedBudget& operator=(const SharedBudget&) = delete;
 
   void Charge(size_t bytes);
   void Free(size_t bytes) noexcept;
-  void Admit(size_t bytes) const;
 
-  size_t Used() const noexcept { return _used.load(std::memory_order_relaxed); }
+  size_t Used() const noexcept;
   size_t Limit() const noexcept {
     return _limit.load(std::memory_order_relaxed);
   }
@@ -63,14 +65,37 @@ class SharedBudget {
     _limit.store(limit, std::memory_order_relaxed);
   }
 
+ protected:
+  void Overdraw(size_t bytes) noexcept;
+  size_t Estimate() const noexcept;
+
+  virtual bool Reclaim(size_t) { return false; }
+
  private:
-  void Attach(size_t bytes);
-  void Check(size_t bytes, size_t used, size_t limit) const;
+  static constexpr size_t kSlots = 64;
+  static constexpr int64_t kSlotFlush = int64_t{32} << 10;
+  static constexpr size_t kSlack = kSlots * static_cast<size_t>(kSlotFlush);
+
+  static size_t SlotIndex() noexcept;
+
+  void Attach(size_t bytes, size_t slot);
+  void Cache(int64_t delta, size_t slot) noexcept;
+  void Settle() noexcept;
+  void CheckFaultPoint(size_t bytes) const;
   [[noreturn]] void Exceeded(size_t bytes, size_t used) const;
+
+  static bool Fits(size_t bytes, size_t used, size_t limit) noexcept {
+    return bytes <= limit && used <= limit - bytes;
+  }
+
+  struct alignas(64) Slot {
+    std::atomic<int64_t> bytes{0};
+  };
 
   SharedBudget* _parent = nullptr;
   std::atomic_size_t _used{0};
   std::atomic_size_t _limit{kUnlimited};
+  std::array<Slot, kSlots> _slots;
 };
 
 inline constinit SharedBudget gRootBudget;
@@ -126,43 +151,74 @@ class LocalBudget {
   size_t _used = 0;
 };
 
+class AllocatorBackend {
+ public:
+  explicit AllocatorBackend(SharedBudget& account) noexcept
+    : _account{&account} {}
+
+  virtual byte_type* AllocateData(size_t size) = 0;
+  virtual void FreeData(byte_type* p, size_t size) noexcept = 0;
+  virtual byte_type* ReallocateData(byte_type* p, size_t old_size,
+                                    size_t size) = 0;
+
+  SharedBudget& Account() const noexcept { return *_account; }
+
+ protected:
+  ~AllocatorBackend() = default;
+
+ private:
+  SharedBudget* _account;
+};
+
 class BudgetRef {
  public:
   BudgetRef(LocalBudget& budget) noexcept
     : _bits{std::bit_cast<uintptr_t>(&budget)} {}
   BudgetRef(SharedBudget& budget) noexcept
     : _bits{std::bit_cast<uintptr_t>(&budget) | kShared} {}
+  BudgetRef(AllocatorBackend& backend) noexcept
+    : _bits{std::bit_cast<uintptr_t>(&backend) | kBackend} {}
 
   void Charge(size_t bytes) const {
-    if (IsShared()) {
-      Shared().Charge(bytes);
-    } else {
+    if (IsLocal()) {
       Local().Charge(bytes);
+    } else {
+      Account().Charge(bytes);
     }
   }
 
   void Free(size_t bytes) const noexcept {
-    if (IsShared()) {
-      Shared().Free(bytes);
-    } else {
+    if (IsLocal()) {
       Local().Free(bytes);
+    } else {
+      Account().Free(bytes);
     }
   }
 
-  bool IsShared() const noexcept { return (_bits & kShared) != 0; }
+  bool IsLocal() const noexcept { return (_bits & kKinds) == 0; }
+  bool IsShared() const noexcept { return (_bits & kKinds) == kShared; }
+  bool IsBackend() const noexcept { return (_bits & kKinds) == kBackend; }
 
   LocalBudget& Local() const noexcept {
-    SDB_ASSERT(!IsShared());
+    SDB_ASSERT(IsLocal());
     return *std::bit_cast<LocalBudget*>(_bits);
   }
 
   SharedBudget& Shared() const noexcept {
     SDB_ASSERT(IsShared());
-    return *std::bit_cast<SharedBudget*>(_bits & ~kShared);
+    return *std::bit_cast<SharedBudget*>(_bits & ~kKinds);
+  }
+
+  AllocatorBackend& Backend() const noexcept {
+    SDB_ASSERT(IsBackend());
+    return *std::bit_cast<AllocatorBackend*>(_bits & ~kKinds);
   }
 
   SharedBudget& Account() const noexcept {
-    return IsShared() ? Shared() : Local().Parent();
+    if (IsShared()) {
+      return Shared();
+    }
+    return IsBackend() ? Backend().Account() : Local().Parent();
   }
 
   void* Opaque() const noexcept { return std::bit_cast<void*>(_bits); }
@@ -175,13 +231,21 @@ class BudgetRef {
 
  private:
   static constexpr uintptr_t kShared = 1;
-  static_assert(alignof(LocalBudget) > kShared);
-  static_assert(alignof(SharedBudget) > kShared);
+  static constexpr uintptr_t kBackend = 2;
+  static constexpr uintptr_t kKinds = kShared | kBackend;
+  static_assert(alignof(LocalBudget) > kKinds);
+  static_assert(alignof(SharedBudget) > kKinds);
+  static_assert(alignof(AllocatorBackend) > kKinds);
 
   explicit BudgetRef(uintptr_t bits) noexcept : _bits{bits} {}
 
   uintptr_t _bits;
 };
+
+byte_type* AllocateBytes(BudgetRef budget, size_t size);
+void FreeBytes(BudgetRef budget, byte_type* p, size_t size) noexcept;
+byte_type* ReallocateBytes(BudgetRef budget, byte_type* p, size_t old_size,
+                           size_t size);
 
 // NOLINTBEGIN
 template<typename T, typename Base>
@@ -202,6 +266,8 @@ class TrackedAllocator {
   explicit TrackedAllocator(BudgetRef budget) noexcept : _budget{budget} {}
   explicit TrackedAllocator(LocalBudget& budget) noexcept : _budget{budget} {}
   explicit TrackedAllocator(SharedBudget& budget) noexcept : _budget{budget} {}
+  explicit TrackedAllocator(AllocatorBackend& backend) noexcept
+    : _budget{backend} {}
 
   template<typename U, typename Other>
   TrackedAllocator(const TrackedAllocator<U, Other>& other) noexcept
@@ -230,6 +296,18 @@ class TrackedAllocator {
                                            std::forward<Args>(args)...);
   }
 
+  byte_type* AllocateData(size_t size) const {
+    return AllocateBytes(_budget, size);
+  }
+
+  void FreeData(byte_type* p, size_t size) const noexcept {
+    FreeBytes(_budget, p, size);
+  }
+
+  byte_type* ReallocateData(byte_type* p, size_t old_size, size_t size) const {
+    return ReallocateBytes(_budget, p, old_size, size);
+  }
+
   BudgetRef Budget() const noexcept { return _budget; }
 
   friend bool operator==(const TrackedAllocator& lhs,
@@ -248,8 +326,6 @@ inline LocalBudget::LocalBudget(TrackedAllocator<> same_account) noexcept
 inline TrackedAllocator<> GlobalAccount() noexcept {
   return TrackedAllocator<>{gRootBudget};
 }
-
-duckdb::Allocator DuckAllocator(TrackedAllocator<> alloc);
 
 void* TrackedAllocate(TrackedAllocator<> alloc, size_t size);
 void* TrackedMalloc(TrackedAllocator<> alloc, size_t size) noexcept;

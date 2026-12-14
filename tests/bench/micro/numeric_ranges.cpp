@@ -539,7 +539,7 @@ void Prepare(Data& data, const Shape& shape,
     Write(data.root, data.terms, data.ladder, true, data.rows);
   auto& db = irs::DuckDBEngine::Instance().instance();
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
-  auto buffers = irs::DuckAllocator(TestAlloc());
+  auto buffers = TestAlloc();
   auto meta =
     irs::ParseSegmentBody(db, written.files,
                           irs::format_utils::View(irs::format_utils::Serialized(

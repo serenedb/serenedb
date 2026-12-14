@@ -22,7 +22,7 @@ ChunkRetainedCollection::ChunkRetainedCollection(ClientContext &context, const v
 		if (batch_ordered) {
 			batched = make_uniq<BatchedDataCollection>(context, types);
 		} else {
-			collection = make_uniq<ColumnDataCollection>(Allocator::DefaultAllocator(), types);
+			collection = make_uniq<ColumnDataCollection>(irs::GlobalAccount(), types);
 		}
 		break;
 	case QueryResultMemoryType::BUFFER_MANAGED:

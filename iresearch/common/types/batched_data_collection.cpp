@@ -30,7 +30,7 @@ unique_ptr<ColumnDataCollection> BatchedDataCollection::CreateCollection() const
 		return make_uniq<ColumnDataCollection>(buffer_manager, types, lifetime);
 	} else {
 		D_ASSERT(allocator_type == ColumnDataAllocatorType::IN_MEMORY_ALLOCATOR);
-		return make_uniq<ColumnDataCollection>(Allocator::DefaultAllocator(), types);
+		return make_uniq<ColumnDataCollection>(irs::GlobalAccount(), types);
 	}
 }
 

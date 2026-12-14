@@ -138,7 +138,7 @@ std::unique_ptr<Blk> BuildBlk(const Shape& shape, uint64_t w) {
     }
     writer.Commit(w);
     const auto reader = writer.TakeReader();
-    auto buffers = irs::DuckAllocator(TestAccount());
+    auto buffers = TestAccount();
     meta.emplace(
       irs::ParseSegmentBody(CsDb(), tracker.Written(0),
                             irs::format_utils::View(irs::WriteSegment(
@@ -278,8 +278,7 @@ void BenchArm(benchmark::State& state, size_t shape_idx, Arm arm) {
     }
   }
 
-  duckdb::VectorCache out_cache{duckdb::Allocator::DefaultAllocator(),
-                                blk.type};
+  duckdb::VectorCache out_cache{irs::GlobalAccount(), blk.type};
   duckdb::Vector out{out_cache};
   duckdb::Vector scratch{blk.type, static_cast<duckdb::idx_t>(w)};
   irs::ArenaAllocator arena{TestAlloc().Budget()};

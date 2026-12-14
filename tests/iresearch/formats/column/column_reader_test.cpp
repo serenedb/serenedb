@@ -5132,8 +5132,7 @@ TEST_F(ColumnReaderTest, ListDictionariesKeepTheirValuesAcrossAppends) {
     {
       irs::ColWriter w{Db(), dir.Tracker(segment), TestAlloc()};
       auto& cw = w.OpenColumn(51, type, {.row_group_size = 8192});
-      const duckdb::VectorCache cache{duckdb::Allocator::DefaultAllocator(),
-                                      type};
+      const duckdb::VectorCache cache{irs::GlobalAccount(), type};
       duckdb::Vector lists{cache};
       duckdb::buffer_ptr<duckdb::DictionaryEntry> dictionary;
       duckdb::SelectionVector sel{kRows};

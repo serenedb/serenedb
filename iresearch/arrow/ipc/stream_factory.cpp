@@ -9,7 +9,7 @@
 
 namespace duckdb {
 namespace ext_arrow {
-ArrowIPCStreamFactory::ArrowIPCStreamFactory(Allocator &allocator_p) : allocator(allocator_p) {
+ArrowIPCStreamFactory::ArrowIPCStreamFactory(irs::TrackedAllocator<> allocator_p) : allocator(allocator_p) {
 }
 
 unique_ptr<ArrowArrayStreamWrapper> ArrowIPCStreamFactory::ProduceStream(ArrowStreamParameters &parameters) {

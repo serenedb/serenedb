@@ -17,6 +17,9 @@
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/storage/buffer/block_handle.hpp"
 #include "iresearch/storage/buffer/temporary_file_information.hpp"
+#include "iresearch/utils/tracked.hpp"
+
+#include <array>
 
 namespace duckdb {
 
@@ -48,7 +51,20 @@ public:
 	void SetExternalFileCacheMinMemory(idx_t size);
 	idx_t GetExternalFileCacheMinMemory() const;
 
-	void UpdateUsedMemory(MemoryTag tag, int64_t size);
+	class TagAccount final : public irs::SharedBudget {
+	public:
+		explicit TagAccount(irs::SharedBudget &pool) : irs::SharedBudget(pool, kUnlimited) {
+		}
+
+		using irs::SharedBudget::Overdraw;
+	};
+
+	TagAccount &GetAccount(MemoryTag tag) {
+		return tag_accounts[static_cast<uint8_t>(tag)];
+	}
+	const TagAccount &GetAccount(MemoryTag tag) const {
+		return tag_accounts[static_cast<uint8_t>(tag)];
+	}
 
 	idx_t GetUsedMemory(bool flush = true) const;
 
@@ -118,53 +134,26 @@ protected:
 	const array<idx_t, EVICTION_QUEUE_TYPES> eviction_queue_sizes;
 
 protected:
-	enum class MemoryUsageCaches {
-		FLUSH,
-		NO_FLUSH,
-	};
-
-	struct MemoryUsage {
-		//! The maximum difference between memory statistics and actual usage is 2MB (64 * 32k)
-		static constexpr idx_t MEMORY_USAGE_CACHE_COUNT = 64;
-		static constexpr idx_t MEMORY_USAGE_CACHE_THRESHOLD = 32 << 10;
-		static constexpr idx_t TOTAL_MEMORY_USAGE_INDEX = MEMORY_TAG_COUNT;
-		using MemoryUsageCounters = array<atomic<int64_t>, MEMORY_TAG_COUNT + 1>;
-
-		//! global memory usage counters
-		MemoryUsageCounters memory_usage;
-		//! cache memory usage to improve performance
-		array<MemoryUsageCounters, MEMORY_USAGE_CACHE_COUNT> memory_usage_caches;
-
-		MemoryUsage();
-
-		idx_t GetUsedMemory(MemoryUsageCaches cache) {
-			return GetUsedMemory(TOTAL_MEMORY_USAGE_INDEX, cache);
+	class Account final : public irs::SharedBudget {
+	public:
+		Account(BufferPool &pool, idx_t limit) : irs::SharedBudget(irs::gRootBudget, limit), pool(pool) {
 		}
 
-		idx_t GetUsedMemory(MemoryTag tag, MemoryUsageCaches cache) {
-			return GetUsedMemory((idx_t)tag, cache);
-		}
+		using irs::SharedBudget::Estimate;
 
-		idx_t GetUsedMemory(idx_t index, MemoryUsageCaches cache) {
-			if (cache == MemoryUsageCaches::NO_FLUSH) {
-				auto used_memory = memory_usage[index].load(std::memory_order_relaxed);
-				return used_memory > 0 ? static_cast<idx_t>(used_memory) : 0;
-			}
-			int64_t cached = 0;
-			for (auto &cache : memory_usage_caches) {
-				cached += cache[index].exchange(0, std::memory_order_relaxed);
-			}
-			auto used_memory = memory_usage[index].fetch_add(cached, std::memory_order_relaxed) + cached;
-			return used_memory > 0 ? static_cast<idx_t>(used_memory) : 0;
-		}
+	protected:
+		bool Reclaim(size_t bytes) final;
 
-		void UpdateUsedMemory(MemoryTag tag, int64_t size);
+	private:
+		BufferPool &pool;
 	};
 
 	//! The lock for changing the memory limit
 	mutex limit_lock;
-	//! The maximum amount of memory that the buffer manager can keep (in bytes)
-	atomic<idx_t> maximum_memory;
+	//! The memory the pool holds, limited to the maximum amount of memory that the buffer manager can keep
+	Account account;
+	//! The memory the pool holds per tag, charged to the account
+	std::array<TagAccount, MEMORY_TAG_COUNT> tag_accounts;
 	//! If bulk deallocation larger than this occurs, flush outstanding allocations
 	atomic<idx_t> allocator_bulk_deallocation_flush_threshold;
 	//! Freed memory is flushed once it exceeds this fraction of the memory limit
@@ -175,10 +164,6 @@ protected:
 	vector<unique_ptr<EvictionQueue>> queues;
 	//! Memory manager for concurrently used temporary memory, e.g., for physical operators
 	unique_ptr<TemporaryMemoryManager> temporary_memory_manager;
-	//! To improve performance, MemoryUsage maintains counter caches based on current cpu or thread id,
-	//! and only updates the global counter when the cache value exceeds a threshold.
-	//! Therefore, the statistics may have slight differences from the actual memory usage.
-	mutable MemoryUsage memory_usage;
 	//! The block allocator
 	BlockAllocator &block_allocator;
 	//! Per-database singleton object cache managed by buffer pool.

@@ -82,7 +82,7 @@ duckdb::DuckDB& Db() {
 void DuckDBTable(benchmark::State& state, const Dataset& data) {
   duckdb::Connection con(Db());
   auto& context = *con.context;
-  auto& allocator = duckdb::Allocator::DefaultAllocator();
+  auto allocator = irs::GlobalAccount();
   duckdb::DataChunk groups;
   groups.Initialize(allocator, {duckdb::LogicalType::BIGINT});
   duckdb::DataChunk payload;
@@ -110,7 +110,7 @@ void DuckDBSplitTable(benchmark::State& state, const Dataset& data,
                       size_t split_bits) {
   duckdb::Connection con(Db());
   auto& context = *con.context;
-  auto& allocator = duckdb::Allocator::DefaultAllocator();
+  auto allocator = irs::GlobalAccount();
   duckdb::DataChunk groups;
   groups.Initialize(allocator, {duckdb::LogicalType::BIGINT});
   duckdb::DataChunk payload;

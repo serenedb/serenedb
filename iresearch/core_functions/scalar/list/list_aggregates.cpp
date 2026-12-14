@@ -25,18 +25,18 @@ namespace {
 constexpr idx_t LIST_AGGREGATES_CHECK_ELEMENTS = 1 << 20;
 
 struct ListAggregatesArena final : public AuxiliaryDataHolder {
-	explicit ListAggregatesArena(Allocator &allocator) : arena_allocator(allocator) {
+	explicit ListAggregatesArena(irs::TrackedAllocator<> allocator) : arena_allocator(allocator) {
 	}
 
 	ArenaAllocator arena_allocator;
 };
 
 struct ListAggregatesLocalState : public FunctionLocalState {
-	explicit ListAggregatesLocalState(Allocator &allocator_p)
+	explicit ListAggregatesLocalState(irs::TrackedAllocator<> allocator_p)
 	    : allocator(allocator_p), arena(make_uniq<ListAggregatesArena>(allocator_p)) {
 	}
 
-	Allocator &allocator;
+	irs::TrackedAllocator<> allocator;
 	unique_ptr<ListAggregatesArena> arena;
 	unique_ptr<ExpressionExecutor> element_executor;
 	DataChunk elements;
@@ -147,7 +147,7 @@ struct StateVector {
 	~StateVector() { // NOLINT
 		// destroy objects within the aggregate states
 		if (initialized_count != 0 && aggr.Function().HasStateDestructorCallback()) {
-			ArenaAllocator allocator(Allocator::DefaultAllocator());
+			ArenaAllocator allocator(irs::GlobalAccount());
 			AggregateInputData aggr_input_data(aggr, allocator);
 			aggr.Function().GetStateDestructorCallback()(state_vector, aggr_input_data, initialized_count);
 		}

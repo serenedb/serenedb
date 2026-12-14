@@ -295,7 +295,7 @@ std::unique_ptr<Seg> BuildSeg(Codec codec) {
     }
     w.Commit(rows);
     const auto reader = w.TakeReader();
-    auto buffers = irs::DuckAllocator(TestAccount());
+    auto buffers = TestAccount();
     meta.emplace(
       irs::ParseSegmentBody(CsDb(), tracker.Written(0),
                             irs::format_utils::View(irs::WriteSegment(

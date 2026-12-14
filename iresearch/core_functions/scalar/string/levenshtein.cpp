@@ -46,8 +46,8 @@ static idx_t LevenshteinDistance(ExpressionState &state, const string_t &txt, co
 		small_rows.resize(2 * row_size);
 		distances0 = small_rows.data();
 	} else {
-		auto &allocator = state.HasContext() ? BufferAllocator::Get(state.GetContext()) : Allocator::DefaultAllocator();
-		large_rows = allocator.Allocate(2 * row_size * sizeof(idx_t));
+		auto allocator = state.HasContext() ? BufferAllocator::Get(state.GetContext()) : irs::GlobalAccount();
+		large_rows = AllocatedData(allocator, 2 * row_size * sizeof(idx_t));
 		distances0 = reinterpret_cast<idx_t *>(large_rows.get());
 	}
 	auto distances1 = distances0 + row_size;

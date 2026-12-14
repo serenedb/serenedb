@@ -35,7 +35,6 @@ struct FunctionParameters;
 class ThriftFileTransport;
 class WriteStream;
 using duckdb_parquet::PageType;
-class Allocator;
 class BufferedFileWriter;
 
 class ParquetKeys : public ObjectCacheEntry {
@@ -59,7 +58,7 @@ private:
 };
 
 struct CryptoMetaData {
-	CryptoMetaData(Allocator &allocator);
+	CryptoMetaData(irs::TrackedAllocator<> allocator);
 	void Initialize(std::string_view unique_file_identifier_p, int16_t row_group_ordinal = -1,
 	                int16_t column_ordinal = -1, int8_t module = -1, int16_t page_ordinal = -1);
 	void ClearAdditionalAuthenticatedData();
@@ -79,7 +78,7 @@ public:
 
 class ParquetAdditionalAuthenticatedData : public AdditionalAuthenticatedData {
 public:
-	explicit ParquetAdditionalAuthenticatedData(Allocator &allocator);
+	explicit ParquetAdditionalAuthenticatedData(irs::TrackedAllocator<> allocator);
 	~ParquetAdditionalAuthenticatedData() override;
 
 public:
@@ -166,8 +165,8 @@ public:
 	static int8_t GetModuleHeader(const duckdb_parquet::ColumnChunk &chunk, uint16_t page_ordinal);
 	static int8_t GetModule(const duckdb_parquet::ColumnChunk &chunk, PageType::type page_type, uint16_t page_ordinal);
 	static int16_t GetFinalPageOrdinal(const duckdb_parquet::ColumnChunk &chunk, uint8_t module, uint16_t page_ordinal);
-	static void GenerateAdditionalAuthenticatedData(Allocator &allocator, CryptoMetaData &aad_crypto_metadata);
-	static unique_ptr<ParquetAdditionalAuthenticatedData> GenerateFooterAAD(Allocator &allocator,
+	static void GenerateAdditionalAuthenticatedData(irs::TrackedAllocator<> allocator, CryptoMetaData &aad_crypto_metadata);
+	static unique_ptr<ParquetAdditionalAuthenticatedData> GenerateFooterAAD(irs::TrackedAllocator<> allocator,
 	                                                                        const std::string &unique_file_identifier);
 };
 

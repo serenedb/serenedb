@@ -1,6 +1,7 @@
 #include <stdint.h>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -847,7 +848,7 @@ private:
 	optional_idx probe_column_idx;
 
 	unique_ptr<ThriftFileTransport> transport;
-	optional_ptr<Allocator> allocator;
+	std::optional<irs::TrackedAllocator<>> allocator;
 	unique_ptr<ExpressionFilter> filter;
 	optional<ParquetBloomFilterHashStrategy> hash_strategy;
 };
@@ -884,7 +885,7 @@ void ParquetBloomProbeProcessor::InitializeInternal(ClientContext &context, Parq
 	}
 
 	transport = make_uniq<ThriftFileTransport>(context, reader.GetHandle(), false);
-	allocator = &BufferAllocator::Get(context);
+	allocator = BufferAllocator::Get(context);
 	auto column_type = reader.GetColumns()[probe_column_idx.GetIndex()].type;
 	filter = ExpressionFilter::CreateComparisonFilter(ExpressionType::COMPARE_EQUAL,
 	                                                  probe_constant.CastAs(context, column_type));

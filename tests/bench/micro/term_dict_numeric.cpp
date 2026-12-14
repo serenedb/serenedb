@@ -243,7 +243,7 @@ void Write(Data& data) {
     ValuesReader{data.keys, {.docs = data.docs, .starts = data.starts}});
   writer.end();
   const auto index = idx.Commit({}, {});
-  auto buffers = irs::DuckAllocator(state.alloc);
+  auto buffers = state.alloc;
   data.meta = irs::WriteSegment(
     tracker,
     [&](duckdb::BinarySerializer& out) {

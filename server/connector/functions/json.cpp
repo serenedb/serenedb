@@ -290,7 +290,8 @@ duckdb::JSONReadFlags ReadFlags(bool validated) {
 }
 
 struct JsonFunctionState final : duckdb::FunctionLocalState {
-  JsonFunctionState(duckdb::Allocator& allocator, duckdb::JSONReadFlags flags)
+  JsonFunctionState(irs::TrackedAllocator<> allocator,
+                    duckdb::JSONReadFlags flags)
     : parser{flags, allocator},
       results{duckdb::make_shared_ptr<duckdb::ArenaAllocator>(allocator)} {
     texts.arena = results.get();
@@ -635,7 +636,7 @@ struct JsonSetData final : duckdb::FunctionData {
 };
 
 struct JsonSetState final : duckdb::LocalTableFunctionState {
-  JsonSetState(duckdb::Allocator& allocator, duckdb::JSONReadFlags flags)
+  JsonSetState(irs::TrackedAllocator<> allocator, duckdb::JSONReadFlags flags)
     : parser{flags, allocator},
       arena{allocator},
       keys{duckdb::LogicalType::LIST(duckdb::LogicalType::VARCHAR)} {

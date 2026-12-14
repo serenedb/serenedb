@@ -48,6 +48,8 @@
 #include <iresearch/search/filters/all_filter.hpp>
 #include <iresearch/search/filters/term_filter.hpp>
 #include <iresearch/search/scorers/bm25.hpp>
+#include <iresearch/storage/buffer/buffer_pool.hpp>
+#include <iresearch/storage/buffer_manager.hpp>
 #include <iresearch/utils/containers/bitset.hpp>
 #include <iresearch/utils/containers/fixed.hpp>
 #include <iresearch/utils/containers/flat_rows.hpp>
@@ -73,6 +75,7 @@
 
 #include "formats/column/test_cs_helpers.hpp"
 #include "index_dir.hpp"
+#include "test_resources.hpp"
 #include "tests_shared.hpp"
 
 namespace {
@@ -713,11 +716,11 @@ TEST(TrackedTest, StringChargesItsCapacity) {
   EXPECT_EQ(base, TrackedMemory());
 }
 
-TEST(TrackedTest, DuckAllocatorChargesItsAllocations) {
+TEST(TrackedTest, ByteAllocationsChargeTheBudget) {
   const auto base = TrackedMemory();
   {
     irs::LocalBudget budget{TestAccount()};
-    auto allocator = irs::DuckAllocator(irs::TrackedAllocator<>{budget});
+    auto allocator = irs::TrackedAllocator<>{budget};
     auto* data = allocator.AllocateData(kMiB / 2);
     EXPECT_EQ(base + kMiB / 2, TrackedMemory());
     data = allocator.ReallocateData(data, kMiB / 2, 2 * kMiB);
@@ -729,11 +732,11 @@ TEST(TrackedTest, DuckAllocatorChargesItsAllocations) {
   EXPECT_EQ(base, TrackedMemory());
 }
 
-TEST(TrackedTest, DuckAllocatorOverTheLimitThrows) {
+TEST(TrackedTest, ByteAllocationsPastTheLimitThrow) {
   const auto base = TrackedMemory();
   {
     irs::LocalBudget budget{TestAccount()};
-    auto allocator = irs::DuckAllocator(irs::TrackedAllocator<>{budget});
+    auto allocator = irs::TrackedAllocator<>{budget};
     MemoryLimit limit{16 * kMiB};
     EXPECT_THROW(allocator.AllocateData(1024 * kMiB),
                  duckdb::OutOfMemoryException);
@@ -756,7 +759,7 @@ TEST(TrackedTest, AFailedAllocationGivesBackTheReserveItTook) {
   {
     irs::LocalBudget budget{TestAccount()};
     MemoryLimit limit{2 * kHuge};
-    auto allocator = irs::DuckAllocator(irs::TrackedAllocator<>{budget});
+    auto allocator = irs::TrackedAllocator<>{budget};
     EXPECT_THROW(allocator.AllocateData(kHuge), duckdb::OutOfMemoryException);
     EXPECT_EQ(base, TrackedMemory());
     duckdb::idx_t size = kMiB / 2;
@@ -990,7 +993,6 @@ TEST(TrackedTest, SessionRefusesPastItsLimit) {
     budget.Charge(kMiB);
     EXPECT_THROW(budget.Charge(1), duckdb::OutOfMemoryException);
     EXPECT_EQ(kMiB, session.Used());
-    EXPECT_THROW(session.Admit(1), duckdb::OutOfMemoryException);
     session.SetLimit(2 * kMiB);
     budget.Charge(kMiB);
     EXPECT_EQ(2 * kMiB, session.Used());
@@ -998,6 +1000,251 @@ TEST(TrackedTest, SessionRefusesPastItsLimit) {
     budget.Free(2 * kMiB);
   }
   EXPECT_EQ(base, TrackedMemory());
+}
+
+class PoolBudget final : public irs::SharedBudget {
+ public:
+  using irs::SharedBudget::Estimate;
+  using irs::SharedBudget::Overdraw;
+  using irs::SharedBudget::SharedBudget;
+};
+
+TEST(TrackedTest, OverdrawPassesTheLimitUntilFreed) {
+  const auto base = TrackedMemory();
+  {
+    PoolBudget session{kMiB};
+    session.Overdraw(2 * kMiB);
+    EXPECT_EQ(2 * kMiB, session.Used());
+    EXPECT_EQ(base + 2 * kMiB, TrackedMemory());
+    EXPECT_THROW(session.Charge(1), duckdb::OutOfMemoryException);
+    session.Free(2 * kMiB);
+    session.Charge(kMiB);
+    EXPECT_EQ(kMiB, session.Used());
+    session.Free(kMiB);
+  }
+  EXPECT_EQ(base, TrackedMemory());
+}
+
+TEST(TrackedTest, ChildChargesTheParentItIsGiven) {
+  const auto base = TrackedMemory();
+  {
+    irs::SharedBudget parent{kMiB};
+    irs::SharedBudget child{parent, irs::SharedBudget::kUnlimited};
+    child.Charge(kMiB);
+    EXPECT_EQ(kMiB, child.Used());
+    EXPECT_EQ(kMiB, parent.Used());
+    EXPECT_EQ(base + kMiB, TrackedMemory());
+    EXPECT_THROW(child.Charge(1), duckdb::OutOfMemoryException);
+    EXPECT_EQ(kMiB, child.Used());
+    child.Free(kMiB);
+    EXPECT_EQ(0, parent.Used());
+  }
+  EXPECT_EQ(base, TrackedMemory());
+}
+
+class ReclaimingBudget final : public irs::SharedBudget {
+ public:
+  explicit ReclaimingBudget(size_t limit) : irs::SharedBudget{limit} {}
+
+  void Cache(size_t bytes) {
+    Charge(bytes);
+    _cached += bytes;
+  }
+
+  size_t Reclaims() const noexcept { return _reclaims; }
+
+ protected:
+  bool Reclaim(size_t) final {
+    ++_reclaims;
+    if (_cached == 0) {
+      return false;
+    }
+    Free(std::exchange(_cached, 0));
+    return true;
+  }
+
+ private:
+  size_t _cached = 0;
+  size_t _reclaims = 0;
+};
+
+TEST(TrackedTest, BudgetReclaimsBeforeRefusing) {
+  const auto base = TrackedMemory();
+  {
+    ReclaimingBudget cache{2 * kMiB};
+    cache.Cache(2 * kMiB);
+    cache.Charge(kMiB);
+    EXPECT_EQ(1, cache.Reclaims());
+    EXPECT_EQ(kMiB, cache.Used());
+    EXPECT_THROW(cache.Charge(2 * kMiB), duckdb::OutOfMemoryException);
+    EXPECT_EQ(2, cache.Reclaims());
+    EXPECT_EQ(kMiB, cache.Used());
+    cache.Free(kMiB);
+  }
+  EXPECT_EQ(base, TrackedMemory());
+}
+
+TEST(TrackedTest, BudgetCountsItsCachedChargesExactly) {
+  constexpr size_t kCharge = 1024;
+  constexpr size_t kCharges = 100;
+  const auto base = TrackedMemory();
+  {
+    irs::SharedBudget cache{irs::gRootBudget, irs::SharedBudget::kUnlimited};
+    for (size_t i = 0; i != kCharges; ++i) {
+      cache.Charge(kCharge);
+    }
+    EXPECT_EQ(kCharges * kCharge, cache.Used());
+    EXPECT_EQ(base + kCharges * kCharge, TrackedMemory());
+    for (size_t i = 0; i != kCharges; ++i) {
+      cache.Free(kCharge);
+    }
+    EXPECT_EQ(0, cache.Used());
+  }
+  EXPECT_EQ(base, TrackedMemory());
+}
+
+TEST(TrackedTest, BudgetKeepsItsLimitExactOverCachedCharges) {
+  constexpr size_t kKiB = 1024;
+  irs::SharedBudget cache{irs::gRootBudget, irs::SharedBudget::kUnlimited};
+  for (size_t i = 0; i != 10; ++i) {
+    cache.Charge(kKiB);
+  }
+  cache.SetLimit(16 * kKiB);
+  EXPECT_THROW(cache.Charge(7 * kKiB), duckdb::OutOfMemoryException);
+  for (size_t i = 0; i != 6; ++i) {
+    cache.Charge(kKiB);
+  }
+  EXPECT_THROW(cache.Charge(1), duckdb::OutOfMemoryException);
+  EXPECT_EQ(16 * kKiB, cache.Used());
+  cache.Free(16 * kKiB);
+  EXPECT_EQ(0, cache.Used());
+}
+
+TEST(TrackedTest, BudgetEstimateNeverWrapsBelowZero) {
+  constexpr size_t kKiB = 1024;
+  constexpr size_t kCharges = 40;
+  const auto base = TrackedMemory();
+  {
+    PoolBudget cache{irs::gRootBudget, irs::SharedBudget::kUnlimited};
+    for (size_t i = 0; i != kCharges; ++i) {
+      cache.Charge(kKiB);
+    }
+    cache.Free(kCharges * kKiB);
+    EXPECT_EQ(0, cache.Used());
+    EXPECT_EQ(0, cache.Estimate());
+  }
+  EXPECT_EQ(base, TrackedMemory());
+}
+
+struct CountingBackend final : irs::AllocatorBackend {
+  explicit CountingBackend(irs::SharedBudget& account)
+    : irs::AllocatorBackend{account} {}
+
+  irs::byte_type* AllocateData(size_t size) final {
+    ++allocations;
+    return static_cast<irs::byte_type*>(std::malloc(size));
+  }
+
+  void FreeData(irs::byte_type* p, size_t) noexcept final {
+    ++frees;
+    std::free(p);
+  }
+
+  irs::byte_type* ReallocateData(irs::byte_type* p, size_t, size_t size) final {
+    ++reallocations;
+    return static_cast<irs::byte_type*>(std::realloc(p, size));
+  }
+
+  size_t allocations = 0;
+  size_t frees = 0;
+  size_t reallocations = 0;
+};
+
+TEST(TrackedTest, BackendServesBytesAndItsAccountPaysForObjects) {
+  const auto base = TrackedMemory();
+  {
+    irs::SharedBudget account{irs::SharedBudget::kUnlimited};
+    CountingBackend backend{account};
+    const irs::TrackedAllocator<> alloc{backend};
+    auto* data = alloc.AllocateData(64);
+    data = alloc.ReallocateData(data, 64, 128);
+    alloc.FreeData(data, 128);
+    EXPECT_EQ(1, backend.allocations);
+    EXPECT_EQ(1, backend.reallocations);
+    EXPECT_EQ(1, backend.frees);
+    EXPECT_EQ(0, account.Used());
+    {
+      std::vector<int, irs::TrackedAllocator<int>> values{
+        irs::TrackedAllocator<int>{alloc}};
+      values.resize(100);
+      EXPECT_EQ(100 * sizeof(int), account.Used());
+      EXPECT_EQ(base + 100 * sizeof(int), TrackedMemory());
+    }
+    EXPECT_EQ(0, account.Used());
+  }
+  EXPECT_EQ(base, TrackedMemory());
+}
+
+TEST(TrackedTest, BytesPastTheMaximumAllocationThrow) {
+  constexpr size_t kTooLarge = size_t{1} << 48;
+  const auto alloc = TestAlloc();
+  EXPECT_THROW(alloc.AllocateData(kTooLarge), duckdb::InternalException);
+  auto* data = alloc.AllocateData(64);
+  EXPECT_THROW(alloc.ReallocateData(data, 64, kTooLarge),
+               duckdb::InternalException);
+  alloc.FreeData(data, 64);
+}
+
+TEST(TrackedTest, BufferAllocatorReallocationChargesTheDifference) {
+  auto db = tests::NewInstance();
+  auto& pool =
+    duckdb::BufferManager::GetBufferManager(*db.instance).GetBufferPool();
+  auto allocator = duckdb::BufferAllocator::Get(*db.instance);
+  const auto& tag = pool.GetAccount(duckdb::MemoryTag::ALLOCATOR);
+  const auto tagged = tag.Used();
+  auto* data = allocator.AllocateData(kMiB);
+  EXPECT_EQ(data, allocator.ReallocateData(data, kMiB, kMiB));
+  data = allocator.ReallocateData(data, kMiB, 2 * kMiB);
+  EXPECT_EQ(tagged + 2 * kMiB, tag.Used());
+  data = allocator.ReallocateData(data, 2 * kMiB, kMiB / 2);
+  EXPECT_EQ(tagged + kMiB / 2, tag.Used());
+  allocator.FreeData(data, kMiB / 2);
+  EXPECT_EQ(tagged, tag.Used());
+}
+
+TEST(TrackedTest, BufferAllocatorChargesItsPool) {
+  auto db = tests::NewInstance();
+  auto& pool =
+    duckdb::BufferManager::GetBufferManager(*db.instance).GetBufferPool();
+  auto allocator = duckdb::BufferAllocator::Get(*db.instance);
+  const auto& tag = pool.GetAccount(duckdb::MemoryTag::ALLOCATOR);
+  const auto tagged = tag.Used();
+  const auto pooled = pool.GetUsedMemory();
+  auto* data = allocator.AllocateData(kMiB);
+  EXPECT_EQ(tagged + kMiB, tag.Used());
+  EXPECT_EQ(pooled + kMiB, pool.GetUsedMemory());
+  allocator.FreeData(data, kMiB);
+  EXPECT_EQ(tagged, tag.Used());
+  EXPECT_EQ(pooled, pool.GetUsedMemory());
+}
+
+TEST(TrackedTest, BufferAllocatorPastThePoolLimitThrows) {
+  auto db = tests::NewInstance();
+  auto& pool =
+    duckdb::BufferManager::GetBufferManager(*db.instance).GetBufferPool();
+  auto allocator = duckdb::BufferAllocator::Get(*db.instance);
+  const auto& tag = pool.GetAccount(duckdb::MemoryTag::ALLOCATOR);
+  const auto limit = pool.GetMaxMemory();
+  const auto used = pool.GetUsedMemory();
+  pool.SetLimit(used + kMiB, "");
+  absl::Cleanup restore = [&] { pool.SetLimit(limit, ""); };
+  const auto tagged = tag.Used();
+  EXPECT_THROW(allocator.AllocateData(used + 2 * kMiB),
+               duckdb::OutOfMemoryException);
+  EXPECT_EQ(tagged, tag.Used());
+  auto* data = allocator.AllocateData(kMiB);
+  EXPECT_EQ(tagged + kMiB, tag.Used());
+  allocator.FreeData(data, kMiB);
 }
 
 TEST(TrackedTest, TrackedUniquePtrGivesItsBytesBackToItsBudget) {
@@ -1088,7 +1335,7 @@ TEST(TrackedTest, BudgetedAllocationPassesAtTheLimit) {
     EXPECT_EQ(base + 2 * kMiB, TrackedMemory());
     irs::TrackedVector<uint64_t> array(kMiB / 8,
                                        irs::TrackedAllocator<uint64_t>{budget});
-    auto allocator = irs::DuckAllocator(irs::TrackedAllocator<>{budget});
+    auto allocator = irs::TrackedAllocator<>{budget};
     auto* data = allocator.AllocateData(kMiB / 2);
     allocator.FreeData(data, kMiB / 2);
     EXPECT_EQ(base + 2 * kMiB, TrackedMemory());

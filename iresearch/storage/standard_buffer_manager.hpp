@@ -108,7 +108,7 @@ public:
 
 	void SetTemporaryDirectory(const string &new_dir) final;
 
-	DUCKDB_API Allocator &GetBufferAllocator() final;
+	DUCKDB_API irs::TrackedAllocator<> GetBufferAllocator() final;
 
 	const DatabaseInstance &GetDatabase() const override {
 		return db;
@@ -126,6 +126,18 @@ public:
 	bool HasTemporaryDirectory() const final;
 
 protected:
+	class BufferAllocatorBackend final : public irs::AllocatorBackend {
+	public:
+		explicit BufferAllocatorBackend(StandardBufferManager &manager);
+
+		data_ptr_t AllocateData(size_t size) final;
+		void FreeData(data_ptr_t pointer, size_t size) noexcept final;
+		data_ptr_t ReallocateData(data_ptr_t pointer, size_t old_size, size_t size) final;
+
+	private:
+		StandardBufferManager &manager;
+	};
+
 	//! Helper
 	TempBufferPoolReservation EvictBlocksOrThrow(QueryContext context, MemoryTag tag, idx_t memory_delta,
 	                                             unique_ptr<FileBuffer> *buffer, const char *error_message);
@@ -175,10 +187,6 @@ protected:
 
 	const char *InMemoryWarning();
 
-	static data_ptr_t BufferAllocatorAllocate(PrivateAllocatorData *private_data, idx_t size);
-	static void BufferAllocatorFree(PrivateAllocatorData *private_data, data_ptr_t pointer, idx_t size);
-	static data_ptr_t BufferAllocatorRealloc(PrivateAllocatorData *private_data, data_ptr_t pointer, idx_t old_size,
-	                                         idx_t size);
 	//! When the BlockHandle reaches 0 readers, this creates a new FileBuffer for this BlockHandle and
 	//! overwrites the data within with garbage. Any readers that do not hold the pin will notice
 	void VerifyZeroReaders(BlockLock &l, BlockMemory &memory);
@@ -220,7 +228,7 @@ protected:
 	//! The temporary id used for managed buffers
 	ABSL_CACHELINE_ALIGNED atomic<block_id_t> temporary_id;
 	//! Allocator associated with the buffer manager, that passes all allocations through this buffer manager
-	ABSL_CACHELINE_ALIGNED Allocator buffer_allocator;
+	ABSL_CACHELINE_ALIGNED BufferAllocatorBackend buffer_allocator_backend;
 	//! Block manager for temp data
 	unique_ptr<BlockManager> temp_block_manager;
 	//! Temporary evicted memory data per tag

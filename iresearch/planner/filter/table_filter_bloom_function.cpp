@@ -33,7 +33,7 @@ void BloomFilter::Initialize(ClientContext &context_p, idx_t number_of_rows) {
 	num_sectors = GetNumberOfSectors(number_of_rows);
 	bitmask = num_sectors - 1;
 
-	buf_ = buffer_manager.GetBufferAllocator().Allocate(64 + num_sectors * sizeof(uint64_t));
+	buf_ = AllocatedData(buffer_manager.GetBufferAllocator(), 64 + num_sectors * sizeof(uint64_t));
 	// make sure blocks is a 64-byte aligned pointer, i.e., cache-line aligned
 	bf = reinterpret_cast<uint64_t *>((64ULL + reinterpret_cast<uint64_t>(buf_.get())) & ~63ULL);
 	std::fill_n(bf, num_sectors, 0);

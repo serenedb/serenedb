@@ -112,7 +112,7 @@ ArrowFile::ArrowFile(ClientContext &context, const OpenFileInfo &file) : path(fi
 		block_lengths = reader.RecordBatchLengths();
 		indexed_stream = !has_footer;
 		const auto window = has_footer ? reader.FooterWindow() : reader.SchemaWindow();
-		footer_window = factory->allocator.Allocate(window.size);
+		footer_window = AllocatedData(factory->allocator, window.size);
 		std::memcpy(footer_window.get(), window.data, window.size);
 	} else {
 		factory->rows = nullptr;
@@ -122,7 +122,7 @@ ArrowFile::ArrowFile(ClientContext &context, const OpenFileInfo &file) : path(fi
 			stream_threads = TaskScheduler::QueryThreads(context);
 			indexed_stream = true;
 			const auto window = reader.MessageWindow();
-			footer_window = factory->allocator.Allocate(window.size);
+			footer_window = AllocatedData(factory->allocator, window.size);
 			std::memcpy(footer_window.get(), window.data, window.size);
 		}
 	}

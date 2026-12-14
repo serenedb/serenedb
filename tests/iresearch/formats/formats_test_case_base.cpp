@@ -557,7 +557,7 @@ std::string MetaTag() { return "meta"; }
 
 TEST_P(FormatTestCase, format_utils_meta) {
   duckdb::MemoryStream meta;
-  auto buffers = irs::DuckAllocator(TestAlloc());
+  auto buffers = TestAlloc();
   irs::format_utils::PackMeta(meta,
                               irs::format_utils::Serialized(
                                 [](duckdb::BinarySerializer& out) {
@@ -577,7 +577,7 @@ TEST_P(FormatTestCase, format_utils_meta) {
 TEST_P(FormatTestCase, format_utils_meta_rejects_an_unknown_field) {
   const auto read = [&](bool unknown) {
     duckdb::MemoryStream meta;
-    auto buffers = irs::DuckAllocator(TestAlloc());
+    auto buffers = TestAlloc();
     irs::format_utils::PackMeta(meta,
                                 irs::format_utils::Serialized(
                                   [&](duckdb::BinarySerializer& out) {
@@ -613,7 +613,7 @@ TEST_P(FormatTestCase, format_utils_meta_packs) {
   constexpr uint32_t kValues = 10000;
   const auto write = [] {
     duckdb::MemoryStream packed;
-    auto buffers = irs::DuckAllocator(TestAlloc());
+    auto buffers = TestAlloc();
     irs::format_utils::PackMeta(
       packed,
       irs::format_utils::Serialized(
@@ -662,7 +662,7 @@ TEST_P(FormatTestCase, format_utils_meta_packs) {
 TEST_P(FormatTestCase, format_utils_meta_keeps_a_small_meta_plain) {
   const auto write = [] {
     duckdb::MemoryStream packed;
-    auto buffers = irs::DuckAllocator(TestAlloc());
+    auto buffers = TestAlloc();
     irs::format_utils::PackMeta(packed,
                                 irs::format_utils::Serialized(
                                   [](duckdb::BinarySerializer& meta) {
@@ -706,7 +706,7 @@ TEST_P(FormatTestCase, format_utils_meta_is_never_larger_packed) {
   duckdb::FaultPoints::Disarm(kUnpacked);
   const auto write = [](uint32_t count, uint32_t period) {
     duckdb::MemoryStream packed;
-    auto buffers = irs::DuckAllocator(TestAlloc());
+    auto buffers = TestAlloc();
     irs::format_utils::PackMeta(
       packed,
       irs::format_utils::Serialized(
@@ -772,7 +772,7 @@ irs::SegmentFiles WriteSeg(const IndexDir& dir, uint64_t id,
   columns.row_group_starts = row_group_starts;
   const irs::SegmentReader reader{TestAccount(), dir.Db(), nullptr,
                                   std::move(columns)};
-  auto buffers = irs::DuckAllocator(TestAlloc());
+  auto buffers = TestAlloc();
   irs::WriteSegment(
     tracker,
     [&](duckdb::BinarySerializer& out) {
@@ -813,7 +813,7 @@ std::string Refusal(const IndexDir& dir, std::string_view bytes,
 }
 
 std::string Sealed(irs::format_utils::MetaWriter write) {
-  auto buffers = irs::DuckAllocator(TestAlloc());
+  auto buffers = TestAlloc();
   std::string body{
     irs::format_utils::View(irs::format_utils::Serialized(write, buffers))};
   const auto checksum = static_cast<uint32_t>(absl::ComputeCrc32c(body));

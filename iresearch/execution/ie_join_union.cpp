@@ -39,7 +39,7 @@ idx_t IEJoinUnion::AppendKey(ExecutionContext &context, InterruptState &interrup
 
 	DataChunk keys;
 	DataChunk payload;
-	keys.Initialize(Allocator::DefaultAllocator(), types);
+	keys.Initialize(irs::GlobalAccount(), types);
 
 	OperatorSinkInput sink {*marked.global_sink, *local_sort_state, interrupt};
 	idx_t inserted = 0;

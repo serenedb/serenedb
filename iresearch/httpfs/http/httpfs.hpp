@@ -128,7 +128,7 @@ public:
 
 	//! Per-path state shared by all handles in this query
 	shared_ptr<HTTPFileState> file_state;
-	optional_ptr<Allocator> buffer_allocator;
+	std::optional<irs::TrackedAllocator<>> buffer_allocator;
 
 private:
 	//! Sequential read/write position

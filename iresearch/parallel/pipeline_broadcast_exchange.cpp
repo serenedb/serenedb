@@ -27,7 +27,7 @@ static bool RequiresResetForReuse(const vector<LogicalType> &types) {
 struct PipelineBroadcastExchange::ChunkPool : public enable_shared_from_this<PipelineBroadcastExchange::ChunkPool> {
 	enum class ResetMode : uint8_t { RESET, CLEAR_CARDINALITY };
 
-	ChunkPool(Allocator &allocator_p, vector<LogicalType> types_p, idx_t max_threads_p)
+	ChunkPool(irs::TrackedAllocator<> allocator_p, vector<LogicalType> types_p, idx_t max_threads_p)
 	    : allocator(allocator_p), types(std::move(types_p)),
 	      reset_mode(RequiresResetForReuse(types) ? ResetMode::RESET : ResetMode::CLEAR_CARDINALITY),
 	      max_cached_chunks(MaxValue<idx_t>(max_threads_p * 4, 16)) {
@@ -85,7 +85,7 @@ struct PipelineBroadcastExchange::ChunkPool : public enable_shared_from_this<Pip
 		cached_chunks.push_back(std::move(chunk));
 	}
 
-	Allocator &allocator;
+	irs::TrackedAllocator<> allocator;
 	vector<LogicalType> types;
 	ResetMode reset_mode;
 	idx_t max_cached_chunks;

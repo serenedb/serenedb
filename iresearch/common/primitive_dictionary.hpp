@@ -11,6 +11,9 @@
 #include "iresearch/common/types/string_type.hpp"
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/common/serializer/memory_stream.hpp"
+#include "iresearch/storage/arena_allocator.hpp"
+
+#include <optional>
 
 namespace duckdb {
 
@@ -57,18 +60,36 @@ public:
 
 	//! PrimitiveDictionary is a fixed-size linear probing hash table for primitive types
 	//! It is used to dictionary-encode data in, e.g., Parquet files
-	PrimitiveDictionary(Allocator &allocator_p, idx_t maximum_size_p, idx_t maximum_target_capacity_p)
-	    : allocator(allocator_p), maximum_size(maximum_size_p), size(0),
+	PrimitiveDictionary(irs::TrackedAllocator<> allocator_p, idx_t maximum_size_p, idx_t maximum_target_capacity_p)
+	    : PrimitiveDictionary(allocator_p, nullptr, maximum_size_p, maximum_target_capacity_p) {
+	}
+
+	//! A dictionary whose buffers come from the arena and live as long as it does
+	PrimitiveDictionary(ArenaAllocator &arena_p, idx_t maximum_size_p, idx_t maximum_target_capacity_p)
+	    : PrimitiveDictionary(std::nullopt, &arena_p, maximum_size_p, maximum_target_capacity_p) {
+	}
+
+private:
+	PrimitiveDictionary(std::optional<irs::TrackedAllocator<>> allocator_p, optional_ptr<ArenaAllocator> arena_p,
+	                    idx_t maximum_size_p, idx_t maximum_target_capacity_p)
+	    : allocator(allocator_p), arena(arena_p), maximum_size(maximum_size_p), size(0),
 	      maximum_capacity(NextPowerOfTwo(maximum_size * LOAD_FACTOR)),
 	      capacity(MinValue(maximum_capacity, INITIAL_CAPACITY)), capacity_mask(capacity - 1),
 	      maximum_target_capacity(maximum_target_capacity_p),
-	      allocated_dictionary(allocator.Allocate(capacity * sizeof(primitive_dictionary_entry_t))),
-	      allocated_target(allocator.Allocate(std::is_same<TGT, string_t>::value
-	                                              ? MinValue(INITIAL_TARGET_CAPACITY, maximum_target_capacity)
-	                                              : maximum_capacity * sizeof(TGT))),
+	      allocated_dictionary(Allocate(capacity * sizeof(primitive_dictionary_entry_t))),
+	      allocated_target(Allocate(std::is_same<TGT, string_t>::value
+	                                    ? MinValue(INITIAL_TARGET_CAPACITY, maximum_target_capacity)
+	                                    : maximum_capacity * sizeof(TGT))),
 	      target_stream(allocated_target.get(), allocated_target.GetSize()),
 	      dictionary(reinterpret_cast<primitive_dictionary_entry_t *>(allocated_dictionary.get())), full(false) {
 		Clear();
+	}
+
+	AllocatedData Allocate(idx_t bytes) {
+		if (arena) {
+			return AllocatedData(arena->AllocateAligned(bytes), bytes);
+		}
+		return AllocatedData(*allocator, bytes);
 	}
 
 public:
@@ -177,7 +198,7 @@ private:
 	void Grow() {
 		const idx_t grown_capacity = capacity * 2;
 		D_ASSERT(grown_capacity <= maximum_capacity);
-		auto grown = allocator.Allocate(grown_capacity * sizeof(primitive_dictionary_entry_t));
+		auto grown = Allocate(grown_capacity * sizeof(primitive_dictionary_entry_t));
 		auto grown_dictionary = reinterpret_cast<primitive_dictionary_entry_t *>(grown.get());
 		for (idx_t i = 0; i < grown_capacity; i++) {
 			grown_dictionary[i].index = INVALID_INDEX;
@@ -228,7 +249,7 @@ private:
 				// Bound by maximum capacity
 				new_target_capacity = MinValue(new_target_capacity, maximum_target_capacity);
 			}
-			auto new_allocated_target = allocator.Allocate(new_target_capacity);
+			auto new_allocated_target = Allocate(new_target_capacity);
 
 			// Copy over data and replace
 			const auto old_ptr = allocated_target.get();
@@ -263,7 +284,8 @@ private:
 	}
 
 private:
-	Allocator &allocator;
+	std::optional<irs::TrackedAllocator<>> allocator;
+	optional_ptr<ArenaAllocator> arena;
 
 	//! Maximum size and current size
 	const idx_t maximum_size;

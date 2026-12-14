@@ -43,8 +43,7 @@ TEST(TupleDataCollection, StringRowsAppendedOneAtATimeShareOneChunkPart) {
 
   const std::string first_value = "a string that fills the first chunk";
   duckdb::DataChunk chunk;
-  chunk.Initialize(duckdb::Allocator::DefaultAllocator(),
-                   {duckdb::LogicalType::VARCHAR});
+  chunk.Initialize(irs::GlobalAccount(), {duckdb::LogicalType::VARCHAR});
   for (duckdb::idx_t i = 0; i < STANDARD_VECTOR_SIZE; ++i) {
     chunk.SetValue(0, i, duckdb::Value{first_value});
   }
@@ -60,8 +59,7 @@ TEST(TupleDataCollection, StringRowsAppendedOneAtATimeShareOneChunkPart) {
     "a third string longer than twelve bytes"};
   constexpr duckdb::idx_t kRows = 1000;
   duckdb::DataChunk row;
-  row.Initialize(duckdb::Allocator::DefaultAllocator(),
-                 {duckdb::LogicalType::VARCHAR});
+  row.Initialize(irs::GlobalAccount(), {duckdb::LogicalType::VARCHAR});
   for (duckdb::idx_t i = 0; i < kRows; ++i) {
     row.Reset();
     row.SetValue(0, 0, duckdb::Value{values[i % values.size()]});

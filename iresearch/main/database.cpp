@@ -630,12 +630,12 @@ ConnectionManager &DatabaseInstance::GetConnectionManager() {
 	return *connection_manager;
 }
 
-Allocator &Allocator::Get(ClientContext &context) {
+irs::TrackedAllocator<> Allocator::Get(ClientContext &context) {
 	return Allocator::Get(*context.db);
 }
 
-Allocator &Allocator::Get(DatabaseInstance &db) {
-	return *db.config.allocator;
+irs::TrackedAllocator<> Allocator::Get(DatabaseInstance &db) {
+	return db.config.allocator;
 }
 
 void DatabaseInstance::Configure(DBConfig &new_config, const char *database_path) {
@@ -688,15 +688,12 @@ void DatabaseInstance::Configure(DBConfig &new_config, const char *database_path
 		config.options.maximum_threads =
 		    MinValue<idx_t>(config.GetSystemMaxThreads(*config.file_system), TaskScheduler::MAX_WORKERS);
 	}
-	config.allocator = std::move(new_config.allocator);
-	if (!config.allocator) {
-		config.allocator = make_uniq<Allocator>();
-	}
+	config.allocator = new_config.allocator;
 	config.block_allocator = std::move(new_config.block_allocator);
 	if (!config.block_allocator) {
 		auto default_block_size = Settings::Get<DefaultBlockSizeSetting>(config);
 		config.block_allocator = make_uniq<BlockAllocator>(
-		    *config.allocator, default_block_size, DBConfig::GetSystemAvailableMemory(*config.file_system) * 8 / 10,
+		    default_block_size, DBConfig::GetSystemAvailableMemory(*config.file_system) * 8 / 10,
 		    config.options.block_allocator_size);
 	}
 	config.replacement_scans = std::move(new_config.replacement_scans);
@@ -710,9 +707,6 @@ void DatabaseInstance::Configure(DBConfig &new_config, const char *database_path
 	config.error_manager = std::move(new_config.error_manager);
 	if (!config.error_manager) {
 		config.error_manager = make_uniq<ErrorManager>();
-	}
-	if (!config.default_allocator) {
-		config.default_allocator = Allocator::DefaultAllocatorReference();
 	}
 	if (new_config.buffer_pool) {
 		config.buffer_pool = std::move(new_config.buffer_pool);

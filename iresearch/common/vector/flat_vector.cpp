@@ -6,21 +6,21 @@
 #include "iresearch/common/types/bignum.hpp"
 
 namespace duckdb {
-StandardVectorBuffer::StandardVectorBuffer(Allocator &allocator, capacity_t capacity_p, idx_t type_size_p)
+StandardVectorBuffer::StandardVectorBuffer(irs::TrackedAllocator<> allocator, capacity_t capacity_p, idx_t type_size_p)
     : VectorBuffer(VectorType::FLAT_VECTOR, VectorBufferType::STANDARD_BUFFER, count_t(0)), data_ptr(nullptr),
       type_size(type_size_p), capacity(capacity_p) {
 	if (capacity > 0) {
 		if (type_size == 0) {
 			throw InternalException("StandardVectorBuffer: empty type size");
 		}
-		allocated_data = allocator.Allocate(capacity * type_size);
+		allocated_data = AllocatedData(allocator, capacity * type_size);
 		data_ptr = allocated_data.get();
 		// resize the validity
 		validity.Resize(capacity);
 	}
 }
 StandardVectorBuffer::StandardVectorBuffer(capacity_t capacity, idx_t type_size_p)
-    : StandardVectorBuffer(Allocator::DefaultAllocator(), capacity, type_size_p) {
+    : StandardVectorBuffer(irs::GlobalAccount(), capacity, type_size_p) {
 }
 StandardVectorBuffer::StandardVectorBuffer(data_ptr_t data_ptr_p, count_t count, idx_t type_size_p)
     : VectorBuffer(VectorType::FLAT_VECTOR, VectorBufferType::STANDARD_BUFFER, count), data_ptr(data_ptr_p),
@@ -142,8 +142,8 @@ void StandardVectorBuffer::ReserveInternal(idx_t new_size) {
 	}
 	// Copy the data buffer to a resized buffer.
 	auto stored_allocator = GetAllocator();
-	auto &allocator = stored_allocator ? *stored_allocator : Allocator::DefaultAllocator();
-	auto new_data = allocator.Allocate(target_byte_count);
+	auto allocator = stored_allocator ? *stored_allocator : irs::GlobalAccount();
+	auto new_data = AllocatedData(allocator, target_byte_count);
 	memcpy(new_data.get(), data_ptr, old_byte_count);
 
 	// update the buffer structure in-place
@@ -204,8 +204,8 @@ buffer_ptr<VectorBuffer> StandardVectorBuffer::FlattenSliceInternal(const Logica
 	auto allocated_count = MaxValue<idx_t>(STANDARD_VECTOR_SIZE, count);
 	auto target_byte_count = allocated_count * type_size;
 	auto stored_allocator = GetAllocator();
-	auto &allocator = stored_allocator ? *stored_allocator : Allocator::DefaultAllocator();
-	auto new_data = allocator.Allocate(target_byte_count);
+	auto allocator = stored_allocator ? *stored_allocator : irs::GlobalAccount();
+	auto new_data = AllocatedData(allocator, target_byte_count);
 	// copy data using sel
 	FlattenVectorBuffer(new_data.get(), data_ptr, sel, count, type_size);
 

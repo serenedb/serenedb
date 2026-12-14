@@ -10,7 +10,7 @@ namespace duckdb {
 
 class SampleGlobalSinkState : public GlobalSinkState {
 public:
-	explicit SampleGlobalSinkState(Allocator &allocator, SampleOptions &options) {
+	explicit SampleGlobalSinkState(irs::TrackedAllocator<> allocator, SampleOptions &options) {
 		if (options.is_percentage) {
 			auto percentage = options.sample_size.GetValue<double>();
 			if (percentage == 0) {
@@ -45,7 +45,7 @@ SinkResultType PhysicalReservoirSample::Sink(ExecutionContext &context, DataChun
 	lock_guard<mutex> glock(global_state.lock);
 	if (!global_state.sample) {
 		// always gather full thread percentage
-		auto &allocator = Allocator::Get(context.client);
+		auto allocator = Allocator::Get(context.client);
 		if (options->is_percentage) {
 			double percentage = options->sample_size.GetValue<double>();
 			if (percentage == 0) {

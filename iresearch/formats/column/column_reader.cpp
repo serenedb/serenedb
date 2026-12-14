@@ -1293,7 +1293,7 @@ class ListColumnReader final : public ColumnReader {
 
   duckdb::buffer_ptr<duckdb::DictionaryEntry> NewLists(uint64_t count) const {
     const auto n = static_cast<duckdb::idx_t>(count + 1);
-    auto& buffers = DuckDBEngine::TrackingAllocator();
+    auto buffers = DuckDBEngine::TrackingAllocator();
     auto elements = duckdb::make_uniq<duckdb::Vector>(duckdb::VectorCache{
       buffers, duckdb::ListType::GetChildType(_type), STANDARD_VECTOR_SIZE});
     auto dictionary =

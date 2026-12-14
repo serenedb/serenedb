@@ -350,8 +350,8 @@ void EvictUnderWarmMap(ColSeg& seg) {
   {
     irs::ReadContext ctx{*seg.reader, TestAlloc()};
     auto st = seg.col->InitScan(ctx);
-    duckdb::VectorCache cache{duckdb::Allocator::DefaultAllocator(),
-                              Data().type, STANDARD_VECTOR_SIZE};
+    duckdb::VectorCache cache{irs::GlobalAccount(), Data().type,
+                              STANDARD_VECTOR_SIZE};
     duckdb::Vector batch{cache};
     const auto rows = Data().rows;
     for (uint64_t pos = 0; pos < rows;) {
@@ -446,7 +446,7 @@ std::shared_ptr<const irs::SegmentReader> ColWrite(irs::FileTracker& tracker,
 
 duckdb::MemoryStream ColBuild(irs::FileTracker& tracker, const ColArm& arm) {
   const auto written = ColWrite(tracker, arm);
-  auto buffers = irs::DuckAllocator(TestAccount());
+  auto buffers = TestAccount();
   return irs::WriteSegment(
     tracker,
     [&](duckdb::BinarySerializer& out) {
@@ -588,7 +588,7 @@ void Verify(const ColArm& arm, const ColSeg& seg) {
   irs::ReadContext ctx{*seg.reader, TestAlloc()};
   {
     auto st = seg.col->InitScan(ctx);
-    duckdb::VectorCache cache{duckdb::Allocator::DefaultAllocator(), data.type,
+    duckdb::VectorCache cache{irs::GlobalAccount(), data.type,
                               STANDARD_VECTOR_SIZE};
     duckdb::Vector batch{cache};
     uint64_t row = 0;
@@ -607,7 +607,7 @@ void Verify(const ColArm& arm, const ColSeg& seg) {
   {
     const auto& rows = ScatteredRows();
     auto st = seg.col->InitScan(ctx);
-    duckdb::VectorCache cache{duckdb::Allocator::DefaultAllocator(), data.type,
+    duckdb::VectorCache cache{irs::GlobalAccount(), data.type,
                               STANDARD_VECTOR_SIZE};
     duckdb::Vector batch{cache};
     for (size_t i = 0; i < rows.size(); i += STANDARD_VECTOR_SIZE) {
@@ -637,7 +637,7 @@ void Verify(const ColArm& arm, const ColSeg& seg) {
     const std::vector<uint32_t> rows{ScatteredRows().begin(),
                                      ScatteredRows().end()};
     irs::ColumnReader::PointReader fetch{*seg.reader, *seg.col, TestAlloc()};
-    duckdb::VectorCache cache{duckdb::Allocator::DefaultAllocator(), data.type,
+    duckdb::VectorCache cache{irs::GlobalAccount(), data.type,
                               STANDARD_VECTOR_SIZE};
     duckdb::Vector batch{cache};
     for (size_t i = 0; i < rows.size(); i += STANDARD_VECTOR_SIZE) {
@@ -697,7 +697,7 @@ void Verify(const ColArm& arm, const ColSeg& seg) {
   auto filter_state =
     duckdb::TableFilterState::Initialize(*con.context, *filter);
   auto st = seg.col->InitScan(ctx);
-  duckdb::VectorCache cache{duckdb::Allocator::DefaultAllocator(), data.type,
+  duckdb::VectorCache cache{irs::GlobalAccount(), data.type,
                             STANDARD_VECTOR_SIZE};
   duckdb::Vector filtered{cache};
   uint64_t kept = 0;
@@ -840,7 +840,7 @@ void ScanRange(const irs::ColumnReader& col, irs::ReadContext& ctx,
   if (begin != 0) {
     col.Skip(st, begin);
   }
-  duckdb::VectorCache cache{duckdb::Allocator::DefaultAllocator(), Data().type,
+  duckdb::VectorCache cache{irs::GlobalAccount(), Data().type,
                             STANDARD_VECTOR_SIZE};
   duckdb::Vector batch{cache};
   for (uint64_t pos = begin; pos < end;) {
@@ -953,8 +953,8 @@ void ColFilter(benchmark::State& state, const ColArm* arm, bool like) {
     Evict(seg);
     irs::ReadContext ctx{*seg.reader, TestAlloc()};
     auto st = seg.col->InitScan(ctx);
-    duckdb::VectorCache cache{duckdb::Allocator::DefaultAllocator(),
-                              Data().type, STANDARD_VECTOR_SIZE};
+    duckdb::VectorCache cache{irs::GlobalAccount(), Data().type,
+                              STANDARD_VECTOR_SIZE};
     duckdb::Vector out{cache};
     const auto sel_data =
       duckdb::make_buffer<duckdb::SelectionData>(STANDARD_VECTOR_SIZE);
@@ -987,8 +987,8 @@ void ColScan(benchmark::State& state, const ColArm* arm, bool flat) {
     Evict(seg);
     irs::ReadContext ctx{*seg.reader, TestAlloc()};
     auto st = seg.col->InitScan(ctx);
-    duckdb::VectorCache cache{duckdb::Allocator::DefaultAllocator(),
-                              Data().type, STANDARD_VECTOR_SIZE};
+    duckdb::VectorCache cache{irs::GlobalAccount(), Data().type,
+                              STANDARD_VECTOR_SIZE};
     duckdb::Vector batch{cache};
     state.ResumeTiming();
     uint64_t pos = 0;
@@ -1014,8 +1014,8 @@ void ColGather(benchmark::State& state, const ColArm* arm) {
     Evict(seg);
     irs::ReadContext ctx{*seg.reader, TestAlloc()};
     auto st = seg.col->InitScan(ctx);
-    duckdb::VectorCache cache{duckdb::Allocator::DefaultAllocator(),
-                              Data().type, STANDARD_VECTOR_SIZE};
+    duckdb::VectorCache cache{irs::GlobalAccount(), Data().type,
+                              STANDARD_VECTOR_SIZE};
     duckdb::Vector batch{cache};
     state.ResumeTiming();
     size_t i = 0;
@@ -1058,8 +1058,8 @@ void ColFetch(benchmark::State& state, const ColArm* arm) {
     state.PauseTiming();
     Evict(seg);
     irs::ColumnReader::PointReader cursor{*seg.reader, *seg.col, TestAlloc()};
-    duckdb::VectorCache cache{duckdb::Allocator::DefaultAllocator(),
-                              Data().type, STANDARD_VECTOR_SIZE};
+    duckdb::VectorCache cache{irs::GlobalAccount(), Data().type,
+                              STANDARD_VECTOR_SIZE};
     duckdb::Vector out{cache};
     state.ResumeTiming();
     for (size_t i = 0; i < rows.size(); i += STANDARD_VECTOR_SIZE) {

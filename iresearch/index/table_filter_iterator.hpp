@@ -147,10 +147,9 @@ class ColFilterStateCache {
   };
 
   struct Buffers {
-    explicit Buffers(TrackedAllocator<> account)
-      : allocator{DuckAllocator(account)} {}
+    explicit Buffers(TrackedAllocator<> account) : allocator{account} {}
 
-    duckdb::Allocator allocator;
+    TrackedAllocator<> allocator;
   };
 
   Entry& Find(const duckdb::TableFilter& filter);

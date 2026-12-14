@@ -154,8 +154,8 @@ struct LeastGreatestSortKeyState : public FunctionLocalState {
 		for (idx_t i = 0; i < column_count; i++) {
 			types.push_back(LogicalType::BLOB);
 		}
-		sort_keys.Initialize(Allocator::DefaultAllocator(), types);
-		intermediate.Initialize(Allocator::DefaultAllocator(), {LogicalType::BLOB});
+		sort_keys.Initialize(irs::GlobalAccount(), types);
+		intermediate.Initialize(irs::GlobalAccount(),{LogicalType::BLOB});
 	}
 
 	DataChunk sort_keys;

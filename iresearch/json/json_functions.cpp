@@ -130,7 +130,7 @@ unique_ptr<FunctionData> JSONReadManyFunctionData::Bind(BindScalarFunctionInput 
 	return make_uniq<JSONReadManyFunctionData>(std::move(paths), std::move(lens));
 }
 
-JSONFunctionLocalState::JSONFunctionLocalState(Allocator &allocator, JSONReadFlags read_flags)
+JSONFunctionLocalState::JSONFunctionLocalState(irs::TrackedAllocator<> allocator, JSONReadFlags read_flags)
     : results(make_shared_ptr<ArenaAllocator>(allocator)), arena(allocator), parser(read_flags, allocator),
       second_parser(read_flags, allocator), writer(JSONCommon::WRITE_FLAG) {
 }
@@ -183,7 +183,7 @@ unique_ptr<FunctionLocalState> JSONFunctionLocalState::Init(ExpressionState &sta
 
 unique_ptr<FunctionLocalState> JSONFunctionLocalState::InitCastLocalState(CastLocalStateParameters &parameters) {
 	return parameters.context ? make_uniq<JSONFunctionLocalState>(*parameters.context)
-	                          : make_uniq<JSONFunctionLocalState>(Allocator::DefaultAllocator());
+	                          : make_uniq<JSONFunctionLocalState>(irs::GlobalAccount());
 }
 
 JSONFunctionLocalState &JSONFunctionLocalState::ResetAndGet(ExpressionState &state) {

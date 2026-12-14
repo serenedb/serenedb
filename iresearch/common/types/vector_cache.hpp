@@ -14,7 +14,6 @@
 #include "iresearch/common/vector.hpp"
 
 namespace duckdb {
-class Allocator;
 class Vector;
 class VectorCacheEntry;
 
@@ -25,7 +24,7 @@ public:
 	//! Instantiate an empty vector cache.
 	DUCKDB_API VectorCache();
 	//! Instantiate a vector cache with the given type and capacity.
-	DUCKDB_API VectorCache(Allocator &allocator, const LogicalType &type, const idx_t capacity = STANDARD_VECTOR_SIZE);
+	DUCKDB_API VectorCache(irs::TrackedAllocator<> allocator, const LogicalType &type, const idx_t capacity = STANDARD_VECTOR_SIZE);
 	~VectorCache();
 	DUCKDB_API VectorCache(VectorCache &&other) noexcept;
 	DUCKDB_API VectorCache &operator=(VectorCache &&other) noexcept;

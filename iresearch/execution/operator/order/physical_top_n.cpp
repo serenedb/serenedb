@@ -42,7 +42,7 @@ public:
 	TopNHeap(ClientContext &context, const PhysicalTopN &op);
 	virtual ~TopNHeap() = default;
 
-	Allocator &allocator;
+	irs::TrackedAllocator<> allocator;
 	const vector<LogicalType> &payload_types;
 	const vector<BoundOrderByNode> &orders;
 	const vector<idx_t> &projections;

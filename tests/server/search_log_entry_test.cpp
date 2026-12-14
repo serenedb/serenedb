@@ -100,7 +100,7 @@ LoggedRows Rows(size_t run, size_t count, std::mt19937_64& random) {
   for (size_t at = 0; at < count; at += kChunkRows) {
     const auto size = std::min(kChunkRows, count - at);
     auto& chunk = *chunks->emplace_back(duckdb::make_uniq<duckdb::DataChunk>());
-    chunk.Initialize(duckdb::Allocator::DefaultAllocator(),
+    chunk.Initialize(irs::GlobalAccount(),
                      {duckdb::LogicalType::BIGINT, PayloadType(run)}, size);
     Fill(chunk.data[0], chunk.data[1], run, size, random);
     chunk.SetCardinality(size);

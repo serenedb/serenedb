@@ -197,7 +197,7 @@ void Write(irs::FileTracker& tracker, const Data& data, uint64_t gap = 0,
   w.Commit(row);
   if (meta) {
     const auto reader = w.TakeReader();
-    auto buffers = irs::DuckAllocator(TestAlloc());
+    auto buffers = TestAlloc();
     meta->emplace(
       irs::ParseSegmentBody(CsDb(), tracker.Written(0),
                             irs::format_utils::View(irs::WriteSegment(
@@ -469,8 +469,8 @@ void PointGather(benchmark::State& state, Shape shape) {
   const auto& seg = GetSeg(shape);
   const auto& rows = ScatteredRows();
   irs::ReadContext ctx{*seg.reader, TestAlloc()};
-  duckdb::VectorCache cache{duckdb::Allocator::DefaultAllocator(),
-                            seg.col->Type(), STANDARD_VECTOR_SIZE};
+  duckdb::VectorCache cache{irs::GlobalAccount(), seg.col->Type(),
+                            STANDARD_VECTOR_SIZE};
   duckdb::Vector batch{cache};
   for (auto _ : state) {
     auto st = seg.col->InitScan(ctx);

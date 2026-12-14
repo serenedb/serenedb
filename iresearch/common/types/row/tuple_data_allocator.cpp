@@ -86,7 +86,7 @@ BufferManager &TupleDataAllocator::GetBufferManager() {
 	return buffer_manager;
 }
 
-Allocator &TupleDataAllocator::GetAllocator() {
+irs::TrackedAllocator<> TupleDataAllocator::GetAllocator() {
 	return buffer_manager.GetBufferAllocator();
 }
 

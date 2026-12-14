@@ -16,7 +16,7 @@
 namespace duckdb {
 
 struct ArenaChunk {
-	ArenaChunk(Allocator &allocator, idx_t size);
+	ArenaChunk(irs::TrackedAllocator<> allocator, idx_t size);
 	~ArenaChunk();
 
 	AllocatedData data;
@@ -32,7 +32,7 @@ public:
 	static constexpr const idx_t ARENA_ALLOCATOR_MAX_CAPACITY = 1ULL << 24ULL; // 16MB
 
 public:
-	DUCKDB_API explicit ArenaAllocator(Allocator &allocator, idx_t initial_capacity = ARENA_ALLOCATOR_INITIAL_CAPACITY);
+	DUCKDB_API explicit ArenaAllocator(irs::TrackedAllocator<> allocator,idx_t initial_capacity = ARENA_ALLOCATOR_INITIAL_CAPACITY);
 	DUCKDB_API ~ArenaAllocator();
 
 	data_ptr_t Allocate(idx_t len) {
@@ -85,11 +85,6 @@ public:
 	//! Get the currently allocated size in bytes (cached, read from "allocated_size")
 	DUCKDB_API idx_t AllocationSize() const;
 
-	//! Returns an "Allocator" wrapper for this arena allocator
-	Allocator &GetAllocator() {
-		return arena_allocator;
-	}
-
 	template <class T, class... ARGS>
 	T *Make(ARGS &&... args) {
 		auto mem = AllocateAligned(sizeof(T));
@@ -130,12 +125,10 @@ private:
 
 private:
 	//! Internal allocator that is used by the arena allocator
-	Allocator &allocator;
+	irs::TrackedAllocator<> allocator;
 	idx_t initial_capacity;
 	unsafe_unique_ptr<ArenaChunk> head;
 	ArenaChunk *tail;
-	//! An allocator wrapper using this arena allocator
-	Allocator arena_allocator;
 	//! The total allocated size
 	idx_t allocated_size = 0;
 };

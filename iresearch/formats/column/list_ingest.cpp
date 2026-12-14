@@ -125,7 +125,7 @@ ListIngest::ListIngest(TrackedAllocator<> alloc,
                        uint64_t code_base, uint64_t running)
   : _child_type{duckdb::ListType::GetChildType(type)},
     _borrow{borrow},
-    _buffers{DuckAllocator(alloc)},
+    _buffers{alloc},
     _codes{alloc},
     _ends{alloc},
     _elems{alloc},

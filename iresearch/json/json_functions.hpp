@@ -63,7 +63,7 @@ public:
 
 struct JSONFunctionLocalState : public FunctionLocalState {
 public:
-	explicit JSONFunctionLocalState(Allocator &allocator, JSONReadFlags read_flags = JSONCommon::READ_FLAG);
+	explicit JSONFunctionLocalState(irs::TrackedAllocator<> allocator, JSONReadFlags read_flags = JSONCommon::READ_FLAG);
 	explicit JSONFunctionLocalState(ClientContext &context);
 	static unique_ptr<FunctionLocalState> Init(ExpressionState &state, const BoundFunctionExpression &expr,
 	                                           FunctionData *bind_data);

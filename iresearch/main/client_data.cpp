@@ -151,7 +151,7 @@ public:
 		return result;
 	}
 
-	Allocator &GetBufferAllocator() override {
+	irs::TrackedAllocator<> GetBufferAllocator() override {
 		return buffer_manager.GetBufferAllocator();
 	}
 	void ReserveMemory(idx_t size) override {

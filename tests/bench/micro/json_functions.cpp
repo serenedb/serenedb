@@ -54,7 +54,7 @@ class JsonExtractor {
   }
 
  private:
-  duckdb::ArenaAllocator _arena{duckdb::Allocator::DefaultAllocator()};
+  duckdb::ArenaAllocator _arena{irs::GlobalAccount()};
   duckdb::JSONTreeParser _parser{duckdb::JSON_TYPE_READ_FLAGS};
   duckdb::JSONPathMatches<duckdb::string_t> _matches;
   sdb::connector::PgJsonPath _path;

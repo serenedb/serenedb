@@ -102,8 +102,7 @@ class LockFreePool {
     while (auto* node = _spare.pop()) {
       delete node;
     }
-    _pool.UpdateUsedMemory(duckdb::MemoryTag::OBJECT_CACHE,
-                           -static_cast<int64_t>(_bytes.load()));
+    _pool.GetAccount(duckdb::MemoryTag::OBJECT_CACHE).Free(_bytes.load());
   }
 
   Tokenizer::ptr Acquire() {
@@ -117,8 +116,7 @@ class LockFreePool {
     _count.fetch_sub(1, std::memory_order_relaxed);
     if constexpr (Accounting) {
       _bytes.fetch_sub(bytes, std::memory_order_relaxed);
-      _pool.UpdateUsedMemory(duckdb::MemoryTag::OBJECT_CACHE,
-                             -static_cast<int64_t>(bytes));
+      _pool.GetAccount(duckdb::MemoryTag::OBJECT_CACHE).Free(bytes);
     }
     return tokenizer;
   }
@@ -136,8 +134,8 @@ class LockFreePool {
     node->value.bytes = kBytesPerInstance;
     if constexpr (Accounting) {
       _bytes.fetch_add(kBytesPerInstance, std::memory_order_relaxed);
-      _pool.UpdateUsedMemory(duckdb::MemoryTag::OBJECT_CACHE,
-                             kBytesPerInstance);
+      _pool.GetAccount(duckdb::MemoryTag::OBJECT_CACHE)
+        .Overdraw(kBytesPerInstance);
     }
     _idle.push(*node);
   }

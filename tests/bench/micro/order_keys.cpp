@@ -57,7 +57,7 @@ using Fill = void (*)(std::mt19937_64& rng, duckdb::DataChunk& chunk,
 void Build(Dataset& data, const duckdb::vector<duckdb::LogicalType>& types,
            const duckdb::vector<duckdb::OrderModifiers>& modifiers, Fill fill) {
   std::mt19937_64 rng{42};
-  auto& allocator = duckdb::Allocator::DefaultAllocator();
+  auto allocator = irs::GlobalAccount();
   duckdb::DataChunk chunk;
   chunk.Initialize(allocator, types);
   duckdb::Vector keys{duckdb::LogicalType::BLOB};

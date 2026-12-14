@@ -196,7 +196,7 @@ std::shared_ptr<const irs::Segment> OwnRowsSegment(
   const auto& types = rows.Types();
   std::vector<duckdb::DataChunk> chunks(rows.ChunkCount());
   for (duckdb::idx_t c = 0; c < rows.ChunkCount(); ++c) {
-    rows.InitializeScanChunk(duckdb::Allocator::DefaultAllocator(), chunks[c]);
+    rows.InitializeScanChunk(irs::GlobalAccount(), chunks[c]);
     rows.FetchChunk(c, chunks[c]);
   }
   auto reader = irs::MakeTrackedShared<const irs::SegmentReader>(

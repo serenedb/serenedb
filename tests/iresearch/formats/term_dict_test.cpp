@@ -1762,18 +1762,23 @@ TEST_P(TermDictTest, a_cold_open_reads_none_of_a_large_dictionary) {
   AssertField(field, fields[1].entries);
 }
 
+size_t UsedOutsideBufferPool(duckdb::DatabaseInstance& db) {
+  return irs::gRootBudget.Used() -
+         duckdb::BufferManager::GetBufferManager(db).GetUsedMemory();
+}
+
 TEST_P(TermDictTest, open_readers_count_against_the_memory_limit) {
   dir().Tracker(kSegment);
-  const auto before = irs::gRootBudget.Used();
+  const auto before = UsedOutsideBufferPool(dir().Db());
   const Field fields[]{
     {.id = 1, .entries = MakeEntries({Bytes("x"), Bytes("y"), Bytes("z")})},
     {.id = 2, .entries = MakeEntries(Words(20000, 5))},
   };
   Write(fields);
-  EXPECT_LT(before, irs::gRootBudget.Used());
+  EXPECT_LT(before, UsedOutsideBufferPool(dir().Db()));
   AssertField(Blocks(*Get(1)), fields[0].entries);
   _reader.reset();
-  EXPECT_EQ(before, irs::gRootBudget.Used());
+  EXPECT_EQ(before, UsedOutsideBufferPool(dir().Db()));
 }
 
 std::vector<irs::bstring> Paths(size_t count, uint32_t seed) {

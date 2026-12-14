@@ -958,7 +958,7 @@ class RefTable {
                             static_cast<uint32_t>(size)};
   }
 
-  duckdb::ArenaAllocator _arena{duckdb::Allocator::DefaultAllocator()};
+  duckdb::ArenaAllocator _arena{irs::GlobalAccount()};
   std::vector<Entry> _entries;
   irs::containers::FlatHashSet<Ref, RefHashEq<Entry>, RefHashEq<Entry>> _map;
 };
@@ -1014,7 +1014,7 @@ class HashSlotSet {
   }
 
  private:
-  duckdb::ArenaAllocator _arena{duckdb::Allocator::DefaultAllocator()};
+  duckdb::ArenaAllocator _arena{irs::GlobalAccount()};
   absl::flat_hash_set<__uint128_t> _inline;
   absl::flat_hash_set<LongKey, LongHashEq, LongHashEq> _long;
 };
@@ -1087,7 +1087,7 @@ class StringTArena {
   size_t SizeInBytes() const noexcept { return _arena.SizeInBytes(); }
 
  private:
-  duckdb::ArenaAllocator _arena{duckdb::Allocator::DefaultAllocator()};
+  duckdb::ArenaAllocator _arena{irs::GlobalAccount()};
 };
 
 template<bool Words>

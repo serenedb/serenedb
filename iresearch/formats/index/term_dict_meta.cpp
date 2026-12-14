@@ -433,8 +433,7 @@ void WriteTerms(duckdb::BinarySerializer& out, const TermsMeta& terms) {
   for (size_t i = 0; i != heads.size(); ++i) {
     fields += i == 0 || heads[i - 1].id != heads[i].id;
   }
-  auto allocator =
-    DuckAllocator(TrackedAllocator<>{terms.fields.get_allocator()});
+  auto allocator = TrackedAllocator<>{terms.fields.get_allocator()};
   duckdb::MemoryStream scratch{allocator};
   out.WriteList(kTermsFields, "fields", fields,
                 [&, at = size_t{0}](duckdb::BinarySerializer::List& list,

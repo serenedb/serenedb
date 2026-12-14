@@ -186,7 +186,7 @@ std::unique_ptr<Column> Build(const Shape& shape) {
     }
     writer.Commit(c->windows * kWindow);
     const auto reader = writer.TakeReader();
-    auto buffers = irs::DuckAllocator(TestAccount());
+    auto buffers = TestAccount();
     meta.emplace(
       irs::ParseSegmentBody(CsDb(), tracker.Written(0),
                             irs::format_utils::View(irs::WriteSegment(

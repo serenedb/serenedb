@@ -57,7 +57,7 @@ class SearchTableChangesRows : public sdb::test::OneRowSegmentsTest {
  protected:
   uint64_t AppendRows(LocalTableChangesEntry& changes, duckdb::idx_t count) {
     duckdb::DataChunk chunk;
-    chunk.Initialize(duckdb::Allocator::DefaultAllocator(), _types, count);
+    chunk.Initialize(irs::GlobalAccount(), _types, count);
     auto* values = duckdb::FlatVector::GetDataMutable<int64_t>(chunk.data[0]);
     for (duckdb::idx_t i = 0; i < count; ++i) {
       values[i] = _next_row++;

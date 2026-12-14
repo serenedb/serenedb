@@ -109,7 +109,7 @@ void SortKeyBoundary::Reset() {
 	}
 }
 
-SortKeyBoundaryFilter::SortKeyBoundaryFilter(Allocator &allocator, const vector<LogicalType> &types,
+SortKeyBoundaryFilter::SortKeyBoundaryFilter(irs::TrackedAllocator<> allocator, const vector<LogicalType> &types,
                                              vector<OrderModifiers> modifiers_p)
     : modifiers(std::move(modifiers_p)), comparison_cache(allocator, LogicalType::TINYINT),
       comparison(comparison_cache), ties(STANDARD_VECTOR_SIZE) {

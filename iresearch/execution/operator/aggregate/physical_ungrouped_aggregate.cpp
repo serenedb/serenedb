@@ -91,7 +91,7 @@ UngroupedAggregateState::~UngroupedAggregateState() {
 		Vector state_vector(Value::POINTER(CastPointerToValue(aggregate_data[i].get())), count_t(1));
 		state_vector.SetVectorType(VectorType::FLAT_VECTOR);
 
-		ArenaAllocator allocator(Allocator::DefaultAllocator());
+		ArenaAllocator allocator(irs::GlobalAccount());
 		AggregateInputData aggr_input_data(functions[i], bind_data[i].get(), allocator);
 		destructor(state_vector, aggr_input_data, 1);
 	}
@@ -217,7 +217,7 @@ UngroupedAggregateExecuteState::UngroupedAggregateExecuteState(ClientContext &co
     : aggregates(aggregates), child_executor(context), aggregate_input_chunk(), filter_set() {
 	vector<LogicalType> payload_types;
 	vector<AggregateObject> aggregate_objects;
-	auto &allocator = BufferAllocator::Get(context);
+	auto allocator = BufferAllocator::Get(context);
 	for (auto &aggregate : aggregates) {
 		D_ASSERT(aggregate->GetExpressionClass() == ExpressionClass::BOUND_AGGREGATE);
 		auto &aggr = aggregate->Cast<BoundAggregateExpression>();

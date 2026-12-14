@@ -113,7 +113,7 @@ void DuckDBEngine::Initialize(DBConfigMutator mutator) {
 
   _instance = duckdb::DuckDB::CreateEmpty(&config)->instance;
   gBufferAllocator =
-    &duckdb::BufferManager::GetBufferManager(*_instance).GetBufferAllocator();
+    duckdb::BufferManager::GetBufferManager(*_instance).GetBufferAllocator();
   // Attached iceberg tables read CURRENT metadata: the default txn-start
   // time travel errors out any catalog enumeration that walks a table
   // created after the reader's transaction began.
@@ -159,7 +159,7 @@ void DuckDBEngine::CloseUserDatabases() {
 void DuckDBEngine::Shutdown() {
   log::SetLogger(nullptr);
   _instance.reset();
-  gBufferAllocator = nullptr;
+  gBufferAllocator.reset();
 }
 
 duckdb::DatabaseInstance& DuckDBEngine::instance() {

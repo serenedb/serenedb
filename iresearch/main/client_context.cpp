@@ -844,7 +844,7 @@ unique_ptr<QueryResult> ClientContext::Query(std::string_view query, QueryParame
 		// no statements, return empty successful result
 		StatementProperties properties;
 		vector<Identifier> names;
-		auto collection = make_uniq<ColumnDataCollection>(Allocator::DefaultAllocator());
+		auto collection = make_uniq<ColumnDataCollection>(irs::GlobalAccount());
 		return make_uniq<QueryResult>(StatementType::INVALID_STATEMENT, properties, std::move(names),
 		                              std::move(collection), GetClientProperties());
 	}

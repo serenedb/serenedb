@@ -379,7 +379,7 @@ SegmentMeta ParseSegmentMeta(duckdb::DatabaseInstance& db,
 duckdb::MemoryStream WriteSegment(FileTracker& tracker,
                                   format_utils::MetaWriter parts,
                                   TrackedAllocator<> alloc,
-                                  duckdb::Allocator& buffers) {
+                                  TrackedAllocator<> buffers) {
   auto body = format_utils::Serialized(parts, buffers);
   auto out = format_utils::PrepareOutput(tracker, kSegFile, alloc);
   format_utils::PackMeta(*out, body, alloc);

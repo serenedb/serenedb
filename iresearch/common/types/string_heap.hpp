@@ -18,7 +18,7 @@ namespace duckdb {
 //! returned pointer will remain valid until the StringHeap is destroyed
 class StringHeap {
 public:
-	DUCKDB_API explicit StringHeap(Allocator &allocator = Allocator::DefaultAllocator());
+	DUCKDB_API explicit StringHeap(irs::TrackedAllocator<> allocator = irs::GlobalAccount());
 
 	DUCKDB_API void Destroy();
 	DUCKDB_API void Move(StringHeap &other);

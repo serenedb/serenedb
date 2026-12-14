@@ -154,7 +154,7 @@ PatternMatcher::PatternMatcher(ClientContext &context_p, const PatternProgram &p
 	}
 	explored_size = program.code.size() * rows;
 	// through the buffer manager's allocator, so that it counts against the memory limit
-	explored = BufferManager::GetBufferManager(context).GetBufferAllocator().Allocate(explored_size);
+	explored = AllocatedData(BufferManager::GetBufferManager(context).GetBufferAllocator(), explored_size);
 	ClearExplored();
 }
 

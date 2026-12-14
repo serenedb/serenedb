@@ -36,7 +36,7 @@ public:
 	static constexpr idx_t MAX_BATCH_BYTES = idx_t(1) << 27;
 	static constexpr idx_t CHUNK_BYTES = idx_t(1) << 22;
 
-	RemoteRowSource(FileHandle &handle, idx_t size, Allocator &allocator, TaskScheduler &scheduler,
+	RemoteRowSource(FileHandle &handle, idx_t size, irs::TrackedAllocator<> allocator, TaskScheduler &scheduler,
 	                QueryContext context = QueryContext());
 
 	idx_t Read(char *data, idx_t count, idx_t offset) const override;
@@ -48,7 +48,7 @@ public:
 public:
 	FileHandle &handle;
 	const idx_t size;
-	Allocator &allocator;
+	irs::TrackedAllocator<> allocator;
 	TaskScheduler &scheduler;
 	QueryContext context;
 	optional_ptr<CachingFileHandle> cached;

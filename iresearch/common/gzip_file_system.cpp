@@ -77,7 +77,7 @@ string GZipFileSystem::UncompressGZIPString(const char *data, idx_t size) {
 	AllocatedData decompressed;
 	idx_t decompressed_size;
 	string error;
-	if (!decompressor.TryDecompress(BlockCodec::GZIP, const_data_ptr_cast(data), size, Allocator::DefaultAllocator(), 0,
+	if (!decompressor.TryDecompress(BlockCodec::GZIP, const_data_ptr_cast(data), size, irs::GlobalAccount(), 0,
 	                                decompressed, decompressed_size, error)) {
 		throw IOException("Failed to uncompress a GZIP stream: %s", error);
 	}

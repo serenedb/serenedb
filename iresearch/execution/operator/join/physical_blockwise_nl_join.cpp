@@ -141,7 +141,7 @@ unique_ptr<OperatorState> PhysicalBlockwiseNLJoin::GetOperatorState(ExecutionCon
 		for (auto &type : children[1].get().GetTypes()) {
 			intermediate_types.emplace_back(type);
 		}
-		result->intermediate_chunk.Initialize(Allocator::DefaultAllocator(), intermediate_types);
+		result->intermediate_chunk.Initialize(irs::GlobalAccount(), intermediate_types);
 	}
 	if (join_type == JoinType::RIGHT_ANTI || join_type == JoinType::RIGHT_SEMI) {
 		throw NotImplementedException("physical blockwise RIGHT_SEMI/RIGHT_ANTI join not yet implemented");

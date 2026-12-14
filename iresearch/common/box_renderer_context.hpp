@@ -9,9 +9,9 @@
 #pragma once
 
 #include "iresearch/common/constants.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
-class Allocator;
 class ClientContext;
 class DataChunk;
 class Vector;
@@ -26,7 +26,7 @@ public:
 	virtual bool IsInterrupted() const = 0;
 
 	//! Get the allocator for temporary data
-	virtual Allocator &GetAllocator() = 0;
+	virtual irs::TrackedAllocator<> GetAllocator() = 0;
 
 	//! Cast a single source vector to VARCHAR. Delegates to the chunk-level virtual.
 	void CastToVarchar(const Vector &source, Vector &result, idx_t count);
@@ -42,7 +42,7 @@ public:
 	explicit ClientBoxRendererContext(ClientContext &context);
 
 	bool IsInterrupted() const override;
-	Allocator &GetAllocator() override;
+	irs::TrackedAllocator<> GetAllocator() override;
 
 protected:
 	void CastToVarchar(DataChunk &source, DataChunk &result, idx_t count) override;

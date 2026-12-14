@@ -374,7 +374,7 @@ void RadixHTGlobalSinkState::Destroy() {
 		if (!data || data->Count() == 0 || !data->GetLayout().HasDestructor()) {
 			continue;
 		}
-		ArenaAllocator allocator(Allocator::DefaultAllocator());
+		ArenaAllocator allocator(irs::GlobalAccount());
 		RowOperationsState row_state(allocator);
 		GroupedAggregateHashTable::DestroyStates(row_state, *data, partition->destroyed_chunks,
 		                                         partition->destroyed_rows,
@@ -649,7 +649,7 @@ void CopyGroups(GroupedAggregateHashTable &source, GroupedAggregateHashTable &ta
 	AggregateHTScanState scan_state;
 	source.InitializeScan(scan_state);
 	DataChunk keys;
-	keys.Initialize(Allocator::DefaultAllocator(), types);
+	keys.Initialize(irs::GlobalAccount(), types);
 	Vector addresses(LogicalType::POINTER);
 	while (source.ScanGroups(scan_state, keys)) {
 		if (keys.size() != 0) {
@@ -663,7 +663,7 @@ idx_t AdmitGroups(ClientContext &context, const RadixPartitionedHashTable &radix
 	if (const auto full = gstate.full_admitted.load(std::memory_order_acquire)) {
 		return full->LookupGroups(groups, lstate.full_lookup_state, lstate.admitted_sel);
 	}
-	auto &allocator = BufferAllocator::Get(context);
+	auto allocator = BufferAllocator::Get(context);
 	if (!lstate.admitted) {
 		lstate.admitted =
 		    make_uniq<GroupedAggregateHashTable>(context, allocator, radix_ht.group_types, radix_ht.group_validity);
@@ -724,7 +724,7 @@ void FreezeGroupBound(ClientContext &context, const RadixPartitionedHashTable &r
 	if (!bound.Freeze(keys)) {
 		return;
 	}
-	auto &allocator = BufferAllocator::Get(context);
+	auto allocator = BufferAllocator::Get(context);
 	DataChunk decoded;
 	decoded.Initialize(allocator, bound.Types());
 	DataChunk groups;
@@ -1432,7 +1432,7 @@ public:
 enum class RadixHTScanStatus : uint8_t { INIT, IN_PROGRESS, DONE };
 
 struct GroupBoundSourceState {
-	GroupBoundSourceState(Allocator &allocator, const vector<LogicalType> &group_types, const GroupLimitBound &bound)
+	GroupBoundSourceState(irs::TrackedAllocator<> allocator, const vector<LogicalType> &group_types, const GroupLimitBound &bound)
 	    : filter(allocator, bound) {
 		groups.InitializeEmpty(group_types);
 		for (idx_t i = 0; i < group_types.size(); i++) {
@@ -1551,7 +1551,7 @@ SourceResultType RadixHTGlobalSourceState::AssignTask(RadixHTGlobalSinkState &si
 RadixHTLocalSourceState::RadixHTLocalSourceState(ExecutionContext &context, const RadixPartitionedHashTable &radix_ht)
     : layout(radix_ht.GetLayout().Copy()), aggregate_allocator(BufferAllocator::Get(context.client)),
       row_state(aggregate_allocator), alive_sel(STANDARD_VECTOR_SIZE), alive_row_locations(LogicalType::POINTER) {
-	auto &allocator = BufferAllocator::Get(context.client);
+	auto allocator = BufferAllocator::Get(context.client);
 	auto scan_chunk_types = radix_ht.group_types;
 	for (auto &aggr_type : radix_ht.op.aggregate_return_types) {
 		scan_chunk_types.push_back(aggr_type);

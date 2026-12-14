@@ -78,7 +78,7 @@ IvfVectorReader::IvfVectorReader(const ColumnReader& vector_column,
   : _d{static_cast<uint32_t>(vector_column.ArraySize())},
     _reader{&vector_column},
     _ctx{&ctx},
-    _buffers{DuckAllocator(ctx.Allocator())},
+    _buffers{ctx.Allocator()},
     _scan{vector_column.InitScan(ctx)} {
   SDB_ASSERT(vector_column.Child());
 }

@@ -297,7 +297,7 @@ static bool ListToArrayCast(Vector &source, Vector &result, idx_t count, CastPar
 		// Slow path: Some lists are null, so we need to copy the data list by list to the right place
 		auto list_data = FlatVector::GetData<list_entry_t>(source);
 		DataChunk cast_chunk;
-		cast_chunk.Initialize(Allocator::DefaultAllocator(), {source_cc.GetType(), result_cc.GetType()}, array_size);
+		cast_chunk.Initialize(irs::GlobalAccount(), {source_cc.GetType(), result_cc.GetType()}, array_size);
 
 		for (idx_t i = 0; i < count; i++) {
 			if (FlatVector::IsNull(result, i)) {

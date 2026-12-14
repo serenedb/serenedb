@@ -86,10 +86,10 @@ class ResizeableBuffer : public ByteBuffer {
 public:
 	ResizeableBuffer() {
 	}
-	ResizeableBuffer(Allocator &allocator, const uint64_t new_size) {
+	ResizeableBuffer(irs::TrackedAllocator<> allocator, const uint64_t new_size) {
 		resize(allocator, new_size);
 	}
-	void resize(Allocator &allocator, const uint64_t new_size) {
+	void resize(irs::TrackedAllocator<> allocator, const uint64_t new_size) {
 		len = new_size;
 		if (new_size == 0) {
 			return;
@@ -97,7 +97,7 @@ public:
 		if (new_size > alloc_len) {
 			alloc_len = NextPowerOfTwo(new_size);
 			allocated_data.Reset(); // Have to reset before allocating new buffer (otherwise we use ~2x the memory)
-			allocated_data = allocator.Allocate(alloc_len);
+			allocated_data = AllocatedData(allocator, alloc_len);
 			ptr = allocated_data.get();
 		}
 	}

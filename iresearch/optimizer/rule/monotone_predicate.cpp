@@ -382,7 +382,7 @@ private:
 	unique_ptr<ExpressionExecutor> executor;
 	DataChunk input;
 	Vector result;
-	VectorCache result_cache {Allocator::DefaultAllocator(), result.GetType()};
+	VectorCache result_cache {irs::GlobalAccount(), result.GetType()};
 	vector<int64_t> single_key;
 	vector<Value> single_value;
 };

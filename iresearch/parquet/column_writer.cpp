@@ -200,7 +200,7 @@ void ColumnWriter::CompressPage(MemoryStream &temp_writer, size_t &compressed_si
 	} else if (TryGetParquetBlockCodec(codec, block_codec)) {
 		auto compressor = writer.Compressors().Take();
 		const auto bound = compressor->MaxCompressedSize(temp_writer.GetPosition());
-		compressed_buf = BufferAllocator::Get(writer.GetContext()).Allocate(bound);
+		compressed_buf = AllocatedData(BufferAllocator::Get(writer.GetContext()), bound);
 		compressed_size =
 		    compressor->Compress(temp_writer.GetData(), temp_writer.GetPosition(), compressed_buf.get(), bound);
 		compressed_data = compressed_buf.get();

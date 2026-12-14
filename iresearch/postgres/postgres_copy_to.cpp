@@ -323,7 +323,7 @@ void PostgresConnection::CopyChunk(ClientContext &context, PostgresCopyState &st
 			for (idx_t c = 0; c < chunk.ColumnCount(); c++) {
 				varchar_types.push_back(LogicalType::VARCHAR);
 			}
-			varchar_chunk.Initialize(Allocator::DefaultAllocator(), varchar_types);
+			varchar_chunk.Initialize(irs::GlobalAccount(), varchar_types);
 		} else {
 			varchar_chunk.Reset();
 		}

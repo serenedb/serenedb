@@ -68,7 +68,7 @@ void CheckSegmentFileSize(uint64_t size, std::string_view source) {
 }
 
 std::string WriteSegmentList(std::span<const Segment* const> segments) {
-  auto allocator = DuckAllocator(GlobalAccount());
+  auto allocator = GlobalAccount();
   duckdb::ArenaAllocator arena{allocator};
   duckdb::JSONBuilder builder{arena};
   duckdb::JsonSerializer out{builder, false, false, true};

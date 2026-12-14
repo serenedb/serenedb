@@ -46,7 +46,7 @@ shared_ptr<BlockHandle> BufferManager::RegisterSmallMemory(MemoryTag tag, const 
 	throw NotImplementedException("This type of BufferManager can not create 'small-memory' blocks");
 }
 
-Allocator &BufferManager::GetBufferAllocator() {
+irs::TrackedAllocator<> BufferManager::GetBufferAllocator() {
 	throw NotImplementedException("This type of BufferManager does not have an Allocator");
 }
 

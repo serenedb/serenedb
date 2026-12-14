@@ -109,14 +109,15 @@ bool TryLz4HadoopFrames(const_data_ptr_t src, idx_t src_size, data_ptr_t dst, id
 
 } // namespace
 
-data_ptr_t GrowAllocatedData(Allocator &allocator, AllocatedData &data, idx_t used, idx_t size, idx_t padding) {
+data_ptr_t GrowAllocatedData(irs::TrackedAllocator<> allocator, AllocatedData &data, idx_t used, idx_t size,
+                             idx_t padding) {
 	size += padding;
 	if (data.GetSize() < size) {
 		if (used) {
 			data.Reallocate(size);
 		} else {
 			data.Reset();
-			data = allocator.Allocate(size);
+			data = AllocatedData(allocator, size);
 		}
 	}
 	return data.get();
@@ -148,8 +149,8 @@ class BlockDecompressor::Output {
 public:
 	Output(data_ptr_t data_p, idx_t capacity_p) : data(data_p), capacity(capacity_p) {
 	}
-	Output(Allocator &allocator_p, AllocatedData &owned_p, idx_t padding_p)
-	    : allocator(&allocator_p), owned(&owned_p), padding(padding_p) {
+	Output(irs::TrackedAllocator<> allocator_p, AllocatedData &owned_p, idx_t padding_p)
+	    : allocator(allocator_p), owned(&owned_p), padding(padding_p) {
 	}
 
 	bool Fixed() const {
@@ -191,7 +192,7 @@ private:
 	}
 
 private:
-	Allocator *allocator = nullptr;
+	std::optional<irs::TrackedAllocator<>> allocator;
 	AllocatedData *owned = nullptr;
 	idx_t padding = 0;
 	data_ptr_t data = nullptr;
@@ -233,7 +234,7 @@ bool BlockDecompressor::TryDecompress(BlockCodec codec, const_data_ptr_t src, id
 	return true;
 }
 
-bool BlockDecompressor::TryDecompress(BlockCodec codec, const_data_ptr_t src, idx_t src_size, Allocator &allocator,
+bool BlockDecompressor::TryDecompress(BlockCodec codec, const_data_ptr_t src, idx_t src_size, irs::TrackedAllocator<> allocator,
                                       idx_t padding, AllocatedData &out_data, idx_t &size, string &error) {
 	Output out(allocator, out_data, padding);
 	if (!Decompress(codec, src, src_size, out, error)) {

@@ -15,7 +15,6 @@
 
 namespace duckdb {
 struct DBConfig;
-class Allocator;
 class ClientContext;
 class ExecutionContext;
 class VectorCache;
@@ -112,11 +111,11 @@ public:
 	//! true, it initializes the vector for that data type.
 	DUCKDB_API void Initialize(ClientContext &context, std::span<const LogicalType> types,
 	                           idx_t capacity = STANDARD_VECTOR_SIZE);
-	DUCKDB_API void Initialize(Allocator &allocator, std::span<const LogicalType> types,
+	DUCKDB_API void Initialize(irs::TrackedAllocator<> allocator, std::span<const LogicalType> types,
 	                           idx_t capacity = STANDARD_VECTOR_SIZE);
 	DUCKDB_API void Initialize(ClientContext &context, std::span<const LogicalType> types,
 	                           const vector<bool> &initialize, idx_t capacity = STANDARD_VECTOR_SIZE);
-	DUCKDB_API void Initialize(Allocator &allocator, std::span<const LogicalType> types, const vector<bool> &initialize,
+	DUCKDB_API void Initialize(irs::TrackedAllocator<> allocator, std::span<const LogicalType> types, const vector<bool> &initialize,
 	                           idx_t capacity = STANDARD_VECTOR_SIZE);
 
 	//! Append the other DataChunk to this one. The column count and types of

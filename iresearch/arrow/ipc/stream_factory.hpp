@@ -28,7 +28,7 @@ class IPCFileStreamReader;
 class ArrowIPCStreamFactory : public ArrowScanFactory {
 public:
 	~ArrowIPCStreamFactory() override = default;
-	explicit ArrowIPCStreamFactory(Allocator &allocator);
+	explicit ArrowIPCStreamFactory(irs::TrackedAllocator<> allocator);
 
 	//! The schema of the arrow object, as a fresh copy the caller releases
 	void GetSchema(ArrowSchema &schema) override;
@@ -46,7 +46,7 @@ public:
 		throw NotImplementedException("ArrowIPCStreamFactory::InitReader not implemented");
 	}
 
-	Allocator &allocator;
+	irs::TrackedAllocator<> allocator;
 	unique_ptr<IPCStreamReader> reader;
 };
 

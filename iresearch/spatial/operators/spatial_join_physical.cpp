@@ -90,7 +90,7 @@ class FlatRTree {
 public:
 	using Box = Box2D<float>;
 
-	FlatRTree(Allocator &alloc, uint32_t item_count_p, uint32_t node_size_p)
+	FlatRTree(irs::TrackedAllocator<> alloc, uint32_t item_count_p, uint32_t node_size_p)
 	    : item_count(item_count_p), node_size(node_size_p) {
 
 		ComputeLayerBounds();
@@ -101,9 +101,9 @@ public:
 
 		const auto nodes = layer_bounds.back();
 
-		box_array_mem = alloc.Allocate(sizeof(Box) * nodes);
-		idx_array_mem = alloc.Allocate(sizeof(uint32_t) * nodes);
-		row_array_mem = alloc.Allocate(sizeof(data_ptr_t) * item_count);
+		box_array_mem = AllocatedData(alloc, sizeof(Box) * nodes);
+		idx_array_mem = AllocatedData(alloc, sizeof(uint32_t) * nodes);
+		row_array_mem = AllocatedData(alloc, sizeof(data_ptr_t) * item_count);
 
 		box_array.set(reinterpret_cast<Box *>(box_array_mem.get()), nodes);
 		idx_array.set(reinterpret_cast<uint32_t *>(idx_array_mem.get()), nodes);

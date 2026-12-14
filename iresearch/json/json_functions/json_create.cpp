@@ -1592,7 +1592,7 @@ struct NestedToJSONLocalState : public JSONFunctionLocalState {
 
 static unique_ptr<FunctionLocalState> InitNestedToJSONLocalState(CastLocalStateParameters &parameters) {
 	auto result = parameters.context ? make_uniq<NestedToJSONLocalState>(*parameters.context)
-	                                 : make_uniq<NestedToJSONLocalState>(Allocator::DefaultAllocator());
+	                                 : make_uniq<NestedToJSONLocalState>(irs::GlobalAccount());
 	auto &json_type_cast = parameters.cast_data->Cast<NestedToJSONCastData>().json_type_cast;
 	if (json_type_cast.HasFunction() && json_type_cast.HasInitLocalState()) {
 		CastLocalStateParameters json_type_parameters(parameters, json_type_cast.GetCastData());

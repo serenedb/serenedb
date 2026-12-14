@@ -27,7 +27,7 @@ PhysicalRangeJoin::LocalSortedTable::LocalSortedTable(ExecutionContext &context,
 
 		types.push_back(expr.GetReturnType());
 	}
-	auto &allocator = Allocator::Get(context.client);
+	auto allocator = Allocator::Get(context.client);
 	keys.Initialize(allocator, types);
 
 	local_sink = global_table.sort->GetLocalSinkState(context);

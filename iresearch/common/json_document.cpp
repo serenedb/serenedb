@@ -198,17 +198,17 @@ template <class T>
 struct JSONStateAllocator {
 	using value_type = T;
 
-	explicit JSONStateAllocator(Allocator &allocator_p) : allocator(&allocator_p) {
+	explicit JSONStateAllocator(irs::TrackedAllocator<> allocator_p) : allocator(allocator_p) {
 	}
 	template <class U>
 	JSONStateAllocator(const JSONStateAllocator<U> &other) : allocator(other.allocator) {
 	}
 
 	T *allocate(size_t count) {
-		return reinterpret_cast<T *>(allocator->AllocateData(count * sizeof(T)));
+		return reinterpret_cast<T *>(allocator.AllocateData(count * sizeof(T)));
 	}
 	void deallocate(T *pointer, size_t count) {
-		allocator->FreeData(data_ptr_cast(pointer), count * sizeof(T));
+		allocator.FreeData(data_ptr_cast(pointer), count * sizeof(T));
 	}
 	template <class U>
 	bool operator==(const JSONStateAllocator<U> &other) const {
@@ -223,13 +223,13 @@ struct JSONStateAllocator {
 		::new (static_cast<void *>(pointer)) U(std::forward<ARGS>(args)...);
 	}
 
-	Allocator *allocator;
+	irs::TrackedAllocator<> allocator;
 };
 
 using JSONNodes = vector<JSONNode, true, JSONStateAllocator<JSONNode>>;
 
 struct JSONTreeParserState {
-	explicit JSONTreeParserState(Allocator &allocator)
+	explicit JSONTreeParserState(irs::TrackedAllocator<> allocator)
 	    : buffers(allocator), nodes(JSONStateAllocator<JSONNode>(allocator)), strings(allocator) {
 		parser.set_allocator(&buffers.callbacks);
 	}
@@ -768,7 +768,7 @@ static optional_idx ParseInto(JSONTreeParserState &st, JSONReadFlags flags, cons
                               bool append, bool borrowed, JSONParseError &error,
                               optional_ptr<idx_t> consumed = nullptr);
 
-JSONTreeParser::JSONTreeParser(JSONReadFlags flags_p, Allocator &allocator)
+JSONTreeParser::JSONTreeParser(JSONReadFlags flags_p, irs::TrackedAllocator<> allocator)
     : flags(flags_p), state(make_uniq<JSONTreeParserState>(allocator)) {
 	SetFlags(flags_p);
 }
@@ -1140,7 +1140,7 @@ static optional_idx ParseInto(JSONTreeParserState &st, JSONReadFlags flags, cons
 static const char *PadJSONInput(JSONTreeParserState &st, const char *data, idx_t len) {
 	const idx_t readable = len + JSONTreeParser::PADDING;
 	if (readable > st.input.GetSize()) {
-		st.input = st.buffers.allocator.Allocate(MaxValue<idx_t>(readable, st.input.GetSize() * 2));
+		st.input = AllocatedData(st.buffers.allocator, MaxValue<idx_t>(readable, st.input.GetSize() * 2));
 	}
 	auto input = char_ptr_cast(st.input.get());
 	CopyPaddedJSON(input, data, len);
@@ -1339,8 +1339,8 @@ bool JSONRewritePadded(JSONTreeParser &parser, JSONStringWriter &writer, const c
                        AllocatedData &out, idx_t &size, JSONParseError &error) {
 	const idx_t offset = wrap ? 1 : 0;
 	const idx_t capacity = JSONStringWriter::RewriteReserve(len);
-	auto &allocator = Allocator::DefaultAllocator();
-	out = allocator.Allocate(capacity + 2 * offset + JSONTreeParser::PADDING);
+	auto allocator = irs::GlobalAccount();
+	out = AllocatedData(allocator, capacity + 2 * offset + JSONTreeParser::PADDING);
 	bool in_place;
 	if (!JSONWriteInto(writer, char_ptr_cast(out.get()) + offset, capacity, in_place,
 	                   [&]() { return parser.Write(json, len, writer, error); })) {
@@ -1348,7 +1348,7 @@ bool JSONRewritePadded(JSONTreeParser &parser, JSONStringWriter &writer, const c
 	}
 	size = writer.Size();
 	if (!in_place) {
-		out = allocator.Allocate(size + 2 * offset + JSONTreeParser::PADDING);
+		out = AllocatedData(allocator, size + 2 * offset + JSONTreeParser::PADDING);
 		memcpy(char_ptr_cast(out.get()) + offset, writer.View().data(), size);
 	}
 	if (wrap) {
@@ -3688,7 +3688,7 @@ void JSONMutableValue::AppendString(std::string_view text) {
 }
 
 struct JSONWriter::State {
-	State() : arena(Allocator::DefaultAllocator()), builder(arena) {
+	State() : arena(irs::GlobalAccount()), builder(arena) {
 	}
 
 	ArenaAllocator arena;

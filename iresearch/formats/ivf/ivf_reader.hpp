@@ -78,7 +78,7 @@ class IvfVectorReader {
   uint32_t _d;
   const ColumnReader* _reader;
   ReadContext* _ctx;
-  duckdb::Allocator _buffers;
+  TrackedAllocator<> _buffers;
   ColumnReader::ScanState _scan;
   duckdb::VectorCache _cache;
   size_t _cap = 0;

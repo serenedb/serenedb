@@ -985,7 +985,7 @@ void ClampFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
 
 struct ClampSortKeyState final : duckdb::FunctionLocalState {
   ClampSortKeyState() {
-    keys.Initialize(duckdb::Allocator::DefaultAllocator(),
+    keys.Initialize(irs::GlobalAccount(),
                     {duckdb::LogicalType::BLOB, duckdb::LogicalType::BLOB,
                      duckdb::LogicalType::BLOB});
   }

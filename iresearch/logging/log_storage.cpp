@@ -194,7 +194,7 @@ void CSVLogStorage::InitializeCastChunk(LoggingTargetTable table) {
 	vector<LogicalType> types;
 	types.resize(GetSchema(table).size(), LogicalType::VARCHAR);
 	idx_t buffer_size = MaxValue<idx_t>(GetBufferLimit(), 1);
-	cast_buffers[table]->Initialize(Allocator::DefaultAllocator(), types, buffer_size);
+	cast_buffers[table]->Initialize(irs::GlobalAccount(), types, buffer_size);
 }
 
 void CSVLogStorage::ResetCastChunk() {
@@ -554,14 +554,14 @@ void BufferingLogStorage::ResetLogBuffers() {
 	if (normalize_contexts) {
 		auto log_entries = make_uniq<DataChunk>();
 		auto log_contexts = make_uniq<DataChunk>();
-		log_entries->Initialize(Allocator::DefaultAllocator(), GetSchema(LoggingTargetTable::LOG_ENTRIES), buffer_size);
-		log_contexts->Initialize(Allocator::DefaultAllocator(), GetSchema(LoggingTargetTable::LOG_CONTEXTS),
+		log_entries->Initialize(irs::GlobalAccount(), GetSchema(LoggingTargetTable::LOG_ENTRIES), buffer_size);
+		log_contexts->Initialize(irs::GlobalAccount(), GetSchema(LoggingTargetTable::LOG_CONTEXTS),
 		                         buffer_size);
 		buffers[LoggingTargetTable::LOG_ENTRIES] = std::move(log_entries);
 		buffers[LoggingTargetTable::LOG_CONTEXTS] = std::move(log_contexts);
 	} else {
 		auto all_logs = make_uniq<DataChunk>();
-		all_logs->Initialize(Allocator::DefaultAllocator(), GetSchema(LoggingTargetTable::ALL_LOGS), buffer_size);
+		all_logs->Initialize(irs::GlobalAccount(), GetSchema(LoggingTargetTable::ALL_LOGS), buffer_size);
 		buffers[LoggingTargetTable::ALL_LOGS] = std::move(all_logs);
 	}
 	registered_contexts.clear();
@@ -578,9 +578,9 @@ InMemoryLogStorageScanState::~InMemoryLogStorageScanState() {
 
 InMemoryLogStorage::InMemoryLogStorage(DatabaseInstance &db_p) : BufferingLogStorage(db_p, STANDARD_VECTOR_SIZE, true) {
 	log_storage_buffers[LoggingTargetTable::LOG_ENTRIES] =
-	    make_uniq<ColumnDataCollection>(Allocator::DefaultAllocator(), GetSchema(LoggingTargetTable::LOG_ENTRIES));
+	    make_uniq<ColumnDataCollection>(irs::GlobalAccount(), GetSchema(LoggingTargetTable::LOG_ENTRIES));
 	log_storage_buffers[LoggingTargetTable::LOG_CONTEXTS] =
-	    make_uniq<ColumnDataCollection>(Allocator::DefaultAllocator(), GetSchema(LoggingTargetTable::LOG_CONTEXTS));
+	    make_uniq<ColumnDataCollection>(irs::GlobalAccount(), GetSchema(LoggingTargetTable::LOG_CONTEXTS));
 }
 
 void InMemoryLogStorage::ResetAllBuffers() {

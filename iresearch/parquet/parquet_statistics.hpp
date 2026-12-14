@@ -30,7 +30,6 @@ struct Statistics;
 } // namespace duckdb_parquet
 
 namespace duckdb {
-class Allocator;
 class TableFilter;
 class ThriftFileTransport;
 enum class LogicalTypeId : uint8_t;
@@ -69,7 +68,7 @@ struct ParquetStatisticsUtils {
 	                           ParquetIntervalBloomFilterVersion interval_bloom_filter_version);
 
 	static bool BloomFilterExcludes(const TableFilter &filter, const duckdb_parquet::ColumnMetaData &column_meta_data,
-	                                ThriftFileTransport &transport, Allocator &allocator,
+	                                ThriftFileTransport &transport, irs::TrackedAllocator<> allocator,
 	                                const ParquetColumnSchema &schema, ParquetBloomFilterHashStrategy hash_strategy);
 
 	static unique_ptr<BaseStatistics> CreateNumericStats(const LogicalType &type, const ParquetColumnSchema &schema_ele,

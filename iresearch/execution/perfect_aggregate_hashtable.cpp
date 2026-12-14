@@ -8,7 +8,7 @@
 
 namespace duckdb {
 
-PerfectAggregateHashTable::PerfectAggregateHashTable(ClientContext &context, Allocator &allocator,
+PerfectAggregateHashTable::PerfectAggregateHashTable(ClientContext &context, irs::TrackedAllocator<> allocator,
                                                      const vector<LogicalType> &group_types_p,
                                                      vector<LogicalType> payload_types_p,
                                                      vector<AggregateObject> aggregate_objects_p,

@@ -52,7 +52,7 @@ class ColumnPatch final {
     Chunk(Chunk&&) = delete;
 
     LocalBudget budget{GlobalAccount()};
-    duckdb::Allocator buffers;
+    TrackedAllocator<> buffers;
     TrackedVector<uint16_t> offsets;
     duckdb::Vector values;
     duckdb::BaseStatistics stats;

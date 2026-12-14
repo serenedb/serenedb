@@ -19,7 +19,7 @@
 namespace duckdb {
 
 struct JSONParserBuffers {
-	explicit JSONParserBuffers(Allocator &allocator_p)
+	explicit JSONParserBuffers(irs::TrackedAllocator<> allocator_p)
 	    : allocator(allocator_p), callbacks {Allocate, Deallocate, this} {
 	}
 
@@ -47,7 +47,7 @@ struct JSONParserBuffers {
 		failure.Throw();
 	}
 
-	Allocator &allocator;
+	irs::TrackedAllocator<> allocator;
 	simdjson::buffer_allocator callbacks;
 	ErrorData error;
 };

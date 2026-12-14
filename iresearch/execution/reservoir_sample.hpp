@@ -180,7 +180,7 @@ public:
 	// of values we save when serializing/returning a sample.
 	constexpr static double SAVE_PERCENTAGE = 0.01;
 
-	ReservoirSample(Allocator &allocator, idx_t sample_count, int64_t seed = 1);
+	ReservoirSample(irs::TrackedAllocator<> allocator, idx_t sample_count, int64_t seed = 1);
 	explicit ReservoirSample(idx_t sample_count, unique_ptr<ReservoirChunk> = nullptr);
 
 	void ExpandSerializedSample();
@@ -254,7 +254,7 @@ private:
 	vector<uint32_t> GetRandomizedVector(uint32_t range, uint32_t size) const;
 
 	idx_t sample_count;
-	Allocator &allocator;
+	irs::TrackedAllocator<> allocator;
 	unique_ptr<ReservoirChunk> reservoir_chunk;
 	bool stats_sample;
 	SelectionVector sel;
@@ -268,7 +268,7 @@ class ReservoirSamplePercentage : public BlockingSample {
 public:
 	static constexpr const SampleType TYPE = SampleType::RESERVOIR_PERCENTAGE_SAMPLE;
 
-	ReservoirSamplePercentage(Allocator &allocator, double percentage, int64_t seed = -1);
+	ReservoirSamplePercentage(irs::TrackedAllocator<> allocator, double percentage, int64_t seed = -1);
 	explicit ReservoirSamplePercentage(double percentage, int64_t seed = -1);
 
 	//! Add a chunk of data to the sample
@@ -285,7 +285,7 @@ public:
 	static unique_ptr<BlockingSample> Deserialize(Deserializer &deserializer);
 
 private:
-	Allocator &allocator;
+	irs::TrackedAllocator<> allocator;
 	//! The sample_size to sample
 	double sample_percentage;
 	//! The fixed sample size of the sub-reservoirs

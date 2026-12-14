@@ -68,7 +68,7 @@ idx_t MemoryRowSource::Read(char *out, idx_t count, idx_t offset) const {
 	return available;
 }
 
-idx_t ReadFileToEnd(ClientContext &context, FileHandle &handle, const string &path, Allocator &allocator,
+idx_t ReadFileToEnd(ClientContext &context, FileHandle &handle, const string &path, irs::TrackedAllocator<> allocator,
                     AllocatedData &data, idx_t padding, idx_t max_size) {
 	const idx_t file_size = handle.GetFileSize();
 	const bool until_end = handle.GetFileCompressionType().IsCompressed() || handle.IsPipe() || file_size == 0;
@@ -101,7 +101,7 @@ shared_ptr<RowSource> ReadWholeFile(ClientContext &context, FileHandle &handle, 
 		}
 	}
 	AllocatedData owned;
-	const idx_t size = ReadFileToEnd(context, handle, path, Allocator::DefaultAllocator(), owned, RowWindow::PADDING);
+	const idx_t size = ReadFileToEnd(context, handle, path, irs::GlobalAccount(), owned, RowWindow::PADDING);
 	const auto data = const_char_ptr_cast(owned.get());
 	return make_shared_ptr<MemoryRowSource>(make_shared_ptr<OwnedRowBuffer>(std::move(owned)), data, size);
 }
@@ -303,7 +303,7 @@ void FileRowSource::Produce() const {
 		idx_t got = 0;
 		ErrorData failure;
 		try {
-			bytes = BufferAllocator::Get(manager.context).Allocate(STREAM_CHUNK_BYTES + RowWindow::PADDING);
+			bytes = AllocatedData(BufferAllocator::Get(manager.context), STREAM_CHUNK_BYTES + RowWindow::PADDING);
 			got = manager.ReadInOrder(char_ptr_cast(bytes.get()), STREAM_CHUNK_BYTES, at);
 			memset(bytes.get() + got, 0, RowWindow::PADDING);
 		} catch (std::exception &ex) {

@@ -314,7 +314,7 @@ irs::SegmentFiles IndexDir::Written(std::string_view segment) const {
 
 void IndexDir::Seal(std::string_view segment,
                     irs::format_utils::MetaWriter parts) const {
-  auto buffers = irs::DuckAllocator(TestAccount());
+  auto buffers = TestAccount();
   irs::WriteSegment(Tracker(segment), parts, TestAlloc(), buffers);
 }
 

@@ -49,7 +49,7 @@ void ReadConcurrently(TaskScheduler &scheduler, FileHandle &handle, const vector
 	executor.WorkOnTasks();
 }
 
-RemoteRowSource::RemoteRowSource(FileHandle &handle_p, idx_t size_p, Allocator &allocator_p, TaskScheduler &scheduler_p,
+RemoteRowSource::RemoteRowSource(FileHandle &handle_p, idx_t size_p, irs::TrackedAllocator<> allocator_p, TaskScheduler &scheduler_p,
                                  QueryContext context_p)
     : handle(handle_p), size(size_p), allocator(allocator_p), scheduler(scheduler_p), context(context_p),
       cached(CachingFileSystemWrapper::CachingHandle(handle_p)) {
@@ -92,7 +92,7 @@ void RemoteRowCursor::Launch(Batch &batch, idx_t begin, idx_t wanted_end) {
 		launched_batches++;
 		return;
 	}
-	batch.data = source.allocator.Allocate(batch.end - batch.begin);
+	batch.data = AllocatedData(source.allocator, batch.end - batch.begin);
 	vector<FileRead> chunks;
 	for (idx_t chunk = batch.begin; chunk < batch.end; chunk += RemoteRowSource::CHUNK_BYTES) {
 		const auto size = MinValue<idx_t>(RemoteRowSource::CHUNK_BYTES, batch.end - chunk);

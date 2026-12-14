@@ -115,7 +115,7 @@ struct VariantCastData : BoundCastData {
 };
 
 struct VariantLocalData : FunctionLocalState {
-	VariantLocalData(const LogicalType &shredded_type, Allocator &allocator)
+	VariantLocalData(const LogicalType &shredded_type, irs::TrackedAllocator<> allocator)
 	    : json_inputs(JSON_TYPE_READ_FLAGS, allocator) {
 		Initialize(shredded_type, STANDARD_VECTOR_SIZE);
 	}
@@ -149,7 +149,7 @@ private:
 
 unique_ptr<FunctionLocalState> CastToVariantLocalState(CastLocalStateParameters &parameters) {
 	auto &cast_data = parameters.cast_data->Cast<VariantCastData>();
-	auto &allocator = parameters.context ? BufferAllocator::Get(*parameters.context) : Allocator::DefaultAllocator();
+	auto allocator = parameters.context ? BufferAllocator::Get(*parameters.context) : irs::GlobalAccount();
 	return make_uniq<VariantLocalData>(cast_data.shredded_type, allocator);
 }
 
@@ -219,7 +219,7 @@ static bool CastToVARIANT(Vector &source, Vector &result, idx_t count, CastParam
 	}
 	auto &local_data = parameters.local_state->Cast<VariantLocalData>();
 	DataChunk offsets;
-	offsets.Initialize(Allocator::DefaultAllocator(),
+	offsets.Initialize(irs::GlobalAccount(),
 	                   {LogicalType::UINTEGER, LogicalType::UINTEGER, LogicalType::UINTEGER, LogicalType::UINTEGER},
 	                   count);
 	offsets.SetChildCardinality(count);

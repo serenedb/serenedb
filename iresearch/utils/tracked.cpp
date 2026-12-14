@@ -29,111 +29,135 @@
 #include <iresearch/common/exception.hpp>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/string_util.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
 
 #include "iresearch/utils/assert.hpp"
 
 namespace irs {
 namespace {
 
-struct BudgetAllocatorData final : duckdb::PrivateAllocatorData {
-  explicit BudgetAllocatorData(BudgetRef budget) noexcept : budget{budget} {}
-
-  BudgetRef budget;
-};
-
-BudgetRef BudgetOf(duckdb::PrivateAllocatorData* data) noexcept {
-  return data->Cast<BudgetAllocatorData>().budget;
+[[noreturn]] void ThrowBadAllocation(size_t size) {
+  throw duckdb::OutOfMemoryException(
+    "Failed to allocate block of %llu bytes (bad allocation)",
+    static_cast<unsigned long long>(size));
 }
 
-duckdb::data_ptr_t ChargedAllocate(duckdb::PrivateAllocatorData* data,
-                                   duckdb::idx_t size) {
-  const auto budget = BudgetOf(data);
-  budget.Charge(size);
-  absl::Cleanup release = [&] { budget.Free(size); };
-  auto* p = duckdb::Allocator::DefaultAllocate(data, size);
-  if (p) {
-    std::move(release).Cancel();
+void CheckAllocationSize(size_t size) {
+  constexpr size_t kMaxAllocation = size_t{1} << 48;
+  if (size >= kMaxAllocation) [[unlikely]] {
+    throw duckdb::InternalException(
+      "Requested allocation size of %llu is out of range - maximum "
+      "allocation size is %llu",
+      static_cast<unsigned long long>(size),
+      static_cast<unsigned long long>(kMaxAllocation));
   }
-  return p;
 }
 
-void ChargedFree(duckdb::PrivateAllocatorData* data, duckdb::data_ptr_t p,
-                 duckdb::idx_t size) {
-  duckdb::Allocator::DefaultFree(data, p, size);
-  BudgetOf(data).Free(size);
-}
-
-duckdb::data_ptr_t ChargedReallocate(duckdb::PrivateAllocatorData* data,
-                                     duckdb::data_ptr_t p,
-                                     duckdb::idx_t old_size,
-                                     duckdb::idx_t size) {
-  const auto budget = BudgetOf(data);
-  if (size <= old_size) {
-    auto* r = duckdb::Allocator::DefaultReallocate(data, p, old_size, size);
-    if (r) {
-      budget.Free(old_size - size);
-    }
-    return r;
-  }
-  budget.Charge(size - old_size);
-  absl::Cleanup release = [&] { budget.Free(size - old_size); };
-  auto* r = duckdb::Allocator::DefaultReallocate(data, p, old_size, size);
-  if (r) {
-    std::move(release).Cancel();
-  }
-  return r;
+size_t Clamped(size_t used) noexcept {
+  return static_cast<int64_t>(used) < 0 ? 0 : used;
 }
 
 }  // namespace
 
 void SharedBudget::Charge(size_t bytes) {
-  Attach(bytes);
-  if (_parent) {
-    absl::Cleanup undo = [&] {
-      _used.fetch_sub(bytes, std::memory_order_relaxed);
-    };
-    _parent->Charge(bytes);
-    std::move(undo).Cancel();
+  const auto slot = SlotIndex();
+  auto* charged = this;
+  absl::Cleanup undo = [&] {
+    for (auto* budget = this; budget != charged; budget = budget->_parent) {
+      budget->Cache(-static_cast<int64_t>(bytes), slot);
+    }
+  };
+  for (; charged; charged = charged->_parent) {
+    charged->Attach(bytes, slot);
+  }
+  std::move(undo).Cancel();
+}
+
+void SharedBudget::Overdraw(size_t bytes) noexcept {
+  const auto slot = SlotIndex();
+  for (auto* budget = this; budget; budget = budget->_parent) {
+    budget->Cache(static_cast<int64_t>(bytes), slot);
   }
 }
 
 void SharedBudget::Free(size_t bytes) noexcept {
+  const auto slot = SlotIndex();
   for (auto* budget = this; budget; budget = budget->_parent) {
-    SDB_ASSERT(bytes <= budget->Used());
-    budget->_used.fetch_sub(bytes, std::memory_order_relaxed);
+    budget->Cache(-static_cast<int64_t>(bytes), slot);
   }
 }
 
-void SharedBudget::Admit(size_t bytes) const {
-  for (const auto* budget = this; budget; budget = budget->_parent) {
-    budget->Check(bytes, budget->Used(), budget->Limit());
-  }
-}
-
-void SharedBudget::Attach(size_t bytes) {
-  const auto limit = Limit();
+size_t SharedBudget::Used() const noexcept {
   auto used = _used.load(std::memory_order_relaxed);
-  if (limit == kUnlimited) {
-    Check(bytes, used, limit);
-    _used.fetch_add(bytes, std::memory_order_relaxed);
+  for (const auto& slot : _slots) {
+    used += static_cast<size_t>(slot.bytes.load(std::memory_order_relaxed));
+  }
+  return Clamped(used);
+}
+
+size_t SharedBudget::Estimate() const noexcept {
+  return Clamped(_used.load(std::memory_order_relaxed));
+}
+
+size_t SharedBudget::SlotIndex() noexcept {
+  return duckdb::TaskScheduler::GetEstimatedCPUId() % kSlots;
+}
+
+void SharedBudget::Attach(size_t bytes, size_t slot) {
+  CheckFaultPoint(bytes);
+  if (const auto limit = Limit();
+      limit == kUnlimited || Fits(bytes, Estimate() + kSlack, limit)) {
+    Cache(static_cast<int64_t>(bytes), slot);
     return;
   }
-  do {
-    Check(bytes, used, limit);
-  } while (!_used.compare_exchange_weak(used, used + bytes,
-                                        std::memory_order_relaxed));
+  Settle();
+  auto used = _used.load(std::memory_order_relaxed);
+  while (true) {
+    if (!Fits(bytes, used, Limit())) [[unlikely]] {
+      if (!Reclaim(bytes)) {
+        Exceeded(bytes, used);
+      }
+      used = _used.load(std::memory_order_relaxed);
+      continue;
+    }
+    if (_used.compare_exchange_weak(used, used + bytes,
+                                    std::memory_order_relaxed)) {
+      return;
+    }
+  }
 }
 
-void SharedBudget::Check(size_t bytes, size_t used, size_t limit) const {
+void SharedBudget::Cache(int64_t delta, size_t slot) noexcept {
+  if (delta >= kSlotFlush || delta <= -kSlotFlush) {
+    _used.fetch_add(static_cast<size_t>(delta), std::memory_order_relaxed);
+    return;
+  }
+  auto& cache = _slots[slot].bytes;
+  const auto cached = cache.fetch_add(delta, std::memory_order_relaxed) + delta;
+  if (cached >= kSlotFlush || cached <= -kSlotFlush) {
+    _used.fetch_add(
+      static_cast<size_t>(cache.exchange(0, std::memory_order_relaxed)),
+      std::memory_order_relaxed);
+  }
+}
+
+void SharedBudget::Settle() noexcept {
+  for (auto& slot : _slots) {
+    if (slot.bytes.load(std::memory_order_relaxed) != 0) {
+      _used.fetch_add(
+        static_cast<size_t>(slot.bytes.exchange(0, std::memory_order_relaxed)),
+        std::memory_order_relaxed);
+    }
+  }
+}
+
+void SharedBudget::CheckFaultPoint(size_t bytes) const {
   if (!_parent) {
     SDB_IF_FAILURE("irs::ReserveMemory") {
       throw duckdb::OutOfMemoryException(
         "failed to reserve memory data of size %s (fault point)",
         duckdb::StringUtil::BytesToHumanReadableString(bytes));
     }
-  }
-  if (bytes > limit || used > limit - bytes) [[unlikely]] {
-    Exceeded(bytes, used);
   }
 }
 
@@ -188,10 +212,59 @@ void LocalBudget::Trim() noexcept {
   }
 }
 
-duckdb::Allocator DuckAllocator(TrackedAllocator<> alloc) {
-  return duckdb::Allocator{
-    ChargedAllocate, ChargedFree, ChargedReallocate,
-    duckdb::make_uniq<BudgetAllocatorData>(alloc.Budget())};
+byte_type* AllocateBytes(BudgetRef budget, size_t size) {
+  CheckAllocationSize(size);
+  if (budget.IsBackend()) {
+    return budget.Backend().AllocateData(size);
+  }
+  budget.Charge(size);
+  absl::Cleanup release = [&] noexcept { budget.Free(size); };
+  auto* p = static_cast<byte_type*>(std::malloc(size));
+  if (!p) [[unlikely]] {
+    ThrowBadAllocation(size);
+  }
+  std::move(release).Cancel();
+  return p;
+}
+
+void FreeBytes(BudgetRef budget, byte_type* p, size_t size) noexcept {
+  if (!p) {
+    return;
+  }
+  if (budget.IsBackend()) {
+    budget.Backend().FreeData(p, size);
+    return;
+  }
+  std::free(p);
+  budget.Free(size);
+}
+
+byte_type* ReallocateBytes(BudgetRef budget, byte_type* p, size_t old_size,
+                           size_t size) {
+  if (!p) {
+    return nullptr;
+  }
+  CheckAllocationSize(size);
+  if (budget.IsBackend()) {
+    return budget.Backend().ReallocateData(p, old_size, size);
+  }
+  if (size <= old_size) {
+    auto* r = static_cast<byte_type*>(std::realloc(p, size));
+    if (!r) [[unlikely]] {
+      ThrowBadAllocation(size);
+    }
+    budget.Free(old_size - size);
+    return r;
+  }
+  const auto grown = size - old_size;
+  budget.Charge(grown);
+  absl::Cleanup release = [&] noexcept { budget.Free(grown); };
+  auto* r = static_cast<byte_type*>(std::realloc(p, size));
+  if (!r) [[unlikely]] {
+    ThrowBadAllocation(size);
+  }
+  std::move(release).Cancel();
+  return r;
 }
 
 void* TrackedAllocate(TrackedAllocator<> alloc, size_t size) {

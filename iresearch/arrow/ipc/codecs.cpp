@@ -39,7 +39,7 @@ ArrowIpcCompressionOptions ArrowIpcCompressionOptions::Parse(const identifier_ma
 	    ParseCompressionOptions(options, {BlockCodec::LZ4_FRAME, BlockCodec::ZSTD}, nullopt, "Arrow IPC"));
 }
 
-ArrowIpcBodyCompressor::ArrowIpcBodyCompressor(optional_ptr<ClientContext> context, Allocator &allocator,
+ArrowIpcBodyCompressor::ArrowIpcBodyCompressor(optional_ptr<ClientContext> context, irs::TrackedAllocator<> allocator,
                                                const ArrowIpcCompressionOptions &options)
     : context(context), allocator(allocator),
       pool(ArrowIpcBlockCodec(options.type),
@@ -80,7 +80,7 @@ void ArrowIpcBodyCompressor::Wait() {
 void ArrowIpcBodyCompressor::Compress(BlockCompressor &compressor, const_data_ptr_t src, idx_t size,
                                       ArrowIpcCompressedBuffer &dst) {
 	const auto bound = MaxValue(compressor.MaxCompressedSize(size), size);
-	dst.data = allocator.Allocate(sizeof(int64_t) + bound);
+	dst.data = AllocatedData(allocator, sizeof(int64_t) + bound);
 	const auto stored = compressor.CompressOrStore(src, size, dst.data.get() + sizeof(int64_t), bound);
 	const int64_t prefix = stored < size ? NumericCast<int64_t>(size) : -1;
 	dst.size = sizeof(int64_t) + stored;

@@ -36,7 +36,7 @@ unique_ptr<ReservoirChunk> ReservoirChunk::Deserialize(Deserializer &deserialize
 }
 
 ReservoirSample::ReservoirSample(idx_t sample_count, unique_ptr<ReservoirChunk> reservoir_chunk)
-    : ReservoirSample(Allocator::DefaultAllocator(), sample_count, 1) {
+    : ReservoirSample(irs::GlobalAccount(), sample_count, 1) {
 	if (reservoir_chunk) {
 		this->reservoir_chunk = std::move(reservoir_chunk);
 		sel_size = this->reservoir_chunk->chunk.size();
@@ -49,7 +49,7 @@ ReservoirSample::ReservoirSample(idx_t sample_count, unique_ptr<ReservoirChunk> 
 	stats_sample = true;
 }
 
-ReservoirSample::ReservoirSample(Allocator &allocator, idx_t sample_count, int64_t seed)
+ReservoirSample::ReservoirSample(irs::TrackedAllocator<> allocator, idx_t sample_count, int64_t seed)
     : BlockingSample(seed), sample_count(sample_count), allocator(allocator) {
 	base_reservoir_sample = make_uniq<BaseReservoirSampling>(seed);
 	type = SampleType::RESERVOIR_SAMPLE;
@@ -137,7 +137,7 @@ unique_ptr<DataChunk> ReservoirSample::GetChunk() {
 
 unique_ptr<ReservoirChunk> ReservoirSample::CreateNewSampleChunk(vector<LogicalType> &types, idx_t size) const {
 	auto new_sample_chunk = make_uniq<ReservoirChunk>();
-	new_sample_chunk->chunk.Initialize(Allocator::DefaultAllocator(), types, size);
+	new_sample_chunk->chunk.Initialize(irs::GlobalAccount(), types, size);
 
 	// set the NULL columns correctly
 	for (idx_t col_idx = 0; col_idx < types.size(); col_idx++) {
@@ -430,7 +430,7 @@ void ReservoirSample::AddToReservoir(DataChunk &chunk) {
 		for (idx_t i = 0; i < samples_remaining; i++) {
 			input_sel.set_index(i, tuples_consumed + i);
 		}
-		slice->Initialize(Allocator::DefaultAllocator(), types, samples_remaining);
+		slice->Initialize(irs::GlobalAccount(), types, samples_remaining);
 		slice->Slice(chunk, input_sel, samples_remaining);
 		AddToReservoir(*slice);
 		return;
@@ -508,7 +508,7 @@ void ReservoirSample::Verify() {
 #endif
 }
 
-ReservoirSamplePercentage::ReservoirSamplePercentage(Allocator &allocator, double percentage, int64_t seed)
+ReservoirSamplePercentage::ReservoirSamplePercentage(irs::TrackedAllocator<> allocator, double percentage, int64_t seed)
     : BlockingSample(seed), allocator(allocator), sample_percentage(percentage / 100.0), current_count(0),
       is_finalized(false) {
 	reservoir_sample_size = (idx_t)(sample_percentage * RESERVOIR_THRESHOLD);
@@ -517,7 +517,7 @@ ReservoirSamplePercentage::ReservoirSamplePercentage(Allocator &allocator, doubl
 }
 
 ReservoirSamplePercentage::ReservoirSamplePercentage(double percentage, int64_t seed)
-    : ReservoirSamplePercentage(Allocator::DefaultAllocator(), percentage, seed) {
+    : ReservoirSamplePercentage(irs::GlobalAccount(), percentage, seed) {
 }
 
 void ReservoirSamplePercentage::AddToReservoir(DataChunk &input) {

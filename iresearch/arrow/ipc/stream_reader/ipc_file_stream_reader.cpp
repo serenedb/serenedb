@@ -72,7 +72,7 @@ bool CheckFooterBlocks(const vector<ArrowIpcBlock> &blocks, idx_t file_size) {
 }
 
 } // namespace
-IPCFileStreamReader::IPCFileStreamReader(FileSystem &fs, unique_ptr<FileHandle> handle, Allocator &allocator,
+IPCFileStreamReader::IPCFileStreamReader(FileSystem &fs, unique_ptr<FileHandle> handle, irs::TrackedAllocator<> allocator,
                                          optional_ptr<TaskScheduler> scheduler, shared_ptr<MappedRowSource> rows,
                                          shared_ptr<RowSource> host_p, QueryContext context_p)
     : IPCStreamReader(allocator), file_reader(fs, std::move(handle)), rows(std::move(rows)), host(std::move(host_p)),
@@ -133,7 +133,7 @@ bool IPCFileStreamReader::TryReadFooter() {
 	// One read usually holds the whole footer, which saves a round trip on remote files
 	const auto end_size = MinValue<idx_t>(file_size, kFooterReadBytes);
 	// A mismatch is reported by formatting the end of the buffer, so keep a NUL past it
-	auto end = allocator.Allocate(end_size + 1);
+	auto end = AllocatedData(allocator, end_size + 1);
 	end.get()[end_size] = 0;
 	file_reader.handle->Read(end.get(), end_size, file_size - end_size);
 	file_end_read = true;
@@ -150,7 +150,7 @@ bool IPCFileStreamReader::TryReadFooter() {
 	}
 
 	const auto window_size = static_cast<idx_t>(footer_size) + kArrowIPCFileFooterTailSize;
-	auto window = allocator.Allocate(window_size);
+	auto window = AllocatedData(allocator, window_size);
 	if (window_size <= end_size) {
 		std::memcpy(window.get(), end.get() + end_size - window_size, window_size);
 	} else {
@@ -215,7 +215,7 @@ bool IPCFileStreamReader::TryIndexStream() {
 		if (offset < buffer_offset || offset + size > buffer_offset + buffer_size) {
 			const auto want = MinValue(MaxValue(size, index_ahead), file_size - offset);
 			if (buffer.GetSize() < want) {
-				buffer = allocator.Allocate(want);
+				buffer = AllocatedData(allocator, want);
 			}
 			handle.Read(buffer.get(), want, offset);
 			buffer_offset = offset;
@@ -249,7 +249,7 @@ bool IPCFileStreamReader::TryIndexStream() {
 	    scratch.body_length != 0) {
 		return false;
 	}
-	auto schema = allocator.Allocate(schema_size);
+	auto schema = AllocatedData(allocator, schema_size);
 	std::memcpy(schema.get(), header, schema_size);
 	vector<ArrowIpcBlock> blocks;
 	vector<idx_t> lengths;
@@ -338,7 +338,7 @@ bool IPCFileStreamReader::DecodeHeader(const idx_t message_header_size) {
 	// The size comes from the file, so it is checked before that much is allocated
 	CheckInFile(SequentialOffset(), message_header_size - sizeof(message_prefix));
 	if (message_header.GetSize() < message_header_size) {
-		message_header = allocator.Allocate(message_header_size);
+		message_header = AllocatedData(allocator, message_header_size);
 	}
 	std::memcpy(message_header.get(), &message_prefix, sizeof(message_prefix));
 	ReadData(message_header.get() + sizeof(message_prefix), message_header_size - sizeof(message_prefix));
@@ -465,7 +465,7 @@ void IPCFileStreamReader::DecodeBody() {
 	if (host && ViewHostBody(body_size)) {
 		return;
 	}
-	auto body = make_shared_ptr<AllocatedData>(allocator.Allocate(body_size));
+	auto body = make_shared_ptr<AllocatedData>(AllocatedData(allocator, body_size));
 	if (scheduler || host) {
 		SequentialRead(body->get(), body_size);
 	} else if (positional) {
@@ -483,7 +483,7 @@ void IPCFileStreamReader::DecodeBody() {
 void IPCFileStreamReader::SetUnreadBody(idx_t size) {
 	// The view takes offsets inside the body and reads no byte, so untouched pages back it
 	if (unread_body.GetSize() < size) {
-		unread_body = Allocator::DefaultAllocator().Allocate(size);
+		unread_body = AllocatedData(irs::GlobalAccount(), size);
 	}
 	cur_ptr = unread_body.get();
 	cur_size = static_cast<int64_t>(size);
@@ -683,7 +683,7 @@ void IPCFileStreamReader::PlanRuns(const vector<idx_t> &indexes, bool headers_on
 			run = Mapped(begin, end - begin);
 			ReadInPlace(begin, end - begin);
 		} else {
-			auto data = make_shared_ptr<AllocatedData>(allocator.Allocate(end - begin));
+			auto data = make_shared_ptr<AllocatedData>(AllocatedData(allocator, end - begin));
 			reads.push_back(FileRead {data->get(), end - begin, begin});
 			run = data->get();
 			owner = std::move(data);
@@ -706,7 +706,7 @@ void IPCFileStreamReader::PlanProjectedBlock(const ArrowIpcBlock &block, Fetched
 		fetched = FetchedBlock {MappedOwner(block_start, block_start + metadata_size + body_size),
 		                        Mapped(block_start, metadata_size + body_size)};
 	} else {
-		auto data = make_shared_ptr<AllocatedData>(allocator.Allocate(metadata_size + body_size));
+		auto data = make_shared_ptr<AllocatedData>(AllocatedData(allocator, metadata_size + body_size));
 		std::memcpy(data->get(), fetched.ptr, metadata_size);
 		body = data->get() + metadata_size;
 		fetched = FetchedBlock {std::move(data), body - metadata_size};
@@ -797,7 +797,7 @@ ArrowIpcMessageType IPCFileStreamReader::DecodeFetchedBlock(const ArrowIpcBlock 
 				message_body = MappedOwner(body_start, body_start + body_size);
 				cur_ptr = Mapped(body_start, body_size);
 			} else {
-				auto body = make_shared_ptr<AllocatedData>(allocator.Allocate(body_size));
+				auto body = make_shared_ptr<AllocatedData>(AllocatedData(allocator, body_size));
 				ReadFileAt(*file_reader.handle, FileRead {body->get(), body_size, body_start}, context);
 				cur_ptr = body->get();
 				message_body = std::move(body);
@@ -864,7 +864,7 @@ bool IPCFileStreamReader::ReadMessages(idx_t min_body_bytes, StreamMessages &out
 	while (body_bytes < min_body_bytes &&
 	       IPCStreamReader::ReadNextMessage({ArrowIpcMessageType::RECORD_BATCH}) != ArrowIpcMessageType::NONE) {
 		const auto header_size = static_cast<idx_t>(header_size_bytes);
-		auto header = make_shared_ptr<AllocatedData>(allocator.Allocate(header_size));
+		auto header = make_shared_ptr<AllocatedData>(AllocatedData(allocator, header_size));
 		std::memcpy(header->get(), message_header.get(), header_size);
 		const auto header_ptr = header->get();
 		out.blocks.push_back(ArrowIpcBlock {0, static_cast<int32_t>(header_size), 0, cur_size});

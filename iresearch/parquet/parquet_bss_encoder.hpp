@@ -19,8 +19,8 @@ public:
 	}
 
 public:
-	void BeginWrite(Allocator &allocator) {
-		buffer = allocator.Allocate(total_value_count * bit_width + 1);
+	void BeginWrite(irs::TrackedAllocator<> allocator) {
+		buffer = AllocatedData(allocator, total_value_count * bit_width + 1);
 	}
 
 	template <class T>

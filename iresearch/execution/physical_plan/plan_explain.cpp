@@ -56,7 +56,7 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalExplain &op) {
 		}
 	}
 
-	auto &allocator = Allocator::Get(context);
+	auto allocator = Allocator::Get(context);
 	auto collection = make_uniq<ColumnDataCollection>(context, op.types, ColumnDataAllocatorType::IN_MEMORY_ALLOCATOR);
 
 	DataChunk chunk;

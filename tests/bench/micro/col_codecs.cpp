@@ -194,7 +194,7 @@ uint64_t Build(irs::FileTracker& tracker, Corpus corpus, const Arm& arm,
     bytes += block.byte_size;
   }
   if (meta) {
-    auto buffers = irs::DuckAllocator(TestAlloc());
+    auto buffers = TestAlloc();
     meta->emplace(
       irs::ParseSegmentBody(CsDb(), tracker.Written(0),
                             irs::format_utils::View(irs::WriteSegment(
@@ -272,9 +272,8 @@ void FullScan(benchmark::State& state, Corpus corpus, size_t arm) {
   for (auto _ : state) {
     state.PauseTiming();
     auto st = seg.col->InitScan(ctx);
-    duckdb::VectorCache cache{duckdb::Allocator::DefaultAllocator(),
-                              duckdb::LogicalType::VARCHAR,
-                              STANDARD_VECTOR_SIZE};
+    duckdb::VectorCache cache{
+      irs::GlobalAccount(), duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
     duckdb::Vector batch{cache};
     state.ResumeTiming();
     uint64_t pos = 0;
@@ -299,9 +298,8 @@ void SparseGather(benchmark::State& state, Corpus corpus, size_t arm) {
   for (auto _ : state) {
     state.PauseTiming();
     auto st = seg.col->InitScan(ctx);
-    duckdb::VectorCache cache{duckdb::Allocator::DefaultAllocator(),
-                              duckdb::LogicalType::VARCHAR,
-                              STANDARD_VECTOR_SIZE};
+    duckdb::VectorCache cache{
+      irs::GlobalAccount(), duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
     duckdb::Vector batch{cache};
     state.ResumeTiming();
     size_t i = 0;

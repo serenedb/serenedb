@@ -321,8 +321,8 @@ class BinaryRanges {
   duckdb::shared_ptr<duckdb::RowBytes> Carry(duckdb::idx_t offset,
                                              std::string_view partial) const {
     auto carry = duckdb::make_shared_ptr<duckdb::RowBytes>();
-    carry->owned =
-      _allocator.Allocate(partial.size() + duckdb::RowWindow::PADDING);
+    carry->owned = duckdb::AllocatedData(
+      _allocator, partial.size() + duckdb::RowWindow::PADDING);
     auto* data = reinterpret_cast<char*>(carry->owned.get());
     std::memcpy(data, partial.data(), partial.size());
     std::memset(data + partial.size(), 0, duckdb::RowWindow::PADDING);
@@ -451,7 +451,7 @@ class BinaryRanges {
   }
 
   std::unique_ptr<duckdb::ScanFile> _file;
-  duckdb::Allocator& _allocator;
+  irs::TrackedAllocator<> _allocator;
   std::unique_ptr<duckdb::RowRanges> _ranges;
   std::vector<int32_t> _widths;
   size_t _start = 0;

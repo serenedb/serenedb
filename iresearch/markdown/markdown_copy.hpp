@@ -82,14 +82,14 @@ struct WriteMarkdownLocalState {
 	//! trailing newlines before it can see whether inlines follow. Accumulating
 	//! across chunks also keeps a run intact when it spans two DataChunks.
 	vector<MdBlockView> blocks;
-	ArenaAllocator block_arena {Allocator::DefaultAllocator()};
+	ArenaAllocator block_arena {irs::GlobalAccount()};
 	LogicalType block_type;
 	ByteSet cell_specials;
 	vector<ValueTextSource> cell_sources;
 	vector<UnifiedVectorFormat> cell_data;
 	vector<ValueTextColumn> cell_values;
 	vector<TextStringCell> cell_texts;
-	ArenaAllocator cell_arena {Allocator::DefaultAllocator()};
+	ArenaAllocator cell_arena {irs::GlobalAccount()};
 	vector<TextColumn> cell_columns;
 	TextRows rows;
 	string escaped_null;

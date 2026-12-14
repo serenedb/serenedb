@@ -4,7 +4,7 @@
 
 namespace duckdb {
 
-BaseAggregateHashTable::BaseAggregateHashTable(ClientContext &context, Allocator &allocator,
+BaseAggregateHashTable::BaseAggregateHashTable(ClientContext &context, irs::TrackedAllocator<> allocator,
                                                const vector<AggregateObject> &aggregates,
                                                vector<LogicalType> payload_types_p)
     : allocator(allocator), buffer_manager(BufferManager::GetBufferManager(context)),

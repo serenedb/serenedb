@@ -51,7 +51,7 @@ inline std::string_view View(const duckdb::MemoryStream& stream) noexcept {
           static_cast<size_t>(stream.GetPosition())};
 }
 
-duckdb::MemoryStream Serialized(MetaWriter write, duckdb::Allocator& allocator);
+duckdb::MemoryStream Serialized(MetaWriter write, TrackedAllocator<> allocator);
 
 void PackMeta(duckdb::WriteStream& out, const duckdb::MemoryStream& object,
               TrackedAllocator<> alloc);

@@ -281,7 +281,7 @@ namespace {
 static_assert(JSONTreeParser::PADDING >= simdjson::SIMDJSON_PADDING);
 
 struct JSONTransformLocalState : public JSONFunctionLocalState {
-	explicit JSONTransformLocalState(Allocator &allocator) : JSONFunctionLocalState(allocator), memory(allocator) {
+	explicit JSONTransformLocalState(irs::TrackedAllocator<> allocator) : JSONFunctionLocalState(allocator), memory(allocator) {
 		document_parser.set_allocator(&memory.callbacks);
 	}
 	explicit JSONTransformLocalState(ClientContext &context)
@@ -295,7 +295,7 @@ struct JSONTransformLocalState : public JSONFunctionLocalState {
 	}
 	static unique_ptr<FunctionLocalState> InitCast(CastLocalStateParameters &parameters) {
 		return parameters.context ? make_uniq<JSONTransformLocalState>(*parameters.context)
-		                          : make_uniq<JSONTransformLocalState>(Allocator::DefaultAllocator());
+		                          : make_uniq<JSONTransformLocalState>(irs::GlobalAccount());
 	}
 
 	vector<JsonDirectNode> nodes;

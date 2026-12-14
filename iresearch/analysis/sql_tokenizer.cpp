@@ -292,7 +292,7 @@ struct SqlCall {
 
   struct Node {
     Node(const duckdb::Expression& expr, duckdb::ExpressionState& node_state,
-         const duckdb::Vector& input, duckdb::Allocator& allocator,
+         const duckdb::Vector& input, TrackedAllocator<> allocator,
          ArenaAllocator& arena) {
       if (!IsDirectCall(expr)) {
         const auto& type = input.GetType();
@@ -360,7 +360,7 @@ struct SqlCall {
   struct Child {
     Child(uint32_t arg, const duckdb::Expression& expr,
           duckdb::ExpressionState& state, const duckdb::Vector& input,
-          duckdb::Allocator& allocator, ArenaAllocator& arena)
+          TrackedAllocator<> allocator, ArenaAllocator& arena)
       : arg{arg},
         cache{allocator, expr.GetReturnType()},
         node{expr, state, input, allocator, arena} {}

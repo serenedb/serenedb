@@ -134,7 +134,6 @@ template class unique_ptr<LogicalComparisonJoin>;
 template class unique_ptr<FilterInfo>;
 template class unique_ptr<SingleJoinRelation>;
 template class unique_ptr<Binder>;
-template class unique_ptr<PrivateAllocatorData>;
 template class unique_ptr<BaseStatistics>;
 
 template class shared_ptr<Event>;

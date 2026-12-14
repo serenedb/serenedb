@@ -129,7 +129,7 @@ class ValueArena {
   }
 
  private:
-  duckdb::ArenaAllocator _arena{duckdb::Allocator::DefaultAllocator()};
+  duckdb::ArenaAllocator _arena{irs::GlobalAccount()};
 };
 
 template<size_t HexLength>

@@ -263,7 +263,7 @@ bool CheckText(irs::PhraseCheck& check, std::string_view text,
                irs::PhraseVerdict& verdict,
                const duckdb::LogicalType& type = duckdb::LogicalType::VARCHAR) {
   duckdb::DataChunk chunk;
-  chunk.Initialize(duckdb::Allocator::DefaultAllocator(), {type});
+  chunk.Initialize(irs::GlobalAccount(), {type});
   chunk.SetChildCardinality(1);
   duckdb::FlatVector::GetDataMutable<duckdb::string_t>(chunk.data[0])[0] = {
     text.data(), static_cast<uint32_t>(text.size())};
@@ -838,8 +838,7 @@ TEST(PhraseCheckTest, json_rows_of_every_kind) {
   constexpr bool kMatches[] = {true,  true,  true,  false, false,
                                false, false, false, false, false};
   duckdb::DataChunk chunk;
-  chunk.Initialize(duckdb::Allocator::DefaultAllocator(),
-                   {duckdb::LogicalType::JSON()});
+  chunk.Initialize(irs::GlobalAccount(), {duckdb::LogicalType::JSON()});
   chunk.SetChildCardinality(std::size(kRows));
   auto& rows = chunk.data[0];
   auto* data = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(rows);
@@ -859,7 +858,7 @@ TEST(PhraseCheckTest, json_rows_of_every_kind) {
 TEST(PhraseCheckTest, array_rows_skip_null_rows_and_elements) {
   const auto type = duckdb::LogicalType::ARRAY(duckdb::LogicalType::VARCHAR, 2);
   duckdb::DataChunk chunk;
-  chunk.Initialize(duckdb::Allocator::DefaultAllocator(), {type});
+  chunk.Initialize(irs::GlobalAccount(), {type});
   chunk.SetChildCardinality(4);
   auto& rows = chunk.data[0];
   const auto pair = [](duckdb::Value first, duckdb::Value second) {
@@ -1256,8 +1255,7 @@ void ExpectDeferredLikeInline(const Index& index,
     Force(compiled, match);
     irs::PhraseCheck check{TestAlloc(), compiled, options.tokenizer(), false};
     duckdb::DataChunk chunk;
-    chunk.Initialize(duckdb::Allocator::DefaultAllocator(),
-                     {duckdb::LogicalType::VARCHAR});
+    chunk.Initialize(irs::GlobalAccount(), {duckdb::LogicalType::VARCHAR});
     chunk.SetChildCardinality(candidates.size());
     auto* values =
       duckdb::FlatVector::GetDataMutable<duckdb::string_t>(chunk.data[0]);

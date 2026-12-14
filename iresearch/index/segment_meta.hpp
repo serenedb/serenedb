@@ -83,7 +83,7 @@ SegmentMeta ParseSegmentMeta(duckdb::DatabaseInstance& db,
 duckdb::MemoryStream WriteSegment(FileTracker& tracker,
                                   format_utils::MetaWriter parts,
                                   TrackedAllocator<> alloc,
-                                  duckdb::Allocator& buffers);
+                                  TrackedAllocator<> buffers);
 
 SegmentMeta ReadSegment(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
                         std::string_view root, const SegmentFiles& files,

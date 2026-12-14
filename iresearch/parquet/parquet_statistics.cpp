@@ -1112,7 +1112,7 @@ ParquetStatisticsUtils::GetBloomFilterHashStrategy(const ParquetColumnSchema &sc
 
 bool ParquetStatisticsUtils::BloomFilterExcludes(const TableFilter &duckdb_filter,
                                                  const duckdb_parquet::ColumnMetaData &column_meta_data,
-                                                 ThriftFileTransport &transport, Allocator &allocator,
+                                                 ThriftFileTransport &transport, irs::TrackedAllocator<> allocator,
                                                  const ParquetColumnSchema &schema,
                                                  ParquetBloomFilterHashStrategy hash_strategy) {
 	if (!HasFilterConstants(duckdb_filter, hash_strategy) || !column_meta_data.__isset.bloom_filter_offset ||
@@ -1187,7 +1187,7 @@ ParquetBloomFilter::ParquetBloomFilter(idx_t num_entries, double bloom_filter_fa
 
 	D_ASSERT(b > 0 && IsPowerOfTwo(b));
 
-	data = make_uniq<ResizeableBuffer>(Allocator::DefaultAllocator(), sizeof(ParquetBloomBlock) * b);
+	data = make_uniq<ResizeableBuffer>(irs::GlobalAccount(), sizeof(ParquetBloomBlock) * b);
 	data->zero();
 	block_count = data->len / sizeof(ParquetBloomBlock);
 	D_ASSERT(data->len % sizeof(ParquetBloomBlock) == 0);

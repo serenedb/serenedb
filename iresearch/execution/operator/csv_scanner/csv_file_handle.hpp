@@ -17,7 +17,6 @@
 #include "iresearch/main/client_context.hpp"
 
 namespace duckdb {
-class Allocator;
 class FileSystem;
 struct CSVReaderOptions;
 
@@ -50,7 +49,7 @@ public:
 		return *file_handle;
 	}
 
-	static unique_ptr<FileHandle> OpenFileHandle(FileSystem &fs, Allocator &allocator, const OpenFileInfo &file,
+	static unique_ptr<FileHandle> OpenFileHandle(FileSystem &fs, irs::TrackedAllocator<> allocator, const OpenFileInfo &file,
 	                                             FileCompressionType compression, CachingMode caching_mode);
 	static unique_ptr<CSVFileHandle> OpenFile(ClientContext &context, const OpenFileInfo &file,
 	                                          const CSVReaderOptions &options, CachingMode caching_mode);

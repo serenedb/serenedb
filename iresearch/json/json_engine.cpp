@@ -599,11 +599,11 @@ bool JsonWalkPushdown(const Expression &expr) {
 
 void JsonScanGlobal::Detect() {
 	const idx_t limit = MinValue(options.maximum_object_size * 2, source->Size());
-	auto &allocator = BufferAllocator::Get(context);
+	auto allocator = BufferAllocator::Get(context);
 	JSONTreeParser parser(read_flags, allocator);
 	parser.SetUtf8Replacement(Utf8Replacement(options.utf8_validation));
 	idx_t want = MinValue(RowWindow::PIECE, limit);
-	auto detect = allocator.Allocate(want + JSON_PADDING);
+	auto detect = AllocatedData(allocator, want + JSON_PADDING);
 	idx_t read = 0;
 	while (true) {
 		auto data = char_ptr_cast(detect.get());
@@ -1614,7 +1614,7 @@ JsonRecordResult JsonScan::DirectFields(simdjson::ondemand::document &document, 
 JsonRecordResult JsonScan::Redecode(std::string_view text, idx_t row, JsonDirectPass pass,
                                     const vector<Vector *> &vectors) {
 	auto bytes = make_shared_ptr<RowBytes>();
-	bytes->owned = Allocator::DefaultAllocator().Allocate(text.size() + 2 + JSONTreeParser::PADDING);
+	bytes->owned = AllocatedData(irs::GlobalAccount(), text.size() + 2 + JSONTreeParser::PADDING);
 	auto out = char_ptr_cast(bytes->owned.get());
 	idx_t len = text.size();
 	if (options.record_type == JSONRecordType::VALUES) {
@@ -1800,7 +1800,7 @@ void JsonScan::PrepareDirect(idx_t rows) {
 		}
 		auto bytes = direct_clean && direct_clean.use_count() == 1 ? direct_clean : make_shared_ptr<RowBytes>();
 		if (bytes->owned.GetSize() < total + JSON_PADDING) {
-			bytes->owned = Allocator::DefaultAllocator().Allocate(total + JSON_PADDING);
+			bytes->owned = AllocatedData(irs::GlobalAccount(), total + JSON_PADDING);
 		}
 		auto out = char_ptr_cast(bytes->owned.get());
 		const idx_t offset = total;
@@ -1833,7 +1833,7 @@ void JsonScan::PrepareDirect(idx_t rows) {
 	const idx_t span = starts[rows - 1] + lengths[rows - 1] - span_begin;
 	auto clean_bytes = direct_clean && direct_clean.use_count() == 1 ? direct_clean : make_shared_ptr<RowBytes>();
 	if (clean_bytes->owned.GetSize() < span + JSON_PADDING) {
-		clean_bytes->owned = Allocator::DefaultAllocator().Allocate(span + JSON_PADDING);
+		clean_bytes->owned = AllocatedData(irs::GlobalAccount(), span + JSON_PADDING);
 	}
 	auto clean = char_ptr_cast(clean_bytes->owned.get());
 	if (!CopyWithoutJSONTrailingCommas(data + span_begin, span, clean, direct_commas)) {

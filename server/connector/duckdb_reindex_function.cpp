@@ -557,7 +557,7 @@ duckdb::unique_ptr<duckdb::ParsedExpression> BuildEqWhere(
       types.push_back(view_info.types[conjunct.pos]);
       names.push_back(view_info.names[conjunct.pos]);
     }
-    auto& allocator = duckdb::Allocator::DefaultAllocator();
+    auto allocator = irs::GlobalAccount();
     auto collection =
       duckdb::make_uniq<duckdb::ColumnDataCollection>(allocator, types);
     duckdb::DataChunk chunk;

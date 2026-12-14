@@ -458,8 +458,8 @@ static uint8_t DictIndexWidth(idx_t dict_size) {
 //! dict sel. UnsafeNumericCast is safe: the publisher sized the width to the dictionary, so every index fits.
 template <class INDEX_T>
 static void ScatterDictIndices(const SelectionVector &dict_sel, idx_t count, const LogicalType &index_type,
-                               Allocator &allocator, vector<AllocatedData> &buffers, vector<Vector> &vectors) {
-	buffers.emplace_back(allocator.Allocate(count * sizeof(INDEX_T)));
+                               irs::TrackedAllocator<> allocator, vector<AllocatedData> &buffers, vector<Vector> &vectors) {
+	buffers.emplace_back(AllocatedData(allocator, count * sizeof(INDEX_T)));
 	vectors.emplace_back(index_type, buffers.back().get(), count);
 	auto idx_data = FlatVector::GetDataMutable<INDEX_T>(vectors.back());
 	for (idx_t r = 0; r < count; r++) {
@@ -468,8 +468,9 @@ static void ScatterDictIndices(const SelectionVector &dict_sel, idx_t count, con
 }
 
 //! Dispatch on the chosen index width (1/2/4 B) to the matching templated ScatterDictIndices
-static void ScatterDictIndices(uint8_t index_width, const SelectionVector &dict_sel, idx_t count, Allocator &allocator,
-                               vector<AllocatedData> &buffers, vector<Vector> &vectors) {
+static void ScatterDictIndices(uint8_t index_width, const SelectionVector &dict_sel, idx_t count,
+                               irs::TrackedAllocator<> allocator, vector<AllocatedData> &buffers,
+                               vector<Vector> &vectors) {
 	switch (index_width) {
 	case sizeof(uint8_t):
 		ScatterDictIndices<uint8_t>(dict_sel, count, LogicalType::UTINYINT, allocator, buffers, vectors);
@@ -1072,14 +1073,14 @@ void JoinHashTable::AllocatePointerTable() {
 		auto current_capacity = hash_map.GetSize() / sizeof(ht_entry_t);
 		if (capacity > current_capacity) {
 			// Need more space
-			hash_map = buffer_manager.GetBufferAllocator().TryAllocateHuge(capacity * sizeof(ht_entry_t));
+			hash_map = AllocatedData::TryAllocateHuge(buffer_manager.GetBufferAllocator(), capacity * sizeof(ht_entry_t));
 		} else {
 			// Just use the current hash map
 			capacity = current_capacity;
 		}
 	} else {
 		// Allocate a hash map
-		hash_map = buffer_manager.GetBufferAllocator().TryAllocateHuge(capacity * sizeof(ht_entry_t));
+		hash_map = AllocatedData::TryAllocateHuge(buffer_manager.GetBufferAllocator(), capacity * sizeof(ht_entry_t));
 	}
 	D_ASSERT(hash_map.GetSize() == capacity * sizeof(ht_entry_t));
 
@@ -2542,7 +2543,7 @@ static void ResetMarkJoinInfo(JoinHashTable &ht) {
 			correlated_aggregates.emplace_back(aggr);
 			payload_types.push_back(aggr.GetReturnType());
 		}
-		auto &allocator = BufferAllocator::Get(ht.context);
+		auto allocator = BufferAllocator::Get(ht.context);
 		info.correlated_counts = make_uniq<GroupedAggregateHashTable>(ht.context, allocator, info.correlated_types,
 		                                                              payload_types, std::move(correlated_aggregates));
 		info.group_chunk.Reset();
@@ -2883,7 +2884,7 @@ void JoinHashTable::BuildDictionaryArrays(const PhysicalHashJoin &op) {
 	// index 0, which belongs to a real row, and following it walks an unrelated chain.
 	const auto has_chains = chains_longer_than_one.load(std::memory_order_relaxed);
 	if (has_chains) {
-		aux_next_ptrs = buffer_manager.GetBufferAllocator().Allocate((build_count + 1) * sizeof(data_ptr_t));
+		aux_next_ptrs = AllocatedData(buffer_manager.GetBufferAllocator(), (build_count + 1) * sizeof(data_ptr_t));
 		aux_next_ptrs_data = reinterpret_cast<data_ptr_t *>(aux_next_ptrs.get());
 		aux_next_ptrs_data[build_count] = nullptr;
 		Store<uint32_t>(static_cast<uint32_t>(build_count), dead_end.get() + pointer_offset);

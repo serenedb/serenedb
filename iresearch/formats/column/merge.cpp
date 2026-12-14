@@ -52,7 +52,7 @@ namespace {
 class DistinctMerger {
  public:
   explicit DistinctMerger(TrackedAllocator<> alloc)
-    : _alloc{alloc}, _buffers{DuckAllocator(alloc)} {}
+    : _alloc{alloc}, _buffers{alloc} {}
 
   void Begin(DistinctStats mode) {
     _mode = mode;
@@ -79,7 +79,7 @@ class DistinctMerger {
 
  private:
   TrackedAllocator<> _alloc;
-  duckdb::Allocator _buffers;
+  TrackedAllocator<> _buffers;
   DistinctStats _mode = DistinctStats::None;
   duckdb::shared_ptr<duckdb::DistinctStatistics> _distinct;
   duckdb::Vector _hashes{duckdb::LogicalType::HASH, nullptr};

@@ -35,7 +35,7 @@ public:
 	};
 
 	//! A scheduler lets the reads of one fetch of a remote file run at the same time
-	IPCFileStreamReader(FileSystem &fs, unique_ptr<FileHandle> handle, Allocator &allocator,
+	IPCFileStreamReader(FileSystem &fs, unique_ptr<FileHandle> handle, irs::TrackedAllocator<> allocator,
 	                    optional_ptr<TaskScheduler> scheduler = nullptr, shared_ptr<MappedRowSource> rows = nullptr,
 	                    shared_ptr<RowSource> host = nullptr, QueryContext context = QueryContext());
 

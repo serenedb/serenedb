@@ -4,6 +4,8 @@
 
 namespace duckdb {
 
+static_assert(sizeof(ConstantExpression) == 80);
+
 ConstantExpression::ConstantExpression() : ParsedExpression(ExpressionType::VALUE_CONSTANT, ExpressionClass::CONSTANT) {
 }
 

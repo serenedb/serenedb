@@ -24,6 +24,7 @@
 #include <iresearch/common/serializer/memory_stream.hpp>
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/common/value_operations/value_operations.hpp>
+#include <iresearch/parser/expression/constant_expression.hpp>
 #include <iresearch/parser/literal.hpp>
 #include <limits>
 #include <string>
@@ -255,6 +256,21 @@ TEST(LiteralTest, AssignmentKeepsTheValueOrTheText) {
   EXPECT_EQ(literal.ToString(), "-16");
   literal = copy;
   EXPECT_TRUE(literal == copy);
+}
+
+TEST(LiteralTest, CopiedConstantHoldsTheSameLiteral) {
+  auto number = duckdb::ConstantExpression::Number("-0x10");
+  number->SetAlias(duckdb::Identifier{"n"});
+  const auto number_copy = number->Copy();
+  EXPECT_TRUE(number_copy->Equals(*number));
+  EXPECT_EQ(number_copy->GetAlias(), number->GetAlias());
+  EXPECT_EQ(number_copy->ToString(), "-16");
+  const auto text = duckdb::ConstantExpression::String(
+    "a string longer than the inline buffer holds");
+  const auto text_copy = text->Copy();
+  EXPECT_TRUE(text_copy->Equals(*text));
+  EXPECT_EQ(text_copy->Cast<duckdb::ConstantExpression>().GetLiteral().text,
+            "a string longer than the inline buffer holds");
 }
 
 }  // namespace

@@ -369,6 +369,16 @@ def generate_subclass_copy(entry):
             '}',
         ]
 
+    if class_name == 'ConstantExpression':
+        return [
+            'unique_ptr<ParsedExpression> ConstantExpression::Copy() const {',
+            '\tStackDepth::Check();',
+            '\tauto copy = make_uniq<ConstantExpression>(std::in_place, [&] { return literal; });',
+            '\tcopy->CopyBase(*this);',
+            '\treturn std::move(copy);',
+            '}',
+        ]
+
     lines = [f'unique_ptr<ParsedExpression> {class_name}::Copy() const {{', '\tStackDepth::Check();']
     lines.append(f'\tauto copy = duckdb::unique_ptr<{class_name}>(new {class_name}());')
 

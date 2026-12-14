@@ -31,6 +31,14 @@
 #pragma clang diagnostic ignored "-Wunused-function"
 #pragma clang diagnostic ignored "-Wunreachable-code-break"
 #define YY_FATAL_ERROR(msg) throw std::runtime_error(msg)
+
+namespace {
+
+bool ParseNumber(const char* begin, const char* end, auto& value) {
+  return fast_float::from_chars(begin, end, value).ec == std::errc{};
+}
+
+}  // namespace
 %}
 
 %option noyywrap
@@ -124,16 +132,15 @@ PWORD       ([^ \t\r\n"~*?\\]|{ESCAPED})
                             }
 ":"                         { return COLON; }
 "^"                         { return CARET; }
-"~"{DIGIT}*("."{DIGIT}+)?   {
+<INITIAL,PHRASE_BODY>"~"{DIGIT}*("."{DIGIT}+)?  {
                               /* Lucene's `FUZZY_SLOP`: an edit distance after
                                  a term, a slop after a phrase, and the two
                                  are one token so that `the~2` cannot read as
                                  a fuzzy `the` beside the term `2`. */
                               yylval->fuzzy.has_value = yyleng > 1;
                               if (yylval->fuzzy.has_value) {
-                                fast_float::from_chars(yytext + 1,
-                                                       yytext + yyleng,
-                                                       yylval->fuzzy.value);
+                                ParseNumber(yytext + 1, yytext + yyleng,
+                                            yylval->fuzzy.value);
                               }
                               return FUZZY;
                             }
@@ -148,9 +155,8 @@ PWORD       ([^ \t\r\n"~*?\\]|{ESCAPED})
 
 {DIGIT}+"."{DIGIT}+         {
                               yylval->flt.fits =
-                                fast_float::from_chars(yytext, yytext + yyleng,
-                                                       yylval->flt.value)
-                                  .ec == std::errc{};
+                                ParseNumber(yytext, yytext + yyleng,
+                                            yylval->flt.value);
                               yylval->flt.text = {yytext,
                                                   static_cast<size_t>(yyleng)};
                               return FLOAT;
@@ -158,9 +164,8 @@ PWORD       ([^ \t\r\n"~*?\\]|{ESCAPED})
 
 {DIGIT}+                    {
                               yylval->num.fits =
-                                fast_float::from_chars(yytext, yytext + yyleng,
-                                                       yylval->num.value)
-                                  .ec == std::errc{};
+                                ParseNumber(yytext, yytext + yyleng,
+                                            yylval->num.value);
                               yylval->num.text = {yytext,
                                                   static_cast<size_t>(yyleng)};
                               return NUMBER;
@@ -172,50 +177,25 @@ PWORD       ([^ \t\r\n"~*?\\]|{ESCAPED})
 
 <PHRASE_BODY>[ \t\r\n]+    { /* Skip whitespace */ }
 
-<PHRASE_BODY>{DIGIT}+"-*"   {
-                              if (fast_float::from_chars(yytext,
-                                                         yytext + yyleng - 2,
-                                                         yylval->gap.min)
-                                      .ec != std::errc{} ||
-                                  yylval->gap.min ==
-                                    irs::pos_limits::kOpenGap) {
-                                return YYUNDEF;
-                              }
-                              yylval->gap.max = irs::pos_limits::kOpenGap;
-                              return GAP;
-                            }
-
-<PHRASE_BODY>{DIGIT}+"-"{DIGIT}+  {
+<PHRASE_BODY>{DIGIT}+"-"({DIGIT}+|"*")  {
                               /* A gap: how far the part after it may sit from
-                                 the part before it, rather than next to it. */
+                                 the part before it, rather than next to it. A
+                                 star leaves the distance open. */
                               const char* dash = std::strchr(yytext, '-');
-                              const char* end = yytext + yyleng;
-                              if (fast_float::from_chars(yytext, dash,
-                                                         yylval->gap.min)
-                                      .ec != std::errc{} ||
-                                  fast_float::from_chars(dash + 1, end,
-                                                         yylval->gap.max)
-                                      .ec != std::errc{} ||
-                                  yylval->gap.max ==
-                                    irs::pos_limits::kOpenGap ||
-                                  yylval->gap.min > yylval->gap.max) {
-                                return YYUNDEF;
+                              const bool open = dash[1] == '*';
+                              auto& [min, max] = yylval->gap.value;
+                              max = irs::pos_limits::max();
+                              yylval->gap.fits =
+                                ParseNumber(yytext, dash, min) &&
+                                (open ||
+                                 ParseNumber(dash + 1, yytext + yyleng, max)) &&
+                                min <= max && max <= irs::pos_limits::max();
+                              if (open) {
+                                max = irs::pos_limits::kOpenGap;
                               }
+                              yylval->gap.text = {yytext,
+                                                  static_cast<size_t>(yyleng)};
                               return GAP;
-                            }
-
-<PHRASE_BODY>"~"{DIGIT}*("."{DIGIT}+)?  {
-                              /* Lucene's `FUZZY_SLOP`: an edit distance after
-                                 a term, a slop after a phrase, and the two
-                                 are one token so that `the~2` cannot read as
-                                 a fuzzy `the` beside the term `2`. */
-                              yylval->fuzzy.has_value = yyleng > 1;
-                              if (yylval->fuzzy.has_value) {
-                                fast_float::from_chars(yytext + 1,
-                                                       yytext + yyleng,
-                                                       yylval->fuzzy.value);
-                              }
-                              return FUZZY;
                             }
 
 <PHRASE_BODY>{PWORD}+\*     {

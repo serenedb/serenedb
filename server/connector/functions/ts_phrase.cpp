@@ -290,14 +290,7 @@ void EmitPhrase(BoolTarget parent, const FilterContext& ctx,
                 const SearchColumnInfo& column_info,
                 irs::ByPhraseOptions&& options, std::string_view label,
                 std::string_view hint) {
-  if (const auto width = options.MaxWidth(); width > irs::pos_limits::max()) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG(label, " phrase is too wide: its gaps add up to ", width,
-              " positions (at most ", irs::pos_limits::max(), ")"),
-      ERR_HINT("Narrow the gaps: a column value holds at most ",
-               irs::pos_limits::max(), " token positions."));
-  }
+  options.CheckWidth();
   if (auto term = PlanPhrase(QueryShingle(ctx, column_info), column_info,
                              options, label, hint, ctx.client_context)) {
     AddTerm(MaybeNegated(parent, ctx, column_info), column_info.field_id,
@@ -451,11 +444,12 @@ void FromPhrase(BoolTarget filter, const FilterContext& ctx,
                       ERR_MSG("ts_phrase slop must be >= 0, got ", slop_raw),
                       ERR_HINT(kSyntaxHint));
     }
-    if (slop_raw > kMaxSlop) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                      ERR_MSG("ts_phrase slop too large: ", slop_raw,
-                              " (at most ", kMaxSlop, ")"),
-                      ERR_HINT(kSyntaxHint));
+    if (slop_raw > irs::ByPhraseOptions::kMaxSlop) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("ts_phrase slop too large: ", slop_raw, " (at most ",
+                irs::ByPhraseOptions::kMaxSlop, ")"),
+        ERR_HINT(kSyntaxHint));
     }
     arg_slop = slop_raw;
   }
@@ -472,17 +466,13 @@ void FromPhrase(BoolTarget filter, const FilterContext& ctx,
 
   const auto slop =
     arg_slop ? static_cast<irs::PosAttr::value_t>(*arg_slop) : ctx.slop;
-  if (slop > 0) {
-    for (const auto& info : options) {
-      if (info.offs_min != info.offs_max) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-          ERR_MSG("slop is incompatible with interval gaps ([min, max])"),
-          ERR_HINT("Use exact gaps (single INTEGER) with slop, or drop it."));
-      }
-    }
-    options.set_slop(slop);
+  if (slop > 0 && options.HasIntervals()) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("slop is incompatible with interval gaps ([min, max])"),
+      ERR_HINT("Use exact gaps (single INTEGER) with slop, or drop it."));
   }
+  options.set_slop(slop);
   EmitPhrase(filter, ctx, column_info, std::move(options), "ts_phrase",
              "or query with a single-term ts_phrase / ts_like");
 }

@@ -25,7 +25,6 @@
 #include <util/utf.h>
 
 #include <algorithm>
-#include <limits>
 #include <optional>
 #include <ranges>
 #include <span>
@@ -269,15 +268,7 @@ struct ParserContext {
     SDB_ASSERT(phrase != nullptr);
     auto& f = *phrase;
     phrase = nullptr;
-    if (const auto width = f.options().MaxWidth();
-        width > irs::pos_limits::max()) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-        ERR_MSG("the phrase is too wide: its gaps add up to ", width,
-                " positions (at most ", irs::pos_limits::max(), ")"),
-        ERR_HINT("Narrow the gaps: a column value holds at most ",
-                 irs::pos_limits::max(), " token positions."));
-    }
+    f.options().CheckWidth();
     return f;
   }
 
@@ -297,16 +288,14 @@ struct ParserContext {
   }
 
   void SetSlop(irs::Filter* f, float value) {
-    constexpr auto kMaxSlop = std::numeric_limits<uint16_t>::max();
-    if (value > kMaxSlop) {
+    if (value > irs::ByPhraseOptions::kMaxSlop) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                      ERR_MSG("slop too large (at most ", kMaxSlop, ")"));
+                      ERR_MSG("slop too large (at most ",
+                              irs::ByPhraseOptions::kMaxSlop, ")"));
     }
     const auto slop = static_cast<irs::PosAttr::value_t>(value);
     auto& options = *irs::utils::downCast<irs::ByPhrase>(*f).mutable_options();
-    if (slop > 0 && absl::c_any_of(options, [](const auto& info) {
-          return info.offs_min != info.offs_max;
-        })) {
+    if (slop > 0 && options.HasIntervals()) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("slop is incompatible with interval gaps (min-max)"),

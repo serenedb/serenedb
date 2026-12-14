@@ -87,9 +87,11 @@ std::vector<PhrasePosition> WordsOf(const PhraseQuery& query,
     auto& position = words[i];
     if (i != 0) {
       const auto& gap = query.positions[i];
-      position.open = gap.offs_max == pos_limits::kOpenGap;
       position.gap_min = int64_t{gap.offs_min} - 1;
-      position.gap_max = position.open ? 0 : int64_t{gap.offs_max} - 1;
+      position.gap_max = int64_t{gap.offs_max} - 1;
+      if (pos_limits::IsOpenGap(gap.offs_max)) {
+        position.gap_max.reset();
+      }
     }
     for (auto j = state.offsets[i]; j != state.offsets[i + 1]; ++j) {
       const auto* name = names.Find(*state.reader, state.metas[j]);

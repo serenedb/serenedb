@@ -338,13 +338,9 @@ struct FilterPrinter {
     for (const auto& part : options) {
       std::string part_str;
       part.part.visit(PhrasePartVisitor{.out = &part_str});
-      absl::StrAppend(&s, part_str, "(", part.offs_min, ", ");
-      if (irs::pos_limits::IsOpenGap(part.offs_max)) {
-        absl::StrAppend(&s, "*");
-      } else {
-        absl::StrAppend(&s, part.offs_max);
-      }
-      absl::StrAppend(&s, ")", "; ");
+      const bool open = irs::pos_limits::IsOpenGap(part.offs_max);
+      absl::StrAppend(&s, part_str, "(", part.offs_min, ", ",
+                      open ? "*" : absl::StrCat(part.offs_max), "); ");
     }
     return s;
   }

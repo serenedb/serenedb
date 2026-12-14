@@ -2254,14 +2254,15 @@ TEST_F(LuceneParserTest, PhraseWithGap) {
 TEST_F(LuceneParserTest, PhraseGapOutOfRangeIsRefused) {
   for (const auto* query :
        {"\"a 4294967296-* b\"", "\"a 7-* b 4294967296-* c\"",
-        "\"a 4294967295-* b\"", "\"a 1-4294967296 b\"", "\"a 99999999999-1 b\"",
-        "\"a 0-4294967295 b\"", "\"a 5-2 b\""}) {
+        "\"a 4294967295-* b\"", "\"a 2147483648-* b\"", "\"a 1-4294967296 b\"",
+        "\"a 99999999999-1 b\"", "\"a 0-4294967295 b\"", "\"a 0-2147483648 b\"",
+        "\"a 5-2 b\""}) {
     SCOPED_TRACE(query);
     irs::BooleanFilter fresh;
     irs::ParserContext fresh_ctx{fresh, kFieldId, irs::StringLayout::kStrings,
                                  *tokenizer};
     fresh_ctx.fields = &any_field;
-    EXPECT_FALSE(irs::ParseQuery(fresh_ctx, query));
+    EXPECT_ANY_THROW(irs::ParseQuery(fresh_ctx, query));
   }
 }
 

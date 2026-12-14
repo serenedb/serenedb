@@ -22,7 +22,10 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
+
 #include <functional>
+#include <limits>
 #include <memory>
 #include <set>
 #include <variant>
@@ -78,6 +81,13 @@ class ByPhraseOptions {
 
     bool operator==(const PhrasePartInfo& other) const = default;
   };
+
+  static constexpr PosAttr::value_t kMaxSlop =
+    std::numeric_limits<uint16_t>::max();
+
+  static PosAttr::value_t WidthOf(const PhrasePartInfo& info) noexcept {
+    return pos_limits::IsOpenGap(info.offs_max) ? info.offs_min : info.offs_max;
+  }
 
   static SlotKind KindOf(const PhrasePart& part) noexcept {
     if (std::holds_alternative<ByTermOptions>(part) ||
@@ -145,13 +155,11 @@ class ByPhraseOptions {
 
   size_t size() const noexcept { return _phrase.size(); }
 
-  uint64_t MaxWidth() const noexcept {
-    uint64_t width = 0;
-    for (const auto& info : _phrase) {
-      width +=
-        pos_limits::IsOpenGap(info.offs_max) ? info.offs_min : info.offs_max;
-    }
-    return width;
+  void CheckWidth() const;
+
+  bool HasIntervals() const noexcept {
+    return absl::c_any_of(
+      _phrase, [](const auto& info) { return info.offs_min != info.offs_max; });
   }
 
   auto begin() const noexcept { return _phrase.begin(); }

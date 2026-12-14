@@ -60,6 +60,11 @@ struct StringSpan {
     size_t len;
     operator std::string_view() const { return {data, len}; }
 };
+
+struct GapSpan {
+    uint32_t min;
+    uint32_t max;
+};
 }
 
 %{
@@ -86,7 +91,7 @@ void yyerror(irs::ParserContext& ctx, yyscan_t yyscanner, const char *s);
     // else, the same way a number is.
     struct { float value; bool fits; StringSpan text; } flt;
     float fnum;
-    struct { uint32_t min; uint32_t max; } gap;
+    struct { GapSpan value; bool fits; StringSpan text; } gap;
     irs::Filter* filter;
 }
 
@@ -221,7 +226,8 @@ phrase:
 phrase_body:
     phrase_part
     | phrase_body phrase_part
-    | phrase_body GAP               { ctx.SetGap($2.min, $2.max); }
+    | phrase_body GAP               { const auto [min, max] = ctx.Checked($2);
+                                      ctx.SetGap(min, max); }
         phrase_part
     ;
 

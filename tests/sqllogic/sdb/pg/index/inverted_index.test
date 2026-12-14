@@ -208,7 +208,7 @@ HINT: Example: ts_phrase('quick brown fox') or ts_phrase('a', 1, 'b', slop := 2)
 query error
 SELECT a FROM foo_idx WHERE b @@ ts_phrase('quick', 2147483646, 'brown', 0, 'fox');
 ----
-db error: ERROR: ts_phrase phrase is too wide: its gaps add up to 2147483648 positions (at most 2147483647)
+db error: ERROR: phrase is too wide: its gaps add up to 2147483648 positions (at most 2147483647)
 HINT: Narrow the gaps: a column value holds at most 2147483647 token positions.
 
 

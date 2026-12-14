@@ -183,8 +183,7 @@ class Emitter {
     };
     absl::InlinedVector<Element, 8> elements;
     for (const auto& position : subject.phrase) {
-      if (position.open || position.gap_min != position.gap_max ||
-          position.gap_min < 0) {
+      if (position.gap_min != position.gap_max || position.gap_min < 0) {
         elements.push_back({&position, true});
       } else {
         elements.insert(elements.end(), static_cast<size_t>(position.gap_min),
@@ -203,12 +202,11 @@ class Emitter {
             return duckdb::string_t{j == 0 ? "max" : "min"};
           },
           [&](duckdb::idx_t j) {
-            if (j == 0 && position->open) {
-              _builder->EmitNull();
+            const auto bound = j == 0 ? position->gap_max : position->gap_min;
+            if (bound) {
+              _builder->EmitFixed(VariantLogicalType::INT64, *bound);
             } else {
-              _builder->EmitFixed(
-                VariantLogicalType::INT64,
-                j == 0 ? position->gap_max : position->gap_min);
+              _builder->EmitNull();
             }
           });
       } else if (position->terms.size() == 1) {

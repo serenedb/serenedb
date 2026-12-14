@@ -605,23 +605,35 @@ HINT: Example: ts_phrase('quick brown fox') or ts_phrase('a', 1, 'b', slop := 2)
 
 
 query error
-SELECT a FROM og_txt WHERE b @@ ('brown' ## [0, 4294967294] ## 'fox');
+SELECT a FROM og_txt WHERE b @@ ('brown' ## [0, 2147483647] ## 'fox');
 ----
-db error: ERROR: No function matches the given name and argument types '##(STRING_LITERAL, BIGINT[])'. You might need to add explicit type casts.
-	Candidate functions:
-	"##"(col0 point, col1 line, /) -> point
-	"##"(col0 point, col1 lseg, /) -> point
-	"##"(col0 point, col1 box, /) -> point
-	"##"(col0 line, col1 lseg, /) -> point
-	"##"(col0 lseg, col1 lseg, /) -> point
-	"##"(col0 lseg, col1 box, /) -> point
-	"##"(col0 TSQUERY, col1 TSQUERY, /) -> TSQUERY
-	"##"(col0 VARCHAR, col1 VARCHAR, /) -> TSQUERY
-	"##"(col0 VARCHAR, col1 INTEGER, /) -> TSQUERY
-	"##"(col0 VARCHAR, col1 INTEGER[], /) -> TSQUERY
-	"##"(col0 BLOB, col1 VARCHAR, /) -> TSQUERY
-	"##"(col0 BLOB, col1 INTEGER, /) -> TSQUERY
-	"##"(col0 BLOB, col1 INTEGER[], /) -> TSQUERY
+db error: ERROR: ## gap too large: 2147483647 (at most 2147483646)
+HINT: Use a literal INTEGER (e.g. ts_phrase('a') ## 1 ## 'b') or a 2-element INTEGER[] interval.
+
+
+query error
+SELECT a FROM og_pos WHERE b @@ to_tsquery('"brown 1-4294967295 fox"');
+----
+db error: ERROR: number out of range: 1-4294967295
+
+
+query error
+SELECT a FROM og_pos WHERE b @@ to_tsquery('"brown 2147483648-* fox"');
+----
+db error: ERROR: number out of range: 2147483648-*
+
+
+query error
+SELECT a FROM og_pos WHERE b @@ to_tsquery('"brown 3-2 fox"');
+----
+db error: ERROR: number out of range: 3-2
+
+
+query error
+SELECT a FROM og_pos WHERE b @@ to_tsquery('"brown 2147483647-* quick fox"');
+----
+db error: ERROR: phrase is too wide: its gaps add up to 2147483648 positions (at most 2147483647)
+HINT: Narrow the gaps: a column value holds at most 2147483647 token positions.
 
 
 # ----------------------------------------------------------------------
@@ -730,6 +742,38 @@ LIMIT 1;
 ----
 phrase	description
 ["brown",{"max":1,"min":-1},"fox"]	weight(b:"brown ?{-1,1} fox")
+
+# ----------------------------------------------------------------------
+# Highlighting marks each minimal occurrence, from its first word to its last.
+# ----------------------------------------------------------------------
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY og_words_offs AS split_text(case := 'lower') WITH (frequency, position, offset);
+
+statement ok
+CREATE TABLE og_marks (a INTEGER PRIMARY KEY, b VARCHAR);
+
+statement ok
+INSERT INTO og_marks VALUES (1, 'sun sun x moon moon sun moon'), (2, 'moon sun'), (3, 'sun moon x star');
+
+statement ok
+CREATE INDEX og_marks_offs ON og_marks USING inverted (a, b og_words_offs);
+
+statement ok
+VACUUM (FLUSH_TABLE) og_marks;
+
+query
+SELECT a, ts_highlight(b, ts_offsets(b)) AS h FROM og_marks_offs WHERE b @@ ts_phrase('sun', [0, NULL], 'moon') ORDER BY a;
+----
+a	h
+1	sun <b>sun x moon</b> moon <b>sun moon</b>
+3	<b>sun moon</b> x star
+
+query
+SELECT a, ts_highlight(b, ts_offsets(b)) AS h FROM og_marks_offs WHERE b @@ to_tsquery('"s* 1-* moon 1-2 *ta*"') ORDER BY a;
+----
+a	h
+3	<b>sun moon x star</b>
 
 # ----------------------------------------------------------------------
 # The values of an array column are contiguous, so an open gap matches across elements.

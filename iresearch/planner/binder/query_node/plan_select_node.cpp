@@ -17,6 +17,8 @@
 
 #include <absl/algorithm/container.h>
 
+#include <bit>
+
 namespace duckdb {
 
 unique_ptr<LogicalOperator> Binder::PlanFilter(unique_ptr<Expression> condition, unique_ptr<LogicalOperator> root) {
@@ -279,15 +281,22 @@ unique_ptr<LogicalOperator> Binder::PlanLateralAliases(BoundSelectNode &statemen
 
 bool Binder::PlanSortInput(BoundSelectNode &statement, LogicalProjection &projection,
                            unique_ptr<LogicalOperator> &root, unique_ptr<LogicalOperator> &offset) {
+	static constexpr idx_t WORD_BITS = 64;
 	auto &select_list = projection.expressions;
 	auto &modifiers = statement.modifiers;
-	const auto splits = [](const unique_ptr<BoundResultModifier> &modifier) {
-		return modifier->type != ResultModifierType::DISTINCT_MODIFIER;
-	};
-	const auto is_volatile = [](const unique_ptr<Expression> &expr) {
-		return expr->IsVolatile();
-	};
-	if (absl::c_none_of(modifiers, splits) || absl::c_none_of(select_list, is_volatile)) {
+	if (absl::c_all_of(modifiers, [](const unique_ptr<BoundResultModifier> &modifier) {
+		    return modifier->type == ResultModifierType::DISTINCT_MODIFIER;
+	    })) {
+		return false;
+	}
+	absl::InlinedVector<uint64_t, 4> postpone((select_list.size() + WORD_BITS - 1) / WORD_BITS);
+	bool any_volatile = false;
+	for (idx_t i = 0; i < select_list.size(); i++) {
+		const bool is_volatile = select_list[i]->IsVolatile();
+		postpone[i / WORD_BITS] |= uint64_t {is_volatile} << i % WORD_BITS;
+		any_volatile |= is_volatile;
+	}
+	if (!any_volatile) {
 		return false;
 	}
 	const bool skipping = SkipsRows(*modifiers.back());
@@ -296,29 +305,30 @@ bool Binder::PlanSortInput(BoundSelectNode &statement, LogicalProjection &projec
 			ForEachKey(*modifiers[i], visit);
 		}
 	};
-	vector<bool> postpone(select_list.size());
-	for (idx_t i = 0; i < select_list.size(); i++) {
-		postpone[i] = select_list[i]->IsVolatile();
-	}
 	for_each_key([&](const unique_ptr<Expression> &key) {
 		ExpressionIterator::VisitExpressionClass(*key, ExpressionClass::BOUND_COLUMN_REF, [&](const Expression &child) {
 			auto &column_ref = child.Cast<BoundColumnRefExpression>();
 			if (column_ref.Depth() == 0) {
 				D_ASSERT(column_ref.Binding().table_index == statement.projection_index);
-				postpone[column_ref.Binding().column_index.GetIndex()] = false;
+				const auto column = column_ref.Binding().column_index.GetIndex();
+				postpone[column / WORD_BITS] &= ~(uint64_t {1} << column % WORD_BITS);
 			}
 		});
 	});
-	if (!absl::c_linear_search(postpone, true)) {
+	idx_t postponed = 0;
+	for (const auto word : postpone) {
+		postponed += NumericCast<idx_t>(std::popcount(word));
+	}
+	if (postponed == 0) {
 		return false;
 	}
 	const auto index = GenerateTableIndex();
 	vector<unique_ptr<Expression>> expressions;
-	expressions.reserve(select_list.size());
+	expressions.reserve(select_list.size() - postponed);
 	column_binding_map_t<ColumnBinding> lowered;
-	lowered.reserve(select_list.size());
+	lowered.reserve(select_list.size() - postponed);
 	for (idx_t i = 0; i < select_list.size(); i++) {
-		if (postpone[i]) {
+		if (postpone[i / WORD_BITS] >> i % WORD_BITS & 1) {
 			continue;
 		}
 		auto &expr = select_list[i];
@@ -332,24 +342,24 @@ bool Binder::PlanSortInput(BoundSelectNode &statement, LogicalProjection &projec
 		expressions.push_back(std::move(expr));
 		expr = std::move(ref);
 	}
-	for (idx_t i = 0; i < select_list.size(); i++) {
-		if (!postpone[i]) {
-			continue;
+	for (idx_t word = 0; word < postpone.size(); word++) {
+		for (auto bits = postpone[word]; bits != 0; bits &= bits - 1) {
+			ExpressionIterator::VisitExpressionClassMutable(
+			    select_list[word * WORD_BITS + NumericCast<idx_t>(std::countr_zero(bits))],
+			    ExpressionClass::BOUND_COLUMN_REF, [&](unique_ptr<Expression> &child) {
+				    auto &column_ref = child->Cast<BoundColumnRefExpression>();
+				    if (column_ref.Depth() != 0) {
+					    return;
+				    }
+				    const auto passed =
+				        lowered.try_emplace(column_ref.Binding(), index, ProjectionIndex(expressions.size()));
+				    if (passed.second) {
+					    expressions.push_back(
+					        make_uniq<BoundColumnRefExpression>(column_ref.GetReturnType(), column_ref.Binding()));
+				    }
+				    column_ref.BindingMutable() = passed.first->second;
+			    });
 		}
-		ExpressionIterator::VisitExpressionClassMutable(
-		    select_list[i], ExpressionClass::BOUND_COLUMN_REF, [&](unique_ptr<Expression> &child) {
-			    auto &column_ref = child->Cast<BoundColumnRefExpression>();
-			    if (column_ref.Depth() != 0) {
-				    return;
-			    }
-			    const auto passed =
-			        lowered.try_emplace(column_ref.Binding(), index, ProjectionIndex(expressions.size()));
-			    if (passed.second) {
-				    expressions.push_back(
-				        make_uniq<BoundColumnRefExpression>(column_ref.GetReturnType(), column_ref.Binding()));
-			    }
-			    column_ref.BindingMutable() = passed.first->second;
-		    });
 	}
 	for_each_key([&](unique_ptr<Expression> &key) { RebindColumns(key, lowered); });
 	if (skipping) {

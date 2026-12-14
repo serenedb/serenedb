@@ -1076,3 +1076,22 @@ SELECT currval('vsl_s') AS calls;
 ----
 calls
 5
+
+
+statement ok
+SELECT setval('vsl_s', 1, false);
+
+
+query
+SELECT v0, c1, c62, v63, v64, c68, v69 FROM (SELECT nextval('vsl_s') * 0 + a AS v0, a AS c1, a AS c2, a AS c3, a AS c4, a AS c5, a AS c6, a AS c7, a AS c8, a AS c9, a AS c10, a AS c11, a AS c12, a AS c13, a AS c14, a AS c15, a AS c16, a AS c17, a AS c18, a AS c19, a AS c20, a AS c21, a AS c22, a AS c23, a AS c24, a AS c25, a AS c26, a AS c27, a AS c28, a AS c29, a AS c30, a AS c31, a AS c32, a AS c33, a AS c34, a AS c35, a AS c36, a AS c37, a AS c38, a AS c39, a AS c40, a AS c41, a AS c42, a AS c43, a AS c44, a AS c45, a AS c46, a AS c47, a AS c48, a AS c49, a AS c50, a AS c51, a AS c52, a AS c53, a AS c54, a AS c55, a AS c56, a AS c57, a AS c58, a AS c59, a AS c60, a AS c61, a AS c62, nextval('vsl_s') * 0 + a * 1000 AS v63, nextval('vsl_s') * 0 + a AS v64, a AS c65, a AS c66, a AS c67, a AS c68, a + nextval('vsl_s') * 0 AS v69 FROM vsl_t ORDER BY a DESC LIMIT 2 OFFSET 1) wide ORDER BY v0 DESC;
+----
+v0	c1	c62	v63	v64	c68	v69
+99	99	99	99000	99	99	99
+98	98	98	98000	98	98	98
+
+
+query
+SELECT currval('vsl_s') AS calls;
+----
+calls
+12

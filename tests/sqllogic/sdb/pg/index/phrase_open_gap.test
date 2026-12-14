@@ -614,19 +614,41 @@ HINT: Use a literal INTEGER (e.g. ts_phrase('a') ## 1 ## 'b') or a 2-element INT
 query error
 SELECT a FROM og_pos WHERE b @@ to_tsquery('"brown 1-4294967295 fox"');
 ----
-db error: ERROR: number out of range: 1-4294967295
+db error: ERROR: invalid phrase gap: 1-4294967295
+HINT: A gap N-M needs N <= M <= 2147483647. To search for this text, escape the dash: 1\-4294967295
 
 
 query error
 SELECT a FROM og_pos WHERE b @@ to_tsquery('"brown 2147483648-* fox"');
 ----
-db error: ERROR: number out of range: 2147483648-*
+db error: ERROR: invalid phrase gap: 2147483648-*
+HINT: A gap N-M needs N <= M <= 2147483647. To search for this text, escape the dash: 2147483648\-*
 
 
 query error
 SELECT a FROM og_pos WHERE b @@ to_tsquery('"brown 3-2 fox"');
 ----
-db error: ERROR: number out of range: 3-2
+db error: ERROR: invalid phrase gap: 3-2
+HINT: A gap N-M needs N <= M <= 2147483647. To search for this text, escape the dash: 3\-2
+
+
+statement ok
+CREATE TABLE og_score (a INTEGER PRIMARY KEY, b VARCHAR);
+
+statement ok
+INSERT INTO og_score VALUES (1, 'won 3-1 at home'), (2, 'won 3 home 1 at');
+
+statement ok
+CREATE INDEX og_score_pos ON og_score USING inverted (a, b og_words_pos);
+
+statement ok
+VACUUM (FLUSH_TABLE) og_score;
+
+query
+SELECT a FROM og_score_pos WHERE b @@ to_tsquery('"won 3\-1 at"');
+----
+a
+1
 
 
 query error

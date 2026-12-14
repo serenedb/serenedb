@@ -278,6 +278,20 @@ struct ParserContext {
     has_gap = true;
   }
 
+  void SetGap(const auto& gap) {
+    if (!gap.fits) {
+      const std::string_view text{gap.text};
+      const auto dash = text.find('-');
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("invalid phrase gap: ", text),
+        ERR_HINT("A gap N-M needs N <= M <= ", irs::pos_limits::max(),
+                 ". To search for this text, escape the dash: ",
+                 text.substr(0, dash), "\\", text.substr(dash)));
+    }
+    SetGap(gap.value.min, gap.value.max);
+  }
+
   auto Checked(const auto& number) {
     if (!number.fits) {
       THROW_SQL_ERROR(

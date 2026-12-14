@@ -714,7 +714,9 @@ Wildcard, fuzzy and proximity operators compose too — a prefix on one term plu
 
 <SqlLogicTest id="sql/functions/full_text_search/to_tsquery_gaps" />
 
-`N-*` leaves the distance open: `"quick 4-* dog"` needs `dog` at least four positions after `quick`, however far. Digits, a dash and a star inside the quotes are always a gap: to search for the prefix `19-`, escape the dash, as in `"covid 19\-*"`. `fn:ordered(a b c)` is `"a 1-* b 1-* c"`: the words in this order, anywhere after each other.
+`N-*` leaves the distance open: `"quick 4-* dog"` needs `dog` at least four positions after `quick`, however far. `fn:ordered(a b c)` is `"a 1-* b 1-* c"`: the words in this order, anywhere after each other.
+
+Inside the quotes, digits, a dash and then digits or a star are always read as a gap: `"the 1990-2000 era"` looks for `era` 1990 to 2000 positions after `the`, and `"won 3-1 at"` is an error, since the larger number comes first. To search for the text itself, escape the dash: `"the 1990\-2000 era"`, `"won 3\-1 at"`, or `"covid 19\-*"` for the prefix `19-`.
 
 <SqlLogicTest id="sql/functions/full_text_search/to_tsquery_open_gap" />
 

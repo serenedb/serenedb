@@ -226,8 +226,7 @@ phrase:
 phrase_body:
     phrase_part
     | phrase_body phrase_part
-    | phrase_body GAP               { const auto [min, max] = ctx.Checked($2);
-                                      ctx.SetGap(min, max); }
+    | phrase_body GAP               { ctx.SetGap($2); }
         phrase_part
     ;
 

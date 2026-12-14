@@ -88,6 +88,8 @@ class HnswQuery : public QueryBuilderImpl<HnswQuery> {
   void Widen(QuantizerReader& reader, HnswSearchScratch& scratch,
              std::vector<score_t>& spreads, uint32_t top_k) const;
 
+  score_t BestLeftOut(std::span<const ScoreDoc> hits) const;
+
   score_t KeepPassing(detail::TableFilter& filter,
                       std::span<const score_t> spreads,
                       std::vector<ScoreDoc>& hits) const;

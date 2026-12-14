@@ -1064,6 +1064,18 @@ std::vector<ScoreDoc> HnswQuery::RunSearch(
   return hits;
 }
 
+score_t HnswQuery::BestLeftOut(std::span<const ScoreDoc> hits) const {
+  if (_ef != 0 && hits.size() >= _ef) {
+    return std::ranges::min(hits, {}, &ScoreDoc::score).score;
+  }
+  const auto levels = _data->graph.Levels();
+  const bool whole =
+    _ef == 0 || _inner ||
+    hits.size() + absl::c_count(levels, uint8_t{0}) >= levels.size();
+  return whole ? std::numeric_limits<score_t>::lowest()
+               : std::numeric_limits<score_t>::infinity();
+}
+
 score_t HnswQuery::KeepPassing(detail::TableFilter& filter,
                                std::span<const score_t> spreads,
                                std::vector<ScoreDoc>& hits) const {
@@ -1079,16 +1091,15 @@ score_t HnswQuery::KeepPassing(detail::TableFilter& filter,
     checked = CheckNearestFirst(filter, _top_k, hits, passed);
   }
   const auto rejected = checked - passed.size();
-  const bool cut = _ef != 0 && hits.size() >= _ef;
   const bool enough =
     passed.size() >= _top_k && (spreads.empty() || 2 * rejected <= hits.size());
   auto left_out = std::numeric_limits<score_t>::lowest();
-  if (cut && rejected != 0 && !enough) {
-    const auto edge = std::ranges::min(hits, {}, &ScoreDoc::score).score;
+  if (rejected != 0 && !enough) {
+    const auto best = BestLeftOut(hits);
     const auto nearer = absl::c_count_if(
-      passed, [edge](const ScoreDoc& hit) { return hit.score >= edge; });
-    if (static_cast<size_t>(nearer) < _top_k && filter.MayPassBelow(edge)) {
-      left_out = edge;
+      passed, [best](const ScoreDoc& hit) { return hit.score >= best; });
+    if (static_cast<size_t>(nearer) < _top_k && filter.MayPassBelow(best)) {
+      left_out = best;
     }
   }
   hits = std::move(passed);

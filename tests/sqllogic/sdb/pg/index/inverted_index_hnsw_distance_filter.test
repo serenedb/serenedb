@@ -295,3 +295,37 @@ pk
 501
 502
 503
+
+# The walk over an inner product graph doesn't get to every row, and the rows it
+# misses are still in the answer.
+statement ok
+CREATE TABLE hdf_ip (pk INTEGER, emb FLOAT[4]);
+
+statement ok
+INSERT INTO hdf_ip SELECT i, list_transform(range(4), lambda x:
+  ((hash((i % 5) * 1000 + x) % 2000) / 1000.0 - 1) + ((hash(i * 1000 + x + 7) % 2000) / 1000.0 - 1) * 0.05)::FLOAT[4]
+FROM range(1500) t(i);
+
+statement ok
+CREATE INDEX hdf_ip_none ON hdf_ip USING inverted (pk, emb hnsw (metric = 'ip', quant = 'none'));
+
+statement ok
+CREATE INDEX hdf_ip_sq8 ON hdf_ip USING inverted (pk, emb hnsw (metric = 'ip'));
+
+foreach idx hdf_ip_none hdf_ip_sq8
+
+query
+SELECT pk % 5 AS cluster, count(*) AS rows FROM (
+  SELECT pk FROM ${idx}
+  WHERE emb <#> [0.5, 0.5, 0.5, 0.5]::FLOAT[4] > -0.33
+  ORDER BY emb <#> [0.5, 0.5, 0.5, 0.5]::FLOAT[4]
+  LIMIT 2000) t
+GROUP BY 1 ORDER BY 1;
+----
+cluster	rows
+0	300
+2	300
+3	300
+4	300
+
+endloop

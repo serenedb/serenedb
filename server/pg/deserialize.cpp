@@ -1317,6 +1317,7 @@ duckdb::idx_t DecodeColumn(DeserializeContext& ctx,
         ctx.column_failure = ctx.failure;
       }
       ctx.failure = {};
+      duckdb::FlatVector::SetNull(vec, offset + row, true);
       failed[row / 64] |= uint64_t{1} << (row % 64);
       ++failures;
     }

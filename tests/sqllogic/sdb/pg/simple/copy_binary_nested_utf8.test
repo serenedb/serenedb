@@ -442,3 +442,34 @@ SELECT substr(t, 63, 3) AS middle FROM cbn_long WHERE length(t) = 99;
 ----
 middle
 aéa
+
+
+statement ok
+CREATE TABLE cbn_filtered (t TEXT);
+
+
+statement ok
+COPY (SELECT '\x5047434f50590aff0d0a00'::BYTEA || '\x0000000000000000'::BYTEA
+  || repeat('\x000100000014'::BYTEA || repeat('a', 20)::BYTEA, 2100)
+  || '\x000100000014'::BYTEA || '\xff'::BYTEA || repeat('a', 19)::BYTEA
+  || '\xffff'::BYTEA)
+TO '${__TEST_DIR__}/cbn_filtered.bin' (FORMAT blob);
+
+
+statement error
+COPY cbn_filtered FROM '${__TEST_DIR__}/cbn_filtered.bin' (FORMAT binary) WHERE t = repeat('a', 20);
+----
+db error: ERROR: invalid byte sequence for encoding "UTF8": 0xff
+
+
+statement error
+SELECT count(*) FROM read_binary('${__TEST_DIR__}/cbn_filtered.bin', columns := {'t': 'TEXT'}) WHERE t = repeat('a', 20);
+----
+db error: ERROR: invalid byte sequence for encoding "UTF8": 0xff
+
+
+query
+SELECT count(*) AS n FROM cbn_filtered;
+----
+n
+0

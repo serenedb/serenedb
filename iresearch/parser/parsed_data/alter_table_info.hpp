@@ -545,12 +545,12 @@ struct AlterForeignKeyInfo : public AlterTableInfo {
 	                    AlterForeignKeyType type);
 	~AlterForeignKeyInfo() override;
 
-	AlterForeignKeyType type;
 	Identifier fk_table;
 	std::vector<Identifier> pk_columns;
 	std::vector<Identifier> fk_columns;
 	std::vector<PhysicalIndex> pk_keys;
 	std::vector<PhysicalIndex> fk_keys;
+	AlterForeignKeyType type;
 
 public:
 	std::unique_ptr<AlterInfo> Copy() const override;

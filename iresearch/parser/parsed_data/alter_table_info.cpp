@@ -848,9 +848,9 @@ AlterForeignKeyInfo::AlterForeignKeyInfo() : AlterTableInfo(AlterTableType::FORE
 AlterForeignKeyInfo::AlterForeignKeyInfo(const AlterEntryData &data, Identifier fk_table, std::vector<Identifier> pk_columns,
                                          std::vector<Identifier> fk_columns, std::vector<PhysicalIndex> pk_keys,
                                          std::vector<PhysicalIndex> fk_keys, AlterForeignKeyType type_p)
-    : AlterTableInfo(AlterTableType::FOREIGN_KEY_CONSTRAINT, data), type(type_p), fk_table(std::move(fk_table)),
+    : AlterTableInfo(AlterTableType::FOREIGN_KEY_CONSTRAINT, data), fk_table(std::move(fk_table)),
       pk_columns(std::move(pk_columns)), fk_columns(std::move(fk_columns)), pk_keys(std::move(pk_keys)),
-      fk_keys(std::move(fk_keys)) {
+      fk_keys(std::move(fk_keys)), type(type_p) {
 }
 AlterForeignKeyInfo::~AlterForeignKeyInfo() {
 }

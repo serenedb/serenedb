@@ -371,10 +371,10 @@ struct LayoutGate {
 class HashJoinGlobalSinkState : public GlobalSinkState {
 public:
 	HashJoinGlobalSinkState(const PhysicalHashJoin &op_p, ClientContext &context_p)
-	    : finalized(false), context(context_p), op(op_p), num_threads(TaskScheduler::QueryThreads(context)),
+	    : context(context_p), op(op_p), num_threads(TaskScheduler::QueryThreads(context)),
 	      temporary_memory_state(TemporaryMemoryManager::Get(context).Register(context)),
-	      initial_radix_bits(num_threads < 100 ? 4 : 5), active_local_states(0), total_size(0), max_partition_size(0),
-	      max_partition_count(0), probe_side_requirement(0), scanned_data(false) {
+	      initial_radix_bits(num_threads < 100 ? 4 : 5), finalized(false), active_local_states(0), total_size(0),
+	      max_partition_size(0), max_partition_count(0), probe_side_requirement(0), scanned_data(false) {
 		hash_table = op.InitializeHashTable(context, initial_radix_bits);
 
 		// For perfect hash join
@@ -449,8 +449,6 @@ public:
 	}
 
 public:
-	//! Whether or not the hash table has been finalized
-	bool finalized;
 	//! Whether we are doing an external + some sizes
 	bool external;
 	bool keep_local_hash_tables = false;
@@ -473,6 +471,8 @@ public:
 	std::unique_ptr<JoinHashTable> hash_table;
 	//! The perfect hash join executor (if any)
 	std::unique_ptr<PerfectHashJoinExecutor> perfect_join_executor;
+	//! Whether or not the hash table has been finalized
+	bool finalized;
 	//! The number of active local states
 	std::atomic<idx_t> active_local_states;
 

@@ -70,7 +70,7 @@ ClickHousePoolConnection ClickHouseConnectionPool::GetConnection() {
 
 std::unique_ptr<ClickHouseConnection> ClickHouseConnectionPool::CreateNewConnection() {
 	auto conn = ClickHouseConnection::Open(clickhouse_catalog.GetConnectionParams());
-	return make_uniq<ClickHouseConnection>(std::move(conn));
+	return std::make_unique<ClickHouseConnection>(std::move(conn));
 }
 
 bool ClickHouseConnectionPool::CheckConnectionHealthy(ClickHouseConnection &conn) {
@@ -97,9 +97,9 @@ void ClickHouseConnectionPool::ValidatePoolAcquireMode(ClientContext &context, S
 		if (context.TryGetCurrentSetting("ch_pool_max_connections", pool_size_val)) {
 			auto pool_size = pool_size_val.GetValue<uint64_t>();
 			if (pool_size == 0) {
-				string mode_str = dbconnector::pool::AcquireModeHelpers::ToString(mode);
 				throw InvalidInputException(
-				    "ch_pool_acquire_mode='%s' requires ch_pool_max_connections > 0 (pooling enabled)", mode_str);
+				    "ch_pool_acquire_mode='%s' requires ch_pool_max_connections > 0 (pooling enabled)",
+				    dbconnector::pool::AcquireModeHelpers::ToString(mode));
 			}
 		}
 	}

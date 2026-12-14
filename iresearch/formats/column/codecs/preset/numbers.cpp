@@ -79,7 +79,8 @@ void GatherValues(const WriteRows& rows, std::vector<V>& values,
     chunk.data.ToUnifiedFormat(format);
     const auto* source = duckdb::UnifiedVectorFormat::GetData<T>(format);
     const auto count = chunk.count;
-    if (count != 0 && !format.sel->IsSet() && format.validity.AllValid()) {
+    if (count != 0 && !format.sel->IsSet() &&
+        format.validity.CannotHaveNull()) {
       auto lo = source[0];
       auto hi = source[0];
       bool nan = false;
@@ -287,7 +288,7 @@ struct NumberScan final : SegmentScanState {
     if (!runs) [[unlikely]] {
       run_values.resize(STANDARD_VECTOR_SIZE);
       run_ends.resize(STANDARD_VECTOR_SIZE);
-      runs = duckdb::make_uniq<duckdb::Vector>(
+      runs = std::make_unique<duckdb::Vector>(
         type, reinterpret_cast<duckdb::data_ptr_t>(run_values.data()),
         STANDARD_VECTOR_SIZE);
     }
@@ -297,10 +298,10 @@ struct NumberScan final : SegmentScanState {
   duckdb::BufferHandle handle;
   preset::IntReader reader;
   std::vector<int64_t> wide;
-  duckdb::unique_ptr<duckdb::BaseStatistics> bounds;
+  std::unique_ptr<duckdb::BaseStatistics> bounds;
   std::vector<uint64_t> run_values;
   std::vector<uint32_t> run_ends;
-  duckdb::unique_ptr<duckdb::Vector> runs;
+  std::unique_ptr<duckdb::Vector> runs;
 };
 
 std::unique_ptr<SegmentScanState> InitScan(const ColumnSegment& segment) {

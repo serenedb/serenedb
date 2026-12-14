@@ -63,7 +63,7 @@ struct StatementProperties;
 
 struct FunctionStatisticsPruneInput {
 	FunctionStatisticsPruneInput(const BoundFunctionExpression &function_p, optional_ptr<FunctionData> bind_data_p,
-	                             const vector<optional_ptr<const BaseStatistics>> &child_stats_p)
+	                             const std::vector<optional_ptr<const BaseStatistics>> &child_stats_p)
 	    : function(function_p), bind_data(bind_data_p), child_stats(child_stats_p) {
 	}
 
@@ -72,7 +72,7 @@ struct FunctionStatisticsPruneInput {
 	optional_ptr<FunctionData> bind_data;
 
 	//! Statistics for each function argument (an entry is null if it could not be derived for that argument)
-	const vector<optional_ptr<const BaseStatistics>> &child_stats;
+	const std::vector<optional_ptr<const BaseStatistics>> &child_stats;
 
 	//! Convenience accessor: statistics of the i-th argument, or null if absent / not derivable
 	optional_ptr<const BaseStatistics> ChildStats(idx_t i) const {
@@ -82,14 +82,14 @@ struct FunctionStatisticsPruneInput {
 
 struct FunctionStatisticsInput {
 	FunctionStatisticsInput(BoundFunctionExpression &expr_p, optional_ptr<FunctionData> bind_data_p,
-	                        vector<BaseStatistics> &child_stats_p, unique_ptr<Expression> *expr_ptr_p)
+	                        std::vector<BaseStatistics> &child_stats_p, std::unique_ptr<Expression> *expr_ptr_p)
 	    : expr(expr_p), bind_data(bind_data_p), child_stats(child_stats_p), expr_ptr(expr_ptr_p) {
 	}
 
 	BoundFunctionExpression &expr;
 	optional_ptr<FunctionData> bind_data;
-	vector<BaseStatistics> &child_stats;
-	unique_ptr<Expression> *expr_ptr;
+	std::vector<BaseStatistics> &child_stats;
+	std::unique_ptr<Expression> *expr_ptr;
 	bool statistics_hidden = false;
 };
 
@@ -104,33 +104,33 @@ struct FunctionModifiedDatabasesInput {
 
 struct FunctionBindExpressionInput {
 	FunctionBindExpressionInput(ClientContext &context_p, BoundScalarFunction &bound_function,
-	                            optional_ptr<FunctionData> bind_data_p, vector<unique_ptr<Expression>> &children_p)
+	                            optional_ptr<FunctionData> bind_data_p, std::vector<std::unique_ptr<Expression>> &children_p)
 	    : context(context_p), bound_function(bound_function), bind_data(bind_data_p), children(children_p) {
 	}
 
 	ClientContext &context;
 	BoundScalarFunction &bound_function;
 	optional_ptr<FunctionData> bind_data;
-	vector<unique_ptr<Expression>> &children;
+	std::vector<std::unique_ptr<Expression>> &children;
 };
 
 struct FunctionUnbindInput {
-	FunctionUnbindInput(const BoundFunctionExpression &expression_p, vector<unique_ptr<ParsedExpression>> children_p);
+	FunctionUnbindInput(const BoundFunctionExpression &expression_p, std::vector<std::unique_ptr<ParsedExpression>> children_p);
 	~FunctionUnbindInput();
 
 	const BoundFunctionExpression &expression;
-	vector<unique_ptr<ParsedExpression>> children;
+	std::vector<std::unique_ptr<ParsedExpression>> children;
 };
 
 struct FunctionToStringInput {
 	FunctionToStringInput(const BoundScalarFunction &bound_function, optional_ptr<FunctionData> bind_data_p,
-	                      const vector<unique_ptr<Expression>> &children_p)
+	                      const std::vector<std::unique_ptr<Expression>> &children_p)
 	    : bound_function(bound_function), bind_data(bind_data_p), children(children_p) {
 	}
 
 	const BoundScalarFunction &bound_function;
 	optional_ptr<FunctionData> bind_data;
-	const vector<unique_ptr<Expression>> &children;
+	const std::vector<std::unique_ptr<Expression>> &children;
 
 	const Expression &GetChild(idx_t i) const {
 		return *children[i];
@@ -142,9 +142,9 @@ class BindScalarFunctionInput;
 //! The scalar function type
 typedef std::function<void(DataChunk &, ExpressionState &, Vector &)> scalar_function_t;
 //! The type to bind the scalar function and to create the function data
-typedef unique_ptr<FunctionData> (*bind_scalar_function_t)(BindScalarFunctionInput &input);
+typedef std::unique_ptr<FunctionData> (*bind_scalar_function_t)(BindScalarFunctionInput &input);
 //! The type to initialize a thread local state for the scalar function
-typedef unique_ptr<FunctionLocalState> (*init_local_state_t)(ExpressionState &state,
+typedef std::unique_ptr<FunctionLocalState> (*init_local_state_t)(ExpressionState &state,
                                                              const BoundFunctionExpression &expr,
                                                              FunctionData *bind_data);
 //! The type to directly access the selection vector of a scalar function
@@ -153,10 +153,10 @@ typedef idx_t (*scalar_function_select_t)(DataChunk &args, ExpressionState &stat
                                           optional_ptr<SelectionVector> true_sel,
                                           optional_ptr<SelectionVector> false_sel);
 //! The type to propagate statistics for this scalar function
-typedef unique_ptr<BaseStatistics> (*function_statistics_t)(ClientContext &context, FunctionStatisticsInput &input);
+typedef std::unique_ptr<BaseStatistics> (*function_statistics_t)(ClientContext &context, FunctionStatisticsInput &input);
 
 //! The type to bind lambda-specific parameter types
-typedef LogicalType (*bind_lambda_function_t)(ClientContext &context, const vector<LogicalType> &function_child_types,
+typedef LogicalType (*bind_lambda_function_t)(ClientContext &context, const std::vector<LogicalType> &function_child_types,
                                               idx_t parameter_idx, optional_ptr<BindLambdaContext> bind_lambda_context);
 
 //! The type to bind lambda-specific parameter types
@@ -164,19 +164,19 @@ typedef void (*get_modified_databases_t)(ClientContext &context, FunctionModifie
 
 typedef void (*function_serialize_t)(Serializer &serializer, const optional_ptr<FunctionData> bind_data,
                                      const BoundScalarFunction &function);
-typedef unique_ptr<FunctionData> (*function_deserialize_t)(Deserializer &deserializer, BoundScalarFunction &function);
+typedef std::unique_ptr<FunctionData> (*function_deserialize_t)(Deserializer &deserializer, BoundScalarFunction &function);
 
 //! The type to prune row groups based on statistics
 typedef FilterPropagateResult (*propagate_filter_t)(const FunctionStatisticsPruneInput &input);
 
 //! The type to bind lambda-specific parameter types
-typedef unique_ptr<Expression> (*function_bind_expression_t)(FunctionBindExpressionInput &input);
+typedef std::unique_ptr<Expression> (*function_bind_expression_t)(FunctionBindExpressionInput &input);
 
 //! Convert a scalar function to string
-typedef string (*function_to_string_t)(FunctionToStringInput &input);
+typedef std::string (*function_to_string_t)(FunctionToStringInput &input);
 
 //! Reconstruct an invocation from children exported in the current binding scope
-typedef unique_ptr<ParsedExpression> (*scalar_function_unbind_t)(FunctionUnbindInput &input);
+typedef std::unique_ptr<ParsedExpression> (*scalar_function_unbind_t)(FunctionUnbindInput &input);
 
 //! Get the expression type of a function
 typedef ExpressionType (*function_get_expression_type_t)(FunctionToStringInput &input);
@@ -191,7 +191,7 @@ struct BucketGrid {
 	bool origin_days = false;
 	bool fixed_offset = false;
 	LogicalType input_type;
-	string identity;
+	std::string identity;
 
 	bool Nests(const BucketGrid &finer) const {
 		return finer.width > 0 && width % finer.width == 0 && (anchor - finer.anchor) % finer.width == 0;
@@ -210,25 +210,25 @@ public:
 		return false;
 	}
 	virtual bool TryBucketRange(const BaseStatistics &input_stats, int64_t &min_bucket, int64_t &max_bucket) const = 0;
-	virtual unique_ptr<Expression> Bucket(unique_ptr<Expression> input) const = 0;
-	virtual unique_ptr<Expression> Unbucket(unique_ptr<Expression> bucket) const = 0;
+	virtual std::unique_ptr<Expression> Bucket(std::unique_ptr<Expression> input) const = 0;
+	virtual std::unique_ptr<Expression> Unbucket(std::unique_ptr<Expression> bucket) const = 0;
 
 	virtual int64_t GranularityMicros() const {
 		return 0;
 	}
-	virtual unique_ptr<Expression> UnbucketCore(unique_ptr<Expression> bucket) const;
+	virtual std::unique_ptr<Expression> UnbucketCore(std::unique_ptr<Expression> bucket) const;
 	virtual BucketGrid Grid() const {
 		return BucketGrid();
 	}
 	virtual bool Contains(const BucketGrid &finer) const {
 		return false;
 	}
-	virtual unique_ptr<BucketRewrite> TryTimeOfDay(ClientContext &context, Expression &input) const {
+	virtual std::unique_ptr<BucketRewrite> TryTimeOfDay(ClientContext &context, Expression &input) const {
 		return nullptr;
 	}
 };
 
-typedef unique_ptr<BucketRewrite> (*bucket_rewrite_t)(ClientContext &context, const BoundFunctionExpression &expr);
+typedef std::unique_ptr<BucketRewrite> (*bucket_rewrite_t)(ClientContext &context, const BoundFunctionExpression &expr);
 
 class ScalarFunctionCallbacks {
 public:
@@ -367,7 +367,7 @@ public: // Callbacks
 
 	auto HasToStringCallback() const -> bool { return callbacks.to_string != nullptr; }
 	auto SetToStringCallback(function_to_string_t callback) -> void { callbacks.to_string = callback; }
-	auto FunctionToString(FunctionToStringInput &input) const -> string { return callbacks.to_string(input); }
+	auto FunctionToString(FunctionToStringInput &input) const -> std::string { return callbacks.to_string(input); }
 
 	auto HasUnbindCallback() const -> bool { return callbacks.unbind != nullptr; }
 	auto SetUnbindCallback(scalar_function_unbind_t callback) -> void { callbacks.unbind = callback; }
@@ -417,14 +417,14 @@ public:
 		D_ASSERT(function_info.get());
 		return *function_info;
 	}
-	void SetExtraFunctionInfo(shared_ptr<ScalarFunctionInfo> info) {
+	void SetExtraFunctionInfo(std::shared_ptr<ScalarFunctionInfo> info) {
 		function_info = std::move(info);
 	}
 	template <class T, class... ARGS>
 	void SetExtraFunctionInfo(ARGS &&... args) {
-		function_info = make_shared_ptr<T>(std::forward<ARGS>(args)...);
+		function_info = std::make_shared<T>(std::forward<ARGS>(args)...);
 	}
-	shared_ptr<ScalarFunctionInfo> GetFunctionInfo() const {
+	std::shared_ptr<ScalarFunctionInfo> GetFunctionInfo() const {
 		return function_info;
 	}
 
@@ -440,10 +440,10 @@ private:
 	ScalarFunctionCallbacks callbacks;
 
 protected:
-	shared_ptr<ScalarFunctionInfo> function_info;
+	std::shared_ptr<ScalarFunctionInfo> function_info;
 
 	//! Per-argument declarative properties (monotonicity). Empty = no claims made.
-	vector<ArgProperties> arg_props;
+	std::vector<ArgProperties> arg_props;
 
 public:
 	//! Per-argument declarative properties. Returns a default ArgProperties when no annotation exists.
@@ -451,7 +451,7 @@ public:
 		static const ArgProperties unknown;
 		return arg_idx < arg_props.size() ? arg_props[arg_idx] : unknown;
 	}
-	const vector<ArgProperties> &GetAllArgProperties() const {
+	const std::vector<ArgProperties> &GetAllArgProperties() const {
 		return arg_props;
 	}
 	bool HasArgProperties() const {
@@ -464,7 +464,7 @@ public:
 		arg_props[arg_idx] = props;
 		return *static_cast<IMPL *>(this);
 	}
-	IMPL &SetArgProperties(vector<ArgProperties> props) {
+	IMPL &SetArgProperties(std::vector<ArgProperties> props) {
 		arg_props = std::move(props);
 		return *static_cast<IMPL *>(this);
 	}
@@ -477,7 +477,7 @@ class ScalarFunction : public BaseScalarFunction<ScalarFunction>,
                        public SimpleFunction { // NOLINT: work-around bug in clang-tidy
 public:
 	DUCKDB_API ScalarFunction(Identifier name, FunctionSignature sig, scalar_function_t function);
-	DUCKDB_API ScalarFunction(Identifier name, vector<LogicalType> arguments, LogicalType return_type,
+	DUCKDB_API ScalarFunction(Identifier name, std::vector<LogicalType> arguments, LogicalType return_type,
 	                          scalar_function_t function, bind_scalar_function_t bind = nullptr,
 	                          function_statistics_t statistics = nullptr, init_local_state_t init_local_state = nullptr,
 	                          LogicalType varargs = LogicalType(LogicalTypeId::INVALID),
@@ -485,7 +485,7 @@ public:
 	                          FunctionNullHandling null_handling = FunctionNullHandling::DEFAULT_NULL_HANDLING,
 	                          bind_lambda_function_t bind_lambda = nullptr);
 
-	DUCKDB_API ScalarFunction(vector<LogicalType> arguments, LogicalType return_type, scalar_function_t function,
+	DUCKDB_API ScalarFunction(std::vector<LogicalType> arguments, LogicalType return_type, scalar_function_t function,
 	                          bind_scalar_function_t bind = nullptr, function_statistics_t statistics = nullptr,
 	                          init_local_state_t init_local_state = nullptr,
 	                          LogicalType varargs = LogicalType(LogicalTypeId::INVALID),
@@ -510,7 +510,7 @@ public:
 	                          bind_lambda_function_t bind_lambda = nullptr);
 
 public:
-	unique_ptr<BoundFunctionExpression> Bind(ClientContext &context, vector<unique_ptr<Expression>> arguments,
+	std::unique_ptr<BoundFunctionExpression> Bind(ClientContext &context, std::vector<std::unique_ptr<Expression>> arguments,
 	                                         optional_ptr<Binder> binder = nullptr) const;
 
 public:
@@ -537,101 +537,73 @@ public:
 public:
 	template <class OP>
 	static scalar_function_t GetScalarUnaryFunction(const LogicalType &type) {
-		scalar_function_t function;
 		switch (type.id()) {
 		case LogicalTypeId::TINYINT:
-			function = &ScalarFunction::UnaryFunction<int8_t, int8_t, OP>;
-			break;
+			return &ScalarFunction::UnaryFunction<int8_t, int8_t, OP>;
 		case LogicalTypeId::SMALLINT:
-			function = &ScalarFunction::UnaryFunction<int16_t, int16_t, OP>;
-			break;
+			return &ScalarFunction::UnaryFunction<int16_t, int16_t, OP>;
 		case LogicalTypeId::INTEGER:
-			function = &ScalarFunction::UnaryFunction<int32_t, int32_t, OP>;
-			break;
+			return &ScalarFunction::UnaryFunction<int32_t, int32_t, OP>;
 		case LogicalTypeId::BIGINT:
-			function = &ScalarFunction::UnaryFunction<int64_t, int64_t, OP>;
-			break;
+			return &ScalarFunction::UnaryFunction<int64_t, int64_t, OP>;
 		case LogicalTypeId::UTINYINT:
-			function = &ScalarFunction::UnaryFunction<uint8_t, uint8_t, OP>;
-			break;
+			return &ScalarFunction::UnaryFunction<uint8_t, uint8_t, OP>;
 		case LogicalTypeId::USMALLINT:
-			function = &ScalarFunction::UnaryFunction<uint16_t, uint16_t, OP>;
-			break;
+			return &ScalarFunction::UnaryFunction<uint16_t, uint16_t, OP>;
 		case LogicalTypeId::UINTEGER:
-			function = &ScalarFunction::UnaryFunction<uint32_t, uint32_t, OP>;
-			break;
+			return &ScalarFunction::UnaryFunction<uint32_t, uint32_t, OP>;
 		case LogicalTypeId::UBIGINT:
-			function = &ScalarFunction::UnaryFunction<uint64_t, uint64_t, OP>;
-			break;
+			return &ScalarFunction::UnaryFunction<uint64_t, uint64_t, OP>;
 		case LogicalTypeId::HUGEINT:
-			function = &ScalarFunction::UnaryFunction<hugeint_t, hugeint_t, OP>;
-			break;
+			return &ScalarFunction::UnaryFunction<hugeint_t, hugeint_t, OP>;
 		case LogicalTypeId::UHUGEINT:
-			function = &ScalarFunction::UnaryFunction<uhugeint_t, uhugeint_t, OP>;
-			break;
+			return &ScalarFunction::UnaryFunction<uhugeint_t, uhugeint_t, OP>;
 		case LogicalTypeId::FLOAT:
-			function = &ScalarFunction::UnaryFunction<float, float, OP>;
-			break;
+			return &ScalarFunction::UnaryFunction<float, float, OP>;
 		case LogicalTypeId::DOUBLE:
-			function = &ScalarFunction::UnaryFunction<double, double, OP>;
-			break;
+			return &ScalarFunction::UnaryFunction<double, double, OP>;
 		default:
 			throw InternalException("Unimplemented type for GetScalarUnaryFunction");
 		}
-		return function;
 	}
 
 	template <class TR, class OP>
 	static scalar_function_t GetScalarUnaryFunctionFixedReturn(const LogicalType &type) {
-		scalar_function_t function;
 		switch (type.id()) {
 		case LogicalTypeId::TINYINT:
-			function = &ScalarFunction::UnaryFunction<int8_t, TR, OP>;
-			break;
+			return &ScalarFunction::UnaryFunction<int8_t, TR, OP>;
 		case LogicalTypeId::SMALLINT:
-			function = &ScalarFunction::UnaryFunction<int16_t, TR, OP>;
-			break;
+			return &ScalarFunction::UnaryFunction<int16_t, TR, OP>;
 		case LogicalTypeId::INTEGER:
-			function = &ScalarFunction::UnaryFunction<int32_t, TR, OP>;
-			break;
+			return &ScalarFunction::UnaryFunction<int32_t, TR, OP>;
 		case LogicalTypeId::BIGINT:
-			function = &ScalarFunction::UnaryFunction<int64_t, TR, OP>;
-			break;
+			return &ScalarFunction::UnaryFunction<int64_t, TR, OP>;
 		case LogicalTypeId::UTINYINT:
-			function = &ScalarFunction::UnaryFunction<uint8_t, TR, OP>;
-			break;
+			return &ScalarFunction::UnaryFunction<uint8_t, TR, OP>;
 		case LogicalTypeId::USMALLINT:
-			function = &ScalarFunction::UnaryFunction<uint16_t, TR, OP>;
-			break;
+			return &ScalarFunction::UnaryFunction<uint16_t, TR, OP>;
 		case LogicalTypeId::UINTEGER:
-			function = &ScalarFunction::UnaryFunction<uint32_t, TR, OP>;
-			break;
+			return &ScalarFunction::UnaryFunction<uint32_t, TR, OP>;
 		case LogicalTypeId::UBIGINT:
-			function = &ScalarFunction::UnaryFunction<uint64_t, TR, OP>;
-			break;
+			return &ScalarFunction::UnaryFunction<uint64_t, TR, OP>;
 		case LogicalTypeId::HUGEINT:
-			function = &ScalarFunction::UnaryFunction<hugeint_t, TR, OP>;
-			break;
+			return &ScalarFunction::UnaryFunction<hugeint_t, TR, OP>;
 		case LogicalTypeId::UHUGEINT:
-			function = &ScalarFunction::UnaryFunction<uhugeint_t, TR, OP>;
-			break;
+			return &ScalarFunction::UnaryFunction<uhugeint_t, TR, OP>;
 		case LogicalTypeId::FLOAT:
-			function = &ScalarFunction::UnaryFunction<float, TR, OP>;
-			break;
+			return &ScalarFunction::UnaryFunction<float, TR, OP>;
 		case LogicalTypeId::DOUBLE:
-			function = &ScalarFunction::UnaryFunction<double, TR, OP>;
-			break;
+			return &ScalarFunction::UnaryFunction<double, TR, OP>;
 		default:
 			throw InternalException("Unimplemented type for GetScalarUnaryFunctionFixedReturn");
 		}
-		return function;
 	}
 };
 
 class BoundScalarFunction : public BaseScalarFunction<BoundScalarFunction>, public BoundSimpleFunction {
 public:
 	explicit BoundScalarFunction(const ScalarFunction &function);
-	explicit BoundScalarFunction(shared_ptr<const ScalarFunction> function);
+	explicit BoundScalarFunction(std::shared_ptr<const ScalarFunction> function);
 
 	bool operator==(const BoundScalarFunction &rhs) const;
 	bool operator!=(const BoundScalarFunction &rhs) const;
@@ -642,18 +614,18 @@ public:
 	//! the set's own overload, so it compares equal by pointer across binds. Functions bound outside of a set are
 	//! copied into a definition of their own.
 	//! Only null in a moved-from bound function.
-	const shared_ptr<const ScalarFunction> &GetDefinition() const {
+	const std::shared_ptr<const ScalarFunction> &GetDefinition() const {
 		return definition;
 	}
 	//! Restore the definition after the bound function has been replaced wholesale, together with the
 	//! qualification it carries - the replacement is a specialized implementation, not a different function
-	void SetDefinition(shared_ptr<const ScalarFunction> definition_p) {
+	void SetDefinition(std::shared_ptr<const ScalarFunction> definition_p) {
 		definition = std::move(definition_p);
 		if (definition) {
 			qualified_name = definition->GetQualifiedName().WithName(GetName());
 		}
 	}
-	const vector<LogicalType> &GetLogicalArguments() const {
+	const std::vector<LogicalType> &GetLogicalArguments() const {
 		return logical_arguments;
 	}
 	const LogicalType &GetLogicalReturnType() const {
@@ -661,14 +633,14 @@ public:
 	}
 
 private:
-	void SetLogicalArguments(vector<LogicalType> arguments_p) {
+	void SetLogicalArguments(std::vector<LogicalType> arguments_p) {
 		logical_arguments = std::move(arguments_p);
 	}
 	void SetLogicalReturnType(LogicalType return_type_p) {
 		logical_return_type = std::move(return_type_p);
 	}
-	shared_ptr<const ScalarFunction> definition;
-	vector<LogicalType> logical_arguments;
+	std::shared_ptr<const ScalarFunction> definition;
+	std::vector<LogicalType> logical_arguments;
 	LogicalType logical_return_type;
 
 	friend class FunctionSerializer;
@@ -678,7 +650,7 @@ private:
 class BindScalarFunctionInput : public BindFunctionInput {
 public:
 	BindScalarFunctionInput(ClientContext &context_p, BoundScalarFunction &bound_function_p,
-	                        vector<unique_ptr<Expression>> &arguments_p, const vector<Identifier> &argument_names_p,
+	                        std::vector<std::unique_ptr<Expression>> &arguments_p, const std::vector<Identifier> &argument_names_p,
 	                        optional_ptr<Binder> binder_p = nullptr)
 	    : BindFunctionInput(context_p, bound_function_p, arguments_p, &argument_names_p),
 	      bound_function(bound_function_p), binder(binder_p) {
@@ -686,7 +658,7 @@ public:
 
 	//! Construct without argument names - looking arguments up by name is not available in this case.
 	BindScalarFunctionInput(ClientContext &context_p, BoundScalarFunction &bound_function_p,
-	                        vector<unique_ptr<Expression>> &arguments_p, optional_ptr<Binder> binder_p = nullptr)
+	                        std::vector<std::unique_ptr<Expression>> &arguments_p, optional_ptr<Binder> binder_p = nullptr)
 	    : BindFunctionInput(context_p, bound_function_p, arguments_p, nullptr), bound_function(bound_function_p),
 	      binder(binder_p) {
 	}

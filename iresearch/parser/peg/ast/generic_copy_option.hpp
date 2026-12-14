@@ -1,6 +1,6 @@
 #pragma once
 
-#include "iresearch/common/string.hpp"
+#include <string>
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/parser/parsed_expression.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
@@ -10,14 +10,14 @@ namespace duckdb {
 
 struct GenericCopyOption {
 	Identifier name;
-	vector<Value> children; // Default value
-	unique_ptr<ParsedExpression> expression = nullptr;
+	std::vector<Value> children; // Default value
+	std::unique_ptr<ParsedExpression> expression = nullptr;
 
 	GenericCopyOption() {
 
 	};
 
-	GenericCopyOption(const string &name_p, const Value &value) : name(name_p) {
+	GenericCopyOption(const std::string &name_p, const Value &value) : name(name_p) {
 		children.push_back(value);
 	}
 
@@ -40,7 +40,7 @@ struct GenericCopyOption {
 	GenericCopyOption(GenericCopyOption &&other) noexcept = default;
 	GenericCopyOption &operator=(GenericCopyOption &&other) noexcept = default;
 
-	unique_ptr<ParsedExpression> GetFirstChildOrExpression() const {
+	std::unique_ptr<ParsedExpression> GetFirstChildOrExpression() const {
 		if (!children.empty()) {
 			return ConstantExpression::FromValue(children[0]);
 		}

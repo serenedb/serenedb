@@ -27,7 +27,7 @@ BoundStatement Binder::Bind(PrepareStatement &stmt) {
 		prepared_planner.plan.reset();
 	}
 
-	auto prepare = make_uniq<LogicalPrepare>(stmt.name, std::move(prepared_data), std::move(prepared_planner.plan));
+	auto prepare = std::make_unique<LogicalPrepare>(stmt.name, std::move(prepared_data), std::move(prepared_planner.plan));
 	// we can always prepare, even if the transaction has been invalidated
 	// this is required because most clients ALWAYS invoke prepared statements
 	auto &properties = GetStatementProperties();

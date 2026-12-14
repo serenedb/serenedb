@@ -11,6 +11,8 @@
 #include "iresearch/storage/external_file_cache/read_ahead_window.hpp"
 #include "utf8proc_wrapper.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 namespace {
@@ -26,7 +28,7 @@ constexpr idx_t INTAKE_OWNERS = 2;
 constexpr idx_t CUT_SEARCH_BYTES = 1 << 16;
 constexpr idx_t LINE_WALK_BYTES = 1 << 12;
 
-[[noreturn]] void ThrowRowTooLong(idx_t at, const string &path) {
+[[noreturn]] void ThrowRowTooLong(idx_t at, const std::string &path) {
 	throw InvalidInputException(
 	    "The row at byte %llu of \"%s\" is longer than %llu bytes, the longest row that can be read", at, path,
 	    ROW_LIMIT);
@@ -186,8 +188,8 @@ private:
 
 } // namespace
 
-unique_ptr<RowSourceCursor> RowSource::Cursor() {
-	return make_uniq<RowAheadCursor>(*this);
+std::unique_ptr<RowSourceCursor> RowSource::Cursor() {
+	return std::make_unique<RowAheadCursor>(*this);
 }
 
 idx_t RowSource::ReadFully(char *data, idx_t count, idx_t offset) const {
@@ -204,7 +206,7 @@ idx_t RowSource::ReadFully(char *data, idx_t count, idx_t offset) const {
 
 idx_t RowSource::ReadViews(char *data, idx_t count, idx_t offset) const {
 	idx_t done = 0;
-	vector<RowView> views;
+	std::vector<RowView> views;
 	while (done < count) {
 		views.clear();
 		if (View(offset + done, count - done, views) == 0) {
@@ -335,7 +337,7 @@ void RowRanges::Layout(idx_t range_bytes_p) {
 }
 
 void RowRanges::FoundEnd(idx_t end) {
-	vector<InterruptState> wake;
+	std::vector<InterruptState> wake;
 	{
 		const absl::MutexLock guard(&lock);
 		if (end < size.load(std::memory_order_relaxed)) {
@@ -374,7 +376,7 @@ bool RowRanges::Park(idx_t range, TableFunctionInput &input) {
 	return true;
 }
 
-void RowRanges::WakeParked(vector<InterruptState> &wake) {
+void RowRanges::WakeParked(std::vector<InterruptState> &wake) {
 	if (reading > serving + INTAKE_AHEAD) {
 		return;
 	}
@@ -388,7 +390,7 @@ void RowRanges::WakeParked(vector<InterruptState> &wake) {
 	}
 }
 
-void RowRanges::WakeAllParked(vector<InterruptState> &wake) {
+void RowRanges::WakeAllParked(std::vector<InterruptState> &wake) {
 	for (auto &entry : parked) {
 		wake.push_back(std::move(entry.second));
 	}
@@ -573,7 +575,7 @@ bool RowRanges::ClaimRead(idx_t range, idx_t &from) {
 }
 
 void RowRanges::PassRead(idx_t to) {
-	vector<InterruptState> wake;
+	std::vector<InterruptState> wake;
 	{
 		const absl::MutexLock guard(&lock);
 		D_ASSERT(to >= read_pos);
@@ -593,7 +595,7 @@ bool RowRanges::Idle(idx_t range, idx_t read_to) const {
 }
 
 bool RowRanges::ClaimCut(idx_t range, RowClaim &claim) {
-	vector<InterruptState> wake;
+	std::vector<InterruptState> wake;
 	absl::Cleanup notify = [&wake] {
 		for (auto &state : wake) {
 			state.Callback();
@@ -638,17 +640,17 @@ bool RowRanges::ClaimCut(idx_t range, RowClaim &claim) {
 	return take();
 }
 
-void RowRanges::Cut(idx_t end, shared_ptr<RowBytes> rest, idx_t read_to, CSVState origin, idx_t line_end) {
-	PassCut(end, std::move(rest), vector<RowView>(), read_to, origin, line_end);
+void RowRanges::Cut(idx_t end, std::shared_ptr<RowBytes> rest, idx_t read_to, CSVState origin, idx_t line_end) {
+	PassCut(end, std::move(rest), std::vector<RowView>(), read_to, origin, line_end);
 }
 
-void RowRanges::Cut(idx_t end, vector<RowView> rest, idx_t read_to, CSVState origin, idx_t line_end) {
+void RowRanges::Cut(idx_t end, std::vector<RowView> rest, idx_t read_to, CSVState origin, idx_t line_end) {
 	PassCut(end, nullptr, std::move(rest), read_to, origin, line_end);
 }
 
-void RowRanges::PassCut(idx_t end, shared_ptr<RowBytes> rest, vector<RowView> views, idx_t read_to, CSVState origin,
+void RowRanges::PassCut(idx_t end, std::shared_ptr<RowBytes> rest, std::vector<RowView> views, idx_t read_to, CSVState origin,
                         idx_t line_end) {
-	vector<InterruptState> wake;
+	std::vector<InterruptState> wake;
 	absl::Cleanup notify = [&wake] {
 		for (auto &state : wake) {
 			state.Callback();
@@ -669,17 +671,17 @@ void RowRanges::PassCut(idx_t end, shared_ptr<RowBytes> rest, vector<RowView> vi
 	WakeParked(wake);
 }
 
-void RowRanges::CarryOn(shared_ptr<RowBytes> rest, idx_t read_to, const RowSearch &search, bool idle) {
-	PassCarry(std::move(rest), vector<RowView>(), read_to, search, idle);
+void RowRanges::CarryOn(std::shared_ptr<RowBytes> rest, idx_t read_to, const RowSearch &search, bool idle) {
+	PassCarry(std::move(rest), std::vector<RowView>(), read_to, search, idle);
 }
 
-void RowRanges::CarryOn(vector<RowView> rest, idx_t read_to, const RowSearch &search, bool idle) {
+void RowRanges::CarryOn(std::vector<RowView> rest, idx_t read_to, const RowSearch &search, bool idle) {
 	PassCarry(nullptr, std::move(rest), read_to, search, idle);
 }
 
-void RowRanges::PassCarry(shared_ptr<RowBytes> rest, vector<RowView> views, idx_t read_to, const RowSearch &search,
+void RowRanges::PassCarry(std::shared_ptr<RowBytes> rest, std::vector<RowView> views, idx_t read_to, const RowSearch &search,
                           bool idle) {
-	vector<InterruptState> wake;
+	std::vector<InterruptState> wake;
 	absl::Cleanup notify = [&wake] {
 		for (auto &state : wake) {
 			state.Callback();
@@ -699,7 +701,7 @@ void RowRanges::PassCarry(shared_ptr<RowBytes> rest, vector<RowView> views, idx_
 }
 
 void RowRanges::FailIntake() {
-	vector<InterruptState> wake;
+	std::vector<InterruptState> wake;
 	{
 		const absl::MutexLock guard(&lock);
 		failed = true;
@@ -780,7 +782,7 @@ void RowWindow::Start(idx_t from, bool release_p) {
 		std::swap(bytes, spare);
 	}
 	if (!bytes || bytes.use_count() > 1) {
-		bytes = make_shared_ptr<RowBytes>();
+		bytes = std::make_shared<RowBytes>();
 	}
 	if (ranges.WholeFile()) {
 		ranges.ViewWholeFile(*bytes, from);
@@ -788,7 +790,7 @@ void RowWindow::Start(idx_t from, bool release_p) {
 		return;
 	}
 	if (bytes->buffer) {
-		bytes = make_shared_ptr<RowBytes>();
+		bytes = std::make_shared<RowBytes>();
 	}
 	bytes->offset = from;
 	bytes->size = 0;
@@ -832,11 +834,11 @@ void RowWindow::Prepare(idx_t keep_from, idx_t need) {
 		window.data = OwnedData(window) + lead;
 		return;
 	}
-	shared_ptr<RowBytes> next;
+	std::shared_ptr<RowBytes> next;
 	if (spare && spare.use_count() == 1) {
 		next = std::move(spare);
 	} else {
-		next = make_shared_ptr<RowBytes>();
+		next = std::make_shared<RowBytes>();
 	}
 	Reserve(ranges.allocator, *next, kept + need, MaxValue(WINDOW_BYTES, kept * 2 + need));
 	if (kept) {
@@ -857,7 +859,7 @@ void RowWindow::StartAhead(idx_t from) {
 	if (!bytes || bytes.use_count() > 1) {
 		std::swap(bytes, spare);
 		if (!bytes || bytes.use_count() > 1) {
-			bytes = make_shared_ptr<RowBytes>();
+			bytes = std::make_shared<RowBytes>();
 		}
 	}
 	auto &window = *bytes;
@@ -871,12 +873,12 @@ void RowWindow::StartAhead(idx_t from) {
 	memset(WriteAt(window, from), 0, PADDING);
 }
 
-shared_ptr<RowBytes> RowWindow::Tail(idx_t from) const {
+std::shared_ptr<RowBytes> RowWindow::Tail(idx_t from) const {
 	if (from >= read_to) {
 		return nullptr;
 	}
 	const idx_t count = read_to - from;
-	auto tail = make_shared_ptr<RowBytes>();
+	auto tail = std::make_shared<RowBytes>();
 	tail->owned = ranges.allocator.Allocate(count + PADDING);
 	tail->capacity = count;
 	tail->data = OwnedData(*tail);
@@ -887,7 +889,7 @@ shared_ptr<RowBytes> RowWindow::Tail(idx_t from) const {
 	return tail;
 }
 
-void RowWindow::Prepend(shared_ptr<RowBytes> carry, idx_t begin, idx_t from) {
+void RowWindow::Prepend(std::shared_ptr<RowBytes> carry, idx_t begin, idx_t from) {
 	D_ASSERT(begin <= from && from <= read_to);
 	const idx_t count = from - begin;
 	if (count == 0) {
@@ -989,7 +991,7 @@ bool RowWindow::Waits() const {
 	return ranges.stream && ranges.source.Live() && !ranges.source.Available(read_to);
 }
 
-void RowWindow::AppendParts(vector<RowView> &views) {
+void RowWindow::AppendParts(std::vector<RowView> &views) {
 	for (auto &view : views) {
 		if (view.size == 0) {
 			continue;
@@ -1008,7 +1010,7 @@ void RowWindow::AppendParts(vector<RowView> &views) {
 	}
 }
 
-void RowWindow::StartParts(vector<RowView> views, idx_t begin) {
+void RowWindow::StartParts(std::vector<RowView> views, idx_t begin) {
 	parts.clear();
 	parts_end = begin;
 	AppendParts(views);
@@ -1027,7 +1029,7 @@ void RowWindow::StartViews(idx_t begin) {
 }
 
 bool RowWindow::Pull(idx_t want) {
-	vector<RowView> views;
+	std::vector<RowView> views;
 	if (ranges.source.View(parts_end, want, views) == 0) {
 		return false;
 	}
@@ -1057,7 +1059,7 @@ void RowWindow::Rewind(idx_t from) {
 		return;
 	}
 	if (!bytes || bytes.use_count() > 1 || bytes->owned.IsSet()) {
-		bytes = make_shared_ptr<RowBytes>();
+		bytes = std::make_shared<RowBytes>();
 	}
 	bytes->buffer.reset();
 	bytes->data = nullptr;
@@ -1068,8 +1070,8 @@ void RowWindow::Rewind(idx_t from) {
 
 idx_t RowWindow::PartIndex(idx_t position) const {
 	D_ASSERT(!parts.empty() && position >= parts.front().offset && position < parts_end);
-	const auto after = std::upper_bound(parts.begin(), parts.end(), position,
-	                                    [](idx_t at, const RowView &part) { return at < part.offset; });
+	const auto after =
+	    absl::c_upper_bound(parts, position, [](idx_t at, const RowView &part) { return at < part.offset; });
 	return NumericCast<idx_t>(after - parts.begin()) - 1;
 }
 
@@ -1080,7 +1082,7 @@ void RowWindow::Present(idx_t index, idx_t from) {
 		if (bytes && bytes.use_count() == 1) {
 			spare = std::move(bytes);
 		}
-		bytes = make_shared_ptr<RowBytes>();
+		bytes = std::make_shared<RowBytes>();
 	}
 	bytes->buffer = part.owner;
 	bytes->capacity = 0;
@@ -1101,11 +1103,11 @@ void RowWindow::Stitch(idx_t keep_from, idx_t index) {
 	    Lead(window) + (read_to - window.offset) + head <= window.capacity) {
 		memcpy(WriteAt(window, read_to), source, head);
 	} else {
-		shared_ptr<RowBytes> next;
+		std::shared_ptr<RowBytes> next;
 		if (spare && spare.use_count() == 1 && spare->owned.IsSet()) {
 			next = std::move(spare);
 		} else {
-			next = make_shared_ptr<RowBytes>();
+			next = std::make_shared<RowBytes>();
 		}
 		Reserve(ranges.allocator, *next, kept + head, MaxValue<idx_t>(2 * (kept + head), PIECE));
 		char *data = OwnedData(*next);
@@ -1191,8 +1193,8 @@ bool RowWindow::Odd(char byte, idx_t from, idx_t to) const {
 	return odd;
 }
 
-vector<RowView> RowWindow::TailViews(idx_t from) const {
-	vector<RowView> tail;
+std::vector<RowView> RowWindow::TailViews(idx_t from) const {
+	std::vector<RowView> tail;
 	if (parts.empty() || from >= parts_end) {
 		return tail;
 	}
@@ -1209,7 +1211,7 @@ vector<RowView> RowWindow::TailViews(idx_t from) const {
 	return tail;
 }
 
-vector<RowView> RowWindow::Carry(idx_t from) const {
+std::vector<RowView> RowWindow::Carry(idx_t from) const {
 	auto tail = TailViews(from);
 	bool shared = false;
 	for (idx_t i = 1; i < tail.size(); i++) {
@@ -1220,12 +1222,12 @@ vector<RowView> RowWindow::Carry(idx_t from) const {
 	}
 	const auto &head = tail.front();
 	const idx_t total = parts_end - head.offset;
-	shared_ptr<RowBuffer> owner = head.owner;
+	std::shared_ptr<RowBuffer> owner = head.owner;
 	const char *data = head.data;
 	idx_t copied = 1;
 	char *out = owner->Append(head.data + head.size, total - head.size);
 	if (!out) {
-		auto carry = make_shared_ptr<RowCarry>(ranges.allocator, MaxValue<idx_t>(2 * total, PIECE));
+		auto carry = std::make_shared<RowCarry>(ranges.allocator, MaxValue<idx_t>(2 * total, PIECE));
 		out = carry->Take(total);
 		data = out;
 		owner = std::move(carry);
@@ -1235,7 +1237,7 @@ vector<RowView> RowWindow::Carry(idx_t from) const {
 		memcpy(out, tail[i].data, tail[i].size);
 		out += tail[i].size;
 	}
-	vector<RowView> carry;
+	std::vector<RowView> carry;
 	carry.push_back(RowView {std::move(owner), data, head.offset, total});
 	return carry;
 }
@@ -1253,7 +1255,7 @@ void RowWindow::DropParts() {
 	}
 }
 
-RowLookup::RowLookup(RowRanges &ranges_p) : bytes(make_shared_ptr<RowBytes>()), ranges(ranges_p) {
+RowLookup::RowLookup(RowRanges &ranges_p) : bytes(std::make_shared<RowBytes>()), ranges(ranges_p) {
 	if (!ranges.WholeFile()) {
 		ranges.source.IgnoreChecksums();
 	}
@@ -1281,7 +1283,7 @@ void RowLookup::Read(idx_t from, idx_t want) {
 		const idx_t keep = MinValue(row_begin, window_end);
 		const idx_t row = window_offset + (keep - window_begin);
 		const idx_t kept = carry ? bytes->offset + bytes->size - row : 0;
-		auto next = make_shared_ptr<RowBytes>();
+		auto next = std::make_shared<RowBytes>();
 		next->capacity = MaxValue(kept + request, SEGMENT_BYTES);
 		next->owned = ranges.allocator.Allocate(next->capacity + RowWindow::PADDING);
 		next->data = OwnedData(*next);
@@ -1350,11 +1352,11 @@ RowIntake::~RowIntake() {
 	}
 }
 
-bool RowIntake::Start(idx_t range, idx_t want, const std::function<void(const vector<RowView> &)> &read) {
+bool RowIntake::Start(idx_t range, idx_t want, const std::function<void(const std::vector<RowView> &)> &read) {
 	auto &ranges = window.ranges;
 	if (ranges.source.Viewable()) {
 		window.DropParts();
-		vector<RowView> views;
+		std::vector<RowView> views;
 		if (!ReadViews(range, want, views)) {
 			return false;
 		}
@@ -1394,11 +1396,11 @@ bool RowIntake::Start(idx_t range, idx_t want, const std::function<void(const ve
 	return true;
 }
 
-bool RowIntake::StartViews(idx_t range, idx_t want, vector<RowView> &views) {
+bool RowIntake::StartViews(idx_t range, idx_t want, std::vector<RowView> &views) {
 	return ReadViews(range, want, views) && ClaimViews(range);
 }
 
-bool RowIntake::ReadViews(idx_t range, idx_t want, vector<RowView> &views) {
+bool RowIntake::ReadViews(idx_t range, idx_t want, std::vector<RowView> &views) {
 	auto &ranges = window.ranges;
 	if (!ranges.ClaimRead(range, from)) {
 		return false;
@@ -1450,12 +1452,12 @@ void RowIntake::Cut(idx_t end, CSVState origin, idx_t line_end) {
 	open = false;
 }
 
-void RowIntake::CutViews(idx_t end, shared_ptr<RowBytes> rest) {
+void RowIntake::CutViews(idx_t end, std::shared_ptr<RowBytes> rest) {
 	window.ranges.Cut(end, std::move(rest), read_to, CSVState::RECORD_SEPARATOR, DConstants::INVALID_INDEX);
 	open = false;
 }
 
-void RowIntake::CarryViews(shared_ptr<RowBytes> rest) {
+void RowIntake::CarryViews(std::shared_ptr<RowBytes> rest) {
 	window.ranges.CarryOn(std::move(rest), read_to, RowSearch(), idle);
 	open = false;
 }
@@ -1482,7 +1484,7 @@ bool RowRangeReader::StartIntake(idx_t range_p, bool extract_p, bool release_p, 
 	recover_pending = false;
 	RowIntake taken(window);
 	cut_ready = false;
-	const auto prepare = [&](const vector<RowView> &views) {
+	const auto prepare = [&](const std::vector<RowView> &views) {
 		PrepareCut(views, taken.from, taken.read_to, taken.idle);
 	};
 	if (!taken.Start(range, ranges.range_bytes, prepare)) {
@@ -1570,7 +1572,7 @@ idx_t RowRangeReader::CutParts(RowSearch &search, bool idle, idx_t from, CSVStat
 	}
 }
 
-void RowRangeReader::PrepareCut(const vector<RowView> &views, idx_t from, idx_t end, bool idle) {
+void RowRangeReader::PrepareCut(const std::vector<RowView> &views, idx_t from, idx_t end, bool idle) {
 	const bool parity = QuoteParity(dialect);
 	cuts[0] = DConstants::INVALID_INDEX;
 	cuts[1] = DConstants::INVALID_INDEX;
@@ -1841,7 +1843,7 @@ idx_t RowRangeReader::IntakeCut(const RowCursor &probe) const {
 	return cut;
 }
 
-void RowRangeReader::Adopt(shared_ptr<RowBytes> bytes_p, const RowCursor &cursor_p) {
+void RowRangeReader::Adopt(std::shared_ptr<RowBytes> bytes_p, const RowCursor &cursor_p) {
 	window.bytes = std::move(bytes_p);
 	cursor = cursor_p;
 	active = false;

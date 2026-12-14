@@ -1,13 +1,13 @@
 #include "iresearch/catalog/catalog_entry/role_entry.hpp"
 
 #include "iresearch/catalog/acl.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/database.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/parser/parsed_data/alter_table_info.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
@@ -19,8 +19,8 @@ RoleEntry::RoleEntry(Catalog &catalog, CreateRoleInfo &info)
 	tags = info.tags;
 }
 
-unique_ptr<CreateInfo> RoleEntry::GetInfo() const {
-	auto info = make_uniq<CreateRoleInfo>();
+std::unique_ptr<CreateInfo> RoleEntry::GetInfo() const {
+	auto info = std::make_unique<CreateRoleInfo>();
 	info->SetName(name);
 	info->oid = oid;
 	info->options = options;
@@ -34,9 +34,9 @@ unique_ptr<CreateInfo> RoleEntry::GetInfo() const {
 	return std::move(info);
 }
 
-unique_ptr<CatalogEntry> RoleEntry::Copy(ClientContext &context) const {
+std::unique_ptr<CatalogEntry> RoleEntry::Copy(ClientContext &context) const {
 	auto info = GetInfo();
-	return make_uniq<RoleEntry>(catalog, info->Cast<CreateRoleInfo>());
+	return std::make_unique<RoleEntry>(catalog, info->Cast<CreateRoleInfo>());
 }
 
 static void ApplyMembership(ClientContext &context, const Identifier &member, const AlterRoleInfo &alter,
@@ -47,10 +47,9 @@ static void ApplyMembership(ClientContext &context, const Identifier &member, co
 	};
 	const auto notify = [&](std::string_view subtype, std::string_view verb) {
 		auto roles = context.security.snapshot ? context.security.snapshot : context.db->GetSecurity();
-		context.WarnUser(StringUtil::Format("role \"%s\" %s membership in role \"%s\" by role \"%s\"",
-		                                    member.GetIdentifierName(), string(verb),
-		                                    string(roles->NameOf(alter.grant_role_id)),
-		                                    string(roles->NameOf(alter.grantor_id))),
+		context.WarnUser(absl::StrCat("role \"", member.GetIdentifierName(), "\" ", verb, " membership in role \"",
+		                              roles->NameOf(alter.grant_role_id), "\" by role \"",
+		                              roles->NameOf(alter.grantor_id), "\""),
 		                 subtype);
 	};
 	auto it = absl::c_find_if(next.member_of, granted);
@@ -85,7 +84,7 @@ static void ApplyMembership(ClientContext &context, const Identifier &member, co
 	}
 }
 
-unique_ptr<CatalogEntry> RoleEntry::AlterEntry(ClientContext &context, AlterInfo &info) {
+std::unique_ptr<CatalogEntry> RoleEntry::AlterEntry(ClientContext &context, AlterInfo &info) {
 	if (info.type != AlterType::ALTER_ROLE) {
 		return InCatalogEntry::AlterEntry(context, info);
 	}
@@ -109,7 +108,7 @@ unique_ptr<CatalogEntry> RoleEntry::AlterEntry(ClientContext &context, AlterInfo
 	if (alter.grant_role_id != 0) {
 		ApplyMembership(context, name, alter, next);
 	}
-	return make_uniq<RoleEntry>(catalog, next);
+	return std::make_unique<RoleEntry>(catalog, next);
 }
 
 } // namespace duckdb

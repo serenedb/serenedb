@@ -1,6 +1,6 @@
 #include "iresearch/execution/operator/join/physical_asof_join.hpp"
 
-#include "iresearch/common/mutex.hpp"
+#include <absl/synchronization/mutex.h>
 #include "iresearch/common/row_operations/row_operations.hpp"
 #include "iresearch/common/sorting/sort_strategy.hpp"
 #include "iresearch/common/sorting/sort_key.hpp"
@@ -13,11 +13,13 @@
 #include "iresearch/parallel/event.hpp"
 #include "iresearch/parallel/meta_pipeline.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 PhysicalAsOfJoin::PhysicalAsOfJoin(PhysicalPlan &physical_plan, LogicalComparisonJoin &op, PhysicalOperator &left,
-                                   PhysicalOperator &right, vector<column_t> lhs_partition_cols,
-                                   vector<column_t> rhs_partition_cols)
+                                   PhysicalOperator &right, std::vector<column_t> lhs_partition_cols,
+                                   std::vector<column_t> rhs_partition_cols)
     : PhysicalComparisonJoin(physical_plan, op, PhysicalOperatorType::ASOF_JOIN, std::move(op.conditions), op.join_type,
                              op.estimated_cardinality),
       comparison_type(ExpressionType::INVALID) {
@@ -79,9 +81,9 @@ PhysicalAsOfJoin::PhysicalAsOfJoin(PhysicalPlan &physical_plan, LogicalCompariso
 //===--------------------------------------------------------------------===//
 class AsOfGlobalSinkState : public GlobalSinkState {
 public:
-	using SortStrategyPtr = unique_ptr<SortStrategy>;
-	using SortStrategySinkPtr = unique_ptr<GlobalSinkState>;
-	using PartitionMarkers = vector<OuterJoinMarker>;
+	using SortStrategyPtr = std::unique_ptr<SortStrategy>;
+	using SortStrategySinkPtr = std::unique_ptr<GlobalSinkState>;
+	using PartitionMarkers = std::vector<OuterJoinMarker>;
 
 	AsOfGlobalSinkState(ClientContext &client, const PhysicalAsOfJoin &op);
 
@@ -93,7 +95,7 @@ public:
 	}
 
 	optional_ptr<GlobalSinkState> GetOrCreatePartition(ClientContext &client, idx_t child) {
-		lock_guard<mutex> l(lock);
+		absl::MutexLock l(lock);
 		// find the state that corresponds to this partition and combine
 		auto &strategy_sink = strategy_sinks[child];
 		if (strategy_sink) {
@@ -113,14 +115,14 @@ public:
 	//! The child that is being materialised (right/1 then left/0)
 	size_t &child;
 	//! The child's partitioning description
-	array<SortStrategyPtr, 2> sort_strategies;
+	std::array<SortStrategyPtr, 2> sort_strategies;
 	//! The child's partitioning buffer
-	array<SortStrategySinkPtr, 2> strategy_sinks;
+	std::array<SortStrategySinkPtr, 2> strategy_sinks;
 };
 
 AsOfGlobalSinkState::AsOfGlobalSinkState(ClientContext &client, const PhysicalAsOfJoin &op) : op(op), child(op.child) {
 	// Set up partitions for both sides
-	const vector<unique_ptr<BaseStatistics>> partitions_stats;
+	const std::vector<std::unique_ptr<BaseStatistics>> partitions_stats;
 	auto &lhs = op.children[0].get();
 	OperatorPartitionInfo empty_info;
 	const OperatorPartitionInfo &lhs_partition_info =
@@ -143,7 +145,7 @@ AsOfGlobalSinkState::AsOfGlobalSinkState(ClientContext &client, const PhysicalAs
 //===--------------------------------------------------------------------===//
 class AsOfLocalSinkState : public LocalSinkState {
 public:
-	using LocalStatePtr = unique_ptr<LocalSinkState>;
+	using LocalStatePtr = std::unique_ptr<LocalSinkState>;
 
 	AsOfLocalSinkState(ExecutionContext &context, AsOfGlobalSinkState &gsink) {
 		auto &sort_strategy = *gsink.sort_strategies[gsink.child];
@@ -170,16 +172,16 @@ public:
 //===--------------------------------------------------------------------===//
 // GetGlobalSinkState
 //===--------------------------------------------------------------------===//
-unique_ptr<GlobalSinkState> PhysicalAsOfJoin::GetGlobalSinkState(ClientContext &context) const {
-	return make_uniq<AsOfGlobalSinkState>(context, *this);
+std::unique_ptr<GlobalSinkState> PhysicalAsOfJoin::GetGlobalSinkState(ClientContext &context) const {
+	return std::make_unique<AsOfGlobalSinkState>(context, *this);
 }
 
 //===--------------------------------------------------------------------===//
 // GetLocalSinkState
 //===--------------------------------------------------------------------===//
-unique_ptr<LocalSinkState> PhysicalAsOfJoin::GetLocalSinkState(ExecutionContext &context) const {
+std::unique_ptr<LocalSinkState> PhysicalAsOfJoin::GetLocalSinkState(ExecutionContext &context) const {
 	auto &gsink = sink_state->Cast<AsOfGlobalSinkState>();
-	return make_uniq<AsOfLocalSinkState>(context, gsink);
+	return std::make_unique<AsOfLocalSinkState>(context, gsink);
 }
 
 //===--------------------------------------------------------------------===//
@@ -258,7 +260,7 @@ SinkFinalizeType PhysicalAsOfJoin::Finalize(Pipeline &pipeline, Event &event, Cl
 
 	//	Finalize all the partitions
 	SinkFinalizeType result = SinkFinalizeType::READY;
-	lock_guard<mutex> sinks_guard(gstate.lock);
+	absl::MutexLock sinks_guard(gstate.lock);
 	auto &partition_sink = gstate.strategy_sinks[gstate.child];
 	OperatorSinkFinalizeInput hfinalize {*partition_sink, finalize.interrupt_state};
 	result = sort_strategy.Finalize(client, hfinalize);
@@ -301,8 +303,8 @@ struct AsOfSourceTask {
 
 class AsOfPayloadScanner {
 public:
-	using Types = vector<LogicalType>;
-	using Columns = vector<column_t>;
+	using Types = std::vector<LogicalType>;
+	using Columns = std::vector<column_t>;
 
 	AsOfPayloadScanner(const SortedRun &sorted_run, const SortStrategy &sort_strategy);
 	idx_t Base() const {
@@ -349,8 +351,7 @@ private:
 		{
 			auto writer = FlatVector::Writer<SORT_KEY *>(sort_key_pointers, result_count);
 			for (idx_t i = 0; i < result_count; ++i) {
-				const auto idx = block_state.GetIndex(chunk_idx, i);
-				writer.WriteValue(&itr[idx]);
+				writer.WriteValue(&itr[i]);
 			}
 		}
 
@@ -389,13 +390,13 @@ AsOfPayloadScanner::AsOfPayloadScanner(const SortedRun &sorted_run, const SortSt
 		DUCKDB_FOR_EACH_SORT_KEY_TYPE(DUCKDB_SORT_KEY_CASE)
 #undef DUCKDB_SORT_KEY_CASE
 	default:
-		throw NotImplementedException("AsOfPayloadScanner for %s", EnumUtil::ToString(sort_key_type));
+		throw NotImplementedException("AsOfPayloadScanner for %s", magic_enum::enum_name(sort_key_type));
 	}
 }
 
 class AsOfHashGroup {
 public:
-	using HashGroupPtr = unique_ptr<SortedRun>;
+	using HashGroupPtr = std::unique_ptr<SortedRun>;
 	using ChunkRow = SortStrategy::ChunkRow;
 
 	template <typename T>
@@ -467,9 +468,9 @@ public:
 	//! The the number of blocks per thread.
 	idx_t per_thread = 0;
 	//! The the number of tasks per stage.
-	vector<idx_t> stage_tasks;
+	std::vector<idx_t> stage_tasks;
 	//! The the first task in the stage.
-	vector<idx_t> stage_begin;
+	std::vector<idx_t> stage_begin;
 	//! The next task to process
 	idx_t next_task = 0;
 	//! Count of sorting tasks completed
@@ -672,9 +673,9 @@ class AsOfLocalSourceState;
 
 class AsOfGlobalSourceState : public GlobalSourceState {
 public:
-	using AsOfHashGroupPtr = unique_ptr<AsOfHashGroup>;
-	using AsOfHashGroups = vector<AsOfHashGroupPtr>;
-	using HashedSourceStatePtr = unique_ptr<GlobalSourceState>;
+	using AsOfHashGroupPtr = std::unique_ptr<AsOfHashGroup>;
+	using AsOfHashGroups = std::vector<AsOfHashGroupPtr>;
+	using HashedSourceStatePtr = std::unique_ptr<GlobalSourceState>;
 	using Task = AsOfSourceTask;
 	using TaskPtr = optional_ptr<Task>;
 	using PartitionBlock = std::pair<idx_t, idx_t>;
@@ -695,23 +696,23 @@ public:
 	//! The parent operator
 	const PhysicalAsOfJoin &op;
 	//! The source states for the hashed sort
-	array<HashedSourceStatePtr, 2> hashed_sources;
+	std::array<HashedSourceStatePtr, 2> hashed_sources;
 	//! The hash groups
 	AsOfHashGroups asof_groups;
 	//! The sorted list of (blocks, group_idx) pairs
-	vector<PartitionBlock> partition_blocks;
+	std::vector<PartitionBlock> partition_blocks;
 	//! The ordered set of active groups
-	vector<idx_t> active_groups;
+	std::vector<idx_t> active_groups;
 	//! The next group to start
-	atomic<idx_t> next_group;
+	std::atomic<idx_t> next_group;
 	//! The total number of tasks
 	idx_t total_tasks = 0;
 	//! The number of started tasks
-	atomic<idx_t> started;
+	std::atomic<idx_t> started;
 	//! The number of tasks finished.
-	atomic<idx_t> finished;
+	std::atomic<idx_t> finished;
 	//! Stop producing tasks
-	atomic<bool> stopped;
+	std::atomic<bool> stopped;
 	//! The progress of the tasks
 	TaskProgress task_progress;
 
@@ -734,7 +735,7 @@ AsOfGlobalSourceState::AsOfGlobalSourceState(ClientContext &client, const Physic
 
 	using ChunkRow = SortStrategy::ChunkRow;
 	using ChunkRows = SortStrategy::ChunkRows;
-	array<ChunkRows, 2> child_groups;
+	std::array<ChunkRows, 2> child_groups;
 
 	//	We know that the two sides have the same number of bins because we synchronised in both directions.
 	for (idx_t child = 0; child < child_groups.size(); ++child) {
@@ -759,7 +760,7 @@ AsOfGlobalSourceState::AsOfGlobalSourceState(ClientContext &client, const Physic
 			rhs_stats = rhs_groups[bin_idx];
 		}
 		const idx_t group_idx = asof_groups.size();
-		auto asof_group = make_uniq<AsOfHashGroup>(op, lhs_stats, rhs_stats, group_idx, bin_idx);
+		auto asof_group = std::make_unique<AsOfHashGroup>(op, lhs_stats, rhs_stats, group_idx, bin_idx);
 		asof_groups.emplace_back(std::move(asof_group));
 	}
 
@@ -780,7 +781,7 @@ void AsOfGlobalSourceState::CreateTaskList(ClientContext &client) {
 		}
 		partition_blocks.emplace_back(asof_hash_group->MaximumChunks(), group_idx);
 	}
-	std::sort(partition_blocks.begin(), partition_blocks.end(), std::greater<PartitionBlock>());
+	absl::c_sort(partition_blocks, std::greater<PartitionBlock>());
 	const auto &max_block = partition_blocks.front();
 
 	//	Schedule the largest group on as many threads as possible
@@ -813,7 +814,7 @@ struct SortKeyPrefixComparisonResult {
 };
 
 struct SortKeyPrefixComparison {
-	unsafe_vector<SortKeyPrefixComparisonColumn> columns;
+	std::vector<SortKeyPrefixComparisonColumn> columns;
 	//! Two row buffer for measuring lhs and rhs widths for nested types.
 	//! Gross, but there is currently no way to measure the width of a single key
 	//! except as a side-effect of decoding it...
@@ -890,7 +891,7 @@ struct SortKeyPrefixComparison {
 
 class AsOfProbeBuffer {
 public:
-	using Orders = vector<BoundOrderByNode>;
+	using Orders = std::vector<BoundOrderByNode>;
 	using Task = AsOfSourceTask;
 	using TaskPtr = optional_ptr<Task>;
 
@@ -933,8 +934,8 @@ public:
 	void EndLeftScan();
 
 	//! Create a new iterator for the sorted run
-	static unique_ptr<ExternalBlockIteratorState> CreateIteratorState(SortedRun &sorted) {
-		auto state = make_uniq<ExternalBlockIteratorState>(*sorted.key_data, sorted.payload_data.get());
+	static std::unique_ptr<ExternalBlockIteratorState> CreateIteratorState(SortedRun &sorted) {
+		auto state = std::make_unique<ExternalBlockIteratorState>(*sorted.key_data, sorted.payload_data.get());
 
 		// Unless we do this, we will only get values from the first chunk
 		Repin(*state);
@@ -970,8 +971,8 @@ public:
 	//	LHS scanning
 	optional_ptr<SortedRun> left_group;
 	OuterJoinMarker left_outer;
-	unique_ptr<ExternalBlockIteratorState> left_itr;
-	unique_ptr<AsOfPayloadScanner> lhs_scanner;
+	std::unique_ptr<ExternalBlockIteratorState> left_itr;
+	std::unique_ptr<AsOfPayloadScanner> lhs_scanner;
 	DataChunk lhs_payload;
 	ExpressionExecutor lhs_executor;
 	DataChunk lhs_keys;
@@ -982,9 +983,9 @@ public:
 	//	RHS scanning
 	optional_ptr<SortedRun> right_group;
 	optional_ptr<OuterJoinMarker> right_outer;
-	unique_ptr<ExternalBlockIteratorState> right_itr;
+	std::unique_ptr<ExternalBlockIteratorState> right_itr;
 	idx_t right_pos; // ExternalBlockIteratorState doesn't know this...
-	unique_ptr<AsOfPayloadScanner> rhs_scanner;
+	std::unique_ptr<AsOfPayloadScanner> rhs_scanner;
 	DataChunk rhs_payload;
 	DataChunk rhs_input;
 	SelectionVector rhs_match_sel;
@@ -1014,7 +1015,7 @@ AsOfProbeBuffer::AsOfProbeBuffer(ClientContext &client, const PhysicalAsOfJoin &
 	left_outer.Initialize(STANDARD_VECTOR_SIZE);
 
 	//	If we have equality predicates, set up the prefix data.
-	vector<LogicalType> prefix_types;
+	std::vector<LogicalType> prefix_types;
 	for (idx_t i = 0; i < op.conditions.size() - 1; ++i) {
 		const auto &cond = op.conditions[i];
 		const auto &type = cond.GetLHS().GetReturnType();
@@ -1074,7 +1075,7 @@ void AsOfProbeBuffer::BeginLeftScan(TaskPtr task_p) {
 		throw NotImplementedException("Unsupported comparison type for ASOF join");
 	}
 
-	lhs_scanner = make_uniq<AsOfPayloadScanner>(*left_group, *gsink.sort_strategies[0]);
+	lhs_scanner = std::make_unique<AsOfPayloadScanner>(*left_group, *gsink.sort_strategies[0]);
 	lhs_scanner->SeekBlock(task->begin_idx);
 	left_itr = CreateIteratorState(*left_group);
 
@@ -1085,7 +1086,7 @@ void AsOfProbeBuffer::BeginLeftScan(TaskPtr task_p) {
 		right_outer = &asof_hash_group->right_outer;
 		if (right_group && right_group->Count()) {
 			right_itr = CreateIteratorState(*right_group);
-			rhs_scanner = make_uniq<AsOfPayloadScanner>(*right_group, *gsink.sort_strategies[1]);
+			rhs_scanner = std::make_unique<AsOfPayloadScanner>(*right_group, *gsink.sort_strategies[1]);
 		}
 	}
 }
@@ -1333,8 +1334,8 @@ void AsOfProbeBuffer::GetData(ExecutionContext &context, DataChunk &chunk) {
 	}
 }
 
-unique_ptr<GlobalSourceState> PhysicalAsOfJoin::GetGlobalSourceState(ClientContext &client) const {
-	return make_uniq<AsOfGlobalSourceState>(client, *this);
+std::unique_ptr<GlobalSourceState> PhysicalAsOfJoin::GetGlobalSourceState(ClientContext &client) const {
+	return std::make_unique<AsOfGlobalSourceState>(client, *this);
 }
 
 class AsOfLocalSourceState : public LocalSourceState {
@@ -1398,7 +1399,7 @@ public:
 	//! The rhs group
 	HashGroupPtr hash_group;
 	//! The read cursor
-	unique_ptr<AsOfPayloadScanner> scanner;
+	std::unique_ptr<AsOfPayloadScanner> scanner;
 	//! The right outer buffer
 	DataChunk rhs_chunk;
 	//! The right outer slicer
@@ -1438,7 +1439,7 @@ void AsOfLocalSourceState::BeginRightScan() {
 		return;
 	}
 	auto &gsink = gsource.op.sink_state->Cast<AsOfGlobalSinkState>();
-	scanner = make_uniq<AsOfPayloadScanner>(*hash_group, *gsink.sort_strategies[1]);
+	scanner = std::make_unique<AsOfPayloadScanner>(*hash_group, *gsink.sort_strategies[1]);
 	scanner->SeekBlock(task->begin_idx);
 
 	rhs_matches = asof_groups[hash_bin]->right_outer.GetMatches();
@@ -1453,10 +1454,10 @@ void AsOfLocalSourceState::EndRightScan() {
 	asof_hash_group->right_completed++;
 }
 
-unique_ptr<LocalSourceState> PhysicalAsOfJoin::GetLocalSourceState(ExecutionContext &context,
+std::unique_ptr<LocalSourceState> PhysicalAsOfJoin::GetLocalSourceState(ExecutionContext &context,
                                                                    GlobalSourceState &gstate) const {
 	auto &gsource = gstate.Cast<AsOfGlobalSourceState>();
-	return make_uniq<AsOfLocalSourceState>(context, gsource, *this);
+	return std::make_unique<AsOfLocalSourceState>(context, gsource, *this);
 }
 
 void AsOfGlobalSourceState::FinishTask(TaskPtr task) {
@@ -1473,8 +1474,7 @@ void AsOfGlobalSourceState::FinishTask(TaskPtr task) {
 
 	if (finished_hash_group->FinishTask(*task)) {
 		//	Remove it from the active groups
-		auto &v = active_groups;
-		v.erase(std::remove(v.begin(), v.end(), group_idx), v.end());
+		std::erase(active_groups, group_idx);
 	}
 }
 
@@ -1532,7 +1532,7 @@ bool AsOfLocalSourceState::TryAssignTask() {
 }
 
 bool AsOfGlobalSourceState::TryNextTask(TaskPtr &task, Task &task_local) {
-	annotated_lock_guard<annotated_mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	FinishTask(task);
 
 	if (!HasMoreTasks()) {
@@ -1603,7 +1603,7 @@ void AsOfLocalSourceState::ExecuteMaterializeTask(ExecutionContext &context, Dat
 	auto &sort_strategy = *gsink.sort_strategies[child];
 	auto &hashed_source = *gsource.hashed_sources[child];
 
-	auto unused = make_uniq<LocalSourceState>();
+	auto unused = std::make_unique<LocalSourceState>();
 	OperatorSourceInput hsource {hashed_source, *unused, source.interrupt_state};
 	sort_strategy.MaterializeSortedRun(context, asof_group.bin_idx, hsource);
 
@@ -1615,7 +1615,7 @@ void AsOfLocalSourceState::ExecuteGetTask(ExecutionContext &context, DataChunk &
 	auto &asof_group = *gsource.asof_groups[task_local.group_idx];
 
 	const auto &gsink = gsource.op.sink_state->Cast<AsOfGlobalSinkState>();
-	auto unused = make_uniq<LocalSourceState>();
+	auto unused = std::make_unique<LocalSourceState>();
 
 	for (idx_t child = 0; child < gsink.sort_strategies.size(); ++child) {
 		//	Don't get children that don't exist
@@ -1689,7 +1689,7 @@ SourceResultType PhysicalAsOfJoin::GetDataInternal(ExecutionContext &context, Da
 				lsource.task_progress.Update(gsource.task_progress, done, total);
 			}
 		} else {
-			annotated_lock_guard<annotated_mutex> guard(gsource.lock);
+			absl::MutexLock guard(gsource.lock);
 			if (!gsource.HasMoreTasks()) {
 				gsource.UnblockTasks();
 				break;

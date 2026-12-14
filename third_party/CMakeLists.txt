@@ -604,7 +604,6 @@ target_include_directories(
 
 add_subdirectory(fastpforlib)
 add_subdirectory(fsst)
-add_subdirectory(hyperloglog)
 add_subdirectory(mbedtls)
 add_subdirectory(shapelib)
 add_subdirectory(skiplist)

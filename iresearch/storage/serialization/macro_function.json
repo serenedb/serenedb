@@ -14,8 +14,7 @@
       {
         "id": 101,
         "name": "parameters",
-        "type": "vector<ParsedExpression*>",
-        "serialize_property": "GetPositionalParametersForSerialization(serializer)"
+        "type": "std::vector<ParsedExpression*>"
       },
       {
         "id": 102,
@@ -25,27 +24,26 @@
       {
         "id": 103,
         "name": "types",
-        "type": "vector<LogicalType>",
-        "default": "vector<LogicalType>()",
-        "version": "v1.4.0"
+        "type": "std::vector<LogicalType>",
+        "default": "std::vector<LogicalType>()"
       },
       {
         "id": 16484,
         "name": "return_types",
-        "type": "vector<LogicalType>",
+        "type": "std::vector<LogicalType>",
         "version": "sdb_v1"
       },
       {
         "id": 16485,
         "name": "return_names",
-        "type": "vector<string>",
+        "type": "std::vector<std::string>",
         "version": "sdb_v1"
       },
       {
         "id": 16486,
         "name": "source",
-        "type": "string",
-        "default": "string()",
+        "type": "std::string",
+        "default": "std::string()",
         "version": "sdb_v1"
       },
       {
@@ -58,7 +56,7 @@
       {
         "id": 16489,
         "name": "parameter_modes",
-        "type": "string",
+        "type": "std::string",
         "default": "\"\"",
         "version": "sdb_v1"
       },
@@ -86,7 +84,7 @@
       {
         "id": 16493,
         "name": "config",
-        "type": "vector<string>",
+        "type": "std::vector<std::string>",
         "version": "sdb_v1"
       },
       {
@@ -109,9 +107,6 @@
         "default": "Value()",
         "version": "sdb_v1"
       }
-    ],
-    "finalize_deserialization": [
-      "result->FinalizeDeserialization();"
     ],
     "constructor": ["parameters", "default_parameters"]
   },

@@ -19,21 +19,21 @@ public:
 	static constexpr const LogicalOperatorType TYPE = LogicalOperatorType::LOGICAL_DROP;
 
 public:
-	explicit LogicalDrop(unique_ptr<DropInfo> info);
+	explicit LogicalDrop(std::unique_ptr<DropInfo> info);
 	~LogicalDrop() override;
 
-	unique_ptr<DropInfo> info;
+	std::unique_ptr<DropInfo> info;
 
 public:
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
 	idx_t EstimateCardinality(ClientContext &context) override;
 
 protected:
 	void ResolveTypes() override;
 
 private:
-	explicit LogicalDrop(unique_ptr<ParseInfo> info);
+	explicit LogicalDrop(std::unique_ptr<ParseInfo> info);
 };
 
 } // namespace duckdb

@@ -5,7 +5,7 @@
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/parser/qualified_name.hpp"
 
-#include "iresearch/common/mutex.hpp"
+#include <absl/synchronization/mutex.h>
 #include "iresearch/execution/partition_info.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/storage/table_storage_info.hpp"
@@ -28,7 +28,7 @@ struct PragmaStorageGlobalState : public GlobalTableFunctionState {
 	explicit PragmaStorageGlobalState(idx_t max_threads_p) : max_threads(max_threads_p) {
 	}
 
-	mutex lock;
+	absl::Mutex lock;
 	idx_t max_threads;
 	ColumnSegmentInfoScanState scan_state;
 
@@ -39,14 +39,14 @@ struct PragmaStorageGlobalState : public GlobalTableFunctionState {
 
 struct PragmaStorageLocalState : public LocalTableFunctionState {
 	//! Buffered column segment info for the row group this thread is currently emitting.
-	vector<ColumnSegmentInfo> buffer;
+	std::vector<ColumnSegmentInfo> buffer;
 	idx_t buffer_offset = 0;
 	//! Index of the row group currently being emitted; used as the batch index for partitioning.
 	idx_t batch_index = 0;
 };
 
-static unique_ptr<FunctionData> PragmaStorageInfoBind(ClientContext &context, TableFunctionBindInput &input,
-                                                      vector<LogicalType> &return_types, vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> PragmaStorageInfoBind(ClientContext &context, TableFunctionBindInput &input,
+                                                      std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	names.emplace_back("row_group_id");
 	return_types.emplace_back(LogicalType::BIGINT);
 
@@ -114,7 +114,7 @@ static unique_ptr<FunctionData> PragmaStorageInfoBind(ClientContext &context, Ta
 	names.emplace_back("additional_block_ids");
 	return_types.emplace_back(LogicalType::LIST(LogicalTypeId::BIGINT));
 
-	auto qname = QualifiedName::Parse(input.inputs[0].GetValue<string>());
+	auto qname = QualifiedName::Parse(input.inputs[0].GetValue<std::string>());
 
 	// look up the table name in the catalog
 	CatalogEntryRetriever own_retriever(context);
@@ -131,16 +131,16 @@ static unique_ptr<FunctionData> PragmaStorageInfoBind(ClientContext &context, Ta
 		}
 	}
 	auto &table_entry = retriever.GetEntry<TableCatalogEntry>(AclMode::NoRights, qname);
-	auto result = make_uniq<PragmaStorageFunctionData>(table_entry, options);
+	auto result = std::make_unique<PragmaStorageFunctionData>(table_entry, options);
 	result->index = index;
 	return std::move(result);
 }
 
-unique_ptr<GlobalTableFunctionState> PragmaStorageInfoInitGlobal(ClientContext &context,
+std::unique_ptr<GlobalTableFunctionState> PragmaStorageInfoInitGlobal(ClientContext &context,
                                                                  TableFunctionInitInput &input) {
 	auto &bind_data = input.bind_data->Cast<PragmaStorageFunctionData>();
 	auto max_threads = TaskScheduler::QueryThreads(context);
-	auto gstate = make_uniq<PragmaStorageGlobalState>(max_threads);
+	auto gstate = std::make_unique<PragmaStorageGlobalState>(max_threads);
 	gstate->scan_state.options = bind_data.options;
 	if (bind_data.index) {
 		bind_data.index->InitializeColumnSegmentInfoScan(gstate->scan_state);
@@ -150,13 +150,13 @@ unique_ptr<GlobalTableFunctionState> PragmaStorageInfoInitGlobal(ClientContext &
 	return std::move(gstate);
 }
 
-unique_ptr<LocalTableFunctionState> PragmaStorageInfoInitLocal(ExecutionContext &context, TableFunctionInitInput &input,
+std::unique_ptr<LocalTableFunctionState> PragmaStorageInfoInitLocal(ExecutionContext &context, TableFunctionInitInput &input,
                                                                GlobalTableFunctionState *global_state) {
-	return make_uniq<PragmaStorageLocalState>();
+	return std::make_unique<PragmaStorageLocalState>();
 }
 
-static Value ValueFromBlockIdList(const vector<block_id_t> &block_ids) {
-	vector<Value> blocks;
+static Value ValueFromBlockIdList(const std::vector<block_id_t> &block_ids) {
+	std::vector<Value> blocks;
 	for (auto &block_id : block_ids) {
 		blocks.push_back(Value::BIGINT(block_id));
 	}
@@ -198,7 +198,7 @@ static void PragmaStorageInfoFunction(ClientContext &context, TableFunctionInput
 			lstate.buffer_offset = 0;
 			bool has_more;
 			{
-				lock_guard<mutex> guard(gstate.lock);
+				absl::MutexLock guard(gstate.lock);
 				has_more =
 				    bind_data.index
 				        ? bind_data.index->ScanColumnSegmentInfo(query_context, gstate.scan_state, lstate.buffer)

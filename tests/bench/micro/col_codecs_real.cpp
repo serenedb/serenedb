@@ -779,7 +779,7 @@ void PrintBlocks(const ColArm& arm, const ColSeg& seg) {
                  static_cast<unsigned long long>(row),
                  static_cast<unsigned long long>(block.tuple_count),
                  static_cast<unsigned long long>(block.byte_size),
-                 duckdb::CompressionTypeToString(block.codec->type).c_str(),
+                 duckdb::CompressionTypeToString(block.codec->type).data(),
                  info.c_str());
     row += block.tuple_count;
   }
@@ -901,12 +901,12 @@ duckdb::Value ValueAt(uint64_t row) {
 
 std::unique_ptr<duckdb::TableFilter> MakeFilter(bool like) {
   auto column =
-    duckdb::make_uniq<duckdb::BoundReferenceExpression>(Data().type, 0);
+    std::make_unique<duckdb::BoundReferenceExpression>(Data().type, 0);
   if (!like) {
     return std::make_unique<duckdb::ExpressionFilter>(
       duckdb::BoundComparisonExpression::Create(
         duckdb::ExpressionType::COMPARE_EQUAL, std::move(column),
-        duckdb::make_uniq<duckdb::BoundConstantExpression>(
+        std::make_unique<duckdb::BoundConstantExpression>(
           ValueAt(Data().rows / 3))));
   }
   const auto source = ValueAt(Data().rows / 2).GetValue<std::string>();
@@ -922,12 +922,12 @@ std::unique_ptr<duckdb::TableFilter> MakeFilter(bool like) {
     ++end;
   }
   const auto piece = source.substr(begin, end - begin);
-  duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> args;
+  std::vector<std::unique_ptr<duckdb::Expression>> args;
   args.push_back(std::move(column));
   args.push_back(
-    duckdb::make_uniq<duckdb::BoundConstantExpression>(duckdb::Value{piece}));
+    std::make_unique<duckdb::BoundConstantExpression>(duckdb::Value{piece}));
   return std::make_unique<duckdb::ExpressionFilter>(
-    duckdb::make_uniq<duckdb::BoundFunctionExpression>(
+    std::make_unique<duckdb::BoundFunctionExpression>(
       duckdb::BoundScalarFunction(
         duckdb::ContainsFun::GetFunctions().GetFunctionByOffset(0)),
       std::move(args), nullptr));
@@ -994,7 +994,7 @@ void ColScan(benchmark::State& state, const ColArm* arm, bool flat) {
       batch.ResetFromCache(cache);
       seg.col->Scan(st, batch, take);
       if (flat) {
-        batch.Flatten(take);
+        batch.Flatten();
       }
       benchmark::DoNotOptimize(batch);
       pos += take;

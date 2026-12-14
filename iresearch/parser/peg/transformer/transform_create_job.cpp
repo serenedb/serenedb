@@ -7,10 +7,10 @@
 
 namespace duckdb {
 
-unique_ptr<CreateStatement>
-PEGTransformerFactory::TransformCreateJobStmt(PEGTransformer &transformer, const optional<bool> &if_not_exists,
+std::unique_ptr<CreateStatement>
+PEGTransformerFactory::TransformCreateJobStmt(PEGTransformer &transformer, const std::optional<bool> &if_not_exists,
                                               const QualifiedName &qualified_name, JobScheduleInfo job_schedule,
-                                              const optional<bool> &job_suspended, unique_ptr<SQLStatement> statement) {
+                                              const std::optional<bool> &job_suspended, std::unique_ptr<SQLStatement> statement) {
 	transformer.PivotEntryCheck("job");
 	if (statement->type == StatementType::MULTI_STATEMENT && statement->query.empty()) {
 		throw ParserException(
@@ -19,8 +19,8 @@ PEGTransformerFactory::TransformCreateJobStmt(PEGTransformer &transformer, const
 	if (transformer.ParamCount() > 0) {
 		throw ParserException("CREATE JOB cannot have parameters");
 	}
-	auto result = make_uniq<CreateStatement>();
-	auto info = make_uniq<CreateJobInfo>();
+	auto result = std::make_unique<CreateStatement>();
+	auto info = std::make_unique<CreateJobInfo>();
 	if (statement->type == StatementType::MULTI_STATEMENT) {
 		info->body = std::move(statement->Cast<MultiStatement>().statements);
 	} else {
@@ -31,14 +31,14 @@ PEGTransformerFactory::TransformCreateJobStmt(PEGTransformer &transformer, const
 	}
 	info->SetQualifiedName(qualified_name);
 	info->on_conflict = if_not_exists ? OnCreateConflict::IGNORE_ON_CONFLICT : OnCreateConflict::ERROR_ON_CONFLICT;
-	info->parsed_schedule = make_uniq<JobScheduleInfo>(std::move(job_schedule));
+	info->parsed_schedule = std::make_unique<JobScheduleInfo>(std::move(job_schedule));
 	info->suspended = job_suspended && *job_suspended;
 	result->info = std::move(info);
 	return result;
 }
 
-unique_ptr<SQLStatement> PEGTransformerFactory::TransformJobScript(PEGTransformer &transformer,
-                                                                   const string &string_literal) {
+std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformJobScript(PEGTransformer &transformer,
+                                                                   const std::string &string_literal) {
 	Parser parser(transformer.options);
 	parser.ParseQuery(string_literal);
 	if (parser.statements.empty()) {
@@ -49,17 +49,17 @@ unique_ptr<SQLStatement> PEGTransformerFactory::TransformJobScript(PEGTransforme
 			throw ParserException("CREATE JOB cannot have parameters");
 		}
 	}
-	auto script = make_uniq<MultiStatement>();
+	auto script = std::make_unique<MultiStatement>();
 	script->statements = std::move(parser.statements);
 	script->query = string_literal;
 	return std::move(script);
 }
 
 JobScheduleInfo PEGTransformerFactory::TransformJobEvery(PEGTransformer &transformer,
-                                                         unique_ptr<ParsedExpression> job_interval,
-                                                         optional<unique_ptr<ParsedExpression>> job_offset,
-                                                         optional<unique_ptr<ParsedExpression>> job_randomize,
-                                                         const optional<bool> &job_concurrent) {
+                                                         std::unique_ptr<ParsedExpression> job_interval,
+                                                         std::optional<std::unique_ptr<ParsedExpression>> job_offset,
+                                                         std::optional<std::unique_ptr<ParsedExpression>> job_randomize,
+                                                         const std::optional<bool> &job_concurrent) {
 	JobScheduleInfo result;
 	result.kind = JobScheduleKind::EVERY;
 	result.interval = std::move(job_interval);
@@ -74,8 +74,8 @@ JobScheduleInfo PEGTransformerFactory::TransformJobEvery(PEGTransformer &transfo
 }
 
 JobScheduleInfo PEGTransformerFactory::TransformJobAfter(PEGTransformer &transformer,
-                                                         unique_ptr<ParsedExpression> job_interval,
-                                                         optional<unique_ptr<ParsedExpression>> job_randomize) {
+                                                         std::unique_ptr<ParsedExpression> job_interval,
+                                                         std::optional<std::unique_ptr<ParsedExpression>> job_randomize) {
 	JobScheduleInfo result;
 	result.kind = JobScheduleKind::AFTER;
 	result.interval = std::move(job_interval);
@@ -85,24 +85,24 @@ JobScheduleInfo PEGTransformerFactory::TransformJobAfter(PEGTransformer &transfo
 	return result;
 }
 
-unique_ptr<ParsedExpression>
+std::unique_ptr<ParsedExpression>
 PEGTransformerFactory::TransformJobIntervalShort(PEGTransformer &transformer,
-                                                 vector<unique_ptr<ParsedExpression>> job_interval_unit) {
+                                                 std::vector<std::unique_ptr<ParsedExpression>> job_interval_unit) {
 	auto result = std::move(job_interval_unit[0]);
 	transformer.AddDepth(job_interval_unit.size() - 1);
 	for (idx_t i = 1; i < job_interval_unit.size(); i++) {
-		vector<unique_ptr<ParsedExpression>> children;
+		std::vector<std::unique_ptr<ParsedExpression>> children;
 		children.push_back(std::move(result));
 		children.push_back(std::move(job_interval_unit[i]));
-		auto sum = make_uniq<FunctionExpression>(Identifier("+"), std::move(children));
+		auto sum = std::make_unique<FunctionExpression>(Identifier("+"), std::move(children));
 		sum->IsOperatorMutable() = true;
 		result = std::move(sum);
 	}
 	return result;
 }
 
-unique_ptr<ParsedExpression> PEGTransformerFactory::TransformJobIntervalUnit(
-    PEGTransformer &transformer, unique_ptr<ParsedExpression> number_literal, const DatePartSpecifier &interval) {
+std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformJobIntervalUnit(
+    PEGTransformer &transformer, std::unique_ptr<ParsedExpression> number_literal, const DatePartSpecifier &interval) {
 	return TransformIntervalLiteral(transformer, std::move(number_literal), interval);
 }
 

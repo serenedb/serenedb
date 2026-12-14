@@ -18,12 +18,12 @@ public:
 	static constexpr const PhysicalOperatorType TYPE = PhysicalOperatorType::DETACH;
 
 public:
-	PhysicalDetach(PhysicalPlan &physical_plan, unique_ptr<DetachInfo> info, idx_t estimated_cardinality)
+	PhysicalDetach(PhysicalPlan &physical_plan, std::unique_ptr<DetachInfo> info, idx_t estimated_cardinality)
 	    : PhysicalOperator(physical_plan, PhysicalOperatorType::DETACH, {LogicalType::BOOLEAN}, estimated_cardinality),
 	      info(std::move(info)) {
 	}
 
-	unique_ptr<DetachInfo> info;
+	std::unique_ptr<DetachInfo> info;
 
 public:
 	// Source interface

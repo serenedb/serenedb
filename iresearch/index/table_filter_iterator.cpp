@@ -28,6 +28,7 @@
 #include <iresearch/common/vector/list_vector.hpp>
 #include <iresearch/optimizer/expression_heuristics.hpp>
 #include <iresearch/planner/filter/expression_filter.hpp>
+#include <numeric>
 
 #include "iresearch/formats/column/codecs/registry.hpp"
 #include "iresearch/formats/column/filter_selection.hpp"
@@ -59,6 +60,11 @@ void SetNullColumn(duckdb::Vector& vector) {
   duckdb::ConstantVector::SetNull(vector, true);
 }
 
+IRS_NO_INLINE void ListEveryRow(duckdb::SelectionVector& sel,
+                                duckdb::idx_t span) {
+  std::iota(sel.data(), sel.data() + span, duckdb::sel_t{0});
+}
+
 }  // namespace
 
 const ColumnReader* FilteredColumn(const ColumnReader& column,
@@ -70,16 +76,20 @@ const ColumnReader* FilteredColumn(const ColumnReader& column,
   return DirectExtractLeaf(column, spec.extract_path, *spec.extract_type);
 }
 
-ColFilterLeaf::ColFilterLeaf(const Filter& filter, const SegmentView& segment)
-  : _query{filter.PrepareSegment(segment, {})} {
+void ColFilterLeaf::Prepare() {
+  _query = _filter->PrepareSegment(*_segment, {});
+  _filter = nullptr;
   if (QueryBuilder::IsEmpty(*_query)) {
     return;
   }
   _set = std::make_unique<detail::LazyBitset>(
-    detail::MakeDocSet(_query.get(), static_cast<doc_id_t>(segment.Docs())));
+    detail::MakeDocSet(_query.get(), static_cast<doc_id_t>(_segment->Docs())));
 }
 
 bool ColFilterLeaf::Contains(doc_id_t doc) {
+  if (_filter) [[unlikely]] {
+    Prepare();
+  }
   return _set && doc < _set->End() && _set->Contains(doc);
 }
 
@@ -126,21 +136,9 @@ duckdb::DataChunk& ColFilterStateCache::Chunk(
   if (!e.chunk) {
     e.chunk = std::make_unique<duckdb::DataChunk>();
     e.chunk->Initialize(
-      context, duckdb::vector<duckdb::LogicalType>{types.begin(), types.end()});
+      context, std::vector<duckdb::LogicalType>{types.begin(), types.end()});
   }
   return *e.chunk;
-}
-
-std::span<ColFilterLeaf> ColFilterStateCache::Leaves(
-  const duckdb::TableFilter& filter, const SegmentView& segment,
-  std::span<const std::shared_ptr<const Filter>> leaves) {
-  auto& e = Find(filter);
-  e.leaves.clear();
-  e.leaves.reserve(leaves.size());
-  for (const auto& leaf : leaves) {
-    e.leaves.emplace_back(*leaf, segment);
-  }
-  return e.leaves;
 }
 
 ColFilterStateCache::Entry& ColFilterStateCache::Find(
@@ -179,7 +177,10 @@ void ColFilterChain::Bind(const irs::SegmentView& segment,
                                    : irs::ColumnReader::ScanState{});
       }
       row.points.resize(row.readers.size());
-      row.leaves = spec.row_leaves;
+      row.leaves.reserve(spec.row_leaves.size());
+      for (const auto& leaf : spec.row_leaves) {
+        row.leaves.emplace_back(*leaf, segment);
+      }
       continue;
     }
     const auto* column = segment.Column(spec.field);
@@ -267,7 +268,7 @@ void ColFilterChain::FinishBind() {
              duckdb::ExpressionHeuristics::Cost(*rhs.filter);
     });
     if (!_adaptive || _adaptive->GetPermutation().size() != _cols.size()) {
-      _adaptive = duckdb::make_uniq<duckdb::AdaptiveFilter>(_cols.size());
+      _adaptive = std::make_unique<duckdb::AdaptiveFilter>(_cols.size());
     }
   } else {
     _adaptive.reset();
@@ -338,7 +339,7 @@ duckdb::idx_t ColFilterChain::DenseMask(
     } else {
       auto& values = f.scratch->Reset();
       f.reader->Scan(f.scan, values, n);
-      values.Flatten(n);
+      values.Flatten();
       _dense->FilterMask(values, n, chunk);
       kept = CountBits(chunk, chunk_words);
     }
@@ -364,6 +365,7 @@ duckdb::idx_t ColFilterChain::FilterWindow(uint64_t anchor, duckdb::idx_t span,
     timing = _adaptive->BeginFilter();
   }
   for (duckdb::idx_t i = 0; i < _cols.size(); ++i) {
+    SDB_ASSERT(survivors == span || ListsWindowRows(sel, survivors, span));
     auto& f = _cols[_adaptive ? _adaptive->GetPermutation()[i] : i];
     if (survivors == 0) {
       break;
@@ -394,6 +396,9 @@ duckdb::idx_t ColFilterChain::FilterWindow(uint64_t anchor, duckdb::idx_t span,
       continue;
     }
     if (f.nested) {
+      if (survivors == span) {
+        ListEveryRow(sel, span);
+      }
       auto gather_span = span;
       if (f.row_gather) {
         const auto rows = f.reader->RowCount();
@@ -444,6 +449,7 @@ duckdb::idx_t ColFilterChain::FilterWindow(uint64_t anchor, duckdb::idx_t span,
     survivors = f.reader->GatherFilter(f.scan, anchor, span, sel, survivors,
                                        *f.filter, *f.state, null_check, target);
   }
+  SDB_ASSERT(survivors == span || ListsWindowRows(sel, survivors, span));
   if (_adaptive) {
     _adaptive->EndFilter(timing);
   }
@@ -821,7 +827,13 @@ void ColFilterChain::FinishOutputs(uint64_t anchor, duckdb::idx_t span,
         first.Slice(map, survivors);
       }
     } else if (f.deferred) {
-      if (survivors != 0) {
+      if (survivors == span) {
+        const auto cursor = f.reader->GatherCursor(f.scan);
+        if (cursor != anchor) {
+          f.reader->Skip(f.scan, anchor - cursor);
+        }
+        f.reader->Scan(f.scan, first, span);
+      } else if (survivors != 0) {
         column_internal::GatherSelected(*f.reader, f.scan, anchor, sel,
                                         survivors, span, first);
       }

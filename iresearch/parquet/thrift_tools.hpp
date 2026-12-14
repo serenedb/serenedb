@@ -15,6 +15,8 @@
 #include "parquet_types.h"
 #include "iresearch/parquet/resizable_buffer.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 // A ReadHead for prefetching data in a specific range
@@ -140,7 +142,7 @@ struct ReadAheadBuffer {
 	}
 
 	// The list of read heads.
-	vector<shared_ptr<ReadHead>> read_heads;
+	std::vector<std::shared_ptr<ReadHead>> read_heads;
 	// Set for merging consecutive ranges
 	std::set<ReadHead *, ReadHeadComparator> merge_set;
 
@@ -169,7 +171,7 @@ struct ReadAheadBuffer {
 			}
 		}
 
-		read_heads.insert(read_heads.begin(), make_shared_ptr<ReadHead>(pos, len));
+		read_heads.insert(read_heads.begin(), std::make_shared<ReadHead>(pos, len));
 		total_size += len;
 		auto &read_head = *read_heads.front();
 
@@ -178,10 +180,9 @@ struct ReadAheadBuffer {
 		}
 
 		if (read_head.GetEnd() > file_handle.GetFileSize()) {
-			throw std::runtime_error("Prefetch registered for bytes outside file: " + file_handle.GetPath() +
-			                         ", attempted range: [" + std::to_string(pos) + ", " +
-			                         std::to_string(read_head.GetEnd()) +
-			                         "), file size: " + std::to_string(file_handle.GetFileSize()));
+			throw std::runtime_error(absl::StrCat("Prefetch registered for bytes outside file: ", file_handle.GetPath(),
+			                                      ", attempted range: [", pos, ", ", read_head.GetEnd(),
+			                                      "), file size: ", file_handle.GetFileSize()));
 		}
 	}
 
@@ -335,7 +336,7 @@ public:
 		return ra_buffer.GetReadHead(pos);
 	}
 
-	vector<shared_ptr<ReadHead>> &GetReadHeads() {
+	std::vector<std::shared_ptr<ReadHead>> &GetReadHeads() {
 		return ra_buffer.read_heads;
 	}
 

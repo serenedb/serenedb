@@ -1,5 +1,7 @@
 #include "iresearch/parser/token_iterator.hpp"
 
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/common/exception.hpp"
 
 namespace duckdb {
@@ -8,14 +10,14 @@ TokenIterator::TokenIterator(MatcherToken *tokens_p, idx_t token_count_p)
     : tokens(tokens_p), token_count(token_count_p) {
 }
 
-TokenIterator::TokenIterator(vector<MatcherToken> &tokens_p) : TokenIterator(tokens_p.data(), tokens_p.size()) {
+TokenIterator::TokenIterator(std::vector<MatcherToken> &tokens_p) : TokenIterator(tokens_p.data(), tokens_p.size()) {
 	// A new root can receive tokens edited since an earlier match.
 	for (auto &token : tokens_p) {
 		token.ResetLiteralInfo();
 	}
 }
 
-TokenIterator TokenIterator::FromTokenizer(vector<MatcherToken> &tokens_p) {
+TokenIterator TokenIterator::FromTokenizer(std::vector<MatcherToken> &tokens_p) {
 	return TokenIterator(tokens_p.data(), tokens_p.size());
 }
 
@@ -69,11 +71,10 @@ void TokenIterator::SetPreviousTokenType(TokenType type) {
 	tokens[position - 1].type = type;
 }
 
-string TokenIterator::ToString() const {
-	string result;
+std::string TokenIterator::ToString() const {
+	std::string result;
 	for (idx_t index = 0; index < token_count; index++) {
-		result += tokens[index].text;
-		result += ' ';
+		absl::StrAppend(&result, tokens[index].text, " ");
 	}
 	return result;
 }

@@ -10,17 +10,17 @@ struct DuckDBApproxDatabaseCountData : public GlobalTableFunctionState {
 	bool finished;
 };
 
-static unique_ptr<FunctionData> DuckDBApproxDatabaseCountBind(ClientContext &context, TableFunctionBindInput &input,
-                                                              vector<LogicalType> &return_types,
-                                                              vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> DuckDBApproxDatabaseCountBind(ClientContext &context, TableFunctionBindInput &input,
+                                                              std::vector<LogicalType> &return_types,
+                                                              std::vector<Identifier> &names) {
 	names.emplace_back("approx_count");
 	return_types.emplace_back(LogicalType::UBIGINT);
 	return nullptr;
 }
 
-unique_ptr<GlobalTableFunctionState> DuckDBApproxDatabaseCountInit(ClientContext &context,
+std::unique_ptr<GlobalTableFunctionState> DuckDBApproxDatabaseCountInit(ClientContext &context,
                                                                    TableFunctionInitInput &input) {
-	auto result = make_uniq<DuckDBApproxDatabaseCountData>();
+	auto result = std::make_unique<DuckDBApproxDatabaseCountData>();
 	result->count = DatabaseManager::Get(context).ApproxDatabaseCount();
 	return std::move(result);
 }

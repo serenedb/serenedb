@@ -17,13 +17,13 @@ public:
 	DuckLakePartition(const IcebergPartitionSpec &partition);
 
 public:
-	string FinalizeEntry(int64_t table_id, DuckLakeMetadataSerializer &serializer,
-	                     const map<timestamp_t, DuckLakeSnapshot> &snapshots);
+	std::string FinalizeEntry(int64_t table_id, DuckLakeMetadataSerializer &serializer,
+	                     const std::map<timestamp_t, DuckLakeSnapshot> &snapshots);
 
 public:
 	//! The id is assigned after we've processed all tables
 	optional_idx partition_id;
-	vector<DuckLakePartitionColumn> columns;
+	std::vector<DuckLakePartitionColumn> columns;
 
 	timestamp_t start_snapshot;
 	bool has_end = false;

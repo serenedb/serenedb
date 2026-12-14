@@ -2,13 +2,12 @@
 #include "iresearch/httpfs/http/http_object_version.hpp"
 
 #include "iresearch/common/atomic.hpp"
-#include "iresearch/common/chrono.hpp"
-#include "iresearch/common/list.hpp"
-#include "iresearch/common/mutex.hpp"
-#include "iresearch/common/optional.hpp"
-#include "iresearch/common/string.hpp"
+#include <chrono>
+#include <list>
+#include <absl/synchronization/mutex.h>
+#include <optional>
 #include "iresearch/common/types.hpp"
-#include "iresearch/common/unordered_map.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/client_context_state.hpp"
 
@@ -20,11 +19,11 @@ namespace duckdb {
 struct HTTPMetadataCacheEntry {
 	idx_t length;
 	timestamp_t last_modified;
-	string etag;
+	std::string etag;
 	//! Freshness deadline (exclusive); unset means the server provides no freshness information.
-	optional<timestamp_t> cache_valid_until;
+	std::optional<timestamp_t> cache_valid_until;
 	HTTPObjectVersion object_version;
-	unordered_map<string, string> properties;
+	irs::containers::NodeHashMap<std::string, std::string> properties;
 };
 
 enum class HTTPMetadataCacheMode : uint8_t { GLOBAL, QUERY_LOCAL };
@@ -40,18 +39,18 @@ public:
 		return mode == HTTPMetadataCacheMode::GLOBAL;
 	}
 
-	void Insert(const string &path, HTTPMetadataCacheEntry val) DUCKDB_EXCLUDES(lock) {
-		annotated_lock_guard<annotated_mutex> guard(lock);
+	void Insert(const std::string &path, HTTPMetadataCacheEntry val) ABSL_LOCKS_EXCLUDED(lock) {
+		absl::MutexLock guard(lock);
 		map[path] = std::move(val);
 	}
 
-	void Erase(const string &path) DUCKDB_EXCLUDES(lock) {
-		annotated_lock_guard<annotated_mutex> guard(lock);
+	void Erase(const std::string &path) ABSL_LOCKS_EXCLUDED(lock) {
+		absl::MutexLock guard(lock);
 		map.erase(path);
 	}
 
-	bool Find(const string &path, HTTPMetadataCacheEntry &ret_val) const DUCKDB_EXCLUDES(lock) {
-		annotated_lock_guard<annotated_mutex> guard(lock);
+	bool Find(const std::string &path, HTTPMetadataCacheEntry &ret_val) const ABSL_LOCKS_EXCLUDED(lock) {
+		absl::MutexLock guard(lock);
 		auto lookup = map.find(path);
 		if (lookup == map.end()) {
 			return false;
@@ -65,8 +64,8 @@ public:
 		return true;
 	}
 
-	void Clear() DUCKDB_EXCLUDES(lock) {
-		annotated_lock_guard<annotated_mutex> guard(lock);
+	void Clear() ABSL_LOCKS_EXCLUDED(lock) {
+		absl::MutexLock guard(lock);
 		map.clear();
 	}
 
@@ -82,8 +81,8 @@ private:
 	const HTTPMetadataCacheMode mode;
 
 	//! Cached metadata
-	mutable annotated_mutex lock;
-	mutable unordered_map<string, HTTPMetadataCacheEntry> map DUCKDB_GUARDED_BY(lock);
+	mutable absl::Mutex lock;
+	mutable irs::containers::NodeHashMap<std::string, HTTPMetadataCacheEntry> map ABSL_GUARDED_BY(lock);
 };
 
 } // namespace duckdb

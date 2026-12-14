@@ -20,10 +20,10 @@ class LikeOptimizationRule : public Rule {
 public:
 	explicit LikeOptimizationRule(ExpressionRewriter &rewriter);
 
-	unique_ptr<Expression> Apply(LogicalOperator &op, vector<reference<Expression>> &bindings, bool &changes_made,
+	std::unique_ptr<Expression> Apply(LogicalOperator &op, std::vector<std::reference_wrapper<Expression>> &bindings, bool &changes_made,
 	                             bool is_root) override;
 
-	unique_ptr<Expression> ApplyRule(BoundFunctionExpression &expr, const Identifier &function_name, string pattern,
+	std::unique_ptr<Expression> ApplyRule(BoundFunctionExpression &expr, const Identifier &function_name, std::string pattern,
 	                                 bool is_not_like, PatternMatchType match_type) const;
 };
 

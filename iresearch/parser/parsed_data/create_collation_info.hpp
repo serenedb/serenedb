@@ -35,7 +35,7 @@ struct CreateCollationInfo : public CreateInfo {
 	bool not_required_for_equality;
 
 public:
-	unique_ptr<CreateInfo> Copy() const override;
+	std::unique_ptr<CreateInfo> Copy() const override;
 };
 
 } // namespace duckdb

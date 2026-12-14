@@ -22,8 +22,8 @@ class PostgresTransaction;
 
 struct PostgresTypeData {
 	int64_t type_modifier = 0;
-	string type_name;
-	string type_schema;
+	std::string type_name;
+	std::string type_schema;
 	idx_t array_dimensions = 0;
 	//! pg_type.typtype: 'b' base, 'e' enum, 'c' composite, 'd' domain, 'r'/'m' range, 'p' pseudo. Only an enum
 	//! or a composite has a catalog entry here, so every other kind can skip the type lookup. 0 = the caller
@@ -60,7 +60,7 @@ enum class PostgresTypeAnnotation {
 struct PostgresType {
 	idx_t oid = 0;
 	PostgresTypeAnnotation info = PostgresTypeAnnotation::STANDARD;
-	vector<PostgresType> children;
+	std::vector<PostgresType> children;
 };
 
 enum class PostgresCopyFormat { AUTO = 0, BINARY = 1, TEXT = 2 };
@@ -68,7 +68,7 @@ enum class PostgresCopyFormat { AUTO = 0, BINARY = 1, TEXT = 2 };
 struct PostgresCopyState {
 	PostgresCopyFormat format = PostgresCopyFormat::AUTO;
 	bool has_null_byte_replacement = false;
-	string null_byte_replacement;
+	std::string null_byte_replacement;
 
 	void Initialize(ClientContext &context);
 };
@@ -79,44 +79,45 @@ enum class PostgresConnectCheck { THROW_ON_CONNECTION_BAD, RETURN_ON_CONNECTION_
 
 class PostgresUtils {
 public:
-	static PGconn *PGConnect(const string &dsn, const string &attach_path);
+	static PGconn *PGConnect(const std::string &dsn, const std::string &attach_path);
 
 	static bool UseInformationSchemaIntrospection(optional_ptr<ClientContext> context);
 	static bool StalenessQueryEnabled(ClientContext &context);
-	static string GetCustomStalenessQuery(ClientContext &context);
-	static string DataTypeToTypeName(const string &data_type);
+	static std::string GetCustomStalenessQuery(ClientContext &context);
+	static std::string DataTypeToTypeName(const std::string &data_type);
 	static LogicalType ToPostgresType(const LogicalType &input);
 	static LogicalType TypeToLogicalType(optional_ptr<PostgresTransaction> transaction,
 	                                     optional_ptr<PostgresSchemaEntry> schema,
 	                                     const PostgresTypeConfig &type_config, const PostgresTypeData &input,
 	                                     PostgresType &postgres_type);
-	static string TypeToString(const LogicalType &input);
-	static string PostgresOidToName(uint32_t oid);
+	static std::string TypeToString(const LogicalType &input);
+	static std::string_view PostgresOidToName(uint32_t oid);
 	static uint32_t ToPostgresOid(const LogicalType &input);
-	static uint32_t TypeNameToPostgresOid(const string &type_name);
+	static uint32_t TypeNameToPostgresOid(std::string_view type_name);
 	static bool SupportedPostgresOid(const LogicalType &input);
-	static string VarcharCast(const LogicalType &type, const PostgresType &postgres_type, const string &table,
-	                          const string &column);
+	static std::string_view VarcharCast(const LogicalType &type, const PostgresType &postgres_type,
+	                                    const std::string &table, const std::string &column);
 	static LogicalType RemoveAlias(const LogicalType &type);
 	static PostgresType CreateEmptyPostgresType(const LogicalType &type);
-	static string QuotePostgresIdentifier(const string &text);
+	static std::string QuotePostgresIdentifier(std::string_view text);
 
-	static PostgresVersion ExtractPostgresVersion(const string &version);
+	static PostgresVersion ExtractPostgresVersion(const std::string &version);
 
-	static string EscapeConnectionString(const string &input);
-	static string ExtractConnectionOption(const KeyValueSecret &kv_secret, const string &name);
-	static string WriteLiteral(const string &identifier);
-	static string WriteLiteralsCommaSeparated(const vector<string> &literals);
-	static string WriteIdentifier(const string &identifier);
+	static std::string EscapeConnectionString(std::string_view input);
+	static std::string ExtractConnectionOption(const KeyValueSecret &kv_secret, std::string_view name);
+	static void AppendLiteral(std::string &out, std::string_view literal);
+	static std::string WriteLiteral(std::string_view identifier);
+	static std::string WriteLiteralsCommaSeparated(const std::vector<std::string> &literals);
+	static std::string WriteIdentifier(std::string_view identifier);
 
 private:
-	static mutex libpq_init_lock;
+	static absl::Mutex libpq_init_lock;
 	static bool libpq_connect_succeeded_at_least_once;
 
-	static PGconn *PGConnectInternal(const string &dsn, const string &attach_path, PostgresConnectCheck check);
+	static PGconn *PGConnectInternal(const std::string &dsn, const std::string &attach_path, PostgresConnectCheck check);
 
-	static string EscapeQuotes(const string &text, char quote);
-	static string WriteQuoted(const string &text, char quote);
+	static std::string EscapeQuotes(const std::string &text, char quote);
+	static std::string WriteQuoted(const std::string &text, char quote);
 };
 
 } // namespace duckdb

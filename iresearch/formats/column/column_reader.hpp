@@ -104,7 +104,7 @@ struct ColumnMeta {
   std::vector<ColumnBlockMeta> validity;
   std::vector<ColumnMeta> children;
   std::vector<VariantRgMeta> variant_rgs;
-  duckdb::shared_ptr<duckdb::DistinctStatistics> distinct;
+  std::shared_ptr<duckdb::DistinctStatistics> distinct;
   uint8_t compression_level = 0;
 };
 
@@ -441,7 +441,7 @@ class ColumnReader {
   std::vector<SubColumn> _row_group_columns;
   uint64_t _array_size = 0;
   const duckdb::DistinctStatistics* _distinct = nullptr;
-  duckdb::unique_ptr<duckdb::BaseStatistics> _stats;
+  std::unique_ptr<duckdb::BaseStatistics> _stats;
   bool _in_memory = false;
   const ColumnReader* _patch_base = nullptr;
 

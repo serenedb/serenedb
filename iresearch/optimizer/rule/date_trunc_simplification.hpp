@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/common/enum_util.hpp"
+#include "iresearch/common/enums/date_part_specifier.hpp"
 #include "iresearch/optimizer/rule.hpp"
 
 namespace duckdb {
@@ -55,22 +55,22 @@ class DateTruncSimplificationRule : public Rule {
 public:
 	explicit DateTruncSimplificationRule(ExpressionRewriter &rewriter);
 
-	unique_ptr<Expression> Apply(LogicalOperator &op, vector<reference<Expression>> &bindings, bool &changes_made,
+	std::unique_ptr<Expression> Apply(LogicalOperator &op, std::vector<std::reference_wrapper<Expression>> &bindings, bool &changes_made,
 	                             bool is_root) override;
 
-	static string DatePartToFunc(const DatePartSpecifier &date_part);
+	static std::string DatePartToFunc(const DatePartSpecifier &date_part);
 
-	unique_ptr<Expression> CreateTrunc(const BoundConstantExpression &date_part, const BoundConstantExpression &rhs,
+	std::unique_ptr<Expression> CreateTrunc(const BoundConstantExpression &date_part, const BoundConstantExpression &rhs,
 	                                   const LogicalType &return_type);
-	unique_ptr<Expression> CreateTruncAdd(const BoundConstantExpression &date_part, const BoundConstantExpression &rhs,
+	std::unique_ptr<Expression> CreateTruncAdd(const BoundConstantExpression &date_part, const BoundConstantExpression &rhs,
 	                                      const LogicalType &return_type);
 
 	bool DateIsTruncated(const BoundConstantExpression &date_part, const BoundConstantExpression &rhs);
 	bool IsInfinity(const Value &value);
-	void ReplaceDateTruncWithColumn(unique_ptr<Expression> &column_side, unique_ptr<Expression> &constant_side,
+	void ReplaceDateTruncWithColumn(std::unique_ptr<Expression> &column_side, std::unique_ptr<Expression> &constant_side,
 	                                const BoundColumnRefExpression &column_part);
 
-	unique_ptr<Expression> CastAndEvaluate(unique_ptr<Expression> rhs, const LogicalType &return_type);
+	std::unique_ptr<Expression> CastAndEvaluate(std::unique_ptr<Expression> rhs, const LogicalType &return_type);
 };
 
 } // namespace duckdb

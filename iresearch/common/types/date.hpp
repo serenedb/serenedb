@@ -125,23 +125,23 @@ public:
 
 public:
 	//! Convert a string in the format "YYYY-MM-DD" to a date object
-	DUCKDB_API static date_t FromString(const string &str, bool strict = false);
+	DUCKDB_API static date_t FromString(const std::string &str, bool strict = false);
 	//! Convert a string in the format "YYYY-MM-DD" to a date object
 	DUCKDB_API static date_t FromCString(const char *str, idx_t len, bool strict = false);
 	//! Convert an infinite temporal object to a string
 	template <typename T>
-	static inline string ToInfinity(const T &t) {
+	static inline std::string ToInfinity(const T &t) {
 		if (t == T::infinity()) {
 			return PINF.str;
 		} else if (t == T::ninfinity()) {
 			return NINF.str;
 		} else {
 			D_ASSERT(!t.IsFinite());
-			return string();
+			return std::string();
 		}
 	}
 	//! Convert a date object to a string in the format "YYYY-MM-DD"
-	DUCKDB_API static string ToString(date_t date);
+	DUCKDB_API static std::string ToString(date_t date);
 	//! Try to convert the string as a give "special" date (e.g, PINF, ...)
 	//! Returns true if it was successful and updates the scan pos.
 	DUCKDB_API static bool IsSpecialText(const char *buf, idx_t len);
@@ -232,11 +232,11 @@ public:
 	//! Helper function to parse two digits from a string (e.g. "30" -> 30, "03" -> 3, "3" -> 3)
 	DUCKDB_API static bool ParseDoubleDigit(const char *buf, idx_t len, idx_t &pos, int32_t &result);
 
-	DUCKDB_API static string FormatError(const string &str);
-	DUCKDB_API static string FormatError(string_t str);
+	DUCKDB_API static std::string FormatError(std::string_view str);
+	DUCKDB_API static std::string FormatError(string_t str);
 
-	DUCKDB_API static string RangeError(const string &str);
-	DUCKDB_API static string RangeError(string_t str);
+	DUCKDB_API static std::string RangeError(std::string_view str);
+	DUCKDB_API static std::string RangeError(string_t str);
 
 private:
 	static void ExtractYearOffset(int32_t &n, int32_t &year, int32_t &year_offset);

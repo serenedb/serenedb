@@ -171,9 +171,9 @@ void ExecuteFunctionState::ResetDictionaryStates() {
 	}
 }
 
-unique_ptr<ExpressionState> ExpressionExecutor::InitializeState(const BoundFunctionExpression &expr,
+std::unique_ptr<ExpressionState> ExpressionExecutor::InitializeState(const BoundFunctionExpression &expr,
                                                                 ExpressionExecutorState &root) {
-	auto result = make_uniq<ExecuteFunctionState>(expr, root);
+	auto result = std::make_unique<ExecuteFunctionState>(expr, root);
 	for (auto &child : expr.GetChildren()) {
 		result->AddChild(*child);
 	}
@@ -264,7 +264,7 @@ void ExpressionExecutor::Execute(const BoundFunctionExpression &expr, Expression
 	const auto lazy_arguments = expr.Function().GetLazyArguments();
 	if (lazy_arguments || (lazy_columns && expr.Function().HasBindLambdaCallback())) {
 		state->Cast<ExecuteFunctionState>().input_sel = sel;
-		arguments.SetCardinality(count);
+		arguments.SetCardinalityUnsafe(count);
 		if (lazy_arguments) {
 			expr.Function().GetFunctionCallback()(arguments, *state, result);
 		} else {
@@ -339,7 +339,7 @@ idx_t ExpressionExecutor::Select(const BoundFunctionExpression &expr, Expression
 	auto &arguments = state->intermediate_chunk;
 	if (expr.Function().GetLazyArguments()) {
 		state->Cast<ExecuteFunctionState>().input_sel = sel;
-		arguments.SetCardinality(count);
+		arguments.SetCardinalityUnsafe(count);
 		return expr.Function().GetSelectCallback()(arguments, *state, sel, true_sel, false_sel);
 	}
 	bool all_constant = true;

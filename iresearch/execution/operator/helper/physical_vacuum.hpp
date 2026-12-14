@@ -19,9 +19,9 @@ public:
 	static constexpr const PhysicalOperatorType TYPE = PhysicalOperatorType::VACUUM;
 
 public:
-	PhysicalVacuum(PhysicalPlan &physical_plan, unique_ptr<VacuumInfo> info, idx_t estimated_cardinality);
+	PhysicalVacuum(PhysicalPlan &physical_plan, std::unique_ptr<VacuumInfo> info, idx_t estimated_cardinality);
 
-	unique_ptr<VacuumInfo> info;
+	std::unique_ptr<VacuumInfo> info;
 
 public:
 	// Source interface

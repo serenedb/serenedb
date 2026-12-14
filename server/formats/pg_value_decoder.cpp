@@ -68,7 +68,7 @@ class PostgresDecoder final : public duckdb::ValueDecoder {
   bool Decode(duckdb::Vector& text, duckdb::Vector& out, duckdb::idx_t offset,
               duckdb::idx_t count, duckdb::ErrorData& error) final {
     duckdb::UnifiedVectorFormat format;
-    text.ToUnifiedFormat(offset + count, format);
+    text.ToUnifiedFormat(format);
     const auto* values =
       duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(format);
     _fields.resize(count);
@@ -113,9 +113,9 @@ class PostgresDecoder final : public duckdb::ValueDecoder {
 
 }  // namespace
 
-duckdb::unique_ptr<duckdb::ValueDecoder> MakePostgresDecoder(
+std::unique_ptr<duckdb::ValueDecoder> MakePostgresDecoder(
   duckdb::ClientContext& context, const duckdb::LogicalType& type) {
-  return duckdb::make_uniq<PostgresDecoder>(context, type);
+  return std::make_unique<PostgresDecoder>(context, type);
 }
 
 }  // namespace sdb::formats

@@ -2678,10 +2678,10 @@ struct TextScan final : SegmentScanState {
     duckdb::Vector view{type, duckdb::FlatVector::GetDataMutable(owner->data),
                         entries};
     duckdb::StringVector::AddAuxiliaryData(
-      view, duckdb::make_uniq<duckdb::VectorBufferHolder>(
-              owner->data.GetBufferRef()));
+      view,
+      std::make_unique<duckdb::VectorBufferHolder>(owner->data.GetBufferRef()));
     duckdb::StringVector::AddAuxiliaryData(
-      view, duckdb::make_uniq<ImmutablePayloads>());
+      view, std::make_unique<ImmutablePayloads>());
     dictionary = duckdb::make_buffer<duckdb::DictionaryEntry>(std::move(view));
     dictionary->id = owner->id;
     values =
@@ -2698,7 +2698,7 @@ struct TextScan final : SegmentScanState {
       cache_slot.cache->Put(
         SegmentCacheKey<DecodedDictionary>(cache_slot.cache_id,
                                            cache_slot.file_offset),
-        duckdb::make_shared_ptr<DecodedDictionary>(dictionary, bytes));
+        std::make_shared<DecodedDictionary>(dictionary, bytes));
     }
   }
 
@@ -2731,7 +2731,7 @@ struct TextScan final : SegmentScanState {
     values =
       duckdb::FlatVector::GetDataMutable<duckdb::string_t>(dictionary->data);
     duckdb::StringVector::AddAuxiliaryData(
-      dictionary->data, duckdb::make_uniq<ImmutablePayloads>());
+      dictionary->data, std::make_unique<ImmutablePayloads>());
   }
 
   void EnsureDictionary() {
@@ -3059,7 +3059,7 @@ struct TextScan final : SegmentScanState {
     verdicts.Accept(picked, approved, static_cast<uint32_t>(entries));
   }
 
-  void FilterTouchedEntries(const duckdb::SelectionVector& codes,
+  void FilterTouchedEntries(const duckdb::SelectionVector& codes, idx_t span,
                             duckdb::SelectionVector& rows, idx_t& count,
                             duckdb::TableFilterState& filter_state) {
     if (const auto pending = verdicts.Unfiltered(codes, rows, count);
@@ -3081,7 +3081,7 @@ struct TextScan final : SegmentScanState {
                       kept_count);
       verdicts.AcceptPending(kept, kept_count);
     }
-    count = verdicts.KeepAccepted(codes, rows, count);
+    count = verdicts.KeepAccepted(codes, rows, count, span);
     if (verdicts.MostlyFiltered(static_cast<uint32_t>(entries))) {
       FilterEveryEntry(filter_state);
     }
@@ -3240,9 +3240,9 @@ void FilterText(const ColumnSegment&, ColumnScanState& state,
   }
   const auto& codes = s.Codes(state.GetPositionInSegment(), vector_count);
   if (s.verdicts.Lazy()) {
-    s.FilterTouchedEntries(codes, sel, sel_count, filter_state);
+    s.FilterTouchedEntries(codes, vector_count, sel, sel_count, filter_state);
   } else if (s.verdicts.Matches() != s.entries) {
-    sel_count = s.verdicts.KeepAccepted(codes, sel, sel_count);
+    sel_count = s.verdicts.KeepAccepted(codes, sel, sel_count, vector_count);
   }
   if (state.values_unused) {
     duckdb::FlatVector::ValidityMutable(result).SetAllInvalid(vector_count);

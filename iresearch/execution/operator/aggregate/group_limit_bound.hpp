@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/common/mutex.hpp"
+#include <absl/synchronization/mutex.h>
 #include "iresearch/common/sorting/sort_key_boundary.hpp"
 #include "iresearch/common/types/string_heap.hpp"
 #include "iresearch/common/types/vector_cache.hpp"
@@ -21,9 +21,9 @@ class GroupBoundKeys {
 public:
 	virtual ~GroupBoundKeys() = default;
 
-	virtual bool Add(DataChunk &groups, const vector<OrderModifiers> &order) = 0;
+	virtual bool Add(DataChunk &groups, const std::vector<OrderModifiers> &order) = 0;
 	virtual string_t LimitKey() = 0;
-	virtual void AppendKeys(string &bytes, vector<idx_t> &ends) = 0;
+	virtual void AppendKeys(std::string &bytes, std::vector<idx_t> &ends) = 0;
 
 	void MayRepeat() {
 		may_repeat = true;
@@ -41,9 +41,9 @@ protected:
 
 class GroupLimitBound {
 public:
-	GroupLimitBound(const vector<LogicalType> &group_types, const GroupLimit &group_limit);
+	GroupLimitBound(const std::vector<LogicalType> &group_types, const GroupLimit &group_limit);
 
-	static unique_ptr<GroupLimitBound> TryCreate(const vector<LogicalType> &group_types, const GroupLimit &group_limit);
+	static std::unique_ptr<GroupLimitBound> TryCreate(const std::vector<LogicalType> &group_types, const GroupLimit &group_limit);
 
 	bool Ordered() const {
 		return ordered;
@@ -51,36 +51,36 @@ public:
 	idx_t Limit() const {
 		return limit;
 	}
-	const vector<column_t> &Columns() const {
+	const std::vector<column_t> &Columns() const {
 		return columns;
 	}
-	const vector<LogicalType> &Types() const {
+	const std::vector<LogicalType> &Types() const {
 		return types;
 	}
-	const vector<OrderModifiers> &Order() const {
+	const std::vector<OrderModifiers> &Order() const {
 		return order;
 	}
 	const SortKeyBoundary &Boundary() const {
 		return boundary;
 	}
 
-	unique_ptr<GroupBoundKeys> CreateKeys(Allocator &allocator) const;
+	std::unique_ptr<GroupBoundKeys> CreateKeys(Allocator &allocator) const;
 	void Publish(GroupBoundKeys &keys);
-	bool Freeze(vector<string_t> &keys);
+	bool Freeze(std::vector<string_t> &keys);
 	void Reset();
 
 private:
-	vector<column_t> columns;
-	vector<LogicalType> types;
-	vector<OrderModifiers> order;
+	std::vector<column_t> columns;
+	std::vector<LogicalType> types;
+	std::vector<OrderModifiers> order;
 	idx_t limit;
 	bool ordered;
 	idx_t key_width;
 	SortKeyBoundary boundary;
-	annotated_mutex lock;
-	string key_bytes DUCKDB_GUARDED_BY(lock);
-	vector<idx_t> key_ends DUCKDB_GUARDED_BY(lock);
-	bool frozen DUCKDB_GUARDED_BY(lock) = false;
+	absl::Mutex lock;
+	std::string key_bytes ABSL_GUARDED_BY(lock);
+	std::vector<idx_t> key_ends ABSL_GUARDED_BY(lock);
+	bool frozen ABSL_GUARDED_BY(lock) = false;
 };
 
 class GroupLimitBoundSink {
@@ -89,7 +89,7 @@ public:
 
 	idx_t Select(GroupLimitBound &bound, DataChunk &groups, SelectionVector &sel);
 	void AddNewGroups(GroupLimitBound &bound, GroupedAggregateHashTable &ht, idx_t new_groups,
-	                  const vector<LogicalType> &group_types, bool abandoned);
+	                  const std::vector<LogicalType> &group_types, bool abandoned);
 
 private:
 	void Add(GroupLimitBound &bound, DataChunk &groups);
@@ -100,7 +100,7 @@ private:
 	SelectionVector candidate_sel;
 	DataChunk candidate_groups;
 	DataChunk new_group_chunk;
-	unique_ptr<GroupBoundKeys> keys;
+	std::unique_ptr<GroupBoundKeys> keys;
 	idx_t table_groups = 0;
 	idx_t created_groups = 0;
 };

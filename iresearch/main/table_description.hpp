@@ -26,7 +26,7 @@ public:
 	//! True, if the catalog is readonly.
 	bool readonly;
 	//! The columns of the table.
-	vector<ColumnDefinition> columns;
+	std::vector<ColumnDefinition> columns;
 
 public:
 	idx_t PhysicalColumnCount() const {

@@ -545,7 +545,7 @@ ColumnType DescribeColumnType(const duckdb::LogicalType& type) {
     result.storage = builtin->storage;
     const auto collation = element->id() == TypeId::VARCHAR
                              ? duckdb::StringType::GetCollation(*element)
-                             : std::string{};
+                             : std::string_view{};
     result.collation =
       collation.empty() ? builtin->collation : CollationOid(collation);
     return result;

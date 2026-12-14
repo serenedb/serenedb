@@ -13,7 +13,7 @@ FilterStatisticsOptimizer::FilterStatisticsOptimizer(Optimizer &optimizer) : opt
 }
 
 static bool HasMultipleBindings(const Expression &expr) {
-	unordered_set<TableIndex> bindings;
+	irs::containers::NodeHashSet<TableIndex> bindings;
 	ExpressionIterator::VisitExpression<BoundColumnRefExpression>(expr, [&](const BoundColumnRefExpression &ref) {
 		if (ref.Depth() == 0) {
 			bindings.insert(ref.Binding().table_index);
@@ -50,7 +50,7 @@ bool FilterStatisticsOptimizer::ContainsDelimJoin(const LogicalOperator &op) con
 	return false;
 }
 
-void FilterStatisticsOptimizer::Optimize(unique_ptr<LogicalOperator> &plan) {
+void FilterStatisticsOptimizer::Optimize(std::unique_ptr<LogicalOperator> &plan) {
 	if (ContainsDelimJoin(*plan) || !HasMultiBindingFilter(*plan)) {
 		return;
 	}
@@ -67,7 +67,7 @@ void FilterStatisticsOptimizer::Optimize(unique_ptr<LogicalOperator> &plan) {
 
 	optimizer.RunOptimizer(OptimizerType::FILTER_PUSHDOWN, [&]() {
 		FilterPushdown filter_pushdown(optimizer);
-		unordered_set<TableIndex> top_bindings;
+		irs::containers::NodeHashSet<TableIndex> top_bindings;
 		filter_pushdown.CheckMarkToSemi(*plan, top_bindings);
 		plan = filter_pushdown.Rewrite(std::move(plan));
 	});

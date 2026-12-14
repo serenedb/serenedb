@@ -21,11 +21,11 @@ enum class PipelineScheduleStageType : uint8_t { INITIALIZE, EXECUTE, PREPARE_FI
 enum class PipelineScheduleMode : uint8_t { COMPLETE, ACTIVE_SUBSET };
 
 struct PipelineScheduleStage {
-	PipelineScheduleStage(PipelineScheduleStageType type, shared_ptr<Pipeline> pipeline);
+	PipelineScheduleStage(PipelineScheduleStageType type, std::shared_ptr<Pipeline> pipeline);
 
 	PipelineScheduleStageType type;
-	shared_ptr<Pipeline> pipeline;
-	vector<idx_t> dependencies;
+	std::shared_ptr<Pipeline> pipeline;
+	std::vector<idx_t> dependencies;
 };
 
 struct PipelineScheduleExternalInputDependency {
@@ -35,7 +35,7 @@ struct PipelineScheduleExternalInputDependency {
 
 	idx_t dependent;
 	idx_t dependency_index;
-	reference<Pipeline> consumer;
+	std::reference_wrapper<Pipeline> consumer;
 };
 
 struct PipelineScheduleEdge {
@@ -49,15 +49,15 @@ struct PipelineScheduleEdge {
 };
 
 struct PipelineSchedule {
-	vector<PipelineScheduleStage> stages;
-	vector<reference<Pipeline>> initialize_on_schedule_pipelines;
-	vector<PipelineScheduleExternalInputDependency> external_input_dependencies;
+	std::vector<PipelineScheduleStage> stages;
+	std::vector<std::reference_wrapper<Pipeline>> initialize_on_schedule_pipelines;
+	std::vector<PipelineScheduleExternalInputDependency> external_input_dependencies;
 
 	bool HasCycle() const;
-	vector<PipelineScheduleEdge> GetCycle() const;
+	std::vector<PipelineScheduleEdge> GetCycle() const;
 };
 
-unique_ptr<PipelineSchedule> BuildPipelineSchedule(const vector<shared_ptr<MetaPipeline>> &meta_pipelines,
+std::unique_ptr<PipelineSchedule> BuildPipelineSchedule(const std::vector<std::shared_ptr<MetaPipeline>> &meta_pipelines,
                                                    PipelineScheduleMode mode = PipelineScheduleMode::COMPLETE);
 
 } // namespace duckdb

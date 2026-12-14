@@ -54,9 +54,11 @@ public:
 	template <bool CHECK_OVERFLOW = true>
 	inline static void NegateInPlace(uhugeint_t &input) {
 		if (!TryNegate(input, input)) {
-			throw OutOfRangeException("UHUGEINT is out of range");
+			ThrowNegateOutOfRange();
 		}
 	}
+	[[noreturn]] DUCKDB_API static void ThrowNegateOutOfRange();
+	[[noreturn]] DUCKDB_API static void ThrowOutOfRange(const char *format, uhugeint_t lhs, uhugeint_t rhs);
 
 	template <bool CHECK_OVERFLOW = true>
 	inline static uhugeint_t Negate(uhugeint_t input) {
@@ -98,7 +100,7 @@ public:
 	inline static uhugeint_t Multiply(uhugeint_t lhs, uhugeint_t rhs) {
 		uhugeint_t result;
 		if (!TryMultiply(lhs, rhs, result)) {
-			throw OutOfRangeException("Overflow in UHUGEINT multiplication: %s * %s", lhs.ToString(), rhs.ToString());
+			ThrowOutOfRange("Overflow in UHUGEINT multiplication: %s * %s", lhs, rhs);
 		}
 		return result;
 	}
@@ -115,7 +117,7 @@ public:
 	inline static uhugeint_t Divide(uhugeint_t lhs, uhugeint_t rhs) {
 		// division between two same-size unsigned integers can only go wrong with division by zero
 		if (rhs == 0) {
-			throw OutOfRangeException("Division of UHUGEINT by zero: %s / %s", lhs.ToString(), rhs.ToString());
+			ThrowOutOfRange("Division of UHUGEINT by zero: %s / %s", lhs, rhs);
 		}
 		return Divide<false>(lhs, rhs);
 	}
@@ -123,7 +125,7 @@ public:
 	template <bool CHECK_OVERFLOW = true>
 	inline static uhugeint_t Modulo(uhugeint_t lhs, uhugeint_t rhs) {
 		if (rhs == 0) {
-			throw OutOfRangeException("Modulo of UHUGEINT by zero: %s %% %s", lhs.ToString(), rhs.ToString());
+			ThrowOutOfRange("Modulo of UHUGEINT by zero: %s %% %s", lhs, rhs);
 		}
 		return Modulo<false>(lhs, rhs);
 	}
@@ -151,7 +153,7 @@ public:
 	template <bool CHECK_OVERFLOW = true>
 	inline static uhugeint_t Add(uhugeint_t lhs, uhugeint_t rhs) {
 		if (!TryAddInPlace(lhs, rhs)) {
-			throw OutOfRangeException("Overflow in UHUGEINT addition: %s + %s", lhs.ToString(), rhs.ToString());
+			ThrowOutOfRange("Overflow in UHUGEINT addition: %s + %s", lhs, rhs);
 		}
 		return lhs;
 	}
@@ -175,7 +177,7 @@ public:
 	template <bool CHECK_OVERFLOW = true>
 	inline static uhugeint_t Subtract(uhugeint_t lhs, uhugeint_t rhs) {
 		if (!TrySubtractInPlace(lhs, rhs)) {
-			throw OutOfRangeException("Underflow in HUGEINT subtraction: %s - %s", lhs.ToString(), rhs.ToString());
+			ThrowOutOfRange("Underflow in HUGEINT subtraction: %s - %s", lhs, rhs);
 		}
 		return lhs;
 	}

@@ -441,26 +441,8 @@ date_t Timestamp::GetDateNS(timestamp_ns_t timestamp) {
 	                                         (timestamp.value < 0)));
 }
 
-dtime_t Timestamp::GetTime(timestamp_t timestamp) {
-	if (!timestamp.IsFinite()) {
-		throw ConversionException("Can't get TIME of infinite TIMESTAMP");
-	}
-	int64_t micros = timestamp.value % Interval::MICROS_PER_DAY;
-	if (micros < 0) {
-		micros += Interval::MICROS_PER_DAY;
-	}
-	return dtime_t(micros);
-}
-
-dtime_ns_t Timestamp::GetTimeNs(timestamp_ns_t input) {
-	if (!input.IsFinite()) {
-		throw ConversionException("Can't get TIME_NS of infinite TIMESTAMP");
-	}
-	auto nanos = input.value % Interval::NANOS_PER_DAY;
-	if (nanos < 0) {
-		nanos += Interval::NANOS_PER_DAY;
-	}
-	return dtime_ns_t(nanos);
+[[noreturn]] void Timestamp::ThrowInfiniteTime(const char *type) {
+	throw ConversionException("Can't get %s of infinite TIMESTAMP", type);
 }
 
 bool Timestamp::TryFromDatetime(date_t date, dtime_tz_t timetz, timestamp_t &result) {

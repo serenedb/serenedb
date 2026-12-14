@@ -75,8 +75,27 @@ public:
 	DUCKDB_API static date_t GetDate(timestamp_t timestamp);
 	DUCKDB_API static date_t GetDateNS(timestamp_ns_t timestamp);
 
-	DUCKDB_API static dtime_t GetTime(timestamp_t timestamp);
-	DUCKDB_API static dtime_ns_t GetTimeNs(timestamp_ns_t timestamp);
+	static dtime_t GetTime(timestamp_t timestamp) {
+		if (!timestamp.IsFinite()) {
+			ThrowInfiniteTime("TIME");
+		}
+		int64_t micros = timestamp.value % Interval::MICROS_PER_DAY;
+		if (micros < 0) {
+			micros += Interval::MICROS_PER_DAY;
+		}
+		return dtime_t(micros);
+	}
+	static dtime_ns_t GetTimeNs(timestamp_ns_t timestamp) {
+		if (!timestamp.IsFinite()) {
+			ThrowInfiniteTime("TIME_NS");
+		}
+		int64_t nanos = timestamp.value % Interval::NANOS_PER_DAY;
+		if (nanos < 0) {
+			nanos += Interval::NANOS_PER_DAY;
+		}
+		return dtime_ns_t(nanos);
+	}
+	[[noreturn]] DUCKDB_API static void ThrowInfiniteTime(const char *type);
 	//! Create a Timestamp object from a specified (date, time) combination
 	static timestamp_t FromDatetime(date_t date, dtime_t time) {
 		timestamp_t result;

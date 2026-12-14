@@ -44,12 +44,10 @@ class JsonParser {
     _copy.resize_and_overwrite(
       text.size() + simdjson::SIMDJSON_PADDING, [&](char* data, size_t size) {
         std::memcpy(data, text.data(), text.size());
-        std::memset(data + text.size(), ' ', size - text.size());
+        std::memset(data + text.size(), ' ', simdjson::SIMDJSON_PADDING);
         return size;
       });
-    return _parser
-      .iterate(std::string_view{_copy.data(), text.size()}, _copy.size())
-      .get(_doc);
+    return Parse(std::string_view{_copy.data(), text.size()}, _copy.size());
   }
 
   simdjson::error_code Parse(std::string_view text, size_t capacity) {

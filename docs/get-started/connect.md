@@ -1,6 +1,6 @@
 ---
 title: Connect
-description: "Connect to SereneDB with psql or a PostgreSQL driver: connection strings, the default port, user and database, TLS and connection pools."
+description: "Connect to SereneDB with psql or a PostgreSQL driver, write a connection string, and set up TLS and connection pools."
 sidebar_position: 3
 split: headings
 ---

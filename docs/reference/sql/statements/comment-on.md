@@ -2,7 +2,7 @@
 redirect_from:
     - /docs/sql/statements/comment_on
 title: COMMENT ON
-description: "Attach a comment to a table, column, view, index, sequence, type, macro, function, database or role with COMMENT ON, and read it back."
+description: "Attach a comment to a table, a column or another catalog object with COMMENT ON, and read it back."
 split: headings
 sidebar_position: 8
 ---

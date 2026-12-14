@@ -1,6 +1,6 @@
 ---
 title: MCP endpoint
-description: "Serve the SereneDB docs and a SQL check to AI agents over MCP: start the endpoint, log in, add it to a client and use its six tools."
+description: "Serve the SereneDB docs and a SQL check to AI agents over MCP: start the endpoint, log in from a client and use its six tools."
 sidebar_position: 1
 split: headings
 ---
@@ -130,7 +130,7 @@ The endpoint takes JSON-RPC 2.0 requests and answers each request with one JSON 
 
 | Request | Answer |
 | --- | --- |
-| A body that is not JSON | `400 Bad Request` with the JSON-RPC error `-32700` |
+| A body that is not JSON | `400 Bad Request` with the JSON-RPC error `-32700`, or `-32600` when the body does not start with `{`, as `not json` does |
 | A batch of requests in a JSON array | `400 Bad Request` with the error `-32600` |
 | An unknown method | The error `-32601` |
 | An unknown tool, or an argument of the wrong type | The error `-32602` |

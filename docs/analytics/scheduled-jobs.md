@@ -65,11 +65,11 @@ A restart of the server empties `sdb_job_runs()` and resets the outcomes in `sdb
 
 ## Change or drop a job
 
-`ALTER JOB` suspends and resumes a job. It also changes the schedule or the name of a job, which keeps its history. Run `purge_events` every six hours, and suspend `rollup_events`:
+`ALTER JOB` suspends and resumes a job. It also changes the schedule or the name of a job, which keeps its counts. After a rename, the earlier runs stay in `sdb_job_runs()` under the old name. Run `purge_events` every six hours, and suspend `rollup_events`:
 
 <SqlLogicTest id="analytics/scheduled-jobs/change" />
 
-`ALTER JOB` cannot change the statements that a job runs. `CREATE OR REPLACE JOB` replaces the whole job, its statements included, and starts its history over. `DROP JOB` removes a job and stops a run in progress:
+`ALTER JOB` cannot change the statements that a job runs. `CREATE OR REPLACE JOB` replaces the whole job, its statements included. It starts the counts and the last outcome in `sdb_jobs()` over, while the earlier runs stay in `sdb_job_runs()`. `DROP JOB` removes a job and stops a run in progress:
 
 <SqlLogicTest id="analytics/scheduled-jobs/drop" />
 

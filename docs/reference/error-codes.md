@@ -78,7 +78,7 @@ The tables list the codes SereneDB returns, with the condition name of each code
 
 | Code | Name | Raised when |
 | --- | --- | --- |
-| `10608` | `invalid_argument_for_xquery` | `xpath` gets an empty or broken path: `invalid XPath expression` |
+| `10608` | `invalid_argument_for_xquery` | `xpath` gets a broken path: `invalid XPath expression`, or an empty one: `empty XPath expression` |
 
 ### Class 21: Cardinality violation
 

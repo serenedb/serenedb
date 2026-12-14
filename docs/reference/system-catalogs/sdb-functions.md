@@ -508,7 +508,7 @@ The `sdb_settings()` function provides metadata about the settings available in 
 | `value`       | Current value of the setting.                   | `VARCHAR` |
 | `description` | A description of the setting.                   | `VARCHAR` |
 | `input_type`  | The logical data type of the setting's value.   | `VARCHAR` |
-| `scope`       | `LOCAL` when the session has its own value of the setting, `GLOBAL` when the server's value applies. `threads` shows `GLOBAL` even after `SET SESSION threads`. | `VARCHAR` |
+| `scope`       | `GLOBAL` when the server's value applies, `LOCAL` otherwise: when the session set its own value, and always for some settings, such as `search_path` and `transaction_isolation`. `threads` shows `GLOBAL` even after `SET SESSION threads`. | `VARCHAR` |
 | `aliases`     | Other names of the setting.                     | `VARCHAR[]` |
 | `typed_value` | Current value in the setting's own type.        | `VARIANT` |
 

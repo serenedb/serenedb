@@ -1,6 +1,6 @@
 ---
 title: Configure the server
-description: "Configure SereneDB with serened flags, environment variables, SET and SET GLOBAL, and defaults for roles and databases, and see what a restart keeps."
+description: "Configure SereneDB at startup and while it runs, give roles and databases defaults, and see what a restart keeps."
 sidebar_position: 3
 split: headings
 ---
@@ -19,7 +19,7 @@ serened /var/lib/serenedb --listen 'postgres://0.0.0.0:7890' --cpu_threads=16
 
 `serened --help` lists the flags, and the [command line reference](../reference/cli/serened.mdx) describes each one. A flag takes effect when the server starts, so a change to it takes a restart. The [`sdb_flags`](./monitoring.md#server-flags) table shows the value of each flag the server runs with.
 
-Some flags give a setting its starting value: `--cpu_threads` sets `threads`, `--temp_directory` sets `temp_directory` and `--log_level` sets `logging_level`. A superuser can change such a setting while the server runs, as the next sections describe.
+Some flags give a setting its starting value: `--cpu_threads` sets `threads`, `--temp_directory` sets `temp_directory` and `--log_level` sets `logging_level`. A superuser can change such a setting while the server runs, as the next sections describe. `temp_directory` changes only until a query first uses it: after that, `SET GLOBAL temp_directory` fails with `Cannot switch temporary directory after the current one has been used`.
 
 ### Flag files
 
@@ -36,7 +36,7 @@ serened --flagfile=/etc/serenedb/serened.conf --cpu_threads=8
 | `FLAGS_<name>` | The value of the flag `--<name>`, when `--fromenv=<name>` or `--tryfromenv=<name>` asks for it. A variable that `--fromenv` names stops the server at startup when it is not set, and `--tryfromenv` skips it. |
 | `POSTGRES_PASSWORD` | The password of the `postgres` role, set when the server creates its server directory. Later starts ignore it. |
 | `AWS_ACCESS_KEY_ID`, `AWS_REGION` and other AWS variables | The server's own credentials and region for `s3://` paths, as [The server's own credentials](../data/object-storage/credentials.md#the-servers-own-credentials) describes. |
-| `HTTP_PROXY` | The proxy of a secret of `TYPE http` with `PROVIDER env`, as [Secret providers](../data/object-storage/credentials.md#secret-providers) describes. |
+| `HTTP_PROXY` | The proxy of the server's HTTP requests: the starting value of the `http_proxy` and `azure_http_proxy` settings. A secret of `TYPE http` with `PROVIDER env` takes it too, as [Secret providers](../data/object-storage/credentials.md#secret-providers) describes. |
 
 `TZ` does not set the time zone of sessions: `TimeZone` starts as `Etc/UTC`, and a [default for a role or a database](#defaults-for-roles-and-databases) changes it. [Run with Docker](../get-started/install/docker.md) lists the variables of the container image.
 

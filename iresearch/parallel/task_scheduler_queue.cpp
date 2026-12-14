@@ -9,7 +9,7 @@ struct SchedulerAccountTasks {
 	SchedulerAccountTasks() : queue(0) {
 	}
 
-	duckdb_moodycamel::ConcurrentQueue<std::shared_ptr<Task>> queue;
+	duckdb_moodycamel::ConcurrentQueue<ScheduledTask> queue;
 };
 
 struct SchedulerProducerTasks {
@@ -362,6 +362,18 @@ bool TaskSchedulerQueue::Enqueue(ProducerToken &token, std::shared_ptr<Task> *ta
 	} else {
 		queue.enqueue_bulk(token.tasks->token, std::make_move_iterator(tasks), count);
 	}
+	return Added(account, count, keep_claim);
+}
+
+bool TaskSchedulerQueue::Enqueue(ProducerToken &token, yaclib::Job &job) {
+	auto &account = *token.account;
+	D_ASSERT(account.scheduler_class != SchedulerClass::DRIVER);
+	account.queued_blocking.fetch_add(1, std::memory_order_relaxed);
+	account.tasks->queue.enqueue(token.tasks->token, ScheduledTask {job});
+	return Added(account, 1, false);
+}
+
+bool TaskSchedulerQueue::Added(SchedulerAccount &account, idx_t count, bool keep_claim) {
 	account.queued_tasks.fetch_add(NumericCast<int64_t>(count), std::memory_order_seq_cst);
 	if (account.scheduler_class == SchedulerClass::DRIVER) {
 		return false;
@@ -379,11 +391,11 @@ bool TaskSchedulerQueue::Enqueue(ProducerToken &token, std::shared_ptr<Task> *ta
 	return false;
 }
 
-bool TaskSchedulerQueue::Dequeue(SchedulerAccount &account, std::shared_ptr<Task> &task) {
-	if (!account.tasks->queue.try_dequeue(task)) {
+bool TaskSchedulerQueue::Dequeue(SchedulerAccount &account, ScheduledTask &scheduled) {
+	if (!account.tasks->queue.try_dequeue(scheduled)) {
 		return false;
 	}
-	if (task->blocking) {
+	if (scheduled.job || scheduled.task->blocking) {
 		account.queued_blocking.fetch_sub(1, std::memory_order_relaxed);
 	}
 	account.queued_tasks.fetch_sub(1, std::memory_order_relaxed);
@@ -392,9 +404,12 @@ bool TaskSchedulerQueue::Dequeue(SchedulerAccount &account, std::shared_ptr<Task
 }
 
 bool TaskSchedulerQueue::DequeueFromProducer(ProducerToken &token, std::shared_ptr<Task> &task) {
-	if (!token.account->tasks->queue.try_dequeue_from_producer(token.tasks->token, task)) {
+	ScheduledTask scheduled;
+	if (!token.account->tasks->queue.try_dequeue_from_producer(token.tasks->token, scheduled)) {
 		return false;
 	}
+	D_ASSERT(!scheduled.job);
+	task = std::move(scheduled.task);
 	if (task->blocking) {
 		token.account->queued_blocking.fetch_sub(1, std::memory_order_relaxed);
 	}

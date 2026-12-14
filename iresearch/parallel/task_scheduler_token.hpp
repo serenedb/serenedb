@@ -39,6 +39,7 @@ private:
 	std::unique_ptr<SchedulerAccountTasks> tasks;
 	std::atomic<int64_t> queued_tasks {0};
 	std::atomic<int64_t> queued_blocking {0};
+	std::atomic<uint64_t> jobs {0};
 	std::atomic<idx_t> bound {0};
 	std::atomic<bool> listed {false};
 	std::atomic<bool> claimed {false};

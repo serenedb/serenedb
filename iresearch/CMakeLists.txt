@@ -65,6 +65,7 @@ target_link_libraries(
         simdjson
         simdutf
         snappy
+        yaclib
         ZLIB::ZLIB
         zstd::zstd
 )

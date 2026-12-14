@@ -964,7 +964,8 @@ std::unique_ptr<LogicalOperator> Binder::PlanLateralJoin(std::unique_ptr<Logical
 		throw BinderException("A function whose body modifies data cannot be called for each row of a query");
 	}
 
-	auto perform_delim = PerformDuplicateElimination(*this, correlated, right->HasVolatileExpressions());
+	auto perform_delim = PerformDuplicateElimination(
+	    *this, correlated, right->HasVolatileExpressions() || (condition && condition->IsVolatile()));
 	auto delim_join = CreateDuplicateEliminatedJoin(correlated, join_type, std::move(left), perform_delim);
 
 	// Store all information required to perform UNNESTING later.

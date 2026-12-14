@@ -12,7 +12,9 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 #include <cmath>
+#include <span>
 
 namespace duckdb {
 
@@ -1663,6 +1665,12 @@ InsertionOrderPreservingMap<std::string> PhysicalRecursiveCTE::ParamsToString() 
 	InsertionOrderPreservingMap<std::string> result;
 	result["CTE Name"] = ctename.GetIdentifierName();
 	result["Table Index"] = absl::StrCat(table_index.index);
+	if (using_key) {
+		result["Keys"] =
+		    absl::StrJoin(distinct_idx, "\n", [](std::string *out, idx_t index) { absl::StrAppend(out, "#", index); });
+		result["Aggregates"] =
+		    absl::StrJoin(std::span(payload_aggregates.data(), payload_idx.size()), "\n", AggregateNameFormatter());
+	}
 	SetEstimatedCardinality(result, estimated_cardinality);
 	return result;
 }

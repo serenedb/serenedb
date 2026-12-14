@@ -433,6 +433,7 @@ typedef void (*table_function_pushdown_complex_filter_t)(ClientContext &context,
                                                          FunctionData *bind_data,
                                                          std::vector<std::unique_ptr<Expression>> &filters);
 typedef bool (*table_function_pushdown_expression_t)(ClientContext &context, const LogicalGet &get, Expression &expr);
+typedef bool (*table_function_pushdown_remaining_filter_t)(LogicalGet &get, std::unique_ptr<Expression> &filter);
 typedef InsertionOrderPreservingMap<std::string> (*table_function_to_string_t)(TableFunctionToStringInput &input);
 //! Structured variant of to_string: when set, EXPLAIN/profiling use it instead of to_string,
 //! so the callback can attach ExplainNode trees (rendered as nested boxes / JSON objects)
@@ -582,6 +583,7 @@ public:
 	table_function_pushdown_complex_filter_t pushdown_complex_filter;
 	//! (Optional) whether or not this table function supports pushing down an expression into a TableFilter
 	table_function_pushdown_expression_t pushdown_expression;
+	table_function_pushdown_remaining_filter_t pushdown_remaining_filter = nullptr;
 	//! (Optional) function for rendering the operator to a string in explain/profiling output (invoked pre-execution)
 	table_function_to_string_t to_string;
 	table_function_to_string_value_t to_string_value = nullptr;

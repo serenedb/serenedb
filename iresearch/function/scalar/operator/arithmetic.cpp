@@ -1379,27 +1379,49 @@ unique_ptr<BaseStatistics> PropagateIntegerDivideStats(ClientContext &context, F
 	return PropagateIntegerDivisionStats<TryDivideOperator, DividePropagateStatistics, DivideOperator>(context, input);
 }
 
+bool TryModuloRange(hugeint_t lmin, hugeint_t lmax, hugeint_t rmin, hugeint_t rmax, hugeint_t type_min, hugeint_t &min,
+                    hugeint_t &max) {
+	const hugeint_t zero(0);
+	if (rmin <= zero && rmax >= zero) {
+		return false;
+	}
+	if (rmax == hugeint_t(-1) && lmin == type_min) {
+		return false;
+	}
+	const hugeint_t bound = rmin > zero ? rmax - hugeint_t(1) : -(rmin + hugeint_t(1));
+	min = lmin < zero ? MaxValue<hugeint_t>(lmin, -bound) : zero;
+	max = lmax > zero ? MinValue<hugeint_t>(lmax, bound) : zero;
+	return true;
+}
+
 struct ModuloPropagateStatistics {
+	template <class T>
+	static hugeint_t Widen(T value) {
+		if constexpr (std::is_same_v<T, hugeint_t>) {
+			return value;
+		} else {
+			return Hugeint::Convert(value);
+		}
+	}
+
 	template <class T, class OP>
 	static bool Operation(const LogicalType &type, BaseStatistics &lstats, BaseStatistics &rstats, Value &new_min,
 	                      Value &new_max) {
 		D_ASSERT(NumericStats::HasMinMax(lstats) && NumericStats::HasMinMax(rstats));
-		const auto lmin = NumericStats::GetMin<T>(lstats);
-		const auto lmax = NumericStats::GetMax<T>(lstats);
-		const auto rmin = NumericStats::GetMin<T>(rstats);
-		const auto rmax = NumericStats::GetMax<T>(rstats);
-		if (rmin <= T(0) && rmax >= T(0)) {
+		if constexpr (std::is_same_v<T, uhugeint_t>) {
 			return true;
+		} else {
+			hugeint_t min(0);
+			hugeint_t max(0);
+			if (!TryModuloRange(Widen(NumericStats::GetMin<T>(lstats)), Widen(NumericStats::GetMax<T>(lstats)),
+			                    Widen(NumericStats::GetMin<T>(rstats)), Widen(NumericStats::GetMax<T>(rstats)),
+			                    Widen(NumericLimits<T>::Minimum()), min, max)) {
+				return true;
+			}
+			new_min = NumericStatsValue(type, Hugeint::Cast<T>(min));
+			new_max = NumericStatsValue(type, Hugeint::Cast<T>(max));
+			return false;
 		}
-		if (rmax < T(0) && rmax + T(1) == T(0) && lmin == NumericLimits<T>::Minimum()) {
-			return true;
-		}
-		const T bound = rmin > T(0) ? rmax - T(1) : T(0) - (rmin + T(1));
-		const T min = lmin < T(0) ? MaxValue<T>(lmin, T(0) - bound) : T(0);
-		const T max = lmax > T(0) ? MinValue<T>(lmax, bound) : T(0);
-		new_min = NumericStatsValue(type, min);
-		new_max = NumericStatsValue(type, max);
-		return false;
 	}
 };
 

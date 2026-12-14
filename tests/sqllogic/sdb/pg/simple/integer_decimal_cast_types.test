@@ -328,6 +328,16 @@ db error: ERROR: Could not cast value -1000000000000000000 to DECIMAL(18,0)
 
 
 query
+SELECT id, (i8 > 0)::DECIMAL(4,1) AS b4, (i8 > 0)::DECIMAL(9,2) AS b9, (i8 > 0)::DECIMAL(18,3) AS b18,
+       (i8 > 0)::DECIMAL(38,10) AS b38
+FROM integer_decimal_cast WHERE id IN (3, 4, 6) ORDER BY id;
+----
+id	b4	b9	b18	b38
+3	0.0	0.00	0.000	0.0000000000
+4	1.0	1.00	1.000	1.0000000000
+6	NULL	NULL	NULL	NULL
+
+query
 SELECT sum(i::DECIMAL(18,3)) AS narrow, sum(i::BIGINT::DECIMAL(38,10)) AS wide,
        sum((i % 100)::TINYINT::DECIMAL(4,1)) AS tiny, count(TRY_CAST(i AS DECIMAL(6,3))) AS fitting
 FROM generate_series(1, 5000) g(i);

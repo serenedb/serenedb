@@ -165,7 +165,16 @@ query
 SELECT stats(uh % 7::UHUGEINT) AS s FROM modulo_statistics LIMIT 1;
 ----
 s
-{"has_no_null":true,"has_null":true,"max":6,"min":0}
+{"has_no_null":true,"has_null":true}
+
+query
+SELECT stats(i8 % i8) = stats(i16 % i16) AND stats(i16 % i16) = stats(i32 % i32) AND stats(i32 % i32) = stats(i64 % i64)
+       AND stats(i64 % i64) = stats(h % h) AND stats(h % h) = stats(u8 % u8) AND stats(u8 % u8) = stats(u16 % u16)
+       AND stats(u16 % u16) = stats(u32 % u32) AND stats(u32 % u32) = stats(u64 % u64) AS same, stats(u64 % u64) AS s
+FROM modulo_statistics WHERE id = 1;
+----
+same	s
+t	{"has_no_null":true,"has_null":true}
 
 query
 SELECT stats(i64 % (p + 1)) AS s FROM modulo_statistics LIMIT 1;

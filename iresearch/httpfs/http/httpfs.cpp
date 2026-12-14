@@ -610,7 +610,7 @@ std::vector<OpenFileInfo> HTTPFileSystem::Glob(const std::string &path, FileOpen
 	return {path}; // FIXME
 }
 
-bool HTTPFileSystem::CanSeek() {
+bool HTTPFileHandle::CanSeek() {
 	return true;
 }
 

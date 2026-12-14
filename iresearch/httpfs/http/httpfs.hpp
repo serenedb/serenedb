@@ -60,6 +60,7 @@ public:
 	HTTPFileHandle(FileSystem &fs, const OpenFileInfo &file, FileOpenFlags flags,
 	               std::shared_ptr<HTTPRequestSession> request_session, HTTPObjectVersion object_version = {});
 	~HTTPFileHandle() override;
+	bool CanSeek() override;
 
 public:
 	//! Two-phase construction allows subclasses to customize setup
@@ -178,7 +179,6 @@ public:
 	void Seek(FileHandle &handle, idx_t location) override;
 	idx_t SeekPosition(FileHandle &handle) override;
 	bool CanHandleFile(const std::string &fpath) override;
-	bool CanSeek() override;
 	bool OnDiskFile(FileHandle &handle) override;
 	bool TryGetNetworkThroughput(FileHandle &handle, NetworkThroughputEstimate &result) override;
 	bool IsPipe(const std::string &filename, optional_ptr<FileOpener> opener) override;

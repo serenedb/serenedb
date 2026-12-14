@@ -82,10 +82,9 @@ IPCFileStreamReader::IPCFileStreamReader(FileSystem &fs, std::unique_ptr<FileHan
 	if (host) {
 		return;
 	}
-	// Regular and remote files read at an offset, and asking a remote one its type opens it
 	remote = FileSystem::IsRemoteFile(file_reader.handle->GetPath());
-	positional = remote || file_reader.handle->GetType() == FileType::FILE_TYPE_REGULAR;
-	if (remote) {
+	positional = file_reader.handle->CanSeek();
+	if (remote && positional) {
 		this->scheduler = scheduler;
 	}
 }

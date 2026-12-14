@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import gzip
 import os
 import socket
 import struct
@@ -62,6 +63,21 @@ def connect(port: int) -> socket.socket:
     sock.settimeout(60)
     sock.connect(("127.0.0.1", port))
     return sock
+
+
+def test_compressed_copy_from_exceeds_the_worker_queue(observer):
+    observer.execute("SET threads = 1")
+    observer.execute("CREATE TEMP TABLE compressed_rows(label text)")
+    label = b"a" * 511
+    rows_per_frame = 4096
+    frames = 40
+    rows = rows_per_frame * frames
+    packed = gzip.compress((label + b"\n") * rows_per_frame) * frames
+    with observer.cursor().copy("COPY compressed_rows FROM STDIN") as cp:
+        cp.write(packed)
+    assert observer.execute("SELECT count(*), sum(length(label)) FROM compressed_rows").fetchone() == (
+        rows, rows * len(label),
+    )
 
 
 class Stream:

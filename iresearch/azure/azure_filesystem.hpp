@@ -95,6 +95,9 @@ class AzureStorageFileSystem;
 
 class AzureFileHandle : public FileHandle {
 public:
+	bool CanSeek() override {
+		return true;
+	}
 	virtual bool PostConstruct();
 	virtual void Abort();
 
@@ -144,9 +147,6 @@ public:
 	void ReadScattered(FileHandle &handle, std::span<const FileReadTarget> targets, idx_t location) override;
 	void ReadStreamed(FileHandle &handle, std::span<const FileReadTarget> targets, idx_t location,
 	                  FileReadProgress &progress) override;
-	bool CanSeek() override {
-		return true;
-	}
 	bool OnDiskFile(FileHandle &handle) override {
 		return false;
 	}

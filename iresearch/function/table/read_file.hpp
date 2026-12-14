@@ -14,6 +14,10 @@
 
 namespace duckdb {
 
+struct ReadFileOptions : public BaseFileReaderOptions {
+	FileCompressionType compression = FileCompressionType::AUTO_DETECT;
+};
+
 struct ReadFileBindData : public TableFunctionData {
 	std::unique_ptr<BaseFileReaderOptions> options;
 
@@ -30,6 +34,7 @@ struct ReadFileGlobalState : public GlobalTableFunctionState {
 	std::shared_ptr<MultiFileList> file_list;
 	std::vector<idx_t> column_ids;
 	bool requires_file_open = false;
+	FileCompressionType compression;
 	bool requires_file_metadata = false;
 };
 

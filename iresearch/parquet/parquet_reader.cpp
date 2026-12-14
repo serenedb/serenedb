@@ -1250,11 +1250,12 @@ ParquetReader::ParquetReader(ClientContext &context_p, OpenFileInfo file_p, Parq
       allocator(BufferAllocator::Get(context_p)), parquet_options(std::move(parquet_options_p)),
       projection_expressions(std::move(projection_expressions_p)) {
 	auto flags = FileFlags::FILE_FLAGS_READ;
+	flags.SetCompression(parquet_options.file_compression);
 	file_handle = fs.OpenFile(context_p, file, flags);
 	if (!file_handle->CanSeek()) {
 		throw NotImplementedException(
-		    "Reading parquet files from a FIFO stream is not supported and cannot be efficiently supported since "
-		    "metadata is located at the end of the file. Write the stream to disk first and read from there instead.");
+		    "Reading Parquet requires a seekable file because metadata is located at the end of the file: %s",
+		    file.path);
 	}
 	// read the extended file open info (if any)
 	optional_idx footer_size;
@@ -1814,7 +1815,13 @@ std::unique_ptr<CachingFileHandle> ParquetReader::OpenScanHandle(ClientContext &
 			flags |= FileFlags::FILE_FLAGS_DIRECT_IO;
 		}
 	}
+	flags.SetCompression(parquet_options.file_compression);
 	auto handle = fs.OpenFile(context, file, flags);
+	if (!handle->CanSeek()) {
+		throw NotImplementedException(
+		    "Reading Parquet requires a seekable file because metadata is located at the end of the file: %s",
+		    file.path);
+	}
 	handle->MapLocalFile();
 	return handle;
 }

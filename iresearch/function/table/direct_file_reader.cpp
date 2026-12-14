@@ -74,6 +74,9 @@ AsyncResult DirectFileReader::Scan(ClientContext &context, GlobalTableFunctionSt
 			flags |= FileFlags::FILE_FLAGS_DIRECT_IO;
 		}
 		flags.SetCachingMode(CachingMode::CACHE_REMOTE_ONLY);
+		if (state.requires_file_open) {
+			flags.SetCompression(state.compression);
+		}
 		file_handle = fs.OpenFile(file, flags);
 	} else if (state.requires_file_metadata) {
 		file_metadata = fs.GetStatsIfExists(file);
@@ -139,8 +142,9 @@ AsyncResult DirectFileReader::Scan(ClientContext &context, GlobalTableFunctionSt
 				// correctly)
 				try {
 					D_ASSERT(file_metadata.has_value() || file_handle);
-					const auto timestamp_seconds =
-					    file_metadata ? file_metadata->last_modification_time : fs.GetLastModifiedTime(*file_handle);
+					const auto timestamp_seconds = file_metadata
+					                                   ? file_metadata->last_modification_time
+					                                   : file_handle->file_system.GetLastModifiedTime(*file_handle);
 					FlatVector::GetDataMutable<timestamp_tz_t>(last_modified_vector)[out_idx] =
 					    timestamp_tz_t(timestamp_seconds);
 				} catch (std::exception &ex) {

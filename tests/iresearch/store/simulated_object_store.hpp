@@ -119,7 +119,7 @@ class SimulatedObjectStore final : public duckdb::FileSystem {
 
   void Seek(duckdb::FileHandle& handle, duckdb::idx_t location) final;
   duckdb::idx_t SeekPosition(duckdb::FileHandle& handle) final;
-  bool CanSeek() final { return true; }
+  bool CanSeek(duckdb::FileHandle&) final { return true; }
   bool OnDiskFile(duckdb::FileHandle& handle) final { return false; }
   bool CanHandleFile(const std::string& fpath) final;
   std::string GetName() const final { return "SimulatedObjectStore"; }

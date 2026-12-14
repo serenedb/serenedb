@@ -54,10 +54,12 @@ unique_ptr<TableRef> ShellScanLastResult(ClientContext &context, ReplacementScan
 unique_ptr<TableRef> ScanSearchIndex(ClientContext &context, ReplacementScanInput &input);
 unique_ptr<TableRef> ScanDocsTable(ClientContext &context, ReplacementScanInput &input);
 
-void RunBuiltinPreOptimizers(OptimizerPassInput &input, unique_ptr<LogicalOperator> &plan);
-void RunBuiltinPassesBeforeFilterPushdown(OptimizerPassInput &input, unique_ptr<LogicalOperator> &plan);
-void RunBuiltinPassesAfterFilterPushdown(OptimizerPassInput &input, unique_ptr<LogicalOperator> &plan);
-void RunBuiltinPostOptimizers(OptimizerPassInput &input, unique_ptr<LogicalOperator> &plan);
+void RunSearchConstantFolding(OptimizerPassInput &input, unique_ptr<LogicalOperator> &plan);
+void RunSearchCallRewrite(OptimizerPassInput &input, unique_ptr<LogicalOperator> &plan);
+void RunSearchScanFinish(OptimizerPassInput &input, unique_ptr<LogicalOperator> &plan);
+void RunPostgresPushdown(OptimizerPassInput &input, unique_ptr<LogicalOperator> &plan);
+void RunSpatialJoin(OptimizerPassInput &input, unique_ptr<LogicalOperator> &plan);
+void RunClickHousePushdown(OptimizerPassInput &input, unique_ptr<LogicalOperator> &plan);
 
 void FoldSearchConstants(OptimizerPassInput &input, unique_ptr<LogicalOperator> &plan);
 void RewriteSearchCalls(OptimizerPassInput &input, unique_ptr<LogicalOperator> &plan);

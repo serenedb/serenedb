@@ -20,7 +20,7 @@ statement ok
 CREATE TABLE rhs(geom geometry, id integer);
 
 statement ok
-pragma disabled_optimizers='extension'
+pragma disabled_optimizers='spatial_join'
 
 query rowsort left_join_result
 SELECT * FROM lhs LEFT JOIN rhs ON ST_Intersects(lhs.geom, rhs.geom);

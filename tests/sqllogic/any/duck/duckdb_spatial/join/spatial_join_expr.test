@@ -29,7 +29,7 @@ FROM
 # First pass, disable extension optimizer
 #-----------------------------------------------------------------------------------------------------------------------
 statement ok
-pragma disabled_optimizers='extension'
+pragma disabled_optimizers='spatial_join'
 
 # There should be no matches
 query

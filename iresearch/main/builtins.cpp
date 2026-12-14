@@ -81,29 +81,39 @@ unique_ptr<TableRef> ReplaceTableRef(ClientContext &context, ReplacementScanInpu
 	return nullptr;
 }
 
-void RunBuiltinPreOptimizers(OptimizerPassInput &input, unique_ptr<LogicalOperator> &plan) {
+void RunSearchConstantFolding(OptimizerPassInput &input, unique_ptr<LogicalOperator> &plan) {
 #ifndef IRESEARCH_BENCH
 	CTEFilterPusher::ClearDependencies(*plan);
 	FoldSearchConstants(input, plan);
 #endif
 }
 
-void RunBuiltinPassesBeforeFilterPushdown(OptimizerPassInput &input, unique_ptr<LogicalOperator> &plan) {
+void RunSearchCallRewrite(OptimizerPassInput &input, unique_ptr<LogicalOperator> &plan) {
 #ifndef IRESEARCH_BENCH
 	RewriteSearchCalls(input, plan);
 #endif
 }
 
-void RunBuiltinPassesAfterFilterPushdown(OptimizerPassInput &input, unique_ptr<LogicalOperator> &plan) {
+void RunSearchScanFinish(OptimizerPassInput &input, unique_ptr<LogicalOperator> &plan) {
 #ifndef IRESEARCH_BENCH
 	FinishSearchScans(input, plan);
 #endif
 }
 
-void RunBuiltinPostOptimizers(OptimizerPassInput &input, unique_ptr<LogicalOperator> &plan) {
+void RunPostgresPushdown(OptimizerPassInput &input, unique_ptr<LogicalOperator> &plan) {
 #ifndef IRESEARCH_BENCH
 	PostgresOptimizer::Optimize(input, plan);
+#endif
+}
+
+void RunSpatialJoin(OptimizerPassInput &input, unique_ptr<LogicalOperator> &plan) {
+#ifndef IRESEARCH_BENCH
 	SpatialJoinOptimizer::Optimize(input, plan);
+#endif
+}
+
+void RunClickHousePushdown(OptimizerPassInput &input, unique_ptr<LogicalOperator> &plan) {
+#ifndef IRESEARCH_BENCH
 	ClickHouseOptimizer::Optimize(input, plan);
 #endif
 }

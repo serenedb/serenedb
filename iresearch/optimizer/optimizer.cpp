@@ -369,6 +369,9 @@ void Optimizer::RunBuiltInOptimizers() {
 	default:
 		break;
 	}
+	OptimizerPassInput input {GetContext(), *this};
+	RunOptimizer(OptimizerType::SEARCH_CONSTANT_FOLDING, [&]() { RunSearchConstantFolding(input, plan); });
+
 	// determine which secure views may expose the statistics of their contents - this runs before any rewrites so
 	// that the filters the optimizer pushes into a view are not mistaken for the view restricting its own rows
 	LogicalSecureView::AnalyzeStatistics(*plan);
@@ -399,16 +402,17 @@ void Optimizer::RunBuiltInOptimizers() {
 		plan = filter_pullup.Rewrite(std::move(plan));
 	});
 
+	RunOptimizer(OptimizerType::SEARCH_CALL_REWRITE, [&]() { RunSearchCallRewrite(input, plan); });
+
 	// perform filter pushdown
 	RunOptimizer(OptimizerType::FILTER_PUSHDOWN, [&]() {
-		OptimizerPassInput input {GetContext(), *this};
-		RunBuiltinPassesBeforeFilterPushdown(input, plan);
 		FilterPushdown filter_pushdown(*this, true, FilterPushdown::ProjectionMode::REWRITE_COMPUTED_EXPRESSIONS);
 		unordered_set<TableIndex> top_bindings;
 		filter_pushdown.CheckMarkToSemi(*plan, top_bindings);
 		plan = filter_pushdown.Rewrite(std::move(plan));
-		RunBuiltinPassesAfterFilterPushdown(input, plan);
 	});
+
+	RunOptimizer(OptimizerType::SEARCH_SCAN_FINISH, [&]() { RunSearchScanFinish(input, plan); });
 
 	if (!CTEContainsDML(*plan)) {
 		FilterStatisticsOptimizer filter_statistics(*this);
@@ -680,6 +684,10 @@ void Optimizer::RunBuiltInOptimizers() {
 		ScalarFnPushdown fn_pushdown(context);
 		plan = fn_pushdown.Optimize(std::move(plan));
 	});
+
+	RunOptimizer(OptimizerType::POSTGRES_PUSHDOWN, [&]() { RunPostgresPushdown(input, plan); });
+	RunOptimizer(OptimizerType::SPATIAL_JOIN, [&]() { RunSpatialJoin(input, plan); });
+	RunOptimizer(OptimizerType::CLICKHOUSE_PUSHDOWN, [&]() { RunClickHousePushdown(input, plan); });
 }
 
 unique_ptr<LogicalOperator> Optimizer::LowerMandatoryAggregateRewrites(unique_ptr<LogicalOperator> plan_p) {
@@ -702,17 +710,7 @@ unique_ptr<LogicalOperator> Optimizer::Optimize(unique_ptr<LogicalOperator> plan
 
 	this->plan = std::move(plan_p);
 
-	RunOptimizer(OptimizerType::EXTENSION, [&]() {
-		OptimizerPassInput input {GetContext(), *this};
-		RunBuiltinPreOptimizers(input, plan);
-	});
-
 	RunBuiltInOptimizers();
-
-	RunOptimizer(OptimizerType::EXTENSION, [&]() {
-		OptimizerPassInput input {GetContext(), *this};
-		RunBuiltinPostOptimizers(input, plan);
-	});
 
 	if (binder.GetStatementProperties().always_require_rebind) {
 		VisitPreparedStatements(*plan, [](const LogicalOperator &, PreparedStatementData &prepared) {

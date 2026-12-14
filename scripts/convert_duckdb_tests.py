@@ -216,6 +216,7 @@ SYSTEM_FUNCTIONS = re.compile(
     r"logs_parsed|logs|md_to_ansi|memory|optimizers|prepared_statements|profiling_settings|schemas|"
     r"secret_type_parameters|secret_types|secrets|sequences|settings|stack_trace|table_sample|tables|"
     r"temporary_files|triggers|types|variables|views)\b")
+EXTENSION_OPTIMIZERS = re.compile(r"(disabled_optimizers\s*=?\s*)'extension'", re.I)
 OLD_DEBUG_SETTINGS = re.compile(
     r"\b(?:__)?(delta_only_variant_encoding_enabled|enable_caching_operators|force_mbedtls_unsafe|"
     r"force_update_to_del_and_insert|force_variant_shredding)\b", re.I)
@@ -1397,6 +1398,10 @@ class Converter:
         if debug != renamed:
             self.change(line, "a testing setting goes by its debug_ name: serened has no old names")
         renamed = debug
+        named = EXTENSION_OPTIMIZERS.sub(r"\1'spatial_join'", renamed)
+        if named != renamed:
+            self.change(line, "the spatial join is serened's spatial_join optimizer rule: it has no 'extension' rules")
+        renamed = named
         own = ART_INDEX.sub(r"\1", renamed)
         if own != renamed:
             self.change(line, "an ART index is created as serened's own index")

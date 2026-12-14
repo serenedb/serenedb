@@ -349,7 +349,7 @@ Value IcebergHash::TruncateValue(const Value &v, idx_t width) {
 		return Value::BLOB(reinterpret_cast<const uint8_t *>(bytes.data()), truncated);
 	}
 	case LogicalTypeId::VARCHAR: {
-		auto s = v.GetValue<string>();
+		auto s = v.GetValue<std::string>();
 		auto length = TruncatedStringLength(s.data(), s.size(), width);
 		if (length == s.size()) {
 			return v;

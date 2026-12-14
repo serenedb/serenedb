@@ -34,7 +34,7 @@ struct ICUToTimeTZ : public ICUDateFunc {
 	//! Returns false if the instant cannot be converted. If no error_message is provided, an out-of-range time zone
 	//! offset throws, otherwise the error is written to error_message.
 	static bool ToTimeTZ(Calendar *calendar, timestamp_tz_t instant, dtime_tz_t &result,
-	                     optional_ptr<string> error_message = nullptr);
+	                     optional_ptr<std::string> error_message = nullptr);
 
 	static bool CastToTimeTZ(Vector &source, Vector &result, idx_t count, CastParameters &parameters);
 	static bool CastToTimeTZNs(Vector &source, Vector &result, idx_t count, CastParameters &parameters);

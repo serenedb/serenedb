@@ -22,7 +22,7 @@ struct VacuumOptions {
 
 	bool vacuum;
 	bool analyze;
-	string serenedb_pragma_option;
+	std::string serenedb_pragma_option;
 
 	void Serialize(Serializer &serializer) const;
 	static VacuumOptions Deserialize(Deserializer &deserializer);
@@ -36,16 +36,16 @@ public:
 	explicit VacuumInfo(VacuumOptions options);
 
 	const VacuumOptions options;
-	vector<Identifier> columns;
+	std::vector<Identifier> columns;
 	bool has_table;
-	unique_ptr<TableRef> ref;
+	std::unique_ptr<TableRef> ref;
 
 public:
-	unique_ptr<VacuumInfo> Copy();
-	string ToString() const;
+	std::unique_ptr<VacuumInfo> Copy();
+	std::string ToString() const;
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<ParseInfo> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<ParseInfo> Deserialize(Deserializer &deserializer);
 };
 
 } // namespace duckdb

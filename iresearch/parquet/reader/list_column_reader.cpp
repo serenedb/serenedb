@@ -13,7 +13,7 @@
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/validity_mask.hpp"
 #include "iresearch/common/types/vector.hpp"
-#include "iresearch/common/unique_ptr.hpp"
+#include <memory>
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector_size.hpp"
 #include "iresearch/parquet/resizable_buffer.hpp"
@@ -194,7 +194,7 @@ idx_t ListColumnReader::Read(ColumnReaderInput &input, Vector &result) {
 }
 
 ListColumnReader::ListColumnReader(const ParquetReader &reader, const ParquetColumnSchema &schema,
-                                   unique_ptr<ColumnReader> child_column_reader_p)
+                                   std::unique_ptr<ColumnReader> child_column_reader_p)
     : ColumnReader(reader, schema), child_column_reader(std::move(child_column_reader_p)),
       read_cache(reader.allocator, ListType::GetChildType(Type())), read_vector(read_cache), overflow_child_count(0) {
 	child_defines.resize(reader.allocator, STANDARD_VECTOR_SIZE);

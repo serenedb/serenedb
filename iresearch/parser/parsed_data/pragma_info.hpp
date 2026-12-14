@@ -28,16 +28,16 @@ public:
 	//! Name of the PRAGMA statement
 	Identifier name;
 	//! Parameter list (if any)
-	vector<unique_ptr<ParsedExpression>> parameters;
+	std::vector<std::unique_ptr<ParsedExpression>> parameters;
 	//! Named parameter list (if any)
-	case_insensitive_map_t<unique_ptr<ParsedExpression>> named_parameters;
+	case_insensitive_map_t<std::unique_ptr<ParsedExpression>> named_parameters;
 
 public:
-	unique_ptr<PragmaInfo> Copy() const;
-	string ToString() const;
+	std::unique_ptr<PragmaInfo> Copy() const;
+	std::string ToString() const;
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<ParseInfo> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<ParseInfo> Deserialize(Deserializer &deserializer);
 };
 
 } // namespace duckdb

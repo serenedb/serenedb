@@ -27,8 +27,8 @@ public:
 
 private:
 	ClickHouseCatalog &clickhouse_catalog;
-	mutex transaction_lock;
-	reference_map_t<Transaction, unique_ptr<ClickHouseTransaction>> transactions;
+	absl::Mutex transaction_lock;
+	reference_map_t<Transaction, std::unique_ptr<ClickHouseTransaction>> transactions;
 };
 
 } // namespace duckdb

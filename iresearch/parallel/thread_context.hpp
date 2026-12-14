@@ -22,7 +22,7 @@ public:
 
 	//! The operator profiler for the individual thread context
 	OperatorProfiler profiler;
-	shared_ptr<Logger> logger;
+	std::shared_ptr<Logger> logger;
 };
 
 } // namespace duckdb

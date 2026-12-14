@@ -12,7 +12,9 @@ nextval
 1
 
 query
-SELECT cache_size FROM pg_sequences WHERE sequencename = 'order_ids';
+SELECT cache_size
+FROM pg_sequences
+WHERE sequencename = 'order_ids';
 ----
 cache_size
 1000

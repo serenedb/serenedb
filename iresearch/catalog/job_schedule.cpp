@@ -1,22 +1,18 @@
 #include "iresearch/catalog/job_schedule.hpp"
 
-#include "iresearch/common/enum_util.hpp"
+#include <absl/strings/str_cat.h>
+#include <magic_enum/magic_enum.hpp>
 
 namespace duckdb {
 
-string JobSchedule::ToString() const {
-	string result = EnumUtil::ToString(kind) + " ";
-	result += "INTERVAL '" + interval.ToString() + "'";
-	if (offset.GetValue<interval_t>() != interval_t()) {
-		result += " OFFSET INTERVAL '" + offset.ToString() + "'";
-	}
-	if (randomize.GetValue<interval_t>() != interval_t()) {
-		result += " RANDOMIZE FOR INTERVAL '" + randomize.ToString() + "'";
-	}
-	if (concurrent) {
-		result += " CONCURRENT";
-	}
-	return result;
+std::string JobSchedule::ToString() const {
+	const bool has_offset = offset.GetValue<interval_t>() != interval_t();
+	const bool has_randomize = randomize.GetValue<interval_t>() != interval_t();
+	return absl::StrCat(magic_enum::enum_name(kind), " INTERVAL '", interval.ToString(), "'",
+	                    has_offset ? " OFFSET INTERVAL '" : "", has_offset ? offset.ToString() : std::string(),
+	                    has_offset ? "'" : "", has_randomize ? " RANDOMIZE FOR INTERVAL '" : "",
+	                    has_randomize ? randomize.ToString() : std::string(), has_randomize ? "'" : "",
+	                    concurrent ? " CONCURRENT" : "");
 }
 
 static bool SameInterval(const Value &left, const Value &right) {

@@ -16,7 +16,7 @@ TupleDataLayout TupleDataLayout::Copy() const {
 	result.aggregates = this->aggregates;
 	result.sort_key_type = this->sort_key_type;
 	if (this->struct_layouts) {
-		result.struct_layouts = make_uniq<unordered_map<idx_t, TupleDataLayout>>();
+		result.struct_layouts = std::make_unique<irs::containers::NodeHashMap<idx_t, TupleDataLayout>>();
 		for (const auto &entry : *this->struct_layouts) {
 			result.struct_layouts->emplace(entry.first, entry.second.Copy());
 		}
@@ -35,7 +35,7 @@ TupleDataLayout TupleDataLayout::Copy() const {
 	return result;
 }
 
-void TupleDataLayout::Initialize(vector<LogicalType> types_p, Aggregates aggregates_p,
+void TupleDataLayout::Initialize(std::vector<LogicalType> types_p, Aggregates aggregates_p,
                                  TupleDataValidityType validity_type_p, TupleDataNestednessType nestedness_type) {
 	sort_key_type = SortKeyType::INVALID;
 	offsets.clear();
@@ -56,13 +56,13 @@ void TupleDataLayout::Initialize(vector<LogicalType> types_p, Aggregates aggrega
 		if (type.InternalType() == PhysicalType::STRUCT) {
 			// structs are recursively stored as a TupleDataLayout again
 			const auto &child_types = StructType::GetChildTypes(type);
-			vector<LogicalType> child_type_vector;
+			std::vector<LogicalType> child_type_vector;
 			child_type_vector.reserve(child_types.size());
 			for (auto &ct : child_types) {
 				child_type_vector.emplace_back(ct.second);
 			}
 			if (!struct_layouts) {
-				struct_layouts = make_uniq<unordered_map<idx_t, TupleDataLayout>>();
+				struct_layouts = std::make_unique<irs::containers::NodeHashMap<idx_t, TupleDataLayout>>();
 			}
 			auto struct_entry = struct_layouts->emplace(col_idx, TupleDataLayout());
 			struct_entry.first->second.Initialize(std::move(child_type_vector),
@@ -137,17 +137,17 @@ void TupleDataLayout::Initialize(vector<LogicalType> types_p, Aggregates aggrega
 	}
 }
 
-void TupleDataLayout::Initialize(vector<LogicalType> types_p, TupleDataValidityType validity_type,
+void TupleDataLayout::Initialize(std::vector<LogicalType> types_p, TupleDataValidityType validity_type,
                                  TupleDataNestednessType nestedness_type) {
 	Initialize(std::move(types_p), Aggregates(), validity_type, nestedness_type);
 }
 
 void TupleDataLayout::Initialize(Aggregates aggregates_p) {
-	Initialize(vector<LogicalType>(), std::move(aggregates_p), TupleDataValidityType::CANNOT_HAVE_NULL_VALUES,
+	Initialize(std::vector<LogicalType>(), std::move(aggregates_p), TupleDataValidityType::CANNOT_HAVE_NULL_VALUES,
 	           TupleDataNestednessType::TOP_LEVEL_LAYOUT);
 }
 
-void TupleDataLayout::Initialize(const vector<BoundOrderByNode> &orders, const LogicalType &type, bool has_payload) {
+void TupleDataLayout::Initialize(const std::vector<BoundOrderByNode> &orders, const LogicalType &type, bool has_payload) {
 	// Reset state
 	types.clear();
 	aggregates.clear();
@@ -201,7 +201,7 @@ void TupleDataLayout::Initialize(const vector<BoundOrderByNode> &orders, const L
 	}
 }
 
-idx_t TupleDataLayout::GetSortKeyWidth(const vector<BoundOrderByNode> &orders) {
+idx_t TupleDataLayout::GetSortKeyWidth(const std::vector<BoundOrderByNode> &orders) {
 	idx_t width = 0;
 	for (const auto &order : orders) {
 		const auto &logical_type = order.expression->GetReturnType();
@@ -221,7 +221,7 @@ idx_t TupleDataLayout::GetSortKeyWidth(const vector<BoundOrderByNode> &orders) {
 	return width;
 }
 
-SortKeyType TupleDataLayout::GetSortKeyType(const vector<BoundOrderByNode> &orders, const LogicalType &type,
+SortKeyType TupleDataLayout::GetSortKeyType(const std::vector<BoundOrderByNode> &orders, const LogicalType &type,
                                             bool has_payload) {
 	const auto sort_width = GetSortKeyWidth(orders);
 	idx_t row_width = type.id() == LogicalTypeId::BIGINT ? 8 : sort_width;

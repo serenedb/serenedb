@@ -29,19 +29,19 @@ public:
 	}
 	//! The set of functions. The overloads are immutable and shared with every function bound from them - use
 	//! ApplyToFunctions() to change them.
-	vector<shared_ptr<const T>> functions;
+	std::vector<std::shared_ptr<const T>> functions;
 	//! Raises the error of a call that no overload accepts, in place of the generic one; returning leaves the
 	//! generic one
 	void (*no_match_error)(optional_ptr<ClientContext> context, const FunctionSet<T> &functions,
-	                       const vector<LogicalType> &arguments,
-	                       const vector<pair<Identifier, LogicalType>> &named_arguments) = nullptr;
+	                       const std::vector<LogicalType> &arguments,
+	                       const std::vector<std::pair<Identifier, LogicalType>> &named_arguments) = nullptr;
 
 public:
 	auto AddFunction(T function) & -> FunctionSet<T> & {
-		AddFunction(make_shared_ptr<T>(std::move(function)));
+		AddFunction(std::make_shared<T>(std::move(function)));
 		return *this;
 	}
-	void AddFunction(shared_ptr<const T> function) {
+	void AddFunction(std::shared_ptr<const T> function) {
 		if (IsTypeScoped(function) || functions.empty() || !IsTypeScoped(functions.back())) {
 			functions.push_back(std::move(function));
 			return;
@@ -52,7 +52,7 @@ public:
 		return functions.size();
 	}
 
-	const shared_ptr<const T> &GetFunctionByOffset(idx_t offset) const {
+	const std::shared_ptr<const T> &GetFunctionByOffset(idx_t offset) const {
 		D_ASSERT(offset < functions.size());
 		return functions[offset];
 	}
@@ -62,7 +62,7 @@ public:
 	template <class FUNC>
 	void ApplyToFunctions(FUNC &&callback) {
 		for (auto &function : functions) {
-			auto modified = make_shared_ptr<T>(*function);
+			auto modified = std::make_shared<T>(*function);
 			callback(*modified);
 			function = std::move(modified);
 		}
@@ -97,12 +97,12 @@ public:
 	}
 
 private:
-	static bool IsTypeScoped(const shared_ptr<const T> &function) {
+	static bool IsTypeScoped(const std::shared_ptr<const T> &function) {
 		return function->GetSignature().IsTypeScoped();
 	}
 	void TypeScopedLast() {
 		absl::c_stable_partition(functions,
-		                         [](const shared_ptr<const T> &function) { return !IsTypeScoped(function); });
+		                         [](const std::shared_ptr<const T> &function) { return !IsTypeScoped(function); });
 	}
 };
 

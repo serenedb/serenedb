@@ -2,18 +2,23 @@
 
 #include "iresearch/catalog/catalog.hpp"
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
-#include "iresearch/common/enum_util.hpp"
+#include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/parser/keyword_helper.hpp"
 #include "iresearch/parser/parsed_data/alter_table_info.hpp"
 #include "iresearch/parser/parsed_data/parse_info.hpp"
 
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+#include "iresearch/utils/down_cast.hpp"
+
 namespace duckdb {
 
 TriggerCatalogEntry::TriggerCatalogEntry(Catalog &catalog, SchemaCatalogEntry &schema, CreateTriggerInfo &info)
     : StandardEntry(CatalogType::TRIGGER_ENTRY, schema, catalog, info.GetTriggerName(), info.oid),
-      base_table(unique_ptr_cast<TableRef, BaseTableRef>(info.base_table->Copy())), timing(info.timing),
+      base_table(irs::utils::downCast<BaseTableRef>(info.base_table->Copy())), timing(info.timing),
       event_type(info.event_type), columns(info.columns), for_each(info.for_each),
       referencing_new_table(info.referencing_new_table), referencing_old_table(info.referencing_old_table),
       trigger_action(info.trigger_action->Copy()), firing(info.firing) {
@@ -24,7 +29,7 @@ TriggerCatalogEntry::TriggerCatalogEntry(Catalog &catalog, SchemaCatalogEntry &s
 	this->permissions = info.permissions;
 }
 
-unique_ptr<CatalogEntry> TriggerCatalogEntry::AlterEntry(CatalogTransaction transaction, AlterInfo &alter_info) {
+std::unique_ptr<CatalogEntry> TriggerCatalogEntry::AlterEntry(CatalogTransaction transaction, AlterInfo &alter_info) {
 	if (alter_info.type != AlterType::ALTER_TABLE) {
 		return CatalogEntry::AlterEntry(transaction, alter_info);
 	}
@@ -33,7 +38,7 @@ unique_ptr<CatalogEntry> TriggerCatalogEntry::AlterEntry(CatalogTransaction tran
 		auto info_copy = GetInfo();
 		auto &cast_info = info_copy->Cast<CreateTriggerInfo>();
 		cast_info.firing = table_info.Cast<SetTriggerFiringInfo>().firing;
-		return make_uniq<TriggerCatalogEntry>(catalog, ParentSchema(transaction), cast_info);
+		return std::make_unique<TriggerCatalogEntry>(catalog, ParentSchema(transaction), cast_info);
 	}
 	if (table_info.alter_table_type != AlterTableType::RENAME_COLUMN) {
 		return CatalogEntry::AlterEntry(transaction, alter_info);
@@ -51,19 +56,19 @@ unique_ptr<CatalogEntry> TriggerCatalogEntry::AlterEntry(CatalogTransaction tran
 	if (!updated) {
 		return nullptr;
 	}
-	return make_uniq<TriggerCatalogEntry>(catalog, ParentSchema(transaction), cast_info);
+	return std::make_unique<TriggerCatalogEntry>(catalog, ParentSchema(transaction), cast_info);
 }
 
-unique_ptr<CatalogEntry> TriggerCatalogEntry::Copy(ClientContext &context) const {
+std::unique_ptr<CatalogEntry> TriggerCatalogEntry::Copy(ClientContext &context) const {
 	auto info_copy = GetInfo();
 	auto &cast_info = info_copy->Cast<CreateTriggerInfo>();
-	return make_uniq<TriggerCatalogEntry>(catalog, ParentSchema(context), cast_info);
+	return std::make_unique<TriggerCatalogEntry>(catalog, ParentSchema(context), cast_info);
 }
 
-unique_ptr<CreateInfo> TriggerCatalogEntry::GetInfo() const {
-	auto result = make_uniq<CreateTriggerInfo>();
+std::unique_ptr<CreateInfo> TriggerCatalogEntry::GetInfo() const {
+	auto result = std::make_unique<CreateTriggerInfo>();
 	result->SetQualifiedName(GetQualifiedName(name));
-	result->base_table = unique_ptr_cast<TableRef, BaseTableRef>(base_table->Copy());
+	result->base_table = irs::utils::downCast<BaseTableRef>(base_table->Copy());
 	result->timing = timing;
 	result->event_type = event_type;
 	result->columns = columns;
@@ -79,38 +84,19 @@ unique_ptr<CreateInfo> TriggerCatalogEntry::GetInfo() const {
 	return std::move(result);
 }
 
-string TriggerCatalogEntry::ToSQL() const {
-	duckdb::stringstream ss;
-	ss << "CREATE TRIGGER ";
-	ss << SQLIdentifier(name);
-	ss << " ";
-	ss << EnumUtil::ToString(timing);
-	ss << " ";
-	ss << EnumUtil::ToString(event_type);
-	if (event_type == TriggerEventType::UPDATE_EVENT && !columns.empty()) {
-		ss << " OF ";
-		for (idx_t i = 0; i < columns.size(); i++) {
-			if (i > 0) {
-				ss << ", ";
-			}
-			ss << SQLIdentifier(columns[i]);
-		}
-	}
-	ss << " ON ";
-	ss << base_table->GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA);
-	if (!referencing_new_table.empty() || !referencing_old_table.empty()) {
-		ss << " REFERENCING";
-		if (!referencing_new_table.empty()) {
-			ss << " NEW TABLE AS " << SQLIdentifier(referencing_new_table);
-		}
-		if (!referencing_old_table.empty()) {
-			ss << " OLD TABLE AS " << SQLIdentifier(referencing_old_table);
-		}
-	}
-	ss << " FOR EACH " << EnumUtil::ToString(for_each);
-	ss << " " << trigger_action->ToString();
-	ss << ";";
-	return ss.str();
+std::string TriggerCatalogEntry::ToSQL() const {
+	const bool has_columns = event_type == TriggerEventType::UPDATE_EVENT && !columns.empty();
+	const bool has_referencing = !referencing_new_table.empty() || !referencing_old_table.empty();
+	return absl::StrCat(
+	    "CREATE TRIGGER ", SQLIdentifier::ToString(name), " ", magic_enum::enum_name(timing), " ",
+	    magic_enum::enum_name(event_type), has_columns ? " OF " : "",
+	    has_columns ? absl::StrJoin(columns, ", ", SQLIdentifierFormatter()) : std::string(), " ON ",
+	    base_table->GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA),
+	    has_referencing ? " REFERENCING" : "", referencing_new_table.empty() ? "" : " NEW TABLE AS ",
+	    referencing_new_table.empty() ? std::string() : SQLIdentifier::ToString(referencing_new_table),
+	    referencing_old_table.empty() ? "" : " OLD TABLE AS ",
+	    referencing_old_table.empty() ? std::string() : SQLIdentifier::ToString(referencing_old_table), " FOR EACH ",
+	    magic_enum::enum_name(for_each), " ", trigger_action->ToString(), ";");
 }
 
 bool TriggerCatalogEntry::Fires(ReplicationRole role) const {
@@ -133,10 +119,10 @@ ReplicationRole GetReplicationRole(ClientContext &context) {
 		return ReplicationRole::ORIGIN;
 	}
 	const auto role = value.ToString();
-	if (StringUtil::CIEquals(role, "replica")) {
+	if (absl::EqualsIgnoreCase(role, "replica")) {
 		return ReplicationRole::REPLICA;
 	}
-	if (StringUtil::CIEquals(role, "local")) {
+	if (absl::EqualsIgnoreCase(role, "local")) {
 		return ReplicationRole::LOCAL;
 	}
 	return ReplicationRole::ORIGIN;

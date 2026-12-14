@@ -41,7 +41,7 @@ bool InClauseRewriter::HasRewritableInClause(const Expression &expr) {
 	return result;
 }
 
-unique_ptr<LogicalOperator> InClauseRewriter::Rewrite(unique_ptr<LogicalOperator> op) {
+std::unique_ptr<LogicalOperator> InClauseRewriter::Rewrite(std::unique_ptr<LogicalOperator> op) {
 	switch (op->type) {
 	case LogicalOperatorType::LOGICAL_PROJECTION:
 	case LogicalOperatorType::LOGICAL_FILTER: {
@@ -61,7 +61,7 @@ unique_ptr<LogicalOperator> InClauseRewriter::Rewrite(unique_ptr<LogicalOperator
 	return op;
 }
 
-unique_ptr<Expression> InClauseRewriter::VisitReplace(BoundOperatorExpression &expr, unique_ptr<Expression> *expr_ptr) {
+std::unique_ptr<Expression> InClauseRewriter::VisitReplace(BoundOperatorExpression &expr, std::unique_ptr<Expression> *expr_ptr) {
 	if (expr.GetExpressionType() != ExpressionType::COMPARE_IN &&
 	    expr.GetExpressionType() != ExpressionType::COMPARE_NOT_IN) {
 		return nullptr;
@@ -104,10 +104,13 @@ unique_ptr<Expression> InClauseRewriter::VisitReplace(BoundOperatorExpression &e
 		    std::move(expr.GetChildrenMutable()[0]), std::move(expr.GetChildrenMutable()[1]));
 	}
 	if (!rewrite_to_join) {
+		if (expr.GetChildrenMutable()[0]->IsVolatile()) {
+			return nullptr;
+		}
 		// low amount of children or not all scalar
 		// IN: turn into (X = 1 OR X = 2 OR X = 3...)
 		// NOT IN: turn into (X <> 1 AND X <> 2 AND X <> 3 ...)
-		auto conjunction = make_uniq<BoundConjunctionExpression>(is_regular_in ? ExpressionType::CONJUNCTION_OR
+		auto conjunction = std::make_unique<BoundConjunctionExpression>(is_regular_in ? ExpressionType::CONJUNCTION_OR
 		                                                                       : ExpressionType::CONJUNCTION_AND);
 		for (idx_t i = 1; i < expr.GetChildrenMutable().size(); i++) {
 			conjunction->GetChildrenMutable().push_back(BoundComparisonExpression::Create(
@@ -119,8 +122,8 @@ unique_ptr<Expression> InClauseRewriter::VisitReplace(BoundOperatorExpression &e
 	// IN clause with many constant children
 	// generate a mark join that replaces this IN expression
 	// first generate a ColumnDataCollection from the set of expressions
-	vector<LogicalType> types = {in_type};
-	auto collection = make_uniq<ColumnDataCollection>(context, types);
+	std::vector<LogicalType> types = {in_type};
+	auto collection = std::make_unique<ColumnDataCollection>(context, types);
 	ColumnDataAppendState append_state;
 	collection->InitializeAppend(append_state);
 
@@ -142,17 +145,17 @@ unique_ptr<Expression> InClauseRewriter::VisitReplace(BoundOperatorExpression &e
 	}
 	// now generate a ChunkGet that scans this collection
 	auto chunk_index = optimizer.binder.GenerateTableIndex();
-	auto chunk_scan = make_uniq<LogicalColumnDataGet>(chunk_index, types, std::move(collection));
+	auto chunk_scan = std::make_unique<LogicalColumnDataGet>(chunk_index, types, std::move(collection));
 
 	// then we generate the MARK join with the chunk scan on the RHS
 	auto mark_index = optimizer.binder.GenerateTableIndex();
-	auto join = make_uniq<LogicalComparisonJoin>(JoinType::MARK);
+	auto join = std::make_unique<LogicalComparisonJoin>(JoinType::MARK);
 	join->mark_index = mark_index;
 	join->AddChild(std::move(root));
 	join->AddChild(std::move(chunk_scan));
 	// create the JOIN condition
 	JoinCondition cond(std::move(expr.GetChildrenMutable()[0]),
-	                   make_uniq<BoundColumnRefExpression>(in_type, ColumnBinding(chunk_index, ProjectionIndex(0))),
+	                   std::make_unique<BoundColumnRefExpression>(in_type, ColumnBinding(chunk_index, ProjectionIndex(0))),
 	                   ExpressionType::COMPARE_EQUAL);
 	join->conditions.push_back(std::move(cond));
 	root = std::move(join);
@@ -171,11 +174,11 @@ unique_ptr<Expression> InClauseRewriter::VisitReplace(BoundOperatorExpression &e
 	}
 
 	// we replace the original subquery with a BoundColumnRefExpression referring to the mark column
-	unique_ptr<Expression> result = make_uniq<BoundColumnRefExpression>("IN (...)", LogicalType::BOOLEAN,
+	std::unique_ptr<Expression> result = std::make_unique<BoundColumnRefExpression>("IN (...)", LogicalType::BOOLEAN,
 	                                                                    ColumnBinding(mark_index, ProjectionIndex(0)));
 	if (!is_regular_in) {
 		// NOT IN: invert
-		auto invert = make_uniq<BoundOperatorExpression>(ExpressionType::OPERATOR_NOT, LogicalType::BOOLEAN);
+		auto invert = std::make_unique<BoundOperatorExpression>(ExpressionType::OPERATOR_NOT, LogicalType::BOOLEAN);
 		invert->GetChildrenMutable().push_back(std::move(result));
 		result = std::move(invert);
 	}

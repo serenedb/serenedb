@@ -1,9 +1,9 @@
 #include "iresearch/common/page_residency.hpp"
 
 #include "iresearch/common/algorithm.hpp"
-#include "iresearch/common/pair.hpp"
 
-#include <algorithm>
+#include <absl/algorithm/container.h>
+#include <span>
 #include <utility>
 
 #ifndef _WIN32
@@ -24,7 +24,7 @@ idx_t SystemPage() noexcept {
 }
 
 //! The start of the first page of [addr, addr + size) and the bytes from there to its end
-pair<uintptr_t, idx_t> PageRange(const void *addr, idx_t size) noexcept {
+std::pair<uintptr_t, idx_t> PageRange(const void *addr, idx_t size) noexcept {
 	const auto begin = reinterpret_cast<uintptr_t>(addr);
 	const auto aligned = begin & ~(SystemPage() - 1);
 	return {aligned, size + (begin - aligned)};
@@ -50,8 +50,8 @@ bool PageResidency::IsResident(const void *addr, idx_t size) noexcept {
 	for (idx_t done = 0; done < range.second; done += MAX_PAGES * page) {
 		const auto len = MinValue(range.second - done, MAX_PAGES * page);
 		if (::mincore(reinterpret_cast<void *>(range.first + done), len, resident) != 0 ||
-		    !std::all_of(resident, resident + (len + page - 1) / page,
-		                 [](unsigned char value) { return (value & 1) != 0; })) {
+		    !absl::c_all_of(std::span(resident, (len + page - 1) / page),
+		                    [](unsigned char value) { return (value & 1) != 0; })) {
 			return false;
 		}
 	}
@@ -113,7 +113,7 @@ bool PageResidency::PollNow() noexcept {
 
 void PageResidencyMap::Reset(idx_t pages_p) {
 	pages = pages_p;
-	bits = unique_ptr<atomic<uint64_t>[]>(new atomic<uint64_t>[(pages_p + BITS - 1) / BITS] {});
+	bits = std::unique_ptr<std::atomic<uint64_t>[]>(new std::atomic<uint64_t>[(pages_p + BITS - 1) / BITS] {});
 	epoch.store(0, std::memory_order_relaxed);
 }
 

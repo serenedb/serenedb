@@ -25,7 +25,7 @@ public:
 
 private:
 	//! The materialized first row id of the data file
-	optional<int64_t> first_row_id;
+	std::optional<int64_t> first_row_id;
 };
 
 } // namespace duckdb

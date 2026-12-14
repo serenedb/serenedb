@@ -23,7 +23,7 @@ enum class TaskExecutionMode : uint8_t { PROCESS_ALL, PROCESS_PARTIAL };
 enum class TaskExecutionResult : uint8_t { TASK_FINISHED, TASK_NOT_FINISHED, TASK_ERROR, TASK_BLOCKED };
 
 //! Generic parallel task
-class Task : public enable_shared_from_this<Task> {
+class Task : public std::enable_shared_from_this<Task> {
 public:
 	virtual ~Task() {
 	}
@@ -48,7 +48,7 @@ public:
 		throw InternalException("Cannot reschedule task of base Task class");
 	}
 
-	virtual string TaskType() const {
+	virtual std::string TaskType() const {
 		return "UnnamedTask";
 	}
 

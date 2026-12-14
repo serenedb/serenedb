@@ -34,13 +34,13 @@ public:
 	ColumnDataCollectionSerializer(ClientProperties options, Allocator &allocator,
 	                               ArrowIpcCompressionOptions compression = {}, bool track_body_size = false);
 
-	void Init(const ArrowSchema *schema, const vector<LogicalType> &logical_types);
+	void Init(const ArrowSchema *schema, const std::vector<LogicalType> &logical_types);
 
 	void SerializeSchema(const ArrowSchema *schema, idx_t reserved_size = 0);
 
-	void SerializeFooter(ArrowSchemaWrapper schema, const vector<ArrowIpcBlock> &blocks);
+	void SerializeFooter(ArrowSchemaWrapper schema, const std::vector<ArrowIpcBlock> &blocks);
 
-	unique_ptr<ArrowAppender> NewAppender(idx_t capacity) const;
+	std::unique_ptr<ArrowAppender> NewAppender(idx_t capacity) const;
 
 	idx_t Serialize(ArrowAppender &appender);
 
@@ -66,28 +66,28 @@ private:
 		idx_t padded_size;
 	};
 
-	void SetHeader(const string &message);
+	void SetHeader(const std::string &message);
 	void ClearBody();
 
 	ClientProperties options;
 	Allocator &allocator;
 	ArrowIpcCompressionOptions compression;
 	bool track_body_size;
-	unique_ptr<ArrowIpcEncoder> encoder;
-	unique_ptr<ArrowIpcBodyCompressor> compressor;
+	std::unique_ptr<ArrowIpcEncoder> encoder;
+	std::unique_ptr<ArrowIpcBodyCompressor> compressor;
 	ArrowArrayWrapper array;
 	ArrowIpcCollectedBatch collected;
-	vector<ArrowIpcCompressedBuffer> compressed;
-	vector<BodyPiece> body_pieces;
+	std::vector<ArrowIpcCompressedBuffer> compressed;
+	std::vector<BodyPiece> body_pieces;
 	idx_t body_length = 0;
 	ArrowBatchMeasure batch_measure {};
-	vector<LogicalType> types;
-	unordered_map<idx_t, const shared_ptr<ArrowTypeExtensionData>> extension_types;
+	std::vector<LogicalType> types;
+	irs::containers::NodeHashMap<idx_t, const std::shared_ptr<ArrowTypeExtensionData>> extension_types;
 	ArrowIpcBytes header;
 };
 
 // The writer does not emit dictionary messages or support view layouts
-ArrowSchemaWrapper CreateArrowIpcSchema(const vector<LogicalType> &types, const vector<Identifier> &names,
+ArrowSchemaWrapper CreateArrowIpcSchema(const std::vector<LogicalType> &types, const std::vector<Identifier> &names,
                                         ClientProperties &options);
 
 } // namespace ext_arrow

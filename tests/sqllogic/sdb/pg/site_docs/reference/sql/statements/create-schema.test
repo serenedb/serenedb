@@ -1,0 +1,264 @@
+# DOCS_TEST: create
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE SCHEMA sales;
+
+statement ok
+CREATE TABLE sales.orders (
+    id INTEGER PRIMARY KEY,
+    product_id INTEGER,
+    quantity INTEGER
+);
+
+# DOCS_TEST: join_schemas
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE SCHEMA catalog;
+
+statement ok
+CREATE TABLE catalog.products (
+    id INTEGER PRIMARY KEY,
+    name TEXT
+);
+
+statement ok
+INSERT INTO catalog.products VALUES
+    (1, 'desk lamp'),
+    (2, 'office chair');
+
+statement ok
+INSERT INTO sales.orders VALUES
+    (100, 2, 4),
+    (101, 1, 1);
+
+query
+SELECT orders.id, products.name, orders.quantity
+FROM sales.orders
+JOIN catalog.products ON products.id = orders.product_id
+ORDER BY orders.id;
+----
+id	name	quantity
+100	office chair	4
+101	desk lamp	1
+
+# DOCS_TEST: already_exists
+
+# DOCS_TEST_BODY
+
+statement error
+CREATE SCHEMA sales;
+----
+db error: ERROR: schema "sales" already exists
+
+
+statement ok
+CREATE SCHEMA IF NOT EXISTS sales;
+
+# DOCS_TEST: or_replace
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE SCHEMA staging;
+
+statement ok
+CREATE OR REPLACE SCHEMA staging;
+
+statement ok
+CREATE TABLE staging.orders (id INTEGER);
+
+statement error
+CREATE OR REPLACE SCHEMA staging;
+----
+db error: ERROR: cannot drop schema staging because other objects depend on it
+DETAIL: table staging.orders depends on schema staging
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+# DOCS_TEST: search_path
+
+# DOCS_TEST_BODY
+
+statement ok
+SET search_path = sales, public;
+
+query
+SELECT id, quantity
+FROM orders
+ORDER BY id;
+----
+id	quantity
+100	4
+101	1
+
+# DOCS_TEST: search_path_cleanup
+
+# DOCS_TEST_BODY
+
+statement ok
+RESET search_path;
+
+# DOCS_TEST: grant
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE ROLE sales_reporting;
+
+statement ok
+GRANT USAGE ON SCHEMA sales TO sales_reporting;
+
+statement ok
+GRANT SELECT ON ALL TABLES IN SCHEMA sales TO sales_reporting;
+
+# DOCS_TEST: no_usage
+
+# DOCS_TEST_BODY
+
+statement ok
+SET ROLE sales_reporting;
+
+statement error
+SELECT * FROM catalog.products;
+----
+db error: ERROR: Table with name "catalog.products" does not exist because schema "catalog" does not exist.
+
+
+statement ok
+RESET ROLE;
+
+# DOCS_TEST: authorization
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE SCHEMA reports AUTHORIZATION sales_reporting;
+
+statement ok
+CREATE SCHEMA AUTHORIZATION sales_reporting;
+
+# DOCS_TEST: list
+
+# DOCS_TEST_BODY
+
+query
+SELECT schema_name, schema_owner
+FROM information_schema.schemata
+WHERE schema_owner = 'sales_reporting'
+ORDER BY schema_name;
+----
+schema_name	schema_owner
+reports	sales_reporting
+sales_reporting	sales_reporting
+
+# DOCS_TEST: nested
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE SCHEMA warehouse;
+
+statement ok
+CREATE SCHEMA warehouse.europe;
+
+statement ok
+CREATE TABLE warehouse.europe.stock (product_id INTEGER, quantity INTEGER);
+
+statement ok
+INSERT INTO warehouse.europe.stock VALUES (1, 250);
+
+query
+SELECT product_id, quantity
+FROM warehouse.europe.stock;
+----
+product_id	quantity
+1	250
+
+# DOCS_TEST: nested_search_path
+
+# DOCS_TEST_BODY
+
+statement error
+SET search_path = warehouse.europe;
+----
+db error: ERROR: SET search_path: "warehouse.europe" is a nested schema - nested schemas cannot be used in the search path
+
+
+# DOCS_TEST: alter
+
+# DOCS_TEST_BODY
+
+statement ok
+ALTER SCHEMA catalog RENAME TO products;
+
+statement ok
+ALTER SCHEMA products OWNER TO sales_reporting;
+
+# DOCS_TEST: drop
+
+# DOCS_TEST_BODY
+
+statement ok
+DROP SCHEMA staging CASCADE;
+
+# DOCS_TEST: elements
+
+# DOCS_TEST_BODY
+
+statement error
+CREATE SCHEMA hr CREATE TABLE staff (id INTEGER);
+----
+db error: ERROR: syntax error at or near "CREATE"
+
+
+# DOCS_TEST: reserved_and_combined
+
+# DOCS_TEST_BODY
+
+statement error
+CREATE SCHEMA pg_sales;
+----
+db error: ERROR: unacceptable schema name "pg_sales"
+DETAIL: The prefix "pg_" is reserved for system schemas.
+
+
+statement error
+CREATE OR REPLACE SCHEMA IF NOT EXISTS sales;
+----
+db error: ERROR: Cannot specify both OR REPLACE and IF NOT EXISTS within single create statement
+
+
+statement error
+COMMENT ON SCHEMA sales IS 'Orders';
+----
+db error: ERROR: Adding comments to schemas is not implemented
+
+
+statement ok
+BEGIN;
+
+statement ok
+CREATE SCHEMA rolled_back;
+
+statement ok
+ROLLBACK;
+
+query
+SELECT count(*) FROM pg_namespace WHERE nspname = 'rolled_back';
+----
+count
+0
+
+# DOCS_TEST: cleanup
+
+# DOCS_TEST_BODY
+
+statement ok
+DROP OWNED BY sales_reporting CASCADE;
+
+statement ok
+DROP ROLE sales_reporting;

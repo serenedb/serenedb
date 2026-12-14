@@ -26,7 +26,7 @@ class ColumnDefinition;
 class ColumnDefinition {
 public:
 	DUCKDB_API ColumnDefinition(Identifier name, LogicalType type);
-	DUCKDB_API ColumnDefinition(Identifier name, LogicalType type, unique_ptr<ParsedExpression> expression,
+	DUCKDB_API ColumnDefinition(Identifier name, LogicalType type, std::unique_ptr<ParsedExpression> expression,
 	                            TableColumnType category);
 
 public:
@@ -34,7 +34,7 @@ public:
 	const ParsedExpression &DefaultValue() const;
 	ParsedExpression &DefaultValueMutable();
 	bool HasDefaultValue() const;
-	void SetDefaultValue(unique_ptr<ParsedExpression> default_value);
+	void SetDefaultValue(std::unique_ptr<ParsedExpression> default_value);
 
 	//! type
 	DUCKDB_API const LogicalType &Type() const;
@@ -50,10 +50,10 @@ public:
 	void SetComment(const Value &comment);
 
 	//! tags
-	DUCKDB_API const InsertionOrderPreservingMap<string> &Tags() const;
+	DUCKDB_API const InsertionOrderPreservingMap<std::string> &Tags() const;
 
-	DUCKDB_API const vector<AclItem> &Acl() const;
-	void SetAcl(vector<AclItem> new_acl);
+	DUCKDB_API const std::vector<AclItem> &Acl() const;
+	void SetAcl(std::vector<AclItem> new_acl);
 
 	//! compression_type
 	const duckdb::CompressionType &CompressionType() const;
@@ -87,7 +87,7 @@ public:
 	bool Generated() const;
 	DUCKDB_API ColumnDefinition Copy() const;
 
-	string ToSQLString() const;
+	std::string ToSQLString() const;
 
 	DUCKDB_API void Serialize(Serializer &serializer) const;
 	DUCKDB_API static ColumnDefinition Deserialize(Deserializer &deserializer);
@@ -99,7 +99,7 @@ public:
 	ParsedExpression &GeneratedExpressionMutable();
 	const ParsedExpression &GeneratedExpression() const;
 	void ChangeGeneratedExpressionType(const LogicalType &type);
-	void GetListOfDependencies(vector<string> &dependencies) const;
+	void GetListOfDependencies(std::vector<std::string> &dependencies) const;
 
 	Identifier GetName() const;
 
@@ -124,12 +124,12 @@ private:
 	TableColumnType category = TableColumnType::STANDARD;
 	//! The default value of the column (for non-generated columns)
 	//! The generated column expression (for generated columns)
-	unique_ptr<ParsedExpression> expression;
+	std::unique_ptr<ParsedExpression> expression;
 	//! Comment on this column
 	Value comment;
 	//! Tags on this column
-	InsertionOrderPreservingMap<string> tags;
-	vector<AclItem> acl;
+	InsertionOrderPreservingMap<std::string> tags;
+	std::vector<AclItem> acl;
 };
 
 } // namespace duckdb

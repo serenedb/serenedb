@@ -52,12 +52,12 @@ public:
 	    : ColumnReader(reader, schema) {
 	}
 
-	shared_ptr<ResizeableBuffer> dict;
+	std::shared_ptr<ResizeableBuffer> dict;
 
 public:
 	void AllocateDict(idx_t size) {
 		if (!dict) {
-			dict = make_shared_ptr<ResizeableBuffer>(GetAllocator(), size);
+			dict = std::make_shared<ResizeableBuffer>(GetAllocator(), size);
 		} else {
 			dict->resize(GetAllocator(), size);
 		}

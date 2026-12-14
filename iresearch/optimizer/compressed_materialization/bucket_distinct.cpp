@@ -28,7 +28,7 @@
 
 namespace duckdb {
 
-bool CompressedMaterialization::BucketDistinct(unique_ptr<LogicalOperator> &op) {
+bool CompressedMaterialization::BucketDistinct(std::unique_ptr<LogicalOperator> &op) {
 	auto &distinct = op->Cast<LogicalDistinct>();
 	if (distinct.distinct_type != DistinctType::DISTINCT || distinct.order_by || distinct.children.size() != 1 ||
 	    distinct.children[0]->type != LogicalOperatorType::LOGICAL_PROJECTION) {
@@ -49,8 +49,8 @@ bool CompressedMaterialization::BucketDistinct(unique_ptr<LogicalOperator> &op) 
 		}
 	}
 
-	auto aggregate = make_uniq<LogicalAggregate>(projection.table_index, optimizer.binder.GenerateTableIndex(),
-	                                             vector<unique_ptr<Expression>>());
+	auto aggregate = std::make_unique<LogicalAggregate>(projection.table_index, optimizer.binder.GenerateTableIndex(),
+	                                             std::vector<std::unique_ptr<Expression>>());
 	aggregate->groups = std::move(projection.expressions);
 	GroupingSet all;
 	for (idx_t col_idx = 0; col_idx < aggregate->groups.size(); col_idx++) {

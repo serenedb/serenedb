@@ -19,7 +19,7 @@ struct RandomState {
 
 RandomEngine::RandomEngine(int64_t seed) {
 	if (seed >= 0) {
-		random_state = make_uniq<RandomState>();
+		random_state = std::make_unique<RandomState>();
 		random_state->pcg.seed(NumericCast<uint64_t>(seed));
 	}
 }
@@ -31,7 +31,7 @@ RandomState &RandomEngine::GetState() {
 	if (random_state) {
 		return *random_state;
 	}
-	random_state = make_uniq<RandomState>();
+	random_state = std::make_unique<RandomState>();
 #ifdef __linux__
 	idx_t random_seed = 0;
 	int result = -1;
@@ -88,7 +88,7 @@ uint32_t RandomEngine::NextRandomInteger32(uint32_t min, uint32_t max) {
 
 void RandomEngine::SetSeed(uint64_t seed) {
 	if (!random_state) {
-		random_state = make_uniq<RandomState>();
+		random_state = std::make_unique<RandomState>();
 	}
 	random_state->pcg.seed(seed);
 }

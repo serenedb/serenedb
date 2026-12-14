@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/common/string.hpp"
+#include <string>
 #include "iresearch/storage/arena_allocator.hpp"
 
 #include <cstring>
@@ -124,18 +124,6 @@ inline std::string_view ArenaString(ArenaAllocator &arena, std::string_view valu
 	auto memory = char_ptr_cast(arena.Allocate(value.size()));
 	memcpy(memory, value.data(), value.size());
 	return std::string_view(memory, value.size());
-}
-
-//! The strings of a list, joined by a separator
-inline string JoinArenaStrings(const ArenaSpan<std::string_view> &parts, const string &separator) {
-	string result;
-	for (idx_t i = 0; i < parts.size(); i++) {
-		if (i) {
-			result += separator;
-		}
-		result.append(parts[i].data(), parts[i].size());
-	}
-	return result;
 }
 
 } // namespace duckdb

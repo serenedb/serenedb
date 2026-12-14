@@ -51,6 +51,7 @@
 #include <iresearch/utils/type_limits.hpp>
 
 #include "filter_test_case_base.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "tests_shared.hpp"
 
 namespace {

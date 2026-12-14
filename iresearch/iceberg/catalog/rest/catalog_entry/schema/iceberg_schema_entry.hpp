@@ -9,6 +9,8 @@
 #include "iresearch/iceberg/catalog/rest/api/catalog_api.hpp"
 #include "iresearch/iceberg/catalog/rest/iceberg_table_set.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 class IcebergTransaction;
 struct IRCAPISchema;
@@ -19,7 +21,7 @@ public:
 	~IcebergSchemaEntry() override;
 
 	//! The various levels of namespaces this flattened representation represents
-	vector<string> namespace_items;
+	std::vector<std::string> namespace_items;
 
 public:
 	optional_ptr<CatalogEntry> CreateTable(CatalogTransaction transaction, BoundCreateTableInfo &info) override;
@@ -44,13 +46,13 @@ public:
 	void DropEntry(ClientContext &context, DropInfo &info) override;
 	void DropEntry(ClientContext &context, DropInfo &info, bool delete_entry = false);
 	optional_ptr<CatalogEntry> LookupEntry(CatalogTransaction transaction, const EntryLookupInfo &lookup_info) override;
-	bool HandleCreateConflict(CatalogTransaction &transaction, CatalogType catalog_type, const string &entry_name,
+	bool HandleCreateConflict(CatalogTransaction &transaction, CatalogType catalog_type, const std::string &entry_name,
 	                          OnCreateConflict on_conflict);
 	bool DoesExist() const {
 		return exists.load(std::memory_order_relaxed);
 	}
-	string GetSchemaKey() const {
-		return this->catalog.GetName() + "." + this->name;
+	std::string GetSchemaKey() const {
+		return absl::StrCat(this->catalog.GetName().GetIdentifierName(), ".", this->name.GetIdentifierName());
 	};
 	void LoadProperties(ClientContext &context);
 
@@ -58,7 +60,7 @@ private:
 	IcebergTableSet &GetCatalogSet(CatalogType type);
 	// does the schema actually exist? default is true, but this is set to false
 	// when a verify schema request is made.
-	atomic<bool> exists;
+	std::atomic<bool> exists;
 
 public:
 	IcebergTableSet tables;

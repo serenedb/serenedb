@@ -8,12 +8,12 @@ namespace duckdb {
 
 class ClientContext;
 
-using compiled_rules_map_t = case_insensitive_map_t<unique_ptr<CompiledGrammarRule>>;
+using compiled_rules_map_t = case_insensitive_map_t<std::unique_ptr<CompiledGrammarRule>>;
 
 struct CompiledGrammar {
 public:
-	CompiledGrammar(MatcherAllocator &&allocator, unique_ptr<PEGKeywordHelper> &&keyword_helper,
-	                unique_ptr<Tokenizer> &&tokenizer, compiled_rules_map_t &&rules, const Matcher &program_matcher,
+	CompiledGrammar(MatcherAllocator &&allocator, std::unique_ptr<PEGKeywordHelper> &&keyword_helper,
+	                std::unique_ptr<Tokenizer> &&tokenizer, compiled_rules_map_t &&rules, const Matcher &program_matcher,
 	                const Matcher &top_level_statement_matcher);
 
 public:
@@ -42,9 +42,9 @@ public:
 
 private:
 	MatcherAllocator allocator;
-	unique_ptr<PEGKeywordHelper> keyword_helper;
-	unique_ptr<Tokenizer> tokenizer;
-	case_insensitive_map_t<unique_ptr<CompiledGrammarRule>> rules;
+	std::unique_ptr<PEGKeywordHelper> keyword_helper;
+	std::unique_ptr<Tokenizer> tokenizer;
+	case_insensitive_map_t<std::unique_ptr<CompiledGrammarRule>> rules;
 	const Matcher &program_matcher;
 	const Matcher &top_level_statement_matcher;
 };

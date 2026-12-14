@@ -3,19 +3,21 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/string_util.hpp"
 
+#include <absl/strings/match.h>
+
 namespace duckdb {
 
 namespace iceberg_avro_codec {
 
-string ResolveAvroCodec(const string &property_value) {
+std::string ResolveAvroCodec(const std::string &property_value) {
 	if (property_value.empty()) {
 		return "deflate";
 	}
-	if (StringUtil::CIEquals(property_value, "gzip") || StringUtil::CIEquals(property_value, "deflate")) {
+	if (absl::EqualsIgnoreCase(property_value, "gzip") || absl::EqualsIgnoreCase(property_value, "deflate")) {
 		return "deflate";
 	}
-	if (StringUtil::CIEquals(property_value, "none") || StringUtil::CIEquals(property_value, "null") ||
-	    StringUtil::CIEquals(property_value, "uncompressed")) {
+	if (absl::EqualsIgnoreCase(property_value, "none") || absl::EqualsIgnoreCase(property_value, "null") ||
+	    absl::EqualsIgnoreCase(property_value, "uncompressed")) {
 		return "null";
 	}
 	throw NotImplementedException(

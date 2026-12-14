@@ -83,7 +83,7 @@ DeferredCheck MakePhraseCheck(irs::Filter::ptr source, irs::field_id column,
     std::make_shared<const PhraseCheckData>(std::move(source), reader);
   const auto& phrase = PhraseOf(*data->source);
   return Split(phrase, column, type, "sdb_phrase_check", CheckPhrase,
-               duckdb::make_uniq<PhraseCheckBind>(std::move(data)),
+               std::make_unique<PhraseCheckBind>(std::move(data)),
                InitCheck<PhraseCheckState, PhraseCheckData>);
 }
 

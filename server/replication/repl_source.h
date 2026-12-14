@@ -22,7 +22,6 @@
 
 #include <cstdint>
 #include <functional>
-#include <iresearch/common/shared_ptr.hpp>
 #include <iresearch/common/types.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <memory>
@@ -104,19 +103,19 @@ std::optional<uint32_t> RowRelId(const PgOutputMessage& msg);
 
 bool ShapeRow(const PgOutputMessage& msg, const RelInfo& rel, RowShape& shape);
 
-duckdb::unique_ptr<duckdb::SQLStatement> BuildReplStatement(
+std::unique_ptr<duckdb::SQLStatement> BuildReplStatement(
   char op, std::string_view schema, std::string_view table,
   const std::vector<std::string>& key_names,
   const std::vector<std::string>& col_names, bool full);
 
-duckdb::unique_ptr<duckdb::SQLStatement> BuildUniqueConflictProbe(
+std::unique_ptr<duckdb::SQLStatement> BuildUniqueConflictProbe(
   const ReplBatch& batch, duckdb::ColumnDataCollection& rows);
 
-duckdb::unique_ptr<duckdb::SQLStatement> BuildTruncate(
+std::unique_ptr<duckdb::SQLStatement> BuildTruncate(
   std::string_view schema, std::string_view table,
   std::span<const std::pair<std::string_view, std::string_view>> group);
 
-duckdb::unique_ptr<duckdb::SQLStatement> BuildCopyFromStdin(
+std::unique_ptr<duckdb::SQLStatement> BuildCopyFromStdin(
   std::string_view schema, std::string_view table,
   const std::vector<std::string>& columns, bool binary);
 

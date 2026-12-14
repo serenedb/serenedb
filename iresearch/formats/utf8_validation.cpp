@@ -6,16 +6,18 @@
 #include "iresearch/common/exception/binder_exception.hpp"
 #include "iresearch/common/vector/string_vector.hpp"
 
+#include <absl/strings/match.h>
+
 namespace duckdb {
 
-Utf8Validation ParseUtf8Validation(const string &value) {
-	if (StringUtil::CIEquals(value, "strict")) {
+Utf8Validation ParseUtf8Validation(const std::string &value) {
+	if (absl::EqualsIgnoreCase(value, "strict")) {
 		return Utf8Validation::STRICT_UTF8;
 	}
-	if (StringUtil::CIEquals(value, "replace")) {
+	if (absl::EqualsIgnoreCase(value, "replace")) {
 		return Utf8Validation::REPLACE_UTF8;
 	}
-	if (StringUtil::CIEquals(value, "ignore")) {
+	if (absl::EqualsIgnoreCase(value, "ignore")) {
 		return Utf8Validation::IGNORE_UTF8;
 	}
 	throw BinderException("utf8_validation option \"%s\" not recognized, must be one of 'strict', 'replace', 'ignore'",
@@ -51,7 +53,7 @@ std::string_view Utf8Replacement(Utf8Validation mode) {
 	return mode == Utf8Validation::REPLACE_UTF8 ? "?" : "";
 }
 
-void RepairUtf8(const char *data, idx_t size, std::string_view replacement, string &out) {
+void RepairUtf8(const char *data, idx_t size, std::string_view replacement, std::string &out) {
 	out.reserve(out.size() + size);
 	Utf8Proc::ForEachValidRun(
 	    data, size, [&](const char *run, idx_t length) { out.append(run, length); },

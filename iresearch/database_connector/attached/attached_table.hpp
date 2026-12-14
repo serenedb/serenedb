@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <string_view>
 
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/main/client_context.hpp"
@@ -33,7 +34,7 @@ public:
 		return table->Cast<T>();
 	}
 
-	static AttachedTable Lookup(duckdb::ClientContext &ctx, const std::string &catalog_type,
+	static AttachedTable Lookup(duckdb::ClientContext &ctx, std::string_view catalog_type,
 	                            const duckdb::QualifiedName &name);
 
 private:

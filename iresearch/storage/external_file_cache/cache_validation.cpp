@@ -69,7 +69,7 @@ bool CacheValidation::IsValid(const CacheValidationInfo &cached, const CacheVali
 	return Timestamp::GetCurrentTimestamp() < *cached.cache_valid_until;
 }
 
-void CacheValidation::TightenDeadline(optional<timestamp_t> &cached, const optional<timestamp_t> &current) {
+void CacheValidation::TightenDeadline(std::optional<timestamp_t> &cached, const std::optional<timestamp_t> &current) {
 	if (current && (!cached || *current < *cached)) {
 		cached = current;
 	}

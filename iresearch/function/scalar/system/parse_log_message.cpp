@@ -11,6 +11,8 @@
 #include "iresearch/function/cast/vector_cast_helpers.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
 
+#include <absl/strings/str_cat.h>
+
 #include "utf8proc.hpp"
 
 namespace duckdb {
@@ -22,15 +24,15 @@ struct ParseLogMessageData : FunctionData {
 	}
 	const LogType &log_type;
 
-	unique_ptr<FunctionData> Copy() const override {
-		return make_uniq<ParseLogMessageData>(log_type);
+	std::unique_ptr<FunctionData> Copy() const override {
+		return std::make_unique<ParseLogMessageData>(log_type);
 	}
 	bool Equals(const FunctionData &other_p) const override {
 		return log_type.name == other_p.Cast<ParseLogMessageData>().log_type.name;
 	}
 };
 
-unique_ptr<FunctionData> ParseLogMessageBind(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> ParseLogMessageBind(BindScalarFunctionInput &input) {
 	auto &context = input.GetClientContext();
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
@@ -62,7 +64,7 @@ unique_ptr<FunctionData> ParseLogMessageBind(BindScalarFunctionInput &input) {
 		bound_function.SetReturnType(lookup->type);
 	}
 
-	return make_uniq<ParseLogMessageData>(*lookup);
+	return std::make_unique<ParseLogMessageData>(*lookup);
 }
 
 void ParseLogMessageFunction(DataChunk &args, ExpressionState &state, Vector &result) {
@@ -81,7 +83,7 @@ void ParseLogMessageFunction(DataChunk &args, ExpressionState &state, Vector &re
 } // namespace
 
 void ParseLogMessageFun::RegisterFunction(BuiltinFunctions &set) {
-	auto name = "parse_" + set.SystemObjectName("log_message").GetIdentifierName();
+	auto name = absl::StrCat("parse_", set.SystemObjectName("log_message").GetIdentifierName());
 	auto fun = ScalarFunction({}, LogicalType::ANY, ParseLogMessageFunction, ParseLogMessageBind, nullptr, nullptr,
 	                          LogicalType(LogicalTypeId::INVALID));
 	fun.name = Identifier(name);
@@ -92,7 +94,7 @@ void ParseLogMessageFun::RegisterFunction(BuiltinFunctions &set) {
 	description.parameter_names = {"type", "message"};
 	description.parameter_types = {LogicalType::ANY, LogicalType::ANY};
 	description.description = "Parse the message into the expected logical type";
-	description.examples = {name + "('FileSystem', log_message)"};
+	description.examples = {absl::StrCat(name, "('FileSystem', log_message)")};
 	CreateScalarFunctionInfo info(std::move(fun));
 	info.descriptions.push_back(std::move(description));
 	set.AddFunction(std::move(info));

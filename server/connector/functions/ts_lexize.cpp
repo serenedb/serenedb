@@ -36,6 +36,7 @@
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/string.hpp>
+#include <magic_enum/magic_enum.hpp>
 
 #include "catalog/catalog.h"
 #include "catalog/entry/tokenizer.h"
@@ -71,11 +72,10 @@ catalog::Tokenizer::TokenizerWrapper AcquireForRows(
   const auto term_type = pool->Config().term_type;
   if (element.id() == duckdb::LogicalTypeId::VARCHAR &&
       term_type != duckdb::LogicalTypeId::VARCHAR) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
-      ERR_MSG("text search dictionary \"", dict_name, "\" produces ",
-              duckdb::LogicalTypeIdToString(term_type),
-              " tokens; pass the dictionary name as a constant"));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+                    ERR_MSG("text search dictionary \"", dict_name,
+                            "\" produces ", magic_enum::enum_name(term_type),
+                            " tokens; pass the dictionary name as a constant"));
   }
   return irs::analysis::TokenizerPool::Acquire(pool, ctx);
 }
@@ -83,8 +83,8 @@ catalog::Tokenizer::TokenizerWrapper AcquireForRows(
 struct TsLexizeBindData final : public duckdb::FunctionData {
   duckdb::idx_t db_id;
 
-  duckdb::unique_ptr<duckdb::FunctionData> Copy() const final {
-    return duckdb::make_uniq<TsLexizeBindData>(*this);
+  std::unique_ptr<duckdb::FunctionData> Copy() const final {
+    return std::make_unique<TsLexizeBindData>(*this);
   }
   bool Equals(const duckdb::FunctionData& other) const final {
     return db_id == other.Cast<TsLexizeBindData>().db_id;
@@ -209,7 +209,7 @@ void TsLexizeArrayFunctionDynamic(duckdb::DataChunk& args,
 using ScalarFnPtr = void (*)(duckdb::DataChunk&, duckdb::ExpressionState&,
                              duckdb::Vector&);
 
-duckdb::unique_ptr<duckdb::FunctionData> TsLexizeBind(
+std::unique_ptr<duckdb::FunctionData> TsLexizeBind(
   duckdb::BindScalarFunctionInput& input) {
   auto& context = input.GetClientContext();
   auto& fn = input.GetBoundFunction();
@@ -232,12 +232,12 @@ duckdb::unique_ptr<duckdb::FunctionData> TsLexizeBind(
     fn.SetFallible();
   }
   fn.SetStability(duckdb::FunctionStability::CONSISTENT_WITHIN_QUERY);
-  auto bind = duckdb::make_uniq<TsLexizeBindData>();
+  auto bind = std::make_unique<TsLexizeBindData>();
   bind->db_id = ConnectionContext::Get(context).GetDatabaseId();
   return bind;
 }
 
-duckdb::ScalarFunction MakeFn(duckdb::vector<duckdb::LogicalType> args,
+duckdb::ScalarFunction MakeFn(std::vector<duckdb::LogicalType> args,
                               const duckdb::LogicalType& token,
                               ScalarFnPtr dynamic_fn,
                               duckdb::bind_scalar_function_t bind) {

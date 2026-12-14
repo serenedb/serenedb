@@ -28,7 +28,7 @@ class LogicalOperatorDeepCopy : public LogicalOperatorVisitor {
 public:
 	LogicalOperatorDeepCopy(Binder &binder, optional_ptr<bound_parameter_map_t> parameter_data);
 
-	unique_ptr<LogicalOperator> DeepCopy(unique_ptr<LogicalOperator> &op);
+	std::unique_ptr<LogicalOperator> DeepCopy(std::unique_ptr<LogicalOperator> &op);
 
 private:
 	void VisitOperator(LogicalOperator &op) override;
@@ -43,25 +43,25 @@ private:
 
 private:
 	Binder &binder;
-	unordered_map<TableIndex, TableIndex> table_idx_replacements;
+	irs::containers::NodeHashMap<TableIndex, TableIndex> table_idx_replacements;
 	optional_ptr<bound_parameter_map_t> parameter_data;
 };
 
 //! The TableBindingReplacer updates table bindings, utility for optimizers
 class TableBindingReplacer : LogicalOperatorVisitor {
 public:
-	TableBindingReplacer(unordered_map<TableIndex, TableIndex> &table_idx_replacements,
+	TableBindingReplacer(irs::containers::NodeHashMap<TableIndex, TableIndex> &table_idx_replacements,
 	                     optional_ptr<bound_parameter_map_t> parameter_data);
 
 public:
 	//! Update each operator of the plan
 	void VisitOperator(LogicalOperator &op) override;
 	//! Visit an expression and update its column bindings
-	void VisitExpression(unique_ptr<Expression> *expression) override;
+	void VisitExpression(std::unique_ptr<Expression> *expression) override;
 
 public:
 	//! Contains all bindings that need to be updated
-	const unordered_map<TableIndex, TableIndex> &table_idx_replacements;
+	const irs::containers::NodeHashMap<TableIndex, TableIndex> &table_idx_replacements;
 	optional_ptr<bound_parameter_map_t> parameter_data;
 };
 } // namespace duckdb

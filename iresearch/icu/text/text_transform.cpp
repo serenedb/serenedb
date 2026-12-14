@@ -9,7 +9,6 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
-#include <algorithm>
 #include <atomic>
 #include <cstring>
 #include <memory>
@@ -99,7 +98,7 @@ void NormalizeInPlace(NormalizationForm form, TransformBuffer &buffer) {
 }
 
 bool ContainsCapitalSigma(const std::vector<uint32_t> &text) {
-	return std::find(text.begin(), text.end(), CAPITAL_SIGMA) != text.end();
+	return absl::c_linear_search(text, CAPITAL_SIGMA);
 }
 
 uint32_t PrecedingContext(const uint8_t *text, size_t end) {
@@ -162,18 +161,18 @@ void Transform::BuildTables(Tables &built, std::span<const uint32_t> keep) const
 	}
 }
 
-shared_ptr<const Transform::Tables> Transform::GetTables(SharedObjectCache &cache) const {
+std::shared_ptr<const Transform::Tables> Transform::GetTables(SharedObjectCache &cache) const {
 	if (options.keep_marks.empty()) {
-		return shared_ptr<const Tables>(shared_ptr<const Tables>(), &GetSlotTables());
+		return std::shared_ptr<const Tables>(std::shared_ptr<const Tables>(), &GetSlotTables());
 	}
 	const auto key = absl::StrCat(CachedTables::ObjectType(), ":", TablesIndex(options), ":",
 	                              absl::StrJoin(options.keep_marks, ","));
 	auto entry = cache.GetOrBuild<CachedTables>(key, [&] {
-		auto built = make_uniq<CachedTables>();
+		auto built = std::make_unique<CachedTables>();
 		BuildTables(built->tables, options.keep_marks);
 		return built;
 	});
-	return shared_ptr<const Tables>(entry, &entry->tables);
+	return std::shared_ptr<const Tables>(entry, &entry->tables);
 }
 
 const Transform::Tables &Transform::GetSlotTables() const {

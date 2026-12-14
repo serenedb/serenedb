@@ -60,7 +60,7 @@ void SetString(duckdb::Vector& vec, duckdb::idx_t i, std::string_view v) {
 
 struct CatalogSetRow {
   std::string schema;
-  std::string entry_type;
+  std::string_view entry_type;
   std::string name;
   uint64_t entry_oid = 0;
   bool visible = false;
@@ -71,16 +71,16 @@ struct CatalogSetsState final : duckdb::GlobalTableFunctionState {
   size_t offset = 0;
   bool loaded = false;
 
-  static duckdb::unique_ptr<duckdb::GlobalTableFunctionState> Init(
+  static std::unique_ptr<duckdb::GlobalTableFunctionState> Init(
     duckdb::ClientContext&, duckdb::TableFunctionInitInput&) {
-    return duckdb::make_uniq<CatalogSetsState>();
+    return std::make_unique<CatalogSetsState>();
   }
 };
 
-duckdb::unique_ptr<duckdb::FunctionData> CatalogSetsBind(
+std::unique_ptr<duckdb::FunctionData> CatalogSetsBind(
   duckdb::ClientContext&, duckdb::TableFunctionBindInput&,
-  duckdb::vector<duckdb::LogicalType>& return_types,
-  duckdb::vector<duckdb::Identifier>& names) {
+  std::vector<duckdb::LogicalType>& return_types,
+  std::vector<duckdb::Identifier>& names) {
   names.emplace_back("schema_name");
   return_types.emplace_back(duckdb::LogicalType::VARCHAR);
   names.emplace_back("entry_type");
@@ -93,7 +93,7 @@ duckdb::unique_ptr<duckdb::FunctionData> CatalogSetsBind(
   return_types.emplace_back(duckdb::LogicalType::UBIGINT);
   names.emplace_back("visible");
   return_types.emplace_back(duckdb::LogicalType::BOOLEAN);
-  return duckdb::make_uniq<duckdb::TableFunctionData>();
+  return std::make_unique<duckdb::TableFunctionData>();
 }
 
 // What is actually in the schema CatalogSets of the current database -- the one
@@ -195,21 +195,21 @@ void CatalogSetsExecute(duckdb::ClientContext& context,
   output.SetChildCardinality(n);
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> DeferredCatalogBind(
+std::unique_ptr<duckdb::FunctionData> DeferredCatalogBind(
   duckdb::ClientContext&, duckdb::TableFunctionBindInput&,
-  duckdb::vector<duckdb::LogicalType>& return_types,
-  duckdb::vector<duckdb::Identifier>& names) {
+  std::vector<duckdb::LogicalType>& return_types,
+  std::vector<duckdb::Identifier>& names) {
   names.emplace_back("catalog_version");
   return_types.emplace_back(duckdb::LogicalType::UBIGINT);
-  return duckdb::make_uniq<duckdb::TableFunctionData>();
+  return std::make_unique<duckdb::TableFunctionData>();
 }
 
 struct OneRowState final : duckdb::GlobalTableFunctionState {
   bool emitted = false;
 
-  static duckdb::unique_ptr<duckdb::GlobalTableFunctionState> Init(
+  static std::unique_ptr<duckdb::GlobalTableFunctionState> Init(
     duckdb::ClientContext&, duckdb::TableFunctionInitInput&) {
-    return duckdb::make_uniq<OneRowState>();
+    return std::make_unique<OneRowState>();
   }
 };
 

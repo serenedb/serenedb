@@ -64,12 +64,12 @@ bool RuntimeFilterCastUtil::RequiresRuntimeFilterExpressionReconstruction(const 
 	return false;
 }
 
-unique_ptr<Expression> RuntimeFilterCastUtil::CreateRuntimeFilterInputExpression(ClientContext &context,
+std::unique_ptr<Expression> RuntimeFilterCastUtil::CreateRuntimeFilterInputExpression(ClientContext &context,
                                                                                  const JoinFilterPushdownColumn &column,
                                                                                  bool &preserves_cast_errors) {
 	D_ASSERT(column.storage_type.IsValid());
 	preserves_cast_errors = false;
-	unique_ptr<Expression> input = make_uniq<BoundReferenceExpression>(column.storage_type, idx_t(0));
+	std::unique_ptr<Expression> input = std::make_unique<BoundReferenceExpression>(column.storage_type, idx_t(0));
 	auto source_type = column.storage_type;
 	for (auto &cast : column.runtime_filter_casts) {
 		const auto cast_can_fail = RuntimeFilterCastCanFail(source_type, cast.target_type);

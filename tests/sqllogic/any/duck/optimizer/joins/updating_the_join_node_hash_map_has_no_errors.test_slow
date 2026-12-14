@@ -26,6 +26,7 @@ INNER JOIN main.lineitem AS ref_12 ON (
 INNER JOIN
   (SELECT NULL) ON (ref_6.o_orderstatus NOT NULL);
 
+onlyif duckdb
 statement ok
 SET scalar_subquery_error_on_multiple_rows=false
 

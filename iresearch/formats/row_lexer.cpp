@@ -5,10 +5,13 @@
 #include "iresearch/formats/csv_simd.hpp"
 #include "iresearch/formats/row_run.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
 #include <atomic>
 #include <bit>
 #include <cstring>
+#include <span>
 
 namespace duckdb {
 
@@ -259,8 +262,8 @@ void RowFields::Reserve(idx_t more) {
 		return;
 	}
 	const idx_t grown = MaxValue(needed, capacity * 2);
-	auto new_rows = make_unsafe_uniq_array_uninitialized<uint32_t>(grown);
-	auto new_ends = make_unsafe_uniq_array_uninitialized<uint32_t>(grown);
+	auto new_rows = std::make_unique_for_overwrite<uint32_t[]>(grown);
+	auto new_ends = std::make_unique_for_overwrite<uint32_t[]>(grown);
 	if (row_count) {
 		memcpy(new_rows.get(), rows, row_count * sizeof(uint32_t));
 	}
@@ -350,9 +353,10 @@ void RowFields::Rebase(uint32_t delta) {
 
 const RowAnomaly *RowFields::Anomaly(idx_t row) const {
 	const idx_t target = row + base;
-	auto entry = std::lower_bound(anomalies.begin() + NumericCast<int64_t>(anomaly_head), anomalies.end(), target,
-	                              [](const RowAnomaly &anomaly, idx_t value) { return anomaly.row < value; });
-	return entry != anomalies.end() && entry->row == target ? &*entry : nullptr;
+	const auto pending = std::span {anomalies}.subspan(anomaly_head);
+	const auto entry = absl::c_lower_bound(pending, target,
+	                                       [](const RowAnomaly &anomaly, idx_t value) { return anomaly.row < value; });
+	return entry != pending.end() && entry->row == target ? &*entry : nullptr;
 }
 
 RowLexer::RowLexer(const RowDialect &dialect_p, idx_t columns_p, idx_t max_line_size_p, bool error_mode,
@@ -901,17 +905,25 @@ bool RowLexer::FeedBlocks(RowCursor &cursor, const char *data, idx_t base, idx_t
 		uint64_t partial_starts[3] = {};
 		if (delimiter_size > 1) {
 			memset(lookahead, 0, sizeof(lookahead));
+			idx_t ahead = 0;
 			if (size == CSV_BLOCK_BYTES) {
-				memcpy(lookahead, block + CSV_BLOCK_BYTES,
-				       MinValue<idx_t>(delimiter_size - 1, end - (c.pos + CSV_BLOCK_BYTES)));
+				ahead = MinValue<idx_t>(delimiter_size - 1, end - (c.pos + CSV_BLOCK_BYTES));
+				memcpy(lookahead, block + CSV_BLOCK_BYTES, ahead);
 			}
 			const CsvVector next(lookahead);
-			for (idx_t i = 1; i < delimiter_size; i++) {
-				const char byte = d.delimiter_tail[i - 1];
-				const uint64_t longer =
-				    delimiter & ((vector.Equal(byte) >> i) | (next.Equal(byte) << (CSV_BLOCK_BYTES - i)));
-				partial_starts[i - 1] = delimiter & ~longer & valid;
-				delimiter = longer;
+			const auto match_tail = [&](uint64_t here_valid, uint64_t next_valid) {
+				for (idx_t i = 1; i < delimiter_size; i++) {
+					const char byte = d.delimiter_tail[i - 1];
+					const uint64_t longer = delimiter & (((vector.Equal(byte) & here_valid) >> i) |
+					                                     ((next.Equal(byte) & next_valid) << (CSV_BLOCK_BYTES - i)));
+					partial_starts[i - 1] = delimiter & ~longer & valid;
+					delimiter = longer;
+				}
+			};
+			if (ahead == delimiter_size - 1) {
+				match_tail(~uint64_t(0), ~uint64_t(0));
+			} else {
+				match_tail(valid, BlockMask(ahead));
 			}
 			delimiter &= valid;
 		}
@@ -1717,7 +1729,7 @@ idx_t RowLexer::CountLines(const char *data, idx_t base, idx_t begin, idx_t end)
 	return counter.lines;
 }
 
-void RowLexer::ShapeRow(RowCursor &cursor, idx_t end, uint8_t flags, vector<RowCount> &rows) const {
+void RowLexer::ShapeRow(RowCursor &cursor, idx_t end, uint8_t flags, std::vector<RowCount> &rows) const {
 	const idx_t stop = end == DConstants::INVALID_INDEX ? end : end + 1;
 	rows.push_back({cursor.delimiters + 1, cursor.empty_lines, cursor.line_start, stop, flags});
 	cursor.delimiters = 0;
@@ -1829,7 +1841,7 @@ void RowLexer::CountRows(RowCursor &cursor, const char *data, idx_t base, idx_t 
 	}
 }
 
-void RowLexer::FinishCount(RowCursor &cursor, vector<RowCount> &rows) const {
+void RowLexer::FinishCount(RowCursor &cursor, std::vector<RowCount> &rows) const {
 	auto &c = cursor;
 	if (c.invalid) {
 		return;

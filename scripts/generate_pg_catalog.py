@@ -47,7 +47,7 @@ iresearch/catalog/privileges.hpp and iresearch/common/enums/role_capability.hpp.
 Three outputs come from this repository alone: generated/registry.gen.inc,
 which registers each file in server/pg/catalog/tables, table_functions and
 views, and generated/table_declarations.gen.inc and view_declarations.gen.inc,
-which declare what those files define. docs/compatibility/data-type-compatibility.md
+which declare what those files define. docs/reference/postgresql-compatibility/data-types.md
 must list every PostgreSQL type. --check verifies every output is current
 without writing anything; without the third_party/postgres submodule it checks
 only those three, and not whether the type page lists every PostgreSQL type.

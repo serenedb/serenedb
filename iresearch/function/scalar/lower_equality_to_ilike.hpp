@@ -28,7 +28,7 @@ namespace duckdb {
 //! free of LIKE wildcards and backslashes, is x ILIKE c (and <> is NOT ILIKE). Applied only to filters that are
 //! evaluated at runtime, after index matching saw lower(x).
 struct LowerEqualityToILike {
-	static void Rewrite(unique_ptr<Expression> &expr);
+	static void Rewrite(std::unique_ptr<Expression> &expr);
 };
 
 } // namespace duckdb

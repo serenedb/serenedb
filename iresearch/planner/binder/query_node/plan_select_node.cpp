@@ -308,11 +308,9 @@ bool Binder::PlanSortInput(BoundSelectNode &statement, LogicalProjection &projec
 	for_each_key([&](const unique_ptr<Expression> &key) {
 		ExpressionIterator::VisitExpressionClass(*key, ExpressionClass::BOUND_COLUMN_REF, [&](const Expression &child) {
 			auto &column_ref = child.Cast<BoundColumnRefExpression>();
-			if (column_ref.Depth() == 0) {
-				D_ASSERT(column_ref.Binding().table_index == statement.projection_index);
-				const auto column = column_ref.Binding().column_index.GetIndex();
-				postpone[column / WORD_BITS] &= ~(uint64_t {1} << column % WORD_BITS);
-			}
+			D_ASSERT(column_ref.Depth() == 0 && column_ref.Binding().table_index == statement.projection_index);
+			const auto column = column_ref.Binding().column_index.GetIndex();
+			postpone[column / WORD_BITS] &= ~(uint64_t {1} << column % WORD_BITS);
 		});
 	});
 	idx_t postponed = 0;

@@ -1313,3 +1313,36 @@ SELECT currval('vsl_s') AS calls;
 ----
 calls
 2
+
+
+statement ok
+SELECT setval('vsl_s', 1, false);
+
+
+query
+SELECT count(*) AS c, min(n) AS first, max(n) AS last FROM (SELECT a, (SELECT nextval('vsl_s') * 0 + o.a FROM vsl_t i ORDER BY i.a LIMIT 1) AS n FROM vsl_t o WHERE a < 3) x;
+----
+c	first	last
+2	1	2
+
+
+query
+SELECT currval('vsl_s') AS calls;
+----
+calls
+2
+
+
+onlyif postgres
+query
+SELECT count(*) AS c FROM (SELECT a, (SELECT nextval('vsl_s') FROM vsl_t i LIMIT o.a) AS n FROM vsl_t o WHERE a = 1) x;
+----
+c
+1
+
+
+skipif postgres
+statement error
+SELECT count(*) AS c FROM (SELECT a, (SELECT nextval('vsl_s') FROM vsl_t i LIMIT o.a) AS n FROM vsl_t o WHERE a = 1) x;
+----
+db error: ERROR: Correlated columns not supported in LIMIT/OFFSET

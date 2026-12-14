@@ -39,3 +39,6 @@ reference/sql/types/text.md copied
 reference/sql/types/variant.md copied
 reference/system-catalogs/sdb-functions.md copied
 resources/releases/index.md unlinked
+https://learn.microsoft.com/en-us/azure/developer/cpp/sdk/authentication/credential-chains dropped
+https://www.postgresql.org/docs/current/libpq-connect.html#LIBPQ-CONNSTRING dropped
+clickhouse_configure_pool dropped

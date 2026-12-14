@@ -8,6 +8,7 @@
 #include "iresearch/common/set.hpp"
 #include "iresearch/formats/copy_options.hpp"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -411,7 +412,7 @@ void CSVReaderOptions::ParseOption(ClientContext &context, const Identifier &key
 	if (StoreUserDefinedParameter(key)) {
 		// the parameter list is rendered back into a SQL prompt by GetUserDefinedParameters, so it is stored
 		// normalized to lowercase rather than echoing back whatever casing the user wrote
-		user_defined_parameters[Identifier(StringUtil::Lower(key.GetIdentifierName()))] = val.ToSQLString();
+		user_defined_parameters[Identifier(absl::AsciiStrToLower(key.GetIdentifierName()))] = val.ToSQLString();
 	}
 	if (key == "columns") {
 		if (!name_list.empty()) {
@@ -476,7 +477,7 @@ void CSVReaderOptions::ParseOption(ClientContext &context, const Identifier &key
 		for (auto &name : name_list) {
 			bool empty = true;
 			for (auto &c : name.GetIdentifierName()) {
-				if (!StringUtil::CharacterIsSpace(c)) {
+				if (!absl::ascii_isspace(c)) {
 					empty = false;
 					break;
 				}

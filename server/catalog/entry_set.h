@@ -149,6 +149,8 @@ class OidIndex {
   void CheckLive(const duckdb::SnapshotView& view, duckdb::idx_t oid,
                  bool columns);
 
+  void CheckExists(duckdb::transaction_t own, duckdb::idx_t oid);
+
   void CheckDropped(const duckdb::SnapshotView& view,
                     const DroppedSubject& dropped);
 
@@ -160,6 +162,10 @@ class OidIndex {
 
   void VisitNewest(
     duckdb::idx_t oid,
+    absl::FunctionRef<void(EntrySet&, const duckdb::Identifier&)> visit);
+
+  void VisitSettled(
+    duckdb::transaction_t own, duckdb::idx_t oid,
     absl::FunctionRef<void(EntrySet&, const duckdb::Identifier&)> visit);
 
   void Erase(duckdb::idx_t oid, const EntrySet& set,
@@ -249,6 +255,12 @@ class EntrySet {
   void CheckSubjectLive(const duckdb::SnapshotView& view,
                         const duckdb::Identifier& name, duckdb::idx_t oid,
                         duckdb::idx_t part, bool columns);
+
+  bool Settles(duckdb::transaction_t own, const duckdb::Identifier& name,
+               duckdb::idx_t oid);
+
+  void CheckSubjectExists(duckdb::transaction_t own,
+                          const duckdb::Identifier& name, duckdb::idx_t oid);
 
   void CheckNoLaterDependent(const duckdb::SnapshotView& view,
                              const duckdb::Identifier& name, duckdb::idx_t oid,

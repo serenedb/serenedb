@@ -13,6 +13,7 @@
 #include "iresearch/iceberg/planning/metadata_io/manifest/iceberg_manifest_reader.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <fast_float/fast_float.h>
 
@@ -38,10 +39,10 @@ bool ParseBoolProperty(ClientContext &context, const char *property_name, const 
 	if (value.empty()) {
 		return fallback;
 	}
-	if (StringUtil::CIEquals(value, "true")) {
+	if (absl::EqualsIgnoreCase(value, "true")) {
 		return true;
 	}
-	if (StringUtil::CIEquals(value, "false")) {
+	if (absl::EqualsIgnoreCase(value, "false")) {
 		return false;
 	}
 	DUCKDB_LOG_WARNING(context,

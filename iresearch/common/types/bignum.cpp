@@ -6,6 +6,7 @@
 #include "iresearch/common/typedefs.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
 
 #include <cmath>
 #include <span>
@@ -192,7 +193,7 @@ bool Bignum::VarcharFormatting(const string_t &value, idx_t &start_pos, idx_t &e
 	}
 	idx_t cur_pos = start_pos;
 	// Verify all is numeric
-	while (cur_pos < end_pos && StringUtil::CharacterIsDigit(int_value_char[cur_pos])) {
+	while (cur_pos < end_pos && absl::ascii_isdigit(int_value_char[cur_pos])) {
 		cur_pos++;
 	}
 	if (cur_pos < end_pos) {
@@ -208,7 +209,7 @@ bool Bignum::VarcharFormatting(const string_t &value, idx_t &start_pos, idx_t &e
 		bool has_digit_after_decimal = false;
 		auto decimal_start = cur_pos;
 		while (cur_pos < end_pos) {
-			if (StringUtil::CharacterIsDigit(int_value_char[cur_pos])) {
+			if (absl::ascii_isdigit(int_value_char[cur_pos])) {
 				has_digit_after_decimal = true;
 				cur_pos++;
 			} else {
@@ -393,6 +394,13 @@ string Bignum::VarcharToBignum(const string_t &value) {
 		throw ConversionException("Could not convert string \'%s\' to Bignum", value.AsView());
 	}
 	return result;
+}
+
+void Bignum::ThrowIntRange(bool negative) {
+	if (negative) {
+		throw OutOfRangeException("Negative bignum too small for type");
+	}
+	throw OutOfRangeException("Positive bignum too large for type");
 }
 
 bool Bignum::BignumToDouble(const bignum_t &blob, double &result, bool &strict) {

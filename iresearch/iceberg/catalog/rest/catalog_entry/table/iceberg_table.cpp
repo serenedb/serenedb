@@ -35,6 +35,8 @@
 
 #include "iresearch/common/sql_identifier.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_split.h>
 
@@ -57,11 +59,11 @@ static void ParseAzureConfigOptions(const case_insensitive_map_t<string> &config
 
 	for (auto &entry : config) {
 		// SAS token config format is e.g. {adls.sas-token.<account-name>.dfs.core.windows.net, <token>}
-		if (StringUtil::StartsWith(entry.first, ADLS_SAS_TOKEN_PREFIX)) {
+		if (absl::StartsWith(entry.first, ADLS_SAS_TOKEN_PREFIX)) {
 			const auto host = std::string_view {entry.first}.substr(ADLS_SAS_TOKEN_PREFIX.length());
 			// Extract account name
-			auto dot_pos = StringUtil::Find(host, ".");
-			const auto account_name = dot_pos.IsValid() ? host.substr(0, dot_pos.GetIndex()) : host;
+			const auto dot_pos = host.find('.');
+			const auto account_name = host.substr(0, dot_pos);
 
 			if (!account_name.empty() && !entry.second.empty()) {
 				options["account_name"] = account_name;
@@ -69,8 +71,8 @@ static void ParseAzureConfigOptions(const case_insensitive_map_t<string> &config
 				// core.windows.net (e.g. OneLake vends adls.sas-token.onelake.dfs.fabric.microsoft.com).
 				// The Azure SDK defaults to core.windows.net unless EndpointSuffix is set explicitly.
 				std::string_view endpoint_suffix;
-				if (dot_pos.IsValid()) {
-					auto suffix_pos = host.find('.', dot_pos.GetIndex() + 1);
+				if (dot_pos != std::string_view::npos) {
+					auto suffix_pos = host.find('.', dot_pos + 1);
 					if (suffix_pos != std::string_view::npos && suffix_pos + 1 < host.size()) {
 						endpoint_suffix = host.substr(suffix_pos + 1);
 					}
@@ -171,15 +173,15 @@ static void ParseConfigOptions(const case_insensitive_map_t<string> &config, cas
 		return;
 	}
 	auto endpoint = endpoint_it->second.ToString();
-	if (StringUtil::StartsWith(endpoint, "http://")) {
+	if (absl::StartsWith(endpoint, "http://")) {
 		endpoint = endpoint.substr(7, string::npos);
 	}
-	if (StringUtil::StartsWith(endpoint, "https://")) {
+	if (absl::StartsWith(endpoint, "https://")) {
 		endpoint = endpoint.substr(8, string::npos);
 		// if there is an endpoint and the endpoiont has https, use ssl.
 		options["use_ssl"] = Value(true);
 	}
-	if (StringUtil::EndsWith(endpoint, "/")) {
+	if (absl::EndsWith(endpoint, "/")) {
 		endpoint = endpoint.substr(0, endpoint.size() - 1);
 	}
 	endpoint_it->second = endpoint;
@@ -252,7 +254,7 @@ IcebergTable::GetVendedCredentials(ClientContext &context,
 		//! A bare scheme name would score below any secret scoped to the full "scheme://" prefix, so
 		//! widen it to that prefix: it stays the least specific credential, as in Java's S3FileIO
 		const string scope_prefix =
-		    StringUtil::Contains(credential.prefix, "://") ? credential.prefix : absl::StrCat(credential.prefix, "://");
+		    absl::StrContains(credential.prefix, "://") ? credential.prefix : absl::StrCat(credential.prefix, "://");
 		if (ignore_credential_prefix) {
 			create_secret_input.scope.push_back(table_location);
 		} else {
@@ -260,7 +262,7 @@ IcebergTable::GetVendedCredentials(ClientContext &context,
 			//! Also match paths whose scheme differs from the credential prefix
 			//! (e.g. oss:// files with s3 credentials), equivalent to Java S3FileIO's
 			//! ROOT_PREFIX fallback in clientForStoragePath()
-			if (!StringUtil::StartsWith(table_location, scope_prefix)) {
+			if (!absl::StartsWith(table_location, scope_prefix)) {
 				create_secret_input.scope.push_back(table_location);
 			}
 		}
@@ -616,7 +618,7 @@ void IcebergTable::LoadCredentials(ClientContext &context, IRCAPITableCredential
 	if (!storage_scope.empty()) {
 		info.scope.push_back(absl::StrCat(storage_scope, storage_scope.ends_with('/') ? "" : "/"));
 	} else {
-		string lc_storage_location = StringUtil::Lower(metadata_path);
+		string lc_storage_location = absl::AsciiStrToLower(metadata_path);
 		size_t metadata_pos = lc_storage_location.find("metadata");
 		if (metadata_pos != string::npos) {
 			info.scope = {metadata_path.substr(0, metadata_pos)};
@@ -626,7 +628,7 @@ void IcebergTable::LoadCredentials(ClientContext &context, IRCAPITableCredential
 		}
 	}
 
-	if (StringUtil::StartsWith(catalog.base_uri, "glue")) {
+	if (absl::StartsWith(catalog.base_uri, "glue")) {
 		auto &sigv4 = catalog.auth_handler->Cast<SIGV4Authorization>();
 		auto secret_entry = IcebergCatalog::GetStorageSecret(context, sigv4.secret);
 		auto kv_secret = dynamic_cast<const KeyValueSecret &>(*secret_entry->secret);
@@ -634,7 +636,7 @@ void IcebergTable::LoadCredentials(ClientContext &context, IRCAPITableCredential
 		//! Override the endpoint if 'glue' is the host of the catalog
 		auto region = kv_secret.TryGetValue("region").ToString();
 		info.options["endpoint"] = absl::StrCat("s3.", region, ".amazonaws.com");
-	} else if (StringUtil::StartsWith(catalog.base_uri, "s3tables")) {
+	} else if (absl::StartsWith(catalog.base_uri, "s3tables")) {
 		auto &sigv4 = catalog.auth_handler->Cast<SIGV4Authorization>();
 		auto secret_entry = IcebergCatalog::GetStorageSecret(context, sigv4.secret);
 		auto kv_secret = dynamic_cast<const KeyValueSecret &>(*secret_entry->secret);

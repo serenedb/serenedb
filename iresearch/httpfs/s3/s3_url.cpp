@@ -4,6 +4,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -152,7 +153,7 @@ ParsedS3Url S3Url::Parse(const string &url, const S3AuthParams &params) {
 
 	auto &route = params.GetProvider().GetRoute();
 	prefix = route.prefix;
-	D_ASSERT(StringUtil::CIStartsWith(url, prefix));
+	D_ASSERT(absl::StartsWithIgnoreCase(url, prefix));
 	auto prefix_end_pos = url.find("//") + 2;
 	auto slash_pos = url.find('/', prefix_end_pos);
 	if (slash_pos == string::npos) {

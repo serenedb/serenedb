@@ -13,6 +13,8 @@
 #include "iresearch/common/vector/vector_iterator.hpp"
 #include "iresearch/common/vector/vector_writer.hpp"
 
+#include <absl/strings/match.h>
+
 namespace duckdb {
 
 namespace {
@@ -52,7 +54,7 @@ public:
 };
 
 bool FunctionSetting(const shared_ptr<CatalogSearchPath> &search_path, const Identifier &key, Value &value) {
-	if (!search_path || !StringUtil::CIEquals(key.GetIdentifierName(), "search_path")) {
+	if (!search_path || !absl::EqualsIgnoreCase(key.GetIdentifierName(), "search_path")) {
 		return false;
 	}
 	value = Value(search_path->SettingValue());

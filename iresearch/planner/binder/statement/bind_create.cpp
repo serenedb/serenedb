@@ -74,6 +74,7 @@
 #include "iresearch/common/sql_identifier.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -908,13 +909,13 @@ SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
 							if (!bound.types.empty() && !types_compatible(bound.types[0], resolved)) {
 								throw BinderException("return type mismatch in function declared to return %s\n"
 								                      "DETAIL: Actual return type is %s.",
-								                      StringUtil::Lower(resolved.ToString()),
-								                      StringUtil::Lower(bound.types[0].ToString()));
+								                      absl::AsciiStrToLower(resolved.ToString()),
+								                      absl::AsciiStrToLower(bound.types[0].ToString()));
 							}
 							if (bound.types.size() != 1) {
 								throw BinderException("return type mismatch in function declared to return %s\n"
 								                      "DETAIL: Final statement must return exactly one column.",
-								                      StringUtil::Lower(resolved.ToString()));
+								                      absl::AsciiStrToLower(resolved.ToString()));
 							}
 						}
 					}
@@ -933,8 +934,8 @@ SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
 						if (!types_compatible(actual, resolved)) {
 							throw BinderException("return type mismatch in function declared to return %s\n"
 							                      "DETAIL: Actual return type is %s.",
-							                      StringUtil::Lower(resolved.ToString()),
-							                      StringUtil::Lower(actual.ToString()));
+							                      absl::AsciiStrToLower(resolved.ToString()),
+							                      absl::AsciiStrToLower(actual.ToString()));
 						}
 					}
 				}
@@ -978,21 +979,21 @@ SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
 						if (check_count >= 1 && !types_compatible(bound.types[0], declared[0])) {
 							throw BinderException("return type mismatch in function declared to return %s\n"
 							                      "DETAIL: Actual return type is %s.",
-							                      StringUtil::Lower(declared[0].ToString()),
-							                      StringUtil::Lower(bound.types[0].ToString()));
+							                      absl::AsciiStrToLower(declared[0].ToString()),
+							                      absl::AsciiStrToLower(bound.types[0].ToString()));
 						}
 						if (bound.types.size() != 1) {
 							throw BinderException("return type mismatch in function declared to return %s\n"
 							                      "DETAIL: Final statement must return exactly one column.",
-							                      StringUtil::Lower(declared[0].ToString()));
+							                      absl::AsciiStrToLower(declared[0].ToString()));
 						}
 					} else if (is_table) {
 						for (idx_t i = 0; i < check_count; i++) {
 							if (!types_compatible(bound.types[i], declared[i])) {
 								throw BinderException("return type mismatch in function declared to return record\n"
 								                      "DETAIL: Final statement returns %s instead of %s at column %d.",
-								                      StringUtil::Lower(bound.types[i].ToString()),
-								                      StringUtil::Lower(declared[i].ToString()), i + 1);
+								                      absl::AsciiStrToLower(bound.types[i].ToString()),
+								                      absl::AsciiStrToLower(declared[i].ToString()), i + 1);
 							}
 						}
 						if (bound.types.size() > declared.size()) {
@@ -1543,14 +1544,15 @@ BoundStatement Binder::Bind(CreateStatement &stmt) {
 				throw InvalidInputException("Create Secret expressions can not have parameters!");
 			}
 			provider_string =
-			    StringUtil::Lower(ExpressionExecutor::EvaluateScalar(context, *bound_provider, true).ToString());
+			    absl::AsciiStrToLower(ExpressionExecutor::EvaluateScalar(context, *bound_provider, true).ToString());
 		}
 		if (info.type) {
 			auto bound_type = default_binder.Bind(info.type);
 			if (bound_type->HasParameter()) {
 				throw InvalidInputException("Create Secret expressions can not have parameters!");
 			}
-			type_string = StringUtil::Lower(ExpressionExecutor::EvaluateScalar(context, *bound_type, true).ToString());
+			type_string =
+			    absl::AsciiStrToLower(ExpressionExecutor::EvaluateScalar(context, *bound_type, true).ToString());
 		}
 		if (info.scope) {
 			auto bound_scope = default_binder.Bind(info.scope);

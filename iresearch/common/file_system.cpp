@@ -22,8 +22,10 @@
 #include "iresearch/logging/log_manager.hpp"
 #include "iresearch/storage/external_file_cache/external_file_cache.hpp"
 
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
+#include <absl/strings/str_replace.h>
 #include <absl/strings/str_split.h>
 
 #include <cstdint>
@@ -129,7 +131,7 @@ string FileSystem::GetEnvVariable(const string &name) {
 
 bool FileSystem::IsPathAbsolute(const string &path) {
 	auto path_separator = PathSeparator(path);
-	return PathMatched(path, path_separator) || StringUtil::StartsWith(path, "file:/");
+	return PathMatched(path, path_separator) || absl::StartsWith(path, "file:/");
 }
 
 string FileSystem::PathSeparator(const string &path) {
@@ -232,7 +234,7 @@ bool FileSystem::IsPathAbsolute(const string &path) {
 }
 
 string FileSystem::PathSeparator(const string &path) {
-	if (StringUtil::StartsWith(path, "file:")) {
+	if (absl::StartsWith(path, "file:")) {
 		return "/";
 	} else {
 		return "\\";
@@ -308,7 +310,7 @@ string FileSystem::ConvertSeparators(const string &path) {
 		return path;
 	}
 	// on windows-based systems we accept both
-	return StringUtil::Replace(path, "/", separator_str);
+	return absl::StrReplaceAll(path, {{"/", separator_str}});
 }
 
 string FileSystem::ExtractName(const string &path) {
@@ -380,7 +382,7 @@ string FileSystem::GetHomeDirectory() {
 
 // Helper function to handle file:/ URLs
 static idx_t GetFileUrlOffset(const string &path) {
-	if (!StringUtil::StartsWith(path, "file:/")) {
+	if (!absl::StartsWith(path, "file:/")) {
 		return 0;
 	}
 
@@ -1178,7 +1180,7 @@ bool FileSystem::IsRemoteFile(const string &path) {
 	static constexpr const char *REMOTE_PREFIXES[] = {"http://", "https://", "s3://",    "s3a://", "s3n://",   "gcs://",
 	                                                  "gs://",   "r2://",    "azure://", "az://",  "abfss://", "hf://"};
 	for (auto prefix : REMOTE_PREFIXES) {
-		if (StringUtil::StartsWith(path, prefix)) {
+		if (absl::StartsWith(path, prefix)) {
 			return true;
 		}
 	}

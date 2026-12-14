@@ -22,6 +22,8 @@
 #include "iresearch/transaction/meta_transaction.hpp"
 #include "iresearch/common/sql_identifier.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -79,7 +81,7 @@ void SecretManager::LoadSecretStorage(unique_ptr<SecretStorage> storage) {
 }
 
 void SecretManager::LoadSecretStorageInternal(unique_ptr<SecretStorage> storage) {
-	if (StringUtil::CIEquals(storage->GetName(), TRANSACTION_STORAGE_NAME)) {
+	if (absl::EqualsIgnoreCase(storage->GetName(), TRANSACTION_STORAGE_NAME)) {
 		throw InvalidConfigurationException("Secret Storage name '%s' is reserved!", storage->GetName());
 	}
 	if (secret_storages.find(storage->GetName()) != secret_storages.end()) {
@@ -315,7 +317,7 @@ SecretMatch SecretManager::LookupSecret(CatalogTransaction transaction, const st
 	int64_t best_match_score = NumericLimits<int64_t>::Minimum();
 	unique_ptr<SecretEntry> best_match = nullptr;
 	if (auto transaction_storage = GetTransactionSecretStorage(transaction)) {
-		auto match = transaction_storage->LookupSecret(path, StringUtil::Lower(type), &transaction);
+		auto match = transaction_storage->LookupSecret(path, absl::AsciiStrToLower(type), &transaction);
 		if (match.HasMatch()) {
 			best_match = std::move(match.secret_entry);
 			best_match_score = match.score;
@@ -326,7 +328,7 @@ SecretMatch SecretManager::LookupSecret(CatalogTransaction transaction, const st
 		if (!storage_ref.get().IncludeInLookups()) {
 			continue;
 		}
-		auto match = storage_ref.get().LookupSecret(path, StringUtil::Lower(type), &transaction);
+		auto match = storage_ref.get().LookupSecret(path, absl::AsciiStrToLower(type), &transaction);
 		if (match.HasMatch() && match.score > best_match_score) {
 			best_match = std::move(match.secret_entry);
 			best_match_score = match.score;

@@ -5,7 +5,9 @@
 #include "iresearch/execution/operator/scan/physical_positional_scan.hpp"
 #include "iresearch/planner/logical_operator.hpp"
 
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_replace.h>
 
 namespace duckdb {
 
@@ -227,9 +229,9 @@ void RenderTree::SanitizeKeyNames() {
 		InsertionOrderPreservingMap<ExplainValue> new_map;
 		for (auto &entry : nodes[i]->extra_text) {
 			auto key = entry.first;
-			if (StringUtil::StartsWith(key, "__")) {
-				key = StringUtil::Replace(std::move(key), "__", "");
-				key = StringUtil::Replace(std::move(key), "_", " ");
+			if (absl::StartsWith(key, "__")) {
+				absl::StrReplaceAll({{"__", ""}}, &key);
+				absl::StrReplaceAll({{"_", " "}}, &key);
 				key = StringUtil::Title(key);
 			}
 			auto &value = entry.second;

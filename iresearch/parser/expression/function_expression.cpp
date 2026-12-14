@@ -8,6 +8,8 @@
 #include "iresearch/common/serializer/deserializer.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <absl/strings/str_replace.h>
@@ -22,7 +24,8 @@ FunctionExpression::FunctionExpression(const QualifiedName &function_name,
                                        unique_ptr<ParsedExpression> filter, unique_ptr<OrderModifier> order_bys_p,
                                        bool distinct, bool is_operator, bool export_state_p)
     : ParsedExpression(ExpressionType::FUNCTION, ExpressionClass::FUNCTION),
-      qualified_name(function_name.WithName(Identifier(StringUtil::Lower(function_name.Name().GetIdentifierName())))),
+      qualified_name(
+          function_name.WithName(Identifier(absl::AsciiStrToLower(function_name.Name().GetIdentifierName())))),
       is_operator(is_operator), distinct(distinct), filter(std::move(filter)), order_bys(std::move(order_bys_p)),
       export_state(export_state_p) {
 	arguments.reserve(children_p.size());
@@ -46,7 +49,8 @@ FunctionExpression::FunctionExpression(const QualifiedName &function_name, vecto
                                        unique_ptr<ParsedExpression> filter, unique_ptr<OrderModifier> order_bys_p,
                                        bool distinct, bool is_operator, bool export_state)
     : ParsedExpression(ExpressionType::FUNCTION, ExpressionClass::FUNCTION),
-      qualified_name(function_name.WithName(Identifier(StringUtil::Lower(function_name.Name().GetIdentifierName())))),
+      qualified_name(
+          function_name.WithName(Identifier(absl::AsciiStrToLower(function_name.Name().GetIdentifierName())))),
       is_operator(is_operator), arguments(std::move(children)), distinct(distinct), filter(std::move(filter)),
       order_bys(std::move(order_bys_p)), export_state(export_state) {
 	D_ASSERT(!function_name.Name().empty());
@@ -90,7 +94,7 @@ string FunctionExpression::ToString() const {
 		// built-in operator
 		D_ASSERT(!distinct);
 		if (arguments.size() == 1) {
-			if (StringUtil::Contains(qualified_name.Name().GetIdentifierName(), "__postfix")) {
+			if (absl::StrContains(qualified_name.Name().GetIdentifierName(), "__postfix")) {
 				return absl::StrCat("((", arguments[0].ToString(), ")",
 				                    absl::StrReplaceAll(qualified_name.Name().GetIdentifierName(), {{"__postfix", ""}}),
 				                    ")");

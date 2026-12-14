@@ -478,7 +478,7 @@ InsertionOrderPreservingMap<string> PhysicalTableScan::ParamsToString() const {
 			result[it.first] = std::move(it.second);
 		}
 	} else {
-		result["Function"] = StringUtil::Upper(function.GetName().GetIdentifierName());
+		result["Function"] = absl::AsciiStrToUpper(function.GetName().GetIdentifierName());
 	}
 	AddScanParams(result);
 	return result;

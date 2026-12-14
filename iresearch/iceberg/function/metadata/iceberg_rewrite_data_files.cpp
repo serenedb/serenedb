@@ -19,6 +19,8 @@
 #include "iresearch/iceberg/maintenance/rewrite_data_files_operator.hpp"
 #include "iresearch/iceberg/maintenance/rewrite_data_files_planner.hpp"
 
+#include <absl/strings/ascii.h>
+
 namespace duckdb {
 
 namespace {
@@ -70,7 +72,7 @@ static RewriteDataFilesPlanInput ParseRewritePlanInput(TableFunctionBindInput &i
 	result.table_name = ParseRewriteTableName(StringValue::Get(input.inputs[0]));
 
 	for (auto &kv : input.named_parameters) {
-		auto opt = StringUtil::Lower(kv.first.GetIdentifierName());
+		auto opt = absl::AsciiStrToLower(kv.first.GetIdentifierName());
 		auto &val = kv.second;
 		if (opt == "target_file_size_bytes") {
 			result.target_file_size_bytes = ParseByteSizeNamedParameter(val, "target_file_size_bytes");

@@ -740,13 +740,14 @@ void ForceVariantShredding::SetGlobal(DatabaseInstance *_, DBConfig &config, con
 	auto &force_variant_shredding = config.options.force_variant_shredding;
 
 	if (value.type().id() != LogicalTypeId::VARCHAR) {
-		throw InvalidInputException("The argument to 'force_variant_shredding' should be of type VARCHAR, not %s",
+		throw InvalidInputException("The argument to 'debug_force_variant_shredding' should be of type VARCHAR, not %s",
 		                            value.type().ToString());
 	}
 
 	auto logical_type = UnboundType::TryParseAndDefaultBind(value.GetValue<string>());
 	if (logical_type.id() == LogicalTypeId::INVALID) {
-		throw InvalidInputException("Could not parse the argument '%s' to 'force_variant_shredding' as a built in type",
+		throw InvalidInputException(
+		    "Could not parse the argument '%s' to 'debug_force_variant_shredding' as a built in type",
 		                            value.GetValue<string>());
 	}
 

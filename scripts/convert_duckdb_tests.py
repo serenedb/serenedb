@@ -216,6 +216,9 @@ SYSTEM_FUNCTIONS = re.compile(
     r"logs_parsed|logs|md_to_ansi|memory|optimizers|prepared_statements|profiling_settings|schemas|"
     r"secret_type_parameters|secret_types|secrets|sequences|settings|stack_trace|table_sample|tables|"
     r"temporary_files|triggers|types|variables|views)\b")
+OLD_DEBUG_SETTINGS = re.compile(
+    r"\b(?:__)?(delta_only_variant_encoding_enabled|enable_caching_operators|force_mbedtls_unsafe|"
+    r"force_update_to_del_and_insert|force_variant_shredding)\b", re.I)
 STORAGE_MARKERS = re.compile(
     r"\b(?:pragma_)?(?:storage_info|database_size|(?:duckdb|sdb)_(?:blocks|segments|memory|temporary_files)|"
     r"force_checkpoint|"
@@ -1390,6 +1393,10 @@ class Converter:
         renamed = SYSTEM_FUNCTIONS.sub(r"\1sdb_\2", text)
         if renamed != text:
             self.change(line, "DuckDB's duckdb_* system functions are serened's sdb_*")
+        debug = OLD_DEBUG_SETTINGS.sub(r"debug_\1", renamed)
+        if debug != renamed:
+            self.change(line, "a testing setting goes by its debug_ name: serened has no old names")
+        renamed = debug
         own = ART_INDEX.sub(r"\1", renamed)
         if own != renamed:
             self.change(line, "an ART index is created as serened's own index")

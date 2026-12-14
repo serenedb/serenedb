@@ -122,13 +122,13 @@ UPDATE tcnt2 SET v = scnt2.v FROM scnt2 WHERE tcnt2.id = scnt2.id;
 
 # del+insert path reports the distinct count too (this over-count existed before dedup was unified)
 statement ok
-SET force_update_to_del_and_insert = true;
+SET debug_force_update_to_del_and_insert = true;
 
 statement count 4
 UPDATE tcnt2 SET v = scnt2.v FROM scnt2 WHERE tcnt2.id = scnt2.id;
 
 statement ok
-SET force_update_to_del_and_insert = false;
+SET debug_force_update_to_del_and_insert = false;
 
 # plain UPDATE (no FROM) still reports every affected row
 statement count 2
@@ -152,7 +152,7 @@ SELECT count(*) FROM t_self;
 
 # ── forced del+insert path deduplicates identically across chunks ────────────────
 statement ok
-SET force_update_to_del_and_insert = true;
+SET debug_force_update_to_del_and_insert = true;
 
 statement ok
 CREATE TABLE t5 (id INTEGER, v INTEGER);
@@ -183,7 +183,7 @@ SELECT count(*) FROM t5 WHERE v = id * 10 OR v = id * 100;
 1999
 
 statement ok
-SET force_update_to_del_and_insert = false;
+SET debug_force_update_to_del_and_insert = false;
 
 # ── zero matches: nothing updated, no error ─────────────────────────────────────
 statement ok
